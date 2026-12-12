@@ -31,7 +31,6 @@ const MEMORY_SUFFIX := ".browser.json"
 const MEMORY_VERSION := 1
 const MAX_VISIBLE_TABS := 10
 const MAX_PINNED_TABS := MAX_VISIBLE_TABS-1
-const TAB_CHROME_WIDTH := 32
 const TAB_WIDTH_MIN := 108
 const TAB_WIDTH_DEFAULT := 128
 const TAB_WIDTH_MAX := 272
@@ -191,13 +190,14 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	if saves!=null:
 		_memory_path = str(saves.get("save_path"))+MEMORY_SUFFIX
 	if state.is_empty():
-		# Start each career session with a clean tab strip. Home remains an
-		# internal navigation anchor, never an automatically visible tab.
-		state.merge({"tabs":{},"order":[],"active":"home","aim_return":"home","tab_widths":{},"catalog_version":CATALOG_VERSION})
+		# Start on Home with a clean strip. Restore only favorite site IDs
+		# and their widths, never previous pages, accounts or history.
+		var saved := read_memory(_memory_path)
+		state.merge({"tabs":{},"order":[],"active":"home","aim_return":"home","tab_widths":saved.get("tab_widths",{}),"catalog_version":CATALOG_VERSION,"pinned":saved.get("pinned",[])})
 		_ensure("home")
 
-	state["pinned"] = _clean_pins(state.get("pinned",[]),state["tabs"])
-	state["tab_widths"] = _clean_tab_widths(state.get("tab_widths",{}),state["tabs"])
+	state["pinned"] = _clean_pins(state.get("pinned",[]))
+	state["tab_widths"] = _clean_tab_widths(state.get("tab_widths",{}),state["tabs"],state["pinned"])
 	name = "BrowserShell"
 	theme = SharedUI.make_theme()
 	add_theme_constant_override("separation",0)
@@ -302,7 +302,12 @@ func setup(ui: Control, memory: Dictionary) -> void:
 		elif i>=0 and i<keys.size():
 			open_site(str(keys[i])))
 	add.about_to_popup.connect(func():
-		popup.set_item_disabled(popup.get_item_index(RESTORE_ALL_ID),state["tabs"].size()==SITES.size() or _busy()))
+		popup.set_item_disabled(popup.get_item_index(RESTORE_ALL_ID),state["tabs"].size()==SITES.size() or _busy())
+		for index in popup.item_count:
+			var key := popup.get_item_id(index)
+			if popup.is_item_separator(index) or key<0 or key>=keys.size(): continue
+			var title := popup.get_item_text(index).trim_prefix("★ ")
+			popup.set_item_text(index,("★ " if state["pinned"].has(keys[key]) else "")+title))
 	var tools_row := HFlowContainer.new()
 	tools_row.add_theme_constant_override("h_separation",10)
 	tools_row.add_theme_constant_override("v_separation",3)
@@ -462,7 +467,7 @@ func _ensure(site: String) -> void:
 # Keep up to ten site tabs in the strip; pinned tabs stay visible and the active tab is promoted when needed.
 func visible_sites() -> Array:
 	var order: Array = state["order"].filter(func(id): return id!="home")
-	var selected: Array = state.get("pinned", []).filter(func(id): return id!="home")
+	var selected: Array = state.get("pinned", []).filter(func(id): return state["tabs"].has(id))
 	for id in order:
 		if selected.size() >= MAX_VISIBLE_TABS - 1: break
 		if not selected.has(id): selected.append(id)
@@ -473,19 +478,21 @@ func visible_sites() -> Array:
 		if not selected.has(id): selected.append(id)
 	return selected
 
-static func _clean_pins(raw: Variant, opened: Dictionary) -> Array:
+# A favorite need not be open yet. In particular, a checkpoint on the
+# start page must not forget favorites before "restore all" is used.
+static func _clean_pins(raw: Variant) -> Array:
 	var pins: Array = []
 	if raw is Array:
 		for id in raw:
-			if id is String and id!="home" and opened.has(id) and not pins.has(id) and pins.size()<MAX_PINNED_TABS:
+			if id is String and id!="home" and SITES.has(id) and not pins.has(id) and pins.size()<MAX_PINNED_TABS:
 				pins.append(id)
 	return pins
 
-static func _clean_tab_widths(raw: Variant, opened: Dictionary) -> Dictionary:
+static func _clean_tab_widths(raw: Variant, opened: Dictionary, pins: Array=[]) -> Dictionary:
 	var widths := {}
 	if raw is Dictionary:
 		for site in raw:
-			if not site is String or site=="home" or not opened.has(site):
+			if not site is String or site=="home" or (not opened.has(site) and not pins.has(site)):
 				continue
 			var raw_width: Variant = raw[site]
 			if (raw_width is int or raw_width is float) and is_finite(float(raw_width)):
@@ -495,6 +502,9 @@ static func _clean_tab_widths(raw: Variant, opened: Dictionary) -> Dictionary:
 func tab_width(site: String) -> int:
 	var widths: Dictionary = state.get("tab_widths",{})
 	return clampi(int(widths.get(site,TAB_WIDTH_DEFAULT)),TAB_WIDTH_MIN,TAB_WIDTH_MAX)
+
+func _can_close(site: String) -> bool:
+	return site!="home" and state["tabs"].has(site) and not state["pinned"].has(site)
 
 func set_tab_width(site: String, requested_width: int, persist: bool = true) -> bool:
 	var opened: Dictionary = state.get("tabs",{})
@@ -506,9 +516,9 @@ func set_tab_width(site: String, requested_width: int, persist: bool = true) -> 
 		return false
 	widths[site] = width
 	state["tab_widths"] = widths
-	var button := find_child("BrowserTab_"+site,true,false) as Button
-	if is_instance_valid(button):
-		button.custom_minimum_size.x = width-TAB_CHROME_WIDTH
+	var row := find_child("BrowserTabRow_"+site,true,false) as HBoxContainer
+	if is_instance_valid(row):
+		row.custom_minimum_size.x = width
 	if is_instance_valid(tabs):
 		tabs.queue_sort()
 	if persist:
@@ -528,6 +538,7 @@ func toggle_pin(site: String) -> bool:
 	elif pins.size()<MAX_PINNED_TABS: pins.append(site)
 	else: return false
 	_update()
+	flush_memory()
 	return true
 
 func move_tab_step(site: String, step: int) -> bool:
@@ -548,8 +559,7 @@ func _show_tab_context(site: String) -> void:
 	_tab_context.add_item("Переместить вправо",2)
 	_tab_context.set_item_disabled(1,state["order"].find(site)==0)
 	_tab_context.set_item_disabled(2,state["order"].find(site)==state["order"].size()-1)
-	_tab_context.add_item("Закрыть",3)
-	_tab_context.set_item_disabled(3,site=="home")
+	if _can_close(site): _tab_context.add_item("Закрыть",3)
 	_tab_context.add_separator()
 	_tab_context.add_item("Все вкладки…",4)
 	_tab_context.position = Vector2i(get_viewport().get_mouse_position())
@@ -637,7 +647,7 @@ func _refresh_manager() -> void:
 		pin.name = "BrowserManagerPin_"+id
 		if pinned: pin.add_theme_color_override("font_color",Color("#f5c66a"))
 		pin.disabled = not pinned and state["pinned"].size()>=MAX_PINNED_TABS
-		SharedUI.set_button_hint(pin,"Достигнут лимит закреплённых вкладок.",pin.tooltip_text)
+		SharedUI.set_button_hint(pin,"Лимит избранного. Открой сайт со ★ через «+ Сайты» и открепи его.",pin.tooltip_text)
 		row.add_child(pin)
 		var up := _button("↑","Выше",_tab_action.bind(1,id))
 		up.name = "BrowserManagerUp_"+id
@@ -648,10 +658,12 @@ func _refresh_manager() -> void:
 		down.disabled = i==order.size()-1
 		SharedUI.set_button_hint(down,"Это последняя вкладка.",down.tooltip_text)
 		row.add_child(down)
-		var close := _button("×","Закрыть",_tab_action.bind(3,id))
-		close.disabled = id=="home"
-		SharedUI.set_button_hint(close,"Основную вкладку закрыть нельзя.",close.tooltip_text)
-		row.add_child(close)
+		if _can_close(id):
+			row.add_child(_button("×","Закрыть",_tab_action.bind(3,id)))
+		else:
+			var spacer := Control.new()
+			spacer.custom_minimum_size.x=34
+			row.add_child(spacer)
 
 func move_tab(source: String, target: String, after: bool = false) -> bool:
 	var order: Array = state["order"]
@@ -797,11 +809,11 @@ func leave_aim() -> void:
 	open_site(target if target!="aim" and state["tabs"].has(target) else "home")
 
 func close_site(site: String) -> void:
-	if _busy() or site=="home" or not state["tabs"].has(site):
+	# Guard every entry point, including a stale menu action after pinning.
+	if _busy() or not _can_close(site):
 		return
 	state["tabs"].erase(site)
 	state["order"].erase(site)
-	state["pinned"].erase(site)
 	state["tab_widths"].erase(site)
 	if state["active"]==site:
 		var remaining: Array=state["order"].filter(func(id): return id!="home")
@@ -1047,8 +1059,8 @@ static func sanitize_memory(raw: Variant) -> Dictionary:
 	if not result["tabs"].has("home"):
 		result["tabs"]["home"]={"history":[{"page":"OVERVIEW","workspace":false,"fields":{}}],"index":0}
 		result["order"].push_front("home")
-	result["pinned"] = _clean_pins(raw.get("pinned",[]),result["tabs"])
-	result["tab_widths"] = _clean_tab_widths(raw.get("tab_widths",{}),result["tabs"])
+	result["pinned"] = _clean_pins(raw.get("pinned",[]))
+	result["tab_widths"] = _clean_tab_widths(raw.get("tab_widths",{}),result["tabs"],result["pinned"])
 	var previous: Variant = raw.get("aim_return","home")
 	if previous is String and previous!="aim" and result["tabs"].has(previous):
 		result["aim_return"] = previous
@@ -1130,25 +1142,29 @@ func _update(force: bool = false) -> void:
 				var paint_key := [site==id,state["pinned"].has(id),tab_width(str(id)),_title(str(id))]
 				if not force and retained.get_meta("browser_paint_key",[])==paint_key: continue
 				retained.set_meta("browser_paint_key",paint_key)
+				retained.custom_minimum_size.x = tab_width(id)
 				var retained_button := retained.get_node_or_null("BrowserTab_"+str(id)) as Button
 				var retained_close := retained.get_node_or_null("BrowserClose_"+str(id)) as Button
 				var retained_accent := SiteArt.accent(str(id))
 				if is_instance_valid(retained_button):
 					retained_button.text=("★ " if state["pinned"].has(id) else "")+_title(id)
 					retained_button.tooltip_text=_title(id)+" — перетащи; ПКМ — управление"
-					retained_button.custom_minimum_size.x = tab_width(str(id))-TAB_CHROME_WIDTH
 					retained_button.add_theme_stylebox_override("normal",tab_skin(site==id,retained_accent))
 					retained_button.add_theme_stylebox_override("hover",tab_skin(site==id,retained_accent,true))
 					retained_button.add_theme_stylebox_override("pressed",tab_skin(true,retained_accent))
 					retained_button.add_theme_color_override("font_color",tab_text_color(site==id,retained_accent))
 					retained_button.add_theme_color_override("font_hover_color",tab_text_color(site==id,retained_accent).lightened(0.10))
 				if is_instance_valid(retained_close):
+					retained_close.visible = _can_close(id)
 					retained_close.add_theme_stylebox_override("normal",tab_skin(site==id,retained_accent))
 					retained_close.add_theme_stylebox_override("hover",tab_close_hover(retained_accent))
 					retained_close.add_theme_color_override("font_color",retained_accent)
 				continue
 			var tab_row := HBoxContainer.new()
 			tab_row.name = "BrowserTabRow_"+str(id)
+			# The row owns the width: hiding × gives the label the extra
+			# space without moving adjacent tabs or the drag handle.
+			tab_row.custom_minimum_size.x = tab_width(id)
 			tab_row.set_meta("browser_site",str(id))
 			tab_row.set_meta("browser_paint_key",[site==id,state["pinned"].has(id),tab_width(str(id)),_title(str(id))])
 			tab_row.add_theme_constant_override("separation",0)
@@ -1158,7 +1174,8 @@ func _update(force: bool = false) -> void:
 			draggable.browser = self
 			draggable.site_id = str(id)
 			var button := _button(("★ " if state["pinned"].has(id) else "")+_title(id),_title(id)+" — "+"перетащи; ПКМ — управление",open_site.bind(id),site==id,draggable)
-			button.custom_minimum_size = Vector2(tab_width(str(id))-TAB_CHROME_WIDTH,38)
+			button.custom_minimum_size = Vector2(0,38)
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.clip_text=true
 			button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.icon = GameBrand._texture(GameBrand.COMPACT_PATH) if id=="home" else SiteArt.icon(str(id))
@@ -1176,6 +1193,7 @@ func _update(force: bool = false) -> void:
 			tab_row.add_child(button)
 			if id!="home":
 				var close := _button("×","Закрыть вкладку",close_site.bind(id))
+				close.visible = _can_close(id)
 				close.custom_minimum_size = Vector2(24,38)
 				close.add_theme_stylebox_override("normal",tab_skin(site==id,accent))
 				close.add_theme_stylebox_override("hover",tab_close_hover(accent))
@@ -1242,7 +1260,7 @@ func _set_enabled() -> void:
 	social_notification_button.disabled = busy
 	SharedUI.set_button_hint(social_notification_button,busy_hint,"Заявки и приглашения FACEIT")
 	for node in tabs.find_children("*","Button",true,false):
-		node.disabled = busy and not (bool(game.get("planner_running")) and str(node.name).begins_with("BrowserTab_"))
+		node.disabled = not node.visible or (busy and not (bool(game.get("planner_running")) and str(node.name).begins_with("BrowserTab_")))
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(game) and _busy()!=_last_busy:

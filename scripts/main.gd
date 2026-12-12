@@ -426,6 +426,7 @@ func _initialize_startup() -> void:
 	live_world.reconcile_restored_rooms(career)
 	SharedQueue.release_human(career)
 	DM.recover(career)
+	_restore_dm_setup()
 	startup_stage = "Restoring social and season data"
 	startup_progress = 4
 	await get_tree().process_frame
@@ -8612,6 +8613,39 @@ func _cyber_reflow() -> void:
 		_show_page(active_page)
 
 
+# Restore once per career, not during page rebuilds: coach drills and unsaved
+# choices must keep working. Planner sessions never set target_minutes.
+func _restore_dm_setup() -> void:
+	var state: Dictionary = career["cybershoke"]
+	var candidates: Array = [state.get("last_manual_setup"), state.get("last_session")]
+	candidates.append_array(state["history"])
+	for entry in candidates:
+		if not entry is Dictionary or not entry.has("target_minutes"):
+			continue
+		var weapon := str(entry.get("weapon",""))
+		if weapon not in DM.WEAPONS:
+			continue
+		var style := str(entry.get("style",""))
+		var limit: Variant = entry.get("target_minutes")
+		dm_weapon = weapon
+		dm_style = style if style in DM.styles(weapon) else "BALANCED"
+		var duration := 0
+		for allowed in DMProgress.DURATIONS:
+			if (limit is int or limit is float) and limit == allowed:
+				duration = int(allowed)
+				break
+		set_meta("dm_target_minutes",duration)
+		return
+
+# Remember only a completed step, not a cancelled queue or a zero-minute visit.
+# Keep the three fields independent of the capped history and the calendar.
+func _remember_dm_setup(active: Dictionary) -> void:
+	var state: Dictionary = career["cybershoke"]
+	var previous: Variant = state.get("last_manual_setup")
+	if previous is Dictionary and previous.get("weapon")==active["weapon"] and previous.get("style")==active["style"] and previous.get("target_minutes")==active["target_minutes"]:
+		return
+	state["last_manual_setup"] = {"weapon":active["weapon"],"style":active["style"],"target_minutes":active["target_minutes"]}
+
 func _dm_tab(tab: String) -> void:
 	if activity_busy or match_busy or not tab in ["SERVERS","RECORDS","PERSONAL","ANALYTICS","SUBSCRIPTIONS","PROFILES","SEASON","COACH"]:
 		return
@@ -8835,6 +8869,7 @@ func _dm_enter(pro: bool = false) -> void:
 				break
 			if not DM.train_step(career):
 				break
+			_remember_dm_setup(active)
 			await _advance_clock(DM.STEP,true,[],true)
 			# DM.recover can restore completed training steps, never partial steps.
 			_periodic_checkpoint()

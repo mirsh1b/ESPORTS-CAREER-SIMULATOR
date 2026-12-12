@@ -1,5 +1,7 @@
 extends GridContainer
 
+signal round_opened
+
 # One focusable column for both teams. The outer labels are deliberately
 # outside the horizontal scroll so a long overtime never hides either team.
 const Rules = preload("res://scripts/match_score_rules.gd")
@@ -26,7 +28,7 @@ var _scroll: ScrollContainer
 var _journal: TextEdit
 var _detail: Label
 var _follow: Button
-var _hint: Label
+var _picker: OptionButton
 var _unknown: HBoxContainer
 var _lines: Array[int]
 var _pinned := -1
@@ -36,15 +38,8 @@ func mount(ui, box: VBoxContainer, version: int) -> void:
 	name = "MatchRoundTimeline"
 	_half = Rules.half(version)
 	_teams = [ui._match_team_name(0),ui._match_team_name(1)]
-	var bar := _row(box,14)
-	_label(bar,"История раундов",23,INK,true)
-	_label(bar,Rules.label(version),16,SOFT,true)
-	_phase = _label(bar,"",17,Column.ORANGE,true)
-	_phase.size_flags_horizontal = SIZE_EXPAND_FILL
-	_phase.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_clip(_phase)
 	var body := _row(box,0)
-	_mount_teams(ui,body)
+	_mount_teams(ui,body,version)
 	_scroll = ScrollContainer.new()
 	_scroll.name = "RoundHistoryScroll"
 	_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -57,11 +52,11 @@ func mount(ui, box: VBoxContainer, version: int) -> void:
 	size_flags_vertical = SIZE_SHRINK_BEGIN
 	_scroll.add_child(self)
 	_resize_history(_half*2)
-	visibility_changed.connect(_restore_view)
+	visibility_changed.connect(_reveal_latest)
 	resized.connect(_reveal_latest)
 	_mount_legend(box)
 
-func _mount_teams(ui, body: HBoxContainer) -> void:
+func _mount_teams(ui, body: HBoxContainer, version: int) -> void:
 	var teams := VBoxContainer.new()
 	teams.add_theme_constant_override("separation",0)
 	teams.size_flags_vertical = SIZE_SHRINK_BEGIN
@@ -72,7 +67,8 @@ func _mount_teams(ui, body: HBoxContainer) -> void:
 	)
 	var header := _row(teams,0)
 	header.custom_minimum_size.y = Column.AXIS
-	_label(header,"  КОМАНДА",14,SOFT,true).size_flags_horizontal = SIZE_EXPAND_FILL
+	_label(header,"  Раунды   ",17,INK,true)
+	_label(header,Rules.label(version),15,SOFT,true).size_flags_horizontal = SIZE_EXPAND_FILL
 	_label(header,"СЧЁТ   ",14,SOFT,true)
 	var lobby: Dictionary = ui.room_result.get("lobby",{})
 	for i in range(2):
@@ -91,22 +87,28 @@ func _mount_teams(ui, body: HBoxContainer) -> void:
 		var row := _row(tile,10)
 		var captain := Room.highest_elo_player(lobby.get("ours" if i==0 else "theirs",[]))
 		if not captain.is_empty():
-			var portrait := Room.avatar(ui,captain,Vector2(34,34))
+			var portrait := Room.avatar(ui,captain,Vector2(26,26))
 			portrait.size_flags_vertical = SIZE_SHRINK_CENTER
 			row.add_child(portrait)
 		var team := _label(row,_teams[i],17,INK,true)
 		team.size_flags_horizontal = SIZE_EXPAND_FILL
 		_clip(team)
-		var score := _label(row,"0",23,INK,true)
+		var score := _label(row,"0",20,INK,true)
 		score.custom_minimum_size.x = 40
 		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_scores.append(score)
 
 func _mount_legend(box: VBoxContainer) -> void:
+	var footer := _row(box,14)
 	var keys := HFlowContainer.new()
+	keys.size_flags_horizontal = SIZE_EXPAND_FILL
 	keys.add_theme_constant_override("h_separation",24)
 	keys.add_theme_constant_override("v_separation",5)
-	box.add_child(keys)
+	footer.add_child(keys)
+	_phase = _label(footer,"",17,Column.ORANGE,true)
+	_phase.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_phase.custom_minimum_size.x = 280
+	_clip(_phase)
 	for pair in [["T","Атака",Broadcast.HOME],["CT","Защита",Broadcast.AWAY]]:
 		var row := _row(keys,6)
 		_label(row,pair[0],17,pair[2],true)
@@ -115,7 +117,7 @@ func _mount_legend(box: VBoxContainer) -> void:
 		var row := _row(keys,6)
 		var icon := KeyGlyph.new()
 		icon.reason = kind
-		icon.custom_minimum_size = Vector2(26,30)
+		icon.custom_minimum_size = Vector2(26,26)
 		row.add_child(icon)
 		_label(row,Mark.CAPTIONS.get(kind,"Нет данных о причине"),16,SOFT)
 		if kind=="":
@@ -128,9 +130,16 @@ func attach_journal(box: VBoxContainer) -> TextEdit:
 	_detail = _label(bar,"",17,INK,true)
 	_detail.size_flags_horizontal = SIZE_EXPAND_FILL
 	_clip(_detail)
-	_hint = _label(bar,"Выбери раунд на шкале, чтобы открыть его события",15,SOFT)
-	_hint.mouse_filter = MOUSE_FILTER_IGNORE
-	bar.resized.connect(_update_hint)
+	_picker = OptionButton.new()
+	_picker.name = "RoundEventPicker"
+	_picker.accessibility_name = "Перейти к событиям раунда"
+	_picker.tooltip_text = "Выбери сыгранный раунд или нажми на его номер во вкладке «Счёт»"
+	_picker.add_item("Выбрать раунд")
+	_picker.set_item_disabled(0,true)
+	_picker.disabled = true
+	_picker.get_popup().max_size = Vector2i(0,360)
+	_picker.item_selected.connect(func(item: int): select_round(item-1))
+	bar.add_child(_picker)
 	_follow = Button.new()
 	_follow.text = "К последнему раунду"
 	_follow.tooltip_text = "Снова показывать новые события"
@@ -142,7 +151,7 @@ func attach_journal(box: VBoxContainer) -> TextEdit:
 	_journal.editable = false
 	_journal.scroll_smooth = false
 	_journal.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_journal.custom_minimum_size.y = 302
+	_journal.custom_minimum_size.y = 512
 	_journal.add_theme_font_override("font",FONT)
 	_journal.add_theme_font_size_override("font_size",17)
 	_journal.add_theme_constant_override("line_spacing",5)
@@ -153,6 +162,7 @@ func attach_journal(box: VBoxContainer) -> TextEdit:
 	# TextEdit recalculates its range after wrapping the appended block.
 	# Following before that point alone would leave the last events clipped.
 	_journal.get_v_scroll_bar().changed.connect(_follow_range,CONNECT_DEFERRED)
+	_journal.visibility_changed.connect(_restore_log)
 	return _journal
 
 func _follow_range() -> void:
@@ -169,7 +179,7 @@ func _resize_history(total: int) -> void:
 		var i := get_child_count()
 		var cell := Column.new()
 		cell.setup(i,_half)
-		cell.pressed.connect(select_round.bind(i))
+		cell.pressed.connect(_open_round.bind(i))
 		add_child(cell)
 
 # Called by the existing scoreboard notifications. Only newly confirmed
@@ -185,6 +195,9 @@ func refresh(result: Dictionary, completed: int, live: bool, stage: String) -> v
 		_active = -1
 		_lines.clear()
 		_journal.clear()
+		while _picker.item_count>1: _picker.remove_item(_picker.item_count-1)
+		_picker.select(0)
+		_picker.disabled = true
 		_follow.hide()
 		_unknown.hide()
 		for col: Column in get_children():
@@ -239,17 +252,25 @@ func _append(index: int, entry: Dictionary) -> void:
 	# insertion only at an existing line, including this trailing blank.
 	var line := _journal.get_line_count()-1
 	_lines.append(line)
+	_picker.add_item("Раунд %d   ·   %s"%[index+1,score])
+	_picker.disabled = false
 	var scroll := _journal.scroll_vertical
 	_journal.insert_line_at(line,"\n".join(block))
 	if _pinned>=0: _journal.scroll_vertical = scroll
 
+func _open_round(index: int) -> void:
+	if index<0 or index>=_lines.size(): return
+	select_round(index)
+	round_opened.emit()
+
 func select_round(index: int) -> void:
-	if index>=_lines.size(): return
+	if index < -1 or index>=_lines.size(): return
 	if _pinned>=0:
 		var old := get_child(_pinned) as Column
 		old.pinned = false
 		old.queue_redraw()
-	_pinned = -1 if index==_pinned else index
+	_pinned = index
+	_picker.select(index+1)
 	if _pinned>=0:
 		var cell := get_child(_pinned) as Column
 		cell.pinned = true
@@ -258,11 +279,7 @@ func select_round(index: int) -> void:
 	_focus_log()
 	_reveal_latest()
 
-func _update_hint() -> void:
-	_hint.visible = _pinned<0 and not _lines.is_empty() and _hint.get_parent().size.x>=1450
-
 func _focus_log() -> void:
-	_update_hint()
 	if _lines.is_empty():
 		_detail.text = ""
 		return
@@ -276,10 +293,11 @@ func _focus_log() -> void:
 	if _pinned>=0: _journal.set_line_as_first_visible(line)
 	else: _journal.set_line_as_last_visible(line)
 
-func _restore_view() -> void:
-	if not is_visible_in_tree() or not is_instance_valid(_journal): return
-	_focus_log.call_deferred()
-	_reveal_latest()
+# The timeline and the log now live on different tabs. A hidden TextEdit
+# cannot reliably position wrapped lines until its own tab is visible.
+func _restore_log() -> void:
+	if is_instance_valid(_journal) and _journal.is_visible_in_tree():
+		_focus_log.call_deferred()
 
 func _reveal_latest() -> void:
 	if not is_visible_in_tree() or not is_instance_valid(_scroll): return

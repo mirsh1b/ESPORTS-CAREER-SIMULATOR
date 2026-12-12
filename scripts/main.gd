@@ -3523,7 +3523,7 @@ func _build_live_board(parent: Control) -> void:
 	var board: Array = room_result.get("scoreboard", [])
 	var lobby: Dictionary = room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	var widths := [58.0, 72.0, 26.0, 26.0, 36.0, 43.0, 100.0]
+	var widths := [74.0, 72.0, 26.0, 26.0, 36.0, 43.0, 100.0]
 	var headings := ["ROLE","K(HS)↓","D","A","ADR","RTG","GEAR / CASH"]
 	var compact := get_viewport_rect().size.y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
@@ -3632,7 +3632,12 @@ func _build_live_board(parent: Control) -> void:
 func _build_round_timeline(parent: Control) -> void:
 	var history := RoundTimeline.new()
 	room_timeline = history
-	history.mount(self,_match_panel(parent),MatchFormat.version_of(room_result))
+	var box := _match_panel(parent)
+	box.add_theme_constant_override("separation",2)
+	var margin := box.get_parent() as MarginContainer
+	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,6)
+	history.mount(self,box,MatchFormat.version_of(room_result))
+	history.round_opened.connect(_select_page_section.bind("EVENTS"))
 	room_timeline_round = -1
 
 
@@ -4325,6 +4330,7 @@ func _build_match_room() -> void:
 	room_position_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.add_child(room_position_label)
 	_build_live_board(board)
+	_build_round_timeline(board)
 	_add_match_friend_notice(board)
 	room_note_label = _label("",11,MUTED,false)
 	room_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4351,7 +4357,6 @@ func _build_match_room() -> void:
 		chemistry_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		overview.add_child(chemistry_summary)
 	var events := _section_content("EVENTS")
-	_build_round_timeline(events)
 	_build_round_journal(events)
 	if not match_busy:
 		var stats := _section_content("STATS")

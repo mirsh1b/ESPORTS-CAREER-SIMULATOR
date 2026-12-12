@@ -2,8 +2,8 @@ extends BaseButton
 
 const Result = preload("res://scripts/match_round_outcome.gd")
 const NUMBER = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
-const AXIS := 32
-const ROW := 54
+const AXIS := 26
+const ROW := 36
 const HEIGHT := AXIS + ROW * 2
 const ORANGE := Color("#ff792d")
 const SEAM := Color("#494949")
@@ -23,7 +23,7 @@ func setup(index: int, half: int) -> void:
 	var extra := index-half*2
 	divider = index==half or (extra>=0 and extra%3==0)
 	alternate = index>=half if extra<0 else extra%6>=3
-	custom_minimum_size = Vector2(42,HEIGHT)
+	custom_minimum_size = Vector2(38,HEIGHT)
 	size_flags_horizontal = SIZE_EXPAND_FILL
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	mouse_filter = Control.MOUSE_FILTER_PASS
@@ -76,7 +76,7 @@ func _draw() -> void:
 		draw_circle(Vector2(w*0.5,AXIS+ROW),4,ORANGE,not upcoming,1.8 if upcoming else -1.0,true)
 	elif highlight:
 		draw_rect(Rect2(1,1,w-2,HEIGHT-2),ORANGE if pinned else Color("#b3b3b3"),false,2)
-	draw_string(NUMBER,Vector2(0,22),str(number),HORIZONTAL_ALIGNMENT_CENTER,w,16,ink)
+	draw_string(NUMBER,Vector2(0,AXIS*0.5+6),str(number),HORIZONTAL_ALIGNMENT_CENTER,w,16,ink)
 	if result.is_empty():
 		for y in [AXIS+ROW*0.5,AXIS+ROW*1.5]:
 			draw_circle(Vector2(w*0.5,y),2.2,Color("#555555") if not current else ORANGE,true,-1,true)
@@ -84,4 +84,4 @@ func _draw() -> void:
 	var team := int(result.team)
 	var center := Vector2(w*0.5,AXIS+ROW*(team+0.5 if team>=0 else 1.0))
 	if team<0: draw_circle(center,14,bg)
-	Result.draw(self,result.reason,center,30,result.tint,bg)
+	Result.draw(self,result.reason,center,27,result.tint,bg)

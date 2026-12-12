@@ -1588,39 +1588,17 @@ func _build_faceit_queue(parent: Control) -> void:
 	_refresh_queue_count(false)
 
 
-func _build_roster() -> void:
-	if not ContractData.state(career)["contract"].is_empty():
-		_build_career()
-		return
-	var roster_title := str(ContractData.state(career)["amateur"].get("name","")) if ProCareer.AmateurRoster.active(career) else ("Свободный агент")
-	_add_page_header("КОМАНДА / СОСТАВ", roster_title, "Любительская сцена   /   Состав команды и путь в профессиональный клуб")
-	var row:=CyberDesign.row(page_container,CyberDesign.width(self)>=850,14)
-	var squad := _card(row, ("СОСТАВ"), "", 0)
-	var roster_active: bool=ProCareer.AmateurRoster.active(career)
-	var members: Array=ProCareer.AmateurRoster.members(career)
-	if not roster_active:
-		squad.add_child(_label("0 / 5", 32, ACCENT, true))
-		squad.add_child(_label("Нет команды", 18, TEXT, true))
-		if not members.is_empty():
-			squad.add_child(_label(("Согласились на приглашение: %d")%members.size(), 16, MUTED, false))
-	else:
-		squad.add_child(_label("%d / 5"%(members.size()+1), 24, ACCENT, true))
-		squad.add_child(_profile_button("you",str(career.get("player_name","YOU")),32,120,"",true))
-		for id in members:
-			var person: Dictionary=FaceitWorld.profile(career,str(id))
-			if not person.is_empty():
-				squad.add_child(_profile_button(str(id),str(person.get("name",id)),32,120,"",true))
-	squad.add_child(_button("Состав и регистрация", TournamentUI.registration.bind(self), true))
-	squad.add_child(_button("Open Circuit Cup   →", TournamentUI.open_tier.bind(self,"OPEN"), false))
+func _roster_club_schedule(tag: String,compact: bool) -> void:
+	TournamentUI.Hub.overview_life(self,page_container,tag,true,compact)
 
-	var goals := _card(row, "SCOUTING REPORT", "WHAT GETS YOU NOTICED", 0)
-	goals.add_child(_label("01  CONSISTENCY", 13, TEXT, true))
-	goals.add_child(_label("Build a positive match record instead of chasing one big scoreboard.", 11, MUTED, false))
-	goals.add_child(_label("02  INDIVIDUAL IMPACT", 13, TEXT, true))
-	goals.add_child(_label("Improve aim, utility and game sense to raise your player rating.", 11, MUTED, false))
-	goals.add_child(_label("03  COMPETITIVE RESULTS", 13, TEXT, true))
-	goals.add_child(_label("Reach 1,400 ELO to enter the fictional T3 regional circuit.", 11, MUTED, false))
-	goals.add_child(_button("VIEW PRO SCENE   →", Callable(self, "_show_page").bind("SCENE"), false))
+func _build_roster() -> void:
+	var state:=ContractData.state(career)
+	if not state["contract"].is_empty():
+		var tag:=str(state["contract"]["tag"])
+		var lineup:=ClubMarket.lineup(career,tag,int(state["bench_since"])==0)
+		HLTVScene.roster_page(self,true,[],{},tag,lineup)
+		return
+	HLTVScene.roster_page(self,ProCareer.AmateurRoster.active(career),ProCareer.AmateurRoster.members(career),ProCareer.assessment(career,0))
 
 
 func _fill_retired_archive(query: String, archive: ItemList, open_button: Button, page: int = 0) -> void:
@@ -4004,14 +3982,14 @@ func _back_from_profile() -> void:
 	if active_page==destination and is_instance_valid(page_scroll):
 		page_scroll.set_deferred("scroll_vertical",scroll)
 
-func _open_club_page(tag: String) -> void:
+func _open_club_page(tag: String,view: int=0) -> void:
 	if match_busy or activity_busy or planner_running or role_selecting or room_open or dm_waiting:
 		return
 	if tag.is_empty() or ProCareer.team(tag,career).is_empty():
 		return
 	faceit_workspace = false
 	set_meta("club_focus_tag",tag)
-	set_meta("ClubHubView",0)
+	set_meta("ClubHubView",clampi(view,0,5))
 	_show_page("CLUBS")
 	if is_instance_valid(page_scroll):
 		page_scroll.set_deferred("scroll_vertical",0)
@@ -5082,9 +5060,12 @@ func _build_career() -> void:
 		_career_line(market,"No active offers. Scouts evaluate your performances regularly.")
 	var gates := CyberDesign.accent_card(self,scout_col,"SCOUT REPORT",CyberCareer.loc(self,"Nine factors determine club interest","Интерес клубов зависит от девяти факторов"))
 	gates.name = "CyberScouts"
-	var scout_tabs := InterfaceUI.workspace_tabs(self,gates,"ScoutTier",["T3","T2","T1"])
-	for i in range(3):
-		CyberCareer.scouting(self,scout_tabs[i],ProCareer.TIERS[i],ProCareer.assessment(career,i))
+	var reports: Array=[]
+	for i in range(3): reports.append(ProCareer.assessment(career,i))
+	CyberCareer.scout_grid(self,gates,reports)
+	tabs.set_meta("scout_host",scout_col)
+	tabs.set_meta("scout_card",CyberCareer.frame(gates))
+	tabs.set_meta("progress_host",summary)
 	var history_row := CyberDesign.row(page_container, CyberDesign.width(self)>=880.0)
 	var results := _card(history_row, "RECENT TEAM RESULTS", "OFFICIAL MAPS AND TRIALS", 0)
 	for i in range(mini(8, s["history"].size())):

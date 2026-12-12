@@ -85,6 +85,12 @@ static func groups(ui, bar: HFlowContainer, top: Control, market: Control, summa
 static func select_tab(ui, bar: HFlowContainer, key: String) -> void:
 	if not key in TABS:
 		key = "DYNAMICS"
+	if bar.has_meta("scout_card"):
+		var scout: Control=bar.get_meta("scout_card")
+		var host: Control=bar.get_meta("progress_host" if key=="PROGRESS" else "scout_host")
+		if scout.get_parent()!=host:
+			scout.reparent(host,false)
+			host.move_child(scout,0)
 	var changed: bool=ui.get_meta("cyber_career_tab","DYNAMICS")!=key
 	ui.set_meta("cyber_career_tab",key)
 	for b in bar.get_children():
@@ -169,11 +175,18 @@ static func _gate(ui,parent: Control,title: String,current: float,required: floa
 		Visuals.meter(tile,1.0,1.0,tint)
 	Visuals.label(tile,"Выполнено" if passed else "Не хватает"+" "+(format%(required-current)),12,tint)
 
+static func scout_grid(ui,parent: Control,reports: Array) -> void:
+	var layout:=Design.row(parent,Design.width(ui)>=1280,12)
+	for i in range(3):
+		scouting(ui,layout,"T%d"%(3-i),reports[i])
+
 static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void:
 	var eligible := bool(report["eligible"])
 	var score := float(report["score"])
 	var minimum := float(report["minimum"])
-	var card := Design.accent_card(ui,parent,tier,"",Design.GREEN if eligible else Design.VIOLET)
+	var card:=Design.Portal.section(ui,parent,"")
+	var idx:=["T3","T2","T1"].find(tier)
+	Design.Portal.banner(ui,card,tier+"   /   "+preload("res://scripts/tournaments.gd").TITLES[idx],"Условия допуска",["SCENE","CLUBS","ROSTER"][idx])
 	card.name="ScoutReport_"+tier
 	var header := Design.row(card,true,4)
 	var score_label: Label=ui._label("%.1f / %.1f"%[score,minimum],19,Design.WHITE,true)

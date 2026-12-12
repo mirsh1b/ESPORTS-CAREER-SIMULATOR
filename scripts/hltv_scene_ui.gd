@@ -28,7 +28,7 @@ const METRIC_SPECS := [["K/D","kd","Убийства / смерти"],["ADR","ad
 const PER_PAGE := 20
 const CARD_PAGE := 6
 const RANK_PAGE := 30
-const RAIL_WIDTH := 280.0
+const RAIL_WIDTH := 360.0
 const ROW_BUDGET_USEC := 2000
 const ROW_BATCH_LIMIT := 3
 const SORT_KEYS := ["rank","rating","wins","titles","name"]
@@ -365,10 +365,11 @@ static func compact_player(ui,parent: Control,member: Dictionary,index: Dictiona
 	var player: Button=ui._profile_button(id,nick,24,76 if inline_rank else 90)
 	ClubBadge.attach_current(ui,player,id,true,ClubBadge.INLINE_SIZE,context)
 	player.name="HLTVCompactPlayer_"+id
+	player.icon=D.Portal.portrait(ui,id)
 	player.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	compact_skin(player)
-	player.custom_minimum_size.y=24
-	player.add_theme_constant_override("icon_max_width",20)
+	player.custom_minimum_size.y=44
+	player.add_theme_constant_override("icon_max_width",38)
 	identity.add_child(player)
 	faceit_strip(ui,identity,id,member,not inline_rank)
 	var b := link(ui,cell,"",open_player.bind(ui,id),true)
@@ -432,7 +433,7 @@ static func compact_club_row(ui,parent: Control,team: Dictionary,rank: Dictionar
 	title.expand_icon=true
 	title.add_theme_constant_override("icon_max_width",23)
 	title.custom_minimum_size.y=25
-	title.add_theme_font_size_override("font_size",13)
+	title.add_theme_font_size_override("font_size",16)
 	title.tooltip_text=str(team.get("name",tag))+" · Открыть клуб"
 	var detail := "%s · %d оч. · %d OVR"%[str(team.get("tier",rank.get("tier","—"))),int(rank.get("points",0)),int(team.get("rating",rank.get("rating",0)))]
 	var own := tag==str(contract.get("tag",""))
@@ -474,10 +475,10 @@ static func _rank_row(ui,parent: Control,team: Dictionary,wide: bool,alternate: 
 		title.name="HLTVSceneClub_"+tag
 		title.icon=Art.logo(tag)
 		title.expand_icon=true
-		title.add_theme_constant_override("icon_max_width",28)
+		title.add_theme_constant_override("icon_max_width",40)
 		compact_skin(title)
-		title.custom_minimum_size.y=28
-		title.add_theme_font_size_override("font_size",13)
+		title.custom_minimum_size.y=48
+		title.add_theme_font_size_override("font_size",16)
 	_rank_cell(ui,row,"Тир" if header else str(team.get("tier","—")),44,BLUE,header)
 	_rank_cell(ui,row,"Очки" if header else str(int(team.get("points",0))),78,INK,true)
 	_rank_cell(ui,row,"Состав" if header else str(int(team.get("rating",0))),66,INK,header)
@@ -851,10 +852,7 @@ static func tier_page(ui,parent: Control,tier_data: Dictionary,elo: int,rankings
 	var bar := heading(ui,parent,"%s / %s"%[tier,str(tier_data["subtitle"])],detail)
 	var header_row := bar.get_child(0) as HBoxContainer
 	text(ui,header_row,"Доступен" if elo>=threshold else "Закрыт",11,D.GREEN if elo>=threshold else MUTED,true)
-	var cup:=link(ui,header_row,"Кубок "+tier+"   →",func():
-		ui.set_meta("TournamentWorkspace",1)
-		ui.set_meta("cup_filter_1",["","OPEN","T3","T2","T1"].find(tier))
-		ui._open_career_page("TOURNAMENTS"))
+	var cup:=link(ui,header_row,"Кубок "+tier+"   →",_open_cup.bind(ui,tier))
 	cup.custom_minimum_size.x=122
 	var wide := D.width(ui)>=1400.0
 	var layout := D.row(parent,wide,8)
@@ -865,6 +863,7 @@ static func tier_page(ui,parent: Control,tier_data: Dictionary,elo: int,rankings
 		var rail := D.column(layout)
 		rail.size_flags_horizontal=Control.SIZE_FILL
 		rail.custom_minimum_size.x=RAIL_WIDTH
+		_leader(ui,rail,rankings)
 		sidebar(ui,rail,rankings,life)
 	else:
 		var summaries := D.row(layout,D.width(ui)>=760.0,8)
@@ -877,4 +876,136 @@ static func ranking_page(ui,parent: Control,rankings: Array) -> void:
 	heading(ui,parent,"Рейтинг команд Counter-Strike","%d клубов"%rankings.size())
 	var note := text(ui,parent,"Позиции по официальным результатам игрового мира; рейтинг состава показан отдельно.",13,MUTED)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	directory(ui,parent,rankings,rank_index(rankings),true)
+	if D.width(ui)>=1170 and not rankings.is_empty():
+		var sides:=D.Portal.split(parent,true,2.4)
+		directory(ui,sides[0],rankings,rank_index(rankings),true)
+		_leader(ui,sides[1],rankings)
+	else: directory(ui,parent,rankings,rank_index(rankings),true)
+
+static func _leader(ui,parent: Control,rankings: Array) -> void:
+	if rankings.is_empty(): return
+	var best: Dictionary=rankings[0]
+	var tag:=str(best["tag"])
+	var card:=D.Portal.section(ui,parent,"Лидер рейтинга")
+	var hero:=PanelContainer.new()
+	hero.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	card.add_child(hero)
+	D.Portal.photo(hero,"ANCIENT")
+	D.Portal.picture(hero,Art.logo(tag),198,0,false)
+	var title:=link(ui,card,"#%d    %s   ↗"%[int(best.get("rank",1)),ClubNames.club_display_name(tag)],Callable(ui,"_open_club_page").bind(tag),true)
+	title.add_theme_font_size_override("font_size",23)
+	D.Portal.pair(ui,card,"Очки",str(best.get("points",0)),BLUE)
+	D.Portal.pair(ui,card,"Трофеи",str(best.get("titles",0)),D.GOLD)
+	var cache:=archive_cache(ui)
+	if cache.get("leader_tag","")!=tag:
+		cache["leader_tag"]=tag
+		cache["leader_maps"]=latest_maps(filtered(ui,0,"","","",tag),5)
+	if not cache.get("leader_maps",[]).is_empty():
+		text(ui,card,"Последние карты",15,MUTED)
+		var form:=D.row(card,true)
+		for m in cache.leader_maps:
+			var win: bool=(m.a==tag)==(int(m.score_a)>int(m.score_b))
+			var btn:=link(ui,form,"В" if win else "П",open_results.bind(ui,int(m.id)),true)
+			btn.alignment=HORIZONTAL_ALIGNMENT_CENTER
+			btn.add_theme_color_override("font_color",D.GREEN if win else D.RED)
+			btn.tooltip_text="%s  ·  %s  %d:%d  %s"%[m.map,m.a,m.score_a,m.score_b,m.b]
+
+static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: String="",lineup: Array=[]) -> void:
+	var c: Dictionary=ui.career
+	var team: Dictionary=Contract.state(c)["amateur"]
+	var title:=str(team.get("name","")) if active else "Свободный агент"
+	var signed:=not tag.is_empty()
+	var count:=mini(5,lineup.size() if signed else 1+members.size())
+	if signed:
+		title=ClubNames.club_display_name(tag)
+		ui._add_page_header("HLTV",title,"Профессиональная сцена   /   %s   /   %d из 5"%["Ты в запасе" if int(Contract.state(c)["bench_since"])>0 else "Основной состав",count])
+	else:
+		ui._add_page_header("HLTV",title,"Любительская сцена   /   %s   /   %d из 5"%["Основной состав" if active else "Сбор команды",count])
+	var grid:=GridContainer.new()
+	var width:=D.width(ui)
+	grid.columns=5 if width>=1150 else (3 if width>=720 else (2 if width>=480 else 1))
+	grid.add_theme_constant_override("h_separation",12)
+	grid.add_theme_constant_override("v_separation",12)
+	ui.page_container.add_child(grid)
+	var height:=clampf(width/grid.columns-42,165,325)
+	for i in range(5):
+		var body:=D.Portal.section(ui,grid,"")
+		if i>=count:
+			var empty: Button=ui._button("Открыть клуб" if signed else "+   Пригласить",Callable(ui,"_open_club_page").bind(tag) if signed else _amateur.bind(ui),false)
+			empty.custom_minimum_size.y=height
+			body.add_child(empty)
+			body.add_child(ui._label("Свободное место  ·  %d / 5"%(i+1),16,MUTED,true))
+			continue
+		var id: String=str(lineup[i]["id"]) if signed else ("you" if i==0 else str(members[i-1]))
+		var human:=id=="you"
+		var p: Dictionary=c if human else Accounts.owner(c,id)
+		var nick:=str(c.get("player_name","Ты")) if human else str(p.get("name",id))
+		var picture:=Button.new()
+		picture.custom_minimum_size.y=height
+		picture.tooltip_text=nick
+		picture.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		body.add_child(picture)
+		var image:=D.Portal.picture(picture,D.Portal.portrait(ui,id),0)
+		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var b: Button=ui._profile_button(id,nick+("   ·   ТЫ" if human else ""),30,112,"",true)
+		b.add_theme_font_size_override("font_size",19)
+		b.custom_minimum_size.y=42
+		body.add_child(b)
+		picture.disabled=b.disabled
+		picture.pressed.connect(func(): b.pressed.emit())
+		var role:=str(lineup[i].get("role","") if signed else p.get("preferred_role",""))
+		var caption: Label=ui._label(preload("res://scripts/role_choice.gd").title(role,true) if not role.is_empty() else "Роль не выбрана",15,BLUE,true)
+		body.add_child(caption)
+		var history: Array=Accounts.primary(c,"faceit_history",[]) if human else p.get("history",[])
+		var stats:=preload("res://scripts/faceit_recent_stats.gd").stats({"history":history})
+		var elo:=faceit_elo(ui,id,p)
+		var row:=D.row(body,true,4)
+		for spec in [["ELO",str(elo) if elo>=0 else "—"],["ADR","%.1f"%stats.adr if stats.adr>=0 else "—"],["K/D","%.2f"%stats.kd if stats.kd_available else "—"]]:
+			var col:=D.column(row)
+			col.add_theme_constant_override("separation",1)
+			col.add_child(ui._label(spec[0],13,MUTED,true))
+			col.add_child(ui._label(spec[1],19,D.GREEN if spec[0]=="K/D" else INK,true))
+			col.tooltip_text="FACEIT · последние 20 матчей"
+	if signed:
+		var actions:=D.row(ui.page_container,width>=700)
+		for entry in [["Клуб и расписание",Callable(ui,"_open_club_page").bind(tag)],["Мой контракт",_contract.bind(ui)],["Турниры",Callable(ui,"_open_career_page").bind("TOURNAMENTS")]]:
+			var action: Button=ui._button(entry[0],entry[1],actions.get_child_count()==0)
+			action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			actions.add_child(action)
+		ui._roster_club_schedule(tag,width<1050)
+		return
+	var lower:=D.row(ui.page_container,width>=850,14)
+	var cup:=D.Portal.section(ui,lower,"Open Circuit Cup",D.GOLD)
+	var event:=preload("res://scripts/amateur_circuit.gd").current(c)
+	var stage:="Состав и регистрация"
+	if not event.is_empty():
+		stage=("Финал" if int(event.get("round",0))==1 else "Полуфиналы")+"   /   "+Calendar.date_text(int(event["day"]))+"   ·   18:00"
+		if preload("res://scripts/amateur_format.gd").human_index(event)<0: stage+="   ·   Без твоей команды"
+	D.Portal.banner(ui,cup,stage,"Четыре команды   /   Любительская сцена","SCENE")
+	var actions:=D.row(cup,width>=620)
+	for entry in [["Состав и регистрация",_amateur.bind(ui)],["Open Circuit Cup   →",_open_cup.bind(ui,"OPEN")]]:
+		var action: Button=ui._button(entry[0],entry[1],actions.get_child_count()==0)
+		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		actions.add_child(action)
+	var goals:=D.Portal.section(ui,lower,"Отчёт скаута   /   Путь в T3")
+	for item in [["ELO основного аккаунта","elo"],["Карты на основе","maps"],["Сила игрока","skill"]]:
+		var value:=float(report.get("actual_"+item[1],0))
+		var limit:=float(report.get("required_"+item[1],0))
+		var tint:=D.GREEN if value>=limit else D.GOLD
+		D.Portal.pair(ui,goals,item[0],str(value).trim_suffix(".0")+" / "+str(limit).trim_suffix(".0") if limit>0 else "%d · без порога"%value,tint)
+		goals.add_child(ui._progress(100.0*value/limit if limit>0 else 100.0,tint))
+	goals.add_child(ui._button("Профессиональная сцена   →",Callable(ui,"_open_career_page").bind("SCENE"),false))
+
+static func _amateur(ui) -> void:
+	ui.set_meta("cyber_career_tab","AMATEUR")
+	ui._open_career_page("CAREER")
+
+static func _open_cup(ui,tier: String) -> void:
+	ui.set_meta("TournamentWorkspace",1)
+	ui.set_meta("cup_filter_1",["","OPEN","T3","T2","T1"].find(tier))
+	ui._open_career_page("TOURNAMENTS")
+
+static func _contract(ui) -> void:
+	ui.set_meta("cyber_career_tab","DYNAMICS")
+	ui.set_meta("CareerDynamicsViews",0)
+	ui._open_career_page("CAREER")

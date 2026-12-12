@@ -75,15 +75,91 @@ static func banner(ui,parent: Control,title: String,detail: String,page: String)
 	photo(frame,MAPS.get(page,"MIRAGE"))
 	var inset:=MarginContainer.new()
 	for side in ["top","bottom","left","right"]:
-		inset.add_theme_constant_override("margin_"+side,14 if side in ["top","bottom"] else 22)
+		inset.add_theme_constant_override("margin_"+side,20 if side in ["top","bottom"] else 26)
 	frame.add_child(inset)
 	var col:=VBoxContainer.new()
 	col.add_theme_constant_override("separation",3)
 	inset.add_child(col)
 	col.add_child(ui._label("HLTV    /    COUNTER-STRIKE 2",12,ORANGE,true))
-	for spec in [[title,29,INK],[detail,15,MUTED]]:
+	for spec in [[title,38,INK],[detail,18,MUTED]]:
 		if str(spec[0]).is_empty(): continue
 		var l: Label=ui._label(spec[0],spec[1],spec[2],spec[1]>20)
 		l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		col.add_child(l)
 	return frame
+
+static func portrait(ui,id: String) -> Texture2D:
+	if id=="you":
+		var chosen:=Art.Portraits.texture(Art.Portraits.choice(ui.career))
+		if chosen!=null: return chosen
+	else:
+		var photo_tex:=Art.facepack_texture(id)
+		if photo_tex!=null: return photo_tex
+		var person:=preload("res://scripts/faceit_accounts.gd").owner(ui.career,id)
+		var selected:=Art.Portraits.texture(int(person.get("faceit_avatar_portrait",-1)))
+		if selected!=null: return selected
+	return Art.account_avatar(ui.career,id)
+
+static func picture(parent: Control,texture: Texture2D,height: float,width: float=0,cover: bool=true) -> TextureRect:
+	var img:=TextureRect.new()
+	img.texture=texture
+	img.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED if cover else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.custom_minimum_size=Vector2(width,height)
+	img.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	if width<=0: img.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(img)
+	return img
+
+static func section(ui,parent: Control,title: String,accent: Color=SKY) -> VBoxContainer:
+	var panel:=PanelContainer.new()
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel",surface(PANEL))
+	parent.add_child(panel)
+	var stack:=VBoxContainer.new()
+	stack.add_theme_constant_override("separation",0)
+	panel.add_child(stack)
+	if not title.is_empty():
+		var head:=PanelContainer.new()
+		var skin:=surface(Color("#263c54"),accent,13)
+		skin.set_border_width_all(0)
+		skin.border_width_left=4
+		head.add_theme_stylebox_override("panel",skin)
+		head.add_child(ui._label(title,21,INK,true))
+		stack.add_child(head)
+	var inset:=MarginContainer.new()
+	for side in ["top","bottom","left","right"]: inset.add_theme_constant_override("margin_"+side,14)
+	stack.add_child(inset)
+	var body:=VBoxContainer.new()
+	body.add_theme_constant_override("separation",10)
+	inset.add_child(body)
+	return body
+
+static func split(parent: Control,wide: bool,ratio: float=2.15) -> Array:
+	var row: BoxContainer=HBoxContainer.new() if wide else VBoxContainer.new()
+	row.add_theme_constant_override("separation",16)
+	parent.add_child(row)
+	var result: Array=[]
+	for i in range(2):
+		var col:=VBoxContainer.new()
+		col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		col.size_flags_stretch_ratio=ratio if i==0 else 1.0
+		col.add_theme_constant_override("separation",12)
+		row.add_child(col)
+		result.append(col)
+	return result
+
+static func pair(ui,parent: Control,key: String,value: String,tint: Color=INK) -> void:
+	var row:=HBoxContainer.new()
+	var label: Label=ui._label(key,16,MUTED,false)
+	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	row.add_child(label)
+	var number: Label=ui._label(value,19,tint,true)
+	number.autowrap_mode=TextServer.AUTOWRAP_OFF
+	number.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	number.tooltip_text=value
+	number.custom_minimum_size.x=125
+	number.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(number)
+	parent.add_child(row)

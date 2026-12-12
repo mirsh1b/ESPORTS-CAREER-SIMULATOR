@@ -15,6 +15,7 @@ const World = preload("res://scripts/faceit_world.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const TeamBackdrops = preload("res://scripts/team_backdrops.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
+const Portal=preload("res://scripts/hltv_design.gd")
 const BG := Color("#202b35")
 const PANEL := Color("#293743")
 const LINE := Color("#394957")
@@ -365,7 +366,7 @@ static func _name(ui,row: Control,id: String,name: String,callback: Callable) ->
 	var button := _action(ui,name,callback)
 	button.name = "HLTVPlayer_"+id
 	button.tooltip_text = name+" · "+"Открыть профиль HLTV"
-	button.icon = Art.avatar(id)
+	button.icon = Portal.portrait(ui,id)
 	button.expand_icon = true
 	button.add_theme_constant_override("icon_max_width",30)
 	button.custom_minimum_size = Vector2(160,28)
@@ -403,7 +404,20 @@ static func _toggle_columns(ui,body: VBoxContainer,opts: Dictionary) -> void:
 
 static func _players(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	var ranked := HLTVDirectory.ranked_players(ui,maps,opts)
-	var table := panel(ui,body)
+	var host: Control=body
+	if not ranked.is_empty() and Workspace.workspace_size(ui).x>=1390:
+		var sides:=Portal.split(body,true,2.55)
+		host=sides[0]
+		var best: Dictionary=ranked[0]
+		var side:=Portal.section(ui,sides[1],"Первый в выборке")
+		Portal.picture(side,Portal.portrait(ui,str(best.id)),255,0,false)
+		var profile:=_action(ui,str(best.name)+"   ↗",_player.bind(ui,body,opts,str(best.id)),true)
+		profile.add_theme_font_size_override("font_size",21)
+		side.add_child(profile)
+		Portal.pair(ui,side,"Карт",str(best.maps))
+		Portal.pair(ui,side,"ADR","%.1f"%best.adr)
+		Portal.pair(ui,side,"Рейтинг","%.2f"%best.rating,GREEN)
+	var table := panel(ui,host)
 	var title := HBoxContainer.new()
 	table.add_child(title)
 	var heading: Label = ui._label("РЕЙТИНГ ИГРОКОВ" + "  ·  " + str(ranked.size()),20,WHITE,true)
@@ -654,13 +668,46 @@ static func _result_card(ui,box: VBoxContainer,body: VBoxContainer,opts: Diction
 		_result_match_button(ui,team_row,body,opts,m)
 	_match_surface(ui,card,margin,body,opts,int(m["id"]),index%2==0,true)
 
+static func _highlight(ui,parent: Control,body: VBoxContainer,opts: Dictionary,m: Dictionary) -> void:
+	var side:=Portal.section(ui,parent,"Лидеры карты")
+	var banner:=PanelContainer.new()
+	banner.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	side.add_child(banner)
+	Portal.photo(banner,str(m.map))
+	var inset:=MarginContainer.new()
+	for edge in ["left","right","top","bottom"]: inset.add_theme_constant_override("margin_"+edge,20)
+	banner.add_child(inset)
+	var copy:=VBoxContainer.new()
+	inset.add_child(copy)
+	copy.add_child(ui._label("%s   /   %s"%[m.event,m.map],17,Portal.ORANGE,true))
+	var score: Label=ui._label("%s   %d : %d   %s"%[ClubNames.club_display_name(m.a),m.score_a,m.score_b,ClubNames.club_display_name(m.b)],27,WHITE,true)
+	score.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	copy.add_child(score)
+	for player in Stats.rankings([m]).slice(0,5):
+		var row:=HBoxContainer.new()
+		side.add_child(row)
+		Portal.picture(row,Portal.portrait(ui,str(player.id)),48,48)
+		var b:=_action(ui,str(player.name),_player.bind(ui,body,opts,str(player.id)))
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.clip_text=true
+		row.add_child(b)
+		row.add_child(ui._label("  %.2f RTG    %.1f ADR"%[player.rating,player.adr],15,GREEN,true))
+	side.add_child(_action(ui,"Открыть матч   →",_match.bind(ui,body,opts,int(m.id)),true))
+
 static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	var reversed := maps.duplicate()
 	reversed.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["day"]) > int(b["day"]) if int(a["day"]) != int(b["day"]) else int(a["id"]) > int(b["id"]))
-	var box := panel(ui,body,"ПОСЛЕДНИЕ РЕЗУЛЬТАТЫ КАРТ")
-	box.add_theme_constant_override("separation",10)
+	var host: Control=body
 	var width := _result_width(ui,body)
 	var offset := int(opts["page"])*PAGE_SIZE
+	var available:=Workspace.workspace_size(ui).x
+	if available>=1400 and offset<reversed.size():
+		var sides:=Portal.split(body,true,1.8)
+		host=sides[0]
+		width=(available-128)*0.63-42
+		_highlight(ui,sides[1],body,opts,reversed[offset])
+	var box := panel(ui,host,"ПОСЛЕДНИЕ РЕЗУЛЬТАТЫ КАРТ")
+	box.add_theme_constant_override("separation",10)
 	var last_day := -1
 	for i in range(offset,mini(reversed.size(),offset+PAGE_SIZE)):
 		var m: Dictionary = reversed[i]

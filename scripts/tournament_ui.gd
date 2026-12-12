@@ -347,7 +347,10 @@ static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: St
 	events.sort_custom(func(a,b): return int(a.get("start",0))+(3 if a.has("tier") else 7)>int(b.get("start",0))+(3 if b.has("tier") else 7))
 	var history:=Design.accent_card(ui,rail,"Архив турниров","Завершено  ·  %d"%events.size(),Portal.SKY)
 	history.name="CyberCupArchive"
-	var archive_rows:=VBoxContainer.new()
+	var archive_rows:=GridContainer.new()
+	archive_rows.columns=2 if Design.width(ui)>=1300 and events.size()>1 else 1
+	archive_rows.add_theme_constant_override("h_separation",15)
+	archive_rows.add_theme_constant_override("v_separation",15)
 	archive_rows.name="TournamentArchiveRows"
 	history.add_child(archive_rows)
 	if events.size()>6:
@@ -364,10 +367,11 @@ static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: St
 			_open_cup(ui,archive_rows,e,true)
 			continue
 		var archive_card := ResultUI.surface(archive_rows,Design.GOLD.darkened(0.45),Color("#1c2733"),8)
+		Portal.banner(ui,archive_card,str(e.get("name","Турнир")),"Сезонный кубок   /   "+str(e.get("tier","")),{"T1":"SCENE","T2":"CLUBS","T3":"ROSTER"}.get(e.get("tier",""),"TOURNAMENTS"))
 		var archive_head := ResultUI.horizontal(archive_card)
 		var champion := str(e.get("champion",""))
-		if not champion.is_empty(): archive_head.add_child(Art.view(Art.logo(champion),Vector2(38,38)))
-		var archive_title: Button=ui._button("%s   /   %s #%d   ·   %s  ↗"%[e.get("tier",""),e.get("name",""),e.get("edition",0),Dates.date_text(int(e.get("start",1))+3)],_results.bind(ui,e),false)
+		if not champion.is_empty(): archive_head.add_child(Art.view(Art.logo(champion),Vector2(64,64)))
+		var archive_title: Button=ui._button("Финал #%d   ·   %s  ↗"%[e.get("edition",0),Dates.date_text(int(e.get("start",1))+3)],_results.bind(ui,e),false)
 		archive_title.name="TournamentArchiveTitle_"+str(e.get("tier",""))+"_"+str(e.get("edition",0))
 		archive_title.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
 		archive_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -384,7 +388,8 @@ static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: St
 			champion_link.tooltip_text="Открыть страницу чемпиона"
 			TeamBackdrops.button(champion_link,champion)
 			archive_head.add_child(champion_link)
-		_line(ui,archive_card,"Призовые клуба: $%d"%roundi(float(e.get("prize",0))*0.6),Design.GOLD)
+		Portal.pair(ui,archive_card,"Призовой фонд","$%d"%int(e.get("prize",0)),Design.GREEN)
+		if not champion.is_empty(): Portal.pair(ui,archive_card,"Победителю","$%d"%roundi(float(e.get("prize",0))*0.6),Design.GOLD)
 		var mvp: Dictionary=e.get("mvp",{})
 		if not str(mvp.get("id","")).is_empty():
 			archive_card.add_child(ui._profile_button(str(mvp["id"]),"MVP   /   %s   ·   %.2f RTG"%[mvp.get("name",""),mvp.get("rating",0.0)],30,0))

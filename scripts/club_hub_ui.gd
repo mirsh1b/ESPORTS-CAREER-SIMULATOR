@@ -138,7 +138,7 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 	var title:=D.row(schedule,true,6)
 	var heading:=caption(title,"ЖИЗНЬ КОМАНДЫ / РАСПИСАНИЕ",14 if compact else 16,INK,true)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var more: Button=ui._button("Подробнее →",set_tab.bind(ui,5),false)
+	var more: Button=ui._button("Подробнее →",Callable(ui,"_open_club_page").bind(tag,5) if ui.active_page=="ROSTER" else set_tab.bind(ui,5),false)
 	more.custom_minimum_size=Vector2(90,26)
 	more.name="ClubScheduleDetails"
 	D.action(more,false,D.GREEN)
@@ -154,7 +154,7 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 		var timing:=Calendar.clock_text(at)+" — "+Calendar.clock_text(at+duration)
 		if slot["kind"]=="SCRIM": timing+=" · план"
 		if bool(slot.get("done",false)): timing+=" · старт обработан"
-		var entry: Button=ui._button(heading_text+"\n"+timing,set_tab.bind(ui,5),false)
+		var entry: Button=ui._button(heading_text+"\n"+timing,Callable(ui,"_open_club_page").bind(tag,5) if ui.active_page=="ROSTER" else set_tab.bind(ui,5),false)
 		entry.name="ClubScheduleSession_"+str(at)
 		entry.custom_minimum_size=Vector2(145,52)
 		entry.alignment=HORIZONTAL_ALIGNMENT_LEFT
@@ -181,7 +181,7 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 				caption(status,"Соперник: "+str(t.get("key","")),12,ICE,false,true)
 				break
 	events(ui,status,tag,false,true)
-	var history: Button=ui._button("История турниров →",set_tab.bind(ui,3),false)
+	var history: Button=ui._button("История турниров →",Callable(ui,"_open_club_page").bind(tag,3) if ui.active_page=="ROSTER" else set_tab.bind(ui,3),false)
 	history.name="ClubOverviewHistory"
 	history.custom_minimum_size=Vector2(0,27)
 	D.action(history,false,ICE)

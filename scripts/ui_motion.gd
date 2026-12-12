@@ -52,8 +52,9 @@ static func reveal(control: Control, duration: float = 0.12, strength: float = 0
 	var tween := control.create_tween().set_ignore_time_scale(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	control.set_meta(REVEAL,tween)
 	tween.tween_property(control,"modulate:a",alpha,duration).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var tween_id:=tween.get_instance_id()
 	tween.finished.connect(func():
-		if is_instance_valid(control) and control.has_meta(REVEAL) and control.get_meta(REVEAL)==tween:
+		if is_instance_valid(control) and control.has_meta(REVEAL) and control.get_meta(REVEAL).get_instance_id()==tween_id:
 			control.remove_meta(REVEAL)
 			control.remove_meta(ALPHA))
 	return tween
@@ -109,8 +110,9 @@ static func feedback(button: Button, target: Color, duration: float = 0.075) -> 
 	button.set_meta(FEEDBACK,tween)
 	tween.tween_property(button,"self_modulate",target,duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if target==Color.WHITE:
+		var tween_id:=tween.get_instance_id()
 		tween.finished.connect(func():
-			if is_instance_valid(button) and button.has_meta(FEEDBACK) and button.get_meta(FEEDBACK)==tween:
+			if is_instance_valid(button) and button.has_meta(FEEDBACK) and button.get_meta(FEEDBACK).get_instance_id()==tween_id:
 				button.remove_meta(FEEDBACK))
 
 static func clear_feedback(button: Button) -> void:

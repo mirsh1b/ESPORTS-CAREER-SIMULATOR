@@ -468,6 +468,9 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		render.call())
 	render.call()
 
+static func _kind_label(ui,kind: String) -> String:
+	return {"TRANSFER":"Трансфер","SIGN":"Подписание","RELEASE":"Уход","RENEW":"Продление"}.get(kind,ui._t(kind))
+
 static func _news(ui,parent: Control,events: Array) -> void:
 	var card:=_surface(parent,BLUE,10)
 	card.name="CyberMarketNews"
@@ -483,7 +486,10 @@ static func _news(ui,parent: Control,events: Array) -> void:
 	var types:=["","TRANSFER","SIGN","RELEASE","RENEW"]
 	for label in ["Все события","Трансферы","Подписания","Уходы","Продления"]: kind.add_item(label)
 	filters.add_child(kind)
-	var rows:=Layout.bounded_list(card,350,"MarketNewsList")
+	var sides:=Design.Portal.split(card,Design.width(ui)>=1170,1.95)
+	var rows:=Layout.bounded_list(sides[0],clampf(Layout.workspace_size(ui).y*0.57,400,700),"MarketNewsList")
+	var detail:=Design.Portal.section(ui,sides[1],"Карточка перехода")
+	var chosen:={"record":{}}
 	var records: Array=[]
 	for event in events:
 		if not event is Dictionary: continue
@@ -493,6 +499,8 @@ static func _news(ui,parent: Control,events: Array) -> void:
 		for child in rows.get_children(): rows.remove_child(child); child.queue_free()
 		var needle:=query.text.strip_edges().to_lower()
 		var count:=0
+		var first: Dictionary={}
+		var found:=false
 		for record in records:
 			var e: Dictionary=record["event"]
 			var origin:=str(e.get("from",""))
@@ -500,22 +508,68 @@ static func _news(ui,parent: Control,events: Array) -> void:
 			var event_kind:=str(e.get("kind",""))
 			if kind.selected>0 and event_kind!=types[kind.selected]: continue
 			if not needle.is_empty() and not (str(record["name"])+" "+origin+" "+destination+" "+_club_name(ui,origin)+" "+_club_name(ui,destination)).to_lower().contains(needle): continue
+			if first.is_empty(): first=record
+			if is_same(record,chosen.record): found=true
 			var tile:=_surface(rows,GREEN if event_kind=="SIGN" else GOLD if event_kind=="TRANSFER" else BLUE,7)
-			var top:=Design.row(tile,true,5)
-			_text(top,"День %d"%int(e.get("day",0)),12,MUTED)
-			var nick: Button=ui._nickname_button(str(e.get("id","")),str(record["name"]),16,INK)
-			top.add_child(nick)
-			_text(top,ui._t(event_kind),12,GOLD,true)
-			var clubs:=Design.row(tile,true,5)
-			_text(clubs,_club_name(ui,origin),14,MUTED,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			_text(clubs,"→",18,BLUE,true)
-			_text(clubs,_club_name(ui,destination),14,INK,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			_text(clubs,_money(int(e.get("fee",0))),15,GREEN,true)
+			var top:=Design.row(tile,true,12)
+			var id:=str(e.get("id",""))
+			Design.Portal.picture(top,Design.Portal.portrait(ui,id),64,64)
+			var info:=Design.column(top,0.75)
+			var nick: Button=ui._nickname_button(id,str(record.name),17,INK)
+			info.add_child(nick)
+			_text(info,_kind_label(ui,event_kind),13,GOLD,true)
+			var path:=Design.row(top,Design.width(ui)>=890,8)
+			path.size_flags_stretch_ratio=1.6
+			for index in range(2):
+				var club:=origin if index==0 else destination
+				if index==1: _text(path,"→",20,BLUE,true)
+				if club!="" and club!="FREE": Design.Portal.picture(path,Art.logo(club),32,32,false)
+				var label:=_text(path,_club_name(ui,club),16,INK,true)
+				label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+				label.clip_text=true
+				label.tooltip_text=label.text
+			var pick: Button=ui._button(_money(int(e.get("fee",0)))+"    ›",_show_transfer.bind(ui,detail,record,chosen),false)
+			pick.custom_minimum_size.x=125
+			pick.add_theme_color_override("font_color",GREEN)
+			pick.tooltip_text="Показать переход · "+str(record.name)
+			top.add_child(pick)
+			_text(top,preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))),14,MUTED)
 			count+=1
+		_show_transfer(ui,detail,chosen.record if found else first,chosen)
 		if count==0: _text(rows,"Нет подходящих событий.",14,MUTED,false,true)
-	query.text_changed.connect(func(_value: String): render.call())
-	kind.item_selected.connect(func(_index: int): render.call())
+	var delay:=Timer.new()
+	delay.one_shot=true
+	delay.wait_time=0.16
+	card.add_child(delay)
+	delay.timeout.connect(render)
+	query.text_changed.connect(func(_value: String): delay.start())
+	kind.item_selected.connect(func(_index: int):
+		delay.stop()
+		render.call())
 	render.call()
+
+static func _show_transfer(ui,detail: VBoxContainer,record: Dictionary,chosen: Dictionary) -> void:
+	for child in detail.get_children():
+		detail.remove_child(child)
+		child.queue_free()
+	chosen.record=record
+	if record.is_empty():
+		_text(detail,"Здесь появятся данные о переходе.",16,MUTED,false,true)
+		return
+	var e: Dictionary=record.event
+	var id:=str(e.get("id",""))
+	var head:=Design.row(detail,true,16)
+	Design.Portal.picture(head,Design.Portal.portrait(ui,id),154,154)
+	var info:=Design.column(head)
+	_text(info,record.name,25,INK,true,true)
+	_text(info,_kind_label(ui,str(e.get("kind",""))),15,BLUE,true,true)
+	_text(info,_money(int(e.get("fee",0))),25,GREEN,true,true)
+	for entry in [["Прежний клуб","from"],["Новый клуб","to"]]:
+		Design.Portal.pair(ui,detail,entry[0],_club_name(ui,str(e.get(entry[1],""))))
+	Design.Portal.pair(ui,detail,"Дата перехода",preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))))
+	if not id.is_empty():
+		detail.add_child(ui._profile_button(id,"Открыть профиль игрока   →",30,180))
+	if Design.Portal.Motion.enabled(ui): Design.Portal.Motion.reveal(detail)
 
 # The report is a dated observation, not a live reveal of hidden potential.
 static func _feature_header(ui,parent: Control,kind: String,kicker: String,title: String,accent: Color) -> void:

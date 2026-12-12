@@ -16,21 +16,23 @@ const Art = preload("res://scripts/visual_assets.gd")
 const TeamBackdrops = preload("res://scripts/team_backdrops.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Portal=preload("res://scripts/hltv_design.gd")
-const BG := Color("#202b35")
-const PANEL := Color("#293743")
-const LINE := Color("#394957")
-const BLUE := Color("#91b9e8")
-const WHITE := Color("#eef4fa")
-const MUTED := Color("#a5b8ca")
-const GREEN := Color("#8bd59a")
-const RED := Color("#ec9a9a")
+const LiveSheet = preload("res://scripts/hltv_statistics/workspace.gd")
+const SheetKit = preload("res://scripts/hltv_teams/kit.gd")
+const BG := SheetKit.DARK
+const PANEL := SheetKit.CARD
+const LINE := SheetKit.LINE
+const BLUE := SheetKit.SKY
+const WHITE := SheetKit.WHITE
+const MUTED := SheetKit.MUTED
+const GREEN := SheetKit.GREEN
+const RED := SheetKit.RED
 const PAGE_SIZE := 12
 const HISTORY_SIZE := 20
-const BROADCAST_HOME := Color("#247aa5")
-const BROADCAST_AWAY := Color("#a18a47")
+const MatchSheet = preload("res://scripts/hltv_statistics/match_sheet.gd")
+const BROADCAST_HOME := SheetKit.SKY
+const BROADCAST_AWAY := SheetKit.GOLD
 const BROADCAST_INK := Color("#eef4fa")
 const BROADCAST_MUTED := Color("#a5b8ca")
-const TAB_ICONS := {"players":"STATS","teams":"ROSTER","events":"TOURNAMENTS","results":"LIVE","roster":"CAREER"}
 
 static func loc(_ui,_en: String,ru: String) -> String:
 	return ru
@@ -38,7 +40,7 @@ static func loc(_ui,_en: String,ru: String) -> String:
 static func panel(ui,parent: Control,title: String = "") -> VBoxContainer:
 	var outer := PanelContainer.new()
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer.add_theme_stylebox_override("panel",preload("res://scripts/hltv_design.gd").surface(Color("#172535")))
+	outer.add_theme_stylebox_override("panel",SheetKit.skin(PANEL,LINE,14))
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(outer)
 	var margin := MarginContainer.new()
@@ -49,51 +51,30 @@ static func panel(ui,parent: Control,title: String = "") -> VBoxContainer:
 	box.add_theme_constant_override("separation",10)
 	margin.add_child(box)
 	if not title.is_empty():
-		box.add_child(ui._label(title,14,BLUE,true))
+		box.add_child(ui._label(title,18,BLUE,true))
 	return box
 
-static func _metric_tile(ui,parent: Control,title: String,value: String,caption: String,callback: Callable,name: String) -> void:
-	var card := Button.new()
-	card.name=name
-	card.text=""
-	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	card.custom_minimum_size=Vector2(190,92)
-	card.focus_mode=Control.FOCUS_ALL
-	card.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	card.tooltip_text=caption+" · Открыть раздел"
-	var tile_skin: StyleBoxFlat=ui._make_style(Color("#293743"),Color("#455a70"),8)
-	tile_skin.border_width_top=2
-	tile_skin.border_width_left=2
-	tile_skin.shadow_color=Color("#000000",0.16)
-	tile_skin.shadow_size=3
-	tile_skin.shadow_offset=Vector2(0,1)
-	card.add_theme_stylebox_override("normal",tile_skin)
-	card.add_theme_stylebox_override("hover",ui._make_style(Color("#34485b"),BLUE,8))
-	card.add_theme_stylebox_override("pressed",ui._make_style(Color("#304253"),BLUE,8))
-	card.pressed.connect(callback)
-	parent.add_child(card)
-	var margin:=MarginContainer.new()
-	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	for edge in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+edge,12)
-	card.add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var content:=VBoxContainer.new()
-	content.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override("separation",2)
-	margin.add_child(content)
-	for item in [ui._label(title,11,MUTED,true),ui._label(value,24,WHITE,true),ui._label(caption,11,MUTED,false)]:
-		item.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		content.add_child(item)
-
-static func _hero(ui,parent: Control) -> void:
-	var hero:=preload("res://scripts/hltv_design.gd").banner(ui,parent,"Статистика","Официальные матчи, история игроков и аналитика команд","PRO_STATS")
-	hero.name="HLTVHero"
-
-
 static func build(ui) -> void:
-	var root := panel(ui,ui.page_container)
-	root.name = "ProStatisticsPortal"
-	_hero(ui,root)
+	var root := VBoxContainer.new()
+	root.name="ProStatisticsPortal"
+	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation",0)
+	ui.page_container.add_child(root)
+	var board:=LiveSheet.new()
+	board.name="HLTVStatistics"
+	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	root.add_child(board)
+	var inset:=MarginContainer.new()
+	inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for side in ["left","right"]: inset.add_theme_constant_override("margin_"+side,52)
+	inset.add_theme_constant_override("margin_bottom",36)
+	root.add_child(inset)
+	var body:=VBoxContainer.new()
+	body.name="ProStatisticsResults"
+	body.add_theme_constant_override("separation",14)
+	inset.add_child(body)
+	body.set_meta("board",board)
 	var opts := {"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","sort":"rating","page":0,"view":"players","player":"","match":0,"expanded":false,"player_tab":"overview","back":[],"group":"","group_key":"","history_days":0,"history_map":"","history_outcome":"","history_order":"date","player_name":""}
 	# Automatic world-clock refresh must preserve filters, match details and back stack.
 	if bool(ui.get("live_page_refreshing")):
@@ -109,76 +90,7 @@ static func build(ui) -> void:
 			opts["view"]="results"
 			opts["page"]=0
 			opts["back"]=[]
-	var tabs := HFlowContainer.new()
-	tabs.add_theme_constant_override("h_separation",8)
-	tabs.add_theme_constant_override("v_separation",8)
-	root.add_child(tabs)
-	var filter_box := panel(ui,root,"ФИЛЬТРЫ И ПОИСК")
-	filter_box.name = "HLTVListFilters"
-	var filter_frame := filter_box.get_parent().get_parent() as Control
-	filter_frame.name = "HLTVListFiltersFrame"
-	var filters := HFlowContainer.new()
-	filters.add_theme_constant_override("h_separation",12)
-	filters.add_theme_constant_override("v_separation",8)
-	filter_box.add_child(filters)
-	var body := VBoxContainer.new()
-	body.name = "ProStatisticsResults"
-	root.add_child(body)
-	body.set_meta("stats_tabs",tabs)
-	body.set_meta("filters",filter_frame)
-	for item in [["players","ИГРОКИ"],["teams","КОМАНДЫ"],["events","ТУРНИРЫ"],["results","РЕЗУЛЬТАТЫ"],["roster","СОСТАВЫ"]]:
-		var tab := _action(ui,str(item[1]),_view.bind(ui,body,opts,str(item[0])),item[0]=="players")
-		tab.name = "ProStatsTab_" + str(item[0])
-		tab.icon=Art.nav_icon(str(TAB_ICONS.get(str(item[0]),"STATS")),item[0]=="players")
-		tab.expand_icon=true
-		tab.add_theme_constant_override("icon_max_width",18)
-		tab.custom_minimum_size.x=165
-		tabs.add_child(tab)
-	var archive := HLTVDirectory.filtered(ui)
-	var overview := HFlowContainer.new()
-	overview.name = "HLTVOverviewMetrics"
-	overview.add_theme_constant_override("h_separation",10)
-	overview.add_theme_constant_override("v_separation",10)
-	root.add_child(overview)
-	body.set_meta("metrics",overview)
-	root.move_child(overview,2)
-	var player_total := HLTVDirectory.player_index(ui).size()
-	_metric_tile(ui,overview,"ИГРОКОВ В БАЗЕ",str(player_total),"с официальной статистикой",_view.bind(ui,body,opts,"players"),"HLTVOverviewMetric_players")
-	_metric_tile(ui,overview,"КОМАНД",str(HLTVDirectory.archive_groups(ui,"team").size()),"в архиве матчей",_view.bind(ui,body,opts,"teams"),"HLTVOverviewMetric_teams")
-	_metric_tile(ui,overview,"ТУРНИРОВ",str(HLTVDirectory.archive_groups(ui,"event").size()),"учтено в карьере",_view.bind(ui,body,opts,"events"),"HLTVOverviewMetric_events")
-	_metric_tile(ui,overview,"КАРТ В АРХИВЕ",str(archive.size()),"официальные протоколы",_view.bind(ui,body,opts,"results"),"HLTVOverviewMetric_results")
-	var event_values: Array = [""]
-	var event_labels: Array = ["Все турниры"]
-	for entry in HLTVDirectory.archive_groups(ui,"event"):
-		event_values.append(str(entry["name"]))
-		event_labels.append(str(entry["name"]))
-	_option(ui,filters,body,opts,"event","Турнир",event_labels,event_values)
-	var team_values: Array = [""]
-	var team_labels: Array = ["Все команды"]
-	for entry in HLTVDirectory.archive_groups(ui,"team"):
-		team_values.append(str(entry["name"]))
-		team_labels.append(ClubNames.club_display_name(str(entry["name"])))
-	_option(ui,filters,body,opts,"team","Команда",team_labels,team_values)
-	_option(ui,filters,body,opts,"days","Период",["Вся история","30 дней","90 дней","180 дней","365 дней"],[0,30,90,180,365])
-	_option(ui,filters,body,opts,"tier","Уровень",["Все","T1","T2","T3"],["","T1","T2","T3"])
-	_option(ui,filters,body,opts,"map","Карта",["Все","Mirage","Inferno","Ancient","Nuke","Anubis"],["","MIRAGE","INFERNO","ANCIENT","NUKE","ANUBIS"])
-	_option(ui,filters,body,opts,"min","Мин. карт",["1","5","10","25","50","100","250"],[1,5,10,25,50,100,250])
-	var search := LineEdit.new()
-	search.name = "HLTVSearch"
-	search.placeholder_text = "Поиск игрока"
-	search.text=str(opts.get("query",""))
-	search.clear_button_enabled=true
-	search.custom_minimum_size = Vector2(220,40)
-	search.add_theme_font_size_override("font_size",14)
-	search.add_theme_stylebox_override("normal",ui._make_style(Color("#182532"),LINE,4))
-	search.add_theme_stylebox_override("focus",ui._make_style(Color("#1e3041"),BLUE,4))
-	search.add_theme_color_override("font_color",WHITE)
-	search.add_theme_color_override("font_placeholder_color",MUTED)
-	filters.add_child(search)
-	search.text_submitted.connect(_search.bind(ui,body,opts))
-	var find_button := _action(ui,"НАЙТИ",func(): _search(search.text,ui,body,opts))
-	find_button.custom_minimum_size.x=72
-	filters.add_child(find_button)
+	board.action.connect(_sheet_action.bind(ui,body,opts))
 	if not pending_player.is_empty():
 		_enter(ui,body,opts,"player",{"player":pending_player})
 	elif pending_match>0:
@@ -189,14 +101,14 @@ static func build(ui) -> void:
 static func _action(ui,title: String,callback: Callable,primary: bool = false) -> Button:
 	var b: Button = ui._button(title,callback,primary)
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.custom_minimum_size.y = 38
-	b.add_theme_font_size_override("font_size",13)
-	b.add_theme_stylebox_override("normal",ui._make_style(Color("#236293") if primary else BG,LINE,3))
-	b.add_theme_stylebox_override("hover",ui._make_style(Color("#375874"),BLUE,3))
+	b.custom_minimum_size.y = 42
+	b.add_theme_font_size_override("font_size",16)
+	b.add_theme_stylebox_override("normal",SheetKit.skin(SheetKit.SELECTED if primary else BG,LINE,7))
+	b.add_theme_stylebox_override("hover",SheetKit.skin(SheetKit.HIGH,BLUE,7))
 	b.add_theme_color_override("font_color",WHITE)
 	b.add_theme_color_override("font_hover_color",WHITE)
 	b.add_theme_color_override("font_pressed_color",WHITE)
-	b.add_theme_stylebox_override("pressed",ui._make_style(Color("#426584"),BLUE,3))
+	b.add_theme_stylebox_override("pressed",SheetKit.skin(SheetKit.SELECTED,BLUE,7))
 	return b
 
 static func _option(ui,parent: Control,body: VBoxContainer,opts: Dictionary,key: String,label: String,labels: Array,values: Array) -> void:
@@ -232,9 +144,52 @@ static func _filter(index: int,ui,body: VBoxContainer,opts: Dictionary,key: Stri
 	_render(ui,body,opts)
 	_scroll(ui,offset)
 
-static func _search(value: String,ui,body: VBoxContainer,opts: Dictionary) -> void:
-	opts["query"] = value.strip_edges()
-	_view(ui,body,opts,"players")
+# One controller handles local selection, sorted lists and the legacy back stack.
+# Only the presentation state lives in opts. No career/save schema changes.
+static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Dictionary)->void:
+	var v:=str(opts.view)
+	var key:=str(d.get("key",""))
+	match kind:
+		"tab": _view(ui,body,opts,key);return
+		"page": _page(ui,body,opts,int(d.delta));return
+		"player": _player(ui,body,opts,str(d.id),str(d.name));return
+		"group":
+			if v=="group" and str(opts.group)==str(d.name) and str(opts.group_key)==key:
+				if key=="team":ui._open_club_page(str(d.name))
+				return
+			_group(ui,body,opts,key,str(d.name))
+			return
+		"match": _match(ui,body,opts,int(d.id));return
+		"selection":
+			opts["selection_"+v]=str(d.value)
+			_render(ui,body,opts)
+			return
+		"columns":
+			opts.expanded=not bool(opts.expanded)
+			if not opts.expanded and str(opts.sort) in ["hs_pct","kast"]:
+				opts.sort="rating"
+				opts.ascending=false
+			_render(ui,body,opts)
+			return
+		"sort":
+			var field:="sort" if v=="players" else "sort_"+v
+			var asc:="ascending" if v=="players" else "ascending_"+v
+			opts[asc]=not bool(opts.get(asc,false)) if str(opts.get(field,""))==key else false
+			opts[field]=key
+		"filter":
+			opts[key]=d.value
+		"reset":
+			if v=="roster":
+				opts.roster_query=""
+				opts.roster_club=""
+				opts.roster_role=""
+			else:
+				opts.merge({"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","teams_query":"","events_query":"","results_query":""},true)
+		_: return
+	opts["selection_"+v]=""
+	opts.page=0
+	_render(ui,body,opts)
+	_scroll(ui,0)
 
 static func _scroll(ui,offset: int) -> void:
 	if is_instance_valid(ui.page_scroll):
@@ -247,7 +202,7 @@ static func _view(ui,body: VBoxContainer,opts: Dictionary,view: String) -> void:
 	if view=="roster":
 		ui._initialize_career_market()
 	_render(ui,body,opts)
-	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body)
+	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body.get_meta("board"))
 	_scroll(ui,0)
 
 static func _enter(ui,body: VBoxContainer,opts: Dictionary,view: String,changes: Dictionary) -> void:
@@ -277,20 +232,18 @@ static func _back(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	_scroll(ui,offset)
 
 static func _back_button(ui,body: VBoxContainer,opts: Dictionary) -> void:
-	var b := _action(ui,"‹ НАЗАД",_back.bind(ui,body,opts))
+	var b := _action(ui,"‹   Назад",_back.bind(ui,body,opts))
+	b.custom_minimum_size=Vector2(146,46)
+	b.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	b.name = "HLTVBack"
 	body.add_child(b)
 
 static func _page(ui,body: VBoxContainer,opts: Dictionary,delta: int) -> void:
 	opts["page"] = maxi(0,int(opts["page"])+delta)
+	opts["selection_"+str(opts.view)]=""
 	_render(ui,body,opts)
-	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body)
+	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body if body.get_parent().visible else body.get_meta("board"))
 	_scroll(ui,0)
-
-static func _sort(ui,body: VBoxContainer,opts: Dictionary,key: String) -> void:
-	opts["sort"] = key
-	opts["page"] = 0
-	_render(ui,body,opts)
 
 static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_name: String = "") -> void:
 	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":0,"history_map":"","history_outcome":"","history_order":"date"})
@@ -310,42 +263,25 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var top_view := str(opts["view"])
 	var stack: Array = opts["back"]
 	if not stack.is_empty(): top_view = str(stack[0]["view"])
-	var tabs: HFlowContainer=body.get_meta("stats_tabs")
-	for tab in tabs.get_children():
-		var tab_key:=str(tab.name).trim_prefix("ProStatsTab_")
-		var active := tab_key==top_view
-		tab.icon=Art.nav_icon(str(TAB_ICONS.get(tab_key,"STATS")),active)
-		preload("res://scripts/hltv_design.gd").tab(tab,active)
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
-	var detail := str(opts["view"]) in ["player","match","group","roster"]
-	var filter_frame := body.get_meta("filters") as Control
-	if is_instance_valid(filter_frame): filter_frame.visible = not detail
-	var overview := body.get_meta("metrics") as Control
-	if is_instance_valid(overview): overview.visible = not detail and str(opts["view"]) == "players"
-	var maps := HLTVDirectory.filtered(ui) if detail else HLTVDirectory.filtered(ui,int(opts["days"]),str(opts["tier"]),str(opts["map"]),str(opts["event"]),str(opts["team"]))
-	var state := Stats.state(ui.career)
-	body.add_child(ui._label("Карт в выборке: %d / %d · рейтинг движка (не официальный рейтинг HLTV)" % [maps.size(),state["maps"].size()],12,MUTED,false))
-	if int(state["discarded"]) > 0:
-		body.add_child(ui._label("Архив хранит последние 6000 официальных карт.",11,MUTED,false))
-	if maps.is_empty() and not detail:
-		var empty: Label = ui._label("Нет официальных карт по выбранным фильтрам. Измени фильтры или дождись новых матчей. Старые карты без протоколов недоступны.",14,WHITE,false)
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(empty)
-		return
-	match str(opts["view"]):
-		"results": _results(ui,body,opts,maps)
-		"teams": _groups(ui,body,opts,maps,"team")
-		"events": _groups(ui,body,opts,maps,"event")
+	var detail:=str(opts.view) in ["player","match","group"]
+	body.get_parent().visible=detail
+	var board:=body.get_meta("board") as LiveSheet
+	var maps:=HLTVDirectory.filtered(ui) if detail or opts.view=="roster" else HLTVDirectory.filtered(ui,int(opts.days),str(opts.tier),str(opts.map),str(opts.event),str(opts.team))
+	board.show_view(ui,opts,maps,top_view,detail,PAGE_SIZE)
+	body.set_meta("hltv_page",int(opts.page))
+	if not detail: return
+	if int(Stats.state(ui.career).discarded)>0:
+		body.add_child(ui._label("Архив хранит последние %d официальных карт."%Stats.MAX_MAPS,16,MUTED,false))
+	match str(opts.view):
 		"player": _player_view(ui,body,opts,maps)
 		"match": _match_view(ui,body,opts,maps)
 		"group": _group_view(ui,body,opts,maps)
-		"roster": _roster_view(ui,body,opts)
-		_: _players(ui,body,opts,maps)
 
 static func _cell(ui,parent: Control,value: String,width: int,color: Color = WHITE) -> void:
-	var label: Label = ui._label(value,12,color,false)
+	var label: Label = ui._label(value,15,color,false)
 	label.custom_minimum_size.x = width
 	label.add_theme_font_size_override("font_size",14)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -356,35 +292,13 @@ static func _cell(ui,parent: Control,value: String,width: int,color: Color = WHI
 
 static func _line(ui,parent: Control,alternate: bool = false) -> HBoxContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel",ui._make_style(BG if alternate else Color("#293743"),LINE,0))
+	p.add_theme_stylebox_override("panel",ui._make_style(BG if alternate else Color("#142132"),LINE,0))
 	parent.add_child(p)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",8)
 	row.custom_minimum_size.y = 42
 	p.add_child(row)
 	return row
-
-static func _name(ui,row: Control,id: String,name: String,callback: Callable) -> void:
-	var button := _action(ui,name,callback)
-	button.name = "HLTVPlayer_"+id
-	button.tooltip_text = name+" · "+"Открыть профиль HLTV"
-	button.icon = Portal.portrait(ui,id)
-	button.expand_icon = true
-	button.add_theme_constant_override("icon_max_width",30)
-	button.custom_minimum_size = Vector2(160,28)
-	button.add_theme_font_size_override("font_size",15)
-	button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	button.add_theme_color_override("font_color",BLUE)
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var identity := VBoxContainer.new()
-	identity.custom_minimum_size.x=180
-	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	identity.add_theme_constant_override("separation",0)
-	row.add_child(identity)
-	identity.add_child(button)
-	HLTVDirectory.faceit_strip(ui,identity,id,{},false)
 
 static func _pager(ui,body: VBoxContainer,opts: Dictionary,total: int,size: int = PAGE_SIZE) -> void:
 	var pages := maxi(1,ceili(float(total)/size))
@@ -399,110 +313,6 @@ static func _pager(ui,body: VBoxContainer,opts: Dictionary,total: int,size: int 
 	next.name = "HLTVNext"
 	next.disabled = int(opts["page"])+1 >= pages
 	row.add_child(next)
-
-static func _toggle_columns(ui,body: VBoxContainer,opts: Dictionary) -> void:
-	opts["expanded"] = not bool(opts["expanded"])
-	_render(ui,body,opts)
-
-static func _players(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
-	var ranked := HLTVDirectory.ranked_players(ui,maps,opts)
-	var host: Control=body
-	if not ranked.is_empty() and Workspace.workspace_size(ui).x>=1390:
-		var sides:=Portal.split(body,true,2.55)
-		host=sides[0]
-		var best: Dictionary=ranked[0]
-		var side:=Portal.section(ui,sides[1],"Первый в выборке")
-		Portal.picture(side,Portal.portrait(ui,str(best.id)),255,0,false)
-		var profile:=_action(ui,str(best.name)+"   ↗",_player.bind(ui,body,opts,str(best.id)),true)
-		profile.add_theme_font_size_override("font_size",21)
-		side.add_child(profile)
-		Portal.pair(ui,side,"Карт",str(best.maps))
-		Portal.pair(ui,side,"ADR","%.1f"%best.adr)
-		Portal.pair(ui,side,"Рейтинг","%.2f"%best.rating,GREEN)
-	var table := panel(ui,host)
-	var title := HBoxContainer.new()
-	table.add_child(title)
-	var heading: Label = ui._label("РЕЙТИНГ ИГРОКОВ" + "  ·  " + str(ranked.size()),20,WHITE,true)
-	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_child(heading)
-	title.add_child(_action(ui,"Обычная" if bool(opts["expanded"]) else "Подробная",_toggle_columns.bind(ui,body,opts)))
-	var specs: Array = [["Карты","maps",48],["K/D","kd",48],["ADR","adr",48],["AVG","avg_kills",48],["RTG","rating",56]]
-	if bool(opts["expanded"]):
-		specs = [["Карты","maps",48],["K/D","kd",48],["ADR","adr",48],["AVG","avg_kills",48],["KAST","kast",52],["HS%","hs_pct",48],["RTG","rating",56]]
-	var header := _line(ui,table)
-	var name: Label = ui._label("Игрок / FACEIT",13,BLUE,true)
-	name.custom_minimum_size.x = 180
-	name.add_theme_font_size_override("font_size",14)
-	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(name)
-	_cell(ui,header,"Команды",100,BLUE)
-	for spec in specs:
-		var b := _action(ui,str(spec[0]),_sort.bind(ui,body,opts,str(spec[1])),opts["sort"]==spec[1])
-		b.add_theme_font_size_override("font_size",13)
-		b.custom_minimum_size = Vector2(int(spec[2])+12,38)
-		b.alignment=HORIZONTAL_ALIGNMENT_CENTER
-		b.clip_text = true
-		header.add_child(b)
-	var offset := int(opts["page"])*PAGE_SIZE
-	for i in range(offset,mini(ranked.size(),offset+PAGE_SIZE)):
-		var p: Dictionary = ranked[i]
-		var row := _line(ui,table,i%2==0)
-		_name(ui,row,str(p["id"]),str(p["name"]),_player.bind(ui,body,opts,str(p["id"])))
-		var teams := HFlowContainer.new()
-		teams.custom_minimum_size.x=100
-		teams.size_flags_horizontal=Control.SIZE_FILL
-		teams.clip_contents=true
-		teams.add_theme_constant_override("h_separation",3)
-		teams.add_theme_constant_override("v_separation",2)
-		row.add_child(teams)
-		teams.tooltip_text=" / ".join(ClubNames.club_display_names(p["teams"].keys()))
-		for tag in p["teams"].keys():
-			var team_button:=_action(ui,"",_group.bind(ui,body,opts,"team",str(tag)))
-			team_button.name="HLTVPlayerTeam_"+str(p["id"])+"_"+str(tag)
-			team_button.icon=Art.logo(str(tag))
-			team_button.expand_icon=true
-			team_button.custom_minimum_size=Vector2(26,26)
-			team_button.add_theme_constant_override("icon_max_width",22)
-			team_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-			team_button.tooltip_text=ClubNames.club_display_name(str(tag))+" · Открыть историю команды"
-			TeamBackdrops.button(team_button,str(tag))
-			teams.add_child(team_button)
-		for spec in specs:
-			var key := str(spec[1])
-			var value := float(p[key])
-			var label := str(int(value)) if key in ["maps","rounds"] else ("%+d" % int(value) if key=="diff" else ("%.1f%%" % value if key in ["kast","hs_pct"] else ("%.1f" % value if key in ["adr","avg_kills"] else "%.2f" % value)))
-			var tint := WHITE
-			if key == "rating":
-				tint = GREEN if value>=1.15 else (RED if value<0.90 else WHITE)
-			elif key=="kd":
-				tint = GREEN if value>=1.15 else (RED if value<0.85 else WHITE)
-			elif key=="diff":
-				tint = GREEN if value>=0 else RED
-			_cell(ui,row,label,int(spec[2])+12,tint)
-	if ranked.is_empty():
-		table.add_child(ui._label("Нет игроков по заданным фильтрам.",13,MUTED,false))
-	_pager(ui,body,opts,ranked.size())
-
-static func _groups(ui,body: VBoxContainer,opts: Dictionary,maps: Array,key: String) -> void:
-	var groups := Stats.groups(maps,key)
-	var box := panel(ui,body,"Команды" if key=="team" else "Турниры")
-	var offset := int(opts["page"])*PAGE_SIZE
-	for i in range(offset,mini(groups.size(),offset+PAGE_SIZE)):
-		var p: Dictionary = groups[i]
-		var row := _line(ui,TeamBackdrops.surface(box,str(p["name"]),3) if key=="team" else box,i%2==0)
-		if key=="team":
-			row.add_child(Art.view(Art.logo(str(p["name"])),Vector2(28,28)))
-		var link := _action(ui,ClubNames.club_display_name(str(p["name"])) if key=="team" else str(p["name"]),_group.bind(ui,body,opts,key,str(p["name"])))
-		link.name = "HLTVGroup_"+key+"_"+str(i)
-		link.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		link.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		if key=="team": TeamBackdrops.button(link,str(p["name"]))
-		row.add_child(link)
-		_cell(ui,row,"%d %s" % [p["maps"],"карт"],90)
-		if key=="team":
-			_cell(ui,row,"%.0f%% WR" % (100.0*float(p["wins"])/maxf(1.0,float(p["maps"]))),85)
-		_cell(ui,row,"%d %s" % [p["players"].size(),"игроков"],100)
-	_pager(ui,body,opts,groups.size())
 
 static func team_cell(ui,parent: Control,body: VBoxContainer,opts: Dictionary,tag: String,right: bool,won: bool) -> void:
 	var brand := TeamBackdrops.surface(parent,tag,8)
@@ -730,45 +540,6 @@ static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> voi
 		_result_card(ui,box,body,opts,m,i,width)
 	_pager(ui,body,opts,reversed.size())
 
-static func _roster_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
-	var roster := Stats.roster(ui.career)
-	var box := panel(ui,body,"ТЕКУЩИЕ СОСТАВЫ КЛУБОВ")
-	var search := LineEdit.new()
-	search.name = "HLTVRosterSearch"
-	search.placeholder_text = "Игрок или команда"
-	search.text = str(opts.get("roster_query",""))
-	box.add_child(search)
-	search.text_submitted.connect(func(value: String):
-		opts["roster_query"] = value.strip_edges()
-		opts["page"] = 0
-		_render(ui,body,opts))
-	var query := search.text.to_lower()
-	var visible_rows: Array = []
-	for p in roster:
-		if query.is_empty() or str(p["name"]).to_lower().contains(query) or str(p["team"]).to_lower().contains(query) or ClubNames.club_display_name(str(p["team"])).to_lower().contains(query):
-			visible_rows.append(p)
-	var header := _line(ui,box)
-	var label: Label=ui._label("Игрок / FACEIT / команда / роль",13,BLUE,true)
-	label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	header.add_child(label)
-	for key in ["K/D","ADR","AVG","RTG"]: _cell(ui,header,key,58,BLUE)
-	var offset := int(opts["page"])*PAGE_SIZE
-	for i in range(offset,mini(offset+PAGE_SIZE,visible_rows.size())):
-		var p: Dictionary = visible_rows[i]
-		var row := _line(ui,box,i%2==0)
-		row.add_child(Art.view(Art.logo(str(p["team"])),Vector2(24,24)))
-		_name(ui,row,str(p["id"]),str(p["name"]),_player.bind(ui,body,opts,str(p["id"]),str(p["name"])))
-		var club := str(p["team"])
-		var link := _action(ui,ClubNames.club_display_name(club)+" ↗",_group.bind(ui,body,opts,"team",club))
-		link.custom_minimum_size.x=80
-		row.add_child(link)
-		_cell(ui,row,str(p["role"]),100)
-		var summary: Dictionary=HLTVDirectory.player_index(ui).get(str(p["id"]),{})
-		for key in ["kd","adr","avg_kills","rating"]:
-			_cell(ui,row,HLTVDirectory.metric(summary,key),58)
-	if visible_rows.is_empty(): box.add_child(ui._label("Нет игроков по запросу.",13,MUTED,false))
-	_pager(ui,body,opts,visible_rows.size())
-
 static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,box: VBoxContainer,tag: String,maps: Array) -> void:
 	var report := ClubReport.build(maps,Stats.roster(ui.career),tag)
 	var count := int(report["maps"])
@@ -781,12 +552,13 @@ static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,box: VBoxCont
 	var identity := VBoxContainer.new()
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	banner.add_child(identity)
-	var team_link:=_action(ui,ClubNames.club_display_name(tag)+"  ↗",_group.bind(ui,body,opts,"team",tag))
+	var team_link:=_action(ui,ClubNames.club_display_name(tag)+"  ↗",Callable(ui,"_open_club_page").bind(tag))
 	team_link.name="HLTVClubOverviewTeamLink"
-	team_link.add_theme_font_size_override("font_size",25)
+	team_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	team_link.add_theme_font_size_override("font_size",29)
 	team_link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	team_link.add_theme_color_override("font_color",WHITE)
-	team_link.tooltip_text=ClubNames.club_display_name(tag)+" · Открыть историю команды"
+	team_link.tooltip_text=ClubNames.club_display_name(tag)+" · Открыть клуб"
 	TeamBackdrops.button(team_link,tag)
 	identity.add_child(team_link)
 	Visuals.label(identity,"ПРОФЕССИОНАЛЬНАЯ ИСТОРИЯ КЛУБА",13,TeamBackdrops.accent(tag))
@@ -813,15 +585,16 @@ static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,box: VBoxCont
 			var id := str(member["id"])
 			var card := TeamBackdrops.surface(roster,tag,8)
 			var frame := card.get_parent() as Control
-			frame.custom_minimum_size.x=142
-			var portrait := Art.view(Art.avatar(id),Vector2(58,58))
+			frame.custom_minimum_size.x=248
+			frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var portrait := Art.view(Portal.portrait(ui,id),Vector2(81,81))
 			portrait.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 			card.add_child(portrait)
 			var link := _action(ui,str(member["name"])+" ↗",_player.bind(ui,body,opts,id,str(member["name"])))
 			link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			link.tooltip_text=str(member["name"])
 			card.add_child(link)
-			Visuals.label(card,str(member["role"]),13,BLUE)
+			Visuals.label(card,RoleDisplay.title(RoleDisplay.recorded(member),true),16,RoleDisplay.ink(RoleDisplay.recorded(member)))
 			Visuals.label(card,"%.2f RTG"%float(member["rating"]) if member.has("rating") else "— RTG",20,GREEN if float(member.get("rating",0))>=1.15 else WHITE)
 			Visuals.label(card,"%d карт за клуб"%member["maps"],12,MUTED)
 			var summary: Dictionary=HLTVDirectory.player_index(ui).get(id,{})
@@ -858,26 +631,13 @@ static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) ->
 		box=panel(ui,body,"ИСТОРИЧЕСКАЯ СТАТИСТИКА ИГРОКОВ")
 	var ranking := Stats.rankings(group_maps,1,"","rating",name if key=="team" else "")
 	box.add_child(ui._label("%d карт · %d игроков" % [group_maps.size(),ranking.size()],14,MUTED,false))
-	var columns := _line(ui,box)
-	var name_label: Label=ui._label("Игрок",13,BLUE,true)
-	name_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	columns.add_child(name_label)
-	for spec in [["K/D",58],["ADR",58],["AVG",58],["RTG",65],["Карты",60]]: _cell(ui,columns,str(spec[0]),int(spec[1]),BLUE)
-	for i in range(mini(12,ranking.size())):
-		var p: Dictionary = ranking[i]
-		var row := _line(ui,box,i%2==0)
-		_name(ui,row,str(p["id"]),str(p["name"]),_player.bind(ui,body,opts,str(p["id"])))
-		_cell(ui,row,"%.2f" % float(p["kd"]),58)
-		_cell(ui,row,"%.1f" % float(p["adr"]),58)
-		_cell(ui,row,"%.1f" % float(p["avg_kills"]),58)
-		_cell(ui,row,"%.2f" % float(p["rating"]),65,GREEN if float(p["rating"])>=1.15 else WHITE)
-		_cell(ui,row,str(p["maps"]),60)
+	LiveSheet.Grid.historical(body.get_meta("board"),box,ranking)
 	if not group_maps.is_empty(): _results(ui,body,opts,group_maps)
 
 # Public competitive evidence independent of account prestige. The historical
 # window is the available archive, not a reconstruction of lifetime matches.
 static func _person_dossier(ui,parent: Control,data: Dictionary) -> void:
-	var card := panel(ui,parent,"ЛИЧНОСТЬ · ПРОФЕССИОНАЛЬНОЕ ДОСЬЕ")
+	var card := panel(ui,parent,"Профессиональное досье")
 	card.name="HLTVPersonDossier"
 	var count := int(data["maps"])
 	var verified := int(data["verified_maps"])
@@ -903,8 +663,8 @@ static func _person_dossier(ui,parent: Control,data: Dictionary) -> void:
 		Visuals.tile(awards,str(spec[0]),str(spec[1]),gold if int(spec[1])>0 else MUTED)
 	Visuals.label(card,"ПРОВЕРКА ИСТОРИИ",13,MUTED)
 	Visuals.segments(card,[[verified,GREEN],[legacy,MUTED]])
-	Visuals.label(card,"С проверкой состава: %d · Без новой проверки: %d"%[verified,legacy],13,MUTED)
-	Visuals.label(card,"Только сохранённые официальные карты. Карьера не зависит от FACEIT-аккаунта и текущего фильтра матчей.",12,MUTED)
+	Visuals.label(card,"С проверкой состава: %d · Из прежнего архива: %d"%[verified,legacy],15,MUTED)
+	Visuals.label(card,"Учтены все официальные карты в архиве независимо от фильтров и аккаунта FACEIT.",15,MUTED)
 	if int(data["discarded"])>0:
 		Visuals.label(card,"Карты вне доступного архива здесь не учитываются.",12,MUTED)
 
@@ -915,10 +675,15 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	var p := Stats.player_summary(played)
 	body.set_meta("hltv_profile_maps",played.size())
 	var box := panel(ui,body)
-	var overview := Visuals.flow(box)
-	overview.add_child(Art.view(Art.avatar(id),Vector2(100,100)))
+	var overview:=HBoxContainer.new()
+	overview.add_theme_constant_override("separation",24)
+	box.add_child(overview)
+	var portrait:=Art.view(Portal.portrait(ui,id),Vector2(170,170))
+	portrait.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	overview.add_child(portrait)
 	var details := VBoxContainer.new()
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	details.add_theme_constant_override("separation",10)
 	overview.add_child(details)
 	var roster_entry := {}
 	for member in Stats.roster(ui.career):
@@ -928,35 +693,50 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	var nickname := str(roster_entry.get("name",p.get("name",opts.get("player_name",id))))
 	if nickname.is_empty(): nickname = id
 	var identity := World.profile(ui.career,id)
-	ProfileName.add(ui,details,identity,nickname,26,WHITE,200.0,"HLTVProfileName")
-	HLTVDirectory.faceit_strip(ui,details,id,{},false)
+	ProfileName.add(ui,details,identity,nickname,34,WHITE,320.0,"HLTVProfileName",false)
+	var links:=Visuals.flow(details)
+	HLTVDirectory.faceit_strip(ui,links,id,{},false)
+	var elo_link:=links.get_child(0) as Button
+	elo_link.custom_minimum_size=Vector2(176,42)
+	elo_link.add_theme_constant_override("icon_max_width",31)
+	elo_link.add_theme_font_size_override("font_size",18)
 	var dossier := PersonDossier.build(ui.career,id)
 	var membership: Dictionary=dossier.get("membership",{})
 	if membership.get("status","")=="ACTIVE":
 		var club := str(membership["team"])
-		var team_link := _action(ui,ClubNames.club_display_name(club)+" · "+str(membership["role"])+" ↗",_group.bind(ui,body,opts,"team",club),true)
+		var team_link := _action(ui,ClubNames.club_display_name(club)+" · "+RoleDisplay.title(RoleDisplay.recorded(membership),true)+" ↗",_group.bind(ui,body,opts,"team",club),true)
 		TeamBackdrops.button(team_link,club)
 		team_link.icon=Art.logo(club)
 		team_link.expand_icon=true
 		team_link.add_theme_constant_override("icon_max_width",28)
 		team_link.tooltip_text="Текущая команда"+": "+ClubNames.club_display_name(club)
-		details.add_child(team_link)
+		team_link.custom_minimum_size.x=289
+		links.add_child(team_link)
 	elif membership.get("status","")=="CONFLICT":
 		var uncertain: Label=ui._label("Текущая команда не подтверждена",13,MUTED,false)
 		uncertain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		details.add_child(uncertain)
 	if membership.get("status","")=="NONE":
 		Visuals.label(details,"Нет действующего клубного контракта",13,MUTED)
-	if not dossier.is_empty(): _person_dossier(ui,box,dossier)
+	var blocks:=HBoxContainer.new()
+	blocks.add_theme_constant_override("separation",16)
+	box.add_child(blocks)
+	var personal:=VBoxContainer.new()
+	personal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	personal.size_flags_stretch_ratio=1.36
+	personal.add_theme_constant_override("separation",12)
+	blocks.add_child(personal)
+	if not dossier.is_empty(): _person_dossier(ui,blocks,dossier)
 	if played.is_empty():
-		details.add_child(ui._label("Официальных карт пока нет.",14,MUTED,false))
+		personal.add_child(ui._label("Официальных карт пока нет.",18,MUTED,false))
 		if not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_"):
 			ProfileLayout.biography_content(ui,panel(ui,body),identity)
 		return
 	var latest: Array = played[0]["row"]
-	details.add_child(ui._label("Последняя запись: "+Calendar.date_text(int(played[0]["match"]["day"]))+" · "+str(latest[Stats.ROLE]),12,MUTED,false))
+	details.add_child(ui._label("Последняя запись: "+Calendar.date_text(int(played[0]["match"]["day"]))+" · "+RoleDisplay.title(str(latest[Stats.ROLE]),true),14,MUTED,false))
 	var teams := HFlowContainer.new()
 	details.add_child(teams)
+	teams.add_child(ui._label("Команды в архиве   ",16,MUTED,false))
 	for tag in p["teams"]:
 		var team_link := _action(ui,ClubNames.club_display_name(str(tag)),_group.bind(ui,body,opts,"team",str(tag)))
 		TeamBackdrops.button(team_link,str(tag))
@@ -964,13 +744,13 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 		team_link.expand_icon = true
 		team_link.add_theme_constant_override("icon_max_width",20)
 		teams.add_child(team_link)
-	var performance := panel(ui,box,"СТАТИСТИКА МАТЧЕЙ")
+	var performance := panel(ui,personal,"Статистика матчей")
 	var metrics := Visuals.flow(performance)
-	for spec in [["Карты",str(p["maps"])],["Победы, %","%.1f%%"%(100.0*float(p["wins"])/maxf(1.0,float(p["maps"])))],["Rating","%.2f"%float(p["rating"])],["K/D","%.2f"%float(p["kd"])],["ADR","%.1f"%float(p["adr"])],["AVG kills","%.1f"%float(p["avg_kills"])],["KAST","%.1f%%"%float(p["kast"])],["KPR","%.2f"%float(p["kpr"])],["DPR","%.2f"%float(p["dpr"])],["HS%","%.1f%%"%float(p["hs_pct"])]]:
-		Visuals.tile(metrics,str(spec[0]),str(spec[1]),BLUE if str(spec[0])=="Rating" else WHITE,104.0)
+	for spec in [["Карты",str(p["maps"])],["Победы, %","%.1f%%"%(100.0*float(p["wins"])/maxf(1.0,float(p["maps"])))],["RTG","%.2f"%float(p["rating"])],["K/D","%.2f"%float(p["kd"])],["ADR","%.1f"%float(p["adr"])],["AVG","%.1f"%float(p["avg_kills"])],["KAST","%.1f%%"%float(p["kast"])],["KPR","%.2f"%float(p["kpr"])],["DPR","%.2f"%float(p["dpr"])],["HS%","%.1f%%"%float(p["hs_pct"])]]:
+		Visuals.tile(metrics,str(spec[0]),str(spec[1]),BLUE if str(spec[0])=="RTG" else WHITE,179.0)
 	if not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_"):
 		ProfileLayout.biography_content(ui,panel(ui,body),identity)
-	var form := panel(ui,body,"ФОРМА · ПОСЛЕДНИЕ 10 КАРТ")
+	var form := panel(ui,personal,"Форма на последних картах")
 	var wins := 0
 	var recent := played.slice(0,10)
 	for entry in recent:
@@ -985,7 +765,7 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 		var side := int(row[Stats.SIDE])
 		var score := "%d:%d"%[m["score_a"] if side==0 else m["score_b"],m["score_b"] if side==0 else m["score_a"]]
 		var b := _action(ui,"%s · %s\n%s · %.2f RTG"%[str(m["map"]).capitalize(),score,"ПОБЕДА" if won else "ПОРАЖЕНИЕ",float(row[Stats.RATING])],_match.bind(ui,body,opts,int(m["id"])))
-		b.custom_minimum_size=Vector2(132,58)
+		b.custom_minimum_size=Vector2(183,61)
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		b.tooltip_text = Calendar.date_text(int(m["day"]))+" · "+str(m["map"])+" · "+str(m["event"])
 		b.add_theme_color_override("font_color",GREEN if won else RED)
@@ -1059,108 +839,6 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	if filtered.is_empty(): history_box.add_child(ui._label("Нет матчей по выбранным фильтрам.",13,MUTED,false))
 	_pager(ui,body,opts,filtered.size(),HISTORY_SIZE)
 
-static func _broadcast_cell(ui,parent: Control,value: String,width: int,color: Color=WHITE,header: bool=false) -> void:
-	var cell: Label=ui._label(value,10 if header else 12,color,header)
-	cell.custom_minimum_size=Vector2(width,28 if header else 34)
-	cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	cell.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	cell.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	cell.tooltip_text=value.replace("\n"," ")
-	cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	parent.add_child(cell)
-
-static func _broadcast_team(ui,body: Control,opts: Dictionary,m: Dictionary,side: int) -> void:
-	var tag := str(m["a"] if side==0 else m["b"])
-	var tint := BROADCAST_HOME if side==0 else BROADCAST_AWAY
-	var card := PanelContainer.new()
-	card.name="HLTVBroadcastTeamHome" if side==0 else "HLTVBroadcastTeamAway"
-	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	card.add_theme_stylebox_override("panel",ui._make_style(Color("#111b25"),tint,3))
-	body.add_child(card)
-	var margin := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+edge,6)
-	card.add_child(margin)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",3)
-	margin.add_child(stack)
-	var team_header := HBoxContainer.new()
-	team_header.add_theme_constant_override("separation",7)
-	stack.add_child(team_header)
-	team_header.add_child(Art.view(Art.logo(tag),Vector2(27,27)))
-	var team_name:=_action(ui,ClubNames.club_display_name(tag),_group.bind(ui,body,opts,"team",tag))
-	team_name.name="HLTVBroadcastTeamLinkHome" if side==0 else "HLTVBroadcastTeamLinkAway"
-	team_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	team_name.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	team_name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	team_name.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	team_name.add_theme_color_override("font_color",BROADCAST_INK)
-	team_name.tooltip_text=ClubNames.club_display_name(tag)+" · Открыть историю команды"
-	TeamBackdrops.button(team_name,tag)
-	team_header.add_child(team_name)
-	team_header.add_child(ui._label("КОМАНДА А" if side==0 else "КОМАНДА Б",10,tint,true))
-	var header_panel := PanelContainer.new()
-	header_panel.add_theme_stylebox_override("panel",ui._make_style(Color("#22313d"),tint,1))
-	stack.add_child(header_panel)
-	var heading := HBoxContainer.new()
-	heading.add_theme_constant_override("separation",3)
-	header_panel.add_child(heading)
-	var player_heading: Label=ui._label("ИГРОК",10,tint,true)
-	player_heading.custom_minimum_size.x=150
-	player_heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	player_heading.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	heading.add_child(player_heading)
-	for spec in [["OP.\nDUELS",70],["2+\nKILLS",58],["KAST",56],["1vsX",50],["K (HS)",68],["A (F)",60],["D",38],["ADR",58]]:
-		_broadcast_cell(ui,heading,str(spec[0]),int(spec[1]),tint,true)
-	var team_rows: Array=[]
-	for raw in m.get("rows",[]):
-		if raw is Array and raw.size()>=11 and int(raw[Stats.SIDE])==side:
-			team_rows.append(raw)
-	team_rows.sort_custom(func(a: Array,b: Array) -> bool:
-		if int(a[Stats.K])!=int(b[Stats.K]): return int(a[Stats.K])>int(b[Stats.K])
-		return float(a[Stats.RATING])>float(b[Stats.RATING]))
-	for i in range(team_rows.size()):
-		var p: Array=team_rows[i]
-		var row_panel := PanelContainer.new()
-		row_panel.add_theme_stylebox_override("panel",ui._make_style(Color("#17232d") if i%2==0 else Color("#1c2934"),Color("#344653"),1))
-		stack.add_child(row_panel)
-		var row_margin := MarginContainer.new()
-		row_margin.add_theme_constant_override("margin_left",4)
-		row_margin.add_theme_constant_override("margin_right",4)
-		row_margin.add_theme_constant_override("margin_top",1)
-		row_margin.add_theme_constant_override("margin_bottom",1)
-		row_panel.add_child(row_margin)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation",3)
-		row_margin.add_child(row)
-		var player_button: Button=_action(ui,str(p[Stats.NAME]),_player.bind(ui,body,opts,str(p[Stats.ID])))
-		player_button.custom_minimum_size=Vector2(150,34)
-		player_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		player_button.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		player_button.clip_text=true
-		player_button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		player_button.add_theme_font_size_override("font_size",13)
-		player_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		player_button.add_theme_color_override("font_color",BROADCAST_INK)
-		player_button.add_theme_color_override("font_hover_color",tint)
-		row.add_child(player_button)
-		var duels := "%d:%d" % [int(p[Stats.OPENING_WINS]),int(p[Stats.OPENING_LOSSES])] if p.size()>Stats.OPENING_LOSSES else "—"
-		var multi := str(int(p[Stats.MULTI])) if p.size()>Stats.MULTI else "—"
-		var kast := "%.0f%%" % (100.0*float(p[Stats.KAST])/maxf(1.0,float(m.get("rounds",0))))
-		var clutch := str(int(p[Stats.CLUTCH_WINS])) if p.size()>Stats.CLUTCH_WINS else "—"
-		var kills_hs := "%d (%d)" % [int(p[Stats.K]),int(p[Stats.HS])]
-		var assists_flash := "%d (%s)" % [int(p[Stats.A]),str(int(p[Stats.FLASH_ASSISTS])) if p.size()>Stats.FLASH_ASSISTS else "—"]
-		var adr := "%.1f" % (float(p[Stats.DMG])/maxf(1.0,float(m.get("rounds",0))))
-		_broadcast_cell(ui,row,duels,70)
-		_broadcast_cell(ui,row,multi,58)
-		_broadcast_cell(ui,row,kast,56,GREEN if float(kast.trim_suffix("%"))>=75.0 else BROADCAST_INK)
-		_broadcast_cell(ui,row,clutch,50)
-		_broadcast_cell(ui,row,kills_hs,68)
-		_broadcast_cell(ui,row,assists_flash,60)
-		_broadcast_cell(ui,row,str(int(p[Stats.D])),38)
-		_broadcast_cell(ui,row,adr,58)
-
 static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dictionary) -> void:
 	# Legacy archived maps predate the compact feed; do not imply that they had no kills.
 	if not m.has("killfeed"):
@@ -1188,10 +866,10 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 	margin.add_child(stack)
 	var heading := HBoxContainer.new()
 	stack.add_child(heading)
-	var caption: Label=ui._label("ЖУРНАЛ УБИЙСТВ · РАУНД %d" % round_number,10,BROADCAST_MUTED,true)
+	var caption: Label=ui._label("Журнал событий · Раунд %d" % round_number,16,BROADCAST_MUTED,true)
 	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.add_child(caption)
-	heading.add_child(ui._label("%d событий" % events.size(),10,BROADCAST_MUTED,false))
+	heading.add_child(ui._label("%d событий" % events.size(),15,BROADCAST_MUTED,false))
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation",6)
 	flow.add_theme_constant_override("v_separation",3)
@@ -1271,77 +949,9 @@ static func _match_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> 
 			continue
 		var box := panel(ui,body)
 		box.name="HLTVBroadcastMatch"
-		var top := PanelContainer.new()
-		var top_style: StyleBoxFlat=ui._make_style(Color("#101c29"),Color("#496b86"),7)
-		top_style.border_width_left=3
-		top_style.shadow_color=Color("#000000",0.14)
-		top_style.shadow_size=3
-		top.add_theme_stylebox_override("panel",top_style)
-		box.add_child(top)
-		var top_margin := MarginContainer.new()
-		for edge in ["left","right","top","bottom"]:
-			top_margin.add_theme_constant_override("margin_"+edge,8)
-		top.add_child(top_margin)
-		var top_row := HBoxContainer.new()
-		top_row.add_theme_constant_override("separation",10)
-		top_row.alignment=BoxContainer.ALIGNMENT_CENTER
-		top_margin.add_child(top_row)
-		var feed_data: Variant=m.get("killfeed",{})
-		var round_number := int(feed_data.get("round",m.get("rounds",0))) if feed_data is Dictionary else int(m.get("rounds",0))
-		var map_name := str(m.get("map","MIRAGE")).to_upper()
-		var map_thumb:=Art.view(Art.map_art(map_name),Vector2(96,58))
-		map_thumb.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		top_row.add_child(map_thumb)
-		var map_meta:=VBoxContainer.new()
-		map_meta.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		map_meta.add_theme_constant_override("separation",2)
-		top_row.add_child(map_meta)
-		map_meta.add_child(ui._label("КАРТА  /  COUNTER-STRIKE 2",9,BROADCAST_MUTED,true))
-		var map_title: Label=ui._label(map_name,18,WHITE,true)
-		map_title.autowrap_mode=TextServer.AUTOWRAP_OFF
-		map_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		map_meta.add_child(map_title)
-		map_meta.add_child(ui._label("РАУНД %02d" % round_number,10,BROADCAST_MUTED,true))
-		var score_plate:=PanelContainer.new()
-		score_plate.custom_minimum_size=Vector2(112,52)
-		score_plate.add_theme_stylebox_override("panel",ui._make_style(Color("#0a1520"),Color("#435465"),6))
-		top_row.add_child(score_plate)
-		var score_margin:=MarginContainer.new()
-		for edge in ["left","right"]:
-			score_margin.add_theme_constant_override("margin_"+edge,5)
-		score_plate.add_child(score_margin)
-		var score_group := HBoxContainer.new()
-		score_group.alignment=BoxContainer.ALIGNMENT_CENTER
-		score_group.add_theme_constant_override("separation",6)
-		score_margin.add_child(score_group)
-		score_group.add_child(ui._label(str(int(m.get("score_a",0))),27,BROADCAST_HOME,true))
-		score_group.add_child(ui._label(":",22,BROADCAST_MUTED,true))
-		score_group.add_child(ui._label(str(int(m.get("score_b",0))),27,BROADCAST_AWAY,true))
-		var final_badge:=PanelContainer.new()
-		final_badge.add_theme_stylebox_override("panel",ui._make_style(Color("#172a25"),Color("#5b9c78"),5))
-		top_row.add_child(final_badge)
-		var final_label: Label=ui._label("ФИНАЛ",10,GREEN,true)
-		final_label.custom_minimum_size=Vector2(48,22)
-		final_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		final_badge.add_child(final_label)
-		var meta_row:=HBoxContainer.new()
-		meta_row.add_theme_constant_override("separation",8)
-		box.add_child(meta_row)
-		var event_name:=str(m.get("event","OFFICIAL"))
-		var event_link:=_action(ui,event_name,_group.bind(ui,body,opts,"event",event_name))
-		event_link.name="HLTVMatchEventLink"
-		event_link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		event_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		event_link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		event_link.add_theme_color_override("font_color",BLUE)
-		event_link.tooltip_text=event_name+" · Открыть турнир"
-		meta_row.add_child(event_link)
-		meta_row.add_child(ui._label("%s · %s" % [str(m.get("tier","")),Calendar.date_text(int(m["day"]))],11,MUTED,false))
-		_broadcast_team(ui,box,opts,m,0)
+		var sheet:=MatchSheet.new()
+		box.add_child(sheet)
+		sheet.setup(ui,m,_sheet_action.bind(ui,body,opts))
 		_broadcast_killfeed(ui,box,opts,m)
-		_broadcast_team(ui,box,opts,m,1)
-		var note: Label = ui._label("K (HS) · убийства (хедшоты)     A (F) · ассисты (флеш-ассисты)     1vsX · выигранные клатчи",10,MUTED,false)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(note)
 		return
 	body.add_child(ui._label("Эта карта больше не хранится в архиве.",14,MUTED,false))

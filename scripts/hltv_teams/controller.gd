@@ -16,11 +16,12 @@ const Pro = preload("res://scripts/pro_career.gd")
 const TIERS := ["T3","T2","T1"]
 
 static func handles(ui,page_id: String) -> bool:
+	if page_id=="PRO_STATS": return true
 	if page_id=="CLUBS": return str(ui.get_meta("club_focus_tag","")).is_empty()
 	return page_id=="SCENE" and str(ui.section_preferences.get("PRO_SCENE","T3")) in TIERS
 
-# Preserve native tabs, address/status and global time controls. Only these two
-# directory routes own full-width local navigation. Restore the normal gutters
+# Preserve native tabs, address/status and global time controls. The directory and
+# pro statistics routes own full-width local navigation. Restore the normal gutters
 # on leaving; main.gd already resets top/bottom margins and vertical flags.
 static func shell(ui,enabled: bool) -> void:
 	var margin:=ui.page_container.get_parent() as MarginContainer
@@ -147,4 +148,3 @@ static func _route(key: String,payload: Dictionary,ui) -> void:
 		"CUP": Scene._open_cup(ui,str(payload.tier))
 		"RESULTS": Scene.open_results(ui,int(payload.get("id",0)))
 		"CLUBS","PRO_STATS","TOURNAMENTS","ROSTER","CAREER","MARKET": ui._open_career_page(key)
-

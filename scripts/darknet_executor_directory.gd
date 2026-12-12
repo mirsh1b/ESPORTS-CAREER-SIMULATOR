@@ -111,7 +111,7 @@ func setup(parent_site: Control) -> void:
 				_history(r,route)
 				return
 		site.host.remove_meta("darknet_executor_route")
-	site._label(self, _t("Исполнители DARKNET", "DARKNET executors"), 26)
+	site._label(self, _t("Исполнители AnyELO", "AnyELO executors"), 26)
 	site._label(self, _t("Анонимные профили · ELO со слов исполнителя · реальные результаты заказов", "Anonymous profiles · self-reported Elo · actual order results"), 13, DIM)
 	var stats:=site._flow(self) as HFlowContainer
 	var idle:=0
@@ -387,7 +387,7 @@ func _duration(row: Dictionary) -> String:
 func _history(r: Dictionary,route: Dictionary) -> void:
 	var nav:=site._flow(self) as HFlowContainer
 	site._button(nav,_t("‹ К исполнителям","‹ Back to directory"),_back)
-	site._label(nav,"DARKNET  /  "+str(r["alias"]),13,DIM)
+	site._label(nav,"AnyELO  /  "+str(r["alias"]),13,DIM)
 	var orders:=history_rows(site.c,r)
 	var order_key:=str(route.get("order",""))
 	if not order_key.is_empty():

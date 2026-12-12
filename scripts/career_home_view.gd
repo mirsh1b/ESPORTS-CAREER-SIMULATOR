@@ -17,7 +17,7 @@ const SECONDARY := [
 	["mail","MAIL","Письма и уведомления"],
 	["cs-updates","CS 2","Обновления игры"],
 	["skins","SKIN MARKET","Скины и инвентарь"],
-	["darknet","DARKNET","Закрытая площадка"],
+	["darknet","AnyELO","Аккаунты и буст"],
 	["twitch","Twitch","Стриминг · Скоро"]
 ]
 const VITALS := [

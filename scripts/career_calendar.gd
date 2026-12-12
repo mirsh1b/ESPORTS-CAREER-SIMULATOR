@@ -129,13 +129,13 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 	var service: Dictionary = c.get("darknet_service",{}).get("active",{})
 	if kind == "FACEIT" and not service.is_empty() and str(c.get("faceit_accounts",{}).get("active",""))==str(service.get("slot","")):
 		if str(c.get("pro_career",{}).get("contract",{}).get("tier",""))=="T1":
-			return "TIER 1 players cannot perform DARKNET contracts. Return the account."
+			return "Игроки TIER 1 не выполняют заказы AnyELO. Верни аккаунт."
 		if str(service.get("kind",""))!="BOOST" or int(service.get("target",0))<=int(service.get("start",0)):
 			return "Этот вид заказа отключён. Верни аккаунт."
 		if int(service.get("ready_day",0))>0:
-			return "Заказ DARKNET выполнен. Верни аккаунт перед следующим матчем."
+			return "Заказ AnyELO выполнен. Верни аккаунт перед следующим матчем."
 		if int(c.get("day",1))>int(service.get("deadline",0)):
-			return "Срок заказа DARKNET истёк. Верни аккаунт перед следующим матчем."
+			return "Срок заказа AnyELO истёк. Верни аккаунт перед следующим матчем."
 	if kind == "FACEIT" and Moderation.banned(c, "you"):
 		return "FACEIT matchmaking suspended."
 	var s := state(c)

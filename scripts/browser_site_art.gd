@@ -11,7 +11,7 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-const COLORS := {"twitch":"#bb91ff","home":"#64d9e3","faceit":"#ff6a24","aim":"#df6cff","cybershoke":"#12d9b6","cs-updates":"#ffb43b","messages":"#b58cff","mail":"#25d9f2","team":"#ffd073","market":"#51d9a5","skins":"#b8ef38","darknet":"#ff4c89","scene":"#55a9ff","settings":"#a5b8ce"}
+const COLORS := {"twitch":"#bb91ff","home":"#64d9e3","faceit":"#ff6a24","aim":"#df6cff","cybershoke":"#12d9b6","cs-updates":"#ffb43b","messages":"#b58cff","mail":"#25d9f2","team":"#ffd073","market":"#51d9a5","skins":"#b8ef38","darknet":"#ff779c","scene":"#55a9ff","settings":"#a5b8ce"}
 const SHAPES := {
 	"twitch":"<path d='M4.6 3.8h15.2v11l-5.3 5.2h-4.1l-4.2 3v-3H4.6z'/><path d='M11 7.5v5.5m4-5.5v5.5'/>",
 	"home":"<path d='M4.6 11.2 12 4.8l7.4 6.4v7.5h-5V13h-4.8v5.7h-5z' fill='currentColor' stroke='none'/><path d='M3.3 12.3 12 4.5l8.7 7.8' stroke-width='1.5'/>",
@@ -24,7 +24,7 @@ const SHAPES := {
 	"team":"<circle cx='12' cy='7.7' r='3.1' fill='currentColor' stroke='none'/><circle cx='5.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><circle cx='18.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><path d='M7 19v-2.6a5 5 0 0 1 10 0V19z' fill='currentColor' stroke='none'/><path d='M3.4 17.9v-2.1a3 3 0 0 1 3-3m14.2 5.1v-2.1a3 3 0 0 0-3-3' opacity='.75'/>",
 	"market":"<path d='M4.8 8h13.8l-3.7-3.4M19.2 16H5.4l3.7 3.4' stroke-width='2.2'/><path d='m14.9 11.4 3.7-3.4M9.1 12.6 5.4 16' stroke-width='1.5'/>",
 	"skins":"<path d='m12 4 7.2 4v8L12 20l-7.2-4V8z' fill='currentColor' fill-opacity='.14'/><path d='m4.8 8 7.2 4 7.2-4M12 12v8'/><path d='m8 6.3 7.3 4.1' opacity='.7'/>",
-	"darknet":"<path d='M12 3.8 19.3 7v7.1L12 20.2l-7.3-6.1V7z' fill='currentColor' fill-opacity='.12'/><path d='M8.2 9.1h7.6v3.2H8.2z' fill='currentColor' stroke='none'/><path d='M9.8 15.6h4.4' stroke-width='1.5'/><path d='M12 4v2.5' opacity='.7'/>",
+	"darknet":"<path fill='currentColor' stroke='none' d='M1.5 20 11.6 3.2H16L22.5 20H18L13.3 8.6 6.3 20Z M8.7 20 13 12.8 16.3 20 12.8 18Z'/>",
 	"scene":"<path d='M8 4.6h8v6.2c0 3-1.6 4.8-4 4.8s-4-1.8-4-4.8z' fill='currentColor' fill-opacity='.22'/><path d='M8 6.5H4.5v2.6c0 2.3 1.6 3.7 3.8 3.7M16 6.5h3.5v2.6c0 2.3-1.6 3.7-3.8 3.7M12 15.6V19M8.6 19.4h6.8'/>",
 	"settings":"<path d='M10.1 4.2h3.8l.7 2.4 2.2 1.3 2.4-.5 1.8 3.2-1.7 1.8v2.3l1.7 1.8-1.8 3.2-2.4-.5-2.2 1.3-.7 2.1h-3.8l-.7-2.1-2.2-1.3-2.4.5L3 16.5l1.7-1.8v-2.3L3 10.6l1.8-3.2 2.4.5 2.2-1.3z' transform='translate(0 -1.5)' fill='currentColor' fill-opacity='.14' stroke-width='1.3'/><circle cx='12' cy='12' r='3'/>"}
 

@@ -17,7 +17,7 @@ const SITES := {
 	"messages": ["SOCIAL", "LINK", "LINK"],
 	"mail": ["INBOX", "Почта", "Mail"],
 	"skins": ["SKIN_MARKET", "Торговая площадка", "Skin Market"],
-	"darknet": ["DARKNET", "Даркнет", "Darknet"],
+	"darknet": ["DARKNET", "AnyELO", "AnyELO"],
 	"scene": ["SCENE", "HLTV", "HLTV"],
 	"settings": ["MENU", "Настройки", "Settings"]
 }
@@ -886,6 +886,8 @@ func _address_entered(raw: String) -> void:
 	# Keep the persisted site key for old saves and bookmarks.
 	if value=="link" or value.begins_with("link/"):
 		value="messages"+value.substr(4)
+	if value=="anyelo" or value.begins_with("anyelo/"):
+		value="darknet"+value.substr(6)
 	var parts := value.split("/",false)
 	if value.contains(":") or parts.is_empty() or not SITES.has(parts[0]) or parts.size()>2:
 		_show_error("Это игровой браузер. Выбери вкладку или нажми +.")
@@ -1181,6 +1183,10 @@ func _update(force: bool = false) -> void:
 			button.icon = GameBrand._texture(GameBrand.COMPACT_PATH) if id=="home" else SiteArt.icon(str(id))
 			button.add_theme_constant_override("icon_max_width",26 if id=="home" else 18)
 			button.add_theme_constant_override("h_separation",6)
+			if id=="darknet":
+				button.add_theme_font_size_override("font_size",14)
+				button.add_theme_constant_override("h_separation",4)
+				button.add_theme_constant_override("icon_max_width",16)
 			if id=="messages": LinkVisuals.decorate(button,"LINK",Color("#ba96ff"),19)
 			var accent := SiteArt.accent(str(id))
 			button.add_theme_stylebox_override("normal",tab_skin(site==id,accent))
@@ -1208,7 +1214,7 @@ func _update(force: bool = false) -> void:
 			tab_row.add_child(resize_handle)
 		_reveal_active_tab.call_deferred()
 	if not address.has_focus() and not _hint_error:
-		address.text = "from-faceit-to-legend.local/"+("link" if site=="messages" else "hltv" if site=="scene" else site)
+		address.text = "from-faceit-to-legend.local/"+("link" if site=="messages" else "hltv" if site=="scene" else "anyelo" if site=="darknet" else site)
 		if site=="home" and route["page"]=="OVERVIEW":
 			address.text=""
 			address.placeholder_text="Выберите сайт"

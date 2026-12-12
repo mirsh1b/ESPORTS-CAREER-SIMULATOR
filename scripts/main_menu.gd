@@ -43,6 +43,7 @@ var transitioning := false
 var _menu_closing := false
 var _slot_preview_running := false
 var generation_task: WorldTask
+signal restore_bytes_progress(done: int, total: int)
 var loading_overlay: Control
 var loading_bar: ProgressBar
 var loading_stage: Label
@@ -855,6 +856,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 func _loading_phase(key: String,title: String,detail: String,caption: String="В процессе") -> void:
 	if not is_instance_valid(loading_overlay): return
 	if loading_phase_key!=key:
+		if loading_route_active: restore_bytes_progress.emit(0,0)
 		var now := Time.get_ticks_msec()
 		if not loading_phase_key.is_empty(): print("CAREER LOAD | ",loading_phase_key," | ",now-loading_phase_started," ms")
 		loading_phase_key=key
@@ -873,7 +875,7 @@ func _loading_phase(key: String,title: String,detail: String,caption: String="В
 		var completed:=float(loading_route_step)*100.0/14.0
 		if not is_equal_approx(loading_bar.value,completed): loading_bar.value=completed
 		loading_target=completed
-		var progress_caption:="%d%% этапов · %d/14"%[floori(completed),loading_route_step]
+		var progress_caption:="%d / 14"%loading_route_step
 		if loading_percent.text!=progress_caption: loading_percent.text=progress_caption
 	else:
 		if not loading_bar.indeterminate: loading_bar.indeterminate=true
@@ -904,7 +906,7 @@ func _update_loading(data: Dictionary) -> void:
 		loading_bar.indeterminate=false
 		loading_bar.value=100.0
 		loading_target=100.0
-		loading_percent.text="100%"
+		loading_percent.text="14 / 14" if loading_route_active else "100%"
 		loading_stage.text="Карьера готова"
 		loading_counts.text="Все стадии загрузки завершены."
 		return
@@ -993,6 +995,7 @@ func _process(delta: float) -> void:
 		var done:=int(progress.get("done",0))
 		var total:=int(progress.get("total",0))
 		var phases: Dictionary={"verify":"Проверка контрольной суммы","recovery":"Чтение резервной копии","decode":"Распаковка данных","sections":"Распаковка и чтение разделов","json":"Разбор JSON","handover":"Передача проверенного сохранения","backups":"Защита резервных копий","migrate":"Миграция истории матчей","normalize":"Восстановление данных и NPC","repair":"Восстановление статистики и индексов","history":"Проверка архива истории","checkpoint":"Запись проверенного сохранения","retention":"Проверка резервных копий","legacy":"Импорт старого сохранения"}
+		restore_bytes_progress.emit(done,total)
 		var detail:=str(phases.get(phase,loading_route_detail))
 		if total>0:
 			detail+=" · %d%% данных (%.1f / %.1f МБ)"%[mini(100,floori(float(done)*100.0/float(total))),float(done)/1048576.0,float(total)/1048576.0]
@@ -1120,11 +1123,28 @@ func _open_slot(slot: int) -> void:
 		await SaveManager.migrate_legacy_cooperative()
 		if _menu_closing: return
 	_loading_phase("slot_verify","Чтение сохранения…","Распаковка и проверка файла в отдельном потоке. Повторно читать его при входе не нужно.")
+	# Overlap the read-only scene resource with the independent slot worker.
+	# The scene is never instantiated until the checked slot is accepted.
+	_begin_startup_capture()
+	var requested := ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
 	var opened := await SaveManager.open_slot_for_load(slot)
+	var prepared: PackedScene
+	if requested and is_inside_tree():
+		if opened and not _menu_closing:
+			_loading_phase("compile","Подготовка игровых модулей…","Проверка ресурсов сцены карьеры.")
+		var state := ResourceLoader.load_threaded_get_status(MainScene)
+		while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS and not _menu_closing:
+			await get_tree().process_frame
+			state=ResourceLoader.load_threaded_get_status(MainScene)
+		# Consume our request even on a rejected slot. Failed preparation
+		# falls back to the existing loader and its full diagnostics.
+		if state in [ResourceLoader.THREAD_LOAD_LOADED,ResourceLoader.THREAD_LOAD_FAILED]:
+			prepared=ResourceLoader.load_threaded_get(MainScene) as PackedScene
 	if _menu_closing or not is_inside_tree():
 		if opened: SaveManager.leave_slot()
 		return
 	if not opened:
+		_stop_startup_capture()
 		transitioning = false
 		_hide_loading()
 		status = "Не удалось загрузить этот слот. Исходные файлы сохранены."
@@ -1132,22 +1152,22 @@ func _open_slot(slot: int) -> void:
 		return
 	transitioning = false
 	status = ""
-	_enter_game()
+	_enter_game(prepared)
 
 
-func _enter_game() -> void:
+func _enter_game(prepared: PackedScene = null) -> void:
 	if transitioning:
 		return
 	transitioning = true
-	_begin_startup_capture()
+	if startup_capture==null: _begin_startup_capture()
 	if not is_instance_valid(loading_overlay):
 		_show_loading("", false)
 	_update_loading({"stage": "enter"})
 	# Keep the menu visible until the new scene proves that it initialized.
-	_finish_enter_game.call_deferred()
+	_finish_enter_game.call_deferred(prepared)
 
 
-func _finish_enter_game() -> void:
+func _finish_enter_game(prepared: PackedScene = null) -> void:
 	await get_tree().process_frame
 	# Give the loading label an actual draw before blocking resource compilation.
 	await get_tree().process_frame
@@ -1156,20 +1176,21 @@ func _finish_enter_game() -> void:
 	# loads just the scene dependency graph, not every unrelated feature.
 	# Keep exhaustive diagnostics on the error path.
 	_loading_phase("scene","Загрузка сцены карьеры…","Подготовка ресурсов в отдельном потоке.")
-	var packed: PackedScene
-	var request:=ResourceLoader.load_threaded_request(MainScene,"PackedScene")
-	if request==OK or request==ERR_BUSY:
-		var state:=ResourceLoader.load_threaded_get_status(MainScene)
-		while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			if _menu_closing: return
+	var packed: PackedScene = prepared
+	if packed==null:
+		var request:=ResourceLoader.load_threaded_request(MainScene,"PackedScene")
+		if request==OK or request==ERR_BUSY:
+			var state:=ResourceLoader.load_threaded_get_status(MainScene)
+			while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				if _menu_closing: return
+				await get_tree().process_frame
+				state=ResourceLoader.load_threaded_get_status(MainScene)
+			if state==ResourceLoader.THREAD_LOAD_LOADED:
+				packed=ResourceLoader.load_threaded_get(MainScene) as PackedScene
+		else:
 			await get_tree().process_frame
-			state=ResourceLoader.load_threaded_get_status(MainScene)
-		if state==ResourceLoader.THREAD_LOAD_LOADED:
-			packed=ResourceLoader.load_threaded_get(MainScene) as PackedScene
-	else:
-		await get_tree().process_frame
-		if _menu_closing: return
-		packed=ResourceLoader.load(MainScene) as PackedScene
+			if _menu_closing: return
+			packed=ResourceLoader.load(MainScene) as PackedScene
 	if _menu_closing: return
 	if packed == null or not packed.can_instantiate():
 		_load_failed("Не удалось загрузить сцену карьеры. " + _career_compile_diagnostic() + _recent_script_error())
@@ -1206,12 +1227,12 @@ func _finish_enter_game() -> void:
 		var step := clampi(int(candidate.get("startup_progress")),0,10)
 		if step!=previous_step:
 			previous_step=step
+			_show_career_startup_phase(step)
 			deadline=Time.get_ticks_msec()+120000
 		elif Time.get_ticks_msec()>=deadline:
 			# An active verified disk transaction must join before abandoning its scene.
 			if SaveManager.restore_in_progress(): deadline=Time.get_ticks_msec()+120000
 			else: break
-		_show_career_startup_phase(step)
 		await tree.process_frame
 	if not is_instance_valid(candidate):
 		get_window().content_scale_factor = previous_scale
@@ -1275,7 +1296,7 @@ func _recent_script_error() -> String:
 
 func _show_career_startup_phase(step: int) -> void:
 	var titles:=["Чтение и восстановление сохранения…","Восстановление ролей…","Загрузка мира FACEIT…","Восстановление активных матчей…","Социальные связи и очереди…","Восстановление сезона FACEIT…","Профессиональные контракты…","Финансы и сообщения NPC…","Календарь турниров и история…","Подготовка интерфейса…","Построение главного экрана…"]
-	_loading_phase("startup_%d"%step,titles[step],"Процент показывает завершённые этапы, а не оценку времени.","Этап %d / %d"%[step+1,titles.size()])
+	_loading_phase("startup_%d"%step,titles[step],"Время загрузки зависит от объёма данных карьеры.","Этап %d / %d"%[step+1,titles.size()])
 
 # Keep the existing preflight's exact validation coverage. Yield between
 # resources so the user sees measured file counts, not a fictional ETA.

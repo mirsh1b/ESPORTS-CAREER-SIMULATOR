@@ -15,11 +15,11 @@ const HOME_TEXT := Color("#f0f4f8")
 const HOME_MUTED := Color("#9dafc0")
 const HOME_ACCENT := Color("#ff824d")
 const LoadingArt = preload("res://scripts/career_loading_art.gd")
-const LOAD_DONE := Color("#85dfb7")
+const RestoreView = preload("res://scripts/career_restore_view.gd")
+var restore_view: RestoreView
+var restore_shell_hidden := false
 const LOAD_IDLE := Color("#8c9eb2")
 const LOAD_ROWS := ["Файл сохранения","Игровые модули","Сцена карьеры","Восстановление данных","Роли игроков","Мир FACEIT","Активные матчи","Социальные связи","Сезон FACEIT","Контракты","Финансы и почта","Турниры и история","Интерфейс","Главный экран"]
-var load_timeline: Array[Label]=[]
-var load_timeline_marks: Array[Label]=[]
 var load_timeline_key := ""
 var load_status: Label
 
@@ -635,12 +635,20 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 # The loading view is built from existing controls, so both new worlds and
 # restored saves keep their actual progress source and failure handling.
 func _show_loading(nickname: String, new_world: bool) -> void:
-	load_timeline.clear()
-	load_timeline_marks.clear()
+	restore_view=null
 	load_timeline_key=""
 	load_status=null
 	super._show_loading(nickname,new_world)
 	if not is_instance_valid(loading_overlay): return
+	if not new_world:
+		restore_view=RestoreView.new()
+		restore_view.mount(self,LOAD_ROWS)
+		# Do not draw the full animated title underneath an opaque overlay.
+		restore_shell_hidden=is_instance_valid(menu_shell) and menu_shell.visible
+		if restore_shell_hidden: menu_shell.hide()
+		load_timeline_key=""
+		_update_load_timeline(loading_phase_key)
+		return
 	(loading_overlay as ColorRect).color=MENU_BG
 	var art:=LoadingArt.new()
 	loading_overlay.add_child(art)
@@ -702,42 +710,19 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 		steps_body.add_child(heading)
 		steps_body.move_child(heading,0)
 		for step in loading_steps: step.set_meta("original_caption",step.text)
-	else:
-		var index:=progress_card.get_index()
-		var columns:=_flow(column)
-		column.move_child(columns,index)
-		progress_card.custom_minimum_size.x=minf(420.0,width)
-		progress_card.reparent(columns)
-		var timeline:=_panel(columns)
-		var frame:=timeline.get_parent().get_parent() as PanelContainer
-		frame.custom_minimum_size.x=minf(300.0,width)
-		var skin:=_editorial_box(Color("#111e2b"),Color("#30485c"),2)
-		skin.border_width_left=2
-		frame.add_theme_stylebox_override("panel",skin)
-		timeline.add_theme_constant_override("separation",3)
-		timeline.add_child(_label("МАРШРУТ ЗАГРУЗКИ",15,MENU_INK,true))
-		timeline.add_child(_label("01–03  /  ПРОВЕРКА    ·    04–14  /  КАРЬЕРА",10,LOAD_IDLE,true))
-		for i in range(LOAD_ROWS.size()):
-			var row:=HBoxContainer.new()
-			row.add_theme_constant_override("separation",8)
-			timeline.add_child(row)
-			var mark:=_label("%02d"%[i+1],12,LOAD_IDLE)
-			mark.custom_minimum_size.x=32
-			row.add_child(mark)
-			var text:=_label(LOAD_ROWS[i],14,LOAD_IDLE,true)
-			text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			row.add_child(text)
-			load_timeline_marks.append(mark)
-			load_timeline.append(text)
-		timeline.add_child(_label("Процент завершённых операций, не оценка времени.",11,LOAD_IDLE,true))
 	load_timeline_key=""
 	_update_load_timeline(loading_phase_key)
 	_update_stage_badges(str(loading_last.get("stage","population")))
 
+func _hide_loading() -> void:
+	if restore_shell_hidden and is_instance_valid(menu_shell): menu_shell.show()
+	restore_shell_hidden=false
+	super._hide_loading()
+
 func _loading_phase(key: String,title: String,detail: String,caption: String="В процессе") -> void:
 	var changed:=key!=loading_phase_key
 	super._loading_phase(key,title,detail,caption)
-	if changed:
+	if changed and not loading_route_active:
 		if is_instance_valid(loading_percent): loading_percent.add_theme_font_size_override("font_size",30)
 		if is_instance_valid(loading_phase_elapsed):
 			(loading_phase_elapsed.get_parent().get_parent().get_parent() as Control).show()
@@ -748,26 +733,17 @@ func _update_loading(data: Dictionary) -> void:
 	var stage:=str(loading_last.get("stage","population"))
 	if stage=="ready":
 		_update_load_timeline("ready")
-		if is_instance_valid(loading_percent): loading_percent.add_theme_font_size_override("font_size",46)
+		if not loading_route_active and is_instance_valid(loading_percent): loading_percent.add_theme_font_size_override("font_size",46)
 	_update_stage_badges(stage)
 
 func _update_load_timeline(key: String) -> void:
 	if key==load_timeline_key: return
 	load_timeline_key=key
-	var current:=0
-	if key=="compile": current=1
-	elif key=="scene": current=2
-	elif key.begins_with("startup_"): current=3+clampi(int(key.trim_prefix("startup_")),0,10)
-	elif key=="ready": current=LOAD_ROWS.size()
-	if is_instance_valid(load_status):
+	if is_instance_valid(restore_view):
+		restore_view.set_stage(LOAD_ROWS.size() if key=="ready" else loading_route_step)
+	elif is_instance_valid(load_status):
 		load_status.text="✓  КАРЬЕРА ГОТОВА" if key=="ready" else "●  ВЫПОЛНЯЕТСЯ"
-		load_status.add_theme_color_override("font_color",LOAD_DONE if key=="ready" else MENU_ACCENT)
-	for i in range(load_timeline.size()):
-		if not is_instance_valid(load_timeline[i]) or not is_instance_valid(load_timeline_marks[i]): continue
-		var ink:=LOAD_DONE if i<current else (MENU_ACCENT if i==current else LOAD_IDLE)
-		load_timeline_marks[i].text="✓" if i<current else ("%02d  ›"%[i+1] if i==current else "%02d"%[i+1])
-		load_timeline_marks[i].add_theme_color_override("font_color",ink)
-		load_timeline[i].add_theme_color_override("font_color",ink)
+		load_status.add_theme_color_override("font_color",Color("#85dfb7") if key=="ready" else MENU_ACCENT)
 
 func _update_stage_badges(stage: String) -> void:
 	# These labels mirror the engine's existing phase notifications; no fabricated ETA.

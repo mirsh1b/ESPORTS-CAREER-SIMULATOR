@@ -23,7 +23,6 @@ var _teams: Array[String]
 var _scores: Array[Label]
 var _phase: Label
 var _scroll: ScrollContainer
-var _drawer: Control
 var _journal: TextEdit
 var _detail: Label
 var _follow: Button
@@ -123,8 +122,7 @@ func _mount_legend(box: VBoxContainer) -> void:
 			_unknown = row
 			_unknown.hide()
 
-func attach_journal(box: VBoxContainer, drawer: Control) -> TextEdit:
-	_drawer = drawer
+func attach_journal(box: VBoxContainer) -> TextEdit:
 	var bar := _row(box,18)
 	_label(bar,"События матча",21,INK,true)
 	_detail = _label(bar,"",17,INK,true)
@@ -133,9 +131,8 @@ func attach_journal(box: VBoxContainer, drawer: Control) -> TextEdit:
 	_picker = OptionButton.new()
 	_picker.name = "RoundEventPicker"
 	_picker.accessibility_name = "Перейти к событиям раунда"
-	_picker.tooltip_text = "Выбери сыгранный раунд или нажми на его номер во вкладке «Счёт»"
+	_picker.tooltip_text = "Выбери сыгранный раунд или нажми на его номер в таблице выше"
 	_picker.add_item("Выбрать раунд")
-	_picker.set_item_disabled(0,true)
 	_picker.disabled = true
 	_picker.get_popup().max_size = Vector2i(0,360)
 	_picker.item_selected.connect(func(item: int): select_round(item-1))
@@ -146,18 +143,12 @@ func attach_journal(box: VBoxContainer, drawer: Control) -> TextEdit:
 	_follow.visible = false
 	_follow.pressed.connect(select_round.bind(-1))
 	bar.add_child(_follow)
-	var close := Button.new()
-	close.name = "RoundEventClose"
-	close.text = "Свернуть"
-	close.tooltip_text = "Свернуть журнал раундов"
-	close.pressed.connect(_close_journal)
-	bar.add_child(close)
 	_journal = TextEdit.new()
 	_journal.name = "RoundEventLog"
 	_journal.editable = false
 	_journal.scroll_smooth = false
 	_journal.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_journal.custom_minimum_size.y = 154
+	_journal.custom_minimum_size.y = clampf(get_viewport_rect().size.y*0.4,164,480)
 	_journal.add_theme_font_override("font",FONT)
 	_journal.add_theme_font_size_override("font_size",17)
 	_journal.add_theme_constant_override("line_spacing",5)
@@ -185,7 +176,7 @@ func _resize_history(total: int) -> void:
 		var i := get_child_count()
 		var cell := Column.new()
 		cell.setup(i,_half)
-		cell.pressed.connect(_open_round.bind(i))
+		cell.pressed.connect(select_round.bind(i))
 		add_child(cell)
 
 # Called by the existing scoreboard notifications. Only newly confirmed
@@ -200,7 +191,6 @@ func refresh(result: Dictionary, completed: int, live: bool, stage: String) -> v
 		_pinned = -1
 		_active = -1
 		_lines.clear()
-		_drawer.hide()
 		_journal.clear()
 		while _picker.item_count>1: _picker.remove_item(_picker.item_count-1)
 		_picker.select(0)
@@ -217,6 +207,11 @@ func refresh(result: Dictionary, completed: int, live: bool, stage: String) -> v
 	for i in range(_lines.size(),n):
 		var entry: Dictionary = rounds[i] if rounds[i] is Dictionary else {}
 		_append(i,entry)
+	# Index zero follows the latest result. It must remain selectable:
+	# otherwise OptionButton silently displays the first completed round.
+	if changed:
+		_picker.set_item_text(0,"Авто · Раунд %d"%n if n else "Выбрать раунд")
+		_picker.select(_pinned+1)
 	if next>=0:
 		var cell := get_child(next) as Column
 		if next!=_active or cell.upcoming!=(stage!="LIVE"):
@@ -265,21 +260,6 @@ func _append(index: int, entry: Dictionary) -> void:
 	_journal.insert_line_at(line,"\n".join(block))
 	if _pinned>=0: _journal.scroll_vertical = scroll
 
-func _open_round(index: int) -> void:
-	if index<0 or index>=_lines.size(): return
-	if _drawer.visible and _pinned==index:
-		_close_journal()
-		return
-	select_round(index)
-	_drawer.show()
-
-func _close_journal() -> void:
-	var index := _pinned if _pinned>=0 else _lines.size()-1
-	_drawer.hide()
-	select_round(-1)
-	if index>=0 and index<get_child_count():
-		(get_child(index) as Column).grab_focus()
-
 func select_round(index: int) -> void:
 	if index < -1 or index>=_lines.size(): return
 	if _pinned>=0:
@@ -310,7 +290,7 @@ func _focus_log() -> void:
 	if _pinned>=0: _journal.set_line_as_first_visible(line)
 	else: _journal.set_line_as_last_visible(line)
 
-# Wait for the drawer to be visible before positioning wrapped lines.
+# Wrapped lines need the visible rounds tab for accurate positioning.
 func _restore_log() -> void:
 	if is_instance_valid(_journal) and _journal.is_visible_in_tree():
 		_focus_log.call_deferred()

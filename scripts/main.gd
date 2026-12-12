@@ -1286,7 +1286,6 @@ func _section_content(id: String) -> VBoxContainer:
 	return section
 
 func _select_page_section(id: String, reset_scroll: bool = true) -> void:
-	if section_key=="MATCH" and id=="EVENTS": id="BOARD"
 	if not page_sections.has(id):
 		return
 	if section_key=="CALENDAR" and planner_running and id!="PLAN":
@@ -3644,11 +3643,7 @@ func _build_round_timeline(parent: Control) -> void:
 	var margin := box.get_parent() as MarginContainer
 	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,2)
 	history.mount(self,box,MatchFormat.version_of(room_result))
-	var drawer := VBoxContainer.new()
-	drawer.name = "RoundEventDrawer"
-	drawer.hide()
-	parent.add_child(drawer)
-	room_journal = history.attach_journal(_match_panel(drawer),drawer)
+	room_journal = history.attach_journal(_match_panel(parent))
 	_refresh_round_timeline()
 
 
@@ -4299,8 +4294,7 @@ func _build_match_room() -> void:
 	var top := Matchroom.header(self,fixed_page_bar,[lobby.get("ours",[]),lobby.get("theirs",[])],0,0,"МАТЧ НАЙДЕН")
 	room_score_label=top["score"]
 	room_phase_label=top["phase"]
-	if section_preferences.get("MATCH")=="EVENTS": section_preferences["MATCH"]="BOARD"
-	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["CHAT","Чат","Chat"]]
+	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["EVENTS","Раунды","Rounds"],["CHAT","Чат","Chat"]]
 	if not match_busy:
 		options.append(["STATS","Статистика","Advanced stats"])
 		options.append(["ANALYSIS","Разбор матча","Match review"])
@@ -4329,7 +4323,6 @@ func _build_match_room() -> void:
 	if match_busy:
 		_build_match_controls(fixed_page_bar)
 	var board := _section_content("BOARD")
-	_build_round_timeline(board)
 	room_position_label = _label("",13,FACEIT_ORANGE,true)
 	room_position_label.name = "RoomPositionHint"
 	room_position_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4337,9 +4330,11 @@ func _build_match_room() -> void:
 	board.add_child(room_position_label)
 	_build_live_board(board)
 	_add_match_friend_notice(board)
+	var events := _section_content("EVENTS")
+	_build_round_timeline(events)
 	room_note_label = _label("",11,MUTED,false)
 	room_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	board.add_child(room_note_label)
+	events.add_child(room_note_label)
 	var overview := _section_content("OVERVIEW")
 	if not match_busy and not room_result.get("npc_party_notes",[]).is_empty():
 		var discussion := _match_panel(overview,"РЕШЕНИЕ ПАТИ")
@@ -4470,17 +4465,17 @@ func _update_room_score() -> void:
 		# On short screens keep it as a tooltip instead of spending a whole row.
 		room_phase_label.tooltip_text = hint if compact_room else ""
 		room_position_label.visible = not hint.is_empty() and not compact_room
-	if is_instance_valid(room_note_label):
-		room_note_label.text = ""
+	var remaining_note := ""
 	if room_round > 0 and room_round <= rounds.size():
 		var entry: Dictionary = rounds[room_round - 1]
 		room_score_label.text = "%d : %d" % [int(entry["our_score"]), int(entry["enemy_score"])]
 		room_phase_label.text = _t("ROUND %d / %s") % [room_round+1 if match_busy and room_simulator!=null and not room_simulator.finished else room_round, Broadcast.side_caption(0,our_ct)]
-		if is_instance_valid(room_note_label):
-			room_note_label.text = InterfaceUI.event_text(str(entry["note"]),ui_language)
-			var remaining: Array = entry.get("alive_counts", [])
-			if remaining.size() == 2:
-				room_note_label.text += " · %d v %d alive" % [int(remaining[0]), int(remaining[1])]
+		var remaining: Array = entry.get("alive_counts", [])
+		if remaining.size() == 2:
+			remaining_note = "После раунда %d в живых: %d против %d" % [room_round, int(remaining[0]), int(remaining[1])]
+	if is_instance_valid(room_note_label):
+		room_note_label.text = remaining_note
+		room_note_label.visible = not remaining_note.is_empty()
 	if match_busy and (room_stage != "LIVE" or room_round == 0):
 		room_phase_label.text = InterfaceUI.event_text(room_stage if room_stage != "LIVE" else "ROUND 1 · LIVE",ui_language)+" · "+Broadcast.side_caption(0,our_ct)
 	if match_busy and room_paused:

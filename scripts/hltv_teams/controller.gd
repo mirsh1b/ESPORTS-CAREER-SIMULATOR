@@ -1,0 +1,146 @@
+extends RefCounted
+
+## One isolated, read-only view over the same world, profile and stats sources.
+## Never move directory data to the career or reuse the initial game rosters.
+const Page = preload("res://scripts/hltv_teams/directory.gd")
+const Scene = preload("res://scripts/hltv_scene_ui.gd")
+const Art = preload("res://scripts/visual_assets.gd")
+const Portal = preload("res://scripts/hltv_design.gd")
+const Level = preload("res://scripts/faceit_level_badge.gd")
+const Contracts = preload("res://scripts/career_contract_data.gd")
+const World = preload("res://scripts/faceit_world.gd")
+const Life = preload("res://scripts/living_world.gd")
+const Cups = preload("res://scripts/tournaments.gd")
+const Pro = preload("res://scripts/pro_career.gd")
+const TIERS := ["T3","T2","T1"]
+
+static func handles(ui,page_id: String) -> bool:
+	if page_id=="CLUBS": return str(ui.get_meta("club_focus_tag","")).is_empty()
+	return page_id=="SCENE" and str(ui.section_preferences.get("PRO_SCENE","T3")) in TIERS
+
+# Preserve native tabs, address/status and global time controls. Only these two
+# directory routes own full-width local navigation. Restore the normal gutters
+# on leaving; main.gd already resets top/bottom margins and vertical flags.
+static func shell(ui,enabled: bool) -> void:
+	var margin:=ui.page_container.get_parent() as MarginContainer
+	if not enabled:
+		if margin.has_meta("hltv_full_width"):
+			margin.remove_meta("hltv_full_width")
+			for edge in ["margin_left","margin_right"]: margin.add_theme_constant_override(edge,14)
+		return
+	ui.shell_sidebar.hide()
+	ui.shell_topbar.hide()
+	margin.set_meta("hltv_full_width",true)
+	for edge in ["margin_left","margin_right","margin_top","margin_bottom"]: margin.add_theme_constant_override(edge,0)
+	margin.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	ui.page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	ui.page_scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+
+static func build(ui) -> void:
+	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
+	var ranking:bool=ui.active_page=="CLUBS"
+	World.ensure_world(ui.career)
+	var divisions:=Life.scene(ui.career,"" if ranking else tier,ranking)
+	mount(ui,divisions,Cups.rankings(ui.career,divisions))
+
+static func mount(ui,divisions: Array,rankings: Array) -> void:
+	var ranking:bool=ui.active_page=="CLUBS"
+	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
+	if tier not in TIERS: tier=str(ui.get_meta("hltv_last_tier","T3"))
+	if not ranking: ui.set_meta("hltv_last_tier",tier)
+	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
+	var view:Dictionary=ui.get_meta(state_key,{})
+	ui.set_meta(state_key,view)
+	var pro:=Contracts.state(ui.career)
+	var own:=str(pro["contract"].get("tag",""))
+	var index:=Scene.rank_index(rankings)
+	var teams:Array=[]
+	var thresholds:Dictionary={}
+	for division in divisions:
+		var t:=str(division.tier)
+		thresholds[t]=int(division.threshold)
+		for club in division.teams:
+			var tag:=str(club.tag)
+			var rank:Dictionary=index.get(tag,{})
+			# Source fields are only a short-lived view; never decorate a save.
+			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"rating":club.get("rating"),"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
+			for field in ["rank","points","wins","series","titles"]:
+				if rank.has(field): item[field]=rank[field]
+			if not ranking and tier==t: _lineup(ui,item)
+			teams.append(item)
+	var page:=Page.new()
+	page.name="HLTVTeamsDirectory"
+	page.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	page.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	page.custom_minimum_size.y=730
+	ui.page_container.add_child(page)
+	page.route_requested.connect(_route.bind(ui))
+	page.setup({"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)},tier,ranking,view)
+
+static func _lineup(ui,team: Dictionary) -> void:
+	if not team.has("source"): return
+	var original: Dictionary=team.source
+	team.erase("source")
+	var members:Array=[]
+	if team.human:
+		members=Pro.lineup(ui.career,original,true)
+	elif original.has("_ui_lineup"):
+		members=original._ui_lineup
+	else:
+		# Life.scene has already resolved the market lineup, including eligibility.
+		# Read its current IDs, not seed names and not a second market traversal.
+		var ids:Array=original.get("player_ids",[])
+		var names:Array=original.get("players",[])
+		for i in mini(ids.size(),names.size()):
+			members.append({"id":ids[i],"name":names[i],"_ui_roster_preview":true})
+	for person in members:
+		var id:=str(person.get("id",""))
+		if id.is_empty(): continue
+		team.lineup.append({"id":id,"name":str(person.get("name",id)),"elo":Scene.faceit_elo(ui,id,person)})
+
+# Portraits, official stats and form are only resolved for the selected club
+# or an actually shown card, not for all 48 lineups on a directory refresh.
+static func _prepare(team: Dictionary,details: bool,ui) -> void:
+	if team.is_empty(): return
+	if not team.has("logo"): team.logo=Art.logo(team.tag)
+	if not details or team.has("ready"): return
+	team.ready=true
+	_lineup(ui,team)
+	var stats:=Scene.player_index(ui)
+	for member in team.lineup:
+		var entry: Dictionary=stats.get(member.id,{})
+		member.photo=Portal.portrait(ui,member.id)
+		member.level=Level.level(member.elo) if member.elo>=100 else 0
+		member.badge=Level.texture(member.elo) if member.elo>=100 else null
+		member.maps=int(entry.get("maps",0))
+		if member.maps>0:
+			for field in ["kd","adr","avg_kills","rating"]:
+				member[field]=entry.get(field)
+	if ui.active_page=="CLUBS":
+		team.form=[]
+		for m in Scene.latest_maps(Scene.filtered(ui,0,"","","",team.tag),5):
+			var won:bool=(m.a==team.tag)==(int(m.score_a)>int(m.score_b))
+			team.form.append({"id":int(m.id),"won":won,"tip":"%s  ·  %s  %d:%d  %s"%[m.map,m.a,m.score_a,m.score_b,m.b]})
+
+static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
+	b.set_meta("profile_id",p.id)
+	b.disabled=World.profile(ui.career,p.id).is_empty()
+	b.mouse_entered.connect(Callable(ui,"_hltv_profile_hint").bind(b,p.id,p.name))
+	var caption:=b.tooltip_text
+	b.mouse_exited.connect(func(): b.tooltip_text=caption)
+
+static func _route(key: String,payload: Dictionary,ui) -> void:
+	if ui.match_busy or ui.activity_busy or ui.role_selecting or ui.room_open or ui.dm_waiting: return
+	if key in ["T3","T2","T1","MIXES","NEWS","GENERATIONS","SCENE"]:
+		ui.section_preferences["PRO_SCENE"]=str(ui.get_meta("hltv_last_tier","T3")) if key=="SCENE" else key
+		ui._open_career_page("SCENE")
+		return
+	match key:
+		"CLUB": ui._open_club_page(str(payload.tag))
+		"FACEIT": ui._open_context_profile(str(payload.id),"FACEIT")
+		"PROFILE": ui._open_context_profile(str(payload.id))
+		"METRICS": Scene.open_player(ui,str(payload.id))
+		"CUP": Scene._open_cup(ui,str(payload.tier))
+		"RESULTS": Scene.open_results(ui,int(payload.get("id",0)))
+		"CLUBS","PRO_STATS","TOURNAMENTS","ROSTER","CAREER","MARKET": ui._open_career_page(key)
+

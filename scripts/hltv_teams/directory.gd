@@ -1,0 +1,508 @@
+extends Control
+## Renders one directory at a time; all game navigation belongs to the controller.
+signal route_requested(key: String, payload: Dictionary)
+const K = preload("res://scripts/hltv_teams/kit.gd")
+const Motion = preload("res://scripts/ui_motion.gd")
+const Rules = preload("res://scripts/hltv_scene_ui.gd")
+const Detail = preload("res://scripts/hltv_teams/detail.gd")
+const TABS := [["SCENE","Команды",128],["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
+const PERSONAL := [["ROSTER","Мой состав","team",168],["CAREER","Контракты","paper",158],["MARKET","Рынок клубов","market",199]]
+const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
+const SORT := [["rank","По месту"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
+const LEFT_TOP := 136.0
+const FOOT := 63.0
+const METRICS := ["rank","name","points","rating","elo"]
+var data: Dictionary
+var view_state: Dictionary
+var batch: Timer
+var cursor:=0
+var row_height:=0.0
+var requested_scroll:=0
+var tier: String="T3"
+var board: bool=false
+var width: float
+var leftw: float
+var rightw: float
+var height: float
+var pad: float
+var list: ScrollContainer
+var body: VBoxContainer
+var left: Panel
+var right: Control
+var foot: Control
+var rows: Array=[]
+var leaders: Array=[]
+var row_widgets: Dictionary={}
+var pending: bool=false
+var debounce: Timer
+var sort_widget: OptionButton
+var _filtered_count: int
+var _sort_key: String="rank"
+
+func setup(model: Dictionary,selected_tier: String,is_ranking: bool,state: Dictionary) -> void:
+	data=model
+	view_state=state
+	tier=selected_tier
+	board=is_ranking
+	leaders=[]
+	for club in data.teams:
+		if club.get("rank")!=null: leaders.append(club)
+	leaders.sort_custom(func(a,b): return int(a.rank)<int(b.rank))
+	for club in leaders.slice(0,3): data.prepare.call(club,false)
+	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
+	if debounce==null:
+		debounce=Timer.new()
+		debounce.wait_time=0.16
+		debounce.one_shot=true
+		add_child(debounce)
+		debounce.timeout.connect(_refresh)
+	_queue_layout()
+
+func _state() -> Dictionary:
+	return view_state
+
+func _sort_index() -> int:
+	for i in SORT.size():
+		if SORT[i][0]==view_state.get("sort","rank") and (not board or SORT[i][0]!="elo"): return i
+	return 0
+
+func _queue_layout() -> void:
+	if not pending:
+		pending=true
+		_rebuild.call_deferred()
+
+func _rebuild() -> void:
+	pending=false
+	if not is_inside_tree() or size.x<100 or data.is_empty(): return
+	_stop_batch()
+	debounce.stop()
+	for c in get_children():
+		if c!=debounce:
+			remove_child(c)
+			c.queue_free()
+	# The two native browser rows and global clock can consume a few more
+	# logical pixels than the design's 119. Absorb that in the local nav
+	# padding, without shifting or covering the shared game controls.
+	clip_contents=true
+	var trim:=clampf(get_viewport_rect().size.y-size.y-119.0,0,8)
+	var background:=K.block(self,0,0,size.x,size.y,K.BG)
+	# canvas_items + expand: a 1280x720 window still has 2133 logical units.
+	width=minf(size.x-104,2290)
+	pad=(size.x-width)/2.0
+	height=clampf(size.y-244+trim,775,1088)
+	leftw=roundf(width*0.511)
+	rightw=width-leftw-26
+	_navigation()
+	_heading()
+	left=K.block(self,pad,211,leftw,height,K.CARD,K.LINE,16)
+	right=Control.new()
+	add_child(right)
+	K.place(right,pad+leftw+26,211,rightw,height)
+	_filters()
+	_table_header()
+	list=ScrollContainer.new()
+	list.name="HLTVSceneDirectory"
+	list.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	list.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_RESERVE
+	left.add_child(list)
+	K.place(list,8,LEFT_TOP,leftw-16,height-LEFT_TOP-FOOT)
+	var scroll:=list.get_v_scroll_bar()
+	scroll.add_theme_stylebox_override("scroll",K.skin(K.CLEAR))
+	scroll.add_theme_stylebox_override("grabber",K.skin(Color("#35506a"),K.CLEAR,4))
+	scroll.add_theme_stylebox_override("grabber_highlight",K.skin(K.SKY,K.CLEAR,4))
+	scroll.custom_minimum_size.x=7
+	scroll.value_changed.connect(_save_scroll)
+	body=VBoxContainer.new()
+	body.add_theme_constant_override("separation",0 if not _cards() else 11)
+	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	list.add_child(body)
+	foot=Control.new()
+	left.add_child(foot)
+	K.place(foot,0,height-FOOT,leftw,FOOT)
+	for child in get_children():
+		if child is Control and child!=background: child.position.y-=trim
+	_refresh(false)
+
+func _save_scroll(v: float) -> void:
+	if not is_in_group("hltv_building"): _state()["scroll"]=v
+
+func _send(key: String,payload: Dictionary={}) -> void:
+	route_requested.emit(key,payload)
+
+func _nav(key: String) -> void:
+	if key!=("CLUBS" if board else "SCENE"): _send(key)
+
+func _navigation() -> void:
+	K.block(self,0,0,size.x,85,Color("#101a28"))
+	K.block(self,0,84,size.x,1,K.LINE)
+	var x:=pad
+	K.icon(self,"brand",x,26,34,K.BLUE)
+	var brand:=K.txt(self,"HLTV",x+39,7,103,67,48,K.WHITE,true)
+	brand.add_theme_font_override("font",K.DISPLAY)
+	x+=153
+	K.block(self,x,23,1,39,K.LINE)
+	x+=22
+	for tab in TABS:
+		var w:=float(tab[2])
+		var on:bool=(tab[0]=="CLUBS" if board else tab[0]=="SCENE")
+		var b:=K.btn(self,str(tab[1]),x,13,w,58,_nav.bind(tab[0]))
+		K.txt(b,str(tab[1]),0,0,w,58,19,K.WHITE if on else K.MUTED,on,K.MID)
+		if on: K.block(self,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
+		x+=w+5
+	x=pad+width-537
+	K.block(self,x-18,23,1,39,K.LINE)
+	for item in PERSONAL:
+		var w:=float(item[3])
+		var b:=K.btn(self,item[1],x,13,w,58,_send.bind(item[0]))
+		K.icon(b,item[2],13,18,22,K.MUTED)
+		K.txt(b,item[1],46,0,w-48,58,18,K.INK)
+		x+=w+6
+
+func _heading() -> void:
+	var title:="Мировой рейтинг" if board else "Команды"
+	var start:=441 if board else 255
+	K.txt(self,title,pad,103,start-7,83,44,K.WHITE,true)
+	var x:=pad+start
+	var opts: Array=[["","Все тиры",135]]+TIER_NAV.slice(0,3) if board else TIER_NAV
+	var current:=str(_state().get("tier","")) if board else tier
+	var total:=0
+	for entry in opts: total+=int(entry[2])+4
+	K.block(self,x,116,total+8,58,Color("#101b29"),K.LINE,11)
+	x+=6
+	for entry in opts:
+		var k:=str(entry[0])
+		var w:=float(entry[2])
+		var active:=current==k
+		var b:=K.btn(self,entry[1],x,122,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
+		if k in ["T1","T2","T3"]:
+			K.txt(b,k,16,0,34,46,19,K.SKY if active else K.MUTED,true)
+			K.txt(b,entry[1],53,0,w-58,46,18,K.WHITE if active else K.MUTED,active)
+		else: K.txt(b,entry[1],0,0,w,46,18,K.WHITE if active else K.MUTED,active,K.MID)
+		x+=w+4
+	var edge:=pad+width
+	if board:
+		K.txt(self,"По официальным результатам клубов",edge-548,116,548,58,18,K.MUTED,false,K.END)
+		return
+	var elo:=int(data.elo)
+	var gate:=int(data.tiers[tier])
+	var need:=maxi(0,gate-elo)
+	var accent:=K.GREEN if need==0 else K.GOLD
+	x=edge-594
+	K.icon(self,"shield" if need==0 else "lock",x,128,24,accent)
+	K.txt(self,"Допуск открыт" if need==0 else "До допуска: %d ELO"%need,x+36,114,221,42,18,K.INK,true)
+	K.txt(self,"%d / %d"%[elo,gate],x+245,114,117,42,17,K.MUTED,false,K.END)
+	K.block(self,x+36,161,326,5,K.LINE,K.CLEAR,3)
+	K.block(self,x+36,161,326*clampf(float(elo)/maxi(1,gate),0,1),5,accent,K.CLEAR,3)
+	var cup:=K.btn(self,"Открыть кубок "+tier,edge-191,117,191,56,_send.bind("CUP",{"tier":tier,"label":tier}),K.SELECTED,Color("#2b527b"),10,Color("#21496f"))
+	K.icon(cup,"cup",18,15,25,K.SKY)
+	K.txt(cup,"Кубок "+tier,55,0,106,56,19,K.WHITE,true)
+	K.icon(cup,"open",154,18,19,K.SKY)
+
+func _tier(k: String) -> void:
+	if k=="MIXES":
+		_send("MIXES")
+		return
+	if board:
+		_state()["tier"]=k
+		_reset_page()
+	elif k!=tier:
+		_send(k)
+		return
+	_queue_layout()
+
+func _reset_page() -> void:
+	_state()["page"]=0
+	_state()["scroll"]=0
+
+func _cards() -> bool:
+	return not board and not bool(_state().get("compact",true))
+
+func _filters() -> void:
+	var sw:=leftw-320-(114 if not board else 0)
+	var search:=LineEdit.new()
+	search.name="HLTVSceneSearch"
+	search.placeholder_text="Поиск команды или тега"
+	search.clear_button_enabled=true
+	search.text=str(_state().get("query",""))
+	search.add_theme_font_override("font",K.REG)
+	search.add_theme_font_size_override("font_size",18)
+	search.add_theme_color_override("font_color",K.WHITE)
+	search.add_theme_color_override("font_placeholder_color",K.MUTED)
+	for kind in ["normal","focus"]:
+		var shape:=K.skin(K.DARK,K.SKY if kind=="focus" else K.LINE,9)
+		shape.content_margin_left=50
+		shape.content_margin_right=13
+		search.add_theme_stylebox_override(kind,shape)
+	left.add_child(search)
+	K.place(search,24,20,sw,54)
+	K.icon(search,"search",17,16,22,K.MUTED)
+	search.text_changed.connect(_query)
+	search.text_submitted.connect(func(_value):
+		debounce.stop()
+		_refresh())
+	var x:=24+sw+13
+	var box:=K.block(left,x,20,258,54,K.HIGH,K.LINE,9)
+	K.icon(box,"sort",15,15,23,K.MUTED)
+	sort_widget=OptionButton.new()
+	sort_widget.name="HLTVSceneSort"
+	for spec in SORT:
+		if not board or spec[0]!="elo": sort_widget.add_item(spec[1])
+	sort_widget.fit_to_longest_item=false
+	sort_widget.add_theme_font_override("font",K.REG)
+	sort_widget.add_theme_font_size_override("font_size",18)
+	sort_widget.add_theme_color_override("font_color",K.INK)
+	for kind in ["normal","focus","hover","pressed"]:
+		var shape:=K.skin(K.CLEAR,K.SKY if kind=="focus" else K.CLEAR,7)
+		shape.content_margin_left=51
+		shape.content_margin_right=16
+		sort_widget.add_theme_stylebox_override(kind,shape)
+	box.add_child(sort_widget)
+	K.place(sort_widget,0,0,258,54)
+	sort_widget.select(_sort_index())
+	sort_widget.item_selected.connect(_sort)
+	sort_widget.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	if board: return
+	x+=271
+	K.block(left,x,20,102,54,K.DARK,K.LINE,9).name="HLTVDensity"
+	for i in 2:
+		var on:=_cards()==(i==1)
+		var b:=K.btn(left,"Карточки · по 6" if i else "Список · по 20",x+4+i*48,24,46,46,_density.bind(i==1),K.SELECTED if on else K.CLEAR)
+		K.icon(b,"grid" if i else "list",11,11,24,K.SKY if on else K.MUTED)
+
+func _density(v: bool) -> void:
+	_state()["compact"]=not v
+	_reset_page()
+	_queue_layout()
+
+func _query(value: String) -> void:
+	_state()["query"]=value
+	_reset_page()
+	debounce.start()
+
+func _sort(index: int) -> void:
+	_state()["sort"]=str(SORT[index][0])
+	_reset_page()
+	_queue_layout()
+
+func _table_header() -> void:
+	var cols:=_cols()
+	if _cards():
+		K.txt(left,"Составы клубов",30,86,360,48,17,K.MUTED,true)
+	else:
+		var labels:Array=["Место","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["Место","Клуб","Тир","Очки","OVR","Победы","Кубки"]
+		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
+		var selected_key:=str(SORT[_sort_index()][0])
+		for i in labels.size():
+			var x:=float(cols[i])
+			var title:=str(labels[i])
+			var k:=str(keys[i])
+			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":"Место в мировом рейтинге","wins":"Победы / сыгранные серии"}.get(k,title))
+			var w:=142 if i==3 and not board else 94
+			var bx:=x-w/2 if i!=1 else x+26
+			if not k.is_empty():
+				for j in SORT.size():
+					if SORT[j][0]==k: K.hit(left,tip,bx,89,w,44,_sort.bind(j))
+			K.txt(left,title,bx,89,w,44,16,K.SKY if k==selected_key else K.MUTED,true,K.START if i==1 else K.MID)
+	K.block(left,0,LEFT_TOP-1,leftw,1,K.LINE)
+
+func _cols() -> Array:
+	if board: return [72,143,leftw-601,leftw-501,leftw-392,leftw-260,leftw-122]
+	return [72,143,leftw-557,leftw-355,leftw-146]
+
+func _value(a: Dictionary,k: String) -> int:
+	if k=="elo":
+		if a.lineup.size()!=5: return -1
+		var total:=0
+		for p in a.lineup:
+			if int(p.get("elo",-1))<100: return -1
+			total+=int(p.elo)
+		return roundi(total/5.0)
+	if a.get(k)==null: return 99999 if k=="rank" else -1
+	return int(a[k])
+
+func _comes_first(a: Dictionary,b: Dictionary) -> bool:
+	if _sort_key=="name" and a.name!=b.name: return str(a.name).naturalnocasecmp_to(str(b.name))<0
+	if _sort_key!="name" and _sort_key!="rank":
+		var av:=_value(a,_sort_key)
+		var bv:=_value(b,_sort_key)
+		if av!=bv: return av>bv
+	var ar:=_value(a,"rank")
+	var br:=_value(b,"rank")
+	if ar!=br: return ar<br
+	return str(a.name)<str(b.name)
+
+func _refresh(reset: bool=true) -> void:
+	_stop_batch()
+	var state:=_state()
+	var prior:=float(state.get("scroll",0.0)) if not reset else 0.0
+	var query:=str(state.get("query","")).to_lower().strip_edges()
+	var tag:=str(state.get("tier","")) if board else tier
+	var pool:Array=[]
+	for club in data.teams:
+		if not tag.is_empty() and club.tier!=tag: continue
+		if not query.is_empty() and not (str(club.name).to_lower().contains(query) or str(club.tag).to_lower().contains(query)): continue
+		pool.append(club)
+	_sort_key=str(SORT[_sort_index()][0])
+	pool.sort_custom(_comes_first)
+	_filtered_count=pool.size()
+	var per:=Rules.RANK_PAGE if board else (Rules.CARD_PAGE if _cards() else Rules.PER_PAGE)
+	var pages:=maxi(1,ceili(float(pool.size())/per))
+	var page:=clampi(int(state.get("page",0)),0,pages-1)
+	state["page"]=page
+	var first:=page*per
+	rows=pool.slice(first,mini(first+per,pool.size()))
+	K.wipe(body)
+	row_widgets.clear()
+	_pager(first,per,pages)
+	if rows.is_empty():
+		body.custom_minimum_size.y=0
+		K.txt(K.block(body,0,0,leftw-30,180,K.CLEAR),"Команды не найдены",18,18,leftw-66,100,21,K.MUTED,true,K.MID)
+		_choose({})
+		return
+	var pick:=str(state.get("selected",""))
+	var current:Dictionary=rows[0]
+	for club in rows:
+		if club.tag==pick:
+			current=club
+			break
+	_choose(current)
+	cursor=0
+	requested_scroll=int(prior)
+	row_height=floorf((height-LEFT_TOP-FOOT)/8.0)
+	var unit:=floorf((height-LEFT_TOP-FOOT-22)/3.0)+11 if _cards() else row_height
+	body.custom_minimum_size.y=rows.size()*unit-(11 if _cards() else 0)
+	add_to_group("hltv_building")
+	batch=Timer.new()
+	batch.name="HLTVRowBudget"
+	batch.one_shot=true
+	batch.wait_time=0.001
+	add_child(batch)
+	batch.timeout.connect(_append_rows)
+	_append_rows()
+	list.set_deferred("scroll_vertical",requested_scroll)
+
+func _stop_batch() -> void:
+	if is_in_group("hltv_building"): remove_from_group("hltv_building")
+	if is_instance_valid(batch):
+		batch.stop()
+		batch.queue_free()
+		batch=null
+
+func _append_rows() -> void:
+	if not is_inside_tree() or not is_instance_valid(batch): return
+	var start:=Time.get_ticks_usec()
+	var begin:=cursor
+	while cursor<rows.size():
+		var team: Dictionary=rows[cursor]
+		data.prepare.call(team,_cards())
+		if _cards(): _card(team)
+		else: _row(team,row_height)
+		_paint(team.tag)
+		cursor+=1
+		if cursor-begin>=Rules.ROW_BATCH_LIMIT or Time.get_ticks_usec()-start>=Rules.ROW_BUDGET_USEC: break
+	if cursor==rows.size(): _stop_batch()
+	else: batch.start()
+
+func _paint(tag: String) -> void:
+	var active:bool=tag==_state().get("selected","")
+	var widget: Dictionary=row_widgets[tag]
+	var b:Button=widget.btn
+	b.add_theme_stylebox_override("normal",K.skin(K.SELECTED if active else K.CLEAR,K.CLEAR,10))
+	b.add_theme_stylebox_override("hover",K.skin(Color("#1e4469") if active else K.HIGH,K.CLEAR,10))
+	widget.mark.visible=active
+	widget.chev.modulate=K.SKY if active else K.DIM
+	widget.rank.add_theme_color_override("font_color",K.SKY if active else K.MUTED)
+
+func _choose(selected: Dictionary) -> void:
+	var old:=str(_state().get("selected",""))
+	var tag:=str(selected.get("tag",""))
+	if not tag.is_empty(): _state()["selected"]=tag
+	if row_widgets.has(old): _paint(old)
+	if row_widgets.has(tag): _paint(tag)
+	data.prepare.call(selected,true)
+	K.wipe(right)
+	Detail.draw(right,selected,rightw,height,leaders,_send,_nav.bind("CLUBS"),board,data.hint)
+	if not row_widgets.is_empty() and tag!=old and data.motion: Motion.reveal(right,0.11,0.88)
+
+func _base_row(club: Dictionary,h: float) -> Button:
+	var tag:=str(club.tag)
+	var b:=K.btn(body,"Показать состав: "+str(club.name),0,0,leftw-30,h,_choose.bind(club))
+	b.name="HLTVSceneTeam_"+tag
+	b.custom_minimum_size.y=h
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	return b
+
+func _row(club: Dictionary,h: float) -> void:
+	var b:=_base_row(club,h)
+	var cols:=_cols()
+	var w:=leftw-30
+	var at:=func(i: int) -> float: return float(cols[i])-8
+	var score:=K.number(club,"rank")
+	var mark:=K.block(b,0,10,5,h-20,K.BLUE,K.CLEAR,3)
+	var pos:=K.txt(b,"#"+score if score!="—" else "—",at.call(0)-42,0,84,h,21,K.MUTED,true,K.MID)
+	K.pic(b,club.logo,at.call(1)-36,(h-45)*0.5,45,45)
+	var n:=K.txt(b,club.name,at.call(1)+26,0,at.call(2)-at.call(1)-85,h,22,K.GREEN if club.own else K.WHITE,true)
+	if club.own:
+		b.tooltip_text="Ваш клуб: "+str(club.name)
+		K.block(b,14,h*0.5-4,8,8,K.GREEN,K.CLEAR,4)
+	if str(club.name).length()>16: n.add_theme_font_size_override("font_size",19)
+	if board:
+		for i in 5:
+			var val: String=[str(club.tier),K.number(club,"points"),K.number(club,"rating"),K.number(club,"wins")+" / "+K.number(club,"series") if club.get("wins")!=null else "—",K.number(club,"titles")][i]
+			K.txt(b,val,at.call(i+2)-55,0,110,h,19,K.WHITE if i==1 else K.INK,i==1,K.MID)
+	else:
+		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,22,K.WHITE,true,K.MID)
+		var mid:float=at.call(3)
+		K.txt(b,K.number(club,"rating"),mid-70,0,41,h,20,K.INK,true,K.MID)
+		K.block(b,mid-15,h*0.5-3,90,6,Color("#304257"),K.CLEAR,3)
+		if club.get("rating")!=null: K.block(b,mid-15,h*0.5-3,90*clampf(float(club.rating)/100,0,1),6,K.BLUE,K.CLEAR,3)
+		var avg:=_value(club,"elo")
+		K.txt(b,str(avg) if avg>=0 else "—",at.call(4)-65,0,130,h,21,K.INK,false,K.MID)
+	var chevron:=K.icon(b,"chev",w-43,h*0.5-10,20,K.DIM)
+	K.block(b,20,h-1,w-39,1,Color("#203043"))
+	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chevron}
+
+func _card(club: Dictionary) -> void:
+	var b:=_base_row(club,floorf((height-LEFT_TOP-FOOT-22)/3.0))
+	var w:=leftw-30
+	var mark:=K.block(b,0,10,5,175,K.BLUE,K.CLEAR,3)
+	var rank:=K.txt(b,"#"+K.number(club,"rank") if club.get("rank")!=null else "—",14,4,66,54,22,K.SKY,true,K.MID)
+	K.pic(b,club.logo,84,8,42,42)
+	K.txt(b,club.name,144,3,382,54,22,K.WHITE,true)
+	K.txt(b,K.number(club,"points")+" очк.    ·    "+K.number(club,"rating")+" OVR",w-365,3,300,54,18,K.MUTED,false,K.END)
+	var chev:=K.icon(b,"chev",w-43,19,20,K.DIM)
+	var span:=(w-32)/5
+	for i in mini(5,club.lineup.size()):
+		var p:Dictionary=club.lineup[i]
+		var x:=16+span*i
+		K.block(b,x,62,span-6,119,K.DARK,K.CLEAR,10)
+		K.txt(b,p.name,x+8,69,span-22,27,16,K.INK,true,K.MID)
+		if p.get("photo")!=null: K.pic(b,p.photo,x+23,101,32,32)
+		K.txt(b,K.role(int(p.elo)) if p.elo>=100 else "—",x+66,101,span-76,32,15,K.MUTED)
+		var metrics: String="K/D %s   ·   RTG %s"%[Detail.metric(p,"kd"),Detail.metric(p,"rating")]
+		K.txt(b,metrics,x+4,131,span-14,35,15,K.WHITE,true,K.MID)
+		var payload:={"id":p.id}
+		K.hit(b,"Профиль: "+str(p.name),x,63,span-8,34,_send.bind("PROFILE",payload))
+		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+55,98,span-63,34,_send.bind("FACEIT",payload))
+		K.hit(b,"Официальная статистика · "+str(p.name),x,132,span-8,43,_send.bind("METRICS",payload))
+	if club.lineup.is_empty(): K.txt(b,"Состав пока не опубликован",25,70,w-50,76,19,K.MUTED)
+	K.block(b,16,b.custom_minimum_size.y-1,w-32,1,K.LINE)
+	row_widgets[club.tag]={"btn":b,"rank":rank,"mark":mark,"chev":chev}
+
+func _pager(first: int,per: int,pages: int) -> void:
+	K.wipe(foot)
+	K.block(foot,0,0,leftw,1,K.LINE)
+	var page:=int(_state().page)
+	K.txt(foot,"%d–%d из %d"%[first+1 if _filtered_count else 0,first+rows.size(),_filtered_count],30,1,185,FOOT,17,K.INK,true)
+	K.txt(foot,"По %d на странице"%per,204,1,330,FOOT,17,K.MUTED)
+	K.txt(foot,"%d / %d"%[page+1,pages],leftw-190,0,80,FOOT,17,K.INK,false,K.MID)
+	for i in 2:
+		var disabled:=page==0 if i==0 else page+1>=pages
+		var b:=K.btn(foot,"Назад" if i==0 else "Далее",leftw-110+i*46,11,39,39,_turn.bind(-1 if i==0 else 1),K.DARK,K.LINE)
+		b.disabled=disabled
+		K.icon(b,"prev" if i==0 else "chev",10,10,19,K.DIM if disabled else K.WHITE)
+
+func _turn(step: int) -> void:
+	_state()["page"]=int(_state().page)+step
+	_refresh()
+

@@ -42,6 +42,7 @@ const Respect = preload("res://scripts/player_respect.gd")
 
 const ProStatsUI = preload("res://scripts/pro_stats_ui.gd")
 const HLTVScene = preload("res://scripts/hltv_scene_ui.gd")
+const HLTVTeams = preload("res://scripts/hltv_teams/controller.gd")
 const ProLiveUI = preload("res://scripts/pro_live_match_ui.gd")
 
 const CyberDesign = preload("res://scripts/cyber_design.gd")
@@ -946,7 +947,9 @@ func _show_page(page_id: String) -> void:
 		var is_active: bool = str(key) == nav_page
 		_style_nav(button, str(key), is_active)
 
-	if CyberDesign.is_hltv(page_id) and page_id!="PRO_LIVE":
+	var team_directory:=HLTVTeams.handles(self,page_id)
+	HLTVTeams.shell(self,team_directory)
+	if not team_directory and CyberDesign.is_hltv(page_id) and page_id!="PRO_LIVE":
 		HLTVScene.masthead(self,page_container,page_id)
 	match page_id:
 		"FACEIT":
@@ -1008,7 +1011,8 @@ func _show_page(page_id: String) -> void:
 			ClubMarketUI.build(self)
 		"CLUBS":
 			top_title.text = "CLUB RANKINGS"
-			TournamentUI.clubs(self)
+			if team_directory: HLTVTeams.build(self)
+			else: TournamentUI.clubs(self)
 		"CAREER":
 			top_title.text = "HLTV · КОНТРАКТЫ"
 			_build_career()
@@ -1035,7 +1039,8 @@ func _show_page(page_id: String) -> void:
 			ProLiveUI.build(self,page_container,pro_live_session,pro_live_stage)
 		"SCENE":
 			top_title.text = "HLTV · ПРО-СЦЕНА"
-			_build_pro_scene()
+			if team_directory: HLTVTeams.build(self)
+			else: _build_pro_scene()
 		"TRAINING":
 			top_title.text = "AIM HUB · РАЗВИТИЕ"
 			_build_training()

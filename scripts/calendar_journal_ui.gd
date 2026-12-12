@@ -4,17 +4,15 @@ const UI = preload("res://scripts/interface_ui.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Pager = preload("res://scripts/virtual_history_page.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
-const INK := Color("#edf4ff")
-const MUTED := Color("#a5b8d0")
-const BLUE := Color("#85bfff")
-const CYAN := Color("#6edce6")
-const GREEN := Color("#68d9a9")
-const RED := Color("#ff8e99")
-const GOLD := Color("#ffc47c")
-const VIOLET := Color("#c0aaff")
-const EDGE := Color("#344c69")
-const PANEL := Color("#182b43")
-const DEEP := Color("#142439")
+const C = preload("res://scripts/calendar_ui.gd")
+const INK := C.INK
+const MUTED := C.MUTED
+const BLUE := C.BLUE
+const CYAN := C.BLUE
+const GREEN := C.TEAL
+const RED := C.RED
+const GOLD := C.ORANGE
+const VIOLET := C.LILAC
 const FILTERS := ["ALL","MATCH","TRAIN","REST","OTHER"]
 const TITLES := ["Все","Матчи","Тренировки","Восстановление","Другое"]
 var _host: Control
@@ -23,39 +21,8 @@ var _filters: Array[Button] = []
 var _results: VBoxContainer
 var _filter := "ALL"
 
-static func surface(fill: Color, edge: Color, inset: int=12, stripe: bool=false) -> StyleBoxFlat:
-	var skin := StyleBoxFlat.new()
-	skin.bg_color=fill
-	skin.border_color=edge
-	skin.set_border_width_all(1)
-	if stripe: skin.border_width_left=3
-	skin.set_corner_radius_all(9)
-	skin.set_content_margin_all(inset)
-	return skin
-
-static func label(value: String, px: int, color: Color, strong: bool=false) -> Label:
-	var l := Label.new()
-	l.text=value
-	l.add_theme_font_size_override("font_size",px)
-	l.add_theme_color_override("font_color",color)
-	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	if strong: l.add_theme_font_override("font",UI.strong_font(l.get_theme_font("font")))
-	return l
-
-static func flexible(l: Label) -> Label:
-	l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	return l
-
-static func panel(parent: Control, fill: Color, edge: Color, inset: int=12, stripe: bool=false) -> VBoxContainer:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel",surface(fill,edge,inset,stripe))
-	parent.add_child(p)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",7)
-	p.add_child(body)
-	return body
+var _width := 900.0
+var _stats := []
 
 # Legacy dates can contain one or two spaces. Missing timestamps remain unknown.
 static func stamp(value: String) -> Dictionary:
@@ -97,7 +64,7 @@ static func tint(kind: String) -> Color:
 	return BLUE
 
 static func caption(kind: String) -> String:
-	return str({"FACEIT":"FACEIT · матч","AIM_DUEL":"Дуэль AIM","AMATEUR CUP":"Любительский кубок","TRAINING":"Тренировка","REST":"Отдых","SLEEP":"Сон","END DAY / SLEEP":"Сон","DM":"Deathmatch","CYBERSHOKE":"CYBERSHOKE"}.get(kind,UI.translate(kind)))
+	return str({"FACEIT":"FACEIT · матч","AIM_DUEL":"Дуэль AIM","AMATEUR CUP":"Любительский кубок","TRAINING":"Тренировка","REST":"Отдых","SLEEP":"Сон","END DAY / SLEEP":"Сон","DM":"Тренировка DM","CYBERSHOKE":"CYBERSHOKE","PRO MATCH":"Профессиональный матч","CLUB MATCH":"Матч клуба"}.get(kind,UI.translate(kind)))
 
 static func entry(raw: Dictionary) -> Dictionary:
 	var kind := str(raw.get("activity","")).strip_edges().to_upper()
@@ -120,44 +87,40 @@ static func entry(raw: Dictionary) -> Dictionary:
 			detail=" ".join(tokens.slice(0,tokens.size()-1))
 	return {"kind":kind,"category":category(kind),"a":a,"b":b,"minutes":minutes,"detail":detail,"map":map_name,"score":score,"score_color":result_color,"raw_start":str(raw.get("start","")),"raw_end":str(raw.get("end",""))}
 
-func setup(host: Control, history: Array) -> void:
+func setup(host: Control, history: Array, width: float = 900.0) -> void:
 	_host=host
+	_width=width
 	name="CalendarJournal"
-	size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation",10)
+	size_flags_horizontal=C.EXPAND
 	for value in history:
 		if value is Dictionary: _entries.append(entry(value))
 	_filter=str(host.get_meta("calendar_history_filter","ALL"))
 	if not _filter in FILTERS: _filter="ALL"
-	var heading := panel(self,PANEL,EDGE,13)
-	heading.add_child(label("Журнал занятий",24,INK,true))
-	heading.add_child(flexible(label("Последние сохранённые занятия · новые сверху. Длительность вычисляется только по записанным датам.",13,MUTED)))
-	var filters := HFlowContainer.new()
-	filters.add_theme_constant_override("h_separation",7)
-	filters.add_theme_constant_override("v_separation",5)
-	heading.add_child(filters)
+	var body := C.body(self,width)
+	var header := C.banner(body,width,140)
+	var title := C.col(header,6)
+	title.size_flags_vertical=C.CENTER
+	C.text(title,"ИСТОРИЯ КАРЬЕРЫ",14,C.ORANGE,true)
+	C.text(title,"Журнал занятий",38 if width>=740 else 26,C.INK,true)
+	C.text(title,"Последние записи сверху",15,C.MUTED)
+	var summary := C.grid(header,4 if width>=1000 else (2 if width>=540 else 1),30 if width>=1500 else 16)
+	summary.size_flags_vertical=C.CENTER
+	if width>=1180: summary.size_flags_horizontal=Control.SIZE_SHRINK_END
+	for spec in [["Занятий",C.INK],["Сумма времени",C.BLUE],["Дней с записями",C.TEAL],["Без точного времени",C.MUTED]]:
+		var item := C.col(summary,5)
+		_stats.append(C.text(item,"—",24,spec[1],true))
+		C.text(item,spec[0],14,C.MUTED)
+	var filters := C.flow(body,8)
 	for i in range(FILTERS.size()):
 		var key: String=FILTERS[i]
 		var count := 0
 		for row in _entries:
 			if key=="ALL" or row["category"]==key: count+=1
-		var b := Button.new()
-		b.text="%s  %d"%[TITLES[i],count]
-		b.name="CalendarFilter"+key
-		b.custom_minimum_size.y=38
+		var b := C.action(filters,"CalendarFilter"+key,"%s   %d"%[TITLES[i],count],_choose.bind(key),false,"chosen")
+		b.custom_minimum_size.y=42
 		b.toggle_mode=true
-		b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		b.add_theme_font_size_override("font_size",13)
-		b.add_theme_stylebox_override("normal",surface(DEEP,EDGE,8))
-		b.add_theme_stylebox_override("hover",surface(Color("#294667"),BLUE,8))
-		b.add_theme_stylebox_override("pressed",surface(Color("#32567d"),BLUE,8))
-		b.add_theme_stylebox_override("hover_pressed",surface(Color("#32567d"),BLUE,8))
-		b.pressed.connect(_choose.bind(key))
-		filters.add_child(b)
 		_filters.append(b)
-	_results=VBoxContainer.new()
-	_results.add_theme_constant_override("separation",8)
-	add_child(_results)
+	_results=C.col(body,10)
 	_rebuild(int(host.get_meta("calendar_history_page",0)),false)
 
 func _choose(key: String) -> void:
@@ -165,12 +128,6 @@ func _choose(key: String) -> void:
 	_host.set_meta("calendar_history_filter",key)
 	_host.set_meta("calendar_history_page",0)
 	_rebuild(0,true)
-
-func _metric(parent: Control, title: String, value: String, color: Color) -> void:
-	var col := panel(parent,PANEL,EDGE.lerp(color,0.2),11,true)
-	(col.get_parent() as Control).custom_minimum_size.x=150
-	col.add_child(label(title,12,MUTED,true))
-	col.add_child(label(value,25,color,true))
 
 func _rebuild(page: int, animate: bool) -> void:
 	for i in range(_filters.size()):
@@ -190,106 +147,102 @@ func _rebuild(page: int, animate: bool) -> void:
 			known+=1
 		var a: Dictionary=row["a"]
 		if not a.is_empty(): dates[a["date"]]=true
-	var metrics := HFlowContainer.new()
-	metrics.add_theme_constant_override("h_separation",8)
-	metrics.add_theme_constant_override("v_separation",8)
-	_results.add_child(metrics)
-	_metric(metrics,"ЗАНЯТИЙ",str(selected.size()),BLUE)
-	_metric(metrics,"СУММА ДЛИТЕЛЬНОСТЕЙ",duration(total_minutes) if known>0 else "—",CYAN)
-	_metric(metrics,"ДНЕЙ С ЗАПИСЯМИ",str(dates.size()),GREEN)
-	_metric(metrics,"БЕЗ ТОЧНОГО ВРЕМЕНИ",str(selected.size()-known),MUTED)
+	_stats[0].text=str(selected.size())
+	_stats[1].text=duration(total_minutes) if known>0 else "—"
+	_stats[2].text=str(dates.size())
+	_stats[3].text=str(selected.size()-known)
 	if selected.is_empty():
-		var empty := panel(_results,PANEL,EDGE)
-		empty.add_child(label("Здесь пока нет занятий",19,INK,true))
-		empty.add_child(flexible(label("Выбери другой фильтр или вернись после матча, тренировки или отдыха.",13,MUTED)))
+		var empty := C.card(_results,32,12)
+		C.glyph(empty,"history",C.SUB,42).size_flags_horizontal=C.CENTER
+		var heading := C.text(empty,"Здесь пока нет занятий",24,C.INK,true,true)
+		heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var info := C.text(empty,"Выбери другой фильтр или вернись после матча, тренировки или отдыха.",16,C.MUTED,false,true)
+		info.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		return
 	var pager := Pager.new()
 	pager.name="CalendarActivityHistory"
 	_results.add_child(pager)
 	pager.setup(selected.size(),8,_render.bind(selected))
 	if page>0: pager.select_page(page)
+	pager.add_theme_constant_override("separation",10)
+	pager.body.add_theme_constant_override("separation",6)
+	pager.nav.add_theme_constant_override("separation",16)
+	pager.counter.add_theme_font_override("font",C.BOLD)
+	pager.counter.add_theme_font_size_override("font_size",16)
+	for b in [pager.previous,pager.next]:
+		C.style(b,"","",39,19,14)
+		b.custom_minimum_size.x=54
 	_host.set_meta("calendar_history_page",pager.page)
 	pager.previous.pressed.connect(func(): _host.set_meta("calendar_history_page",pager.page))
 	pager.next.pressed.connect(func(): _host.set_meta("calendar_history_page",pager.page))
 	if animate and Motion.enabled(_host): Motion.reveal(_results,0.12,0.9)
 
-# A chronological, responsive grid uses the full viewport without stretching
-# a day with only one entry into an empty full-width band. Every card carries
-# its actual date; records for the same day remain adjacent in saved order.
-func _render(rows: VBoxContainer, first: int,last: int, selected: Array[Dictionary]) -> void:
-	var strip := HFlowContainer.new()
-	strip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	strip.add_theme_constant_override("h_separation",10)
-	strip.add_theme_constant_override("v_separation",10)
-	rows.add_child(strip)
-	for i in range(first,last):
-		_activity_card(strip,selected[i])
+func _render(rows: VBoxContainer, first: int, last: int, selected: Array[Dictionary]) -> void:
+	for i in range(first,last): _record_row(rows,selected[i])
 
-func _activity_card(parent: Control, row: Dictionary) -> void:
-	var a: Dictionary=row["a"]
-	var b: Dictionary=row["b"]
-	var kind := str(row["kind"])
-	var color := tint(kind)
-	var body := panel(parent,PANEL,EDGE.lerp(color,0.3),10,true)
-	var frame := body.get_parent() as Control
-	frame.custom_minimum_size=Vector2(360,144)
-	frame.tooltip_text="%s\n%s → %s"%[caption(kind),row["raw_start"],row["raw_end"]]
-	var date_line := HBoxContainer.new()
-	body.add_child(date_line)
-	var date_label := label(str(a.get("date","Дата начала неизвестна")),13,BLUE,true)
-	date_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	date_line.add_child(date_label)
-	date_line.add_child(label("ЗАПИСЬ",10,MUTED))
-	body.add_child(HSeparator.new())
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation",10)
-	body.add_child(line)
-	if not str(row["map"]).is_empty():
-		var art := Art.view(Art.map_art(str(row["map"])),Vector2(112,66))
+static func _symbol(kind: String) -> String:
+	match kind:
+		"SLEEP","END DAY / SLEEP": return "moon"
+		"REST": return "rest"
+		"AIM_DUEL": return "target"
+		"FACEIT": return "faceit"
+		"TRAINING": return "train"
+		"PRO MATCH","CLUB MATCH","AMATEUR CUP": return "cup"
+	return "energy" if kind.begins_with("DM") or kind=="CYBERSHOKE" else "clock"
+
+func _record_row(parent: Control, data: Dictionary) -> void:
+	var a: Dictionary=data["a"]
+	var b: Dictionary=data["b"]
+	var kind := str(data["kind"])
+	var tint_color := tint(kind)
+	var wide := _width>=1120
+	var frame := PanelContainer.new()
+	frame.add_theme_stylebox_override("panel",C.skin(C.PAPER,C.EDGE,12,18,11))
+	frame.tooltip_text="%s\n%s → %s"%[caption(kind),data["raw_start"],data["raw_end"]]
+	parent.add_child(frame)
+	var row := C.box(frame,wide,28 if wide else 12)
+	var dates := C.box(row,_width>=540,18 if wide else 6)
+	if wide:
+		dates.size_flags_horizontal=Control.SIZE_FILL
+		dates.custom_minimum_size.x=390 if _width>=1400 else 320
+	C.text(dates,str(a.get("date","Нет даты")),16,C.INK,true)
+	var interval := C.col(dates,2)
+	interval.size_flags_vertical=C.CENTER
+	C.text(interval,str(a.get("clock","—"))+"  →  "+str(b.get("clock","—")),16,C.MUTED)
+	if not b.is_empty() and (a.is_empty() or a["date"]!=b["date"]):
+		C.text(interval,"До "+str(b["date"]),14,C.SUB)
+	var identity := C.row(row,16)
+	var photo := CenterContainer.new()
+	photo.custom_minimum_size.x=80
+	identity.add_child(photo)
+	if not str(data["map"]).is_empty():
+		var art := Art.view(Art.map_art(str(data["map"])),Vector2(80,48))
 		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		art.clip_contents=true
-		line.add_child(art)
-	else:
-		var badge := PanelContainer.new()
-		badge.custom_minimum_size=Vector2(48,48)
-		badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		badge.add_theme_stylebox_override("panel",surface(DEEP.lerp(color,0.09),EDGE.lerp(color,0.4),6))
-		line.add_child(badge)
-		var glyph := "Zz" if kind in ["SLEEP","END DAY / SLEEP"] else ("Ⅱ" if kind=="REST" else ("DM" if kind.begins_with("DM") or kind=="CYBERSHOKE" else ("1×1" if kind=="AIM_DUEL" else ("ТР" if kind=="TRAINING" else "•"))))
-		var icon := label(glyph,18,color,true)
-		icon.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		icon.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		badge.add_child(icon)
-	var info := VBoxContainer.new()
-	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	info.add_theme_constant_override("separation",4)
-	line.add_child(info)
-	info.add_child(flexible(label(caption(kind),16,color,true)))
-	var detail := str(row["detail"])
+		photo.add_child(art)
+	else: C.badge(photo,_symbol(kind),tint_color,48)
+	var detail := str(data["detail"])
 	if detail.ends_with(" min"): detail=detail.trim_suffix(" min")+" мин"
-	if not detail.is_empty(): info.add_child(flexible(label(detail,13,MUTED)))
-	if not str(row["score"]).is_empty():
-		var result := VBoxContainer.new()
-		result.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		result.add_theme_constant_override("separation",2)
-		line.add_child(result)
-		var score_color: Color=row["score_color"]
-		var score := label(str(row["score"]),23,score_color,true)
-		score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		result.add_child(score)
-		var state := label("ПОБЕДА" if score_color==GREEN else ("ПОРАЖЕНИЕ" if score_color==RED else "НИЧЬЯ"),10,score_color,true)
-		state.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		result.add_child(state)
-	var time_row := HFlowContainer.new()
-	time_row.add_theme_constant_override("h_separation",10)
-	time_row.add_theme_constant_override("v_separation",3)
-	body.add_child(time_row)
-	time_row.add_child(label(str(a.get("clock","—"))+"  →  "+str(b.get("clock","—")),14,INK,true))
-	var elapsed := label(duration(int(row["minutes"])),13,CYAN,true)
-	elapsed.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if kind=="TRAINING": detail=C.caption(UI.translate(detail))
+	if detail==duration(int(data["minutes"])): detail=""
+	var info := C.box(identity,_width>=1250,16 if _width>=1250 else 4)
+	info.size_flags_vertical=C.CENTER
+	var title := C.text(info,caption(kind),18,C.INK,true,true)
+	if _width>=1400: title.custom_minimum_size.x=220
+	if not detail.is_empty(): C.text(info,detail,16,C.MUTED,false,true)
+	var result := C.box(row,_width>=470,16 if _width>=470 else 4)
+	if wide:
+		result.size_flags_horizontal=Control.SIZE_SHRINK_END
+		result.custom_minimum_size.x=368 if _width>=1400 else 300
+	if not str(data["score"]).is_empty():
+		var color: Color=data["score_color"]
+		var outcome := "Победа" if color==GREEN else ("Поражение" if color==RED else "Ничья")
+		C.text(result,outcome,15,color,true)
+		C.text(result,str(data["score"]),21,color,true)
+	var elapsed := C.text(result,duration(int(data["minutes"])),17,C.INK,true)
+	elapsed.size_flags_horizontal=C.EXPAND
 	elapsed.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	time_row.add_child(elapsed)
-	if not b.is_empty() and (a.is_empty() or a["date"]!=b["date"]):
-		body.add_child(label("Окончание: "+str(b["date"]),12,MUTED))
-	if int(row["minutes"])<0: body.add_child(flexible(label("Точная длительность неизвестна",12,MUTED)))
+	if int(data["minutes"])<0:
+		elapsed.text="Время неизвестно"
+		elapsed.add_theme_color_override("font_color",C.SUB)
+		elapsed.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

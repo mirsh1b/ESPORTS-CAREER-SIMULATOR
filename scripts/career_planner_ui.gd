@@ -1,85 +1,184 @@
 extends RefCounted
-
+## Editor of the persisted plan; the preview below never calls Planner.step.
 const Planner = preload("res://scripts/career_planner.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
-const BLUE := Color("#89c5ff")
-const TRAIN := Color("#70d7e5")
-const FACEIT := Color("#ffad76")
-const DM := Color("#baaeff")
-const AIM := Color("#65d9ad")
-const GOLD := Color("#f0c77c")
+const C = preload("res://scripts/calendar_ui.gd")
+const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
+const DAYS := ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"]
+const REPEAT := ["по понедельникам","по вторникам","по средам","по четвергам","по пятницам","по субботам","по воскресеньям"]
+const COLORS := [C.BLUE,C.LILAC,C.TEAL,C.ORANGE]
+const TITLES := ["Тренировки","DM","AIM 1×1","FACEIT"]
 
-# Activity cards share neutral chrome and use color only to identify their type.
-static func _block(ui,parent: Control,title: String,subtitle: String,tint: Color) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin := StyleBoxFlat.new()
-	skin.bg_color=Color("#101e30")
-	skin.border_color=Color("#304960").lerp(tint,0.28)
-	skin.set_border_width_all(1)
-	skin.border_width_top=2
-	skin.set_corner_radius_all(10)
-	skin.set_content_margin_all(10)
-	panel.add_theme_stylebox_override("panel",skin)
-	parent.add_child(panel)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",7)
-	panel.add_child(body)
-	var heading: Label=ui._label(title,17,tint,true)
-	heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(heading)
-	if not subtitle.is_empty():
-		var sub: Label=ui._label(subtitle,12,ui.MUTED,false)
-		sub.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		body.add_child(sub)
-	return body
+# The ring shows shares of planned time, never an invented progress percentage.
+class LoadRing extends Control:
+	var minutes := PackedInt32Array()
+	func _init() -> void:
+		custom_minimum_size=Vector2(152,152)
+		mouse_filter=Control.MOUSE_FILTER_IGNORE
+		size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		resized.connect(queue_redraw)
 
-static func _field(ui,parent: Control,caption: String) -> VBoxContainer:
-	var column := VBoxContainer.new()
-	column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation",4)
-	parent.add_child(column)
-	var label: Label=ui._label(caption,12,ui.MUTED,true)
-	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	column.add_child(label)
-	return column
+	func _draw() -> void:
+		var mid := size*0.5
+		var radius := minf(mid.x,mid.y)-9.0
+		draw_arc(mid,radius,0,TAU,104,Color("#283648"),12,true)
+		var total := 0
+		for n in minutes: total+=n
+		if total<=0: return
+		var angle := -PI*0.5
+		for i in range(minutes.size()):
+			if minutes[i]<=0: continue
+			var arc := TAU*float(minutes[i])/float(total)
+			var gap := minf(0.030,arc*0.12) if total!=minutes[i] else 0.0
+			draw_arc(mid,radius,angle+gap,angle+arc-gap,100,COLORS[i],12,true)
+			angle+=arc
 
-static func _size_input(control: Control) -> void:
-	control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	control.custom_minimum_size.y=36
-	if control is SpinBox:
-		var spin := control as SpinBox
-		spin.get_line_edit().add_theme_font_size_override("font_size",16)
-	elif control is OptionButton:
-		var picker := control as OptionButton
-		picker.fit_to_longest_item=false
-		picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+static func _minutes(p: Dictionary) -> PackedInt32Array:
+	return PackedInt32Array([p["training"].size()*Calendar.TRAIN_MINUTES,int(p.get("dm_minutes",0)),int(p.get("aim_duels",0))*Calendar.AIM_MINUTES,int(p["matches"])*Calendar.MATCH_RESERVE])
 
-static func _size_action(button: Button) -> void:
-	button.custom_minimum_size.y=38
-	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+static func _energy(p: Dictionary) -> int:
+	return p["training"].size()*Calendar.TRAIN_ENERGY+int(p["matches"])*Calendar.MATCH_ENERGY+ceili(float(p.get("dm_minutes",0))/Planner.DM.STEP)+int(p.get("aim_duels",0))*Calendar.AIM_ENERGY
 
-static func _workload_hint(ui,plan: Dictionary) -> String:
-	var minutes: int=plan["training"].size()*Calendar.TRAIN_MINUTES+int(plan["matches"])*Calendar.MATCH_RESERVE+int(plan.get("dm_minutes",0))+int(plan.get("aim_duels",0))*Calendar.AIM_MINUTES
-	var energy: int=plan["training"].size()*Calendar.TRAIN_ENERGY+int(plan["matches"])*Calendar.MATCH_ENERGY+ceili(float(plan.get("dm_minutes",0))/Planner.DM.STEP)+int(plan.get("aim_duels",0))*Calendar.AIM_ENERGY
-	var ru: bool=ui.ui_language=="ru"
-	if minutes>1440 or energy>100:
-		return "Высокая нагрузка: часть занятий может не поместиться в день. Отдых и обязательные матчи имеют приоритет." if ru else "Heavy workload: some activities may not fit in the day. Rest and fixtures take priority."
-	if minutes==0:
-		return "Свободный день · личные занятия не запланированы." if ru else "Free day · no personal activities scheduled."
-	return "Оценка без отдыха, ожидания и обязательных матчей." if ru else "Estimate excludes recovery, waiting and official fixtures."
+static func _sum(minutes: PackedInt32Array) -> int:
+	var total := 0
+	for n in minutes: total+=n
+	return total
 
-static func _option(parent: Control, items: Array, selected: String, ui) -> OptionButton:
+static func _duration(minutes: int) -> String:
+	if minutes<60: return "%d мин"%minutes
+	if minutes%60==0: return "%d ч"%floori(minutes/60.0)
+	return "%d ч %02d мин"%[floori(minutes/60.0),minutes%60]
+
+static func workload(_ui, plan: Dictionary) -> String:
+	return "Около %s · %d энергии без отдыха"%[_duration(_sum(_minutes(plan))),_energy(plan)]
+
+static func _date_title(day: int) -> String:
+	var d := Calendar.Dates.date(day)
+	return "%d %s %d"%[d.day,MONTHS[int(d.month)-1],d.year]
+
+# Match the controller's existing unsaved-plan guard, ignoring expired dates.
+# No stale, hidden date should leave the player guessing why start is blocked.
+static func pending_day(ui) -> int:
+	var first := 0
+	var today := int(ui.career["day"])
+	for key in ui.planner_drafts:
+		var day := int(key)
+		if day>=today and (first==0 or day<first): first=day
+	return first
+
+static func _date_header(ui, parent: Control, day: int, width: float, busy: bool) -> void:
+	var today := int(ui.career["day"])
+	var bounds := Calendar.Dates.month_bounds(today)
+	var header := C.banner(parent,width,160)
+	var date := C.col(header,6)
+	date.size_flags_vertical=C.CENTER
+	C.text(date,"%s   /   ДЕНЬ %d"%[str(DAYS[Calendar.Dates.weekday(day)]).to_upper(),day],15,C.ORANGE,true)
+	C.text(date,_date_title(day),46 if width>=1400 else (36 if width>=540 else 26),C.INK,true)
+	var controls := C.box(header,width>=760,12)
+	controls.size_flags_vertical=C.CENTER
+	if width>=1180: controls.size_flags_horizontal=Control.SIZE_SHRINK_END
+	var nav := C.row(controls,8)
+	nav.size_flags_vertical=C.CENTER
+	var previous := C.action(nav,"PlannerPreviousDay","",Callable(ui,"_select_planner_day").bind(day-1),busy or day<=today,"","back","Предыдущий день",C.WAIT if busy else "Прошедшие даты недоступны.")
+	previous.size_flags_vertical=C.CENTER
+	var count := 7 if width>=980 else (5 if width>=540 else (3 if width>=400 else 1))
+	var first := clampi(day-2,mini(today,bounds.y-count+1),bounds.y-count+1)
+	var lane := C.grid(nav,count,8)
+	for id in range(first,first+count):
+		var selected := id==day
+		var past := id<today
+		var tint := C.BG if selected else (C.SUB if past else C.INK)
+		var tip := _date_title(id)
+		if ui.planner_drafts.has(str(id)): tip+=" · черновик"
+		var b := C.action(lane,"PlannerDay%d"%id,"",Callable(ui,"_select_planner_day").bind(id),busy or past,"primary" if selected else "","",tip,C.WAIT if busy else "Прошедшие даты недоступны.")
+		b.custom_minimum_size=Vector2(88 if width>=1800 else (68 if width>=1400 else 56),94)
+		b.size_flags_horizontal=C.EXPAND
+		if not selected:
+			b.add_theme_stylebox_override("normal",C.skin(Color("#101a28eb"),Color("#3a485b"),11))
+		elif busy:
+			b.add_theme_stylebox_override("disabled",C.skin(C.ORANGE,C.CLEAR,11))
+		var content := C.col(b,2)
+		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		content.alignment=BoxContainer.ALIGNMENT_CENTER
+		content.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var week := C.text(content,Calendar.weekday_text(id).to_upper(),14,tint if selected else C.MUTED,true)
+		week.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var number := C.text(content,str(Calendar.Dates.date(id)["day"]),28,tint,true)
+		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		if not selected and not past and ui.planner_drafts.has(str(id)): number.add_theme_color_override("font_color",C.GOLD)
+	var next := C.action(nav,"PlannerNextDay","",Callable(ui,"_select_planner_day").bind(day+1),busy or day>=bounds.y,"","next","Следующий день",C.WAIT if busy else "Это последняя дата месяца.")
+	next.size_flags_vertical=C.CENTER
+	var jump := C.action(controls,"PlannerToday","Сегодня",Callable(ui,"_select_planner_day").bind(today),busy,"","reset","Вернуться к сегодняшнему дню")
+	jump.size_flags_vertical=C.CENTER
+
+static func _field(parent: Control, caption: String) -> VBoxContainer:
+	var col := C.col(parent,7)
+	col.size_flags_vertical=C.CENTER
+	C.text(col,caption,15,C.MUTED)
+	return col
+
+static func _option(parent: Control, items: Array, selected: String, ui, busy: bool, code: String) -> OptionButton:
 	var picker := OptionButton.new()
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.name=code
+	picker.fit_to_longest_item=false
+	picker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	picker.size_flags_horizontal=C.EXPAND
+	picker.disabled=busy
 	for item in items:
-		picker.add_item(("Автоматически" if ui.ui_language=="ru" else "Automatic") if str(item)=="AUTO TRAINING" else ui._t(str(item)))
+		var caption: String=ui._t(str(item))
+		if str(item) in Planner.Aim.MODES: caption=C.caption(caption)
+		if str(item)=="AUTO TRAINING": caption="Автоматически"
+		elif str(item)=="NONE": caption="Нет"
+		elif str(item) in Planner.FOCUSES and str(item)!="AIM": caption=caption.left(1)+caption.substr(1).to_lower()
+		elif str(item)=="AUTO": caption="Авто"
+		picker.add_item(caption)
 	picker.select(maxi(0,items.find(selected)))
-	_size_input(picker)
+	C.style(picker,"","",48,17,14)
+	picker.add_theme_font_override("font",C.FONT)
+	picker.add_theme_stylebox_override("normal",C.skin(C.FIELD,C.EDGE,9,14,0))
+	picker.add_theme_constant_override("arrow_margin",11)
+	picker.get_popup().add_theme_font_override("font",C.FONT)
+	picker.get_popup().add_theme_font_size_override("font_size",17)
+	picker.get_popup().add_theme_constant_override("v_separation",12)
+	picker.get_popup().add_theme_stylebox_override("panel",C.skin(C.RAISED,C.EDGE,10,12,10))
+	picker.item_selected.connect(func(_index: int): picker.tooltip_text=picker.text)
+	UI.set_button_hint(picker,C.WAIT)
 	parent.add_child(picker)
 	return picker
+
+# Keep signed keyboard input, clamping, focus and mouse behavior on the
+# original SpinBox. Both large hit targets adjust that same Range.
+static func _spin(parent: Control, code: String, value: int, limit: int, step_value: int, busy: bool) -> SpinBox:
+	var line := C.row(parent,6)
+	var spin := SpinBox.new()
+	spin.name=code
+	spin.max_value=limit
+	spin.min_value=0
+	spin.step=step_value
+	spin.value=value
+	spin.editable=not busy
+	spin.size_flags_horizontal=C.EXPAND
+	spin.custom_minimum_size=Vector2(70,48)
+	spin.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	spin.tooltip_text="От 0 до %d · шаг %d"%[limit,step_value]
+	var edit := spin.get_line_edit()
+	edit.add_theme_font_override("font",C.BOLD)
+	edit.add_theme_font_size_override("font_size",18)
+	edit.add_theme_color_override("font_color",C.INK)
+	edit.add_theme_stylebox_override("normal",C.skin(C.FIELD,C.EDGE,9,6,0))
+	edit.add_theme_stylebox_override("read_only",C.skin(C.FIELD,C.EDGE,9,6,0))
+	edit.add_theme_stylebox_override("focus",C.skin(C.CLEAR,C.ORANGE,9))
+	var minus := C.action(line,code+"Minus","",func(): spin.value-=spin.step,busy,"","minus","Уменьшить на %d"%step_value)
+	line.add_child(spin)
+	var plus := C.action(line,code+"Plus","",func(): spin.value+=spin.step,busy,"","plus","Увеличить на %d"%step_value)
+	var limits := func(n: float):
+		minus.disabled=busy or n<=spin.min_value
+		plus.disabled=busy or n>=spin.max_value
+	limits.call(spin.value)
+	spin.value_changed.connect(limits)
+	return spin
 
 static func _read_plan(picks: Array, matches: SpinBox, map_picker: OptionButton,extra: Array) -> Dictionary:
 	var training: Array = []
@@ -93,328 +192,228 @@ static func _apply(ui, day: int, picks: Array, matches: SpinBox, map_picker: Opt
 	if not ui.activity_busy and not ui.match_busy and not ui.planner_running:
 		ui._save_planner_plan(day,_read_plan(picks,matches,map_picker,extra),weekly)
 
-# A workload preview is descriptive only: rest, sleep and fixtures can
-# change the actual simulated duration. Never imply a guaranteed schedule.
-static func workload(ui,plan: Dictionary) -> String:
-	var sessions: int = plan["training"].size()
-	var minutes: int = sessions*Calendar.TRAIN_MINUTES+int(plan["matches"])*Calendar.MATCH_RESERVE
-	minutes += int(plan.get("dm_minutes",0))+int(plan.get("aim_duels",0))*Calendar.AIM_MINUTES
-	var energy: int = sessions*Calendar.TRAIN_ENERGY+int(plan["matches"])*Calendar.MATCH_ENERGY+ceili(float(plan.get("dm_minutes",0))/Planner.DM.STEP)+int(plan.get("aim_duels",0))*Calendar.AIM_ENERGY
-	if ui.ui_language=="ru":
-		return "Нагрузка: ~%d ч %02d мин · %d энергии (без отдыха)"%[floori(float(minutes)/60.0),minutes%60,energy]
-	return "Workload: ~%dh %02dm · %d energy (before rest)"%[floori(float(minutes)/60.0),minutes%60,energy]
 
-# Planned activity durations, not fixed start times. No simulation or state writes.
-static func preview_strip(ui, parent: Control) -> HBoxContainer:
-	var track := HBoxContainer.new()
+static func _track(parent: Control, width: float, index: int, hint: String) -> BoxContainer:
+	C.line(parent)
+	var group := C.box(parent,width>=850,22 if width>=850 else 10)
+	group.size_flags_vertical=C.EXPAND
+	group.custom_minimum_size.y=82
+	var id := C.row(group,16)
+	id.size_flags_vertical=C.CENTER
+	id.size_flags_horizontal=Control.SIZE_FILL
+	id.custom_minimum_size.x=316 if width>=1100 else 230
+	C.badge(id,["train","energy","target","faceit"][index],COLORS[index],52)
+	var names := C.col(id,4)
+	C.text(names,TITLES[index],21,C.INK,true)
+	C.text(names,hint,14,C.MUTED)
+	var inputs := C.box(group,width>=580,14)
+	inputs.size_flags_vertical=C.CENTER
+	return inputs
+
+static func _estimate(parent: Control, width: float) -> Dictionary:
+	var summary := C.card(parent,23,14)
+	var title := C.box(summary,width>=410,8)
+	var heading := C.text(title,"Нагрузка дня",24,C.INK,true)
+	heading.size_flags_horizontal=C.EXPAND
+	var energy := C.row(title,5)
+	energy.size_flags_horizontal=Control.SIZE_SHRINK_END
+	C.glyph(energy,"energy",C.GOLD,21)
+	var cost := C.text(energy,"",18,C.GOLD,true)
+	var main := C.box(summary,width>=460,36 if width>=580 else 18)
+	var chart := LoadRing.new()
+	main.add_child(chart)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	chart.add_child(center)
+	var totals := C.col(center,1)
+	var value := C.text(totals,"",23,C.INK,true)
+	value.name="PlannerWorkload"
+	value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var unit := C.text(totals,"по плану",14,C.SUB)
+	unit.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var track := C.col(main,10)
 	track.name="PlannerActivityPreview"
-	track.add_theme_constant_override("separation",6)
-	parent.add_child(track)
-	var captions := ["Тренировки","DM","1 на 1","FACEIT"] if ui.ui_language=="ru" else ["Training","DM","1v1","FACEIT"]
-	var colors := [TRAIN,DM,AIM,FACEIT]
+	track.size_flags_vertical=C.CENTER
+	var labels := []
 	for i in range(4):
-		var tile := PanelContainer.new()
-		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var skin := StyleBoxFlat.new()
-		skin.bg_color=Color("#111e2a")
-		skin.border_color=colors[i].darkened(0.55)
-		skin.set_border_width_all(1)
-		skin.border_width_top=2
-		skin.set_corner_radius_all(6)
-		skin.content_margin_left=4
-		skin.content_margin_right=4
-		skin.content_margin_top=3
-		skin.content_margin_bottom=3
-		tile.add_theme_stylebox_override("panel",skin)
-		track.add_child(tile)
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation",2)
-		tile.add_child(col)
-		var title: Label=ui._label(captions[i],11,colors[i],true)
-		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		col.add_child(title)
-		var value: Label=ui._label("—",19,ui.TEXT,true)
-		value.name="PlannerPreviewMinutes%d"%i
-		value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(value)
-	return track
+		var pair := C.row(track,11)
+		var dot := Panel.new()
+		dot.custom_minimum_size=Vector2(9,9)
+		dot.size_flags_vertical=C.CENTER
+		dot.add_theme_stylebox_override("panel",C.skin(COLORS[i],C.CLEAR,5))
+		pair.add_child(dot)
+		var what := C.text(pair,TITLES[i],16,C.MUTED)
+		what.size_flags_horizontal=C.EXPAND
+		var duration := C.text(pair,"",16,C.INK,true)
+		duration.name="PlannerPreviewMinutes%d"%i
+		labels.append(duration)
+	var note := C.text(summary,"",14,C.SUB,false,true)
+	return {"time":value,"cost":cost,"chart":chart,"minutes":labels,"note":note}
 
-static func update_preview(ui, track: Control, plan: Dictionary) -> void:
-	var minutes := [plan["training"].size()*Calendar.TRAIN_MINUTES,int(plan.get("dm_minutes",0)),int(plan.get("aim_duels",0))*Calendar.AIM_MINUTES,int(plan["matches"])*Calendar.MATCH_RESERVE]
-	for i in range(minutes.size()):
-		var value := track.find_child("PlannerPreviewMinutes%d"%i,true,false) as Label
-		value.text="%d %s"%[int(minutes[i]),"мин" if ui.ui_language=="ru" else "min"]
+static func _update_estimate(refs: Dictionary, p: Dictionary) -> void:
+	var minutes := _minutes(p)
+	var total := _sum(minutes)
+	var energy := _energy(p)
+	var chart: LoadRing=refs.chart
+	chart.minutes=minutes
+	chart.queue_redraw()
+	var value: Label=refs.time
+	value.text=_duration(total)
+	var w := C.BOLD.get_string_size(value.text,HORIZONTAL_ALIGNMENT_LEFT,-1,22).x
+	value.add_theme_font_size_override("font_size",clampi(floori(22.0*114.0/maxf(1.0,w)),13,24))
+	refs.cost.text="%d энергии"%energy
+	for i in range(4):
+		var label: Label=refs.minutes[i]
+		label.text="%d мин"%minutes[i]
+		label.add_theme_color_override("font_color",C.INK if minutes[i]>0 else C.SUB)
+	var heavy := total>1440 or energy>100
+	refs.note.add_theme_color_override("font_color",C.GOLD if heavy else C.SUB)
+	refs.note.text="Часть занятий может не поместиться в день. Отдых и обязательные матчи в приоритете." if heavy else ("Без личных занятий. Обязательные матчи сохраняются." if total<=0 else "Оценка без отдыха, ожидания и обязательных матчей.")
 
 static func build(ui, parent: Control, width: float = 900.0) -> void:
-	var c: Dictionary = ui.career
-	var busy: bool = ui.activity_busy or ui.match_busy or ui.planner_running
-	var day: int = clampi(int(ui.planner_day),int(c["day"]),Calendar.Dates.month_bounds(int(c["day"])).y)
+	var c: Dictionary=ui.career
+	var busy: bool=ui.activity_busy or ui.match_busy or ui.planner_running
+	var day := clampi(int(ui.planner_day),int(c["day"]),Calendar.Dates.month_bounds(int(c["day"])).y)
 	var p := Planner.clean_plan(ui.planner_drafts.get(str(day),Planner.plan(c,day)))
-	var ru: bool=ui.ui_language=="ru"
-	var card: VBoxContainer = ui._card(parent,"План дня" if ru else "Day plan","",0)
-	card.name = "CareerPlanner"
-	card.add_theme_constant_override("separation",10)
-	var date_header := _block(ui,card,"01  /  Дата и расписание" if ru else "01  /  Date and schedule","",BLUE)
-	var date_row := HFlowContainer.new()
-	date_row.add_theme_constant_override("h_separation",8)
-	date_row.add_theme_constant_override("v_separation",6)
-	date_header.add_child(date_row)
-	date_row.add_child(ui._label(Calendar.display_date(day,ui.ui_language),26,BLUE,true))
-	var previous: Button = ui._button("PREVIOUS",Callable(ui,"_select_planner_day").bind(maxi(int(c["day"]),day-1)),false)
-	previous.name = "PlannerPreviousDay"
-	previous.disabled = busy or day<=int(c["day"])
-	UI.set_button_hint(previous,ui._t("Finish the current activity first.") if busy else ui._t("Current day cannot be moved back."))
-	date_row.add_child(previous)
-	var next: Button = ui._button("NEXT",Callable(ui,"_select_planner_day").bind(day+1),false)
-	next.name = "PlannerNextDay"
-	next.disabled = busy or day>=Calendar.Dates.month_bounds(int(c["day"])).y
-	UI.set_button_hint(next,ui._t("Finish the current activity first.") if busy else ui._t("No more days in this month."))
-	date_row.add_child(next)
-	var today: Button = ui._button("TODAY",Callable(ui,"_select_planner_day").bind(int(c["day"])),false)
-	today.name = "PlannerToday"
-	today.disabled = busy
-	UI.set_button_hint(today,ui._t("Finish the current activity first."))
-	date_row.add_child(today)
-	for button in [previous,next,today]:
-		button.custom_minimum_size.y=36
-	var month_button: Button=ui._button("Месяц" if ru else "Month",Callable(ui,"_select_page_section").bind("WEEK"),false)
-	month_button.custom_minimum_size.y=36
-	month_button.disabled=busy
-	date_row.add_child(month_button)
-	var saved_source: String
-	if Planner.state(c)["dates"].has(str(day)):
-		saved_source="Сохранённый план этой даты" if ru else "Saved plan for this date"
-	else:
-		saved_source="Недельный шаблон · "+Calendar.weekday_text(day,ui.ui_language) if ru else "Weekly template · "+Calendar.weekday_text(day,ui.ui_language)
-	var source_label: Label=ui._label(("Черновик · не сохранён" if ru else "Draft · unsaved") if ui.planner_drafts.has(str(day)) else saved_source,13,BLUE,true)
-	source_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	date_header.add_child(source_label)
-	var training_block := _block(ui,card,"02  /  Тренировки" if ru else "02  /  Training","Выбери направления развития. Пустые слоты не выполняются." if ru else "Choose skill focuses. Empty slots are skipped.",TRAIN)
-	var inputs := GridContainer.new()
-	inputs.columns=3 if width>=680.0 else 1
-	inputs.add_theme_constant_override("h_separation",8)
-	inputs.add_theme_constant_override("v_separation",6)
-	training_block.add_child(inputs)
-	var picks: Array = []
+	var body := C.body(parent,width)
+	_date_header(ui,body,day,width,busy)
+	var split := width>=1300
+	var layout := C.box(body,split,18)
+	var editor := C.box(layout,false,0,2.1)
+	var right := C.box(layout,false,16)
+	if split: right.custom_minimum_size.x=432
+	var editor_width := width*0.65 if split else width-42
+	var side_width := maxf(432,width*0.30) if split else width-42
+	var overview := _estimate(right,side_width)
+	_update_estimate(overview,p)
+	var card := C.card(editor,26 if width>=740 else 16,15)
+	card.name="CareerPlanner"
+	var skin := card.get_parent() as PanelContainer
+	skin.size_flags_vertical=C.EXPAND
+	var top := C.box(card,editor_width>=650,9)
+	var title := C.text(top,"Расписание",26,C.INK,true)
+	title.size_flags_horizontal=C.EXPAND
+	var from := C.row(top,8)
+	from.size_flags_horizontal=Control.SIZE_SHRINK_END
+	C.glyph(from,"repeat",C.SUB,19)
+	var source := C.text(from,"",16,C.MUTED)
+	var saved := "План на эту дату" if Planner.state(c).dates.has(str(day)) else "Недельный шаблон"
+	var update_source := func():
+		var draft: bool=ui.planner_drafts.has(str(day))
+		source.text="Черновик · не сохранён" if draft else saved
+		source.add_theme_color_override("font_color",C.GOLD if draft else C.MUTED)
+	update_source.call()
+	var training := _track(card,editor_width,0,"%d мин за сессию"%Calendar.TRAIN_MINUTES)
+	var picks := []
 	for index in range(Calendar.MAX_TRAINING):
-		var column := _field(ui,inputs,("Сессия %d" if ru else "Session %d")%(index+1))
-		var choice := _option(column,["NONE"]+Planner.FOCUSES+["AUTO TRAINING"],("AUTO TRAINING" if str(p["training"][index])=="AUTO" else str(p["training"][index])) if index<p["training"].size() else "NONE",ui)
-		choice.name = "PlannerTraining"+str(index)
-		choice.disabled = busy
-		picks.append(choice)
-	var activities := GridContainer.new()
-	activities.columns=3 if width>=740.0 else (2 if width>=470.0 else 1)
-	activities.add_theme_constant_override("h_separation",8)
-	activities.add_theme_constant_override("v_separation",8)
-	card.add_child(activities)
-	var faceit_block := _block(ui,activities,"03  /  FACEIT","",FACEIT)
-	var match_column := _field(ui,faceit_block,"Матчи" if ru else "Matches")
-	var count := SpinBox.new()
-	count.name = "PlannerMatchCount"
-	count.min_value=0
-	count.max_value=Planner.MAX_PLANNED_MATCHES
-	count.step=1
-	count.value=int(p["matches"])
-	count.editable=not busy
-	match_column.add_child(count)
-	_size_input(count)
-	var map_column := _field(ui,faceit_block,"Карта" if ru else "Map")
-	var map_picker := _option(map_column,["AUTO"]+Attributes.MAPS,str(p["map"]),ui)
-	map_picker.name = "PlannerMap"
-	map_picker.disabled = busy
-	var dm_block := _block(ui,activities,"04  /  DM","",DM)
-	var dm_column := _field(ui,dm_block,"Минуты" if ru else "Minutes")
-	var dm_count := SpinBox.new()
-	dm_count.name = "PlannerDMMinutes"
-	dm_count.max_value = Planner.MAX_DM_MINUTES
-	dm_count.step = Planner.DM.STEP
-	dm_count.value = int(p["dm_minutes"])
-	dm_count.editable = not busy
-	dm_column.add_child(dm_count)
-	_size_input(dm_count)
-	var weapon_field := _field(ui,dm_block,"Оружие" if ru else "Weapon")
-	var dm_weapon := _option(weapon_field,Planner.DM.WEAPONS,str(p["dm_weapon"]),ui)
-	dm_weapon.disabled = busy
-	var aim_block := _block(ui,activities,"05  /  AIM 1v1","",AIM)
-	var aim_column := _field(ui,aim_block,"Дуэли" if ru else "Duels")
-	var aim_count := SpinBox.new()
-	aim_count.name = "PlannerAimDuels"
-	aim_count.max_value = Calendar.MAX_AIM
-	aim_count.step = 1
-	aim_count.value = int(p["aim_duels"])
-	aim_count.editable = not busy
-	aim_column.add_child(aim_count)
-	_size_input(aim_count)
-	var mode_field := _field(ui,aim_block,"Режим" if ru else "Mode")
-	var aim_mode := _option(mode_field,Planner.Aim.MODES,str(p["aim_mode"]),ui)
-	aim_mode.disabled = busy
-	var extra := [dm_count,dm_weapon,aim_count,aim_mode]
-	var totals := _block(ui,card,"Итог дня" if ru else "Day workload","",BLUE)
-	var estimate: Label=ui._label(workload(ui,p),20,ui.TEXT,true)
-	estimate.name="PlannerWorkload"
-	estimate.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	totals.add_child(estimate)
-	var preview := preview_strip(ui,totals)
-	update_preview(ui,preview,p)
-	var workload_note: Label=ui._label(_workload_hint(ui,p),13,GOLD,false)
-	workload_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	totals.add_child(workload_note)
-	var draft_notice: Label = ui._label("Несохранённые изменения расписания. Сохрани перед симуляцией." if ui.ui_language=="ru" else "Unsaved schedule changes. Save before simulating.",12,ui.MUTED,true)
-	draft_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	draft_notice.visible = ui.planner_drafts.has(str(day))
-	card.add_child(draft_notice)
+		var focus := str(p["training"][index]) if index<p["training"].size() else "NONE"
+		var field := _field(training,"Сессия %d"%(index+1))
+		picks.append(_option(field,["NONE"]+Planner.FOCUSES+["AUTO TRAINING"],"AUTO TRAINING" if focus=="AUTO" else focus,ui,busy,"PlannerTraining%d"%index))
+	var dm := _track(card,editor_width,1,"До %d минут"%Planner.MAX_DM_MINUTES)
+	var dm_count := _spin(_field(dm,"Минуты"),"PlannerDMMinutes",int(p.dm_minutes),Planner.MAX_DM_MINUTES,Planner.DM.STEP,busy)
+	var dm_item := _option(_field(dm,"Оружие"),Planner.DM.WEAPONS,p.dm_weapon,ui,busy,"PlannerDMWeapon")
+	var aim := _track(card,editor_width,2,"Около %d мин за дуэль"%Calendar.AIM_MINUTES)
+	var aim_count := _spin(_field(aim,"Дуэли"),"PlannerAimDuels",int(p.aim_duels),Calendar.MAX_AIM,1,busy)
+	var mode := _option(_field(aim,"Режим"),Planner.Aim.MODES,p.aim_mode,ui,busy,"PlannerAimMode")
+	var faceit := _track(card,editor_width,3,"Около %d мин за матч"%Calendar.MATCH_RESERVE)
+	var count := _spin(_field(faceit,"Матчи"),"PlannerMatchCount",int(p.matches),Planner.MAX_PLANNED_MATCHES,1,busy)
+	var map_picker := _option(_field(faceit,"Карта"),["AUTO"]+Attributes.MAPS,p.map,ui,busy,"PlannerMap")
+	var extra := [dm_count,dm_item,aim_count,mode]
+	C.line(card)
+	var actions := C.flow(card,10)
+	var save := C.action(actions,"PlannerSaveDate","Сохранить на %d %s"%[Calendar.Dates.date(day).day,MONTHS[int(Calendar.Dates.date(day).month)-1]],func(): _apply(ui,day,picks,count,map_picker,extra,false),busy,"primary","check","Сохранить только на выбранную дату")
+	if width<380: save.text="Сохранить дату"
+	save.custom_minimum_size=Vector2(294 if width>=380 else 208,52)
+	var weekly := C.action(actions,"PlannerSaveWeek","Повтор "+str(REPEAT[Calendar.Dates.weekday(day)]),func(): _apply(ui,day,picks,count,map_picker,extra,true),busy,"","repeat","Обновить шаблон этого дня недели. Другие отдельно сохранённые даты не изменятся.")
+	if width<380: weekly.text="Каждую неделю"
+	weekly.custom_minimum_size=Vector2(298 if width>=380 else 208,52)
+	weekly.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	var reset := C.action(actions,"PlannerResetDate","Вернуть шаблон",Callable(ui,"_clear_planner_day").bind(day),busy,"quiet","reset","Сбросить черновик и отдельный план этой даты")
+	reset.custom_minimum_size=Vector2(223,52)
+	var note := C.text(card,"",15,C.SUB,false,true)
+	var update_note := func():
+		var draft: bool=ui.planner_drafts.has(str(day))
+		note.text="Сохрани или сбрось изменения перед симуляцией." if draft else "Занятия идут сверху вниз. Отдых и обязательные матчи имеют приоритет."
+		note.add_theme_color_override("font_color",C.GOLD if draft else C.SUB)
+	update_note.call()
 	var remember := func(_value):
-		ui._remember_planner_draft(day,_read_plan(picks,count,map_picker,extra))
-		draft_notice.visible = ui.planner_drafts.has(str(day))
 		var plan := _read_plan(picks,count,map_picker,extra)
-		estimate.text=workload(ui,plan)
-		workload_note.text=_workload_hint(ui,plan)
-		source_label.text=("Черновик · не сохранён" if ru else "Draft · unsaved") if draft_notice.visible else saved_source
-		update_preview(ui,preview,plan)
-	for choice in picks:
-		choice.item_selected.connect(remember)
-	count.value_changed.connect(remember)
-	map_picker.item_selected.connect(remember)
-	dm_count.value_changed.connect(remember)
-	dm_weapon.item_selected.connect(remember)
-	aim_count.value_changed.connect(remember)
-	aim_mode.item_selected.connect(remember)
-	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override("separation",7)
-	card.add_child(actions)
-	var save_day: Button = ui._button("Сохранить только эту дату" if ru else "Save this date only",func(): _apply(ui,day,picks,count,map_picker,extra,false),true)
-	_size_action(save_day)
-	save_day.name = "PlannerSaveDate"
-	save_day.disabled = busy
-	UI.set_button_hint(save_day,ui._t("Finish the current activity first."))
-	actions.add_child(save_day)
-	var repeat_block := _block(ui,card,"Недельный шаблон" if ru else "Weekly template","Применяется к этому дню недели. Отдельно сохранённые даты сохраняют собственный план." if ru else "Applies to this weekday. Other saved dates retain their own plans.",BLUE)
-	var repeat_actions := VBoxContainer.new()
-	repeat_actions.add_theme_constant_override("separation",6)
-	repeat_block.add_child(repeat_actions)
-	var save_week: Button = ui._button("Повторять каждый "+Calendar.weekday_text(day,ui.ui_language) if ru else "Repeat every "+Calendar.weekday_text(day,ui.ui_language),func(): _apply(ui,day,picks,count,map_picker,extra,true),false)
-	_size_action(save_week)
-	save_week.name = "PlannerSaveWeek"
-	save_week.disabled = busy
-	UI.set_button_hint(save_week,ui._t("Finish the current activity first."))
-	repeat_actions.add_child(save_week)
-	var reset: Button = ui._button("Вернуть шаблон для этой даты" if ru else "Restore weekly template for this date",Callable(ui,"_clear_planner_day").bind(day),false)
-	_size_action(reset)
-	reset.name = "PlannerResetDate"
-	reset.disabled = busy
-	UI.set_button_hint(reset,ui._t("Finish the current activity first."))
-	repeat_actions.add_child(reset)
-	card.add_child(ui._label("Тренировки → DM → 1 на 1 → FACEIT. Отдых и клубные матчи имеют приоритет." if ui.ui_language=="ru" else "Training → DM → 1v1 → FACEIT. Rest and club fixtures take priority.",12,ui.MUTED,false))
+		ui._remember_planner_draft(day,plan)
+		_update_estimate(overview,plan)
+		update_source.call()
+		update_note.call()
+	for choice in picks+[map_picker,dm_item,mode]: choice.item_selected.connect(remember)
+	for spin in [count,dm_count,aim_count]: spin.value_changed.connect(remember)
+	var simulation := build_simulation(ui,right,side_width)
+	if ui.planner_running:
+		right.move_child(simulation,0)
+		if not split: layout.move_child(right,0)
 
-static func build_simulation(ui, parent: Control) -> void:
-	var c: Dictionary = ui.career
-	var busy: bool = ui.activity_busy or ui.match_busy or ui.planner_running
-	var ru: bool = ui.ui_language == "ru"
-	var skip: VBoxContainer = ui._card(parent,"Симуляция" if ru else "Simulation","Переход по сохранённому расписанию" if ru else "Advance with the saved schedule",0)
-	skip.name = "CalendarSimulation"
-	skip.add_theme_constant_override("separation",10)
-	var hint: Label = ui._label("Выбери срок, затем нажми «Начать симуляцию». Тренировки и матчи выполняются по сохранённому расписанию." if ru else "Choose a duration, then press Start simulation. Saved training and matches will be played.",13,ui.MUTED,false)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	skip.add_child(hint)
-	var line := VBoxContainer.new()
-	line.add_theme_constant_override("separation",6)
-	skip.add_child(line)
-	line.add_child(ui._label("DAYS TO SIMULATE",13,ui.TEXT,true))
-	var days := SpinBox.new()
-	days.name = "CalendarSkipDays"
-	days.min_value = 0
-	days.max_value = Planner.MAX_DAYS
-	days.step = 1
-	days.value = clampi(int(ui.planner_days),0,Planner.MAX_DAYS)
-	days.editable = not busy
-	days.custom_minimum_size.x = 100
-	_size_input(days)
-	line.add_child(days)
-	days.value_changed.connect(func(value: float): ui._set_planner_days(int(value)))
-	var presets := GridContainer.new()
-	presets.columns=3
-	presets.add_theme_constant_override("h_separation",5)
-	presets.add_theme_constant_override("v_separation",5)
-	line.add_child(presets)
+# The original main.gd refresh path owns status, ETA, disabling and cancellation.
+static func build_simulation(ui, parent: Control, width: float = 440.0) -> Control:
+	var busy: bool=ui.activity_busy or ui.match_busy or ui.planner_running
+	var body := C.card(parent,23,14)
+	body.name="CalendarSimulation"
+	(body.get_parent() as Control).size_flags_vertical=C.EXPAND
+	var heading := C.row(body,11)
+	C.glyph(heading,"fast",C.BLUE,26)
+	C.text(heading,"Симуляция",24,C.INK,true)
+	var line := C.box(body,width>=460,10)
+	var caption := C.text(line,"Количество дней",16,C.MUTED)
+	caption.size_flags_horizontal=C.EXPAND
+	var days := _spin(line,"CalendarSkipDays",clampi(int(ui.planner_days),0,Planner.MAX_DAYS),Planner.MAX_DAYS,1,busy)
+	var presets := C.grid(body,7 if width>=540 else 4,7)
+	var buttons := []
 	for value in [1,7,30,90,365,1825,3650]:
-		var preset: Button = ui._button("%d" % value,func(): days.value=value,false)
-		preset.name = "PlannerPreset" + str(value)
-		preset.disabled = busy
-		UI.set_button_hint(preset,ui._t("Finish the current activity first."),("%d дн." if ru else "%d days")%value)
-		_size_action(preset)
-		presets.add_child(preset)
-	var status: Label = ui._label("",14,ui.ACCENT,true)
-	status.name = "CalendarSimulationStatus"
-	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	skip.add_child(status)
-	var metrics := PanelContainer.new()
-	metrics.name = "CalendarSimulationMetrics"
-	var surface := StyleBoxFlat.new()
-	surface.bg_color = Color("#101c29")
-	surface.border_color = Color("#294454")
-	surface.set_border_width_all(1)
-	surface.set_corner_radius_all(8)
-	surface.content_margin_left = 16
-	surface.content_margin_right = 16
-	surface.content_margin_top = 14
-	surface.content_margin_bottom = 14
-	metrics.add_theme_stylebox_override("panel",surface)
-	skip.add_child(metrics)
-	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",10)
-	metrics.add_child(stack)
-	stack.add_child(ui._label("ХОД СИМУЛЯЦИИ" if ru else "SIMULATION PROGRESS",12,ui.ACCENT,true))
-	var tiles := VBoxContainer.new()
-	tiles.add_theme_constant_override("separation",8)
-	stack.add_child(tiles)
-	for spec in [["CalendarDaysValue","ИГРОВЫЕ ДНИ" if ru else "GAME DAYS"],["CalendarETAValue","ОСТАЛОСЬ (ОЦЕНКА)" if ru else "ESTIMATED REMAINING"],["CalendarPaceValue","1 ИГРОВОЙ ДЕНЬ" if ru else "1 GAME DAY"]]:
-		var tile := VBoxContainer.new()
-		tile.custom_minimum_size.x = 0
-		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tiles.add_child(tile)
-		tile.add_child(ui._label(str(spec[1]),11,ui.MUTED,true))
-		var value: Label = ui._label("—",28,ui.ACCENT if spec[0]=="CalendarETAValue" else ui.TEXT,true)
-		value.name = str(spec[0])
-		tile.add_child(value)
+		var preset := C.action(presets,"PlannerPreset"+str(value),str(value),func(): days.value=value,busy,"chosen","","%d дн."%value)
+		C.style(preset,"chosen","",42,16,5)
+		preset.size_flags_horizontal=C.EXPAND
+		preset.toggle_mode=true
+		buttons.append(preset)
+	var select := func(n: float):
+		for b in buttons: b.set_pressed_no_signal(int(b.text)==int(n))
+	select.call(days.value)
+	for b in buttons: b.pressed.connect(func(): select.call(days.value))
+	days.value_changed.connect(func(value: float):
+		select.call(value)
+		ui._set_planner_days(int(value))
+	)
+	C.text(body,"Выполняется сохранённое расписание." if ui.planner_running else "Отсчёт с сегодняшнего дня по сохранённому расписанию.",15,C.MUTED,false,true)
+	var pending := pending_day(ui)
+	if pending>0 and pending!=int(ui.planner_day):
+		C.action(body,"CalendarOpenDraft","Открыть черновик за "+Calendar.date_text(pending),Callable(ui,"_select_planner_day").bind(pending),busy,"","calendar")
+	var status := C.text(body,"",15,C.BLUE,true,true)
+	status.name="CalendarSimulationStatus"
+	status.size_flags_vertical=C.EXPAND
+	var metrics := C.col(body,10)
+	metrics.name="CalendarSimulationMetrics"
+	var values := C.grid(metrics,3 if width>=460 else 1,8)
+	for spec in [["CalendarDaysValue","Дней"],["CalendarETAValue","Осталось ≈"],["CalendarPaceValue","На день"]]:
+		var tile := C.col(values,4)
+		C.text(tile,spec[1],14,C.MUTED)
+		var value := C.text(tile,"—",18,C.INK,true)
+		value.name=spec[0]
 	var bar := ProgressBar.new()
-	bar.name = "CalendarSimulationProgress"
-	bar.custom_minimum_size.y = 14
-	bar.max_value = 100.0
-	bar.show_percentage = false
-	var track := StyleBoxFlat.new()
-	track.bg_color = Color("#253545")
-	track.set_corner_radius_all(6)
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = ui.ACCENT
-	fill.set_corner_radius_all(6)
-	bar.add_theme_stylebox_override("background",track)
-	bar.add_theme_stylebox_override("fill",fill)
-	stack.add_child(bar)
-	var detail: Label = ui._label("",12,ui.MUTED,false)
-	detail.name = "CalendarETADetail"
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	stack.add_child(detail)
-	var actions := VBoxContainer.new()
-	actions.add_theme_constant_override("separation",6)
-	skip.add_child(actions)
-	var start: Button = ui._button("START SIMULATION",Callable(ui,"_simulate_calendar_days"),true)
-	start.name = "CalendarStartSimulation"
-	_size_action(start)
-	start.disabled = busy or int(ui.planner_days)<=0
-	actions.add_child(start)
-	var stop: Button = ui._button("STOP SIMULATION",Callable(ui,"_cancel_calendar_simulation"),false)
-	stop.name = "CalendarStopSimulation"
-	_size_action(stop)
-	stop.disabled = not ui.planner_running
-	actions.add_child(stop)
+	bar.name="CalendarSimulationProgress"
+	bar.custom_minimum_size.y=8
+	bar.max_value=100.0
+	bar.show_percentage=false
+	bar.add_theme_stylebox_override("background",C.skin(C.EDGE,C.CLEAR,4))
+	bar.add_theme_stylebox_override("fill",C.skin(C.BLUE,C.CLEAR,4))
+	metrics.add_child(bar)
+	var detail := C.text(metrics,"",14,C.SUB,false,true)
+	detail.name="CalendarETADetail"
+	var start := C.action(body,"CalendarStartSimulation","Начать симуляцию",Callable(ui,"_simulate_calendar_days"),busy or int(ui.planner_days)<=0,"","play")
+	start.visible=not ui.planner_running
+	start.custom_minimum_size.y=50
+	var stop := C.action(body,"CalendarStopSimulation","Остановить",Callable(ui,"_cancel_calendar_simulation"),not ui.planner_running,"danger","stop")
+	stop.visible=ui.planner_running
+	stop.custom_minimum_size.y=50
 	ui._refresh_planner_controls()
-	var last: Dictionary = Planner.state(c)["last_run"]
+	var last: Dictionary=Planner.state(ui.career)["last_run"]
 	if not last.is_empty() and not ui.planner_running:
-		var summary := "%s %d / %d · %s %d · FACEIT %d · %s %d · OVR %+.1f · ELO %+d · %s %d" % [ui._t("DAYS"),int(last.get("days",0)),int(last.get("target",0)),ui._t("TRAINING"),int(last.get("training",0)),int(last.get("matches",0)),ui._t("WINS"),int(last.get("wins",0)),float(last.get("ovr",0)),int(last.get("elo",0)),ui._t("OFFICIAL MAPS"),int(last.get("official",0))]
-		summary += " · DM %d min · 1v1 %d"%[int(last.get("dm_minutes",0)),int(last.get("aim_duels",0))]
-		var result: Label = ui._label(summary,13,ui.TEXT,true)
-		result.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		skip.add_child(result)
-		if bool(last.get("stopped",false)):
-			skip.add_child(ui._label("SIMULATION STOPPED",12,ui.MUTED,false))
+		C.line(body)
+		C.text(body,"Симуляция остановлена" if bool(last.get("stopped",false)) else "Последняя симуляция",16,C.INK,true)
+		var summary := "Дни %d / %d · Тренировки %d · FACEIT %d · Победы %d · OVR %+.1f · ELO %+d · Официальные карты %d · DM %d мин · 1×1 %d"%[int(last.get("days",0)),int(last.get("target",0)),int(last.get("training",0)),int(last.get("matches",0)),int(last.get("wins",0)),float(last.get("ovr",0)),int(last.get("elo",0)),int(last.get("official",0)),int(last.get("dm_minutes",0)),int(last.get("aim_duels",0))]
+		C.text(body,summary,15,C.MUTED,false,true)
+	return body.get_parent() as Control

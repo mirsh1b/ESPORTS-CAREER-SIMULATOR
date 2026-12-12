@@ -135,7 +135,7 @@ static func index(source: Dictionary,board: Array,ru: bool) -> Dictionary:
 		names[row["id"]]=str(row.get("name",row["id"]))
 	if bool(record["party_groups_complete"]):
 		for id in names:
-			out[id]={"number":0,"size":1,"prefix":"[SOLO] ","tooltip":"Играл без пати" if ru else "Queued solo","color":Color("#a9a9a9")}
+			out[id]={"number":0,"size":1,"prefix":"","tooltip":"Играл без пати" if ru else "Queued solo","color":Color("#a9a9a9")}
 	var groups: Array=record["party_groups"]
 	for i in range(groups.size()):
 		var members: Array=groups[i]

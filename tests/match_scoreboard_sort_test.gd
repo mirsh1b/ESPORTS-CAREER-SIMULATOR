@@ -19,7 +19,7 @@ func _check(game: Control, result: Dictionary, rounds: int) -> void:
 			assert(rows[i].get_index() == rank+2)
 			assert(rows[i].is_ancestor_of(cells[i][0]))
 			assert(str(cells[i][0].text).contains(str(board[i]["name"])))
-			assert(cells[i][2].text == str(board[i]["kills"]))
+			assert(cells[i][2].text == "%d(%d)" % [int(board[i]["kills"]),int(board[i]["headshots"])])
 			assert(cells[i][5].text == "%.0f" % (float(board[i]["damage"])/maxf(1.0,rounds)))
 			if rounds > 0:
 				var buy: Dictionary = result["rounds"][rounds-1]["purchases"][i]

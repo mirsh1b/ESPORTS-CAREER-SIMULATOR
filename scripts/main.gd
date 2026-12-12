@@ -3522,8 +3522,8 @@ func _build_live_board(parent: Control) -> void:
 	var board: Array = room_result.get("scoreboard", [])
 	var lobby: Dictionary = room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	var widths := [58.0, 26.0, 26.0, 26.0, 36.0, 43.0, 100.0]
-	var headings := ["ROLE","K↓","D","A","ADR","RTG","GEAR / CASH"]
+	var widths := [58.0, 72.0, 26.0, 26.0, 36.0, 43.0, 100.0]
+	var headings := ["ROLE","K(HS)↓","D","A","ADR","RTG","GEAR / CASH"]
 	var compact := get_viewport_rect().size.y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
 	# Keep the marker legible while allowing all ten players to remain visible.
@@ -3567,7 +3567,8 @@ func _build_live_board(parent: Control) -> void:
 		for j in range(headings.size()):
 			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if j == 1 else Color("#a8a8a8"), true)
 			if j == 1:
-				column.tooltip_text = "По убийствам, затем ADR"
+				column.tooltip_text = "Убийства (из них в голову) · по убыванию убийств, затем ADR" if ui_language=="ru" else "Kills (headshot kills) · sorted by kills, then ADR"
+				column.accessibility_name = column.tooltip_text
 				column.mouse_filter = Control.MOUSE_FILTER_PASS
 			columns.add_child(column)
 		for i in range(side*5, mini(side*5+5, board.size())):
@@ -3736,7 +3737,13 @@ func _refresh_live_details() -> void:
 		var nickname := Matchroom.MatchParties.prefix(parties.get(str(p["id"]),{})) + ("%s  ·  %d" % [p.get("name","Player"), int(snapshot.get("elo", 0))])
 		if not match_busy and int(room_result.get("mvp_index",-1)) == i:
 			nickname += " ★"
-		var values := [nickname, str(p.get("role","—")), str(p.get("kills",0)), str(p.get("deaths",0)), str(p.get("assists",0)), "%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(room_round))), "%.2f" % float(p.get("rating",0)), gear]
+		# Use the live counter, not HS% or a reconstruction from the event log.
+		var kills := int(p.get("kills",0))
+		var raw_hs: Variant = p.get("headshots")
+		var hs := "—"
+		if (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):
+			hs = str(int(raw_hs))
+		var values := [nickname, str(p.get("role","—")), "%d(%s)" % [kills,hs], str(p.get("deaths",0)), str(p.get("assists",0)), "%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(room_round))), "%.2f" % float(p.get("rating",0)), gear]
 		for j in range(values.size()):
 			var cell: Control = room_cells[i][j]
 			if is_instance_valid(cell):
@@ -3745,6 +3752,11 @@ func _refresh_live_details() -> void:
 					var map_name := str(room_result.get("map",""))
 					var pos := str(p.get("ct_position",""))
 					cell.tooltip_text = "CT "+_t(pos)+" · "+CTPositions.hint(map_name,pos,ui_language=="ru")+"\nT · "+CTPositions.role_hint(str(p.get("role","")),ui_language=="ru")
+					cell.mouse_filter = Control.MOUSE_FILTER_PASS
+				if j == 2:
+					var known_hs := hs if hs != "—" else ("нет данных" if ui_language=="ru" else "unknown")
+					cell.tooltip_text = ("Убийства: %d · из них в голову: %s" if ui_language=="ru" else "Kills: %d · headshot kills: %s") % [kills,known_hs]
+					cell.accessibility_name = cell.tooltip_text
 					cell.mouse_filter = Control.MOUSE_FILTER_PASS
 				if j == 6 and cell is Label:
 					cell.add_theme_color_override("font_color", Color("#65d69a") if float(p.get("rating",0)) >= 1.15 else (Color("#ff767c") if room_round > 0 and float(p.get("rating",0)) < 0.85 else Color("#eeeeee")))

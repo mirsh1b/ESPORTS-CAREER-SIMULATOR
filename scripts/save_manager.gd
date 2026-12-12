@@ -681,7 +681,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 			DirAccess.remove_absolute(temp)
 			return false
 		streamed={}
-		var serialized := JSON.stringify(disk_career,"",true,true)
+		var serialized := StreamCheckpoint.fallback_json(disk_career)
 		expected_digest=Codec.write_text_digest(temp,serialized)
 		serialized=""
 	if expected_digest.is_empty():
@@ -909,6 +909,63 @@ func queue_social_save(career: Dictionary) -> bool:
 		return true
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
+# Normal close only, once the activity has settled and the scene is paused.
+# Capture the largest branches one row at a time instead of cloning an entire
+# second roster, serializing it and destroying it on the next thread join.
+# Everything else takes the regular owned snapshot path (including cold pages).
+func queue_settled_save(career: Dictionary) -> bool:
+	var tree:=get_tree()
+	if not tree.paused or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+	var path:=save_path
+	if not _pending_social_snapshot.is_empty() and _pending_social_path!=path:
+		await flush_queued_saves()
+	var pending_before:=_pending_social_snapshot
+	var source:=career.duplicate()
+	const SLICE_USEC:=16000
+	var deadline:=Time.get_ticks_usec()+SLICE_USEC
+	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):
+		for key in StreamCheckpoint.CAPTURE_FIELDS:
+			var rows: Variant=source.get(key)
+			if key=="identity_knowledge_v1":
+				if not rows is Dictionary: continue
+			elif not rows is Array: continue
+			var count:int=rows.size()
+			if count<StreamCheckpoint.LARGE_ROWS: continue
+			var keys: Array=[]
+			if rows is Dictionary:
+				keys=rows.keys()
+				if not keys.all(func(k: Variant) -> bool: return k is String): continue
+				keys.sort()
+			var capture:=StreamCheckpoint.CapturedRows.new()
+			capture.parts.append("[" if rows is Array else "{")
+			for i in range(count):
+				var row: Variant=rows[i] if rows is Array else rows[keys[i]]
+				if key=="faceit_players" and row is Dictionary:
+					row=DerivedData._profile(row)
+				var prefix: String="" if i==0 else ","
+				if rows is Dictionary: prefix+=JSON.stringify(keys[i],"",true,true)+":"
+				capture.parts.append(prefix+JSON.stringify(row,"",true,true))
+				if Time.get_ticks_usec()>=deadline:
+					await tree.process_frame
+					if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career): return false
+					if not is_same(career.get(key),rows) or rows.size()!=count: return false
+					deadline=Time.get_ticks_usec()+SLICE_USEC
+			capture.parts.append("]" if rows is Array else "}")
+			capture.parts.make_read_only()
+			source[key]=capture
+	if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+	if not is_same(pending_before,_pending_social_snapshot): return false
+	var snapshot:=_career_snapshot(source)
+	# Keep the old pending save until the replacement is complete. The same
+	# single writer applies previous cold-page acknowledgements before launch.
+	if _autosave_thread.is_started():
+		if not _pending_social_snapshot.is_empty() and _pending_social_path!=path: return false
+		_pending_social_snapshot=snapshot
+		_pending_social_path=path
+		_pending_social_cold_target=ColdArchive.live_state(career)
+		return true
+	return _start_autosave(path,snapshot,ColdArchive.live_state(career))
+
 func has_save_failure() -> bool:
 	return _failed_saves.has(save_path)
 
@@ -922,12 +979,20 @@ func _record_save_result(path: String, success: bool) -> void:
 		_failed_saves[path] = Time.get_ticks_msec() + RETRY_DELAY_MS
 	save_finished.emit(path,success)
 
+# Thread retains its bound Callable until wait_to_finish(). Move the owned
+# snapshot out of that binding on the writer, so joining a previous autosave
+# does not synchronously destroy thousands of nested rows on the UI thread.
+func _write_owned(absolute: String, handoff: Array, frozen_archive: Dictionary) -> bool:
+	var owned: Dictionary=handoff.pop_back()
+	return _write_disk(absolute,owned,frozen_archive)
+
 func _start_autosave(path: String, snapshot: Dictionary, cold_target: Dictionary = {}) -> bool:
 	_autosave_path = path
 	_autosave_cold_target=cold_target
 	_slot_summary_cache.erase(path)
 	var absolute := ProjectSettings.globalize_path(path)
-	var error := _autosave_thread.start(Callable(self,"_write_disk").bind(absolute,snapshot,_snapshot_archive(snapshot)),Thread.PRIORITY_LOW)
+	var priority:=Thread.PRIORITY_NORMAL if StreamCheckpoint.captured(snapshot) else Thread.PRIORITY_LOW
+	var error := _autosave_thread.start(Callable(self,"_write_owned").bind(absolute,[snapshot],_snapshot_archive(snapshot)),priority)
 	if error!=OK:
 		_record_save_result(path,false)
 		_autosave_path = ""

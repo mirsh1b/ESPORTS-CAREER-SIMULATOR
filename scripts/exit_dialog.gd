@@ -27,7 +27,7 @@ var _started_ms := 0
 
 func _init() -> void:
 	heading_text="Завершение сессии"
-	eyebrow_text="FTL  /  CAREER CHECKPOINT"
+	eyebrow_text="FTL  /  КАРЬЕРА"
 	desired_size=Vector2(780,480)
 
 func _build_content() -> void:
@@ -136,17 +136,26 @@ func set_saving(emergency: bool=true,returning_to_menu: bool=false) -> void:
 	_saving=true
 	_emergency_saving=emergency
 	_heading.text="Возвращение в меню" if returning_to_menu else "Завершение сессии"
-	_state("ЭКСТРЕННАЯ ЗАПИСЬ" if emergency else "СОХРАНЕНИЕ КАРЬЕРЫ","Записываем контрольную точку","Игра проверяет запись на диске. Процент не показываем: точный объём оставшейся работы неизвестен.",BLUE)
+	if emergency:
+		_state("ЭКСТРЕННАЯ ЗАПИСЬ","Сохраняем карьеру","Записываем прогресс и проверяем файл.",BLUE)
+	elif returning_to_menu:
+		set_writing()
+	else:
+		_state("СОХРАНЕНИЕ КАРЬЕРЫ","Готовим данные","Игровое время на паузе. Собираем последние изменения.",BLUE)
 	_started_ms=Time.get_ticks_msec()
 	_progress.show()
 	_stay_button.visible=not emergency
 	_wait_button.text="Продолжить ожидание"
 	_emergency_button.text="Закрыть без ожидания"
-	_warning.text="Можно изменить решение. Принудительное закрытие может потерять прогресс после последней целой записи." if not emergency else "Принудительное закрытие прерывает запись. Несохранённый прогресс может быть потерян."
+	_warning.text="Если закрыть игру до конца записи, можно потерять последние изменения." if not emergency else "Принудительное закрытие прерывает запись. Несохранённый прогресс может быть потерян."
 	_update_tooltips()
 	set_process(true)
 	_schedule_layout()
 	_focus_safe.call_deferred()
+
+func set_writing() -> void:
+	# Do not reset the timer, focus, pending Stay or explicit force confirmation.
+	_state("СОХРАНЕНИЕ КАРЬЕРЫ","Записываем прогресс","Проверяем файл перед завершением сессии.",BLUE)
 
 func set_save_result(report: Dictionary) -> void:
 	_finalizing=true

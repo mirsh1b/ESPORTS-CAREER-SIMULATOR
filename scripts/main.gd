@@ -6123,13 +6123,22 @@ func prepare_close() -> bool:
 	var previous_input := tree.root.gui_disable_input
 	_show_exit_dialog()
 	exit_dialog.call("set_saving",false)
-	# Keep the overlay responsive; no gameplay mutation while closing_career.
+	# Stop ordinary page timers and gameplay before the first capture slice.
+	# The exit CanvasLayer processes when paused, including Stay and force-exit.
+	var previous_pause:=tree.paused
+	var previous_tint:=modulate
+	tree.paused=true
+	# Cull the settled workspace without hiding controls or disturbing focus.
+	# The independent exit layer stays live even on a large match page.
+	modulate.a=0.0
 	await tree.process_frame
-	await tree.process_frame
-	var queued := SaveManager.queue_social_save(career)
-	var saved := false
-	if queued:
-		saved = await SaveManager.flush_queued_saves()
+	var saved:=false
+	if await SaveManager.queue_settled_save(career):
+		if is_instance_valid(exit_dialog): exit_dialog.call("set_writing")
+		saved=await SaveManager.flush_queued_saves()
+	if not saved or _stay_after_exit_save:
+		modulate=previous_tint
+		tree.paused=previous_pause
 	if saved and is_instance_valid(browser_shell):
 		browser_shell.flush_memory()
 	if _stay_after_exit_save:

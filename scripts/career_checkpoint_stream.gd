@@ -38,7 +38,34 @@ var _source_path: String=""
 var _previous_checkpoint: Dictionary={}
 var _reused_pages := 0
 
+const CAPTURE_FIELDS:=["faceit_players","identity_knowledge_v1","match_archive"]
+
+# Exit can capture hot rows directly as the exact JSON normally emitted by
+# _emit_value. Only complete, owned strings cross to the writer. This marker
+# is never attached to a live career or stored in either checkpoint format.
+class CapturedRows:
+	var parts: Array[String] = []
+
+static func captured(career: Dictionary) -> bool:
+	for key in CAPTURE_FIELDS:
+		if career.get(key) is CapturedRows: return true
+	return false
+
+# The legacy fallback also needs raw JSON, never a quoted string or Object.
+# Only the outer dictionary may contain captured rows and its keys are strings.
+static func fallback_json(career: Dictionary) -> String:
+	if not captured(career): return JSON.stringify(career,"",true,true)
+	var keys := career.keys()
+	keys.sort()
+	var fields := PackedStringArray()
+	for key in keys:
+		var value: Variant=career[key]
+		var raw := "".join(value.parts) if value is CapturedRows else JSON.stringify(value,"",true,true)
+		fields.append(JSON.stringify(key,"",true,true)+":"+raw)
+	return "{"+",".join(fields)+"}"
+
 static func eligible(career: Dictionary) -> bool:
+	if captured(career): return true
 	if Cold.has_disk_pages(career): return true
 	for key in career:
 		if not key is String: return false
@@ -151,6 +178,9 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 # key types and packed arrays use Godot's own serializer without conversion.
 func _emit_value(value: Variant, depth: int, route: int=0) -> void:
 	if not _ok: return
+	if value is CapturedRows:
+		for part in value.parts: _append(part)
+		return
 	if route==3 and value is Dictionary:
 		_emit_cold_pages(value)
 		return

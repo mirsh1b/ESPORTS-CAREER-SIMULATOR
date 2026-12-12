@@ -1,7 +1,7 @@
 extends Control
 ## Original native vector artwork, painted once by CanvasItem. The seed belongs to
 ## the illustration only: it never touches the simulation's random stream.
-const CREST = preload("res://assets/brand/ftl-icon.svg")
+const Kit = preload("res://scripts/career_home_kit.gd")
 const BASE := Color("#161e2a")
 
 func _init() -> void:
@@ -160,7 +160,7 @@ func _stadium() -> void:
 		var x := 684+k*7.1
 		_line(Vector2(x,176),Vector2(x-0.8,277),Color("#7290ae20"),1.1)
 	# Use the actual game-owned identity, not a fictional sponsor.
-	draw_texture_rect(CREST,Rect2(680,163,105,112),false)
+	draw_texture_rect(Kit.crest(),Rect2(680,163,105,112),false)
 	_line(Vector2(683,287),Vector2(731,297),Color("#f39c62"),2)
 	_line(Vector2(732,297),Vector2(791,278),Color("#ff9d59"),2)
 	# Near concourse: reflections, guard rails, access lighting.

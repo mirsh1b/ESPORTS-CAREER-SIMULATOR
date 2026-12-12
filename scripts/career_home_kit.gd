@@ -13,6 +13,7 @@ const CLEAR := Color.TRANSPARENT
 
 # 24 × 24 strokes, rendered once per color/shape in this screen.
 const ICONS := {
+	"crown": "<path d='M3 6l5 4 4-6 4 6 5-4-3 11H6zM7 20h10'/>",
 	"calendar": "<rect x='3' y='5' width='18' height='16' rx='2.5'/><path d='M7 3v4M17 3v4M3 10h18M7 14h2M12 14h2M7 17h2'/>",
 	"play": "<path d='M6 4l13 8-13 8z' fill='currentColor' stroke-width='1.5'/>",
 	"pause": "<path d='M8 5v14M16 5v14' stroke-width='4'/>",
@@ -28,6 +29,20 @@ const ICONS := {
 	"close": "<path d='M5 5l14 14M5 19 19 5'/>"
 }
 static var _glyphs := {}
+static var _crest: Texture2D
+const CREST_PATH := "res://assets/brand/ftl-icon.svg"
+
+# Optional art must not be a compile-time dependency of a career page.
+static func crest() -> Texture2D:
+	if _crest != null: return _crest
+	if ResourceLoader.exists(CREST_PATH,"Texture2D"):
+		_crest = ResourceLoader.load(CREST_PATH,"Texture2D") as Texture2D
+	if _crest == null and FileAccess.file_exists(CREST_PATH):
+		var raw := Image.new()
+		if raw.load_svg_from_string(FileAccess.get_file_as_string(CREST_PATH)) == OK and not raw.is_empty():
+			_crest = ImageTexture.create_from_image(raw)
+	if _crest == null: _crest = icon("crown",ORANGE)
+	return _crest
 
 static func icon(key: String, tint: Color) -> Texture2D:
 	var id := key + tint.to_html()

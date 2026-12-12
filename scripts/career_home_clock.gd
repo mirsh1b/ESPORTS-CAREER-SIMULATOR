@@ -3,7 +3,6 @@ extends Node
 ## own every button, pressed signal, selected speed, tooltip and busy guard.
 ## No second clock, callbacks to gameplay, clock polling or route replacement.
 const K = preload("res://scripts/career_home_kit.gd")
-const CREST = preload("res://assets/brand/ftl-icon.svg")
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
 const WIDTHS := {
 	"GlobalTimeToggle":195, "GlobalTimeSpeed1":57, "GlobalTimeSpeed2":53,
@@ -95,7 +94,7 @@ func _style_stamp() -> void:
 	_stamp.add_child(_stamp_line)
 	_added.append(_stamp_line)
 	K.place(_stamp_line,0,0,526,48)
-	K.place(K.texture(_stamp_line,CREST),0,-1,48,50)
+	K.place(K.texture(_stamp_line,K.crest()),0,-1,48,50)
 	_date = K.label(_stamp_line,"",21,K.INK,true)
 	_time = K.label(_stamp_line,"",24,K.INK,true)
 	_state = K.label(_stamp_line,"",18,Color("#ffac7c"),true)

@@ -791,6 +791,11 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	# Membership and game time cannot change during this synchronous fill.
 	var own_reserve := reserve_access(c)
 	var time_factor := _arrival_time_factor(minute)
+	# Only the destination is immutable during this synchronous fill. Cache
+	# it on first use by original roster slot: 0 = unseen, otherwise map + 1.
+	# Never cache availability, membership, seat priority or admission.
+	var route_by_slot := PackedByteArray()
+	var population := players.size()
 	for index in range(MAPS.size()):
 		var server: Dictionary = s["servers"][index]
 		var player_here := not active.is_empty() and int(active.get("server",-1))==index
@@ -843,19 +848,32 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		var fill_target := target
 		if queued:
 			fill_target = mini(target,queue_limit)
-		if not players.is_empty():
-			var offset := rng.randi_range(0,players.size()-1)
+		if population>0:
+			# Keep one draw per server, even if retained occupants fill it.
+			var offset := rng.randi_range(0,population-1)
 			var camp: Array = camp_candidates[index]
-			for j in range(players.size()+camp.size()):
+			var camp_count := camp.size()
+			if rows.size()<fill_target and route_by_slot.is_empty():
+				route_by_slot.resize(population)
+				route_by_slot.fill(0)
+			for j in range(population+camp_count):
 				if rows.size()>=fill_target:
 					break
-				var p: Dictionary = camp[j] if j<camp.size() else players[(offset+j-camp.size())%players.size()]
+				# Camp priority is a separate pass. Keep its ordinary second
+				# chance at the same wrapped slot and re-read mutable state.
+				var slot := -1 if j<camp_count else (offset+j-camp_count)%population
+				var chosen_map := -1 if slot<0 else int(route_by_slot[slot])-1
+				if chosen_map>=0 and chosen_map!=index: continue
+				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
 				if used.has(id): continue
 				var camp_map := int(camp_maps.get(id,-1))
-				var chosen_map := camp_map
-				if chosen_map<0: chosen_map=posmod((id+"/dm-server").hash(),3)
-				if chosen_map!=index or (rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at)):
+				if chosen_map<0:
+					chosen_map=camp_map
+					if chosen_map<0: chosen_map=posmod((id+"/dm-server").hash(),3)
+					if slot>=0: route_by_slot[slot]=chosen_map+1
+					if chosen_map!=index: continue
+				if rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at):
 					continue
 				if not wants(c,p,day,minute,bucket,busy_index,{},camp_map,time_factor) or Moderation.banned(c,id,day):
 					continue

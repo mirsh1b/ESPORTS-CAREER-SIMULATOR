@@ -2882,7 +2882,7 @@ static func _build_coach(ui,root: Control,s: Dictionary) -> void:
 		studio_kicker(side,"ВАШ БАЛАНС")
 		side.add_child(label("$%d"%int(wallet["balance"]),40,STUDIO_MINT))
 		studio_rule(side)
-		side.add_child(label("Выберите уровень анализа ниже. Лицензия на 30 игровых дней, без автопродления.",16,STUDIO_INK,true))
+		side.add_child(label("Любой тариф открывает авторасписание в календаре на 30 игровых дней. Без автопродления.",16,STUDIO_INK,true))
 		side.add_child(label("Не даёт скрытых бонусов к навыкам и не гарантирует победы.",13,STUDIO_MUTE,true))
 		if not str(ui.dm_notice).is_empty(): side.add_child(label(str(ui.dm_notice),14,STUDIO_MUTE,true))
 		_coach_plans(ui,root,wallet,now)
@@ -2923,6 +2923,8 @@ static func _build_coach(ui,root: Control,s: Dictionary) -> void:
 	studio_kicker(side,"СЛЕДУЮЩАЯ ТРЕНИРОВКА")
 	studio_bar(side,float(int(wallet["dm_coach_until"])-now)/float(CareerDM.TERM),STUDIO_MINT)
 	side.add_child(label("Лицензия: %d из 30 дней"%days,13,STUDIO_MUTE))
+	var schedule := studio_button(side,"Открыть календарь  ›",Callable(ui,"_open_career_page").bind("CALENDAR"),"DMCoachCalendar")
+	schedule.disabled=ui.activity_busy or ui.match_busy or ui.planner_running
 	var messages := {"INSUFFICIENT":"Недостаточно данных","OPENING":"Первые перестрелки","WEAPON":"Контроль оружия","MAINTAIN":"Поддержание формы"}
 	side.add_child(label(str(messages[reason]),26,WHITE,true))
 	if reason=="INSUFFICIENT":
@@ -2948,7 +2950,7 @@ static func _coach_plans(ui,root: Control,wallet: Dictionary,now: int) -> void:
 	studio_kicker(panel,"ТАРИФЫ / 30 ИГРОВЫХ ДНЕЙ",STUDIO_MINT)
 	var cards := studio_layout(ui,panel)
 	var descriptions := [
-		["Диагностика и следующий шаг","До 20 последних матчей FACEIT","Первые дуэли и общая статистика DM","Оружие, стиль и план тренировки"],
+		["Диагностика и следующий шаг","Авторасписание и симуляция в календаре","До 20 последних матчей FACEIT","Первые дуэли и общая статистика DM","Оружие, стиль и план тренировки"],
 		["Разбор слабых сторон","Всё из BASIC","Таблица эффективности каждого оружия","Последние 7 дней против предыдущих 7","Выбор слабой пушки по свежей выборке"],
 		["Персональная программа","Всё из PRO","План на 7 дней с восстановлением","Длительность с учётом нагрузки","FACEIT с разминкой и без неё"]
 	]

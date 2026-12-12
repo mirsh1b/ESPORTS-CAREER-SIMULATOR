@@ -5668,7 +5668,7 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 # Cooperative planner-only advancement. Do not yield halfway through the
 # calendar mutation itself; finish all LIVE rounds before settling the activity.
 func _planner_stop_requested() -> bool:
-	return planner_cancel or close_requested
+	return planner_cancel or close_requested or not Planner.has_coach(career)
 
 func _advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], interrupt_sleep: bool=false) -> void:
 	if interrupt_sleep and occupied and minutes>0 and not _planner_stop_requested():
@@ -6912,7 +6912,7 @@ func _calendar_sleep() -> void:
 # Old button callbacks must not edit a date that has elapsed or a date
 # outside the current month, even if a scene was rebuilt during a click.
 func _planner_date_editable(day: int) -> bool:
-	if career.is_empty() or match_busy or activity_busy or planner_running:
+	if career.is_empty() or match_busy or activity_busy or planner_running or not Planner.has_coach(career):
 		return false
 	var today := int(career["day"])
 	return day>=today and day<=Calendar.Dates.month_bounds(today).y
@@ -6970,8 +6970,15 @@ func _clear_planner_day(day: int) -> void:
 		page_container.add_child(_label("Не удалось сохранить прогресс. Он пока только в памяти.",13,RED,true))
 
 
+# Open the actual shop, not the last restored DM tab. No charge or renewal.
+func _open_planner_coach() -> void:
+	if active_page!="CALENDAR" or career.is_empty() or activity_busy or match_busy or planner_running or room_open: return
+	if is_instance_valid(browser_shell): browser_shell.remember_faceit_view()
+	_dm_tab("COACH")
+
+
 func _set_planner_days(value: int) -> void:
-	if match_busy or activity_busy or planner_running:
+	if match_busy or activity_busy or planner_running or not Planner.has_coach(career):
 		return
 	planner_days = clampi(value,0,Planner.MAX_DAYS)
 	clock_running = false
@@ -7029,6 +7036,8 @@ func _refresh_planner_controls() -> void:
 	if active_page != "CALENDAR" or not is_instance_valid(page_container):
 		return
 	var status := page_container.find_child("CalendarSimulationStatus",true,false) as Label
+	var licensed := Planner.has_coach(career)
+	if not licensed and not planner_running and not is_instance_valid(status): return
 	var pending := PlannerUI.pending_day(self)
 	_refresh_planner_estimate()
 	var start := page_container.find_child("CalendarStartSimulation",true,false) as Button
@@ -7039,20 +7048,27 @@ func _refresh_planner_controls() -> void:
 		if planner_running:
 			var done := clampi(day-planner_start_day,0,planner_target_day-planner_start_day)
 			status.text = ("%d / %d дней · %s" if ru else "%d / %d days · %s") % [done,planner_target_day-planner_start_day,Calendar.stamp(career)]
-			if planner_cancel:
+			if not licensed:
+				status.text += " · Срок действия тренера истёк. Завершаем текущий шаг."
+			elif planner_cancel:
 				status.text += " · " + ("Остановка…" if ru else "Stopping…")
 			elif not planner_step_name.is_empty():
 				status.text += " · " + _t(planner_step_name)
+		elif not licensed:
+			status.text="Необходим тренер CYBERSHOKE."
 		elif pending>0:
 			status.text="Сохрани или сбрось изменения за %s."%Calendar.date_text(pending)
+		elif planner_days*1440-int(Calendar.state(career)["minute"])>Planner.coach_minutes(career):
+			status.text="Когда доступ истечёт, новые занятия не начнутся."
 		elif planner_days > 0:
 			status.text = ("%s → %s · Ожидание запуска" if ru else "%s → %s · Waiting to start") % [Calendar.display_date(day,ui_language),Calendar.display_date(day+planner_days,ui_language)]
 		else:
 			status.text = "Выбери количество дней. Время на паузе." if ru and not clock_running else ("Choose days. Time is paused." if not ru and not clock_running else ("Выбери дни или поставь часы на паузу." if ru else "Choose days or pause the clock."))
 	if is_instance_valid(start):
-		start.disabled = not startup_complete or activity_busy or match_busy or planner_running or planner_days<=0 or pending>0
+		start.disabled = not licensed or not startup_complete or activity_busy or match_busy or planner_running or planner_days<=0 or pending>0
 		var start_reason: String = _t("Career is still loading.") if not startup_complete else _t("Finish the current activity first.") if activity_busy or match_busy else _t("Simulation is already running.") if planner_running else _t("Choose the number of days to simulate.")
-		InterfaceUI.set_button_hint(start,"Есть несохранённый план за %s."%Calendar.date_text(pending) if pending>0 else start_reason)
+		if pending>0: start_reason="Есть несохранённый план за %s."%Calendar.date_text(pending)
+		InterfaceUI.set_button_hint(start,start_reason if licensed else "Необходим тренер CYBERSHOKE.")
 	if is_instance_valid(stop):
 		stop.disabled = not planner_running or planner_cancel
 		InterfaceUI.set_button_hint(stop,("Остановка запрошена." if ru else "Stop requested.") if planner_cancel else _t("No simulation is running."))
@@ -7073,10 +7089,11 @@ func _cancel_calendar_simulation() -> void:
 
 
 func _simulate_calendar_days() -> void:
+	if not Planner.has_coach(career): return
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
-	if active_page != "CALENDAR" or not startup_complete or match_busy or activity_busy or room_open or planner_running or planner_days<=0:
+	if active_page != "CALENDAR" or not startup_complete or match_busy or activity_busy or room_open or planner_running or planner_days<=0 or not Planner.has_coach(career):
 		return
 	_pause_clock(false)
 	for key in planner_drafts.keys():
@@ -7107,7 +7124,7 @@ func _simulate_calendar_days() -> void:
 	planner_step_name = ""
 	_show_page("CALENDAR")
 	await get_tree().process_frame
-	while int(career["day"])<target and not planner_cancel:
+	while int(career["day"])<target and not _planner_stop_requested():
 		var old_stamp := Calendar.stamp(career)
 		planner_step_name = await Planner.step(career,Callable(self,"_advance_planner_clock"),Callable(self,"_planner_stop_requested"),Callable(self,"_advance_planner_clock").bind(true))
 		if Calendar.stamp(career)==old_stamp:
@@ -7123,7 +7140,10 @@ func _simulate_calendar_days() -> void:
 			planner_profile["checkpoint_submit_us"] = int(planner_profile["checkpoint_submit_us"])+Time.get_ticks_usec()-checkpoint_started
 		_refresh_clock()
 		await get_tree().process_frame
-	Planner.report(career,before,days,planner_cancel or int(career["day"])<target)
+	var incomplete := int(career["day"])<target
+	var final_report := Planner.report(career,before,days,planner_cancel or incomplete)
+	if incomplete and not Planner.has_coach(career):
+		final_report["coach_expired"]=true
 	# Do not lock the UI waiting for disk. The writer owns an immutable snapshot.
 	# Explicit exit/slot changes still drain writes, and save errors stay visible.
 	var save_started := Time.get_ticks_usec()
@@ -7167,7 +7187,7 @@ func _calendar_change_week(direction: int) -> void:
 func _calendar_clock_revision() -> int:
 	# The persistent clock/condition/planner labels refresh in _refresh_clock.
 	# Rebuild only when a schedule, fixture, activity or action eligibility changes.
-	return hash([career.get("day"),Calendar.state(career).get("history",[]),Planner.state(career),planner_drafts,planner_day,calendar_week_offset,ContractData.state(career),Tournaments.state(career),Attributes.ensure(career).get("age"),Calendar.reason(career,"REST")])
+	return hash([career.get("day"),Calendar.state(career).get("history",[]),Planner.state(career),planner_drafts,planner_day,calendar_week_offset,Planner.coach_tier(career),ContractData.state(career),Tournaments.state(career),Attributes.ensure(career).get("age"),Calendar.reason(career,"REST")])
 
 # Recreate only the month panel when a plan changes. The live editor and
 # its spin boxes remain mounted, preserving focus and unsaved draft values.
@@ -7180,6 +7200,7 @@ func _build_calendar_month(week_page: Control) -> void:
 	var s := Calendar.state(career)
 	var today := int(career["day"])
 	var month_bounds := Calendar.Dates.month_bounds(today)
+	var licensed := Planner.has_coach(career)
 	var development := Attributes.ensure(career)
 	var rows: Array = []
 	var ps := ContractData.state(career)
@@ -7193,7 +7214,7 @@ func _build_calendar_month(week_page: Control) -> void:
 		var events := PackedStringArray()
 		var scheduled: Dictionary = {}
 		if day>=today:
-			scheduled = Planner.clean_plan(planner_drafts.get(str(day),Planner.plan(career,day)))
+			scheduled = Planner.clean_plan(planner_drafts[str(day)]) if licensed and planner_drafts.has(str(day)) else Planner.plan(career,day)
 			var training_count: int = scheduled["training"].size()
 			var match_count := int(scheduled["matches"])
 			if training_count>0 or match_count>0:
@@ -7236,7 +7257,7 @@ func _build_calendar_month(week_page: Control) -> void:
 				details.append("DM · "+str(scheduled["dm_weapon"]))
 			if int(scheduled["aim_duels"])>0:
 				details.append("AIM · "+CalendarUI.caption(_t(str(scheduled["aim_mode"]))))
-		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"draft":day>=today and planner_drafts.has(str(day))})
+		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and planner_drafts.has(str(day))})
 	MonthUI.build(week_page,Calendar.Dates.month_title(today,ui_language),ui_language=="ru",today,planner_day,rows,match_busy or activity_busy or planner_running,CyberDesign.width(self),Callable(self,"_select_planner_day"))
 
 # Today dashboard. Pure presentation; calendar and Form remain authoritative.

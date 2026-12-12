@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Report = preload("res://tests/daily_test_report.gd")
 const Data = preload("res://scripts/game_data.gd")
 const Planner = preload("res://scripts/career_planner.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
@@ -15,11 +16,33 @@ func _initialize() -> void:
 	var c := Data.fresh_career()
 	World.ensure_world(c)
 	var advance := func(minutes: int, occupied: bool, excluded: Array): _advance(c,minutes,occupied,excluded)
+	var wallet := Planner.Contract.state(c)
+	var now := Planner.DM.stamp(c)
+	var saved := Planner.state(c).duplicate(true)
+	assert(not Planner.has_coach(c))
+	Planner.set_plan(c,1,{"matches":4},true)
+	Planner.set_plan(c,1,{"matches":3},false)
+	assert(Planner.state(c)==saved)
+	assert((await Planner.step(c,advance))=="STOPPED" and Planner.DM.stamp(c)==now)
+	# A legacy licence has only an absolute expiry, not a tier field.
+	wallet["dm_coach_until"]=now+Planner.Coach.TERM
+	assert(Planner.coach_tier(c)==1)
+	for level in [2,3]:
+		wallet["dm_coach_tier"]=level
+		assert(Planner.coach_tier(c)==level)
+	wallet.erase("dm_coach_tier")
 	Planner.set_plan(c,1,{"training":["AIM","UTILITY"],"matches":1,"map":"MIRAGE"},true)
 	assert(Planner.plan(c,8)["training"]==["AIM","UTILITY"])
 	Planner.set_plan(c,8,{"training":["MOVEMENT"],"matches":0,"map":"AUTO"},false)
 	assert(Planner.plan(c,8)["training"]==["MOVEMENT"])
 	assert(Planner.plan(c,15)["training"]==["AIM","UTILITY"])
+	saved=Planner.state(c).duplicate(true)
+	wallet["dm_coach_until"]=now
+	Planner.clear_date(c,8)
+	Planner.set_plan(c,8,{"matches":3},true)
+	assert(Planner.state(c)==saved and not Planner.has_coach(c))
+	assert((await Planner.step(c,advance))=="STOPPED" and Planner.DM.stamp(c)==now)
+	wallet["dm_coach_until"]=now+Planner.Coach.TERM
 	Planner.clear_date(c,8)
 	assert(Planner.plan(c,8)["matches"]==1)
 	assert(Planner.clean_plan({"training":["BAD","AIM","UTILITY","MOVEMENT","AIM"],"matches":999})["training"].size()==3)
@@ -48,6 +71,7 @@ func _initialize() -> void:
 		assert(Calendar.stamp(c)!=old)
 		loops+=1
 	assert(c["day"]==2 and Calendar.state(c)["minute"]==Calendar.MORNING)
+	Report.day(1,2,{"phase":"plan","elo":c["elo"],"matches":c["matches"],"energy":Calendar.state(c)["energy"]})
 	assert(c["matches"]==1 and c["last_match"]["rounds"].size()>0)
 	assert(int(Rules.social(c)["queue_hour"])==previous_hour)
 	assert(c["last_match"]["scoreboard"].size()==10)
@@ -67,5 +91,14 @@ func _initialize() -> void:
 	assert(Calendar.state(restored)["minute"]==Calendar.NIGHT)
 	assert((await Planner.step(restored,idle_advance))=="SLEEP")
 	assert(int(restored["day"])==3 and Calendar.state(restored)["minute"]==Calendar.MORNING)
+	Report.day(2,2,{"phase":"restored","elo":restored["elo"],"matches":restored["matches"],"energy":Calendar.state(restored)["energy"]})
+	# Even when an external caller omits stop_requested, idle time may only
+	# reach the exact expiry minute. No subsequent step may consume time.
+	var until := Planner.DM.stamp(restored)+7
+	Planner.Contract.state(restored)["dm_coach_until"]=until
+	Planner.set_plan(restored,3,{"training":[],"matches":0},false)
+	assert((await Planner.step(restored,idle_advance))=="WAIT")
+	assert(Planner.DM.stamp(restored)==until and not Planner.has_coach(restored))
+	assert((await Planner.step(restored,idle_advance))=="STOPPED" and Planner.DM.stamp(restored)==until)
 	print("PASS: recurring plans, overrides, bounds, real match settlement, training, daily rollover and save persistence.")
 	quit()

@@ -165,6 +165,9 @@ func _run() -> void:
 	Clock.state(c)
 	Rules.sync_season(c)
 	Accounts.sign_in(c,"main")
+	# Fixture only: these audits measure active play, not purchases. Cover the
+	# requested horizon without editing balances, RNG or the production gate.
+	Planner.Contract.state(c)["dm_coach_until"]=Planner.DM.stamp(c)+days*1440
 	if policy=="grinder":
 		for weekday in range(1,8):
 			Planner.set_plan(c,weekday,{"training":["AIM","GAME SENSE"] if weekday<=6 else [],"matches":3 if weekday<=6 else 0,"map":"AUTO"},true)

@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Planner = preload("res://scripts/career_planner.gd")
 const UIStrings = preload("res://scripts/interface_ui.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const RoundModel = preload("res://scripts/faceit_round_model.gd")
@@ -901,6 +902,28 @@ func _run() -> void:
 	game.call("_show_page","TRAINING")
 	_career_navigation(game,"CALENDAR")
 	assert(not game.get("clock_running"),"Opening calendar must pause running time")
+	assert(calendar_body.find_child("CalendarCoachTariffs",true,false)!=null)
+	for key in ["PlannerSaveDate","PlannerSaveWeek","PlannerPreset7","CalendarStartSimulation"]:
+		assert(calendar_body.find_child(key,true,false)==null)
+	var locked_plan: Dictionary=career["career_planner"].duplicate(true)
+	var locked_days := int(game.get("planner_days"))
+	game.call("_set_planner_days",7)
+	game.call("_save_planner_plan",selected_day,{"matches":4},true)
+	game.call("_remember_planner_draft",selected_day,{"matches":4})
+	game.call("_clear_planner_day",selected_day)
+	assert(int(game.get("planner_days"))==locked_days)
+	assert(game.get("planner_drafts").is_empty() and career["career_planner"]==locked_plan)
+	game.set("planner_days",7)
+	game.call("_simulate_calendar_days")
+	assert(not game.get("planner_running") and not game.get("activity_busy"))
+	var coach_wallet := Planner.Contract.state(career)
+	var coach_balance := int(coach_wallet["balance"])
+	_press_named(calendar_body,"CalendarCoachTariffs")
+	assert(game.get("active_page")=="CYBERSHOKE" and game.get("dm_tab")=="COACH")
+	assert(calendar_body.find_child("DMCoachBuy",true,false)!=null)
+	assert(int(coach_wallet["balance"])==coach_balance and not Planner.has_coach(career))
+	coach_wallet["dm_coach_until"]=Planner.DM.stamp(career)+Planner.Coach.TERM
+	_career_navigation(game,"CALENDAR")
 	game.call("_set_planner_days",0)
 	var blocked_start := calendar_body.find_child("CalendarStartSimulation",true,false) as Button
 	assert(blocked_start.disabled and blocked_start.tooltip_text.contains("\n"))

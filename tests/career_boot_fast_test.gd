@@ -1,5 +1,6 @@
 extends SceneTree
 
+const Planner = preload("res://scripts/career_planner.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const Sim = preload("res://scripts/match_simulator.gd")
@@ -241,6 +242,13 @@ func _run() -> void:
 	await process_frame
 	assert((body.find_child("TrainingStart_AIM",true,false) as Button).is_visible_in_tree())
 	game.call("_open_career_page","CALENDAR")
+	await process_frame
+	await process_frame
+	assert((body.find_child("CalendarCoachTariffs",true,false) as Button).is_visible_in_tree())
+	assert(body.find_child("CalendarStartSimulation",true,false)==null)
+	var account: Dictionary=game.get("career")
+	Planner.Contract.state(account)["dm_coach_until"]=Planner.DM.stamp(account)+Planner.Coach.TERM
+	game.call("_show_page","CALENDAR")
 	await process_frame
 	await process_frame
 	assert((body.find_child("CalendarStartSimulation",true,false) as Button).is_visible_in_tree())

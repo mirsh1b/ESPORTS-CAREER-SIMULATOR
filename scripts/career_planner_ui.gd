@@ -1,6 +1,7 @@
 extends RefCounted
 ## Editor of the persisted plan; the preview below never calls Planner.step.
 const Planner = preload("res://scripts/career_planner.gd")
+const CoachGate = preload("res://scripts/calendar_coach_gate.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
@@ -85,13 +86,14 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 	previous.size_flags_vertical=C.CENTER
 	var count := 7 if width>=980 else (5 if width>=540 else (3 if width>=400 else 1))
 	var first := clampi(day-2,mini(today,bounds.y-count+1),bounds.y-count+1)
+	var licensed := Planner.has_coach(ui.career)
 	var lane := C.grid(nav,count,8)
 	for id in range(first,first+count):
 		var selected := id==day
 		var past := id<today
 		var tint := C.BG if selected else (C.SUB if past else C.INK)
 		var tip := _date_title(id)
-		if ui.planner_drafts.has(str(id)): tip+=" · черновик"
+		if licensed and ui.planner_drafts.has(str(id)): tip+=" · черновик"
 		var b := C.action(lane,"PlannerDay%d"%id,"",Callable(ui,"_select_planner_day").bind(id),busy or past,"primary" if selected else "","",tip,C.WAIT if busy else "Прошедшие даты недоступны.")
 		b.custom_minimum_size=Vector2(88 if width>=1800 else (68 if width>=1400 else 56),94)
 		b.size_flags_horizontal=C.EXPAND
@@ -107,7 +109,7 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 		week.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		var number := C.text(content,str(Calendar.Dates.date(id)["day"]),28,tint,true)
 		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		if not selected and not past and ui.planner_drafts.has(str(id)): number.add_theme_color_override("font_color",C.GOLD)
+		if licensed and not selected and not past and ui.planner_drafts.has(str(id)): number.add_theme_color_override("font_color",C.GOLD)
 	var next := C.action(nav,"PlannerNextDay","",Callable(ui,"_select_planner_day").bind(day+1),busy or day>=bounds.y,"","next","Следующий день",C.WAIT if busy else "Это последняя дата месяца.")
 	next.size_flags_vertical=C.CENTER
 	var jump := C.action(controls,"PlannerToday","Сегодня",Callable(ui,"_select_planner_day").bind(today),busy,"","reset","Вернуться к сегодняшнему дню")
@@ -274,18 +276,26 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 	var c: Dictionary=ui.career
 	var busy: bool=ui.activity_busy or ui.match_busy or ui.planner_running
 	var day := clampi(int(ui.planner_day),int(c["day"]),Calendar.Dates.month_bounds(int(c["day"])).y)
-	var p := Planner.clean_plan(ui.planner_drafts.get(str(day),Planner.plan(c,day)))
+	var licensed := Planner.has_coach(c)
+	var p := Planner.clean_plan(ui.planner_drafts[str(day)]) if licensed and ui.planner_drafts.has(str(day)) else Planner.plan(c,day)
 	var body := C.body(parent,width)
 	_date_header(ui,body,day,width,busy)
+	var locked: bool=not licensed and not ui.planner_running
+	if locked: CoachGate.banner(ui,body,width,busy)
 	var split := width>=1300
 	var layout := C.box(body,split,18)
-	var editor := C.box(layout,false,0,2.1)
+	var editor := C.box(layout,false,0,1.63 if locked else 2.1)
 	var right := C.box(layout,false,16)
 	if split: right.custom_minimum_size.x=432
 	var editor_width := width*0.65 if split else width-42
 	var side_width := maxf(432,width*0.30) if split else width-42
 	var overview := _estimate(right,side_width)
 	_update_estimate(overview,p)
+	if locked:
+		CoachGate.read_only(ui,editor,right,day,p,editor_width,side_width,TITLES,COLORS,_minutes(p),busy)
+		var prior: Dictionary=Planner.state(c)["last_run"]
+		if not prior.is_empty(): _last_run(C.card(right,20,8),prior,false)
+		return
 	var card := C.card(editor,26 if width>=740 else 16,15)
 	card.name="CareerPlanner"
 	var skin := card.get_parent() as PanelContainer
@@ -351,7 +361,7 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 
 # The original main.gd refresh path owns status, ETA, disabling and cancellation.
 static func build_simulation(ui, parent: Control, width: float = 440.0) -> Control:
-	var busy: bool=ui.activity_busy or ui.match_busy or ui.planner_running
+	var busy: bool=ui.activity_busy or ui.match_busy or ui.planner_running or not Planner.has_coach(ui.career)
 	var body := C.card(parent,23,14)
 	body.name="CalendarSimulation"
 	(body.get_parent() as Control).size_flags_vertical=C.EXPAND
@@ -378,7 +388,11 @@ static func build_simulation(ui, parent: Control, width: float = 440.0) -> Contr
 		select.call(value)
 		ui._set_planner_days(int(value))
 	)
-	C.text(body,"Выполняется сохранённое расписание." if ui.planner_running else "Отсчёт с сегодняшнего дня по сохранённому расписанию.",15,C.MUTED,false,true)
+	var tier := Planner.coach_tier(ui.career)
+	if tier>0:
+		C.text(body,"%s до %s   ·   По сохранённому плану"%[Planner.Coach.PLAN_NAMES[tier],CoachGate.expiry(ui.career)],15,C.TEAL,true,true)
+	else:
+		C.text(body,"Срок действия тренера истёк.",15,C.GOLD,true,true)
 	var pending := pending_day(ui)
 	if pending>0 and pending!=int(ui.planner_day):
 		C.action(body,"CalendarOpenDraft","Открыть черновик за "+Calendar.date_text(pending),Callable(ui,"_select_planner_day").bind(pending),busy,"","calendar")
@@ -410,10 +424,13 @@ static func build_simulation(ui, parent: Control, width: float = 440.0) -> Contr
 	stop.visible=ui.planner_running
 	stop.custom_minimum_size.y=50
 	ui._refresh_planner_controls()
-	var last: Dictionary=Planner.state(ui.career)["last_run"]
-	if not last.is_empty() and not ui.planner_running:
-		C.line(body)
-		C.text(body,"Симуляция остановлена" if bool(last.get("stopped",false)) else "Последняя симуляция",16,C.INK,true)
+	if not ui.planner_running: _last_run(body,Planner.state(ui.career)["last_run"])
+	return body.get_parent() as Control
+
+static func _last_run(body: Control,last: Dictionary,separator: bool=true) -> void:
+	if not last.is_empty():
+		if separator: C.line(body)
+		var title := "Симуляция остановлена" if bool(last.get("stopped",false)) else "Последняя симуляция"
+		C.text(body,"Симуляция остановлена: истёк срок тренера" if last.get("coach_expired",false) else title,16,C.INK,true,true)
 		var summary := "Дни %d / %d · Тренировки %d · FACEIT %d · Победы %d · OVR %+.1f · ELO %+d · Официальные карты %d · DM %d мин · 1×1 %d"%[int(last.get("days",0)),int(last.get("target",0)),int(last.get("training",0)),int(last.get("matches",0)),int(last.get("wins",0)),float(last.get("ovr",0)),int(last.get("elo",0)),int(last.get("official",0)),int(last.get("dm_minutes",0)),int(last.get("aim_duels",0))]
 		C.text(body,summary,15,C.MUTED,false,true)
-	return body.get_parent() as Control

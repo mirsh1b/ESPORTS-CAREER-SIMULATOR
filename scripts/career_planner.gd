@@ -15,11 +15,35 @@ const AmateurCircuit = preload("res://scripts/amateur_circuit.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const Contract = preload("res://scripts/career_contract_data.gd")
 const DM = preload("res://scripts/cybershoke.gd")
+const Coach = preload("res://scripts/dm_career.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
 const Activity = preload("res://scripts/npc_activity.gd")
 const MAX_DAYS := 3650
 const MAX_DM_MINUTES := 90
 const FOCUSES := ["AIM","UTILITY","GAME SENSE","MOVEMENT","CLUTCH","TEAM PLAY"]
+
+# The shop owns the entitlement, including legacy BASIC licences. A server
+# subscription is not a coach. Merely viewing a calendar never starts a term.
+static func coach_tier(c: Dictionary) -> int:
+	var wallet: Variant=c.get("pro_career")
+	if not wallet is Dictionary or not wallet.has("dm_coach_until"): return 0
+	return Coach.tier(wallet,DM.stamp(c))
+
+static func has_coach(c: Dictionary) -> bool:
+	return coach_tier(c)>0
+
+static func coach_until(c: Dictionary) -> int:
+	var wallet: Variant=c.get("pro_career")
+	return maxi(0,int(wallet.get("dm_coach_until",0))) if wallet is Dictionary else 0
+
+static func coach_minutes(c: Dictionary) -> int:
+	return maxi(0,coach_until(c)-DM.stamp(c))
+
+# Only idle time, queue polls and sleep are interruptible. Already committed
+# practice, duels and matches must finish and settle exactly once.
+static func _wait(c: Dictionary,advance: Callable,minutes: int,excluded: Array=[]) -> void:
+	var duration := mini(minutes,coach_minutes(c))
+	if duration>0: await advance.call(duration,false,excluded)
 
 # Resolve at execution time so consecutive sessions use updated attributes.
 static func automatic_focus(c: Dictionary) -> String:
@@ -76,6 +100,7 @@ static func dm_today(c: Dictionary) -> int:
 # Use actual server admission, energy expenditure, training and calendar
 # settlement. There is no separate fast-forward score generator.
 static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: int,stop_requested: Callable=Callable()) -> String:
+	if _stopping(c,stop_requested): return "STOPPED"
 	var minutes_left := int(p["dm_minutes"])-dm_today(c)
 	if minutes_left<DM.STEP: return ""
 	if not DM.reason(c).is_empty(): return ""
@@ -89,13 +114,13 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 			break
 	if server<0:
 		DM.queue(c,0)
-		await advance.call(DM.STEP,false,[])
+		await _wait(c,advance,DM.STEP)
 		DM.cancel_queue(c)
 		return "WAIT"
 	if not DM.join(c,server,str(p["dm_weapon"]),"BALANCED"): return ""
 	var played := 0
 	while played+DM.STEP<=minutes_left and DM.reason(c).is_empty():
-		if _stopping(stop_requested): break
+		if _stopping(c,stop_requested): break
 		var at := int(Calendar.state(c)["minute"])
 		if at+DM.STEP>Calendar.NIGHT or (reserve>0 and at+DM.STEP>=Calendar.CUP_TIME): break
 		if int(Calendar.state(c)["energy"])<=reserve*Calendar.MATCH_ENERGY: break
@@ -107,6 +132,7 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 	return "DEATHMATCH" if played>0 else ""
 
 static func _aim_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: int) -> String:
+	if not has_coach(c): return "STOPPED"
 	if not Calendar.reason(c,"AIM_DUEL").is_empty(): return ""
 	var clock := Calendar.state(c)
 	if int(clock["energy"])<Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY: return ""
@@ -114,7 +140,7 @@ static func _aim_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: 
 	var seed_value := randi()
 	var ids := Aim.opponents(c,1,seed_value,str(p["aim_mode"]))
 	if ids.is_empty():
-		await advance.call(mini(3,Calendar.NIGHT-int(clock["minute"])),false,[])
+		await _wait(c,advance,mini(3,Calendar.NIGHT-int(clock["minute"])))
 		return "WAIT"
 	if not Calendar.begin(c,"AIM_DUEL"): return ""
 	var start := Calendar.stamp(c)
@@ -124,7 +150,7 @@ static func _aim_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: 
 		# counter leaves a phantom duel counted against the daily quota.
 		if not Calendar.cancel_aim_start(c):
 			push_warning("Planner AIM reservation could not be rolled back")
-		await advance.call(3,false,[])
+		await _wait(c,advance,3)
 		return "WAIT"
 	var person := World.profile(c,str(result["b"]))
 	Activity.reserve_aim(person,int(c["day"]),int(clock["minute"]),Calendar.AIM_MINUTES)
@@ -152,6 +178,7 @@ static func plan(c: Dictionary, day: int) -> Dictionary:
 	return clean_plan(s["dates"].get(key,s["week"][Calendar.Dates.weekday(maxi(1,day))]))
 
 static func set_plan(c: Dictionary, day: int, value: Dictionary, weekly: bool) -> void:
+	if not has_coach(c): return
 	var s := state(c)
 	if weekly:
 		s["week"][Calendar.Dates.weekday(maxi(1,day))] = clean_plan(value)
@@ -160,9 +187,11 @@ static func set_plan(c: Dictionary, day: int, value: Dictionary, weekly: bool) -
 		s["dates"][str(day)] = clean_plan(value)
 
 static func clear_date(c: Dictionary, day: int) -> void:
+	if not has_coach(c): return
 	state(c)["dates"].erase(str(day))
 
 static func prune(c: Dictionary) -> void:
+	if not has_coach(c): return
 	var dates: Dictionary = state(c)["dates"]
 	for key in dates.keys():
 		if str(key).is_valid_int() and int(key) < int(c.get("day",1)):
@@ -176,6 +205,7 @@ static func _faceit_today(c: Dictionary) -> int:
 	return count
 
 static func _rest(c: Dictionary, advance: Callable) -> void:
+	if not has_coach(c): return
 	var start := Calendar.stamp(c)
 	await advance.call(Calendar.REST_MINUTES,true,[])
 	Calendar.complete_rest(c)
@@ -190,11 +220,11 @@ static func _contract_observe(c: Dictionary,reason: String) -> void:
 	var history=load("res://scripts/darknet_work_history.gd")
 	history.observe(service,"you",(int(c.get("day",1))-1)*1440+int(Calendar.state(c)["minute"]),reason,"planner")
 
-static func _stopping(stop_requested: Callable) -> bool:
-	return stop_requested.is_valid() and bool(stop_requested.call())
+static func _stopping(c: Dictionary,stop_requested: Callable) -> bool:
+	return not has_coach(c) or (stop_requested.is_valid() and bool(stop_requested.call()))
 
 static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Callable(), sleep_advance: Callable=Callable()) -> String:
-	if _stopping(stop_requested): return "STOPPED"
+	if _stopping(c,stop_requested): return "STOPPED"
 	var service: Dictionary = c.get("darknet_service",{}).get("active",{})
 	if not service.is_empty() and (str(service.get("kind",""))!="BOOST" or int(service.get("target",0))<=int(service.get("start",0)) or int(c.get("day",1))>int(service.get("deadline",0)) or Calendar.Moderation.banned(c,"you") or str(c.get("pro_career",{}).get("contract",{}).get("tier",""))=="T1"):
 		var jobs = load("res://scripts/darknet_service.gd")
@@ -204,7 +234,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 	var minute := int(s["minute"])
 	if minute < Calendar.MORNING or minute >= Calendar.NIGHT:
 		var start := Calendar.stamp(c)
-		var slept := Calendar.minutes_to_morning(c)
+		var slept := mini(Calendar.minutes_to_morning(c),coach_minutes(c))
 		var start_minute := int(s["minute"])
 		if sleep_advance.is_valid():
 			await sleep_advance.call(slept,true,[])
@@ -233,11 +263,11 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 		if dm_pending and int(s["energy"])>reserve*Calendar.MATCH_ENERGY:
 			var dm_result := await _dm_session(c,p,advance,reserve,stop_requested)
 			if not dm_result.is_empty(): return dm_result
-			if _stopping(stop_requested): return "STOPPED"
+			if _stopping(c,stop_requested): return "STOPPED"
 		if aim_pending:
 			var aim_result := await _aim_session(c,p,advance,reserve)
 			if not aim_result.is_empty(): return aim_result
-			if _stopping(stop_requested): return "STOPPED"
+			if _stopping(c,stop_requested): return "STOPPED"
 		if (dm_pending or aim_pending) and Calendar.reason(c,"REST").is_empty() and (int(s["energy"])<=Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])>=Calendar.FATIGUE_LIMIT):
 			await _rest(c,advance)
 			return "REST"
@@ -279,35 +309,35 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 						party=[helper]
 					else:
 						_contract_observe(c,"PARTNER_UNAVAILABLE")
-						await advance.call(mini(30,Calendar.NIGHT-minute),false,[])
+						await _wait(c,advance,mini(30,Calendar.NIGHT-minute))
 						return "WAIT"
 				# Register intent; the common LIVE dispatcher delivers a completed offer.
 				var ranges := Rules.search_ranges(c,party)
 				if ranges.is_empty():
 					_contract_observe(c,"NO_LOBBY")
-					await advance.call(mini(30,Calendar.NIGHT-minute),false,[])
+					await _wait(c,advance,mini(30,Calendar.NIGHT-minute))
 					return "WAIT"
 				var search_start := SharedQueue.stamp(day,minute)
 				var waited := 0
 				SharedQueue.begin_human(c,party,search_start)
 				SharedQueue.set_human_radius(c,int(ranges[0]))
 				while waited<SharedQueue.MAX_WAIT_MINUTES:
-					if _stopping(stop_requested) or not Calendar.reason(c,kind).is_empty(): break
+					if _stopping(c,stop_requested) or not Calendar.reason(c,kind).is_empty(): break
 					var current_minute := int(Calendar.state(c)["minute"])
 					var wait_step := mini(SharedQueue.POLL_MINUTES,mini(SharedQueue.MAX_WAIT_MINUTES-waited,Calendar.NIGHT-current_minute))
 					if wait_step<=0: break
-					await advance.call(wait_step,false,party)
+					await _wait(c,advance,wait_step,party)
 					var elapsed := SharedQueue.stamp(int(c["day"]),int(Calendar.state(c)["minute"]))-search_start
 					if elapsed<=waited: break
 					waited=elapsed
-					if _stopping(stop_requested) or not Calendar.reason(c,kind).is_empty(): break
+					if _stopping(c,stop_requested) or not Calendar.reason(c,kind).is_empty(): break
 					if waited>=SharedQueue.MAX_WAIT_MINUTES and SharedQueue.state(c)["human"].get("phase","")!="OFFER": break
 					var radius := SharedQueue.Policy.stage_radius(ranges,waited)
 					SharedQueue.set_human_radius(c,radius)
 					lobby=World.search_shared(c,party,map_name,seed_value,radius)
 					if lobby.get("ours",[]).size()==5 and lobby.get("theirs",[]).size()==5: break
 					lobby={}
-				if _stopping(stop_requested):
+				if _stopping(c,stop_requested):
 					SharedQueue.release_human(c)
 					return "STOPPED"
 				if lobby.get("ours",[]).size()==5 and lobby.get("theirs",[]).size()==5 and Accounts.matches_session(c,lobby) and World.matches_npc_sessions(c,lobby) and Calendar.begin(c,kind):
@@ -351,11 +381,11 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 			return "REST"
 		# A scheduled club fixture wins over an optional activity.
 		if reserve>0 and minute<Calendar.CUP_TIME:
-			await advance.call(Calendar.CUP_TIME-minute,false,[])
+			await _wait(c,advance,Calendar.CUP_TIME-minute)
 			return "WAIT"
 	# Empty plan, unavailable account, suspension or exhausted day: idle until
 	# bedtime. The ordinary calendar still settles professional fixtures.
-	await advance.call(Calendar.NIGHT-minute if kind.is_empty() else mini(60,Calendar.NIGHT-minute),false,[])
+	await _wait(c,advance,Calendar.NIGHT-minute if kind.is_empty() else mini(60,Calendar.NIGHT-minute))
 	return "WAIT"
 
 static func snapshot(c: Dictionary) -> Dictionary:

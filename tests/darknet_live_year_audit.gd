@@ -96,6 +96,9 @@ func _run()->void:
 	Clock.state(c)
 	Rules.sync_season(c)
 	Accounts.sign_in(c,"main")
+	# Fixture only: these audits measure active play, not purchases. Cover the
+	# requested horizon without editing balances, RNG or the production gate.
+	Planner.Contract.state(c)["dm_coach_until"]=Planner.DM.stamp(c)+days*1440
 	# Actual planner settings, no skill or fatigue overrides.
 	for day in range(1,8):
 		Planner.set_plan(c,day,{"training":[],"matches":2 if day<6 else 3,"map":"AUTO"},true)

@@ -65,7 +65,7 @@ static func _preview(parent: VBoxContainer, data: Dictionary, busy: bool, callba
 		if spec[1]=="matches": amount.name="CalendarPreviewMatches"
 	var estimate := str(data.get("workload",""))
 	if not estimate.is_empty(): C.text(parent,estimate,15,C.MUTED,false,true)
-	C.action(parent,"CalendarEditSelected","Изменить план",callback.bind(int(data["day"])),busy,"primary","arrow")
+	C.action(parent,"CalendarEditSelected","Изменить план" if data.get("can_edit",true) else "Посмотреть план",callback.bind(int(data["day"])),busy,"primary","arrow")
 	C.line(parent)
 	C.text(parent,"План и события",20,C.INK,true)
 	var details: PackedStringArray=data.get("details",data.get("events",PackedStringArray()))

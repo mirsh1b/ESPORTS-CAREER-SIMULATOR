@@ -201,7 +201,7 @@ static func choose(ui, tag: String) -> void:
 static func build(ui) -> void:
 	var c: Dictionary = ui.career
 	var rankings := Cups.rankings(c)
-	var compact: bool = ui.get_viewport_rect().size.y<820.0
+	var compact: bool = preload("res://scripts/interface_ui.gd").workspace_size(ui).y<700.0
 	if not compact:
 		ui._add_page_header("PRO SCENE / CLUB DIRECTORY","Профессиональные команды","Составы, контракты, история и расписание клубов.")
 	if rankings.is_empty():
@@ -211,7 +211,6 @@ static func build(ui) -> void:
 	if wanted.is_empty():
 		HLTVScene.ranking_page(ui,ui.page_container,rankings)
 		return
-	HLTVScene.masthead(ui,ui.page_container,"CLUBS")
 	var selected: Dictionary = rankings[0]
 	var tags: Array[String] = []
 	var toolbar: BoxContainer=D.row(ui.page_container,true,5)
@@ -273,7 +272,7 @@ static func build(ui) -> void:
 	# Only render the selected tab. Navigation expands across the available
 	# width on desktop and wraps on narrow layouts without hiding content.
 	var tab_nav: Control=null
-	if D.width(ui)>=720.0:
+	if D.width(ui)>=970.0:
 		tab_nav=D.row(ui.page_container,true,4)
 	else:
 		var flow:=HFlowContainer.new()
@@ -292,7 +291,7 @@ static func build(ui) -> void:
 		button.expand_icon=true
 		button.add_theme_constant_override("icon_max_width",17)
 		button.add_theme_font_size_override("font_size",12 if compact else 14)
-		D.action(button,active==n,brand_accent)
+		D.Portal.tab(button,active==n)
 		var tab_skin:=UI.surface(Color("#202b39") if active==n else Color.TRANSPARENT,brand_accent if active==n else Color("#344253"),3)
 		tab_skin.set_border_width_all(0)
 		tab_skin.border_width_bottom=3 if active==n else 1

@@ -71,7 +71,7 @@ static func text(parent: Control, value: String, px: int=14, ink: Color=INK, wra
 	if px>=17: emphasis(item)
 	return item
 
-static func surface(parent: Control, tint: Color=LINE, fill: Color=Color("#1c2733"), padding: int=10) -> VBoxContainer:
+static func surface(parent: Control, tint: Color=LINE, fill: Color=Color("#192b3c"), padding: int=10) -> VBoxContainer:
 	var frame := PanelContainer.new()
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var skin := Design.panel(tint,true)
@@ -233,13 +233,13 @@ static func fixture(parent: Control,match_data: Dictionary,ru: bool,final: bool,
 	if maps.is_empty(): text(card,words(ru,"Счёт карт не сохранился.","Map scores not retained."),12,MUTED,true)
 
 static func build(parent: Control,data: Dictionary,series: Array,day: int,ru: bool,width: float,ui=null) -> void:
-	var header := surface(parent,GOLD.darkened(0.25),Color("#25282e"),14)
+	var header := surface(parent,GOLD.darkened(0.25),Color("#1c3248"),16)
 	header.name="CupResultHeader"
 	text(header,words(ru,"ТУРНИР  /  ИТОГИ","TOURNAMENT  /  RESULTS"),12,GOLD)
 	text(header,str(data.get("name",words(ru,"Турнир","Tournament"))),27,INK,true)
 	var meta := str(data.get("tier",""))
 	if int(data.get("edition",0))>0: meta+="  ·  #"+str(data["edition"])
-	if day>0: meta+="  ·  "+words(ru,"День %d","Day %d")%day
+	if day>0: meta+="  ·  "+preload("res://scripts/career_calendar.gd").date_text(day)
 	text(header,meta,13,MUTED,true)
 	var group_matches: Array=[]
 	var finals: Array=[]

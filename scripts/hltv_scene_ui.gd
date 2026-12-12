@@ -17,11 +17,11 @@ const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const INK := Color("#e6edf5")
 const MUTED := Color("#a1afbf")
-const BLUE := Color("#91b9e8")
+const BLUE := Color("#89caff")
 const LINE := Color("#354758")
-const DARK := Color("#192632")
-const ROW := Color("#22313f")
-const HEADER := Color("#324b62")
+const DARK := Color("#162331")
+const ROW := Color("#203245")
+const HEADER := Color("#29435c")
 const TILE := Color("#1b2a37")
 const ELO_INK := Color("#d9c18e")
 const METRIC_SPECS := [["K/D","kd","Убийства / смерти"],["ADR","adr","Средний урон за раунд"],["AVG","avg_kills","Среднее число убийств за карту"],["RTG","rating","Средний рейтинг официальных карт"]]
@@ -72,7 +72,7 @@ static func heading(ui,parent: Control,value: String,detail: String="") -> VBoxC
 	frame.add_theme_stylebox_override("panel",skin)
 	var row := HBoxContainer.new()
 	bar.add_child(row)
-	text(ui,row,value,15,INK,true,true)
+	text(ui,row,value,17,INK,true,true)
 	if not detail.is_empty(): text(ui,row,detail,12,MUTED)
 	return bar
 
@@ -229,29 +229,24 @@ static func player_metrics(ui,parent: Control,id: String,profile: Dictionary={})
 	b.custom_minimum_size=Vector2(maxf(96.0,minimum.x),maxf(60.0,minimum.y))
 
 static func masthead(ui,parent: Control,active: String) -> void:
-	var mast := block(parent,HEADER,4)
+	var mast := block(parent,DARK,5)
 	var nav := HFlowContainer.new()
 	nav.add_theme_constant_override("h_separation",5)
 	nav.add_theme_constant_override("v_separation",4)
 	mast.add_child(nav)
-	var brand := text(ui,nav,"HLTV",25,INK,true)
+	var brand := text(ui,nav,"HLTV",26,BLUE,true)
 	brand.custom_minimum_size=Vector2(70,28)
 	brand.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	brand.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	for entry in [["Команды","SCENE"],["Рейтинг","CLUBS"],["Турниры","TOURNAMENTS"],["Статистика","PRO_STATS"],["Контракты","CAREER"],["Состав","ROSTER"],["Рынок клубов","MARKET"]]:
 		var b := link(ui,nav,str(entry[0]),Callable(ui,"_open_career_page").bind(str(entry[1])))
-		b.custom_minimum_size=Vector2(122 if str(entry[1])=="MARKET" else 92,28)
-		if str(entry[1])==active:
-			var selected := UI.surface(Color("#20394f"),BLUE,3)
-			selected.bg_color=Color("#20394f")
-			selected.border_color=BLUE
-			selected.set_border_width_all(0)
-			selected.border_width_bottom=3
-			selected.set_content_margin_all(6)
-			b.add_theme_stylebox_override("normal",selected)
-			b.add_theme_color_override("font_color",INK)
+		b.custom_minimum_size=Vector2(155 if str(entry[1])=="MARKET" else 122,28)
+		b.alignment=HORIZONTAL_ALIGNMENT_CENTER
+		D.Portal.tab(b,str(entry[1])==active)
 	var results := link(ui,nav,"Результаты",open_results.bind(ui,0))
-	results.custom_minimum_size=Vector2(100,28)
+	results.custom_minimum_size=Vector2(124,34)
+	results.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	D.Portal.tab(results,false)
 
 static func rank_index(rankings: Array) -> Dictionary:
 	var result := {}
@@ -852,11 +847,15 @@ static func tier_page(ui,parent: Control,tier_data: Dictionary,elo: int,rankings
 	var teams: Array=tier_data["teams"]
 	var threshold := int(tier_data["threshold"])
 	var tier := str(tier_data["tier"])
-	masthead(ui,parent,"SCENE")
 	var detail := "%d команд · допуск %d ELO"%[teams.size(),threshold]
 	var bar := heading(ui,parent,"%s / %s"%[tier,str(tier_data["subtitle"])],detail)
 	var header_row := bar.get_child(0) as HBoxContainer
 	text(ui,header_row,"Доступен" if elo>=threshold else "Закрыт",11,D.GREEN if elo>=threshold else MUTED,true)
+	var cup:=link(ui,header_row,"Кубок "+tier+"   →",func():
+		ui.set_meta("TournamentWorkspace",1)
+		ui.set_meta("cup_filter_1",["","OPEN","T3","T2","T1"].find(tier))
+		ui._open_career_page("TOURNAMENTS"))
+	cup.custom_minimum_size.x=122
 	var wide := D.width(ui)>=1400.0
 	var layout := D.row(parent,wide,8)
 	var content := D.column(layout)
@@ -875,7 +874,6 @@ static func tier_page(ui,parent: Control,tier_data: Dictionary,elo: int,rankings
 		sidebar(ui,right_summary,rankings,life,false)
 
 static func ranking_page(ui,parent: Control,rankings: Array) -> void:
-	masthead(ui,parent,"CLUBS")
 	heading(ui,parent,"Рейтинг команд Counter-Strike","%d клубов"%rankings.size())
 	var note := text(ui,parent,"Позиции по официальным результатам игрового мира; рейтинг состава показан отдельно.",13,MUTED)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

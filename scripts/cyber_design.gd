@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Portal = preload("res://scripts/hltv_design.gd")
+
 const BaseUI = preload("res://scripts/interface_ui.gd")
 const SurfacePolish = preload("res://scripts/ui_surface_polish.gd")
 const VisualKit = preload("res://scripts/ui_visuals.gd")
@@ -24,15 +26,15 @@ const WORKSPACES := {
 	"NEWS":["#171420","#272034","#382941","#d2adf6"],
 	"TRAINING":["#19151e","#27202b","#352a36","#ff922f"],
 	"CALENDAR":["#0b1422","#142338","#1e334b","#89c5ff"],
-	"CAREER":["#18212a","#26333f","#34485b","#91b9e8"],
-	"ROSTER":["#18212a","#26333f","#34485b","#91b9e8"],
-	"MARKET":["#18212a","#26333f","#34485b","#91b9e8"],
-	"SCENE":["#18212a","#26333f","#34485b","#91b9e8"],
-	"CLUBS":["#18212a","#26333f","#34485b","#91b9e8"],
-	"TOURNAMENTS":["#18212a","#26333f","#34485b","#91b9e8"],
+	"CAREER":["#101923","#1c2a39","#293e53","#89caff"],
+	"ROSTER":["#101923","#1c2a39","#293e53","#89caff"],
+	"MARKET":["#101923","#1c2a39","#293e53","#89caff"],
+	"SCENE":["#101923","#1c2a39","#293e53","#89caff"],
+	"CLUBS":["#101923","#1c2a39","#293e53","#89caff"],
+	"TOURNAMENTS":["#101923","#1c2a39","#293e53","#89caff"],
 	"AWARDS":["#211b13","#32291c","#463926","#f5cc75"],
-	"PRO_STATS":["#18212a","#26333f","#34485b","#91b9e8"],
-	"PRO_LIVE":["#18212a","#26333f","#34485b","#91b9e8"],
+	"PRO_STATS":["#101923","#1c2a39","#293e53","#89caff"],
+	"PRO_LIVE":["#101923","#1c2a39","#293e53","#89caff"],
 	"INBOX":["#1a1729","#29233c","#3a3150","#bca9ff"],
 	"SOCIAL":["#1b1628","#30233d","#433052","#d0a6ff"],
 	"MENU":["#171d26","#242d3b","#354252","#a8c1de"],
@@ -81,9 +83,10 @@ static func workspace_card(page: String,accent: Color,featured: bool=false) -> S
 		skin.shadow_size=0
 	elif is_hltv(page):
 		skin.bg_color=page_panel(page)
-		skin.border_color=Color("#394957")
-		skin.set_corner_radius_all(2)
-		skin.set_border_width_all(1)
+		skin.border_color=accent.darkened(0.35) if featured else Portal.EDGE
+		skin.set_corner_radius_all(3)
+		skin.set_border_width_all(0 if featured else 1)
+		skin.border_width_top=3 if featured else 1
 		skin.shadow_size=0
 	elif page in ["CAREER","MARKET","AWARDS"]:
 		skin.border_width_top=2 if featured else 1
@@ -155,6 +158,9 @@ static func action(button: Button, primary: bool, color: Color = CYAN,page: Stri
 	var hover := BaseUI.surface(color.darkened(0.51) if primary else raised.lerp(color,0.16),color,7 if page=="TRAINING" else 5)
 	hover.shadow_color = Color.TRANSPARENT
 	hover.shadow_size = 0
+	if is_hltv(page):
+		normal=Portal.surface(Color("#236293") if primary else raised,Portal.SKY if primary else Portal.EDGE,6)
+		hover=Portal.surface(Color("#337bb0") if primary else Color("#375874"),Portal.SKY,6)
 	button.add_theme_stylebox_override("normal", normal)
 	button.add_theme_stylebox_override("hover", hover)
 	var pressed := normal.duplicate() as StyleBoxFlat
@@ -272,9 +278,12 @@ static func metric(ui, parent: Control, title: String, value: String, color: Col
 
 static func header(ui, parent: Control, kicker: String, title: String, description: String) -> void:
 	var page := str(ui.active_page)
+	if is_hltv(page):
+		Portal.banner(ui,parent,ui._t(title),ui._t(description),page)
+		return
 	var accent := page_accent(page)
 	var frame := PanelContainer.new()
-	frame.custom_minimum_size.y = 46 if is_hltv(page) else 55
+	frame.custom_minimum_size.y = 55
 	var skin := workspace_card(page,accent,true)
 	skin.border_width_left = 3
 	frame.add_theme_stylebox_override("panel", skin)
@@ -292,7 +301,7 @@ static func header(ui, parent: Control, kicker: String, title: String, descripti
 	row.add_child(box)
 	var section: Label = ui._label(kicker, 11, accent, true)
 	box.add_child(section)
-	var title_label: Label = ui._label(str(ui._t(title)), 22 if is_hltv(page) else (30 if page=="TRAINING" else 26), WHITE, true)
+	var title_label: Label = ui._label(str(ui._t(title)), 30 if page=="TRAINING" else 26, WHITE, true)
 	title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(title_label)
 	if not description.is_empty():
@@ -300,7 +309,7 @@ static func header(ui, parent: Control, kicker: String, title: String, descripti
 		detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(detail)
 	# Artwork is decorative, never a mouse target or a compact-layout minimum.
-	if width(ui)>=760.0 and not is_hltv(page):
+	if width(ui)>=760.0:
 		var art := TextureRect.new()
 		art.texture = VisualKit.texture(page,true)
 		art.custom_minimum_size = Vector2(100,60) if width(ui)>=1050.0 else Vector2(76,46)
@@ -325,6 +334,7 @@ static func page_theme(page: String="") -> Theme:
 		BaseUI.apply_control_skin(themed,bg,raised,edge,accent,WHITE,MUTED)
 		for kind in ["Panel","PanelContainer"]:
 			themed.set_stylebox("panel",kind,workspace_card(page,accent))
+		if is_hltv(page): Portal.theme_tabs(themed)
 		_workspace_themes[page]=themed
 		return themed
 	if _editorial_theme != null:

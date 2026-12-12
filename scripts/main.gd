@@ -945,6 +945,8 @@ func _show_page(page_id: String) -> void:
 		var is_active: bool = str(key) == nav_page
 		_style_nav(button, str(key), is_active)
 
+	if CyberDesign.is_hltv(page_id) and page_id!="PRO_LIVE":
+		HLTVScene.masthead(self,page_container,page_id)
 	match page_id:
 		"FACEIT":
 			top_title.text = "FACEIT MATCHMAKING"
@@ -1277,6 +1279,10 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		if bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"]):
 			_build_calendar_month(page_sections[id])
 	var next_section: Control = page_sections[id]
+	if section_key=="CLUB_MARKET" and next_section.has_meta("build_market"):
+		var build_market: Callable=next_section.get_meta("build_market")
+		next_section.remove_meta("build_market")
+		build_market.call()
 	if section_key=="PRO_SCENE" and not bool(next_section.get_meta("hltv_built",false)):
 		section_preferences[section_key]=id
 		_show_page(active_page)
@@ -1298,6 +1304,8 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 			FaceitPortal.decorate_button(self,button,key==id)
 		elif section_key=="TRAINING":
 			AimTrainingBoard.style_tab(button,key==id)
+		elif CyberDesign.is_hltv(active_page):
+			CyberDesign.Portal.tab(button,key==id)
 		elif CyberDesign.enabled(active_page):
 			CyberDesign.action(button,key==id,CyberDesign.page_accent(active_page),active_page)
 	if reset_scroll:
@@ -1585,10 +1593,8 @@ func _build_roster() -> void:
 		_build_career()
 		return
 	var roster_title := str(ContractData.state(career)["amateur"].get("name","")) if ProCareer.AmateurRoster.active(career) else ("Свободный агент")
-	_add_page_header("КОМАНДА / СОСТАВ", roster_title, ("Состав появляется только после реального вступления в команду."))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 15)
-	page_container.add_child(row)
+	_add_page_header("КОМАНДА / СОСТАВ", roster_title, "Любительская сцена   /   Состав команды и путь в профессиональный клуб")
+	var row:=CyberDesign.row(page_container,CyberDesign.width(self)>=850,14)
 	var squad := _card(row, ("СОСТАВ"), "", 0)
 	var roster_active: bool=ProCareer.AmateurRoster.active(career)
 	var members: Array=ProCareer.AmateurRoster.members(career)
@@ -1604,7 +1610,8 @@ func _build_roster() -> void:
 			var person: Dictionary=FaceitWorld.profile(career,str(id))
 			if not person.is_empty():
 				squad.add_child(_profile_button(str(id),str(person.get("name",id)),32,120,"",true))
-	squad.add_child(_button("AMATEUR CIRCUIT", Callable(self,"_show_page").bind("CAREER"), true))
+	squad.add_child(_button("Состав и регистрация", TournamentUI.registration.bind(self), true))
+	squad.add_child(_button("Open Circuit Cup   →", TournamentUI.open_tier.bind(self,"OPEN"), false))
 
 	var goals := _card(row, "SCOUTING REPORT", "WHAT GETS YOU NOTICED", 0)
 	goals.add_child(_label("01  CONSISTENCY", 13, TEXT, true))
@@ -1651,9 +1658,7 @@ func _open_retired_archive(archive: ItemList) -> void:
 
 func _build_pro_scene() -> void:
 	_add_page_header("HLTV / COUNTER-STRIKE 2", "Профессиональная сцена", "Каталог команд · рейтинги · турниры · новости игрового мира")
-	# Ranking, statistics, market and calendar have permanent HLTV sidebar links.
-	# Avoid repeating the same navigation above every tier.
-	_section_bar("PRO_SCENE",[["T3","Тир-3","Tier 3"],["T2","Тир-2","Tier 2"],["T1","Тир-1","Tier 1"],["MIXES","Миксы","Mixes"],["NEWS","Новости","News"],["GENERATIONS","Поколения","Generations"]],"T3")
+	_section_bar("PRO_SCENE",[["T3","T3 · Регион","Tier 3"],["T2","T2 · Претенденты","Tier 2"],["T1","T1 · Элита","Tier 1"],["MIXES","Миксы","Mixes"],["NEWS","Новости","News"],["GENERATIONS","Поколения","Generations"]],"T3")
 	var tier_pages := {"T3":_section_content("T3"),"T2":_section_content("T2"),"T1":_section_content("T1")}
 	var mix_page := _section_content("MIXES")
 	var news_page := _section_content("NEWS")
@@ -4687,7 +4692,8 @@ func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 	var button := Button.new()
 	button.text = _t(text_value)
 	button.custom_minimum_size = Vector2(0, 34)
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not CyberDesign.is_hltv(active_page) or button.text.length()>32:
+		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.focus_mode = Control.FOCUS_ALL
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	button.add_theme_font_size_override("font_size", InterfaceUI.TextReadability.CONTROL_TEXT)

@@ -690,9 +690,7 @@ static func _agents(ui,parent: Control,free: Array) -> void:
 static func build(ui) -> void:
 	var c: Dictionary=ui.career
 	var s:=Market.state(c)
-	var header:=_surface(ui.page_container,GOLD,14,"MARKET")
-	_feature_header(ui,header,"MARKET","ЭКОНОМИКА КЛУБОВ / ЕВРОПА","Рынок клубов",GOLD)
-	_text(header,"Финансы, составы и трансферная активность · %d клубов"%s["clubs"].size(),14,MUTED,false,true)
+	Design.Portal.banner(ui,ui.page_container,"Рынок клубов","Финансы, составы и трансферы  ·  Клубов в базе — %d"%s["clubs"].size(),"MARKET")
 	var tabs: HFlowContainer=ui._section_bar("CLUB_MARKET",[["FINANCE","Финансы","Finances"],["ROSTER","Состав","Roster"],["NEWS","Трансферы","Transfer news"],["AGENTS","Свободные агенты","Free agents"]],"FINANCE")
 	for button in tabs.get_children():
 		if button is Button:
@@ -710,17 +708,20 @@ static func build(ui) -> void:
 		return
 	var tag:=str(ui.get_meta("market_selected_club",str(tags[0])))
 	if not tag in tags: tag=str(tags[0])
-	var b: Dictionary=s["clubs"][tag]
 	var wide:=Design.width(ui)>=1050.0
 	for section in [finances,squad]:
-		var split:=Design.row(section,wide,8)
-		_directory(ui,split,tags,s["clubs"],tag,wide)
-		var content:=Design.column(split)
-		if section==finances: _finance(ui,content,b,tag)
-		else: _roster(ui,content,b,tag)
-	_news(ui,headlines,s["news"])
-	_agents(ui,agents_page,Market.free_agents(c))
+		section.set_meta("build_market",_club_page.bind(ui,section,tags,s["clubs"],tag,wide,section==finances))
+	headlines.set_meta("build_market",_news.bind(ui,headlines,s["news"]))
+	agents_page.set_meta("build_market",func(): _agents(ui,agents_page,Market.free_agents(c)))
 	ui._finish_sections("FINANCE")
+
+
+static func _club_page(ui,section: Control,tags: Array,clubs: Dictionary,tag: String,wide: bool,finance: bool) -> void:
+	var split:=Design.row(section,wide,8)
+	_directory(ui,split,tags,clubs,tag,wide)
+	var content:=Design.column(split)
+	if finance: _finance(ui,content,clubs[tag],tag)
+	else: _roster(ui,content,clubs[tag],tag)
 
 static func _loc(_ui,_en: String,ru: String) -> String:
 	return ru

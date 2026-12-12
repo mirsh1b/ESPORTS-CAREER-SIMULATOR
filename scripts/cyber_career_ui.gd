@@ -85,21 +85,22 @@ static func groups(ui, bar: HFlowContainer, top: Control, market: Control, summa
 static func select_tab(ui, bar: HFlowContainer, key: String) -> void:
 	if not key in TABS:
 		key = "DYNAMICS"
+	var changed: bool=ui.get_meta("cyber_career_tab","DYNAMICS")!=key
 	ui.set_meta("cyber_career_tab",key)
 	for b in bar.get_children():
 		if b is Button:
 			var selected: bool = str(b.get_meta("career_tab",""))==key
 			b.set_pressed_no_signal(selected)
-			Design.action(b,selected,Design.PINK if selected else Design.CYAN)
-			var style:=preload("res://scripts/interface_ui.gd").surface(Color("#242b3a") if selected else Color.TRANSPARENT,Design.PINK if selected else Color("#394454"),3)
-			style.set_border_width_all(0)
-			style.border_width_bottom=3 if selected else 1
-			b.add_theme_stylebox_override("normal",style)
+			Design.Portal.tab(b,selected)
 	var states := {"CareerDynamicsViewsTabs":key=="DYNAMICS","CareerDynamicsGroup":key=="DYNAMICS","CareerTransfersGroup":key=="DYNAMICS","CareerProgressGroup":key=="PROGRESS","CareerAmateurGroup":key=="AMATEUR","CareerHistoryGroup":key=="HISTORY","CareerResultsGroup":key=="HISTORY","CareerTimelineGroup":key=="HISTORY","CareerHonorsGroup":key=="HONORS","CareerMuseumGroup":key=="MUSEUM","CareerTransferHistoryGroup":key=="HISTORY"}
 	for node_name in states:
-		var node := ui.page_container.find_child(node_name,true,false) as Control
+		var node:=bar.get_meta(node_name,null) as Control if bar.has_meta(node_name) else null
+		if not is_instance_valid(node):
+			node=ui.page_container.find_child(node_name,true,false) as Control
+			if node!=null: bar.set_meta(node_name,node)
 		if node != null:
 			node.visible = bool(states[node_name])
+			if changed and node.visible and Design.Portal.Motion.enabled(ui): Design.Portal.Motion.reveal(node)
 	ui.page_scroll.set_deferred("scroll_vertical",0)
 
 static func referral(ui,parent: Control,entry: Dictionary) -> void:

@@ -9,8 +9,8 @@ const Format = preload("res://scripts/match_score_rules.gd")
 const BG := Color("#090f18")
 const SURFACE := Color("#111c29")
 const SURFACE_ALT := Color("#172536")
-const ROW_A := Color("#142231")
-const ROW_B := Color("#192a3b")
+const ROW_A := Color("#162535")
+const ROW_B := Color("#1e3348")
 const LINE := Color("#2a4054")
 const INK := Color("#f1f5fb")
 const MUTED := Color("#91a4b8")
@@ -257,7 +257,7 @@ static func _map_tile(parent: Control,map_name: String,rounds_played: int,format
 	content.add_child(progress)
 
 static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stage: String,team_zero_ct: bool) -> void:
-	var frame:=_card(parent,Color("#22191f"),Color("#65414b"),true,11)
+	var frame:=_card(parent,Color("#182b40"),Color("#416486"),true,11)
 	frame.name="ProBroadcastHero"
 	var masthead:=_h(frame,8)
 	if ui.get_viewport_rect().size.x>=1050.0: preload("res://scripts/ui_workspace_art.gd").place(masthead,"PRO_LIVE",Vector2(48,29))
@@ -265,11 +265,11 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	masthead.add_child(brand)
 	var slash:=_label(null,masthead,"/  ПРО-СЦЕНА",10,MUTED,true)
 	masthead.add_child(slash)
-	var tier:=_label(null,masthead,str(session.get("tier","PRO"))+"  ·  "+("TRIAL" if bool(session.get("trial_match",false)) else "OFFICIAL"),10,Color("#c1d0df"),true)
+	var tier:=_label(null,masthead,str(session.get("tier","PRO"))+"  ·  "+("ПРОСМОТР" if bool(session.get("trial_match",false)) else "ОФИЦИАЛЬНЫЙ МАТЧ"),10,Color("#c1d0df"),true)
 	tier.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	masthead.add_child(tier)
 	var live_now:=stage!="FINAL" and stage!="PRE-MATCH"
-	var status_text:="● LIVE" if live_now else ("● UPCOMING" if stage=="PRE-MATCH" else "● FINAL")
+	var status_text:="● LIVE" if live_now else ("● СКОРО" if stage=="PRE-MATCH" else "● ЗАВЕРШЁН")
 	var status_tint: Color=LIVE_RED if live_now else (HOME if stage=="PRE-MATCH" else GREEN)
 	var status_fill:=Color("#271a21")
 	if stage=="PRE-MATCH": status_fill=Color("#20252a")

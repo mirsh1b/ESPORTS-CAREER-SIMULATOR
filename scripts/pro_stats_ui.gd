@@ -37,7 +37,7 @@ static func loc(_ui,_en: String,ru: String) -> String:
 static func panel(ui,parent: Control,title: String = "") -> VBoxContainer:
 	var outer := PanelContainer.new()
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	outer.add_theme_stylebox_override("panel",ui._make_style(Color("#202b35"),Color("#394957"),7))
+	outer.add_theme_stylebox_override("panel",preload("res://scripts/hltv_design.gd").surface(Color("#172535")))
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.add_child(outer)
 	var margin := MarginContainer.new()
@@ -85,65 +85,11 @@ static func _metric_tile(ui,parent: Control,title: String,value: String,caption:
 		content.add_child(item)
 
 static func _hero(ui,parent: Control) -> void:
-	var compact: bool=ui.get_viewport_rect().size.x<900.0
-	var frame := PanelContainer.new()
-	frame.name="HLTVHero"
-	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	frame.custom_minimum_size.y=70.0 if not compact else 62.0
-	var skin: StyleBoxFlat=ui._make_style(Color("#28394a"),Color("#4d6780"),2)
-	skin.border_width_left=3
-	skin.border_width_top=1
-	skin.shadow_color=Color("#000000",0.18)
-	skin.shadow_size=5
-	skin.shadow_offset=Vector2(0,2)
-	frame.add_theme_stylebox_override("panel",skin)
-	parent.add_child(frame)
-	var margin := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+edge,10 if compact else 13)
-	frame.add_child(margin)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",10 if compact else 13)
-	row.alignment=BoxContainer.ALIGNMENT_CENTER
-	margin.add_child(row)
-	var emblem := PanelContainer.new()
-	emblem.custom_minimum_size=Vector2(50,50) if compact else Vector2(58,58)
-	emblem.add_theme_stylebox_override("panel",ui._make_style(Color("#202b35"),Color("#4d6780"),8))
-	row.add_child(emblem)
-	preload("res://scripts/ui_workspace_art.gd").place(emblem,"PRO_STATS",Vector2(46,36))
-	var copy := VBoxContainer.new()
-	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	copy.add_theme_constant_override("separation",2)
-	row.add_child(copy)
-	copy.add_child(ui._label("COUNTER-STRIKE 2  /  ОФИЦИАЛЬНЫЕ ДАННЫЕ",10,BLUE,true))
-	var brand: Label=ui._label("HLTV · ПРОФЕССИОНАЛЬНАЯ СТАТИСТИКА",18 if compact else 22,WHITE,true)
-	brand.autowrap_mode=TextServer.AUTOWRAP_OFF
-	brand.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	copy.add_child(brand)
-	var subtitle: Label=ui._label("Официальные матчи · архив карьеры · аналитика игроков и команд",11 if compact else 12,MUTED,false)
-	subtitle.autowrap_mode=TextServer.AUTOWRAP_OFF
-	subtitle.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	copy.add_child(subtitle)
-	var actions := VBoxContainer.new()
-	actions.alignment=BoxContainer.ALIGNMENT_CENTER
-	actions.add_theme_constant_override("separation",5)
-	row.add_child(actions)
-	var badge := PanelContainer.new()
-	badge.add_theme_stylebox_override("panel",ui._make_style(Color("#202b35"),Color("#4d6780"),5))
-	actions.add_child(badge)
-	var badge_label: Label=ui._label("CAREER ARCHIVE",9,BLUE,true)
-	badge_label.custom_minimum_size=Vector2(112,19)
-	badge_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_child(badge_label)
-	var scene_button := _action(ui,"ПРО-СЦЕНА",Callable(ui,"_show_page").bind("SCENE"))
-	scene_button.icon=Art.nav_icon("SCENE",false)
-	scene_button.expand_icon=true
-	scene_button.add_theme_constant_override("icon_max_width",17)
-	scene_button.custom_minimum_size=Vector2(126,34)
-	actions.add_child(scene_button)
+	var hero:=preload("res://scripts/hltv_design.gd").banner(ui,parent,"Статистика","Официальные матчи, история игроков и аналитика команд","PRO_STATS")
+	hero.name="HLTVHero"
+
 
 static func build(ui) -> void:
-	HLTVDirectory.masthead(ui,ui.page_container,"PRO_STATS")
 	var root := panel(ui,ui.page_container)
 	root.name = "ProStatisticsPortal"
 	_hero(ui,root)
@@ -177,13 +123,15 @@ static func build(ui) -> void:
 	var body := VBoxContainer.new()
 	body.name = "ProStatisticsResults"
 	root.add_child(body)
+	body.set_meta("stats_tabs",tabs)
+	body.set_meta("filters",filter_frame)
 	for item in [["players","ИГРОКИ"],["teams","КОМАНДЫ"],["events","ТУРНИРЫ"],["results","РЕЗУЛЬТАТЫ"],["roster","СОСТАВЫ"]]:
 		var tab := _action(ui,str(item[1]),_view.bind(ui,body,opts,str(item[0])),item[0]=="players")
 		tab.name = "ProStatsTab_" + str(item[0])
 		tab.icon=Art.nav_icon(str(TAB_ICONS.get(str(item[0]),"STATS")),item[0]=="players")
 		tab.expand_icon=true
 		tab.add_theme_constant_override("icon_max_width",18)
-		tab.custom_minimum_size.x=118
+		tab.custom_minimum_size.x=165
 		tabs.add_child(tab)
 	var archive := HLTVDirectory.filtered(ui)
 	var overview := HFlowContainer.new()
@@ -191,6 +139,7 @@ static func build(ui) -> void:
 	overview.add_theme_constant_override("h_separation",10)
 	overview.add_theme_constant_override("v_separation",10)
 	root.add_child(overview)
+	body.set_meta("metrics",overview)
 	root.move_child(overview,2)
 	var player_total := HLTVDirectory.player_index(ui).size()
 	_metric_tile(ui,overview,"ИГРОКОВ В БАЗЕ",str(player_total),"с официальной статистикой",_view.bind(ui,body,opts,"players"),"HLTVOverviewMetric_players")
@@ -241,8 +190,8 @@ static func _action(ui,title: String,callback: Callable,primary: bool = false) -
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.custom_minimum_size.y = 38
 	b.add_theme_font_size_override("font_size",13)
-	b.add_theme_stylebox_override("normal",ui._make_style(Color("#315676") if primary else BG,LINE,3))
-	b.add_theme_stylebox_override("hover",ui._make_style(Color("#3a668a"),BLUE,3))
+	b.add_theme_stylebox_override("normal",ui._make_style(Color("#236293") if primary else BG,LINE,3))
+	b.add_theme_stylebox_override("hover",ui._make_style(Color("#375874"),BLUE,3))
 	b.add_theme_color_override("font_color",WHITE)
 	b.add_theme_color_override("font_hover_color",WHITE)
 	b.add_theme_color_override("font_pressed_color",WHITE)
@@ -295,6 +244,7 @@ static func _view(ui,body: VBoxContainer,opts: Dictionary,view: String) -> void:
 	if view=="roster":
 		ui._initialize_career_market()
 	_render(ui,body,opts)
+	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body)
 	_scroll(ui,0)
 
 static func _enter(ui,body: VBoxContainer,opts: Dictionary,view: String,changes: Dictionary) -> void:
@@ -308,6 +258,7 @@ static func _enter(ui,body: VBoxContainer,opts: Dictionary,view: String,changes:
 	opts["view"] = view
 	opts["page"] = 0
 	_render(ui,body,opts)
+	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body)
 	_scroll(ui,0)
 
 static func _back(ui,body: VBoxContainer,opts: Dictionary) -> void:
@@ -330,6 +281,7 @@ static func _back_button(ui,body: VBoxContainer,opts: Dictionary) -> void:
 static func _page(ui,body: VBoxContainer,opts: Dictionary,delta: int) -> void:
 	opts["page"] = maxi(0,int(opts["page"])+delta)
 	_render(ui,body,opts)
+	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body)
 	_scroll(ui,0)
 
 static func _sort(ui,body: VBoxContainer,opts: Dictionary,key: String) -> void:
@@ -355,19 +307,19 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var top_view := str(opts["view"])
 	var stack: Array = opts["back"]
 	if not stack.is_empty(): top_view = str(stack[0]["view"])
-	for tab in body.get_parent().find_children("ProStatsTab_*","Button",true,false):
+	var tabs: HFlowContainer=body.get_meta("stats_tabs")
+	for tab in tabs.get_children():
 		var tab_key:=str(tab.name).trim_prefix("ProStatsTab_")
 		var active := tab_key==top_view
 		tab.icon=Art.nav_icon(str(TAB_ICONS.get(tab_key,"STATS")),active)
-		tab.add_theme_stylebox_override("normal",ui._make_style(Color("#315676") if active else BG,BLUE if active else LINE,3))
-		tab.add_theme_stylebox_override("hover",ui._make_style(Color("#3a4b5c"),BLUE,3))
+		preload("res://scripts/hltv_design.gd").tab(tab,active)
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
 	var detail := str(opts["view"]) in ["player","match","group","roster"]
-	var filter_frame := body.get_parent().find_child("HLTVListFiltersFrame",true,false) as Control
+	var filter_frame := body.get_meta("filters") as Control
 	if is_instance_valid(filter_frame): filter_frame.visible = not detail
-	var overview := body.get_parent().find_child("HLTVOverviewMetrics",true,false) as Control
+	var overview := body.get_meta("metrics") as Control
 	if is_instance_valid(overview): overview.visible = not detail and str(opts["view"]) == "players"
 	var maps := HLTVDirectory.filtered(ui) if detail else HLTVDirectory.filtered(ui,int(opts["days"]),str(opts["tier"]),str(opts["map"]),str(opts["event"]),str(opts["team"]))
 	var state := Stats.state(ui.career)

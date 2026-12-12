@@ -40,7 +40,7 @@ static func build(ui) -> void:
 	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
 	var ranking:bool=ui.active_page=="CLUBS"
 	World.ensure_world(ui.career)
-	var divisions:=Life.scene(ui.career,"" if ranking else tier,ranking)
+	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking else tier,ranking)
 	mount(ui,divisions,Cups.rankings(ui.career,divisions))
 
 static func mount(ui,divisions: Array,rankings: Array) -> void:
@@ -96,7 +96,7 @@ static func _lineup(ui,team: Dictionary) -> void:
 	for person in members:
 		var id:=str(person.get("id",""))
 		if id.is_empty(): continue
-		team.lineup.append({"id":id,"name":str(person.get("name",id)),"elo":Scene.faceit_elo(ui,id,person)})
+		team.lineup.append({"id":id,"name":str(person.get("name",id)),"role":person.get("role",""),"elo":Scene.faceit_elo(ui,id,person)})
 
 # Portraits, official stats and form are only resolved for the selected club
 # or an actually shown card, not for all 48 lineups on a directory refresh.

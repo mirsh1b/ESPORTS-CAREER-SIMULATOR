@@ -2,6 +2,7 @@ extends RefCounted
 
 const K = preload("res://scripts/hltv_teams/kit.gd")
 const Art = preload("res://scripts/visual_assets.gd")
+const Role = preload("res://scripts/role_choice.gd")
 const DATA := [["K/D","kd","Убийства / смерти"],["ADR","adr","Средний урон за раунд"],["AVG","avg_kills","Среднее число убийств за карту"],["RTG","rating","Рейтинг на официальных картах"]]
 const BANNER:=195.0
 
@@ -70,7 +71,7 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 	if members.is_empty():
 		K.txt(panel,"Нет данных о составе",24,grid_y,w-48,116,22,K.MUTED,true,K.MID)
 		return
-	K.txt(panel,"Игрок",33,top+55,218,43,16,K.MUTED,true)
+	K.txt(panel,"Игрок и роль",33,top+55,218,43,16,K.MUTED,true)
 	K.txt(panel,"FACEIT ELO",elo_x-82,top+55,164,43,16,K.MUTED,true,K.MID)
 	for j in 4:
 		var col: float=metrics[j]
@@ -92,7 +93,14 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 		avatar.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
 		if p.get("photo")!=null: K.pic(avatar,p.photo,0,0,face,face)
 		else: K.txt(avatar,nickname.left(1),0,0,face,face,20,K.INK,true,K.MID)
-		K.txt(profile,nickname,face+28,0,elo_x-face-146,step-6,20,K.WHITE,true)
+		# Both labels stay inside the same clickable profile; ELO and stats
+		# keep their own hit targets even when a nickname is ellipsized.
+		var role:=Role.recorded(p)
+		var caption:=Role.title(role,true) if role in Role.ROLES else "Роль не указана"
+		var mid:=(step-6)*0.5
+		var text_width:=elo_x-face-146
+		K.txt(profile,nickname,face+28,mid-28,text_width,29,20,K.WHITE,true)
+		K.txt(profile,caption,face+28,mid+1,text_width,24,16,Role.ink(role),true)
 		var elo:=int(p.get("elo",-1))
 		var e:=K.hit(panel,"Уровень %d · %d ELO\nОткрыть FACEIT"%[int(p.get("level",0)),elo] if elo>=100 else "Нет рейтинга FACEIT",elo_x-76,y+4,152,step-8,send.bind("FACEIT",payload))
 		e.name="HLTVFaceitRank_"+str(p.id)

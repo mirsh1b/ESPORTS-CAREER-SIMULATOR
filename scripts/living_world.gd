@@ -19,6 +19,7 @@ const Attributes = preload("res://scripts/player_attributes.gd")
 const Form = preload("res://scripts/player_form.gd")
 const ControllerRules = preload("res://scripts/match_controller_rules.gd")
 const Market = preload("res://scripts/club_market.gd")
+const UI_ALL_TIERS := "*" # HLTV rankings can inspect a club from any tier.
 const ClubRoles = preload("res://scripts/club_role_plan.gd")
 const Academy = preload("res://scripts/club_academy.gd")
 const SkinFinance = preload("res://scripts/skin_market.gd")
@@ -220,11 +221,12 @@ static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dict
 	club["star"]=str(names[0]) if not names.is_empty() else ""
 	club["rating"]=clampi(roundi(total/maxf(1.0,roster.size())),0,100)
 	if ui_lineup and not c.get("club_market",{}).is_empty():
-		# Retain only display identifiers, not full NPC histories and inventories.
+		# Keep the coach's assignment for this five, including substitutes.
+		# Do not retain full NPC histories or reuse the player's usual role.
 		# ELO and account availability are read from the live profile on rendering.
 		var preview: Array=[]
 		for p in roster:
-			preview.append({"id":p["id"],"name":p["name"],"_ui_roster_preview":true})
+			preview.append({"id":p["id"],"name":p["name"],"role":p.get("role",""),"_ui_roster_preview":true})
 		club["_ui_lineup"]=preview
 
 static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -> Array[Dictionary]:
@@ -234,8 +236,9 @@ static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -
 	# Recompute for every scene read; never persist medical or roster selections.
 	var market_context: Dictionary=Market.lineup_context(c) if (batch_rankings or not ui_tier.is_empty()) and not c.get("club_market",{}).is_empty() else {}
 	for division in divisions:
+		var preview:=ui_tier==UI_ALL_TIERS or (not ui_tier.is_empty() and str(division["tier"])==ui_tier)
 		for club in division["teams"]:
-			_scene_club(c,club,s,by_id,market_context,not ui_tier.is_empty() and str(division["tier"])==ui_tier)
+			_scene_club(c,club,s,by_id,market_context,preview)
 	return divisions
 
 # The match engine needs one team, not the entire league presentation.

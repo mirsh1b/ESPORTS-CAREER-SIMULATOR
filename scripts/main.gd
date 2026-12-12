@@ -222,6 +222,12 @@ var clock_speed_buttons: Array[Button] = []
 var clock_sleep_buttons: Array[Button] = []
 var morning_speed_buttons: Array[Button] = []
 var clock_accumulator := 0.0
+# Read-only display cursor for committed idle time. Never saved or fed into game logic.
+var _minute_shown := -1
+var _minute_committed := -1
+var _minute_start_us := 0
+var _minute_next_us := 0
+var _minute_spacing_us := 0
 const AUTOSAVE_INTERVAL_MS := 5 * 60 * 1000
 var next_autosave_ms := 0
 var close_requested := false
@@ -5800,6 +5806,12 @@ func _dm_clock_available() -> bool:
 
 func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, display_day: int = -1) -> void:
 	if not career.has("day"): return
+	# Ordinary repaints and save notifications must not flash the raw time
+	# during a minute transition. Pause always shows the actual calendar.
+	if display_day<1 and _idle_minutes_active():
+		display_day=floori(float(_minute_shown)/1440.0)+1
+		minute=posmod(_minute_shown,1440)
+		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
 	# A speed change or save notification must not jump the visual clock ahead.
 	if display_day<1 and activity_busy and activity_name=="END DAY / SLEEP" and morning_start_stamp>=0:
 		var shown := clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
@@ -5851,6 +5863,11 @@ func _refresh_time_controls() -> void:
 	var running := not dm_paused if dm_clock else (not room_paused if room_clock else clock_running)
 	var shown_speed := dm_speed if dm_clock else (room_speed if room_clock else clock_speed)
 	var night := minute >= Calendar.NIGHT or minute < Calendar.MORNING
+	if _minute_shown>=0 and not _idle_minutes_active():
+		_minute_shown=-1
+		if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
+			calendar_status_label.text=Calendar.display_stamp(career,ui_language)
+			_calendar_dashboard_time_rail(minute)
 	_refresh_global_time_status(minute,room_clock,night)
 	# Derive common state once; unchanged setters can invalidate layout or
 	# redraw controls even though the game state has not changed.
@@ -6207,6 +6224,8 @@ func _process(delta: float) -> void:
 		return
 	if closing_career or _close_save_failed:
 		return
+	if _minute_shown>=0:
+		_draw_idle_minute()
 	if _player_boundary_pending and not close_requested: return
 	if activity_busy and activity_name=="END DAY / SLEEP":
 		_animate_morning_clock(delta)
@@ -6275,10 +6294,63 @@ func _await_player_boundary() -> bool:
 	_player_boundary_pending = false
 	return is_inside_tree() and not closing_career and not close_requested and not _close_save_failed and not match_busy and not activity_busy and not planner_running
 
+# Only presentation consumes this cursor. The calendar is the sole time owner.
+# Segment callbacks never cause another transaction, save, timer or UI rebuild.
+func _idle_minutes_active() -> bool:
+	return _minute_shown>=0 and clock_running and not (match_busy or activity_busy or planner_running or close_requested or _player_boundary_pending or is_instance_valid(role_choice_window) or is_instance_valid(get_node_or_null("RestOptions")))
+
+func _begin_idle_minutes() -> void:
+	var now := Time.get_ticks_usec()
+	var start := _live_page_stamp()
+	if _minute_shown<0 or _minute_committed!=start:
+		_minute_shown=start
+		_minute_committed=start
+		_minute_next_us=now
+		_minute_spacing_us=0 if is_zero_approx(clock_speed) else roundi(1000000.0/CLOCK_MINUTES_PER_SECOND/clock_speed)
+	else:
+		# Use observed pacing, not a fictional CPU speed. Reserve headroom
+		# for a faster next transaction and for a late rendered frame.
+		_minute_spacing_us=clampi(roundi(float(now-_minute_start_us)*0.27),0,480000)
+	_minute_start_us=now
+
+func _idle_segment_committed(stamp: int) -> void:
+	if not _idle_minutes_active(): return
+	# A late UI tick is NOT a long calendar transaction. Detect forced
+	# jumps from actual consecutive commits, never from the display cursor.
+	var advanced := stamp-_minute_committed
+	_minute_committed=stamp
+	if advanced<0 or advanced>3:
+		_minute_shown=stamp
+		_minute_next_us=0
+	elif stamp-_minute_shown>=3:
+		# A faster new step can arrive while a minute is still due. Drain
+		# that minute on the very next render, without blocking gameplay.
+		_minute_next_us=0
+
+func _draw_idle_minute() -> void:
+	if not _idle_minutes_active():
+		_minute_shown=-1
+		return
+	if _minute_shown>=_minute_committed: return
+	var now := Time.get_ticks_usec()
+	if now<_minute_next_us: return
+	var pending := _minute_committed-_minute_shown
+	_minute_next_us=now+(0 if pending>3 else _minute_spacing_us)
+	# If >2 whole transactions completed without enough visible frames,
+	# keep a bounded backlog. Never change or delay the real clock.
+	_minute_shown+=maxi(1,pending-5)
+	var day := floori(float(_minute_shown)/1440.0)+1
+	var minute := posmod(_minute_shown,1440)
+	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
+	if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
+		calendar_status_label.text=Calendar.display_date(day,ui_language)+"  "+Calendar.clock_text(minute)
+		_calendar_dashboard_time_rail(minute)
+
 func _run_clock_step(minutes: int,smooth: bool=false) -> void:
 	if clock_step_active or _player_boundary_pending or closing_career or career.is_empty(): return
 	clock_step_active=true
-	await _advance_clock(minutes,false,[],smooth)
+	_begin_idle_minutes()
+	await _advance_clock(minutes,false,[],smooth,true,Callable(self,"_idle_segment_committed"))
 	clock_step_active=false
 	_npc_party_tick()
 	# The pending-step caption must clear even if no further tick is scheduled.
@@ -7271,14 +7343,16 @@ func _refresh_calendar_dashboard(s: Dictionary, settled_date: bool = true) -> vo
 	if active_page!="CALENDAR" or not is_instance_valid(calendar_dashboard.get("root")): return
 	var root := calendar_dashboard.get("root") as Control
 	if not is_instance_valid(root) or root.is_queued_for_deletion(): return
+	var idle_display := settled_date and _idle_minutes_active()
+	var shown_minute := posmod(_minute_shown,1440) if idle_display else int(s["minute"])
 	if settled_date and is_instance_valid(calendar_status_label):
-		var stamp := Calendar.display_stamp(career,ui_language)
+		var stamp := Calendar.display_date(floori(float(_minute_shown)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if idle_display else Calendar.display_stamp(career,ui_language)
 		if calendar_status_label.text!=stamp: calendar_status_label.text=stamp
 	if is_instance_valid(calendar_progress_label):
 		var caption := _t(activity_name)+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 	_calendar_dashboard_value("energy",str(int(s["energy"])))
-	if settled_date: _calendar_dashboard_time_rail(int(s["minute"]))
+	if settled_date: _calendar_dashboard_time_rail(shown_minute)
 	if is_instance_valid(calendar_energy_bar) and calendar_energy_bar.value!=float(s["energy"]):
 		calendar_energy_bar.value=float(s["energy"])
 	var condition := Form.ensure(career)

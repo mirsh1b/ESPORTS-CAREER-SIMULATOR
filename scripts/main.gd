@@ -228,6 +228,12 @@ var _minute_committed := -1
 var _minute_start_us := 0
 var _minute_next_us := 0
 var _minute_spacing_us := 0
+var _minute_sample_stamp := -1
+var _minute_nominal_us := -1
+var _minute_sample_frame := 0
+var _minute_regular_us := 0
+var _minute_window_us := 0
+const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
 const AUTOSAVE_INTERVAL_MS := 5 * 60 * 1000
 var next_autosave_ms := 0
 var close_requested := false
@@ -6304,45 +6310,103 @@ func _idle_minutes_active() -> bool:
 	return _minute_shown>=0 and clock_running and not (match_busy or activity_busy or planner_running or close_requested or _player_boundary_pending or is_instance_valid(role_choice_window) or is_instance_valid(get_node_or_null("RestOptions")))
 
 func _begin_idle_minutes() -> void:
-	var now := Time.get_ticks_usec()
 	var start := _live_page_stamp()
-	if _minute_shown<0 or _minute_committed!=start:
+	var fresh := _minute_shown<0 or _minute_committed!=start
+	if fresh:
 		_minute_shown=start
 		_minute_committed=start
-		_minute_next_us=now
-		_minute_spacing_us=0 if is_zero_approx(clock_speed) else roundi(1000000.0/CLOCK_MINUTES_PER_SECOND/clock_speed)
+		_minute_next_us=0
+	var nominal := 0 if is_zero_approx(clock_speed) else roundi(1000000.0/CLOCK_MINUTES_PER_SECOND/clock_speed)
+	if not fresh and _minute_nominal_us==nominal: return
+	# A speed switch changes the pacing wait, not the cost of the same work.
+	# Retain the measured work and the minutes already earned on this run.
+	if fresh or _minute_nominal_us<0:
+		_minute_regular_us=0
+		_minute_window_us=0
+		_minute_spacing_us=nominal
 	else:
-		# Use observed pacing, not a fictional CPU speed. Reserve headroom
-		# for a faster next transaction and for a late rendered frame.
-		_minute_spacing_us=clampi(roundi(float(now-_minute_start_us)*0.27),0,480000)
-	_minute_start_us=now
+		if _minute_regular_us>0: _minute_regular_us=nominal+maxi(0,_minute_regular_us-_minute_nominal_us)
+		if _minute_window_us>0: _minute_window_us=nominal+maxi(0,_minute_window_us-_minute_nominal_us)
+		_minute_spacing_us=nominal+maxi(0,_minute_spacing_us-_minute_nominal_us)
+	var now := Time.get_ticks_usec()
+	_minute_nominal_us=nominal
+	_minute_sample_stamp=start
+	_minute_sample_frame=Engine.get_frames_drawn()
+	_minute_start_us=now-IDLE_DISPLAY_BATCH*nominal
+	_minute_next_us=mini(_minute_next_us,now+_minute_spacing_us)
 
 func _idle_segment_committed(stamp: int) -> void:
 	if not _idle_minutes_active(): return
-	# A late UI tick is NOT a long calendar transaction. Detect forced
-	# jumps from actual consecutive commits, never from the display cursor.
 	var advanced := stamp-_minute_committed
 	_minute_committed=stamp
-	if advanced<0 or advanced>3:
+	if advanced<0 or advanced>IDLE_DISPLAY_BATCH:
+		# A forced jump is not a sample of the manual clock's speed.
 		_minute_shown=stamp
 		_minute_next_us=0
-	elif stamp-_minute_shown>=3:
-		# A faster new step can arrive while a minute is still due. Drain
-		# that minute on the very next render, without blocking gameplay.
-		_minute_next_us=0
+		_minute_nominal_us=-1
+		return
+	# An event can split a transaction into 1+2 or 2+1. Make each confirmed
+	# minute available immediately, but measure only a whole batch.
+	var minutes := stamp-_minute_sample_stamp
+	if minutes<IDLE_DISPLAY_BATCH: return
+	var now := Time.get_ticks_usec()
+	var drawn := Engine.get_frames_drawn()
+	var frames := drawn-_minute_sample_frame
+	var cold := _minute_regular_us==0
+	var observed := maxi(1,roundi(float(now-_minute_start_us)/minutes))
+	_minute_start_us=now
+	_minute_sample_stamp=stamp
+	_minute_sample_frame=drawn
+	# Roster windows regularly take longer. Spread the *previously settled*
+	# minutes over that work instead of replaying the stall on the next step.
+	var position := posmod(stamp,DM.WINDOW)
+	var before_window := position+IDLE_DISPLAY_BATCH>=DM.WINDOW
+	var nominal := _minute_nominal_us
+	if position<minutes:
+		_minute_window_us=observed if _minute_window_us==0 else roundi(0.5*(_minute_window_us+observed))
+		if _minute_regular_us==0:
+			_minute_regular_us=nominal+roundi(0.4*maxi(0,observed-nominal))
+	elif _minute_regular_us==0:
+		_minute_regular_us=observed
+	else:
+		var sample := clampf(observed,0.5*_minute_regular_us,3.0*_minute_regular_us)
+		_minute_regular_us=roundi(lerpf(_minute_regular_us,sample,0.6))
+	_minute_spacing_us=_minute_regular_us
+	if before_window:
+		var estimate := _minute_window_us if _minute_window_us>0 else _minute_regular_us+2*maxi(0,_minute_regular_us-nominal)
+		_minute_spacing_us=clampi(estimate,_minute_regular_us,3*_minute_regular_us)
+	# If frames themselves are scarce, spend each one on a visible minute.
+	# On the first sample, frames do not include the wait before this step.
+	if not before_window and frames<=minutes and (not cold or nominal==0):
+		_minute_spacing_us=0
+	_minute_spacing_us=mini(_minute_spacing_us,1000000)
+	var pending := stamp-_minute_shown
+	if pending>=IDLE_DISPLAY_BATCH:
+		_minute_next_us=mini(_minute_next_us,now+roundi(0.25*_minute_spacing_us))
+	elif before_window and pending>0:
+		# An event already revealed part of this batch. Centre the remainder
+		# inside the expected wait rather than exhausting it on the first frame.
+		var remaining := roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/(pending+1))
+		_minute_next_us=now+mini(remaining,1000000)
 
 func _draw_idle_minute() -> void:
 	if not _idle_minutes_active():
 		_minute_shown=-1
 		return
-	if _minute_shown>=_minute_committed: return
-	var now := Time.get_ticks_usec()
-	if now<_minute_next_us: return
 	var pending := _minute_committed-_minute_shown
-	_minute_next_us=now+(0 if pending>3 else _minute_spacing_us)
-	# If >2 whole transactions completed without enough visible frames,
-	# keep a bounded backlog. Never change or delay the real clock.
-	_minute_shown+=maxi(1,pending-5)
+	if pending<=0: return
+	var now := Time.get_ticks_usec()
+	if pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
+	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
+	# it must not produce a burst of overdue numbers on successive frames.
+	var late := now-_minute_next_us
+	var carry := late if late>0 and late<0.5*_minute_spacing_us else 0
+	var spacing := _minute_spacing_us if pending<=IDLE_DISPLAY_BATCH else roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/pending)
+	_minute_next_us=now+spacing-carry
+	# Never block the simulation. Coalesce only when the screen cannot keep
+	# up; at most one batch may remain behind the confirmed calendar.
+	_minute_shown+=maxi(1,pending-IDLE_DISPLAY_BATCH)
+
 	var day := floori(float(_minute_shown)/1440.0)+1
 	var minute := posmod(_minute_shown,1440)
 	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)

@@ -88,6 +88,7 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 			home_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
 			home_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(home_tag)
 			TeamBackdrops.button(home_link,home_tag)
+			Art.club_button(home_link,home_tag)
 			next_match.add_child(home_link)
 			next_match.add_child(ui._label("VS",11,Design.MUTED,true))
 			var opponent_tag:=str(fixture["opponent"])
@@ -95,6 +96,7 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 			opponent_link.disabled=home_link.disabled
 			opponent_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(opponent_tag)
 			TeamBackdrops.button(opponent_link,opponent_tag)
+			Art.club_button(opponent_link,opponent_tag)
 			next_match.add_child(opponent_link)
 			break
 	_line(ui, overview, "В кубках T3–T1 играет основной состав клуба. Для участия в Open Circuit Cup собери любительскую команду.", ui.MUTED)
@@ -335,6 +337,7 @@ static func _professional(ui,events_col: Control,e: Dictionary) -> void:
 				team_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
 				team_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(opponent_tag)
 				TeamBackdrops.button(team_link,opponent_tag)
+				Art.club_button(team_link,opponent_tag)
 				fixture_row.add_child(team_link)
 			fixture_row.add_child(ui._label("· BO1",12,ui.MUTED,true))
 	_line(ui, card, "Финал   /   %s   ·   BO3" % Dates.date_text(int(e["start"])+3), ui.MUTED)

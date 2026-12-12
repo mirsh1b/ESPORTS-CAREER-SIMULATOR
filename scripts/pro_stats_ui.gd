@@ -215,6 +215,8 @@ static func _option(ui,parent: Control,body: VBoxContainer,opts: Dictionary,key:
 	for title in labels:
 		option.add_item(str(title))
 		option.get_popup().set_item_tooltip(option.item_count-1,str(title))
+		if key == "team" and option.item_count <= values.size():
+			Art.club_option(option,option.item_count-1,str(values[option.item_count-1]))
 	group.add_child(option)
 	var selected := values.find(opts.get(key))
 	option.select(maxi(0,selected))

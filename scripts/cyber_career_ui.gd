@@ -526,7 +526,12 @@ static func _negotiation_dialog(ui,offer: Dictionary) -> void:
 	content.add_theme_constant_override("separation",10)
 	dialog.add_child(content)
 	var active := Agents.active(ui.career)
-	_dialog_note(ui,content,"Осталось раундов: %d. При отказе условия сохраняются." % (3-int(offer.get("rounds",0))),true)
+	var rounds := HBoxContainer.new()
+	rounds.add_theme_constant_override("separation",8)
+	content.add_child(rounds)
+	if not Art.ClubMarks.resolve(str(offer["tag"])).is_empty():
+		rounds.add_child(Art.view(Art.logo(str(offer["tag"])),Vector2(24,24)))
+	_dialog_note(ui,rounds,"Осталось раундов: %d. При отказе условия сохраняются." % (3-int(offer.get("rounds",0))),true)
 	_dialog_note(ui,content,"Переговоры самостоятельно" if active.is_empty() else "Агент: %s · комиссия %d%%" % [active["name"],active["fee"]])
 	var daily := _number_row(ui,content,"Зарплата / день, $",int(offer["daily"]),int(limits["daily_min"]),int(limits["daily_max"]))
 	var bonus := _number_row(ui,content,"Бонус за выигранную карту, $",int(offer.get("win_bonus",0)),0,int(limits["bonus_max"]))

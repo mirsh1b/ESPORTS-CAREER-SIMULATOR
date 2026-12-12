@@ -421,6 +421,7 @@ static func events(ui,parent: Control,tag: String,archive: bool,preview: bool=fa
 		upcoming.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		upcoming.add_theme_color_override("font_color",D.CYAN)
 		D.action(upcoming,false,D.CYAN)
+		Art.club_button(upcoming,str(fixture["opponent"]))
 		parent.add_child(upcoming)
 		count+=1
 		if preview: return

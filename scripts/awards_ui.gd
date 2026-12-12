@@ -1,5 +1,7 @@
 extends RefCounted
 
+const ClubArt = preload("res://scripts/visual_assets.gd")
+
 const ClubNames = preload("res://scripts/game_data.gd")
 
 const Awards = preload("res://scripts/annual_awards.gd")
@@ -144,7 +146,17 @@ static func build(ui) -> void:
 		var youth: Dictionary = archive["young"]
 		if not youth.is_empty():
 			_row(ui, annual, str(youth["id"]), str(youth["name"]), "%s  ·  %d %s" % [ui._t("BEST YOUNG PLAYER"), youth["age"], ui._t("AGE")], true)
-		_line(ui, annual, "%s  ·  %s" % [ui._t("TEAM OF THE YEAR"), ClubNames.club_display_name(str(archive["team"]))], ui.ACCENT)
+		var tag := str(archive["team"])
+		var honor := HBoxContainer.new()
+		honor.add_theme_constant_override("separation",8)
+		annual.add_child(honor)
+		if not ClubArt.ClubMarks.resolve(tag).is_empty():
+			honor.add_child(ClubArt.view(ClubArt.logo(tag),Vector2(28,28)))
+		var caption: Label = ui._label("%s  ·  %s" % [ui._t("TEAM OF THE YEAR"),ClubNames.club_display_name(tag)],13,ui.ACCENT,false)
+		caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		honor.add_child(caption)
 	var medals := Design.accent_card(ui,rail,"TOURNAMENT MVP","MOST RECENT 20",Design.CYAN)
 	var events := Awards.events(c, year)
 	if events.is_empty():

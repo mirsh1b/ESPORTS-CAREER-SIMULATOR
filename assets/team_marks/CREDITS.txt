@@ -1,0 +1,110 @@
+CLUB IDENTIFICATION  /  LOGO SOURCES
+
+These marks identify the teams named in the game. There is no affiliation, sponsorship or endorsement.
+All trademark rights remain with their respective owners. Copyright information and licenses below are as listed by Wikimedia Commons.
+Original source files are unaltered in the repository. The UI scales logos proportionally and places some on a neutral contrast plate.
+The MOUZ icon displays only the emblem from the left-hand side of the full wordmark.
+Public domain where indicated refers to copyright in the artwork, not to the underlying trademark.
+Individual Creative Commons notices apply to those images, not to the game code.
+
+9INE  [LBC]  /  9ine.png
+  9INE Logo.png  —  9INE
+  https://commons.wikimedia.org/wiki/File:9INE_Logo.png
+  CC BY-SA 4.0  /  https://creativecommons.org/licenses/by-sa/4.0
+  SHA-1: 4086531a6d133d660ba7df5b342278b7094b06ce
+
+Alliance  [VRS042]  /  alliance.png
+  Alliance esports logo.png  —  Alliance (esports)
+  https://commons.wikimedia.org/wiki/File:Alliance_esports_logo.png
+  Public domain
+  SHA-1: a871f936abaf23d1df20b41d364e268808b67027
+
+Astralis  [VRS015]  /  astralis.svg
+  Astralis logo.svg  —  Astralis
+  https://commons.wikimedia.org/wiki/File:Astralis_logo.svg
+  Public domain
+  SHA-1: 6a4279a07050cfb49994fde31bc507241791c71a
+
+BetBoom  [VRS026]  /  betboom.png
+  BetBoom Team.png  —  BetBoom Team, Liquipedia
+  https://commons.wikimedia.org/wiki/File:BetBoom_Team.png
+  Public domain
+  SHA-1: 06b362a1039952333131e6a2122471b4f2c2656e
+
+BIG  [NTH]  /  big.jpg
+  Big clan logo.jpg  —  BIG CLAN
+  https://commons.wikimedia.org/wiki/File:Big_clan_logo.jpg
+  CC BY 3.0  /  https://creativecommons.org/licenses/by/3.0
+  SHA-1: ece7d2290eb6fa6af5819af5be3a50cd6b406f0e
+
+EYEBALLERS  [VRS031]  /  eyeballers.png
+  Esports Team EYEBALLERS Logo.png  —  DaMan SE
+  https://commons.wikimedia.org/wiki/File:Esports_Team_EYEBALLERS_Logo.png
+  Public domain
+  SHA-1: e726deaa4094e06daa08afd20298d43d751a9567
+
+FaZe  [VRS007]  /  faze.svg
+  Faze Clan.svg  —  Faze Clan
+  https://commons.wikimedia.org/wiki/File:Faze_Clan.svg
+  Public domain
+  SHA-1: 14af05ce0dcd6186de1d5b6fb738b9302bdbd3d7
+
+FlyQuest  [VRS032]  /  flyquest.png
+  FlyQuest logo.png  —  FlyQuest
+  https://commons.wikimedia.org/wiki/File:FlyQuest_logo.png
+  Public domain
+  SHA-1: 106de1483365a539b4f37e583525c3a7ee024c7b
+
+Gentle Mates  [VRS027]  /  gentle-mates.jpg
+  Gentle Mates.jpg  —  Squeezie
+  https://commons.wikimedia.org/wiki/File:Gentle_Mates.jpg
+  CC BY-SA 4.0  /  https://creativecommons.org/licenses/by-sa/4.0
+  SHA-1: 077626062eb0b11ba868dc9b6466722ea124cfa4
+
+HEROIC  [VNT]  /  heroic.png
+  Heroic 2023 logo.png  —  Heroic Esports
+  https://commons.wikimedia.org/wiki/File:Heroic_2023_logo.png
+  Public domain
+  SHA-1: b33381cab34d1f8e04c21467d23b7d4f970ecd51
+
+Imperial  [VRS025]  /  imperial.png
+  Imperial Esports.png  —  Imperial Esports
+  https://commons.wikimedia.org/wiki/File:Imperial_Esports.png
+  Public domain
+  SHA-1: c418c8d39d4fb442424c8d2b84929564b1302439
+
+MOUZ  [VRS006]  /  mouz.png
+  MOUZlogo2021.png  —  mousesports
+  https://commons.wikimedia.org/wiki/File:MOUZlogo2021.png
+  Public domain
+  SHA-1: 4ab7fb06bc7f1bf2c8e23533533c6bd71e0464d4
+
+Natus Vincere  [VRS005]  /  natus-vincere.svg
+  NAVI-Logo.svg  —  Natus Vincere
+  https://commons.wikimedia.org/wiki/File:NAVI-Logo.svg
+  Public domain
+  SHA-1: 710b25f878a734a8f017b5a423949d63a6cab5cf
+
+NRG  [VRS023]  /  nrg.svg
+  NRG Esports logo.svg  —  NRG Esports
+  https://commons.wikimedia.org/wiki/File:NRG_Esports_logo.svg
+  Public domain
+  SHA-1: 5a8da733af02095ffce60dd6ec1f5163929f66d3
+
+paiN  [CDF]  /  pain.svg
+  PaiN Gaming logo.svg  —  paiN Gaming
+  https://commons.wikimedia.org/wiki/File:PaiN_Gaming_logo.svg
+  Public domain
+  SHA-1: f6d0659c374354738fed7871b98e7b2b6701d120
+
+SAW  [VRS022]  /  saw.png
+  SAW 2021.png  —  Esports Warrior
+  https://commons.wikimedia.org/wiki/File:SAW_2021.png
+  CC BY-SA 4.0  /  https://creativecommons.org/licenses/by-sa/4.0
+  SHA-1: babaa458462979092f6c911b7517255bcb73c0b5
+
+Spirit  [NVP]  /  spirit.svg
+  Team Spirit new em.svg  —  Team Spirit
+  https://commons.wikimedia.org/wiki/File:Team_Spirit_new_em.svg
+  CC BY-SA 4.0  /  https://creativecommons.org/licenses/by-sa/4.0
+  SHA-1: b6c0cba6e3c11e8d98b12bbce2d86f18b7f08cf4

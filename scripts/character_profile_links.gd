@@ -258,6 +258,7 @@ static func pro_card(ui, parent: Control, p: Dictionary, current_team: String, r
 	choice.add_item(loc(ui,"All recorded teams","Все команды"))
 	for tag in tags.slice(1):
 		choice.add_item(ClubNames.club_display_name(tag) + (loc(ui," · current"," · текущая") if tag == current_team else ""))
+		Assets.club_option(choice,choice.item_count-1,str(tag))
 	choice.disabled = tags.size() == 1
 	filter_row.add_child(choice)
 	var metrics := VBoxContainer.new()

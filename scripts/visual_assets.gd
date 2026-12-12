@@ -1,5 +1,6 @@
 extends RefCounted
 
+const ClubMarks = preload("res://scripts/club_marks.gd")
 const Portraits = preload("res://scripts/player_portraits.gd")
 const CharacterArt = preload("res://scripts/npc_character_art.gd")
 const Special = preload("res://scripts/special_npc.gd")
@@ -233,11 +234,31 @@ static func faceit_banner() -> Texture2D:
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="144" viewBox="0 0 320 144"><rect width="320" height="144" fill="#151416"/><path d="M0 144L126 0H160L30 144ZM182 144L306 0H320V34L225 144Z" fill="#fc5a19" opacity=".12"/><path d="M65 0L12 61L45 144M275 0L310 83L266 144" stroke="#7b351c" fill="none" stroke-width="2"/><path d="M160 9L219 40L219 104L160 135L101 104L101 40Z" fill="#0c0c0e" stroke="#a43c12" stroke-width="5"/><path d="M160 24L204 48V96L160 120L116 96V48Z" fill="#1f1b1b" stroke="#ff641d" stroke-width="2"/><path d="M131 55L187 39L174 104L161 76Z" fill="#ff641d"/></svg>'
 	return _texture("faceit_banner_v2",svg)
 
+# Keep the team's label, index, keyboard navigation and All option intact.
+static func club_option(choice: OptionButton, index: int, tag: String) -> void:
+	if ClubMarks.resolve(tag).is_empty(): return
+	choice.add_theme_constant_override("icon_max_width",20)
+	choice.set_item_icon(index,logo(tag))
+	choice.get_popup().set_item_icon_max_width(index,20)
+
+static func club_button(button: Button, tag: String, extent: int = 22) -> void:
+	if button.icon != null or ClubMarks.resolve(tag).is_empty(): return
+	button.icon = logo(tag)
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width",extent)
+	button.add_theme_constant_override("h_separation",6)
+
 static func logo(tag: String) -> Texture2D:
+	var canonical := ClubMarks.resolve(tag)
+	if not canonical.is_empty(): tag = canonical
 	var key := "logo:" + tag
 	var cached := _texture_cache.lookup(key)
 	if cached != null:
 		return cached
+	var supplied := ClubMarks.texture(tag)
+	if supplied != null:
+		return _texture_cache.store(key,supplied)
+	# Keep authored shields and deterministic fallback for all other clubs.
 	var rng := _rng(tag)
 	var color: String = TEAM_COLORS.get(tag, COLORS[rng.randi_range(0, COLORS.size() - 1)])
 	var shapes := {

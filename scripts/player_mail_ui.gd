@@ -1,5 +1,7 @@
 extends RefCounted
 
+const ClubArt = preload("res://scripts/visual_assets.gd")
+
 const UISizes = preload("res://scripts/interface_ui.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const Mail = preload("res://scripts/player_mail.gd")
@@ -68,6 +70,14 @@ static func letter_category(m: Dictionary) -> String:
 
 static func letter_tint(category: String) -> Color:
 	return Color(str({"contract":"#ffbd68","network":"#55d8dc","medical":"#dba3f5","security":"#ff858b","reward":"#70e1a3","message":"#85b9ff","unread":"#b3a0ff","archive":"#a8b4c6","career":"#91a7ff","finance":"#e4d27e"}.get(category,"#86b7fa")))
+
+# Only contract offers and trial invitations carry a sending club ID.
+# INTRO/MIX tags are people, so their original category icons must remain.
+static func _sender_icon(message: Dictionary, category: String) -> Texture2D:
+	if category == "contract":
+		var tag := str(message.get("tag",""))
+		if not ClubArt.ClubMarks.resolve(tag).is_empty(): return ClubArt.logo(tag)
+	return letter_icon(category)
 
 static func letter_icon(category: String) -> Texture2D:
 	if _letter_icons.has(category): return _letter_icons[category]
@@ -565,7 +575,7 @@ static func letter_row(ui,rows: Control,m: Dictionary,selected: Dictionary,busy:
 	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation",9)
 	margin.add_child(row)
-	var icon := icon_view(letter_icon(category),Vector2(37,37))
+	var icon := icon_view(_sender_icon(m,category),Vector2(37,37))
 	icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	row.add_child(icon)
 	var words := VBoxContainer.new()
@@ -629,7 +639,7 @@ static func letter_view(ui,box: VBoxContainer,selected: Dictionary) -> void:
 	title_row.add_theme_constant_override("separation",10)
 	detail.add_child(title_row)
 	var badge := TextureRect.new()
-	badge.texture=letter_icon(letter_category(selected))
+	badge.texture=_sender_icon(selected,category)
 	badge.custom_minimum_size=Vector2(40,40)
 	badge.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	badge.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED

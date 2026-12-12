@@ -735,7 +735,7 @@ static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = n
 	Matchroom.map_panel(ui,middle,str(lobby.get("map","MIRAGE")),lobby.get("map_votes",{}))
 	Matchroom.label(middle,"EU CENTRAL  ·  ELO %+d / %+d"%[int(lobby.get("gain",0)),int(lobby.get("loss",0))],12,Matchroom.MUTED)
 	if not live:
-		Matchroom.action(middle,"СМОТРЕТЬ РАУНДЫ",Callable(ui,"_select_page_section").bind("EVENTS"))
+		Matchroom.action(middle,"СЧЁТ И РАУНДЫ",Callable(ui,"_select_page_section").bind("BOARD"))
 		Matchroom.action(middle,"В МАТЧМЕЙКИНГ",Callable(ui,"_close_room"),true)
 		Matchroom.action(middle,"ЖАЛОБА НА ИГРОКА",Callable(ui,"_select_page_section").bind("SOCIAL"))
 	elif not ui.role_selecting:

@@ -183,7 +183,7 @@ func _run() -> void:
 		var fixed := game.get("fixed_page_bar") as Control
 		assert(fixed.is_visible_in_tree() and not scroll.is_ancestor_of(fixed))
 		assert(scroll.size.y>180.0,"Pinned controls collapsed content at "+str(resolution))
-		for name in ["RoomTimeSpeed","RoomPause","RoomSimulateRemaining","PageSection_EVENTS"]:
+		for name in ["RoomTimeSpeed","RoomPause","RoomSimulateRemaining","PageSection_BOARD"]:
 			var action := fixed.find_child(name,true,false) as Control
 			assert(action!=null and action.is_visible_in_tree())
 			assert(action.get_global_rect().end.y<=scroll.get_global_rect().position.y+1.0,"Action not pinned: "+name)
@@ -206,15 +206,18 @@ func _run() -> void:
 			var compact_hint := game.find_child("RoomPositionHint",true,false) as Label
 			assert(compact_hint!=null and not compact_hint.visible,"Compact matchroom must not reserve a separate line for the round-side hint")
 		assert(bottom<=scroll.get_global_rect().end.y+2.0,"Scoreboard extends below visible viewport at "+str(resolution))
-		var events := fixed.find_child("PageSection_EVENTS",true,false) as Button
-		events.pressed.emit()
+		assert(fixed.find_child("PageSection_EVENTS",true,false)==null)
+		var timeline := game.get("room_timeline") as GridContainer
+		var journal := game.get("room_journal") as TextEdit
+		assert(timeline.is_visible_in_tree() and timeline.get_global_rect().end.y<=board.get_global_rect().position.y)
+		assert(not journal.is_visible_in_tree())
+		(timeline.get_child(0) as BaseButton).pressed.emit()
 		await process_frame
-		assert(not board.is_visible_in_tree())
-		assert((game.get("room_journal") as TextEdit).is_visible_in_tree())
-		assert((game.get("room_journal") as TextEdit).text.contains("R01"))
-		(fixed.find_child("PageSection_BOARD",true,false) as Button).pressed.emit()
+		assert(board.is_visible_in_tree() and journal.is_visible_in_tree())
+		assert(journal.text.contains("R01"))
+		(body.find_child("RoundEventClose",true,false) as Button).pressed.emit()
 		await process_frame
-		assert(board.is_visible_in_tree())
+		assert(board.is_visible_in_tree() and not journal.is_visible_in_tree())
 		if DisplayServer.get_name()!="headless":
 			DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test-output"))
 			await RenderingServer.frame_post_draw

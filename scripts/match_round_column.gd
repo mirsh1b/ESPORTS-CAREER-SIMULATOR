@@ -2,8 +2,8 @@ extends BaseButton
 
 const Result = preload("res://scripts/match_round_outcome.gd")
 const NUMBER = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
-const AXIS := 26
-const ROW := 36
+const AXIS := 20
+const ROW := 26
 const HEIGHT := AXIS + ROW * 2
 const ORANGE := Color("#ff792d")
 const SEAM := Color("#494949")
@@ -83,5 +83,5 @@ func _draw() -> void:
 		return
 	var team := int(result.team)
 	var center := Vector2(w*0.5,AXIS+ROW*(team+0.5 if team>=0 else 1.0))
-	if team<0: draw_circle(center,14,bg)
-	Result.draw(self,result.reason,center,27,result.tint,bg)
+	if team<0: draw_circle(center,12,bg)
+	Result.draw(self,result.reason,center,24,result.tint,bg)

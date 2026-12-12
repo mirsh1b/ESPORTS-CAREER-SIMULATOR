@@ -1280,6 +1280,7 @@ func _section_content(id: String) -> VBoxContainer:
 	return section
 
 func _select_page_section(id: String, reset_scroll: bool = true) -> void:
+	if section_key=="MATCH" and id=="EVENTS": id="BOARD"
 	if not page_sections.has(id):
 		return
 	if section_key=="CALENDAR" and planner_running and id!="PLAN":
@@ -3633,12 +3634,16 @@ func _build_round_timeline(parent: Control) -> void:
 	var history := RoundTimeline.new()
 	room_timeline = history
 	var box := _match_panel(parent)
-	box.add_theme_constant_override("separation",2)
+	box.add_theme_constant_override("separation",0)
 	var margin := box.get_parent() as MarginContainer
-	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,6)
+	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,2)
 	history.mount(self,box,MatchFormat.version_of(room_result))
-	history.round_opened.connect(_select_page_section.bind("EVENTS"))
-	room_timeline_round = -1
+	var drawer := VBoxContainer.new()
+	drawer.name = "RoundEventDrawer"
+	drawer.hide()
+	parent.add_child(drawer)
+	room_journal = history.attach_journal(_match_panel(drawer),drawer)
+	_refresh_round_timeline()
 
 
 func _refresh_round_timeline() -> void:
@@ -3648,13 +3653,6 @@ func _refresh_round_timeline() -> void:
 	history.refresh(room_result,room_round,_playing_room(),room_stage)
 	room_timeline_round = room_round
 	room_journal_round = room_round
-
-
-func _build_round_journal(parent: Control = null) -> void:
-	var box := _match_panel(page_container if parent==null else parent)
-	var history := room_timeline as RoundTimeline
-	room_journal = history.attach_journal(box)
-	_refresh_round_timeline()
 
 
 # Presentation only: canonical scoreboard/purchases/event indices stay unchanged.
@@ -4234,7 +4232,7 @@ func _finish_match(result: Dictionary) -> void:
 	Calendar.record(career, "FACEIT", calendar_start_stamp, "%s  %d:%d" % [result["map"], result["our_score"], result["enemy_score"]])
 	room_result = result
 	# Let readers see the deciding round or the end of the chat transcript.
-	if section_preferences.get("MATCH") not in ["CHAT","EVENTS"]:
+	if section_preferences.get("MATCH") not in ["CHAT","BOARD","EVENTS"]:
 		section_preferences["MATCH"]="OVERVIEW"
 	pending_lobby = {}
 	room_round = result["rounds"].size()
@@ -4295,7 +4293,8 @@ func _build_match_room() -> void:
 	var top := Matchroom.header(self,fixed_page_bar,[lobby.get("ours",[]),lobby.get("theirs",[])],0,0,"МАТЧ НАЙДЕН")
 	room_score_label=top["score"]
 	room_phase_label=top["phase"]
-	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["EVENTS","Раунды","Rounds"],["CHAT","Чат","Chat"]]
+	if section_preferences.get("MATCH")=="EVENTS": section_preferences["MATCH"]="BOARD"
+	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["CHAT","Чат","Chat"]]
 	if not match_busy:
 		options.append(["STATS","Статистика","Advanced stats"])
 		options.append(["ANALYSIS","Разбор матча","Match review"])
@@ -4324,13 +4323,13 @@ func _build_match_room() -> void:
 	if match_busy:
 		_build_match_controls(fixed_page_bar)
 	var board := _section_content("BOARD")
+	_build_round_timeline(board)
 	room_position_label = _label("",13,FACEIT_ORANGE,true)
 	room_position_label.name = "RoomPositionHint"
 	room_position_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	room_position_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	board.add_child(room_position_label)
 	_build_live_board(board)
-	_build_round_timeline(board)
 	_add_match_friend_notice(board)
 	room_note_label = _label("",11,MUTED,false)
 	room_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -4356,8 +4355,6 @@ func _build_match_room() -> void:
 		chemistry_summary.name="MatchTeamChemistry"
 		chemistry_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		overview.add_child(chemistry_summary)
-	var events := _section_content("EVENTS")
-	_build_round_journal(events)
 	if not match_busy:
 		var stats := _section_content("STATS")
 		StatsUI.build_scoreboard(self,stats,room_result)

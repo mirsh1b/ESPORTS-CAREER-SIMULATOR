@@ -3180,9 +3180,16 @@ func _confirm_roles() -> void:
 		room_stage = "LIVE"
 		_update_room_score()
 		await _wait_room(ROUND_SECONDS)
+		var incidents_before: int = room_result.get("incidents",[]).size()
 		room_simulator.play_round(room_tactic, room_buy)
 		if not room_simulator.incident_pending.is_empty():
 			await _resolve_live_incident()
+		# Both automatic NPC replies and manual replies affect the relationship once.
+		var resolved: Array = room_result.get("incidents",[])
+		for idx in range(incidents_before,resolved.size()):
+			var settled: Dictionary = resolved[idx]
+			var challenge := _apply_incident_social(settled,str(settled["action"]))
+			if not challenge.is_empty(): settled["duel_challenge"]=challenge
 		await _advance_clock(MatchFormat.ROUND_MINUTES if format_version >= MatchFormat.CURRENT else 2, true)
 		room_round = room_result["rounds"].size()
 		_update_room_score()
@@ -3202,12 +3209,6 @@ func _resolve_live_incident() -> void:
 		await get_tree().process_frame
 	if room_simulator!=null and not incident_answer.is_empty():
 		room_simulator.resolve_incident(incident_event,incident_answer)
-		var resolved: Array=room_simulator.result.get("incidents",[])
-		if not resolved.is_empty():
-			var settled: Dictionary=resolved.back()
-			if int(settled.get("round",-1))==int(incident_event.get("round",-2)):
-				var challenge := _apply_incident_social(incident_event,str(settled.get("action",incident_answer)))
-				if not challenge.is_empty(): settled["duel_challenge"]=challenge
 	incident_event = {}
 
 func _apply_incident_social(event: Dictionary,action: String) -> Dictionary:
@@ -3219,12 +3220,13 @@ func _apply_incident_social(event: Dictionary,action: String) -> Dictionary:
 	var effect := MatchIncidents.effect(action)
 	SocialDialogue.adjust(social,other,int(effect["trust"]),0,int(effect["tension"]))
 	var challenge: Dictionary={}
-	if action=="DUEL":
+	# Only the player can issue a challenge on their own behalf.
+	if action=="DUEL" and target=="you":
 		var day := int(career.get("day",1))
 		var chance := clampf(0.25+MatchIncidents.toxicity(other)*0.45,0.25,0.70)
 		var roll := float(posmod(("%s/%d/%d"%[other,day,int(event["round"])]).hash(),10000))/10000.0
 		challenge=FaceitRules.conflict_duel(career,other,int(event["round"]),roll<chance)
-		challenge["name"]=str(event.get("speaker_name",other)) if target=="you" else str(event.get("target_name",other))
+		challenge["name"]=str(event.get("speaker_name",other))
 	var journal: Array = career.get("match_conflict_history",[])
 	journal.append({"day":int(career.get("day",1)),"npc":other,"action":action,"round":int(event["round"])})
 	while journal.size()>80: journal.pop_front()

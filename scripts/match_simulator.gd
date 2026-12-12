@@ -1069,11 +1069,14 @@ func _check_incident() -> void:
 	if found.is_empty(): return
 	var speaker := str(found["speaker"])
 	var target := str(found["target"])
+	if speaker.is_empty() or target.is_empty() or speaker==target: return
 	var frozen: Dictionary=result.get("lobby",{})
 	var new_policy:=bool(frozen.get("ranked_grief_v1",false)) or not str(frozen.get("pro_tier","")).is_empty()
 	if new_policy and target!="you" and bool(players[int(found["target_index"])].get("grief_protected",false)):
 		found["grief_forbidden"]=true
-	if interactive_incidents and (speaker=="you" or target=="you"):
+	# Only the addressee chooses a response. An NPC answers the player
+	# through the same deterministic rules as any other teammate.
+	if interactive_incidents and target=="you":
 		incident_pending = found
 		return
 	resolve_incident(found,Incidents.automatic(found,incident_seed))

@@ -3,11 +3,20 @@ extends RefCounted
 const K = preload("res://scripts/hltv_teams/kit.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Role = preload("res://scripts/role_choice.gd")
-const DATA := [["K/D","kd","Убийства / смерти"],["ADR","adr","Средний урон за раунд"],["AVG","avg_kills","Среднее число убийств за карту"],["RTG","rating","Рейтинг на официальных картах"]]
+const Calendar = preload("res://scripts/career_calendar.gd")
+const MATCH_HELP := "Матчи за клуб с последнего перехода или возвращения.\nУчитываются только выходы игрока на официальные карты.\nСерия BO3 — один матч. Замены партнёров не обнуляют счётчик.\n«—» означает, что дата перехода или архив неполны."
+const DATA := [
+	["Матчи за клуб","club_matches",MATCH_HELP],
+	["K/D","kd","Убийства / смерти"],
+	["ADR","adr","Средний урон за раунд"],
+	["AVG","avg_kills","Среднее число убийств за карту"],
+	["RTG","rating","Рейтинг на официальных картах"],
+]
 const BANNER:=195.0
 
 static func metric(p: Dictionary,k: String) -> String:
 	if p.get(k)==null: return "—"
+	if k=="club_matches": return str(int(p[k]))
 	if k in ["adr","avg_kills"]: return "%.0f"%float(p[k])
 	return "%.2f"%float(p[k])
 
@@ -63,22 +72,23 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 	var step:=floorf((h-grid_y-11)/5)
 	var members: Array=club.lineup
 	K.txt(panel,"Основной состав",32,top,396,59,25,K.WHITE,true)
-	K.txt(panel,"Официальные карты",w-326,top,259,59,17,K.MUTED,false,K.END)
-	var info:=K.hit(panel,"K/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+9,43,43,send.bind("PRO_STATS",{}))
+	K.txt(panel,"Матчи с перехода · Карты за карьеру",w-493,top,426,59,17,K.MUTED,false,K.END)
+	var info:=K.hit(panel,MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+9,43,43,send.bind("PRO_STATS",{}))
 	K.icon(info,"info",11,11,21,K.MUTED)
-	var elo_x:=w*0.431
-	var metrics: Array=[w*0.595,w*0.705,w*0.816,w*0.926]
+	var elo_x:=w*0.369
+	var metrics: Array=[w*0.528,w*0.654,w*0.745,w*0.836,w*0.926]
 	if members.is_empty():
 		K.txt(panel,"Нет данных о составе",24,grid_y,w-48,116,22,K.MUTED,true,K.MID)
 		return
 	K.txt(panel,"Игрок и роль",33,top+55,218,43,16,K.MUTED,true)
 	K.txt(panel,"FACEIT ELO",elo_x-82,top+55,164,43,16,K.MUTED,true,K.MID)
-	for j in 4:
+	for j in DATA.size():
 		var col: float=metrics[j]
-		var tip:=K.block(panel,col-42,top+55,84,43,K.CLEAR)
+		var width:=136 if j==0 else 82
+		var tip:=K.block(panel,col-width*0.5,top+55,width,43,K.CLEAR)
 		tip.mouse_filter=Control.MOUSE_FILTER_PASS
 		tip.tooltip_text=str(DATA[j][2])
-		K.txt(tip,DATA[j][0],0,0,84,43,16,K.MUTED,true,K.MID)
+		K.txt(tip,DATA[j][0],0,0,width,43,16,K.SKY if j==0 else K.MUTED,true,K.MID)
 	K.block(panel,24,grid_y-1,w-48,1,K.LINE)
 	for i in mini(5,members.size()):
 		var p:Dictionary=members[i]
@@ -109,24 +119,28 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 			if p.get("badge")!=null: K.pic(e,p.badge,20,(step-44)*0.5,36,36)
 			K.txt(e,str(elo),65,0,77,step-8,20,K.INK,true)
 		else: K.txt(e,"—",0,0,152,step-8,20,K.MUTED,false,K.MID)
-		var tip:="Статистика: %s · Официальных карт: %d"%[nickname,int(p.get("maps",0))]
+		var since:=" с "+Calendar.date_text(int(p.stint_start)) if p.has("stint_start") else ""
+		var tip:="%s · Матчи за клуб%s: %s"%[nickname,since,metric(p,"club_matches")]
+		tip+="\n"+("Серия BO3 считается одним матчем." if p.has("club_matches") else "Недостаточно данных о сроке в клубе или сыгранных матчах.")
+		tip+="\n\nОфициальных карт за карьеру в архиве: %d"%int(p.get("maps",0))
 		for d in DATA:
+			if d[1]=="club_matches": continue
 			var exact:=metric(p,d[1])
 			if d[1] in ["adr","avg_kills"] and p.get(d[1])!=null: exact="%.1f"%float(p[d[1]])
 			tip+="\n"+d[2]+": "+exact
-		var start:float=metrics[0]-49
+		var start:float=metrics[0]-68
 		var stats:=K.hit(panel,tip,start,y+4,w-start-20,step-8,send.bind("METRICS",payload))
 		stats.name="HLTVPlayerMetrics_"+str(p.id)
-		for j in 4:
+		for j in DATA.size():
 			var key:=str(DATA[j][1])
 			var val:=metric(p,key)
-			var color:=K.INK if val!="—" else K.DIM
+			var color:=(K.SKY if key=="club_matches" else K.INK) if val!="—" else K.DIM
 			var x:float=metrics[j]-start
 			if key=="rating" and val!="—":
 				var rtg:=float(p.rating)
 				color=K.GREEN if rtg>=1.15 else (K.RED if rtg<0.90 else K.INK)
 				K.block(stats,x-38,(step-46)*0.5,76,38,Color(color,0.09),K.CLEAR,7)
-			K.txt(stats,val,x-44,0,88,step-8,20,color,key=="rating",K.MID)
+			K.txt(stats,val,x-41,0,82,step-8,20,color,key in ["club_matches","rating"],K.MID)
 		if i<4: K.block(panel,27,y+step-1,w-54,1,Color("#203043"))
 
 static func _leaders(parent: Control,w: float,y: float,leaders: Array,all_ranks: Callable,send: Callable) -> void:

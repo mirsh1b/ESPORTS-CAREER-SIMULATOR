@@ -2,6 +2,7 @@ extends RefCounted
 
 ## One isolated, read-only view over the same world, profile and stats sources.
 ## Never move directory data to the career or reuse the initial game rosters.
+const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
 const Page = preload("res://scripts/hltv_teams/directory.gd")
 const Scene = preload("res://scripts/hltv_scene_ui.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -51,6 +52,8 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
 	var view:Dictionary=ui.get_meta(state_key,{})
 	ui.set_meta(state_key,view)
+	# Read recorded dates before any legacy contract defaults are applied.
+	var periods := RosterMatches.new(ui.career)
 	var pro:=Contracts.state(ui.career)
 	var own:=str(pro["contract"].get("tag",""))
 	var index:=Scene.rank_index(rankings)
@@ -75,7 +78,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	page.custom_minimum_size.y=730
 	ui.page_container.add_child(page)
 	page.route_requested.connect(_route.bind(ui))
-	page.setup({"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)},tier,ranking,view)
+	page.setup({"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui,periods),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)},tier,ranking,view)
 
 static func _lineup(ui,team: Dictionary) -> void:
 	if not team.has("source"): return
@@ -100,12 +103,13 @@ static func _lineup(ui,team: Dictionary) -> void:
 
 # Portraits, official stats and form are only resolved for the selected club
 # or an actually shown card, not for all 48 lineups on a directory refresh.
-static func _prepare(team: Dictionary,details: bool,ui) -> void:
+static func _prepare(team: Dictionary,details: bool,ui,periods: RosterMatches) -> void:
 	if team.is_empty(): return
 	if not team.has("logo"): team.logo=Art.logo(team.tag)
 	if not details or team.has("ready"): return
 	team.ready=true
 	_lineup(ui,team)
+	periods.annotate(Scene.archive_cache(ui),team.tag,team.lineup)
 	var stats:=Scene.player_index(ui)
 	for member in team.lineup:
 		var entry: Dictionary=stats.get(member.id,{})

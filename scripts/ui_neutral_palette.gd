@@ -80,27 +80,45 @@ static func finish_faceit_theme(theme: Theme) -> void:
 			var ink := faceit_ink(old)
 			if old!=ink: theme.set_color(key,kind,ink)
 
+# Godot 4.8 lists the built-in theme override names by native class.
+# Cache names only, never actual styles, colors or control references.
+# A script can contribute per-instance properties: inspect it independently.
+static var _faceit_native_keys: Dictionary = {}
+
+static func _faceit_override_keys(control: Control) -> Array:
+	var native := control.get_script()==null
+	var kind := control.get_class()
+	if native and _faceit_native_keys.has(kind): return _faceit_native_keys[kind]
+	var styles: Array[StringName] = []
+	var colors: Array[StringName] = []
+	for property in control.get_property_list():
+		var key := str(property["name"])
+		if key.begins_with("theme_override_styles/"):
+			styles.append(StringName(key.get_slice("/",1)))
+		elif key.begins_with("theme_override_colors/"):
+			colors.append(StringName(key.get_slice("/",1)))
+	var names := [styles,colors]
+	if native: _faceit_native_keys[kind] = names
+	return names
+
 # Compatibility pass for legacy component-local overrides. Only invoked on
 # FACEIT page construction or explicit dialog construction; no frame polling.
 # Duplicate changed resources to avoid leaking the theme to other workspaces.
 static func faceit_controls(node: Node) -> void:
 	if node is Control:
 		var control := node as Control
-		for property in control.get_property_list():
-			var key := str(property["name"])
-			if key.begins_with("theme_override_styles/"):
-				var item := key.get_slice("/",1)
-				if not control.has_theme_stylebox_override(item): continue
-				var style := control.get_theme_stylebox(item) as StyleBoxFlat
-				if style==null or style.has_meta("lobby_surface"): continue
-				var copy := faceit_flat(style)
-				if copy!=style: control.add_theme_stylebox_override(item,copy)
-			elif key.begins_with("theme_override_colors/"):
-				var item := key.get_slice("/",1)
-				if not control.has_theme_color_override(item): continue
-				var old := control.get_theme_color(item)
-				var ink := faceit_ink(old)
-				if ink!=old: control.add_theme_color_override(item,ink)
+		var names := _faceit_override_keys(control)
+		for item: StringName in names[0]:
+			if not control.has_theme_stylebox_override(item): continue
+			var style := control.get_theme_stylebox(item) as StyleBoxFlat
+			if style==null or style.has_meta("lobby_surface"): continue
+			var copy := faceit_flat(style)
+			if copy!=style: control.add_theme_stylebox_override(item,copy)
+		for item: StringName in names[1]:
+			if not control.has_theme_color_override(item): continue
+			var old := control.get_theme_color(item)
+			var ink := faceit_ink(old)
+			if ink!=old: control.add_theme_color_override(item,ink)
 		if control is ColorRect:
 			control.color=faceit_surface(control.color)
 		if control.has_method("set_faceit_palette"): control.call("set_faceit_palette")

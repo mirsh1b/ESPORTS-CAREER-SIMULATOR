@@ -2668,6 +2668,9 @@ static func profile(ui) -> void:
 		if float(respect["legacy"])>0.0:
 			respect_card.add_child(ui._label(("Наследие %.0f" if ui.ui_language=="ru" else "Legacy %.0f") % float(respect["legacy"]),13,WHITE,true))
 	var followers: Dictionary = Rules.Followers.graph(ui.career).get(follower_id,{})
+	# Never retain a verified account roster across clicks, ticks or transfers.
+	# Reuse it only for these synchronous follower, comparison and friend rows.
+	var row_context := ClubBadge.ui_context(ui.career) if id!="you" or not followers.is_empty() else {}
 	if not followers.is_empty():
 		var fan_card: VBoxContainer = ui._card(left if compact_history else about,"Последние подписчики" if ui.ui_language=="ru" else "Recent followers","",0)
 		var fan_ids := followers.keys()
@@ -2681,7 +2684,7 @@ static func profile(ui) -> void:
 				continue
 			var fan := World.profile(ui.career,fan_id)
 			if not fan.is_empty():
-				fan_card.add_child(ui._profile_button(fan_id,str(fan["name"]),24,120,"",true))
+				fan_card.add_child(ui._profile_button(fan_id,str(fan["name"]),24,120,"",true,row_context))
 	if p.has("retired_day"):
 		ProfileLayout.label(ui,left,"RETIRED",15,MUTED,true)
 		var retirement_parent: Control=analysis if unified_faceit else right
@@ -2696,7 +2699,7 @@ static func profile(ui) -> void:
 		if str(ui.profile_tab)=="FACEIT":
 			_profile_matches(ui,retirement_parent,p)
 		if unified_faceit and relations!=null:
-			_faceit_relationships(ui,relations,p,id)
+			_faceit_relationships(ui,relations,p,id,row_context)
 			_faceit_account_reports(ui,extra,id)
 		if not compact_history and person_visible:
 			var honors: VBoxContainer = ui._card(extra if unified_faceit else profile_content,"НАГРАДЫ КАРЬЕРЫ","",0)
@@ -2757,8 +2760,8 @@ static func profile(ui) -> void:
 			_profile_matches(ui,analysis,p,unified_faceit)
 			if unified_faceit:
 				# Keep comparison in About; the match archive has its own destination.
-				ProfileLayout.compare(ui,about,p,World.account_ladder(ui.career),rank)
-				if relations!=null: _faceit_relationships(ui,relations,p,id)
+				ProfileLayout.compare(ui,about,p,World.account_ladder(ui.career),rank,row_context)
+				if relations!=null: _faceit_relationships(ui,relations,p,id,row_context)
 				_faceit_account_reports(ui,extra,id)
 			var season: VBoxContainer = ui._card(extra,"СЕЗОН FACEIT","",0)
 			FaceitSeasonUI.profile(ui,season,id)
@@ -2819,7 +2822,7 @@ static func _scouted_attributes(ui,parent: Control,p: Dictionary,development: Di
 	ScoutHUD.build(ui,parent,development,id,first_day)
 
 # The unified FACEIT profile reuses all existing social actions and permissions.
-static func _faceit_relationships(ui,parent: Control,p: Dictionary,id: String) -> void:
+static func _faceit_relationships(ui,parent: Control,p: Dictionary,id: String,row_context: Dictionary) -> void:
 	var content := HFlowContainer.new()
 	content.add_theme_constant_override("h_separation",10)
 	content.add_theme_constant_override("v_separation",8)
@@ -2830,7 +2833,7 @@ static func _faceit_relationships(ui,parent: Control,p: Dictionary,id: String) -
 	social.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	social.size_flags_stretch_ratio=1.2
 	content.add_child(social)
-	_profile_social(ui,social,p,id)
+	_profile_social(ui,social,p,id,row_context)
 	if id!="you":
 		var history := VBoxContainer.new()
 		history.custom_minimum_size.x=300
@@ -2865,7 +2868,7 @@ static func _faceit_account_reports(ui,parent: Control,id: String) -> void:
 	if id!="you" and Accounts.encountered(ui.career,id):
 		report_panel(ui,parent,id)
 
-static func _profile_social(ui, parent: Control, p: Dictionary, id: String) -> void:
+static func _profile_social(ui, parent: Control, p: Dictionary, id: String, row_context: Dictionary = {}) -> void:
 	var info: VBoxContainer = ui._card(parent, "ДАННЫЕ ИГРОКА", "", 0)
 	if id != "you":
 		info.add_child(ui._label(ui._t("Personality: %s  ·  Relationship: %+d") % [ui._t(Rules.personality(id)), int(Rules.social(ui.career)["relationships"].get(id,0))], 13, WHITE, true))
@@ -2887,7 +2890,7 @@ static func _profile_social(ui, parent: Control, p: Dictionary, id: String) -> v
 		var friends_card: VBoxContainer = ui._card(parent,"ДРУЗЬЯ NPC","",0)
 		var friends := World.public_npc_friends(ui.career,id)
 		for member in friends:
-			friends_card.add_child(ui._profile_button(str(member),str(World.profile(ui.career,str(member)).get("name",member)),24,120,"",true))
+			friends_card.add_child(ui._profile_button(str(member),str(World.profile(ui.career,str(member)).get("name",member)),24,120,"",true,row_context))
 		if friends.is_empty():
 			friends_card.add_child(ui._label("НЕТ ДРУЗЕЙ NPC",12,MUTED,false))
 		if friend:

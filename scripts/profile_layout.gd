@@ -1119,7 +1119,7 @@ static func history(ui, parent: Control, p: Dictionary, recorded_maps: Variant=n
 	chart.configure("TREND",values,PackedStringArray([localized_text(ui,"NO RATED MATCHES YET","ПОКА НЕТ МАТЧЕЙ С РЕЙТИНГОМ"),localized_text(ui,"OLDER → NEWER","РАНЬШЕ → ПОЗЖЕ")]))
 	panel.add_child(chart)
 
-static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int) -> void:
+static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int, row_context: Dictionary = {}) -> void:
 	var tag := club_tag(ui.career,p)
 	var teammates: Array = []
 	var same_team := false
@@ -1149,8 +1149,8 @@ static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int
 		var value := float(candidate["skill"])
 		var row := HBoxContainer.new()
 		panel.add_child(row)
-		var button: Button = ui._profile_button(str(candidate["id"]),str(candidate["name"]),22,0)
-		ClubBadge.attach_current(ui,button,str(candidate["id"]),true)
+		var button: Button = ui._profile_button(str(candidate["id"]),str(candidate["name"]),22,0,"",false,row_context)
+		ClubBadge.attach_current(ui,button,str(candidate["id"]),true,ClubBadge.INLINE_SIZE,row_context)
 		button.custom_minimum_size.x = 90
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.disabled = selected

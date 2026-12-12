@@ -74,6 +74,7 @@ const Generations = preload("res://scripts/npc_generations.gd")
 const MatchSimulator = preload("res://scripts/match_simulator.gd")
 const ComputeScheduler = preload("res://scripts/compute_scheduler.gd")
 const MatchFormat = preload("res://scripts/match_score_rules.gd")
+const RoundTimeline = preload("res://scripts/match_round_timeline.gd")
 const MatchIncidents = preload("res://scripts/match_incidents.gd")
 const FaceitWorld = preload("res://scripts/faceit_world.gd")
 const NPCParties = preload("res://scripts/npc_parties.gd")
@@ -3629,53 +3630,26 @@ func _build_live_board(parent: Control) -> void:
 
 
 func _build_round_timeline(parent: Control) -> void:
-	var box := _match_panel(parent, "ИСТОРИЯ РАУНДОВ · T / ОРАНЖЕВЫЙ · CT / ГОЛУБОЙ" if ui_language=="ru" else "ROUND HISTORY · T / ORANGE · CT / BLUE")
-	room_timeline = GridContainer.new()
-	room_timeline.columns = MatchFormat.half(MatchFormat.version_of(room_result))
-	room_timeline.add_theme_constant_override("h_separation", 4)
-	room_timeline.add_theme_constant_override("v_separation", 4)
-	box.add_child(room_timeline)
+	var history := RoundTimeline.new()
+	room_timeline = history
+	history.mount(self,_match_panel(parent),MatchFormat.version_of(room_result))
 	room_timeline_round = -1
-	_refresh_round_timeline()
 
 
 func _refresh_round_timeline() -> void:
-	if not is_instance_valid(room_timeline) or room_timeline_round == room_round:
+	if not is_instance_valid(room_timeline) or not is_instance_valid(room_journal):
 		return
-	for child in room_timeline.get_children():
-		room_timeline.remove_child(child)
-		child.queue_free()
-	var rounds: Array = room_result.get("rounds", [])
-	var regulation := MatchFormat.regulation(MatchFormat.version_of(room_result))
-	var count := regulation + maxi(0, ceili(float(room_round-regulation)/6.0))*6
-	for i in range(count):
-		var resolved := i < mini(room_round,rounds.size())
-		var entry: Dictionary = rounds[i] if resolved else {}
-		var tint := Broadcast.round_tint(entry,resolved)
-		var tile := PanelContainer.new()
-		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tile.custom_minimum_size.y = 22
-		tile.add_theme_stylebox_override("panel", Broadcast.round_skin(entry,resolved))
-		tile.tooltip_text = "R%d · %s" % [i+1, InterfaceUI.event_text(str(entry.get("note","Not played")),ui_language)]
-		var number := _match_metric(str(i+1), 0.0, tint, true)
-		tile.add_child(number)
-		room_timeline.add_child(tile)
-	if faceit_workspace: FaceitPalette.faceit_controls(room_timeline)
+	var history := room_timeline as RoundTimeline
+	history.refresh(room_result,room_round,_playing_room(),room_stage)
 	room_timeline_round = room_round
+	room_journal_round = room_round
 
 
 func _build_round_journal(parent: Control = null) -> void:
-	var box := _match_panel(page_container if parent==null else parent, "MATCH EVENTS")
-	room_journal = TextEdit.new()
-	room_journal.editable = false
-	room_journal.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	room_journal.custom_minimum_size.y = clampf(page_scroll.size.y*0.28,120.0,260.0)
-	room_journal.add_theme_font_size_override("font_size", InterfaceUI.TextReadability.CONTROL_TEXT)
-	room_journal.add_theme_stylebox_override("normal", Broadcast.skin(Color("#111923"),Broadcast.MUTED,6))
-	room_journal.add_theme_stylebox_override("read_only", Broadcast.skin(Color("#111923"),Broadcast.MUTED,6))
-	room_journal.add_theme_color_override("font_readonly_color",Broadcast.INK)
-	box.add_child(room_journal)
-	room_journal_round = -1
+	var box := _match_panel(page_container if parent==null else parent)
+	var history := room_timeline as RoundTimeline
+	room_journal = history.attach_journal(box)
+	_refresh_round_timeline()
 
 
 # Presentation only: canonical scoreboard/purchases/event indices stay unchanged.
@@ -3764,16 +3738,6 @@ func _refresh_live_details() -> void:
 					cell.tooltip_text=gear
 					cell.mouse_filter=Control.MOUSE_FILTER_PASS
 	_sort_live_board(board)
-	if is_instance_valid(room_journal) and room_journal_round != room_round:
-		var lines := PackedStringArray()
-		for i in range(mini(room_round, rounds.size())):
-			var entry: Dictionary = rounds[i]
-			lines.append("R%02d · %s · %d:%d · %s" % [int(entry["number"]), entry["side"], int(entry["our_score"]), int(entry["enemy_score"]), InterfaceUI.event_text(str(entry["note"]),ui_language)])
-			for event in entry.get("events", []):
-				lines.append("  " + InterfaceUI.event_text(str(event["text"]),ui_language))
-		room_journal.text = "\n".join(lines) if not lines.is_empty() else _t("Waiting for round one...")
-		room_journal.set_caret_line(maxi(0, room_journal.get_line_count() - 1))
-		room_journal_round = room_round
 
 
 func _request_rematch() -> void:
@@ -4264,8 +4228,9 @@ func _finish_match(result: Dictionary) -> void:
 	_prune_guest_party()
 	Calendar.record(career, "FACEIT", calendar_start_stamp, "%s  %d:%d" % [result["map"], result["our_score"], result["enemy_score"]])
 	room_result = result
-	# Keep the transcript open if the player was following it at match end.
-	section_preferences["MATCH"]="CHAT" if section_preferences.get("MATCH")=="CHAT" else "OVERVIEW"
+	# Let readers see the deciding round or the end of the chat transcript.
+	if section_preferences.get("MATCH") not in ["CHAT","EVENTS"]:
+		section_preferences["MATCH"]="OVERVIEW"
 	pending_lobby = {}
 	room_round = result["rounds"].size()
 	var queued: bool = SaveManager.queue_social_save(career)

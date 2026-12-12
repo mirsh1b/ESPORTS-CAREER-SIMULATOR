@@ -18,6 +18,15 @@ func dismiss_diagnostics() -> void:
 		dialog.confirmed.emit()
 		await process_frame
 
+# The two-column presentation must preserve the entire former caption (including
+# seconds and timezone) and technical EXE provenance in both hover targets.
+func assert_release(caption: Label, date: Label, stable: int, exe: int) -> void:
+	var expected := "Stable №%d"%stable
+	assert(caption.text==expected and date.text=="10.12 · 08:20")
+	assert(caption.tooltip_text.begins_with(expected+"\n10.12.2026 08:20:02 UTC+3\n"))
+	assert(caption.tooltip_text.contains("Техническая сборка EXE: №%d"%exe))
+	assert(date.tooltip_text==caption.tooltip_text)
+
 func click(id: String) -> void:
 	# Diagnostic dialogs are intentionally modal; close the preceding failure
 	# before testing the next control, as a real player would.
@@ -147,19 +156,20 @@ func run() -> void:
 	await click("ServicesCheck")
 	await idle()
 	assert(app.selected_tab==0 and app.online and app.remote["commit"]=="a".repeat(40))
-	assert(app.available_label.text=="Stable №520\n10.12.2026 08:20:02 UTC+3")
-	assert(app.available_label.tooltip_text.contains("Техническая сборка EXE: №259"))
-	# The public-facing number is Stable; the export number remains in the tooltip.
-	assert(app.available_exe_label.text=="Релиз игры" and app.installed_exe_label.text=="")
-	assert(app.available_exe_label.tooltip_text.contains("Техническая сборка EXE: №259"))
-	assert(app.installed_exe_label.tooltip_text.is_empty())
+	assert_release(app.available_label,app.available_date_label,520,259)
+	assert(app.installed_label.text=="Не установлена" and app.installed_date_label.text=="")
+	assert(app.installed_date_label.tooltip_text.is_empty())
+	assert(app.find_child("VersionLabel1",true,false).text=="Общий канал")
+	assert(app.find_child("VersionLabel2",true,false).text=="Доступна Артёму")
+	assert(app.artem_available_label.tooltip_text.contains("Не подтверждает установку"))
 	assert(app.news_title.text=="Версия №520")
 	assert(app.find_child("Play",true,false).disabled)
 	assert(U.active_account=="demon2","Fixture must select the automatic release account")
-	assert(app.self_version.text=="demon2 · v1" and app._self_number()==1)
+	assert(app.self_version.text=="demon2" and app._self_number()==1)
+	assert(app.self_version.tooltip_text.contains("Версия лаунчера: v1 - Final Beta"))
 	assert(app.self_version.tooltip_text.contains("Автоматический канал main"))
 	assert(app.find_child("LauncherEdition",true,false).text=="FINAL BETA")
-	assert(app.find_child("LauncherFooterVersion",true,false).text=="Лаунчер v1 - Final Beta · сборка №1")
+	assert(app.find_child("LauncherFooterVersion",true,false).text=="Лаунчер v1  ·  Final Beta  ·  сборка №1")
 	assert(app.find_child("LauncherFooterVersion",true,false).tooltip_text=="Техническая сборка лаунчера №1")
 	assert(SelfUpdater.product_label({"product_major":2})=="v2")
 	assert(SelfUpdater.product_label({"product_major":3})=="v3")
@@ -254,17 +264,19 @@ func run() -> void:
 		assert(not app.play.disabled and app.status.text.contains("Запуск отменён"))
 		assert(U.verify(app.local),"Cancelling must not touch the installed files")
 		print("PASS: stalled launch explicit cancellation, retry and direct folder recovery")
-	assert(app.installed_label.text=="Stable №520\n10.12.2026 08:20:02 UTC+3" and app.available_label.text==app.installed_label.text)
+	assert_release(app.installed_label,app.installed_date_label,520,259)
+	assert_release(app.available_label,app.available_date_label,520,259)
 	var full_local: Dictionary=app.local
 	app.local=full_local.duplicate(true)
 	app.local.erase("stable_number")
 	app.refresh()
 	assert(app.installed_label.text==app.available_label.text)
+	assert_release(app.installed_label,app.installed_date_label,520,259)
 	assert(not app.local.has("stable_number"),"Display-only metadata recovery mutated install")
 	app.local=full_local
 	app.refresh()
 	assert(app.installed_label.tooltip_text.contains("Коммит: "+"a".repeat(40)) and app.installed_label.tooltip_text.begins_with(app.installed_label.text))
-	assert(app.available_label.get_theme_color("font_color")==Color("55d578"))
+	assert(app.available_label.get_theme_color("font_color")==Color("6bdf9f"))
 	assert(not app.update_available())
 	await click("CheckUpdates")
 	await idle()
@@ -287,7 +299,7 @@ func run() -> void:
 	await click("OpenSavesHome")
 	assert(app.opened.back()==app.game_data_path().path_join("careers"))
 	assert(DirAccess.dir_exists_absolute(app.opened.back()))
-	await click("Settings")
+	await click("Nav4")
 	assert(app.selected_tab==4)
 	await click("AutoCheck")
 	assert(app.auto_update and U.read("user://settings.json")["auto_check"])
@@ -336,14 +348,11 @@ func run() -> void:
 	await click("CheckUpdates")
 	await idle()
 	assert(app.update_available())
-	assert(app.installed_label.text=="Stable №520\n10.12.2026 08:20:02 UTC+3" and app.available_label.text=="Stable №521\n10.12.2026 08:20:02 UTC+3")
+	assert_release(app.installed_label,app.installed_date_label,520,259)
+	assert_release(app.available_label,app.available_date_label,521,260)
 	assert(app.available_label.tooltip_text.contains("Коммит: "+"b".repeat(40)))
-	assert(app.installed_exe_label.text=="Релиз игры" and app.available_exe_label.text=="Релиз игры")
-	assert(app.installed_exe_label.tooltip_text.contains("Техническая сборка EXE: №259"))
-	assert(app.available_exe_label.tooltip_text.contains("Техническая сборка EXE: №260"))
-	assert(app.available_label.get_theme_color("font_color")==Color("ff5700"))
-	# Both version captions contain two lines. Keep their full rendered
-	# bounds separate from each other and the update controls.
+	assert(app.available_label.get_theme_color("font_color")==Color("ff812a"))
+	# Check is in the header now. Check all three rows and both date columns.
 	for resolution in [Vector2i(1648,928),Vector2i(1280,721),Vector2i(960,540)]:
 		root.size=resolution
 		for frame in range(4): await process_frame
@@ -352,17 +361,18 @@ func run() -> void:
 		assert(app.installed_label.size.y>=app.installed_label.get_minimum_size().y)
 		assert(app.available_label.size.y>=app.available_label.get_minimum_size().y)
 		assert(available_rect.position.y-installed_rect.end.y>=6.0,"Build captions overlap")
-		for pair in [[app.installed_exe_label,app.installed_label],[app.available_exe_label,app.available_label]]:
-			assert(pair[0].size.y>=pair[0].get_minimum_size().y)
-			assert(pair[0].get_global_rect().end.x<=pair[1].get_global_rect().position.x,"EXE overlaps Stable caption")
-		assert(app.available_exe_label.get_global_rect().end.y<app.check_button.get_global_rect().position.y)
-		assert(app.check_button.get_global_rect().position.y-available_rect.end.y>=6.0,"Update button overlaps build caption")
+		for pair in [[app.installed_label,app.installed_date_label],[app.available_label,app.available_date_label]]:
+			assert(pair[1].size.y>=pair[1].get_minimum_size().y)
+			assert(pair[0].get_global_rect().end.x<=pair[1].get_global_rect().position.x,"Release date overlaps Stable caption")
+			assert(pair[1].get_global_rect().position.y-app.check_button.get_global_rect().end.y>=6.0)
+		assert(installed_rect.position.y-app.check_button.get_global_rect().end.y>=6.0,"Update button overlaps build caption")
+		assert(app.artem_available_label.get_global_rect().position.y-available_rect.end.y>=6.0,"Artem entitlement overlaps public release")
 		if DisplayServer.get_name()!="headless":
 			await RenderingServer.frame_post_draw
 			assert(root.get_texture().get_image().save_png("user://build-spacing-%d.png"%resolution.x)==OK)
 	root.size=Vector2i(1648,928)
 	for frame in range(4): await process_frame
-	print("PASS: separate two-line build captions at 1648, 1280 and 960 widths")
+	print("PASS: release captions, dates, entitlement and update button at 1648, 1280 and 960 widths")
 	var before_launches: int = app.launched.size()
 	await click("Play")
 	assert(app.local["commit"]=="a".repeat(40) and app.launched.size()==before_launches+1,"Play must not install a pending patch")
@@ -385,9 +395,7 @@ func run() -> void:
 	assert(automatic["reason"]=="update" and automatic["name"]!=backup["name"])
 	assert(FileAccess.get_file_as_string(app.backup_path().path_join(automatic["name"]).path_join("careers/career_1.json"))=="QA career before update")
 	assert(FileAccess.get_file_as_string(save_file)=="QA career before update")
-	assert(app.installed_label.text=="Stable №521\n10.12.2026 08:20:02 UTC+3")
-	assert(app.installed_exe_label.text=="Релиз игры")
-	assert(app.installed_exe_label.tooltip_text.contains("Техническая сборка EXE: №260"))
+	assert_release(app.installed_label,app.installed_date_label,521,260)
 	assert(app.download_total==int(app.local["files"]["NextRound.pck"]["size"]),"Identical EXE was downloaded again")
 	if OS.has_environment("NR_TEST_RANGES"):
 		assert(app.range_successes==1,"Parallel range transfer was not used")
@@ -404,7 +412,7 @@ func run() -> void:
 	var diagnostic := FileAccess.get_file_as_string(app.DOWNLOAD_LOG)
 	assert(diagnostic.contains("HTTP 200") and diagnostic.contains("Размер файла неверный"))
 	assert(app.find_child("DownloadLogs",true,false)!=null)
-	await click("Settings")
+	await click("Nav4")
 	await click("Rollback")
 	await idle()
 	assert(app.local["commit"]=="a".repeat(40) and app.pinned_commit==app.local["commit"])
@@ -420,7 +428,7 @@ func run() -> void:
 	await click("Repair")
 	await idle()
 	assert(U.verify(app.local) and app.local["commit"]=="a".repeat(40))
-	await click("Settings")
+	await click("Nav4")
 	await click("ResumeUpdates")
 	await idle()
 	assert(app.pinned_commit.is_empty() and app.update_available())
@@ -429,7 +437,7 @@ func run() -> void:
 	await click("CheckUpdates")
 	await idle()
 	assert(not app.online and app.remote.is_empty() and not app.update_available())
-	assert(app.available_label.text=="—" and app.available_label.get_theme_color("font_color")==Color("a5a6ad"))
+	assert(app.available_label.text=="—" and app.available_label.get_theme_color("font_color")==Color("a4acba"))
 	assert(app.last_download_error=="HTTP 404")
 	assert(FileAccess.get_file_as_string(app.DOWNLOAD_LOG).contains("manifest.json: HTTP 404"))
 	var launches: int = app.launched.size()

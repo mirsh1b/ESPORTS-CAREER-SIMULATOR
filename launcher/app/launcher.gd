@@ -16,6 +16,8 @@ const PatchData = preload("res://patch_data.gd")
 const WindowsGameProcess = preload("res://windows_game_process.gd")
 const NativeHTTP = preload("res://native_http.gd")
 const GPUProbe = preload("res://gpu_probe.gd")
+const LauncherHome = preload("res://ui/launcher_home/launcher_home.gd")
+const HomeScene = preload("res://ui/launcher_home/launcher_home.tscn")
 const ORANGE := Color("ff5700")
 const WHITE := Color("f6f6f7")
 const MUTED := Color("a5a6ad")
@@ -68,17 +70,14 @@ var percent: Label
 var details: Label
 var installed_label: Label
 var available_label: Label
-var installed_exe_label: Label
-var available_exe_label: Label
+var installed_date_label: Label
+var available_date_label: Label
 var artem_available_label: Label
-var connection: Label
+var launcher_home: LauncherHome
 var news_title: Label
 var news_body: Label
 var news_meta: Label
 var news_excerpt: Label
-var home_controls: Array[Control] = []
-var hero_state: Label
-var hero_state_card: Panel
 var transfer_hint: Label
 var news_cache: Dictionary = {}
 var news_page := 0
@@ -134,7 +133,6 @@ var bold_font: SystemFont
 var compute_mode := "cpu"
 var launch_cuda := false
 var compute_mode_button: Button
-var compute_home_status: Label
 var last_compute_result := ""
 var last_compute_commit := ""
 var gpu_probe_pid := -1
@@ -492,13 +490,14 @@ func _refresh_artem_available(manifest: Dictionary) -> void:
 	if U.valid(manifest):
 		var stable:=int(BuildInfo.metadata(manifest)["stable_number"])
 		artem_available_label.text="Stable №%d"%stable if stable>0 else BuildInfo.title(manifest)
-		artem_available_label.add_theme_color_override("font_color",Color("87b6f9"))
+		artem_available_label.add_theme_color_override("font_color",LauncherHome.BLUE)
 		artem_available_label.tooltip_text=explanation+"\n"+BuildInfo.tooltip(manifest)
 	else:
 		var waiting: bool=is_instance_valid(account_release_info) and account_release_info.polling
 		artem_available_label.text="Проверка…" if waiting else "Не подтверждена"
-		artem_available_label.add_theme_color_override("font_color",MUTED)
+		artem_available_label.add_theme_color_override("font_color",LauncherHome.MUTED)
 		artem_available_label.tooltip_text=explanation+"\nНет подтверждённого манифеста."
+	launcher_home.refs.VersionLabel2.tooltip_text=artem_available_label.tooltip_text
 
 func _approved_changed(manifest: Dictionary) -> void:
 	# Presentation is independent of the authenticated account. Only Artem's
@@ -862,17 +861,6 @@ func set_button_icon(b: Button, glyph: Texture2D, width_px: int=20) -> void:
 		skin.content_margin_right=10
 		b.add_theme_stylebox_override(state,skin)
 
-func nav_skin(b: Button, active: bool) -> void:
-	var normal := style(Color("2c201a") if active else Color("111318"),Color("a95127") if active else Color("252830"),8)
-	if active: normal.border_width_bottom=3
-	var hover := style(Color("33251d") if active else Color("20232a"),Color("c36a37"),8)
-	for skin in [normal,hover]:
-		skin.content_margin_left=12
-		skin.content_margin_right=10
-	b.add_theme_stylebox_override("normal",normal)
-	b.add_theme_stylebox_override("hover",hover)
-	b.add_theme_color_override("font_color",Color("ffd1b0") if active else Color("b4b8c2"))
-
 func switch_account() -> void:
 	if busy or _game_running() or manual_self_pending or patch_self_probe_running or bench_active: return
 	if not Remember.clear():
@@ -886,269 +874,98 @@ func switch_account() -> void:
 	get_tree().quit()
 
 func build() -> void:
-	panel(Rect2(15,15,1618,888),"0b0d11","262a33")
-	panel(Rect2(25,25,1598,82),"101217","292d36")
-	var logo := TextureRect.new()
-	logo.name = "LauncherBrandHeader"
-	logo.position = Vector2(28,24)
-	logo.size = Vector2(260,82)
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	logo.texture = preload("res://ftl-brand-compact.webp")
-	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(logo)
-	var nav_names := ["Главная","Новости","Сервисы","Скриншоты","Настройки","Аккаунты"]
-	var nav_icons := [preload("res://nav_home.svg"),preload("res://nav_news.svg"),preload("res://nav_service.svg"),preload("res://nav_photo.svg"),preload("res://nav_settings.svg"),preload("res://nav_accounts.svg")]
-	for i in range(nav_names.size()):
-		var item := button(nav_names[i],Rect2(290+i*142,42,136,47),show_tab.bind(i))
-		item.name="Nav"+str(i)
-		item.add_theme_font_size_override("font_size",15)
-		set_button_icon(item,nav_icons[i],16)
-		nav_skin(item,i==0)
-		nav.append(item)
-	switch_button=button("Сменить",Rect2(1146,42,85,47),switch_account)
-	switch_button.name="SwitchAccount"
-	switch_button.add_theme_font_size_override("font_size",14)
-	switch_button.tooltip_text="Выйти из "+U.active_account+", удалить сохранённый вход и выбрать другой аккаунт"
-	self_version = label(U.active_account+" · "+_self_version_number(),Rect2(1240,28,230,25),16,WHITE,true)
-	self_version.name="LauncherProductVersion"
-	self_version.mouse_filter=Control.MOUSE_FILTER_PASS
-	self_version.tooltip_text=("Контролируемый релиз" if U.active_account=="artem666" else "Автоматический канал main")+" · Версия лаунчера: "+_self_product_version()+" · Техническая сборка №%d"%_self_number()
-	var edition := panel(Rect2(1478,27,127,27),"1d3024","537b46")
-	var edition_label := label(str(ProjectSettings.get_setting("launcher/product_edition","Final Beta")).to_upper(),Rect2(4,1,119,25),13,Color("b8e3a0"),true,edition)
-	edition_label.name="LauncherEdition"
-	edition_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	self_button = button("↻  Обновить лаунчер",Rect2(1240,56,365,40),self_action)
-	self_button.name = "UpdateLauncher"
-	var home_first := get_child_count()
-	var hero_card := panel(Rect2(40,123,1065,330),"101217","30343d")
-	hero_card.name="LauncherHeroCard"
-	var artwork := TextureRect.new()
-	artwork.texture=preload("res://launcher_grid.svg")
-	artwork.position=Vector2(696,8)
-	artwork.size=Vector2(358,314)
-	artwork.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	artwork.stretch_mode=TextureRect.STRETCH_SCALE
-	artwork.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	hero_card.add_child(artwork)
-	label("FROM FACEIT TO LEGEND",Rect2(28,16,382,30),15,Color("f7a16b"),true,hero_card)
-	hero_state_card=panel(Rect2(418,17,260,28),"1a2026","39404a",hero_card)
-	hero_state_card.name="LauncherHeroStateCard"
-	hero_state=label("●  ПРОВЕРКА СОСТОЯНИЯ",Rect2(10,1,240,26),13,MUTED,true,hero_state_card)
-	hero_state.name="LauncherHeroState"
-	hero_state.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var hero := TextureRect.new()
-	hero.name = "LauncherBrandHero"
-	hero.position = Vector2(16,55)
-	hero.size = Vector2(682,212)
-	hero.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	hero.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	hero.texture = preload("res://ftl-brand.webp")
-	hero.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hero_card.add_child(hero)
-	label("Твой путь от первого матча до мировой сцены.",Rect2(28,276,672,35),19,WHITE,true,hero_card)
-	label("01 / ROAD TO PRO",Rect2(724,254,310,30),15,Color("ffb07e"),true,hero_card)
-	label("FACEIT  →  T3  →  T2  →  T1",Rect2(724,283,310,25),16,WHITE,false,hero_card)
-	var actions := panel(Rect2(40,464,1065,80),"12151a","30343d")
-	actions.name="LauncherActions"
-	play = button("▶  ИГРАТЬ",Rect2(50,472,252,64),launch_installed,true)
-	play.name = "Play"
-	play.add_theme_font_size_override("font_size",22)
-	update_button = button("↻  ОБНОВИТЬ",Rect2(314,472,208,64),update_game)
-	update_button.name = "UpdateGame"
-	update_button.add_theme_font_size_override("font_size",18)
-	repair = button("Проверить файлы",Rect2(534,480,206,48),repair_files)
-	repair.name = "Repair"
-	set_button_icon(repair,preload("res://save_backup.svg"),18)
-	var settings_action := button("Настройки",Rect2(752,480,150,48),show_tab.bind(4))
-	settings_action.name="Settings"
-	set_button_icon(settings_action,preload("res://nav_settings.svg"),18)
-	var history_action := button("История патчей",Rect2(914,480,181,48),show_tab.bind(1))
-	history_action.name="PatchHistory"
-	set_button_icon(history_action,preload("res://nav_news.svg"),18)
-	var version_card := panel(Rect2(40,550,1065,147),"12151a","30343d")
-	version_card.name="LauncherVersionCard"
-	panel(Rect2(52,554,466,110),"0e1014","252933")
-	panel(Rect2(525,558,569,94),"0e1014","252933")
-	label("Установлена",Rect2(64,556,143,20),16,MUTED)
-	installed_exe_label=label("",Rect2(64,576,147,20),14,WHITE,true)
-	installed_exe_label.name="InstalledGameExeBuild"
-	installed_exe_label.mouse_filter=Control.MOUSE_FILTER_PASS
-	installed_label = label("Не установлена",Rect2(217,556,292,40),14,WHITE,true)
-	installed_label.name = "InstalledGameBuild"
-	label("Доступна",Rect2(64,603,143,20),16,MUTED)
-	available_exe_label=label("",Rect2(64,623,147,20),14,ORANGE,true)
-	available_exe_label.name="AvailableGameExeBuild"
-	available_exe_label.mouse_filter=Control.MOUSE_FILTER_PASS
-	available_label = label("—",Rect2(217,603,292,40),14,ORANGE,true)
-	available_label.name = "AvailableGameBuild"
-	for build_label in [installed_label,available_label]:
-		build_label.clip_text=true
-		build_label.add_theme_constant_override("line_spacing",0)
-	var artem_row := panel(Rect2(58,643,454,20),"151f2c","2d405b")
-	artem_row.name="ArtemAvailableRow"
-	artem_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	label("Artem · доступна",Rect2(7,0,145,20),13,Color("87b6f9"),true,artem_row)
-	artem_available_label=label("Проверка…",Rect2(159,0,285,20),14,MUTED,true,artem_row)
-	artem_available_label.name="ArtemAvailableBuild"
-	artem_available_label.mouse_filter=Control.MOUSE_FILTER_PASS
-	artem_available_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	check_button = button("Проверить обновления",Rect2(64,666,220,28),check_remote.bind(true))
-	check_button.name = "CheckUpdates"
-	check_button.add_theme_font_size_override("font_size",14)
-	discard_patch = button("Выбрать новый патч",Rect2(293,666,220,28),discard_pending)
-	discard_patch.name = "DiscardPatch"
-	discard_patch.add_theme_font_size_override("font_size",14)
-	status = label("Готов к проверке",Rect2(539,562,458,32),17,WHITE,true)
-	status.mouse_filter=Control.MOUSE_FILTER_PASS
-	status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	progress = ProgressBar.new()
-	progress.position = Vector2(539,601)
-	progress.show_percentage = false
-	var track := style(Color("20242c"),Color("30353f"),8)
-	var fill := style(ORANGE,Color("ff9250"),8)
-	for skin in [track,fill]:
-		skin.content_margin_top=0
-		skin.content_margin_bottom=0
-		skin.content_margin_left=0
-		skin.content_margin_right=0
-	progress.add_theme_stylebox_override("background",track)
-	progress.add_theme_stylebox_override("fill",fill)
-	add_child(progress)
-	# Set size after installing the theme to avoid the default minimum height.
-	progress.size = Vector2(540,16)
-	percent = label("0%",Rect2(1002,562,77,32),22,WHITE,true)
-	percent.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	details = label("Сборки из GitHub Releases",Rect2(539,629,540,21),14,MUTED)
-	details.mouse_filter = Control.MOUSE_FILTER_PASS
-	details.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	transfer_hint=label("",Rect2(539,654,267,30),14,Color("f3ab7d"),true)
-	transfer_hint.name="TransferEta"
-	transfer_hint.visible=false
-	recovery_button = button("Папка игры",Rect2(812,654,180,30),launch_recovery)
-	recovery_button.name = "LaunchRecovery"
-	recovery_button.add_theme_font_size_override("font_size",14)
-	var logs := button("Логи",Rect2(1002,654,92,30),show_download_log)
-	logs.name = "DownloadLogs"
-	logs.add_theme_font_size_override("font_size",14)
-	logs.tooltip_text = "Причины ошибок загрузки и копирование диагностики"
-	panel(Rect2(40,700,347,78),"12151a","30343d")
-	label("СЕРВИС ОБНОВЛЕНИЙ",Rect2(58,709,310,25),14,MUTED,true)
-	connection = label("● Не проверен",Rect2(58,739,310,26),17,MUTED,true)
-	var save_card := panel(Rect2(399,700,395,78),"181615","4b3529")
-	save_card.name = "LocalSavesCard"
-	label("ЛОКАЛЬНЫЕ СОХРАНЕНИЯ",Rect2(12,6,242,22),13,WHITE,true,save_card)
-	label("НА ЭТОМ ПК",Rect2(278,6,107,22),12,GREEN,true,save_card)
-	save_shortcut(Rect2(10,32,375,36),"OpenSavesHome",save_card)
-	panel(Rect2(806,700,299,78),"12151a","30343d")
-	compute_home_status=label("РЕЖИМ ВЫЧИСЛЕНИЙ",Rect2(820,705,270,24),13,MUTED,true)
-	compute_home_status.name="ComputeHomeStatus"
-	compute_home_status.mouse_filter=Control.MOUSE_FILTER_PASS
-	# The home card shows one active mode; both choices live in the dialog.
-	compute_mode_button=button("●  CPU Stable   ▾",Rect2(818,733,275,35),show_cuda_mode)
-	compute_mode_button.name="ComputeMode"
-	compute_mode_button.add_theme_font_size_override("font_size",15)
-	compute_mode_button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	panel(Rect2(40,786,1065,83),"12151a","30343d")
-	label("ВРЕМЯ В ИГРЕ",Rect2(64,797,230,25),14,MUTED,true)
-	playtime_label=label("—",Rect2(64,823,320,34),24,WHITE,true)
-	playtime_label.name="TotalPlaytime"
-	playtime_label.mouse_filter=Control.MOUSE_FILTER_PASS
-	playtime_label.tooltip_text="Общее время открытой игры на этом ПК: меню, загрузки, паузы и все карьеры. Старые записанные сессии учтены без дублей. Часы до появления счётчика неизвестны."
-	label("ТВОЯ КАРЬЕРА  /  ПОСЛЕДНИЙ СОХРАНЁННЫЙ РЕЙТИНГ",Rect2(408,797,680,25),13,MUTED,true)
-	career_rank_icon=TextureRect.new()
-	career_rank_icon.name="CareerFaceitLevelBadge"
-	career_rank_icon.position=Vector2(408,823)
-	career_rank_icon.size=Vector2(36,36)
-	career_rank_icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	career_rank_icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	career_rank_icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	career_rank_icon.hide()
-	add_child(career_rank_icon)
-	career_elo_label=label("Нет данных рейтинга",Rect2(454,823,255,36),21,WHITE,true)
-	career_elo_label.name="CareerElo"
-	career_rank_label=label("Обновляется после сохранения игры",Rect2(711,823,375,36),14,MUTED,true)
-	career_rank_label.name="CareerRankDetails"
-	career_rank_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	panel(Rect2(1123,123,501,746),"101217","30343d")
-	label("НОВОСТИ И ПАТЧИ",Rect2(1140,131,320,43),23,WHITE,true)
-	button("Все новости ›",Rect2(1476,135,133,35),show_tab.bind(1)).name = "AllNews"
-	var featured := panel(Rect2(1140,185,467,184),"1d1816","66412c")
-	featured.name="LauncherFeaturedNews"
-	news_meta=label("01 / ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ",Rect2(16,8,435,28),13,Color("ffad79"),true,featured)
-	news_meta.name="LauncherNewsMeta"
-	news_title = label("Последняя версия игры",Rect2(16,40,435,45),23,WHITE,true,featured)
-	news_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	news_body = label("Проверка релизов покажет доступную версию игры.",Rect2(16,87,435,45),17,Color("f4e3d6"),true,featured)
-	news_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	news_body.max_lines_visible=2
-	news_body.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	news_body.size=Vector2(435,45)
-	news_excerpt=label("",Rect2(16,134,435,43),14,MUTED,false,featured)
-	news_excerpt.name="LauncherNewsExcerpt"
-	news_excerpt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	news_excerpt.max_lines_visible=2
-	news_excerpt.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	news_excerpt.mouse_filter=Control.MOUSE_FILTER_PASS
-	news_excerpt.size=Vector2(435,43)
-	var card_icons := [preload("res://nav_service.svg"),preload("res://save_backup.svg")]
-	var card_headers := ["КАРЬЕРА","СТАБИЛЬНОСТЬ"]
-	var card_titles := ["Планируй путь к вершине","Проверка целостности"]
-	var card_notes := ["Тренировки, FACEIT, турниры и контракты.","Контроль SHA-256 файлов\nперед установкой и запуском."]
-	for i in range(2):
-		var story := panel(Rect2(1140,381+i*125,467,113),"16191f","30343d")
-		var tile := panel(Rect2(12,15,74,83),"231c18","543727",story)
-		var art := TextureRect.new()
-		art.texture=card_icons[i]
-		art.position=Vector2(18,23)
-		art.size=Vector2(38,38)
-		art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		tile.add_child(art)
-		label(card_headers[i],Rect2(102,8,345,23),13,Color("f3ab7d"),true,story)
-		label(card_titles[i],Rect2(102,32,345,32),19,WHITE,true,story)
-		var note := label(card_notes[i],Rect2(102,64,345,44),14,MUTED,false,story)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		note.vertical_alignment=VERTICAL_ALIGNMENT_TOP
-		note.add_theme_constant_override("line_spacing",1)
-		note.size=Vector2(345,44)
-	var trust := panel(Rect2(1140,635,467,216),"12171a","304039")
-	label("БЕЗОПАСНОЕ ОБНОВЛЕНИЕ",Rect2(17,12,430,33),17,WHITE,true,trust)
-	var trust_rows := ["Только проверенные сборки","Контроль файлов перед установкой","Предыдущая версия сохраняется","Карьеры остаются на диске"]
-	for i in range(trust_rows.size()):
-		label("✓",Rect2(18,51+i*35,24,28),18,GREEN,true,trust)
-		label(trust_rows[i],Rect2(48,51+i*35,400,28),16,MUTED,false,trust)
-	# Keep the persistent navigation outside the home-page visibility group.
-	# Hidden home controls cannot receive Tab or pointer input under a page.
-	for index in range(home_first,get_child_count()):
-		var node := get_child(index) as Control
-		if node!=null: home_controls.append(node)
-	var footer := panel(Rect2(40,878,1584,22),"0d1014","252933")
-	label("FROM FACEIT TO LEGEND  /  ЛОКАЛЬНАЯ КАРЬЕРА",Rect2(12,1,640,20),12,MUTED,true,footer)
-	var self_build_text := "№%d"%_self_number() if _self_number()>0 else "DEV"
-	var footer_build := label("Лаунчер "+_self_product_version()+" · сборка "+self_build_text,Rect2(650,1,420,20),12,MUTED,false,footer)
-	footer_build.name="LauncherFooterVersion"
-	footer_build.mouse_filter=Control.MOUSE_FILTER_PASS
-	footer_build.tooltip_text="Техническая сборка лаунчера №%d"%_self_number()
-	footer_build.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var footer_help := label("Tab — навигация   ·   Esc — главная",Rect2(1072,1,500,20),12,MUTED,false,footer)
-	footer_help.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	# Presentation is shared with the approved scene. Keep work, permissions
+	# and all update / account decisions in the existing launcher controller.
+	launcher_home = HomeScene.instantiate() as LauncherHome
+	add_child(launcher_home)
+	var ui := launcher_home.refs
+	nav = launcher_home.nav
+	for i in range(nav.size()):
+		nav[i].pressed.connect(show_tab.bind(i))
+	switch_button = ui.SwitchAccount
+	switch_button.pressed.connect(switch_account)
+	switch_button.tooltip_text = "Выйти из "+U.active_account+", удалить сохранённый вход и выбрать другой аккаунт"
+	self_version = ui.ActiveAccount
+	self_version.text = U.active_account
+	var channel := "Контролируемый релиз" if U.active_account=="artem666" else "Автоматический канал main"
+	self_version.tooltip_text = U.active_account+" · "+channel+" · Версия лаунчера: "+_self_product_version()+" · Техническая сборка №%d"%_self_number()
+	ui.Avatar.text = U.active_account.left(1).to_upper()
+	ui.LauncherEdition.text = str(ProjectSettings.get_setting("launcher/product_edition","Final Beta")).to_upper()
+	var build_text := "№%d"%_self_number() if _self_number()>0 else "DEV"
+	ui.LauncherFooterVersion.text = "Лаунчер "+_self_product_version().replace(" - ","  ·  ")+"  ·  сборка "+build_text
+	ui.LauncherFooterVersion.tooltip_text = "Техническая сборка лаунчера №%d"%_self_number()
+	self_button = ui.UpdateLauncher
+	self_button.pressed.connect(self_action)
+
+	play = ui.Play
+	play.pressed.connect(launch_installed)
+	update_button = ui.UpdateGame
+	update_button.pressed.connect(update_game)
+	repair = ui.Repair
+	repair.pressed.connect(repair_files)
+	check_button = ui.CheckUpdates
+	check_button.pressed.connect(check_remote.bind(true))
+	check_button.tooltip_text = "Проверить обновления игры"
+	discard_patch = ui.DiscardPatch
+	discard_patch.pressed.connect(discard_pending)
+	recovery_button = ui.LaunchRecovery
+	recovery_button.pressed.connect(launch_recovery)
+	ui.DownloadLogs.pressed.connect(show_download_log)
+	ui.OpenSavesHome.pressed.connect(open_save_folder)
+	ui.OpenSavesHome.tooltip_text = game_data_path().path_join("careers")
+	compute_mode_button = ui.ComputeMode
+	compute_mode_button.pressed.connect(show_cuda_mode)
+	ui.PatchHistory.pressed.connect(show_tab.bind(1))
+	ui.AllNews.pressed.connect(show_tab.bind(1))
+
+	status = ui.Status
+	status.text = "Игра готова к запуску" if U.valid(local) else "Игра не установлена"
+	details = ui.Details
+	details.text = "Готов к проверке обновлений"
+	progress = ui.Progress
+	percent = ui.Percent
+	percent.text = "0%"
+	transfer_hint = ui.TransferEta
+	installed_label = ui.InstalledGameBuild
+	available_label = ui.AvailableGameBuild
+	installed_date_label = ui.InstalledReleaseDate
+	available_date_label = ui.AvailableReleaseDate
+	ui.VersionLabel1.text = "Доступна вам" if U.active_account=="artem666" else "Общий канал"
+	artem_available_label = ui.ArtemAvailableBuild
+	news_meta = ui.LauncherNewsMeta
+	news_title = ui.NewsTitle
+	news_body = ui.NewsBody
+	news_excerpt = ui.LauncherNewsExcerpt
+	playtime_label = ui.TotalPlaytime
+	playtime_label.text = "—"
+	playtime_label.tooltip_text = "Общее время открытой игры на этом ПК: меню, загрузки, паузы и все карьеры. Старые записанные сессии учтены без дублей. Часы до появления счётчика неизвестны."
+	career_rank_icon = ui.CareerFaceitLevelBadge
+	career_elo_label = ui.CareerElo
+	career_elo_label.text = "Нет рейтинга"
+	career_elo_label.tooltip_text = "Последний сохранённый рейтинг этой карьеры."
+	career_rank_label = ui.CareerRankDetails
+	career_rank_label.text = "После сохранения игры"
+
+# Display a compact date beside the build. Retain the full caption, timezone,
+# complete commit and technical EXE number in both native tooltips.
+func _release_row(caption: Label, date: Label, data: Dictionary, present: bool, missing: String) -> void:
+	var full := BuildInfo.stable_caption(data) if present else missing
+	caption.text = full.get_slice("\n",0)
+	var stamp := full.get_slice("\n",1)
+	date.text = stamp.left(5)+" · "+stamp.substr(11,5) if stamp.ends_with("UTC+3") else ""
+	date.tooltip_text = BuildInfo.tooltip(data) if present else ""
+	caption.tooltip_text = date.tooltip_text if present else missing
 
 func show_tab(tab: int) -> void:
 	if tab<0 or tab>=nav.size(): return
 	selected_tab = tab
-	for i in range(nav.size()):
-		nav_skin(nav[i],i==tab)
+	launcher_home.set_active_tab(tab)
 	if is_instance_valid(overlay):
 		remove_child(overlay)
 		overlay.queue_free()
 		overlay = null
 	tab_status = null
-	for node in home_controls:
-		node.visible=tab==0
-	# Visibility may be restored after refresh while a patch operation is live.
-	# Reapply dynamic visibility on the home page instead of showing every row.
+	# The home group becomes completely non-interactive beneath secondary pages.
 	if tab==0:
 		discard_patch.visible=not pending_patch.is_empty()
 		transfer_hint.visible=downloading
@@ -1534,22 +1351,10 @@ func refresh_compute_mode() -> void:
 	var cuda_available := _cuda_selectable()
 	var cuda_chosen := compute_mode=="cuda" and cuda_available
 	var checking := compute_mode=="cuda" and gpu_probe_pid>0
-	var key := "pending" if checking else ("cuda" if cuda_chosen else "cpu")
 	compute_mode_button.disabled=locked
 	var mode_text := "Проверка GPU…" if checking else ("CUDA Beta" if cuda_chosen else "CPU Stable")
-	compute_mode_button.text="●  "+mode_text+"   ▾"
-	# Keep hover and pressed states in the same palette; no per-frame allocation.
-	if compute_mode_button.get_meta("compute_skin","")!=key:
-		compute_mode_button.set_meta("compute_skin",key)
-		var border := Color("8cab51") if key=="cuda" else (Color("55d578") if key=="cpu" else GPU_AMBER)
-		var fill := Color("29341c") if key=="cuda" else (Color("163627") if key=="cpu" else Color("30261c"))
-		compute_mode_button.add_theme_stylebox_override("normal",style(fill,border,7))
-		compute_mode_button.add_theme_stylebox_override("hover",style(fill.lightened(0.08),border.lightened(0.1),7))
-		compute_mode_button.add_theme_stylebox_override("pressed",style(fill.darkened(0.12),border,7))
-		compute_mode_button.add_theme_color_override("font_color",WHITE)
+	launcher_home.set_compute_caption(mode_text)
 	_refresh_gpu_dialog()
-	if is_instance_valid(compute_home_status):
-		compute_home_status.tooltip_text=_compute_availability()
 	compute_mode_button.tooltip_text="Текущий режим: "+mode_text+" · Нажми, чтобы выбрать режим\n"+_compute_availability()
 	if selected_tab==4 and is_instance_valid(overlay):
 		var summary := overlay.find_child("SettingsComputeState",true,false) as Label
@@ -2059,34 +1864,40 @@ func refresh_settings_summary() -> void:
 		launcher_auto.add_theme_color_override("font_color",GREEN if auto_self else MUTED)
 
 func refresh_hero_state(installed_ok: bool, remote_ok: bool, same_build: bool) -> void:
-	var caption := "●  УСТАНОВЛЕНА"
-	var tint := MUTED
+	var caption := "Установлена"
+	var tint := LauncherHome.MUTED
+	var glyph := "check"
 	if launching or (game_pid>0 and not game_ready):
-		caption="●  ЗАПУСК ИГРЫ"
-		tint=Color("f3ab7d")
+		caption="Запуск игры"
+		tint=LauncherHome.GOLD
+		glyph="clock"
 	elif _game_running():
-		caption="●  ИГРА ЗАПУЩЕНА"
-		tint=GREEN
+		caption="Игра запущена"
+		tint=LauncherHome.GREEN
 	elif busy:
-		caption="●  ИДЁТ ОПЕРАЦИЯ"
-		tint=Color("f3ab7d")
+		caption="Идёт операция"
+		tint=LauncherHome.GOLD
+		glyph="download" if patch_active else "clock"
 	elif not pinned_commit.is_empty() and installed_ok:
-		caption="●  ВЕРСИЯ ЗАФИКСИРОВАНА"
-		tint=Color("f3ab7d")
+		caption="Версия зафиксирована"
+		tint=LauncherHome.GOLD
+		glyph="shield"
 	elif not pending_patch.is_empty():
-		caption="●  НЕЗАВЕРШЁННЫЙ ПАТЧ"
-		tint=Color("f3ab7d")
+		caption="Незавершённый патч"
+		tint=LauncherHome.GOLD
+		glyph="pause"
 	elif not installed_ok:
-		caption="●  НЕ УСТАНОВЛЕНА"
+		caption="Не установлена"
+		tint=LauncherHome.GOLD
+		glyph="download"
 	elif same_build:
-		caption="●  АКТУАЛЬНАЯ ВЕРСИЯ"
-		tint=GREEN
+		caption="Актуальная версия"
+		tint=LauncherHome.GREEN
 	elif remote_ok and update_available():
-		caption="●  ДОСТУПНО ОБНОВЛЕНИЕ"
-		tint=Color("f3ab7d")
-	hero_state.text=caption
-	hero_state.add_theme_color_override("font_color",tint)
-	hero_state_card.add_theme_stylebox_override("panel",style(Color("171c21"),tint.darkened(0.60),7))
+		caption="Доступно обновление"
+		tint=LauncherHome.GOLD
+		glyph="download"
+	launcher_home.set_indicator(caption,tint,glyph)
 
 func refresh() -> void:
 	if is_instance_valid(account_release_info): _refresh_artem_available(account_release_info.snapshot())
@@ -2095,52 +1906,47 @@ func refresh() -> void:
 	var remote_ok := online and U.valid(remote)
 	var same_build: bool = installed_ok and remote_ok and local["commit"] == remote["commit"]
 	var installed_display := BuildInfo.installed_display(local,remote) if same_build else local
-	installed_label.text = BuildInfo.stable_caption(installed_display) if installed_ok else "Не установлена"
-	available_label.text = BuildInfo.stable_caption(remote) if remote_ok else "—"
-	installed_exe_label.text = "Релиз игры" if installed_ok else ""
-	available_exe_label.text = "Релиз игры" if remote_ok else ""
-	installed_exe_label.tooltip_text = BuildInfo.tooltip(installed_display) if installed_ok else ""
-	available_exe_label.tooltip_text = BuildInfo.tooltip(remote) if remote_ok else ""
-	installed_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	available_label.mouse_filter = Control.MOUSE_FILTER_PASS
-	installed_label.tooltip_text = BuildInfo.tooltip(installed_display) if installed_ok else ""
-	available_label.tooltip_text = BuildInfo.tooltip(remote) if remote_ok else "Проверка релиза недоступна"
-	available_label.add_theme_color_override("font_color",GREEN if same_build else (ORANGE if update_available() else MUTED))
-	available_exe_label.add_theme_color_override("font_color",available_label.get_theme_color("font_color"))
+	_release_row(installed_label,installed_date_label,installed_display,installed_ok,"Не установлена")
+	_release_row(available_label,available_date_label,remote,remote_ok,"—")
+	if not remote_ok: available_label.tooltip_text = "Проверка релиза недоступна"
+	available_label.add_theme_color_override("font_color",LauncherHome.GREEN if same_build else (LauncherHome.AMBER if update_available() else LauncherHome.MUTED))
+	launcher_home.refs.VersionLabel0.tooltip_text = installed_label.tooltip_text
+	launcher_home.refs.VersionLabel1.tooltip_text = available_label.tooltip_text
 	refresh_hero_state(installed_ok,remote_ok,same_build)
 	var locked := busy or _game_running()
 	if is_instance_valid(switch_button): switch_button.disabled=locked or manual_self_pending or patch_self_probe_running or bench_active
 	self_button.disabled = (locked and not patch_active) or patch_pause_requested or manual_self_pending or not _self_supported()
 	var target_version := SelfUpdate.product_label(self_remote)
-	self_button.text = ("↻  Обновить до "+target_version if not target_version.is_empty() and target_version!=_self_product_version() else "↻  Обновить лаунчер") if self_available() else "↻  Проверить лаунчер"
-	self_button.tooltip_text = self_status if not self_status.is_empty() else "Проверить обновление самого лаунчера"
-	self_button.add_theme_stylebox_override("normal",style(ORANGE if self_available() else Color("191b20"),Color("ff863e") if self_available() else Color("343740")))
+	self_button.text = ("Обновить до "+target_version if not target_version.is_empty() and target_version!=_self_product_version() else "Обновить лаунчер") if self_available() else "Проверить лаунчер"
+	self_button.tooltip_text = self_status if not self_status.is_empty() else ("Обновить лаунчер до "+target_version if self_available() else "Проверить обновление самого лаунчера")
 	# A missing/corrupt install has an actionable Play response, never a silent button.
 	play.disabled = (busy and not checking_remote) or _game_running() or not U.valid(local)
 	repair.disabled = locked
 	check_button.disabled = locked
-	play.text = "ЗАПУСК…" if launching or (game_pid>0 and not game_ready) else ("ИГРА ЗАПУЩЕНА" if _game_running() else "▶  ИГРАТЬ")
+	var starting := launching or (game_pid>0 and not game_ready)
+	play.text = "ЗАПУСК…" if starting else ("Игра запущена" if _game_running() else "ИГРАТЬ")
 	play.tooltip_text = "Запустить установленную версию без скачивания обновлений"
 	_refresh_launch_recovery()
 	var pending_number := int(BuildInfo.metadata(pending_patch).get("stable_number",0)) if not pending_patch.is_empty() else 0
 	var remote_number := int(BuildInfo.metadata(remote).get("stable_number",0)) if remote_ok else 0
 	var newer_patch_available: bool = not pending_patch.is_empty() and remote_ok and remote.get("commit")!=pending_patch.get("commit") and remote.get("commit")!=local.get("commit") and pinned_commit.is_empty()
-	update_button.text = ("ПРОДОЛЖИТЬ №%d"%pending_number if pending_number>0 else "ПРОДОЛЖИТЬ") if not pending_patch.is_empty() else ("↓  УСТАНОВИТЬ" if not installed_ok else "↻  ОБНОВИТЬ")
+	var update_glyph := "download" if not installed_ok or not pending_patch.is_empty() else "refresh"
+	update_button.text = ("Продолжить №%d"%pending_number if pending_number>0 else "Продолжить") if not pending_patch.is_empty() else ("Установить" if not installed_ok else "Обновить")
 	update_button.disabled = (locked or (installed_ok and (not pinned_commit.is_empty() or (pending_patch.is_empty() and remote_ok and same_build)))) and not patch_active
 	if patch_active:
-		update_button.text = "ПАУЗА…" if patch_pause_requested else "⏸  ПАУЗА"
+		update_glyph = "pause"
+		update_button.text = "Пауза…" if patch_pause_requested else "Пауза"
 		update_button.disabled = patch_pause_requested
 	discard_patch.visible = selected_tab==0 and not pending_patch.is_empty()
 	discard_patch.disabled = locked
 	if newer_patch_available:
-		discard_patch.text = "СКАЧАТЬ №%d"%remote_number if remote_number>0 else "СКАЧАТЬ НОВУЮ"
+		discard_patch.text = "Скачать №%d"%remote_number if remote_number>0 else "Скачать новую"
 		discard_patch.tooltip_text = "Заменить незавершённый патч №%d на проверенную версию №%d и сразу начать загрузку."%[pending_number,remote_number]
 	else:
-		discard_patch.text = "СБРОСИТЬ ПАТЧ"
+		discard_patch.text = "Сбросить патч"
 		discard_patch.tooltip_text = "Отменить незавершённый патч. Чтобы продолжить его, нажми «ПРОДОЛЖИТЬ»."
 	var update_primary := not installed_ok or update_available() or not pending_patch.is_empty()
-	update_button.add_theme_stylebox_override("normal",style(ORANGE if update_primary else Color("191b20"),Color("ff863e") if update_primary else Color("343740")))
-	update_button.add_theme_stylebox_override("hover",style(Color("ff7529") if update_primary else Color("27262a"),Color("ff9b59")))
+	launcher_home.layout_actions(_game_running() and not starting,update_primary,update_glyph,self_available())
 	if not pending_patch.is_empty():
 		var pending_caption := "№%d"%pending_number if pending_number>0 else "выбранную версию"
 		var newer_caption := " Для перехода на новую версию нажми нижнюю кнопку." if newer_patch_available else ""
@@ -2150,17 +1956,17 @@ func refresh() -> void:
 	if patch_active:
 		update_button.tooltip_text = "Приостановить загрузку. Проверенные части останутся на диске."
 		self_button.tooltip_text = "Приостановить игровой патч и проверить обновление лаунчера."
-	connection.text = "● Доступен" if online else "● Не проверен / офлайн"
-	connection.add_theme_color_override("font_color",GREEN if online else MUTED)
+	launcher_home.set_online(online)
 	var feed := news_source()
 	var items: Array=feed.get("news",[])
 	news_title.text=BuildInfo.title(feed) if not feed.is_empty() else "Последняя версия игры"
 	news_body.text=str(items[0]["title"]) if not items.is_empty() else "Важные изменения появятся в новостях."
-	news_meta.text="01 / ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ" if items.is_empty() else str(items[0]["category"]).to_upper()+"  /  "+News.date_caption(str(items[0]["date"]))
+	news_meta.text="ПОСЛЕДНЕЕ ОБНОВЛЕНИЕ" if items.is_empty() else str(items[0]["category"]).to_upper()+"    /    "+News.date_caption(str(items[0]["date"]))
 	news_body.tooltip_text=str(items[0]["title"]) if not items.is_empty() else ""
 	news_body.mouse_filter=Control.MOUSE_FILTER_PASS
 	news_excerpt.text=str(items[0]["body"]) if not items.is_empty() else "Открой ленту новостей, чтобы узнать подробности."
 	news_excerpt.tooltip_text=news_excerpt.text
+	launcher_home.layout_news()
 	if selected_tab==1: render_news()
 	refresh_save_controls()
 	refresh_settings_summary()
@@ -2839,11 +2645,13 @@ func _refresh_launch_recovery() -> void:
 		recovery_button.text="Игра закрыта"
 		recovery_button.tooltip_text="Нажми только после закрытия игры, чтобы разрешить обновления."
 		recovery_button.disabled=false
+		launcher_home.set_recovery_glyph("check")
 		return
 	var stalled := _slow_launch()
 	recovery_button.text = "Отменить запуск" if stalled else "Папка игры"
 	recovery_button.tooltip_text = "Только если окно игры не появилось. Требуется подтверждение." if stalled else "Открыть папку установленной игры для прямого запуска EXE"
 	recovery_button.disabled = not stalled and (launching or _game_running() or not U.valid(local) or (busy and not checking_remote))
+	launcher_home.set_recovery_glyph("stop" if stalled else "folder")
 
 func launch_recovery() -> void:
 	if direct_game_open:
@@ -3422,8 +3230,10 @@ func poll_career_rank() -> void:
 	if latest.is_empty():
 		career_rank_icon.hide()
 		career_rank_level=-1
-		career_elo_label.text="Нет данных рейтинга"
-		career_rank_label.text="Появится после сохранения игры"
+		launcher_home.set_career_layout(false)
+		career_elo_label.text="Нет рейтинга"
+		career_rank_label.text="После сохранения игры"
+		career_rank_label.tooltip_text="Рейтинг появится после сохранения игры"
 		return
 	var elo:=int(latest["elo"])
 	var rank:=career_level(elo)
@@ -3431,8 +3241,9 @@ func poll_career_rank() -> void:
 		career_rank_icon.texture=load("res://faceit_levels/%d.svg"%rank) as Texture2D
 		career_rank_level=rank
 	career_rank_icon.visible=career_rank_icon.texture!=null
+	launcher_home.set_career_layout(career_rank_icon.visible)
 	career_elo_label.text="%d ELO"%elo
-	career_rank_label.text="LVL %d  ·  %s"%[rank,str(latest.get("name",""))]
+	career_rank_label.text="%s  ·  Ур. %d"%[str(latest.get("name","")),rank]
 	career_rank_label.tooltip_text=career_rank_label.text
 
 # Same thresholds as scripts/faceit_level_badge.gd and faceit_rules.gd.

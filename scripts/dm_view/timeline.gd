@@ -268,8 +268,8 @@ func _advance(step: float, animate: bool) -> Array:
 		var tick := floori(reached)
 		if animate:
 			for i in range(floori(_played)+1,count+1):
-				for step in s.path.frames[i].audio:
-					if _beat.heard(step[0],i,_played,reached): footsteps.append(step)
+				for footstep in s.path.frames[i].audio:
+					if _beat.heard(footstep[0],i,_played,reached): footsteps.append(footstep)
 		_played = reached
 		while _event_index<s.codes.size() and _beat.marks[_event_index].reveal<=reached:
 			candidates.append(_apply(s,_event_index))

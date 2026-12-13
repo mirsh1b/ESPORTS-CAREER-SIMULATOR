@@ -168,10 +168,10 @@ func load_career() -> Dictionary:
 	var restored:=_with_defaults(context["parsed"])
 	return _finish_career_restore(context,restored,save_path,false)
 
-func _normalize_owned_for_restore(schema: Script,parsed: Dictionary) -> Dictionary:
+func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool) -> Dictionary:
 	# SaveSchema normalization is pure detached-data work. No scene nodes,
 	# live career, UI, simulation or disk writes enter this worker.
-	var restored: Variant=schema.call("normalize",parsed,true)
+	var restored: Variant=schema.call("normalize",parsed,true,linked)
 	return restored if restored is Dictionary and _readable(restored) else {}
 
 func load_career_cooperative() -> Dictionary:
@@ -212,7 +212,7 @@ func _restore_owned(path: String,slot: int,selected: Dictionary) -> Dictionary:
 	_report_load("normalize")
 	var schema:=_dependency(SCHEMA_PATH)
 	if schema==null: return {}
-	var restored:=_normalize_owned_for_restore(schema,context["parsed"])
+	var restored:=_normalize_owned_for_restore(schema,context["parsed"],bool(context.get("knowledge_linked",false)))
 	context.erase("parsed")
 	return _finish_career_restore(context,restored,path,true)
 
@@ -247,6 +247,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	# Migrate only the selected career below; unrelated slots stay untouched.
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
 	var parsed: Dictionary=selected.get("data",{})
+	var linked:=bool(selected.get("knowledge_linked",false))
 	var source: String=selected.get("path","")
 	selected.clear()
 	# All migration backups below must preserve the same validated checkpoint,
@@ -326,7 +327,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 		push_error("Cannot protect original career before market and stats migration: "+path)
 		return {}
 	phase_started=_load_timing("combat history migration / upgrade backup",phase_started)
-	return {"parsed":parsed,"source":source,"source_digest":source_digest,"backup_source":backup_source,"upgrade_pending":upgrade_pending,"load_started":load_started,"phase_started":phase_started}
+	return {"parsed":parsed,"knowledge_linked":linked,"source":source,"source_digest":source_digest,"backup_source":backup_source,"upgrade_pending":upgrade_pending,"load_started":load_started,"phase_started":phase_started}
 
 func _finish_career_restore(context: Dictionary,restored: Dictionary,path: String,disk_only: bool=false) -> Dictionary:
 	if restored.is_empty(): return {}
@@ -909,10 +910,90 @@ func queue_social_save(career: Dictionary) -> bool:
 		return true
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
+# A settled exit must not deep-clone the rest of the world after capturing
+# the roster. A single social/training ledger can itself exceed the remaining
+# RAM. Keep these private strings/bytes on the same paused boundary, never
+# let a background thread read a live container, and re-check every yield.
+func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary) -> bool:
+	var array:=rows is Array
+	var keys: Array=[]
+	if not array:
+		keys=rows.keys()
+		if not keys.all(func(k: Variant) -> bool: return k is String):
+			out.append(JSON.stringify(rows,"",true,true))
+			return true
+		keys.sort()
+	var count:int=rows.size()
+	out.append("[" if array else "{")
+	for i in range(count):
+		if i>0: out.append(",")
+		if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
+		var item: Variant=rows[i] if array else rows[keys[i]]
+		# Traverse large children one level further instead of creating one
+		# serialized string for a whole nested archive / training history.
+		if depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
+			if not await _capture_exit_rows(out,item,depth-1,guard): return false
+		else:
+			out.append(JSON.stringify(item,"",true,true))
+		if Time.get_ticks_usec()>=int(guard["deadline"]):
+			var tree:=get_tree()
+			await tree.process_frame
+			var live: Dictionary=guard["live"]
+			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
+			if not is_same(live.get(guard["field"]),guard["origin"]) or rows.size()!=count: return false
+			guard["deadline"]=Time.get_ticks_usec()+16000
+	out.append("]" if array else "}")
+	return true
+
+# Compact the same exactly reproducible caches the writer would remove
+# before encoding. Leave scalar metadata available to the verified writer.
+func _capture_exit_tail(career: Dictionary,source: Dictionary,path: String) -> Dictionary:
+	_prepare_prehistory(career)
+	var snapshot:=DerivedData.checkpoint(source).duplicate()
+	var guard:={"live":career,"path":path,"deadline":Time.get_ticks_usec()+16000}
+	for key in snapshot.keys():
+		var value: Variant=snapshot[key]
+		if typeof(value)>=TYPE_PACKED_BYTE_ARRAY:
+			snapshot[key]=value.duplicate()
+			continue
+		if not (value is Array or value is Dictionary): continue
+		if key=="world_prehistory" and not _frozen_prehistory.is_empty() and is_same(value,_frozen_prehistory): continue
+		guard["field"]=key
+		guard["origin"]=career.get(key)
+		if key=="profile_match_archive" and value is Dictionary and value.has(ColdArchive.FIELD):
+			# Preserve the existing cold-page materialization, indexing and
+			# post-commit acknowledgement. Never stringify a disk locator.
+			var archive: Dictionary=value.duplicate()
+			var cold:=ColdArchive.snapshot(career)
+			if not cold.is_empty(): archive[ColdArchive.FIELD]=cold
+			var ordinary_keys:=archive.keys().all(func(k: Variant) -> bool: return k is String)
+			for child in archive.keys():
+				if child==ColdArchive.FIELD and not cold.is_empty(): continue
+				var part: Variant=archive[child]
+				if typeof(part)>=TYPE_PACKED_BYTE_ARRAY:
+					archive[child]=part.duplicate()
+					continue
+				if not (part is Array or part is Dictionary): continue
+				if not ordinary_keys or child==ColdArchive.FIELD:
+					archive[child]=part.duplicate(true)
+					continue
+				var block:=StreamCheckpoint.CapturedRows.new(child)
+				if not await _capture_exit_rows(block,part,2,guard): return {}
+				if not block.finish(): return {}
+				archive[child]=block
+			snapshot[key]=archive
+			continue
+		var field:=StreamCheckpoint.CapturedRows.new(key)
+		if not await _capture_exit_rows(field,value,2,guard): return {}
+		if not field.finish(): return {}
+		snapshot[key]=field
+	return snapshot
+
 # Normal close only, once the activity has settled and the scene is paused.
 # Capture the largest branches one row at a time instead of cloning an entire
 # second roster, serializing it and destroying it on the next thread join.
-# Everything else takes the regular owned snapshot path (including cold pages).
+# Small careers retain the regular snapshot. For large ones the remainder
+# follows the same sliced path, with immutable prehistory and cold pages.
 func queue_settled_save(career: Dictionary) -> bool:
 	var tree:=get_tree()
 	if not tree.paused or IdentityCheckpoint.blocked(career) or not _readable(career): return false
@@ -936,26 +1017,32 @@ func queue_settled_save(career: Dictionary) -> bool:
 				keys=rows.keys()
 				if not keys.all(func(k: Variant) -> bool: return k is String): continue
 				keys.sort()
-			var capture:=StreamCheckpoint.CapturedRows.new()
-			capture.parts.append("[" if rows is Array else "{")
+			var capture:=StreamCheckpoint.CapturedRows.new(key)
+			capture.append("[" if rows is Array else "{")
 			for i in range(count):
 				var row: Variant=rows[i] if rows is Array else rows[keys[i]]
 				if key=="faceit_players" and row is Dictionary:
 					row=DerivedData._profile(row)
 				var prefix: String="" if i==0 else ","
 				if rows is Dictionary: prefix+=JSON.stringify(keys[i],"",true,true)+":"
-				capture.parts.append(prefix+JSON.stringify(row,"",true,true))
+				capture.append(prefix+JSON.stringify(row,"",true,true))
 				if Time.get_ticks_usec()>=deadline:
 					await tree.process_frame
 					if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career): return false
 					if not is_same(career.get(key),rows) or rows.size()!=count: return false
 					deadline=Time.get_ticks_usec()+SLICE_USEC
-			capture.parts.append("]" if rows is Array else "}")
-			capture.parts.make_read_only()
+			capture.append("]" if rows is Array else "}")
+			if not capture.finish(): return false
 			source[key]=capture
 	if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
-	var snapshot:=_career_snapshot(source)
+	var snapshot: Dictionary
+	if StreamCheckpoint.captured(source):
+		snapshot=await _capture_exit_tail(career,source,path)
+	else:
+		snapshot=_career_snapshot(source)
+	if snapshot.is_empty() or not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+	if not is_same(pending_before,_pending_social_snapshot): return false
 	# Keep the old pending save until the replacement is complete. The same
 	# single writer applies previous cold-page acknowledgements before launch.
 	if _autosave_thread.is_started():
@@ -1364,14 +1451,16 @@ func _prepare_primary_load(path: String) -> Dictionary:
 		var absolute:=ProjectSettings.globalize_path(candidate)
 		var digest:=FileAccess.get_sha256(absolute)
 		if digest.length()!=64: continue
-		var parsed:=_read(candidate,Callable(self,"_report_load"))
-		if parsed.is_empty(): continue
+		# Collapse only exact duplicate observer-local diary rows before
+		# decoding the following archives. The protected bytes never change.
+		var parsed:=Codec.read_dictionary(candidate,false,Callable(self,"_report_load"),DerivedData.relink_knowledge)
+		if not _readable(parsed): continue
 		_report_load("verify")
 		if signature!=_slot_signature(path) or FileAccess.get_sha256(absolute)!=digest:
 			# Do not retain or publish a moving checkpoint.
 			return {}
 		_load_timing("worker read / decompress / JSON",started)
-		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed}
+		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true}
 	return {}
 
 func open_slot_for_load(slot: int) -> bool:

@@ -40,11 +40,57 @@ var _reused_pages := 0
 
 const CAPTURE_FIELDS:=["faceit_players","identity_knowledge_v1","match_archive"]
 
-# Exit can capture hot rows directly as the exact JSON normally emitted by
-# _emit_value. Only complete, owned strings cross to the writer. This marker
-# is never attached to a live career or stored in either checkpoint format.
+# Only used on a settled, paused exit. Seal complete JSON frames as UTF-8
+# while capturing: retaining every row as UTF-32 until the writer joins
+# otherwise costs almost four times the payload on a mature career.
+# Never attach this marker to the live career or to either save format.
 class CapturedRows:
-	var parts: Array[String] = []
+	var prefix: String
+	var frames: Array[PackedByteArray] = []
+	var _pending := PackedStringArray()
+	var _count := 0
+	var _valid := true
+
+	func _init(key: String) -> void:
+		# Reserve the writer's prefix in the first frame; the writer still
+		# supplies its own actual prefix, including the first-field exception.
+		prefix=","+JSON.stringify(key,"",true,true)+":"
+		_count=prefix.length()
+
+	func append(text: String) -> void:
+		var cursor:=0
+		while _valid and cursor<text.length():
+			var take:=mini(FRAME_CHARS-_count,text.length()-cursor)
+			_pending.append(text.substr(cursor,take))
+			_count+=take
+			cursor+=take
+			if _count==FRAME_CHARS: _seal()
+
+	func _seal() -> void:
+		if _pending.is_empty(): return
+		var bytes:="".join(_pending).to_utf8_buffer()
+		_pending.clear()
+		_count=0
+		if bytes.is_empty() or bytes.size()>Codec.CHUNK_BYTES:
+			_valid=false
+			return
+		frames.append(bytes)
+
+	func finish() -> bool:
+		_seal()
+		frames.make_read_only()
+		return _valid and not frames.is_empty()
+
+	func text_frame(bytes: PackedByteArray) -> String:
+		# A U+FEFF at the split is string data, not a byte-order mark.
+		var marked:=PackedByteArray([32])
+		marked.append_array(bytes)
+		return marked.get_string_from_utf8().substr(1)
+
+	func json_value() -> String:
+		var pieces:=PackedStringArray()
+		for bytes in frames: pieces.append(text_frame(bytes))
+		return "".join(pieces)
 
 static func captured(career: Dictionary) -> bool:
 	for key in CAPTURE_FIELDS:
@@ -52,15 +98,25 @@ static func captured(career: Dictionary) -> bool:
 	return false
 
 # The legacy fallback also needs raw JSON, never a quoted string or Object.
-# Only the outer dictionary may contain captured rows and its keys are strings.
+# Only the root and the non-cold branches of the match archive can contain
+# capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
 	if not captured(career): return JSON.stringify(career,"",true,true)
-	var keys := career.keys()
-	keys.sort()
-	var fields := PackedStringArray()
+	return _captured_object(career,true)
+
+static func _captured_object(data: Dictionary,root: bool) -> String:
+	var keys:=data.keys()
 	for key in keys:
-		var value: Variant=career[key]
-		var raw := "".join(value.parts) if value is CapturedRows else JSON.stringify(value,"",true,true)
+		if not key is String: return JSON.stringify(data,"",true,true)
+	keys.sort()
+	var fields:=PackedStringArray()
+	for key in keys:
+		var value: Variant=data[key]
+		var raw: String
+		if value is CapturedRows: raw=value.json_value()
+		elif root and key=="profile_match_archive" and value is Dictionary:
+			raw=_captured_object(value,false)
+		else: raw=JSON.stringify(value,"",true,true)
 		fields.append(JSON.stringify(key,"",true,true)+":"+raw)
 	return "{"+",".join(fields)+"}"
 
@@ -140,7 +196,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			_append(prefix)
 			var depth := 1 if key=="faceit_players" else (3 if key=="profile_match_archive" else 2)
 			_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0)
-			_flush()
+			_flush(true)
 		_sections[key]={"prefix":prefix,"frames":_section,"raw_bytes":_total-raw_start,"stored_bytes":_out_offset-disk_start}
 		_previous=[]
 		_previous_by_digest={}
@@ -179,7 +235,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 func _emit_value(value: Variant, depth: int, route: int=0) -> void:
 	if not _ok: return
 	if value is CapturedRows:
-		for part in value.parts: _append(part)
+		_emit_captured(value)
 		return
 	if route==3 and value is Dictionary:
 		_emit_cold_pages(value)
@@ -256,22 +312,60 @@ func _emit_cold_pages(pages: Dictionary) -> void:
 			if sealed: _page_sources[key]=page
 	_append("}")
 
+func _emit_captured(value: CapturedRows) -> void:
+	if value.frames.is_empty():
+		_ok=false
+		return
+	if _parts.size()!=1 or _parts[0]!=value.prefix:
+		# The first field has no preceding comma; nested archive fields
+		# can begin partway into a frame. Re-split using the actual prefix.
+		for bytes in value.frames:
+			if not _ok: return
+			_append(value.text_frame(bytes))
+		return
+	var first:=_parts[0].to_utf8_buffer()
+	_parts.clear()
+	_chars=0
+	first.append_array(value.frames[0])
+	_flush_bytes(first,value.frames.size()==1)
+	for i in range(1,value.frames.size()):
+		if not _ok: return
+		_flush_bytes(value.frames[i],i==value.frames.size()-1)
+
 func _append(value: String) -> void:
 	var cursor := 0
 	while _ok and cursor<value.length():
+		# A final character can land exactly on the frame boundary. Only
+		# flush eagerly when we know another character follows.
+		if _chars==FRAME_CHARS:
+			_flush()
+			if not _ok: return
 		var count := mini(FRAME_CHARS-_chars,value.length()-cursor)
 		_parts.append(value.substr(cursor,count))
 		_chars+=count
 		cursor+=count
-		if _chars==FRAME_CHARS: _flush()
 
-func _flush() -> void:
+func _flush(end_of_field: bool=false) -> void:
 	if not _ok or _chars==0: return
 	var raw := "".join(_parts).to_utf8_buffer()
 	_parts.clear()
 	_chars=0
+	_flush_bytes(raw,end_of_field)
+
+# The two producers use identical code-point boundaries; hashing, verified
+# frame reuse, compression and atomic publication all stay on the one writer.
+func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
 	if raw.is_empty() or raw.size()>Codec.CHUNK_BYTES:
 		_ok=false
+		return
+	# Existing NRZ2 section readers recognize a following top-level key
+	# only after a short frame in BYTES. Less than FRAME_CHARS code points
+	# can still exceed that threshold in UTF-8. End every such section
+	# with a short frame, without inserting or dropping any JSON byte.
+	# Every complete JSON value ends in an ASCII token.
+	if end_of_field and raw.size()>=FRAME_CHARS and raw[-1]<128:
+		_flush_bytes(raw.slice(0,raw.size()-1))
+		if _ok: _flush_bytes(raw.slice(raw.size()-1))
 		return
 	var digest := Codec._raw_digest(raw)
 	if digest.length()!=64:

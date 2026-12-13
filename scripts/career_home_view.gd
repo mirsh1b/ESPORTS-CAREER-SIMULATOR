@@ -28,6 +28,8 @@ const VITALS := [
 var letter_id := 0
 var _hero: Panel
 var _sky: Control
+var _artwork: SubViewport
+var _painting: TextureRect
 var _day: Label
 var _heading: Label
 var _detail: Label
@@ -90,8 +92,19 @@ func _build_hero() -> void:
 	_hero.name = "StartPageHero"
 	# One rounded mask for all artwork. The buttons sit above the drawing.
 	_hero.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+	# The vector stadium is static but the renderer otherwise submits all
+	# its primitives every frame. Bake only that opaque layer at the actual
+	# display density. Text, controls, focus and time stay on the live canvas.
+	_artwork = SubViewport.new()
+	_artwork.disable_3d = true
+	_artwork.gui_disable_input = true
+	_artwork.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_hero.add_child(_artwork)
 	_sky = Arena.new()
-	_hero.add_child(_sky)
+	_artwork.add_child(_sky)
+	_painting = K.texture(_hero,_artwork.get_texture())
+	_painting.stretch_mode = TextureRect.STRETCH_SCALE
+	_painting.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_day = K.label(_hero,"",19,Color("#ffaa73"),true)
 	_heading = K.label(_hero,"",56,K.INK,true)
 	_detail = K.label(_hero,"",25,Color("#c1ccdc"))
@@ -223,8 +236,31 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 	_rank.visible = int(data.get("elo",-1)) >= 0 and level_art != null
 	_layout()
 
+func _ready() -> void:
+	# The logical layout can stay fixed when the window changes resolution.
+	get_viewport().size_changed.connect(_rasterize_arena)
+	_rasterize_arena()
+
+func _rasterize_arena() -> void:
+	if not is_inside_tree() or _sky.size.x < 5 or _sky.size.y < 5: return
+	var transform_px := get_viewport().get_final_transform() * _hero.get_global_transform_with_canvas()
+	var density := transform_px.get_scale().abs()
+	if density.x <= 0 or density.y <= 0: return
+	# Keep the original subpixel phase. The rounded parent mask clips the
+	# fractional border; a texture texel corresponds to one display pixel.
+	var phase := transform_px.origin - transform_px.origin.floor()
+	var extent := Vector2i((phase + _sky.size*density).ceil())
+	var canvas := Transform2D(0.0,density,0.0,phase)
+	if _artwork.size == extent and _artwork.canvas_transform == canvas: return
+	_artwork.size = extent
+	_artwork.canvas_transform = canvas
+	_painting.position = -phase/density
+	_painting.size = Vector2(extent)/density
+	_artwork.render_target_update_mode = SubViewport.UPDATE_ONCE
+
 func _position_hero(w: float, h: float) -> void:
 	K.place(_sky,0,0,w,h)
+	_rasterize_arena()
 	var pad := clampf(w*0.04,18,53)
 	var wide := w > 970
 	var content_width := minf(w-pad*2, maxf(640,w*0.60))

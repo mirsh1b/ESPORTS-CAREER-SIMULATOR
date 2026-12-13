@@ -248,7 +248,7 @@ static func style_subtabs(tabs: TabContainer) -> void:
 	tabs.add_theme_color_override("font_hovered_color",WHITE)
 	tabs.add_theme_font_size_override("font_size",14)
 
-static func tab_bar(ui) -> void:
+static func tab_bar(ui,verification: Variant=null) -> void:
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation",5)
 	row.add_theme_constant_override("v_separation",5)
@@ -266,7 +266,7 @@ static func tab_bar(ui) -> void:
 	var person_visible: bool=not ui.faceit_workspace or ui.profile_id=="you"
 	if not person_visible:
 		var profile: Dictionary=load("res://scripts/faceit_world.gd").profile(ui.career,ui.profile_id)
-		person_visible=load("res://scripts/link_sections.gd").faceit_connection(ui.career,profile)
+		person_visible=load("res://scripts/link_sections.gd").faceit_connection(ui.career,profile,verification)
 	for key in tabs:
 		if not person_visible and key in ["MODES","CAREER","CHEMISTRY"]: continue
 		# Official statistics are part of the general profile, not a duplicate page.

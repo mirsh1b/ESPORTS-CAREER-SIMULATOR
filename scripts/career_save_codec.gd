@@ -38,8 +38,11 @@ static func read_text(path: String) -> String:
 # NRZ2 container. Parse complete sections instead of materializing a
 # world-sized UTF-32 String. No format change, no skipped fields.
 # Older NRZ2, NRZ1 and plain JSON always have the original fallback.
-static func read_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable()) -> Dictionary:
-	var streamed:=_read_sectioned_dictionary(path,identity_only,progress)
+# Optional rehydration works only on detached dictionaries, after parsing
+# a complete value. It must not publish data or have external side effects:
+# the final digest can still reject the file, or framing can fall back.
+static func read_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
+	var streamed:=_read_sectioned_dictionary(path,identity_only,progress,rehydrate)
 	if not streamed.is_empty(): return streamed
 	if progress.is_valid(): progress.call("decode",0,0)
 	var raw:=_read_bytes(path,"",progress)
@@ -52,6 +55,7 @@ static func read_dictionary(path: String,identity_only: bool=false,progress: Cal
 	if parser.parse(serialized)!=OK or not parser.data is Dictionary: return {}
 	var parsed: Dictionary=parser.data
 	if identity_only: return {"player_name":parsed.get("player_name"),"elo":parsed.get("elo")}
+	if rehydrate.is_valid(): rehydrate.call(parsed)
 	return parsed
 
 # Only a successfully parsed complete object fragment can delimit a section.
@@ -83,7 +87,18 @@ static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,resu
 	if not identity_only or key in ["player_name","elo"]: result[key]=section[key]
 	return true
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable()) -> Dictionary:
+# Legacy streams flushed at 512 Ki Unicode characters, not bytes.
+# Only inspect a potentially short final frame at an ordered key hint.
+# This is a bounded slice of one frame, never a copy of the whole section.
+# A hint still requires successful parsing, the expected key and the digest.
+const LEGACY_FRAME_CHARS := 512 * 1024
+
+static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bool:
+	if previous_size<LEGACY_FRAME_CHARS: return true
+	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
+	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
+
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	if file.get_length()<=HEADER_BYTES or file.get_buffer(4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
@@ -127,6 +142,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 			part.append(125)
 			var tail:=_parse_fragment(part)
 			if not _take_fragment(tail,current_key,seen,result,identity_only): return {}
+			part=PackedByteArray()
+			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
 			closed=true
 			break
 		if part.size()==1:
@@ -134,21 +151,24 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 			if current_key.is_empty(): return {}
 		# Top-level sections are emitted in increasing key order. The
 		# short-frame hint and key order exclude ordinary archive subpages.
-		if part.size()>1 and previous_size<512*1024 and count>2 and block[0]==44 and block[1]==34:
+		if part.size()>1 and count>2 and block[0]==44 and block[1]==34:
 			var next_key:=_frame_field(block,1)
-			if not next_key.is_empty() and next_key>current_key:
+			if not next_key.is_empty() and next_key>current_key and _short_section_frame(part,previous_size):
 				part.append(125)
 				var section:=_parse_fragment(part)
-				part.resize(part.size()-1)
 				if not section.is_empty():
 					if not _take_fragment(section,current_key,seen,result,identity_only): return {}
+					# Release the raw bytes before restoring shared references.
+					# The same worker can reuse freed storage for later fields.
 					part=PackedByteArray()
+					if not identity_only and rehydrate.is_valid(): rehydrate.call(section)
 					part.append(123)
 					part.append_array(block.slice(1))
 					current_key=next_key
 					previous_size=count
 					failed_boundaries=0
 					continue
+				part.resize(part.size()-1)
 				failed_boundaries+=1
 				if failed_boundaries>8: return {}
 		part.append_array(block)

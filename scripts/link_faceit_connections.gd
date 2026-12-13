@@ -419,15 +419,15 @@ static func person_fields_visible(c: Dictionary,profile: Dictionary,viewer: Stri
 
 # A viewer can see a public link, not the account's private verification.
 # This is a disclosure of one current account, not other aliases or owner history.
-static func visible(c: Dictionary, profile: Dictionary, viewer: String="you") -> bool:
+static func visible(c: Dictionary, profile: Dictionary, viewer: String="you",verification: Variant=null) -> bool:
 	var id := str(profile.get("id",""))
 	if id=="you":
 		var state: Dictionary=c.get("faceit_accounts",{})
 		var slot := str(state.get("active",""))
 		var account: Variant=state.get("own",{}).get(slot)
-		if not account is Dictionary or not own_connected(c,slot): return false
+		if not account is Dictionary or not own_connected(c,slot,verification): return false
 		return viewer=="you" or own_public(account) or _shared_with(c,account,str(account["account_uid"]),viewer)
-	return npc_visible(c,profile,viewer)
+	return npc_visible(c,profile,viewer,verification)
 
 
 # Grants are consent for one stable FACEIT UID and one registered LINK UID.

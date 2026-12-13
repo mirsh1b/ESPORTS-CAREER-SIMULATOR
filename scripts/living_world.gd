@@ -199,10 +199,22 @@ static func club_players(c: Dictionary, tag: String) -> Array:
 
 # Hydrate only the requested club with exactly the same live roster rules as
 # the full scene. Never cache lineups across maps: injuries/form can change.
-static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dictionary,market_context: Dictionary={},ui_lineup: bool=false) -> void:
+static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dictionary,market_context: Dictionary={},ui_lineup: bool=false,ui_compact: bool=false) -> void:
 	var roster: Array=[]
 	if not c.get("club_market",{}).is_empty():
-		roster=Market.lineup(c,str(club["tag"]),false,Callable(),market_context)
+		roster=Market.lineup(c,str(club["tag"]),false,Callable(),market_context,ui_compact)
+		if ui_compact:
+			# The planner runs the same selection, cover and role repair, returning
+			# owned IDs/roles instead of deep-copying entire NPC biographies.
+			# Read strength inputs from this call's exact roster. Form.ensure
+			# normalizes its argument, so the condition must stay private.
+			for member in roster:
+				var selected: Dictionary=market_context["first"][str(member["id"])]
+				member["name"]=selected["name"]
+				member["skill"]=selected["skill"]
+				member["elo"]=selected["elo"]
+				if selected.get("condition") is Dictionary:
+					member["condition"]=selected["condition"].duplicate(true)
 	else:
 		for id in s["clubs"].get(str(club["tag"]),{}).get("roster",[]):
 			if by_id.has(id) and Market.pro_age_eligible(by_id[id],int(c.get("day",1))): roster.append(by_id[id])
@@ -235,10 +247,13 @@ static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -
 	var by_id:=index(c)
 	# Recompute for every scene read; never persist medical or roster selections.
 	var market_context: Dictionary=Market.lineup_context(c) if (batch_rankings or not ui_tier.is_empty()) and not c.get("club_market",{}).is_empty() else {}
+	# Only HLTV requests a displayed tier. The non-UI and legacy duplicate-ID
+	# paths keep the full selected objects; no lookup may conflate identities.
+	var ui_compact: bool=not ui_tier.is_empty() and not market_context.is_empty() and market_context["first"].size()==c.get("faceit_players",[]).size()
 	for division in divisions:
 		var preview:=ui_tier==UI_ALL_TIERS or (not ui_tier.is_empty() and str(division["tier"])==ui_tier)
 		for club in division["teams"]:
-			_scene_club(c,club,s,by_id,market_context,preview)
+			_scene_club(c,club,s,by_id,market_context,preview,ui_compact)
 	return divisions
 
 # The match engine needs one team, not the entire league presentation.

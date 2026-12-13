@@ -678,9 +678,9 @@ static func _link_publish(ui,slot: String,expected_uid: String,publish: bool) ->
 	if LinkConnections.change_own(c,slot,expected_uid,"PUBLISH" if publish else "HIDE"):
 		ui._save_faceit_social()
 
-static func faceit_connection(c: Dictionary,profile: Dictionary) -> bool:
+static func faceit_connection(c: Dictionary,profile: Dictionary,verification: Variant=null) -> bool:
 	Accounts.state(c)
-	return LinkConnections.visible(c,profile)
+	return LinkConnections.visible(c,profile,"you",verification)
 
 static func _identity_banner(index: int,design: int=0,motif: int=0) -> Texture2D:
 	index=clampi(index,0,LINK_ACCENTS.size()-1)

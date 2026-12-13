@@ -274,11 +274,15 @@ static func build_ladder(ui) -> void:
 	# Global Elo rank and filters need metadata only. Defer recent match
 	# aggregation until we know which rows can participate in the sort.
 	var detailed := str(ui.ladder_sort) not in ["ELO","LEVEL","SEASON ELO","MATCHES"]
-	var rankings: Array = Stats.rankings(career,false)
+	# The default view already has the exact global order (including Elo ties).
+	# Materialize the expensive presentation fields for the visible page only.
+	# Search, filters and alternative sorts retain the full ranking pipeline.
+	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
+	var rankings: Array = Stats.ranking_profiles(career) if direct else Stats.rankings(career,false)
 	var own_rank := 0
-	for entry in rankings:
-		if entry["id"] == "you":
-			own_rank = int(entry["rank"])
+	for i in range(rankings.size()):
+		if rankings[i]["id"] == "you":
+			own_rank = i+1
 			break
 	var title: Label=ui._label("EU  /  "+("ОБЩИЙ РЕЙТИНГ" if ui.ui_language=="ru" else "GLOBAL RANKINGS"),22,Color("#ff9251"),true)
 	ui.page_container.add_child(title)
@@ -335,14 +339,15 @@ static func build_ladder(ui) -> void:
 		season_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["season_gain"]) > int(b["season_gain"]) if int(a["season_gain"]) != int(b["season_gain"]) else int(a["rank"]) < int(b["rank"]))
 		for i in range(season_rows.size()):
 			season_ranks[season_rows[i]["id"]] = i+1
-	var filtered: Array = []
-	var search_term: String = ui.ladder_search.to_lower()
-	for entry in rankings:
-		if ui.ladder_filter != "ALL" and entry["tier"] != ui.ladder_filter and entry["level"] != ui.ladder_filter and not (ui.ladder_filter == "LVL 10" and entry["level"] == "ELITE"):
-			continue
-		if not search_term.is_empty() and not str(entry["name"]).to_lower().contains(search_term):
-			continue
-		filtered.append(entry)
+	var filtered: Array = rankings if direct else []
+	if not direct:
+		var search_term: String = ui.ladder_search.to_lower()
+		for entry in rankings:
+			if ui.ladder_filter != "ALL" and entry["tier"] != ui.ladder_filter and entry["level"] != ui.ladder_filter and not (ui.ladder_filter == "LVL 10" and entry["level"] == "ELITE"):
+				continue
+			if not search_term.is_empty() and not str(entry["name"]).to_lower().contains(search_term):
+				continue
+			filtered.append(entry)
 	var sort_mode: String = ui.ladder_sort
 	# Compute detailed statistics only for the filtered population. Non-stat
 	# sorts still fill the visible rows below, exactly as before.
@@ -378,8 +383,8 @@ static func build_ladder(ui) -> void:
 	_ladder_header(ui,table)
 	var offset := int(ui.ladder_page) * page_size
 	for i in range(offset, mini(offset + page_size, filtered.size())):
-		var entry: Dictionary = filtered[i]
-		Stats.complete_ranking_row(entry)
+		var entry: Dictionary = Stats.ranking_row(career,filtered[i],i+1) if direct else filtered[i]
+		if not direct: Stats.complete_ranking_row(entry)
 		var played := int(entry["matches"])
 		var has_stats := int(entry["count"]) > 0
 		var color := GREEN if entry["id"] == "you" else WHITE

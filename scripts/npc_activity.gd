@@ -6,6 +6,7 @@ const Injuries = preload("res://scripts/player_injuries.gd")
 const LifeTime = preload("res://scripts/life_activity_time.gd")
 const LifePhase = preload("res://scripts/npc_life_phase.gd")
 
+const TeamLife = preload("res://scripts/team_life.gd")
 const Data = preload("res://scripts/game_data.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -17,6 +18,7 @@ static var division_tags: Dictionary = {}
 # pool workers never access either mutable cache. No career state is stored.
 static var _day_type_days: Dictionary = {}
 static var _schedule_days: Dictionary = {}
+static var _ranked_days: Dictionary = {}
 const MEMO_DAYS := 4
 const MEMO_PLAYERS := 4096
 
@@ -33,6 +35,7 @@ static func clear_runtime_memos() -> void:
 	if OS.get_thread_caller_id()!=OS.get_main_thread_id(): return
 	_day_type_days.clear()
 	_schedule_days.clear()
+	_ranked_days.clear()
 	_native_days.clear()
 
 static var _generation_memo_lock := Mutex.new()
@@ -45,7 +48,7 @@ static func begin_generation_memo() -> void:
 	var thread_id := OS.get_thread_caller_id()
 	if thread_id==OS.get_main_thread_id(): return
 	_generation_memo_lock.lock()
-	_generation_memos[thread_id] = {"day_type":{},"schedule":{},"native":{}}
+	_generation_memos[thread_id] = {"day_type":{},"schedule":{},"native":{},"ranked":{}}
 	_generation_memo_lock.unlock()
 
 static func end_generation_memo() -> void:
@@ -61,6 +64,7 @@ static func _memo_cache(kind: String) -> Variant:
 		match kind:
 			"day_type": return _day_type_days
 			"schedule": return _schedule_days
+			"ranked": return _ranked_days
 			"native": return _native_days
 		return null
 	_generation_memo_lock.lock()
@@ -346,14 +350,22 @@ static func casual_age_factor(p: Dictionary,mode: String) -> float:
 	if p.has("pro_retired_day_v1"): factor*=0.65
 	return factor
 
-static func daily_mode_interest(p: Dictionary,day: int,mode: String) -> float:
-	var goal_factor := ambition_interest(p,day,mode)*casual_age_factor(p,mode) if mode in ["FACEIT","DM"] else 1.0
-	if native_daily_enabled and mode in ["FACEIT","DM"]:
-		var native := _native_day(p,day)
-		if not native.is_empty(): return native[7 if mode=="FACEIT" else 8]*LifePhase.factor(p,day,mode)*goal_factor
+static func _mode_roll(p: Dictionary,day: int,mode: String) -> float:
 	var personal := life_roll(p,0,"mode/"+mode,101)
 	var today := life_roll(p,day,"mode/"+mode,101)
-	return (0.60+0.004*float(personal)+0.006*float(today))*LifePhase.factor(p,day,mode)*goal_factor
+	return 0.60+0.004*float(personal)+0.006*float(today)
+
+# Only the identity/date roll may be reused. Life phase, ambition progress
+# and age are mutable and must be applied in the original multiplication order.
+static func _apply_interest(p: Dictionary,day: int,mode: String,roll: float) -> float:
+	var goal_factor := ambition_interest(p,day,mode)*casual_age_factor(p,mode) if mode in ["FACEIT","DM"] else 1.0
+	return roll*LifePhase.factor(p,day,mode)*goal_factor
+
+static func daily_mode_interest(p: Dictionary,day: int,mode: String) -> float:
+	if native_daily_enabled and mode in ["FACEIT","DM"]:
+		var native := _native_day(p,day)
+		if not native.is_empty(): return _apply_interest(p,day,mode,native[7 if mode=="FACEIT" else 8])
+	return _apply_interest(p,day,mode,_mode_roll(p,day,mode))
 
 static func rating_reaction(p: Dictionary, day: int) -> String:
 	var state: Dictionary = p.get("ranked_psychology",{})
@@ -363,9 +375,12 @@ static func rating_reaction(p: Dictionary, day: int) -> String:
 # The cash ladder changes voluntary queue interest only. Availability, work,
 # sleep, injuries, fatigue and all daily/weekly limits remain authoritative.
 static func monthly_ladder_interest(p: Dictionary,kind: String,day: int,minute: int) -> bool:
+	return _ladder_interest(p,kind,day,"monthly-ladder/%d"%floori(float(minute)/15.0))
+
+static func _ladder_interest(p: Dictionary,kind: String,day: int,salt: String) -> bool:
 	if day<1 or kind in PRO_KINDS or Athlete.is_athlete(p) or bool(p.get("faceit_no_account",false)) or p.has("retired_day") or bool(p.get("retired",false)): return false
 	if personal_roll(p,"ladder-interest",100)>=65: return false
-	var roll:=life_roll(p,day,"monthly-ladder/%d"%floori(float(minute)/15.0))
+	var roll:=life_roll(p,day,salt)
 	if roll>=12: return false
 	return roll<6 or Dates.month_bounds(day).y-day<7
 
@@ -376,6 +391,56 @@ static func ranked_time_factor(minute: int) -> float:
 	var hour := float(minute)/60.0
 	var peak := exp(-pow((hour-19.5)/5.5,2.0))
 	return 0.50+0.65*peak
+
+# Per-scan values depend only on this timestamp. Never hold a reference
+# to a live player across queue yields or cache a decision to join.
+class RankedWindow:
+	var day: int
+	var minute: int
+	var time_factor: float
+	var monthly: String
+	var ladder: String
+	var arrival: String
+	var habits: Dictionary
+	var memoized := false
+
+# Identity/date rolls. Transfers and psychology changes invalidate the
+# category-dependent terms immediately, even in the middle of a day.
+class _RankedHabit:
+	var kind: String
+	var reaction: String
+	var mode: float
+	var weekend: float
+	var marathon: bool
+
+static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> RankedWindow:
+	var window := RankedWindow.new()
+	window.day=day
+	window.minute=minute
+	var tick := str(floori(float(minute)/15.0))
+	window.time_factor=ranked_time_factor(minute) if time_factor<0.0 else time_factor
+	window.monthly="monthly-ladder/"+tick
+	window.ladder="ladder-life/"+tick
+	window.arrival="ranked-arrival/"+tick
+	if day>1 and not native_daily_enabled:
+		var cache: Variant=_memo_cache("ranked")
+		if cache is Dictionary:
+			window.memoized=true
+			window.habits=_memo_day(cache,day)
+	return window
+
+static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,habits: Dictionary) -> _RankedHabit:
+	var id := str(p.get("id",""))
+	var prior: _RankedHabit=habits.get(id)
+	if prior!=null and prior.kind==kind and prior.reaction==reaction: return prior
+	var habit := _RankedHabit.new()
+	habit.kind=kind
+	habit.reaction=reaction
+	habit.mode=_mode_roll(p,day,"FACEIT")
+	habit.weekend=weekend_interest(p,day)
+	habit.marathon=marathon(p,day)
+	if habits.size()<MEMO_PLAYERS: habits[id]=habit
+	return habit
 
 static func wants_ranked(p: Dictionary,day: int,minute: int) -> bool:
 	return _wants_ranked(p,day,minute,-1.0)
@@ -440,12 +505,18 @@ static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=
 	if rest>0: fatigue=Form.rest_fatigue(condition,rest)
 	return room*(1.0-clampf(fatigue-25.0,0.0,35.0)*0.012)
 
+# Keep the explicit-factor entry point: zero selects the ladder only.
 static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float) -> bool:
+	return _wants_ranked_in_window(p,ranked_window(day,minute,time_factor))
+
+static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow) -> bool:
+	var day := window.day
+	var minute := window.minute
 	var kind := category(p)
 	var preference:=ranked_preference(p,kind) if day>1 else 1.0
 	var session:=-1.0
-	if monthly_ladder_interest(p,kind,day,minute):
-		var ladder_roll:=life_roll(p,day,"ladder-life/%d"%floori(float(minute)/15.0))
+	if _ladder_interest(p,kind,day,window.monthly):
+		var ladder_roll:=life_roll(p,day,window.ladder)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
 		session=ranked_session_scale(p,day,minute)
 		if ladder_roll<roundi(100.0*interest*session): return true
@@ -459,16 +530,24 @@ static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float)
 			if result is PackedFloat64Array and result.size()==1 and (result[0]==0.0 or result[0]==1.0):
 				return result[0]==1.0
 	var base := float(RANKED_ARRIVAL_BASE.get(kind,22))
-	var factor := ranked_time_factor(minute) if time_factor<0.0 else time_factor
-	var chance := base*factor*daily_mode_interest(p,day,"FACEIT")*weekend_interest(p,day)
+	var reaction := rating_reaction(p,day)
+	var habit := _ranked_habit(p,day,kind,reaction,window.habits) if window.memoized and not native_daily_enabled else null
+	var chance := base*window.time_factor
+	if habit!=null:
+		chance *= _apply_interest(p,day,"FACEIT",habit.mode)
+		chance *= habit.weekend
+	else:
+		chance *= daily_mode_interest(p,day,"FACEIT")
+		chance *= weekend_interest(p,day)
 	if Athlete.is_athlete(p):
 		chance *= float(Athlete.config(p).get("chance",38))/100.0
-	if marathon(p,day):
+	var marathon_today := habit.marathon if habit!=null else marathon(p,day)
+	if marathon_today:
 		chance *= 1.6
-	if rating_reaction(p,day)=="CHASE": chance *= 1.35
-	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,"ranked-arrival/%d"%floori(float(minute)/15.0))<clampi(roundi(chance),3,85)
+	if reaction=="CHASE": chance *= 1.35
+	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,window.arrival)<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.
-	var roll:=life_roll(p,day,"ranked-arrival/%d"%floori(float(minute)/15.0),10000)
+	var roll:=life_roll(p,day,window.arrival,10000)
 	# Defer the window lookup until the original roll could actually win.
 	var threshold:=clampf(chance*100.0*preference,0.0,8500.0)
 	if roll>=roundi(threshold): return false
@@ -787,8 +866,7 @@ static func _pending_blocks(c: Dictionary,p: Dictionary,day: int,ignore_team_res
 	if amateur>0 or pending_mix_fixture(c,p,day): blocks.append({"kind":"TEAM MATCH DAY","span":Vector2i(LifeTime.PREP_START,mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100))})
 	var id:=str(p.get("id",""))
 	if not ignore_team_reservation:
-		var team_life=load("res://scripts/team_life.gd")
-		for span in team_life.session_spans(c,id,day):
+		for span in TeamLife.session_spans(c,id,day):
 			blocks.append({"kind":"TEAM PRACTICE","span":span})
 	var personal: Dictionary=p.get("npc_activity",{})
 	if int(personal.get("training_plan_day",LifeTime.NONE))==day:
@@ -817,8 +895,7 @@ static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,bac
 		if (amateur>0 or pending_mix_fixture(c,p,day)) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):
 			return "TEAM MATCH DAY"
 	if not ignore_team_reservation:
-		var team_life=load("res://scripts/team_life.gd")
-		if team_life.reserved(c,str(p.get("id","")),day,minute,background): return "TEAM PRACTICE"
+		if TeamLife.reserved(c,str(p.get("id","")),day,minute,background): return "TEAM PRACTICE"
 	var personal: Dictionary=p.get("npc_activity",{})
 	if int(personal.get("training_plan_day",LifeTime.NONE))==day:
 		var start:=int(personal.get("training_plan_minute",0))
@@ -984,7 +1061,9 @@ static func chronotype(p: Dictionary) -> String:
 
 static func schedule(p: Dictionary, day: int) -> Vector2i:
 	if Athlete.is_athlete(p): return Athlete.window(p,day)
-	var kind := category(p)
+	return _schedule_for(p,day,category(p))
+
+static func _schedule_for(p: Dictionary,day: int,kind: String) -> Vector2i:
 	if native_daily_enabled:
 		var native := _native_day(p,day,kind)
 		if not native.is_empty(): return Vector2i(int(native[1]),int(native[2]))
@@ -1120,21 +1199,27 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 		return "RECOVERING"
 	if not background and not Athlete.is_athlete(p):
 		var hour := float(minute)/60.0
-		var mode := chronotype(p)
 		var starter := day==1 and str(p.get("id","")) in ["npc_0000","npc_0001","npc_0002","npc_0003"] and not kind in ["T1","T2","T3"]
-		var window := schedule(p,day)
-		var previous_window := schedule(p,day-1) if day!=1 else window
+		# Both windows describe this same owner. No yield or category
+		# mutation occurs between them. The previous day's reaction is live.
+		var window := _schedule_for(p,day,kind)
+		var previous_window := _schedule_for(p,day-1,kind) if day!=1 else window
 		var scheduled := _scheduled_at_windows(day,minute,window,previous_window)
 		var activity: Dictionary=p.get("npc_activity",{})
 		var clocked_day:=int(c.get("living_world",{}).get("personal_clock_day",LifeTime.NONE))==day
 		# Morning players have a later work shift; night players can queue
 		# across midnight. Do not overwrite the stable personal chronotype.
 		if not starter:
-			var work:=work_status(p,day,minute)
-			if not work.is_empty(): return work
-			var late_finish := previous_window.x>previous_window.y and minute>=previous_window.y and minute<mini(1440,previous_window.y+7*60)
-			if int(activity.get("sleep_plan_day",LifeTime.NONE))!=day and not clocked_day and ((weekend(day) and late_finish) or (not scheduled and (late_finish or (mode=="NIGHT" and hour>=7 and hour<14) or (mode!="NIGHT" and hour<8)))):
-				return "SLEEPING"
+			# DM calls this immediately after personal_busy and commitment,
+			# both false. Other callers keep their full work/school check.
+			if not (personal_checks_done and commitment_clear):
+				var work:=work_status(p,day,minute)
+				if not work.is_empty(): return work
+			if int(activity.get("sleep_plan_day",LifeTime.NONE))!=day and not clocked_day:
+				var mode := chronotype(p)
+				var late_finish := previous_window.x>previous_window.y and minute>=previous_window.y and minute<mini(1440,previous_window.y+7*60)
+				if (weekend(day) and late_finish) or (not scheduled and (late_finish or (mode=="NIGHT" and hour>=7 and hour<14) or (mode!="NIGHT" and hour<8))):
+					return "SLEEPING"
 			if not clocked_day and hour>=11 and hour<(17 if kind in PRO_KINDS else 13) and not marathon(p,day) and _training_eligible(p,day,kind):
 				return "TEAM PRACTICE" if kind in ["T1","T2","T3","SEMI_PRO"] else "TRAINING"
 		if not scheduled:

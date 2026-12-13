@@ -764,15 +764,20 @@ func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers
 
 func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null) -> void:
 	var early:=_early_round
-	if not early.is_empty():
-		await Scheduler.finish_cooperative(early["handle"],tree)
-		_early_round={}
+	# Matchmaking at the start boundary uses only persisted rooms and
+	# career data. It never consults a running engine. Let the independent
+	# precomputed round overlap this pass; its detached view stays active.
 	var s := state(career)
 	var elapsed := 0
 	if tree != null:
 		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree)
 	else:
 		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440)
+	# Always join (also on pause or close) before validation, engine
+	# access or publication. Preserve the original order of settlements.
+	if not early.is_empty():
+		await Scheduler.finish_cooperative(early["handle"],tree)
+		_early_round={}
 	var already_played:=_validate_early_round(early,s,start,minutes,tree!=null and parallel_rounds)
 	var slice_started := Time.get_ticks_usec()
 	while elapsed < maxi(0, minutes):

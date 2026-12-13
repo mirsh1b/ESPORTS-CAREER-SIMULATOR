@@ -2392,9 +2392,15 @@ static func profile(ui) -> void:
 		ProfileLayout.tab_bar(ui)
 		ui.page_container.add_child(ui._label("Игрок не найден.",16,RED,true))
 		return
+	# Resolve account ownership once for this synchronous render, after any
+	# legacy account repair. Nothing here is shared with a later click or tick;
+	# the LINK button still validates again when the player actually clicks it.
+	Accounts.state(ui.career)
+	var row_context := ClubBadge.ui_context(ui.career)
+	var verification: Dictionary = row_context["verification"]
 	# A private FACEIT account must not act as a shortcut to the person dossier.
 	var alias_account := bool(p.get("is_alias",false)) or id.begins_with("npc_alt_")
-	var person_visible: bool=id=="you" or (not alias_account and (not ui.faceit_workspace or LinkSections.faceit_connection(ui.career,p)))
+	var person_visible: bool=id=="you" or (not alias_account and (not ui.faceit_workspace or LinkSections.faceit_connection(ui.career,p,verification)))
 	if alias_account and not ui.faceit_workspace:
 		# Even an old general-profile route cannot turn an alias into a person.
 		ui.faceit_workspace=true
@@ -2412,7 +2418,7 @@ static func profile(ui) -> void:
 	# The dedicated chemistry page has its own identity and data header.
 	# Avoid duplicate social controls and keep the compact layout at 720p.
 	if ui.profile_tab=="CHEMISTRY":
-		ProfileLayout.tab_bar(ui)
+		ProfileLayout.tab_bar(ui,verification)
 		ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
 		ChemistryUI.build(ui,ui.page_container,p)
 		return
@@ -2426,7 +2432,7 @@ static func profile(ui) -> void:
 	var compact_history: bool = id!="you" and not bool(p.get("is_alias",false)) and (ui.profile_tab=="CAREER" or (p.has("retired_day") and ui.profile_tab!="SOCIAL" and not unified_faceit))
 	if ui.faceit_workspace:
 		var club_tag := ProfileLayout.club_tag(ui.career,p)
-		Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "")
+		Portal.profile_banner(ui,p,rank,club_tag,ProfileLayout.club_name(club_tag) if not club_tag.is_empty() else "",verification)
 
 	else:
 		if Accounts.signed_in(ui.career):
@@ -2480,7 +2486,7 @@ static func profile(ui) -> void:
 		follow.name = "ProfileFollowButton"
 		follow.disabled = ui.match_busy or ui.activity_busy
 		follower_row.add_child(follow)
-	ProfileLayout.tab_bar(ui)
+	ProfileLayout.tab_bar(ui,verification)
 	var inventory_button: Button = ui._button("ИНВЕНТАРЬ" if ui.ui_language=="ru" else "INVENTORY",func(): SkinUI.open_profile(ui,p),false)
 	inventory_button.name = "ProfileInventory"
 	inventory_button.disabled = ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
@@ -2624,9 +2630,12 @@ static func profile(ui) -> void:
 		(metrics if str(ui.profile_tab)!="SOCIAL" else analysis).add_child(right)
 	else:
 		columns.add_child(right)
+	# A chart point, the five-match preview and the archive refer to the same
+	# exact history index. Resolve each linked card and party once per render.
+	var recorded_entries: Dictionary={}
 	if hud_overview:
-		var trend_chart:=ProfileHUD.performance(ui,left,p)
-		Portal._history_list(ui,right,p,true,trend_chart)
+		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries)
+		Portal._history_list(ui,right,p,true,trend_chart,recorded_entries)
 	elif ui.faceit_workspace:
 		Portal.profile_metrics(ui,left,p,recent,rank)
 	else:
@@ -2662,9 +2671,6 @@ static func profile(ui) -> void:
 		if float(respect["legacy"])>0.0:
 			respect_card.add_child(ui._label(("Наследие %.0f" if ui.ui_language=="ru" else "Legacy %.0f") % float(respect["legacy"]),13,WHITE,true))
 	var followers: Dictionary = Rules.Followers.graph(ui.career).get(follower_id,{})
-	# Never retain a verified account roster across clicks, ticks or transfers.
-	# Reuse it only for these synchronous follower, comparison and friend rows.
-	var row_context := ClubBadge.ui_context(ui.career) if id!="you" or not followers.is_empty() else {}
 	if not followers.is_empty():
 		var fan_card: VBoxContainer = ui._card(left if compact_history else about,"Последние подписчики" if ui.ui_language=="ru" else "Recent followers","",0)
 		var fan_ids := followers.keys()
@@ -2691,7 +2697,7 @@ static func profile(ui) -> void:
 		ProfileLayout.history(ui,retirement_parent,p,recorded_maps)
 		# Retired players can still review authentic stored FACEIT scoreboards.
 		if str(ui.profile_tab)=="FACEIT":
-			_profile_matches(ui,retirement_parent,p)
+			_profile_matches(ui,retirement_parent,p,false,recorded_entries)
 		if unified_faceit and relations!=null:
 			_faceit_relationships(ui,relations,p,id,row_context)
 			_faceit_account_reports(ui,extra,id)
@@ -2751,7 +2757,7 @@ static func profile(ui) -> void:
 				ui._add_stat_card(cards,"СРЕДНЕЕ УБИЙСТВ","%.1f" % float(recent["avg_kills"]) if int(recent["count"])>0 else "—","Последние 20")
 			if not hud_overview:
 				ProfileLayout.history(ui,analysis,p)
-			_profile_matches(ui,analysis,p,unified_faceit)
+			_profile_matches(ui,analysis,p,unified_faceit,recorded_entries)
 			if unified_faceit:
 				# Keep comparison in About; the match archive has its own destination.
 				ProfileLayout.compare(ui,about,p,World.account_ladder(ui.career),rank,row_context)
@@ -2926,22 +2932,55 @@ const MatchDetails = preload("res://scripts/profile_match_details_ui.gd")
 const MatchDate = preload("res://scripts/match_datetime.gd")
 const MatchTimeFinish = preload("res://scripts/faceit_profile_finish.gd")
 
-static func _profile_matches(ui, parent: Control, p: Dictionary, fill_viewport: bool = false) -> void:
+static func _profile_matches(ui, parent: Control, p: Dictionary, fill_viewport: bool = false, resolved: Dictionary={}) -> void:
 	var history: Array = p.get("history", [])
+	var entries: Dictionary={}
+	for i in range(history.size()-1,-1,-1):
+		if entries.size()>=20: break
+		if not history[i] is Dictionary: continue
+		var entry: Dictionary = resolved[i] if resolved.has(i) else MatchDetails.history_entry(ui,p,i)
+		# Older history can lack headshots or the final result.
+		# Keep it reviewable without inventing unavailable stats.
+		if not entry.has("map") or not (entry.has("kills") or entry.has("score") or entry.has("profile_match_id") or entry.has("prehistory_id")): continue
+		entries[i]=entry
+
 	var log: VBoxContainer = ui._card(parent, "ПОСЛЕДНИЕ МАТЧИ", "ПОСЛЕДНИЕ 20 УЧТЁННЫХ РЕЗУЛЬТАТОВ", 0)
 	var rows := RuntimeUI.bounded_list(log,185,"ProfileRecentMatches")
 	if fill_viewport:
 		# This tab is exclusively the match archive. All rows remain clickable;
 		# resizing only changes page boundaries, not the history or its order.
 		rows.get_parent().fit_to_viewport(ui.page_scroll,24.0)
-	var displayed := 0
-	for i in range(history.size()-1,-1,-1):
-		if displayed>=20: break
-		if not history[i] is Dictionary: continue
-		var entry: Dictionary = MatchDetails.history_entry(ui,p,i)
-		# Older history can lack headshots or the final result.
-		# Keep it reviewable without inventing unavailable stats.
-		if not entry.has("map") or not (entry.has("kills") or entry.has("score") or entry.has("profile_match_id") or entry.has("prehistory_id")): continue
+	if entries.is_empty():
+		log.add_child(ui._label("Пока нет учтённых матчей.",12,MUTED,false))
+		return
+	var pending:=entries.keys()
+	var tabs:=parent.get_parent() as TabContainer
+	if not fill_viewport or tabs==null or tabs.get_current_tab_control()==parent:
+		# Mixed layouts and a restored active archive must be complete now.
+		_append_match_rows(ui,rows,p,entries,pending,false)
+		return
+
+	# The hidden FACEIT archive has up to 20 full-width buttons and hundreds of
+	# controls. Spread mounting over frames, not one spike on the next tab click.
+	# An early activation drains the remaining rows before drawing that tab.
+	tabs.tab_changed.connect(func(index: int):
+		if index>=0 and tabs.get_tab_control(index)==parent and not pending.is_empty():
+			_append_match_rows(ui,rows,p,entries,pending,true))
+	_prepare_hidden_matches(ui,rows,p,entries,pending)
+
+static func _prepare_hidden_matches(ui,rows: Control,p: Dictionary,entries: Dictionary,pending: Array) -> void:
+	var tree:=rows.get_tree()
+	while not pending.is_empty():
+		await tree.process_frame
+		if not is_instance_valid(rows) or not rows.is_inside_tree() or rows.is_queued_for_deletion(): return
+		# Soft budget, always finish the current button. No timers or polling
+		# remain after the final row; leaving the page discards unfinished work.
+		_append_match_rows(ui,rows,p,entries,pending,true,Time.get_ticks_usec()+1400)
+
+static func _append_match_rows(ui,rows: Control,p: Dictionary,entries: Dictionary,pending: Array,polish: bool,deadline: int=0) -> void:
+	while not pending.is_empty():
+		var i: int=pending.pop_front()
+		var entry: Dictionary=entries[i]
 		var tint := Editorial.outcome(entry)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation",6)
@@ -2979,9 +3018,12 @@ static func _profile_matches(ui, parent: Control, p: Dictionary, fill_viewport: 
 		rtg.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		row.add_child(rtg)
 		MatchDetails.wrap(ui,rows,row,p,entry,i,60.0)
-		displayed += 1
-	if displayed==0:
-		log.add_child(ui._label("Пока нет учтённых матчей.",12,MUTED,false))
+		if polish:
+			# These rows were added after _show_page's normal finishing pass.
+			var button:=rows.get_child(-1)
+			RuntimeUI.stabilize_layout(button)
+			ConnectionPalette.faceit_controls(button)
+		if deadline>0 and Time.get_ticks_usec()>=deadline: return
 
 
 static func duel_block_reason(ui,id: String) -> String:

@@ -131,7 +131,7 @@ static func summary(ui,parent: Control,stats: Dictionary) -> void:
 	metric(ui,flow,words(ui,"WIN RATE","ПОБЕДЫ"),"%.1f%%"%float(stats["winrate"]) if played else "—",GREEN if played and float(stats["winrate"])>=50.0 else WHITE,float(stats["winrate"]) if played else -1.0)
 	metric(ui,flow,words(ui,"KILLS / MATCH","УБИЙСТВ / МАТЧ"),"%.1f"%float(stats["avg_kills"]) if played else "—")
 
-static func performance(ui,parent: Control,p: Dictionary) -> Control:
+static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}) -> Control:
 	var body:=panel(ui,parent)
 	var heading:=HBoxContainer.new()
 	body.add_child(heading)
@@ -151,7 +151,9 @@ static func performance(ui,parent: Control,p: Dictionary) -> Control:
 	var entries: Array=[]
 	var offset:=maxi(0,p.get("history",[]).size()-history.size())
 	for i in range(history.size()):
-		entries.append(match_details.history_entry(ui,p,offset+i))
+		var entry: Dictionary=match_details.history_entry(ui,p,offset+i)
+		resolved[offset+i]=entry
+		entries.append(entry)
 	var open_entry:=func(index: int):
 		if index>=0 and index<entries.size() and not entries[index].is_empty():
 			match_details.open(ui,p,entries[index])

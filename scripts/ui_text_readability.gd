@@ -159,4 +159,5 @@ func _process(_delta: float) -> void:
 		Motion.feedback(button,Color(0.94,0.94,0.94,1.0) if down else Color(1.045,1.045,1.045,1.0))
 
 func _exit_tree() -> void:
-	Motion.clear_feedback(_hover_button)
+	# The hovered button may already have left with its parent workspace.
+	if is_instance_valid(_hover_button): Motion.clear_feedback(_hover_button)

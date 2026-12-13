@@ -557,9 +557,9 @@ static func avatars(ui) -> void:
 		button.disabled = ui.match_busy or ui.activity_busy or ui.room_open
 		grid.add_child(button)
 
-static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "") -> void:
+static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String = "", club_name: String = "", verification: Variant=null) -> void:
 	var link_ui = load("res://scripts/link_sections.gd")
-	var linked: bool=link_ui.faceit_connection(ui.career,profile)
+	var linked: bool=link_ui.faceit_connection(ui.career,profile,verification)
 	var person_visible: bool=str(profile["id"])=="you" or linked
 	var alias_owner: String=load("res://scripts/link_faceit_connections.gd").linked_alias_person(ui.career,profile)
 	# Only the explicit LINK shortcut is unlocked; the alias remains an account profile.
@@ -996,7 +996,7 @@ static func _friends(ui, parent: Control) -> void:
 const MatchDetails = preload("res://scripts/profile_match_details_ui.gd")
 const MatchDate = preload("res://scripts/match_datetime.gd")
 
-static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=false, trend_chart=null) -> void:
+static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=false, trend_chart=null, resolved: Dictionary={}) -> void:
 	var card := panel(ui,parent,"ПОСЛЕДНИЕ МАТЧИ")
 	if hud:
 		card.name="ProfileHudMatches"
@@ -1020,7 +1020,9 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		var item: Dictionary=history[i]
 		var row:=HBoxContainer.new()
 		row.add_theme_constant_override("separation",8)
-		var detail:=MatchDetails.history_entry(ui,profile,i)
+		# This preview normalizes two display fields. Do not write through to
+		# the chart and full history, which retain the original archive record.
+		var detail: Dictionary=resolved[i].duplicate() if resolved.has(i) else MatchDetails.history_entry(ui,profile,i)
 		var won:=bool(item.get("won",false))
 		var result_known: bool=item.get("won") is bool
 		var tint:=ProfileHUD.GREEN if result_known and won else ProfileHUD.RED if result_known else ProfileHUD.MUTED

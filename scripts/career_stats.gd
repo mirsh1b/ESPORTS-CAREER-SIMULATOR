@@ -302,18 +302,23 @@ static func record(career: Dictionary, result: Dictionary, recorded_day: int = -
 # Ranking metadata is sufficient for Elo, season and match-count ordering.
 # Retain the exact source profile only for the current synchronous UI build;
 # never store this reference in a career or across simulation ticks.
-static func rankings(career: Dictionary, include_recent: bool = true) -> Array:
+static func ranking_profiles(career: Dictionary) -> Array:
 	FaceitWorld.ensure_world(career)
+	return FaceitWorld.account_ladder(career)
+
+static func ranking_row(career: Dictionary,p: Dictionary,rank: int,include_recent: bool=true) -> Dictionary:
+	var entry := {"age": int(p.get("development", {}).get("age", 0)), "id": p["id"], "name": p["name"], "country": p["country"], "elo": int(p["elo"]), "matches": int(p["matches"]), "rank": rank, "tier": GameData.tier_for_elo(int(p["elo"])), "level": FaceitRules.label(int(p["elo"])), "season_gain": FaceitRules.season_gain(career, p)}
+	if include_recent:
+		_fill_ranking_recent(entry,p)
+	else:
+		entry["_ranking_source"] = p
+	return entry
+
+static func rankings(career: Dictionary, include_recent: bool = true) -> Array:
+	var table:=ranking_profiles(career)
 	var rows: Array = []
-	var table: Array = FaceitWorld.account_ladder(career)
 	for i in range(table.size()):
-		var p: Dictionary = table[i]
-		var entry := {"age": int(p.get("development", {}).get("age", 0)), "id": p["id"], "name": p["name"], "country": p["country"], "elo": int(p["elo"]), "matches": int(p["matches"]), "rank": i+1, "tier": GameData.tier_for_elo(int(p["elo"])), "level": FaceitRules.label(int(p["elo"])), "season_gain": FaceitRules.season_gain(career, p)}
-		if include_recent:
-			_fill_ranking_recent(entry,p)
-		else:
-			entry["_ranking_source"] = p
-		rows.append(entry)
+		rows.append(ranking_row(career,table[i],i+1,include_recent))
 	return rows
 
 static func complete_ranking_row(entry: Dictionary) -> void:

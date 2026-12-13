@@ -382,10 +382,16 @@ static func consistency(p: Dictionary) -> float:
 static func variation(rng: RandomNumberGenerator,stability: float) -> float:
 	return clampf(rng.randfn(0.0,lerpf(12.0,2.5,clampf(stability,0.0,100.0)/100.0)),-22.0,22.0)
 
+# Thousands of independent choices can fall on a roster boundary. On
+# the main thread reuse the allocation only. Each choice still starts from
+# its original seed; no yielding or other calls between seeding and drawing.
+# Pool jobs and world-generation threads retain private generators.
+static var _main_choice_rng := RandomNumberGenerator.new()
+
 static func _personal_choice(p: Dictionary,salt: String,count: int) -> int:
 	# Activity.personal_roll multiplies by a multiple of 3; modulo 3 was
 	# always zero. Use a seeded RNG for independent three-way choices.
-	var rng := RandomNumberGenerator.new()
+	var rng := _main_choice_rng if OS.get_thread_caller_id()==OS.get_main_thread_id() else RandomNumberGenerator.new()
 	rng.seed = (str(p.get("id",""))+"/"+salt).hash()
 	return rng.randi_range(0,maxi(0,count-1))
 

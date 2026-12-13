@@ -75,6 +75,7 @@ var _last_written := ""
 var career_status: Label
 var career_badge: TextureRect
 var notification_button: Button
+var _practice_button: Button
 var social_notification_button: Button
 var go_button: Button
 var skin_shortcut: Button
@@ -360,6 +361,7 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	career_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	career_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	identity.add_child(career_status)
+	_watch_practice(status_row)
 	notification_button = _button("Почта","Входящие письма",open_inbox)
 	notification_button.name = "BrowserNotifications"
 	notification_button.custom_minimum_size.y = 29
@@ -411,6 +413,50 @@ static func tab_close_hover(accent: Color) -> StyleBoxFlat:
 	skin.border_width_bottom=2
 	skin.border_color=accent
 	return skin
+
+func _watch_practice(status_row: HFlowContainer) -> void:
+	var permit = get_node_or_null("/root/PracticePermit")
+	if not is_instance_valid(permit): return
+	if permit.available():
+		_install_practice(status_row)
+	elif permit.is_processing():
+		permit.granted.connect(_install_practice.bind(status_row),CONNECT_ONE_SHOT)
+
+func _install_practice(status_row: HFlowContainer) -> void:
+	if not is_instance_valid(status_row) or is_instance_valid(_practice_button): return
+	var permit = get_node_or_null("/root/PracticePermit")
+	if not is_instance_valid(permit) or not permit.available(): return
+	_practice_button=_button("Редактор","Тестовые статы · CYBERSHOKE без изменения карьеры",_open_practice)
+	_practice_button.name="BrowserPractice"
+	_practice_button.custom_minimum_size.y=29
+	_practice_button.add_theme_color_override("font_color",Color("#66efc9"))
+	_practice_button.disabled=_busy()
+	status_row.add_child(_practice_button)
+	status_row.move_child(_practice_button,1)
+
+func _open_practice() -> void:
+	var permit = get_node_or_null("/root/PracticePermit")
+	if not is_instance_valid(permit) or not permit.available() or _busy(): return
+	var studio = load("res://scripts/practice/studio.gd")
+	var reason: String = "Редактор временно недоступен."
+	if studio!=null and studio.can_instantiate():
+		if not studio.can_enter(game):
+			reason="Завершите текущую активность и дождитесь окончания шага времени."
+		else:
+			var stats: Dictionary = studio.read_stats(game.career)
+			if not stats.is_empty():
+				var view: CanvasLayer = studio.new()
+				game.add_child(view)
+				view.call("present",stats)
+				return
+			reason="Для пробы нужны все семь характеристик персонажа. В этой карьере часть значений недоступна."
+	var message := AcceptDialog.new()
+	message.title="Редактор персонажа"
+	message.dialog_text=reason
+	message.canceled.connect(message.queue_free)
+	message.confirmed.connect(message.queue_free)
+	add_child(message)
+	message.popup_centered()
 
 func _button(value: String, tip: String, action: Callable, selected: bool = false, button: Button = null) -> Button:
 	if button==null:
@@ -1266,6 +1312,9 @@ func _set_enabled() -> void:
 	SharedUI.set_button_hint(calendar_shortcut,busy_hint,"Календарь карьеры")
 	settings_shortcut.disabled = busy
 	SharedUI.set_button_hint(settings_shortcut,busy_hint,"Настройки интерфейса")
+	if is_instance_valid(_practice_button):
+		_practice_button.disabled=busy
+		SharedUI.set_button_hint(_practice_button,busy_hint,"Тестовые статы · CYBERSHOKE без изменения карьеры")
 	notification_button.disabled = busy
 	SharedUI.set_button_hint(notification_button,busy_hint,"Входящие письма")
 	social_notification_button.disabled = busy

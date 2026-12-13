@@ -48,6 +48,7 @@ var recovery_button: Button
 const LAUNCH_SLOW_MS := 15000
 var launch_worker: Thread
 var launch_session := ""
+var _practice_login := false
 var native_game_pid := -1
 var migration_worker: Thread
 var disk_worker: Thread
@@ -228,6 +229,9 @@ func _ready() -> void:
 		else:
 			login_screen.set_launcher_status("Автообновление доступно в Windows EXE")
 		account=await login_screen.authenticated
+		# Only the real credential check or a DPAPI restore with re-verification
+		# reaches this signal; editor previews and headless shortcuts do not.
+		_practice_login = account=="demon2" and not OS.has_feature("editor") and not OS.has_environment("NR_LAUNCHER_TEST") and DisplayServer.get_name()!="headless" and "--preview" not in args
 		preauth_open=false
 		if is_instance_valid(preauth_timer): preauth_timer.stop()
 		if preauth_busy:
@@ -683,7 +687,8 @@ func _start_game(path: String) -> int:
 	native_game_pid=-1
 	# Capture all scene/display inputs on the main thread. Native process
 	# creation may block on Windows security scanning or a slow drive.
-	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,"hybrid-experimental" if launch_cuda else "off")
+	var practice_pid: int = OS.get_process_id() if _practice_login and U.active_account=="demon2" else 0
+	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,"hybrid-experimental" if launch_cuda else "off",practice_pid)
 	launch_worker=Thread.new()
 	var pid := -1
 	if launch_worker.start(task)==OK:

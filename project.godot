@@ -17,6 +17,7 @@ config/windows_native_icon="res://assets/brand/ftl-icon.ico"
 [autoload]
 NativeBootstrap="*res://scripts/native_bootstrap.gd"
 StartupHealth="*res://scripts/startup_health.gd"
+PracticePermit="*res://scripts/practice/permit.gd"
 SaveManager="*res://scripts/save_manager.gd"
 Soundtrack="*res://scripts/soundtrack.gd"
 PlaytimeTracker="*res://scripts/playtime_tracker.gd"

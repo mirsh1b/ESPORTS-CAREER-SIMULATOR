@@ -3634,7 +3634,7 @@ func _build_live_board(parent: Control) -> void:
 				LevelBadge.attach(row,player,int(snapshot.get("elo",-1)),ui_language=="ru",140.0,badge_size,int(snapshot.get("rank",0)),badge_size)
 			var cells: Array[Control] = [player]
 			for j in range(widths.size()):
-				var cell := _match_metric("—", widths[j], Color("#eeeeee") if j in [1,2,3,4,5] else Color("#a8a8a8"),j==1 or j==5)
+				var cell := _match_metric("—", widths[j], Color("#eeeeee") if j in [1,2,3,4,5] else Color("#a8a8a8"),j==5)
 				row.add_child(cell)
 				cells.append(cell)
 			room_cells.append(cells)

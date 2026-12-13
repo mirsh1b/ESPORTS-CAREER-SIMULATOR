@@ -72,12 +72,26 @@ func _label(text: String,font_size: int,color: Color = Color("#e5edf6")) -> Labe
 	l.add_theme_color_override("font_color",color)
 	return l
 
+var catalog_anchor: Control
+var cases_anchor: Control
 func setup(ui: Control,page: Control) -> void:
 	host=ui
 	page_ui=page
 	name="SkinCasesPanel"
-	add_theme_constant_override("separation",7)
-	add_child(_label("Только игровые доллары. Цена выше среднего выпадения; прибыль не гарантирована.",13))
+	add_theme_constant_override("separation",9)
+	var top := HBoxContainer.new()
+	cases_anchor=top
+	add_child(top)
+	var notice := _label("Только игровые доллары. Цена выше среднего выпадения; прибыль не гарантирована.",15,Color("#cfdae5"))
+	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	notice.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	top.add_child(notice)
+	var jump := Button.new()
+	jump.name="SkinCaseJumpCatalog"
+	jump.text="Все предметы   ↓"
+	page_ui._style_market_action(jump,false,3,7)
+	jump.pressed.connect(func(): _jump_to_section(catalog_anchor))
+	top.add_child(jump)
 	picker=OptionButton.new()
 	picker.name="SkinCasePicker"
 	for i in range(3): picker.add_item(Cases.LABELS[i] if host.ui_language=="ru" else Cases.LABELS_EN[i])
@@ -86,12 +100,12 @@ func setup(ui: Control,page: Control) -> void:
 	picker.hide()
 	_build_cases()
 	var info_panel := PanelContainer.new()
-	info_panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#1a2330"),Color("#344354"),8,8))
+	info_panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#202934"),Color("#344354"),3,10))
 	add_child(info_panel)
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation",4)
 	info_panel.add_child(info)
-	cost_label=_label("",16,ACCENT)
+	cost_label=_label("",18,Color("#eaf1f8"))
 	info.add_child(cost_label)
 	var odds_row := HFlowContainer.new()
 	odds_row.add_theme_constant_override("h_separation",6)
@@ -104,18 +118,21 @@ func setup(ui: Control,page: Control) -> void:
 		var badge := PanelContainer.new()
 		badge.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		badge.custom_minimum_size.x=96
-		badge.add_theme_stylebox_override("panel",page_ui._surface(Color("#131b25").lerp(tint,0.07),tint.darkened(0.5),6,6))
+		var strip_style := page_ui._surface(Color("#131b25").lerp(tint,0.07),tint,2,7) as StyleBoxFlat
+		strip_style.set_border_width_all(0)
+		strip_style.border_width_left=3
+		badge.add_theme_stylebox_override("panel",strip_style)
 		odds_row.add_child(badge)
 		var stack := VBoxContainer.new()
 		stack.add_theme_constant_override("separation",1)
 		badge.add_child(stack)
-		stack.add_child(_label(odds_names[tier],11,tint))
-		var value := _label("—",17,Color("#e5edf6"))
+		stack.add_child(_label(odds_names[tier],14,tint.lightened(0.38)))
+		var value := _label("—",20,Color("#e5edf6"))
 		stack.add_child(value)
 		odds_values.append(value)
-	odds_label=_label("",13,Color("#c1cddd"))
+	odds_label=_label("",15,Color("#c1cddd"))
 	info.add_child(odds_label)
-	add_child(_label("Дубликат автоматически продаётся рынку по 95% текущей цены. Нельзя вывести деньги из игры.",12,Color("#a5b5c5")))
+	add_child(_label("Дубликат автоматически продаётся рынку по 95% текущей цены. Нельзя вывести деньги из игры.",15,Color("#b9cad9")))
 	reels_box=HBoxContainer.new()
 	reels_box.add_theme_constant_override("separation",8)
 	reels_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -152,13 +169,13 @@ func setup(ui: Control,page: Control) -> void:
 	reels_box.add_child(extra_box)
 	extra_box.hide()
 	var result_panel := PanelContainer.new()
-	result_panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#18222e"),Color("#344354"),8,9))
+	result_panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#202934"),Color("#344354"),3,9))
 	add_child(result_panel)
 	var result_body := VBoxContainer.new()
 	result_body.add_theme_constant_override("separation",6)
 	result_panel.add_child(result_body)
-	result_body.add_child(_label("ПОСЛЕДНЕЕ ОТКРЫТИЕ",13,Color("#a5b5c5")))
-	result_label=_label("",15)
+	result_body.add_child(_label("ПОСЛЕДНЕЕ ОТКРЫТИЕ",14,Color("#a5b5c5")))
+	result_label=_label("",17)
 	result_body.add_child(result_label)
 	result_metrics=HFlowContainer.new()
 	result_metrics.add_theme_constant_override("h_separation",7)
@@ -184,21 +201,23 @@ func setup(ui: Control,page: Control) -> void:
 	open_button.name="SkinCaseOpen"
 	open_button.custom_minimum_size=Vector2(176,42)
 	open_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	page_ui._style_market_action(open_button,true,6,7)
+	page_ui._style_market_action(open_button,true,3,8)
+	open_button.add_theme_font_size_override("font_size",17)
 	open_button.pressed.connect(_confirm.bind(1))
 	actions.add_child(open_button)
 	triple_button=Button.new()
 	triple_button.name="SkinCaseOpenTriple"
 	triple_button.custom_minimum_size=Vector2(176,42)
 	triple_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	page_ui._style_market_action(triple_button,false,6,7)
+	page_ui._style_market_action(triple_button,false,3,8)
+	triple_button.add_theme_font_size_override("font_size",17)
 	triple_button.pressed.connect(_confirm.bind(3))
 	actions.add_child(triple_button)
 	skip_button=Button.new()
 	skip_button.text="Пропустить анимацию"
 	skip_button.pressed.connect(_finish)
 	actions.add_child(skip_button)
-	opening_status=_label("",12,Color("#a5b5c5"))
+	opening_status=_label("",15,Color("#c1cddd"))
 	opening_status.name="SkinCaseOpeningStatus"
 	add_child(opening_status)
 	_build_catalog()
@@ -208,7 +227,7 @@ func setup(ui: Control,page: Control) -> void:
 	item_dialog.ok_button_text="Закрыть"
 	add_child(item_dialog)
 	item_body=VBoxContainer.new()
-	item_body.custom_minimum_size.x=310
+	item_body.custom_minimum_size.x=390
 	item_body.add_theme_constant_override("separation",8)
 	item_dialog.add_child(item_body)
 	var memory: Dictionary=page_ui.get_meta("skin_case_catalog_state",{})
@@ -280,10 +299,10 @@ func _update() -> void:
 		case_details[i].text="%d предметов%s"%[total," · ВЫБРАН" if i==choice else ""]
 		case_cards[i].disabled=busy
 		var tint := Color(Cases.COLORS[i])
-		var skin := SharedUI.surface(Color("#151b24").lerp(tint,0.12 if i==choice else 0.03),tint if i==choice else Color("#344051"),8)
+		var skin := SharedUI.surface(Color("#202934").lerp(tint,0.12 if i==choice else 0.03),tint if i==choice else Color("#344051"),3)
 		skin.border_width_top=3 if i==choice else 1
 		case_cards[i].add_theme_stylebox_override("normal",skin)
-		case_cards[i].add_theme_stylebox_override("hover",SharedUI.surface(Color("#242b38"),tint,8))
+		case_cards[i].add_theme_stylebox_override("hover",SharedUI.surface(Color("#242b38"),tint,3))
 	open_button.disabled=busy or not page_ui._cases_allowed() or Cases.remaining(host.career)<=0 or Market.wallet(host.career)<price or Cases.account_inventory(host.career).size()>=Cases.MAX_ITEMS or price<=0
 	triple_button.disabled=open_button.disabled or Cases.remaining(host.career)<3 or Market.wallet(host.career)<price*3 or Cases.account_inventory(host.career).size()+3>Cases.MAX_ITEMS
 	picker.disabled=busy
@@ -308,7 +327,8 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size=Vector2(CATALOG_MIN_WIDTH if catalogue else (126 if wide else 106),138 if catalogue else (110 if wide else 96))
 	var tint := Color(str(row.get("color","#64748b")))
-	var surface := page_ui._surface(Color("#1b2431").lerp(tint,0.07),tint.darkened(0.25),7,5) as StyleBoxFlat
+	var surface := page_ui._surface(Color("#222d39"),tint,3,6) as StyleBoxFlat
+	surface.set_border_width_all(0)
 	surface.border_width_top=3
 	panel.add_theme_stylebox_override("panel",surface)
 	panel.tooltip_text="%s · %s · %s"%[str(row.get("name",id)),page_ui._rarity(str(row.get("rarity",""))),page_ui._wear(str(row.get("wear","")))]
@@ -317,36 +337,24 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	panel.add_child(col)
 	col.add_theme_constant_override("separation",2)
 	if catalogue:
-		var rarity := _label(page_ui._rarity(str(row.get("rarity",""))),11,tint)
+		var rarity := _label(page_ui._rarity(str(row.get("rarity",""))),14,tint.lightened(0.35))
 		rarity.autowrap_mode=TextServer.AUTOWRAP_OFF
 		rarity.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		col.add_child(rarity)
 	var image := TextureRect.new()
-	image.texture=page_ui._skin_texture(id)
-	image.custom_minimum_size=Vector2(0,60 if catalogue else (58 if wide else 42))
-	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	if image.texture!=null:
-		col.add_child(image)
-	else:
-		image.free()
-		var fallback := _label(str(row.get("weapon","—")),15,tint)
-		fallback.custom_minimum_size.y=60 if catalogue else (58 if wide else 42)
-		fallback.autowrap_mode=TextServer.AUTOWRAP_OFF
-		fallback.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		fallback.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		fallback.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		col.add_child(fallback)
-	var name_label := _label(str(row.get("name",id)),12 if catalogue else 11)
+	page_ui._show_art(image,id)
+	image.custom_minimum_size=Vector2(0,82 if catalogue else (56 if wide else 42))
+	col.add_child(image)
+	var name_label := _label(str(row.get("name",id)),16 if catalogue else 12)
 	name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 	col.add_child(name_label)
 	if catalogue:
-		var wear := _label(page_ui._wear(str(row.get("wear",""))),11,Color("#9aaabb"))
+		var wear := _label(page_ui._wear(str(row.get("wear",""))),14,Color("#bdcbd8"))
 		wear.autowrap_mode=TextServer.AUTOWRAP_OFF
 		wear.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		col.add_child(wear)
-	col.add_child(_label("$%d"%Market.price(host.career,id),15 if catalogue else 13,ACCENT))
+	col.add_child(_label("$%d"%Market.price(host.career,id),18 if catalogue else 13,ACCENT))
 	if catalogue:
 		panel.custom_minimum_size.y=156
 		var case_index := Cases.item_case(id)
@@ -356,7 +364,7 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 		if case_index>=0:
 			detail_tint=Color(Cases.COLORS[case_index])
 			detail_text=Cases.LABELS[case_index]+" · %.4f%%"%(Cases.item_probability(case_index,id)*100.0)
-		var detail := _label(detail_text,11,detail_tint)
+		var detail := _label(detail_text,14,detail_tint.lightened(0.22))
 		detail.autowrap_mode=TextServer.AUTOWRAP_OFF
 		detail.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		col.add_child(detail)
@@ -368,9 +376,9 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 		panel.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 		var inspect := Button.new()
 		inspect.text="Подробнее ›"
-		inspect.custom_minimum_size.y=26
-		inspect.add_theme_font_size_override("font_size",11)
-		page_ui._style_market_action(inspect,false,5,3)
+		inspect.custom_minimum_size.y=34
+		inspect.add_theme_font_size_override("font_size",15)
+		page_ui._style_market_action(inspect,false,3,4)
 		inspect.pressed.connect(_inspect_item.bind(id))
 		col.add_child(inspect)
 		panel.custom_minimum_size.y=184
@@ -387,18 +395,12 @@ func _inspect_item(id: String) -> void:
 		item_body.remove_child(child)
 		child.queue_free()
 	var tint := Color(str(row.get("color","#64748b")))
-	var heading := _label(str(row.get("name",id)),22,tint)
+	var heading := _label(str(row.get("name",id)),22,tint.lightened(0.35))
 	item_body.add_child(heading)
-	var art := page_ui._skin_texture(id) as Texture2D
-	if art!=null:
-		var picture := TextureRect.new()
-		picture.texture=art
-		picture.custom_minimum_size=Vector2(0,160)
-		picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-		picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		item_body.add_child(picture)
-	else:
-		item_body.add_child(_label(str(row.get("weapon","—")),18,tint))
+	var picture := TextureRect.new()
+	page_ui._show_art(picture,id)
+	picture.custom_minimum_size=Vector2(0,160)
+	item_body.add_child(picture)
 	item_body.add_child(_label(page_ui._rarity(str(row.get("rarity","")))+" · "+page_ui._wear(str(row.get("wear",""))),14,tint))
 	item_body.add_child(_label("Рыночная цена: $%d"%Market.price(host.career,id),23,ACCENT))
 	item_body.add_child(_label("В наличии на рынке: %d"%Market.stock(host.career,id),14))
@@ -411,22 +413,44 @@ func _inspect_item(id: String) -> void:
 	item_dialog.popup_centered()
 
 # Browse all game items independently of the actual drop pool.
+func _jump_to_section(target: Control) -> void:
+	# ensure_control_visible is a no-op when just the heading is in view.
+	var ancestor := get_parent()
+	while is_instance_valid(ancestor):
+		if ancestor is ScrollContainer:
+			var pane := ancestor as ScrollContainer
+			var offset := roundi(target.global_position.y-pane.global_position.y)
+			pane.scroll_vertical=0 if target==cases_anchor else maxi(0,pane.scroll_vertical+offset-12)
+			return
+		ancestor=ancestor.get_parent()
+
 func _build_catalog() -> void:
 	var panel := PanelContainer.new()
 	panel.name="SkinCaseCatalogue"
-	panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#141d28"),Color("#344354"),8,9))
+	panel.add_theme_stylebox_override("panel",page_ui._surface(Color("#1a232e"),Color("#344354"),3,10))
 	add_child(panel)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation",8)
 	panel.add_child(body)
 	var header := HBoxContainer.new()
 	body.add_child(header)
-	var title := _label("ВСЕ СКИНЫ В ИГРЕ",17)
+	catalog_anchor=header
+	header.add_theme_constant_override("separation",16)
+	var title := _label("Все предметы",21)
+	title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	catalog_count=_label("",13,ACCENT)
+	catalog_count=_label("",16,ACCENT)
+	catalog_count.autowrap_mode=TextServer.AUTOWRAP_OFF
+	catalog_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	header.add_child(catalog_count)
-	body.add_child(_label("Полный игровой каталог. Фильтр кейса показывает только его реальные выпадения. Цены рыночные.",12,Color("#a5b5c5")))
+	var back := Button.new()
+	back.name="SkinCaseJumpTop"
+	back.text="К кейсам   ↑"
+	page_ui._style_market_action(back,false,3,7)
+	back.pressed.connect(func(): _jump_to_section(cases_anchor))
+	header.add_child(back)
+	body.add_child(_label("Полный игровой каталог. Фильтр кейса показывает только его реальные выпадения. Цены рыночные.",15,Color("#bdcbd8")))
 	var filters := HFlowContainer.new()
 	filters.add_theme_constant_override("h_separation",7)
 	filters.add_theme_constant_override("v_separation",6)
@@ -472,6 +496,9 @@ func _build_catalog() -> void:
 	var reset := Button.new()
 	reset.text="Сбросить"
 	filters.add_child(reset)
+	for field in filters.get_children():
+		field.custom_minimum_size.y=40
+		field.add_theme_font_size_override("font_size",16)
 	reset.pressed.connect(func():
 		catalog_search.set_block_signals(true)
 		catalog_search.text=""
@@ -493,6 +520,9 @@ func _build_catalog() -> void:
 	top_nav.add_child(catalog_page_jump)
 	catalog_top_next=Button.new()
 	catalog_top_next.text="Далее ›"
+	for selector in [catalog_top_previous,catalog_page_jump,catalog_top_next]:
+		selector.custom_minimum_size.y=36
+		selector.add_theme_font_size_override("font_size",16)
 	top_nav.add_child(catalog_top_next)
 	catalog_top_previous.pressed.connect(func(): _select_catalog_page(catalog_page-1))
 	catalog_top_next.pressed.connect(func(): _select_catalog_page(catalog_page+1))
@@ -576,7 +606,7 @@ func _fit_catalog() -> void:
 	if is_instance_valid(page_ui.catalogue_scroll):
 		available=minf(available,page_ui.catalogue_scroll.size.x-40.0)
 	if available<=0: return
-	catalog_grid.columns=clampi(floori((available+7.0)/float(CATALOG_MIN_WIDTH+7)),1,8)
+	catalog_grid.columns=1 if catalog_ids.is_empty() else clampi(floori((available+7.0)/float(CATALOG_MIN_WIDTH+7)),1,8)
 
 func _render_catalog() -> void:
 	for child in catalog_grid.get_children():
@@ -592,7 +622,12 @@ func _render_catalog() -> void:
 		card.name="SkinCaseCatalogItem_"+id
 		catalog_grid.add_child(card)
 	if catalog_ids.is_empty():
-		catalog_grid.add_child(_label("Ничего не найдено",14,Color("#a5b5c5")))
+		var empty := _label("Ничего не найдено. Измени запрос или сбрось фильтры.",17,Color("#b7c8db"))
+		empty.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		empty.custom_minimum_size.y=86
+		empty.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		empty.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		catalog_grid.add_child(empty)
 	catalog_count.text="%d / %d предметов"%[catalog_ids.size(),Catalog.ITEMS.size()]
 	catalog_page_label.text="Страница %d / %d · %d–%d из %d"%[catalog_page+1,pages,first+1 if end>0 else 0,end,catalog_ids.size()]
 	catalog_previous.disabled=catalog_page==0
@@ -709,7 +744,7 @@ func _build_cases() -> void:
 	for i in range(3):
 		var button := Button.new()
 		button.name="SkinCaseCard_%d"%i
-		button.custom_minimum_size=Vector2(214,120)
+		button.custom_minimum_size=Vector2(214,146 if page_ui.wide_layout else 120)
 		button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		button.pressed.connect(_select.bind(i))
@@ -745,7 +780,7 @@ func _build_cases() -> void:
 		layout.add_child(col)
 		var title := _label(Cases.LABELS[i] if host.ui_language=="ru" else Cases.LABELS_EN[i],14,Color(Cases.COLORS[i]))
 		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
-		title.add_theme_font_size_override("font_size",19)
+		title.add_theme_font_size_override("font_size",25 if page_ui.wide_layout else 18)
 		title.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		col.add_child(title)
 		var amount := _label("",22,ACCENT)
@@ -753,7 +788,7 @@ func _build_cases() -> void:
 		amount.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		col.add_child(amount)
 		case_prices.append(amount)
-		var detail := _label("",11,Color("#a5b5c5"))
+		var detail := _label("",15 if page_ui.wide_layout else 12,Color("#bbccd9"))
 		detail.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		col.add_child(detail)
 		case_details.append(detail)

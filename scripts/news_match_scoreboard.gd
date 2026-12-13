@@ -279,7 +279,7 @@ static func _team(ui,dialog: Window,parent: Control,board: Array,side: int,focus
 				metric=_rating_cell(row,value,metric_ink)
 			else:
 				metric=_label(row,value,WIDTHS[i+1],metric_ink,13)
-			if key=="rating" or key=="kills": metric.add_theme_font_override("font",Matchroom.bold())
+			if key=="rating": metric.add_theme_font_override("font",Matchroom.bold())
 			metric.name="NewsMatch"+key.capitalize()
 		_label(row,"›",12,Design.CYAN,15)
 

@@ -33,17 +33,14 @@ on:
         description: 'Internal watchdog request; coalesce with ordinary hosted builds'
         type: boolean
         default: false
+      # Keep the existing dispatch input used by release recovery.
       export_runner:
-        description: 'Run Windows export and checks in cloud, on either local PC, or both'
+        description: 'Standard GitHub-hosted Windows runner'
         type: choice
-        required: true
-        default: both
-        options:
-          - both
-          - cloud
-          - local
+        default: cloud
+        options: [cloud]
   schedule:
-    # Keep only the lightweight local build lane. Full regression is manual.
+    # The scheduled hosted export keeps full regression opt-in.
     - cron: '8,38 * * * *'
 
 permissions:
@@ -58,33 +55,12 @@ env:
   GODOT_SETUP_VERSION: '4.8.0'
 
 # Never interrupt an active candidate. New ordinary pushes replace only the
-# pending automatic hosted request; manual/pinned and local/audit lanes stay separate.
+# pending automatic hosted request; manual and pinned builds stay separate.
 concurrency:
-  group: next-round-game-build-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && inputs.export_runner == 'cloud' && !inputs.full_validation)) && 'automatic-cloud' || (github.event_name == 'schedule' && 'scheduled-local') || format('snapshot-{0}-{1}-{2}-{3}', github.sha, github.event_name, inputs.export_runner || 'both', inputs.full_validation && 'full' || 'fast') }}
+  group: next-round-game-build-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && !inputs.full_validation) || github.event_name == 'schedule') && 'automatic-cloud' || format('snapshot-{0}-{1}-{2}', github.sha, github.event_name, inputs.full_validation && 'full' || 'fast') }}
   cancel-in-progress: false
 
 jobs:
-  dispatch-cloud:
-    # Only explicit pins and "both" requests fan out to both runner pools.
-    # Ordinary pushes already use hosted Windows and must not dispatch a duplicate.
-    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && (contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.export_runner == 'both'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Request independent cloud build
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh workflow run windows-every-patch.yml --ref main -f export_runner=cloud -f full_validation=false
-          echo "Requested a separate cloud build from main. The local export is queued independently." >> "$GITHUB_STEP_SUMMARY"
-
   linux-validation:
     # Full simulation is available only through an explicit manual request.
     if: github.event_name == 'workflow_dispatch' && inputs.full_validation
@@ -201,9 +177,7 @@ jobs:
 
   export:
     if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main'
-    # Normal game changes use hosted Windows immediately; explicit pins and
-    # local/both requests share the existing two-PC pool.
-    runs-on: ${{ ((github.event_name == 'push' && (contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'schedule' && github.event.schedule == '8,38 * * * *') || (github.event_name == 'workflow_dispatch' && (inputs.export_runner == 'local' || inputs.export_runner == 'both'))) && 'streamer-windows-export' || 'windows-2022' }}
+    runs-on: windows-2022
     timeout-minutes: 120
     defaults:
       run:
@@ -219,20 +193,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/nr-cloud-ucrt64-v1/msys64/ucrt64
           key: nr-installed-ucrt64-v1-${{ runner.os }}-${{ runner.arch }}
-      - name: Probe persistent or restored Windows toolchain
-        id: local-tools
-        env:
-          NR_HOSTED: ${{ runner.environment == 'github-hosted' }}
+      - name: Probe restored Windows toolchain
+        id: build-tools
         run: |
           $ErrorActionPreference = 'Stop'
-          # Local PCs keep their private persistent cache; hosted runners restore
-          # only the installed UCRT64 tree (compiler, Python, headers and DLLs).
-          if ($env:NR_HOSTED -eq 'true') {
-            $parent = Join-Path $env:RUNNER_TEMP 'nr-cloud-ucrt64-v1'
-          } else {
-            if (!$env:RUNNER_TOOL_CACHE) { throw 'RUNNER_TOOL_CACHE is not set' }
-            $parent = Join-Path $env:RUNNER_TOOL_CACHE 'next-round-ucrt64-v1'
-          }
+          $parent = Join-Path $env:RUNNER_TEMP 'nr-cloud-ucrt64-v1'
           $root = Join-Path $parent 'msys64'
           $bin = Join-Path $root 'ucrt64/bin'
           New-Item -ItemType Directory -Force $parent | Out-Null
@@ -324,16 +289,16 @@ jobs:
           "ready=$($ready.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
           exit 0
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
-        if: steps.local-tools.outputs.godot_ready != 'true' && steps.verify-godot-cache.outputs.ready != 'true'
+        if: steps.build-tools.outputs.godot_ready != 'true' && steps.verify-godot-cache.outputs.ready != 'true'
         with:
           version: ${{ env.GODOT_SETUP_VERSION }}
           use-dotnet: false
           include-templates: true
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        if: steps.local-tools.outputs.msys_ready != 'true'
+        if: steps.build-tools.outputs.msys_ready != 'true'
         id: mingw
         with:
-          location: ${{ steps.local-tools.outputs.msys_parent }}
+          location: ${{ steps.build-tools.outputs.msys_parent }}
           msystem: UCRT64
           install: >-
             mingw-w64-ucrt-x86_64-gcc
@@ -341,7 +306,7 @@ jobs:
             mingw-w64-ucrt-x86_64-python-pillow
       - name: Add the build toolchain to PATH
         env:
-          MINGW_ROOT: ${{ steps.local-tools.outputs.msys_root || steps.mingw.outputs.msys2-location }}
+          MINGW_ROOT: ${{ steps.build-tools.outputs.msys_root || steps.mingw.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = 'Stop'
           $bin = Join-Path $env:MINGW_ROOT 'ucrt64/bin'
@@ -447,7 +412,7 @@ jobs:
             nr-import-v1-${{ runner.os }}-${{ env.GODOT_VERSION }}-
       - name: Import and export Windows x64 EXE
         env:
-          MINGW_ROOT: ${{ steps.local-tools.outputs.msys_root || steps.mingw.outputs.msys2-location }}
+          MINGW_ROOT: ${{ steps.build-tools.outputs.msys_root || steps.mingw.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = 'Stop'
           $dest = Join-Path $env:RUNNER_TEMP 'nr-patch'
@@ -655,7 +620,7 @@ jobs:
   windows-native-validation:
     if: github.event_name == 'workflow_dispatch' && inputs.full_validation
     needs: export
-    runs-on: ${{ ((github.event_name == 'push' && (contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'schedule' && github.event.schedule == '8,38 * * * *') || (github.event_name == 'workflow_dispatch' && (inputs.export_runner == 'local' || inputs.export_runner == 'both'))) && 'streamer-windows-export' || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: 240
     defaults:
       run:
@@ -665,76 +630,11 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Probe persistent local Windows toolchain
-        if: runner.environment == 'self-hosted'
-        id: local-tools
-        run: |
-          $ErrorActionPreference = 'Stop'
-          # Outside the workspace and RUNNER_TEMP; each runner owns its own cache.
-          if (!$env:RUNNER_TOOL_CACHE) { throw 'RUNNER_TOOL_CACHE is not set' }
-          $parent = Join-Path $env:RUNNER_TOOL_CACHE 'next-round-ucrt64-v1'
-          $root = Join-Path $parent 'msys64'
-          $bin = Join-Path $root 'ucrt64/bin'
-          New-Item -ItemType Directory -Force $parent | Out-Null
-          $ready = $false
-          if ((Test-Path (Join-Path $bin 'python.exe') -PathType Leaf) -and (Test-Path (Join-Path $bin 'g++.exe') -PathType Leaf)) {
-            try {
-              & (Join-Path $bin 'python.exe') -c "import hashlib, PIL; assert hasattr(hashlib, 'file_digest')"
-              if ($LASTEXITCODE -eq 0) {
-                & (Join-Path $bin 'g++.exe') --version
-                $ready = ($LASTEXITCODE -eq 0)
-              }
-            } catch { Write-Warning 'Cached MSYS2 probe failed; rebuilding private cache' }
-          }
-          if ($ready) {
-            Write-Host 'PASS: reusing persistent MSYS2, GCC, Python and Pillow'
-            "msys_root=$root" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          } elseif (Test-Path -LiteralPath $root) {
-            # Never delete a user's existing MSYS2; only repair our versioned cache.
-            $item = Get-Item -LiteralPath $root -Force
-            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected cache reparse point' }
-            Move-Item -LiteralPath $root -Destination (Join-Path $parent ("incomplete-" + [Guid]::NewGuid().ToString('N')))
-          }
-          "msys_parent=$parent" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "msys_ready=$($ready.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          $godot = Join-Path $env:USERPROFILE "godot/Godot_v$($env:GODOT_VERSION)-stable_win64_console.exe"
-          $editor = Join-Path $env:USERPROFILE "godot/Godot_v$($env:GODOT_VERSION)-stable_win64.exe"
-          $template = Join-Path $env:APPDATA "Godot/export_templates/$($env:GODOT_VERSION).stable/windows_release_x86_64.exe"
-          $godotReady = $false
-          if ((Test-Path $godot -PathType Leaf) -and (Test-Path $editor -PathType Leaf) -and (Test-Path $template -PathType Leaf)) {
-            try {
-              $version = (& $godot --version | Out-String).Trim()
-              $godotReady = ($LASTEXITCODE -eq 0 -and $version.StartsWith("$($env:GODOT_VERSION).stable"))
-            } catch { Write-Warning 'Cached Godot probe failed; using setup action' }
-          }
-          if ($godotReady) { Write-Host "PASS: reusing Godot $version and export template" }
-          "godot_ready=$($godotReady.ToString().ToLowerInvariant())" | Out-File $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          exit 0
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
-        if: steps.local-tools.outputs.godot_ready != 'true'
         with:
           version: ${{ env.GODOT_SETUP_VERSION }}
           use-dotnet: false
           include-templates: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        if: runner.environment == 'self-hosted' && steps.local-tools.outputs.msys_ready != 'true'
-        id: smoke-python
-        with:
-          location: ${{ steps.local-tools.outputs.msys_parent }}
-          msystem: UCRT64
-          install: >-
-            mingw-w64-ucrt-x86_64-gcc
-            mingw-w64-ucrt-x86_64-python
-            mingw-w64-ucrt-x86_64-python-pillow
-      - name: Add local Python to PATH
-        if: runner.environment == 'self-hosted'
-        env:
-          MSYS_ROOT: ${{ steps.local-tools.outputs.msys_root || steps.smoke-python.outputs.msys2-location }}
-        run: |
-          $bin = Join-Path $env:MSYS_ROOT 'ucrt64/bin'
-          & (Join-Path $bin 'python.exe') -c "import hashlib, PIL; assert hasattr(hashlib, 'file_digest')"
-          if ($LASTEXITCODE -ne 0) { throw 'Local Python preflight failed' }
-          $bin | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: native-payload-${{ github.sha }}
@@ -783,7 +683,7 @@ jobs:
     # A full audit retains a second clean Windows runner and downloaded artifact.
     if: github.event_name == 'workflow_dispatch' && inputs.full_validation
     needs: export
-    runs-on: ${{ ((github.event_name == 'push' && (contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'schedule' && github.event.schedule == '8,38 * * * *') || (github.event_name == 'workflow_dispatch' && (inputs.export_runner == 'local' || inputs.export_runner == 'both'))) && 'streamer-windows-export' || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: 60
     defaults:
       run:
@@ -832,7 +732,7 @@ jobs:
     # GITHUB_TOKEN-triggered pushes may not emit workflow_run. Keep an
     # explicit fallback for manual runs and bot pushes; ordinary user pushes
     # rely on the normal workflow_run publisher to avoid duplicate dispatches.
-    needs: [dispatch-cloud, export, linux-validation, windows-native-validation, windows-smoke]
+    needs: [export, linux-validation, windows-native-validation, windows-smoke]
     if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor == 'github-actions[bot]')) && needs.export.result == 'success' && (needs.windows-smoke.result == 'success' || (!inputs.full_validation && needs.windows-smoke.result == 'skipped')) && (needs.linux-validation.result == 'success' || (!inputs.full_validation && needs.linux-validation.result == 'skipped')) && (needs.windows-native-validation.result == 'success' || (!inputs.full_validation && needs.windows-native-validation.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 3

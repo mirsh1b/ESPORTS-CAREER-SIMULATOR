@@ -7,15 +7,12 @@ on:
     paths: ['launcher/**', '.github/workflows/windows-launcher.yml']
   workflow_dispatch:
     inputs:
+      # Keep the existing dispatch input used by release recovery.
       export_runner:
-        description: 'Run Windows launcher checks in cloud, on either local PC, or both'
+        description: 'Standard GitHub-hosted Windows runner'
         type: choice
-        required: true
-        default: both
-        options:
-          - both
-          - cloud
-          - local
+        default: cloud
+        options: [cloud]
   schedule:
     - cron: '27 * * * *'
 permissions:
@@ -24,21 +21,6 @@ concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && format('next-round-launcher-manual-{0}', github.run_id) || 'next-round-launcher' }}
   cancel-in-progress: false
 jobs:
-  dispatch-cloud:
-    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.export_runner == 'both'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    continue-on-error: true
-    permissions:
-      actions: write
-      contents: read
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - name: Queue independent cloud launcher build
-        run: gh workflow run windows-launcher.yml --ref main -f export_runner=cloud
-
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -195,7 +177,7 @@ jobs:
           if-no-files-found: warn
   windows-smoke:
     needs: build
-    runs-on: ${{ github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.export_runner == 'local' || inputs.export_runner == 'both') && 'streamer-windows-export' || 'windows-latest' }}
+    runs-on: windows-latest
     timeout-minutes: 15
     defaults:
       run:
@@ -210,19 +192,6 @@ jobs:
           $local = Join-Path $env:RUNNER_TEMP 'launcher-local'
           New-Item -ItemType Directory -Force $roaming, $local | Out-Null
           "APPDATA=$roaming", "LOCALAPPDATA=$local" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Set up GitHub CLI on a local runner
-        if: runner.environment == 'self-hosted'
-        run: |
-          $uri = 'https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_windows_amd64.zip'
-          $archive = Join-Path $env:RUNNER_TEMP 'gh-2.106.0.zip'
-          $directory = Join-Path $env:RUNNER_TEMP 'gh-2.106.0'
-          curl.exe --fail --silent --show-error --location --retry 2 --output $archive $uri
-          if ($LASTEXITCODE -ne 0) { throw 'Could not download GitHub CLI' }
-          if ((Get-FileHash -LiteralPath $archive).Hash -ine 'd406f442ca0baa3d3e9c695e9cded1aa48e67dad3294b8947e5ab84f980b4844') { throw 'GitHub CLI download failed its SHA-256 check' }
-          Expand-Archive -LiteralPath $archive -DestinationPath $directory -Force
-          $gh = @(Get-ChildItem -LiteralPath $directory -Filter gh.exe -File -Recurse)
-          if ($gh.Count -ne 1) { throw 'Expected one GitHub CLI executable' }
-          $gh[0].DirectoryName | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: NextRoundLauncher

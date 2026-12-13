@@ -95,12 +95,10 @@ def retry(run):
 
 def dispatch(workflow):
     args = ["workflow", "run", workflow, "--ref", "main", "--repo", REPO]
-    # Recovery uses the independent hosted lane; scheduled local builds and
-    # explicit manual both/local choices retain their existing behavior.
+    # Keep the cloud dispatch contract compatible with older workflow revisions.
     if workflow == GAME:
         args.extend(["-f", "export_runner=cloud", "-f", "automatic_request=true"])
     elif workflow == LAUNCHER:
-        # Recovery needs one hosted candidate, not the manual both-runner fan-out.
         args.extend(["-f", "export_runner=cloud"])
     gh(*args)
     note(f"Requested {workflow} on main.")

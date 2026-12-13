@@ -557,7 +557,7 @@ static func resume_npc_duo(c: Dictionary,ids: Array,played: int,pressure: Dictio
 		for p in [a,b]:
 			var other: Dictionary=b if p==a else a
 			var bond:=Parties.bond(p,other)
-			var chance:=clampf(Decisions.continuation_chance(p,maxi(1,played),true)+(float(bond["trust"])-40.0)*0.004-float(bond["tension"])*0.005,0.0,0.96)
+			var chance:=_rematch_chance(p,now,maxi(1,played),true,(float(bond["trust"])-40.0)*0.004-float(bond["tension"])*0.005)
 			if _roll("%s/%s/%d/departure"%[str(p["id"]),str(other["id"]),now])>=chance: return
 	var ready:=maxi(now+captain_delay(str(ids[0]),now,true),maxi(int(Activity.ledger(a).get("until",now)),int(Activity.ledger(b).get("until",now))))
 	if ready>=now+120: return
@@ -609,7 +609,18 @@ static func recruitment_candidates(c: Dictionary,existing: Array) -> Array:
 	out.sort_custom(func(a,b): return float(a["score"])>float(b["score"]) if a["score"]!=b["score"] else str(a["id"])<str(b["id"]))
 	return out
 
+# Evaluate once at the decision, allowing for the break already on record.
+# ready_continuations() only rechecks availability, never rolls again.
+static func _rematch_chance(p: Dictionary,now: int,played: int,won: bool,bond_delta: float=0.0) -> float:
+	var base:=Decisions.continuation_chance(p,played,won)
+	if base<=0.0: return 0.0
+	var state: Dictionary=p.get("npc_activity",{}) if p.get("npc_activity") is Dictionary else {}
+	var ready:=maxi(now,int(state.get("until",now)))
+	var day:=floori(float(ready)/1440.0)+1
+	var scale:=Activity.ranked_session_scale(p,day,posmod(ready,1440),true)
+	return clampf((base+bond_delta)*scale,0.0,0.96)
+
 static func wants_next(p: Dictionary,now: int,played: int,won: bool) -> bool:
 	if p.is_empty(): return false
 	var id := str(p.get("id",""))
-	return _roll("%s/%d/%d/captain-rematch"%[id,now,played])<Decisions.continuation_chance(p,played,won)
+	return _roll("%s/%d/%d/captain-rematch"%[id,now,played])<_rematch_chance(p,now,played,won)

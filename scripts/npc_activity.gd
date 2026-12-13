@@ -380,9 +380,75 @@ static func ranked_time_factor(minute: int) -> float:
 static func wants_ranked(p: Dictionary,day: int,minute: int) -> bool:
 	return _wants_ranked(p,day,minute,-1.0)
 
+# A preference for using free time on CS, not a matchmaker weight. A CS
+# contract supersedes the former occupation, as it does in work_window().
+static func ranked_preference(p: Dictionary,kind: String) -> float:
+	if kind in PRO_KINDS or Athlete.is_athlete(p): return 1.0
+	match dota_occupation(p):
+		"DOTA_PRO": return 0.55
+		"DOTA_STREAMER": return 0.65
+	if kind=="GRINDER": return 1.38
+	if kind=="STREAMER" and p.get("npc_occupation","")!="PERFORMER": return 0.88
+	return 1.0
+
+# Only the horizon of one typical map matters. Read the person's existing
+# plans, not other players or all club fixtures. Exact eligibility still
+# belongs to can_play(). An overnight window belongs to its starting day.
+static func ranked_free_minutes(p: Dictionary,day: int,minute: int) -> int:
+	var window:=schedule(p,day)
+	var remaining:=window.y-minute
+	if minute>=window.x and window.x>window.y:
+		remaining+=1440
+	elif minute<window.x:
+		var previous:=schedule(p,day-1)
+		remaining=previous.y-minute if previous.x>previous.y else 0
+	if remaining<=0: return 0
+	remaining=mini(remaining,LifeTime.map_minutes(25))
+	var work:=work_window(p,day)
+	if work.x>minute: remaining=mini(remaining,work.x-minute)
+	if not Athlete.is_athlete(p):
+		var event:=LifePhase.event(p,day)
+		var start:=int(event.get("start",-1))
+		if start>minute: remaining=mini(remaining,start-minute)
+	var state: Dictionary=p.get("npc_activity",{}) if p.get("npc_activity") is Dictionary else {}
+	if int(state.get("training_plan_day",-1))==day:
+		var training:=int(state.get("training_plan_minute",-1))
+		if training>minute: remaining=mini(remaining,training-minute)
+	var now:=LifeTime.stamp(day,minute)
+	for key in ["sleep_plan_start","aim_start","aim_cup_start"]:
+		var at:=int(state.get(key,LifeTime.NONE))
+		if at>now: remaining=mini(remaining,at-now)
+	for row in LifeTime.entries(p):
+		if not row is Dictionary: continue
+		var at:=int(row.get("start",LifeTime.NONE))
+		if at>now: remaining=mini(remaining,at-now)
+	return remaining
+
+# One soft opportunity cost per decision. Solo and ladder already use
+# LifePhase interest; rematches already account for fatigue and streak length.
+static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=false) -> float:
+	if day<=1: return 1.0
+	var free:=ranked_free_minutes(p,day,minute)
+	var room:=lerpf(0.12,1.0,smoothstep(0.0,float(LifeTime.map_minutes(25)),float(free)))
+	if party:
+		var interest:=lerpf(1.0,clampf(daily_mode_interest(p,day,"FACEIT"),0.0,1.5),0.4)
+		return room*ranked_preference(p,category(p))*interest
+	var condition: Dictionary=p.get("condition",{}) if p.get("condition") is Dictionary else {}
+	var fatigue:=float(condition.get("fatigue",0.0))
+	if fatigue<=25.0: return room
+	var rest:=_break_minutes(p,day,minute,condition)
+	if rest>0: fatigue=Form.rest_fatigue(condition,rest)
+	return room*(1.0-clampf(fatigue-25.0,0.0,35.0)*0.012)
+
 static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float) -> bool:
 	var kind := category(p)
-	if monthly_ladder_interest(p,kind,day,minute) and life_roll(p,day,"ladder-life/%d"%floori(float(minute)/15.0))<clampi(roundi(100.0*LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")),0,100): return true
+	var preference:=ranked_preference(p,kind) if day>1 else 1.0
+	var session:=-1.0
+	if monthly_ladder_interest(p,kind,day,minute):
+		var ladder_roll:=life_roll(p,day,"ladder-life/%d"%floori(float(minute)/15.0))
+		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
+		session=ranked_session_scale(p,day,minute)
+		if ladder_roll<roundi(100.0*interest*session): return true
 	# Read all mutable inputs at the exact decision point, never before a yield.
 	# Only the pure intent formula is native; all actual availability stays here.
 	if day<=1 and native_ranked_enabled and _memo_allowed() and not Athlete.is_athlete(p) and casual_age_factor(p,"FACEIT")==1.0:
@@ -402,7 +468,12 @@ static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float)
 	if rating_reaction(p,day)=="CHASE": chance *= 1.35
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,"ranked-arrival/%d"%floori(float(minute)/15.0))<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.
-	return life_roll(p,day,"ranked-arrival/%d"%floori(float(minute)/15.0),10000)<clampi(roundi(chance*100.0),0,8500)
+	var roll:=life_roll(p,day,"ranked-arrival/%d"%floori(float(minute)/15.0),10000)
+	# Defer the window lookup until the original roll could actually win.
+	var threshold:=clampf(chance*100.0*preference,0.0,8500.0)
+	if roll>=roundi(threshold): return false
+	if session<0.0: session=ranked_session_scale(p,day,minute)
+	return roll<roundi(threshold*session)
 
 static func day_type(p: Dictionary, day: int) -> String:
 	if Athlete.is_athlete(p): return "NORMAL"
@@ -1144,7 +1215,9 @@ static func mark_activity_end(p: Dictionary,at: int) -> void:
 	s["last_end"]=maxi(int(s.get("last_end",LifeTime.NONE)),at)
 
 static func _break_minutes(p: Dictionary, day: int, minute: int,known_condition: Variant=null) -> int:
-	var raw_end: Variant = ledger(p).get("last_end",-1)
+	var state: Variant=p.get("npc_activity")
+	if not state is Dictionary: return 0
+	var raw_end: Variant=state.get("last_end",-1)
 	if not (raw_end is int or raw_end is float) or not is_finite(float(raw_end)): return 0
 	var ended := int(raw_end)
 	var now := (day-1)*1440+minute

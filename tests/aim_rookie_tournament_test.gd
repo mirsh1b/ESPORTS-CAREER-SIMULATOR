@@ -85,13 +85,35 @@ func _initialize() -> void:
 	calendar["minute"] = posmod(close_stamp,1440)
 	Aim._update_registration(career,rookie,close_stamp)
 
-	var deadline := int(rookie.get("deadline_stamp",close_stamp+120))
-	var tick := close_stamp+15
-	while tick<=deadline and str(rookie.get("status",""))=="STARTED":
-		calendar["minute"] = posmod(tick,1440)
-		Aim._update_registration(career,rookie,tick)
-		tick += 15
-	assert(str(rookie.get("status",""))=="FINISHED","The $10 rookie tournament did not finish inside its two-hour bracket window.")
+	var deadline := int(rookie.get("deadline_stamp",0))
+	assert(deadline==close_stamp+120,"The check-in window is still two hours.")
+	assert(rookie["status"]=="STARTED" and bool(rookie["bracket"]["clocked"]))
+	var tick:=close_stamp
+	var completed:=0
+	while rookie["status"]=="STARTED":
+		var live: Dictionary=rookie["bracket"]
+		var due:=int(live.get("next_round_at",0))
+		assert(due>tick and due<=tick+Calendar.AIM_MAX_MINUTES)
+		assert(due<=close_stamp+(Aim.rounds_for(int(live["capacity"]))+2)*Calendar.AIM_MAX_MINUTES)
+		var stage:=int(live["stage"])
+		career["day"]=(due-1)/1440+1
+		calendar["minute"]=(due-1)%1440
+		Aim._update_registration(career,rookie,due-1)
+		assert(not live.get("npc_prizes_paid",false) and int(live["stage"])==stage)
+		career["day"]=due/1440+1
+		calendar["minute"]=due%1440
+		Aim._update_registration(career,rookie,due)
+		tick=due
+	assert(rookie["status"]=="FINISHED")
+	for result in rookie["bracket"]["results"]:
+		if result.get("bye",false) or result.get("forfeit",false): continue
+		for played in result.get("maps",[result]):
+			assert(played["end_stamp"]-played["start_stamp"]==Calendar.aim_duration(played["rounds"].size()))
+			completed+=1
+	assert(completed>0)
+	var ledger: Dictionary=career["aim_hub"]["npc_stats"].duplicate(true)
+	Aim._update_registration(career,rookie,tick+30)
+	assert(career["aim_hub"]["npc_stats"]==ledger)
 	var bracket: Dictionary = rookie.get("bracket",{})
 	assert(str(bracket.get("status",""))=="FINISHED")
 	assert(not str(bracket.get("champion","")).is_empty())

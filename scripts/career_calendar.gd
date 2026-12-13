@@ -24,8 +24,8 @@ const DM = preload("res://scripts/cybershoke.gd")
 const MORNING := 480
 const NIGHT := 1380
 const CUP_TIME := 1080
-const AIM_WARMUP_MINUTES := 10
-const AIM_ROUND_MINUTES := 3
+const AIM_WARMUP_MINUTES := Aim.Activity.AIM_WARMUP
+const AIM_ROUND_MINUTES := Aim.Activity.AIM_ROUND
 const AIM_MINUTES := AIM_WARMUP_MINUTES + 13*AIM_ROUND_MINUTES
 const AIM_MAX_MINUTES := AIM_WARMUP_MINUTES + 25*AIM_ROUND_MINUTES
 const AIM_ENERGY := 8
@@ -34,7 +34,7 @@ const MAX_AIM := 6
 const MAX_AIM_CUP := 11
 const TRAIN_MINUTES := 90
 const TRAIN_ENERGY := 28
-const MATCH_RESERVE := 90
+const MATCH_RESERVE := Aim.Activity.CUP_FACEIT_RESERVE
 const MATCH_ENERGY := 20
 const REST_MINUTES := 60
 const REST_ENERGY := 18
@@ -118,7 +118,7 @@ static func mark_activity(c: Dictionary, kind: String, count: int = 1) -> void:
 	for i in range(count):
 		s["activity_starts"].append({"at":now,"kind":kind})
 
-static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1) -> String:
+static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,allow_withdraw: bool=false) -> String:
 	# UI probes during scene handover must not initialize activities in a partial save.
 	if not c.has("day"):
 		return "Career is not loaded."
@@ -150,6 +150,9 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 			return "Daily aim duel limit reached."
 	if duration_override>0:
 		duration = duration_override
+	if not cup and kind in ["FACEIT","TRAINING","AIM_DUEL"]:
+		var clash:=Aim.booking_reason(c,duration,allow_withdraw)
+		if not clash.is_empty(): return clash
 	if kind in ["OFFICIAL","TRIAL"] and (minute < MORNING or minute + duration > NIGHT):
 		return "Not enough time today. Rest or advance to morning."
 	if int(s["energy"]) < cost:

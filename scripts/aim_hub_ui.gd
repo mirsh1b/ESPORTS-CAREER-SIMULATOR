@@ -1459,7 +1459,7 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,of
 		part.add_theme_stylebox_override("panel",_flat(tone if i<limit else (LINE if i<Calendar.MAX_AIM else Color("#40372e")),3))
 		part.tooltip_text = "Дуэли" if i<Calendar.MAX_AIM else "Дополнительные дуэли кубков"
 		slots.add_child(part)
-	var reason := Calendar.reason(ui.career,"AIM_DUEL")
+	var reason := Calendar.reason(ui.career,"AIM_DUEL",false,-1,true)
 	var p: Dictionary = World.profile(ui.career,str(offer.id)) if not offer.is_empty() else {}
 	var found := not p.is_empty()
 	var busy: bool = ui.match_busy or ui.activity_busy or ui.planner_running
@@ -1620,7 +1620,7 @@ static func _cash_duels(ui, page: Control, offer: Dictionary) -> void:
 	cash_search.get_parent().size_flags_stretch_ratio = 1.3
 	cash_search.add_theme_constant_override("separation",16)
 	var balance := int(Aim._cup_wallet(ui.career,"you").get("balance",0))
-	var reason := Calendar.reason(ui.career,"AIM_DUEL")
+	var reason := Calendar.reason(ui.career,"AIM_DUEL",false,-1,true)
 	var grouped: bool = not ui.party_ids.is_empty()
 	var busy: bool = ui.match_busy or ui.activity_busy
 	var header := row(cash_search,10)
@@ -2013,8 +2013,11 @@ static func cup_pairs(cup: Dictionary) -> Array:
 		var next: Array = []
 		for i in range((capacity >> 1) >> stage):
 			var pair := {"a": str(entrants[i*2]) if i*2 < entrants.size() else "", "b": str(entrants[i*2+1]) if i*2+1 < entrants.size() else "", "score":"—:—", "winner":""}
+			var current: Array=cup.get("clock_slots",[])
 			if i < played.size():
 				pair = played[i]
+			elif stage==int(cup.get("stage",-1)) and i<current.size() and not current[i].is_empty():
+				pair=current[i]
 			elif Aim.is_final(cup,stage):
 				pair["best_of"] = 3
 				if cup.get("status","")=="ACTIVE" and Aim.is_final(cup):
@@ -3118,11 +3121,12 @@ static func _cup_view_data(ui) -> Dictionary:
 		if Aim.is_final(cup):
 			var series:=Aim.final_series(cup)
 			walkover=walkover or series.is_empty() or maxi(int(series["wins"][0]),int(series["wins"][1]))>=2
-		if not walkover and not busy:
-			if now+Calendar.AIM_MAX_MINUTES>Aim.deadline_stamp(cup):
-				play_reason="Для старта карты нужен запас в %d мин. Времени уже не хватает."%Calendar.AIM_MAX_MINUTES
-			else:
-				play_reason=_cup_play_message(Calendar.reason(ui.career,"AIM_DUEL",true,Calendar.AIM_MAX_MINUTES))
+		if not busy:
+			if cup.get("awaiting_round",false):
+				play_reason="Остальные матчи ещё идут. Продвинь время до следующего раунда."
+			elif not walkover:
+				play_reason=Aim.cup_start_block(ui.career,cup)
+				if play_reason.is_empty(): play_reason=_cup_play_message(Calendar.reason(ui.career,"AIM_DUEL",true,Calendar.AIM_MAX_MINUTES))
 	var blocked:=busy or not play_reason.is_empty()
 	return {"state":s,"events":events,"reg":reg,"cup":cup,"active":active,"bracket":bracket,"preview":preview,
 		"reason":reason,"blocked":blocked,"play_reason":play_reason,"walkover":walkover,"now":now}
@@ -3146,7 +3150,7 @@ static func _cup_view_revision(ui,data:Dictionary) -> Array:
 	revision.append([data["reg"]["id"],data["reason"],data["blocked"],data["play_reason"],data["walkover"],
 		data["active"],data["preview"],bracket.get("champion",""),bracket.get("status",""),bracket.get("stage",-1),
 		bracket.get("capacity",0),bracket.get("next_round_at",-1),bracket.get("prize",-1),bracket.get("display_live",false),bracket.get("roster",[]).duplicate(),
-		results.size(),results.hash(),hash(series),int(state.get("played",0)),int(state.get("wins",0)),int(state.get("elo",0))])
+		results.size(),results.hash(),hash(series),hash(bracket.get("clock_slots",[])),bracket.get("deadline_stamp",-1),int(state.get("played",0)),int(state.get("wins",0)),int(state.get("elo",0))])
 	return revision
 
 static func _cups(ui,page:Control,_s:Dictionary) -> void:
@@ -3235,7 +3239,7 @@ static func _cup_limit(reg:Dictionary) -> String:
 
 static func _cup_schedule(parent:Control,reg:Dictionary,ink:Color) -> void:
 	var steps:=[["Начало записи",int(reg["open"])],["Жеребьёвка",int(reg["close"])]]
-	if reg.has("deadline_stamp"): steps.append(["Сыграть до",int(reg["deadline_stamp"])])
+	if reg.has("deadline_stamp"): steps.append(["Явка до" if int(reg.get("format_version",0))==Aim.EVENING_VERSION else "Сыграть до",int(reg["deadline_stamp"])])
 	var rail:=Control.new()
 	rail.custom_minimum_size.y=20
 	rail.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -3273,7 +3277,8 @@ static func _cup_registration(ui,parent:Control,data:Dictionary) -> void:
 	var messages:={
 		"INJURED":"Из-за травмы пока нельзя участвовать.",
 		"NO_MONEY":"На взнос не хватает денег.",
-		"REGISTERED":"Место за тобой. Продвинь время до старта.",
+		"REGISTERED":"Место за тобой. Если планы сменятся, отмени заявку до старта. При занятости на жеребьёвке взнос вернётся.",
+		"BUSY":"Сначала закончи текущую игру или поиск.",
 		"COMPLETED":"Для тебя турнир завершён.",
 		"FULL":"Все места заняты.",
 		"CLOSED":"Запись закрыта.",
@@ -3337,10 +3342,16 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 	_cup_bracket_player(ui,players,opponent,"",false,"Без соперника")
 	if not walkover:
 		var deadline:=Aim.deadline_stamp(cup)
-		_cup_info(parent,"Сыграть до",_cup_stamp(deadline))
-		if not live: _cup_info(parent,"Последний старт карты",_cup_stamp(deadline-Calendar.AIM_MAX_MINUTES),ORANGE)
+		if cup.get("clocked",false):
+			if not live and not cup.get("awaiting_round",false): _cup_info(parent,"Начни карту до",_cup_stamp(deadline),ORANGE)
+		else:
+			_cup_info(parent,"Сыграть до",_cup_stamp(deadline))
+			if not live: _cup_info(parent,"Последний старт карты",_cup_stamp(deadline-Calendar.AIM_MAX_MINUTES),ORANGE)
 		_cup_info(parent,"На карту","до %d мин  ·  %d энергии"%[Calendar.AIM_MAX_MINUTES,Calendar.AIM_ENERGY])
 	var caption:="Дальше по сетке" if walkover else ("Играть следующую карту" if final else "Играть матч")
+	if cup.get("awaiting_round",false):
+		caption="Ждём остальные пары"
+		if cup.has("next_round_at"): _cup_info(parent,"Ближайший результат",_cup_stamp(int(cup["next_round_at"])))
 	var play:=action(parent,"Карта идёт" if live else caption,Callable(ui,"_aim_play").bind(true),true,false,41)
 	play.name="AimCupPlay"
 	play.disabled=bool(data["blocked"])
@@ -3579,7 +3590,9 @@ static func _cup_rules(ui,view:Control,data:Dictionary) -> void:
 	_cup_info(info,"Вступительный взнос","$%d"%fee if fee>0 else "Бесплатно",ORANGE if fee>0 else GREEN)
 	_cup_info(info,"Открытие записи",_cup_stamp(int(reg["open"])))
 	_cup_info(info,"Закрытие и старт",_cup_stamp(int(reg["close"])))
-	if reg.has("deadline_stamp"): _cup_info(info,"Нужно успеть до",_cup_stamp(int(reg["deadline_stamp"])))
+	if reg.has("deadline_stamp"): _cup_info(info,"Явка до" if modern else "Нужно успеть до",_cup_stamp(int(reg["deadline_stamp"])))
+	if int(reg.get("interest_version",0))>=6 or (modern and reg["status"]=="PENDING"):
+		info.add_child(label("Дедлайн действует на выход к первой игре. Начатую карту можно доиграть. На выход к следующей карте даётся %d мин после завершения раунда."%Aim.NEXT_MAP_WINDOW,16,MUTED,true))
 	_cup_rule(info)
 	info.add_child(strong_label("Как проходит кубок",21,WHITE))
 	info.add_child(label("До финала играют одну карту (BO1). В финале нужно выиграть две карты из трёх (BO3). Кубковые дуэли не меняют AIM Elo.",17,WHITE,true))

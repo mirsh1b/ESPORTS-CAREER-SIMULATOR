@@ -576,6 +576,7 @@ static func in_window(minute: int,window: Vector2i) -> bool:
 	return (minute>=window.x or minute<window.y) if window.x>window.y else (minute>=window.x and minute<window.y)
 
 static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null) -> bool:
+	if Activity.cup_overlaps(p,day,minute,WINDOW): return false
 	if Activity.faceit_busy(c,str(p.get("id","")),busy_index): return false
 	if npc_minutes(p,day)>=NPC_DM_LIMIT or Injuries.blocked(p,day) or Activity.personal_busy(p,day,minute) or Activity.aim_busy(p,day,minute):
 		return false
@@ -1015,6 +1016,7 @@ static func reason(c: Dictionary) -> String:
 	if float(Form.ensure(c)["fatigue"])>=Calendar.FATIGUE_LIMIT:
 		return "FATIGUE"
 	var minute := int(Calendar.state(c)["minute"])
+	if not Calendar.Aim.booking_reason(c,STEP).is_empty(): return "AIM_CUP"
 	if minute<Calendar.CUP_TIME and minute+STEP>=Calendar.CUP_TIME and Cups.player_reserve(c,int(c["day"]))>0:
 		return "CLUB"
 	return ""

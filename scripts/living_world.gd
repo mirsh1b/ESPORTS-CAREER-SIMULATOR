@@ -863,7 +863,7 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 		ledger.erase("training_plan_minute")
 		if int(ledger.get("training_started_day",Activity.LifeTime.NONE))==day or int(ledger.get("training_completed_day",Activity.LifeTime.NONE))==day: continue
 		var status:=Activity.routine_status(c,p,day,minute)
-		var unavailable:=busy.has(id) or Activity.dm_busy(c,id,day,minute) or Activity.aim_busy(p,day,minute) or Activity.personal_busy(p,day,minute) or not status in ["ONLINE","OFFLINE","TRAINING"]
+		var unavailable:=busy.has(id) or Activity.dm_busy(c,id,day,minute) or Activity.aim_busy(p,day,minute) or Activity.cup_overlaps(p,day,minute,Activity.LifeTime.TRAIN_MINUTES) or Activity.personal_busy(p,day,minute) or not status in ["ONLINE","OFFLINE","TRAINING"]
 		for probe in [minute+15,minute+29]:
 			if not Activity.commitment(c,p,day,probe).is_empty() or Activity.personal_busy(p,day,probe): unavailable=true
 		if unavailable:

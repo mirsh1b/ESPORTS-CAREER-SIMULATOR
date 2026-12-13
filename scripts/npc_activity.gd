@@ -1160,6 +1160,7 @@ static func forecast_ranked_minutes(p: Dictionary,day: int,from_minute: int=0) -
 static func ranked_status(c: Dictionary,p: Dictionary,day: int,minute: int) -> String:
 	if bool(p.get("faceit_no_account",false)): return "NO_ACCOUNT"
 	if dm_busy(c,str(p.get("id","")),day,minute): return "DEATHMATCH"
+	if cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE): return "AIM DUEL"
 	return routine_status(c,p,day,minute)
 
 static func scheduled_at(p: Dictionary, day: int, minute: int) -> bool:
@@ -1230,8 +1231,23 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 	# Match counts are statistics, never eligibility gates.
 	return "ONLINE"
 
+# A confirmed signup is a future booking, not a played duel, fatigue or a
+# current online status. Queries use the physical owner for every account.
+const CUP_FACEIT_RESERVE := 90
+const AIM_WARMUP := 10
+const AIM_ROUND := 3
+const AIM_RESERVE := AIM_WARMUP + 25*AIM_ROUND
+
+static func cup_overlaps(p: Dictionary,day: int,minute: int,duration: int) -> bool:
+	var data: Variant=p.get("npc_activity")
+	if not data is Dictionary or duration<=0: return false
+	var now:=LifeTime.stamp(day,minute)
+	var booked:=int(data.get("cup_checkin",LifeTime.NONE))
+	if now<=booked and now+duration>=booked: return true
+	return now<int(data.get("aim_cup_until",LifeTime.NONE)) and now+duration>int(data.get("aim_cup_start",LifeTime.NONE))
+
 static func can_play(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false) -> bool:
-	return not bool(p.get("faceit_no_account",false)) and not dm_busy(c,str(p.get("id","")),day,minute) and routine_status(c,p,day,minute,background)=="ONLINE"
+	return not bool(p.get("faceit_no_account",false)) and not cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE) and not dm_busy(c,str(p.get("id","")),day,minute) and routine_status(c,p,day,minute,background)=="ONLINE"
 
 static func aim_busy(p: Dictionary,day: int,minute: int) -> bool:
 	var at := (day-1)*1440+minute
@@ -1271,7 +1287,8 @@ static func finish_aim(p: Dictionary,day: int,minute: int,reserved_duration: int
 	if int(s.get("until",0))==reserved_end+15:
 		s["until"] = actual_end+15
 
-static func can_train_aim(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null) -> bool:
+static func can_train_aim(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,duration: int=AIM_RESERVE) -> bool:
+	if cup_overlaps(p,day,minute,duration): return false
 	if faceit_busy(c,str(p.get("id","")),busy_index) or aim_busy(p,day,minute): return false
 	if dm_busy(c,str(p.get("id","")),day,minute):
 		return false

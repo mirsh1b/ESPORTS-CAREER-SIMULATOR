@@ -179,7 +179,7 @@ static func skill_name(ui, key: String) -> String:
 	return str({"aim":"Аим","reaction":"Реакция","spray":"Спрей","movement":"Движение","crosshair":"Прицел"}.get(key,key))
 
 static func _why(ui, reason: String) -> String:
-	return str({"ENERGY":"Нет энергии. Нужен отдых.","FATIGUE":"Слишком высокая усталость.","CLUB":"Скоро матч клуба.","INJURED":"Травма. Нужен отдых."}.get(reason,""))
+	return str({"AIM_CUP":"Забронирован кубок AIM. Заявку можно снять в AIM HUB до старта.","ENERGY":"Нет энергии. Нужен отдых.","FATIGUE":"Слишком высокая усталость.","CLUB":"Скоро матч клуба.","INJURED":"Травма. Нужен отдых."}.get(reason,""))
 
 static func membership_color(plan: String) -> Color:
 	match plan:
@@ -1380,7 +1380,8 @@ static func refresh(ui) -> void:
 		if not blocked.is_empty(): notice.text=blocked
 		notice.add_theme_color_override("font_color",Studio.GOLD if not blocked.is_empty() else MUTED)
 		join.text="Подключиться" if DM.can_join(c,ui.dm_server) else "Встать в очередь"
-		join.disabled=not reason.is_empty() or not blocked.is_empty()
+		var allow_choice: bool=reason=="AIM_CUP" and not ui.match_busy and not ui.planner_running and not ui.activity_busy
+		join.disabled=not allow_choice and (not reason.is_empty() or not blocked.is_empty())
 		SharedSkin.set_button_hint(join,blocked)
 		var pro := root.find_child("DMJoinPro",true,false) as Button
 		if is_instance_valid(pro):

@@ -1553,7 +1553,7 @@ func _build_faceit_queue(parent: Control) -> void:
 	find_match_button.custom_minimum_size.y = 58
 	find_match_button.add_theme_font_size_override("font_size",19)
 	MatchmakingDesign.cta(find_match_button,searching)
-	var reason := Calendar.reason(career,"FACEIT")
+	var reason := Calendar.reason(career,"FACEIT",false,-1,true)
 	var condition := Form.ensure(career)
 	var day_state := Calendar.state(career)
 	var readiness:=PanelContainer.new()
@@ -1636,7 +1636,7 @@ func _refresh_queue_action(initial: bool = false) -> void:
 	queue_decline_note=""
 	var searching := match_busy and pending_lobby.is_empty()
 	var npc_led := not npc_party_host.is_empty()
-	var reason := Calendar.reason(career,"FACEIT")
+	var reason := Calendar.reason(career,"FACEIT",false,-1,true)
 	var queue_reason := _t("Finish the current activity first.") if activity_busy else (_t("Awaiting match acceptance.") if match_busy and not searching else (_t(reason) if not match_busy else ""))
 	find_match_button.disabled = queue_cancel_pending or activity_busy or (match_busy and not searching) or (not match_busy and not reason.is_empty())
 	if not match_busy and PartySessions.break_wait_possible(career,party_ids):
@@ -1899,7 +1899,7 @@ func _build_training() -> void:
 	var roles := _section_content("ROLES")
 	var development := Attributes.ensure(career)
 	var ledger := Attributes.progress_state(development)
-	var training_reason := Calendar.reason(career,"TRAINING")
+	var training_reason := Calendar.reason(career,"TRAINING",false,-1,true)
 	AimDevelopmentUI.condition(self,condition_page,development,ledger,training_reason)
 
 	# Render the approved native board with the actual calendar and attributes.
@@ -2090,6 +2090,7 @@ func _train(category: String) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
+	if _aim_booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train").bind(category)): return
 	if match_busy or activity_busy or not Attributes.FOCUS.has(category) or float(Attributes.progress_state(Attributes.ensure(career))["used"]) >= Attributes.DAILY_PRACTICE_LIMIT - 0.00001 or not Calendar.begin(career, "TRAINING"):
 		return
 	var start := Calendar.stamp(career)
@@ -2434,6 +2435,7 @@ func _run_match(npc_started: bool=false) -> void:
 		faceit_tab = "ACCOUNTS"
 		_show_page("FACEIT")
 		return
+	if not npc_started and _aim_booking_prompt(Calendar.MATCH_RESERVE,Callable(self,"_run_match")): return
 	if not startup_complete or match_busy or room_open or activity_busy or planner_running or close_requested or closing_career or not Calendar.reason(career, "FACEIT").is_empty():
 		return
 	var queue_now := SharedQueue.stamp(int(career["day"]),int(Calendar.state(career)["minute"]))
@@ -5186,6 +5188,7 @@ func _train_role(role: String) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
+	if _aim_booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train_role").bind(role)): return
 	if match_busy or activity_busy or not role in Roles.ROLES or float(Attributes.progress_state(Attributes.ensure(career))["used"]) >= Attributes.DAILY_PRACTICE_LIMIT - 0.00001 or not Calendar.begin(career, "TRAINING"):
 		return
 	var start := Calendar.stamp(career)
@@ -6988,6 +6991,7 @@ func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
+	if _aim_booking_prompt(minutes,Callable(self,"_calendar_rest_for").bind(minutes,speed)): return
 	if not _can_start_rest() or not speed in REST_SPEEDS or minutes<15 or minutes>240 or not Calendar.begin(career, "REST"):
 		return
 	var start := Calendar.stamp(career)
@@ -7065,6 +7069,10 @@ func _calendar_sleep() -> void:
 	clock_accumulator=0.0
 	_refresh_time_controls()
 	if not await _await_player_boundary() or _morning_stop_requested():
+		_release_morning_skip()
+		_refresh_time_controls()
+		return
+	if _aim_booking_prompt(Calendar.minutes_to_morning(career),Callable(self,"_calendar_sleep")):
 		_release_morning_skip()
 		_refresh_time_controls()
 		return
@@ -7335,6 +7343,7 @@ func _simulate_calendar_days() -> void:
 	if not planner_drafts.is_empty():
 		CareerModal.notice(self,"Расписание изменено","Сначала сохрани или сбрось изменения расписания.")
 		return
+	if _aim_booking_prompt(1440,Callable(self,"_simulate_calendar_days")): return
 	# The planner runs its own matchmaking/activities, never a hidden manual lobby.
 	_leave_party_for_activity()
 	planner_running = true
@@ -8144,6 +8153,7 @@ func _aim_find_money(stake: int) -> void:
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
 	if match_busy or activity_busy or not party_ids.is_empty(): return
+	if _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_find_money").bind(stake)): return
 	if int(Aim._cup_wallet(career,"you").get("balance",0))<stake:
 		aim_notice = "Недостаточно денег"
 		_show_page("AIM")
@@ -8178,6 +8188,7 @@ func _aim_find() -> void:
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
 	if match_busy or activity_busy or planner_running or career.is_empty(): return
+	if _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_find")): return
 	if Aim.ranked_wait(career)>0 or not Aim.ranked_offer(career).is_empty():
 		# A second click or an old browser tab is never a paid decline.
 		if active_page=="AIM": _show_page("AIM")
@@ -8264,6 +8275,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
 	if match_busy or activity_busy or career.is_empty(): return
+	if not cup and _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_play").bind(false,challenge_id,money,ranked_ticket)): return
 	aim_notice = ""
 	Aim.expire(career)
 	var session: Dictionary = {}
@@ -8301,11 +8313,11 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 	var reserve_duration := Calendar.AIM_MAX_MINUTES
 	var start_day := int(career.get("day",1))
 	var start_minute := int(Calendar.state(career)["minute"])
-	var now_stamp := (start_day-1)*1440+start_minute
 	if cup:
 		var event: Dictionary = Aim.state(career)["cup"]
-		if event.get("status","")!="ACTIVE" or now_stamp+reserve_duration>Aim.deadline_stamp(event):
-			aim_notice = "До дедлайна кубка не хватает времени на полноценную дуэль."
+		var block:=Aim.cup_start_block(career,event)
+		if not block.is_empty():
+			aim_notice = block
 			_show_page("AIM")
 			return
 	var reason := Calendar.reason(career,"AIM_DUEL",cup,reserve_duration)
@@ -8327,7 +8339,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 	var raw_a := str(session.get("a","you"))
 	var opponent_id := str(session.get("b","")) if raw_a=="you" else raw_a
 	var reserve_ids: Array = []
-	if cup:
+	if cup and not Aim.state(career)["cup"].get("clocked",false):
 		for raw_id in Aim.state(career)["cup"].get("remaining",[]):
 			var id := str(raw_id)
 			if not id.is_empty() and id!="you" and not id in reserve_ids:
@@ -8336,11 +8348,11 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		reserve_ids.append(opponent_id)
 	aim_busy_ids = reserve_ids.duplicate()
 	for id in reserve_ids:
-		var person: Dictionary = FaceitWorld.profile(career,id)
+		var person: Dictionary = FaceitAccounts.owner(career,id)
 		if not person.is_empty():
 			NPCActivity.reserve_aim(person,start_day,start_minute,reserve_duration)
 	if cup:
-		Aim.set_cup_match_in_progress(true)
+		Aim.begin_cup_map(career)
 		set_meta("aim_display_cup",Aim.state(career)["cup"].duplicate(true))
 	var opponent: Dictionary = FaceitWorld.profile(career,opponent_id)
 	var opponent_name := str(opponent.get("name",opponent_id))
@@ -8408,6 +8420,10 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		activity_progress = 100
 		AimUI.refresh_live_duel(self)
 		await _wait_aim_live(AIM_RESULT_SECONDS)
+	for id in reserve_ids:
+		var person: Dictionary = FaceitAccounts.owner(career,id)
+		if not person.is_empty():
+			NPCActivity.finish_aim(person,start_day,start_minute,reserve_duration,actual_duration)
 	var result: Dictionary = {}
 	if not raw_result.is_empty():
 		match session_kind:
@@ -8418,10 +8434,6 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 	if cup:
 		Aim.set_cup_match_in_progress(false)
 		Aim.expire(career)
-	for id in reserve_ids:
-		var person: Dictionary = FaceitWorld.profile(career,id)
-		if not person.is_empty():
-			NPCActivity.finish_aim(person,start_day,start_minute,reserve_duration,actual_duration)
 	aim_busy_ids.clear()
 	if has_meta("aim_display_cup"): remove_meta("aim_display_cup")
 	if result.is_empty():
@@ -8440,6 +8452,38 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		aim_history_page = 0
 		aim_history_index = 0
 	_finish_activity()
+
+# Opening this dialog never releases a seat. The confirmed callback
+# rechecks that exact event, refunds it once and retries normal admission.
+func _aim_booking_prompt(duration: int,retry: Callable) -> bool:
+	var warning:=Aim.booking_reason(career,duration)
+	if warning.is_empty(): return false
+	if is_instance_valid(get_node_or_null("AimBookingConflict")): return true
+	clock_running=false
+	clock_accumulator=0.0
+	for reg in career.get("aim_hub",{}).get("daily_cups",[]):
+		if reg.get("status","")!="OPEN" or not "you" in reg.get("roster",[]): continue
+		var id:=str(reg["id"])
+		var dialog:=CareerModal.new()
+		dialog.name="AimBookingConflict"
+		dialog.eyebrow_text="AIM HUB / КУБКИ"
+		dialog.heading_text="Снять заявку на кубок?"
+		dialog.message_text="Старт в %s. Если продолжишь, можешь пропустить жеребьёвку. До старта можно отменить заявку и вернуть взнос."%Calendar.clock_text(posmod(int(reg["close"]),1440))
+		dialog.accept_text="Снять заявку и продолжить"
+		dialog.cancel_text="Оставить заявку"
+		dialog.destructive=true
+		dialog.confirmed.connect(func():
+			dialog.queue_free()
+			if match_busy or activity_busy or planner_running or closing_career or close_requested: return
+			if not Aim.leave_cup(career,id): return
+			_save_faceit_social()
+			retry.call_deferred())
+		dialog.canceled.connect(dialog.queue_free)
+		add_child(dialog)
+		dialog.popup_centered()
+		return true
+	CareerModal.notice(self,"Кубок AIM",warning)
+	return true
 
 func _aim_pick_cup(id: String) -> void:
 	if match_busy or activity_busy or Aim.sync_cups(career,id).is_empty():
@@ -8789,6 +8833,7 @@ func _dm_enter(pro: bool = false) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
+	if _aim_booking_prompt(DM.STEP,Callable(self,"_dm_enter").bind(pro)): return
 	if not startup_complete or match_busy or activity_busy or planner_running or not DM.reason(career).is_empty():
 		return
 	DM.sync(career,DM.stamp(career),party_ids)

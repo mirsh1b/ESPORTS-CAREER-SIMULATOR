@@ -1,6 +1,6 @@
 extends RefCounted
 const ROUNDS := 600000
-const ACCOUNTS := ["artem666", "demon2"]
+const ACCOUNTS := ["artem666", "demon2", "soul"]
 # Embedded salted password verifiers. No plaintext or external credential file.
 # This is a local access gate, not server-side authentication.
 const VERIFIERS := {
@@ -11,6 +11,10 @@ const VERIFIERS := {
 	"demon2": {
 		"salt": "8d5ec3b8aa5e6cb88bc1ce80f4a2df4a8f9d59ba4e2f6483b7e37f7216961166",
 		"verifier": "b54de932a29e28c655b358776c5f4475c20c0b6b4b9806d209a508b0720ff25f"
+	},
+	"soul": {
+		"salt": "9887646dc46af3fabb13169591c761657d3aed119775edb3a7a8c67c2ecc1024",
+		"verifier": "a3ae6f1f68a00580afce49c12f7c73aa49815dfaa1bc28dd2bc12155a6aa2a81"
 	}
 }
 

@@ -295,7 +295,15 @@ func _json(url: String, limit: int, accept: String="application/json") -> Dictio
 	var parsed: Variant=JSON.parse_string(body.get_string_from_utf8())
 	return parsed if parsed is Dictionary else {}
 
+# soul follows the existing shared lookup, never Artem's pointer and
+# never a separate network request just to display a second account.
+static func soul_release(manifest: Dictionary) -> Dictionary:
+	return manifest if U.windows_stable(manifest) else {}
+
 func fetch(account: String) -> Dictionary:
+	if account=="soul":
+		var latest: Dictionary=await refresh_main()
+		return soul_release(latest)
 	if account=="demon2":
 		return await refresh_main()
 	if account=="artem666":

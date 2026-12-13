@@ -44,15 +44,24 @@ static func valid(m: Variant) -> bool:
 	if m.has("patch_chunks") and (str(m.get("channel",""))!="windows-smoke-tested" or not PatchData.valid(m["patch_chunks"],int(m["files"]["NextRound.exe"]["size"]))): return false
 	return true
 
+# The automatic player channel only accepts a published Windows Stable.
+# A local install, pending patch or compatibility manifest is not a grant.
+static func windows_stable(m: Dictionary) -> bool:
+	if not valid(m) or m.get("channel")!="windows-smoke-tested": return false
+	var number: Variant=m.get("stable_number")
+	if not (number is int or number is float): return false
+	return is_finite(float(number)) and float(number)>0 and float(number)==floor(float(number))
+
 # Portable installation is anchored to the running launcher, never its CWD.
 # The editor keeps using isolated user data; CI may opt into a temporary root.
 static func account_path(name: String) -> String:
-	return "user://accounts/artem666".path_join(name) if active_account=="artem666" else "user://".path_join(name)
+	if active_account in ["artem666","soul"]: return ("user://accounts/"+active_account).path_join(name)
+	return "user://".path_join(name)
 
 static func root() -> String:
-	if active_account=="artem666":
+	if active_account in ["artem666","soul"]:
 		if OS.get_name()=="Windows" and not OS.has_feature("editor"):
-			return OS.get_executable_path().get_base_dir().path_join("From FACEIT to Legend - artem666")
+			return OS.get_executable_path().get_base_dir().path_join("From FACEIT to Legend - "+active_account)
 		return account_path("versions")
 	if OS.has_environment("NR_LAUNCHER_TEST") and not OS.get_environment("NR_TEST_INSTALL_ROOT").is_empty():
 		return OS.get_environment("NR_TEST_INSTALL_ROOT")
@@ -103,7 +112,7 @@ static func migrate_version(m: Dictionary) -> bool:
 	return verify_launch(m)
 
 static func migration_needed() -> bool:
-	return active_account!="artem666" and root()!=LEGACY_ROOT and not FileAccess.file_exists(state_path("legacy-migrated.json")) and not FileAccess.file_exists(state_path("current.json")) and (valid(read("user://current.json")) or valid(read("user://current.bak")) or valid(read("user://pending-update.json")))
+	return active_account not in ["artem666","soul"] and root()!=LEGACY_ROOT and not FileAccess.file_exists(state_path("legacy-migrated.json")) and not FileAccess.file_exists(state_path("current.json")) and (valid(read("user://current.json")) or valid(read("user://current.bak")) or valid(read("user://pending-update.json")))
 
 static func migrate_legacy() -> Dictionary:
 	if not migration_needed(): return {"ok":true,"migrated":false}
@@ -169,7 +178,7 @@ static func atomic_write(path: String, data: Dictionary) -> bool:
 static func installed() -> Dictionary:
 	for path in [state_path("current.json"),state_path("current.bak")]:
 		var m := read(path)
-		if valid(m): return m
+		if valid(m) and (active_account!="soul" or windows_stable(m)): return m
 	return {}
 
 static func present(m: Dictionary) -> bool:

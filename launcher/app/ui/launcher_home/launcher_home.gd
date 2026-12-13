@@ -262,15 +262,15 @@ func _versions() -> void:
 	_heading(card,"box","Версии игры")
 	_btn(card,"CheckUpdates","Проверить","refresh",Rect2(350,12,153,44),16,"link",18)
 	_btn(home,"DiscardPatch","Выбрать новый патч","refresh",Rect2(630,876,302,43),16,"link",18).hide()
-	var labels := ["На этом ПК","Доступна вам","Доступна Артёму"]
-	var ids := ["InstalledGameBuild","AvailableGameBuild","ArtemAvailableBuild"]
-	for i in range(3):
-		var top := 63 + i * 53
+	var labels := ["На этом ПК","Доступна вам","Доступна Артёму","Доступна soul"]
+	var ids := ["InstalledGameBuild","AvailableGameBuild","ArtemAvailableBuild","SoulAvailableBuild"]
+	for i in labels.size():
+		var top := 59 + i * 42
 		_fill(card,Rect2(24,top,474,1),EDGE)
-		_label(card,labels[i],Rect2(24,top+6,172,40),17,MUTED,REG,"VersionLabel"+str(i))
+		_label(card,labels[i],Rect2(24,top+2,172,38),17,MUTED,REG,"VersionLabel"+str(i))
 		var color := WHITE if i==0 else (GREEN if i==1 else BLUE)
-		_label(card,"",Rect2(208,top+6,154 if i<2 else 290,40),17,color,BOLD,ids[i])
-		if i<2: _label(card,"",Rect2(365,top+6,132,40),15,MUTED,REG,"InstalledReleaseDate" if i==0 else "AvailableReleaseDate",HORIZONTAL_ALIGNMENT_RIGHT)
+		_label(card,"",Rect2(208,top+2,154 if i<2 else 290,38),17,color,BOLD,ids[i])
+		if i<2: _label(card,"",Rect2(365,top+2,132,38),15,MUTED,REG,"InstalledReleaseDate" if i==0 else "AvailableReleaseDate",HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _news() -> void:
 	var card := _panel(home,Rect2(1086,628,514,235),SHEET,EDGE,13,"LauncherFeaturedNews")

@@ -53,7 +53,7 @@ func _ready() -> void:
 	size=Vector2(1498,590)
 	_label(self,"ЛОГИН",Rect2(25,70,650,32),15,MUTED,true)
 	_label(self,"ДОСТУПНАЯ ВЕРСИЯ ИГРЫ",Rect2(785,70,650,32),15,MUTED,true)
-	_label(self,"Версии, назначенные обоим аккаунтам.",Rect2(0,0,1000,42),22,INK)
+	_label(self,"Доступные версии по аккаунтам",Rect2(0,0,1000,42),22,INK)
 	refresh_button=Button.new()
 	refresh_button.name="RefreshAccountVersions"
 	refresh_button.text="↻  Обновить"
@@ -66,7 +66,8 @@ func _ready() -> void:
 	refresh_button.pressed.connect(refresh_versions)
 	add_child(refresh_button)
 	_row("demon2",115,ORANGE,"2a201b","644127")
-	_row("artem666",305,BLUE,"182333","3c5371")
+	_row("artem666",249,BLUE,"182333","3c5371")
+	_row("soul",383,Color("74dbbd"),"142924","305d50")
 	status_label=_label(self,"Автопроверка каждые 5 сек.",Rect2(24,510,1450,42),17,MUTED)
 	if not is_instance_valid(release_info):
 		release_info=ReleaseInfo.new()
@@ -89,15 +90,15 @@ func _ready() -> void:
 		for account in versions: set_version(account,{},"Не проверена")
 
 func _row(account: String, y: float, tint: Color, fill: String, border: String) -> void:
-	var row:=_panel(self,Rect2(0,y,1498,170),"15191f",border,12)
-	_panel(row,Rect2(0,18,5,134),tint.to_html(false),tint.to_html(false),3)
-	var avatar:=_panel(row,Rect2(28,38,94,94),fill,border,16)
-	var initial:=_label(avatar,account.left(1).to_upper(),Rect2(0,0,94,94),42,tint,true)
+	var row:=_panel(self,Rect2(0,y,1498,122),"15191f",border,12)
+	_panel(row,Rect2(0,14,5,94),tint.to_html(false),tint.to_html(false),3)
+	var avatar:=_panel(row,Rect2(28,20,82,82),fill,border,16)
+	var initial:=_label(avatar,account.left(1).to_upper(),Rect2(0,0,82,82),37,tint,true)
 	initial.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	_label(row,account,Rect2(150,0,575,170),36,INK,true)
-	_panel(row,Rect2(750,28,1,114),"30343d","30343d",0)
-	var version_box:=_panel(row,Rect2(780,38,686,94),fill,border,10)
-	var value:=_label(version_box,"Проверка…",Rect2(22,0,642,94),34,tint,true)
+	_label(row,account,Rect2(139,0,585,122),32,INK,true)
+	_panel(row,Rect2(750,20,1,82),"30343d","30343d",0)
+	var version_box:=_panel(row,Rect2(780,20,686,82),fill,border,10)
+	var value:=_label(version_box,"Проверка…",Rect2(22,0,642,82),30,tint,true)
 	value.name="AvailableVersion_"+account
 	versions[account]=value
 	tints[account]=tint
@@ -117,7 +118,9 @@ func set_version(account: String, manifest: Dictionary, unavailable: String="Н�
 	value.add_theme_color_override("font_color",tints[account])
 
 func _live_main(manifest: Dictionary) -> void:
-	if is_inside_tree(): set_version("demon2",manifest)
+	if not is_inside_tree(): return
+	set_version("demon2",manifest)
+	set_version("soul",ReleaseInfo.soul_release(manifest))
 
 func _live_approved(manifest: Dictionary) -> void:
 	if is_inside_tree(): set_version("artem666",manifest)
@@ -126,9 +129,9 @@ func _refresh_snapshot() -> void:
 	if refreshing or not is_inside_tree(): return
 	var latest:=release_info.main_snapshot()
 	var approved:=release_info.snapshot()
-	set_version("demon2",latest)
+	_live_main(latest)
 	set_version("artem666",approved)
-	status_label.text=("Версии проверены" if not latest.is_empty() and not approved.is_empty() else "Не все версии доступны")+"  ·  Автопроверка каждые 5 сек."
+	status_label.text=("Версии проверены" if not ReleaseInfo.soul_release(latest).is_empty() and not approved.is_empty() else "Не все версии доступны")+"  ·  Автопроверка каждые 5 сек."
 
 func refresh_versions() -> void:
 	if refreshing or not is_inside_tree(): return
@@ -141,10 +144,10 @@ func refresh_versions() -> void:
 	if not is_inside_tree(): return
 	var latest:=release_info.main_snapshot()
 	var approved:=release_info.snapshot()
-	set_version("demon2",latest)
+	_live_main(latest)
 	set_version("artem666",approved)
 	var stamp:=Time.get_time_string_from_system()
-	status_label.text=("Проверено в "+stamp if not latest.is_empty() and not approved.is_empty() else "Не все версии доступны · "+stamp)+"  ·  Автопроверка каждые 5 сек."
+	status_label.text=("Проверено в "+stamp if not ReleaseInfo.soul_release(latest).is_empty() and not approved.is_empty() else "Не все версии доступны · "+stamp)+"  ·  Автопроверка каждые 5 сек."
 	refresh_button.disabled=false
 	refreshing=false
 

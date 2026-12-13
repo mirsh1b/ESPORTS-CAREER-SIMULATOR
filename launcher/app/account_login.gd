@@ -100,8 +100,9 @@ func _ready() -> void:
 	refresh_versions.pressed.connect(_refresh_versions)
 	refresh_versions.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	left.add_child(refresh_versions)
-	_account_row(left,"demon2","MAIN  /  Автообновления",Rect2(58,461,774,126),ORANGE)
-	_account_row(left,"artem666","STABLE  /  По разрешению",Rect2(58,599,774,126),Color("87b6f9"))
+	_account_row(left,"demon2","MAIN  /  Автообновления",Rect2(58,456,774,88),ORANGE)
+	_account_row(left,"artem666","STABLE  /  По разрешению",Rect2(58,552,774,88),Color("87b6f9"))
+	_account_row(left,"soul","STABLE  /  Автообновления",Rect2(58,648,774,88),Color("74dbbd"))
 	text(left,"Выберите аккаунт, затем введите пароль.",Rect2(58,749,774,32),18,MUTED)
 	text(left,"Игровые файлы загружаются только после входа.",Rect2(58,782,774,30),16,MUTED)
 	var right := card(self,Rect2(960,44,644,840),"121822","303b4b",22)
@@ -249,16 +250,16 @@ func _account_row(parent: Control, account: String, channel: String, rect: Rect2
 	b.add_theme_stylebox_override("focus",focus)
 	parent.add_child(b)
 	account_buttons[account]=b
-	var mark := card(b,Rect2(18,20,6,86),tint.to_html(false),tint.to_html(false),3)
+	var mark := card(b,Rect2(18,12,6,64),tint.to_html(false),tint.to_html(false),3)
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	text(b,account,Rect2(39,12,340,43),29)
-	text(b,channel,Rect2(39,58,345,30),17,tint)
-	var line := card(b,Rect2(385,18,1,90),"354152","354152",0)
+	text(b,account,Rect2(39,7,205,36),25)
+	text(b,channel,Rect2(39,43,345,31),17,tint)
+	var line := card(b,Rect2(385,11,1,66),"354152","354152",0)
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	text(b,"ДОСТУПНАЯ ВЕРСИЯ",Rect2(405,8,345,25),13,MUTED)
-	account_versions[account]=text(b,"Проверка…",Rect2(405,32,345,38),24,tint)
-	account_details[account]=text(b,"—",Rect2(405,73,345,27),15,MUTED)
-	var selection := text(b,"ВЫБРАТЬ  →",Rect2(39,91,340,25),13,MUTED)
+	text(b,"ДОСТУПНАЯ ВЕРСИЯ",Rect2(405,4,345,21),13,MUTED)
+	account_versions[account]=text(b,"Проверка…",Rect2(405,23,345,34),22,tint)
+	account_details[account]=text(b,"—",Rect2(405,56,345,25),15,MUTED)
+	var selection := text(b,"ВЫБРАТЬ  →",Rect2(252,12,125,25),13,MUTED)
 	account_selected[account]=selection
 	b.pressed.connect(_choose_account.bind(account))
 
@@ -274,7 +275,7 @@ func _sync_selection() -> void:
 	for account in account_buttons:
 		var b: Button=account_buttons[account]
 		var selected: bool=login.text.strip_edges().to_lower()==account
-		var tint := ORANGE if account=="demon2" else Color("87b6f9")
+		var tint := ORANGE if account=="demon2" else (Color("74dbbd") if account=="soul" else Color("87b6f9"))
 		var normal := skin("29251f" if selected and account=="demon2" else ("1c2b40" if selected else "141e2b"),tint.to_html(false) if selected else "36475b",12)
 		if selected: normal.set_border_width_all(2)
 		b.add_theme_stylebox_override("normal",normal)
@@ -300,7 +301,9 @@ func _set_version(account: String, manifest: Dictionary, unavailable: String="Н
 	detail_label.tooltip_text=version_label.tooltip_text
 
 func _live_main(manifest: Dictionary) -> void:
-	if is_inside_tree(): _set_version("demon2",manifest)
+	if not is_inside_tree(): return
+	_set_version("demon2",manifest)
+	_set_version("soul",ReleaseInfo.soul_release(manifest))
 
 func _live_approved(manifest: Dictionary) -> void:
 	if is_inside_tree(): _set_version("artem666",manifest)
@@ -313,7 +316,7 @@ func _refresh_versions() -> void:
 	# Signals update each account independently as soon as it resolves.
 	await release_info.refresh_both()
 	if not is_inside_tree(): return
-	_set_version("demon2",release_info.main_snapshot())
+	_live_main(release_info.main_snapshot())
 	_set_version("artem666",release_info.snapshot())
 	loading_versions=false
 	refresh_versions.disabled=false

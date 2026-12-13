@@ -13,12 +13,15 @@ const World = preload("res://scripts/faceit_world.gd")
 const Life = preload("res://scripts/living_world.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const Pro = preload("res://scripts/pro_career.gd")
+const Age = preload("res://scripts/player_age_ui.gd")
 const TIERS := ["T3","T2","T1"]
 
 static func handles(ui,page_id: String) -> bool:
 	if page_id=="PRO_STATS": return true
 	if page_id=="CLUBS": return str(ui.get_meta("club_focus_tag","")).is_empty()
-	return page_id=="SCENE" and str(ui.section_preferences.get("PRO_SCENE","T3")) in TIERS
+	if page_id!="SCENE": return false
+	var section:=str(ui.section_preferences.get("PRO_SCENE","T3"))
+	return section in TIERS or section in Page.COMMUNITY
 
 # Preserve native tabs, address/status and global time controls. The directory and
 # pro statistics routes own full-width local navigation. Restore the normal gutters
@@ -41,6 +44,14 @@ static func shell(ui,enabled: bool) -> void:
 static func build(ui) -> void:
 	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
 	var ranking:bool=ui.active_page=="CLUBS"
+	if not ranking and tier in Page.COMMUNITY:
+		# These sections read the current career directly. They don't need
+		# league standings, transfers, or a new round of roster calculations.
+		var source: Variant=ui.career.get("living_world" if tier=="MIXES" else "npc_generations",{})
+		if tier=="MIXES" and source is Dictionary: source=source.get("mixes",{})
+		if not source is Dictionary: source={}
+		_mount_view(ui,tier,false,{"teams":[],"source":source,"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
+		return
 	World.ensure_world(ui.career)
 	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking else tier,ranking)
 	mount(ui,divisions,Cups.rankings(ui.career,divisions))
@@ -50,9 +61,6 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
 	if tier not in TIERS: tier=str(ui.get_meta("hltv_last_tier","T3"))
 	if not ranking: ui.set_meta("hltv_last_tier",tier)
-	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
-	var view:Dictionary=ui.get_meta(state_key,{})
-	ui.set_meta(state_key,view)
 	# Read recorded dates before any legacy contract defaults are applied.
 	var periods := RosterMatches.new(ui.career)
 	var pro:=Contracts.state(ui.career)
@@ -72,6 +80,20 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 				if rank.has(field): item[field]=rank[field]
 			if not ranking and tier==t: _lineup(ui,item)
 			teams.append(item)
+	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui,periods),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
+
+static func _person(id: String,ui) -> Dictionary:
+	var profile:=World.profile(ui.career,id)
+	if profile.is_empty(): return {"id":id,"name":"Игрок недоступен","available":false,"elo":-1,"age":""}
+	return {"id":id,"name":str(profile.get("name",id)),"available":true,
+		"age":Age.caption(profile,int(ui.career.get("day",1)),ui.ui_language),
+		"elo":Scene.faceit_elo(ui,id,profile),"portrait":Portal.portrait.bind(ui,id)}
+
+static func _mount_view(ui,tier: String,ranking: bool,model: Dictionary) -> void:
+	if not ranking and tier!="GENERATIONS": ui.set_meta("hltv_last_team_tab",tier)
+	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
+	var view:Dictionary=ui.get_meta(state_key,{})
+	ui.set_meta(state_key,view)
 	var page:=Page.new()
 	page.name="HLTVTeamsDirectory"
 	page.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -79,7 +101,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	page.custom_minimum_size.y=730
 	ui.page_container.add_child(page)
 	page.route_requested.connect(_route.bind(ui))
-	page.setup({"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui,periods),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)},tier,ranking,view)
+	page.setup(model,tier,ranking,view)
 
 static func _lineup(ui,team: Dictionary) -> void:
 	if not team.has("source"): return
@@ -137,7 +159,12 @@ static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
 static func _route(key: String,payload: Dictionary,ui) -> void:
 	if ui.match_busy or ui.activity_busy or ui.role_selecting or ui.room_open or ui.dm_waiting: return
 	if key in ["T3","T2","T1","MIXES","NEWS","GENERATIONS","SCENE"]:
-		ui.section_preferences["PRO_SCENE"]=str(ui.get_meta("hltv_last_tier","T3")) if key=="SCENE" else key
+		var target:=key
+		if key=="SCENE":
+			target=str(ui.get_meta("hltv_last_tier","T3"))
+			if ui.section_preferences.get("PRO_SCENE","")=="GENERATIONS":
+				target=str(ui.get_meta("hltv_last_team_tab",target))
+		ui.section_preferences["PRO_SCENE"]=target
 		ui._open_career_page("SCENE")
 		return
 	match key:

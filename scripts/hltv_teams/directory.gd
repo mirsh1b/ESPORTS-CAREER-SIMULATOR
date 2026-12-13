@@ -5,6 +5,8 @@ const K = preload("res://scripts/hltv_teams/kit.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Rules = preload("res://scripts/hltv_scene_ui.gd")
 const Detail = preload("res://scripts/hltv_teams/detail.gd")
+const Community = preload("res://scripts/hltv_teams/community.gd")
+const COMMUNITY := ["MIXES","GENERATIONS"]
 const TABS := [["SCENE","Команды",128],["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
 const PERSONAL := [["ROSTER","Мой состав","team",168],["CAREER","Контракты","paper",158],["MARKET","Рынок клубов","market",199]]
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
@@ -94,6 +96,13 @@ func _rebuild() -> void:
 	rightw=width-leftw-26
 	_navigation()
 	_heading()
+	if tier in COMMUNITY:
+		var community:=Community.new()
+		add_child(community)
+		K.place(community,pad,211,width,height)
+		community.setup(tier,data,view_state,_send)
+		_trim_header(background,trim)
+		return
 	left=K.block(self,pad,211,leftw,height,K.CARD,K.LINE,16)
 	right=Control.new()
 	add_child(right)
@@ -119,9 +128,12 @@ func _rebuild() -> void:
 	foot=Control.new()
 	left.add_child(foot)
 	K.place(foot,0,height-FOOT,leftw,FOOT)
+	_trim_header(background,trim)
+	_refresh(false)
+
+func _trim_header(background: Control,trim: float) -> void:
 	for child in get_children():
 		if child is Control and child!=background: child.position.y-=trim
-	_refresh(false)
 
 func _save_scroll(v: float) -> void:
 	if not is_in_group("hltv_building"): _state()["scroll"]=v
@@ -129,8 +141,12 @@ func _save_scroll(v: float) -> void:
 func _send(key: String,payload: Dictionary={}) -> void:
 	route_requested.emit(key,payload)
 
+func _current_nav() -> String:
+	if board: return "CLUBS"
+	return "GENERATIONS" if tier=="GENERATIONS" else "SCENE"
+
 func _nav(key: String) -> void:
-	if key!=("CLUBS" if board else "SCENE"): _send(key)
+	if key!=_current_nav() or (key=="SCENE" and tier=="MIXES"): _send(key)
 
 func _navigation() -> void:
 	K.block(self,0,0,size.x,85,Color("#101a28"))
@@ -144,8 +160,9 @@ func _navigation() -> void:
 	x+=22
 	for tab in TABS:
 		var w:=float(tab[2])
-		var on:bool=(tab[0]=="CLUBS" if board else tab[0]=="SCENE")
+		var on:bool=tab[0]==_current_nav()
 		var b:=K.btn(self,str(tab[1]),x,13,w,58,_nav.bind(tab[0]))
+		b.name="PageSection_GENERATIONS" if tab[0]=="GENERATIONS" else "HLTVNav_"+str(tab[0])
 		K.txt(b,str(tab[1]),0,0,w,58,19,K.WHITE if on else K.MUTED,on,K.MID)
 		if on: K.block(self,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
 		x+=w+5
@@ -159,6 +176,14 @@ func _navigation() -> void:
 		x+=w+6
 
 func _heading() -> void:
+	if tier=="GENERATIONS":
+		K.txt(self,"Поколения",pad,103,360,83,44,K.WHITE,true)
+		K.txt(self,"Дебюты и завершение карьеры",pad+315,113,520,65,21,K.MUTED)
+		var back:=K.btn(self,"К командам",pad+width-204,117,204,56,_send.bind("SCENE"),K.HIGH,K.LINE,10,K.SELECTED)
+		back.name="HLTVBackToTeams"
+		K.icon(back,"prev",19,17,22,K.SKY)
+		K.txt(back,"К командам",52,0,142,56,19,K.WHITE,true)
+		return
 	var title:="Мировой рейтинг" if board else "Команды"
 	var start:=441 if board else 255
 	K.txt(self,title,pad,103,start-7,83,44,K.WHITE,true)
@@ -174,6 +199,7 @@ func _heading() -> void:
 		var w:=float(entry[2])
 		var active:=current==k
 		var b:=K.btn(self,entry[1],x,122,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
+		b.name="PageSection_"+k
 		if k in ["T1","T2","T3"]:
 			K.txt(b,k,16,0,34,46,19,K.SKY if active else K.MUTED,true)
 			K.txt(b,entry[1],53,0,w-58,46,18,K.WHITE if active else K.MUTED,active)
@@ -182,6 +208,9 @@ func _heading() -> void:
 	var edge:=pad+width
 	if board:
 		K.txt(self,"По официальным результатам клубов",edge-548,116,548,58,18,K.MUTED,false,K.END)
+		return
+	if tier=="MIXES":
+		K.txt(self,"Любительские команды    /    %d"%data.source.size(),edge-580,116,580,58,19,K.MUTED,false,K.END)
 		return
 	var elo:=int(data.elo)
 	var gate:=int(data.tiers[tier])
@@ -200,7 +229,7 @@ func _heading() -> void:
 
 func _tier(k: String) -> void:
 	if k=="MIXES":
-		_send("MIXES")
+		if tier!="MIXES": _send("MIXES")
 		return
 	if board:
 		_state()["tier"]=k

@@ -1768,8 +1768,7 @@ static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxConta
 		vacant.add_child(plus)
 		var vacant_copy := column(vacant,1)
 		vacant_copy.add_child(strong_label("Свободное место",13,WHITE))
-		vacant_copy.add_child(label("Ожидает подтверждённого участника",10,MUTED,true))
-		card.add_child(label("Заявка появится после регистрации",9,MUTED))
+		vacant_copy.add_child(label("ОЖИДАЕТ ИГРОКА",9,MUTED,true))
 		return card
 	var profile := _cup_participant_profile(ui,id)
 	var faceit_elo := _cup_faceit_elo(ui,id)
@@ -1782,7 +1781,7 @@ static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxConta
 	var nick := profile_link(ui,identity,id,name_for(ui,id),13,ORANGE if own else WHITE)
 	nick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var faceit_text := "FACEIT %s · LVL %s"%[("%d"%faceit_elo) if faceit_elo>=100 else "—",("%d"%FaceitBadge.level(faceit_elo)) if faceit_elo>=100 else "—"]
+	var faceit_text := "FACEIT %s"%[("%d"%faceit_elo) if faceit_elo>=100 else "—"]
 	identity.add_child(label(faceit_text,10,VIOLET,true))
 	if faceit_elo>=100:
 		var badge := FaceitBadge.make(faceit_elo,ui.ui_language=="ru",24.0)
@@ -1831,15 +1830,19 @@ static func _cup_bracket_player(ui,parent:Control,id:String,score:String,won:boo
 	if not id.is_empty():
 		avatar(top,ui,id,24)
 		var faceit_elo := _cup_faceit_elo(ui,id)
-		if faceit_elo>=100: top.add_child(FaceitBadge.make(faceit_elo,ui.ui_language=="ru",22.0))
+		if faceit_elo>=100:
+			top.add_child(FaceitBadge.make(faceit_elo,ui.ui_language=="ru",22.0))
+			var level_badge:=fixed_label("LVL %d"%FaceitBadge.level(faceit_elo),9,VIOLET,35)
+			level_badge.name="AimCupPlayerFaceitLevel"
+			top.add_child(level_badge)
 		var identity := column(top,0)
 		var nick := profile_link(ui,identity,id,name_for(ui,id)+( " *" if projected else ""),11,ORANGE if own else (GOLD if won else WHITE))
 		nick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		var level_text := "FACEIT %d · LVL %d"%[faceit_elo,FaceitBadge.level(faceit_elo)] if faceit_elo>=100 else "FACEIT — · LVL —"
-		var level := label(level_text,9,VIOLET if faceit_elo>=100 else MUTED)
-		level.name="AimCupPlayerFaceitLevel"
-		identity.add_child(level)
+		var faceit_text := "FACEIT %d"%faceit_elo if faceit_elo>=100 else "FACEIT —"
+		var faceit_label := label(faceit_text,9,VIOLET if faceit_elo>=100 else MUTED)
+		faceit_label.name="AimCupPlayerFaceitElo"
+		identity.add_child(faceit_label)
 	else:
 		top.add_child(label("BYE · свободный проход",10,MUTED))
 	var score_label := fixed_label(score,15,GOLD if won else WHITE,28)

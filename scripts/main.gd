@@ -1311,6 +1311,12 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		if bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"]):
 			_build_calendar_month(page_sections[id])
 	var next_section: Control = page_sections[id]
+	if section_key=="MATCH" and next_section.has_meta("pending_match_report"):
+		next_section.remove_meta("pending_match_report")
+		_build_match_report(id,next_section)
+		InterfaceUI.stabilize_layout(next_section)
+		if faceit_workspace:
+			FaceitPalette.faceit_controls(next_section)
 	if section_key=="CLUB_MARKET" and next_section.has_meta("build_market"):
 		var build_market: Callable=next_section.get_meta("build_market")
 		next_section.remove_meta("build_market")
@@ -3217,7 +3223,10 @@ func _confirm_roles() -> void:
 			if not challenge.is_empty(): settled["duel_challenge"]=challenge
 		await _advance_clock(MatchFormat.ROUND_MINUTES if format_version >= MatchFormat.CURRENT else 2, true)
 		room_round = room_result["rounds"].size()
-		_update_room_score()
+		# Settlement rebuilds the room in this frame, including on rejection.
+		# Don't repaint the live board, journal and chat just to discard them.
+		if not room_simulator.finished or pending_lobby.is_empty() or not match_busy or not room_open:
+			_update_room_score()
 	_finish_match(room_result)
 	room_simulator = null
 
@@ -3651,8 +3660,8 @@ func _build_round_timeline(parent: Control) -> void:
 	var margin := box.get_parent() as MarginContainer
 	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,2)
 	history.mount(self,box,MatchFormat.version_of(room_result))
+	# _update_room_score populates the new timeline once all controls exist.
 	room_journal = history.attach_journal(_match_panel(parent))
-	_refresh_round_timeline()
 
 
 func _refresh_round_timeline() -> void:
@@ -4290,6 +4299,16 @@ func _build_unsettled_match_room() -> void:
 	var back := _button("ВЕРНУТЬСЯ В МАТЧМЕЙКИНГ",Callable(self,"_close_room"),false)
 	card.add_child(back)
 
+func _build_match_report(id: String, section: Control) -> void:
+	if id=="STATS":
+		var lobby: Dictionary = room_result.get("lobby",{})
+		StatsUI.build_scoreboard(self,section,room_result)
+		if lobby.has("role_plan_ours"):
+			var plan := _match_panel(section,"ROLE REVIEW")
+			plan.add_child(_label(_t("CT fit %.1f · T fit %.1f · team friction %.1f") % [float(room_result.get("role_advantage_ct",0.0)),float(room_result.get("role_advantage_t",0.0)),float(lobby["role_plan_ours"].get("friction",0.0))],12,MUTED,false))
+	elif id=="ANALYSIS":
+		MatchAnalysis.build(self,section,room_result)
+
 func _build_match_room() -> void:
 	if room_result.has("_settlement_error"):
 		_build_unsettled_match_room()
@@ -4365,17 +4384,18 @@ func _build_match_room() -> void:
 		chemistry_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		overview.add_child(chemistry_summary)
 	if not match_busy:
-		var stats := _section_content("STATS")
-		StatsUI.build_scoreboard(self,stats,room_result)
-		if lobby.has("role_plan_ours"):
-			var plan := _match_panel(stats,"ROLE REVIEW")
-			plan.add_child(_label(_t("CT fit %.1f · T fit %.1f · team friction %.1f") % [float(room_result.get("role_advantage_ct",0.0)),float(room_result.get("role_advantage_t",0.0)),float(lobby["role_plan_ours"].get("friction",0.0))],12,MUTED,false))
-		var analysis := _section_content("ANALYSIS")
-		MatchAnalysis.build(self,analysis,room_result)
+		# Presentation only. Settlement, coaching and archives are already final.
+		# Keep restored reports eager so the page's normal layout pass covers them.
+		for id in ["STATS","ANALYSIS"]:
+			var section := _section_content(id)
+			if section_preferences.get("MATCH")==id:
+				_build_match_report(id,section)
+			else:
+				section.set_meta("pending_match_report",true)
 		var social := _section_content("SOCIAL")
 		FaceitUI.post_match(self,social,room_result)
 	_finish_sections("OVERVIEW")
-	_update_room_score()
+	_update_room_score(true)
 
 func _toggle_match_details() -> void:
 	if match_busy:
@@ -4453,7 +4473,7 @@ func _refresh_match_chat() -> void:
 		var view := page_container.find_child(key,true,false) as Control
 		if is_instance_valid(view): MatchChatUI.refresh(self,view,room_result,match_busy,false,key=="FaceitChatPreview")
 
-func _update_room_score() -> void:
+func _update_room_score(room_just_built: bool = false) -> void:
 	if not is_instance_valid(room_score_label) or not is_instance_valid(room_phase_label):
 		return
 	var rounds: Array = room_result.get("rounds", [])
@@ -4491,7 +4511,9 @@ func _update_room_score() -> void:
 	_refresh_live_details()
 	_refresh_round_timeline()
 	_refresh_economy_preview()
-	_refresh_match_chat()
+	# MatchChatUI.build populates both chat views itself.
+	if not room_just_built:
+		_refresh_match_chat()
 	if not match_busy:
 		room_phase_label.text = "%s  ·  %s ELO" % [_t("VICTORY" if bool(room_result["won"]) else "DEFEAT"), _signed(int(room_result["elo_delta"]))]
 		room_phase_label.add_theme_color_override("font_color", ACCENT if bool(room_result["won"]) else RED)

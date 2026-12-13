@@ -64,7 +64,7 @@ func _run() -> void:
 # Arithmetic checks preserve every room and never produce a serial tail
 # in a tick that meets the established minimum parallel room count.
 func _check_group_plans() -> void:
-	for count in range(25):
+	for count in range(149):
 		var rooms: Array=[]
 		for i in range(count): rooms.append({"id":str(i)})
 		for workers in [1,2,4,6,8,12,16,24,64]:
@@ -72,7 +72,7 @@ func _check_group_plans() -> void:
 			var total:=0
 			for length in plan:
 				total+=length
-				assert(length>=1 and length<=Live.CLOCK_ROOM_LIMIT)
+				assert(length>=1 and length<=maxi(Live.ROUND_BATCH_TARGET,workers))
 				if count>=Live.MIN_PARALLEL_ROOMS and workers>1:
 					assert(length>=Live.MIN_PARALLEL_ROOMS,"Unexpected serial tail")
 				else: assert(length==1)

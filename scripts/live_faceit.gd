@@ -17,8 +17,10 @@ const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Simulator = preload("res://scripts/match_simulator.gd")
-const LIMIT := 8
-const CLOCK_ROOM_LIMIT := 24
+# Presentation and worker batches are bounded; the world is not.
+const FEED_PAGE_SIZE := 8
+const ROUND_BATCH_TARGET := 24
+const DISPATCH_SLICE_US := 4000
 const RECENT_LIMIT := 20
 const SPAWN_INTERVAL := Queue.POLL_MINUTES
 const ROUND_MINUTES := Simulator.ScoreRules.ROUND_MINUTES
@@ -41,7 +43,7 @@ var _restoring_ids: Dictionary = {}
 var _early_round: Dictionary = {}
 # Detached round rows only. Bounded by room count and round count; the cache
 # is never persisted, and eviction cannot affect simulation or history.
-const VIEW_CACHE_ROOMS := CLOCK_ROOM_LIMIT
+const VIEW_CACHE_ROOMS := 24
 const VIEW_CACHE_ROUNDS := 64
 var _round_history_views: Dictionary = {}
 
@@ -51,8 +53,8 @@ var _round_history_views: Dictionary = {}
 # while they are being mutated. Settlement always keeps original room order.
 # Small whole ticks retain the proven serial threshold. For larger ticks,
 # distribute rooms evenly over batches, avoiding an undersized serial tail.
-# Scale the target batch with the CPU budget (bounded by existing LIVE room
-# capacity). Duplicate IDs may alias a Simulator, so they remain serial.
+# Scale each batch with the CPU budget; the plan always covers every room.
+# Duplicate IDs may alias a Simulator, so they remain serial.
 static func _round_group_plan(games: Array,workers: int,min_rooms: int=MIN_PARALLEL_ROOMS,generation: bool=false) -> Array[int]:
 	var count:=games.size()
 	var groups: Array[int]=[]
@@ -75,7 +77,7 @@ static func _round_group_plan(games: Array,workers: int,min_rooms: int=MIN_PARAL
 	if generation:
 		groups.append(count)
 		return groups
-	var target:=clampi(maxi(ROUND_GROUP_SIZE,workers*2),ROUND_GROUP_SIZE,maxi(CLOCK_ROOM_LIMIT,workers))
+	var target:=clampi(maxi(ROUND_GROUP_SIZE,workers*2),ROUND_GROUP_SIZE,maxi(ROUND_BATCH_TARGET,workers))
 	var batches:=mini(ceili(float(count)/float(target)),maxi(1,floori(float(count)/float(min_rooms))))
 	var base:=floori(float(count)/float(batches))
 	var extra:=count%batches
@@ -230,7 +232,7 @@ func _validate_early_round(early: Dictionary,s: Dictionary,start: int,minutes: i
 
 func state(career: Dictionary) -> Dictionary:
 	var s: Dictionary = career.get("live_faceit", {}) if career.get("live_faceit", {}) is Dictionary else {}
-	Schema.fill(s, {"active": [], "recent": [], "serial": 0, "carry": 0, "last_spawn": -1, "spawn_window": -1, "spawned_in_window": 0, "daily_completed": {}, "completed_maps": 0, "completed_rounds": 0, "following": [], "follow_news": []})
+	Schema.fill(s, {"active": [], "recent": [], "serial": 0, "carry": 0, "last_spawn": -1, "daily_completed": {}, "completed_maps": 0, "completed_rounds": 0, "following": [], "follow_news": []})
 	# Legacy entries named people, not the account originally selected.
 	# Preserve the original primary account UID only; never guess aliases
 	# or subscribe to whichever replacement account that person now uses.
@@ -249,22 +251,6 @@ func state(career: Dictionary) -> Dictionary:
 	career["live_faceit"] = s
 	return s
 
-
-# Continuous population, with a much smaller overnight queue.
-static func concurrency_target(hour: int) -> int:
-	if hour<3:
-		return 3
-	if hour<6:
-		return 1
-	if hour<10:
-		return 2
-	if hour<16:
-		return 3
-	if hour<18:
-		return 5
-	if hour<23:
-		return LIMIT
-	return 4
 
 # After population migration, abandon only unfinished rooms whose participants
 # no longer exist. Keep their snapshots for diagnostics; never award partial Elo.
@@ -349,7 +335,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var active: Array = s["active"]
 	var at := hour*60 if minute < 0 else minute
 	var absolute := (day-1)*1440+at
-	# Update arrivals even when all live slots are occupied. Returned public
+	# Refresh real arrivals before each matchmaking poll. Returned public
 	# identities are legitimate extra slots, not a missing catalog. A full
 	# startup migration here used to run twice per round for such careers.
 	if not _ensure_runtime_population(career): return
@@ -359,25 +345,14 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	else:
 		Queue.refresh(career,day,at,live_ids,excluded)
 	var clock_driven := bool(career.get("clock_faceit_v2",false))
-	var room_limit := CLOCK_ROOM_LIMIT if clock_driven else LIMIT
-	if Activity.weekend(day): room_limit = room_limit*2
-	var target := room_limit
-	var controller_rooms := Queue.occupied_room(career)
+	# A poll has one immutable game timestamp. There is no room/start budget;
+	# legacy spawn_window counters may be present in saves but are not gates.
 	if int(s["last_spawn"])>absolute:
 		s["last_spawn"] = -1
-	if active.size()+controller_rooms >= target or (int(s["last_spawn"]) >= 0 and absolute-int(s["last_spawn"]) < SPAWN_INTERVAL):
+	if int(s["last_spawn"])!=-1 and absolute-int(s["last_spawn"])<SPAWN_INTERVAL:
 		return
 	s["last_spawn"] = absolute
-	# Keep the existing 15-minute room creation capacity budget, even
-	# though unsuccessful searches can be polled every three minutes.
-	var window := floori(float(absolute)/Queue.STEP)
-	if int(s["spawn_window"])!=window:
-		s["spawn_window"]=window
-		s["spawned_in_window"]=0
-	var budget := 4 if clock_driven else 2
-	if Activity.weekend(day): budget*=2
-	var spawn_limit := maxi(0,budget-int(s["spawned_in_window"]))
-	if spawn_limit==0: return
+	var slice_started := Time.get_ticks_usec()
 	var busy := {}
 	for id in live_ids:
 		busy[id] = true
@@ -392,7 +367,10 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var by_id := {}
 	var duo_loans: Array=[]
 	for p in career["faceit_players"]: by_id[str(p["id"])] = p
-	for owner in Queue.entries_of(career):
+	for owner in Queue.entries_of(career).keys():
+		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			await tree.process_frame
+			slice_started=Time.get_ticks_usec()
 		if busy.has(owner) or excluded_owners.has(owner): continue
 		var p: Dictionary = by_id.get(owner,{})
 		if p.is_empty() or Moderation.banned(career,str(owner),day) or not Activity.can_play(career,p,day,at): continue
@@ -437,26 +415,39 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			var id := str(row["id"])
 			return not Rules.is_blocked(career,id) and not Rules.is_blocked(career,Accounts.owner_id(id)))
 		human["diagnostics"]={"stamp":absolute,"radius":radius,"queued":Queue.count(career),"compatible":compatible.size()}
-	target = mini(room_limit,active.size()+controller_rooms+floori(float(candidates.size()+DarknetDuo.ready_loan_count(duo_loans,candidates))/10.0))
-	var started := 0
+	# Rare substitutions are optional, not a way to fill a missing tenth
+	# seat. A fresh entry cannot participate until its first real poll.
+	if candidates.size()+duo_loans.size()<10: return
+	var ready := {}
+	for row in candidates+duo_loans:
+		var entry: Dictionary=entry_view.get(Accounts.owner_id(str(row.id)),{})
+		var age:=absolute-int(entry.get("since",absolute))
+		if age>=SPAWN_INTERVAL and age<Queue.MAX_WAIT_MINUTES and int(entry.get("until",0))>absolute:
+			ready[Accounts.owner_id(str(row.id))]=true
+	if ready.size()<10: return
 	var attempts := 0
-	var viable_attempts := 0
 	var attempted: Dictionary = {}
 	var anchors := World.ranked_anchors(career,candidates,duo_loans,absolute,explicit_groups,entry_view)
 	var cursor := 0
-	while active.size()+controller_rooms<target and (candidates.size()>=9 or candidates.size()+duo_loans.size()>=10) and started<spawn_limit and viable_attempts<maxi(24,spawn_limit*4) and cursor<anchors.size():
+	# A successful invitation only removes complete groups. Unaffected
+	# anchors retain their exact age and tie order for this poll. Rebuild
+	# only after a refusal, when LFG.prune can dissolve a queued party.
+	while ready.size()>=10 and cursor<anchors.size():
+		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			# Calendar.advance awaits this entire continuation before committing
+			# its next minute. No yield between invitation and publication.
+			await tree.process_frame
+			slice_started=Time.get_ticks_usec()
+			entry_view=Queue.scheduling_entries(career,registered)
 		var search: Dictionary = anchors[cursor]
 		cursor+=1
 		if attempted.has(search["key"]): continue
+		if search["fixed"].any(func(p): return busy.has(Accounts.owner_id(str(p["id"])))): continue
 		attempted[search["key"]]=true
 		attempts+=1
 		var rng := RandomNumberGenerator.new()
 		rng.seed = ("%d/%d/%d/%s" % [absolute,int(s["serial"]),attempts,str(search["key"])]).hash()
-		# Incompatible anchors do not spend the costly assembly budget and
-		# cannot indefinitely hide later compatible searches.
-		var probe := {"viable_count":false}
-		var assembled := World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view,true,probe)
-		if bool(probe["viable_count"]): viable_attempts+=1
+		var assembled := World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view)
 		if assembled.is_empty(): continue
 		var selected: Array=assembled["ours"]+assembled["theirs"]
 		var controller_match := selected.any(func(person): return str(person["id"])=="you")
@@ -466,6 +457,10 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			if owner.is_empty() or owners.has(owner) or busy.has(owner) or excluded_owners.has(owner) or (owner!="you" and not by_id.has(owner)): break
 			owners[owner]=true
 		if owners.size()!=10: continue
+		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			await tree.process_frame
+			slice_started=Time.get_ticks_usec()
+			entry_view=Queue.scheduling_entries(career,registered)
 		var ours: Array = []
 		var theirs: Array = []
 		if not controller_match:
@@ -498,10 +493,16 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if controller_match: Queue.state(career)["last_player_declines"]=rejected.size()
 		if not rejected.is_empty():
 			var rejected_owners := {}
-			for rejected_id in rejected: rejected_owners[Accounts.owner_id(str(rejected_id))]=true
+			for rejected_id in rejected:
+				var rejected_owner := Accounts.owner_id(str(rejected_id))
+				rejected_owners[rejected_owner]=true
+				ready.erase(rejected_owner)
 			if registered.any(func(person): return rejected_owners.has(Accounts.owner_id(str(person["id"])))):
 				var group_owners := {}
-				for person in registered: group_owners[Accounts.owner_id(str(person["id"]))]=true
+				for person in registered:
+					var dropped_owner := Accounts.owner_id(str(person["id"]))
+					group_owners[dropped_owner]=true
+					ready.erase(dropped_owner)
 				candidates=candidates.filter(func(person): return not group_owners.has(Accounts.owner_id(str(person["id"]))))
 				registered=[]
 				explicit_groups=[]
@@ -525,7 +526,6 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			npc_identity_lobby.erase("theirs")
 		if controller_match:
 			Queue.publish_offer(career,player_lobby)
-			controller_rooms+=1
 			registered=[]
 			explicit_groups=[]
 		else:
@@ -533,16 +533,13 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		for person in selected:
 			var owner := Accounts.owner_id(str(person["id"]))
 			busy[owner]=true
+			ready.erase(owner)
 			if not controller_match: Activity.recover_break(by_id[owner],day,at)
 		candidates = candidates.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		duo_loans = duo_loans.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		rare = rare.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		entry_view=Queue.scheduling_entries(career,registered)
-		anchors=World.ranked_anchors(career,candidates,duo_loans,absolute,explicit_groups,entry_view)
-		cursor=0
-		s["spawned_in_window"]=int(s["spawned_in_window"])+1
 		s["serial"] = int(s["serial"]) + 1
-		started += 1
 		if controller_match: continue
 		var radius := int(assembled["radius"])
 		var center := float(assembled["center"])
@@ -891,7 +888,7 @@ func all_games(career: Dictionary) -> Array:
 	return games
 
 func top_games(career: Dictionary) -> Array:
-	return all_games(career).slice(0,LIMIT)
+	return all_games(career).slice(0,FEED_PAGE_SIZE)
 
 
 # Frozen account UID, never the operator or current slot owner. Old
@@ -932,7 +929,7 @@ func feed(career: Dictionary, filter: String) -> Array:
 		return state(career)["recent"].duplicate()
 	var games := all_games(career)
 	if filter=="ALL":
-		return games.slice(0,LIMIT)
+		return games.slice(0,FEED_PAGE_SIZE)
 	var rows: Array = []
 	var followed: Array = state(career)["following"] if filter=="FOLLOWING" else []
 	# Preserve the order produced by all_games(). For read-only filters,
@@ -965,8 +962,8 @@ func feed(career: Dictionary, filter: String) -> Array:
 					var friend := Rules.is_friend(career,id)
 					var uid := match_follow_uid(lobby,id)
 					if friend and not uid.is_empty() and current_follow_uid(career,id)==uid: include=true
-		if include and rows.size()<LIMIT: rows.append(game)
-		if filter!="FRIENDS" and rows.size()>=LIMIT: break
+		if include and rows.size()<FEED_PAGE_SIZE: rows.append(game)
+		if filter!="FRIENDS" and rows.size()>=FEED_PAGE_SIZE: break
 	return rows
 
 

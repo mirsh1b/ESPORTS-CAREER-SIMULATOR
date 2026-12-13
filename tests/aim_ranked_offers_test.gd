@@ -20,15 +20,93 @@ static func fixture() -> Dictionary:
 	for p in c.faceit_players: s.npc_delta[p.id]=110
 	return c
 
+
+# Search real deterministic rolls on tiny in-memory profiles, not simulated
+# days. A new search can begin in any minute, including the 59th.
+static func _window_fixture(day: int,hour: int,last_minute: int) -> Dictionary:
+	var c:=Data.fresh_career()
+	c.day=day
+	c.calendar={"minute":hour*60+last_minute}
+	for i in range(12000):
+		var p:={"id":"test_%05d"%i,"name":"Probe%d"%i,"elo":1500,"npc_category":"GRINDER","skill":45.0,"career_life":{"club":""}}
+		if Aim.Activity.life_roll(p,day,"aim-minute/%d"%hour,60)!=last_minute: continue
+		var expires:=Aim._arrival_end(c,p,day,int(c.calendar.minute))
+		if expires<=Aim._stamp(c): continue
+		if not Aim.Activity.can_train_aim(c,p,day,c.calendar.minute): continue
+		if last_minute==59:
+			var next_day:=day+int(hour==23)
+			var next_minute:=((hour+1)%24)*60
+			if not Aim.Activity.can_train_aim(c,p,next_day,next_minute) or not Aim.Activity.can_train_aim(c,p,next_day,next_minute+1): continue
+		c.faceit_players.append(p)
+		return c
+	return {}
+
+static func _check_boundaries() -> bool:
+	var minutes := {}
+	for i in range(1200):
+		var p := {"id":"minute_%04d"%i}
+		minutes[Aim.Activity.life_roll(p,2,"aim-minute/19",60)]=true
+	assert(minutes.size()==60)
+	for spec in [[2,19,47],[2,19,59],[5,23,59]]:
+		var c:=_window_fixture(spec[0],spec[1],spec[2])
+		assert(not c.is_empty() and Aim.ranked_pool(c).size()==1)
+		var p: Dictionary=c.faceit_players[0]
+		var at:=Aim._stamp(c)
+		var patience:=5+Aim.Activity.life_roll(p,c.day,"aim-patience/%d"%spec[1],8)
+		assert(Aim._arrival_end(c,p,c.day,c.calendar.minute-1)<0)
+		var found:=Aim.find_ranked(c,17)
+		assert(int(found.until)==at+patience and found.mode in Aim.MODES)
+		var restored: Dictionary=JSON.parse_string(JSON.stringify(c))
+		for after in [1,2]:
+			restored.day=floori(float(at+after)/1440.0)+1
+			restored.calendar.minute=posmod(at+after,1440)
+			assert(Aim.ranked_pool(restored).size()==1)
+			var same:=Aim.find_ranked(restored,10+after)
+			assert(int(same.ticket)==int(found.ticket) and same.mode==found.mode and int(same.until)==at+patience)
+		restored.shared_faceit_queue={"human":{"phase":"SEARCHING","party":[p.id]}}
+		assert(Aim.ranked_pool(restored).is_empty() and Aim.ranked_offer(restored).is_empty())
+		restored.shared_faceit_queue={}
+		Aim.Activity.reserve_aim(restored.faceit_players[0],restored.day,restored.calendar.minute,15)
+		assert(Aim.ranked_pool(restored).is_empty() and Aim.ranked_offer(restored).is_empty())
+		c.day=floori(float(at+patience)/1440.0)+1
+		c.calendar.minute=posmod(at+patience,1440)
+		assert(Aim.ranked_offer(c).is_empty())
+	# A real 48-minute legacy ticket is honored until its stored deadline,
+	# even when the new schedule does not put its owner in a fresh search.
+	var legacy:=fixture()
+	var s:=Aim.state(legacy)
+	for person in Aim.eligible_players(legacy):
+		var end:=Aim._cash_arrival_end(legacy,person,2,1164)
+		if end<=Aim._stamp(legacy) or Aim._arrival_end(legacy,person,2,1164)>0: continue
+		s.ranked_ticket=8
+		s.ranked_offer={"id":person.id,"created":Aim._stamp(legacy),"until":end,"ticket":8,"mode":"AWP"}
+		var restored: Dictionary=JSON.parse_string(JSON.stringify(legacy))
+		var saved:=Aim.find_ranked(restored,999)
+		assert(int(saved.ticket)==8 and saved.mode=="AWP" and saved.id==person.id)
+		return true
+	return false
+
 static func run() -> bool:
+	if not _check_boundaries(): return false
 	var c := fixture()
 	var s := Aim.state(c)
 	var pool := Aim.ranked_pool(c)
 	assert(pool.size()>=2,"The static window needs two distinct arrivals")
+	# Ranked now has an independent 60-minute projection. Cash invitations
+	# retain the separate legacy discipline-specific windows.
+	var ranked_ids := {}
+	for person in pool:
+		assert(not ranked_ids.has(person.id))
+		ranked_ids[person.id]=true
 	var by_mode := Aim.queue_snapshot(c)
-	var total := 0
-	for k in Aim.MODES: total+=by_mode[k].size()
-	assert(pool.size()==total)
+	var cash_ids := {}
+	for mode in Aim.MODES:
+		for person in by_mode[mode]:
+			assert(not cash_ids.has(person.id))
+			cash_ids[person.id]=true
+	for person in Aim.eligible_players(c):
+		assert(ranked_ids.has(person.id)==(Aim._arrival_end(c,person,2,1164)>Aim._stamp(c)))
+		assert(cash_ids.has(person.id)==(Aim._cash_arrival_end(c,person,2,1164)>Aim._stamp(c)))
 	assert(Aim._ranked_partner(s,pool[0],[pool[0],pool[0]])==-1)
 	assert(Aim._ranked_partner(s,pool[0],[pool[0],pool[1]])==1)
 	assert(Aim.ranked_offer(c).is_empty() and Aim.decline_ranked(c,0).is_empty())

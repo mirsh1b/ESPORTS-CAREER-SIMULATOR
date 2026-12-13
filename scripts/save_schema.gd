@@ -213,7 +213,6 @@ static func normalize_live(value: Variant) -> Dictionary:
 			if key=="recent" and rows.size()>=20:
 				break
 			# Active rooms are in-flight games, not a history window.
-			# Weekend clock-driven matchmaking can have up to 48 rooms.
 			# All valid disjoint active rosters must survive a save/load.
 		s[key] = rows
 	s["serial"] = serial

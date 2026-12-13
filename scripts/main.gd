@@ -8192,7 +8192,12 @@ func _aim_find() -> void:
 		if active_page!="AIM" or not Calendar.reason(career,"AIM_DUEL").is_empty(): break
 		aim_notice="Поиск соперника · %d мин"%waited
 		_show_page("AIM")
-		await get_tree().create_timer(0.7).timeout
+		# MAX removes only wall-clock pacing. Keep the same 0..30-minute
+		# checks, one cancellation opportunity and the full calendar step.
+		if is_equal_approx(clock_speed,CLOCK_MAX_SPEED):
+			await get_tree().process_frame
+		else:
+			await get_tree().create_timer(0.7).timeout
 		if aim_cancel_requested or active_page!="AIM": break
 		var offer := Aim.find_ranked(career,randi())
 		if not offer.is_empty():

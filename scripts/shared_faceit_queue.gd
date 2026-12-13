@@ -165,9 +165,10 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# invalidates the staged refresh rather than overwriting invitations.
 	var now := stamp(day,minute)
 	var tick := floori(float(now)/STEP)
-	# Same-tick cleanup is synchronous, so no reader can observe partial
-	# changes. Only stage a snapshot when the population scan can yield.
-	var staged := tree != null and int(published["tick"])!=tick
+	# On crowded polls even the availability pass can span several frames.
+	# Stage those scans like arrivals. Smaller same-tick cleanups keep the
+	# synchronous, zero-copy path. Both process the full set of entries.
+	var staged: bool = tree != null and (int(published["tick"])!=tick or published["entries"].size()>32)
 	var original := published.duplicate(true) if staged else {}
 	# Keep one fully detached comparison snapshot. Refresh only replaces
 	# entry rows, erases keys and writes scalar counters/cooldowns; it never
@@ -207,11 +208,23 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		# Work, school, practice and restrictions can change between arrival
 		# ticks. Do not retain an unavailable player just because arrivals
 		# are intentionally evaluated only once per fifteen minutes.
+		var cleanup_started := Time.get_ticks_usec()
 		for id in entries.keys():
+			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
+				await tree.process_frame
+				cleanup_started=Time.get_ticks_usec()
 			if id in pending: continue
 			var person := Accounts.owner(c,str(id))
 			if Moderation.banned(c,str(id),day) or not Activity.can_play(c,person,day,minute):
 				_leave_owner(s,str(id),now)
+		if staged:
+			var current := state(c)
+			if current!=original:
+				if int(current["tick"])<=tick:
+					refresh(c,day,minute,busy_ids,excluded,null,profile)
+				return
+			current.assign(s)
+			s=current
 		_admit_ready_parties(c,s,busy,day,minute)
 		return
 	if int(s["tick"])>tick:

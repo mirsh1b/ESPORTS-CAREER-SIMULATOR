@@ -843,7 +843,7 @@ static func eligible_players(c: Dictionary) -> Array:
 
 # The old per-discipline projection is still needed for cash invitations and
 # historical diagnostics. Ranked duels use all arrivals, not that projection.
-static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
+static func _cash_arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
 	var hour := floori(float(minute)/60.0)
 	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
 	if interest>=activity_weight(c,p): return -1
@@ -852,13 +852,37 @@ static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> in
 	if minute%60<arrival or minute%60>=arrival+patience: return -1
 	return (day-1)*1440+hour*60+arrival+patience
 
+# Ranked arrivals use all 60 minutes. The time to live is tied to the
+# source hour/day, not to the hour in which the UI happens to poll.
+const RANKED_MAX_PATIENCE := 12
+
+static func _ranked_window_end(c: Dictionary,p: Dictionary,start: int,now: int) -> int:
+	if start<0: return -1
+	var day := floori(float(start)/1440.0)+1
+	var hour := floori(float(start%1440)/60.0)
+	var arrival := start+Activity.life_roll(p,day,"aim-minute/%d"%hour,60)
+	if now<arrival or now>=arrival+RANKED_MAX_PATIENCE: return -1
+	var until := arrival+5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
+	if now>=until: return -1
+	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
+	return until if interest<activity_weight(c,p,false,day) else -1
+
+static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
+	var now := (day-1)*1440+minute
+	var start := now-posmod(now,60)
+	# If two windows overlap, keep the first invitation's original deadline.
+	if now-start<RANKED_MAX_PATIENCE-1:
+		var carry := _ranked_window_end(c,p,start-60,now)
+		if carry>now: return carry
+	return _ranked_window_end(c,p,start,now)
+
 static func queue_snapshot(c: Dictionary) -> Dictionary:
 	var pools := {"RIFLE":[],"PISTOL":[],"AWP":[]}
 	var day := int(c.get("day",1))
 	var minute := int(c.get("calendar",{}).get("minute",Rules.queue_hour(c)*60))
 	var hour := floori(float(minute)/60.0)
 	for p in eligible_players(c):
-		if _arrival_end(c,p,day,minute)<0: continue
+		if _cash_arrival_end(c,p,day,minute)<0: continue
 		var preferred: String = MODES[Activity.life_roll(p,day,"aim-mode/%d"%hour,MODES.size())]
 		pools[preferred].append(p)
 	return pools
@@ -927,7 +951,10 @@ static func ranked_offer(c: Dictionary) -> Dictionary:
 	if p.is_empty() or p.has("retired_day") or Moderation.banned(c,id) or Rules.is_blocked(c,id) or id in World.live_ids(c): return {}
 	var day := int(c.get("day",1))
 	var minute := now-(day-1)*1440
-	if not Activity.can_train_aim(c,p,day,minute) or _arrival_end(c,p,day,minute)<=now: return {}
+	# An issued ticket keeps its persisted deadline, including a ticket
+	# drawn by the previous 48-minute schedule. Still check real availability.
+	if int(saved.until)-int(saved.created)>RANKED_MAX_PATIENCE: return {}
+	if not Activity.can_train_aim(c,p,day,minute): return {}
 	return saved.duplicate()
 
 static func find_ranked(c: Dictionary,seed_value: int) -> Dictionary:

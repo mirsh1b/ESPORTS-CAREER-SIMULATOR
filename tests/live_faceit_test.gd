@@ -52,8 +52,6 @@ func _initialize() -> void:
 	check_follow_identity()
 	var c := Data.fresh_career()
 	World.ensure_world(c)
-	for hour in range(24):
-		assert(Live.concurrency_target(hour)>0 and Live.concurrency_target(hour)<=Live.LIMIT)
 	var night_world: Dictionary = c.duplicate(true)
 	var night := Live.new()
 	night_world["calendar"] = {"minute":120}
@@ -61,29 +59,33 @@ func _initialize() -> void:
 		p["condition"]["fatigue"] = 0.0
 		p.erase("npc_activity")
 	night.ensure(night_world,1,2,[],120)
+	night_world.calendar.minute=123
+	night.ensure(night_world,1,2,[],123)
 	assert(not night.top_games(night_world).is_empty(),"Night queue must create a real lobby with rested eligible players.")
 	var overnight: Dictionary = night.top_games(night_world)[0]
 	for p in overnight["lobby"]["ours"]+overnight["lobby"]["theirs"]:
-		assert(Activity.scheduled_at(p,1,120))
-	night.advance(night_world,120,9)
+		assert(Activity.scheduled_at(p,1,123))
+	night.advance(night_world,123,9)
 	assert(int(overnight["rounds"])==3 and night.match_result(overnight)["rounds"].size()==3)
 	Rules.social(c)["queue_hour"] = 19
 	c["calendar"] = {"minute":1140}
 	var live := Live.new()
 	live.ensure(c, 1, 19, ["npc_0000"])
-	assert(live.top_games(c).size() > 0 and live.top_games(c).size() <= 2)
+	c.calendar.minute=1143
+	live.ensure(c,1,19,["npc_0000"],1143)
+	assert(not live.all_games(c).is_empty())
 	var seen := World.live_ids(c)
-	assert(seen.size() == live.top_games(c).size()*10 and not seen.has("npc_0000"))
+	assert(seen.size() == live.all_games(c).size()*10 and not seen.has("npc_0000"))
 	var unique := {}
 	for id in seen:
 		assert(not unique.has(id))
 		assert(not Queue.queued(c,str(id)),"A live player must leave the shared queue")
 		unique[id] = true
 	assert(int(Queue.state(c)["matched"])==seen.size())
-	assert(int(Queue.state(c)["offers"])>=live.top_games(c).size())
+	assert(int(Queue.state(c)["offers"])>=live.all_games(c).size())
 	var games := live.top_games(c)
 	var serial := int(live.state(c)["serial"])
-	live.ensure(c,1,19,["npc_0000"])
+	live.ensure(c,1,19,["npc_0000"],1143)
 	assert(int(live.state(c)["serial"])==serial)
 	assert(live.feed(c,"ALL").size()==games.size())
 	for i in range(1, games.size()):
@@ -91,7 +93,7 @@ func _initialize() -> void:
 		var b: Dictionary = games[i]["lobby"]
 		assert(float(a["our_avg"]) + float(a["enemy_avg"]) >= float(b["our_avg"]) + float(b["enemy_avg"]))
 	# LIVE no longer has a separate random global-range path.
-	for room in games:
+	for room in live.all_games(c):
 		var lobby_data: Dictionary = room["lobby"]
 		var center := float(lobby_data["search_center"])
 		var radius := int(lobby_data["search_range"])
@@ -105,7 +107,7 @@ func _initialize() -> void:
 	var followed := str(game["lobby"]["ours"][0]["id"])
 	live.toggle_follow(c,followed,game["lobby"])
 	assert(live.is_following(c,followed,game["lobby"]) and live.feed(c,"FOLLOWING").has(game))
-	live.advance(c, 1140, 9)
+	live.advance(c, 1143, 9)
 	assert(int(game["rounds"]) == 3)
 	var before := live.match_result(game)
 	var restored: Dictionary = JSON.parse_string(JSON.stringify(c,"",true,true))
@@ -132,13 +134,13 @@ func _initialize() -> void:
 		assert(not seen.has(p["id"]))
 	var own_elo := int(c["elo"])
 	var own_matches := int(c["matches"])
-	live.advance(c, 1149, 150)
+	live.advance(c, 1152, 150)
 	assert(not live.state(c)["recent"].is_empty())
 	assert(not live.feed(c,"RECENT").is_empty())
 	var counts := live.daily_counts(c,1)
 	assert(int(counts["maps"])>0 and int(counts["rounds"])>=13*int(counts["maps"]))
 	assert(int(live.state(c)["completed_maps"])==int(counts["maps"]))
-	assert(live.top_games(c).size() <= Live.LIMIT)
+	assert(live.top_games(c).size() <= Live.FEED_PAGE_SIZE)
 	assert(int(c["elo"]) == own_elo and int(c["matches"]) == own_matches)
 	var completed: Dictionary = live.state(c)["recent"][0]
 	var friend_id := str(completed["lobby"]["ours"][0]["id"])

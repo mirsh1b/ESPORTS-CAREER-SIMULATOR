@@ -3,8 +3,8 @@ const U = preload("res://updater.gd")
 const NativeHTTP = preload("res://native_http.gd")
 const LIVE_SECONDS := 5.0
 const MIN_REFRESH_MS := 4000
-const GRANT_API := "https://api.github.com/repos/mirsh1b/streamer/contents/launcher/channels/artem666.json"
-const GRANT_RAW_ALT := "https://raw.githubusercontent.com/mirsh1b/streamer/refs/heads/main/launcher/channels/artem666.json"
+const GRANT_API := "https://api.github.com/repos/mirsh1b/From-FACEIT-to-Legend/contents/launcher/channels/artem666.json"
+const GRANT_RAW_ALT := "https://raw.githubusercontent.com/mirsh1b/From-FACEIT-to-Legend/refs/heads/main/launcher/channels/artem666.json"
 const GRANT_STATE := "user://approved-grant-revision.json"
 # Unauthenticated GitHub API requests have a shared per-IP quota. The regular
 # five-second watcher uses raw URLs; API verification is bounded independently.
@@ -12,7 +12,7 @@ const API_INTERVAL_MS := 120000
 const API_MANUAL_MIN_MS := 20000
 const API_FAILURE_MS := 300000
 const API_FRESH_MS := 150000
-const MAIN_API := "https://api.github.com/repos/mirsh1b/streamer/releases/latest"
+const MAIN_API := "https://api.github.com/repos/mirsh1b/From-FACEIT-to-Legend/releases/latest"
 const MAIN_API_INTERVAL_MS := 180000
 const MAIN_API_MANUAL_MIN_MS := 20000
 signal approved_changed(manifest: Dictionary)

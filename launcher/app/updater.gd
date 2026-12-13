@@ -1,6 +1,6 @@
 extends RefCounted
-const BASE := "https://github.com/mirsh1b/streamer/releases/"
-const ARTEM_POINTER := "https://raw.githubusercontent.com/mirsh1b/streamer/main/launcher/channels/artem666.json"
+const BASE := "https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/"
+const ARTEM_POINTER := "https://raw.githubusercontent.com/mirsh1b/From-FACEIT-to-Legend/main/launcher/channels/artem666.json"
 const LEGACY_ROOT := "user://versions"
 static var active_account := ""
 # Wire identifiers are immutable for old launchers and signed-off release manifests.

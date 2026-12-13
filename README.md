@@ -8,7 +8,7 @@
 
 > Одиночная игра · Живой симулируемый мир · Русский интерфейс · Локальные сохранения
 
-**[Скачать From FACEIT to Legend Launcher для Windows](https://github.com/mirsh1b/streamer/releases/tag/nr-launcher-v1)**
+**[Скачать From FACEIT to Legend Launcher для Windows](https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/tag/nr-launcher-v1)**
 
 Основные имена файлов новых выпусков: `From-FACEIT-to-Legend-Launcher.exe` и `From-FACEIT-to-Legend.exe`. Игровой браузер использует адрес `from-faceit-to-legend.local` (внутриигровой адрес, не публичный домен).
 
@@ -79,7 +79,7 @@ NPC помнят совместные игры, дружбу, конфликты
 
 ## 🚀 Как начать
 
-Скачай [лаунчер](https://github.com/mirsh1b/streamer/releases/tag/nr-launcher-v1), установи игру и создай карьеру. Лаунчер проверяет обновления; сохранения хранятся локально.
+Скачай [лаунчер](https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/tag/nr-launcher-v1), установи игру и создай карьеру. Лаунчер проверяет обновления; сохранения хранятся локально.
 
 Для запуска из исходников открой проект в **Godot 4.8 Stable** и нажми F5.
 

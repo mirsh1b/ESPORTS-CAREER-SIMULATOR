@@ -466,13 +466,18 @@ static func _live_duel(ui,parent: Control) -> void:
 	hero.add_child(opponent)
 	var combat := LiveDuelView.new() as Control
 	combat.name = "AimLiveCombat"
+	combat.connect("result_visible",func() -> void: refresh_live_duel(ui))
 	combat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	combat.call("configure",Assets.aim_arena_art(mode),str(session.get("player_name","Игрок")),str(session.get("opponent_name","Соперник")))
+	combat.call("configure",Assets.aim_arena_art(mode),str(session.get("player_name","Игрок")),str(session.get("opponent_name","Соперник")),mode,str(session.get("map","")))
 	# Scale the complete arena on large screens, including its fixed-size
 	# scoreboard and captions. Cup sessions share the page with their bracket.
 	var stage := Control.new()
 	var space := UISizes.workspace_size(ui)
-	stage.custom_minimum_size.y = 214 if ui.aim_tab=="CUPS" else clampf(minf(space.y-500.0,space.x*0.2),214.0,428.0)
+	var arena_height := 214.0 if ui.aim_tab=="CUPS" else clampf(minf(space.y-326.0,space.x*0.304),214.0,638.0)
+	var flat_height := 214.0 if ui.aim_tab=="CUPS" else clampf(minf(space.y-500.0,space.x*0.2),214.0,428.0)
+	stage.custom_minimum_size.y = arena_height
+	combat.connect("flat_mode_changed", func(flat: bool) -> void:
+		stage.custom_minimum_size.y = flat_height if flat else arena_height)
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	live.add_child(stage)
 	stage.add_child(combat)
@@ -525,14 +530,22 @@ static func refresh_live_duel(ui) -> void:
 		combat.call("set_score",score)
 		var last_event: Variant = session.get("last_event",{})
 		if last_event is Dictionary and not last_event.is_empty():
-			combat.call("play_event",last_event)
+			combat.call("play_event",last_event,phase in ["HALFTIME","FINISHED"])
+		# The stored result is final before the camera starts. Do not spoil
+		# the replay in the score strip, status, tooltip or round timeline.
+		if combat.call("round_pending") and not rounds.is_empty():
+			score = combat.call("visible_score")
+			rounds = rounds.slice(0,rounds.size()-1)
 	var status: Label = live.find_child("AimLiveStatus",true,false) as Label
 	if is_instance_valid(status):
 		match phase:
 			"WARMUP": status.text = "РАЗМИНКА  ·  10 МИН"
 			"HALFTIME": status.text = "ПЕРЕРЫВ  ·  ПОСЛЕ 12 РАУНДОВ"
 			"FINISHED": status.text = "МАТЧ ЗАВЕРШЁН"
-			_: status.text = "В ЭФИРЕ   ·   %d : %d"%[int(score[0]),int(score[1])]
+			_:
+				# Same left/right order as the player panels after the break.
+				var first := 1 if current>12 else 0
+				status.text = "В ЭФИРЕ   ·   %d : %d"%[int(score[first]),int(score[1-first])]
 	var round_label: Label = live.find_child("AimLiveRound",true,false) as Label
 	if is_instance_valid(round_label):
 		if phase=="FINISHED":
@@ -563,6 +576,7 @@ static func refresh_live_duel(ui) -> void:
 				tile.add_theme_stylebox_override("panel",_flat(PANEL.lerp(tint,0.14),6))
 			else:
 				mark.text = "%02d"%(i+1)
+				tile.tooltip_text = ""
 				mark.add_theme_color_override("font_color",MUTED)
 				tile.add_theme_stylebox_override("panel",_flat(ALT,6))
 			tile.visible = phase!="FINISHED" or i<rounds.size()

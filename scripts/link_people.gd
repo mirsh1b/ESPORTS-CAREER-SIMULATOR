@@ -95,7 +95,7 @@ static func _profiles(c: Dictionary) -> Array:
 		var category := _category(str(occupation.get("kind","")),person)
 		# A contracted streamer can be found through both public roles,
 		# but has only one result in the complete directory.
-		var pro := not tag.is_empty() or category=="PRO" or person.get("npc_category")=="PRO"
+		var pro: bool = not tag.is_empty() or category=="PRO" or str(person.get("npc_category",""))=="PRO"
 		var title := str(occupation.get("title",""))
 		if pro and occupation.get("kind") not in ["DOTA_PRO","CS_PRO"]:
 			if category in ["","CS","PRO"]:

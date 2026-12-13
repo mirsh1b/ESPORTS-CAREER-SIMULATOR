@@ -132,17 +132,12 @@ static func _prepare(team: Dictionary,details: bool,ui,periods: RosterMatches) -
 	if not details or team.has("ready"): return
 	team.ready=true
 	_lineup(ui,team)
-	periods.annotate(Scene.archive_cache(ui),team.tag,team.lineup)
-	var stats:=Scene.player_index(ui)
+	# Match counts and map statistics use the same uninterrupted club stint.
+	preload("res://scripts/hltv_statistics/stint_stats.gd").fill(periods,Scene.archive_cache(ui),team.tag,team.lineup)
 	for member in team.lineup:
-		var entry: Dictionary=stats.get(member.id,{})
 		member.photo=Portal.portrait(ui,member.id)
 		member.level=Level.level(member.elo) if member.elo>=100 else 0
 		member.badge=Level.texture(member.elo) if member.elo>=100 else null
-		member.maps=int(entry.get("maps",0))
-		if member.maps>0:
-			for field in ["kd","adr","avg_kills","rating"]:
-				member[field]=entry.get(field)
 	if ui.active_page=="CLUBS":
 		team.form=[]
 		for m in Scene.latest_maps(Scene.filtered(ui,0,"","","",team.tag),5):

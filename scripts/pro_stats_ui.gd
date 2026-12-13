@@ -9,7 +9,7 @@ const Stats = preload("res://scripts/pro_stats.gd")
 const HLTVDirectory = preload("res://scripts/hltv_scene_ui.gd")
 const PersonDossier = preload("res://scripts/identity_pro_dossier.gd")
 const ClubReport = preload("res://scripts/identity_club_report.gd")
-const Visuals = preload("res://scripts/identity_career_visuals.gd")
+const ProfileSheet = preload("res://scripts/hltv_statistics/profile_sheet.gd")
 const ProfileLayout = preload("res://scripts/profile_layout.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -83,6 +83,8 @@ static func build(ui) -> void:
 		var saved: Variant=ui.get_meta("hltv_statistics_view_state",{})
 		if saved is Dictionary: opts.merge(saved,true)
 	ui.set_meta("hltv_statistics_view_state",opts)
+	var from_club: Dictionary=ui.get_meta("hltv_pending_club_stats",{})
+	if ui.has_meta("hltv_pending_club_stats"): ui.remove_meta("hltv_pending_club_stats")
 	var pending_player := str(ui.get_meta("hltv_pending_player",""))
 	if ui.has_meta("hltv_pending_player"): ui.remove_meta("hltv_pending_player")
 	var pending_match := int(ui.get_meta("hltv_pending_match",-1))
@@ -97,6 +99,18 @@ static func build(ui) -> void:
 		_enter(ui,body,opts,"player",{"player":pending_player})
 	elif pending_match>0:
 		_enter(ui,body,opts,"match",{"match":pending_match})
+	elif not str(from_club.get("club","")).is_empty():
+		# A fresh entry from the club page owns one return point. Keep it
+		# in the normal stack so local navigation and refresh cannot replay it.
+		opts.view="teams"
+		opts.back=[]
+		if int(from_club.get("serial",0))>0:
+			_match(ui,body,opts,int(from_club.serial))
+		elif not str(from_club.get("player","")).is_empty():
+			_player(ui,body,opts,str(from_club.player))
+		else:
+			_group(ui,body,opts,"team",str(from_club.club))
+		opts.back[0]["club_return"]=from_club
 	else:
 		_render(ui,body,opts)
 
@@ -225,6 +239,10 @@ static func _back(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var stack: Array = opts["back"]
 	if stack.is_empty():
 		_view(ui,body,opts,"players")
+		return
+	if stack.back().has("club_return"):
+		var source: Dictionary=stack.back().club_return
+		ui._open_club_page(str(source.club),int(source.get("tab",0)))
 		return
 	var previous: Dictionary = stack.pop_back()
 	var offset := int(previous.get("scroll",0))
@@ -551,241 +569,196 @@ static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> voi
 		_result_card(ui,box,body,opts,m,i,width)
 	_pager(ui,body,opts,reversed.size())
 
-static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,box: VBoxContainer,tag: String,maps: Array) -> void:
-	var report := ClubReport.build(maps,Stats.roster(ui.career),tag)
-	var count := int(report["maps"])
-	var wins := int(report["wins"])
-	var gold := Color("#d7b87a")
-	var violet := Color("#a69ac5")
-	var brand := TeamBackdrops.banner(box,tag)
-	var banner := Visuals.flow(brand)
-	banner.add_child(Art.view(Art.logo(tag),Vector2(76,76)))
-	var identity := VBoxContainer.new()
-	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	banner.add_child(identity)
-	var team_link:=_action(ui,ClubNames.club_display_name(tag)+"  ↗",Callable(ui,"_open_club_page").bind(tag))
-	team_link.name="HLTVClubOverviewTeamLink"
-	team_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	team_link.add_theme_font_size_override("font_size",29)
-	team_link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	team_link.add_theme_color_override("font_color",WHITE)
-	team_link.tooltip_text=ClubNames.club_display_name(tag)+" · Открыть клуб"
-	TeamBackdrops.button(team_link,tag)
-	identity.add_child(team_link)
-	Visuals.label(identity,"ПРОФЕССИОНАЛЬНАЯ ИСТОРИЯ КЛУБА",13,TeamBackdrops.accent(tag))
-	Visuals.label(identity,"Сохранённые официальные карты · Действующий состав отдельно",12,MUTED)
-	var metrics := Visuals.flow(box)
-	Visuals.tile(metrics,"Карты",str(count),WHITE)
-	Visuals.tile(metrics,"Процент побед","%.1f%%"%(100.0*float(wins)/count) if count>0 else "—",GREEN)
-	Visuals.tile(metrics,"Раунды В / П","%d / %d"%[report["rounds_for"],report["rounds_against"]] if count>0 else "—",BLUE)
-	Visuals.segments(box,[[wins,GREEN],[report["losses"],RED]])
-	Visuals.label(box,"%d побед · %d поражений"%[wins,report["losses"]],13,MUTED)
-	var tiers: Dictionary=report["tiers"]
-	var tier_flow := Visuals.flow(box)
-	for spec in [["TIER 1",tiers["T1"],gold],["TIER 2",tiers["T2"],BLUE],["TIER 3",tiers["T3"],violet]]:
-		Visuals.tile(tier_flow,str(spec[0]),str(spec[1]),spec[2],100)
-	var other := maxi(0,count-int(tiers["T1"])-int(tiers["T2"])-int(tiers["T3"]))
-	Visuals.segments(box,[[tiers["T1"],gold],[tiers["T2"],BLUE],[tiers["T3"],violet],[other,MUTED]])
-	if other>0: Visuals.label(box,"Другие карты: %d"%other,12,MUTED)
-	Visuals.label(box,"ДЕЙСТВУЮЩИЙ СОСТАВ · %d"%report["roster"].size(),14,BLUE)
-	if report["roster"].is_empty():
-		Visuals.label(box,"Нет подтверждённого действующего состава.",13,MUTED)
-	else:
-		var roster := Visuals.flow(box)
-		for member in report["roster"]:
-			var id := str(member["id"])
-			var card := TeamBackdrops.surface(roster,tag,8)
-			var frame := card.get_parent() as Control
-			frame.custom_minimum_size.x=248
-			frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var portrait := Art.view(Portal.portrait(ui,id),Vector2(81,81))
-			portrait.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-			card.add_child(portrait)
-			var link := _action(ui,str(member["name"])+" ↗",_player.bind(ui,body,opts,id,str(member["name"])))
-			link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			link.tooltip_text=str(member["name"])
-			card.add_child(link)
-			Visuals.label(card,RoleDisplay.title(RoleDisplay.recorded(member),true),16,RoleDisplay.ink(RoleDisplay.recorded(member)))
-			Visuals.label(card,"%.2f RTG"%float(member["rating"]) if member.has("rating") else "— RTG",20,GREEN if float(member.get("rating",0))>=1.15 else WHITE)
-			Visuals.label(card,"%d карт за клуб"%member["maps"],12,MUTED)
-			var summary: Dictionary=HLTVDirectory.player_index(ui).get(id,{})
-			Visuals.label(card,"K/D %s · ADR %s"%[HLTVDirectory.metric(summary,"kd"),HLTVDirectory.metric(summary,"adr")],12,WHITE)
-			Visuals.label(card,"AVG %s · RTG %s"%[HLTVDirectory.metric(summary,"avg_kills"),HLTVDirectory.metric(summary,"rating")],12,WHITE)
-	Visuals.label(box,"ПОСЛЕДНИЕ РЕЗУЛЬТАТЫ · 5 КАРТ",14,BLUE)
-	if report["recent"].is_empty():
-		Visuals.label(box,"Сохранённых официальных результатов пока нет.",13,MUTED)
-	else:
-		var recent := Visuals.flow(box)
-		for entry in report["recent"]:
-			var opponent := str(entry["opponent"])
-			var won := bool(entry["won"])
-			var link := _action(ui,"%s %d:%d\n%s · %s"%[ClubNames.club_display_name(opponent),entry["score_for"],entry["score_against"],str(entry["map"]).capitalize(),"ПОБЕДА" if won else "ПОРАЖЕНИЕ"],_match.bind(ui,body,opts,int(entry["id"])))
-			TeamBackdrops.button(link,opponent)
-			link.icon=Art.logo(opponent)
-			link.expand_icon=true
-			link.add_theme_constant_override("icon_max_width",28)
-			link.custom_minimum_size=Vector2(152,58)
-			link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			link.add_theme_color_override("font_color",GREEN if won else RED)
-			link.tooltip_text=Calendar.date_text(int(entry["day"]))+" · "+str(entry["event"])+" · "+ClubNames.club_display_name(opponent)
-			recent.add_child(link)
+static func _jump(ui,body: VBoxContainer,section: String) -> void:
+	if not is_instance_valid(ui.page_scroll): return
+	var target:=body.find_child(section,true,false) as Control
+	if is_instance_valid(target):
+		var scroll:ScrollContainer=ui.page_scroll
+		scroll.scroll_vertical+=roundi(target.global_position.y-scroll.global_position.y)-16
+
+static func _profile_nav(ui,body: VBoxContainer,opts: Dictionary,links: Array) -> void:
+	var nav:=ProfileSheet.row(body,10)
+	var back:=ProfileSheet.button(nav,"‹   Назад",_back.bind(ui,body,opts))
+	back.custom_minimum_size=Vector2(140,44)
+	back.name="HLTVBack"
+	for entry in links:
+		var b:=ProfileSheet.button(nav,str(entry[0]),_jump.bind(ui,body,str(entry[1])))
+		b.name="JumpTo"+str(entry[1])
+		var normal:=SheetKit.skin(BG,LINE,7)
+		normal.content_margin_left=20
+		normal.content_margin_right=20
+		b.add_theme_stylebox_override("normal",normal)
+
+static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,tag: String,maps: Array) -> void:
+	var report:=ClubReport.build(maps,Stats.roster(ui.career),tag)
+	var count:=int(report.maps)
+	var recent:=ProfileSheet.club_form(maps,tag)
+	var numbers:=[
+		["Карты",str(count),WHITE],
+		["Победы","%.1f%%"%(100.0*float(report.wins)/count) if count else "—",GREEN],
+		["Победы / поражения","%d / %d"%[report.wins,report.losses],WHITE],
+		["Раунды В / П","%d / %d"%[report.rounds_for,report.rounds_against] if count else "—",BLUE],
+	]
+	var identity:=ProfileSheet.hero(ui,body,Art.logo(tag),recent,numbers)
+	var name:=ClubNames.club_display_name(tag)
+	var link:=ProfileSheet.button(identity,name+"   ↗",Callable(ui,"_open_club_page").bind(tag),name+" · Открыть клуб",38)
+	link.name="HLTVClubOverviewTeamLink"
+	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	link.add_theme_color_override("font_color",WHITE)
+	ProfileSheet.text(identity,"Карты в архиве     /     "+ProfileSheet.tier_caption(report.tiers),17,Color("#c1d5e9"))
+	var sides:=Portal.split(body,Workspace.workspace_size(ui).x>=1740,1.39)
+	var player:=func(id: String,nickname: String): _player(ui,body,opts,id,nickname)
+	var open:=func(serial: int): _match(ui,body,opts,serial)
+	ProfileSheet.roster(ui,sides[0],tag,report.roster,player)
+	ProfileSheet.recent(sides[1],recent,open)
 
 static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) -> void:
-	_back_button(ui,body,opts)
-	var key := str(opts["group_key"])
-	var name := str(opts["group"])
-	var group_maps := HLTVDirectory.filtered(ui,0,"","",name if key=="event" else "",name if key=="team" else "")
-	var box := panel(ui,body,name if key!="team" else "ОБЗОР КЛУБА")
+	var key:=str(opts.group_key)
+	var name:=str(opts.group)
+	var group_maps:=HLTVDirectory.filtered(ui,0,"","",name if key=="event" else "",name if key=="team" else "")
+	var box:VBoxContainer
 	if key=="team":
-		_club_overview(ui,body,opts,box,name,group_maps)
-		box=panel(ui,body,"ИСТОРИЧЕСКАЯ СТАТИСТИКА ИГРОКОВ")
-	var ranking := Stats.rankings(group_maps,1,"","rating",name if key=="team" else "")
-	box.add_child(ui._label("%d карт · %d игроков" % [group_maps.size(),ranking.size()],14,MUTED,false))
+		var links:=[["Состав","HLTVCurrentLineup"],["История игроков","HLTVClubHistory"]]
+		if not group_maps.is_empty(): links.append(["Все результаты","HLTVClubResults"])
+		_profile_nav(ui,body,opts,links)
+		_club_overview(ui,body,opts,name,group_maps)
+		box=ProfileSheet.card(body)
+		box.name="HLTVClubHistory"
+		ProfileSheet.title(box,"Игроки клуба за всё время","list","По всем сохранённым официальным картам")
+	else:
+		_back_button(ui,body,opts)
+		box=panel(ui,body,name)
+	var ranking:=Stats.rankings(group_maps,1,"","rating",name if key=="team" else "")
+	box.add_child(ui._label("%d карт · %d игроков"%[group_maps.size(),ranking.size()],14,MUTED,false))
 	LiveSheet.Grid.historical(body.get_meta("board"),box,ranking)
-	if not group_maps.is_empty(): _results(ui,body,opts,group_maps)
+	if not group_maps.is_empty():
+		if key=="team":
+			var anchor:=Control.new()
+			anchor.name="HLTVClubResults"
+			body.add_child(anchor)
+		_results(ui,body,opts,group_maps)
 
-# Public competitive evidence independent of account prestige. The historical
-# window is the available archive, not a reconstruction of lifetime matches.
-static func _person_dossier(ui,parent: Control,data: Dictionary) -> void:
-	var card := panel(ui,parent,"Профессиональное досье")
+static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary) -> VBoxContainer:
+	var card:=ProfileSheet.card(parent)
 	card.name="HLTVPersonDossier"
-	var count := int(data["maps"])
-	var verified := int(data["verified_maps"])
-	var legacy := int(data["legacy_maps"])
-	var gold := Color("#d7b87a")
-	var violet := Color("#a69ac5")
-	var flow := Visuals.flow(card)
-	Visuals.tile(flow,"Официальные карты",str(count),WHITE)
-	Visuals.tile(flow,"Средний рейтинг","%.2f"%float(data["rating"]) if count>0 else "—",BLUE)
-	Visuals.tile(flow,"Процент побед","%.1f%%"%(100.0*float(data["wins"])/count) if count>0 else "—",GREEN)
-	var tiers: Dictionary=data["tiers"]
-	Visuals.label(card,"ОПЫТ НА ПРО-СЦЕНЕ",13,MUTED)
-	var tier_flow := Visuals.flow(card)
-	for spec in [["TIER 1",tiers["T1"],gold],["TIER 2",tiers["T2"],BLUE],["TIER 3",tiers["T3"],violet]]:
-		Visuals.tile(tier_flow,str(spec[0]),str(spec[1]),spec[2])
-	var other := maxi(0,count-int(tiers["T1"])-int(tiers["T2"])-int(tiers["T3"]))
-	Visuals.segments(card,[[tiers["T1"],gold],[tiers["T2"],BLUE],[tiers["T3"],violet],[other,MUTED]])
-	if other>0: Visuals.label(card,"Другие / без тира: %d"%other,12,MUTED)
-	Visuals.label(card,"НАГРАДЫ КАРЬЕРЫ",13,MUTED)
-	var honors: Dictionary=data["honors"]
-	var awards := Visuals.flow(card)
-	for spec in [["Титулы",honors["titles"]],["MVP",honors["mvps"]],["TOP 20",honors["top20"]],["#1",honors["number_one"]]]:
-		Visuals.tile(awards,str(spec[0]),str(spec[1]),gold if int(spec[1])>0 else MUTED)
-	Visuals.label(card,"ПРОВЕРКА ИСТОРИИ",13,MUTED)
-	Visuals.segments(card,[[verified,GREEN],[legacy,MUTED]])
-	Visuals.label(card,"С проверкой состава: %d · Из прежнего архива: %d"%[verified,legacy],15,MUTED)
-	Visuals.label(card,"Учтены все официальные карты в архиве независимо от фильтров и аккаунта FACEIT.",15,MUTED)
-	if int(data["discarded"])>0:
-		Visuals.label(card,"Карты вне доступного архива здесь не учитываются.",12,MUTED)
+	ProfileSheet.title(card,"Статистика игрока","grid","Официальные карты  /  Весь архив")
+	ProfileSheet.rule(card)
+	if p.is_empty():
+		ProfileSheet.text(card,"Официальных карт пока нет.",19,MUTED)
+	else:
+		var table:=GridContainer.new()
+		table.columns=3
+		table.add_theme_constant_override("h_separation",40)
+		table.add_theme_constant_override("v_separation",17)
+		card.add_child(table)
+		for cell in [["Убийства",str(p.kills)],["Смерти",str(p.deaths)],["Ассисты",str(p.assists)],
+				["KPR","%.2f"%p.kpr],["DPR","%.2f"%p.dpr],["AVG","%.1f"%p.avg_kills],
+				["HS","%.1f%%"%p.hs_pct],["KAST","%.1f%%"%p.kast],["Победы","%.1f%%"%(100.0*float(p.wins)/int(p.maps))]]:
+			var line:=ProfileSheet.row(table,10)
+			ProfileSheet.text(line,cell[0],18,MUTED,false,-1)
+			ProfileSheet.text(line,cell[1],22,WHITE,true)
+	if data.is_empty(): return card
+	ProfileSheet.rule(card)
+	ProfileSheet.title(card,"Достижения","cup")
+	var honors:Dictionary=data.honors
+	var medals:=ProfileSheet.row(card,18)
+	for spec in [["Титулы",honors.titles],["MVP",honors.mvps],["Топ-20",honors.top20],["№ 1",honors.number_one]]:
+		var stat:=ProfileSheet.row(medals,3,false)
+		ProfileSheet.text(stat,spec[0],16,MUTED,false,-1)
+		ProfileSheet.text(stat,str(spec[1]),26,SheetKit.GOLD if int(spec[1])>0 else SheetKit.INK,true,-1)
+	ProfileSheet.rule(card)
+	var tiers:=ProfileSheet.row(card,20)
+	ProfileSheet.text(tiers,"Карты по уровням",18,MUTED,false,-1)
+	for pair in [["T1",SheetKit.GOLD],["T2",BLUE],["T3",MapMeta.COLORS.T3]]:
+		ProfileSheet.text(tiers,pair[0]+"   "+str(data.tiers[pair[0]]),18,pair[1],true)
+	var other:=int(data.maps)-int(data.tiers.T1)-int(data.tiers.T2)-int(data.tiers.T3)
+	if other>0: ProfileSheet.text(tiers,"Прочие   "+str(other),18,MUTED,true)
+	var note:="Карты с проверкой состава: %d    /    Из старого архива: %d"%[data.verified_maps,data.legacy_maps]
+	ProfileSheet.text(card,note,15,MUTED,false,-1)
+	return card
 
 static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
-	var id := str(opts["player"])
-	_back_button(ui,body,opts)
-	var played := Stats.player_maps(maps,id)
-	var p := Stats.player_summary(played)
+	var id:=str(opts.player)
+	var played:=Stats.player_maps(maps,id)
+	played.sort_custom(func(a: Dictionary,b: Dictionary):return MapMeta.latest_first(a.match,b.match))
+	var p:=Stats.player_summary(played)
 	body.set_meta("hltv_profile_maps",played.size())
-	var box := panel(ui,body)
-	var overview:=HBoxContainer.new()
-	overview.add_theme_constant_override("separation",24)
-	box.add_child(overview)
-	var portrait:=Art.view(Portal.portrait(ui,id),Vector2(170,170))
-	portrait.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
-	overview.add_child(portrait)
-	var details := VBoxContainer.new()
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	details.add_theme_constant_override("separation",10)
-	overview.add_child(details)
-	var roster_entry := {}
+	var identity:=World.profile(ui.career,id)
+	var has_bio:=not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_")
+	var sections:=[["Статистика","HLTVPersonDossier"]]
+	if not played.is_empty(): sections.append(["История карт","HLTVHistory"])
+	if has_bio: sections.append(["Об игроке","PlayerBiographyCard"])
+	_profile_nav(ui,body,opts,sections)
+	var nickname:=str(p.get("name",opts.get("player_name",id)))
 	for member in Stats.roster(ui.career):
-		if str(member["id"])==id:
-			roster_entry = member
+		if str(member.id)==id:
+			nickname=str(member.name)
 			break
-	var nickname := str(roster_entry.get("name",p.get("name",opts.get("player_name",id))))
-	if nickname.is_empty(): nickname = id
-	var identity := World.profile(ui.career,id)
-	ProfileName.add(ui,details,identity,nickname,34,WHITE,320.0,"HLTVProfileName",false)
-	var links:=Visuals.flow(details)
+	if nickname.is_empty(): nickname=id
+	var dossier:=PersonDossier.build(ui.career,id)
+	var membership:Dictionary=dossier.get("membership",{})
+	var recent:=ProfileSheet.player_form(played)
+	var numbers:=[
+		["Карты",str(played.size()),WHITE],
+		["K/D",HLTVDirectory.metric(p,"kd"),WHITE],
+		["ADR",HLTVDirectory.metric(p,"adr"),WHITE],
+		["Рейтинг",HLTVDirectory.metric(p,"rating"),BLUE if not p.is_empty() else MUTED],
+	]
+	var details:=ProfileSheet.hero(ui,body,Portal.portrait(ui,id),recent,numbers,true)
+	var nick:=ProfileName.add(ui,details,identity,nickname,38,WHITE,370,"HLTVProfileName",false)
+	nick.add_theme_font_override("font",SheetKit.BOLD)
+	nick.add_theme_font_size_override("font_size",38)
+	nick.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	nick.custom_minimum_size.x=clampf(nick.get_theme_font("font").get_string_size(nickname,HORIZONTAL_ALIGNMENT_LEFT,-1,38).x+51,80,440)
+	var links:=HFlowContainer.new()
+	links.add_theme_constant_override("h_separation",12)
+	details.add_child(links)
 	HLTVDirectory.faceit_strip(ui,links,id,{},false)
 	var elo_link:=links.get_child(0) as Button
-	elo_link.custom_minimum_size=Vector2(176,42)
+	elo_link.custom_minimum_size=Vector2(160,40)
 	elo_link.add_theme_constant_override("icon_max_width",31)
 	elo_link.add_theme_font_size_override("font_size",18)
-	var dossier := PersonDossier.build(ui.career,id)
-	var membership: Dictionary=dossier.get("membership",{})
 	if membership.get("status","")=="ACTIVE":
-		var club := str(membership["team"])
-		var team_link := _action(ui,ClubNames.club_display_name(club)+" · "+RoleDisplay.title(RoleDisplay.recorded(membership),true)+" ↗",_group.bind(ui,body,opts,"team",club),true)
-		TeamBackdrops.button(team_link,club)
+		var club:=str(membership.team)
+		var caption:=ClubNames.club_display_name(club)+"   ·   "+RoleDisplay.title(RoleDisplay.recorded(membership),true)+"   ›"
+		var team_link:=ProfileSheet.button(links,caption,_group.bind(ui,body,opts,"team",club))
+		team_link.name="HLTVCurrentTeam"
 		team_link.icon=Art.logo(club)
 		team_link.expand_icon=true
-		team_link.add_theme_constant_override("icon_max_width",28)
-		team_link.tooltip_text="Текущая команда"+": "+ClubNames.club_display_name(club)
-		team_link.custom_minimum_size.x=289
-		links.add_child(team_link)
-	elif membership.get("status","")=="CONFLICT":
-		var uncertain: Label=ui._label("Текущая команда не подтверждена",13,MUTED,false)
-		uncertain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		details.add_child(uncertain)
-	if membership.get("status","")=="NONE":
-		Visuals.label(details,"Нет действующего клубного контракта",13,MUTED)
-	var blocks:=HBoxContainer.new()
-	blocks.add_theme_constant_override("separation",16)
-	box.add_child(blocks)
-	var personal:=VBoxContainer.new()
-	personal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	personal.size_flags_stretch_ratio=1.36
-	personal.add_theme_constant_override("separation",12)
-	blocks.add_child(personal)
-	if not dossier.is_empty(): _person_dossier(ui,blocks,dossier)
-	if played.is_empty():
-		personal.add_child(ui._label("Официальных карт пока нет.",18,MUTED,false))
-		if not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_"):
-			ProfileLayout.biography_content(ui,panel(ui,body),identity)
-		return
-	var latest: Array = played[0]["row"]
-	details.add_child(ui._label("Последняя запись: "+Calendar.date_text(int(played[0]["match"]["day"]))+" · "+RoleDisplay.title(str(latest[Stats.ROLE]),true),14,MUTED,false))
-	var teams := HFlowContainer.new()
-	details.add_child(teams)
-	teams.add_child(ui._label("Команды в архиве   ",16,MUTED,false))
-	for tag in p["teams"]:
-		var team_link := _action(ui,ClubNames.club_display_name(str(tag)),_group.bind(ui,body,opts,"team",str(tag)))
-		TeamBackdrops.button(team_link,str(tag))
-		team_link.icon = Art.logo(str(tag))
-		team_link.expand_icon = true
-		team_link.add_theme_constant_override("icon_max_width",20)
-		teams.add_child(team_link)
-	var performance := panel(ui,personal,"Статистика матчей")
-	var metrics := Visuals.flow(performance)
-	for spec in [["Карты",str(p["maps"])],["Победы, %","%.1f%%"%(100.0*float(p["wins"])/maxf(1.0,float(p["maps"])))],["RTG","%.2f"%float(p["rating"])],["K/D","%.2f"%float(p["kd"])],["ADR","%.1f"%float(p["adr"])],["AVG","%.1f"%float(p["avg_kills"])],["KAST","%.1f%%"%float(p["kast"])],["KPR","%.2f"%float(p["kpr"])],["DPR","%.2f"%float(p["dpr"])],["HS%","%.1f%%"%float(p["hs_pct"])]]:
-		Visuals.tile(metrics,str(spec[0]),str(spec[1]),BLUE if str(spec[0])=="RTG" else WHITE,179.0)
-	if not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_"):
-		ProfileLayout.biography_content(ui,panel(ui,body),identity)
-	var form := panel(ui,personal,"Форма на последних картах")
-	var wins := 0
-	var recent := played.slice(0,10)
-	for entry in recent:
-		wins+=int(Stats.player_won(entry))
-	Visuals.label(form,"%d побед / %d поражений"%[wins,recent.size()-wins],14,WHITE)
-	Visuals.segments(form,[[wins,GREEN],[recent.size()-wins,RED]])
-	var flow := Visuals.flow(form)
-	for entry in recent:
-		var m: Dictionary = entry["match"]
-		var row: Array = entry["row"]
-		var won := Stats.player_won(entry)
-		var side := int(row[Stats.SIDE])
-		var score := "%d:%d"%[m["score_a"] if side==0 else m["score_b"],m["score_b"] if side==0 else m["score_a"]]
-		var b := _action(ui,"%s · %s\n%s · %.2f RTG"%[str(m["map"]).capitalize(),score,"ПОБЕДА" if won else "ПОРАЖЕНИЕ",float(row[Stats.RATING])],_match.bind(ui,body,opts,int(m["id"])))
-		b.custom_minimum_size=Vector2(183,61)
-		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		b.tooltip_text = Calendar.date_text(int(m["day"]))+" · "+str(m["map"])+" · "+str(m["event"])
-		b.add_theme_color_override("font_color",GREEN if won else RED)
-		b.add_theme_font_size_override("font_size",13)
-		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		flow.add_child(b)
-	var history_box := panel(ui,body,"ИСТОРИЯ МАТЧЕЙ")
+		team_link.add_theme_constant_override("icon_max_width",27)
+		team_link.custom_minimum_size.y=40
+	elif membership.get("status","") in ["CONFLICT","UNKNOWN"]:
+		ProfileSheet.text(links,"Клуб не подтверждён",17,MUTED)
+	elif membership.get("status","")=="NONE":
+		ProfileSheet.text(links,"Без действующего контракта",17,MUTED)
+	if not played.is_empty():
+		var latest:Array=played[0].row
+		ProfileSheet.text(details,"Последняя карта   /   "+MapMeta.date_time(played[0].match)+"   ·   "+RoleDisplay.title(str(latest[Stats.ROLE]),true),16,Color("#c1d5e9"))
+	var sides:=Portal.split(body,Workspace.workspace_size(ui).x>=1570,1.14)
+	var dossier_box:=_person_dossier(sides[0],dossier,p)
+	var open:=func(serial: int): _match(ui,body,opts,serial)
+	ProfileSheet.recent(sides[1],recent,open)
+	if not played.is_empty():
+		var teams:=HFlowContainer.new()
+		teams.add_theme_constant_override("h_separation",12)
+		teams.add_theme_constant_override("v_separation",8)
+		ProfileSheet.rule(dossier_box)
+		dossier_box.add_child(teams)
+		ProfileSheet.text(teams,"Команды в архиве",17,MUTED,true).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		for tag in p.teams:
+			var team_link:=ProfileSheet.button(teams,ClubNames.club_display_name(str(tag)),_group.bind(ui,body,opts,"team",str(tag)))
+			team_link.icon=Art.logo(str(tag))
+			team_link.expand_icon=true
+			team_link.add_theme_constant_override("icon_max_width",24)
+	if has_bio: ProfileLayout.biography_content(ui,panel(ui,body),identity)
+	if played.is_empty(): return
+	var history_box:=ProfileSheet.card(body)
+	ProfileSheet.title(history_box,"История карт","list")
 	history_box.name = "HLTVHistory"
 	var filters := HFlowContainer.new()
+	filters.add_theme_constant_override("h_separation",15)
 	history_box.add_child(filters)
 	_option(ui,filters,body,opts,"history_days","Период",["Все","30","90","365"],[0,30,90,365])
 	var map_values: Array = [""]
@@ -800,53 +773,23 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	_option(ui,filters,body,opts,"history_order","Сортировка",["Сначала новые","Лучший рейтинг"],["date","rating"])
 	var filtered := Stats.history(played,int(ui.career.get("day",1)),int(opts["history_days"]),str(opts["history_map"]),str(opts["history_outcome"]),str(opts["history_order"]))
 	history_box.set_meta("match_count",filtered.size())
-	history_box.add_child(ui._label("%d из %d записанных карт" % [filtered.size(),played.size()],12,MUTED,false))
-	var header := _line(ui,history_box)
-	var name_label: Label = ui._label("МАТЧ / ДАТА",12,BLUE,true)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(name_label)
-	_cell(ui,header,"В/П",25,BLUE)
-	_cell(ui,header,"K/D/A",76,BLUE)
-	_cell(ui,header,"RTG",56,BLUE)
-	_cell(ui,header,"",65)
-	var offset := int(opts["page"])*HISTORY_SIZE
+	history_box.add_child(ui._label("%d из %d записанных карт" % [filtered.size(),played.size()],15,MUTED,false))
+	var header:=ProfileSheet.row(history_box,12)
+	ProfileSheet.history_row(header)
+	var offset:=int(opts.page)*HISTORY_SIZE
 	for i in range(offset,mini(filtered.size(),offset+HISTORY_SIZE)):
-		var entry: Dictionary = filtered[i]
-		var m: Dictionary = entry["match"]
-		var row_data: Array = entry["row"]
-		var side := int(row_data[Stats.SIDE])
-		var won := Stats.player_won(entry)
-		var row_surface := Button.new()
-		row_surface.text=""
-		row_surface.custom_minimum_size=Vector2(0,42)
-		row_surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		history_box.add_child(row_surface)
-		var row := HBoxContainer.new()
+		var entry:Dictionary=filtered[i]
+		var m:Dictionary=entry.match
+		var surface:=Button.new()
+		surface.custom_minimum_size=Vector2(0,53)
+		surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		history_box.add_child(surface)
+		var row:=ProfileSheet.row(surface,12)
 		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.custom_minimum_size.y=42
-		row.add_theme_constant_override("separation",8)
-		row_surface.add_child(row)
-		var opponent := str(m["b"] if side==0 else m["a"])
-		row.add_child(Art.view(Art.logo(opponent),Vector2(28,28)))
-		var description := VBoxContainer.new()
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(description)
-		var title: Label = ui._label("%s  %d:%d  %s" % [ClubNames.club_display_name(str(m["a"] if side==0 else m["b"])),m["score_a"] if side==0 else m["score_b"],m["score_b"] if side==0 else m["score_a"],ClubNames.club_display_name(opponent)],14,WHITE,true)
-		title.autowrap_mode = TextServer.AUTOWRAP_OFF
-		title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		description.add_child(title)
-		var sub: Label = ui._label(Calendar.date_text(int(m["day"]))+" · "+str(m["map"]).capitalize()+" · "+str(m["event"]),11,MUTED,false)
-		sub.autowrap_mode = TextServer.AUTOWRAP_OFF
-		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		description.add_child(sub)
-		_cell(ui,row,"В" if won else "П",25,GREEN if won else RED)
-		_cell(ui,row,"%d/%d/%d" % [row_data[Stats.K],row_data[Stats.D],row_data[Stats.A]],76)
-		_cell(ui,row,"%.2f" % float(row_data[Stats.RATING]),56,GREEN if float(row_data[Stats.RATING])>=1.15 else (RED if float(row_data[Stats.RATING])<0.90 else WHITE))
-		var open_hint: Label=ui._label("↗",17,BLUE,true)
-		open_hint.custom_minimum_size.x=24
-		open_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(open_hint)
-		_match_surface(ui,row_surface,row,body,opts,int(m["id"]),i%2==0)
+		ProfileSheet.history_row(row,entry)
+		_match_surface(ui,surface,row,body,opts,int(m.id),i%2==0)
+		surface.add_theme_stylebox_override("normal",SheetKit.skin(BG if i%2==0 else PANEL,SheetKit.CLEAR,5))
+		surface.tooltip_text="%s  ·  %s  ·  %s\nОткрыть протокол карты"%[MapMeta.date_time(m),m.event,str(m.map).capitalize()]
 	if filtered.is_empty(): history_box.add_child(ui._label("Нет матчей по выбранным фильтрам.",13,MUTED,false))
 	_pager(ui,body,opts,filtered.size(),HISTORY_SIZE)
 

@@ -72,7 +72,7 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 	var step:=floorf((h-grid_y-11)/5)
 	var members: Array=club.lineup
 	K.txt(panel,"Основной состав",32,top,396,59,25,K.WHITE,true)
-	K.txt(panel,"Матчи с перехода · Карты за карьеру",w-493,top,426,59,17,K.MUTED,false,K.END)
+	K.txt(panel,"Показатели с последнего перехода",w-493,top,426,59,17,K.MUTED,false,K.END)
 	var info:=K.hit(panel,MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+9,43,43,send.bind("PRO_STATS",{}))
 	K.icon(info,"info",11,11,21,K.MUTED)
 	var elo_x:=w*0.369
@@ -122,7 +122,7 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 		var since:=" с "+Calendar.date_text(int(p.stint_start)) if p.has("stint_start") else ""
 		var tip:="%s · Матчи за клуб%s: %s"%[nickname,since,metric(p,"club_matches")]
 		tip+="\n"+("Серия BO3 считается одним матчем." if p.has("club_matches") else "Недостаточно данных о сроке в клубе или сыгранных матчах.")
-		tip+="\n\nОфициальных карт за карьеру в архиве: %d"%int(p.get("maps",0))
+		tip+="\n\nОфициальные карты за этот период: "+str(p.get("maps","—"))
 		for d in DATA:
 			if d[1]=="club_matches": continue
 			var exact:=metric(p,d[1])

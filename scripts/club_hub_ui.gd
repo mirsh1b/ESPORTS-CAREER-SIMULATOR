@@ -14,12 +14,11 @@ const Art = preload("res://scripts/visual_assets.gd")
 const TeamBackdrops = preload("res://scripts/team_backdrops.gd")
 const D = preload("res://scripts/cyber_design.gd")
 const UI = preload("res://scripts/interface_ui.gd")
-const Studio = preload("res://scripts/studio_art.gd")
+const Sheet = preload("res://scripts/hltv_statistics/profile_sheet.gd")
 const Life = preload("res://scripts/team_life.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const TournamentResult = preload("res://scripts/tournament_result_ui.gd")
 const EventSnapshot = preload("res://scripts/news_event_snapshot.gd")
-const Roles = preload("res://scripts/role_choice.gd")
 const AMBER := Color("#ffc36b")
 const ICE := Color("#9ad5ee")
 const INK := Color("#edf4fb")
@@ -99,44 +98,43 @@ static func set_tab(ui,index: int) -> void:
 	ui._show_page("CLUBS")
 	if is_instance_valid(ui.page_scroll): ui.page_scroll.set_deferred("scroll_vertical",0)
 
-static func roster_tile(ui,parent: Control,p: Dictionary,tag: String,compact: bool) -> void:
-	var role_key:=str(p.get("role",p.get("preferred_role","")))
-	var role: String=ui._t(role_key)
-	var role_tint:=Roles.ink(role_key)
-	var tile:=TeamBackdrops.surface(parent,tag,6)
-	tile.name="ClubStarterCard"
-	tile.add_theme_constant_override("separation",4)
-	tile.custom_minimum_size.x=108
-	tile.get_parent().size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var row:=D.row(tile,true,4)
-	var info:=D.column(row)
-	info.add_theme_constant_override("separation",3)
-	var role_label:=caption(info,role.to_upper(),11 if compact else 12,role_tint,true)
-	role_label.tooltip_text=role
-	var nick: Button=ui._nickname_button(str(p["id"]),str(p["name"]),16 if compact else 20,INK)
-	nick.name="ClubStarterNickname"
-	ClubBadge.attach_current(ui,nick,str(p["id"]),true)
-	nick.custom_minimum_size.y=22
-	info.add_child(nick)
-	if bool(p.get("medical_standin",false)):
-		caption(info,"ЗАМЕНА",10,AMBER,true)
-	var extent:=48.0 if compact else 78.0
-	var portrait:=Art.view(Art.account_avatar(ui.career,str(p["id"])),Vector2(extent,extent))
-	portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	row.add_child(portrait)
-	var stats:=D.row(tile,true,4)
-	stat(stats,"OVR","%.1f"%Attributes.overall(Attributes.ensure(p.duplicate(true))),AMBER,true)
-	HLTVScene.player_metrics(ui,tile,str(p["id"]),p)
+static func open_stats(ui,tag: String,player: String="",serial: int=0) -> void:
+	if ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting: return
+	ui.set_meta("hltv_pending_club_stats",{"club":tag,"player":player,"serial":serial,"tab":int(ui.get_meta("ClubHubView",0))})
+	ui._open_career_page("PRO_STATS")
+	if ui.has_meta("hltv_pending_club_stats"): ui.remove_meta("hltv_pending_club_stats")
+
+static func _club_header(ui,parent: Control,selected: Dictionary,finance: Dictionary,signed: bool,recent: Array) -> void:
+	var tag:=str(selected.tag)
+	var metrics:=[
+		["Очки",str(selected.points),ICE],
+		["Трофеи",str(selected.titles),AMBER],
+		["Победы / серии","%d / %d"%[selected.wins,selected.series],INK],
+		["Призовые","$%d"%int(selected.prize),D.GREEN],
+	]
+	var identity:=Sheet.hero(ui,parent,Art.logo(tag),recent,metrics)
+	identity.name="ClubHubHero"
+	var top:=Sheet.row(identity,16)
+	Sheet.text(top,str(selected.name),36,INK,true)
+	Sheet.text(top,str(selected.tier)+"    /    №%d в мире"%int(selected.rank),19,ICE,true)
+	if signed: Sheet.text(top,"Ваш клуб",17,D.GREEN,true)
+	Sheet.text(identity,"Рейтинг %d    ·    Контракты: %d    ·    Касса: $%d"%[selected.rating,finance.get("roster",[]).size()+int(signed),int(finance.get("cash",0))],17,Color("#c1d5e9"))
+
+static func _club_overview(ui,parent: Control,tag: String,starters: Array,recent: Array) -> void:
+	var sides:=Sheet.Portal.split(parent,D.width(ui)>=1740,1.39)
+	var player:=func(id: String,_nickname: String): open_stats(ui,tag,id)
+	var result:=func(serial: int): open_stats(ui,tag,"",serial)
+	Sheet.roster(ui,sides[0],tag,starters,player,true)
+	Sheet.recent(sides[1],recent,result)
 
 static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: bool) -> void:
 	var wide:=D.width(ui)>=790.0
 	var split:=D.row(parent,wide,8)
-	var schedule:=card(split,D.GREEN,Color("#13232e"),8)
+	var schedule:=Sheet.card(split,18) if ui.active_page=="CLUBS" else card(split,D.GREEN,Color("#13232e"),8)
 	schedule.name="TeamLifePanel"
 	schedule.get_parent().size_flags_stretch_ratio=1.5
 	var title:=D.row(schedule,true,6)
-	var heading:=caption(title,"ЖИЗНЬ КОМАНДЫ / РАСПИСАНИЕ",14 if compact else 16,INK,true)
+	var heading:=caption(title,"Расписание команды",17 if compact else 20,INK,true)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var more: Button=ui._button("Подробнее →",Callable(ui,"_open_club_page").bind(tag,5) if ui.active_page=="ROSTER" else set_tab.bind(ui,5),false)
 	more.custom_minimum_size=Vector2(90,26)
@@ -168,9 +166,9 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 	stat(counters,"Пракки",str(stats.get("scrims",0)),ICE,true)
 	stat(counters,"Пропуски",str(stats.get("missed",0)),AMBER,true)
 	caption(schedule,"План меняется с календарём. Прак может затянуться; официальные матчи в приоритете.",11,D.MUTED,false,true)
-	var status:=card(split,ICE,Color("#142331"),8)
+	var status:=Sheet.card(split,18) if ui.active_page=="CLUBS" else card(split,ICE,Color("#142331"),8)
 	status.name="ClubOverviewEvents"
-	caption(status,"ТЕКУЩАЯ СИТУАЦИЯ",14 if compact else 16,INK,true)
+	caption(status,"События клуба",17 if compact else 20,INK,true)
 	var appointment:=Life.appointment(ui.career,tag,int(ui.career["day"]))
 	if not appointment.is_empty():
 		var training:=str(appointment.get("kind",""))=="TRAIN"
@@ -202,7 +200,7 @@ static func build(ui) -> void:
 	var c: Dictionary = ui.career
 	var rankings := Cups.rankings(c)
 	var compact: bool = preload("res://scripts/interface_ui.gd").workspace_size(ui).y<700.0
-	if not compact:
+	if not compact and str(ui.get_meta("club_focus_tag","")).is_empty():
 		ui._add_page_header("PRO SCENE / CLUB DIRECTORY","Профессиональные команды","Составы, контракты, история и расписание клубов.")
 	if rankings.is_empty():
 		line(ui,ui.page_container,"Нет доступных команд")
@@ -211,76 +209,71 @@ static func build(ui) -> void:
 	if wanted.is_empty():
 		HLTVScene.ranking_page(ui,ui.page_container,rankings)
 		return
-	var selected: Dictionary = rankings[0]
+	var selected:Dictionary=rankings[0]
+	for club in rankings:
+		if str(club.tag)==wanted:
+			selected=club
+			break
+	var tag:=str(selected.tag)
+	ui.set_meta("club_focus_tag",tag)
+	var team:=Pro.team(tag,c)
+	var finance:=Market.club(c,tag)
+	var contract:=Contract.state(c)
+	var signed:=str(contract.contract.get("tag",""))==tag
+	var active:=clampi(int(ui.get_meta("ClubHubView",0)),0,5)
+	var starters:=Pro.lineup(c,team,signed and int(contract.bench_since)==0) if active in [0,1] and not team.is_empty() else []
+	_focused(ui,rankings,selected,finance,contract,starters,active,compact)
+
+# Keep the visual projection separate from club selection and world preparation.
+static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary,contract: Dictionary,starters: Array,active: int,compact: bool) -> void:
+	var c:Dictionary=ui.career
+	var tag:=str(selected.tag)
+	var signed:=str(contract.contract.get("tag",""))==tag
+	var inset:=MarginContainer.new()
+	inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	for side in ["left","right"]: inset.add_theme_constant_override("margin_"+side,32)
+	inset.add_theme_constant_override("margin_top",14)
+	ui.page_container.add_child(inset)
+	var parent:=Sheet.row(inset,14,false)
 	var tags: Array[String] = []
-	var toolbar: BoxContainer=D.row(ui.page_container,true,5)
-	toolbar.add_child(ui._button("‹ Рейтинг",Callable(ui,"_open_career_page").bind("CLUBS"),false))
+	var toolbar:=Sheet.row(parent,8,D.width(ui)>=860)
+	Sheet.button(toolbar,"‹   Рейтинг",Callable(ui,"_open_career_page").bind("CLUBS"))
 	var picker := OptionButton.new()
 	picker.name = "ClubHubPicker"
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for club in rankings:
 		tags.append(str(club["tag"]))
 		picker.add_item("#%d · %s · %s"%[club["rank"],club["name"],club["tier"]])
-		if str(club["tag"])==wanted: selected=club
-	var tag := str(selected["tag"])
-	ui.set_meta("club_focus_tag",tag)
 	picker.select(tags.find(tag))
 	picker.item_selected.connect(func(i: int): choose(ui,tags[i]))
+	picker.add_theme_font_override("font",Sheet.K.BOLD)
+	picker.add_theme_font_size_override("font_size",17)
+	picker.add_theme_color_override("font_color",INK)
+	var pick_style:=Sheet.K.skin(Sheet.K.DARK,Sheet.K.LINE,7)
+	pick_style.content_margin_left=15
+	picker.add_theme_stylebox_override("normal",pick_style)
+	picker.custom_minimum_size.y=42
 	toolbar.add_child(picker)
 	var i := tags.find(tag)
-	toolbar.add_child(ui._button("‹",Callable(ui,"_open_club_page").bind(tags[posmod(i-1,tags.size())]),false))
-	toolbar.add_child(ui._button("›",Callable(ui,"_open_club_page").bind(tags[posmod(i+1,tags.size())]),false))
-	toolbar.add_child(ui._button("Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"),false))
-	var team := Pro.team(tag,c)
-	var finance := Market.club(c,tag)
-	var contract := Contract.state(c)
-	var signed := str(contract["contract"].get("tag",""))==tag
-	var active := clampi(int(ui.get_meta("ClubHubView",0)),0,5)
-	var starters: Array = Pro.lineup(c,team,signed and int(contract["bench_since"])==0) if active in [0,1] and not team.is_empty() else []
-	var accent := D.GOLD if selected["tier"]=="T1" else (D.VIOLET if selected["tier"]=="T2" else D.CYAN)
+	Sheet.button(toolbar,"‹",Callable(ui,"_open_club_page").bind(tags[posmod(i-1,tags.size())]),"Предыдущий клуб",23)
+	Sheet.button(toolbar,"›",Callable(ui,"_open_club_page").bind(tags[posmod(i+1,tags.size())]),"Следующий клуб",23)
+	Sheet.button(toolbar,"Статистика клуба   ↗",open_stats.bind(ui,tag)).name="ClubHubStatsLink"
+	Sheet.button(toolbar,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"))
 	var brand_accent := TeamBackdrops.accent(tag)
-	var hero:=TeamBackdrops.banner(ui.page_container,tag,10 if compact else 16)
-	hero.name="ClubHubHero"
-	var wide:=D.width(ui)>=900.0
-	var banner:=D.row(hero,wide,12)
-	var identity:=D.row(banner,true,9)
-	identity.size_flags_stretch_ratio=1.0
-	var logo_size:=58.0 if compact else 86.0
-	identity.add_child(Art.view(Art.logo(tag),Vector2(logo_size,logo_size)))
-	var title:=D.column(identity)
-	title.add_theme_constant_override("separation",2)
-	caption(title,"КЛУБ  /  %s"%selected["tier"],12,brand_accent,true)
-	caption(title,str(selected["name"]),28 if compact else 38,INK,true,true)
-	caption(title,"Рейтинг команды %d"%selected["rating"],13,D.MUTED)
-	if signed: caption(title,"ВАШ КЛУБ",11,D.GREEN,true)
-	var numbers:=D.column(banner,1.8)
-	numbers.add_theme_constant_override("separation",4)
-	var rank:=D.row(numbers,true,8)
-	var rank_caption:=caption(rank,"МИРОВОЙ РЕЙТИНГ КЛУБА",11,D.MUTED,true)
-	rank_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	caption(rank,"#%d"%int(selected["rank"]),24 if compact else 31,AMBER,true)
-	var metrics:=GridContainer.new()
-	metrics.columns=4 if D.width(ui)>=650.0 else 2
-	metrics.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	metrics.add_theme_constant_override("h_separation",5)
-	metrics.add_theme_constant_override("v_separation",4)
-	numbers.add_child(metrics)
-	stat(metrics,"ОЧКИ",str(selected["points"]),ICE,compact)
-	stat(metrics,"ТРОФЕИ",str(selected["titles"]),AMBER,compact)
-	stat(metrics,"ПОБЕДЫ / СЕРИИ","%d / %d"%[selected["wins"],selected["series"]],INK,compact)
-	stat(metrics,"ПРИЗОВЫЕ","$%d"%int(selected["prize"]),D.GREEN,compact)
+	var recent:=Sheet.club_form(HLTVScene.filtered(ui,0,"","","",tag),tag)
+	_club_header(ui,parent,selected,finance,signed,recent)
 	# Only render the selected tab. Navigation expands across the available
 	# width on desktop and wraps on narrow layouts without hiding content.
 	var tab_nav: Control=null
 	if D.width(ui)>=970.0:
-		tab_nav=D.row(ui.page_container,true,4)
+		tab_nav=D.row(parent,true,4)
 	else:
 		var flow:=HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation",4)
 		flow.add_theme_constant_override("v_separation",4)
-		ui.page_container.add_child(flow)
+		parent.add_child(flow)
 		tab_nav=flow
-	var labels:=["Обзор","Состав","Финансы","История","Все команды","Расписание"] if ui.ui_language=="ru" else ["Overview","Roster","Finance","History","All clubs","Schedule"]
+	var labels:=["Обзор","Состав","Финансы","История","Все команды","Расписание"]
 	var icons:=["OVERVIEW","ROSTER","CAREER","AWARDS","LADDER","CALENDAR"]
 	for n in range(labels.size()):
 		var button: Button=ui._button(labels[n],set_tab.bind(ui,n),active==n)
@@ -299,43 +292,48 @@ static func build(ui) -> void:
 		tab_nav.add_child(button)
 	match active:
 		0:
-			var roster:=TeamBackdrops.banner(ui.page_container,tag,8,false)
-			var heading:=D.row(roster,D.width(ui)>=740.0,6)
-			var roster_title:=caption(heading,"СТАРТОВАЯ ПЯТЁРКА",20 if compact else 26,INK,true)
-			roster_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			caption(heading,"Контракты: %d  ·  Касса: $%d"%[finance.get("roster",[]).size()+int(signed),int(finance.get("cash",0))],12,AMBER,true)
-			if starters.is_empty():
-				caption(roster,"Состав недоступен",14,D.MUTED,false,true)
-			else:
-				var grid:=GridContainer.new()
-				grid.columns=5 if D.width(ui)>= (790.0 if compact else 1040.0) else (3 if D.width(ui)>=620.0 else 2)
-				grid.add_theme_constant_override("h_separation",6)
-				grid.add_theme_constant_override("v_separation",5)
-				grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-				roster.add_child(grid)
-				for p in starters: roster_tile(ui,grid,p,tag,compact or D.width(ui)<1040.0)
-			HLTVScene.result_preview(ui,ui.page_container,tag)
-			overview_life(ui,ui.page_container,tag,signed,compact)
+			_club_overview(ui,parent,tag,starters,recent)
+			overview_life(ui,parent,tag,signed,compact)
 		1:
-			var card := D.accent_card(ui,ui.page_container,"Контракты и состав","",accent)
-			var rows := UI.bounded_list(card,225 if compact else 360,"ClubRosterRows")
+			var card := Sheet.card(parent)
+			Sheet.title(card,"Контракты и состав","team")
+			# This is a fixed-sized squad, not the global registry. Keep it together.
+			var rows:=Sheet.row(card,10,false)
+			rows.name="ClubRosterRows"
+			if D.width(ui)>=1400:
+				var head:=Sheet.row(rows,12)
+				Sheet.text(head,"Игрок",16,Sheet.K.MUTED,true,-1)
+				Sheet.text(head,"Роль и контракт",16,Sheet.K.MUTED,true,300)
+				Sheet.text(head,"FACEIT",16,Sheet.K.MUTED,true,120,Sheet.K.MID)
+				var columns:=Sheet.row(head,4)
+				columns.size_flags_horizontal=Control.SIZE_SHRINK_END
+				Sheet.stat_columns(columns)
+			var current:=[]
+			for deal in finance.get("roster",[]): current.append({"id":str(deal["id"])})
+			if signed: current.append({"id":"you"})
+			Sheet.Stint.fill(Sheet.Stint.Periods.new(c),HLTVScene.archive_cache(ui),tag,current)
+			var period:={}
+			for item in current: period[item.id]=item
+			line(ui,card,"Статистика с последнего перехода. Если дата или архив не подтверждены, вместо числа стоит прочерк.",D.MUTED,14)
 			var ids := {}
 			for p in starters: ids[str(p["id"])]=true
 			if signed:
-				member(ui,rows,World.profile(c,"you"),contract["contract"],ids.has("you"))
+				member(ui,rows,World.profile(c,"you"),contract["contract"],ids.has("you"),period.get("you",{}),tag)
 			for deal in finance.get("roster",[]):
 				var p := World.profile(c,str(deal["id"]))
-				if not p.is_empty(): member(ui,rows,p,deal,ids.has(str(deal["id"])))
+				if not p.is_empty(): member(ui,rows,p,deal,ids.has(str(deal["id"])),period.get(str(deal["id"]),{}),tag)
 			for p in starters:
 				if bool(p.get("medical_standin",false)):
 					rows.add_child(ui._profile_button(str(p["id"]),str(p["name"])+" · "+"Замена",30,0))
 		2:
-			var card := D.accent_card(ui,ui.page_container,"Экономика клуба","",D.GREEN)
+			var card := Sheet.card(parent)
+			Sheet.title(card,"Экономика клуба","market")
 			var finance_rows := UI.bounded_list(card,150 if compact else 220,"ClubFinanceRows")
 			for pair in [["Касса","cash"],["Спонсоры","sponsor"],["Призовые","prizes"],["Зарплаты","wages"],["Расходы","operations"],["Продажи","transfer_in"],["Покупки","transfer_out"]]:
 				line(ui,finance_rows,"%s  ·  $%d"%[pair[0],int(finance.get(pair[1],0))],D.WHITE,14)
 			line(ui,card,"Зарплаты в день: $%d"%Market.wage_bill(c,tag),D.GOLD)
-			var feed := D.accent_card(ui,ui.page_container,"Последние трансферы","",D.VIOLET)
+			var feed := Sheet.card(parent)
+			Sheet.title(feed,"Последние трансферы","market")
 			var transfer_rows := UI.bounded_list(feed,105 if compact else 220,"ClubTransferRows")
 			var count := 0
 			for e in Market.state(c)["news"]:
@@ -348,10 +346,12 @@ static func build(ui) -> void:
 				count+=1
 			if count==0: line(ui,transfer_rows,"Трансферов пока нет")
 		3:
-			var card := D.accent_card(ui,ui.page_container,"Турнирная история","",D.GOLD)
+			var card := Sheet.card(parent)
+			Sheet.title(card,"Турнирная история","cup")
 			events(ui,UI.bounded_list(card,230 if compact else 380,"ClubHistoryRows"),tag,true)
 		4:
-			var card := D.accent_card(ui,ui.page_container,"Рейтинг клубов","",D.CYAN)
+			var card := Sheet.card(parent)
+			Sheet.title(card,"Рейтинг клубов","list")
 			var page_size := 4 if compact else 8
 			var pages := maxi(1,ceili(float(rankings.size())/page_size))
 			var current := clampi(int(ui.get_meta("club_ranking_page",0)),0,pages-1)
@@ -373,19 +373,50 @@ static func build(ui) -> void:
 			next.disabled=current>=pages-1
 			nav.add_child(next)
 		5:
-			load("res://scripts/amateur_hub_ui.gd").build_team_life(ui,ui.page_container,tag,signed)
+			load("res://scripts/amateur_hub_ui.gd").build_team_life(ui,parent,tag,signed)
 
-static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,starter: bool) -> void:
+static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,starter: bool,period: Dictionary,tag: String) -> void:
 	if p.is_empty(): return
-	var row := D.row(parent,D.width(ui)>=660,8)
-	var member_link: Button=ui._profile_button(str(p["id"]),str(p["name"]),34,130)
-	row.add_child(member_link)
+	Sheet.rule(parent)
+	var wide:=D.width(ui)>=1400
+	var row:=Sheet.row(parent,12,wide)
+	var details:=row if wide else Sheet.row(row,12,D.width(ui)>=760)
+	var member_link: Button=ui._profile_button(str(p["id"]),str(p["name"]),50,182)
+	member_link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	member_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	member_link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	member_link.add_theme_font_override("font",Sheet.K.BOLD)
+	member_link.add_theme_font_size_override("font_size",19)
+	member_link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	details.add_child(member_link)
 	ClubBadge.attach_current(ui,member_link,str(p["id"]),true)
-	var details := D.column(row)
-	line(ui,details,"%s · %s"%["Основа" if starter else "Резерв",ui._t(str(deal.get("role",p.get("preferred_role",""))))],D.CYAN if starter else D.VIOLET)
-	line(ui,details,"%.1f OVR · $%d / %s · %s %d"%[Attributes.overall(Attributes.ensure(p.duplicate(true))),int(deal.get("daily",0))*7,"нед.","до дня",int(deal.get("end",0))],D.WHITE)
-
-	HLTVScene.player_metrics(ui,details,str(p["id"]),p)
+	var contract:=Sheet.row(details,4,false)
+	contract.custom_minimum_size.x=300
+	contract.size_flags_horizontal=Control.SIZE_FILL
+	var role:=str(deal.get("role",p.get("preferred_role","")))
+	var position:=Sheet.Role.title(role,true) if role in Sheet.Role.ROLES else "Роль не указана"
+	Sheet.text(contract,"%s   ·   %s"%["Основа" if starter else "Резерв",position],18,Sheet.Role.ink(role),true)
+	var salary:="$%d / нед."%(int(deal.daily)*7) if deal.has("daily") else "—"
+	var expiry:=Calendar.date_text(int(deal.end)) if int(deal.get("end",0))>0 else "—"
+	Sheet.text(contract,"%.1f OVR   ·   %s   ·   %s"%[Attributes.overall(Attributes.ensure(p.duplicate(true))),salary,expiry],15,Sheet.K.INK,false,-1)
+	contract.tooltip_text="Рейтинг игрока, зарплата за неделю и дата окончания контракта"
+	HLTVScene.faceit_strip(ui,details,str(p.id),p,false)
+	var faceit:=details.get_child(-1) as Button
+	faceit.custom_minimum_size=Vector2(120,40)
+	faceit.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	faceit.add_theme_font_size_override("font_size",16)
+	faceit.add_theme_constant_override("icon_max_width",28)
+	if not wide:
+		var labels:=Sheet.row(row,4)
+		Sheet.stat_columns(labels)
+	var stats:=Sheet.button(row,"",open_stats.bind(ui,tag,str(p.id)),"Открыть статистику игрока "+str(p.name))
+	stats.name="HLTVPlayerMetrics_"+str(p.id)
+	var body:=Sheet.row(stats,4)
+	body.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	Sheet.stat_columns(body,period if not period.is_empty() else {"id":p.id})
+	body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stats.custom_minimum_size=Vector2(body.get_combined_minimum_size().x,48)
+	stats.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 
 static func _open_cup_result(ui,event: Dictionary) -> void:
 	var mvp: Dictionary=event.get("mvp",{})

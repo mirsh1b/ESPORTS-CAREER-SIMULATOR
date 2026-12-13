@@ -3930,10 +3930,12 @@ static func lfg(ui,parent: Control) -> void:
 	var locked: bool=ui.match_busy or ui.activity_busy or ui.planner_running or ui.dm_waiting or ui.role_selecting or ui.room_open
 	var blocked := "Сначала покинь свою пати" if not ui.party_ids.is_empty() else ("Сначала заверши текущее действие" if locked else "")
 	var groups: Array=[]
-	var seen := {}
-	for advert in registry.listing_rows(ui.career):
+	# Only registered parties: World.open_npc_parties() proposes possible
+	# groups of friends and must not be presented as an actual roster.
+	for advert in registry.listing_rows(ui.career,true):
 		var ids: Array=advert["members"]
-		if ids.is_empty(): continue
+		var recruiting: bool=registry.recruiting(advert,now)
+		if not recruiting and ids.size()<2: continue
 		var players: Array=[]
 		var total := 0
 		for id in ids:
@@ -3948,32 +3950,16 @@ static func lfg(ui,parent: Control) -> void:
 		for player in players:
 			low=mini(low,int(player["elo"]))
 			high=maxi(high,int(player["elo"]))
-		var raw_reason: String=Rules.join_party_reason(ui.career,ids,true) if blocked.is_empty() else blocked
-		for id in ids: seen[Accounts.owner_id(str(id))]=true
-		var reason: String="" if raw_reason.is_empty() else str(ui._t(raw_reason))
-		groups.append({"id":str(ids[0]),"players":players,"avg":avg,"compatible":registry.compatible_elo(low,high),"reason":reason,"phase":str(advert.get("phase","OPEN")),"target":registry.target_size(advert),"posted":int(advert.get("posted",-1)),"public":true,"wanted":str(advert.get("role","—")),"matches":int(advert.get("matches",0)),"left":maxi(0,int(advert.get("until",now))-now)})
-	# Former friend browser entries are deterministic proposals, not public
-	# invitations. Keep them discoverable here but never turn them into ads.
-	var own_owners := {}
-	for id in ui.party_ids: own_owners[Accounts.owner_id(str(id))]=true
-	for ids in World.open_npc_parties(ui.career):
-		if ids.is_empty() or ids.size()>3 or ids.any(func(id): return seen.has(Accounts.owner_id(str(id))) or own_owners.has(Accounts.owner_id(str(id)))): continue
-		var players: Array=[]
-		var total := 0
-		for id in ids:
-			var p := World.profile(ui.career,str(id))
-			if p.is_empty() or bool(p.get("faceit_no_account",false)): continue
-			players.append(_lfg_player_data(ui,p))
-			total+=int(p.get("elo",650))
-		if players.size()!=ids.size(): continue
-		for id in ids: seen[Accounts.owner_id(str(id))]=true
-		var avg := roundi(float(total)/float(players.size()))
-		var low := own_elo
-		var high := own_elo
-		for player in players:
-			low=mini(low,int(player["elo"]))
-			high=maxi(high,int(player["elo"]))
-		groups.append({"id":"friends:"+str(ids[0]),"players":players,"avg":avg,"compatible":registry.compatible_elo(low,high),"reason":"Возможный состав друзей. Публичного объявления нет.","phase":"FRIENDS","target":ids.size(),"public":false,"wanted":"","matches":0,"left":0})
+		var reason: String=""
+		if recruiting:
+			var raw_reason: String=Rules.join_party_reason(ui.career,ids,true) if blocked.is_empty() else blocked
+			if not raw_reason.is_empty(): reason=str(ui._t(raw_reason))
+		groups.append({
+			"id":str(ids[0]),"players":players,"avg":avg,"compatible":registry.compatible_elo(low,high),
+			"reason":reason,"phase":str(advert["phase"]),"target":registry.target_size(advert),
+			"posted":int(advert.get("posted",-1)),"public":recruiting,"wanted":str(advert.get("role","—")),
+			"matches":int(advert.get("matches",0)),"left":maxi(0,registry.recruitment_deadline(advert)-now)
+		})
 	var own := _lfg_player_data(ui,World.profile(ui.career,"you"))
 	var members: Array=[]
 	for id in ui.party_ids:

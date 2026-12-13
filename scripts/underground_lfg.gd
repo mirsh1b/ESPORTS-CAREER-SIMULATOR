@@ -339,7 +339,9 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 		used[id]=true
 
 # Read-only catalogue. Completed agreements are visible, never recruitable.
-static func listing_rows(c: Dictionary) -> Array:
+# The finder can show active matches too; they must never be returned as
+# possible invitations, reservations or join targets to gameplay callers.
+static func listing_rows(c: Dictionary,include_playing: bool=false) -> Array:
 	var entries: Dictionary=c.get("shared_faceit_queue",{}).get("entries",{})
 	var now:=_now(c)
 	var out: Array=[]
@@ -355,22 +357,31 @@ static func listing_rows(c: Dictionary) -> Array:
 			var ids: Array=row["members"]
 			if ids.any(func(id): return seen.has(id)): continue
 			for id in ids: seen[id]=true
-			if phase=="PLAYING" or ids.any(func(id): return id in reserved): continue
+			if (phase=="PLAYING" and not include_playing) or ids.any(func(id): return id in reserved): continue
 			if phase in ["OPEN","QUEUED"] and not ids.all(func(id): return entries.has(id) and now<int(entries[id].get("until",0))): continue
 			out.append(row.duplicate(true))
 	return out
 
-# Only an open vacancy is a public advertisement, including legacy rows.
+static func recruitment_deadline(row: Dictionary) -> int:
+	var deadline:=int(row["until"])
+	if row["members"].size()==2 and target_size(row)==3:
+		deadline=mini(deadline,int(row.get("recruit_until",deadline-15)))
+	return deadline
+
+# A public vacancy and the current player's eligibility are distinct.
+static func recruiting(row: Dictionary,now: int) -> bool:
+	return row["phase"]=="OPEN" and row["members"].size()<target_size(row) and now<recruitment_deadline(row)
+
 static func public_rows(c: Dictionary) -> Array:
 	var now:=_now(c)
-	return listing_rows(c).filter(func(row): return row["phase"]=="OPEN" and row["members"].size()<target_size(row) and not (row["members"].size()==2 and target_size(row)==3 and now>=int(row.get("recruit_until",int(row["until"])-15))))
+	return listing_rows(c).filter(func(row): return recruiting(row,now))
 
 static func join_target_reason(c: Dictionary,ids: Array) -> String:
 	for row in listing_rows(c):
 		if row["members"]!=ids: continue
 		if ids.size()>=target_size(row): return "Пати уже укомплектована."
 		if row["phase"]!="OPEN": return "Пати не ищет участников."
-		if ids.size()==2 and target_size(row)==3 and _now(c)>=int(row.get("recruit_until",int(row["until"])-15)): return "Набор в трио завершён."
+		if _now(c)>=recruitment_deadline(row): return "Набор в трио завершён."
 		return ""
 	return "NO AVAILABLE NPC PARTY"
 

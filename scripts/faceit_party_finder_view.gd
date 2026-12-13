@@ -24,6 +24,7 @@ var role: OptionButton
 var elo_filter: OptionButton
 var sort: OptionButton
 var available: CheckButton
+var show_closed: CheckButton
 var format_filter: OptionButton
 var page := 0
 const PAGE_SIZE := 12
@@ -56,7 +57,7 @@ func show_notice(message: String, success: bool=false) -> void:
 	notice.visible=not message.is_empty()
 
 func filter_state() -> Dictionary:
-	return {"query":query.text,"role":role.selected,"elo":elo_filter.selected,"sort":sort.selected,"available":available.button_pressed,"format":format_filter.selected,"page":page}
+	return {"query":query.text,"role":role.selected,"elo":elo_filter.selected,"sort":sort.selected,"available":available.button_pressed,"show_closed":show_closed.button_pressed,"format":format_filter.selected,"page":page}
 
 func set_filters(values: Dictionary) -> void:
 	query.text=str(values.get("query",""))
@@ -64,6 +65,7 @@ func set_filters(values: Dictionary) -> void:
 	elo_filter.select(clampi(int(values.get("elo",0)),0,elo_filter.item_count-1))
 	sort.select(clampi(int(values.get("sort",0)),0,sort.item_count-1))
 	available.set_pressed_no_signal(bool(values.get("available",false)))
+	show_closed.set_pressed_no_signal(bool(values.get("show_closed",false)))
 	format_filter.select(clampi(int(values.get("format",0)),0,format_filter.item_count-1))
 	page=maxi(0,int(values.get("page",0)))
 	_render()
@@ -197,7 +199,24 @@ func _build() -> void:
 	var intro:=VBoxContainer.new(); intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL; intro.add_theme_constant_override("separation",2); title.add_child(intro)
 	_label(intro,"FACEIT   /   CS2 · EU CENTRAL",12,ORANGE,true)
 	_label(intro,"Поиск пати",34,INK,true)
-	_label(intro,"Открытые объявления и закрытые группы FACEIT",15,MUTED)
+	_label(intro,"Найди напарников по роли, формату и ELO",15,MUTED)
+	var visibility_filters:=VBoxContainer.new()
+	visibility_filters.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	title.add_child(visibility_filters)
+	show_closed=CheckButton.new()
+	show_closed.name="LinkLFGShowClosed"
+	show_closed.text="Показывать пати без набора"
+	show_closed.tooltip_text="Закрытые и полные составы можно посмотреть, но не вступить. «Только доступные» скроет их."
+	available=CheckButton.new()
+	available.name="LinkLFGAvailable"
+	available.text="Только доступные"
+	available.tooltip_text="Показывать только те объявления, на которые ты можешь откликнуться."
+	for toggle in [show_closed,available]:
+		toggle.custom_minimum_size.y=36
+		toggle.add_theme_font_size_override("font_size",15)
+		toggle.add_theme_color_override("font_pressed_color",ORANGE)
+		toggle.add_theme_color_override("font_hover_pressed_color",ORANGE)
+		visibility_filters.add_child(toggle)
 	if demo: _label(title,"ПРОТОТИП  ·  ДЕМО-ДАННЫЕ",13,GOLD,true)
 	notice=_label(head,"",14,GOLD); notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART; notice.hide()
 	var filters:=_box(root,PANEL,EDGE,10)
@@ -209,8 +228,6 @@ func _build() -> void:
 	elo_filter=_select(flow,"СРЕДНИЙ ELO",["Любой ELO","До 1000","1000–1500","1500–2000","2000+","Мой диапазон"],130)
 	format_filter=_select(flow,"ФОРМАТ",["Все пати","Дуо","Трио"],100)
 	sort=_select(flow,"СОРТИРОВКА",["Ближе к моему ELO","Высокий ELO","Больше участников","Скоро истекает"],210)
-	var actions:=_field(flow,"ДОСТУПНОСТЬ",190)
-	available=CheckButton.new(); available.text="Только доступные"; available.custom_minimum_size.y=38; actions.add_child(available)
 	var reset_field:=_field(flow,"ДЕЙСТВИЯ",100)
 	_button(reset_field,"Сбросить",func(): set_filters({}); filters_changed.emit(filter_state()))
 	var refresh_field:=_field(flow," ",110)
@@ -230,6 +247,7 @@ func _build() -> void:
 	pager=HBoxContainer.new(); pager.add_theme_constant_override("separation",8); main.add_child(pager)
 	party=_box(layout,PANEL,EDGE,14); party.get_parent().size_flags_vertical=Control.SIZE_SHRINK_BEGIN; party.get_parent().custom_minimum_size.x=270
 	query.text_changed.connect(func(_v): _changed()); role.item_selected.connect(func(_v): _changed()); elo_filter.item_selected.connect(func(_v): _changed()); sort.item_selected.connect(func(_v): _changed()); available.toggled.connect(func(_v): _changed()); format_filter.item_selected.connect(func(_v): _changed())
+	show_closed.toggled.connect(func(_v): _changed())
 	resized.connect(_reflow); _reflow()
 
 func _reflow() -> void:
@@ -242,20 +260,26 @@ func _score(g: Dictionary) -> int:
 	match sort.selected:
 		1: return -int(g["avg"])
 		2: return -g["players"].size()
-		3: return int(g["left"]) if str(g.get("phase","OPEN"))=="OPEN" else 2147483647
+		3: return int(g["left"]) if _recruiting(g) else 2147483647
 		_: return absi(int(g["avg"])-int(own.get("elo",0)))
 
 func _target(g: Dictionary) -> int:
 	return clampi(int(g.get("target",g["players"].size()+1)),2,3)
 
+func _recruiting(g: Dictionary) -> bool:
+	return bool(g.get("public",true)) and str(g.get("phase","OPEN"))=="OPEN" and int(g["players"].size())<_target(g)
+
 func _can_join(g: Dictionary) -> bool:
-	return bool(g.get("public",true)) and str(g.get("phase","OPEN"))=="OPEN" and str(g.get("reason","")).is_empty() and int(g["players"].size())<_target(g)
+	return _recruiting(g) and str(g.get("reason","")).is_empty() and not controls_locked
 
 func _render() -> void:
 	_clear(rows); _clear(party); _clear(pager)
-	var result: Array=[]; var eligible:=0
+	var result: Array=[]; var eligible:=0; var closed:=0; var recruiting_count:=0
 	var term:=query.text.strip_edges().to_lower(); var wanted:=role.get_item_text(role.selected)
 	for g in groups:
+		var recruiting:=_recruiting(g)
+		recruiting_count+=int(recruiting)
+		if not recruiting and not show_closed.button_pressed: continue
 		var allowed: bool=_can_join(g)
 		if format_filter.selected>0 and _target(g)!=format_filter.selected+1: continue
 		if available.button_pressed and not allowed: continue
@@ -267,19 +291,23 @@ func _render() -> void:
 			4: if avg<2000: continue
 			5: if not bool(g.get("compatible",allowed)): continue
 		if role.selected>0:
-			if _can_join(g) or (str(g.get("phase",""))=="OPEN" and int(g["players"].size())<_target(g)):
+			if recruiting:
 				if str(g.get("wanted",""))!=wanted: continue
 			elif not g["players"].any(func(p): return str(p.get("role",""))==wanted): continue
 		if not term.is_empty() and not g["players"].any(func(p): return str(p["name"]).to_lower().contains(term)): continue
 		eligible+=int(allowed)
+		closed+=int(not recruiting)
 		result.append(g)
 	result.sort_custom(func(a,b):
 		var aa: bool=_can_join(a)
 		var bb: bool=_can_join(b)
 		if aa!=bb: return aa
-		if bool(a.get("public",true))!=bool(b.get("public",true)): return bool(a.get("public",true))
+		if _recruiting(a)!=_recruiting(b): return _recruiting(a)
 		return _score(a)<_score(b) if _score(a)!=_score(b) else str(a["id"])<str(b["id"]))
-	summary.text="Группы   %d/%d    ·    Доступно: %d"%[result.size(),groups.size(),eligible]
+	summary.text="Набирают игроков: %d    ·    Доступно тебе: %d"%[result.size()-closed,eligible]
+	if show_closed.button_pressed:
+		summary.text+="    ·    Только доступные" if available.button_pressed else "    ·    Без набора: %d"%closed
+	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var pages:=maxi(1,ceili(float(result.size())/PAGE_SIZE))
 	page=clampi(page,0,pages-1)
 	for g in result.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE): _card(g)
@@ -289,7 +317,14 @@ func _render() -> void:
 		_button(pager,"Далее ›",func(): _go_page(page+1)).disabled=page>=pages-1
 	if result.is_empty():
 		var empty:=_box(rows)
-		var message:=_label(empty,"Сейчас нет групп. Объявления появляются по мере игровой активности." if groups.is_empty() else "Нет подходящих групп. Измени фильтры.",18,MUTED)
+		var detail:="Нет подходящих пати. Измени фильтры."
+		if groups.is_empty():
+			detail="Сейчас нет активных пати. Проверь список позже."
+		elif recruiting_count==0 and not show_closed.button_pressed and not available.button_pressed:
+			detail="Сейчас никто не ищет игроков. Включи «Показывать пати без набора», чтобы посмотреть составы."
+		elif available.button_pressed:
+			detail="Тебе пока некуда подать заявку с этими фильтрами. Отключи «Только доступные», чтобы увидеть другие пати."
+		var message:=_label(empty,detail,18,MUTED)
 		message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_label(party,"МОЯ ПАТИ",13,ORANGE,true); _label(party,"%d из %d участников"%[own_party.size()+1,own_target],23,INK,true)
 	_slots(party,own_party.size()+1,own_target)
@@ -303,7 +338,7 @@ func _render() -> void:
 	if not demo:
 		_button(party,"К лобби FACEIT",func(): lobby_requested.emit(),not own_party.is_empty()).disabled=controls_locked
 	_label(party,"ВАЖНО",12,ORANGE,true)
-	var hint:=_label(party,"Отклик не гарантирует вступление. Состав, занятость, ELO и согласие игроков проверяет игровой контроллер.",14,MUTED)
+	var hint:=_label(party,"Отклик не гарантирует вступление. Учитываются состав, ELO, занятость и согласие игроков.",14,MUTED)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _go_page(value: int) -> void:
@@ -315,8 +350,8 @@ func _card(g: Dictionary) -> void:
 	var reason:=str(g.get("reason",""))
 	var target := _target(g)
 	var allowed: bool=_can_join(g)
-	if not allowed and reason.is_empty():
-		reason="Пати уже укомплектована." if int(g["players"].size())>=target else "Группа не ищет участников."
+	var recruiting:=_recruiting(g)
+	var full: bool=g["players"].size()>=target
 	var card:=_box(rows,Color("#202020"),Color("#4a3b32") if allowed else EDGE,10)
 	var line:=HFlowContainer.new(); line.add_theme_constant_override("h_separation",16); line.add_theme_constant_override("v_separation",6); card.add_child(line)
 	var members:=VBoxContainer.new(); members.custom_minimum_size.x=220; members.size_flags_horizontal=Control.SIZE_EXPAND_FILL; members.add_theme_constant_override("separation",4); line.add_child(members)
@@ -324,22 +359,26 @@ func _card(g: Dictionary) -> void:
 	var details:=VBoxContainer.new(); details.custom_minimum_size.x=190; details.size_flags_horizontal=Control.SIZE_EXPAND_FILL; details.add_theme_constant_override("separation",3); line.add_child(details)
 	var phase:=str(g.get("phase","OPEN"))
 	var format := "Дуо" if target==2 else "Трио"
-	var state_text: String={"OPEN":"ищет участников","QUEUED":"в очереди","BREAK":"готовится к игре","FRIENDS":"возможный состав друзей"}.get(phase,"не ищет участников")
-	if phase=="OPEN" and int(g["players"].size())>=target: state_text="состав собран"
-	elif phase=="OPEN" and reason=="Набор в трио завершён.": state_text="набор завершён"
-	_label(details,format+" · "+state_text,16,INK,true)
+	var state_text: String={"QUEUED":"В очереди","BREAK":"Перерыв","PLAYING":"В матче"}.get(phase,"")
+	_label(details,format+" · "+state_text if not state_text.is_empty() else format,16,INK,true)
 	_label(details,"%d из %d участников"%[g["players"].size(),target],13,MUTED)
 	_label(details,"%d ELO · средний"%int(g["avg"]),15,ORANGE,true)
-	if phase=="OPEN" and g["players"].size()<target: _label(details,"Ищет: "+str(g["wanted"]),13,_role_color(str(g["wanted"])))
+	if recruiting: _label(details,"Ищет: "+str(g["wanted"]),13,_role_color(str(g["wanted"])))
 	if int(g.get("matches",0))>0: _label(details,"Матчей вместе: %d"%int(g["matches"]),13,MUTED)
 	var capacity:=VBoxContainer.new(); capacity.custom_minimum_size.x=125; capacity.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(capacity)
 	_slots(capacity,g["players"].size(),target)
-	if phase=="OPEN": _label(capacity,"Ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
-	var action:=VBoxContainer.new(); action.custom_minimum_size.x=150; action.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(action)
-	_label(action,"● Доступно" if allowed else "Недоступно",13,GREEN if allowed else GOLD,true)
-	var b:=_button(action,("Откликнуться" if g["players"].size()+1>=target else "Вступить · ждём ещё") if allowed else "Закрыто" if g["players"].size()>=target or phase=="FRIENDS" else "Недоступно",func():
-		if _can_join(g) and not controls_locked and not join_pending: join_requested.emit(g["players"].map(func(p): return p["id"])),true)
-	b.name="LinkLFGJoin"
-	b.disabled=not allowed or controls_locked or join_pending; b.tooltip_text=reason
+	if recruiting: _label(capacity,"Ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
+	var action:=VBoxContainer.new(); action.custom_minimum_size.x=205; action.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(action)
+	if not recruiting:
+		_label(action,"Полный состав" if full else "Набор закрыт",15,MUTED,true)
+		return
+	_label(action,"● Открыт набор",14,GREEN if allowed else INK,true)
 	if not allowed:
-		var reason_label:=_label(card,reason,13,GOLD); reason_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		if not reason.is_empty():
+			var reason_label:=_label(action,reason,13,GOLD)
+			reason_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		return
+	var b:=_button(action,"Откликнуться" if g["players"].size()+1>=target else "Вступить · ждём ещё",func():
+		if _can_join(g) and not join_pending: join_requested.emit(g["players"].map(func(p): return p["id"])),true)
+	b.name="LinkLFGJoin"
+	b.disabled=join_pending

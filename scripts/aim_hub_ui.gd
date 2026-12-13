@@ -446,18 +446,55 @@ static func brand_bar(parent: Control, subtitle: String, compact: bool = false) 
 	bar.add_child(section)
 	return bar
 
-static func _live_duel(ui,parent: Control) -> void:
+# Keep the arena alive while the player checks the draw: switching views
+# must neither restart the current replay nor navigate away from AIM.
+static func _live_cup(ui,page: Control,s: Dictionary) -> void:
+	var hero := row(page,12)
+	var arena := column(page,0)
+	var tournament := column(page,0)
+	tournament.hide()
+	_live_duel(ui,arena,hero)
+	var toggle := action(hero,"Сетка и участники  →",Callable(),false,false,42)
+	toggle.name = "AimCupSwitchView"
+	toggle.toggle_mode = true
+	toggle.custom_minimum_size.x = 212
+	toggle.size_flags_horizontal = Control.SIZE_SHRINK_END
+	toggle.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	toggle.tooltip_text = "Открыть турнир. Дуэль продолжится без паузы."
+	toggle.toggled.connect(func(show_draw: bool) -> void:
+		arena.visible = not show_draw
+		tournament.visible = show_draw
+		toggle.text = "←  Вернуться к дуэли" if show_draw else "Сетка и участники  →"
+		toggle.tooltip_text = "Показать арену" if show_draw else "Открыть турнир. Дуэль продолжится без паузы.")
+	_cups(ui,tournament,s)
+
+static func _live_cup_title(ui) -> String:
+	# Use the pre-map snapshot, not the next stage or a projected winner.
+	var cup: Dictionary = ui.get_meta("aim_display_cup",{})
+	var title := "Кубковая дуэль"
+	for event in ui.career.get("aim_hub",{}).get("daily_cups",[]):
+		if str(event["id"])==str(cup.get("id",ui.aim_cup_id)):
+			title = _cup_title(ui,_cup_class_fund(event))
+			break
+	if int(cup.get("capacity",0))>=2:
+		var rounds := _round_captions(ui,int(cup["capacity"]))
+		var stage := int(cup.get("stage",-1))
+		if stage>=0 and stage<rounds.size(): title += "   ·   "+str(rounds[stage])
+	return title
+
+static func _live_duel(ui,parent: Control,cup_hero: HBoxContainer=null) -> void:
 	var session: Dictionary = ui.aim_live_session
 	var mode := str(session.get("mode","RIFLE"))
 	var compact := UISizes.workspace_size(ui).x<1100
-	var live := panel(parent,"",LINE,PANEL,16)
+	var cup := is_instance_valid(cup_hero)
+	var live := panel(parent,"",LINE,PANEL,12 if cup else 16)
 	live.name = "AimLive"
-	live.add_theme_constant_override("separation",14)
-	var hero := row(live,12)
+	live.add_theme_constant_override("separation",10 if cup else 14)
+	var hero := cup_hero if cup else row(live,12)
 	mark(hero,Vector2(42,42),ORANGE)
 	var title := column(hero,2)
 	var kind := str({"RANKED":"Рейтинговая","CUP":"Кубковая","CHALLENGE":"Товарищеская","MONEY":"Денежная"}.get(session.get("type",""),"Текущая"))
-	title.add_child(strong_label(kind+" дуэль",22))
+	title.add_child(strong_label(_live_cup_title(ui) if cup else kind+" дуэль",22))
 	title.add_child(label("%s   ·   %s"%[mode,str(session.get("map","Арена"))],16,MUTED))
 	var opponent := strong_label("Соперник   ·   "+str(session.get("opponent_name","Соперник")),18)
 	opponent.name = "AimLiveOpponent"
@@ -469,21 +506,32 @@ static func _live_duel(ui,parent: Control) -> void:
 	combat.connect("result_visible",func() -> void: refresh_live_duel(ui))
 	combat.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	combat.call("configure",Assets.aim_arena_art(mode),str(session.get("player_name","Игрок")),str(session.get("opponent_name","Соперник")),mode,str(session.get("map","")))
-	# Scale the complete arena on large screens, including its fixed-size
-	# scoreboard and captions. Cup sessions share the page with their bracket.
+	# The cup arena owns the remaining viewport, after the real browser,
+	# toolbar and timeline heights. Fit the hall, players and HUD together.
 	var stage := Control.new()
-	var space := UISizes.workspace_size(ui)
-	var arena_height := 214.0 if ui.aim_tab=="CUPS" else clampf(minf(space.y-326.0,space.x*0.304),214.0,638.0)
-	var flat_height := 214.0 if ui.aim_tab=="CUPS" else clampf(minf(space.y-500.0,space.x*0.2),214.0,428.0)
-	stage.custom_minimum_size.y = arena_height
-	combat.connect("flat_mode_changed", func(flat: bool) -> void:
-		stage.custom_minimum_size.y = flat_height if flat else arena_height)
+	if cup:
+		ViewportFit.attach(ui,live.get_parent() as Control)
+		stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		stage.custom_minimum_size.y = 214.0
+	else:
+		var space := UISizes.workspace_size(ui)
+		var arena_height := clampf(minf(space.y-326.0,space.x*0.304),214.0,638.0)
+		var flat_height := clampf(minf(space.y-500.0,space.x*0.2),214.0,428.0)
+		stage.custom_minimum_size.y = arena_height
+		combat.connect("flat_mode_changed", func(flat: bool) -> void:
+			stage.custom_minimum_size.y = flat_height if flat else arena_height)
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	live.add_child(stage)
 	stage.add_child(combat)
 	stage.resized.connect(func():
-		var factor := maxf(1.0,minf(stage.size.y/214.0,stage.size.x/960.0))
-		combat.size = stage.size/factor
+		var view := stage.size
+		if cup:
+			var aspect := LiveDuelView.ArenaStage.DESIGN_ASPECT
+			view.x = minf(view.x,view.y*aspect)
+			view.y = view.x/aspect
+			combat.position = (stage.size-view)*0.5
+		var factor := maxf(1.0,minf(view.y/214.0,view.x/960.0))
+		combat.size = view/factor
 		combat.scale = Vector2.ONE*factor)
 	var state := row(live,8)
 	for item in [["AimLiveStatus",ORANGE,HORIZONTAL_ALIGNMENT_LEFT],["AimLiveRound",WHITE,HORIZONTAL_ALIGNMENT_CENTER],["AimLiveTime",MUTED,HORIZONTAL_ALIGNMENT_RIGHT]]:
@@ -636,9 +684,8 @@ static func build(ui) -> void:
 		b.disabled = busy
 
 	if ui.activity_busy and ui.activity_name=="AIM_DUEL":
-		_live_duel(ui,page)
-		if ui.aim_tab=="CUPS":
-			_cups(ui,page,s)
+		if ui.aim_tab=="CUPS": _live_cup(ui,page,s)
+		else: _live_duel(ui,page)
 		return
 	if ui.aim_tab=="PROFILES":
 		_platform_profile(ui,page)
@@ -3629,16 +3676,57 @@ static func _cup_rules(ui,view:Control,data:Dictionary) -> void:
 		profile_line(ui,previous,"Чемпион",str(cup["champion"]),GREEN)
 		_cup_info(previous,"Твой приз","$%d"%int(cup.get("prize",0)))
 
-static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -> void:
+# Group by actual scheduled start, not array order: yesterday's brackets
+# may still be running, and a legacy event can occupy an additional date.
+static func _cup_cards(ui,page:Control,data:Dictionary) -> void:
 	var reg:Dictionary=data["reg"]
-	var bracket:Dictionary=data["bracket"]
+	var selected_day:=floori(float(reg["close"])/1440.0)+1
+	var groups:Dictionary={}
+	for event in data["events"]:
+		var day:=floori(float(event["close"])/1440.0)+1
+		if not groups.has(day): groups[day]=[]
+		groups[day].append(event)
+	if groups.size()>1:
+		var dates:=HFlowContainer.new()
+		dates.name="AimCupDates"
+		dates.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		dates.add_theme_constant_override("h_separation",8)
+		page.add_child(dates)
+		var days:=groups.keys()
+		days.sort()
+		days.reverse()
+		for day in days:
+			var events:Array=groups[day]
+			var pick:Dictionary=events[0]
+			for event in events:
+				if event["roster"].has("you"):
+					pick=event
+					break
+				if _cup_class_fund(event)==_cup_class_fund(reg): pick=event
+			var caption:=Calendar.date_text(int(day))
+			if int(day)==int(ui.career.get("day",1)): caption="Сегодня  ·  "+caption
+			var selected:bool=int(day)==selected_day
+			var tab:=action(dates,caption,Callable(ui,"_aim_pick_cup").bind(str(pick["id"])),false,selected,35)
+			style_tab(tab,selected)
+			tab.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+			tab.custom_minimum_size.x=ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+32.
+			tab.disabled=selected or ui.match_busy or ui.activity_busy
+			if selected: tab.add_theme_color_override("font_disabled_color",ORANGE)
 	var cards:=HFlowContainer.new()
 	cards.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	cards.add_theme_constant_override("h_separation",10)
 	cards.add_theme_constant_override("v_separation",8)
 	page.add_child(cards)
-	for event in data["events"]:
+	for event in groups[selected_day]:
 		_cup_card(ui,cards,event,str(event["id"])==str(reg["id"]),int(data["now"]))
+
+static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -> void:
+	var reg:Dictionary=data["reg"]
+	var bracket:Dictionary=data["bracket"]
+	# Cup selection is locked during play. Give the open draw, roster and
+	# rules the whole secondary view instead of a wall of disabled tiles.
+	if not (ui.activity_busy and ui.activity_name=="AIM_DUEL"):
+		_cup_cards(ui,page,data)
 	var width:=float(ui.page_scroll.size.x)
 	var wide:=width>=1240.
 	var content:Control=row(page,10) if wide else column(page)

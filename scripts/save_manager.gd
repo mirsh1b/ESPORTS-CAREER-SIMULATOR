@@ -72,7 +72,22 @@ var _frozen_prehistory: Dictionary = {}
 # Writer-owned once-per-session scan of old migration backups. No UI I/O.
 var _backup_compaction_seen: Dictionary={}
 
+# The writer publishes a short stage label only. No UI or callbacks on a
+# worker thread; a previous autosave may still own the disk on exit.
+var _write_stage_lock:=Mutex.new()
+var _write_stage:=""
 
+func _report_write(stage: String) -> void:
+	_write_stage_lock.lock()
+	_write_stage=stage
+	_write_stage_lock.unlock()
+
+func _current_write_stage() -> String:
+	if not _pending_social_snapshot.is_empty(): return "Дожидаемся предыдущей записи."
+	_write_stage_lock.lock()
+	var current:=_write_stage
+	_write_stage_lock.unlock()
+	return current
 
 func _read(path: String,progress: Callable=Callable()) -> Dictionary:
 	if not FileAccess.file_exists(path):
@@ -607,6 +622,7 @@ func _write(path: String, career: Dictionary) -> bool:
 # cache mutations or access to the live career from this function.
 func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionary = {}) -> bool:
 	_cold_compaction_result={}
+	_report_write("Проверяем предыдущее сохранение.")
 	if IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if DirAccess.make_dir_recursive_absolute(absolute.get_base_dir()) != OK:
 		return false
@@ -652,6 +668,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	# unchanged; older saves remain readable at their stored precision.
 	# Compress sealed cold pages here, not during gameplay or snapshot copying.
 	# The prepared career owns only replacement branches; the live input stays unchanged.
+	_report_write("Упаковываем архивы и записываем изменения.")
 	var prepared := ColdArchive.prepare_for_write(career)
 	var disk_career: Dictionary=DerivedData.checkpoint(prepared.get("career",career))
 	var streamed: Dictionary = {}
@@ -666,11 +683,13 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 		var allow_noop := not previous.is_empty() and not FileAccess.file_exists(temp) and not backup_digest.is_empty() and FileAccess.file_exists(backup)
 		streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute if not previous.is_empty() else "",previous,frozen_archive,allow_noop)
 		if bool(streamed.get("unchanged",false)):
+			_report_write("Сверяем сохранение и резервную копию.")
 			if not allow_noop or streamed.get("digest","")!=previous.get("digest","") or FileAccess.get_sha256(absolute)!=verified_primary_digest or FileAccess.file_exists(temp): return false
 			if FileAccess.get_sha256(backup)==backup_digest:
 				_cold_compaction_result=prepared.get("replacements",{})
 				return true
 			# A missing or damaged backup is repaired by the normal full writer.
+			_report_write("Восстанавливаем резервную копию.")
 			streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute,previous,frozen_archive)
 		expected_digest=str(streamed.get("digest",""))
 	# The old codec is always a safe fallback, including unknown legacy shapes
@@ -691,11 +710,13 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	# The writer owns a readable dictionary and Godot generated the JSON.
 	# Verify exact bytes from disk, including the compressed header and digest,
 	# without allocating a second parsed world or a second UTF-32 String.
+	_report_write("Читаем новый файл и сверяем контрольную сумму.")
 	if not Codec.verify_digest(temp,expected_digest):
 		DirAccess.remove_absolute(temp)
 		return false
 	# Preserve the last uncompressed career once so an older build or recovery
 	# utility can still access it. Rotation only touches the normal .bak.
+	if primary_exists: _report_write("Сохраняем предыдущую версию для восстановления.")
 	if primary_valid and Codec.compressed(temp) and not Codec.compressed(absolute):
 		if not _preserve_plain_checkpoint(absolute):
 			# The new checkpoint is verified. Leave it recoverable on failure.
@@ -722,6 +743,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 				return false
 	# Replace the primary directly. Deleting it first creates an unnecessary
 	# window in which neither the old primary nor a committed new one exists.
+	_report_write("Завершаем запись и обновляем индекс карьеры.")
 	if DirAccess.rename_absolute(temp, absolute) != OK:
 		# Keep the verified temp for recovery. In particular do not copy
 		# over an intact primary after a failed Windows replacement.
@@ -750,7 +772,9 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 		_stream_checkpoint_cache={}
 	_cold_compaction_result=ColdArchive.disk_replacements(absolute,streamed,prepared.get("replacements",{}))
 	_write_launcher_profile(absolute,career)
-	_compact_legacy_migration_backups(absolute)
+	# Optional recompression of unrelated migration copies can wait for a
+	# periodic autosave. The verified .bak above remains mandatory.
+	if not StreamCheckpoint.captured(career): _compact_legacy_migration_backups(absolute)
 	_publish_size_report(absolute,streamed)
 	return true
 
@@ -1023,9 +1047,9 @@ func queue_settled_save(career: Dictionary) -> bool:
 				var row: Variant=rows[i] if rows is Array else rows[keys[i]]
 				if key=="faceit_players" and row is Dictionary:
 					row=DerivedData._profile(row)
-				var prefix: String="" if i==0 else ","
-				if rows is Dictionary: prefix+=JSON.stringify(keys[i],"",true,true)+":"
-				capture.append(prefix+JSON.stringify(row,"",true,true))
+				if i>0: capture.append(",")
+				if rows is Dictionary: capture.append(JSON.stringify(keys[i],"",true,true)+":")
+				capture.append(JSON.stringify(row,"",true,true))
 				if Time.get_ticks_usec()>=deadline:
 					await tree.process_frame
 					if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career): return false
@@ -1074,6 +1098,7 @@ func _write_owned(absolute: String, handoff: Array, frozen_archive: Dictionary) 
 	return _write_disk(absolute,owned,frozen_archive)
 
 func _start_autosave(path: String, snapshot: Dictionary, cold_target: Dictionary = {}) -> bool:
+	_report_write("Начинаем запись сохранения.")
 	_autosave_path = path
 	_autosave_cold_target=cold_target
 	_slot_summary_cache.erase(path)
@@ -1124,10 +1149,16 @@ func _finish_autosave(wait: bool) -> bool:
 
 # Await the latest queued checkpoint without freezing input. Explicit slot
 # switches and transactional operations retain their synchronous semantics.
-func flush_queued_saves() -> bool:
+func flush_queued_saves(on_stage: Callable=Callable()) -> bool:
+	var last_stage:=""
 	while _autosave_thread.is_started() or not _pending_social_snapshot.is_empty():
 		_finish_autosave(false)
 		if _autosave_thread.is_started() or not _pending_social_snapshot.is_empty():
+			if on_stage.is_valid():
+				var current:=_current_write_stage()
+				if current!=last_stage:
+					last_stage=current
+					on_stage.call(current)
 			await get_tree().process_frame
 	return not has_save_failure()
 

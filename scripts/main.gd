@@ -1438,11 +1438,23 @@ func _return_to_menu() -> void:
 	exit_dialog.call("set_saving",false,true)
 	# The modal owns input while the career is frozen. A viewport-wide lock
 	# would also block the exit/recovery buttons.
-	await tree.process_frame
+	# Match OS close: capture the settled world in slices instead of cloning
+	# the entire mutable career for a live social-event save.
+	var previous_pause:=tree.paused
+	var previous_tint:=modulate
+	tree.paused=true
+	modulate.a=0.0
 	await tree.process_frame
 	var saved := false
-	if SaveManager.queue_social_save(career):
-		saved = await SaveManager.flush_queued_saves()
+	if await SaveManager.queue_settled_save(career):
+		var progress:=Callable()
+		if is_instance_valid(exit_dialog):
+			exit_dialog.call("set_writing")
+			progress=Callable(exit_dialog,"set_write_stage")
+		saved = await SaveManager.flush_queued_saves(progress)
+	# Menu shares this SceneTree. Restore on success, failure and Stay.
+	modulate=previous_tint
+	tree.paused=previous_pause
 	if saved and is_instance_valid(browser_shell):
 		browser_shell.flush_memory()
 	if _stay_after_exit_save:
@@ -6187,8 +6199,11 @@ func prepare_close() -> bool:
 	await tree.process_frame
 	var saved:=false
 	if await SaveManager.queue_settled_save(career):
-		if is_instance_valid(exit_dialog): exit_dialog.call("set_writing")
-		saved=await SaveManager.flush_queued_saves()
+		var progress:=Callable()
+		if is_instance_valid(exit_dialog):
+			exit_dialog.call("set_writing")
+			progress=Callable(exit_dialog,"set_write_stage")
+		saved=await SaveManager.flush_queued_saves(progress)
 	if not saved or _stay_after_exit_save:
 		modulate=previous_tint
 		tree.paused=previous_pause

@@ -138,8 +138,6 @@ func set_saving(emergency: bool=true,returning_to_menu: bool=false) -> void:
 	_heading.text="Возвращение в меню" if returning_to_menu else "Завершение сессии"
 	if emergency:
 		_state("ЭКСТРЕННАЯ ЗАПИСЬ","Сохраняем карьеру","Записываем прогресс и проверяем файл.",BLUE)
-	elif returning_to_menu:
-		set_writing()
 	else:
 		_state("СОХРАНЕНИЕ КАРЬЕРЫ","Готовим данные","Игровое время на паузе. Собираем последние изменения.",BLUE)
 	_started_ms=Time.get_ticks_msec()
@@ -155,7 +153,11 @@ func set_saving(emergency: bool=true,returning_to_menu: bool=false) -> void:
 
 func set_writing() -> void:
 	# Do not reset the timer, focus, pending Stay or explicit force confirmation.
-	_state("СОХРАНЕНИЕ КАРЬЕРЫ","Записываем прогресс","Проверяем файл перед завершением сессии.",BLUE)
+	_state("СОХРАНЕНИЕ КАРЬЕРЫ","Записываем прогресс","Начинаем запись сохранения.",BLUE)
+
+func set_write_stage(stage: String) -> void:
+	if _saving and not _emergency_saving and not _finalizing:
+		_status_body.text=stage
 
 func set_save_result(report: Dictionary) -> void:
 	_finalizing=true

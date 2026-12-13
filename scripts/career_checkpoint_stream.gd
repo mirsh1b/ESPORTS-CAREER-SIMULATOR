@@ -40,6 +40,21 @@ var _reused_pages := 0
 
 const CAPTURE_FIELDS:=["faceit_players","identity_knowledge_v1","match_archive"]
 
+# Only the frozen byte payload goes to a helper. No JSON, career, files,
+# hash contexts or publication state are accessed by these jobs.
+class ExitPack:
+	var raw: PackedByteArray
+	var digest: String
+	var packed := PackedByteArray()
+	var task := -1
+
+	func encode() -> void:
+		packed=raw.compress(FileAccess.COMPRESSION_ZSTD)
+
+var _packs: Array[ExitPack]=[]
+var _exit_lanes:=1
+var _lanes:=1
+
 # Only used on a settled, paused exit. Seal complete JSON frames as UTF-8
 # while capturing: retaining every row as UTF-32 until the writer joins
 # otherwise costs almost four times the payload on a mature career.
@@ -61,7 +76,7 @@ class CapturedRows:
 		var cursor:=0
 		while _valid and cursor<text.length():
 			var take:=mini(FRAME_CHARS-_count,text.length()-cursor)
-			_pending.append(text.substr(cursor,take))
+			_pending.append(text if take==text.length() else text.substr(cursor,take))
 			_count+=take
 			cursor+=take
 			if _count==FRAME_CHARS: _seal()
@@ -139,6 +154,11 @@ static func eligible(career: Dictionary) -> bool:
 func write_checkpoint(path: String, career: Dictionary, source_path: String = "", previous: Dictionary = {}, frozen_archive: Dictionary = {}, allow_noop: bool = false) -> Dictionary:
 	for key in career:
 		if not key is String: return {}
+	# Don't multiply Zstd scratch space on a machine already under pressure.
+	# Only paused exit captures use this; ordinary autosave stays serial.
+	if captured(career) and not OS.has_feature("web") and OS.get_processor_count()>2:
+		var available:=int(OS.get_memory_info().get("available",-1))
+		if available>=512*1024*1024: _exit_lanes=mini(OS.get_processor_count()-1,4)
 	# The generic JSON serializer must never see a disk locator via an
 	# unknown dictionary-key shape that bypasses the page emitter.
 	if Cold.has_disk_pages(career):
@@ -316,21 +336,38 @@ func _emit_captured(value: CapturedRows) -> void:
 	if value.frames.is_empty():
 		_ok=false
 		return
+	# Bound additional output buffers to three helpers, with one lane on
+	# this independent writer. Drain before touching another field/page.
+	if value.frames.size()>1: _lanes=_exit_lanes
 	if _parts.size()!=1 or _parts[0]!=value.prefix:
 		# The first field has no preceding comma; nested archive fields
 		# can begin partway into a frame. Re-split using the actual prefix.
 		for bytes in value.frames:
-			if not _ok: return
+			if not _ok: break
 			_append(value.text_frame(bytes))
-		return
-	var first:=_parts[0].to_utf8_buffer()
-	_parts.clear()
-	_chars=0
-	first.append_array(value.frames[0])
-	_flush_bytes(first,value.frames.size()==1)
-	for i in range(1,value.frames.size()):
-		if not _ok: return
-		_flush_bytes(value.frames[i],i==value.frames.size()-1)
+	else:
+		var first:=_parts[0].to_utf8_buffer()
+		_parts.clear()
+		_chars=0
+		first.append_array(value.frames[0])
+		_flush_bytes(first,value.frames.size()==1)
+		for i in range(1,value.frames.size()):
+			if not _ok: break
+			_flush_bytes(value.frames[i],i==value.frames.size()-1)
+	_drain_packs()
+	_lanes=1
+
+func _drain_packs() -> void:
+	# Never abandon a helper on a failed write. Serialize hashes, offsets,
+	# deferred reuse and file output in exactly the original frame order.
+	for job in _packs:
+		if job.task>=0 and WorkerThreadPool.wait_for_task_completion(job.task)!=OK:
+			_ok=false
+		if not _ok: continue
+		var stored:=job.packed.size() if not job.packed.is_empty() and job.packed.size()<job.raw.size() else 0
+		_write_frame(job.raw,job.packed if stored>0 else job.raw,stored,job.digest)
+		_encoded_frames+=1
+	_packs.clear()
 
 func _append(value: String) -> void:
 	var cursor := 0
@@ -353,7 +390,8 @@ func _flush(end_of_field: bool=false) -> void:
 	_flush_bytes(raw,end_of_field)
 
 # The two producers use identical code-point boundaries; hashing, verified
-# frame reuse, compression and atomic publication all stay on the one writer.
+# frame reuse and publication stay ordered on one writer. Only fresh byte
+# compression can fan out, never a file operation or a read of live data.
 func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
 	if raw.is_empty() or raw.size()>Codec.CHUNK_BYTES:
 		_ok=false
@@ -384,6 +422,19 @@ func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
 		_frame_index+=1
 		return
 	if not _ok: return
+	if _lanes>1 and not _edge:
+		var job:=ExitPack.new()
+		job.raw=raw
+		job.digest=digest
+		_packs.append(job)
+		if _packs.size()<_lanes and raw.size()>=65536:
+			job.task=WorkerThreadPool.add_task(job.encode,true,"Checkpoint Zstd")
+		# Use the writer for the last lane, tiny tails or a refused task.
+		if job.task<0:
+			job.encode()
+			_drain_packs()
+		_frame_index+=1
+		return
 	var packed := raw.compress(FileAccess.COMPRESSION_ZSTD) if not _edge else PackedByteArray()
 	var stored := packed.size() if not packed.is_empty() and packed.size()<raw.size() else 0
 	_write_frame(raw,packed if stored>0 else raw,stored,digest,-1,_edge)
@@ -392,6 +443,10 @@ func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
 
 func _reuse(frame: Dictionary, known_raw: PackedByteArray = PackedByteArray(), known_digest: String = "") -> bool:
 	if _source==null: return false
+	# A reused frame must not overtake any newly compressed predecessor.
+	if not _packs.is_empty():
+		_drain_packs()
+		if not _ok: return false
 	var offset := int(frame.get("offset",-1))
 	if offset<Codec.HEADER_BYTES or offset>_source.get_length()-8: return false
 	_source.seek(offset)

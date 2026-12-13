@@ -2047,6 +2047,10 @@ class CupTreeCanvas extends Control:
 	func match_center(stage:int,index:int) -> Vector2:
 		var factor := float(1<<stage)
 		return Vector2(column_x(stage)+card_width()*.5,HEAD+(float(index)+0.5)*PITCH*factor)
+	func seat_y(stage:int,index:int,side:int) -> float:
+		var seat:=get_node_or_null("AimMatch_%d_%d/Card/Players/Seat%d"%[stage,index,side]) as Control
+		if not is_instance_valid(seat) or seat.size.y<=0.: return match_center(stage,index).y
+		return roundf(seat.get_global_rect().get_center().y-global_position.y)
 	func _draw() -> void:
 		if stages.is_empty(): return
 		var width:=card_width()
@@ -2067,12 +2071,15 @@ class CupTreeCanvas extends Control:
 				var tint := Color("#3b516c") if winner.is_empty() else (Color("#ff993d") if winner=="you" else (Color("#7f9e97") if bye else ink))
 				# Stop at each next-round input separately, rather than drawing
 				# the two paths over one shared vertical segment.
-				dst.y+=-18.0 if i%2==0 else 18.0
+				dst.y=seat_y(stage+1,i>>1,i%2)
+				if not winner.is_empty():
+					src.y=seat_y(stage,i,0 if winner==str(match_row.get("a","")) else 1)
 				var points := PackedVector2Array([src,Vector2(middle,src.y),Vector2(middle,dst.y),dst])
 				if not winner.is_empty(): draw_polyline(points,Color(tint,0.12),6.0,true)
 				draw_polyline(points,tint,2.2 if not winner.is_empty() else 1.2,true)
 				draw_circle(src,2.5,tint,true,-1.0,true)
-				draw_circle(dst,2.5,tint,true,-1.0,true)
+				var tip:=dst-Vector2(1,0)
+				draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(-6,-4),tip+Vector2(-6,4)]),tint)
 
 # Read-only navigation overview of the real canvas. No polling and no
 # per-frame redraw: only data changes, resizing or scrollbar movement.
@@ -2175,16 +2182,34 @@ static func _cup_participant_profile(ui,id:String) -> Dictionary:
 	if id.is_empty(): return {}
 	return ui.career if id=="you" else World.profile(ui.career,id)
 
-# FACEIT Elo/level and AIM Elo are independent ratings. For NPCs without a
-# linked FACEIT account, the public career Elo is still valid profile data.
-static func _cup_faceit_elo(ui,id:String) -> int:
-	if id.is_empty(): return -1
-	var profile := _cup_participant_profile(ui,id)
-	if profile.is_empty(): return -1
-	if id=="you":
-		var account_elo := int(FaceitAccounts.value(ui.career,"main","elo",profile.get("elo",650)))
-		return account_elo if account_elo>=100 else int(profile.get("elo",650))
-	return int(profile.get("elo",-1))
+# Cup results archive scores and entry fees, not historical FACEIT ratings.
+# Never pass an absent account or a fabricated starting Elo to the rank helper.
+static func _cup_faceit_badge(ui,parent:Control,id:String) -> HBoxContainer:
+	var elo:=_primary_faceit_elo(ui.career,id)
+	var group:=row(parent,6)
+	group.name="AimCupPlayerFaceitLevel"
+	group.size_flags_horizontal=Control.SIZE_SHRINK_END
+	group.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	group.alignment=BoxContainer.ALIGNMENT_CENTER
+	group.custom_minimum_size.x=111
+	var tip:="FACEIT · нет данных об уровне"
+	if elo>=100:
+		var profile:=_cup_participant_profile(ui,id)
+		var archived:=profile.has("retired_day") or bool(profile.get("retired",false))
+		var badge:=FaceitBadge.make(elo,ui.ui_language=="ru",40.0)
+		tip=("FACEIT · последний известный рейтинг" if archived else "FACEIT · текущий рейтинг")+"\n"+badge.tooltip_text
+		badge.tooltip_text=tip
+		group.add_child(badge)
+	var rank:=column(group,0)
+	rank.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	rank.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	rank.add_child(fixed_label("FACEIT",13,MUTED,65))
+	var points:=fixed_label("%d ELO"%elo if elo>=100 else "—",15,WHITE if elo>=100 else MUTED,65)
+	points.name="AimCupPlayerFaceitElo"
+	rank.add_child(points)
+	group.tooltip_text=tip
+	group.mouse_filter=Control.MOUSE_FILTER_PASS
+	return group
 
 static func _cup_aim_record(career:Dictionary,id:String) -> Dictionary:
 	var hub: Dictionary=career.get("aim_hub",{})
@@ -2215,7 +2240,7 @@ static func _cup_player_signature(ui,id:String) -> Array:
 	if id.is_empty(): return [id]
 	var state:Dictionary=ui.career.get("aim_hub",{})
 	var record:Dictionary=state if id=="you" else state.get("npc_stats",{}).get(id,{})
-	return [id,_cup_faceit_elo(ui,id),_cup_aim_rating(ui,id),int(record.get("played",0)),int(record.get("wins",0))]
+	return [id,_primary_faceit_elo(ui.career,id),_cup_aim_rating(ui,id),int(record.get("played",0)),int(record.get("wins",0))]
 
 static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxContainer:
 	# A number denotes roster order, never a promised seed or opponent.
@@ -2231,22 +2256,14 @@ static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxConta
 	identity.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var nick:=profile_link(ui,identity,id,name_for(ui,id),17,ORANGE if own else WHITE)
 	nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	var faceit:=_cup_faceit_elo(ui,id)
 	var aim:=_cup_aim_rating(ui,id)
 	var ratings:=row(identity,7)
 	var aim_text:=label("AIM Elo  "+(str(aim) if aim>=0 else "—"),14,MUTED)
 	aim_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	aim_text.name="AimCupAimElo"
 	ratings.add_child(aim_text)
-	var account:=row(main,6)
-	account.size_flags_horizontal=Control.SIZE_SHRINK_END
-	account.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	if faceit>=100: account.add_child(FaceitBadge.make(faceit,ui.ui_language=="ru",28.0))
-	var level:=column(account,2)
-	var level_text:=fixed_label("Ур. %d"%FaceitBadge.level(faceit) if faceit>=100 else "Ур. —",14,WHITE,92)
-	level_text.name="AimCupFaceitLevel"
-	level.add_child(level_text)
-	level.add_child(fixed_label("FACEIT  %d"%faceit if faceit>=100 else "FACEIT  —",13,MUTED))
+	var account:=_cup_faceit_badge(ui,main,id)
+	account.name="AimCupFaceitLevel"
 	var stats:=column(main,5)
 	stats.size_flags_horizontal=Control.SIZE_SHRINK_END
 	stats.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -2269,9 +2286,9 @@ static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxConta
 	bar.tooltip_text=wr.tooltip_text
 	return card
 
-static func _cup_bracket_player(ui,parent:Control,id:String,score:String,won:bool,empty_caption:String) -> void:
+static func _cup_bracket_player(ui,parent:Control,id:String,score:String,won:bool,empty_caption:String) -> HBoxContainer:
 	var own:=id=="you"
-	var strip:=row(parent,9)
+	var strip:=row(parent,7)
 	strip.custom_minimum_size.y=41
 	strip.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	if id.is_empty():
@@ -2289,24 +2306,20 @@ static func _cup_bracket_player(ui,parent:Control,id:String,score:String,won:boo
 		var record:=_cup_aim_record(ui.career,id)
 		var aim:=_cup_aim_rating(ui,id)
 		var percent:="—" if int(record["played"])==0 else "%.1f%%"%float(record["winrate"])
-		var stats:=label("AIM %s  ·  %s"%[str(aim) if aim>=0 else "—",percent],14,MUTED)
+		var prefix:="AIM Elo" if score.is_empty() else "AIM"
+		var stats:=label("%s %s · %s"%[prefix,str(aim) if aim>=0 else "—",percent],14,MUTED)
 		stats.name="AimCupPlayerAimWinrate"
-		stats.tooltip_text="AIM Elo · доля побед\n%d побед, %d поражений"%[record["wins"],record["losses"]]
+		stats.tooltip_text="AIM Elo: %s · победы: %s\n%d побед, %d поражений"%[str(aim) if aim>=0 else "—",percent,record["wins"],record["losses"]]
 		stats.mouse_filter=Control.MOUSE_FILTER_PASS
 		identity.add_child(stats)
-		var faceit:=_cup_faceit_elo(ui,id)
-		var badge:=column(strip,1)
-		badge.size_flags_horizontal=Control.SIZE_SHRINK_END
-		badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		var level:=fixed_label("Ур. %d"%FaceitBadge.level(faceit) if faceit>=100 else "Ур. —",15,MUTED,92)
-		level.name="AimCupPlayerFaceitLevel"
-		badge.add_child(level)
-		var points:=fixed_label("FACEIT %d"%faceit if faceit>=100 else "FACEIT —",14,MUTED,92)
-		points.name="AimCupPlayerFaceitElo"
-		badge.add_child(points)
-	var result:=fixed_label(score,21,GREEN if won else (MUTED if score=="—" else WHITE),31)
-	result.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	strip.add_child(result)
+		_cup_faceit_badge(ui,strip,id)
+	if not score.is_empty():
+		var result:=fixed_label(score,20,GREEN if won else (MUTED if score=="—" else WHITE),32)
+		result.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		if score!="—":
+			result.add_theme_stylebox_override("normal",_cup_skin(Color(GREEN,.12) if won else Color(BG,.42),2,3,6))
+		strip.add_child(result)
+	return strip
 
 static func _pair_signature(pair: Dictionary,cup: Dictionary) -> Array:
 	var scores: Array=[]
@@ -2625,7 +2638,10 @@ static func _sync_bracket(ui,bracket:Control,cup:Dictionary,stages:Array,selecti
 		signature.append_array(_cup_player_signature(ui,str(pair.get("b",""))))
 		var showcase:=selection==stages.size() and int(pair.get("best_of",1))==3
 		if showcase and stages.size()>1:
-			for feeder in stages[stages.size()-2]: signature.append(_pair_signature(feeder,cup))
+			for feeder in stages[stages.size()-2]:
+				signature.append(_pair_signature(feeder,cup))
+				for side in ["a","b"]:
+					signature.append(_cup_player_signature(ui,str(feeder.get(side,""))))
 		if fingerprints.get(key,[])==signature: continue
 		var was_present := fingerprints.has(key)
 		for child in slot.get_children():
@@ -2715,10 +2731,8 @@ static func _cup_final_showcase(ui,parent:Control,pair:Dictionary,cup:Dictionary
 			var aim:=fixed_label("AIM Elo  %s  ·  %s"%[str(elo) if elo>=0 else "—",winrate],15,MUTED)
 			aim.name="AimCupPlayerAimWinrate"
 			player.add_child(aim)
-			var level:=_cup_faceit_elo(ui,id)
-			var faceit:=fixed_label("FACEIT  %d  ·  Ур. %d"%[level,FaceitBadge.level(level)] if level>=100 else "FACEIT  —",15,MUTED)
-			faceit.name="AimCupPlayerFaceitLevel"
-			player.add_child(faceit)
+			var rank:=_cup_faceit_badge(ui,player,id)
+			rank.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 			if won: player.add_child(fixed_label("Чемпион",17,GOLD))
 		if i==0:
 			var series:=column(sides,6)
@@ -2761,11 +2775,15 @@ static func _bracket_pair(ui,parent:Control,pair:Dictionary,cup:Dictionary,brack
 	var index:=int(pair.get("match_index",0))
 	var current:=stage==int(cup.get("stage",-2)) and str(cup.get("status",""))=="ACTIVE"
 	var playing:=current and mine and bool(cup.get("display_live",false)) and not finished
-	var c:=_cup_section(parent,Color("#33261f") if mine else ALT,10,5)
+	var waiting:=not finished and not current
+	var c:=_cup_section(parent,ACTIVE if mine else (PANEL.lerp(ALT,.38) if waiting else ALT),10,5)
 	var frame:=c.get_parent() as Control
+	frame.name="Card"
+	c.name="Players"
 	frame.custom_minimum_size=Vector2(CupTreeCanvas.CARD_W,CupTreeCanvas.CARD_H)
 	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	if mine: frame.add_theme_stylebox_override("panel",_cup_skin(Color("#33261f"),10,10,10,ORANGE))
+	if mine: frame.add_theme_stylebox_override("panel",_cup_skin(ACTIVE,10,10,10,ORANGE))
+	elif waiting: frame.add_theme_stylebox_override("panel",_cup_skin(PANEL.lerp(ALT,.38),10,10,10,LINE))
 	var head:=row(c,4)
 	var caption:="Матч %02d   ·   BO%d"%[index+1,best_of]
 	if is_instance_valid(bracket):
@@ -2783,28 +2801,43 @@ static func _bracket_pair(ui,parent:Control,pair:Dictionary,cup:Dictionary,brack
 	else:
 		head.add_child(fixed_label(caption,14,MUTED))
 	var status:="Ожидание"
-	if playing: status="В игре"
+	var tint:=MUTED
+	if playing:
+		status="В игре"
+		tint=GREEN
 	elif bye: status="Без игры"
 	elif _cup_waits_for_bye(pair): status="Нет пары"
-	elif forfeit: status="Неявка"
-	elif finished: status="Сыгран"
-	elif current and mine: status="Твой матч"
-	elif current: status="Предстоит"
-	if best_of==3 and not forfeit and not bye and not pair.get("maps",[]).is_empty():
+	elif forfeit:
+		status="Неявка"
+		tint=RED
+	elif finished:
+		status="Сыгран"
+		tint=GREEN
+	elif current:
+		status="Твой матч" if mine else "Готов"
+		tint=ORANGE if mine else SKY
+	var tag:=fixed_label(status,14,tint)
+	tag.name="AimCupMatchState"
+	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	if tint!=MUTED:
+		tag.add_theme_stylebox_override("normal",_cup_skin(Color(tint,.11),8,2,6))
+	head.add_child(tag)
+	if best_of==3 and not pair.get("maps",[]).is_empty():
 		var map_scores:=PackedStringArray()
 		for result in pair["maps"]:
 			map_scores.append("%d:%d"%[result["our_score"],result["enemy_score"]])
-		status="  /  ".join(map_scores)
-	var tag:=fixed_label(status,15,ORANGE if current and mine and not finished else (GREEN if finished and not bye and not forfeit else MUTED))
-	tag.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	head.add_child(tag)
+		tag.mouse_filter=Control.MOUSE_FILTER_PASS
+		tag.tooltip_text="Счёт по картам: "+"  /  ".join(map_scores)
 	var scores:=_cup_score_parts(pair)
 	for i in 2:
 		var id:=str(pair.get("a" if i==0 else "b",""))
 		var won:=not id.is_empty() and id==str(pair.get("winner",""))
 		# A later round with two undecided feeders is not a double bye.
 		var empty:="Без соперника" if bye or stage==0 else "Победитель матча %02d"%(index*2+i+1)
-		_cup_bracket_player(ui,c,id,scores[i],won,empty)
+		var seat:=_cup_bracket_player(ui,c,id,scores[i],won,empty)
+		seat.name="Seat%d"%i
+		var canvas:=parent.get_parent() as CupTreeCanvas
+		if is_instance_valid(canvas): seat.resized.connect(canvas.queue_redraw)
 		if i==0: _cup_rule(c)
 
 static func _refresh_bracket_totals(ui,bracket:Control,stages:Array) -> void:
@@ -2851,6 +2884,8 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 	var round_history: Array=[match_row.get("rounds",[])]
 	for map_result in match_row.get("maps",[]): round_history.append(map_result.get("rounds",[]))
 	var signature := [key,_pair_signature(match_row,cup),round_history]
+	for side in ["a","b"]:
+		signature.append(_cup_player_signature(ui,str(match_row.get(side,""))))
 	if inspector.get_meta("revision",[])==signature:
 		inspector.show()
 		return
@@ -2884,10 +2919,20 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 		var points:=fixed_label(score[side],25,GREEN if winner else WHITE,38)
 		points.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		if not id.is_empty():
-			var person:=profile_link(ui,team,id,name_for(ui,id),18,colors[side])
+			team.alignment=BoxContainer.ALIGNMENT_END if side==0 else BoxContainer.ALIGNMENT_BEGIN
+			var identity:=column(team,1)
+			identity.custom_minimum_size.x=180
+			identity.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+			identity.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+			var person:=profile_link(ui,identity,id,name_for(ui,id),18,colors[side])
 			person.alignment=HORIZONTAL_ALIGNMENT_RIGHT if side==0 else HORIZONTAL_ALIGNMENT_LEFT
-			person.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+			var aim:=_cup_aim_rating(ui,id)
+			var points_aim:=label("AIM Elo  "+(str(aim) if aim>=0 else "—"),14,MUTED)
+			points_aim.horizontal_alignment=person.alignment
+			identity.add_child(points_aim)
+			var rank:=_cup_faceit_badge(ui,team,id)
 			avatar(team,ui,id,36)
+			if side==0: team.move_child(rank,0)
 		else:
 			var wait:=label("Без соперника" if bye or waiting_bye else "Соперник не определён",16,MUTED)
 			wait.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -2899,7 +2944,8 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 			versus.add_child(fixed_label(":",20,MUTED))
 		else:
 			team.move_child(points,0)
-			if not id.is_empty(): team.move_child(team.get_child(2),1)
+			if not id.is_empty():
+				team.move_child(team.get_child(-1),1)
 	if bye:
 		details.add_child(label("Проход без соперника. Карта не игралась.",15,MUTED,true))
 	elif waiting_bye:
@@ -3037,14 +3083,16 @@ static func _cup_view_data(ui) -> Dictionary:
 	return {"state":s,"events":events,"reg":reg,"cup":cup,"active":active,"bracket":bracket,"preview":preview,
 		"reason":reason,"blocked":blocked,"play_reason":play_reason,"walkover":walkover,"now":now}
 
-static func _cup_view_revision(data: Dictionary) -> Array:
-	var revision: Array=[]
+static func _cup_view_revision(ui,data:Dictionary) -> Array:
+	var own_faceit:=_primary_faceit_elo(ui.career,"you")
+	var revision: Array=[own_faceit]
 	for event in data["events"]:
 		revision.append([str(event["id"]),str(event["status"]),event["roster"].duplicate(),Aim.prize_pool(event)])
 	for raw_id in data["reg"].get("roster",[]):
 		var id := str(raw_id)
 		var participant: Dictionary=data["state"] if id=="you" else data["state"].get("npc_stats",{}).get(id,{})
-		revision.append([id,int(participant.get("played",0)),int(participant.get("wins",0)),int(data["state"].get("npc_delta",{}).get(id,0))])
+		var faceit:=own_faceit if id=="you" else _primary_faceit_elo(ui.career,id)
+		revision.append([id,faceit,int(participant.get("played",0)),int(participant.get("wins",0)),int(data["state"].get("npc_delta",{}).get(id,0))])
 	var bracket: Dictionary=data["bracket"]
 	# Only read the settled records. Building the entire projected tree on
 	# every minute tick used to duplicate work even when nothing had changed.
@@ -3095,7 +3143,7 @@ static func _refresh_cup_host(ui,host:Control) -> void:
 			host.set_meta("cup_revision",["empty"])
 			_cup_section(host).add_child(label("На сегодня кубков нет.",18,MUTED))
 		return
-	var revision := _cup_view_revision(data)
+	var revision := _cup_view_revision(ui,data)
 	if host.get_meta("cup_revision",[])!=revision:
 		var old: Control=host.find_child("AimCupBracket",true,false) as Control
 		if is_instance_valid(old) and not old.has_meta("cup_picker"): old=null
@@ -3238,16 +3286,11 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 			var own_score:Array=wins if series["a"]=="you" else [wins[1],wins[0]]
 			_cup_info(parent,"Счёт серии","%d : %d"%own_score)
 			if not walkover: _cup_info(parent,"Карта","%d / 3"%(series["maps"].size()+1))
-	var players:=_cup_section(parent,ALT,11,8)
-	for id in ["you",opponent]:
-		if str(id).is_empty():
-			players.add_child(label("Без соперника",15,MUTED))
-			continue
-		var identity:=row(players,10)
-		avatar(identity,ui,id,33)
-		profile_link(ui,identity,id,name_for(ui,id),17,ORANGE if id=="you" else WHITE)
-		var rating:=_cup_aim_rating(ui,id)
-		if rating>=0: identity.add_child(fixed_label("%d AIM Elo"%rating,15,MUTED))
+	var players:=_cup_section(parent,ALT,11,6)
+	players.name="AimCupCurrentMatch"
+	_cup_bracket_player(ui,players,"you","",false,"")
+	_cup_rule(players)
+	_cup_bracket_player(ui,players,opponent,"",false,"Без соперника")
 	if not walkover:
 		var deadline:=Aim.deadline_stamp(cup)
 		_cup_info(parent,"Сыграть до",_cup_stamp(deadline))
@@ -3291,7 +3334,6 @@ static func _cup_awards(parent:Control,reg:Dictionary) -> void:
 
 static func _cup_my_form(ui,parent:Control) -> void:
 	var own:=_cup_section(parent,PANEL,18,10)
-	var faceit:=_cup_faceit_elo(ui,"you")
 	var aim:=_cup_aim_rating(ui,"you")
 	var record:=_cup_aim_record(ui.career,"you")
 	var played:=int(record["played"])
@@ -3301,14 +3343,7 @@ static func _cup_my_form(ui,parent:Control) -> void:
 	var player:=column(hero,2)
 	profile_link(ui,player,"you",name_for(ui,"you"),18,WHITE)
 	player.add_child(label("AIM Elo  "+(str(aim) if aim>=0 else "—"),15,ORANGE))
-	if faceit>=100:
-		var badge:=FaceitBadge.make(faceit,ui.ui_language=="ru",32.0)
-		badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		hero.add_child(badge)
-		var rank:=column(hero,0)
-		rank.size_flags_horizontal=Control.SIZE_SHRINK_END
-		rank.add_child(fixed_label("Ур. %d"%FaceitBadge.level(faceit),15,WHITE))
-		rank.add_child(fixed_label("FACEIT  %d"%faceit,14,MUTED))
+	_cup_faceit_badge(ui,hero,"you")
 	var summary:="Нет дуэлей" if played==0 else "%.1f%%   ·   %d В / %d П"%[record["winrate"],wins,record["losses"]]
 	_cup_info(own,"Победы в AIM",summary,GREEN if played>0 else MUTED)
 	_cup_bar(own,wins,played,GREEN,5)

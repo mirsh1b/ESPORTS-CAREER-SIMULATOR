@@ -267,11 +267,17 @@ static func _remember_scroll(ui,scroll: ScrollContainer) -> void:
 	scroll.get_v_scroll_bar().value_changed.connect(func(y: float):
 		if scroll.is_inside_tree(): ui.set_meta(key,[route,int(y)]))
 
+# Public category artwork keeps the original 32 px default. The sender
+# rows share the same cached glyphs at their smaller display resolution.
+static func letter_icon(category: String,pixels: int=32) -> Texture2D:
+	var key:=category if Art.GLYPHS.has(category) else "message"
+	return Art.icon(key,letter_tint(key),pixels)
+
 static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int) -> void:
 	var category := letter_category(message)
 	var tag := str(message.get("tag",""))
 	var tint := letter_tint(category)
-	var icon := Art.icon(category,tint,28)
+	var icon := letter_icon(category,28)
 	var pad := roundi(pixels*0.21)
 	var real_club: bool=(category=="contract" or message.get("subject","") in ["EXPIRY_REMINDER","CUP_LINEUP","TRIAL_CALENDAR","SALARY"]) and not ClubArt.ClubMarks.resolve(tag).is_empty()
 	if real_club:

@@ -1,0 +1,158 @@
+extends RefCounted
+
+# Views in the LINK site only. FACEIT social and party search also use
+# LinkSections, so the shared primitives there deliberately stay untouched.
+const Icons = preload("res://scripts/link_visuals.gd")
+const BG := Color("#121118")
+const SURFACE := Color("#1c1b27")
+const WELL := Color("#17161f")
+const LIFT := Color("#262433")
+const LINE := Color("#383644")
+const ACCENT := Color("#c1abff")
+const MINT := Color("#7de1ba")
+const TEXT := Color("#f4f1fb")
+const DIM := Color("#b0aabe")
+
+static func box(fill: Color, stroke: Color=LINE, x: int=12, y: int=8, radius: int=10) -> StyleBoxFlat:
+	var skin:=Icons.flat(fill,stroke)
+	skin.set_corner_radius_all(radius)
+	skin.content_margin_left=x
+	skin.content_margin_right=x
+	skin.content_margin_top=y
+	skin.content_margin_bottom=y
+	return skin
+
+static func h(parent: Control, gap: int=10) -> HBoxContainer:
+	var row:=HBoxContainer.new()
+	row.add_theme_constant_override("separation",gap)
+	parent.add_child(row)
+	return row
+
+static func v(parent: Control, gap: int=6) -> VBoxContainer:
+	var stack:=VBoxContainer.new()
+	stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override("separation",gap)
+	parent.add_child(stack)
+	return stack
+
+static func card(parent: Control, ratio: float=1.0, bg: Color=SURFACE, padding: int=16) -> VBoxContainer:
+	var surface:=PanelContainer.new()
+	surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	surface.size_flags_stretch_ratio=ratio
+	surface.add_theme_stylebox_override("panel",box(bg,LINE,padding,padding,13))
+	parent.add_child(surface)
+	return v(surface,12)
+
+static func line(parent: Control, value: String, px: int=15, color: Color=DIM, grow: bool=true) -> Label:
+	var label:=Icons.contact_label(value,px,color)
+	if grow:
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	else:
+		label.clip_text=false
+		label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	parent.add_child(label)
+	return label
+
+static func glyph(parent: Control, symbol: String, px: int=24, color: Color=ACCENT) -> TextureRect:
+	var img:=TextureRect.new()
+	img.texture=Icons.icon(symbol)
+	img.modulate=color
+	img.custom_minimum_size=Vector2(px,px)
+	img.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	img.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	img.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	parent.add_child(img)
+	return img
+
+static func search(parent: Control, key: String, hint: String) -> LineEdit:
+	var field:=LineEdit.new()
+	field.name=key
+	field.placeholder_text=hint
+	field.custom_minimum_size.y=42
+	field.clear_button_enabled=true
+	field.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	field.add_theme_font_size_override("font_size",16)
+	field.add_theme_stylebox_override("normal",box(BG,LINE))
+	field.add_theme_stylebox_override("focus",box(BG,ACCENT))
+	field.add_theme_color_override("font_placeholder_color",DIM)
+	parent.add_child(field)
+	return field
+
+static func action(b: Button, primary: bool=false, icon_key: String="", width: int=0, flat: bool=false) -> Button:
+	b.custom_minimum_size=Vector2(width,40)
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	b.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	b.add_theme_font_size_override("font_size",16)
+	b.add_theme_stylebox_override("normal",box(ACCENT,ACCENT) if primary else box(Color.TRANSPARENT,Color.TRANSPARENT) if flat else box(LIFT,LINE))
+	b.add_theme_stylebox_override("hover",box(Color("#d1c1ff"),Color("#e2d7ff")) if primary else box(Color("#39304f"),Color("#8572ac")))
+	b.add_theme_stylebox_override("pressed",box(Color("#ad90f5"),ACCENT) if primary else box(Color("#413661"),ACCENT))
+	b.add_theme_stylebox_override("disabled",box(Color("#282433"),LINE))
+	b.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,Color("#d4c2ff")))
+	var tint:=Color("#211833") if primary else TEXT
+	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(key,tint)
+	b.add_theme_color_override("font_disabled_color",Color("#92899f"))
+	if not icon_key.is_empty():
+		Icons.decorate(b,icon_key,tint if primary else ACCENT,19)
+		if primary:
+			b.add_theme_color_override("icon_hover_color",tint)
+			b.add_theme_color_override("icon_pressed_color",tint)
+	return b
+
+# A filter only changes visible controls. No page rebuild or message-read
+# watermark is triggered by checking another segment.
+static func tabs(parent: Control, prefix: String, choices: Array, current: String, change: Callable, small: bool=false) -> HBoxContainer:
+	var row:=h(parent,4)
+	row.name=prefix+"Tabs"
+	var group:=ButtonGroup.new()
+	for choice in choices:
+		var key:=str(choice[0])
+		var b:=Button.new()
+		b.name=prefix+key
+		b.text=str(choice[1])
+		b.button_group=group
+		b.toggle_mode=true
+		b.button_pressed=key==current
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		b.custom_minimum_size.y=34 if small else 43
+		b.add_theme_font_size_override("font_size",14 if small else 17)
+		b.add_theme_stylebox_override("normal",box(WELL,Color.TRANSPARENT,4,4,8))
+		b.add_theme_stylebox_override("hover",box(LIFT,LINE,4,4,8))
+		var active:=box(Color("#3a304f"),Color("#5e4d7b"),4,4,8)
+		b.add_theme_stylebox_override("pressed",active)
+		b.add_theme_stylebox_override("hover_pressed",active)
+		b.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,ACCENT,4,4,8))
+		b.add_theme_color_override("font_color",DIM)
+		b.add_theme_color_override("font_pressed_color",TEXT)
+		b.add_theme_color_override("font_focus_color",TEXT)
+		b.pressed.connect(change.bind(key))
+		row.add_child(b)
+	return row
+
+# Keep the original read observer and its jump actions. Filtering hides
+# message controls, so only rows the player really saw can become read.
+static func chat_tools(observer, search_field: LineEdit) -> void:
+	var nav: HBoxContainer=observer.jump_button.get_parent()
+	if search_field.get_parent()!=nav: search_field.reparent(nav)
+	nav.move_child(search_field,0)
+	action(observer.jump_button,false,"",225,true)
+	observer.jump_button.size_flags_horizontal=Control.SIZE_SHRINK_END
+	action(observer.latest_button,false,"",144,true)
+	search_field.text_changed.connect(func(_value: String): observer._update_navigation())
+
+# LINK messages store absolute in-career minutes. A missing stamp in an older
+# history is not proof of midnight on day one. Zero, however, is a valid stamp.
+static func sent_at(absolute_minute: Variant) -> String:
+	if not (absolute_minute is int or absolute_minute is float): return ""
+	if not is_finite(float(absolute_minute)) or float(absolute_minute)<0 or float(absolute_minute)!=floorf(float(absolute_minute)): return ""
+	var minute:=int(absolute_minute)
+	return "День %d  ·  %02d:%02d"%[floori(float(minute)/1440.0)+1,floori(float(posmod(minute,1440))/60.0),posmod(minute,60)]
+
+static func portrait(c: Dictionary, person: String, extent: int) -> Control:
+	var art=preload("res://scripts/visual_assets.gd")
+	if person!="you": return Icons.avatar(art.avatar(person),extent)
+	var style: Variant=c.get("link_channels",{}).get("profile_style",{})
+	var index:=clampi(int(style.get("avatar",-1)),-1,29) if style is Dictionary else -1
+	return Icons.avatar(art.avatar("link_player",index),extent)

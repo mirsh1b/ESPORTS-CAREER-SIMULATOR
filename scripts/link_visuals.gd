@@ -2,6 +2,11 @@ extends RefCounted
 
 # Local, cached vector artwork. No new dependencies or network assets.
 const PATHS := {
+	"GUIDE": '<path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>',
+	"AWARDS": '<path d="M7 3h10v6a5 5 0 0 1-10 0V3ZM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5M12 14v6m-5 1h10"/>',
+	"EVENTS": '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 11h18m-14 5h4"/>',
+	"BOOKMARK": '<path d="M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z"/>',
+	"BACK": '<path d="M4 12h16M4 12l7 7M4 12l7-7"/>',
 	"LINK": '<path d="M10 13.5l4-4M7.5 15.5l-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0M16.5 8.5l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" transform="translate(0 1)"/>',
 	"MESSAGES": '<path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7 10h10M7 14h6"/>',
 	"GROUPS": '<circle cx="8" cy="7" r="3"/><circle cx="17" cy="8" r="3"/><path d="M2 21v-3a6 6 0 0 1 12 0v3M16 14a5 5 0 0 1 6 4v3"/>',
@@ -105,17 +110,20 @@ static func contact_label(value: String, size: int, color: Color) -> Label:
 	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return label
 
-static func contact_card(parent: Control, texture: Texture2D, title: String, preview: String, detail: String, status: Color, selected: bool) -> Button:
+static func contact_card(parent: Control, texture: Texture2D, title: String, preview: String, detail: String, status: Color, selected: bool, compact: bool=false) -> Button:
 	var button := Button.new()
-	button.custom_minimum_size=Vector2(0,84)
+	button.custom_minimum_size=Vector2(0,74 if compact else 84)
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	contact_style(button,selected)
+	if compact:
+		button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+		button.add_theme_stylebox_override("normal",flat(Color("#3a304f"),Color("#8266ae")) if selected else flat(Color.TRANSPARENT,Color.TRANSPARENT))
 	parent.add_child(button)
 	var margin := MarginContainer.new()
 	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	button.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+side,8)
+	for side in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+side,5 if compact and side in ["top","bottom"] else 8)
 	var row := HBoxContainer.new()
 	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation",10)
@@ -124,14 +132,18 @@ static func contact_card(parent: Control, texture: Texture2D, title: String, pre
 	var text := VBoxContainer.new()
 	text.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	text.add_theme_constant_override("separation",2)
+	text.add_theme_constant_override("separation",1 if compact else 2)
 	row.add_child(text)
-	var nickname:=contact_label(title,16,Color("#f0eef9"))
+	var nickname:=contact_label(title,17 if compact else 16,Color("#f0eef9"))
 	nickname.name="ContactNickname"
 	text.add_child(nickname)
-	text.add_child(contact_label(preview,13,Color("#aeb7ca")))
-	text.add_child(contact_label(detail,11,status))
+	var blurb:=contact_label(preview,15 if compact else 13,Color("#aeb7ca"))
+	if compact: blurb.name="ContactPreview"
+	text.add_child(blurb)
+	var current:=contact_label(detail,14 if compact else 11,status)
+	current.name="ContactStatus"
+	text.add_child(current)
 	# Button children do not contribute to its intrinsic minimum size.
 	# Account for actual font metrics and margins, including UI scaling.
-	button.custom_minimum_size.y=maxf(84.0,margin.get_combined_minimum_size().y)
+	button.custom_minimum_size.y=maxf(button.custom_minimum_size.y,margin.get_combined_minimum_size().y)
 	return button

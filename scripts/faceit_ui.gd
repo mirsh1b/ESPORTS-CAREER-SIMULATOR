@@ -599,65 +599,59 @@ static func _link_panel(parent: Control, bg: Color, ratio: float = 1.0) -> VBoxC
 	frame.add_child(body)
 	return body
 
-static func _link_nav_item(ui, nav: VBoxContainer, title: String, key: String, node_name: String, tint: Color) -> void:
-	var button := _link_button(ui,title.substr(title.find("  ")+2) if title.contains("  ") else title,Callable(ui,"_set_social_tab").bind(key),ui.social_tab==key,tint)
-	LinkVisuals.decorate(button,key,tint if ui.social_tab==key else Color("#a7afc3"))
-	button.name = node_name
-	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.custom_minimum_size = Vector2(0,29)
-	button.add_theme_font_size_override("font_size",14)
-	var selected: bool=ui.social_tab==key
-	var nav_style := _link_style(tint.darkened(0.72) if selected else Color(0,0,0,0),tint.darkened(0.45) if selected else Color(0,0,0,0))
-	nav_style.content_margin_top=4
-	nav_style.content_margin_bottom=4
-	if selected:
-		nav_style.border_width_left=3
-		button.add_theme_font_override("font",LinkSections.heading_font())
-	button.add_theme_stylebox_override("normal",nav_style)
+const LinkDesk = preload("res://scripts/link_workspace_ui.gd")
+
+static func _link_nav_item(ui, nav: VBoxContainer, title: String, icon: String, node_name: String, action: Callable, selected: bool=false) -> void:
+	var button:=_link_button(ui,title,action,selected,LinkDesk.ACCENT)
+	button.name=node_name
 	nav.add_child(button)
+	LinkDesk.action(button,false,icon,0,true)
+	button.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	button.custom_minimum_size.y=43
+	button.add_theme_constant_override("h_separation",12)
+	button.add_theme_color_override("font_color",LinkDesk.TEXT if selected else Color("#cec9d9"))
+	button.add_theme_color_override("icon_normal_color",LinkDesk.ACCENT if selected else LinkDesk.DIM)
+	if selected:
+		var skin:=LinkDesk.box(Color("#3c3156"),Color("#544275"))
+		skin.border_width_left=3
+		skin.border_color=Color("#8164af")
+		button.add_theme_stylebox_override("normal",skin)
+		button.add_theme_font_override("font",LinkSections.heading_font())
 
 static func _link_navigation(ui, nav: VBoxContainer) -> void:
-	var ru: bool = ui.ui_language=="ru"
-	nav.name = "LinkNavigation"
-	nav.add_theme_constant_override("separation",3)
-	var brand := HBoxContainer.new()
-	nav.add_child(brand)
-	var mark := PanelContainer.new()
-	mark.add_theme_stylebox_override("panel",_link_style(Color("#3b2865"),Color("#8256db")))
-	brand.add_child(mark)
-	var brand_icon := preload("res://scripts/ui_workspace_art.gd").place(mark,"SOCIAL",Vector2(38,30))
-	brand_icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var wordmark := VBoxContainer.new()
-	wordmark.add_theme_constant_override("separation",0)
-	brand.add_child(wordmark)
-	wordmark.add_child(_link_label("LINK",26,Color("#eeeaff")))
-	wordmark.add_child(_link_label("СОЦИАЛЬНАЯ СЕТЬ",10,Color("#9aa4ba")))
+	nav.name="LinkNavigation"
+	nav.add_theme_constant_override("separation",5)
+	var brand:=LinkDesk.h(nav,10)
+	brand.custom_minimum_size.y=73
+	LinkDesk.glyph(brand,"LINK",44)
+	var wordmark:=LinkDesk.v(brand,0)
+	wordmark.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	wordmark.add_child(_link_label("LINK",29,LinkDesk.TEXT))
+	wordmark.add_child(_link_label("Социальная сеть",14,LinkDesk.DIM))
 	nav.add_child(_link_divider())
-	var purple := Color("#a890ff")
-	var cyan := Color("#56dce2")
-	_link_nav_item(ui,nav,"◈  Мой LINK" if ru else "◈  My LINK","LINK_PROFILE","LinkIdentityNav",purple)
-	for item in [["NEWS","Личные события","Personal events"],["AWARDS","Награды","Awards"]]:
-		var shortcut := _link_button(ui,str(item[1] if ru else item[2]),Callable(ui,"_open_career_page").bind(str(item[0])),false,purple)
-		shortcut.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		shortcut.name="LinkOpen"+str(item[0])
-		nav.add_child(shortcut)
-	_link_nav_item(ui,nav,"?  Справочник общения" if ru else "?  Communication guide","LINK_GUIDE","LinkGuideNav",cyan)
-	var private_inbox=load("res://scripts/link_private_inbox.gd")
-	var private_count:=Dialogue.total_unread(private_inbox.existing_state(ui.career))
-	_link_nav_item(ui,nav,("▣  Личные сообщения" if ru else "▣  Private messages")+(" (%d)"%private_count if private_count>0 else ""),"LINK_DM","LinkPrivateNav",purple)
-	var group_count:=LinkGroupsUI.G.invite_count(ui.career)+LinkGroupsUI.G.total_unread(ui.career)
-	_link_nav_item(ui,nav,("Групповые чаты" if ru else "Group chats")+(" (%d)"%group_count if group_count>0 else ""),"GROUPS","LinkGroupsNav",purple)
+	var private_inbox=preload("res://scripts/link_private_inbox.gd")
+	var total:=Dialogue.total_unread(private_inbox.existing_state(ui.career))
+	var groups:=LinkGroupsUI.G.invite_count(ui.career)+LinkGroupsUI.G.total_unread(ui.career)
+	var tab:=Callable(ui,"_set_social_tab")
+	_link_nav_item(ui,nav,"Сообщения"+("  ·  %d"%total if total else ""),"MESSAGES","LinkPrivateNav",tab.bind("LINK_DM"),ui.social_tab=="LINK_DM")
+	_link_nav_item(ui,nav,"Группы"+("  ·  %d"%groups if groups else ""),"GROUPS","LinkGroupsNav",tab.bind("GROUPS"),ui.social_tab=="GROUPS")
+	_link_nav_item(ui,nav,"Мой профиль","LINK_PROFILE","LinkIdentityNav",tab.bind("LINK_PROFILE"),ui.social_tab=="LINK_PROFILE" and str(ui.get_meta("link_public_identity","you"))=="you")
+	_link_nav_item(ui,nav,"Справочник","GUIDE","LinkGuideNav",tab.bind("LINK_GUIDE"),ui.social_tab=="LINK_GUIDE")
 	nav.add_child(_link_divider())
-	nav.add_child(_link_label("СООБЩЕСТВА LINK",12,Color("#9fa9c2")))
-	_link_nav_item(ui,nav,"#  LINK Classic","COMMUNITY","LinkSection_CLASSIC",purple)
-	_link_nav_item(ui,nav,"◈  Esports HQ","LINK_HQ","LinkSection_HQ",cyan)
-	nav.add_child(_link_label("Контакты и переписка не зависят от FACEIT.",13,Color("#9fa9c2")))
-	var spacer := Control.new()
+	nav.add_child(_link_label("   СООБЩЕСТВА",12,LinkDesk.DIM))
+	_link_nav_item(ui,nav,"LINK Classic","COMMUNITY","LinkSection_CLASSIC",tab.bind("COMMUNITY"),ui.social_tab=="COMMUNITY")
+	_link_nav_item(ui,nav,"Штаб команды","PARTNERS","LinkSection_HQ",tab.bind("LINK_HQ"),ui.social_tab=="LINK_HQ")
+	nav.add_child(_link_divider())
+	nav.add_child(_link_label("   КАРЬЕРА",12,LinkDesk.DIM))
+	_link_nav_item(ui,nav,"Личные события","EVENTS","LinkOpenNEWS",Callable(ui,"_open_career_page").bind("NEWS"))
+	_link_nav_item(ui,nav,"Награды","AWARDS","LinkOpenAWARDS",Callable(ui,"_open_career_page").bind("AWARDS"))
+	var spacer:=Control.new()
 	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	nav.add_child(spacer)
-	var faceit := _link_button(ui,"FACEIT  ↗",Callable(ui,"_open_faceit_social").bind("FRIENDS"),false,Color("#ed985b"))
-	faceit.name="FaceitSocialBack"
-	nav.add_child(faceit)
+	nav.add_child(_link_divider())
+	nav.add_child(_link_label("   FACEIT   ↗",12,Color("#edb487")))
+	_link_nav_item(ui,nav,"Друзья FACEIT","FRIENDS","FaceitSocialBack",Callable(ui,"_open_faceit_social").bind("FRIENDS"))
+	_link_nav_item(ui,nav,"Заявки в друзья","INCOMING","LinkFaceitRequests",Callable(ui,"_open_faceit_social").bind("INCOMING"))
 
 const LinkSections = preload("res://scripts/link_sections.gd")
 const LinkVisuals = preload("res://scripts/link_visuals.gd")
@@ -668,18 +662,18 @@ static func _link_social(ui) -> void:
 	if ui.social_tab=="PARTNERS": ui.social_tab="LINK_HQ"
 	if not ui.social_tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ"]: ui.social_tab="LINK_DM"
 	ui.shell_topbar.hide()
-	ui.shell_background.color = Color("#0d0f17")
+	ui.shell_background.color = LinkDesk.BG
 	var root := HBoxContainer.new()
 	root.name = "LinkWorkspace"
 	root.add_theme_constant_override("separation",10)
 	root.custom_minimum_size.y = maxf(320.0,ui.page_scroll.size.y-16.0)
 	ui.page_container.add_child(root)
 	var nav_scroll := ScrollContainer.new()
-	nav_scroll.custom_minimum_size.x = 218
+	nav_scroll.custom_minimum_size.x = 248 if ui.page_scroll.size.x>=1180.0 else 214
 	nav_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	nav_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	root.add_child(nav_scroll)
-	var nav := _link_panel(nav_scroll,Color("#12141e"),0.20)
+	var nav := _link_panel(nav_scroll,LinkDesk.SURFACE,0.20)
 	_link_navigation(ui,nav)
 	var content := VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL

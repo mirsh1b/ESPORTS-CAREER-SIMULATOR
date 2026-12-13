@@ -8,11 +8,8 @@ const Mail = preload("res://scripts/player_mail.gd")
 const Network = preload("res://scripts/career_network.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
+const Dates = preload("res://scripts/career_dates.gd")
 const Cal = preload("res://scripts/career_calendar.gd")
-const Strings = preload("res://scripts/interface_ui.gd")
-
-static func loc(_ui,_en: String,ru: String) -> String:
-	return ru
 
 static func subject(ui,m: Dictionary) -> String:
 	match str(m.get("subject","")):
@@ -21,7 +18,7 @@ static func subject(ui,m: Dictionary) -> String:
 		"NETWORK_INTRO": return "Знакомство через друга"
 		"NETWORK_MIX": return "Приглашение в FACEIT-микс"
 		"CONTRACT_OFFER": return "Предложение контракта"
-		"EXPIRY_REMINDER": return "Срок предложения истекает завтра"
+		"EXPIRY_REMINDER": return "Напоминание о сроке ответа"
 		"FACEIT_ELO_REFUND": return "FACEIT: возврат ELO"
 		"FACEIT: ELO correction", "FACEIT_ELO_REVOKED": return "FACEIT: корректировка ELO"
 		"CAREER_UPDATE": return "Новости карьеры"
@@ -39,7 +36,7 @@ static func subject(ui,m: Dictionary) -> String:
 static func sender(ui,m: Dictionary) -> String:
 	var name := str(m.get("sender",""))
 	if name=="Career office": return "Карьерный центр"
-	if str(m.get("kind","")) in ["OFFER","TRIAL"]:
+	if str(m.get("kind","")) in ["OFFER","TRIAL"] or str(m.get("subject",""))=="EXPIRY_REMINDER":
 		return preload("res://scripts/game_data.gd").club_display_name(name)
 	return name
 
@@ -55,9 +52,6 @@ static func status_text(ui,m: Dictionary,active: Dictionary) -> String:
 static func is_connection(m: Dictionary) -> bool:
 	return str(m.get("kind","")) in ["INTRO","MIX"] or m.get("terms",{}).get("source","")=="NETWORK"
 
-# Original compact vector icons. Cache one texture per letter category.
-static var _letter_icons: Dictionary = {}
-
 static func letter_category(m: Dictionary) -> String:
 	if str(m.get("kind","")) in ["OFFER","TRIAL"]: return "contract"
 	if is_connection(m): return "network"
@@ -68,133 +62,230 @@ static func letter_category(m: Dictionary) -> String:
 	if str(m.get("kind",""))=="CAREER": return "career"
 	return "message"
 
+const Art := preload("res://scripts/mail_art.gd")
+const REGULAR := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
+const BOLD := preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+const BG := Color("#181716")
+const PAPER := Color("#242220")
+const RAISED := Color("#302d2a")
+const EDGE := Color("#413c38")
+const INK := Color("#f9f2e7")
+const MUTED := Color("#c0b5aa")
+const DIM := Color("#a99e94")
+const BRICK := Color("#ff926d")
+const BRICK_SOFT := Color("#51332a")
+const AMBER := Color("#f2c583")
+const MINT := Color("#93dbb8")
+const ROSE := Color("#f69697")
+const PAGE_SIZE := 12
+const FOLDERS := [["ALL","Входящие","inbox"],["UNREAD","Непрочитанные","unread"],["OFFERS","Предложения","contract"],["NETWORK","Связи","network"],["ARCHIVE","Архив","archive"]]
+
 static func letter_tint(category: String) -> Color:
-	return Color(str({"contract":"#ffbd68","network":"#55d8dc","medical":"#dba3f5","security":"#ff858b","reward":"#70e1a3","message":"#85b9ff","unread":"#b3a0ff","archive":"#a8b4c6","career":"#91a7ff","finance":"#e4d27e"}.get(category,"#86b7fa")))
-
-# Only contract offers and trial invitations carry a sending club ID.
-# INTRO/MIX tags are people, so their original category icons must remain.
-static func _sender_icon(message: Dictionary, category: String) -> Texture2D:
-	if category == "contract":
-		var tag := str(message.get("tag",""))
-		if not ClubArt.ClubMarks.resolve(tag).is_empty(): return ClubArt.logo(tag)
-	return letter_icon(category)
-
-static func letter_icon(category: String) -> Texture2D:
-	if _letter_icons.has(category): return _letter_icons[category]
-	var paths := {"security":"<path d='M16 4 26 8v8c0 6-5 10-10 13-5-3-10-7-10-13V8zM16 10v8m0 4h.1'/>","contract":"<rect x='9' y='6' width='14' height='20' rx='2'/><path d='M12 12h8m-8 4h8m-8 4h5'/>","network":"<circle cx='10' cy='12' r='3'/><circle cx='22' cy='12' r='3'/><path d='M4 23v-2q0-5 6-5t6 5v2m1 0v-2q0-5 5-5t6 5v2'/>","medical":"<path d='M13 7h6v6h6v6h-6v6h-6v-6H7v-6h6z'/>","reward":"<path d='M6 12h20v15H6zM4 8h24v4H4zM16 8v19M16 8q-10 0-7-5 4-2 7 5 3-7 7-5 3 5-7 5z'/>","message":"<rect x='5' y='8' width='22' height='16' rx='3'/><path d='m6 10 10 8 10-8'/>","unread":"<rect x='4' y='9' width='23' height='16' rx='3'/><path d='m5 11 11 8 10-8'/><circle cx='25' cy='6' r='4' fill='#b3a0ff' stroke='#14283d'/>","archive":"<rect x='5' y='5' width='22' height='6' rx='2'/><path d='M7 11v15h18V11M12 16h8'/>"}
-	paths["finance"]="<rect x='4' y='9' width='24' height='14' rx='2'/><circle cx='16' cy='16' r='4'/><path d='M7 16h1m16 0h1'/>"
-	paths["career"]="<path d='M6 25V17h5v8m3 0V12h5v13m3 0V6h5v19M4 27h25'/>"
-	var hex := letter_tint(category).to_html(false)
-	var svg := "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><rect x='1' y='1' width='30' height='30' rx='7' fill='#%s' fill-opacity='.12'/><g stroke='#%s' fill='none' stroke-width='1.7' stroke-linejoin='round' stroke-linecap='round'>%s</g></svg>" % [hex,hex,paths.get(category,paths["message"])]
-	var image := Image.new()
-	if image.load_svg_from_string(svg)!=OK: return null
-	var art := ImageTexture.create_from_image(image)
-	_letter_icons[category]=art
-	return art
-
-static func letter_style(tint: Color, fresh: bool, hover: bool = false) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#151d29").lerp(tint,0.23 if hover else (0.16 if fresh else 0.075))
-	style.border_color = tint if hover else Color("#26313e").lerp(tint,0.58 if fresh else 0.30)
-	style.set_border_width_all(0)
-	style.border_width_bottom=1
-	style.border_width_left = 4 if fresh else 2
-	style.set_corner_radius_all(7)
-	style.content_margin_left=8
-	style.content_margin_right=8
-	style.content_margin_top=8
-	style.content_margin_bottom=8
-	return style
-
-static func button(ui,parent: Control,title: String,id: String,callback: Callable,accent: bool = false) -> Button:
-	var b: Button = ui._button(title,callback,accent)
-	b.name=id
-	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	parent.add_child(b)
-	return b
-
-static func pane_style(color: Color=Color("#101e30"),edge: Color=Color("#304b68"),padding: int=14) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color=color
-	s.border_color=edge
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(10)
-	s.set_content_margin_all(padding)
-	return s
-
-const INK := Color("#e5eefb")
-const SECONDARY := Color("#a1b6ce")
-const BLUE := Color("#83b8ff")
-const FOLDERS := [["ALL","Входящие","message"],["UNREAD","Непрочитанные","unread"],["OFFERS","Предложения","contract"],["NETWORK","Связи","network"],["ARCHIVE","Архив","archive"]]
-static var _empty_art: Texture2D
-
-static func art_texture() -> Texture2D:
-	if _empty_art!=null: return _empty_art
-	var svg := """<svg xmlns='http://www.w3.org/2000/svg' width='300' height='174' viewBox='0 0 300 174'>
-	<defs><linearGradient id='card' x1='0' y1='0' x2='1' y2='1'><stop stop-color='#294b72'/><stop offset='1' stop-color='#162b43'/></linearGradient></defs>
-	<ellipse cx='150' cy='87' rx='117' ry='76' fill='#172c44' opacity='.55'/>
-	<ellipse cx='150' cy='87' rx='96' ry='64' fill='none' stroke='#395678' stroke-dasharray='3 7'/>
-	<path d='M28 115h31M242 55h28M233 134h15M57 44h15' stroke='#52759c' stroke-width='2' stroke-linecap='round'/>
-	<rect x='94' y='32' width='113' height='86' rx='10' fill='#203c5a' stroke='#44668b' transform='rotate(10 150 75)'/>
-	<rect x='82' y='25' width='111' height='82' rx='10' fill='#254260' stroke='#557ca6' transform='rotate(-10 137 66)'/>
-	<path d='M108 43h55m-55 12h38m-38 12h45' stroke='#88a8cd' stroke-width='3' opacity='.65' stroke-linecap='round'/>
-	<rect x='79' y='67' width='142' height='88' rx='13' fill='url(#card)' stroke='#6c9cd1' stroke-width='2'/>
-	<path d='m83 74 66 44 68-44M84 146l46-39m88 39-48-39' fill='none' stroke='#82b8f1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>
-	<circle cx='218' cy='64' r='19' fill='#14283d' stroke='#638dba'/><path d='m210 64 6 6 11-13' fill='none' stroke='#77dbb5' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/>
-	<circle cx='65' cy='94' r='3' fill='#82b8f1'/><circle cx='246' cy='103' r='3' fill='#77dbb5'/>
-	</svg>"""
-	var image := Image.new()
-	if image.load_svg_from_string(svg)!=OK: return null
-	_empty_art=ImageTexture.create_from_image(image)
-	return _empty_art
-
-static func icon_view(texture: Texture2D,dimensions: Vector2) -> TextureRect:
-	var icon := TextureRect.new()
-	icon.texture=texture
-	icon.custom_minimum_size=dimensions
-	icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	return icon
-
-static func ink_label(ui,value: String,size: int,color: Color=INK,strong: bool=false) -> Label:
-	var label: Label=ui._label(value,size,color,strong)
-	label.add_theme_color_override("font_color",color)
-	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	return label
-
-static func chip(ui,parent: Control,value: String,color: Color) -> void:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	panel.add_theme_stylebox_override("panel",pane_style(Color("#12243a").lerp(color,0.10),color.darkened(0.52),5))
-	parent.add_child(panel)
-	var label := ink_label(ui,value,12,color,true)
-	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	panel.add_child(label)
-
-static func action_style(b: Button,primary: bool=false,tint: Color=BLUE) -> void:
-	b.custom_minimum_size.y=40
-	var base := Color("#17212e").lerp(tint,0.25 if primary else 0.085)
-	var edge := tint.lerp(Color("#273444"),0.15 if primary else 0.64)
-	b.add_theme_stylebox_override("normal",pane_style(base,edge,9))
-	b.add_theme_stylebox_override("hover",pane_style(base.lerp(tint,0.15),tint,9))
-	b.add_theme_stylebox_override("pressed",pane_style(base.darkened(0.14),tint,9))
-	b.add_theme_stylebox_override("focus",pane_style(Color(0,0,0,0),tint,9))
-	b.add_theme_stylebox_override("disabled",pane_style(Color("#142234"),Color("#263b52"),9))
-	for state in ["font_color","font_hover_color","font_pressed_color"]: b.add_theme_color_override(state,INK)
-	b.add_theme_color_override("font_disabled_color",Color("#718398"))
+	match category:
+		"medical": return Color("#e1acd4")
+		"network": return Color("#92cdba")
+		"contract", "finance": return AMBER
+		"security": return ROSE
+		"reward": return MINT
+		"career": return Color("#ccb9e5")
+		_: return BRICK
 
 static func status_tint(status: String) -> Color:
 	match status:
-		"Принято": return Color("#70e1a3")
-		"Отклонено": return Color("#ff858b")
-		"Ожидает ответа": return Color("#ffbd68")
-		"Срок истёк": return Color("#d0a6a0")
-		_: return SECONDARY
+		"Принято": return MINT
+		"Отклонено": return ROSE
+		"Ожидает ответа": return AMBER
+		_: return MUTED
 
-static func folder_matches(m: Dictionary,folder: String) -> bool:
+static func paint(fill: Color,radius: int=0,x: int=0,y: int=0,edge: Color=Color.TRANSPARENT) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color=fill
+	style.set_corner_radius_all(radius)
+	style.content_margin_top=y
+	style.content_margin_bottom=y
+	style.content_margin_left=x
+	style.content_margin_right=x
+	if edge.a>0:
+		style.set_border_width_all(1)
+		style.border_color=edge
+	return style
+
+static func platform_theme() -> Theme:
+	var skin:=Theme.new()
+	skin.default_font=REGULAR
+	skin.default_font_size=16
+	skin.set_stylebox("panel","PopupMenu",paint(RAISED,12,10,9,EDGE))
+	skin.set_stylebox("hover","PopupMenu",paint(BRICK_SOFT,7,10,6))
+	skin.set_constant("v_separation","PopupMenu",12)
+	skin.set_color("font_color","PopupMenu",INK)
+	skin.set_color("font_hover_color","PopupMenu",BRICK)
+	skin.set_stylebox("scroll","VScrollBar",paint(PAPER,6,4))
+	for field in ["grabber","grabber_pressed","grabber_highlight"]:
+		skin.set_stylebox(field,"VScrollBar",paint(Color("#756860") if field=="grabber" else BRICK,6,5))
+	return skin
+
+static func _text(parent: Control,caption: String,points: int=16,tint: Color=INK,strong: bool=false,wrap: bool=false) -> Label:
+	var item := Label.new()
+	item.text=caption
+	item.add_theme_font_override("font",BOLD if strong else REGULAR)
+	item.add_theme_font_size_override("font_size",points)
+	item.add_theme_color_override("font_color",tint)
+	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	item.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	if wrap:
+		item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		item.add_theme_constant_override("line_spacing",5)
+	parent.add_child(item)
+	return item
+
+static func _fit(item: Label,minimum: float=0.0,expand: bool=true) -> Label:
+	item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	item.clip_text=true
+	item.max_lines_visible=1
+	item.tooltip_text=item.text
+	item.custom_minimum_size.x=minimum
+	if expand: item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	return item
+
+static func _box(parent: Control,horizontal: bool,gap: int=10) -> BoxContainer:
+	var box: BoxContainer=HBoxContainer.new() if horizontal else VBoxContainer.new()
+	box.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation",gap)
+	box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(box)
+	return box
+
+static func _row(parent: Control,gap: int=10) -> HBoxContainer:
+	return _box(parent,true,gap) as HBoxContainer
+
+static func _column(parent: Control,gap: int=10) -> VBoxContainer:
+	return _box(parent,false,gap) as VBoxContainer
+
+static func _panel(parent: Control,skin: StyleBoxFlat) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	card.add_theme_stylebox_override("panel",skin)
+	parent.add_child(card)
+	return card
+
+static func _rule(parent: Control,vertical: bool=false) -> void:
+	var line := ColorRect.new()
+	line.color=EDGE
+	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	line.custom_minimum_size=Vector2(1,24) if vertical else Vector2(0,1)
+	if vertical: line.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	parent.add_child(line)
+
+static func _image(parent: Control,texture: Texture2D,side: int) -> TextureRect:
+	var image := TextureRect.new()
+	image.texture=texture
+	image.custom_minimum_size=Vector2(side,side)
+	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	image.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	image.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	parent.add_child(image)
+	return image
+
+static func _chip(parent: Control,caption: String,tint: Color,solid: bool=false) -> Label:
+	var item := _text(parent,caption,14,BG if solid else tint,true)
+	item.add_theme_stylebox_override("normal",paint(tint if solid else PAPER.lerp(tint,0.12),8,11,6))
+	item.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	item.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	return item
+
+static func _style(b: Button,primary: bool=false,tint: Color=INK,plain: bool=false) -> void:
+	var normal := BRICK if primary else Color.TRANSPARENT if plain else RAISED
+	var hover := BRICK.lightened(0.1) if primary else RAISED.lightened(0.065)
+	b.add_theme_stylebox_override("normal",paint(normal,10,12,6))
+	b.add_theme_stylebox_override("hover",paint(hover,10,12,6))
+	b.add_theme_stylebox_override("pressed",paint(BRICK.darkened(0.16) if primary else BRICK_SOFT,10,12,6))
+	b.add_theme_stylebox_override("disabled",paint(normal.lerp(PAPER,0.78),10,12,6))
+	var focus:=paint(Color.TRANSPARENT,10,0,0,BRICK)
+	focus.set_border_width_all(2)
+	b.add_theme_stylebox_override("focus",focus)
+	b.add_theme_font_override("font",BOLD if primary else REGULAR)
+	b.add_theme_font_size_override("font_size",16)
+	for state in ["font_color","font_pressed_color","font_focus_color","font_hover_color","font_hover_pressed_color"]:
+		b.add_theme_color_override(state,BG if primary else tint)
+	b.add_theme_color_override("font_disabled_color",DIM)
+	b.add_theme_constant_override("h_separation",9)
+	b.add_theme_constant_override("icon_max_width",21)
+	b.custom_minimum_size.y=42
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+
+static func _button(parent: Control,caption: String,id: String,callback: Callable,icon: String="",primary: bool=false,tint: Color=INK,plain: bool=false) -> Button:
+	var b := Button.new()
+	b.name=id
+	b.text=caption
+	b.pressed.connect(callback)
+	b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	_style(b,primary,tint,plain)
+	if not icon.is_empty(): b.icon=Art.icon(icon,BG if primary else tint,21)
+	parent.add_child(b)
+	return b
+
+static func _hit_area(parent: Control,id: String,callback: Callable,title: String,busy: bool=false,radius: int=0) -> Button:
+	# Overlay last so even a click over a truncated label hits the whole row.
+	var b := _button(parent,"",id,callback)
+	b.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	b.custom_minimum_size=Vector2.ZERO
+	b.accessibility_name=title
+	b.tooltip_text=title
+	b.disabled=busy
+	b.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("disabled",StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("hover",paint(Color("#ffffff0b"),radius))
+	b.add_theme_stylebox_override("pressed",paint(Color("#ff986816"),radius))
+	b.add_theme_stylebox_override("focus",paint(Color.TRANSPARENT,radius,0,0,BRICK))
+	return b
+
+static func _scroll(parent: Control,id: String) -> ScrollContainer:
+	var scroll := ScrollContainer.new()
+	scroll.name=id
+	scroll.follow_focus=true
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	parent.add_child(scroll)
+	return scroll
+
+# Keep the inner reading position on a live update or when returning to
+# the same tab, not on a new search, page or different letter.
+static func _remember_scroll(ui,scroll: ScrollContainer) -> void:
+	var route: Array=[ui.mail_filter,ui.mail_query,ui.mail_category,ui.mail_sort,ui.mail_page,ui.mail_selected]
+	var key: String="mail_scroll_reader" if ui.mail_selected!=0 else "mail_scroll_list"
+	var previous: Array=ui.get_meta(key,[])
+	if previous.size()==2 and previous[0]==route:
+		scroll.set_deferred("scroll_vertical",int(previous[1]))
+	else:
+		ui.set_meta(key,[route,0])
+	scroll.get_v_scroll_bar().value_changed.connect(func(y: float):
+		if scroll.is_inside_tree(): ui.set_meta(key,[route,int(y)]))
+
+static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int) -> void:
+	var category := letter_category(message)
+	var tag := str(message.get("tag",""))
+	var tint := letter_tint(category)
+	var icon := Art.icon(category,tint,28)
+	var pad := roundi(pixels*0.21)
+	var real_club: bool=(category=="contract" or message.get("subject","")=="EXPIRY_REMINDER") and not ClubArt.ClubMarks.resolve(tag).is_empty()
+	if real_club:
+		icon=ClubArt.logo(tag)
+		pad=roundi(pixels*0.1)
+	elif category=="network":
+		var person := tag if message.get("kind")=="INTRO" else str(message.get("terms",{}).get("sponsor",""))
+		if not person.is_empty():
+			icon=ClubArt.account_avatar(ui.career,person)
+			pad=0
+	var shell:=_panel(parent,paint(RAISED if real_club else PAPER.lerp(tint,0.14),12 if real_club else pixels/2,pad,pad))
+	shell.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	shell.custom_minimum_size=Vector2(pixels,pixels)
+	_image(shell,icon,pixels-2*pad)
+
+static func folder_matches(m: Dictionary,folder: String,active: bool=false) -> bool:
 	if bool(m.get("archived",false))!=(folder=="ARCHIVE"): return false
+	if folder=="PENDING": return active
 	if folder=="UNREAD": return not bool(m.get("read",false))
 	if folder=="OFFERS": return str(m.get("kind","")) in ["OFFER","TRIAL"]
 	if folder=="NETWORK": return is_connection(m)
@@ -208,27 +299,113 @@ static func category_name(category: String) -> String:
 		if entry[0]==category: return str(entry[1])
 	return "Сообщения"
 
-static func preview(ui,m: Dictionary) -> String:
-	var raw := str(m.get("detail","")).strip_edges()
-	if not raw.is_empty():
-		return Strings.event_text(raw,ui.ui_language).replace("\n"," ").replace("\r"," ").strip_edges()
-	return category_name(letter_category(m))
+static func _body(ui,selected: Dictionary) -> String:
+	var content := ""
+	match str(selected["subject"]):
+		"WELCOME_MAIL": content="Сюда будут приходить реальные приглашения на просмотр и контракты клубов. Проверяй почту после перемотки времени."
+		"TRIAL_INVITE":
+			content="Приглашаем тебя на просмотр из трёх карт. По результатам решим, предложить ли контракт."
+			if selected.get("terms",{}).get("source","")=="NETWORK":
+				content="%s порекомендовал тебя нашему тренерскому штабу. "%str(selected["terms"].get("recommended_name",""))+content
+		"NETWORK_INTRO":
+			content="%s рассказал мне о тебе. Давай добавимся и будем на связи."%str(selected.get("terms",{}).get("recommended_name",""))
+		"NETWORK_MIX":
+			content="Го сыграем FACEIT-микс? Пати: %s. Присоединяйся, когда все свободны. Действуют обычные правила поиска."%" + ".join(PackedStringArray(selected.get("terms",{}).get("names",[])))
+		"CONTRACT_OFFER": content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
+		"EXPIRY_REMINDER": content="Крайний срок ответа: %s включительно."%_last_day(selected) if int(selected.get("expires",0))>1 else "В письме не указана дата. Проверь действующие предложения."
+		"MEDICAL_INJURY":
+			var injury: Dictionary = selected.get("terms",{})
+			content = "%s. Полное восстановление: %s. Возвращение к игре: %s. Пока идёт восстановление, эффективность тренировок и игр снижена." % [Injuries.title(injury,ui.ui_language=="ru"),Cal.date_text(int(injury.get("end",selected["day"]))),Cal.date_text(int(injury.get("leave_until",selected["day"])))]
+		"MEDICAL_RETURNED": content="Можно снова играть и тренироваться. Готовность постепенно вернётся в норму."
+		"MEDICAL_RECOVERED": content="Травма больше не влияет на твою эффективность."
+		"DM_ELITE_DROP":
+			var reward: Dictionary = selected.get("terms",{})
+			content = "Редкий подарок за реальную тренировку на CYBERSHOKE (%s): %s (%s). Стоимость на момент получения: $%d игровых денег. Предмет уже в твоём инвентаре. Можешь оставить его или продать; это бонус, а не регулярный доход."%[str(reward.get("map","")),str(reward.get("name",selected.get("detail",""))),str(reward.get("wear","")),int(reward.get("value",0))]
+		"DM_PRO_ONLINE": content="На момент уведомления %s тренировались на %s. Открой CYBERSHOKE, чтобы проверить, кто сейчас на сервере."%[str(selected.get("detail","")),str(selected.get("tag",""))]
+		"BIRTHDAY": content="Поздравляем! Тебе исполнилось %s."%str(selected["detail"])
+		"FACEIT_ELO_REFUND":
+			var terms: Dictionary = selected.get("terms", {})
+			content = "Жалоба №%d подтверждена. +%d Elo возвращено на аккаунт %s. Матчей с компенсацией: %d. Результаты матчей не изменены." % [int(terms.get("case", 0)), int(terms.get("elo", 0)), str(terms.get("account", "")), int(terms.get("matches", 0))]
+		"SALARY": content="Начислена зарплата: $%s."%str(selected["detail"])
+		"AIM_MONTHLY_RESULT":
+			var terms: Dictionary = selected.get("terms",{})
+			content = "%s: место #%d, %d Elo месяца, %d рейтинговых дуэлей. Начислено: $%d. Новый месяц начинается с нуля; общий AIM Elo сохранён."%[Dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("elo",0)),int(terms.get("played",0)),int(terms.get("prize",0))]
+		"DM_MONTHLY_RESULT":
+			var terms: Dictionary=selected.get("terms",{})
+			content="%s: место #%d, %d очков. Начислено: $%d. Новый сезон начался; общая статистика DM сохранена."%[Dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("points",0)),int(terms.get("prize",0))]
+		_: content=UISizes.event_text(str(selected.get("detail","")),ui.ui_language)
+	return content
 
-static func filtered(ui,messages: Array) -> Array:
+static func _terms_preview(m: Dictionary) -> String:
+	var terms: Dictionary=m.get("terms",{})
+	match str(m.get("subject","")):
+		"CONTRACT_OFFER":
+			if terms.has("daily") and terms.has("duration"):
+				if not terms.has("win_bonus"): return "$%d в день, срок %d дн."%[int(terms.daily),int(terms.duration)]
+				return "$%d в день, бонус за победу $%d, срок %d дн."%[int(terms.daily),int(terms.get("win_bonus",0)),int(terms.duration)]
+		"NETWORK_MIX":
+			return "Состав пати: "+", ".join(PackedStringArray(terms.get("names",[])))
+		"DM_ELITE_DROP":
+			return "%s   ·   $%d   ·   Предмет уже в инвентаре"%[str(terms.get("name",m.get("detail",""))),int(terms.get("value",0))]
+	return ""
+
+static func preview(ui,m: Dictionary) -> String:
+	var specific:=_terms_preview(m)
+	if not specific.is_empty(): return specific
+	return _body(ui,m).replace("\n"," ").replace("\r"," ").strip_edges()
+
+static func _searchable(value: String) -> String:
+	return value.strip_edges().to_lower().replace("ё","е")
+
+static func _folder_name(value: String) -> String:
+	if value=="PENDING": return "Ждут ответа"
+	for spec in FOLDERS:
+		if value==spec[0]: return str(spec[1])
+	return "Входящие"
+
+# An opportunity stops being actionable when day == expires. Match the
+# home page and show the final playable day, never a day the player cannot use.
+static func _last_day(m: Dictionary) -> String:
+	return Cal.date_text(maxi(1,int(m.get("expires",0))-1))
+
+static func _deadline(m: Dictionary,day: int) -> String:
+	var expires := int(m.get("expires",0))
+	if expires<=0: return "Ждёт ответа"
+	if expires-day==1: return "Ответить сегодня"
+	return "По "+_last_day(m).left(5)
+
+static func _busy(ui) -> bool:
+	return ui.match_busy or ui.activity_busy or ui.planner_running
+
+static func filtered(ui,messages: Array,search_index: Dictionary={}) -> Array:
 	var result: Array=[]
-	var query: String=ui.mail_query.strip_edges().to_lower()
+	var query: String=_searchable(ui.mail_query)
 	var category_index := clampi(int(ui.mail_category),0,CATEGORY_FILTERS.size()-1)
 	var category := str(CATEGORY_FILTERS[category_index][0])
 	var sort_mode: int=ui.mail_sort
 	var priority := {}
+	var words := query.split(" ",false)
 	for m in messages:
-		if not m is Dictionary or not folder_matches(m,ui.mail_filter): continue
+		if not m is Dictionary: continue
+		var waiting: bool=ui.mail_filter=="PENDING" and not Mail.opportunity(ui.career,m).is_empty()
+		if not folder_matches(m,ui.mail_filter,waiting): continue
 		var kind := letter_category(m)
 		if not category.is_empty() and kind!=category: continue
 		if not query.is_empty():
-			var haystack := " ".join(PackedStringArray([sender(ui,m),subject(ui,m),preview(ui,m),category_name(kind),str(m.get("tag","")),str(m.get("sender","")),str(m.get("detail",""))])).to_lower()
+			# Build each localized search record at most once while this
+			# mailbox is mounted. A fresh render discards the entire index.
+			var id:=int(m.id)
+			if not search_index.has(id):
+				var fields:=PackedStringArray([
+					sender(ui,m),subject(ui,m),_terms_preview(m),_body(ui,m),
+					category_name(kind),Cal.date_text(int(m.get("day",1))),
+					str(m.get("tag","")),str(m.get("sender","")),str(m.get("detail","")),
+					str(m.get("terms",{}).get("recommended_name",""))
+				])
+				search_index[id]=_searchable(" ".join(fields))
+			var haystack: String=search_index[id]
 			var matches := true
-			for word in query.split(" ",false):
+			for word in words:
 				if not haystack.contains(word):
 					matches=false
 					break
@@ -253,497 +430,550 @@ static func filtered(ui,messages: Array) -> Array:
 
 static func build(ui,parent: Control) -> void:
 	Mail.sync(ui.career)
-	var box: VBoxContainer=ui._card(parent,"","",0)
-	box.name="PlayerMailbox"
-	box.add_theme_constant_override("separation",12)
-	var shell := box.get_parent().get_parent() as PanelContainer
-	if shell!=null: shell.add_theme_stylebox_override("panel",pane_style(Color("#101b2c"),Color("#2b405b"),0))
-	var selected := Mail.find(ui.career,ui.mail_selected)
-	var width: float=ui.page_scroll.size.x if is_instance_valid(ui.page_scroll) else 0.0
-	var wide := width>=1080.0
-	var rail := width>=1400.0
-	var pane_height := clampf(ui.page_scroll.size.y-185.0,340.0,900.0) if is_instance_valid(ui.page_scroll) else 450.0
-	if not selected.is_empty() and not wide:
-		letter_view(ui,box,selected)
-		return
+	var messages: Array=Mail.state(ui.career).messages
+	var selected:=Mail.find(ui.career,ui.mail_selected)
 	if selected.is_empty(): ui.mail_selected=0
-	var messages: Array=Mail.state(ui.career)["messages"]
-	var counts := {}
-	var active_count := 0
-	var pending_network := 0
+	var reading:=not selected.is_empty()
+	if not reading and ui.has_meta("mail_read_order"): ui.remove_meta("mail_read_order")
+	var size:=UISizes.workspace_size(ui)
+	var wide:=size.x>=1480.0
+	var compact:=size.x<1110.0
+	var counts:={"PENDING":0}
+	var waiting: Array=[]
+	var reward_id:=0
 	for spec in FOLDERS: counts[spec[0]]=0
-	for m in messages:
+	for m in ([] if reading else messages):
 		if not m is Dictionary: continue
 		for spec in FOLDERS:
-			if folder_matches(m,str(spec[0])): counts[spec[0]]+=1
-		if not bool(m.get("archived",false)) and not Mail.opportunity(ui.career,m).is_empty():
-			active_count+=int(m.get("kind","") in ["TRIAL","OFFER"])
-			pending_network+=int(is_connection(m))
-	var mast := PanelContainer.new()
-	mast.add_theme_stylebox_override("panel",pane_style(Color("#192d46"),Color("#385779"),15))
-	box.add_child(mast)
-	var mast_row := HBoxContainer.new()
-	mast_row.add_theme_constant_override("separation",14)
-	mast.add_child(mast_row)
-	var emblem := icon_view(letter_icon("message"),Vector2(54,54))
-	emblem.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	mast_row.add_child(emblem)
-	var identity := VBoxContainer.new()
-	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	identity.add_theme_constant_override("separation",3)
-	mast_row.add_child(identity)
-	identity.add_child(ink_label(ui,"КАРЬЕРНЫЙ ЦЕНТР",12,BLUE,true))
-	identity.add_child(ink_label(ui,"Сообщения и приглашения",24,INK,true))
-	var caption := ink_label(ui,"Личная переписка, клубы и события карьеры",13,SECONDARY)
-	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	identity.add_child(caption)
-	if wide:
-		var stats := HBoxContainer.new()
-		stats.add_theme_constant_override("separation",7)
-		mast_row.add_child(stats)
-		for entry in [[str(counts["UNREAD"]),"Новых",BLUE],[str(active_count),"Предложений",Color("#ffd073")],[str(pending_network),"Связей",Color("#64d9e3")]]:
-			var tile := PanelContainer.new()
-			tile.custom_minimum_size.x=96
-			var metric_tint: Color=entry[2]
-			tile.add_theme_stylebox_override("panel",pane_style(Color("#161e29").lerp(metric_tint,0.12),Color("#28323d").lerp(metric_tint,0.48),9))
-			stats.add_child(tile)
-			var metric := VBoxContainer.new()
-			metric.add_theme_constant_override("separation",0)
-			tile.add_child(metric)
-			metric.add_child(ink_label(ui,str(entry[0]),23,entry[2],true))
-			metric.add_child(ink_label(ui,str(entry[1]),12,SECONDARY))
-	for m in messages:
-		if m is Dictionary and Mail.requires_open(m):
-			var reward_hint := PanelContainer.new()
-			reward_hint.add_theme_stylebox_override("panel",pane_style(Color("#16372f"),Color("#3b7a64"),8))
-			box.add_child(reward_hint)
-			var reward_note := ink_label(ui,"Новая награда ELITE · открой письмо, чтобы отметить его прочитанным.",13,Color("#91e6ba"),true)
-			reward_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			reward_hint.add_child(reward_note)
-			break
-	var workspace: Control=box
-	if wide:
-		var columns := HBoxContainer.new()
-		columns.name="MailWorkspace"
-		columns.custom_minimum_size.y=pane_height
-		columns.add_theme_constant_override("separation",10)
-		box.add_child(columns)
-		workspace=columns
-	var folders: Control
-	if rail:
-		var rail_frame := PanelContainer.new()
-		rail_frame.custom_minimum_size.x=218
-		rail_frame.add_theme_stylebox_override("panel",pane_style(Color("#142338"),Color("#2c425c"),10))
-		workspace.add_child(rail_frame)
-		var folder_column := VBoxContainer.new()
-		folder_column.add_theme_constant_override("separation",7)
-		rail_frame.add_child(folder_column)
-		folders=folder_column
-		folder_column.add_child(ink_label(ui,"ПАПКИ",12,SECONDARY,true))
+			if folder_matches(m,spec[0]): counts[spec[0]]+=1
+		if not bool(m.get("archived",false)):
+			if not Mail.opportunity(ui.career,m).is_empty(): waiting.append(m)
+			if reward_id==0 and Mail.requires_open(m): reward_id=int(m.id)
+	waiting.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+		return int(a.get("expires",0))<int(b.get("expires",0)))
+	counts.PENDING=waiting.size()
+
+	var bar:=_row(_panel(parent,paint(BG,0,9,3 if size.y<750 else 10)),16)
+	bar.name="MailToolbar"
+	var brand:=_row(bar,11)
+	brand.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	brand.custom_minimum_size.x=246 if wide else 131
+	_image(brand,Art.icon("brand",BRICK,45),45)
+	_text(brand,"Почта",28,INK,true).name="MailPageTitle"
+	var search: LineEdit
+	var adjacent: Array=[]
+	if reading:
+		adjacent=_reader_nav(ui,bar,messages,selected,compact)
 	else:
-		var bar := HFlowContainer.new()
-		bar.add_theme_constant_override("h_separation",6)
-		bar.add_theme_constant_override("v_separation",5)
-		box.add_child(bar)
-		if wide: box.move_child(bar,workspace.get_index())
-		folders=bar
-	folders.name="MailFolders"
-	for spec in FOLDERS:
-		var key := str(spec[0])
-		var title := "%s  ·  %d"%[str(spec[1]),int(counts[key])]
-		var folder := button(ui,folders,title,"MailFilter_"+key,Callable(ui,"_mail_filter").bind(key),ui.mail_filter==key)
-		folder.icon=letter_icon(str(spec[2]))
-		folder.add_theme_constant_override("icon_max_width",21)
-		folder.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		folder.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var folder_tint := letter_tint(str(spec[2]))
-		action_style(folder,ui.mail_filter==key,folder_tint)
-		folder.add_theme_color_override("font_color",folder_tint if ui.mail_filter==key else INK)
-	var busy: bool=ui.match_busy or ui.activity_busy or ui.planner_running
-	var read_all := button(ui,folders,"Прочитать все","MailReadAll",Callable(ui,"_mail_read_all"))
-	action_style(read_all)
-	read_all.disabled=Mail.bulk_unread(ui.career)==0 or busy
-	UISizes.set_button_hint(read_all,ui._t("Finish the current activity first.") if busy else "Нет обычных непрочитанных писем; награды нужно открыть.")
-	if rail:
-		var spacer := Control.new()
-		spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		folders.add_child(spacer)
-		var note := ink_label(ui,"Письма появляются по реальным событиям карьеры.",12,SECONDARY)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		folders.add_child(note)
-	var folder_tint := BLUE
-	for spec in FOLDERS:
-		if spec[0]==ui.mail_filter: folder_tint=letter_tint(str(spec[2]))
-	var list_frame := PanelContainer.new()
-	list_frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	list_frame.custom_minimum_size=Vector2(300 if wide else 0,pane_height)
-	list_frame.add_theme_stylebox_override("panel",pane_style(Color("#151e2b").lerp(folder_tint,0.045),Color("#303c4d").lerp(folder_tint,0.40),12))
-	workspace.add_child(list_frame)
-	var list := VBoxContainer.new()
+		var frame:=_panel(bar,paint(RAISED,30,17,5))
+		frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var search_row:=_row(frame,14)
+		_image(search_row,Art.icon("search",MUTED,24),24)
+		search=LineEdit.new()
+		search.name="MailSearch"
+		search.placeholder_text="Поиск по отправителю, теме и тексту"
+		search.accessibility_name=search.placeholder_text
+		search.text=ui.mail_query
+		search.clear_button_enabled=true
+		search.max_length=120
+		search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		search.custom_minimum_size.y=42
+		search.add_theme_font_size_override("font_size",17)
+		search.add_theme_color_override("font_placeholder_color",DIM)
+		search.add_theme_color_override("font_color",INK)
+		search.add_theme_color_override("caret_color",BRICK)
+		search.add_theme_color_override("selection_color",BRICK_SOFT)
+		for state in ["normal","focus","read_only"]: search.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+		search_row.add_child(search)
+		search.focus_entered.connect(func(): frame.add_theme_stylebox_override("panel",paint(RAISED,30,17,5,BRICK)))
+		search.focus_exited.connect(func(): frame.add_theme_stylebox_override("panel",paint(RAISED,30,17,5)))
+		if wide:
+			var gap:=Control.new()
+			gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			gap.size_flags_stretch_ratio=0.36
+			bar.add_child(gap)
+		if counts.PENDING>0 and not compact:
+			var jump:=_button(bar,"Ждут ответа  ·  %d"%counts.PENDING,"MailFilter_PENDING",Callable(ui,"_mail_filter").bind("PENDING"),"clock",false,AMBER)
+			jump.add_theme_stylebox_override("normal",paint(Color("#59432e") if ui.mail_filter=="PENDING" else Color("#433526"),22,18,8))
+			jump.tooltip_text="Показать письма, на которые ещё можно ответить"
+	if not compact:
+		_rule(bar,true)
+		var account:=_row(bar,10)
+		account.size_flags_horizontal=Control.SIZE_SHRINK_END
+		account.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var names:=_column(account,1)
+		names.custom_minimum_size.x=150
+		var user_name:=_fit(_text(names,str(ui.career.get("player_name","Игрок")),17,INK,true))
+		user_name.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		_text(names,"Личная почта",14,DIM).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		_image(account,ClubArt.account_avatar(ui.career,"you"),42)
+	var box:=_column(parent,10)
+	box.name="PlayerMailbox"
+	box.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	if not ui.mail_notice.is_empty():
+		var notice:=_panel(box,paint(RAISED,9,16,10))
+		_text(notice,ui.mail_notice,16,AMBER,true,true).name="MailNotice"
+	if reading:
+		letter_view(ui,box,selected,size,adjacent)
+		return
+
+	var workspace:=_box(box,wide,16 if wide else 10)
+	workspace.name="MailWorkspace"
+	workspace.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	_folders(ui,workspace,counts,waiting,wide,compact,size)
+	var card:=_panel(workspace,paint(PAPER,18))
+	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var list:=_column(card,0)
 	list.name="MailList"
-	list.add_theme_constant_override("separation",8)
-	list_frame.add_child(list)
-	var list_head := HBoxContainer.new()
-	list.add_child(list_head)
-	var folder_name := "Входящие"
-	for spec in FOLDERS:
-		if spec[0]==ui.mail_filter: folder_name=str(spec[1])
-	var folder_title := ink_label(ui,folder_name,20,folder_tint,true)
-	folder_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	list_head.add_child(folder_title)
-	var count_label := ink_label(ui,"",15,folder_tint,true)
-	count_label.name="MailResultCount"
-	list_head.add_child(count_label)
-	list.add_child(HSeparator.new())
-	var search_row := HBoxContainer.new()
-	search_row.add_theme_constant_override("separation",6)
-	list.add_child(search_row)
-	var search := LineEdit.new()
-	search.name="MailSearch"
-	search.placeholder_text="Поиск по теме или отправителю"
-	search.text=ui.mail_query
-	search.max_length=120
-	search.clear_button_enabled=true
-	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	search.custom_minimum_size=Vector2(0,36)
-	search.add_theme_stylebox_override("normal",pane_style(Color("#0e1928"),Color("#3a506b"),7))
-	search.add_theme_stylebox_override("focus",pane_style(Color("#142337"),folder_tint,7))
-	search.add_theme_color_override("font_color",INK)
-	search.add_theme_color_override("font_placeholder_color",SECONDARY)
-	search_row.add_child(search)
-	var filters := HFlowContainer.new()
-	filters.add_theme_constant_override("h_separation",6)
-	filters.add_theme_constant_override("v_separation",5)
-	list.add_child(filters)
-	var category_select := OptionButton.new()
-	category_select.name="MailCategory"
-	category_select.fit_to_longest_item=false
-	category_select.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	category_select.custom_minimum_size.x=125
-	for entry in CATEGORY_FILTERS: category_select.add_item(str(entry[1]))
-	category_select.select(clampi(int(ui.mail_category),0,CATEGORY_FILTERS.size()-1))
-	action_style(category_select,false,folder_tint)
-	filters.add_child(category_select)
-	var sort_select := OptionButton.new()
-	sort_select.name="MailSort"
-	sort_select.fit_to_longest_item=false
-	sort_select.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	sort_select.custom_minimum_size.x=135
-	for label in SORT_LABELS: sort_select.add_item(label)
-	sort_select.select(clampi(int(ui.mail_sort),0,SORT_LABELS.size()-1))
-	action_style(sort_select,false,folder_tint)
-	filters.add_child(sort_select)
-	var results := VBoxContainer.new()
+	var tools:=_row(_panel(list,paint(Color.TRANSPARENT,0,14 if compact else 20,6 if compact else 10)),8 if compact else 12)
+	if not compact: _text(tools,_folder_name(ui.mail_filter),21,INK,true)
+	var count:=_text(tools,"",15,MUTED,true)
+	count.name="MailResultCount"
+	count.visible=not compact and size.x>=1170
+	var busy:=_busy(ui)
+	var gift: Button
+	if reward_id>0 and size.x>=1750 and ui.mail_filter in ["ALL","UNREAD"]:
+		gift=_button(tools,"Подарок ELITE","MailOpenReward",_open_one.bind(ui,reward_id),"reward",false,MINT)
+		gift.add_theme_stylebox_override("normal",paint(Color("#2e3b32"),20,14,7))
+		gift.disabled=busy
+		UISizes.set_button_hint(gift,ui._t("Finish the current activity first."),"Открыть непрочитанное письмо с наградой")
+	var filler:=Control.new()
+	filler.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tools.add_child(filler)
+	var category:=_picker(tools,"MailCategory",CATEGORY_FILTERS.map(func(entry):return entry[1]),ui.mail_category,"filter",176)
+	var sort:=_picker(tools,"MailSort",SORT_LABELS,ui.mail_sort,"sort",292)
+	_rule(tools,true)
+	# Reserve the page controls even for three-digit counts, long folder
+	# names, and a live query in a narrow workspace.
+	var dense_toolbar:=size.x-(271.0 if wide else 0.0)<1300.0
+	var read:=_button(tools,"" if dense_toolbar else "Прочитать все","MailReadAll",Callable(ui,"_mail_read_all"),"read",false,MUTED,true)
+	read.accessibility_name="Отметить все входящие как прочитанные"
+	read.disabled=Mail.bulk_unread(ui.career)==0 or busy
+	var reason: String=ui._t("Finish the current activity first.") if busy else "Нет новых писем." if reward_id==0 else "Подарки отмечаются прочитанными только при открытии."
+	UISizes.set_button_hint(read,reason,read.accessibility_name+("\nПисьмо с подарком нужно открыть отдельно." if reward_id>0 and not read.disabled else ""))
+	var pages:=_row(tools,6)
+	pages.name="MailPagination"
+	pages.size_flags_horizontal=Control.SIZE_SHRINK_END
+	_rule(list)
+	var results:=_column(list,0)
 	results.name="MailResults"
 	results.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	results.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	results.add_theme_constant_override("separation",6)
-	list.add_child(results)
-	render_results(ui,results,count_label,messages,selected,busy,folder_tint)
+	var search_index: Dictionary={}
+	var update:=func():
+		if is_instance_valid(gift): gift.visible=ui.mail_query.strip_edges().is_empty() and ui.mail_category==0
+		_render_results(ui,results,count,pages,messages,size,search_index)
+	update.call()
 	search.text_changed.connect(func(value: String):
 		ui.mail_query=value
 		ui.mail_page=0
-		render_results(ui,results,count_label,messages,selected,busy,folder_tint)
-	)
-	category_select.item_selected.connect(func(index: int):
+		update.call())
+	# Enter from the search box focuses, but never silently reads a letter.
+	search.text_submitted.connect(func(_value: String):
+		var first:=results.find_child("MailOpen_*",true,false) as Button
+		if is_instance_valid(first) and not first.disabled: first.grab_focus())
+	category.item_selected.connect(func(index: int):
 		ui.mail_category=index
 		ui.mail_page=0
-		render_results(ui,results,count_label,messages,selected,busy,folder_tint)
-	)
-	sort_select.item_selected.connect(func(index: int):
+		update.call())
+	sort.item_selected.connect(func(index: int):
 		ui.mail_sort=index
 		ui.mail_page=0
-		render_results(ui,results,count_label,messages,selected,busy,folder_tint)
-	)
+		update.call())
 
-	if wide:
-		var reader_frame := PanelContainer.new()
-		reader_frame.name="MailReadingPane"
-		reader_frame.custom_minimum_size=Vector2(370,pane_height)
-		reader_frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		reader_frame.size_flags_stretch_ratio=1.5
-		var reader_tint := BLUE if selected.is_empty() else letter_tint(letter_category(selected))
-		reader_frame.add_theme_stylebox_override("panel",pane_style(Color("#141d2a").lerp(reader_tint,0.035),Color("#303c4d").lerp(reader_tint,0.40),20))
-		workspace.add_child(reader_frame)
-		var reader_scroll := ScrollContainer.new()
-		reader_scroll.name="MailReaderScroll"
-		reader_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		reader_frame.add_child(reader_scroll)
-		var reader := VBoxContainer.new()
-		reader.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		reader.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		reader.add_theme_constant_override("separation",12)
-		reader_scroll.add_child(reader)
-		if selected.is_empty():
-			reader.alignment=BoxContainer.ALIGNMENT_CENTER
-			var art := icon_view(art_texture(),Vector2(255,148))
-			art.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-			reader.add_child(art)
-			var empty_title := ink_label(ui,"Центр сообщений",25,INK,true)
-			empty_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			reader.add_child(empty_title)
-			var note := ink_label(ui,"Открой письмо, чтобы увидеть его содержание, условия и доступные действия.",15,SECONDARY)
-			note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			reader.add_child(note)
-		else:
-			letter_view(ui,reader,selected)
+static func _picker(parent: Control,id: String,options: Array,index: int,icon: String,width: int) -> OptionButton:
+	var picker:=OptionButton.new()
+	picker.name=id
+	picker.fit_to_longest_item=false
+	picker.accessibility_name="Тип письма" if id=="MailCategory" else "Порядок писем"
+	for option in options:
+		picker.add_icon_item(Art.icon(icon,MUTED,20),str(option))
+	picker.select(clampi(index,0,options.size()-1))
+	_style(picker,false,MUTED)
+	picker.custom_minimum_size.x=width
+	parent.add_child(picker)
+	return picker
 
-static func render_results(ui,results: VBoxContainer,count_label: Label,messages: Array,selected: Dictionary,busy: bool,folder_tint: Color) -> void:
-	for child in results.get_children():
-		results.remove_child(child)
+static func _folders(ui,parent: Control,counts: Dictionary,waiting: Array,wide: bool,compact: bool,size: Vector2) -> void:
+	var nav: BoxContainer=_box(parent,not wide,4)
+	nav.name="MailFolders"
+	nav.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN if wide else Control.SIZE_EXPAND_FILL
+	if wide: nav.custom_minimum_size.x=255
+	var specs:=FOLDERS.duplicate()
+	if compact and (counts.PENDING>0 or ui.mail_filter=="PENDING"): specs.insert(2,["PENDING","Ждут ответа","clock"])
+	for entry in specs:
+		var key:=str(entry[0])
+		var active: bool=ui.mail_filter==key
+		var tone:=BRICK if active else INK if counts[key]>0 else DIM
+		var item:=_panel(nav,paint(BRICK_SOFT if active else Color.TRANSPARENT,24))
+		item.custom_minimum_size.y=51 if wide else 43
+		if not wide: item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var content:=_row(_panel(item,paint(Color.TRANSPARENT,0,16 if wide else 9,4)),12 if wide else 8)
+		if not compact: _image(content,Art.icon(entry[2],tone),22)
+		var label:=_text(content,entry[1],17 if wide else 15,tone,active)
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		_text(content,str(counts[key]),15,tone,active or key=="UNREAD")
+		var hit:=_hit_area(item,"MailFilter_"+key,Callable(ui,"_mail_filter").bind(key),"%s: %d"%[entry[1],counts[key]],false,24)
+		hit.accessibility_name=("%s: %d"%[entry[1],counts[key]])+(" · выбрана" if active else "")
+	if not wide or waiting.is_empty() or size.y<550.0: return
+	var soon: Dictionary=waiting.front()
+	var note:=_column(_panel(nav,paint(Color.TRANSPARENT,0,16,20)),12)
+	_rule(note)
+	_text(note,"Ближайший срок ответа",14,DIM,true)
+	var tile:=_panel(note,paint(PAPER,12))
+	var copy:=_column(_panel(tile,paint(Color.TRANSPARENT,0,14,14)),8)
+	var author:=_row(copy,8)
+	_sender_face(ui,author,soon,32)
+	_fit(_text(author,sender(ui,soon),16,INK,true))
+	_text(copy,subject(ui,soon),15,MUTED,false,true)
+	var time:=_row(copy,6)
+	_image(time,Art.icon("clock",AMBER,19),19)
+	_text(time,"По "+_last_day(soon),15,AMBER,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_image(time,Art.icon("open",AMBER,18),18)
+	_hit_area(tile,"MailClosestDeadline",_open_one.bind(ui,int(soon.id)),"Открыть письмо от "+sender(ui,soon),_busy(ui),12)
+
+static func _reset_search(ui) -> void:
+	ui.mail_query=""
+	ui.mail_category=0
+	ui.mail_page=0
+	ui._mail_refresh()
+
+static func _clear(control: Control) -> void:
+	for child in control.get_children():
+		control.remove_child(child)
 		child.queue_free()
-	var visible := filtered(ui,messages)
-	count_label.text=str(visible.size())
-	var pages := maxi(1,ceili(float(visible.size())/12.0))
+
+static func _render_results(ui,parent: VBoxContainer,count: Label,tools: HBoxContainer,messages: Array,size: Vector2,search_index: Dictionary) -> void:
+	_clear(parent)
+	_clear(tools)
+	var found:=filtered(ui,messages,search_index)
+	var searching: bool=not ui.mail_query.strip_edges().is_empty() or ui.mail_category!=0
+	count.text="Найдено: %d"%found.size() if searching else str(found.size())
+	var pages:=maxi(1,ceili(float(found.size())/PAGE_SIZE))
 	ui.mail_page=clampi(ui.mail_page,0,pages-1)
-	var rows := VBoxContainer.new()
-	rows.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	rows.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	rows.add_theme_constant_override("separation",6)
-	if not visible.is_empty():
-		var scroller := ScrollContainer.new()
-		scroller.name="MailListScroll"
-		scroller.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		scroller.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		results.add_child(scroller)
-		scroller.add_child(rows)
-	else:
-		results.add_child(rows)
-	for m in visible.slice(ui.mail_page*12,(ui.mail_page+1)*12):
-		letter_row(ui,rows,m,selected,busy)
-	if visible.is_empty():
-		var empty := VBoxContainer.new()
-		empty.name="MailEmptyState"
-		empty.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		empty.alignment=BoxContainer.ALIGNMENT_CENTER
-		empty.add_theme_constant_override("separation",9)
-		rows.add_child(empty)
-		var glyph := icon_view(letter_icon("archive" if ui.mail_filter=="ARCHIVE" else "message"),Vector2(52,52))
-		glyph.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-		empty.add_child(glyph)
-		var searching: bool=not ui.mail_query.strip_edges().is_empty() or ui.mail_category!=0
-		var heading := ink_label(ui,"Ничего не найдено" if searching else "Папка пуста",18,INK,true)
-		heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		empty.add_child(heading)
-		var hints := {"UNREAD":"Нет непрочитанных сообщений.","OFFERS":"Предложения клубов появятся здесь.","NETWORK":"Знакомства и приглашения в миксы появятся здесь.","ARCHIVE":"Архивированные письма можно найти здесь."}
-		var note := ink_label(ui,"Измени запрос или выбери другой тип письма." if searching else str(hints.get(ui.mail_filter,"Новые письма будут появляться по ходу карьеры.")),14,SECONDARY)
-		note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		empty.add_child(note)
+	var start:=int(ui.mail_page)*PAGE_SIZE
+	var end:=mini(start+PAGE_SIZE,found.size())
+	tools.visible=pages>1
 	if pages>1:
-		var pager := HBoxContainer.new()
-		pager.alignment=BoxContainer.ALIGNMENT_CENTER
-		results.add_child(pager)
-		var prev := button(ui,pager,"‹","MailPrev",Callable(ui,"_mail_page").bind(-1))
-		action_style(prev,false,folder_tint)
-		prev.disabled=ui.mail_page<=0
-		UISizes.set_button_hint(prev,"Первая страница","Предыдущая страница")
-		pager.add_child(ink_label(ui,"%d–%d / %d"%[ui.mail_page*12+1,mini((ui.mail_page+1)*12,visible.size()),visible.size()],13,SECONDARY))
-		var next := button(ui,pager,"›","MailNext",Callable(ui,"_mail_page").bind(1))
-		action_style(next,false,folder_tint)
-		next.disabled=ui.mail_page+1>=pages
-		UISizes.set_button_hint(next,"Последняя страница","Следующая страница")
+		_rule(tools,true)
+		_text(tools,"%d–%d из %d"%[start+1,end,found.size()],15,MUTED)
+		for step in [-1,1]:
+			var back: bool=step<0
+			var turn:=_button(tools,"","MailPrev" if back else "MailNext",Callable(ui,"_mail_page").bind(step),"prev" if back else "next",false,MUTED,true)
+			turn.disabled=ui.mail_page==0 if back else ui.mail_page==pages-1
+			turn.accessibility_name="Предыдущая страница" if back else "Следующая страница"
+			UISizes.set_button_hint(turn,"Первая страница" if back else "Последняя страница",turn.accessibility_name)
+	var scroll:=_scroll(parent,"MailListScroll")
+	_remember_scroll(ui,scroll)
+	var rows:=_column(scroll,0)
+	if found.is_empty():
+		rows.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		_empty(ui,rows,size)
+		return
+	var order:=PackedInt64Array()
+	for m in found: order.append(int(m.id))
+	var first_letter: bool=messages.size()==1 and found[0].get("subject","")=="WELCOME_MAIL" and ui.mail_filter=="ALL" and not searching
+	var line_height:=clampi(floori((size.y-140.0)/PAGE_SIZE),47,74)
+	for i in range(start,end):
+		var message: Dictionary=found[i]
+		var open:=_read.bind(ui,int(message.id),order)
+		if first_letter:
+			_welcome(ui,rows,message,open,size)
+		else:
+			_letter_row(ui,rows,message,open,size.x,line_height)
 
-static func letter_row(ui,rows: Control,m: Dictionary,selected: Dictionary,busy: bool) -> void:
-	var fresh := not bool(m.get("read",false))
-	var category := letter_category(m)
-	var tint := letter_tint(category)
-	var chosen := not selected.is_empty() and int(m["id"])==int(selected["id"])
-	var open := button(ui,rows,"","MailOpen_"+str(m["id"]),Callable(ui,"_mail_open").bind(int(m["id"])))
-	open.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	open.custom_minimum_size.y=94
-	open.clip_contents=true
-	var normal := letter_style(tint,fresh)
-	normal.bg_color=Color("#161f2b").lerp(tint,0.30 if chosen else (0.16 if fresh else 0.075))
-	normal.border_width_left=5 if chosen else (4 if fresh else 2)
-	normal.border_color=tint if chosen or fresh else tint.darkened(0.48)
-	if chosen: normal.set_border_width_all(1)
-	if chosen: normal.border_width_left=5
-	open.add_theme_stylebox_override("normal",normal)
-	open.add_theme_stylebox_override("hover",letter_style(tint,fresh,true))
-	open.add_theme_stylebox_override("pressed",letter_style(tint,true,true))
-	open.add_theme_stylebox_override("disabled",normal)
-	open.disabled=busy
-	UISizes.set_button_hint(open,ui._t("Finish the current activity first.") if busy else "",sender(ui,m)+" · "+subject(ui,m))
-	var margin := MarginContainer.new()
-	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	open.add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for edge in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+edge,10 if edge in ["left","right"] else 7)
-	var row := HBoxContainer.new()
-	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation",9)
-	margin.add_child(row)
-	var icon := icon_view(_sender_icon(m,category),Vector2(37,37))
-	icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	row.add_child(icon)
-	var words := VBoxContainer.new()
-	words.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	words.alignment=BoxContainer.ALIGNMENT_CENTER
-	words.add_theme_constant_override("separation",3)
-	row.add_child(words)
-	var sender_label := ink_label(ui,("●  " if fresh else "")+sender(ui,m),14,tint if fresh or chosen else INK,true)
-	sender_label.clip_text=true
-	sender_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	sender_label.autowrap_mode=TextServer.AUTOWRAP_OFF
-	words.add_child(sender_label)
-	var title := ink_label(ui,subject(ui,m),14,INK if fresh else SECONDARY)
-	title.clip_text=true
-	title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.autowrap_mode=TextServer.AUTOWRAP_OFF
-	words.add_child(title)
-	var snippet := ink_label(ui,preview(ui,m),12,SECONDARY)
-	snippet.clip_text=true
-	snippet.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	snippet.autowrap_mode=TextServer.AUTOWRAP_OFF
-	words.add_child(snippet)
-	var date_col := VBoxContainer.new()
-	date_col.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	date_col.alignment=BoxContainer.ALIGNMENT_CENTER
-	row.add_child(date_col)
-	var date := ink_label(ui,Cal.date_text(int(m["day"])),12,SECONDARY)
-	date.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	date_col.add_child(date)
-	var active := Mail.opportunity(ui.career,m)
+
+static func _empty(ui,parent: Control,size: Vector2) -> void:
+	var holder:=CenterContainer.new()
+	holder.name="MailEmptyState"
+	holder.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	parent.add_child(holder)
+	var copy:=_column(holder,12)
+	copy.custom_minimum_size.x=minf(480,size.x-60)
+	var art:=Art.new()
+	art.custom_minimum_size.y=175 if size.y>730 else 104
+	copy.add_child(art)
+	var searching: bool=not ui.mail_query.strip_edges().is_empty() or ui.mail_category!=0
+	var titles:={"UNREAD":"Всё прочитано","OFFERS":"Предложений пока нет","NETWORK":"Нет приглашений","PENDING":"Все письма разобраны","ARCHIVE":"Архив пуст"}
+	var notes:={"UNREAD":"Новые письма будут отмечены точкой.","OFFERS":"Здесь появятся приглашения на просмотр и предложения контрактов.","NETWORK":"Здесь появятся знакомства по рекомендации и приглашения в миксы.","PENDING":"Сейчас ни одно письмо не требует ответа.","ARCHIVE":"Сюда можно перенести прочитанные письма и вернуть их во входящие в любой момент."}
+	var heading:=_text(copy,"Ничего не найдено" if searching else str(titles.get(ui.mail_filter,"Входящие пусты")),24,INK,true)
+	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	var hint:=_text(copy,"Попробуй другую тему, имя отправителя или тип письма." if searching else str(notes.get(ui.mail_filter,"Приглашения, новости и награды карьеры появятся здесь.")),16,MUTED,false,true)
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	if searching:
+		var reset:=_button(copy,"Сбросить поиск","MailClearSearch",_reset_search.bind(ui),"close",false,BRICK)
+		reset.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	elif ui.mail_filter!="ALL":
+		var back:=_button(copy,"Ко входящим","MailEmptyBack",Callable(ui,"_mail_filter").bind("ALL"),"back",false,BRICK)
+		back.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+
+static func _welcome(ui,rows: Control,m: Dictionary,open: Callable,size: Vector2) -> void:
+	# A fresh career normally has a single welcome letter.
+	rows.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var holder:=CenterContainer.new()
+	holder.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	rows.add_child(holder)
+	var tile:=_panel(holder,paint(PAPER,18))
+	tile.custom_minimum_size.x=minf(size.x-(340.0 if size.x>=1480.0 else 80.0),1120.0)
+	var body:=_row(_panel(tile,paint(Color.TRANSPARENT,0,14,12)),34)
+	var copy:=_column(body,14)
+	copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var sender_row:=_row(copy,12)
+	var fresh:=not bool(m.get("read",false))
+	_chip(sender_row,"Новое" if fresh else "Прочитано",BRICK if fresh else MUTED)
+	_text(sender_row,sender(ui,m),16,INK,true)
+	_text(sender_row,Cal.date_text(int(m.day)),15,DIM)
+	_text(copy,subject(ui,m),31,INK,true,true)
+	_text(copy,"Здесь будут приглашения на просмотр, контракты клубов и сообщения от игроков.",17,MUTED,false,true)
+	var link:=_chip(copy,"Открыть письмо   →",BRICK,true)
+	link.add_theme_stylebox_override("normal",paint(BRICK,11,18,12))
+	link.add_theme_font_size_override("font_size",16)
+	if size.x>=1110 and size.y>470:
+		var art:=Art.new()
+		art.custom_minimum_size=Vector2(clampf(size.x*0.22,260,400),245)
+		body.add_child(art)
+	_hit_area(tile,"MailOpen_"+str(m.id),open,subject(ui,m),_busy(ui),18)
+
+static func _letter_row(ui,rows: Control,m: Dictionary,open: Callable,width: float,height: int) -> void:
+	var fresh:=not bool(m.get("read",false))
+	var id:=str(m.id)
+	var small:=width<1110
+	var medium:=width<1570
+	var active:=Mail.opportunity(ui.career,m)
+	var muted:=MUTED if fresh else DIM
+	var ink:=INK if fresh else MUTED
+	var style:=paint(Color("#312c28") if fresh else PAPER)
+	style.border_width_bottom=1
+	style.border_color=Color("#3a3531")
+	var tile:=_panel(rows,style)
+	tile.name="MailRow_"+id
+	tile.custom_minimum_size.y=68 if small else height
+	var line:=_row(_panel(tile,paint(Color.TRANSPARENT,0,18,4)),12 if medium else 17)
+	var indicator:=_panel(line,paint(BRICK if fresh else Color.TRANSPARENT,5))
+	indicator.custom_minimum_size=Vector2(9,9)
+	indicator.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	if fresh: indicator.name="MailUnread_"+id
+	_sender_face(ui,line,m,37 if height<58 else 42)
+	var words: Control=line
+	if small:
+		words=_column(line,4)
+		words.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var author:=sender(ui,m).replace("\n"," ").replace("\r"," ")
+	var label:=_text(words,author,18 if fresh else 17,ink,fresh)
+	_fit(label,0 if small else 214 if medium else 255,small)
+	var item:=_row(words,12)
+	var title:=subject(ui,m).replace("\n"," ").replace("\r"," ")
+	var topic:=_fit(_text(item,title,18 if fresh else 17,ink,fresh))
+	var hint:=preview(ui,m)
+	if not small and not hint.is_empty() and hint!=title:
+		var natural:=topic.get_theme_font("font").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,topic.get_theme_font_size("font_size")).x
+		topic.custom_minimum_size.x=clampf(ceilf(natural)+3,44,292 if medium else 426)
+		topic.size_flags_horizontal=Control.SIZE_FILL
+		_fit(_text(item,"·   "+hint,16,muted))
 	if not active.is_empty():
-		var remaining := int(m.get("expires",0))-int(ui.career.get("day",1))
-		var deadline := ink_label(ui,"%d дн."%remaining,12,Color("#ff9a94") if remaining<=1 else Color("#ffd073"),true)
-		deadline.name="MailDeadline_"+str(m["id"])
-		deadline.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		date_col.add_child(deadline)
+		var until:=_deadline(m,int(ui.career.get("day",1)))
+		_chip(line,until,BRICK if int(m.expires)-int(ui.career.get("day",1))<=1 else AMBER).name="MailDeadline_"+id
+	elif Mail.requires_open(m):
+		_chip(line,"Награда",MINT)
 	else:
-		var status := status_text(ui,m,active)
-		if not status.is_empty():
-			var state_label := ink_label(ui,status,12,status_tint(status))
-			state_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-			date_col.add_child(state_label)
+		var state:=status_text(ui,m,active)
+		if not state.is_empty() and not small: _chip(line,state,status_tint(state))
+	var date:=Cal.date_text(int(m.get("day",1)))
+	var received:=_text(line,"Сегодня" if int(m.get("day",1))==int(ui.career.get("day",1)) else date,16,BRICK if fresh else DIM,fresh)
+	received.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	received.custom_minimum_size.x=105
+	var description := "%s%s   ·   %s\n%s"%["Новое   ·   " if fresh else "",author,date,title]
+	if not hint.is_empty(): description+="\n"+hint.left(260)
+	if not active.is_empty(): description+="\nПоследний день для ответа: "+_last_day(m)
+	var link:=_hit_area(tile,"MailOpen_"+id,open,description,_busy(ui))
+	UISizes.set_button_hint(link,ui._t("Finish the current activity first."),description)
 
-static func letter_view(ui,box: VBoxContainer,selected: Dictionary) -> void:
-	var nav := HBoxContainer.new()
-	box.add_child(nav)
-	var back := button(ui,nav,"←  К письмам","MailClose",Callable(ui,"_mail_open").bind(0))
-	action_style(back)
-	var detail := VBoxContainer.new()
+# Capture the current filtered order before _mail_open marks a message read.
+# This keeps next/previous stable in Unread even after rows drop out or reorder.
+static func _read(ui,id: int,order: PackedInt64Array) -> void:
+	if _busy(ui): return
+	ui.set_meta("mail_read_order",order)
+	ui._mail_open(id)
+
+static func _open_one(ui,id: int) -> void:
+	if _busy(ui): return
+	var order:=PackedInt64Array()
+	for m in filtered(ui,Mail.state(ui.career).messages): order.append(int(m.id))
+	if not order.has(id): order=PackedInt64Array([id])
+	_read(ui,id,order)
+
+static func _step(ui,id: int,index: int) -> void:
+	if _busy(ui) or Mail.find(ui.career,id).is_empty(): return
+	ui.mail_page=floori(float(index)/PAGE_SIZE)
+	ui._mail_open(id)
+
+static func _reader_nav(ui,bar: Control,messages: Array,selected: Dictionary,compact: bool) -> Array:
+	var back:=_button(bar,"К письмам" if compact else _folder_name(ui.mail_filter),"MailClose",Callable(ui,"_mail_open").bind(0),"back")
+	back.tooltip_text="К письмам: "+_folder_name(ui.mail_filter)
+	var edge:=Control.new()
+	edge.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bar.add_child(edge)
+	var valid:={}
+	for m in messages:
+		if m is Dictionary: valid[int(m.id)]=m
+	var order:=PackedInt64Array()
+	for id in ui.get_meta("mail_read_order",PackedInt64Array()):
+		if valid.has(id): order.append(id)
+	# Home and LINK can open an exact letter without going through a row.
+	# In that case recover a sensible order only from the current filters.
+	if not order.has(int(selected.id)):
+		order.clear()
+		for letter in filtered(ui,messages): order.append(int(letter.id))
+		if order.has(int(selected.id)): ui.set_meta("mail_read_order",order)
+	var pos:=order.find(int(selected.id))
+	var adjacent: Array=[]
+	if pos<0 or order.size()<2: return adjacent
+	_text(bar,"%d из %d"%[pos+1,order.size()],16,MUTED)
+	for delta in [-1,1]:
+		var next:=pos+int(delta)
+		var prev: bool=delta<0
+		var exists:=next>=0 and next<order.size()
+		var cb:=_step.bind(ui,order[next] if exists else 0,next)
+		var link:=_button(bar,"","MailDetailPrevious" if prev else "MailDetailNext",cb,"prev" if prev else "next")
+		link.disabled=not exists or _busy(ui)
+		link.accessibility_name="Предыдущее письмо" if prev else "Следующее письмо"
+		var note: String=ui._t("Finish the current activity first.") if _busy(ui) else "Первое письмо" if prev else "Последнее письмо"
+		if exists:
+			var item: Dictionary=valid[order[next]]
+			adjacent.append({"letter":item,"index":next,"prev":prev})
+			link.tooltip_text="%s: %s"%[sender(ui,item),subject(ui,item)]
+		UISizes.set_button_hint(link,note,link.tooltip_text)
+	return adjacent
+
+static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjacent: Array) -> void:
+	var scroll:=_scroll(box,"MailReaderScroll")
+	_remember_scroll(ui,scroll)
+	var frame:=_panel(scroll,paint(Color.TRANSPARENT,0,maxi(0,roundi((size.x-1620.0)*0.5)),0))
+	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	frame.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	var detail:=_column(frame,18)
 	detail.name="MailDetail"
-	detail.add_theme_constant_override("separation",12)
-	box.add_child(detail)
-	var category := letter_category(selected)
-	var tint := letter_tint(category)
-	var categories := {"contract":"КЛУБЫ И КОНТРАКТЫ","network":"СВЯЗИ","medical":"ЗДОРОВЬЕ","security":"БЕЗОПАСНОСТЬ","reward":"НАГРАДЫ","message":"СООБЩЕНИЕ","career":"КАРЬЕРА","finance":"ФИНАНСЫ"}
-	chip(ui,detail,str(categories.get(category,"СООБЩЕНИЕ")),tint)
-	var heading: Label=ink_label(ui,subject(ui,selected),28,INK,true)
-	heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	var title_row := HBoxContainer.new()
-	title_row.add_theme_constant_override("separation",10)
-	detail.add_child(title_row)
-	var badge := TextureRect.new()
-	badge.texture=_sender_icon(selected,category)
-	badge.custom_minimum_size=Vector2(40,40)
-	badge.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	badge.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	badge.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	title_row.add_child(badge)
-	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	heading.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	title_row.add_child(heading)
-	var terms_for_sender: Dictionary = selected.get("terms",{})
-	var sender_id := str(selected.get("tag","")) if selected.get("kind","")=="INTRO" else str(terms_for_sender.get("sponsor","")) if selected.get("kind","")=="MIX" else ""
+	var columns:=size.x>=1010
+	var body:=_box(detail,columns,14)
+	var category:=letter_category(m)
+	var active:=Mail.opportunity(ui.career,m)
+	var tint:=letter_tint(category)
+	var kind:=str(m["kind"])
+	var compact:=size.y<740
+	var paper:=_panel(body,paint(PAPER,18,24 if compact else 36,22 if compact else 32))
+	paper.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	paper.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	var letter:=_column(paper,18 if compact else 24)
+	var line:=_row(letter,12)
+	_chip(line,category_name(category),tint)
+	if bool(m.get("archived",false)): _chip(line,"В архиве",MUTED)
+	var date:=_text(line,"Получено: "+Cal.date_text(int(m.get("day",1))),16,MUTED)
+	date.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	date.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_text(letter,subject(ui,m),27 if compact else 32,INK,true,true).name="MailSubject"
+	var header:=_row(letter,14)
+	_sender_face(ui,header,m,54)
+	var names:=_column(header,3)
+	var saved: Dictionary=m.get("terms",{})
+	var sender_id:=str(m.get("tag","")) if kind=="INTRO" else str(saved.get("sponsor","")) if kind=="MIX" else ""
 	if not sender_id.is_empty():
-		var sender_row := HBoxContainer.new()
-		detail.add_child(sender_row)
-		sender_row.add_child(ui._nickname_button(sender_id,sender(ui,selected),13,ui.TEXT))
-		sender_row.add_child(ui._label(Cal.date_text(int(selected["day"])),13,ui.MUTED,false))
+		var profile: Button=ui._nickname_button(sender_id,sender(ui,m),18,INK)
+		profile.add_theme_color_override("font_hover_color",BRICK)
+		profile.add_theme_font_override("font",BOLD)
+		profile.disabled=profile.disabled or _busy(ui)
+		names.add_child(profile)
 	else:
-		var meta: Label=ui._label(sender(ui,selected)+"  ·  "+Cal.date_text(int(selected["day"])),13,ui.MUTED,false)
-		meta.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		detail.add_child(meta)
-	detail.add_child(HSeparator.new())
-	var active := Mail.opportunity(ui.career,selected)
-	var status := status_text(ui,selected,active)
-	if not status.is_empty(): chip(ui,detail,status,status_tint(status))
-	var content := ""
-	match str(selected["subject"]):
-		"WELCOME_MAIL": content="Сюда будут приходить реальные приглашения на просмотр и контракты клубов. Проверяй почту после перемотки времени."
-		"TRIAL_INVITE":
-			content="Приглашаем тебя на просмотр из трёх карт. По результатам решим, предложить ли контракт."
-			if selected.get("terms",{}).get("source","")=="NETWORK":
-				content="%s порекомендовал тебя нашему тренерскому штабу. "%str(selected["terms"].get("recommended_name",""))+content
-		"NETWORK_INTRO":
-			content="%s рассказал мне о тебе. Давай добавимся и будем на связи."%str(selected.get("terms",{}).get("recommended_name",""))
-		"NETWORK_MIX":
-			content="Го сыграем FACEIT-микс? Пати: %s. Присоединяйся, когда все свободны. Действуют обычные правила поиска."%" + ".join(PackedStringArray(selected.get("terms",{}).get("names",[])))
-		"CONTRACT_OFFER": content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
-		"EXPIRY_REMINDER": content="Проверь актуальные предложения до истечения срока."
-		"MEDICAL_INJURY":
-			var injury: Dictionary = selected.get("terms",{})
-			content = "%s. Полное восстановление: %s. Возвращение к игре: %s. Пока идёт восстановление, эффективность тренировок и игр снижена." % [Injuries.title(injury,ui.ui_language=="ru"),Cal.date_text(int(injury.get("end",selected["day"]))),Cal.date_text(int(injury.get("leave_until",selected["day"])))]
-		"MEDICAL_RETURNED": content="Можно снова играть и тренироваться. Готовность постепенно вернётся в норму."
-		"MEDICAL_RECOVERED": content="Травма больше не влияет на твою эффективность."
-		"DM_ELITE_DROP":
-			var reward: Dictionary = selected.get("terms",{})
-			content = "Редкий подарок за реальную тренировку на CYBERSHOKE (%s): %s (%s). Стоимость на момент получения: $%d игровых денег. Предмет уже в твоём инвентаре. Можешь оставить его или продать; это бонус, а не регулярный доход."%[str(reward.get("map","")),str(reward.get("name",selected.get("detail",""))),str(reward.get("wear","")),int(reward.get("value",0))]
-		"DM_PRO_ONLINE": content="На момент уведомления %s тренировались на %s. Открой CYBERSHOKE, чтобы проверить, кто сейчас на сервере."%[str(selected.get("detail","")),str(selected.get("tag",""))]
-		"BIRTHDAY": content="Поздравляем! Тебе исполнилось %s."%str(selected["detail"])
-		"FACEIT_ELO_REFUND":
-			var terms: Dictionary = selected.get("terms", {})
-			content = "Жалоба №%d подтверждена. +%d Elo возвращено на аккаунт %s. Матчей с компенсацией: %d. Результаты матчей не изменены." % [int(terms.get("case", 0)), int(terms.get("elo", 0)), str(terms.get("account", "")), int(terms.get("matches", 0))]
-		"SALARY": content="Начислена зарплата: $%s."%str(selected["detail"])
-		"AIM_MONTHLY_RESULT":
-			var terms: Dictionary = selected.get("terms",{})
-			var dates: Script = load("res://scripts/career_dates.gd")
-			content = "%s: место #%d, %d Elo месяца, %d рейтинговых дуэлей. Начислено: $%d. Новый месяц начинается с нуля; общий AIM Elo сохранён."%[dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("elo",0)),int(terms.get("played",0)),int(terms.get("prize",0))]
-		"DM_MONTHLY_RESULT":
-			var terms: Dictionary=selected.get("terms",{})
-			var dates: Script=load("res://scripts/career_dates.gd")
-			content="%s: место #%d, %d очков. Начислено: $%d. Новый сезон начался; общая статистика DM сохранена."%[dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("points",0)),int(terms.get("prize",0))]
-		_: content=Strings.event_text(str(selected.get("detail","")),ui.ui_language)
-	var paper := PanelContainer.new()
-	paper.add_theme_stylebox_override("panel",pane_style(Color("#17212e").lerp(tint,0.08),Color("#303b49").lerp(tint,0.42),16))
-	detail.add_child(paper)
-	var text: Label=ink_label(ui,content,17,INK)
-	text.add_theme_constant_override("line_spacing",5)
-	text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	paper.add_child(text)
-	if int(selected.get("expires",0))>0:
-		var remaining := int(selected["expires"])-int(ui.career["day"])
-		var deadline := "Срок: "+Cal.date_text(int(selected["expires"]))
-		if not active.is_empty():
-			deadline += " · осталось %d дн."%remaining
-		var expiry: Label=ui._label(deadline,13,ui.RED if not active.is_empty() and remaining<=1 else ui.MUTED,true)
-		expiry.name="MailExpiryDetail"
-		expiry.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		detail.add_child(expiry)
-	if selected["kind"]=="OFFER" and is_connection(selected):
-		var credit: Label=ui._label("Рекомендовал: %s"%str(selected.get("terms",{}).get("recommended_name","—")),13,ui.ACCENT,true)
-		credit.name="MailReferralCredit"
-		credit.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		detail.add_child(credit)
-	if selected["kind"]=="OFFER":
-		var terms: Dictionary=active if not active.is_empty() else selected.get("terms",{})
-		var term_panel := PanelContainer.new()
-		term_panel.add_theme_stylebox_override("panel",pane_style(Color("#29251e"),Color("#80633b"),12))
-		detail.add_child(term_panel)
-		var term_box := VBoxContainer.new()
-		term_panel.add_child(term_box)
-		term_box.add_child(ink_label(ui,"УСЛОВИЯ КОНТРАКТА",12,Color("#ffd073"),true))
-		var term_flow := HFlowContainer.new()
-		term_flow.add_theme_constant_override("h_separation",12)
-		term_box.add_child(term_flow)
-		for entry in [["$%d / день"%int(terms.get("daily",0)),"Зарплата"],["$%d"%int(terms.get("win_bonus",0)),"Бонус"],["%d дн."%int(terms.get("duration",0)),"Срок"]]:
-			var term := VBoxContainer.new()
-			term.custom_minimum_size.x=112
-			term_flow.add_child(term)
-			term.add_child(ink_label(ui,str(entry[0]),20,letter_tint("finance") if str(entry[1])!="Срок" else letter_tint("contract"),true))
-			term.add_child(ink_label(ui,str(entry[1]),12,SECONDARY))
-	var actions := HFlowContainer.new()
-	detail.add_child(actions)
-	var busy: bool = ui.match_busy or ui.activity_busy or ui.planner_running
-	var busy_reason: String = ui._t("Finish the current activity first.")
+		_text(names,sender(ui,m),18,INK,true,true)
+	_text(names,"Кому: "+str(ui.career.get("player_name","Игрок")),15,MUTED,false,true)
+	_rule(letter)
+	var content:=_body(ui,m)
+	if str(m.subject)=="WELCOME_MAIL" and size.x>1200:
+		var welcome:=_row(letter)
+		var intro:=_text(welcome,content,19,INK,false,true)
+		intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var art:=Art.new()
+		art.custom_minimum_size=Vector2(250,156)
+		welcome.add_child(art)
+	else:
+		var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
+		text.add_theme_constant_override("line_spacing",8)
+	if kind=="OFFER":
+		_contract(letter,active if not active.is_empty() else saved,compact)
+		if is_connection(m):
+			_text(letter,"Рекомендовал: "+str(saved.get("recommended_name","—")),16,MUTED,false,true).name="MailReferralCredit"
+	var rail:=_column(body,14)
+	rail.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	if columns:
+		rail.custom_minimum_size.x=clampf(size.x*0.26,350,438)
+		rail.size_flags_horizontal=Control.SIZE_SHRINK_END
+	var aside:=_panel(rail,paint(PAPER,18,24,24))
+	var actions:=_column(aside,14)
+	var status:=status_text(ui,m,active)
+	var head:=_row(actions)
+	_text(head,"Действия" if not active.is_empty() else "О письме",19,INK,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	if not status.is_empty(): _chip(head,status,status_tint(status))
+	_rule(actions)
+	var expiry:=int(m.get("expires",0))
+	if expiry>1:
+		var remaining:=expiry-int(ui.career["day"])
+		var deadline:="Последний день для ответа\n"+_last_day(m)
+		if not active.is_empty() and remaining<=2:
+			deadline+="   ·   "+("сегодня" if remaining==1 else "завтра")
+		var limit:=_row(actions,10)
+		var urgent:=not active.is_empty() and remaining<=1
+		_image(limit,Art.icon("clock",BRICK if urgent else AMBER),22)
+		var time:=_text(limit,deadline,16,BRICK if urgent else INK,true,true)
+		time.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		time.name="MailExpiryDetail"
+	if active.is_empty():
+		if m.has("read_minute") and int(m.read_minute)>=0:
+			var stamp:=int(m.read_minute)
+			_text(actions,"Прочитано: %s, %s"%[Cal.date_text(1+floori(float(stamp)/1440.0)),Cal.clock_text(stamp%1440)],16,MUTED,false,true)
+	_actions(ui,actions,m,active)
+	if columns and size.y>=740 and not adjacent.is_empty():
+		_adjacent_cards(ui,rail,adjacent)
+
+# The same neighbors as the toolbar arrows, with enough context to choose
+# the next message without leaving the letter or losing the search.
+static func _adjacent_cards(ui,parent: Control,items: Array) -> void:
+	var cards:=_column(_panel(parent,paint(PAPER,18,16,14)),5)
+	for link in items:
+		var message: Dictionary=link.letter
+		var tile:=_panel(cards,paint(Color.TRANSPARENT,10))
+		var content:=_row(_panel(tile,paint(Color.TRANSPARENT,0,9,10)),12)
+		_sender_face(ui,content,message,36)
+		var copy:=_column(content,4)
+		_text(copy,"Предыдущее" if link.prev else "Следующее",14,DIM)
+		_fit(_text(copy,sender(ui,message),16,INK,true))
+		_fit(_text(copy,subject(ui,message),15,MUTED))
+		_image(content,Art.icon("open",MUTED),20)
+		var title:="%s: %s"%[sender(ui,message),subject(ui,message)]
+		var click:=_hit_area(tile,"MailAdjacent_"+str(message.id),_step.bind(ui,int(message.id),int(link.index)),title,_busy(ui),10)
+		UISizes.set_button_hint(click,ui._t("Finish the current activity first."),title)
+
+static func _contract(parent: Control,terms: Dictionary,compact: bool) -> void:
+	var sheet:=_panel(parent,paint(RAISED,14,18,16))
+	sheet.name="MailContract"
+	var stack:=_column(sheet,13)
+	_text(stack,"Условия контракта",17,MUTED,true)
+	var line:=_row(stack,20)
+	var items:=[["daily","Зарплата в день","$%d"],["win_bonus","Бонус за победу","$%d"],["duration","Срок","%d дн."]]
+	for entry in items:
+		var key:=str(entry[0])
+		if key!="daily": _rule(line,true)
+		var column:=_column(line,4)
+		var value:=str(entry[2])%int(terms[key]) if terms.has(key) else "—"
+		_text(column,value,22 if compact else 27,AMBER if key!="duration" else INK,true)
+		_text(column,entry[1],15,MUTED,false,true)
+
+static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary) -> void:
+	var busy:=_busy(ui)
+	var busy_reason: String=ui._t("Finish the current activity first.")
 	if not active.is_empty():
 		var titles := {"TRIAL":"Принять приглашение","OFFER":"Подписать контракт","INTRO":"Принять заявку","MIX":"Вступить в микс"}
-		var accept := button(ui,actions,str(titles[selected["kind"]]),"MailAccept",Callable(ui,"_mail_action").bind("accept",int(selected["id"])),true)
+		var accept:=_button(actions,str(titles[selected["kind"]]),"MailAccept",Callable(ui,"_mail_action").bind("accept",int(selected["id"])),"check",true)
+		accept.custom_minimum_size.y=50
 		var p: Dictionary=ui.career.get("pro_career",{})
 		var reason := ""
 		match str(selected["kind"]):
@@ -762,21 +992,32 @@ static func letter_view(ui,box: VBoxContainer,selected: Dictionary) -> void:
 						reason="Игроки заняты или правила поиска не позволяют вступить. Попробуй позже."
 		accept.disabled=busy or not reason.is_empty()
 		UISizes.set_button_hint(accept,busy_reason if busy else reason)
-		if not reason.is_empty():
-			var explanation: Label = ui._label(reason,12,ui.MUTED,false)
-			explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			detail.add_child(explanation)
-		var decline := button(ui,actions,"Отклонить","MailDecline",Callable(ui,"_mail_action").bind("decline",int(selected["id"])))
-		decline.disabled=busy or (selected["kind"]=="INTRO" and (Accounts.active_id(ui.career)!="main" or not Accounts.signed_in(ui.career)))
+		if busy or not reason.is_empty():
+			_text(actions,busy_reason if busy else reason,15,AMBER,false,true)
+		var decline:=_button(actions,"Отклонить","MailDecline",Callable(ui,"_mail_action").bind("decline",int(selected.id)),"close",false,ROSE)
+		decline.disabled=busy or (selected.kind=="INTRO" and (Accounts.active_id(ui.career)!="main" or not Accounts.signed_in(ui.career)))
 		UISizes.set_button_hint(decline,busy_reason if busy else "Войди в основной аккаунт FACEIT")
-		if selected["kind"] in ["TRIAL","OFFER"]:
-			button(ui,actions,"Сравнить / обсудить условия","MailTransfers",Callable(ui,"_show_page").bind("CAREER")).disabled=ui.match_busy or ui.activity_busy or ui.planner_running
-		elif selected["kind"]=="INTRO" and Accounts.active_id(ui.career)=="main" and Accounts.signed_in(ui.career):
-			button(ui,actions,"Открыть профиль","MailContact",Callable(ui,"_open_profile").bind(str(selected["tag"]),"SOCIAL")).disabled=ui.match_busy or ui.activity_busy or ui.planner_running
-	var archive := button(ui,actions,"Вернуть во входящие" if bool(selected.get("archived",false)) else "В архив","MailArchive",Callable(ui,"_mail_action").bind("archive",int(selected["id"])))
+		if selected.kind in ["TRIAL","OFFER"]:
+			var transfer:=_button(actions,"Сравнить условия","MailTransfers",Callable(ui,"_show_page").bind("CAREER"),"contract",false,INK,true)
+			transfer.disabled=busy
+			UISizes.set_button_hint(transfer,busy_reason,"Сравнить и обсудить условия в разделе карьеры")
+		elif selected.kind=="INTRO" and Accounts.active_id(ui.career)=="main" and Accounts.signed_in(ui.career):
+			var profile:=_button(actions,"Открыть профиль","MailContact",Callable(ui,"_open_profile").bind(str(selected.tag),"SOCIAL"),"network",false,INK,true)
+			profile.disabled=busy
+			UISizes.set_button_hint(profile,busy_reason)
+		_rule(actions)
+	if selected.get("subject","")=="EXPIRY_REMINDER":
+		# Follow the exact opportunity only. A newer invitation from the same
+		# club must not become the action on an old reminder.
+		for letter in Mail.state(ui.career).messages:
+			if not letter is Dictionary or letter.get("kind") not in ["TRIAL","OFFER"]: continue
+			if letter.get("tag")!=selected.get("tag") or int(letter.get("expires",0))!=int(selected.get("expires",0)): continue
+			if Mail.opportunity(ui.career,letter).is_empty(): continue
+			var go:=_button(actions,"Открыть приглашение" if letter.kind=="TRIAL" else "Открыть контракт","MailReminder_"+str(letter.id),_open_one.bind(ui,int(letter.id)),"open",false,BRICK)
+			go.disabled=busy
+			UISizes.set_button_hint(go,busy_reason)
+	var restoring:=bool(selected.get("archived",false))
+	var archive:=_button(actions,"Вернуть во входящие" if restoring else "В архив","MailArchive",Callable(ui,"_mail_action").bind("archive",int(selected.id)),"out" if restoring else "archive",false,MUTED)
 	archive.disabled=not active.is_empty() or busy or Mail.requires_open(selected)
-	for child in actions.get_children():
-		if child is Button:
-			var action_tint := Color("#70e1a3") if child.name=="MailAccept" else (Color("#ff858b") if child.name=="MailDecline" else (letter_tint("archive") if child.name=="MailArchive" else tint))
-			action_style(child,child.name=="MailAccept",action_tint)
-	UISizes.set_button_hint(archive,busy_reason if busy else "Сначала ответь на действующее предложение.")
+	var hint:="Сначала открой письмо с наградой." if Mail.requires_open(selected) else "Сначала ответь на действующее предложение."
+	UISizes.set_button_hint(archive,busy_reason if busy else hint)

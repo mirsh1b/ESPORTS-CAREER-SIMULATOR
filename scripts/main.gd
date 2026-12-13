@@ -5272,15 +5272,15 @@ func _mail_clock_revision() -> int:
 
 func _build_inbox() -> void:
 	ProCareer.offers(career)
-	var title_row:=HFlowContainer.new()
-	page_container.add_child(title_row)
-	preload("res://scripts/ui_workspace_art.gd").place(title_row,"INBOX",Vector2(76,46))
-	var heading := _label("Почта",24,TEXT,true)
-	heading.name = "MailPageTitle"
-	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	title_row.add_child(heading)
-	if not mail_notice.is_empty():
-		page_container.add_child(_label(mail_notice,14,ACCENT,true))
+	# Mail provides its own title, scoped theme and scrolling reading pane.
+	shell_topbar.hide()
+	shell_background.color=MailUI.BG
+	page_container.theme=MailUI.platform_theme()
+	page_scroll.theme=page_container.theme
+	page_scroll.add_theme_stylebox_override("panel",MailUI.paint(MailUI.BG))
+	page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var margin := page_container.get_parent() as MarginContainer
+	if is_instance_valid(margin): margin.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	MailUI.build(self,page_container)
 	set_meta("mail_clock_revision",_mail_clock_revision())
 

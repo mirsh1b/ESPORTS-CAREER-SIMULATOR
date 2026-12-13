@@ -1220,21 +1220,33 @@ static func _queue_stamp(c: Dictionary) -> int:
 
 static func _update_duel_queue(ui,host: Control) -> void:
 	var stamp := _queue_stamp(ui.career)
+	if int(host.get_meta("queue_tick",-1))==stamp: return
+	host.set_meta("queue_tick",stamp)
+	var ticket := int(host.get_meta("ticket",0))
+	var blocked_until := int(host.get_meta("blocked_until",0))
+	var left := maxi(0,blocked_until-stamp)
+	var pending := Aim.ranked_offer(ui.career) if ticket>0 else {}
+	if not ui.activity_busy and not ui.match_busy and not ui.planner_running:
+		if (blocked_until>0 and left==0) or (ticket>0 and int(pending.get("ticket",0))!=ticket):
+			ui.call_deferred("_refresh_aim_pairing")
+			return
+	var prompt := host.get_node("AimRankedPrompt") as Label
+	if left>0:
+		prompt.text="После отказа: ещё %d мин до рейтинговой дуэли."%left
+	elif ticket>0:
+		prompt.text="Время на ответ: %d мин   ·   Режим уже определён"%maxi(0,int(pending.get("until",stamp))-stamp)
+	elif Aim.state(ui.career).get("ranked_draw","") in Aim.MODES:
+		prompt.text="Соперник вышел из очереди. Режим сохранён."
+	else:
+		prompt.text="Режим определится, когда найдётся соперник."
 	var bucket := floori(float(stamp)/3.0)
 	if int(host.get_meta("queue_bucket",-1))==bucket: return
-	var pools := Aim.queue_snapshot(ui.career)
 	var total := 0
-	for mode in Aim.MODES:
-		var count: int = pools[mode].size()
-		total += count
-		var value := host.find_child("AimQueue"+mode,true,false) as Label
-		if is_instance_valid(value):
-			value.text = "%s  %d"%[mode,count]
-			value.add_theme_color_override("font_color",ORANGE if mode==ui.aim_mode else WHITE)
-	var status := host.find_child("AimQueueStatus",true,false) as Label
-	if is_instance_valid(status):
-		var minute := posmod(stamp,1440)
-		status.text = "●   В поиске: %d    ·    %02d:%02d"%[total,minute/60,minute%60]
+	for person in Aim.ranked_pool(ui.career):
+		if str(person.id)!=str(pending.get("id","")): total+=1
+	var status := host.get_node("AimQueueStatus") as Label
+	var minute := posmod(stamp,1440)
+	status.text="●   В поиске: %d    ·    %02d:%02d"%[total,minute/60,minute%60]
 	host.set_meta("queue_bucket",bucket)
 
 static func refresh_duel_queue(ui) -> void:
@@ -1271,21 +1283,19 @@ static func refresh_duel_queue(ui) -> void:
 	var help := tabs.find_child("AimCashHelp",true,false) as Label
 	if is_instance_valid(help): help.text = "Закрой истёкшее предложение для нового поиска."
 
-static func _queue_widget(ui,parent: Control) -> void:
-	var host := column(parent,9)
-	host.name = "AimQueueLive"
+static func _queue_widget(ui,parent: Control,offer: Dictionary,remaining: int) -> void:
+	var host := column(parent,6)
+	host.name="AimQueueLive"
+	host.set_meta("ticket",int(offer.get("ticket",0)))
+	if remaining>0: host.set_meta("blocked_until",_queue_stamp(ui.career)+remaining)
 	var status := strong_label("",15,GREEN)
-	status.name = "AimQueueStatus"
-	status.mouse_filter = Control.MOUSE_FILTER_STOP
-	status.tooltip_text = "Сейчас ищут рейтинговую дуэль. Обновляется каждые три игровые минуты."
+	status.name="AimQueueStatus"
+	status.mouse_filter=Control.MOUSE_FILTER_STOP
+	status.tooltip_text="Одна очередь для всех трёх дисциплин. Обновляется каждые три игровые минуты."
 	host.add_child(status)
-	var modes := row(host,6)
-	for mode in Aim.MODES:
-		var tile := panel(modes,"",Color.TRANSPARENT,ACTIVE if mode==ui.aim_mode else ALT,8)
-		var value := strong_label("",15,WHITE)
-		value.name = "AimQueue"+mode
-		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tile.add_child(value)
+	var prompt := label("",16,GOLD if remaining>0 else MUTED,true)
+	prompt.name="AimRankedPrompt"
+	host.add_child(prompt)
 	_update_duel_queue(ui,host)
 
 # Keep the entire performance line in one strip, not seven individual cards.
@@ -1314,26 +1324,24 @@ static func _ignore_card_content(node: Control) -> void:
 	for child in node.get_children():
 		if child is Control: _ignore_card_content(child)
 
-# One keyboard-accessible target per discipline. Images, labels and win rate
-# are decorative children, so none can swallow a click on the card.
-static func _discipline(ui,parent: Control, index: int, stats: Dictionary, compact: bool) -> void:
-	var mode: String = Aim.MODES[index]
-	var selected: bool = ui.aim_mode==mode
+# Ranked cards describe each possible outcome. They cannot select a mode.
+static func _discipline(parent: Control, index: int, stats: Dictionary, compact: bool,draw: String) -> void:
+	var mode: String=Aim.MODES[index]
+	var selected := draw==mode
 	var ink := _duel_ink(mode)
 	var games := int(stats.get("played",0))
 	var wins := int(stats.get("wins",0))
-	var choice := action(parent,"",Callable(ui,"_aim_select_mode").bind(index),false,selected,230 if compact else 348)
-	choice.name = "AimMode"+mode
-	choice.accessibility_name = "Выбрать "+mode
-	choice.tooltip_text = mode+"  ·  "+Aim.map_pool_description(mode)+"\nПобеды: %d / %d  ·  %s"%[wins,games,winrate(wins,games)]
-	choice.disabled = ui.match_busy or ui.activity_busy
+	var choice := Panel.new()
+	choice.name="AimMode"+mode
+	choice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	choice.custom_minimum_size.y=230 if compact else 348
+	choice.mouse_filter=Control.MOUSE_FILTER_PASS
+	choice.accessibility_name=mode+" · "+("Выпал этот режим" if selected else "Случайный подбор")
+	choice.tooltip_text=mode+"  ·  "+Aim.map_pool_description(mode)+"\nПобеды: %d / %d  ·  %s"%[wins,games,winrate(wins,games)]
 	var normal := surface(ALT,ORANGE if selected else LINE,0)
 	normal.set_border_width_all(2)
-	var highlight := surface(ALT.lightened(0.06),ORANGE.lightened(0.16) if selected else SKY,0)
-	highlight.set_border_width_all(2)
-	choice.add_theme_stylebox_override("normal",normal)
-	choice.add_theme_stylebox_override("hover",highlight)
-	choice.add_theme_stylebox_override("disabled",normal)
+	choice.add_theme_stylebox_override("panel",normal)
+	parent.add_child(choice)
 	var layers := column(choice,0)
 	layers.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,6)
 	var art := PanelContainer.new()
@@ -1354,7 +1362,7 @@ static func _discipline(ui,parent: Control, index: int, stats: Dictionary, compa
 	fade.stretch_mode = TextureRect.STRETCH_SCALE
 	art.add_child(fade)
 	var copy := panel(art,"",Color.TRANSPARENT,Color.TRANSPARENT,12)
-	var status := fixed_label("✓  ВЫБРАНО" if selected else "ВЫБРАТЬ",14,BG if selected else WHITE)
+	var status := fixed_label("✓  ВЫПАЛО" if selected else ("ШАНС  1/3" if draw.is_empty() else "—"),14,BG if selected else WHITE)
 	status.add_theme_stylebox_override("normal",_flat(ORANGE if selected else Color(BG,0.88),5,10,5))
 	status.size_flags_horizontal = Control.SIZE_SHRINK_END
 	copy.add_child(status)
@@ -1402,7 +1410,9 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	selection.get_parent().size_flags_stretch_ratio = 2.0
 	selection.add_theme_constant_override("separation",12)
 	var intro := row(selection)
-	intro.add_child(fixed_label("Выбери дисциплину",21))
+	var ranked_offer := Aim.ranked_offer(ui.career)
+	var draw := str(ranked_offer.get("mode",""))
+	intro.add_child(fixed_label("Случайный режим" if draw.is_empty() else "Режим дуэли: "+draw,21))
 	var format_line := label("До 13 победных раундов   ·   %d–%d мин   ·   %d энергии"%[Calendar.AIM_MINUTES,Calendar.AIM_MAX_MINUTES,Calendar.AIM_ENERGY],15,MUTED)
 	format_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	format_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1410,17 +1420,17 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	var modes := row(selection,12)
 	modes.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for i in Aim.MODES.size():
-		_discipline(ui,modes,i,s["mode_stats"].get(Aim.MODES[i],{}),compact)
+		_discipline(modes,i,s["mode_stats"].get(Aim.MODES[i],{}),compact,draw)
 	if not offer.is_empty():
 		var invitation := action(selection,"Есть предложение денежной дуэли →",func(): duel_tabs.current_tab = 2,false,true,36)
 		invitation.name = "AimCashInvitation"
 		invitation.disabled = ui.match_busy or ui.activity_busy
-	_ranked_controls(ui,content,cal,compact)
-	_recent_panels(ui,arena,s,wide,power,duel_tabs)
+	_ranked_controls(ui,content,cal,compact,ranked_offer)
+	_recent_panels(ui,arena,s,wide,duel_tabs)
 	_strength(ui,views[1],s,wide,power)
 	_cash_duels(ui,views[2],offer)
 
-static func _ranked_controls(ui,parent: Control,cal: Dictionary, compact: bool) -> void:
+static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,offer: Dictionary) -> void:
 	var controls := panel(parent,"",LINE,PANEL,14)
 	controls.name = "AimRankedControls"
 	controls.add_theme_constant_override("separation",7 if compact else 13)
@@ -1428,8 +1438,10 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary, compact: bool) 
 	var heading_label := strong_label("Рейтинговый подбор",21)
 	heading_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.add_child(heading_label)
-	title.add_child(fixed_label(ui.aim_mode,18,_duel_ink(ui.aim_mode)))
-	_queue_widget(ui,controls)
+	var draw := str(offer.get("mode",""))
+	var remaining := Aim.ranked_wait(ui.career)
+	title.add_child(fixed_label("Одна очередь" if draw.is_empty() else draw,18,ORANGE if draw.is_empty() else _duel_ink(draw)))
+	_queue_widget(ui,controls,offer,remaining)
 	_divider(controls)
 	var limit := maxi(int(cal["aim"]),Calendar.recent_count(ui.career,"AIM"))
 	var today := row(controls)
@@ -1448,9 +1460,9 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary, compact: bool) 
 		part.tooltip_text = "Дуэли" if i<Calendar.MAX_AIM else "Дополнительные дуэли кубков"
 		slots.add_child(part)
 	var reason := Calendar.reason(ui.career,"AIM_DUEL")
-	var p: Dictionary = World.profile(ui.career,ui.aim_opponent) if not ui.aim_opponent.is_empty() else {}
+	var p: Dictionary = World.profile(ui.career,str(offer.id)) if not offer.is_empty() else {}
 	var found := not p.is_empty()
-	var busy: bool = ui.match_busy or ui.activity_busy
+	var busy: bool = ui.match_busy or ui.activity_busy or ui.planner_running
 	var slot := panel(controls,"",Color.TRANSPARENT,PANEL.lerp(GREEN,0.09) if found else INPUT,10)
 	slot.name = "AimOpponentSlot"
 	var sides := row(slot,10)
@@ -1465,24 +1477,39 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary, compact: bool) 
 		profile_link(ui,details,str(p["id"]),str(p["name"]),18).add_theme_font_override("font",BOLD)
 		details.add_child(fixed_label("%d Elo"%Aim.rating(ui.career,p),16,ORANGE))
 	else:
-		info.add_child(strong_label("Поиск недоступен" if not reason.is_empty() else ("Идёт поиск" if busy else "Готов к поиску"),18))
+		var availability := "Временная блокировка" if remaining>0 else ("Поиск недоступен" if busy or not reason.is_empty() else "Готов к поиску")
+		info.add_child(strong_label("Идёт поиск" if ui.aim_ranked_searching else availability,18))
 	var actions := row(controls,8)
-	var search := action(actions,"Другой соперник" if found else "Найти дуэль",Callable(ui,"_aim_find"),not found,false,50)
-	search.name = "AimFind"
-	var play := action(actions,"Играть",Callable(ui,"_aim_play").bind(false),found,false,50)
-	play.name = "AimPlay"
-	play.visible = found
-	play.size_flags_stretch_ratio = 1.5
-	search.disabled = busy or not reason.is_empty()
-	play.disabled = search.disabled or not found
-	var hint: String = ui._t("Finish the current activity first.") if busy else ui._t(reason)
-	SharedSkin.set_button_hint(search,hint)
+	var ticket := int(offer.get("ticket",0))
+	var searching: bool=ui.aim_ranked_searching
+	var search := action(actions,"Отменить поиск" if searching else "Найти дуэль",Callable(ui,"_aim_cancel_search" if searching else "_aim_find"),not found and not searching,false,50)
+	search.name="AimFind"
+	search.visible=not found
+	var decline := action(actions,"Отклонить",Callable(ui,"_aim_decline").bind(ticket),false,false,50)
+	decline.name="AimDecline"
+	decline.visible=found
+	decline.disabled=busy or not found
+	var floor_value := 0 if int(Aim.state(ui.career).rating_version)>=Aim.RATING_VERSION else 100
+	var warning := "Отказ: −%d AIM Elo (не ниже %d) и %d игровых минут без поиска рейтинговой дуэли."%[Aim.DECLINE_ELO,floor_value,Aim.DECLINE_MINUTES]
+	decline.tooltip_text=warning
+	decline.add_theme_color_override("font_color",RED)
+	var play := action(actions,"Принять",Callable(ui,"_aim_play").bind(false,"",false,ticket),found,false,50)
+	play.name="AimPlay"
+	play.visible=found
+	play.size_flags_stretch_ratio=1.5
+	search.disabled=ui.aim_cancel_requested if searching else (busy or remaining>0 or not reason.is_empty() or found)
+	play.disabled=busy or remaining>0 or not reason.is_empty() or not found
+	var hint: String=ui._t("Finish the current activity first.") if busy else ui._t(reason)
+	if remaining>0: hint="После отказа временно недоступны только рейтинговые дуэли."
+	SharedSkin.set_button_hint(search,"" if searching else hint)
 	SharedSkin.set_button_hint(play,hint if found else "Сначала найди соперника")
-	var message: String = ui.aim_notice
-	if not reason.is_empty(): message = ui._t(reason)
-	elif message.is_empty(): message = Aim.map_pool_description(ui.aim_mode) if found else "Поиск занимает до 30 игровых минут."
-	var notice := label(message,15,RED if not reason.is_empty() else MUTED,true)
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var message: String=ui.aim_notice
+	if found: message=warning if reason.is_empty() else ui._t(reason)+"  ·  "+warning
+	elif remaining>0: message="Ограничение не касается кубков, тренировок и денежных дуэлей."
+	elif not reason.is_empty(): message=ui._t(reason)
+	elif message.is_empty(): message="Поиск до 30 игровых минут. До подбора отмена бесплатна."
+	var notice := label(message,15,GOLD if found else (RED if not reason.is_empty() else MUTED),true)
+	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	controls.add_child(notice)
 	controls.add_spacer(false)
 
@@ -1507,7 +1534,7 @@ static func _community(ui, parent: Control, rows: Array, count: int, detailed: b
 		if detailed:
 			entry.add_child(fixed_label("%+d / %+d"%[int(duel.get("a_delta",0)),int(duel.get("b_delta",0))],14,MUTED,96))
 
-static func _recent_panels(ui, parent: Control, s: Dictionary, wide: bool, power: float, tabs: TabContainer) -> void:
+static func _recent_panels(ui, parent: Control, s: Dictionary, wide: bool, tabs: TabContainer) -> void:
 	var strip: Control = row(parent,12) if wide else column(parent)
 	var recent := panel(strip,"Последняя дуэль",LINE,PANEL,14)
 	recent.name = "AimRecentSummary"
@@ -1530,11 +1557,9 @@ static func _recent_panels(ui, parent: Control, s: Dictionary, wide: bool, power
 	community.name = "AimCommunityPreview"
 	community.get_parent().size_flags_stretch_ratio = 1.3
 	_community(ui,community,s["npc_history"],3,false)
-	var strength := panel(strip,"Сила в дисциплине",LINE,PANEL,14)
-	var power_row := row(strength,8)
-	mark(power_row,Vector2(40,40),_duel_ink(ui.aim_mode),"CHART")
-	_duel_stat(power_row,ui.aim_mode,"%.1f / 100"%power,_duel_ink(ui.aim_mode))
-	meter(strength,power,100,6).add_theme_stylebox_override("fill",_flat(_duel_ink(ui.aim_mode),3))
+	var strength := panel(strip,"Сила по дисциплинам",LINE,PANEL,14)
+	for mode in Aim.MODES:
+		_duel_stat(row(strength,8),mode,"%.1f / 100"%Aim.power(ui.career,mode),_duel_ink(mode))
 	strength.add_spacer(false)
 	action(strength,"Вклад навыков →",func(): tabs.current_tab = 1,false,false,36)
 

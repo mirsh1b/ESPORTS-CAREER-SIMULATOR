@@ -188,7 +188,7 @@ static func _read_plan(picks: Array, matches: SpinBox, map_picker: OptionButton,
 		if picker.selected > 0:
 			training.append("AUTO" if picker.selected==Planner.FOCUSES.size()+1 else Planner.FOCUSES[picker.selected-1])
 	var maps: Array = ["AUTO"]+Attributes.MAPS
-	return Planner.clean_plan({"training":training,"matches":int(matches.value),"map":maps[clampi(map_picker.selected,0,maps.size()-1)],"dm_minutes":int(extra[0].value),"dm_weapon":Planner.DM.WEAPONS[extra[1].selected],"aim_duels":int(extra[2].value),"aim_mode":Planner.Aim.MODES[extra[3].selected]})
+	return Planner.clean_plan({"training":training,"matches":int(matches.value),"map":maps[clampi(map_picker.selected,0,maps.size()-1)],"dm_minutes":int(extra[0].value),"dm_weapon":Planner.DM.WEAPONS[extra[1].selected],"aim_duels":int(extra[2].value),"aim_mode":extra[3].get_meta("legacy_mode","RIFLE")})
 
 static func _apply(ui, day: int, picks: Array, matches: SpinBox, map_picker: OptionButton,extra: Array, weekly: bool) -> void:
 	if not ui.activity_busy and not ui.match_busy and not ui.planner_running:
@@ -324,7 +324,9 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 	var dm_item := _option(_field(dm,"Оружие"),Planner.DM.WEAPONS,p.dm_weapon,ui,busy,"PlannerDMWeapon")
 	var aim := _track(card,editor_width,2,"Около %d мин за дуэль"%Calendar.AIM_MINUTES)
 	var aim_count := _spin(_field(aim,"Дуэли"),"PlannerAimDuels",int(p.aim_duels),Calendar.MAX_AIM,1,busy)
-	var mode := _option(_field(aim,"Режим"),Planner.Aim.MODES,p.aim_mode,ui,busy,"PlannerAimMode")
+	var mode := _option(_field(aim,"Режим"),["Случайный"],"Случайный",ui,true,"PlannerAimMode")
+	mode.set_meta("legacy_mode",p.aim_mode)
+	mode.tooltip_text="Режим рейтинговой дуэли определится после подбора соперника."
 	var faceit := _track(card,editor_width,3,"Около %d мин за матч"%Calendar.MATCH_RESERVE)
 	var count := _spin(_field(faceit,"Матчи"),"PlannerMatchCount",int(p.matches),Planner.MAX_PLANNED_MATCHES,1,busy)
 	var map_picker := _option(_field(faceit,"Карта"),["AUTO"]+Attributes.MAPS,p.map,ui,busy,"PlannerMap")

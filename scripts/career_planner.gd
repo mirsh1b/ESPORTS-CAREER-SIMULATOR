@@ -131,20 +131,22 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 	DM.finish(c)
 	return "DEATHMATCH" if played>0 else ""
 
-static func _aim_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: int) -> String:
+static func _aim_session(c: Dictionary,_p: Dictionary,advance: Callable,reserve: int) -> String:
 	if not has_coach(c): return "STOPPED"
+	if Aim.ranked_wait(c)>0: return ""
 	if not Calendar.reason(c,"AIM_DUEL").is_empty(): return ""
 	var clock := Calendar.state(c)
 	if int(clock["energy"])<Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY: return ""
 	if reserve>0 and float(Form.ensure(c)["fatigue"])+10.0+12.0*float(maxi(0,reserve-1))>=Calendar.FATIGUE_LIMIT: return ""
 	var seed_value := randi()
-	var ids := Aim.opponents(c,1,seed_value,str(p["aim_mode"]))
-	if ids.is_empty():
+	# A saved schedule does not get to select a ranked discipline.
+	var offer := Aim.find_ranked(c,seed_value)
+	if offer.is_empty():
 		await _wait(c,advance,mini(3,Calendar.NIGHT-int(clock["minute"])))
 		return "WAIT"
 	if not Calendar.begin(c,"AIM_DUEL"): return ""
 	var start := Calendar.stamp(c)
-	var result := Aim.ranked(c,str(ids[0]),str(p["aim_mode"]),seed_value)
+	var result := Aim.ranked(c,str(offer.id),str(offer.mode),seed_value)
 	if result.is_empty():
 		# Undo the rolling activity record too; refunding only the visible
 		# counter leaves a phantom duel counted against the daily quota.

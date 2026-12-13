@@ -131,6 +131,8 @@ var aim_history_page := 0
 var aim_return_page := "OVERVIEW"
 var aim_notice := ""
 var aim_opponent := ""
+var aim_ranked_searching := false
+var aim_cancel_requested := false
 var aim_busy_ids: Array = []
 var aim_live_session: Dictionary = {}
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
@@ -7460,7 +7462,7 @@ func _build_calendar_month(week_page: Control) -> void:
 			if int(scheduled["dm_minutes"])>0:
 				details.append("DM · "+str(scheduled["dm_weapon"]))
 			if int(scheduled["aim_duels"])>0:
-				details.append("AIM · "+CalendarUI.caption(_t(str(scheduled["aim_mode"]))))
+				details.append("AIM · случайный режим")
 		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and planner_drafts.has(str(day))})
 	MonthUI.build(week_page,Calendar.Dates.month_title(today,ui_language),ui_language=="ru",today,planner_day,rows,match_busy or activity_busy or planner_running,CyberDesign.width(self),Callable(self,"_select_planner_day"))
 
@@ -8098,8 +8100,8 @@ func _aim_history_turn(delta: int) -> void:
 func _aim_select_mode(index: int) -> void:
 	if match_busy or activity_busy or index < 0 or index >= Aim.MODES.size():
 		return
+	# Only the skill preview and cash duels use a manual mode.
 	aim_mode = Aim.MODES[index]
-	aim_opponent = ""
 	aim_notice = ""
 	_show_page("AIM")
 
@@ -8133,34 +8135,60 @@ func _aim_find_money(stake: int) -> void:
 	_save_faceit_social()
 	if active_page=="AIM": _show_page("AIM")
 
+func _aim_cancel_search() -> void:
+	if aim_ranked_searching:
+		aim_cancel_requested=true
+
 func _aim_find() -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy:
+	if match_busy or activity_busy or planner_running or career.is_empty(): return
+	if Aim.ranked_wait(career)>0 or not Aim.ranked_offer(career).is_empty():
+		# A second click or an old browser tab is never a paid decline.
+		if active_page=="AIM": _show_page("AIM")
 		return
-	aim_opponent = ""
-	activity_busy = true
-	var mode := aim_mode
+	aim_opponent=""
+	aim_ranked_searching=true
+	aim_cancel_requested=false
+	activity_busy=true
 	var waited := 0
-	while waited<=30:
-		if active_page!="AIM" or aim_mode!=mode or not Calendar.reason(career,"AIM_DUEL").is_empty():
-			break
-		aim_notice = ("Поиск соперника · %d мин")%waited
+	var found := false
+	while waited<=30 and not aim_cancel_requested:
+		if active_page!="AIM" or not Calendar.reason(career,"AIM_DUEL").is_empty(): break
+		aim_notice="Поиск соперника · %d мин"%waited
 		_show_page("AIM")
 		await get_tree().create_timer(0.7).timeout
-		if active_page!="AIM" or aim_mode!=mode: break
-		var ids := Aim.opponents(career,1,randi(),mode)
-		if not ids.is_empty():
-			aim_opponent = str(ids[0])
+		if aim_cancel_requested or active_page!="AIM": break
+		var offer := Aim.find_ranked(career,randi())
+		if not offer.is_empty():
+			aim_opponent=str(offer.id)
+			found=true
 			break
 		if waited==30: break
 		await _advance_clock(3,true)
-		waited += 3
-	activity_busy = false
-	aim_notice = ("Соперники сейчас недоступны.") if aim_opponent.is_empty() else ""
+		waited+=3
+	activity_busy=false
+	aim_ranked_searching=false
+	aim_notice="" if found else ("Поиск отменён. Штрафа нет." if aim_cancel_requested else "Соперники сейчас недоступны.")
+	aim_cancel_requested=false
 	_save_faceit_social()
-	if active_page=="AIM": _show_page("AIM")
+
+func _aim_decline(ticket: int) -> void:
+	if clock_step_active:
+		if not await _await_idle_clock_boundary(): return
+	if match_busy or activity_busy or planner_running or career.is_empty(): return
+	var outcome := Aim.decline_ranked(career,ticket)
+	if outcome.is_empty():
+		if active_page=="AIM": _show_page("AIM")
+		return
+	aim_opponent=""
+	aim_notice=""
+	_save_faceit_social()
+
+func _refresh_aim_pairing() -> void:
+	if active_page=="AIM" and aim_tab=="DUELS" and not match_busy and not activity_busy and not planner_running:
+		_show_page("AIM")
 
 func _open_duel_offers() -> void:
 	set_meta("SocialOffer",1)
@@ -8192,7 +8220,7 @@ func _respond_duel_offer(id: String,accept: bool) -> void:
 func _wait_aim_live(seconds: float) -> void:
 	await get_tree().create_timer(maxf(0.05,seconds*match_pacing_scale)).timeout
 
-func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false) -> void:
+func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,ranked_ticket: int=0) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
@@ -8214,11 +8242,12 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false) 
 		if not party_ids.is_empty(): return
 		session = Aim.prepare_challenge_session(career,challenge_id,randi())
 	else:
-		if aim_opponent.is_empty() or not Aim.queue_pool(career,aim_mode).any(func(p): return str(p["id"])==aim_opponent) or Generations.retired(career,aim_opponent) or FaceitWorld.profile(career,aim_opponent).is_empty() or FaceitRules.is_blocked(career,aim_opponent) or Moderation.banned(career,aim_opponent) or aim_opponent in FaceitWorld.live_ids(career):
-			aim_opponent = ""
+		var ranked_offer := Aim.ranked_offer(career)
+		if ranked_offer.is_empty() or int(ranked_offer.ticket)!=ranked_ticket or Generations.retired(career,str(ranked_offer.id)):
+			aim_opponent=""
 			_show_page("AIM")
 			return
-		session = Aim.prepare_ranked_session(career,aim_opponent,aim_mode,randi())
+		session=Aim.prepare_ranked_session(career,str(ranked_offer.id),str(ranked_offer.mode),randi())
 	if session.is_empty():
 		if not challenge_id.is_empty():
 			aim_notice = "Не удалось начать дуэль. Вызов сохранён, попробуй позже."
@@ -8249,6 +8278,12 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false) 
 		aim_notice = Calendar.reason(career,"AIM_DUEL",cup,reserve_duration)
 		_show_page("AIM")
 		return
+	if session_kind=="RANKED":
+		if not Aim.take_ranked(career,ranked_ticket):
+			Calendar.cancel_aim_start(career)
+			_show_page("AIM")
+			return
+		aim_opponent=""
 	var start := Calendar.stamp(career)
 	var raw_a := str(session.get("a","you"))
 	var opponent_id := str(session.get("b","")) if raw_a=="you" else raw_a

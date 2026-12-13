@@ -53,7 +53,7 @@ static func _details(ui,p: Dictionary) -> Array:
 	return [
 		"   ·   ".join(training),
 		str(p.dm_weapon),
-		"%s   × %d"%[C.caption(ui._t(str(p.aim_mode))),int(p.aim_duels)],
+		"Случайный   × %d"%int(p.aim_duels),
 		"%s   × %d"%["Автовыбор карты" if p.map=="AUTO" else str(p.map),int(p.matches)]
 	]
 

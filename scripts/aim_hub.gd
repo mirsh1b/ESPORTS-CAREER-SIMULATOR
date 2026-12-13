@@ -841,21 +841,151 @@ static func eligible_players(c: Dictionary) -> Array:
 		pool.append(p)
 	return pool
 
-# Independent arrival windows: clicking search never changes NPC intent.
+# The old per-discipline projection is still needed for cash invitations and
+# historical diagnostics. Ranked duels use all arrivals, not that projection.
+static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
+	var hour := floori(float(minute)/60.0)
+	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
+	if interest>=activity_weight(c,p): return -1
+	var arrival := Activity.life_roll(p,day,"aim-minute/%d"%hour,48)
+	var patience := 5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
+	if minute%60<arrival or minute%60>=arrival+patience: return -1
+	return (day-1)*1440+hour*60+arrival+patience
+
 static func queue_snapshot(c: Dictionary) -> Dictionary:
 	var pools := {"RIFLE":[],"PISTOL":[],"AWP":[]}
 	var day := int(c.get("day",1))
 	var minute := int(c.get("calendar",{}).get("minute",Rules.queue_hour(c)*60))
 	var hour := floori(float(minute)/60.0)
 	for p in eligible_players(c):
-		var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
-		if interest>=activity_weight(c,p): continue
+		if _arrival_end(c,p,day,minute)<0: continue
 		var preferred: String = MODES[Activity.life_roll(p,day,"aim-mode/%d"%hour,MODES.size())]
-		var arrival := Activity.life_roll(p,day,"aim-minute/%d"%hour,48)
-		var patience := 5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
-		if minute%60>=arrival and minute%60<arrival+patience:
-			pools[preferred].append(p)
+		pools[preferred].append(p)
 	return pools
+
+const DECLINE_MINUTES := 30
+const DECLINE_ELO := 5
+
+static func _restricted_until(s: Dictionary,id: String) -> int:
+	var limits: Variant=s.get("ranked_suspensions")
+	if not limits is Dictionary or not Schema.compatible(limits.get(id),0): return 0
+	return int(limits[id])
+
+static func ranked_wait(c: Dictionary,id: String="you") -> int:
+	return maxi(0,_restricted_until(state(c),id)-_stamp(c))
+
+static func ranked_pool(c: Dictionary) -> Array:
+	var pool: Array=[]
+	var seen := {"you":true}
+	var s := state(c)
+	var now := _stamp(c)
+	var day := int(c.get("day",1))
+	var minute := now-(day-1)*1440
+	for p in eligible_players(c):
+		var id := str(p["id"])
+		if id.is_empty() or seen.has(id) or _restricted_until(s,id)>now: continue
+		if _arrival_end(c,p,day,minute)<0: continue
+		seen[id]=true
+		pool.append(p)
+	return pool
+
+# The owner of a match draws once, after finding two different opponents.
+# Neither a participant's choice of training/cash mode nor ability enters it.
+static func draw_ranked_mode(rng: RandomNumberGenerator) -> String:
+	return MODES[rng.randi_range(0,MODES.size()-1)]
+
+static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset: int=0) -> int:
+	var index := -1
+	var distance := 999999
+	var id := str(anchor.get("id","you"))
+	var target := _rating_from_state(s,anchor)
+	for j in range(pool.size()):
+		var i := posmod(offset+j,pool.size())
+		var peer: Dictionary=pool[i]
+		if str(peer.get("id","")) in ["",id]: continue
+		var gap := absi(_rating_from_state(s,peer)-target)
+		if gap<distance:
+			index=i
+			distance=gap
+	return index
+
+# One saved offer per career, shared by every browser tab and the coach.
+# Unavailability ends the pairing, not the draw: waiting for the NPC to walk
+# away cannot reroll the discipline. No extra timeout or unattended penalty.
+static func ranked_offer(c: Dictionary) -> Dictionary:
+	var s := state(c)
+	var saved: Variant=s.get("ranked_offer")
+	if not saved is Dictionary or saved.is_empty(): return {}
+	for key in ["ticket","created","until"]:
+		if not Schema.compatible(saved.get(key),0): return {}
+	if not Schema.compatible(s.get("ranked_ticket"),0) or int(saved.ticket)<=0 or int(saved.ticket)!=int(s.ranked_ticket): return {}
+	var id := str(saved.get("id",""))
+	var now := _stamp(c)
+	if id in ["","you"] or not saved.get("mode","") in MODES or int(saved.created)>now or int(saved.until)<=now: return {}
+	if _restricted_until(s,"you")>now or _restricted_until(s,id)>now: return {}
+	var p := World.profile(c,id)
+	if p.is_empty() or p.has("retired_day") or Moderation.banned(c,id) or Rules.is_blocked(c,id) or id in World.live_ids(c): return {}
+	var day := int(c.get("day",1))
+	var minute := now-(day-1)*1440
+	if not Activity.can_train_aim(c,p,day,minute) or _arrival_end(c,p,day,minute)<=now: return {}
+	return saved.duplicate()
+
+static func find_ranked(c: Dictionary,seed_value: int) -> Dictionary:
+	if ranked_wait(c)>0 or Injuries.blocked(c,int(c.get("day",1))): return {}
+	var existing := ranked_offer(c)
+	if not existing.is_empty(): return existing
+	var s := state(c)
+	var pool := ranked_pool(c)
+	if pool.is_empty(): return {}
+	var index := _ranked_partner(s,c,pool,posmod(seed_value,pool.size()))
+	if index<0: return {}
+	var p: Dictionary=pool[index]
+	var now := _stamp(c)
+	var day := int(c.get("day",1))
+	var until := _arrival_end(c,p,day,now-(day-1)*1440)
+	if until<=now: return {}
+	var mode := str(s.get("ranked_draw",""))
+	if not mode in MODES:
+		var rng := RandomNumberGenerator.new()
+		rng.seed=seed_value ^ 0x41D97
+		mode=draw_ranked_mode(rng)
+		s["ranked_draw"]=mode
+	var serial := int(s.ranked_ticket) if Schema.compatible(s.get("ranked_ticket"),0) else 0
+	s["ranked_ticket"]=maxi(0,serial)+1
+	s["ranked_offer"]={"id":str(p.id),"mode":mode,"ticket":s.ranked_ticket,"created":now,"until":until}
+	return s.ranked_offer.duplicate()
+
+# Consume only after the career clock has actually reserved the activity.
+# A stale click, tab close, or failed reservation cannot consume a new offer.
+static func take_ranked(c: Dictionary,ticket: int) -> bool:
+	var s := state(c)
+	var pending: Variant=s.get("ranked_offer")
+	if ticket<=0 or not pending is Dictionary or int(pending.get("ticket",0))!=ticket: return false
+	s.erase("ranked_offer")
+	s.erase("ranked_draw")
+	return true
+
+static func decline_ranked(c: Dictionary,ticket: int,actor: String="you") -> Dictionary:
+	var offer := ranked_offer(c)
+	if offer.is_empty() or int(offer.ticket)!=ticket or actor not in ["you",str(offer.id)]: return {}
+	var person := c if actor=="you" else World.profile(c,actor)
+	if person.is_empty() or not take_ranked(c,ticket): return {}
+	var s := state(c)
+	var old := _rating_from_state(s,person)
+	var modern := int(s.rating_version)>=RATING_VERSION
+	var next := maxi(0 if modern else 100,old-DECLINE_ELO)
+	if actor=="you":
+		s.elo=next
+	elif modern:
+		s.npc_delta[actor]=next
+	else:
+		s.npc_delta[actor]=clampi(int(s.npc_delta.get(actor,0))+next-old,-800,800)
+	var until := _stamp(c)+DECLINE_MINUTES
+	if not s.get("ranked_suspensions") is Dictionary: s["ranked_suspensions"]={}
+	s.ranked_suspensions[actor]=until
+	# The other party was never booked for play: their original search
+	# window remains intact. Do not write a loss, practice or duel history.
+	return {"actor":actor,"until":until,"delta":_rating_from_state(s,person)-old}
 
 static func queue_pool(c: Dictionary,mode: String = "RIFLE") -> Array:
 	if not mode in MODES: return []
@@ -1063,6 +1193,7 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 		else:
 			player=players[rng.randi_range(0,players.size()-1)]
 		var id := str(player["id"])
+		if not historical and _restricted_until(s,id)>(day-1)*1440+duel_minute: continue
 		if historical and (Special.is_identity(id) or (player.has("debut_day") and int(player["debut_day"])>day)): continue
 		if unavailable.has(id) or player.has("retired_day") or Moderation.banned(c,id,day) or not Activity.can_train_aim(c,player,day,duel_minute,busy_index):
 			continue
@@ -1079,17 +1210,11 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 	var jobs: Array[Dictionary]=[]
 	while pool.size()>=2:
 		var a: Dictionary = pool.pop_back()
-		# Prefer a similarly rated opponent from the sampled available players.
-		var best := 0
-		var distance := 999999
+		var best := _ranked_partner(s,a,pool)
+		if best<0: continue
 		var a_rating := rating(c,a)
-		for i in range(pool.size()):
-			var candidate_distance := absi(rating(c,pool[i])-a_rating)
-			if candidate_distance<distance:
-				best = i
-				distance = candidate_distance
 		var b: Dictionary = pool.pop_at(best)
-		var mode: String = MODES[rng.randi_range(0,MODES.size()-1)]
+		var mode := draw_ranked_mode(rng)
 		Activity.reserve_aim(a,day,duel_minute,15)
 		Activity.reserve_aim(b,day,duel_minute,15)
 		var duel_seed := rng.randi()
@@ -1238,10 +1363,25 @@ static func _remember(c: Dictionary, result: Dictionary, ranked: bool) -> void:
 
 static func prepare_ranked_session(c: Dictionary,id: String,mode: String,seed_value: int) -> Dictionary:
 	if not mode in MODES or id=="you" or Injuries.blocked(c,int(c.get("day",1))): return {}
+	if ranked_wait(c)>0 or ranked_wait(c,id)>0: return {}
+	var pending := ranked_offer(c)
+	if not pending.is_empty():
+		if str(pending.id)!=id: return {}
+		mode=str(pending.mode)
+	elif state(c).has("ranked_draw"):
+		# Stale pairing. The player/coach must rematch, keeping the draw.
+		return {}
+	else:
+		# Compatibility with old direct ranked callers. A caller-provided
+		# weapon never becomes a new ranked selection.
+		var rng := RandomNumberGenerator.new()
+		rng.seed=seed_value ^ 0x41D97
+		mode=draw_ranked_mode(rng)
 	var p := World.profile(c,id)
 	if p.is_empty() or p.has("retired_day") or Moderation.banned(c,id) or Rules.is_blocked(c,id) or id in World.live_ids(c) or not Activity.can_train_aim(c,p,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",Rules.queue_hour(c)*60))): return {}
 	var session: Dictionary = create_duel_session(c,p,mode,seed_value)
 	session["session_kind"] = "RANKED"
+	if not pending.is_empty(): session["ranked_ticket"]=int(pending.ticket)
 	return session
 
 static func settle_ranked_session(c: Dictionary,session: Dictionary) -> Dictionary:
@@ -1255,6 +1395,7 @@ static func settle_ranked_session(c: Dictionary,session: Dictionary) -> Dictiona
 static func ranked(c: Dictionary,id: String,mode: String,seed_value: int) -> Dictionary:
 	var session: Dictionary = prepare_ranked_session(c,id,mode,seed_value)
 	if session.is_empty(): return {}
+	if session.has("ranked_ticket") and not take_ranked(c,int(session.ranked_ticket)): return {}
 	_play_session_to_end(session)
 	return settle_ranked_session(c,session)
 

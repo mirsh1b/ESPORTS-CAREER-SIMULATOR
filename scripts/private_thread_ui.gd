@@ -303,6 +303,13 @@ static func history(ui, parent: Control, s: Dictionary, id: String, link: bool, 
 	var observer=Reads.attach(ui,list,func(serials: Array) -> Dictionary:
 		if ui.has_node("SocialDialogueMenu"): return {}
 		var result: Dictionary=on_read.call(serials)
+		# A reply becomes a possible continuation only after a real read,
+		# including when the same conversation stays open on screen.
+		if result.get("changed",false) and scroll.is_visible_in_tree():
+			var composer: Node=ui.page_container.find_child("LinkPrivateInput" if link else "SocialMessageInput",true,false)
+			if is_instance_valid(composer) and composer.has_meta("refresh_private_topics"):
+				var refresh: Callable=composer.get_meta("refresh_private_topics")
+				if refresh.is_valid(): refresh.call_deferred()
 		for serial in result.get("confirmed",[]):
 			if is_instance_valid(tracked.get(serial)): tracked[serial].hide()
 		return result)
@@ -389,6 +396,37 @@ static func _hint(raw: String, link: bool, repeat_count: int, status: String) ->
 		return "Дружба на FACEIT оформляется отдельно." if link else "После отправки может появиться заявка в друзья."
 	return "Черновик  ·  Enter, чтобы отправить"
 
+# Read only the active conversation when ordering suggestions. Legacy inbox
+# rows stay intact; a global channel, a hidden reply or a renamed peer cannot
+# displace the current question.
+static func _prompt_context(state: Dictionary,id: String,link: bool,messages: Array,status: String,invite: bool,now: int) -> Dictionary:
+	var context:={"quick":Moments.prompts(state,id,status,link,messages,invite,now),"recent":{},"topics":{},"previous":"",
+		"allow_party":invite and not link and status=="ONLINE","allow_play":status=="ONLINE","known":id in state.get("friends",[])}
+	var spoken:=0
+	for entry in messages:
+		if not entry is Dictionary or entry.get("id")!=id or entry.get("source")!="PLAYER": continue
+		var topic:=str(entry.get("topic","OTHER"))
+		if spoken==0: context.previous=topic
+		if spoken<4: context.recent[Moments.Situations.normalized_input(str(entry.get("text","")))]=true
+		context.topics[topic]=int(context.topics.get(topic,0))+1
+		spoken+=1
+		if spoken>=12: break
+	var turn:=Moments.Turns.current(state,id,messages,now)
+	var bond: Dictionary=state.get("bonds",{}).get(id,{})
+	var cooling:=int(bond.get("trust",40))<=22 or int(bond.get("tension",0))>=40
+	if turn in ["DECLINE","REPAIR","QUEUE","ACCEPT","LATER","BRIDGE"] or cooling:
+		context.allow_party=false
+		context.allow_play=false
+	if messages.is_empty(): return context
+	var latest: Dictionary=messages[0]
+	if latest.get("source")=="PLAYER":
+		context.withdraw=latest.get("delivery")=="UNREAD" and str(latest.get("text","")).contains("?")
+	elif Moments.Turns.exposed(state,id,latest) and latest.get("discussion_answer")==true and str(latest.get("topic","")) not in Dialogue.LinkMemory.OMIT:
+		var visible:=messages.filter(func(row):return Dialogue.owner_read(state,id,row))
+		var tail:=Dialogue.DialogueContext.last_answered(visible,id,now)
+		context.can_ask=tail.get("topic","")==latest.get("topic","")
+	return context
+
 static func compose(ui, parent: Control, state: Dictionary, id: String, link: bool, status: String, text: String, eligible: bool, guard: Callable, edited: Callable, submit: Callable, open_topics: Callable, offer_party: bool=false) -> LineEdit:
 	var stack:=Desk.v(parent,7)
 	stack.name="PrivateComposer"
@@ -399,7 +437,8 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 	var quick:=Desk.h(stack,7)
 	quick.name="LinkPrivateSuggestedReplies" if link else "SocialSuggestedReplies"
 	quick.visible=eligible
-	var options:=Moments.prompts(state,id,status,link,messages,offer_party) if eligible else []
+	var catalogue:=_prompt_context(state,id,link,messages,status,offer_party,Dialogue.minute(ui.career)) if eligible else {}
+	var options: Array=catalogue.get("quick",[])
 	var row:=Desk.h(stack,8)
 	var picker:=action(row,"Темы",link,false,"MESSAGES")
 	picker.name="LinkDialogueTopics" if link else "SocialDialogueTopics"
@@ -408,7 +447,7 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 	var field:=LineEdit.new()
 	field.name="LinkPrivateInput" if link else "SocialMessageInput"
 	field.max_length=300
-	field.set_meta("private_suggestions",options)
+	field.set_meta("private_catalogue",catalogue)
 	field.placeholder_text="Сообщение…" if eligible else "Отправка недоступна"
 	field.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	field.custom_minimum_size.y=46
@@ -463,6 +502,7 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 		submit.call(field)
 	send.pressed.connect(commit)
 	field.text_submitted.connect(func(_value: String): commit.call())
+	var buttons: Array[Button]=[]
 	for n in options.size():
 		var entry: Dictionary=options[n]
 		var phrase:=str(entry.text)
@@ -476,8 +516,22 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 		b.add_theme_stylebox_override("normal",shell(link,Color("#242130") if link else Color("#262423"),_edge(link),8,5,12 if link else 6))
 		b.add_theme_color_override("font_color",_tint(link))
 		b.tooltip_text="В черновик: "+phrase
+		buttons.append(b)
 		b.pressed.connect(func():
-			if guard.call(): draft(field,phrase))
+			if guard.call() and n<options.size(): draft(field,str(options[n].text)))
+	if eligible:
+		var refresh:=func():
+			if not is_instance_valid(field) or not field.is_visible_in_tree() or not guard.call(): return
+			var revised:=_prompt_context(state,id,link,Dialogue.thread_messages(state,id),status,offer_party,Dialogue.minute(ui.career))
+			field.set_meta("private_catalogue",revised)
+			options.assign(revised.quick)
+			for i in buttons.size():
+				var b:=buttons[i]
+				b.visible=i<options.size()
+				if not b.visible: continue
+				b.text=str(options[i].title)
+				b.tooltip_text="В черновик: "+str(options[i].text)
+		field.set_meta("refresh_private_topics",refresh)
 	return field
 
 # Only literal matches in this conversation are offered. They are shortcuts

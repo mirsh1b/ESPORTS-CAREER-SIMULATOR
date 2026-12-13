@@ -88,7 +88,9 @@ static func recently_replied(history: Array, answer: Dictionary) -> bool:
 	for entry in history:
 		if entry.get("source","")!="DIRECT" or not entry.has("reply"):
 			continue
-		var previous: Dictionary = entry["reply"]
+		var legacy: Variant=entry["reply"]
+		if not legacy is Dictionary and not legacy is String: continue
+		var previous: Dictionary=legacy if legacy is Dictionary else {"ru":legacy}
 		for lang in ["ru","en"]:
 			var old := _normalize(str(previous.get(lang,"")))
 			var fresh: String=fresh_text[lang]

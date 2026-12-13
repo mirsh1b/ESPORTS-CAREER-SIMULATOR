@@ -580,7 +580,9 @@ static func _initiative(c: Dictionary,root: Dictionary) -> bool:
 		# For NPC-NPC conversations leave the existing reply policy in charge;
 		# no auto-answer on behalf of the player.
 		if peer!="you" and presence(c,peer)!="ONLINE": continue
-		var text: String=["Привет, как дела?","Как у тебя дела? Давно не общались.","Привет. Как карьера?"][posmod((uid+str(hour)).hash(),3)]
+		# Choose a new opener only after the existing weekly, relationship
+		# and availability checks passed. Do not generate any extra visits.
+		var text:=Dialogue.Moments.Turns.opener("CHECKIN",(uid+str(hour)).hash(),history,peer)
 		if send(c,peer,text,owner):
 			s["last_private_initiative"]=now
 			if peer=="you": root["last_player_initiative"]=now

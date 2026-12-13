@@ -54,23 +54,7 @@ static func open(ui, id: String, input: LineEdit, profile: Dictionary, status_te
 	modal.relationship=relation_text
 	modal.trust=clampi(trust_value,0,100)
 	modal.link_mode=on_link
-	modal.groups=Catalog.groups(suggestions,on_link)
-	# Assemble the situational group from this exact open conversation only.
-	# The full catalogue remains searchable and no entry dispatches an action.
-	var ready: Array=[]
-	var seen: Dictionary={}
-	for entry in input.get_meta("private_suggestions",[]):
-		var raw:=str(entry.text)
-		ready.append({"title":str(entry.title),"text":raw,"variants":[raw]})
-		seen[Catalog.normalize(raw)]=true
-	for i in range(modal.groups.size()):
-		if modal.groups[i]["title"]!="По ситуации": continue
-		var section: Dictionary=modal.groups.pop_at(i)
-		for entry in section.rows:
-			if not seen.has(Catalog.normalize(str(entry.text))): ready.append(entry)
-		section.rows=ready
-		modal.groups.push_front(section)
-		break
+	modal.groups=Catalog.groups(suggestions,on_link,input.get_meta("private_catalogue",{}))
 	ui.add_child(modal)
 	modal.popup_centered()
 
@@ -334,7 +318,7 @@ func _rebuild_cards() -> void:
 	title_label.text=str(groups[category]["title"]) if value.is_empty() else "Результаты поиска"
 	hint.text="Выбери тему. Другие формулировки доступны в черновике."
 	if str(groups[category]["title"])=="По ситуации" and value.is_empty(): hint.text="Вопросы для этого разговора. Выбери один, чтобы посмотреть текст."
-	if str(groups[category]["title"])=="LINK и контакты" and value.is_empty(): hint.text="Контакты раскрываются только добровольно. Просьба сама по себе не добавляет доверия."
+	if str(groups[category]["title"])=="Связь и ответы" and value.is_empty(): hint.text="Контакты раскрываются только добровольно. Просьба сама по себе не добавляет доверия."
 	count_label.text="Тем: %d"%rows.size()
 	for entry in rows:
 		var row: Dictionary=entry

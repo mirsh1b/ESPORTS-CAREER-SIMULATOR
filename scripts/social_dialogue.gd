@@ -1,4 +1,5 @@
 extends RefCounted
+const Moments = preload("res://scripts/dialogue_moments.gd")
 const Chat = preload("res://scripts/npc_chat_personality.gd")
 const Policy = preload("res://scripts/social_message_policy.gd")
 const LinkVoice = preload("res://scripts/link_chat_voice.gd")
@@ -249,7 +250,11 @@ static func emit(c: Dictionary, s: Dictionary, id: String, intent: String, sourc
 	value["last_contact"] = minute(c)
 	value["messages"] = int(value["messages"]) + 1
 	var msg := {"id": id, "intent": intent, "variant": variant, "source": source, "minute": minute(c), "serial": serial}
-	if LinkVoice.EVENTS.has(intent):
+	# Compose only on a real event. Never re-render already saved conversations.
+	var text:=Moments.Turns.opener(intent,variant,s["dialogue_feed"],id,int(value["tension"])>=40)
+	if not text.is_empty():
+		msg["voice"]={"ru":text,"en":text,"style":style(id),"event":intent,"length":1}
+	elif LinkVoice.EVENTS.has(intent):
 		msg["voice"]=LinkVoice.compose(id,intent,str(serial),int(value["trust"]),int(value["tension"]))
 	var feed: Array = s["dialogue_feed"]
 	feed.push_front(msg)
@@ -305,36 +310,32 @@ static func thread_messages(s: Dictionary,id: String) -> Array:
 	return entries
 
 static func suggestions(c: Dictionary,s: Dictionary,id: String,status: String,authority: float,_language: String="ru") -> Array:
-	var language := "ru"
-	var history := thread_messages(s,id)
-	var result := Chat.Situations.suggestions(id,status,bond(s,id),id in s["friends"],authority,history,int(c.get("day",1)),language)
-	if history.is_empty() or history[0].get("source","")=="PLAYER":
-		return result
+	if not can_write(s,id): return []
+	var history:=thread_messages(s,id)
+	var visible:=history.filter(func(row):return owner_read(s,id,row))
+	var relation: Dictionary=s.get("bonds",{}).get(id,{})
+	var result:=Chat.Situations.suggestions(id,status,relation,id in s["friends"],authority,visible,int(c.get("day",1)),"ru")
+	if history.is_empty() or not Moments.Turns.exposed(s,id,history[0]): return result
 	var latest: Dictionary=history[0]
-	var intent := str(latest.get("intent",""))
-	var ru := language=="ru"
+	var at:=Moments.Turns._serial(latest.get("minute"))
+	var now:=minute(c)
+	if at<0 or at>now or now-at>Moments.Turns.TTL: return result
 	var options: Array=[]
-	match intent:
-		"CHECKIN":
-			options=["Потихоньку, работаю над стабильностью.","Пока тяжело, но не сдаюсь.","А у тебя как дела с карьерой?"] if ru else ["Getting there, working on consistency.","It's tough lately, but I'm not giving up.","How is your career going?"]
-		"WIN","CARRY":
-			options=["Спасибо, приятно слышать!","Да, хорошая получилась игра.","Что думаешь о нашей командной игре?"] if ru else ["Thanks, appreciate it!","Yeah, that was a good game.","What did you think of our teamwork?"]
-		"LOSS","STRUGGLE":
-			options=["Надо разобрать ошибки.","Согласен, есть над чем работать.","Что бы ты изменил в моей игре?"] if ru else ["Need to review the mistakes.","Agreed, there's work to do.","What would you change about my play?"]
-		"CONFLICT":
-			options=["Давай обсудим позиции без споров.","Извини, если не услышал тебя.","Как лучше распределить роли?"] if ru else ["Let's discuss positions without arguing.","Sorry if I didn't listen.","How should we divide the roles?"]
-		"PRAISE","ADD","APOLOGY":
-			options=["Спасибо, ценю это.","Давай оставаться на связи.","Как у тебя дела?"] if ru else ["Thanks, I appreciate it.","Let's stay in touch.","How are you doing?"]
-		"TACTICS":
-			options=["Согласен, надо лучше размениваться.","Давай обсудим гранаты и тайминги.","Какой план ты предлагаешь?"] if ru else ["Agreed, we need better trades.","Let's discuss utility and timings.","What plan do you suggest?"]
-		"BUSY":
-			options=["Без проблем, удачи.","Хорошо, спишемся позже.","Отдыхай, не торопись."] if ru else ["No problem, good luck.","Okay, talk later.","Take your time."]
-	if options.is_empty():
-		return result
-	var contextual: Array=[]
-	for phrase in options:
-		contextual.append({"topic":Chat.topic(str(phrase)),"text":phrase})
-	return contextual
+	match latest.get("intent",""):
+		"CHECKIN": options=["GOALS","HELLO","TRAIN"]
+		"WIN","CARRY": options=["PRAISE","DEMO","CELEBRATE"]
+		"LOSS","STRUGGLE": options=["LOSS","FEEDBACK","DEMO"]
+		"CONFLICT": options=["APOLOGY","ROLE","COMMUNICATION"]
+		"PRAISE","ADD": options=["FRIEND","GOALS","HELLO"]
+		"APOLOGY": options=["COMMUNICATION","SCHEDULE","REST"]
+		"TACTICS": options=["ROLE","COMMUNICATION","IGL"]
+		"BUSY": options=["REST","SCHEDULE","WORK"]
+	if options.is_empty(): return result
+	var helpful: Array=[]
+	for topic in options:
+		var texts: Array=Chat.Situations.TOPICS[topic].ru
+		helpful.append({"topic":topic,"text":texts[posmod(int(latest.get("serial",0))+helpful.size(),texts.size())]})
+	return helpful
 
 # Chat actions must not execute while the NPC is unable to respond, or
 # when the player is flooding the conversation.
@@ -355,7 +356,7 @@ static func _account_fact(raw: String,context: Dictionary) -> Dictionary:
 		value="Сейчас у меня %d Elo."%number if fact=="ELO" else "На этом аккаунте сыграно %d матчей."%number
 	return {"ru":value,"en":value}
 
-static func _conversation_candidate(state: Dictionary,id: String,raw: String,context_text: String,topic: String,status: String,detail: String,relation: Dictionary,authority: float,friend: bool,count: int,seed: int,context: Dictionary) -> Dictionary:
+static func _conversation_candidate(state: Dictionary,id: String,raw: String,context_text: String,topic: String,status: String,detail: String,relation: Dictionary,authority: float,friend: bool,count: int,seed: int,context: Dictionary,turn: String) -> Dictionary:
 	if count<3:
 		var fact := _account_fact(raw,context)
 		if not fact.is_empty(): return fact
@@ -363,7 +364,7 @@ static func _conversation_candidate(state: Dictionary,id: String,raw: String,con
 			var elaboration := Chat.Situations.elaborate(topic,seed)
 			if not elaboration.is_empty(): return elaboration
 		elif not topic in ["INSULT","APOLOGY","PRAISE","FRIEND"]:
-			var personal:=preload("res://scripts/dialogue_moments.gd").response(state,id,raw,status,style(id),seed)
+			var personal:=Moments.response(state,id,raw,status,style(id),seed,turn)
 			if not personal.is_empty(): return personal
 	return Chat.reply(id,context_text,status,detail,relation,authority,friend,count,seed)
 
@@ -420,8 +421,9 @@ static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status:
 			answer={"ru":"Уточни, какой мой ответ ты имеешь в виду?","en":"Уточни, какой мой ответ ты имеешь в виду?"}
 		else:
 			var fallback: Dictionary={}
+			var turn:=Moments.Turns.current(s,id,history,now)
 			for attempt in range(16):
-				var candidate := _conversation_candidate(s,id,value,context_text,topic,status,detail,relation,authority,friend,count,serial+attempt,context)
+				var candidate := _conversation_candidate(s,id,value,context_text,topic,status,detail,relation,authority,friend,count,serial+attempt,context,turn)
 				if not action.is_empty():
 					candidate = Chat.party_reply_text(id,str(action["result"]),status,detail,serial+attempt) if action["type"]=="PARTY" else Chat.friend_reply_text(id,str(action["result"]),serial+attempt)
 				if fallback.is_empty() and not candidate.is_empty(): fallback=candidate
@@ -746,8 +748,9 @@ static func _deliver_delayed(c: Dictionary,s: Dictionary,status_for: Callable,no
 			answer={"ru":"Уточни, какой мой ответ ты имеешь в виду?","en":"Уточни, какой мой ответ ты имеешь в виду?"}
 		else:
 			var fallback: Dictionary={}
+			var turn:=Moments.Turns.current(s,str(id),history,now,int(entry["serial"]))
 			for attempt in range(16):
-				var candidate := _conversation_candidate(s,str(id),str(outgoing["text"]),str(outgoing.get("context_text",outgoing["text"])),str(outgoing.get("topic","OTHER")),status,"",relation,float(context.get("authority",entry.get("authority",0.0))),id in s["friends"],0,serial+attempt+floori(float(now)/60.0)*17,context)
+				var candidate := _conversation_candidate(s,str(id),str(outgoing["text"]),str(outgoing.get("context_text",outgoing["text"])),str(outgoing.get("topic","OTHER")),status,"",relation,float(context.get("authority",entry.get("authority",0.0))),id in s["friends"],0,serial+attempt+floori(float(now)/60.0)*17,context,turn)
 				if fallback.is_empty() and not candidate.is_empty(): fallback=candidate
 				if not candidate.is_empty() and not Policy.recently_replied(history,candidate):
 					answer=candidate

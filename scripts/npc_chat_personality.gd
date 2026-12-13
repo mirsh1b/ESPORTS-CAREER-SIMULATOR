@@ -84,7 +84,7 @@ static func _media_line(id: String,topic_key: String,seed: int) -> Dictionary:
 static func friend_reply_text(id: String,result: String,serial: int) -> Dictionary:
 	var seed := (id+str(serial)+result).hash()
 	if result=="FRIEND REQUEST SENT":
-		return _pair(_pick(["вижу заявку, отвечу когда смогу","заявка пришла, потом посмотрю","ок, запрос получил, решение позже"],seed))
+		return _pair(_pick(["Заявка пришла. Для начала расскажи, как обычно играешь.","Вижу запрос. Давай пока пообщаемся здесь.","Получил. Не обещаю, что добавлю сразу."],seed))
 	match result:
 		"LINK ONLY": return _pair("Давай общаться здесь. В друзья на FACEIT можно добавиться отдельно, через профиль.")
 		"ALREADY FRIENDS": return _pair("мы уже в друзьях)")
@@ -109,9 +109,9 @@ static func party_reply_text(id: String,result: String,status: String,detail: St
 	if not media_topic.is_empty():
 		var authored := _media_line(id,media_topic,seed)
 		if not authored.is_empty(): return authored
-	var voice: Array = Situations.TONES.get(tone,Situations.TONES["CALM"])
+	var brief:=tone in ["IMPULSIVE","RESERVED","COMPETITIVE"]
 	if result=="PARTY INVITATION ACCEPTED":
-		var ru := ["го, залетел в пати","ок, я в лобби, собирай остальных","давай одну, уже в пати","я зашёл, решаем по ролям","го, готов, я в твоём лобби"]
+		var ru := ["я в пати. на сколько карт?","зашёл, какая роль свободна?","я с вами. какой план?"] if brief else ["Я в группе. Обсудим роли перед поиском?","Спасибо за приглашение. Сначала сверим, кто на сколько игр?","Зашёл в пати. Есть пожелания по картам?"]
 		if original_name(id)=="m0nesy":
 			return _pair(_pick(["го бро, я уже в пати)","давай одну, залетел)","окей брат, я в лобби"],seed))
 		return _pair(_pick(ru,seed))
@@ -128,14 +128,14 @@ static func party_reply_text(id: String,result: String,status: String,detail: St
 	if result=="RELATIONSHIP STRAINED":
 		return _pair("не хочу пока играть вместе, сначала нормально пообщаемся")
 	if result=="PARTY INVITATION DECLINED":
-		var ru := ["не, пока соло","сегодня без пати, сорян","не хочу сейчас вместе катать","пока не готов, может потом","нет, на этот раз пропущу"]
-		return _pair(str(voice[0])+" "+_pick(ru,seed))
+		var ru := ["не, пока соло","пас, сорян","сегодня без пати"] if brief else ["Спасибо за приглашение, но я пропущу. Не держи место.","Сейчас не хочу в пати. Давай в другой раз.","Сегодня хочется поиграть одному. Ничего личного."]
+		return _pair(_pick(ru,seed))
 	if result in Situations.CONTEXTS:
 		var context: Array = Situations.CONTEXTS[result]
 		var suffix := " ("+detail+")" if not detail.is_empty() else ""
 		if original_name(id)=="deko":
 			return _pair(_pick(["да бля, занят щас, ","ёпта, не до каток, ","не могу щас, "],seed)+str(context[0])+suffix)
-		return _pair(str(voice[0])+" "+str(context[0])+suffix+". Сейчас не могу в пати.")
+		return _pair(_pick(["Не могу, ","Не жди меня, ","Спасибо, но я пас: "],seed)+str(context[0])+suffix+".")
 	return _pair("сейчас не получится собрать пати")
 
 static func reply(id: String, raw: String, status: String, detail: String, bond: Dictionary, authority: float, friend: bool, repeat_count: int, serial: int) -> Dictionary:
@@ -165,6 +165,10 @@ static func reply(id: String, raw: String, status: String, detail: String, bond:
 		var context: Array = Situations.CONTEXTS.get(status,Situations.CONTEXTS["OFFLINE"])
 		var reason := str(context[0])+(" ("+detail+")" if not detail.is_empty() else "")
 		return _pair(_pick(["да бля, занят щас, "+reason,"ёпта, не до каток, "+reason,"да отстань пока, "+reason],seed))
+	# A generic greeting or media slogan should not override a more
+	# specific question about preparation, timing or the selected role.
+	if Situations.question_slot(key,raw)>0:
+		return Situations.compose(key,status,detail,tone,seed,warmth,friend,raw)
 	var media_topic := key
 	if key=="PLAY" and status not in ["ONLINE","PARTY","QUEUED FOR FACEIT"]:
 		media_topic="BUSY"
@@ -180,4 +184,4 @@ static func reply(id: String, raw: String, status: String, detail: String, bond:
 		var goal := media_goal(id)
 		if goal.size()==2:
 			return _pair("Моя цель: "+str(goal[0]).to_lower().substr(0,1)+str(goal[0]).substr(1)+".")
-	return Situations.compose(key,status,detail,tone,seed,warmth,friend)
+	return Situations.compose(key,status,detail,tone,seed,warmth,friend,raw)

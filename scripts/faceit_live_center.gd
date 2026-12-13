@@ -2,6 +2,7 @@ extends RefCounted
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const MatchParties = preload("res://scripts/match_party_snapshot.gd")
 const LiveView = preload("res://scripts/faceit_live_view.gd")
+const BroadcastView = preload("res://scripts/faceit_live_broadcast.gd")
 const MatchDate = preload("res://scripts/match_datetime.gd")
 
 const ViewportFit = preload("res://scripts/ui_viewport_fit.gd")
@@ -289,7 +290,9 @@ static func populate(ui,root: Control) -> void:
 	root.set_meta("revision",snapshot["revision"])
 	root.set_meta("structure",snapshot["structure"])
 	ProfileLiveMatch.add_banner(ui,root,selected)
-	var view := LiveView.new()
+	# The wide broadcast uses the same validated feed, room pin, actions and revisions.
+	# Very narrow legacy windows retain the stacked view.
+	var view: LiveView = BroadcastView.new() if ui.page_scroll.size.x >= 970.0 else LiveView.new()
 	view.name="LiveNativeView"
 	view.external=true
 	view.layout_source=ui.page_scroll
@@ -305,7 +308,7 @@ static func populate(ui,root: Control) -> void:
 	var map_filter := str(ui.get_meta("live_map_filter","ALL"))
 	view.map_filter="" if map_filter=="ALL" else map_filter
 	view.elo_filter=int(ui.get_meta("live_elo_filter",0))
-	view.tab=clampi(int(ui.get_meta("LiveDetailView",0)),0,3)
+	view.tab=clampi(int(ui.get_meta("LiveDetailView",0)),0,4 if view is BroadcastView else 3)
 	view.chosen=ui.live_watch
 	for g in snapshot["visible"]:
 		var summary: Dictionary=ui.live_world.score_summary(g)
@@ -315,7 +318,9 @@ static func populate(ui,root: Control) -> void:
 		"filter":func(i: int): ui._set_live_filter(filters[i]),
 		"map":func(value: String): set_filter(ui,"live_map_filter",value),
 		"elo":func(value: int): set_filter(ui,"live_elo_filter",value),
-		"reset":reset_filters.bind(ui),"page":set_page.bind(ui),"match":Callable(ui,"_watch_live"),
+		"reset":reset_filters.bind(ui),
+		"page":func(index: int): set_page(ui,index),
+		"match":Callable(ui,"_watch_live"),
 		"tab":func(i: int): ui.set_meta("LiveDetailView",i)}
 	configure_detail(ui,view,selected)
 	root.add_child(view)
@@ -331,7 +336,13 @@ static func configure_detail(ui,view: Control,selected: Dictionary) -> void:
 	view.graph_builder=Callable()
 	view.notice_builder=Callable()
 	view.callbacks.erase("round")
-	view.tab=clampi(int(ui.get_meta("LiveDetailView",0)),0,3)
+	if view is BroadcastView:
+		view.metric = "CASH" if ui.get_meta("live_chart_mode","SCORE")=="CASH" else "SCORE"
+		view.callbacks["metric"] = func(mode: String): ui.set_meta("live_chart_mode",mode)
+		view.callbacks["profile"] = func(id: String): ui._open_context_profile(id,"FACEIT")
+		for action_key in ["star","club"]:
+			view.callbacks.erase(action_key)
+	view.tab=clampi(int(ui.get_meta("LiveDetailView",0)),0,4 if view is BroadcastView else 3)
 	view.selected_round=0
 	view.following=true
 	if not selected.is_empty():
@@ -357,9 +368,12 @@ static func configure_detail(ui,view: Control,selected: Dictionary) -> void:
 			for r in rounds:
 				var winner := 0 if str(r.get("winner",""))=="YOU" else 1
 				var record_side := str(r.get("side",""))
-				var winner_ct := (record_side=="CT")== (winner==0) if record_side in ["CT","T"] else (ct==(winner==0))
+				var row_ct := record_side=="CT" if record_side in ["CT","T"] else MatchFormat.ct_side(ui.live_world.match_starts_ct(selected),int(r["number"])-1,MatchFormat.version_of(result))
+				var winner_ct := row_ct==(winner==0)
 				timeline.append({"number":int(r["number"]),"winner":winner,"winner_ct":winner_ct,"our_score":int(r["our_score"]),"enemy_score":int(r["enemy_score"])})
 			data["rounds"]=timeline
+			if view is BroadcastView:
+				_broadcast_data(ui, view, lobby, result, data)
 			for side in range(2):
 				var lead := TeamName.leader(lobby.get("ours" if side==0 else "theirs",[]))
 				data["leader_a" if side==0 else "leader_b"]={"avatar":Art.account_avatar(ui.career,str(lead.get("id","")))} if not lead.is_empty() else {}
@@ -369,6 +383,7 @@ static func configure_detail(ui,view: Control,selected: Dictionary) -> void:
 				ui.set_meta("live_inspected_match",str(selected["id"]))
 				ui.set_meta("live_inspected_round",number)
 				if number>0: ui.set_meta("LiveDetailView",1)
+				elif ui.get_meta("LiveDetailView",0)==1: ui.set_meta("LiveDetailView",0)
 				redraw_details(ui,null,selected)
 			view.notice_builder=Callable(ui,"_add_match_friend_notice")
 			view.roster_builder=func(parent: Control,side: int): roster(ui,parent,lobby,result,side,ct)
@@ -385,6 +400,72 @@ static func configure_detail(ui,view: Control,selected: Dictionary) -> void:
 				analytics(ui,chart_panel,parent,selected,rounds,inspected,ct)
 
 	if is_instance_valid(view.detail_box): view.detail_box.set_meta("live_round_revision",Cards.revision(selected))
+
+# Only the selected room reaches this path. Never expose the private roster or
+# team chat to the canvas. Resolve subscriptions against the frozen match ID.
+static func _broadcast_data(ui, view: BroadcastView, lobby: Dictionary, result: Dictionary, data: Dictionary) -> void:
+	var recorded: Array = result.get("rounds", [])
+	data["half"] = MatchFormat.half(MatchFormat.version_of(result))
+	data["round_count"] = recorded.size()
+	for i in recorded.size():
+		if recorded[i].has("team_budgets"):
+			data["rounds"][i]["team_budgets"] = recorded[i]["team_budgets"]
+	data["chat"] = []
+	for message in MatchChatUI.Chat.visible(result, true):
+		var sender := str(message.get("speaker_id", ""))
+		if sender != "you" and (MatchChatUI.Rules.is_muted(ui.career, sender) or MatchChatUI.Rules.is_blocked(ui.career, sender)):
+			continue
+		var number := int(message.get("round", 0))
+		var at := "Раунд %d" % number if number > 0 else "Разминка"
+		data["chat"].append([at, "%s: %s" % [message.get("name", ""), message.get("ru", "")]])
+	var board: Array = result.get("scoreboard", [])
+	var parties := MatchParties.index({"lobby": lobby}, board, true)
+	var followed: Array = ui.live_world.state(ui.career)["following"]
+	data["players_a"] = []
+	data["players_b"] = []
+	for row_data in board:
+		var id := str(row_data.get("id",""))
+		var side := int(row_data.get("team",-1))
+		if side not in [0,1] or id.is_empty():
+			continue
+		var party: Dictionary = parties.get(id,{})
+		var elo := int(row_data.get("elo_before", Badge.snapshot(lobby,id).get("elo",0)))
+		var rounds := int(row_data.get("rounds",0))
+		var role := RoleDisplay.recorded(row_data)
+		var uid: String = ui.live_world.match_follow_uid(lobby,id)
+		var subscribed := not uid.is_empty() and uid in followed
+		var can_follow: bool = not uid.is_empty() and not ui.match_busy and not ui.activity_busy and (subscribed or followed.size() < 40)
+		var tip := "Перестать следить за аккаунтом" if subscribed else "Следить за аккаунтом"
+		if uid.is_empty(): tip = "Нет подтверждённого ID аккаунта"
+		elif not subscribed and followed.size() >= 40: tip = "В избранном уже 40 аккаунтов"
+		var info := PackedStringArray([str(row_data.get("name","")),RoleDisplay.hint(role,true)])
+		var meta := "%d ELO" % elo if elo > 0 else "—"
+		# Never reveal an operator behind an alias or an old account slot.
+		if id == "you" or (not id.begins_with("npc_alt_") and not uid.is_empty() and uid == ui.live_world.current_follow_uid(ui.career,id)):
+			var person := World.profile(ui.career,id)
+			if id == "you" or (not bool(person.get("is_alias",false)) and load("res://scripts/link_faceit_connections.gd").visible(ui.career,person)):
+				meta = Age.append_caption(meta, person, int(ui.career.get("day",1)), ui.ui_language)
+		info.append(meta)
+		if int(party.get("number",0)) > 0: info.append(MatchParties.tooltip(party,true))
+		var warning := RankedGrief.label(row_data,true)
+		if not warning.is_empty(): info.append(RankedGrief.tooltip(row_data,true))
+		var club := ClubBadge.recorded(row_data,lobby)
+		var p := {
+			"id":id, "name":str(row_data.get("name","")), "avatar":Art.account_avatar(ui.career,id),
+			"role":role, "elo":elo, "hint":"\n".join(info), "warning":warning,
+			"party":int(party.get("number",0)), "party_color":party.get("color",PANEL_LINE),
+			"club":club, "club_badge":Art.logo(club) if not club.is_empty() else null,
+			"club_title":ClubBadge.title(club)+" · На момент матча" if not club.is_empty() else "",
+			"club_allowed": not (view.external_busy or ui.room_open or ui.role_selecting or ui.dm_waiting),
+			"subscribed":subscribed, "can_follow":can_follow, "follow_hint":tip,
+			"kda":"%d/%d/%d" % [row_data.get("kills",0),row_data.get("deaths",0),row_data.get("assists",0)],
+			"adr":"%.0f" % (float(row_data.get("damage",0))/rounds) if rounds > 0 else "—",
+			"rating":float(row_data.get("rating",0)) if rounds > 0 else -1.0,
+		}
+		data["players_a" if side==0 else "players_b"].append(p)
+	view.callbacks["star"] = Callable(ui,"_toggle_live_follow").bind(lobby)
+	view.callbacks["club"] = Callable(ui,"_open_club_page")
+
 
 static func set_chart_mode(ui,details: Control,g: Dictionary,mode: String) -> void:
 	if str(ui.get_meta("live_chart_mode","SCORE"))==mode: return

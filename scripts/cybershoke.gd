@@ -43,7 +43,6 @@ const TIERS := ["FREE","PREMIUM","ELITE"]
 const Mail = preload("res://scripts/player_mail.gd")
 const Drops = preload("res://scripts/cybershoke_drops.gd")
 const MatchPerf = preload("res://scripts/match_performance.gd")
-const Names = preload("res://scripts/npc_nicknames.gd")
 const COMPARISON_WINDOWS := 24
 const PLAYER_COMPARISON_WINDOWS := 96
 # Contact tempo changes encounter frequency, not the underlying skill score.
@@ -344,24 +343,16 @@ static func power(p: Dictionary, weapon: String, style: String) -> float:
 	return _effective_power(p,weapon,mechanical_strength(p,weapon,style))
 
 static func _effective_power(p: Dictionary,weapon: String,mechanics: float) -> float:
-	return _power_from_form(weapon,mechanics,Form.ensure(p),specialist_bonus(p))
+	return _power_from_form(weapon,mechanics,Form.ensure(p))
 
-static func _power_from_form(weapon: String,mechanics: float,form: Dictionary,bonus: float) -> float:
+static func _power_from_form(weapon: String,mechanics: float,form: Dictionary) -> float:
 	# No overall rating, ELO, role label or subscription multiplier.
-	return clampf(mechanics+float(WEAPON_POWER.get(weapon,0.0))+Form.modifier(form)+bonus,1.0,100.0)
+	return clampf(mechanics+float(WEAPON_POWER.get(weapon,0.0))+Form.modifier(form),1.0,100.0)
 
-# A rare fictional NPC can specialize in this mode without receiving any
-# FACEIT/official attribute bonus. Never assign this trait to a public identity.
-static func specialist_bonus(p: Dictionary) -> float:
-	var id := str(p.get("id","you"))
-	if not id.begins_with("npc_") or Names.REAL_PROFILES.has(id) or bool(p.get("streamer_pack",false)) or p.has("reference_stats") or not str(p.get("career_life",{}).get("club","")).is_empty():
-		return 0.0
-	if _personal_choice(p,"dm-specialist-v1",1000)>=15:
-		return 0.0
-	var skill := float(p.get("skill",0.0))
-	if skill<48.0 or skill>82.0:
-		return 0.0
-	return 10.0+float(_personal_choice(p,"dm-familiarity",6))
+# Compatibility for existing reference callers. No profile receives a
+# specialist modifier; the combat and attendance paths never call this.
+static func specialist_bonus(_p: Dictionary) -> float:
+	return 0.0
 
 # Conditional chance that a kill is a headshot, not the chance to win a duel.
 # Each profile: base, precision slope, fatigue penalty, TAP, SPRAY, FLICK,
@@ -532,16 +523,15 @@ static func _refresh_power(p: Dictionary,r: Dictionary) -> void:
 	var attrs: Dictionary = data["attributes"]
 	var mechanics := _mechanics_from_attributes(attrs,weapon,style)
 	var form := Form.ensure(p)
-	var bonus := specialist_bonus(p)
 	var playing_style := MatchPerf.playing_style(data,str(p.get("preferred_role","RIFLER")))
-	r["power"] = _power_from_form(weapon,mechanics,form,bonus)
+	r["power"] = _power_from_form(weapon,mechanics,form)
 	r["mechanics"] = mechanics
 	r["club"] = TrainingPlan.club(p) if str(r["id"])!="you" else ""
 	r["hs_rate"] = _headshot_from_attributes(attrs,weapon,style,float(form["fatigue"]))
 	r["consistency"] = clampf(float(data.get("consistency",60.0)),0.0,100.0)
 	r["tempo"] = _tempo_from_style(playing_style,weapon)
 	r["playing_style"] = playing_style
-	r["specialist"] = bonus>0.0
+	r["specialist"] = false # Ignore the legacy marker on every refresh.
 	r["elo"] = int(p.get("elo",r["elo"]))
 	r["slot"] = int(p.get("population_slot",-1))
 	if str(r["id"])!="you":
@@ -563,7 +553,7 @@ static func row(p: Dictionary, weapon: String, style: String = "BALANCED") -> Di
 	var mechanics := mechanical_strength(p,weapon,style)
 	var strength := _effective_power(p,weapon,mechanics)
 	var hs_rate := headshot_rate(p,weapon,style)
-	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":consistency(p),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(Attributes.ensure(p),str(p.get("preferred_role","RIFLER"))),"specialist":specialist_bonus(p)>0.0,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}
+	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":consistency(p),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(Attributes.ensure(p),str(p.get("preferred_role","RIFLER"))),"specialist":false,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}
 
 static func target_load(server: int, at: int) -> int:
 	var hour := posmod(at,1440)/60.0
@@ -651,8 +641,6 @@ static func daily_dm_intent(p: Dictionary,day: int,category: String) -> bool:
 	if category in Activity.PRO_KINDS:
 		return _personal_choice(p,"dm-pro-public-day-v2/%d"%day,100)<clampi(roundi(float(pro_dm_chance(p,category))*TrainingPlan.motivation(p,day)*Activity.weekend_interest(p,day)),2,60 if Activity.weekend(day) else 40)
 	var chance := int(DAILY_DM_CHANCE.get(category,60))
-	if specialist_bonus(p)>0.0:
-		chance = maxi(chance,94)
 	if Activity.weekend(day):
 		chance = mini(98,roundi(float(chance)*Activity.weekend_interest(p,day)))
 	return _personal_choice(p,"dm-day/%d"%day,100)<clampi(roundi(float(chance)*TrainingPlan.motivation(p,day)),5,98)
@@ -689,8 +677,6 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			return false
 	var baseline := int(DM_ARRIVAL_BASE.get(category,28))
 	var affinity := _personal_choice(p,"dm-affinity-v3",41)-20
-	if specialist_bonus(p)>0.0:
-		affinity += 25
 	# The evening preference raises actual willingness to start; night owls
 	# can still train during their own waking hours. No hard occupancy floor.
 	var hour := float(minute)/60.0
@@ -734,8 +720,6 @@ static func session_duration(p: Dictionary,at: int) -> int:
 		return 15+_personal_choice(p,salt+"/quick",10)
 	var kind := Activity.category(p)
 	var base := int({"CASUAL":32,"STUDENT":36,"VETERAN":30,"STREAMER":42,"T1":38,"T2":44,"T3":47,"SEMI_PRO":46,"GRINDER":55,"TALENT":57}.get(kind,40))
-	if specialist_bonus(p)>0.0:
-		base+=12
 	return clampi(base+habit+_personal_choice(p,salt+"/length",31),30,90)
 
 # Return an absolute departure boundary, measured from the actual entry time
@@ -1933,7 +1917,8 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 	while history.size()>limit:
 		history.pop_front()
 	samples[id] = history
-	if not bool(p.get("sample_arena",false)) and bool(p.get("specialist",false)) and not bool(p.get("pro",false)) and history.size()>=5:
+	# Classic DM LEGEND uses the same completed windows for every non-PRO.
+	if not bool(p.get("sample_arena",false)) and not bool(p.get("pro",false)) and history.size()>=5:
 		var kills := 0
 		var deaths := 0
 		for r in history:

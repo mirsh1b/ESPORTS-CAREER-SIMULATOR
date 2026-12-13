@@ -1361,7 +1361,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 		stripe+=1
 		var own: bool = p["id"]=="you"
 		var tint := ICE if own else (GREEN if bool(p.get("pro",false)) or roster_legends.has(str(p["id"])) else WHITE)
-		var tag := " · DM LEGEND" if roster_legends.has(str(p["id"])) else (" · DM" if bool(p.get("specialist",false)) else "")
+		var tag := " · DM LEGEND" if roster_legends.has(str(p["id"])) else ""
 		var person: Dictionary = c if own else World.profile(c,str(p["id"]))
 		var nickname := str(p["name"])+(" (вы)" if own else tag)
 		var weapon := str(p.get("weapon","—"))

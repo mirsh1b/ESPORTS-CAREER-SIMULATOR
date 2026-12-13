@@ -19,8 +19,13 @@ static var division_tags: Dictionary = {}
 static var _day_type_days: Dictionary = {}
 static var _schedule_days: Dictionary = {}
 static var _ranked_days: Dictionary = {}
+static var _presence_days: Dictionary = {}
+static var _cup_start_dates: Dictionary = {}
 const MEMO_DAYS := 4
 const MEMO_PLAYERS := 4096
+# Read-only defaults only. Never assign these to a save or a player's ledger.
+const _EMPTY_READ := {}
+const _DAY_OFF_CHANCE := {"T1":3,"T2":3,"T3":4,"GRINDER":4,"TALENT":4,"SEMI_PRO":5,"STREAMER":5,"STUDENT":8,"CASUAL":12,"VETERAN":14}
 
 static func _memo_day(cache: Dictionary,day: int) -> Dictionary:
 	if not cache.has(day):
@@ -36,6 +41,8 @@ static func clear_runtime_memos() -> void:
 	_day_type_days.clear()
 	_schedule_days.clear()
 	_ranked_days.clear()
+	_presence_days.clear()
+	_cup_start_dates.clear()
 	_native_days.clear()
 
 static var _generation_memo_lock := Mutex.new()
@@ -48,7 +55,7 @@ static func begin_generation_memo() -> void:
 	var thread_id := OS.get_thread_caller_id()
 	if thread_id==OS.get_main_thread_id(): return
 	_generation_memo_lock.lock()
-	_generation_memos[thread_id] = {"day_type":{},"schedule":{},"native":{},"ranked":{}}
+	_generation_memos[thread_id] = {"day_type":{},"schedule":{},"native":{},"ranked":{},"presence":{},"cup_start":{}}
 	_generation_memo_lock.unlock()
 
 static func end_generation_memo() -> void:
@@ -65,6 +72,8 @@ static func _memo_cache(kind: String) -> Variant:
 			"day_type": return _day_type_days
 			"schedule": return _schedule_days
 			"ranked": return _ranked_days
+			"presence": return _presence_days
+			"cup_start": return _cup_start_dates
 			"native": return _native_days
 		return null
 	_generation_memo_lock.lock()
@@ -158,7 +167,7 @@ static func personal_day_off(p: Dictionary,day: int) -> bool:
 	if day==1 or day_type(p,day)!="NORMAL":
 		return false
 	var kind := category(p)
-	var chance := int({"T1":3,"T2":3,"T3":4,"GRINDER":4,"TALENT":4,"SEMI_PRO":5,"STREAMER":5,"STUDENT":8,"CASUAL":12,"VETERAN":14}.get(kind,8))
+	var chance := int(_DAY_OFF_CHANCE.get(kind,8))
 	return life_roll(p,day,"real-life-day-off")<chance
 
 # A profession is not a Counter-Strike combat role or a skill bonus.
@@ -264,21 +273,77 @@ static func errand_window(p: Dictionary,day: int) -> Vector2i:
 	var start:=window.x+60+life_roll(p,day,"errand-start",maxi(1,span-180))
 	return Vector2i(start,start+30+15*life_roll(p,day,"errand-length",7))
 
-static func _personal_errand(p: Dictionary,day: int,minute: int) -> bool:
-	var today:=errand_window(p,day)
+# Clocked FACEIT checks read the same two dates repeatedly. Only cache
+# deterministic identity/day rolls, never availability or the player itself.
+# Today and yesterday can have different reactions after a same-day change.
+class _PresenceDay:
+	var date: int
+	var kind: String
+	var reaction: String
+	var prior_reaction: String
+	var native_daily: bool
+	var day_off: bool
+	var errands_ready := false
+	var errand: Vector2i
+	var prior_errand: Vector2i
+	var windows_ready := false
+	var window: Vector2i
+	var prior_window: Vector2i
+	var lunch_base: Vector2i
+	var dinner_base: Vector2i
+
+static func _presence_day(p: Dictionary,day: int,kind: String,reaction: String) -> _PresenceDay:
+	if day<1: return null
+	var cache: Variant=_memo_cache("presence")
+	if not cache is Dictionary: return null
+	var id:=str(p.get("id",""))
+	if id.is_empty(): return null
+	var prior:=rating_reaction(p,day-1) if day!=1 else reaction
+	# Keep one plan per identity; replace it on first use, not a bulk
+	# destruction of every NPC's plan on the same calendar tick.
+	var plan: _PresenceDay=cache.get(id)
+	if plan!=null and plan.date==day and plan.kind==kind and plan.reaction==reaction and plan.prior_reaction==prior and plan.native_daily==native_daily_enabled:
+		return plan
+	if plan==null and cache.size()>=MEMO_PLAYERS: return null
+	plan=_PresenceDay.new()
+	plan.date=day
+	plan.kind=kind
+	plan.reaction=reaction
+	plan.prior_reaction=prior
+	plan.native_daily=native_daily_enabled
+	plan.day_off=personal_day_off(p,day)
+	cache[id]=plan
+	return plan
+
+static func _personal_errand(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
+	if plan!=null and not plan.errands_ready:
+		plan.errand=errand_window(p,day)
+		plan.prior_errand=errand_window(p,day-1) if day!=1 else Vector2i.ZERO
+		plan.errands_ready=true
+	var today:=plan.errand if plan!=null else errand_window(p,day)
 	if minute>=today.x and minute<today.y: return true
 	if day==1: return false
-	var previous:=errand_window(p,day-1)
+	var previous:=plan.prior_errand if plan!=null else errand_window(p,day-1)
 	return previous.y>1440 and minute>=maxi(0,previous.x-1440) and minute<previous.y-1440
 
 # Meals are flexible: a real ongoing activity takes priority. If a scheduled
 # meal overlaps a recorded competitive/practice interval, move it after it.
 # No fabricated recovery or skill is credited for meals.
-static func meal_window(p: Dictionary,day: int,evening: bool) -> Vector2i:
+static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=null) -> Vector2i:
 	if day==1 or Athlete.is_athlete(p): return Vector2i.ZERO
-	var start:=(1080 if evening else 720)+15*life_roll(p,day,"meal-evening" if evening else "meal-midday",5)
-	if not evening and chronotype(p)=="NIGHT": start+=120
-	var duration:=15+15*personal_roll(p,"meal-length",2)
+	# Only the unshifted time and duration are deterministic. Reservations
+	# can move a meal on the very next call, even at the same game minute.
+	var base:=Vector2i.ZERO
+	if plan!=null: base=plan.dinner_base if evening else plan.lunch_base
+	if base.y==0:
+		base.x=(1080 if evening else 720)+15*life_roll(p,day,"meal-evening" if evening else "meal-midday",5)
+		if not evening and chronotype(p)=="NIGHT": base.x+=120
+		base.y=15+15*personal_roll(p,"meal-length",2)
+		if plan!=null:
+			if evening: plan.dinner_base=base
+			else: plan.lunch_base=base
+	var start:=base.x
+	var duration:=base.y
 	var origin:=LifeTime.stamp(day,0)
 	# At most a few recent intervals; walk until the meal no longer overlaps.
 	var intervals := LifeTime.entries(p)
@@ -293,20 +358,22 @@ static func meal_window(p: Dictionary,day: int,evening: bool) -> Vector2i:
 		start=shifted
 	return Vector2i(start,mini(1440,start+duration)) if start<1440 else Vector2i.ZERO
 
-static func flexible_busy(p: Dictionary,day: int,minute: int) -> bool:
-	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute): return true
+static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
+	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute,plan): return true
 	# Meals can shift later, never earlier than noon / 18:00.
 	if minute>=720:
-		var midday := meal_window(p,day,false)
+		var midday := meal_window(p,day,false,plan)
 		if minute>=midday.x and minute<midday.y: return true
 	if minute>=1080:
-		var dinner := meal_window(p,day,true)
+		var dinner := meal_window(p,day,true,plan)
 		if minute>=dinner.x and minute<dinner.y: return true
 	return false
 
 static func personal_busy(p: Dictionary,day: int,minute: int) -> bool:
 	if Athlete.is_athlete(p): return not Athlete.duty(p,day,minute).is_empty()
-	return personal_day_off(p,day) or not work_status(p,day,minute).is_empty() or flexible_busy(p,day,minute)
+	var plan:=_presence_day(p,day,category(p),rating_reaction(p,day))
+	var off:=plan.day_off if plan!=null else personal_day_off(p,day)
+	return off or not work_status(p,day,minute).is_empty() or flexible_busy(p,day,minute,plan)
 
 # Individual preferences move day to day. A ranked enthusiast might choose
 # mechanical practice today and return to FACEIT tomorrow.
@@ -368,7 +435,7 @@ static func daily_mode_interest(p: Dictionary,day: int,mode: String) -> float:
 	return _apply_interest(p,day,mode,_mode_roll(p,day,mode))
 
 static func rating_reaction(p: Dictionary, day: int) -> String:
-	var state: Dictionary = p.get("ranked_psychology",{})
+	var state: Dictionary = p.get("ranked_psychology",_EMPTY_READ)
 	if day>int(state.get("until",0)): return ""
 	return str(state.get("reaction",""))
 
@@ -618,26 +685,28 @@ static func entrants(teams: Array, edition: int) -> Array:
 	return tags
 
 static func category(p: Dictionary,ignore_mix: bool=false) -> String:
-	var club := str(p.get("career_life", {}).get("club", ""))
+	var life: Dictionary=p.get("career_life",_EMPTY_READ)
+	var club := str(life.get("club", ""))
 	if not club.is_empty():
 		_load_clubs()
 		return str(tiers.get(club, "T3"))
 	if str(p.get("npc_category", "")) == "STREAMER" or bool(p.get("streamer_pack", false)):
 		return "STREAMER"
-	var age := int(p.get("development", {}).get("age", 23))
-	if not ignore_mix and not str(p.get("career_life",{}).get("mix","")).is_empty():
+	var development: Dictionary=p.get("development",_EMPTY_READ)
+	var age := int(development.get("age", 23))
+	if not ignore_mix and not str(life.get("mix","")).is_empty():
 		return "SEMI_PRO"
 	if age >= 32:
 		return "VETERAN"
 	# Adult entrants do not all lose their competitive ambition at 21.
 	# School-age behavior, established club/mix schedules, actual fatigue,
 	# injury, daily/weekly budgets and free-time gates remain authoritative.
-	var spec: Dictionary=p.get("generation_v2",{}) if p.get("generation_v2",{}) is Dictionary else {}
-	if not spec.is_empty() and age>=21:
+	var spec: Variant=p.get("generation_v2")
+	if spec is Dictionary and not spec.is_empty() and age>=21:
 		var direction := Attributes.GenerationBlueprint.career_direction(spec)
 		if direction=="CASUAL": return "CASUAL"
 		if direction=="COMPETITIVE" and age<29:
-			if str(p.get("development",{}).get("talent_class","")) in ["PRODIGY","TALENT"] and float(p.get("skill",0.0))>=45.0:
+			if str(development.get("talent_class","")) in ["PRODIGY","TALENT"] and float(p.get("skill",0.0))>=45.0:
 				return "TALENT"
 			return "GRINDER"
 	if age <= 20 and float(p.get("skill", 0.0)) >= 60.0:
@@ -652,7 +721,8 @@ static func _roll(p: Dictionary, day: int, salt: String) -> int:
 # One physical person owns the ledger, not the FACEIT account. Retain two
 # weeks so a map crossing midnight never resets another day's usage.
 static func ledger(p: Dictionary) -> Dictionary:
-	var s: Dictionary = p.get("npc_activity", {}) if p.get("npc_activity", {}) is Dictionary else {}
+	var raw: Variant=p.get("npc_activity")
+	var s: Dictionary = raw if raw is Dictionary else {}
 	if not s.get("days") is Dictionary:
 		s["days"] = {}
 	if not s.get("weeks") is Dictionary or not bool(s.get("calendar_dec_2026",false)):
@@ -714,11 +784,11 @@ static func tournament(c: Dictionary, p: Dictionary, day: int) -> String:
 			if stage>=0 and stage<CUP_DAYS and club in event.get("teams",[]):
 				return str(event.get("name","Club tournament"))
 	var upcoming := int(cups.get("next_start",-1))
-	if upcoming>0: upcoming=LifePhase.cup_start(upcoming)
+	if upcoming>0: upcoming=cup_start_on_or_after(upcoming)
 	if upcoming>0 and day>=upcoming:
 		var cycle:=0
 		while day>=upcoming+CUP_INTERVAL:
-			upcoming=LifePhase.cup_start(upcoming+CUP_INTERVAL)
+			upcoming=cup_start_on_or_after(upcoming+CUP_INTERVAL)
 			cycle+=1
 		var stage:=day-upcoming
 		if stage>=0 and stage<CUP_DAYS:
@@ -738,7 +808,15 @@ static func amateur_day(p: Dictionary, day: int) -> bool:
 # not the human has a contract. Wednesday is the midweek round; weekends
 # have two rounds. Existing cup days remain protected from double-booking.
 static func cup_start_on_or_after(day: int) -> int:
-	return LifePhase.cup_start(day)
+	# Only the weekday and fixed calendar breaks determine this conversion.
+	# Do not memoize tournament entries, standings, bookings, or matchdays.
+	var cache: Variant=_memo_cache("cup_start")
+	if not cache is Dictionary: return LifePhase.cup_start(day)
+	if cache.has(day): return int(cache[day])
+	var start:=LifePhase.cup_start(day)
+	if cache.size()>=64: cache.clear()
+	cache[day]=start
+	return start
 
 static func regular_matchday(c: Dictionary,day: int) -> bool:
 	if weekday(day) not in [2,5,6] or LifePhase.offseason(day): return false
@@ -749,9 +827,10 @@ static func regular_matchday(c: Dictionary,day: int) -> bool:
 	for e in cups.get("archive",[]):
 		var stage := day-int(e.get("start",day+1))
 		if stage>=0 and stage<CUP_DAYS: return false
-	var next := int(cups.get("next_start",cup_start_on_or_after(int(c.get("day",1))+2)))
-	next=LifePhase.cup_start(next)
-	while day>=next+CUP_INTERVAL: next=LifePhase.cup_start(next+CUP_INTERVAL)
+	# Dictionary.get evaluates a fallback eagerly, even for known schedules.
+	var next := int(cups["next_start"]) if cups.has("next_start") else cup_start_on_or_after(int(c.get("day",1))+2)
+	next=cup_start_on_or_after(next)
+	while day>=next+CUP_INTERVAL: next=cup_start_on_or_after(next+CUP_INTERVAL)
 	return day<next or day-next>=CUP_DAYS
 
 # Circle rotation: each club has exactly one symmetric opponent per round;
@@ -816,11 +895,11 @@ static func pending_club_fixture(c: Dictionary,p: Dictionary,day: int) -> Dictio
 		var maps:=_cup_maps_for(club,event.get("teams",[]),stage,event)
 		if maps>0: return {"kind":"IN TOURNAMENT","maps":maps}
 	var upcoming:=int(cups.get("next_start",-2147483648))
-	if upcoming!=-2147483648: upcoming=LifePhase.cup_start(upcoming)
+	if upcoming!=-2147483648: upcoming=cup_start_on_or_after(upcoming)
 	if upcoming!=-2147483648 and day>=upcoming:
 		var cycle:=0
 		while day>=upcoming+CUP_INTERVAL:
-			upcoming=LifePhase.cup_start(upcoming+CUP_INTERVAL)
+			upcoming=cup_start_on_or_after(upcoming+CUP_INTERVAL)
 			cycle+=1
 		var stage:=day-upcoming
 		if stage<CUP_DAYS:
@@ -950,11 +1029,12 @@ static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, 
 	if Injuries.blocked(p,day): return "INJURED"
 	var actual:=LifeTime.status(p,day,minute)
 	if not actual.is_empty(): return actual
-	var pending: Dictionary=c.get("tournaments",{}).get("pending_people",{}).get(str(p.get("id","")),{})
-	if not pending.is_empty() and LifeTime.stamp(day,minute)==int(pending.get("end",LifeTime.NONE)): return str(pending.get("kind","IN TOURNAMENT"))
+	var id:=str(p.get("id",""))
+	var pending: Dictionary=c.get("tournaments",_EMPTY_READ).get("pending_people",_EMPTY_READ).get(id,_EMPTY_READ)
 	var at:=LifeTime.stamp(day,minute)
-	if int(c.get("team_life",{}).get("pending_people",{}).get(str(p.get("id","")),LifeTime.NONE))==at: return "TEAM PRACTICE"
-	var personal: Dictionary=p.get("npc_activity",{})
+	if not pending.is_empty() and at==int(pending.get("end",LifeTime.NONE)): return str(pending.get("kind","IN TOURNAMENT"))
+	if int(c.get("team_life",_EMPTY_READ).get("pending_people",_EMPTY_READ).get(id,LifeTime.NONE))==at: return "TEAM PRACTICE"
+	var personal: Dictionary=p.get("npc_activity",_EMPTY_READ)
 	if int(personal.get("training_started_day",LifeTime.NONE))==day and int(personal.get("last_end",LifeTime.NONE))==at: return "TRAINING"
 	if Athlete.is_athlete(p):
 		var duty:=Athlete.duty(p,day,minute)
@@ -1189,22 +1269,35 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 		if not reserved.is_empty():
 			return reserved
 	var kind := category(p)
-	if rating_reaction(p,day)=="REST": return "RECOVERING"
-	if not personal_checks_done and not Athlete.is_athlete(p) and personal_day_off(p,day):
-		return "OFFLINE"
-	if not personal_checks_done and not Athlete.is_athlete(p) and not background and flexible_busy(p,day,minute):
-		return "OFFLINE"
+	var reaction:=rating_reaction(p,day)
+	if reaction=="REST": return "RECOVERING"
+	var athlete:=Athlete.is_athlete(p)
+	var plan: _PresenceDay=null
+	if not personal_checks_done and not athlete:
+		if not background: plan=_presence_day(p,day,kind,reaction)
+		if (plan.day_off if plan!=null else personal_day_off(p,day)): return "OFFLINE"
+		if not background and flexible_busy(p,day,minute,plan): return "OFFLINE"
 	if not personal_checks_done and aim_busy(p,day,minute):
 		return "AIM DUEL"
 	if (float(Form.ensure(p)["fatigue"]) if background else available_fatigue(p,day,minute))>=60.0:
 		return "RECOVERING"
-	if not background and not Athlete.is_athlete(p):
+	if not background and not athlete:
 		var hour := float(minute)/60.0
-		var starter := day==1 and str(p.get("id","")) in ["npc_0000","npc_0001","npc_0002","npc_0003"] and not kind in ["T1","T2","T3"]
+		var starter := day==1 and str(p.get("id","")) in STARTER_IDS and not kind in PRO_KINDS
 		# Both windows describe this same owner. No yield or category
 		# mutation occurs between them. The previous day's reaction is live.
-		var window := _schedule_for(p,day,kind)
-		var previous_window := _schedule_for(p,day-1,kind) if day!=1 else window
+		var window: Vector2i
+		var previous_window: Vector2i
+		if plan!=null and plan.windows_ready:
+			window=plan.window
+			previous_window=plan.prior_window
+		else:
+			window=_schedule_for(p,day,kind)
+			previous_window=_schedule_for(p,day-1,kind) if day!=1 else window
+			if plan!=null:
+				plan.window=window
+				plan.prior_window=previous_window
+				plan.windows_ready=true
 		var scheduled := _scheduled_at_windows(day,minute,window,previous_window)
 		var activity: Dictionary=p.get("npc_activity",{})
 		var clocked_day:=int(c.get("living_world",{}).get("personal_clock_day",LifeTime.NONE))==day
@@ -1226,7 +1319,7 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 		if not scheduled:
 			return "STREAMING" if kind=="STREAMER" and hour>=14 and hour<22 else "OFFLINE"
 	var until := int(ledger(p)["until"])
-	if (not background or Athlete.is_athlete(p)) and (day>=1 or until!=0) and (day-1)*1440+minute<until:
+	if (not background or athlete) and (day>=1 or until!=0) and (day-1)*1440+minute<until:
 		return "ON BREAK"
 	# Match counts are statistics, never eligibility gates.
 	return "ONLINE"
@@ -1404,8 +1497,9 @@ static func faceit_busy(c: Dictionary,id: String,busy_index: Variant = null) -> 
 	return false
 
 static func dm_busy(c: Dictionary, id: String, day: int, minute: int) -> bool:
-	var dm: Dictionary = c.get("cybershoke",{}) if c.get("cybershoke",{}) is Dictionary else {}
+	var dm: Variant=c.get("cybershoke")
+	if not dm is Dictionary: return false
 	var at := (day-1)*1440+minute
 	var until := int(dm.get("roster_until",-1))
-	var ids = dm.get("ids",{})
+	var ids: Variant=dm.get("ids")
 	return ids is Dictionary and at>=until-15 and at<until and ids.has(Accounts.owner_id(id))

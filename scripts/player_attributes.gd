@@ -1160,6 +1160,11 @@ static func _normalize_history(data: Dictionary) -> Array:
 				row["attributes"][key]=clampf(float(attributes[key]),0.0,100.0)
 			for key in MAPS:
 				row["maps"][key]=clampf(float(maps[key]),0.0,100.0)
+			# A chronological archive need not rescan every previous day.
+			# Equal and out-of-order dates keep the legacy last-valid-row rule.
+			if rows.is_empty() or int(row["day"])>int(rows.back()["day"]):
+				rows.append(row)
+				continue
 			var inserted := false
 			for index in range(rows.size()):
 				if int(rows[index]["day"])==int(row["day"]):

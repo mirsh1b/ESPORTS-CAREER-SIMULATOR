@@ -85,7 +85,9 @@ static func update_online_label(ui, label: Label, supplied: Dictionary={}) -> vo
 	var current_elo:=int(ui.career.get("elo",650))
 	# A repeated queue notification with identical data should not traverse
 	# the full level-tile tree and update theme resources again.
-	if label.get_meta("faceit_rendered_population",{})==population and int(label.get_meta("faceit_rendered_elo",-1))==current_elo: return
+	var previous: Dictionary=label.get_meta("faceit_rendered_population",{})
+	var previous_elo:=int(label.get_meta("faceit_rendered_elo",-1))
+	if previous==population and previous_elo==current_elo: return
 	label.set_meta("faceit_rendered_population",population)
 	label.set_meta("faceit_rendered_elo",current_elo)
 	var online_caption := str(population["online"])
@@ -103,17 +105,32 @@ static func update_online_label(ui, label: Label, supplied: Dictionary={}) -> vo
 		if queue.text!=queue_caption: queue.text=queue_caption
 	var levels: Array=population["queue_levels"]
 	var total := maxi(1,int(population["searching"]))
-	var own_level := Rules.level(int(ui.career.get("elo",650)))
+	var own_level := Rules.level(current_elo)
 	var own_count := frame.find_child("FaceitOwnQueueLevel",true,false) as Label
 	if is_instance_valid(own_count):
 		var own_caption: String=Portal.words(ui,"YOUR LVL %d · %d","Уровень %d · в поиске %d")%[own_level,int(levels[own_level-1])]
 		if own_count.text!=own_caption: own_count.text=own_caption
 		var own_hint: String=Portal.words(ui,"Searching at your official FACEIT level, including you if queued.","Ищут на вашем официальном уровне FACEIT, включая вас, если вы в поиске.")
 		if own_count.tooltip_text!=own_hint: own_count.tooltip_text=own_hint
+	# _online_finish returns independent level counts. A tile depends on
+	# its count, its share denominator and whether this is our own level.
+	# Keep publishing every population event, but don't search or restyle
+	# ten rows on a change limited to the online/in-match counters.
+	var before: Array=previous.get("queue_levels",[])
+	var prior_total:=maxi(1,int(previous.get("searching",0)))
+	var prior_level:=Rules.level(previous_elo)
+	var grid:=frame.find_child("FaceitQueueElo",true,false) as GridContainer
 	for i in range(10):
-		var tile := frame.find_child("FaceitQueueLevel%d"%(i+1),true,false) as PanelContainer
-		if not is_instance_valid(tile): continue
 		var amount := int(levels[i])
+		if before.size()==10 and int(before[i])==amount and (amount==0 or prior_total==total) and (i+1==prior_level)==(i+1==own_level):
+			continue
+		var tile_name: String="FaceitQueueLevel%d"%(i+1)
+		var tile: PanelContainer=null
+		if is_instance_valid(grid) and i<grid.get_child_count():
+			tile=grid.get_child(i) as PanelContainer
+		if not is_instance_valid(tile) or tile.name!=tile_name:
+			tile=frame.find_child(tile_name,true,false) as PanelContainer
+		if not is_instance_valid(tile): continue
 		var count := tile.find_child("Count",true,false) as Label
 		var bar := tile.find_child("Share",true,false) as ProgressBar
 		var badge := tile.find_child("Badge",true,false) as TextureRect
@@ -279,11 +296,22 @@ static func _queue_activity(ui,card: Control) -> void:
 		share.add_theme_stylebox_override("background",ui._make_style(Color("#1a3450"),Color("#1a3450"),0))
 		share.add_theme_stylebox_override("fill",ui._make_style(Color("#ff4655") if i==9 else Color("#f0ba52") if i>=3 else Color("#69d788"),Color.TRANSPARENT,0))
 		column.add_child(share)
+	# Lifetime belongs to this page. Re-resolve after an awaited scan;
+	# a tab switch or layout rebuild may already have detached the label.
+	ui.set_meta("faceit_counter_label",weakref(online))
 	update_online_label(ui,online)
+
+static func _online_label(ui) -> Label:
+	if ui.has_meta("faceit_counter_label"):
+		var counter_ref: WeakRef=ui.get_meta("faceit_counter_label")
+		var cached:=counter_ref.get_ref() as Label
+		if is_instance_valid(cached) and not cached.is_queued_for_deletion() and ui.page_container.is_ancestor_of(cached):
+			return cached
+	return ui.page_container.find_child("FaceitOnlineCount",true,false) as Label
 
 static func refresh_online(ui,cooperative: bool=false,queue_event: bool=false) -> void:
 	if not is_instance_valid(ui.page_container): return
-	var label := ui.page_container.find_child("FaceitOnlineCount",true,false) as Label
+	var label := _online_label(ui)
 	if not is_instance_valid(label) or label.is_queued_for_deletion(): return
 	if bool(ui.get_meta("faceit_online_sampling",false)):
 		if queue_event: ui.set_meta("faceit_online_pending_event",true)
@@ -315,7 +343,7 @@ static func refresh_online(ui,cooperative: bool=false,queue_event: bool=false) -
 	if pending_event: projection=Rules.online_projection_events(source,projection)
 	var population:=_remember_online(ui,projection)
 	if ui.active_page!="FACEIT" or not is_instance_valid(ui.page_container): return
-	label=ui.page_container.find_child("FaceitOnlineCount",true,false) as Label
+	label=_online_label(ui)
 	if is_instance_valid(label) and not label.is_queued_for_deletion():
 		update_online_label(ui,label,population)
 

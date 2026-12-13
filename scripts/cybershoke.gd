@@ -27,6 +27,8 @@ const PUBLIC_CAPACITY := 18
 # Individual preference, not a population quota. Professional schedules,
 # ordinary seat competition and fatigue determine actual attendance.
 const PRO_DAILY_DM_CHANCE := {"T1":12,"T2":16,"T3":20}
+const DAILY_DM_CHANCE := {"GRINDER":91,"TALENT":92,"STUDENT":72,"CASUAL":60,"STREAMER":78,"VETERAN":46,"SEMI_PRO":86}
+const DM_ARRIVAL_BASE := {"T1":35,"T2":40,"T3":44,"GRINDER":46,"TALENT":48,"STUDENT":30,"CASUAL":25,"STREAMER":37,"VETERAN":20,"SEMI_PRO":40}
 const STEP := 3
 const DailyProfile = preload("res://scripts/mode_daily_stats.gd")
 const WINDOW := 15
@@ -465,7 +467,8 @@ static func npc_style(p: Dictionary, weapon: String,day: int = -1) -> String:
 	return best
 
 static func npc_minutes(p: Dictionary,day: int) -> int:
-	var ledger: Dictionary = p.get("dm_practice",{}) if p.get("dm_practice",{}) is Dictionary else {}
+	var ledger: Variant=p.get("dm_practice")
+	if not ledger is Dictionary: return 0
 	return int(ledger.get("minutes",0)) if int(ledger.get("day",-1))==day else 0
 
 # Same fatigue/strain per three-minute DM step for every physical player.
@@ -634,7 +637,7 @@ static func daily_dm_intent(p: Dictionary,day: int,category: String) -> bool:
 		return _personal_choice(p,"dm-rare-special/%d"%day,100)<Special.DM_DAY_CHANCE
 	if category in Activity.PRO_KINDS:
 		return _personal_choice(p,"dm-pro-public-day-v2/%d"%day,100)<clampi(roundi(float(pro_dm_chance(p,category))*TrainingPlan.motivation(p,day)*Activity.weekend_interest(p,day)),2,60 if Activity.weekend(day) else 40)
-	var chance := int({"GRINDER":91,"TALENT":92,"STUDENT":72,"CASUAL":60,"STREAMER":78,"VETERAN":46,"SEMI_PRO":86}.get(category,60))
+	var chance := int(DAILY_DM_CHANCE.get(category,60))
 	if specialist_bonus(p)>0.0:
 		chance = maxi(chance,94)
 	if Activity.weekend(day):
@@ -671,7 +674,7 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category):
 			return false
-	var baseline := int({"T1":35,"T2":40,"T3":44,"GRINDER":46,"TALENT":48,"STUDENT":30,"CASUAL":25,"STREAMER":37,"VETERAN":20,"SEMI_PRO":40}.get(category,28))
+	var baseline := int(DM_ARRIVAL_BASE.get(category,28))
 	var affinity := _personal_choice(p,"dm-affinity-v3",41)-20
 	if specialist_bonus(p)>0.0:
 		affinity += 25

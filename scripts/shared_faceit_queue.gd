@@ -14,6 +14,7 @@ const POLL_MINUTES := Policy.POLL_MINUTES
 const MAX_WAIT_MINUTES := Policy.MAX_WAIT_MINUTES
 const STATUS := "QUEUED FOR FACEIT"
 const DECLINE_COOLDOWN := 30
+const _EMPTY_ENTRY := {} # Read-only fallback, never inserted into the registry.
 
 static func state(c: Dictionary) -> Dictionary:
 	var s: Dictionary = c.get("shared_faceit_queue",{}) if c.get("shared_faceit_queue",{}) is Dictionary else {}
@@ -46,7 +47,7 @@ static func waiting(c: Dictionary, id: String, now: int) -> int:
 # Synchronous callers can reuse the current registry reference. No snapshot
 # of queue timestamps survives an invitation, refresh or simulation yield.
 static func waiting_in(entries: Dictionary,id: String,now: int) -> int:
-	var row: Variant = entries.get(Accounts.owner_id(id),{})
+	var row: Variant = entries.get(Accounts.owner_id(id))
 	return maxi(0,now-int(row.get("since",now))) if row is Dictionary else 0
 
 # A group starts searching when its last member joins; older members
@@ -54,17 +55,20 @@ static func waiting_in(entries: Dictionary,id: String,now: int) -> int:
 static func group_since(entries: Dictionary, group: Array, now: int) -> int:
 	var since := -2147483648
 	for person in group:
-		var row: Dictionary = entries.get(Accounts.owner_id(str(person["id"])),{})
+		var row: Dictionary = entries.get(Accounts.owner_id(str(person["id"])),_EMPTY_ENTRY)
 		since=maxi(since,int(row.get("since",now)))
 	return since if not group.is_empty() else now
 
 static func compatible_candidate(entries: Dictionary, person: Dictionary, center: float, radius: int, now: int) -> bool:
 	if radius<0: return false
-	var row: Dictionary = entries.get(Accounts.owner_id(str(person["id"])),{})
+	var row: Dictionary = entries.get(Accounts.owner_id(str(person["id"])),_EMPTY_ENTRY)
 	if row.is_empty() or now>=int(row.get("until",0)): return false
 	var elo := float(person["elo"])
+	var gap := absf(elo-center)
+	# The intersection can never be wider than the anchor's own radius.
+	if gap>float(radius): return false
 	var own_radius := Policy.radius_at(elo,int(row.get("since",now)),now)
-	return own_radius>=0 and absf(elo-center)<=float(mini(radius,own_radius))
+	return own_radius>=0 and gap<=float(mini(radius,own_radius))
 
 static func compatible_pool(entries: Dictionary, candidates: Array, center: float, radius: int, now: int) -> Array:
 	var pool := candidates.filter(func(p: Dictionary) -> bool: return compatible_candidate(entries,p,center,radius,now))

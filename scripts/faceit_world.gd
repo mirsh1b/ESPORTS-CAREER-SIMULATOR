@@ -958,9 +958,14 @@ static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loa
 		if group.any(func(p):return p in fixed): continue
 		if Queue.compatible_pool(entries,group,center,radius,now).size()==2:
 			compatible_paid.append(group)
+	# One ordered filter, not an intermediate array per anchor. Keep the
+	# canonical sort (including tied Elo) before any party or seeded pick.
+	var has_protected:=not protected.is_empty()
 	var pool := candidates.filter(func(p: Dictionary) -> bool:
-		return not p in fixed and not protected.has(Accounts.owner_id(str(p["id"]))))
-	return Queue.compatible_pool(entries,pool,center,radius,now)
+		if p in fixed or (has_protected and protected.has(Accounts.owner_id(str(p["id"])))): return false
+		return Queue.compatible_candidate(entries,p,center,radius,now))
+	RankedPolicy.order_candidates(pool,center)
+	return pool
 
 static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picked: Array, candidates: Array, day: int, minute: int, rng: RandomNumberGenerator, wide: bool, queued_only: bool, paid_groups: Array=[], explicit_groups: Array=[], entry_view: Variant=null) -> Dictionary:
 	if fixed.is_empty() or fixed.size()>5 or pool.size()+picked.size()+paid_groups.size()*2<10-fixed.size(): return {}
@@ -1028,8 +1033,15 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 		var now := Queue.stamp(day,minute)
 		var waiting_entries: Dictionary=entry_view if entry_view is Dictionary else Queue.entries_of(career)
 		waiting = func(id: String) -> int: return Queue.waiting_in(waiting_entries,id,now)
-	for i in range(10-fixed.size()-picked.size()-paid_count-ally_group.size()-enemy_group.size()):
-		picked.append(pool.pop_at(RankedPolicy.pick_index(pool,rng,waiting,fixed+paid_allies+paid_enemies+ally_group+enemy_group+picked)))
+	# pick_index reads but never mutates its selected list. Preserve the
+	# exact concatenation order without rebuilding the same prefix each draw.
+	var slots_left:=10-fixed.size()-picked.size()-paid_count-ally_group.size()-enemy_group.size()
+	if slots_left>0:
+		var chosen: Array=fixed+paid_allies+paid_enemies+ally_group+enemy_group+picked
+		for i in range(slots_left):
+			var choice:=RankedPolicy.pick_index(pool,rng,waiting,chosen)
+			picked.append(pool.pop_at(choice))
+			chosen.append(picked.back())
 	var teams := RankedPolicy.partition(fixed+paid_allies+ally_group,paid_enemies+enemy_group,picked,rng,wide,22.0 if queued_only else 35.0)
 	if teams.is_empty(): return {}
 	return {"ours":teams[0],"theirs":teams[1],"party_groups":party_groups}
@@ -1326,16 +1338,21 @@ static func ranked_pack_registered(career: Dictionary, fixed: Array, pool: Array
 		marks.append(NPCParties.ids(group))
 	var selected := picked.duplicate()
 	var waiting := func(id: String) -> int: return Queue.waiting_in(entries,id,now)
+	var chosen: Array=a+b+selected
 	while a.size()+b.size()+selected.size()<10:
 		if solos.is_empty(): return {}
-		selected.append(solos.pop_at(RankedPolicy.pick_index(solos,rng,waiting,a+b+selected)))
+		var choice:=RankedPolicy.pick_index(solos,rng,waiting,chosen)
+		selected.append(solos.pop_at(choice))
+		chosen.append(selected.back())
 	var teams := RankedPolicy.partition(a,b,selected,rng,wide)
 	if teams.is_empty(): return {}
 	return {"ours":teams[0],"theirs":teams[1],"party_groups":marks}
 
 static func ranked_assemble_viable(career: Dictionary, fixed: Array, pool: Array, picked: Array, paid_groups: Array, explicit_groups: Array, entries: Dictionary, day: int, minute: int, rng: RandomNumberGenerator, wide: bool) -> Dictionary:
 	if fixed.is_empty() or fixed.size()>5 or pool.size()+paid_groups.size()*2+picked.size()<10-fixed.size(): return {}
-	var assembled := assemble_ranked(career,fixed,pool.duplicate(),picked.duplicate(),pool.duplicate(),day,minute,rng,wide,true,paid_groups,explicit_groups,entries)
+	# Only the working pool and picked rows are consumed. assemble_ranked
+	# reads its candidate source through filter() before the first take().
+	var assembled := assemble_ranked(career,fixed,pool.duplicate(),picked.duplicate(),pool,day,minute,rng,wide,true,paid_groups,explicit_groups,entries)
 	if not assembled.is_empty(): return assembled
 	var now := Queue.stamp(day,minute)
 	assembled=ranked_pack_registered(career,fixed,pool,picked,paid_groups,explicit_groups,entries,now,rng,wide)

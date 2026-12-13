@@ -10,13 +10,30 @@ const WIDEN_MINUTES := 9
 # frame rate, number of failed attempts or the size of the current pool.
 static func stage_radius(bands: Array, waited: int) -> int:
 	if bands.is_empty(): return -1
-	var stage := 0 if waited<INITIAL_BAND_MINUTES else 1+floori(float(waited-INITIAL_BAND_MINUTES)/WIDEN_MINUTES)
-	return int(bands[mini(stage,bands.size()-1)])
+	return int(bands[mini(_stage(waited),bands.size()-1)])
+
+static func _stage(waited: int) -> int:
+	return 0 if waited<INITIAL_BAND_MINUTES else 1+floori(float(waited-INITIAL_BAND_MINUTES)/WIDEN_MINUTES)
+
+# The dispatcher asks for a single band for every anchor/candidate pair.
+# Use the same rule as ranges(), without building its full UI array here.
+static func _band(base: int, night: bool, stage: int) -> int:
+	if night:
+		var first := maxi(2000,base+1000)
+		if stage==0: return first
+		return maxi(3500,first+1000) if stage==1 else 999999
+	match stage:
+		0: return base
+		1: return maxi(400,base+300)
+		2: return maxi(1000,base+700)
+		3: return maxi(2000,base+1200)
+		4: return maxi(3500,base+2000)
+	return 999999
 
 static func radius_at(elo: float, since: int, now: int) -> int:
 	if now-since<POLL_MINUTES or now-since>=MAX_WAIT_MINUTES: return -1
 	var hour := floori(float(posmod(since,1440))/60.0)
-	return stage_radius(ranges(elo,hour),now-since)
+	return _band(base_radius(elo),hour>=22 or hour<8,_stage(now-since))
 
 # Stable rotating tie-breaker, independent of Elo and whether the searcher
 # is the human. Older searches always precede newer searches.
@@ -43,10 +60,11 @@ static func base_radius(elo: float) -> int:
 
 static func ranges(elo: float, hour: int) -> Array:
 	var base := base_radius(elo)
-	if hour >= 22 or hour < 8:
-		var first := maxi(2000,base+1000)
-		return [first,maxi(3500,first+1000),999999]
-	return [base,maxi(400,base+300),maxi(1000,base+700),maxi(2000,base+1200),maxi(3500,base+2000),999999]
+	var night := hour>=22 or hour<8
+	var bands: Array=[]
+	for stage in range(3 if night else 6):
+		bands.append(_band(base,night,stage))
+	return bands
 
 static func within(candidates: Array, center: float, radius: int) -> Array:
 	return candidates.filter(func(p: Dictionary) -> bool: return absf(float(p["elo"])-center)<=float(radius))
@@ -75,10 +93,15 @@ static func first_viable(candidates: Array, center: float, hour: int, needed: in
 	return {}
 
 static func _pick_from_indices(indices: Array, pool: Array, rng: RandomNumberGenerator, waiting: Callable) -> int:
-	var pick := int(indices[rng.randi_range(0,indices.size()-1)])
+	# Empty indices select the contiguous pool, formerly range(pool.size()).
+	var contiguous := indices.is_empty()
+	var last := (pool.size() if contiguous else indices.size())-1
+	var pick := rng.randi_range(0,last)
+	if not contiguous: pick=int(indices[pick])
 	if waiting.is_valid():
 		for sample in range(2):
-			var other := int(indices[rng.randi_range(0,indices.size()-1)])
+			var other := rng.randi_range(0,last)
+			if not contiguous: other=int(indices[other])
 			if int(waiting.call(str(pool[other]["id"])))>int(waiting.call(str(pool[pick]["id"]))):
 				pick = other
 	return pick
@@ -93,28 +116,31 @@ static func pick_index(pool: Array, rng: RandomNumberGenerator, waiting: Callabl
 		if not selected_person is Dictionary: continue
 		var selected_id := str(selected_person.get("id",""))
 		if not selected_id.is_empty(): selected_ids[selected_id]=true
-		var selected_targets_raw: Variant=selected_person.get("rival_targets",[])
+		var selected_targets_raw: Variant=selected_person.get("rival_targets")
 		if selected_targets_raw is Array:
 			for target in selected_targets_raw: selected_targets[str(target)]=true
 	var linked: Array=[]
+	var has_pool_targets := false
 	for i in range(pool.size()):
 		var pool_person: Dictionary=pool[i]
-		var pool_id := str(pool_person.get("id",""))
-		var matched := selected_targets.has(pool_id)
-		var pool_targets: Variant=pool_person.get("rival_targets",[])
-		if pool_targets is Array:
+		var matched := not selected_targets.is_empty() and selected_targets.has(str(pool_person.get("id","")))
+		var pool_targets: Variant=pool_person.get("rival_targets")
+		if pool_targets is Array and not pool_targets.is_empty():
+			has_pool_targets=true
 			for target in pool_targets:
 				if selected_ids.has(str(target)): matched=true
 		if matched: linked.append(i)
 	if not linked.is_empty() and rng.randf()<0.82:
 		return _pick_from_indices(linked,pool,rng,waiting)
-	if linked.is_empty():
+	# No possible pair: avoid two more full scans on each pick. The branch
+	# with no pair never consumed a random draw in the original algorithm.
+	if linked.is_empty() and has_pool_targets:
 		var indices_by_id := {}
 		for i in range(pool.size()): indices_by_id[str(pool[i].get("id",""))]=i
 		var pair_members: Array=[]
 		var pair_seen := {}
 		for i in range(pool.size()):
-			var pair_targets: Variant=pool[i].get("rival_targets",[])
+			var pair_targets: Variant=pool[i].get("rival_targets")
 			if not pair_targets is Array: continue
 			for target in pair_targets:
 				var other := int(indices_by_id.get(str(target),-1))
@@ -123,7 +149,7 @@ static func pick_index(pool: Array, rng: RandomNumberGenerator, waiting: Callabl
 				if not pair_seen.has(other): pair_seen[other]=true; pair_members.append(other)
 		if not pair_members.is_empty() and rng.randf()<0.55:
 			return _pick_from_indices(pair_members,pool,rng,waiting)
-	return _pick_from_indices(range(pool.size()),pool,rng,waiting)
+	return _pick_from_indices([],pool,rng,waiting)
 
 static func _average(players: Array) -> float:
 	var total := 0.0
@@ -158,7 +184,7 @@ static func partition(fixed_allies: Array, fixed_enemies: Array, picked: Array, 
 	var rival_pairs: Array=[]
 	var rival_pairs_seen := {}
 	for i in range(players.size()):
-		var targets: Variant=players[i].get("rival_targets",[])
+		var targets: Variant=players[i].get("rival_targets")
 		if not targets is Array: continue
 		for target in targets:
 			var other := int(player_indices.get(str(target),-1))
@@ -202,13 +228,14 @@ static func partition(fixed_allies: Array, fixed_enemies: Array, picked: Array, 
 				mask_b |= bit
 		# Retain the original rating/role score; only explicit rival pairs
 		# receive a modest preference to land on opposing teams.
-		var side_by_index := {}
-		for i in a: side_by_index[i]=0
-		for i in remaining: side_by_index[i]=1
 		var rivalry_bonus := 0.0
-		for pair in rival_pairs:
-			if int(side_by_index.get(pair.x,-1))!=int(side_by_index.get(pair.y,-1)):
-				rivalry_bonus+=180.0
+		if not rival_pairs.is_empty():
+			# A and B partition the same ten positions, including fixed parties.
+			var side_a := 0
+			for i in a: side_a |= 1 << int(i)
+			for pair in rival_pairs:
+				if ((side_a >> int(pair.x)) & 1)!=((side_a >> int(pair.y)) & 1):
+					rivalry_bonus+=180.0
 		var cost := absf(total_a/5.0-total_b/5.0-target_gap)+role_weight*float(10-coverage_a-coverage_b)-rivalry_bonus
 		if cost<best_cost:
 			best_cost = cost

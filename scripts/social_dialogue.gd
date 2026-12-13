@@ -263,13 +263,15 @@ static func can_write(s: Dictionary,id: String) -> bool:
 	return not id.is_empty() and id!="you" and not id in s["blocked"] and not id in s["muted"]
 
 static func message_text(msg: Dictionary, _language: String="ru") -> String:
-	if msg.has("text"):
-		return str(msg["text"])
-	# Authored action/opponent replies must override any generic voice.
-	if msg.has("reply"):
-		return str(msg["reply"].get("ru",msg["reply"].get("en","")))
-	if msg.has("voice"):
-		return str(msg["voice"].get("ru",msg["voice"].get("en","")))
+	# Authored responses take precedence. Older imports may store a plain
+	# string or just the English fallback instead of a language dictionary.
+	for field in ["text","reply","voice"]:
+		var value: Variant=msg.get(field)
+		if value is String: return value
+		if value is Dictionary:
+			if value.get("ru") is String: return value["ru"]
+			if value.get("en") is String: return value["en"]
+		if field=="text" and msg.has("text"): return ""
 	return render(str(msg.get("intent","CHECKIN")),int(msg.get("variant",0)),"ru")
 
 # Direct conversations retain their own last 60 messages. The global
@@ -353,13 +355,16 @@ static func _account_fact(raw: String,context: Dictionary) -> Dictionary:
 		value="Сейчас у меня %d Elo."%number if fact=="ELO" else "На этом аккаунте сыграно %d матчей."%number
 	return {"ru":value,"en":value}
 
-static func _conversation_candidate(id: String,raw: String,context_text: String,topic: String,status: String,detail: String,relation: Dictionary,authority: float,friend: bool,count: int,seed: int,context: Dictionary) -> Dictionary:
+static func _conversation_candidate(state: Dictionary,id: String,raw: String,context_text: String,topic: String,status: String,detail: String,relation: Dictionary,authority: float,friend: bool,count: int,seed: int,context: Dictionary) -> Dictionary:
 	if count<3:
 		var fact := _account_fact(raw,context)
 		if not fact.is_empty(): return fact
 		if Chat.Situations.followup_intent(raw):
 			var elaboration := Chat.Situations.elaborate(topic,seed)
 			if not elaboration.is_empty(): return elaboration
+		elif not topic in ["INSULT","APOLOGY","PRAISE","FRIEND"]:
+			var personal:=preload("res://scripts/dialogue_moments.gd").response(state,id,raw,status,style(id),seed)
+			if not personal.is_empty(): return personal
 	return Chat.reply(id,context_text,status,detail,relation,authority,friend,count,seed)
 
 static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status: String,detail: String,authority: float,action: Dictionary = {},context: Dictionary = {}) -> bool:
@@ -416,7 +421,7 @@ static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status:
 		else:
 			var fallback: Dictionary={}
 			for attempt in range(16):
-				var candidate := _conversation_candidate(id,value,context_text,topic,status,detail,relation,authority,friend,count,serial+attempt,context)
+				var candidate := _conversation_candidate(s,id,value,context_text,topic,status,detail,relation,authority,friend,count,serial+attempt,context)
 				if not action.is_empty():
 					candidate = Chat.party_reply_text(id,str(action["result"]),status,detail,serial+attempt) if action["type"]=="PARTY" else Chat.friend_reply_text(id,str(action["result"]),serial+attempt)
 				if fallback.is_empty() and not candidate.is_empty(): fallback=candidate
@@ -742,7 +747,7 @@ static func _deliver_delayed(c: Dictionary,s: Dictionary,status_for: Callable,no
 		else:
 			var fallback: Dictionary={}
 			for attempt in range(16):
-				var candidate := _conversation_candidate(str(id),str(outgoing["text"]),str(outgoing.get("context_text",outgoing["text"])),str(outgoing.get("topic","OTHER")),status,"",relation,float(context.get("authority",entry.get("authority",0.0))),id in s["friends"],0,serial+attempt+floori(float(now)/60.0)*17,context)
+				var candidate := _conversation_candidate(s,str(id),str(outgoing["text"]),str(outgoing.get("context_text",outgoing["text"])),str(outgoing.get("topic","OTHER")),status,"",relation,float(context.get("authority",entry.get("authority",0.0))),id in s["friends"],0,serial+attempt+floori(float(now)/60.0)*17,context)
 				if fallback.is_empty() and not candidate.is_empty(): fallback=candidate
 				if not candidate.is_empty() and not Policy.recently_replied(history,candidate):
 					answer=candidate

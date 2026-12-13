@@ -125,7 +125,8 @@ static func header(ui, contacts: Array) -> void:
 	hero.name="SocialCommandCenter"
 	hero.add_theme_constant_override("separation",7)
 	var commands := flow(hero)
-	var heading := caption(ui,str((titles if ru else english).get(ui.social_tab,"FACEIT")),27,INK,true)
+	var in_dialogues: bool=ui.social_tab in ["MESSAGES","FRIENDS"]
+	var heading := caption(ui,str((titles if ru else english).get(ui.social_tab,"FACEIT")),23 if in_dialogues else 27,INK,true)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	commands.add_child(heading)
@@ -174,6 +175,22 @@ static func header(ui, contacts: Array) -> void:
 	account.add_child(nick)
 	var elo := int(ui.career["elo"])
 	rank_line(ui,account,elo,24.0)
+	if in_dialogues and ui.page_scroll.size.x>=1520:
+		# Keep the toolbar's filter/help controls on one line to let the
+		# conversation use the height previously taken by the second strip.
+		var widgets:=stats.get_children()
+		widgets.reverse()
+		for widget in widgets:
+			widget.reparent(commands)
+			commands.move_child(widget,1)
+		stats.visible=false
+		commands.add_theme_constant_override("h_separation",15)
+		commands.move_child(heading,0)
+		heading.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		var spacer:=Control.new()
+		spacer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		commands.add_child(spacer)
+		commands.move_child(spacer,5)
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation",4)
 	hero.add_child(info)
@@ -252,7 +269,9 @@ static func contact_card(ui, parent: Control, texture: Texture2D, nick: String, 
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	info.add_child(title)
 	info.add_child(Icons.contact_label("●  "+status_text,12,status_color))
-	info.add_child(Icons.contact_label(preview,12,MUTED))
+	var preview_label:=Icons.contact_label(preview,14,MUTED)
+	preview_label.name="SocialPreview"
+	info.add_child(preview_label)
 	var meta := VBoxContainer.new()
 	meta.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	meta.size_flags_vertical=Control.SIZE_SHRINK_CENTER

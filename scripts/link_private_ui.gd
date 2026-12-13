@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Private = preload("res://scripts/private_thread_ui.gd")
 const Desk = preload("res://scripts/link_workspace_ui.gd")
 const Inbox = preload("res://scripts/link_private_inbox.gd")
 const Sections = preload("res://scripts/link_sections.gd")
@@ -22,7 +23,7 @@ static func _button(ui,parent: Control,title: String,action: Callable,active: bo
 	return Sections.button(ui,parent,title,action,tint,active)
 
 static func _busy(ui) -> bool:
-	return ui.match_busy or ui.activity_busy or ui.planner_running or ui.room_open
+	return ui.match_busy or ui.activity_busy or ui.planner_running or ui.room_open or ui.dm_waiting or ui.role_selecting
 
 static func _status(ui,id: String) -> String:
 	return ui._t(Inbox.presence(ui.career,id))
@@ -81,11 +82,11 @@ static func _online(status: String) -> bool:
 	return status in ["ONLINE","IN MATCH"]
 
 static func _contact_status(ui, s: Dictionary, id: String, status: String, unread: int) -> Array:
-	var prefix: String="Заблокирован" if id in s["blocked"] else ("Без звука" if id in s["muted"] else "")
+	if id in s["blocked"]: return ["Заблокирован", RED]
+	if id in s["muted"]: return ["Без звука", GOLD]
 	var caption:=str(ui._t(status))
-	if not prefix.is_empty(): caption=prefix+"  ·  "+caption
 	if unread>0: caption="Новых: %d  ·  "%unread+caption
-	var tone:=RED if id in s["blocked"] else (GOLD if id in s["muted"] else (Desk.ACCENT if unread>0 else (Desk.MINT if _online(status) else MUTED)))
+	var tone:=Desk.ACCENT if unread>0 else (Desk.MINT if _online(status) else MUTED)
 	return [caption,tone]
 
 static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
@@ -120,8 +121,8 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		ids.push_front(ui.link_dm_peer)
 	var latest:={}
 	for raw in ids:
-		var thread: Array=s["dm_threads"].get(raw,[])
-		latest[raw]=int(thread[0].get("serial",0)) if not thread.is_empty() else 0
+		var thread: Array=s["dm_threads"].get(raw,[]) if s["dm_threads"].get(raw) is Array else []
+		latest[raw]=int(thread[0].get("serial",0)) if not thread.is_empty() and thread[0] is Dictionary and thread[0].get("id")==raw else 0
 	ids.sort_custom(func(a,b): return latest[a]>latest[b] if latest[a]!=latest[b] else str(a)<str(b))
 	var scroll:=ScrollContainer.new()
 	scroll.name="LinkPrivateContacts"
@@ -138,18 +139,19 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		var id:=str(raw)
 		var a:=Inbox.author(ui.career,id,true)
 		if a.is_empty(): continue
-		var status:=Inbox.presence(ui.career,id)
+		var restricted: bool=id in s["blocked"] or id in s["muted"]
+		var status: String="" if restricted else Inbox.presence(ui.career,id)
 		var detail:=_contact_status(ui,s,id,status,Inbox.Dialogue.unread(s,id))
-		var thread: Array=s["dm_threads"].get(id,[])
-		var preview: String="Начать переписку"
-		if not thread.is_empty():
+		var thread: Array=s["dm_threads"].get(id,[]) if s["dm_threads"].get(id) is Array else []
+		var preview: String="Переписка приостановлена" if restricted else "Начать переписку"
+		if not restricted and not thread.is_empty() and thread[0] is Dictionary and thread[0].get("id")==id:
 			preview=("Ты: " if thread[0].get("source","")=="PLAYER" else "")+Inbox.Dialogue.message_text(thread[0],str(ui.ui_language)).replace("\n"," ")
 		if id==ui.link_dm_peer: last_preview=preview
 		var draft:=str(ui.get_meta("link_dm_drafts",{}).get(id,"")).strip_edges()
-		if not draft.is_empty(): preview="Черновик: "+draft
+		if not restricted and not draft.is_empty(): preview="Черновик: "+draft
 		var contact:=Visuals.contact_card(stack,Art.avatar(id),str(a["name"]),preview,detail[0],detail[1],id==ui.link_dm_peer,true)
 		contact.name="LinkPrivateContact_"+id
-		contact.tooltip_text=str(a["name"])+"  ·  "+ui._t(status)
+		contact.tooltip_text=str(a["name"])+"  ·  "+str(detail[0])
 		contact.pressed.connect(_select.bind(ui,id))
 		details[id]=contact.find_child("ContactStatus",true,false)
 		if id==ui.link_dm_peer:
@@ -269,88 +271,87 @@ static func build(ui,parent: Control) -> void:
 	if peer.is_empty():
 		_welcome(ui,chat,sidebar,s)
 		return
+	chat.name="LinkPrivateDialogue"
+	chat.add_theme_constant_override("separation",10)
+	var wide: bool=ui.page_scroll.size.x>=1520.0
+	var muted: bool=id in s["muted"]
+	var blocked: bool=id in s["blocked"]
+	var restricted:=muted or blocked
+	var status: String="" if restricted else Inbox.presence(ui.career,id)
+	var status_color: Color=Desk.MINT if _online(status) else Desk.DIM
 	var title:=Desk.h(chat,13)
-	var status:=Inbox.presence(ui.career,id)
-	var status_color:=Desk.MINT if _online(status) else Desk.DIM
-	title.add_child(Visuals.avatar(Art.avatar(id),54,status_color))
-	var info:=Desk.v(title,1)
-	var nick:=Desk.line(info,str(peer["name"]),24,Desk.TEXT)
+	title.add_child(Visuals.avatar(Art.avatar(id),56,status_color))
+	var info:=Desk.v(title,2)
+	var nick:=Desk.line(info,str(peer["name"]),25,Desk.TEXT)
 	nick.add_theme_font_override("font",Sections.heading_font(nick.get_theme_default_font()))
 	nick.tooltip_text=nick.text
-	Desk.line(info,str(ui._t(status)),15,status_color)
+	var status_text:=("Заблокирован" if blocked else "Без звука") if restricted else str(ui._t(status))
+	var subtitle:=Desk.line(info,status_text,15,status_color)
+	subtitle.name="LinkPrivatePresence"
 	var profile:=_button(ui,title,"Профиль",Callable(ui,"_open_link_identity").bind(id))
 	Desk.action(profile,false,"LINK_PROFILE",152)
 	profile.name="LinkPrivateProfile"
 	profile.size_flags_horizontal=Control.SIZE_SHRINK_END
 	profile.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	profile.disabled=profile.disabled or _busy(ui)
-	var wide: bool=ui.page_scroll.size.x>=1540.0
-	var contact_target: Control=Desk.card(workspace,0.36) if wide else chat
+	var aside:=Desk.card(workspace,0.36,Desk.SURFACE,14) if wide else Desk.card(chat,1.0,Desk.SURFACE,10)
+	var aside_frame:=aside.get_parent() as PanelContainer
 	if wide:
-		Sections.label(contact_target,"О диалоге",22)
-		Sections.label(contact_target,"Данные прочтения из сохранённой переписки",14,Desk.DIM)
-	var exchange := Inbox.contact_history(ui.career,"you",id)
-	var sent_read := int(exchange["sent_read"])
-	var received_read := int(exchange["received_read"])
-	var reciprocal: bool=exchange["reciprocal"]
-	var summary: Container=VBoxContainer.new() if wide else HFlowContainer.new()
+		aside_frame.custom_minimum_size.x=274
+	else:
+		var toggle:=Private.action(title,"Ещё",true)
+		toggle.name="LinkPrivateDetailsToggle"
+		toggle.toggle_mode=true
+		toggle.button_pressed=restricted
+		aside_frame.visible=restricted
+		toggle.toggled.connect(func(open: bool): aside_frame.visible=open)
+	var pane:=ScrollContainer.new()
+	pane.name="LinkPrivateDetailScroll"
+	pane.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	pane.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	if not wide: pane.custom_minimum_size.y=173
+	aside.add_child(pane)
+	var contact_target:=Desk.v(pane,11)
+	var summary:=Desk.v(contact_target,7)
 	summary.name="LinkPrivateContactHistory"
-	summary.add_theme_constant_override("h_separation",8)
-	summary.add_theme_constant_override("v_separation",4)
-	contact_target.add_child(summary)
-	Sections.chip(summary,"Взаимное знакомство",CYAN)
-	var reciprocal_chip := summary.get_child(summary.get_child_count()-1) as Control
-	reciprocal_chip.visible=reciprocal
-	Sections.chip(summary,"Пока нет взаимных ответов",MUTED)
-	var pending_chip := summary.get_child(summary.get_child_count()-1) as Control
-	pending_chip.visible=not reciprocal
-	var counts := Sections.label(summary,"Прочитано: %d от тебя  ·  %d тебе"%[sent_read,received_read],15,INK)
-	counts.tooltip_text="Только подтверждённые сообщения в сохранённой истории, не статистика за всю карьеру."
-	var last_message := int(exchange["last_message_minute"])
-	var last_read_label:=Sections.label(summary,"Последнее сообщение  ·  "+Desk.sent_at(last_message),15,Desk.DIM)
-	last_read_label.visible=last_message>=0
-	var remembered := Inbox.DisclosureMemory.history(ui.career,"you",id)
+	summary.visible=not restricted
+	var heading:=Desk.h(summary,9)
+	Desk.glyph(heading,"MESSAGES",23)
+	var heading_text:=Desk.line(heading,"В этом диалоге",20,Desk.TEXT)
+	heading_text.add_theme_font_override("font",Sections.heading_font(heading_text.get_theme_default_font()))
+	var connection:=Desk.line(summary,"",16,Desk.MINT)
+	var counts:=Desk.v(summary,4)
+	var sent:=Desk.line(counts,"",15,Desk.TEXT)
+	var received:=Desk.line(counts,"",15,Desk.TEXT)
+	counts.tooltip_text="Только подтверждённые прочтения в сохранённой переписке."
+	var last_read_label:=Desk.line(summary,"",14,Desk.DIM)
+	var read_summary:=Desk.line(summary,"",15,Desk.ACCENT)
+	var remembered: Variant=Inbox.DisclosureMemory.history(ui.career,"you",id) if not restricted else []
 	if not remembered.is_empty():
 		Sections.chip(summary,"ЛИЧНЫЕ РАСКРЫТИЯ: %d"%remembered.size(),PURPLE)
-	if wide: Sections.divider(contact_target)
-	var tools: Container=VBoxContainer.new() if wide else HFlowContainer.new()
-	tools.add_theme_constant_override("separation",7)
-	contact_target.add_child(tools)
+	Sections.divider(summary)
+	Desk.line(contact_target,"КОНТАКТ",14,Desk.DIM)
+	var tools:=Desk.v(contact_target,7)
 	var saved: bool=id in s["contacts"]
-	var contact := _button(ui,tools,"Убрать из контактов" if saved else "В контакты",func():
+	var contact:=_button(ui,tools,"Убрать из контактов" if saved else "В контакты",func():
 		if not _busy(ui) and Inbox.set_contact(ui.career,id,not saved): _save.call_deferred(ui),saved)
 	Desk.action(contact,false,"BOOKMARK")
 	contact.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	contact.clip_text=wide
-	contact.disabled=contact.disabled or _busy(ui) or (not saved and (id in s["blocked"] or Inbox.author(ui.career,id).is_empty()))
+	contact.clip_text=true
+	contact.disabled=contact.disabled or _busy(ui) or (not saved and (blocked or Inbox.author(ui.career,id).is_empty()))
 	for key in ["muted","blocked"]:
 		var enabled: bool=id in s[key]
-		var caption := "Включить звук" if enabled else "Без звука"
+		var caption:="Включить звук" if enabled else "Без звука"
 		if key=="blocked": caption="Разблокировать" if enabled else "Заблокировать"
-		var restriction := _button(ui,tools,caption,func():
+		var restriction:=_button(ui,tools,caption,func():
 			if not _busy(ui) and Inbox.restrict(ui.career,id,key,not enabled): _save.call_deferred(ui),false,MUTED)
+		restriction.name="LinkPrivateToggle"+key.capitalize()
 		restriction.disabled=restriction.disabled or _busy(ui)
 		Desk.action(restriction,false,"FILTERS" if key=="blocked" else "MESSAGES")
 		restriction.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		restriction.clip_text=wide
+		restriction.clip_text=true
 		restriction.tooltip_text="Без звука личный обмен сообщениями приостанавливается." if key=="muted" else caption
-	if wide: Sections.divider(contact_target)
-	_shared_accounts(ui,contact_target,id)
-	Sections.divider(chat)
-	var scroll := ScrollContainer.new()
-	scroll.name="LinkPrivateHistory"
-	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size.y=240
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	chat.add_child(scroll)
-	var messages := VBoxContainer.new()
-	messages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	messages.add_theme_constant_override("separation",12)
-	scroll.add_child(messages)
-	var message_lines: Array[Control]=[]
-	var history := Inbox.Dialogue.thread_messages(s,id)
-	history.reverse()
-	var read_summary:=Sections.label(contact_target,"",14,Desk.ACCENT)
+	if not restricted: _shared_accounts(ui,contact_target,id)
 	var update_count:=func():
 		var unread:=Inbox.Dialogue.unread(s,id)
 		read_summary.text="Новых: %d"%unread
@@ -358,16 +359,15 @@ static func build(ui,parent: Control) -> void:
 		var total:=Inbox.Dialogue.total_unread(s)
 		var nav:=ui.page_container.find_child("LinkPrivateNav",true,false) as Button
 		if nav!=null: nav.text="Сообщения"+("  ·  %d"%total if total>0 else "")
-		var updated:=Inbox.contact_history(ui.career,"you",id)
-		counts.text="Прочитано: %d от тебя  ·  %d тебе"%[int(updated["sent_read"]),int(updated["received_read"])]
-		var mutual := bool(updated["reciprocal"])
-		reciprocal_chip.visible=mutual
-		pending_chip.visible=not mutual
-		var last := int(updated["last_message_minute"])
-		last_read_label.visible=last>=0
-		last_read_label.text="Последнее сообщение  ·  "+Desk.sent_at(last)
-		# A read receipt changes only this contact. Do not query the entire
-		# roster's presence again for every visible-message batch.
+		if not restricted:
+			var updated:=Inbox.contact_history(ui.career,"you",id)
+			connection.text="Взаимное знакомство" if updated["reciprocal"] else "Пока нет взаимных ответов"
+			connection.add_theme_color_override("font_color",Desk.MINT if updated["reciprocal"] else Desk.DIM)
+			sent.text="Собеседник прочитал: %d"%int(updated["sent_read"])
+			received.text="Ты прочитал: %d"%int(updated["received_read"])
+			var last:=int(updated["last_message_minute"])
+			last_read_label.visible=last>=0
+			last_read_label.text="Последнее: "+Desk.sent_at(last)
 		var contact_label: Label=contact_details.get(id)
 		if is_instance_valid(contact_label):
 			var detail:=_contact_status(ui,s,id,status,unread)
@@ -375,127 +375,24 @@ static func build(ui,parent: Control) -> void:
 			contact_label.add_theme_color_override("font_color",detail[1])
 		if str(ui.get_meta("link_dm_filter","All"))=="Unread": sidebar["update"].call()
 	update_count.call()
-	var observer=load("res://scripts/chat_read_visibility.gd").attach(ui,messages,func(serials: Array) -> Dictionary:
-		if ui.link_dm_peer!=id or ui.social_tab!="LINK_DM" or ui.faceit_workspace or not is_same(s,Inbox.existing_state(ui.career)): return {}
+	var active:=func() -> bool:
+		return is_instance_valid(ui) and ui.link_dm_peer==id and ui.active_page=="SOCIAL" and ui.social_tab=="LINK_DM" and not ui.faceit_workspace and is_same(s,Inbox.existing_state(ui.career))
+	var on_read:=func(serials: Array) -> Dictionary:
+		if not active.call(): return {}
 		var changed:=Inbox.mark_visible(ui.career,id,serials)
-		update_count.call()
-		return {"changed":changed,"confirmed":load("res://scripts/chat_read_visibility.gd").confirmed(Inbox.Dialogue.thread_messages(s,id),serials,"serial",func(row): return Inbox.Dialogue.owner_read(s,id,row))})
-	if history.is_empty(): Sections.label(messages,"Это начало личной переписки.",14,MUTED)
-	for row in history:
-		var mine: bool=row.get("source","")=="PLAYER"
-		var line := HBoxContainer.new()
-		line.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		line.alignment=BoxContainer.ALIGNMENT_END if mine else BoxContainer.ALIGNMENT_BEGIN
-		line.add_theme_constant_override("separation",0)
-		messages.add_child(line)
-		message_lines.append(line)
-		if mine:
-			var leading_space := Control.new()
-			leading_space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			line.add_child(leading_space)
-		var bubble := PanelContainer.new()
-		bubble.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-		bubble.custom_minimum_size.x=clampf(ui.page_scroll.size.x*0.267,240.0,520.0)
-		var bubble_style:=Sections.style(Color("#392d52") if mine else Color("#262433"),Color("#655287") if mine else Color("#423d4d"))
-		for edge in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
-			bubble_style.set_content_margin(edge,0)
-		bubble_style.set_corner_radius_all(11)
-		bubble_style.border_width_right=3 if mine else 1
-		bubble_style.border_width_left=1 if mine else 3
-		bubble_style.shadow_color=Color(0,0,0,0.16)
-		bubble_style.shadow_size=1
-		bubble_style.shadow_offset=Vector2(0,2)
-		bubble.add_theme_stylebox_override("panel",bubble_style)
-		line.add_child(bubble)
-		var bubble_margin := MarginContainer.new()
-		for edge in ["left","right","top","bottom"]:
-			bubble_margin.add_theme_constant_override("margin_"+edge,14 if edge in ["left","right"] else 10)
-		bubble.add_child(bubble_margin)
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation",5)
-		bubble_margin.add_child(column)
-		var stamp_text:=str(row.get("author_name","Ты" if mine else peer["name"]))
-		var sent_at:=Desk.sent_at(row.get("minute"))
-		if not sent_at.is_empty(): stamp_text+="  ·  "+sent_at
-		if mine: stamp_text+="  ·  "+str(load("res://scripts/chat_read_visibility.gd").delivery(ui.ui_language=="ru",row.get("delivery","")=="READ",row.get("read_minute")))
-		var stamp_label := Desk.line(column,stamp_text,14,Desk.ACCENT if mine else Desk.MINT)
-		stamp_label.tooltip_text=stamp_text
-		stamp_label.mouse_filter=Control.MOUSE_FILTER_PASS
-		stamp_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		if not mine and not Inbox.Dialogue.owner_read(s,id,row): observer.watch(bubble,int(row.get("serial",0)),column)
-		var message_label := Sections.label(column,Inbox.Dialogue.message_text(row,str(ui.ui_language)),17,INK)
-		message_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		message_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		if mine and row.get("link_request_result") in ["SHARED","ALREADY_VISIBLE","NO_NEW_ACCESS"]:
-			var shared: bool=row["link_request_result"] in ["SHARED","ALREADY_VISIBLE"]
-			var result_text := "ДОСТУП ПРЕДОСТАВЛЕН" if row["link_request_result"]=="SHARED" else ("УЖЕ ДОСТУПЕН" if shared else "НОВЫЙ ДОСТУП НЕ ПРЕДОСТАВЛЕН")
-			Sections.chip(column,result_text,CYAN if shared else MUTED)
-			if shared: Sections.label(column,"На момент ответа. Текущий доступ — в профиле LINK.",11,MUTED)
-		if not mine:
-			var trailing_space := Control.new()
-			trailing_space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			line.add_child(trailing_space)
-	observer.navigation(chat,scroll)
-	var finder:=Desk.search(observer.jump_button.get_parent(),"LinkPrivateHistorySearch","В этой переписке")
-	var missing:=Sections.label(messages,"В переписке нет совпадений.",16,Desk.DIM)
-	missing.visible=false
-	finder.text_changed.connect(func(value: String):
-		var query:=value.strip_edges().to_lower()
-		var hits:=0
-		for n in history.size():
-			var message:=Inbox.Dialogue.message_text(history[n],str(ui.ui_language))
-			message_lines[n].visible=query.is_empty() or message.to_lower().contains(query)
-			if message_lines[n].visible: hits+=1
-		missing.visible=hits==0 and not query.is_empty() and not history.is_empty())
-	Desk.chat_tools(observer,finder)
-	Sections.remember_chat_scroll(ui,scroll,"private:"+id)
-	var compose := HBoxContainer.new()
-	chat.add_child(compose)
-	var input := LineEdit.new()
-	input.name="LinkPrivateInput"
-	input.placeholder_text="Напиши сообщение…"
-	input.max_length=300
-	input.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		if changed: update_count.call()
+		return {"changed":changed,"confirmed":Private.Reads.confirmed(Inbox.Dialogue.thread_messages(s,id),serials,"serial",func(row): return Inbox.Dialogue.owner_read(s,id,row))}
+	var disclosure:=func(column: Control,row: Dictionary):
+		if row.get("source","")!="PLAYER" or row.get("link_request_result") not in ["SHARED","ALREADY_VISIBLE","NO_NEW_ACCESS"]: return
+		var shared: bool=row["link_request_result"] in ["SHARED","ALREADY_VISIBLE"]
+		var result_text:="Доступ предоставлен" if row["link_request_result"]=="SHARED" else ("Уже доступен" if shared else "Новый доступ не предоставлен")
+		Sections.chip(column,result_text,CYAN if shared else MUTED)
+		if shared: Sections.label(column,"На момент ответа. Текущий доступ — в профиле LINK.",13,Desk.DIM)
+	Sections.divider(chat)
+	Private.history(ui,chat,s,id,true,Art.avatar(id),"private:"+str(s.get("owner_uid",""))+":"+id,on_read,disclosure)
 	var drafts: Dictionary=ui.get_meta("link_dm_drafts",{})
-	input.text=str(drafts.get(id,""))
-	input.editable=not _busy(ui) and Inbox.can_message(ui.career,id)
-	Sections.input_style(input)
-	input.add_theme_font_size_override("font_size",17)
-	input.add_theme_stylebox_override("normal",Desk.box(Desk.BG,Desk.LINE))
-	input.add_theme_stylebox_override("focus",Desk.box(Desk.BG,Desk.ACCENT))
-	compose.add_child(input)
-	var topics := _button(ui,compose,"Темы общения",func():
-		if not is_instance_valid(input) or not input.editable or _busy(ui) or not Inbox.can_message(ui.career,id): return
-		var current: Dictionary=Inbox.author(ui.career,id,true)
-		if current.is_empty(): return
-		var local: Dictionary=Inbox.state(ui.career)
-		var status_text: String=Inbox.presence(ui.career,id)
-		var relation: Dictionary=Inbox.Dialogue.bond(local,id)
-		load("res://scripts/social_dialogue_menu.gd").open(ui,id,input,current,ui._t(status_text),ui._t(Inbox.Dialogue.relationship(local,id)),int(relation["trust"]),Inbox.Dialogue.suggestions(ui.career,local,id,status_text,0.0),true),true)
-	Desk.action(topics,false,"MESSAGES",186)
-	topics.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-	topics.name="LinkDialogueTopics"
-	topics.disabled=not input.editable
-	compose.move_child(topics,0)
-	var send := _button(ui,compose,"Отправить",func(): _send(ui,id,input),true)
-	Desk.action(send,true,"SEND",160)
-	send.name="LinkPrivateSend"
-	send.size_flags_horizontal=Control.SIZE_SHRINK_END
-	send.disabled=not input.editable or input.text.strip_edges().is_empty()
-	# Draft-only shortcut: no request is sent or relationship modified until
-	# the player actually presses Send.
-	var request := _button(ui,contact_target,"Попросить профиль FACEIT",func():
-		if not is_instance_valid(input) or not input.editable or _busy(ui) or ui.link_dm_peer!=id or not input.text.strip_edges().is_empty(): return
-		input.text="Скинь свой фейсит"
-		input.text_changed.emit(input.text)
-		input.grab_focus()
-		input.caret_column=input.text.length(),false,MUTED)
-	Desk.action(request,false,"")
-	request.tooltip_text="Подставить просьбу в поле ввода. Ничего не отправится автоматически."
-	request.disabled=not input.editable or not input.text.strip_edges().is_empty()
-	if wide:
-		Sections.label(contact_target,"Сначала появится черновик. Отправка только вручную.",14,Desk.DIM)
-	input.text_changed.connect(func(value: String):
+	var guard:=func() -> bool: return active.call() and not _busy(ui)
+	var edited:=func(value: String):
 		if value.is_empty(): drafts.erase(id)
 		else: drafts[id]=value
 		ui.set_meta("link_dm_drafts",drafts)
@@ -504,7 +401,26 @@ static func build(ui,parent: Control) -> void:
 			var typed:=value.strip_edges()
 			preview.text=sidebar["latest"] if typed.is_empty() else "Черновик: "+typed
 			preview.add_theme_color_override("font_color",Desk.DIM if typed.is_empty() else Desk.ACCENT)
-		send.disabled=not input.editable or value.strip_edges().is_empty()
-		request.disabled=not input.editable or not value.strip_edges().is_empty())
-	input.text_submitted.connect(func(_value: String): _send(ui,id,input))
-	if not input.editable: Sections.label(chat,"Сообщения недоступны: проверь блокировку, состояние собеседника или текущую активность.",12,MUTED)
+	var open_topics:=func(input: LineEdit):
+		if not Inbox.can_message(ui.career,id): return
+		var current:=Inbox.author(ui.career,id,true)
+		if current.is_empty(): return
+		var current_status:=Inbox.presence(ui.career,id)
+		var relation:=Inbox.Dialogue.bond(s,id)
+		var options:=Inbox.Dialogue.suggestions(ui.career,s,id,current_status,0.0)
+		load("res://scripts/social_dialogue_menu.gd").open(ui,id,input,current,ui._t(current_status),ui._t(Inbox.Dialogue.relationship(s,id)),int(relation["trust"]),options,true)
+	var eligible: bool=not _busy(ui) and Inbox.can_message(ui.career,id)
+	var commit:=func(field: LineEdit): _send(ui,id,field)
+	var input:=Private.compose(ui,chat,s,id,true,status,str(drafts.get(id,"")),eligible,guard,edited,commit,open_topics)
+	if not restricted:
+		Sections.divider(contact_target)
+		var request:=_button(ui,contact_target,"Попросить профиль FACEIT",func():
+			if guard.call() and Inbox.can_message(ui.career,id): Private.draft(input,"Скинь свой фейсит"))
+		Desk.action(request,false,"FACEIT")
+		request.name="LinkPrivateRequestFaceit"
+		request.tooltip_text="Вставить просьбу в поле ввода. Адресат сам решает, давать ли доступ."
+		request.disabled=not eligible
+		request.add_theme_font_size_override("font_size",15)
+		request.clip_text=true
+		Sections.label(contact_target,"Вставить просьбу в черновик. Отправка вручную.",14,Desk.DIM)
+		Private.highlights(ui,contact_target,chat,s,id,true)

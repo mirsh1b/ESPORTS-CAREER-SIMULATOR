@@ -55,6 +55,22 @@ static func open(ui, id: String, input: LineEdit, profile: Dictionary, status_te
 	modal.trust=clampi(trust_value,0,100)
 	modal.link_mode=on_link
 	modal.groups=Catalog.groups(suggestions,on_link)
+	# Assemble the situational group from this exact open conversation only.
+	# The full catalogue remains searchable and no entry dispatches an action.
+	var ready: Array=[]
+	var seen: Dictionary={}
+	for entry in input.get_meta("private_suggestions",[]):
+		var raw:=str(entry.text)
+		ready.append({"title":str(entry.title),"text":raw,"variants":[raw]})
+		seen[Catalog.normalize(raw)]=true
+	for i in range(modal.groups.size()):
+		if modal.groups[i]["title"]!="По ситуации": continue
+		var section: Dictionary=modal.groups.pop_at(i)
+		for entry in section.rows:
+			if not seen.has(Catalog.normalize(str(entry.text))): ready.append(entry)
+		section.rows=ready
+		modal.groups.push_front(section)
+		break
 	ui.add_child(modal)
 	modal.popup_centered()
 
@@ -96,7 +112,7 @@ func _style(b: Button, active: bool=false) -> void:
 		b.set_meta("dialogue_style_ready",true)
 	var accent:=_accent()
 	if _styleboxes.is_empty():
-		_styleboxes={"normal":_skin(Color("#222222"),Color("#343434"),12,8),"active":_skin(Color("#30243e") if link_mode else Color("#33251c"),accent,12,8),"hover":_skin(Color("#303030"),accent,12,8),"pressed":_skin(Color("#33303a"),accent,12,8)}
+		_styleboxes={"normal":_skin(Color("#292538") if link_mode else Color("#222222"),Color("#39344e") if link_mode else Color("#343434"),12,8),"active":_skin(Color("#30243e") if link_mode else Color("#33251c"),accent,12,8),"hover":_skin(Color("#303030"),accent,12,8),"pressed":_skin(Color("#33303a"),accent,12,8)}
 	b.add_theme_stylebox_override("normal",_styleboxes["active" if active else "normal"])
 	b.add_theme_stylebox_override("hover",_styleboxes["hover"])
 	b.add_theme_stylebox_override("pressed",_styleboxes["pressed"])
@@ -121,7 +137,7 @@ func _ready() -> void:
 	_panel=PanelContainer.new()
 	_panel.name="ModalPanel"
 	_screen.add_child(_panel)
-	var shell:=_skin(Color("#191919"),_accent().darkened(0.25),22,18)
+	var shell:=_skin(Color("#1c1a28") if link_mode else Color("#191919"),_accent().darkened(0.25),22,18)
 	shell.shadow_color=Color(0,0,0,0.55)
 	shell.shadow_size=22
 	shell.shadow_offset=Vector2(0,8)
@@ -141,7 +157,7 @@ func _ready() -> void:
 	_safe_button=close
 	close.pressed.connect(_cancel)
 	var person:=PanelContainer.new()
-	person.add_theme_stylebox_override("panel",_skin(Color("#222222"),Color("#383838"),13,10))
+	person.add_theme_stylebox_override("panel",_skin(Color("#282433") if link_mode else Color("#222222"),Color("#41394f") if link_mode else Color("#383838"),13,10))
 	root.add_child(person)
 	var ph:=_h(person,12)
 	ph.add_child(Icons.avatar(Art.avatar(peer_id) if link_mode else Art.account_avatar(host.career,peer_id),56,Color("#8993a2")))
@@ -192,8 +208,8 @@ func _ready() -> void:
 	search.placeholder_text="Поиск тем и формулировок…"
 	search.custom_minimum_size.y=38
 	search.add_theme_font_size_override("font_size",16)
-	search.add_theme_stylebox_override("normal",_skin(Color("#141414"),Color("#393939"),10,6))
-	search.add_theme_stylebox_override("focus",_skin(Color("#141414"),_accent(),10,6))
+	search.add_theme_stylebox_override("normal",_skin(Color("#181620") if link_mode else Color("#141414"),Color("#484053") if link_mode else Color("#393939"),10,6))
+	search.add_theme_stylebox_override("focus",_skin(Color("#181620") if link_mode else Color("#141414"),_accent(),10,6))
 	right.add_child(search)
 	_search_index=Catalog.search_index(groups)
 	_search_timer=Timer.new()
@@ -219,7 +235,7 @@ func _ready() -> void:
 	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	card_scroll.add_child(grid)
 	var footer:=PanelContainer.new()
-	footer.add_theme_stylebox_override("panel",_skin(Color("#211d19"),Color("#55402d"),13,11))
+	footer.add_theme_stylebox_override("panel",_skin(Color("#272238") if link_mode else Color("#211d19"),Color("#5a4f7b") if link_mode else Color("#55402d"),13,11))
 	root.add_child(footer)
 	var foot:=_h(footer,14)
 	var col:=_v(foot,4)
@@ -244,17 +260,19 @@ func _ready() -> void:
 	variant_row.add_child(variant_next)
 	variant_next.pressed.connect(_step_variant.bind(1))
 	variant_row.hide()
-	var note:=_label(col,"NPC сам решает, как ответить. Выбор темы ничего не гарантирует.",13,SUB)
+	var note:=_label(col,"Текст можно изменить. Отправка только вручную.",14,SUB)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	commit=Button.new()
-	commit.text="Вставить в чат"
-	Design.action(commit,true,"ARROW")
+	commit.text="В черновик"
+	commit.name="PrivateTopicDraft"
+	if link_mode: preload("res://scripts/link_workspace_ui.gd").action(commit,true,"ARROW")
+	else: Design.action(commit,true,"ARROW")
 	commit.custom_minimum_size=Vector2(200,46)
 	commit.add_theme_font_size_override("font_size",17)
 	foot.add_child(commit)
 	commit.pressed.connect(_insert)
 	var lower:=_h(root,8)
-	_label(lower,"РЕПЛИКИ ИЗ ИГРЫ  •  СВОБОДНЫЙ ВЫБОР",12,SUB,true)
+	_label(lower,"Собеседник сам решает, когда и как ответить.",14,SUB)
 	_space(lower)
 	_label(lower,"Esc — закрыть",13,SUB)
 	for i in range(groups.size()):
@@ -315,6 +333,7 @@ func _rebuild_cards() -> void:
 	var rows: Array=groups[category]["rows"] if value.is_empty() else Catalog.search_indexed(_search_index,value)
 	title_label.text=str(groups[category]["title"]) if value.is_empty() else "Результаты поиска"
 	hint.text="Выбери тему. Другие формулировки доступны в черновике."
+	if str(groups[category]["title"])=="По ситуации" and value.is_empty(): hint.text="Вопросы для этого разговора. Выбери один, чтобы посмотреть текст."
 	if str(groups[category]["title"])=="LINK и контакты" and value.is_empty(): hint.text="Контакты раскрываются только добровольно. Просьба сама по себе не добавляет доверия."
 	count_label.text="Тем: %d"%rows.size()
 	for entry in rows:
@@ -382,7 +401,7 @@ func _refresh_draft() -> void:
 	variant_count.text="Формулировка %d / %d"%[variant_index+1,variants.size()]
 	draft.text="Выбери тему общения" if selected.is_empty() else _selected_text()
 	commit.disabled=selected.is_empty()
-	commit.text="Заменить черновик" if is_instance_valid(composer) and not composer.text.strip_edges().is_empty() else "Вставить в чат"
+	commit.text="Заменить черновик" if is_instance_valid(composer) and not composer.text.strip_edges().is_empty() else "В черновик"
 
 func _insert() -> void:
 	if selected.is_empty() or not is_instance_valid(host) or not is_instance_valid(composer):
@@ -393,9 +412,7 @@ func _insert() -> void:
 	else: valid=valid and host.faceit_workspace and host.social_tab in ["FRIENDS","MESSAGES"] and host.social_contact_id==peer_id
 	if valid:
 		var phrase := _selected_text()
-		composer.text=phrase.left(composer.max_length) if composer.max_length>0 else phrase
-		composer.text_changed.emit(composer.text)
-		composer.caret_column=composer.text.length()
+		preload("res://scripts/private_thread_ui.gd").draft(composer,phrase)
 	_cancel()
 	if valid: composer.grab_focus.call_deferred()
 

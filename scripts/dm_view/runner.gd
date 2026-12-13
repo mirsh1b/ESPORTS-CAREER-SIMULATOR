@@ -1,0 +1,219 @@
+extends "res://scripts/dm_view/stride.gd"
+
+const Gesture = preload("res://scripts/dm_view/gesture.gd")
+const Costume = preload("res://scripts/dm_view/costume.gd")
+const DYE := [0x16665bff,0x8e5032ff,0x574e60ff,0x65727aff,0x5e613dff,0x494969ff,0x754137ff,0x696041ff]
+const STRIPE := [0x29eeceff,0xe68c54ff,0xac96deff,0xdbe5e8ff,0xb5c56bff,0xdf97d2ff,0xd77969ff,0xe1bb72ff]
+var uid := ""
+var nick := ""
+var since := -1
+var swatch := 0
+var code := 0
+var costume: Costume
+var _pool: Dictionary
+var listening := false
+var dexterity := 0.5
+var footwork := 0.5
+var manner := "BALANCED"
+var contact_target := Vector2.ZERO
+var _stance := Vector2.ZERO
+var readiness := 0.0
+var warm := 0.0
+var variant := "BODY"
+var velocity := Vector3.ZERO
+var spawn_age := 0.0
+var life := 0
+var fired := 0.0
+var action_serial := -1
+var action_age := 1.0
+var engagement := 0.0
+var falling := false
+var down_time := 0.0
+var down_span := 0.0
+var fallen_on := -1
+var head := false
+var pose_id := 0
+var last_target := Vector3.ZERO
+var landing_turn := 0.0
+var drop := 0.0
+var elapsed := 0.0
+var _settle_ratio := 1.0
+var _breath_offset := 12.0
+
+func create(row: Dictionary, meshes: Dictionary) -> void:
+	_pool = meshes
+	uid = row.id
+	since = row.joined
+	code = int(uid.hash()) & 0x7fffffff
+	swatch = 0 if uid == "you" else 1 + code % (DYE.size()-1)
+	pose_id = code % 4
+	near_side = -1.0 if (code & 2) else 1.0
+	marker.free()
+	costume = Costume.new()
+	marker = costume
+	var key: String = row.weapon
+	var initial := str(Costume.LOOK.get(key,["RIFLE"])[0])
+	build(swatch % 2 == 0,initial)
+	refresh(row)
+	for part in [body,helmet,thighs[0],thighs[1],shins[0],shins[1]]:
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+func refresh(row: Dictionary) -> void:
+	nick = row.name
+	manner = str(row.get("style","BALANCED"))
+	dexterity = float(row.get("dexterity",dexterity))
+	footwork = float(row.get("footwork",footwork))
+	costume.dress(row.weapon,band)
+
+# Shared immutable meshes; all poses, materials, transforms and accessories
+# remain per person. The pool dies with this viewport, not with the career.
+func _make_piece(key: int) -> MeshInstance3D:
+	match floori(key / 10.0):
+		1: return super._body()
+		2: return super._helmet()
+		3: return super._arm()
+		4: return super._sleeve()
+		5: return super._thigh()
+		6: return super._shin()
+		7: return super._glove()
+		8: return super._gaiter()
+		_: return super._shoe()
+
+func _cached(key: int) -> MeshInstance3D:
+	if not _pool.has(key):
+		var original := _make_piece(key)
+		var source: Array = [original.mesh]
+		for child in original.get_children():
+			source.append(child.mesh)
+		_pool[key] = source
+		return original
+	var parts: Array = _pool[key]
+	var piece := MeshInstance3D.new()
+	piece.mesh = parts[0]
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(piece)
+	for i in range(1,parts.size()):
+		var ornament := MeshInstance3D.new()
+		ornament.mesh = parts[i]
+		ornament.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		piece.add_child(ornament)
+	return piece
+
+func _body() -> MeshInstance3D:
+	shirt = Color.hex(DYE[swatch])
+	band = Color.hex(STRIPE[swatch])
+	trousers = shirt.lerp(Color("#292c2e"),0.54)
+	return _cached(10+swatch)
+
+func _helmet() -> MeshInstance3D:
+	return _cached(20+swatch)
+
+func _arm() -> MeshInstance3D:
+	return _cached(30+swatch)
+
+func _sleeve() -> MeshInstance3D:
+	return _cached(40+swatch)
+
+func _thigh() -> MeshInstance3D:
+	return _cached(50+swatch)
+
+func _shin() -> MeshInstance3D:
+	return _cached(60+swatch)
+
+func _glove() -> MeshInstance3D:
+	return _cached(70+int(home))
+
+func _gaiter() -> MeshInstance3D:
+	return _cached(80+int(home))
+
+func _shoe() -> MeshInstance3D:
+	return _cached(90+int(home))
+
+func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
+	life = generation
+	variant = "BODY"
+	head = false
+	warm = 0.0
+	readiness = 0.0
+	listening = false
+	spawn_age = 0.0
+	velocity = Vector3.ZERO
+	position = point
+	rotation.y = atan2(-heading.z,heading.x)
+	fired = 0
+	engagement = 0
+	falling = false
+	down_time = 0
+	drop = 0
+	gait_vector = Vector2.ZERO
+	landing_turn = 0.0
+	down_span = 0.0
+	_settle_ratio = 1.0
+	_breath_offset = 12.0 + 0.087*posmod(code+generation,29)
+	_stance = Vector2.ZERO
+	contact_target = Vector2.ZERO
+	readiness = 0.0
+	warm = 0.0
+	reset_stride(code,generation)
+	action_age = 1.0
+	action_serial = -1
+	pose_id = (code + life) % 4
+	animate(0.0)
+
+# Only an already committed encounter can drive this pose. Neither the
+# pose nor any individual shoulder pulse creates a hit, sound or stat.
+func prepare(event: Dictionary, lateral_room: float) -> void:
+	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until))
+	readiness = clampf(cue.x,0.0,1.0)
+	warm = clampf(cue.y,0.0,0.55)
+	# Movement is independent of weapon style. Cleaner transitions and a
+	# smaller correction at the end of a weight shift for practiced movers.
+	var trim := (1.0-footwork)*0.111*sin(23.0*float(event.until)+code%9)
+	contact_target.x = clampf(cue.z*(1.0+trim),-1.0,1.0)*lateral_room
+	contact_target.y = clampf(cue.w,0.0,1.0)
+
+func impact(event: Dictionary, spot: Vector3, span: float) -> void:
+	falling = true
+	head = bool(event.head)
+	variant = event.zone
+	down_time = 0
+	fallen_on = event.id
+	down_span = span
+	_settle_ratio = catch_stride(fallen_on,velocity)
+	var upright := pose_id
+	fired = 0
+	if variant=="LEGS":
+		var preferred := posmod(2-int(home),3)
+		pose_id += 4*posmod(preferred-pose_id,3)
+	else:
+		pose_id += 4 * ((int(event.id)+int(head)+code) % 3)
+	# Keep the torso's breathing phase continuous when the landing changes.
+	_breath_offset += float(upright-pose_id)
+	var v := spot-position
+	var cross := transform.basis.x.cross(v.normalized()).y
+	landing_turn = clampf(cross*0.57,-0.51,0.51)
+	velocity = Vector3.ZERO
+	gait_vector *= 0.38
+
+func animate(dt: float) -> void:
+	elapsed += dt
+	spawn_age += dt
+	engagement = maxf(0,engagement-dt)
+	if action_age > 0.0: fired = maxf(0,fired-dt*7.9)
+	action_age += dt
+	if falling:
+		down_time += dt
+		var old := drop
+		var collapse := 0.387 if head else (0.559 if variant=="BODY" else 0.695)
+		drop = minf(1.0,down_time / maxf(0.001,minf(down_span,collapse*_settle_ratio)))
+		rotation.y += (smoothstep(0.03,0.67,drop)-smoothstep(0.03,0.67,old))*landing_turn
+	var raise_prop := 0.13*(1.0-smoothstep(0.0,lerpf(0.205,0.118,footwork),spawn_age))
+	var lift := maxf(readiness,smoothstep(0.0,0.193,engagement)*0.61)
+	var relax := raise_prop + lerpf(0.267,0.176,footwork)*(1.0-lift)*(1.0-drop)
+	var stagger := smoothstep(0.0,0.094,drop)*(1.0-smoothstep(0.094,0.39,drop)) if falling else 0.0
+	if not falling:
+		var control := lerpf(9.7,21.8,footwork)
+		_stance = _stance.lerp(contact_target,1.0-exp(-control*dt))
+		contact_pose(_stance.x,_stance.y)
+	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)
+	pose(pose_id,elapsed+_breath_offset,lerpf(0.922,0.813,footwork),maxf(fired,warm),stagger,drop,relax,variant if falling else "BODY",marker.mode)

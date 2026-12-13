@@ -1,0 +1,155 @@
+extends RefCounted
+
+# A read-only pose player. Geometry, timing, detection and outcomes are not
+# decided by this script: it interpolates the same paths used by the server.
+const Layout = preload("res://scripts/dm_view/layout.gd")
+const Network = preload("res://scripts/dm_view/network.gd")
+const Runner = preload("res://scripts/dm_view/runner.gd")
+const Flow = preload("res://scripts/dm_view/timeline.gd")
+const Trail = preload("res://scripts/dm_view/trail.gd")
+var players := {}
+var _patterns := {}
+var _world: Node3D
+var _rev := -1
+var plan := Network.layout()
+var _tick := 0
+
+func setup(world: Node3D) -> void:
+	_world = world
+
+func reconcile(flow: Flow) -> void:
+	if _rev == flow.revision: return
+	_rev = flow.revision
+	for id in players.keys():
+		var person: Runner = players[id]
+		if not flow.people.has(id) or person.since != flow.people[id].joined:
+			_world.remove_child(person)
+			person.queue_free()
+			players.erase(id)
+	for id in flow.people:
+		var row: Dictionary = flow.people[id]
+		if not players.has(id):
+			var person := Runner.new()
+			person.create(row,_patterns)
+			_world.add_child(person)
+			players[id] = person
+		else:
+			players[id].refresh(row)
+
+func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
+	var state := int(sample.w)
+	var life := state>>Trail.GENERATION
+	var point := Vector3(sample.x,0,sample.z)
+	if life != person.life:
+		var came_back := person.life>0
+		person.spawn(point,Vector3(cos(sample.y),0,sin(sample.y)),life)
+		if came_back and person.uid=="you": sounds.cue("return",point,true)
+	if person.falling: return
+	# Bound presentation lag without feeding it back into detection.
+	var rate := lerpf(4.22,7.44,person.dexterity)
+	person.rotation.y = rotate_toward(person.rotation.y,-sample.y,rate*dt)
+	person.listening = (state&Trail.ALERT)!=0
+	if state&Trail.FOCUS: person.engagement = 0.213
+	var movement := point-person.position
+	var distance := movement.length()
+	if dt > 0.0:
+		person.velocity = (movement/dt).limit_length(4.6)
+		var local := person.transform.basis.inverse()*movement
+		var direction := Vector2(local.x,local.z).normalized()
+		var weight := smoothstep(0.0,1.27,distance/dt)
+		person.gait_vector = person.gait_vector.move_toward(direction*weight,dt*lerpf(8.7,14.3,person.footwork))
+		person.gait = fposmod(person.gait+distance/1.652,1.0)
+	person.position = point
+
+func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> void:
+	reconcile(flow)
+	var peers := players.values()
+	_tick += 1
+	for person: Runner in peers:
+		person.warm = 0.0
+		person.readiness = 0.0
+		person.contact_target = Vector2.ZERO
+		person.visible = flow.pose.has(person.uid)
+		if not person.visible: continue
+		_follow(person,flow.pose[person.uid],dt,sounds)
+	for row in flow.footsteps:
+		sounds.step(Layout.lift(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
+	for pair in flow.preparing():
+		var a: Runner = players.get(pair.a)
+		var b: Runner = players.get(pair.b)
+		if not a or not b or not a.visible or not b.visible or a.falling or b.falling: continue
+		if a.since!=pair.a_join or b.since!=pair.b_join: continue
+		if not plan.clear(Layout.ground(a.position),Layout.ground(b.position)): continue
+		# Both characters can react only while the recorded alert and their
+		# actual orientation agree. No turn through a wall to an unseen rival.
+		_ready_pose(a,b,pair)
+		_ready_pose(b,a,pair)
+	for pair in contacts:
+		var a: Runner = players.get(pair.a)
+		var b: Runner = players.get(pair.b)
+		if not a or not b or not a.visible or not b.visible or a.since!=pair.a_join or b.since!=pair.b_join:
+			flow.folded += 1
+			continue
+		if a.falling or b.falling or not _down(flow,b) or _down(flow,a):
+			flow.folded += 1
+			continue
+		a.action_serial = pair.id
+		b.action_serial = pair.id
+		a.action_age = 0.0
+		b.action_age = 0.0
+		a.engagement = 0.217
+		a.last_target = b.position + Vector3.UP*(1.535 if pair.head else (1.147 if pair.zone=="BODY" else 0.452))
+		var facing := a.transform.basis.x.dot(a.position.direction_to(b.position)) > 0.824
+		# A win is not proof of a forward-facing pose in a flank exchange.
+		a.fired = 1.0 if facing and plan.clear(Layout.ground(a.position),Layout.ground(b.position)) else 0.0
+		b.impact(pair,a.position,0.855)
+		var own: bool = "you" in [a.uid,b.uid]
+		sounds.cue("contact",a.position,own)
+		sounds.cue("fall",b.position,own)
+		if pair.head and a.uid == "you": sounds.cue("mark",a.position,true)
+	var local: Runner = players.get("you")
+	for person: Runner in peers:
+		if not person.visible: continue
+		if _down(flow,person) and not person.falling:
+			# Catch-up or re-opening a table can land mid-respawn. Never
+			# replay audio / flash, or invent an identity for a missing frag.
+			person.falling = true
+			person.down_time = 0.78
+			person.down_span = 0.855
+			person.drop = 1.0
+			person.fired = 0
+			person.velocity = Vector3.ZERO
+		# Root motion, footfalls and labels stay current for all 20 IDs.
+		# Reduce only the cost of distant, non-engaged mesh poses.
+		var distance := local.position.distance_squared_to(person.position) if local else 0.0
+		var stride := 1
+		if not person.falling and person.action_age>0.38 and person.engagement<=0.0 and not person.listening and person.spawn_age>0.28:
+			if distance>676.0: stride = 2 if quality else 4
+			elif not quality and distance>158.0: stride = 2
+		if (_tick+person.code)%stride:
+			person.elapsed += dt
+			person.spawn_age += dt
+		else:
+			person.animate(dt)
+
+func _ready_pose(person: Runner, other: Runner, event: Dictionary) -> void:
+	if not person.listening: return
+	var vector := other.position-person.position
+	if person.transform.basis.x.dot(vector.normalized())<0.7: return
+	# The root follows the server track. Only use a local weight transfer
+	# where both feet have room, including a narrow entrance or close pass.
+	var room := smoothstep(0.90,1.67,vector.length())
+	var side := person.transform.basis.z*0.19
+	if not plan.walkable(Layout.ground(person.position+side),0.49) or not plan.walkable(Layout.ground(person.position-side),0.49):
+		room = 0.0
+	person.prepare(event,room)
+
+func _down(flow: Flow, person: Runner) -> bool:
+	return (int(flow.pose[person.uid].w)&Trail.DOWN)!=0
+
+func reset() -> void:
+	_rev = -1
+	for person: Runner in players.values():
+		_world.remove_child(person)
+		person.queue_free()
+	players.clear()

@@ -177,21 +177,25 @@ static func _dm_content(ui,parent: Control,id: String,days: int) -> void:
 			note(ui,parent,loc(ui,"Сохранённые завершённые сессии." if report["personal"] else "Выборка последних сохранённых 15-минутных отрезков с достаточным онлайном, не вся карьера.","Recorded completed sessions." if report["personal"] else "Recent recorded 15-minute windows with sufficient population, not lifetime totals."))
 	else:
 		note(ui,parent,"Пока нет завершённых измерений DM.")
-	var best: Dictionary = report["best"]
-	if not best.is_empty():
-		var record := card(ui,parent,"Личный рекорд · 15 минут",PURPLE)
+	for key in ["arena_best","best"]:
+		var best: Dictionary = report[key]
+		if best.is_empty(): continue
+		var mode := "Арена" if key=="arena_best" else "Классика"
+		var record := card(ui,parent,mode+" · личный рекорд за 15 минут",PURPLE)
 		note(ui,record,"%s · %s · %d K / %d D · %s K/D"%[best.get("map",""),best.get("weapon",""),int(best.get("k",0)),int(best.get("d",0)),ratio(int(best.get("k",0)),int(best.get("d",0)))],WHITE)
 	var rows := []
 	for weapon in report["weapons"]:
 		var v: Dictionary = report["weapons"][weapon]
 		rows.append([weapon,str(v["minutes"]),ratio(int(v["k"]),int(v["d"])),pct(int(v["hs"]),int(v["k"])),"%.2f"%(float(v["k"])/maxf(1.0,float(v["minutes"])))])
 	if not rows.is_empty():
-		table(ui,card(ui,parent,"Оружие · весь учёт" if report["cumulative"] else "Оружие · сохранённая выборка",PURPLE),["Оружие","Мин","K/D","HS%","K/min"],rows)
-	rows = []
-	for v in report["recent"].slice(0,6):
-		rows.append(["День %d"%int(v[0]),DM.MAPS[int(v[1])],str(v[2]),"%d/%d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
-	if not rows.is_empty():
-		table(ui,card(ui,parent,"Недавние отрезки",PURPLE),["Дата","Карта","Оружие","K/D","HS%"],rows)
+		table(ui,card(ui,parent,"Оружие · весь учёт" if report["cumulative"] else ("Оружие · Классика · сохранённые отрезки" if days==0 else "Оружие · за выбранный период"),PURPLE),["Оружие","Мин","K/D","HS%","K/min"],rows)
+	for key in ["arena_recent","recent"]:
+		rows = []
+		for v in report[key].slice(0,6):
+			rows.append(["День %d"%int(v[0]),DM.MAPS[int(v[1])],str(v[2]),"%d/%d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
+		if not rows.is_empty():
+			var mode := "Арена" if key=="arena_recent" else "Классика"
+			table(ui,card(ui,parent,mode+" · недавние отрезки",PURPLE),["Дата","Карта","Оружие","K/D","HS%"],rows)
 
 static func build_aim_platform(ui,parent: Control,p: Dictionary) -> void:
 	if not Stats.accessible(p): return

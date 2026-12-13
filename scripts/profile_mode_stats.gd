@@ -24,6 +24,11 @@ static func _dm_total(rows: Array) -> Dictionary:
 
 static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 	var s: Dictionary = c.get("cybershoke",{})
+	# The arena is a separate comparison book, not an extra source of
+	# minutes or kills. The daily and lifetime ledgers already contain both.
+	var arena: Dictionary = s.get("arena_records",{}) if s.get("arena_records") is Dictionary else {}
+	var arena_recent := []
+	var arena_best := {}
 	var raw: Variant = s.get("comparison_samples",{}).get(id,[])
 	var windows: Array = []
 	var day := int(c.get("day",1))
@@ -32,6 +37,12 @@ static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 		for r in raw:
 			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.MAPS.size() and int(r[0])>=cutoff and int(r[0])<=day:
 				windows.append(r)
+	var arena_samples: Variant = arena.get("comparison_samples",{})
+	if arena_samples is Dictionary and arena_samples.get(id) is Array:
+		for r in arena_samples[id]:
+			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.MAPS.size() and int(r[0])>=cutoff and int(r[0])<=day:
+				arena_recent.append(r)
+		arena_recent.reverse()
 	var by_weapon := {}
 	for weapon in DM.WEAPONS:
 		var subset := windows.filter(func(r: Array) -> bool: return str(r[2])==weapon)
@@ -54,7 +65,12 @@ static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 	var recent := windows.duplicate()
 	recent.reverse()
 	if days==0:
-		return {"summary":personal if id=="you" else (cumulative if not cumulative.is_empty() else _dm_total(windows)),"personal":id=="you","cumulative":not cumulative.is_empty(),"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":0,"since":0}
+		var records: Variant = arena.get("records")
+		if records is Dictionary and records.get(id) is Dictionary:
+			var pb: Dictionary = records[id]
+			if pb.get("id")==id and int(pb.get("combat_version",0))==3 and int(pb.get("day",0))>0 and int(pb["day"])<=day:
+				arena_best = pb
+		return {"arena_recent":arena_recent,"arena_best":arena_best,"summary":personal if id=="you" else (cumulative if not cumulative.is_empty() else _dm_total(windows)),"personal":id=="you","cumulative":not cumulative.is_empty(),"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":0,"since":0}
 	var dated := Daily.report(s,id,day,days)
 	var since := int(dated["since"])
 	var summary := {"minutes":0,"k":0,"d":0,"hs":0,"windows":0}
@@ -80,12 +96,15 @@ static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 			var item: Dictionary = by_weapon.get(weapon,{"minutes":0,"k":0,"d":0,"hs":0})
 			for i in range(4): item[["minutes","k","d","hs"][i]] += int(values[i])
 			by_weapon[weapon] = item
+		var arena_pb: Variant = entry.get("arena_best")
+		if arena_pb is Dictionary and arena_pb.get("id")==id and int(arena_pb.get("combat_version",0))==3:
+			if arena_best.is_empty() or DM._better(arena_pb,arena_best): arena_best = arena_pb
 		var candidate: Dictionary = entry.get("best",{})
 		if not candidate.is_empty() and (best.is_empty() or int(candidate["k"])>int(best["k"])):
 			best = candidate
 	for item in by_weapon.values():
 		for key in ["minutes","k","d","hs"]: summary[key] += int(item[key])
-	return {"summary":summary,"personal":false,"cumulative":false,"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":days,"since":since}
+	return {"arena_recent":arena_recent,"arena_best":arena_best,"summary":summary,"personal":false,"cumulative":false,"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":days,"since":since}
 
 # Legacy recent results are displayed from the two existing logs. New ranked
 # duels have a per-identity bounded archive, written when their Elo is settled.

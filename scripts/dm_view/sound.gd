@@ -1,0 +1,120 @@
+extends Node3D
+# Original procedural foley for this display only. No imported audio, no
+# global RNG, no bus effects. Positional voices live in our private viewport.
+const RATE := 24000
+const SOUNDS := {"contact":[0.165,0.78],"fall":[0.237,0.59],"step":[0.107,0.49],"return":[0.26,0.39],"mark":[0.135,0.36]}
+const VOICES := 8
+var bank := {}
+var _voices: Array[AudioStreamPlayer3D] = []
+var _priorities: Array[float] = []
+var _camera: Camera3D
+var level := 0.55
+var _off := false
+var _paused := false
+var _step_count := 0
+var _allow := true
+
+func setup(lens: Camera3D) -> void:
+	_camera = lens
+	for kind in SOUNDS:
+		bank[kind] = _make(kind)
+	for i in VOICES:
+		var voice := AudioStreamPlayer3D.new()
+		voice.unit_size = 3.75
+		voice.max_distance = 21.0
+		voice.max_db = -6
+		voice.attenuation_filter_cutoff_hz = 9700
+		voice.max_polyphony = 1
+		add_child(voice)
+		_voices.append(voice)
+		_priorities.append(0.0)
+
+func _make(kind: String) -> AudioStreamWAV:
+	var length: float = SOUNDS[kind][0]
+	var samples := PackedByteArray()
+	samples.resize(2*roundi(RATE*length))
+	var noise := 93157
+	var bass := 0.0
+	var last := 0.0
+	for i in range(roundi(RATE*length)):
+		var t := float(i)/RATE
+		noise = (1103515245*noise + 12345) & 0x7fffffff
+		var white := noise/1073741824.0 - 1.0
+		bass = lerpf(bass,white,0.14)
+		var hiss := white-last
+		last = white
+		var value := 0.0
+		match kind:
+			"contact":
+				value = hiss*0.245*exp(-128*t) + bass*1.52*exp(-27*t) + sin(TAU*(186-615*t)*t)*0.38*exp(-43*t)
+				value += sin(TAU*647*t)*exp(-50*t)*0.125
+			"fall":
+				value = (0.62*sin(TAU*t*(93-128*t))+0.56*bass)*exp(-24*t)
+				value += bass*0.723*exp(-42*absf(t-0.09))
+			"step":
+				value = (0.39*sin(TAU*t*112)+0.91*bass+0.12*hiss)*exp(-42*t) + bass*0.38*exp(-58*absf(t-0.047))
+			"mark":
+				value = (sin(TAU*1419*t)+0.36*sin(TAU*2125*t))*0.627*exp(-31*t)
+			"return":
+				value = sin(TAU*t*(399+211*t))*exp(-14*t)*0.44
+				if t > 0.065: value += sin(TAU*(t-0.065)*611)*0.35*exp(-18*(t-0.065))
+		var envelope := smoothstep(0.0,0.001,t)*(1.0-smoothstep(length*0.85,length,t))
+		samples.encode_s16(i*2,roundi(clampf(value*envelope,-0.98,0.98)*32767.0))
+	var clip := AudioStreamWAV.new()
+	clip.format = AudioStreamWAV.FORMAT_16_BITS
+	clip.stereo = false
+	clip.mix_rate = RATE
+	clip.data = samples
+	return clip
+
+func volume(value: float) -> void:
+	var was := maxf(level,0.001)
+	level = clampf(value,0.0,1.0)
+	for voice in _voices:
+		if level <= 0.0: voice.stop()
+		elif voice.playing: voice.volume_db += linear_to_db(level/was)
+
+func freeze(paused: bool) -> void:
+	if _paused == paused: return
+	_paused = paused
+	for voice in _voices:
+		voice.stream_paused = paused
+
+func set_active(on: bool) -> void:
+	_off = not on
+	if _off:
+		for voice in _voices: voice.stop()
+
+func frame(_delta: float, accelerated: bool) -> void:
+	_step_count = 0
+	_allow = not accelerated
+
+func step(at: Vector3, local: bool, gain: float) -> void:
+	# Projection of a stride already heard by the player's character.
+	# Limiting the audio mixer cannot influence awareness or combat.
+	if not _allow or (_step_count>=3 and not local): return
+	_step_count += 1
+	cue("step",at,local,gain)
+
+func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0) -> void:
+	if level <= 0.0 or _paused or _off: return
+	if not _allow and (not local or kind not in ["fall","contact"]): return
+	var distance := _camera.position.distance_to(at)
+	if distance > 20.0: return
+	var priority := (40.0 if local else 20.0) - distance
+	if kind=="step": priority *= 0.206
+	var which := -1
+	for i in VOICES:
+		if not _voices[i].playing:
+			which = i
+			break
+		if priority > _priorities[i] and (which < 0 or _priorities[i] < _priorities[which]):
+			which = i
+	if which < 0: return
+	var voice := _voices[which]
+	voice.stop()
+	_priorities[which] = priority
+	voice.position = at
+	voice.stream = bank[kind]
+	voice.volume_db = linear_to_db(maxf(0.001,level*gain*float(SOUNDS[kind][1]))) - (2.0 if local else 5.0)
+	voice.play()

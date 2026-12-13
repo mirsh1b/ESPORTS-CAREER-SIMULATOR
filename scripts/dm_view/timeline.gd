@@ -1,0 +1,204 @@
+extends RefCounted
+
+# A moving prefix of already verified server results and their route frames.
+# A player, totals and the feed always change together at the recorded tick.
+# Delivery may contain multiple short slices split at a roster/sample boundary.
+const Ledger = preload("res://scripts/dm_view/ledger.gd")
+const Trail = preload("res://scripts/dm_view/trail.gd")
+const HISTORY := 5
+var people := {}
+var pose := {}
+var footsteps := []
+var feed := []
+var order := []
+var personal := {}
+var last_contact := {}
+var serial := 0
+var folded := 0
+var stamp := 0
+var gap := false
+var joined: Array = []
+var left: Array = []
+var revision := 0
+var phase := 1.0
+var _slices := []
+var _tail := []
+var _end_pose := {}
+var _ticks := 0
+var _cursor := 0
+var _event_index := 0
+var _completed := 0
+var _played := 0
+
+func open(roster: Array, current: Dictionary) -> void:
+	_roster(roster)
+	pose = current
+	joined.clear()
+	left.clear()
+
+func _roster(roster: Array) -> void:
+	var fresh := {}
+	for row in roster:
+		var id: String = row.id
+		fresh[id] = row.duplicate()
+		if not people.has(id) or row.joined != people[id].joined:
+			joined.append(str(row.name))
+			last_contact.erase(id)
+	for id in people:
+		if not fresh.has(id) or fresh[id].joined != people[id].joined:
+			left.append(str(people[id].name))
+			last_contact.erase(id)
+	people = fresh
+	_rank()
+	revision += 1
+
+func _rank() -> void:
+	order = people.keys()
+	order.sort_custom(func(a:String,b:String) -> bool:
+		var x: Dictionary = people[a]
+		var y: Dictionary = people[b]
+		if x.k != y.k: return x.k > y.k
+		if x.d != y.d: return x.d < y.d
+		return a < b)
+
+func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
+	var receipts: Array = delivery.slices
+	if receipts.is_empty() and not delivery.gap:
+		# A sort or loadout refresh is not a new clock step.
+		if phase < 1.0:
+			_tail = roster
+			_end_pose = current
+		else:
+			_roster(roster)
+			pose = current
+		return
+	if phase < 1.0: advance(1.0,false)
+	folded += int(delivery.skipped)
+	gap = bool(delivery.gap)
+	if gap:
+		last_contact.clear()
+		feed.clear()
+		personal.clear()
+	if receipts.is_empty():
+		_roster(roster)
+		pose = current
+		return
+	_ticks = 0
+	for s: Ledger.Receipt in receipts:
+		_ticks += s.path.frames.size()-1
+	_cursor = 0
+	_played = 0
+	_completed = 0
+	_event_index = 0
+	phase = 0.0
+	_tail = roster
+	_end_pose = current
+	_slices = receipts
+	_roster(_slices.front().roster)
+	serial = maxi(serial,int(_slices.front().first)-1)
+	_sample(_slices.front(),0.0)
+
+func _event(s: Ledger.Receipt, i: int) -> Dictionary:
+	var code := s.codes[i]
+	var a: Dictionary = s.roster[code >> 6]
+	var b: Dictionary = s.roster[(code >> 1) & 31]
+	# DM records a headshot flag, not limb HP. Non-HS animation selection
+	# exists only here; the variant never enters an event ledger or stats.
+	var zone := "HEAD" if (code&1) else ("LEGS" if posmod(s.first+i+str(b.id).hash(),4)==0 else "BODY")
+	return {"id":s.first+i,"zone":zone,"a":a.id,"b":b.id,"by":a.name,"victim":b.name,"head":bool(code & 1),
+		"weapon":a.weapon,"stamp":s.stamp,"a_join":a.joined,"b_join":b.joined}
+
+# A confirmed event permits a short preparatory pose, not a second result.
+# No target or winner is exposed in the HUD before the event; the visible
+# gesture must fit after the actual sight/hearing cue and inside this slice.
+func preparing() -> Array:
+	var result := []
+	if _cursor>=_slices.size() or phase>=1: return result
+	var s: Ledger.Receipt = _slices[_cursor]
+	var offset := phase*_ticks-_completed
+	for i in range(_event_index,s.codes.size()):
+		var until := (s.path.at[i]-offset)/Trail.HZ
+		if until>0.817: break
+		if until>0:
+			var event := _event(s,i)
+			event.until = until
+			result.append(event)
+	return result
+
+func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
+	var event := _event(s,i)
+	var a: String = event.a
+	var b: String = event.b
+	people[a].k += 1
+	people[a].hs += int(event.head)
+	people[b].d += 1
+	serial = event.id
+	last_contact[a] = serial
+	last_contact[b] = serial
+	if a == "you" or b == "you": personal = event
+	feed.push_front(event)
+	if feed.size() > HISTORY: feed.pop_back()
+	return event
+
+func _sample(s: Ledger.Receipt, position: float) -> void:
+	var frames := s.path.frames
+	var tick := clampi(floori(position),0,frames.size()-1)
+	var before: Trail.Frame = frames[tick]
+	var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
+	var offset := position-tick
+	pose.clear()
+	for i in s.roster.size():
+		var a := before.pose[i]
+		var b := after.pose[i]
+		var flags := before.states[i]
+		var point := a
+		# A new life starts at its own spawn frame. Never blend across a
+		# respawn, a wall or a roster swap.
+		if flags>>Trail.GENERATION == after.states[i]>>Trail.GENERATION:
+			point = a.lerp(b,offset)
+			point.y = lerp_angle(a.y,b.y,offset)
+		pose[s.roster[i].id] = Vector4(point.x,point.y,point.z,flags)
+
+func advance(step: float, animate: bool = true) -> Array:
+	footsteps.clear()
+	var candidates := []
+	if phase >= 1.0 or step <= 0.0: return candidates
+	phase = minf(1.0,phase+step)
+	if phase>0.999999: phase = 1.0
+	var progress := minf(_ticks,phase*_ticks+0.00001)
+	while _cursor<_slices.size():
+		var s: Ledger.Receipt = _slices[_cursor]
+		var count := s.path.frames.size()-1
+		var reached := minf(progress-_completed,count)
+		var tick := floori(reached)
+		if animate:
+			for i in range(_played+1,tick+1):
+				footsteps.append_array(s.path.frames[i].audio)
+		_played = tick
+		while _event_index<s.codes.size() and s.path.at[_event_index]<=tick:
+			candidates.append(_apply(s,_event_index))
+			_event_index += 1
+		_sample(s,reached)
+		if tick<count: break
+		_completed += count
+		stamp = s.stamp
+		_cursor += 1
+		_event_index = 0
+		_played = 0
+		if _cursor<_slices.size():
+			_roster(_slices[_cursor].roster)
+	if phase >= 1.0:
+		# Departures take effect only after their final recorded actions.
+		_roster(_tail)
+		_tail = []
+		pose = _end_pose
+		_end_pose = {}
+		_slices.clear()
+	elif not candidates.is_empty():
+		_rank()
+	var shown := []
+	for event in candidates:
+		if animate and last_contact.get(event.a,-1)==event.id and last_contact.get(event.b,-1)==event.id and event.id > serial-HISTORY:
+			shown.append(event)
+	folded += candidates.size()-shown.size()
+	return shown

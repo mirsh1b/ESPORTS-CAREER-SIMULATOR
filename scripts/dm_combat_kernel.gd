@@ -219,7 +219,7 @@ static func observe_cuda_wave(contexts: Array) -> void:
 static func ranking_expectation(weapon: String,enemy_weapon: String,enemy_power: float,population: int,weapon_power: Dictionary) -> float:
 	return weapon_hit_chance(RANK_REFERENCE_POWER+float(weapon_power.get(weapon,0.0)),enemy_power,population,weapon,enemy_weapon)
 
-static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], weights: Array[float], total_weight: float, events: int, rng: RandomNumberGenerator, counts: Dictionary, connected: bool, encounters: Dictionary, slice_pairs: Dictionary, ranking: Variant = null, weapon_power: Dictionary = {}, wave_context: Dictionary={}) -> void:
+static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], weights: Array[float], total_weight: float, events: int, rng: RandomNumberGenerator, counts: Dictionary, connected: bool, encounters: Dictionary, slice_pairs: Dictionary, ranking: Variant = null, weapon_power: Dictionary = {}, wave_context: Dictionary={}, journey: Variant=null) -> void:
 	var n := rows.size()
 	if n<2 or events<=0: return
 	if native_dm_enabled and not connected and _try_native(rows,fluctuating,prefix,weights,total_weight,events,rng,counts,ranking,weapon_power,wave_context): return
@@ -263,13 +263,22 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	var rank_enabled := ranking is Dictionary and n>=6
 	var contact_counts := PackedInt32Array()
 	if rank_enabled: contact_counts.resize(n*n)
+	var paced: bool = connected and journey != null and journey.pairs.size() == events
 	for i in range(events):
-		var a := clampi(prefix.bsearch(rng.randf()*total_weight,false),0,n-1)
-		var value := rng.randf()*remaining[a]
-		var left := left_edges[a]
-		if value>=left: value+=weights[a]
-		var b := clampi(prefix.bsearch(value,false),0,n-1)
-		if b==a: b=(a+1)%n
+		var a: int
+		var b: int
+		if paced:
+			# One server with a human present. Only how and when people
+			# encounter one another changes. Use the same combat math.
+			a = journey.pairs[i] >> 5
+			b = journey.pairs[i] & 31
+		else:
+			a = clampi(prefix.bsearch(rng.randf()*total_weight,false),0,n-1)
+			var value := rng.randf()*remaining[a]
+			var left := left_edges[a]
+			if value>=left: value+=weights[a]
+			b = clampi(prefix.bsearch(value,false),0,n-1)
+			if b==a: b=(a+1)%n
 		var pair := a*n+b
 		if rank_enabled: contact_counts[pair]+=1
 		var chance := chances[pair]
@@ -287,7 +296,11 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 			var streak := int(row.get("death_streak",0))+1
 			row["death_streak"]=streak
 			row["worst_streak"]=maxi(int(row.get("worst_streak",0)),streak)
-		hs_counts[winner]+=int(rng.randf()<headshots[winner])
+		var headshot := int(rng.randf()<headshots[winner])
+		hs_counts[winner]+=headshot
+		# Store the original three outcomes for the route and its optional view
+		# in loop order without drawing a second sample or mutating rows.
+		if paced: journey.codes[i] = (winner << 6) | (loser << 1) | headshot
 		if connected and (humans[winner] or humans[loser]):
 			var contact := str(ids[loser] if humans[winner] else ids[winner])
 			var encounter: Dictionary = encounters.get(contact,{"wins":0,"losses":0})

@@ -20,6 +20,8 @@ const Schema = preload("res://scripts/save_schema.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const NPC_DM_LIMIT := 90
 const MAPS := ["MIRAGE", "INFERNO", "ANCIENT"]
+const DMRoute = preload("res://scripts/dm_view/cadence.gd")
+const DMReceipt = preload("res://scripts/dm_view/ledger.gd")
 const CombatKernel = preload("res://scripts/dm_combat_kernel.gd")
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const CAPACITY := 20
@@ -125,6 +127,7 @@ static func recover(c: Dictionary) -> void:
 					active[key] = {}
 			finish(c)
 		else:
+			DMRoute.stop(active)
 			s["session"] = {}
 	var now := stamp(c)
 	CareerDM.sync_awards(c,s,floori(float(now)/1440.0)+1)
@@ -178,7 +181,12 @@ static func recover(c: Dictionary) -> void:
 			clean["sample_hs"] = mini(clean["sample_hs"],clean["sample_k"])
 			clean["sample_density"] = clampi(int(old.get("sample_density",0)),0,int(clean["sample_minutes"])*CAPACITY)
 			clean["sample_opposition"] = clampf(float(old.get("sample_opposition",0.0)),0.0,float(clean["sample_minutes"])*100.0)
-			if int(clean["sample_minutes"])>=WINDOW or int(s["bucket"])!=valid_bucket:
+			# Reload ends a live arena. Never finish its partial sample in
+			# background combat, even if the session itself was incomplete.
+			if bool(old.get("sample_arena",false)):
+				clean.erase("record_pressure_until")
+				_reset_sample(clean)
+			elif int(clean["sample_minutes"])>=WINDOW or int(s["bucket"])!=valid_bucket:
 				_reset_sample(clean)
 			rows.append(clean)
 			used[id] = true
@@ -192,6 +200,8 @@ static func recover(c: Dictionary) -> void:
 	s["queue_server"] = -1
 	_reindex(s)
 	_prune_records(s,int(c.get("day",1)))
+	if s.get("arena_records") is Dictionary:
+		_prune_records(record_book(s,true),int(c.get("day",1)))
 
 static func tier(c: Dictionary) -> String:
 	var s := state(c)
@@ -770,12 +780,18 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	var active: Dictionary = s["session"]
 	if int(s["bucket"])==bucket:
 		# Party membership or another activity may change without advancing time.
+		var server_id := int(active.get("server",-1))
+		var changed := false
 		for server in s["servers"]:
 			var rows: Array = server["rows"]
 			for i in range(rows.size()-1,-1,-1):
 				if forbidden.has(str(rows[i]["id"])) and rows[i]["id"]!="you":
 					_rest_after_dm(World.profile(c,str(rows[i]["id"])),bucket,at,int(rows[i].get("joined_at",Activity.LifeTime.NONE)))
 					rows.remove_at(i)
+					if server_id>=0 and server_id<s["servers"].size() and is_same(server,s["servers"][server_id]):
+						changed = true
+		if changed:
+			DMRoute.roster(active,s["servers"][server_id]["rows"])
 		_reindex(s)
 		_notify_pro(c,s,at)
 		return
@@ -809,6 +825,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	for index in range(MAPS.size()):
 		var server: Dictionary = s["servers"][index]
 		var player_here := not active.is_empty() and int(active.get("server",-1))==index
+		var scopes: Dictionary = record_book(s,player_here)["record_scopes"]
 		var cap := CAPACITY-int(player_here)
 		var target := cap
 		var rows: Array = []
@@ -844,7 +861,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				# Record hunters may stay for one extra interval only if their
 				# measured pace is close to a real personal record.
 				var probe := {"id":id,"map":MAPS[index],"weapon":old["weapon"],"elo":old["elo"]}
-				var best: Dictionary = s["record_scopes"].get(_record_key(probe),{})
+				var best: Dictionary = scopes.get(_record_key(probe),{})
 				if (Habits.wants_record(old,best) or int(old.get("record_pressure_until",0))>=at) and not bool(old.get("record_extension",false)) and NPC_DM_LIMIT-npc_minutes(p,day)>=WINDOW and Activity.available_fatigue(p,day,minute)<55.0 and dm_available(c,p,day,minute+WINDOW-1,busy_index):
 					old["departure_bucket"]=bucket+1
 					old["record_extension"]=true
@@ -910,6 +927,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 					break
 			rows.append(own)
 		server["rows"] = rows
+		if player_here: DMRoute.roster(active,rows)
 		server["last"] = at
 	s["bucket"] = bucket
 	s["roster_until"] = (bucket+1)*WINDOW
@@ -1038,6 +1056,9 @@ static func join(c: Dictionary, index: int, weapon: String, style: String) -> bo
 	var own := row(World.player_profile(c),weapon,style)
 	own["joined_at"]=now
 	server["rows"].append(own)
+	for participant in server["rows"]:
+		_set_record_pace(participant,true)
+	DMRoute.start(s["session"],server["rows"],now)
 	cancel_queue(c)
 	return true
 
@@ -1057,6 +1078,24 @@ static func change_loadout(c: Dictionary, weapon: String, style: String) -> bool
 				p[key] = fresh[key]
 			_reset_sample(p)
 	return true
+
+# The original book and its v1 archive keep their exact layout. The active
+# arena has a separate, bounded set of PBs, samples. DM LEGEND remains a classic-only distinction.
+# Reading an empty arena in a menu never creates a book in the save.
+static func record_book(s: Dictionary,arena: bool,create: bool = false) -> Dictionary:
+	if not arena: return s
+	var book: Dictionary = s["arena_records"] if s.get("arena_records") is Dictionary else {}
+	for key in ["records","record_scopes","record_days","comparison_samples","legends"]:
+		if not book.get(key) is Dictionary: book[key] = {}
+	if create: s["arena_records"] = book
+	return book
+
+static func _set_record_pace(p: Dictionary,arena: bool) -> void:
+	if bool(p.get("sample_arena",false))==arena: return
+	_reset_sample(p)
+	p.erase("record_pressure_until")
+	if arena: p["sample_arena"] = true
+	else: p.erase("sample_arena")
 
 # Store best windows by historical map, weapon and FACEIT level. A single
 # overall PB cannot answer filtered queries. Daily buckets retain 30 days.
@@ -1133,11 +1172,18 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if kills<0 or deaths<0 or heads<0 or heads>kills: return
 	var key := str(p["id"])
 	var day := floori(float(maxi(0,end-1))/1440.0)+1
+	var arena := bool(p.get("sample_arena",false))
+	var platform := s
+	s = record_book(platform,arena,true)
 	_prune_records(s,day)
-	var r := {"id":key,"name":p["name"],"elo":p["elo"],"weapon":p["weapon"],"map":MAPS[index],"k":int(p["sample_k"]),"d":int(p["sample_d"]),"hs":int(p["sample_hs"]),"day":day,"combat_version":2}
+	var r := {"id":key,"name":p["name"],"elo":p["elo"],"weapon":p["weapon"],"map":MAPS[index],"k":kills,"d":deaths,"hs":heads,"day":day,"combat_version":3 if arena else 2}
 	_observe_window(s,p,index,day)
-	DailyProfile.dm_best(s,key,day,r)
-	if s["legends"].has(key):
+	if arena:
+		# Daily minutes and K/D/HS already went through DailyProfile.dm once.
+		_store_best(DailyProfile.bucket(platform,key,day),"arena_best",r.duplicate())
+	else:
+		DailyProfile.dm_best(s,key,day,r)
+	if not arena and s["legends"].has(key):
 		r["legend"] = true
 	_store_best(s["records"],key,r)
 	var scope := _record_key(r)
@@ -1162,11 +1208,11 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 
 # Compare actual completed 15-minute records, never synthetic NPC statistics.
 # A common map, weapon and FACEIT level are required; these are personal bests.
-static func compare_records(c: Dictionary,npc_id: String,map_name: String,weapon: String,level: int) -> Dictionary:
+static func compare_records(c: Dictionary,npc_id: String,map_name: String,weapon: String,level: int,arena: bool = false) -> Dictionary:
 	if npc_id.is_empty() or npc_id=="you" or npc_id.begins_with("npc_alt_") or map_name not in MAPS or weapon not in WEAPONS or level<1 or level>10:
 		return {}
 	# Comparison needs only two personal bests, never the global sorted table.
-	var best := _best_records(c,map_name,weapon,30,level,{"you":true,npc_id:true})
+	var best := _best_records(c,map_name,weapon,30,level,{"you":true,npc_id:true},arena)
 	var own: Dictionary = best.get("you",{})
 	var rival: Dictionary = best.get(npc_id,{})
 	if own.is_empty() or rival.is_empty():
@@ -1178,8 +1224,8 @@ static func _comparison_metrics(record: Dictionary) -> Dictionary:
 	var deaths := int(record.get("d",0))
 	return {"k":kills,"d":deaths,"kd":float(kills)/maxf(1.0,float(deaths)),"hs_percent":100.0*float(record.get("hs",0))/maxf(1.0,float(kills)),"kpm":float(kills)/float(WINDOW),"day":int(record.get("day",0))}
 
-static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String,days: int,level: int,wanted: Dictionary = {}) -> Dictionary:
-	var s := state(c)
+static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String,days: int,level: int,wanted: Dictionary = {},arena: bool = false) -> Dictionary:
+	var s := record_book(state(c),arena)
 	var today := int(c.get("day",1))
 	_prune_records(s,today)
 	var buckets: Array = []
@@ -1207,8 +1253,8 @@ static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String
 			_store_best(best,id,r)
 	return best
 
-static func records(c: Dictionary,map_filter: String = "",weapon_filter: String = "",days: int = 0,level: int = 0) -> Array:
-	var rows := _best_records(c,map_filter,weapon_filter,days,level).values()
+static func records(c: Dictionary,map_filter: String = "",weapon_filter: String = "",days: int = 0,level: int = 0,arena: bool = false) -> Array:
+	var rows := _best_records(c,map_filter,weapon_filter,days,level,{},arena).values()
 	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return _better(a,b) if int(a.get("k",0))!=int(b.get("k",0)) or int(a.get("d",0))!=int(b.get("d",0)) else str(a.get("id",""))<str(b.get("id","")))
 	return rows
 
@@ -1290,6 +1336,7 @@ static func _simulate(c: Dictionary,index: int,minutes: int,end: int,s: Dictiona
 		var rows: Array = s["servers"][index]["rows"]
 		var active: Dictionary = s["session"]
 		if not active.is_empty() and int(active.get("server",-1))==index:
+			step = mini(step,STEP)
 			step = mini(step,RHYTHM_WINDOW-posmod(int(active.get("timeline_minutes",0)),RHYTHM_WINDOW))
 		if rows.size()>=6:
 			for participant in rows:
@@ -1304,6 +1351,11 @@ static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Di
 	var rows: Array = s["servers"][index]["rows"]
 	var n := rows.size()
 	if n<2:
+		var active: Dictionary = s["session"]
+		if not active.is_empty() and int(active.get("server",-1))==index and n==1 and rows[0].id=="you":
+			var stroll := DMRoute.prepare(active,rows,[],minutes,end)
+			var solo := DMReceipt.reserve(active,rows,end,minutes,stroll)
+			if solo: DMReceipt.publish(active,solo,rows)
 		for p in rows:
 			_reset_sample(p)
 			var profile := _row_profile(c,p)
@@ -1360,21 +1412,54 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 		total_weight += weight
 		prefix.append(total_weight)
 	var density := clampf(float(n-1)/13.0,0.16,1.0)
-	# Preserve the old expected event rate (3.5 kills per contact group),
+	# Background only: preserve the old expected rate (3.5 per group),
 	# but draw a fresh pairing for each death rather than 2–5 consecutive
 	# kills from one selected opponent. Fractional events are unbiased.
 	# Relative contact weights alone do not slow a server where everyone
 	# uses AWP. Reduce the absolute encounter budget proportionally too.
 	var expected := float(n*minutes)*density*3.5*lerpf(1.0,AWP_CONTACT_TEMPO,float(awp_count)/float(n))
-	var events := floori(expected)+int(rng.randf()<fposmod(expected,1.0))
+	var journey = DMRoute.prepare(active,rows,weights,minutes,end,profiles) if connected and not detached else null
+	var events: int = journey.pairs.size() if journey else floori(expected)+int(rng.randf()<fposmod(expected,1.0))
 	var ranking := {}
 	var packet := {"rows":rows.duplicate(true) if detached else rows,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight,"events":events,"rng":rng,"counts":counts,"connected":connected,"encounters":encounters,"slice_pairs":slice_pairs,"ranking":ranking}
+	if journey:
+		packet["journey"] = journey
+		var ticket := DMReceipt.reserve(active,rows,end,minutes,journey)
+		if ticket != null:
+			DMReceipt.gestures(ticket,profiles)
+			packet["receipt"] = ticket
 	return {"packet":packet,"profiles":profiles,"base_power":total_base_power}
 
 static func _roll_slice_packet(packet: Dictionary,wave_context: Dictionary={}) -> void:
 	var prefix: Array[float]=packet["prefix"]
 	var weights: Array[float]=packet["weights"]
-	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet["rng"],packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context)
+	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet["rng"],packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context,packet.get("journey"))
+
+# One fixed roster per settled slice. ELITE counts time in paid training,
+# not personal kills: a participant can move for a whole slice without
+# meeting anyone. Clip to the arrival of the host, third distinct player
+# and each member. Never count empty seats, aliases or queue entries.
+static func _arena_credit_starts(rows: Array,profiles: Dictionary,start: int,until: int) -> Dictionary:
+	if until<=start or rows.size()<3 or not profiles.has("you"): return {}
+	var starts := {}
+	var arrivals: Array[int] = []
+	for row in rows:
+		var id := str(row.get("id",""))
+		if id.is_empty() or starts.has(id) or not profiles.has(id): continue
+		var person: Dictionary = profiles[id]
+		if id!="you":
+			if str(person.get("id",""))!=id or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)): continue
+			if bool(person.get("retired",false)) or person.has("retired_day"): continue
+		var joined := maxi(start,int(row.get("joined_at",start)))
+		if joined>=until: continue
+		starts[id] = joined
+		arrivals.append(joined)
+	if arrivals.size()<3 or not starts.has("you"): return {}
+	arrivals.sort()
+	var ready := maxi(arrivals[2],int(starts["you"]))
+	for id in starts:
+		starts[id] = maxi(ready,int(starts[id]))
+	return starts
 
 # Publication retains server and participant order, including all ranking,
 # equipment, practice, condition, market drops and historical records.
@@ -1397,8 +1482,17 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 	var slice_pairs: Dictionary=packet["slice_pairs"]
 	var combat_day := floori(float(maxi(0,end-1))/1440.0)+1
 	var counter_keys := ["k","d","hs"]
+	var arena := connected and not detached and packet.has("journey")
+	var credit_starts := {}
+	var credit_until := end
 	if connected:
 		DuelStats.observe_slice(active,rows,slice_pairs,combat_day)
+	if arena:
+		# Snapshot before _track_rhythm advances the human's timeline. All
+		# members see the same interval regardless of their row order.
+		var charged := clampi(int(active.get("minutes",0))-int(active.get("timeline_minutes",0)),0,minutes)
+		credit_until = end-minutes+charged
+		credit_starts = _arena_credit_starts(rows,profiles,end-minutes,credit_until)
 	for p in rows:
 		var count: Array = counts[p["id"]]
 		var opposing := (total_base_power-float(p["power"]))/float(n-1)
@@ -1410,6 +1504,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		for i in range(3):
 			var key: String = counter_keys[i]
 			p[key] = int(p[key])+int(count[i])
+		if connected or bool(p.get("sample_arena",false)): _set_record_pace(p,arena) # Includes new arrivals after a roster change.
 		if n>=6 and int(p["sample_minutes"])+minutes<=WINDOW:
 			p["sample_minutes"] = int(p["sample_minutes"])+minutes
 			p["sample_density"] = int(p.get("sample_density",0))+n*minutes
@@ -1437,19 +1532,22 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 			active["hs"] = p["hs"]
 			if p.get("rhythm") is Dictionary:
 				_track_rhythm(active,p["rhythm"],count,minutes,n-1)
-			# Credit only completed, paid-for training with actual opponents.
-			if n>=3 and int(count[0])+int(count[1])>0 and int(active.get("timeline_minutes",0))<=int(active.get("minutes",0)):
-				Drops.credit(c,s,end-minutes,end,str(MAPS[index]))
+			if credit_starts.has("you"):
+				Drops.credit(c,s,int(credit_starts["you"]),credit_until,str(MAPS[index]))
 		elif profiles.has(p["id"]):
 			var profile: Dictionary = profiles[p["id"]]
 			_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1)
 			# Same requirement as train_step: two or more opponents for effective warm-up.
 			Form.record_dm_warmup_at(profile,end,minutes,minutes if n>=3 else 0)
-			if n>=3 and int(count[0])+int(count[1])>0:
+			if not connected and n>=3 and int(count[0])+int(count[1])>0:
 				Drops.credit_npc(c,profile,end-minutes,end)
+			elif arena and credit_starts.has(p["id"]):
+				Drops.credit_npc(c,profile,int(credit_starts[p["id"]]),credit_until)
 			_refresh_power(profile,p)
 	if connected:
 		active["encounters"] = encounters
+		if packet.has("journey"): DMRoute.settle(active,packet["journey"])
+		if packet.has("receipt"): DMReceipt.publish(active,packet["receipt"],rows)
 
 # Exact cumulative combat totals, independent of the bounded comparison
 # windows. Track each simulated slice exactly once, never on a UI refresh.
@@ -1661,12 +1759,15 @@ static func finish(c: Dictionary) -> Dictionary:
 	var active: Dictionary = s["session"]
 	if active.is_empty():
 		return {}
+	DMRoute.stop(active)
 	var index := int(active.get("server",-1))
 	if index>=0 and index<MAPS.size():
 		var rows: Array = s["servers"][index]["rows"]
 		for i in range(rows.size()-1,-1,-1):
 			if not rows[i] is Dictionary or str(rows[i].get("id",""))=="you":
 				rows.remove_at(i)
+			else:
+				_set_record_pace(rows[i],false)
 	if int(active.get("minutes",0))>0:
 		active["map"] = str(MAPS[index]) if index>=0 and index<MAPS.size() else ""
 		Progress.record_session(s,active,int(c.get("day",1)))
@@ -1749,7 +1850,7 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 	while history.size()>limit:
 		history.pop_front()
 	samples[id] = history
-	if bool(p.get("specialist",false)) and not bool(p.get("pro",false)) and history.size()>=5:
+	if not bool(p.get("sample_arena",false)) and bool(p.get("specialist",false)) and not bool(p.get("pro",false)) and history.size()>=5:
 		var kills := 0
 		var deaths := 0
 		for r in history:
@@ -1788,8 +1889,8 @@ static func _window_totals(rows: Array) -> Dictionary:
 		hs += int(r[7])
 	return {"windows":rows.size(),"k":k,"d":d,"hs":hs,"kd":float(k)/maxf(1.0,float(d)),"kpm":float(k)/maxf(1.0,float(rows.size()*WINDOW)),"hs_pct":100.0*float(hs)/maxf(1.0,float(k))}
 
-static func comparison(c: Dictionary,id: String) -> Dictionary:
-	var samples: Dictionary = state(c)["comparison_samples"]
+static func comparison(c: Dictionary,id: String,arena: bool = false) -> Dictionary:
+	var samples: Dictionary = record_book(state(c),arena)["comparison_samples"]
 	var own: Array = samples.get("you",[])
 	var other: Array = samples.get(id,[])
 	var day := int(c.get("day",1))

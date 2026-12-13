@@ -10,6 +10,7 @@ const World = preload("res://scripts/faceit_world.gd")
 const UISizes = preload("res://scripts/interface_ui.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const DM = preload("res://scripts/cybershoke.gd")
+const DMArena = preload("res://scripts/dm_view/arena.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
@@ -617,6 +618,12 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		var value := server_strong("—",28,GREEN if key=="K/D" else WHITE)
 		value.name="DMLiveValue"+key.replace("/","").replace("%","")
 		cell.add_child(value)
+	if not connected:
+		var last_event := DMArena.take_summary(ui,s["last_session"])
+		if not last_event.is_empty():
+			var final_contact := label(last_event,15,ICE,true)
+			final_contact.name = "DMLastObservedContact"
+			session_box.add_child(final_contact)
 	var rhythm_line := row(control,6)
 	rhythm_line.name="DMRhythmLine"
 	server_icon(rhythm_line,"FACEIT",Color("#ff8b9b"),16)
@@ -671,6 +678,29 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		server_button_skin(pro,false)
 	# Optional drill details belong below the full roster, never above it.
 	_program_card(ui,root,s)
+	if connected and DisplayServer.get_name()!="headless" and not ui.get_viewport().disable_3d:
+		var normal := root.get_children().slice(server_row.get_index())
+		var arena := DMArena.new()
+		arena.name = "DMObservation"
+		root.add_child(arena)
+		root.move_child(arena,server_row.get_index())
+		var index := int(active["server"])
+		arena.qualify = _arena_badges.bind(ui.career)
+		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui))
+
+# Presentation snapshots only. Missing accounts have no badge, not a
+# placeholder rank. A human's actual contract is not in player_profile().
+static func _arena_badges(display: Array, career: Dictionary) -> void:
+	for row in display:
+		var profile: Dictionary = DM._row_profile(career,row)
+		if row.id=="you":
+			row.pro = DM.career_status(career,{"id":"you"},0).ends_with(" PRO")
+			# Never call a migration/ensure routine from a presentation path.
+			var accounts: Variant = career.get("faceit_accounts")
+			if not accounts is Dictionary or not accounts.get("own") is Dictionary or not accounts.own.has(str(accounts.get("active",""))):
+				row.elo = -1
+		if not profile.has("elo") or bool(profile.get("faceit_no_account",false)):
+			row.elo = -1
 
 static func _table(parent: Control,headers: Array,key: String,height: int) -> Tree:
 	var tree := Tree.new()
@@ -710,6 +740,8 @@ static func _record_picker(parent: Control,values: Array,key: String,selected: i
 	parent.add_child(picker)
 	return picker
 
+const DM_PACE_HINT := "Арена: сервер с твоим участием, в том числе в режиме таблицы. Классика: прежние сессии и фоновые серверы. Форматы не смешиваются."
+
 static func _build_records(ui,root: Control) -> void:
 	# The outer ScrollContainer supplies the viewport height. Let only the
 	# records card and its native Tree consume the remaining space.
@@ -718,7 +750,7 @@ static func _build_records(ui,root: Control) -> void:
 	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	box.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var heading := row(box,10)
-	Studio.title(heading,"Рекорды DM","Лучшие 15 минут каждого игрока при 6+ участниках. Выше тот, у кого больше убийств, а при равенстве меньше смертей.")
+	Studio.title(heading,"Рекорды DM","Лучшие 15 минут при 6+ игроках. Арена и классика считаются отдельно. При равных убийствах выше тот, кто реже погибал.")
 	var summary := server_strong("",17,GREEN)
 	summary.name="DMRecordsSummary"
 	summary.custom_minimum_size=Vector2(396,24)
@@ -727,10 +759,13 @@ static func _build_records(ui,root: Control) -> void:
 	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	heading.add_child(summary)
 	var filters := row(box,5)
-	var saved: Array = ui.get_meta("dm_record_filters",[0,0,0,0])
+	var saved: Array = ui.get_meta("dm_record_filters",[0,0,0,0,0])
+	var archived := int(saved[2])==4 # Old period selector stored the v1 archive at 4.
+	var pace := _record_picker(filters,["Арена","Классика","Архив до ребаланса"],"DMRecordFormat",int(saved[4]) if saved.size()>4 else (2 if archived else 0))
+	pace.tooltip_text=DM_PACE_HINT
 	var map_picker := _record_picker(filters,["Все карты"]+Array(DM.MAPS),"DMRecordMap",int(saved[0]))
 	var weapon_picker := _record_picker(filters,["Всё оружие"]+Array(DM.WEAPONS),"DMRecordWeapon",int(saved[1]))
-	var period_picker := _record_picker(filters,["Новые правила · всё время","Сегодня","7 дней","30 дней","Архив до ребаланса"],"DMRecordPeriod",int(saved[2]))
+	var period_picker := _record_picker(filters,["Всё время","Сегодня","7 дней","30 дней"],"DMRecordPeriod",0 if archived else int(saved[2]))
 	var levels := ["Все уровни"]
 	for i in range(1,11):
 		levels.append("Уровень %d"%i)
@@ -752,7 +787,7 @@ static func _build_records(ui,root: Control) -> void:
 	tree.set_column_custom_minimum_width(1,108)
 	tree.set_column_expand_ratio(1,1)
 	# Keep the records viewport stable even if the current filter has no rows.
-	var empty_result := Studio.banner(tree,"DMRecordsEmpty",null,"DM    /    15 МИНУТ","Рекордов по этим условиям нет","Для зачёта нужен полный отрезок на сервере с шестью или более игроками. Попробуй другую карту или период.")
+	var empty_result := Studio.banner(tree,"DMRecordsEmpty",null,"DM    /    15 МИНУТ","Рекордов по этим условиям нет","Нужно 15 минут подряд при 6+ игроках. Прежние результаты доступны в «Классике» и архиве.")
 	empty_result.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	empty_result.visible=false
 	var help := label("Ник открывает профиль. Нажми на результат для сравнения с личным рекордом за 30 дней.",14,MUTED,true)
@@ -764,13 +799,16 @@ static func _build_records(ui,root: Control) -> void:
 	comparison.hide()
 	box.add_child(comparison)
 	var update := func(_index: int):
-		var indices := [map_picker.selected,weapon_picker.selected,period_picker.selected,level_picker.selected]
+		period_picker.disabled=pace.selected==2
+		if period_picker.disabled: period_picker.select(0)
+		period_picker.tooltip_text="Архив хранит только лучшие результаты за всё время." if period_picker.disabled else ""
+		var indices := [map_picker.selected,weapon_picker.selected,period_picker.selected,level_picker.selected,pace.selected]
 		ui.set_meta("dm_record_filters",indices)
 		_render_records(ui,tree,summary,indices)
-	for picker in [map_picker,weapon_picker,period_picker,level_picker]:
+	for picker in [map_picker,weapon_picker,period_picker,level_picker,pace]:
 		picker.item_selected.connect(update)
 	var clear := func():
-		for picker in [map_picker,weapon_picker,period_picker,level_picker]:
+		for picker in [map_picker,weapon_picker,period_picker,level_picker,pace]:
 			picker.select(0)
 		update.call(0)
 	var clear_button := studio_button(filters,"Сбросить",clear,"DMRecordClear")
@@ -778,7 +816,7 @@ static func _build_records(ui,root: Control) -> void:
 	clear_button.size_flags_horizontal=Control.SIZE_FILL
 	Studio.banner_action(empty_result,"DMRecordReset","Сбросить фильтры",clear)
 	Studio.banner_action(empty_result,"DMRecordServers","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
-	_render_records(ui,tree,summary,[map_picker.selected,weapon_picker.selected,period_picker.selected,level_picker.selected])
+	update.call(0)
 
 # The top player and your best window use exactly the same filtered rows as
 # the table. Your own line can be outside the first 100 and stays visible.
@@ -830,19 +868,20 @@ static func refresh_records(ui) -> bool:
 	var tree := ui.page_container.find_child("DMRecords",true,false) as Tree
 	var summary := ui.page_container.find_child("DMRecordsSummary",true,false) as Label
 	if not is_instance_valid(tree) or not is_instance_valid(summary): return false
-	var indices: Array=ui.get_meta("dm_record_filters",[0,0,0,0])
+	var indices: Array=ui.get_meta("dm_record_filters",[0,0,0,0,0])
 	_render_records(ui,tree,summary,indices)
 	return true
 
 static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void:
 	var map_filter := str(DM.MAPS[int(indices[0])-1]) if int(indices[0])>0 else ""
 	var weapon_filter := str(DM.WEAPONS[int(indices[1])-1]) if int(indices[1])>0 else ""
-	var days := int([0,1,7,30,-1][clampi(int(indices[2]),0,4)])
-	var best := DM.records(ui.career,map_filter,weapon_filter,days,int(indices[3]))
+	var pace := int(indices[4]) if indices.size()>4 else (2 if int(indices[2])==4 else 0)
+	var days := -1 if pace==2 else int([0,1,7,30][clampi(int(indices[2]),0,3)])
+	var best := DM.records(ui.career,map_filter,weapon_filter,days,int(indices[3]),pace==0)
 	var revision := hash([indices,best])
 	if tree.has_meta("dm_records_revision") and int(tree.get_meta("dm_records_revision"))==revision: return
 	tree.set_meta("dm_records_revision",revision)
-	var filtered := indices!=[0,0,0,0]
+	var filtered := indices!=[0,0,0,0,0]
 	var clear := tree.get_parent().find_child("DMRecordClear",true,false) as Button
 	clear.disabled=not filtered
 	SharedSkin.set_button_hint(clear,"Фильтры не заданы.")
@@ -948,7 +987,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void
 			if int(record.get("combat_version",0))<2:
 				comparison.text = "Архивный рекорд: сравнение с новыми правилами недоступно."
 				return
-			var result := DM.compare_records(ui.career,str(record.get("id","")),str(record.get("map","")),str(record.get("weapon","")),Rules.level(int(record.get("elo",0))))
+			var result := DM.compare_records(ui.career,str(record.get("id","")),str(record.get("map","")),str(record.get("weapon","")),Rules.level(int(record.get("elo",0))),int(record.get("combat_version",0))==3)
 			if result.is_empty():
 				comparison.text = str(record.get("name",""))+" · "+"Нет сопоставимого личного рекорда за 30 дней."
 				return
@@ -957,7 +996,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void
 			comparison.text = "Вы / "+str(record.get("name",""))+" · "+str(result["map"])+" · "+str(result["weapon"])+" · "+"Ур. "+str(result["level"])+"\nK/D %.2f / %.2f · HS %.1f%% / %.1f%% · K/min %.2f / %.2f"%[own["kd"],rival["kd"],own["hs_percent"],rival["hs_percent"],own["kpm"],rival["kpm"]])
 
 static func box_record_note(ui,summary: Label) -> void:
-	summary.tooltip_text = "Рекорды прежней боевой модели сохранены в архиве. Новые результаты учитываются отдельно."
+	summary.tooltip_text = DM_PACE_HINT
 
 static func _build_subscriptions(ui,root: Control) -> void:
 	var c: Dictionary=ui.career
@@ -1021,7 +1060,7 @@ static func _build_subscriptions(ui,root: Control) -> void:
 	pro.custom_minimum_size.x=211
 	Studio.copy(pro_title,"Подтверждён" if is_verified else "По контракту Tier 1",17,GREEN if is_verified else MUTED,true,true)
 	Studio.copy(verified,"Бесплатный доступ к двум резервным местам при действующем контракте Tier 1. При уходе из клуба оплаченная подписка сохраняется до конца срока.",16,WHITE,false,true)
-	Studio.copy(verified,"На полном сервере очередь общая: ни один тариф не вытесняет играющих. Дроп ELITE не гарантирован.",15,MUTED,false,true)
+	Studio.copy(verified,"Очередь общая. На арене ELITE засчитывает минуты тренировки при 3+ игроках, даже без личных контактов. Ожидание не считается. Дроп не гарантирован.",15,MUTED,false,true)
 	var community := studio_panel(lower,PANEL,EDGE,16)
 	Studio.copy(community,"Подписки игроков",19,WHITE,true)
 	var counts := {"FREE":0,"PREMIUM":0,"ELITE":0}
@@ -1142,6 +1181,9 @@ static func refresh(ui) -> void:
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
 	var rows: Array = s["servers"][ui.dm_server]["rows"].duplicate()
+	var arena := root.get_node_or_null("DMObservation") as DMArena
+	if arena and connected:
+		arena.sync(active,s["servers"][int(active["server"])]["rows"])
 	var tree := root.find_child("DMScoreboard",true,false) as Tree
 	if not is_instance_valid(tree):
 		return
@@ -1205,14 +1247,15 @@ static func refresh(ui) -> void:
 	var stripe := 0
 	var strong := UISizes.strong_font(tree.get_theme_font("font"))
 	var icon_width := LoadoutArt.scoreboard_width(false)
+	var roster_legends: Dictionary = DM.record_book(s,connected and int(active["server"])==int(ui.dm_server))["legends"]
 	for p in rows:
 		var item: TreeItem = existing[stripe] if reuse else tree.create_item(head)
 		for col in range(tree.columns-1):
 			item.set_custom_bg_color(col,ALT if stripe%2==1 else PANEL)
 		stripe+=1
 		var own: bool = p["id"]=="you"
-		var tint := ICE if own else (GREEN if bool(p.get("pro",false)) or s["legends"].has(str(p["id"])) else WHITE)
-		var tag := " · DM LEGEND" if s["legends"].has(str(p["id"])) else (" · DM" if bool(p.get("specialist",false)) else "")
+		var tint := ICE if own else (GREEN if bool(p.get("pro",false)) or roster_legends.has(str(p["id"])) else WHITE)
+		var tag := " · DM LEGEND" if roster_legends.has(str(p["id"])) else (" · DM" if bool(p.get("specialist",false)) else "")
 		var person: Dictionary = c if own else World.profile(c,str(p["id"]))
 		var nickname := str(p["name"])+(" (вы)" if own else tag)
 		var weapon := str(p.get("weapon","—"))
@@ -1923,7 +1966,7 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	_program_card(ui,views[2],s)
 	_comparison_card(ui,views[3],s)
 	var directory := studio_layout(ui,views[4])
-	_legends_card(ui,directory,s)
+	_legends_card(ui,directory,s["legends"])
 	var contacts: Dictionary = Rules.social(ui.career).get("dm_encounters",{})
 	var known := []
 	for id in contacts:
@@ -1987,8 +2030,10 @@ static func _program_card(ui,root: Control,s: Dictionary) -> void:
 static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 	var box := studio_panel(root)
 	box.name="DMCompare"
-	Studio.title(box,"Сравнение с игроком","За последние 90 дней нужно хотя бы по два отрезка по 15 минут на одной карте с одинаковыми условиями.")
+	Studio.title(box,"Сравнение с игроком","За 90 дней нужно по два отрезка по 15 минут в одном формате, на одной карте и в одинаковых условиях.")
 	var controls := row(box,5)
+	var pace := studio_picker(_record_picker(controls,["Арена","Классика"],"DMCompareFormat",int(ui.get_meta("dm_compare_pace",0))))
+	pace.tooltip_text=DM_PACE_HINT
 	var search := studio_field(LineEdit.new())
 	search.name = "DMCompareSearch"
 	search.placeholder_text = "Найти игрока по нику"
@@ -2029,7 +2074,7 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 		if i<0 or i>=picker.item_count:
 			return
 		var id := str(picker.get_item_metadata(i))
-		var r := DM.comparison(ui.career,id)
+		var r := DM.comparison(ui.career,id,pace.selected==0)
 		if r.is_empty():
 			display.hide()
 			empty.show()
@@ -2058,6 +2103,7 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 	var fill := func(query: String):
 		picker.clear()
 		var needle := query.strip_edges().to_lower()
+		var samples: Dictionary = DM.record_book(s,pace.selected==0)["comparison_samples"]
 		for p in ui.career.get("faceit_players",[]):
 			if not p is Dictionary:
 				continue
@@ -2065,7 +2111,7 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 			var name := str(p.get("name",id))
 			if not needle.is_empty() and not name.to_lower().contains(needle) and not id.to_lower().contains(needle):
 				continue
-			if needle.is_empty() and not s["comparison_samples"].has(id):
+			if needle.is_empty() and not samples.has(id):
 				continue
 			picker.add_item(name)
 			picker.set_item_metadata(picker.item_count-1,id)
@@ -2081,15 +2127,17 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 			output.text="Соперник не найден. Попробуй другой ник." if not needle.is_empty() else "Нет игроков с сохранёнными отрезками."
 	search.text_changed.connect(fill)
 	picker.item_selected.connect(render)
+	pace.item_selected.connect(func(selected: int):
+		ui.set_meta("dm_compare_pace",selected)
+		fill.call(search.text))
 	fill.call("")
 
-static func _legends_card(ui,root: Control,s: Dictionary) -> void:
-	var legends: Dictionary = s.get("legends",{})
+static func _legends_card(ui,root: Control,legends: Dictionary) -> void:
 	if legends.is_empty():
 		return
 	var box := studio_panel(root)
 	box.name="DMLegends"
-	Studio.title(box,"Легенды DM","По результатам в Deathmatch, а не по рейтингу FACEIT.")
+	Studio.title(box,"Легенды DM · Классика","Учитываются только классические сессии, не игровые серверы Арены.")
 	var ids := legends.keys()
 	ids.sort_custom(func(a,b): return float(legends[a]["k"])/maxf(1.0,float(legends[a]["d"]))>float(legends[b]["k"])/maxf(1.0,float(legends[b]["d"])))
 	for i in range(mini(6,ids.size())):

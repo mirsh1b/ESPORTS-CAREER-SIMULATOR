@@ -1591,7 +1591,12 @@ static func _achievement_showcase(ui,parent: Control,id: String,p: Dictionary) -
 			_achievement_add(rows,"faceit","Пик FACEIT",int(peak),str(p.get("name","FACEIT"))+" · ELO",orange)
 	var dm: Dictionary=c.get("cybershoke",{}).get("records",{}).get(id,{})
 	if dm.get("id")==id and int(dm.get("combat_version",0))==2 and int(dm.get("day",0))>0 and int(dm.get("day",0))<=int(c.get("day",1)):
-		_achievement_add(rows,"dm","Рекорд DM",int(dm.get("k",0)),str(dm.get("map",""))+" · "+str(dm.get("weapon",""))+" · "+"убийств / 15 мин.",CYAN)
+		_achievement_add(rows,"dm","Рекорд DM · Классика",int(dm.get("k",0)),str(dm.get("map",""))+" · "+str(dm.get("weapon",""))+" · "+"убийств / 15 мин.",CYAN)
+	var arena_book: Variant=c.get("cybershoke",{}).get("arena_records")
+	if arena_book is Dictionary and arena_book.get("records") is Dictionary:
+		var arena_pb: Variant=arena_book.records.get(id)
+		if arena_pb is Dictionary and arena_pb.get("id")==id and int(arena_pb.get("combat_version",0))==3 and int(arena_pb.get("day",0))>0 and int(arena_pb["day"])<=int(c.get("day",1)):
+			_achievement_add(rows,"dm","Рекорд DM · Арена",int(arena_pb.get("k",0)),str(arena_pb.get("map",""))+" · "+str(arena_pb.get("weapon",""))+" · убийств / 15 мин.",CYAN)
 	var aim: Dictionary=c.get("aim_hub",{})
 	var duels: Dictionary=aim if id=="you" else aim.get("npc_stats",{}).get(id,{})
 	if int(duels.get("played",0))>0:
@@ -3322,6 +3327,7 @@ static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
 	var hs := 0
 	var minutes := 0
 	var best := 0
+	var arena_best := -1
 	var weapons := {}
 	for day in days.values():
 		for weapon in day.get("weapons",{}):
@@ -3333,6 +3339,9 @@ static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
 			hs+=int(row[3])
 			weapons[weapon]=int(weapons.get(weapon,0))+int(row[0])
 		best=maxi(best,int(day.get("best",{}).get("k",0)))
+		var arena_pb: Variant=day.get("arena_best")
+		if arena_pb is Dictionary and arena_pb.get("id")==id and int(arena_pb.get("combat_version",0))==3:
+			arena_best=maxi(arena_best,int(arena_pb.get("k",-1)))
 	var favorite := "—"
 	var favorite_minutes := 0
 	for weapon in weapons:
@@ -3348,8 +3357,10 @@ static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
 		["HS%","%.0f%%"%(100.0*hs/kills) if kills>0 else "—"],
 		["K/MIN","%.1f"%(float(kills)/minutes) if minutes>0 else "—"],
 		["МИН.",str(minutes) if minutes>0 else "—"],
-		["РЕКОРД 15М",str(best) if best>0 else "—"],
+		["КЛАССИКА 15М",str(best) if best>0 else "—"],
 		["ОРУЖИЕ",favorite]],Color("#153034"),CYAN)
+	if arena_best>=0:
+		label(body,"Арена · рекорд за 15 минут: %d K"%arena_best,13,CYAN)
 
 static func _aim_recent_metrics(ui,body: Control,id: String,recorded: Dictionary) -> void:
 	var source: Variant=recorded.get("history" if id=="you" else "recent",[])

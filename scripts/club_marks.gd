@@ -22,6 +22,38 @@ const MARKS := {
 	"CDF":"pain.svg",
 	"VRS022":"saw.png",
 	"NVP":"spirit.svg",
+	# Bespoke game artwork, not the teams’ official logos.
+	"VRS001":"illustrated/furia.svg",
+	"AUR":"illustrated/vitality.svg",
+	"VRX":"illustrated/falcons.svg",
+	"VRS008":"illustrated/mongolz.svg",
+	"VRS009":"illustrated/aurora.svg",
+	"VRS010":"illustrated/b8.svg",
+	"VRS011":"illustrated/legacy.svg",
+	"VRS012":"illustrated/g2.svg",
+	"VRS013":"illustrated/liquid.svg",
+	"VRS014":"illustrated/3dmax.svg",
+	"VRS016":"illustrated/parivision.svg",
+	"ZHR":"illustrated/fut.svg",
+	"VRS020":"illustrated/nip.svg",
+	"VRS021":"illustrated/passion-ua.svg",
+	"VRS024":"illustrated/gamerlegion.svg",
+	"VRS028":"illustrated/hotu.svg",
+	"VRS029":"illustrated/m80.svg",
+	"VRS030":"illustrated/fnatic.svg",
+	"POL":"illustrated/k27.svg",
+	"VRS036":"illustrated/ecstatic.svg",
+	"VRS037":"illustrated/monte.svg",
+	"VRS038":"illustrated/fluxo.svg",
+	"VRS039":"illustrated/ence.svg",
+	"VRS040":"illustrated/sinners.svg",
+	"VRS041":"illustrated/bestia.svg",
+	"VRS043":"illustrated/friendly-campers.svg",
+	"VRS044":"illustrated/cybershoke.svg",
+	"VRS045":"illustrated/lynn-vision.svg",
+	"VRS046":"illustrated/oramond.svg",
+	"VRS047":"illustrated/inner-circle.svg",
+	"VRS048":"illustrated/sharks.svg",
 }
 const ALIASES := {
 	"NAVI":"VRS005", "NA'VI":"VRS005", "NA’VI":"VRS005", "NATUSVINCERE":"VRS005",
@@ -32,6 +64,10 @@ const ALIASES := {
 	"NIP":"VRS020", "G2 ESPORTS":"VRS012", "MONGOLZ":"VRS008",
 	"FURIA ESPORTS":"VRS001", "FUT ESPORTS":"ZHR", "SINNERS ESPORTS":"VRS040",
 	"LYNN VISION GAMING":"VRS045", "SHARKS ESPORTS":"VRS048",
+	"THEMONGOLZ":"VRS008", "AURORA GAMING":"VRS009", "B8 ESPORTS":"VRS010",
+	"PASSIONUA":"VRS021", "GAMER LEGION":"VRS024",
+	"HOTU ESPORTS":"VRS028", "M80 ESPORTS":"VRS029", "CYBERSHOKE ESPORTS":"VRS044",
+	"LYNNVISION":"VRS045", "INNER CIRCLE ESPORTS":"VRS047",
 }
 const LIGHT_PLATE := ["NVP","VRS023","VRS022","VRS032","CDF","LBC"]
 const SIDE := 160
@@ -59,10 +95,21 @@ static func resolve(value: String) -> String:
 static func texture(tag: String) -> Texture2D:
 	if not MARKS.has(tag): return null
 	var path := ROOT + str(MARKS[tag])
-	if not ResourceLoader.exists(path,"Texture2D"): return null
-	var source := ResourceLoader.load(path,"Texture2D") as Texture2D
-	if source == null: return null
-	var mark := source.get_image()
+	# Exported PCKs contain imported textures; a fresh source checkout may
+	# not have .godot/imported yet. Never accept a path from save data.
+	var mark: Image
+	if ResourceLoader.exists(path,"Texture2D"):
+		var source:=ResourceLoader.load(path,"Texture2D") as Texture2D
+		if source!=null: mark=source.get_image()
+	elif FileAccess.file_exists(path):
+		mark=Image.new()
+		var bytes:=FileAccess.get_file_as_bytes(path)
+		var status:=ERR_FILE_UNRECOGNIZED
+		match path.get_extension().to_lower():
+			"svg": status=mark.load_svg_from_buffer(bytes)
+			"png": status=mark.load_png_from_buffer(bytes)
+			"jpg": status=mark.load_jpg_from_buffer(bytes)
+		if status!=OK: return null
 	if mark == null or mark.is_empty(): return null
 	if mark.is_compressed() and mark.decompress() != OK: return null
 	# The original wide MOUZ lockup begins with a standalone square symbol.

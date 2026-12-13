@@ -108,3 +108,10 @@ Spirit  [NVP]  /  spirit.svg
   https://commons.wikimedia.org/wiki/File:Team_Spirit_new_em.svg
   CC BY-SA 4.0  /  https://creativecommons.org/licenses/by-sa/4.0
   SHA-1: b6c0cba6e3c11e8d98b12bbce2d86f18b7f08cf4
+
+IN-GAME ILLUSTRATIONS  /  illustrated/*.svg
+
+These 31 original drawings are game-specific alternatives, not official
+club logos, brand-kit files or claims of approval by the clubs. The exact
+club tag and filename mapping is in res://scripts/club_marks.gd. These
+drawings are separate from the 17 attributed source files listed above.

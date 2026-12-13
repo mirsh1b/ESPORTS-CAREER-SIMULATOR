@@ -4,8 +4,7 @@ var points: Array=[]
 var metric := 0
 var unit := ""
 var studio_mode := false
-const INK := Color("#bcc9df")
-const ACCENT := Color("#b39aff")
+const Studio = preload("res://scripts/dm_studio.gd")
 var hover_index := -1
 var empty_message := ""
 
@@ -49,57 +48,79 @@ func _format(v: float) -> String:
 	return ("%.0f" if metric in [0,2] else ("%.3f" if metric==3 else "%.2f"))%v+unit
 
 func _plot() -> Rect2:
-	return Rect2(62,13,maxf(1.0,size.x-73),maxf(1.0,size.y-39))
+	return Rect2(68,23,maxf(1.0,size.x-81),maxf(1.0,size.y-55))
 
 func _draw() -> void:
 	var area := _plot()
 	var font := get_theme_default_font()
-	var accent := Color("#b39aff") if studio_mode else ACCENT
-	var axis_size := 13
-	var peak := 100.0 if metric==2 else (0.01 if metric==3 else 1.0)
-	var has_data := false
+	var accent := Studio.ICE if metric in [1,3] else Studio.MINT
+	var peak := 0.0
+	var peak_idx := -1
+	var measured := false
+	var values := PackedFloat64Array()
 	for p in points:
 		var value := _value(p)
-		peak=maxf(peak,value)
-		has_data=has_data or value>0.0 or (value==0.0 and metric in [1,2])
-	for i in range(3):
-		var y := area.end.y-area.size.y*float(i)/2.0
-		draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#30384a"))
-		draw_string(font,Vector2(0,y+4),_format(peak*float(i)/2.0),HORIZONTAL_ALIGNMENT_LEFT,60,axis_size,INK)
-	if points.is_empty(): return
-	if not has_data and not empty_message.is_empty():
-		draw_string(font,Vector2(area.position.x,area.get_center().y+4),empty_message,HORIZONTAL_ALIGNMENT_CENTER,area.size.x,14,INK)
-	var step := area.size.x/maxi(1,points.size())
-	if hover_index>=0 and hover_index<points.size():
-		var hover_x := area.position.x+step*(float(hover_index)+0.5)
-		draw_line(Vector2(hover_x,area.position.y),Vector2(hover_x,area.end.y),Color("#59718d"),1.0,true)
+		values.append(value)
+		if value>peak:
+			peak=value
+			peak_idx=values.size()-1
+		measured=measured or value>0.0 or (value==0.0 and metric!=0 and int(p.get("minutes",0))>0)
+	if not measured:
+		draw_string(font,Vector2(0,area.get_center().y+4),empty_message,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Studio.MUTE)
+		return
+	# Use an integral tick step for minutes even on a one-minute day.
+	var ticks := 4 if area.size.y>=140 else 2
+	var scale_y := 100.0 if metric==2 else (0.01 if metric==3 else 1.0)
+	scale_y=maxf(peak,scale_y)
+	if metric==0: scale_y=ceilf(scale_y/ticks)*ticks
+	for i in range(ticks+1):
+		var y := area.end.y-area.size.y*float(i)/ticks
+		draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Studio.EDGE)
+		draw_string(font,Vector2(0,y+5),_format(scale_y*float(i)/ticks),HORIZONTAL_ALIGNMENT_RIGHT,56,14,Studio.MUTE)
+	var step := area.size.x/points.size()
 	var prev := Vector2.ZERO
 	var has_prev := false
+	var dates := clampi(floori(area.size.x/126.0),2,8)
+	var stride := maxi(1,ceili(float(points.size()-1)/(dates-1)))
 	for i in range(points.size()):
-		var v := _value(points[i])
 		var x := area.position.x+step*(float(i)+0.5)
+		var last := points.size()-1
+		if i==0 or i==last or (i%stride==0 and (last-i)*step>74):
+			var label_x := clampf(x-34,area.position.x,maxf(area.position.x,area.end.x-68))
+			var date := str(points[i].get("label",points[i]["day"]))
+			draw_string(font,Vector2(label_x,size.y-5),date,HORIZONTAL_ALIGNMENT_CENTER,68,14,Studio.MUTE)
+		var v := values[i]
+		var hover := i==hover_index
+		if hover:
+			draw_rect(Rect2(x-step*0.5,area.position.y,step,area.size.y),Color(accent,0.07))
+			draw_line(Vector2(x,area.position.y),Vector2(x,area.end.y),Color(accent,0.7),1.0,true)
 		if v<0:
 			has_prev=false
 			continue
-		var y := area.end.y-area.size.y*v/peak
+		var point := Vector2(x,area.end.y-area.size.y*v/scale_y)
+		var tone := Studio.INK if hover else accent
 		if metric in [0,3]:
-			if v>0: draw_rect(Rect2(x-step*0.34,y,maxf(1.0,step*0.68),maxf(1.0,area.end.y-y)),ACCENT)
+			var width := minf(82.0,maxf(1.0,step*0.66))
+			if v>0:
+				var bounds := Rect2(x-width/2,point.y,width,maxf(1.0,area.end.y-point.y))
+				draw_rect(bounds,Color(tone,0.82 if hover or i==peak_idx else 0.45))
+				draw_rect(Rect2(bounds.position,Vector2(width,minf(4,bounds.size.y))),tone)
+			elif bool(points[i].get("known",false)):
+				draw_line(point-Vector2(width*0.4,0),point+Vector2(width*0.4,0),Studio.MUTE,1.5)
 		else:
 			if has_prev:
-				if studio_mode: draw_colored_polygon(PackedVector2Array([prev,Vector2(x,y),Vector2(x,area.end.y),Vector2(prev.x,area.end.y)]),Color(0.55,0.42,0.9,0.16))
-				draw_line(prev,Vector2(x,y),accent,3.0 if studio_mode else 2.0,true)
-			draw_circle(Vector2(x,y),minf(3.7,maxf(1.5,step*0.28)) if studio_mode else 2.6,accent)
-		if i==hover_index:
-			draw_circle(Vector2(x,y),4.0,Color("#f1f3fa"))
-		prev=Vector2(x,y)
+				if studio_mode and (point.y<area.end.y or prev.y<area.end.y):
+					var area_fill := PackedVector2Array([prev,point])
+					if point.y<area.end.y: area_fill.append(Vector2(x,area.end.y))
+					if prev.y<area.end.y: area_fill.append(Vector2(prev.x,area.end.y))
+					draw_colored_polygon(area_fill,Color(accent,0.12))
+				draw_line(prev,point,accent,2.4,true)
+			draw_circle(point,4.0 if hover else clampf(step*0.26,1.75,3.8),tone)
+		if hover or (hover_index<0 and i==peak_idx and size.x>=420):
+			var label_x := clampf(x-42,area.position.x,maxf(area.position.x,area.end.x-84))
+			draw_string(font,Vector2(label_x,point.y-7),_format(v),HORIZONTAL_ALIGNMENT_CENTER,84,15,tone)
+		prev=point
 		has_prev=true
-	var first := str(points.front().get("label",points.front()["day"]))
-	var last := str(points.back().get("label",points.back()["day"]))
-	draw_string(font,Vector2(area.position.x,size.y-4),first,HORIZONTAL_ALIGNMENT_LEFT,-1,13,INK)
-	draw_string(font,Vector2(area.end.x-64,size.y-4),last,HORIZONTAL_ALIGNMENT_RIGHT,64,13,INK)
-	if studio_mode and points.size()>=7 and area.size.x>=280:
-		var middle: Dictionary=points[floori(float(points.size())/2.0)]
-		draw_string(font,Vector2(area.get_center().x-35,size.y-4),str(middle.get("label",middle["day"])),HORIZONTAL_ALIGNMENT_CENTER,70,13,INK)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if points.is_empty(): return ""
@@ -108,4 +129,9 @@ func _get_tooltip(at_position: Vector2) -> String:
 	var i := clampi(floori((at_position.x-area.position.x)/area.size.x*points.size()),0,points.size()-1)
 	var p: Dictionary=points[i]
 	var v := _value(p)
-	return "%s · %s"%[str(p.get("label",p["day"])),_format(v) if v>=0 else "—"]
+	var caption := str(p.get("label",p["day"]))
+	if v<0: return caption+"  ·  Нет данных"
+	var description: String=["Время, мин","K/min","HS","Прирост навыков"][metric]
+	var note := "%s  ·  %s: %s"%[caption,description,_format(v)]
+	if p.has("sessions"): note+="\nСессии: %d  ·  K / D: %d / %d"%[p["sessions"],p["k"],p["d"]]
+	return note

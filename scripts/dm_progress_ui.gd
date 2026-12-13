@@ -4,37 +4,8 @@ const Chart = preload("res://scripts/dm_progress_chart.gd")
 const Duels = preload("res://scripts/dm_duel_stats.gd")
 const Form = preload("res://scripts/player_form.gd")
 const Dates = preload("res://scripts/career_dates.gd")
-const ACCENT := Color("#b39aff")
-const MUTED := Color("#a0abc1")
-
-static func localize(_ui,ru: String,_en: String) -> String:
-	return ru
-
-static func text(parent: Control,value: String,size: int,color: Color=Color.WHITE,wrap: bool=false) -> Label:
-	var l := Label.new()
-	l.text=value
-	l.add_theme_font_size_override("font_size",size)
-	l.add_theme_color_override("font_color",color)
-	if wrap: l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(l)
-	return l
-
-static func card(parent: Control,title: String) -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var style := StyleBoxFlat.new()
-	style.bg_color=Color("#171c27")
-	style.border_color=Color("#30384a")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(9)
-	for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]: style.set_content_margin(side,10)
-	panel.add_theme_stylebox_override("panel",style)
-	parent.add_child(panel)
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",6)
-	panel.add_child(box)
-	if not title.is_empty(): text(box,title,17)
-	return box
+const Studio = preload("res://scripts/dm_studio.gd")
+const MUTED := Studio.MUTE
 
 static func picker(parent: Control,key: String,items: Array,selected: int) -> OptionButton:
 	var p := OptionButton.new()
@@ -48,7 +19,7 @@ static func picker(parent: Control,key: String,items: Array,selected: int) -> Op
 static func duration(ui,parent: Control,connected: bool) -> void:
 	var line := HBoxContainer.new()
 	parent.add_child(line)
-	text(line,"Лимит",12,MUTED)
+	Studio.copy(line,"Лимит времени",15,MUTED)
 	var items := []
 	for target in Progress.DURATIONS: items.append(["Без лимита" if target==0 else "%d мин"%target,target])
 	var p := picker(line,"DMDuration",items,int(ui.get_meta("dm_target_minutes",0)))
@@ -57,58 +28,74 @@ static func duration(ui,parent: Control,connected: bool) -> void:
 	p.item_selected.connect(func(i: int):
 		if not ui.activity_busy: ui.set_meta("dm_target_minutes",p.get_item_id(i)))
 
-static func cohort(ui,e: Dictionary) -> String:
+# One aligned pair of rows, always over the same period and only for
+# completed matches with an observed warm-up state.
+static func cohort_line(parent: Control,key: String,caption: String,tint: Color) -> Array[Label]:
+	var box := Studio.tile(parent,Studio.TILE,13)
+	var row := Studio.line(box,6)
+	var title := Studio.copy(row,caption,17,tint,true)
+	title.name=key
+	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	title.size_flags_stretch_ratio=1.35
+	var fields: Array[Label]=[]
+	for tag in ["Матчи","Победы","Рейтинг","K/D","Первые дуэли","Усталость","Бонус"]:
+		var block := VBoxContainer.new()
+		block.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		block.add_theme_constant_override("separation",1)
+		row.add_child(block)
+		Studio.copy(block,tag,14,MUTED)
+		fields.append(Studio.copy(block,"—",20,Studio.INK,true))
+	return fields
+
+static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 	var n := int(e["matches"])
-	if n==0: return "Нет завершённых матчей"
+	fields[0].text=str(n)
+	if n<=0:
+		for i in range(1,fields.size()): fields[i].text="—"
+		return
 	var openings := int(e["opening_win"])+int(e["opening_loss"])
-	var opening := "%.1f%%"%(100.0*float(e["opening_win"])/openings) if openings>0 else "—"
-	return "Матчей %d · Победы %.1f%% · Рейтинг %.2f\nK/D %s · Первые дуэли %s\nУсталость %.1f · Бонус +%.2f"%[n,100.0*float(e["wins"])/n,float(e["rating"])/n,Duels.kd([e["k"],e["d"]]),opening,float(e["fatigue"])/n,float(e["bonus"])/n]
+	fields[1].text="%.1f%%"%(100.0*float(e["wins"])/n)
+	fields[2].text="%.2f"%(float(e["rating"])/n)
+	fields[3].text=Duels.kd([e["k"],e["d"]])
+	fields[4].text="%.1f%%"%(100.0*float(e["opening_win"])/openings) if openings>0 else "—"
+	fields[5].text="%.1f"%(float(e["fatigue"])/n)
+	fields[6].text="+%.2f"%(float(e["bonus"])/n)
 
 static func build(ui,root: Control,s: Dictionary) -> void:
-	var box := card(root,"")
+	var box := Studio.tile(root)
 	box.name="DMProgressCard"
-	var filters := HBoxContainer.new()
-	filters.add_theme_constant_override("separation",8)
-	box.add_child(filters)
-	var title := VBoxContainer.new()
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	title.add_theme_constant_override("separation",1)
-	filters.add_child(title)
-	text(title,"DEATHMATCH / PERFORMANCE",12,ACCENT)
-	text(title,"Динамика тренировок",22)
+	var filters := Studio.line(box)
+	var heading := Studio.title(filters,"Динамика тренировок","")
+	var hint := Studio.copy(heading,"",15,MUTED,false,true)
 	var items := []
 	for days in [7,30,90]: items.append(["%d дней"%days,days])
 	var periods := picker(filters,"DMProgressPeriod",items,int(ui.get_meta("dm_progress_period",30)))
 	var metrics := picker(filters,"DMProgressMetric",[["Минуты DM",0],["K/min",1],["HS%",2],["Прирост навыков",3]],int(ui.get_meta("dm_progress_metric",0)))
 	for filter in [periods,metrics]:
 		filter.size_flags_horizontal=Control.SIZE_FILL
-		filter.custom_minimum_size.x=140
+		filter.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		filter.custom_minimum_size=Vector2(218 if filter==metrics else 152,43)
 		filter.clip_text=true
-	var kpis := HBoxContainer.new()
-	box.add_child(kpis)
+	var kpis := Studio.line(box)
 	var values: Array[Label]=[]
-	for metric_title in ["Тренировки","Время","K/D","HS%","K/min"]:
-		var item := card(kpis,"")
-		text(item,metric_title,12,MUTED)
-		values.append(text(item,"—",24,ACCENT))
+	for metric_title in ["Тренировки","Время на сервере","K/D","HS%","K/min"]:
+		values.append(Studio.metric(kpis,metric_title,"—"))
 	var chart := Chart.new()
 	chart.name="DMProgressChart"
 	chart.studio_mode=true
 	box.add_child(chart)
-	var coverage := text(box,"",12,MUTED,true)
+	var intro := Studio.empty(box,ui,"DMProgressEmpty","За этот период тренировок нет","Выбери другой период или начни сессию на сервере DM. Здесь появятся время, точность и прирост навыков.")
+	var coverage := Studio.copy(box,"",14,MUTED,false,true)
 	coverage.name="DMProgressCoverage"
-	var faceit := card(root,"DM → FACEIT · эффективность разминки")
+	var faceit := Studio.tile(root)
 	faceit.name="DMFaceitEffect"
-	var readiness := text(faceit,"",13,Color("#74e3cf"),true)
-	var cohorts := HBoxContainer.new()
-	faceit.add_child(cohorts)
-	var warm := card(cohorts,"С бонусом DM")
-	var cold := card(cohorts,"Без бонуса DM")
-	var warm_value := text(warm,"",13,Color.WHITE,true)
-	warm_value.name="DMFaceitWarm"
-	var cold_value := text(cold,"",13,Color.WHITE,true)
-	cold_value.name="DMFaceitNone"
-	var evidence := text(faceit,"",12,MUTED,true)
+	var header := Studio.line(faceit)
+	Studio.title(header,"Разминка перед FACEIT","Для бонуса: от 9 до 30 минут DM при усталости ниже 35.")
+	var readiness := Studio.copy(header,"",19,Studio.MINT,true)
+	readiness.add_theme_stylebox_override("normal",Studio.slab(Color("#10332e"),Color("#23574e"),9))
+	var warm := cohort_line(faceit,"DMFaceitWarm","С бонусом DM",Studio.MINT)
+	var cold := cohort_line(faceit,"DMFaceitNone","Без бонуса DM",Studio.ICE)
+	var evidence := Studio.copy(faceit,"",15,MUTED,false,true)
 	evidence.name="DMFaceitEvidence"
 	var render := func():
 		var length := periods.get_selected_id()
@@ -121,22 +108,28 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		var kills := int(total["k"])
 		var mins := int(total["minutes"])
 		var texts := [str(total["sessions"]),"%d мин"%mins,Duels.kd([kills,total["d"]]),"%.1f%%"%(100.0*float(total["hs"])/kills) if kills>0 else "—","%.2f"%(float(kills)/mins) if mins>0 else "—"]
-		for i in range(values.size()): values[i].text=texts[i]
+		for i in range(values.size()):
+			values[i].text=texts[i]
+			values[i].add_theme_color_override("font_color",Studio.MINT if i==[1,4,3,-1][kind] else Studio.INK)
 		var points: Array=data["points"]
 		for point in points:
 			var date := Dates.date(int(point["day"]))
 			point["label"]="%02d.%02d"%[int(date["day"]),int(date["month"])]
 		chart.configure(points,kind,["","","%",""][kind])
-		chart.empty_message="Пока нет данных за этот период"
-		coverage.text="%s — %s · По дню начала сессии · Наведите на график для деталей"%[str(points.front().get("label","—")),str(points.back().get("label","—"))] if not points.is_empty() else "—"
-		if bool(data["partial"]): coverage.text+="\n"+"Старый сейв: полная история доступна с дня %d; ранние данные могут быть неполными."%data["since"]
+		chart.custom_minimum_size.y=247
+		chart.empty_message="Недостаточно данных для этого показателя"
+		chart.visible=mins>0
+		intro.visible=not chart.visible
+		hint.text="Сессии учитываются по дню начала." + (" Наведи на график, чтобы увидеть результат за день." if chart.visible else "")
+		coverage.text="%s - %s   /   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
+		if bool(data["partial"]): coverage.text+="   ·   С дня %d история полная, более ранние данные могут быть неполными."%data["since"]
 		var comparison := Progress.faceit_period(s,day,length)
-		warm_value.text=cohort(ui,comparison["warm"])
-		cold_value.text=cohort(ui,comparison["none"])
-		readiness.text="Сейчас: бонус к дуэли +%.2f. Короткая разминка 9–30 мин, усталость ниже 35."%Form.dm_warmup_bonus(ui.career)
-		evidence.text="Все аккаунты FACEIT · завершённые матчи. Без бонуса не означает без тренировки. Роль, ELO, усталость и соперники влияют на результат; сравнение не доказывает причину."
+		set_cohort(warm,comparison["warm"])
+		set_cohort(cold,comparison["none"])
+		readiness.text="Бонус сейчас   +%.2f"%Form.dm_warmup_bonus(ui.career)
+		evidence.text="Завершённые матчи всех аккаунтов FACEIT. «Без бонуса» не означает «без тренировки». На результат влияют роль, ELO, усталость и соперники. Сравнение само по себе не доказывает эффект разминки."
 		if mini(int(comparison["warm"]["matches"]),int(comparison["none"]["matches"]))<10:
-			evidence.text+="\n"+"Мало данных: нужно минимум 10 матчей в каждой группе для сравнения."
+			evidence.text+="\nДля сравнения нужно хотя бы по 10 матчей в каждой группе."
 	periods.item_selected.connect(func(_i: int): render.call())
 	metrics.item_selected.connect(func(_i: int): render.call())
 	render.call()

@@ -284,7 +284,7 @@ func _run() -> void:
 			var aim_scroll := game.get("page_scroll") as ScrollContainer
 			assert(aim_body.find_child("AimTab"+tab,true,false)!=null)
 			assert(toolbar.is_visible_in_tree() and not play.disabled and not fast.disabled)
-			var marker: String = {"DUELS":"AimFind","CUPS":"AimCupBracket","HISTORY":"AimHistoryDetail","LADDER":"AimLadderTable","MONTHLY":"AimMonthlyTable"}[tab]
+			var marker: String = {"DUELS":"AimFind","CUPS":"AimCupBracket","HISTORY":"AimHistoryDetail","LADDER":"AimLadderTable","MONTHLY":"AimMonthlyTable","PROFILES":"AimProfileRecordedStats"}[tab]
 			if tab=="CUPS":
 				assert(aim_body.find_child("AimCupEntrants",true,false)!=null)
 				assert(aim_body.find_child("AimCupRegistration",true,false)!=null)

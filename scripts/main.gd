@@ -106,6 +106,7 @@ const MonthUI = preload("res://scripts/calendar_month_ui.gd")
 const CalendarJournal = preload("res://scripts/calendar_journal_ui.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
 const AimUI = preload("res://scripts/aim_hub_ui.gd")
+const AimDevelopmentUI = preload("res://scripts/aim_development_ui.gd")
 const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
 const AimSkillsBoard = preload("res://scripts/aim_skills_board.gd")
 const DM = preload("res://scripts/cybershoke.gd")
@@ -918,11 +919,11 @@ func _show_page(page_id: String) -> void:
 		site_brand.visible=not faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
 	shell_sidebar.visible = (FaceitAccounts.signed_in(career) and not faceit_login_required) if faceit_workspace else not local_pages.is_empty()
-	shell_topbar.visible = page_id not in ["OVERVIEW","AIM","CYBERSHOKE","CS_UPDATES","DARKNET"]
+	shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET"]
 	if page_id=="OVERVIEW":
 		shell_background.color=Color("#101722")
 		page_scroll.add_theme_stylebox_override("panel",_make_style(Color("#101722"),Color("#101722"),0))
-	if page_id == "AIM":
+	if page_id in ["AIM","TRAINING"]:
 		shell_background.color = AimUI.BG
 		page_container.theme = AimUI.platform_theme()
 		page_scroll.theme = AimUI.platform_theme()
@@ -1838,22 +1839,28 @@ func _training_skill_view_changed(days: int,key: String) -> void:
 
 func _training_skill_details(details: VBoxContainer) -> void:
 	if not is_instance_valid(details): return
-	if details.visible:
-		details.hide()
-		return
-	if details.get_child_count()==0:
-		FaceitUI.attribute_panel(self,details,Attributes.ensure(career))
-	details.show()
+	var summary:=details.get_parent().get_node("AimSkillsAnalytics") as Control
+	var toggle:=details.get_parent().get_node("TrainingDetailsToggle") as Button
+	var opening:=not details.visible
+	if opening and details.get_child_count()==0:
+		AimSkillsBoard.details(self,details,Attributes.ensure(career))
+	summary.visible=not opening
+	details.visible=opening
+	toggle.text="←  К динамике навыков" if opening else "Расширенные характеристики  →"
+	toggle.tooltip_text=toggle.text
+	page_scroll.set_deferred("scroll_vertical",0)
 
 func _build_training_analytics(skills: Control,development: Dictionary,rows: Array,reason: String) -> void:
 	var analytics:=AimSkillsBoard.new()
 	analytics.name="AimSkillsAnalytics"
+	analytics.compact=InterfaceUI.workspace_size(self).y<928.0
 	skills.add_child(analytics)
 	analytics.view_changed.connect(_training_skill_view_changed)
 	analytics.configure(development,int(career.get("day",1)),rows,reason,Callable(self,"_open_analysis_training"),int(get_meta("training_skill_period",7)),str(get_meta("training_skill_metric","ovr")))
 	var details:=VBoxContainer.new()
 	details.name="TrainingLegacyDetails"
-	var toggle:=AimUI.action(skills,"Расширенные характеристики  ▾",Callable(self,"_training_skill_details").bind(details),false,false,32)
+	details.add_theme_constant_override("separation",12)
+	var toggle:=AimUI.action(skills,"Расширенные характеристики  →",Callable(self,"_training_skill_details").bind(details),false,false,39)
 	toggle.name="TrainingDetailsToggle"
 	skills.add_child(details)
 	details.hide()
@@ -1870,60 +1877,10 @@ func _build_training() -> void:
 	var condition_page := _section_content("CONDITION")
 	var skills := _section_content("SKILLS")
 	var roles := _section_content("ROLES")
-	var condition_row := CyberDesign.row(condition_page,CyberDesign.width(self)>=880.0,12)
 	var development := Attributes.ensure(career)
 	var ledger := Attributes.progress_state(development)
-	var overview := _card(condition_row, "PLAYER OVR", "CURRENT PLAYER DEVELOPMENT", 0)
-	overview.add_theme_constant_override("separation",9)
-	var training_accent := AimUI.ORANGE
-	var rating_line := HBoxContainer.new()
-	rating_line.add_theme_constant_override("separation",8)
-	overview.add_child(rating_line)
-	var rating := _label("%.1f" % Attributes.overall(development), 44, training_accent, true)
-	rating_line.add_child(rating)
-	var rating_max := _label("/ 99 OVR",16,CyberDesign.MUTED,true)
-	rating_max.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	rating_line.add_child(rating_max)
-	var rating_bar := _progress(Attributes.overall(development),training_accent)
-	rating_bar.custom_minimum_size.y=8
-	overview.add_child(rating_bar)
-	var forecast := _label("%s %d · %s %d · %s %.1f" % [_t("AGE"), int(development["age"]), _t("PROJECTED PEAK AGE"), int(development["peak_age"]), _t("AGE CEILING"), Attributes.age_ceiling(development)], 13, MUTED, true)
-	forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	overview.add_child(forecast)
-	var load_strip := HBoxContainer.new()
-	load_strip.add_theme_constant_override("separation",8)
-	overview.add_child(load_strip)
-	VisualKit.metric(self,load_strip,_t("DAILY PRACTICE LOAD"),"%.2f / %.1f"%[float(ledger["used"]),Attributes.DAILY_PRACTICE_LIMIT],training_accent)
-	VisualKit.metric(self,load_strip,_t("LEARNING EFFICIENCY"),"%.0f%%"%(Attributes.practice_quality(career)*100.0),training_accent)
-	var load_ratio := float(ledger["used"])/Attributes.DAILY_PRACTICE_LIMIT*100.0
-	overview.add_child(_progress(load_ratio,CyberDesign.RED if load_ratio>=99.999 else (CyberDesign.GOLD if load_ratio>=75.0 else training_accent)))
 	var training_reason := Calendar.reason(career,"TRAINING")
-	if not training_reason.is_empty():
-		var warning := _label(training_reason,12,RED,false)
-		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		overview.add_child(warning)
-	var last: Dictionary = ledger["last"]
-	if not last.is_empty():
-		var recent := _label("%s: %s · +%.3f OVR" % [_t("LAST DEVELOPMENT"), _t(str(last["source"])), float(last["gain"])], 12, MUTED, false)
-		recent.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		overview.add_child(recent)
-	var source_row := HFlowContainer.new()
-	source_row.add_theme_constant_override("h_separation",10)
-	source_row.add_theme_constant_override("v_separation",4)
-	overview.add_child(source_row)
-	for source in ["FOCUS","ROLE","FACEIT","TEAM","TOURNAMENT","TRIAL","AMATEUR","AIM_DUEL"]:
-		if ledger["sources"].has(source):
-			source_row.add_child(_label("%s %.1f XP" % [_t(source), float(ledger["sources"][source])], 11, MUTED, false))
-	var recovery := HFlowContainer.new()
-	overview.add_child(recovery)
-	var rest := _button("REST", Callable(self, "_calendar_rest"), false)
-	rest.disabled = match_busy or activity_busy or not Calendar.reason(career, "REST").is_empty()
-	InterfaceUI.set_button_hint(rest,_t("Finish the current activity first.") if match_busy or activity_busy else _t(Calendar.reason(career,"REST")))
-	recovery.add_child(rest)
-	var sleep := _button("END DAY / SLEEP", Callable(self, "_calendar_sleep"), false)
-	sleep.disabled = match_busy or activity_busy
-	InterfaceUI.set_button_hint(sleep,_t("Finish the current activity first."))
-	recovery.add_child(sleep)
+	AimDevelopmentUI.condition(self,condition_page,development,ledger,training_reason)
 
 	# Render the approved native board with the actual calendar and attributes.
 	var status_text:=_t(training_reason)
@@ -1957,13 +1914,13 @@ func _build_training() -> void:
 	var history_snapshot:=_training_week_snapshot(cal,int(career.get("day",1)),titles)
 	var board:=AimTrainingBoard.new()
 	board.name="AimTrainingBoard"
+	board.compact=InterfaceUI.workspace_size(self).y<928.0
 	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	sessions.add_child(board)
 	board.drill_selected.connect(_training_board_selected)
 	var board_data: Dictionary={"embedded":true,"selected_kind":str(get_meta("training_selected_kind","AIM")),"ready":ready,"reason":status_text,"load":"%.2f / %.1f"%[float(ledger["used"]),Attributes.DAILY_PRACTICE_LIMIT],"load_ratio":clampf(float(ledger["used"])/Attributes.DAILY_PRACTICE_LIMIT,0.0,1.0),"efficiency":"%.0f%%"%(Attributes.practice_quality(career)*100.0),"duration":"%d мин"%Calendar.TRAIN_MINUTES,"energy_cost":"−%d"%Calendar.TRAIN_ENERGY,"drills":rows}
 	board_data.merge(history_snapshot,true)
 	board.configure(board_data,Callable(self,"_train"),Callable(self,"_training_board_navigate"))
-	FaceitUI.condition_card(self,condition_row,career,true)
 	# The expensive history graph and its controls are built only when the
 	# skills tab is actually opened, not on every hidden-tab clock refresh.
 	skills.hide()
@@ -1973,7 +1930,7 @@ func _build_training() -> void:
 			_build_training_analytics(skills,development,rows,"" if ready else status_text)
 	)
 
-	FaceitUI.role_card(self,roles,Roles.player_data(career),true,true)
+	AimDevelopmentUI.roles(self,roles,Roles.player_data(career))
 	_finish_sections("SESSIONS")
 	set_meta("training_clock_revision",_training_clock_revision())
 
@@ -2103,7 +2060,9 @@ func _focus_analysis_training(focus: String) -> void:
 		return
 	var board:=page_container.find_child("AimTrainingBoard",true,false) as AimTrainingBoard
 	if is_instance_valid(board): board.select_kind(focus)
-	var target := page_container.find_child("TrainingStart_"+focus.replace(" ","_"),true,false) as Control
+	var target := page_container.find_child("TrainingSelectedStart",true,false) as Control
+	if not is_instance_valid(target):
+		target=page_container.find_child("TrainingStart_"+focus.replace(" ","_"),true,false) as Control
 	if is_instance_valid(target) and target.is_visible_in_tree():
 		page_scroll.ensure_control_visible(target)
 

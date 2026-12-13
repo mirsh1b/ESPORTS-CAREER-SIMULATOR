@@ -242,4 +242,12 @@ func _draw_text(value: String, position: Vector2, font_size: int, tint: Color, a
 	var font: Font = ThemeDB.fallback_font
 	if font == null:
 		return
-	draw_string(font, position, value, alignment, width, font_size, tint)
+	# Callers supply the text anchor. Godot aligns inside a box whose
+	# origin is always the left edge, even for centered or right-hand text.
+	var origin := position
+	if width > 0.0:
+		if alignment == HORIZONTAL_ALIGNMENT_CENTER:
+			origin.x -= width * 0.5
+		elif alignment == HORIZONTAL_ALIGNMENT_RIGHT:
+			origin.x -= width
+	draw_string(font, origin, value, alignment, width, font_size, tint)

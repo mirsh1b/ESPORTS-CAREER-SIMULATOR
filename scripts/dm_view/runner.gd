@@ -1,6 +1,7 @@
 extends "res://scripts/dm_view/stride.gd"
 
 const Gesture = preload("res://scripts/dm_view/gesture.gd")
+const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const Costume = preload("res://scripts/dm_view/costume.gd")
 const DYE := [0x16665bff,0x8e5032ff,0x574e60ff,0x65727aff,0x5e613dff,0x494969ff,0x754137ff,0x696041ff]
 const STRIPE := [0x29eeceff,0xe68c54ff,0xac96deff,0xdbe5e8ff,0xb5c56bff,0xdf97d2ff,0xd77969ff,0xe1bb72ff]
@@ -33,6 +34,8 @@ var velocity := Vector3.ZERO
 var spawn_age := 0.0
 var life := 0
 var fired := 0.0
+var burst: BurstPose
+var burst_glow := 0.0
 var action_serial := -1
 var action_age := 1.0
 var engagement := 0.0
@@ -145,6 +148,7 @@ func _shoe() -> MeshInstance3D:
 	return _cached(90+int(home))
 
 func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
+	clear_burst()
 	life = generation
 	variant = "BODY"
 	head = false
@@ -201,6 +205,7 @@ func finish_facing(serial: int, point: Vector3, dt: float) -> void:
 	rotation.y = rotate_toward(rotation.y,yaw,minf(0.43,dt*11.7))
 
 func cancel_accent() -> void:
+	clear_burst()
 	fired = 0.0
 	action_age = 1.0
 	action_serial = -1
@@ -213,6 +218,27 @@ func cancel_accent() -> void:
 	readiness = 0.0
 	warm = 0.0
 	contact_target = Vector2.ZERO
+
+func clear_burst() -> void:
+	burst = null
+	burst_glow = 0.0
+
+# Space calls this only after the actual source passed its final visual
+# checks. First frame, heading, contact height and marker are unchanged.
+func confirm_burst(event: Dictionary) -> void:
+	if not bool(event.get("burst",false)) or event.head or event.weapon!=costume.weapon_id: return
+	burst = BurstPose.new(event,action_age,code,manner,expression,affinity)
+	burst_glow = 1.0
+
+func _burst_lift() -> float:
+	if not burst: return 0.0
+	if (falling or guiding or burst.serial!=action_serial or burst.slot!=costume.weapon_id
+			or action_age<burst.start or action_age-burst.start>=BurstPose.SPAN):
+		clear_burst()
+		return 0.0
+	var cue := burst.sample(action_age)
+	burst_glow = cue.y
+	return cue.x
 
 func direct_pose(point: Vector3,amount: float) -> void:
 	_look_at = point
@@ -236,6 +262,7 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 # Only an already committed encounter can drive this pose. Neither the
 # pose nor any individual shoulder pulse creates a hit, sound or stat.
 func prepare(event: Dictionary, lateral_room: float) -> void:
+	if burst: clear_burst()
 	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until),expression,affinity,footwork)
 	readiness = clampf(cue.x,0.0,1.0)
 	warm = clampf(cue.y,0.0,0.55)
@@ -247,6 +274,7 @@ func prepare(event: Dictionary, lateral_room: float) -> void:
 	contact_target.y = clampf(cue.w,0.0,1.0)
 
 func impact(event: Dictionary, spot: Vector3, span: float) -> void:
+	clear_burst()
 	falling = true
 	head = bool(event.head)
 	variant = event.zone
@@ -294,4 +322,6 @@ func animate(dt: float) -> void:
 		contact_pose(_stance.x,_stance.y)
 	set_locomotion(route_profile,listening or engagement>0.0 or readiness>0.0 or warm>0.0 or fired>0.0,gait_vector.length())
 	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)
-	pose(pose_id,elapsed+_breath_offset,lerpf(0.922,0.813,footwork),maxf(fired,warm),stagger,drop,relax,variant if falling else "BODY",marker.mode)
+	# Pose only: never extend fired, focus or the root's turn lock.
+	var accent := maxf(maxf(fired,warm),_burst_lift())
+	pose(pose_id,elapsed+_breath_offset,lerpf(0.922,0.813,footwork),accent,stagger,drop,relax,variant if falling else "BODY",marker.mode)

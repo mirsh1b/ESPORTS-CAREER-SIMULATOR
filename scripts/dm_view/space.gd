@@ -115,6 +115,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			_settle_without_shot(b,pair)
 			flow.folded += 1
 			continue
+		a.clear_burst()
 		a.action_age = 0.0
 		a.engagement = 0.217
 		# Freeze the current visible animation anchor *before* the fall.
@@ -145,11 +146,12 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			flow.folded += 1
 			continue
 		a.action_serial = pair.id
+		a.confirm_burst(reaction)
 		b.action_serial = pair.id
 		b.action_age = 0.0
 		b.impact(reaction,a.position,float(pair.get("down_span",0.855)))
 		var own: bool = "you" in [a.uid,b.uid]
-		sounds.cue("contact",a.position,own)
+		sounds.contact(pair.weapon,a.position,own,bool(pair.get("burst",false)))
 		sounds.cue("fall",b.position,own)
 		if pair.head and a.uid == "you": sounds.cue("mark",a.position,true)
 	var local: Runner = players.get("you")

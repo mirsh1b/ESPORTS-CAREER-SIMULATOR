@@ -583,15 +583,16 @@ func _tags_and_contact() -> void:
 		if not _world.grow(4).has_point(p):
 			var waist := _screen(actor.to_global(actor.body.position))
 			if not _world.has_point(waist): continue
-		if actor.fired>0:
+		if actor.fired>0 or actor.burst_glow>0.0:
 			var source := actor.to_global(actor.tip)
 			# A visible actor is not evidence that the observer can see
 			# both endpoints. Never reveal a contact around a corner.
 			if (not lens.is_position_behind(source) and not lens.is_position_behind(actor.last_target)
 					and stage.crowd.plan.accent_clear(lens.global_position,source)
 					and stage.crowd.plan.accent_clear(lens.global_position,actor.last_target)
-					and stage.crowd.plan.accent_clear(source,actor.last_target)):
-				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you")
+					and stage.crowd.plan.accent_clear(source,actor.last_target)
+					and (not actor.burst or _burst_visible(actor,source))):
+				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
 		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue
@@ -650,20 +651,36 @@ func _tags_and_contact() -> void:
 		_blockers.append(plate.box)
 		_draw_plate(plate,small)
 
-func _flash(a: Vector2, b: Vector2, power: float, local: bool) -> void:
-	# A single short glint for the same contact as the feed/score, never
-	# a second decorative hit. Keep streaks out of the header and stats.
+func _burst_visible(actor: Runner, source: Vector3) -> bool:
+	# Don't chase a falling model or hold the actor's heading for an effect.
+	# If the original framing breaks, drop the glow rather than turning back.
+	var accent := actor.burst
+	var peer: Runner = stage.crowd.players.get(accent.peer)
+	if not is_instance_valid(peer) or not peer.visible or not peer.falling: return false
+	if peer.life!=accent.life or peer.since!=accent.joined or peer.fallen_on!=accent.serial: return false
+	var line := actor.position.direction_to(peer.position)
+	var art := actor.transform*actor.marker.transform
+	return (actor.transform.basis.x.dot(line)>=0.94 and art.basis.x.dot(art.origin.direction_to(actor.last_target))>=0.96
+			and line.dot(source.direction_to(peer.position+Vector3.UP*source.y))>=0.0
+			and stage.crowd.plan.clear(Layout.ground(actor.position),Layout.ground(source))
+			and stage.crowd.plan.clear(Layout.ground(actor.position),Layout.ground(peer.position)))
+
+func _flash(a: Vector2, b: Vector2, power: float, local: bool, glow: float=0.0) -> void:
+	# Only the source has a longer envelope. Neither the original streak
+	# nor the endpoint ever lights up again for an additional accent.
 	var delta := (b-a).normalized()
 	var color := Color(1.0,0.85,0.51,power*0.93)
 	if _world.grow(-16).has_point(a):
-		if _world.has_point(b) and (local or a.distance_squared_to(b)<680000):
+		if power>0.0 and _world.has_point(b) and (local or a.distance_squared_to(b)<680000):
 			draw_line(a,b,Color(color,0.46*power),1.8,true)
-		draw_circle(a,15.2*power,Color(1.0,0.55,0.172,power*0.4),true,-1,true)
-		draw_circle(a,6.6*power,color,true,-1,true)
+		var light := maxf(power,glow)
+		var ember := Color(1.0,0.85-0.09*glow,0.51-0.13*glow,light*0.93)
+		draw_circle(a,15.2*light,Color(1.0,0.55,0.172,light*0.4),true,-1,true)
+		draw_circle(a,6.6*light,ember,true,-1,true)
 		if delta.length_squared()>0.0 and _world.grow(-39).has_point(a):
-			var flick := delta.orthogonal() * 5.5 * power
-			draw_colored_polygon(PackedVector2Array([a-flick,a+delta*power*34,a+flick]),color)
-	if _world.grow(-19).has_point(b):
+			var flick := delta.orthogonal()*(5.5+2.0*glow)*light
+			draw_colored_polygon(PackedVector2Array([a-flick,a+delta*light*(34.0+2.0*glow),a+flick]),ember)
+	if power>0.0 and _world.grow(-19).has_point(b):
 		for j in 6:
 			var d := delta.rotated(j*1.04+power*0.2)
 			draw_line(b+d*4.2,b+d*(9.6+7.5*power),color,2.1,true)

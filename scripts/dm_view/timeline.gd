@@ -6,6 +6,7 @@ extends RefCounted
 const Ledger = preload("res://scripts/dm_view/ledger.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const Beat = preload("res://scripts/dm_view/beat.gd")
+const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const HISTORY := 5
 var people := {}
 var pose := {}
@@ -142,8 +143,8 @@ func _event(s: Ledger.Receipt, i: int) -> Dictionary:
 	var code := s.codes[i]
 	var a: Dictionary = s.roster[code >> 6]
 	var b: Dictionary = s.roster[(code >> 1) & 31]
-	# DM records a headshot flag, not limb HP. Non-HS animation selection
-	# exists only here; the variant never enters an event ledger or stats.
+	# DM records a headshot flag, not limb HP. The default non-HS pose
+	# and the visual override in _apply never enter the ledger or stats.
 	var zone := "HEAD" if (code&1) else ("LEGS" if posmod(s.first+i+str(b.id).hash(),4)==0 else "BODY")
 	return {"id":s.first+i,"zone":zone,"a":a.id,"b":b.id,"by":a.name,"victim":b.name,"head":bool(code & 1),
 		"weapon":a.weapon,"stamp":s.stamp,"a_join":a.joined,"b_join":b.joined}
@@ -173,6 +174,11 @@ func preparing() -> Array:
 
 func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	var event := _event(s,i)
+	# Only after reveal. Four body variants per one low variant before
+	# the close/occluded fallback. Never write these to the receipt.
+	if not event.head and event.zone in ["BODY","LEGS"] and BurstPose.supports(event.weapon):
+		event.burst = true
+		event.zone = "LEGS" if posmod(int(event.id)+str(event.b).hash(),5)==0 else "BODY"
 	event.life_a = _beat.marks[i].life_a
 	event.life_b = _beat.marks[i].life_b
 	event.down_span = _beat.marks[i].down_span

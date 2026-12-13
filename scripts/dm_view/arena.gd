@@ -67,7 +67,14 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_speed_strip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_toolbar.add_child(_speed_strip)
 	_sound = _button("",_toggle_sound)
-	_sound.tooltip_text = "Только звук текущей арены"
+	_sound.tooltip_text = ("Только звук текущей арены\n\n"
+		+ "«Gunshots!» — dklon, CC BY 3.0\n"
+		+ "https://opengameart.org/content/gunshots-0\n"
+		+ "https://creativecommons.org/licenses/by/3.0/\n"
+		+ "Нарезка, затухание, монтаж, сведение в моно,\n"
+		+ "изменение уровня и частоты дискретизации.\n\n"
+		+ "Другие звуки (CC0): kurt, rubberduck, iamoneabe.\n"
+		+ "Шаги (CC0): Fantozzi, нарезка qubodup.")
 	_slider = HSlider.new()
 	_slider.custom_minimum_size = Vector2(104,29)
 	_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER

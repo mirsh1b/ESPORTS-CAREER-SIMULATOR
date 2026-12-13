@@ -1,11 +1,22 @@
 extends Node3D
-# Original procedural foley for this display only. No imported audio, no
-# global RNG, no bus effects. Positional voices live in our private viewport.
+# CYBERSHOKE 3D only. Positional voices and their local variations never
+# reach the server, global RNG or bus effects. Credits: assets/audio/dm/CREDITS.txt.
+const CONTACTS := {
+	"AK-47":"ak47", "M4A1-S":"m4a1s", "M4A4":"m4a4", "AWP":"awp",
+	"Desert Eagle":"deagle", "USP-S":"usps", "Glock-18":"glock18"
+}
+const ACCENTS := ["AK-47","M4A1-S","M4A4"]
+const STONE := ["stone-l1","stone-r1","stone-l2","stone-r2","stone-l3","stone-r3"]
 const RATE := 24000
 const SOUNDS := {"contact":[0.165,0.78],"fall":[0.237,0.59],"step":[0.107,0.49],"return":[0.26,0.39],"mark":[0.135,0.36]}
 const VOICES := 8
 const FOOTSTEP_TRIM_DB := -5.0
 var bank := {}
+var _single := {}
+var _burst := {}
+var _steps: Array[AudioStream] = []
+var _side := PackedInt32Array([0,0])
+var _last_take := PackedInt32Array([-1,-1,-1,-1])
 var _voices: Array[AudioStreamPlayer3D] = []
 var _priorities: Array[float] = []
 var _camera: Camera3D
@@ -20,6 +31,14 @@ func setup(lens: Camera3D) -> void:
 	_camera = lens
 	for kind in SOUNDS:
 		bank[kind] = _make(kind)
+	# Decode at setup only. A partial set still has the old procedural cue.
+	for weapon in CONTACTS:
+		var file: String = CONTACTS[weapon]
+		_single[weapon] = _sample(file,bank["contact"])
+		if weapon in ACCENTS:
+			_burst[weapon] = _sample(file+"-burst",_single[weapon])
+	for stone in STONE:
+		_steps.append(_sample(stone,bank["step"]))
 	for i in VOICES:
 		var voice := AudioStreamPlayer3D.new()
 		voice.unit_size = 3.75
@@ -31,11 +50,17 @@ func setup(lens: Camera3D) -> void:
 		_voices.append(voice)
 		_priorities.append(0.0)
 
+func _sample(file: String, fallback: AudioStream) -> AudioStream:
+	var path := "res://assets/audio/dm/"+file+".wav"
+	if not ResourceLoader.exists(path): return fallback
+	var clip := ResourceLoader.load(path) as AudioStream
+	return clip if clip != null else fallback
+
 func _make(kind: String) -> AudioStreamWAV:
 	var length: float = SOUNDS[kind][0]
 	var samples := PackedByteArray()
-	# Trim the private clip once, after its limiter. Preserve spatial range,
-	# voice priority and the independent server hearing signal.
+	# This trim belongs only to the procedural fallback. Each stone WAV
+	# already includes the same -5 dB at source; never apply it again.
 	var trim := db_to_linear(FOOTSTEP_TRIM_DB) if kind=="step" else 1.0
 	samples.resize(2*roundi(RATE*length))
 	var noise := 93157
@@ -101,7 +126,27 @@ func step(at: Vector3, local: bool, gain: float) -> void:
 	_step_count += 1
 	cue("step",at,local,gain)
 
-func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0) -> void:
+# One confirmed event, one clip. Use the immutable event slot, not the
+# actor's current cosmetic or a setup change queued for the next receipt.
+func contact(weapon: String, at: Vector3, local: bool, burst: bool) -> void:
+	var clip: AudioStream = _single.get(weapon,bank["contact"])
+	if burst: clip = _burst.get(weapon,clip)
+	cue("contact",at,local,1.0,clip)
+
+func _footfall(local: bool) -> AudioStream:
+	# Keep our alternation independent of nearby voices. Each side picks
+	# from three distinct takes, never repeating its previous recording.
+	var channel := int(local)
+	var side := _side[channel]
+	_side[channel] = 1-side
+	var slot := 2*channel+side
+	var take := (_step_colour>>9)%3
+	if take == _last_take[slot]:
+		take = (take+1+((_step_colour>>18)&1))%3
+	_last_take[slot] = take
+	return _steps[2*take+side]
+
+func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0, clip: AudioStream = null) -> void:
 	if level <= 0.0 or _paused or _off: return
 	if not _allow and (not local or kind not in ["fall","contact"]): return
 	var distance := _camera.position.distance_to(at)
@@ -120,13 +165,13 @@ func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0) -> void:
 	voice.stop()
 	_priorities[which] = priority
 	voice.position = at
-	voice.stream = bank[kind]
-	# Vary only accepted footfalls. This local sequence never follows frame
-	# resets, changes the step schedule or consumes any game RNG. The pool
-	# is shared: restore neutral pitch for every non-step cue.
-	voice.pitch_scale = 1.0
+	# Only accepted footfalls vary. Always restore shared voice pitch.
+	var pitch := 1.0
 	if kind=="step":
 		_step_colour = (1103515245*_step_colour+12345) & 0x7fffffff
-		voice.pitch_scale = 1.0 + 0.04*(float(_step_colour)/1073741824.0-1.0)
+		clip = _footfall(local)
+		pitch += 0.04*(float(_step_colour)/1073741824.0-1.0)
+	voice.stream = clip if clip != null else bank[kind]
+	voice.pitch_scale = pitch
 	voice.volume_db = linear_to_db(maxf(0.001,level*gain*float(SOUNDS[kind][1]))) - (2.0 if local else 5.0)
 	voice.play()

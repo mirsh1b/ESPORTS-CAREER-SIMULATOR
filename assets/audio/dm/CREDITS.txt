@@ -1,0 +1,46 @@
+CYBERSHOKE  /  Звуки арены
+
+Названия игровых слотов не означают, что исходная запись сделана с соответствующим предметом.
+Смонтированная очередь — один звуковой эффект. Это не отдельные игровые события.
+
+CC BY 3.0 Unported  /  https://creativecommons.org/licenses/by/3.0/
+Gunshots! — dklon
+https://opengameart.org/content/gunshots-0
+https://opengameart.org/sites/default/files/gunshots.zip
+  ak47.wav         — gunshot_4.wav
+  ak47-burst.wav   — gunshot_4.wav, gunshot_3.wav, gunshot_7.wav
+Изменения: нарезка, затухание, монтаж короткой очереди, сведение в моно,
+приведение частоты и уровня, преобразование в PCM. Авторство указано по просьбе
+автора. Дополнительных ограничений на эти звуковые материалы нет.
+
+CC0 1.0  /  https://creativecommons.org/publicdomain/zero/1.0/
+Gunshots — kurt
+https://opengameart.org/content/gunshots
+  m4a1s.wav        — первая запись, фрагмент на отметке 1,39 с
+  m4a1s-burst.wav  — тот же фрагмент с дополнительным звуком rubberduck (см. ниже)
+
+25 CC0 bang / firework SFX — rubberduck
+https://opengameart.org/content/25-cc0-bang-firework-sfx
+https://opengameart.org/sites/default/files/25-CC0-bang-sfx.zip
+  m4a1s-burst.wav  — дополнительный слой shot_02.ogg
+  m4a4.wav         — bang_05.ogg
+  m4a4-burst.wav   — bang_05.ogg, shot_03.ogg
+  awp.wav          — cannon_02.ogg
+  deagle.wav       — bang_09.ogg
+  glock18.wav      — shot_01.ogg
+
+Random gunfire SFX — iamoneabe
+https://opengameart.org/content/random-gunfire-sfx
+https://opengameart.org/sites/default/files/gunfire_sfx.wav
+  usps.wav         — gunfire_sfx.wav
+
+Fantozzi's Footsteps (Grass/Sand & Stone) — Fantozzi, нарезка qubodup
+https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
+https://opengameart.org/sites/default/files/Fantozzi-footsteps.7z
+https://freesound.org/people/Fantozzi/packs/10338/
+  stone-l1.wav … stone-r3.wav — F-Fantozzi-StoneL1/R1/L2/R2/L3/R3.flac
+  В эти шесть файлов уже включено ослабление на 5 дБ. Не применять повторно.
+
+Адаптации CC0: нарезка, сведение в моно, изменение уровня, затухание,
+монтаж коротких серий и перевод в PCM. Файлы WAV: 48 кГц, 16 бит, моно.
+Лицензии выше относятся только к соответствующим звуковым материалам, не к коду игры.

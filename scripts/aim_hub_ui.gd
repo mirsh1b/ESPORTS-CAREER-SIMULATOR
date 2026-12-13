@@ -1936,20 +1936,20 @@ static func _cup_card(ui,parent:Control,event:Dictionary,selected:bool,now:int) 
 	var margin:=MarginContainer.new()
 	pick.add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,11 if compact else 16)
-	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,8 if compact else 13)
-	var card:=column(margin,7 if compact else 11)
-	var head:=row(card,8 if compact else 12)
-	_cup_art(head,class_fund,43. if compact else 63.)
-	var names:=column(head,4)
+	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,10 if compact else 14)
+	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,7 if compact else 10)
+	var card:=column(margin,5 if compact else 8)
+	var head:=row(card,7 if compact else 10)
+	_cup_art(head,class_fund,40. if compact else 55.)
+	var names:=column(head,2)
 	names.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var heading:=strong_label(title,19 if compact else 23,WHITE)
+	var heading:=strong_label(title,18 if compact else 21,WHITE)
 	heading.clip_text=false
 	heading.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	names.add_child(heading)
 	var subtitle:="%s   ·   Старт %s" if compact else "%s   ·   BO1 → BO3   ·   Старт %s"
 	names.add_child(label(subtitle%[event["mode"],start],15,ink))
-	var phase:=column(head,4)
+	var phase:=column(head,2)
 	phase.size_flags_horizontal=Control.SIZE_SHRINK_END
 	phase.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var state:=_cup_status(ui,status)
@@ -1965,7 +1965,7 @@ static func _cup_card(ui,parent:Control,event:Dictionary,selected:bool,now:int) 
 	countdown.visible=status in ["OPEN","PENDING"]
 	countdown.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	phase.add_child(countdown)
-	var details:=row(card,8 if compact else 12)
+	var details:=row(card,7 if compact else 10)
 	for item in [["Фонд","$%d"%Aim.prize_pool(event),WHITE],["Взнос","$%d"%fee if fee>0 else "Бесплатно",WHITE if fee>0 else GREEN],["Заявки" if compact else "Участники","%d / %d"%[enrolled.size(),capacity],WHITE]]:
 		var field:=row(details,7)
 		field.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -1976,7 +1976,7 @@ static func _cup_card(ui,parent:Control,event:Dictionary,selected:bool,now:int) 
 	_cup_bar(card,float(enrolled.size()),float(capacity),ORANGE if selected else ink,5)
 	_cup_tile_passive(margin)
 	var needed:=margin.get_combined_minimum_size()
-	pick.custom_minimum_size=Vector2(maxf(385. if compact else 455.,needed.x),maxf(104. if compact else 138.,needed.y))
+	pick.custom_minimum_size=Vector2(maxf(385. if compact else 455.,needed.x),maxf(96. if compact else 119.,needed.y))
 
 static func cup_pairs(cup: Dictionary) -> Array:
 	var stages: Array = []
@@ -2013,10 +2013,10 @@ static func cup_pairs(cup: Dictionary) -> Array:
 
 class CupTreeCanvas extends Control:
 	const CARD_W := 334.0
-	const CARD_H := 146.0
-	const PITCH := 154.0
-	const GAP := 36.0
-	const HEAD := 39.0
+	const CARD_H := 128.0
+	const PITCH := 136.0
+	const GAP := 32.0
+	const HEAD := 35.0
 	var stages: Array=[]
 	var ink := Color("#ff993d")
 	func _ready() -> void:
@@ -2111,8 +2111,9 @@ class CupMiniMap extends Control:
 				draw_rect(Rect2(center-Vector2(width,height)*0.5,Vector2(width,height)),tint)
 		var horizontal := viewport_scroll.get_h_scroll_bar()
 		var vertical := viewport_scroll.get_v_scroll_bar()
-		var origin := Vector2(horizontal.value,vertical.value)
-		var visible_size := Vector2(horizontal.page,vertical.page).min(extent)
+		# Hidden axes may retain the page length from the preceding layout.
+		var origin := Vector2(horizontal.value if horizontal.visible else 0.,vertical.value if vertical.visible else 0.)
+		var visible_size := Vector2(horizontal.page if horizontal.visible else extent.x,vertical.page if vertical.visible else extent.y).min(extent)
 		var visible_box := Rect2(field.position+origin*ratio,visible_size*ratio).intersection(field)
 		draw_rect(visible_box,Color(canvas.ink,0.12))
 		draw_rect(visible_box,canvas.ink,false,1.5,true)
@@ -2245,13 +2246,13 @@ static func _cup_player_signature(ui,id:String) -> Array:
 static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxContainer:
 	# A number denotes roster order, never a promised seed or opponent.
 	var own:=id=="you"
-	var card:=_cup_section(parent,Color("#33261f") if own else ALT,11,5)
+	var card:=_cup_section(parent,Color("#33261f") if own else ALT,8,4)
 	card.name="AimCupEntrant_%02d"%seed
-	var main:=row(card,12)
+	var main:=row(card,10)
 	var position:=fixed_label("%02d"%seed,15,ORANGE if own else MUTED,25)
 	position.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	main.add_child(position)
-	avatar(main,ui,id,42)
+	avatar(main,ui,id,38)
 	var identity:=column(main,2)
 	identity.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var nick:=profile_link(ui,identity,id,name_for(ui,id),17,ORANGE if own else WHITE)
@@ -2288,8 +2289,8 @@ static func _cup_entrant_card(ui,parent:Control,id:String,seed:int) -> VBoxConta
 
 static func _cup_bracket_player(ui,parent:Control,id:String,score:String,won:bool,empty_caption:String) -> HBoxContainer:
 	var own:=id=="you"
-	var strip:=row(parent,7)
-	strip.custom_minimum_size.y=41
+	var strip:=row(parent,6)
+	strip.custom_minimum_size.y=40
 	strip.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	if id.is_empty():
 		var waiting:=label(empty_caption,15,MUTED)
@@ -2329,7 +2330,7 @@ static func _pair_signature(pair: Dictionary,cup: Dictionary) -> Array:
 	return [pair.get("a",""),pair.get("b",""),pair.get("winner",""),pair.get("score",""),bool(pair.get("bye",false)),bool(pair.get("forfeit",false)),int(pair.get("best_of",1)),scores,pair.get("a","") in projected,pair.get("b","") in projected,int(pair.get("stage",-1))==int(cup.get("stage",-2)) and cup.get("status","")=="ACTIVE",bool(cup.get("display_live",false)) and int(pair.get("stage",-1))==int(cup.get("stage",-2)) and (pair.get("a","")=="you" or pair.get("b","")=="you")]
 
 static func _bracket(ui,parent:Control,cup:Dictionary) -> void:
-	var bracket := _cup_section(parent,PANEL,8,8)
+	var bracket := _cup_section(parent,PANEL,7,6)
 	bracket.name="AimCupBracket"
 	var stages := cup_pairs(cup)
 	if stages.is_empty(): return
@@ -2338,7 +2339,7 @@ static func _bracket(ui,parent:Control,cup:Dictionary) -> void:
 	ribbon.name="AimBracketRibbon"
 	ribbon.add_theme_constant_override("h_separation",5)
 	ribbon.add_theme_constant_override("v_separation",4)
-	var toolbar := row(bracket,8)
+	var toolbar := row(bracket,7)
 	var picker := OptionButton.new()
 	picker.name="AimBracketRound"
 	picker.custom_minimum_size.x=180
@@ -2363,14 +2364,14 @@ static func _bracket(ui,parent:Control,cup:Dictionary) -> void:
 	var previous := action(toolbar,"‹",func():
 		var choice := maxi(0,picker.selected-1)
 		picker.select(choice)
-		picker.item_selected.emit(choice),false,false,34)
+		picker.item_selected.emit(choice),false,false,31)
 	previous.size_flags_horizontal=Control.SIZE_SHRINK_END
 	previous.custom_minimum_size.x=38
 	previous.tooltip_text="Предыдущий раунд"
 	var following := action(toolbar,"›",func():
 		var choice := mini(picker.item_count-1,picker.selected+1)
 		picker.select(choice)
-		picker.item_selected.emit(choice),false,false,34)
+		picker.item_selected.emit(choice),false,false,31)
 	following.size_flags_horizontal=Control.SIZE_SHRINK_END
 	following.custom_minimum_size.x=38
 	following.tooltip_text="Следующий раунд"
@@ -2385,11 +2386,11 @@ static func _bracket(ui,parent:Control,cup:Dictionary) -> void:
 		picker.select(choice)
 		picker.item_selected.emit(choice)
 		var scroll := bracket.find_child("AimBracketScroll",true,false) as ScrollContainer
-		if is_instance_valid(scroll): scroll.set_deferred("scroll_vertical",0),false,false,34)
+		if is_instance_valid(scroll): scroll.set_deferred("scroll_vertical",0),false,false,31)
 	jump.custom_minimum_size.x=114
 	jump.tooltip_text="Перейти к последнему матчу с твоим участием"
 	jump.size_flags_horizontal=Control.SIZE_SHRINK_END
-	var mini_toggle := action(toolbar,"Мини-карта",Callable(),false,false,34)
+	var mini_toggle := action(toolbar,"Мини-карта",Callable(),false,false,31)
 	mini_toggle.name="AimBracketMiniToggle"
 	mini_toggle.size_flags_horizontal=Control.SIZE_SHRINK_END
 	mini_toggle.custom_minimum_size.x=132
@@ -2532,7 +2533,7 @@ static func _sync_bracket(ui,bracket:Control,cup:Dictionary,stages:Array,selecti
 			var text:="%s   %d/%d"%[captions[stage],int(r[0])+int(r[1]),int(r[2])]
 			var btn:=action(ribbon,text,func():
 				picker.select(number)
-				picker.item_selected.emit(number),false,selection==number,35)
+				picker.item_selected.emit(number),false,selection==number,32)
 			btn.clip_text=false
 			btn.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 			btn.add_theme_stylebox_override("normal",_cup_skin(Color("#33261f") if selection==number else ALT,14,5,7,ORANGE if selection==number else Color.TRANSPARENT))
@@ -2579,7 +2580,7 @@ static func _sync_bracket(ui,bracket:Control,cup:Dictionary,stages:Array,selecti
 			overview_map.name="AimBracketMiniMap"
 			overview_map.canvas=canvas
 			overview_map.viewport_scroll=scroll
-			overview_map.custom_minimum_size.y=72
+			overview_map.custom_minimum_size.y=48 if stages.size()<=3 else 68
 			overview_map.visible=bool(ui.get_meta("AimBracketMiniExpanded",false))
 			overview_map.tooltip_text="Нажми или перетащи, чтобы перемещаться по всей сетке"
 			target.add_child(overview_map)
@@ -2776,20 +2777,20 @@ static func _bracket_pair(ui,parent:Control,pair:Dictionary,cup:Dictionary,brack
 	var current:=stage==int(cup.get("stage",-2)) and str(cup.get("status",""))=="ACTIVE"
 	var playing:=current and mine and bool(cup.get("display_live",false)) and not finished
 	var waiting:=not finished and not current
-	var c:=_cup_section(parent,ACTIVE if mine else (PANEL.lerp(ALT,.38) if waiting else ALT),10,5)
+	var c:=_cup_section(parent,ACTIVE if mine else (PANEL.lerp(ALT,.38) if waiting else ALT),7,3)
 	var frame:=c.get_parent() as Control
 	frame.name="Card"
 	c.name="Players"
 	frame.custom_minimum_size=Vector2(CupTreeCanvas.CARD_W,CupTreeCanvas.CARD_H)
 	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	if mine: frame.add_theme_stylebox_override("panel",_cup_skin(ACTIVE,10,10,10,ORANGE))
-	elif waiting: frame.add_theme_stylebox_override("panel",_cup_skin(PANEL.lerp(ALT,.38),10,10,10,LINE))
+	if mine: frame.add_theme_stylebox_override("panel",_cup_skin(ACTIVE,7,7,9,ORANGE))
+	elif waiting: frame.add_theme_stylebox_override("panel",_cup_skin(PANEL.lerp(ALT,.38),7,7,9,LINE))
 	var head:=row(c,4)
 	var caption:="Матч %02d   ·   BO%d"%[index+1,best_of]
 	if is_instance_valid(bracket):
 		var inspect:=action(head,caption+"   ↗",func():
 			bracket.set_meta("inspected_match",_match_key(pair))
-			_refresh_match_inspector(ui,bracket,bracket.get_meta("cup_model",{}),bracket.get_meta("cup_stages",[])),false,false,25)
+			_refresh_match_inspector(ui,bracket,bracket.get_meta("cup_model",{}),bracket.get_meta("cup_stages",[])),false,false,23)
 		inspect.name="AimInspectMatch"
 		inspect.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		inspect.tooltip_text="Открыть подробности матча"
@@ -2893,20 +2894,34 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 	for child in inspector.get_children():
 		inspector.remove_child(child)
 		child.queue_free()
-	var details:=_cup_section(inspector,ALT,13,9)
-	var top:=row(details,10)
+	# Keep the draw in place when opening a result. The round strip sits
+	# beside the score on wide screens and flows beneath it only if needed.
+	var panel:=_cup_section(inspector,ALT,8,0)
+	var bar:=row(panel,10)
+	var flow:=HFlowContainer.new()
+	flow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	flow.add_theme_constant_override("h_separation",16)
+	flow.add_theme_constant_override("v_separation",5)
+	bar.add_child(flow)
+	var top:=row(flow,12)
+	top.size_flags_stretch_ratio=2.2
+	top.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var captions:=_round_captions(ui,int(cup.get("capacity",8)))
-	var title:=strong_label("%s   /   Матч %02d"%[captions[int(match_row["stage"])],int(match_row["match_index"])+1],16,MUTED)
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	title.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	top.add_child(title)
-	var close:=action(top,"×",func():
+	var heading:=column(top,0)
+	heading.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var title:=fixed_label(str(captions[int(match_row["stage"])]),15,WHITE)
+	title.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+	heading.add_child(title)
+	heading.add_child(label("Матч %02d"%[int(match_row["match_index"])+1],15,MUTED))
+	var close:=action(bar,"×",func():
 		bracket.set_meta("inspected_match","")
 		inspector.hide(),false,false,28)
-	close.custom_minimum_size.x=35
+	close.custom_minimum_size.x=32
+	close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
 	close.tooltip_text="Закрыть подробности"
-	var versus:=row(details,18)
+	var versus:=row(top,10)
 	var score:=_cup_score_parts(match_row)
 	var bye:=bool(match_row.get("bye",false))
 	var waiting_bye:=_cup_waits_for_bye(match_row)
@@ -2915,13 +2930,13 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 	for side in 2:
 		var id:=str(match_row.get("a" if side==0 else "b",""))
 		var winner:=not id.is_empty() and id==str(match_row.get("winner",""))
-		var team:=row(versus,10)
+		var team:=row(versus,7)
 		var points:=fixed_label(score[side],25,GREEN if winner else WHITE,38)
 		points.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		if not id.is_empty():
 			team.alignment=BoxContainer.ALIGNMENT_END if side==0 else BoxContainer.ALIGNMENT_BEGIN
 			var identity:=column(team,1)
-			identity.custom_minimum_size.x=180
+			identity.custom_minimum_size.x=136
 			identity.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 			identity.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 			var person:=profile_link(ui,identity,id,name_for(ui,id),18,colors[side])
@@ -2931,7 +2946,7 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 			points_aim.horizontal_alignment=person.alignment
 			identity.add_child(points_aim)
 			var rank:=_cup_faceit_badge(ui,team,id)
-			avatar(team,ui,id,36)
+			avatar(team,ui,id,32)
 			if side==0: team.move_child(rank,0)
 		else:
 			var wait:=label("Без соперника" if bye or waiting_bye else "Соперник не определён",16,MUTED)
@@ -2946,6 +2961,9 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 			team.move_child(points,0)
 			if not id.is_empty():
 				team.move_child(team.get_child(-1),1)
+	var details:=column(flow,2)
+	details.custom_minimum_size.x=360
+	details.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if bye:
 		details.add_child(label("Проход без соперника. Карта не игралась.",15,MUTED,true))
 	elif waiting_bye:
@@ -2965,10 +2983,11 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 			var rounds:Array=record.get("rounds",[])
 			if rounds.is_empty(): continue
 			has_rounds=true
-			var track:=row(details,4)
+			var track:=row(details,3)
 			var map_score:="%d : %d"%[int(record["our_score"]),int(record["enemy_score"])] if record.has("our_score") and record.has("enemy_score") else ""
-			var legend:=fixed_label("Карта %d    %s"%[i+1,map_score],15,MUTED,150 if not map_score.is_empty() else 70)
+			var legend:=fixed_label("Карта %d    %s"%[i+1,map_score],15,MUTED,120 if not map_score.is_empty() else 66)
 			legend.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
+			legend.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 			track.add_child(legend)
 			var total:=[0,0]
 			for j in rounds.size():
@@ -2979,7 +2998,7 @@ static func _refresh_match_inspector(ui,bracket:Control,cup:Dictionary,stages:Ar
 				tile.color=colors[side]
 				tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 				tile.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-				tile.custom_minimum_size=Vector2(4,13)
+				tile.custom_minimum_size=Vector2(4,16)
 				var winner_id:=str(match_row.get("a" if side==0 else "b",""))
 				tile.tooltip_text="Раунд %d   ·   %s   ·   %d : %d"%[j+1,name_for(ui,winner_id),total[0],total[1]]
 				track.add_child(tile)
@@ -3106,7 +3125,7 @@ static func _cup_view_revision(ui,data:Dictionary) -> Array:
 	return revision
 
 static func _cups(ui,page:Control,_s:Dictionary) -> void:
-	var host := column(page,12)
+	var host := column(page,9)
 	host.name="AimCupLiveHost"
 	_refresh_cup_host(ui,host)
 
@@ -3239,15 +3258,15 @@ static func _cup_registration(ui,parent:Control,data:Dictionary) -> void:
 		"RATING_LIMIT":"Выбери кубок без ограничения по рейтингу." if reg.get("eligibility_band","")!="ROOKIE" else "Этот кубок только для новичков. Выбери открытый кубок."
 	}
 	var title:="Заявка принята" if entered and status=="OPEN" else "Регистрация"
-	parent.add_child(strong_label(title,22,WHITE))
+	parent.add_child(strong_label(title,20,WHITE))
 	if status=="OPEN" and entered:
-		var leave:=action(parent,"Отменить заявку",Callable(ui,"_aim_leave_cup"),false,false,44)
+		var leave:=action(parent,"Отменить заявку",Callable(ui,"_aim_leave_cup"),false,false,40)
 		leave.name="AimCupWithdraw"
 		leave.disabled=busy
 		if fee>0: leave.tooltip_text="До старта можно отменить заявку и вернуть взнос."
 	else:
 		var caption:="Записаться   ·   $%d"%fee if fee>0 else "Записаться бесплатно"
-		var enter:=action(parent,caption,Callable(ui,"_aim_enter_cup"),true,false,46)
+		var enter:=action(parent,caption,Callable(ui,"_aim_enter_cup"),true,false,42)
 		enter.name="AimCupEnter"
 		enter.disabled=busy or not reason.is_empty()
 		if fee>0: enter.tooltip_text="Списание при записи. Возврат при выходе до старта или отмене кубка."
@@ -3259,7 +3278,7 @@ static func _cup_registration(ui,parent:Control,data:Dictionary) -> void:
 	if reason=="ACTIVE_CUP":
 		for other in data["events"]:
 			if other.get("id","")==reg["id"] or other.get("status","") not in ["OPEN","STARTED"] or not other.get("roster",[]).has("you"): continue
-			var resume:=action(parent,"Перейти к моему кубку   →",Callable(ui,"_aim_pick_cup").bind(str(other["id"])),false,false,39)
+			var resume:=action(parent,"Перейти к моему кубку   →",Callable(ui,"_aim_pick_cup").bind(str(other["id"])),false,false,35)
 			resume.disabled=busy
 			break
 	_cup_rule(parent)
@@ -3267,7 +3286,7 @@ static func _cup_registration(ui,parent:Control,data:Dictionary) -> void:
 	_cup_info(parent,"Дуэли для участия","%d / 5"%played,GREEN if played>=5 else WHITE)
 	_cup_bar(parent,played,5,GREEN if played>=5 else ORANGE,5)
 	if played<5 and not entered:
-		var duels:=action(parent,"Перейти к дуэлям   →",Callable(ui,"_aim_switch_tab").bind("DUELS"),false,false,39)
+		var duels:=action(parent,"Перейти к дуэлям   →",Callable(ui,"_aim_switch_tab").bind("DUELS"),false,false,35)
 		duels.disabled=busy
 
 static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
@@ -3278,7 +3297,7 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 	var live:=bool(data["bracket"].get("display_live",false))
 	var walkover:=bool(data["walkover"])
 	var opponent:=Aim.next_opponent(cup)
-	parent.add_child(strong_label(str(names[stage])+("" if final else "   ·   BO1"),22,ORANGE,true))
+	parent.add_child(strong_label(str(names[stage])+("" if final else "   ·   BO1"),20,ORANGE,true))
 	if final:
 		var series:=Aim.final_series(cup)
 		if not series.is_empty():
@@ -3286,7 +3305,7 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 			var own_score:Array=wins if series["a"]=="you" else [wins[1],wins[0]]
 			_cup_info(parent,"Счёт серии","%d : %d"%own_score)
 			if not walkover: _cup_info(parent,"Карта","%d / 3"%(series["maps"].size()+1))
-	var players:=_cup_section(parent,ALT,11,6)
+	var players:=_cup_section(parent,ALT,8,4)
 	players.name="AimCupCurrentMatch"
 	_cup_bracket_player(ui,players,"you","",false,"")
 	_cup_rule(players)
@@ -3297,7 +3316,7 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 		if not live: _cup_info(parent,"Последний старт карты",_cup_stamp(deadline-Calendar.AIM_MAX_MINUTES),ORANGE)
 		_cup_info(parent,"На карту","до %d мин  ·  %d энергии"%[Calendar.AIM_MAX_MINUTES,Calendar.AIM_ENERGY])
 	var caption:="Дальше по сетке" if walkover else ("Играть следующую карту" if final else "Играть матч")
-	var play:=action(parent,"Карта идёт" if live else caption,Callable(ui,"_aim_play").bind(true),true,false,45)
+	var play:=action(parent,"Карта идёт" if live else caption,Callable(ui,"_aim_play").bind(true),true,false,41)
 	play.name="AimCupPlay"
 	play.disabled=bool(data["blocked"])
 	if live:
@@ -3309,22 +3328,22 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 		parent.add_child(label("Проход без игры не расходует время на дуэль.",15,MUTED,true))
 
 static func _cup_awards(parent:Control,reg:Dictionary) -> void:
-	var prizes:=_cup_section(parent,PANEL,18,12)
+	var prizes:=_cup_section(parent,PANEL,14,9)
 	var total:=row(prizes)
 	var title:=strong_label("Заявленный фонд" if reg["status"]=="CANCELLED" else "Призовой фонд",20,WHITE)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	title.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	total.add_child(title)
-	total.add_child(fixed_label("$%d"%Aim.prize_pool(reg),25,GOLD))
+	total.add_child(fixed_label("$%d"%Aim.prize_pool(reg),23,GOLD))
 	if reg["status"]=="CANCELLED":
 		var caption:="Взносы возвращены участникам." if Aim.entry_fee(reg)>0 else "Призы не разыграны."
 		prizes.add_child(label(caption,15,MUTED,true))
 		return
 	var shares:=row(prizes,8)
 	for index in 2:
-		var share:=_cup_section(shares,ALT,12,4)
+		var share:=_cup_section(shares,ALT,9,3)
 		share.add_child(label("%d-е место"%(index+1),15,MUTED))
-		share.add_child(strong_label("$%d"%Aim.prize_for(reg,index==0),23,GOLD if index==0 else WHITE))
+		share.add_child(strong_label("$%d"%Aim.prize_for(reg,index==0),21,GOLD if index==0 else WHITE))
 	if Aim.semifinal_prize(reg)>0: _cup_info(prizes,"3–4-е места","$%d каждому"%Aim.semifinal_prize(reg))
 	if Aim.pooled_prizes(reg):
 		var pending:bool=reg.get("status","") in ["PENDING","OPEN"]
@@ -3333,13 +3352,13 @@ static func _cup_awards(parent:Control,reg:Dictionary) -> void:
 		else: prizes.add_child(label("Сумма взносов на момент жеребьёвки.",15,MUTED,true))
 
 static func _cup_my_form(ui,parent:Control) -> void:
-	var own:=_cup_section(parent,PANEL,18,10)
+	var own:=_cup_section(parent,PANEL,14,8)
 	var aim:=_cup_aim_rating(ui,"you")
 	var record:=_cup_aim_record(ui.career,"you")
 	var played:=int(record["played"])
 	var wins:=int(record["wins"])
 	var hero:=row(own,12)
-	avatar(hero,ui,"you",46)
+	avatar(hero,ui,"you",42)
 	var player:=column(hero,2)
 	profile_link(ui,player,"you",name_for(ui,"you"),18,WHITE)
 	player.add_child(label("AIM Elo  "+(str(aim) if aim>=0 else "—"),15,ORANGE))
@@ -3349,9 +3368,9 @@ static func _cup_my_form(ui,parent:Control) -> void:
 	_cup_bar(own,wins,played,GREEN,5)
 
 static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
-	side.add_theme_constant_override("separation",10)
+	side.add_theme_constant_override("separation",8)
 	var reg:Dictionary=data["reg"]
-	var entry:=_cup_section(side,PANEL,18,12)
+	var entry:=_cup_section(side,PANEL,14,9)
 	entry.name="AimCupRegistration"
 	if data["active"]:
 		_cup_play_panel(ui,entry,data)
@@ -3407,17 +3426,17 @@ static func _cup_lobby(ui,view:Control,reg:Dictionary,tabs:TabContainer,cols:int
 		"STARTED","FINISHED":
 			headline="Сетка недоступна"
 			caption="В архиве нет подтверждённых пар. Список участников сохранён."
-	var lobby:=_cup_section(view,PANEL,22,18)
+	var lobby:=_cup_section(view,PANEL,18,14)
 	lobby.name="AimCupBracket"
-	var hero:=column(lobby,9)
+	var hero:=column(lobby,7)
 	hero.name="AimCupLobby"
 	var preview:=not roster.is_empty()
 	if preview:
-		var feature:=row(hero,22)
-		_cup_art(feature,fund,96.)
+		var feature:=row(hero,18)
+		_cup_art(feature,fund,84.)
 		var copy:=column(feature,6)
 		copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		copy.add_child(strong_label(headline,30,WHITE,true))
+		copy.add_child(strong_label(headline,27,WHITE,true))
 		copy.add_child(label(caption,17,MUTED,true))
 		_cup_rule(lobby)
 	else:
@@ -3436,7 +3455,7 @@ static func _cup_lobby(ui,view:Control,reg:Dictionary,tabs:TabContainer,cols:int
 		heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		legend.add_child(heading)
 		if roster.size()>cols*3:
-			var all:=action(legend,"Весь список   →",func(): tabs.current_tab=1,false,false,38)
+			var all:=action(legend,"Весь список   →",func(): tabs.current_tab=1,false,false,34)
 			all.custom_minimum_size.x=168
 			all.size_flags_horizontal=Control.SIZE_SHRINK_END
 		lobby.add_child(grid)
@@ -3449,9 +3468,9 @@ static func _cup_lobby(ui,view:Control,reg:Dictionary,tabs:TabContainer,cols:int
 			if not id.is_empty(): _cup_entrant_card(ui,grid,id,index+1)
 	else:
 		hero.add_child(grid)
-		var art:=_cup_art(grid,fund,270.,true)
+		var art:=_cup_art(grid,fund,235.,true)
 		art.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		hero.add_child(fixed_label(headline,32,WHITE))
+		hero.add_child(fixed_label(headline,29,WHITE))
 		var note:=label(caption,18,MUTED,true)
 		note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		hero.add_child(note)
@@ -3477,7 +3496,7 @@ static func _cup_roster(ui,view:Control,reg:Dictionary,cols:int,tabs:TabContaine
 	var pages:=maxi(1,ceili(float(roster.size())/per_page))
 	var same_event:=str(ui.get_meta("AimCupRosterEvent",""))==str(reg["id"])
 	var current:=clampi(int(ui.get_meta("AimCupRosterPage",0)),0,pages-1) if same_event else 0
-	var entrants:=_cup_section(view,PANEL,16,12)
+	var entrants:=_cup_section(view,PANEL,14,9)
 	entrants.name="AimCupEntrants"
 	var head:=row(entrants,10)
 	var title:=strong_label("Участники   ·   %d / %d"%[roster.size(),capacity],21,WHITE)
@@ -3489,11 +3508,11 @@ static func _cup_roster(ui,view:Control,reg:Dictionary,cols:int,tabs:TabContaine
 		pager.size_flags_horizontal=Control.SIZE_SHRINK_END
 		var own:=roster.find("you")
 		if own>=0 and own/per_page!=current:
-			var locate:=action(pager,"Найти себя",_cup_entrants_page.bind(ui,view,reg,cols,own/per_page),false,false,36)
+			var locate:=action(pager,"Найти себя",_cup_entrants_page.bind(ui,view,reg,cols,own/per_page),false,false,33)
 			locate.custom_minimum_size.x=125
 		for delta in [-1,1]:
 			var destination:=current+int(delta)
-			var button:=action(pager,"‹" if delta<0 else "›",_cup_entrants_page.bind(ui,view,reg,cols,destination),false,false,36)
+			var button:=action(pager,"‹" if delta<0 else "›",_cup_entrants_page.bind(ui,view,reg,cols,destination),false,false,33)
 			button.custom_minimum_size.x=44
 			button.disabled=destination<0 or destination>=pages
 			button.tooltip_text="Предыдущая страница" if delta<0 else "Следующая страница"
@@ -3504,7 +3523,7 @@ static func _cup_roster(ui,view:Control,reg:Dictionary,cols:int,tabs:TabContaine
 	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	grid.columns=cols
 	grid.add_theme_constant_override("h_separation",10)
-	grid.add_theme_constant_override("v_separation",9)
+	grid.add_theme_constant_override("v_separation",8)
 	entrants.add_child(grid)
 	if roster.is_empty():
 		var note:="Запись откроется "+_cup_stamp(int(reg["open"]))+"." if reg["status"]=="PENDING" else "Никто не записался."
@@ -3528,7 +3547,7 @@ static func _cup_rules(ui,view:Control,data:Dictionary) -> void:
 	var cup:Dictionary=data["cup"]
 	var modern:=int(reg.get("format_version",0))==Aim.EVENING_VERSION
 	var fee:=Aim.entry_fee(reg)
-	var info:=_cup_section(view,PANEL,20,13)
+	var info:=_cup_section(view,PANEL,16,10)
 	info.add_child(strong_label("Условия участия",22,WHITE))
 	_cup_info(info,"Категория",_cup_limit(reg))
 	_cup_info(info,"Необходимые дуэли AIM","5")
@@ -3563,14 +3582,14 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	var bracket:Dictionary=data["bracket"]
 	var cards:=HFlowContainer.new()
 	cards.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	cards.add_theme_constant_override("h_separation",12)
-	cards.add_theme_constant_override("v_separation",10)
+	cards.add_theme_constant_override("h_separation",10)
+	cards.add_theme_constant_override("v_separation",8)
 	page.add_child(cards)
 	for event in data["events"]:
 		_cup_card(ui,cards,event,str(event["id"])==str(reg["id"]),int(data["now"]))
 	var width:=float(ui.page_scroll.size.x)
 	var wide:=width>=1240.
-	var content:Control=row(page,12) if wide else column(page)
+	var content:Control=row(page,10) if wide else column(page)
 	var body:=column(content,5)
 	body.size_flags_stretch_ratio=2.75
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL

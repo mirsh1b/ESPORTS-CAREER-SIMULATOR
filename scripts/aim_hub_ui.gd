@@ -2739,7 +2739,7 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	var roster_event:=str(reg["id"])
 	var roster_page:=clampi(int(ui.get_meta("AimCupRosterPage",0)),0,roster_pages-1) if str(ui.get_meta("AimCupRosterEvent",""))==roster_event else 0
 	var pagination:=row(entrants,6)
-	pagination.add_child(label("%d подтверждено · %d мест"%(roster.size(),capacity),11,MUTED))
+	pagination.add_child(label("%d подтверждено · %d мест"%[roster.size(),capacity],11,MUTED))
 	var prev:=action(pagination,"‹",func():
 		ui.set_meta("AimCupRosterEvent",roster_event)
 		ui.set_meta("AimCupRosterPage",roster_page-1)

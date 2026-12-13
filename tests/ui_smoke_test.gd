@@ -224,6 +224,10 @@ func _run() -> void:
 	AimModel.state(aim_probe)["daily_cups"] = []
 	AimModel.state(aim_probe)["daily_cup_day"] = 0
 	AimModel.state(aim_probe)["cup"] = {}
+	var cup_test_id:=str(aim_pool[0]["id"])
+	AimModel.state(aim_probe)["npc_stats"][cup_test_id]={"played":10,"wins":7,"losses":3,"mode_stats":{"RIFLE":{"played":5,"wins":4}}}
+	var sample_aim_record:Dictionary=AimSkin._cup_aim_record(aim_probe,cup_test_id)
+	assert(int(sample_aim_record["played"])==10 and int(sample_aim_record["wins"])==7 and is_equal_approx(float(sample_aim_record["winrate"]),70.0),"Cup UI must read saved AIM winrate totals")
 	game.set("aim_cup_id","")
 	game.set("career",aim_probe)
 	_career_navigation(game,"AIM")
@@ -235,6 +239,17 @@ func _run() -> void:
 	assert(game.get("aim_cup_id")==str(daily[1]["id"]))
 	assert(game.get("page_container").find_child("AimCupBracket",true,false)!=null)
 	_press_named(game.get("page_container"),"AimCupSelect_"+first_id)
+	var cup_lobby_grid:=game.get("page_container").find_child("AimCupLobbyGrid",true,false) as GridContainer
+	assert(is_instance_valid(cup_lobby_grid) and cup_lobby_grid.get_child_count()>0,"Cup lobby must render a visual seed grid")
+	var fixture_parent:=VBoxContainer.new()
+	var fixture_card:=AimSkin._cup_entrant_card(game,fixture_parent,cup_test_id,1)
+	assert(fixture_card.find_child("AimCupAimElo",true,false)!=null and fixture_card.find_child("AimCupAimWinrate",true,false)!=null,"Entrant card must expose AIM Elo and winrate")
+	var fixture_profile:Dictionary=World.profile(aim_probe,cup_test_id)
+	if int(fixture_profile.get("elo",0))>=100:
+		assert(fixture_card.find_child("AimCupFaceitLevel",true,false)!=null,"Entrant card must expose FACEIT level")
+	var fixture_wr:=fixture_card.find_child("AimCupAimWinrate",true,false) as Label
+	assert(fixture_wr.tooltip_text.contains("RIFLE"),"AIM winrate tooltip must include discipline breakdown when present")
+	fixture_parent.free()
 	var cup_bracket := game.get("page_container").find_child("AimCupBracket",true,false) as Control
 	var clicked := ""
 	for link in cup_bracket.find_children("NicknameLink*","Button",true,false):
@@ -273,6 +288,10 @@ func _run() -> void:
 			if tab=="CUPS":
 				assert(aim_body.find_child("AimCupEntrants",true,false)!=null)
 				assert(aim_body.find_child("AimCupRegistration",true,false)!=null)
+				assert(aim_body.find_child("AimCupEntrantsGrid",true,false)!=null)
+				var cup_level:=aim_body.find_child("AimCupPlayerFaceitLevel",true,false)
+				var cup_wr:=aim_body.find_child("AimCupPlayerAimWinrate",true,false)
+				assert(cup_level!=null and cup_wr!=null,"Bracket cards must show FACEIT level and AIM winrate")
 			if tab=="DUELS":
 				assert(aim_body.find_child("AimNpcDuels",true,false)!=null)
 				for control in ["AimHero","AimRecentSummary","AimCommunityPreview","AimModeRIFLE","AimModePISTOL","AimModeAWP"]:

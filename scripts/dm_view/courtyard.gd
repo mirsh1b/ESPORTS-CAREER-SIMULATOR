@@ -2,8 +2,8 @@ extends "res://scripts/dm_view/arcade.gd"
 
 const Arcade = preload("res://scripts/dm_view/arcade.gd")
 const Finishes = preload("res://scripts/dm_view/masonry.gdshader")
-const SAND := Color("#c2a887")
-const BRICK := Color("#b56539")
+const SAND := Color("#bca585")
+const BRICK := Color("#aa5637")
 var materials := []
 
 func construct(plan: Layout) -> void:
@@ -18,21 +18,16 @@ func construct(plan: Layout) -> void:
 		var frontage := Arcade.new()
 		add_child(frontage)
 		frontage.stripe(plan.walls[i],i,materials)
+		lens_bounds.append_array(frontage.lens_bounds)
 	for i in plan.paths.size():
 		var line: Array = plan.paths[i].duplicate()
-		var lane: Array = Layout.LANES[i]
-		for k in 2:
-			if k == 1: line.reverse()
-			var space: Rect2 = Layout.ZONES[lane[k]]
-			for j in range(1,line.size()):
-				var a: Vector2 = line[j-1]
-				var b: Vector2 = line[j]
-				if space.has_point(b): continue
-				var gap := b.clamp(space.position,space.end)
-				var portal := Arcade.new()
-				add_child(portal)
-				portal.opening(gap,b.direction_to(a),lane[2],lane[k]+i,materials)
-				break
+		line.reverse()
+		# Doors and head-height sight lines use one shared opening plan.
+		for gate: Dictionary in plan.portals[i]:
+			var portal := Arcade.new()
+			add_child(portal)
+			portal.opening(gate.gap,gate.axis,gate.width,gate.index,materials)
+			lens_bounds.append_array(portal.lens_bounds)
 		# A hanging telephone line and hook between the two inner bends.
 		if i not in [3,6,11]:
 			var p := Layout.lift(line[1])+Vector3.UP*4.307
@@ -50,21 +45,25 @@ func _interiors() -> void:
 		var centre := Layout.lift(roof.get_center())
 		var span := Vector3(roof.size.x+0.415,0.297,roof.size.y+0.415)
 		var y := 4.23 if j<2 else 4.431
-		stone.box(centre+Vector3.UP*y,span,LIME.darkened(0.25))
+		stone.box(centre+Vector3.UP*y,span,LIME.darkened(0.175))
 		var repeats := maxi(2,floori(span.x/2.257))
 		for k in repeats:
 			var offset := ((k+0.5)/repeats-0.5)*span.x
 			var beam := centre+Vector3(offset,y-0.191,0)
-			wood.box(beam,Vector3(0.202,0.266,span.z),UMBER)
+			wood.box(beam,Vector3(0.202,0.266,span.z),Color(UMBER, 0.5))
 			if k%3==0:
 				_lamp(beam+Vector3.DOWN*0.671)
 				paint.bar(beam,beam+Vector3.DOWN*0.63,0.035,0.035,STEEL)
 		for side in [-1,1]:
-			wood.box(centre+Vector3(0,y-0.225,side*(span.z*0.42)),Vector3(span.x,0.208,0.216),WOOD.darkened(0.26))
+			wood.box(centre+Vector3(0,y-0.225,side*(span.z*0.42)),Vector3(span.x,0.208,0.216),Color(WOOD.darkened(0.26), 0.5))
 		var bounce := OmniLight3D.new()
 		bounce.omni_range = 9.55
-		bounce.light_color = Color("#ffdbaf")
-		bounce.light_energy = 1.029
+		# Warm workshop, pale gallery, skylight in the covered alleys.
+		# Spread the existing pool of light without extending its range.
+		bounce.light_color = Color("#ffd199") if j == 0 else (Color("#ffe3bc") if j == 1 else Color("#ffebd4"))
+		bounce.omni_attenuation = 0.84 if j < 2 else 0.92
+		bounce.light_energy = 1.19 if j < 2 else 1.025
+		bounce.light_specular = 0.27
 		bounce.shadow_enabled = false
 		bounce.position = centre+Vector3.UP*3.13
 		bounce.distance_fade_enabled = true
@@ -90,10 +89,10 @@ func _interiors() -> void:
 
 func _lamp(pos: Vector3) -> void:
 	var emitter := StandardMaterial3D.new()
-	emitter.albedo_color = Color("#ffeac3")
+	emitter.albedo_color = Color("#ffe4b2")
 	emitter.emission_enabled = true
-	emitter.emission = Color("#ffcd84")
-	emitter.emission_energy_multiplier = 0.62
+	emitter.emission = Color("#ffbf64")
+	emitter.emission_energy_multiplier = 0.76
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(0.256,0.175,0.275)
 	mesh.material = emitter
@@ -110,6 +109,7 @@ func _street() -> void:
 		var p := Layout.lift(Layout.PACKS[i])
 		var col := SHUTTER if i%2 else UMBER
 		var size := 1.52 if i in Layout.TALL else 0.944
+		if i in Layout.TALL: _lens_box(p + Vector3.UP * 1.36, Vector3(2.17, 2.72, 2.17))
 		_crate(p,size,0.012*i)
 		if i in Layout.TALL:
 			_crate(p+Vector3(0.045,size,-0.01),1.191,-0.104)
@@ -161,7 +161,7 @@ func _palm(p: Vector3,side: int) -> void:
 		for j in range(1,8):
 			var f := j/7.0
 			var top := trunk+dir*f*(2.45+0.782*sin(i))+Vector3.UP*(3.621*f-4.57*f*f+0.84*sin(i*1.56)*f)
-			var tint := Color("#858343").darkened((i%3)*0.138)
+			var tint := Color("#687844").darkened((i%3)*0.138)
 			wood.bar(last,top,0.046,0.039,tint)
 			for s in [-1,1]:
 				var w: Vector3 = cross*s*(0.446-0.031*j)

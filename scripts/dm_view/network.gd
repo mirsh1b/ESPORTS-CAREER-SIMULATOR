@@ -257,6 +257,7 @@ func place(actor, peers: Array) -> void:
 	var tangent := points[actor.origin].direction_to(points[actor.goal])
 	var normal := tangent.orthogonal()
 	actor.pos = initial.p + normal*actor.offset
+	actor.before = actor.pos
 	actor.yaw = tangent.angle()
 	actor.course = actor.yaw
 	actor.goal_offset = actor.offset
@@ -264,6 +265,10 @@ func place(actor, peers: Array) -> void:
 	actor.hold = 0.0
 	actor.waited = 0.0
 	actor.stall = 0.0
+	actor.recover_for = 0.0
+	actor.retry = 0
+	actor.spacing = 1.0
+	actor.shift = 0.0
 	actor.previous = -1
 	actor.destination = -1
 	actor.recent.clear()
@@ -334,6 +339,9 @@ func _turn(actor,peers: Array) -> void:
 	var bend := incoming.dot(outgoing)<0.80
 	actor.origin = here
 	actor.goal = chosen
+	actor.stall = 0.0
+	actor.retry = 0
+	actor.recover_for = 0.0
 	# Change lanes at actual corners; the current position never jumps.
 	if bend or _choice(actor,77)<0.18:
 		var side := 1.0 if _choice(actor,13)>0.34 else -1.0
@@ -344,9 +352,61 @@ func _turn(actor,peers: Array) -> void:
 		var duration := 0.17 if actor.profile==PRESS else (0.43 if actor.profile==ROAM else 0.73)
 		actor.hold = duration*(0.73+_choice(actor,45)*0.46)
 
+# Correct a blocked line with a small walkable move. Prefer the projection
+# on this graph edge, then the open shoulder. Never snap to a waypoint or
+# use an off-graph shortcut to a character on the other side of a wall.
+func _rejoin(actor,link: Vector2,step: float) -> Vector2:
+	var here: Vector2 = actor.pos
+	var centre := Geometry2D.get_closest_point_to_segment(here,points[actor.origin],points[actor.goal])
+	var inset := centre.move_toward(points[actor.goal],0.72)
+	var aim := here.direction_to(inset)
+	var side := 1.0 if (actor.salt+actor.retry)%2==0 else -1.0
+	for delta: Vector2 in [aim,here.direction_to(centre),link,aim.rotated(0.82*side),aim.rotated(-0.82*side)]:
+		if delta.length_squared()<0.1: continue
+		var point := here+delta*step
+		if layout().walkable(point,CLEARANCE): return point
+	return here
+
+# Never cross bodies in the middle of a step. An already advanced neighbour
+# contributes its whole motion, not just its end point. A pending neighbour
+# is stationary here and will check this same relative segment on its turn.
+const ROOM := 0.79
+const CLEARANCE := 0.57
+
+func _permitted(actor,point: Vector2,peers: Array) -> bool:
+	for other in peers:
+		if actor==other or other.life==0 or other.down>0: continue
+		var start: Vector2 = actor.before-other.before
+		if start.length_squared()>4.41: continue
+		var finish: Vector2 = point-other.pos
+		var change := finish-start
+		var l := change.length_squared()
+		var t := clampf(-start.dot(change)/l,0.0,1.0) if l>0.000001 else 0.0
+		# Legacy overlaps can still separate; no step may deepen one.
+		if (start+change*t).length_squared()+0.00001 < minf(ROOM*ROOM,start.length_squared()):
+			return false
+	return true
+
+func _pass(actor,point: Vector2,peers: Array,side: Vector2) -> Vector2:
+	if _permitted(actor,point,peers): return point
+	var here: Vector2 = actor.pos
+	var shift := here.distance_to(point)
+	# Opposing headings use the same local passing side, thus different
+	# sides of the street. Following traffic slows instead of overtaking
+	# through somebody else's torso. Never move a planted foot at rest.
+	if shift>0.005:
+		for scale: float in [0.83,-0.65]:
+			var end := here+side*scale*shift
+			if layout().walkable(end,CLEARANCE) and _permitted(actor,end,peers): return end
+		for fraction: float in [0.65,0.28]:
+			var short := here.lerp(point,fraction)
+			if _permitted(actor,short,peers) and layout().walkable(short,CLEARANCE): return short
+	return here
+
 func walk(actor, peers: Array, dt: float) -> void:
 	actor.waited += dt
 	actor.hold = maxf(0.0,actor.hold-dt)
+	actor.recover_for = maxf(0.0,actor.recover_for-dt)
 	actor.offset = move_toward(actor.offset,actor.goal_offset,1.36*dt)
 	var link := points[actor.origin].direction_to(points[actor.goal])
 	var target: Vector2 = points[actor.goal]+link.orthogonal()*actor.offset
@@ -364,19 +424,33 @@ func walk(actor, peers: Array, dt: float) -> void:
 		if actor==other or other.life==0 or other.down>0.0: continue
 		var difference: Vector2 = actor.pos-other.pos
 		var d := difference.length_squared()
-		if d>=4.0: continue
+		if d>=4.0 or not layout().clear(actor.pos,other.pos): continue
 		var side := difference.dot(perpendicular)
 		var behind := difference.dot(direction)<0.0
 		if behind and absf(side)<0.68: separation = minf(separation,0.42+0.14*d)
-		if absf(side)<0.04: side = 0.04 if actor.salt>other.salt else -0.04
+		if absf(side)<0.04:
+			var opposite := direction.dot(Vector2.from_angle(other.course))<0.0
+			side = 0.04 if opposite or actor.salt>other.salt else -0.04
 		bias += signf(side)*(4.0-d)*(0.32 if behind else 0.09)
 	var steer := (direction+perpendicular*clampf(bias,-1.2,1.2)).normalized()
 	var pace: float = actor.speed*(1.07 if actor.profile==PRESS else (0.90 if actor.profile==WAIT else 1.0))
 	pace *= separation*lerpf(1.0,0.31,smoothstep(0.49,2.01,absf(turn)))
-	if actor.lock>0.0 or actor.hold>0.0:
-		pace = 0.0
-	elif not actor.focus.is_empty():
-		pace *= 0.47
+	if not actor.focus.is_empty():
+		# Use the last perceived cue, not another actor's hidden position.
+		# Keep forward travel bounded during acquisition, with a slight arc
+		# before returning to the route. Stop only for the finite lock.
+		var to_cue: Vector2 = actor.cue-actor.pos
+		var side := to_cue.normalized().orthogonal()*float(actor.shift)
+		steer = (steer+side*1.35).normalized()
+		pace *= actor.spacing
+		if actor.lock>0:
+			pace = 0.0
+		elif to_cue.length_squared()<5.76 and steer.dot(to_cue)>0.0:
+			steer = (steer.slide(to_cue.normalized())+side*0.68).normalized()
+			if steer.length_squared()<0.1: steer = perpendicular
+		var lateral: Vector2 = actor.pos+steer*maxf(0.8,dt*pace)
+		if not layout().walkable(lateral,CLEARANCE): steer = direction
+	elif actor.hold>0.0: pace = 0.0
 	elif actor.alert>0.0:
 		pace *= 0.74
 	# Brake into a bend or a sighting. On a near U-turn do not continue
@@ -384,19 +458,34 @@ func walk(actor, peers: Array, dt: float) -> void:
 	if absf(turn)>1.59: pace = 0.0
 	var drive: Vector2 = actor.velocity.move_toward(steer*pace,dt*(16.0 if pace<0.7 else 11.8))
 	var next: Vector2 = actor.pos+drive*dt
-	if not layout().walkable(next,0.65):
-		# Slide towards the centre of this SAME validated edge. No
-		# position resets, and no movement through cover/closed walls.
-		var projection := Geometry2D.get_closest_point_to_segment(actor.pos,points[actor.origin],points[actor.goal])
-		var centre := projection.move_toward(points[actor.goal],0.72)
-		next = actor.pos.move_toward(centre,pace*dt)
-		if not layout().walkable(next,0.49): next = actor.pos
-	if actor.pos.distance_squared_to(next)<0.0001 and pace>1:
+	var recovering: bool = actor.recover_for>0.0 and actor.focus.is_empty()
+	if recovering or not layout().walkable(next,CLEARANCE):
+		next = _rejoin(actor,link,minf(dt*pace,drive.length()*dt))
+	# Also detect circling against a wall while still taking small steps.
+	# A hold, turn, sighting or crowd pause is deliberate, not a jam.
+	next = _pass(actor,next,peers,perpendicular)
+	var gained: float = actor.pos.distance_to(target)-next.distance_to(target)
+	if pace>1.0 and absf(turn)<0.84 and actor.focus.is_empty() and gained<0.035:
 		actor.stall += dt
-		if actor.stall>0.34:
+		if actor.stall>=0.45:
 			actor.offset = 0.0
 			actor.goal_offset = 0.0
-	else: actor.stall = 0.0
+			actor.stall = 0.0
+			actor.recover_for = 0.45
+			actor.retry += 1
+			if actor.retry>=3:
+				# Walk back along the physical edge and request another
+				# route at the junction, including after a roster shrink.
+				var blocked: int = actor.goal
+				actor.goal = actor.origin
+				actor.origin = blocked
+				actor.destination = -1
+				actor.recent.append(blocked)
+				if actor.recent.size()>5: actor.recent.pop_front()
+				actor.retry = 0
+	else:
+		actor.stall = 0.0
+		if gained>0.14: actor.retry = 0
 	actor.velocity = (next-actor.pos)/dt
 	actor.distance += actor.pos.distance_to(next)
 	actor.pos = next

@@ -43,10 +43,11 @@ static func migrate_rankings(s: Dictionary,day: int) -> void:
 	s["ranking_version"]=RANK_VERSION
 	s["ranking_started_day"]=day
 
-static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,n: int,_opposition: float,rank_sample: Array = [],rank_eligible: bool = true) -> void:
-	if minutes<=0 or n<2: return
+# A confirmed sub-minute receipt updates lifetime counters immediately.
+# It cannot qualify for a cash-ranked sample or award a training minute.
+static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array) -> void:
 	var id := str(p.get("id",""))
-	if id.is_empty(): return
+	if id.is_empty() or minutes<0: return
 	if not s.get("career_profiles") is Dictionary: s["career_profiles"]={}
 	var profiles: Dictionary=s["career_profiles"]
 	var profile: Dictionary=profiles.get(id,{})
@@ -62,12 +63,20 @@ static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes
 	# Existing live NPC rows have joined_at; unknown legacy visits are not guessed.
 	if p.has("joined_at"):
 		var visit := map_name+"/"+str(p["joined_at"])
+		if id=="you" and s.get("session",{}).has("live_ticks"):
+			visit += "/v"+str(s.get("live_serial",0))
 		if str(profile["last_visit"])!=visit:
 			profile["sessions"]=int(profile["sessions"])+1
 			profile["last_visit"]=visit
 	profile["last_day"]=day
 	profile["name"]=str(p.get("name",id))
 	profiles[id]=profile
+
+static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,n: int,_opposition: float,rank_sample: Array = [],rank_eligible: bool = true,counts_posted: bool = false) -> void:
+	if minutes<=0 or n<2: return
+	var id := str(p.get("id",""))
+	if id.is_empty(): return
+	record_totals(s,p,map_name,day,minutes,[0,0,0] if counts_posted else count)
 	# Career totals are unconditional. Cash-ranked samples need authentic
 	# contact expectations from the exact combat slice, and a valid account.
 	if n<6 or not rank_eligible or rank_sample.size()!=2: return

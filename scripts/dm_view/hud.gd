@@ -1,19 +1,20 @@
 extends Control
+const Scoreboard = preload("res://scripts/dm_view/scoreboard.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Stage = preload("res://scripts/dm_view/stage.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
-const INK := Color("#071515")
+const INK := Color("#09181d")
 const PALE := Color("#afcbc6")
 const MILK := Color("#eff8f6")
 const TEAL := Color("#4df5ce")
 const RED := Color("#ffa076")
 const LEMON := Color("#ffdf88")
 const GLASS := Color("#071817e6")
-const TOP := 75.0
-const FOOT := 61.0
+const TOP := 70.0
+const FOOT := 58.0
 
 const Badge = preload("res://scripts/faceit_level_badge.gd")
 const GOLD := Color("#ffda8b")
@@ -23,6 +24,9 @@ var stage: Stage
 var flow: Flow
 var server := ""
 var minutes := 0
+var elapsed_seconds := 0
+var lag_seconds := 0
+var orbit_active := false
 var goal := 0
 var paused := false
 var speed := 1.0
@@ -34,36 +38,64 @@ var _blockers := []
 var _tiles := {}
 var _world := Rect2()
 
-# Only visible actors in the current roster can enter the draw list. Retain
-# the typography across frames, not a reference to a player or their profile.
+# Harness-only visual switch. Do not write to the session, controls or
+# saved preferences. Keep header, footer and actual contact effects identical.
+var clean_view := false:
+	set(value):
+		if clean_view==value: return
+		clean_view = value
+		queue_redraw()
+
+# Projected sizes follow FOV/window/zoom, not arbitrary world distance.
+# Dropping a band takes eight extra points, so an archway doesn't cause
+# alternating full / compact plates with every step of the character.
+const BANDS := [0.0,56.0,108.0,184.0]
+var _paint_index := 0
+
+var _pinned_id := -1
+var _pinned_until := -1
+
+# Retain typography only for a matching visit. The current projection and
+# visibility are re-evaluated for each frame, never smoothed through walls.
 class Plate:
 	var uid := ""
 	var joined := -1
+	var life := -1
+	var last_draw := -1
+	var pin_world := Vector3.ZERO
 	var kills := -1
 	var deaths := -1
 	var score := ""
 	var score_px := 0
 	var score_width := 0.0
-	var inline_score := false
-	var crowded := false
 	var raw := ""
 	var nick := ""
 	var title_width := 0.0
+	var title_limit := 0
 	var px := 0
 	var elo := -1
 	var badge: Texture2D
 	var level := -1
 	var pro := false
 	var own := false
-	var close := false
-	var down := false
-	var receipt := ""
+	var recent := false
 	var depth_sq := 0.0
-	var content_width := 0.0
-	var receipt_width := 0.0
-	var offset := Vector2.ZERO
+	var band := -1
+	var model_height := 0.0
+	var width_cap := 0.0
+	var pose_age := 0.0
+	var brief_until := 0.0
 	var anchor := Vector2.ZERO
+	var silhouette := Rect2()
 	var box := Rect2()
+	var compact := false
+	var draw_level := false
+	var draw_pro := false
+	var draw_score := false
+	var icon := 0.0
+	var chip := 0.0
+	var full_title := 0.0
+	var down_alpha := 0.0
 
 var _plates := {}
 var _roster_revision := -1
@@ -81,6 +113,14 @@ func sample_ear(delta: float) -> void:
 			ear_at = signal_row[1]
 
 func update_notices() -> void:
+	# Several events can be presented in one frame. Select our encounter
+	# from the same authoritative prefix, not merely the last global event.
+	if flow.personal.is_empty():
+		_pinned_id = -1
+		_pinned_until = -1
+	elif _pinned_id!=int(flow.personal.id):
+		_pinned_id = int(flow.personal.id)
+		_pinned_until = elapsed_seconds+3
 	var arrivals := flow.joined.size()
 	var departures := flow.left.size()
 	if arrivals + departures > 0:
@@ -96,10 +136,7 @@ func update_notices() -> void:
 
 func _tag(x: float, y: float, value: String, px: int, color: Color, centre := false, bold := true, limit := -1.0) -> void:
 	var font: Font = BOLD if bold else REG
-	if limit > 0 and font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > limit:
-		while value.length()>1 and font.get_string_size(value+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,px).x > limit:
-			value = value.left(-1)
-		value += "…"
+	if limit>=0: value = Scoreboard.fitted(font,value,limit,px)
 	if centre: x -= font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x*0.5
 	draw_string(font,Vector2(x,y).round(),value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
@@ -120,91 +157,134 @@ func _draw() -> void:
 	_world = Rect2(0,TOP,size.x,size.y-TOP-FOOT)
 	_blockers.clear()
 	if not flow.people.has("you") or not stage.crowd.players.has("you") or not stage.crowd.players["you"].visible:
+		_plates.clear()
 		draw_rect(Rect2(Vector2.ZERO,size),INK)
-		_tag(size.x/2,size.y/2,"Ожидание данных сервера",23,PALE,true)
+		_tag(size.x/2,size.y/2-24,"CYBERSHOKE    /    FFA    ·    "+server,17,TEAL,true)
+		_tag(size.x/2,size.y/2+12,"Ожидание данных сервера",24,MILK,true)
+		_tag(size.x/2,size.y/2+43,"Пауза" if paused else "Табло доступно по TAB",17,PALE,true,false)
 		return
 	if stage.spawn_cut > 0:
 		draw_rect(_world,Color(0.73,0.87,0.79,stage.spawn_cut*2.35))
 	_header(flow.people["you"])
 	_footer()
-	_activity()
-	_leaders()
-	_messages()
-	_radar()
+	if not clean_view:
+		_activity()
+		_messages()
+		_radar()
 	_tags_and_contact()
 
 func _header(own: Dictionary) -> void:
 	var w := size.x
-	var short := w < 1160
-	var tiny := w < 785
+	var short := w<1160
+	var tiny := w<805
+	var margin := 12.0 if short else 19.0
+	var left := minf(353.0,w*0.215)
+	var clock_w := 172.0 if tiny else (258.0 if short else 316.0)
+	var gear_w := clampf(w*0.123,176.0,265.0) if w>=1390 else 0.0
 	draw_rect(Rect2(0,0,w,TOP),INK)
-	draw_rect(Rect2(0,TOP-2,w,2),Color("#39d6ac"))
-	var margin := 20.0 if not short else 10.0
-	var left := minf(297.0,w*0.207)
-	_tag(margin,28,"DEATHMATCH  /  FFA" if not tiny else "FFA",16,TEAL)
-	_tag(margin,57,own.name,25 if not short else 19,MILK,false,true,left-margin-6)
-	var names := ["МЕСТО","ФРАГИ","СМЕРТИ","K/D","В ГОЛОВУ"]
-	var rank := flow.order.find("you")+1
-	var hs := str(own.hs)
-	if int(own.k)>0 and w>=1390: hs += " · %d%%"%roundi(100.0*float(own.hs)/float(own.k))
-	var values := ["%d / %d"%[rank,flow.order.size()],str(own.k),str(own.d),"%.2f"%(float(own.k)/maxi(1,int(own.d))),hs]
+	draw_rect(Rect2(0,TOP-2,w,2),Color("#26514f"))
+	if goal>0:
+		draw_rect(Rect2(0,TOP-2,w*clampf(float(elapsed_seconds)/(goal*60.0),0,1),2),TEAL)
+	var identity_x := margin
+	var elo := int(own.get("elo",-1))
+	if elo>=0 and left>=212:
+		draw_texture_rect(Badge.texture(elo),Rect2(margin,13,43,43),false)
+		var level := Badge.level(elo)
+		if level<=10:
+			draw_circle(Vector2(margin+21.5,34.5),12.1,Color("#1f1f22"),true,-1,true)
+			_tag(margin+21.5,40,str(level),15 if level==10 else 18,MILK,true)
+		identity_x += 54
+	var pro := bool(own.get("pro",false))
+	var show_hp := left-identity_x>=228
+	_tag(identity_x,25,"FFA   /   ВЫ"+("   ·   PRO" if pro else ""),15,GOLD if pro else TEAL,false,true,left-identity_x-(76 if show_hp else 8))
+	if show_hp:
+		var down: bool = stage.crowd.players["you"].falling
+		_tag(left-13-34,25,"HP 0" if down else "HP 100",15,RED if down else MINT,true)
+	_tag(identity_x,54,str(own.name).replace("\n"," ").replace("\r"," "),20 if short else 24,MILK,false,true,left-identity_x-8)
+	var k := int(own.k)
+	var d := int(own.d)
+	var heads := int(own.hs)
+	var rank := flow.order.find("you")
+	var place := "%d / %d"%[rank+1,flow.order.size()] if rank>=0 else "—"
+	var rate := Scoreboard.hs_percent(k,heads)
+	var headings := ["МЕСТО","ФРАГИ","СМЕРТИ","K/D","HS  /  HS %"] if not tiny else ["K","D","HS %"]
+	var values := [place,str(k),str(d),Scoreboard.ratio(k,d),"%d  ·  %s"%[heads,rate]] if not tiny else [str(k),str(d),rate]
+	var cell := (w-left-clock_w-gear_w)/headings.size()
+	if not tiny and cell<128:
+		headings[4] = "HS %"
+		values[4] = rate
+	for i in headings.size():
+		var x := left+i*cell
+		var hot := i==(0 if tiny else 1)
+		if hot: _box(Rect2(x+3,6,cell-6,TOP-14),Color("#103731"),5)
+		else: draw_rect(Rect2(x,15,1,39),Color("#214046"))
+		_tag(x+cell*0.5,24,headings[i],14 if short else 15,PALE,true,true,cell-9)
+		_tag(x+cell*0.5,53,values[i],24 if cell>116 and values[i].length()<=8 else 19,TEAL if hot else MILK,true,true,cell-9)
+	if gear_w>0:
+		var gx := w-clock_w-gear_w
+		draw_rect(Rect2(gx,15,1,39),Color("#214046"))
+		_tag(gx+gear_w/2,24,"НАБОР",15,PALE,true)
+		_tag(gx+gear_w/2,53,str(own.weapon),20,MILK,true,true,gear_w-20)
+	var cx := w-clock_w
+	draw_rect(Rect2(cx,15,1,39),Color("#214046"))
+	var pace := str(roundi(speed)) if is_equal_approx(speed,float(roundi(speed))) else String.num(speed,2)
+	var state := "Пауза" if paused else "×"+pace
+	var time_value := Scoreboard.clock(elapsed_seconds,goal)
+	var lag := lag_seconds>0 and not paused
+	var caption := ("Догоняем: +%d с"%lag_seconds) if lag else "ВРЕМЯ СЕССИИ"
 	if tiny:
-		names = ["K","D","HS"]
-		values = [str(own.k),str(own.d),str(own.hs)]
-	var cw := minf(166,(w-left-(122.0 if short else 278.0))/names.size())
-	for i in names.size():
-		var x := left+i*cw
-		var tone := Color("#0e302b") if i==1 and not tiny else Color("#0e2423")
-		_box(Rect2(x,7,cw-5,58),tone,6)
-		_tag(x+cw*0.5-2,27,names[i],15,PALE,true)
-		_tag(x+cw*0.5-2,56,values[i],25 if cw>97 and values[i].length()<=7 else 20,MILK,true,true,cw-10)
-	var time_value := "%d мин"%minutes if goal == 0 else "%d / %d мин"%[minutes,goal]
-	var label := "Пауза" if paused else ("×"+str(roundi(speed)) if is_equal_approx(speed,float(roundi(speed))) else "×"+String.num(speed,2))
-	if short:
-		_tag(w-66,28,label,16,LEMON if paused else TEAL,true)
-		_tag(w-66,56,time_value,14,MILK,true)
+		_tag(cx+clock_w*0.5,24,caption if lag else state,15,LEMON if paused or lag else TEAL,true)
+		_tag(cx+clock_w*0.5,52,time_value,17,MILK,true,true,clock_w-8)
 	else:
-		var x := left+cw*names.size()+30
-		_tag(x,27,"ТРЕНИРОВКА",15,PALE)
-		_tag(x,55,time_value,21,MILK)
-		if w-x > 452:
-			_tag(x+196,27,"ИГРОВОЙ НАБОР",15,PALE)
-			_tag(x+196,55,own.weapon,21,MILK)
-		_box(Rect2(w-112,17,94,40),Color("#173933"))
-		_tag(w-65,44,label,19,LEMON if paused else TEAL,true)
+		var badge_w := 74.0 if short else 87.0
+		var clock_x := cx+margin
+		var available := clock_w-3*margin-badge_w
+		_tag(clock_x,24,caption,15,LEMON if lag else PALE,false,true,available)
+		_tag(clock_x,53,time_value,19 if short else 22,MILK,false,true,available)
+		_box(Rect2(w-margin-badge_w,15,badge_w,38),Color("#463923") if paused else Color("#153d39"))
+		_tag(w-margin-badge_w*0.5,41,state,17 if short else 19,LEMON if paused else TEAL,true)
+
+func _key_hint(x: float,y: float,key: String,word: String,active: bool=false) -> void:
+	_box(Rect2(x,y,48,21),TEAL if active else Color("#244049"),4)
+	_tag(x+24,y+16,key,14,INK if active else MILK,true)
+	_tag(x+58,y+16,word,15,TEAL if active else PALE)
 
 func _footer() -> void:
 	var w := size.x
 	var y := size.y-FOOT
 	draw_rect(Rect2(0,y,w,FOOT),INK)
-	var left := minf(w*0.274,335)
-	_tag(16,y+25,"СЕРВЕР  /  "+server.to_upper(),17,MILK,false,true,left-19)
-	var scene := Layout.label(Layout.ground(stage.crowd.players["you"].position))
-	_tag(16,y+47,"Шёлковый квартал · "+scene,16,TEAL,false,false,left-19)
+	draw_rect(Rect2(0,y,w,1),Color("#24534e"))
+	var left := minf(w*0.262,360.0)
+	var hints := 153.0 if w>=960 else 0.0
+	var status_w := minf(w*0.305,466.0)
+	var info_x := w-status_w-hints
+	var area := Layout.label(Layout.ground(stage.crowd.players["you"].position))
+	_tag(16,y+23,"FFA    /    "+server.to_upper(),16,TEAL,false,true,left-25)
+	_tag(16,y+46,("Шёлковый квартал  ·  " if left>=292 else "")+area,16,MILK,false,true,left-25)
 	var own := flow.personal
-	var activity := "Ожидание первой встречи" if flow.people.size()>1 else "Ждём других игроков"
+	var activity := "Ждём первую встречу" if flow.people.size()>1 else "Ждём других игроков"
 	var tint := PALE
 	if not own.is_empty():
 		var win: bool = own.a == "you"
 		activity = "#%d   "%own.id + ("Ваш фраг   ›   "+own.victim if win else "Вас убил   ›   "+own.by)
 		activity += "    /    "+str(own.weapon)+("    HS" if own.head else "")
 		tint = TEAL if win else RED
-	var right := minf(w*0.30,482)
-	_tag(left,y+24,"ВАША ВСТРЕЧА" if w>870 else "ВСТРЕЧА",15,PALE)
-	_tag(left,y+48,activity,18 if w>870 else 15,tint,false,true,w-right-left-10)
+	_tag(left,y+23,"ПОСЛЕДНЯЯ ВСТРЕЧА" if w>870 else "ВСТРЕЧА",15,PALE)
+	_tag(left,y+46,activity,18 if w>870 else 15,tint,false,true,info_x-left-12)
 	var status := "СОБЫТИЯ   /   "+str(flow.serial)
-	if flow.stamp > 0 and right>310:
-		status += "     ·     ДО  %02d:%02d"%[floori(float(flow.stamp%1440)/60.0),flow.stamp%60]
-	_tag(w-right,y+24,status,15,PALE,false,true,right-12)
+	_tag(info_x,y+23,status,15,PALE,false,true,status_w-12)
 	var detail := ("Свёрнуто: %d"%flow.folded) if flow.folded>0 else "По событиям сервера"
 	if flow.gap: detail = ("Свёрнуто: %d · сверка"%flow.folded) if flow.folded>0 else "Сверено по таблице"
-	# The server does not report damage. Say what the little scale means
-	# even for a folded receipt or a resynchronised roster.
-	var hp_note := "HP · анимация"
-	var hp_w := ceilf(BOLD.get_string_size(hp_note,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x)
-	if right > hp_w + 80.0:
-		_tag(w-right,y+48,detail,17,LEMON if flow.gap else MILK,false,false,right-hp_w-30)
-	_tag(w-hp_w-16,y+48,hp_note,15,MINT)
+	# HP is a visual signal, never an independent damage counter.
+	var hp_x := w-hints-142
+	if status_w>257:
+		_tag(info_x,y+46,detail,16,LEMON if flow.gap else MILK,false,false,hp_x-info_x-9)
+	else:
+		hp_x = info_x
+	_tag(hp_x,y+46,"HP · анимация",15,MINT)
+	if hints>0:
+		_key_hint(w-hints+8,y+6,"TAB","Табло")
+		_key_hint(w-hints+8,y+31,"ПКМ","Обзор",orbit_active)
 
 func _activity() -> void:
 	var player: Runner = stage.crowd.players["you"]
@@ -221,60 +301,47 @@ func _activity() -> void:
 		_box(area,GLASS)
 		_tag(area.get_center().x,area.position.y+31,message,19,tint,true,true,260)
 		if player.falling and not paused:
-			draw_rect(Rect2(area.position+Vector2(12,42),Vector2(262*clampf(player.down_time/player.down_span,0,1),3)),tint)
+			draw_rect(Rect2(area.position+Vector2(12,42),Vector2(262*clampf(player.down_time/maxf(0.001,player.down_span),0,1),3)),tint)
 		_blockers.append(area)
 	if notice_clock > 0.0 and w>=960:
-		var area := Rect2(w*0.5-172,_world.position.y+13,344,35)
+		var width := minf(324.0,w*0.31)
+		var area := Rect2(14,_world.position.y+13,width,33)
 		_box(area,GLASS)
-		_tag(w*0.5,area.position.y+24,notice,16,MILK,true,false,324)
+		_tag(area.get_center().x,area.position.y+23,notice,16,MILK,true,false,width-20.0)
 		_blockers.append(area)
 
-func _leaders() -> void:
-	if size.x < 765 or _world.size.y<402: return
-	var n := mini(3,flow.order.size())
-	var y := TOP+16
-	var w := minf(268,size.x*0.212)
-	var card := Rect2(16,y,w,40+n*34)
-	_box(card,GLASS,7)
-	_blockers.append(card)
-	_tag(31,y+23,"ЛИДЕРЫ",15,PALE)
-	_tag(w-21,y+23,"K / D",15,PALE,true)
-	for j in n:
-		var key: String = flow.order[j]
-		var row: Dictionary = flow.people[key]
-		var tone := TEAL if key == "you" else MILK
-		var top := y+32+34*j
-		if key == "you": _box(Rect2(20,top,w-8,32),Color("#17403a"),4)
-		_tag(32,top+22,str(j+1),17,PALE)
-		_tag(55,top+22,row.name,17,tone,false,true,w-132)
-		_tag(w-27,top+22,"%d / %d"%[row.k,row.d],16,tone,true)
-
 func _messages() -> void:
-	var w := minf(448,size.x*0.349)
-	if size.x < 760: w = minf(340.0,size.x-28)
-	var n := mini(5 if _world.size.y>560 else 3,flow.feed.size())
-	var x := size.x-w-16
-	var y := TOP+16
-	var card := Rect2(x,y,w,39+n*33)
-	_box(card,GLASS,7)
-	_blockers.append(card)
-	_tag(x+14,y+24,"ЛЕНТА   /   FFA",15,PALE)
-	_tag(x+w-56,y+24,"#%d"%flow.serial if flow.serial>0 else "—",16,TEAL,true)
-	for i in n:
-		var event: Dictionary = flow.feed[i]
-		var own: bool = "you" in [event.a,event.b]
-		var line := y+34+i*33
-		var col := TEAL if event.a=="you" else RED
-		if own:
-			_box(Rect2(x+4,line,w-8,31),Color("#164139") if event.a=="you" else Color("#432c23"),4)
-		var pw := (w-115.0)*0.50
-		_tag(x+11,line+21,str(event.id),14,PALE,false,false,48)
-		_tag(x+62,line+21,event.by,16,TEAL if event.a=="you" else MILK,false,true,pw-11)
-		_tag(x+pw+57,line+21,"›",21,col if own else PALE,true)
-		_tag(x+pw+70,line+21,event.victim,16,RED if event.b=="you" else MILK,false,true,pw-7)
+	if flow.feed.is_empty() or size.x<514: return
+	var capacity := 3 if _world.size.y>=470 and size.x>=940 else 2
+	var events: Array[Dictionary] = []
+	if _pinned_until>=elapsed_seconds and not flow.personal.is_empty() and _pinned_id==int(flow.personal.id):
+		events.append(flow.personal)
+	for entry: Dictionary in flow.feed:
+		if events.size()>=capacity: break
+		if not events.is_empty() and entry.id==events[0].id: continue
+		events.append(entry)
+	var w := clampf(size.x*0.30,218,347)
+	var x := size.x-w-14
+	var y := TOP+13
+	var box := Rect2(x,y,w,31*events.size())
+	_blockers.append(box)
+	for i in events.size():
+		var event := events[i]
+		var win: bool = event.a=="you"
+		var loss: bool = event.b=="you"
+		var line := y+31*i
+		var tint := TEAL if win else (RED if loss else PALE)
+		var paper := Color("#104537f5") if win else (Color("#512824f5") if loss else Color("#07161ddb"))
+		_box(Rect2(x,line,w,29),paper,4)
+		if win or loss: draw_rect(Rect2(x,line+3,3,23),tint)
+		var half := (w-72.0)*0.5
+		var f := 17 if w>280 else 15
+		_tag(x+10,line+20,"ВЫ" if win else str(event.by),f,TEAL if win else MILK,false,true,half)
+		_tag(x+half+20,line+21,"›",21,tint,true)
+		_tag(x+half+31,line+20,"ВЫ" if loss else str(event.victim),f,RED if loss else MILK,false,true,half)
 		if event.head:
-			_box(Rect2(x+w-37,line+5,31,21),Color("#514123"),4)
-			_tag(x+w-22,line+21,"HS",14,LEMON,true)
+			_box(Rect2(x+w-37,line+4,31,21),Color("#514123"),4)
+			_tag(x+w-22,line+20,"HS",14,LEMON,true)
 
 func _radar() -> void:
 	if size.x < 936 or _world.size.y < 478: return
@@ -329,171 +396,181 @@ func _on_screen(r: Rect2) -> bool:
 
 func _measure_plate(plate: Plate, actor: Runner, small: bool) -> void:
 	var row: Dictionary = flow.people[actor.uid]
-	# Read both counters from the currently displayed prefix, even when
-	# the nickname is cached. Never carry a previous visit across a rejoin.
 	var kills := -1
 	var deaths := -1
-	if row.get("joined") is int and row.joined == actor.since:
+	if row.get("joined") is int and row.joined==actor.since:
 		if row.get("k") is int and row.get("d") is int:
 			kills = row.k
 			deaths = row.d
-	var score_px := 19 if small else 16
-	if plate.kills != kills or plate.deaths != deaths or plate.score_px != score_px:
+	var score_px := 17 if small else 15
+	if plate.kills!=kills or plate.deaths!=deaths or plate.score_px!=score_px:
 		plate.kills = kills
 		plate.deaths = deaths
 		plate.score_px = score_px
-		plate.score = "%d / %d"%[kills,deaths] if kills >= 0 and deaths >= 0 else ""
+		plate.score = "%d / %d"%[kills,deaths] if kills>=0 and deaths>=0 else ""
 		plate.score_width = ceilf(BOLD.get_string_size(plate.score,HORIZONTAL_ALIGNMENT_LEFT,-1,score_px).x) if not plate.score.is_empty() else 0.0
 	var rating: Variant = row.get("elo",-1)
 	var elo := int(rating) if rating is int or rating is float else -1
-	if elo != plate.elo:
+	if elo!=plate.elo:
 		plate.elo = elo
-		plate.badge = Badge.texture(elo) if elo >= 0 else null
-		plate.level = Badge.level(elo) if elo >= 0 else -1
+		plate.badge = Badge.texture(elo) if elo>=0 else null
+		plate.level = Badge.level(elo) if elo>=0 else -1
 	var contract: Variant = row.get("pro",false)
 	plate.pro = contract is bool and contract
-	plate.down = actor.falling
-	plate.receipt = ""
-	if actor.action_age < 0.286 and not flow.feed.is_empty() and actor.action_serial >= int(flow.feed.back().id):
-		plate.receipt = "#%d"%actor.action_serial
-	# Hysteresis keeps a moving name from constantly changing width at 10 m.
-	plate.close = plate.own or plate.depth_sq < (121.0 if plate.close else 100.0)
-	var px := (20 if plate.own else (18 if plate.close else 16)) + (3 if small else 0)
-	if plate.px == px and plate.raw == actor.nick: return
-	plate.px = px
-	plate.raw = actor.nick
-	var title := actor.nick.replace("\n"," ").replace("\r"," ").strip_edges()
-	if title.is_empty(): title = "—"
-	var limit := float(px)*(8.3 if plate.close else 6.7)
-	var font: Font = BOLD
-	var width := font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
-	if width > limit:
-		# Search by measured width, never an arbitrary byte count. Leave
-		# the level and the PRO chip completely outside the ellipsis.
-		var first := 0
-		var last := title.length()
-		while first+1 < last:
-			var mid := floori(0.5*(first+last))
-			if font.get_string_size(title.left(mid)+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,px).x <= limit:
-				first = mid
-			else:
-				last = mid
-		title = title.left(first)+"…"
-		width = font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
-	plate.nick = title
-	plate.title_width = ceilf(width)
+	plate.recent = actor.action_serial>=0 and actor.action_age<0.30
+	plate.pose_age = actor.spawn_age
+	# Never exceed the figure's projected standing height in width. Make
+	# expansion slightly harder than contraction to prevent edge flicker.
+	if plate.width_cap>plate.model_height or plate.model_height>=plate.width_cap+16.0:
+		plate.width_cap = 12.0*floorf(plate.model_height/12.0)
+	plate.band = maxi(0,plate.band)
+	while plate.band<3 and plate.model_height>=BANDS[plate.band+1]: plate.band+=1
+	while plate.band>0 and plate.model_height<BANDS[plate.band]-8.0: plate.band-=1
+	if plate.raw!=actor.nick:
+		plate.raw = actor.nick
+		plate.title_limit = -1
 
 func _by_priority(a: Plate, b: Plate) -> bool:
-	if a.own != b.own: return a.own
-	if a.receipt.is_empty() != b.receipt.is_empty(): return b.receipt.is_empty()
-	if a.down != b.down: return not a.down
-	if a.depth_sq != b.depth_sq: return a.depth_sq < b.depth_sq
-	return a.uid < b.uid
+	# Active silhouettes and nearby names win; our own identity and full
+	# score are already anchored in the header. A fallen marker goes last.
+	if (a.down_alpha>0)!=(b.down_alpha>0): return a.down_alpha<=0
+	if a.own!=b.own: return not a.own
+	if a.recent!=b.recent: return a.recent
+	if a.depth_sq!=b.depth_sq: return a.depth_sq<b.depth_sq
+	return a.uid<b.uid
 
-func _by_left(a: Rect2, b: Rect2) -> bool:
-	return a.position.x < b.position.x
+func _dimensions(plate: Plate,small: bool,brief: bool) -> Vector2:
+	plate.compact = brief or plate.band<3 or plate.own
+	var far := plate.band<2
+	var cap := minf(256.0,plate.width_cap)
+	if far: cap = minf(96.0,cap)
+	elif plate.compact: cap = minf(214.0,cap)
+	if cap<46.0: return Vector2.ZERO
+	var px := (15 if far else (16 if plate.compact else 18))+(2 if small else 0)
+	plate.icon = (22.0 if far else (25.0 if plate.compact else 27.0))+(4.0 if small else 0.0)
+	plate.chip = 38.0 if small else 34.0
+	var padding := 14.0 if plate.compact else 18.0
+	var room := cap-padding
+	plate.draw_level = plate.badge!=null and room>=plate.icon+38.0
+	if not plate.draw_level and plate.compact: plate.icon = float(px+1)
+	var level_space := plate.icon+5.0 if plate.draw_level else 0.0
+	room -= level_space
+	# Omit detail instead of squashing the type. Full K, D, HS and FACEIT
+	# values remain on TAB even where a distant figure is only a few pixels.
+	plate.draw_score = not plate.score.is_empty() and not far
+	var score_space := 0.0
+	if plate.compact:
+		plate.draw_score = plate.draw_score and room>=plate.score_width+56.0
+		if plate.draw_score: score_space = plate.score_width+11.0
+	elif cap<plate.score_width+98.0:
+		plate.draw_score = false
+	room -= score_space
+	plate.draw_pro = plate.pro and not far and room>=plate.chip+45.0
+	var pro_space := plate.chip+5.0 if plate.draw_pro else 0.0
+	room -= pro_space
+	var limit := floori(minf(room,px*7.0))
+	if plate.title_limit!=limit or plate.px!=px:
+		plate.px = px
+		plate.title_limit = limit
+		var title := plate.raw.replace("\n"," ").replace("\r"," ").strip_edges()
+		plate.nick = Scoreboard.fitted(BOLD,"—" if title.is_empty() else title,limit,px)
+		plate.title_width = ceilf(BOLD.get_string_size(plate.nick,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
+	if plate.nick.is_empty() or plate.nick=="…": return Vector2.ZERO
+	plate.full_title = plate.title_width+level_space+pro_space+score_space
+	var width := plate.full_title+padding
+	if not plate.compact:
+		width = maxf(width,98.0+(plate.score_width if plate.draw_score else 0.0))
+	var height := plate.icon+(6.0 if plate.compact else (23.0 if small else 20.0))
+	return Vector2(width,height)
 
-func _place_plate(plate: Plate, dim: Vector2) -> Rect2:
-	# Bounded local packing instead of scanning the whole screen. A label
-	# in a distant free corner could point at an entirely different person.
-	var inside := _world.grow(-5.0)
-	if dim.x > inside.size.x or dim.y > inside.size.y: return Rect2()
-	var origin := plate.anchor-Vector2(dim.x*0.5,dim.y+5)
-	var limit := inside.end-dim
-	var direct := Rect2(origin.round(),dim)
-	if inside.encloses(direct) and _on_screen(direct): return direct
-	var best := Rect2()
-	var nearest := INF
-	var reach := minf(166.0,dim.x+32.0)
-	for lane in [0,-1,-2,1,-3]:
-		var y := roundf(clampf(origin.y+float(lane)*(dim.y+5),inside.position.y,limit.y))
-		var dy := y-origin.y
-		if dy*dy >= nearest: continue
-		# A single left-to-right pass finds the nearest open interval
-		# in each band. No actor × grid cells × blockers search.
-		var first := ceilf(inside.position.x)
-		for i in _blockers.size()+1:
-			var last := floorf(limit.x)
-			var next := first
-			if i < _blockers.size():
-				var obstacle: Rect2 = _blockers[i]
-				if obstacle.position.y > y+dim.y+4 or obstacle.end.y < y-4: continue
-				last = minf(last,floorf(obstacle.position.x-dim.x-4))
-				next = maxf(first,ceilf(obstacle.end.x+4))
-			if first <= last:
-				var pos := Vector2(clampf(roundf(origin.x),first,last),y)
-				# Give a small preference to the current side of a stack.
-				# Never interpolate across other plates or a hidden frame.
-				var d := pos.distance_squared_to(origin)+minf(900.0,0.12*(pos-origin).distance_squared_to(plate.offset))
-				if d < nearest and absf(pos.x-origin.x) <= reach:
-					best = Rect2(pos,dim)
-					nearest = d
-				if last >= origin.x: break
-			first = next
-			if first > limit.x or first > origin.x+reach: break
-	return best
+func _place_plate(plate: Plate,dim: Vector2) -> Rect2:
+	if dim.x<=0.0: return Rect2()
+	# One local socket, never a search across lanes or another player's
+	# shoulder. A shorter version can fit in the SAME socket when crowded.
+	var pos := plate.anchor-Vector2(dim.x*0.5,dim.y+5)
+	if plate.own:
+		# Over-the-shoulder view: keep the lane between the player's face
+		# and the centre of the frame unobstructed, including during orbit.
+		var shoulder := plate.silhouette.position
+		pos = shoulder+Vector2(-dim.x-11.0,plate.model_height*0.31-dim.y*0.5)
+		if pos.x+dim.x>_world.get_center().x-_world.size.x*0.1: return Rect2()
+	var area := Rect2(pos.round(),dim)
+	if not _world.grow(-5.0).encloses(area) or not _on_screen(area): return Rect2()
+	return area
 
-func _draw_plate(plate: Plate, small: bool, icon: float, chip: float, hp_px: int) -> void:
+func _draw_plate(plate: Plate,small: bool) -> void:
 	var box := plate.box
 	var c := box.get_center()
-	var near_color := TEAL if plate.own else (GOLD if plate.pro else MILK)
-	var ink := RED if plate.down else near_color
-	var tint := RED if plate.down else (TEAL if plate.own else MINT)
-	var paper := Color("#0a3733f5") if plate.own else Color("#09171df1")
-	if plate.down: paper = Color("#311d1bf1")
-	_box(box,paper,6)
-	var y := box.position.y+icon*0.5+2.0
-	var span: float = plate.content_width
-	if plate.inline_score: span += 14.0+plate.score_width
-	var x := roundf(c.x-span*0.5)
-	if plate.inline_score:
-		var score_x: float = x+plate.content_width+14.0
-		draw_rect(Rect2(score_x-7,y-8,1,16),Color("#75908e"))
-		_tag(score_x,y+plate.score_px*0.36,plate.score,plate.score_px,MILK)
-	if plate.pro:
-		var h := 22.0 if small else 18.0
-		_box(Rect2(x,y-h*0.5,chip,h),Color("#f5c46b"),3)
-		_tag(x+chip*0.5,y+h*0.273,"PRO",17 if small else 13,Color("#302314"),true)
-		x += chip+6
+	if plate.down_alpha>0:
+		# No traveling corpse card. A visual 0 stays on the last standing
+		# socket, fades with the original pose, and cannot follow a respawn.
+		var color := Color(RED,plate.down_alpha)
+		draw_rect(box,Color(INK,0.86*plate.down_alpha))
+		draw_rect(Rect2(c.x-10,c.y-1,8,2),color)
+		draw_rect(Rect2(c.x-7,c.y-4,2,8),color)
+		_tag(c.x+6,c.y+5,"0",15,color,true)
+		return
+	var tint := TEAL if plate.own else MINT
+	var ink := TEAL if plate.own else (GOLD if plate.pro else MILK)
+	_box(box,Color("#093533ec") if plate.own else Color("#09171dea"),5)
+	var y := box.position.y+plate.icon*0.5+2.0
+	var x := roundf(c.x-plate.full_title*0.5)
+	if plate.draw_pro:
+		var h := 19.0 if small else 17.0
+		_box(Rect2(x,y-h*0.5,plate.chip,h),GOLD,3)
+		_tag(x+plate.chip*0.5,y+h*0.265,"PRO",15 if small else 13,Color("#302314"),true)
+		x += plate.chip+5.0
 	_tag(x,y+plate.px*0.356,plate.nick,plate.px,ink)
-	if plate.badge:
-		var badge := Rect2(x+plate.title_width+6,y-icon*0.5,icon,icon)
+	x += plate.title_width
+	if plate.draw_level:
+		var icon := plate.icon
+		var badge := Rect2(x+5,y-icon*0.5,icon,icon)
 		draw_texture_rect(plate.badge,badge,false)
-		# The original low-rank SVG has a 5-unit numeral in a 24-unit
-		# frame. Keep the actual ring, typeset the same rank for small HUDs.
-		if plate.level <= 10:
-			var number_px := (12 if plate.level == 10 else 15)+(3 if small else 0)
+		if plate.level<=10:
+			var number_px := roundi(icon*(0.42 if plate.level==10 else 0.50))
 			draw_circle(badge.get_center(),icon*0.282,Color("#1f1f22"),true,-1,true)
 			_tag(badge.get_center().x,y+number_px*0.36,str(plate.level),number_px,MILK,true)
-	# Visual state only. The one server event is already reflected in
-	# Runner.falling. No hit points, damage rolls or secondary timer.
-	var line := roundf(box.end.y-(12.0 if small else 10.0))
+		x += icon+5.0
+	if plate.compact:
+		if plate.draw_score:
+			draw_rect(Rect2(x+5,y-7,1,14),Color("#75908e"))
+			_tag(x+11,y+plate.score_px*0.36,plate.score,plate.score_px,MILK)
+		draw_rect(Rect2(box.position.x+6,box.end.y-3,box.size.x-12,2),tint)
+		return
+	# No invented damage. Live near actors retain the visual 100 and their
+	# event-derived score. At range the same state is a thin line only.
+	var hp_px := 16 if small else 14
+	var line := roundf(box.end.y-(11.0 if small else 10.0))
 	var start := box.position.x+9
 	var end := box.end.x-9
-	var mark := 11.0 if small else 9.0
-	draw_rect(Rect2(start,line-1.5,mark,3),tint)
-	draw_rect(Rect2(start+mark*0.5-1.5,line-mark*0.5,3,mark),tint)
-	_tag(start+mark+4,line+hp_px*0.36,"0" if plate.down else "100",hp_px,tint)
-	start += mark+4+hp_px*2.35
-	if not plate.inline_score and not plate.score.is_empty():
+	draw_rect(Rect2(start,line-1,9,2),tint)
+	draw_rect(Rect2(start+3.5,line-4.5,2,9),tint)
+	_tag(start+13,line+hp_px*0.36,"100",hp_px,tint)
+	start += 13+hp_px*2.35
+	if plate.draw_score:
 		end -= plate.score_width
 		_tag(end,line+plate.score_px*0.36,plate.score,plate.score_px,MILK)
 		end -= 8.0
-	if not plate.receipt.is_empty():
-		end -= plate.receipt_width
-		_tag(end,line+hp_px*0.36,plate.receipt,hp_px,LEMON)
-		end -= 6
-	_box(Rect2(roundf(start),line-2,maxf(0,end-start),4),Color("#5b4545") if plate.down else tint,2)
+	draw_rect(Rect2(start,line-1.5,maxf(0,end-start),3),tint)
+
+func _guard(actor: Runner,head: Vector2,feet: Vector2,projected: float) -> Rect2:
+	# The original guard covered only a few pixels of the forehead. Protect
+	# head, shoulders and torso even when this actor has no readable label.
+	var body := _screen(actor.to_global(actor.body.position))
+	var pad := clampf(projected*0.18,7.0,_world.size.x*0.13)
+	var top := head.y-clampf(projected*0.106,5.0,72.0)
+	var left := minf(head.x,minf(body.x,feet.x))-pad
+	var right := maxf(head.x,maxf(body.x,feet.x))+pad
+	var bottom := maxf(body.y,maxf(head.y+7,feet.y))
+	return Rect2(left,top,right-left,bottom-top)
 
 func _tags_and_contact() -> void:
+	_paint_index += 1
 	var visible_plates: Array[Plate] = []
 	var lens := stage.camera
 	var eye := Layout.ground(lens.position)
-	var small := get_window().size.y < 900 or get_screen_transform().get_scale().x < 0.77
-	var icon := float(Badge.DM_SIZE) + (10.0 if small else 4.0)
-	var chip := 44.0 if small else 35.0
-	var hp_px := 18 if small else 14
-	if _roster_revision != flow.revision:
+	var small := get_window().size.y<900 or get_screen_transform().get_scale().x<0.77
+	if _roster_revision!=flow.revision:
 		_roster_revision = flow.revision
 		for uid in _plates.keys():
 			if not flow.people.has(uid): _plates.erase(uid)
@@ -506,75 +583,72 @@ func _tags_and_contact() -> void:
 		if not _world.grow(4).has_point(p):
 			var waist := _screen(actor.to_global(actor.body.position))
 			if not _world.has_point(waist): continue
-		if actor.fired > 0:
+		if actor.fired>0:
 			var source := actor.to_global(actor.tip)
 			# A visible actor is not evidence that the observer can see
 			# both endpoints. Never reveal a contact around a corner.
 			if (not lens.is_position_behind(source) and not lens.is_position_behind(actor.last_target)
-					and stage.crowd.plan.clear(eye,Layout.ground(source))
-					and stage.crowd.plan.clear(eye,Layout.ground(actor.last_target))):
+					and stage.crowd.plan.accent_clear(lens.global_position,source)
+					and stage.crowd.plan.accent_clear(lens.global_position,actor.last_target)
+					and stage.crowd.plan.accent_clear(source,actor.last_target)):
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you")
-		if not flow.people.has(actor.uid) or (actor.falling and actor.drop >= 0.93): continue
-		# At corners a turning head and the root can be on opposite sides
-		# of an edge. A falling head can also disappear behind low cover.
-		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4) < 0.999: continue
-		if not _plates.has(actor.uid) or _plates[actor.uid].joined != actor.since:
-			var item := Plate.new()
-			item.uid = actor.uid
-			item.joined = actor.since
-			item.own = actor.uid == "you"
-			_plates[actor.uid] = item
-		var plate: Plate = _plates[actor.uid]
+		if clean_view or not flow.people.has(actor.uid): continue
+		# A turning head can already be on the hidden side of a corner.
+		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue
+		var feet := _screen(actor.position)
+		var projected := clampf(feet.y-p.y,0.0,_world.size.y*1.25)
+		var body := _guard(actor,p,feet,projected)
+		_blockers.append(body)
+		if not _world.has_point(p): continue
+		if flow.people[actor.uid].get("joined",-1)!=actor.since: continue
+		var plate := _plates.get(actor.uid) as Plate
+		if not plate or plate.joined!=actor.since or plate.life!=actor.life:
+			if actor.falling: continue
+			plate = Plate.new()
+			plate.uid = actor.uid
+			plate.joined = actor.since
+			plate.life = actor.life
+			plate.own = actor.uid=="you"
+			_plates[actor.uid] = plate
+		plate.box = Rect2()
 		plate.depth_sq = actor.position.distance_squared_to(lens.position)
-		plate.anchor = _screen(neck+Vector3.UP*0.226).clamp(_world.position+Vector2.ONE*3,_world.end-Vector2.ONE*3)
-		_measure_plate(plate,actor,small)
+		plate.model_height = projected
+		plate.silhouette = body
+		plate.down_alpha = 0.0
+		if actor.falling:
+			# Only a label actually shown on the preceding frame may fade.
+			# Reproject that standing point; do not follow the collapsing
+			# skeleton, switch sides, or reappear after an intervening occluder.
+			if plate.own or plate.last_draw!=_paint_index-1 or actor.down_time>=0.15 or actor.drop>=0.35: continue
+			if plate.pin_world.distance_squared_to(neck)>0.62*0.62 or lens.is_position_behind(plate.pin_world): continue
+			if not stage.crowd.plan.clear(eye,Layout.ground(plate.pin_world)): continue
+			plate.anchor = _screen(plate.pin_world)
+			plate.down_alpha = 1.0-smoothstep(0.0,0.15,actor.down_time)
+			if plate.down_alpha<=0.01: continue
+		else:
+			plate.pin_world = neck+Vector3.UP*0.20
+			if lens.is_position_behind(plate.pin_world): continue
+			plate.anchor = _screen(plate.pin_world)
+			plate.anchor.y = minf(plate.anchor.y,body.position.y)
+			_measure_plate(plate,actor,small)
+			if plate.band==0: continue
 		visible_plates.append(plate)
-		# Reserve the projected face before positioning *any* plate.
-		var radius := clampf(p.y-plate.anchor.y,6,56)
-		_blockers.append(Rect2(p-Vector2.ONE*radius,Vector2(radius*2,radius*2.35)))
-	if visible_plates.is_empty(): return
 	visible_plates.sort_custom(_by_priority)
-	_blockers.sort_custom(_by_left)
 	for plate in visible_plates:
-		plate.content_width = plate.title_width + (icon+6.0 if plate.badge else 0.0) + (chip+6.0 if plate.pro else 0.0)
-		var floor_width := (111.0 if small else 91.0)
-		if not plate.receipt.is_empty():
-			plate.receipt_width = ceilf(BOLD.get_string_size(plate.receipt,HORIZONTAL_ALIGNMENT_LEFT,-1,hp_px).x)
-			floor_width += 6+plate.receipt_width
-		# Prefer nick, FACEIT, then kills / deaths. In groups or on a wide
-		# name use the right of the HP rail instead if it saves real space.
-		var title_width: float = plate.content_width+18.0
-		var dim := Vector2(maxf(floor_width,title_width),icon+hp_px+6)
-		var compact_width := dim.x
-		# Do not swap the rows every time a single actor steps across
-		# the edge of the frame. The camera player's plate gets priority.
-		if visible_plates.size() >= 8: plate.crowded = not plate.own
-		elif visible_plates.size() <= 5: plate.crowded = false
-		plate.inline_score = not plate.score.is_empty()
-		if plate.inline_score:
-			dim.x = maxf(floor_width,title_width+14.0+plate.score_width)
-			# Shorten only the bar (12 px); neither the HP number nor the
-			# event id may be clipped to make room for a session score.
-			compact_width = maxf(title_width,floor_width-12.0+8.0+plate.score_width)
-			if compact_width+6.0 < dim.x and (plate.crowded or dim.x>218.0):
-				plate.inline_score = false
-				dim.x = compact_width
-		plate.box = _place_plate(plate,dim)
-		if not plate.box.has_area() and plate.inline_score and compact_width < dim.x:
-			plate.inline_score = false
-			dim.x = compact_width
-			plate.box = _place_plate(plate,dim)
+		if plate.down_alpha>0:
+			plate.box = _place_plate(plate,Vector2(32,21))
+		else:
+			var brief := plate.pose_age<plate.brief_until
+			plate.box = _place_plate(plate,_dimensions(plate,small,brief))
+			if not plate.box.has_area() and not plate.compact:
+				# Use the same pose clock, not a second animation timer. Do
+				# not retry a blocked tall plate on every single frame.
+				plate.brief_until = plate.pose_age+0.20
+				plate.box = _place_plate(plate,_dimensions(plate,small,true))
 		if not plate.box.has_area(): continue
-		plate.offset = plate.box.position-plate.anchor+Vector2(dim.x*0.5,dim.y+5)
-		_blockers.insert(_blockers.bsearch_custom(plate.box,_by_left),plate.box)
-		# Draw all guides below all names so crossed paths cannot mask text.
-		var tail := plate.anchor.clamp(plate.box.position+Vector2(7,0),plate.box.end-Vector2(7,0))
-		var color := RED if plate.down else (TEAL if plate.own else (GOLD if plate.pro else MILK))
-		draw_line(tail,plate.anchor,Color("#081614bc"),3.2,true)
-		draw_line(tail,plate.anchor,color,1.4,true)
-		draw_circle(plate.anchor,2.4,color,true,-1,true)
-	for plate in visible_plates:
-		if plate.box.has_area(): _draw_plate(plate,small,icon,chip,hp_px)
+		plate.last_draw = _paint_index
+		_blockers.append(plate.box)
+		_draw_plate(plate,small)
 
 func _flash(a: Vector2, b: Vector2, power: float, local: bool) -> void:
 	# A single short glint for the same contact as the feed/score, never

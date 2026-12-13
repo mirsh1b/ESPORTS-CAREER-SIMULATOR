@@ -22,7 +22,7 @@ static func _add_day(total: Dictionary,source: Dictionary) -> void:
 
 static func _add_session(days: Dictionary,session: Dictionary) -> void:
 	var day := int(session.get("day",0))
-	if day<1 or int(session.get("minutes",0))<=0: return
+	if day<1 or (int(session.get("minutes",0))<=0 and int(session.get("elapsed_ticks",0))<=0): return
 	var key := str(day)
 	var total: Dictionary=days.get(key,empty_day())
 	var measured := session.duplicate(false)
@@ -41,7 +41,7 @@ static func ledger(s: Dictionary,day: int) -> Dictionary:
 		var oldest := day
 		var count := 0
 		for entry in s.get("history",[]):
-			if not entry is Dictionary or int(entry.get("day",0))<1 or int(entry.get("minutes",0))<=0: continue
+			if not entry is Dictionary or int(entry.get("day",0))<1 or (int(entry.get("minutes",0))<=0 and int(entry.get("elapsed_ticks",0))<=0): continue
 			_add_session(days,entry)
 			oldest=mini(oldest,int(entry["day"]))
 			count+=1

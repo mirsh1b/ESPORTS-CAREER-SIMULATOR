@@ -5,6 +5,9 @@ extends "res://scripts/aim_arena/athlete.gd"
 # Two steps per cycle, at the same spacing as the recorded footsteps.
 const CYCLE_METRES := 1.652
 const SOLE_REACH := 0.438
+const Locomotion = preload("res://scripts/dm_view/locomotion.gd")
+var _motion := Locomotion.new()
+var _first_foot := 0.0
 var gait := 0.0
 var gait_vector := Vector2.ZERO
 var gait_plants: Array[Vector3] = [Vector3.INF,Vector3.INF]
@@ -12,7 +15,9 @@ var _shade_step := PackedInt32Array([-1,-1])
 var _contact_yaw := PackedFloat32Array([0.0,0.0])
 var _last_phase := PackedFloat32Array([-1.0,-1.0])
 var _release := PackedFloat32Array([0.0,0.0])
+var _locked: Array[bool] = [false,false]
 var _lift_from: Array[Transform3D] = [Transform3D.IDENTITY,Transform3D.IDENTITY]
+var _tuck := PackedFloat32Array([0.0,0.0])
 var _flat: Array[Vector3] = [Vector3.ZERO,Vector3.ZERO]
 var _sole_yaw := PackedFloat32Array([0.0,0.0])
 var _lift := PackedFloat32Array([0.0,0.0])
@@ -20,6 +25,7 @@ var _rock := PackedFloat32Array([0.0,0.0])
 var _prior := Vector3.ZERO
 var _prior_yaw := 0.0
 var _prior_age := 0.0
+var _paused_sway := 0.0
 var _phase := 0.0
 var _pivot := 0.0
 var _moving := 0.0
@@ -57,6 +63,11 @@ var _pickup_to := Vector3.ZERO
 var _pickup_phase := 0.0
 var _pickup_height := 0.0
 
+# Current route profile, not a weapon or a player/NPC class. Optional:
+# callers without the extra context keep the original stride curves.
+func set_locomotion(profile: int, alert: bool, moving: float) -> void:
+	_motion.set_input(profile,alert,moving)
+
 func contact_pose(sign_step: float, squat: float) -> void:
 	_brace = Vector2(clampf(sign_step,-1.0,1.0),clampf(squat,0.0,1.0))
 	# A small cue only shifts weight. Hysteresis prevents shuffling on a
@@ -76,13 +87,19 @@ func reset_stride(identity: int, generation: int) -> void:
 	# foot from the old street or play a second arrival on a quality change.
 	contact_pose(0.0,0.0)
 	_release_brace()
+	_motion.reset(identity,generation)
+	_first_foot = 0.0
 	gait = 0.0
 	gait_plants.fill(Vector3.INF)
 	_last_phase.fill(-1.0)
 	_release.fill(0.0)
+	_locked.fill(false)
+	_lift.fill(0.0)
+	_rock.fill(0.0)
 	_prior = position
 	_prior_yaw = rotation.y
 	_prior_age = 0.0
+	_paused_sway = 0.0
 	_phase = 0.0
 	_pivot = 0.0
 	_running = 0.0
@@ -102,6 +119,16 @@ func reset_stride(identity: int, generation: int) -> void:
 	_lead = -1.0 if ((identity ^ generation) & 1) != 0 else 1.0
 	_arrival = 0.148 + 0.024 * posmod(identity+generation*3,5)
 
+# The previous rendered support determines which hip carries the stop
+# and which heel leaves last. A short lateral pickup also frees one leg.
+# When both feet are flat, do not invent a side from a cycling clock.
+func _support_side() -> float:
+	if _pickup>=0: return -near_side if _pickup==0 else near_side
+	if absf(_lift[1]-_lift[0])>0.009:
+		return near_side if _lift[0]<_lift[1] else -near_side
+	if absf(_shift.z)>0.018: return signf(_shift.z)
+	return 0.0
+
 func catch_stride(serial: int, momentum: Vector3) -> float:
 	# A down event captures the last real stance, including a raised foot.
 	# There is no second event for these variations and no random draw.
@@ -114,9 +141,34 @@ func catch_stride(serial: int, momentum: Vector3) -> float:
 	if _prior.distance_squared_to(position)>0.26: previous = transform
 	for i in 2:
 		_lift_from[i] = previous * feet[i].transform
-	_land = _lead * (0.5 + 0.125*posmod(serial,5))
+		# Freeze timing before the landing turn rotates the local frame.
+		_tuck[i] = smoothstep(-0.25,0.36,feet[i].position.x)
+	var support := _support_side()
+	_land = (support if support!=0.0 else _lead) * (0.5 + 0.125*posmod(serial,5))
 	_tumble = (float(posmod(serial*3+roundi(_arrival*1000),7))-3.0)/3.0
 	return 1.0 + _tumble*0.076
+
+# Capture -> compress -> carry the last displacement -> yield to the
+# shared ground pose. A low stance already has most of its bend. All
+# offsets are gone before the inherited floor-contact and settling pose.
+func _fold_stance(t: float) -> void:
+	var retain := 1.0-smoothstep(0.04,0.52,t)
+	var compression := smoothstep(0.0,0.25,t)*(1.0-smoothstep(0.25,0.62,t))
+	var carry := smoothstep(0.0,0.33,t)*(1.0-smoothstep(0.33,0.74,t))
+	var depth := 1.0-0.64*clampf(-_held_shift.y/0.15,0.0,1.0)
+	_shift = _held_shift*retain + (_drift+Vector3(-0.022,0.0,0.040*_land))*carry
+	_shift.y -= (0.055+0.013*_tumble)*depth*compression
+	var tip_over := Basis(Vector3.RIGHT,0.156*_land*carry)
+	_tilt = _held_tilt.slerp(Basis.IDENTITY,1.0-retain)*tip_over*Basis(Vector3.BACK,-0.052*compression)
+
+# Only retime the local pose inside Runner's given interval. All variants
+# share both endpoints and a positive slope. The knees-first variant folds
+# sooner; a longer upright catch builds speed before touching down.
+func _fall_phase(t: float, number: int) -> float:
+	if not _caught or t<=0.0 or t>=1.0: return t
+	var style := posmod(number+int(home),3)
+	var gather := (0.23 if style==2 else (0.43 if style==1 else 0.60))+0.12*_tumble
+	return t-gather*t*(1.0-t)*(1.0-t)
 
 func sample_stride(age: float, agility: float, control: float, attention: float, sink: float, is_down: bool) -> void:
 	# age includes skipped far-LOD frames. Express smoothing in presentation
@@ -130,17 +182,18 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	_prior_age = age
 	_balance = clampf(agility,0.0,1.0)
 	if is_down:
-		var settle := smoothstep(0.0,0.58,sink)
-		var dip := sin(PI*smoothstep(0.0,0.63,sink))
-		_shift = _held_shift*(1.0-settle) + (Vector3(-0.027,-0.025+0.013*_tumble,0.034*_land)+_drift)*dip
-		_tilt = _held_tilt.slerp(Basis.IDENTITY,settle)*Basis(Vector3.RIGHT,0.133*_land*dip)
-		if not _caught:
+		# Let the captured stance, not another breath cycle, lead the fall.
+		_paused_sway += dt
+		if _caught and sink<0.74:
+			_fold_stance(sink)
+		else:
 			# Catch-up can first see a player already down; no extra reaction.
 			_shift = Vector3.ZERO
 			_tilt = Basis.IDENTITY
 		return
 	_brace_dt = dt
-	if metres>0.79 or dt>0.255 or (dt<=0.0 and metres>0.001):
+	var gap := metres>0.79 or dt>0.255 or (dt<=0.0 and metres>0.001)
+	if gap:
 		_release_brace()
 		# A missed support phase cannot be reconstructed by stretching a leg.
 		gait_plants.fill(Vector3.INF)
@@ -151,14 +204,24 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	var seconds := maxf(0.001,dt)
 	var speed := minf(4.65,metres/seconds)
 	var spin := clampf(turn/seconds,-7.5,7.5)
-	var rise := 1.0-exp(-lerpf(12.0,23.0,_balance)*dt)
+	_motion.sample(dt,delta,transform.basis,spin,_balance,attention,gap,_support_side())
+	if _motion.enabled:
+		# The shared arena rig adds a perpetual hip and waist oscillator.
+		# Ease that *local* phase to rest, without freezing pivots, cues,
+		# the real presentation clock or the first step back into motion.
+		_paused_sway += dt*(1.0-smoothstep(0.036,0.49,speed+0.12*absf(spin)))
+	# Only swap which boot leads at spawn. Keep both support boundaries
+	# and the audio clock tied to the same two steps per recorded cycle.
+	if _motion.enabled and _last_phase[0]<0.0 and _last_phase[1]<0.0:
+		_first_foot = _motion.first_foot
+	var rise := 1.0-exp(-lerpf(12.0,23.0,_balance)*_motion.response*dt)
 	var fast := smoothstep(1.70,3.83,speed)
 	_brake = maxf(_brake*exp(-13.0*dt),maxf(0.0,_running-fast)*0.82)
 	_running = lerpf(_running,fast,rise)
 	_moving = lerpf(_moving,smoothstep(0.06,1.20,speed+0.27*absf(spin)),rise)
-	_bank = lerpf(_bank,spin/7.5,1.0-exp(-lerpf(8.5,19.5,control)*dt))
+	_bank = lerpf(_bank,spin/7.5,1.0-exp(-lerpf(8.5,19.5,control)*_motion.steering*dt))
 	_travel = lerpf(_travel,smoothstep(0.055,1.17,speed),rise)
-	_parked = metres<0.0001 and absf(turn)<0.0001
+	_parked = metres<=0.000001 and absf(turn)<0.00001
 	_settling = 1.0-rise
 	if metres>=0.0001:
 		var requested := atan2(-delta.z,delta.x)
@@ -170,12 +233,12 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	# Short pivot steps only when turning in place. Blend back to the
 	# recorded phase gradually, and never reverse the gait on a slow start.
 	if speed<0.24:
-		_pivot = wrapf(_pivot+absf(turn)/2.54,-0.5,0.5)
+		_pivot = wrapf(_pivot+absf(turn)/_motion.pivot_span,-0.5,0.5)
 	else:
 		_pivot = move_toward(_pivot,0.0,metres*0.18)
-	_phase = fposmod(gait+_pivot,1.0)
+	_phase = fposmod(gait+_pivot+_first_foot,1.0)
 	var contact := sin(TAU*(_phase+0.068))
-	var rebound := 0.5-0.5*cos(2.0*TAU*(_phase-0.153))
+	var rebound := (0.5-0.5*cos(2.0*TAU*(_phase-0.153)))*_motion.bounce
 	var novice := 1.0-_balance
 	var inset := 1.0-smoothstep(0.0,_arrival,age)
 	_shift.y = _moving*(-0.019-_running*0.014 + rebound*(0.024+0.023*_running+0.012*novice))
@@ -190,6 +253,10 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	var roll := -_bank*(0.057+0.046*novice) - 0.045*_drive.z*_running + 0.044*_lead*inset
 	var pitch := -0.106*_running*_drive.x + 0.067*_brake - 0.069*inset
 	var twist := (_bank*(0.086+0.048*novice)+near_side*contact*_moving*0.043)*looseness
+	_shift += _motion.transfer
+	roll += _motion.lean.x
+	twist += _motion.lean.y
+	pitch += _motion.lean.z
 	if not _brace.is_zero_approx():
 		# Sit back into the hips. Both knees bend against the actual soles;
 		# the upper body, hands and existing visual markers move together.
@@ -201,11 +268,23 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 		_shift = _shift.limit_length(0.184)
 		pitch -= 0.043*lower
 		roll += 0.045*side
+	if _motion.enabled or _motion.restraint>0.0:
+		# Keep the entire upper rig together. Only the local carry changes;
+		# a confirmed focus takes precedence over expressive cornering.
+		_shift.y = maxf(-0.15,_shift.y)
+		_shift.z = clampf(_shift.z,-0.133,0.133)
+		_shift = _shift.limit_length(0.184)
+		var yaw_limit := lerpf(0.092,0.032,_motion.restraint)
+		var roll_limit := lerpf(0.147,0.055,_motion.restraint)
+		var pitch_limit := lerpf(0.185,0.115,_motion.restraint)
+		twist = clampf(twist,-yaw_limit,yaw_limit)
+		roll = clampf(roll,-roll_limit,roll_limit)
+		pitch = clampf(pitch,-pitch_limit,pitch_limit)
 	_tilt = Basis(Vector3.UP,twist)*Basis(Vector3.BACK,pitch)*Basis(Vector3.RIGHT,roll)
 
 func pose(number: int, seconds: float, approach: float, pulse: float, stagger: float, sink: float, relax: float, zone: String, mode: String) -> void:
-	super.pose(number,seconds,approach,pulse,stagger,sink,relax,zone,mode)
-	if sink>=0.64: return
+	super.pose(number,seconds-_paused_sway,approach,pulse,stagger,_fall_phase(sink,number),relax,zone,mode)
+	if sink>=0.74: return
 	# Move the upper-body rig as one assembly around the hips; both hands
 	# stay attached. The legs solve separately against the planted soles.
 	var hip := body.position
@@ -225,38 +304,68 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	# support rather than re-snapping an ankle on the ground.
 	if _parked and _last_phase[i]>=0.0:
 		# Lower a foot caught mid-swing without moving either footprint.
+		_locked[i] = true
 		_lift[i] *= _settling
 		_rock[i] *= _settling
+		# Once down, resume from this sole rather than the old take-off
+		# point. The separate contact step keeps its own offset.
+		if _motion.enabled and _pickup!=i and _lift[i]<0.007 and absf(_rock[i])<0.015:
+			if _last_phase[i]>_release[i]:
+				gait_plants[i] = transform*_flat[i]
+				_contact_yaw[i] = rotation.y+_sole_yaw[i]
+				# This foot effectively landed early. If there is no room
+				# for a new swing, carry its print across the cycle seam.
+				_release[i] = 1.0 if _last_phase[i]>0.93 else _last_phase[i]
 		return
 	var p := fposmod(_phase + (0.5 if i==0 else 0.0),1.0)
 	var lateral := absf(_drive.z)
-	var support := 0.458 - 0.041*_running - 0.241*lateral
-	var spread := 0.146+0.043*lateral
+	var planting := not gait_plants[i].is_finite() or p+0.0001<_last_phase[i]
+	if planting: _motion.plant(i,side,_drive.z)
+	var curve: Vector3 = _motion.shoe[i]
+	# Vary the time on the ground, not the next landing point. Crossing
+	# a support boundary must not jump the footprint to a new curve.
+	var support := 0.458-0.041*_running-0.241*lateral
+	var spread := 0.146+0.043*lateral+_motion.width
 	# Shorter cross-steps at right angles to the route. Reserve one boot
 	# width for each foot even while switching direction on a tight corner.
 	var outside := 0.221+0.051*lateral
 	var offset := -1.0 if i==0 else 1.0
-	var home_mark := Vector3(0.033+0.223*offset,0.0,side*0.153)
+	var home_mark := Vector3(0.033+(0.223+_motion.stance_bias)*offset,0.0,side*(0.153+_motion.width))
 	var line := home_mark.lerp(Vector3(0.022+offset*0.077*lateral,0.0,side*spread),_travel)
 	var travel := _drive*(CYCLE_METRES*_travel)
 	travel.z *= 1.0-0.412*lateral
-	var toes := rotation.y-side*(0.095+0.08*(1.0-_moving)) - _drive.z*0.158*_moving
+	var toes := rotation.y-side*(0.095+0.08*(1.0-_moving)) - _drive.z*0.158*_moving + _motion.turn_out
 	var from_floor := transform.basis.transposed()
-	if not gait_plants[i].is_finite() or p+0.0001<_last_phase[i]:
-		var stance := line+travel*(support*0.5-minf(support,p))
-		stance.z = side*clampf(side*stance.z,0.118,outside)
-		gait_plants[i] = transform*home_mark.lerp(stance,_moving)
-		_contact_yaw[i] = toes
-		_release[i] = support
-	_last_phase[i] = p
+	var replant := planting
+	if planting:
+		if _release[i]>=1.0 and gait_plants[i].is_finite():
+			var held := from_floor*(gait_plants[i]-position)
+			replant = side*held.z<0.112 or side*held.z>outside or absf(held.x-hip.x)>SOLE_REACH
+		if replant:
+			var stance := line+travel*(support*0.5-minf(support,p))
+			stance.z = side*clampf(side*stance.z,0.118,outside)
+			gait_plants[i] = transform*home_mark.lerp(stance,_moving)
+			_contact_yaw[i] = toes
+		_release[i] = clampf(support+curve.x,0.142,0.52)
 	var lock := from_floor*(gait_plants[i]-position)
 	var reach := Vector2(lock.x-hip.x,lock.z-side*0.094)
 	var trailing := reach.dot(Vector2(_drive.x,_drive.z))<0.0
 	var limit_sq := 0.112 if trailing else SOLE_REACH*SOLE_REACH
-	var leave_lane := lock.z*side<0.109 or lock.z*side>outside+0.007
+	var contact_z := side*(lock.z+(from_floor*_shoe_bias[i]).z)
+	var leave_lane := lock.z*side<0.114 or lock.z*side>outside+0.007 or contact_z<0.112 or contact_z>0.284
 	if p<_release[i] and (reach.length_squared()>limit_sq or leave_lane or absf(angle_difference(_contact_yaw[i],toes))>0.69):
-		_release[i] = p
-	var swing := clampf((p-_release[i])/(1.0-_release[i]),0.0,1.0)
+		# A fast lateral move can already have crossed the safe lane since
+		# the previous sample. Release from that contact, never slide a
+		# planted boot or leave it pinned across the opposite ankle.
+		_release[i] = minf(_last_phase[i],p) if leave_lane and not planting else p
+	_last_phase[i] = p
+	# Release times are packed floats. Preserve the exact support sample
+	# even when narrowing p rounded the release just below this frame.
+	var supported := p<=_release[i]+0.000001
+	_locked[i] = not replant and supported
+	var swing := 0.0 if supported else clampf((p-_release[i])/maxf(0.000001,1.0-_release[i]),0.0,1.0)
+	# Bend recovery only: u(0)=0, u(1)=1 and du/dt stays positive.
+	swing += curve.y*swing*(1.0-swing)
 	var arc := sin(PI*swing)
 	var u := smoothstep(0.0,1.0,swing)
 	var follow := line + travel*(support*0.5+1.0-p)
@@ -264,15 +373,25 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	mark.y = 0.0
 	# Allow a released foot to correct its path. Prevent a side-step from
 	# crossing through the other shin on a tight switchback.
-	if swing>0.0 or leave_lane:
+	var clearance := 0.0
+	if swing>0.0:
+		var unconstrained := mark
 		var along := Vector2(mark.x-hip.x,mark.z-side*0.094)
 		var limit := along.limit_length(SOLE_REACH+0.063*arc)
 		mark.x = hip.x+limit.x
 		mark.z = side*clampf(0.094+side*limit.y,0.112,outside)
+		clearance = minf(0.043,unconstrained.distance_to(mark)*0.63)*(1.0-smoothstep(0.37,0.82,swing))
 	_flat[i] = mark
 	_sole_yaw[i] = angle_difference(rotation.y,lerp_angle(_contact_yaw[i],toes,u))
-	_lift[i] = arc*arc*(0.084+0.069*_running+0.012*(1.0-_balance))*_moving*(1.0-lateral*0.49)
-	_rock[i] = -sin(TAU*swing)*arc*(0.178+0.103*_running)*_moving*_drive.x
+	# A resumed half-step only has room for part of its original arc.
+	var room := smoothstep(0.0,0.48,1.0-_release[i])
+	# A slow correction still clears the floor if the sole has to travel.
+	var lift_weight := _moving
+	if _motion.enabled and swing>0.0:
+		lift_weight = maxf(lift_weight,0.61*smoothstep(0.022,0.16,lock.distance_to(mark)))
+	var height := (0.084+0.069*_running+0.012*(1.0-_balance))*lift_weight*(1.0-lateral*0.49)
+	_lift[i] = maxf(clearance,arc*arc*height*curve.z*room)
+	_rock[i] = -sin(TAU*swing)*arc*(0.178+0.103*_running)*_moving*_drive.x*room
 
 # Additional footprint offsets live in stage space, independently of the
 # gait anchors. A planted sole does not follow a hip lean or a turn. In a
@@ -307,7 +426,13 @@ func _brace_foot(i: int, side: float) -> Vector3:
 		lift = maxf(0.0,_pickup_height*sin(PI*t)-_lift[i])
 		if _pickup_phase>=1.0: _pickup = -1
 	var offset := transform.basis.transposed()*_shoe_bias[i]
-	offset.z = side*clampf(side*(_flat[i].z+offset.z),0.109,0.284)-_flat[i].z
+	# Limit a moving foot, not the planted footprint. Clip once and store
+	# the offset in stage space, so rotating hips cannot drag the sole.
+	if not _locked[i] or lift>0.0:
+		var bounded := clampf(side*(_flat[i].z+offset.z),0.109,0.284)
+		if not is_equal_approx(bounded,side*(_flat[i].z+offset.z)):
+			offset.z = side*bounded-_flat[i].z
+			_shoe_bias[i] = transform.basis*offset
 	offset.y = lift
 	return offset
 
@@ -342,21 +467,35 @@ func _resting_boot(i: int, side: float, style: int) -> Transform3D:
 
 func _falling_boot(i: int, side: float, style: int, sink: float) -> void:
 	var rest := _resting_boot(i,side,style)
-	if not _caught or sink>=0.878:
+	if not _caught or sink>=1.0:
 		feet[i].transform = rest
 		return
 	var source := transform.affine_inverse()*_lift_from[i]
-	# During a forward fall the leading boot has further to travel. Tuck it
-	# before the hips drop, not straight through the knee at ground contact.
-	var reach := smoothstep(-0.25,0.36,source.origin.x) if style==2 else 0.0
-	var delay := 0.108 if side*_land>0.0 else 0.028
-	var travel := smoothstep(delay*(1.0-0.6*reach),0.846-0.208*reach,sink)
+	# Leave the loaded sole on its actual print through the first bend.
+	# The free leg recovers earlier. A forward landing must still tuck a
+	# leading boot before the hip folds, not push it through the knee.
+	var loaded := side*_land>0.0
+	var reach := _tuck[i] if style==2 else 0.0
+	var delay := 0.216+0.044*_tumble if loaded else 0.025
+	var arrival := 0.942+0.026*_tumble if loaded else 0.804-0.034*_tumble
+	var travel := smoothstep(delay*(1.0-0.73*reach),arrival-0.205*reach,sink)
+	if travel<=0.0:
+		feet[i].transform = source
+		return
+	if travel>=1.0:
+		feet[i].transform = rest
+		return
 	var boot := source.interpolate_with(rest,travel)
-	# Keep the boot's toe out of the floor as the ankle rolls over.
-	var sole_edge := -0.084 if boot.basis.x.y>0.0 else 0.195
-	boot.origin.y = maxf(boot.origin.y,-sole_edge*boot.basis.x.y)
-	boot.origin.y += sin(PI*travel)*(0.058 if i==0 else 0.089)
+	# Interpolate clearance, not raw ankle height: tipping a sole changes
+	# which edge touches ground. Avoid a simultaneous two-foot bounce.
+	var initial_clearance := maxf(0.0,source.origin.y-_floor_y(source.basis))
+	var rest_clearance := maxf(0.0,rest.origin.y-_floor_y(rest.basis))
+	var arc := 0.018 if loaded else 0.056+0.30*_drift.length()
+	boot.origin.y = _floor_y(boot.basis)+lerpf(initial_clearance,rest_clearance,travel)+arc*sin(PI*travel)
 	feet[i].transform = boot
+
+func _floor_y(sole: Basis) -> float:
+	return sole.x.y*(0.084 if sole.x.y>0.0 else -0.195)
 
 func _sole_shadow(i: int) -> void:
 	# Two feet share a mesh, not an opacity. Keep a soft contact patch at
@@ -401,6 +540,12 @@ func _pose_leg(i: int, _number: int, _seconds: float, hip: Vector3, crouch: floa
 	# the side-on rig's pole into the rear camera. Keep the pole perpendicular
 	# when the leg turns horizontal, including at the end of the fall.
 	var outward := 0.045+0.038*crouch
+	if _motion.enabled and sink<=0.0 and not _caught:
+		# Follow the actual boot angle and open the recovering knee on
+		# lateral steps. Never rotate the hip socket or the planted sole.
+		outward += 0.85*_motion.width+0.34*_lift[i]*absf(_drive.z)
+		outward += clampf(-0.06*side*_sole_yaw[i],-0.018,0.032)
+		outward = clampf(outward,0.022,0.156)
 	var pole := Vector3(thigh.y-ankle.y,ankle.x-thigh.x,side*outward)
 	if style==1:
 		pole.z += near_side*0.176*smoothstep(0.31,0.86,sink)

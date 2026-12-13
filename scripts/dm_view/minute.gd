@@ -1,0 +1,139 @@
+extends RefCounted
+
+# Coordinator-local ledger for a single connected DM session. These references,
+# routes and RNGs must never become part of a save. Only counters and durations
+# that have actually been earned are published to the career by CYBERSHOKE.
+const Trail = preload("res://scripts/dm_view/trail.gd")
+const Route = preload("res://scripts/dm_view/cadence.gd")
+const Receipt = preload("res://scripts/dm_view/ledger.gd")
+var flush_pending: Callable
+var session: Dictionary
+var index: int
+var start: int
+var serial: int
+var inputs := {}
+var profiles := {}
+var roster := []
+var base := 0.0
+var packet := {}
+var totals := {}
+var ranking := {}
+var covered := {}
+var visits := {}
+var practiced := {}
+var occupancy := 0
+var ticks := 0
+
+func _init(active: Dictionary,server: int,begin: int,visit: int) -> void:
+	session = active
+	index = server
+	start = begin
+	serial = visit
+
+func matches(active: Dictionary) -> bool:
+	return is_same(session,active) and int(active.get("server",-1))==index
+
+func contains(rows: Array) -> bool:
+	if rows.size()!=roster.size(): return false
+	for i in rows.size():
+		if not is_same(rows[i],roster[i]): return false
+	return true
+
+func invalidate() -> void:
+	inputs = {}
+	profiles = {}
+	roster = []
+	base = 0.0
+
+func resume(rows: Array,steps: int) -> bool:
+	if not contains(rows): return false
+	if not packet.is_empty():
+		return Route.extend_live(session,packet.journey,steps)
+	var path := Route.prepare_live(session,rows,inputs.weights,steps,start+1,profiles)
+	if not path: return false
+	_start_packet(path)
+	return true
+
+func begin(prepared: Dictionary,rows: Array) -> bool:
+	var original: Dictionary = prepared.packet
+	var path: Trail = original.get("journey")
+	if not path: return false
+	# Powers, profile projections and weights are frozen within one simulated
+	# minute. Roster and equipment changes invalidate them before the next packet.
+	roster = rows.duplicate(false)
+	profiles = prepared.profiles
+	base = float(prepared.base_power)
+	for key in ["fluctuating","prefix","weights","total_weight"]:
+		inputs[key] = original[key]
+	_start_packet(path)
+	return true
+
+func _start_packet(path: Trail) -> void:
+	var rng := RandomNumberGenerator.new()
+	# Seed by simulated receipt boundary, never host frames or UI speed.
+	rng.seed = ("dm-live/%d/%d/%d/%d"%[index,serial,start,ticks]).hash()
+	var counts := {}
+	for row in roster: counts[row.id] = [0,0,0]
+	packet = {"rows":roster,"connected":true,"journey":path,"rng":rng,
+		"counts":counts,"encounters":session.encounters,"slice_pairs":{},"ranking":{}}
+	packet.merge(inputs)
+
+func seal() -> void:
+	var path: Trail = packet.journey
+	packet["events"] = path.pairs.size()
+	var ticket := Receipt.reserve(session,roster,start,0,path)
+	if ticket:
+		Receipt.gestures(ticket,profiles)
+		packet["receipt"] = ticket
+
+func account() -> void:
+	# The kernel has already produced the only results for these participants.
+	# Keep real scaled exposure for the original rank formula, not a second roll.
+	var path: Trail = packet.journey
+	var elapsed := path.frames.size()-1
+	occupancy = roster.size() if ticks==0 else mini(occupancy,roster.size())
+	ticks += elapsed
+	for row in roster:
+		var id: String = row.id
+		var visit := int(row.get("joined_at",-1))
+		if visits.get(id,-2)!=visit:
+			visits[id] = visit
+			covered[id] = 0
+			totals[id] = [0,0,0]
+			ranking[id] = [0.0,0.0]
+		covered[id] += elapsed
+		var count: Array = packet.counts[id]
+		for k in 3: totals[id][k] += int(count[k])
+		if packet.ranking.has(id):
+			for k in 2: ranking[id][k] += float(packet.ranking[id][k])
+		if id!="you": continue
+		var pick: String = str(row.weapon)+"/"+str(row.style)
+		if not practiced.has(pick):
+			practiced[pick] = {"weapon":row.weapon,"style":row.style,"ticks":0}
+		practiced[pick].ticks += elapsed
+
+func setup() -> Dictionary:
+	# Attribute the integer minute in legacy weapon tables to the setup used
+	# for most of it. Exact per-setup ticks and kills are tracked separately.
+	var choice := {}
+	for item: Dictionary in practiced.values():
+		if int(item.ticks)>int(choice.get("ticks",-1)): choice = item
+	return choice
+
+func full(id: String) -> bool:
+	return int(covered.get(id,0))==Trail.TICKS_PER_MINUTE
+
+func settle() -> Dictionary:
+	return {"profiles":profiles,"base_power":base,"packet":{"rows":roster,"connected":true,
+		"posted":true,"encounters":session.encounters,"slice_pairs":{},"ranking":ranking,"counts":totals}}
+
+func next() -> void:
+	invalidate()
+	start += 1
+	occupancy = 0
+	ticks = 0
+	totals = {}
+	covered = {}
+	visits = {}
+	ranking = {}
+	practiced = {}

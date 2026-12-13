@@ -13,6 +13,7 @@ var _world: Node3D
 var _rev := -1
 var plan := Network.layout()
 var _tick := 0
+var _cut := 0
 
 func setup(world: Node3D) -> void:
 	_world = world
@@ -47,7 +48,9 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 	if person.falling: return
 	# Bound presentation lag without feeding it back into detection.
 	var rate := lerpf(4.22,7.44,person.dexterity)
-	person.rotation.y = rotate_toward(person.rotation.y,-sample.y,rate*dt)
+	if person.fired<=0.01 and not person.guiding:
+		person.rotation.y = rotate_toward(person.rotation.y,-sample.y,rate*dt)
+	person.guiding = false
 	person.listening = (state&Trail.ALERT)!=0
 	if state&Trail.FOCUS: person.engagement = 0.213
 	var movement := point-person.position
@@ -64,11 +67,19 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> void:
 	reconcile(flow)
 	var peers := players.values()
+	var rewind := _cut!=flow.discontinuity
+	_cut = flow.discontinuity
 	_tick += 1
 	for person: Runner in peers:
+		if rewind:
+			# Returning from TAB/background must not play an old flash or
+			# foot transition from the actor's new position.
+			person.cancel_accent()
+			person.life = 0
 		person.warm = 0.0
 		person.readiness = 0.0
 		person.contact_target = Vector2.ZERO
+		person.direct_pose(person.last_target,person.fired)
 		person.visible = flow.pose.has(person.uid)
 		if not person.visible: continue
 		_follow(person,flow.pose[person.uid],dt,sounds)
@@ -78,38 +89,72 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		var a: Runner = players.get(pair.a)
 		var b: Runner = players.get(pair.b)
 		if not a or not b or not a.visible or not b.visible or a.falling or b.falling: continue
-		if a.since!=pair.a_join or b.since!=pair.b_join: continue
+		if a.since!=pair.a_join or b.since!=pair.b_join or a.life!=pair.life_a or b.life!=pair.life_b: continue
 		if not plan.clear(Layout.ground(a.position),Layout.ground(b.position)): continue
-		# Both characters can react only while the recorded alert and their
-		# actual orientation agree. No turn through a wall to an unseen rival.
+		# A reaction starts at this pair's recorded sighting/contact.
+		# The other participant need not have seen it coming.
+		a.face_event(pair,b.position,dt)
 		_ready_pose(a,b,pair)
-		_ready_pose(b,a,pair)
+		if flow.attention.get(b.uid,"")==a.uid: _ready_pose(b,a,pair)
+	var posed := {}
 	for pair in contacts:
 		var a: Runner = players.get(pair.a)
 		var b: Runner = players.get(pair.b)
 		if not a or not b or not a.visible or not b.visible or a.since!=pair.a_join or b.since!=pair.b_join:
 			flow.folded += 1
 			continue
-		if a.falling or b.falling or not _down(flow,b) or _down(flow,a):
+		if a.falling or b.falling or a.life!=pair.life_a or b.life!=pair.life_b or not _down(flow,b) or _down(flow,a):
+			flow.folded += 1
+			continue
+		# On a skipped presentation frame the server result still stands.
+		# No source, impact, marker or sound is emitted from a backwards or
+		# occluded body. Catch up to the exact down state below instead.
+		var line := a.position.direction_to(b.position)
+		a.finish_facing(int(pair.id),b.position,dt)
+		if a.transform.basis.x.dot(line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
+			_settle_without_shot(b,pair)
+			flow.folded += 1
+			continue
+		a.action_age = 0.0
+		a.engagement = 0.217
+		# Freeze the current visible animation anchor *before* the fall.
+		# This is not a measured hitbox or any additional damage result.
+		var reaction: Dictionary = pair
+		a.last_target = b.transform*b.helmet.position if pair.head else b.transform*b.target
+		if pair.zone=="LEGS":
+			var lower := b.position+Vector3.UP*0.452
+			if a.position.distance_squared_to(b.position)<2.41 or not plan.accent_clear(a.position+Vector3.UP*1.3,lower):
+				# Non-HS variants are presentation only. Avoid showing a cue
+				# below cover or folding through a point-blank silhouette.
+				reaction = pair.duplicate(false)
+				reaction.zone = "BODY"
+			else:
+				a.last_target = lower
+		a.direct_pose(a.last_target,1.0)
+		a.fired = 1.0
+		a.animate(dt)
+		posed[a.uid] = true
+		var art := a.transform*a.marker.transform
+		var end := a.transform*a.tip
+		if (art.basis.x.dot(art.origin.direction_to(a.last_target))<0.96
+				or line.dot(end.direction_to(b.position+Vector3.UP*end.y))<0.0
+				or not plan.clear(Layout.ground(a.position),Layout.ground(end))
+				or not plan.accent_clear(end,a.last_target)):
+			a.cancel_accent()
+			_settle_without_shot(b,pair)
 			flow.folded += 1
 			continue
 		a.action_serial = pair.id
 		b.action_serial = pair.id
-		a.action_age = 0.0
 		b.action_age = 0.0
-		a.engagement = 0.217
-		a.last_target = b.position + Vector3.UP*(1.535 if pair.head else (1.147 if pair.zone=="BODY" else 0.452))
-		var facing := a.transform.basis.x.dot(a.position.direction_to(b.position)) > 0.824
-		# A win is not proof of a forward-facing pose in a flank exchange.
-		a.fired = 1.0 if facing and plan.clear(Layout.ground(a.position),Layout.ground(b.position)) else 0.0
-		b.impact(pair,a.position,0.855)
+		b.impact(reaction,a.position,float(pair.get("down_span",0.855)))
 		var own: bool = "you" in [a.uid,b.uid]
 		sounds.cue("contact",a.position,own)
 		sounds.cue("fall",b.position,own)
 		if pair.head and a.uid == "you": sounds.cue("mark",a.position,true)
 	var local: Runner = players.get("you")
 	for person: Runner in peers:
-		if not person.visible: continue
+		if not person.visible or posed.has(person.uid): continue
 		if _down(flow,person) and not person.falling:
 			# Catch-up or re-opening a table can land mid-respawn. Never
 			# replay audio / flash, or invent an identity for a missing frag.
@@ -132,10 +177,17 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		else:
 			person.animate(dt)
 
+func _settle_without_shot(person: Runner, event: Dictionary) -> void:
+	# A confirmed fall still has weight if too many frames were missed
+	# to portray its source. No origin, hit marker, trail or sound.
+	person.impact(event,person.position,float(event.get("down_span",0.855)))
+	person.cancel_accent()
+	person.landing_turn = 0.0
+
 func _ready_pose(person: Runner, other: Runner, event: Dictionary) -> void:
-	if not person.listening: return
 	var vector := other.position-person.position
-	if person.transform.basis.x.dot(vector.normalized())<0.7: return
+	var alignment := person.transform.basis.x.dot(vector.normalized())
+	if alignment<0.70: return
 	# The root follows the server track. Only use a local weight transfer
 	# where both feet have room, including a narrow entrance or close pass.
 	var room := smoothstep(0.90,1.67,vector.length())
@@ -143,6 +195,8 @@ func _ready_pose(person: Runner, other: Runner, event: Dictionary) -> void:
 	if not plan.walkable(Layout.ground(person.position+side),0.49) or not plan.walkable(Layout.ground(person.position-side),0.49):
 		room = 0.0
 	person.prepare(event,room)
+	if alignment<0.94: person.warm = 0.0
+	person.direct_pose(other.position+Vector3.UP*1.23,smoothstep(0.77,0.97,alignment)*person.readiness)
 
 func _down(flow: Flow, person: Runner) -> bool:
 	return (int(flow.pose[person.uid].w)&Trail.DOWN)!=0

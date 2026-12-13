@@ -4,8 +4,13 @@ const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Space = preload("res://scripts/dm_view/space.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const Court = preload("res://scripts/dm_view/courtyard.gd")
+const Dressing = preload("res://scripts/dm_view/dressing.gd")
 const Sound = preload("res://scripts/dm_view/sound.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
+const Trail = preload("res://scripts/dm_view/trail.gd")
+const Orbit = preload("res://scripts/dm_view/orbit.gd")
+
+const SPAWN_CUT := 0.16
 
 var crowd := Space.new()
 var audio := Sound.new()
@@ -13,6 +18,10 @@ var camera := Camera3D.new()
 var listener := AudioListener3D.new()
 var sun := DirectionalLight3D.new()
 var _world := Node3D.new()
+var _orbit := Orbit.new()
+var _subject := 0
+var _headroom := Orbit.HEADROOM
+var _settle := false
 var _yaw := 0.0
 var _life := -1
 var _swing := 0.0
@@ -40,31 +49,22 @@ func _ready() -> void:
 	camera.current = true
 	_world.add_child(listener)
 	listener.make_current()
-	camera.near = 0.19
+	camera.near = 0.102
 	camera.far = 85.0
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.fov = 54.0
 	var env := Environment.new()
 	var sky := Sky.new()
-	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_horizon_color = Color("#e5d7ba")
-	atmosphere.sky_top_color = Color("#5283ac")
-	atmosphere.sky_curve = 0.194
-	atmosphere.ground_horizon_color = Color("#ddcdab")
-	sky.sky_material = atmosphere
+	sky.sky_material = ProceduralSkyMaterial.new()
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.fog_enabled = true
-	env.fog_light_color = Color("#cad2ce")
-	env.fog_density = 0.0032
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#deeaff")
-	env.ambient_light_energy = 0.514
+	var dressing := Dressing.new()
+	dressing.tone(env, sun)
 	world_3d.environment = env
 	sun.rotation_degrees = Vector3(-48,-32,0)
-	sun.light_color = Color("#ffe4bb")
-	sun.light_energy = 1.04
-	sun.light_specular = 0.47
+	sun.light_specular = 0.40
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 36.0
@@ -72,16 +72,18 @@ func _ready() -> void:
 	sun.shadow_normal_bias = 0.457
 	_world.add_child(sun)
 	var back := DirectionalLight3D.new()
-	back.rotation_degrees = Vector3(-24,154,0)
-	back.light_color = Color("#c4deee")
-	back.light_energy = 0.32
+	back.rotation_degrees = Vector3(-34,163,0)
+	# Cool edge on the unlit shoulder and roofed passages. Reuse the
+	# existing shadowless fill; no outline pass or character override.
+	back.light_color = Color("#baddfc")
+	back.light_energy = 0.405
+	back.light_specular = 0.31
 	_world.add_child(back)
 	var court := Court.new()
 	_world.add_child(court)
 	court.construct(crowd.plan)
-	var dressing := preload("res://scripts/dm_view/dressing.gd").new()
+	_orbit.clearance = court.lens_bounds
 	_world.add_child(dressing)
-	dressing.tone(env,sun)
 	dressing.decorate(crowd.plan)
 	crowd.setup(_world)
 	_world.add_child(audio)
@@ -109,6 +111,8 @@ func _resize() -> void:
 	var scale_factor := minf(_density,minf(_pixel_budget/_layout.x,1110.0/_layout.y))
 	var wanted := Vector2i(maxi(2,roundi(_layout.x*scale_factor)),maxi(2,roundi(_layout.y*scale_factor)))
 	if size != wanted: size = wanted
+	# Keep the entire near plane inside the padded lens corridor on ultrawide.
+	camera.near = clampf(0.205 * float(size.y) / maxi(1, size.x), 0.02, 0.102)
 	msaa_3d = Viewport.MSAA_2X if _full else Viewport.MSAA_DISABLED
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -126,23 +130,69 @@ func _adapt(delta: float) -> void:
 		_slow = 0
 		_resize()
 
+func orbit_active() -> bool:
+	return _orbit.held
+
+func cancel_orbit() -> void:
+	_orbit.cancel()
+
+func _watching(player: Runner) -> bool:
+	return is_instance_valid(player) and player.visible and player.get_instance_id() == _subject and player.life == _life
+
+func orbit_input(event: InputEvent, bounds: Rect2, blocked: bool) -> bool:
+	if not _watching(crowd.players.get("you")):
+		cancel_orbit()
+		return false
+	return _orbit.receive(event, bounds, blocked, _orbit.frame_yaw)
+
+func orbit_paused(dt: float) -> bool:
+	# The paused path never samples a new pose, advances the presentation
+	# timeline, changes the listener or ticks the host clock.
+	if not _orbit.pending() and not _settle: return false
+	var player: Runner = crowd.players.get("you")
+	if not _watching(player):
+		_detach()
+		return false
+	_compose(player, clampf(dt, 0.0, 0.2))
+	render_target_update_mode = SubViewport.UPDATE_ONCE
+	return true
+
+func _detach() -> void:
+	_subject = 0
+	_life = -1
+	_settle = false
+	spawn_cut = 0.0
+	_orbit.plant(_yaw)
+
 func follow(flow: Flow, contacts: Array, elapsed: float, raw_delta: float, fast: bool) -> void:
 	_adapt(raw_delta)
 	audio.frame(raw_delta,fast)
 	crowd.present(flow,contacts,elapsed,_full,audio)
 	var player: Runner = crowd.players.get("you")
 	if player and player.visible:
-		_track(player,elapsed)
+		_track(player, elapsed, flow)
+		# Drag and spring-back are in real seconds, not the selected DM speed.
+		var manual := _orbit.pending() or _orbit.held or _settle
+		_compose(player, clampf(raw_delta, 0.0, 0.2) if manual else elapsed)
 		listener.position = player.position+Vector3.UP*1.52
 		listener.rotation.y = _yaw-PI*0.5
+	elif _subject != 0:
+		_detach()
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
-func _track(player: Runner, dt: float) -> void:
+func _track(player: Runner, dt: float, flow: Flow) -> void:
 	# The anchor is always our body, even while down. The lens never jumps
 	# to the killer, an idle observer or an unrelated participant.
-	if player.life != _life:
+	if player.life != _life or player.get_instance_id() != _subject:
+		# A re-opened viewport isn't a respawn. Cut straight to the new
+		# body rather than easing through the map from the last position.
+		var returned := _subject == player.get_instance_id() and _life > 0 and player.life > _life
+		_orbit.plant(player.rotation.y)
+		_subject = player.get_instance_id()
+		_headroom = Orbit.HEADROOM
+		_settle = false
 		_yaw = player.rotation.y
-		spawn_cut = 0.16 if _life >= 0 else 0.0
+		spawn_cut = SPAWN_CUT if returned and not player.falling else 0.0
 		_life = player.life
 		_swing = 0.0
 		_boom = 1.0
@@ -150,44 +200,111 @@ func _track(player: Runner, dt: float) -> void:
 	else:
 		spawn_cut = maxf(0.0,spawn_cut-dt)
 		if not player.falling:
+			# Preserve the listener's original orientation. The shot composition,
+			# contact framing and manual look-around never write back into it.
 			var diff := angle_difference(_yaw,player.rotation.y)
 			var ceiling := 7.16 if player.engagement>0.0 or player.listening else 4.12
 			var rate := clampf(diff*9.67,-ceiling,ceiling)
 			_swing = move_toward(_swing,rate,dt*36.5)
 			_yaw += clampf(_swing*dt,-absf(diff),absf(diff))
+			if dt > 0.0: _frame_body(player, flow, dt)
 		else:
 			_swing = 0.0
-	var axis := Vector3(cos(_yaw),0,-sin(_yaw))
-	var side := Vector3(-axis.z,0,axis.x)
-	var narrow := clampf(1.82-float(size.x)/maxi(1,size.y),0.0,0.84)
+
+# Only the present sample of our own open sighting is admissible. A sound,
+# a pending event, the previous receipt or someone else's attention is not.
+func _open_bearing(player: Runner, flow: Flow) -> float:
+	if flow.phase >= 1.0 or flow.gap or not flow.pose.has(player.uid): return INF
+	var uid: String = flow.attention.get(player.uid, "")
+	if uid.is_empty() or uid == player.uid or not flow.pose.has(uid): return INF
+	var other: Runner = crowd.players.get(uid)
+	if not is_instance_valid(other) or not other.visible or other.falling: return INF
+	var current: Vector4 = flow.pose[player.uid]
+	var peer: Vector4 = flow.pose[uid]
+	if ((int(current.w) | int(peer.w)) & Trail.DOWN) != 0: return INF
+	if (int(current.w) >> Trail.GENERATION) != player.life or (int(peer.w) >> Trail.GENERATION) != other.life: return INF
+	var origin := Layout.ground(player.position)
+	var point := Layout.ground(other.position)
+	var delta := point - origin
+	if delta.length_squared() < 0.16: return INF
+	var direction := delta.normalized()
+	if Vector2.from_angle(current.y).dot(direction) < 0.25 or Layout.ground(player.transform.basis.x).dot(direction) < 0.18: return INF
+	var centre := other.position + Vector3.UP * 1.24
+	if camera.is_position_behind(centre) or not crowd.plan.clear(origin, point): return INF
+	if not crowd.plan.clear(Layout.ground(camera.position), point): return INF
+	if not _orbit.open_frame(camera.position, player.position + Vector3.UP * 1.46, centre): return INF
+	return -direction.angle()
+
+func _frame_body(player: Runner, flow: Flow, dt: float) -> void:
+	var opening := INF
+	var wall := 0.0
+	if not _orbit.held and not _orbit.pending():
+		opening = _open_bearing(player, flow)
+		if not is_finite(opening) and player.velocity.length_squared() > 0.16:
+			# At a blind elbow soften the pan into nearby plaster using only
+			# our current heading and the level. Never sample around a corner.
+			var from_body := Layout.ground(player.position)
+			var ahead := Layout.ground(player.transform.basis.x) * 7.4
+			wall = 1.0 - smoothstep(0.31, 0.93, crowd.plan.fraction(from_body, from_body + ahead))
+	_orbit.steer(player.rotation.y, opening, wall, dt)
+
+func _compose(player: Runner, dt: float) -> void:
+	var settling := _orbit.pending() or _orbit.held or _settle
+	_orbit.advance(_orbit.frame_yaw, dt)
+	var mix_in := _orbit.blend
+	var axis := Vector3(cos(_orbit.heading), 0.0, -sin(_orbit.heading))
+	var side := Vector3(-axis.z, 0.0, axis.x)
+	var narrow := clampf(1.82 - float(size.x) / maxi(1, size.y), 0.0, 0.84)
 	var anchor := player.position
-	var falling := smoothstep(0.0,0.94,player.drop)
-	var bounce := 0.025*sin(TAU*2.0*player.gait)*player.gait_vector.length()*(1.0-falling)
-	var target := anchor+axis*(3.348-2.424*falling)+Vector3.UP*(0.824-0.62*falling)
-	var eye := anchor-axis*(2.722+0.627*falling+0.593*narrow)+side*(1.307-0.438*narrow)
-	eye.y = 2.086+bounce+0.642*falling
-	# A wall behind the body shortens the boom. A rendered room is never
-	# seen through its back wall; the anchor stays on our own player.
+	var falling := smoothstep(0.0, 0.94, player.drop)
+	# A small establishing lift settles within the existing respawn cue;
+	# no new clock, input lock, hold, HUD effect or path interpolation.
+	var arrival := smoothstep(0.0, SPAWN_CUT, spawn_cut) * (1.0 - mix_in) * (1.0 - falling)
+	var bounce := 0.025 * sin(TAU * 2.0 * player.gait) * player.gait_vector.length() * (1.0 - falling)
+	# At rest this is the original over-shoulder framing. While dragging,
+	# centre the orbit on this body, not the point it happens to face.
+	var radius := 3.17 + 0.59 * narrow + 0.31 * falling
+	var angle := clampf(0.354 + 0.281 * falling + _orbit.pitch, -0.017, 0.79)
+	var pivot := 0.984 - 0.559 * falling
+	var target := anchor + axis * lerpf(3.348 - 2.424 * falling, 0.09, mix_in)
+	target.y += lerpf(0.824 - 0.62 * falling, pivot, mix_in)
+	var height := lerpf(2.086 + bounce + 0.642 * falling, pivot + radius * sin(angle), mix_in)
+	height += 0.185 * arrival
+	var back := lerpf(2.722 + 0.627 * falling + 0.593 * narrow, radius * cos(angle), mix_in)
+	var central := Layout.ground(-axis * back)
+	var wide := central + Layout.ground(side) * (1.307 - 0.438 * narrow) * (1.0 - mix_in)
+
 	var ground := Layout.ground(anchor)
-	var wide := Layout.ground(eye-anchor)
-	var central := Layout.ground(-axis*(2.722+0.627*falling+0.593*narrow))
-	var forward := crowd.plan.fraction(ground,ground+wide)
+	var low := height < 1.53
+	var forward := crowd.plan.fraction(ground, ground + wide, low)
+	# Compare actual padded arm room as well as the shared floor plan.
+	# A portal post or shop return can obstruct just the wide shoulder.
+	var wide_room := _orbit.limits(anchor, Layout.lift(wide))
+	var shoulder_room := minf(forward, wide_room.x)
 	var adjusted := 1.0
-	if forward<0.98:
-		var centre := crowd.plan.fraction(ground,ground+central)
-		adjusted = 1.0-smoothstep(0.03,0.44,centre-forward)
-	_shoulder = move_toward(_shoulder,adjusted,dt*4.65)
-	var travel := central.lerp(wide,_shoulder)
-	var fraction := crowd.plan.fraction(ground,ground+travel) if _shoulder<0.999 else forward
-	# A solid wall can shorten the arm immediately, but the lens eases
-	# back out on leaving a corner rather than popping to full length.
-	var limit := maxf(0.025,fraction-0.085) if fraction<1.0 else 1.0
-	_boom = minf(limit,move_toward(_boom,limit,dt*2.20))
-	var reach := _boom
-	var p := ground+travel*reach
-	eye.x = p.x
-	eye.z = p.y
-	eye.y += (1.0-reach)*0.524
+	if shoulder_room < 0.98 and mix_in < 0.999:
+		var centre := crowd.plan.fraction(ground, ground + central, low)
+		centre = minf(centre, _orbit.limits(anchor, Layout.lift(central)).x)
+		adjusted = 1.0 - smoothstep(0.03, 0.44, centre - shoulder_room)
+	_shoulder = move_toward(_shoulder, adjusted, dt * 4.65)
+	var travel := central.lerp(wide, _shoulder) if _shoulder < 0.999 else wide
+	var fraction := crowd.plan.fraction(ground, ground + travel, low) if _shoulder < 0.999 else forward
+	var limit := maxf(0.0, fraction - 0.085) if fraction < 1.0 else 1.0
+	var room := _orbit.limits(anchor, Layout.lift(travel)) if _shoulder < 0.999 else wide_room
+	limit = minf(limit, room.x)
+	# Obstructions shorten the arm immediately. Extension and rising out
+	# from under an awning are eased, even with gameplay paused.
+	_boom = minf(limit, move_toward(_boom, limit, dt * 2.20))
+	_headroom = minf(room.y, move_toward(_headroom, room.y, dt * 3.5))
+	_settle = settling and (_boom < limit or _headroom < room.y or _shoulder != adjusted)
+	var eye := anchor + Layout.lift(travel * _boom)
+	var tuck := 1.0 - smoothstep(0.08, 0.56, _boom)
+	height += (1.0 - _boom) * 0.524
+	eye.y = minf(_headroom, lerpf(height, maxf(2.75, height), tuck))
+	# With the arm fully retracted the old distant look point cropped
+	# our own body out of frame. Tilt down locally, never through the wall.
+	target -= axis * (2.43 - 2.07 * falling) * tuck * (1.0 - mix_in)
 	camera.position = eye
-	camera.fov = 54.0+4.0*falling+7.0*narrow+(1.0-reach)*13.0
-	camera.look_at(target,Vector3.UP)
+	var base_fov := 54.0 + 4.0 * falling + 7.0 * narrow + (1.0 - _boom) * 13.0
+	camera.fov = base_fov + maxf(3.8 * arrival, _orbit.widen_deg * (1.0 - mix_in) * (1.0 - falling))
+	camera.look_at(target, Vector3.UP)

@@ -111,6 +111,11 @@ const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
 const AimSkillsBoard = preload("res://scripts/aim_skills_board.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const DMLive = preload("res://scripts/dm_live.gd")
+const DMTrail = preload("res://scripts/dm_view/trail.gd")
+const DM_MINUTE_TICKS := DMTrail.TICKS_PER_MINUTE
+const DM_PACKET_TICKS := DMTrail.WINDOW
+const DM_TICK_USEC := 1000000.0/DMTrail.HZ
 const ProfileHover = preload("res://scripts/profile_hover.gd")
 var dm_tab := "SERVERS"
 var dm_server := 0
@@ -121,6 +126,9 @@ var dm_waiting := false
 var dm_stop := false
 var dm_paused := true
 var dm_speed := 1.0
+var dm_lag_seconds := 0.0
+var _dm_mark_usec := -1
+var _dm_due_usec := 0.0
 
 var aim_mode := "RIFLE"
 var aim_tab := "DUELS"
@@ -200,6 +208,7 @@ var pro_live_session: Dictionary = {}
 var pro_live_stage := ""
 var pro_live_skip_requested := false
 const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+const DM_EXTRA_SPEED := 3.0
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
@@ -5775,7 +5784,10 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 	toggle.clip_text = false
 	clock_toggle_buttons.append(toggle)
 	parent.add_child(toggle)
-	for speed in CLOCK_SPEEDS + [CLOCK_MAX_SPEED]:
+	var speeds := CLOCK_SPEEDS.duplicate()
+	speeds.insert(speeds.find(4.0),DM_EXTRA_SPEED)
+	speeds.append(CLOCK_MAX_SPEED)
+	for speed in speeds:
 		var caption := "MAX" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed)
 		var button := _button(caption, Callable(self, "_set_clock_speed").bind(float(speed)), false)
 		button.name = ("GlobalTimeSpeed" if global else "LocalTimeSpeed") + ("Max" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else str(int(speed)))
@@ -5786,6 +5798,7 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 			button.add_theme_font_size_override("font_size",16)
 		button.tooltip_text = _t("TIME SPEED") + " " + ("MAX · no artificial delay" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed))
 		button.set_meta("clock_speed", speed)
+		if speed==DM_EXTRA_SPEED: button.visible = _dm_clock_active()
 		clock_speed_buttons.append(button)
 		parent.add_child(button)
 	if global:
@@ -5949,6 +5962,8 @@ func _refresh_time_controls() -> void:
 			clock_speed_buttons.remove_at(index)
 			continue
 		var button_speed: float = float(button.get_meta("clock_speed"))
+		if button_speed==DM_EXTRA_SPEED and button.visible!=dm_clock:
+			button.visible = dm_clock
 		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and is_equal_approx(button_speed,CLOCK_MAX_SPEED))
 		var button_disabled: bool = speed_disabled or unsupported_mode_speed
 		if button.disabled!=button_disabled: button.disabled=button_disabled
@@ -5987,9 +6002,14 @@ func _set_morning_speed(speed: float) -> void:
 	_clock_control_feedback()
 
 
-func _set_clock_speed(speed: float) -> void:
+func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
+	# A stale arena input must never change non-DM clock settings.
+	if dm_only and not _dm_clock_active():
+		_refresh_time_controls()
+		return
 	if _dm_clock_active():
-		if _dm_clock_available() and speed > 0.0 and speed in CLOCK_SPEEDS:
+		if _dm_clock_available() and (speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED):
+			_dm_capture_elapsed()
 			dm_speed = speed
 			_clock_control_feedback()
 		else:
@@ -6114,6 +6134,7 @@ func _wait_for_close() -> void:
 func _cancel_pending_close() -> void:
 	if closing_career or (not close_requested and not _close_save_failed):
 		return
+	_dm_capture_elapsed()
 	close_requested = false
 	_close_save_failed = false
 	planner_cancel = false
@@ -6163,6 +6184,7 @@ func prepare_close() -> bool:
 			close_restore_valid = true
 		clock_running = false
 		clock_accumulator = 0.0
+		_dm_capture_elapsed()
 		close_requested = true
 		if planner_running:
 			planner_cancel = true
@@ -6634,6 +6656,7 @@ func _flush_live_page_refresh() -> bool:
 func _toggle_clock() -> void:
 	if _dm_clock_active():
 		if _dm_clock_available():
+			_dm_capture_elapsed()
 			dm_paused = not dm_paused
 			_clock_control_feedback()
 		return
@@ -8842,11 +8865,11 @@ func _dm_alerts(enabled: bool) -> void:
 		dm_notice = "Ошибка сохранения"
 
 func _dm_leave() -> void:
+	_dm_capture_elapsed()
 	dm_stop = true
 	_refresh_time_controls()
 
-# Pacing follows frame time, not an uninterruptible timer. Paused frames
-# never advance the calendar or accumulate training time.
+# Queue only: keep the ordinary compressed calendar until we actually join.
 func _dm_wait_step() -> bool:
 	var remaining := 1.2*maxf(0.05,match_pacing_scale)
 	while remaining>0.0 or dm_paused:
@@ -8856,6 +8879,79 @@ func _dm_wait_step() -> bool:
 		if not dm_paused:
 			remaining -= get_process_delta_time()*dm_speed
 	return not dm_stop and not close_requested
+
+# Sample at the old rate BEFORE every speed, pause or exit edge. Monotonic
+# time also accounts for cooperative world/checkpoint work between frames;
+# engine frame delta can be capped on a stall. No tab or renderer owns time.
+func _dm_capture_elapsed() -> void:
+	if _dm_mark_usec<0: return
+	var now := Time.get_ticks_usec()
+	var elapsed := now-_dm_mark_usec
+	_dm_mark_usec = now
+	if dm_paused or dm_stop or close_requested or closing_career: return
+	_dm_due_usec += elapsed*dm_speed/maxf(0.05,match_pacing_scale)
+
+# Real-time DM uses the activity's existing clock controls. At ×1..×4 we
+# process 100 ms ticks in pairs. A slow frame can drain up to three quanta
+# while affordable, never crossing a 12-tick packet or losing the debt.
+# Neither a slow frame nor a page change can replace overdue simulation.
+func _dm_live_loop(active: Dictionary) -> bool:
+	_dm_due_usec = 0.0
+	_dm_mark_usec = Time.get_ticks_usec()
+	var ok := true
+	var ended := DMProgress.target_reached(active)
+	while ok and not ended:
+		await get_tree().process_frame
+		if closing_career or not _dm_clock_active(): break
+		_dm_capture_elapsed()
+		var draining := dm_stop or close_requested
+		if dm_paused and not draining: continue
+		if draining and _dm_due_usec<DM_TICK_USEC: break
+		var deadline := Time.get_ticks_usec()+2000
+		var budget := 3 if dm_speed<=4.0 else 6
+		while _dm_due_usec>=DM_TICK_USEC:
+			var cursor := int(active.get("live_ticks",0))
+			var ticks := mini(2,DM_PACKET_TICKS-cursor%DM_PACKET_TICKS)
+			if _dm_due_usec<DM_TICK_USEC*ticks:
+				if not draining: break
+				ticks = 1 # flush the last elapsed tenth on an explicit exit
+			ok = DMLive.live_pulse(career,ticks)
+			if not ok: break
+			var played := int(active["live_ticks"])
+			# Final energy can leave exactly one affordable tick.
+			var consumed := played-cursor
+			if consumed<=0 or consumed>ticks:
+				ok = false
+				break
+			_dm_due_usec -= DM_TICK_USEC*consumed
+			dm_lag_seconds = maxf(0.0,(_dm_due_usec-2.0*DM_TICK_USEC)/1000000.0)
+			ended = bool(active.get("spent",false))
+			if played%DM_PACKET_TICKS==0:
+				DMUI.sync_arena(self)
+			if played==DM_MINUTE_TICKS:
+				ok = DMLive.live_minute(career)
+				if not ok: break
+				_remember_dm_setup(active)
+				# Exactly one real minute is now complete. This cooperative
+				# path also refreshes CYBERSHOKE once if it is visible.
+				await _advance_clock(1,true,[],true)
+				if closing_career: break
+				# Check the next minute once, never on a frame or HUD refresh.
+				ended = ended or DMProgress.target_reached(active) or not DMLive.live_reason(career).is_empty()
+				await get_tree().process_frame
+				if not closing_career: _periodic_checkpoint()
+				break
+			if ended or played%DM_PACKET_TICKS==0: break
+			budget -= 1
+			if budget<=0 or Time.get_ticks_usec()>=deadline: break
+		if closing_career or not _dm_clock_active(): break
+	_dm_mark_usec = -1
+	_dm_due_usec = 0.0
+	dm_lag_seconds = 0.0
+	if closing_career or not _dm_clock_active(): return false
+	var flushed := DMLive.live_flush(career)
+	if flushed: DMUI.sync_arena(self)
+	return ok and flushed
 
 func _dm_enter(pro: bool = false) -> void:
 	if not await _await_player_boundary(): return
@@ -8919,27 +9015,20 @@ func _dm_enter(pro: bool = false) -> void:
 	var joined := not dm_stop and not close_requested and not closing_career and (not pro or (DM.tier(career)=="ELITE" and DM.has_pro(career,dm_server))) and DM.join(career,dm_server,dm_weapon,dm_style)
 	dm_waiting = false
 	if joined:
-		# A successful server connection starts the live session immediately.
-		dm_paused = false
 		var active: Dictionary = DM.state(career)["session"]
 		var target := int(get_meta("dm_target_minutes",0))
 		active["target_minutes"] = target if target in DMProgress.DURATIONS else 0
 		dm_notice = ""
+		var opened := DMLive.open_live(career)
 		_show_page("CYBERSHOKE")
-		while not dm_stop and DM.reason(career).is_empty() and not DMProgress.target_reached(active):
-			if not await _dm_wait_step():
-				break
-			if not DM.train_step(career):
-				break
-			_remember_dm_setup(active)
-			await _advance_clock(DM.STEP,true,[],true)
-			# DM.recover can restore completed training steps, never partial steps.
-			_periodic_checkpoint()
-			DMUI.refresh(self)
-		var why := DM.reason(career)
+		if opened:
+			opened = await _dm_live_loop(active)
+		if closing_career: return # emergency snapshot owns the career now
+		var why := DMLive.live_reason(career)
 		var reached := DMProgress.target_reached(active)
 		DM.finish(career)
 		dm_notice = DMUI._why(self,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
+		if not opened and why.is_empty(): dm_notice = "Сессия прервана: не удалось подтвердить шаг сервера"
 	else:
 		dm_notice = "Подключение отменено или нет места"
 	dm_stop = false

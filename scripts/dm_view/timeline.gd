@@ -1,13 +1,15 @@
 extends RefCounted
 
 # A moving prefix of already verified server results and their route frames.
-# A player, totals and the feed always change together at the recorded tick.
+# An impact, the totals and the feed share one reveal inside the verified slice.
 # Delivery may contain multiple short slices split at a roster/sample boundary.
 const Ledger = preload("res://scripts/dm_view/ledger.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
+const Beat = preload("res://scripts/dm_view/beat.gd")
 const HISTORY := 5
 var people := {}
 var pose := {}
+var attention := {}
 var footsteps := []
 var feed := []
 var order := []
@@ -20,6 +22,7 @@ var gap := false
 var joined: Array = []
 var left: Array = []
 var revision := 0
+var discontinuity := 0
 var phase := 1.0
 var _slices := []
 var _tail := []
@@ -28,7 +31,11 @@ var _ticks := 0
 var _cursor := 0
 var _event_index := 0
 var _completed := 0
-var _played := 0
+var _played := 0.0
+var _beat: Beat
+var _queue := []
+var _overshoot := 0.0
+var _defer_tail := false
 
 func open(roster: Array, current: Dictionary) -> void:
 	_roster(roster)
@@ -61,7 +68,37 @@ func _rank() -> void:
 		if x.d != y.d: return x.d < y.d
 		return a < b)
 
+func _begin(s: Ledger.Receipt) -> void:
+	_roster(s.roster)
+	for i in s.path.profiles.size():
+		people[s.roster[i].id]["route_profile"] = s.path.profiles[i]
+	_beat = Beat.new(s)
+
 func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
+	# A fixed receipt can land just *before* this frame's final advance.
+	# Let the old slice show its final impact rather than silently eating
+	# every event at tick 12. No unbounded queue on a suspended renderer.
+	var next_slice: bool = not delivery.slices.is_empty() or delivery.gap
+	if not next_slice and not _queue.is_empty():
+		_queue.back().roster = roster
+		_queue.back().current = current
+		return
+	if not next_slice and _defer_tail:
+		_tail = roster
+		_end_pose = current
+		return
+	if next_slice and (phase<1.0 or _defer_tail or not _queue.is_empty()):
+		if not delivery.gap and _queue.size()<3:
+			_queue.append({"delivery":delivery,"roster":roster,"current":current})
+			return
+		advance(1.0,false)
+	_install(delivery,roster,current)
+
+func _take() -> void:
+	var item: Dictionary = _queue.pop_front()
+	_install(item.delivery,item.roster,item.current)
+
+func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	var receipts: Array = delivery.slices
 	if receipts.is_empty() and not delivery.gap:
 		# A sort or loadout refresh is not a new clock step.
@@ -72,10 +109,13 @@ func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 			_roster(roster)
 			pose = current
 		return
-	if phase < 1.0: advance(1.0,false)
+	if phase < 1.0:
+		discontinuity += 1
+		_advance(1.0,false)
 	folded += int(delivery.skipped)
 	gap = bool(delivery.gap)
 	if gap:
+		discontinuity += 1
 		last_contact.clear()
 		feed.clear()
 		personal.clear()
@@ -94,7 +134,7 @@ func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	_tail = roster
 	_end_pose = current
 	_slices = receipts
-	_roster(_slices.front().roster)
+	_begin(_slices.front())
 	serial = maxi(serial,int(_slices.front().first)-1)
 	_sample(_slices.front(),0.0)
 
@@ -117,16 +157,25 @@ func preparing() -> Array:
 	var s: Ledger.Receipt = _slices[_cursor]
 	var offset := phase*_ticks-_completed
 	for i in range(_event_index,s.codes.size()):
-		var until := (s.path.at[i]-offset)/Trail.HZ
+		var mark := _beat.marks[i]
+		var until := (mark.reveal-offset)/Trail.HZ
 		if until>0.817: break
-		if until>0:
+		if until>0 and offset>=mark.first:
 			var event := _event(s,i)
+			var span := maxf(0.001,mark.reveal-mark.first)
 			event.until = until
+			event.window = span/Trail.HZ
+			event.turn = smoothstep(0.0,0.83,(offset-mark.first)/span)
+			event.life_a = mark.life_a
+			event.life_b = mark.life_b
 			result.append(event)
 	return result
 
 func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	var event := _event(s,i)
+	event.life_a = _beat.marks[i].life_a
+	event.life_b = _beat.marks[i].life_b
+	event.down_span = _beat.marks[i].down_span
 	var a: String = event.a
 	var b: String = event.b
 	people[a].k += 1
@@ -142,12 +191,15 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 
 func _sample(s: Ledger.Receipt, position: float) -> void:
 	var frames := s.path.frames
-	var tick := clampi(floori(position),0,frames.size()-1)
-	var before: Trail.Frame = frames[tick]
-	var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
-	var offset := position-tick
 	pose.clear()
+	attention.clear()
 	for i in s.roster.size():
+		var mark := _beat.roles[i]
+		var time := _beat.sample(i,position)
+		var tick := clampi(floori(time),0,frames.size()-1)
+		var before: Trail.Frame = frames[tick]
+		var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
+		var offset := time-tick
 		var a := before.pose[i]
 		var b := after.pose[i]
 		var flags := before.states[i]
@@ -157,10 +209,53 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 		if flags>>Trail.GENERATION == after.states[i]>>Trail.GENERATION:
 			point = a.lerp(b,offset)
 			point.y = lerp_angle(a.y,b.y,offset)
+		if mark and time>=mark.tick:
+			if position<mark.reveal:
+				flags &= ~Trail.DOWN
+				flags |= Trail.FOCUS
+			elif mark.a==i:
+				point.y = mark.facing
+		attention[s.roster[i].id] = before.attention[i] if i<before.attention.size() else ""
 		pose[s.roster[i].id] = Vector4(point.x,point.y,point.z,flags)
+
+func _settle_tail() -> void:
+	_roster(_tail)
+	_tail = []
+	pose = _end_pose
+	_end_pose = {}
+	attention.clear()
+	_defer_tail = false
 
 func advance(step: float, animate: bool = true) -> Array:
 	footsteps.clear()
+	if step<=0.0: return []
+	if _defer_tail:
+		if not animate: discontinuity += 1
+		_settle_tail()
+	if not animate and step>=1.0:
+		if phase<1.0 or not _queue.is_empty(): discontinuity += 1
+		_advance(1.0,false)
+		while not _queue.is_empty():
+			_take()
+			_advance(1.0,false)
+		_overshoot = 0.0
+		return []
+	if phase>=1.0 and not _queue.is_empty(): _take()
+	if phase>=1.0:
+		_overshoot = 0.0
+		return []
+	var budget := step*Trail.WINDOW+_overshoot
+	var remaining := (1.0-phase)*_ticks
+	var spend := minf(remaining,budget)
+	# Smooth a large reaction when affordable at ×2–×4. If the graphics
+	# queue fills up, precise catch-up takes priority over an extra pose.
+	if animate and spend>0.6 and _overshoot<4.2 and _queue.size()<2 and _beat:
+		var start := phase*_ticks-_completed
+		spend = minf(spend,_beat.bridge(start,start+spend)-start)
+	_overshoot = maxf(0.0,budget-spend)
+	return _advance(spend/maxi(1,_ticks),animate)
+
+func _advance(step: float, animate: bool) -> Array:
 	var candidates := []
 	if phase >= 1.0 or step <= 0.0: return candidates
 	phase = minf(1.0,phase+step)
@@ -172,33 +267,43 @@ func advance(step: float, animate: bool = true) -> Array:
 		var reached := minf(progress-_completed,count)
 		var tick := floori(reached)
 		if animate:
-			for i in range(_played+1,tick+1):
-				footsteps.append_array(s.path.frames[i].audio)
-		_played = tick
-		while _event_index<s.codes.size() and s.path.at[_event_index]<=tick:
+			for i in range(floori(_played)+1,count+1):
+				for step in s.path.frames[i].audio:
+					if _beat.heard(step[0],i,_played,reached): footsteps.append(step)
+		_played = reached
+		while _event_index<s.codes.size() and _beat.marks[_event_index].reveal<=reached:
 			candidates.append(_apply(s,_event_index))
 			_event_index += 1
 		_sample(s,reached)
 		if tick<count: break
+		if animate and not candidates.is_empty() and _cursor+1<_slices.size():
+			# A split caused by actual arrivals/departures may share a
+			# delivery. Render the last contact before replacing its IDs.
+			_overshoot += maxf(0.0,progress-_completed-count)
+			phase = float(_completed+count)/_ticks
+			break
 		_completed += count
 		stamp = s.stamp
 		_cursor += 1
 		_event_index = 0
 		_played = 0
 		if _cursor<_slices.size():
-			_roster(_slices[_cursor].roster)
+			_begin(_slices[_cursor])
 	if phase >= 1.0:
-		# Departures take effect only after their final recorded actions.
-		_roster(_tail)
-		_tail = []
-		pose = _end_pose
-		_end_pose = {}
+		# A contact on the final tick must still have its own people,
+		# positions and outfits in Space.present, even on a loadout edge.
+		if animate and not candidates.is_empty():
+			_defer_tail = true
+			_rank()
+		else:
+			_settle_tail()
 		_slices.clear()
+		_beat = null
 	elif not candidates.is_empty():
 		_rank()
 	var shown := []
 	for event in candidates:
-		if animate and last_contact.get(event.a,-1)==event.id and last_contact.get(event.b,-1)==event.id and event.id > serial-HISTORY:
+		if animate and last_contact.get(event.a,-1)==event.id and last_contact.get(event.b,-1)==event.id:
 			shown.append(event)
 	folded += candidates.size()-shown.size()
 	return shown

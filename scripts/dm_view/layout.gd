@@ -44,6 +44,7 @@ const CEILINGS := [
 	Rect2(23.42,14.95,13.16,7.12)
 ]
 var paths: Array = []
+var portals: Array = []
 var passages: Array = []
 var links: Array = []
 var floors := []
@@ -71,6 +72,22 @@ func _init() -> void:
 		passages[design[0]].append(j)
 		passages[design[1]].append(j)
 		paths.append(line)
+		var ends := []
+		for end in 2:
+			var route := line.duplicate()
+			if end==1: route.reverse()
+			var space: Rect2 = ZONES[design[end]]
+			for k in range(1,route.size()):
+				var a: Vector2 = route[k-1]
+				var b: Vector2 = route[k]
+				if space.has_point(b): continue
+				var gap := b.clamp(space.position,space.end)
+				var axis := b.direction_to(a)
+				var number: int = design[end]+j
+				ends.append({"gap":gap,"axis":axis,"width":design[2],"index":number})
+				_jambs(gap,axis,design[2],number)
+				break
+		portals.append(ends)
 	for i in floors.size():
 		var r: Rect2 = floors[i]
 		var end := r.end
@@ -85,6 +102,22 @@ func _init() -> void:
 		var box := Rect2(PACKS[i]-Vector2.ONE*0.862,Vector2.ONE*1.724)
 		cover.append(box)
 		if i in TALL: high_cover.append(box)
+
+# Project only the existing eye-height masonry from Arcade.opening / Hall._arch.
+# A roof is not a wall: the central aperture is deliberately empty. The two
+# columns protrude 0.125 m or 0.177 m inside the original wall boundary.
+func _jambs(gap: Vector2,axis: Vector2,half_width: float,index: int) -> void:
+	var flank := axis.orthogonal()
+	var arch := index%3!=1
+	var radius := half_width-0.125
+	var width := radius*0.255 if arch else 0.322
+	var inset := radius+width*0.5 if arch else half_width-0.016
+	var size := flank.abs()*width+axis.abs()*(0.74 if arch else 0.663)
+	for sign_side: int in [-1,1]:
+		var centre := gap+flank*(inset*sign_side)
+		var post := Rect2(centre-size*0.5,size)
+		cover.append(post)
+		high_cover.append(post)
 
 func _edge(a: Vector2,b: Vector2,inward: Vector2,zone: int) -> void:
 	var spans := PackedFloat32Array([0.0,a.distance_to(b)])
@@ -190,3 +223,8 @@ func fraction(a: Vector2,b: Vector2,low := false) -> float:
 
 func clear(a: Vector2,b: Vector2) -> bool:
 	return fraction(a,b)>=0.999
+
+# A knee-height decorative cue cannot be seen through a low crate even when
+# both characters have open sight above it. This never selects an encounter.
+func accent_clear(a: Vector3,b: Vector3) -> bool:
+	return fraction(ground(a),ground(b),minf(a.y,b.y)<1.02)>=0.999

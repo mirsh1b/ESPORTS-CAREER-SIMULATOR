@@ -11,6 +11,7 @@ const UISizes = preload("res://scripts/interface_ui.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const DMArena = preload("res://scripts/dm_view/arena.gd")
+const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
@@ -612,11 +613,13 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	stats.name = "DMSessionStats"
 	session_box.add_child(stats)
 	var numbers := row(session_box,6)
+	var live_fields: Array[Label] = []
 	for key in ["K","D","K/D","HS%"]:
 		var cell := stack(numbers,1)
 		cell.add_child(label(key,14,MUTED))
 		var value := server_strong("—",28,GREEN if key=="K/D" else WHITE)
 		value.name="DMLiveValue"+key.replace("/","").replace("%","")
+		live_fields.append(value)
 		cell.add_child(value)
 	if not connected:
 		var last_event := DMArena.take_summary(ui,s["last_session"])
@@ -686,6 +689,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		root.move_child(arena,server_row.get_index())
 		var index := int(active["server"])
 		arena.qualify = _arena_badges.bind(ui.career)
+		arena.training_live = _training_pulse.bind(ui,tree,stats,live_fields)
 		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui))
 
 # Presentation snapshots only. Missing accounts have no badge, not a
@@ -718,9 +722,7 @@ static func _table(parent: Control,headers: Array,key: String,height: int) -> Tr
 
 # No kills means no observed headshot percentage; do not imply zero accuracy.
 static func _live_hs(stat: Dictionary) -> String:
-	var kills := maxi(0,int(stat.get("k",0)))
-	if kills==0: return "—"
-	return "%d%%"%roundi(100.0*float(clampi(int(stat.get("hs",0)),0,kills))/float(kills))
+	return DMScores.hs_percent(int(stat.get("k",-1)),int(stat.get("hs",-1)))
 
 static func _cell(item: TreeItem,col: int,value: String,tint: Color = WHITE) -> void:
 	item.set_text(col,value)
@@ -1115,6 +1117,104 @@ static func _build_subscriptions(ui,root: Control) -> void:
 	if credit>0: root.add_child(label("Включая сдачу CYBERSHOKE: $"+"%.2f"%(float(credit)/100.0),12,MUTED,true))
 	if not str(ui.dm_notice).is_empty(): root.add_child(label(str(ui.dm_notice),14,GREEN,true))
 
+# Pulse delivery needs only the already active server. Leave migration,
+# server metrics, the roster tree and all page controls to the full refresh.
+static func sync_arena(ui, update_training: bool=true) -> void:
+	if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS" or not is_instance_valid(ui.page_container): return
+	var arena := ui.page_container.get_node_or_null("DMObservation") as DMArena
+	if not is_instance_valid(arena) or arena.is_queued_for_deletion(): return
+	var state: Dictionary = ui.career.get("cybershoke",{})
+	var active: Dictionary = state.get("session",{})
+	var servers: Array = state.get("servers",[])
+	var index := int(active.get("server",-1))
+	if index<0 or index>=servers.size() or not servers[index] is Dictionary: return
+	var rows: Variant = servers[index].get("rows")
+	if not rows is Array: return
+	arena.sync(active,rows)
+	if update_training and not arena.display.visible and arena.training_live.is_valid():
+		arena.training_live.call()
+
+# The separate training pane has a sortable Tree already. Update only its
+# live cells while it is actually open; no second roster beneath the arena.
+static func _training_pulse(ui,tree: Tree,stat: Label,values: Array[Label]) -> void:
+	if not is_instance_valid(tree) or not tree.is_visible_in_tree(): return
+	var state: Dictionary = ui.career.get("cybershoke",{})
+	var active: Dictionary = state.get("session",{})
+	var index := int(active.get("server",-1))
+	if index!=int(ui.dm_server) or index<0 or index>=state.get("servers",[]).size(): return
+	_render_roster(ui,tree,state,true)
+	_session_numbers(stat,values,active,true)
+
+static func _numbers(row: Dictionary) -> Array:
+	var k := int(row.get("k",0))
+	var d := int(row.get("d",0))
+	return [str(k),str(d),DMScores.ratio(k,d),_live_hs(row)]
+
+static func _session_numbers(stat: Label,values: Array[Label],summary: Dictionary,connected: bool) -> void:
+	var metrics := _numbers(summary)
+	var title := "Новая сессия"
+	if connected:
+		title = "Текущая сессия  ·  "+DMScores.session_time(summary,int(summary.get("target_minutes",0)))
+	elif not summary.is_empty():
+		title = "Последняя сессия  ·  "+DMScores.session_time(summary,0,true)
+		if not summary.has("elapsed_seconds") and not summary.has("elapsed_ticks"):
+			# Preserve the existing convention only for historical summaries.
+			metrics[2] = "%.2f"%(float(summary.get("k",0))/maxf(1.0,float(summary.get("d",0))))
+	if stat.text!=title: stat.text=title
+	for i in values.size():
+		var field := values[i]
+		if not is_instance_valid(field): continue
+		var text: String = "—" if summary.is_empty() else metrics[i]
+		if field.text!=text: field.text=text
+		if i==2:
+			var ink := MUTED if text=="—" else (GREEN if int(summary.get("k",0))>=maxi(1,int(summary.get("d",0))) else Color("#ff8b9b"))
+			if field.get_theme_color("font_color")!=ink: field.add_theme_color_override("font_color",ink)
+		if i==3: field.tooltip_text="HS за всю сессию, включая смену оружия"
+
+# Stable IDs + visit stamps protect against a leave followed by a rejoin
+# under the same name. Preserve selection and hover on live re-ranking.
+static func _patch_scores(tree: Tree,rows: Array,active: Dictionary) -> bool:
+	var head := tree.get_root()
+	if head==null or tree.columns!=10 or head.get_child_count()!=rows.size(): return false
+	var by_id := {}
+	var cursor := head.get_first_child()
+	while cursor!=null:
+		by_id[str(cursor.get_metadata(0))] = cursor
+		cursor=cursor.get_next()
+	if by_id.size()!=rows.size(): return false
+	for row in rows:
+		var old := by_id.get(str(row.id)) as TreeItem
+		if not old or old.get_metadata(5)!=row.get("joined_at",-1) or old.get_metadata(2)!=row.get("weapon","—"): return false
+	cursor = head.get_first_child()
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var item: TreeItem = by_id[str(row.id)]
+		if item!=cursor: item.move_before(cursor)
+		cursor=item.get_next()
+		var own: bool = row.id=="you"
+		if item.get_text(0)!=str(i+1):
+			item.set_text(0,str(i+1))
+			if not own:
+				for col in range(tree.columns-1): item.set_custom_bg_color(col,ALT if i%2==1 else PANEL)
+		var values := _numbers(row)
+		var changed := false
+		for j in values.size():
+			if item.get_text(5+j)==values[j]: continue
+			item.set_text(5+j,values[j])
+			changed = true
+		if changed: _score_hint(item,row,active)
+	return true
+
+static func _score_hint(item: TreeItem,row: Dictionary,active: Dictionary) -> void:
+	var hint := "HS за всё пребывание: "+_live_hs(row)
+	if row.id=="you":
+		var weapon := str(row.get("weapon","—"))
+		var selected: Dictionary = active.get("weapon_stats",{}).get(weapon,{})
+		hint += "\n"+weapon+" · HS "+_live_hs(selected)+" · K "+str(int(selected.get("k",0)))
+		item.set_tooltip_text(2,hint)
+	item.set_tooltip_text(8,hint)
+	item.set_custom_color(8,MUTED if int(row.k)==0 else item.get_custom_color(5))
+
 static func refresh(ui) -> void:
 	if ui.active_page!="CYBERSHOKE":
 		return
@@ -1180,13 +1280,41 @@ static func refresh(ui) -> void:
 					access.tooltip_text += "\n"+"Реально присутствующие одноклубники: "+", ".join(metrics["groups"])
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
-	var rows: Array = s["servers"][ui.dm_server]["rows"].duplicate()
-	var arena := root.get_node_or_null("DMObservation") as DMArena
-	if arena and connected:
-		arena.sync(active,s["servers"][int(active["server"])]["rows"])
+	if connected: sync_arena(ui,false)
 	var tree := root.find_child("DMScoreboard",true,false) as Tree
-	if not is_instance_valid(tree):
-		return
+	if not is_instance_valid(tree): return
+	_render_roster(ui,tree,s)
+	_render_training(ui,s,active,connected)
+
+static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> void:
+	var c: Dictionary = ui.career
+	var root: Control = ui.page_container
+	var active: Dictionary = s["session"]
+	var connected := not active.is_empty()
+	var rows: Array = s["servers"][ui.dm_server]["rows"].duplicate()
+	var sort_mode := clampi(int(ui.get_meta("dm_roster_sort",1)),0,4)
+	# Live K/D is intentionally unavailable before joining a server.
+	if not connected and sort_mode in [3,4]:
+		sort_mode = 1
+		ui.set_meta("dm_roster_sort",sort_mode)
+	if sort_mode in [1,2]:
+		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			var ea := int(a["elo"])
+			var eb := int(b["elo"])
+			if ea==eb: return str(a["id"])<str(b["id"])
+			return ea>eb if sort_mode==1 else ea<eb)
+	elif connected:
+		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			if sort_mode in [3,4]:
+				# An undefined ratio sorts after the known values either way.
+				if (int(a.d)==0)!=(int(b.d)==0): return int(a.d)>0
+				var ka := int(a.k)*int(b.d)
+				var kb := int(b.k)*int(a.d)
+				if ka!=kb: return ka>kb if sort_mode==3 else ka<kb
+			if int(a["k"])!=int(b["k"]): return int(a["k"])>int(b["k"])
+			if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
+			return str(a["id"])<str(b["id"]))
+	if pulse and _patch_scores(tree,rows,active): return
 	var standby := tree.get_parent().get_node_or_null("DMRosterStandby") as Control
 	if is_instance_valid(standby):
 		standby.visible=rows.is_empty()
@@ -1197,33 +1325,11 @@ static func refresh(ui) -> void:
 			scrollbar = child
 			break
 	var scroll := scrollbar.value if is_instance_valid(scrollbar) else 0.0
-	var sort_mode := clampi(int(ui.get_meta("dm_roster_sort",1)),0,4)
-	# Live K/D is intentionally unavailable before joining a server.
-	if not connected and sort_mode in [3,4]:
-		sort_mode = 1
-		ui.set_meta("dm_roster_sort",sort_mode)
 	var sorting := root.find_child("DMRosterSort",true,false) as OptionButton
 	if is_instance_valid(sorting):
 		sorting.set_item_disabled(3,not connected)
 		sorting.set_item_disabled(4,not connected)
 		sorting.select(sort_mode)
-	if sort_mode in [1,2]:
-		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			var ea := int(a["elo"])
-			var eb := int(b["elo"])
-			if ea==eb: return str(a["id"])<str(b["id"])
-			return ea>eb if sort_mode==1 else ea<eb)
-	elif connected:
-		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			if sort_mode in [3,4]:
-				# Compare the same K/max(1,D) ratio shown in the scoreboard,
-				# without rounding or dividing by zero.
-				var ka := int(a["k"])*maxi(1,int(b["d"]))
-				var kb := int(b["k"])*maxi(1,int(a["d"]))
-				if ka!=kb: return ka>kb if sort_mode==3 else ka<kb
-			if int(a["k"])!=int(b["k"]): return int(a["k"])>int(b["k"])
-			if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
-			return str(a["id"])<str(b["id"]))
 	# Keep existing TreeItems when the visible identity order is unchanged.
 	# Every live cell and tooltip is still updated below, even within a minute.
 	var head := tree.get_root()
@@ -1261,7 +1367,7 @@ static func refresh(ui) -> void:
 		var weapon := str(p.get("weapon","—"))
 		var data := [str(stripe),AgeUI.append_caption(nickname,person,int(c.get("day",1)),ui.ui_language),"Deagle" if weapon=="Desert Eagle" else weapon,str(int(p["elo"])),str(LevelBadge.level(int(p["elo"])))]
 		if connected:
-			data.append_array([str(int(p["k"])),str(int(p["d"])),"%.2f"%(float(p["k"])/maxf(1.0,float(p["d"]))),_live_hs(p)])
+			data.append_array(_numbers(p))
 		var member := DM.display_status(c,person,DM.stamp(c))
 		data.append(member)
 		for j in range(data.size()):
@@ -1287,13 +1393,9 @@ static func refresh(ui) -> void:
 		item.set_text_alignment(weapon_col,HORIZONTAL_ALIGNMENT_LEFT)
 		item.set_tooltip_text(weapon_col,weapon+" · "+"Текущее оружие")
 		if connected:
-			var hs_hint := "HS за всё пребывание: "+_live_hs(p)
-			if own:
-				var selected_stat: Dictionary = active.get("weapon_stats",{}).get(weapon,{})
-				hs_hint += "\n"+weapon+" · HS "+_live_hs(selected_stat)+" · K "+str(int(selected_stat.get("k",0)))
-				item.set_tooltip_text(weapon_col,hs_hint)
-			item.set_tooltip_text(8,hs_hint)
-			if int(p["k"])==0: item.set_custom_color(8,MUTED)
+			item.set_metadata(2,weapon)
+			item.set_metadata(5,p.get("joined_at",-1))
+			_score_hint(item,p,active)
 		item.set_icon(0,LevelBadge.texture(int(p["elo"])))
 		item.set_icon_max_width(0,24)
 		item.set_text_alignment(0,HORIZONTAL_ALIGNMENT_LEFT)
@@ -1333,7 +1435,11 @@ static func refresh(ui) -> void:
 	if not reuse and is_instance_valid(scrollbar):
 		scrollbar.set_deferred("value",scroll)
 	var info := root.find_child("DMRosterInfo",true,false) as Label
-	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+ ("K/D и HS% после входа" if not connected else "LIVE · обновление каждые 3 мин")
+	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+ ("K/D и HS% после входа" if not connected else "В игре · текущая сессия")
+
+static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool) -> void:
+	var c: Dictionary = ui.career
+	var root: Control = ui.page_container
 	var status := root.find_child("DMStatus",true,false) as Label
 	status.text = "● В ИГРЕ" if connected else ("● ОЖИДАНИЕ СЛОТА" if ui.dm_waiting else "Без ограничений ELO · FFA")
 	var preview := root.find_child("DMWeaponPreview",true,false) as TextureRect
@@ -1364,17 +1470,10 @@ static func refresh(ui) -> void:
 	(root.find_child("DMEnergyBar",true,false) as ProgressBar).value = float(Calendar.state(c)["energy"])
 	var stat := root.find_child("DMSessionStats",true,false) as Label
 	var summary: Dictionary = active if connected else s["last_session"]
-	stat.text = "Новая сессия" if summary.is_empty() else ("Текущая сессия" if connected else "Последняя сессия")+"  ·  %d мин"%int(summary["minutes"])
-	var session_values := [str(int(summary.get("k",0))),str(int(summary.get("d",0))),"%.2f"%(float(summary.get("k",0))/maxf(1.0,float(summary.get("d",0)))),_live_hs(summary)]
-	for i in range(4):
-		var value := root.find_child("DMLiveValue"+["K","D","KD","HS"][i],true,false) as Label
-		if is_instance_valid(value):
-			value.text="—" if summary.is_empty() else session_values[i]
-			if i==2:
-				value.add_theme_color_override("font_color",MUTED if summary.is_empty() else (GREEN if float(summary.get("k",0))>=maxf(1.0,float(summary.get("d",0))) else Color("#ff8b9b")))
-			if i==3: value.tooltip_text="HS за всю сессию, включая смену оружия"
-	if connected and int(active.get("target_minutes",0))>0:
-		stat.text += "\n"+"Осталось %d мин"%maxi(0,int(active["target_minutes"])-int(active["minutes"]))
+	var values: Array[Label] = []
+	for key in ["K","D","KD","HS"]:
+		values.append(root.find_child("DMLiveValue"+key,true,false) as Label)
+	_session_numbers(stat,values,summary,connected)
 	var rhythm_label := root.find_child("DMRhythm",true,false) as Label
 	if is_instance_valid(rhythm_label):
 		var rhythm: Dictionary = summary.get("rhythm",{}) if summary.get("rhythm",{}) is Dictionary else {}

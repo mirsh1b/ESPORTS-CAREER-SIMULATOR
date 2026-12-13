@@ -3,16 +3,20 @@ extends "res://scripts/dm_view/arcade.gd"
 ## painted batches once. No process callback, collision, imported art, RNG,
 ## dynamic lights or camera changes. +Z in the workshop below faces the viewer.
 const Surface = preload("res://scripts/dm_view/masonry.gdshader")
-const MADDER := Color("#a83e28")
-const PETROL := Color("#196166")
-const INDIGO := Color("#254460")
-const OCHRE := Color("#d6913e")
-const BONE := Color("#f0d4a0")
-const REED := Color("#b37e47")
-const EARTH := Color("#76402e")
-const EBONY := Color("#382925")
-const BRASS := Color("#ae7742")
-const WASH := Color("#609887")
+const MADDER := Color("#a33628")
+const PETROL := Color("#136d73")
+const INDIGO := Color("#223e5e")
+const OCHRE := Color("#cd8537")
+const BONE := Color("#ecd6ac")
+const REED := Color("#b37944")
+const EARTH := Color("#82432d")
+const EBONY := Color("#372626")
+# Alpha is a local finish tag, never opacity. The masonry shader leaves
+# ALPHA untouched, so the fittings and lit glass share one opaque batch.
+const BRASS := Color("#b6804480")
+const GLASS_EDGE := Color("#eaa2505c")
+const GLASS_CORE := Color("#ffdf9a28")
+const WASH := Color("#4f978e")
 const PIGMENT := [OCHRE, PETROL, INDIGO, MADDER, WASH, OCHRE, OLIVE, OXIDE, INDIGO]
 var _batch: Geo
 var _axes := Transform3D.IDENTITY
@@ -22,21 +26,22 @@ func tone(env: Environment, sun: DirectionalLight3D) -> void:
 	# original directions, reach, shadow map, visibility and light count.
 	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
 		var air := env.sky.sky_material as ProceduralSkyMaterial
-		air.sky_horizon_color = Color("#a3cad7")
-		air.sky_top_color = Color("#2b6591")
-		air.sky_curve = 0.187
-		air.ground_horizon_color = Color("#dac8a4")
-	env.fog_light_color = Color("#c2d3d8")
-	env.ambient_light_color = Color("#d3e6fb")
-	env.ambient_light_energy = 0.487
-	sun.light_energy = 0.79
-	sun.light_color = Color("#ffe4c1")
+		air.sky_horizon_color = Color("#c6d9d9")
+		air.sky_top_color = Color("#286795")
+		air.sky_curve = 0.206
+		air.ground_horizon_color = Color("#e2c491")
+	env.fog_light_color = Color("#bbd0dc")
+	env.fog_density = 0.0027
+	env.ambient_light_color = Color("#c6def9")
+	env.ambient_light_energy = 0.535
+	sun.light_energy = 0.742
+	sun.light_color = Color("#ffdfb4")
 
 func decorate(plan: Layout) -> void:
 	var material := ShaderMaterial.new()
 	material.shader = Surface
 	material.set_shader_parameter("grain",Geo.grain())
-	material.set_shader_parameter("surface",0)
+	material.set_shader_parameter("surface",4)
 	for room in Layout.ZONES.size():
 		_batch = Geo.new()
 		for section in plan.walls:
@@ -134,9 +139,10 @@ func _loom(x: float, dye: Color) -> void:
 		_trim(x+side*0.947,2.814,0.105,0.085,0.106,0.082,BRASS)
 		_panel_at(x+side*0.621,2.742,0.139,0.126,0.177,dye)
 	var y := 1.647
-	var border := PETROL if dye==INDIGO else INDIGO
+	var border := Color(PETROL if dye == INDIGO else INDIGO, 0.75)
+	var textile := Color(dye, 0.75)
 	_trim(x,y,0.112,1.527,2.122,0.024,border.darkened(0.32))
-	_panel_at(x,y,0.127,1.49,2.086,dye)
+	_panel_at(x,y,0.127,1.49,2.086,textile)
 	for s in [-1,1]:
 		_panel_at(x+s*0.689,y,0.129,0.029,2.084,BONE)
 		_panel_at(x+s*0.614,y,0.129,0.081,2.084,border)
@@ -152,7 +158,7 @@ func _loom(x: float, dye: Color) -> void:
 	_rhombus(x,y,0.133,1.065,1.553,OCHRE)
 	_rhombus(x,y,0.136,0.942,1.38,BONE)
 	_rhombus(x,y,0.139,0.83,1.215,border)
-	_rhombus(x,y,0.142,0.632,0.902,dye)
+	_rhombus(x,y,0.142,0.632,0.902,textile)
 	_rhombus(x,y,0.145,0.441,0.417,BONE)
 	_rhombus(x,y,0.148,0.233,0.656,BONE)
 	_rhombus(x,y,0.151,0.231,0.283,OCHRE)
@@ -164,8 +170,8 @@ func _sconce(x: float, y: float) -> void:
 	_trim(x,y+0.039,0.056,0.095,0.682,0.087,EBONY)
 	_trim(x,y+0.341,0.085,0.069,0.05,0.169,BRASS)
 	_trim(x,y,0.11,0.201,0.314,0.102,BRASS.darkened(0.45))
-	_panel_at(x,y,0.165,0.164,0.279,Color("#ebb455"))
-	_panel_at(x,y,0.167,0.074,0.265,Color("#ffeba5"))
+	_panel_at(x,y,0.165,0.164,0.279,GLASS_EDGE)
+	_panel_at(x,y,0.167,0.074,0.265,GLASS_CORE)
 	_panel_at(x,y,0.17,0.016,0.281,EARTH)
 	for s in [-1,1]:
 		_trim(x,y+s*0.163,0.108,0.265,0.039,0.136,BRASS)
@@ -262,10 +268,10 @@ func _paving(room: int) -> void:
 	var hub := Layout.lift(Layout.HUBS[room])
 	var accent: Color = [OXIDE,PETROL,OLIVE,EARTH][floori(room/2.0)]
 	var bone_tile := Color("#d0b38b")
-	var pigment := accent.lerp(bone_tile,0.435)
+	var pigment := accent.lerp(bone_tile,0.33)
 	for side in [-1,1]:
 		_axes = Transform3D(Basis(Vector3.RIGHT,Vector3.FORWARD,Vector3.UP),hub+Vector3.BACK*(side*2.568))
-		_panel_at(0,0,0.009,6.607,0.367,Color("#86684f"))
+		_panel_at(0,0,0.009,6.607,0.367,Color("#755c47"))
 		for j in 19:
 			var x := (j-9)*0.347
 			_panel_at(x,0,0.011,0.334,0.336,bone_tile.darkened(0.041*(j%3)))
@@ -358,7 +364,7 @@ func _palm_crown(p: Vector3, phase: float) -> void:
 		var across := along.cross(Vector3.UP)
 		var reach := 2.189+0.5*sin(az*2.3)
 		var drop := 0.717+0.379*cos(az*1.52)
-		var hue := Color("#6a7337").darkened((branch%3)*0.105)
+		var hue := Color("#5d793c").darkened((branch%3)*0.105)
 		var previous := p
 		for i in range(1,8):
 			var t := i/7.0
@@ -385,9 +391,9 @@ func _grille(x: float) -> void:
 		for j in 3:
 			var u := x+(i-1.5)*0.303
 			var v := 1.295+j*0.432
-			var honey := Color("#da9759").darkened((3-i)*0.053+0.075*j)
+			var honey := GLASS_EDGE.darkened(0.115+(3-i)*0.04+0.061*j)
 			_rhombus(u,v,0.111,0.282,0.407,honey)
-			_rhombus(u,v,0.115,0.209,0.313,BONE.darkened(0.052*j))
+			_rhombus(u,v,0.115,0.209,0.313,GLASS_CORE.darkened(0.118+0.052*j))
 	_trim(x,1.682,0.129,0.067,1.542,0.071,EARTH)
 	for side in [-1,1]:
 		_trim(x,1.707+side*0.864,0.091,1.664,0.107,0.167,UMBER)

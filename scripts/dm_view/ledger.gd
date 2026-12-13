@@ -36,15 +36,28 @@ func close() -> void:
 	_pending.clear()
 	_size = 0
 
+static func _pose_skill(value: Variant) -> float:
+	if not (value is int or value is float) or not is_finite(float(value)): return 0.5
+	# Preserve some contrast below 30 and above 90 instead of making every
+	# beginner or every elite share the very same expression.
+	var rating := clampf(float(value),0.0,100.0)
+	if rating<30.0: return 0.06*rating/30.0
+	if rating>90.0: return 0.94+0.06*(rating-90.0)/10.0
+	return 0.06+0.88*(rating-30.0)/60.0
+
 static func snapshot(rows: Array) -> Array:
 	var roster: Array = []
 	for row in rows:
-		roster.append({"id":str(row["id"]), "name":str(row["name"]), "weapon":str(row["weapon"]),
+		var entry := {"id":str(row["id"]), "name":str(row["name"]), "weapon":str(row["weapon"]),
 			"style":str(row.get("style","BALANCED")), "elo":int(row.get("elo",-1)), "slot":int(row.get("slot",-1)), "pro":bool(row.get("pro",false)),
-			"joined":int(row.get("joined_at",-1)), "k":int(row["k"]), "d":int(row["d"]), "hs":int(row["hs"])})
+			"joined":int(row.get("joined_at",-1)), "k":int(row["k"]), "d":int(row["d"]), "hs":int(row["hs"])}
+		# This slice's attribute blend for the chosen loadout and style.
+		# Not success rate, total power, or a claim about a favourite item.
+		if row.has("mechanics"): entry["affinity"] = _pose_skill(row["mechanics"])
+		roster.append(entry)
 	return roster
 
-# Copy two scalar pose controls from profiles normalized by _refresh_power
+# Copy value-only pose controls from profiles normalized by _refresh_power
 # in this same slice. No profile references, ELO proxies or extra ensure()
 # calls: turning off the viewport cannot mutate development or combat.
 static func gestures(receipt: Receipt, profiles: Dictionary) -> void:
@@ -52,6 +65,9 @@ static func gestures(receipt: Receipt, profiles: Dictionary) -> void:
 		var profile: Dictionary = profiles.get(row.id,{})
 		var data: Dictionary = profile.get("development",{})
 		var attrs: Dictionary = data.get("attributes",{})
+		if attrs.is_empty(): continue
+		row["expression"] = Vector4(_pose_skill(attrs.get("aim")),_pose_skill(attrs.get("reaction")),
+			_pose_skill(attrs.get("crosshair")),_pose_skill(attrs.get("spray")))
 		if not attrs.has("aim") or not attrs.has("crosshair") or not attrs.has("reaction"): continue
 		var precision := float(attrs.aim)*0.45+float(attrs.crosshair)*0.35+float(attrs.reaction)*0.2
 		row["dexterity"] = clampf((precision-30.0)/60.0,0.0,1.0)
@@ -79,11 +95,13 @@ static func publish(active: Dictionary, receipt: Receipt, rows: Array) -> void:
 	var receiver = _receiver.get_ref()
 	if receiver == null or not is_same(active,receiver._session) or receiver.get_instance_id() != receipt.observer_id:
 		return
-	if receipt.stamp <= receiver._last_stamp or receipt.path.first < receiver._next:
+	if receipt.path.sequence <= receiver._last_stamp or receipt.path.first < receiver._next:
 		# Even an empty slice advances the server stamp, not the ordinal.
 		# Never replay its stale positions after the roster changed.
 		return
-	receiver._last_stamp = receipt.stamp
+	receiver._last_stamp = receipt.path.sequence
+	# Bind the final packed buffer only after the kernel has filled its codes.
+	receipt.codes = receipt.path.codes
 	if _matches(receipt,rows,active):
 		receiver._enqueue(receipt)
 	else:
@@ -95,16 +113,22 @@ static func _matches(receipt: Receipt, rows: Array, active: Dictionary) -> bool:
 	var n := rows.size()
 	if receipt.roster.size() != n: return false
 	var path := receipt.path
-	if path.frames.size() != receipt.minutes*Trail.TICKS_PER_MINUTE+1: return false
+	if path.frames.size()<2 or path.frames.size()>Trail.WINDOW+1 or path.profiles.size()!=n: return false
 	if path.at.size()!=receipt.codes.size() or path.pairs.size()!=path.at.size(): return false
+	if path.return_at.size()!=path.at.size(): return false
 	for f: Trail.Frame in path.frames:
-		if f.pose.size()!=n or f.states.size()!=n: return false
+		if f.pose.size()!=n or f.states.size()!=n or f.attention.size()!=n: return false
 	var tick := 0
+	var claimed := 0
 	for i in path.at.size():
 		if path.at[i]<maxi(1,tick) or path.at[i]>=path.frames.size(): return false
 		tick = path.at[i]
 		var first := path.pairs[i]>>5
 		var second := path.pairs[i]&31
+		if first>=n or second>=n or first<0 or first==second: return false
+		var mask := (1<<first)|(1<<second)
+		if (mask&claimed)!=0: return false
+		claimed |= mask
 		var winner := receipt.codes[i]>>6
 		var loser := (receipt.codes[i]>>1)&31
 		if not ((first==winner and second==loser) or (first==loser and second==winner)): return false

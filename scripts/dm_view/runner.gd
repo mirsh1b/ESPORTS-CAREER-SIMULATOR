@@ -10,10 +10,19 @@ var since := -1
 var swatch := 0
 var code := 0
 var costume: Costume
+var _outfit := ""
 var _pool: Dictionary
 var listening := false
 var dexterity := 0.5
 var footwork := 0.5
+var route_profile := -1
+var expression := Vector4(0.5,0.5,0.5,0.5)
+var affinity := 0.5
+var _turn_serial := -1
+var _turn_start := 0.0
+var guiding := false
+var _look_at := Vector3.ZERO
+var _aim_weight := 0.0
 var manner := "BALANCED"
 var contact_target := Vector2.ZERO
 var _stance := Vector2.ZERO
@@ -63,7 +72,13 @@ func refresh(row: Dictionary) -> void:
 	manner = str(row.get("style","BALANCED"))
 	dexterity = float(row.get("dexterity",dexterity))
 	footwork = float(row.get("footwork",footwork))
-	costume.dress(row.weapon,band)
+	route_profile = int(row.get("route_profile",route_profile))
+	expression = row.get("expression",expression)
+	affinity = float(row.get("affinity",affinity))
+	_outfit = str(row.weapon)
+	# A refresh must not replace the outfit of a still-visible accent
+	# with the next loadout. Its receipt owns the old outfit until fade.
+	if fired<=0.0 and not falling: costume.dress(_outfit,band)
 
 # Shared immutable meshes; all poses, materials, transforms and accessories
 # remain per person. The pool dies with this viewport, not with the career.
@@ -157,19 +172,78 @@ func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
 	reset_stride(code,generation)
 	action_age = 1.0
 	action_serial = -1
+	_turn_serial = -1
+	guiding = false
+	_aim_weight = 0.0
 	pose_id = (code + life) % 4
 	animate(0.0)
+
+# Guide the *body*, not just its flash, for the confirmed reaction.
+# Never turn from this helper after losing the visual line to the other
+# actor. Space checks the actual pair, life, sight and final alignment.
+func face_event(event: Dictionary, point: Vector3, dt: float) -> void:
+	if _turn_serial!=int(event.id):
+		_turn_serial = event.id
+		_turn_start = rotation.y
+	var line := point-position
+	var turn_to := atan2(-line.z,line.x)
+	guiding = true
+	var requested := lerp_angle(_turn_start,turn_to,float(event.turn))
+	# A dropped frame never authorizes an instantaneous half-turn.
+	rotation.y = rotate_toward(rotation.y,requested,minf(1.34,dt*19.4))
+
+func finish_facing(serial: int, point: Vector3, dt: float) -> void:
+	if _turn_serial!=serial: return
+	var line := point-position
+	var yaw := atan2(-line.z,line.x)
+	# Only a small remaining part of a turn already seen. A missed setup
+	# never lets the body spin 180 degrees on the impact frame.
+	rotation.y = rotate_toward(rotation.y,yaw,minf(0.43,dt*11.7))
+
+func cancel_accent() -> void:
+	fired = 0.0
+	action_age = 1.0
+	action_serial = -1
+	fallen_on = -1
+	last_target = Vector3.ZERO
+	guiding = false
+	_aim_weight = 0
+	engagement = 0.0
+	_turn_serial = -1
+	readiness = 0.0
+	warm = 0.0
+	contact_target = Vector2.ZERO
+
+func direct_pose(point: Vector3,amount: float) -> void:
+	_look_at = point
+	_aim_weight = amount
+
+# This runs between the shared torso pose and the wrist solves. Preserve the
+# animation's socket and the upper body's subsequent local locomotion tilt.
+# The same transform therefore drives the visible prop, hands and glint.
+func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse: float, stagger: float, relax: float, breath: float, fold: float, style: int) -> void:
+	super._pose_prop(hip,turn,approach,crouch,pulse,stagger,relax,breath,fold,style)
+	if falling or _aim_weight<=0.0: return
+	var carry := Transform3D(_tilt,hip+_shift-_tilt*hip)
+	var point := carry.affine_inverse()*(transform.affine_inverse()*_look_at)
+	var line := marker.position.direction_to(point)
+	var axes := marker.transform.basis
+	if axes.x.dot(line)<0.43: return
+	var correction := Basis(Quaternion(axes.x.normalized(),line))
+	marker.transform = Transform3D(axes.slerp(correction*axes,clampf(_aim_weight,0,1)),marker.position)
+	tip = marker.transform*marker.flash
 
 # Only an already committed encounter can drive this pose. Neither the
 # pose nor any individual shoulder pulse creates a hit, sound or stat.
 func prepare(event: Dictionary, lateral_room: float) -> void:
-	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until))
+	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until),expression,affinity,footwork)
 	readiness = clampf(cue.x,0.0,1.0)
 	warm = clampf(cue.y,0.0,0.55)
 	# Movement is independent of weapon style. Cleaner transitions and a
 	# smaller correction at the end of a weight shift for practiced movers.
 	var trim := (1.0-footwork)*0.111*sin(23.0*float(event.until)+code%9)
 	contact_target.x = clampf(cue.z*(1.0+trim),-1.0,1.0)*lateral_room
+	if float(event.get("window",1.0))<0.18: contact_target.x = clampf(contact_target.x,-0.2,0.2)
 	contact_target.y = clampf(cue.w,0.0,1.0)
 
 func impact(event: Dictionary, spot: Vector3, span: float) -> void:
@@ -199,21 +273,25 @@ func animate(dt: float) -> void:
 	elapsed += dt
 	spawn_age += dt
 	engagement = maxf(0,engagement-dt)
-	if action_age > 0.0: fired = maxf(0,fired-dt*7.9)
+	var fresh := action_age<=0.0
+	if not fresh: fired = maxf(0,fired-dt*7.9)
+	if fired<=0.0 and not falling and costume.weapon_id!=_outfit: costume.dress(_outfit,band)
 	action_age += dt
 	if falling:
-		down_time += dt
+		if not fresh: down_time += dt
 		var old := drop
-		var collapse := 0.387 if head else (0.559 if variant=="BODY" else 0.695)
-		drop = minf(1.0,down_time / maxf(0.001,minf(down_span,collapse*_settle_ratio)))
+		var collapse := 0.494 if head else (0.613 if variant=="BODY" else 0.687)
+		var span := clampf(collapse*_settle_ratio,0.44,0.70)
+		drop = minf(1.0,down_time / maxf(0.001,minf(down_span,span)))
 		rotation.y += (smoothstep(0.03,0.67,drop)-smoothstep(0.03,0.67,old))*landing_turn
 	var raise_prop := 0.13*(1.0-smoothstep(0.0,lerpf(0.205,0.118,footwork),spawn_age))
-	var lift := maxf(readiness,smoothstep(0.0,0.193,engagement)*0.61)
+	var lift := maxf(maxf(fired,readiness),smoothstep(0.0,0.193,engagement)*0.61)
 	var relax := raise_prop + lerpf(0.267,0.176,footwork)*(1.0-lift)*(1.0-drop)
 	var stagger := smoothstep(0.0,0.094,drop)*(1.0-smoothstep(0.094,0.39,drop)) if falling else 0.0
 	if not falling:
 		var control := lerpf(9.7,21.8,footwork)
 		_stance = _stance.lerp(contact_target,1.0-exp(-control*dt))
 		contact_pose(_stance.x,_stance.y)
+	set_locomotion(route_profile,listening or engagement>0.0 or readiness>0.0 or warm>0.0 or fired>0.0,gait_vector.length())
 	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)
 	pose(pose_id,elapsed+_breath_offset,lerpf(0.922,0.813,footwork),maxf(fired,warm),stagger,drop,relax,variant if falling else "BODY",marker.mode)

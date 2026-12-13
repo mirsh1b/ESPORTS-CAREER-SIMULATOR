@@ -4,6 +4,7 @@ extends Node3D
 const RATE := 24000
 const SOUNDS := {"contact":[0.165,0.78],"fall":[0.237,0.59],"step":[0.107,0.49],"return":[0.26,0.39],"mark":[0.135,0.36]}
 const VOICES := 8
+const FOOTSTEP_TRIM_DB := -5.0
 var bank := {}
 var _voices: Array[AudioStreamPlayer3D] = []
 var _priorities: Array[float] = []
@@ -12,6 +13,7 @@ var level := 0.55
 var _off := false
 var _paused := false
 var _step_count := 0
+var _step_colour := 93157
 var _allow := true
 
 func setup(lens: Camera3D) -> void:
@@ -32,6 +34,9 @@ func setup(lens: Camera3D) -> void:
 func _make(kind: String) -> AudioStreamWAV:
 	var length: float = SOUNDS[kind][0]
 	var samples := PackedByteArray()
+	# Trim the private clip once, after its limiter. Preserve spatial range,
+	# voice priority and the independent server hearing signal.
+	var trim := db_to_linear(FOOTSTEP_TRIM_DB) if kind=="step" else 1.0
 	samples.resize(2*roundi(RATE*length))
 	var noise := 93157
 	var bass := 0.0
@@ -59,7 +64,7 @@ func _make(kind: String) -> AudioStreamWAV:
 				value = sin(TAU*t*(399+211*t))*exp(-14*t)*0.44
 				if t > 0.065: value += sin(TAU*(t-0.065)*611)*0.35*exp(-18*(t-0.065))
 		var envelope := smoothstep(0.0,0.001,t)*(1.0-smoothstep(length*0.85,length,t))
-		samples.encode_s16(i*2,roundi(clampf(value*envelope,-0.98,0.98)*32767.0))
+		samples.encode_s16(i*2,roundi(clampf(value*envelope,-0.98,0.98)*32767.0*trim))
 	var clip := AudioStreamWAV.new()
 	clip.format = AudioStreamWAV.FORMAT_16_BITS
 	clip.stereo = false
@@ -116,5 +121,12 @@ func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0) -> void:
 	_priorities[which] = priority
 	voice.position = at
 	voice.stream = bank[kind]
+	# Vary only accepted footfalls. This local sequence never follows frame
+	# resets, changes the step schedule or consumes any game RNG. The pool
+	# is shared: restore neutral pitch for every non-step cue.
+	voice.pitch_scale = 1.0
+	if kind=="step":
+		_step_colour = (1103515245*_step_colour+12345) & 0x7fffffff
+		voice.pitch_scale = 1.0 + 0.04*(float(_step_colour)/1073741824.0-1.0)
 	voice.volume_db = linear_to_db(maxf(0.001,level*gain*float(SOUNDS[kind][1]))) - (2.0 if local else 5.0)
 	voice.play()

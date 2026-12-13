@@ -13,6 +13,7 @@ const AUDIBLE := 11.6
 const BENT := 7.3
 const FACE := 0.884
 const AWARE := 0.415
+const RETAIN := 0.31
 const LISTEN := 0.67
 const COMMITTED := 0.31
 const MASK := 0.37
@@ -39,11 +40,16 @@ class Member:
 	var waited := 0.0
 	var hold := 0.0
 	var stall := 0.0
+	var retry := 0
+	var recover_for := 0.0
+	var spacing := 1.0
+	var shift := 0.0
 	var goal_offset := 0.0
 	var offset := 0.0
 	var yaw := 0.0
 	var course := 0.0
 	var pos := Vector2.ZERO
+	var before := Vector2.ZERO
 	var distance := 0.0
 	var delay := 0.0
 	var alert := 0.0
@@ -73,6 +79,8 @@ var members := {}
 var walkers := []
 var _turn := 0
 var _contacts := 0
+var _pending: Trail
+var _last_resolved := {}
 var _seed := 0
 var _requested := Network.ROAM
 
@@ -104,26 +112,48 @@ static func stop(session: Dictionary) -> void:
 	_street = null
 
 static func roster(session: Dictionary,rows: Array) -> void:
-	if is_same(_active,session) and _street: _street._align(rows,[])
+	if is_same(_active,session) and _street and not _street._pending: _street._align(rows,[])
 
 static func view(session: Dictionary) -> Dictionary:
 	# Return a copy of the last resolved position; never create a route
 	# simply because a user opened the page, or write UI state to a save.
 	var result := {}
 	if not is_same(_active,session) or not _street: return result
+	if _street._pending: return _street._last_resolved.duplicate()
 	for p: Member in _street.walkers:
 		result[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,(p.life<<Trail.GENERATION) | int(p.down>0))
 	return result
 
-static func prepare(session: Dictionary,rows: Array,weights: Array,minutes: int,end: int,profiles: Dictionary = {}) -> Trail:
+# The driver may distribute a fixed 12-tick receipt across several frames.
+# A frame, speed change or TAB switch is **not** an encounter boundary.
+# Only a real session stop can seal a short final receipt.
+static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: int,end: int,profiles: Dictionary = {}) -> Trail:
+	if ticks<1 or ticks>Trail.WINDOW: return null
 	if not is_same(_active,session) or not _street:
-		start(session,rows,end-minutes)
+		start(session,rows,end-1)
+	if _street._pending: return null
 	_street._align(rows,weights)
 	_street._apply(rows,profiles)
-	return _street._record(minutes)
+	_street._last_resolved = view(session)
+	var path := Trail.new()
+	path.first = _street._contacts+1
+	for p: Member in _street.walkers: path.profiles.append(p.profile)
+	path.frames.append(_street._frame([]))
+	_street._pending = path
+	_street._record(path,ticks)
+	return path
+
+static func extend_live(session: Dictionary,path: Trail,ticks: int) -> bool:
+	if not is_same(_active,session) or not _street or path!=_street._pending: return false
+	if ticks<1 or path.frames.size()-1+ticks>Trail.WINDOW: return false
+	_street._record(path,ticks)
+	return true
 
 static func settle(session: Dictionary,path: Trail) -> void:
-	if is_same(_active,session) and _street: _street._accept(path)
+	if not is_same(_active,session) or not _street or path!=_street._pending: return
+	_street._accept(path)
+	_street._pending = null
+	_street._last_resolved = {}
 
 func _align(rows: Array,weights: Array) -> void:
 	network.occupy(rows.size())
@@ -149,7 +179,12 @@ func _align(rows: Array,weights: Array) -> void:
 	members = fresh
 	for p: Member in walkers:
 		if p.life==0: network.place(p,walkers)
-		if not members.has(p.focus):
+		var other: Member = members.get(p.focus)
+		if not other or not _same_sighting(p,other) or other.down>0.0:
+			p.sight_ticks = 0
+			p.close_ticks = 0
+			p.spacing = 1.0
+			p.shift = 0.0
 			p.focus = ""
 			p.lock = 0.0
 
@@ -170,12 +205,12 @@ func _apply(rows: Array,profiles: Dictionary) -> void:
 		p.profile = mode
 		p.destination = -1
 
-func _record(minutes: int) -> Trail:
-	var path := Trail.new()
-	path.first = _contacts+1
-	path.frames.append(_frame([]))
-	for tick in range(1,minutes*Trail.TICKS_PER_MINUTE+1):
+func _record(path: Trail,ticks: int) -> void:
+	for step in ticks:
+		var tick := path.frames.size()
 		_turn += 1
+		path.sequence = _turn
+		for actor: Member in walkers: actor.before = actor.pos
 		for p: Member in walkers:
 			p.foot = false
 			if p.idle: continue
@@ -192,7 +227,6 @@ func _record(minutes: int) -> Trail:
 		_attention(audio)
 		_choose(path,tick)
 		path.frames.append(_frame(audio))
-	return path
 
 func _same_sighting(p: Member, other: Member) -> bool:
 	return p.focus==other.uid and p.sight_joined==other.joined and p.sight_life==other.life
@@ -210,7 +244,18 @@ func _attention(audio: Array) -> void:
 		var seen: Member = null
 		var loudest := 0.0
 		var direction := Vector2.ZERO
-		var busy := p.mask>0.0 or p.lock>0.0
+		# A blocked, expired or replaced contact cannot still claim this tick.
+		var retained: Member = members.get(p.focus)
+		var held := p.lock>0.0 and retained!=null and not retained.idle and retained.down<=0 and _same_sighting(p,retained)
+		if held:
+			var retained_line := retained.pos-p.pos
+			held = retained_line.length_squared()<=SIGHT*SIGHT and forward.dot(retained_line.normalized())>RETAIN
+		if held:
+			var k := walkers.find(retained)
+			var pair_key := mini(i,k)*32+maxi(i,k)
+			if not nearby.has(pair_key): nearby[pair_key] = Network.layout().clear(p.pos,retained.pos)
+			held = bool(nearby[pair_key])
+		var busy := p.mask>0.0 or held
 		p.volume = maxf(0.0,p.volume-DT/LISTEN)
 		var local := p.uid=="you" # presentation copy only
 		if local and p.foot: audio.append([p.uid,p.pos,1.0])
@@ -224,20 +269,24 @@ func _attention(audio: Array) -> void:
 			var hear := other.foot and squared<=AUDIBLE*AUDIBLE and not busy
 			# During a committed motion do not swivel to a third party.
 			# Reacquire from the next real observation, not a stored target.
-			var attentive := p.mask<=0.0 and (p.lock<=0.0 or _same_sighting(p,other))
-			var look := attentive and not other.idle and forward.dot(v.normalized())>AWARE
+			var attentive := p.mask<=0.0
+			var continuity := _same_sighting(p,other)
+			# Hysteresis covers a sidestep near the edge of view, not a
+			# blind sector. A wall always breaks the sighting immediately.
+			var facing := forward.dot(v.normalized())
+			var look := attentive and not other.idle and facing>(RETAIN if continuity else AWARE)
 			if not look and not hear: continue
 			var key := mini(i,j)*32+maxi(i,j)
 			if not nearby.has(key): nearby[key] = Network.layout().clear(p.pos,other.pos)
 			var clear: bool = nearby[key]
 			if clear and look:
-				var rank := squared
-				if _same_sighting(p,other):
-					# Finish a short setup, but only with continuous sight.
-					# After an unanswered stop, prefer another nearby rival.
-					if p.lock>0.0: rank = -1.0
-					elif p.close_ticks>0 and (p.delay>0.0 or other.delay>0.0): rank = maxf(rank,NEAR*NEAR)
-					else: rank *= 0.68
+				var rank := squared*(1.15-0.15*facing)
+				if continuity:
+					# While the current rival remains visible, suppress flicker
+					# between nearby candidates. A lost line immediately frees
+					# the choice, even during the short brake.
+					if held: rank = -1.0
+					else: rank *= 0.62 if p.sight_ticks<=9 else 0.84
 				if rank<best:
 					best = rank
 					seen = other
@@ -258,7 +307,8 @@ func _attention(audio: Array) -> void:
 			if local: audio.append([other.uid,point,gain])
 		if seen:
 			var same := _same_sighting(p,seen)
-			if not same: p.lock = 0.0
+			if not same:
+				p.lock = 0.0
 			p.sight_ticks = p.sight_ticks+1 if same else 1
 			p.sight_joined = seen.joined
 			p.sight_life = seen.life
@@ -266,19 +316,26 @@ func _attention(audio: Array) -> void:
 			p.cue = seen.pos
 			p.alert = 0.41
 			p.volume = 0.0
-			if p.pos.distance_squared_to(seen.pos)<=NEAR*NEAR:
-				p.close_ticks = p.close_ticks+1 if same else 1
-				# Brake on entry, not every frame: a non-reciprocal
-				# sighting cannot pin a runner indefinitely.
-				if p.close_ticks==1: p.lock = BRAKE
-			else:
-				p.close_ticks = 0
-				if p.delay<=COMMITTED and seen.delay<=COMMITTED: p.lock = COMMITTED
+			var distance := p.pos.distance_to(seen.pos)
+			p.close_ticks = (p.close_ticks+1 if same else 1) if distance<=NEAR else 0
+			# Close the gap at an angle and meet the other character instead of
+			# running straight through them. This is a finite brake, not a stun:
+			# keep looking while moving, ease back onto the route if unpaired.
+			if p.sight_ticks==1:
+				p.lock = COMMITTED if distance>NEAR and distance<10.5 else 0.0
+			if p.close_ticks==1 and p.sight_ticks<17: p.lock = BRAKE
+			var approach := smoothstep(2.4,11.5,distance)
+			var release := smoothstep(11.0,23.0,p.sight_ticks)
+			p.spacing = lerpf(0.10+0.69*approach,0.82,release)
+			var side := 1.0 if (p.salt+p.life+p.meetings)%2==0 else -1.0
+			p.shift = side*(1.0-approach)*(1.0-release)*smoothstep(2.0,5.0,p.sight_ticks)
 		else:
 			# Alert can still turn toward the last point or a sound. Neither
 			# is evidence of current visibility or grounds for a contact.
 			p.lock = 0.0
 			p.focus = ""
+			p.spacing = 1.0
+			p.shift = 0.0
 			p.sight_ticks = 0
 			p.close_ticks = 0
 			if loudest>0.0 and (p.alert<=0 or loudest>=p.volume*0.7):
@@ -336,6 +393,7 @@ func _frame(heard: Array) -> Trail.Frame:
 		if p.lock>0.0: state |= Trail.FOCUS
 		if p.alert>0.0: state |= Trail.ALERT
 		f.states.append(state)
+		f.attention.append(p.focus)
 	f.audio = heard
 	return f
 
@@ -355,7 +413,11 @@ func _accept(path: Trail) -> void:
 		# route point in the next one, not when a renderer feels ready.
 		var tail_ticks := path.frames.size()-1-path.at[i]
 		var tail := tail_ticks*DT
+		# Carry the actual winner's final orientation into the next route
+		# sample, never into this slice's already settled pair selection.
+		winner.yaw = (loser.pos-winner.pos).angle()
 		loser.down = maxf(DT,RETURN-tail)
+		path.return_at.append(path.frames.size()-1+ceili(loser.down/DT))
 		for j in range(path.at[i],path.frames.size()):
 			var f: Trail.Frame = path.frames[j]
 			f.states[index] |= Trail.DOWN
@@ -378,5 +440,7 @@ func _accept(path: Trail) -> void:
 			p.focus = ""
 			p.lock = 0.0
 			p.idle = false
+			p.spacing = 1.0
+			p.shift = 0.0
 			p.alert = 0.0
 			p.mask = maxf(0,MASK-tail)

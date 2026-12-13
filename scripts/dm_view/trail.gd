@@ -10,19 +10,24 @@ const STEP := 8
 const FLAGS := 15
 const GENERATION := 4
 const HZ := 10
-const TICKS_PER_MINUTE := 4 # 3 game min = 1.2 presentation seconds at 1x
+const TICKS_PER_MINUTE := HZ*60
+const WINDOW := 12
 
 class Frame:
 	var pose := PackedVector3Array()
 	var states := PackedInt32Array()
+	var attention := PackedStringArray()
 	var audio: Array = []
 
 # First contact number in this visit, even if no viewport was observing.
 var first := 0
+var profiles := PackedByteArray()
+var sequence := 0
 var frames := []
 var at := PackedInt32Array()
 var pairs := PackedInt32Array()
 var codes := PackedInt32Array()
+var return_at := PackedInt32Array()
 
 func append_pair(a: int,b: int,tick: int) -> void:
 	pairs.append((a<<5)|b)

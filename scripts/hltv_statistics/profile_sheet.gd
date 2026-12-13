@@ -200,7 +200,7 @@ static func _tip(m: Dictionary) -> String:
 	var own:=Names.club_display_name(str(m.team))+"   " if m.has("team") else ""
 	return "%s   ·   %s   ·   %s\n%s%d : %d   %s\nОткрыть протокол карты"%[Calendar.date_text(m.day)+"  "+str(m.time),m.event,str(m.map).capitalize(),own,m.score_for,m.score_against,opponent]
 
-static func recent(parent: Control,maps: Array,open: Callable) -> void:
+static func recent(parent: Control,maps: Array,open: Callable,empty_text:String="Нет официальных карт в архиве.") -> void:
 	var box:=card(parent)
 	box.name="HLTVProfileRecent"
 	var wins:=0
@@ -208,7 +208,7 @@ static func recent(parent: Control,maps: Array,open: Callable) -> void:
 	title(box,"Последние карты","calendar","Победы: %d   /   Поражения: %d"%[wins,maps.size()-wins] if not maps.is_empty() else "")
 	if maps.is_empty():
 		rule(box)
-		text(box,"Нет официальных карт в архиве.",18,K.MUTED)
+		text(box,empty_text,18,K.MUTED)
 		return
 	var form:=row(box,5)
 	for m in maps:

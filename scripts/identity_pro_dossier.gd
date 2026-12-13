@@ -107,10 +107,20 @@ static func valid_maps(c: Dictionary) -> Array:
 		if valid and side_a==5: out.append(m)
 	return out
 
-static func build(c: Dictionary,id: String) -> Dictionary:
+# Membership and honours are career-wide, even when a profile shows a
+# filtered subset of the validated archive. This step does not walk any maps.
+static func career_context(c: Dictionary,id: String) -> Dictionary:
 	if not Evidence.person_id(id): return {}
 	var stats := _dict(c.get("pro_stats"))
 	var out := {"maps":0,"verified_maps":0,"legacy_maps":0,"wins":0,"rating_sum":0.0,"rating":0.0,"tiers":{"T1":0,"T2":0,"T3":0},"discarded":_nonnegative(stats.get("discarded")),"membership":membership(c,id),"honors":{}}
+	var honors := _dict(_dict(_dict(c.get("annual_awards")).get("honors")).get(id))
+	for key in ["titles","mvps","top20","number_one"]:
+		out["honors"][key]=_nonnegative(honors.get(key))
+	return out
+
+static func build(c: Dictionary,id: String) -> Dictionary:
+	var out:=career_context(c,id)
+	if out.is_empty(): return {}
 	for m in valid_maps(c):
 		for personal in m["rows"]:
 			if personal[0]!=id: continue
@@ -124,7 +134,4 @@ static func build(c: Dictionary,id: String) -> Dictionary:
 			if out["tiers"].has(tier): out["tiers"][tier]+=1
 			break
 	if int(out["maps"])>0: out["rating"]=float(out["rating_sum"])/float(out["maps"])
-	var honors := _dict(_dict(_dict(c.get("annual_awards")).get("honors")).get(id))
-	for key in ["titles","mvps","top20","number_one"]:
-		out["honors"][key]=_nonnegative(honors.get(key))
 	return out

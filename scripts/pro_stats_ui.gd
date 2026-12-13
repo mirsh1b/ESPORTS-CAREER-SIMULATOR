@@ -9,6 +9,7 @@ const Stats = preload("res://scripts/pro_stats.gd")
 const HLTVDirectory = preload("res://scripts/hltv_scene_ui.gd")
 const PersonDossier = preload("res://scripts/identity_pro_dossier.gd")
 const ClubReport = preload("res://scripts/identity_club_report.gd")
+const Period = preload("res://scripts/hltv_statistics/profile_period.gd")
 const ProfileSheet = preload("res://scripts/hltv_statistics/profile_sheet.gd")
 const ProfileLayout = preload("res://scripts/profile_layout.gd")
 const World = preload("res://scripts/faceit_world.gd")
@@ -274,7 +275,8 @@ static func _page(ui,body: VBoxContainer,opts: Dictionary,delta: int) -> void:
 	_scroll(ui,0)
 
 static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_name: String = "") -> void:
-	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":0,"history_map":"","history_outcome":"","history_order":"date"})
+	var days:=int(opts.get("days",0)) if opts.view=="players" else 0
+	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":days,"history_map":"","history_outcome":"","history_order":"date"})
 
 static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
 	_enter(ui,body,opts,"match",{"match":id})
@@ -297,14 +299,21 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var detail:=str(opts.view) in ["player","match","group"]
 	body.get_parent().visible=detail
 	var board:=body.get_meta("board") as LiveSheet
-	var maps:=HLTVDirectory.filtered(ui) if detail or opts.view=="roster" else HLTVDirectory.filtered(ui,int(opts.days),str(opts.tier),str(opts.map),str(opts.event),str(opts.team))
+	var maps:Array
+	if opts.view=="player":
+		# The article header only reads counts. No archive copy on date changes.
+		maps=HLTVDirectory.archive_cache(ui).valid
+	elif detail or opts.view=="roster":
+		maps=HLTVDirectory.filtered(ui)
+	else:
+		maps=HLTVDirectory.filtered(ui,int(opts.days),str(opts.tier),str(opts.map),str(opts.event),str(opts.team))
 	board.show_view(ui,opts,maps,top_view,detail,PAGE_SIZE)
 	body.set_meta("hltv_page",int(opts.page))
 	if not detail: return
 	if int(Stats.state(ui.career).discarded)>0:
 		body.add_child(ui._label("Архив хранит последние %d официальных карт."%Stats.MAX_MAPS,16,MUTED,false))
 	match str(opts.view):
-		"player": _player_view(ui,body,opts,maps)
+		"player": _player_view(ui,body,opts)
 		"match": _match_view(ui,body,opts,maps)
 		"group": _group_view(ui,body,opts,maps)
 
@@ -648,13 +657,13 @@ static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) ->
 			body.add_child(anchor)
 		_results(ui,body,opts,group_maps)
 
-static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary) -> VBoxContainer:
+static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary,span: Vector2i) -> VBoxContainer:
 	var card:=ProfileSheet.card(parent)
 	card.name="HLTVPersonDossier"
-	ProfileSheet.title(card,"Статистика игрока","grid","Официальные карты  /  Весь архив")
+	ProfileSheet.title(card,"Статистика игрока","grid","Официальные карты  /  "+Period.interval(span))
 	ProfileSheet.rule(card)
 	if p.is_empty():
-		ProfileSheet.text(card,"Официальных карт пока нет.",19,MUTED)
+		ProfileSheet.text(card,"За выбранный период нет официальных карт.",19,MUTED)
 	else:
 		var table:=GridContainer.new()
 		table.columns=3
@@ -669,7 +678,7 @@ static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary) -> V
 			ProfileSheet.text(line,cell[1],22,WHITE,true)
 	if data.is_empty(): return card
 	ProfileSheet.rule(card)
-	ProfileSheet.title(card,"Достижения","cup")
+	ProfileSheet.title(card,"Достижения","cup","За карьеру")
 	var honors:Dictionary=data.honors
 	var medals:=ProfileSheet.row(card,18)
 	for spec in [["Титулы",honors.titles],["MVP",honors.mvps],["Топ-20",honors.top20],["№ 1",honors.number_one]]:
@@ -678,7 +687,7 @@ static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary) -> V
 		ProfileSheet.text(stat,str(spec[1]),26,SheetKit.GOLD if int(spec[1])>0 else SheetKit.INK,true,-1)
 	ProfileSheet.rule(card)
 	var tiers:=ProfileSheet.row(card,20)
-	ProfileSheet.text(tiers,"Карты по уровням",18,MUTED,false,-1)
+	ProfileSheet.text(tiers,"Карты за период по уровням",18,MUTED,false,-1)
 	for pair in [["T1",SheetKit.GOLD],["T2",BLUE],["T3",MapMeta.COLORS.T3]]:
 		ProfileSheet.text(tiers,pair[0]+"   "+str(data.tiers[pair[0]]),18,pair[1],true)
 	var other:=int(data.maps)-int(data.tiers.T1)-int(data.tiers.T2)-int(data.tiers.T3)
@@ -687,11 +696,23 @@ static func _person_dossier(parent: Control,data: Dictionary,p: Dictionary) -> V
 	ProfileSheet.text(card,note,15,MUTED,false,-1)
 	return card
 
-static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
+static func _change_period(days:int,span:Vector2i,ui,body:VBoxContainer,opts:Dictionary)->void:
+	opts.history_days=days
+	opts.history_start=span.x
+	opts.history_end=span.y
+	opts.page=0
+	_render(ui,body,opts)
+	_scroll(ui,0)
+
+static func _player_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var id:=str(opts.player)
-	var played:=Stats.player_maps(maps,id)
-	played.sort_custom(func(a: Dictionary,b: Dictionary):return MapMeta.latest_first(a.match,b.match))
+	var today:=int(ui.career.get("day",1))
+	var dossier:=PersonDossier.career_context(ui.career,id)
+	var timeline:=Period.timeline(HLTVDirectory.archive_cache(ui),id)
+	var span:=Period.bounds(opts,today,0 if timeline.is_empty() else MapMeta.end_day(timeline[0].match))
+	var played:=Period.window(timeline,span,dossier)
 	var p:=Stats.player_summary(played)
+	body.set_meta("hltv_profile_interval",span)
 	body.set_meta("hltv_profile_maps",played.size())
 	var identity:=World.profile(ui.career,id)
 	var has_bio:=not identity.is_empty() and not bool(identity.get("is_alias",false)) and not id.begins_with("npc_alt_")
@@ -699,13 +720,10 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	if not played.is_empty(): sections.append(["История карт","HLTVHistory"])
 	if has_bio: sections.append(["Об игроке","PlayerBiographyCard"])
 	_profile_nav(ui,body,opts,sections)
-	var nickname:=str(p.get("name",opts.get("player_name",id)))
-	for member in Stats.roster(ui.career):
-		if str(member.id)==id:
-			nickname=str(member.name)
-			break
+	Period.controls(body,opts,today,span,played.size(),_change_period.bind(ui,body,opts))
+	var nickname:=str(identity.get("name",p.get("name",opts.get("player_name",id))))
+	if nickname.is_empty() and not timeline.is_empty(): nickname=str(timeline[0].row[Stats.NAME])
 	if nickname.is_empty(): nickname=id
-	var dossier:=PersonDossier.build(ui.career,id)
 	var membership:Dictionary=dossier.get("membership",{})
 	var recent:=ProfileSheet.player_form(played)
 	var numbers:=[
@@ -745,16 +763,16 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 		var latest:Array=played[0].row
 		ProfileSheet.text(details,"Последняя карта   /   "+MapMeta.date_time(played[0].match)+"   ·   "+RoleDisplay.title(str(latest[Stats.ROLE]),true),16,Color("#c1d5e9"))
 	var sides:=Portal.split(body,Workspace.workspace_size(ui).x>=1570,1.14)
-	var dossier_box:=_person_dossier(sides[0],dossier,p)
+	var dossier_box:=_person_dossier(sides[0],dossier,p,span)
 	var open:=func(serial: int): _match(ui,body,opts,serial)
-	ProfileSheet.recent(sides[1],recent,open)
+	ProfileSheet.recent(sides[1],recent,open,"За выбранный период нет официальных карт.")
 	if not played.is_empty():
 		var teams:=HFlowContainer.new()
 		teams.add_theme_constant_override("h_separation",12)
 		teams.add_theme_constant_override("v_separation",8)
 		ProfileSheet.rule(dossier_box)
 		dossier_box.add_child(teams)
-		ProfileSheet.text(teams,"Команды в архиве",17,MUTED,true).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		ProfileSheet.text(teams,"Команды за период",17,MUTED,true).size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		for tag in p.teams:
 			var team_link:=ProfileSheet.button(teams,ClubNames.club_display_name(str(tag)),_group.bind(ui,body,opts,"team",str(tag)))
 			team_link.icon=Art.logo(str(tag))
@@ -763,12 +781,14 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 	if has_bio: ProfileLayout.biography_content(ui,panel(ui,body),identity)
 	if played.is_empty(): return
 	var history_box:=ProfileSheet.card(body)
-	ProfileSheet.title(history_box,"История карт","list")
+	ProfileSheet.title(history_box,"История карт","list",Period.interval(span))
 	history_box.name = "HLTVHistory"
 	var filters := HFlowContainer.new()
 	filters.add_theme_constant_override("h_separation",15)
 	history_box.add_child(filters)
-	_option(ui,filters,body,opts,"history_days","Период",["Все","30","90","365"],[0,30,90,365])
+	var period_link:=ProfileSheet.button(filters,"Изменить период  ↑",_jump.bind(ui,body,"HLTVProfilePeriod"))
+	period_link.name="HLTVHistoryPeriodLink"
+	period_link.size_flags_vertical=Control.SIZE_SHRINK_END
 	var map_values: Array = [""]
 	var map_labels: Array = ["Все"]
 	for entry in played:
@@ -776,10 +796,11 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) ->
 		if not map_name in map_values:
 			map_values.append(map_name)
 			map_labels.append(map_name.capitalize())
+	if opts.history_map not in map_values: opts.history_map=""
 	_option(ui,filters,body,opts,"history_map","Карта",map_labels,map_values)
 	_option(ui,filters,body,opts,"history_outcome","Итог",["Все","Победы","Поражения"],["","win","loss"])
 	_option(ui,filters,body,opts,"history_order","Сортировка",["Сначала новые","Лучший рейтинг"],["date","rating"])
-	var filtered := Stats.history(played,int(ui.career.get("day",1)),int(opts["history_days"]),str(opts["history_map"]),str(opts["history_outcome"]),str(opts["history_order"]))
+	var filtered := Stats.history(played,today,0,str(opts["history_map"]),str(opts["history_outcome"]),str(opts["history_order"]))
 	history_box.set_meta("match_count",filtered.size())
 	history_box.add_child(ui._label("%d из %d записанных карт" % [filtered.size(),played.size()],15,MUTED,false))
 	var header:=ProfileSheet.row(history_box,12)

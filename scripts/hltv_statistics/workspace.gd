@@ -189,7 +189,8 @@ func _title()->void:
 		K.icon(b,"list",17,13,22,K.SKY)
 		K.txt(b,"Обычная таблица" if more else "Больше столбцов",52,0,177,48,17,K.INK,true)
 	elif article:
-		K.txt(self,"Официальные матчи  /  Весь архив",edge-415,108,415,58,17,K.MUTED,false,K.END)
+		var scope:="Профиль игрока  /  Официальные карты" if filtered_view=="player" else "Официальные матчи  /  Весь архив"
+		K.txt(self,scope,edge-415,108,415,58,17,K.MUTED,false,K.END)
 	else:
 		K.txt(self,"Действующие контракты" if filtered_view=="roster" else "Архив официальных карт",edge-420,108,420,58,18,K.MUTED,false,K.END)
 

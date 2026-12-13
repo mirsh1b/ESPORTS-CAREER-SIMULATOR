@@ -46,6 +46,7 @@ static func _reprice_legacy_listings(c: Dictionary,s: Dictionary,previous_schema
 			rows.erase(uid)
 			continue
 		var elo:=int(account["data"].get("elo",650))
+		var market_elo:=Pricing.market_elo(account["data"])
 		var old_price:=int(listing.get("price",0))
 		if old_price<=0 or not Pricing.sale_elo_allowed(elo):
 			rows.erase(uid)
@@ -53,7 +54,9 @@ static func _reprice_legacy_listings(c: Dictionary,s: Dictionary,previous_schema
 		var price:=old_price
 		if previous_schema<2 and elo<=Pricing.LOW_ELO_CEILING:
 			price=maxi(1,roundi(float(old_price)/Pricing.LOW_ELO_PRICE_DIVISOR))
-		price=mini(price,Pricing.max_listing_price(elo))
+		if previous_schema<5 and market_elo>=2000:
+			price=maxi(1,roundi(float(price)*1.70))
+		price=mini(price,Pricing.max_listing_price(market_elo))
 		if price!=old_price:
 			s["serial"]=int(s["serial"])+1
 			listing["serial"]=s["serial"]
@@ -178,7 +181,7 @@ static func publish(c: Dictionary, owner: String, uid: String, price: int, day: 
 	if uid.is_empty() or price<1 or price>MAX_PRICE or not eligible(c,owner,day) or busy(c,owner): return false
 	var a:=find(c,owner,uid)
 	if a.is_empty() or a["locked"] or not Pricing.sale_elo_allowed(int(a["data"].get("elo",650))) or not can_transfer(c,owner,a): return false
-	if price>Pricing.max_listing_price(int(a["data"].get("elo",650))): return false
+	if price>Pricing.max_listing_price(Pricing.market_elo(a["data"])): return false
 	if owner=="you" and inventory(c,owner).size()==1 and not confirmed: return false
 	var s:=state(c)
 	var rows: Dictionary=s["listings"]
@@ -370,7 +373,7 @@ static func can_purchase(c: Dictionary,buyer: String,uid: String,day: int,expect
 	if seller==buyer or not eligible(c,buyer,day) or not eligible(c,seller,day) or busy(c,buyer) or busy(c,seller): return false
 	var a:=find(c,seller,uid)
 	if a.is_empty() or a["locked"] or not Pricing.sale_elo_allowed(int(a["data"].get("elo",650))) or not can_transfer(c,seller,a): return false
-	if price>Pricing.max_listing_price(int(a["data"].get("elo",650))): return false
+	if price>Pricing.max_listing_price(Pricing.market_elo(a["data"])): return false
 	if Registration.wallet(c,seller).is_empty() or Registration.wallet(c,buyer).is_empty(): return false
 	var reserved := Accounts.reserved_slots(c) if buyer=="you" else 0
 	return Pricing.can_buy(c,buyer,price,inventory(c,buyer).size()+reserved)

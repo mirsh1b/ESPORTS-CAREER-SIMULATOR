@@ -1,8 +1,9 @@
 extends RefCounted
 # Pricing and intentions only. No listing, account ownership or money is changed here.
 const RATINGS := [400,500,1000,1500,2000,2500,2750,3000,3500,4000,4500]
-const PRICES := [4,18,50,140,260,450,650,900,1600,2800,4800]
-const PRICE_SCHEMA := 4
+const PRICES := [4,18,50,140,442,765,1105,1530,2720,4760,8160]
+const PRICE_SCHEMA := 5
+const BOOST_VALIDATION_MATCHES := 50
 const LOW_ELO_PRICE_DIVISOR := 5.0
 const LOW_ELO_CEILING := 2500
 const REGISTRATION := 100
@@ -12,13 +13,26 @@ const MIN_SALE_ELO := 1000
 static func sale_elo_allowed(elo: int) -> bool:
 	return elo>=MIN_SALE_ELO
 
+# ELO gained from a paid boost is not immediately market value. It becomes
+# saleable value only after 50 real ranked matches on that account.
+static func market_elo(account: Dictionary) -> int:
+	var elo:=maxi(400,int(account.get("elo",650)))
+	var boosted:=maxi(0,int(account.get("darknet_boosted_elo",0)))
+	if boosted<=0: return elo
+	var matches:=maxi(0,int(account.get("matches",0)))
+	var match_start:=int(account.get("darknet_boost_match_start",matches))
+	if matches-match_start>=BOOST_VALIDATION_MATCHES: return elo
+	var base_elo:=int(account.get("darknet_boost_base_elo",maxi(400,elo-boosted)))
+	if base_elo<=0: base_elo=maxi(400,elo-boosted)
+	return mini(elo,maxi(base_elo,elo-boosted))
+
 static func base_price(elo: int) -> int:
 	if elo <= RATINGS[0]: return PRICES[0]
 	for i in range(1,RATINGS.size()):
 		if elo <= RATINGS[i]:
 			var f := float(elo-RATINGS[i-1])/float(RATINGS[i]-RATINGS[i-1])
 			return roundi(lerpf(float(PRICES[i-1]),float(PRICES[i]),f))
-	return PRICES[-1]+mini(5500,elo-RATINGS[-1])*8
+	return roundi(float(PRICES[-1])+float(mini(5500,elo-RATINGS[-1]))*13.6)
 
 # Same ceiling for NPC and human orders: no manual ask can exceed the
 # maximum legal quote. Above 2500 Elo a progressive scarcity premium applies.
@@ -28,7 +42,7 @@ static func max_listing_price(elo: int) -> int:
 static func quote(account: Dictionary, day: int, buyers: int = 0, sellers: int = 0) -> int:
 	if account.is_empty() or bool(account.get("permanent_ban",false)) or int(account.get("banned_until",0))>day:
 		return 0
-	var elo := int(account.get("elo",650))
+	var elo := market_elo(account)
 	var matches := maxi(0,int(account.get("matches",0)))
 	# A blank low-rated account must not be a profitable $100 mint.
 	if elo<=650 and matches<10:

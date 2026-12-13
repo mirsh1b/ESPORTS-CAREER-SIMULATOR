@@ -647,6 +647,25 @@ static func helper_account(c: Dictionary,owner: String,slot: String) -> Dictiona
 	if uid.is_empty() or c.get("darknet_market",{}).get("listings",{}).has(uid) or Ledger.posted_uid_claimed(c.get("darknet_service",{}),uid): return {}
 	return {"slot":slot,"uid":uid,"elo":int(a.get("elo",650))}
 
+# Track ELO paid for by a Darknet contract. Its resale value is discounted
+# until the account completes 50 additional ranked matches.
+static func _record_market_boost(a: Dictionary,contract: Dictionary,earned_elo: int,gross: int) -> void:
+	if not Policy.is_boost(contract) or gross<=0 or earned_elo<=0: return
+	if not a.get("data",{}) is Dictionary: return
+	var data: Dictionary=a["data"]
+	var matches:=maxi(0,int(data.get("matches",0)))
+	var previous:=maxi(0,int(data.get("darknet_boosted_elo",0)))
+	var previous_start:=int(data.get("darknet_boost_match_start",matches))
+	var base:=int(data.get("darknet_boost_base_elo",0))
+	if previous<=0 or matches-previous_start>=Market.BOOST_VALIDATION_MATCHES:
+		previous=0
+		base=int(contract.get("start",data.get("elo",650)))
+	elif base<=0:
+		base=maxi(400,int(data.get("elo",650))-previous)
+	data["darknet_boosted_elo"]=previous+earned_elo
+	data["darknet_boost_base_elo"]=maxi(400,base)
+	data["darknet_boost_match_start"]=matches
+
 static func _partner_valid(c: Dictionary,active: Dictionary) -> bool:
 	var owner:=str(active.get("helper",""))
 	if owner.is_empty(): return true
@@ -949,15 +968,16 @@ static func close(c: Dictionary, claim: bool) -> bool:
 	var helper:=str(active.get("helper",""))
 	var helper_wallet:=Wallet.wallet(c,helper) if not helper.is_empty() else {}
 	if not helper.is_empty() and helper_wallet.is_empty(): return false
+	var completed: bool=p["status"]=="READY"
+	var settlement:=Terms.settlement(active,int(p.get("achieved",0)),completed,p["status"] in ["BANNED","SERVICE_REMOVED"])
+	_record_market_boost(a,active,int(p.get("achieved",0)),int(settlement["gross"]))
 	var was_active := Accounts.active_id(c)==str(a["slot"])
 	Trade._take(c,"you",a,int(c.get("day",1)))
 	Trade._give(c,client,a)
 	if was_active and Accounts.state(c)["own"].has(str(active["previous"])):
 		Accounts._activate(c,str(active["previous"]))
 		Accounts.state(c)["signed_in"]=bool(active["previous_signed"])
-	var completed: bool=p["status"]=="READY"
 	var before_income := Memories.income(c)
-	var settlement:=Terms.settlement(active,int(p.get("achieved",0)),completed,p["status"] in ["BANNED","SERVICE_REMOVED"])
 	var fee:=int(settlement["fee"])
 	var earned:=int(settlement["paid"])
 	var returned:=int(settlement["refund"])
@@ -1529,12 +1549,14 @@ static func close_npc(c: Dictionary,executor: String,day: int,cancel: bool=false
 	var at: int=queue.stamp(day,int(c.get("calendar",{}).get("minute",0)))
 	queue.leave(c,executor,at)
 	if client!="you": queue.leave(c,client,at)
+	var success: bool = status=="READY"
+	var maps := mini(maxi(0,int(a["data"]["matches"])-int(active["start_matches"])),int(active.get("completed_maps",0)))
+	var achieved:=Terms.achieved(active,int(a["data"]["elo"]),maps)
+	var settlement := Terms.settlement(active,achieved,success,status in ["BANNED","SERVICE_REMOVED"])
+	_record_market_boost(a,active,achieved,int(settlement["gross"]))
 	Trade._take(c,executor,a,day)
 	if client=="you": _restore_customer(c,a,active,day)
 	else: Trade._give(c,client,a)
-	var success: bool = status=="READY"
-	var maps := mini(maxi(0,int(a["data"]["matches"])-int(active["start_matches"])),int(active.get("completed_maps",0)))
-	var settlement := Terms.settlement(active,Terms.achieved(active,int(a["data"]["elo"]),maps),success,status in ["BANNED","SERVICE_REMOVED"])
 	var fee := int(settlement["fee"])
 	var paid := int(settlement["paid"])
 	var returned := int(settlement["refund"])

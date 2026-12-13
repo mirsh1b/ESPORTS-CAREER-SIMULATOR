@@ -19,7 +19,7 @@ const NPC_LIMIT := 40
 const NPC_MATCH_CHANCE := 0.035
 const NICK_ROOTS := ["void", "haku", "mako", "stark", "silk", "naviq", "riven", "cinder", "mello", "qiro", "kest", "mizu", "zen", "revo", "lumen", "sain", "tempo", "vesper", "echo", "kairo", "jett", "tide", "rask", "nox", "drake", "astra", "frost", "skye"]
 const NICK_ENDINGS := ["", "x", "q", "7", "99", "ix", "zz", "on", "1k", "e", "v", "us", "17", "en", "r"]
-const ACCOUNT_KEYS := ["elo", "matches", "wins", "losses", "streak", "history", "faceit_history", "last_match", "stats_totals", "map_stats", "match_archive", "peak_elo", "faceit_season", "faceit_social", "legacy_last_match"]
+const ACCOUNT_KEYS := ["elo", "matches", "wins", "losses", "streak", "history", "faceit_history", "last_match", "stats_totals", "map_stats", "match_archive", "peak_elo", "darknet_boosted_elo", "darknet_boost_base_elo", "darknet_boost_match_start", "faceit_season", "faceit_social", "legacy_last_match"]
 
 # Account-owned lifetime result counters. Legacy saves may lack old results;
 # preserve the known counts rather than inventing outcomes for missing maps.
@@ -52,7 +52,7 @@ static func _capture(c: Dictionary) -> Dictionary:
 	return data
 
 static func _fresh() -> Dictionary:
-	return {"elo": START_ELO, "matches": 0, "wins": 0, "losses": 0, "streak": 0, "history": [], "faceit_history": [], "last_match": {}, "stats_totals": {}, "map_stats": {}, "match_archive": [], "peak_elo": START_ELO, "faceit_season": {}, "faceit_social": {"friends": [], "friendship_v2": true}, "legacy_last_match": {}}
+	return {"elo": START_ELO, "matches": 0, "wins": 0, "losses": 0, "streak": 0, "history": [], "faceit_history": [], "last_match": {}, "stats_totals": {}, "map_stats": {}, "match_archive": [], "peak_elo": START_ELO, "darknet_boosted_elo": 0, "darknet_boost_base_elo": 0, "darknet_boost_match_start": 0, "faceit_season": {}, "faceit_social": {"friends": [], "friendship_v2": true}, "legacy_last_match": {}}
 
 # Top-level account fields are the active account's live state. Inactive data
 # is copied on switch, so gameplay and existing save code need no parallel ledger.
@@ -61,6 +61,8 @@ static func state(c: Dictionary) -> Dictionary:
 	var current_schema := bool(s.get("account_schema_v5", false))
 	if current_schema and bool(s.get("account_schema_v4", false)) and s.get("own") is Dictionary and s.get("npc") is Dictionary:
 		if s["own"].has(str(s.get("active", ""))) or (s["own"].is_empty() and str(s.get("active", "")).is_empty()):
+			for key in ["darknet_boosted_elo","darknet_boost_base_elo","darknet_boost_match_start"]:
+				if not c.has(key): c[key]=0
 			return s
 	if not s.get("own", {}) is Dictionary:
 		s["own"] = {}

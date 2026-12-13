@@ -16,13 +16,20 @@ func _initialize()->void:
 	assert(Terms.fee(10,4)==2 and Terms.fee(40,4)==8 and Terms.fee(1,4)==1)
 	assert(Terms.fee(10)==1 and Terms.fee(40)==3 and Terms.fee(1)==1)
 	assert(Terms.quote(650,750,4)==120 and Terms.quote(1200,1300,4)==160)
+	assert(Terms.quote(650,750,5)==8 and Terms.quote(1200,1300,5)==10)
+	assert(Terms.quote(3000,3100,5)==150 and Terms.quote(3500,3600,5)==250)
+	assert(Terms.quote(4000,4100,5)==400 and Terms.quote(4500,4600,5)==800)
 	assert(Terms.quote(650,750)==8 and Terms.quote(1200,1300)==10)
 	assert(Terms.quote(2400,2600)==95 and Terms.quote(2750,2850)==100)
+	assert(Terms.quote(3000,3100)==100 and Terms.quote(3500,3600)==140)
+	assert(Terms.quote(4000,4100)==220 and Terms.quote(4500,4600)==350)
 	var cross: Dictionary={"start":2400,"target":2600,"escrow":95,"tariff_version":Terms.TARIFF_VERSION}
 	assert(Terms.settlement(cross,100,false)["gross"]==30)
 	assert(Terms.fee(11,Terms.PREVIOUS_TARIFF_VERSION)==0)
 	var old_v4: Dictionary={"start":650,"target":750,"escrow":15,"tariff_version":4}
 	assert(Terms.settlement(old_v4,100,true)["paid"]==12)
+	var old_v5: Dictionary={"start":650,"target":750,"escrow":15,"tariff_version":5}
+	assert(Terms.settlement(old_v5,100,true)["paid"]==14)
 	var current: Dictionary={"start":650,"target":750,"escrow":15,"tariff_version":Terms.TARIFF_VERSION}
 	assert(Terms.settlement(current,100,true)["paid"]==14)
 	assert(Terms.settlement(current,50,false)["gross"]==8 and Terms.settlement(current,50,false)["fee"]==1)

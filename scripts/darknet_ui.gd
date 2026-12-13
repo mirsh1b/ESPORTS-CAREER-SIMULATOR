@@ -526,6 +526,7 @@ func _customer_order() -> void:
 	if not transfer_allowed:
 		_label(box,"Профессиональная карьера требует сохранить привязку FACEIT ↔ LINK. Выбери другой аккаунт для заказа.",12,AMBER)
 	_label(box,"Выбранный бюджет — максимум. Неиспользованная сумма возвращается при назначении. ELO исполнителя заявлен им самим; успех не гарантирован.",12,MUTED)
+	_label(box,"После платного буста прирост ELO учитывается в цене аккаунта после 50 сыгранных матчей.",12,AMBER)
 
 func _set_boost_mode(mode: String) -> void:
 	var changed := boost_mode!=mode

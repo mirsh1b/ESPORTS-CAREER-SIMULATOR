@@ -2,7 +2,7 @@ extends RefCounted
 # Integer cents, no flat acceptance fee; both directions use the same bands.
 const BOUNDS := [1000,1500,2000,2500,3000,3500,5001]
 const RATES := [3,4,7,10,16,27,45]
-const TARIFF_VERSION := 5
+const TARIFF_VERSION := 6
 const WHOLE_DOLLAR_TARIFF_VERSION := 3
 const PROGRESSIVE_TARIFF_VERSION := 4
 const PREVIOUS_TARIFF_VERSION := 2
@@ -13,10 +13,12 @@ const V3_RATES := [5,6,10,25,40,65,100]
 const ECONOMY_BOUNDS := [1000,1500,2000,2500,2750,3000,3500,4000,4500,5001]
 const V4_RATES := [120,160,230,400,1000,1900,2500,4800,10500,15000]
 const V4_FEE_PERCENT := 20
-# v5: moderate progression. Values are cents per ELO point.
-# 100 ELO costs $8-$30 in ordinary ranges, $65-$150 around 2500-3500,
-# and a premium only in the genuinely elite 4000+ bands.
-const CURRENT_RATES := [8,10,16,30,65,100,150,250,400,800]
+# v5 schedule is retained for already funded contracts.
+const V5_RATES := [8,10,16,30,65,100,150,250,400,800]
+const V5_FEE_PERCENT := 8
+# v6 lowers the 3000+ premium without making elite boosting ordinary.
+# Values are cents per ELO point; 100 ELO costs $100/$140/$220/$350.
+const CURRENT_RATES := [8,10,16,30,65,100,100,140,220,350]
 const CURRENT_FEE_PERCENT := 8
 const MIN_ORDER_ELO := 50
 const MAX_ORDER_ELO := 1000
@@ -29,6 +31,8 @@ static func fee(gross: int,version: int=TARIFF_VERSION) -> int:
 	if gross<=0: return 0
 	if version>=TARIFF_VERSION:
 		return mini(gross,maxi(1,floori(float(gross)*CURRENT_FEE_PERCENT/100.0)))
+	if version>=5:
+		return mini(gross,maxi(1,floori(float(gross)*V5_FEE_PERCENT/100.0)))
 	if version>=PROGRESSIVE_TARIFF_VERSION:
 		return mini(gross,maxi(1,floori(float(gross)*V4_FEE_PERCENT/100.0)))
 	if gross<=10: return 0
@@ -43,7 +47,7 @@ static func _quote_cents(start: int,target: int,version: int) -> int:
 	var high:=maxi(start,target)
 	var cents:=0
 	var bounds:=ECONOMY_BOUNDS if version>=PROGRESSIVE_TARIFF_VERSION else BOUNDS
-	var rates:=CURRENT_RATES if version>=TARIFF_VERSION else (V4_RATES if version>=PROGRESSIVE_TARIFF_VERSION else (V3_RATES if version>=WHOLE_DOLLAR_TARIFF_VERSION else RATES))
+	var rates:=CURRENT_RATES if version>=TARIFF_VERSION else (V5_RATES if version>=5 else (V4_RATES if version>=PROGRESSIVE_TARIFF_VERSION else (V3_RATES if version>=WHOLE_DOLLAR_TARIFF_VERSION else RATES)))
 	for i in range(bounds.size()):
 		var end:=mini(high,int(bounds[i]))
 		if end>low:

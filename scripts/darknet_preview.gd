@@ -47,7 +47,7 @@ static func own_accounts(c: Dictionary) -> Array:
 		var id := str(key)
 		var row: Dictionary = state["own"][key]
 		var history: Array = Accounts.value(c,id,"faceit_history",[])
-		var data := {"id":id,"name":str(row.get("name",id)),"elo":int(Accounts.value(c,id,"elo",650)),"matches":int(Accounts.value(c,id,"matches",0)),"created":int(row.get("created",c.get("day",1))),"faceit_history":history,"faceit_social":Accounts.value(c,id,"faceit_social",{}),"locked":bool(row.get("locked",false)),"active":id==state["active"]}
+		var data := {"id":id,"name":str(row.get("name",id)),"elo":int(Accounts.value(c,id,"elo",650)),"matches":int(Accounts.value(c,id,"matches",0)),"darknet_boosted_elo":int(Accounts.value(c,id,"darknet_boosted_elo",0)),"darknet_boost_base_elo":int(Accounts.value(c,id,"darknet_boost_base_elo",0)),"darknet_boost_match_start":int(Accounts.value(c,id,"darknet_boost_match_start",0)),"created":int(row.get("created",c.get("day",1))),"faceit_history":history,"faceit_social":Accounts.value(c,id,"faceit_social",{}),"locked":bool(row.get("locked",false)),"active":id==state["active"]}
 		data["quote"] = Market.quote(data,int(c.get("day",1))) if not Moderation.banned(c,"you") and not data["locked"] else 0
 		result.append(data)
 	return result
@@ -72,7 +72,7 @@ static func offers(c: Dictionary) -> Array:
 		var a:=Trade.find(c,owner,str(row["uid"]))
 		if a.is_empty() or a["locked"] or not Market.sale_elo_allowed(int(a["data"].get("elo",650))): continue
 		var data: Dictionary=a["data"]
-		if int(row["price"])>Market.max_listing_price(int(data.get("elo",650))): continue
+		if int(row["price"])>Market.max_listing_price(Market.market_elo(data)): continue
 		var nickname:=str(a["name"])
 		# Legacy NPC identity and main account share a name; mask this until transfer.
 		if owner!="you" and nickname==str(Trade.person(c,owner).get("name","")):

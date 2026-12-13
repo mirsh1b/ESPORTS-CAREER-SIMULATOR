@@ -252,18 +252,23 @@ static func refresh_search_console(controls: Dictionary, data: Dictionary, ru: b
 	_caption(controls["elapsed"],"%02d / %02d"%[waited,limit])
 	_caption(controls["radius"],"±%d"%radius if radius>=0 and radius<999999 else ("ЛЮБОЙ" if ru else "OPEN") if radius>=999999 else "—")
 	_caption(controls["queued"],str(queued))
-	_caption(controls["compatible"],"%d / %d"%[compatible,needed] if compatible>=0 else "— / %d"%needed)
+	var age:=int(data.get("sample_age",0))
+	var declined:=int(data.get("declined",0))
+	_caption(controls["compatible"],"%d / %d"%[compatible,needed] if compatible>=0 else "Проверка…")
 	var hint: String
 	if cancelling:
 		hint="Завершаем текущий шаг мира." if ru else "Settling the current world step."
+	elif declined>0:
+		hint="Матч отклонили: %d NPC. Проверяем новый состав."%declined
 	elif queued<needed:
 		hint=("Не хватает минимум %d NPC · проверка прибытий через %d мин." if ru else "At least %d NPCs missing · arrivals checked in %d min.")%[needed-queued,int(data["arrival"])]
 	elif compatible<0:
-		hint="Проверяем актуальный состав очереди." if ru else "Checking the current queue."
+		hint="Состав очереди меняется. Ждём проверку совместимости по ELO."
 	elif compatible<needed:
 		hint="Ждём игроков подходящего рейтинга." if ru else "Waiting for rating-compatible players."
 	else:
 		hint="Подбор состава и принятие приглашений." if ru else "Assembling teams and checking invitations."
+	if age>0 and compatible>=0 and not cancelling: hint="Проверка %d мин. назад · "%age+hint
 	_caption(controls["hint"],hint)
 	var state_ink:=Color("#ffb568") if cancelling or queued<needed or (compatible>=0 and compatible<needed) else Color("#79e4b2") if compatible>=needed else Color("#b3b3b3")
 	var compatible_label: Label=controls["compatible"]
@@ -272,7 +277,7 @@ static func refresh_search_console(controls: Dictionary, data: Dictionary, ru: b
 	_tint(compatible_label,state_ink)
 	_tint(hint_label,state_ink)
 	_tint(live_label,Color("#ffb568") if cancelling else Color("#79e4b2"))
-	_caption(controls["slots_value"],("%d / %d" %[mini(compatible,needed),needed]) if compatible>=0 else "— / %d"%needed)
+	_caption(controls["slots_value"],("%d / %d" %[mini(compatible,needed),needed]) if compatible>=0 else "Нужно: %d"%needed)
 	var slots: Array=controls["slots"]
 	var styles: Array=controls["slot_styles"]
 	for i in range(slots.size()):
@@ -479,7 +484,16 @@ static func portrait(parent: Control,texture: Texture2D,height: float,action: Ca
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	parent.add_child(button)
-	_image(button,texture)
+	# During search the slot gets shorter but stays just as wide.
+	# Keep the top of the original portrait instead of cropping the eyes.
+	var crop:=AspectRatioContainer.new()
+	crop.ratio=float(texture.get_width())/maxf(1.0,texture.get_height()) if texture!=null else 1.0
+	crop.stretch_mode=AspectRatioContainer.STRETCH_COVER
+	crop.alignment_vertical=AspectRatioContainer.ALIGNMENT_BEGIN
+	crop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	button.add_child(crop)
+	crop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_image(crop,texture)
 	var shade:=_image(button,_gradient())
 	shade.stretch_mode=TextureRect.STRETCH_SCALE
 	var frame:=Panel.new()

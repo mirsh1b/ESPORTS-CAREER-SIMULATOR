@@ -6,27 +6,6 @@ const Calendar = preload("res://scripts/career_calendar.gd")
 const MINT := Color("#63e5cd")
 const DARK := Color("#10242a")
 
-# A clock face around the padlock. No ticking countdown or fake progress.
-class Seal extends Control:
-	func _init() -> void:
-		custom_minimum_size=Vector2(142,142)
-		size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		mouse_filter=Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-
-	func _draw() -> void:
-		var mid := size*0.5
-		draw_circle(mid,67,Color("#17353c"),true,-1,true)
-		draw_arc(mid,66,0,TAU,104,Color("#305358"),1.5,true)
-		draw_circle(mid,49,Color("#103036"),true,-1,true)
-		draw_arc(mid,49,PI*1.10,PI*1.82,64,MINT,2.5,true)
-		draw_arc(mid,49,PI*0.1,PI*0.82,64,Color("#488b8a"),2.5,true)
-		for i in range(60):
-			var dir := Vector2.UP.rotated(TAU*float(i)/60.0)
-			var major := i%5==0
-			draw_line(mid+dir*(53 if major else 57),mid+dir*61,MINT if major else Color("#52817e"),2.0 if major else 1.0,true)
-		draw_texture_rect(C.icon("lock",MINT),Rect2(mid-Vector2(29,29),Vector2(58,58)),false)
-
 static func expiry(c: Dictionary) -> String:
 	var at := Planner.coach_until(c)
 	return "%s, %s"%[Calendar.date_text(1+floori(float(at)/1440.0)),Calendar.clock_text(at%1440)]
@@ -39,14 +18,16 @@ static func banner(ui,parent: Control,width: float,busy: bool) -> void:
 	panel.add_theme_stylebox_override("panel",C.skin(DARK,Color("#2b5b5e"),16,margin,22))
 	parent.add_child(panel)
 	var line := C.box(panel,width>=1100,26 if width>=1100 else 16)
-	if width>=1300: line.add_child(Seal.new())
-	var info := C.col(line,9)
+	var info := C.col(line,12)
 	info.size_flags_vertical=C.CENTER
-	var kicker := C.row(info,9)
-	C.glyph(kicker,"lock" if width<1300 else "energy",MINT,19)
-	C.text(kicker,"CYBERSHOKE   /   АВТОРАСПИСАНИЕ" if width>=520 else "АВТОРАСПИСАНИЕ",15,MINT,true)
-	C.text(info,"Необходим тренер",37 if width>=900 else 28,C.INK,true,true)
-	C.text(info,"С COACH BASIC и выше можно менять план дня, повторять его каждую неделю и запускать симуляцию.",18,Color("#c1d5de"),false,true)
+	C.text(info,"Сегодня без тренера",30 if width>=900 else 24,C.INK,true,true)
+	var actions := C.flow(info,10)
+	C.action(actions,"CalendarManualTraining","Тренировки",Callable(ui,"_open_career_page").bind("TRAINING"),busy,"primary","train","Открыть тренировки AIM HUB")
+	C.action(actions,"CalendarManualFaceit","FACEIT",Callable(ui,"_open_career_page").bind("FACEIT"),busy,"","faceit","Открыть FACEIT")
+	C.action(actions,"CalendarManualDM","DM",Callable(ui,"_open_career_page").bind("CYBERSHOKE"),busy,"","energy","Открыть CYBERSHOKE")
+	var reason := Calendar.reason(ui.career,"REST")
+	C.action(actions,"CalendarManualRest","Отдохнуть",Callable(ui,"_calendar_rest"),busy or not reason.is_empty(),"","rest","Отдохнуть",C.WAIT if busy else ui._t(reason))
+	C.text(info,"Действия вручную бесплатны. Тренер нужен только для настройки и запуска авторасписания.",17,Color("#c1d5de"),false,true)
 	if expired:
 		C.text(info,"Доступ закончился %s. Расписание сохранено."%expiry(ui.career),16,C.GOLD,true,true)
 	var offer := C.col(line,10)
@@ -54,7 +35,7 @@ static func banner(ui,parent: Control,width: float,busy: bool) -> void:
 	if width>=1100:
 		offer.size_flags_horizontal=Control.SIZE_SHRINK_END
 		offer.custom_minimum_size.x=344
-	var price := C.text(offer,"От $%d за %d игровых дней"%[Planner.Coach.price(1),Planner.Coach.TERM/1440],19,C.INK,true,true)
+	var price := C.text(offer,"Тренер от $%d за %d игровых дней"%[Planner.Coach.price(1),Planner.Coach.TERM/1440],19,C.INK,true,true)
 	price.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var button := C.action(offer,"CalendarCoachTariffs","Тарифы CYBERSHOKE",Callable(ui,"_open_planner_coach"),busy,"primary","open","Посмотреть тарифы тренера в CYBERSHOKE. Деньги не спишутся.")
 	C.style(button,"primary","open",53,17,14)

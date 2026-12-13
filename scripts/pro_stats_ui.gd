@@ -3,6 +3,7 @@ extends RefCounted
 const ClubNames = preload("res://scripts/game_data.gd")
 const Workspace = preload("res://scripts/interface_ui.gd")
 const RoleDisplay = preload("res://scripts/role_choice.gd")
+const RoleLabels=preload("res://scripts/hltv_teams/role_labels.gd")
 const ProfileName = preload("res://scripts/profile_name_badge.gd")
 
 const Stats = preload("res://scripts/pro_stats.gd")
@@ -746,11 +747,18 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	elo_link.custom_minimum_size=Vector2(160,40)
 	elo_link.add_theme_constant_override("icon_max_width",31)
 	elo_link.add_theme_font_size_override("font_size",18)
+	var roles:=RoleLabels.describe(ui.career,id,membership)
+	if roles.main in RoleDisplay.ROLES:
+		ProfileSheet.text(links,"Основная: "+RoleDisplay.title(roles.main,true),17,roles.ink,true).size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if membership.get("status","")=="ACTIVE":
 		var club:=str(membership.team)
-		var caption:=ClubNames.club_display_name(club)+"   ·   "+RoleDisplay.title(RoleDisplay.recorded(membership),true)+"   ›"
+		var caption:=ClubNames.club_display_name(club)
+		if roles.slot in RoleDisplay.ROLES and roles.slot!=roles.main:
+			caption+="   ·   В клубе: "+RoleDisplay.title(roles.slot,true)
+		caption+="   ›"
 		var team_link:=ProfileSheet.button(links,caption,_group.bind(ui,body,opts,"team",club))
 		team_link.name="HLTVCurrentTeam"
+		team_link.tooltip_text+="\n"+str(roles.hint)
 		team_link.icon=Art.logo(club)
 		team_link.expand_icon=true
 		team_link.add_theme_constant_override("icon_max_width",27)
@@ -761,7 +769,9 @@ static func _player_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		ProfileSheet.text(links,"Без действующего контракта",17,MUTED)
 	if not played.is_empty():
 		var latest:Array=played[0].row
-		ProfileSheet.text(details,"Последняя карта   /   "+MapMeta.date_time(played[0].match)+"   ·   "+RoleDisplay.title(str(latest[Stats.ROLE]),true),16,Color("#c1d5e9"))
+		var recorded:=RoleDisplay.recorded({"role":latest[Stats.ROLE]})
+		var previous:=RoleDisplay.title(recorded,true) if recorded in RoleDisplay.ROLES else "Роль не сохранена"
+		ProfileSheet.text(details,"Последняя карта   /   "+MapMeta.date_time(played[0].match)+"   ·   "+previous,16,Color("#c1d5e9"))
 	var sides:=Portal.split(body,Workspace.workspace_size(ui).x>=1570,1.14)
 	var dossier_box:=_person_dossier(sides[0],dossier,p,span)
 	var open:=func(serial: int): _match(ui,body,opts,serial)

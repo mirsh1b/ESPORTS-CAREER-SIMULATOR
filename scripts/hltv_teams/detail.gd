@@ -3,7 +3,6 @@ extends RefCounted
 const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const K = preload("res://scripts/hltv_teams/kit.gd")
 const Art = preload("res://scripts/visual_assets.gd")
-const Role = preload("res://scripts/role_choice.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const MATCH_HELP := "Матчи за клуб с последнего перехода или возвращения.\nУчитываются только выходы игрока на официальные карты.\nСерия BO3 — один матч. Замены партнёров не обнуляют счётчик.\n«—» означает, что дата перехода или архив неполны."
 const DATA := [
@@ -93,7 +92,7 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 	if members.is_empty():
 		K.txt(panel,"Нет данных о составе",24,grid_y,w-48,116,22,K.MUTED,true,K.MID)
 		return
-	K.txt(panel,"Игрок и роль",33,top+42,218,38,16,K.MUTED,true)
+	K.txt(panel,"Игрок и основная роль",33,top+42,246,38,16,K.MUTED,true)
 	K.txt(panel,"FACEIT ELO",elo_x-82,top+42,164,38,16,K.MUTED,true,K.MID)
 	for j in DATA.size():
 		var col: float=metrics[j]
@@ -111,19 +110,28 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 		var face:=minf(57,step-12)
 		var profile:=K.hit(panel,"Профиль: "+nickname,20,y+3,elo_x-114,step-6,send.bind("PROFILE",payload))
 		profile.name="HLTVCompactPlayer_"+str(p.id)
-		hint.call(profile,p)
 		var avatar:=K.block(profile,11,(step-6-face)*0.5,face,face,Color("#263951"),K.CLEAR,10)
 		avatar.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
 		if p.get("photo")!=null: K.pic(avatar,p.photo,0,0,face,face)
 		else: K.txt(avatar,nickname.left(1),0,0,face,face,20,K.INK,true,K.MID)
-		# Both labels stay inside the same clickable profile; ELO and stats
-		# keep their own hit targets even when a nickname is ellipsized.
-		var role:=Role.recorded(p)
-		var caption:=Role.title(role,true) if role in Role.ROLES else "Роль не указана"
+		# The coach's assignment is part of this five, not a change of
+		# specialization. Keep all labels inside the existing hit target.
+		var roles:Dictionary=p.get("roles",{})
+		if roles.is_empty(): roles=preload("res://scripts/hltv_teams/role_labels.gd").describe({},str(p.id),p,true)
+		var extra:=not str(roles.assignment).is_empty()
 		var mid:=(step-6)*0.5
 		var text_width:=elo_x-face-146
-		K.txt(profile,nickname,face+28,mid-25,text_width,27,19,K.WHITE,true)
-		K.txt(profile,caption,face+28,mid+1,text_width,23,16,Role.ink(role),true)
+		var label_x:=face+28
+		profile.tooltip_text+="\n"+str(roles.hint)
+		hint.call(profile,p)
+		var heading:=str(roles.heading).replace("Энтри-фраггер","Энтри")
+		if extra:
+			K.txt(profile,nickname,label_x,mid-27,text_width,20,17,K.WHITE,true)
+			K.txt(profile,heading,label_x,mid-8,text_width,17,14,roles.ink,true)
+			K.txt(profile,str(roles.assignment).replace("Энтри-фраггер","Энтри"),label_x,mid+9,text_width,18,14,K.INK)
+		else:
+			K.txt(profile,nickname,label_x,mid-25,text_width,27,19,K.WHITE,true)
+			K.txt(profile,heading,label_x,mid+1,text_width,23,16,roles.ink,true)
 		var elo:=int(p.get("elo",-1))
 		var e:=K.hit(panel,"Уровень %d · %d ELO\nОткрыть FACEIT"%[int(p.get("level",0)),elo] if elo>=100 else "Нет рейтинга FACEIT",elo_x-76,y+4,152,step-8,send.bind("FACEIT",payload))
 		e.name="HLTVFaceitRank_"+str(p.id)

@@ -321,12 +321,12 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 			for item in current: period[item.id]=item
 			line(ui,card,"Статистика с последнего перехода. Если дата или архив не подтверждены, вместо числа стоит прочерк.",D.MUTED,14)
 			var ids := {}
-			for p in starters: ids[str(p["id"])]=true
+			for p in starters: ids[str(p["id"])]=p
 			if signed:
-				member(ui,rows,World.profile(c,"you"),contract["contract"],ids.has("you"),period.get("you",{}),tag)
+				member(ui,rows,World.profile(c,"you"),contract["contract"],ids.get("you",{}),period.get("you",{}),tag)
 			for deal in finance.get("roster",[]):
 				var p := World.profile(c,str(deal["id"]))
-				if not p.is_empty(): member(ui,rows,p,deal,ids.has(str(deal["id"])),period.get(str(deal["id"]),{}),tag)
+				if not p.is_empty(): member(ui,rows,p,deal,ids.get(str(deal["id"]),{}),period.get(str(deal["id"]),{}),tag)
 			for p in starters:
 				if bool(p.get("medical_standin",false)):
 					rows.add_child(ui._profile_button(str(p["id"]),str(p["name"])+" · "+"Замена",30,0))
@@ -380,7 +380,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 		5:
 			load("res://scripts/amateur_hub_ui.gd").build_team_life(ui,parent,tag,signed)
 
-static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,starter: bool,period: Dictionary,tag: String) -> void:
+static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,assignment: Dictionary,period: Dictionary,tag: String) -> void:
 	if p.is_empty(): return
 	Sheet.rule(parent)
 	var wide:=D.width(ui)>=1400
@@ -398,9 +398,12 @@ static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,starter: bo
 	var contract:=Sheet.row(details,4,false)
 	contract.custom_minimum_size.x=300
 	contract.size_flags_horizontal=Control.SIZE_FILL
-	var role:=str(deal.get("role",p.get("preferred_role","")))
-	var position:=Sheet.Role.title(role,true) if role in Sheet.Role.ROLES else "Роль не указана"
-	Sheet.text(contract,"%s   ·   %s"%["Основа" if starter else "Резерв",position],18,Sheet.Role.ink(role),true)
+	var starter:=not assignment.is_empty()
+	var roles:=Sheet.RoleLabels.describe(ui.career,str(p.id),assignment if starter else deal,starter)
+	Sheet.text(contract,"%s   ·   %s"%["Основа" if starter else "Резерв",roles.heading],17,roles.ink,true)
+	if not str(roles.assignment).is_empty():
+		Sheet.text(contract,roles.assignment,15,Sheet.K.INK)
+	member_link.tooltip_text+="\n"+str(roles.hint)
 	var salary:="$%d / нед."%(int(deal.daily)*7) if deal.has("daily") else "—"
 	var expiry:=Calendar.date_text(int(deal.end)) if int(deal.get("end",0))>0 else "—"
 	Sheet.text(contract,"%.1f OVR   ·   %s   ·   %s"%[Attributes.overall(Attributes.ensure(p.duplicate(true))),salary,expiry],15,Sheet.K.INK,false,-1)

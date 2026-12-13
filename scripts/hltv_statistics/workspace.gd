@@ -210,7 +210,7 @@ func _filters()->void:
 		var roles:Array=[""]+Roles.ROLES
 		var labels:Array=["Все роли"]
 		for r in Roles.ROLES:labels.append(Roles.title(r,true))
-		_select(bar,x,unit*18,"roster_role","Роль",roles,labels)
+		_select(bar,x,unit*18,"roster_role","Роль в клубе",roles,labels)
 		x+=unit*18+40
 		K.txt(bar,"Клубов: %d    /    Игроков: %d"%[counts.roster_clubs.size(),counts.roster_total],x,22,width-158-x,48,17,K.MUTED)
 	else:

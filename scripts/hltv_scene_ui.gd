@@ -953,9 +953,15 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 		body.add_child(b)
 		picture.disabled=b.disabled
 		picture.pressed.connect(func(): b.pressed.emit())
-		var role:=str(lineup[i].get("role","") if signed else p.get("preferred_role",""))
-		var caption: Label=ui._label(preload("res://scripts/role_choice.gd").title(role,true) if not role.is_empty() else "Роль не выбрана",15,BLUE,true)
-		body.add_child(caption)
+		if signed:
+			var roles:=preload("res://scripts/hltv_teams/role_labels.gd").describe(c,id,lineup[i],true)
+			var caption:Label=ui._label(roles.heading,15,roles.ink,true)
+			body.add_child(caption)
+			if not str(roles.assignment).is_empty(): body.add_child(ui._label(roles.assignment,15,INK,false))
+			picture.tooltip_text+="\n"+str(roles.hint)
+		else:
+			var role:=str(p.get("preferred_role",""))
+			body.add_child(ui._label(preload("res://scripts/role_choice.gd").title(role,true) if not role.is_empty() else "Роль не выбрана",15,BLUE,true))
 		var history: Array=Accounts.primary(c,"faceit_history",[]) if human else p.get("history",[])
 		var stats:=preload("res://scripts/faceit_recent_stats.gd").stats({"history":history})
 		var elo:=faceit_elo(ui,id,p)

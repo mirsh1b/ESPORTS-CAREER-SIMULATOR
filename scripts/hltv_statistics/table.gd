@@ -7,7 +7,7 @@ const Portal=preload("res://scripts/hltv_design.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Badge=preload("res://scripts/faceit_level_badge.gd")
-const Role=preload("res://scripts/role_choice.gd")
+const RoleLabels=preload("res://scripts/hltv_teams/role_labels.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
 const Stats=preload("res://scripts/pro_stats.gd")
 const HEADERS:={"players":"Рейтинг игроков","teams":"Команды в архиве","events":"Турниры в архиве","results":"Результаты карт","roster":"Составы клубов"}
@@ -72,7 +72,7 @@ static func _columns(u,w:float)->Array:
 		"results":
 			cols=[["date","Завершение",17],["event","Турнир",24],["map","Карта",10],["a","Команда",20],["score","Счёт",9],["b","Команда",20]]
 		"roster":
-			cols=[["id","Игрок",19],["team","Команда",17],["role","Роль",14],["elo","FACEIT ELO",12],["maps","Карты",8],["kd","K/D",7],["adr","ADR",7],["avg_kills","AVG",7],["rating","RTG",9]]
+			cols=[["id","Игрок",19],["team","Команда",17],["role","Основная роль",14],["elo","FACEIT ELO",12],["maps","Карты",8],["kd","K/D",7],["adr","ADR",7],["avg_kills","AVG",7],["rating","RTG",9]]
 		_:
 			if bool(u.opts.expanded):
 				cols=[["id","Игрок",19],["clubs","Команды",15],["elo","FACEIT ELO",11],["maps","Карты",8],["kd","K/D",7],["adr","ADR",7],["avg_kills","AVG",7],["kast","KAST",9],["hs_pct","HS%",8],["rating","RTG",9]]
@@ -123,8 +123,11 @@ static func _cell(u,line:Button,p:Dictionary,c:Array,i:int,h:float,on:bool)->voi
 		"elo":
 			elo(u,line,p,x,w,h)
 		"role":
-			var role:=Role.recorded(p)
-			K.txt(line,Role.title(role,true) if role in Role.ROLES else "Не указана",x+5,0,w-10,h,16,Role.ink(role),true)
+			var role:=RoleLabels.describe(u.host.career,str(p.id),p)
+			var extra:=not str(role.assignment).is_empty()
+			K.txt(line,role.heading,x+5,0,w-10,h*0.52 if extra else h,16,role.ink,true)
+			if extra: K.txt(line,role.assignment,x+5,h*0.48,w-10,h*0.5,14,K.INK)
+			line.tooltip_text+="\n"+str(role.hint)
 		"clubs":
 			var tags:Array=p.get("teams",{}).keys()
 			if tags.size()==1:club(u,line,str(tags[0]),x,w,h,"HLTVPlayerTeam_"+str(p.id)+"_"+str(tags[0]))

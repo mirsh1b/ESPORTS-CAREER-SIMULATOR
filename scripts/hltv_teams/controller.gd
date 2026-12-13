@@ -146,6 +146,7 @@ static func _prepare(team: Dictionary,details: bool,ui,periods: RosterMatches) -
 	var archive:=Scene.archive_cache(ui)
 	preload("res://scripts/hltv_statistics/stint_stats.gd").fill(periods,archive,team.tag,team.lineup)
 	for member in team.lineup:
+		member.roles=preload("res://scripts/hltv_teams/role_labels.gd").describe(ui.career,member.id,member,true)
 		member.photo=Portal.portrait(ui,member.id)
 		member.level=Level.level(member.elo) if member.elo>=100 else 0
 		member.badge=Level.texture(member.elo) if member.elo>=100 else null

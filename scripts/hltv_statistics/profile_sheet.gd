@@ -7,7 +7,7 @@ const Portal=preload("res://scripts/hltv_design.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
-const Role=preload("res://scripts/role_choice.gd")
+const RoleLabels=preload("res://scripts/hltv_teams/role_labels.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Workspace=preload("res://scripts/interface_ui.gd")
 const Attributes=preload("res://scripts/player_attributes.gd")
@@ -268,7 +268,7 @@ static func roster(ui,parent: Control,tag: String,members: Array,open: Callable,
 	var lineup:=[]
 	for person in members:
 		# Do not put prepared view values into live players or contracts.
-		var member:={"id":person.id,"name":person.name,"role":person.get("role",person.get("preferred_role",""))}
+		var member:={"id":person.id,"name":person.name,"role":person.get("role","")}
 		if starters:
 			member.medical_standin=bool(person.get("medical_standin",false))
 			member.ovr=Attributes.overall(Attributes.ensure(person.duplicate(true)))
@@ -282,7 +282,7 @@ static func roster(ui,parent: Control,tag: String,members: Array,open: Callable,
 		text(box,"Нет подтверждённого состава.",18,K.MUTED)
 		return
 	var head:=row(box,4)
-	text(head,"Игрок и роль",16,K.MUTED,true,-1)
+	text(head,"Игрок и основная роль",16,K.MUTED,true,-1)
 	text(head,"FACEIT",16,K.MUTED,true,114,K.MID)
 	stat_columns(head)
 	var missing:=false
@@ -314,12 +314,15 @@ static func roster(ui,parent: Control,tag: String,members: Array,open: Callable,
 		nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		nick.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 		nick.add_theme_color_override("font_color",K.WHITE)
-		var role:=Role.recorded(member)
-		var info:=Role.title(role,true) if role in Role.ROLES else "Роль не указана"
+		var role:=RoleLabels.describe(ui.career,id,member,starters)
+		var info:=str(role.heading)
 		if starters:
 			info+="  ·  %.1f OVR"%float(member.ovr)
 			if member.medical_standin: info+="  ·  Замена"
-		text(labels,info,15,Role.ink(role),true,-1)
+		nick.tooltip_text+="\n"+str(role.hint)
+		text(labels,info,15,role.ink,true,-1)
+		if not str(role.assignment).is_empty():
+			text(labels,role.assignment,15,K.INK,false,-1)
 		Scene.faceit_strip(ui,line,id,{},false)
 		var faceit:=line.get_child(-1) as Button
 		faceit.custom_minimum_size=Vector2(114,38)

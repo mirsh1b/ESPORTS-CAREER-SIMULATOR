@@ -81,8 +81,8 @@ static func award(c: Dictionary,d: Dictionary,quality: String,at: int,map_name: 
 		return false
 	d["awards"] = int(d["awards"])+1
 	d["cooldown_until"] = at+COOLDOWN_MINUTES
-	var day := floori(float(maxi(0,at-1))/1440.0)+1
-	Mail.send(c,"dm-elite-drop:%d"%int(d["attempts"]),"INFO","CYBERSHOKE","DM_ELITE_DROP",str(item["name"]),id,0,day,{"skin":id,"name":str(item["name"]),"wear":str(item.get("wear","")),"value":value,"quality":quality,"map":map_name})
+	var day := floori(float(at)/1440.0)+1
+	Mail.send(c,"dm-elite-drop:%d"%int(d["attempts"]),"INFO","CYBERSHOKE","DM_ELITE_DROP",str(item["name"]),id,0,day,{"skin":id,"account_uid":Market.Cases.account_uid(c),"name":str(item["name"]),"wear":str(item.get("wear","")),"value":value,"quality":quality,"map":map_name},posmod(at,1440))
 	return true
 
 # Caller supplies only an already simulated combat interval, never queue,

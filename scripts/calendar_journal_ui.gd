@@ -1,5 +1,7 @@
 extends VBoxContainer
 ## Read-only career journal. Dates and results are taken from saved activities.
+const Mail = preload("res://scripts/player_mail.gd")
+const Cal = preload("res://scripts/career_calendar.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Pager = preload("res://scripts/virtual_history_page.gd")
@@ -51,8 +53,8 @@ static func duration(minutes: int) -> String:
 	return "%d ч %02d мин"%[floori(float(minutes)/60.0),minutes%60]
 
 static func category(kind: String) -> String:
-	if kind in ["FACEIT","AIM_DUEL","AMATEUR CUP","PRO MATCH","CLUB MATCH"]: return "MATCH"
-	if kind=="TRAINING" or kind.begins_with("DM") or kind=="CYBERSHOKE": return "TRAIN"
+	if kind in Mail.MATCH_RECORDS: return "MATCH"
+	if kind in ["TRAINING","CYBERSHOKE","DEATHMATCH"] or kind.begins_with("DM"): return "TRAIN"
 	if kind in ["REST","SLEEP","END DAY / SLEEP"]: return "REST"
 	return "OTHER"
 
@@ -64,7 +66,7 @@ static func tint(kind: String) -> Color:
 	return BLUE
 
 static func caption(kind: String) -> String:
-	return str({"FACEIT":"FACEIT · матч","AIM_DUEL":"Дуэль AIM","AMATEUR CUP":"Любительский кубок","TRAINING":"Тренировка","REST":"Отдых","SLEEP":"Сон","END DAY / SLEEP":"Сон","DM":"Тренировка DM","CYBERSHOKE":"CYBERSHOKE","PRO MATCH":"Профессиональный матч","CLUB MATCH":"Матч клуба"}.get(kind,UI.translate(kind)))
+	return str({"FACEIT":"FACEIT · матч","AIM_DUEL":"Дуэль AIM","AMATEUR CUP":"Любительский кубок","TRAINING":"Тренировка","REST":"Отдых","SLEEP":"Сон","END DAY / SLEEP":"Сон","DM":"Тренировка DM","DEATHMATCH":"Тренировка DM","CYBERSHOKE":"CYBERSHOKE","PRO MATCH":"Профессиональный матч","CLUB MATCH":"Матч клуба","TRIAL":"Просмотр","OFFICIAL":"Официальный матч","TEAM SCRIM":"Тренировочный матч","CLUB TOURNAMENT":"Клубный турнир"}.get(kind,UI.translate(kind)))
 
 static func entry(raw: Dictionary) -> Dictionary:
 	var kind := str(raw.get("activity","")).strip_edges().to_upper()
@@ -92,6 +94,8 @@ func setup(host: Control, history: Array, width: float = 900.0) -> void:
 	_width=width
 	name="CalendarJournal"
 	size_flags_horizontal=C.EXPAND
+	var period: Vector2i=host.get_meta("calendar_mail_week",Vector2i.ZERO)
+	if period.x>0: history=Mail.week_records(host.career,period.x,period.y)
 	for value in history:
 		if value is Dictionary: _entries.append(entry(value))
 	_filter=str(host.get_meta("calendar_history_filter","ALL"))
@@ -102,7 +106,16 @@ func setup(host: Control, history: Array, width: float = 900.0) -> void:
 	title.size_flags_vertical=C.CENTER
 	C.text(title,"ИСТОРИЯ КАРЬЕРЫ",14,C.ORANGE,true)
 	C.text(title,"Журнал занятий",38 if width>=740 else 26,C.INK,true)
-	C.text(title,"Последние записи сверху",15,C.MUTED)
+	if period.x>0:
+		C.text(title,"Матчи: %s — %s"%[Cal.date_text(period.x),Cal.date_text(period.y)],15,C.MUTED)
+		var clear:=func():
+			host.remove_meta("calendar_mail_week")
+			host.set_meta("calendar_history_page",0)
+			host.set_meta("calendar_history_filter","ALL")
+			host.call("_show_page","CALENDAR")
+		C.action(title,"CalendarResetWeek","Показать весь журнал",clear,false,"","reset")
+	else:
+		C.text(title,"Последние записи сверху",15,C.MUTED)
 	var summary := C.grid(header,4 if width>=1000 else (2 if width>=540 else 1),30 if width>=1500 else 16)
 	summary.size_flags_vertical=C.CENTER
 	if width>=1180: summary.size_flags_horizontal=Control.SIZE_SHRINK_END
@@ -223,6 +236,8 @@ func _record_row(parent: Control, data: Dictionary) -> void:
 	else: C.badge(photo,_symbol(kind),tint_color,48)
 	var detail := str(data["detail"])
 	if detail.ends_with(" min"): detail=detail.trim_suffix(" min")+" мин"
+	if kind in ["CLUB TOURNAMENT","AMATEUR CUP","OFFICIAL"] and detail.ends_with(" maps") and detail.trim_suffix(" maps").is_valid_int():
+		detail="Карт: "+detail.trim_suffix(" maps")
 	if kind=="TRAINING": detail=C.caption(UI.translate(detail))
 	if detail==duration(int(data["minutes"])): detail=""
 	var info := C.box(identity,_width>=1250,16 if _width>=1250 else 4)

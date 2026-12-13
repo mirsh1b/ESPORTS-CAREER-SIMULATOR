@@ -66,12 +66,12 @@ static func team(tag: String, c: Dictionary = {}) -> Dictionary:
 static func status(c: Dictionary) -> String:
 	return ContractData.status(c)
 
-static func note(c: Dictionary, message: String) -> void:
+static func note(c: Dictionary, message: String,notify: bool=true) -> void:
 	var events: Array = state(c)["events"]
 	events.push_front("DAY %d  ·  %s" % [int(c["day"]), message])
 	while events.size() > 30:
 		events.pop_back()
-	Mail.note(c,message)
+	if notify: Mail.note(c,message)
 
 static func assessment(c: Dictionary, tier: int) -> Dictionary:
 	var s := state(c)
@@ -496,7 +496,7 @@ static func injury_day(c: Dictionary) -> void:
 		var s := state(c)
 		if not s["contract"].is_empty():
 			s["confidence"] = maxi(0,int(s["confidence"])-8)
-	Mail.send(c,"medical:%d:%s" % [int(e["start"]),kind],"INFO","Career office","MEDICAL_"+kind,"","",0,day,e)
+	Mail.send(c,"medical:%d:%s" % [int(e["start"]),kind],"INFO","Медицинский центр","MEDICAL_"+kind,"","",0,day,e)
 
 static func tick(c: Dictionary, recovery: int = 0) -> void:
 	DynamicCareer.tick(c)
@@ -505,7 +505,9 @@ static func tick(c: Dictionary, recovery: int = 0) -> void:
 	_world_script().ensure_world(c)
 	_market_script().advance(c)
 	AmateurRoster.reconcile(c)
+	Mail.week_closed(c,day)
 	var contract: Dictionary = s["contract"]
+	if contract.is_empty() and day%7==0: Mail.salary(c,"",0,day)
 	if not contract.is_empty():
 		var until := mini(day, int(contract["end"]))
 		var elapsed := maxi(0, until - maxi(int(s["paid_through"]),int(contract.get("start",day))))
@@ -517,16 +519,7 @@ static func tick(c: Dictionary, recovery: int = 0) -> void:
 		Memories.income_changed(c,before_income)
 		_market_script().post(c,str(contract["tag"]),"wages",-gross)
 		s["paid_through"] = maxi(int(s["paid_through"]), until)
-		if amount>0:
-			var mail_state := Mail.state(c)
-			var pending: Dictionary=mail_state.get("salary_by_club",{})
-			var club_tag := str(contract["tag"])
-			pending[club_tag]=int(pending.get(club_tag,0))+amount
-			if day%7==0 or day>=int(contract["end"]):
-				for employer in pending:
-					Mail.send(c,"salary:%s:%d"%[employer,day],"INFO",str(employer),"SALARY",str(pending[employer]))
-				pending.clear()
-			mail_state["salary_by_club"]=pending
+		Mail.salary(c,str(contract["tag"]),amount,day,day>=int(contract["end"]))
 		var official_pending: bool=c.get("tournaments",{}).get("pending_people",{}).has("you")
 		if day >= int(contract["end"]) and not official_pending:
 			if not s["loan"].is_empty():
@@ -614,7 +607,10 @@ static func start_trial(c: Dictionary, tag: String) -> bool:
 					s["trial"][key] = invitation[key]
 			Mail.resolve(c,"TRIAL",tag,int(invitation["expires"]),"ACCEPTED")
 			s["invitations"].erase(invitation)
-			note(c, "Started a three-map trial at %s." % tag)
+			# Keep the timeline entry, but send only the actionable calendar notice.
+			Mail.sync(c)
+			note(c, "Started a three-map trial at %s." % tag,false)
+			Mail.trial_opened(c,s["trial"])
 			return true
 	return false
 
@@ -905,7 +901,7 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 				deal["offer"] = true
 				deal["expires"] = int(c["day"]) + 7
 				DynamicCareer.event(c, "TRIAL PASSED", str(deal["tag"]))
-				note(c, "%s offered you a contract." % deal["tag"])
+				note(c, "%s offered you a contract." % deal["tag"],false)
 				offers(c)
 			else:
 				DynamicCareer.event(c, "TRIAL FAILED", str(deal["tag"]))

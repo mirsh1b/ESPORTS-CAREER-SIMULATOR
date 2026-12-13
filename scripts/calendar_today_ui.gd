@@ -115,6 +115,8 @@ static func _recovery(ui, parent: Control, width: float) -> void:
 	var stack := C.card(parent,26,18)
 	ui.calendar_dashboard["strain_panel"]=stack.get_parent()
 	C.text(stack,"Восстановление",26,C.INK,true)
+	var medical:=Calendar.Injuries.describe(ui.career,int(ui.career.get("day",1)),true)
+	if not medical.is_empty(): C.text(stack,medical,15,C.ORANGE,false,true).name="CalendarRecoveryEpisode"
 	C.line(stack)
 	var meter := Recovery.build(ui,stack,Form.ensure(ui.career),true)
 	ui.calendar_strain_meter=meter

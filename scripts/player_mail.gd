@@ -1,4 +1,5 @@
 extends RefCounted
+const Dates = preload("res://scripts/career_dates.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 
 # Persistent mail is a presentation of real career events, never an independent offer generator.
@@ -62,12 +63,18 @@ static func _trim(c: Dictionary,s: Dictionary) -> void:
 			break
 		s["messages"].remove_at(remove_index)
 
-static func send(c: Dictionary,key: String,kind: String,sender: String,subject: String,detail: String = "",tag: String = "",expires: int = 0,day: int = -1,terms: Dictionary = {}) -> void:
+static func send(c: Dictionary,key: String,kind: String,sender: String,subject: String,detail: String = "",tag: String = "",expires: int = 0,day: int = -1,terms: Dictionary = {},minute: int = -1) -> void:
 	var s := state(c)
 	if s["seen"].has(key): return
 	s["seen"][key]=int(c.get("day",1))
 	s["serial"]=int(s["serial"])+1
 	var m := {"id":int(s["serial"]),"kind":kind,"sender":sender,"subject":subject,"detail":detail,"tag":tag,"expires":expires,"day":int(c.get("day",1)) if day<0 else day,"read":false,"terms":terms.duplicate(true),"archived":false,"status":""}
+	# Store the event clock, never the reader's clock. A restored letter with
+	# only a date stays date-only (-2); time is not inferred for a past day.
+	var cal = c.get("calendar")
+	if minute==-1 and int(m["day"])==int(c.get("day",1)) and cal is Dictionary:
+		minute=int(cal.get("minute",-1))
+	if minute>=0 and minute<1440: m["minute"]=minute
 	s["messages"].push_front(m)
 	_trim(c,s)
 	# Keep deduplication longer than an offer can be valid, without growing saves forever.
@@ -84,7 +91,8 @@ static func sync(c: Dictionary) -> void:
 	var s := state(c)
 	var p: Dictionary = c.get("pro_career",{}) if c.get("pro_career",{}) is Dictionary else {}
 	var day := int(c.get("day",1))
-	if not bool(s.get("introduced",false)):
+	var initializing:=not bool(s.get("introduced",false))
+	if initializing:
 		s["introduced"]=true
 		send(c,"welcome","INFO","From FACEIT to Legend","WELCOME_MAIL")
 		# Existing saves keep their current invitations; past log entries are imported once.
@@ -95,7 +103,7 @@ static func sync(c: Dictionary) -> void:
 			if not line.contains("invitation from") and not line.contains("contract offer from"):
 				var parts := line.split("  ·  ",true,1)
 				var event_day := int(parts[0].trim_prefix("DAY ")) if parts.size()==2 else day
-				send(c,"legacy:"+line,"CAREER","Career office","CAREER_UPDATE",line,"",0,maxi(1,event_day))
+				send(c,"legacy:"+line,"CAREER","Career office","CAREER_UPDATE",line,"",0,maxi(1,event_day),{},-2)
 	for spec in [["TRIAL","invitations","TRIAL_INVITE"],["OFFER","offers","CONTRACT_OFFER"]]:
 		var kind: String = spec[0]
 		for entry in p.get(spec[1],[]):
@@ -116,10 +124,12 @@ static func sync(c: Dictionary) -> void:
 				# The existing actionable letter is authoritative.
 				s["seen"][key] = day
 			else:
+				var restored: bool=initializing or s["seen"].has(key)
 				s["seen"].erase(key)
-				send(c,key,kind,tag,str(spec[2]),"",tag,expires,-1,entry)
+				# Do not invent a delivery time for an older outstanding offer.
+				send(c,key,kind,tag,str(spec[2]),"",tag,expires,-1,entry,-2 if restored else -1)
 			if expires-day==1:
-				send(c,"reminder:"+key,"INFO",tag,"EXPIRY_REMINDER","",tag,expires)
+				send(c,"reminder:"+key,"INFO",tag,"EXPIRY_REMINDER","",tag,expires,-1,{"kind":kind})
 	# Restore only outstanding real relationship events from older saves;
 	# never create a new opportunity simply to populate an empty inbox.
 	var raw_social = Accounts.primary(c,"faceit_social",{})
@@ -162,7 +172,12 @@ static func _restore_network(c: Dictionary,key: String,kind: String,sender: Stri
 			s["seen"][key]=int(c.get("day",1))
 			return
 	s["seen"].erase(key)
-	send(c,key,kind,sender,subject,"",tag,expires,-1,terms)
+	var sent := int(terms.get("sent",0))
+	var stamp := int(terms.get("sent_minute",-2))
+	if sent>0 and sent<=int(c.get("day",1)):
+		send(c,key,kind,sender,subject,"",tag,expires,sent,terms,posmod(stamp,1440) if stamp>=0 else -2)
+	else:
+		send(c,key,kind,sender,subject,"",tag,expires,-1,terms,-2)
 
 # Career actions resolve the exact letter, regardless of which UI initiated
 # them. Never mark a different offer from the same club as accepted.
@@ -247,3 +262,80 @@ static func note(c: Dictionary,message: String) -> void:
 static func dynamic_note(c: Dictionary,kind: String,detail: String) -> void:
 	if kind not in ["TRANSFER APPROVED","TRANSFER REJECTED","TRANSFER REQUEST APPROVED","TRANSFER REQUEST REJECTED","BREAKTHROUGH","GOAL COMPLETED","GOAL MISSED","TRANSFER REQUEST EXPIRED","CAREER CRISIS"]: return
 	send(c,"dynamic:%d:%s:%s"%[int(c.get("day",1)),kind,detail],"CAREER","Career office",kind,detail)
+
+# A trial is a window for three player-controlled maps, not a match booked
+# at an invented time. The calendar reads the same exclusive deadline.
+static func trial_opened(c: Dictionary,trial: Dictionary) -> void:
+	var day := int(c.get("day",1))
+	var tag := str(trial.get("tag",""))
+	var expires := int(trial.get("expires",0))
+	if tag.is_empty() or expires<=day: return
+	send(c,"trial-window:%s:%d"%[tag,expires],"CAREER",tag,"TRIAL_CALENDAR","",tag,0,day,{"start":day,"expires":expires})
+
+# Only an actual locked five for a cup map. Never announce a prospective
+# roster, a forfeit, regular league game, map result or opponent's line-up.
+static func cup_lineup(c: Dictionary,event: Dictionary,day: int,minute: int,a: String,b: String,ours: Array,theirs: Array,map_name: String) -> void:
+	var edition := int(event.get("edition",0))
+	if edition<1 or bool(event.get("regular",false)) or not event.has_all(["tier","name","start"]) or a not in event.get("teams",[]) or b not in event.get("teams",[]): return
+	var deal: Dictionary=c.get("pro_career",{}).get("contract",{})
+	var tag := str(deal.get("tag",""))
+	if tag.is_empty() or tag not in [a,b] or day<int(deal.get("start",0)) or day>=int(deal.get("end",0)): return
+	var tier:=str(event.get("tier",""))
+	var key:="cup-five:%s:%d:%s"%[tier,edition,tag]
+	if state(c)["seen"].has(key): return
+	var names: Array[String]=[]
+	var seen: Dictionary={}
+	for row in (ours if tag==a else theirs):
+		if not row is Dictionary: return
+		var id:=str(row.get("id",""))
+		var name:=str(row.get("name","")).strip_edges()
+		if id.is_empty() or name.is_empty() or seen.has(id): return
+		seen[id]=true
+		names.append(name)
+	if names.size()!=5: return
+	var terms:={"edition":edition,"tier":tier,"start":int(event["start"]),"cup":str(event["name"]),"opponent":b if tag==a else a,"map":map_name,"names":names,"playing":seen.has("you")}
+	send(c,key,"CAREER",tag,"CUP_LINEUP","",tag,0,day,terms,minute)
+
+const MATCH_RECORDS:=["FACEIT","AIM_DUEL","AMATEUR CUP","PRO MATCH","CLUB MATCH","TEAM SCRIM","TRIAL","OFFICIAL","CLUB TOURNAMENT"]
+
+# The journal is bounded. Report entries actually retained, not an estimate
+# of the number of matches played, and offer the same range in the calendar.
+static func week_records(c: Dictionary,first: int,last: int) -> Array:
+	var result: Array=[]
+	if first<1 or last<first or last-first>6: return result
+	for row in c.get("calendar",{}).get("history",[]):
+		if not row is Dictionary or int(row.get("day",0))<first or int(row["day"])>last: continue
+		var kind:=str(row.get("activity",""))
+		if kind not in MATCH_RECORDS: continue
+		if str(row.get("detail","")).begins_with("MATCH ERROR"): continue
+		result.append(row)
+	return result
+
+static func week_closed(c: Dictionary,day: int) -> void:
+	if day<2 or Dates.weekday(day)!=0: return
+	var first:=maxi(1,day-7)
+	var key:="calendar-week:%d"%(day-1)
+	if state(c)["seen"].has(key): return
+	var records:=week_records(c,first,day-1)
+	if records.is_empty(): return
+	var faceit:=0
+	var aim:=0
+	for row in records:
+		faceit+=int(row["activity"]=="FACEIT")
+		aim+=int(row["activity"]=="AIM_DUEL")
+	send(c,key,"CAREER","Career office","CALENDAR_WEEK","","",0,day,{"first":first,"last":day-1,"count":records.size(),"faceit":faceit,"aim":aim})
+
+# This is a receipt ledger only. The wallet was already credited by the
+# contract system. Flush outstanding amounts even if a contract ended early.
+static func salary(c: Dictionary,tag: String,amount: int,day: int,closing: bool=false) -> void:
+	var s:=state(c)
+	var pending: Dictionary=s.get("salary_by_club",{}) if s.get("salary_by_club",{}) is Dictionary else {}
+	if not tag.is_empty() and amount>0:
+		pending[tag]=int(pending.get(tag,0))+amount
+	if (day%7==0 or closing) and not pending.is_empty():
+		for employer in pending:
+			var paid:=int(pending[employer])
+			if paid<=0: continue
+			send(c,"salary:%s:%d"%[employer,day],"INFO",str(employer),"SALARY",str(paid),str(employer),0,day,{"net":paid})
+		pending.clear()
+	s["salary_by_club"]=pending

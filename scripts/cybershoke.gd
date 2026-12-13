@@ -914,16 +914,20 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 
 static func _notify_pro(c: Dictionary,s: Dictionary,at: int) -> void:
 	var day := floori(float(at)/1440.0)+1
-	if str(s["subscription"])!="ELITE" or int(s["expires"])<=at or not bool(s.get("pro_alerts",true)) or int(s.get("last_pro_alert_day",-1))==day or not s["session"].is_empty():
+	if str(s["subscription"])!="ELITE" or int(s["expires"])<=at or not bool(s.get("pro_alerts",true)) or int(s.get("last_pro_alert_day",-1))>=day or not s["session"].is_empty():
 		return
+	# One alert per rolling day, including 23:59 → 00:00 and reloads.
+	if at-int(s.get("last_pro_alert_at",-1440))<1440: return
 	for index in range(MAPS.size()):
 		var names: Array[String] = []
 		for member in s["servers"][index]["rows"]:
-			if bool(member.get("pro",false)) and member["id"]!="you":
+			if bool(member.get("pro",false)) and str(member.get("id","")) not in ["you",""] and not str(member.get("name","")).is_empty():
 				names.append(str(member["name"]))
+				if names.size()==3: break
 		if not names.is_empty():
 			s["last_pro_alert_day"] = day
-			Mail.send(c,"dm-pro:%d"%day,"INFO","CYBERSHOKE","DM_PRO_ONLINE",", ".join(names.slice(0,3)),str(MAPS[index]),0,day)
+			s["last_pro_alert_at"] = at
+			Mail.send(c,"dm-pro:%d"%day,"INFO","CYBERSHOKE","DM_PRO_ONLINE",", ".join(names),str(MAPS[index]),0,day,{"map":str(MAPS[index])},posmod(at,1440))
 			return
 
 static func _reindex(s: Dictionary) -> void:

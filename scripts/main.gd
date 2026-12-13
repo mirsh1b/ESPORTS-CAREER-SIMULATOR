@@ -481,6 +481,11 @@ func _initialize_startup() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	load("res://scripts/skin_market.gd").bootstrap(career)
+	# Repair a legacy completed trial once at restoration. Reading mail
+	# must never issue an offer, decide a match or post a payment.
+	var restored_trial: Dictionary=career.get("pro_career",{}).get("trial",{})
+	if bool(restored_trial.get("offer",false)) and int(restored_trial.get("expires",0))>int(career.get("day",1)):
+		ProCareer.offers(career)
 	PlayerMail.sync(career)
 	startup_stage = "Restoring tournament calendar"
 	startup_progress = 8
@@ -856,6 +861,7 @@ func _show_page(page_id: String) -> void:
 	var render_started:=Time.get_ticks_usec()
 	FaceitRules.sync_season(career)
 	var changed_page := active_page != page_id
+	if page_id!="CALENDAR" and has_meta("calendar_mail_week"): remove_meta("calendar_mail_week")
 	if changed_page and is_instance_valid(memory_watch): memory_watch.note_navigation()
 	# Drop a closed room's transient reference, not career.last_match.
 	if not room_open and not match_busy and room_simulator==null and not room_result.is_empty(): room_result={}
@@ -5294,7 +5300,6 @@ func _mail_clock_revision() -> int:
 	return hash([int(career.get("day",1)),PlayerMail.state(career)["messages"],match_busy,activity_busy,planner_running,party_ids,FaceitAccounts.active_id(career),FaceitAccounts.signed_in(career)])
 
 func _build_inbox() -> void:
-	ProCareer.offers(career)
 	# Mail provides its own title, scoped theme and scrolling reading pane.
 	shell_topbar.hide()
 	shell_background.color=MailUI.BG
@@ -7460,11 +7465,16 @@ func _build_calendar_month(week_page: Control) -> void:
 			events.insert(0,"18:00 "+("Матч клуба"))
 		if not ps["contract"].is_empty() and day == int(ps["contract"]["end"]):
 			events.append(_t("CONTRACT END"))
-		if not ps["trial"].is_empty() and day == int(ps["trial"]["expires"]):
-			events.append(_t("TRIAL DEADLINE"))
+		var trial: Dictionary=ps["trial"]
+		if not trial.is_empty() and not bool(trial.get("offer",false)):
+			var last:=int(trial.get("expires",0))-1
+			if day>=today and day<=last and (day==today or day==last):
+				var club:=GameData.club_display_name(str(trial.get("tag","")))
+				var window:="Последний день" if day==last else "до %s включительно"%Calendar.date_text(last)
+				events.append("Просмотр: %s · %d/3 · %s"%[club,int(trial.get("games",0)),window])
 		for invite in ps["invitations"]:
-			if day == int(invite["expires"]):
-				events.append(_t("INVITE DEADLINE"))
+			if day==int(invite["expires"])-1:
+				events.append("Последний день ответа на приглашение")
 				break
 		if day % FaceitRules.SEASON_DAYS == 0:
 			events.append(_t("SEASON END"))
@@ -7486,7 +7496,9 @@ func _build_calendar_month(week_page: Control) -> void:
 			if int(scheduled["aim_duels"])>0:
 				details.append("AIM · случайный режим")
 		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and planner_drafts.has(str(day))})
-	MonthUI.build(week_page,Calendar.Dates.month_title(today,ui_language),ui_language=="ru",today,planner_day,rows,match_busy or activity_busy or planner_running,CyberDesign.width(self),Callable(self,"_select_planner_day"))
+	var preview_day:=int(get_meta("calendar_mail_preview",planner_day))
+	if has_meta("calendar_mail_preview"): remove_meta("calendar_mail_preview")
+	MonthUI.build(week_page,Calendar.Dates.month_title(today,ui_language),ui_language=="ru",today,preview_day,rows,match_busy or activity_busy or planner_running,CyberDesign.width(self),Callable(self,"_select_planner_day"))
 
 # Today dashboard. Pure presentation; calendar and Form remain authoritative.
 func _build_calendar_dashboard(parent: Control, s: Dictionary) -> void:

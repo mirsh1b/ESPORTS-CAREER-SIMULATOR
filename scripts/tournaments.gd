@@ -5,6 +5,7 @@ const Memories = preload("res://scripts/career_memories.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
 
+const Mail = preload("res://scripts/player_mail.gd")
 const ProStats = preload("res://scripts/pro_stats.gd")
 
 const ContractData = preload("res://scripts/career_contract_data.gd")
@@ -143,6 +144,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 			break
 		var map_name: String = MAPS[(day + maps.size()) % MAPS.size()]
 		var lobby := {"ours": ours, "theirs": theirs, "our_avg": Pro.average(ours), "enemy_avg": Pro.average(theirs),"pro_tier":str(event["tier"])}
+		if maps.is_empty(): Mail.cup_lineup(c,event,day,minute,a,b,ours,theirs,map_name)
 		Market.prepare_lobby(lobby, map_name)
 		Chemistry.freeze(c,lobby,day)
 		CSMeta.freeze(lobby,day)
@@ -290,6 +292,7 @@ static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: 
 	rng.state=int(str(job["rng"]))
 	var map_name: String=MAPS[(int(job["day"])+job["maps"].size())%MAPS.size()]
 	var lobby: Dictionary={"ours":ours,"theirs":theirs,"our_avg":Pro.average(ours),"enemy_avg":Pro.average(theirs),"pro_tier":str(event["tier"])}
+	if not bool(job["regular"]) and job["maps"].is_empty(): Mail.cup_lineup(c,event,day,minute,a,b,ours,theirs,map_name)
 	Market.prepare_lobby(lobby,map_name)
 	Chemistry.freeze(c,lobby,day)
 	CSMeta.freeze(lobby,day)

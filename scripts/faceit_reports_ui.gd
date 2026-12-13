@@ -168,5 +168,19 @@ static func build(ui, parent: Control) -> void:
 	list.item_selected.connect(func(index: int): detail(ui,right,visible_cases[index]))
 	filter.item_selected.connect(fill)
 	fill.call(0)
+	# Never fall through to another account's or the newest case when the
+	# exact ticket has expired from the service's limited personal log.
+	var focus_case:=int(ui.get_meta("mail_case_number",0))
+	if ui.has_meta("mail_case_number"): ui.remove_meta("mail_case_number")
+	if focus_case>0:
+		var position:=visible_cases.find_custom(func(row): return int(row.get("number",0))==focus_case)
+		if position>=0:
+			list.select(position)
+			list.ensure_current_is_visible.call_deferred()
+			detail(ui,right,visible_cases[position])
+		else:
+			list.deselect_all()
+			detail(ui,right,{})
+			wrapped(ui,right,"Дело #FC-%06d не найдено в истории этого аккаунта. Данные в письме сохранены."%focus_case,14,AMBER,true)
 	var footer: VBoxContainer=ui._card(parent,"Важно знать","",0)
 	wrapped(ui,footer,"Система не наказывает за высокий K/D. Решения основаны на подтверждённых игровых событиях; возврат рейтинга происходит автоматически.",13,MUTED)

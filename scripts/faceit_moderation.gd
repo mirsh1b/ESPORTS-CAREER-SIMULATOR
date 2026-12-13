@@ -189,7 +189,8 @@ static func _refund_confirmed(c: Dictionary,item: Dictionary,day: int) -> void:
 		else:
 			npc_refunds[uid]=int(npc_refunds.get(uid,0))+points
 	for slot in mail_counts:
-		Mail.send(c,"faceit-refund:%d:%s"%[int(item["number"]),slot],"INFO","FACEIT","FACEIT_ELO_REFUND","","",0,day,{"elo":mail_amounts[slot],"matches":mail_counts[slot],"account":str(accounts["own"][slot]["name"]),"case":int(item["number"])})
+		if item.get("status","") not in ["CONFIRMED","BANNED"] or int(mail_amounts[slot])<=0: continue
+		Mail.send(c,"faceit-refund:%d:%s"%[int(item["number"]),slot],"INFO","FACEIT","FACEIT_ELO_REFUND","","",0,day,{"elo":mail_amounts[slot],"matches":mail_counts[slot],"account":str(accounts["own"][slot]["name"]),"account_uid":RefundLedger.slot_uid(c,"you:"+str(slot)),"case":int(item["number"])})
 	item["refunds"]=refunds
 	item["refund_uids"]=by_uid
 	item["npc_refunds"]=npc_refunds
@@ -439,7 +440,7 @@ static func review(c: Dictionary, day: int) -> void:
 				s["total_revoked_elo"]=int(s.get("total_revoked_elo",0))+removed
 				item["elo_revoked"]=removed
 				for slot in human_totals:
-					Mail.send(c,"faceit-revoke:%d:%s"%[int(item["number"]),slot],"INFO","FACEIT","FACEIT: ELO correction","-%d ELO · %s"%[int(human_totals[slot]),slot],"",0,day)
+					Mail.send(c,"faceit-revoke:%d:%s"%[int(item["number"]),slot],"INFO","FACEIT","FACEIT: ELO correction","-%d ELO · %s"%[int(human_totals[slot]),slot],"",0,day,{"account_uid":RefundLedger.slot_uid(c,"you:"+str(slot)),"case":int(item["number"])})
 
 		if sanction:
 			CommunityParties.sanction(c,Accounts.owner(c,target),day,cheating)

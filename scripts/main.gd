@@ -200,6 +200,12 @@ const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
+const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
+const MORNING_CANCEL_WINDOW_MS := 250
+var morning_stop_button: MorningStopButton
+var _morning_requested := false
+var _morning_cancel := false
+var _morning_rearm_at := 0
 var morning_speed := 1.0
 # Presentation only: never write interpolated minutes into the career.
 var morning_start_stamp := -1
@@ -1145,6 +1151,7 @@ func _sync_faceit_shell() -> void:
 		time_panel.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_PANEL,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#101923"),Color("#303e4d"),0))
 		for node in time_panel.find_children("*","Button",true,false):
 			var control := node as Button
+			if control == morning_stop_button: continue # Keep the stop action distinct in both themes.
 			if faceit_workspace:
 				FaceitPortal.decorate_button(self,control,control.name=="GlobalTimeToggle")
 			else:
@@ -5606,7 +5613,7 @@ func _prune_guest_party() -> void:
 	PartySessions.finish_wait(self)
 
 
-func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable()) -> void:
+func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable()) -> void:
 	# Initialise the patience clock at the committed start, not after a skip.
 	if not match_busy and not party_ids.is_empty():
 		PartySessions.sync_idle(career,party_ids,party_idle)
@@ -5625,7 +5632,7 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
 	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree())
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,Callable(),Callable(self,"_prepare_live_segment"))
+	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"))
 	# If pause/speed changed while the cooperative step was yielding, let the
 	# new controls paint before the synchronous social and UI settlement.
 	if smooth and _clock_input_recent():
@@ -5752,6 +5759,9 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 		sleep.clip_text = false
 		clock_sleep_buttons.append(sleep)
 		morning_controls.add_child(sleep)
+		morning_stop_button = MorningStopButton.new()
+		morning_stop_button.pressed.connect(_cancel_morning_skip)
+		morning_controls.add_child(morning_stop_button)
 		for speed in MORNING_SPEEDS:
 			var maximum: bool = speed==MorningSkipSpeed.MAXIMUM
 			var speed_caption := MorningSkipSpeed.caption(float(speed))
@@ -5801,13 +5811,19 @@ func _dm_clock_active() -> bool:
 func _dm_clock_available() -> bool:
 	return startup_complete and _dm_clock_active() and not dm_stop and not close_requested and not closing_career and not planner_running
 
+func _time_activity_caption() -> String:
+	if _morning_requested:
+		return "ЗАВЕРШЕНИЕ ШАГА" if _morning_stop_requested() else "ПЕРЕМОТКА ДО 08:00"
+	return _t(activity_name)
+
 func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, display_day: int = -1) -> void:
 	if not career.has("day"): return
 	# Ordinary repaints and save notifications must not flash the raw time
 	# during a minute transition. Pause always shows the actual calendar.
-	if display_day<1 and _idle_minutes_active():
-		display_day=floori(float(_minute_shown)/1440.0)+1
-		minute=posmod(_minute_shown,1440)
+	var idle_stamp := _visible_idle_stamp() if display_day<1 else -1
+	if idle_stamp>=0:
+		display_day=floori(float(idle_stamp)/1440.0)+1
+		minute=posmod(idle_stamp,1440)
 		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
 	# A speed change or save notification must not jump the visual clock ahead.
 	if display_day<1 and activity_busy and activity_name=="END DAY / SLEEP" and morning_start_stamp>=0:
@@ -5816,7 +5832,7 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 		minute=posmod(shown,1440)
 		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
 	if is_instance_valid(global_clock_status):
-		var status := _faceit_busy_status() if match_busy else (_t(activity_name) if activity_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
+		var status := _faceit_busy_status() if match_busy else (_time_activity_caption() if activity_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if night and not match_busy and not activity_busy:
 			status = ("НОЧЬ")+" · "+status
 		if room_clock:
@@ -5854,7 +5870,7 @@ func _refresh_time_controls() -> void:
 	var minute := int(Calendar.state(career)["minute"])
 	var room_clock := _playing_room()
 	var searching := match_busy and pending_lobby.is_empty() and not room_open and not queue_cancel_pending
-	var busy := not startup_complete or activity_busy or planner_running or (match_busy and not room_clock) or (room_clock and room_quick_sim)
+	var busy := not startup_complete or activity_busy or _morning_requested or planner_running or (match_busy and not room_clock) or (room_clock and room_quick_sim)
 	var dm_clock := _dm_clock_active()
 	var dm_control := _dm_clock_available()
 	var running := not dm_paused if dm_clock else (not room_paused if room_clock else clock_running)
@@ -5863,8 +5879,8 @@ func _refresh_time_controls() -> void:
 	if _minute_shown>=0 and not _idle_minutes_active():
 		_minute_shown=-1
 		if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
-			calendar_status_label.text=Calendar.display_stamp(career,ui_language)
-			_calendar_dashboard_time_rail(minute)
+			var snap := _visible_idle_stamp()
+			_display_calendar_minute(snap if snap>=0 else _live_page_stamp())
 	_refresh_global_time_status(minute,room_clock,night)
 	# Derive common state once; unchanged setters can invalidate layout or
 	# redraw controls even though the game state has not changed.
@@ -5900,6 +5916,9 @@ func _refresh_time_controls() -> void:
 			clock_sleep_buttons.remove_at(index)
 			continue
 		if button.disabled!=sleep_disabled: button.disabled=sleep_disabled
+		if button.visible != (not _morning_requested): button.visible=not _morning_requested
+	if is_instance_valid(morning_stop_button):
+		morning_stop_button.sync(_morning_requested,_morning_stop_requested())
 	for index in range(morning_speed_buttons.size()-1,-1,-1):
 		var button := morning_speed_buttons[index]
 		if not is_instance_valid(button) or button.is_queued_for_deletion():
@@ -5913,7 +5932,7 @@ func _refresh_time_controls() -> void:
 
 
 func _can_set_morning_speed() -> bool:
-	return startup_complete and not match_busy and not planner_running and not close_requested and (not activity_busy or activity_name == "END DAY / SLEEP")
+	return startup_complete and not match_busy and not planner_running and not _morning_stop_requested() and (not activity_busy or activity_name == "END DAY / SLEEP")
 
 
 func _set_morning_speed(speed: float) -> void:
@@ -6212,7 +6231,7 @@ func _clock_control_feedback() -> void:
 	clock_input_frame=Engine.get_process_frames()+1
 	_refresh_time_controls()
 	if is_instance_valid(calendar_progress_label):
-		var caption := _t(activity_name) + "  ·  %d%%" % activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
+		var caption := _time_activity_caption() + "  ·  %d%%" % activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 
 func _pause_clock(_save: bool = true, user_input: bool = false) -> void:
@@ -6305,6 +6324,20 @@ func _await_player_boundary() -> bool:
 func _idle_minutes_active() -> bool:
 	return _minute_shown>=0 and clock_running and not (match_busy or activity_busy or planner_running or close_requested or _player_boundary_pending or is_instance_valid(role_choice_window) or is_instance_valid(get_node_or_null("RestOptions")))
 
+# While an atomic step is settling the calendar may already contain the
+# next minute (or 23:59 during rollover). Neither that provisional value
+# nor the interpolated minute is a valid pause position.
+func _visible_idle_stamp() -> int:
+	if _idle_minutes_active(): return _minute_shown
+	if clock_step_active: return _minute_committed
+	return -1
+
+func _display_calendar_minute(stamp: int) -> void:
+	var day := floori(float(stamp)/1440.0)+1
+	var minute := posmod(stamp,1440)
+	calendar_status_label.text=Calendar.display_date(day,ui_language)+"  "+Calendar.clock_text(minute)
+	_calendar_dashboard_time_rail(minute)
+
 func _begin_idle_minutes() -> void:
 	var start := _live_page_stamp()
 	var fresh := _minute_shown<0 or _minute_committed!=start
@@ -6332,9 +6365,9 @@ func _begin_idle_minutes() -> void:
 	_minute_next_us=mini(_minute_next_us,now+_minute_spacing_us)
 
 func _idle_segment_committed(stamp: int) -> void:
-	if not _idle_minutes_active(): return
 	var advanced := stamp-_minute_committed
 	_minute_committed=stamp
+	if not _idle_minutes_active(): return
 	if advanced<0 or advanced>IDLE_DISPLAY_BATCH:
 		# A forced jump is not a sample of the manual clock's speed.
 		_minute_shown=stamp
@@ -6407,8 +6440,7 @@ func _draw_idle_minute() -> void:
 	var minute := posmod(_minute_shown,1440)
 	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
 	if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
-		calendar_status_label.text=Calendar.display_date(day,ui_language)+"  "+Calendar.clock_text(minute)
-		_calendar_dashboard_time_rail(minute)
+		_display_calendar_minute(_minute_shown)
 
 func _run_clock_step(minutes: int,smooth: bool=false) -> void:
 	if clock_step_active or _player_boundary_pending or closing_career or career.is_empty(): return
@@ -6955,7 +6987,10 @@ func _morning_segment_committed(stamp: int) -> void:
 
 func _animate_morning_clock(delta: float) -> void:
 	if morning_start_stamp<0: return
-	morning_display_stamp=MorningSkipSpeed.display_step(morning_display_stamp,morning_committed_stamp,delta,morning_speed)
+	if _morning_stop_requested():
+		morning_display_stamp=float(morning_committed_stamp)
+	else:
+		morning_display_stamp=MorningSkipSpeed.display_step(morning_display_stamp,morning_committed_stamp,delta,morning_speed)
 	_draw_morning_clock()
 
 
@@ -6972,36 +7007,70 @@ func _draw_morning_clock(force: bool = false) -> void:
 		calendar_status_label.text=Calendar.display_date(day,ui_language)+"  ·  "+Calendar.clock_text(minute)
 		_calendar_dashboard_time_rail(minute)
 	if is_instance_valid(calendar_progress_label):
-		calendar_progress_label.text=_t(activity_name)+"  ·  %d%%"%activity_progress
+		calendar_progress_label.text=_time_activity_caption()+"  ·  %d%%"%activity_progress
 
+
+func _morning_stop_requested() -> bool:
+	return _morning_cancel or close_requested or closing_career
+
+func _cancel_morning_skip() -> void:
+	if not _morning_requested or _morning_stop_requested(): return
+	_morning_cancel=true
+	# Stop animating immediately. Do not cut a scheduled match or a midnight
+	# settlement in half; the calendar acknowledges cancellation at its boundary.
+	morning_display_stamp=float(morning_committed_stamp)
+	_draw_morning_clock(true)
+	_clock_control_feedback()
+
+func _release_morning_skip() -> void:
+	_morning_requested=false
+	_morning_cancel=false
+	morning_start_stamp=-1
+	# Ignore a queued double click as the original button reappears.
+	_morning_rearm_at=Time.get_ticks_msec()+350
 
 func _calendar_sleep() -> void:
-	if not await _await_player_boundary(): return
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if not startup_complete or match_busy or activity_busy or planner_running:
+	if _morning_requested or _player_boundary_pending or Time.get_ticks_msec()<_morning_rearm_at: return
+	if not startup_complete or match_busy or activity_busy or planner_running or _morning_stop_requested() or _close_save_failed or career.is_empty(): return
+	_morning_requested=true
+	clock_running=false
+	clock_accumulator=0.0
+	_refresh_time_controls()
+	if not await _await_player_boundary() or _morning_stop_requested():
+		_release_morning_skip()
+		_refresh_time_controls()
 		return
 	activity_return_page = active_page
 	var minutes := Calendar.minutes_to_morning(career)
-	clock_running = false
-	clock_accumulator = 0.0
 	activity_busy = true
 	activity_name = "END DAY / SLEEP"
 	activity_progress = 0
-	_leave_party_for_sleep()
-	morning_start_stamp=(int(career["day"])-1)*1440+int(Calendar.state(career)["minute"])
+	morning_start_stamp=_live_page_stamp()
 	morning_target_stamp=morning_start_stamp+minutes
 	morning_committed_stamp=morning_start_stamp
 	morning_display_stamp=float(morning_start_stamp)
 	morning_last_drawn=-1
 	morning_last_drawn_progress=-1
-	_show_page(active_page if faceit_workspace else "CALENDAR")
 	_refresh_time_controls()
-	await get_tree().process_frame
+	# A brief, cancellable window before leaving the party or changing pages.
+	# MAX still adds no per-step pacing delay.
+	var arm_at := Time.get_ticks_msec()+MORNING_CANCEL_WINDOW_MS
+	while not _morning_stop_requested() and Time.get_ticks_msec()<arm_at:
+		await get_tree().process_frame
+	if _morning_stop_requested():
+		_release_morning_skip()
+		activity_busy=false
+		activity_name=""
+		activity_return_page=""
+		_refresh_clock(false)
+		return
+	_leave_party_for_sleep()
+	_show_page(active_page if faceit_workspace else "CALENDAR")
 	var remaining := minutes
 	var sleep_start := ""
 	var slept_minutes := 0
-	while remaining > 0:
+	var stop := Callable(self,"_morning_stop_requested")
+	while remaining > 0 and not _morning_stop_requested():
 		var step_started := Time.get_ticks_usec()
 		var frame_started := Engine.get_process_frames()
 		var minute := int(Calendar.state(career)["minute"])
@@ -7011,18 +7080,19 @@ func _calendar_sleep() -> void:
 		var step := mini(60, remaining)
 		if not sleeping:
 			step = mini(step, Calendar.NIGHT - minute)
-		var before := int(career["day"]) * 1440 + minute
+		var before := _live_page_stamp()
 		# Keep every NPC, match, training and event tick; only avoid rebuilding
 		# unrelated UI panels while the player is waiting for the next morning.
-		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"))
-		var after := int(career["day"]) * 1440 + int(Calendar.state(career)["minute"])
-		var elapsed := maxi(1, after - before)
+		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"),stop)
+		var after := _live_page_stamp()
+		var elapsed := after - before
+		if elapsed<=0: break
 		if sleeping:
 			slept_minutes += elapsed
 		remaining -= elapsed
-		_morning_segment_committed(after-1440)
+		_morning_segment_committed(after)
 		_refresh_sleep_progress_ui()
-		if remaining > 0:
+		if remaining > 0 and not _morning_stop_requested():
 			# Simulation work counts toward pacing instead of paying a fixed
 			# delay on top of it. Never skip or enlarge a simulation step.
 			var wait_seconds := _morning_wait_seconds(morning_speed,Time.get_ticks_usec()-step_started)
@@ -7034,11 +7104,13 @@ func _calendar_sleep() -> void:
 	# Snap only the presentation to the final, actually committed timestamp.
 	morning_display_stamp=float(morning_committed_stamp)
 	_draw_morning_clock(true)
-	morning_start_stamp=-1
-	Calendar.complete_sleep(career, slept_minutes)
-	if slept_minutes >= Calendar.MIN_SLEEP_MINUTES:
-		DynamicCareer.activity(career, "SLEEP")
-	Calendar.record(career, "SLEEP", sleep_start, "%d min" % slept_minutes)
+	_release_morning_skip()
+	# A daytime stop is not a nap. Award only the fully settled night minutes.
+	if slept_minutes > 0:
+		Calendar.complete_sleep(career, slept_minutes)
+		if slept_minutes >= Calendar.MIN_SLEEP_MINUTES:
+			DynamicCareer.activity(career, "SLEEP")
+		Calendar.record(career, "SLEEP", sleep_start, "%d min" % slept_minutes)
 	_finish_activity()
 
 
@@ -7407,13 +7479,13 @@ func _refresh_calendar_dashboard(s: Dictionary, settled_date: bool = true) -> vo
 	if active_page!="CALENDAR" or not is_instance_valid(calendar_dashboard.get("root")): return
 	var root := calendar_dashboard.get("root") as Control
 	if not is_instance_valid(root) or root.is_queued_for_deletion(): return
-	var idle_display := settled_date and _idle_minutes_active()
-	var shown_minute := posmod(_minute_shown,1440) if idle_display else int(s["minute"])
+	var idle_stamp := _visible_idle_stamp() if settled_date else -1
+	var shown_minute := posmod(idle_stamp,1440) if idle_stamp>=0 else int(s["minute"])
 	if settled_date and is_instance_valid(calendar_status_label):
-		var stamp := Calendar.display_date(floori(float(_minute_shown)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if idle_display else Calendar.display_stamp(career,ui_language)
+		var stamp := Calendar.display_date(floori(float(idle_stamp)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if idle_stamp>=0 else Calendar.display_stamp(career,ui_language)
 		if calendar_status_label.text!=stamp: calendar_status_label.text=stamp
 	if is_instance_valid(calendar_progress_label):
-		var caption := _t(activity_name)+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
+		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 	_calendar_dashboard_value("energy",str(int(s["energy"])))
 	if settled_date: _calendar_dashboard_time_rail(shown_minute)

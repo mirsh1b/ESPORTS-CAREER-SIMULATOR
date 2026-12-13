@@ -973,7 +973,7 @@ func _show_page(page_id: String) -> void:
 	var team_directory:=HLTVTeams.handles(self,page_id)
 	HLTVTeams.shell(self,team_directory)
 	if not team_directory and CyberDesign.is_hltv(page_id) and page_id!="PRO_LIVE":
-		HLTVScene.masthead(self,page_container,page_id)
+		HLTVTeams.secondary(self,page_id)
 	match page_id:
 		"FACEIT":
 			top_title.text = "FACEIT MATCHMAKING"
@@ -1759,7 +1759,6 @@ func _build_pro_scene() -> void:
 		HLTVScene.heading(self,news_page,"Новости Counter-Strike")
 		var feed := HLTVScene.block(news_page,HLTVScene.DARK)
 		_career_line(feed, _t("%d amateur teams  ·  %d signings  ·  %d teams formed  ·  %d disbanded") % [life["mixes"].size(), int(life["transfers"]), int(life["created"]), int(life["disbanded"])], true)
-		feed.add_child(_button("ADVANCE TO NEXT MORNING", Callable(self, "_living_day"), false))
 		var news_rows := InterfaceUI.bounded_list(feed,235,"SceneNewsList")
 		for event in life["events"].slice(0, 12):
 			_career_line(news_rows, _t("DAY %d  ·  %s") % [int(event["day"]), InterfaceUI.event_text(str(event["text"]),ui_language)])

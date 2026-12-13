@@ -6,9 +6,9 @@ const Motion = preload("res://scripts/ui_motion.gd")
 const Rules = preload("res://scripts/hltv_scene_ui.gd")
 const Detail = preload("res://scripts/hltv_teams/detail.gd")
 const Community = preload("res://scripts/hltv_teams/community.gd")
-const COMMUNITY := ["MIXES","GENERATIONS"]
-const TABS := [["SCENE","Команды",128],["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
-const PERSONAL := [["ROSTER","Мой состав","team",168],["CAREER","Контракты","paper",158],["MARKET","Рынок клубов","market",199]]
+const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
+const Nav = preload("res://scripts/hltv_teams/navigation.gd")
+const News = preload("res://scripts/hltv_teams/news.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
 const LEFT_TOP := 136.0
@@ -97,7 +97,7 @@ func _rebuild() -> void:
 	_navigation()
 	_heading()
 	if tier in COMMUNITY:
-		var community:=Community.new()
+		var community: Control=News.new() if tier=="NEWS" else Community.new()
 		add_child(community)
 		K.place(community,pad,211,width,height)
 		community.setup(tier,data,view_state,_send)
@@ -143,42 +143,18 @@ func _send(key: String,payload: Dictionary={}) -> void:
 
 func _current_nav() -> String:
 	if board: return "CLUBS"
-	return "GENERATIONS" if tier=="GENERATIONS" else "SCENE"
+	return tier if tier in ["GENERATIONS","NEWS"] else "SCENE"
 
 func _nav(key: String) -> void:
 	if key!=_current_nav() or (key=="SCENE" and tier=="MIXES"): _send(key)
 
 func _navigation() -> void:
-	K.block(self,0,0,size.x,85,Color("#101a28"))
-	K.block(self,0,84,size.x,1,K.LINE)
-	var x:=pad
-	K.icon(self,"brand",x,26,34,K.BLUE)
-	var brand:=K.txt(self,"HLTV",x+39,7,103,67,48,K.WHITE,true)
-	brand.add_theme_font_override("font",K.DISPLAY)
-	x+=153
-	K.block(self,x,23,1,39,K.LINE)
-	x+=22
-	for tab in TABS:
-		var w:=float(tab[2])
-		var on:bool=tab[0]==_current_nav()
-		var b:=K.btn(self,str(tab[1]),x,13,w,58,_nav.bind(tab[0]))
-		b.name="PageSection_GENERATIONS" if tab[0]=="GENERATIONS" else "HLTVNav_"+str(tab[0])
-		K.txt(b,str(tab[1]),0,0,w,58,19,K.WHITE if on else K.MUTED,on,K.MID)
-		if on: K.block(self,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
-		x+=w+5
-	x=pad+width-537
-	K.block(self,x-18,23,1,39,K.LINE)
-	for item in PERSONAL:
-		var w:=float(item[3])
-		var b:=K.btn(self,item[1],x,13,w,58,_send.bind(item[0]))
-		K.icon(b,item[2],13,18,22,K.MUTED)
-		K.txt(b,item[1],46,0,w-48,58,18,K.INK)
-		x+=w+6
+	Nav.draw_nav(self,pad,width,_current_nav(),_nav)
 
 func _heading() -> void:
-	if tier=="GENERATIONS":
-		K.txt(self,"Поколения",pad,103,360,83,44,K.WHITE,true)
-		K.txt(self,"Дебюты и завершение карьеры",pad+315,113,520,65,21,K.MUTED)
+	if tier in ["GENERATIONS","NEWS"]:
+		K.txt(self,"Новости" if tier=="NEWS" else "Поколения",pad,103,360,83,44,K.WHITE,true)
+		K.txt(self,"События про-сцены" if tier=="NEWS" else "Дебюты и завершение карьеры",pad+(231 if tier=="NEWS" else 315),113,520,65,21,K.MUTED)
 		var back:=K.btn(self,"К командам",pad+width-204,117,204,56,_send.bind("SCENE"),K.HIGH,K.LINE,10,K.SELECTED)
 		back.name="HLTVBackToTeams"
 		K.icon(back,"prev",19,17,22,K.SKY)

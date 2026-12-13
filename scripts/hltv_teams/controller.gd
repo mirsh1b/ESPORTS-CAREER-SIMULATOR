@@ -3,6 +3,7 @@ extends RefCounted
 ## One isolated, read-only view over the same world, profile and stats sources.
 ## Never move directory data to the career or reuse the initial game rosters.
 const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
+const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const Page = preload("res://scripts/hltv_teams/directory.gd")
 const Scene = preload("res://scripts/hltv_scene_ui.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -41,13 +42,21 @@ static func shell(ui,enabled: bool) -> void:
 	ui.page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	ui.page_scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 
+static func secondary(ui,key: String) -> void:
+	ui.shell_sidebar.hide()
+	ui.shell_topbar.hide()
+	var nav:=Nav.new()
+	ui.fixed_page_bar.add_child(nav)
+	nav.setup(key,func(target: String):
+		if target!=key or key=="CLUBS": _route(target,{},ui))
+
 static func build(ui) -> void:
 	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
 	var ranking:bool=ui.active_page=="CLUBS"
 	if not ranking and tier in Page.COMMUNITY:
 		# These sections read the current career directly. They don't need
 		# league standings, transfers, or a new round of roster calculations.
-		var source: Variant=ui.career.get("living_world" if tier=="MIXES" else "npc_generations",{})
+		var source: Variant=ui.career.get("living_world" if tier in ["MIXES","NEWS"] else "npc_generations",{})
 		if tier=="MIXES" and source is Dictionary: source=source.get("mixes",{})
 		if not source is Dictionary: source={}
 		_mount_view(ui,tier,false,{"teams":[],"source":source,"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
@@ -90,7 +99,7 @@ static func _person(id: String,ui) -> Dictionary:
 		"elo":Scene.faceit_elo(ui,id,profile),"portrait":Portal.portrait.bind(ui,id)}
 
 static func _mount_view(ui,tier: String,ranking: bool,model: Dictionary) -> void:
-	if not ranking and tier!="GENERATIONS": ui.set_meta("hltv_last_team_tab",tier)
+	if not ranking and tier not in ["GENERATIONS","NEWS"]: ui.set_meta("hltv_last_team_tab",tier)
 	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
 	var view:Dictionary=ui.get_meta(state_key,{})
 	ui.set_meta(state_key,view)
@@ -157,8 +166,9 @@ static func _route(key: String,payload: Dictionary,ui) -> void:
 		var target:=key
 		if key=="SCENE":
 			target=str(ui.get_meta("hltv_last_tier","T3"))
-			if ui.section_preferences.get("PRO_SCENE","")=="GENERATIONS":
+			if ui.section_preferences.get("PRO_SCENE","") in ["GENERATIONS","NEWS"]:
 				target=str(ui.get_meta("hltv_last_team_tab",target))
+			if target not in TIERS and target!="MIXES": target="T3"
 		ui.section_preferences["PRO_SCENE"]=target
 		ui._open_career_page("SCENE")
 		return

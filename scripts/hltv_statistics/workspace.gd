@@ -5,7 +5,7 @@ signal action(kind:String, data:Dictionary)
 const K=preload("res://scripts/hltv_teams/kit.gd")
 const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Routes=preload("res://scripts/hltv_teams/controller.gd")
-const Nav=preload("res://scripts/hltv_teams/directory.gd")
+const Nav=preload("res://scripts/hltv_teams/navigation.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Stats=preload("res://scripts/pro_stats.gd")
 const Art=preload("res://scripts/visual_assets.gd")
@@ -150,33 +150,13 @@ func _rebuild()->void:
 	Detail.draw(self,feature,aside,h,rows[selected])
 
 func _nav()->void:
-	K.block(self,0,0,size.x,85,Color("#101a28"))
-	K.block(self,0,84,size.x,1,K.LINE)
-	var x:=pad
-	K.icon(self,"brand",x,26,34,K.BLUE)
-	K.txt(self,"HLTV",x+39,7,103,67,48,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)
-	x+=153
-	K.block(self,x,23,1,39,K.LINE)
-	x+=22
-	for tab in Nav.TABS:
-		# Results has a direct tab with an archive count below.
-		if tab[0]=="RESULTS":continue
-		var on:bool=tab[0]=="PRO_STATS"
-		var w:=float(tab[2])
-		var b:=K.btn(self,str(tab[1]),x,13,w,58,emit_action.bind("tab",{"key":"players"}) if on else Routes._route.bind(tab[0],{},host))
-		b.accessibility_name=tab[1]
-		K.txt(b,str(tab[1]),0,0,w,58,19,K.WHITE if on else K.MUTED,on,K.MID)
-		if on: K.block(self,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
-		x+=w+5
-	x=pad+width-537
-	K.block(self,x-18,23,1,39,K.LINE)
-	for item in Nav.PERSONAL:
-		var w:=float(item[3])
-		var b:=K.btn(self,item[1],x,13,w,58,Routes._route.bind(item[0],{},host))
-		b.accessibility_name=item[1]
-		K.icon(b,item[2],13,18,22,K.MUTED)
-		K.txt(b,item[1],46,0,w-48,58,18,K.INK)
-		x+=w+6
+	Nav.draw_nav(self,pad,width,"RESULTS" if active=="results" else "PRO_STATS",_navigate)
+
+func _navigate(key:String)->void:
+	if key in ["PRO_STATS","RESULTS"]:
+		emit_action("tab",{"key":"results" if key=="RESULTS" else "players"})
+	else:
+		Routes._route(key,{},host)
 
 func _title()->void:
 	K.txt(self,"Статистика",pad,94,310,83,44,K.WHITE,true)

@@ -1,0 +1,59 @@
+extends Control
+## A single row for the full-width directories, statistics and legacy body pages.
+## Lives under the browser clock, never adds a second site header or sidebar.
+const K = preload("res://scripts/hltv_teams/kit.gd")
+const TABS := [["SCENE","Команды",128],["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
+const PERSONAL := [["ROSTER","Мой состав","team",168],["CAREER","Контракты","paper",158],["MARKET","Рынок клубов","market",199]]
+
+var selected: String
+var route: Callable
+
+func setup(key: String,callback: Callable) -> void:
+	selected=key
+	route=callback
+	name="HLTVFixedNav"
+	custom_minimum_size.y=85
+	size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	resized.connect(_layout)
+	_layout()
+
+func _layout() -> void:
+	if size.x<100: return
+	K.wipe(self)
+	var width:=minf(size.x-104,2290)
+	draw_nav(self,(size.x-width)/2.0,width,selected,route)
+
+static func draw_nav(parent: Control,pad: float,width: float,current: String,callback: Callable) -> void:
+	K.block(parent,0,0,parent.size.x,85,Color("#101a28"))
+	K.block(parent,0,84,parent.size.x,1,K.LINE)
+	var x:=pad
+	K.icon(parent,"brand",x,26,34,K.BLUE)
+	K.txt(parent,"HLTV",x+39,7,103,67,48,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)
+	x+=153
+	K.block(parent,x,23,1,39,K.LINE)
+	x+=22
+	var compact:=width<1760
+	for tab in TABS:
+		var w:=float(tab[2])-(14.0 if compact else 0.0)
+		var on:bool=tab[0]==current
+		var b:=_item(parent,tab,x,w,on,callback)
+		K.txt(b,str(tab[1]),0,0,w,58,18 if compact else 19,K.WHITE if on else K.MUTED,on,K.MID)
+		x+=w+5
+	x=pad+width-537
+	K.block(parent,x-18,23,1,39,K.LINE)
+	for item in PERSONAL:
+		var w:=float(item[3])
+		var on:bool=item[0]==current
+		var b:=_item(parent,item,x,w,on,callback)
+		K.icon(b,item[2],13,18,22,K.SKY if on else K.MUTED)
+		K.txt(b,item[1],46,0,w-48,58,18,K.WHITE if on else K.INK,on)
+		x+=w+6
+
+static func _item(parent: Control,item: Array,x: float,w: float,on: bool,callback: Callable) -> Button:
+	var b:=K.btn(parent,item[1],x,13,w,58,callback.bind(item[0]))
+	b.name="PageSection_GENERATIONS" if item[0]=="GENERATIONS" else "HLTVNav_"+str(item[0])
+	b.accessibility_name=item[1]
+	b.set_meta("hltv_nav_key",item[0])
+	b.set_meta("hltv_nav_active",on)
+	if on: K.block(parent,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
+	return b

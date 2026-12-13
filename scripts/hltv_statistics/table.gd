@@ -1,6 +1,7 @@
 extends RefCounted
 
 const K=preload("res://scripts/hltv_teams/kit.gd")
+const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Portal=preload("res://scripts/hltv_design.gd")
 const Art=preload("res://scripts/visual_assets.gd")
@@ -69,7 +70,7 @@ static func _columns(u,w:float)->Array:
 		"events":
 			cols=[["event","Турнир",38],["people","Игроки",13],["maps","Карты",14],["rounds","Раунды",14],["last_day","Последняя карта",21]]
 		"results":
-			cols=[["date","Дата",12],["event","Турнир",22],["map","Карта",13],["a","Команда",22],["score","Счёт",9],["b","Команда",22]]
+			cols=[["date","Завершение",17],["event","Турнир",24],["map","Карта",10],["a","Команда",20],["score","Счёт",9],["b","Команда",20]]
 		"roster":
 			cols=[["id","Игрок",19],["team","Команда",17],["role","Роль",14],["elo","FACEIT ELO",12],["maps","Карты",8],["kd","K/D",7],["adr","ADR",7],["avg_kills","AVG",7],["rating","RTG",9]]
 		_:
@@ -144,22 +145,26 @@ static func _cell(u,line:Button,p:Dictionary,c:Array,i:int,h:float,on:bool)->voi
 			var b:=K.hit(line,"История турнира "+title,x,1,w-2,h-2,u.emit_action.bind("group",{"key":"event","name":title}))
 			b.name="HLTVGroup_event_"+str(i)
 			b.accessibility_name=b.tooltip_text
-			K.icon(b,"cup",6,(h-25)*0.5,22,K.GOLD)
-			K.txt(b,title if not title.is_empty() else "Без названия",41,0,w-48,h-2,18,K.WHITE,true)
+			MapMeta.badge(b,p,4,(h-31)*0.5)
+			K.txt(b,title if not title.is_empty() else "Без названия",78,0,w-85,h-2,17,K.WHITE,true)
 		"map":
 			K.txt(line,str(p.map).capitalize(),x,0,w,h,17,K.INK,false,K.MID)
 		"a","b":
 			club(u,line,str(p[key]),x,w,h,"HLTVResultClub_"+str(i)+key,key=="a")
-		"date","last_day":
-			K.txt(line,Calendar.date_text(int(p.get("day",p.get("last_day",0)))),x,0,w,h,16,K.MUTED,false,K.MID)
+		"date":
+			K.txt(line,Calendar.date_text(MapMeta.end_day(p)),x,0,w-65,h,16,K.MUTED,false,K.END)
+			var clock:=MapMeta.time_text(p)
+			K.txt(line,clock,x+w-56,0,53,h,16,K.DIM if clock=="—" else K.SKY,true)
+		"last_day":
+			K.txt(line,Calendar.date_text(int(p.last_day)),x,0,w,h,16,K.MUTED,false,K.MID)
 		"score":
 			var b:=K.btn(line,"Протокол карты",x+4,(h-35)*0.5,w-8,35,u.emit_action.bind("match",{"id":p.id}),K.DARK,K.LINE,6)
 			b.name="HLTVMatch_"+str(p.id)
 			b.accessibility_name="Протокол: %s %d:%d %s"%[p.a,p.score_a,p.score_b,p.b]
 			var won:bool=p.score_a>p.score_b
-			K.txt(b,str(p.score_a),1,0,w*0.5-12,35,18,K.GREEN if won else K.INK,true,K.END)
+			K.txt(b,str(int(p.score_a)),1,0,w*0.5-12,35,18,K.GREEN if won else K.INK,true,K.END)
 			K.txt(b,":",w*0.5-10,0,12,35,17,K.DIM,true,K.MID)
-			K.txt(b,str(p.score_b),w*0.5+3,0,w*0.5-12,35,18,K.INK if won else K.GREEN,true)
+			K.txt(b,str(int(p.score_b)),w*0.5+3,0,w*0.5-12,35,18,K.INK if won else K.GREEN,true)
 		_:
 			var measure:=_measure(p,key)
 			var ink:=K.WHITE if on else K.INK

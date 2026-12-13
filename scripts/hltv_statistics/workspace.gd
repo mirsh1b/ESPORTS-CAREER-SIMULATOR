@@ -3,6 +3,7 @@ extends Control
 ## the existing game controllers; no career data is edited here.
 signal action(kind:String, data:Dictionary)
 const K=preload("res://scripts/hltv_teams/kit.gd")
+const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Routes=preload("res://scripts/hltv_teams/controller.gd")
 const Nav=preload("res://scripts/hltv_teams/directory.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
@@ -71,7 +72,7 @@ func _prepare()->void:
 					var haystack:=" ".join([Names.club_display_name(str(entry.a)),Names.club_display_name(str(entry.b)),entry.a,entry.b,entry.event,entry.map])
 					if not haystack.to_lower().contains(query):continue
 				rows.append(entry)
-			rows.sort_custom(func(a:Dictionary,b:Dictionary):return int(a.day)>int(b.day) if int(a.day)!=int(b.day) else int(a.id)>int(b.id))
+			rows.sort_custom(MapMeta.latest_first)
 		"roster":
 			var club:=str(opts.get("roster_club",""))
 			var role:=str(opts.get("roster_role",""))

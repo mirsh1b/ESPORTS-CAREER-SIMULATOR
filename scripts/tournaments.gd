@@ -153,7 +153,9 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 		var kind: String="TEAM MATCH DAY" if bool(event.get("regular",false)) else "IN TOURNAMENT"
 		Activity.reserve_roster(c,result["scoreboard"],day,Activity.LifeTime.FIXTURE_TIME+elapsed,duration,kind)
 		elapsed+=duration
-		if not _settle_map(c,event,a,b,day,is_final,a if human_map else "",str(second["name"]),ours,theirs,result,rng):
+		# End of this map's actual reservation, not the end of the series.
+		var map_end:=Activity.LifeTime.stamp(day,Activity.LifeTime.FIXTURE_TIME+elapsed)
+		if not _settle_map(c,event,a,b,day,is_final,a if human_map else "",str(second["name"]),ours,theirs,result,rng,map_end):
 			event["recovery_blocked"]=true
 			_quarantine_series(state(c),{"day":day,"a":a,"b":b,"edition":event.get("edition",0),"tier":event["tier"],"result":result,"maps":maps,"reason":"MAP_SETTLEMENT_REJECTED"})
 			return {"settlement_rejected":true}
@@ -168,7 +170,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 	return {"forfeit":forfeit,"day": day, "a": a, "b": b, "a_maps": wins_a, "b_maps": wins_b, "maps": maps, "winner": winner, "round_diff": round_diff, "final": is_final, "player_tag": player_tag if human_played else "", "duration_minutes":elapsed}
 
 # Both clocked and legacy series use exactly the same settlement path.
-static func _settle_map(c: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,player_tag: String,opponent_name: String,ours: Array,theirs: Array,result: Dictionary,rng: RandomNumberGenerator) -> bool:
+static func _settle_map(c: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,player_tag: String,opponent_name: String,ours: Array,theirs: Array,result: Dictionary,rng: RandomNumberGenerator,ended_at: int=-1) -> bool:
 	if not result.get("rounds") is Array or result["rounds"].is_empty() or not result.get("scoreboard") is Array or result["scoreboard"].size()!=10: return false
 	var replay_a := 0
 	var replay_b := 0
@@ -188,7 +190,7 @@ static func _settle_map(c: Dictionary,event: Dictionary,a: String,b: String,day:
 	if player_tag.is_empty()!=human_row.is_empty(): return false
 	if not human_row.is_empty() and (int(human_row.get("team",-1))!=0 or result["scoreboard"][0].get("id")!="you"): return false
 	# Do not credit team, career or award counters for an invalid archive.
-	if not ProStats.record(c,result,day,a,b,str(event["tier"]),str(event["name"]),ours,theirs): return false
+	if not ProStats.record(c,result,day,a,b,str(event["tier"]),str(event["name"]),ours,theirs,ended_at): return false
 	var map_name:=str(result["map"])
 	if not result.get("anticheat_evidence",{}).is_empty():
 		var moderation: Script=load("res://scripts/faceit_moderation.gd")
@@ -231,7 +233,10 @@ static func _clock_event(s: Dictionary,job: Dictionary) -> Dictionary:
 static func _compact_lineup(lineup: Array) -> Array:
 	var result: Array=[]
 	for p in lineup:
-		result.append({"id":str(p["id"]),"name":str(p.get("name",p["id"])),"development":{"age":int(p.get("development",{}).get("age",0))}})
+		var member:={"id":str(p["id"]),"name":str(p.get("name",p["id"])),"development":{"age":int(p.get("development",{}).get("age",0))}}
+		var points:=ProStats.lineup_elo(p)
+		if points>=100: member["elo"]=points
+		result.append(member)
 	return result
 
 static func _compact_result(result: Dictionary) -> Dictionary:
@@ -357,7 +362,7 @@ static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
 		var a:=str(job["a"])
 		var b:=str(job["b"])
 		var human: bool=bool(job["human_map"])
-		if not _settle_map(c,event,a,b,day,bool(job["final"]),a if human else "",str(Pro.team(b,c).get("name",b)),job["ours"],job["theirs"],result,rng):
+		if not _settle_map(c,event,a,b,day,bool(job["final"]),a if human else "",str(Pro.team(b,c).get("name",b)),job["ours"],job["theirs"],result,rng,int(job["end"])):
 			job["reason"]="MAP_SETTLEMENT_REJECTED"
 			event["recovery_blocked"]=true
 			_quarantine_series(s,job)

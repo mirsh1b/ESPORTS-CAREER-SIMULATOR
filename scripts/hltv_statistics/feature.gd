@@ -1,6 +1,7 @@
 extends RefCounted
 
 const K=preload("res://scripts/hltv_teams/kit.gd")
+const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Portal=preload("res://scripts/hltv_design.gd")
 const Art=preload("res://scripts/visual_assets.gd")
@@ -121,13 +122,16 @@ static func _group(u,t:Control,w:float,h:float,p:Dictionary)->void:
 		if (team and p.name in [m.a,m.b]) or (not team and p.name==m.event):records.append(m)
 	var latest:=Scene.latest_maps(records,5)
 	var frame:=_background(t,w,str(latest[0].map) if not latest.is_empty() else "MIRAGE")
-	_eyebrow(frame,"Команда" if team else "Турнир",w)
+	if team:_eyebrow(frame,"Команда",w)
+	else:
+		MapMeta.badge(frame,p,25,22)
+		K.txt(frame,"Турнир",100,18,w-131,39,16,MapMeta.tint(p),true)
 	var title:=Names.club_display_name(str(p.name)) if team else str(p.name)
 	var caption:=K.txt(frame,title,24,62,w-195,77,32 if title.length()<14 else 24,K.WHITE,true)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	caption.max_lines_visible=2
 	if team:K.pic(frame,Art.logo(str(p.name)),w-153,39,120,120)
-	else:K.icon(frame,"cup",w-141,47,104,K.GOLD)
+	else:K.icon(frame,"cup",w-141,47,104,MapMeta.tint(p))
 	K.txt(frame,Calendar.date_text(int(p.last_day))+"   ·   Последняя карта",26,145,w-52,37,17,K.INK)
 	var last:Array=["Победы","%.0f%%"%(100.0*float(p.wins)/maxf(1.0,float(p.maps))),K.GREEN if int(p.wins)*2>=int(p.maps) else K.RED] if team else ["Раунды",str(p.rounds)]
 	_metrics(t,w,[["Карты",str(p.maps)],["Игроки",str(p.players.size())],last])
@@ -157,7 +161,7 @@ static func _group(u,t:Control,w:float,h:float,p:Dictionary)->void:
 
 static func _result(u,t:Control,w:float,h:float,m:Dictionary)->void:
 	var frame:=_background(t,w,str(m.map))
-	_eyebrow(frame,Calendar.date_text(int(m.day))+"   /   "+str(m.tier)+"   /   "+str(m.map).capitalize(),w)
+	_eyebrow(frame,MapMeta.date_time(m)+"   /   "+str(m.map).capitalize(),w)
 	var mid:=w*0.5
 	for i in 2:
 		var tag:=str(m.a if i==0 else m.b)
@@ -169,8 +173,8 @@ static func _result(u,t:Control,w:float,h:float,m:Dictionary)->void:
 	K.txt(frame,"%d : %d"%[m.score_a,m.score_b],mid-85,69,170,70,37,K.WHITE,true,K.MID)
 	var event:=K.hit(t,"Открыть турнир: "+str(m.event),18,216,w-36,53,u.emit_action.bind("group",{"key":"event","name":m.event}))
 	event.accessibility_name=event.tooltip_text
-	K.icon(event,"cup",9,14,24,K.GOLD)
-	K.txt(event,str(m.event),46,0,w-118,53,22,K.WHITE,true)
+	MapMeta.badge(event,m,7,12)
+	K.txt(event,str(m.event),87,0,w-159,53,21,K.WHITE,true)
 	K.icon(event,"open",w-69,16,19,K.MUTED)
 	K.block(t,24,280,w-48,1,K.LINE)
 	K.txt(t,"Лидеры карты",26,300,224,43,21,K.WHITE,true)

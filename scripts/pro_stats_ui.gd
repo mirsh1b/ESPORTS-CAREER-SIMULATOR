@@ -29,6 +29,8 @@ const RED := SheetKit.RED
 const PAGE_SIZE := 12
 const HISTORY_SIZE := 20
 const MatchSheet = preload("res://scripts/hltv_statistics/match_sheet.gd")
+const CupMaps = preload("res://scripts/hltv_statistics/cup_maps.gd")
+const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const BROADCAST_HOME := SheetKit.SKY
 const BROADCAST_AWAY := SheetKit.GOLD
 const BROADCAST_INK := Color("#eef4fa")
@@ -417,8 +419,8 @@ static func _result_event_link(ui,parent: Control,body: VBoxContainer,opts: Dict
 	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	link.add_theme_stylebox_override("hover",ui._make_style(Color("#304253"),BLUE,3))
-	link.add_theme_color_override("font_color",MUTED)
-	link.add_theme_color_override("font_hover_color",BLUE)
+	link.add_theme_color_override("font_color",MapMeta.tint(m))
+	link.add_theme_color_override("font_hover_color",WHITE)
 	link.tooltip_text=event_name+" · Открыть историю турнира"
 	if expand: link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parent.add_child(link)
@@ -461,8 +463,8 @@ static func _result_card(ui,box: VBoxContainer,body: VBoxContainer,opts: Diction
 		meta_row.add_theme_constant_override("separation",10)
 		meta_row.custom_minimum_size.y=36
 		content.add_child(meta_row)
-		var map_label: Label=ui._label(str(m["map"]).capitalize(),13,BLUE,true)
-		map_label.custom_minimum_size.x=104
+		var map_label: Label=ui._label(str(m["map"]).capitalize()+"  ·  "+MapMeta.time_text(m),13,BLUE,true)
+		map_label.custom_minimum_size.x=154
 		map_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		meta_row.add_child(map_label)
 		_result_event_link(ui,meta_row,body,opts,m,true)
@@ -472,7 +474,7 @@ static func _result_card(ui,box: VBoxContainer,body: VBoxContainer,opts: Diction
 		meta.custom_minimum_size.x=210
 		meta.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 		meta.add_theme_constant_override("separation",4)
-		var map_label: Label=ui._label(str(m["map"]).capitalize(),15,WHITE,true)
+		var map_label: Label=ui._label(str(m["map"]).capitalize()+"  ·  "+MapMeta.time_text(m),15,WHITE,true)
 		map_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		meta.add_child(map_label)
 		_result_event_link(ui,meta,body,opts,m,true)
@@ -491,7 +493,7 @@ static func _highlight(ui,parent: Control,body: VBoxContainer,opts: Dictionary,m
 	banner.add_child(inset)
 	var copy:=VBoxContainer.new()
 	inset.add_child(copy)
-	copy.add_child(ui._label("%s   /   %s"%[m.event,m.map],17,Portal.ORANGE,true))
+	copy.add_child(ui._label("%s   /   %s"%[m.event,m.map],17,MapMeta.tint(m),true))
 	var score: Label=ui._label("%s   %d : %d   %s"%[ClubNames.club_display_name(m.a),m.score_a,m.score_b,ClubNames.club_display_name(m.b)],27,WHITE,true)
 	score.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	copy.add_child(score)
@@ -508,7 +510,16 @@ static func _highlight(ui,parent: Control,body: VBoxContainer,opts: Dictionary,m
 
 static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	var reversed := maps.duplicate()
-	reversed.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["day"]) > int(b["day"]) if int(a["day"]) != int(b["day"]) else int(a["id"]) > int(b["id"]))
+	reversed.sort_custom(MapMeta.latest_first)
+	if opts.get("group_key")=="event" and not reversed.is_empty():
+		var recent:=CupMaps.new()
+		recent.name="HLTVCupMaps"
+		body.add_child(recent)
+		# Keep the Back action and any archive warning above the results.
+		body.move_child(recent,body.get_node("HLTVBack").get_index()+1)
+		recent.setup(ui,reversed,int(opts.page),_sheet_action.bind(ui,body,opts))
+		opts.page=recent.page
+		return
 	var host: Control=body
 	var width := _result_width(ui,body)
 	var offset := int(opts["page"])*PAGE_SIZE
@@ -523,8 +534,8 @@ static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> voi
 	var last_day := -1
 	for i in range(offset,mini(reversed.size(),offset+PAGE_SIZE)):
 		var m: Dictionary = reversed[i]
-		if int(m["day"]) != last_day:
-			last_day = int(m["day"])
+		if MapMeta.end_day(m) != last_day:
+			last_day = MapMeta.end_day(m)
 			var date_host := _result_host(box)
 			var date_row := HBoxContainer.new()
 			date_row.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
@@ -850,6 +861,7 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 	if not events is Array:
 		return
 	var round_number := int(feed_data.get("round",m.get("rounds",0)))
+	if round_number<=0: return
 	var card := PanelContainer.new()
 	card.name="HLTVBroadcastKillfeed"
 	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL

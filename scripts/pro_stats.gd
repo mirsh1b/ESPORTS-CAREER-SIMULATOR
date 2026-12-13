@@ -34,7 +34,14 @@ static func state(c: Dictionary) -> Dictionary:
 	c["pro_stats"] = s
 	return s
 
-static func record(c: Dictionary,result: Dictionary,day: int,tag_a: String,tag_b: String,tier: String,event_name: String,ours: Array=[],theirs: Array=[]) -> bool:
+# Lineups use primary FACEIT ratings. Missing accounts never get a default badge.
+static func lineup_elo(person: Dictionary) -> int:
+	if bool(person.get("faceit_no_account",false)) or person.has("retired_day"): return -1
+	var value: Variant=person.get("elo")
+	if not (value is int or value is float) or not is_finite(float(value)) or float(value)!=floorf(float(value)): return -1
+	return int(value) if int(value)>=100 else -1
+
+static func record(c: Dictionary,result: Dictionary,day: int,tag_a: String,tag_b: String,tier: String,event_name: String,ours: Array=[],theirs: Array=[],ended_at: int=-1) -> bool:
 	if not IdentityEvidence.board_valid(result.get("scoreboard")): return false
 	var board: Array = result["scoreboard"]
 	if (not ours.is_empty() or not theirs.is_empty()) and not IdentityEvidence.lineup_valid(board,ours,theirs): return false
@@ -93,6 +100,16 @@ static func record(c: Dictionary,result: Dictionary,day: int,tag_a: String,tag_b
 	s["serial"] = int(s["serial"])+1
 	var map_record := {"id":int(s["serial"]),"day":day,"a":tag_a,"b":tag_b,"tier":tier,"event":event_name,"map":str(result.get("map","")),"score_a":a_score,"score_b":b_score,"rounds":rounds,"overtime_rules_version":int(result.get("overtime_rules_version",2)),"rating_model_version":int(result.get("rating_model_version",1)),"rows":rows,"person_evidence_version":1 if not ours.is_empty() and not theirs.is_empty() else 0}
 	map_record["killfeed"]={"round":feed_round,"events":killfeed}
+	# Keep the original day and compact row format for dossier/history compatibility.
+	# Capture only the settled map's clock and its own validated starting lineups.
+	if ended_at>=0: map_record["ended_at"]=ended_at
+	var ratings: Dictionary={}
+	for member in ours+theirs:
+		# The simulation supplies a nominal ELO even if the hero sold all accounts.
+		if member["id"]=="you" and c.get("faceit_accounts",{}).get("own",{}).is_empty(): continue
+		var points:=lineup_elo(member)
+		if points>=100: ratings[str(member["id"])]=points
+	if not ratings.is_empty(): map_record["faceit_elo"]=ratings
 	s["maps"].append(map_record)
 	if s["maps"].size() > MAX_MAPS:
 		var excess: int = s["maps"].size()-MAX_MAPS
@@ -199,6 +216,10 @@ static func groups(maps: Array,key: String) -> Array:
 			if not entries.has(key_name): entries[key_name]={"name":key_name,"maps":0,"wins":0,"last_day":0,"rounds":0,"players":{}}
 			var p: Dictionary=entries[key_name]
 			p["maps"] += 1
+			if key=="event":
+				# A reused event title can cover more than one tier. Do not invent one.
+				var tier:=str(m.get("tier",""))
+				p["tier"]=tier if p.get("tier",tier)==tier else ""
 			p["rounds"] += int(m["rounds"])
 			p["last_day"] = maxi(int(p["last_day"]),int(m["day"]))
 			if key == "team":

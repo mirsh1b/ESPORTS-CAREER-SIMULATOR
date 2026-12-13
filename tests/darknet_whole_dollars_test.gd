@@ -11,7 +11,9 @@ func _initialize()->void:
 		assert(int(settlement["fee"])*20<=price)
 		var current:=Terms.settlement({"start":650,"target":750,"escrow":price,"tariff_version":Terms.TARIFF_VERSION},100,true)
 		assert(current["fee"]==Terms.fee(price) and current["paid"]+current["fee"]==price)
-		assert(current["fee"]==mini(price,maxi(1,floori(float(price)*0.20))))
+		assert(current["fee"]==mini(price,maxi(1,floori(float(price)*0.08))))
+		var v4:=Terms.settlement({"start":650,"target":750,"escrow":price,"tariff_version":4},100,true)
+		assert(v4["fee"]==mini(price,maxi(1,floori(float(price)*0.20))))
 	var c: Dictionary={"day":1,"player_name":"QA","elo":650,"matches":0,"skill":35.0,"pro_career":{"balance":1000,"contract":{}},"faceit_players":[{"id":"npc_1300","name":"QA_NPC","elo":1000,"matches":0,"history":[],"skill":35.0}],"skin_market":{"npc":{"npc_1300":{"balance":1000,"reserve":0}}}}
 	Accounts.state(c)
 	var uid:=Trade.slot_uid(c,"npc_1300","npc_1300")

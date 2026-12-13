@@ -13,15 +13,19 @@ func _initialize()->void:
 	assert(Terms.valid_new_order(650,700) and Terms.valid_new_order(4000,5000))
 	assert(not Terms.valid_new_order(4951,5000) and not Terms.valid_new_order(650,1651))
 	assert(Terms.fee(10,3)==0 and Terms.fee(11,3)==1 and Terms.fee(40,3)==2)
-	assert(Terms.fee(10)==2 and Terms.fee(40)==8 and Terms.fee(1)==1)
-	assert(Terms.quote(650,750)==120 and Terms.quote(1200,1300)==160)
-	assert(Terms.quote(2400,2600)==1400 and Terms.quote(2750,2850)==1900)
-	var cross: Dictionary={"start":2400,"target":2600,"escrow":1400,"tariff_version":Terms.TARIFF_VERSION}
-	assert(Terms.settlement(cross,100,false)["gross"]==400)
+	assert(Terms.fee(10,4)==2 and Terms.fee(40,4)==8 and Terms.fee(1,4)==1)
+	assert(Terms.fee(10)==1 and Terms.fee(40)==3 and Terms.fee(1)==1)
+	assert(Terms.quote(650,750,4)==120 and Terms.quote(1200,1300,4)==160)
+	assert(Terms.quote(650,750)==8 and Terms.quote(1200,1300)==10)
+	assert(Terms.quote(2400,2600)==95 and Terms.quote(2750,2850)==100)
+	var cross: Dictionary={"start":2400,"target":2600,"escrow":95,"tariff_version":Terms.TARIFF_VERSION}
+	assert(Terms.settlement(cross,100,false)["gross"]==30)
 	assert(Terms.fee(11,Terms.PREVIOUS_TARIFF_VERSION)==0)
+	var old_v4: Dictionary={"start":650,"target":750,"escrow":15,"tariff_version":4}
+	assert(Terms.settlement(old_v4,100,true)["paid"]==12)
 	var current: Dictionary={"start":650,"target":750,"escrow":15,"tariff_version":Terms.TARIFF_VERSION}
-	assert(Terms.settlement(current,100,true)["paid"]==12)
-	assert(Terms.settlement(current,50,false)["fee"]==1)
+	assert(Terms.settlement(current,100,true)["paid"]==14)
+	assert(Terms.settlement(current,50,false)["gross"]==8 and Terms.settlement(current,50,false)["fee"]==1)
 	assert(Terms.quote(650,1650,Terms.LEGACY_TARIFF_VERSION)==41)
 	assert(Terms.quote(650,650)==0 and Terms.quote(399,650)==0)
 	var a:={"start":2000,"target":2100,"escrow":10,"deadline":21,"net_match_delta":0,"completed_maps":0}

@@ -2,17 +2,22 @@ extends RefCounted
 # Integer cents, no flat acceptance fee; both directions use the same bands.
 const BOUNDS := [1000,1500,2000,2500,3000,3500,5001]
 const RATES := [3,4,7,10,16,27,45]
-const TARIFF_VERSION := 4
+const TARIFF_VERSION := 5
 const WHOLE_DOLLAR_TARIFF_VERSION := 3
+const PROGRESSIVE_TARIFF_VERSION := 4
 const PREVIOUS_TARIFF_VERSION := 2
 const LEGACY_TARIFF_VERSION := 1
 const PRICE_PERCENT := 115
 const V3_RATES := [5,6,10,25,40,65,100]
-# In v4 even a 60% bid costs more than the maximum marginal resale value.
-# Keep old bands for funded v1-v3 orders. All numbers are cents per Elo.
+# v4 was the short-lived over-priced revision; keep its funded contracts intact.
 const ECONOMY_BOUNDS := [1000,1500,2000,2500,2750,3000,3500,4000,4500,5001]
-const CURRENT_RATES := [120,160,230,400,1000,1900,2500,4800,10500,15000]
-const CURRENT_FEE_PERCENT := 20
+const V4_RATES := [120,160,230,400,1000,1900,2500,4800,10500,15000]
+const V4_FEE_PERCENT := 20
+# v5: moderate progression. Values are cents per ELO point.
+# 100 ELO costs $8-$30 in ordinary ranges, $65-$150 around 2500-3500,
+# and a premium only in the genuinely elite 4000+ bands.
+const CURRENT_RATES := [8,10,16,30,65,100,150,250,400,800]
+const CURRENT_FEE_PERCENT := 8
 const MIN_ORDER_ELO := 50
 const MAX_ORDER_ELO := 1000
 const MAX_TARGET_ELO := 5000
@@ -24,6 +29,8 @@ static func fee(gross: int,version: int=TARIFF_VERSION) -> int:
 	if gross<=0: return 0
 	if version>=TARIFF_VERSION:
 		return mini(gross,maxi(1,floori(float(gross)*CURRENT_FEE_PERCENT/100.0)))
+	if version>=PROGRESSIVE_TARIFF_VERSION:
+		return mini(gross,maxi(1,floori(float(gross)*V4_FEE_PERCENT/100.0)))
 	if gross<=10: return 0
 	var ordinary:=floori(float(gross)*0.05)
 	return maxi(1,ordinary) if version>=WHOLE_DOLLAR_TARIFF_VERSION else ordinary
@@ -35,8 +42,8 @@ static func _quote_cents(start: int,target: int,version: int) -> int:
 	var low:=mini(start,target)
 	var high:=maxi(start,target)
 	var cents:=0
-	var bounds:=ECONOMY_BOUNDS if version>=TARIFF_VERSION else BOUNDS
-	var rates:=CURRENT_RATES if version>=TARIFF_VERSION else (V3_RATES if version>=WHOLE_DOLLAR_TARIFF_VERSION else RATES)
+	var bounds:=ECONOMY_BOUNDS if version>=PROGRESSIVE_TARIFF_VERSION else BOUNDS
+	var rates:=CURRENT_RATES if version>=TARIFF_VERSION else (V4_RATES if version>=PROGRESSIVE_TARIFF_VERSION else (V3_RATES if version>=WHOLE_DOLLAR_TARIFF_VERSION else RATES))
 	for i in range(bounds.size()):
 		var end:=mini(high,int(bounds[i]))
 		if end>low:
@@ -99,7 +106,7 @@ static func settlement(contract: Dictionary,progress: int,completed: bool,banned
 	if not banned and total>0:
 		if completed:
 			gross=escrow
-		elif version>=TARIFF_VERSION:
+		elif version>=PROGRESSIVE_TARIFF_VERSION:
 			var start:=int(contract["start"])
 			var target:=int(contract["target"])
 			var direction:=1 if target>start else -1

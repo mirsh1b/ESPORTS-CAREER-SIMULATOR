@@ -136,10 +136,10 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1) 
 				if reason!="REPEAT": reason="LEVEL"
 				break
 		# Real disposable cash determines how many points the NPC can buy.
-		# Keep half of free cash available for life/other purchases; wealthy
-		# NPCs can still fund expensive high-rating steps.
+		# Keep a meaningful reserve, but let NPCs participate in the market.
+		# Expensive high-rating steps still require genuinely wealthy customers.
 		var available:=int(Market.funds(c,id)["available"])
-		var spending_limit:=floori(float(available)*0.50)
+		var spending_limit:=floori(float(available)*0.65)
 		var cost := price(start,target)
 		while target-start>Terms.MIN_ORDER_ELO and cost>spending_limit:
 			target=maxi(start+Terms.MIN_ORDER_ELO,target-25)
@@ -780,7 +780,7 @@ static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_du
 	if not Ledger.unique_live_uid(c,str(a["uid"]),client,str(a["slot"])): return false
 	var ceiling:=int(offer["price"])
 	if agreed_price!=-1 and (not bool(offer.get("reserved",false)) or agreed_price<=0 or agreed_price>ceiling): return false
-	if agreed_price!=-1 and order_tariff_version(offer)>=Terms.TARIFF_VERSION and agreed_price<Policy.quote(order_base(offer),60): return false
+	if agreed_price!=-1 and order_tariff_version(offer)>=Terms.PROGRESSIVE_TARIFF_VERSION and agreed_price<Policy.quote(order_base(offer),60): return false
 	if not bool(offer.get("reserved",false)) and int(Market.funds(c,client)["available"])<ceiling: return false
 	var previous := Accounts.active_id(c)
 	var signed := Accounts.signed_in(c)
@@ -1706,7 +1706,7 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 		var available:=int(Market.funds(c,client_id)["available"])
 		var choice:=posmod(hash(str(proposal["id"])+"/budget"),100)
 		var percent:=80 if choice<20 else 130 if choice>=65 and available>=int(proposal["price"])*3 else 100
-		proposal["budget_percent"]=percent if Policy.quote(int(proposal["price"]),percent)<=floori(float(available)*0.50) else 100
+		proposal["budget_percent"]=percent if Policy.quote(int(proposal["price"]),percent)<=floori(float(available)*0.65) else 100
 		if post(c,proposal,day):
 			s["last_auto_post"]=day
 			break

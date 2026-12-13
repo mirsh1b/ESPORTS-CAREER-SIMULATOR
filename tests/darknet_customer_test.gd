@@ -25,7 +25,7 @@ func _initialize()->void:
 	new_order["escrow"]=4
 	new_order["base_price"]=4
 	assert(Service.order_base(new_order)==4)
-	assert(Service.order_base({"start":650,"target":750})==120)
+	assert(Service.order_base({"start":650,"target":750})==8)
 	var c:=fixture()
 	var uid:=Trade.slot_uid(c,"you","main")
 	c["faceit_social"]={"friends":["npc_1300"],"friendship_v2":true,"blocked":["npc_1399"]}
@@ -38,7 +38,7 @@ func _initialize()->void:
 	assert(not Service.customer_action(c,"post",uid,699,_persist))
 	assert(JSON.stringify(c)==initial)
 	assert(Service.customer_action(c,"post",uid,750,_persist))
-	assert(c["pro_career"]["balance"]==2380)
+	assert(c["pro_career"]["balance"]==2492)
 	assert(not Service.customer_action(c,"post",uid,750,_persist))
 	assert(not Trade.publish(c,"you",uid,500,1,true))
 	var offer:=Service.customer_order(c)
@@ -50,7 +50,7 @@ func _initialize()->void:
 			break
 	assert(not executor.is_empty())
 	assert(not Service.accept_npc(c,offer,executor,1,"missing_partner"))
-	assert(c["pro_career"]["balance"]==2380)
+	assert(c["pro_career"]["balance"]==2492)
 	assert(Service.assign_npc(c,offer,executor,1,"missing_partner"))
 	assert(Service.customer_order(c).get("helper","").is_empty())
 	assert(not Accounts.has_account(c))
@@ -154,10 +154,10 @@ func _initialize()->void:
 	var client:="npc_1300"
 	var npc_uid:=Trade.slot_uid(c,client,client)
 	assert(Service.post(c,{"id":"npc_test","client":client,"uid":npc_uid,"start":700,"target":800,"price":Service.price(700,800),"term":21,"kind":"BOOST"},1))
-	assert(c["skin_market"]["npc"][client]["balance"]==880)
+	assert(c["skin_market"]["npc"][client]["balance"]==992)
 	assert(Service.offers(c).size()==1)
 	assert(Service.action(c,"accept","npc_test",_persist))
-	assert(c["skin_market"]["npc"][client]["balance"]==880)
+	assert(c["skin_market"]["npc"][client]["balance"]==992)
 	assert(Service.state(c)["posted"].is_empty())
 	assert(Service.action(c,"cancel","",_persist))
 	assert(c["skin_market"]["npc"][client]["balance"]==1000)

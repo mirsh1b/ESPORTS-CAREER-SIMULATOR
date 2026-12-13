@@ -2688,7 +2688,7 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 		grid_head.add_child(grid_note)
 		var people:=GridContainer.new()
 		people.name="AimCupLobbyGrid"
-		var width:=ui.page_scroll.size.x
+		var width: float = float(ui.page_scroll.size.x)
 		people.columns=4 if width>=1450.0 else (3 if width>=1050.0 else (2 if width>=650.0 else 1))
 		people.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		people.add_theme_constant_override("h_separation",7)
@@ -2731,7 +2731,7 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	var roster_grid:=GridContainer.new()
 	roster_grid.name="AimCupEntrantsGrid"
 	roster_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var roster_width:=ui.page_scroll.size.x
+	var roster_width: float = float(ui.page_scroll.size.x)
 	roster_grid.columns=4 if roster_width>=1450.0 else (3 if roster_width>=1050.0 else (2 if roster_width>=650.0 else 1))
 	roster_grid.add_theme_constant_override("h_separation",8)
 	roster_grid.add_theme_constant_override("v_separation",8)

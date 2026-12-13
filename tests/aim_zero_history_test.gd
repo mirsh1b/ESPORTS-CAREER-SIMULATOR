@@ -44,7 +44,7 @@ static func verify(c: Dictionary) -> Dictionary:
 			matches[id] = int(matches.get(id,0))+1
 		var day_key := str(day)
 		daily[day_key] = int(daily.get(day_key,0))+1
-		assert(int(daily[day_key])<=Aim.npc_duel_limit(day))
+		assert(int(daily[day_key])<=Aim.archive_duel_limit(day))
 		var ra := int(ratings.get(a,0))
 		var rb := int(ratings.get(b,0))
 		assert(int(m["a_before"])==ra and int(m["b_before"])==rb)

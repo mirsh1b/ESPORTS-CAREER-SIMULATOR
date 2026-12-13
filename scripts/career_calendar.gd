@@ -278,7 +278,7 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches simulate at 18:00; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable()) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -296,8 +296,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	Aim.sync_cups(c)
 	# Accumulate work across small steps; resetting on every step can starve rendering.
 	var frame_started := Time.get_ticks_usec()
-	var aim_window_day := -1
-	var aim_windows: Array = []
+	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.
 	# Mutable team and personal schedules must still be read at every step.
 	var cup_boundaries := Aim.evening_boundaries()
@@ -334,19 +333,16 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if minute<int(cup_minute):
 				step=mini(step,int(cup_minute)-minute)
 				break
-		# Windows are deterministic functions of the date alone. Recompute at
-		# midnight, not at every three/fifteen-minute segment.
-		if aim_window_day!=int(c["day"]):
-			aim_window_day=int(c["day"])
-			aim_windows=Aim.npc_duel_windows(aim_window_day)
-		for aim_minute in aim_windows:
-			# Also recover a save resumed exactly on a scheduled window. The
-			# persisted window ledger makes this safe after a normal boundary tick.
-			if minute==int(aim_minute):
-				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,int(aim_minute),tree)
-				else: Aim.advance_npc_duels(c,int(c["day"]),excluded,int(aim_minute))
-			if minute<int(aim_minute):
-				step = mini(step,int(aim_minute)-minute)
+		# The shortest AIM invitation lives for five minutes. Visit every
+		# three-minute poll even on long skips, never after other activities
+		# have advanced past it. Rechecking an exact resume is idempotent.
+		if c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
+			var offset:=minute%Aim.RANKED_POLL_MINUTES
+			if first_step and offset==0:
+				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search)
+				else: Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search)
+			step=mini(step,Aim.RANKED_POLL_MINUTES-offset)
+		first_step=false
 		if clock_driven:
 			step=World.Life.next_personal_boundary(c,int(c["day"]),minute,minute+step)-minute
 		if live_progress.is_valid():
@@ -452,11 +448,6 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					mark_activity(c,"MATCH")
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))
 				record(c,"TEAM PRACTICE" if training else "TEAM SCRIM",start,"%d min"%duration if training else str(team_result.get("map",""))+" · "+str(team_result.get("score","")),forced_until)
-		# Simulate a bounded number of independent ranked NPC duels once per day.
-		for aim_minute in aim_windows:
-			if minute<int(aim_minute) and int(s["minute"])>=int(aim_minute):
-				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,int(aim_minute),tree)
-				else: Aim.advance_npc_duels(c,int(c["day"]),excluded,int(aim_minute))
 		if next_minute >= 1440:
 			var midnight_started := Time.get_ticks_usec()
 			# Recover a missed legacy fixture before advancing the date.
@@ -514,6 +505,12 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if profile.has("midnight_us"):
 				profile["midnight_us"] = int(profile["midnight_us"])+Time.get_ticks_usec()-midnight_started
 		Aim.sync_cups(c)
+		# Evaluate real remaining free time only after higher-priority
+		# commitments, including midnight rollover and saved cup events.
+		var arrived:=int(s["minute"])
+		if arrived%Aim.RANKED_POLL_MINUTES==0 and c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
+			if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search)
+			else: Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
 		if settled_progress.is_valid():
 			settled_progress.call((int(c["day"])-1)*1440+int(s["minute"]))
 		if tree != null and Time.get_ticks_usec()-frame_started >= 4000:

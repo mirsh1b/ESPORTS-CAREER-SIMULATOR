@@ -132,6 +132,7 @@ var aim_return_page := "OVERVIEW"
 var aim_notice := ""
 var aim_opponent := ""
 var aim_ranked_searching := false
+var aim_search_intent: Dictionary = {}
 var aim_cancel_requested := false
 var aim_busy_ids: Array = []
 var aim_live_session: Dictionary = {}
@@ -5663,7 +5664,7 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
 	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree())
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"))
+	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent)
 	# If pause/speed changed while the cooperative step was yielding, let the
 	# new controls paint before the synchronous social and UI settlement.
 	if smooth and _clock_input_recent():
@@ -8196,6 +8197,10 @@ func _aim_find() -> void:
 	aim_opponent=""
 	aim_ranked_searching=true
 	aim_cancel_requested=false
+	# Ephemeral only: an outstanding search participates at the same tick
+	# as the NPCs. Never serialize a request or a callback in the career.
+	aim_search_intent={"since":Aim._stamp(career),"seed":0,"active":func():
+		return aim_ranked_searching and not aim_cancel_requested and active_page=="AIM" and Calendar.reason(career,"AIM_DUEL").is_empty()}
 	activity_busy=true
 	var waited := 0
 	var found := false
@@ -8210,14 +8215,22 @@ func _aim_find() -> void:
 		else:
 			await get_tree().create_timer(0.7).timeout
 		if aim_cancel_requested or active_page!="AIM": break
-		var offer := Aim.find_ranked(career,randi())
+		aim_search_intent.seed=randi()
+		var offer := Aim.find_ranked(career,int(aim_search_intent.seed))
 		if not offer.is_empty():
 			aim_opponent=str(offer.id)
 			found=true
 			break
 		if waited==30: break
-		await _advance_clock(3,true)
-		waited+=3
+		await _advance_clock(Aim.RANKED_POLL_MINUTES,true,[],false,true,Callable(),func():
+			return aim_cancel_requested or active_page!="AIM" or not Aim.ranked_offer(career).is_empty())
+		offer=Aim.ranked_offer(career)
+		if not offer.is_empty():
+			aim_opponent=str(offer.id)
+			found=true
+			break
+		waited+=Aim.RANKED_POLL_MINUTES
+	aim_search_intent={}
 	activity_busy=false
 	aim_ranked_searching=false
 	aim_notice="" if found else ("Поиск отменён. Штрафа нет." if aim_cancel_requested else "Соперники сейчас недоступны.")

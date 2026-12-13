@@ -283,12 +283,16 @@ func _initialize() -> void:
 	var own_matches := int(Aim.state(c)["played"])
 	var own_elo := int(Aim.state(c)["elo"])
 	var before_energy := int(Calendar.state(c)["energy"])
+	c["day"]=17
+	Calendar.state(c)["minute"]=19*60+24
+	var ready:=Aim._ordinary_pool(c,Aim.state(c),17,19*60+24,[])
 	var completed := Aim.advance_npc_duels(c,17)
-	assert(completed>0 and completed<=20)
+	assert(completed>0 and completed==floori(float(ready.size())/2.0))
 	assert(Aim.advance_npc_duels(c,17)==0)
-	var later := int(Aim.npc_duel_windows(17)[2])
+	var later := 19*60+27
+	Calendar.state(c)["minute"]=later
 	var second_wave := Aim.advance_npc_duels(c,17,[],later)
-	assert(second_wave>=0 and int(Aim.state(c)["npc_duel_day_count"])<=20)
+	assert(second_wave>=0 and int(Aim.state(c)["npc_duel_day_count"])==completed+second_wave)
 	assert(Aim.advance_npc_duels(c,17,[],later)==0)
 	assert(int(Aim.state(c)["played"])==own_matches and int(Aim.state(c)["elo"])==own_elo)
 	assert(int(c["elo"])==elo and int(Calendar.state(c)["energy"])==before_energy)
@@ -296,11 +300,11 @@ func _initialize() -> void:
 	assert(latest["a"]!=latest["b"] and latest["a"]!="you" and latest["b"]!="you")
 	assert(Aim.state(c)["npc_stats"][latest["a"]]["played"]>=1)
 	assert(Aim.state(c)["npc_stats"][latest["b"]]["played"]>=1)
-	# Integration: the calendar triggers daily community activity exactly once.
+	# Integration: a crossed three-minute poll is dispatched exactly once.
 	c["day"] = 18
-	Calendar.state(c)["minute"] = Aim.npc_duel_hour(18)*60-1
+	Calendar.state(c)["minute"] = 19*60+23
 	Calendar.advance(c,1,true)
-	assert(int(Aim.state(c)["npc_last_day"])==18)
+	assert(int(Aim.state(c)["npc_last_day"])==18 and int(Aim.state(c)["npc_duel_stamp"])==17*1440+19*60+24)
 	var history_count: int = Aim.state(c)["npc_history"].size()
 	Calendar.advance(c,1,true)
 	assert(Aim.state(c)["npc_history"].size()==history_count)

@@ -74,23 +74,28 @@ const ROOKIE_WORKER_CASH_LIMIT := 1500
 const ROOKIE_WORKER_DAILY_INCOME_LIMIT := 80.0
 const CUP_OPEN_MINUTE := 480
 const CUP_CLOSE_OFFSET := 2 * 1440 + 1080
-const NPC_DUEL_HOUR := 19 # legacy fixture; daily activity now chooses its own hour
+const RANKED_POLL_MINUTES := 3
+const NPC_DUEL_MINUTES := 15
+# Activity.reserve_aim adds a 15 minute break after the session. A confirmed
+# cup must still be reachable after that break, not only after the last round.
+const NPC_DUEL_RESERVE := NPC_DUEL_MINUTES+15
 static var _cup_match_in_progress := false
 
-static func npc_duel_hour(day: int) -> int:
+# Compatibility only: the archived, pre-career generator has its own RNG
+# stream. No live dispatch reads this timetable or its sample size.
+static func _archive_duel_hour(day: int) -> int:
 	return 12+Activity.life_roll({"id":"aim-community"},day,"daily-duel-time",5)
 
-static func npc_duel_windows(day: int) -> Array:
-	# Bounded real match processing windows, not displayed online totals.
+static func _archive_duel_windows(day: int) -> Array:
 	var identity := {"id":"aim-community"}
-	var windows: Array = [(7+Activity.life_roll(identity,day,"morning-wave",4))*60,npc_duel_hour(day)*60,(18+Activity.life_roll(identity,day,"evening-wave",6))*60]
+	var windows: Array = [(7+Activity.life_roll(identity,day,"morning-wave",4))*60,_archive_duel_hour(day)*60,(18+Activity.life_roll(identity,day,"evening-wave",6))*60]
 	if Activity.weekend(day):
 		for hour in [10,11,17,21,23]:
 			if not hour*60 in windows: windows.append(hour*60)
 	windows.sort()
 	return windows
 
-static func npc_duel_limit(day: int) -> int:
+static func archive_duel_limit(day: int) -> int:
 	return 40 if Activity.weekend(day) else 20
 const DailyProfile = preload("res://scripts/mode_daily_stats.gd")
 const CupDates = preload("res://scripts/career_dates.gd")
@@ -871,25 +876,28 @@ static func _cash_arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) 
 # source hour/day, not to the hour in which the UI happens to poll.
 const RANKED_MAX_PATIENCE := 12
 
-static func _ranked_window_end(c: Dictionary,p: Dictionary,start: int,now: int) -> int:
-	if start<0: return -1
+static func _ranked_window(c: Dictionary,p: Dictionary,start: int,now: int,after: int) -> Vector2i:
+	if start<0 or after>=start+59: return Vector2i.ZERO
 	var day := floori(float(start)/1440.0)+1
 	var hour := floori(float(start%1440)/60.0)
 	var arrival := start+Activity.life_roll(p,day,"aim-minute/%d"%hour,60)
-	if now<arrival or now>=arrival+RANKED_MAX_PATIENCE: return -1
+	if arrival<=after or now<arrival or now>=arrival+RANKED_MAX_PATIENCE: return Vector2i.ZERO
 	var until := arrival+5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
-	if now>=until: return -1
+	if now>=until: return Vector2i.ZERO
 	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
-	return until if interest<activity_weight(c,p,false,day) else -1
+	return Vector2i(arrival,until) if interest<activity_weight(c,p,false,day) else Vector2i.ZERO
 
-static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
-	var now := (day-1)*1440+minute
+static func _arrival(c: Dictionary,p: Dictionary,now: int,after: int=-1) -> Vector2i:
 	var start := now-posmod(now,60)
 	# If two windows overlap, keep the first invitation's original deadline.
 	if now-start<RANKED_MAX_PATIENCE-1:
-		var carry := _ranked_window_end(c,p,start-60,now)
-		if carry>now: return carry
-	return _ranked_window_end(c,p,start,now)
+		var carry := _ranked_window(c,p,start-60,now,after)
+		if carry.y>now: return carry
+	return _ranked_window(c,p,start,now,after)
+
+static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
+	var window:=_arrival(c,p,(day-1)*1440+minute)
+	return window.y if window.y>0 else -1
 
 static func queue_snapshot(c: Dictionary) -> Dictionary:
 	var pools := {"RIFLE":[],"PISTOL":[],"AWP":[]}
@@ -913,19 +921,13 @@ static func _restricted_until(s: Dictionary,id: String) -> int:
 static func ranked_wait(c: Dictionary,id: String="you") -> int:
 	return maxi(0,_restricted_until(state(c),id)-_stamp(c))
 
+static func _last_dispatch(s: Dictionary) -> int:
+	return int(s.npc_duel_stamp) if Schema.compatible(s.get("npc_duel_stamp"),0) and s.get("npc_waiting") is Dictionary else -1
+
 static func ranked_pool(c: Dictionary) -> Array:
+	var s:=state(c)
 	var pool: Array=[]
-	var seen := {"you":true}
-	var s := state(c)
-	var now := _stamp(c)
-	var day := int(c.get("day",1))
-	var minute := now-(day-1)*1440
-	for p in eligible_players(c):
-		var id := str(p["id"])
-		if id.is_empty() or seen.has(id) or _restricted_until(s,id)>now: continue
-		if _arrival_end(c,p,day,minute)<0: continue
-		seen[id]=true
-		pool.append(p)
+	_scan_arrivals(c,s,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",480)),_last_dispatch(s),Rules.social(c)["blocked"],pool,{},false)
 	return pool
 
 # The owner of a match draws once, after finding two different opponents.
@@ -933,7 +935,7 @@ static func ranked_pool(c: Dictionary) -> Array:
 static func draw_ranked_mode(rng: RandomNumberGenerator) -> String:
 	return MODES[rng.randi_range(0,MODES.size()-1)]
 
-static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset: int=0) -> int:
+static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset: int=0,unavailable_to_human: Dictionary={}) -> int:
 	var index := -1
 	var distance := 999999
 	var id := str(anchor.get("id","you"))
@@ -941,7 +943,9 @@ static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset:
 	for j in range(pool.size()):
 		var i := posmod(offset+j,pool.size())
 		var peer: Dictionary=pool[i]
-		if str(peer.get("id","")) in ["",id]: continue
+		var peer_id:=str(peer.get("id",""))
+		if peer_id in ["",id]: continue
+		if (id=="you" and unavailable_to_human.has(peer_id)) or (peer_id=="you" and unavailable_to_human.has(id)): continue
 		var gap := absi(_rating_from_state(s,peer)-target)
 		if gap<distance:
 			index=i
@@ -981,7 +985,9 @@ static func find_ranked(c: Dictionary,seed_value: int) -> Dictionary:
 	if pool.is_empty(): return {}
 	var index := _ranked_partner(s,c,pool,posmod(seed_value,pool.size()))
 	if index<0: return {}
-	var p: Dictionary=pool[index]
+	return _issue_ranked(c,s,pool[index],seed_value)
+
+static func _issue_ranked(c: Dictionary,s: Dictionary,p: Dictionary,seed_value: int) -> Dictionary:
 	var now := _stamp(c)
 	var day := int(c.get("day",1))
 	var until := _arrival_end(c,p,day,now-(day-1)*1440)
@@ -1189,76 +1195,173 @@ static func _record_npc(c: Dictionary, p: Dictionary, won: bool, delta: int, due
 		stats["recent"] = recent
 	s["npc_stats"][id] = stats
 
-static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_minute: int = -1, archive: Dictionary = {}) -> int:
-	return int(_begin_npc_duels(c,day,excluded,at_minute,archive,false)["completed"])
+static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_minute: int = -1, archive: Dictionary = {}, search: Dictionary = {}) -> int:
+	var result: Dictionary={}
+	# With no tree there is no suspension point (including prehistory).
+	_begin_npc_duels(c,day,excluded,at_minute,archive,null,search,result)
+	return int(result.get("completed",0))
 
-static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: int,archive: Dictionary,cooperative: bool) -> Dictionary:
+# Both searches read the same rolling supply. A new arrival is checked once;
+# only genuinely waiting entrants may carry over into a later poll. Recheck
+# their original expiry, interest, suspension and physical calendar every time.
+# Busy people never join retroactively merely because they became free.
+static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null) -> void:
+	var now := (day-1)*1440+minute
+	var busy := Activity.faceit_busy_index(c)
+	for id in excluded: busy[Accounts.owner_id(str(id))]=true
+	busy["you"]=true
+	var waiting: Dictionary=s.npc_waiting if previous>=0 else {}
+	# Fast path for a regular poll: the clock and salt are common to the
+	# whole cohort. Only newly due IDs and carry-overs need full life checks.
+	var hour_start:=now-posmod(now,60)
+	var salt:="aim-minute/%d"%floori(float(minute)/60.0)
+	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
+	var frame:=Time.get_ticks_usec()
+	for p in c.get("faceit_players",[]):
+		if tree!=null and Time.get_ticks_usec()-frame>=4000:
+			await tree.process_frame
+			frame=Time.get_ticks_usec()
+		var id := str(p.get("id",""))
+		var carry:=waiting.has(id)
+		if not carry and previous>=hour_start:
+			if previous==now: continue
+			var due:=hour_start+Activity.life_roll(p,day,salt,60)
+			if due<=previous or due>now: continue
+		if id.is_empty() or busy.has(id) or p.has("retired_day") or Accounts.owner_id(id)!=id: continue
+		var window:=_arrival(c,p,now,-1 if carry else previous)
+		if window.y<=now or _restricted_until(s,id)>now or int(p.get("npc_activity",{}).get("until",0))>now: continue
+		if Moderation.banned(c,id,day) or not Activity.can_train_aim(c,p,day,minute,busy,reserve): continue
+		pool.append(p)
+		entered[id]=window.x
+		busy[id]=true
+
+static func _ordinary_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array) -> Array:
+	var pool: Array=[]
+	_scan_arrivals(c,s,day,minute,_last_dispatch(s),excluded,pool,{},true)
+	return pool
+
+static func _archive_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array,rng: RandomNumberGenerator) -> Array:
+	var players: Array=c.get("faceit_players",[])
+	var unavailable: Dictionary={}
+	for id in World.live_ids(c)+excluded: unavailable[str(id)]=true
+	var pool: Array=[]
+	var busy:=Activity.faceit_busy_index(c)
+	var target:=mini(archive_duel_limit(day)-int(s.get("npc_duel_day_count",0)),rng.randi_range(4,8))
+	for attempt in range(mini(players.size()*2,240)):
+		var p: Dictionary=players[rng.randi_range(0,players.size()-1)]
+		var id:=str(p["id"])
+		if Special.is_identity(id) or (p.has("debut_day") and int(p["debut_day"])>day): continue
+		if unavailable.has(id) or p.has("retired_day") or Moderation.banned(c,id,day) or not Activity.can_train_aim(c,p,day,minute,busy): continue
+		unavailable[id]=true
+		if rng.randf()>=activity_weight(c,p,false,day): continue
+		pool.append(p)
+		if pool.size()>=target*2: break
+	return pool
+
+static func _claim_dispatch(s: Dictionary,day: int,minute: int,historical: bool) -> bool:
+	var previous:=int(s["npc_last_day"])
+	if day<previous or minute<0 or minute>=1440: return false
+	if day>previous:
+		s["npc_duel_day_count"]=0
+		s["npc_last_day"]=day
+	if historical:
+		if day>previous or not s.get("npc_duel_windows") is Array: s["npc_duel_windows"]=[]
+		if minute in s["npc_duel_windows"] or int(s.get("npc_duel_day_count",0))>=archive_duel_limit(day): return false
+		s["npc_duel_windows"].append(minute)
+		return true
+	# Persist a single absolute cursor rather than accumulating poll records.
+	# Do not replay old batches on migration, or catch up on elapsed hours.
+	var at := (day-1)*1440+minute
+	if Schema.compatible(s.get("npc_duel_stamp"),0):
+		if at<=int(s["npc_duel_stamp"]): return false
+	elif day==previous:
+		var old: Variant=s.get("npc_duel_windows")
+		if not old is Array or minute in old:
+			s["npc_duel_stamp"]=at
+			s["npc_waiting"]={}
+			s.erase("npc_duel_windows")
+			return false
+	s["npc_duel_stamp"]=at
+	s.erase("npc_duel_windows")
+	return true
+
+static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: int,archive: Dictionary,tree: SceneTree,search: Dictionary,out: Dictionary) -> void:
 	var historical := not archive.is_empty()
 	var s := state(c)
-	var duel_minute := npc_duel_hour(day)*60 if at_minute<0 else at_minute
-	if (day<1 and not historical) or (day>=1 and historical) or day<int(s["npc_last_day"]):
-		return {"completed":0,"jobs":[]}
-	# Existing saves that finished their legacy daily batch must not replay it.
-	if day==int(s["npc_last_day"]) and not s.has("npc_duel_windows"):
-		return {"completed":0,"jobs":[]}
-	if day>int(s["npc_last_day"]):
-		s["npc_duel_windows"] = []
-		s["npc_duel_day_count"] = 0
-		s["npc_last_day"] = day
-	if not s.get("npc_duel_windows") is Array:
-		s["npc_duel_windows"] = []
-	if duel_minute in s["npc_duel_windows"] or int(s.get("npc_duel_day_count",0))>=npc_duel_limit(day):
-		return {"completed":0,"jobs":[]}
-	s["npc_duel_windows"].append(duel_minute)
-	var players: Array = c.get("faceit_players",[])
-	if players.size()<2:
-		return {"completed":0,"jobs":[]}
+	var duel_minute := int(c.get("calendar",{}).get("minute",480)) if at_minute<0 else at_minute
+	var previous:=_last_dispatch(s)
+	if (day<1)!=historical or not _claim_dispatch(s,day,duel_minute,historical):
+		return
 	var rng := RandomNumberGenerator.new()
 	rng.seed = day*9137+127+duel_minute*193+int(str(archive.get("seed","0")))
-	var unavailable := {}
-	for id in World.live_ids(c)+excluded:
-		unavailable[str(id)] = true
-	var pool: Array = []
-	var busy_index := Activity.faceit_busy_index(c)
-	var target := mini(npc_duel_limit(day)-int(s.get("npc_duel_day_count",0)),rng.randi_range(4,8))
-	# Retain the same global duel budget and bounded number of admission
-	# attempts. A minority of sampling attempts considers active AIM goals;
-	# everyone still passes the ordinary availability and willingness checks.
-	var motivated: Array=[]
-	if not historical:
-		for candidate in players:
-			if candidate is Dictionary and _ambition_weight(c,candidate,day)>1.0: motivated.append(candidate)
-	for attempt in range(mini(players.size()*2,240)):
-		var player: Dictionary
-		if not motivated.is_empty() and attempt%3==0:
-			player=motivated[rng.randi_range(0,motivated.size()-1)]
-		else:
-			player=players[rng.randi_range(0,players.size()-1)]
-		var id := str(player["id"])
-		if not historical and _restricted_until(s,id)>(day-1)*1440+duel_minute: continue
-		if historical and (Special.is_identity(id) or (player.has("debut_day") and int(player["debut_day"])>day)): continue
-		if unavailable.has(id) or player.has("retired_day") or Moderation.banned(c,id,day) or not Activity.can_train_aim(c,player,day,duel_minute,busy_index):
-			continue
-		unavailable[id] = true
-		if rng.randf()>=activity_weight(c,player,false,day):
-			continue
-		pool.append(player)
-		if pool.size()>=target*2:
-			break
+	var pool: Array=[]
+	var denied: Dictionary={}
+	var waiting: Dictionary={}
+	var seeking:=false
+	if historical:
+		pool=_archive_pool(c,s,day,duel_minute,excluded,rng)
+	else:
+		var entered: Dictionary={}
+		var ticket:=ranked_offer(c) if s.has("ranked_offer") else {}
+		if not ticket.is_empty():
+			excluded=excluded+[ticket.id]
+			waiting[ticket.id]=true
+		if tree!=null: await _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true,tree)
+		else: _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true)
+		var now:=(day-1)*1440+duel_minute
+		# A live search is ephemeral. Only the resulting offer is persistent.
+		# A personal block affects the human pair, never two other people's game.
+		if not search.is_empty() and ticket.is_empty():
+			var age:=now-int(search.since)
+			seeking=age>=0 and age<=30 and _restricted_until(s,"you")<=now and not Injuries.blocked(c,day) and bool(search.active.call())
+		if seeking:
+			entered["you"]=int(search.since)
+			pool.append({"id":"you"})
+			for id in Rules.social(c)["blocked"]: denied[Accounts.owner_id(str(id))]=true
+			# A live player session can take longer. If only a short gap is
+			# free, keep the NPC in the pool for a compatible NPC peer.
+			for p in pool:
+				if p.id!="you" and Activity.cup_overlaps(p,day,duel_minute,Activity.AIM_RESERVE): denied[p.id]=true
+		for p in pool:
+			if p.id!="you": waiting[p.id]=true
+		s["npc_waiting"]=waiting
+		# Oldest initiates. Ties rotate deterministically; nearest Elo wins.
+		var priority: Dictionary={}
+		for p in pool: priority[p.id]=Activity.life_roll(p,day,"ranked-order/%d"%duel_minute,2147483647)
+		pool.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			if entered[a.id]!=entered[b.id]: return entered[a.id]>entered[b.id]
+			return priority[a.id]>priority[b.id])
 	var completed := 0
 	# Only the calendar owner can suspend settlement. Historical generation
 	# and callers without that checkpoint keep the original synchronous route.
-	cooperative=cooperative and not historical and pool.size()>=4
+	var cooperative:=tree!=null and pool.size()>=4 and Scheduler.capacity()>=2
 	var jobs: Array[Dictionary]=[]
+	var frame:=Time.get_ticks_usec()
 	while pool.size()>=2:
+		if tree!=null and Time.get_ticks_usec()-frame>=4000:
+			await tree.process_frame
+			frame=Time.get_ticks_usec()
 		var a: Dictionary = pool.pop_back()
-		var best := _ranked_partner(s,a,pool)
+		if seeking and not bool(search.active.call()):
+			seeking=false
+			if a.id=="you": continue
+			for i in range(pool.size()):
+				if pool[i].id=="you":
+					pool.remove_at(i)
+					break
+		var best := _ranked_partner(s,a,pool,0,denied)
 		if best<0: continue
-		var a_rating := rating(c,a)
 		var b: Dictionary = pool.pop_at(best)
+		if a.id=="you" or b.id=="you":
+			seeking=false
+			_issue_ranked(c,s,b if a.id=="you" else a,int(search.seed))
+			continue
+		var a_rating:=_rating_from_state(s,a)
+		waiting.erase(a.id)
+		waiting.erase(b.id)
 		var mode := draw_ranked_mode(rng)
-		Activity.reserve_aim(a,day,duel_minute,15)
-		Activity.reserve_aim(b,day,duel_minute,15)
+		Activity.reserve_aim(a,day,duel_minute,NPC_DUEL_MINUTES)
+		Activity.reserve_aim(b,day,duel_minute,NPC_DUEL_MINUTES)
 		var duel_seed := rng.randi()
 		if cooperative:
 			# The pairing pool contains distinct physical NPCs. Session creation
@@ -1270,14 +1373,16 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 		_settle_npc_duel(c,s,a,b,a_rating,mode,duel_seed,result,day,duel_minute,historical,archive)
 		completed += 1
 	s["npc_duel_day_count"] = int(s.get("npc_duel_day_count",0))+completed
-	return {"completed":completed,"jobs":jobs}
+	out["completed"]=completed
+	out["jobs"]=jobs
 
-static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array,duel_minute: int,tree: SceneTree) -> int:
-	if tree==null or not c.has("_calendar_checkpoint_inflight") or OS.get_thread_caller_id()!=OS.get_main_thread_id() or Scheduler.capacity()<2:
-		return advance_npc_duels(c,day,excluded,duel_minute)
-	var prepared:=_begin_npc_duels(c,day,excluded,duel_minute,{},true)
-	var completed:=int(prepared["completed"])
-	var jobs: Array=prepared["jobs"]
+static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array,duel_minute: int,tree: SceneTree,search: Dictionary={}) -> int:
+	if tree==null or not c.has("_calendar_checkpoint_inflight") or OS.get_thread_caller_id()!=OS.get_main_thread_id():
+		return advance_npc_duels(c,day,excluded,duel_minute,{},search)
+	var prepared: Dictionary={}
+	await _begin_npc_duels(c,day,excluded,duel_minute,{},tree,search,prepared)
+	var completed:=int(prepared.get("completed",0))
+	var jobs: Array=prepared.get("jobs",[])
 	if jobs.is_empty(): return completed
 	var s:=state(c)
 	var parallel_completed:=0
@@ -1294,7 +1399,11 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 			lock.unlock()
 		await Scheduler.run_cooperative(execute,sessions.size(),Scheduler.capacity(),tree,Scheduler.WORLD,"Independent NPC AIM duels")
 		# Publish each duel exactly once, in the original pairing order.
+		var frame:=Time.get_ticks_usec()
 		for index in range(jobs.size()):
+			if Time.get_ticks_usec()-frame>=4000:
+				await tree.process_frame
+				frame=Time.get_ticks_usec()
 			var job: Dictionary=jobs[index]
 			var result: Dictionary=results[index] if results[index] is Dictionary else {}
 			if result.is_empty(): result=simulate(job["a"],job["b"],job["mode"],job["seed"])
@@ -1350,7 +1459,7 @@ static func begin_prehistory(c: Dictionary, seed_value: int) -> Dictionary:
 
 static func prehistory_day(c: Dictionary, day: int, archive: Dictionary) -> void:
 	if archive.is_empty(): return
-	for minute in npc_duel_windows(day):
+	for minute in _archive_duel_windows(day):
 		advance_npc_duels(c,day,[],int(minute),archive)
 
 static func finish_prehistory(c: Dictionary, archive: Dictionary) -> void:

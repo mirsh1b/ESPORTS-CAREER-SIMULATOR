@@ -99,6 +99,9 @@ static func build(ui) -> void:
 		_enter(ui,body,opts,"player",{"player":pending_player})
 	elif pending_match>0:
 		_enter(ui,body,opts,"match",{"match":pending_match})
+		if ui.has_meta("hltv_meeting_origin"):
+			opts.back[0]["meeting_return"]=ui.get_meta("hltv_meeting_origin")
+			ui.remove_meta("hltv_meeting_origin")
 	elif not str(from_club.get("club","")).is_empty():
 		# A fresh entry from the club page owns one return point. Keep it
 		# in the normal stack so local navigation and refresh cannot replay it.
@@ -239,6 +242,11 @@ static func _back(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var stack: Array = opts["back"]
 	if stack.is_empty():
 		_view(ui,body,opts,"players")
+		return
+	if stack.back().has("meeting_return"):
+		var origin:Dictionary=stack.back().meeting_return
+		ui.section_preferences.PRO_SCENE=origin.tier
+		ui._open_career_page("SCENE" if origin.page=="SCENE" else "CLUBS")
 		return
 	if stack.back().has("club_return"):
 		var source: Dictionary=stack.back().club_return

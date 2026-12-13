@@ -8,6 +8,7 @@ const Detail = preload("res://scripts/hltv_teams/detail.gd")
 const Community = preload("res://scripts/hltv_teams/community.gd")
 const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
+const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const News = preload("res://scripts/hltv_teams/news.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
@@ -33,7 +34,7 @@ var left: Panel
 var right: Control
 var foot: Control
 var rows: Array=[]
-var leaders: Array=[]
+var high_score:=0
 var row_widgets: Dictionary={}
 var pending: bool=false
 var debounce: Timer
@@ -46,11 +47,10 @@ func setup(model: Dictionary,selected_tier: String,is_ranking: bool,state: Dicti
 	view_state=state
 	tier=selected_tier
 	board=is_ranking
-	leaders=[]
-	for club in data.teams:
-		if club.get("rank")!=null: leaders.append(club)
-	leaders.sort_custom(func(a,b): return int(a.rank)<int(b.rank))
-	for club in leaders.slice(0,3): data.prepare.call(club,false)
+	high_score=0
+	if board:
+		for club in data.teams:
+			if club.has("points"): high_score=maxi(high_score,int(club.points))
 	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
 	if debounce==null:
 		debounce=Timer.new()
@@ -160,7 +160,7 @@ func _heading() -> void:
 		K.icon(back,"prev",19,17,22,K.SKY)
 		K.txt(back,"К командам",52,0,142,56,19,K.WHITE,true)
 		return
-	var title:="Мировой рейтинг" if board else "Команды"
+	var title:="Рейтинг клубов" if board else "Команды"
 	var start:=441 if board else 255
 	K.txt(self,title,pad,103,start-7,83,44,K.WHITE,true)
 	var x:=pad+start
@@ -183,7 +183,8 @@ func _heading() -> void:
 		x+=w+4
 	var edge:=pad+width
 	if board:
-		K.txt(self,"По официальным результатам клубов",edge-548,116,548,58,18,K.MUTED,false,K.END)
+		K.icon(self,"cup",edge-415,134,25,K.GOLD)
+		K.txt(self,"Очки  /  Трофеи  /  Сила состава",edge-380,116,380,58,19,K.MUTED,true,K.END)
 		return
 	if tier=="MIXES":
 		K.txt(self,"Любительские команды    /    %d"%data.source.size(),edge-580,116,580,58,19,K.MUTED,false,K.END)
@@ -294,7 +295,7 @@ func _table_header() -> void:
 	if _cards():
 		K.txt(left,"Составы клубов",30,86,360,48,17,K.MUTED,true)
 	else:
-		var labels:Array=["Место","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["Место","Клуб","Тир","Очки","OVR","Победы","Кубки"]
+		var labels:Array=["Место","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["Место","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
 		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
 		var selected_key:=str(SORT[_sort_index()][0])
 		for i in labels.size():
@@ -311,7 +312,7 @@ func _table_header() -> void:
 	K.block(left,0,LEFT_TOP-1,leftw,1,K.LINE)
 
 func _cols() -> Array:
-	if board: return [72,143,leftw-601,leftw-501,leftw-392,leftw-260,leftw-122]
+	if board: return [66,136,leftw-604,leftw-488,leftw-363,leftw-252,leftw-123]
 	return [72,143,leftw-557,leftw-355,leftw-146]
 
 func _value(a: Dictionary,k: String) -> int:
@@ -416,7 +417,8 @@ func _paint(tag: String) -> void:
 	b.add_theme_stylebox_override("hover",K.skin(Color("#1e4469") if active else K.HIGH,K.CLEAR,10))
 	widget.mark.visible=active
 	widget.chev.modulate=K.SKY if active else K.DIM
-	widget.rank.add_theme_color_override("font_color",K.SKY if active else K.MUTED)
+	var medal:Color=widget.get("medal",K.MUTED)
+	widget.rank.add_theme_color_override("font_color",medal if medal!=K.MUTED else (K.SKY if active else K.MUTED))
 
 func _choose(selected: Dictionary) -> void:
 	var old:=str(_state().get("selected",""))
@@ -425,8 +427,9 @@ func _choose(selected: Dictionary) -> void:
 	if row_widgets.has(old): _paint(old)
 	if row_widgets.has(tag): _paint(tag)
 	data.prepare.call(selected,true)
+	if not tag.is_empty(): selected.meetings=data.meetings.call(tag)
 	K.wipe(right)
-	Detail.draw(right,selected,rightw,height,leaders,_send,_nav.bind("CLUBS"),board,data.hint)
+	Detail.draw(right,selected,rightw,height,_send,board,data.hint)
 	if not row_widgets.is_empty() and tag!=old and data.motion: Motion.reveal(right,0.11,0.88)
 
 func _base_row(club: Dictionary,h: float) -> Button:
@@ -444,7 +447,11 @@ func _row(club: Dictionary,h: float) -> void:
 	var at:=func(i: int) -> float: return float(cols[i])-8
 	var score:=K.number(club,"rank")
 	var mark:=K.block(b,0,10,5,h-20,K.BLUE,K.CLEAR,3)
-	var pos:=K.txt(b,"#"+score if score!="—" else "—",at.call(0)-42,0,84,h,21,K.MUTED,true,K.MID)
+	var medal:=K.MUTED
+	if board and score in ["1","2","3"]:
+		medal=[K.GOLD,Color("#cfd8e9"),Color("#e79a68")][int(score)-1]
+		K.block(b,at.call(0)-30,(h-40)*0.5,60,40,Color(medal,0.12),Color(medal,0.32),8)
+	var pos:=K.txt(b,"#"+score if score!="—" else "—",at.call(0)-42,0,84,h,21,medal,true,K.MID)
 	K.pic(b,club.logo,at.call(1)-36,(h-45)*0.5,45,45)
 	var n:=K.txt(b,club.name,at.call(1)+26,0,at.call(2)-at.call(1)-85,h,22,K.GREEN if club.own else K.WHITE,true)
 	if club.own:
@@ -452,9 +459,21 @@ func _row(club: Dictionary,h: float) -> void:
 		K.block(b,14,h*0.5-4,8,8,K.GREEN,K.CLEAR,4)
 	if str(club.name).length()>16: n.add_theme_font_size_override("font_size",19)
 	if board:
-		for i in 5:
-			var val: String=[str(club.tier),K.number(club,"points"),K.number(club,"rating"),K.number(club,"wins")+" / "+K.number(club,"series") if club.get("wins")!=null else "—",K.number(club,"titles")][i]
-			K.txt(b,val,at.call(i+2)-55,0,110,h,19,K.WHITE if i==1 else K.INK,i==1,K.MID)
+		var tint:=MapMeta.tint(club)
+		var badge:=K.block(b,at.call(2)-27,(h-34)*0.5,54,34,Color(tint,0.10),K.CLEAR,7)
+		K.txt(badge,MapMeta.tier(club),0,0,54,34,17,tint,true,K.MID)
+		var mid:float=at.call(3)
+		K.txt(b,K.number(club,"points"),mid-58,0,116,h-11,23,K.WHITE,true,K.MID)
+		if high_score>0 and club.has("points"):
+			K.block(b,mid-49,h*0.5+14,98,5,K.LINE,K.CLEAR,2)
+			var progress:=clampf(float(club.points)/high_score,0,1)
+			if progress>0: K.block(b,mid-49,h*0.5+14,maxf(3.0,98*progress),5,K.SKY,K.CLEAR,2)
+		K.txt(b,K.number(club,"rating"),at.call(4)-43,0,86,h,19,K.INK,false,K.MID)
+		var played:=K.number(club,"wins")+" / "+K.number(club,"series") if club.has("wins") else "—"
+		K.txt(b,played,at.call(5)-69,0,138,h,19,K.INK,false,K.MID)
+		var trophies:=int(club.get("titles",0))
+		K.icon(b,"cup",at.call(6)-32,h*0.5-11,22,K.GOLD if trophies>0 else K.DIM)
+		K.txt(b,K.number(club,"titles"),at.call(6)-1,0,48,h,18,K.GOLD if trophies>0 else K.MUTED,true)
 	else:
 		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,22,K.WHITE,true,K.MID)
 		var mid:float=at.call(3)
@@ -465,7 +484,7 @@ func _row(club: Dictionary,h: float) -> void:
 		K.txt(b,str(avg) if avg>=0 else "—",at.call(4)-65,0,130,h,21,K.INK,false,K.MID)
 	var chevron:=K.icon(b,"chev",w-43,h*0.5-10,20,K.DIM)
 	K.block(b,20,h-1,w-39,1,Color("#203043"))
-	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chevron}
+	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chevron,"medal":medal}
 
 func _card(club: Dictionary) -> void:
 	var b:=_base_row(club,floorf((height-LEFT_TOP-FOOT-22)/3.0))

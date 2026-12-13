@@ -14,6 +14,7 @@ const Art = preload("res://scripts/visual_assets.gd")
 const TeamBackdrops = preload("res://scripts/team_backdrops.gd")
 const D = preload("res://scripts/cyber_design.gd")
 const UI = preload("res://scripts/interface_ui.gd")
+const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const Sheet = preload("res://scripts/hltv_statistics/profile_sheet.gd")
 const Life = preload("res://scripts/team_life.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
@@ -107,8 +108,8 @@ static func open_stats(ui,tag: String,player: String="",serial: int=0) -> void:
 static func _club_header(ui,parent: Control,selected: Dictionary,finance: Dictionary,signed: bool,recent: Array) -> void:
 	var tag:=str(selected.tag)
 	var metrics:=[
-		["Очки",str(selected.points),ICE],
-		["Трофеи",str(selected.titles),AMBER],
+		["Очки",str(int(selected.points)),ICE],
+		["Трофеи",str(int(selected.titles)),AMBER],
 		["Победы / серии","%d / %d"%[selected.wins,selected.series],INK],
 		["Призовые","$%d"%int(selected.prize),D.GREEN],
 	]
@@ -125,7 +126,11 @@ static func _club_overview(ui,parent: Control,tag: String,starters: Array,recent
 	var player:=func(id: String,_nickname: String): open_stats(ui,tag,id)
 	var result:=func(serial: int): open_stats(ui,tag,"",serial)
 	Sheet.roster(ui,sides[0],tag,starters,player,true)
-	Sheet.recent(sides[1],recent,result)
+	var form:=Meetings.new()
+	form.custom_minimum_size.y=380
+	form.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	sides[1].add_child(form)
+	form.setup(recent,result)
 
 static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: bool) -> void:
 	var wide:=D.width(ui)>=790.0
@@ -260,7 +265,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 	Sheet.button(toolbar,"Статистика клуба   ↗",open_stats.bind(ui,tag)).name="ClubHubStatsLink"
 	Sheet.button(toolbar,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"))
 	var brand_accent := TeamBackdrops.accent(tag)
-	var recent:=Sheet.club_form(HLTVScene.filtered(ui,0,"","","",tag),tag)
+	var recent:=Meetings.recent(HLTVScene.archive_cache(ui),c.get("tournaments",{}),tag)
 	_club_header(ui,parent,selected,finance,signed,recent)
 	# Only render the selected tab. Navigation expands across the available
 	# width on desktop and wraps on narrow layouts without hiding content.

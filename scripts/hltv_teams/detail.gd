@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const K = preload("res://scripts/hltv_teams/kit.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Role = preload("res://scripts/role_choice.gd")
@@ -12,7 +13,7 @@ const DATA := [
 	["AVG","avg_kills","Среднее число убийств за карту"],
 	["RTG","rating","Рейтинг на официальных картах"],
 ]
-const BANNER:=195.0
+const BANNER:=145.0
 
 static func metric(p: Dictionary,k: String) -> String:
 	if p.get(k)==null: return "—"
@@ -20,23 +21,29 @@ static func metric(p: Dictionary,k: String) -> String:
 	if k in ["adr","avg_kills"]: return "%.0f"%float(p[k])
 	return "%.2f"%float(p[k])
 
-static func draw(parent: Control,club: Dictionary,w: float,h: float,leaders: Array,send: Callable,all_ranks: Callable,board: bool,hint: Callable) -> void:
-	var main_h:=h-144
-	var panel:=K.block(parent,0,0,w,main_h,K.CARD,K.LINE,16)
+static func draw(parent: Control,club: Dictionary,w: float,h: float,send: Callable,board: bool,hint: Callable) -> void:
 	if club.is_empty():
-		K.icon(panel,"search",w*0.5-25,main_h*0.48-72,50,K.DIM)
-		K.txt(panel,"Измените запрос или выберите другой тир",35,main_h*0.48,w-70,65,21,K.MUTED,true,K.MID)
-	else:
-		_hero(panel,club,w,send)
-		_roster(panel,club,w,main_h,send,hint)
-	if not board: _leaders(parent,w,h-122,leaders,all_ranks,send)
-	else: _form(parent,w,h-122,club,send)
+		var empty:=K.block(parent,0,0,w,h,K.CARD,K.LINE,16)
+		K.icon(empty,"search",w*0.5-25,h*0.48-72,50,K.DIM)
+		K.txt(empty,"Измените запрос или выберите другой тир",35,h*0.48,w-70,65,21,K.MUTED,true,K.MID)
+		return
+	var count:=clampi(floori((h-613.0)/53),3,5)
+	var main_h:=h-(76+count*53)
+	var panel:=K.block(parent,0,0,w,main_h,K.CARD,K.LINE,16)
+	_hero(panel,club,w,send,board)
+	_roster(panel,club,w,main_h,send,hint)
+	var form:=Meetings.new()
+	parent.add_child(form)
+	K.place(form,0,main_h+14,w,h-main_h-14)
+	form.setup(club.get("meetings",[]),func(id:int):send.call("MEETING",{"id":id}),count)
 
-static func _hero(panel: Control,club: Dictionary,w: float,send: Callable) -> void:
+static func _hero(panel: Control,club: Dictionary,w: float,send: Callable,board: bool) -> void:
 	# Two static gradient layers over a bundled project map. No rendered UI image.
 	var frame:=K.block(panel,1,1,w-2,BANNER,K.CARD,K.CLEAR,15)
 	frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-	var photo:=K.pic(frame,Art.map_art("MIRAGE"),0,0,w,BANNER)
+	var fixtures:Array=club.get("meetings",[])
+	var map_name:=str(fixtures[0].map) if not fixtures.is_empty() else "MIRAGE"
+	var photo:=K.pic(frame,Art.map_art(map_name),0,0,w,BANNER)
 	photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	photo.modulate=Color("#b2d8fa")
 	var gradient:=GradientTexture2D.new()
@@ -55,40 +62,46 @@ static func _hero(panel: Control,club: Dictionary,w: float,send: Callable) -> vo
 	K.pic(frame,dark,0,0,w,BANNER).stretch_mode=TextureRect.STRETCH_SCALE
 	K.block(panel,1,BANNER-10,w-2,12,K.CARD)
 	K.block(panel,1,BANNER-11,w-2,1,Color("#324760"))
-	K.pic(frame,club.logo,30,30,130,130)
-	K.txt(frame,club.name,186,34,w-456,64,43 if str(club.name).length()<13 else 33,K.WHITE,true)
-	var bits:Array=[str(club.tier)]
-	if club.get("rank")!=null: bits.append("№%d в мире"%int(club.rank))
-	if club.get("points")!=null: bits.append(str(int(club.points))+" очк.")
-	K.txt(frame,"    /    ".join(bits),188,103,w-440,41,20,Color("#c1d9f3"))
-	var b:=K.btn(panel,"Открыть страницу клуба "+str(club.name),w-242,66,210,56,send.bind("CLUB",{"tag":club.tag,"label":club.name}),Color("#dceefc"),K.CLEAR,10,Color("#ffffff"))
+	K.pic(frame,club.logo,23,17,101,101)
+	var heading:=K.txt(frame,club.name,148,15,w-410,56,36 if str(club.name).length()<17 else 29,K.WHITE,true)
+	heading.tooltip_text=club.name
+	var idx:=148.0
+	for entry in [[str(club.tier),65,Meetings.Meta.tint(club)],["№%s в мире"%K.number(club,"rank") if club.has("rank") else "Без места",146,K.INK],[K.number(club,"points")+" очк.",129,K.GOLD]]:
+		var label:=str(entry[0])
+		var width:=float(entry[1])
+		var badge:=K.block(frame,idx,79,width,37,Color("#081523bc"),Color(entry[2],0.35),7)
+		K.txt(badge,label,0,0,width,37,17,entry[2],true,K.MID)
+		idx+=width+8
+	if board and w>=915 and club.has("prize"):
+		K.txt(frame,"$%d призовых"%int(club.prize),idx,79,w-252-idx,37,16,K.GREEN,true)
+	var b:=K.btn(panel,"Открыть страницу клуба "+str(club.name),w-237,42,207,54,send.bind("CLUB",{"tag":club.tag,"label":club.name}),Color("#dceeff"),K.CLEAR,10,Color("#ffffff"))
 	b.name="HLTVSceneClub_"+str(club.tag)
 	K.txt(b,"Открыть клуб",14,0,153,56,19,Color("#0e2843"),true,K.MID)
 	K.icon(b,"open",170,17,22,Color("#0e2843"))
 
 static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Callable,hint: Callable) -> void:
 	var top:=BANNER+4
-	var grid_y:=top+100
+	var grid_y:=top+82
 	var step:=floorf((h-grid_y-11)/5)
 	var members: Array=club.lineup
-	K.txt(panel,"Основной состав",32,top,396,59,25,K.WHITE,true)
-	K.txt(panel,"Показатели с последнего перехода",w-493,top,426,59,17,K.MUTED,false,K.END)
-	var info:=K.hit(panel,MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+9,43,43,send.bind("PRO_STATS",{}))
+	K.txt(panel,"Основной состав",28,top,396,48,23,K.WHITE,true)
+	K.txt(panel,"Показатели с последнего перехода",w-493,top,426,48,17,K.MUTED,false,K.END)
+	var info:=K.hit(panel,MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+1,43,43,send.bind("PRO_STATS",{}))
 	K.icon(info,"info",11,11,21,K.MUTED)
 	var elo_x:=w*0.369
 	var metrics: Array=[w*0.528,w*0.654,w*0.745,w*0.836,w*0.926]
 	if members.is_empty():
 		K.txt(panel,"Нет данных о составе",24,grid_y,w-48,116,22,K.MUTED,true,K.MID)
 		return
-	K.txt(panel,"Игрок и роль",33,top+55,218,43,16,K.MUTED,true)
-	K.txt(panel,"FACEIT ELO",elo_x-82,top+55,164,43,16,K.MUTED,true,K.MID)
+	K.txt(panel,"Игрок и роль",33,top+42,218,38,16,K.MUTED,true)
+	K.txt(panel,"FACEIT ELO",elo_x-82,top+42,164,38,16,K.MUTED,true,K.MID)
 	for j in DATA.size():
 		var col: float=metrics[j]
 		var width:=136 if j==0 else 82
-		var tip:=K.block(panel,col-width*0.5,top+55,width,43,K.CLEAR)
+		var tip:=K.block(panel,col-width*0.5,top+42,width,38,K.CLEAR)
 		tip.mouse_filter=Control.MOUSE_FILTER_PASS
 		tip.tooltip_text=str(DATA[j][2])
-		K.txt(tip,DATA[j][0],0,0,width,43,16,K.SKY if j==0 else K.MUTED,true,K.MID)
+		K.txt(tip,DATA[j][0],0,0,width,38,16,K.SKY if j==0 else K.MUTED,true,K.MID)
 	K.block(panel,24,grid_y-1,w-48,1,K.LINE)
 	for i in mini(5,members.size()):
 		var p:Dictionary=members[i]
@@ -109,8 +122,8 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 		var caption:=Role.title(role,true) if role in Role.ROLES else "Роль не указана"
 		var mid:=(step-6)*0.5
 		var text_width:=elo_x-face-146
-		K.txt(profile,nickname,face+28,mid-28,text_width,29,20,K.WHITE,true)
-		K.txt(profile,caption,face+28,mid+1,text_width,24,16,Role.ink(role),true)
+		K.txt(profile,nickname,face+28,mid-25,text_width,27,19,K.WHITE,true)
+		K.txt(profile,caption,face+28,mid+1,text_width,23,16,Role.ink(role),true)
 		var elo:=int(p.get("elo",-1))
 		var e:=K.hit(panel,"Уровень %d · %d ELO\nОткрыть FACEIT"%[int(p.get("level",0)),elo] if elo>=100 else "Нет рейтинга FACEIT",elo_x-76,y+4,152,step-8,send.bind("FACEIT",payload))
 		e.name="HLTVFaceitRank_"+str(p.id)
@@ -142,32 +155,3 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 				K.block(stats,x-38,(step-46)*0.5,76,38,Color(color,0.09),K.CLEAR,7)
 			K.txt(stats,val,x-41,0,82,step-8,20,color,key in ["club_matches","rating"],K.MID)
 		if i<4: K.block(panel,27,y+step-1,w-54,1,Color("#203043"))
-
-static func _leaders(parent: Control,w: float,y: float,leaders: Array,all_ranks: Callable,send: Callable) -> void:
-	var card:=K.block(parent,0,y,w,122,K.CARD,K.LINE,14)
-	K.icon(card,"crown",27,16,24,K.GOLD)
-	K.txt(card,"Мировой рейтинг",62,6,355,44,20,K.WHITE,true)
-	var more:=K.hit(card,"Весь рейтинг клубов",w-204,5,183,45,all_ranks)
-	K.txt(more,"Все клубы",0,0,140,45,17,K.SKY,true,K.END)
-	K.icon(more,"arrow",151,13,19,K.SKY)
-	var width:=(w-32)/3
-	for i in mini(3,leaders.size()):
-		var club:Dictionary=leaders[i]
-		var x:=16.0+width*i
-		var b:=K.hit(card,"Клуб "+str(club.name),x,54,width-1,55,send.bind("CLUB",{"tag":club.tag,"label":club.name}))
-		K.txt(b,"#"+K.number(club,"rank"),5,0,42,55,18,K.GOLD if i==0 else K.MUTED,true,K.MID)
-		K.pic(b,club.logo,57,9,38,38)
-		K.txt(b,club.name,106,0,width-209,55,20,K.INK,true)
-		K.txt(b,K.number(club,"points"),width-106,0,78,55,18,K.MUTED,false,K.END)
-		if i>0: K.block(card,x-5,64,1,33,K.LINE)
-
-static func _form(parent: Control,w: float,y: float,club: Dictionary,send: Callable) -> void:
-	var card:=K.block(parent,0,y,w,122,K.CARD,K.LINE,14)
-	K.txt(card,"Последние карты",27,6,w-54,45,20,K.WHITE,true)
-	var form:Array=club.get("form",[])
-	if form.is_empty(): K.txt(card,"Нет данных",27,52,w-54,51,18,K.MUTED)
-	for i in mini(5,form.size()):
-		var mark:="В" if form[i].won else "П"
-		var tile:=K.btn(card,form[i].tip,26+64*i,57,52,45,send.bind("RESULTS",{"id":form[i].id}),K.HIGH)
-		K.txt(tile,mark,0,0,52,45,18,K.GREEN if mark=="В" else K.RED,true,K.MID)
-

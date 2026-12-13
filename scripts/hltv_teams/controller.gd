@@ -3,6 +3,7 @@ extends RefCounted
 ## One isolated, read-only view over the same world, profile and stats sources.
 ## Never move directory data to the career or reuse the initial game rosters.
 const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
+const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const Page = preload("res://scripts/hltv_teams/directory.gd")
 const Scene = preload("res://scripts/hltv_scene_ui.gd")
@@ -85,11 +86,11 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 			var rank:Dictionary=index.get(tag,{})
 			# Source fields are only a short-lived view; never decorate a save.
 			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"rating":club.get("rating"),"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
-			for field in ["rank","points","wins","series","titles"]:
+			for field in ["rank","points","wins","series","titles","prize"]:
 				if rank.has(field): item[field]=rank[field]
 			if not ranking and tier==t: _lineup(ui,item)
 			teams.append(item)
-	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui,periods),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
+	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
 
 static func _person(id: String,ui) -> Dictionary:
 	var profile:=World.profile(ui.career,id)
@@ -142,16 +143,15 @@ static func _prepare(team: Dictionary,details: bool,ui,periods: RosterMatches) -
 	team.ready=true
 	_lineup(ui,team)
 	# Match counts and map statistics use the same uninterrupted club stint.
-	preload("res://scripts/hltv_statistics/stint_stats.gd").fill(periods,Scene.archive_cache(ui),team.tag,team.lineup)
+	var archive:=Scene.archive_cache(ui)
+	preload("res://scripts/hltv_statistics/stint_stats.gd").fill(periods,archive,team.tag,team.lineup)
 	for member in team.lineup:
 		member.photo=Portal.portrait(ui,member.id)
 		member.level=Level.level(member.elo) if member.elo>=100 else 0
 		member.badge=Level.texture(member.elo) if member.elo>=100 else null
-	if ui.active_page=="CLUBS":
-		team.form=[]
-		for m in Scene.latest_maps(Scene.filtered(ui,0,"","","",team.tag),5):
-			var won:bool=(m.a==team.tag)==(int(m.score_a)>int(m.score_b))
-			team.form.append({"id":int(m.id),"won":won,"tip":"%s  ·  %s  %d:%d  %s"%[m.map,m.a,m.score_a,m.score_b,m.b]})
+
+static func _meetings(tag: String,ui) -> Array:
+	return Meetings.recent(Scene.archive_cache(ui),ui.career.get("tournaments",{}),tag)
 
 static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
 	b.set_meta("profile_id",p.id)
@@ -178,5 +178,9 @@ static func _route(key: String,payload: Dictionary,ui) -> void:
 		"PROFILE": ui._open_context_profile(str(payload.id))
 		"METRICS": Scene.open_player(ui,str(payload.id))
 		"CUP": Scene._open_cup(ui,str(payload.tier))
+		"MEETING":
+			ui.set_meta("hltv_meeting_origin",{"page":ui.active_page,"tier":ui.section_preferences.get("PRO_SCENE","T3")})
+			Scene.open_results(ui,int(payload.id))
+			if ui.has_meta("hltv_meeting_origin"): ui.remove_meta("hltv_meeting_origin")
 		"RESULTS": Scene.open_results(ui,int(payload.get("id",0)))
 		"CLUBS","PRO_STATS","TOURNAMENTS","ROSTER","CAREER","MARKET": ui._open_career_page(key)

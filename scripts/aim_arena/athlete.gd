@@ -190,7 +190,7 @@ func _helmet() -> MeshInstance3D:
 func _arm() -> MeshInstance3D:
 	var m := Geo.new()
 	m.loft([[-0.09,0.052,0.052],[0,0.078,0.080],[0.098,0.075,0.073],[0.152,0.081,0.078],[0.181,0.073,0.070],[0.237,0.089,0.084],[0.30,0.078,0.075],[0.43,0.095,0.091],[0.55,0.094,0.095],[0.63,0.091,0.090],[0.68,0.099,0.097],[0.85,0.101,0.098],[0.98,0.103,0.099],[1.125,0.092,0.092],[1.235,0.063,0.060],[1.264,0.034,0.031]],shirt,12,0.91,0.77)
-	# Folded sleeve or elbow reinforcement, woven armband and stitched patch.
+	# Folded sleeve or elbow reinforcement, woven armband and plain shoulder panel.
 	if home:
 		m.loft([[-0.065,0.068,0.071],[0.043,0.088,0.087],[0.119,0.087,0.084],[0.164,0.082,0.081]],vest,12,0.86,0.44)
 	else:
@@ -201,8 +201,6 @@ func _arm() -> MeshInstance3D:
 	for s in [-1,1]:
 		var tint := Color("#313e48") if home else Color("#673e2f")
 		m.box(Vector3(0,0.821,0.098*s),Vector3(0.107,0.287,0.018),tint)
-		m.box(Vector3(0,0.857,0.109*s),Vector3(0.067,0.057,0.007),band)
-		m.box(Vector3(0,0.797,0.109*s),Vector3(0.067,0.046,0.007),Color("#99927c"))
 		m.box(Vector3(-0.002,0.608,0.093*s),Vector3(0.084,0.041,0.014),shirt.darkened(0.35))
 	return m.attach(self)
 

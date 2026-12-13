@@ -3844,7 +3844,7 @@ func _open_context_profile(id: String, requested_tab: String = "") -> void:
 func _link_contact_has_identity(id: String) -> bool:
 	if id.is_empty() or id.begins_with("npc_alt_"): return false
 	# A LINK author is a person, even after selling or buying a FACEIT account.
-	if not faceit_workspace and active_page=="SOCIAL" and social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ"]:
+	if not faceit_workspace and active_page=="SOCIAL" and social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE"]:
 		if id=="you": return true
 		return not load("res://scripts/link_private_inbox.gd").author(career,id,true).is_empty()
 	var p := FaceitWorld.profile(career,id)
@@ -3894,7 +3894,7 @@ func _open_link_identity(id: String,expected_uid: String="") -> void:
 	var person := FaceitWorld.profile(career,id)
 	if person.is_empty() or bool(person.get("is_alias",false)): return
 	# FACEIT-to-LINK navigation requires an authorized current connection.
-	var from_faceit_social := active_page=="SOCIAL" and social_tab not in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ"]
+	var from_faceit_social := active_page=="SOCIAL" and social_tab not in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE"]
 	if (faceit_workspace or from_faceit_social) and not from_alias and not load("res://scripts/link_sections.gd").faceit_connection(career,person): return
 	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting:
 		return
@@ -7854,7 +7854,7 @@ func _reset_faceit_account_view(logged_out: bool = false) -> void:
 	room_open = false
 	social_contact_id = ""
 	# LINK routes/drafts belong to the person; account reset only clears FACEIT.
-	if faceit_workspace or not social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ"]:
+	if faceit_workspace or not social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE"]:
 		social_tab = "FRIENDS"
 	social_drafts.clear()
 	social_filter = ""
@@ -7980,7 +7980,7 @@ func _set_social_tab(tab: String) -> void:
 	if tab in ["FRIENDS","INCOMING","OUTGOING","INVITES","MESSAGES","FILTERS","RIVALS","PARTNERS","LFG"] or (tab=="COMMUNITY" and faceit_workspace):
 		_open_faceit_social(tab)
 		return
-	if not tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ"]: return
+	if not tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE"]: return
 	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting: return
 	if faceit_workspace and is_instance_valid(browser_shell): browser_shell.remember_faceit_view()
 	faceit_workspace=false

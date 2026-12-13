@@ -1192,7 +1192,7 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	elif str(ui.get_meta("link_identity_origin",{}).get("id",""))==id:
 		var origin_page := str(ui.get_meta("link_identity_origin",{}).get("page","SOCIAL"))
 		var origin_tab:=str(ui.get_meta("link_identity_origin",{}).get("tab",""))
-		var title: String={"LINK_DM":"К переписке","GROUPS":"К группе","COMMUNITY":"В Classic","LINK_HQ":"В штаб"}.get(origin_tab,"Назад") if origin_page=="SOCIAL" else "Назад"
+		var title: String={"LINK_DM":"К переписке","LINK_PEOPLE":"К поиску","GROUPS":"К группе","COMMUNITY":"В Classic","LINK_HQ":"В штаб"}.get(origin_tab,"Назад") if origin_page=="SOCIAL" else "Назад"
 		back=button(ui,parent,title,func(): ui._back_from_link_identity(id),PURPLE)
 		back.name="LinkIdentityBack"
 	else:

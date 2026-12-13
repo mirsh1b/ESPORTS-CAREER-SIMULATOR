@@ -663,6 +663,7 @@ static func _link_navigation(ui, nav: VBoxContainer) -> void:
 	var groups:=LinkGroupsUI.G.invite_count(ui.career)+LinkGroupsUI.G.total_unread(ui.career)
 	var tab:=Callable(ui,"_set_social_tab")
 	_link_nav_item(ui,nav,"Сообщения"+("  ·  %d"%total if total else ""),"MESSAGES","LinkPrivateNav",tab.bind("LINK_DM"),ui.social_tab=="LINK_DM")
+	_link_nav_item(ui,nav,"Поиск людей","LFG","LinkPeopleNav",tab.bind("LINK_PEOPLE"),ui.social_tab=="LINK_PEOPLE")
 	_link_nav_item(ui,nav,"Группы"+("  ·  %d"%groups if groups else ""),"GROUPS","LinkGroupsNav",tab.bind("GROUPS"),ui.social_tab=="GROUPS")
 	_link_nav_item(ui,nav,"Мой профиль","LINK_PROFILE","LinkIdentityNav",tab.bind("LINK_PROFILE"),ui.social_tab=="LINK_PROFILE" and str(ui.get_meta("link_public_identity","you"))=="you")
 	_link_nav_item(ui,nav,"Справочник","GUIDE","LinkGuideNav",tab.bind("LINK_GUIDE"),ui.social_tab=="LINK_GUIDE")
@@ -689,7 +690,7 @@ const LinkGroupsUI = preload("res://scripts/link_group_ui.gd")
 static func _link_social(ui) -> void:
 	# Old browser history can contain the former combined workspace.
 	if ui.social_tab=="PARTNERS": ui.social_tab="LINK_HQ"
-	if not ui.social_tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ"]: ui.social_tab="LINK_DM"
+	if not ui.social_tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE"]: ui.social_tab="LINK_DM"
 	ui.shell_topbar.hide()
 	ui.shell_background.color = LinkDesk.BG
 	var root := HBoxContainer.new()
@@ -715,6 +716,10 @@ static func _link_social(ui) -> void:
 		content.add_child(notice)
 	match ui.social_tab:
 		"LINK_DM": load("res://scripts/link_private_ui.gd").build(ui,content)
+		"LINK_PEOPLE":
+			var directory = load("res://scripts/link_people.gd").new()
+			content.add_child(directory)
+			directory.setup(ui)
 		"LINK_PROFILE": LinkSections.identity(ui,content)
 		"LINK_GUIDE": LinkSections.communication_guide(ui,content)
 		"GROUPS": LinkGroupsUI.build(ui,content,{})

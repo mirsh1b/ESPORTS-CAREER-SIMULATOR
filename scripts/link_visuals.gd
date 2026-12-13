@@ -110,7 +110,7 @@ static func contact_label(value: String, size: int, color: Color) -> Label:
 	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return label
 
-static func contact_card(parent: Control, texture: Texture2D, title: String, preview: String, detail: String, status: Color, selected: bool, compact: bool=false) -> Button:
+static func contact_card(parent: Control, texture: Texture2D, title: String, preview: String, detail: String, status: Color, selected: bool, compact: bool=false, trailing: Control=null, detail_tint: Color=Color.TRANSPARENT) -> Button:
 	var button := Button.new()
 	button.custom_minimum_size=Vector2(0,74 if compact else 84)
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -140,9 +140,10 @@ static func contact_card(parent: Control, texture: Texture2D, title: String, pre
 	var blurb:=contact_label(preview,15 if compact else 13,Color("#aeb7ca"))
 	if compact: blurb.name="ContactPreview"
 	text.add_child(blurb)
-	var current:=contact_label(detail,14 if compact else 11,status)
+	var current:=contact_label(detail,14 if compact else 11,detail_tint if detail_tint.a>0.0 else status)
 	current.name="ContactStatus"
 	text.add_child(current)
+	if trailing!=null: row.add_child(trailing)
 	# Button children do not contribute to its intrinsic minimum size.
 	# Account for actual font metrics and margins, including UI scaling.
 	button.custom_minimum_size.y=maxf(button.custom_minimum_size.y,margin.get_combined_minimum_size().y)

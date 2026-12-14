@@ -8788,33 +8788,86 @@ func _preview_dm_profile(id: String) -> void:
 	add_child(dialog)
 	dialog.popup_centered(Vector2i(440,180))
 
-func _dm_refresh_coach() -> void:
-	if active_page!="CYBERSHOKE" or dm_tab!="COACH" or activity_busy or match_busy or planner_running: return
-	var coach := preload("res://scripts/dm_career.gd")
-	if bool(page_container.get_meta("dm_coach_rendered",false))!=coach.active(ContractData.state(career),DM.stamp(career)):
-		_show_page("CYBERSHOKE")
+func _dm_coach_idle() -> bool:
+	return active_page=="CYBERSHOKE" and dm_tab=="COACH" and not career.is_empty() and not activity_busy and not match_busy and not planner_running and not dm_waiting
 
-func _dm_coach_buy(plan: int = 1) -> void:
-	if activity_busy or match_busy or planner_running: return
+func _dm_refresh_coach() -> void:
+	if not _dm_coach_idle(): return
+	if page_container.get_meta("dm_coach_revision",[])==DMUI.coach_revision(career): return
+	if bool(page_container.get_meta("dm_coach_rendered",false)) and not Planner.has_coach(career):
+		dm_notice="Лицензия закончилась. Планы сохранены, авторежим остановлен."
+	var scroll := page_scroll.scroll_vertical if is_instance_valid(page_scroll) else 0
+	_show_page("CYBERSHOKE")
+	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",scroll)
+
+func _dm_coach_buy(plan: int = 1,shown_cost: int = -1,shown_tier: int = -1) -> void:
+	if not _dm_coach_idle(): return
 	var coach := preload("res://scripts/dm_career.gd")
-	if coach.buy(ContractData.state(career),DM.stamp(career),0,plan):
-		dm_notice = str(coach.PLAN_NAMES[plan])+(" · активирован")
-		if not SaveManager.stage_career(career): dm_notice = "Ошибка сохранения"
+	var wallet := ContractData.state(career)
+	var now := DM.stamp(career)
+	var cost: int=coach.quote(wallet,now,plan)
+	# Expiry between rendering and a click must not turn a discounted
+	# upgrade into a full-price purchase. No charge on a stale offer.
+	if shown_cost>=0 and (cost!=shown_cost or coach.tier(wallet,now)!=shown_tier):
+		dm_notice="Условия изменились. Проверь цену ещё раз. Деньги не списаны."
+	elif not SaveManager.stage_career(career):
+		# stage_career validates the live career without writing a snapshot.
+		dm_notice="Не удалось проверить сохранение. Деньги не списаны."
+	elif coach.buy(wallet,now,0,plan):
+		dm_notice="%s активирован · списано $%d"%[coach.PLAN_NAMES[plan],cost]
 	else:
-		dm_notice = "Недостаточно средств или тариф недоступен"
+		dm_notice="Недостаточно средств или тариф недоступен"
 	_show_page("CYBERSHOKE")
 
+func _dm_coach_drill() -> Dictionary:
+	if not _dm_coach_idle() or not Planner.has_coach(career): return {}
+	var drill := Planner.Coach.player_report(career,DM.state(career),DM.stamp(career),DM.WEAPONS)
+	if drill.is_empty() or drill["reason"]=="INSUFFICIENT": return {}
+	if drill["weapon"] not in DM.WEAPONS or drill["style"] not in DM.styles(str(drill["weapon"])): return {}
+	if int(drill["duration"])<=0 or int(drill["duration"]) not in DMProgress.DURATIONS: return {}
+	return drill
+
 func _dm_coach_prepare() -> void:
-	if activity_busy or match_busy or planner_running: return
-	var coach := preload("res://scripts/dm_career.gd")
-	if not coach.active(ContractData.state(career),DM.stamp(career)): return
-	var drill := coach.report(career,DM.state(career),"you",int(career.get("day",1)),coach.tier(ContractData.state(career),DM.stamp(career)))
-	if drill["reason"]=="INSUFFICIENT": return
+	var drill := _dm_coach_drill()
+	if drill.is_empty(): return
 	dm_weapon = str(drill["weapon"])
 	dm_style = str(drill["style"])
-	if not dm_style in DM.styles(dm_weapon): dm_style="BALANCED"
-	set_meta("dm_target_minutes",int(drill.get("duration",30)))
+	set_meta("dm_target_minutes",int(drill["duration"]))
 	_dm_tab("SERVERS")
+
+func _dm_coach_draft(displayed_day: int) -> void:
+	var drill := _dm_coach_drill()
+	if drill.is_empty() or int(career["day"])!=displayed_day or planner_drafts.has(str(displayed_day)): return
+	var draft := Planner.with_coach_dm(Planner.plan(career,displayed_day),drill,int(drill["duration"]))
+	_remember_planner_draft(displayed_day,draft)
+	_select_planner_day(displayed_day)
+
+# Called only from the explicit ELITE confirmation dialog. Check every
+# date before writing any; never discard an editor draft or launch the clock.
+func _dm_coach_week(first: int,shown: Array,weapon: String,style: String) -> void:
+	var drill := _dm_coach_drill()
+	if drill.is_empty() or Planner.coach_tier(career)!=3: return
+	var week: Array=drill["programme"]
+	if first!=int(career["day"]) or shown!=week or week.size()!=7 or weapon!=drill["weapon"] or style!=drill["style"]:
+		dm_notice="Рекомендации изменились. Проверь план ещё раз."
+		_show_page("CYBERSHOKE")
+		return
+	var updates: Array[Dictionary]=[]
+	for index in range(7):
+		var day := first+index
+		if planner_drafts.has(str(day)):
+			dm_notice="Сначала сохрани или сбрось черновик за "+Calendar.date_text(day)+"."
+			_show_page("CYBERSHOKE")
+			return
+		updates.append(Planner.with_coach_dm(Planner.plan(career,day),drill,int(week[index])))
+	if not SaveManager.stage_career(career):
+		dm_notice="Не удалось проверить сохранение. План не изменён."
+		_show_page("CYBERSHOKE")
+		return
+	_pause_clock(false)
+	for index in range(7):
+		Planner.set_plan(career,first+index,updates[index],false)
+	_select_planner_day(first)
 
 func _dm_select(index: int) -> void:
 	if activity_busy or match_busy or index<0 or index>=DM.MAPS.size():

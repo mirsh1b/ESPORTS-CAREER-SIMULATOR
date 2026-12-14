@@ -1,6 +1,7 @@
 extends RefCounted
 ## Editor of the persisted plan; the preview below never calls Planner.step.
 const Planner = preload("res://scripts/career_planner.gd")
+const DMUI = preload("res://scripts/cybershoke_ui.gd")
 const CoachGate = preload("res://scripts/calendar_coach_gate.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
@@ -188,7 +189,7 @@ static func _read_plan(picks: Array, matches: SpinBox, map_picker: OptionButton,
 		if picker.selected > 0:
 			training.append("AUTO" if picker.selected==Planner.FOCUSES.size()+1 else Planner.FOCUSES[picker.selected-1])
 	var maps: Array = ["AUTO"]+Attributes.MAPS
-	return Planner.clean_plan({"training":training,"matches":int(matches.value),"map":maps[clampi(map_picker.selected,0,maps.size()-1)],"dm_minutes":int(extra[0].value),"dm_weapon":Planner.DM.WEAPONS[extra[1].selected],"aim_duels":int(extra[2].value),"aim_mode":extra[3].get_meta("legacy_mode","RIFLE")})
+	return Planner.clean_plan({"training":training,"matches":int(matches.value),"map":maps[clampi(map_picker.selected,0,maps.size()-1)],"dm_minutes":int(extra[0].value),"dm_weapon":Planner.DM.WEAPONS[extra[1].selected],"dm_style":str(extra[4].get_selected_metadata()) if extra.size()>4 else "BALANCED","aim_duels":int(extra[2].value),"aim_mode":extra[3].get_meta("legacy_mode","RIFLE")})
 
 static func _apply(ui, day: int, picks: Array, matches: SpinBox, map_picker: OptionButton,extra: Array, weekly: bool) -> void:
 	if not ui.activity_busy and not ui.match_busy and not ui.planner_running:
@@ -322,6 +323,20 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 	var dm := _track(card,editor_width,1,"До %d минут"%Planner.MAX_DM_MINUTES)
 	var dm_count := _spin(_field(dm,"Минуты"),"PlannerDMMinutes",int(p.dm_minutes),Planner.MAX_DM_MINUTES,Planner.DM.STEP,busy)
 	var dm_item := _option(_field(dm,"Оружие"),Planner.DM.WEAPONS,p.dm_weapon,ui,busy,"PlannerDMWeapon")
+	# The coach's style must survive a minutes-only edit and feed DM.join.
+	# Changing guns can invalidate a style, so rebuild before saving a draft.
+	var dm_style := _option(_field(dm,"Стиль"),Planner.DM.styles(p.dm_weapon),p.dm_style,ui,busy,"PlannerDMStyle")
+	var update_styles := func(index: int):
+		var current := str(dm_style.get_selected_metadata()) if dm_style.get_selected_metadata()!=null else str(p.dm_style)
+		var choices := Planner.DM.styles(str(Planner.DM.WEAPONS[index]))
+		dm_style.clear()
+		for i in range(choices.size()):
+			dm_style.add_item(DMUI.style_name(ui,str(choices[i])))
+			dm_style.set_item_metadata(i,choices[i])
+		dm_style.select(maxi(0,choices.find(current)))
+		dm_style.tooltip_text=dm_style.text
+	update_styles.call(dm_item.selected)
+	dm_item.item_selected.connect(update_styles)
 	var aim := _track(card,editor_width,2,"Около %d мин за дуэль"%Calendar.AIM_MINUTES)
 	var aim_count := _spin(_field(aim,"Дуэли"),"PlannerAimDuels",int(p.aim_duels),Calendar.MAX_AIM,1,busy)
 	var mode := _option(_field(aim,"Режим"),["Случайный"],"Случайный",ui,true,"PlannerAimMode")
@@ -330,7 +345,7 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 	var faceit := _track(card,editor_width,3,"Около %d мин за матч"%Calendar.MATCH_RESERVE)
 	var count := _spin(_field(faceit,"Матчи"),"PlannerMatchCount",int(p.matches),Planner.MAX_PLANNED_MATCHES,1,busy)
 	var map_picker := _option(_field(faceit,"Карта"),["AUTO"]+Attributes.MAPS,p.map,ui,busy,"PlannerMap")
-	var extra := [dm_count,dm_item,aim_count,mode]
+	var extra := [dm_count,dm_item,aim_count,mode,dm_style]
 	C.line(card)
 	var actions := C.flow(card,10)
 	var save := C.action(actions,"PlannerSaveDate","Сохранить на %d %s"%[Calendar.Dates.date(day).day,MONTHS[int(Calendar.Dates.date(day).month)-1]],func(): _apply(ui,day,picks,count,map_picker,extra,false),busy,"primary","check","Сохранить только на выбранную дату")
@@ -354,7 +369,7 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 		_update_estimate(overview,plan)
 		update_source.call()
 		update_note.call()
-	for choice in picks+[map_picker,dm_item,mode]: choice.item_selected.connect(remember)
+	for choice in picks+[map_picker,dm_item,dm_style,mode]: choice.item_selected.connect(remember)
 	for spin in [count,dm_count,aim_count]: spin.value_changed.connect(remember)
 	var simulation := build_simulation(ui,right,side_width)
 	if ui.planner_running:

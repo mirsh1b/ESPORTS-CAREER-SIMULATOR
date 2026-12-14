@@ -289,27 +289,52 @@ static func sync_awards(c: Dictionary,s: Dictionary,day: int) -> void:
 		snapshot["notified"]=true
 	awards["last_day"]=day
 
-static func active(f: Dictionary,at: int) -> bool:
-	return int(f.get("dm_coach_until",0))>at
+const FACEIT_SAMPLE := 20
+const HEAVY_MINUTES := 300
+const MAX_WHOLE := 9007199254740991
+
+# JSON restores whole dollars and minute stamps as floats. Do not convert a
+# malformed string/negative/fraction into spendable funds or a paid licence.
+static func _whole(value: Variant) -> int:
+	if value is int: return int(value) if value>=0 and value<=MAX_WHOLE else -1
+	if not value is float or not is_finite(value) or value<0 or value>MAX_WHOLE or floorf(value)!=value: return -1
+	return int(value)
+
+static func expires_at(f: Dictionary) -> int:
+	if not f.has("dm_coach_until"): return 0
+	return maxi(0,_whole(f["dm_coach_until"]))
 
 # Old paid licences retain BASIC access until their original expiry.
 static func tier(f: Dictionary,at: int) -> int:
-	return clampi(int(f.get("dm_coach_tier",1)),1,3) if active(f,at) else 0
+	if at<0 or expires_at(f)<=at: return 0
+	var level := _whole(f.get("dm_coach_tier",1))
+	return level if level>=1 and level<=3 else 0
+
+static func active(f: Dictionary,at: int) -> bool:
+	return tier(f,at)>0
 
 static func price(plan: int) -> int:
 	return int(PLAN_PRICES[plan]) if plan>=1 and plan<=3 else -1
 
 static func quote(f: Dictionary,at: int,plan: int) -> int:
 	var current := tier(f,at)
-	if plan<1 or plan>3 or plan<=current: return -1
-	if current==0: return price(plan)
+	if at<0 or at>MAX_WHOLE-TERM or plan<1 or plan>3 or plan<=current: return -1
+	if current==0:
+		# Do not replace a corrupt but possibly paid term with a new charge.
+		var expiry := _whole(f.get("dm_coach_until",0))
+		return price(plan) if expiry>=0 and expiry<=at else -1
 	# Upgrade only for the remaining term. No reset of the paid calendar.
-	var remaining := clampi(int(f.get("dm_coach_until",0))-at,1,TERM)
+	var remaining := clampi(expires_at(f)-at,1,TERM)
 	return maxi(1,ceili(float(price(plan)-price(current))*float(remaining)/float(TERM)))
+
+static func can_pay(f: Dictionary,cost: int,reserve: int = 0) -> bool:
+	var balance := _whole(f.get("balance"))
+	var spent := _whole(f.get("dm_coach_spent",0))
+	return cost>0 and reserve>=0 and balance>=cost and balance-cost>=reserve and spent>=0 and spent<=MAX_WHOLE-cost
 
 static func buy(f: Dictionary,at: int,reserve: int = 0,plan: int = 1) -> bool:
 	var cost := quote(f,at,plan)
-	if f.is_empty() or cost<0 or int(f.get("balance",0))-maxi(0,reserve)<cost: return false
+	if not can_pay(f,cost,reserve): return false
 	var current := tier(f,at)
 	f["balance"]=int(f["balance"])-cost
 	if current==0: f["dm_coach_until"]=at+TERM
@@ -318,7 +343,8 @@ static func buy(f: Dictionary,at: int,reserve: int = 0,plan: int = 1) -> bool:
 	return true
 
 static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
-	if not entry.has("rating") or not entry.has("won"): return
+	var score: Variant=entry.get("rating")
+	if day<1 or not entry.has("won") or not (score is int or score is float) or not is_finite(float(score)): return
 	var raw_diary: Variant=p.get("dm_coach_matches",[])
 	var diary: Array=raw_diary if raw_diary is Array else []
 	var match_id := str(entry.get("profile_match_id",""))
@@ -333,25 +359,57 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 				seen[str(previous["id"])]=true
 		p["dm_coach_match_ids"]=seen
 	if not match_id.is_empty() and match_id!="0" and seen.has(match_id): return
-	var row := {"id":match_id,"day":day,"rating":float(entry["rating"]),"ow":int(entry.get("opening_win",0)),"ol":int(entry.get("opening_loss",0)),"opening_known":entry.has("opening_win") and entry.has("opening_loss")}
+	var ow := _whole(entry.get("opening_win"))
+	var ol := _whole(entry.get("opening_loss"))
+	var row := {"id":match_id,"day":day,"rating":float(score),"ow":maxi(0,ow),"ol":maxi(0,ol),"opening_known":ow>=0 and ol>=0}
 	var raw_recent: Variant=p.get("dm_coach_recent_matches",null)
 	var recent: Array=[]
 	if raw_recent is Array:
 		recent=raw_recent
 	else:
 		for previous in diary:
-			if previous is Dictionary and int(previous.get("day",0))>=day-29 and int(previous.get("day",0))<=day:
+			if not previous is Dictionary: continue
+			var played := _whole(previous.get("day"))
+			if played>=maxi(1,day-29) and played<=day:
 				recent.append(previous.duplicate(true))
 	diary.append(row)
 	if not match_id.is_empty() and match_id!="0": seen[match_id]=true
 	recent.append(row.duplicate(true))
 	for i in range(recent.size()-1,-1,-1):
-		if int(recent[i].get("day",0))<day-29 or int(recent[i].get("day",0))>day:
+		var recorded := _whole(recent[i].get("day")) if recent[i] is Dictionary else -1
+		if recorded<maxi(1,day-29) or recorded>day:
 			recent.remove_at(i)
 	p["dm_coach_matches"]=diary
 	p["dm_coach_recent_matches"]=recent
 
-static func report(p: Dictionary,s: Dictionary,id: String,day: int,plan: int = 1) -> Dictionary:
+# The shop, manual drill and calendar must all consume the same paid report.
+# Only this human-facing sample is capped; the diary and NPC windows stay intact.
+static func player_report(c: Dictionary,s: Dictionary,at: int,allowed: Array) -> Dictionary:
+	var wallet: Variant=c.get("pro_career")
+	if not wallet is Dictionary: return {}
+	var level := tier(wallet,at)
+	if level==0: return {}
+	return report(c,s,"you",int(c.get("day",1)),level,FACEIT_SAMPLE,allowed)
+
+static func _weakest(weapons: Dictionary,allowed: Array) -> String:
+	var name := ""
+	var weakest := 0.47
+	for w in weapons:
+		if not allowed.is_empty() and w not in allowed: continue
+		var a: Array=weapons[w]
+		if int(a[0])<30 or int(a[1])+int(a[2])<50: continue
+		var rate := float(int(a[1])+20)/float(int(a[1])+int(a[2])+40)
+		if rate<weakest:
+			weakest=rate
+			name=str(w)
+	return name
+
+static func _drill(out: Dictionary,w: String) -> void:
+	out["weapon"]=w
+	out["style"]="SPRAY" if w in ["AK-47","M4A1-S","M4A4"] else ("FLICK" if w=="AWP" else "TAP")
+	out["reason"]="WEAPON"
+
+static func report(p: Dictionary,s: Dictionary,id: String,day: int,plan: int = 1,limit: int = 0,allowed: Array = []) -> Dictionary:
 	var raw_rows: Variant
 	if id=="you":
 		raw_rows=p.get("dm_coach_recent_matches",p.get("dm_coach_matches",[]))
@@ -363,66 +421,51 @@ static func report(p: Dictionary,s: Dictionary,id: String,day: int,plan: int = 1
 	var rating := 0.0
 	var ow := 0
 	var ol := 0
-	for r in rows:
-		if int(r.get("day",0))<day-29 or int(r.get("day",0))>day: continue
+	# Settlement appends observations. Count only real, in-window results
+	# toward the sample; an unknown opening split is not a lost duel.
+	var opening_samples := 0
+	for index in range(rows.size()-1,-1,-1):
+		var r: Variant=rows[index]
+		if not r is Dictionary: continue
+		var played := _whole(r.get("day"))
+		if played<maxi(1,day-29) or played>day: continue
+		var score: Variant=r.get("rating")
+		if not (score is int or score is float) or not is_finite(float(score)): continue
 		n+=1
-		rating+=float(r.get("rating",0))
-		if bool(r.get("opening_known",false)):
-			ow+=int(r.get("ow",0))
-			ol+=int(r.get("ol",0))
-	var dm: Array=blank()
-	var weapons := {}
-	var book: Dictionary=s.get("profile_days",{}).get(id,{}).get("days",{})
-	for date in range(maxi(1,day-29),day+1):
-		var daily: Variant=book.get(str(date),book.get(date,{}))
-		if not daily is Dictionary: continue
-		for w in daily.get("weapons",{}):
-			var a: Array=daily["weapons"][w]
-			add(dm,[a[1],a[2],a[3]],int(a[0]))
-			var total: Array=weapons.get(w,blank())
-			add(total,[a[1],a[2],a[3]],int(a[0]))
-			weapons[w]=total
-	var out := {"matches":n,"rating":rating/maxf(1.0,float(n)),"ow":ow,"ol":ol,"dm":dm,"weapon":"AK-47","style":"BALANCED","duration":30,"reason":"INSUFFICIENT"}
+		rating+=float(score)
+		if bool(r.get("opening_known",false)) and _whole(r.get("ow"))>=0 and _whole(r.get("ol"))>=0:
+			ow+=int(r["ow"])
+			ol+=int(r["ol"])
+			opening_samples+=1
+		if limit>0 and n>=limit: break
+	var month_data := dm_window(s,id,day,30)
+	var dm: Array=month_data["total"]
+	var weapons: Dictionary=month_data["weapons"]
+	var out := {"matches":n,"rating":rating/maxf(1.0,float(n)),"ow":ow,"ol":ol,"opening_samples":opening_samples,"dm":dm,"weapon":"AK-47","style":"BALANCED","duration":30,"reason":"INSUFFICIENT"}
 	if n>=5 and ow+ol>=8 and float(ow)/float(ow+ol)<0.45:
 		out["reason"]="OPENING"
 		out["style"]="TAP"
 	elif int(dm[0])>=60:
-		var worst := 1.0
-		for w in weapons:
-			var a: Array=weapons[w]
-			if int(a[0])<30 or int(a[1])+int(a[2])<50: continue
-			var rate := float(a[1]+20)/float(a[1]+a[2]+40)
-			if rate<worst and rate<0.47:
-				worst=rate
-				out["weapon"]=w
-				out["style"]="SPRAY" if w in ["AK-47","M4A1-S","M4A4"] else ("FLICK" if w=="AWP" else "TAP")
-				out["reason"]="WEAPON"
-		if out["reason"]=="INSUFFICIENT":
-			out["reason"]="MAINTAIN"
+		var weak := _weakest(weapons,allowed)
+		if weak.is_empty(): out["reason"]="MAINTAIN"
+		else: _drill(out,weak)
 	elif n>=5:
 		out["reason"]="MAINTAIN"
 	if plan>=2:
 		var recent := dm_window(s,id,day,7)
-		var previous := dm_window(s,id,day-7,7)
 		out["weapons"]=weapons
 		out["recent"]=recent
-		out["previous"]=previous
-		# Recent weakness is actionable only with an adequate measured sample.
-		if out["reason"]=="MAINTAIN":
-			var weakest := 0.47
-			for w in recent["weapons"]:
-				var a: Array=recent["weapons"][w]
-				if int(a[0])<30 or int(a[1])+int(a[2])<50: continue
-				var rate := float(int(a[1])+20)/float(int(a[1])+int(a[2])+40)
-				if rate<weakest:
-					weakest=rate
-					out["weapon"]=w
-					out["style"]="SPRAY" if w in ["AK-47","M4A1-S","M4A4"] else ("FLICK" if w=="AWP" else "TAP")
-					out["reason"]="WEAPON"
+		out["previous"]=dm_window(s,id,day-7,7)
+		# Don't let an older month-long weakness mask a new measured one.
+		# Opening work keeps priority; the fresh focus still appears in PRO.
+		var fresh := _weakest(recent["weapons"],allowed)
+		out["recent_focus"]=fresh
+		if not fresh.is_empty() and (out["reason"]=="MAINTAIN" or (id=="you" and out["reason"]=="WEAPON")):
+			_drill(out,fresh)
 	if plan>=3:
 		# A rolling, optional programme. The player still pays time and energy.
 		var recent_total: Array=out["recent"]["total"]
-		var busy := int(recent_total[0])>=300
+		var busy := int(recent_total[0])>=HEAVY_MINUTES
 		var focused: bool = str(out["reason"]) in ["OPENING","WEAPON"]
 		out["duration"]=15 if busy else (45 if focused else 30)
 		out["programme"]=[int(out["duration"]),0,30,0,30,0,15]
@@ -434,15 +477,21 @@ static func dm_window(s: Dictionary,id: String,day: int,length: int) -> Dictiona
 	var total := blank()
 	var weapons := {}
 	var active_days := 0
-	var book: Dictionary=s.get("profile_days",{}).get(id,{}).get("days",{})
+	var profiles: Variant=s.get("profile_days",{})
+	var profile: Variant=profiles.get(id) if profiles is Dictionary else null
+	var book: Variant=profile.get("days") if profile is Dictionary else null
 	for date in range(maxi(1,day-length+1),day+1):
-		var daily: Variant=book.get(str(date),book.get(date,{}))
-		if not daily is Dictionary: continue
-		var entries: Dictionary=daily.get("weapons",{})
+		if not book is Dictionary: break
+		var daily: Variant=book.get(str(date),book.get(date))
+		if not daily is Dictionary or not daily.get("weapons") is Dictionary: continue
+		var entries: Dictionary=daily["weapons"]
 		var minutes := 0
 		for w in entries:
-			var a: Array=entries[w]
-			if int(a[0])<=0: continue
+			var a: Variant=entries[w]
+			if not a is Array or a.size()<4: continue
+			if _whole(a[0])<0 or _whole(a[1])<0 or _whole(a[2])<0 or _whole(a[3])<0 or int(a[3])>int(a[1]): continue
+			# Live receipts can carry real K/D before the minute is settled.
+			if int(a[0])==0 and int(a[1])==0 and int(a[2])==0: continue
 			minutes+=int(a[0])
 			add(total,[a[1],a[2],a[3]],int(a[0]))
 			var v: Array=weapons.get(w,blank())

@@ -34,10 +34,10 @@ static func has_coach(c: Dictionary) -> bool:
 
 static func coach_until(c: Dictionary) -> int:
 	var wallet: Variant=c.get("pro_career")
-	return maxi(0,int(wallet.get("dm_coach_until",0))) if wallet is Dictionary else 0
+	return Coach.expires_at(wallet) if wallet is Dictionary else 0
 
 static func coach_minutes(c: Dictionary) -> int:
-	return maxi(0,coach_until(c)-DM.stamp(c))
+	return maxi(0,coach_until(c)-DM.stamp(c)) if has_coach(c) else 0
 
 # Only idle time, queue polls and sleep are interruptible. Already committed
 # practice, duels and matches must finish and settle exactly once.
@@ -68,7 +68,7 @@ static func automatic_focus(c: Dictionary) -> String:
 	return best
 
 static func default_plan(weekday: int) -> Dictionary:
-	return {"training": [FOCUSES[weekday % 4]] if weekday < 5 else [], "matches": 1 if weekday < 5 else 0, "map": "AUTO","dm_minutes":0,"dm_weapon":"AK-47","aim_duels":0,"aim_mode":"RIFLE"}
+	return {"training": [FOCUSES[weekday % 4]] if weekday < 5 else [], "matches": 1 if weekday < 5 else 0, "map": "AUTO","dm_minutes":0,"dm_weapon":"AK-47","dm_style":"BALANCED","aim_duels":0,"aim_mode":"RIFLE"}
 
 # Serialization/UI guard only: at most one requested activity per minute in a day.
 # Actual play is governed by elapsed time, energy, fatigue and commitments.
@@ -84,15 +84,26 @@ static func clean_plan(value: Variant) -> Dictionary:
 	var count = p.get("matches",0)
 	var map_name := str(p.get("map","AUTO"))
 	var weapon := str(p.get("dm_weapon","AK-47"))
+	if weapon not in DM.WEAPONS: weapon="AK-47"
+	var style := str(p.get("dm_style","BALANCED"))
+	if style not in DM.styles(weapon): style="BALANCED"
 	var mode := str(p.get("aim_mode","RIFLE"))
-	return {"training":training,"matches":bounded_count(count,MAX_PLANNED_MATCHES),"map":map_name if map_name in Attributes.MAPS or map_name=="AUTO" else "AUTO","dm_minutes":bounded_count(p.get("dm_minutes",0),MAX_DM_MINUTES)/DM.STEP*DM.STEP,"dm_weapon":weapon if weapon in DM.WEAPONS else "AK-47","aim_duels":bounded_count(p.get("aim_duels",0),Calendar.MAX_AIM),"aim_mode":mode if mode in Aim.MODES else "RIFLE"}
+	return {"training":training,"matches":bounded_count(count,MAX_PLANNED_MATCHES),"map":map_name if map_name in Attributes.MAPS or map_name=="AUTO" else "AUTO","dm_minutes":bounded_count(p.get("dm_minutes",0),MAX_DM_MINUTES)/DM.STEP*DM.STEP,"dm_weapon":weapon,"dm_style":style,"aim_duels":bounded_count(p.get("aim_duels",0),Calendar.MAX_AIM),"aim_mode":mode if mode in Aim.MODES else "RIFLE"}
 
 static func bounded_count(value: Variant,maximum: int) -> int:
 	return int(clampf(float(value),0.0,float(maximum))) if (value is int or value is float) and is_finite(float(value)) else 0
 
 static func dm_today(c: Dictionary) -> int:
+	# A daily target must include completed sessions outside the 20-entry
+	# history. Use the same settled ledger as the DM progress page.
+	var s := DM.state(c)
+	var days: Variant=s.get("progress_days")
+	if days is Dictionary:
+		var daily: Variant=days.get(str(int(c["day"])),days.get(int(c["day"])))
+		if daily is Dictionary and daily.has("minutes"):
+			return maxi(0,int(daily["minutes"]))
 	var minutes := 0
-	for session in DM.state(c)["history"]:
+	for session in s["history"]:
 		if session is Dictionary and int(session.get("day",0))==int(c["day"]):
 			minutes += int(session.get("minutes",0))
 	return minutes
@@ -117,7 +128,7 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 		await _wait(c,advance,DM.STEP)
 		DM.cancel_queue(c)
 		return "WAIT"
-	if not DM.join(c,server,str(p["dm_weapon"]),"BALANCED"): return ""
+	if not DM.join(c,server,str(p["dm_weapon"]),str(p["dm_style"])): return ""
 	var played := 0
 	while played+DM.STEP<=minutes_left and DM.reason(c).is_empty():
 		if _stopping(c,stop_requested): break
@@ -187,6 +198,16 @@ static func set_plan(c: Dictionary, day: int, value: Dictionary, weekly: bool) -
 		s["dates"].erase(str(day))
 	elif day >= int(c.get("day",1)):
 		s["dates"][str(day)] = clean_plan(value)
+
+# Construct a date override without editing the weekly template, FACEIT,
+# AIM or training. Rest means no scheduled DM; never start an activity here.
+static func with_coach_dm(base: Dictionary,drill: Dictionary,minutes: int) -> Dictionary:
+	var updated := clean_plan(base)
+	updated["dm_minutes"]=minutes
+	if minutes>0:
+		updated["dm_weapon"]=drill["weapon"]
+		updated["dm_style"]=drill["style"]
+	return clean_plan(updated)
 
 static func clear_date(c: Dictionary, day: int) -> void:
 	if not has_coach(c): return
@@ -260,7 +281,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 		kind = "FACEIT"
 	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)) if minute < Calendar.CUP_TIME else 0
 	if kind!="TRAINING":
-		var dm_pending := dm_today(c)<int(p["dm_minutes"])
+		var dm_pending := dm_today(c)+DM.STEP<=int(p["dm_minutes"])
 		var aim_pending := int(s["aim"])<int(p["aim_duels"])
 		if dm_pending and int(s["energy"])>reserve*Calendar.MATCH_ENERGY:
 			var dm_result := await _dm_session(c,p,advance,reserve,stop_requested)

@@ -19,6 +19,7 @@ const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
 const RecordView = preload("res://scripts/dm_record_view.gd")
+const Compare = preload("res://scripts/dm_comparison.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -2361,16 +2362,50 @@ static func _program_card(ui,root: Control,s: Dictionary) -> void:
 		box.add_child(label("Повторная проверка: %d матчей, %d / %d дуэлей (%.0f%%)"%[int(p.get("review_matches",0)),int(p.get("review_w",0)),after,follow] if after>0 else "Сыграй следующие матчи FACEIT для сравнения.",14,GREEN,true))
 		box.add_child(label("Наблюдаемая разница: %+.1f п.п. Это не доказательство эффекта тренировки."%(follow-baseline) if completed else "Нужно ≥3 матчей и ≥12 первых дуэлей после программы.",12,MUTED,true))
 
+static func _comparison_number(stats: Dictionary,key: String) -> String:
+	var value: Variant = stats.get(key)
+	if value==null: return "—"
+	return "%.1f%%"%float(value) if key=="hs_pct" else "%.2f"%float(value)
+
+static func _comparison_period(stats: Dictionary) -> String:
+	var start := int(stats["first"])
+	var end := int(stats["last"])
+	var period := Calendar.date_text(start)
+	if end!=start: period+=" → "+Calendar.date_text(end)
+	return "%s   ·   %d мин."%[period,int(stats["minutes"])]
+
+static func _comparison_blank(index: Dictionary,query: String) -> String:
+	if int(index["mine"])==0:
+		return "В этом формате у тебя нет отрезков за последние 90 дней. Нужны полные 15 минут на сервере от 6 игроков."
+	if int(index["pairs"])==0:
+		return "Твоих отрезков: %d. Нужны хотя бы два с одинаковыми условиями."%int(index["mine"])
+	if not index["people"].is_empty() and not query.strip_edges().is_empty():
+		return "Среди игроков с подходящими отрезками этот ник не найден. Попробуй другую часть ника."
+	return "У тебя уже есть пара отрезков. У других доступных игроков пока нет двух совпадений."
+
 static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 	var box := studio_panel(root)
 	box.name="DMCompare"
-	Studio.title(box,"Сравнение с игроком","За 90 дней нужно по два отрезка по 15 минут в одном формате, на одной карте и в одинаковых условиях.")
+	Studio.title(box,"Сравнение с игроком","За последние 90 дней у каждого должно быть хотя бы два отрезка по 15 минут. Берём все подходящие отрезки для твоего последнего совпадения.")
+	var prefs: Dictionary = ui.get_meta("dm_compare_prefs",{})
+	var cache := {}
+	# Keep only public labels through a clock-driven rebuild of this same view.
+	# Opening a career or visiting the page normally always builds a fresh index.
+	if ui.get("live_page_refreshing")==true and ui.has_meta("dm_compare_continuation"):
+		var previous: Dictionary=ui.get_meta("dm_compare_continuation")
+		cache=previous.duplicate()
+	if ui.has_meta("dm_compare_continuation"): ui.remove_meta("dm_compare_continuation")
+	var viewer := Compare.viewer(ui.career)
+	if prefs.get("viewer",[])!=viewer: prefs={"viewer":viewer,"query":"","chosen":{}}
+	ui.set_meta("dm_compare_prefs",prefs)
 	var controls := row(box,5)
 	var pace := studio_picker(_record_picker(controls,["Арена","Классика"],"DMCompareFormat",int(ui.get_meta("dm_compare_pace",0))))
 	pace.tooltip_text=DM_PACE_HINT
 	var search := studio_field(LineEdit.new())
 	search.name = "DMCompareSearch"
-	search.placeholder_text = "Найти игрока по нику"
+	search.placeholder_text = "Ник соперника"
+	search.clear_button_enabled=true
+	search.text=str(prefs.get("query",""))
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls.add_child(search)
 	var picker := studio_picker(OptionButton.new())
@@ -2378,12 +2413,21 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	picker.clip_text = true
 	controls.add_child(picker)
+	var pages := studio_picker(OptionButton.new(),128)
+	pages.name="DMComparePage"
+	pages.clip_text=true
+	pages.tooltip_text="Показаны только игроки с сопоставимыми отрезками"
+	pages.hide()
+	controls.add_child(pages)
 	var output := server_strong("",17,GREEN,true)
 	output.name="DMCompareResult"
 	box.add_child(output)
-	var empty := Studio.empty(box,ui,"DMCompareEmpty","Для сравнения не хватает данных","Учитываются карта, оружие, число игроков и сила соперников. Архивные рекорды не используются.",false)
+	var empty := Studio.empty(box,ui,"DMCompareEmpty","Сравниваем только похожие условия","В одном формате должны совпасть карта, оружие, диапазоны числа игроков и силы соперников. Арена и Классика считаются отдельно.",false)
 	var display := stack(box,10)
-	var camps := row(display,10)
+	display.hide()
+	var camps := studio_layout(ui,display)
+	var spans: Array[Label]=[]
+	var facts: Array[Label]=[]
 	var names: Array[Label]=[]
 	var portraits: Array[TextureRect]=[]
 	var metrics := []
@@ -2396,75 +2440,150 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 		player.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		names.append(player)
 		banner.add_child(player)
+		spans.append(Studio.copy(half,"",14,STUDIO_MUTE,false,true))
+		facts.append(Studio.copy(half,"",15,WHITE,true,true))
 		var strips := row(half)
 		var fields := []
-		for stat in ["Отрезки","K/D","HS%","K/min"]: fields.append(Studio.metric(strips,stat,"—",tint))
+		for stat in ["Отрезки","K/D","HS%","Фраги/мин"]: fields.append(Studio.metric(strips,stat,"—",tint,23))
 		metrics.append(fields)
-	Studio.title(display,"Твоя динамика","Первая и вторая части этой же выборки, от ранних сессий к поздним.")
+	Studio.title(display,"Твоя динамика","Ранние и поздние отрезки в тех же условиях. Без смертей нет K/D, без фрагов нет HS%.")
+	var parts := Studio.copy(display,"",14,STUDIO_MUTE,false,true)
 	var change := row(display)
 	var deltas: Array[Label]=[]
-	for stat in ["K/D","HS%","K/min"]: deltas.append(Studio.metric(change,stat,"—",WHITE,22))
+	for stat in ["K/D","HS%","Фраги/мин"]: deltas.append(Studio.metric(change,stat,"—",WHITE,22))
+	var book_for_view := func() -> Dictionary:
+		if not is_same(ui.career.get("cybershoke"),s): return {}
+		if pace.selected!=0: return s
+		return s["arena_records"] if s.get("arena_records") is Dictionary else {}
 	var render := func(i: int):
-		if i<0 or i>=picker.item_count:
+		var options: Array = cache.get("page",[])
+		if i<0 or i>=options.size(): return
+		var option: Dictionary = options[i]
+		var id := str(option["id"])
+		var nickname := Compare.current_name(ui.career,option)
+		if nickname.is_empty() or nickname!=str(option["name"]):
+			display.hide()
+			empty.show()
+			output.text="Список игроков изменился. Обнови поиск."
+			cache.clear()
+			if ui.has_meta("dm_compare_continuation"): ui.remove_meta("dm_compare_continuation")
+			picker.clear()
+			picker.disabled=true
+			pages.hide()
 			return
-		var id := str(picker.get_item_metadata(i))
-		var r := DM.comparison(ui.career,id,pace.selected==0)
+		prefs["chosen"][pace.selected]=id
+		if cache.get("rendered","")==id and display.visible: return
+		var book: Dictionary = book_for_view.call()
+		var samples: Dictionary=book["comparison_samples"] if book.get("comparison_samples") is Dictionary else {}
+		var r := Compare.compare(samples,id,int(ui.career.get("day",1)),DM.WEAPONS,DM.WINDOW)
 		if r.is_empty():
 			display.hide()
 			empty.show()
-			output.text="Недостаточно сопоставимых отрезков: "+picker.get_item_text(i)
+			output.text="Недостаточно сопоставимых отрезков: "+nickname
 			return
+		cache["rendered"]=id
 		var a: Dictionary = r["own"]
 		var b: Dictionary = r["npc"]
 		var e: Dictionary = r["early"]
 		var l: Dictionary = r["late"]
-		var density := str(["6–9","10–14","15–20"][int(r["density"])])
+		var density := str(Compare.DENSITY[int(r["density"])])
 		display.show()
 		empty.hide()
 		output.text="%s   /   %s   /   %s игроков   /   Сила соперников %d–%d"%[r["map"],r["weapon"],density,int(r["opposition"])*15,mini(100,int(r["opposition"])*15+14)]
-		names[0].text=str(ui.career.get("player_name","Ты"))+" (ты)"
-		names[1].text=picker.get_item_text(i)
-		portraits[1].texture=Art.account_avatar(ui.career,id)
+		names[0].text=str(ui.career.get("player_name","Игрок"))+" (ты)"
+		names[1].text=nickname
+		portraits[1].texture=Art.portrait(id)
 		for side in range(2):
 			var source: Dictionary=a if side==0 else b
-			var values := [str(source["windows"]),"%.2f"%source["kd"],"%.1f%%"%source["hs_pct"],"%.2f"%source["kpm"]]
-			for j in range(values.size()): metrics[side][j].text=values[j]
+			names[side].tooltip_text=names[side].text
+			spans[side].text=_comparison_period(source)
+			facts[side].text="Фраги: %d    ·    Смерти: %d    ·    В голову: %d"%[source["k"],source["d"],source["hs"]]
+			metrics[side][0].text=str(source["windows"])
+			for j in range(3):
+				var key: String=["kd","hs_pct","kpm"][j]
+				metrics[side][j+1].text=_comparison_number(source,key)
+		parts.text=_comparison_period(e)+"     /     "+_comparison_period(l)
 		for j in range(3):
 			var stat: String=["kd","hs_pct","kpm"][j]
-			var fmt := "%.1f%%  →  %.1f%%" if j==1 else "%.2f  →  %.2f"
-			deltas[j].text=fmt%[e[stat],l[stat]]
-			deltas[j].add_theme_color_override("font_color",GREEN if l[stat]>e[stat] else (Studio.GOLD if l[stat]<e[stat] else WHITE))
-	var fill := func(query: String):
+			deltas[j].text=_comparison_number(e,stat)+"  →  "+_comparison_number(l,stat)
+			var ink := WHITE
+			if e[stat]!=null and l[stat]!=null:
+				ink=GREEN if l[stat]>e[stat] else (Studio.GOLD if l[stat]<e[stat] else WHITE)
+			_stable_ink(deltas[j],ink)
+	var fill := func(requested: int):
+		var book: Dictionary = book_for_view.call()
+		var signature := Compare.stamp(ui.career,book,pace.selected==0)
+		if prefs["viewer"]!=signature[0]:
+			prefs["viewer"]=signature[0]
+			prefs["chosen"]={}
+			search.text=""
+		if cache.get("stamp",[])!=signature:
+			cache.clear()
+			cache["stamp"]=signature
+			cache["index"]=Compare.directory(ui.career,book,DM.WEAPONS)
+		var index: Dictionary=cache["index"]
+		ui.set_meta("dm_compare_continuation",{"stamp":signature,"index":index})
+		prefs["query"]=search.text
+		var matching := Compare.filter_people(index["people"],search.text)
+		var count := matching.size()
+		var page_count := ceili(float(count)/Compare.PAGE)
+		var current := clampi(requested,0,maxi(0,page_count-1))
+		var choice := 0
+		if requested<0:
+			var preferred := str(prefs["chosen"].get(pace.selected,""))
+			if not preferred.is_empty():
+				for j in matching.size():
+					if matching[j]["id"]==preferred:
+						current=floori(float(j)/Compare.PAGE)
+						choice=j%Compare.PAGE
+						break
+		pages.clear()
+		pages.visible=page_count>1
+		if pages.visible:
+			for page in range(page_count):
+				pages.add_item("%d–%d / %d"%[page*Compare.PAGE+1,mini(count,(page+1)*Compare.PAGE),count])
+			pages.select(current)
 		picker.clear()
-		var needle := query.strip_edges().to_lower()
-		var samples: Dictionary = DM.record_book(s,pace.selected==0)["comparison_samples"]
-		for p in ui.career.get("faceit_players",[]):
-			if not p is Dictionary:
-				continue
-			var id := str(p.get("id",""))
-			var name := str(p.get("name",id))
-			if not needle.is_empty() and not name.to_lower().contains(needle) and not id.to_lower().contains(needle):
-				continue
-			if needle.is_empty() and not samples.has(id):
-				continue
-			picker.add_item(name)
-			picker.set_item_metadata(picker.item_count-1,id)
-			if picker.item_count>=30:
-				break
-		picker.disabled=picker.item_count==0
-		if picker.item_count>0:
-			picker.select(0)
-			render.call(0)
-		else:
+		picker.disabled=count==0
+		picker.tooltip_text="Подходящих игроков: %d"%count
+		if count==0:
 			display.hide()
 			empty.show()
-			output.text="Соперник не найден. Попробуй другой ник." if not needle.is_empty() else "Нет игроков с сохранёнными отрезками."
-	search.text_changed.connect(fill)
-	picker.item_selected.connect(render)
+			output.text=_comparison_blank(index,search.text)
+			cache["page"]=[]
+			return
+		var first := current*Compare.PAGE
+		var options := matching.slice(first,mini(count,first+Compare.PAGE))
+		cache["page"]=options
+		for option in options:
+			if Compare.current_name(ui.career,option)!=str(option["name"]):
+				picker.clear()
+				picker.disabled=true
+				display.hide()
+				empty.show()
+				output.text="Список игроков изменился. Обнови поиск."
+				cache.clear()
+				pages.hide()
+				ui.remove_meta("dm_compare_continuation")
+				return
+			picker.add_item(str(option["name"]))
+			picker.set_item_metadata(picker.item_count-1,option["id"])
+		picker.select(choice)
+		render.call(choice)
+	search.text_changed.connect(func(_value: String): fill.call(0))
+	pages.item_selected.connect(fill)
+	picker.item_selected.connect(func(selected: int):
+		var signature := Compare.stamp(ui.career,book_for_view.call(),pace.selected==0)
+		if signature!=cache.get("stamp",[]): fill.call(-1)
+		else: render.call(selected))
 	pace.item_selected.connect(func(selected: int):
 		ui.set_meta("dm_compare_pace",selected)
-		fill.call(search.text))
-	fill.call("")
+		fill.call(-1))
+	# Personal has five subviews. Do no cohort work in the other four.
+	box.visibility_changed.connect(func():
+		if box.is_visible_in_tree(): fill.call(-1)
+		else: cache.clear())
+	if box.is_visible_in_tree(): fill.call(-1)
 
 static func _legend_note(s: Dictionary,id: String) -> String:
 	var titles := PackedStringArray()

@@ -23,6 +23,7 @@ const Schema = preload("res://scripts/save_schema.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const NPC_DM_LIMIT := 90
 const Maps = preload("res://scripts/dm_view/maps/catalog.gd")
+const Comparison = preload("res://scripts/dm_comparison.gd")
 const MAPS := Maps.NAMES
 const DMRoute = preload("res://scripts/dm_view/cadence.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
@@ -2000,6 +2001,9 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 	while history.size()>limit:
 		history.pop_front()
 	samples[id] = history
+	# A rolling window can change even when its array and length stay the same.
+	var revision: Variant = s.get("comparison_revision",0)
+	s["comparison_revision"] = (int(revision) if revision is int or revision is float else 0)+1
 	# Bounded population history, with old retired identities pruned by age.
 	if samples.size()>1700:
 		var oldest := ""
@@ -2012,41 +2016,12 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 		if not oldest.is_empty():
 			samples.erase(oldest)
 
-static func _condition_key(r: Array) -> String:
-	return "%d|%s|%d|%d"%[int(r[1]),str(r[2]),int(r[3]),int(r[4])]
-
 static func _window_totals(rows: Array) -> Dictionary:
-	var k := 0
-	var d := 0
-	var hs := 0
-	for r in rows:
-		k += int(r[5])
-		d += int(r[6])
-		hs += int(r[7])
-	return {"windows":rows.size(),"k":k,"d":d,"hs":hs,"kd":float(k)/maxf(1.0,float(d)),"kpm":float(k)/maxf(1.0,float(rows.size()*WINDOW)),"hs_pct":100.0*float(hs)/maxf(1.0,float(k))}
+	return Comparison.totals(rows,WINDOW)
 
 static func comparison(c: Dictionary,id: String,arena: bool = false) -> Dictionary:
 	var samples: Dictionary = record_book(state(c),arena)["comparison_samples"]
-	var own: Array = samples.get("you",[])
-	var other: Array = samples.get(id,[])
-	var day := int(c.get("day",1))
-	for i in range(own.size()-1,-1,-1):
-		var focus_row: Array = own[i]
-		if focus_row.size()!=8 or int(focus_row[0])<day-89 or int(focus_row[1])<0 or int(focus_row[1])>=Maps.ARCHIVE.size():
-			continue
-		var key := _condition_key(focus_row)
-		var a := []
-		var b := []
-		for r in own:
-			if r is Array and r.size()==8 and int(r[0])>=day-89 and _condition_key(r)==key:
-				a.append(r)
-		for r in other:
-			if r is Array and r.size()==8 and int(r[0])>=day-89 and _condition_key(r)==key:
-				b.append(r)
-		if a.size()>=2 and b.size()>=2:
-			var mid := floori(float(a.size())/2.0)
-			return {"map":Maps.ARCHIVE[int(focus_row[1])],"weapon":focus_row[2],"density":int(focus_row[3]),"opposition":int(focus_row[4]),"own":_window_totals(a),"npc":_window_totals(b),"early":_window_totals(a.slice(0,mid)),"late":_window_totals(a.slice(mid))}
-	return {}
+	return Comparison.compare(samples,id,int(c.get("day",1)),WEAPONS,WINDOW)
 
 # Coaching is opt-in and based only on analyzed FACEIT round ledgers.
 # One program: three short first-shot drills, then reviewed real matches.

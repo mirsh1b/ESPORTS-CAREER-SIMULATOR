@@ -7,16 +7,45 @@ const Marks = preload("res://scripts/club_marks.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const Level = preload("res://scripts/faceit_level_badge.gd")
-const MEDALS := [
-	preload("res://assets/aim/monthly_medal_gold.svg"),
-	preload("res://assets/aim/monthly_medal_silver.svg"),
-	preload("res://assets/aim/monthly_medal_bronze.svg")
+const MEDAL_PATHS := [
+	"res://assets/aim/monthly_medal_gold.svg",
+	"res://assets/aim/monthly_medal_silver.svg",
+	"res://assets/aim/monthly_medal_bronze.svg"
 ]
 const INKS := [Color("#ffce78"),Color("#cddff4"),Color("#efa57e")]
 const NAMES := ["Золото","Серебро","Бронза"]
 static var _marks := {}
 var _rosters := {}
 var _people := {}
+
+# Decoration must never be a compile-time dependency of the leaderboard.
+# Defer texture creation until the podium or a ranked row is actually drawn.
+static var _medals: Array[Texture2D] = []
+static var MEDALS: Array[Texture2D]:
+	get:
+		if _medals.is_empty():
+			for i in range(MEDAL_PATHS.size()):
+				_medals.append(_medal(i))
+		return _medals
+
+static func _medal(index: int) -> Texture2D:
+	var path := str(MEDAL_PATHS[index])
+	if ResourceLoader.exists(path,"Texture2D"):
+		var texture := ResourceLoader.load(path,"Texture2D") as Texture2D
+		if texture != null: return texture
+	if FileAccess.file_exists(path):
+		var raw := FileAccess.get_file_as_string(path)
+		if raw.strip_edges().begins_with("<svg"):
+			var source := Image.new()
+			if source.load_svg_from_string(raw)==OK and not source.is_empty():
+				return ImageTexture.create_from_image(source)
+	# Outlined digits remain distinct without colour or an SVG font.
+	var digits := ["M25 35L33 29V49M26 49H40","M24 33Q26 26 34 29Q44 32 35 40L24 49H40","M24 30H39L31 38Q42 38 39 46Q34 53 24 48"]
+	var ink: Color=INKS[index]
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><g stroke="#%s" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H24L32 19L40 4H53L40 26H24Z" fill="#314058"/><circle cx="32" cy="39" r="21" fill="#121d2d"/><path d="%s" fill="none"/></g></svg>' % [ink.to_html(false),digits[index]]
+	var fallback := Image.new()
+	if fallback.load_svg_from_string(svg)!=OK or fallback.is_empty(): return null
+	return ImageTexture.create_from_image(fallback)
 
 static func _club_mark(tag: String) -> Texture2D:
 	# Bounded by the game's mark catalogue. Art.logo's generic shield would

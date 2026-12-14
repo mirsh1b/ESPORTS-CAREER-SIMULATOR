@@ -184,7 +184,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			continue
 		_follow(person,_visible_sample(flow,person.uid),dt,sounds,flow.responding.has(person.uid))
 	for row in flow.footsteps:
-		sounds.step(Layout.lift(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
+		sounds.step(plan.surface(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
 	for person: Runner in peers:
 		_observe_sighting(person,flow,dt)
 	var replies := {}
@@ -256,7 +256,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		b.impact(reaction,a.position,float(pair.get("down_span",0.855)),plan)
 		confirmed_impact.emit(int(pair.id),end,a.last_target,b.position)
 		var own: bool = "you" in [a.uid,b.uid]
-		sounds.contact(pair.weapon,a.position,own,bool(pair.get("burst",false)))
+		sounds.contact(pair.weapon,end,own,bool(pair.get("burst",false)))
 		sounds.cue("fall",b.position,own)
 		if pair.head and a.uid == "you": sounds.cue("mark",a.position,true)
 	var local: Runner = players.get("you")

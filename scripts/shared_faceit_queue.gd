@@ -281,6 +281,10 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if banned or bool(person.get("faceit_no_account",false)):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
 			continue
+		# Only fresh, untracked arrivals can short-circuit. A real sleep
+		# reservation already rules out admission; intent uses identity/time
+		# hashes, not a shared RNG. Keep diagnostics and contract observations.
+		if not tracked and not profile_enabled and Activity.sleep_blocks_arrival(c,person,day,minute): continue
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not Activity._wants_ranked_in_window(person,window) and not DarknetWork.wants_work(c,id,day,minute):

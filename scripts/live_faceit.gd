@@ -41,8 +41,8 @@ var _round_views: Dictionary = {}
 var _restoring_ids: Dictionary = {}
 # Runtime only: one speculative, already-reserved LIVE round per calendar segment.
 var _early_round: Dictionary = {}
-# Detached round rows only. Bounded by room count and round count; the cache
-# is never persisted, and eviction cannot affect simulation or history.
+# Detached UI rows and lobbies only. Bounded by room count and round count;
+# never persisted. Eviction cannot affect simulation or history.
 const VIEW_CACHE_ROOMS := 24
 const VIEW_CACHE_ROUNDS := 64
 var _round_history_views: Dictionary = {}
@@ -119,7 +119,8 @@ func _snapshot_result(id: String,result: Dictionary) -> Dictionary:
 	var rounds: Array=source
 	if not _round_history_views.has(id) and _round_history_views.size()>=VIEW_CACHE_ROOMS:
 		_round_history_views.erase(_round_history_views.keys()[0])
-	var previous: Array=_round_history_views.get(id,[])
+	var cached: Dictionary=_round_history_views.get(id,{})
+	var previous: Array=cached.get("rounds",[])
 	# Never mutate a previous snapshot's top-level ledger.
 	var ledger: Array=[]
 	ledger.resize(rounds.size())
@@ -131,14 +132,20 @@ func _snapshot_result(id: String,result: Dictionary) -> Dictionary:
 			ledger[i]=entry.duplicate(true)
 		else:
 			ledger[i]=entry
-	# All other fields, including scoreboard, chat and lobby, retain the
-	# original deep-copy semantics. The cache's rows are only exposed through
-	# match_result()/cached_match_result(), which deep-copy their return value.
+	# The ten start-of-match profiles, role plans and frozen chemistry
+	# normally never change. Reuse only a matching, already detached lobby.
+	# A placeholder preserves field order while copying live fields (score,
+	# chat, incidents). Public result accessors still return deep copies.
+	var lobby: Variant=result.get("lobby")
+	var prior_lobby: Variant=cached.get("lobby")
+	var reuse_lobby: bool=lobby is Dictionary and prior_lobby is Dictionary and prior_lobby==lobby
 	var snapshot:=result.duplicate()
 	snapshot.erase("rounds")
+	if reuse_lobby: snapshot["lobby"]=null
 	snapshot=snapshot.duplicate(true)
+	if reuse_lobby: snapshot["lobby"]=prior_lobby
 	snapshot["rounds"]=ledger
-	_round_history_views[id]=ledger
+	_round_history_views[id]={"rounds":ledger,"lobby":snapshot.get("lobby")}
 	return snapshot
 
 func _forget_engine(id: String) -> void:

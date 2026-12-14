@@ -253,7 +253,34 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 				item.mouse_filter = Control.MOUSE_FILTER_PASS
 				item.tooltip_text = values[i][2]
 
-static func _picker_account(ui, parent: Control, state: Dictionary, key: String, large: bool, featured: bool, confirmed: bool, busy: bool) -> void:
+# The accounts page intentionally skips full clock-driven rebuilds. Keep the
+# selected slot, nickname and PIN fields mounted while its temporary gates change.
+class AccountPicker extends PanelContainer:
+	signal availability_changed(busy: bool)
+	var host
+	var _last_busy := -1
+	var _last_balance := 0
+	var _last_reserved := 0
+
+	func refresh() -> void:
+		var busy: bool = host._faceit_account_busy()
+		var balance := int(host.career.get("pro_career",{}).get("balance",0))
+		var reserved := Accounts.reserved_slots(host.career)
+		if _last_busy == int(busy) and _last_balance == balance and _last_reserved == reserved:
+			return
+		_last_busy = int(busy)
+		_last_balance = balance
+		_last_reserved = reserved
+		availability_changed.emit(busy)
+
+	func _process(_delta: float) -> void:
+		if not is_visible_in_tree() or not is_instance_valid(host): return
+		# Do not flash a busy banner on every running calendar step. A pause
+		# during a step remains locked until the transaction really settles.
+		if host.clock_running and host.clock_step_active: return
+		refresh()
+
+static func _picker_account(ui, parent: Control, state: Dictionary, key: String, large: bool, featured: bool, confirmed: bool, picker: AccountPicker) -> void:
 	var c: Dictionary = ui.career
 	var account: Dictionary = state.own[key]
 	var active: bool = key == state.active and confirmed
@@ -301,12 +328,10 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	head.add_child(menu)
 	var remove := orange_button(ui,"Удалить аккаунт",Callable(ui,"_faceit_delete_input").bind(key),false)
 	remove.name = "FaceitDelete_" + key
-	remove.disabled = busy or locked or not Accounts.LinkConsent.can_delete_own_account(c,key)
 	remove.add_theme_color_override("font_color",Color("#ff8585"))
 	remove.visible = false
 	menu.toggled.connect(remove.set_visible)
 	entry.add_child(remove)
-	SharedSkin.set_button_hint(remove,"Временный аккаунт нужно вернуть владельцу." if locked else ("Сначала заверши текущую активность." if busy else "Аккаунт связан с профессиональным составом."))
 	var status := "В сети" if active else ("Последний вход" if key==state.active else "Готов к входу")
 	if locked: status += "   /   Аккаунт заказчика"
 	elif selling: status += "   /   На продаже · $%d" % int(lot.get("price",0))
@@ -334,16 +359,17 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	login.name = "FaceitLogin_" + key
 	login.custom_minimum_size.y = 58
 	login.add_theme_font_size_override("font_size",22)
-	login.disabled = active or busy
-	SharedSkin.set_button_hint(login,"Вход уже выполнен." if active else "Сначала заверши текущую активность.")
 	entry.add_child(login)
+	picker.availability_changed.connect(func(busy: bool):
+		login.disabled = active or busy
+		SharedSkin.set_button_hint(login,"Вход уже выполнен." if active else "Сначала заверши текущую активность.")
+		remove.disabled = busy or locked or not Accounts.LinkConsent.can_delete_own_account(c,key)
+		SharedSkin.set_button_hint(remove,"Временный аккаунт нужно вернуть владельцу." if locked else ("Сначала заверши текущую активность." if busy else "Аккаунт связан с профессиональным составом."))
+	)
 
 
-static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: bool, busy: bool) -> void:
+static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: bool, picker: AccountPicker) -> void:
 	var c: Dictionary = ui.career
-	var reserved := Accounts.reserved_slots(c)
-	var free := Accounts.free_slots(c)
-	var balance := int(c.get("pro_career",{}).get("balance",0))
 	var fee := Accounts.REGISTRATION_FEE
 	var rename_allowed := confirmed and Accounts.active_id(c)=="main" and int(c["matches"])==0 and not bool(state.own.main.get("locked",false))
 	var working: bool = not c.get("darknet_service",{}).get("active",{}).is_empty()
@@ -357,24 +383,21 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	frame.name = "FaceitRegistrationPanel"
 	var box := _picker_box(frame,16)
 	line(ui,box,"Новый аккаунт",30,WHITE,true).name = "FaceitRegisterTitle"
-	line(ui,box,"Свободно слотов · %d из %d" % [free,Accounts.LIMIT],19,MUTED)
+	var slot_count := line(ui,box,"",19,MUTED)
 	if working: line(ui,box,notice,17,Color("#ebbf61"))
-	if reserved: line(ui,box,"Один слот зарезервирован для возврата аккаунта с бустинга.",17,Color("#ebbf61"))
-	for pair in [["Баланс",balance],["Стоимость регистрации",fee]]:
-		var row := _picker_box(box,10,true)
-		line(ui,row,pair[0],19,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var amount := line(ui,row,"$%d" % pair[1],20,WHITE,true)
-		amount.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var reason := ""
-	if busy: reason = "Сначала заверши текущую активность."
-	elif free == 0: reason = "Нет свободных слотов."
-	elif not Accounts.can_afford_registration(c): reason = "Для регистрации не хватает $%d" % (fee-balance)
-	if not reason.is_empty():
-		var note := _picker_panel(box,false,18)
-		var warning := note.get_theme_stylebox("panel") as StyleBoxFlat
-		warning.bg_color = Color("#282327")
-		warning.border_color = Color("#4c3730")
-		line(ui,note,reason,18,Color("#ffac79"),true)
+	var reserved_note := line(ui,box,"Один слот зарезервирован для возврата аккаунта с бустинга.",17,Color("#ebbf61"))
+	var funds := _picker_box(box,10,true)
+	line(ui,funds,"Баланс",19,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var amount := line(ui,funds,"",20,WHITE,true)
+	amount.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var cost := _picker_box(box,10,true)
+	line(ui,cost,"Стоимость регистрации",19,MUTED).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	line(ui,cost,"$%d" % fee,20,WHITE,true).autowrap_mode = TextServer.AUTOWRAP_OFF
+	var note := _picker_panel(box,false,18)
+	var warning := note.get_theme_stylebox("panel") as StyleBoxFlat
+	warning.bg_color = Color("#282327")
+	warning.border_color = Color("#4c3730")
+	var explanation := line(ui,note,"",18,Color("#ffac79"),true)
 	var space := Control.new()
 	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(space)
@@ -383,7 +406,6 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	nick.placeholder_text = "Новый ник FACEIT"
 	nick.max_length = 20
 	nick.custom_minimum_size.y = 46
-	nick.visible = reason.is_empty() or rename_allowed
 	box.add_child(nick)
 	var create := orange_button(ui,"Создать аккаунт · $%d" % fee,Callable(ui,"_faceit_create_input").bind(nick))
 	create.name = "FaceitRegisterAccount"
@@ -391,13 +413,28 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	create.add_theme_font_size_override("font_size",20)
 	create.add_theme_color_override("font_disabled_color",Color("#aeb3be"))
 	create.add_theme_stylebox_override("disabled",ui._make_style(Color("#30323a"),Color("#43454c"),8))
-	create.disabled = not reason.is_empty()
-	SharedSkin.set_button_hint(create,reason)
 	box.add_child(create)
+	var rename: Button
 	if rename_allowed:
-		var rename := orange_button(ui,"Изменить основной ник",Callable(ui,"_faceit_rename_input").bind(nick),false)
-		rename.disabled = busy
+		rename = orange_button(ui,"Изменить основной ник",Callable(ui,"_faceit_rename_input").bind(nick),false)
 		box.add_child(rename)
+	picker.availability_changed.connect(func(busy: bool):
+		var free := Accounts.free_slots(c)
+		var balance := int(c.get("pro_career",{}).get("balance",0))
+		slot_count.text = "Свободно слотов · %d из %d" % [free,Accounts.LIMIT]
+		reserved_note.visible = Accounts.reserved_slots(c)>0
+		amount.text = "$%d" % balance
+		var reason := ""
+		if busy: reason = "Сначала заверши текущую активность."
+		elif free == 0: reason = "Нет свободных слотов."
+		elif not Accounts.can_afford_registration(c): reason = "Для регистрации не хватает $%d" % (fee-balance)
+		explanation.text = reason
+		note.visible = not reason.is_empty()
+		create.disabled = not reason.is_empty()
+		SharedSkin.set_button_hint(create,reason)
+		nick.visible = reason.is_empty() or rename_allowed
+		if is_instance_valid(rename): rename.disabled = busy
+	)
 
 static func _picker_tab(ui, button: Button, selected: bool) -> void:
 	var style: StyleBoxFlat = ui._make_style(Color("#35231c") if selected else Palette.FACEIT_RAISED,ORANGE if selected else Palette.FACEIT_LINE,8)
@@ -408,11 +445,11 @@ static func _picker_tab(ui, button: Button, selected: bool) -> void:
 static func accounts(ui) -> void:
 	var c: Dictionary = ui.career
 	var state := Accounts.state(c)
-	var busy: bool = ui._faceit_account_busy()
 	var confirmed: bool = Accounts.signed_in(c) and not ui.faceit_login_required
 	var width := float(ui.get_viewport_rect().size.x)
 	if ui.page_scroll.size.x > 400: width = minf(width,ui.page_scroll.size.x)
-	var outer := PanelContainer.new()
+	var outer := AccountPicker.new()
+	outer.host = ui
 	outer.name = "FaceitAccountPicker"
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -453,14 +490,14 @@ static func accounts(ui) -> void:
 	details.visible = not state.own.is_empty()
 	var cards := {}
 	for key in state.own:
-		_picker_account(ui,details,state,key,large,true,confirmed,busy)
+		_picker_account(ui,details,state,key,large,true,confirmed,outer)
 		cards[key] = details.get_child(-1)
 		cards[key].visible = false
 	var current := str(state.active)
 	if not cards.has(current) and not cards.is_empty(): current = str(cards.keys()[0])
 	if cards.has(current): cards[current].visible = true
 	var full: bool = state.own.size()>=Accounts.LIMIT
-	_picker_register(ui,card if full else content,state,confirmed,busy)
+	_picker_register(ui,card if full else content,state,confirmed,outer)
 	var entry := card.find_child("FaceitRegistrationName",true,false) as LineEdit
 	var heading := card.find_child("FaceitRegisterTitle",true,false) as Label
 	var first_free := slots.find("")
@@ -523,14 +560,18 @@ static func accounts(ui) -> void:
 		new_pin.placeholder_text = "Новый PIN, 4–8 цифр"
 		security.add_child(new_pin)
 		var change := orange_button(ui,"СОХРАНИТЬ PIN",Callable(ui,"_faceit_pin_input").bind(old_pin,new_pin),false)
-		change.disabled = busy or bool(state.own[state.active].get("locked",false))
-		SharedSkin.set_button_hint(change,"Для временного аккаунта нельзя менять PIN." if bool(state.own[state.active].get("locked",false)) else ui._t("Finish the current activity first."))
 		security.add_child(change)
 		var logout := orange_button(ui,"ВЫЙТИ ИЗ АККАУНТА",Callable(ui,"_faceit_sign_out"),false)
 		logout.name = "FaceitSignOut"
-		logout.disabled = busy
-		SharedSkin.set_button_hint(logout,ui._t("Finish the current activity first."))
 		card.add_child(logout)
+		outer.availability_changed.connect(func(busy: bool):
+			var locked := bool(state.own.get(state.active,{}).get("locked",false))
+			change.disabled = busy or locked
+			SharedSkin.set_button_hint(change,"Для временного аккаунта нельзя менять PIN." if locked else ui._t("Finish the current activity first."))
+			logout.disabled = busy
+			SharedSkin.set_button_hint(logout,ui._t("Finish the current activity first."))
+		)
+	outer.refresh()
 
 static func avatars(ui) -> void:
 	var c: Dictionary = ui.career

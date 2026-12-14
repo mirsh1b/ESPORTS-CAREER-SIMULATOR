@@ -339,7 +339,7 @@ static func _nav_button(ui,parent: Control,info: Array) -> Button:
 static func _map_picker_allowed(ui) -> bool:
 	return bool(ui._dm_can_browse_servers()) if ui.has_method("_dm_can_browse_servers") else (not ui.activity_busy and not ui.match_busy)
 
-static func _server_tile_style(frame: PanelContainer, button: Button, selected: bool, connected: bool) -> void:
+static func _server_tile_style(frame: PanelContainer, button: Button, selected: bool, connected: bool, home_name: String, home: bool) -> void:
 	var tile_skin := style(Color("#1b353b") if selected else PANEL,Color("#21e6d3") if selected else EDGE,7)
 	tile_skin.set_corner_radius_all(9)
 	tile_skin.border_width_left=2 if selected else 1
@@ -349,14 +349,27 @@ static func _server_tile_style(frame: PanelContainer, button: Button, selected: 
 	button.add_theme_stylebox_override("normal",tile_button)
 	button.add_theme_stylebox_override("disabled",tile_button)
 	button.add_theme_color_override("font_disabled_color",Color("#b2ffd0") if selected else MUTED)
-	button.text = "✓ Выбран" if selected else ("Смотреть ›" if connected else "Открыть ›")
-	button.tooltip_text = "Смотреть состав и счёт, оставаясь на текущем сервере." if connected else ""
+	if not connected:
+		button.text = "✓ Выбран" if selected else "Открыть ›"
+		button.tooltip_text = ""
+	elif home:
+		button.text = "✓ Мой сервер" if selected else "Мой сервер ›"
+		button.tooltip_text = "Состав твоей текущей игры на "+home_name+"."
+	else:
+		button.text = "✓ Просмотр" if selected else "Смотреть ›"
+		button.tooltip_text = "Состав и счёт этой карты. Ты остаёшься на "+home_name+"." if not home_name.is_empty() else "Смотреть состав и счёт, оставаясь на текущем сервере."
 
 static func _sync_map_picker(ui, root: Control, restyle := false) -> void:
 	var allowed := _map_picker_allowed(ui)
 	var key := Vector2i(int(ui.dm_server),1 if allowed else 0)
 	if not restyle and root.get_meta(&"dm_picker_availability",Vector2i(-1,-1))==key: return
 	root.set_meta(&"dm_picker_availability",key)
+	var home := -1
+	var home_name := ""
+	if restyle:
+		var active: Dictionary = ui.career.get("cybershoke",{}).get("session",{})
+		home = int(active.get("server",-1))
+		if home>=0 and home<DM.MAPS.size(): home_name = str(DM.Maps.TITLES[home])
 	for index in DM.MAPS.size():
 		var button := _server_control(root,"DMServer%d"%index) as Button
 		if not is_instance_valid(button): continue
@@ -364,7 +377,7 @@ static func _sync_map_picker(ui, root: Control, restyle := false) -> void:
 		button.disabled = not allowed or selected
 		if restyle:
 			var frame := _server_control(root,"DMServerCard%d"%index) as PanelContainer
-			if is_instance_valid(frame): _server_tile_style(frame,button,selected,true)
+			if is_instance_valid(frame): _server_tile_style(frame,button,selected,true,home_name,index==home)
 			var art := _server_control(root,"DMMapPlate_"+str(DM.MAPS[index]).to_upper()) as TextureRect
 			if is_instance_valid(art): art.modulate = Color.WHITE if selected else Color(0.82,0.87,0.93)
 
@@ -422,6 +435,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	var connected := not active.is_empty()
 	var home := int(active.get("server",-1))
 	var browsing := connected and home>=0 and home<DM.MAPS.size() and home!=int(ui.dm_server)
+	var home_name := str(DM.Maps.TITLES[home]) if connected and home>=0 and home<DM.MAPS.size() else ""
 	var can_select := _map_picker_allowed(ui)
 	var available_width := UISizes.workspace_size(ui).x
 	var server_row: BoxContainer=HBoxContainer.new() if available_width>=880.0 else VBoxContainer.new()
@@ -435,14 +449,10 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		frame.name = "DMServerCard%d"%i
 		var tile := row(card,8)
 		if available_width>=1220.0 or server_row is VBoxContainer:
-			var thumbnail := Identity.plate(tile,str(DM.MAPS[i]),selected)
-			# Lobby thumbnails are 2D only (Dust II has its own illustration).
-			# Building/packing the arena and reading the GPU for a 109px card
-			# would stall a cold visit and evict the last played district.
-			var map_texture := Art.map_art(str(DM.MAPS[i]))
-			if map_texture!=null:
-				thumbnail.texture=map_texture
-				thumbnail.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			# Resolve the same 2D art first. Do not rasterize a second
+			# fallback thumbnail that would be replaced before drawing.
+			var thumbnail_key := str(DM.MAPS[i])
+			var thumbnail := Identity.plate(tile,thumbnail_key,selected,Art.map_art(thumbnail_key))
 			thumbnail.custom_minimum_size=Vector2(165 if available_width>1700.0 else 109,96)
 		var body := stack(tile,3)
 		var headline := row(body,4)
@@ -481,7 +491,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		b.custom_minimum_size.x=110
 		b.custom_minimum_size.y = 31
 		b.add_theme_font_size_override("font_size",14)
-		_server_tile_style(frame,b,selected,connected)
+		_server_tile_style(frame,b,selected,connected,home_name,i==home)
 		b.disabled = not can_select or selected
 	root.set_meta(&"dm_picker_availability",Vector2i(int(ui.dm_server),1 if can_select else 0))
 	var columns: BoxContainer = HBoxContainer.new() if available_width>=1250.0 else VBoxContainer.new()

@@ -2,9 +2,9 @@ extends RefCounted
 # Hand-authored vector art. Decorative, not a tactical map.
 static var textures: Dictionary = {}
 
-static func plate(parent: Control, map_name: String, selected: bool) -> TextureRect:
+static func plate(parent: Control, map_name: String, selected: bool, resolved: Texture2D = null) -> TextureRect:
 	var key := map_name.to_upper()
-	if not textures.has(key):
+	if resolved==null and not textures.has(key):
 		var palette: Array = {"MIRAGE":["#34263b","#b7818b","#efbd91"],"INFERNO":["#30242b","#a6645c","#e1a56e"],"ANCIENT":["#193033","#5f8e7f","#a9c49b"]}.get(key,["#222b3a","#697e9d","#b4c6de"])
 		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="144" viewBox="0 0 180 144"><rect width="180" height="144" rx="8" fill="%s"/><g stroke="%s" stroke-width="1" opacity=".15">' % [palette[0],palette[2]]
 		for x in range(0,181,18): svg += '<path d="M%d 0V144"/>'%x
@@ -21,9 +21,9 @@ static func plate(parent: Control, map_name: String, selected: bool) -> TextureR
 		if image.load_svg_from_string(svg)==OK: textures[key]=ImageTexture.create_from_image(image)
 	var art := TextureRect.new()
 	art.name="DMMapPlate_"+key
-	art.texture=textures.get(key)
+	art.texture=resolved if resolved!=null else textures.get(key)
 	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED if resolved!=null else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.custom_minimum_size=Vector2(76,62)
 	art.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	art.modulate=Color.WHITE if selected else Color(0.82,0.87,0.93)

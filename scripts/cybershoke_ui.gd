@@ -341,13 +341,14 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		var tile := row(card,8)
 		if available_width>=1220.0 or server_row is VBoxContainer:
 			var thumbnail := Identity.plate(tile,str(DM.MAPS[i]),selected)
+			# Lobby thumbnails are 2D only (Dust II has its own illustration).
+			# Building/packing the arena and reading the GPU for a 109px card
+			# would stall a cold visit and evict the last played district.
 			var map_texture := Art.map_art(str(DM.MAPS[i]))
 			if map_texture!=null:
 				thumbnail.texture=map_texture
 				thumbnail.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			thumbnail.custom_minimum_size=Vector2(165 if available_width>1700.0 else 109,96)
-			if not connected and DM.Maps.IDS[i] == DM.Maps.DUST:
-				preload("res://scripts/dm_view/maps/portrait.gd").request(thumbnail,DM.Maps.DUST,DMArena.Stage.DustScene)
 		var body := stack(tile,3)
 		var headline := row(body,4)
 		var map_title := server_strong(DM.Maps.TITLES[i],22,WHITE)

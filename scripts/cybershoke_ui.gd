@@ -2856,6 +2856,8 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 	render.call(selected)
 
 
+const SeasonIdentity = preload("res://scripts/dm_season_identity.gd")
+
 static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var day := int(ui.career.get("day",1))
 	var first := Dates.month_bounds(day).x
@@ -2869,7 +2871,9 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var banner_period_caption := Studio.copy(banner_period,"ТЕКУЩИЙ СЕЗОН",14,MUTED,true)
 	var banner_period_title := Studio.copy(banner_period,Dates.month_title(day,ui.ui_language),21,GREEN,true)
 	var layout := studio_layout(ui,root)
-	var side := studio_side(layout,436 if width>=1640 else 318)
+	var side_width := 396 if width>=1640 else 310
+	var side := studio_side(layout,side_width)
+	var table_width := width-30.0-(side_width+9.0 if layout is HBoxContainer else 0.0)
 	Studio.copy(side,"Мой сезон",22,WHITE,true)
 	var filters := stack(side,8)
 	var card := studio_panel(layout)
@@ -2928,7 +2932,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var earned := label("",13,STUDIO_MINT,true)
 	fund_card.add_child(earned)
 	var podium: Control
-	if width>=680.0:
+	if table_width>=760.0:
 		podium=row(card,8)
 	else:
 		podium=stack(card,7)
@@ -2937,21 +2941,35 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var leader_prizes: Array[Label]=[]
 	var faces: Array[TextureRect]=[]
 	var positions: Array[Control]=[]
+	var leader_logos: Array[TextureRect]=[]
+	var leader_levels: Array[TextureRect]=[]
+	var leader_ratings: Array[Label]=[]
 	for i in range(3):
-		var accent: Color=[Studio.GOLD,Color("#cfdeea"),Color("#e9a47e")][i]
-		var place := Studio.tile(podium,BG.lerp(accent,0.11),12,accent.darkened(0.55))
+		var accent: Color=SeasonIdentity.INKS[i]
+		var place := Studio.tile(podium,BG.lerp(accent,0.11),9,accent.darkened(0.55))
 		positions.append(place.get_parent())
-		var group := row(place,11)
+		var group := row(place,8)
 		var portrait := TextureRect.new()
 		portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		portrait.custom_minimum_size=Vector2(90,90) if width>=1540 else Vector2(48,48)
+		portrait.custom_minimum_size=Vector2(84,84) if table_width>=1100 else Vector2(48,48)
+		portrait.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		group.add_child(portrait)
 		faces.append(portrait)
 		var caption := stack(group,2)
-		var medal := row(caption)
-		Studio.copy(medal,"#%d"%[i+1],18,accent,true)
+		var medal := row(caption,4)
+		var icon := Art.view(SeasonIdentity.MEDALS[i],Vector2(32,32))
+		icon.name="DMSeasonMedal%d"%(i+1)
+		medal.add_child(icon)
+		var place_text := "#%d"%[i+1]
+		if table_width>=1220: place_text+="  "+str(SeasonIdentity.NAMES[i])
+		Studio.copy(medal,place_text,16,accent,true)
+		var club_mark := Art.view(null,Vector2(23,23))
+		club_mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		club_mark.mouse_filter=Control.MOUSE_FILTER_PASS
+		medal.add_child(club_mark)
+		leader_logos.append(club_mark)
 		var reward := server_strong("—",18,accent)
 		reward.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		reward.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -2967,9 +2985,19 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			var id := str(leader.get_meta("profile_id",""))
 			if not id.is_empty(): ui.call_deferred("_dm_open_platform_profile",id))
 		leaders.append(leader)
+		var stats := row(caption,5)
 		var score := server_strong("—",16,GREEN)
-		caption.add_child(score)
+		score.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		stats.add_child(score)
 		leader_scores.append(score)
+		var level := Art.view(null,Vector2(23,23))
+		level.mouse_filter=Control.MOUSE_FILTER_PASS
+		level.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		stats.add_child(level)
+		leader_levels.append(level)
+		var rating := Studio.copy(stats,"—",15,WHITE,true)
+		rating.mouse_filter=Control.MOUSE_FILTER_PASS
+		leader_ratings.append(rating)
 	studio_rule(side)
 	studio_kicker(side,"МОЯ ПОЗИЦИЯ")
 	var note := server_strong("",22,GREEN,true)
@@ -2982,8 +3010,12 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var season_dates := label("",15,STUDIO_MUTE,true)
 	side.add_child(season_dates)
 	var month_bar := studio_bar(side,0.0,STUDIO_ICE)
-	var compact_board: bool = width<820.0
-	var board_headers := ["#","Игрок","Очки","Приз"] if compact_board else ["#","Игрок","Статус","Мин.","K/D","HS%","Очки","Призовые"]
+	var compact_board := table_width<875.0
+	var board_headers := ["#","Игрок","Клуб","FACEIT","K","D","Очки DM","Приз"] if compact_board else ["#","Игрок","Статус","FACEIT ELO","Мин.","K","D","K/D","HS%","Очки DM","Призовые"]
+	var widths := [56,125,49,89,55,55,81,73] if compact_board else [56,120,112,98,53,55,55,55,55,76,86]
+	var kills_column := 4 if compact_board else 5
+	var points_column := board_headers.size()-2
+	var prize_column := board_headers.size()-1
 	var empty_board := Studio.banner(card,"DMSeasonEmpty",Art.map_art(str(DM.MAPS[2])),"РЕЙТИНГ    /    DM","Пока нет участников","Место в таблице получают прошедшие квалификацию игроки. Прогресс и условия указаны в карточке сезона.")
 	var season_servers := Studio.banner_action(empty_board,"DMSeasonServers","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
 	var empty_search := Studio.empty(card,ui,"DMSeasonNoMatches","Игрок не найден","Проверь ник или очисти поиск. Фильтр не меняет позиции в рейтинге.",false)
@@ -2992,22 +3024,19 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	studio_tree(tree)
 	tree.select_mode=Tree.SELECT_ROW
 	ProfileHover.attach_tree(tree,1,STUDIO_MINT,true)
-	tree.set_column_expand(0,false)
-	tree.set_column_custom_minimum_width(0,60 if compact_board else 76)
-	if compact_board:
-		tree.set_column_custom_minimum_width(1,116)
-		tree.set_column_custom_minimum_width(2,64)
-		tree.set_column_custom_minimum_width(3,76)
-		tree.set_column_expand_ratio(1,3)
-	else:
-		for col in [2,3,4,5,6,7]:
-			tree.set_column_expand(col,true)
-			tree.set_column_custom_minimum_width(col,86 if col==2 else 62)
-			tree.set_column_expand_ratio(col,1)
-		tree.set_column_expand_ratio(1,3)
+	if table_width<1000:
+		tree.add_theme_font_size_override("font_size",15)
+		tree.add_theme_font_size_override("title_button_font_size",14)
+		tree.add_theme_constant_override("h_separation",4)
+	for col in range(widths.size()):
+		tree.set_column_expand(col,col!=0)
+		tree.set_column_custom_minimum_width(col,int(widths[col]))
+		tree.set_column_expand_ratio(col,3 if col==1 else (2 if col==2 and not compact_board else 1))
+		tree.set_column_clip_content(col,true)
 	tree.set_column_title_alignment(1,HORIZONTAL_ALIGNMENT_LEFT)
-	if compact_board:
-		card.add_child(label("На компактном экране показаны место, игрок, очки и призовые. Остальные показатели доступны в профиле игрока.",11,STUDIO_MUTE,true))
+	var explanation := "Клуб, статус и FACEIT показаны на сегодня. K и D — убийства и смерти за выбранный сезон."
+	if compact_board: explanation+=" Минуты, K/D и HS% — в подсказке игрока."
+	card.add_child(label(explanation,14,STUDIO_MUTE,true))
 	var footer := row(card,7)
 	var page_info := label("",13,STUDIO_MUTE)
 	page_info.name="DMSeasonPage"
@@ -3067,6 +3096,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		podium.visible=not ladder.is_empty()
 		empty_board.visible=ladder.is_empty()
 		season_servers.visible=not closed and not legacy
+		var identities := SeasonIdentity.new()
 		for i in range(3):
 			faces[i].texture=Art.account_avatar(ui.career,str(ladder[i]["id"])) if i<ladder.size() else null
 			positions[i].visible=i<ladder.size()
@@ -3074,7 +3104,22 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			leaders[i].set_meta("profile_id",str(ladder[i]["id"]) if i<ladder.size() else "")
 			leaders[i].disabled=i>=ladder.size()
 			leaders[i].tooltip_text="Открыть профиль DM" if i<ladder.size() else ""
-			leader_scores[i].text="%d очков"%int(ladder[i]["points"]) if i<ladder.size() else "—"
+			if i<ladder.size():
+				var identity := identities.entry(ui,str(ladder[i]["id"]))
+				leader_logos[i].texture=identity["logo"]
+				leader_logos[i].visible=leader_logos[i].texture!=null
+				leader_logos[i].tooltip_text=str(identity["club"])
+				leader_levels[i].texture=identity["badge"]
+				leader_levels[i].visible=leader_levels[i].texture!=null
+				leader_levels[i].tooltip_text=str(identity["hint"])
+				leader_ratings[i].text=str(identity["elo"])+" ELO"
+				leader_ratings[i].tooltip_text=str(identity["hint"])
+				var kills := SeasonIdentity.counter(ladder[i],1)
+				var deaths := SeasonIdentity.counter(ladder[i],2)
+				leaders[i].tooltip_text=str(ladder[i]["name"])+" · Открыть профиль DM"
+				if kills>=0 and deaths>=0: leaders[i].tooltip_text+="\nУбийства: %d · Смерти: %d"%[kills,deaths]
+				leader_scores[i].text=("%d очков DM" if table_width>=1050 else "%d DM")%int(ladder[i]["points"])
+				leader_scores[i].tooltip_text=leader_scores[i].text
 			var amount := (int(amounts.get(str(ladder[i]["id"]),0)) if closed else (CareerDM.prize(i+1) if prize_season else 0)) if i<ladder.size() else 0
 			var paid_here := closed and i<ladder.size() and paid.has(str(ladder[i]["id"]))
 			leader_prizes[i].text=("$%d"%amount+(" ✓" if paid_here else " · "+"ожидает" if closed else "")) if amount>0 else "—"
@@ -3099,35 +3144,56 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		for i in matched.slice(offset,offset+page_size):
 			var r: Dictionary=ladder[i]
 			var id := str(r["id"])
-			var a: Array=r["total"]
-			var season_person: Dictionary=ui.career if id=="you" else World.profile(ui.career,id)
-			var member := DM.display_status(ui.career,season_person,DM.stamp(ui.career))
+			var identity := identities.entry(ui,id)
+			var member := str(identity["status"])
+			var kills := SeasonIdentity.counter(r,1)
+			var deaths := SeasonIdentity.counter(r,2)
+			var k := str(kills) if kills>=0 else "—"
+			var d := str(deaths) if deaths>=0 else "—"
+			var played := SeasonIdentity.counter(r,0)
+			var minutes := str(played) if played>=0 else "—"
+			var kd := DMScores.ratio(kills,deaths)
+			var hs := DMScores.hs_percent(kills,SeasonIdentity.counter(r,3))
 			var item := tree.create_item(head)
 			var amount := int(amounts.get(id,0)) if closed else (CareerDM.prize(i+1) if prize_season else 0)
 			var reward_text := ("$%d"%amount+(" ✓" if paid.has(id) else " …" if closed else "")) if amount>0 else "—"
 			var values: Array
 			if compact_board:
-				values=[i+1,r["name"],r["points"],reward_text]
+				values=[i+1,r["name"],"" if identity["logo"]!=null else "—",identity["elo"],k,d,r["points"],reward_text]
 			else:
-				values=[i+1,r["name"],member,int(a[0]),"%.2f"%(float(a[1])/maxf(1.0,float(a[2]))),"%.0f%%"%(100.0*float(a[3])/maxf(1.0,float(a[1]))),r["points"],reward_text]
+				values=[i+1,r["name"],member,identity["elo"],minutes,k,d,kd,hs,r["points"],reward_text]
 			for j in range(values.size()):
-				var tint := membership_color(member) if not compact_board and j==2 else (ICE if id=="you" else WHITE)
+				var tint := display_status_color(member) if not compact_board and j==2 else (ICE if id=="you" else WHITE)
 				_cell(item,j,str(values[j]),tint)
 			item.set_metadata(0,id)
 			for col in range(tree.columns): item.set_selectable(col,true)
-			item.set_tooltip_text(1,"Открыть профиль DM")
+			item.set_tooltip_text(1,"%s · Открыть профиль DM\n%s мин. · K/D %s · HS %s"%[r["name"],minutes,kd,hs])
+			item.set_tooltip_text(2,(str(identity["club"])+" · " if not str(identity["club"]).is_empty() else "")+member)
+			if identity["logo"]!=null:
+				item.set_icon(2,identity["logo"])
+				item.set_icon_max_width(2,22)
+			if identity["badge"]!=null:
+				item.set_icon(3,identity["badge"])
+				item.set_icon_max_width(3,LevelBadge.DM_SIZE)
+			item.set_tooltip_text(3,str(identity["hint"]))
+			item.set_tooltip_text(kills_column,"Убийства за сезон: "+k)
+			item.set_tooltip_text(kills_column+1,"Смерти за сезон: "+d)
 			item.set_text_alignment(1,HORIZONTAL_ALIGNMENT_LEFT)
 			item.set_icon(1,Art.account_avatar(ui.career,id))
 			item.set_icon_max_width(1,25)
-			var points_column := 2 if compact_board else 6
-			var prize_column := 3 if compact_board else 7
 			item.set_custom_color(points_column,STUDIO_MINT)
 			item.set_custom_color(prize_column,STUDIO_MINT if amount>0 and closed and paid.has(id) else (Color("#ffcf83") if amount>0 else STUDIO_MUTE))
 			if amount>0:
 				item.set_tooltip_text(prize_column,"Начислено" if closed and paid.has(id) else ("Ожидает выплаты" if closed else "Прогноз, выплата в конце месяца"))
 			if amount>0 or i<3 or id=="you":
 				for col in range(tree.columns): item.set_custom_bg_color(col,Color("#20453f") if id=="you" else (Color("#362f24") if i==0 and amount>0 else Color("#1b353b")))
-				if amount>0: item.set_custom_color(0,Color("#ffcf83"))
+			if i<3:
+				# Use absolute position in the unfiltered ladder, not the visible row.
+				item.set_icon(0,SeasonIdentity.MEDALS[i])
+				item.set_icon_max_width(0,25)
+				item.set_custom_color(0,SeasonIdentity.INKS[i])
+				item.set_custom_font(0,UISizes.strong_font(UISizes.make_theme().default_font))
+				item.set_tooltip_text(0,"%d место · %s"%[i+1,SeasonIdentity.NAMES[i]])
 		footer.visible=not matched.is_empty()
 		page_info.text="%d–%d из %d · клик: профиль DM"%[offset+1 if not matched.is_empty() else 0,mini(offset+page_size,matched.size()),matched.size()]
 		prev.disabled=int(pager["page"])==0

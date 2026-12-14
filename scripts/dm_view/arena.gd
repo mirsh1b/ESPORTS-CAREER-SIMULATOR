@@ -139,7 +139,8 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_toolbar.add_child(spacer)
-	_leave = _button("Покинуть сервер",Callable(ui,"_dm_leave"))
+	var leave_handler := "_dm_leave_pressed" if ui.has_method("_dm_leave_pressed") else "_dm_leave"
+	_leave = _button("Покинуть сервер",Callable(ui,leave_handler))
 	_leave.name = "DMArenaLeave"
 	_leave.add_theme_color_override("font_color",RED)
 	display.name = "DMCourtyard"
@@ -208,6 +209,7 @@ func _select(live: bool, command: bool = true) -> void:
 	if command:
 		var ui = _host.get_ref()
 		if not is_instance_valid(ui) or is_queued_for_deletion(): return
+		if ui.has_method("_dm_clock_button_defocused") and ui._dm_clock_button_defocused(): return
 		if ui.has_method("_dm_switch_view") and not ui._dm_switch_view(_session,not live): return
 	_live = live
 	_style(_watch_button,live)

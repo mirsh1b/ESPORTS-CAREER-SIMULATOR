@@ -9165,6 +9165,9 @@ func _dm_alerts(enabled: bool) -> void:
 	if not SaveManager.stage_career(career):
 		dm_notice = "Ошибка сохранения"
 
+func _dm_leave_pressed() -> void:
+	if not _dm_clock_button_defocused(): _dm_leave()
+
 func _dm_leave() -> void:
 	_dm_capture_elapsed()
 	dm_stop = true

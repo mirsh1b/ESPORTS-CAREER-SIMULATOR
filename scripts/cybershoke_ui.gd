@@ -802,7 +802,8 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	if connected or ui.dm_waiting:
 		var leave_title := "Покинуть сервер" if connected else "Отменить очередь"
 		if browsing: leave_title = "Покинуть "+str(DM.Maps.TITLES[home])
-		var leave := studio_button(control,leave_title,Callable(ui,"_dm_leave"),"DMLeave",true)
+		var leave_handler := "_dm_leave_pressed" if connected and ui.has_method("_dm_leave_pressed") else "_dm_leave"
+		var leave := studio_button(control,leave_title,Callable(ui,leave_handler),"DMLeave",true)
 		server_button_skin(leave,true)
 	else:
 		var play := studio_button(control,"Подключиться",Callable(ui,"_dm_enter").bind(false),"DMJoin",true)

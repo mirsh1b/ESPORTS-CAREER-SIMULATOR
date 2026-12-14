@@ -7,7 +7,7 @@ class Preview extends "res://scripts/darknet_ui.gd":
 			jobs.append({"kind":"BOOST","id":"demo%d"%i,"client":"npc_000%d"%i,"start":start,"target":start+150,"price":Service.price(start,start+150),"created":32,"search_deadline":40+i})
 		return jobs
 
-	func _service_action(_kind: String,_token: String="",_nickname: Variant=null) -> void: pass
+	func _service_action(_kind: String,_token: String="",_nickname: Variant=null,_expected: Dictionary={}) -> void: pass
 	func _trade(_kind: String,_uid: String,_price: int,_confirmed: bool=false) -> void: pass
 	func _save(_kind: String,_id: String,_amount: int,_remove: bool=false) -> void: pass
 	func _customer_action(_kind: String,_uid: String="",_target: int=0,_budget: int=100,_manual: bool=true,_expected: Dictionary={}) -> void: pass

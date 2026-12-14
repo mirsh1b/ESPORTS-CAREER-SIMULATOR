@@ -13,6 +13,7 @@ const Trail = preload("res://scripts/dm_view/trail.gd")
 const Orbit = preload("res://scripts/dm_view/orbit.gd")
 
 const SPAWN_CUT := 0.16
+const WALL_PRESSURE_FULL := 0.31
 
 class ArmProbe:
 	var layout: Layout
@@ -266,8 +267,10 @@ func _open_bearing(player: Runner, flow: Flow) -> float:
 	if Vector2.from_angle(current.y).dot(direction) < 0.25 or Layout.ground(player.transform.basis.x).dot(direction) < 0.18: return INF
 	var centre := other.position + Vector3.UP * 1.24
 	if camera.is_position_behind(centre) or not crowd.plan.clear(origin, point): return INF
-	if not crowd.plan.clear(Layout.ground(camera.position), point): return INF
-	if not _orbit.open_frame(camera.position, player.position + Vector3.UP * 1.46, centre): return INF
+	var eye := camera.position
+	var eye_ground := Layout.ground(eye)
+	if eye_ground != origin and not crowd.plan.clear(eye_ground, point): return INF
+	if not _orbit.open_frame(eye, player.position + Vector3.UP * 1.46, centre): return INF
 	return -direction.angle()
 
 func _frame_body(player: Runner, flow: Flow, dt: float) -> void:
@@ -280,7 +283,10 @@ func _frame_body(player: Runner, flow: Flow, dt: float) -> void:
 			# our current heading and the level. Never sample around a corner.
 			var from_body := Layout.ground(player.position)
 			var ahead := Layout.ground(player.transform.basis.x) * 7.4
-			wall = 1.0 - smoothstep(0.31, 0.93, crowd.plan.fraction(from_body, from_body + ahead))
+			# The running minimum cannot rise. Below this bound the
+			# final wall pressure stays exactly one, whatever comes next.
+			var fraction := crowd.plan._clip_fraction(from_body, from_body + ahead, false, WALL_PRESSURE_FULL)
+			wall = 1.0 - smoothstep(WALL_PRESSURE_FULL, 0.93, fraction)
 	_orbit.steer(player.rotation.y, opening, wall, dt)
 
 func _reset_arm_probes() -> void:

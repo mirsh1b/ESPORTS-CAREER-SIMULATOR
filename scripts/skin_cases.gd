@@ -15,13 +15,8 @@ static var _meta: Dictionary = {}
 static var _case_for: Dictionary = {}
 
 static func _tier(row: Dictionary) -> int:
-	match str(row.get("rarity","")):
-		"Экстраординарное": return 4
-		"Тайное": return 3
-		"Засекреченное": return 2
-		"Запрещённое": return 1
-		"Контрабанда": return -1
-		_: return 0
+	# Presentation labels do not determine odds or case eligibility.
+	return int(row.get("case_tier", -1))
 
 static func _prepare() -> void:
 	if not _pools.is_empty(): return

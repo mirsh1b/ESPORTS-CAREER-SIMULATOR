@@ -13,21 +13,18 @@ const CAP := 2.5
 const MAX_ITEMS := 100
 const MAX_RECENT := 40
 const FINANCE_VERSION := 2
-static var _items: Dictionary = {}
 static var _tiers: Dictionary = {}
 
 static func item(id: String) -> Dictionary:
-	if _items.is_empty():
-		for row in Catalog.ITEMS:
-			_items[str(row["id"])] = row
-	return _items.get(id, {})
+	# Inventory/history must still resolve every pre-rebalance ID.
+	return Catalog.item(id)
 
 static func state(c: Dictionary) -> Dictionary:
 	var s: Dictionary = c.get("skin_market",{}) if c.get("skin_market",{}) is Dictionary else {}
 	if not s.get("own") is Array: s["own"] = []
 	if not s.get("npc") is Dictionary: s["npc"] = {}
 	if not s.get("stock") is Dictionary: s["stock"] = {}
-	s["catalog_size"] = Catalog.ITEMS.size()
+	s["catalog_size"] = Catalog.MARKET_ITEMS.size()
 	if not s.get("treasury") is float and not s.get("treasury") is int: s["treasury"] = 100000000
 	if not s.get("recent") is Array: s["recent"] = []
 	if not s.get("volume") is float and not s.get("volume") is int: s["volume"] = 0
@@ -73,6 +70,7 @@ static func wallet(c: Dictionary) -> int:
 	return maxi(0,int(pro.get("balance",0))) if pro is Dictionary else 0
 
 static func stock(c: Dictionary,id: String) -> int:
+	if not Catalog.is_marketable(id): return 0
 	return maxi(0,int(c.get("skin_market",{}).get("stock",{}).get(id,0)))
 
 static func sell_price(id: String, c: Dictionary = {}) -> int:
@@ -87,7 +85,7 @@ static func _record(s: Dictionary,day: int,owner: String,id: String,amount: int,
 	if s["recent"].size()>MAX_RECENT: s["recent"].pop_back()
 
 static func _take(s: Dictionary,id: String,amount: int) -> bool:
-	if amount<=0 or int(s["stock"].get(id,0))<=0: return false
+	if amount<=0 or not Catalog.is_marketable(id) or int(s["stock"].get(id,0))<=0: return false
 	s["stock"][id] = int(s["stock"][id])-1
 	s["treasury"] = int(s["treasury"])+amount
 	return true
@@ -239,7 +237,7 @@ static func _choose(s: Dictionary,p: Dictionary,f: Dictionary,rng: RandomNumberG
 	var best := ""
 	var best_score := -1.0
 	for i in range(14):
-		var row: Dictionary = Catalog.ITEMS[rng.randi_range(0,Catalog.ITEMS.size()-1)]
+		var row: Dictionary = Catalog.MARKET_ITEMS[rng.randi_range(0,Catalog.MARKET_ITEMS.size()-1)]
 		var id := str(row["id"])
 		var price := price_in(s,id)
 		if ids.has(id) or price>cap or (available_only and int(s["stock"].get(id,0))<=0): continue
@@ -349,7 +347,7 @@ static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: i
 			Traits.new_goal(f,rng)
 		f["goal_day"] = day+30+rng.randi_range(0,60)
 	var wish := str(f["wish"])
-	if wish.is_empty() or day>=int(f["wish_until"]) or f["ids"].has(wish):
+	if not Catalog.is_marketable(wish) or day>=int(f["wish_until"]) or f["ids"].has(wish):
 		_wish(s,p,f,rng,day)
 		wish = str(f["wish"])
 	# A player wants a loadout, not every skin in existence. A full collection
@@ -363,7 +361,7 @@ static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: i
 	var drop := Cases.maybe_open(s,f,p,day,rng)
 	if not drop.is_empty():
 		var id := str(drop["id"])
-		if not bool(drop["duplicate"]) and id!=wish and rng.randf()<0.45:
+		if Catalog.is_marketable(id) and not bool(drop["duplicate"]) and id!=wish and rng.randf()<0.45:
 			if not s["listings"].has(owner):
 				s["listings"][owner]={"owner":owner,"name":str(p.get("name",owner)),"id":id,"source":"case","markup":rng.randi_range(100,108),"created":day,"expires":day+rng.randi_range(10,21)}
 			elif rng.randf()<0.4: _npc_sell(s,f,id,day,owner)

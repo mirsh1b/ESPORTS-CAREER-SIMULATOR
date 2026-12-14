@@ -5,7 +5,6 @@ const Supply = preload("res://scripts/skin_supply.gd")
 const Catalog = preload("res://scripts/skin_catalog.gd")
 const History = preload("res://scripts/skin_market_history.gd")
 const Cases = preload("res://scripts/skin_cases.gd")
-static var _metadata: Dictionary = {}
 const MAX_ITEMS := 100
 const MAX_RECENT := 40
 const MAX_PLAYER_LISTINGS := 10
@@ -23,15 +22,10 @@ static func init(s: Dictionary,day: int) -> void:
 static func _market():
 	return load("res://scripts/skin_market.gd")
 
-static func _meta(id: String) -> Dictionary:
-	if _metadata.is_empty():
-		for row in Catalog.ITEMS: _metadata[str(row["id"])]=row
-	return _metadata.get(id,{})
-
 static func quote(s: Dictionary,id: String) -> int:
 	var prices: Dictionary = s.get("prices",{})
 	if prices.has(id): return int(prices[id])
-	return int(_meta(id).get("price",0))
+	return int(Catalog.item(id).get("price",0))
 
 static func _main(c: Dictionary) -> bool:
 	return Cases.account_uid(c)=="faceit_you_main"
@@ -105,7 +99,7 @@ static func _record(s: Dictionary,day: int,seller: String,buyer: String,id: Stri
 	if s["recent"].size()>MAX_RECENT: s["recent"].pop_back()
 
 static func _move(c: Dictionary,s: Dictionary,seller: String,buyer: String,id: String,amount: int,day: int) -> bool:
-	if seller==buyer or amount<=0 or quote(s,id)<=0 or not _valid_account(c,s,seller) or not _valid_account(c,s,buyer): return false
+	if not Catalog.is_marketable(id) or seller==buyer or amount<=0 or quote(s,id)<=0 or not _valid_account(c,s,seller) or not _valid_account(c,s,buyer): return false
 	var from_ids := _ids(s,seller)
 	var to_ids := _ids(s,buyer)
 	if not Supply.has(s,seller,id) or not from_ids.has(id) or to_ids.has(id) or to_ids.size()>=MAX_ITEMS or free_cash(c,s,buyer)<amount: return false
@@ -117,12 +111,13 @@ static func _move(c: Dictionary,s: Dictionary,seller: String,buyer: String,id: S
 	return true
 
 static func listing_valid(s: Dictionary,owner: String,l: Dictionary,day: int) -> bool:
+	if not Catalog.is_marketable(str(l.get("id",""))): return false
 	var f: Dictionary = s.get("npc",{}).get(owner,{})
 	return not f.is_empty() and Supply.has(s,owner,str(l.get("id",""))) and day<int(l.get("expires",0)) and str(l.get("id","")) in f.get("ids",[])
 
 static func publish(s: Dictionary,p: Dictionary,f: Dictionary,day: int,rng: RandomNumberGenerator,force: bool = false) -> void:
 	var owner := str(p["id"])
-	var tradable: Array=f["ids"].filter(func(id): return Supply.has(s,owner,str(id)))
+	var tradable: Array=f["ids"].filter(func(id): return Catalog.is_marketable(str(id)) and Supply.has(s,owner,str(id)))
 	if tradable.is_empty() or s["listings"].has(owner): return
 	var urgent := int(f["balance"])<int(f.get("reserve",0))
 	var style := str(f["style"])
@@ -143,7 +138,7 @@ static func publish(s: Dictionary,p: Dictionary,f: Dictionary,day: int,rng: Rand
 	if style!="TRADER" and not urgent and force:
 		for i in range(mini(4,tradable.size())):
 			var candidate := str(tradable[rng.randi_range(0,tradable.size()-1)])
-			if str(_meta(candidate).get("kind",""))!=str(f["favorite"]):
+			if str(Catalog.item(candidate).get("kind",""))!=str(f["favorite"]):
 				key=candidate
 				break
 	var markup := rng.randi_range(103,114) if style=="TRADER" else rng.randi_range(100,109)
@@ -157,7 +152,7 @@ static func index(s: Dictionary,active: Dictionary,day: int,liquidate: Callable 
 	for raw in rows.keys():
 		var owner := str(raw)
 		var l: Dictionary = rows[owner] if rows[owner] is Dictionary else {}
-		if not active.has(owner):
+		if not active.has(owner) or not Catalog.is_marketable(str(l.get("id",""))):
 			rows.erase(owner)
 			continue
 		if not listing_valid(s,owner,l,day):
@@ -210,6 +205,7 @@ static func listings(c: Dictionary,owner: String = "") -> Array:
 # A separate bounded map supports several player listings without changing
 # the NPC one-listing-per-owner index. Posting never transfers ownership.
 static func player_listing_valid(s: Dictionary,id: String,day: int) -> bool:
+	if not Catalog.is_marketable(id): return false
 	var raw: Variant = s.get("player_listings",{}).get(id,{})
 	if not raw is Dictionary: return false
 	var l: Dictionary = raw
@@ -241,7 +237,7 @@ static func demand(c: Dictionary,id: String,amount: int) -> Dictionary:
 	var wanted := 0
 	var affordable := 0
 	var result := {"wanted":0,"affordable":0}
-	if not _main(c) or quote(c.get("skin_market",{}),id)<=0 or amount<=0: return result
+	if not Catalog.is_marketable(id) or not _main(c) or quote(c.get("skin_market",{}),id)<=0 or amount<=0: return result
 	var s: Dictionary = c.get("skin_market",{})
 	var records: Dictionary = s.get("npc",{})
 	var day := int(c.get("day",1))
@@ -258,7 +254,7 @@ static func demand(c: Dictionary,id: String,amount: int) -> Dictionary:
 	return {"wanted":wanted,"affordable":affordable}
 
 static func post_player_listing(c: Dictionary,id: String,amount: int) -> bool:
-	if not _main(c): return false
+	if not Catalog.is_marketable(id) or not _main(c): return false
 	var s: Dictionary = c.get("skin_market",{})
 	var market_price := quote(s,id)
 	if not Supply.has(s,"you",id) or market_price<=0 or not id in s.get("own",[]) or amount<maxi(1,ceili(float(market_price)*0.95)) or amount>floori(float(market_price)*1.5): return false
@@ -313,7 +309,7 @@ static func swap_quote(c: Dictionary,owner: String,id: String) -> Dictionary:
 	if q.is_empty() or str(q["id"])!=id: return {}
 	var f: Dictionary = s["npc"][owner]
 	var want := str(f.get("wish",""))
-	if want.is_empty() or want==id or not Supply.has(s,"you",want) or not want in s.get("own",[]) or want in f["ids"] or id in s.get("own",[]): return {}
+	if not Catalog.is_marketable(want) or want==id or not Supply.has(s,"you",want) or not want in s.get("own",[]) or want in f["ids"] or id in s.get("own",[]): return {}
 	var a := quote(s,id)
 	var b := quote(s,want)
 	if a<=0 or b<=0 or a>2*b or b>2*a: return {}
@@ -343,7 +339,7 @@ static func accept_swap(c: Dictionary,owner: String,id: String,want: String,expe
 static func daily_offer(c: Dictionary,s: Dictionary,active: Dictionary,day: int) -> void:
 	var pending: Dictionary = s["friend_offer"]
 	if not pending.is_empty():
-		if day>=int(pending.get("expires",0)) or not active.has(str(pending.get("owner",""))) or not friend(c,str(pending.get("owner",""))): s["friend_offer"]={}
+		if not _offer_marketable(pending) or day>=int(pending.get("expires",0)) or not active.has(str(pending.get("owner",""))) or not friend(c,str(pending.get("owner",""))): s["friend_offer"]={}
 		else: return
 	if day<int(s["offer_next"]) or not _main(c): return
 	var rng := RandomNumberGenerator.new()
@@ -360,7 +356,7 @@ static func daily_offer(c: Dictionary,s: Dictionary,active: Dictionary,day: int)
 		var l: Dictionary = s["listings"].get(owner,{})
 		var want := str(f.get("wish",""))
 		var offer := {"owner":owner,"name":str(active[owner].get("name",owner)),"expires":day+7,"created":day}
-		if not want.is_empty() and Supply.has(s,"you",want) and want in s["own"] and not want in f["ids"]:
+		if Catalog.is_marketable(want) and Supply.has(s,"you",want) and want in s["own"] and not want in f["ids"]:
 			if listing_valid(s,owner,l,day):
 				var q := swap_quote(c,owner,str(l["id"]))
 				if not q.is_empty():
@@ -376,11 +372,15 @@ static func daily_offer(c: Dictionary,s: Dictionary,active: Dictionary,day: int)
 			s["friend_offer"]=offer
 			return
 
+static func _offer_marketable(offer: Dictionary) -> bool:
+	if not Catalog.is_marketable(str(offer.get("id",""))): return false
+	return offer.get("kind","")!="SWAP" or Catalog.is_marketable(str(offer.get("want","")))
+
 static func friend_offer(c: Dictionary) -> Dictionary:
 	if not _main(c): return {}
 	var s: Dictionary = c.get("skin_market",{})
 	var offer: Dictionary = s.get("friend_offer",{})
-	if offer.is_empty() or int(c.get("day",1))>=int(offer.get("expires",0)): return {}
+	if not _offer_marketable(offer) or int(c.get("day",1))>=int(offer.get("expires",0)): return {}
 	var owner := str(offer.get("owner",""))
 	var id := str(offer.get("id",""))
 	if not friend(c,owner) or not _active(c,owner): return {}

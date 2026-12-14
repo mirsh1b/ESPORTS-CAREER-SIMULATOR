@@ -9,7 +9,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "skins"
 OUT.mkdir(parents=True, exist_ok=True)
 text = (ROOT / "scripts" / "skin_catalog.gd").read_text(encoding="utf-8")
-rows = json.loads(text.split("const ITEMS := ", 1)[1])
+rows = json.loads(text.split("const SOURCE_ITEMS := ", 1)[1])
 
 def fetch(row):
     key = row["id"]

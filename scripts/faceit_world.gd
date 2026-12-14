@@ -1976,7 +1976,7 @@ static func advance_world(career: Dictionary, excluded: Array = [], target_day: 
 			totals["last_maps"] = 0
 			totals["last_rounds"] = 0
 			career["background_simulation"] = totals
-		var status_snapshot := LinkProfileStatus.faceit_snapshot(career) if not bool(career.get("_world_generation_active",false)) else {}
+		var status_snapshot := LinkProfileStatus.faceit_snapshot(career,true) if not bool(career.get("_world_generation_active",false)) else {}
 		var chronicle_budget: int=Time.get_ticks_usec()
 		for p in career["faceit_players"]:
 			Chronicle.observe(p,day)

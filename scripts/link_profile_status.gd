@@ -295,12 +295,12 @@ static func _write(person: Dictionary,topic: String,day: int,detail: String="",s
 
 # Weekly call is staggered, cheap, and has no simulation RNG. No private
 # FACEIT aliases, fatigue, finances, relationships or private chat are read.
-static func faceit_snapshot(c: Dictionary) -> Dictionary:
+static func faceit_snapshot(c: Dictionary,ownership_only: bool=false) -> Dictionary:
 	var service: Variant=c.get("darknet_service",{})
 	if not service is Dictionary or not service.get("active",{}) is Dictionary or not service.get("npc_active",{}) is Dictionary: return {}
 	for worker in service.get("npc_active",{}).values():
 		if not worker is Dictionary: return {}
-	return Foundation.snapshot(c)
+	return Foundation.ownership_snapshot(c) if ownership_only else Foundation.snapshot(c)
 
 static func _public_faceit(person: Dictionary,snapshot: Dictionary) -> bool:
 	if snapshot.is_empty() or not snapshot.get("issues",[]).is_empty() or not Connections.npc_connected(person): return false

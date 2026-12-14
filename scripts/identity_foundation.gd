@@ -41,7 +41,17 @@ static func _loan(out: Dictionary, row: Dictionary, executor: String, seen: Dict
 # Derived snapshot of normalized legacy inventory. No mutation, account creation,
 # inferred public identity, or persistence of a second ownership ledger.
 static func snapshot(c: Dictionary) -> Dictionary:
-	var out := {"people":{"you":person_keys("you")},"accounts":{},"conflicts":{},"issues":[]}
+	return _snapshot(c,true)
+
+# The daily LINK review only consumes accounts, conflicts and issues.
+# Person membership is still validated for every account and loan.
+static func ownership_snapshot(c: Dictionary) -> Dictionary:
+	return _snapshot(c,false)
+
+static func _snapshot(c: Dictionary,include_people: bool) -> Dictionary:
+	var out := {"people":{},"accounts":{},"conflicts":{},"issues":[]}
+	var people: Dictionary=out["people"]
+	people["you"]=person_keys("you") if include_people else true
 	var players: Variant=c.get("faceit_players",[])
 	var active := {}
 	if players is Array:
@@ -52,7 +62,7 @@ static func snapshot(c: Dictionary) -> Dictionary:
 				out["issues"].append("INVALID_PERSON:"+id)
 				continue
 			active[id]=true
-			out["people"][id]=person_keys(id)
+			people[id]=person_keys(id) if include_people else true
 			if not bool(p.get("faceit_no_account",false)) and not p.has("retired_day"):
 				_account(out,_id(p.get("faceit_account_uid","faceit_primary_"+id)),id,id)
 	else:
@@ -64,7 +74,7 @@ static func snapshot(c: Dictionary) -> Dictionary:
 		if id.is_empty() or id=="you" or active.has(id) or not retired[key] is Dictionary:
 			out["issues"].append("INVALID_RETIRED_PERSON:"+id)
 			continue
-		out["people"][id]=person_keys(id)
+		people[id]=person_keys(id) if include_people else true
 	var accounts := _dict(c.get("faceit_accounts"))
 	if not bool(accounts.get("account_schema_v5",false)) or not accounts.get("own") is Dictionary or not accounts.get("npc") is Dictionary:
 		out["issues"].append("UNNORMALIZED_ACCOUNTS")
@@ -89,4 +99,5 @@ static func snapshot(c: Dictionary) -> Dictionary:
 	var workers := _dict(service.get("npc_active"))
 	for key in workers:
 		_loan(out,_dict(workers[key]),_id(key),seen)
+	if not include_people: out.erase("people")
 	return out

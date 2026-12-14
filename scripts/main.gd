@@ -5660,7 +5660,7 @@ func _refresh_clock(refresh_faceit_population: bool=true) -> void:
 		AimUI.refresh_cups(self)
 
 
-func _refresh_sleep_progress_ui() -> void:
+func _refresh_sleep_progress_ui(draw_clock: bool) -> void:
 	# An incompletely initialized career is not a running clock.
 	if career.is_empty() or not career.has("day"):
 		return
@@ -5668,11 +5668,12 @@ func _refresh_sleep_progress_ui() -> void:
 	# Clock labels are driven by the lightweight display path every frame.
 	# If no animated timestamp is active, refresh the settled clock directly;
 	# activity progress still has to be visible without rebuilding the page.
-	if morning_start_stamp>=0:
-		_draw_morning_clock(true)
-	else:
-		var minute := int(s["minute"])
-		_refresh_global_time_status(minute,_playing_room(),minute>=Calendar.NIGHT or minute<Calendar.MORNING)
+	if draw_clock:
+		if morning_start_stamp>=0:
+			_draw_morning_clock(true)
+		else:
+			var minute := int(s["minute"])
+			_refresh_global_time_status(minute,_playing_room(),minute>=Calendar.NIGHT or minute<Calendar.MORNING)
 	_refresh_calendar_dashboard(s,morning_start_stamp<0)
 	_refresh_strain_meters()
 	if active_page=="CS_UPDATES" and int(get_meta("cs_updates_day",-1))!=int(career.get("day",1)):
@@ -7252,9 +7253,10 @@ func _morning_wait_seconds(speed: float, elapsed_usec: int) -> float:
 
 
 func _morning_segment_committed(stamp: int) -> void:
-	# Called only after all events for a calendar segment have settled.
-	if morning_start_stamp<0: return
-	morning_committed_stamp=maxi(morning_committed_stamp,stamp)
+	# Called after a settled segment; the enclosing slice can return the
+	# same absolute stamp again. Keep the final clock strictly monotonic.
+	if morning_start_stamp<0 or stamp<=morning_committed_stamp: return
+	morning_committed_stamp=stamp
 	activity_progress=clampi(roundi(100.0*float(morning_committed_stamp-morning_start_stamp)/float(maxi(1,morning_target_stamp-morning_start_stamp))),0,100)
 
 
@@ -7277,10 +7279,12 @@ func _draw_morning_clock(force: bool = false) -> void:
 	var minute := posmod(shown,1440)
 	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
 	if is_instance_valid(calendar_status_label):
-		calendar_status_label.text=Calendar.display_date(day,ui_language)+"  ·  "+Calendar.clock_text(minute)
+		var caption := Calendar.display_date(day,ui_language)+"  ·  "+Calendar.clock_text(minute)
+		if calendar_status_label.text!=caption: calendar_status_label.text=caption
 		_calendar_dashboard_time_rail(minute)
 	if is_instance_valid(calendar_progress_label):
-		calendar_progress_label.text=_time_activity_caption()+"  ·  %d%%"%activity_progress
+		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress
+		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 
 
 func _morning_stop_requested() -> bool:
@@ -7371,7 +7375,9 @@ func _calendar_sleep() -> void:
 			slept_minutes += elapsed
 		remaining -= elapsed
 		_morning_segment_committed(after)
-		_refresh_sleep_progress_ui()
+		# The finishing slice snaps and draws once below without yielding.
+		# Refresh other panels here, not an intermediate clock frame.
+		_refresh_sleep_progress_ui(remaining > 0 and not _morning_stop_requested())
 		if remaining > 0 and not _morning_stop_requested():
 			# Simulation work counts toward pacing instead of paying a fixed
 			# delay on top of it. Never skip or enlarge a simulation step.

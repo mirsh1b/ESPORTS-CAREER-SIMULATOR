@@ -300,15 +300,27 @@ func _compose(player: Runner, dt: float) -> void:
 	var wide_room := _orbit.limits(anchor, Layout.lift(wide))
 	var shoulder_room := minf(forward, wide_room.x)
 	var adjusted := 1.0
-	if shoulder_room < 0.98 and mix_in < 0.999:
-		var centre := crowd.plan.fraction(ground, ground + central, low)
-		centre = minf(centre, _orbit.limits(anchor, Layout.lift(central)).x)
-		adjusted = 1.0 - smoothstep(0.03, 0.44, centre - shoulder_room)
+	var centre_fraction := 0.0
+	var centre_room := Vector2.ZERO
+	var centre_checked := shoulder_room < 0.98 and mix_in < 0.999
+	if centre_checked:
+		centre_fraction = crowd.plan.fraction(ground, ground + central, low)
+		centre_room = _orbit.limits(anchor, Layout.lift(central))
+		adjusted = 1.0 - smoothstep(0.03, 0.44, minf(centre_fraction, centre_room.x) - shoulder_room)
 	_shoulder = move_toward(_shoulder, adjusted, dt * 4.65)
 	var travel := central.lerp(wide, _shoulder) if _shoulder < 0.999 else wide
-	var fraction := crowd.plan.fraction(ground, ground + travel, low) if _shoulder < 0.999 else forward
+	var fraction := forward
+	var room := wide_room
+	if _shoulder < 0.999:
+		# Only reuse the exact arm just checked at this anchor and height.
+		# Do not replace an intermediate blend with its nearest endpoint.
+		if centre_checked and travel == central:
+			fraction = centre_fraction
+			room = centre_room
+		elif centre_checked or travel != wide:
+			fraction = crowd.plan.fraction(ground, ground + travel, low)
+			room = _orbit.limits(anchor, Layout.lift(travel))
 	var limit := maxf(0.0, fraction - 0.085) if fraction < 1.0 else 1.0
-	var room := _orbit.limits(anchor, Layout.lift(travel)) if _shoulder < 0.999 else wide_room
 	limit = minf(limit, room.x)
 	# Obstructions shorten the arm immediately. Extension and rising out
 	# from under an awning are eased, even with gameplay paused.

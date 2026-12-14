@@ -45,14 +45,22 @@ static func _static_init() -> void:
 			_scatter[i] = Vector2(2.7*cos(i*8.01),5.6*sin(i*4.371))
 
 
-static func _spot(img: Image, center: Vector2, width: float, height: float, shade: float, opacity: float) -> void:
+static func _spot(img: Image, center: Vector2, width: float, height: float, shade: float, opacity: float, x_term: PackedFloat64Array) -> void:
 	var size := img.get_width()
 	var rr := width*width
 	var hh := height*height
+	var first_x := maxi(0,floori(center.x-width))
+	var past_x := mini(ceili(center.x+width)+1,size)
+	if first_x >= past_x: return
+	# One double-precision column term per brush, not per row. Never
+	# approximate the edge, smoothstep or the previous RGBA8 pixel.
+	for x in range(first_x,past_x):
+		x_term[x] = (x-center.x)*(x-center.x)/rr
 	for y in range(maxi(0,floori(center.y-height)),mini(ceili(center.y+height)+1,size)):
 		var h := (y-center.y)*(y-center.y)/hh
-		for x in range(maxi(0,floori(center.x-width)),mini(ceili(center.x+width)+1,size)):
-			var d := h + (x-center.x)*(x-center.x)/rr
+		if h >= 1.0: continue # d adds a nonnegative term.
+		for x in range(first_x,past_x):
+			var d := h + x_term[x]
 			if d<1.0:
 				var a := opacity * (1.0-smoothstep(0.35,1.0,d))
 				if a > img.get_pixel(x,y).a:
@@ -71,6 +79,8 @@ static func _stamp() -> ImageTexture:
 	# without thousands of remote particles or a frame-by-frame texture.
 	var img := Image.create(224,224,false,Image.FORMAT_RGBA8)
 	img.fill(Color(1.0,1.0,1.0,0.0))
+	var x_term := PackedFloat64Array()
+	x_term.resize(img.get_width())
 	var middle := Vector2(102,105)
 	for i in 58:
 		var theta := _hash(5*i+2)*TAU
@@ -83,14 +93,14 @@ static func _stamp() -> ImageTexture:
 		for j in reach:
 			var r := thickness*(1.0-0.72*j/reach)
 			var p := start + spray*(j*2.7 + 4.0*_hash(i*9+j))
-			_spot(img,p,r*1.24,r,shade,0.82+0.18*_hash(3*i+j))
+			_spot(img,p,r*1.24,r,shade,0.82+0.18*_hash(3*i+j),x_term)
 	for i in 318:
 		var edge := Vector2.RIGHT.rotated(_hash(i*17+2)*TAU)
 		var speed := _hash(i*17+7)
 		var p := middle + edge*Vector2(1.3,0.93)*(14+90*speed)
 		p.y -= 0.21*(p.x-middle.x)
 		var radius := 0.72 + (4.4-3.23*speed)*pow(_hash(i*17+8),2.33)
-		_spot(img,p,radius*1.16,radius,0.39+_hash(i*17+22)*0.59,0.63+0.37*_hash(i*17+12))
+		_spot(img,p,radius*1.16,radius,0.39+_hash(i*17+22)*0.59,0.63+0.37*_hash(i*17+12),x_term)
 	# Freeze the short-lived cloud before adding vertical runs to masonry.
 	var cloud := img.duplicate() as Image
 	cloud.generate_mipmaps()
@@ -99,7 +109,7 @@ static func _stamp() -> ImageTexture:
 	for i in 72:
 		var theta := _hash(i*28+5)*TAU
 		var point := middle + Vector2(cos(theta),sin(theta)*0.82)*_hash(i*37)*37.0
-		_spot(cloud,point,8.0+_hash(i+83)*14.0,4.0+_hash(i+1)*9.0,0.44+0.46*_hash(i+81),0.97)
+		_spot(cloud,point,8.0+_hash(i+83)*14.0,4.0+_hash(i+1)*9.0,0.44+0.46*_hash(i+81),0.97,x_term)
 	cloud.generate_mipmaps()
 	_ground = ImageTexture.create_from_image(cloud)
 	for i in 9:
@@ -109,7 +119,7 @@ static func _stamp() -> ImageTexture:
 		var tone := _hash(4*i)*0.53+0.37
 		for j in length:
 			var p := start+Vector2(0.028*j+sin(j*0.31+i)*0.39,j)
-			_spot(img,p,radius+(1.15 if j==length-1 else 0.0),2.25,tone,0.80)
+			_spot(img,p,radius+(1.15 if j==length-1 else 0.0),2.25,tone,0.80,x_term)
 	img.generate_mipmaps()
 	_mask = ImageTexture.create_from_image(img)
 	return _mask

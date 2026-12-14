@@ -62,6 +62,7 @@ var contacts: Array[MeshInstance3D] = []
 # The walking presentation can supply a final local carry for this pose.
 # Wrist, elbow and shoulder calculations always stay in uncarried space.
 var _carry_arms := false
+var _upright_stride := false
 var _arm_carry := Transform3D.IDENTITY
 # Uncarried transforms for the current stride solve, never previous-frame
 # state. Direct AIM and late falls still publish their nodes immediately.
@@ -447,30 +448,41 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	var forward := home == (round_number % 4 >= 2)
 	var crouch := 0.81 if forward else 0.12
 	var style := posmod(round_number + (1 if home else 0), 3)
-	var fall := smoothstep(0.01, 0.875, drop)
-	var fold := smoothstep(0.15, 0.926, drop)
-	var spring := sin(smoothstep(0.823, 1.0, drop) * PI)
-	var reaction := sin(smoothstep(0.0, 0.51, drop) * PI)
+	# Only the normal, finite walking rig can bypass a zero-weight landing.
+	# No epsilon: even the first nonzero phase retains its full fall solve.
+	_upright_stride = (_carry_arms and drop==0.0 and stagger==0.0 and absf(near_side)==1.0
+		and approach>=0.80 and approach<=0.93 and pulse>=0.0 and pulse<=1.0
+		and relax>=0.0 and relax<=0.40 and is_finite(weight) and is_finite(breath))
 	var hip := Vector3(0.006 + weight*0.014 + approach*(0.012+0.106*crouch),
 		0.902 + breath*0.008 - approach*(0.019+0.124*crouch), 0.0)
 	hip += Vector3(-0.027*pulse - 0.048*stagger, -0.023*stagger, 0)
 	var lean := -0.121 - approach*(0.033+0.157*crouch) + pulse*0.044 + stagger*(0.123 if zone=="LEGS" else 0.225)
 	var waist_turn := -near_side * (0.328+0.203*crouch+0.045*weight)
-	var landing := Vector3(-0.235,0.146,0.004)
+	var torso_pitch := lean
+	var torso_yaw := waist_turn
+	var fold := 0.0
 	var pitch := 1.525
-	var roll := 0.0
-	match style:
-		1: # Quarter turn onto the side.
-			landing = Vector3(-0.157,0.197,0.012)
-			pitch = 0.82
-			roll = near_side*1.375
-		2: # Knees fold first, then the upper body.
-			landing = Vector3(-0.077,0.156,-0.012)
-			pitch = -1.294
-	var destination := landing + Vector3.UP*0.022*spring
-	hip = hip.lerp(destination, fall) + Vector3.LEFT*reaction*0.042
-	var torso_pitch := lerpf(lean,pitch,fold) + 0.26*reaction - signf(pitch)*spring*0.057
-	var torso_yaw := lerpf(waist_turn, near_side*(0.22 if style==2 else -0.147), fold)
+	var roll := near_side*1.375 if style==1 else 0.0
+	var spring := 0.0
+	var reaction := 0.0
+	if not _upright_stride:
+		var fall := smoothstep(0.01, 0.875, drop)
+		fold = smoothstep(0.15, 0.926, drop)
+		spring = sin(smoothstep(0.823, 1.0, drop) * PI)
+		reaction = sin(smoothstep(0.0, 0.51, drop) * PI)
+		var landing := Vector3(-0.235,0.146,0.004)
+		match style:
+			1: # Quarter turn onto the side.
+				landing = Vector3(-0.157,0.197,0.012)
+				pitch = 0.82
+			2: # Knees fold first, then the upper body.
+				landing = Vector3(-0.077,0.156,-0.012)
+				pitch = -1.294
+		var destination := landing + Vector3.UP*0.022*spring
+		hip = hip.lerp(destination, fall) + Vector3.LEFT*reaction*0.042
+		torso_pitch = lerpf(lean,pitch,fold) + 0.26*reaction - signf(pitch)*spring*0.057
+		torso_yaw = lerpf(waist_turn, near_side*(0.22 if style==2 else -0.147), fold)
+	# Preserve the sign of a mirrored zero roll, and the original basis order.
 	var roll_frame := Basis(Vector3.RIGHT,roll*fold)
 	var turn := Basis(Vector3.BACK,torso_pitch) * roll_frame * Basis(Vector3.UP,torso_yaw)
 	_torso_local = Transform3D(turn,hip)
@@ -479,7 +491,8 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	var neck := hip + turn*Vector3(0.059,0.679,0)
 	neck.y = maxf(0.158, neck.y)
 	var nod := -approach*(0.049+0.083*crouch) + pulse*0.031 + stagger*(0.29 if zone=="HEAD" else 0.115)
-	nod = lerpf(nod,pitch*0.97,fold) + 0.284*reaction - 0.061*spring
+	if not _upright_stride:
+		nod = lerpf(nod,pitch*0.97,fold) + 0.284*reaction - 0.061*spring
 	_head_local = Transform3D(Basis(Vector3.BACK,nod) * roll_frame * _local_axes().neck,neck)
 	if not _carry_arms: helmet.transform = _head_local
 	_pose_prop(hip,turn,approach,crouch,pulse,stagger,relax,breath,fold,style)
@@ -487,6 +500,7 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	for i in 2:
 		_pose_leg(i,round_number,elapsed,hip,crouch,drop,style,zone)
 		_pose_arm(i,hip,turn,fold)
+	_upright_stride = false
 
 
 func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse: float, stagger: float, relax: float, breath: float, fold: float, style: int) -> void:
@@ -499,12 +513,13 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 	var centre := shoulder + Vector3(forward + 0.042*approach - 0.038*pulse - 0.026*stagger,
 		(0.068 if short else 0.048) + 0.035*approach - 0.026*crouch + 0.013*pulse, near_side*0.044)
 	centre += Vector3(-0.087,-0.236,near_side*0.071) * relax
-	var low := Vector3(0.283 if style==2 else -0.162,0.153,near_side*(0.326 if style==2 else 0.367))
-	if style == 1:
-		low += Vector3(0.226,0.035,near_side*0.091)
-	var inertia := sin(PI*fold)
-	centre = centre.lerp(low,fold) + Vector3(0.015,0.085,near_side*0.082)*inertia
-	tilt = lerpf(tilt,-0.114 if short else -0.089,fold) - 0.268*inertia
+	if not _upright_stride:
+		var low := Vector3(0.283 if style==2 else -0.162,0.153,near_side*(0.326 if style==2 else 0.367))
+		if style == 1:
+			low += Vector3(0.226,0.035,near_side*0.091)
+		var inertia := sin(PI*fold)
+		centre = centre.lerp(low,fold) + Vector3(0.015,0.085,near_side*0.082)*inertia
+		tilt = lerpf(tilt,-0.114 if short else -0.089,fold) - 0.268*inertia
 	var twist := -near_side*fold*(0.643 if style==1 else 0.387)
 	var axes := Basis(Vector3.UP,twist) * Basis(Vector3.BACK,tilt)
 	centre.y = maxf(centre.y, 0.054 - (axes * marker.flash).y)
@@ -523,7 +538,8 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 	gloves[i].transform = _arm_carry*hand if _carry_arms else hand
 	var wrist := hand * Vector3(-0.042,-0.026,0.004*side)
 	var bend := Vector3(-0.296,-0.939,side*(0.455 if close else 0.235))
-	bend = bend.lerp(Vector3(0.041,-0.294,side*0.961),fold)
+	if not _upright_stride:
+		bend = bend.lerp(Vector3(0.041,-0.294,side*0.961),fold)
 	var elbow := _joint(shoulder,wrist,bend,0.303 if close else 0.321)
 	elbow.y = maxf(0.085,elbow.y)
 	_span(arms[i],shoulder,elbow,_carry_arms,_arm_carry)

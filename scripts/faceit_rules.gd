@@ -684,7 +684,7 @@ static func paid_partner(c: Dictionary,id: String) -> bool:
 	var service=load("res://scripts/darknet_service.gd")
 	return bool(service._partner_valid(c,contract))
 
-static func party_reason(c: Dictionary, id: String, incoming: bool = false) -> String:
+static func party_reason(c: Dictionary, id: String, incoming: bool = false, social_view: Dictionary = {}) -> String:
 	if bool(Accounts.owner(c,id).get("faceit_no_account",false)):
 		return "NO FACEIT ACCOUNT"
 	if c.get("npc_generations", {}).get("retired", {}).has(Accounts.owner_id(id)):
@@ -692,7 +692,7 @@ static func party_reason(c: Dictionary, id: String, incoming: bool = false) -> S
 	var reservation := Activity.commitment_for(c,id,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",queue_hour(c)*60)))
 	if not reservation.is_empty():
 		return reservation
-	var s := social(c)
+	var s := social(c) if social_view.is_empty() else social_view
 	var p := contact_profile(c,id)
 	# The paid agreement is not a permanent friend or a rating exception.
 	var contracted:=paid_partner(c,id)
@@ -892,8 +892,8 @@ static func presence_detail(c: Dictionary, id: String, status: String) -> String
 		return "%02d:%02d" % [floori(float(posmod(until,1440))/60.0),posmod(until,60)]
 	return ""
 
-static func availability_reason(c: Dictionary, id: String) -> String:
-	var status := presence(c,id)
+static func availability_reason(c: Dictionary, id: String, live: Variant=null) -> String:
+	var status := presence(c,id,[],live)
 	return "" if status in ["ONLINE",SharedQueue.STATUS] else status
 
 static func can_message_in(c: Dictionary,s: Dictionary,id: String) -> bool:
@@ -993,16 +993,19 @@ static func party_accept_reason(c: Dictionary, id: String) -> String:
 	var reason := party_reason(c,id,true)
 	return availability_reason(c,id) if reason.is_empty() else reason
 
-static func party_invite_reason(c: Dictionary, id: String,allow_group_join: bool=false) -> String:
+# A synchronous UI pass may supply its freshly normalized social state and
+# owner set. No cache survives a frame. Actual invitations use fresh reads.
+static func party_invite_reason(c: Dictionary, id: String,allow_group_join: bool=false,social_view: Dictionary={},live: Variant=null) -> String:
 	if not allow_group_join and SharedQueue.LFG.locked(c).has(Accounts.owner_id(id)): return "Игрок уже договорился играть в другой пати."
-	if Dialogue.minute(c)<int(npc_party_review(c,id).get("until",0)): return "Этот игрок пока не хочет снова играть с тобой."
-	var reason := party_reason(c,id)
+	if Dialogue.minute(c)<int(npc_party_review(c,id,social_view).get("until",0)): return "Этот игрок пока не хочет снова играть с тобой."
+	var reason := party_reason(c,id,false,social_view)
 	if not reason.is_empty():
 		return reason
-	var status := availability_reason(c,id)
+	var status := availability_reason(c,id,live)
 	if not status.is_empty():
 		return status
-	if Dialogue.minute(c) < int(social(c)["party_cooldown"].get(id,0)):
+	var view := social(c) if social_view.is_empty() else social_view
+	if Dialogue.minute(c) < int(view["party_cooldown"].get(id,0)):
 		return "PARTY INVITE COOLDOWN"
 	return ""
 
@@ -1158,8 +1161,9 @@ static func request_party(c: Dictionary, id: String, online: bool, busy: bool, e
 	return "PARTY INVITATION ACCEPTED"
 
 # Preview exact admission constraints without granting a temporary guest pass.
-static func npc_party_review(c: Dictionary,id: String) -> Dictionary:
-	var all: Variant=social(c).get("npc_party_reviews",{})
+static func npc_party_review(c: Dictionary,id: String,social_view: Dictionary={}) -> Dictionary:
+	var view:=social(c) if social_view.is_empty() else social_view
+	var all: Variant=view.get("npc_party_reviews",{})
 	if not all is Dictionary: return {}
 	var record: Variant=all.get(id,{})
 	if not record is Dictionary: return {}

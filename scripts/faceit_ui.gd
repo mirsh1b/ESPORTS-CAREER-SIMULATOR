@@ -580,7 +580,7 @@ static func party(ui, card: Control) -> void:
 			toggle.add_theme_font_size_override("font_size",16)
 		toggle.add_theme_color_override("font_color",presence_color(friend_status))
 		toggle.button_pressed = ui.party_ids.has(id)
-		var reason := "PARTY FULL" if ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id)
+		var reason := "PARTY FULL" if ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id,false,state)
 		toggle.disabled = ui.match_busy or ui.activity_busy or p.has("retired_day") or (not toggle.button_pressed and (ui.party_ids.size() >= World.PARTY_LIMIT or not reason.is_empty()))
 		toggle.tooltip_text = presence_text(ui,id,friend_status)+("\n"+ui._t(reason) if not reason.is_empty() else "")
 		toggle.toggled.connect(ui._toggle_party.bind(id))
@@ -894,7 +894,7 @@ static func presence_signature(ui) -> String:
 			detail = str(floori(float(detail.trim_suffix("′"))/5.0))
 		signature.append("%s:%s:%s" % [id,status,detail])
 		if status in ["ONLINE","QUEUED FOR FACEIT"]:
-			signature.append(Rules.party_invite_reason(ui.career,id))
+			signature.append(Rules.party_invite_reason(ui.career,id,false,s,live))
 	signature.append(str(ui.party_ids))
 	signature.append(str(s["invites"]))
 	if ui.social_tab=="PARTNERS" and ui.active_page=="SOCIAL":
@@ -1096,7 +1096,7 @@ static func _social_workspace(ui, s: Dictionary, contacts: Array, parent: Contro
 	if not known:
 		ui.social_contact_id = ""
 		ui.social_show_inquiry = false
-	_fill_contacts(ui, list, results, contacts)
+	_fill_contacts(ui, list, results, contacts,s)
 	_social_detail(ui, right, s, contacts)
 	workspace.set_meta("contacts",contacts)
 	search.text_changed.connect(func(value: String):
@@ -1130,15 +1130,15 @@ static func refresh_contacts(ui) -> bool:
 	var state := Rules.social(ui.career)
 	var contacts: Array = workspace.get_meta("contacts",[])
 	contacts.assign(_contacts(ui,state,Rules.live_owners(ui.career)))
-	_fill_contacts(ui,list,results,contacts)
+	_fill_contacts(ui,list,results,contacts,state)
 	_social_detail(ui,right,state,contacts)
 	if ui.faceit_workspace: SocialDesign.refresh(ui,contacts)
 	return true
 
-static func _fill_contacts(ui, list: ItemList, results: Label, contacts: Array) -> void:
+static func _fill_contacts(ui, list: ItemList, results: Label, contacts: Array, prepared: Dictionary={}) -> void:
 	list.clear()
 	var club_context:=ClubBadge.ui_context(ui.career)
-	var social_state:=Rules.social(ui.career)
+	var social_state:=Rules.social(ui.career) if prepared.is_empty() else prepared
 	var card_parent := list.get_parent().find_child("FaceitContactCards" if ui.faceit_workspace else "LinkContactCards",true,false) as VBoxContainer
 	var card_scroll := card_parent.get_parent() as ScrollContainer if card_parent!=null and ui.faceit_workspace else null
 	var saved_scroll := card_scroll.scroll_vertical if card_scroll!=null else 0
@@ -2800,8 +2800,9 @@ static func _faceit_account_reports(ui,parent: Control,id: String) -> void:
 static func _profile_social(ui, parent: Control, p: Dictionary, id: String, row_context: Dictionary = {}) -> void:
 	var info: VBoxContainer = ui._card(parent, "ДАННЫЕ ИГРОКА", "", 0)
 	if id != "you":
-		info.add_child(ui._label(ui._t("Personality: %s  ·  Relationship: %+d") % [ui._t(Rules.personality(id)), int(Rules.social(ui.career)["relationships"].get(id,0))], 13, WHITE, true))
-		var friend := Rules.is_friend(ui.career, id)
+		var profile_social:=Rules.social(ui.career)
+		info.add_child(ui._label(ui._t("Personality: %s  ·  Relationship: %+d") % [ui._t(Rules.personality(id)), int(profile_social["relationships"].get(id,0))], 13, WHITE, true))
+		var friend := Rules.is_friend_in(ui.career,profile_social,id)
 		friendship_controls(ui,info,id)
 		if friend:
 			friendship_history_panel(ui,info,id,World.current_team_friend_ids(ui.career,"you").has(id))
@@ -2826,20 +2827,20 @@ static func _profile_social(ui, parent: Control, p: Dictionary, id: String, row_
 			info.add_child(ui._button("НАПИСАТЬ", Callable(ui, "_open_social_contact").bind(id), true))
 			var joined: bool = id in ui.party_ids
 			var invite: Button = ui._button("УДАЛИТЬ ИЗ ПАТИ" if joined else "ПРИГЛАСИТЬ В ПАТИ",Callable(ui,"_toggle_party").bind(not joined,id),not joined)
-			var reason := "PARTY FULL" if not joined and ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id)
+			var reason := "PARTY FULL" if not joined and ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id,false,profile_social)
 			invite.disabled = ui.match_busy or ui.activity_busy or (not joined and (not reason.is_empty() or ui.party_ids.size()>=World.PARTY_LIMIT))
 			invite.tooltip_text = ui._t(reason) if not reason.is_empty() else invite.text
 			info.add_child(invite)
 			bond_panel(ui, info, id)
 		info.add_child(ui._label(ui._t("TEAMMATE REPUTATION: %d / 100") % Rules.reputation(ui.career, id), 13, GREEN, true))
 		for kind in ["muted", "blocked"]:
-			var enabled: bool = id in Rules.social(ui.career)[kind]
+			var enabled: bool = id in profile_social[kind]
 			var restriction: Button = ui._button(("СНЯТЬ МУТ" if enabled else "ЗАМЬЮТИТЬ") if kind == "muted" else ("РАЗБЛОКИРОВАТЬ" if enabled else "ЗАБЛОКИРОВАТЬ"), Callable(ui, "_set_npc_restriction").bind(id, kind, not enabled), false)
 			restriction.disabled = ui.activity_busy or (ui.match_busy and kind == "blocked")
 			info.add_child(restriction)
-		var shared: Dictionary = Rules.social(ui.career)["shared_matches"].get(id, {})
+		var shared: Dictionary = profile_social["shared_matches"].get(id, {})
 		var shared_card: VBoxContainer = ui._card(parent, "ИГРАЛИ ВМЕСТЕ", "%d МАТЧЕЙ · %d ПОБЕД" % [int(shared.get("played", 0)), int(shared.get("wins", 0))], 0)
-		var rival: Dictionary = Memories.dictionary(Rules.social(ui.career)["rivals"].get(id))
+		var rival: Dictionary = Memories.dictionary(profile_social["rivals"].get(id))
 		shared_card.add_child(ui._label(ui._t("Against: %d games · %d wins | Disputes: %d") % [int(rival.get("played", 0)), int(rival.get("wins", 0)), int(shared.get("conflicts", 0))], 12, WHITE, true))
 		if int(shared.get("rated", 0)) > 0:
 			shared_card.add_child(ui._label(ui._t("Average teammate rating: %.2f") % (float(shared.get("rating_sum", 0.0)) / int(shared["rated"])), 12, WHITE, true))

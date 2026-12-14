@@ -2186,6 +2186,7 @@ static func live_snapshot(p: Dictionary) -> Dictionary:
 	out["dynamic_career"]={"motivation":p.get("dynamic_career",{}).get("motivation",70.0)}
 	var life: Dictionary = p.get("career_life",{})
 	out["career_life"] = {"club":life.get("club",""),"mix":life.get("mix","")}
+	if life.has("club_tier"): out["career_life"]["club_tier"] = life["club_tier"]
 	# The history scan is unnecessary for accounts outside the exact public criteria.
 	out["potential_smurf"] = Accounts.suspicion_eligible(p) and Accounts.suspected(p,stats(p))
 	out["grief_protected"]=RankedGrief.protected_player(p)

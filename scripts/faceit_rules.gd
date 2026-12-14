@@ -85,7 +85,7 @@ static func professional_label(c: Dictionary,id: String) -> String:
 		if not club.is_empty():
 			return ["T3 PRO","T2 PRO","T1 PRO"][clampi(int(club.get("tier",0)),0,2)]
 		# Older saves can have the career-life tag before market migration.
-		for division in load("res://scripts/game_data.gd").scene_rosters():
+		for division in load("res://scripts/game_data.gd").scene_rosters(c):
 			for candidate in division.get("teams",[]):
 				if str(candidate.get("tag",""))==tag:
 					var tier:=str(division.get("tier","T3")).to_upper()

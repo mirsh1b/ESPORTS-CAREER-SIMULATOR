@@ -19,6 +19,7 @@ const Life = preload("res://scripts/living_world.gd")
 const Awards = preload("res://scripts/annual_awards.gd")
 const MAPS := ["MIRAGE", "INFERNO", "ANCIENT", "NUKE", "ANUBIS"]
 const Activity = preload("res://scripts/npc_activity.gd")
+const Divisions = preload("res://scripts/club_divisions.gd")
 const INTERVAL := Activity.CUP_INTERVAL
 const PURSES := [6000, 30000, 120000]
 const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
@@ -76,11 +77,11 @@ static func rankings(c: Dictionary,prepared_scene: Array=[]) -> Array:
 static func _entrants(teams: Array, edition: int) -> Array:
 	return Activity.entrants(teams,edition)
 
-static func _start(s: Dictionary, day: int) -> void:
+static func _start(s: Dictionary, day: int,c: Dictionary={}) -> void:
 	s["edition"] = int(s["edition"]) + 1
 	s["next_start"] = Activity.cup_start_on_or_after(day+INTERVAL)
 	s["events"] = []
-	var divisions := Data.scene_rosters()
+	var divisions := Data.scene_rosters(c)
 	for i in range(divisions.size()):
 		var tags := _entrants(divisions[i]["teams"],int(s["edition"]))
 		var table := {}
@@ -435,7 +436,7 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 		club["prize"] = int(club["prize"]) + prize
 		Market.post(c,tag,"prizes",prize)
 		_pay_npc_prizes(c,e,tag,prize)
-		club["points"] = int(club["points"]) + (100 if tag == champion else (60 if tag == runner else 25)) * tier_weight
+		club["points"] = int(club["points"]) + Divisions.cup_points(e,tag) * tier_weight
 		if tag == champion:
 			club["titles"] = int(club["titles"]) + 1
 		# A player receives one share only if he represented this club in the event.
@@ -457,6 +458,7 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 	s["archive"].push_front(e.duplicate(true))
 	while s["archive"].size() > 30:
 		s["archive"].pop_back()
+	Divisions.settle(c,s)
 
 # A modest NPC prize pool is paid by the club, weighted by maps played.
 # Existing human prize shares are unchanged. Only actual event participants earn.
@@ -486,7 +488,7 @@ static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = 
 	var today := int(c["day"])
 	for day in range(int(s["last_day"]) + 1, today + 1):
 		if day >= int(s["next_start"]):
-			_start(s, day)
+			_start(s, day,c)
 		for event in s["events"]:
 			if bool(event["finished"]) or bool(event.get("recovery_blocked",false)):
 				continue
@@ -544,7 +546,7 @@ static func player_reserve(c: Dictionary, day: int) -> int:
 	if day <= int(s["last_day"]):
 		return 0
 	if day == int(s["next_start"]):
-		for tier in Data.scene_rosters():
+		for tier in Data.scene_rosters(c):
 			var entrants := _entrants(tier["teams"],int(s["edition"])+1)
 			if tag in entrants.slice(0,2):
 				return 1

@@ -23,7 +23,7 @@ static func state(c: Dictionary) -> Dictionary:
 	# Old contracts lacked fields that newer scouting/finance views require.
 	var deal: Dictionary = s["contract"]
 	if not deal.is_empty():
-		var base: Dictionary = _terms(str(deal.get("tag", "")))
+		var base: Dictionary = _terms(str(deal.get("tag", "")),c)
 		if not base.is_empty():
 			for key in base:
 				if not deal.has(key):
@@ -65,9 +65,8 @@ static func status(c: Dictionary) -> String:
 		return "FREE AGENT"
 	return "%s / %s" % [contract["tag"], "BENCHED" if int(s["bench_since"]) > 0 else "STARTER"]
 
-static func _terms(tag: String) -> Dictionary:
-	for tier in range(TIERS.size()):
-		for club in GameData.scene_rosters()[tier]["teams"]:
-			if str(club["tag"]) == tag:
-				return {"tag": tag, "tier": TIERS[tier], "daily": int(SALARY[tier]) / 7, "duration": TERM[tier], "buyout": int(SALARY[tier]) * 8}
-	return {}
+static func _terms(tag: String,c: Dictionary={}) -> Dictionary:
+	var club := GameData.scene_club(tag,c)
+	var tier := TIERS.find(club.get("tier",""))
+	if tier<0: return {}
+	return {"tag": tag, "tier": TIERS[tier], "daily": int(SALARY[tier]) / 7, "duration": TERM[tier], "buyout": int(SALARY[tier]) * 8}

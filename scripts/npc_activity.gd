@@ -689,7 +689,7 @@ static func category(p: Dictionary,ignore_mix: bool=false) -> String:
 	var club := str(life.get("club", ""))
 	if not club.is_empty():
 		_load_clubs()
-		return str(tiers.get(club, "T3"))
+		return str(life.get("club_tier",tiers.get(club,"T3")))
 	if str(p.get("npc_category", "")) == "STREAMER" or bool(p.get("streamer_pack", false)):
 		return "STREAMER"
 	var development: Dictionary=p.get("development",_EMPTY_READ)
@@ -793,8 +793,8 @@ static func tournament(c: Dictionary, p: Dictionary, day: int) -> String:
 		var stage:=day-upcoming
 		if stage>=0 and stage<CUP_DAYS:
 			_load_clubs()
-			var tier := str(tiers.get(club,""))
-			if club in entrants(division_tags.get(tier,[]),int(cups.get("edition",0))+1+cycle):
+			var tier := Data.current_tier(c,club,str(tiers.get(club,"")))
+			if club in entrants(_division(c,tier),int(cups.get("edition",0))+1+cycle):
 				return str(CUP_NAMES.get(tier,"Club tournament"))
 	return ""
 
@@ -833,11 +833,16 @@ static func regular_matchday(c: Dictionary,day: int) -> bool:
 	while day>=next+CUP_INTERVAL: next=cup_start_on_or_after(next+CUP_INTERVAL)
 	return day<next or day-next>=CUP_DAYS
 
+# Static tables are seed data only. Another save may have promoted a
+# different eight clubs, including in the same simulated week.
+static func _division(c: Dictionary,tier: String) -> Array:
+	return Data.division_slots(c,tier,division_tags.get(tier,[]))
+
 # Circle rotation: each club has exactly one symmetric opponent per round;
 # an odd division has a rotating bye instead of a duplicated participant.
-static func regular_opponent(tag: String,day: int) -> String:
+static func regular_opponent(tag: String,day: int,c: Dictionary={}) -> String:
 	_load_clubs()
-	var pool: Array=division_tags.get(str(tiers.get(tag,"")),[])
+	var pool := _division(c,Data.current_tier(c,tag,str(tiers.get(tag,""))))
 	var index := pool.find(tag)
 	if index<0 or pool.size()<2: return ""
 	var size := pool.size()+posmod(pool.size(),2)
@@ -854,17 +859,17 @@ static func regular_fixture(c: Dictionary,day: int,club: String = "") -> Diction
 		tag=str(deal.get("tag",""))
 		if tag.is_empty() or day<int(deal.get("start",1)) or day>=int(deal.get("end",0)): return {}
 	if not regular_matchday(c,day): return {}
-	var opponent := regular_opponent(tag,day)
+	var opponent := regular_opponent(tag,day,c)
 	if opponent.is_empty(): return {}
-	return {"tag":tag,"opponent":opponent,"tier":str(tiers.get(tag,""))}
+	return {"tag":tag,"opponent":opponent,"tier":Data.current_tier(c,tag,str(tiers.get(tag,"")))}
 
 static func regular_fixtures(c: Dictionary,day: int) -> Array:
 	var fixtures: Array = []
 	if not regular_matchday(c,day): return fixtures
 	_load_clubs()
 	for tier in ["T1","T2","T3"]:
-		for tag in division_tags.get(tier,[]):
-			var other := regular_opponent(str(tag),day)
+		for tag in _division(c,tier):
+			var other := regular_opponent(str(tag),day,c)
 			if not other.is_empty() and str(tag)<other:
 				fixtures.append({"tag":str(tag),"opponent":other,"tier":tier})
 	return fixtures
@@ -904,7 +909,8 @@ static func pending_club_fixture(c: Dictionary,p: Dictionary,day: int) -> Dictio
 		var stage:=day-upcoming
 		if stage<CUP_DAYS:
 			_load_clubs()
-			var tags:=entrants(division_tags.get(str(tiers.get(club,"")),[]),int(cups.get("edition",0))+1+cycle)
+			var tier := Data.current_tier(c,club,str(tiers.get(club,"")))
+			var tags:=entrants(_division(c,tier),int(cups.get("edition",0))+1+cycle)
 			var maps:=_cup_maps_for(club,tags,stage)
 			if maps>0: return {"kind":"IN TOURNAMENT","maps":maps}
 	if not regular_fixture(c,day,club).is_empty(): return {"kind":"TEAM MATCH DAY","maps":1}

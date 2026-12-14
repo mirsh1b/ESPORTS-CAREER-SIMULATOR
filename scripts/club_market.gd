@@ -244,7 +244,7 @@ static func state(c: Dictionary) -> Dictionary:
 				var id := str(entry.get("id", "")) if entry is Dictionary else str(entry)
 				if index.has(id):
 					reserved[id] = true
-	var divisions := Data.scene_rosters()
+	var divisions := Data.scene_rosters(c)
 	for tier in range(divisions.size()):
 		for club in divisions[tier]["teams"]:
 			var tag: String = club["tag"]
@@ -1143,6 +1143,11 @@ static func _sync_life(c: Dictionary, s: Dictionary, day: int, known_players: Di
 		var old := str(data.get("club",""))
 		var next := str(assigned.get(id,""))
 		data["club_role"]=str(assigned_roles.get(id,""))
+		# category() and role allocation also run without a career argument.
+		if next.is_empty():
+			data.erase("club_tier")
+		elif Data.tier_cycle(c).has("tiers"):
+			data["club_tier"]=Data.current_tier(c,next,"T3")
 		data["offer"] = {}
 		if old == next:
 			continue

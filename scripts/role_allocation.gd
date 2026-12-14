@@ -9,7 +9,7 @@ const Nicknames = preload("res://scripts/npc_nicknames.gd")
 const Streamers = preload("res://scripts/russian_streamers.gd")
 const Respect = preload("res://scripts/player_respect.gd")
 
-# Immutable snapshot of GameData.scene_rosters() tiers. Role assignment also
+# Immutable seed fallback for old saves and snapshots. Role assignment also
 # runs inside LIVE/background worker threads, so it must not traverse scene
 # data or touch Godot Nodes while resolving a player's club tier.
 const CLUB_TIER_BY_TAG := {
@@ -117,7 +117,7 @@ static func _contract_tier(p: Dictionary) -> String:
 	var club_tag := str(life.get("club", ""))
 	if club_tag.is_empty():
 		return ""
-	return str(CLUB_TIER_BY_TAG.get(club_tag, ""))
+	return str(life.get("club_tier",CLUB_TIER_BY_TAG.get(club_tag, "")))
 
 static func _is_amateur(p: Dictionary) -> bool:
 	var raw_life: Variant = p.get("career_life", {})

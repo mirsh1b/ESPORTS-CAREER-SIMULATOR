@@ -172,7 +172,7 @@ static func scout(c: Dictionary) -> void:
 		if exposure < (8 if i == 0 else 10) or not eligible(c, i):
 			continue
 		var count_before: int = s["invitations"].size() + s["offers"].size()
-		var teams: Array = GameData.scene_rosters()[i]["teams"].duplicate()
+		var teams: Array = GameData.scene_rosters(c)[i]["teams"].duplicate()
 		var shortlist: Dictionary = {}
 		if i==0 and current_tier<0:
 			_world_script().ensure_world(c)
@@ -203,7 +203,7 @@ static func scout(c: Dictionary) -> void:
 			if tag == current.get("tag", "") or tag == s["trial"].get("tag", ""):
 				continue
 			_world_script().ensure_world(c)
-			if not _market_script().affordable(c,tag,int(terms(tag)["daily"]),DynamicCareer.transfer_fee(c)):
+			if not _market_script().affordable(c,tag,int(terms(tag,c)["daily"]),DynamicCareer.transfer_fee(c)):
 				continue
 			var exists := false
 			for invite in s["invitations"] + s["offers"]:
@@ -265,7 +265,7 @@ static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
 	var exposure := int(Accounts.primary(c,"matches",0)) if tier==0 else int(s["appearances"].get(TIERS[tier-1],0))
 	if (tier>0 and not bool(report["hard_gates"])) or not Network.referral_ready(report,exposure,float(c["skill"]),tier,float(s["professionalism"])):
 		return false
-	if not _market_script().affordable(c,tag,int(terms(tag)["daily"]),DynamicCareer.transfer_fee(c)):
+	if not _market_script().affordable(c,tag,int(terms(tag,c)["daily"]),DynamicCareer.transfer_fee(c)):
 		return false
 	s["invitations"].append({"tag":tag,"expires":day+10,"recommended_by":sponsor,"recommended_name":str(person["name"]),"source":"NETWORK"})
 	# Preserve the regular club workflow and its existing contract test.
@@ -274,7 +274,7 @@ static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
 	return true
 
 static func _offer(c: Dictionary, tag: String) -> Dictionary:
-	var deal := terms(tag)
+	var deal := terms(tag,c)
 	var s := state(c)
 	var tier := TIERS.find(deal["tier"])
 	var market = _market_script()
@@ -379,8 +379,8 @@ static func loan_options(c: Dictionary) -> Array:
 		return []
 	var tier := maxi(0, TIERS.find(deal["tier"])-1)
 	var tags: Array = []
-	for club in GameData.scene_rosters()[tier]["teams"]:
-		if club["tag"] != deal["tag"] and _market_script().affordable(c,str(club["tag"]),maxi(int(deal["daily"]),int(terms(str(club["tag"]))["daily"]))):
+	for club in GameData.scene_rosters(c)[tier]["teams"]:
+		if club["tag"] != deal["tag"] and _market_script().affordable(c,str(club["tag"]),maxi(int(deal["daily"]),int(terms(str(club["tag"]),c)["daily"]))):
 			tags.append(club["tag"])
 	return tags
 
@@ -390,7 +390,7 @@ static func loan(c: Dictionary, tag: String) -> bool:
 		return false
 	var s := state(c)
 	var parent: Dictionary = s["contract"].duplicate(true)
-	var deal := terms(tag)
+	var deal := terms(tag,c)
 	deal["start"] = int(c["day"])
 	deal["end"] = mini(int(parent["end"]),int(c["day"])+28)
 	deal["daily"] = maxi(int(parent["daily"]),int(deal["daily"]))
@@ -638,12 +638,9 @@ static func decline(c: Dictionary) -> void:
 	s["next_scout"] = maxi(int(s["next_scout"]), int(c["day"]) + 7)
 	note(c, "Declined current opportunities.")
 
-static func terms(tag: String) -> Dictionary:
-	var t := team(tag)
-	if t.is_empty():
-		return {}
-	var i := TIERS.find(t["tier"])
-	return {"tag": tag, "tier": t["tier"], "daily": int(SALARY[i]) / 7, "duration": TERM[i], "buyout": SALARY[i] * 8}
+# No career means historical fallback for old match rows without a tier.
+static func terms(tag: String,c: Dictionary={}) -> Dictionary:
+	return ContractData._terms(tag,c)
 
 @warning_ignore("shadowed_global_identifier")
 static func sign(c: Dictionary, tag: String = "") -> bool:
@@ -740,7 +737,7 @@ static func prepare_live(c: Dictionary,trial_match: bool,seed_value: int=-1,cloc
 	var ours := team(str(deal["tag"]),c)
 	if ours.is_empty(): return {}
 	var tier := TIERS.find(ours["tier"])
-	var rivals: Array = GameData.scene_rosters()[tier]["teams"]
+	var rivals: Array = GameData.scene_rosters(c)[tier]["teams"]
 	var rival_tag := ""
 	for offset in range(rivals.size()):
 		var candidate: String = rivals[(int(c["day"])+offset)%rivals.size()]["tag"]

@@ -12,7 +12,8 @@ const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const News = preload("res://scripts/hltv_teams/news.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
-const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег."
+const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
+const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег.\n"+CYCLE_HELP
 const LEFT_TOP := 136.0
 const FOOT := 63.0
 const METRICS := ["rank","name","points","rating","elo"]
@@ -178,6 +179,7 @@ func _heading() -> void:
 		var b:=K.btn(self,entry[1],x,122,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
 		b.name="PageSection_"+k
 		if k in ["T1","T2","T3"]:
+			b.tooltip_text += "\n"+CYCLE_HELP
 			K.txt(b,k,16,0,34,46,19,K.SKY if active else K.MUTED,true)
 			K.txt(b,entry[1],53,0,w-58,46,18,K.WHITE if active else K.MUTED,active)
 		else: K.txt(b,entry[1],0,0,w,46,18,K.WHITE if active else K.MUTED,active,K.MID)
@@ -436,10 +438,20 @@ func _choose(selected: Dictionary) -> void:
 	Detail.draw(right,selected,rightw,height,_send,board,data.hint)
 	if not row_widgets.is_empty() and tag!=old and data.motion: Motion.reveal(right,0.11,0.88)
 
+func _club_caption(club: Dictionary) -> String:
+	var old := str(club.get("previous_tier",""))
+	if old.is_empty() or old==club.tier: return str(club.name)
+	return ("↑ " if str(club.tier)<old else "↓ ")+str(club.name)
+
 func _base_row(club: Dictionary,h: float) -> Button:
 	var tag:=str(club.tag)
 	var b:=K.btn(body,"Показать состав: "+str(club.name),0,0,leftw-30,h,_choose.bind(club))
 	b.name="HLTVSceneTeam_"+tag
+	if club.own: b.tooltip_text="Ваш клуб: "+str(club.name)
+	if club.has("cycle_cups"):
+		b.tooltip_text += "\nТекущий цикл: кубки %d/3 · %d очк."%[club.cycle_cups,club.cycle_points]
+		if not str(club.previous_tier).is_empty():
+			b.tooltip_text += "\nПоследний переход: %s → %s"%[club.previous_tier,club.tier]
 	b.custom_minimum_size.y=h
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	return b
@@ -457,9 +469,8 @@ func _row(club: Dictionary,h: float) -> void:
 		K.block(b,at.call(0)-30,(h-40)*0.5,60,40,Color(medal,0.12),Color(medal,0.32),8)
 	var pos:=K.txt(b,"#"+score if score!="—" else "—",at.call(0)-42,0,84,h,21,medal,true,K.MID)
 	K.pic(b,club.logo,at.call(1)-36,(h-45)*0.5,45,45)
-	var n:=K.txt(b,club.name,at.call(1)+26,0,at.call(2)-at.call(1)-85,h,22,K.GREEN if club.own else K.WHITE,true)
+	var n:=K.txt(b,_club_caption(club),at.call(1)+26,0,at.call(2)-at.call(1)-85,h,22,K.GREEN if club.own else K.WHITE,true)
 	if club.own:
-		b.tooltip_text="Ваш клуб: "+str(club.name)
 		K.block(b,14,h*0.5-4,8,8,K.GREEN,K.CLEAR,4)
 	if str(club.name).length()>16: n.add_theme_font_size_override("font_size",19)
 	if board:
@@ -497,7 +508,7 @@ func _card(club: Dictionary) -> void:
 	var score:=K.number(club,"rank")
 	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
 	K.pic(b,club.logo,84,8,42,42)
-	K.txt(b,club.name,144,3,382,54,22,K.WHITE,true)
+	K.txt(b,_club_caption(club),144,3,382,54,22,K.WHITE,true)
 	K.txt(b,K.number(club,"points")+" очк.    ·    "+K.number(club,"rating")+" OVR",w-365,3,300,54,18,K.MUTED,false,K.END)
 	var chev:=K.icon(b,"chev",w-43,19,20,K.DIM)
 	var span:=(w-32)/5
@@ -529,7 +540,11 @@ func _pager(first: int,per: int,pages: int) -> void:
 	var note:="По %d на странице"%per
 	if not scope.is_empty() or _filtered_count<data.teams.size():
 		note="Места указаны среди всех тиров"
-	K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
+	if data.has("cycle"):
+		note="№ в мире   ·   Цикл тиров: %d/%d"%[data.cycle,data.cycle_length]
+	var info := K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
+	info.mouse_filter = Control.MOUSE_FILTER_PASS
+	info.tooltip_text = RANK_HELP
 	K.txt(foot,"%d / %d"%[page+1,pages],leftw-190,0,80,FOOT,17,K.INK,false,K.MID)
 	for i in 2:
 		var disabled:=page==0 if i==0 else page+1>=pages

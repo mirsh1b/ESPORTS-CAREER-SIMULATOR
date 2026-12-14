@@ -809,9 +809,42 @@ const SCENE_ROSTERS: Array[Dictionary] = [
 	]
 
 
-# Shared bundled catalog; callers of the legacy accessor still own their data.
-static func scene_rosters() -> Array[Dictionary]:
-	return SCENE_ROSTERS.duplicate(true)
+# The catalog is only the seed. Never cache a career's promoted clubs globally.
+const TIER_CYCLE_KEY := "club_tier_cycle_v1"
+const _NO_CYCLE := {}
+
+static func tier_cycle(c: Dictionary) -> Dictionary:
+	var cups: Variant = c.get("tournaments",_NO_CYCLE)
+	if not cups is Dictionary: return _NO_CYCLE
+	var cycle: Variant = cups.get(TIER_CYCLE_KEY,_NO_CYCLE)
+	return cycle if cycle is Dictionary else _NO_CYCLE
+
+static func current_tier(c: Dictionary,tag: String,fallback: String="") -> String:
+	var tiers: Variant = tier_cycle(c).get("tiers",_NO_CYCLE)
+	return str(tiers.get(tag,fallback)) if tiers is Dictionary else fallback
+
+# A division keeps its slot order between completed cycles. Both cup draws
+# and round-robin fixtures use this order, never a presentation sort.
+static func division_slots(c: Dictionary,tier: String,fallback: Array) -> Array:
+	var slots: Variant = tier_cycle(c).get("slots",_NO_CYCLE)
+	if slots is Dictionary and slots.get(tier) is Array: return slots[tier]
+	return fallback
+
+static func scene_rosters(c: Dictionary={}) -> Array[Dictionary]:
+	var result: Array[Dictionary] = SCENE_ROSTERS.duplicate(true)
+	if not tier_cycle(c).has("slots"): return result
+	var by_tag := {}
+	for division in result:
+		for team in division.teams: by_tag[team.tag] = team
+	for division in result:
+		var order := division_slots(c,division.tier,[])
+		if order.size()!=division.teams.size(): return SCENE_ROSTERS.duplicate(true)
+		for i in order.size():
+			var tag := str(order[i])
+			if not by_tag.has(tag) or current_tier(c,tag)!=division.tier: return SCENE_ROSTERS.duplicate(true)
+			division.teams[i] = by_tag[tag]
+			by_tag.erase(tag)
+	return result
 
 # Display names only. Stable IDs remain the keys for saves, logos, filters and simulation.
 static var _club_display_names: Dictionary = {}
@@ -867,7 +900,7 @@ static func club_tags() -> Array[String]:
 static var _club_catalog: Dictionary={}
 static var _club_catalog_lock:=Mutex.new()
 
-static func scene_club(tag: String) -> Dictionary:
+static func scene_club(tag: String,c: Dictionary={}) -> Dictionary:
 	_club_catalog_lock.lock()
 	if _club_catalog.is_empty():
 		var catalog: Dictionary={}
@@ -882,4 +915,13 @@ static func scene_club(tag: String) -> Dictionary:
 		_club_catalog=catalog
 	var template: Dictionary=_club_catalog.get(tag,{})
 	_club_catalog_lock.unlock()
-	return template.duplicate(true)
+	var result: Dictionary = template.duplicate(true)
+	if not result.is_empty() and not c.is_empty():
+		var tier := current_tier(c,tag,str(result.tier))
+		if tier!=result.tier:
+			for division in SCENE_ROSTERS:
+				if division.tier!=tier: continue
+				result.tier = tier
+				result.threshold = division.threshold
+				break
+	return result

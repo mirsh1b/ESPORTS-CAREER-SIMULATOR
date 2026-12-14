@@ -120,7 +120,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 			var handle_index := {}
 			for p in available.values():
 				handle_index[str(p.get("public_handle",p["name"]))] = p
-			for division in Data.scene_rosters():
+			for division in Data.scene_rosters(c):
 				for club in division["teams"]:
 					var tag := str(club["tag"])
 					var row: Dictionary = s["clubs"].get(tag, {}) if s["clubs"].get(tag, {}) is Dictionary else {}
@@ -163,7 +163,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 	var assigned := {}
 	var backups: Array = by_id.values().filter(func(p: Dictionary) -> bool: return not Special.is_identity(str(p["id"])) and Market.pro_age_eligible(p,day) and not reserved.has(str(p.get("public_handle",p["name"]))))
 	backups.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["elo"]) > int(b["elo"]) if int(a["elo"]) != int(b["elo"]) else str(a["id"]) < str(b["id"]))
-	for division in Data.scene_rosters():
+	for division in Data.scene_rosters(c):
 		for club in division["teams"]:
 			var tag := str(club["tag"])
 			var roster: Array = []
@@ -242,7 +242,7 @@ static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dict
 		club["_ui_lineup"]=preview
 
 static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -> Array[Dictionary]:
-	var divisions:=Data.scene_rosters()
+	var divisions:=Data.scene_rosters(c)
 	var s:=ensure(c)
 	var by_id:=index(c)
 	# Recompute for every scene read; never persist medical or roster selections.
@@ -258,7 +258,7 @@ static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -
 
 # The match engine needs one team, not the entire league presentation.
 static func scene_team(c: Dictionary,tag: String) -> Dictionary:
-	var club:=Data.scene_club(tag)
+	var club:=Data.scene_club(tag,c)
 	if club.is_empty(): return {}
 	_scene_club(c,club,ensure(c),index(c))
 	return club

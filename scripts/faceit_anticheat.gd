@@ -13,7 +13,8 @@ const RELAPSE_CHANCE := 0.006
 static func protected_identity(p: Dictionary) -> bool:
 	var reference: Variant = p.get("reference_stats",{})
 	var has_reference: bool = reference!=null and (not reference is Dictionary or not reference.is_empty())
-	return str(p.get("id",""))=="you" or str(p.get("id","")).begins_with("you:") or Nicknames.REAL_PROFILES.has(str(p.get("id",""))) or not str(p.get("public_handle","")).is_empty() or has_reference or str(p.get("npc_category","")) in ["PRO","COMPETITIVE","VETERAN","STREAMER"]
+	var id := str(p.get("id",""))
+	return id=="you" or id.begins_with("you:") or Nicknames.REAL_PROFILES.has(id) or not str(p.get("public_handle","")).is_empty() or has_reference or str(p.get("npc_category","")) in ["PRO","COMPETITIVE","VETERAN","STREAMER"]
 
 static func protected_account(c: Dictionary, id: String) -> bool:
 	var accounts = load("res://scripts/faceit_accounts.gd")
@@ -23,7 +24,7 @@ static func protected_account(c: Dictionary, id: String) -> bool:
 	return person.is_empty() or Nicknames.REAL_PROFILES.has(owner_id) or protected_identity(person)
 
 static func mode(p: Dictionary) -> String:
-	if protected_identity(p): return ""
+	if not p.has("_ac_mode") or protected_identity(p): return ""
 	var value := str(p.get("_ac_mode",""))
 	return value if MODES.has(value) else ""
 
@@ -69,6 +70,9 @@ static func population_cap(c: Dictionary) -> int:
 	var population := 0
 	for p in c.get("faceit_players",[]):
 		if not p.has("retired_day"): population+=1
+	return _population_cap(population)
+
+static func _population_cap(population: int) -> int:
 	return maxi(0,roundi(float(population)*float(MAX_ACTIVE)/1000.0))
 
 static func _suspended(c: Dictionary, p: Dictionary, day: int) -> bool:
@@ -92,16 +96,20 @@ static func _start(p: Dictionary, rng: RandomNumberGenerator, day: int) -> void:
 	p["_ac_since"] = day
 
 static func initialize(c: Dictionary) -> void:
+	# Recheck changed identities on each ensure, but there is nothing to clear
+	# on an unmarked row. Check both keys for partially migrated saves.
 	for p in c.get("faceit_players",[]):
-		if protected_identity(p):
+		if (p.has("_ac_mode") or p.has("_ac_since")) and protected_identity(p):
 			p.erase("_ac_mode")
 			p.erase("_ac_since")
 	if bool(c.get("anticheat_seeded_v1",false)): return
 	var candidates: Array = []
+	var population := 0
 	for p in c.get("faceit_players",[]):
+		if not p.has("retired_day"): population+=1
 		if eligible(p) and not _pro(p) and not _suspended(c,p,int(c.get("day",1))): candidates.append(p)
 	var rng := _rng(c,"initial")
-	var cap := population_cap(c)
+	var cap := _population_cap(population)
 	var count := mini(candidates.size(),rng.randi_range(ceili(float(cap)*0.5),cap))
 	for i in range(count):
 		var p: Dictionary = candidates.pop_at(rng.randi_range(0,candidates.size()-1))
@@ -117,7 +125,9 @@ static func daily(c: Dictionary, day: int) -> void:
 	var active := 0
 	var candidates: Array = []
 	var relapses: Array = []
+	var population := 0
 	for p in c.get("faceit_players",[]):
+		if not p.has("retired_day"): population+=1
 		if not eligible(p) or _suspended(c,p,day): continue
 		if not mode(p).is_empty():
 			if rng.randf()<0.012:
@@ -129,7 +139,7 @@ static func daily(c: Dictionary, day: int) -> void:
 			candidates.append(p)
 		elif relapse_eligible(p,day) and rng.randf()<RELAPSE_CHANCE:
 			relapses.append(p)
-	var cap := population_cap(c)
+	var cap := _population_cap(population)
 	# Scale population pressure, not a forced daily quota. Existing active
 	# cases are never deleted merely because the population changed.
 	for p in relapses:

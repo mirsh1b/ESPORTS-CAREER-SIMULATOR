@@ -39,6 +39,9 @@ const PRO_DAILY_DM_CHANCE := {"T1":12,"T2":16,"T3":20}
 const DAILY_DM_CHANCE := {"GRINDER":91,"TALENT":92,"STUDENT":72,"CASUAL":60,"STREAMER":78,"VETERAN":46,"SEMI_PRO":86}
 const DM_ARRIVAL_BASE := {"T1":35,"T2":40,"T3":44,"GRINDER":46,"TALENT":48,"STUDENT":30,"CASUAL":25,"STREAMER":37,"VETERAN":20,"SEMI_PRO":40}
 const STEP := 3
+const OPENING_REQUIRED := 15
+const OPENING_MAX := 30
+const OPENING_DAYS := 3
 const DailyProfile = preload("res://scripts/mode_daily_stats.gd")
 const WINDOW := 15
 # Prices are integer cents; the existing career wallet stores whole dollars.
@@ -2058,12 +2061,23 @@ static func _credit_program(c: Dictionary,active: Dictionary) -> void:
 	if p.get("status","")!="TRAINING":
 		return
 	var day := int(c.get("day",1))
-	if day==int(p.get("last_session_day",-1)) or int(active.get("opening_drill_minutes",0))<15 or int(active.get("minutes",0))>30:
-		return
-	p["sessions"] = mini(3,int(p.get("sessions",0))+1)
-	p["last_session_day"] = day
-	if int(p["sessions"])>=3:
-		p["status"] = "REVIEW"
+	# One decision per settled visit. Old history and completed programs are not re-scored.
+	var result := "CREDITED"
+	if day==int(p.get("last_session_day",-1)):
+		result = "ALREADY"
+	elif int(active.get("minutes",0))>OPENING_MAX:
+		result = "LONG"
+	elif int(active.get("opening_drill_minutes",0))<OPENING_REQUIRED:
+		result = "SHORT"
+	else:
+		p["sessions"] = mini(OPENING_DAYS,int(p.get("sessions",0))+1)
+		p["last_session_day"] = day
+		if int(p["sessions"])>=OPENING_DAYS:
+			p["status"] = "REVIEW"
+	active["opening_result"] = {
+		"state":result,"day":day,"days":int(p.get("sessions",0)),
+		"goal":OPENING_DAYS,"required":OPENING_REQUIRED,"limit":OPENING_MAX
+	}
 
 static func review_program(c: Dictionary,report: Dictionary) -> void:
 	var p: Dictionary = state(c)["program"]

@@ -2133,7 +2133,12 @@ func _open_analysis_dm(report: Dictionary) -> void:
 		return
 	_pause_clock(false)
 	dm_tab = "SERVERS"
-	set_meta("dm_target_minutes",0)
+	# Only preset the editable selector. Joining and the session clock remain manual.
+	var target := 0
+	if career["cybershoke"]["program"].get("status","")=="TRAINING":
+		var chosen := int(get_meta("dm_target_minutes",0))
+		target = chosen if chosen in DMProgress.DURATIONS and chosen>=DM.OPENING_REQUIRED and chosen<=DM.OPENING_MAX else DM.OPENING_MAX
+	set_meta("dm_target_minutes",target)
 	dm_weapon = "AK-47"
 	dm_style = "TAP"
 	if not SaveManager.stage_career(career):

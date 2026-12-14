@@ -1641,6 +1641,10 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 		var bonus := Form.dm_warmup_bonus(c)
 		var remaining := maxi(0,Form.RoundV4.WARMUP_WINDOW-(Form.dm_clock(c)-int(Form.ensure(c).get("dm_warmup",{}).get("end",-10000))))
 		warmup.text = "Разминка +%.2f / +%.2f · осталось %d мин · следующий матч"%[bonus,Form.RoundV4.WARMUP_MAX,remaining] if bonus>0.0 else "Разминка до +%.2f · %d мин · 9–30 мин DM"%[Form.RoundV4.WARMUP_MAX,Form.RoundV4.WARMUP_WINDOW]
+	var program: Dictionary = s.get("program",{})
+	if program.get("status","")=="TRAINING":
+		var info := _server_control(root,"DMOpeningStatus") as Label
+		if is_instance_valid(info): _opening_status(ui,info,program,active)
 	var gains := _server_control(root,"DMGains") as Label
 	var keys := DM.focus(ui.dm_weapon,ui.dm_style)
 	var lines: Array[String] = []
@@ -2280,6 +2284,40 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	else:
 		Studio.empty(directory,ui,"DMPeopleEmpty","Знакомые по DM","Чтобы познакомиться, встреться с одним игроком на сервере в разные дни.")
 
+static func _opening_status(ui,info: Label,p: Dictionary,active: Dictionary) -> void:
+	var target := int(active.get("target_minutes",ui.get_meta("dm_target_minutes",0)))
+	var total := int(active.get("minutes",0))
+	var counted := int(active.get("opening_drill_minutes",0))
+	var left := maxi(0,DM.OPENING_REQUIRED-counted)
+	var limit := mini(target,DM.OPENING_MAX) if target>0 else DM.OPENING_MAX
+	var hint := ""
+	var ink := Studio.ICE
+	if int(p.get("last_session_day",-1))==int(ui.career.get("day",1)):
+		hint = "Сегодня уже есть зачёт. Следующий возможен завтра."
+	elif total>DM.OPENING_MAX:
+		hint = "Лимит превышен. Для зачёта нужен новый заход."
+		ink = Studio.GOLD
+	elif left==0:
+		hint = "Можно выходить. Для зачёта не превышай %d полных минут за заход."%DM.OPENING_MAX
+		ink = GREEN
+	elif limit-total<left:
+		hint = "До конца лимита не набрать ещё %d мин. Нужен новый заход."%left
+		ink = Studio.GOLD
+	elif ui.dm_weapon!="AK-47" or ui.dm_style!="TAP":
+		hint = "Для зачёта выбери AK-47 и режим «%s»."%style_name(ui,"TAP")
+		ink = Studio.GOLD
+	elif target>DM.OPENING_MAX or target<=0:
+		hint = "Выйди вручную, пока полных минут не больше %d."%DM.OPENING_MAX
+		ink = Studio.GOLD
+	elif not active.is_empty():
+		hint = "Нужно ещё %d мин. по программе."%left
+	else:
+		hint = "Лимит: %d мин. Меняется до входа на сервер."%target
+	if not active.is_empty():
+		hint = "По программе: %d мин. (нужно %d) · Всего: %d мин.\n"%[counted,DM.OPENING_REQUIRED,total]+hint
+	if info.text!=hint: info.text=hint
+	_stable_ink(info,ink)
+
 static func _program_card(ui,root: Control,s: Dictionary) -> void:
 	var p: Dictionary = s.get("program",{})
 	if p.is_empty():
@@ -2297,14 +2335,24 @@ static func _program_card(ui,root: Control,s: Dictionary) -> void:
 	if p.get("status","")=="TRAINING":
 		var track := stack(layout,7)
 		track.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		track.add_child(server_strong("AK-47 · одиночные · 15–30 мин · %d / 3 дней"%int(p.get("sessions",0)),16,GREEN,true))
-		studio_bar(track,float(p.get("sessions",0))/3.0)
+		track.add_child(server_strong("Дней с зачётом: %d / %d"%[int(p.get("sessions",0)),DM.OPENING_DAYS],16,GREEN,true))
+		studio_bar(track,float(p.get("sessions",0))/float(DM.OPENING_DAYS))
+		box.add_child(label("За один заход: от %d мин. с AK-47 в режиме «%s» при двух и более соперниках. Весь заход до %d полных минут. Один зачёт в день."%[DM.OPENING_REQUIRED,style_name(ui,"TAP"),DM.OPENING_MAX],14,MUTED,true))
+		var info := label("",14,Studio.ICE,true)
+		info.name="DMOpeningStatus"
+		track.add_child(info)
+		_opening_status(ui,info,p,s["session"])
+		if ui.dm_tab=="SERVERS" and s["session"].is_empty():
+			var duration := root.find_child("DMDuration",true,false) as OptionButton
+			if is_instance_valid(duration):
+				duration.item_selected.connect(func(_index: int):
+					if is_instance_valid(info): _opening_status(ui,info,p,{}))
 		var prepare := studio_button(layout,"Выбрать тренировку",Callable(ui,"_open_analysis_dm").bind({}),"DMPrepareProgram")
 		prepare.custom_minimum_size.x=240
 		prepare.size_flags_horizontal=Control.SIZE_FILL
 		prepare.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		prepare.disabled = ui.activity_busy or ui.match_busy
-		if prepare.disabled: prepare.tooltip_text="Сначала заверши текущее действие."
+		prepare.disabled = ui.activity_busy or ui.match_busy or ui.planner_running
+		prepare.tooltip_text="Сначала заверши текущее действие." if prepare.disabled else "Настроить профиль и лимит времени без подключения к серверу."
 	else:
 		var completed := str(p.get("status",""))=="COMPLETE"
 		box.add_child(label("Повторная проверка: %d матчей, %d / %d дуэлей (%.0f%%)"%[int(p.get("review_matches",0)),int(p.get("review_w",0)),after,follow] if after>0 else "Сыграй следующие матчи FACEIT для сравнения.",14,GREEN,true))

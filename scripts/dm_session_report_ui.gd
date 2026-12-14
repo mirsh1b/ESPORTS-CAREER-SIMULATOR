@@ -103,11 +103,38 @@ static func _practice(sheet: Control,session: Dictionary) -> void:
 	Studio.copy(box,headline,16,Studio.MINT if not gains.is_empty() else Studio.MUTE,true,true)
 	var context := Report.practice_text(session)
 	if not context.is_empty(): Studio.copy(box,context,15,Studio.MUTE,false,true)
+	var receipt: Variant = session.get("opening_result")
+	if receipt is Dictionary: _opening_result(box,session,receipt)
 	var facts := Report.read(session)
 	if facts.has("warmup_after"):
 		var bonus := float(facts["warmup_after"])
 		var state := "Бонус разминки на момент выхода: +%.2f."%bonus if bonus>0 else "На момент выхода бонус разминки не действовал."
 		Studio.copy(box,state+" Учитываются и недавние тренировки.",14,Studio.ICE,false,true)
+
+# Read the saved decision, never the current program or the currently selected settings.
+static func _opening_result(box: Control,session: Dictionary,receipt: Dictionary) -> void:
+	var result := str(receipt.get("state",""))
+	var day := int(receipt.get("day",0))
+	var days := int(receipt.get("days",-1))
+	var goal := int(receipt.get("goal",0))
+	var required := int(receipt.get("required",0))
+	var limit := int(receipt.get("limit",0))
+	if day<1 or days<0 or days>goal or goal<1 or required<1 or limit<required: return
+	var detail := ""
+	match result:
+		"CREDITED":
+			detail = "День засчитан. " + ("Дальше: повторная оценка в матчах FACEIT." if days==goal else "Следующий зачёт возможен в другой день.")
+		"ALREADY":
+			detail = "В этот день уже был зачёт."
+		"LONG":
+			detail = "Нет зачёта: весь заход занял больше %d полных минут."%limit
+		"SHORT":
+			detail = "Нет зачёта: нужно %d мин. с AK-47 в режиме «Тапы / HS» при двух и более соперниках."%required
+		_:
+			return
+	var counted := int(session.get("opening_drill_minutes",0))
+	Studio.copy(box,"Первые дуэли  ·  %s  ·  Дней с зачётом: %d / %d"%[Calendar.date_text(day),days,goal],15,Studio.MINT if result=="CREDITED" else Studio.GOLD,true,true)
+	Studio.copy(box,"По программе: %d мин. %s"%[counted,detail],14,Studio.INK,false,true)
 
 static func _records(sheet: Control,session: Dictionary) -> void:
 	var facts := Report.read(session)

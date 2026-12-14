@@ -400,18 +400,39 @@ func _choose(path: Trail,tick: int) -> void:
 		var held := mini(p.aim_ticks,q.aim_ticks) if mutual else p.aim_ticks
 		# Store the rotated traversal position to make ties deterministic.
 		offers.append(Vector4i(j,q.slot,0 if mutual else 1,held))
+	if offers.is_empty(): return
 	if offers.size()>1:
 		offers.sort_custom(func(a: Vector4i,b: Vector4i) -> bool:
 			if a.z!=b.z: return a.z<b.z
 			if a.w!=b.w: return a.w>b.w
 			return a.x<b.x)
-	var taken := 0
+	# Prefer a ready contact that does not take a rival away from a
+	# viable contact of their own. In A→B→C, B gets the first chance
+	# with C; if there is a closed cycle, use the oldest real aim.
+	var outgoing := PackedInt32Array()
+	outgoing.resize(n)
+	outgoing.fill(-1)
 	for offer in offers:
+		outgoing[(_turn+offer.x)%n] = offer.y
+	var taken := 0
+	while true:
+		var oldest := -1
+		var ready := -1
+		for i in offers.size():
+			var offer := offers[i]
+			var source := (_turn+offer.x)%n
+			if (taken&((1<<source)|(1<<offer.y)))!=0: continue
+			if oldest<0: oldest = i
+			var target := outgoing[offer.y]
+			if offer.z==0 or target<0 or (taken&(1<<target))!=0:
+				ready = i
+				break
+		if ready<0: ready = oldest
+		if ready<0: break
+		var offer := offers[ready]
 		var p: Member = walkers[(_turn+offer.x)%n]
 		var q: Member = walkers[offer.y]
-		var mask := (1<<p.slot)|(1<<q.slot)
-		if (taken&mask)!=0 or not _available(p) or not _available(q): continue
-		taken |= mask
+		taken |= (1<<p.slot)|(1<<q.slot)
 		var response_ticks := 0
 		if offer.z!=0:
 			# The kernel can legitimately award the point to either side.

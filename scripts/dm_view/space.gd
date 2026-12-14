@@ -52,7 +52,7 @@ func reconcile(flow: Flow) -> void:
 func _visible_sample(flow: Flow, id: String) -> Vector4:
 	var sample: Vector4 = flow.pose[id]
 	var flags := int(sample.w)
-	if id=="you" or (flags & Trail.DOWN)!=0: return sample
+	if (flags & Trail.DOWN)!=0: return sample
 	# A claimed pair can keep its last attention until the receipt ends.
 	# Stop renewing that pose only after the *displayed* fall. Empty
 	# attention with ALERT is a directional cue, not a missing person.
@@ -116,17 +116,21 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		_follow(person,_visible_sample(flow,person.uid),dt,sounds,flow.responding.has(person.uid))
 	for row in flow.footsteps:
 		sounds.step(Layout.lift(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
+	for person: Runner in peers:
+		_observe_sighting(person,flow,dt)
+	var replies := {}
 	for pair in flow.preparing():
 		var a: Runner = players.get(pair.a)
 		var b: Runner = players.get(pair.b)
-		if not a or not b or not a.visible or not b.visible or a.falling or b.falling: continue
+		if not a or not b or not a.visible or not b.visible or a.falling or b.falling or _down(flow,a) or _down(flow,b): continue
 		if a.since!=pair.a_join or b.since!=pair.b_join or a.life!=pair.life_a or b.life!=pair.life_b: continue
+		if not pair.response and flow.attention.get(a.uid,"")!=b.uid: continue
 		if not plan.clear(Layout.ground(a.position),Layout.ground(b.position)): continue
 		# The response starts at the real contact, without giving either
 		# participant foreknowledge or overriding the recorded bearing.
 		a.guiding = bool(pair.response)
-		_ready_pose(a,b,pair)
-		if flow.attention.get(b.uid,"")==a.uid: _ready_pose(b,a,pair)
+		if _ready_pose(a,b,pair,dt) and pair.response: replies[a.uid] = pair
+		if flow.attention.get(b.uid,"")==a.uid: _ready_pose(b,a,pair,dt)
 	var posed := {}
 	for pair in contacts:
 		var a: Runner = players.get(pair.a)
@@ -140,8 +144,9 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		# On a skipped presentation frame the server result still stands.
 		# No source, impact, marker or sound is emitted from a backwards or
 		# occluded body. Catch up to the exact down state below instead.
-		var line := a.position.direction_to(b.position)
-		if bool(pair.cut_pose) or a.transform.basis.x.dot(line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
+		var line := Layout.ground(a.position).direction_to(Layout.ground(b.position))
+		var unseen_reply := bool(pair.response) and a.reply_prepared!=int(pair.id)
+		if bool(pair.cut_pose) or unseen_reply or _body_alignment(a,line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
 			_settle_without_shot(b,pair)
 			flow.folded += 1
 			continue
@@ -168,7 +173,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		var art := a.transform*a.marker.transform
 		var end := a.transform*a.tip
 		if (art.basis.x.dot(art.origin.direction_to(a.last_target))<0.96
-				or line.dot(end.direction_to(b.position+Vector3.UP*end.y))<0.0
+				or line.dot(Layout.ground(end).direction_to(Layout.ground(b.position)))<0.0
 				or not plan.clear(Layout.ground(a.position),Layout.ground(end))
 				or not plan.accent_clear(end,a.last_target)):
 			a.cancel_accent()
@@ -209,6 +214,10 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			person.spawn_age += dt
 		else:
 			person.animate(dt)
+			if replies.has(person.uid):
+				var reply: Dictionary = replies[person.uid]
+				var other: Runner = players.get(reply.b)
+				if other and not other.falling: _witness_reply(person,other,int(reply.id))
 			if person.uid!="you" and not person.falling:
 				var gaze: Gaze = _gazes.get(person.uid)
 				if not gaze:
@@ -223,19 +232,52 @@ func _settle_without_shot(person: Runner, event: Dictionary) -> void:
 	person.cancel_accent()
 	person.landing_turn = 0.0
 
-func _ready_pose(person: Runner, other: Runner, event: Dictionary) -> void:
+func _body_alignment(person: Runner, direction: Vector2) -> float:
+	var bearing := person.transform.basis.x
+	return Vector2(bearing.x,bearing.z).normalized().dot(direction)
+
+func _observe_sighting(person: Runner, flow: Flow, dt: float) -> void:
+	if not person.visible or person.falling or person.fired>0.0 or person.burst or flow.responding.has(person.uid) or _down(flow,person): return
+	var id: String = flow.attention.get(person.uid,"")
+	var other: Runner = players.get(id)
+	if other and other!=person and other.visible and not other.falling and not _down(flow,other):
+		var origin := Layout.ground(person.position)
+		var end := Layout.ground(other.position)
+		var alignment := _body_alignment(person,origin.direction_to(end))
+		if alignment>0.70 and plan.clear(origin,end):
+			person.observe_visible(other.get_instance_id(),other.life,other.position+Vector3.UP*1.23,smoothstep(0.70,0.97,alignment),dt)
+			return
+	person.observe_visible(0,-1,Vector3.ZERO,0.0,dt)
+
+func _ready_pose(person: Runner, other: Runner, event: Dictionary, dt: float) -> bool:
 	var vector := other.position-person.position
-	var alignment := person.transform.basis.x.dot(vector.normalized())
-	if alignment<0.70: return
+	var alignment := _body_alignment(person,Vector2(vector.x,vector.z).normalized())
+	if alignment<0.70: return false
 	# The root follows the server track. Only use a local weight transfer
 	# where both feet have room, including a narrow entrance or close pass.
 	var room := smoothstep(0.90,1.67,vector.length())
 	var side := person.transform.basis.z*0.19
 	if not plan.walkable(Layout.ground(person.position+side),0.49) or not plan.walkable(Layout.ground(person.position-side),0.49):
 		room = 0.0
+	var point := other.position+Vector3.UP*1.23
+	var facing := smoothstep(0.77,0.97,alignment)
+	if person.guiding: person.observe_visible(other.get_instance_id(),other.life,point,facing,dt)
+	var already_raised := person.readiness
 	person.prepare(event,room)
+	person.readiness = maxf(person.readiness,already_raised)
 	if alignment<0.94: person.warm = 0.0
-	person.direct_pose(other.position+Vector3.UP*1.23,smoothstep(0.77,0.97,alignment)*person.readiness)
+	person.direct_pose(point,facing*person.readiness)
+	return true
+
+func _witness_reply(person: Runner, other: Runner, serial: int) -> void:
+	# A reply may be heard/seen as a shot only after the actual displayed
+	# rig lined up in a previous frame. Do not synthesize a pose on reveal.
+	if person.reply_prepared==serial: return
+	var shoulder := other.position+Vector3.UP*1.23
+	var prop := person.transform*person.marker.transform
+	var tip := person.transform*person.tip
+	if prop.basis.x.dot(prop.origin.direction_to(shoulder))>=0.90 and plan.accent_clear(tip,shoulder):
+		person.reply_prepared = serial
 
 func _down(flow: Flow, person: Runner) -> bool:
 	return (int(flow.pose[person.uid].w)&Trail.DOWN)!=0

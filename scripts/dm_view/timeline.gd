@@ -182,7 +182,7 @@ func _event(s: Ledger.Receipt, i: int) -> Dictionary:
 	var zone := "HEAD" if (code&1) else ("LEGS" if posmod(s.first+i+str(b.id).hash(),4)==0 else "BODY")
 	return {"id":s.first+i,"zone":zone,"a":a.id,"b":b.id,"by":a.name,"victim":b.name,"head":bool(code & 1),
 		"weapon":a.weapon,"stamp":s.stamp,"a_join":a.joined,"b_join":b.joined,
-		"cut_pose":_beat.marks[i].cut}
+		"cut_pose":_beat.marks[i].cut,"response":_beat.marks[i].response}
 
 # A confirmed event permits a short preparatory pose, not a second result.
 # No target or winner is exposed in the HUD before the event; the visible
@@ -202,7 +202,6 @@ func preparing() -> Array:
 			event.until = until
 			event.window = span/Trail.HZ
 			event.turn = _beat.turning(mark,offset)
-			event.response = mark.response
 			event.life_a = mark.life_a
 			event.life_b = mark.life_b
 			result.append(event)

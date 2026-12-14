@@ -21,9 +21,11 @@ var footwork := 0.5
 var route_profile := -1
 var expression := Vector4(0.5,0.5,0.5,0.5)
 var affinity := 0.5
-var _turn_serial := -1
-var _turn_start := 0.0
 var guiding := false
+var reply_prepared := -1
+var _sighting_id := 0
+var _sighting_life := -1
+var _sighting_weight := 0.0
 var _look_at := Vector3.ZERO
 var _aim_weight := 0.0
 var manner := "BALANCED"
@@ -188,33 +190,30 @@ func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
 	reset_stride(code,generation)
 	action_age = 1.0
 	action_serial = -1
-	_turn_serial = -1
 	guiding = false
 	_aim_weight = 0.0
+	_reset_sighting()
 	pose_id = (code + life) % 4
 	animate(0.0)
 
-# Guide the *body*, not just its flash, for the confirmed reaction.
-# Never turn from this helper after losing the visual line to the other
-# actor. Space checks the actual pair, life, sight and final alignment.
-func face_event(event: Dictionary, point: Vector3, dt: float) -> void:
-	if _turn_serial!=int(event.id):
-		_turn_serial = event.id
-		_turn_start = rotation.y
-	var line := point-position
-	var turn_to := atan2(-line.z,line.x)
-	guiding = true
-	var requested := lerp_angle(_turn_start,turn_to,float(event.turn))
-	# A dropped frame never authorizes an instantaneous half-turn.
-	rotation.y = rotate_toward(rotation.y,requested,minf(1.34,dt*19.4))
+func _reset_sighting() -> void:
+	_sighting_id = 0
+	_sighting_life = -1
+	_sighting_weight = 0.0
+	reply_prepared = -1
 
-func finish_facing(serial: int, point: Vector3, dt: float) -> void:
-	if _turn_serial!=serial: return
-	var line := point-position
-	var yaw := atan2(-line.z,line.x)
-	# Only a small remaining part of a turn already seen. A missed setup
-	# never lets the body spin 180 degrees on the impact frame.
-	rotation.y = rotate_toward(rotation.y,yaw,minf(0.43,dt*11.7))
+# Pose only. A recorded sighting raises the prop gradually, well before a
+# later contact might be confirmed. Without a target only relax the stance;
+# never keep the weapon aimed at coordinates from the previous sighting.
+func observe_visible(identity: int,generation: int,point: Vector3,strength: float,dt: float) -> void:
+	if identity!=0 and (identity!=_sighting_id or generation!=_sighting_life):
+		_sighting_id = identity
+		_sighting_life = generation
+		_sighting_weight = 0.0
+	var rate := lerpf(5.2,9.1,dexterity) if identity!=0 else 6.7
+	_sighting_weight = move_toward(_sighting_weight,strength,rate*dt)
+	readiness = maxf(readiness,0.57*_sighting_weight)
+	if identity!=0: direct_pose(point,0.84*_sighting_weight)
 
 func cancel_accent() -> void:
 	clear_burst()
@@ -228,7 +227,7 @@ func cancel_accent() -> void:
 	guiding = false
 	_aim_weight = 0
 	engagement = 0.0
-	_turn_serial = -1
+	_reset_sighting()
 	readiness = 0.0
 	warm = 0.0
 	contact_target = Vector2.ZERO

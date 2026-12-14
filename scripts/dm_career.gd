@@ -16,6 +16,8 @@ const MIN_DAY_MINUTES := 15
 const MIN_DAY_ENCOUNTERS := 20
 const PRIZES := [200,120,80,60,40]
 const PRIZE_FUND := 500
+# Read-only numeric fallback only. Writers still call blank() for owned data.
+const EMPTY_TOTAL := [0,0,0,0]
 
 static func blank() -> Array:
 	return [0,0,0,0]
@@ -131,7 +133,7 @@ static func points(r: Dictionary) -> int:
 	# A reference player performing as expected scores 1000 on any loadout.
 	# Sensitivity normalization compensates for different baseline probabilities;
 	# a 200-contact prior keeps short/lucky samples from dominating the ladder.
-	var total: Array=r.get("total",blank())
+	var total: Array=r.get("total",EMPTY_TOTAL)
 	var residual := float(total[1])-float(r.get("expected",0.0))
 	var exposure := float(r.get("exposure",0.0))
 	var days := int(r.get("rate_days",0))
@@ -146,7 +148,7 @@ static func points(r: Dictionary) -> int:
 	return clampi(roundi(1000.0+2000.0*residual/(exposure+200.0)-100.0*deviation),0,2000)
 
 static func qualified(r: Dictionary) -> bool:
-	var totals: Array=r.get("total",blank())
+	var totals: Array=r.get("total",EMPTY_TOTAL)
 	return int(totals[0])>=MIN_RANK_MINUTES and int(totals[1])+int(totals[2])>=MIN_RANK_ENCOUNTERS and int(r.get("rank_days",0))>=MIN_RANK_DAYS
 
 static func ladder(s: Dictionary,first: int,c: Dictionary = {},day: int = -1) -> Array:

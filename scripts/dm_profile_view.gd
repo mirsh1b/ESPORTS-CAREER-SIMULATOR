@@ -153,6 +153,8 @@ static func season(c: Dictionary,s: Dictionary,id: String,first: int,today: int)
 		if row.is_empty() or not Career.qualified(row):
 			if id=="you": result["note"]=_own_progress(row,today)
 			return result
+		var current := _current_standing(c,book,id,row)
+		if not current.is_empty(): return current
 		rows=Career.ladder(s,first,c)
 	for index in rows.size():
 		var listed: Variant=rows[index]
@@ -162,6 +164,39 @@ static func season(c: Dictionary,s: Dictionary,id: String,first: int,today: int)
 		result["note"]="Очки DM: %d"%points if points>=0 else "Место в сезонной таблице."
 		break
 	return result
+
+# A normal season has unique String keys, so a profile can count strictly
+# earlier rows in Career.ladder order. Never infer an order from ambiguous
+# legacy IDs (e.g. 7 and "7"); fall back to the full ladder in that case.
+static func _current_standing(c: Dictionary,book: Dictionary,id: String,row: Dictionary) -> Dictionary:
+	if id.is_empty() or not row.has("name") or not row.has("expected") or not row.has("exposure"): return {}
+	var moderated := not c.is_empty()
+	if moderated and Moderation.banned(c,id): return {}
+	var score := Career.points(row)
+	var days := int(row["rank_days"])
+	var contacts := int(row["total"][1])+int(row["total"][2])
+	var place := 1
+	for key in book:
+		if typeof(key)!=TYPE_STRING or key.is_empty(): return {}
+		if key==id: continue
+		var other: Variant=book[key]
+		if not other is Dictionary: return {}
+		var total: Variant=other.get("total")
+		if not total is Array or total.size()<3: return {}
+		if not Career.qualified(other): continue
+		if moderated and Moderation.banned(c,key): continue
+		if not other.has("name") or not other.has("expected") or not other.has("exposure"): return {}
+		var other_score := Career.points(other)
+		if other_score!=score:
+			if other_score>score: place+=1
+			continue
+		var other_days := int(other["rank_days"])
+		if other_days!=days:
+			if other_days>days: place+=1
+			continue
+		var other_contacts := int(total[1])+int(total[2])
+		if other_contacts>contacts or (other_contacts==contacts and str(key)<id): place+=1
+	return {"rank":place,"note":"Очки DM: %d"%score}
 
 # The directory is local to this screen, materialised only for non-empty
 # input. Search and validate the DM character, not a LINK/alternate account.

@@ -43,6 +43,8 @@ var duration: Label
 var progress: ProgressBar
 var cover: Cover
 var ui_theme: Theme
+var _mode_active_skin: StyleBoxFlat
+var _mode_idle_skin: StyleBoxFlat
 var icon_cache := {}
 var last_tick := 0.0
 var overlay: Control
@@ -64,6 +66,10 @@ func _style(fill: Color, edge: Color, radius: int=8, pad: int=8) -> StyleBoxFlat
 	return s
 
 func _make_theme() -> Theme:
+	# These mode styles are fixed overrides, not inherited theme values.
+	# Recreate them with the radio theme, never while dragging volume.
+	_mode_active_skin = _style(Color("#493129"),ACCENT,7,5)
+	_mode_idle_skin = _style(Color("#1a2b41"),BORDER,7,5)
 	var t:=Theme.new()
 	t.default_font_size=14
 	for type in ["Button","OptionButton"]:
@@ -428,8 +434,12 @@ func _tick() -> void:
 	duration.text=_clock(total) if total>0.0 else "—"
 
 func _selected(b: Button, active: bool) -> void:
-	b.add_theme_stylebox_override("normal",_style(Color("#493129") if active else Color("#1a2b41"),ACCENT if active else BORDER,7,5))
-	b.add_theme_color_override("icon_normal_color",ACCENT if active else MUTED)
+	var skin := _mode_active_skin if active else _mode_idle_skin
+	var ink := ACCENT if active else MUTED
+	if not b.has_theme_stylebox_override(&"normal") or b.get_theme_stylebox(&"normal")!=skin:
+		b.add_theme_stylebox_override(&"normal",skin)
+	if not b.has_theme_color_override(&"icon_normal_color") or b.get_theme_color(&"icon_normal_color")!=ink:
+		b.add_theme_color_override(&"icon_normal_color",ink)
 
 func refresh() -> void:
 	# The dock has a fixed caption; current track controls are populated
@@ -445,8 +455,11 @@ func refresh() -> void:
 	status_label.text = str(music.call("playback_caption"))
 	playlist_label.text="ПЛЕЙЛИСТ"
 	count_label.text="%d ТРЕКА"%music.TRACKS.size()
-	cover.track=index
-	cover.queue_redraw()
+	# The control already redraws on resize or show; the only additional
+	# drawing input for this procedural cover is the track palette.
+	if cover.track!=index:
+		cover.track=index
+		cover.queue_redraw()
 	pause.icon=_icon("pause" if music.enabled else "play")
 	pause.tooltip_text="Пауза" if music.enabled else "Воспроизвести"
 	_selected(shuffle,music.play_mode==1)

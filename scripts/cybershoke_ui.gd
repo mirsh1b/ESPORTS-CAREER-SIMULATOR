@@ -22,6 +22,7 @@ const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
 const RecordView = preload("res://scripts/dm_record_view.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const RivalView = preload("res://scripts/dm_rival_view.gd")
+const ProfileView = preload("res://scripts/dm_profile_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -3060,52 +3061,37 @@ static func _weapon_profile_row(ui,parent: Control,weapon: String,a: Array,total
 		frame.tooltip_text="Самое используемое оружие по времени DM"
 
 # Keep the DM profile's chart and history responsive without changing other tabs.
-static func _fill_profile_history(tree: Tree,days: Dictionary,limit: int,compact: bool,note: Label) -> void:
+static func _fill_profile_history(tree: Tree,days: Dictionary,dates: Array,compact: bool,note: Label) -> void:
 	tree.clear()
 	var head := tree.create_item()
-	var keys := days.keys()
-	keys.sort_custom(func(a,b): return int(a)>int(b))
-	var active_days := 0
-	var minutes := 0
-	var kills := 0
-	var deaths := 0
-	var rows := 0
-	for key in keys:
-		var weapons: Dictionary=days[key].get("weapons",{})
-		var weapon_keys := weapons.keys()
-		weapon_keys.sort_custom(func(left,right):
-			var left_minutes := int(weapons[left][0])
-			var right_minutes := int(weapons[right][0])
-			return left_minutes>right_minutes if left_minutes!=right_minutes else str(left)<str(right))
-		var has_activity := false
-		for weapon in weapon_keys:
-			if not weapons[weapon] is Array or weapons[weapon].size()<4: continue
+	var totals := CareerDM.blank()
+	for stamp in dates:
+		var daily: Dictionary=days[stamp]
+		var weapons: Dictionary=daily["weapons"]
+		var date := Calendar.date_text(int(stamp))
+		for j in 4: totals[j]+=int(daily["total"][j])
+		for weapon in ProfileView.ordered_keys(weapons):
 			var a: Array=weapons[weapon]
-			if int(a[0])<=0 and int(a[1])<=0 and int(a[2])<=0: continue
-			has_activity=true
-			minutes+=int(a[0])
-			kills+=int(a[1])
-			deaths+=int(a[2])
-			rows+=1
 			var item := tree.create_item(head)
-			var weapon_name := str(weapon).strip_edges()
-			if weapon_name.is_empty(): weapon_name="—"
 			var kd := DMScores.ratio(int(a[1]),int(a[2]))
+			var hs := DMScores.hs_percent(int(a[1]),int(a[3]))
 			var minutes_text := str(int(a[0])) if int(a[0])>0 else "—"
 			var values: Array
 			if compact:
-				values=[Calendar.date_text(int(key)),weapon_name,minutes_text,"%d / %d"%[int(a[1]),int(a[2])]]
+				values=[date,weapon,minutes_text,"%d / %d"%[int(a[1]),int(a[2])]]
 			else:
-				values=[Calendar.date_text(int(key)),weapon_name,minutes_text,str(int(a[1])),str(int(a[2])),kd,_live_hs({"k":a[1],"hs":a[3]})]
-			for j in range(values.size()): _cell(item,j,str(values[j]),STUDIO_ICE if j==1 else WHITE)
-		if has_activity: active_days+=1
-		if active_days>=limit: break
-	tree.visible=active_days>0
-	if active_days==0:
-		note.text="Пока нет записанной истории тренировок."
+				values=[date,weapon,minutes_text,str(int(a[1])),str(int(a[2])),kd,hs]
+			item.set_metadata(0,int(stamp))
+			var caption := "%s · %s\n%d K / %d D · %s K/D · %d HS (%s)\nНажми, чтобы посмотреть график к этой дате."%[date,weapon,a[1],a[2],kd,a[3],hs]
+			for column in range(values.size()):
+				_cell(item,column,str(values[column]),STUDIO_ICE if column==1 else WHITE)
+				item.set_tooltip_text(column,caption)
+	tree.visible=not dates.is_empty()
+	if dates.is_empty():
+		note.text="Нет сохранённых дней с подробной статистикой."
 	else:
-		note.text="%d активных дн. · %d записей · полных мин.: %d · %d K / %d D"%[active_days,rows,minutes,kills,deaths]
-	note.tooltip_text="Одна строка на оружие за день. Фраги и смерти учитываются сразу. Прочерк во времени: нет целой минуты, засчитанной этому оружию."
+		note.text="На странице: %d дн. · полных мин.: %d · %d K / %d D · %s K/D · %s HS"%[dates.size(),totals[0],totals[1],totals[2],DMScores.ratio(totals[1],totals[2]),DMScores.hs_percent(totals[1],totals[3])]
+	note.tooltip_text="Одна строка на оружие за день. Прочерк в минутах: фраги или смерти есть, но этому оружию не зачли целую минуту. Доли посчитаны по сумме на странице."
 	note.mouse_filter=Control.MOUSE_FILTER_STOP
 
 static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
@@ -3179,20 +3165,31 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 			content.remove_child(child)
 			child.queue_free()
 		ui.set_meta("dm_platform_profile",id)
-		var person: Dictionary=c if id=="you" else World.profile(c,id)
-		if person.is_empty() or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)):
+		# A DM record belongs to the character. An alias must not resolve back
+		# to its owner, and a sold/replaced FACEIT name is not a DM nickname.
+		var person := {}
+		if id=="you":
+			person=c
+		elif not id.is_empty() and not id.begins_with("npc_alt_") and not id.begins_with("alt_"):
+			person=Rules.contact_profile(c,id)
+		if person.is_empty() or bool(person.get("is_alias",false)) or (id!="you" and str(person.get("id",""))!=id):
 			Studio.empty(content,ui,"DMUnavailable","Этот профиль недоступен","Выбери другого игрока или открой свой профиль.",false)
 			return
-		var ledger: Dictionary=s.get("career_profiles",{}).get(id,{})
+		var today := int(c.get("day",1))
+		var ledger := ProfileView.entry(s,"career_profiles",id)
+		var detail := ProfileView.detail(s,id,today)
 		var layout := studio_layout(ui,content)
 		layout.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		layout.size_flags_stretch_ratio=1.0
 		var width: float=UISizes.workspace_size(ui).x
 		var identity := studio_side(layout,446 if width>=1700 else 315)
 		var header := row(identity,14)
-		studio_portrait(header,c,id,110 if width>=1700 else 87)
+		var dimension := 110 if width>=1700 else 87
+		if id=="you": studio_portrait(header,c,id,dimension)
+		else: header.add_child(Art.view(Art.portrait(id),Vector2(dimension,dimension)))
 		var name_block := stack(header,4)
-		var name := str(World.player_profile(c).get("name","Ты")) if id=="you" else str(person.get("name",id))
+		var name := str(World.player_profile(c).get("name","Ты")) if id=="you" else str(person.get("name","")).strip_edges()
+		if name.is_empty() or (id!="you" and (name==id or not person.get("name") is String)): name="Ник не сохранился"
 		name_block.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		name_block.add_child(server_strong(name,27,WHITE))
 		var club := str(c.get("pro_career",{}).get("contract",{}).get("tag","")) if id=="you" else str(person.get("career_life",{}).get("club",""))
@@ -3216,16 +3213,26 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		var hero := studio_panel(layout)
 		var summary := row(hero)
 		Studio.copy(summary,"Статистика за карьеру",19,WHITE,true,true)
-		var legacy: Dictionary=DM.personal(c) if id=="you" else s.get("npc_totals",{}).get(id,{})
-		var all_time := [int(legacy.get("minutes",0)),int(legacy.get("k",0)),int(legacy.get("d",0)),int(legacy.get("hs",0))]
-		var visit_total := SessionClock.with_retained(legacy,SessionClock.retained(s["history"],false).get("all",{})) if id=="you" else {}
+		var legacy := DM.personal(c) if id=="you" else ProfileView.entry(s,"npc_totals",id)
+		var all_time := []
+		for field in ["minutes","k","d","hs"]: all_time.append(CareerDM._whole(legacy.get(field)))
+		if all_time[3]>all_time[1]: all_time[3]=-1
+		var visit_total := {}
+		if id=="you" and not all_time.has(-1) and CareerDM._whole(legacy.get("sessions"))>=0:
+			visit_total=SessionClock.with_retained(legacy,SessionClock.retained(s["history"],false).get("all",{}))
 		_summary_values(hero,ui,all_time,visit_total)
-		Studio.copy(summary,"Убийства / смерти    %d / %d"%[all_time[1],all_time[2]],16,MUTED,true)
-		var detailed: Array=ledger.get("total",[0,0,0,0])
-		var session_count := int(legacy.get("sessions",0)) if id=="you" else int(ledger.get("sessions",0))
-		identity.add_child(label("Сессии: %d · полных минут в разбивке: %d"%[session_count,int(detailed[0])],13,STUDIO_MUTE,true))
-		var history_days: Dictionary=s.get("profile_days",{}).get(id,{}).get("days",{})
-		var has_detail := not ledger.is_empty() or not history_days.is_empty()
+		var k_text := str(all_time[1]) if int(all_time[1])>=0 else "—"
+		var d_text := str(all_time[2]) if int(all_time[2])>=0 else "—"
+		Studio.copy(summary,"Убийства / смерти    %s / %s"%[k_text,d_text],16,MUTED,true)
+		var session_count := CareerDM._whole(legacy.get("sessions") if id=="you" else ledger.get("sessions"))
+		if id!="you" and session_count==0 and int(detail["minutes"])>0: session_count=-1
+		var session_note := str(session_count) if session_count>=0 else "—"
+		var minute_note := str(detail["minutes"]) if int(detail["minutes"])>=0 else "—"
+		identity.add_child(label("Сессии: %s · полных минут в разбивке: %s"%[session_note,minute_note],13,STUDIO_MUTE,true))
+		if bool(detail["incomplete"]) or (not legacy.is_empty() and all_time.has(-1)):
+			identity.add_child(label("Сохранилась только часть данных. Показываем подтверждённые записи.",12,Studio.GOLD,true))
+		var history_days: Dictionary=detail["days"]
+		var has_detail: bool=not detail["maps"].is_empty() or not detail["weapons"].is_empty() or not history_days.is_empty()
 		if not has_detail:
 			var first_profile := Studio.banner(hero,"DMFirstProfile",Art.map_art(str(DM.MAPS[ui.dm_server])),"DM    /    ПРОФИЛЬ","Пока нет подробной истории","После новых тренировок здесь появятся любимые карты, распределение времени и динамика игрока.")
 			if id=="you": Studio.banner_action(first_profile,"DMFirstTraining","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
@@ -3255,16 +3262,13 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 			var is_weapon: bool=pair[0]=="weapons"
 			var card := studio_side(lower,(685 if width>=1740 else 307) if is_weapon else (446 if width>=1740 else 275))
 			Studio.copy(card,str(pair[1]),18,WHITE,true)
-			var tracked_minutes := int(detailed[0])
-			var group: Dictionary=ledger.get(pair[0],{})
-			var keys := group.keys()
-			keys.sort_custom(func(a,b):
-				var first_minutes := int(group[a][0])
-				var second_minutes := int(group[b][0])
-				return first_minutes>second_minutes if first_minutes!=second_minutes else str(a)<str(b))
+			var tracked_minutes := int(detail[str(pair[0])+"_base"])
+			var group: Dictionary=detail[pair[0]]
+			var keys := ProfileView.ordered_keys(group)
 			if is_weapon:
 				_weapon_distribution(ui,card,group,keys,tracked_minutes)
-				if not keys.is_empty() and int(group[keys[0]][0])>0:
+				var ranked: bool=bool(detail["weapons_covered"]) and not keys.is_empty() and int(group[keys[0]][0])>0
+				if ranked:
 					var favorite := label("Основное: "+str(keys[0]),13,weapon_share_color(str(keys[0])))
 					favorite.name="DMFavoriteWeapon"
 					favorite.tooltip_text="По записанным минутам DM, не по выбранной роли."
@@ -3275,7 +3279,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 				grid.add_theme_constant_override("v_separation",7)
 				card.add_child(grid)
 				for key in keys:
-					_weapon_profile_row(ui,grid,str(key),group[key],tracked_minutes,key==keys[0] and int(group[key][0])>0)
+					_weapon_profile_row(ui,grid,str(key),group[key],tracked_minutes,ranked and key==keys[0])
 				if tracked_minutes>0:
 					var caption := label("По полным минутам DM",12,STUDIO_MUTE)
 					caption.tooltip_text="Минуты с оружием / все минуты подробной истории DM. Старые тренировки без разбивки не учитываются."
@@ -3315,22 +3319,30 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		for value in [7,30,90]: period.add_item("%d дн."%value)
 		period.custom_minimum_size.x=105
 		chart_header.add_child(period)
-		var today := int(c.get("day",1))
+		var window := {"end":today}
 		var chart := CareerChart.new()
 		chart.name="DMProfileChart"
 		chart_card.add_child(chart)
 		chart.studio_mode=true
 		chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		chart.empty_message="Нет тренировок за выбранный период"
+		chart.empty_message="Для этого показателя нет данных"
 		chart.resized.connect(chart.queue_redraw)
+		var chart_caption := label("",12,MUTED,true)
+		chart_caption.name="DMProfileChartRange"
+		var chart_footer := row(chart_card,5)
+		chart_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		chart_footer.add_child(chart_caption)
 		var redraw := func():
 			var points := []
 			var length: int=[7,30,90][period.selected]
-			for d in range(maxi(1,today-length+1),today+1):
-				var v := [0,0,0,0]
-				for a in history_days.get(str(d),{}).get("weapons",{}).values():
-					for j in range(4): v[j]+=int(a[j])
-				points.append({"day":d,"label":Calendar.date_text(d).substr(0,5),"known":v[0]>0 or (metric.selected==1 and int(v[1])>0),"minutes":v[0],"k":v[1],"hs":v[3]})
+			var last_day := int(window["end"])
+			var first_day := maxi(1,last_day-length+1)
+			for d in range(first_day,last_day+1):
+				var v: Array=history_days[d]["total"] if history_days.has(d) else CareerDM.blank()
+				var known: bool=int(v[1])>0 if metric.selected==1 else int(v[0])>0
+				points.append({"day":d,"label":Calendar.date_text(d).substr(0,5),"known":known,"minutes":v[0],"k":v[1],"hs":v[3]})
+			var unit: String=["Фраги на зачтённую минуту","Доля фрагов в голову","Зачтённые минуты"][metric.selected]
+			chart_caption.text="%s – %s · %s. Пропуски: нет данных."%[Calendar.date_text(first_day),Calendar.date_text(last_day),unit]
 			chart.configure(points,[1,2,0][metric.selected],"%" if metric.selected==1 else "")
 			chart.custom_minimum_size.y=148 if UISizes.workspace_size(ui).y<820.0 else 188
 		metric.select(clampi(int(ui.get_meta("dm_profile_metric",0)),0,2))
@@ -3341,13 +3353,12 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		period.item_selected.connect(func(i: int):
 			ui.set_meta("dm_profile_period",i)
 			redraw.call())
-		redraw.call()
-		chart_card.add_child(label("Дни без данных — пропуски на графике.",12,MUTED,true))
+		# Initial chart render follows the restored history page below.
 		var recent := studio_panel(lower)
 		var recent_frame := recent.get_parent() as PanelContainer
 		recent_frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		recent.size_flags_vertical=Control.SIZE_EXPAND_FILL
-		var history_top := row(recent,8)
+		var history_top: Control=stack(recent,5) if width<490.0 else row(recent,8)
 		var history_title := server_strong("История тренировок",18,WHITE,true)
 		history_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		history_top.add_child(history_title)
@@ -3355,13 +3366,29 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		history_limit.name="DMProfileHistoryPeriod"
 		for count in [7,14,30]: history_limit.add_item("%d активных дн."%count)
 		history_limit.select(clampi(int(ui.get_meta("dm_profile_history_period",1)),0,2))
-		history_limit.tooltip_text="Количество последних дней, в которые были тренировки DM"
+		history_limit.tooltip_text="Активных дней на странице. Архив отсортирован от новых тренировок к старым."
 		history_top.add_child(history_limit)
+		var pager := row(recent,6)
+		var pages := studio_picker(OptionButton.new(),154)
+		pages.name="DMProfileHistoryPage"
+		pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		pages.fit_to_longest_item=false
+		pages.tooltip_text="Даты активных тренировок. На старых страницах график заканчивается последним днём страницы."
+		var page_state := {"index":0}
+		var newer := studio_button(pager,"‹",func(): pages.item_selected.emit(int(page_state["index"])-1),"DMProfileNewer")
+		pager.add_child(pages)
+		var older := studio_button(pager,"›",func(): pages.item_selected.emit(int(page_state["index"])+1),"DMProfileOlder")
+		for button in [newer,older]:
+			button.custom_minimum_size.x=43
+			button.size_flags_horizontal=Control.SIZE_FILL
+		newer.tooltip_text="Более новые дни"
+		older.tooltip_text="Более ранние дни"
 		var compact_history: bool = UISizes.workspace_size(ui).x<760.0
 		var history_headers := ["Дата","Оружие","Мин.","K / D"] if compact_history else ["Дата","Оружие","Мин.","K","D","K/D","HS%"]
 		var tree := _table(recent,history_headers,"DMProfileHistory",232 if compact_history else 260)
 		tree.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		studio_tree(tree)
+		tree.select_mode=Tree.SELECT_ROW
 		tree.set_column_expand_ratio(0,2)
 		tree.set_column_expand_ratio(1,2)
 		tree.set_column_custom_minimum_width(0,88 if compact_history else 94)
@@ -3372,53 +3399,116 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		var note := label("",12,STUDIO_MUTE,true)
 		recent.add_child(note)
 		var history_choices := [7,14,30]
-		_fill_profile_history(tree,history_days,int(history_choices[history_limit.selected]),compact_history,note)
+		var dates: Array=detail["dates"]
+		var scope := [Compare.viewer(c),id]
+		var show_page := func(index: int):
+			var limit := int(history_choices[history_limit.selected])
+			var current := clampi(index,0,maxi(0,pages.item_count-1))
+			page_state["index"]=current
+			newer.disabled=current==0
+			older.disabled=current+1>=pages.item_count
+			if pages.item_count>0: pages.select(current)
+			var start := current*limit
+			var visible := dates.slice(start,mini(start+limit,dates.size()))
+			var anchor := int(visible[0]) if current>0 and not visible.is_empty() else 0
+			ui.set_meta("dm_profile_history_anchor",[scope,anchor])
+			window["end"]=anchor if anchor>0 else today
+			_fill_profile_history(tree,history_days,visible,compact_history,note)
+			redraw.call()
+		var paginate := func(restore: bool):
+			pages.clear()
+			var limit := int(history_choices[history_limit.selected])
+			var selected_page := 0
+			var previous: Variant=ui.get_meta("dm_profile_history_anchor",[])
+			if restore and previous is Array and previous.size()==2 and previous[0]==scope and int(previous[1])>0:
+				selected_page=maxi(0,floori(float(dates.find(int(previous[1])))/limit))
+			for offset in range(0,dates.size(),limit):
+				var end_index := mini(offset+limit,dates.size())-1
+				pages.add_item("%s – %s"%[Calendar.date_text(int(dates[end_index])),Calendar.date_text(int(dates[offset]))])
+			pager.visible=pages.item_count>1
+			show_page.call(selected_page)
+		pages.item_selected.connect(show_page)
+		var today_button := studio_button(chart_footer,"Сегодня",func(): show_page.call(0),"DMProfileToday")
+		today_button.custom_minimum_size.x=96
+		today_button.size_flags_horizontal=Control.SIZE_FILL
+		today_button.tooltip_text="Вернуться к текущей дате и последним тренировкам."
+		tree.item_selected.connect(func():
+			var item := tree.get_selected()
+			if item==null or not item.get_metadata(0) is int: return
+			window["end"]=int(item.get_metadata(0))
+			redraw.call())
 		history_limit.item_selected.connect(func(index: int):
 			ui.set_meta("dm_profile_history_period",index)
-			_fill_profile_history(tree,history_days,int(history_choices[index]),compact_history,note))
-	var fill := func(query: String):
+			paginate.call(false))
+		paginate.call(true)
+	var cache := {}
+	var search_state := {"page":0,"visible":[]}
+	var result_pager := row(directory,6)
+	result_pager.hide()
+	var render_results := func(query: String,requested: int):
 		results.clear()
 		results.hide()
 		results_note.hide()
-		var needle := query.strip_edges().to_lower()
-		if needle.is_empty(): return
-		var matches: Array[Dictionary] = []
-		var seen := {}
-		for person in c.get("faceit_players",[]):
-			var id := str(person.get("id",""))
-			if id.is_empty() or id=="you" or seen.has(id): continue
-			var nickname := str(person.get("name",id))
-			var key := nickname.to_lower()
-			if not key.contains(needle): continue
-			seen[id]=true
-			var rank := 0 if key==needle else (1 if key.begins_with(needle) else 2)
-			matches.append({"id":id,"name":nickname,"key":key,"rank":rank})
+		result_pager.hide()
+		search_state["visible"]=[]
+		if query.strip_edges().is_empty(): return
+		if not is_same(c,ui.career): return
+		var matches := ProfileView.search(ui.career,cache,query)
 		results_note.show()
 		if matches.is_empty():
 			results_note.text="Никнейм не найден. Уточни запрос."
 			return
-		matches.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			if int(a["rank"])!=int(b["rank"]): return int(a["rank"])<int(b["rank"])
-			if str(a["key"])!=str(b["key"]): return str(a["key"])<str(b["key"])
-			return str(a["id"])<str(b["id"]))
-		var visible_count := mini(6,matches.size())
-		results_note.text="Найдено: %d · показано: %d"%[matches.size(),visible_count]
-		if matches.size()>visible_count:
-			results_note.text+=" · "+"Уточни никнейм"
+		var per_page := ProfileView.SUGGESTIONS
+		var last := floori(float(matches.size()-1)/per_page)
+		var current := clampi(requested,0,last)
+		var first := current*per_page
+		var options := matches.slice(first,mini(matches.size(),first+per_page))
+		# A generation or nickname can change without changing roster size.
+		# Rebuild only on an actual mismatch, before showing stale suggestions.
+		for candidate in options:
+			if Compare.current_name(ui.career,candidate)==str(candidate["name"]): continue
+			cache.clear()
+			matches=ProfileView.search(ui.career,cache,query)
+			if matches.is_empty():
+				results_note.text="Состав обновился. Уточни запрос."
+				return
+			last=floori(float(matches.size()-1)/per_page)
+			current=clampi(requested,0,last)
+			first=current*per_page
+			options=matches.slice(first,mini(matches.size(),first+per_page))
+			break
+		search_state["viewer"]=Compare.viewer(ui.career)
+		search_state["visible"]=options
+		search_state["page"]=current
+		var visible_count := options.size()
+		results_note.text="Найдено: %d · показано: %d–%d"%[matches.size(),first+1,first+visible_count]
+		result_pager.visible=last>0
+		var prev := result_pager.get_node("DMProfilePrevResults") as Button
+		var next := result_pager.get_node("DMProfileNextResults") as Button
+		prev.disabled=current==0
+		next.disabled=current==last
 		# Six lightweight suggestions in two rows on a wide workspace. Keep
 		# the real ItemList so arrows, Enter and the existing search route work.
 		var available: float=maxf(180.0,UISizes.workspace_size(ui).x-50.0)
 		results.max_columns=mini(visible_count,clampi(floori(available/425.0),1,3))
 		results.fixed_column_width=floori(available/results.max_columns)-16
 		for i in range(visible_count):
-			results.add_item(str(matches[i]["name"]),Art.account_avatar(c,str(matches[i]["id"])))
-			results.set_item_metadata(i,str(matches[i]["id"]))
-			results.set_item_tooltip(i,"Профиль DM: "+str(matches[i]["name"]))
+			results.add_item(str(options[i]["name"]),Art.portrait(str(options[i]["id"])))
+			results.set_item_metadata(i,str(options[i]["id"]))
+			results.set_item_tooltip(i,"Профиль DM: "+str(options[i]["name"]))
 		results.custom_minimum_size.y=ceili(float(visible_count)/results.max_columns)*40+16
 		results.show()
+	studio_button(result_pager,"‹ Назад",func(): render_results.call(search.text,int(search_state["page"])-1),"DMProfilePrevResults")
+	studio_button(result_pager,"Дальше ›",func(): render_results.call(search.text,int(search_state["page"])+1),"DMProfileNextResults")
+	var fill := func(query: String): render_results.call(query,0)
 	var open_result := func(index: int):
-		if index<0 or index>=results.item_count: return
+		if index<0 or index>=results.item_count or index>=search_state["visible"].size(): return
 		var id := str(results.get_item_metadata(index))
+		var option: Dictionary=search_state["visible"][index]
+		if not is_same(c,ui.career) or search_state.get("viewer")!=Compare.viewer(ui.career) or id!=str(option["id"]) or Compare.current_name(ui.career,option)!=str(option["name"]):
+			cache.clear()
+			fill.call(search.text)
+			return
 		search.clear()
 		fill.call("")
 		# Use the same route as nickname links; records browser history and

@@ -6,6 +6,7 @@ const Runner = preload("res://scripts/dm_view/runner.gd")
 const MissAccent = preload("res://scripts/dm_view/miss_accent.gd")
 const Airshot = preload("res://scripts/airshot_overlay.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
+const MapRadar = preload("res://scripts/dm_view/maps/radar.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const INK := Color("#09181d")
@@ -492,12 +493,8 @@ func _radar() -> void:
 	var origin := Layout.ground(observer.position)
 	var bearing := Layout.ground(observer.transform.basis.x)
 	var rate := 3.124
-	for floor_area: Rect2 in stage.crowd.plan.floors:
-		var tile := Rect2(c+(floor_area.position-origin)*rate,floor_area.size*rate)
-		if tile.intersects(field): draw_rect(tile.intersection(field),Color("#24534e"))
-	for p: Vector2 in stage.crowd.plan.packs:
-		var marker := c+(p-origin)*rate
-		if field.has_point(marker): draw_rect(Rect2(marker-Vector2.ONE*2.5,Vector2.ONE*5),Color("#687e77"))
+	MapRadar.draw(self,stage.crowd.plan,field,origin,rate)
+	_tag(field.end.x-11,field.position.y+11,"N",11,PALE)
 	if ear_clock>0 and origin.distance_squared_to(ear_at)>0.12:
 		var angle := (ear_at-origin).angle()
 		var tint := Color(LEMON,0.85*smoothstep(0.0,0.28,ear_clock))
@@ -516,6 +513,9 @@ func _radar() -> void:
 		if own:
 			var direction := Vector2(-stage.camera.transform.basis.z.x,-stage.camera.transform.basis.z.z).normalized()
 			draw_colored_polygon(PackedVector2Array([dot,dot+direction.rotated(-0.49)*26,dot+direction.rotated(0.49)*26]),Color("#42e8cc43"))
+			# The small line follows the runner; the translucent cone
+			# above follows the camera when it orbits the runner.
+			draw_line(dot+bearing*5.2,dot+bearing*12.3,TEAL,1.9,true)
 		if runner.action_age < 0.256 and not runner.falling:
 			var target := Layout.ground(runner.last_target)
 			var end := c+(target-origin)*rate

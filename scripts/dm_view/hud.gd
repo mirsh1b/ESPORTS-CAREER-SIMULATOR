@@ -85,6 +85,15 @@ class Readout:
 	var weapon := ""
 	var head := false
 	var encounter := ""
+	var chain_raw := ""
+	var chain_name := ""
+	var chain_ticks := -1
+	var chain_count := -1
+	var chain_wide := false
+	var chain_detail := ""
+	# At most three messages are laid out; retain just their numeric labels.
+	var line_counts: Array[int] = [0,0,0]
+	var line_badges: Array[String] = ["","",""]
 
 var _readout := Readout.new()
 
@@ -130,6 +139,7 @@ class Plate:
 	var elo := -1
 	var badge: Texture2D
 	var level := -1
+	var level_text := ""
 	var pro := false
 	var own := false
 	var recent := false
@@ -143,6 +153,8 @@ class Plate:
 	var silhouette := Rect2()
 	var box := Rect2()
 	var compact := false
+	var layout_valid := false
+	var extent := Vector2.ZERO
 	var draw_level := false
 	var draw_pro := false
 	var draw_score := false
@@ -153,6 +165,8 @@ class Plate:
 
 var _projected_plates: Array[Plate] = []
 var _plates := {}
+# Fixed glyphs only (0, PRO and level numbers). Never retain actor names here.
+var _plate_centres := {}
 var _roster_revision := -1
 var _miss := MissAccent.new()
 
@@ -454,7 +468,10 @@ func _messages() -> void:
 		if not summary.is_empty() and event.id!=summary.id:
 			var count := flow.quick_count(event)
 			if count>1:
-				var badge := "×%d"%count
+				if _readout.line_counts[i]!=count:
+					_readout.line_counts[i] = count
+					_readout.line_badges[i] = "×%d"%count
+				var badge := _readout.line_badges[i]
 				var span := _message_width(badge,14)
 				name_width = maxf(0.0,half-span-5)
 				_tag(x+10+half-span,line+20,badge,14,GOLD)
@@ -471,15 +488,26 @@ func _messages() -> void:
 func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
 	if y+29>_world.end.y: return
 	var own: bool = row.actor=="you"
-	var nick := "ВЫ" if own else str(row.by).replace("\n"," ").replace("\r"," ")
-	var seconds := ("%.1f"%(float(row.tick-row.first)/Flow.Trail.HZ)).replace(".",",")
-	var detail := ("Серия ×%d за %s с" if w>254 else "×%d за %s с")%[row.count,seconds]
+	var raw := "ВЫ" if own else str(row.by)
+	if raw!=_readout.chain_raw:
+		_readout.chain_raw = raw
+		_readout.chain_name = raw.replace("\n"," ").replace("\r"," ")
+	var ticks: int = row.tick-row.first
+	var count: int = row.count
+	var wide := w>254
+	if _readout.chain_ticks!=ticks or _readout.chain_count!=count or _readout.chain_wide!=wide:
+		_readout.chain_ticks = ticks
+		_readout.chain_count = count
+		_readout.chain_wide = wide
+		var seconds := ("%.1f"%(float(ticks)/Flow.Trail.HZ)).replace(".",",")
+		_readout.chain_detail = ("Серия ×%d за %s с" if wide else "×%d за %s с")%[count,seconds]
+	var detail := _readout.chain_detail
 	var px := 16 if w>280 else 14
 	var right := _message_width(detail,px)
 	var bar := Rect2(x,y,w,29)
 	_blockers.append(bar.grow(2))
 	_box(bar,Color("#103731f5") if own else Color("#392f1df5"),4)
-	_tag(x+10,y+20,nick,px,MILK,false,true,maxf(0.0,w-right-28))
+	_tag(x+10,y+20,_readout.chain_name,px,MILK,false,true,maxf(0.0,w-right-28))
 	_tag(x+w-10-right,y+20,detail,px,TEAL if own else GOLD)
 
 func _radar() -> void:
@@ -543,6 +571,7 @@ func _measure_plate(plate: Plate, actor: Runner, small: bool) -> void:
 			deaths = row.d
 	var score_px := 17 if small else 15
 	if plate.kills!=kills or plate.deaths!=deaths or plate.score_px!=score_px:
+		plate.layout_valid = false
 		plate.kills = kills
 		plate.deaths = deaths
 		plate.score_px = score_px
@@ -551,21 +580,30 @@ func _measure_plate(plate: Plate, actor: Runner, small: bool) -> void:
 	var rating: Variant = row.get("elo",-1)
 	var elo := int(rating) if rating is int or rating is float else -1
 	if elo!=plate.elo:
+		plate.layout_valid = false
 		plate.elo = elo
 		plate.badge = Badge.texture(elo) if elo>=0 else null
 		plate.level = Badge.level(elo) if elo>=0 else -1
+		plate.level_text = str(plate.level)
 	var contract: Variant = row.get("pro",false)
-	plate.pro = contract is bool and contract
+	var is_pro: bool = contract is bool and contract
+	if is_pro!=plate.pro:
+		plate.layout_valid = false
+		plate.pro = is_pro
 	plate.recent = actor.action_serial>=0 and actor.action_age<0.30
 	plate.pose_age = actor.spawn_age
 	# Never exceed the figure's projected standing height in width. Make
 	# expansion slightly harder than contraction to prevent edge flicker.
 	if plate.width_cap>plate.model_height or plate.model_height>=plate.width_cap+16.0:
 		plate.width_cap = 12.0*floorf(plate.model_height/12.0)
+		plate.layout_valid = false
+	var previous_band := plate.band
 	plate.band = maxi(0,plate.band)
 	while plate.band<3 and plate.model_height>=BANDS[plate.band+1]: plate.band+=1
 	while plate.band>0 and plate.model_height<BANDS[plate.band]-8.0: plate.band-=1
+	if previous_band!=plate.band: plate.layout_valid = false
 	if plate.raw!=actor.nick:
+		plate.layout_valid = false
 		plate.raw = actor.nick
 		plate.clean_title = plate.raw.replace("\n"," ").replace("\r"," ").strip_edges()
 		if plate.clean_title.is_empty(): plate.clean_title = "—"
@@ -581,7 +619,12 @@ func _by_priority(a: Plate, b: Plate) -> bool:
 	return a.uid<b.uid
 
 func _dimensions(plate: Plate,small: bool,brief: bool) -> Vector2:
-	plate.compact = brief or plate.band<3 or plate.own
+	# Only intrinsic metrics are invariant. Projection, placement and priority are
+	# recalculated every frame; _measure_plate tracks small via score_px.
+	var compact := brief or plate.band<3 or plate.own
+	if plate.layout_valid and plate.compact==compact: return plate.extent
+	plate.layout_valid = false
+	plate.compact = compact
 	var far := plate.band<2
 	var cap := minf(256.0,plate.width_cap)
 	if far: cap = minf(96.0,cap)
@@ -622,7 +665,9 @@ func _dimensions(plate: Plate,small: bool,brief: bool) -> Vector2:
 	if not plate.compact:
 		width = maxf(width,98.0+(plate.score_width if plate.draw_score else 0.0))
 	var height := plate.icon+(6.0 if plate.compact else (23.0 if small else 20.0))
-	return Vector2(width,height)
+	plate.extent = Vector2(width,height)
+	plate.layout_valid = true
+	return plate.extent
 
 func _place_plate(plate: Plate,dim: Vector2) -> Rect2:
 	if dim.x<=0.0: return Rect2()
@@ -639,6 +684,15 @@ func _place_plate(plate: Plate,dim: Vector2) -> Rect2:
 	if not _plate_bounds.encloses(area) or not _on_screen(area): return Rect2()
 	return area
 
+func _plate_tag(x: float, y: float, value: String, px: int, tint: Color) -> void:
+	# Projection can reorder plates every frame. Centre by glyph and size,
+	# not by this frame's draw ordinal in the variable-width HUD text runs.
+	if not _plate_centres.has(value): _plate_centres[value] = {}
+	var widths: Dictionary = _plate_centres[value]
+	if not widths.has(px):
+		widths[px] = BOLD.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x*0.5
+	_tag(x-float(widths[px]),y,value,px,tint)
+
 func _draw_plate(plate: Plate,small: bool) -> void:
 	var box := plate.box
 	var c := box.get_center()
@@ -649,7 +703,7 @@ func _draw_plate(plate: Plate,small: bool) -> void:
 		draw_rect(box,Color(INK,0.86*plate.down_alpha))
 		draw_rect(Rect2(c.x-10,c.y-1,8,2),color)
 		draw_rect(Rect2(c.x-7,c.y-4,2,8),color)
-		_tag(c.x+6,c.y+5,"0",15,color,true)
+		_plate_tag(c.x+6,c.y+5,"0",15,color)
 		return
 	var tint := TEAL if plate.own else MINT
 	var ink := TEAL if plate.own else (GOLD if plate.pro else MILK)
@@ -659,7 +713,7 @@ func _draw_plate(plate: Plate,small: bool) -> void:
 	if plate.draw_pro:
 		var h := 19.0 if small else 17.0
 		_box(Rect2(x,y-h*0.5,plate.chip,h),GOLD,3)
-		_tag(x+plate.chip*0.5,y+h*0.265,"PRO",15 if small else 13,Color("#302314"),true)
+		_plate_tag(x+plate.chip*0.5,y+h*0.265,"PRO",15 if small else 13,Color("#302314"))
 		x += plate.chip+5.0
 	_tag(x,y+plate.px*0.356,plate.nick,plate.px,ink)
 	x += plate.title_width
@@ -670,7 +724,7 @@ func _draw_plate(plate: Plate,small: bool) -> void:
 		if plate.level<=10:
 			var number_px := roundi(icon*(0.42 if plate.level==10 else 0.50))
 			draw_circle(badge.get_center(),icon*0.282,Color("#1f1f22"),true,-1,true)
-			_tag(badge.get_center().x,y+number_px*0.36,str(plate.level),number_px,MILK,true)
+			_plate_tag(badge.get_center().x,y+number_px*0.36,plate.level_text,number_px,MILK)
 		x += icon+5.0
 	if plate.compact:
 		if plate.draw_score:

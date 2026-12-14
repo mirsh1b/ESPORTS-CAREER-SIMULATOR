@@ -3997,10 +3997,13 @@ static func _history_page(ui,content: Control,view: Dictionary) -> void:
 	view["page"]=int(ui.aim_history_page)
 	view["picked"]=int(ui.aim_history_index)
 	view["rows"]=rows
+	var picked := int(ui.aim_history_index)
+	var picked_portrait: Texture2D
 	if not visible.is_empty():
 		_history_row(ui,history,{},-1,full,rows)
 		for idx in visible:
-			_history_row(ui,history,source[idx],idx,full,rows)
+			var portrait:=_history_row(ui,history,source[idx],idx,full,rows)
+			if idx==picked: picked_portrait=portrait
 		history.add_spacer(false)
 		_history_pager(ui,history,start,visible.size(),count,pages)
 	else:
@@ -4014,7 +4017,8 @@ static func _history_page(ui,content: Control,view: Dictionary) -> void:
 		detail.add_child(strong_label("Разбор дуэли",21))
 		detail.add_child(label("Выбери завершённую дуэль, чтобы увидеть ход матча.",16,MUTED,true))
 		return
-	_history_detail(ui,detail,source[ui.aim_history_index])
+	# Both views are built synchronously from this page's selected row.
+	_history_detail(ui,detail,source[ui.aim_history_index],picked_portrait if ui.aim_history_index==picked else null)
 
 static func _duel_type(result: Dictionary) -> String:
 	if bool(result.get("ranked",false)): return "Рейтинг"
@@ -4040,7 +4044,8 @@ static func _mark_history_row(refs: Dictionary,selected: bool) -> void:
 
 # A single hit area for the report. The nickname above it remains a separate
 # profile link. The same layout builds the headings and all data rows.
-static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: bool,rows: Dictionary) -> void:
+static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: bool,rows: Dictionary) -> Texture2D:
+	var public_portrait: Texture2D
 	var heading_row := index<0
 	var selected: bool = not heading_row and index==ui.aim_history_index
 	var tint := GREEN if bool(result.get("won",false)) else RED
@@ -4067,7 +4072,10 @@ static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: 
 		cells.add_child(opponent)
 	else:
 		var id := str(result.get("b",""))
-		avatar(cells,ui,id,34)
+		var portrait:=Assets.account_avatar(ui.career,id)
+		cells.add_child(Assets.view(portrait,Vector2(34,34)))
+		# An alternate account keeps its own resolution path in the report.
+		if selected and id.begins_with("npc_") and not id.begins_with("npc_alt_"): public_portrait=portrait
 		profile_link(ui,cells,id,nickname,16).add_theme_font_override("font",BOLD)
 	if full:
 		_history_cell(cells,"Тип" if heading_row else _duel_type(result),140,MUTED)
@@ -4081,6 +4089,7 @@ static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: 
 	if not heading_row:
 		rows[index]={"report":report,"date":date_label,"arrow":arrow}
 		_mark_history_row(rows[index],selected)
+	return public_portrait
 
 static func _history_pager(ui, parent: Control, start: int, shown: int, count: int, pages: int) -> void:
 	var pager := row(parent,6)
@@ -4099,7 +4108,7 @@ static func _history_pager(ui, parent: Control, start: int, shown: int, count: i
 		nav.add_theme_font_size_override("font_size",21)
 		nav.disabled = delta==0 or current+delta<0 or current+delta>=pages
 
-static func _history_detail(ui,detail: Control,last: Dictionary) -> void:
+static func _history_detail(ui,detail: Control,last: Dictionary,known_portrait: Texture2D=null) -> void:
 	var tint := GREEN if bool(last.get("won",false)) else RED
 	var header := row(detail)
 	var title := strong_label("Разбор дуэли",21)
@@ -4131,7 +4140,10 @@ static func _history_detail(ui,detail: Control,last: Dictionary) -> void:
 	result_ribbon(center,our,enemy,5)
 	var opponent := column(duel,5)
 	var id := str(last.get("b",""))
-	avatar(opponent,ui,id,62)
+	if known_portrait==null:
+		avatar(opponent,ui,id,62)
+	else:
+		opponent.add_child(Assets.view(known_portrait,Vector2(62,62)))
 	profile_link(ui,opponent,id,str(last.get("name","—")),17).alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if int(last.get("best_of",1))==3:
 		line(result,"Финал · BO3","Карта %d · серия %s" % [int(last.get("series_map",1)),str(last.get("series_score",""))],ORANGE)

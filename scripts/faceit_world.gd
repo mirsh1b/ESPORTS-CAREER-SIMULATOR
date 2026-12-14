@@ -72,6 +72,30 @@ static func population_slot(row: Dictionary) -> int:
 	return int(slot) if (slot is int or slot is float) and is_finite(float(slot)) else -1
 
 static func roster_complete(players: Array, career: Dictionary = {}) -> bool:
+	if players.size()<POPULATION: return false
+	var ids: Dictionary={}
+	# Unique IDs make position equivalence enough: the old reordered array
+	# could equal its input only if every slot already matched its index.
+	# Exact tail placement also proves the original extra-row count.
+	for slot in range(players.size()):
+		var row: Variant=players[slot]
+		if not row is Dictionary: return false
+		var raw_id: Variant=row.get("id","")
+		if not raw_id is String: return _roster_complete_legacy(players,career)
+		var id: String=raw_id
+		if id.is_empty() or id=="you" or ids.has(id): return false
+		var extra:=bool(row.get("public_return_extra_v1",false))
+		if extra!=(slot>=POPULATION): return false
+		if extra or id!=Streamers.seed_identity(slot):
+			if population_slot(row)!=slot: return false
+		if Generations.retired(career,id) or not row.has("name") or not row.has("elo") or not row.has("skill") or not row.has("matches") or not row.get("history",[]) is Array:
+			return false
+		ids[id]=true
+	return true
+
+# Old imports may coerce a non-string ID. Keep that exact check and leave
+# the original ordering/repair helper untouched for migration.
+static func _roster_complete_legacy(players: Array,career: Dictionary) -> bool:
 	var extras := players.filter(func(row): return row is Dictionary and bool(row.get("public_return_extra_v1",false)))
 	if players.size()!=POPULATION+extras.size(): return false
 	var ordered := _ordered_prefix(players,career)

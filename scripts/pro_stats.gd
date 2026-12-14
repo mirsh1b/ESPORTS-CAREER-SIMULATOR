@@ -195,7 +195,7 @@ static func select_rankings(totals: Array,minimum: int=1,query: String="",sort_k
 		return str(a["id"]) < str(b["id"]))
 	return result
 
-static func player_maps(maps: Array,id: String,team_filter: String = "") -> Array:
+static func player_maps(maps: Array,id: String,team_filter: String = "",order_by_archive_day: bool = true) -> Array:
 	var result: Array = []
 	for m in maps:
 		for p in m["rows"]:
@@ -203,10 +203,11 @@ static func player_maps(maps: Array,id: String,team_filter: String = "") -> Arra
 				if team_filter.is_empty() or str(m["a"] if int(p[SIDE])==0 else m["b"]) == team_filter:
 					result.append({"match":m,"row":p})
 				break
-	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-		var am: Dictionary = a["match"]
-		var bm: Dictionary = b["match"]
-		return int(am["day"])>int(bm["day"]) if int(am["day"])!=int(bm["day"]) else int(am["id"])>int(bm["id"]))
+	if order_by_archive_day:
+		result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+			var am: Dictionary = a["match"]
+			var bm: Dictionary = b["match"]
+			return int(am["day"])>int(bm["day"]) if int(am["day"])!=int(bm["day"]) else int(am["id"])>int(bm["id"]))
 	return result
 
 static func groups(maps: Array,key: String) -> Array:

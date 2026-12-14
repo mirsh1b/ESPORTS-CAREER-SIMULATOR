@@ -316,11 +316,10 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	body.get_parent().visible=detail
 	var board:=body.get_meta("board") as LiveSheet
 	var maps:Array
-	if opts.view=="player":
-		# The article header only reads counts. No archive copy on date changes.
+	if detail or opts.view=="roster":
+		# These views only read the validated snapshot. Only the results
+		# list itself takes a fresh array before changing the order.
 		maps=HLTVDirectory.archive_cache(ui).valid
-	elif detail or opts.view=="roster":
-		maps=HLTVDirectory.filtered(ui)
 	else:
 		maps=HLTVDirectory.filtered(ui,int(opts.days),str(opts.tier),str(opts.map),str(opts.event),str(opts.team))
 	board.show_view(ui,opts,maps,top_view,detail,PAGE_SIZE)
@@ -603,7 +602,7 @@ static func _cup_view(ui,body:VBoxContainer,opts:Dictionary,title:String)->void:
 
 static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	var reversed := maps.duplicate()
-	reversed.sort_custom(MapMeta.latest_first)
+	MapMeta.Order.sort_latest(reversed)
 	if opts.get("group_key")=="event" and not reversed.is_empty():
 		var recent:=CupMaps.new()
 		recent.name="HLTVCupMaps"
@@ -995,16 +994,26 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 
 static func _match_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	_back_button(ui,body,opts)
+	var id:=int(opts["match"])
+	var report: Dictionary={}
+	for m in maps:
+		if int(m["id"])==id:
+			report=m
+			break
 	# The report, not any global aggregate, can also read a club-only map.
-	var reserve:=Stats.ClubMaps.reserve(HLTVDirectory.archive_cache(ui),int(ui.career.get("day",1)))
-	for m in maps+reserve:
-		if int(m["id"]) != int(opts["match"]):
-			continue
-		var box := panel(ui,body)
-		box.name="HLTVBroadcastMatch"
-		var sheet:=MatchSheet.new()
-		box.add_child(sheet)
-		sheet.setup(ui,m,_sheet_action.bind(ui,body,opts))
-		_broadcast_killfeed(ui,box,opts,m)
+	# Do not validate that reserve or concatenate both archives for a hit.
+	if report.is_empty():
+		var reserve:=Stats.ClubMaps.reserve(HLTVDirectory.archive_cache(ui),int(ui.career.get("day",1)))
+		for m in reserve:
+			if int(m["id"])==id:
+				report=m
+				break
+	if report.is_empty():
+		body.add_child(ui._label("Эта карта больше не хранится в архиве.",14,MUTED,false))
 		return
-	body.add_child(ui._label("Эта карта больше не хранится в архиве.",14,MUTED,false))
+	var box := panel(ui,body)
+	box.name="HLTVBroadcastMatch"
+	var sheet:=MatchSheet.new()
+	box.add_child(sheet)
+	sheet.setup(ui,report,_sheet_action.bind(ui,body,opts))
+	_broadcast_killfeed(ui,box,opts,report)

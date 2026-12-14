@@ -83,7 +83,7 @@ func _prepare()->void:
 					var haystack:=" ".join([Names.club_display_name(str(entry.a)),Names.club_display_name(str(entry.b)),entry.a,entry.b,entry.event,entry.map])
 					if not haystack.to_lower().contains(query):continue
 				rows.append(entry)
-			rows.sort_custom(MapMeta.latest_first)
+			MapMeta.Order.sort_latest(rows)
 		"roster":
 			var club:=str(opts.get("roster_club",""))
 			var role:=str(opts.get("roster_role",""))

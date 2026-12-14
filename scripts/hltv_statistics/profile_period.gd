@@ -44,17 +44,30 @@ static func timeline(cache:Dictionary,id:String)->Array:
 	# Bounded to the most recently viewed player in the validated archive
 	# revision. Date filters never re-walk the other nine rows of each map.
 	if cache.get("timeline_player","")!=id or not cache.has("timeline"):
-		var played:=Stats.player_maps(cache.valid,id)
+		var played:=Stats.player_maps(cache.valid,id,"",false)
 		played.sort_custom(func(a,b):return Meta.latest_first(a.match,b.match))
 		cache.timeline=played
 		cache.timeline_player=id
 	return cache.timeline
 
+# timeline() is newest-first, including the recorded completion day of
+# clocked maps. Find the inclusive period without revisiting older pages.
+static func _day_boundary(entries: Array,day: int,skip_same_day: bool) -> int:
+	var low:=0
+	var high:=entries.size()
+	while low<high:
+		var mid:=(low+high) >> 1
+		var date:=Meta.end_day(entries[mid].match)
+		if date>day or (skip_same_day and date==day): low=mid+1
+		else: high=mid
+	return low
+
 static func window(entries:Array,span:Vector2i,dossier:Dictionary)->Array:
 	var result:=[]
-	for item in entries:
-		var day:=Meta.end_day(item.match)
-		if day<span.x or day>span.y: continue
+	var first:=_day_boundary(entries,span.y,false)
+	var last:=_day_boundary(entries,span.x,true)
+	for i in range(first,last):
+		var item: Dictionary=entries[i]
 		result.append(item)
 		if dossier.is_empty(): continue
 		dossier.maps+=1

@@ -1,58 +1,89 @@
 extends RefCounted
 
-## A hill town with two unequal circuits: a curved orchard lane below
-## the church, and the cloisters around a library at the high end of town.
+## A compact hill town. The first three courts make a circuit around
+## the church; the cloister and two apartment streets close the east loop.
+## District indices are stable. All geometry, labels and routes use this plan.
 const DISTRICTS := [
 	"Фонтан B", "Часовня", "Арка", "Банан", "Мид",
 	"Библиотека", "Виноградник", "Второй мид", "Площадь A"
 ]
 const ZONES := [
-	Rect2(-35.5,-26,15,14), Rect2(-12.5,-28,13,14), Rect2(8.5,-28,13,14),
-	Rect2(-30,-6,12,14), Rect2(-9.5,-7,13,12), Rect2(23,-5,12,12),
-	Rect2(-30,16.5,14,13), Rect2(-4,11.5,14,13), Rect2(16.5,14,15,14)
+	Rect2(-31,-23.5,13,13), Rect2(-9.25,-24.75,12.5,11), Rect2(12,-22.75,12,12.5),
+	Rect2(-24.25,-5,12.5,12), Rect2(-6.5,-6.25,12.5,12.5), Rect2(11.75,-5,12.5,12),
+	Rect2(-26,12.75,12,11.5), Rect2(-7.25,13,13,11), Rect2(11.5,13,13,11)
 ]
 const HUBS := [
-	Vector2(-28,-19), Vector2(-6,-21), Vector2(15,-21),
-	Vector2(-24,1), Vector2(-3,-1), Vector2(29,1),
-	Vector2(-23,23), Vector2(3,18), Vector2(24,21)
+	Vector2(-24.5,-17), Vector2(-3,-19.25), Vector2(18,-16.5),
+	Vector2(-18,1), Vector2.ZERO, Vector2(18,1),
+	Vector2(-20,18.5), Vector2(-1,18.5), Vector2(18,18.5)
 ]
+# Keep sockets away from blind elbows, without closing those paths to traffic.
+const UPPER := Vector2(-24.5,-7.75)
+const LOWER := Vector2(-20.75,-7.75)
+const SACRISTY := Vector2(-15.25,-9.15)
+const CHAPEL := Vector2(-5.85,-9.15)
+const ARCADE := Vector2(9,-13.75)
+const CORNER := Vector2(9,-2.7)
+const PORCH := Vector2(15.25,10)
+const APOTHECARY := Vector2(2.3,10)
+const BENDS := [UPPER, LOWER, SACRISTY, CHAPEL, ARCADE, CORNER, PORCH, APOTHECARY]
+
+# The short diagonals are *inside* their courts. Each doorway is crossed
+# orthogonally so its arch, jambs and the navigation aperture coincide.
 const LANES := [
-	[0,1,2.1, Vector2(-16.5,-19), Vector2(-16.5,-21)],
-	[0,3,2.05, Vector2(-28,-9), Vector2(-24,-9)],
-	[1,2,2.3, Vector2(4,-21)],
-	[2,4,2.1, Vector2(15,-10.5), Vector2(-3,-10.5)],
-	[2,5,2.25, Vector2(29,-21)],
-	[3,4,2.15, Vector2(-13.5,1), Vector2(-13.5,-1)],
-	[3,6,2.05, Vector2(-34,1), Vector2(-34,23)],
-	[3,7,2.2, Vector2(-24,11.5), Vector2(-11,11.5), Vector2(-11,18)],
-	[4,5,2.25, Vector2(8,-1), Vector2(8,4), Vector2(17,4), Vector2(17,1)],
-	[4,7,2.1, Vector2(-3,8.25), Vector2(3,8.25)],
-	[5,8,2.15, Vector2(29,10.5), Vector2(24,10.5)],
-	[6,7,2.2, Vector2(-12.5,23), Vector2(-12.5,29.5), Vector2(3,29.5)],
-	[7,8,2.1, Vector2(13.25,18), Vector2(13.25,21)]
+	[0,1,2.1, Vector2(-13.625,-17), Vector2(-13.625,-19.25)],
+	[0,3,1.9, UPPER, LOWER, Vector2(-20.75,-2.1)],
+	[1,2,1.94, Vector2(7.5,-19.25), Vector2(14.6,-19.25)],
+	[1,4,2.02, Vector2(0,-16.3), Vector2(0,-10)],
+	[2,5,2.1, Vector2(18,-7.625)],
+	[3,4,1.98, Vector2(-9,1), Vector2(-9,0)],
+	[3,6,2.1, Vector2(-18,9.875), Vector2(-20,9.875)],
+	[3,1,1.83, Vector2(-15.25,-2.1), SACRISTY, CHAPEL, Vector2(-5.85,-16.3)],
+	[4,5,1.9, Vector2(3,2.7), Vector2(9,2.7), Vector2(15,2.7)],
+	[4,7,1.88, Vector2(-3,3.2), Vector2(-3,9.625), Vector2(-3,15.7)],
+	[5,8,2.05, Vector2(20.75,4), Vector2(20.75,10), Vector2(20.75,15.7)],
+	[6,7,2.2, Vector2(-10.625,18.5)],
+	[7,8,2.1, Vector2(8.375,18.5)],
+	[4,2,1.85, Vector2(3,-2.7), CORNER, ARCADE, Vector2(14.6,-13.75)],
+	[5,7,1.83, Vector2(15.25,4), PORCH, APOTHECARY, Vector2(2.3,15.7)]
 ]
 const STREETS := [
-	"Ризница", "Верх банана", "Колоннада", "Длинная", "Портик",
-	"Низ банана", "Кипарисы", "Лоза", "Короткая", "Подворотня",
-	"Галерея", "Погреба", "Апартаменты"
+	"Ризница", "Верх банана", "Колоннада", "Проход к часовне", "Портик",
+	"Низ банана", "Кипарисы", "Тропа звонаря", "Короткая", "Подворотня",
+	"Галерея", "Погреба", "Апартаменты", "Длинная", "Двор аптекаря"
 ]
-# A shallow fountain occupies the first low footprint. The other
-# footprints hold stone planters or stacks, never an unmarked obstacle.
+# All props use the same square footprints as Layout and the lens volumes
+# in Quarter. The fountain stays low and off the through line on both axes.
 const FOUNTAIN := 0
 const PACKS := [
-	Vector2(-24,-15.2), Vector2(-32.8,-15.5), Vector2(-23.6,-23.2),
-	Vector2(-10,-25.2), Vector2(-2.2,-17.3),
-	Vector2(11,-17), Vector2(19,-25.3),
-	Vector2(-27.6,-3.4), Vector2(-20.5,5.4),
-	Vector2(-7,-4.5), Vector2(1,2.5),
-	Vector2(25.5,-2.5), Vector2(32.6,4.3),
-	Vector2(-27.3,19.3), Vector2(-18.9,26.8),
-	Vector2(-1.3,14.2), Vector2(7.5,21.5),
-	Vector2(19.5,24.8), Vector2(28.5,25), Vector2(20,16.7)
+	Vector2(-26.95,-18.65), Vector2(-29.55,-22), Vector2(-19.55,-21.8), Vector2(-20.4,-12.45),
+	Vector2(-7.85,-23.2), Vector2(1.87,-23.2),
+	Vector2(22.55,-21.38), Vector2(22.45,-11.8),
+	Vector2(-22.72,5.48), Vector2(-13.15,5.38),
+	Vector2(-4.8,-4.8), Vector2(0.1,4.95),
+	Vector2(13.25,-3.55), Vector2(22.7,-3.55),
+	Vector2(-24.5,14.4), Vector2(-15.6,22.55),
+	Vector2(-5.65,22.55), Vector2(3.65,22.55),
+	Vector2(23.2,17.2), Vector2(21.1,21.5), Vector2(13.55,22.45)
 ]
-const TALL := [1,3,6,8,9,12,13,16,17,19]
-const CEILINGS := [
-	ZONES[5], ZONES[1], Rect2(-5.1,5,10.2,6.5),
-	Rect2(10,15.9,6.5,7.2), Rect2(0.5,-23.3,8,4.6)
-]
-const ORDER := [4,3,7,0,2,1,5,8,6]
+const TALL := [1,3,5,6,8,10,13,15,16,18,20]
+const UNDERPASS := Rect2(-4.88,6.25,3.76,6.75)
+const APARTMENTS := Rect2(5.75,16.4,5.75,4.2)
+const CLOISTER := Rect2(3.25,-21.19,8.75,3.88)
+const CEILINGS := [ZONES[5], ZONES[1], UNDERPASS, APARTMENTS, CLOISTER]
+# Connected even with the previous population rule. The new thresholds
+# open Library and Second Mid together: each occupied tier adds a loop.
+const ORDER := [3,1,0,4,5,7,8,2,6]
+
+static func sector_count(players: int) -> int:
+	if players >= 18: return 9
+	if players >= 15: return 8
+	if players >= 13: return 7
+	if players >= 10: return 6
+	if players >= 8: return 4
+	return 3
+
+static func clear_start(p: Vector2) -> bool:
+	for bend: Vector2 in BENDS:
+		if p.distance_squared_to(bend) < 1.95*1.95: return false
+	return true

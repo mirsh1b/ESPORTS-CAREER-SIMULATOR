@@ -32,34 +32,69 @@ func _quad(at: int, a: int, b: int, c: int, d: int) -> void:
 	_indices[at+5] = c
 
 
-func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
-	var start := _vertices.size()
+# The object is private to the builder. Reserve one contiguous block for a
+# box or panel run, even when it follows unrelated lofts or cap triangles.
+# The vertex and index cursors are independent in these mixed surfaces.
+func _reserve_faces(start: int, at: int, count: int) -> void:
+	var size := start + count*4
+	_vertices.resize(size)
+	_normals.resize(size)
+	_colors.resize(size)
+	_uv.resize(size)
+	_indices.resize(at + count*6)
+
+
+func _write_face(start: int, at: int, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var normal := (b - a).cross(d - a).normalized()
 	var tex_x := Vector3.RIGHT if absf(normal.x) < 0.75 else Vector3.BACK
 	var tex_y := normal.cross(tex_x)
-	_point(a, normal, color, Vector2(a.dot(tex_x), a.dot(tex_y)))
-	_point(b, normal, color, Vector2(b.dot(tex_x), b.dot(tex_y)))
-	_point(c, normal, color, Vector2(c.dot(tex_x), c.dot(tex_y)))
-	_point(d, normal, color, Vector2(d.dot(tex_x), d.dot(tex_y)))
-	var at := _indices.size()
-	_indices.resize(at+6)
+	_vertices[start] = a
+	_vertices[start+1] = b
+	_vertices[start+2] = c
+	_vertices[start+3] = d
+	_normals[start] = normal
+	_normals[start+1] = normal
+	_normals[start+2] = normal
+	_normals[start+3] = normal
+	_colors[start] = color
+	_colors[start+1] = color
+	_colors[start+2] = color
+	_colors[start+3] = color
+	_uv[start] = Vector2(a.dot(tex_x), a.dot(tex_y))
+	_uv[start+1] = Vector2(b.dot(tex_x), b.dot(tex_y))
+	_uv[start+2] = Vector2(c.dot(tex_x), c.dot(tex_y))
+	_uv[start+3] = Vector2(d.dot(tex_x), d.dot(tex_y))
 	_quad(at,start,start+1,start+2,start+3)
+
+
+func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
+	var start := _vertices.size()
+	var at := _indices.size()
+	_reserve_faces(start,at,1)
+	_write_face(start,at,a,b,c,d,color)
 
 
 func _panel(origin: Vector3, u: Vector3, v: Vector3, color: Color) -> void:
 	face(origin - u - v, origin + u - v, origin + u + v, origin - u + v, color)
 
 
+func _box_panel(start: int, at: int, origin: Vector3, u: Vector3, v: Vector3, color: Color) -> void:
+	_write_face(start,at,origin - u - v, origin + u - v, origin + u + v, origin - u + v, color)
+
+
 func box(center: Vector3, size: Vector3, color: Color, axes := Basis.IDENTITY) -> void:
 	var x := axes.x * size.x * 0.5
 	var y := axes.y * size.y * 0.5
 	var z := axes.z * size.z * 0.5
-	_panel(center + z, x, y, color)
-	_panel(center - z, -x, y, color)
-	_panel(center + x, y, z, color)
-	_panel(center - x, -y, z, color)
-	_panel(center + y, z, x, color)
-	_panel(center - y, -z, x, color)
+	var start := _vertices.size()
+	var at := _indices.size()
+	_reserve_faces(start,at,6)
+	_box_panel(start,   at,   center + z, x, y, color)
+	_box_panel(start+4, at+6, center - z, -x, y, color)
+	_box_panel(start+8, at+12,center + x, y, z, color)
+	_box_panel(start+12,at+18,center - x, -y, z, color)
+	_box_panel(start+16,at+24,center + y, z, x, color)
+	_box_panel(start+20,at+30,center - y, -z, x, color)
 
 
 func bar(a: Vector3, b: Vector3, width: float, thickness: float, tone: Color) -> void:
@@ -190,12 +225,22 @@ func relief(outline: PackedVector2Array, depth: float, shade: Color, bounds: Rec
 		for point in outline:
 			var uv := (point - bounds.position) / bounds.size
 			_point(Vector3(point.x, point.y, z + sign_z * depth), dir, shade, Vector2(uv.x, 1.0 - uv.y))
+		var write := _indices.size()
+		_indices.resize(write + triangles.size())
+		var second := 2 if sign_z == 1 else 1
+		var third := 1 if sign_z == 1 else 2
 		for i in range(0, triangles.size(), 3):
-			_indices.append_array(PackedInt32Array([start + triangles[i], start + triangles[i + (2 if sign_z == 1 else 1)], start + triangles[i + (1 if sign_z == 1 else 2)]]))
+			_indices[write+i] = start + triangles[i]
+			_indices[write+i+1] = start + triangles[i+second]
+			_indices[write+i+2] = start + triangles[i+third]
+	var rim := _vertices.size()
+	var at := _indices.size()
+	_reserve_faces(rim,at,outline.size())
 	for i in outline.size():
 		var a := outline[i]
 		var b := outline[(i + 1) % outline.size()]
-		face(Vector3(a.x, a.y, z + depth), Vector3(a.x, a.y, z - depth), Vector3(b.x, b.y, z - depth), Vector3(b.x, b.y, z + depth), shade)
+		_write_face(rim+i*4,at+i*6,Vector3(a.x, a.y, z + depth), Vector3(a.x, a.y, z - depth),
+			Vector3(b.x, b.y, z - depth), Vector3(b.x, b.y, z + depth), shade)
 
 
 static func grain() -> ImageTexture:

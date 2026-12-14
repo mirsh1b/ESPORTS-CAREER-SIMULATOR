@@ -375,20 +375,22 @@ func _card(g: Dictionary) -> void:
 	_label(details,format+" · "+state_text if not state_text.is_empty() else format,16,INK,true)
 	_label(details,"%d из %d участников"%[g["players"].size(),target],13,MUTED)
 	_label(details,"%d ELO · средний"%int(g["avg"]),15,ORANGE,true)
-	if recruiting: _label(details,"Ищет: "+str(g["wanted"]),13,_role_color(str(g["wanted"])))
+	if recruiting:
+		var wanted := str(g["wanted"])
+		_label(details,"Желательно: "+wanted,13,_role_color(wanted)).tooltip_text="Это пожелание капитана, а не обязательное условие отклика."
 	if int(g.get("matches",0))>0: _label(details,"Матчей вместе: %d"%int(g["matches"]),13,MUTED)
 	var capacity:=VBoxContainer.new(); capacity.custom_minimum_size.x=125; capacity.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(capacity)
 	_slots(capacity,g["players"].size(),target)
-	if recruiting: _label(capacity,"Ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
+	if recruiting: _label(capacity,"Набор: ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
 	var action:=VBoxContainer.new(); action.custom_minimum_size.x=205; action.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(action)
 	if not recruiting:
 		_label(action,"Полный состав" if full else "Набор закрыт",15,MUTED,true)
 		return
-	_label(action,"● Открыт набор",14,GREEN if allowed else INK,true)
+	_label(action,"● Можно откликнуться" if allowed else "Отклик недоступен",14,GREEN if allowed else INK,true)
 	if not allowed:
-		if not reason.is_empty():
-			var reason_label:=_label(action,reason,13,GOLD)
-			reason_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		if reason.is_empty(): reason="Сначала заверши текущее действие."
+		var reason_label:=_label(action,reason,13,GOLD)
+		reason_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
 	var b:=_button(action,"Откликнуться" if g["players"].size()+1>=target else "Вступить · ждём ещё",func():
 		if _can_join(g) and not join_pending: join_requested.emit(g["players"].map(func(p): return p["id"])),true)

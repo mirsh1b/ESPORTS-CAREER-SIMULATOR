@@ -4149,6 +4149,7 @@ static func lfg(ui,parent: Control) -> void:
 	var locked: bool=ui.match_busy or ui.activity_busy or ui.planner_running or ui.dm_waiting or ui.role_selecting or ui.room_open
 	var blocked := "Сначала покинь свою пати" if not ui.party_ids.is_empty() else ("Сначала заверши текущее действие" if locked else "")
 	var groups: Array=[]
+	var next_change := 2147483647
 	# Only registered parties: World.open_npc_parties() proposes possible
 	# groups of friends and must not be presented as an actual roster.
 	for advert in registry.listing_rows(ui.career,true):
@@ -4170,15 +4171,22 @@ static func lfg(ui,parent: Control) -> void:
 			low=mini(low,int(player["elo"]))
 			high=maxi(high,int(player["elo"]))
 		var reason: String=""
+		var deadline: int=registry.recruitment_deadline(advert)
 		if recruiting:
-			var raw_reason: String=Rules.join_party_reason(ui.career,ids,true) if blocked.is_empty() else blocked
-			if not raw_reason.is_empty(): reason=str(ui._t(raw_reason))
+			var feedback: Dictionary={}
+			var raw_reason: String=Rules.join_party_reason(ui.career,ids,true,feedback) if blocked.is_empty() else blocked
+			if not raw_reason.is_empty(): reason=str(feedback.get("notice",ui._t(raw_reason)))
+			if feedback.has("retry_at"):
+				var retry_at:=int(feedback["retry_at"])
+				if retry_at>=deadline: reason+=" К тому времени набор закроется."
+				next_change=mini(next_change,mini(retry_at,deadline))
 		groups.append({
 			"id":str(ids[0]),"players":players,"avg":avg,"compatible":registry.compatible_elo(low,high),
 			"reason":reason,"phase":str(advert["phase"]),"target":registry.target_size(advert),
 			"posted":int(advert.get("posted",-1)),"public":recruiting,"wanted":str(advert.get("role","—")),
-			"matches":int(advert.get("matches",0)),"left":maxi(0,registry.recruitment_deadline(advert)-now)
+			"matches":int(advert.get("matches",0)),"left":maxi(0,deadline-now)
 		})
+	ui.set_meta("FaceitLfgChangeAt",next_change)
 	var own := _lfg_player_data(ui,World.profile(ui.career,"you"))
 	var members: Array=[]
 	for id in ui.party_ids:

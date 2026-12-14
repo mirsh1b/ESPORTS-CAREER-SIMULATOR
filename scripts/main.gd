@@ -6671,7 +6671,10 @@ func _mark_live_page_refresh() -> void:
 	# on unrelated world matches. Navigation still renders current data.
 	# Rankings refresh after a settlement immediately, plus an hourly fallback
 	# for eligibility/moderation changes that do not append a match.
-	if active_page!="STATS" and day==live_page_day and bucket==live_page_bucket and (not match_sensitive or serial==live_page_match_serial): return
+	# Do not leave a just-expired invitation cooldown on screen until the
+	# next 15-minute bucket. Reuse the normal safe, coalesced page refresh.
+	var lfg_due: bool=active_page=="FACEIT" and faceit_tab=="LFG" and not faceit_login_required and not room_open and not role_selecting and not _showing_faceit_archive() and _live_page_stamp()>=int(get_meta("FaceitLfgChangeAt",2147483647))
+	if not lfg_due and active_page!="STATS" and day==live_page_day and bucket==live_page_bucket and (not match_sensitive or serial==live_page_match_serial): return
 	if not clock_refresh_due:
 		clock_refresh_due=true
 		clock_refresh_not_before=Time.get_ticks_msec()+20

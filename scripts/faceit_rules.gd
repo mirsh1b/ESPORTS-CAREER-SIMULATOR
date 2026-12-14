@@ -1218,7 +1218,27 @@ static func record_npc_party_review(c: Dictionary,id: String,pressure: float,act
 		all.erase(oldest)
 	s["npc_party_reviews"]=all
 
-static func join_party_reason(c: Dictionary, members: Array,_public_lfg: bool = true) -> String:
+# A visible advert may outlive this account's right to reply, or expire
+# before that right returns. Capture the latest member cooldown, not the
+# advert's lifetime. Nothing here issues an invitation or infers a past result.
+static func _lfg_retry_notice(c: Dictionary,s: Dictionary,members: Array,now: int,feedback: Dictionary) -> void:
+	var retry_at := now
+	var nick := ""
+	for raw in members:
+		var id := str(raw)
+		var deadline := int(s["party_cooldown"].get(id,0))
+		if deadline<=retry_at: continue
+		retry_at=deadline
+		nick=str(Accounts.primary_profile(contact_profile(c,id)).get("name","")).strip_edges()
+	if retry_at<=now: return
+	var at := posmod(retry_at,1440)
+	var days := floori(float(retry_at)/1440.0)-floori(float(now)/1440.0)
+	var day := "" if days==0 else ("завтра " if days==1 else "через %d дн. "%days)
+	feedback["retry_at"]=retry_at
+	feedback["notice"]=("%s: "%nick if not nick.is_empty() else "")+"повторный запрос не раньше %s%02d:%02d."%[day,floori(float(at)/60.0),at%60]
+
+static func join_party_reason(c: Dictionary, members: Array,_public_lfg: bool = true,feedback: Dictionary = {}) -> String:
+	feedback.clear()
 	# All entry points share the persisted captain's advertised intention.
 	# A computed friend group is not an invitation and a full duo cannot
 	# be converted to a trio by a third person's request.
@@ -1235,7 +1255,9 @@ static func join_party_reason(c: Dictionary, members: Array,_public_lfg: bool = 
 		if p.is_empty(): return "NO AVAILABLE NPC PARTY"
 		low=mini(low,int(p["elo"]))
 		high=maxi(high,int(p["elo"]))
-	if not SharedQueue.LFG.compatible_elo(low,high): return "PARTY ELO GAP TOO LARGE"
+	if not SharedQueue.LFG.compatible_elo(low,high):
+		feedback["notice"]="Разница в пати: %d ELO. Допустимо до %d."%[high-low,SharedQueue.LFG.gap(low)]
+		return "PARTY ELO GAP TOO LARGE"
 	# Reject an advertisement whose existing members no longer fit one another.
 	var people: Array=[]
 	for raw in members: people.append(Accounts.owner(c,str(raw)))
@@ -1251,9 +1273,16 @@ static func join_party_reason(c: Dictionary, members: Array,_public_lfg: bool = 
 	var reason := validate_party(c,members)
 	if reason.is_empty():
 		for raw in members:
-			reason=party_invite_reason(c,str(raw),true)
+			var id := str(raw)
+			reason=party_invite_reason(c,id,true,s)
+			# Public presence already checked the current routine and DM. A
+			# future AIM reservation can still prevent the actual ranked invite.
+			if reason.is_empty() and Activity.cup_overlaps(Accounts.owner(c,id),int(c.get("day",1)),int(c.get("calendar",{}).get("minute",queue_hour(c)*60)),Activity.CUP_FACEIT_RESERVE):
+				reason="PLAYER UNAVAILABLE"
+				feedback["notice"]="Участник уже занят на время матча."
 			if not reason.is_empty(): break
 	s["requeue_until"]=original
+	if reason=="PARTY INVITE COOLDOWN": _lfg_retry_notice(c,s,members,now,feedback)
 	return reason
 
 static func join_party_preview(c: Dictionary,members: Array,public_lfg: bool = true) -> Dictionary:
@@ -1278,8 +1307,7 @@ static func join_party_preview(c: Dictionary,members: Array,public_lfg: bool = t
 	return {"reason":"","chance":clampf(overall,0.0,1.0),"members":rows,"respect":roundi(Respect.score(c,{},-1,true))}
 
 static func request_join_party(c: Dictionary, members: Array,public_lfg: bool = true,feedback: Dictionary = {}) -> String:
-	feedback.clear()
-	var preview := join_party_reason(c,members,public_lfg)
+	var preview := join_party_reason(c,members,public_lfg,feedback)
 	if not preview.is_empty():
 		return preview
 	var s := social(c)

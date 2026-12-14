@@ -18,6 +18,7 @@ const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
+const RecordView = preload("res://scripts/dm_record_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -793,19 +794,27 @@ static func _build_records(ui,root: Control) -> void:
 	box.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var heading := row(box,10)
 	Studio.title(heading,"Рекорды DM","Лучшие 15 минут при 6+ игроках. Арена и классика считаются отдельно. При равных убийствах выше тот, кто реже погибал.")
+	var navigation := stack(heading,4)
+	navigation.size_flags_horizontal=Control.SIZE_FILL
+	navigation.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var summary := server_strong("",17,GREEN)
 	summary.name="DMRecordsSummary"
-	summary.custom_minimum_size=Vector2(396,24)
+	summary.custom_minimum_size=Vector2(312,24)
 	summary.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	heading.add_child(summary)
+	navigation.add_child(summary)
 	var filters := row(box,5)
 	var saved: Array = ui.get_meta("dm_record_filters",[0,0,0,0,0])
+	if saved.size()<4: saved=[0,0,0,0,0]
 	var archived := int(saved[2])==4 # Old period selector stored the v1 archive at 4.
 	var pace := _record_picker(filters,["Арена","Классика","Архив до ребаланса"],"DMRecordFormat",int(saved[4]) if saved.size()>4 else (2 if archived else 0))
 	pace.tooltip_text=DM_PACE_HINT
-	var map_picker := _record_picker(filters,["Все карты"]+Array(DM.MAPS),"DMRecordMap",int(saved[0]))
+	var record_maps := RecordView.record_maps(ui.career.get("cybershoke",{}))
+	var map_values := ["Все карты"]+record_maps
+	if record_maps.has("ANCIENT"): map_values[record_maps.find("ANCIENT")+1]="ANCIENT · история"
+	var chosen_map := int(saved[0]) if int(saved[0])<map_values.size() else 0
+	var map_picker := _record_picker(filters,map_values,"DMRecordMap",chosen_map)
 	var weapon_picker := _record_picker(filters,["Всё оружие"]+Array(DM.WEAPONS),"DMRecordWeapon",int(saved[1]))
 	var period_picker := _record_picker(filters,["Всё время","Сегодня","7 дней","30 дней"],"DMRecordPeriod",0 if archived else int(saved[2]))
 	var levels := ["Все уровни"]
@@ -818,6 +827,10 @@ static func _build_records(ui,root: Control) -> void:
 	_record_highlight(ui,focus,"Leader","Лучший результат",Studio.GOLD)
 	_record_highlight(ui,focus,"Own","Твой рекорд",GREEN)
 	var tree := _table(box,["Игрок","FACEIT / ELO","Карта","Оружие","K","D","K/D","HS%","Дата"],"DMRecords",180)
+	tree.set_meta("dm_record_maps",record_maps)
+	var jump := func(page: int):
+		_render_records(ui,tree,summary,ui.get_meta("dm_record_filters",[0,0,0,0,0]),page)
+	RecordView.build_pager(navigation,jump)
 	tree.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	studio_tree(tree)
 	tree.select_mode=Tree.SELECT_ROW
@@ -832,7 +845,7 @@ static func _build_records(ui,root: Control) -> void:
 	var empty_result := Studio.banner(tree,"DMRecordsEmpty",null,"DM    /    15 МИНУТ","Рекордов по этим условиям нет","Нужно 15 минут подряд при 6+ игроках. Прежние результаты доступны в «Классике» и архиве.")
 	empty_result.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	empty_result.visible=false
-	var help := label("Ник открывает профиль. Нажми на результат для сравнения с личным рекордом за 30 дней.\n"+DM_LEGEND_RULES,14,MUTED,true)
+	var help := label("Ник открывает профиль. Выбери результат, чтобы сравнить его со своим лучшим за 30 дней.\n"+DM_LEGEND_RULES,14,MUTED,true)
 	help.name="DMRecordsHelp"
 	box.add_child(help)
 	var comparison := label("",15,WHITE,true)
@@ -840,13 +853,13 @@ static func _build_records(ui,root: Control) -> void:
 	comparison.custom_minimum_size.y = 0
 	comparison.hide()
 	box.add_child(comparison)
-	var update := func(_index: int):
+	var update := func(index: int):
 		period_picker.disabled=pace.selected==2
 		if period_picker.disabled: period_picker.select(0)
 		period_picker.tooltip_text="Архив хранит только лучшие результаты за всё время." if period_picker.disabled else ""
 		var indices := [map_picker.selected,weapon_picker.selected,period_picker.selected,level_picker.selected,pace.selected]
 		ui.set_meta("dm_record_filters",indices)
-		_render_records(ui,tree,summary,indices)
+		_render_records(ui,tree,summary,indices,RecordView.REFRESH if index<0 else 0)
 	for picker in [map_picker,weapon_picker,period_picker,level_picker,pace]:
 		picker.item_selected.connect(update)
 	var clear := func():
@@ -858,10 +871,10 @@ static func _build_records(ui,root: Control) -> void:
 	clear_button.size_flags_horizontal=Control.SIZE_FILL
 	Studio.banner_action(empty_result,"DMRecordReset","Сбросить фильтры",clear)
 	Studio.banner_action(empty_result,"DMRecordServers","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
-	update.call(0)
+	update.call(-1)
 
 # The top player and your best window use exactly the same filtered rows as
-# the table. Your own line can be outside the first 100 and stays visible.
+# the table. Both stay visible even when the table changes pages.
 static func _record_highlight(ui,parent: Control,key: String,heading: String,tint: Color) -> void:
 	var slab := Studio.tile(parent,ALT.lerp(tint,0.04),11,EDGE)
 	var group := row(slab,13)
@@ -891,20 +904,22 @@ static func _record_highlight(ui,parent: Control,key: String,heading: String,tin
 
 static func _fill_highlight(ui,group: HBoxContainer,record: Dictionary,rank: int) -> void:
 	var missing := record.is_empty()
-	var id := str(record.get("id","you"))
-	group.set_meta("record_id",id)
+	var id := str(record.get("id",""))
+	var can_open := not id.is_empty() and not id.begins_with("npc_alt_")
+	group.set_meta("record_id",id if can_open else "")
 	var portrait := group.get_node("Portrait") as TextureRect
-	portrait.texture=Art.account_avatar(ui.career,id)
+	portrait.texture=Art.account_avatar(ui.career,id) if can_open else null
 	var nickname := group.find_child("Nickname",true,false) as Label
 	nickname.text="Нет результата" if missing else "#%d   %s"%[rank,str(record.get("name","—"))]
 	nickname.tooltip_text=nickname.text
 	var score := group.find_child("Score",true,false) as Label
-	score.text="—" if missing else "%d K    /    %d D"%[int(record.get("k",0)),int(record.get("d",0))]
+	score.text="—" if missing or not record.has_all(["k","d"]) else "%d K    /    %d D"%[int(record["k"]),int(record["d"])]
 	var caption := group.find_child("Caption",true,false) as Label
 	caption.text="По выбранным условиям" if missing else "%s   ·   %s"%[record.get("map","—"),record.get("weapon","—")]
 	caption.tooltip_text=caption.text
 	var open := group.get_node("Open") as Button
-	open.tooltip_text="Открыть профиль DM"
+	open.disabled=not can_open
+	open.tooltip_text="Открыть профиль DM" if can_open else ("Нет результата с этими фильтрами." if missing else "Профиль недоступен.")
 
 static func refresh_records(ui) -> bool:
 	var tree := ui.page_container.find_child("DMRecords",true,false) as Tree
@@ -914,48 +929,68 @@ static func refresh_records(ui) -> bool:
 	_render_records(ui,tree,summary,indices)
 	return true
 
-static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void:
-	var map_filter := str(DM.MAPS[int(indices[0])-1]) if int(indices[0])>0 else ""
-	var weapon_filter := str(DM.WEAPONS[int(indices[1])-1]) if int(indices[1])>0 else ""
+static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request: int = RecordView.REFRESH) -> void:
+	var record_maps: Array = tree.get_meta("dm_record_maps",DM.MAPS)
+	var map_filter := str(record_maps[int(indices[0])-1]) if int(indices[0])>0 and int(indices[0])<=record_maps.size() else ""
+	var weapon_filter := str(DM.WEAPONS[int(indices[1])-1]) if int(indices[1])>0 and int(indices[1])<=DM.WEAPONS.size() else ""
 	var pace := int(indices[4]) if indices.size()>4 else (2 if int(indices[2])==4 else 0)
 	var days := -1 if pace==2 else int([0,1,7,30][clampi(int(indices[2]),0,3)])
 	var best := DM.records(ui.career,map_filter,weapon_filter,days,int(indices[3]),pace==0)
-	var revision := hash([indices,best])
-	if tree.has_meta("dm_records_revision") and int(tree.get_meta("dm_records_revision"))==revision: return
+	var refreshing := request==RecordView.REFRESH
+	var selected_id := ""
+	var previous_selection := tree.get_selected()
+	if refreshing and previous_selection!=null and previous_selection.get_metadata(0) is Dictionary:
+		selected_id=str(previous_selection.get_metadata(0).get("id",""))
+	var rank := 0
+	var selected_index := -1
+	for i in range(best.size()):
+		var identity := str(best[i].get("id",""))
+		if identity=="you": rank=i+1
+		if not selected_id.is_empty() and identity==selected_id: selected_index=i
+		if rank>0 and (selected_id.is_empty() or selected_index>=0): break
+	var page := int(ui.get_meta("dm_record_page",0)) if request<0 else request
+	if request==RecordView.MINE and rank>0: page=RecordView.page_of(rank-1)
+	elif refreshing and selected_index>=0: page=RecordView.page_of(selected_index)
+	page=clampi(page,0,RecordView.page_of(best.size()-1))
+	var offset := page*RecordView.PAGE_SIZE
+	var end := mini(offset+RecordView.PAGE_SIZE,best.size())
+	var comparison := tree.get_parent().get_node_or_null("DMComparison") as Label
+	# Changes outside this page need no rebuild unless they affect the two
+	# highlighted records, their ranks, or the number of available pages.
+	var revision := hash([indices,page,best.size(),rank,best[0] if not best.is_empty() else {},best[rank-1] if rank>0 else {},best.slice(offset,end)])
+	if refreshing and tree.has_meta("dm_records_revision") and int(tree.get_meta("dm_records_revision"))==revision:
+		# A personal 30-day result can expire without changing an all-time PB.
+		if not selected_id.is_empty(): RecordView.sync_selection(ui.career,tree,comparison)
+		return
+	ui.set_meta("dm_record_page",page)
+	tree.set_meta("dm_record_pace",pace)
 	tree.set_meta("dm_records_revision",revision)
+	RecordView.update_pager(summary.get_parent(),best.size(),page,rank)
 	var filtered := indices!=[0,0,0,0,0]
 	var clear := tree.get_parent().find_child("DMRecordClear",true,false) as Button
 	clear.disabled=not filtered
 	SharedSkin.set_button_hint(clear,"Фильтры не заданы.")
-	var selected_id := ""
-	var previous_selection := tree.get_selected()
-	if previous_selection!=null and previous_selection.get_metadata(0) is Dictionary:
-		selected_id=str(previous_selection.get_metadata(0).get("id",""))
-	var comparison := tree.get_parent().get_node_or_null("DMComparison") as Label
 	if is_instance_valid(comparison):
 		comparison.text=""
 		comparison.hide()
 	var scroll: VScrollBar
 	for child in tree.get_children(true):
 		if child is VScrollBar: scroll=child; break
-	var old_scroll := scroll.value if is_instance_valid(scroll) else 0.0
+	var old_scroll := scroll.value if refreshing and is_instance_valid(scroll) else 0.0
 	tree.clear()
 	var head := tree.create_item()
-	var rank := 0
-	for i in range(best.size()):
-		if str(best[i].get("id",""))=="you":
-			rank = i+1
-			break
 	var focus := tree.get_parent().get_node("DMRecordsFocus") as BoxContainer
 	focus.visible=not best.is_empty()
 	if not best.is_empty():
 		_fill_highlight(ui,focus.find_child("DMRecordLeader",true,false),best[0],1)
 		_fill_highlight(ui,focus.find_child("DMRecordOwn",true,false),best[rank-1] if rank>0 else {},rank)
-	for i in range(mini(100,best.size())):
+	for i in range(offset,end):
 		var p: Dictionary = best[i]
 		var item := tree.create_item(head)
 		var own: bool = p.get("id","")=="you"
-		var data := ["%02d  %s"%[i+1,str(p.get("name",""))+(" · DM LEGEND" if bool(p.get("legend",false)) else "")],str(int(p.get("elo",0))),str(p.get("map","")),str(p.get("weapon","")),str(int(p.get("k",0))),str(int(p.get("d",0))),"%.2f"%(float(p.get("k",0))/maxf(1.0,float(p.get("d",0)))),"%d%%"%roundi(100.0*float(p.get("hs",0))/maxf(1.0,float(p.get("k",0)))),Calendar.date_text(int(p["day"])) if int(p.get("day",0))>0 else "—"]
+		var kills := int(p.get("k",-1))
+		var deaths := int(p.get("d",-1))
+		var data := ["%02d  %s"%[i+1,str(p.get("name",""))+(" · DM LEGEND" if bool(p.get("legend",false)) else "")],str(int(p.get("elo",0))),str(p.get("map","")),str(p.get("weapon","")),str(kills) if kills>=0 else "—",str(deaths) if deaths>=0 else "—",DMScores.ratio(kills,deaths),_live_hs(p),Calendar.date_text(int(p["day"])) if int(p.get("day",0))>0 else "—"]
 		for j in range(data.size()):
 			_cell(item,j,str(data[j]),ICE if own else WHITE)
 	var empty_result := tree.get_node_or_null("DMRecordsEmpty") as Control
@@ -969,16 +1004,18 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void
 			empty_result.find_child("DMRecordServers",true,false).visible=not filtered
 		tree.get_parent().get_node("DMRecordsHelp").visible=not best.is_empty()
 	summary.visible=not best.is_empty() or days==-1
-	summary.text = "Нет результатов для выбранных фильтров." if best.is_empty() else "Игроков: %d"%best.size()+("   ·   В таблице первые 100" if best.size()>100 else "")
+	summary.text="Нет результатов для выбранных фильтров." if best.is_empty() else "Места %d–%d из %d"%[offset+1,end,best.size()]
 	box_record_note(ui,summary)
 	if days==-1:
 		summary.text += " · Архив старых правил"
 	# Select a public record to compare it with your own matching best.
 	for item in head.get_children():
-		var rank_index := item.get_index()
+		var rank_index := offset+item.get_index()
 		var record: Dictionary = best[rank_index]
-		for col in range(tree.columns): item.set_selectable(col,str(record.get("id",""))!="you")
-		item.set_icon(0,Art.account_avatar(ui.career,str(record.get("id",""))))
+		var record_id := str(record.get("id",""))
+		var public_row := not record_id.is_empty() and not record_id.begins_with("npc_alt_")
+		for col in range(tree.columns): item.set_selectable(col,public_row and record_id!="you")
+		if public_row: item.set_icon(0,Art.account_avatar(ui.career,record_id))
 		item.set_icon_max_width(0,24)
 		# Display the historical ELO of this record, not the current account ELO.
 		var recorded_elo:=int(record.get("elo",0))
@@ -1002,14 +1039,16 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void
 		item.set_custom_color(5,MUTED)
 		item.set_metadata(0,record)
 		if int(record.get("day",0))>0: item.set_tooltip_text(8,"Игровой день %d"%int(record["day"]))
-		item.set_tooltip_text(0,"Профиль DM: "+str(record.get("name","")))
-		if not selected_id.is_empty() and str(record.get("id",""))==selected_id and str(record.get("id",""))!="you":
-			item.select(0)
-	if is_instance_valid(scroll): scroll.set_deferred("value",old_scroll)
+		item.set_tooltip_text(0,"Профиль DM: "+str(record.get("name","")) if public_row else "Профиль недоступен.")
+		if rank_index==selected_index and public_row and record_id!="you": item.select(0)
+	if request==RecordView.MINE and rank>0:
+		tree.scroll_to_item(head.get_child(rank-1-offset),true)
+	elif is_instance_valid(scroll):
+		scroll.set_deferred("value",old_scroll)
 	if not tree.has_meta("dm_compare_connected"):
 		tree.set_meta("dm_compare_connected",true)
-		# Keep comparison available on selection; clicking the name opens a
-		# read-only card with a full-profile action without losing the filters.
+		# Selection compares the exact displayed PB. Opening a profile keeps
+		# the current filter and page for the return to Records.
 		tree.item_mouse_selected.connect(func(position: Vector2,mouse_button: int):
 			if mouse_button!=MOUSE_BUTTON_LEFT or tree.get_column_at_position(position)!=0: return
 			var selected := tree.get_selected()
@@ -1022,20 +1061,8 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array) -> void
 				var record: Dictionary = selected.get_metadata(0)
 				ui.call_deferred("_dm_open_platform_profile",str(record.get("id",""))))
 		tree.item_selected.connect(func():
-			var selected := tree.get_selected()
-			if selected==null or not is_instance_valid(comparison): return
-			var record: Dictionary = selected.get_metadata(0)
-			comparison.show()
-			if int(record.get("combat_version",0))<2:
-				comparison.text = "Архивный рекорд: сравнение с новыми правилами недоступно."
-				return
-			var result := DM.compare_records(ui.career,str(record.get("id","")),str(record.get("map","")),str(record.get("weapon","")),Rules.level(int(record.get("elo",0))),int(record.get("combat_version",0))==3)
-			if result.is_empty():
-				comparison.text = str(record.get("name",""))+" · "+"Нет сопоставимого личного рекорда за 30 дней."
-				return
-			var own: Dictionary = result["player"]
-			var rival: Dictionary = result["npc"]
-			comparison.text = "Вы / "+str(record.get("name",""))+" · "+str(result["map"])+" · "+str(result["weapon"])+" · "+"Ур. "+str(result["level"])+"\nK/D %.2f / %.2f · HS %.1f%% / %.1f%% · K/min %.2f / %.2f"%[own["kd"],rival["kd"],own["hs_percent"],rival["hs_percent"],own["kpm"],rival["kpm"]])
+			RecordView.sync_selection(ui.career,tree,comparison))
+	if selected_index>=0: RecordView.sync_selection(ui.career,tree,comparison)
 
 static func box_record_note(ui,summary: Label) -> void:
 	summary.tooltip_text = DM_PACE_HINT

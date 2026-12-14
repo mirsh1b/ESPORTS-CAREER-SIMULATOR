@@ -75,7 +75,11 @@ func fetch(url: String, path: String, limit: int, byte_range: String = "", timeo
 	result["exit"]=exit_code
 	result["ok"]=not oversized and not idle and not cancelled and exit_code==0 and length>=0 and length<=limit
 	if cancelled: result["error"]="Загрузка приостановлена"
-	elif idle: result["error"]="Нет данных за %d с" % ceili(float(idle_timeout_ms)/1000.0)
+	elif idle:
+		# The watchdog may terminate curl before it emits exit 28.
+		# A generic process error or user cancellation is not a timeout.
+		result["idle_timeout"]=true
+		result["error"]="Нет данных за %d с" % ceili(float(idle_timeout_ms)/1000.0)
 	elif oversized: result["error"]="Ответ превышает размер части"
 	elif exit_code!=0: result["error"]="Ошибка сетевого запроса"
 	if not result["ok"]: DirAccess.remove_absolute(output)

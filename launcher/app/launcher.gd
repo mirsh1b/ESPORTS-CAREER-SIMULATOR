@@ -2209,7 +2209,7 @@ func native_patch_range(job: Dictionary, url: String, total: int) -> bool:
 	curl_download_path=""
 	var good := bool(response["ok"]) and int(response["code"])==206 and range_header_ok(response["headers"],first,last,total) and disk_bytes(path)==int(job["size"])
 	log_download("Windows curl range %d-%d: HTTP %d, exit %d, %d/%d байт, %s" % [first,last,response["code"],response["exit"],disk_bytes(path),job["size"],str(response.get("error",""))])
-	job["range_timeout"]=not good and int(response["code"])==0 and int(response["exit"])==28
+	job["range_timeout"]=not good and int(response["code"])==0 and (int(response["exit"])==28 or bool(response.get("idle_timeout",false)))
 	if not good: job["error"]="curl: HTTP %d / код %d · %s" % [response["code"],response["exit"],str(response.get("error","неполный или неверный ответ"))]
 	return good
 

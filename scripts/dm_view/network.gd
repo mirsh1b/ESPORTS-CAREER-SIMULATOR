@@ -81,9 +81,8 @@ func _init(map_id: String = Layout.Maps.DUST) -> void:
 					# Keep the approach far enough inside compact rooms for the
 					# two oblique links, not on the masonry of the doorway.
 					var approach := points[zone].move_toward(edge,5.25)
-					if plan.map_id != Layout.Maps.DUST:
-						var inner: Rect2 = plan.zones[zone].grow(-1.45)
-						approach = approach.clamp(inner.position,inner.end)
+					var inner: Rect2 = plan.zones[zone].grow(-1.45)
+					approach = approach.clamp(inner.position,inner.end)
 					mouth = _node(approach)
 					_join(mouth,next,k)
 				_join(zone,mouth,k)
@@ -100,7 +99,7 @@ func _space(a: Vector2,b: Vector2,room: Rect2) -> bool:
 	# constructing the graph, allowing for the shoulders and path offsets.
 	if not room.has_point(a) or not room.has_point(b): return false
 	var n := maxi(1,ceili(a.distance_to(b)/0.55))
-	var clearance := 1.25 if plan.map_id == Layout.Maps.DUST else 1.35
+	var clearance := 1.35
 	for j in range(n+1):
 		if not plan.walkable(a.lerp(b,float(j)/n),clearance): return false
 	return true
@@ -135,10 +134,11 @@ func _linked(node: int) -> bool:
 	return true
 
 func occupy(n: int) -> void:
-	# At five, three adjacent neighbourhoods and their two connectors
-	# remain in play. A departing crowd never warps survivors or fences
+	# Dust adds connected loops in pairs rather than opening a one-way spur.
+	# A departing crowd never warps survivors or fences
 	# them in: outlying streets simply lead back to the remaining area.
 	var count := clampi(3+floori(float(n-5)*6.0/15.0),2,9)
+	if plan.map_id == Layout.Maps.DUST: count = Layout.Dust.sector_count(n)
 	if count == population: return
 	population = count
 	districts = plan.order.slice(0,count)
@@ -162,6 +162,7 @@ func occupy(n: int) -> void:
 		var count_here := maxi(1,roundi(p.distance_to(q)/4.3))
 		for j in count_here:
 			var spot := p.lerp(q,(j+0.5)/count_here)
+			if plan.map_id == Layout.Maps.DUST and not Layout.Dust.clear_start(spot): continue
 			if plan.walkable(spot,1.34):
 				sockets.append({"p":spot,"a":a,"b":b})
 	# Reverse breadth-first transport only for people walking in from a
@@ -237,16 +238,14 @@ func place(actor, peers: Array) -> void:
 	# A socket has a 1.34 m reserve. The largest initial offset (0.74)
 	# leaves at least 0.60 m for the 0.57 m body on the actual point.
 	var shift := (0.36+0.38*_choice(actor,109,1))*(1.0 if _choice(actor,9,1)>0.26 else -1.0)
-	var compact := plan.map_id != Layout.Maps.DUST
 	var reserve := -1.0
 	var range_goal := 26.0 if actor.life==0 else lerpf(14.8,20.0,_choice(actor,21))
 	for j in sockets.size():
 		var s: Dictionary = sockets[(seed+j)%sockets.size()]
 		var spot: Vector2 = s.p
-		if compact:
-			# Rank the actual shoulder, not the middle of the street.
-			var forward := points[s.a].direction_to(points[s.b])
-			spot += forward.orthogonal()*(-shift if reverse else shift)
+		# Rank the actual shoulder, not the middle of the street.
+		var forward := points[s.a].direction_to(points[s.b])
+		spot += forward.orthogonal()*(-shift if reverse else shift)
 		var nearest := 1e5
 		var neighbour := Vector2.ZERO
 		for other in peers:
@@ -258,7 +257,7 @@ func place(actor, peers: Array) -> void:
 		if nearest<4.84:
 			# If every preferred spot is busy choose the largest remaining
 			# gap, not the first socket in an occupied street.
-			if compact and best == -INF and nearest > reserve:
+			if best == -INF and nearest > reserve:
 				reserve = nearest
 				initial = s
 			continue

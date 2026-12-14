@@ -276,7 +276,7 @@ func _compose(player: Runner, dt: float) -> void:
 	var eye := anchor + Layout.lift(travel * _boom)
 	var tuck := 1.0 - smoothstep(0.08, 0.56, _boom)
 	height += (1.0 - _boom) * 0.524
-	eye.y = minf(_headroom, lerpf(height, maxf(2.75, height), tuck))
+	eye.y = anchor.y + minf(_headroom, lerpf(height, maxf(2.75, height), tuck))
 	# With the arm fully retracted the old distant look point cropped
 	# our own body out of frame. Tilt down locally, never through the wall.
 	target -= axis * (2.43 - 2.07 * falling) * tuck * (1.0 - mix_in)

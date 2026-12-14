@@ -173,8 +173,10 @@ func limits(anchor: Vector3, arm: Vector3) -> Vector2:
 		var start := Vector3(anchor.x, shell.get_center().y, anchor.z)
 		var hit: Variant = shell.intersects_segment(start, start + arm * result.x)
 		if hit == null: continue
-		if shell.position.y > 1.80:
-			result.y = minf(result.y, shell.position.y)
+		# Headroom is relative to the body, while the shell is in world space.
+		var underside := shell.position.y - anchor.y
+		if underside > 1.80:
+			result.y = minf(result.y, underside)
 			continue
 		# A shoulder may begin inside the padding of a shallow decoration.
 		# Let the arm travel out of it but not across its interior.

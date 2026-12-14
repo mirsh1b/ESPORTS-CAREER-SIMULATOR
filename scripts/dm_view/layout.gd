@@ -39,6 +39,7 @@ func _init(id: String = Maps.DUST) -> void:
 		_:
 			map_id = Maps.DUST
 			_set_blueprint(Dust)
+			street_names = Dust.STREETS
 	_build()
 
 func _set_blueprint(blueprint: Variant) -> void:
@@ -96,6 +97,12 @@ func _build() -> void:
 		_edge(ne,end,Vector2.LEFT,i)
 		_edge(sw,end,Vector2.UP,i)
 		_edge(nw,sw,Vector2.RIGHT,i)
+	if map_id == Maps.DUST:
+		for door: Array in Dust.DOORS:
+			for side: int in [-1,1]:
+				var leaf := Dust.leaf_rect(door,side)
+				cover.append(leaf)
+				high_cover.append(leaf)
 	for i in packs.size():
 		var box := Rect2(packs[i]-Vector2.ONE*0.862,Vector2.ONE*1.724)
 		cover.append(box)
@@ -156,6 +163,20 @@ static func ground(pos: Vector3) -> Vector2:
 
 static func lift(pos: Vector2) -> Vector3:
 	return Vector3(pos.x,0,pos.y)
+
+# Absolute positions use the rendered terrain; lift() above remains a
+# projection for direction vectors and the original, level districts.
+func elevation(p: Vector2) -> float:
+	return Dust.grade(p) if map_id == Maps.DUST else 0.0
+
+func surface(p: Vector2) -> Vector3:
+	return Vector3(p.x,elevation(p),p.y)
+
+func floor_normal(p: Vector2) -> Vector3:
+	if map_id != Maps.DUST: return Vector3.UP
+	var dx := Vector2(0.025,0)
+	var dz := Vector2(0,0.025)
+	return Vector3(Dust.grade(p-dx)-Dust.grade(p+dx),0.05,Dust.grade(p-dz)-Dust.grade(p+dz)).normalized()
 
 func district(p: Vector2) -> int:
 	for i in zones.size():
@@ -228,4 +249,7 @@ func clear(a: Vector2,b: Vector2) -> bool:
 # A knee-height decorative cue cannot be seen through a low crate even when
 # both characters have open sight above it. This never selects an encounter.
 func accent_clear(a: Vector3,b: Vector3) -> bool:
-	return fraction(ground(a),ground(b),minf(a.y,b.y)<1.02)>=0.999
+	var start := ground(a)
+	var end := ground(b)
+	var low := minf(a.y-elevation(start),b.y-elevation(end)) < 1.02
+	return fraction(start,end,low)>=0.999

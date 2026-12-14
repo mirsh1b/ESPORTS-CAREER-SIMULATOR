@@ -5,5 +5,5 @@
 [node name="DustII" type="Node3D"]
 script = ExtResource("1_map")
 map_id = "de_dust2"
-eye = Vector3(-38.3, 2.45, 6.7)
-focus = Vector3(-26, 1.84, -2.6)
+eye = Vector3(-2.95, 1.96, 0.55)
+focus = Vector3(-0.44, 2.66, -6.35)

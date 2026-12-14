@@ -65,7 +65,8 @@ void fragment() {
 		// Leave a quieter midtone behind silhouettes. Coarse, pale mineral
 		// blooms and fine pores replace the old near-black blotches.
 		tint *= 0.877 + 0.137 * wash + 0.073 * tooth + 0.034 * fine - 0.10 * pits;
-		if (site.y < 0.002 && up.y > 0.94) {
+		// Dust's sloped paving carries a dedicated opaque finish tag.
+		if ((site.y < 0.002 || (COLOR.a > 0.79 && COLOR.a < 0.85)) && up.y > 0.94) {
 			tint = paving(tint, stones, footprint, range_fade, tooth);
 			// Polished high spots share the existing grain samples.
 			ROUGHNESS = 0.925 - 0.168 * smoothstep(0.39, 0.77, wash + 0.19 * tooth);

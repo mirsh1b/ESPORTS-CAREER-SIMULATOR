@@ -46,7 +46,7 @@ func reconcile(flow: Flow) -> void:
 func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 	var state := int(sample.w)
 	var life := state>>Trail.GENERATION
-	var point := Vector3(sample.x,0,sample.z)
+	var point := plan.surface(Vector2(sample.x,sample.z))
 	if life != person.life:
 		var came_back := person.life>0
 		person.spawn(point,Vector3(cos(sample.y),0,sin(sample.y)),life)

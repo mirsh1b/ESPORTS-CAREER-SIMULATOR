@@ -15,9 +15,12 @@ var joinery := Color("#345968")
 var arch_stone := Color("#dbc8a7")
 var _face := Transform3D.IDENTITY
 
+func _foundation() -> void:
+	stone.box(Vector3(0,-0.13,0),Vector3(87,0.26,76),paving)
+
 func construct(plan: Layout) -> void:
 	materials = Finishes.block(plan.map_id)
-	stone.box(Vector3(0,-0.13,0),Vector3(87,0.26,76),paving)
+	_foundation()
 	_roofed(plan)
 	finish(materials)
 	var cells := []
@@ -51,7 +54,7 @@ func construct(plan: Layout) -> void:
 		_front(section,-1,index)
 	for index in plan.packs.size():
 		_use_cell(cells[_nearest(plan,plan.packs[index])])
-		var foot := Layout.lift(plan.packs[index])
+		var foot := plan.surface(plan.packs[index])
 		var tall := index in plan.tall
 		var height := 2.45 if tall else 1.0
 		_lens_box(foot+Vector3.UP*(height*0.5),Vector3(1.724,height,1.724))
@@ -241,7 +244,7 @@ func _vault(radius: float, width: float, spring: float) -> void:
 		_clearance(Vector3(side*(radius-0.091),2.51,0),Vector3(0.53,1.1,0.74))
 		_clearance(Vector3(side*(radius-0.43),3.22,0),Vector3(0.7,0.46,0.74))
 
-# The two subclasses own all architecture and landmarks. Low props fit
+# The districts own all architecture and landmarks. Low props fit
 # entirely within 1.724 x 1.724 m and below the 1.02 m low-edge threshold.
 func _facade(_span: float, _room: int, _index: int) -> void:
 	pass

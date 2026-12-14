@@ -8,8 +8,8 @@ const Dressing = preload("res://scripts/dm_view/dressing.gd")
 const Riad = preload("res://scripts/dm_view/maps/riad.gd")
 const Village = preload("res://scripts/dm_view/maps/village.gd")
 @export var map_id := Layout.Maps.DUST
-@export var eye := Vector3(-38.3, 2.45, 6.7)
-@export var focus := Vector3(-26.0, 1.84, -2.6)
+@export var eye := Vector3(-2.95, 1.96, 0.55)
+@export var focus := Vector3(-0.44, 2.66, -6.35)
 var plan: Layout
 var clearance: Array[AABB] = []
 
@@ -41,6 +41,13 @@ func _ready() -> void:
 	air.sun_angle_max = 17.0
 	air.sun_curve = 0.118
 	match plan.map_id:
+		Layout.Maps.DUST:
+			air.sky_horizon_color = Color("#eedfbd")
+			air.sky_top_color = Color("#34769c")
+			air.sky_curve = 0.24
+			env.fog_light_color = Color("#ebd8b7")
+			env.fog_density = 0.0022
+			sun.rotation_degrees = Vector3(-57,-29,0)
 		Layout.Maps.MIRAGE:
 			air.sky_top_color = Color("#236da5")
 			air.sky_horizon_color = Color("#d6e0d9")
@@ -102,14 +109,10 @@ func _architecture() -> void:
 	match plan.map_id:
 		Layout.Maps.MIRAGE: court = Riad.new()
 		Layout.Maps.INFERNO: court = Village.new()
-		_: court = Court.new()
+		_: court = Dressing.new()
 	buildings.add_child(court)
 	court.construct(plan)
 	clearance = court.lens_bounds
-	if plan.map_id == Layout.Maps.DUST:
-		var dressing := Dressing.new()
-		buildings.add_child(dressing)
-		dressing.decorate(plan)
 	# Pack only our static buildings. If packing is unavailable the live
 	# scene above is already complete and the next visit just rebuilds it.
 	var node_count := _own_parts(buildings,buildings)

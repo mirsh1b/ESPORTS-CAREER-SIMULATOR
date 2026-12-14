@@ -1406,81 +1406,49 @@
       "id": "npc_0190",
       "name": "beastik",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "c614a74be987072440de7d55af84c33d888aa44c",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "e25e972d73bb0452f3f9abf96af6278a4f22dab6"
     },
     {
       "id": "npc_0191",
       "name": "kisserek",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "fe5ff5211f88dcff48389f7ef00b8e7e3a3a2ed2",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "fe23ba449ec454f89e4c3d21210a28ea3bbd91b3"
     },
     {
       "id": "npc_0192",
       "name": "Pepo",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "3b643fc7be3d0d99d75f076504b60759828b34bb",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "af15fcc4855cdf24faf299d4c5d667ba423c378b"
     },
     {
       "id": "npc_0193",
       "name": "SHOCK",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "b86d6c60c346d6f8afa0bb1f4855b4965056bffd",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "38152df9ad42e22fdd5504900a80cfb4c0450f8f"
     },
     {
       "id": "npc_0194",
       "name": "stressarN",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "645969317fd59a2952e4ebb7f9a1e77febacc6ac",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "ec70a865408bd42f6bf1647bf13f499f8c82270e"
     },
     {
       "id": "npc_0195",
       "name": "buda",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "9bc4c1818c089cdec670ccbc327b58daf4b09a59",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "fef5171e3fbbf8debf58fa55f22a7363fb3e9395"
     },
     {
       "id": "npc_0196",
       "name": "cass1n",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "faaec8dfca8e6dbd1131a9fc5460883819b39049",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "b5a12b9b349d9fc35b46f207389570644b2db9cf"
     },
     {
       "id": "npc_0197",
       "name": "Noktse",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "5db5b44cd04eaa278061ba0c765e57d9e31e9a4a",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "7a1dde05a0ddf57fd3155efeb49af23232bb2d47"
     },
     {
       "id": "npc_0198",

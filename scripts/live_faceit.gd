@@ -337,7 +337,7 @@ func _ensure_runtime_population(career: Dictionary) -> bool:
 	_validated_extended_size=people.size() if people.size()>World.POPULATION else -1
 	return true
 
-func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minute: int = -1, tree: SceneTree = null) -> void:
+func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minute: int = -1, tree: SceneTree = null, dispatch: Variant = null) -> void:
 	var s := state(career)
 	var active: Array = s["active"]
 	var at := hour*60 if minute < 0 else minute
@@ -373,7 +373,12 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var aliases := Accounts.aliases_by_owner(career) if clock_driven or not contracts.is_empty() else {}
 	var by_id := {}
 	var duo_loans: Array=[]
-	for p in career["faceit_players"]: by_id[str(p["id"])] = p
+	# Only the stable physical layout is shared between polls. Resolve
+	# helpers, aliases, bans, availability and registered groups live below.
+	if dispatch!=null and dispatch.prepare(career):
+		by_id=dispatch.by_id
+	else:
+		for p in career["faceit_players"]: by_id[str(p["id"])] = p
 	for owner in Queue.entries_of(career).keys():
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
 			await tree.process_frame
@@ -766,7 +771,7 @@ func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers
 	return engines
 
 
-func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null) -> void:
+func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null, dispatch: Variant = null) -> void:
 	var early:=_early_round
 	# Matchmaking at the start boundary uses only persisted rooms and
 	# career data. It never consults a running engine. Let the independent
@@ -774,7 +779,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 	var s := state(career)
 	var elapsed := 0
 	if tree != null:
-		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree)
+		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree,dispatch)
 	else:
 		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440)
 	# Always join (also on pause or close) before validation, engine
@@ -864,7 +869,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		already_played.clear()
 		var now := start + elapsed
 		if tree != null:
-			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree)
+			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)
 		else:
 			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440)
 

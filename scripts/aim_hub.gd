@@ -1221,11 +1221,28 @@ static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_
 	_begin_npc_duels(c,day,excluded,at_minute,archive,null,search,result)
 	return int(result.get("completed",0))
 
+# The bucket holds only immutable slot numbers from one physical roster.
+# Merge last poll's waiters at their original positions; a carried arrival
+# can also be due this minute. Do not iterate in hash or deadline order.
+static func _poll_rows(roster: Array,dispatch: Variant,waiting: Dictionary,offset: int) -> Array:
+	var slots: Array=dispatch.aim_due.get(offset,[])
+	if not waiting.is_empty():
+		slots=slots.duplicate()
+		for id in waiting:
+			var position:=int(dispatch.slot_of.get(id,-1))
+			if position<0: continue
+			var insertion:=slots.bsearch(position)
+			if insertion==slots.size() or slots[insertion]!=position:
+				slots.insert(insertion,position)
+	var rows: Array=[]
+	for slot in slots: rows.append(roster[slot])
+	return rows
+
 # Both searches read the same rolling supply. A new arrival is checked once;
 # only genuinely waiting entrants may carry over into a later poll. Recheck
 # their original expiry, interest, suspension and physical calendar every time.
 # Busy people never join retroactively merely because they became free.
-static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null,candidates: Variant=null) -> void:
+static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null,candidates: Variant=null, dispatch: Variant = null) -> void:
 	var now := (day-1)*1440+minute
 	var busy := Activity.faceit_busy_index(c)
 	for id in excluded: busy[Accounts.owner_id(str(id))]=true
@@ -1238,15 +1255,34 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
 	var frame:=Time.get_ticks_usec()
 	var roster: Array=candidates if candidates is Array else c.get("faceit_players",[])
+	# Cut the repeated hour roll only on adjacent regular polls. At an hour
+	# boundary the previous hour's invitations can still be live; retain
+	# the full scan there and for jumps, UI queries and legacy dispatches.
+	var regular: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=hour_start and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
+	var grouped: bool=regular and dispatch.aim_hour==hour_start
+	var building: bool=regular and not grouped
+	var version: int=int(dispatch.revision) if building else -1
+	var buckets: Dictionary={}
+	var slot: int=-1
+	if grouped: roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
 	for p in roster:
 		if tree!=null and Time.get_ticks_usec()-frame>=4000:
 			await tree.process_frame
 			frame=Time.get_ticks_usec()
 		var id := str(p.get("id",""))
 		var carry:=waiting.has(id)
-		if not carry and previous>=hour_start:
+		var arrival: int=-1
+		if building:
+			# Learn the deterministic due slot on the first normal scan.
+			# Include waiters too: they can leave before their own arrival.
+			slot+=1
+			arrival=Activity.life_roll(p,day,salt,60)
+			var poll:=arrival+posmod(-arrival,RANKED_POLL_MINUTES)
+			if not buckets.has(poll): buckets[poll]=[]
+			buckets[poll].append(slot)
+		if not grouped and not carry and previous>=hour_start:
 			if previous==now: continue
-			var due:=hour_start+Activity.life_roll(p,day,salt,60)
+			var due:=hour_start+(arrival if building else Activity.life_roll(p,day,salt,60))
 			if due<=previous or due>now: continue
 		if id.is_empty() or busy.has(id) or p.has("retired_day") or Accounts.owner_id(id)!=id: continue
 		var window:=_arrival(c,p,now,-1 if carry else previous)
@@ -1255,6 +1291,9 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		pool.append(p)
 		entered[id]=window.x
 		busy[id]=true
+	if building and dispatch.prepare(c) and version==dispatch.revision:
+		dispatch.aim_due=buckets
+		dispatch.aim_hour=hour_start
 
 static func _ordinary_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array) -> Array:
 	var pool: Array=[]
@@ -1306,7 +1345,7 @@ static func _claim_dispatch(s: Dictionary,day: int,minute: int,historical: bool)
 	s.erase("npc_duel_windows")
 	return true
 
-static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: int,archive: Dictionary,tree: SceneTree,search: Dictionary,out: Dictionary) -> void:
+static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: int,archive: Dictionary,tree: SceneTree,search: Dictionary,out: Dictionary, dispatch: Variant = null) -> void:
 	var historical := not archive.is_empty()
 	var s := state(c)
 	var duel_minute := int(c.get("calendar",{}).get("minute",480)) if at_minute<0 else at_minute
@@ -1327,7 +1366,7 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 		if not ticket.is_empty():
 			excluded=excluded+[ticket.id]
 			waiting[ticket.id]=true
-		if tree!=null: await _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true,tree)
+		if tree!=null: await _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true,tree,null,dispatch)
 		else: _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true)
 		var now:=(day-1)*1440+duel_minute
 		# A live search is ephemeral. Only the resulting offer is persistent.
@@ -1397,11 +1436,11 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 	out["completed"]=completed
 	out["jobs"]=jobs
 
-static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array,duel_minute: int,tree: SceneTree,search: Dictionary={}) -> int:
+static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array,duel_minute: int,tree: SceneTree,search: Dictionary={}, dispatch: Variant = null) -> int:
 	if tree==null or not c.has("_calendar_checkpoint_inflight") or OS.get_thread_caller_id()!=OS.get_main_thread_id():
 		return advance_npc_duels(c,day,excluded,duel_minute,{},search)
 	var prepared: Dictionary={}
-	await _begin_npc_duels(c,day,excluded,duel_minute,{},tree,search,prepared)
+	await _begin_npc_duels(c,day,excluded,duel_minute,{},tree,search,prepared,dispatch)
 	var completed:=int(prepared.get("completed",0))
 	var jobs: Array=prepared.get("jobs",[])
 	if jobs.is_empty(): return completed

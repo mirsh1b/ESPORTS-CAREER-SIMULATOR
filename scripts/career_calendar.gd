@@ -279,6 +279,53 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 	while history.size() > 100:
 		history.pop_back()
 
+# Single-writer, one advance only. Keep the physical roster and positions,
+# never a decision, selected FACEIT account, availability or saved field.
+# Roster mutations here are a new array (load/repair), appended returnees,
+# or Generations.replace (same array and size, increments newcomers).
+# Rebuild on every day change too. Unmigrated or ambiguous layouts use the
+# original ordered scans. Workers never receive this object.
+class DispatchIndex:
+	var _people: Array = []
+	var _count := -1
+	var _day := -1
+	var _births := -1
+	var _valid := false
+	var revision := 0
+	var by_id: Dictionary = {}
+	var slot_of: Dictionary = {}
+	var aim_hour := -1
+	var aim_due: Dictionary = {}
+
+	func prepare(c: Dictionary) -> bool:
+		if not c.has("_calendar_checkpoint_inflight") or not bool(c.get("population_schema_v4",false)) or not bool(c.get("catalog_media_removed_v1",false)):
+			return false
+		var people: Variant = c.get("faceit_players")
+		var generations: Variant = c.get("npc_generations")
+		if not people is Array or not generations is Dictionary or not generations.has("newcomers"): return false
+		var day := int(c.get("day",1))
+		var births := int(generations.get("newcomers",0))
+		if _day==day and _births==births and _count==people.size() and is_same(_people,people): return _valid
+		_people=people
+		_count=people.size()
+		_day=day
+		_births=births
+		_valid=false
+		revision+=1
+		aim_hour=-1
+		aim_due={}
+		by_id={}
+		slot_of={}
+		for slot in range(_count):
+			var person: Variant = _people[slot]
+			if not person is Dictionary: return false
+			var id: Variant = person.get("id")
+			if not id is String or id.is_empty() or by_id.has(id): return false
+			by_id[id]=person
+			slot_of[id]=slot
+		_valid=true
+		return true
+
 # Scoped to a single manual MAX transaction. Hook process_frame before any
 # nested await registers its continuation. On resume this keeps work already
 # done in the current frame in budget, without charging the previous frame's wait.
@@ -290,7 +337,7 @@ class _ClockFrame:
 
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches simulate at 18:00; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -355,7 +402,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
 			var offset:=minute%Aim.RANKED_POLL_MINUTES
 			if first_step and offset==0:
-				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search)
+				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search,dispatch)
 				else: Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search)
 			step=mini(step,Aim.RANKED_POLL_MINUTES-offset)
 		first_step=false
@@ -525,7 +572,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		# commitments, including midnight rollover and saved cup events.
 		var arrived:=int(s["minute"])
 		if arrived%Aim.RANKED_POLL_MINUTES==0 and c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
-			if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search)
+			if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search,dispatch)
 			else: Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
 		if settled_progress.is_valid():
 			settled_progress.call((int(c["day"])-1)*1440+int(s["minute"]))

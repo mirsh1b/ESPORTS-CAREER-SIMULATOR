@@ -5817,8 +5817,9 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 		if not excluded.has(owner): excluded.append(owner)
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
-	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree())
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent,idle_max)
+	var dispatch: Variant = Calendar.DispatchIndex.new() if idle_max and minutes>Aim.RANKED_POLL_MINUTES else null
+	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree(),dispatch)
+	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent,idle_max,dispatch)
 	# If pause/speed changed while the cooperative step was yielding, let the
 	# new controls paint before the synchronous social and UI settlement.
 	if smooth and _clock_input_recent():
@@ -5894,12 +5895,12 @@ func _advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded
 func _prepare_live_segment(start: int,minutes: int) -> void:
 	live_world.begin_segment_round(career,start,minutes)
 
-func _advance_live_segment(start: int, minutes: int, excluded: Array, tree: SceneTree = null) -> void:
+func _advance_live_segment(start: int, minutes: int, excluded: Array, tree: SceneTree = null, dispatch: Variant = null) -> void:
 	# Calendar.advance already advanced DM and appended its occupied NPC IDs
 	# to this segment's exclusions before dispatching the LIVE world callback.
 	var started := Time.get_ticks_usec()
 	if tree != null:
-		await live_world.advance(career,start,minutes,excluded,tree)
+		await live_world.advance(career,start,minutes,excluded,tree,dispatch)
 	else:
 		live_world.advance(career,start,minutes,excluded)
 	if planner_running:

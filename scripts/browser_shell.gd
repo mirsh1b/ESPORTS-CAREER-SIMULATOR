@@ -61,6 +61,7 @@ var reload: Button
 var add: MenuButton
 var overflow: MenuButton
 var _overflow_sites: Array = []
+var _overflow_language := ""
 var _tab_context: PopupMenu
 var _context_site := ""
 var _manager: AcceptDialog
@@ -1047,7 +1048,9 @@ func refresh_status(known_unread: int = -1) -> void:
 	var social_pending := 0
 	if bool(c.get("faceit_accounts",{}).get("signed_in",true)):
 		social_pending += social.get("invites",[]).size()+social.get("duel_offers",{}).size()
-		for entry in social.get("friend_requests",{}).values():
+		var requests: Dictionary=social.get("friend_requests",{})
+		for peer in requests:
+			var entry: Variant=requests[peer]
 			if entry is Dictionary and entry.get("status","")=="INCOMING":
 				social_pending += 1
 	if social_notification_button.visible!=(social_pending>0): social_notification_button.visible=social_pending>0
@@ -1178,20 +1181,25 @@ func _update(force: bool = false) -> void:
 				child.queue_free()
 			else:
 				existing[key]=child
-		_overflow_sites.clear()
-		var hidden_menu := overflow.get_popup()
-		hidden_menu.clear()
+		# A visible-to-visible switch normally keeps the same overflow sites.
+		# Preserve their popup and icons unless its contents actually changed.
+		var hidden_sites: Array=[]
 		for id in state["order"]:
-			if id!="home" and not visible_order.has(id):
-				hidden_menu.add_icon_item(SiteArt.icon(str(id)),_title(id),_overflow_sites.size())
-				_overflow_sites.append(id)
-		if not _overflow_sites.is_empty():
-			hidden_menu.add_separator()
-		hidden_menu.add_item("Управление вкладками и размером…",MANAGE_TABS_ID)
-		overflow.visible = true
-		overflow.text = "Ещё "+str(_overflow_sites.size()) if not _overflow_sites.is_empty() else "⋯"
-		overflow.custom_minimum_size.x = 62.0 if not _overflow_sites.is_empty() else 30.0
-		overflow.tooltip_text = "Скрытые вкладки и управление размерами" if not _overflow_sites.is_empty() else "Управление вкладками и их размерами"
+			if id!="home" and not visible_order.has(id): hidden_sites.append(id)
+		var language:=str(game.get("ui_language"))
+		if force or _overflow_sites!=hidden_sites or _overflow_language!=language:
+			_overflow_language=language
+			_overflow_sites=hidden_sites
+			var hidden_menu:=overflow.get_popup()
+			hidden_menu.clear()
+			for i in range(hidden_sites.size()):
+				var hidden_id:=str(hidden_sites[i])
+				hidden_menu.add_icon_item(SiteArt.icon(hidden_id),_title(hidden_id),i)
+			if not hidden_sites.is_empty(): hidden_menu.add_separator()
+			hidden_menu.add_item("Управление вкладками и размером…",MANAGE_TABS_ID)
+			overflow.visible=true
+			overflow.text="Ещё "+str(hidden_sites.size()) if not hidden_sites.is_empty() else "⋯"
+			overflow.custom_minimum_size.x=62.0 if not hidden_sites.is_empty() else 30.0
 		skin_shortcut.hide()
 		for id in visible_order:
 			if existing.has(id):
@@ -1255,12 +1263,13 @@ func _update(force: bool = false) -> void:
 			tab_row.add_child(resize_handle)
 		_reveal_active_tab.call_deferred()
 	if not address.has_focus() and not _hint_error:
-		address.text = "from-faceit-to-legend.local/"+("link" if site=="messages" else "hltv" if site=="scene" else "anyelo" if site=="darknet" else site)
+		var target_address := "from-faceit-to-legend.local/"+("link" if site=="messages" else "hltv" if site=="scene" else "anyelo" if site=="darknet" else site)
 		if site=="home" and route["page"]=="OVERVIEW":
-			address.text=""
-			address.placeholder_text="Выберите сайт"
+			target_address=""
+			if address.placeholder_text!="Выберите сайт": address.placeholder_text="Выберите сайт"
 		elif route["page"]!=SITES[site][0]:
-			address.text += "/"+str(route["page"]).to_lower()
+			target_address += "/"+str(route["page"]).to_lower()
+		if address.text!=target_address: address.text=target_address
 	if not _hint_error:
 		hint.hide()
 	refresh_status()

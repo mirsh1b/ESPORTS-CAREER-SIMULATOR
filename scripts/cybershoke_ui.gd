@@ -1461,13 +1461,18 @@ static func refresh(ui) -> void:
 	var s := DM.state(c)
 	var root: Control = ui.page_container
 	var plan := _server_control(root,"DMPlan") as Label
+	# One synchronous pass, never retained across a tick, purchase or page change.
+	var now := 0
+	var reserve_limit := -1
 	if is_instance_valid(plan):
-		var member := DM.status(c)
-		var days := ceili(float(int(s["expires"])-DM.stamp(c))/1440.0)
+		now = DM.stamp(c)
+		var paid := DM._tier_at(s,now)
+		var member := "PRO" if DM.player_pro(c) else paid
+		reserve_limit = DM.PUBLIC_CAPACITY if member=="FREE" else DM.CAPACITY
+		var days := ceili(float(int(s["expires"])-now)/1440.0)
 		plan.text = "CYBERSHOKE  "+member+(" · %d дн."%days if member in ["PREMIUM","ELITE"] else "")
 		# PRO grants verified access. Keep the paid balance and expiry in the
 		# tooltip too, because that subscription is independent of the contract.
-		var paid := DM.tier(c)
 		var hint := "Контракт Tier 1. " if member=="PRO" else ""
 		hint+="Тариф: "+paid+(" · %d дн."%days if paid!="FREE" else "")
 		if plan.tooltip_text!=hint: plan.tooltip_text=hint
@@ -1484,7 +1489,7 @@ static func refresh(ui) -> void:
 	for i in range(DM.MAPS.size()):
 		var count := _server_control(root,"DMCount%d"%i) as Label
 		if is_instance_valid(count):
-			var metrics := DM.server_summary(c,i)
+			var metrics := DM._summary_at(c,s["servers"][i]["rows"],now,reserve_limit) if reserve_limit>=0 else DM.server_summary(c,i)
 			var pros := int(metrics["verified_pros"])
 			count.text = "%d/%d  ·  PRO %d"%[s["servers"][i]["rows"].size(),DM.CAPACITY,pros]
 			var occupancy: int = s["servers"][i]["rows"].size()
@@ -1500,23 +1505,28 @@ static func refresh(ui) -> void:
 				var eta := int(metrics["eta"])
 				var wait := "Очередь ≈%d мин"%eta if eta>0 else ("Нет прогноза ожидания" if eta<0 else "Без очереди")
 				line.text = "Средний ELO  %s     /     %s"%[str(metrics["avg_elo"]) if int(metrics["avg_elo"])>=0 else "—",wait]
-				line.tooltip_text = "Средний ELO · механика /100 без формы · среднее время на сервере (мин) · ожидаемая очередь для вашего тарифа. Прогноз по текущим выходам, не гарантия."
-				line.tooltip_text += "\n"+"Механика: %.0f · Средняя сессия: %d мин"%[float(metrics["mechanics"]),int(metrics["avg_minutes"])] if float(metrics["mechanics"])>=0 and int(metrics["avg_minutes"])>=0 else ""
-				if not metrics["groups"].is_empty(): line.tooltip_text += "\n"+"Одноклубники онлайн: "+", ".join(metrics["groups"])
+				var details := "Средний ELO · механика /100 без формы · среднее время на сервере (мин) · ожидаемая очередь для вашего тарифа. Прогноз по текущим выходам, не гарантия."
+				details += "\n"+"Механика: %.0f · Средняя сессия: %d мин"%[float(metrics["mechanics"]),int(metrics["avg_minutes"])] if float(metrics["mechanics"])>=0 and int(metrics["avg_minutes"])>=0 else ""
+				if not metrics["groups"].is_empty(): details += "\n"+"Одноклубники онлайн: "+", ".join(metrics["groups"])
+				if line.tooltip_text!=details: line.tooltip_text=details
 			var access := _server_control(root,"DMAccess%d"%i) as Label
 			if is_instance_valid(access):
+				var caption := ""
+				var access_hint := ""
 				if occupancy>=DM.CAPACITY:
-					access.text = "Очередь"
-					access.tooltip_text="Сервер заполнен: очередь для всех тарифов."
+					caption = "Очередь"
+					access_hint="Сервер заполнен: очередь для всех тарифов."
 				elif occupancy>=DM.PUBLIC_CAPACITY:
-					access.text = "Резерв"
-					access.tooltip_text="FREE: очередь. Платные тарифы и PRO могут войти через резерв."
+					caption = "Резерв"
+					access_hint="FREE: очередь. Платные тарифы и PRO могут войти через резерв."
 				else:
-					access.text = "Свободно: %d"%(DM.PUBLIC_CAPACITY-occupancy)
-					access.tooltip_text="Свободные обычные места."
+					caption = "Свободно: %d"%(DM.PUBLIC_CAPACITY-occupancy)
+					access_hint="Свободные обычные места."
 				if not metrics["groups"].is_empty():
-					access.text += " · "+("Сбор "+str(metrics["camp_groups"][0]) if not metrics["camp_groups"].is_empty() else str(metrics["groups"][0]))
-					access.tooltip_text += "\n"+"Реально присутствующие одноклубники: "+", ".join(metrics["groups"])
+					caption += " · "+("Сбор "+str(metrics["camp_groups"][0]) if not metrics["camp_groups"].is_empty() else str(metrics["groups"][0]))
+					access_hint += "\n"+"Реально присутствующие одноклубники: "+", ".join(metrics["groups"])
+				if access.text!=caption: access.text=caption
+				if access.tooltip_text!=access_hint: access.tooltip_text=access_hint
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
 	if connected: sync_arena(ui,false)

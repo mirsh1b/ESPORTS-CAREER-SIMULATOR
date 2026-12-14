@@ -78,6 +78,11 @@ const SKILL_KEYS := ["aim","reaction","crosshair","spray","movement","positionin
 const WEAPONS := ["AK-47", "M4A1-S", "M4A4", "AWP", "Desert Eagle", "USP-S", "Glock-18"]
 const STYLES := ["BALANCED", "TAP", "SPRAY", "FLICK", "MOVEMENT"]
 
+# Defaults are templates only. Schema supplies a fresh writable collection
+# for each missing or incompatible field, never an aliased constant.
+const _STATE_TEMPLATE := {"servers": [], "bucket": -1, "roster_until": -1, "queue_server": -1, "ids": {}, "subscription": "FREE", "expires": 0, "session": {}, "last_session": {}, "records": {}, "history": [], "opponent_analysis": {}, "opponent_analysis_months": {}, "opponent_analysis_monthly_since": 0}
+const _STATE_DICTIONARIES := ["ids","session","last_session","records","opponent_analysis","opponent_analysis_months"]
+
 static func stamp(c: Dictionary) -> int:
 	return (int(c.get("day",1))-1)*1440+int(Calendar.state(c)["minute"])
 
@@ -85,14 +90,15 @@ static func empty_server() -> Dictionary:
 	return {"rows": [], "last": -1}
 
 static func state(c: Dictionary) -> Dictionary:
-	var s: Dictionary = c.get("cybershoke",{}) if c.get("cybershoke",{}) is Dictionary else {}
-	Schema.fill(s,{"servers": [], "bucket": -1, "roster_until": -1, "queue_server": -1, "ids": {}, "subscription": "FREE", "expires": 0, "session": {}, "last_session": {}, "records": {}, "history": [], "opponent_analysis": {}, "opponent_analysis_months": {}, "opponent_analysis_monthly_since": 0})
+	var raw: Variant = c.get("cybershoke")
+	var s: Dictionary = raw if raw is Dictionary else {}
+	Schema.fill_template(s,_STATE_TEMPLATE)
 	if not s["servers"] is Array or s["servers"].size()!=MAPS.size():
 		s["servers"] = [empty_server(),empty_server(),empty_server()]
 		s["bucket"] = -1
 		s["ids"] = {}
 	# Guard legacy and partially written saves before any state is consumed.
-	for key in ["ids","session","last_session","records","opponent_analysis","opponent_analysis_months"]:
+	for key in _STATE_DICTIONARIES:
 		if not s[key] is Dictionary:
 			s[key] = {}
 	s["opponent_analysis_monthly_since"] = maxi(0,int(s.get("opponent_analysis_monthly_since",0)))
@@ -1061,7 +1067,11 @@ static func server_summary(c: Dictionary,index: int) -> Dictionary:
 	var s := state(c)
 	if index<0 or index>=MAPS.size(): return {}
 	var rows: Array = s["servers"][index]["rows"]
-	var now := stamp(c)
+	return _summary_at(c,rows,stamp(c))
+
+# The synchronous server cards already have the current minute and plan.
+# Standalone callers still resolve access here, not from a previous view.
+static func _summary_at(c: Dictionary,rows: Array,now: int,reserve_limit: int = -1) -> Dictionary:
 	var total := 0
 	var strength := 0.0
 	var measured := 0
@@ -1072,8 +1082,11 @@ static func server_summary(c: Dictionary,index: int) -> Dictionary:
 	var clubs := {}
 	var camps := {}
 	var departures: Array[int] = []
+	var has_owner := false
 	for member in rows:
-		if member["id"]=="you": continue
+		if member["id"]=="you":
+			has_owner = true
+			continue
 		total += int(member["elo"])
 		if member.has("mechanics"):
 			strength += float(member["mechanics"])
@@ -1089,14 +1102,14 @@ static func server_summary(c: Dictionary,index: int) -> Dictionary:
 		if not tag.is_empty() and bool(member.get("pro",false)):
 			clubs[tag]=int(clubs.get(tag,0))+1
 			if str(member.get("camp",""))==tag: camps[tag]=int(camps.get(tag,0))+1
-	var n := rows.size()-int(rows.any(func(r): return r["id"]=="you"))
+	var n := rows.size()-int(has_owner)
 	var groups := []
 	for tag in clubs:
 		if int(clubs[tag])>=2: groups.append("%s ×%d"%[tag,clubs[tag]])
 	var camp_groups := []
 	for tag in camps:
 		if int(camps[tag])>=2: camp_groups.append("%s ×%d"%[tag,camps[tag]])
-	var limit := PUBLIC_CAPACITY if not reserve_access(c) else CAPACITY
+	var limit := reserve_limit if reserve_limit>=0 else (PUBLIC_CAPACITY if not reserve_access(c) else CAPACITY)
 	var needed := maxi(0,rows.size()-limit+1)
 	if needed>0: departures.sort()
 	var eta := 0 if needed==0 else (departures[needed-1] if departures.size()>=needed else -1)

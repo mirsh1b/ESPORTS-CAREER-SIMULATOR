@@ -30,7 +30,8 @@ func _init(receipt: Ledger.Receipt, beat: Beat) -> void:
 		var area := Rect2(p.x,p.z,0,0)
 		var local: bool = receipt.roster[i].id=="you"
 		for f: Trail.Frame in frames:
-			area = area.expand(Vector2(f.pose[i].x,f.pose[i].z))
+			var point := f.pose[i]
+			area = area.expand(Vector2(point.x,point.z))
 			# Stage also frames the other root in the local sighting.
 			if local and i<f.attention.size() and not f.attention[i].is_empty():
 				tracked[f.attention[i]] = true
@@ -42,8 +43,9 @@ func _init(receipt: Ledger.Receipt, beat: Beat) -> void:
 		var id: String = receipt.roster[i].id
 		if id=="you" or tracked.has(id) or beat.roles[i]: continue
 		peers.clear()
+		var box := swept[i]
 		for j in count:
-			if j!=i and swept[i].intersects(swept[j]): peers.append(swept[j])
+			if j!=i and box.intersects(swept[j]): peers.append(swept[j])
 		_prepare(frames,i,peers)
 
 static func _clear(p: Vector3,q: Vector3,peers: Array[Rect2]) -> bool:
@@ -66,24 +68,47 @@ static func _speed_limit(length: float) -> float:
 	return clampf(MAX_STEP-length,0.0,4.0*MAX_SHIFT)
 
 func _prepare(frames: Array,i: int,peers: Array[Rect2]) -> void:
-	var open := _clear(frames[0].pose[i],frames[1].pose[i],peers)
+	# Slide over the settled receipt before any early exit. A blocked or
+	# skipped knot breaks reuse independently for the path and yaw tangents.
+	var b: Trail.Frame = frames[0]
+	var c: Trail.Frame = frames[1]
+	var q := b.pose[i]
+	var r := c.pose[i]
+	var bs := b.states[i]
+	var cs := c.states[i]
+	var open := _clear(q,r,peers)
+	var path_tick := -1
+	var yaw_tick := -1
+	var last_leg := Vector2.ZERO
+	var last_length := 0.0
+	var last_yaw := 0.0
+	var base := i*_knots
 	for t in range(1,_knots-1):
-		var a: Trail.Frame = frames[t-1]
-		var b: Trail.Frame = frames[t]
-		var c: Trail.Frame = frames[t+1]
+		var a := b
+		b = c
+		c = frames[t+1]
+		var p := q
+		q = r
+		r = c.pose[i]
+		var prior := bs
+		bs = cs
+		cs = c.states[i]
 		var previous := open
-		open = _clear(b.pose[i],c.pose[i],peers)
-		var mask := a.states[i]|b.states[i]|c.states[i]
-		var edges := (a.states[i]^b.states[i])|(b.states[i]^c.states[i])
+		open = _clear(q,r,peers)
+		var mask := prior|bs|cs
+		var edges := (prior^bs)|(bs^cs)
 		if mask&Trail.DOWN or edges>>Trail.GENERATION: continue
-		var now := i*_knots+t
+		var now := base+t
 		var left := _slopes[now-1]
 		var right := _slopes[now]
 		if previous and open:
-			var u := Vector2(b.pose[i].x-a.pose[i].x,b.pose[i].z-a.pose[i].z)
-			var v := Vector2(c.pose[i].x-b.pose[i].x,c.pose[i].z-b.pose[i].z)
-			var x := u.length()
+			var u := last_leg if path_tick==t else Vector2(q.x-p.x,q.z-p.z)
+			var v := Vector2(r.x-q.x,r.z-q.z)
+			var x := last_length if path_tick==t else u.length()
 			var y := v.length()
+			path_tick = t+1
+			last_leg = v
+			last_length = y
 			var carry := clampf(0.5+0.5*u.dot(v)/maxf(0.000001,x*y),0.0,1.0)
 			left.y = _slope(x,y,carry,_speed_limit(x))
 			right.x = _slope(y,x,carry,_speed_limit(y))
@@ -92,8 +117,10 @@ func _prepare(frames: Array,i: int,peers: Array[Rect2]) -> void:
 		if (not (mask&Trail.FOCUS or edges&Trail.ALERT)
 				and i<a.attention.size() and i<b.attention.size() and i<c.attention.size()
 				and a.attention[i]==b.attention[i] and b.attention[i]==c.attention[i]):
-			var incoming := angle_difference(a.pose[i].y,b.pose[i].y)
-			var outgoing := angle_difference(b.pose[i].y,c.pose[i].y)
+			var incoming := last_yaw if yaw_tick==t else angle_difference(p.y,q.y)
+			var outgoing := angle_difference(q.y,r.y)
+			yaw_tick = t+1
+			last_yaw = outgoing
 			var turn := 1.0 if incoming*outgoing>0.0 else 0.0
 			left.w = _slope(absf(incoming),absf(outgoing),turn,4.0*MAX_ARC)
 			right.z = _slope(absf(outgoing),absf(incoming),turn,4.0*MAX_ARC)

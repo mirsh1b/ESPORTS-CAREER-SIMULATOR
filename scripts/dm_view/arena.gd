@@ -18,8 +18,10 @@ const TEAL := Color("#4df5ce")
 const RED := Color("#ffa076")
 const BOARD_MINIMUM := Vector2(320.0,155.0)
 const BOARD_HINT := "Удерживайте TAB, чтобы посмотреть счёт. Щелчок закрепляет табло без паузы."
+const DEFAULT_VOLUME := 0.53
 
-static var _volume := 0.53
+static var _volume := DEFAULT_VOLUME
+static var _last_audible_volume := DEFAULT_VOLUME
 static var _muted := false
 static var _quality := 0
 var qualify: Callable
@@ -50,6 +52,7 @@ var _tab_down := false
 var _board_reveal_pending := false
 var _sound: Button
 var _slider: HSlider
+var _volume_dragging := false
 var _modes: OptionButton
 var _route: OptionButton
 var _drawable := true
@@ -108,6 +111,10 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_slider.value = _volume*100
 	_slider.tooltip_text = "Громкость арены"
 	_slider.value_changed.connect(_change_volume)
+	_slider.drag_started.connect(func(): _volume_dragging = true)
+	_slider.drag_ended.connect(_finish_volume_drag)
+	_slider.visibility_changed.connect(func():
+		if not _slider.is_visible_in_tree(): _finish_volume_drag())
 	_toolbar.add_child(_slider)
 	_modes = OptionButton.new()
 	for option in ["Качество: авто","Высокое","Экономное"]:
@@ -370,15 +377,25 @@ func _change_quality(index: int) -> void:
 	_dirty = true
 
 func _toggle_sound() -> void:
+	_finish_volume_drag()
 	_muted = not _muted
 	if not _muted and _volume <= 0.0:
-		_slider.value = 53
+		_slider.set_value_no_signal(_last_audible_volume*100)
+		_volume = _slider.value/100.0
 	_sync_sound()
 
 func _change_volume(value: float) -> void:
 	_volume = float(value)/100.0
 	_muted = _volume <= 0.0
+	if not _volume_dragging and not _muted: _last_audible_volume = _volume
 	_sync_sound()
+
+func _finish_volume_drag(_value_changed: bool = false) -> void:
+	if not _volume_dragging: return
+	_volume_dragging = false
+	# Dragging through % values towards zero is not selecting those
+	# values. Keep the last actually selected audible level in that case.
+	if _volume>0.0: _last_audible_volume = _volume
 
 func _sync_sound() -> void:
 	_sound.text = "Без звука" if _muted else "Звук  %d%%"%roundi(_volume*100)
@@ -490,6 +507,7 @@ func _cancel_gestures() -> void:
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_window_focused = false
+		_finish_volume_drag()
 		if is_instance_valid(stage): stage.park_quality_sample()
 		_cancel_gestures()
 	elif what==NOTIFICATION_APPLICATION_FOCUS_IN or what==NOTIFICATION_WM_WINDOW_FOCUS_IN:

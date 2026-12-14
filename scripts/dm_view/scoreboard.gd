@@ -301,6 +301,7 @@ func _lane(x: float,y: float,width: float,heading: float,height: float,first: in
 
 func _name_cell(x: float,y: float,width: float,height: float,row: Dictionary,own: bool,px: int) -> void:
 	var pro := row.get("pro",false) is bool and bool(row.get("pro",false))
+	var legend := practice_ratings.is_empty() and bool(row.get("dm_legend",false))
 	var chip_h := minf(height-5,24.0)
 	var chip_px := 14 if width>153 else 12
 	var nick := str(row.get("name","")).replace("\n"," ").replace("\r"," ").strip_edges()
@@ -314,7 +315,20 @@ func _name_cell(x: float,y: float,width: float,height: float,row: Dictionary,own
 		_text(x,y,43,"PRO",chip_px,INK)
 		x += 50
 		width -= 50
-	_text(x,y,width,nick if not nick.is_empty() else "—",px,TEAL if own else (GOLD if pro else TEXT),HORIZONTAL_ALIGNMENT_LEFT)
+	if legend:
+		var full := width>=168
+		var chip_width := 90.0 if full else 31.0
+		if width>=chip_width+56.0:
+			_box(Rect2(x,y-chip_h/2,chip_width,chip_h),GOLD,4)
+			_text(x,y,chip_width,"DM LEGEND" if full else "DM",12,INK)
+			x += chip_width+6
+			width -= chip_width+6
+		else:
+			# Preserve the nickname on tiny windows.
+			_box(Rect2(x,y-chip_h/2,3,chip_h),GOLD,1)
+			x += 6
+			width -= 6
+	_text(x,y,width,nick if not nick.is_empty() else "—",px,TEAL if own else (GOLD if pro or legend else TEXT),HORIZONTAL_ALIGNMENT_LEFT)
 
 func _badge(x: float,y: float,w: float,h: float,elo: int,px: int) -> void:
 	if elo<0:

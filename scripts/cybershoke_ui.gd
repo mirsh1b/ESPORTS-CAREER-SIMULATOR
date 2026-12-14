@@ -714,7 +714,12 @@ static func _attach_impacts(arena: DMArena) -> void:
 # Presentation snapshots only. Missing accounts have no badge, not a
 # placeholder rank. A human's actual contract is not in player_profile().
 static func _arena_badges(display: Array, career: Dictionary) -> void:
+	# Presentation snapshots only: no mutation of the settled roster or PBs.
+	var platform: Dictionary = career.get("cybershoke",{})
+	var classic: Dictionary = platform.get("legends",{})
+	var arena: Dictionary = platform.get("arena_records",{}).get("legends",{})
 	for row in display:
+		row["dm_legend"] = classic.has(str(row.id)) or arena.has(str(row.id))
 		var profile: Dictionary = DM._row_profile(career,row)
 		if row.id=="you":
 			row.pro = DM.career_status(career,{"id":"you"},0).ends_with(" PRO")
@@ -761,6 +766,7 @@ static func _record_picker(parent: Control,values: Array,key: String,selected: i
 	parent.add_child(picker)
 	return picker
 
+const DM_LEGEND_RULES := "DM LEGEND: топ-3 за всё время в Арене и топ-3 в Классике. В каждом зачёте нужны 20 разных игроков, от 1 фрага в рекорде и 5 отрезков по 15 минут при 6+ участниках у каждого претендента."
 const DM_PACE_HINT := "Арена: сервер с твоим участием, в том числе в режиме таблицы. Классика: прежние сессии и фоновые серверы. Форматы не смешиваются."
 
 static func _build_records(ui,root: Control) -> void:
@@ -811,7 +817,7 @@ static func _build_records(ui,root: Control) -> void:
 	var empty_result := Studio.banner(tree,"DMRecordsEmpty",null,"DM    /    15 МИНУТ","Рекордов по этим условиям нет","Нужно 15 минут подряд при 6+ игроках. Прежние результаты доступны в «Классике» и архиве.")
 	empty_result.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	empty_result.visible=false
-	var help := label("Ник открывает профиль. Нажми на результат для сравнения с личным рекордом за 30 дней.",14,MUTED,true)
+	var help := label("Ник открывает профиль. Нажми на результат для сравнения с личным рекордом за 30 дней.\n"+DM_LEGEND_RULES,14,MUTED,true)
 	help.name="DMRecordsHelp"
 	box.add_child(help)
 	var comparison := label("",15,WHITE,true)
@@ -1371,6 +1377,12 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	if not connected and sort_mode in [3,4]:
 		sort_mode = 1
 		ui.set_meta("dm_roster_sort",sort_mode)
+	# A competitor on another server can take a podium without changing
+	# any local scores. Skip the fast patch once when that happens.
+	var titles := Vector2i(int(s.get("legend_revision",0)),int(s.get("arena_records",{}).get("legend_revision",0)))
+	if tree.get_meta("dm_title_revisions",Vector2i(-1,-1))!=titles:
+		tree.set_meta("dm_title_revisions",titles)
+		pulse = false
 	if pulse and connected and _same_scores(tree,source,sort_mode): return
 	var rows := source.duplicate()
 	if sort_mode in [1,2]:
@@ -1431,17 +1443,19 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	var stripe := 0
 	var strong := UISizes.strong_font(tree.get_theme_font("font"))
 	var icon_width := LoadoutArt.scoreboard_width(false)
-	var roster_legends: Dictionary = DM.record_book(s,connected and int(active["server"])==int(ui.dm_server))["legends"]
+	var classic: Dictionary = s.get("legends",{})
+	var arena: Dictionary = s.get("arena_records",{}).get("legends",{})
 	for p in rows:
 		var item: TreeItem = existing[stripe] if reuse else tree.create_item(head)
 		for col in range(tree.columns-1):
 			item.set_custom_bg_color(col,ALT if stripe%2==1 else PANEL)
 		stripe+=1
 		var own: bool = p["id"]=="you"
-		var tint := ICE if own else (GREEN if bool(p.get("pro",false)) or roster_legends.has(str(p["id"])) else WHITE)
-		var tag := " · DM LEGEND" if roster_legends.has(str(p["id"])) else ""
+		var legend := classic.has(str(p["id"])) or arena.has(str(p["id"]))
+		var tint := ICE if own else (GREEN if bool(p.get("pro",false)) or legend else WHITE)
+		var tag := " · DM LEGEND" if legend else ""
 		var person: Dictionary = c if own else World.profile(c,str(p["id"]))
-		var nickname := str(p["name"])+(" (вы)" if own else tag)
+		var nickname := str(p["name"])+(" (вы)" if own else "")+tag
 		var weapon := str(p.get("weapon","—"))
 		var data := [str(stripe),AgeUI.append_caption(nickname,person,int(c.get("day",1)),ui.ui_language),"Deagle" if weapon=="Desert Eagle" else weapon,str(int(p["elo"])),str(LevelBadge.level(int(p["elo"])))]
 		if connected:
@@ -1486,6 +1500,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 		if own:
 			for col in range(tree.columns): item.set_custom_bg_color(col,Color("#20453f"))
 		var hint := "Открыть профиль: "+str(p["name"])
+		if legend: hint+="\nDM LEGEND · "+_legend_note(s,str(p["id"]))
 		var age_hint := AgeUI.hint(person,int(c.get("day",1)),ui.ui_language)
 		if not age_hint.is_empty(): hint+="\n"+age_hint
 		if connected and not own and p.has("joined_at"):
@@ -2146,7 +2161,7 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	_program_card(ui,views[2],s)
 	_comparison_card(ui,views[3],s)
 	var directory := studio_layout(ui,views[4])
-	_legends_card(ui,directory,s["legends"])
+	_legends_card(ui,directory,s)
 	var contacts: Dictionary = Rules.social(ui.career).get("dm_encounters",{})
 	var known := []
 	for id in contacts:
@@ -2174,8 +2189,8 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 			var link := studio_button(line,"Профиль  ›",Callable(ui,"_dm_open_platform_profile").bind(id),"DMContact%d"%i)
 			link.size_flags_horizontal=Control.SIZE_FILL
 			link.custom_minimum_size.x=134
-	if directory.get_child_count()==0:
-		Studio.empty(directory,ui,"DMPeopleEmpty","Здесь будут знакомые и легенды DM","Чтобы познакомиться, встреться с одним игроком в разные дни. Легендами становятся за результаты в DM.")
+	else:
+		Studio.empty(directory,ui,"DMPeopleEmpty","Знакомые по DM","Чтобы познакомиться, встреться с одним игроком на сервере в разные дни.")
 
 static func _program_card(ui,root: Control,s: Dictionary) -> void:
 	var p: Dictionary = s.get("program",{})
@@ -2312,27 +2327,47 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 		fill.call(search.text))
 	fill.call("")
 
-static func _legends_card(ui,root: Control,legends: Dictionary) -> void:
-	if legends.is_empty():
-		return
+static func _legend_note(s: Dictionary,id: String) -> String:
+	var titles := PackedStringArray()
+	for arena in [true,false]:
+		var book: Dictionary = s.get("arena_records",{}) if arena else s
+		var title: Dictionary = book.get("legends",{}).get(id,{})
+		if title.is_empty(): continue
+		titles.append("%s · №%d · %d / %d за 15 мин" % ["Арена" if arena else "Классика",int(title["rank"]),int(title["k"]),int(title["d"])])
+	return "\n".join(titles)
+
+static func _legends_card(ui,root: Control,s: Dictionary) -> void:
 	var box := studio_panel(root)
 	box.name="DMLegends"
-	Studio.title(box,"Легенды DM · Классика","Учитываются только классические сессии, не игровые серверы Арены.")
-	var ids := legends.keys()
-	ids.sort_custom(func(a,b): return float(legends[a]["k"])/maxf(1.0,float(legends[a]["d"]))>float(legends[b]["k"])/maxf(1.0,float(legends[b]["d"])))
-	for i in range(mini(6,ids.size())):
-		var id := str(ids[i])
-		var r: Dictionary = legends[id]
-		var line := row(Studio.tile(box,ALT,9),12)
-		Studio.copy(line,"%02d"%(i+1),19,Studio.GOLD if i==0 else MUTED,true)
-		studio_portrait(line,ui.career,id,56)
-		line.add_child(ui._nickname_button(id,str(r["name"]),18,WHITE))
-		Studio.copy(line,"%d × 15 мин"%int(r["windows"]),15,MUTED)
-		Studio.copy(line,"%.2f K/D"%(float(r["k"])/maxf(1.0,float(r["d"]))),18,GREEN,true)
-		if not Rules.contact_profile(ui.career,id).is_empty():
-			var link := studio_button(line,"Профиль  ›",Callable(ui,"_dm_open_platform_profile").bind(id),"DMLegend%d"%i)
-			link.size_flags_horizontal=Control.SIZE_FILL
-			link.custom_minimum_size.x=134
+	Studio.title(box,"Легенды DM",DM_LEGEND_RULES)
+	Studio.copy(box,"Выше тот, у кого больше фрагов, при равенстве — меньше смертей. Выпал из тройки — потерял значок. При нехватке отрезков место не переходит четвёртому.",14,MUTED,false,true)
+	var count := 0
+	for arena in [true,false]:
+		var book: Dictionary = s.get("arena_records",{}) if arena else s
+		var legends: Dictionary = book.get("legends",{})
+		var field: int = book.get("record_podium",{}).get("proof",{}).size()
+		var format_name := "Арена" if arena else "Классика"
+		Studio.copy(box,"%s  ·  %d из %d  ·  В таблице: %d" % [format_name,legends.size(),DM.RecordPodium.PLACES,field],16,WHITE,true,true)
+		if legends.is_empty():
+			Studio.copy(box,"До открытия зачёта: ещё %d разных игроков." % (DM.RecordPodium.FIELD-field) if field<DM.RecordPodium.FIELD else "Пока никто из тройки не выполнил условия.",14,MUTED,false,true)
+			continue
+		var ids := legends.keys()
+		ids.sort_custom(func(a,b): return int(legends[a]["rank"])<int(legends[b]["rank"]))
+		for key in ids:
+			var id := str(key)
+			var r: Dictionary = legends[id]
+			var line := row(Studio.tile(box,ALT,9),9)
+			Studio.copy(line,"№%d"%int(r["rank"]),18,Studio.GOLD,true)
+			studio_portrait(line,ui.career,id,48)
+			line.add_child(ui._nickname_button(id,str(r["name"]),17,WHITE))
+			var result := Studio.copy(line,"%d / %d"%[int(r["k"]),int(r["d"])],17,GREEN,true)
+			result.tooltip_text = "%s · %s · Фраги / смерти за 15 мин" % [str(r["map"]),Calendar.date_text(int(r["day"]))]
+			result.mouse_filter = Control.MOUSE_FILTER_PASS
+			if id=="you" or not Rules.contact_profile(ui.career,id).is_empty():
+				var link := studio_button(line,"Профиль  ›",Callable(ui,"_dm_open_platform_profile").bind(id),"DMLegend%d"%count)
+				link.size_flags_horizontal=Control.SIZE_FILL
+				link.custom_minimum_size.x=125
+			count+=1
 
 # Platform profiles and seasonal rankings share exact recorded combat totals.
 # Career workspace: handcrafted, native Godot controls, not raster mockups.
@@ -2715,6 +2750,13 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		var status_name:=DM.career_status(c,person,at)
 		var badge:=career_status_badge(identity,status_name)
 		badge.add_theme_font_size_override("font_size",16)
+		var titles := _legend_note(s,id)
+		if not titles.is_empty():
+			identity.add_child(label("DM LEGEND\n"+titles,14,Studio.GOLD,true))
+		var old_title: Dictionary = s.get("legacy_legends",{}).get(id,{})
+		if not old_title.is_empty():
+			var earned := int(old_title.get("day",0))
+			identity.add_child(label("Архив · прежнее звание DM LEGEND"+(" · "+Calendar.date_text(earned) if earned>0 else ""),13,MUTED,true))
 		var subscription:=DM.subscription_status(c,person,at)
 		if subscription!="FREE":
 			var subscription_badge:=membership_badge(identity,subscription)

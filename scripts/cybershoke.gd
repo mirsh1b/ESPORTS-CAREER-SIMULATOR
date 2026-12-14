@@ -7,6 +7,7 @@ const Habits = preload("res://scripts/dm_habits.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const Progress = preload("res://scripts/dm_progress.gd")
 const Membership = preload("res://scripts/dm_membership.gd")
+const RecordPodium = preload("res://scripts/dm_record_legends.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -116,8 +117,9 @@ static func state(c: Dictionary) -> Dictionary:
 		s["comparison_samples"] = {}
 	if not s.get("npc_totals") is Dictionary:
 		s["npc_totals"] = {}
-	if not s.get("legends") is Dictionary:
-		s["legends"] = {}
+	RecordPodium.ensure(s,false,WEAPONS)
+	if s.get("arena_records") is Dictionary and not s["arena_records"].get("record_podium") is Dictionary:
+		record_book(s,true,true)
 	if not s.get("program") is Dictionary:
 		s["program"] = {}
 	return s
@@ -1118,13 +1120,14 @@ static func change_loadout(c: Dictionary, weapon: String, style: String) -> bool
 	return true
 
 # The original book and its v1 archive keep their exact layout. The active
-# arena has a separate, bounded set of PBs, samples. DM LEGEND remains a classic-only distinction.
+# arena has its own PBs, samples and independent DM LEGEND podium.
 # Reading an empty arena in a menu never creates a book in the save.
 static func record_book(s: Dictionary,arena: bool,create: bool = false) -> Dictionary:
 	if not arena: return s
 	var book: Dictionary = s["arena_records"] if s.get("arena_records") is Dictionary else {}
 	for key in ["records","record_scopes","record_days","comparison_samples","legends"]:
 		if not book.get(key) is Dictionary: book[key] = {}
+	if create or s.get("arena_records") is Dictionary: RecordPodium.ensure(book,true,WEAPONS)
 	if create: s["arena_records"] = book
 	return book
 
@@ -1197,7 +1200,9 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 			if scopes.size()<=8000:
 				break
 			if str(scopes[key].get("id",""))!="you":
+				RecordPodium.removing(s,scopes[key],WEAPONS)
 				scopes.erase(key)
+		RecordPodium.after_pruning(s,WEAPONS)
 
 static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {}) -> void:
 	if s.is_empty(): s=state(c)
@@ -1221,8 +1226,6 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 		_store_best(DailyProfile.bucket(platform,key,day),"arena_best",r.duplicate())
 	else:
 		DailyProfile.dm_best(s,key,day,r)
-	if not arena and s["legends"].has(key):
-		r["legend"] = true
 	_store_best(s["records"],key,r)
 	var scope := _record_key(r)
 	var previous: Dictionary = s["record_scopes"].get(scope,{})
@@ -1233,6 +1236,8 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if not s["record_days"].has(day_key):
 		s["record_days"][day_key] = {}
 	_store_best(s["record_days"][day_key],scope,r)
+	# Only the settled full window credits a participant, never a camera or clock tick.
+	RecordPodium.credited(s,r,previous.is_empty(),is_same(s["record_scopes"][scope],r))
 	# Keep legacy absolute PBs bounded as before.
 	if s["records"].size()>1600:
 		var weakest := ""
@@ -1293,7 +1298,18 @@ static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String
 
 static func records(c: Dictionary,map_filter: String = "",weapon_filter: String = "",days: int = 0,level: int = 0,arena: bool = false) -> Array:
 	var rows := _best_records(c,map_filter,weapon_filter,days,level,{},arena).values()
-	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return _better(a,b) if int(a.get("k",0))!=int(b.get("k",0)) or int(a.get("d",0))!=int(b.get("d",0)) else str(a.get("id",""))<str(b.get("id","")))
+	rows.sort_custom(RecordPodium.ahead)
+	# Old PB dictionaries may carry permanent flags. Only decorate returned
+	# copies; rotating titles must never rewrite a PB or tag the v1 archive.
+	var holders: Dictionary = record_book(c["cybershoke"],arena)["legends"] if days>=0 else {}
+	for i in rows.size():
+		var best: Dictionary = rows[i]
+		var active := holders.has(str(best.get("id","")))
+		if best.has("legend") or active:
+			var view := best.duplicate()
+			if active: view["legend"] = true
+			else: view.erase("legend")
+			rows[i] = view
 	return rows
 
 # A deterministic individual rhythm. Only actual combat advances warm-up;
@@ -1955,15 +1971,6 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 	while history.size()>limit:
 		history.pop_front()
 	samples[id] = history
-	# Classic DM LEGEND uses the same completed windows for every non-PRO.
-	if not bool(p.get("sample_arena",false)) and not bool(p.get("pro",false)) and history.size()>=5:
-		var kills := 0
-		var deaths := 0
-		for r in history:
-			kills += int(r[5])
-			deaths += int(r[6])
-		if float(kills)/maxf(1.0,float(deaths))>=1.45 and float(kills)/history.size()>=45.0:
-			s["legends"][id] = {"name":str(p["name"]),"day":day,"windows":history.size(),"k":kills,"d":deaths}
 	# Bounded population history, with old retired identities pruned by age.
 	if samples.size()>1700:
 		var oldest := ""
@@ -1975,12 +1982,6 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 				old_day = 0 if data.is_empty() else int(data[-1][0])
 		if not oldest.is_empty():
 			samples.erase(oldest)
-	if s["legends"].size()>128:
-		var oldest := ""
-		for key in s["legends"]:
-			if oldest.is_empty() or int(s["legends"][key]["day"])<int(s["legends"][oldest]["day"]):
-				oldest = str(key)
-		s["legends"].erase(oldest)
 
 static func _condition_key(r: Array) -> String:
 	return "%d|%s|%d|%d"%[int(r[1]),str(r[2]),int(r[3]),int(r[4])]

@@ -1258,11 +1258,10 @@ func _faceit_profile() -> void:
 
 
 func _faceit_open_play() -> void:
-	if match_busy or activity_busy:
+	if match_busy or activity_busy or room_simulator!=null or not pending_lobby.is_empty():
 		return
-	room_open = false
-	faceit_tab = "PLAY"
-	_show_page("FACEIT")
+	# Use the tab route so a completed match archive cannot mask the lobby.
+	_set_faceit_tab("ACCOUNTS" if faceit_login_required or not FaceitAccounts.signed_in(career) else "PLAY")
 
 
 # Fixed chrome is outside the scrolling content. Sections remain real nodes,

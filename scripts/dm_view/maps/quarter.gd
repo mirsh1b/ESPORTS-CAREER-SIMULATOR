@@ -197,8 +197,25 @@ func _gateway(gate: Dictionary, destination: int, plan: Layout) -> void:
 	# edge, never guessed from a nearby wall or a sequence number.
 	var title: String = plan.districts[destination]
 	var plaque := Vector3(half+0.61,2.38,0.425)
+	var site := title.ends_with(" A") or title.ends_with(" B")
+	# Near a corner the usual post can place lettering inside the other
+	# wall. Use the opposite jamb only if the whole plaque fits there.
+	var source := plan.district(gate.gap+gate.axis*0.12)
+	if source>=0:
+		var room: Rect2 = plan.zones[source]
+		var board_half := 0.52 if site else 0.82
+		for side: int in [1,-1]:
+			var plaque_x := plaque.x*side
+			var fits := true
+			for edge: float in [-board_half,board_half]:
+				for lip: float in [-0.046,0.082]:
+					var corner := Vector3(plaque_x+edge,plaque.y,plaque.z+lip)
+					if not room.has_point(Layout.ground(_face*corner)): fits = false
+			if fits:
+				plaque.x = plaque_x
+				break
 	var tint := TILE_B if title.ends_with(" B") else (TILE_A if title.ends_with(" A") else joinery)
-	if title.ends_with(" A") or title.ends_with(" B"):
+	if site:
 		_box(stone,plaque,Vector3(1.04,0.98,0.074),CHALK)
 		_box(paint,plaque+Vector3.BACK*0.045,Vector3(0.96,0.90,0.037),tint)
 		_letters(title.right(1),plaque+Vector3.BACK*0.07,0.626,CHALK)

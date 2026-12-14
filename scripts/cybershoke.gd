@@ -667,14 +667,14 @@ static func _arrival_time_factor(minute: int) -> float:
 	var daytime := exp(-pow((hour-13.0)/6.0,2.0))
 	return 0.52+0.54*daytime+0.68*evening
 
-static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0) -> bool:
+static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null) -> bool:
 	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-npc_minutes(p,day)<15:
 		return false
 	var profile_enabled := not profile.is_empty()
 	# Roster retention/departure and occupancy stay in sync(). Only new
 	# arrivals can bypass the identity-seeded interest/availability scan,
 	# and only when their actual sleep reservation already blocks DM.
-	if not profile_enabled and Activity.sleep_blocks_arrival(c,p,day,minute): return false
+	if not profile_enabled and Activity.sleep_blocks_arrival(c,p,day,minute,pending_sleep): return false
 	var category := Activity.category(p)
 	var camp := (camp_target(c,p,day,minute) if camp_hint==-2 else camp_hint)>=0
 	# Most NPCs do not intend to warm up in this 15-minute window. Check that
@@ -836,6 +836,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	# Membership and game time cannot change during this synchronous fill.
 	var own_reserve := reserve_access(c)
 	var time_factor := _arrival_time_factor(minute)
+	var pending_sleep: Variant=Activity.sleep_guard(c,day)
 	# Build the ascending projection once per physical roster on MAX. Leave
 	# temporarily forbidden slots in that projection: used.has below filters
 	# them before any admission checks or draws, using this window's owners.
@@ -932,7 +933,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				if slot<0 and camp_map!=index: continue
 				if rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at):
 					continue
-				if not wants(c,p,day,minute,bucket,busy_index,{},camp_map,time_factor) or Moderation.banned(c,id,day):
+				if not wants(c,p,day,minute,bucket,busy_index,{},camp_map,time_factor,pending_sleep) or Moderation.banned(c,id,day):
 					continue
 				var departure := _departure_bucket(c,p,at,busy_index)
 				if departure<0: continue

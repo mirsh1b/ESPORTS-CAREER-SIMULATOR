@@ -974,22 +974,29 @@ static func _reserved_sleep(personal: Dictionary,day: int,minute: int,background
 	var right:=mini(1440,int(personal.get("sleep_plan_end",day_start))-day_start)
 	return left<right and (background or (minute>=left and minute<right))
 
+# Borrow the tournament ledger for one synchronous admission pass. Re-enter
+# after each yield. Missing legacy team indexes must first run the ordinary
+# availability code that builds them. No person's eligibility is cached.
+static func sleep_guard(c: Dictionary,day: int) -> Variant:
+	var teams: Variant=c.get("team_life",_EMPTY_READ)
+	var cups: Variant=c.get("tournaments",_EMPTY_READ)
+	if not teams is Dictionary or not cups is Dictionary: return null
+	var plan: Variant=teams.get("plan",_EMPTY_READ)
+	if not plan is Dictionary or (int(plan.get("day",0))==day and not bool(plan.get("settled",false)) and not plan.has("by_person")): return null
+	var pending: Variant=cups.get("pending_people",_EMPTY_READ)
+	return pending if pending is Dictionary else null
+
 # Admission only, never for a status label or an existing queue/room.
 # A booked sleeper cannot pass commitment(). Preserve the original path
 # for legacy ledgers/plan indexes that could still need migration, and for
 # simultaneous recorded events whose own status takes priority.
-static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: int) -> bool:
+static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: int,pending_view: Variant=null) -> bool:
 	var personal: Variant=p.get("npc_activity")
 	if not personal is Dictionary or not _reserved_sleep(personal,day,minute,false): return false
 	if not personal.get("days") is Dictionary or not personal.get("weeks") is Dictionary or not bool(personal.get("calendar_dec_2026",false)): return false
 	var until_value: Variant=personal.get("until")
 	if not (until_value is int or until_value is float): return false
-	var teams: Variant=c.get("team_life",_EMPTY_READ)
-	var cups: Variant=c.get("tournaments",_EMPTY_READ)
-	if not teams is Dictionary or not cups is Dictionary: return false
-	var plan: Variant=teams.get("plan",_EMPTY_READ)
-	if not plan is Dictionary or (int(plan.get("day",0))==day and not bool(plan.get("settled",false)) and not plan.has("by_person")): return false
-	var pending: Variant=cups.get("pending_people",_EMPTY_READ)
+	var pending: Variant=pending_view if pending_view is Dictionary else sleep_guard(c,day)
 	if not pending is Dictionary or pending.has(str(p.get("id",""))): return false
 	return LifeTime.status(p,day,minute).is_empty()
 

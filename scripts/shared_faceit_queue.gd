@@ -247,11 +247,13 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if busy.has(worker): observations[worker]="RESERVED_OR_PLAYING"
 	# Minute is fixed throughout this arrival tick; NPC state is still live.
 	var window:=Activity.ranked_window(day,minute)
+	var pending_sleep: Variant=Activity.sleep_guard(c,day)
 	var slice_started := Time.get_ticks_usec()
 	for person in c.get("faceit_players",[]):
 		if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
 			await tree.process_frame
 			slice_started = Time.get_ticks_usec()
+			pending_sleep=Activity.sleep_guard(c,day)
 		var id := str(person.get("id",""))
 		if id.is_empty() or busy.has(id) or preparing.has(id): continue
 		if profile_enabled:
@@ -259,11 +261,13 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		var existing := entries.has(id)
 		# Only surviving/new queue entries can need the final stale-ID check.
 		if existing: seen[id]=true
-		var banned := Moderation.banned(c,id,day)
 		var tracked:=contracts.has(id)
-		# Existing queue members and cooldowns still receive the full availability
-		# check. New candidates first pass the deterministic, cheaper intent gate.
-		if existing or cooldown.has(id):
+		var known:=existing or cooldown.has(id)
+		# A fresh sleeper cannot join. Skip the read-only ban lookup too,
+		# but keep diagnostics, existing entries and work observations exact.
+		if not known and not tracked and not profile_enabled and Activity.sleep_blocks_arrival(c,person,day,minute,pending_sleep): continue
+		var banned := Moderation.banned(c,id,day)
+		if known:
 			var availability: String=""
 			if banned:
 				if existing: _leave_owner(s,id,now)
@@ -281,10 +285,6 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if banned or bool(person.get("faceit_no_account",false)):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
 			continue
-		# Only fresh, untracked arrivals can short-circuit. A real sleep
-		# reservation already rules out admission; intent uses identity/time
-		# hashes, not a shared RNG. Keep diagnostics and contract observations.
-		if not tracked and not profile_enabled and Activity.sleep_blocks_arrival(c,person,day,minute): continue
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not Activity._wants_ranked_in_window(person,window) and not DarknetWork.wants_work(c,id,day,minute):

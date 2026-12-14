@@ -36,12 +36,18 @@ static func _unlink(graph: Dictionary,a: String,b: String) -> void:
 	if first.is_empty(): graph.erase(a)
 	if second.is_empty(): graph.erase(b)
 
-# Evaluate inactivity consistently for reads, capacity and a resumed match.
+# Only an inactive friendship can lose protection against eviction. Keep the
+# exact same trust decay for the read-only capacity check and mutable rows.
+static func _inactive_trust(record: Dictionary,days: int) -> int:
+	return maxi(0,int(record.get("trust",40))-floori(float(days-90)/30.0)*2)
+
 # Do not mutate the stored record merely because a profile was opened.
 static func _aged(record: Dictionary,day: int) -> Dictionary:
-	var out := record.duplicate() if not record.is_empty() else _neutral()
-	if not record.is_empty() and day-int(out.get("last_day",day))>90:
-		out["trust"]=maxi(0,int(out.get("trust",40))-floori(float(day-int(out.get("last_day",day))-90)/30.0)*2)
+	if record.is_empty(): return _neutral()
+	var out := record.duplicate()
+	var days := day-int(record.get("last_day",day))
+	if days>90:
+		out["trust"]=_inactive_trust(record,days)
 		if int(out["trust"])<38: out["status"]="FORMER"
 	return out
 
@@ -52,7 +58,11 @@ static func _room(graph: Dictionary,id: String,peer: String,day: int) -> Diction
 	var last := 2147483647
 	for key in links:
 		var record := _dict(links[key])
-		if _aged(record,day).get("status")=="FRIEND": continue
+		# A full list may be checked four times per player and map. Do not
+		# duplicate all 48 contacts just to discard non-friends.
+		if record.get("status")=="FRIEND":
+			var days := day-int(record.get("last_day",day))
+			if days<=90 or _inactive_trust(record,days)>=38: continue
 		var at := int(record.get("last_day",0))
 		if at<last or (at==last and (oldest.is_empty() or str(key)<oldest)):
 			last=at
@@ -161,17 +171,23 @@ static func record(c: Dictionary,result: Dictionary,day: int) -> void:
 		var effects := _dict(event.get("effects"))
 		var prior := _dict(conflicts.get(key))
 		conflicts[key]={"trust":clampi(int(prior.get("trust",0))+int(effects.get("trust",0)),-30,10),"tension":clampi(int(prior.get("tension",0))+int(effects.get("tension",0)),0,40)}
+	var stamps := _dict(lobby.get("_identity_at_start"))
 	for side in range(2):
 		var team: Array=ours if side==0 else theirs
 		var won := bool(result["won"])==(side==0)
+		# The start stamps are immutable. Resolve once per slot, but still read
+		# and update the live graph in exactly the original pair order.
+		var operators: Array=[]
+		var team_uids: Array[String]=[]
+		for player in team:
+			var slot_id := str(_dict(player).get("id",""))
+			operators.append(_dict(stamps.get(slot_id)).get("operator_id"))
+			team_uids.append(_stamp_uid(lobby,slot_id))
 		for i in range(5):
 			for j in range(i+1,5):
-				var first_slot := str(_dict(team[i]).get("id",""))
-				var second_slot := str(_dict(team[j]).get("id",""))
-				var stamps := _dict(lobby.get("_identity_at_start"))
-				if _dict(stamps.get(first_slot)).get("operator_id")==_dict(stamps.get(second_slot)).get("operator_id"): continue
-				var a := _stamp_uid(lobby,first_slot)
-				var b := _stamp_uid(lobby,second_slot)
+				if operators[i]==operators[j]: continue
+				var a := team_uids[i]
+				var b := team_uids[j]
 				if a.is_empty() or b.is_empty() or a==b: continue
 				var old := _dict(_dict(graph.get(a)).get(b))
 				var r := _aged(old,day)

@@ -15,6 +15,9 @@ const DMImpacts = preload("res://scripts/dm_view/impact_layer.gd")
 const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
+const SessionClock = preload("res://scripts/dm_session_clock.gd")
+const SessionReport = preload("res://scripts/dm_session_report.gd")
+const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -619,7 +622,19 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	if session_skin!=null: session_skin.set_corner_radius_all(10)
 	var stats := label("",15,Color("#c5d5e8"),true)
 	stats.name = "DMSessionStats"
-	session_box.add_child(stats)
+	if not connected and not ui.dm_waiting and not s["last_session"].is_empty():
+		var session_line := row(session_box,6)
+		stats.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		stats.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		session_line.add_child(stats)
+		var last_visit: Dictionary=s["last_session"]
+		var open_summary := func(): SessionReportUI.open_visit(ui,last_visit)
+		var visit_link := studio_button(session_line,"Отчёт  ›",open_summary,"DMLastVisitReport")
+		visit_link.size_flags_horizontal=Control.SIZE_FILL
+		visit_link.custom_minimum_size=Vector2(88,31)
+		visit_link.tooltip_text="Открыть отчёт о последней завершённой тренировке"
+	else:
+		session_box.add_child(stats)
 	var numbers := row(session_box,6)
 	var live_fields: Array[Label] = []
 	for key in ["K","D","K/D","HS%"]:
@@ -1177,6 +1192,18 @@ static func _training_pulse(ui,tree: Tree,stat: Label,values: Array[Label]) -> v
 	if index!=int(ui.dm_server) or index<0 or index>=state.get("servers",[]).size(): return
 	_render_roster(ui,tree,state,true)
 	_session_numbers(stat,values,active,true)
+	# A selector can change in the middle of a confirmed packet. Clear the
+	# one-off hint once, on the ordinary UI pulse, never on a separate timer.
+	if stat.has_meta(&"dm_pending_choice") and not active.has("queued_setup"):
+		var choice: Array = stat.get_meta(&"dm_pending_choice")
+		stat.remove_meta(&"dm_pending_choice")
+		var hint := (choice[2] as WeakRef).get_ref() as Label
+		if is_instance_valid(hint):
+			if active.get("weapon")==choice[0] and active.get("style")==choice[1]:
+				hint.text="Применено: %s · %s"%[choice[0],style_name(ui,choice[1])]
+			else:
+				hint.text="Сейчас: %s · %s"%[active.get("weapon","—"),style_name(ui,str(active.get("style","")))]
+			if not str(choice[3]).is_empty(): hint.text=str(choice[3])+" · "+hint.text
 
 static func _numbers(row: Dictionary) -> Array:
 	var k := int(row.get("k",0))
@@ -1608,26 +1635,38 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 		value.text="+%.3f"%float(active.get("gain",{}).get(key,0.0)) if connected else "%.1f"%float(attributes.get(key,0.0))
 		cell.tooltip_text="Прирост за текущую сессию" if connected else "Текущий уровень навыка"
 	var notice := _server_control(root,"DMNotice") as Label
-	var reason := DM.reason(c)
+	var reason := DM._training_reason(c,1) if connected else DM.reason(c)
 	var blocked := _why(ui,reason)
 	if ui.match_busy:
 		blocked="Сначала заверши текущий матч."
 	elif ui.planner_running or (ui.activity_busy and not connected and not ui.dm_waiting):
 		blocked="Сначала заверши текущее действие."
-	notice.text=str(ui.dm_notice) if not str(ui.dm_notice).is_empty() else (blocked if not blocked.is_empty() else "−1 энергия / 3 мин. Чем меньше игроков, тем ниже отдача.")
+	var message := str(ui.dm_notice).strip_edges()
+	if not blocked.is_empty() and not message.contains(blocked):
+		message = blocked if message.is_empty() else message+" · "+blocked
+	if stat.has_meta(&"dm_pending_choice"): stat.remove_meta(&"dm_pending_choice")
+	if connected and active.get("queued_setup") is Dictionary:
+		var pending: Dictionary=active["queued_setup"]
+		var next_weapon := str(pending.get("weapon",""))
+		var next_style := str(pending.get("style",""))
+		stat.set_meta(&"dm_pending_choice",[next_weapon,next_style,weakref(notice),message])
+		var setup_note := "После текущего эпизода: %s · %s"%[next_weapon,style_name(ui,next_style)]
+		message=setup_note if message.is_empty() else message+" · "+setup_note
+	notice.text=message if not message.is_empty() else "1 ед. энергии за 3 мин. Для роста навыков нужна полная минута хотя бы с двумя соперниками."
 	var join := _server_control(root,"DMJoin") as Button
 	if is_instance_valid(join):
-		if not blocked.is_empty(): notice.text=blocked
 		_stable_ink(notice,Studio.GOLD if not blocked.is_empty() else MUTED)
 		join.text="Подключиться" if DM.can_join(c,ui.dm_server) else "Встать в очередь"
 		var allow_choice: bool=reason=="AIM_CUP" and not ui.match_busy and not ui.planner_running and not ui.activity_busy
 		join.disabled=not allow_choice and (not reason.is_empty() or not blocked.is_empty())
-		SharedSkin.set_button_hint(join,blocked)
+		SharedSkin.set_button_hint(join,"Сначала откроется выбор по заявке на кубок AIM." if allow_choice else blocked)
 		var pro := _server_control(root,"DMJoinPro") as Button
 		if is_instance_valid(pro):
 			var elite := DM.tier(c)=="ELITE"
 			pro.disabled=join.disabled or not elite
-			SharedSkin.set_button_hint(pro,blocked if elite else "Требуется тариф ELITE.")
+			var pro_hint := blocked
+			if not elite: pro_hint = "Требуется тариф ELITE." if blocked.is_empty() else "Требуется тариф ELITE. "+blocked
+			SharedSkin.set_button_hint(pro,pro_hint)
 
 static func _habit_name(ui,key: String) -> String:
 	var ru: String = {"REGULAR":"Обычная тренировка","HARDWORKER":"Хардворкер","SNIPER":"Снайпер","PERFECTIONIST":"Перфекционист","TILT":"Эмоциональный","RECORD_HUNTER":"Охотник за рекордами","PRO_WARMUP":"Короткая разминка PRO"}.get(key,key)
@@ -2110,14 +2149,18 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	ProgressUI.build(ui,views[0],s)
 	var box := studio_panel(views[1])
 	var header := row(box,8)
-	Studio.title(header,"История тренировок","Все сохранённые сессии за карьеру. В списке показаны последние 20.")
+	Studio.title(header,"История тренировок","Итоги за карьеру и до 20 последних тренировок. Двойной щелчок по строке открывает отчёт.")
 	var profile_link := studio_button(header,"Мой профиль DM  ›",Callable(ui,"_dm_open_platform_profile").bind("you"),"DMOwnProfileLink")
 	profile_link.size_flags_horizontal=Control.SIZE_FILL
 	profile_link.custom_minimum_size.x=206
-	var total := DM.personal(ui.career)
+	var total := SessionClock.with_retained(DM.personal(ui.career),SessionClock.retained(s["history"],false).get("all",{}))
 	var metrics := row(box)
-	for value in [["Сессии",str(total["sessions"])],["Время, мин",str(total["minutes"])],["K / D","%d / %d"%[total["k"],total["d"]]],["K/D",DuelStats.kd([total["k"],total["d"]])],["HS%","%d%%"%roundi(100.0*float(total["hs"])/maxf(1.0,float(total["k"])))]]:
-		Studio.metric(metrics,str(value[0]),str(value[1]),GREEN if value[0]=="K/D" else WHITE)
+	for value in [["Сессии",str(total["sessions"])],["Время",SessionClock.total_time(total)],["K / D","%d / %d"%[total["k"],total["d"]]],["K/D",DMScores.ratio(int(total["k"]),int(total["d"]))],["HS%",_live_hs(total)]]:
+		var measure := Studio.metric(metrics,str(value[0]),str(value[1]),GREEN if value[0]=="K/D" else WHITE)
+		measure.mouse_filter=Control.MOUSE_FILTER_STOP
+		measure.tooltip_text="%s: %s"%[value[0],value[1]]
+	if SessionClock.partly_measured(total):
+		Studio.copy(box,SessionClock.PARTIAL_HINT,14,MUTED,false,true)
 	var gains: Dictionary=total["gain"]
 	var gain_line := row(box,8)
 	for key in Attributes.MECHANICS:
@@ -2126,35 +2169,52 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 		chip.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		chip.add_theme_stylebox_override("normal",style(Color("#10332e"),Color("#23574e"),9))
 		gain_line.add_child(chip)
-	var history := _table(box,["Дата","Карта","Оружие","Мин.","K","D","K/D","HS%"],"DMHistory",410 if DM.tier(ui.career)!="FREE" else 590)
+	var history := _table(box,["Начало","Карта","Оружие","Время","K","D","K/D","HS%"],"DMHistory",410 if DM.tier(ui.career)!="FREE" else 590)
 	studio_tree(history)
-	history.set_column_expand_ratio(0,2)
+	history.select_mode=Tree.SELECT_ROW
+	history.set_column_expand_ratio(0,3)
+	for col in [1,2,3]: history.set_column_expand_ratio(col,2)
+	for col in history.columns: history.set_column_custom_minimum_width(col,[165,92,110,93,42,42,67,61][col])
 	var head := history.create_item()
 	for session in s["history"]:
-		if not session is Dictionary:
-			continue
-		var map_name := DM.Maps.history_label(session)
+		if not session is Dictionary or session.is_empty(): continue
 		var item := history.create_item(head)
-		var data := [Calendar.date_text(int(session["day"])) if int(session.get("day",0))>0 else "—",map_name,str(session.get("weapon","—")),str(session.get("minutes",0)),str(session.get("k",0)),str(session.get("d",0)),"%.2f"%(float(session.get("k",0))/maxf(1.0,float(session.get("d",0)))),"%d%%"%roundi(100.0*float(session.get("hs",0))/maxf(1.0,float(session.get("k",0))))]
+		item.set_metadata(0,session)
+		var k := int(session.get("k",-1))
+		var d := int(session.get("d",-1))
+		var data := [SessionReportUI.visit_stamp(session),DM.Maps.history_label(session),SessionReport.loadout_title(session),SessionClock.session_time(session),str(k) if k>=0 else "—",str(d) if d>=0 else "—",DMScores.ratio(k,d),_live_hs(session)]
+		var hint := "Открыть отчёт  ·  "+SessionReport.end_text(session)
 		for j in range(data.size()):
-			_cell(item,j,str(data[j]),GREEN if j==6 and int(session.get("k",0))>int(session.get("d",0)) else WHITE)
-	if s["history"].is_empty():
+			_cell(item,j,str(data[j]),GREEN if j==6 and d>0 and k>d else WHITE)
+			item.set_selectable(j,true)
+			item.set_tooltip_text(j,hint)
+	if head.get_child_count()==0:
 		history.hide()
 		Studio.empty(box,ui,"DMHistoryEmpty","Сессий пока нет","Заверши первую тренировку. Здесь появятся карта, время и результаты сессии.")
+	else:
+		var show_visit := func(): SessionReportUI.selected_visit(ui,history)
+		history.item_activated.connect(show_visit)
+		head.get_first_child().select(0)
+		var open_visit := studio_button(header,"Отчёт  ›",show_visit,"DMHistoryReport",true)
+		open_visit.size_flags_horizontal=Control.SIZE_FILL
+		open_visit.custom_minimum_size.x=105
+		open_visit.tooltip_text="Открыть отчёт по выделенной строке"
 	_session_rhythm(ui,views[2],s)
 	if DM.tier(ui.career)!="FREE":
 		var totals := DM.weapon_history(ui.career)
 		if not totals.is_empty():
 			var breakdown := studio_panel(views[1])
 			Studio.copy(breakdown,"Оружие за последние 20 сессий",19,WHITE,true)
-			var stats := _table(breakdown,["Оружие","Минуты","K / D","K/D","K/min","HS%"],"DMEquipmentHistory",mini(212,52+totals.size()*34))
+			var stats := _table(breakdown,["Оружие","Время","K / D","K/D","K/min","HS%"],"DMEquipmentHistory",mini(212,52+totals.size()*34))
 			studio_tree(stats)
 			var root_item := stats.create_item()
 			for w in totals:
 				var stat: Dictionary=totals[w]
-				var values := [str(w),str(int(stat["minutes"])),"%d / %d"%[int(stat["k"]),int(stat["d"])],"%.2f"%(float(stat["k"])/maxf(1.0,float(stat["d"]))),"%.2f"%(float(stat["k"])/maxf(1.0,float(stat["minutes"]))),"%d%%"%roundi(100.0*float(stat["hs"])/maxf(1.0,float(stat["k"])))]
+				var ticks := -1 if bool(stat.get("missing_time",false)) else int(stat.get("observed_ticks",0))
+				var values := [str(w),SessionClock.split_time(stat),"%d / %d"%[int(stat["k"]),int(stat["d"])],DMScores.ratio(int(stat["k"]),int(stat["d"])),SessionClock.per_minute(int(stat["k"]),ticks),_live_hs(stat)]
 				var item := stats.create_item(root_item)
 				for i in range(values.size()): _cell(item,i,str(values[i]),ICE if i==3 else WHITE)
+			Studio.copy(breakdown,"Только сессии с сохранённой разбивкой. «≥» означает неполное время, темп по нему не считаем.",14,MUTED,false,true)
 		elif not s["history"].is_empty():
 			box.add_child(label("Разбивка по оружию появится после новых тренировок.",15,MUTED))
 	if views[2].get_child_count()==0:
@@ -2499,7 +2559,7 @@ static func studio_tree(tree: Tree) -> void:
 		tree.add_theme_stylebox_override(key,cap)
 	tree.add_theme_font_override("title_button_font",UISizes.strong_font(UISizes.make_theme().default_font))
 
-static func _summary_values(parent: Control,ui,a: Array) -> void:
+static func _summary_values(parent: Control,ui,a: Array,session_total: Dictionary = {}) -> void:
 	var metrics: Control
 	if UISizes.workspace_size(ui).x<680.0:
 		var grid := GridContainer.new()
@@ -2510,8 +2570,19 @@ static func _summary_values(parent: Control,ui,a: Array) -> void:
 		metrics=grid
 	else:
 		metrics=row(parent,6)
-	for entry in [["K/D","%.2f"%(float(a[1])/maxf(1.0,float(a[2])))],["HS%","%.1f%%"%(100.0*float(a[3])/maxf(1.0,float(a[1])))],["K/min","%.2f"%(float(a[1])/maxf(1.0,float(a[0])))],["Часы","%.1f"%(float(a[0])/60.0)]]:
-		Studio.metric(metrics,str(entry[0]),str(entry[1]) if int(a[0])>0 else "—",GREEN if entry[0]=="K/D" else WHITE,25)
+	var k := int(a[1])
+	var d := int(a[2])
+	var ticks := int(a[0])*SessionClock.MINUTE
+	var elapsed := "%d мин"%int(a[0]) if ticks>0 else "—"
+	if not session_total.is_empty():
+		ticks = -1 if SessionClock.partly_measured(session_total) else SessionClock.total_ticks(session_total)
+		elapsed = SessionClock.total_time(session_total)
+	for entry in [["K/D",DMScores.ratio(k,d)],["HS%",DMScores.hs_percent(k,int(a[3]))],["K/min",SessionClock.per_minute(k,ticks)],["Время",elapsed]]:
+		var amount := Studio.metric(metrics,str(entry[0]),str(entry[1]),GREEN if entry[0]=="K/D" else WHITE,25)
+		amount.mouse_filter=Control.MOUSE_FILTER_STOP
+		amount.tooltip_text="%s: %s"%[entry[0],entry[1]]
+		if not session_total.is_empty() and SessionClock.partly_measured(session_total) and entry[0] in ["K/min","Время"]:
+			amount.tooltip_text+="\n"+SessionClock.PARTIAL_HINT
 
 # Use the same recorded career ledger as the profile's weapon bars, not
 # session counts or the bounded recent history. No estimated legacy minutes.
@@ -2600,11 +2671,13 @@ static func _weapon_profile_row(ui,parent: Control,weapon: String,a: Array,total
 	share.tooltip_text="Доля записанного времени DM"
 	line.add_child(share)
 	var details := row(body,4)
-	var performance := label("%.2f K/D · %.0f%% HS"%[float(a[1])/maxf(1.0,float(a[2])),100.0*float(a[3])/maxf(1.0,float(a[1]))],12,STUDIO_INK)
+	var performance := label("%s K/D · %s HS"%[DMScores.ratio(int(a[1]),int(a[2])),DMScores.hs_percent(int(a[1]),int(a[3]))],12,STUDIO_INK)
 	performance.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	performance.tooltip_text=performance.text
 	details.add_child(performance)
-	var duration := label("%d мин."%int(a[0]),12,STUDIO_MUTE)
+	var duration := label("%d мин."%int(a[0]) if int(a[0])>0 else "—",12,STUDIO_MUTE)
+	duration.tooltip_text="Только полные минуты. При смене оружия минута засчитывается основному выбору этого отрезка."
+	duration.mouse_filter=Control.MOUSE_FILTER_STOP
 	duration.custom_minimum_size.x=65
 	duration.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	details.add_child(duration)
@@ -2632,8 +2705,9 @@ static func _fill_profile_history(tree: Tree,days: Dictionary,limit: int,compact
 			return left_minutes>right_minutes if left_minutes!=right_minutes else str(left)<str(right))
 		var has_activity := false
 		for weapon in weapon_keys:
+			if not weapons[weapon] is Array or weapons[weapon].size()<4: continue
 			var a: Array=weapons[weapon]
-			if int(a[0])<=0: continue
+			if int(a[0])<=0 and int(a[1])<=0 and int(a[2])<=0: continue
 			has_activity=true
 			minutes+=int(a[0])
 			kills+=int(a[1])
@@ -2642,12 +2716,13 @@ static func _fill_profile_history(tree: Tree,days: Dictionary,limit: int,compact
 			var item := tree.create_item(head)
 			var weapon_name := str(weapon).strip_edges()
 			if weapon_name.is_empty(): weapon_name="—"
-			var kd := float(a[1])/maxf(1.0,float(a[2]))
+			var kd := DMScores.ratio(int(a[1]),int(a[2]))
+			var minutes_text := str(int(a[0])) if int(a[0])>0 else "—"
 			var values: Array
 			if compact:
-				values=[Calendar.date_text(int(key)),weapon_name,str(int(a[0])),"%.2f"%kd]
+				values=[Calendar.date_text(int(key)),weapon_name,minutes_text,"%d / %d"%[int(a[1]),int(a[2])]]
 			else:
-				values=[Calendar.date_text(int(key)),weapon_name,str(int(a[0])),str(int(a[1])),str(int(a[2])),"%.2f"%kd,_live_hs({"k":a[1],"hs":a[3]})]
+				values=[Calendar.date_text(int(key)),weapon_name,minutes_text,str(int(a[1])),str(int(a[2])),kd,_live_hs({"k":a[1],"hs":a[3]})]
 			for j in range(values.size()): _cell(item,j,str(values[j]),STUDIO_ICE if j==1 else WHITE)
 		if has_activity: active_days+=1
 		if active_days>=limit: break
@@ -2655,8 +2730,9 @@ static func _fill_profile_history(tree: Tree,days: Dictionary,limit: int,compact
 	if active_days==0:
 		note.text="Пока нет записанной истории тренировок."
 	else:
-		note.text="%d активных дн. · %d записей · %d мин. · %d K / %d D"%[active_days,rows,minutes,kills,deaths]
-	note.tooltip_text="Одна запись — итог по одному оружию за день. Несколько тренировок с одной пушкой суммируются."
+		note.text="%d активных дн. · %d записей · полных мин.: %d · %d K / %d D"%[active_days,rows,minutes,kills,deaths]
+	note.tooltip_text="Одна строка на оружие за день. Фраги и смерти учитываются сразу. Прочерк во времени: нет целой минуты, засчитанной этому оружию."
+	note.mouse_filter=Control.MOUSE_FILTER_STOP
 
 static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 	# The outer scroll view still handles small windows and tall weapon lists.
@@ -2768,10 +2844,12 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		Studio.copy(summary,"Статистика за карьеру",19,WHITE,true,true)
 		var legacy: Dictionary=DM.personal(c) if id=="you" else s.get("npc_totals",{}).get(id,{})
 		var all_time := [int(legacy.get("minutes",0)),int(legacy.get("k",0)),int(legacy.get("d",0)),int(legacy.get("hs",0))]
-		_summary_values(hero,ui,all_time)
+		var visit_total := SessionClock.with_retained(legacy,SessionClock.retained(s["history"],false).get("all",{})) if id=="you" else {}
+		_summary_values(hero,ui,all_time,visit_total)
 		Studio.copy(summary,"Убийства / смерти    %d / %d"%[all_time[1],all_time[2]],16,MUTED,true)
 		var detailed: Array=ledger.get("total",[0,0,0,0])
-		identity.add_child(label("Сессии: %d · записано %d мин."%[int(ledger.get("sessions",0)),int(detailed[0])],13,STUDIO_MUTE,true))
+		var session_count := int(legacy.get("sessions",0)) if id=="you" else int(ledger.get("sessions",0))
+		identity.add_child(label("Сессии: %d · полных минут в разбивке: %d"%[session_count,int(detailed[0])],13,STUDIO_MUTE,true))
 		var history_days: Dictionary=s.get("profile_days",{}).get(id,{}).get("days",{})
 		var has_detail := not ledger.is_empty() or not history_days.is_empty()
 		if not has_detail:
@@ -2825,7 +2903,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 				for key in keys:
 					_weapon_profile_row(ui,grid,str(key),group[key],tracked_minutes,key==keys[0] and int(group[key][0])>0)
 				if tracked_minutes>0:
-					var caption := label("По записанному времени DM",12,STUDIO_MUTE)
+					var caption := label("По полным минутам DM",12,STUDIO_MUTE)
 					caption.tooltip_text="Минуты с оружием / все минуты подробной истории DM. Старые тренировки без разбивки не учитываются."
 					card.add_child(caption)
 			else:
@@ -2841,7 +2919,8 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 							place.add_child(photo)
 					var details := stack(place,5)
 					Studio.copy(details,str(key).capitalize(),18,WHITE,true)
-					Studio.copy(details,"%d мин   /   %.2f K/D   /   %.0f%% HS"%[int(a[0]),float(a[1])/maxf(1.0,float(a[2])),100.0*float(a[3])/maxf(1.0,float(a[1]))],15,MUTED,false,true)
+					var credited := "%d мин"%int(a[0]) if int(a[0])>0 else "Нет полных минут"
+					Studio.copy(details,"%s   /   %s K/D   /   %s HS"%[credited,DMScores.ratio(int(a[1]),int(a[2])),DMScores.hs_percent(int(a[1]),int(a[3]))],15,MUTED,false,true)
 					studio_bar(details,profile_weapon_share(int(a[0]),tracked_minutes)/100.0,ICE)
 			if keys.is_empty(): card.add_child(label("—",14,MUTED))
 		studio_rule(hero)
@@ -2877,7 +2956,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 				var v := [0,0,0,0]
 				for a in history_days.get(str(d),{}).get("weapons",{}).values():
 					for j in range(4): v[j]+=int(a[j])
-				points.append({"day":d,"label":Calendar.date_text(d).substr(0,5),"known":v[0]>0,"minutes":v[0],"k":v[1],"hs":v[3]})
+				points.append({"day":d,"label":Calendar.date_text(d).substr(0,5),"known":v[0]>0 or (metric.selected==1 and int(v[1])>0),"minutes":v[0],"k":v[1],"hs":v[3]})
 			chart.configure(points,[1,2,0][metric.selected],"%" if metric.selected==1 else "")
 			chart.custom_minimum_size.y=148 if UISizes.workspace_size(ui).y<820.0 else 188
 		metric.select(clampi(int(ui.get_meta("dm_profile_metric",0)),0,2))
@@ -2905,7 +2984,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		history_limit.tooltip_text="Количество последних дней, в которые были тренировки DM"
 		history_top.add_child(history_limit)
 		var compact_history: bool = UISizes.workspace_size(ui).x<760.0
-		var history_headers := ["Дата","Оружие","Мин.","K/D"] if compact_history else ["Дата","Оружие","Мин.","K","D","K/D","HS%"]
+		var history_headers := ["Дата","Оружие","Мин.","K / D"] if compact_history else ["Дата","Оружие","Мин.","K","D","K/D","HS%"]
 		var tree := _table(recent,history_headers,"DMProfileHistory",232 if compact_history else 260)
 		tree.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		studio_tree(tree)

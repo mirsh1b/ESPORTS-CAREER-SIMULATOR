@@ -9355,6 +9355,7 @@ func _dm_enter(pro: bool = false) -> void:
 		if closing_career: return # emergency snapshot owns the career now
 		var why := DMLive.live_reason(career)
 		var reached := DMProgress.target_reached(active)
+		DM.SessionReport.mark_end(active,opened,why,reached,close_requested,dm_stop)
 		DM.finish(career)
 		dm_notice = DMUI._why(self,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
 		if not opened and why.is_empty(): dm_notice = "Сессия прервана: не удалось подтвердить шаг сервера"

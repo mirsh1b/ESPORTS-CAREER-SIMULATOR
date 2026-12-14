@@ -1,5 +1,6 @@
 extends RefCounted
 # Compact, career-wide analytics. No simulation or progression modifiers.
+const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const DAYS := 90
 const DURATIONS := [0,15,30,45,60,90]
 const COUNTERS := ["sessions","minutes","k","d","hs","combat_minutes"]
@@ -27,6 +28,7 @@ static func _add_session(days: Dictionary,session: Dictionary) -> void:
 	var total: Dictionary=days.get(key,empty_day())
 	var measured := session.duplicate(false)
 	measured["sessions"]=1
+	SessionClock.account(total,session)
 	_add_day(total,measured)
 	days[key]=total
 
@@ -66,10 +68,15 @@ static func period(s: Dictionary,day: int,length: int) -> Dictionary:
 	var total := empty_day()
 	var points := []
 	var since := clampi(int(s.get("progress_since",day)),1,day)
+	var archive := SessionClock.retained(s.get("history",[]),true)
 	for d in range(start,day+1):
 		var entry: Dictionary=rows.get(str(d),empty_day())
 		var recorded := int(entry.get("sessions",0))>0
-		if recorded: _add_day(total,entry)
+		if recorded:
+			entry = SessionClock.with_retained(entry,archive.get(str(d),{}))
+			_add_day(total,entry)
+			for field in ["clock_visits","clock_tail_ticks"]:
+				total[field] = int(total.get(field,0))+int(entry.get(field,0))
 		var point := entry.duplicate(false)
 		point["day"]=d
 		point["known"]=d>=since or recorded

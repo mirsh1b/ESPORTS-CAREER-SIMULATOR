@@ -6,6 +6,8 @@ const TrainingPlan = preload("res://scripts/npc_training_plan.gd")
 const Habits = preload("res://scripts/dm_habits.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const Progress = preload("res://scripts/dm_progress.gd")
+const SessionReport = preload("res://scripts/dm_session_report.gd")
+const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const Membership = preload("res://scripts/dm_membership.gd")
 const RecordPodium = preload("res://scripts/dm_record_legends.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
@@ -1238,6 +1240,9 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	_store_best(s["record_days"][day_key],scope,r)
 	# Only the settled full window credits a participant, never a camera or clock tick.
 	RecordPodium.credited(s,r,previous.is_empty(),is_same(s["record_scopes"][scope],r))
+	# Keep one compact receipt, never a copy of the book or podium.
+	if arena and key=="you" and platform.get("session") is Dictionary and int(platform["session"].get("server",-1))==index:
+		SessionReport.window_result(platform["session"],r,Rules.level(int(r["elo"])),previous.is_empty(),is_same(s["record_scopes"][scope],r),is_same(s["records"].get(key),r))
 	# Keep legacy absolute PBs bounded as before.
 	if s["records"].size()>1600:
 		var weakest := ""
@@ -1893,6 +1898,8 @@ static func finish(c: Dictionary) -> Dictionary:
 			_credit_program(c,active)
 		if int(active.get("minutes",0))>=15:
 			Rules.record_dm_encounters(c,active.get("encounters",{}))
+		if active.has("dm_report"):
+			SessionReport.seal(active,c,Form.RoundV4.warmup_bonus(c.get("condition",{}),Form.dm_clock(c)),Attributes.DAILY_PRACTICE_LIMIT)
 		s["last_session"] = active.duplicate(true)
 		s["history"].push_front(active.duplicate(true))
 		while s["history"].size()>20:
@@ -1933,6 +1940,7 @@ static func _update_personal(s: Dictionary,session: Dictionary) -> void:
 			_update_personal(s,old)
 	var total: Dictionary = s["personal"]
 	total["sessions"] = int(total.get("sessions",0))+1
+	SessionClock.account(total,session)
 	if session.has("elapsed_ticks"):
 		total["live_elapsed_ticks"] = int(total.get("live_elapsed_ticks",0))+int(session.elapsed_ticks)
 	for key in ["minutes","k","d","hs","energy"]:
@@ -1951,8 +1959,10 @@ static func weapon_history(c: Dictionary) -> Dictionary:
 			if not session["weapon_stats"][weapon] is Dictionary:
 				continue
 			var stat: Dictionary = totals.get(weapon,{"k":0,"d":0,"hs":0,"minutes":0})
+			var row_stat: Dictionary = session["weapon_stats"][weapon]
 			for key in ["k","d","hs","minutes"]:
-				stat[key] = int(stat[key])+int(session["weapon_stats"][weapon].get(key,0))
+				stat[key] = int(stat[key])+int(row_stat.get(key,0))
+			SessionClock.account_split(stat,session,row_stat)
 			totals[weapon] = stat
 	return totals
 

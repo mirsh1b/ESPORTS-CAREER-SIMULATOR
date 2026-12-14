@@ -5,6 +5,7 @@ const Duels = preload("res://scripts/dm_duel_stats.gd")
 const Form = preload("res://scripts/player_form.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const Studio = preload("res://scripts/dm_studio.gd")
+const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const MUTED := Studio.MUTE
 
 static func picker(parent: Control,key: String,items: Array,selected: int) -> OptionButton:
@@ -99,7 +100,9 @@ static func daily_detail(parent: Control,chart: Chart) -> Callable:
 		var point: Dictionary=chart.points[choice.get_item_id(index)]
 		var gain := 0.0
 		for delta in point.get("gain",{}).values(): gain+=float(delta)
-		report.text="Сессии: %d    ·    %d мин    ·    K / D: %d / %d    ·    В голову: %d    ·    Навыки: +%.3f"%[point["sessions"],point.get("minutes",0),point.get("k",0),point.get("d",0),point.get("hs",0),gain]
+		report.text="Сессии: %d    ·    %s    ·    K / D: %d / %d    ·    В голову: %d    ·    Навыки: +%.3f"%[point["sessions"],SessionClock.total_time(point),point.get("k",0),point.get("d",0),point.get("hs",0),gain]
+		report.mouse_filter=Control.MOUSE_FILTER_STOP
+		report.tooltip_text=SessionClock.PARTIAL_HINT if SessionClock.partly_measured(point) else "Время всех завершённых тренировок за день начала сессии."
 	choice.item_selected.connect(update)
 	var panel := box.get_parent() as PanelContainer
 	return func(points: Array):
@@ -125,7 +128,7 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 	for days in [7,30,90]: items.append(["%d дней"%days,days])
 	var periods := picker(filters,"DMProgressPeriod",items,int(ui.get_meta("dm_progress_period",30)))
 	periods.tooltip_text="Период для тренировок и сравнения матчей FACEIT"
-	var metrics := picker(filters,"DMProgressMetric",[["Минуты DM",0],["K/min",1],["HS%",2],["Прирост навыков",3]],int(ui.get_meta("dm_progress_metric",0)))
+	var metrics := picker(filters,"DMProgressMetric",[["Время DM",0],["K/min",1],["HS%",2],["Прирост навыков",3]],int(ui.get_meta("dm_progress_metric",0)))
 	metrics.tooltip_text="Показатель на графике тренировок"
 	for filter in [periods,metrics]:
 		filter.size_flags_horizontal=Control.SIZE_FILL
@@ -189,11 +192,13 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		var data := Progress.period(s,day,length)
 		var total: Dictionary=data["total"]
 		var kills := int(total["k"])
-		var mins := int(total["minutes"])
-		var texts := [str(total["sessions"]),"%d мин"%mins,Duels.kd([kills,total["d"]]),"%.1f%%"%(100.0*float(total["hs"])/kills) if kills>0 else "—","%.2f"%(float(kills)/mins) if mins>0 else "—"]
+		var ticks := -1 if SessionClock.partly_measured(total) else SessionClock.total_ticks(total)
+		var kd := Duels.kd([kills,total["d"]]) if int(total["d"])>0 else "—"
+		var texts := [str(total["sessions"]),SessionClock.total_time(total),kd,"%.1f%%"%(100.0*float(total["hs"])/kills) if kills>0 else "—",SessionClock.per_minute(kills,ticks)]
 		for i in range(values.size()):
 			values[i].text=texts[i]
 			values[i].tooltip_text=texts[i]
+			if i in [1,4] and SessionClock.partly_measured(total): values[i].tooltip_text+="\n"+SessionClock.PARTIAL_HINT
 			values[i].mouse_filter=Control.MOUSE_FILTER_STOP
 			var active: bool=i==[1,4,3,-1][kind]
 			var accent := Studio.ICE if kind in [1,3] else Studio.MINT
@@ -216,6 +221,7 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		hint.text="Сессии учитываются по дню начала." + (" Наведи на график, чтобы увидеть результат за день." if chart.visible else "")
 		coverage.text="%s – %s   ·   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
 		if bool(data["partial"]): coverage.text+="   ·   С дня %d история полная, более ранние данные могут быть неполными."%data["since"]
+		if SessionClock.partly_measured(total): coverage.text+="   ·   Часть времени записана без секунд. «≥» — минимум, темп по неполному времени скрыт."
 		var comparison := Progress.faceit_period(s,day,length)
 		set_cohort(warm,comparison["warm"])
 		set_cohort(cold,comparison["none"])

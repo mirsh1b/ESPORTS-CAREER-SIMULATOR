@@ -5,6 +5,7 @@ var metric := 0
 var unit := ""
 var studio_mode := false
 const Studio = preload("res://scripts/dm_studio.gd")
+const SessionClock = preload("res://scripts/dm_session_clock.gd")
 var hover_index := -1
 var empty_message := ""
 
@@ -32,11 +33,11 @@ func configure(data: Array,kind: int,suffix: String) -> void:
 
 func _value(p: Dictionary) -> float:
 	if not bool(p.get("known",false)): return -1.0
-	var minutes := int(p.get("minutes",0))
+	var minutes := float(SessionClock.total_ticks(p))/SessionClock.MINUTE
 	var kills := int(p.get("k",0))
 	match metric:
-		0: return float(minutes)
-		1: return float(kills)/minutes if minutes>0 else -1.0
+		0: return -1.0 if minutes<=0 and int(p.get("sessions",0))>0 else minutes
+		1: return float(kills)/minutes if minutes>0 and not SessionClock.partly_measured(p) else -1.0
 		2: return 100.0*float(p.get("hs",0))/kills if kills>0 else -1.0
 		3:
 			var gain := 0.0
@@ -45,7 +46,8 @@ func _value(p: Dictionary) -> float:
 	return -1.0
 
 func _format(v: float) -> String:
-	return ("%.0f" if metric in [0,2] else ("%.3f" if metric==3 else "%.2f"))%v+unit
+	if metric==0: return SessionClock.format_ticks(roundi(v*SessionClock.MINUTE))
+	return ("%.0f" if metric==2 else ("%.3f" if metric==3 else "%.2f"))%v+unit
 
 func _plot() -> Rect2:
 	return Rect2(68,23,maxf(1.0,size.x-81),maxf(1.0,size.y-55))
@@ -64,15 +66,21 @@ func _draw() -> void:
 		if value>peak:
 			peak=value
 			peak_idx=values.size()-1
-		measured=measured or value>0.0 or (value==0.0 and metric!=0 and int(p.get("minutes",0))>0)
+		measured=measured or value>0.0 or (value==0.0 and metric!=0 and (SessionClock.total_ticks(p)>0 or (metric==2 and int(p.get("k",0))>0)))
 	if not measured:
 		draw_string(font,Vector2(0,area.get_center().y+4),empty_message,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Studio.MUTE)
 		return
-	# Use an integral tick step for minutes even on a one-minute day.
+	# At short durations keep a visible seconds-scale axis; ordinary days
+	# still carry an integral minute step.
 	var ticks := 4 if area.size.y>=140 else 2
 	var scale_y := 100.0 if metric==2 else (0.01 if metric==3 else 1.0)
 	scale_y=maxf(peak,scale_y)
-	if metric==0: scale_y=ceilf(scale_y/ticks)*ticks
+	if metric==0:
+		if peak>0.0 and peak<1.0:
+			var quantum := 1.0/SessionClock.MINUTE if peak<0.1 else 1.0/60.0
+			scale_y=ceilf(peak/(quantum*ticks))*quantum*ticks
+		else:
+			scale_y=ceilf(scale_y/ticks)*ticks
 	for i in range(ticks+1):
 		var y := area.end.y-area.size.y*float(i)/ticks
 		draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Studio.EDGE)
@@ -131,7 +139,8 @@ func _get_tooltip(at_position: Vector2) -> String:
 	var v := _value(p)
 	var caption := str(p.get("label",p["day"]))
 	if v<0: return caption+"  ·  Нет данных"
-	var description: String=["Время, мин","K/min","HS","Прирост навыков"][metric]
+	var description: String=["Время (мин:сек)","K/min","HS","Прирост навыков"][metric]
 	var note := "%s  ·  %s: %s"%[caption,description,_format(v)]
 	if p.has("sessions"): note+="\nСессии: %d  ·  K / D: %d / %d"%[p["sessions"],p["k"],p["d"]]
+	if metric==0 and SessionClock.partly_measured(p): note+="\n"+SessionClock.PARTIAL_HINT
 	return note

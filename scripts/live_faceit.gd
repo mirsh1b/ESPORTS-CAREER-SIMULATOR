@@ -117,9 +117,11 @@ func _snapshot_result(id: String,result: Dictionary) -> Dictionary:
 		_round_history_views.erase(id)
 		return result.duplicate(true)
 	var rounds: Array=source
-	if not _round_history_views.has(id) and _round_history_views.size()>=VIEW_CACHE_ROOMS:
-		_round_history_views.erase(_round_history_views.keys()[0])
+	# Every active room is visited round after round. In a cycle larger
+	# than the cache, evicting on each miss discards every previous result
+	# just before it can be reused. Unadmitted rooms still get a full view.
 	var cached: Dictionary=_round_history_views.get(id,{})
+	var retain:=not cached.is_empty() or _round_history_views.size()<VIEW_CACHE_ROOMS
 	var previous: Array=cached.get("rounds",[])
 	# Never mutate a previous snapshot's top-level ledger.
 	var ledger: Array=[]
@@ -145,7 +147,7 @@ func _snapshot_result(id: String,result: Dictionary) -> Dictionary:
 	snapshot=snapshot.duplicate(true)
 	if reuse_lobby: snapshot["lobby"]=prior_lobby
 	snapshot["rounds"]=ledger
-	_round_history_views[id]={"rounds":ledger,"lobby":snapshot.get("lobby")}
+	if retain: _round_history_views[id]={"rounds":ledger,"lobby":snapshot.get("lobby")}
 	return snapshot
 
 func _forget_engine(id: String) -> void:
@@ -297,6 +299,9 @@ func reconcile_restored_rooms(career: Dictionary) -> void:
 			abandoned.append(game)
 			if not claimed_rooms.has(room_id): _forget_engine(room_id)
 	s["active"] = valid
+	# Leave no cache admission occupied by a room missing after repair.
+	for id in _round_history_views.keys():
+		if not claimed_rooms.has(id): _round_history_views.erase(id)
 	# Recovery evidence is not a recent-match UI list. Never discard it.
 	s["recovery_rooms"] = abandoned
 	var daily: Dictionary = s["daily_completed"]

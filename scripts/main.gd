@@ -5402,10 +5402,70 @@ func _mail_read_all() -> void:
 	_mail_save()
 	_mail_refresh()
 
+# An invitation can go stale during the same clock step as the click.
+# Resolve the exact letter on committed time before granting guest passes.
+func _mail_mix_action(action: String,id: int,key: String,expires: int) -> void:
+	if active_page!="INBOX" or mail_selected!=id or key.is_empty(): return
+	var account:=FaceitAccounts.active_id(career)
+	var running:=clock_running
+	var frame:=clock_input_frame
+	if not await _await_player_boundary(): return
+	if running and frame==clock_input_frame: clock_running=true
+	if active_page!="INBOX" or mail_selected!=id or FaceitAccounts.active_id(career)!=account: return
+	var m:=PlayerMail.find(career,id)
+	if m.get("kind")!="MIX" or m.get("tag")!=key or int(m.get("expires",0))!=expires: return
+	var active:=PlayerMail.opportunity(career,m)
+	mail_notice=""
+	if active.is_empty() or active.get("key")!=key or int(active.get("expires",0))!=expires:
+		mail_notice="Срок ответа истёк." if int(career["day"])>=expires else "Приглашение больше не действует."
+		_mail_refresh()
+		return
+	if action=="check":
+		_mail_refresh()
+		return
+	if action=="accept":
+		var gate:=MailUI.mix_gate(self)
+		if not gate.is_empty():
+			# The letter renders the live reason; never pin a stale failure above it.
+			_mail_refresh()
+			return
+		var saved: Dictionary=m.get("terms",{})
+		if saved.get("members")!=active.get("members") or saved.get("member_uids")!=active.get("member_uids"):
+			mail_notice="Состав изменился. Проверь актуальное приглашение."
+			_mail_refresh()
+			return
+		var members:=CareerNetwork.accept_mix(career,active)
+		if members.is_empty():
+			_mail_refresh()
+			return
+		CaptainLFG.stop(self)
+		party_ids=members
+		PartySessions.sync_idle(career,party_ids,party_idle)
+	elif action!="decline" or not CareerNetwork.decline_mix(career,active):
+		_mail_refresh()
+		return
+	m["status"]="ACCEPTED" if action=="accept" else "DECLINED"
+	PlayerMail.mark_read(career,m)
+	PlayerMail.sync(career)
+	if not SaveManager.stage_career(career):
+		mail_notice="Ошибка сохранения. Пати собрана только в памяти. Открой FACEIT → Играть." if action=="accept" else "Ошибка сохранения. Решение только в памяти."
+	elif action=="accept":
+		# Player-led, not an NPC-hosted ready check. Never initiate matchmaking.
+		faceit_login_required=not _faceit_can_resume()
+		section_preferences["FACEIT_HOME"]="QUEUE"
+		_set_faceit_tab("PLAY")
+		return
+	else:
+		mail_notice="Приглашение отклонено."
+	_mail_refresh()
+
 func _mail_action(action: String,id: int) -> void:
 	if match_busy or activity_busy or planner_running: return
 	var m := PlayerMail.find(career,id)
 	if m.is_empty(): return
+	if m.get("kind")=="MIX" and action in ["check","accept","decline"]:
+		await _mail_mix_action(action,id,str(m.get("tag","")),int(m.get("expires",0)))
+		return
 	var active := PlayerMail.opportunity(career,m)
 	if action=="accept" and not active.is_empty() and str(m.get("kind",""))=="OFFER" and not ProCareer.profile_link_ready(career):
 		_open_pro_link_setup()
@@ -5419,22 +5479,11 @@ func _mail_action(action: String,id: int) -> void:
 		_mail_save()
 	else:
 		var ok := false
-		var joined_mix := false
 		if not active.is_empty() and action in ["accept","decline"]:
 			match str(m["kind"]):
 				"INTRO":
 					if FaceitAccounts.active_id(career)=="main" and FaceitAccounts.signed_in(career):
 						ok=FaceitRules.respond_friend(career,str(m["tag"]),action=="accept")
-				"MIX":
-					if action=="accept" and party_ids.is_empty():
-						var members := CareerNetwork.accept_mix(career,active)
-						if not members.is_empty():
-							party_ids=members
-							PartySessions.sync_idle(career,party_ids,party_idle)
-							ok=true
-							joined_mix=true
-					elif action=="decline":
-						ok=CareerNetwork.decline_mix(career,active)
 				"TRIAL","OFFER":
 					if action=="accept":
 						ok=ProCareer.start_trial(career,str(m["tag"])) if m["kind"]=="TRIAL" else ProCareer.sign(career,str(m["tag"]))
@@ -5447,11 +5496,6 @@ func _mail_action(action: String,id: int) -> void:
 			PlayerMail.sync(career)
 			if not SaveManager.stage_career(career):
 				mail_notice="Ошибка сохранения — решение только в памяти."
-			elif joined_mix:
-				faceit_tab="PLAY"
-				section_preferences["FACEIT_HOME"]="QUEUE"
-				_show_page("FACEIT")
-				return
 		else:
 			mail_notice="Предложение недоступно или условия не выполнены."
 	_mail_refresh()

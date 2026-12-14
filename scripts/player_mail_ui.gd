@@ -17,7 +17,7 @@ static func subject(ui,m: Dictionary) -> String:
 		"WELCOME_MAIL": return "Добро пожаловать в карьерную почту"
 		"TRIAL_INVITE": return "Просмотр по рекомендации" if m.get("terms",{}).get("source","")=="NETWORK" else "Приглашение на просмотр"
 		"NETWORK_INTRO": return "Знакомство через друга"
-		"NETWORK_MIX": return "Приглашение в FACEIT-микс"
+		"NETWORK_MIX": return "FACEIT · приглашение в трио"
 		"CONTRACT_OFFER": return "Предложение контракта"
 		"EXPIRY_REMINDER": return "Напоминание о сроке ответа"
 		"FACEIT_ELO_REFUND": return "FACEIT: возврат ELO"
@@ -51,6 +51,7 @@ static func status_text(ui,m: Dictionary,active: Dictionary) -> String:
 		"DECLINED": return "Отклонено"
 		"EXPIRED": return "Срок истёк"
 		"CLOSED": return "Больше недоступно"
+	if m.get("kind")=="MIX": return "Срок истёк" if 0<int(m.get("expires",0)) and int(ui.career["day"])>=int(m["expires"]) else "Больше недоступно"
 	return ""
 
 static func is_connection(m: Dictionary) -> bool:
@@ -284,7 +285,7 @@ static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int) -> 
 		icon=ClubArt.logo(tag)
 		pad=roundi(pixels*0.1)
 	elif category=="network":
-		var person := tag if message.get("kind")=="INTRO" else str(message.get("terms",{}).get("sponsor",""))
+		var person := tag if message.get("kind")=="INTRO" else _mix_sender(ui,message.get("terms",{})) if message.get("kind")=="MIX" else str(message.get("terms",{}).get("sponsor",""))
 		if not person.is_empty():
 			icon=ClubArt.account_avatar(ui.career,person)
 			pad=0
@@ -320,7 +321,8 @@ static func _body(ui,selected: Dictionary) -> String:
 		"NETWORK_INTRO":
 			content="%s рассказал мне о тебе. Давай добавимся и будем на связи."%str(selected.get("terms",{}).get("recommended_name",""))
 		"NETWORK_MIX":
-			content="Го сыграем FACEIT-микс? Пати: %s. Присоединяйся, когда все свободны. Действуют обычные правила поиска."%" + ".join(PackedStringArray(selected.get("terms",{}).get("names",[])))
+			content="Сыграем втроём в рейтинговом 5×5? После вступления откроется FACEIT → Играть. Ты капитан: чтобы начать поиск, нажми «Найти матч». «Готов» нажимать не нужно."
+			if not str(selected.get("status","")).is_empty(): content="Приглашение в пати для рейтингового 5×5. Напарники: "+_mix_roster(selected.get("terms",{}))+"."
 		"CONTRACT_OFFER": content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
 		"EXPIRY_REMINDER": content="Крайний срок ответа: %s включительно."%_last_day(selected) if int(selected.get("expires",0))>1 else "В письме не указана дата. Проверь действующие предложения."
 		"TRIAL_CALENDAR":
@@ -399,7 +401,7 @@ static func _terms_preview(m: Dictionary) -> String:
 				if not terms.has("win_bonus"): return "$%d в день, срок %d дн."%[int(terms.daily),int(terms.duration)]
 				return "$%d в день, бонус за победу $%d, срок %d дн."%[int(terms.daily),int(terms.get("win_bonus",0)),int(terms.duration)]
 		"NETWORK_MIX":
-			return "Состав пати: "+", ".join(PackedStringArray(terms.get("names",[])))
+			return "Рейтинг 5×5   ·   "+_mix_roster(terms)
 		"DM_ELITE_DROP":
 			if not terms.has("value"): return ""
 			return "%s   ·   $%d   ·   Дроп зачислен"%[str(terms.get("name",m.get("detail",""))),int(terms.get("value",0))]
@@ -942,7 +944,7 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	_sender_face(ui,header,m,54)
 	var names:=_column(header,3)
 	var saved: Dictionary=m.get("terms",{})
-	var sender_id:=str(m.get("tag","")) if kind=="INTRO" else str(saved.get("sponsor","")) if kind=="MIX" else ""
+	var sender_id:=str(m.get("tag","")) if kind=="INTRO" else _mix_sender(ui,saved) if kind=="MIX" else ""
 	if not sender_id.is_empty():
 		var profile: Button=ui._nickname_button(sender_id,sender(ui,m),18,INK)
 		profile.add_theme_color_override("font_hover_color",BRICK)
@@ -964,6 +966,10 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	else:
 		var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
 		text.add_theme_constant_override("line_spacing",8)
+	var review: Dictionary={}
+	if kind=="MIX" and not active.is_empty():
+		review=_mix_review(ui,active)
+		_mix_sheet(ui,letter,saved,review)
 	if kind=="OFFER":
 		_contract(letter,active if not active.is_empty() else saved,compact)
 		if is_connection(m):
@@ -984,7 +990,9 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	if expiry>1:
 		var remaining:=expiry-int(ui.career["day"])
 		var deadline:="Последний день для ответа\n"+_last_day(m)
-		if not active.is_empty() and remaining<=2:
+		if kind=="MIX":
+			deadline="До %s, 00:00\nПо %s включительно · игровое время"%[Cal.date_text(expiry),_last_day(m)]
+		elif not active.is_empty() and remaining<=2:
 			deadline+="   ·   "+("сегодня" if remaining==1 else "завтра")
 		var limit:=_row(actions,10)
 		var urgent:=not active.is_empty() and remaining<=1
@@ -996,7 +1004,7 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 		if m.has("read_minute") and int(m.read_minute)>=0:
 			var stamp:=int(m.read_minute)
 			_text(actions,"Прочитано: %s, %s"%[Cal.date_text(1+floori(float(stamp)/1440.0)),Cal.clock_text(stamp%1440)],16,MUTED,false,true)
-	_actions(ui,actions,m,active)
+	_actions(ui,actions,m,active,review)
 	if columns and size.y>=740 and not adjacent.is_empty():
 		_adjacent_cards(ui,rail,adjacent)
 
@@ -1033,11 +1041,81 @@ static func _contract(parent: Control,terms: Dictionary,compact: bool) -> void:
 		_text(column,value,22 if compact else 27,AMBER if key!="duration" else INK,true)
 		_text(column,entry[1],15,MUTED,false,true)
 
-static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary) -> void:
+static func _mix_roster(terms: Dictionary) -> String:
+	var names: Variant=terms.get("names",[])
+	if not names is Array or names.size()!=2: return "Состав не сохранился"
+	if not names[0] is String or not names[1] is String or names[0].is_empty() or names[1].is_empty(): return "Состав не сохранился"
+	return "%s + %s"%[names[0],names[1]]
+
+static func _mix_sender(ui,terms: Dictionary) -> String:
+	var member:=Network.mix_member(ui.career,terms,0)
+	var id:=str(member.get("id",""))
+	return id if id==terms.get("sponsor","") else ""
+
+static func mix_gate(ui) -> String:
+	if ui.close_requested or ui.closing_career: return "Сейчас идёт сохранение карьеры."
+	if ui.match_busy or ui.room_open or ui.role_selecting or not ui.pending_lobby.is_empty() or ui.room_simulator!=null:
+		return "Сначала заверши текущий поиск или матч."
+	if ui.dm_waiting: return "Сначала выйди из очереди CYBERSHOKE."
+	if ui.planner_running or ui.activity_busy: return "Сначала заверши текущее занятие."
+	if not ui.party_ids.is_empty() or not ui.npc_party_host.is_empty():
+		return "Твоя пати уже заполнена (3/3). Чтобы принять приглашение, выйди из неё." if ui.party_ids.size()>=Rules.PARTY_LIMIT else "В трио осталось одно место. Сначала выйди из своей пати."
+	if not ui._faceit_can_resume() or not Network._mix_primary(ui.career):
+		return "Войди в основной аккаунт FACEIT и вернись к этому письму."
+	return ""
+
+static func _mix_review(ui,active: Dictionary) -> Dictionary:
+	var gate:=mix_gate(ui)
+	if not gate.is_empty(): return {"reason":gate}
+	var info: Dictionary={}
+	var code:=Network.mix_reason(ui.career,active,info)
+	if not code.is_empty() and info.get("reason")==code: info["reason"]=ui._t(code)
+	if code.is_empty():
+		var wait:=Cal.reason(ui.career,"FACEIT",false,-1,true,false)
+		if not wait.is_empty(): info["wait"]=ui._t(wait)
+	return info
+
+static func _mix_sheet(ui,parent: Control,saved: Dictionary,info: Dictionary) -> void:
+	var panel:=_column(_panel(parent,paint(RAISED,14,18,16)),10)
+	panel.name="MailTrio"
+	_text(panel,"FACEIT   /   Рейтинг 5×5   ·   Трио",17,INK,true,true)
+	var rows: Array=info.get("rows",[])
+	if rows.size()==2:
+		var minute:=int(ui.career.get("calendar",{}).get("minute",-1))
+		if minute>=0: _text(panel,"Проверено: %s, %s"%[Cal.date_text(int(ui.career["day"])),Cal.clock_text(minute)],15,MUTED,false,true)
+		_text(panel,"Ты   ·   капитан",16,MINT,true,true)
+		for p in rows:
+			_rule(panel)
+			var line:=_row(panel)
+			_fit(_text(line,str(p.name),16,INK,true))
+			if int(p.elo)>=0: _text(line,"%d ELO"%int(p.elo),15,MUTED)
+			var note:=str(p.note)
+			_text(panel,"Доступен" if note.is_empty() else note,15,MINT if note.is_empty() else AMBER,false,true)
+	else:
+		_text(panel,"Ты   ·   капитан\n"+_mix_roster(saved),16,INK,true,true)
+	_rule(panel)
+	_text(panel,"Место не забронировано. Оба напарника должны быть свободны одновременно. Если они заняты, продолжи игровое время и проверь ещё раз.",15,MUTED,false,true)
+	if info.has("wait"):
+		_text(panel,"Пати собрать можно. Поиск пока недоступен: "+str(info.wait),15,AMBER,false,true)
+
+static func _mix_tools(ui,actions: Control,selected: Dictionary,reason: String) -> void:
+	var locked: bool=_busy(ui) or ui.dm_waiting or ui.role_selecting or ui.room_open or ui.close_requested or ui.closing_career
+	if not locked:
+		if not ui.party_ids.is_empty() or not ui.npc_party_host.is_empty():
+			_button(actions,"Открыть мою пати","MailTrioParty",Callable(ui,"_open_faceit_social").bind("LFG"),"open")
+		elif not ui._faceit_can_resume() or not Network._mix_primary(ui.career):
+			_button(actions,"Аккаунты FACEIT","MailTrioLogin",Callable(ui,"_set_faceit_tab").bind("ACCOUNTS"),"open")
+	if reason.is_empty():
+		_text(actions,"Состав доступен. Поиск не запустится автоматически.",15,MINT,false,true)
+	var check:=_button(actions,"Проверить сейчас","MailTrioRefresh",Callable(ui,"_mail_action").bind("check",int(selected.id)),"clock")
+	check.disabled=locked
+	UISizes.set_button_hint(check,"Сначала заверши текущее занятие.","Обновить статус напарников без перемотки времени.")
+
+static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary,review: Dictionary={}) -> void:
 	var busy:=_busy(ui)
 	var busy_reason: String=ui._t("Finish the current activity first.")
 	if not active.is_empty():
-		var titles := {"TRIAL":"Принять приглашение","OFFER":"Подписать контракт","INTRO":"Принять заявку","MIX":"Вступить в микс"}
+		var titles := {"TRIAL":"Принять приглашение","OFFER":"Подписать контракт","INTRO":"Принять заявку","MIX":"Вступить в пати"}
 		var accept:=_button(actions,str(titles[selected["kind"]]),"MailAccept",Callable(ui,"_mail_action").bind("accept",int(selected["id"])),"check",true)
 		accept.custom_minimum_size.y=50
 		var p: Dictionary=ui.career.get("pro_career",{})
@@ -1050,16 +1128,14 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 			"INTRO":
 				reason="Войди в основной аккаунт FACEIT" if Accounts.active_id(ui.career)!="main" or not Accounts.signed_in(ui.career) else ui._t(Rules.friend_accept_reason(ui.career,str(selected["tag"])))
 			"MIX":
-				if not ui.party_ids.is_empty():
-					reason="Сначала выйди из текущей пати"
-				else:
-					var blocked := Network.mix_reason(ui.career,active)
-					if not blocked.is_empty():
-						reason="Игроки заняты или правила поиска не позволяют вступить. Попробуй позже."
+				if review.is_empty(): review=_mix_review(ui,active)
+				reason=str(review.get("reason",""))
+				if busy and not reason.is_empty(): busy_reason=reason
 		accept.disabled=busy or not reason.is_empty()
 		UISizes.set_button_hint(accept,busy_reason if busy else reason)
 		if busy or not reason.is_empty():
 			_text(actions,busy_reason if busy else reason,15,AMBER,false,true)
+		if selected.kind=="MIX": _mix_tools(ui,actions,selected,reason)
 		var decline:=_button(actions,"Отклонить","MailDecline",Callable(ui,"_mail_action").bind("decline",int(selected.id)),"close",false,ROSE)
 		decline.disabled=busy or (selected.kind=="INTRO" and (Accounts.active_id(ui.career)!="main" or not Accounts.signed_in(ui.career)))
 		UISizes.set_button_hint(decline,busy_reason if busy else "Войди в основной аккаунт FACEIT")

@@ -98,69 +98,199 @@ static func introduce(c: Dictionary,s: Dictionary,sponsor: String,target: String
 	Mail.send(c,key,"INTRO",str(guest["name"]),"NETWORK_INTRO","",target,day+7,-1,request)
 	return true
 
+# Requests made through the career network are for an ordinary player-led
+# ranked trio, not a reservation in the public NPC-captain directory.
+static func _mix_primary(c: Dictionary) -> bool:
+	if Accounts.active_id(c)!="main" or not Accounts.signed_in(c): return false
+	var slot: Dictionary=Accounts.state(c)["own"].get("main",{})
+	return not slot.is_empty() and slot.get("owner","you")=="you" and not bool(slot.get("locked",false)) and not bool(slot.get("darknet_contract",false)) and str(slot.get("account_uid","faceit_you_main"))=="faceit_you_main"
+
+static func _mix_uid(p: Dictionary) -> String:
+	var uid: Variant=p.get("faceit_account_uid","faceit_primary_"+str(p.get("id","")))
+	return uid if uid is String and uid==uid.strip_edges() else ""
+
+# Old mail has stable NPC IDs but no UID snapshot. Never resolve a slot by
+# nickname or open the profile of a replacement owner of a new invitation.
+static func mix_member(c: Dictionary,offer: Dictionary,index: int) -> Dictionary:
+	var ids: Variant=offer.get("members",[])
+	if not ids is Array or index<0 or index>=ids.size(): return {}
+	if not ids[index] is String: return {}
+	var id:=str(ids[index])
+	if not Queue.LFG.active_primary(c,id) or c.get("npc_generations",{}).get("retired",{}).has(id): return {}
+	var p:=Accounts.owner(c,id)
+	var uid:=_mix_uid(p)
+	if uid.is_empty(): return {}
+	if offer.has("member_uids"):
+		var uids: Variant=offer["member_uids"]
+		if not uids is Array or uids.size()!=ids.size() or uids[index]!=uid: return {}
+	elif uid!="faceit_primary_"+id:
+		# An old letter cannot prove which account occupied a transferred slot.
+		return {}
+	return Accounts.primary_profile(p)
+
+static func _has_mix_elo(p: Dictionary) -> bool:
+	var value: Variant=p.get("elo")
+	return (value is int or value is float) and is_finite(float(value)) and float(value)>=0.0
+
 static func create_mix(c: Dictionary,s: Dictionary,sponsor: String,target: String) -> bool:
-	var n := state(c)
-	var day := int(c.get("day",1))
-	var previous: Dictionary = n["mix"]
-	if Accounts.active_id(c)!="main" or (previous.get("status","")=="PENDING" and int(previous.get("expires",0))>day) or not target in contacts(c,s,sponsor):
+	var n:=state(c)
+	var day:=int(c.get("day",1))
+	var previous: Dictionary=n["mix"]
+	if not _mix_primary(c) or (previous.get("status","")=="PENDING" and int(previous.get("expires",0))>day) or not target in contacts(c,s,sponsor):
 		return false
-	var host := Accounts.owner(c,sponsor)
-	var guest := Accounts.owner(c,target)
-	# A referral cannot turn an entire elite stack into a low-Elo boosting lobby.
-	if absi(int(guest.get("elo",650))-int(c.get("elo",650)))>Rules.party_gap(c):
-		return false
-	if absi(int(host.get("elo",650))-int(c.get("elo",650)))>Rules.party_gap(c) and not Rules.mixed_friend_day(c,s,sponsor):
-		return false
-	if absf(float(host.get("elo",650))-float(guest.get("elo",650)))>1200.0:
-		return false
-	var key := "mix:%s:%s:%d"%[sponsor,target,day]
-	var invite := {"key":key,"status":"PENDING","sponsor":sponsor,"members":[sponsor,target],"names":[str(host["name"]),str(guest["name"])],"expires":day+3}
-	n["mix"] = invite
+	var members:=[sponsor,target]
+	var pair:={"members":members,"member_uids":[_mix_uid(Accounts.owner(c,sponsor)),_mix_uid(Accounts.owner(c,target))]}
+	var host:=mix_member(c,pair,0)
+	var guest:=mix_member(c,pair,1)
+	if not _has_mix_elo(host) or not _has_mix_elo(guest) or members.size()>Rules.PARTY_LIMIT: return false
+	# Keep the network's own safeguards as well as the real trio spread.
+	var own:=int(c.get("elo",650))
+	var a:=int(host.get("elo",650))
+	var b:=int(guest.get("elo",650))
+	if absi(b-own)>Rules.party_gap(c) or absi(a-b)>1200: return false
+	if absi(a-own)>Rules.party_gap(c) and not Rules.mixed_friend_day(c,s,sponsor): return false
+	if not Parties.rating_compatible(mini(own,mini(a,b)),maxi(own,maxi(a,b))):
+		for id in members:
+			if not Rules._current_team_mate(c,id) and not Rules.mixed_friend_day(c,s,id): return false
+	# Availability is intentionally NOT required at midnight.
+	var key:="mix:%s:%s:%d"%[sponsor,target,day]
+	var invite:={"key":key,"status":"PENDING","sponsor":sponsor,"members":members,
+		"names":[str(host["name"]),str(guest["name"])],"member_uids":pair["member_uids"],
+		"sent":day,"sent_minute":Dialogue.minute(c),"expires":day+3}
+	n["mix"]=invite
 	Mail.send(c,key,"MIX",str(host["name"]),"NETWORK_MIX","",key,day+3,-1,invite)
 	return true
 
-static func mix_reason(c: Dictionary,invite: Dictionary) -> String:
-	if Accounts.active_id(c)!="main" or not Accounts.signed_in(c):
-		return "MAIN ACCOUNT REQUIRED"
-	var current: Dictionary = state(c)["mix"]
-	if current.get("key","")!=invite.get("key","?") or current.get("status","")!="PENDING" or int(c.get("day",1))>=int(current.get("expires",0)):
-		return "INVITATION EXPIRED"
-	var members: Array = current.get("members",[]) if current.get("members",[]) is Array else []
-	if members.size()!=2 or members[0]==members[1] or str(members[0])!=str(current.get("sponsor","")):
-		return "INVITATION UNAVAILABLE"
-	var s := Rules.social(c)
-	if not str(members[1]) in contacts(c,s,str(members[0])) or Moderation.banned(c,"you"):
-		return "INVITATION UNAVAILABLE"
-	var live := Rules.live_owners(c)
-	var locked:=Queue.LFG.locked(c)
+static func _mix_fail(info: Dictionary,code: String,note: String) -> String:
+	info["reason"]=note
+	return code
+
+static func _mix_until(at: int,now: int,expiry: int) -> String:
+	if at<=now: return ""
+	if at>=(expiry-1)*1440: return " до конца срока приглашения"
+	var days:=floori(float(at)/1440.0)-floori(float(now)/1440.0)
+	var suffix:="" if days==0 else (" завтра" if days==1 else " через %d дн."%days)
+	return " до %02d:%02d%s"%[floori(float(posmod(at,1440))/60.0),posmod(at,60),suffix]
+
+static func _mix_availability(c: Dictionary,s: Dictionary,p: Dictionary,ctx: Dictionary) -> String:
+	var id:=str(p["id"])
+	var day:=int(ctx["day"])
+	var now:=int(ctx["now"])
+	var expiry:=int(ctx["expiry"])
+	if id in s.get("blocked",[]) or id in s.get("muted",[]): return "Общение отключено"
+	var payload: Variant=p.get("faceit_account_payload",{})
+	var peer: Variant=payload.get("faceit_social",p.get("faceit_social",{})) if payload is Dictionary else {}
+	if peer is Dictionary and peer.get("blocked") is Array and "you" in peer["blocked"]: return "Общение недоступно"
+	if Moderation.banned(c,id): return "Блокировка FACEIT"
+	if ctx["locked"].has(id): return "Уже в другой пати"
+	var invite_after:=int(s.get("party_cooldown",{}).get(id,0))
+	if invite_after>now: return "Пауза приглашений"+_mix_until(invite_after,now,expiry)
+	var cooldown:=Queue.cooldown_remaining(c,id,now)
+	if cooldown>0: return "Пауза поиска"+_mix_until(now+cooldown,now,expiry)
+	var retry:=int(Rules.npc_party_review(c,id,s).get("until",0))
+	if retry>now: return "Временно не играет с тобой"+_mix_until(retry,now,expiry)
+	var raw:=Rules.availability_reason(c,id,ctx["live"])
+	if not raw.is_empty() or ctx["live"].has(id):
+		# Never attribute a hidden account's match or a private schedule to
+		# a named public profile. Only report an end time the viewer can see.
+		if raw not in ["OFFLINE","IN MATCH","BANNED"] and not Accounts.LinkConsent.npc_connected(p) and p.get("link_faceit_private_uid")!=_mix_uid(p): return "Не в сети"
+		var status:=Rules.public_presence(c,id,raw,ctx["public"])
+		match status:
+			"OFFLINE": return "Не в сети"
+			"ON BREAK":
+				var ledger: Variant=p.get("npc_activity",{})
+				var until:=int(ledger.get("until",0)) if ledger is Dictionary else 0
+				return "Перерыв"+_mix_until(until,now,expiry)
+			"IN MATCH": return "Уже в матче"
+			"INJURED","DEATHMATCH","AIM DUEL","IN TOURNAMENT","TEAM MATCH DAY","PREPARING FOR TOURNAMENT","AT SCHOOL","AT WORK","SLEEPING","STREAMING","RECOVERING","TRAINING","TEAM PRACTICE":
+				return Rules.party_departure_label(c,id,status,true)
+			_: return "Сейчас занят"
+	if id in ctx["reserved"]: return "Сейчас занят"
+	var work: Dictionary=c.get("darknet_service",{})
+	if work.get("active",{}).get("helper","")==id or work.get("npc_active",{}).has(id) or work.get("npc_helpers",{}).has(id): return "Сейчас занят"
+	var diary: Variant=p.get("_npc_account_intents",{})
+	var intent: Variant=diary.get(str(day),{}) if diary is Dictionary else {}
+	if Queue.queued(c,id) and intent is Dictionary and str(intent.get("account",id))!=id: return "Сейчас занят"
+	if not Rules.available(c,id,day,posmod(now,1440)): return "Не свободен на время матча"
+	return ""
+
+# One authoritative check produces the action gate and both public status
+# rows. Do not retain it across a clock step; acceptance always checks again.
+static func mix_reason(c: Dictionary,invite: Dictionary,info: Dictionary={}) -> String:
+	info.clear()
+	if not _mix_primary(c):
+		return _mix_fail(info,"MAIN ACCOUNT REQUIRED","Войди в основной аккаунт FACEIT и вернись к письму.")
+	var current: Dictionary=state(c)["mix"]
+	var day:=int(c.get("day",1))
+	var expires:=int(current.get("expires",0))
+	if str(current.get("key","")).is_empty() or current.get("key")!=invite.get("key") or current.get("status")!="PENDING" or day>=expires or int(invite.get("expires",0))!=expires:
+		return _mix_fail(info,"INVITATION EXPIRED","Приглашение уже закрыто или срок ответа истёк.")
+	var members: Array=current.get("members",[]) if current.get("members") is Array else []
+	if members.size()>Rules.PARTY_LIMIT:
+		return _mix_fail(info,"PARTY FULL","Лимит пати FACEIT: %d игрока вместе с тобой."%Rules.MAX_PARTY_SIZE)
+	if members.size()!=2 or members[0]==members[1] or members[0]!=current.get("sponsor") or members!=invite.get("members") or current.get("member_uids")!=invite.get("member_uids"):
+		return _mix_fail(info,"INVITATION UNAVAILABLE","Состав приглашения не подтверждён.")
+	var now:=Dialogue.minute(c)
+	var s:=Rules.social(c)
+	var ctx:={"day":day,"now":now,"expiry":expires,"live":Rules.live_owners(c),"locked":Queue.LFG.locked(c),"reserved":Queue.reserved(c),"public":{}}
+	var rows: Array=[]
+	info["rows"]=rows
+	var reasons:=PackedStringArray()
+	var low:=int(c.get("elo",650))
+	var high:=low
+	for i in range(2):
+		var p:=mix_member(c,current,i)
+		if p.is_empty():
+			return _mix_fail(info,"INVITATION UNAVAILABLE","Аккаунт участника №%d из письма больше недоступен."%(i+1))
+		var nick:=str(p["name"])
+		if not _has_mix_elo(p): return _mix_fail(info,"INVITATION UNAVAILABLE",nick+": рейтинг FACEIT недоступен.")
+		var note:=_mix_availability(c,s,p,ctx)
+		var elo:=int(p["elo"])
+		low=mini(low,elo)
+		high=maxi(high,elo)
+		rows.append({"name":nick,"elo":elo,"note":note})
+		if not note.is_empty(): reasons.append(nick+": "+note.to_lower())
+	var ban:=Moderation.ban_until(c,"you")
+	if ban>0: return _mix_fail(info,"BANNED","Твой аккаунт заблокирован в FACEIT"+_mix_until((ban-1)*1440,now,expires)+".")
+	if Accounts.session_busy(c): return _mix_fail(info,"PLAYER BUSY","Сначала заверши текущий поиск или матч FACEIT.")
+	var left:=Queue.cooldown_remaining(c,"you",now)
+	if left>0: return _mix_fail(info,"PARTY INVITE COOLDOWN","У тебя пауза поиска"+_mix_until(now+left,now,expires)+".")
+	if not reasons.is_empty(): return _mix_fail(info,"PLAYER UNAVAILABLE"," · ".join(reasons)+".")
+	if not sponsor_ready(c,s,str(members[0])):
+		return _mix_fail(info,"INVITATION UNAVAILABLE","Ваша связь с отправителем больше не отвечает условиям приглашения.")
+	if not str(members[1]) in contacts(c,s,str(members[0])):
+		return _mix_fail(info,"INVITATION UNAVAILABLE","Напарники больше не могут собрать этот состав вместе.")
+	# Validate against the same temporary guest permission as acceptance.
+	# Restore the original dictionary before returning, even on rejection.
+	var original: Dictionary=s["requeue_until"]
+	s["requeue_until"]=original.duplicate()
 	for raw in members:
-		var id := str(raw)
-		if locked.has(Accounts.owner_id(id)) or not Rules.availability_reason(c,id).is_empty() or live.has(id) or not Rules.available(c,id,int(c["day"]),int(c.get("calendar",{}).get("minute",Rules.queue_hour(c)*60))):
-			return "PLAYER UNAVAILABLE"
-	# Validate using temporary guest permissions; preview never grants access.
-	var old: Dictionary = s["requeue_until"].duplicate(true)
-	for raw in members:
-		var id := str(raw)
-		if not id in s["friends"]:
-			s["requeue_until"][id] = Dialogue.minute(c)+180
-	var reason := Rules.queue_party_reason(c,members)
-	s["requeue_until"] = old
-	return reason
+		var id:=str(raw)
+		if id not in s["friends"]: s["requeue_until"][id]=maxi(now+180,int(original.get(id,0)))
+	var reason:=Rules.queue_party_reason(c,members)
+	s["requeue_until"]=original
+	match reason:
+		"": return ""
+		"PARTY ELO GAP TOO LARGE":
+			if Parties.rating_compatible(low,high): return _mix_fail(info,reason,"Текущая разница ELO с напарником не позволяет играть вместе.")
+			return _mix_fail(info,reason,"Разница в трио: %d ELO. При минимуме %d допустимо до %d."%[high-low,low,Parties.rating_gap(low)])
+		"RELATIONSHIP STRAINED","NOT AN ACCEPTED FRIEND":
+			return _mix_fail(info,reason,"Сейчас отношения в группе не позволяют собрать эту пати.")
+		_: return _mix_fail(info,reason,reason)
 
 static func accept_mix(c: Dictionary,invite: Dictionary) -> Array:
-	if not mix_reason(c,invite).is_empty():
-		return []
-	var n := state(c)
-	var current: Dictionary = n["mix"]
-	var s := Rules.social(c)
-	var members: Array = current["members"].duplicate()
+	if not mix_reason(c,invite).is_empty(): return []
+	var n:=state(c)
+	var current: Dictionary=n["mix"]
+	var s:=Rules.social(c)
+	var members: Array=current["members"].duplicate()
+	var now:=Dialogue.minute(c)
 	for raw in members:
-		var id := str(raw)
-		if not id in s["friends"]:
-			s["requeue_until"][id] = Dialogue.minute(c)+180
-		Queue.leave(c,id,Dialogue.minute(c))
-	current["status"] = "ACCEPTED"
-	n["mix_joined"] = int(n["mix_joined"])+1
+		var id:=str(raw)
+		if id not in s["friends"]: s["requeue_until"][id]=maxi(now+180,int(s["requeue_until"].get(id,0)))
+		Queue.leave(c,id,now)
+	current["status"]="ACCEPTED"
+	n["mix_joined"]=int(n["mix_joined"])+1
 	return members
 
 static func decline_mix(c: Dictionary,invite: Dictionary) -> bool:

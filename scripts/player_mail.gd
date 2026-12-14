@@ -148,8 +148,9 @@ static func sync(c: Dictionary) -> void:
 	var mix_key := str(mix.get("key",""))
 	var mix_expires := int(mix.get("expires",0))
 	if mix.get("status","")=="PENDING" and not mix_key.is_empty() and mix_expires>day:
-		var host := Accounts.owner(c,str(mix.get("sponsor","")))
-		_restore_network(c,mix_key,"MIX",str(host.get("name",mix.get("sponsor","FACEIT"))),"NETWORK_MIX",mix_key,mix_expires,mix)
+		var saved_names: Variant=mix.get("names",[])
+		var inviter:=str(saved_names[0]) if saved_names is Array and not saved_names.is_empty() else "FACEIT"
+		_restore_network(c,mix_key,"MIX",inviter,"NETWORK_MIX",mix_key,mix_expires,mix)
 	# Reconcile status with authoritative career state, including choices made in Transfers.
 	for m in s["messages"]:
 		if not m is Dictionary or str(m.get("kind","")) not in ["TRIAL","OFFER","INTRO","MIX"] or not str(m.get("status","")).is_empty(): continue
@@ -214,6 +215,7 @@ static func opportunity(c: Dictionary,m: Dictionary) -> Dictionary:
 	if str(m.get("kind","")) in ["INTRO","MIX"]:
 		var entry := _network_entry(c,m)
 		var pending := "INCOMING" if m["kind"]=="INTRO" else "PENDING"
+		if m["kind"]=="MIX" and int(entry.get("expires",0))!=int(m.get("expires",0)): return {}
 		if entry.get("status","")==pending and int(m.get("expires",0))>int(c.get("day",1)):
 			return entry
 		return {}

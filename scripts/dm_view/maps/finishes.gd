@@ -24,6 +24,7 @@ static func surface(index: int, slug := Maps.DUST) -> ShaderMaterial:
 		match slug:
 			Maps.MIRAGE:
 				finish.set_shader_parameter("mineral_tint",Vector3(0.905,0.909,0.853))
+				finish.set_shader_parameter("paver_scale",Vector2(1.05,1.47))
 			Maps.INFERNO:
 				finish.set_shader_parameter("mineral_tint",Vector3(0.933,0.861,0.779))
 				finish.set_shader_parameter("paver_scale",Vector2(1.95,3.24))

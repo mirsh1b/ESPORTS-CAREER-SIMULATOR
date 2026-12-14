@@ -58,6 +58,32 @@ const PACKS := [
 	Vector2(21.25,13.4), Vector2(27.5,19.7)
 ]
 const TALL := [0,2,3,6,8,10,13,14,16,18,19]
+
+# Dedicated replacements for selected existing cargo. Width, height and
+# depth are shared by the rendered prop, walk/LOS geometry and camera.
+const FURNISHINGS := {
+	4: [&"textile_table",Vector3(2.46,0.97,1.20)],
+	8: [&"market_divider",Vector3(1.32,2.39,2.67)],
+	11: [&"glazed_basin",Vector3(2.45,0.98,1.29)],
+	20: [&"palace_seat",Vector3(2.66,0.99,1.16)]
+}
+
+# Room, stable lane IDs at the two entrances, and inset walking arcs.
+# These add alternatives without opening a new district or moving a wall.
+const INTERIOR_ROUTES := [
+	# За рамой окна между мидом и рынком
+	[6,6,13,Vector2(-9.78,16.48), Vector2(-9.44,14.55)],
+	# Боковой вход на B с рынка и шорта
+	[0,7,8,Vector2(-21.54,-7.04), Vector2(-19.56,-8.67)],
+	# Восточная кромка B
+	[0,0,7,Vector2(-21.95,-11.27), Vector2(-21.95,-8.70)],
+	# Проход за прилавком рынка
+	[3,7,6,Vector2(-24.75,2.38), Vector2(-24.82,4.24)],
+	# Северная сторона мида
+	[4,8,10,Vector2(-3.29,-4.90), Vector2(0.65,-4.90)],
+	# Под северными стенами A
+	[7,4,5,Vector2(10.44,15.80), Vector2(4.25,15.77)]
+]
 const CEILINGS := [
 	ZONES[1], ZONES[3], ZONES[8], Rect2(-8.15,-19,4.3,8.15),
 	Rect2(-14,11,10,5.1)

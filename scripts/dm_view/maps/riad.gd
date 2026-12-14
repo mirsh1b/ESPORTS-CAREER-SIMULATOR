@@ -16,11 +16,21 @@ func _init() -> void:
 	arch_stone = Color("#e3c292")
 
 func _facade(span: float, room: int, index: int) -> void:
-	var local := room if room >= 0 else posmod(index*7+3,9)
+	var local := room
+	if room < 0:
+		# Two faces in one alley should inherit the same block colour.
+		# Index still staggers paint wear and ornaments, not whole facades.
+		var at := Layout.ground(_face.origin)
+		var best := INF
+		for i in District.HUBS.size():
+			var distance := at.distance_squared_to(District.HUBS[i])
+			if distance < best:
+				best = distance
+				local = i
 	var interior := room in [1,3,8]
 	var great_door := room == 7 and span > 10.0 and _face.basis.z.z < -0.99
 	var tone: Color = PLASTERS[local]
-	if room < 0: tone = tone.lerp(PALE,0.54)
+	if room < 0: tone = tone.lerp(PALE,0.38)
 	if room == 4 and _face.basis.z.z < -0.99: tone = BLUE_WASH
 	var trim: Color = LATTICE[local]
 	var h := 5.22 if interior else 5.04+0.57*posmod(index+local,4)

@@ -98,6 +98,32 @@ const PACKS := [
 ]
 const TALL := [0,2,3,5,6,9,10,12,15,16,18,21]
 
+# Dedicated replacements for selected existing cargo. Width, height and
+# depth are shared by the rendered prop, walk/LOS geometry and camera.
+const FURNISHINGS := {
+	2: [&"limestone_screen",Vector3(2.57,2.38,1.46)],
+	4: [&"water_table",Vector3(2.58,0.98,1.38)],
+	17: [&"work_table",Vector3(2.43,0.99,1.17)],
+	18: [&"workshop_stock",Vector3(1.24,2.38,2.69)]
+}
+
+# Room, stable lane IDs at the two entrances, and inset walking arcs.
+# These add alternatives without opening a new district or moving a wall.
+const INTERIOR_ROUTES := [
+	# За световым пятном под кровлей нижнего тоннеля
+	[3,1,5,Vector2(-26.48,3.38), Vector2(-26.51,6.37)],
+	# В обход ящиков от тоннелей к площади T
+	[4,1,4,Vector2(-3.03,4.64), Vector2(-2.20,6.85)],
+	# Верхний обход CT к A
+	[1,12,8,Vector2(-1.60,-22.65), Vector2(1.05,-21.95)],
+	# За стороной террасы, не через центр A
+	[2,7,11,Vector2(26.25,-21.68), Vector2(28.25,-21.68)],
+	# Вдоль западной стены мида
+	[4,0,4,Vector2(-2.70,1.36), Vector2(-2.70,5.98)],
+	# Между стеной и столом площади T
+	[6,5,9,Vector2(-5.72,23.30), Vector2(-0.65,23.16)]
+]
+
 # Always open complete circuits, not a dead end: T / tunnels / mid, then
 # the western B loop, the CT / short / A loop, and finally the full long.
 const ORDER := [4,3,6,0,1,5,2,8,7]

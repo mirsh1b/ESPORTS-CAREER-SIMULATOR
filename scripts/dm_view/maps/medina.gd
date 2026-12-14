@@ -53,7 +53,7 @@ func _tile(mesh: Geo, p: Vector3, width: float, height: float, tone: Color) -> v
 func _shell(p: Vector3, size: Vector3) -> void:
 	_cell.lens_bounds.append((_axes*AABB(p-size*0.5,size)).grow(0.225))
 
-# Paint the repeated four route initials into the existing opaque
+# Paint the short, familiar route calls into the existing opaque
 # batch. Reserve font-backed signs for the full Russian place names.
 const STENCILS := {
 	"A": [[Vector2(-0.334,-0.421),Vector2(0,0.414),Vector2(0.334,-0.421)],
@@ -67,17 +67,32 @@ const STENCILS := {
 		Vector2(-0.225,0.291),Vector2(-0.295,0.094),Vector2(-0.295,-0.094),
 		Vector2(-0.225,-0.291),Vector2(-0.067,-0.412),Vector2(0.144,-0.398),Vector2(0.271,-0.276)]],
 	"T": [[Vector2(-0.332,0.415),Vector2(0.332,0.415)],
-		[Vector2(0,0.415),Vector2(0,-0.421)]]
+		[Vector2(0,0.415),Vector2(0,-0.421)]],
+	"M": [[Vector2(-0.32,-0.41),Vector2(-0.32,0.41),Vector2(0,-0.018),
+		Vector2(0.32,0.41),Vector2(0.32,-0.41)]],
+	"I": [[Vector2(-0.238,0.41),Vector2(0.238,0.41)],
+		[Vector2(0,0.41),Vector2(0,-0.41)],[Vector2(-0.238,-0.41),Vector2(0.238,-0.41)]],
+	"D": [[Vector2(-0.27,-0.412),Vector2(-0.27,0.41),Vector2(0.12,0.41),
+		Vector2(0.29,0.24),Vector2(0.29,-0.24),Vector2(0.12,-0.412),Vector2(-0.27,-0.412)]],
+	"L": [[Vector2(-0.27,0.411),Vector2(-0.27,-0.412),Vector2(0.293,-0.412)]],
+	"O": [[Vector2(-0.13,-0.413),Vector2(-0.29,-0.25),Vector2(-0.29,0.25),
+		Vector2(-0.13,0.411),Vector2(0.13,0.411),Vector2(0.29,0.25),Vector2(0.29,-0.25),Vector2(0.13,-0.413),Vector2(-0.13,-0.413)]],
+	"N": [[Vector2(-0.29,-0.413),Vector2(-0.29,0.411),Vector2(0.29,-0.413),Vector2(0.29,0.411)]],
+	"G": [[Vector2(0.29,0.252),Vector2(0.137,0.41),Vector2(-0.13,0.41),Vector2(-0.29,0.25),
+		Vector2(-0.29,-0.25),Vector2(-0.13,-0.41),Vector2(0.13,-0.41),Vector2(0.29,-0.25),Vector2(0.29,-0.01),Vector2(0.05,-0.01)]]
 }
 
+func badge(value: String, p: Vector3, height: float, tint: Color) -> void:
+	_word(value,p,height,tint)
+
 func _word(value: String, p: Vector3, height: float, tint: Color) -> void:
-	if value == "CT":
-		_glyph("C",p-Vector3.RIGHT*height*0.41,height,tint)
-		_glyph("T",p+Vector3.RIGHT*height*0.41,height,tint)
-	elif STENCILS.has(value):
-		_glyph(value,p,height,tint)
-	else:
+	for i in value.length():
+		if STENCILS.has(value[i]): continue
 		_cell._sign(value,_axes*p,height,tint,atan2(_axes.basis.z.x,_axes.basis.z.z))
+		return
+	for i in value.length():
+		var offset := 0.82*height*(i-(value.length()-1)*0.5)
+		_glyph(value[i],p+Vector3.RIGHT*offset,height,tint)
 
 func _glyph(symbol: String, p: Vector3, h: float, tint: Color) -> void:
 	for path: Array in STENCILS[symbol]:

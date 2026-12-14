@@ -15,6 +15,9 @@ const DENIM := Color("#5b8491")
 const VERMILION := Color("#ae4027")
 const COPPER := Color("#c38949")
 const FADED := Color("#e8bf7c")
+const DIRECTIONS := [
+	"B","CT","A","B / ТОННЕЛИ","MID","A / ШОРТ","T","A / ЛОНГ","LONG"
+]
 const TAR := Color("#8f897e")
 const PLASTER := [
 	Color("#c5935f"), Color("#ccb18b"), Color("#e8dbc1"),
@@ -83,6 +86,19 @@ func _foundation() -> void:
 		_pave(Rect2(21.42,-12.86+i*0.708,4.15,0.069),CHISEL.darkened(0.21),0.008)
 
 func _square(plot: Rect2, room: int) -> void:
+	# Read very different surfaces at ground level, without adding a
+	# lane divider. Lay drains and repairs on the exact tessellated slope.
+	match room:
+		1:
+			_drain_run(Vector2(-4.85,-19.86),6.82,false)
+		3:
+			_drain_run(Vector2(-26.94,1.52),6.71,true)
+		4:
+			_drain_run(Vector2(-5.3,1.83),7.68,false)
+		6:
+			for j in 7:
+				var patch := Rect2(-7.90+1.096*j,24.13+0.092*posmod(j*3,4),1.042,0.285)
+				_pave(patch,CHISEL.darkened(0.106+0.035*float(j%3)),0.009)
 	# Gates live in the nearest block so that the two far pairs cull with it.
 	var gate := -1
 	match room:
@@ -119,6 +135,17 @@ func _square(plot: Rect2, room: int) -> void:
 	for s: float in [-0.73,0.73]:
 		var turn := Basis(Vector3.UP,s)
 		stone._panel(p,turn.z*1.14,turn.x*0.107,dye)
+
+func _drain_run(start: Vector2, length: float, north_south: bool) -> void:
+	var extent := Vector2(0.36,length) if north_south else Vector2(length,0.36)
+	_pave(Rect2(start,extent),TAR.darkened(0.22),0.007)
+	var count := maxi(2,floori(length/0.53))
+	for j in count:
+		if j%4 == 1: continue
+		var distance := (j+0.23)*length/count
+		var step := Vector2(0.021,distance) if north_south else Vector2(distance,0.021)
+		var bar_size := Vector2(0.318,0.049) if north_south else Vector2(0.049,0.318)
+		_pave(Rect2(start+step,bar_size),CHISEL.darkened(0.29),0.011)
 
 func _roofed(plan: Layout) -> void:
 	for roof: Rect2 in plan.ceilings:
@@ -198,21 +225,20 @@ func _gateway(gate: Dictionary, destination: int, _plan: Layout) -> void:
 	if crossing:
 		Medina.new(self).portal(gate.gap,half)
 		return
-	# Flush route markers. Keep door jambs physically open on both sides.
-	var nameplate := ""
-	match destination:
-		0: nameplate = "B"
-		2: nameplate = "A"
-		3: nameplate = "B  /  ТОННЕЛИ"
-		5: nameplate = "A  /  ШОРТ"
-		7: nameplate = "A  /  ЛОНГ"
-		_: return
-	var sign_width := 0.7 if nameplate.length()==1 else 1.64
+	# One real destination per arch. Keep the signs on the outgoing
+	# pilaster, not in the gap or above an inaccessible plaster recess.
+	var nameplate: String = DIRECTIONS[destination]
+	var sign_width := clampf(0.47+0.128*nameplate.length(),0.70,2.19)
 	var centre := Vector3(inset+sign_width*0.43,1.97,depth*0.5+0.029)
-	var colour := BLUE if destination in [0,3] else VERMILION
+	var colour := BLUE if destination in [0,3] else (VERMILION if destination in [2,5,7,8] else DEEP)
 	_box(paint,centre,Vector3(sign_width,0.575,0.052),PEARL)
 	_box(paint,centre+Vector3.BACK*0.033,Vector3(sign_width-0.067,0.511,0.026),colour)
-	_letters(nameplate,centre+Vector3.BACK*0.059,0.398 if sign_width<1.0 else 0.151,PEARL)
+	var print_at := centre+Vector3.BACK*0.059
+	if nameplate.length() <= 4:
+		var letter := minf(0.398,sign_width/maxf(1.0,0.95*nameplate.length()))
+		Medina.new(self).badge(nameplate,print_at,letter,PEARL)
+	else:
+		_letters(nameplate,print_at,minf(0.181,sign_width/(0.85*nameplate.length())),PEARL)
 
 func _double_gate(door: Array) -> void:
 	var half: float = District.LANES[door[0]][2]

@@ -46,6 +46,29 @@ func _square(plot: Rect2, room: int) -> void:
 				for side: int in [-1,1]:
 					var chip := edge+turn*Vector3(side*1.22,0,-0.293)
 					stone._panel(chip,corner.z*0.106,corner.x*0.106,CLAY)
+		1:
+			# Beneath the choir screen, a quiet inset in the nave rather
+			# than the fountain's ring or the market's coloured diamonds.
+			var inset := p+Vector3(0,0.012,-1.26)
+			stone._panel(inset,Vector3.BACK*1.455,Vector3.RIGHT*0.88,CLAY.darkened(0.11))
+			for j in 7:
+				var pos := inset+Vector3(0,0.004,(j-3)*0.393)
+				stone._panel(pos,Vector3.BACK*0.157,Vector3.RIGHT*0.801,LINEN)
+				stone.face(pos+Vector3.LEFT*0.64,pos+Vector3.BACK*0.138,
+					pos+Vector3.RIGHT*0.64,pos+Vector3.FORWARD*0.138,COBALT)
+		5:
+			# Small brass mesh set into the marble by the library door.
+			var step := p+Vector3(2.94,0.011,-1.71)
+			stone._panel(step,Vector3.BACK*0.226,Vector3.RIGHT*0.70,IRON)
+			for j in 11:
+				var bar := step+Vector3((j-5)*0.118,0.006,0)
+				paint._panel(bar,Vector3.BACK*0.192,Vector3.RIGHT*0.024,GILT)
+		6:
+			# Uneven old terracotta blocks by the press, kept off the
+			# line to Second Mid so it isn't a painted running rail.
+			for j in 8:
+				var pos := p+Vector3(-3.45+0.53*j,0.013,3.11+0.057*posmod(j*3,4))
+				stone._panel(pos,Vector3.BACK*0.192,Vector3.RIGHT*0.246,EARTH.lerp(CLAY,0.27*float(j%3)))
 		3, 4, 7:
 			# A single shallow drain rather than an identical radial
 			# stamp in the middle of every residential court.

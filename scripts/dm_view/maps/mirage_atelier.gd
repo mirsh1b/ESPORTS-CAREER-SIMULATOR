@@ -63,6 +63,21 @@ func _square(plot: Rect2, room: int) -> void:
 			var tone := JADE if room == 3 else DYE
 			stone._panel(p+across,Vector3.BACK*0.065,Vector3.RIGHT*(plot.size.x*0.5-1.05),tone)
 			stone._panel(p+along,Vector3.BACK*(plot.size.y*0.5-1.18),Vector3.RIGHT*0.065,tone)
+	elif room == 6:
+		# The window room has its own lapis and limestone at the edge,
+		# distinct from the dusty ramp even if no character is in view.
+		for j in 9:
+			var at := p+Vector3((j-4)*0.672,0.003,2.48)
+			stone._panel(at,Vector3.BACK*0.328,Vector3.RIGHT*0.317,AZURE if j%2 else PALE)
+			var cut := at+Vector3.UP*0.003
+			stone.face(cut+Vector3.LEFT*0.213,cut+Vector3.BACK*0.235,
+				cut+Vector3.RIGHT*0.213,cut+Vector3.FORWARD*0.235,JADE if j%2 else SUN)
+	elif room == 4:
+		# Shallow central gutter; small breaks suggest repaired masonry.
+		_paving_strip(plot.position.x+1.63,plot.end.x-1.32,-1.91,-1.62,0.006,NIGHT.lightened(0.13))
+		for j in 10:
+			var xx := plot.position.x+1.71+float(j)*1.21
+			_paving_strip(xx,xx+0.052,-1.89,-1.64,0.009,PALE.darkened(0.14))
 
 func _court_stamp(p: Vector3, first: bool) -> void:
 	# Hand-painted seals read from the two northern entries. Geometry

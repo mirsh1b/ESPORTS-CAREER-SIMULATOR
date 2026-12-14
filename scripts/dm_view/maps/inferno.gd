@@ -67,6 +67,32 @@ const PACKS := [
 	Vector2(23.2,17.2), Vector2(21.1,21.5), Vector2(13.55,22.45)
 ]
 const TALL := [1,3,5,6,8,10,13,15,16,18,20]
+
+# Dedicated replacements for selected existing cargo. Width, height and
+# depth are shared by the rendered prop, walk/LOS geometry and camera.
+const FURNISHINGS := {
+	5: [&"chapel_screen",Vector3(2.27,2.42,1.22)],
+	12: [&"library_case",Vector3(2.41,0.99,1.32)],
+	15: [&"cellar_press",Vector3(2.76,2.39,1.44)],
+	19: [&"market_cart",Vector3(2.40,0.98,1.30)]
+}
+
+# Room, stable lane IDs at the two entrances, and inset walking arcs.
+# These add alternatives without opening a new district or moving a wall.
+const INTERIOR_ROUTES := [
+	# Боковая обходная дорожка у фонтана
+	[0,0,1,Vector2(-22.86,-16.10), Vector2(-23.69,-13.75)],
+	# Полоса у глухой стены между верхними дверями банана
+	[3,1,7,Vector2(-19.15,-3.08), Vector2(-16.85,-3.13)],
+	# Задний проход часовни
+	[1,0,2,Vector2(-5.55,-20.42), Vector2(-0.28,-20.42)],
+	# Через полосу у стены банана
+	[3,1,5,Vector2(-18.27,-1.62), Vector2(-15.53,-0.98)],
+	# Вдоль северной стороны мида
+	[4,5,8,Vector2(-3.00,-0.56), Vector2(0.93,0.61)],
+	# Под навесом рынка к апартаментам
+	[8,10,12,Vector2(18.65,16.91), Vector2(15.81,17.22)]
+]
 const UNDERPASS := Rect2(-4.88,6.25,3.76,6.75)
 const APARTMENTS := Rect2(5.75,16.4,5.75,4.2)
 const CLOISTER := Rect2(3.25,-21.19,8.75,3.88)

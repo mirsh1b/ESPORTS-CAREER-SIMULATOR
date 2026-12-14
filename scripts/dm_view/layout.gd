@@ -15,6 +15,8 @@ var packs: Array
 var tall: Array
 var ceilings: Array
 var order: Array
+var interior_routes: Array
+var furnishings: Dictionary
 var paths: Array = []
 var portals: Array = []
 var passages: Array = []
@@ -26,6 +28,7 @@ var cover := []
 var high_cover := []
 var _vertical := PackedVector4Array()
 var _horizontal := PackedVector4Array()
+var _spawn_mouths := PackedVector2Array()
 
 # Each layout is immutable after _build. Index original shapes in their
 # insertion order; a lookup only rejects shapes too far from the whole query.
@@ -108,6 +111,8 @@ func _set_blueprint(blueprint: Variant) -> void:
 	tall = blueprint.TALL
 	ceilings = blueprint.CEILINGS
 	order = blueprint.ORDER
+	interior_routes = blueprint.INTERIOR_ROUTES
+	furnishings = blueprint.FURNISHINGS
 
 func _build() -> void:
 	floors = zones.duplicate()
@@ -142,6 +147,7 @@ func _build() -> void:
 				var number: int = design[end]+j
 				ends.append({"gap":gap,"axis":axis,"width":design[2],"index":number})
 				_jambs(gap,axis,design[2],number)
+				_spawn_mouths.append(gap)
 				break
 		portals.append(ends)
 	for i in floors.size():
@@ -161,9 +167,31 @@ func _build() -> void:
 				cover.append(leaf)
 				high_cover.append(leaf)
 	for i in packs.size():
-		var box := Rect2(packs[i]-Vector2.ONE*0.862,Vector2.ONE*1.724)
+		var extent := cargo_extent(i)
+		var span := Vector2(extent.x,extent.z)
+		var box := Rect2(packs[i]-span*0.5,span)
 		cover.append(box)
 		if i in tall: high_cover.append(box)
+
+func cargo_extent(index: int) -> Vector3:
+	var design: Array = furnishings.get(index,[])
+	if not design.is_empty(): return design[1]
+	return Vector3(1.724,2.45 if index in tall else 1.0,1.724)
+
+func cargo_kind(index: int) -> StringName:
+	var design: Array = furnishings.get(index,[])
+	return design[0] if not design.is_empty() else &""
+
+func spawn_clear(p: Vector2, shoulder := 0.0) -> bool:
+	# No head-on arrivals on the thresholds of real passages. Include the
+	# later sideways displacement when recording a central socket.
+	var reserve := 2.15+shoulder
+	for mouth: Vector2 in _spawn_mouths:
+		if p.distance_squared_to(mouth) < reserve*reserve: return false
+	match map_id:
+		Maps.MIRAGE: return Mirage.clear_start(p)
+		Maps.INFERNO: return Inferno.clear_start(p)
+		_: return Dust.clear_start(p)
 
 # Project only the existing eye-height masonry from Arcade.opening / Hall._arch.
 # A roof is not a wall: the central aperture is deliberately empty. The two
@@ -266,6 +294,36 @@ func walkable(p: Vector2, margin := 0.46) -> bool:
 	if not inside: return false
 	for box: Rect2 in obstacles:
 		if box.grow(margin).has_point(p): return false
+	return true
+
+# In-room shortcuts already lie in a convex, inset floor. Check
+# clearance along the complete segment, not only discrete waypoints.
+# This is a graph-construction query; per-actor movement/LOS is unchanged.
+func room_link(a: Vector2,b: Vector2,margin: float) -> bool:
+	var line := b-a
+	var span := line.abs()*0.5
+	var boundary := Rect2(a,line).abs().grow(0.0001)
+	var local: GeometryCell
+	if maxf(span.x,span.y)+margin <= LOCAL_REACH:
+		local = _cells.get(_cell_key(a+line*0.5))
+	var blocks: Array = local.low_blocks if local != null else cover
+	for rect: Rect2 in blocks:
+		var padded := rect.grow(margin)
+		if not padded.intersects(boundary): continue
+		var enter := 0.0
+		var leave := 1.0
+		for axis in 2:
+			if absf(line[axis])<0.00001:
+				if a[axis]<padded.position[axis] or a[axis]>padded.end[axis]:
+					enter = 2.0
+					break
+				continue
+			var start := (padded.position[axis]-a[axis])/line[axis]
+			var end := (padded.end[axis]-a[axis])/line[axis]
+			enter = maxf(enter,minf(start,end))
+			leave = minf(leave,maxf(start,end))
+			if enter>leave: break
+		if enter<=leave: return false
 	return true
 
 func fraction(a: Vector2,b: Vector2,low := false) -> float:

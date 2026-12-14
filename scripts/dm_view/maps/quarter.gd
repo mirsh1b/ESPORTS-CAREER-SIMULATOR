@@ -3,6 +3,7 @@ extends "res://scripts/dm_view/courtyard.gd"
 ## Common construction kit for compact districts. Distances are in metres.
 ## Architecture is static: four vertex-painted batches per block, plus
 ## lettering. There are no independent movement rules in the 3D scene.
+const Furnishing = preload("res://scripts/dm_view/maps/furnishing.gd")
 const CHALK := Color("#f0e2c6")
 const IRON := Color("#333b3d")
 const GILT := Color("#b99053")
@@ -55,10 +56,13 @@ func construct(plan: Layout) -> void:
 	for index in plan.packs.size():
 		_use_cell(cells[_nearest(plan,plan.packs[index])])
 		var foot := plan.surface(plan.packs[index])
-		var tall := index in plan.tall
-		var height := 2.45 if tall else 1.0
-		_lens_box(foot+Vector3.UP*(height*0.5),Vector3(1.724,height,1.724))
-		_cargo(index,foot,tall)
+		var extent := plan.cargo_extent(index)
+		_lens_box(foot+Vector3.UP*(extent.y*0.5),extent)
+		var kind := plan.cargo_kind(index)
+		if kind == &"":
+			_cargo(index,foot,index in plan.tall)
+		else:
+			Furnishing.draw(kind,foot,extent,stone,paint,wood)
 	for cell: Array in cells: _emit(cell,materials)
 	cells.clear()
 	_use_cell([Geo.new(),Geo.new(),Geo.new(),Geo.new()])
@@ -240,9 +244,12 @@ func _vault(radius: float, width: float, spring: float) -> void:
 		_panel(p+b*radius+dz,p+b*out+dz,p+a*out+dz,p+a*radius+dz,tint)
 		_panel(p+a*radius,p+b*radius,p+b*radius+dz,p+a*radius+dz,tint.darkened(0.13))
 		_panel(p+a*out,p+a*out+dz,p+b*out+dz,p+b*out,tint)
+	# The masonry rim starts at the caller's spring, including Dust II's
+	# taller gate pairs. Do not retain the default arch's invisible low
+	# shoulder when the actual stone is higher.
 	for side: int in [-1,1]:
-		_clearance(Vector3(side*(radius-0.091),2.51,0),Vector3(0.53,1.1,0.74))
-		_clearance(Vector3(side*(radius-0.43),3.22,0),Vector3(0.7,0.46,0.74))
+		_clearance(Vector3(side*(radius-0.091),spring+0.55,0),Vector3(0.53,1.1,0.74))
+		_clearance(Vector3(side*(radius-0.43),spring+1.26,0),Vector3(0.7,0.46,0.74))
 
 # The districts own all architecture and landmarks. Low props fit
 # entirely within 1.724 x 1.724 m and below the 1.02 m low-edge threshold.

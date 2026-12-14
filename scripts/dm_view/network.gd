@@ -14,13 +14,21 @@ const HINTS := [
 ]
 const STRIDE := 0.826
 static var _shared: Layout
+
+class Socket:
+	var p: Vector2
+	var a: int
+	var b: int
+	var normal: Vector2
+	var shoulder: bool
+
 var plan: Layout
 var points := PackedVector2Array()
 var links := []
 var sections := []
 var gates := []
 var population := 0
-var sockets := []
+var sockets: Array[Socket] = []
 var districts := []
 var _bypass := {}
 var _source := {}
@@ -61,9 +69,11 @@ func _join(a: int,b: int,lane: int) -> void:
 func _init(map_id: String = Layout.Maps.DUST) -> void:
 	plan = layout(map_id)
 	var mouths := []
+	var by_lane := []
 	for p: Vector2 in plan.hubs:
 		_node(p)
 		mouths.append([])
+		by_lane.append({})
 	for k in plan.paths.size():
 		var design: Array = plan.lanes[k]
 		var line: Array = plan.paths[k]
@@ -71,46 +81,55 @@ func _init(map_id: String = Layout.Maps.DUST) -> void:
 		for i in range(1,line.size()):
 			var b: int = design[1] if i == line.size()-1 else _node(line[i])
 			if i==1 or i==line.size()-1:
-				# Keep a decision point inside each entrance. Walking
-				# between entrances need not pass the room centre.
 				var zone: int = a if i==1 else b
 				var next: int = b if i==1 else a
 				var edge := points[next]
+				var inset := _approach(zone,edge)
 				var mouth := next
-				if edge.distance_squared_to(points[zone])>50.0:
-					# Keep the approach far enough inside compact rooms for the
-					# two oblique links, not on the masonry of the doorway.
-					var approach := points[zone].move_toward(edge,5.25)
-					var inner: Rect2 = plan.zones[zone].grow(-1.45)
-					approach = approach.clamp(inner.position,inner.end)
-					mouth = _node(approach)
+				if inset.distance_squared_to(edge)>0.0225 and inset.distance_squared_to(points[zone])>0.36:
+					mouth = _node(inset)
 					_join(mouth,next,k)
 				_join(zone,mouth,k)
 				mouths[zone].append(mouth)
+				by_lane[zone][k] = mouth
 				_source[mouth] = [k]
 			else:
 				_join(a,b,k)
 			a = b
 	for zone in mouths.size():
-		_passages(zone,mouths[zone])
+		_passages(zone,mouths[zone],by_lane[zone])
+
+func _approach(zone: int, edge: Vector2) -> Vector2:
+	# Several short legs end past the plaza wall even though they are
+	# under 7 m long. Give those doors an interior junction too. Cut the
+	# original segment instead of clamping x/y off the route.
+	var inner: Rect2 = plan.zones[zone].grow(-1.462)
+	var centre := points[zone]
+	var distance := centre.distance_to(edge)
+	if distance <= sqrt(50.0) and inner.has_point(edge): return edge
+	var axis := centre.direction_to(edge)
+	var length := minf(5.25,distance)
+	for side in 2:
+		if absf(axis[side]) < 0.00001: continue
+		var wall := inner.end[side] if axis[side]>0.0 else inner.position[side]
+		length = minf(length,(wall-centre[side])/axis[side])
+	return centre+axis*maxf(0.0,length)
 
 func _space(a: Vector2,b: Vector2,room: Rect2) -> bool:
-	# Both endpoints stay inside the convex room. Sample only once while
-	# constructing the graph, allowing for the shoulders and path offsets.
-	if not room.has_point(a) or not room.has_point(b): return false
-	var n := maxi(1,ceili(a.distance_to(b)/0.55))
-	var clearance := 1.35
-	for j in range(n+1):
-		if not plan.walkable(a.lerp(b,float(j)/n),clearance): return false
-	return true
+	# A segment between endpoints inside the same inset floor is also
+	# inside that floor. Test all of it against the real cover, including
+	# the room needed for a body and its largest sideways offset.
+	return room.has_point(a) and room.has_point(b) and plan.room_link(a,b,1.35)
 
-func _passages(zone: int, mouths: Array) -> void:
+func _passages(zone: int, mouths: Array, by_lane: Dictionary) -> void:
 	var room: Rect2 = plan.zones[zone].grow(-1.35)
+	var made := _insets(zone,room,by_lane)
 	for i in mouths.size():
 		var a: int = mouths[i]
 		var p := points[a]
 		for j in range(i+1,mouths.size()):
 			var b: int = mouths[j]
+			if made.has(Vector2i(mini(a,b),maxi(a,b))): continue
 			var q := points[b]
 			# Connect adjacent doors obliquely rather than marching in
 			# single file through the same waypoint. Never cross cover.
@@ -126,6 +145,35 @@ func _passages(zone: int, mouths: Array) -> void:
 				_join(extra,b,-zone-1)
 			elif _space(p,q,room):
 				_join(a,b,-zone-1)
+
+func _insets(zone: int, room: Rect2, entrances: Dictionary) -> Dictionary:
+	var done := {}
+	for design: Array in plan.interior_routes:
+		if int(design[0]) != zone: continue
+		var first: int = design[1]
+		var last: int = design[2]
+		var a := int(entrances.get(first,-1))
+		var b := int(entrances.get(last,-1))
+		if a < 0 or b < 0 or a == b: continue
+		var path := PackedVector2Array([points[a]])
+		for i in range(3,design.size()): path.append(design[i])
+		path.append(points[b])
+		var safe := true
+		for i in range(1,path.size()):
+			if path[i-1].distance_squared_to(path[i]) < 0.36 or not _space(path[i-1],path[i],room):
+				safe = false
+				break
+		if not safe: continue
+		var previous := a
+		for i in range(1,path.size()-1):
+			var point := _node(path[i])
+			_bypass[point] = true
+			_source[point] = [first,last]
+			_join(previous,point,-zone-1)
+			previous = point
+		_join(previous,b,-zone-1)
+		done[Vector2i(mini(a,b),maxi(a,b))] = true
+	return done
 
 func _linked(node: int) -> bool:
 	for k in _source.get(node,[]):
@@ -146,6 +194,9 @@ func occupy(n: int) -> void:
 	districts = plan.order.slice(0,count)
 	gates.clear()
 	sockets.clear()
+	var preferred := {}
+	var spare: Array[Socket] = []
+	var spare_points := {}
 	for i in points.size():
 		gates.append([])
 	for section: Vector3i in sections:
@@ -161,14 +212,21 @@ func occupy(n: int) -> void:
 		var q := points[b]
 		gates[a].append(b)
 		gates[b].append(a)
-		var count_here := maxi(1,roundi(p.distance_to(q)/4.3))
+		var length := p.distance_to(q)
+		if length < 1.4: continue
+		var count_here := maxi(1,roundi(length/4.3))
+		var normal := p.direction_to(q).orthogonal()
 		for j in count_here:
 			var spot := p.lerp(q,(j+0.5)/count_here)
-			if plan.map_id == Layout.Maps.DUST and not Layout.Dust.clear_start(spot): continue
-			if plan.map_id == Layout.Maps.MIRAGE and not Layout.Mirage.clear_start(spot): continue
-			if plan.map_id == Layout.Maps.INFERNO and not Layout.Inferno.clear_start(spot): continue
-			if plan.walkable(spot,1.34):
-				sockets.append({"p":spot,"a":a,"b":b})
+			if length >= 2.8 and plan.spawn_clear(spot,0.74) and plan.walkable(spot,1.34):
+				_socket(sockets,preferred,spot,a,b,normal,true)
+			elif plan.spawn_clear(spot) and plan.walkable(spot,0.74):
+				_socket(spare,spare_points,spot,a,b,normal,false)
+	# Only use the centred reserve on a short circuit with fewer street
+	# sockets. It is still real floor, outside the sills and blind turns.
+	if sockets.size() < 4*count:
+		for choice: Socket in spare:
+			_socket(sockets,preferred,choice.p,choice.a,choice.b,choice.normal,false)
 	# Reverse breadth-first transport only for people walking in from a
 	# now inactive block; they follow the actual lane, never a shortcut.
 	var frontier := []
@@ -187,6 +245,26 @@ func occupy(n: int) -> void:
 	_cost.clear()
 	for zone: int in districts:
 		_cost[zone] = _prices(zone)
+
+func _socket(list: Array[Socket], used: Dictionary, p: Vector2, a: int, b: int, normal: Vector2, shoulder: bool) -> void:
+	# Several branches can sample the same metre of a courtyard. Keep
+	# one arrival there rather than weighting by the number of segments.
+	var key := Vector2i(floori(p.x/1.26),floori(p.y/1.26))
+	for y in range(-1,2):
+		for x in range(-1,2):
+			var near := key+Vector2i(x,y)
+			if not used.has(near): continue
+			var other: Vector2 = used[near]
+			if p.distance_squared_to(other) < 1.44: return
+	if used.has(key): return
+	used[key] = p
+	var row := Socket.new()
+	row.p = p
+	row.a = a
+	row.b = b
+	row.normal = normal
+	row.shoulder = shoulder
+	list.append(row)
 
 func _prices(zone: int) -> PackedFloat32Array:
 	# Rebuild only on changes in district count. The positive weights
@@ -231,53 +309,68 @@ func _destination(actor, node: int, quiet: bool) -> int:
 			chosen = zone
 	return chosen
 
+const SPAWN_SIGHT := 16.0
+const SPAWN_CHOICES := 12
+const SPAWN_ROOM := 2.2
+
 func place(actor, peers: Array) -> void:
-	# Compare only the actual roster, even on a nearly empty server. Pick
-	# a clear route to run along; prefer a bend between a new spawn and
-	# anybody already nearby. All IDs, including the user, use this path.
-	var best := -INF
-	var initial: Dictionary = sockets[0]
+	if sockets.is_empty(): return
+	# Spread arrivals across the occupied streets. Rank the actual
+	# shoulder, keep a gap from all live players, and prefer corners that
+	# screen the start from every nearby line of sight.
+	var live := PackedVector2Array()
+	for other in peers:
+		if actor != other and other.life>0 and other.down<=0.0: live.append(other.pos)
 	var seed: int = actor.salt + actor.life*31
 	var reverse := posmod(seed,2)==0
-	# A socket has a 1.34 m reserve. The largest initial offset (0.74)
-	# leaves at least 0.60 m for the 0.57 m body on the actual point.
 	var shift := (0.36+0.38*_choice(actor,109,1))*(1.0 if _choice(actor,9,1)>0.26 else -1.0)
-	var reserve := -1.0
+	var offset := -shift if reverse else shift
 	var range_goal := 26.0 if actor.life==0 else lerpf(14.8,20.0,_choice(actor,21))
+	var fallback := posmod(seed,sockets.size())
+	var furthest := -1.0
+	var ranked := PackedVector4Array()
 	for j in sockets.size():
-		var s: Dictionary = sockets[(seed+j)%sockets.size()]
-		var spot: Vector2 = s.p
-		# Rank the actual shoulder, not the middle of the street.
-		var forward := points[s.a].direction_to(points[s.b])
-		spot += forward.orthogonal()*(-shift if reverse else shift)
-		var nearest := 1e5
-		var neighbour := Vector2.ZERO
-		for other in peers:
-			if actor == other or other.life == 0: continue
-			var d: float = spot.distance_squared_to(other.pos)
-			if d<nearest:
-				nearest = d
-				neighbour = other.pos
-		if nearest<4.84:
-			# If every preferred spot is busy choose the largest remaining
-			# gap, not the first socket in an occupied street.
-			if best == -INF and nearest > reserve:
-				reserve = nearest
-				initial = s
-			continue
-		# Newcomers spread across the map. A respawn prefers a different
-		# street with room to move, not the farthest empty corner.
-		var score := minf(range_goal,sqrt(nearest)) - 0.023*j
-		if score <= best: continue
-		if nearest < 159.0 and plan.clear(spot,neighbour):
-			score -= 5.2
-		if actor.life>0 and spot.distance_squared_to(actor.pos)<72.0: score -= 4.0
+		var i := posmod(seed+j,sockets.size())
+		var s := sockets[i]
+		var spot := s.p + s.normal*offset if s.shoulder else s.p
+		var nearest := INF
+		var traffic := 0.0
+		for p: Vector2 in live:
+			var d := spot.distance_squared_to(p)
+			nearest = minf(nearest,d)
+			if d<31.36: traffic += (1.0-d/31.36)*0.82
+		if nearest>furthest:
+			furthest = nearest
+			fallback = i
+		if nearest<SPAWN_ROOM*SPAWN_ROOM: continue
+		var base := minf(range_goal,sqrt(nearest))-0.023*j-traffic
+		if not s.shoulder: base -= 0.65
+		if actor.life>0 and spot.distance_squared_to(actor.pos)<72.0: base -= 4.0
+		if ranked.size()==SPAWN_CHOICES and base<=ranked[ranked.size()-1].z: continue
+		var entry := Vector4(spot.x,spot.y,base,i)
+		var at := ranked.size()
+		while at>0 and base>ranked[at-1].z: at -= 1
+		if at==ranked.size(): ranked.append(entry)
+		else: ranked.insert(at,entry)
+		if ranked.size()>SPAWN_CHOICES: ranked.resize(SPAWN_CHOICES)
+	var best := -INF
+	var initial := sockets[fallback]
+	# Bound ray checks to plausible candidates. Score exposure to all
+	# nearby live players, not only the nearest wall-hidden one.
+	for row: Vector4 in ranked:
+		var score := row.z
+		if score <= best: break
+		var spot := Vector2(row.x,row.y)
+		for p: Vector2 in live:
+			var distance := spot.distance_squared_to(p)
+			if distance>=SPAWN_SIGHT*SPAWN_SIGHT or not plan.clear(spot,p): continue
+			score -= 2.2+0.41*(SPAWN_SIGHT-sqrt(distance))
+			if score <= best: break
 		if score>best:
 			best = score
-			initial = s
-			if best>=range_goal-0.01: break
+			initial = sockets[int(row.w)]
 	actor.life += 1
-	actor.offset = shift
+	actor.offset = shift if initial.shoulder else 0.0
 	actor.origin = initial.b if reverse else initial.a
 	actor.goal = initial.a if reverse else initial.b
 	var tangent := points[actor.origin].direction_to(points[actor.goal])

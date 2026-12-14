@@ -101,13 +101,17 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
-	if file.get_length()<=HEADER_BYTES or file.get_buffer(4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
+	# FileAccess.get_length on disk seeks to the end and back. Hold this
+	# extent for the sequential read, then recheck the actual end at commit.
+	var file_bytes:=file.get_length()
+	if file_bytes<=HEADER_BYTES or file.get_buffer(4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
 	var total:=file.get_64()
 	var digest:=file.get_buffer(64).get_string_from_ascii()
 	if total<=0 or digest.length()!=64: return {}
 	var ctx:=HashingContext.new()
 	if ctx.start(HashingContext.HASH_SHA256)!=OK: return {}
 	var remaining:=total
+	var physical_left:=file_bytes-HEADER_BYTES
 	var result: Dictionary={}
 	var seen: Dictionary={}
 	var current_key: String=""
@@ -117,12 +121,13 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var previous_size:=0
 	var failed_boundaries:=0
 	while remaining>0:
-		if file.get_length()-file.get_position()<8: return {}
+		if physical_left<8: return {}
 		var count:=file.get_32()
 		var stored:=file.get_32()
 		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
 		var payload_size:=count if stored==0 else stored
-		if file.get_length()-file.get_position()<payload_size: return {}
+		if payload_size>physical_left-8: return {}
+		physical_left-=8+payload_size
 		var block:=file.get_buffer(payload_size)
 		if block.size()!=payload_size: return {}
 		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
@@ -173,7 +178,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 				if failed_boundaries>8: return {}
 		part.append_array(block)
 		previous_size=count
-	if not closed or file.get_position()!=file.get_length() or ctx.finish().hex_encode()!=digest: return {}
+	if not closed or physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
 # Verify disk contents without decoding a second giant JSON string or parsing
@@ -346,7 +351,8 @@ static func _write_chunked(path: String, raw: PackedByteArray, chunk_bytes: int 
 # Caller owns the file and has consumed the four-byte magic.
 # Verification hashes one frame at a time without allocating another world.
 static func _read_chunked(file: FileAccess, expected: String, collect: bool,progress: Callable=Callable()) -> Dictionary:
-	if file.get_length()<=HEADER_BYTES: return {}
+	var file_bytes:=file.get_length()
+	if file_bytes<=HEADER_BYTES: return {}
 	var total := file.get_64()
 	var digest := file.get_buffer(64).get_string_from_ascii()
 	if total<=0 or digest.length()!=64 or (not expected.is_empty() and digest!=expected): return {}
@@ -354,13 +360,15 @@ static func _read_chunked(file: FileAccess, expected: String, collect: bool,prog
 	if ctx.start(HashingContext.HASH_SHA256)!=OK: return {}
 	var raw := PackedByteArray()
 	var remaining := total
+	var physical_left:=file_bytes-HEADER_BYTES
 	while remaining>0:
-		if file.get_length()-file.get_position()<8: return {}
+		if physical_left<8: return {}
 		var count := file.get_32()
 		var stored := file.get_32()
 		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
 		var payload_size := count if stored==0 else stored
-		if file.get_length()-file.get_position()<payload_size: return {}
+		if payload_size>physical_left-8: return {}
+		physical_left-=8+payload_size
 		var block := file.get_buffer(payload_size)
 		if block.size()!=payload_size: return {}
 		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
@@ -368,7 +376,7 @@ static func _read_chunked(file: FileAccess, expected: String, collect: bool,prog
 		if collect: raw.append_array(block)
 		remaining-=count
 		if progress.is_valid(): progress.call("decode",total-remaining,total)
-	if file.get_position()!=file.get_length() or ctx.finish().hex_encode()!=digest: return {}
+	if physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return {"bytes":raw}
 
 # Compress an existing plain migration checkpoint without parsing or changing

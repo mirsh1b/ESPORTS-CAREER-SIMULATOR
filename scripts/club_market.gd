@@ -398,10 +398,10 @@ static func transfer(c: Dictionary, origin: String, destination: String, fee: in
 static func _npc_score(p: Dictionary, d: Dictionary, c: Dictionary = {}) -> float:
 	return clampf(Roles.skill(p,str(d["role"]))*0.55 + float(p["skill"])*0.15 + float(d.get("form",1.0))*15.0 + float(Form.ensure(p)["confidence"])*0.15+Respect.selection_bonus(Respect.score(c,p,0))-Injuries.penalty(Form.ensure(p))*0.6,0.0,100.0)
 
-static func competition(c: Dictionary, tag: String) -> Dictionary:
+static func competition(c: Dictionary, tag: String, invited_role: String = "") -> Dictionary:
 	var b := club(c,tag)
 	var ps: Dictionary = c.get("pro_career",{})
-	var role := str(c.get("preferred_role","ENTRY"))
+	var role := invited_role if invited_role in Roles.ROLES else str(c.get("preferred_role","ENTRY"))
 	if not role in Roles.ROLES:
 		role = "ENTRY"
 	var form := 1.0

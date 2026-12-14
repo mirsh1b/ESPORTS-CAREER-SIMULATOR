@@ -1087,7 +1087,12 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 			var mean := float(deal["rating_sum"]) / 3.0
 			var selection_ok := true
 			if deal.get("source","")=="T3_SCOUT":
-				var competition: Dictionary=_market_script().competition(c,str(deal["tag"]))
+				# One off-role map is allowed. Compare the applicant and the
+				# incumbents on the invited position, not the last preference.
+				var fit:=ScoutDesk._dict(deal.get("scout_fit"))
+				var brief:=Vacancy.snapshot(fit) if fit.get("version")==2 and fit.get("source")=="T3_SCOUT" else {}
+				var invited_role:=str(brief.get("role","")) if brief.get("division")=="T3" else ""
+				var competition: Dictionary=_market_script().competition(c,str(deal["tag"]),invited_role)
 				selection_ok=float(competition["score"])+(mean-1.0)*25.0>=float(competition["best"])-8.0
 			var passed_trial:=mean>=1.0-Respect.score(c)*0.0007 or (int(deal["wins"])>=2 and mean>=0.90)
 			var verdict:=_review_trial(c,s,deal,mean,passed_trial,selection_ok)

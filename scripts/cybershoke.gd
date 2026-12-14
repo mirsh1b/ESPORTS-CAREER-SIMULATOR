@@ -223,9 +223,12 @@ static func recover(c: Dictionary) -> void:
 	if s.get("arena_records") is Dictionary:
 		_prune_records(record_book(s,true),int(c.get("day",1)))
 
+static func _tier_at(s: Dictionary,at: int) -> String:
+	return str(s["subscription"]) if int(s["expires"])>at else "FREE"
+
 static func tier(c: Dictionary) -> String:
 	var s := state(c)
-	return str(s["subscription"]) if int(s["expires"])>stamp(c) else "FREE"
+	return _tier_at(s,stamp(c))
 
 # PRO is a verified status, not a paid tier or a skill bonus.
 static func player_pro(c: Dictionary) -> bool:
@@ -428,12 +431,18 @@ static func _tempo_from_style(style: String,weapon: String) -> float:
 	var minimum := 0.48 if weapon=="AWP" else 0.70
 	return clampf(float(CAREER_TEMPO.get(style,1.0))*float(WEAPON_TEMPO.get(weapon,1.0)),minimum,1.40)
 
-static func _window_variation(id: String,stability: float,end: int) -> float:
+static func _window_variation(id: String,stability: float,end: int,samples: Variant=null) -> float:
+	# Only the live visit supplies a memo for this exact seed window.
+	if samples!=null:
+		var cached: Variant = samples.get(id)
+		if cached!=null and float(cached[0])==stability: return float(cached[1])
 	# Maintain a hot/cold spell for the full 15-minute window. Independent
 	# noise every three minutes averaged away almost all consistency effects.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("%s/dm-form/%d"%[id,floori(float(maxi(0,end-1))/WINDOW)]).hash()
-	return variation(rng,stability)
+	var shock := variation(rng,stability)
+	if samples!=null: samples[id] = [stability,shock]
+	return shock
 
 static func _weighted_index(prefix: Array[float],value: float) -> int:
 	return clampi(prefix.bsearch(value,false),0,prefix.size()-1)
@@ -853,8 +862,9 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				camp_maps[str(p["id"])]=target
 	var rng := RandomNumberGenerator.new()
 	rng.seed = ("dm-roster/%d"%bucket).hash()
-	# Membership and game time cannot change during this synchronous fill.
-	var own_reserve := reserve_access(c)
+	# Calendar advances world services before publishing its new clock.
+	# Use the timestamp of this fill, not the previous window's membership.
+	var own_reserve: bool = Membership.player_pro(c,day) or _tier_at(s,at)!="FREE"
 	var time_factor := _arrival_time_factor(minute)
 	var pending_sleep: Variant=Activity.sleep_guard(c,day)
 	# Build the ascending projection once per physical roster on MAX. Leave
@@ -1504,8 +1514,11 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 	var prefix: Array[float] = []
 	var weights: Array[float] = []
 	var total_weight := 0.0
+	var form_samples: Variant = null
+	if not detached and _live and _live.matches(active):
+		form_samples = _live.window_samples(floori(float(maxi(0,end-1))/WINDOW))
 	for p in rows:
-		var shock := _window_variation(str(p["id"]),float(p.get("consistency",60.0)),end)
+		var shock := _window_variation(str(p["id"]),float(p.get("consistency",60.0)),end,form_samples)
 		var rhythm: Dictionary = p.get("rhythm",{})
 		var modifier := float(rhythm.get("modifier",0.0))
 		fluctuating[p["id"]] = float(p["power"])+shock+modifier

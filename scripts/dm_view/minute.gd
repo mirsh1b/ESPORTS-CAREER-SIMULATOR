@@ -27,6 +27,8 @@ var occupancy := 0
 var ticks := 0
 var _streak_join := -2
 var _streak_kills := 0
+var _form_window := -1
+var _form_samples: Dictionary = {}
 
 func _init(active: Dictionary,server: int,begin: int,visit: int) -> void:
 	session = active
@@ -36,6 +38,14 @@ func _init(active: Dictionary,server: int,begin: int,visit: int) -> void:
 
 func matches(active: Dictionary) -> bool:
 	return is_same(session,active) and int(active.get("server",-1))==index
+
+# Shared across the three servers only during this active visit. Never saved,
+# detached to a worker, or reused after loading a career or leaving the server.
+func window_samples(window: int) -> Dictionary:
+	if _form_window!=window:
+		_form_window = window
+		_form_samples.clear()
+	return _form_samples
 
 func contains(rows: Array) -> bool:
 	if rows.size()!=roster.size(): return false

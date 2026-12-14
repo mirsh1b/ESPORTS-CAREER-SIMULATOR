@@ -24,17 +24,25 @@ func _init(receipt: Ledger.Receipt, beat: Beat) -> void:
 	# Compare against every other person's entire swept box. This is
 	# conservative even if Beat accelerates a neighbour or a life changes.
 	var swept: Array[Rect2] = []
+	var tracked := {}
 	for i in count:
 		var p: Vector3 = frames[0].pose[i]
 		var area := Rect2(p.x,p.z,0,0)
+		var local: bool = receipt.roster[i].id=="you"
 		for f: Trail.Frame in frames:
 			area = area.expand(Vector2(f.pose[i].x,f.pose[i].z))
+			# Stage also frames the other root in the local sighting.
+			if local and i<f.attention.size() and not f.attention[i].is_empty():
+				tracked[f.attention[i]] = true
 		swept.append(area.grow(HALF_GAP))
 	var peers: Array[Rect2] = []
 	for i in count:
 		# Camera anchor, event participants and shared catch-up clocks
 		# stay on the original interpolation for this entire receipt.
-		if receipt.roster[i].id=="you" or beat.roles[i] or beat.sample(i,1.0)!=1.0: continue
+		var id: String = receipt.roster[i].id
+		if id=="you" or tracked.has(id) or beat.roles[i]: continue
+		# Probe before tick one; a first-tick catch-up is already over at 1.0.
+		if beat.sample(i,0.5)!=0.5: continue
 		peers.clear()
 		for j in count:
 			if j!=i and swept[i].intersects(swept[j]): peers.append(swept[j])

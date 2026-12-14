@@ -1104,8 +1104,11 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 	var slots_left:=10-fixed.size()-picked.size()-paid_count-ally_group.size()-enemy_group.size()
 	if slots_left>0:
 		var chosen: Array=fixed+paid_allies+paid_enemies+ally_group+enemy_group+picked
+		# Nothing writes a candidate here; waiting only reads the queue. An
+		# empty rivalry graph stays empty as rows move into this selection.
+		var no_rivals:=slots_left>1 and RankedPolicy.has_no_rival_inputs(pool,chosen)
 		for i in range(slots_left):
-			var choice:=RankedPolicy.pick_index(pool,rng,waiting,chosen)
+			var choice:=RankedPolicy.pick_index(pool,rng,waiting,chosen,no_rivals)
 			picked.append(pool.pop_at(choice))
 			chosen.append(picked.back())
 	var teams := RankedPolicy.partition(fixed+paid_allies+ally_group,paid_enemies+enemy_group,picked,rng,wide,22.0 if queued_only else 35.0)
@@ -1405,9 +1408,10 @@ static func ranked_pack_registered(career: Dictionary, fixed: Array, pool: Array
 	var selected := picked.duplicate()
 	var waiting := func(id: String) -> int: return Queue.waiting_in(entries,id,now)
 	var chosen: Array=a+b+selected
+	var no_rivals:=chosen.size()<9 and RankedPolicy.has_no_rival_inputs(solos,chosen)
 	while a.size()+b.size()+selected.size()<10:
 		if solos.is_empty(): return {}
-		var choice:=RankedPolicy.pick_index(solos,rng,waiting,chosen)
+		var choice:=RankedPolicy.pick_index(solos,rng,waiting,chosen,no_rivals)
 		selected.append(solos.pop_at(choice))
 		chosen.append(selected.back())
 	var teams := RankedPolicy.partition(a,b,selected,rng,wide)

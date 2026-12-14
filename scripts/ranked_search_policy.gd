@@ -106,10 +106,22 @@ static func _pick_from_indices(indices: Array, pool: Array, rng: RandomNumberGen
 				pick = other
 	return pick
 
+# The caller owns a synchronous pick sequence. Once neither side contains
+# rival targets, moving a row from the pool to the selection cannot add one.
+# Do not assume this on older/malformed rows; they take the ordinary path.
+static func has_no_rival_inputs(pool: Array,selected: Array) -> bool:
+	for rows in [pool,selected]:
+		for row in rows:
+			if not row is Dictionary or not row.get("id") is String or row["id"].is_empty(): return false
+			var targets: Variant=row.get("rival_targets")
+			if targets!=null and (not targets is Array or not targets.is_empty()): return false
+	return true
+
 # A rare, soft preference: when a queued player has a declared rival in this
 # same search, give the pair a better chance to enter one lobby. Availability,
 # Elo radius, queue waiting and party commitments remain authoritative.
-static func pick_index(pool: Array, rng: RandomNumberGenerator, waiting: Callable = Callable(), selected: Array = []) -> int:
+static func pick_index(pool: Array, rng: RandomNumberGenerator, waiting: Callable = Callable(), selected: Array = [], no_rival_inputs: bool=false) -> int:
+	if no_rival_inputs: return _pick_from_indices([],pool,rng,waiting)
 	var selected_ids := {}
 	var selected_targets := {}
 	for selected_person in selected:

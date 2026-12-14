@@ -232,11 +232,47 @@ static func player_maps(maps: Array,id: String,team_filter: String = "",order_by
 			return int(am["day"])>int(bm["day"]) if int(am["day"])!=int(bm["day"]) else int(am["id"])>int(bm["id"]))
 	return result
 
+# Same order as player_maps(): recorded archive day, then map serial.
+# This is only the existing small preview; the profile still reads every map.
+static func recent_player_maps(validated: Array,id: String,team_filter: String,limit: int) -> Array:
+	var recent: Array=[]
+	if limit<=0: return recent
+	for i in range(validated.size()-1,-1,-1):
+		var m: Dictionary=validated[i]
+		var day:=int(m["day"])
+		var serial:=int(m["id"])
+		var place:=recent.size()
+		while place>0:
+			var prior: Dictionary=recent[place-1]["match"]
+			var prior_day:=int(prior["day"])
+			var prior_id:=int(prior["id"])
+			if day==prior_day and serial==prior_id:
+				return player_maps(validated,id,team_filter).slice(0,limit)
+			if day<prior_day or (day==prior_day and serial<prior_id): break
+			place-=1
+		# Most archived rows precede the displayed five. There is no need to
+		# visit all ten participants of a map that cannot enter the preview.
+		if place>=limit: continue
+		for p in m["rows"]:
+			if not p is Array or p.size()<11 or str(p[ID])!=id: continue
+			if team_filter.is_empty() or str(m["a"] if int(p[SIDE])==0 else m["b"])==team_filter:
+				recent.insert(place,{"match":m,"row":p})
+				if recent.size()>limit: recent.pop_back()
+			break
+	return recent
+
 static func groups(maps: Array,key: String) -> Array:
 	var entries := {}
+	var by_team:=key=="team"
 	for m in maps:
-		var tags: Array = [m["a"],m["b"]] if key == "team" else [m["event"]]
-		for tag in tags:
+		var tags: Array=[m["a"],m["b"]] if by_team else [m["event"]]
+		# A validated team pair is distinct. Retain the former per-tag walk
+		# for a raw/legacy pair that cannot safely be split into two clubs.
+		var split_people:=by_team and tags[0] is String and tags[1] is String and tags[0]!=tags[1]
+		var home_people: Variant=null
+		var away_people: Variant=null
+		for side in tags.size():
+			var tag: Variant=tags[side]
 			var key_name := str(tag)
 			if not entries.has(key_name): entries[key_name]={"name":key_name,"maps":0,"wins":0,"last_day":0,"rounds":0,"players":{}}
 			var p: Dictionary=entries[key_name]
@@ -247,11 +283,19 @@ static func groups(maps: Array,key: String) -> Array:
 				p["tier"]=tier if p.get("tier",tier)==tier else ""
 			p["rounds"] += int(m["rounds"])
 			p["last_day"] = maxi(int(p["last_day"]),int(m["day"]))
-			if key == "team":
+			if by_team:
 				p["wins"] += int((tag==m["a"])==(int(m["score_a"])>int(m["score_b"])))
+			if split_people:
+				if side==0: home_people=p["players"]
+				else: away_people=p["players"]
+			else:
+				for row in m["rows"]:
+					if not by_team or (m["a"] if int(row[SIDE])==0 else m["b"])==tag:
+						p["players"][str(row[ID])] = true
+		if split_people:
 			for row in m["rows"]:
-				if key != "team" or (m["a"] if int(row[SIDE])==0 else m["b"])==tag:
-					p["players"][str(row[ID])] = true
+				var people: Dictionary=home_people if int(row[SIDE])==0 else away_people
+				people[str(row[ID])]=true
 	var out: Array = entries.values()
 	out.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a["last_day"]) != int(b["last_day"]):

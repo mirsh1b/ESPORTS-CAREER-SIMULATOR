@@ -58,9 +58,8 @@ static func _metrics(t:Control,w:float,items:Array)->void:
 
 static func _player(u,t:Control,w:float,h:float,p:Dictionary)->void:
 	var roster:bool=u.filtered_view=="roster"
-	var played:=Stats.player_maps(u.maps,str(p.id),"" if roster else str(u.opts.team))
-	var recent:Array=played.slice(0,5)
-	var frame:=_background(t,w,str(played[0].match.map) if not played.is_empty() else "MIRAGE")
+	var recent:=Stats.recent_player_maps(u.maps,str(p.id),"" if roster else str(u.opts.team),5)
+	var frame:=_background(t,w,str(recent[0].match.map) if not recent.is_empty() else "MIRAGE")
 	var face:=K.pic(frame,Portal.portrait(u.host,str(p.id)),w-204,0,204,204)
 	face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	var fade:=GradientTexture2D.new()

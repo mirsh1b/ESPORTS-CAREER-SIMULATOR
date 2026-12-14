@@ -16,6 +16,8 @@ const INK := Color("#071515")
 const TEXT := Color("#eff8f6")
 const TEAL := Color("#4df5ce")
 const RED := Color("#ffa076")
+const BOARD_MINIMUM := Vector2(320.0,155.0)
+const BOARD_HINT := "Удерживайте TAB, чтобы посмотреть счёт. Щелчок закрепляет табло без паузы."
 
 static var _volume := 0.53
 static var _muted := false
@@ -45,6 +47,7 @@ var _score_button: Button
 var _board := Scoreboard.new()
 var _speed_strip := SpeedStrip.new()
 var _tab_down := false
+var _board_reveal_pending := false
 var _sound: Button
 var _slider: HSlider
 var _modes: OptionButton
@@ -83,7 +86,8 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_score_button = _button("TAB   ·   Табло",_toggle_board)
 	_score_button.name = "DMShowScoreboard"
 	_score_button.custom_minimum_size.x = 168
-	_score_button.tooltip_text = "Удерживайте TAB, чтобы посмотреть счёт. Щелчок закрепляет табло без паузы."
+	_score_button.tooltip_text = BOARD_HINT
+	_score_button.mouse_exited.connect(_clear_board_room_hint)
 	_speed_strip.setup(ui)
 	_speed_strip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_toolbar.add_child(_speed_strip)
@@ -497,7 +501,7 @@ func _notification(what: int) -> void:
 func _update_board() -> void:
 	# Respect the browser's real clip, including a partially scrolled page.
 	var rect := display.get_global_transform().affine_inverse()*_visible_rect(display)
-	if rect.size.x<320.0 or rect.size.y<155.0:
+	if rect.size.x<BOARD_MINIMUM.x or rect.size.y<BOARD_MINIMUM.y:
 		_dismiss_board()
 		return
 	if _board.position!=rect.position: _board.position = rect.position
@@ -510,12 +514,51 @@ func _show_board(held: bool) -> void:
 	_update_board()
 	if not _board.visible: return
 	hud.hide()
+	_score_button.tooltip_text = BOARD_HINT
 	_score_button.text = "TAB   ·   Закрыть"
 	_style(_score_button,true)
 
 func _toggle_board() -> void:
-	if _board.visible: _dismiss_board()
-	elif _can_use_arena(false,true): _show_board(false)
+	if _board.visible:
+		_dismiss_board()
+		return
+	if _board_reveal_pending or not _can_use_arena(false,true): return
+	_show_board(false)
+	if _board.visible: return
+	var scroll: ScrollContainer = _workspace.get_ref() as ScrollContainer if _workspace else null
+	if not is_instance_valid(scroll) or not scroll.is_ancestor_of(display):
+		_board_needs_room()
+		return
+	var room := display.get_global_transform().affine_inverse()*_visible_rect(scroll)
+	if room.size.x<BOARD_MINIMUM.x or room.size.y<BOARD_MINIMUM.y or display.size.x<BOARD_MINIMUM.x:
+		_board_needs_room()
+		return
+	# Only this deliberate button press can scroll to expose the arena.
+	# Holding TAB still uses the currently visible clip, without scrolling.
+	var before := Vector2i(scroll.scroll_horizontal,scroll.scroll_vertical)
+	scroll.ensure_control_visible(display)
+	if before==Vector2i(scroll.scroll_horizontal,scroll.scroll_vertical):
+		_board_needs_room()
+		return
+	_board_reveal_pending = true
+	_open_board_after_layout.call_deferred(_session)
+
+func _open_board_after_layout(active: Dictionary) -> void:
+	_board_reveal_pending = false
+	if is_queued_for_deletion() or _board.visible or not is_same(active,_session) or not _can_use_arena(false,true): return
+	var ui = _host.get_ref()
+	if ui.has_method("_dm_roster_selected") and ui._dm_roster_selected(active): return
+	_show_board(false)
+	if not _board.visible: _board_needs_room()
+
+func _board_needs_room() -> void:
+	_score_button.text = "Мало места"
+	_score_button.tooltip_text = "Табло не помещается. Прокрутите к арене или увеличьте окно."
+
+func _clear_board_room_hint() -> void:
+	if _board.visible or _score_button.tooltip_text==BOARD_HINT: return
+	_score_button.text = "TAB   ·   Табло"
+	_score_button.tooltip_text = BOARD_HINT
 
 func _input(event: InputEvent) -> void:
 	if not _live or not _watching or not is_instance_valid(stage): return

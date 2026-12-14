@@ -669,14 +669,14 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 		add.tooltip_text = ui._t(reason) if not reason.is_empty() else ui._t(Rules.impression_label(ui.career,id))
 		buttons.add_child(add)
 	if not club_tag.is_empty() and not club_name.is_empty():
-		var team_link: Button = orange_button(ui,club_name+"  ↗",Callable(ui,"_open_club_page").bind(club_tag),false)
+		var team_link: Button = orange_button(ui,club_name+"  ↗",Callable(ui,"_open_club_page").bind(club_tag,0,str(profile["id"])),false)
 		team_link.name = "FaceitProfileTeamLink"
 		team_link.icon=Art.logo(club_tag)
 		team_link.add_theme_constant_override("icon_max_width",22)
 		team_link.expand_icon=true
 		team_link.custom_minimum_size.x=clampf(team_link.get_theme_font("font").get_string_size(team_link.text,HORIZONTAL_ALIGNMENT_LEFT,-1,team_link.get_theme_font_size("font_size")).x+38.0,124.0,260.0)
 		var refresh_team_link:=func():
-			var blocked:=LinkRequest.busy_reason(ui)
+			var blocked:=LinkRequest.busy_reason(ui,true)
 			if not ClubBadge.known(club_tag): blocked="Этого клуба нет в текущем рейтинге."
 			team_link.disabled=not blocked.is_empty()
 			team_link.tooltip_text=blocked if team_link.disabled else "Открыть страницу команды: "+club_name

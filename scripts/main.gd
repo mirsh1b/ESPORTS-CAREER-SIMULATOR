@@ -3896,9 +3896,28 @@ func _save_link_private() -> void:
 		_show_page("SOCIAL")
 		if not saved: page_container.add_child(_label("Не удалось сохранить изменения LINK. Пока они только в памяти.",12,RED,true))
 
+# An open results screen is not proof of settlement. Only a profile reached
+# from the credited room may leave through _show_page's normal site cleanup.
+# This check is read-only: no second result application, saving or room reset.
+func _profile_room_settled() -> bool:
+	if not room_open or not faceit_workspace or active_page!="PROFILE" or profile_return!="FACEIT": return false
+	if match_busy or activity_busy or planner_running or dm_waiting or role_selecting or incident_waiting: return false
+	if room_simulator!=null or not pending_lobby.is_empty() or closing_career or close_requested: return false
+	if not is_instance_valid(page_container) or clock_step_active: return false
+	if faceit_login_required or not _faceit_can_resume() or has_meta("faceit_archive_view"): return false
+	if room_result.is_empty() or room_result.has("_settlement_error") or not is_same(room_result,career.get("last_match")): return false
+	var match_id:=str(room_result.get("profile_match_id",""))
+	var archive: Variant=career.get("profile_match_archive")
+	if match_id.is_empty() or not archive is Dictionary or not archive.get("maps") is Dictionary: return false
+	var card: Variant=archive["maps"].get(match_id)
+	if not card is Dictionary: return false
+	var finished: Variant=card.get("finished_at")
+	return (finished is int or finished is float) and is_finite(float(finished)) and float(finished)>=0.0
+
 func _open_link_identity(id: String,expected_uid: String="") -> void:
 	if career.is_empty() or id.is_empty(): return
-	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting: return
+	if match_busy or activity_busy or planner_running or dm_waiting or role_selecting: return
+	if room_open and (id!=profile_id or not _profile_room_settled()): return
 	var from_alias := id.begins_with("npc_alt_")
 	var source_slot := id
 	if from_alias:
@@ -4043,9 +4062,10 @@ func _back_from_profile() -> void:
 	if active_page==destination and is_instance_valid(page_scroll):
 		page_scroll.set_deferred("scroll_vertical",scroll)
 
-func _open_club_page(tag: String,view: int=0) -> void:
-	if match_busy or activity_busy or planner_running or role_selecting or room_open or dm_waiting:
+func _open_club_page(tag: String,view: int=0,source_profile_id: String="") -> void:
+	if match_busy or activity_busy or planner_running or role_selecting or dm_waiting:
 		return
+	if room_open and (source_profile_id.is_empty() or source_profile_id!=profile_id or not _profile_room_settled()): return
 	# Checking a tag must not materialize a roster before the hub builds it.
 	if tag.is_empty() or GameData.scene_club(tag).is_empty():
 		return

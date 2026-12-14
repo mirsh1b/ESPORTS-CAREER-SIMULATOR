@@ -19,10 +19,11 @@ var _at := 0
 var _serial := 0
 var _clock: Timer
 
-static func busy_reason(ui) -> String:
+static func busy_reason(ui,profile_open: bool=false) -> String:
 	if ui.role_selecting: return "Сейчас идёт выбор ролей. Переход будет доступен после выхода из комнаты матча."
 	if ui.match_busy: return "Идёт матч FACEIT. Дождись его завершения и выйди из комнаты."
-	if ui.room_open: return "Открыта комната матча FACEIT. Вернись к матчу и нажми «"+str(ui._t("BACK TO MATCHMAKING"))+"»."
+	if ui.room_open and not (profile_open and ui.has_method("_profile_room_settled") and ui._profile_room_settled()):
+		return "Открыта комната матча FACEIT. Вернись к матчу и нажми «"+str(ui._t("BACK TO MATCHMAKING"))+"»."
 	if ui.dm_waiting: return "Сначала выйди из очереди на Deathmatch."
 	if ui.planner_running: return "Дождись завершения перемотки в календаре."
 	if ui.activity_busy: return "Сначала заверши текущую активность."
@@ -106,7 +107,7 @@ func _present(remaining: int) -> void:
 			text="Связь с LINK не раскрыта"
 			tooltip_text="Для этого аккаунта нет доступной ссылки."
 	if remaining>0: tooltip_text+=" Повторить через "+Links.faceit_request_wait_text(remaining)+" игрового времени."
-	var blocked:=busy_reason(_ui)
+	var blocked:=busy_reason(_ui,_profile and _mode=="OPEN")
 	if _sender.is_empty(): blocked="Сначала войди в аккаунт FACEIT."
 	disabled=not blocked.is_empty() or _mode not in ["ASK","OPEN","REGISTER"]
 	if not blocked.is_empty(): tooltip_text=blocked
@@ -138,7 +139,8 @@ func _update_wait() -> void:
 		_present(remaining)
 
 func _activate() -> void:
-	if disabled or not is_visible_in_tree() or not is_instance_valid(_ui) or not _ui.faceit_workspace or _busy(_ui): return
+	if disabled or not is_visible_in_tree() or not is_instance_valid(_ui) or not _ui.faceit_workspace: return
+	if not busy_reason(_ui,_profile and _mode=="OPEN").is_empty(): return
 	if _profile:
 		if _ui.active_page!="PROFILE" or _ui.profile_id!=_id: return
 	elif not _in_chat(_ui,_id): return

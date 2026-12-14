@@ -49,6 +49,7 @@ var overlay: Control
 var dock: HBoxContainer
 var dragging := false
 var drag_offset := Vector2.ZERO
+var _drag_grip: Control
 var _return_focus: WeakRef
 const EDGE_MARGIN := 8.0
 const POPUP_GAP := 8.0
@@ -287,9 +288,12 @@ func _grip(parent: Control,node_name: String,height: float) -> void:
 	glyph.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	glyph.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	grip.add_child(glyph)
+	grip.visibility_changed.connect(func():
+		if grip==_drag_grip and not grip.is_visible_in_tree(): _finish_drag())
 	grip.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
 			drag_offset=overlay.get_local_mouse_position()-dock.position
+			_drag_grip=grip
 			dragging=true
 			grip.accept_event())
 
@@ -331,6 +335,7 @@ func _input(event: InputEvent) -> void:
 func _finish_drag() -> void:
 	if not dragging: return
 	dragging=false
+	_drag_grip=null
 	music.save_preferences()
 
 func _notification(what: int) -> void:

@@ -89,13 +89,18 @@ static func roles(ui,parent: Control,profile: Dictionary) -> void:
 	var rows:=UI.bounded_list(parent,1500,"TrainingRoleList")
 	rows.add_theme_constant_override("separation",6 if tight else 12)
 	var today:=int(ui.career.get("day",1))
-	var busy: bool=ui.match_busy or ui.activity_busy
-	var reason: String=ui._calendar_reason("TRAINING")
-	var capped:=float(Attributes.progress_state(Attributes.ensure(ui.career))["used"])>=Attributes.DAILY_PRACTICE_LIMIT-0.00001
+	var periods: Array=[30,365]
+	var totals:=CareerStats.role_kd_windows(ui.career,Roles.ROLES,periods,today)
+	var state: Dictionary={"heading":current,"primary":str(profile["preferred_role"]),"cards":{},"tight":tight,
+		"stamp":Calendar.stamp(ui.career),"scores":hash([profile["role_skills"],profile["role_matches"]]),
+		"reason":ui._calendar_reason("TRAINING"),
+		"capped":float(Attributes.progress_state(Attributes.ensure(ui.career))["used"])>=Attributes.DAILY_PRACTICE_LIMIT-0.00001}
+	parent.set_meta("role_choice_view",state)
 	for role in Roles.ROLES:
 		var ink:=RoleDisplay.ink(role)
 		var primary: bool=profile["preferred_role"]==role
-		var skill:=Roles.skill(profile,role)
+		# init_profile normalized all five scores above.
+		var skill:=float(profile["role_skills"][role])
 		var card:=Hub.panel(rows,"",Hub.ORANGE if primary else Hub.LINE,Hub.ACTIVE if primary else Hub.PANEL,6 if tight else 16)
 		var body:=Hub.row(card,12 if tight else 22)
 		body.custom_minimum_size.y=51 if tight else 93
@@ -115,26 +120,66 @@ static func roles(ui,parent: Control,profile: Dictionary) -> void:
 		games.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		score.add_child(games)
 		_bar(mastery,skill,ink)
-		for period in [30,365]:
-			_record(body,role,period,CareerStats.role_kd(ui.career,role,period,today),tight)
+		for period in periods:
+			_record(body,role,period,totals[role][period],tight)
 		var buttons: BoxContainer=Hub.row(body,8) if size.x>=1170 else Hub.column(body,3)
 		buttons.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		buttons.size_flags_stretch_ratio=1.37 if size.x>=1170 else 0.88
-		var choose:=Hub.action(buttons,"Основная" if primary else "Выбрать",Callable(ui,"_set_preferred_role").bind(role),false,primary,36 if tight else 43)
-		choose.name="TrainingChoose_"+role
-		choose.disabled=busy or ui.planner_running or primary
-		if primary:
-			choose.add_theme_color_override("font_disabled_color",Hub.ORANGE)
-			choose.add_theme_stylebox_override("disabled",Hub._flat(Hub.ACTIVE))
-		UI.set_button_hint(choose,ui._t("This role is already preferred.") if primary else ui._t("Finish the current activity first."))
-		var train:=Hub.action(buttons,"Тренировать",Callable(ui,"_train_role").bind(role),primary,false,36 if tight else 43)
-		train.name="TrainingRole_"+role
-		train.disabled=busy or not reason.is_empty() or skill>=99.0 or capped
-		if train.disabled:
-			var why: String=ui._t("Finish the current activity first.") if busy else ui._t(reason)
-			if why.is_empty():
-				why=ui._t("Role mastery has reached its training limit.") if skill>=99.0 else ui._t("Daily training limit reached.")
-			UI.set_button_hint(train,why)
+		state["cards"][role]={"panel":card.get_parent(),"buttons":buttons,"skill":skill}
+		_role_actions(ui,state,role)
+
+static func _role_actions(ui,state: Dictionary,role: String) -> void:
+	var buttons: BoxContainer=state["cards"][role]["buttons"]
+	var skill:=float(state["cards"][role]["skill"])
+	var primary: bool=state["primary"]==role
+	var tight:=bool(state["tight"])
+	var busy: bool=ui.match_busy or ui.activity_busy
+	var reason: String=state["reason"]
+	var capped:=bool(state["capped"])
+	var choose:=Hub.action(buttons,"Основная" if primary else "Выбрать",Callable(ui,"_set_preferred_role").bind(role),false,primary,36 if tight else 43)
+	choose.name="TrainingChoose_"+role
+	choose.disabled=busy or ui.planner_running or primary
+	if primary:
+		choose.add_theme_color_override("font_disabled_color",Hub.ORANGE)
+		choose.add_theme_stylebox_override("disabled",Hub._flat(Hub.ACTIVE))
+	UI.set_button_hint(choose,ui._t("This role is already preferred.") if primary else ui._t("Finish the current activity first."))
+	var train:=Hub.action(buttons,"Тренировать",Callable(ui,"_train_role").bind(role),primary,false,36 if tight else 43)
+	train.name="TrainingRole_"+role
+	train.disabled=busy or not reason.is_empty() or skill>=99.0 or capped
+	if train.disabled:
+		var why: String=ui._t("Finish the current activity first.") if busy else ui._t(reason)
+		if why.is_empty():
+			why=ui._t("Role mastery has reached its training limit.") if skill>=99.0 else ui._t("Daily training limit reached.")
+		UI.set_button_hint(train,why)
+
+# Choosing a preference does not rewrite a recorded map. Keep the table,
+# pager and scroll position; only the previous and current actions change.
+static func refresh_role_choice(ui,parent: Control,profile: Dictionary) -> bool:
+	var state: Dictionary=parent.get_meta("role_choice_view",{})
+	if state.is_empty() or str(state["stamp"])!=Calendar.stamp(ui.career): return false
+	if state["scores"]!=hash([profile["role_skills"],profile["role_matches"]]): return false
+	var previous:=str(state["primary"])
+	var selected:=str(profile["preferred_role"])
+	var current:=state["heading"] as Label
+	var cards: Dictionary=state["cards"]
+	if not is_instance_valid(current) or not cards.has(previous) or not cards.has(selected): return false
+	for role in [previous,selected]:
+		if not is_instance_valid(cards[role]["panel"]) or not is_instance_valid(cards[role]["buttons"]): return false
+	if previous==selected: return true
+	state["primary"]=selected
+	current.text="Основная роль: %s"%RoleDisplay.title(selected,true)
+	current.tooltip_text=current.text
+	for role in [previous,selected]:
+		var panel: PanelContainer=cards[role]["panel"]
+		var buttons: BoxContainer=cards[role]["buttons"]
+		var primary: bool=role==selected
+		panel.add_theme_stylebox_override("panel",Hub.surface(Hub.ACTIVE if primary else Hub.PANEL,Hub.ORANGE if primary else Hub.LINE,6 if state["tight"] else 16))
+		for child in buttons.get_children():
+			buttons.remove_child(child)
+			child.queue_free()
+		_role_actions(ui,state,role)
+		UI.stabilize_layout(buttons)
+	return true
 
 class RatingDial extends Control:
 	var score: float

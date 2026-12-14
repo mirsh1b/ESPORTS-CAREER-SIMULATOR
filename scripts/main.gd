@@ -1330,6 +1330,19 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		if bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"]):
 			_build_calendar_month(page_sections[id])
 	var next_section: Control = page_sections[id]
+	if section_key=="TRAINING":
+		# A day/identity change may arrive just before a deferred clock refresh.
+		if reset_scroll and not _training_page_current():
+			section_preferences[section_key]=id
+			_show_page(active_page)
+			page_scroll.set_deferred("scroll_vertical",0)
+			return
+		if next_section.get_child_count()==0:
+			var started:=Time.get_ticks_usec()
+			_build_training_section(id,next_section)
+			# Initial display is already polished by _show_page.
+			if reset_scroll: InterfaceUI.stabilize_layout(next_section)
+			_note_ui_stall("training_section:"+id,started)
 	if section_key=="MATCH" and next_section.has_meta("pending_match_report"):
 		next_section.remove_meta("pending_match_report")
 		_build_match_report(id,next_section)
@@ -1833,14 +1846,25 @@ func _living_day() -> void:
 	_calendar_sleep()
 
 
+func _training_scope() -> Array:
+	return [career.get("day"),FaceitAccounts.active_id(career),career.get("matches"),career.get("role_kd_daily_version")]
+
+func _training_page_current() -> bool:
+	var sessions:=page_sections.get("SESSIONS") as Control
+	return is_instance_valid(sessions) and sessions.get_meta("training_scope",[])==_training_scope()
+
 func _training_clock_revision() -> int:
 	var development := Attributes.ensure(career)
 	# History is archival UI data; exclude it from the live refresh signature.
 	var revision_development := development.duplicate()
 	revision_development.erase("history_v1")
 	revision_development.erase("history_version")
+	# player_data returns a new wrapper with the same development reference.
+	# Strip only that wrapper field or the full timeline re-enters the hash.
+	var role_view:=Roles.player_data(career)
+	role_view.erase("development")
 	var cal:=Calendar.state(career)
-	return hash([career.get("day"),revision_development,Form.ensure(career),Roles.player_data(career),DynamicCareer.training_factor(career),Calendar.reason(career,"TRAINING"),Calendar.reason(career,"REST"),cal["energy"],cal["history"],activity_busy,match_busy,planner_running])
+	return hash([_training_scope(),revision_development,Form.ensure(career),role_view,DynamicCareer.training_factor(career),Calendar.reason(career,"TRAINING"),Calendar.reason(career,"REST"),cal["energy"],cal["history"],activity_busy,match_busy,planner_running])
 
 func _training_board_navigate(target: String) -> void:
 	match target:
@@ -1915,7 +1939,6 @@ func _build_training_analytics(skills: Control,development: Dictionary,rows: Arr
 	toggle.name="TrainingDetailsToggle"
 	skills.add_child(details)
 	details.hide()
-	InterfaceUI.stabilize_layout(skills)
 
 func _build_training() -> void:
 	section_key="TRAINING"
@@ -1924,15 +1947,41 @@ func _build_training() -> void:
 	for key in tabs:
 		page_section_buttons[key]=tabs[key]
 		(tabs[key] as Button).toggle_mode=true
-	var sessions := _section_content("SESSIONS")
-	var condition_page := _section_content("CONDITION")
-	var skills := _section_content("SKILLS")
-	var roles := _section_content("ROLES")
+	for key in ["SESSIONS","CONDITION","SKILLS","ROLES"]:
+		_section_content(key)
+	page_sections["SESSIONS"].set_meta("training_scope",_training_scope())
+	_finish_sections("SESSIONS")
+	set_meta("training_clock_revision",_training_clock_revision())
+
+func _build_training_section(id: String,section: Control) -> void:
 	var development := Attributes.ensure(career)
+	if id=="ROLES":
+		AimDevelopmentUI.roles(self,section,Roles.player_data(career))
+		return
+	if id=="CONDITION":
+		AimDevelopmentUI.condition(self,section,development,Attributes.progress_state(development),Calendar.reason(career,"TRAINING",false,-1,true))
+		return
+	# The two consumers share one projection for this page only. Neither
+	# Roles nor Condition needs the six detached training previews or art.
+	var sessions:=page_sections["SESSIONS"] as Control
+	var forecast: Dictionary=sessions.get_meta("training_forecast",{})
+	if forecast.is_empty():
+		forecast=_training_forecast(development)
+		sessions.set_meta("training_forecast",forecast)
+	if id=="SKILLS":
+		_build_training_analytics(section,development,forecast["drills"],"" if forecast["ready"] else str(forecast["reason"]))
+		return
+	var board:=AimTrainingBoard.new()
+	board.name="AimTrainingBoard"
+	board.compact=InterfaceUI.workspace_size(self).y<928.0
+	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	sessions.add_child(board)
+	board.drill_selected.connect(_training_board_selected)
+	board.configure(forecast,Callable(self,"_train"),Callable(self,"_training_board_navigate"))
+
+func _training_forecast(development: Dictionary) -> Dictionary:
 	var ledger := Attributes.progress_state(development)
 	var training_reason := Calendar.reason(career,"TRAINING",false,-1,true)
-	AimDevelopmentUI.condition(self,condition_page,development,ledger,training_reason)
-
 	# Render the approved native board with the actual calendar and attributes.
 	var status_text:=_t(training_reason)
 	if status_text.is_empty() and (match_busy or activity_busy or planner_running):
@@ -1963,27 +2012,9 @@ func _build_training() -> void:
 			targets.append({"name":_t(str(Attributes.LABELS[key])),"current":float(development["attributes"].get(key,0.0)),"delta":float(estimate.get("attributes",{}).get(key,0.0)) if available else null})
 		rows.append({"kind":category,"title":drill[0],"description":drill[2],"skill_rows":targets,"attribute_gains":estimate.get("attributes",{}) if available else {},"ovr":"+%.3f"%float(estimate.get("gain",0.0)) if available else "—","xp":"%.2f"%float(estimate.get("units",0.0)) if available else "—","after_energy":"%d / 100"%maxi(0,int(cal["energy"])-Calendar.TRAIN_ENERGY) if available else "—","after_budget":"%.2f"%maxf(0.0,Attributes.DAILY_PRACTICE_LIMIT-float(ledger["used"])-float(estimate.get("units",0.0))) if available else "—","available":available,"reason":status_text if not ready else _t("Daily learning budget exhausted.") if not available else ""})
 	var history_snapshot:=_training_week_snapshot(cal,int(career.get("day",1)),titles)
-	var board:=AimTrainingBoard.new()
-	board.name="AimTrainingBoard"
-	board.compact=InterfaceUI.workspace_size(self).y<928.0
-	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	sessions.add_child(board)
-	board.drill_selected.connect(_training_board_selected)
 	var board_data: Dictionary={"embedded":true,"selected_kind":str(get_meta("training_selected_kind","AIM")),"ready":ready,"reason":status_text,"load":"%.2f / %.1f"%[float(ledger["used"]),Attributes.DAILY_PRACTICE_LIMIT],"load_ratio":clampf(float(ledger["used"])/Attributes.DAILY_PRACTICE_LIMIT,0.0,1.0),"efficiency":"%.0f%%"%(Attributes.practice_quality(career)*100.0),"duration":"%d мин"%Calendar.TRAIN_MINUTES,"energy_cost":"−%d"%Calendar.TRAIN_ENERGY,"drills":rows}
 	board_data.merge(history_snapshot,true)
-	board.configure(board_data,Callable(self,"_train"),Callable(self,"_training_board_navigate"))
-	# The expensive history graph and its controls are built only when the
-	# skills tab is actually opened, not on every hidden-tab clock refresh.
-	skills.hide()
-	skills.visibility_changed.connect(func():
-		if skills.is_visible_in_tree() and not skills.has_meta("analytics_built"):
-			skills.set_meta("analytics_built",true)
-			_build_training_analytics(skills,development,rows,"" if ready else status_text)
-	)
-
-	AimDevelopmentUI.roles(self,roles,Roles.player_data(career))
-	_finish_sections("SESSIONS")
-	set_meta("training_clock_revision",_training_clock_revision())
+	return board_data
 
 
 func _toggle_training_history(bar: Control,current_roots: Array,historical_roots: Array,historical_day: int) -> void:
@@ -5336,8 +5367,15 @@ func _open_role_choice(required: bool = false) -> void:
 func _set_preferred_role(role: String) -> void:
 	if match_busy or activity_busy or planner_running or not RoleChoice.choose(career,role):
 		return
-	Roles.player_data(career)
+	var started:=Time.get_ticks_usec()
+	var profile:=Roles.player_data(career)
 	var saved: bool = SaveManager.stage_career(career)
+	if saved and active_page=="TRAINING" and section_key=="TRAINING" and not clock_step_active and not clock_refresh_due and _training_page_current():
+		var roles:=page_sections.get("ROLES") as Control
+		if is_instance_valid(roles) and roles.is_visible_in_tree() and AimDevelopmentUI.refresh_role_choice(self,roles,profile):
+			set_meta("training_clock_revision",_training_clock_revision())
+			_note_ui_stall("training_role_choice",started)
+			return
 	_show_page(active_page)
 	if not saved:
 		page_container.add_child(_label("Не удалось сохранить выбранную роль. Изменение пока только в памяти.", 12, RED, true))

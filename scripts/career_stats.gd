@@ -120,46 +120,62 @@ static func _record_role_kd_daily(career: Dictionary,latest_entry: Dictionary) -
 # preferred role. Windows are inclusive and measured in in-game calendar days.
 static func role_kd(career: Dictionary,role: String,window_days: int,current_day: int=-1) -> Dictionary:
 	var selected_role := role.to_upper()
+	return role_kd_windows(career,[selected_role],[window_days],current_day)[selected_role][window_days]
+
+# One read-only pass per view, not one archive merge per role per period.
+# The result contains scalar totals only; it is not attached to the career.
+static func role_kd_windows(career: Dictionary,roles: Array,periods: Array,current_day: int=-1) -> Dictionary:
 	var end_day := maxi(1,current_day if current_day>0 else int(career.get("day",1)))
-	var start_day := maxi(1,end_day-maxi(1,window_days)+1)
-	var kills := 0
-	var deaths := 0
-	var matches := 0
+	var earliest := end_day
+	var totals: Dictionary={}
+	for role in roles:
+		var windows: Dictionary={}
+		for period in periods:
+			var start_day := maxi(1,end_day-maxi(1,int(period))+1)
+			earliest=mini(earliest,start_day)
+			windows[int(period)]={"kills":0,"deaths":0,"matches":0,"kd":-1.0,"available":false,"start_day":start_day,"end_day":end_day}
+		totals[str(role).to_upper()]=windows
 	var raw_daily: Variant=career.get("role_kd_daily",{})
 	if int(career.get("role_kd_daily_version",0))==ROLE_KD_HISTORY_VERSION and raw_daily is Dictionary:
-		for raw_day in raw_daily.keys():
+		for raw_day in raw_daily:
 			var day_key := str(raw_day)
 			if not day_key.is_valid_int(): continue
 			var day := int(day_key)
-			if day<start_day or day>end_day: continue
+			if day<earliest or day>end_day: continue
 			var day_data: Variant=raw_daily[raw_day]
 			if not day_data is Dictionary: continue
-			var role_data: Variant=day_data.get(selected_role,{})
-			if not role_data is Dictionary: continue
-			var raw_kills: Variant=role_data.get("kills")
-			var raw_deaths: Variant=role_data.get("deaths")
-			var raw_matches: Variant=role_data.get("matches")
-			if not _valid_role_counter(raw_kills) or not _valid_role_counter(raw_deaths) or not _valid_role_counter(raw_matches): continue
-			kills+=int(raw_kills)
-			deaths+=int(raw_deaths)
-			matches+=int(raw_matches)
+			for role in totals:
+				var role_data: Variant=day_data.get(role)
+				if role_data is Dictionary:
+					_add_role_windows(totals[role],day,role_data,role_data.get("matches"))
 	else:
 		for raw_row in _role_kd_rows(career):
 			if not raw_row is Dictionary: continue
 			var entry: Dictionary=raw_row
 			if bool(entry.get("generated_history",false)) or entry.has("prehistory_id"): continue
-			if str(entry.get("role","")).to_upper()!=selected_role: continue
+			var recorded := str(entry.get("role","")).to_upper()
+			if not totals.has(recorded): continue
 			var raw_day: Variant=entry.get("day")
-			var raw_kills: Variant=entry.get("kills")
-			var raw_deaths: Variant=entry.get("deaths")
-			if not _valid_role_counter(raw_day) or int(raw_day)<start_day or int(raw_day)>end_day: continue
-			if not _valid_role_counter(raw_kills) or not _valid_role_counter(raw_deaths): continue
-			kills+=int(raw_kills)
-			deaths+=int(raw_deaths)
-			matches+=1
-	var available := matches>0 and deaths>0
-	return {"kills":kills,"deaths":deaths,"matches":matches,"kd":float(kills)/float(deaths) if deaths>0 else -1.0,"available":available,"start_day":start_day,"end_day":end_day}
+			if not _valid_role_counter(raw_day) or int(raw_day)<earliest or int(raw_day)>end_day: continue
+			_add_role_windows(totals[recorded],int(raw_day),entry,1)
+	for role in totals:
+		for period in totals[role]:
+			var bucket: Dictionary=totals[role][period]
+			var deaths := int(bucket["deaths"])
+			bucket["available"]=int(bucket["matches"])>0 and deaths>0
+			bucket["kd"]=float(bucket["kills"])/float(deaths) if deaths>0 else -1.0
+	return totals
 
+static func _add_role_windows(windows: Dictionary,day: int,row: Dictionary,matches: Variant) -> void:
+	var kills: Variant=row.get("kills")
+	var deaths: Variant=row.get("deaths")
+	if not _valid_role_counter(kills) or not _valid_role_counter(deaths) or not _valid_role_counter(matches): return
+	for period in windows:
+		var bucket: Dictionary=windows[period]
+		if day<int(bucket["start_day"]): continue
+		bucket["kills"]+=int(kills)
+		bucket["deaths"]+=int(deaths)
+		bucket["matches"]+=int(matches)
 
 static func build_scoreboard(career: Dictionary, result: Dictionary, rng: RandomNumberGenerator) -> Array[Dictionary]:
 	var names: Array = [str(career.get("player_name", "ROOKIE")), "f0x", "mellow", "rune", "vex", "enemy-1", "enemy-2", "enemy-3", "enemy-4", "enemy-5"]

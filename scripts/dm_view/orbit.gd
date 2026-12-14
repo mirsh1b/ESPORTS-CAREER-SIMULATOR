@@ -27,12 +27,20 @@ var held := false
 var heading := 0.0
 var pitch := 0.0
 var blend := 0.0
-var clearance: Array[AABB] = []
 var _lens_spans := {}
 var _lens_members := PackedInt32Array()
 var _vicinity := AABB()
 var _nearby: Array[AABB] = []
 var _overhangs: Array[AABB] = []
+var lens_generation := 0
+var clearance: Array[AABB] = []:
+	set(value):
+		clearance = value
+		_lens_spans.clear()
+		_lens_members.clear()
+		_vicinity = AABB()
+		_nearby.clear()
+		lens_generation += 1
 var _drag_size := Vector2.ONE
 var _wanted_yaw := 0.0
 var _wanted_pitch := 0.0
@@ -55,10 +63,6 @@ func plant(body: float) -> void:
 # dressing. Keep packed source indices, never another copy of a lens box.
 func use_static_clearance(bounds: Array[AABB]) -> void:
 	clearance = bounds
-	_lens_spans.clear()
-	_lens_members.clear()
-	_vicinity = AABB()
-	_nearby.clear()
 	if bounds.size() < MIN_INDEXED: return
 	var ranges: Array[Vector4i] = []
 	var radius := QUERY_REACH + INDEX_PAD
@@ -266,6 +270,7 @@ func limits(anchor: Vector3, arm: Vector3) -> Vector2:
 	var length_sq := maxf(arm.length_squared(), 0.001)
 	if not _vicinity.encloses(sweep):
 		_vicinity = AABB(anchor - Vector3(7, 0.5, 7), Vector3(14, 4, 14))
+		lens_generation += 1
 		_nearby.clear()
 		var span := _sweep_span(_vicinity)
 		if span.x >= 0:

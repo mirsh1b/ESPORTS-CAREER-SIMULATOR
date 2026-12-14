@@ -14,6 +14,18 @@ const Orbit = preload("res://scripts/dm_view/orbit.gd")
 
 const SPAWN_CUT := 0.16
 
+class ArmProbe:
+	var layout: Layout
+	var generation := -1
+	var anchor := Vector3.ZERO
+	var arm := Vector2.ZERO
+	var low := false
+	var floor_cut := 1.0
+	var lens_room := Vector2.ZERO
+
+var _wide_probe := ArmProbe.new()
+var _centre_probe := ArmProbe.new()
+var _travel_probe := ArmProbe.new()
 var crowd: Space
 var audio := Sound.new()
 var camera := Camera3D.new()
@@ -100,6 +112,7 @@ func fit(logical: Vector2, factor: float) -> bool:
 
 func _resize() -> void:
 	if _layout.x < 2.0 or _layout.y < 2.0: return
+	_reset_arm_probes()
 	quality_fit_pending = false
 	var scale_factor := minf(_density,minf(_pixel_budget/_layout.x,1110.0/_layout.y))
 	var wanted := Vector2i(maxi(2,roundi(_layout.x*scale_factor)),maxi(2,roundi(_layout.y*scale_factor)))
@@ -128,6 +141,7 @@ func orbit_active() -> bool:
 
 func cancel_orbit() -> void:
 	_orbit.cancel()
+	_reset_arm_probes()
 
 func _watching(player: Runner) -> bool:
 	return is_instance_valid(player) and player.visible and player.get_instance_id() == _subject and player.life == _life
@@ -164,8 +178,10 @@ func park_view() -> void:
 	# Presentation only. Set the arm from the actual body on return to 3D,
 	# even when the player was never killed while the picture was hidden.
 	if _subject!=0: _detach()
+	else: _reset_arm_probes()
 
 func _detach() -> void:
+	_reset_arm_probes()
 	_subject = 0
 	_life = -1
 	_settle = false
@@ -205,6 +221,7 @@ func _track(player: Runner, dt: float, flow: Flow) -> void:
 		# A re-opened viewport isn't a respawn. Cut straight to the new
 		# body rather than easing through the map from the last position.
 		var returned := _subject == player.get_instance_id() and _life > 0 and player.life > _life
+		_reset_arm_probes()
 		_orbit.plant(player.rotation.y)
 		_subject = player.get_instance_id()
 		_headroom = Orbit.HEADROOM
@@ -266,6 +283,28 @@ func _frame_body(player: Runner, flow: Flow, dt: float) -> void:
 			wall = 1.0 - smoothstep(0.31, 0.93, crowd.plan.fraction(from_body, from_body + ahead))
 	_orbit.steer(player.rotation.y, opening, wall, dt)
 
+func _reset_arm_probes() -> void:
+	_wide_probe.generation = -1
+	_centre_probe.generation = -1
+	_travel_probe.generation = -1
+
+func _probe_arm(probe: ArmProbe, anchor: Vector3, arm: Vector2, low: bool) -> void:
+	var layout := crowd.plan
+	# These are geometry results only. The viewport, turn, fade, shoulder
+	# and actual camera still compose on every original frame.
+	if (probe.anchor == anchor and probe.arm == arm and probe.low == low
+		and probe.layout == layout and probe.generation == _orbit.lens_generation):
+		return
+	var ground := Layout.ground(anchor)
+	probe.floor_cut = layout.fraction(ground, ground + arm, low)
+	probe.lens_room = _orbit.limits(anchor, Layout.lift(arm))
+	probe.anchor = anchor
+	probe.arm = arm
+	probe.low = low
+	probe.layout = layout
+	# Capture after limits(): refreshing the vicinity may advance its revision.
+	probe.generation = _orbit.lens_generation if anchor.is_finite() and arm.is_finite() else -1
+
 func _compose(player: Runner, dt: float) -> void:
 	var settling := _orbit.pending() or _orbit.held or _settle
 	_orbit.advance(_orbit.frame_yaw, dt)
@@ -292,20 +331,21 @@ func _compose(player: Runner, dt: float) -> void:
 	var central := Layout.ground(-axis * back)
 	var wide := central + Layout.ground(side) * (1.307 - 0.438 * narrow) * (1.0 - mix_in)
 
-	var ground := Layout.ground(anchor)
 	var low := height < 1.53
-	var forward := crowd.plan.fraction(ground, ground + wide, low)
+	_probe_arm(_wide_probe, anchor, wide, low)
+	var forward := _wide_probe.floor_cut
 	# Compare actual padded arm room as well as the shared floor plan.
 	# A portal post or shop return can obstruct just the wide shoulder.
-	var wide_room := _orbit.limits(anchor, Layout.lift(wide))
+	var wide_room := _wide_probe.lens_room
 	var shoulder_room := minf(forward, wide_room.x)
 	var adjusted := 1.0
 	var centre_fraction := 0.0
 	var centre_room := Vector2.ZERO
 	var centre_checked := shoulder_room < 0.98 and mix_in < 0.999
 	if centre_checked:
-		centre_fraction = crowd.plan.fraction(ground, ground + central, low)
-		centre_room = _orbit.limits(anchor, Layout.lift(central))
+		_probe_arm(_centre_probe, anchor, central, low)
+		centre_fraction = _centre_probe.floor_cut
+		centre_room = _centre_probe.lens_room
 		adjusted = 1.0 - smoothstep(0.03, 0.44, minf(centre_fraction, centre_room.x) - shoulder_room)
 	_shoulder = move_toward(_shoulder, adjusted, dt * 4.65)
 	var travel := central.lerp(wide, _shoulder) if _shoulder < 0.999 else wide
@@ -318,8 +358,9 @@ func _compose(player: Runner, dt: float) -> void:
 			fraction = centre_fraction
 			room = centre_room
 		elif centre_checked or travel != wide:
-			fraction = crowd.plan.fraction(ground, ground + travel, low)
-			room = _orbit.limits(anchor, Layout.lift(travel))
+			_probe_arm(_travel_probe, anchor, travel, low)
+			fraction = _travel_probe.floor_cut
+			room = _travel_probe.lens_room
 	var limit := maxf(0.0, fraction - 0.085) if fraction < 1.0 else 1.0
 	limit = minf(limit, room.x)
 	# Obstructions shorten the arm immediately. Extension and rising out

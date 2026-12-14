@@ -365,4 +365,15 @@ static func retain(c: Dictionary,used: Dictionary) -> void:
 	var root:=_dict(c.get(FIELD))
 	for observer in root:
 		if not _person(observer): continue
-		for id in _refs(_dict(root[observer]).get(BRANCH,[])): used[id]=true
+		var raw: Variant=_dict(root[observer]).get(BRANCH)
+		if not raw is Array: continue
+		# Player/account histories are retained first. If even the entire
+		# raw list is already protected, its normalized subset adds nothing.
+		# Otherwise keep the normal bounded, sorted legacy repair unchanged.
+		var covered:=true
+		for id in raw:
+			if not id is String or not is_same(used.get(id),true):
+				covered=false
+				break
+		if not covered:
+			for id in _refs(raw): used[id]=true

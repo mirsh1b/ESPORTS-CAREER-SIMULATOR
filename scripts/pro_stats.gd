@@ -268,7 +268,7 @@ static func groups(maps: Array,key: String) -> Array:
 		var tags: Array=[m["a"],m["b"]] if by_team else [m["event"]]
 		# A validated team pair is distinct. Retain the former per-tag walk
 		# for a raw/legacy pair that cannot safely be split into two clubs.
-		var split_people:=by_team and tags[0] is String and tags[1] is String and tags[0]!=tags[1]
+		var split_people: bool=by_team and tags[0] is String and tags[1] is String and tags[0]!=tags[1]
 		var home_people: Variant=null
 		var away_people: Variant=null
 		for side in tags.size():

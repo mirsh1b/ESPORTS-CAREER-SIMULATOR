@@ -18,9 +18,12 @@ const STATUS := "QUEUED FOR FACEIT"
 const DECLINE_COOLDOWN := 30
 const _EMPTY_ENTRY := {} # Read-only fallback, never inserted into the registry.
 
+const _STATE_TEMPLATE := {"entries":{},"cooldown":{},"tick":-1,"serial":0,"joined":0,"withdrawn":0,"offers":0,"declined":0,"matched":0,"human":{},"last_player_declines":0}
+
 static func state(c: Dictionary) -> Dictionary:
-	var s: Dictionary = c.get("shared_faceit_queue",{}) if c.get("shared_faceit_queue",{}) is Dictionary else {}
-	Schema.fill(s,{"entries":{},"cooldown":{},"tick":-1,"serial":0,"joined":0,"withdrawn":0,"offers":0,"declined":0,"matched":0,"human":{},"last_player_declines":0})
+	var raw_state: Variant=c.get("shared_faceit_queue")
+	var s: Dictionary=raw_state if raw_state is Dictionary else {}
+	Schema.fill_template(s,_STATE_TEMPLATE)
 	c["shared_faceit_queue"] = s
 	return s
 

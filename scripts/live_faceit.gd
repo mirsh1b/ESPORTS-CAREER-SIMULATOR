@@ -237,9 +237,12 @@ func _validate_early_round(early: Dictionary,s: Dictionary,start: int,minutes: i
 	return valid
 
 
+const _STATE_TEMPLATE := {"active": [], "recent": [], "serial": 0, "carry": 0, "last_spawn": -1, "daily_completed": {}, "completed_maps": 0, "completed_rounds": 0, "following": [], "follow_news": []}
+
 func state(career: Dictionary) -> Dictionary:
-	var s: Dictionary = career.get("live_faceit", {}) if career.get("live_faceit", {}) is Dictionary else {}
-	Schema.fill(s, {"active": [], "recent": [], "serial": 0, "carry": 0, "last_spawn": -1, "daily_completed": {}, "completed_maps": 0, "completed_rounds": 0, "following": [], "follow_news": []})
+	var raw_state: Variant=career.get("live_faceit")
+	var s: Dictionary=raw_state if raw_state is Dictionary else {}
+	Schema.fill_template(s,_STATE_TEMPLATE)
 	# Legacy entries named people, not the account originally selected.
 	# Preserve the original primary account UID only; never guess aliases
 	# or subscribe to whichever replacement account that person now uses.

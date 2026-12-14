@@ -47,10 +47,12 @@ const EPOCH := Dates.EPOCH
 static func aim_duration(rounds: int) -> int:
 	return AIM_WARMUP_MINUTES+maxi(0,rounds)*AIM_ROUND_MINUTES
 
+const _STATE_TEMPLATE := {"minute": MORNING, "energy": 100, "training": 0, "matches": 0, "aim": 0, "matches_since_break": 0, "last_sleep_minutes": 0, "awake_minutes": 0, "activity_starts": [], "history": []}
+
 static func state(c: Dictionary) -> Dictionary:
-	var s: Dictionary = c.get("calendar", {}) if c.get("calendar", {}) is Dictionary else {}
-	var defaults := {"minute": MORNING, "energy": 100, "training": 0, "matches": 0, "aim": 0, "matches_since_break": 0, "last_sleep_minutes": 0, "awake_minutes": 0, "activity_starts": [], "history": []}
-	Schema.fill(s,defaults)
+	var raw_state: Variant=c.get("calendar")
+	var s: Dictionary=raw_state if raw_state is Dictionary else {}
+	Schema.fill_template(s,_STATE_TEMPLATE)
 	s["minute"] = clampi(int(s["minute"]), 0, 1439)
 	s["energy"] = clampi(int(s["energy"]), 0, 100)
 	s["training"] = maxi(0, int(s["training"]))

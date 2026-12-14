@@ -104,15 +104,20 @@ const NPC_HISTORY_LIMIT := 40
 const RATING_VERSION := 2
 const PREHISTORY_DAYS := 90
 
+const _STATE_TEMPLATE := {"played": 0, "wins": 0, "losses": 0, "streak": 0, "history": [], "npc_delta": {}, "npc_stats": {}, "npc_history": [], "npc_last_day": 0, "registration": {}, "daily_cups": [], "daily_cup_day": 0, "npc_cups": [], "cup": {}, "cups": [], "titles": 0, "prize": 0, "next_cup_day": 1, "mode_stats": {}, "serial": 0}
+
 static func state(c: Dictionary) -> Dictionary:
-	var s: Dictionary = c.get("aim_hub", {}) if c.get("aim_hub", {}) is Dictionary else {}
-	# Old saves keep their existing scale and history. New careers have no seed Elo.
-	var legacy_version := 1 if s.has("elo") or s.has("npc_delta") else RATING_VERSION
-	var saved_version: Variant = s.get("rating_version",legacy_version)
-	var version := int(saved_version) if Schema.compatible(saved_version,0) else legacy_version
-	var initial := 0 if version>=RATING_VERSION else 1000
-	var defaults := {"rating_version":version,"ranked_played":0,"elo": initial, "peak": initial, "played": 0, "wins": 0, "losses": 0, "streak": 0, "history": [], "npc_delta": {}, "npc_stats": {}, "npc_history": [], "npc_last_day": 0, "registration": {}, "daily_cups": [], "daily_cup_day": 0, "npc_cups": [], "cup": {}, "cups": [], "titles": 0, "prize": 0, "next_cup_day": 1, "mode_stats": {}, "serial": 0}
-	Schema.fill(s,defaults)
+	var raw_state: Variant=c.get("aim_hub")
+	var s: Dictionary=raw_state if raw_state is Dictionary else {}
+	# Keep legacy version detection ahead of all inserted fields, and keep
+	# the historical order of these four dynamic/default entries.
+	if not Schema.compatible(s.get("rating_version"),0):
+		s["rating_version"]=1 if s.has("elo") or s.has("npc_delta") else RATING_VERSION
+	var initial:=0 if int(s["rating_version"])>=RATING_VERSION else 1000
+	if not Schema.compatible(s.get("ranked_played"),0): s["ranked_played"]=0
+	if not Schema.compatible(s.get("elo"),0): s["elo"]=initial
+	if not Schema.compatible(s.get("peak"),0): s["peak"]=initial
+	Schema.fill_template(s,_STATE_TEMPLATE)
 	s["elo"] = clampi(int(s["elo"]),0 if int(s["rating_version"])>=RATING_VERSION else 100,4000)
 	s["peak"] = maxi(int(s["elo"]),int(s["peak"]))
 	var cup: Dictionary = s["cup"]

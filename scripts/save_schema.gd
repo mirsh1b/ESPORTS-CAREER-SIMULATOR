@@ -15,6 +15,20 @@ static func fill(data: Dictionary, defaults: Dictionary) -> void:
 		if not data.has(key) or not compatible(data[key], defaults[key]):
 			data[key] = defaults[key]
 
+# For hot state readers only. A constant template is never inserted into
+# the save: create fresh, writable containers only on repair or creation.
+# Ordered validation and numeric compatibility are identical to fill().
+static func fill_template(data: Dictionary,defaults: Dictionary) -> void:
+	for key in defaults:
+		var fallback: Variant=defaults[key]
+		if data.has(key) and compatible(data[key],fallback): continue
+		if fallback is Array:
+			data[key]=[] if fallback.is_empty() else fallback.duplicate(true)
+		elif fallback is Dictionary:
+			data[key]={} if fallback.is_empty() else fallback.duplicate(true)
+		else:
+			data[key]=fallback
+
 static func dictionary_rows(value: Variant) -> Array:
 	var result: Array = []
 	if value is Array:

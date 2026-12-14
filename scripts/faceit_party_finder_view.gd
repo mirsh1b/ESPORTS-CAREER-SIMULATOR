@@ -377,7 +377,7 @@ func _render() -> void:
 	if not demo:
 		_button(party,"К лобби FACEIT",func(): lobby_requested.emit(),not own_party.is_empty()).disabled=controls_locked
 	_label(party,"ВАЖНО",12,ORANGE,true)
-	var hint:=_label(party,"Отклик не гарантирует вступление. Учитываются состав, ELO, занятость и согласие игроков.",14,MUTED)
+	var hint:=_label(party,"Капитан сравнит твой ELO со своим и со средним по пати. Важны роль и до 10 последних карт FACEIT за 28 дней. Без истории нет штрафа. Вступить можно с согласия всей пати.",14,MUTED)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _refresh_captain_inbox() -> void:
@@ -409,7 +409,14 @@ func _card(g: Dictionary) -> void:
 	_label(details,"%d ELO · средний"%int(g["avg"]),15,ORANGE,true)
 	if recruiting:
 		var wanted := str(g["wanted"])
-		_label(details,"Желательно: "+wanted,13,_role_color(wanted)).tooltip_text="Это пожелание капитана, а не обязательное условие отклика."
+		var matched:=not wanted.is_empty() and wanted!="—" and wanted==str(own.get("role",""))
+		var preference:="Твоя роль подходит: " if matched else "Желательно: "
+		_label(details,preference+wanted,13,GREEN if matched else _role_color(wanted)).tooltip_text="Это пожелание капитана, а не обязательное условие отклика."
+		if not demo and own.has("elo"):
+			var delta:=int(own["elo"])-int(g["avg"])
+			var difference:=("+" if delta>0 else "")+str(delta)
+			var comparison:="Твой ELO равен среднему" if delta==0 else "Ты: %s ELO к среднему"%difference
+			_label(details,comparison,13,GREEN if delta>0 else MUTED).tooltip_text="Сравнение с текущей пати. Более высокий ELO помогает, но не гарантирует вступление."
 	if int(g.get("matches",0))>0: _label(details,"Матчей вместе: %d"%int(g["matches"]),13,MUTED)
 	var capacity:=VBoxContainer.new(); capacity.custom_minimum_size.x=125; capacity.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(capacity)
 	_slots(capacity,g["players"].size(),target)

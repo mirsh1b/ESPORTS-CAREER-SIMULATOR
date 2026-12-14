@@ -540,7 +540,8 @@ func _reuse(frame: Dictionary, known_raw: PackedByteArray = PackedByteArray(), k
 		if not _ok: return false
 	var offset := int(frame.get("offset",-1))
 	if offset<Codec.HEADER_BYTES or offset>_source_bytes-8: return false
-	_source.seek(offset)
+	# Contiguous reused frames already follow the current buffered read.
+	if _source.get_position()!=offset: _source.seek(offset)
 	var header := _source.get_buffer(8)
 	if header.size()!=8: return false
 	var count := header.decode_u32(0)
@@ -580,7 +581,8 @@ func _open_output() -> bool:
 			if _source==null:
 				_ok=false
 				break
-			_source.seek(int(item["source"]))
+			var offset: int=item["source"]
+			if _source.get_position()!=offset: _source.seek(offset)
 			var size: int=item["size"]
 			var bytes := _source.get_buffer(size)
 			if bytes.size()!=size:

@@ -108,13 +108,13 @@ static func _reserved(c: Dictionary, external: Array) -> Dictionary:
 			result[Accounts.owner_id(str(id))] = true
 	return result
 
-static func _unique_id(c: Dictionary) -> String:
+static func _unique_id(c: Dictionary, reserved: Dictionary = {}) -> String:
 	var s := state(c)
 	var taken := {}
 	for p in c.get("faceit_players", []):
-		taken[str(p["id"])] = true
+		if p is Dictionary: taken[str(p.get("id",""))] = true
 	var id := "npc_%04d" % int(s["next_id"])
-	while taken.has(id) or s["retired"].has(id) or Streamers.seed_slot(id)>=0:
+	while taken.has(id) or reserved.has(id) or s["retired"].has(id) or Streamers.seed_slot(id)>=0:
 		s["next_id"] = int(s["next_id"]) + 1
 		id = "npc_%04d" % int(s["next_id"])
 	s["next_id"] = int(s["next_id"]) + 1
@@ -133,8 +133,8 @@ static func _birth_seed(c: Dictionary,s: Dictionary) -> String:
 	s["birth_seed_v2"]=seed
 	return seed
 
-static func newcomer(c: Dictionary, slot: int, day: int) -> Dictionary:
-	var id := _unique_id(c)
+static func newcomer(c: Dictionary, slot: int, day: int, recovery: Dictionary = {}) -> Dictionary:
+	var id := _unique_id(c, recovery.get("ids",{}))
 	var s := state(c)
 	var serial := maxi(int(s.get("birth_serial_v2",0)),int(s["newcomers"]))
 	var spec := Blueprint.make(_birth_seed(c,s),serial)
@@ -143,15 +143,9 @@ static func newcomer(c: Dictionary, slot: int, day: int) -> Dictionary:
 	var birth := day - ceili(float(age) * Attributes.YEAR_DAYS) - int(spec["birthday_offset"])
 	# Same initial account rating as the human; real wins/losses earn all changes.
 	var elo := Accounts.START_ELO
-	var name := str(spec["name"])
-	if not Accounts.valid_name(c,name):
-		var stem := name.left(9)
-		var suffix := id.trim_prefix("npc_")
-		name=stem+suffix
-		var attempt := 0
-		while not Accounts.valid_name(c,name):
-			attempt+=1
-			name=stem.left(6)+suffix+"_"+str(attempt)
+	var name := Accounts.npc_nickname(c, str(spec["seed"]), str(spec["name"]), recovery.get("names",{}))
+	spec["name"] = name
+	if recovery.has("names"): recovery["names"][name.to_lower()] = true
 	var p := {"id":id,"name":name,"country":"EU","elo":elo,"skill":float(spec["start"]),"matches":0,"history":[],"population_slot":slot,"debut_day":day,"day":day,"career_life":{"birth_day":birth},"generation_v2":spec,"preferred_role":str(spec["role"]),"npc_category":"FACEIT","elo_calibrated_v2":true}
 	var development := Attributes.ensure(p)
 	Attributes.sync_age(p,day,false)
@@ -481,6 +475,7 @@ static func restore_public_careers(c: Dictionary,day: int) -> int:
 		Attributes.ensure(p,str(id),false)
 		Attributes.sync_age(p,day,false)
 		players.append(p)
+		Accounts.repair_registered_nickname(c,p,str(p.get("faceit_account_uid","")),"faceit_name")
 		active[str(id)]=true
 		retired.erase(id)
 		s["pending_retirements_v2"].erase(id)

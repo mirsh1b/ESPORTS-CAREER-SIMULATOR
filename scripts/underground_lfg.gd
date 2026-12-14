@@ -348,6 +348,18 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 		s["cooldown"][id]=now+POST_COOLDOWN
 		used[id]=true
 
+# Listing a stale agreement must not fall through to a retired person or
+# reveal the private LINK name after their last FACEIT account was sold.
+static func active_primary(c: Dictionary,id: String) -> bool:
+	if id.is_empty() or id=="you" or id.begins_with("npc_alt_"): return false
+	var players: Variant=c.get("faceit_players")
+	if not players is Array: return false
+	var p:=Accounts.RosterLookup.active(players,id)
+	if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or bool(p.get("is_alias",false)): return false
+	if bool(p.get("faceit_no_account",false)) or bool(p.get("locked",false)) or bool(p.get("darknet_contract",false)): return false
+	var nick: Variant=p.get("faceit_name",p.get("name",""))
+	return nick is String and not nick.strip_edges().is_empty()
+
 # Read-only catalogue. Completed agreements are visible, never recruitable.
 # The finder can show active matches too; they must never be returned as
 # possible invitations, reservations or join targets to gameplay callers.
@@ -366,6 +378,7 @@ static func listing_rows(c: Dictionary,include_playing: bool=false) -> Array:
 			if not _valid_row(row) or str(row["phase"])!=phase or now>=int(row.get("until",0)): continue
 			var ids: Array=row["members"]
 			if ids.any(func(id): return seen.has(id)): continue
+			if c.has("faceit_players") and not ids.all(func(id): return active_primary(c,id)): continue
 			for id in ids: seen[id]=true
 			if (phase=="PLAYING" and not include_playing) or ids.any(func(id): return id in reserved): continue
 			if phase in ["OPEN","QUEUED"] and not ids.all(func(id): return entries.has(id) and now<int(entries[id].get("until",0))): continue

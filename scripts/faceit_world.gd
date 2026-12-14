@@ -300,6 +300,16 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 				pro_tiers[str(nickname)] = str(division["tier"])
 	for i in range(BASE_POPULATION):
 		names.append(Nicknames.for_index(i))
+	# During partial recovery the roster is published in two passes: earlier
+	# births are not yet visible in the first, saved tail rows in the second.
+	# Reserve both without adding placeholder players or persisting an index.
+	var recovery := {"ids":{}, "names":{}}
+	for row in previous.values()+extra_rows:
+		recovery["ids"][str(row.get("id",""))] = true
+		for key in ["name","faceit_name"]:
+			if row.has(key): recovery["names"][str(row[key]).to_lower()] = true
+	for i in range(BASE_POPULATION):
+		if not previous.has(i): recovery["names"][names[i].to_lower()] = true
 	var generated: Array = []
 	var ratings := Balance.initial_ratings(names, pro_tiers, rng)
 	for i in range(BASE_POPULATION):
@@ -310,7 +320,7 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 		var player := {"id": "npc_%04d" % i, "name": names[i], "country": COUNTRIES[rng.randi_range(0, COUNTRIES.size() - 1)], "elo": elo, "skill": skill, "matches": 0, "history": []}
 		var old: Dictionary = previous.get(i, {})
 		if old.is_empty() and (Generations.retired(career,str(player["id"])) or returned_ids.has(str(player["id"]))):
-			generated.append(Generations.newcomer(career, i, int(career.get("day", 1))))
+			generated.append(Generations.newcomer(career, i, int(career.get("day", 1)), recovery))
 			continue
 		if not old.is_empty():
 			for key in old:
@@ -340,9 +350,9 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 		if not old.is_empty():
 			generated.append(old)
 		elif Generations.retired(career,Streamers.identity(slot)) or returned_ids.has(Streamers.identity(slot)):
-			generated.append(Generations.newcomer(career,slot,int(career.get("day",1))))
+			generated.append(Generations.newcomer(career,slot,int(career.get("day",1)),recovery))
 		else:
-			generated.append(_streamer(career,slot))
+			generated.append(_streamer(career,slot,recovery))
 	# A later catalog expansion can shift the tail, but must never erase it.
 	var used_ids := {}
 	for row in generated: used_ids[str(row.get("id",""))]=true
@@ -623,15 +633,15 @@ static func _migrate_npc_sleep(c: Dictionary) -> void:
 
 # The added public identities occupy dedicated slots and use disjoint IDs
 # from the monotonically allocated youth generation IDs.
-static func _streamer(c: Dictionary, slot: int) -> Dictionary:
+static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Dictionary:
 	var id := Streamers.identity(slot)
 	# Keep the permanent catalog slot but give it a new procedural identity.
-	if id==Streamers.REMOVED_MEDIA_ID: return Generations.newcomer(c,slot,int(c.get("day",1)))
+	if id==Streamers.REMOVED_MEDIA_ID: return Generations.newcomer(c,slot,int(c.get("day",1)),recovery)
 	var source := Streamers.roster_profile(id)
 	var candidate := str(source["name"])
 	var display := candidate
 	var suffix := 1
-	while not Accounts.valid_name(c,display):
+	while recovery.get("names",{}).has(display.to_lower()) or not Accounts.valid_name(c,display):
 		display = candidate.left(15)+"_"+str(suffix)
 		suffix += 1
 	var day := int(c.get("day",1))

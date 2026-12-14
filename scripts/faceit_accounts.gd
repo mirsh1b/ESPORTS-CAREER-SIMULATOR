@@ -9,6 +9,7 @@ const Registration = preload("res://scripts/faceit_registration.gd")
 const AccountMarket = preload("res://scripts/faceit_account_market.gd")
 const UIDMigration = preload("res://scripts/identity_uid_migration.gd")
 const AltPolicy = preload("res://scripts/npc_alt_policy.gd")
+const Blueprint = preload("res://scripts/generation_blueprint.gd")
 const LinkConsent = preload("res://scripts/link_faceit_connections.gd")
 const REGISTRATION_FEE := Registration.FEE
 const LIMIT := AccountMarket.ACCOUNT_LIMIT
@@ -193,9 +194,35 @@ static func valid_name(c: Dictionary, raw: String, exclude: String = "") -> bool
 	var generations: Dictionary = c.get("npc_generations", {})
 	for key in ["retired", "retired_aliases"]:
 		for p in generations.get(key, {}).values():
-			if p is Dictionary and str(p.get("name", "")).nocasecmp_to(name) == 0:
+			if p is Dictionary and (str(p.get("name", "")).nocasecmp_to(name) == 0 or str(p.get("faceit_name", "")).nocasecmp_to(name) == 0):
 				return false
 	return true
+
+# Separate name draws from gameplay. A collision never appends a physical
+# person's ID or changes the serial used by the account ownership ledger.
+static func npc_nickname(c: Dictionary, key: String, preferred: String = "", reserved: Dictionary = {}) -> String:
+	var history: Variant = c.get("world_prehistory", {})
+	var seed := str(history.get("generation_seed", "")) if history is Dictionary else ""
+	var rng := Blueprint.rng_for(seed, "nickname/" + key)
+	var candidate := preferred if not preferred.is_empty() else Blueprint.nickname(rng)
+	var attempt := 0
+	var stem := str(Blueprint.ROOTS[rng.randi_range(0, Blueprint.ROOTS.size()-1)])
+	var suffix := rng.randi_range(10, 99)
+	while reserved.has(candidate.to_lower()) or not valid_name(c, candidate):
+		attempt += 1
+		candidate = Blueprint.nickname(rng) if attempt <= 24 else stem + str(suffix + attempt)
+	return candidate
+
+# Only fix the exact machine-generated name attached to its original UID.
+# After a sale the current holder/slot is not necessarily the creator.
+static func repair_registered_nickname(c: Dictionary, row: Dictionary, uid: String, field: String = "name") -> void:
+	if not uid.begins_with("faceit_registered_npc_"): return
+	var tail := uid.trim_prefix("faceit_registered_npc_")
+	if row.get(field) != "new_" + tail: return
+	var parts := tail.split("_")
+	if parts.size() != 2 or UIDMigration._serial(parts[1]) == 0: return
+	if not parts[0].is_valid_int() or int(parts[0]) < 0 or ("%04d" % int(parts[0])) != parts[0]: return
+	row[field] = npc_nickname(c, uid)
 
 static func rename_first(c: Dictionary, raw: String) -> bool:
 	if active_id(c) != "main" or int(c.get("matches", 0)) > 0 or not valid_name(c, raw, "main"):
@@ -537,6 +564,17 @@ static func _candidates(c: Dictionary) -> Array:
 
 static func ensure_npcs(c: Dictionary) -> void:
 	var s := state(c)
+	if not bool(s.get("registered_nicknames_v1", false)):
+		# Active NPC accounts only. Save human purchases, ongoing loans, LINK
+		# identities, archives and completed match snapshots exactly as recorded.
+		for p in c.get("faceit_players", []):
+			if not p is Dictionary or p.has("retired_day") or bool(p.get("retired", false)) or bool(p.get("faceit_no_account", false)): continue
+			if bool(p.get("locked", false)) or bool(p.get("darknet_contract", false)): continue
+			repair_registered_nickname(c, p, str(p.get("faceit_account_uid", "")), "faceit_name")
+		for row in s["npc"].values():
+			if not row is Dictionary or row.has("retired_day") or bool(row.get("locked", false)) or bool(row.get("darknet_contract", false)): continue
+			repair_registered_nickname(c, row, str(row.get("account_uid", "")))
+		s["registered_nicknames_v1"] = true
 	if bool(s["seeded"]):
 		return
 	var rng := RandomNumberGenerator.new()
@@ -604,6 +642,10 @@ static func npc_profile(c: Dictionary, id: String) -> Dictionary:
 	var view := p.duplicate()
 	view.erase("_npc_account_intents")
 	view.erase("link_identity")
+	# Party cards prefer faceit_name over name. An alt must never inherit
+	# the name or registration date of its holder's primary account.
+	view.erase("faceit_name")
+	view.erase("faceit_account_created")
 	LinkConsent.strip_account_consent(view)
 	# The physical owner supplies ability and condition; the selected account
 	# supplies all public FACEIT counters and social data, including aliases.

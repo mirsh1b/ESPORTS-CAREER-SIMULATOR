@@ -344,6 +344,9 @@ static func _give(c: Dictionary, owner: String, a: Dictionary) -> void:
 			s["active"]=slot
 			s["signed_in"]=false
 		return
+	# A legacy contract can keep the account on loan through initial load.
+	# Repair it only on return to an NPC, never in the player's inventory.
+	if bool(a.get("locked",false)): Accounts.repair_registered_nickname(c,a,str(a["uid"]))
 	var p:=person(c,owner)
 	if bool(p.get("faceit_no_account",false)):
 		_install_primary(p,a)
@@ -558,13 +561,12 @@ static func register_npc(c: Dictionary,p: Dictionary,day: int,pro_recovery: bool
 	var s:=Accounts.state(c)
 	var serials: Dictionary=s["next_npc_serial"]
 	var serial:=maxi(1,int(serials.get(owner,1)))
-	var name:="new_"+owner.trim_prefix("npc_")+"_"+str(serial)
-	while not Accounts.valid_name(c,name):
-		serial+=1
-		name="new_"+owner.trim_prefix("npc_")+"_"+str(serial)
+	# Allocation uses the UID high-water mark, including transferred accounts.
+	var uid:="faceit_registered_"+owner+"_"+str(serial)
+	var name:=Accounts.npc_nickname(c,uid)
 	if not Registration.charge(c,s,owner): return false
 	serials[owner]=serial+1
-	_install_primary(p,{"uid":"faceit_registered_"+owner+"_"+str(serial),"name":name,"created":day,"data":Accounts._fresh()})
+	_install_primary(p,{"uid":uid,"name":name,"created":day,"data":Accounts._fresh()})
 	p["link_reconnect_since"]=day
 	p["link_reconnect_acquired_uid"]=str(p.get("faceit_account_uid",""))
 	_ranked_epoch(c,owner,str(p.get("faceit_account_uid","")),day)

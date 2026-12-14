@@ -60,6 +60,15 @@ static func make(seed: String, serial: int) -> Dictionary:
 	var age := rng.randi_range(16,19)
 	var birthday_offset := rng.randi_range(2,340)
 	var peak_age := rng.randi_range(22,25)
+	var name := nickname(rng)
+	var spec := {"version":2,"serial":serial,"seed":str(rng.seed),"kind":kind,"target":snappedf(peak,0.01),"start":snappedf(start,0.01),"role":role,"age":age,"birthday_offset":birthday_offset,"peak_age":peak_age,"name":name}
+	spec["direction"]=career_direction(spec)
+	spec["role_model"]=1
+	return spec
+
+# Reused for separate FACEIT registrations without drawing the age, talent or
+# skills of a fictional new person. Keep the original birth RNG order intact.
+static func nickname(rng: RandomNumberGenerator) -> String:
 	var root := str(ROOTS[rng.randi_range(0,ROOTS.size()-1)])
 	var ending := str(ENDINGS[rng.randi_range(0,ENDINGS.size()-1)])
 	var name := root+ending
@@ -68,10 +77,7 @@ static func make(seed: String, serial: int) -> Dictionary:
 		1: name=root+"_"+ending
 		2: name=root+str(rng.randi_range(10,99))
 		3: name=root+str(ROOTS[rng.randi_range(0,ROOTS.size()-1)])
-	var spec := {"version":2,"serial":serial,"seed":str(rng.seed),"kind":kind,"target":snappedf(peak,0.01),"start":snappedf(start,0.01),"role":role,"age":age,"birthday_offset":birthday_offset,"peak_age":peak_age,"name":name}
-	spec["direction"]=career_direction(spec)
-	spec["role_model"]=1
-	return spec
+	return name
 
 # Career ambition is independent of skill/cap draws. Saved early-v2 rookies
 # can derive the same value without rerolling their existing identity.

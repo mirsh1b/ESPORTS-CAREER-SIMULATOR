@@ -178,8 +178,12 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: boo
 	var distance := movement.length()
 	if dt > 0.0:
 		person.velocity = (movement/dt).limit_length(4.6)
-		var local := person.transform.basis.inverse()*movement
-		var direction := Vector2(local.x,local.z).normalized()
+		var direction := Vector2.ZERO
+		# The stock unchanged yaw has a finite inverse. An exact zero
+		# direction would normalize to +0 on both axes either way.
+		if not repeat_yaw or movement!=Vector3.ZERO:
+			var local := person.transform.basis.inverse()*movement
+			direction = Vector2(local.x,local.z).normalized()
 		var weight := smoothstep(0.0,1.27,distance/dt)
 		person.gait_vector = person.gait_vector.move_toward(direction*weight,dt*lerpf(8.7,14.3,person.footwork))
 		person.gait = fposmod(person.gait+distance/1.652,1.0)
@@ -294,6 +298,9 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		sounds.cue("fall",b.position,own)
 		if pair.head and a.uid == "you": sounds.cue("mark",a.position,true)
 	var local: Runner = players.get("you")
+	# Contact and root updates are complete. The remaining poses can
+	# rotate a falling rig, but cannot move its origin.
+	var anchor := local.position if local else Vector3.ZERO
 	for person: Runner in peers:
 		if not person.visible or posed.has(person.uid): continue
 		if _down(flow,person) and not person.falling:
@@ -307,12 +314,12 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			person.velocity = Vector3.ZERO
 		# Root motion, footfalls and labels stay current for all 20 IDs.
 		# Reduce only the cost of distant, non-engaged mesh poses.
-		var distance := local.position.distance_squared_to(person.position) if local else 0.0
 		var stride := 1
-		if not person.falling and person.action_age>0.38 and person.engagement<=0.0 and not person.listening and person.spawn_age>0.28:
+		if local and not person.falling and person.action_age>0.38 and person.engagement<=0.0 and not person.listening and person.spawn_age>0.28:
+			var distance := anchor.distance_squared_to(person.position)
 			if distance>676.0: stride = 2 if quality else 4
 			elif not quality and distance>158.0: stride = 2
-		if (_tick+person.code)%stride:
+		if stride>1 and (_tick+person.code)%stride:
 			visible_preparations.erase(person.uid)
 			person.elapsed += dt
 			person.spawn_age += dt

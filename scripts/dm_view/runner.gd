@@ -1,6 +1,7 @@
 extends "res://scripts/dm_view/stride.gd"
 
 const Gesture = preload("res://scripts/dm_view/gesture.gd")
+const Stance = preload("res://scripts/dm_view/stance.gd")
 const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const Costume = preload("res://scripts/dm_view/costume.gd")
 const DYE := [0x16665bff,0x8e5032ff,0x574e60ff,0x65727aff,0x5e613dff,0x494969ff,0x754137ff,0x696041ff]
@@ -27,6 +28,7 @@ var _aim_weight := 0.0
 var manner := "BALANCED"
 var contact_target := Vector2.ZERO
 var _stance := Vector2.ZERO
+var _contact_stance := Stance.new()
 var readiness := 0.0
 var warm := 0.0
 var variant := "BODY"
@@ -170,6 +172,7 @@ func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
 	_settle_ratio = 1.0
 	_breath_offset = 12.0 + 0.087*posmod(code+generation,29)
 	_stance = Vector2.ZERO
+	_contact_stance.reset()
 	contact_target = Vector2.ZERO
 	readiness = 0.0
 	warm = 0.0
@@ -206,6 +209,7 @@ func finish_facing(serial: int, point: Vector3, dt: float) -> void:
 
 func cancel_accent() -> void:
 	clear_burst()
+	_contact_stance.reset()
 	fired = 0.0
 	action_age = 1.0
 	action_serial = -1
@@ -224,8 +228,11 @@ func clear_burst() -> void:
 	burst_glow = 0.0
 
 # Space calls this only after the actual source passed its final visual
-# checks. First frame, heading, contact height and marker are unchanged.
+# checks. Do not mutate the pose or anchors Space has already sampled.
 func confirm_burst(event: Dictionary) -> void:
+	# All confirmed sources pass here, including those with no extra accent.
+	if uid!="you":
+		_contact_stance.confirm(spawn_age,code,int(event.id),_stance.y,footwork,expression.y)
 	if not bool(event.get("burst",false)) or event.head or event.weapon!=costume.weapon_id: return
 	burst = BurstPose.new(event,action_age,code,manner,expression,affinity)
 	burst_glow = 1.0
@@ -275,6 +282,7 @@ func prepare(event: Dictionary, lateral_room: float) -> void:
 
 func impact(event: Dictionary, spot: Vector3, span: float) -> void:
 	clear_burst()
+	_contact_stance.reset()
 	falling = true
 	head = bool(event.head)
 	variant = event.zone
@@ -318,7 +326,13 @@ func animate(dt: float) -> void:
 	var stagger := smoothstep(0.0,0.094,drop)*(1.0-smoothstep(0.094,0.39,drop)) if falling else 0.0
 	if not falling:
 		var control := lerpf(9.7,21.8,footwork)
+		var previous := _stance.y
 		_stance = _stance.lerp(contact_target,1.0-exp(-control*dt))
+		if uid!="you":
+			# Space clears contact_target as preparation ends. Carry only the
+			# visible depth across that seam. New dips require confirmation.
+			var held := previous if fresh and fired>0.0 else _contact_stance.sample(spawn_age)
+			_stance.y = maxf(_stance.y,held)
 		contact_pose(_stance.x,_stance.y)
 	set_locomotion(route_profile,listening or engagement>0.0 or readiness>0.0 or warm>0.0 or fired>0.0,gait_vector.length())
 	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)

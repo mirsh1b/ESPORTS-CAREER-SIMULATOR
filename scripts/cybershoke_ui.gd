@@ -2552,13 +2552,12 @@ static func _contact_row(ui,parent: Control,viewer: Array,item: Dictionary,index
 	var info := stack(line,2)
 	var open := func():
 		if ContactView.current(ui.career,viewer,item).is_empty(): return
-		if ui.activity_busy or ui.match_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting: return
 		ui._dm_open_platform_profile(id)
 	var link := studio_button(info,str(item["name"])+"  ›",open,"DMContact%d"%index)
 	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	link.tooltip_text="Профиль DM  ·  "+str(item["name"])
-	link.disabled=ui.activity_busy or ui.match_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting
-	if link.disabled: link.tooltip_text+="\nОткроется после завершения занятия."
+	if ui.activity_busy or ui.match_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting:
+		link.tooltip_text+="\nКраткая карточка без выхода из занятия."
 	var life: Variant=person.get("career_life")
 	if not item["retired"] and life is Dictionary and not str(life.get("club","")).is_empty():
 		var habit := DM.pro_window(ui.career,person,int(ui.career.get("day",1)))
@@ -3274,17 +3273,13 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		for child in content.get_children():
 			content.remove_child(child)
 			child.queue_free()
-		ui.set_meta("dm_platform_profile",id)
-		# A DM record belongs to the character. An alias must not resolve back
-		# to its owner, and a sold/replaced FACEIT name is not a DM nickname.
-		var person := {}
-		if id=="you":
-			person=c
-		elif not id.is_empty() and not id.begins_with("npc_alt_") and not id.begins_with("alt_"):
-			person=Rules.contact_profile(c,id)
-		if person.is_empty() or bool(person.get("is_alias",false)) or (id!="you" and str(person.get("id",""))!=id):
+		# Restored routes go through the same visibility gate as a live click.
+		var person := ContactView.profile(c,id)
+		if person.is_empty():
+			ui.set_meta("dm_platform_profile","")
 			Studio.empty(content,ui,"DMUnavailable","Этот профиль недоступен","Выбери другого игрока или открой свой профиль.",false)
 			return
+		ui.set_meta("dm_platform_profile",id)
 		var today := int(c.get("day",1))
 		var ledger := ProfileView.entry(s,"career_profiles",id)
 		var detail := ProfileView.detail(s,id,today)
@@ -3576,7 +3571,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		search_state["visible"]=[]
 		if query.strip_edges().is_empty(): return
 		if not is_same(c,ui.career): return
-		var matches := ProfileView.search(ui.career,cache,query)
+		var matches := ContactView.visible_options(ui.career,ProfileView.search(ui.career,cache,query))
 		results_note.show()
 		if matches.is_empty():
 			results_note.text="Никнейм не найден. Уточни запрос."
@@ -3591,7 +3586,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		for candidate in options:
 			if Compare.current_name(ui.career,candidate)==str(candidate["name"]): continue
 			cache.clear()
-			matches=ProfileView.search(ui.career,cache,query)
+			matches=ContactView.visible_options(ui.career,ProfileView.search(ui.career,cache,query))
 			if matches.is_empty():
 				results_note.text="Состав обновился. Уточни запрос."
 				return
@@ -3628,7 +3623,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		if index<0 or index>=results.item_count or index>=search_state["visible"].size(): return
 		var id := str(results.get_item_metadata(index))
 		var option: Dictionary=search_state["visible"][index]
-		if not is_same(c,ui.career) or search_state.get("viewer")!=Compare.viewer(ui.career) or id!=str(option["id"]) or Compare.current_name(ui.career,option)!=str(option["name"]):
+		if not is_same(c,ui.career) or search_state.get("viewer")!=Compare.viewer(ui.career) or id!=str(option["id"]) or Compare.current_name(ui.career,option)!=str(option["name"]) or ContactView.profile(ui.career,id).is_empty():
 			cache.clear()
 			fill.call(search.text)
 			return

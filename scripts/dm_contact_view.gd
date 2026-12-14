@@ -6,6 +6,7 @@ const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Career = preload("res://scripts/dm_career.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const Identity = preload("res://scripts/identity_link.gd")
+const Lookup = preload("res://scripts/roster_lookup.gd")
 const PAGE := 6
 const RULES := "Заверши заходы в два разных дня. В каждом нужно провести от 15 полных минут и сыграть не меньше 8 дуэлей с этим соперником. На момент выхода нужен вход в FACEIT. Заблокированные и заглушённые игроки скрыты."
 const HEADINGS := ["Сначала недавние","Больше дней","Больше дуэлей"]
@@ -17,31 +18,48 @@ static func _permitted(box: Variant,id: String) -> bool:
 		if not ids is Array or id in ids: return false
 	return true
 
-# Reading the directory must not create LINK inboxes or touch invites.
-static func _scope(c: Dictionary) -> Dictionary:
-	if not Accounts.signed_in(c): return {}
+# DM is public independently of FACEIT sign-in. Contact history is not.
+# Use already stored restrictions, without creating LINK inboxes on read.
+static func visibility(c: Dictionary) -> Dictionary:
 	var social: Variant=c.get("faceit_social",{})
 	var inbox: Variant=c.get("link_private_inbox",{})
 	if not social is Dictionary or not inbox is Dictionary or inbox.get("version",1)!=1: return {}
 	var people: Variant=inbox.get("people",{})
-	var known: Variant=social.get("dm_encounters",{})
-	if not people is Dictionary or not known is Dictionary: return {}
+	if not people is Dictionary: return {}
 	var uid := Identity.uid_for("you")
 	var local: Variant=people.get(uid,{})
 	if not local is Dictionary or local.get("owner_uid",uid)!=uid: return {}
-	return {"social":social,"known":known,"links":people,"local":local}
+	var denied := {}
+	for box in [social,local]:
+		for field in ["blocked","muted"]:
+			var ids: Variant=box.get(field,[])
+			if not ids is Array: return {}
+			for id in ids:
+				if id is String: denied[id]=true
+	return {"links":people,"denied":denied}
 
-static func _eligible(scope: Dictionary,id: String,today: int) -> bool:
-	if scope.is_empty() or not Compare._subject(id) or id!=id.strip_edges(): return false
-	var record: Variant=scope["known"].get(id)
-	if not record is Dictionary: return false
-	var days := Career._whole(record.get("days"))
-	if days<2 or days>today: return false
-	if not _permitted(scope["social"],id) or not _permitted(scope["local"],id): return false
+static func permitted(scope: Dictionary,id: String) -> bool:
+	if scope.is_empty() or not Compare._subject(id) or id!=id.strip_edges() or scope["denied"].has(id): return false
 	var uid := Identity.uid_for(id)
 	if uid.is_empty() or not scope["links"].has(uid): return true
 	var other: Variant=scope["links"][uid]
 	return other is Dictionary and other.get("owner_uid")==uid and _permitted(other,"you")
+
+static func _scope(c: Dictionary) -> Dictionary:
+	if not Accounts.signed_in(c): return {}
+	var scope := visibility(c)
+	if scope.is_empty(): return {}
+	var known: Variant=c.get("faceit_social",{}).get("dm_encounters",{})
+	if not known is Dictionary: return {}
+	scope["known"]=known
+	return scope
+
+static func _eligible(scope: Dictionary,id: String,today: int) -> bool:
+	if not permitted(scope,id): return false
+	var record: Variant=scope["known"].get(id)
+	if not record is Dictionary: return false
+	var days := Career._whole(record.get("days"))
+	return days>=2 and days<=today
 
 static func _archive(c: Dictionary) -> Dictionary:
 	var generations: Variant=c.get("npc_generations")
@@ -51,11 +69,33 @@ static func _archive(c: Dictionary) -> Dictionary:
 static func _person(roster: Array,archive: Dictionary,slot: int,id: String) -> Dictionary:
 	if slot>=roster.size(): return {}
 	var person: Variant=roster[slot] if slot>=0 else archive.get(id)
+	return _identified(person,id)
+
+static func _identified(person: Variant,id: String) -> Dictionary:
 	if not person is Dictionary or person.get("id")!=id or not person.get("name") is String: return {}
 	if person.get("retirement_reason")=="CATALOG_REMOVED" or bool(person.get("is_alias",false)): return {}
 	var nickname := str(person["name"]).strip_edges()
 	if nickname.is_empty() or nickname==id: return {}
 	return person
+
+# Resolve only a character already visible in DM, never owner_id, an
+# alias record, a purchased account or the primary FACEIT presentation.
+static func profile(c: Dictionary,id: String) -> Dictionary:
+	if id=="you": return c
+	if not permitted(visibility(c),id): return {}
+	var roster: Variant=c.get("faceit_players",[])
+	if not roster is Array: return {}
+	var active := Lookup.active(roster,id)
+	return _identified(_archive(c).get(id) if active.is_empty() else active,id)
+
+# Always filter the matching subset before counting or slicing pages.
+# The same directory cache can outlive a mute or a block.
+static func visible_options(c: Dictionary,options: Array) -> Array:
+	var scope := visibility(c)
+	var allowed := []
+	for option in options:
+		if permitted(scope,str(option["id"])): allowed.append(option)
+	return allowed
 
 # Recheck both the contact and its real roster slot before navigation.
 static func current(c: Dictionary,viewer: Array,item: Dictionary) -> Dictionary:

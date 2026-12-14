@@ -8965,7 +8965,7 @@ func _dm_tab(tab: String) -> void:
 	_show_page("CYBERSHOKE")
 
 func _dm_open_platform_profile(id: String) -> void:
-	if id.is_empty() or career.is_empty() or id.begins_with("npc_alt_") or FaceitWorld.profile(career,id).is_empty(): return
+	if preload("res://scripts/dm_profile_preview.gd").resolve(self,id).is_empty(): return
 	if is_instance_valid(role_choice_window) and role_choice_window.visible: return
 	if activity_busy or match_busy or planner_running or dm_waiting or room_open or role_selecting:
 		_preview_dm_profile(id)
@@ -8995,24 +8995,7 @@ func _dm_back_from_platform_profile() -> void:
 
 # Live DM must not be left just to inspect another participant.
 func _preview_dm_profile(id: String) -> void:
-	if is_instance_valid(get_node_or_null("QuickPlayerProfile")): return
-	var person := FaceitWorld.profile(career,id)
-	if person.is_empty(): return
-	var state := DM.state(career)
-	var totals: Dictionary = DM.personal(career) if id=="you" else state.get("npc_totals",{}).get(id,{})
-	var k := int(totals.get("k",0))
-	var d := int(totals.get("d",0))
-	var hs := int(totals.get("hs",0))
-	var dialog := AcceptDialog.new()
-	dialog.name = "QuickPlayerProfile"
-	dialog.title = str(person.get("name",id))+" · CYBERSHOKE"
-	dialog.dialog_text = ("Профиль DM")+"\n"+("%d мин · K/D %s · HS %s"%[int(totals.get("minutes",0)),"%.2f"%(float(k)/maxf(1.0,float(d))) if k+d>0 else "—","%.0f%%"%(100.0*float(hs)/float(k)) if k>0 else "—"])
-	dialog.ok_button_text = "Закрыть"
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.close_requested.connect(dialog.queue_free)
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(440,180))
+	preload("res://scripts/dm_profile_preview.gd").open(self,id)
 
 func _dm_coach_idle() -> bool:
 	return active_page=="CYBERSHOKE" and dm_tab=="COACH" and not career.is_empty() and not activity_busy and not match_busy and not planner_running and not dm_waiting

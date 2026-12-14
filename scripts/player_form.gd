@@ -98,19 +98,25 @@ static func tilt_strength(p: Dictionary, day: int, continued: bool = false) -> f
 
 # Eight hours of sleep per 24 hours; delayed sleep and missed sleep are
 # accounted separately. Both controllers use the same capped combat penalty.
-static func sync_awake(p: Dictionary, awake_minutes: int) -> void:
-	var s := ensure(p)
+static func _sync_awake_state(s: Dictionary, awake_minutes: int) -> void:
 	s["sleep_debt"]=clampf((float(s["sleep_debt_minutes"])+float(maxi(0,awake_minutes-960)))/60.0,0.0,12.0)
 
-static func settle_sleep_debt(p: Dictionary, minutes: int) -> void:
-	var s := ensure(p)
+static func sync_awake(p: Dictionary, awake_minutes: int) -> void:
+	_sync_awake_state(ensure(p),awake_minutes)
+
+static func _settle_sleep_state(s: Dictionary, minutes: int) -> void:
 	s["sleep_debt_minutes"]=clampf(float(s["sleep_debt_minutes"])+480.0-float(clampi(minutes,0,720)),0.0,720.0)
-	sync_awake(p,0)
+	_sync_awake_state(s,0)
+
+static func settle_sleep_debt(p: Dictionary, minutes: int) -> void:
+	_settle_sleep_state(ensure(p),minutes)
+
+static func _sync_npc_awake_state(s: Dictionary, at: int) -> void:
+	if not s.has("last_npc_wake_at"): return
+	_sync_awake_state(s,maxi(0,at-int(s["last_npc_wake_at"])))
 
 static func sync_npc_awake(p: Dictionary, at: int) -> void:
-	var s := ensure(p)
-	if not s.has("last_npc_wake_at"): return
-	sync_awake(p,maxi(0,at-int(s["last_npc_wake_at"])))
+	_sync_npc_awake_state(ensure(p),at)
 
 static func sleep_penalty(state: Dictionary) -> float:
 	return clampf(float(state.get("sleep_debt",0.0)),0.0,12.0)
@@ -133,7 +139,10 @@ static func effective_ovr(ovr: float, state: Dictionary, model: int = 0) -> floa
 	return clampf(ovr+combat_modifier(state,model),1.0,100.0)
 
 static func update(p: Dictionary, action: String, day: int, rating: float = 1.0, won: bool = false, rounds: int = 24, npc: bool = false, sleep_minutes: int = 480, activity_minutes: int = -1) -> void:
-	var s := ensure(p)
+	_update_condition(p,ensure(p),action,day,rating,won,rounds,npc,sleep_minutes,activity_minutes)
+
+# The caller owns a normalized condition. Never reuse it across a yield.
+static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: int,rating: float,won: bool,rounds: int,npc: bool,sleep_minutes: int,activity_minutes: int) -> void:
 	var rng := _rng(p,s,day)
 	var form := float(s["form"])
 	var fatigue := float(s["fatigue"])
@@ -219,12 +228,13 @@ static func npc_sleep(p: Dictionary, day: int,actual_minutes: int=-1,wake_at: in
 	if int(s.get("last_npc_sleep_day",-2147483648)) >= day: return s
 	var minutes:=npc_sleep_target(p,day) if actual_minutes<0 else maxi(0,actual_minutes)
 	if minutes>0:
-		update(p,"SLEEP",day,1.0,false,24,true,minutes)
-	settle_sleep_debt(p,minutes)
+		_update_condition(p,s,"SLEEP",day,1.0,false,24,true,minutes,-1)
+		s["strain"]=strain(s)
+	_settle_sleep_state(s,minutes)
 	# A missed sleep window cannot be credited again by save/load.
 	# Keep the previous wake stamp if sleep was completely missed.
 	if minutes>0 and wake_at!=-2147483648: s["last_npc_wake_at"]=wake_at
-	elif wake_at!=-2147483648 and s.has("last_npc_wake_at"): sync_npc_awake(p,wake_at)
+	elif wake_at!=-2147483648 and s.has("last_npc_wake_at"): _sync_npc_awake_state(s,wake_at)
 	s["last_npc_sleep_day"]=day
 	return s
 

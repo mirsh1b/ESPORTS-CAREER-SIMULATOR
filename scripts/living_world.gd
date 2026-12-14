@@ -684,12 +684,32 @@ static func _settle_person_training(p: Dictionary,day: int,id: String,job: Dicti
 	ledger.erase("training_started_day")
 	p["skill"]=Attributes.overall(Attributes.ensure(p))
 
+# Only wake-ups and training slots need these lookups. Walk from the back:
+# the full index(c) overwrites duplicate legacy IDs with their final row.
+# Never retain a profile across a worker handoff instead of re-resolving it.
+static func _appointment_index(c: Dictionary,owners: Array) -> Dictionary:
+	var players: Array=c.get("faceit_players",[])
+	if owners.size()>=players.size(): return index(c)
+	var needed := {}
+	for raw in owners: needed[str(raw)]=true
+	var out := {}
+	if needed.is_empty(): return out
+	for i in range(players.size()-1,-1,-1):
+		var person: Dictionary=players[i]
+		var raw_id: Variant=person["id"]
+		var id: String=raw_id if raw_id is String else str(raw_id)
+		if not needed.has(id): continue
+		out[id]=person
+		needed.erase(id)
+		if needed.is_empty(): break
+	return out
+
 # Training jobs operate on detached physical NPC rows. Keep the due list
 # intact while calculating, then validate and credit in original order.
 static func _complete_person_training(c: Dictionary,finished: Array,day: int,minute: int,tree: SceneTree) -> void:
 	if finished.is_empty(): return
 	var started:=Time.get_ticks_usec()
-	var by_id:=index(c)
+	var by_id:=_appointment_index(c,finished)
 	var generation := tree==null and Scheduler.generation_coordinator()
 	var budget := Scheduler.capacity(generation)
 	# Scale cooperative training to the full gameplay pool as well.
@@ -748,7 +768,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 				await Scheduler.run_cooperative(execute,jobs.size(),Scheduler.capacity(),tree,Scheduler.WORLD,"Independent NPC training")
 			for i in range(jobs.size()):
 				if results[i] is Array: jobs[i]["delta"]=results[i]
-			by_id=index(c)
+			by_id=_appointment_index(c,finished)
 		else:
 			job_by_id.clear()
 		for i in range(count):
@@ -759,7 +779,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 				_settle_person_training(person,day,id,job_by_id.get(id,{}))
 		if tree!=null and Time.get_ticks_usec()-started>=4000:
 			await tree.process_frame
-			if not finished.is_empty(): by_id=index(c)
+			if not finished.is_empty(): by_id=_appointment_index(c,finished)
 			started=Time.get_ticks_usec()
 
 static func _add_slot(slots: Dictionary,minute: int,id: String) -> void:
@@ -829,9 +849,12 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	# Wake-ups, training starts and completions often occupy different
 	# slots. Only build a roster for a phase that actually consumes it.
 	var sleepers: Array=sleeping.get(key,[])
-	var by_id: Dictionary=index(c) if not sleepers.is_empty() else {}
-	var busy:=Activity.faceit_busy_index(c)
-	for id in excluded: busy[str(id)]=true
+	var by_id: Dictionary=_appointment_index(c,sleepers) if not sleepers.is_empty() else {}
+	# Completion alone never consults the FACEIT/party exclusion snapshot.
+	var busy := {}
+	if not sleepers.is_empty() or training.has(key):
+		busy=Activity.faceit_busy_index(c)
+		for id in excluded: busy[str(id)]=true
 	var at:=Activity.LifeTime.stamp(day,minute)
 	var started:=Time.get_ticks_usec()
 	while not sleepers.is_empty():
@@ -861,7 +884,7 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	# never a stale index captured before the wake-up/settlement phase.
 	finishing.erase(key)
 	var trainees: Array=training.get(key,[])
-	if not trainees.is_empty(): by_id=index(c)
+	if not trainees.is_empty(): by_id=_appointment_index(c,trainees)
 	started=Time.get_ticks_usec()
 	while not trainees.is_empty():
 		var id:=str(trainees.pop_back())

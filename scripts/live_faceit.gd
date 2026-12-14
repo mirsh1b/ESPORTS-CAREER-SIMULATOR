@@ -348,7 +348,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	if not _ensure_runtime_population(career): return
 	var live_ids := World.live_ids(career)
 	if tree != null:
-		await Queue.refresh(career,day,at,live_ids,excluded,tree)
+		await Queue.refresh(career,day,at,live_ids,excluded,tree,{},dispatch)
 	else:
 		Queue.refresh(career,day,at,live_ids,excluded)
 	var clock_driven := bool(career.get("clock_faceit_v2",false))

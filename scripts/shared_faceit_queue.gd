@@ -165,7 +165,7 @@ static func _admit_ready_parties(c: Dictionary,s: Dictionary,busy: Dictionary,da
 			if not entries.has(id): s["joined"]=int(s["joined"])+1
 			entries[id]={"since":now,"until":now+MAX_WAIT_MINUTES}
 
-static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}) -> void:
+static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null) -> void:
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
 	# The smooth caller owns the simulation; a conflicting queue mutation
@@ -318,7 +318,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# deadline. Run only after the cooperative snapshot is committed.
 	var committed := state(c)
 	_admit_ready_parties(c,committed,busy,day,minute)
-	LFG.refresh(c,committed["entries"],day,minute,tick)
+	LFG.refresh(c,committed["entries"],day,minute,tick,dispatch)
 	# Only publish observations for the queue refresh that actually committed.
 	for id in observations:
 		DarknetWork.observe(contracts[id],str(id),tick,str(observations[id]))

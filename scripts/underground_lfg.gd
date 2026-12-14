@@ -215,7 +215,25 @@ static func prune(c: Dictionary,entries: Dictionary,now: int) -> void:
 				row.erase("recruit_until")
 			else: _drop(s,str(key),now)
 
-static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick: int) -> void:
+# Only entries can satisfy refresh's first predicate. Preserve the authoritative
+# roster order (not arrival order), including after ready parties rejoin. No
+# alias choice, eligibility, cooldown or relationship is retained here.
+static func _queue_owners(c: Dictionary,entries: Dictionary,dispatch: Variant) -> Array:
+	var people: Array=c.get("faceit_players",[])
+	if entries.is_empty(): return []
+	if dispatch==null or entries.size()>=people.size() or not dispatch.prepare(c): return people
+	var slots: Array[int]=[]
+	for id in entries:
+		if not id is String: return people
+		var slot:=int(dispatch.slot_of.get(id,-1))
+		if slot<0 or slot>=people.size() or not is_same(people[slot],dispatch.by_id.get(id)) or people[slot].get("id")!=id: return people
+		slots.append(slot)
+	slots.sort()
+	var candidates: Array=[]
+	for slot in slots: candidates.append(people[slot])
+	return candidates
+
+static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick: int,dispatch: Variant=null) -> void:
 	var now:=(day-1)*1440+minute
 	prune(c,entries,now)
 	var s:=state(c)
@@ -225,7 +243,7 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 		if int(s["cooldown"][id])<=now: s["cooldown"].erase(id)
 	var by_id: Dictionary={}
 	var aliases:=Accounts.aliases_by_owner(c)
-	for p in c.get("faceit_players",[]):
+	for p in _queue_owners(c,entries,dispatch):
 		var id:=str(p.get("id",""))
 		if entries.has(id) and now<int(entries[id].get("until",0)) and _available(c,p,day,aliases): by_id[id]=p
 	# Resolve the preference once per eligible account for this refresh.

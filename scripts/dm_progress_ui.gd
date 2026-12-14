@@ -73,7 +73,7 @@ static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 	var openings := int(e["opening_win"])+int(e["opening_loss"])
 	fields[1].text="%.1f%%"%(100.0*float(e["wins"])/n)
 	fields[2].text="%.2f"%(float(e["rating"])/n)
-	fields[3].text=Duels.kd([e["k"],e["d"]])
+	fields[3].text=Duels.kd([e["k"],e["d"]]) if int(e["d"])>0 else "—"
 	fields[4].text="%.1f%%"%(100.0*float(e["opening_win"])/openings) if openings>0 else "—"
 	fields[5].text="%.1f"%(float(e["fatigue"])/n)
 	fields[6].text="+%.2f"%(float(e["bonus"])/n)

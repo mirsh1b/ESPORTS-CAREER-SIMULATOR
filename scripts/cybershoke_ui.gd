@@ -21,6 +21,7 @@ const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
 const RecordView = preload("res://scripts/dm_record_view.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
+const RivalView = preload("res://scripts/dm_rival_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -1249,9 +1250,7 @@ static func _session_numbers(stat: Label,values: Array[Label],summary: Dictionar
 		title = "Текущая сессия  ·  "+DMScores.session_time(summary,int(summary.get("target_minutes",0)))
 	elif not summary.is_empty():
 		title = "Последняя сессия  ·  "+DMScores.session_time(summary,0,true)
-		if not summary.has("elapsed_seconds") and not summary.has("elapsed_ticks"):
-			# Preserve the existing convention only for historical summaries.
-			metrics[2] = "%.2f"%(float(summary.get("k",0))/maxf(1.0,float(summary.get("d",0))))
+		if not summary.has_all(["k","d"]): metrics[2]="—"
 	if stat.text!=title: stat.text=title
 	for i in values.size():
 		var field := values[i]
@@ -1802,21 +1801,22 @@ static func _analysis_period_picker(ui,parent: Control,selected: String,months: 
 
 static func _build_duel_analytics(ui,root: Control) -> void:
 	var width: float = UISizes.workspace_size(ui).x
-	var months: Array = DM.opponent_analysis_months(ui.career)
+	var ledger := DM.state(ui.career)
+	var months := DuelStats.month_keys(ledger)
 	var period_key := str(ui.get_meta("dm_matchup_period","ALL"))
 	if period_key!="ALL" and not months.has(period_key):
 		period_key="ALL"
 		ui.set_meta("dm_matchup_period","ALL")
-	var totals := DM.opponent_analysis(ui.career,period_key)
-	var lifetime := DM.opponent_analysis(ui.career,"ALL")
+	var totals := RivalView.analysis(DuelStats.period(ledger,period_key))
+	var lifetime := RivalView.analysis(DuelStats.period(ledger,"ALL"))
 	var all: Array = totals.get("ALL",[0,0])
 	var duel_count := int(all[0])+int(all[1])
 	var lifetime_pair: Array = lifetime.get("ALL",[0,0])
 	var lifetime_count := int(lifetime_pair[0])+int(lifetime_pair[1])
 	var monthly_pair := [0,0]
 	for month_key_value in months:
-		var month_totals := DM.opponent_analysis(ui.career,str(month_key_value))
-		var month_all: Array = month_totals.get("ALL",[0,0])
+		var month_all := RivalView.pair(DuelStats.period(ledger,str(month_key_value)).get("ALL"))
+		if month_all.is_empty(): continue
 		monthly_pair[0]+=int(month_all[0])
 		monthly_pair[1]+=int(month_all[1])
 	var monthly_count := int(monthly_pair[0])+int(monthly_pair[1])
@@ -1825,7 +1825,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	var win_rate_text := "—"
 	if duel_count>0:
 		win_rate_text="%.1f%%"%win_rate
-	var kd_text := DuelStats.kd(all) if duel_count>0 else "—"
+	var kd_text := DMScores.ratio(int(all[0]),int(all[1]))
 	var period_caption := "Вся сохранённая история" if period_key=="ALL" else _analysis_month_title(period_key)
 
 	var hero := studio_panel(root)
@@ -1833,8 +1833,8 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	var intro := stack(overview,5)
 	Studio.title(intro,"Разбор дуэлей","Эффективность против разных соперников")
 	if overview is HBoxContainer: intro.size_flags_stretch_ratio=1.45
-	Studio.metric(overview,"Дуэли",DuelStats.format_count(duel_count),WHITE,24)
-	Studio.metric(overview,"Победы / поражения","%d / %d"%[int(all[0]),int(all[1])],WHITE,24)
+	Studio.metric(overview,"Дуэли",DuelStats.format_count(duel_count) if totals.has("ALL") else "—",WHITE,24)
+	Studio.metric(overview,"Победы / поражения","%d / %d"%[int(all[0]),int(all[1])] if totals.has("ALL") else "—",WHITE,24)
 	Studio.metric(overview,"Доля побед",win_rate_text,GREEN,24)
 	Studio.metric(overview,"K/D",kd_text,ICE,24)
 	_analysis_period_picker(ui,overview,period_key,months)
@@ -1867,7 +1867,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			heading.add_child(group)
 			Studio.copy(heading,"%.1f%%"%category_rate if n>0 else "—",22,tint,true)
 			var line := row(category)
-			var message := "%d побед   ·   %d поражений   ·   K/D %s"%[int(pair[0]),int(pair[1]),DuelStats.kd(pair)] if n>0 else "Нет записанных дуэлей"
+			var message := "%d побед   ·   %d поражений   ·   K/D %s"%[int(pair[0]),int(pair[1]),DMScores.ratio(int(pair[0]),int(pair[1]))] if n>0 else "Нет записанных дуэлей"
 			Studio.copy(line,message,15,MUTED,false,true)
 			Studio.copy(line,"%d из 60 дуэлей"%n if n<60 else "%s дуэлей"%DuelStats.format_count(n),15,tint,true)
 			var progress := studio_bar(category,category_rate/100.0,tint)
@@ -1885,16 +1885,22 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			Studio.copy(hint,"Обрати внимание: "+_group_name(ui,rec),18,Studio.GOLD,true,true)
 			Studio.copy(hint,"Сравни следующую тренировку с этим периодом: отличаются ли доля побед и K/D?",15,WHITE,false,true)
 
-	var rivals := DM.rivalries(ui.career)
-	var ids: Array = rivals.keys()
-	ids=ids.filter(func(id): return int(rivals[id].get("meetings",0))>=2)
+	var rivals := RivalView.prepare(ui.career,ledger.get("rivalries"))
+	var ids := rivals.keys()
+	var saved: Dictionary=ui.get_meta("dm_rival_filters",{})
+	var viewer := Compare.viewer(ui.career)
+	if saved.get("viewer",[])!=viewer: saved={"viewer":viewer}
+	ui.set_meta("dm_rival_filters",saved)
+	var sorted := {}
 	var rival_box := studio_panel(layout)
 	rival_box.name="DMRivalries"
 	var rival_heading := row(rival_box,8)
-	Studio.title(rival_heading,"Личные противостояния","От двух встреч за всю карьеру. Выбранный период на этот раздел не влияет.")
-	Studio.copy(rival_heading,"Соперников: %d"%ids.size(),16,ICE,true)
+	Studio.title(rival_heading,"Личные противостояния","За всё сохранённое время. Выбранный месяц на этот раздел не влияет.")
+	var amount := Studio.copy(rival_heading,"Соперников: %d"%ids.size(),16,ICE,true)
+	Studio.copy(rival_box,"От двух встреч. Встреча — от %d дуэлей с одним игроком за тренировку. В личный счёт входят и более короткие сессии."%DuelStats.MIN_DUELS,14,MUTED,false,true)
 	var search := studio_field(LineEdit.new())
 	search.name="DMRivalSearch"
+	search.text=str(saved.get("query",""))
 	search.placeholder_text="Найти соперника по нику"
 	search.clear_button_enabled=true
 	search.custom_minimum_size.y=43
@@ -1925,12 +1931,19 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	sort_picker.add_item("Больше встреч")
 	sort_picker.add_item("Недавно встречались")
 	sort_picker.add_item("По нику")
-	sort_picker.select(0)
+	sort_picker.select(clampi(int(saved.get("sort",0)),0,sort_picker.item_count-1))
 	sort_picker.custom_minimum_size=Vector2(232,43) if width>=640 else Vector2(0,43)
 	sort_picker.add_theme_font_size_override("font_size",16)
 	sort_picker.size_flags_horizontal=Control.SIZE_FILL
 	sort_picker.tooltip_text="Порядок списка соперников. По умолчанию — общее число дуэлей."
 	filters.add_child(sort_picker)
+	var pages := studio_picker(OptionButton.new(),154)
+	pages.name="DMRivalPage"
+	pages.clip_text=true
+	pages.size_flags_horizontal=Control.SIZE_SHRINK_END
+	pages.tooltip_text="Страницы сохранённых противостояний"
+	pages.hide()
+	rival_box.add_child(pages)
 	var empty := Studio.empty(rival_box,ui,"DMRivalEmpty","Нет повторных встреч" if ids.is_empty() else "Соперник не найден","Здесь увидишь счёт личных встреч и последние результаты против одного игрока." if ids.is_empty() else "Проверь ник или очисти строку поиска.",false)
 	if ids.is_empty():
 		Studio.copy(rival_box,"Где найти игроков",18,WHITE,true)
@@ -2019,7 +2032,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	share.add_theme_stylebox_override("background",style(Color("#202e36"),Color("#202e36"),0))
 	share.add_theme_stylebox_override("fill",style(STUDIO_MINT,STUDIO_MINT,0))
 	duel_card.add_child(share)
-	Studio.copy(results,"Последние встречи",18,WHITE,true)
+	var recent_heading := Studio.copy(results,"Последние зачётные встречи",18,WHITE,true,true)
 	var recent_table := _table(results,["Дата","K","D","K/D"],"DMRivalRecent",230)
 	studio_tree(recent_table)
 	recent_table.add_theme_constant_override("v_separation",4)
@@ -2032,11 +2045,15 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 		if i<0 or i>=picker.item_count: return
 		var id := str(picker.get_item_metadata(i))
 		var r: Dictionary = rivals[id]
-		var rival_profile: Dictionary=World.profile(ui.career,id)
-		var rival_elo := int(rival_profile.get("elo",0))
+		saved["id"]=id
+		var archived := bool(r["archived"])
+		var person: Dictionary={} if archived else Rules.contact_profile(ui.career,id)
+		var available := bool(r["available"]) and (archived or (not person.is_empty() and not bool(person.get("is_alias",false))))
+		var same_account := available and not archived and str(person.get("faceit_account_uid",""))==str(r["account"])
+		var rival_elo := int(r["elo"]) if same_account else 0
 		own_avatar.show()
 		enemy.show()
-		enemy.texture=Art.account_avatar(ui.career,id)
+		enemy.texture=Art.portrait(id)
 		enemy_badge.visible=rival_elo>0
 		enemy_badge.texture=LevelBadge.texture(rival_elo) if rival_elo>0 else null
 		enemy_badge.tooltip_text=LevelBadge.description(rival_elo,true) if rival_elo>0 else ""
@@ -2046,86 +2063,68 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 		enemy_caption.text=str(r["name"])
 		enemy_caption.tooltip_text=enemy_caption.text
 		score.text="%d : %d"%[int(r["k"]),int(r["d"])]
-		kd_label.text=DuelStats.kd([r["k"],r["d"]])+" K/D"
-		kd_label.add_theme_color_override("font_color",STUDIO_MINT if int(r["k"])>=int(r["d"]) else Color("#f0a77f"))
+		kd_label.text=DMScores.ratio(int(r["k"]),int(r["d"]))+" K/D"
+		kd_label.tooltip_text="Без смертей K/D не считается." if int(r["d"])==0 else ""
+		_stable_ink(kd_label,MUTED if int(r["d"])==0 else (STUDIO_MINT if int(r["k"])>=int(r["d"]) else Color("#f0a77f")))
 		var encounters := int(r["k"])+int(r["d"])
 		share.value=100.0*float(r["k"])/maxi(1,encounters)
-		trend.text="Встреч: %d · Дуэлей: %d · Победы: %.1f%% · Последняя: %s"%[int(r["meetings"]),encounters,share.value,Calendar.date_text(int(r.get("last_day",1)))]
-		profile_button.disabled=Rules.contact_profile(ui.career,id).is_empty()
+		var last_date := Calendar.date_text(int(r["last_day"])) if int(r["last_day"])>0 else "—"
+		trend.text="Встреч: %d · Дуэлей: %d · Победы: %.1f%% · Последняя сессия: %s"%[int(r["meetings"]),encounters,share.value,last_date]
+		profile_button.disabled=not available
+		SharedSkin.set_button_hint(profile_button,"Профиль этого игрока недоступен." if not available else "")
 		recent_table.clear()
 		var recent_root := recent_table.create_item()
 		var recent_rows: Array=r.get("recent",[])
-		for j in range(recent_rows.size()-1,-1,-1):
+		recent_heading.text="Последние зачётные встречи" if not recent_rows.is_empty() else "Детали встреч не сохранились"
+		recent_table.visible=not recent_rows.is_empty()
+		for j in range(recent_rows.size()-1,maxi(-1,recent_rows.size()-6),-1):
 			var sample: Array=recent_rows[j]
 			var item := recent_table.create_item(recent_root)
-			var cells := [Calendar.date_text(int(sample[2])),str(int(sample[0])),str(int(sample[1])),DuelStats.kd(sample)]
+			var cells := [Calendar.date_text(int(sample[2])),str(int(sample[0])),str(int(sample[1])),DMScores.ratio(int(sample[0]),int(sample[1]))]
 			for col in range(cells.size()): _cell(item,col,cells[col])
 		detail.add_theme_color_override("font_color",MUTED)
-		if int(r["meetings"])>=10:
+		if int(r["meetings"])>=10 and r["early"].size()==5 and recent_rows.size()==5:
 			var first := DuelStats.sample_sum(r["early"])
 			var recent := DuelStats.sample_sum(r["recent"])
 			var before := float(first[0])/maxi(1,int(first[0])+int(first[1]))
 			var after := float(recent[0])/maxi(1,int(recent[0])+int(recent[1]))
-			detail.text="Первые 5 / последние 5: "+DuelStats.kd(first)+" → "+DuelStats.kd(recent)
+			detail.text="Первые 5 / последние 5: K/D %s → %s   ·   Победы %.1f%% → %.1f%%"%[DMScores.ratio(int(first[0]),int(first[1])),DMScores.ratio(int(recent[0]),int(recent[1])),before*100.0,after*100.0]
 			if not is_equal_approx(before,after):
 				detail.add_theme_color_override("font_color",Color("#74e3cf") if after>before else Color("#e8a579"))
 		else:
-			detail.text="Динамика: после 10 встреч"
-	var fill := func(query: String):
-		var keep_id := ""
-		if picker.selected>=0 and picker.selected<picker.item_count:
-			keep_id=str(picker.get_item_metadata(picker.selected))
-		picker.clear()
-		var needle := query.to_lower().strip_edges()
-		var ordered_ids: Array=ids.duplicate()
+			detail.text="Динамика: после 10 встреч" if int(r["meetings"])<10 else "Для сравнения не хватает данных о первых или последних пяти встречах."
+	var fill := func(query: String,requested: int):
 		var sort_mode := sort_picker.selected
-		ordered_ids.sort_custom(func(a,b):
-			var left: Dictionary=rivals[a]
-			var right: Dictionary=rivals[b]
-			var left_duels := int(left.get("k",0))+int(left.get("d",0))
-			var right_duels := int(right.get("k",0))+int(right.get("d",0))
-			var left_meetings := int(left.get("meetings",0))
-			var right_meetings := int(right.get("meetings",0))
-			var left_day := int(left.get("last_day",0))
-			var right_day := int(right.get("last_day",0))
-			if sort_mode==0:
-				if left_duels!=right_duels: return left_duels>right_duels
-				if left_meetings!=right_meetings: return left_meetings>right_meetings
-			elif sort_mode==1:
-				if left_meetings!=right_meetings: return left_meetings>right_meetings
-				if left_duels!=right_duels: return left_duels>right_duels
-			elif sort_mode==2:
-				if left_day!=right_day: return left_day>right_day
-				if left_duels!=right_duels: return left_duels>right_duels
-			else:
-				var left_name := str(left.get("name",a)).to_lower()
-				var right_name := str(right.get("name",b)).to_lower()
-				if left_name!=right_name: return left_name<right_name
-				if left_duels!=right_duels: return left_duels>right_duels
-			if left_day!=right_day: return left_day>right_day
-			return str(a)<str(b))
-		var selected_index := -1
-		for id in ordered_ids:
-			var r: Dictionary = rivals[id]
-			if not needle.is_empty() and not str(r["name"]).to_lower().contains(needle): continue
-			var rival_profile: Dictionary=World.profile(ui.career,str(id))
-			var rival_elo := int(rival_profile.get("elo",0))
-			var duels := int(r.get("k",0))+int(r.get("d",0))
-			var caption := "%s · %d дуэлей · %d встреч"%[str(r["name"]),duels,int(r.get("meetings",0))]
-			if rival_elo>0: caption+=" · %d ELO"%rival_elo
-			picker.add_item(caption)
+		if not sorted.has(sort_mode): sorted[sort_mode]=RivalView.sorted_ids(rivals,sort_mode)
+		var matches := RivalView.search(sorted[sort_mode],rivals,query)
+		saved["query"]=query
+		saved["sort"]=sort_mode
+		var count := matches.size()
+		var page_count := ceili(float(count)/RivalView.PAGE)
+		var page := clampi(requested,0,maxi(0,page_count-1))
+		var selected_index := 0
+		if requested<0:
+			var position := matches.find(str(saved.get("id","")))
+			if position>=0:
+				page=floori(float(position)/RivalView.PAGE)
+				selected_index=position%RivalView.PAGE
+		pages.clear()
+		pages.visible=page_count>1
+		if pages.visible:
+			for n in range(page_count):
+				pages.add_item("%d–%d / %d"%[n*RivalView.PAGE+1,mini(count,(n+1)*RivalView.PAGE),count])
+			pages.select(page)
+		amount.text="Соперников: %d"%count if count==ids.size() else "Найдено: %d / %d"%[count,ids.size()]
+		picker.clear()
+		var first_index := page*RivalView.PAGE
+		for i in range(first_index,mini(count,first_index+RivalView.PAGE)):
+			var id := str(matches[i])
+			var r: Dictionary=rivals[id]
+			picker.add_item(str(r["caption"]))
 			var item_index := picker.item_count-1
 			picker.set_item_metadata(item_index,id)
-			if rival_elo>0:
-				var badge_texture: Texture2D=LevelBadge.texture(rival_elo)
-				if badge_texture!=null:
-					var badge_image := badge_texture.get_image()
-					if badge_image!=null and not badge_image.is_empty():
-						badge_image.resize(22,22,Image.INTERPOLATE_LANCZOS)
-						picker.set_item_icon(item_index,ImageTexture.create_from_image(badge_image))
-				picker.set_item_tooltip(item_index,LevelBadge.description(rival_elo,true))
-			if str(id)==keep_id: selected_index=item_index
-			if picker.item_count>=60: break
+			if r["icon"]!=null: picker.set_item_icon(item_index,r["icon"])
+			if int(r["elo"])>0: picker.set_item_tooltip(item_index,LevelBadge.description(int(r["elo"]),true))
 		picker.disabled=picker.item_count==0
 		sort_picker.disabled=ids.is_empty()
 		filters.visible=not ids.is_empty()
@@ -2149,10 +2148,11 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			share.value=0
 			recent_table.clear()
 			profile_button.disabled=true
-	search.text_changed.connect(fill)
-	sort_picker.item_selected.connect(func(_index): fill.call(search.text))
+	search.text_changed.connect(func(query: String): fill.call(query,-1))
+	sort_picker.item_selected.connect(func(_index: int): fill.call(search.text,-1))
+	pages.item_selected.connect(func(index: int): fill.call(search.text,index))
 	picker.item_selected.connect(render)
-	fill.call("")
+	fill.call(search.text,-1)
 
 static func _rhythm_text(ui,rhythm: Dictionary) -> String:
 	var phase := str(rhythm.get("phase","IDLE"))
@@ -2180,7 +2180,7 @@ static func _session_rhythm(ui,root: Control,s: Dictionary) -> void:
 		var hs := int(part["hs"])
 		var item := table.create_item(head)
 		var phase := _rhythm_text(ui,{"phase":part.get("phase","IDLE"),"focus":float(part["focus_sum"])/duration,"modifier":float(part["modifier_sum"])/duration}).split(" · ")[0]
-		var data := ["%d–%d"%[int(part["start"]),int(part["start"])+duration],"%d / %d"%[k,d],"%.2f"%(float(k)/d) if d>0 else ("∞" if k>0 else "—"),"%d%%"%roundi(100.0*float(hs)/k) if k>0 else "—","%.0f%%"%(float(part["focus_sum"])/duration),"%.1f"%(float(part["opponents_sum"])/duration),phase]
+		var data := ["%d–%d"%[int(part["start"]),int(part["start"])+duration],"%d / %d"%[k,d],DMScores.ratio(k,d),DMScores.hs_percent(k,hs),"%.0f%%"%(float(part["focus_sum"])/duration),"%.1f"%(float(part["opponents_sum"])/duration),phase]
 		for j in range(data.size()):
 			_cell(item,j,str(data[j]),ICE if j==4 else WHITE)
 	# Keep individual six-minute blocks: the final one may be shorter.

@@ -1572,6 +1572,45 @@ static func _remember_scores(tree: Tree, source: Array, ordered: Array, mode: in
 	tree.set_meta(&"dm_score_snapshot", previous)
 	tree.set_meta(&"dm_score_order", mode)
 
+static func _score_ahead(a: Dictionary,b: Dictionary,sort_mode: int) -> bool:
+	if sort_mode in [3,4]:
+		# An undefined ratio sorts after the known values either way.
+		if (int(a.d)==0)!=(int(b.d)==0): return int(a.d)>0
+		var ka := int(a.k)*int(b.d)
+		var kb := int(b.k)*int(a.d)
+		if ka!=kb: return ka>kb if sort_mode==3 else ka<kb
+	if int(a["k"])!=int(b["k"]): return int(a["k"])>int(b["k"])
+	if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
+	return str(a["id"])<str(b["id"])
+
+# The snapshot is keyed by source slot, not display order. Reuse the
+# current order only when every slot is still present and every adjacent
+# pair is strictly ahead by the very same comparator as the full sort.
+static func _still_in_score_order(head: TreeItem,source: Array,previous: Array,mode: int) -> bool:
+	if source.size()>DM.CAPACITY or (mode!=0 and mode!=3 and mode!=4): return false
+	var ordered := []
+	ordered.resize(source.size())
+	for i in source.size():
+		var row: Dictionary = source[i]
+		var old: Array = previous[i]
+		if not old[9] is int or not row.id is String or row.id.is_empty(): return false
+		var rank := int(old[9])
+		if rank<0 or rank>=source.size() or ordered[rank]!=null: return false
+		# Non-negative 31-bit counts keep both ratio products exact. Other
+		# inputs (including old JSON floats) retain the original sort path.
+		var k: Variant = row.get("k")
+		var d: Variant = row.get("d")
+		if not k is int or not d is int or k<0 or d<0 or k>2147483647 or d>2147483647: return false
+		ordered[rank] = row
+	var item := head.get_first_child()
+	for i in ordered.size():
+		var row: Dictionary = ordered[i]
+		if i>0 and not _score_ahead(ordered[i-1],row,mode): return false
+		if not item or item.get_metadata(0)!=row.id or item.get_text(0)!=str(i+1): return false
+		if item.get_metadata(2)!=row.get("weapon","—") or item.get_metadata(5)!=row.get("joined_at",-1): return false
+		item = item.get_next()
+	return item==null
+
 static func _pulse_scores(tree: Tree, source: Array, mode: int, active: Dictionary) -> int:
 	if tree.columns != 10 or int(tree.get_meta(&"dm_score_order",-1)) != mode:
 		return ScorePatch.FULL
@@ -1594,9 +1633,8 @@ static func _pulse_scores(tree: Tree, source: Array, mode: int, active: Dictiona
 		var totals_changed: bool = old[4] != row.get("k") or old[5] != row.get("d")
 		if totals_changed and mode!=1 and mode!=2: rank_changed = true
 		if totals_changed or old[6] != row.get("hs"): dirty.append(i)
-	# K/D and frags still use the full comparator, including missing ratios
-	# and all tie-breaks. Scores cannot change ELO order; HS alone never ranks.
-	if rank_changed: return ScorePatch.SORT
+	# Scores cannot change ELO order; HS alone never ranks.
+	if rank_changed and not _still_in_score_order(head,source,previous,mode): return ScorePatch.SORT
 	for i in dirty:
 		var old: Array = previous[i]
 		var row: Dictionary = source[i]
@@ -1656,16 +1694,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 			if ea==eb: return str(a["id"])<str(b["id"])
 			return ea>eb if sort_mode==1 else ea<eb)
 	elif connected:
-		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			if sort_mode in [3,4]:
-				# An undefined ratio sorts after the known values either way.
-				if (int(a.d)==0)!=(int(b.d)==0): return int(a.d)>0
-				var ka := int(a.k)*int(b.d)
-				var kb := int(b.k)*int(a.d)
-				if ka!=kb: return ka>kb if sort_mode==3 else ka<kb
-			if int(a["k"])!=int(b["k"]): return int(a["k"])>int(b["k"])
-			if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
-			return str(a["id"])<str(b["id"]))
+		rows.sort_custom(_score_ahead.bind(sort_mode))
 	if pulse and _patch_scores(tree,rows,active):
 		_remember_scores(tree,source,rows,sort_mode)
 		return
@@ -1709,6 +1738,8 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	var icon_width := LoadoutArt.scoreboard_width(false)
 	var classic: Dictionary = s.get("legends",{})
 	var arena: Dictionary = s.get("arena_records",{}).get("legends",{})
+	var now := DM.stamp(c) if not rows.is_empty() else 0
+	var time_at := stamp if browsing and stamp>=0 else now
 	for p in rows:
 		var item: TreeItem = existing[stripe] if reuse else tree.create_item(head)
 		for col in range(tree.columns-1):
@@ -1724,7 +1755,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 		var data := [str(stripe),AgeUI.append_caption(nickname,person,int(c.get("day",1)),ui.ui_language),"Deagle" if weapon=="Desert Eagle" else weapon,str(int(p["elo"])),str(LevelBadge.level(int(p["elo"])))]
 		if connected:
 			data.append_array(_numbers(p))
-		var member := DM.display_status(c,person,DM.stamp(c))
+		var member := DM.display_status(c,person,now)
 		data.append(member)
 		for j in range(data.size()):
 			var value := str(data[j])
@@ -1768,7 +1799,6 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 		var age_hint := AgeUI.hint(person,int(c.get("day",1)),ui.ui_language)
 		if not age_hint.is_empty(): hint+="\n"+age_hint
 		if connected and not own and p.has("joined_at"):
-			var time_at := stamp if browsing and stamp>=0 else DM.stamp(c)
 			hint+="\n"+"На сервере: %d мин"%maxi(0,time_at-int(p["joined_at"]))
 		if connected and not own and p.get("rhythm") is Dictionary:
 			if not hint.is_empty(): hint+="\n"

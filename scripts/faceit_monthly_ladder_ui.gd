@@ -422,21 +422,32 @@ static func search_players(ui,p: Control,available: Array,ranked_count: int,worl
 		if needle.is_empty():
 			label(ui,result,"Найди игрока, даже если он ещё не в зачёте.",12,MUTED)
 			return
+		# Count every match but only order the three displayed cards. Keep
+		# exact then normalized-name then original-ID ordering from the board.
 		var found: Array=[]
+		var total:=0
 		for entry in available:
-			if str(entry.get("name","")).to_lower().contains(needle) or str(entry.get("id","")).to_lower().contains(needle): found.append(entry)
-		found.sort_custom(func(a,b):
-			var an:=str(a.get("name","")).to_lower()
-			var bn:=str(b.get("name","")).to_lower()
-			var ae: bool=an==needle or str(a.get("id",""))==needle
-			var be: bool=bn==needle or str(b.get("id",""))==needle
-			if ae!=be: return ae
-			if an!=bn: return an<bn
-			return str(a.get("id",""))<str(b.get("id","")))
+			var title:=str(entry.get("name","")).to_lower()
+			var uid:=str(entry.get("id",""))
+			if not title.contains(needle) and not uid.to_lower().contains(needle): continue
+			total+=1
+			var exact:=title==needle or uid==needle
+			var pos:=0
+			for candidate: Array in found:
+				if exact!=candidate[0]:
+					if exact: break
+				elif title!=candidate[1]:
+					if title<candidate[1]: break
+				elif uid<candidate[2]: break
+				pos+=1
+			if pos<3:
+				found.insert(pos,[exact,title,uid,entry])
+				if found.size()>3: found.pop_back()
 		if found.is_empty():
 			label(ui,result,"Нет сохранённого результата по запросу",12,MUTED)
 			return
-		for entry in found.slice(0,3):
+		for hit: Array in found:
+			var entry: Dictionary=hit[3]
 			var item:=panel(result,Color("#26282c"),Color("#45474d"),6)
 			var line:=row(item,6)
 			var b: Button=ui._profile_button(str(entry.get("id","")),str(entry.get("name","")),28,84,"FACEIT",true)
@@ -461,7 +472,7 @@ static func search_players(ui,p: Control,available: Array,ranked_count: int,worl
 			if place==0 and str(entry.get("status",""))=="MATCHES":
 				meter(ui,item,100.0*played/L.MIN_MATCHES,accent)
 				if bool(entry.get("partial",false)): label(ui,item,"Не менее %d сохранённых матчей"%played,11,MUTED)
-		if found.size()>3: label(ui,result,"Найдено: %d · уточни запрос"%found.size(),11,MUTED)
+		if total>3: label(ui,result,"Найдено: %d · уточни запрос"%total,11,MUTED)
 	field.text=str(ui.get_meta("monthly_ladder_search",""))
 	field.text_changed.connect(render)
 	render.call(field.text)
@@ -481,10 +492,15 @@ static func build(ui) -> void:
 		ui.set_meta("monthly_ladder_month",0)
 	var live:=key==current
 	var snapshot: Dictionary=archive.get(str(key),{})
-	var rows: Array=L.standings(c,current,day,worldwide) if live else snapshot.get("top",[])
+	var available: Array=[]
+	var rows: Array=L.standings(c,current,day,worldwide,available) if live else snapshot.get("top",[])
 	if not live and snapshot.has("entries"):
 		rows=snapshot["entries"].filter(func(entry):return int(entry.get("rank",0))>0)
-	var available: Array=L.entries(c,current,day,worldwide,rows,true) if live else snapshot.get("entries",snapshot.get("top",[])).duplicate(true)
+	if not live:
+		available=snapshot.get("entries",snapshot.get("top",[])).duplicate(true)
+	elif worldwide and bool(s["global_partial"].get(str(key),false)):
+		# Partial-search annotations must not mutate the board rows.
+		available=available.duplicate(true)
 	if not live and not snapshot.has("entries") and not snapshot.get("own",{}).is_empty() and not available.any(func(entry):return entry.get("id","")=="you"):
 		available.append(snapshot["own"].duplicate(true))
 	var own: Dictionary=months.get(str(current),{}).get("you",{}).duplicate() if live else snapshot.get("own",{})

@@ -297,16 +297,29 @@ static func _live_row(c: Dictionary,id: String,p: Dictionary,raw: Dictionary,key
 	if not row.has("elo"): row["elo"]=0
 	return row
 
-static func standings(c: Dictionary,key: int,day: int,worldwide: bool=false) -> Array:
+# The live board can collect its search projection in the same pass.
+# Ordinary standings callers still request only the ranked rows.
+static func standings(c: Dictionary,key: int,day: int,worldwide: bool=false,available: Variant=null) -> Array:
 	var s:=state(c)
 	var rows: Dictionary=s["global_months" if worldwide else "months"].get(str(key),{})
 	var result: Array=[]
+	var other: Array=[]
 	var active:=_roster(c)
 	var at_month:=month(day)
 	for id in rows:
 		var row:=_live_row(c,str(id),active.get(id,{}),rows[id],key,day,worldwide,at_month)
 		if row["status"]=="QUALIFIED": result.append(row)
-	return _rank(result,worldwide)
+		elif available is Array: other.append(row)
+	_rank(result,worldwide)
+	if available is Array:
+		available.append_array(result)
+		available.append_array(other)
+		for id in active:
+			if not rows.has(id):
+				available.append(_live_row(c,str(id),active[id],{},key,day,worldwide,at_month))
+		if not rows.has("you"):
+			available.append(_live_row(c,"you",{}, {},key,day,worldwide,at_month))
+	return result
 
 static func _rank(result: Array,worldwide: bool) -> Array:
 	result.sort_custom(func(a,b):

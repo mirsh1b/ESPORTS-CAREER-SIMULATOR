@@ -297,6 +297,9 @@ class _ClockFrame:
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
 	var frame := _ClockFrame.new()
+	# Scheduling hint only. A forced extension or early cancellation may
+	# differ from this endpoint; never use it to decide whether to poll.
+	var planned_until := -1
 	var _people: Array = []
 	var _count := -1
 	var _day := -1
@@ -416,6 +419,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var cup_boundaries := Aim.evening_boundaries()
 	var forced_until:=LifeTime.latest_end(c)
 	var initial_at:=LifeTime.stamp(int(c["day"]),int(s["minute"]))
+	if dispatch!=null: dispatch.planned_until=initial_at+remaining
 	if tree!=null: await Cups.finish_due(c,initial_at,tree)
 	else: Cups.finish_due(c,initial_at)
 	forced_until=maxi(forced_until,LifeTime.latest_end(c))

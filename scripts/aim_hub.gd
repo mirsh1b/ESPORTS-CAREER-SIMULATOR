@@ -876,24 +876,25 @@ static func _cash_arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) 
 # source hour/day, not to the hour in which the UI happens to poll.
 const RANKED_MAX_PATIENCE := 12
 
-static func _ranked_window(c: Dictionary,p: Dictionary,start: int,now: int,after: int) -> Vector2i:
+static func _ranked_window(c: Dictionary,p: Dictionary,start: int,now: int,after: int,minute_roll: int=-1) -> Vector2i:
 	if start<0 or after>=start+59: return Vector2i.ZERO
 	var day := floori(float(start)/1440.0)+1
 	var hour := floori(float(start%1440)/60.0)
-	var arrival := start+Activity.life_roll(p,day,"aim-minute/%d"%hour,60)
+	var arrival := start+(minute_roll if minute_roll>=0 else Activity.life_roll(p,day,"aim-minute/%d"%hour,60))
 	if arrival<=after or now<arrival or now>=arrival+RANKED_MAX_PATIENCE: return Vector2i.ZERO
 	var until := arrival+5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
 	if now>=until: return Vector2i.ZERO
 	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
 	return Vector2i(arrival,until) if interest<activity_weight(c,p,false,day) else Vector2i.ZERO
 
-static func _arrival(c: Dictionary,p: Dictionary,now: int,after: int=-1) -> Vector2i:
+static func _arrival(c: Dictionary,p: Dictionary,now: int,after: int=-1,current_roll: int=-1) -> Vector2i:
 	var start := now-posmod(now,60)
 	# If two windows overlap, keep the first invitation's original deadline.
 	if now-start<RANKED_MAX_PATIENCE-1:
 		var carry := _ranked_window(c,p,start-60,now,after)
 		if carry.y>now: return carry
-	return _ranked_window(c,p,start,now,after)
+	# The cached minute belongs only to the current hour, never its tail.
+	return _ranked_window(c,p,start,now,after,current_roll)
 
 static func _arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) -> int:
 	var window:=_arrival(c,p,(day-1)*1440+minute)
@@ -1261,7 +1262,10 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var adjacent: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
 	var regular: bool=adjacent and previous>=hour_start
 	var grouped: bool=regular and dispatch.aim_hour==hour_start
-	var building: bool=regular and not grouped
+	# An unaligned MAX slice can span :00. The mandatory broad scan at
+	# that boundary can also build the next hour's index; avoid building
+	# it at all if no following poll is expected in this transaction.
+	var building: bool=adjacent and not grouped and int(dispatch.planned_until)>=now+RANKED_POLL_MINUTES
 	var wrapped: bool=adjacent and now==hour_start and dispatch.aim_hour==hour_start-60
 	var tail: Dictionary={}
 	if wrapped:
@@ -1292,8 +1296,10 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		if id.is_empty() or busy.has(id) or p.has("retired_day") or Accounts.owner_id(id)!=id: continue
 		# Other owners have no prior invitation after the last poll. Only a
 		# zero-minute roll in this hour can yield a fresh arrival now.
-		if wrapped and not carry and not tail.has(id) and Activity.life_roll(p,day,salt,60)!=0: continue
-		var window:=_arrival(c,p,now,-1 if carry else previous)
+		if wrapped and not carry and not tail.has(id):
+			if arrival<0: arrival=Activity.life_roll(p,day,salt,60)
+			if arrival!=0: continue
+		var window:=_arrival(c,p,now,-1 if carry else previous,arrival)
 		if window.y<=now or _restricted_until(s,id)>now or int(p.get("npc_activity",{}).get("until",0))>now: continue
 		if Moderation.banned(c,id,day) or not Activity.can_train_aim(c,p,day,minute,busy,reserve): continue
 		pool.append(p)

@@ -434,19 +434,26 @@ static func restore_public_careers(c: Dictionary,day: int) -> int:
 	var retired: Dictionary=s["retired"]
 	var players: Array=c.get("faceit_players",[])
 	var active := {}
-	for p in players:
-		if p is Dictionary: active[str(p.get("id",""))]=true
+	var indexed := false
 	var count := 0
 	for id in retired.keys():
 		var old: Variant=retired[id]
-		if str(id)==Streamers.REMOVED_MEDIA_ID or not old is Dictionary or active.has(str(id)): continue
+		if str(id)==Streamers.REMOVED_MEDIA_ID or not old is Dictionary: continue
 		# Legacy archives sometimes lack the explicit reason. Never restore an
 		# explicitly medical retirement or an unresolved career-ending injury.
 		var reason:=str(old.get("retirement_reason",""))
 		if reason!="CAREER_END":
 			if not reason.is_empty() or not old.has("retired_day"): continue
-			var medical:=Injuries.episode(Injuries.condition(old.duplicate(true)))
+			# Both injury accessors only inspect the saved condition.
+			var medical:=Injuries.episode(Injuries.condition(old))
 			if bool(medical.get("career_ending",false)): continue
+		# Most days the archive is empty or contains only permanent exits.
+		# Build the duplicate guard once, only when a return is possible.
+		if not indexed:
+			for current in players:
+				if current is Dictionary: active[str(current.get("id",""))]=true
+			indexed=true
+		if active.has(str(id)): continue
 		var p: Dictionary=old.duplicate(true)
 		var exit_day:=int(p.get("retired_day",day))
 		if not str(p.get("last_club","")).is_empty() or int(p.get("career_life",{}).get("pro_maps",0))>0:
@@ -490,10 +497,19 @@ static func restore_public_careers(c: Dictionary,day: int) -> int:
 # Preserve historical accounts and their rating ledger, but stop offering them
 # as live smurfs. Busy owners and contract accounts are deferred until safe.
 static func archive_public_aliases(c: Dictionary,day: int,excluded: Array = []) -> void:
+	var accounts: Dictionary=Accounts.state(c)["npc"]
+	var needed := {}
+	for id in accounts:
+		var row: Dictionary=accounts[id]
+		if not bool(row.get("locked",false)) and not bool(row.get("darknet_contract",false)):
+			needed[str(row.get("owner",""))]=true
+	if needed.is_empty(): return
 	var owners := {}
 	for p in c.get("faceit_players",[]):
-		if p is Dictionary and LinkConnections.public_identity(p): owners[str(p.get("id",""))]=p
-	var accounts: Dictionary=Accounts.state(c)["npc"]
+		if not p is Dictionary: continue
+		var uid:=str(p.get("id",""))
+		if needed.has(uid) and LinkConnections.public_identity(p): owners[uid]=p
+	# Retain account order and last matching public owner on legacy duplicates.
 	var candidates: Array=[]
 	for id in accounts:
 		var row: Dictionary=accounts[id]

@@ -2,12 +2,13 @@ extends AudioStreamPlayer
 
 # One non-positional voice, independent of the pool of spatial effects.
 const FIRST := 5
-const CLIPS := [
-	preload("res://assets/audio/dm/streak/godlike.mp3"),
-	preload("res://assets/audio/dm/streak/monsterkill.mp3"),
-	preload("res://assets/audio/dm/streak/unstoppable.mp3"),
-	preload("res://assets/audio/dm/streak/wichkedseek.mp3")
+const CLIP_PATHS := [
+	"res://assets/audio/dm/streak/godlike.mp3",
+	"res://assets/audio/dm/streak/monsterkill.mp3",
+	"res://assets/audio/dm/streak/unstoppable.mp3",
+	"res://assets/audio/dm/streak/wichkedseek.mp3"
 ]
+var _clips := {}
 var _kills := 0
 var _pending := 0
 var _busy := false
@@ -51,6 +52,19 @@ func _on_finished() -> void:
 	_busy = false
 	_drain()
 
+func _clip(index: int) -> AudioStreamMP3:
+	# A missing optional cue must not prevent the arena or the next cue from loading.
+	if not _clips.has(index):
+		var path: String = CLIP_PATHS[index]
+		var clip: AudioStreamMP3
+		if ResourceLoader.exists(path):
+			clip = ResourceLoader.load(path) as AudioStreamMP3
+		if clip != null and clip.loop:
+			clip = clip.duplicate() as AudioStreamMP3
+			clip.loop = false
+		_clips[index] = clip
+	return _clips[index]
+
 func _drain() -> void:
 	if _pending == 0 or _busy or _frozen or not _audible: return
 	if AudioServer.is_bus_mute(0):
@@ -58,8 +72,13 @@ func _drain() -> void:
 		return
 	# Pending announcements are always a contiguous suffix of this streak.
 	# Preserve every kill even when several arrive in a single frame.
-	var oldest := _kills - _pending + 1
-	_pending -= 1
-	stream = CLIPS[mini(oldest-FIRST,CLIPS.size()-1)]
-	_busy = true
-	play()
+	while _pending > 0:
+		var oldest := _kills - _pending + 1
+		_pending -= 1
+		var clip := _clip(mini(oldest-FIRST,CLIP_PATHS.size()-1))
+		if clip == null: continue
+		stream = clip
+		play()
+		if playing:
+			_busy = true
+			return

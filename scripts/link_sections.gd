@@ -4134,6 +4134,7 @@ static func career_opportunities(ui,parent: Control) -> void:
 
 # The very same component is used in the interactive Godot prototype.
 const PartyFinderView = preload("res://scripts/faceit_party_finder_view.gd")
+const CaptainLFGUI = preload("res://scripts/faceit_party_recruitment_ui.gd")
 const PartyFinderBadge = preload("res://scripts/faceit_level_badge.gd")
 
 static func _lfg_player_data(ui,p: Dictionary) -> Dictionary:
@@ -4209,11 +4210,12 @@ static func lfg(ui,parent: Control) -> void:
 		view.own_target=clampi(int(ui.npc_party_host.get("target",members.size()+1)),2,Rules.MAX_PARTY_SIZE)
 		view.guest_caption=Callable(ui,"_npc_party_caption")
 		view.guest_ready_control=Callable(ui,"_npc_party_ready_button")
+	if not npc_led: CaptainLFGUI.install(ui,view)
 	view.set_data(groups,own,members)
 	parent.add_child(view)
 	view.set_filters(ui.get_meta("FaceitPartyFinderFilters",{}))
 	var notice := str(ui._t(ui.social_notice))
-	if notice.is_empty(): notice=blocked
+	if notice.is_empty(): notice="Для вступления в чужую группу сначала покинь свою пати." if not ui.party_ids.is_empty() else blocked
 	view.show_notice(notice,ui.social_notice=="JOINED NPC PARTY")
 	view.filters_changed.connect(func(values): ui.set_meta("FaceitPartyFinderFilters",values))
 	view.refresh_requested.connect(func(): ui._set_faceit_tab("LFG"))

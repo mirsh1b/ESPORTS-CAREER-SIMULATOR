@@ -17,6 +17,9 @@ const GOLD := Color("#e9b77d")
 var groups: Array = []
 var own: Dictionary = {}
 var club_decorator: Callable
+var captain_builder: Callable
+var captain_inbox: VBoxContainer
+var captain_pending:=false
 var own_party: Array = []
 var own_target: int = 3
 var has_party := false
@@ -247,6 +250,10 @@ func _build() -> void:
 		host=scroll
 	layout=BoxContainer.new(); layout.size_flags_horizontal=Control.SIZE_EXPAND_FILL; layout.add_theme_constant_override("separation",12); host.add_child(layout)
 	var main:=VBoxContainer.new(); main.size_flags_horizontal=Control.SIZE_EXPAND_FILL; main.size_flags_stretch_ratio=3.0; main.add_theme_constant_override("separation",7); layout.add_child(main)
+	if not demo and captain_builder.is_valid():
+		captain_inbox=VBoxContainer.new()
+		captain_inbox.name="FaceitCaptainApplications"
+		main.add_child(captain_inbox)
 	summary=_label(main,"",18,INK,true); summary.name="LinkLFGResultCount"
 	rows=VBoxContainer.new(); rows.add_theme_constant_override("separation",7); main.add_child(rows)
 	pager=HBoxContainer.new(); pager.add_theme_constant_override("separation",8); main.add_child(pager)
@@ -256,7 +263,15 @@ func _build() -> void:
 	resized.connect(_reflow); _reflow()
 
 func _reflow() -> void:
-	if is_instance_valid(layout): layout.vertical=size.x<1050
+	if not is_instance_valid(layout): return
+	layout.vertical=size.x<1050
+	# On a narrow window the captain action should not be below twelve
+	# other parties. Move the existing column, preserving focus and input.
+	if not demo and captain_builder.is_valid() and is_instance_valid(party):
+		var side:=party.get_parent()
+		var target:=0 if layout.vertical else 1
+		if is_instance_valid(side) and side.get_parent()==layout and layout.get_child_count()==2 and side.get_index()!=target:
+			layout.move_child(side,target)
 
 func _clear(parent: Control) -> void:
 	for child in parent.get_children(): parent.remove_child(child); child.queue_free()
@@ -354,13 +369,21 @@ func _render() -> void:
 			leave_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if not own.is_empty(): _person(party,own,48)
 	for p in own_party: _person(party,p)
-	for i in range(maxi(0,own_target-1-own_party.size())):
-		var empty:=_box(party,Color("#202020"),Color("#303030"),9); _label(empty,"+   Свободное место",14,MUTED)
+	if captain_builder.is_valid() and is_instance_valid(captain_inbox):
+		captain_builder.call(self,party,captain_inbox)
+	else:
+		for i in range(maxi(0,own_target-1-own_party.size())):
+			var empty:=_box(party,Color("#202020"),Color("#303030"),9); _label(empty,"+   Свободное место",14,MUTED)
 	if not demo:
 		_button(party,"К лобби FACEIT",func(): lobby_requested.emit(),not own_party.is_empty()).disabled=controls_locked
 	_label(party,"ВАЖНО",12,ORANGE,true)
 	var hint:=_label(party,"Отклик не гарантирует вступление. Учитываются состав, ELO, занятость и согласие игроков.",14,MUTED)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func _refresh_captain_inbox() -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or join_pending or captain_pending: return
+	if captain_builder.is_valid() and is_instance_valid(captain_inbox):
+		captain_builder.call(self,null,captain_inbox)
 
 func _go_page(value: int) -> void:
 	page=maxi(0,value)

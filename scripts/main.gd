@@ -28,6 +28,7 @@ var mail_query := ""
 var mail_sort := 0
 var mail_category := 0
 const PartySessions = preload("res://scripts/party_sessions.gd")
+const CaptainLFG = preload("res://scripts/faceit_party_recruitment.gd")
 const NPCActivity = preload("res://scripts/npc_activity.gd")
 const SharedQueue = preload("res://scripts/shared_faceit_queue.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
@@ -2194,6 +2195,7 @@ func _request_join_npc_party(id: String,_public_lfg: bool = true,expected_member
 			if result=="JOINED NPC PARTY":
 				var now := _npc_party_now()
 				var target := SharedQueue.LFG.target_size(advert)
+				CaptainLFG.stop(self)
 				SharedQueue.LFG.transfer(career,id,now,members)
 				party_ids=members.duplicate()
 				PartySessions.sync_idle(career,party_ids,party_idle)
@@ -2580,6 +2582,7 @@ func _run_match(npc_started: bool=false) -> void:
 	var queued_party := party_ids.duplicate()
 	pending_lobby = {}
 	var started_at := SharedQueue.stamp(int(career["day"]),int(Calendar.state(career)["minute"]))
+	CaptainLFG.stop(self)
 	SharedQueue.begin_human(career,queued_party,started_at)
 	queue_cancel_pending=false
 	queue_cancel_refresh=true
@@ -5691,6 +5694,7 @@ func _refresh_sleep_progress_ui() -> void:
 # Release the live roster before any independent activity advances the world.
 # A player leaving an NPC-led trio uses the existing NPC continuation decision.
 func _release_party(message: String) -> void:
+	CaptainLFG.stop(self)
 	if has_meta("party_waiting"): remove_meta("party_waiting")
 	if has_meta("npc_party_cancel_departure"): remove_meta("npc_party_cancel_departure")
 	if party_ids.is_empty() and npc_party_host.is_empty():
@@ -5841,6 +5845,7 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 	_note_ui_stall("clock_link",post_slice)
 	if not match_busy:
 		_prune_guest_party()
+		if has_meta(CaptainLFG.LiveKey): CaptainLFG.tick(self,occupied)
 		_refresh_queue_action()
 	# The social transaction is complete. Let the renderer catch up before
 	# optional presentation work, never between dependent social mutations.
@@ -7996,6 +8001,7 @@ func _faceit_set_avatar(choice: int) -> void:
 
 
 func _reset_faceit_account_view(logged_out: bool = false) -> void:
+	CaptainLFG.stop(self,true)
 	faceit_session_confirmed = not logged_out and FaceitAccounts.signed_in(career)
 	faceit_login_required = faceit_workspace and not faceit_session_confirmed
 	if is_instance_valid(browser_shell): browser_shell.reset_faceit_routes()

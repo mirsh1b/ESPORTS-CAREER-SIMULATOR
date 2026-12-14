@@ -1036,10 +1036,10 @@ static func _party_vouch_bonus(c: Dictionary,s: Dictionary,id: String,party_memb
 # One shared calculation feeds both the preview and the actual, non-rerollable decision.
 # The returned context is also used by the UI so the player can see why each NPC
 # is likely (or unlikely) to accept the request.
-static func _party_acceptance_factors(c: Dictionary,id: String,cold: bool,public_lfg: bool,party_members: Array = []) -> Dictionary:
+static func _party_acceptance_factors(c: Dictionary,id: String,cold: bool,public_lfg: bool,party_members: Array = [],social_view: Dictionary={}) -> Dictionary:
 	var p := contact_profile(c,id)
 	if p.is_empty(): return {"chance":0.0,"vouch":0.0}
-	var s := social(c)
+	var s := social(c) if social_view.is_empty() else social_view
 	var bond := Dialogue.bond(s,id)
 	var friendship := Dialogue.friendship(c,s,id)
 	var traits := Dialogue.traits(id)

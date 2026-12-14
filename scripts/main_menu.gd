@@ -1516,14 +1516,12 @@ func _build_settings() -> void:
 
 func _apply_settings() -> void:
 	var values := {"mode": display_options.selected, "resolution": resolution_options.selected, "fps": fps_options.selected, "vsync": vsync_toggle.button_pressed, "volume": roundi(volume_slider.value)}
-	# The defaults button edits the draft, not the already applied settings.
-	var previous := Settings.load_settings(settings_path)
 	if not Settings.save_settings(values, settings_path):
 		status = "Не удалось сохранить настройки."
 		_show_view("SETTINGS")
 		return
 	settings_values = values
-	Settings.apply(settings_values,previous)
+	Settings.apply(settings_values)
 	var language := "ru"
 	var scale := InterfaceUI.SCALE_DEFAULT
 	var animations := animation_toggle.button_pressed

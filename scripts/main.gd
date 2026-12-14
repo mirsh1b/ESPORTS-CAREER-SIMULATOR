@@ -5900,8 +5900,12 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 			if dm_waiting:
 				status += " · В очереди"
 			else:
-				var dm_minutes := int(DM.state(career)["session"].get("minutes",0))
-				status += (" · %d мин") % dm_minutes
+				# Same visit and paid ticks as the arena and roster, never the
+				# last result or the minute-only training credit.
+				var active: Dictionary = career.get("cybershoke",{}).get("session",{})
+				if not active.is_empty():
+					var seconds := DMUI.DMScores.session_seconds(active)
+					status += (" · %d с"%seconds) if seconds<60 else (" · %d мин %02d с"%[floori(seconds/60.0),seconds%60])
 			status += " · " + (_t("TIME PAUSED") if dm_paused else "%dx"%int(dm_speed))
 		elif activity_busy:
 			status += " · %d%%" % activity_progress
@@ -8981,6 +8985,11 @@ func _dm_live_loop(active: Dictionary) -> bool:
 			_dm_due_usec -= DM_TICK_USEC*consumed
 			dm_lag_seconds = maxf(0.0,(_dm_due_usec-2.0*DM_TICK_USEC)/1000000.0)
 			ended = bool(active.get("spent",false))
+			# Crossing a whole session second is independent of 1.2 s score
+			# packets, minute settlement and whether the 3D viewport is visible.
+			if int(active.elapsed_ticks)%DMTrail.HZ<consumed:
+				var minute := int(career["calendar"]["minute"])
+				_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING)
 			if played%DM_PACKET_TICKS==0:
 				DMUI.sync_arena(self)
 			if played==DM_MINUTE_TICKS:

@@ -13,6 +13,7 @@ const DM = preload("res://scripts/cybershoke.gd")
 const DMArena = preload("res://scripts/dm_view/arena.gd")
 const DMImpacts = preload("res://scripts/dm_view/impact_layer.gd")
 const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
+enum ScorePatch { FULL, SORT, DONE }
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
@@ -1287,14 +1288,17 @@ static func _patch_scores(tree: Tree,rows: Array,active: Dictionary) -> bool:
 			item.set_text(0,str(i+1))
 			if not own:
 				for col in range(tree.columns-1): item.set_custom_bg_color(col,ALT if i%2==1 else PANEL)
-		var values := _numbers(row)
-		var changed := false
-		for j in values.size():
-			if item.get_text(5+j)==values[j]: continue
-			item.set_text(5+j,values[j])
-			changed = true
-		if changed: _score_hint(item,row,active)
+		_patch_metrics(item,row,active)
 	return true
+
+static func _patch_metrics(item: TreeItem, row: Dictionary, active: Dictionary) -> void:
+	var values := _numbers(row)
+	var changed := false
+	for j in values.size():
+		if item.get_text(5+j)==values[j]: continue
+		item.set_text(5+j,values[j])
+		changed = true
+	if changed: _score_hint(item,row,active)
 
 static func _score_hint(item: TreeItem,row: Dictionary,active: Dictionary) -> void:
 	var hint := "HS за всё пребывание: "+_live_hs(row)
@@ -1394,36 +1398,73 @@ static func refresh(ui) -> void:
 	if connected: sync_arena(ui,false)
 	var tree := _server_control(root,"DMScoreboard") as Tree
 	if not is_instance_valid(tree): return
-	_render_roster(ui,tree,s)
+	# Arena._select(false) reveals the standard controls and calls training_live
+	# synchronously. Coalesce only an already-built, covered classic scoreboard.
+	# sync_arena above, the first build and other views always run normally.
+	var arena := root.get_node_or_null("DMObservation") as DMArena
+	if (connected and int(active.get("server",-1))==int(ui.dm_server)
+			and is_instance_valid(arena) and arena.is_visible_in_tree() and arena.training_live.is_valid()
+			and is_instance_valid(arena.display) and arena.display.visible and not arena.is_queued_for_deletion()
+			and tree.visible and not tree.is_visible_in_tree() and tree.columns==10 and tree.get_root()!=null):
+		tree.set_meta(&"dm_roster_full_due",true)
+	else:
+		_render_roster(ui,tree,s)
 	_render_training(ui,s,active,connected)
 
-# Snapshot only scalar inputs to sorting and _patch_scores. The live server
-# mutates dictionaries in place, so neither object identity nor time is a key.
-# A full refresh always renders profile changes, membership, badges and hints.
-static func _remember_scores(tree: Tree, source: Array, mode: int) -> void:
+# Source dictionaries mutate in place. Keep only scalar values and the
+# displayed index (never an actor, profile, or TreeItem) on this tree.
+static func _remember_scores(tree: Tree, source: Array, ordered: Array, mode: int) -> void:
+	var positions := {}
+	for i in ordered.size():
+		positions[str(ordered[i].id)] = i
+	if positions.size() != source.size():
+		tree.set_meta(&"dm_score_order",-1)
+		return
 	var previous: Array = []
 	for row: Dictionary in source:
-		previous.append([row.id, row.get("joined_at", -1), row.get("weapon", "—"), row.get("elo"), row.get("k"), row.get("d"), row.get("hs")])
+		previous.append([row.id, row.get("joined_at",-1), row.get("weapon","—"), row.get("elo"),
+			row.get("k"), row.get("d"), row.get("hs"), row.get("name"), row.get("pro"), positions[str(row.id)]])
 	tree.set_meta(&"dm_score_snapshot", previous)
 	tree.set_meta(&"dm_score_order", mode)
 
-static func _same_scores(tree: Tree, source: Array, mode: int) -> bool:
-	if tree.columns != 10 or int(tree.get_meta(&"dm_score_order", -1)) != mode:
-		return false
+static func _pulse_scores(tree: Tree, source: Array, mode: int, active: Dictionary) -> int:
+	if tree.columns != 10 or int(tree.get_meta(&"dm_score_order",-1)) != mode:
+		return ScorePatch.FULL
 	var head := tree.get_root()
 	if head == null or head.get_child_count() != source.size():
-		return false
+		return ScorePatch.FULL
 	var previous: Array = tree.get_meta(&"dm_score_snapshot", [])
 	if previous.size() != source.size():
-		return false
+		return ScorePatch.FULL
+	var dirty: Array[int] = []
+	var rank_changed := false
 	for i in source.size():
+		if not previous[i] is Array or previous[i].size()!=10: return ScorePatch.FULL
 		var old: Array = previous[i]
 		var row: Dictionary = source[i]
-		if old[0] != row.id or old[1] != row.get("joined_at", -1) or old[2] != row.get("weapon", "—") or old[3] != row.get("elo"):
-			return false
-		if old[4] != row.get("k") or old[5] != row.get("d") or old[6] != row.get("hs"):
-			return false
-	return true
+		if old[0] != row.id or old[1] != row.get("joined_at",-1) or old[2] != row.get("weapon","—") or old[3] != row.get("elo"):
+			return ScorePatch.FULL
+		if old[7] != row.get("name") or old[8] != row.get("pro"):
+			return ScorePatch.FULL
+		var totals_changed: bool = old[4] != row.get("k") or old[5] != row.get("d")
+		if totals_changed and mode!=1 and mode!=2: rank_changed = true
+		if totals_changed or old[6] != row.get("hs"): dirty.append(i)
+	# K/D and frags still use the full comparator, including missing ratios
+	# and all tie-breaks. Scores cannot change ELO order; HS alone never ranks.
+	if rank_changed: return ScorePatch.SORT
+	for i in dirty:
+		var old: Array = previous[i]
+		var row: Dictionary = source[i]
+		var index := int(old[9])
+		if index<0 or index>=source.size(): return ScorePatch.FULL
+		var item := head.get_child(index)
+		if not item or item.get_metadata(0)!=str(row.id) or item.get_metadata(5)!=old[1] or item.get_metadata(2)!=old[2]:
+			return ScorePatch.FULL
+		_patch_metrics(item,row,active)
+		old[4] = row.get("k")
+		old[5] = row.get("d")
+		old[6] = row.get("hs")
+	return ScorePatch.DONE
 
 static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> void:
 	var c: Dictionary = ui.career
@@ -1442,7 +1483,13 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	if tree.get_meta("dm_title_revisions",Vector2i(-1,-1))!=titles:
 		tree.set_meta("dm_title_revisions",titles)
 		pulse = false
-	if pulse and connected and _same_scores(tree,source,sort_mode): return
+	if tree.has_meta(&"dm_roster_full_due"):
+		tree.remove_meta(&"dm_roster_full_due")
+		pulse = false
+	if pulse and connected:
+		var patch := _pulse_scores(tree,source,sort_mode,active)
+		if patch == ScorePatch.DONE: return
+		pulse = patch == ScorePatch.SORT
 	var rows := source.duplicate()
 	if sort_mode in [1,2]:
 		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
@@ -1462,7 +1509,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 			if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
 			return str(a["id"])<str(b["id"]))
 	if pulse and _patch_scores(tree,rows,active):
-		_remember_scores(tree,source,sort_mode)
+		_remember_scores(tree,source,rows,sort_mode)
 		return
 	var standby := tree.get_parent().get_node_or_null("DMRosterStandby") as Control
 	if is_instance_valid(standby):
@@ -1587,7 +1634,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	if not reuse and is_instance_valid(scrollbar):
 		scrollbar.set_deferred("value",scroll)
 	if connected:
-		_remember_scores(tree,source,sort_mode)
+		_remember_scores(tree,source,rows,sort_mode)
 	else:
 		tree.set_meta(&"dm_score_order",-1)
 	var info := _server_control(root,"DMRosterInfo") as Label

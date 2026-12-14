@@ -4024,16 +4024,23 @@ static func _build_coach(ui,root: Control,s: Dictionary) -> void:
 	var face := row(lab,10)
 	var total := int(r["ow"])+int(r["ol"])
 	var rate := float(r["ow"])/maxf(1.0,float(total))
-	var focus := Studio.GOLD if total>=8 and rate<0.45 else GREEN
+	var focus := Studio.GOLD if reason=="OPENING" else GREEN
 	Studio.metric(face,"Матчи FACEIT",str(int(r["matches"])),WHITE,24)
 	Studio.metric(face,"Средний рейтинг","%.2f"%float(r["rating"]) if int(r["matches"])>0 else "—",ICE,24)
-	Studio.metric(face,"Первые дуэли, победы","%d / %d"%[r["ow"],total] if int(r["opening_samples"])>0 else "—",WHITE,24)
+	Studio.metric(face,"Первые дуэли, победы","%d / %d"%[r["ow"],total] if total>0 else "—",WHITE,24)
 	Studio.metric(face,"Доля побед","%.0f%%"%(rate*100.0) if total>0 else "—",focus,24)
-	studio_bar(lab,rate,focus)
+	if total>0: studio_bar(lab,rate,focus)
 	if int(r["opening_samples"])<int(r["matches"]):
 		Studio.copy(lab,"Первые дуэли записаны в %d из %d матчей."%[r["opening_samples"],r["matches"]],14,MUTED,false,true)
-	Studio.copy(lab,"Deathmatch   /   %d мин   ·   %d K   /   %d D"%[a[0],a[1],a[2]],17,WHITE,true,true)
-	_summary_values(lab,ui,a)
+	if int(r["matches"])<5 or total<8:
+		Studio.copy(lab,"Для оценки этой серии нужны 5 матчей FACEIT и 8 первых дуэлей.",14,MUTED,false,true)
+	if int(a[0])>0 or int(a[1])+int(a[2])>0:
+		Studio.copy(lab,"Deathmatch   /   %d K   /   %d D"%[a[1],a[2]],17,WHITE,true,true)
+		_summary_values(lab,ui,a)
+		if int(a[0])==0:
+			Studio.copy(lab,"Фраги и смерти записаны. Для темпа нужна полная зачтённая минута.",14,MUTED,false,true)
+	else:
+		Studio.copy(lab,"Deathmatch   /   За этот период записей нет.",17,MUTED,true,true)
 	studio_kicker(side,"СЛЕДУЮЩАЯ ТРЕНИРОВКА")
 	studio_bar(side,float(int(wallet["dm_coach_until"])-now)/float(CareerDM.TERM),STUDIO_MINT)
 	var expiry := CareerDM.expires_at(wallet)
@@ -4121,51 +4128,73 @@ static func _coach_plans(ui,root: Control,wallet: Dictionary,now: int) -> void:
 static func _coach_diagnostics(ui,root: Control,r: Dictionary) -> void:
 	var section := studio_panel(root)
 	Studio.copy(section,"Динамика за две недели",20,WHITE,true)
+	var today := int(ui.career.get("day",1))
 	for key in ["recent","previous"]:
 		var window: Dictionary=r[key]
 		var a: Array=window["total"]
 		var lab := Studio.tile(section,ALT,10)
+		var last := today if key=="recent" else today-7
+		if last<1:
+			Studio.copy(lab,"Предыдущая неделя была до начала карьеры.",14,MUTED,false,true)
+			continue
+		var first := maxi(1,last-6)
 		var heading := row(lab)
-		Studio.copy(heading,"Последние 7 дней" if key=="recent" else "Предыдущие 7 дней",16,GREEN if key=="recent" else ICE,true)
-		Studio.copy(heading,"%d активных дн.   ·   %d мин"%[window["active_days"],a[0]],15,MUTED,false,true)
-		var first := int(a[0])>0
+		var dates := Calendar.date_text(first)+" – "+Calendar.date_text(last)
+		Studio.copy(heading,dates,16,GREEN if key=="recent" else ICE,true,true)
+		if int(a[0])<=0 and int(a[1])+int(a[2])<=0:
+			Studio.copy(lab,"Нет подтверждённых записей DM.",14,MUTED,false,true)
+			continue
+		var clock := "%d мин"%int(a[0]) if int(a[0])>0 else "Нет полных минут"
+		if int(a[0])>=60: clock="%d ч %02d мин"%[floori(float(a[0])/60.0),int(a[0])%60]
+		Studio.copy(heading,"%s · дней с полной минутой: %d"%[clock,window["active_days"]],14,MUTED,false,true)
 		var fields := row(lab)
-		for item in [["K/D",DMScores.ratio(int(a[1]),int(a[2]))],["HS",DMScores.hs_percent(int(a[1]),int(a[3]))],["K/min","%.2f"%(float(a[1])/maxf(1.0,float(a[0])))],["Часы","%.1f"%(float(a[0])/60.0)]]:
-			Studio.copy(fields,str(item[0])+"   "+(str(item[1]) if first else "—"),17,WHITE,true,true)
+		var pace := SessionClock.per_minute(int(a[1]),int(a[0])*SessionClock.MINUTE)
+		for item in [["Счёт","%d / %d"%[a[1],a[2]]],["K/D",DMScores.ratio(int(a[1]),int(a[2]))],["HS",DMScores.hs_percent(int(a[1]),int(a[3]))],["K/min",pace]]:
+			Studio.copy(fields,str(item[0])+"\n"+str(item[1]),16,WHITE,true,true)
 		if int(a[0])<30: lab.add_child(label("Малая выборка: сравнение ненадёжно.",14,Studio.GOLD,true))
 	var recent: Array=r["recent"]["total"]
 	var previous: Array=r["previous"]["total"]
 	if int(recent[0])>=30 and int(previous[0])>=30:
 		var change := float(recent[1])/float(recent[0])-float(previous[1])/float(previous[0])
-		var delta := "К прошлой неделе    K/min  %+.2f"%change
+		var delta := "К предыдущему периоду    K/min  %+.2f"%change
 		if int(recent[2])>0 and int(previous[2])>0: delta+="    ·    K/D  %+.2f"%(float(recent[1])/float(recent[2])-float(previous[1])/float(previous[2]))
 		if int(recent[1])>0 and int(previous[1])>0: delta+="    ·    HS  %+.1f п.п."%(100.0*(float(recent[3])/float(recent[1])-float(previous[3])/float(previous[1])))
 		Studio.copy(section,delta,15,ICE,true,true)
+	elif today>7:
+		Studio.copy(section,"Для сравнения нужно по 30 полных минут в каждом периоде.",14,MUTED,false,true)
 	var fresh := str(r.get("recent_focus",""))
 	if not fresh.is_empty():
 		var sample: Array=r["recent"]["weapons"][fresh]
 		Studio.copy(section,"Фокус за 7 дней: %s   ·   %d мин   ·   %d K / %d D"%[fresh,sample[0],sample[1],sample[2]],16,Studio.GOLD,true,true)
-	Studio.copy(section,"Статистика за 30 дней",17,WHITE,true)
-	var table := _table(section,["Оружие","Мин.","K/D","K/min","HS%","Выборка"],"DMCoachWeapons",237)
+	Studio.copy(section,"Статистика: %s – %s"%[Calendar.date_text(maxi(1,today-29)),Calendar.date_text(today)],17,WHITE,true,true)
+	var table := _table(section,["Оружие","Мин.","Счёт","K/D","K/min","HS%","Выборка"],"DMCoachWeapons",237)
 	studio_tree(table)
+	for col in table.columns: table.set_column_custom_minimum_width(col,[106,48,88,58,66,56,112][col])
 	table.set_column_expand_ratio(0,2)
-	table.set_column_expand_ratio(5,2)
+	table.set_column_expand_ratio(6,2)
 	var head := table.create_item()
 	var weapons: Dictionary=r["weapons"]
-	var keys := weapons.keys()
-	keys.sort_custom(func(a,b): return int(weapons[a][0])>int(weapons[b][0]) if int(weapons[a][0])!=int(weapons[b][0]) else str(a)<str(b))
-	for w in keys:
+	for w in ProfileView.ordered_keys(weapons):
 		var a: Array=weapons[w]
-		if int(a[0])<=0: continue
-		var sufficient := int(a[0])>=30 and int(a[1])+int(a[2])>=50
-		var focus: bool = str(r["weapon"])==str(w) and str(r["reason"])=="WEAPON"
+		var minutes := int(a[0])
+		var contacts := int(a[1])+int(a[2])
+		if minutes<=0 and contacts<=0: continue
+		var sufficient := minutes>=30 and contacts>=50
+		var focus: bool=str(r["weapon"])==str(w) and str(r["reason"])=="WEAPON"
 		var item := table.create_item(head)
-		var values := [str(w),a[0],DMScores.ratio(int(a[1]),int(a[2])),"%.2f"%(float(a[1])/float(a[0])),_live_hs({"k":a[1],"hs":a[3]}),"Мало данных" if not sufficient else ("Приоритет" if focus else "Достаточно")]
+		var pace := SessionClock.per_minute(int(a[1]),minutes*SessionClock.MINUTE)
+		var sample_text := "Мало данных" if not sufficient else ("Приоритет" if focus else "Достаточно")
+		var values := [str(w),str(minutes) if minutes>0 else "—","%d / %d"%[a[1],a[2]],
+			DMScores.ratio(int(a[1]),int(a[2])),pace,DMScores.hs_percent(int(a[1]),int(a[3])),sample_text]
 		for j in range(values.size()): _cell(item,j,str(values[j]),STUDIO_ICE if focus else WHITE)
+		item.set_tooltip_text(2,"%d фрагов · %d смертей · в голову: %d"%[a[1],a[2],a[3]])
+		item.set_tooltip_text(3,"Отношение фрагов к смертям. При нуле смертей не определено.")
+		item.set_tooltip_text(4,"Фраги на полную зачтённую минуту. Пока нет целой минуты, темп не рассчитывается.")
+		item.set_tooltip_text(6,"Объём достаточен для оценки." if sufficient else "Ещё нужно минут: %d · контактов: %d."%[maxi(0,30-minutes),maxi(0,50-contacts)])
 	if head.get_child_count()==0:
 		table.hide()
 		Studio.copy(section,"Таблица появится после первых тренировок.",16,MUTED,false,true)
-	section.add_child(label("Оружие: последние 30 дней. Минимум для оценки — 30 минут и 50 убийств/смертей. Сравнение не учитывает все различия между серверами.",13,STUDIO_MUTE,true))
+	section.add_child(label("Для оценки нужны 30 мин. и 50 контактов (фраги + смерти). K/min использует полные минуты. При нуле смертей K/D не определено. Условия на серверах могут отличаться.",13,STUDIO_MUTE,true))
 
 static func _coach_programme(ui,root: Control,r: Dictionary) -> void:
 	var panel := studio_panel(root,PANEL,Color("#806848"),12)

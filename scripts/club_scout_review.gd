@@ -409,7 +409,7 @@ static func squad(w: Dictionary,b: Dictionary,index: Dictionary) -> Dictionary:
 
 # A real gap lowers the reference level; the team can still field emergency
 # cover below it. A third player for an already covered role needs to improve it.
-static func reference(squad_report: Dictionary,role: String) -> float:
+static func role_baseline(squad_report: Dictionary,role: String) -> float:
 	var count:=int(squad_report["count"].get(role,0))
 	if int(squad_report["size"])<5 and count==0: return 0.0
 	var baseline:=float(squad_report["mean"])-(10.0 if count==0 else 6.0)
@@ -429,7 +429,7 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	var rival:=float(team["best"].get(role,0.0))
 	var other:=grade(w,alternative,role,tier,tag) if not alternative.is_empty() else 0.0
 	var coverage:=int(team["count"].get(role,0))
-	var baseline:=reference(team,role)
+	var baseline:=role_baseline(team,role)
 	if coverage>0 and other>0.0: baseline=maxf(baseline,other-12.0)
 	var confirmed:=report(w,p)
 	var delta:=clampf((trial_mean-1.0)*25.0,-8.0,8.0) if trial_mean>=0.0 else 0.0

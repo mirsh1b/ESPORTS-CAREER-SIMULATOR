@@ -844,7 +844,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if float(quality[a])!=float(quality[b]): return float(quality[a])<float(quality[b])
 				return Roles.ROLES.find(a)<Roles.ROLES.find(b))
 			for role in priorities:
-				var p:=_find_candidate(pool,role,tier,Review.reference(squad,role),c,reports,str(tag))
+				var p:=_find_candidate(pool,role,tier,Review.role_baseline(squad,role),c,reports,str(tag))
 				if p.is_empty(): continue
 				var deal:=_new_deal(p,tier,role,day,0,maxi(0,int(b["cash"])))
 				if not affordable(c,tag,int(deal["daily"])): continue
@@ -887,7 +887,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				Review.observe(reports,p,target_role)
 				if not Review.current(Review.report(reports,p),day): continue
 				var local_best:=float(squad["best"].get(target_role,0.0))
-				if value>=Review.reference(squad,target_role) and value-local_best>maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
+				if value>=Review.role_baseline(squad,target_role) and value-local_best>maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
 					best_value = value-local_best
 					best_deal = d
 					best_origin = other

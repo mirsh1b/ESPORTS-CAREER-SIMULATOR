@@ -2,25 +2,10 @@ name: Linux playtest bundle
 run-name: Linux playtest / Godot 4.8 / ${{ github.sha }}
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/linux-playtest-bundle.yml'
-      - 'assets/**'
-      - 'data/**'
-      - 'scenes/**'
-      - 'scripts/**'
-      - 'mockups/**'
-      - 'project.godot'
-      - 'export_presets.cfg'
-      - 'tests/athlete_portrait_test.gd'
-      - 'tests/compile_all.gd'
-      - 'tools/build_native_payload.py'
-      - 'tools/fetch_skin_art.py'
-      - 'tools/import_athlete_portraits.py'
+  # Full Linux bundles are explicit, not a side effect of a Windows patch.
   workflow_dispatch:
 
-# Finish running playtests; replace only stale automatic pending requests.
+# A manually requested Linux bundle remains independent of Windows.
 concurrency:
   group: nr-linux-playtest-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}', github.run_id) || github.ref }}
   cancel-in-progress: false

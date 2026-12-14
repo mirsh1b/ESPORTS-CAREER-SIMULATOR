@@ -39,9 +39,8 @@ on:
         type: choice
         default: cloud
         options: [cloud]
-  schedule:
-    # The scheduled hosted export keeps full regression opt-in.
-    - cron: '8,38 * * * *'
+  # Scheduled catch-up goes through release-recovery, which checks main,
+  # active runs and the tested/published revision before requesting an EXE.
 
 permissions:
   contents: read
@@ -57,7 +56,7 @@ env:
 # Never interrupt an active candidate. New ordinary pushes replace only the
 # pending automatic hosted request; manual and pinned builds stay separate.
 concurrency:
-  group: next-round-game-build-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && !inputs.full_validation) || github.event_name == 'schedule') && 'automatic-cloud' || format('snapshot-{0}-{1}-{2}', github.sha, github.event_name, inputs.full_validation && 'full' || 'fast') }}
+  group: next-round-game-build-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && !inputs.full_validation)) && 'automatic-cloud' || format('snapshot-{0}-{1}-{2}', github.sha, github.event_name, inputs.full_validation && 'full' || 'fast') }}
   cancel-in-progress: false
 
 jobs:
@@ -415,6 +414,8 @@ jobs:
           MINGW_ROOT: ${{ steps.build-tools.outputs.msys_root || steps.mingw.outputs.msys2-location }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $checkedOut = (git rev-parse HEAD | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $checkedOut -ne $env:GITHUB_SHA) { throw 'Windows export checkout is not the requested main SHA' }
           $dest = Join-Path $env:RUNNER_TEMP 'nr-patch'
           $logs = Join-Path $env:RUNNER_TEMP 'nr-logs'
           # Persistent runners may retain files from an interrupted previous export.
@@ -477,9 +478,12 @@ jobs:
           $cudaExit = $LASTEXITCODE
           $ErrorActionPreference = 'Stop'
           if ($cudaExit -ne 0) { throw "Native runtime packaging failed ($cudaExit)" }
-          # Compile the exact generated wave without executing any match.
+          # Retain the whole parser traceback, not only PowerShell’s first stderr record.
+          $ErrorActionPreference = 'Continue'
           & $godot --headless --path . --check-only --script res://generated/cuda_runtime/match_simulator_wave.gd 2>&1 | Tee-Object "$logs/cuda-wave-compile.log"
-          if ($LASTEXITCODE -ne 0 -or (Select-String -Quiet -Path "$logs/cuda-wave-compile.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script')) { throw "CUDA wave compilation failed" }
+          $waveExit = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($waveExit -ne 0 -or (Select-String -Quiet -Path "$logs/cuda-wave-compile.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script')) { throw "CUDA wave compilation failed" }
           "Native payload: $([Math]::Round($phase.Elapsed.TotalSeconds,2)) s" | Out-File $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           $phase.Restart()
 

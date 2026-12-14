@@ -80,6 +80,7 @@ jobs:
           printf '%s\n' "$candidates" > "$RUNNER_TEMP/nr-raw-candidates"
           python3 tools/test_rank_release_candidates.py
           python3 tools/test_windows_release_gate.py
+          python3 tools/test_windows_release_readback.py
           python3 tools/rank_release_candidates.py "$RUNNER_TEMP/nr-raw-candidates" > "$ranked"
           mkdir -p "$RUNNER_TEMP/nr-publish"
           while IFS=$'\t' read -r run sha; do
@@ -242,32 +243,24 @@ jobs:
               # immutable release manifest, then confirm the live pointer.
               mkdir -p "$RUNNER_TEMP/nr-existing-check"
               gh release download "$tag" --pattern manifest.json --dir "$RUNNER_TEMP/nr-existing-check"
-              jq -e --arg sha "$SOURCE_SHA" '.commit == $sha and (.files["NextRound.exe"].size > 0) and (.files["NextRound.pck"].size > 0)' "$RUNNER_TEMP/nr-existing-check/manifest.json" >/dev/null
+              gh api "repos/$GH_REPO/releases/tags/$tag" | python "$GITHUB_WORKSPACE/tools/windows_release_readback.py" "$SOURCE_SHA" "$RUNNER_TEMP/nr-existing-check/manifest.json"
               gh release edit "$tag" --prerelease=false --latest
-              test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$tag"
+              gh api "repos/$GH_REPO/releases/latest" | python "$GITHUB_WORKSPACE/tools/windows_release_readback.py" "$SOURCE_SHA" "$RUNNER_TEMP/nr-existing-check/manifest.json"
               echo "Recovered launcher pointer for $tag" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           else
             gh release create "$tag" NextRound.exe NextRound.pck From-FACEIT-to-Legend.exe From-FACEIT-to-Legend.pck manifest.json --draft --target main --title "From FACEIT to Legend ${SOURCE_SHA:0:7}" --notes "Automatically published from successful Windows export and Windows startup smoke test (Actions run $SOURCE_RUN). Full gameplay validation is independent; this is not a claim that every gameplay test passed. Game source commit: $SOURCE_SHA. The release tag is a distribution identifier; its Git target is main at publication, because the Actions token cannot tag historical commits with changed workflows."
           fi
-          # Both branded assets must have exactly the legacy payload bytes.
-          gh release view "$tag" --json assets > "$RUNNER_TEMP/nr-brand-assets.json"
-          python - "$RUNNER_TEMP/nr-brand-assets.json" <<'PY'
-          import json, pathlib, sys
-          assets = {x["name"]: x for x in json.loads(pathlib.Path(sys.argv[1]).read_text())["assets"]}
-          manifest = json.loads(pathlib.Path("manifest.json").read_text())
-          for old, new in (("NextRound.exe","From-FACEIT-to-Legend.exe"),("NextRound.pck","From-FACEIT-to-Legend.pck")):
-              entry = manifest["files"][old]
-              assert assets[new]["size"] == entry["size"], new
-              if assets[new].get("digest"):
-                  assert assets[new]["digest"] == "sha256:" + entry["sha256"], new
-          PY
+          # Resolve the draft by database ID: the tag endpoint only serves published releases.
+          draft_id=$(gh release view "$tag" --json databaseId --jq .databaseId)
+          [[ "$draft_id" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/$draft_id" | python "$GITHUB_WORKSPACE/tools/windows_release_readback.py" "$SOURCE_SHA" manifest.json --draft --stable-number "$GITHUB_RUN_NUMBER" --source-run "$SOURCE_RUN"
           gh release edit "$tag" --draft=false --prerelease=false --latest
           gh release view "$tag" --json tagName,isDraft,isPrerelease,assets,url
           # Verify the actual latest pointer and its manifest after publication.
-          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$tag"
           mkdir -p "$RUNNER_TEMP/nr-published-check"
           gh release download "$tag" --pattern manifest.json --dir "$RUNNER_TEMP/nr-published-check"
           cmp manifest.json "$RUNNER_TEMP/nr-published-check/manifest.json"
+          gh api "repos/$GH_REPO/releases/latest" | python "$GITHUB_WORKSPACE/tools/windows_release_readback.py" "$SOURCE_SHA" "$RUNNER_TEMP/nr-published-check/manifest.json" --stable-number "$GITHUB_RUN_NUMBER" --source-run "$SOURCE_RUN"
           echo "Launcher manifest: https://github.com/$GH_REPO/releases/latest/download/manifest.json" >> "$GITHUB_STEP_SUMMARY"

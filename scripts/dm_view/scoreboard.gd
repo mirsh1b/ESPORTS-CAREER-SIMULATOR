@@ -220,13 +220,13 @@ func _banner(x: float,y: float,w: float,h: float) -> void:
 	var cy := y+h*0.5+1
 	var small := h<60.0 or w<900.0
 	var live := "ПАУЗА" if _paused else "В ИГРЕ"
+	if w<655:
+		_compact_banner(x,cy,w,live)
+		return
 	_box(Rect2(x+17,cy-14,84,28),Color("#453b26") if _paused else Color("#104238"))
 	_text(x+18,cy,82,live,15,GOLD if _paused else TEAL)
 	var place := _flow.order.find("you")
 	var rank := "ВЫ   #"+str(place+1) if place>=0 else "СОСТАВ"
-	if w<655:
-		_text(x+112,cy,w-124,"FFA  /  "+_server+"  ·  "+str(_flow.order.size()),18,TEXT,HORIZONTAL_ALIGNMENT_LEFT)
-		return
 	var session := clock(_seconds,_goal)
 	var label := "FFA   /   "+_server if small or w<1080 else "DEATHMATCH    /    "+_server
 	_text(x+118,cy,w-(705 if _lag>0 and w>=960 else 516),label,19 if small else 24,TEXT,HORIZONTAL_ALIGNMENT_LEFT)
@@ -237,6 +237,29 @@ func _banner(x: float,y: float,w: float,h: float) -> void:
 	_text(x+w-234,cy,123,"Игроков: %d"%_flow.order.size(),17,TEXT)
 	_box(Rect2(x+w-108,cy-16,92,32),Color("#154239"))
 	_text(x+w-108,cy,92,rank,17,TEAL)
+
+func _compact_banner(x: float,cy: float,width: float,live: String) -> void:
+	# The arena HUD is hidden while TAB is open. Keep the actual elapsed
+	# time readable even when the map name and secondary fields must yield.
+	var clock_px := 15
+	var status_width := 68.0
+	var map_x := x+13.0+status_width+10.0
+	var limit := width-158.0
+	var session := clock(_seconds,_goal)
+	var clock_width: float = ceilf(BOLD.get_string_size(session,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_px).x)+5.0
+	if _goal>0 and clock_width>limit:
+		session = clock(_seconds)
+		clock_width = ceilf(BOLD.get_string_size(session,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_px).x)+5.0
+	clock_width = maxf(62.0,clock_width)
+	var clock_x := x+width-clock_width-13.0
+	var map_width := maxf(0.0,clock_x-map_x-9.0)
+	var title := _server
+	if map_width>=130.0: title += "  ·  "+str(_flow.order.size())
+	if map_width>=215.0: title = "FFA  /  "+title
+	_box(Rect2(x+13,cy-14,status_width,28),Color("#453b26") if _paused else Color("#104238"))
+	_text(x+13,cy,status_width,live,15,GOLD if _paused else TEAL)
+	_text(map_x,cy,map_width,title,16,TEXT,HORIZONTAL_ALIGNMENT_LEFT)
+	_text(clock_x,cy,clock_width,session,clock_px,MUTED,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _lane(x: float,y: float,width: float,heading: float,height: float,first: int,count: int) -> void:
 	var widths := PackedFloat32Array([62,0,161,96,96,94,115,91,191])

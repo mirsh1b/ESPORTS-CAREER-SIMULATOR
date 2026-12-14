@@ -9278,15 +9278,17 @@ func _dm_live_loop(active: Dictionary) -> bool:
 	return ok and flushed
 
 # An earned final callout may finish on the immediate DM results page, but
-# never follows the user into another page, career, activity or visit.
+# never follows the user into another server, page, activity or visit.
 func _dm_voice_tail_visible(source: Dictionary,visit: int) -> bool:
 	if visit<=0 or not startup_complete or close_requested or closing_career or not is_same(career,source): return false
-	if active_page!="CYBERSHOKE" or dm_tab!="SERVERS" or dm_waiting or get_window().mode==Window.MODE_MINIMIZED: return false
+	if active_page!="CYBERSHOKE" or dm_tab!="SERVERS" or dm_waiting: return false
+	var window: Window = get_window()
+	if not is_instance_valid(window) or not window.has_focus() or window.mode==Window.MODE_MINIMIZED: return false
 	if activity_busy and activity_name!="DEATHMATCH": return false
 	var state: Dictionary = career.get("cybershoke",{})
 	var active: Dictionary = state.get("session",{})
 	var shown: Dictionary = state.get("last_session",{}) if active.is_empty() else active
-	return int(shown.get("live_visit",0))==visit
+	return int(shown.get("live_visit",0))==visit and int(shown.get("server",-1))==dm_server
 
 func _dm_enter(pro: bool = false) -> void:
 	if not await _await_player_boundary(): return

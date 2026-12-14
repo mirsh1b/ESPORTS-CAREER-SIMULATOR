@@ -34,6 +34,7 @@ var _pixel_budget := 1760.0
 var _slow := 0.0
 var _frame_seconds := 0.0
 var _frames := 0
+var _quality_sampling := false
 var _layout := Vector2.ZERO
 var _density := 1.0
 var spawn_cut := 0.0
@@ -75,6 +76,7 @@ func quality(index: int) -> void:
 	_slow = 0
 	_frame_seconds = 0
 	_frames = 0
+	_quality_sampling = false
 	_resize()
 
 func fit(logical: Vector2, factor: float) -> bool:
@@ -142,7 +144,14 @@ func orbit_paused(dt: float) -> bool:
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	return true
 
+func park_quality_sample() -> void:
+	if not _quality_sampling: return
+	_quality_sampling = false
+	_frame_seconds = 0.0
+	_frames = 0
+
 func park_view() -> void:
+	park_quality_sample()
 	# Presentation only. Set the arm from the actual body on return to 3D,
 	# even when the player was never killed while the picture was hidden.
 	if _subject!=0: _detach()
@@ -154,8 +163,15 @@ func _detach() -> void:
 	spawn_cut = 0.0
 	_orbit.plant(_yaw)
 
-func follow(flow: Flow, contacts: Array, elapsed: float, raw_delta: float, fast: bool) -> void:
-	_adapt(raw_delta)
+func follow(flow: Flow, contacts: Array, elapsed: float, raw_delta: float, fast: bool,measure_quality: bool=true) -> void:
+	if not measure_quality or raw_delta<=0.0:
+		park_quality_sample()
+	elif not _quality_sampling:
+		# The first delta can span a focus, pause or viewport transition.
+		# Keep complete earlier measurements, not that interrupted interval.
+		_quality_sampling = true
+	else:
+		_adapt(raw_delta)
 	audio.frame(raw_delta,fast,true)
 	crowd.present(flow,contacts,elapsed,_full,audio)
 	var player: Runner = crowd.players.get("you")

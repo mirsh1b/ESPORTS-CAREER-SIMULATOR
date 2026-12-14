@@ -52,9 +52,12 @@ var _drawable := true
 var _leave: Button
 var _workspace: WeakRef
 var _height_fit_queued := false
+var _window_focused := false
 
 func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Array, available: Vector2,workspace: ScrollContainer=null) -> void:
 	_host = weakref(ui)
+	var window: Window = get_window()
+	_window_focused = is_instance_valid(window) and window.has_focus()
 	_session = session
 	_standard = standard
 	_snapshot = Ledger.snapshot(rows)
@@ -144,7 +147,6 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	if is_instance_valid(workspace):
 		_workspace = weakref(workspace)
 		workspace.resized.connect(_queue_workspace_height)
-		var window: Window = get_window()
 		# Canvas-items can retain the same logical size after a native window
 		# resize. Coalesce its physical density change with the container fit.
 		if is_instance_valid(window): window.size_changed.connect(_queue_workspace_height)
@@ -443,7 +445,12 @@ func _cancel_gestures() -> void:
 
 func _notification(what: int) -> void:
 	if what==NOTIFICATION_APPLICATION_FOCUS_OUT or what==NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_window_focused = false
+		if is_instance_valid(stage): stage.park_quality_sample()
 		_cancel_gestures()
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN or what==NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		var window: Window = get_window()
+		_window_focused = is_instance_valid(window) and window.has_focus()
 	elif what==NOTIFICATION_WM_MOUSE_EXIT:
 		_cancel_orbit()
 
@@ -561,7 +568,7 @@ func _process(delta: float) -> void:
 	var animate := tempo<=8.0 and step<0.5
 	var contacts := flow.advance(step*Trail.HZ/float(Trail.WINDOW),animate)
 	var dt := minf(0.25,step)
-	stage.follow(flow,contacts,dt,0.0 if paused else delta,tempo>2.5)
+	stage.follow(flow,contacts,dt,0.0 if paused else delta,tempo>2.5,_window_focused and not paused)
 	hud.sample_misses(dt,animate and not paused and not _board.visible)
 	_sync_orbit_notice()
 	if _board.visible: _update_board()

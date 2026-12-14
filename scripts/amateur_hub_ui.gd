@@ -1,4 +1,9 @@
 extends RefCounted
+
+const Sheet = preload("res://scripts/hltv_fixture_view.gd")
+const OpenStats = preload("res://scripts/open_circuit_score_ui.gd")
+const PracticeData = preload("res://scripts/game_data.gd")
+const PracticeAccounts = preload("res://scripts/faceit_accounts.gd")
 # Hand-built Godot controls, not a raster mockup. All values come from the save.
 const Circuit = preload("res://scripts/amateur_circuit.gd")
 const TeamLife = preload("res://scripts/team_life.gd")
@@ -193,7 +198,7 @@ static func build(ui,parent: Control) -> void:
 			apply.name="AmateurApply_"+str(key)
 
 static func team_name(e: Dictionary,i: int) -> String:
-	return str(e["teams"][i]["name"]) if i>=0 else "—"
+	return OpenStats.team_name(e,i)
 
 static func fixture(ui,parent: Control,e: Dictionary,stage: int,a: int,b: int) -> void:
 	var played: Dictionary={}
@@ -212,6 +217,7 @@ static func fixture(ui,parent: Control,e: Dictionary,stage: int,a: int,b: int) -
 				for map_row in played["maps"]:
 					label(ui,card,str(map_row["map"])+"  ·  "+str(map_row["score"])+"  ·  "+team_name(e,int(map_row["winner"])),12,D.MUTED)
 			elif not str(played.get("map","")).is_empty(): label(ui,card,str(played["map"]),12,D.MUTED)
+			OpenStats.map_links(ui,card,e,played)
 		else: label(ui,card,"Технический результат",12,AMBER,true)
 	else: label(ui,card,Calendar.date_text(int(e["start"])+7*stage)+"  ·  18:00",12,D.MUTED)
 
@@ -273,186 +279,221 @@ static func _hide_detail(detail: VBoxContainer) -> void:
 	if frame is Control: (frame as Control).visible=false
 
 static func _team_detail_title(ui,parent: Control,c: Dictionary,key: String,title: String,accent: Color) -> void:
-	var club: Dictionary=P.team(key,c) if not key.is_empty() else {}
-	if not club.is_empty():
-		var link: Button=ui._button(title+"  ↗",Callable(ui,"_open_club_page").bind(key),false)
-		link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		link.tooltip_text=title+" · Открыть страницу команды"
-		link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		link.add_theme_color_override("font_color",accent)
-		D.action(link,false,accent)
-		parent.add_child(link)
-	else:
-		var name:=label(ui,parent,title,16,accent,true)
-		name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-
-static func _team_detail(ui,parent: Control,c: Dictionary,title: String,key: String,tier: String,entries: Array,planned: Array,accent: Color) -> void:
-	var box:=surface(ui,parent,true)
-	var header:=D.row(box,true,6)
-	_team_detail_title(ui,header,c,key,title,accent)
-	if not tier.is_empty(): label(ui,header,tier,11,D.MUTED,true)
-	var rows: Array=entries if not entries.is_empty() else planned
-	if rows.is_empty():
-		label(ui,box,"Исторический состав в этой записи не сохранён.",12,D.MUTED)
+	# A link only needs a catalogue hit, not a reconstruction of today's market.
+	if key.is_empty() or PracticeData.scene_club(key,c).is_empty():
+		Sheet.cell(ui,parent,title,-1,accent,true,HORIZONTAL_ALIGNMENT_LEFT,16)
 		return
-	for raw in rows:
-		if not raw is Dictionary: continue
+	var link:=Sheet.action(ui,parent,"",Callable(ui,"_open_club_page").bind(key),accent,-1)
+	link.text=title+"  ↗"
+	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	link.disabled=Sheet.locked(ui)
+	link.tooltip_text=title+" · Открыть страницу команды"
+	link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	link.add_theme_color_override("font_color",accent)
+	link.add_theme_font_size_override("font_size",15)
+	Art.club_button(link,key,18)
+
+static func _practice_elo(c: Dictionary,id: String) -> String:
+	# The booked five use the main account. Never substitute an alias owner's
+	# rating, or attach a current value to a historical report.
+	if id=="you":
+		var value: Variant=PracticeAccounts.primary(c,"elo",null)
+		return str(int(value)) if Sheet.recorded(value) else "—"
+	if not id.begins_with("npc_") or id.begins_with("npc_alt_"): return "—"
+	var p: Dictionary=PracticeAccounts.RosterLookup.active(c.get("faceit_players",[]),id)
+	if p.is_empty() or bool(p.get("faceit_no_account",false)) or not Sheet.recorded(p.get("elo")): return "—"
+	return str(int(p["elo"]))
+
+static func _practice_columns(ui,table: Control,stats: bool,ratings: bool) -> void:
+	var line:=Sheet.band(table,Sheet.EDGE,24)
+	Sheet.cell(ui,line,"Игрок",-1,Sheet.INK,true)
+	Sheet.cell(ui,line,"Роль",112,Sheet.DIM,true)
+	if stats:
+		Sheet.stats_titles(ui,line)
+	elif ratings:
+		var elo:=Sheet.cell(ui,line,"ELO",64,Sheet.INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+		elo.tooltip_text="Текущий рейтинг FACEIT основного аккаунта"
+
+static func _team_detail(ui,parent: Control,c: Dictionary,title: String,key: String,tier: String,entries: Array,planned: Array,accent: Color,ratings: bool=false) -> void:
+	var box:=Sheet.block(parent,accent,Sheet.PAPER,5)
+	var header:=Sheet.row(box)
+	_team_detail_title(ui,header,c,key,title,accent)
+	if not tier.is_empty(): Sheet.chip(ui,header,ui._t(tier),accent)
+	var stats:=not entries.is_empty()
+	var rows: Array=entries if stats else planned
+	if rows.is_empty():
+		Sheet.note(ui,box,"В этой записи состав не сохранён.")
+		return
+	# Keep the role and stat columns at readable widths even in a small
+	# sidebar. Only this roster scrolls if a single column no longer fits.
+	var table:=Sheet.column(Sheet.viewport(box),2)
+	table.custom_minimum_size.x=530 if stats else (344 if ratings else 280)
+	_practice_columns(ui,table,stats,ratings)
+	var sum_elo:=0
+	var known:=0
+	for i in range(rows.size()):
+		if not rows[i] is Dictionary: continue
+		var raw: Dictionary=rows[i]
 		var id:=str(raw.get("id",""))
-		var player_name:=str(raw.get("name",id))
-		var row:=D.row(box,D.width(ui)>=520.0,5)
-		var profile: Button=ui._profile_button(id,player_name,29,116)
-		profile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		row.add_child(profile)
+		var player_name:=str(raw.get("name","—"))
+		var fill:=Sheet.DEEP if i%2==0 else Color("#1b2e40")
+		var line:=Sheet.band(table,fill.lerp(accent,0.12) if id=="you" else fill,30)
+		var profile: Button=ui._profile_button(id,player_name,24,110)
+		Sheet.dress(profile,accent,-1)
+		profile.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+		profile.add_theme_color_override("font_color",accent if id=="you" else Sheet.INK)
+		profile.add_theme_font_size_override("font_size",15)
+		if id=="you": profile.text="Вы  ·  "+player_name
+		line.add_child(profile)
 		var role:=str(raw.get("role",""))
-		if not role.is_empty(): label(ui,row,ui._t(role),11,D.MUTED)
-		if raw.has("rating"):
-			var kills:=int(raw.get("kills",0))
-			var deaths:=int(raw.get("deaths",0))
-			var assists:=int(raw.get("assists",0))
-			var frag_box:=D.column(row)
-			frag_box.add_theme_constant_override("separation",1)
-			var kda:=label(ui,frag_box,"%d / %d / %d"%[kills,deaths,assists],12,INK,true)
-			kda.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			var extra:=PackedStringArray()
-			if raw.has("headshots"): extra.append("HS %d"%int(raw["headshots"]))
-			var rounds:=int(raw.get("rounds",0))
-			if raw.has("damage") and rounds>0: extra.append("ADR %d"%roundi(float(raw["damage"])/float(rounds)))
-			if not extra.is_empty():
-				var extra_label:=label(ui,frag_box," · ".join(extra),10,D.MUTED)
-				extra_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			var rating:=float(raw.get("rating",0.0))
-			var rtg:=label(ui,row,"%.2f"%rating,13,LIME if rating>=1.15 else (AMBER if rating>=0.95 else Color("#ed8585")),true)
-			rtg.custom_minimum_size.x=48
-			rtg.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		Sheet.cell(ui,line,ui._t(role) if not role.is_empty() else "—",112,Sheet.DIM)
+		if stats:
+			Sheet.stats_values(ui,line,raw)
+		elif ratings:
+			var elo:=_practice_elo(c,id)
+			Sheet.cell(ui,line,elo,64,Sheet.INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			if elo.is_valid_int():
+				known+=1
+				sum_elo+=int(elo)
+	if known==5 and rows.size()==known:
+		Sheet.chip(ui,header,"Ср. ELO  %d"%roundi(float(sum_elo)/float(known)),accent)
+
+static func _round_text(data: Dictionary) -> String:
+	var info:=PackedStringArray()
+	var side:=str(data.get("side",""))
+	var site:=str(data.get("site",""))
+	if not side.is_empty(): info.append(side)
+	if not site.is_empty(): info.append(site)
+	info.append("Фраги %d:%d"%[int(data.get("own_kills",0)),int(data.get("enemy_kills",0))])
+	var alive:=int(data.get("own_alive",-1))
+	var enemy_alive:=int(data.get("enemy_alive",-1))
+	if alive>=0 and enemy_alive>=0: info.append("Живы %d:%d"%[alive,enemy_alive])
+	var note:=str(data.get("note",""))
+	if not note.is_empty(): info.append(note)
+	var reason:=str(data.get("reason",""))
+	if not reason.is_empty(): info.append("Завершение: "+reason)
+	return "  ·  ".join(info)
+
+static func _focus_round(summary: Label,note: Label,data: Dictionary) -> void:
+	var won:=bool(data.get("won",false))
+	summary.text="Раунд %02d   /   %s   ·   %d : %d"%[int(data.get("number",0)),"Победа" if won else "Поражение",int(data.get("own_score",0)),int(data.get("enemy_score",0))]
+	summary.tooltip_text=summary.text
+	summary.add_theme_color_override("font_color",Sheet.TEAL if won else Sheet.ROSE)
+	note.text=_round_text(data)
 
 static func _round_timeline(ui,parent: Control,report: Dictionary) -> void:
 	var rounds: Array=report.get("round_log",[])
 	if rounds.is_empty(): return
-	var box:=surface(ui,parent,true)
-	label(ui,box,"ХОД МАТЧА · %d РАУНДОВ"%rounds.size(),13,INK,true)
-	var grid:=GridContainer.new()
-	grid.columns=2 if D.width(ui)<700.0 else 3
-	grid.add_theme_constant_override("h_separation",6)
-	grid.add_theme_constant_override("v_separation",6)
-	box.add_child(grid)
+	var box:=Sheet.block(parent,Sheet.EDGE,Sheet.DEEP,5)
+	Sheet.cell(ui,box,"Раундов: %d    /    + победа    − поражение"%rounds.size(),-1,Sheet.INK,true)
+	var strip:=Sheet.flow(box,3)
+	var summary:=Sheet.cell(ui,box,"",-1,Sheet.INK,true)
+	var note:=Sheet.note(ui,box,"")
+	var group:=ButtonGroup.new()
+	var last: Button
+	var latest: Dictionary={}
 	for raw in rounds:
 		if not raw is Dictionary: continue
 		var won:=bool(raw.get("won",false))
-		var card:=surface(ui,grid,true)
-		card.custom_minimum_size=Vector2(0,68)
-		var heading:=D.row(card,true,5)
-		var round_name:=label(ui,heading,"РАУНД %02d"%int(raw.get("number",0)),11,D.MUTED,true)
-		round_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		label(ui,heading,"ПОБЕДА" if won else "ПОРАЖЕНИЕ",10,LIME if won else Color("#ed8585"),true)
-		var score:=label(ui,card,"%d : %d"%[int(raw.get("own_score",0)),int(raw.get("enemy_score",0))],18,INK,true)
-		score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		var detail_text: String="%d : %d фрагов"%[int(raw.get("own_kills",0)),int(raw.get("enemy_kills",0))]
-		var alive:=int(raw.get("own_alive",-1))
-		var enemy_alive:=int(raw.get("enemy_alive",-1))
-		if alive>=0 and enemy_alive>=0: detail_text+="  ·  живы %d:%d"%[alive,enemy_alive]
-		var side:=str(raw.get("side",""))
-		if not side.is_empty(): detail_text+="  ·  "+("CT" if side=="CT" else "T")
-		var site:=str(raw.get("site",""))
-		if not site.is_empty(): detail_text+=" / "+site
-		label(ui,card,detail_text,10,D.MUTED)
-		var note:=str(raw.get("note",""))
-		var reason:=str(raw.get("reason",""))
-		if not note.is_empty(): label(ui,card,note,10,INK)
-		if not reason.is_empty(): label(ui,card,"Завершение: "+reason,10,D.MUTED)
+		var tint:=Sheet.TEAL if won else Sheet.ROSE
+		var number:=int(raw.get("number",0))
+		var b:=Sheet.action(ui,strip,"%02d%s"%[number,"+" if won else "−"],_focus_round.bind(summary,note,raw),tint,42)
+		b.toggle_mode=true
+		b.button_group=group
+		b.add_theme_color_override("font_color",tint)
+		b.add_theme_stylebox_override("normal",Sheet.skin(Sheet.DEEP.lerp(tint,0.09),Sheet.EDGE,4,2))
+		b.tooltip_text="Раунд %d · %s · %d:%d\n%s"%[number,"Победа" if won else "Поражение",int(raw.get("own_score",0)),int(raw.get("enemy_score",0)),_round_text(raw)]
+		last=b
+		latest=raw
+	if last!=null:
+		last.button_pressed=true
+		_focus_round(summary,note,latest)
 
-static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: String,event: Dictionary) -> void:
+static func _detail_heading(ui,detail: VBoxContainer,title: String,tint: Color) -> HFlowContainer:
 	_clear_detail(detail)
 	detail.visible=true
-	if detail.get_parent() is Control and detail.get_parent().get_parent() is Control: (detail.get_parent().get_parent() as Control).visible=true
+	detail.add_theme_constant_override("separation",5)
+	if detail.get_parent() is Control and detail.get_parent().get_parent() is Control:
+		(detail.get_parent().get_parent() as Control).visible=true
+	var header:=Sheet.row(detail)
+	Sheet.cell(ui,header,title,-1,tint,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	var close:=Sheet.action(ui,header,"Скрыть  ×",_hide_detail.bind(detail),Sheet.SKY,92)
+	close.tooltip_text="Закрыть подробности"
+	return Sheet.flow(detail,8)
+
+static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: String,event: Dictionary) -> void:
 	var kind:=str(event.get("kind",""))
 	var report: Dictionary=event.get("report",{})
 	var day:=int(event.get("day",0))
-	var header:=D.row(detail,true,8)
-	var tint:=D.CYAN if kind=="SCRIM" else (AMBER if kind=="MISSED" else LIME)
+	var tint:=Sheet.SKY if kind=="SCRIM" else (Sheet.GOLD if kind=="MISSED" else Sheet.TEAL)
 	var title: String="ПРАК · ПРОТОКОЛ" if kind=="SCRIM" else ("ТРЕНИРОВКА · ОТЧЁТ" if kind=="TRAIN" else "ОТМЕНА · ОТЧЁТ")
-	var title_label:=label(ui,header,title,16,tint,true)
-	title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	label(ui,header,Calendar.date_text(day),12,D.MUTED)
-	var close: Button=ui._button("Скрыть  ×",_hide_detail.bind(detail),false)
-	close.tooltip_text="Закрыть подробности"
-	D.action(close,false,D.MUTED)
-	header.add_child(close)
-	if not report.is_empty():
-		var own_team: Dictionary=report.get("own_team",event.get("team",{}))
-		var rival_team: Dictionary=report.get("opponent_team",{})
-		var own_key:=str(own_team.get("key",key))
-		var rival_key:=str(report.get("opponent_key",report.get("opponent","")))
-		var own_name:=_team_title(c,own_key,own_team)
-		var rival_name:=_team_title(c,rival_key,rival_team)
-		var own_score:=int(report.get("own",0))
-		var enemy_score:=int(report.get("enemy",0))
-		var won:=bool(report.get("won",false))
-		var hero:=surface(ui,detail,true)
-		var score_row:=D.row(hero,D.width(ui)>=620.0,8)
-		var left:=D.column(score_row)
-		_team_detail_title(ui,left,c,own_key,own_name,INK)
-		label(ui,left,"ВАША КОМАНДА",10,D.MUTED,true)
-		var score:=label(ui,score_row,"%d  :  %d"%[own_score,enemy_score],30,LIME if won else Color("#ed8585"),true)
-		score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		score.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var right:=D.column(score_row)
-		right.alignment=BoxContainer.ALIGNMENT_END
-		_team_detail_title(ui,right,c,rival_key,rival_name,INK)
-		label(ui,right,"СОПЕРНИК",10,D.MUTED,true)
-		var meta:=str(report.get("map","")).to_upper()
-		if int(report.get("rounds",0))>0: meta+="  ·  %d РАУНДОВ"%int(report["rounds"])
-		var map_row:=D.row(hero,true,9)
-		var map_art:=Art.view(Art.map_art(str(report.get("map",""))),Vector2(150,84))
-		map_art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		map_art.clip_contents=true
-		map_row.add_child(map_art)
-		var map_info:=D.column(map_row)
-		label(ui,map_info,meta,13,D.MUTED,true)
-		label(ui,map_info,"ПОБЕДА" if won else "ПОРАЖЕНИЕ",13,LIME if won else Color("#ed8585"),true)
-		var teams:=D.row(detail,D.width(ui)>=920.0,8)
-		var own_board: Array=report.get("board",[])
-		var rival_board: Array=report.get("opponent_board",[])
-		_team_detail(ui,teams,c,own_name,own_key,str(own_team.get("tier","")),own_board,own_team.get("members",[]),LIME)
-		_team_detail(ui,teams,c,rival_name,rival_key,str(rival_team.get("tier","")),rival_board,rival_team.get("members",[]),D.CYAN)
-		_round_timeline(ui,detail,report)
-		if rival_board.is_empty() and rival_team.is_empty():
-			label(ui,detail,"Для этой старой записи сохранены соперник и счёт, но не его индивидуальная таблица.",11,D.MUTED)
-	else:
+	var info:=_detail_heading(ui,detail,title,tint)
+	if day>0: Sheet.cell(ui,info,Calendar.display_date(day),0,Sheet.DIM,true)
+	if report.is_empty():
 		var team: Dictionary=event.get("team",{})
 		var team_key:=str(team.get("key",key))
 		var team_name:=_team_title(c,team_key,team)
-		label(ui,detail,str(event.get("detail","")),14,INK,true)
+		var description:=str(event.get("detail",""))
+		if not description.is_empty(): Sheet.note(ui,detail,description,Sheet.INK)
 		if kind=="MISSED":
-			label(ui,detail,"Команду не удалось собрать к началу занятия. Матч или тренировка не запускались.",12,AMBER)
+			Sheet.note(ui,detail,"Команду не удалось собрать. Матч или тренировка не запускались.",Sheet.GOLD)
 		else:
-			label(ui,detail,"Сохранённое занятие команды. Результаты не создавались.",12,D.MUTED)
-		_team_detail(ui,detail,c,team_name,team_key,str(team.get("tier","")),[],team.get("members",[]),LIME)
+			Sheet.note(ui,detail,"Сохранённое занятие команды. Результаты не создавались.")
+		_team_detail(ui,detail,c,team_name,team_key,str(team.get("tier","")),[],team.get("members",[]),Sheet.TEAL)
+		return
+	var own_team: Dictionary=report.get("own_team",event.get("team",{}))
+	var rival_team: Dictionary=report.get("opponent_team",{})
+	var own_key:=str(own_team.get("key",key))
+	var rival_key:=str(rival_team.get("key",report.get("opponent_key",report.get("opponent",""))))
+	var own_name:=_team_title(c,own_key,own_team)
+	var rival_name:=_team_title(c,rival_key,rival_team)
+	var won:=bool(report.get("won",false))
+	var result_ink:=Sheet.TEAL if won else Sheet.ROSE
+	var map_name:=str(report.get("map",""))
+	if not map_name.is_empty():
+		var image:=Art.view(Art.map_art(map_name),Vector2(54,28))
+		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		image.clip_contents=true
+		info.add_child(image)
+		Sheet.cell(ui,info,map_name.to_upper(),0,Sheet.INK,true)
+	if int(report.get("rounds",0))>0: Sheet.cell(ui,info,"Раундов: %d"%int(report["rounds"]),0,Sheet.DIM)
+	Sheet.chip(ui,info,"ПОБЕДА" if won else "ПОРАЖЕНИЕ",result_ink)
+	var score:=Sheet.band(detail,Sheet.DEEP,36)
+	_team_detail_title(ui,score,c,own_key,own_name,Sheet.INK)
+	Sheet.cell(ui,score,"%d : %d"%[int(report.get("own",0)),int(report.get("enemy",0))],96,result_ink,true,HORIZONTAL_ALIGNMENT_CENTER,21)
+	_team_detail_title(ui,score,c,rival_key,rival_name,Sheet.INK)
+	var teams:=Sheet.grid(detail,558,2)
+	var own_board: Array=report.get("board",[])
+	var rival_board: Array=report.get("opponent_board",[])
+	_team_detail(ui,teams,c,own_name,own_key,str(own_team.get("tier","")),own_board,own_team.get("members",[]),Sheet.TEAL)
+	_team_detail(ui,teams,c,rival_name,rival_key,str(rival_team.get("tier","")),rival_board,rival_team.get("members",[]),Sheet.SKY)
+	if rival_board.is_empty() and rival_team.is_empty():
+		Sheet.note(ui,detail,"В старой записи есть соперник и счёт, но нет его индивидуальной таблицы.")
+	_round_timeline(ui,detail,report)
 
 static func _show_session_detail(ui,detail: VBoxContainer,c: Dictionary,session: Dictionary,key: String) -> void:
-	_clear_detail(detail)
-	detail.visible=true
-	var frame: Node=detail.get_parent().get_parent() if detail.get_parent()!=null and detail.get_parent().get_parent()!=null else null
-	if frame is Control: (frame as Control).visible=true
-	var kind:=str(session.get("kind","TRAIN"))
-	var header:=D.row(detail,true,8)
-	var title:=label(ui,header,"ЗАПЛАНИРОВАННЫЙ ПРАК" if kind=="SCRIM" else "ЗАПЛАНИРОВАННОЕ ЗАНЯТИЕ",16,D.CYAN if kind=="SCRIM" else LIME,true)
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var close: Button=ui._button("Скрыть  ×",_hide_detail.bind(detail),false)
-	close.tooltip_text="Закрыть подробности"
-	D.action(close,false,D.MUTED)
-	header.add_child(close)
+	var scrim:=str(session.get("kind","TRAIN"))=="SCRIM"
+	var done:=bool(session.get("done",false))
+	var title: String="ЗАПЛАНИРОВАННЫЙ ПРАК" if scrim else "ЗАПЛАНИРОВАННОЕ ЗАНЯТИЕ"
+	if done: title="ПРАК · СОСТАВ ПО ПЛАНУ" if scrim else "ЗАНЯТИЕ · СОСТАВ ПО ПЛАНУ"
+	var info:=_detail_heading(ui,detail,title,Sheet.SKY if scrim else Sheet.TEAL)
 	var at:=int(session.get("start",TeamLife.TIME))
-	var duration:=int(session.get("duration",100 if kind=="SCRIM" else 90))
-	label(ui,header,Calendar.clock_text(at)+" · %d мин"%duration,12,D.MUTED)
-	label(ui,detail,TeamLife.focus_label(session,ui.ui_language=="ru"),13,INK,true)
-	var teams:=D.row(detail,D.width(ui)>=920.0,8)
-	for team in session.get("teams",[]):
+	var duration:=int(session.get("duration",100 if scrim else 90))
+	var day:=int(c.get("team_life",{}).get("plan",{}).get("day",c.get("day",1)))
+	Sheet.chip(ui,info,Calendar.clock_text(at)+" – "+Calendar.clock_text(at+duration),Sheet.SKY)
+	Sheet.cell(ui,info,"%d мин"%duration,0,Sheet.INK,true)
+	Sheet.cell(ui,info,Calendar.display_date(day),0,Sheet.DIM)
+	Sheet.cell(ui,info,TeamLife.focus_label(session,ui.ui_language=="ru"),0,Sheet.DIM)
+	var booked: Array=session.get("teams",[])
+	var teams:=Sheet.grid(detail,373,2 if booked.size()>1 else 1)
+	for team in booked:
+		if not team is Dictionary: continue
+		# Use the scheduled IDs/roles, not a freshly selected lineup.
 		var snapshot:=TeamLife.team_snapshot(c,team)
-		var name:=_team_title(c,str(snapshot.get("key","")),snapshot)
-		_team_detail(ui,teams,c,name,str(snapshot.get("key","")),str(snapshot.get("tier","")),[],snapshot.get("members",[]),D.CYAN if str(team.get("key",""))!=key else LIME)
+		var team_key:=str(snapshot.get("key",""))
+		var team_name:=_team_title(c,team_key,snapshot)
+		var accent:=Sheet.TEAL if team_key==key else Sheet.SKY
+		_team_detail(ui,teams,c,team_name,team_key,str(snapshot.get("tier","")),[],snapshot.get("members",[]),accent,not done)
 
 static func _history_button(ui,parent: Control,event: Dictionary,index: int,c: Dictionary,key: String,detail: VBoxContainer) -> void:
 	var kind:=str(event.get("kind",""))

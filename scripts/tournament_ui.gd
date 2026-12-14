@@ -1,5 +1,8 @@
 extends RefCounted
 
+const Sheet = preload("res://scripts/hltv_fixture_view.gd")
+const OpenStats = preload("res://scripts/open_circuit_score_ui.gd")
+
 const ClubNames = preload("res://scripts/game_data.gd")
 
 const ContractData = preload("res://scripts/career_contract_data.gd")
@@ -37,10 +40,18 @@ static func build(ui) -> void:
 	hub(ui,s,amateur)
 
 static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
-	var c: Dictionary=ui.career
-	ui._add_page_header("HLTV","Турниры","Календарь сезона   /   %s   ·   Начало матчей в 18:00"%Dates.date_text(int(c["day"])))
+	var head:=Sheet.band(ui.page_container,Sheet.PAPER,38)
+	Sheet.chip(ui,head,"HLTV",Sheet.GOLD)
+	Sheet.cell(ui,head,"Турниры",-1,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,19)
+	Sheet.cell(ui,head,Dates.display_date(int(ui.career["day"])),0,Sheet.DIM,true)
+	Sheet.chip(ui,head,"Старт  "+Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME),Sheet.SKY)
 	var pages:=UIStrings.workspace_tabs(ui,ui.page_container,"TournamentWorkspace",["Обзор","Расписание и сетки","Результаты"])
 	var tabs:=pages[0].get_parent() as TabContainer
+	tabs.add_theme_stylebox_override("panel",Sheet.skin(Sheet.DEEP,Sheet.EDGE,6,6))
+	var bar:=tabs.get_tab_bar()
+	bar.add_theme_stylebox_override("tab_selected",Sheet.skin(Color("#27425a"),Sheet.SKY,11,5))
+	bar.add_theme_stylebox_override("tab_unselected",Sheet.skin(Sheet.PAPER,Sheet.EDGE,11,5))
+	bar.add_theme_stylebox_override("tab_hovered",Sheet.skin(Color("#20364b"),Sheet.SKY,11,5))
 	Portal.Motion.watch_tabs(tabs,ui)
 	var load_page:=func(index: int):
 		var body:=pages[index]
@@ -51,13 +62,8 @@ static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
 	load_page.call(tabs.current_tab)
 
 static func _overview(ui,body: Control,tabs: TabContainer,s: Dictionary,amateur: Dictionary) -> void:
-	var grid:=GridContainer.new()
-	grid.columns=4 if Design.width(ui)>=1140 else (2 if Design.width(ui)>=560 else 1)
-	grid.add_theme_constant_override("h_separation",12)
-	grid.add_theme_constant_override("v_separation",12)
-	body.add_child(grid)
-	for i in range(4):
-		_cover(ui,grid,tabs,s,amateur,i)
+	var grid:=Sheet.grid(body,260,4)
+	for i in range(4): _cover(ui,grid,tabs,s,amateur,i)
 	_summary(ui,body,s)
 
 static func open_tier(ui,tier: String) -> void:
@@ -65,55 +71,49 @@ static func open_tier(ui,tier: String) -> void:
 	ui.set_meta("cup_filter_1",TIERS.find(tier)+1)
 	ui._open_career_page("TOURNAMENTS")
 
+static func _club_link(ui,parent: Control,tag: String,flex: bool=true) -> Button:
+	var title:=ClubNames.club_display_name(tag)
+	var link:=Sheet.action(ui,parent,"",Callable(ui,"_open_club_page").bind(tag),Sheet.SKY,-1 if flex else 0)
+	link.text=title+"  ↗"
+	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	link.disabled=tag.is_empty() or Sheet.locked(ui)
+	link.tooltip_text="Открыть страницу команды: "+title
+	TeamBackdrops.button(link,tag)
+	Art.club_button(link,tag,18)
+	return link
+
 static func _summary(ui,parent: Control,s: Dictionary) -> void:
 	var c: Dictionary=ui.career
-	var overview := Design.accent_card(ui, parent, "Моя карьера  /  Профессиональные кубки", UIStrings.career_status(ContractData.status(c),ui.ui_language), Design.CYAN)
-	overview.name = "CyberTournamentSummary"
-	var metrics := Design.row(overview, Design.width(ui)>=620.0, 5)
-	Design.metric(ui,metrics,"ТРОФЕИ",str(s["player_titles"]),Design.GOLD)
-	Design.metric(ui,metrics,"ЛИЧНЫЕ ПРИЗОВЫЕ","$%d" % int(s["player_prize"]),Design.GREEN)
-	Design.metric(ui,metrics,"СЛЕДУЮЩАЯ СЕРИЯ КУБКОВ",Dates.date_text(int(s["next_start"])),Design.CYAN)
-	_line(ui, overview, "Регулярные матчи проходят по средам, субботам и воскресеньям вне кубковых дней.", Design.MUTED)
-	var day := int(c["day"])
+	var box:=Sheet.block(parent,Sheet.SKY)
+	box.name="CyberTournamentSummary"
+	var top:=Sheet.row(box)
+	Sheet.cell(ui,top,"Моя карьера",-1,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	Sheet.cell(ui,top,UIStrings.career_status(ContractData.status(c),ui.ui_language),-1,Sheet.SKY,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	var metrics:=Sheet.flow(box,10)
+	Sheet.chip(ui,metrics,"Трофеи  %d"%int(s["player_titles"]),Sheet.GOLD)
+	Sheet.chip(ui,metrics,"Личные призовые  $%d"%int(s["player_prize"]),Sheet.TEAL)
+	Sheet.chip(ui,metrics,"Следующая серия  "+Dates.date_text(int(s["next_start"])),Sheet.SKY)
+	var day:=int(c["day"])
 	for offset in range(15):
-		var fixture := Cups.Activity.regular_fixture(c,day+offset)
+		var fixture:=Cups.Activity.regular_fixture(c,day+offset)
 		if not fixture.is_empty() and day+offset>int(s["last_day"]):
-			var next_match:=HFlowContainer.new()
-			next_match.add_theme_constant_override("h_separation",7)
-			next_match.add_theme_constant_override("v_separation",4)
-			overview.add_child(next_match)
-			next_match.add_child(ui._label("Ближайший матч · день %d ·"%[day+offset],12,Design.MUTED,true))
-			var home_tag:=str(fixture["tag"])
-			var home_link: Button=ui._button(ClubNames.club_display_name(home_tag)+"  ↗",Callable(ui,"_open_club_page").bind(home_tag),false)
-			home_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-			home_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(home_tag)
-			TeamBackdrops.button(home_link,home_tag)
-			Art.club_button(home_link,home_tag)
-			next_match.add_child(home_link)
-			next_match.add_child(ui._label("VS",11,Design.MUTED,true))
-			var opponent_tag:=str(fixture["opponent"])
-			var opponent_link: Button=ui._button(ClubNames.club_display_name(opponent_tag)+"  ↗",Callable(ui,"_open_club_page").bind(opponent_tag),false)
-			opponent_link.disabled=home_link.disabled
-			opponent_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(opponent_tag)
-			TeamBackdrops.button(opponent_link,opponent_tag)
-			Art.club_button(opponent_link,opponent_tag)
-			next_match.add_child(opponent_link)
+			var next_match:=Sheet.flow(box)
+			Sheet.cell(ui,next_match,"Ближайший матч  ·  "+Dates.display_date(day+offset),0,Sheet.DIM,true)
+			_club_link(ui,next_match,str(fixture["tag"]),false)
+			Sheet.cell(ui,next_match,"VS",0,Sheet.DIM,true)
+			_club_link(ui,next_match,str(fixture["opponent"]),false)
 			break
-	_line(ui, overview, "В кубках T3–T1 играет основной состав клуба. Для участия в Open Circuit Cup собери любительскую команду.", ui.MUTED)
-	var advance: Button = ui._button("END DAY / SLEEP", Callable(ui, "_tournament_day"), true)
-	advance.disabled = ui.match_busy or ui.activity_busy
-	var actions := HFlowContainer.new()
-	actions.add_theme_constant_override("h_separation",8)
-	overview.add_child(actions)
-	actions.add_child(advance)
-	actions.add_child(ui._button("AWARDS", Callable(ui, "_show_page").bind("AWARDS"), false))
-	actions.add_child(ui._button("CLUB RANKINGS", Callable(ui, "_show_page").bind("CLUBS"), false))
-	actions.add_child(ui._button("Любительская сцена",registration.bind(ui),false))
-	for action in actions.get_children():
-		action.custom_minimum_size=Vector2(205,42)
+	Sheet.note(ui,box,"Регулярные матчи: ср, сб и вс вне кубковых дней. В T3–T1 играет основной состав клуба, в Open Circuit Cup участвуют любительские пятёрки.")
+	var actions:=Sheet.flow(box)
+	var advance:=Sheet.action(ui,actions,"END DAY / SLEEP",Callable(ui,"_tournament_day"),Sheet.SKY,0,true)
+	advance.disabled=ui.match_busy or ui.activity_busy
+	Sheet.action(ui,actions,"AWARDS",Callable(ui,"_show_page").bind("AWARDS"))
+	Sheet.action(ui,actions,"CLUB RANKINGS",Callable(ui,"_show_page").bind("CLUBS"))
+	Sheet.action(ui,actions,"Любительская сцена",registration.bind(ui),Sheet.TEAL)
 
 static func registration(ui) -> void:
 	ui.set_meta("cyber_career_tab","AMATEUR")
+	ui.set_meta("contracts_amateur_section","CUP")
 	ui._open_career_page("CAREER")
 
 static func _event(s: Dictionary,amateur: Dictionary,i: int) -> Dictionary:
@@ -124,53 +124,35 @@ static func _event(s: Dictionary,amateur: Dictionary,i: int) -> Dictionary:
 
 static func _cover(ui,grid: GridContainer,tabs: TabContainer,s: Dictionary,amateur: Dictionary,i: int) -> void:
 	var e:=_event(s,amateur,i)
-	var color: Color=[Design.GREEN,Portal.SKY,Color("#c1abff"),Design.GOLD][i]
+	var tint:=_tier_color(TIERS[i])
 	var heading:=str(e.get("name","Open Circuit Cup" if i==0 else Cups.TITLES[i-1]))
 	var start:=int(e.get("start",s["next_start"]))
-	var stamp:=Dates.date_text(start)+"  —  "+Dates.date_text(start+3)
+	var stamp:=Dates.date_text(start)+" – "+Dates.date_text(start+3)
 	if i==0:
 		stamp="Ожидает составы" if e.is_empty() else ("Финал  ·  " if int(e.get("round",0))==1 else "Старт  ·  ")+Dates.date_text(int(e["day"]))
-	var prize: String="$%d игроку за победу"%Circuit.PRIZE if i==0 else "$%d  ·  призовой фонд"%int(e.get("prize",Cups.PURSES[i-1]))
-	var frame:=PanelContainer.new()
-	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	frame.add_theme_stylebox_override("panel",Portal.surface(Portal.PANEL,color.darkened(0.35)))
-	grid.add_child(frame)
-	var stack:=VBoxContainer.new()
-	stack.add_theme_constant_override("separation",0)
-	frame.add_child(stack)
+	var prize: String="$%d за победу игроку"%Circuit.PRIZE if i==0 else "$%d  ·  призовой фонд"%int(e.get("prize",Cups.PURSES[i-1]))
+	var box:=Sheet.block(grid,tint,Sheet.PAPER,5)
 	var cover:=PanelContainer.new()
-	cover.custom_minimum_size.y=172
+	cover.custom_minimum_size.y=86
 	cover.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	stack.add_child(cover)
+	box.add_child(cover)
 	Portal.photo(cover,MAPS[i])
-	var margin:=MarginContainer.new()
-	for side in ["top","bottom","left","right"]: margin.add_theme_constant_override("margin_"+side,16)
-	cover.add_child(margin)
-	var copy:=VBoxContainer.new()
-	margin.add_child(copy)
+	var pad:=MarginContainer.new()
+	for side in ["top","bottom","left","right"]: pad.add_theme_constant_override("margin_"+side,7)
+	cover.add_child(pad)
+	var copy:=Sheet.column(pad,3)
 	var status: String="АНОНС" if e.is_empty() else ("ИДЁТ" if start<=int(ui.career.day) else "СКОРО")
-	copy.add_child(ui._label(NAMES[i].to_upper()+"     /     "+status,13,color,true))
-	var spacer:=Control.new()
-	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	copy.add_child(spacer)
-	copy.add_child(ui._label(heading,25,Portal.INK,true))
-	copy.add_child(ui._label(stamp,15,Portal.MUTED,false))
-	var info:=PanelContainer.new()
-	info.add_theme_stylebox_override("panel",Portal.surface(Portal.PANEL,Portal.PANEL,14))
-	stack.add_child(info)
-	var col:=VBoxContainer.new()
-	col.add_theme_constant_override("separation",9)
-	info.add_child(col)
-	col.add_child(ui._label(prize,17,color,true))
-	col.add_child(ui._label("4 команды  ·  Две субботы" if i==0 else "3 клуба  ·  Группа BO1  /  Финал BO3",13,Portal.MUTED,false))
+	Sheet.cell(ui,copy,NAMES[i].to_upper()+"   /   "+status,-1,tint,true)
+	Sheet.cell(ui,copy,heading,-1,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,18)
+	Sheet.cell(ui,copy,stamp,-1,Sheet.INK)
+	Sheet.cell(ui,box,prize,-1,tint,true)
+	Sheet.cell(ui,box,"4 команды  ·  Две субботы" if i==0 else "3 клуба  ·  Группа BO1 / Финал BO3",-1,Sheet.DIM)
 	var go:=func():
 		ui.set_meta("cup_filter_1",i+1)
 		_clear(tabs.get_tab_control(1))
 		tabs.current_tab=1
-	var b: Button=ui._button("Смотреть турнир   →",go,false)
+	var b:=Sheet.action(ui,box,"Расписание и сетка   →",go,tint,-1)
 	b.name="CupOpen_"+TIERS[i]
-	b.custom_minimum_size.y=38
-	col.add_child(b)
 
 static func _clear(body: Control) -> void:
 	for node in body.get_children():
@@ -181,166 +163,230 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 	_clear(body)
 	var key:="cup_filter_%d"%index
 	var choice:=clampi(int(ui.get_meta(key,0)),0,4)
-	var bar:=HFlowContainer.new()
-	body.add_child(bar)
+	var bar:=Sheet.flow(body,4)
 	for i in range(5):
 		var pick:=func():
 			ui.set_meta(key,i)
 			_filtered(ui,body,s,amateur,index)
 			if Portal.Motion.enabled(ui): Portal.Motion.reveal(body)
-		var b: Button=ui._button("Все уровни" if i==0 else NAMES[i-1],pick,false)
-		b.custom_minimum_size.x=125
-		Portal.tab(b,choice==i)
-		bar.add_child(b)
+		var tint:=Sheet.SKY if i==0 else _tier_color(TIERS[i-1])
+		Sheet.action(ui,bar,"Все уровни" if i==0 else NAMES[i-1],pick,tint,0 if i<=1 else 58,choice==i)
 	var tier:=str(TIERS[choice-1]) if choice>0 else ""
 	if index==2:
 		_archive(ui,body,s,amateur,tier,page)
 		return
-	var gallery:=GridContainer.new()
-	gallery.columns=2 if tier=="" and Design.width(ui)>=1280 else 1
-	gallery.add_theme_constant_override("h_separation",12)
-	gallery.add_theme_constant_override("v_separation",12)
-	body.add_child(gallery)
-	if tier in ["","OPEN"]: _open_cup(ui,gallery,amateur.get("event",{}),false)
+	if tier in ["","OPEN"]: _open_cup(ui,body,amateur.get("event",{}),false)
+	var pending: Array[int]=[]
+	var active: Array[Dictionary]=[]
 	for i in range(1,4):
 		if tier!="" and tier!=TIERS[i]: continue
 		var event:=_event(s,amateur,i)
-		if event.is_empty():
-			var first:=int(s["next_start"])
-			var card:=Design.accent_card(ui,gallery,"%s   /   %s"%[TIERS[i],Cups.TITLES[i-1]],"%s — %s   ·   $%d"%[Dates.date_text(first),Dates.date_text(first+3),Cups.PURSES[i-1]],_tier_color(TIERS[i]))
-			_line(ui,card,"Три клуба своего уровня играют друг с другом по одной карте. Два лучших выходят в финал BO3. Сетка появится в день старта.",Portal.MUTED)
-			var phases:=Design.row(card,Design.width(ui)>=620,6)
-			for offset in range(4):
-				var tile:=ResultUI.surface(phases,Portal.EDGE,Color("#132231"),9)
-				tile.add_child(ui._label(Dates.date_text(first+offset),14,Portal.INK,true))
-				tile.add_child(ui._label("Финал BO3" if offset==3 else "BO1  ·  18:00",13,Design.GOLD if offset==3 else Portal.MUTED,false))
-			var view: Button=ui._button("Команды "+TIERS[i]+"   →",_teams.bind(ui,TIERS[i]),false)
-			view.custom_minimum_size.x=200
-			view.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-			card.add_child(view)
-		else: _professional(ui,gallery,event)
+		if event.is_empty(): pending.append(i)
+		else: active.append(event)
+	if not active.is_empty():
+		var gallery:=Sheet.grid(body,570,active.size())
+		for event in active: _professional(ui,gallery,event)
+	if not pending.is_empty(): _upcoming(ui,body,int(s["next_start"]),pending)
 
 static func _teams(ui,tier: String) -> void:
 	ui.section_preferences["PRO_SCENE"]=tier
 	ui._open_career_page("SCENE")
 
+# All unopened professional tiers use the same next_start. Draw that calendar
+# once, without inventing their participants before the actual draw.
+static func _upcoming(ui,parent: Control,start: int,tiers: Array[int]) -> void:
+	var box:=Sheet.block(parent,Sheet.SKY)
+	var top:=Sheet.flow(box,10)
+	Sheet.cell(ui,top,"Профессиональные кубки",0,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	Sheet.cell(ui,top,"Сетка появится в день старта",0,Sheet.DIM)
+	var phases:=Sheet.grid(box,178,4)
+	for offset in range(4):
+		var day: int=start+offset
+		var today:=day==int(ui.career["day"])
+		var tint:=Sheet.GOLD if offset==3 else Sheet.SKY
+		var tile:=Sheet.block(phases,tint if today or offset==3 else Sheet.EDGE,Sheet.DEEP.lerp(tint,0.11) if today else Sheet.DEEP,4)
+		Sheet.cell(ui,tile,("Сегодня  ·  "+Dates.date_text(day)) if today else Dates.display_date(day),-1,Sheet.INK,true)
+		var time_row:=Sheet.row(tile,3)
+		Sheet.cell(ui,time_row,"Финал BO3" if offset==3 else "BO1  ·  тур %d"%(offset+1),-1,tint,true)
+		Sheet.cell(ui,time_row,Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME),0,Sheet.DIM)
+	var cups:=Sheet.grid(box,300,tiers.size())
+	for i in tiers:
+		var tint:=_tier_color(TIERS[i])
+		var card:=Sheet.block(cups,tint,Sheet.DEEP,5)
+		var head:=Sheet.row(card)
+		Sheet.chip(ui,head,TIERS[i],tint)
+		Sheet.cell(ui,head,Cups.TITLES[i-1],-1,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,15)
+		Sheet.cell(ui,head,"$%d"%Cups.PURSES[i-1],0,tint,true)
+		Sheet.action(ui,card,"Команды "+TIERS[i]+"   →",_teams.bind(ui,TIERS[i]),tint,-1)
+	Sheet.note(ui,box,"В каждом уровне три клуба играют друг с другом по одной карте. Два лучших выходят в финал BO3.")
+
 static func _team(e: Dictionary,i: int) -> String:
-	var teams: Array=e.get("teams",[])
-	return str(teams[i].get("name","—")) if i>=0 and i<teams.size() else "—"
+	return OpenStats.team_name(e,i)
+
+# Sides are registration indices, not names, not array offsets in results.
+# A saved reversed fixture must also retain its actual score orientation.
+static func _open_result(e: Dictionary,index: int,pair: Array) -> Dictionary:
+	var stage:=1 if index==2 else 0
+	var results: Array=e.get("results",[])
+	for raw in results:
+		if not raw is Dictionary or not raw.has("a") or not raw.has("b"): continue
+		if int(raw.get("round",stage))!=stage: continue
+		var a:=int(raw["a"])
+		var b:=int(raw["b"])
+		if pair.size()==2:
+			if (a==int(pair[0]) and b==int(pair[1])) or (a==int(pair[1]) and b==int(pair[0])): return raw
+		elif stage==1 and int(raw.get("round",-1))==1:
+			return raw
+	# Legacy entries without side metadata are positional only.
+	if results.size()>index and results[index] is Dictionary:
+		var old: Dictionary=results[index]
+		if not old.has("a") and not old.has("b") and int(old.get("round",stage))==stage: return old
+	return {}
+
+static func _open_tile(ui,parent: Control,e: Dictionary,index: int,pair: Array) -> void:
+	var played:=_open_result(e,index,pair)
+	var final:=index==2
+	var tint:=Sheet.GOLD if final else Sheet.SKY
+	var day:=int(played.get("day",int(e.get("start",0))+(7 if final else 0)))
+	var bo:=int(played.get("best_of",e.get("final_bo",1) if final else 1))
+	var tile:=Sheet.block(parent,tint if final else Sheet.EDGE,Sheet.DEEP,5)
+	var header:=Sheet.row(tile)
+	var title: String="Финал" if final else "Полуфинал %d"%(index+1)
+	Sheet.cell(ui,header,title+"  ·  BO%d"%bo,-1,tint,true)
+	if day>0: Sheet.cell(ui,header,Dates.date_text(day),0,Sheet.DIM)
+	var score:=str(played.get("score","")).split(":")
+	var technical:=str(played.get("kind",""))=="FORFEIT"
+	for side in range(2):
+		var id:=int(played.get("a" if side==0 else "b",pair[side] if pair.size()>side else -1))
+		var won:=id>=0 and id==int(played.get("winner",-1))
+		var team:=OpenStats.slot(e,id)
+		var mine:=str(team.get("key",""))=="player"
+		var name:=_team(e,id)
+		if id<0:
+			name="Победитель ПФ %d"%(side+1) if final and pair.is_empty() and played.is_empty() else "Нет участника"
+		var line:=Sheet.band(tile,Color("#1a383c") if won else Sheet.PAPER,25)
+		var label:=Sheet.cell(ui,line,name,-1,Sheet.TEAL if won else Sheet.INK,won or mine,HORIZONTAL_ALIGNMENT_LEFT,15)
+		if not team.is_empty(): label.tooltip_text="%s  ·  Заявка №%d"%[name,id+1]
+		if mine: Sheet.chip(ui,line,"ВЫ",Sheet.TEAL)
+		var point: String=score[side] if score.size()==2 else ("В" if won else "—")
+		Sheet.cell(ui,line,point,33,Sheet.TEAL if won else Sheet.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT,15)
+	if technical:
+		Sheet.cell(ui,tile,"Технический результат",-1,Sheet.GOLD,true)
+	elif not played.is_empty():
+		var maps:=PackedStringArray()
+		for record in played.get("maps",[]):
+			if record is Dictionary: maps.append("%s %s"%[record.get("map",""),record.get("score","")])
+		if maps.is_empty() and not str(played.get("map","")).is_empty(): maps.append(str(played["map"]))
+		if not maps.is_empty(): Sheet.note(ui,tile,"   ·   ".join(maps))
+		OpenStats.map_links(ui,tile,e,played)
 
 static func _open_cup(ui,body: Control,e: Dictionary,archived: bool) -> void:
-	var caption:="Четыре команды  ·  Полуфиналы BO1  /  Финал BO%d  ·  $%d игроку за победу"%[int(e.get("final_bo",3 if e.is_empty() else 1)),Circuit.PRIZE]
-	var card:=Design.accent_card(ui,body,"ЛЮБИТЕЛИ   /   Open Circuit Cup",caption,Design.GREEN)
-	if e.is_empty():
-		_line(ui,card,"Заявки принимаются в разделе любительской сцены. Для старта нужны твоя пятёрка и три соперника. Финал проходит через неделю после полуфиналов.",Portal.MUTED)
-	else:
-		var start:=int(e["start"])
-		_line(ui,card,"Полуфиналы   %s    /    Финал   %s    ·    18:00"%[Dates.date_text(start),Dates.date_text(start+7)],Portal.SKY)
-		var finalists: Array=e.get("finalists",[])
-		var pairs: Array=[[0,1],[2,3],finalists]
-		var scores: Array=e.get("results",[])
-		var rounds:=Design.row(card,Design.width(ui)>=740,7)
-		for i in range(3):
-			var tile:=ResultUI.surface(rounds,Portal.EDGE,Color("#132231"),10)
-			var row: Dictionary=scores[i] if scores.size()>i else {}
-			var score:=str(row.get("score",""))
-			var summary: String="Финал" if i==2 else "Полуфинал %d"%(i+1)
-			if not str(row.get("map","")).is_empty(): summary+="   /   "+str(row["map"])
-			tile.add_child(ui._label(summary,14,Design.GOLD if i==2 else Portal.SKY,true))
-			var points:=score.split(":")
-			for side in range(2):
-				var id:=int(pairs[i][side]) if pairs[i].size()>side else -1
-				var won:=id>=0 and id==int(row.get("winner",-1))
-				var line:=Design.row(tile,true)
-				var team: Label=ui._label(_team(e,id) if id>=0 else "Победитель %d"%(side+1),16,Design.GREEN if won else Portal.INK,true)
-				team.clip_text=true
-				team.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-				team.tooltip_text=team.text
-				team.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-				line.add_child(team)
-				var mark: String=points[side] if points.size()==2 else ("Победа" if won else "—")
-				line.add_child(ui._label(mark,16,Design.GREEN if won else Portal.MUTED,true))
-			if i==2:
-				for m in row.get("maps",[]): _line(ui,tile,"%s   %s"%[m.get("map",""),m.get("score","")],Portal.MUTED)
-		if archived: _line(ui,card,"Победитель   ·   "+_team(e,int(e.get("champion",-1))),Design.GOLD)
+	var box:=Sheet.block(body,Sheet.TEAL)
+	var head:=Sheet.flow(box,9)
+	Sheet.chip(ui,head,"ЛЮБИТЕЛИ",Sheet.TEAL)
+	Sheet.cell(ui,head,"Open Circuit Cup",0,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	Sheet.cell(ui,head,"$%d каждому победителю"%Circuit.PRIZE,0,Sheet.TEAL,true)
+	Sheet.cell(ui,head,Dates.clock_text(Circuit.TIME),0,Sheet.DIM,true)
 	if not archived:
-		var b: Button=ui._button("Состав и регистрация   →" if e.is_empty() else "Любительская сцена   →",registration.bind(ui),true)
-		b.custom_minimum_size.x=280
-		b.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-		card.add_child(b)
+		Sheet.action(ui,head,"Состав и регистрация   →" if e.is_empty() else "Любительская сцена   →",registration.bind(ui),Sheet.TEAL,0,true)
+	if e.is_empty():
+		Sheet.note(ui,box,"Четыре пятёрки. Полуфиналы BO1 в субботу, финал BO3 через неделю. Заявки принимает любительская сцена.")
+		return
+	var bracket:=Sheet.grid(box,260,3)
+	_open_tile(ui,bracket,e,0,[0,1])
+	_open_tile(ui,bracket,e,1,[2,3])
+	_open_tile(ui,bracket,e,2,e.get("finalists",[]))
+	if archived:
+		var winner:=int(e.get("champion",-1))
+		Sheet.cell(ui,box,"Победитель   ·   "+_team(e,winner) if winner>=0 else "Победитель не определён",-1,Sheet.GOLD,true)
 
 static func _professional(ui,events_col: Control,e: Dictionary) -> void:
-	var card := Design.accent_card(ui,events_col,"%s  #%d" % [str(e["name"]).to_upper(),e["edition"]],"%s   /   %s — %s   /   $%d" % [e["tier"],Dates.date_text(int(e["start"])),Dates.date_text(int(e["start"])+3),e["prize"]],_tier_color(str(e["tier"])))
-	card.add_child(ui._badge("ИДЁТ ТУРНИР",Design.ALT,Design.GREEN))
-	var event_details: Button=ui._button("ОТКРЫТЬ ТУРНИР И РЕЗУЛЬТАТЫ  ↗",_results.bind(ui,e),false)
-	event_details.name="TournamentEventDetails_"+str(e.get("tier",""))+"_"+str(e.get("edition",0))
-	event_details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	event_details.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	event_details.custom_minimum_size.y=36
-	event_details.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-	event_details.tooltip_text="Открыть сохранённую сетку, матчи и составы"
-	var event_brand:=str(e.get("champion",""))
-	var event_teams: Array=e.get("teams",[])
-	if event_brand.is_empty() and not event_teams.is_empty(): event_brand=str(event_teams[0])
-	if not event_brand.is_empty(): TeamBackdrops.button(event_details,event_brand)
-	card.add_child(event_details)
+	var tier:=str(e["tier"])
+	var tint:=_tier_color(tier)
+	var card:=Sheet.block(events_col,tint)
+	var top:=Sheet.flow(card,8)
+	Sheet.chip(ui,top,tier,tint)
+	Sheet.cell(ui,top,"%s  #%d"%[e["name"],e["edition"]],0,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	var start:=int(e["start"])
+	Sheet.chip(ui,top,"ИДЁТ" if start<=int(ui.career["day"]) else "СКОРО",Sheet.TEAL if start<=int(ui.career["day"]) else tint)
+	Sheet.cell(ui,top,Dates.date_text(start)+" – "+Dates.date_text(start+3),0,Sheet.DIM)
+	Sheet.cell(ui,top,"$%d"%int(e["prize"]),0,tint,true)
+	var details:=Sheet.action(ui,top,"Сетка и результаты  ↗",_results.bind(ui,e),tint,0,true)
+	details.name="TournamentEventDetails_"+tier+"_"+str(e.get("edition",0))
+	details.disabled=Sheet.locked(ui)
+	details.tooltip_text="Открыть сохранённую сетку, матчи и составы"
+	var columns:=Sheet.grid(card,450,2)
+	var group:=Sheet.column(columns,3)
+	var captions:=Sheet.band(group,Sheet.EDGE,23)
+	Sheet.cell(ui,captions,"#",22,Sheet.DIM,true)
+	Sheet.cell(ui,captions,"Клуб",-1,Sheet.INK,true)
+	Sheet.cell(ui,captions,"В",30,Sheet.TEAL,true,HORIZONTAL_ALIGNMENT_CENTER)
+	Sheet.cell(ui,captions,"П",30,Sheet.ROSE,true,HORIZONTAL_ALIGNMENT_CENTER)
+	Sheet.cell(ui,captions,"RD",50,Sheet.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT).tooltip_text="Разница раундов"
+	var rank:=0
 	for tag in Cups.standings(e):
-		var club_name:=ClubNames.club_display_name(str(tag))
-		var row := HBoxContainer.new()
-		card.add_child(row)
-		row.add_child(Art.view(Art.logo(tag), Vector2(32,32)))
-		var team_link: Button=ui._button(club_name+"  ↗",Callable(ui,"_open_club_page").bind(tag),false)
-		team_link.name="TournamentTeam_"+tag
-		team_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		team_link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		team_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		team_link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		team_link.tooltip_text=club_name+" · Открыть страницу команды"
-		TeamBackdrops.button(team_link,tag)
-		row.add_child(team_link)
-		var stats: Dictionary = e["table"][tag]
-		var record: Label=ui._label("%d В   /   %d П    ·    %+d RD"%[int(stats["wins"]),int(stats["losses"]),int(stats["round_diff"])],14,Portal.MUTED,true)
-		record.autowrap_mode=TextServer.AUTOWRAP_OFF
-		record.custom_minimum_size.x=152
-		record.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		record.tooltip_text="Победы, поражения и разница раундов"
-		row.add_child(record)
-	Design.separator(card)
-	for match_index in range(e["matches"].size()):
-		var m: Dictionary=e["matches"][match_index]
-		var details:=PackedStringArray()
-		for map in m.get("maps",[]):
-			details.append("%s %d:%d"%[map.get("map","—"),int(map.get("a",0)),int(map.get("b",0))])
-		var match_text: String="%s  ·  %s %d:%d %s  |  %s%s  ↗"%["ФИНАЛ BO3" if bool(m.get("final",false)) else "ГРУППА BO1",ClubNames.club_display_name(str(m.get("a","—"))),int(m.get("a_maps",0)),int(m.get("b_maps",0)),ClubNames.club_display_name(str(m.get("b","—"))),", ".join(details)," · ТЫ ИГРАЛ" if not str(m.get("player_tag","")).is_empty() else ""]
-		var match_link: Button=ui._button(match_text,_results.bind(ui,e),false)
-		match_link.name="TournamentMatch_%s_%d_%d"%[str(e.get("tier","")),int(e.get("edition",0)),match_index]
-		match_link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		match_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		match_link.custom_minimum_size.y=46
-		match_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		match_link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		match_link.tooltip_text="Открыть сетку, соперников и сохранённые результаты турнира"
-		match_link.add_theme_stylebox_override("normal",ui._make_style(Color("#202b37"),Color("#3a4b5c"),5))
-		match_link.add_theme_stylebox_override("hover",ui._make_style(Color("#2b4052"),Design.CYAN,5))
-		match_link.add_theme_stylebox_override("pressed",ui._make_style(Color("#1a2a38"),Design.CYAN,5))
-		card.add_child(match_link)
+		rank+=1
+		var line:=Sheet.band(group,Sheet.DEEP,30)
+		Sheet.cell(ui,line,str(rank),22,tint,true)
+		var link:=_club_link(ui,line,str(tag))
+		link.name="TournamentTeam_"+str(tag)
+		var stats: Dictionary=e["table"][tag]
+		Sheet.cell(ui,line,str(int(stats["wins"])),30,Sheet.TEAL,true,HORIZONTAL_ALIGNMENT_CENTER)
+		Sheet.cell(ui,line,str(int(stats["losses"])),30,Sheet.ROSE,true,HORIZONTAL_ALIGNMENT_CENTER)
+		Sheet.cell(ui,line,"%+d"%int(stats["round_diff"]),50,Sheet.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	_pro_fixtures(ui,Sheet.column(columns,3),e)
+
+static func _pro_fixtures(ui,parent: Control,e: Dictionary) -> void:
+	var first:=int(e["start"])
+	var tags: Array=e["teams"]
+	var matches: Array=e["matches"]
+	var played: Dictionary={}
+	var has_final:=false
+	for i in range(matches.size()):
+		var m: Dictionary=matches[i]
+		var final:=bool(m.get("final",false))
+		var a:=str(m.get("a",""))
+		var b:=str(m.get("b",""))
+		if final:
+			has_final=true
+		else:
+			# The player may have started on the second side. Never attach a
+			# played score to scheduled left/right labels or show that pair twice.
+			for n in range(Cups.PAIRS.size()):
+				var pair: Array=Cups.PAIRS[n]
+				if tags.size()<=maxi(int(pair[0]),int(pair[1])): continue
+				if (tags[pair[0]]==a and tags[pair[1]]==b) or (tags[pair[0]]==b and tags[pair[1]]==a): played[n]=true
+		var maps:=PackedStringArray()
+		for card in m.get("maps",[]):
+			maps.append("%s %d:%d"%[card.get("map","—"),int(card.get("a",0)),int(card.get("b",0))])
+		var title: String="%s   ·   %s  %d:%d  %s"%["Финал BO3" if final else "BO1",ClubNames.club_display_name(a),int(m.get("a_maps",0)),int(m.get("b_maps",0)),ClubNames.club_display_name(b)]
+		if int(m.get("day",0))>0: title=Dates.date_text(int(m["day"]))+"  ·  "+title
+		if bool(m.get("forfeit",false)): title+="   ·   Технический результат"
+		if not str(m.get("player_tag","")).is_empty(): title+="   ·   Вы играли"
+		if not maps.is_empty(): title+="   /   "+", ".join(maps)
+		var link:=Sheet.action(ui,parent,title+"  ↗",_results.bind(ui,e),Sheet.GOLD if final else Sheet.SKY,-1)
+		link.name="TournamentMatch_%s_%d_%d"%[str(e.get("tier","")),int(e.get("edition",0)),i]
+		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		link.disabled=Sheet.locked(ui)
+		link.tooltip_text=title+"\nОткрыть сетку, соперников и сохранённые результаты турнира"
 	for i in range(Cups.PAIRS.size()):
-		if i >= e["matches"].size():
-			var pair: Array=Cups.PAIRS[i]
-			var fixture_row:=HFlowContainer.new()
-			fixture_row.add_theme_constant_override("h_separation",6)
-			card.add_child(fixture_row)
-			fixture_row.add_child(ui._label(Dates.date_text(int(e["start"])+i)+"   /   18:00",12,ui.MUTED,true))
-			for side in pair:
-				var opponent_tag:=str(e["teams"][side])
-				var team_link: Button=ui._button(ClubNames.club_display_name(opponent_tag),Callable(ui,"_open_club_page").bind(opponent_tag),false)
-				team_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-				team_link.tooltip_text="Открыть страницу "+ClubNames.club_display_name(opponent_tag)
-				TeamBackdrops.button(team_link,opponent_tag)
-				Art.club_button(team_link,opponent_tag)
-				fixture_row.add_child(team_link)
-			fixture_row.add_child(ui._label("· BO1",12,ui.MUTED,true))
-	_line(ui, card, "Финал   /   %s   ·   BO3" % Dates.date_text(int(e["start"])+3), ui.MUTED)
+		if played.has(i): continue
+		var pair: Array=Cups.PAIRS[i]
+		if tags.size()<=maxi(int(pair[0]),int(pair[1])): continue
+		_pro_pair(ui,parent,first+i,[tags[pair[0]],tags[pair[1]]],false)
+	if not has_final: _pro_pair(ui,parent,first+3,e.get("finalists",[]),true)
+
+static func _pro_pair(ui,parent: Control,day: int,pair: Array,final: bool) -> void:
+	var line:=Sheet.row(parent,4)
+	var tint:=Sheet.GOLD if final else Sheet.SKY
+	var stamp:=Dates.date_text(day)+"  "+Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME)
+	Sheet.cell(ui,line,stamp,134,Sheet.DIM)
+	if pair.size()==2:
+		_club_link(ui,line,str(pair[0]))
+		_club_link(ui,line,str(pair[1]))
+	else:
+		Sheet.cell(ui,line,"Два лучших клуба группы",-1,Sheet.DIM)
+	Sheet.chip(ui,line,"Финал BO3" if final else "BO1",tint)
 
 static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: String,page: int) -> void:
 	var events: Array=[]
@@ -348,59 +394,54 @@ static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: St
 		if tier=="" or e.get("tier","")==tier: events.append(e)
 	if tier in ["","OPEN"]: events.append_array(amateur.get("archive",[]))
 	events.sort_custom(func(a,b): return int(a.get("start",0))+(3 if a.has("tier") else 7)>int(b.get("start",0))+(3 if b.has("tier") else 7))
-	var history:=Design.accent_card(ui,rail,"Архив турниров","Завершено  ·  %d"%events.size(),Portal.SKY)
+	var history:=Sheet.column(rail,5)
 	history.name="CyberCupArchive"
-	var archive_rows:=GridContainer.new()
-	archive_rows.columns=2 if Design.width(ui)>=1300 and events.size()>1 else 1
-	archive_rows.add_theme_constant_override("h_separation",15)
-	archive_rows.add_theme_constant_override("v_separation",15)
-	archive_rows.name="TournamentArchiveRows"
-	history.add_child(archive_rows)
-	if events.size()>6:
-		var pager:=Design.row(history,true)
-		var back: Button=ui._button("‹ Назад",_filtered.bind(ui,rail,s,amateur,2,page-1),false)
+	var head:=Sheet.flow(history,7)
+	Sheet.cell(ui,head,"Архив турниров",0,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	Sheet.chip(ui,head,"Завершено  %d"%events.size(),Sheet.SKY)
+	var pages:=maxi(1,ceili(float(events.size())/6.0))
+	page=clampi(page,0,pages-1)
+	if pages>1:
+		var back:=Sheet.action(ui,head,"‹ Назад",_filtered.bind(ui,rail,s,amateur,2,page-1))
 		back.disabled=page==0
-		pager.add_child(back)
-		pager.add_child(ui._label("%d / %d"%[page+1,ceili(events.size()/6.0)],14,Portal.INK,true))
-		var next: Button=ui._button("Далее ›",_filtered.bind(ui,rail,s,amateur,2,page+1),false)
-		next.disabled=(page+1)*6>=events.size()
-		pager.add_child(next)
-	for e in events.slice(page*6,page*6+6):
-		if not e.has("tier"):
-			_open_cup(ui,archive_rows,e,true)
-			continue
-		var archive_card := ResultUI.surface(archive_rows,Design.GOLD.darkened(0.45),Color("#1c2733"),8)
-		Portal.banner(ui,archive_card,str(e.get("name","Турнир")),"Сезонный кубок   /   "+str(e.get("tier","")),{"T1":"SCENE","T2":"CLUBS","T3":"ROSTER"}.get(e.get("tier",""),"TOURNAMENTS"))
-		var archive_head := ResultUI.horizontal(archive_card)
-		var champion := str(e.get("champion",""))
-		if not champion.is_empty(): archive_head.add_child(Art.view(Art.logo(champion),Vector2(64,64)))
-		var archive_title: Button=ui._button("Финал #%d   ·   %s  ↗"%[e.get("edition",0),Dates.date_text(int(e.get("start",1))+3)],_results.bind(ui,e),false)
-		archive_title.name="TournamentArchiveTitle_"+str(e.get("tier",""))+"_"+str(e.get("edition",0))
-		archive_title.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		archive_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		archive_title.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		archive_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		archive_title.add_theme_font_size_override("font_size",15)
-		archive_title.tooltip_text="Открыть архивный турнир"
-		archive_title.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		archive_title.add_theme_color_override("font_color",Design.WHITE)
-		archive_head.add_child(archive_title)
-		if not champion.is_empty():
-			var champion_link: Button=ui._button(ClubNames.club_display_name(champion)+"  ↗",Callable(ui,"_open_club_page").bind(champion),false)
-			champion_link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-			champion_link.tooltip_text="Открыть страницу чемпиона"
-			TeamBackdrops.button(champion_link,champion)
-			archive_head.add_child(champion_link)
-		Portal.pair(ui,archive_card,"Призовой фонд","$%d"%int(e.get("prize",0)),Design.GREEN)
-		if not champion.is_empty(): Portal.pair(ui,archive_card,"Победителю","$%d"%roundi(float(e.get("prize",0))*0.6),Design.GOLD)
-		var mvp: Dictionary=e.get("mvp",{})
-		if not str(mvp.get("id","")).is_empty():
-			archive_card.add_child(ui._profile_button(str(mvp["id"]),"MVP   /   %s   ·   %.2f RTG"%[mvp.get("name",""),mvp.get("rating",0.0)],30,0))
-		var archive_button: Button=ui._button("СЕТКА ТУРНИРА →",_results.bind(ui,e),false)
-		archive_button.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		archive_card.add_child(archive_button)
-	if events.is_empty():
-		_line(ui, history, "Здесь появятся результаты после первого финала.", ui.MUTED)
+		Sheet.cell(ui,head,"%d / %d"%[page+1,pages],0,Sheet.INK,true)
+		var next:=Sheet.action(ui,head,"Далее ›",_filtered.bind(ui,rail,s,amateur,2,page+1))
+		next.disabled=page+1>=pages
+	var visible: Array=events.slice(page*6,page*6+6)
+	var includes_bracket: bool=visible.any(func(cup): return not cup.has("tier"))
+	var archive_rows:=Sheet.grid(history,818 if includes_bracket else 480,2 if visible.size()>1 else 1)
+	archive_rows.name="TournamentArchiveRows"
+	for e in visible:
+		if e.has("tier"): _pro_archive(ui,archive_rows,e)
+		else: _open_cup(ui,archive_rows,e,true)
+	if events.is_empty(): Sheet.note(ui,history,"Здесь появятся результаты после первого финала.")
+
+static func _pro_archive(ui,parent: Control,e: Dictionary) -> void:
+	var tier:=str(e.get("tier",""))
+	var tint:=_tier_color(tier)
+	var box:=Sheet.block(parent,tint)
+	var top:=Sheet.row(box)
+	Sheet.chip(ui,top,tier,tint)
+	Sheet.cell(ui,top,str(e.get("name","Турнир")),-1,Sheet.INK,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+	var title: String="Финал #%d   ·   %s  ↗"%[e.get("edition",0),Dates.date_text(int(e.get("start",1))+3)]
+	var event_link:=Sheet.action(ui,top,title,_results.bind(ui,e),tint)
+	event_link.name="TournamentArchiveTitle_"+tier+"_"+str(e.get("edition",0))
+	event_link.tooltip_text="Открыть архивный турнир"
+	event_link.disabled=Sheet.locked(ui)
+	var champion:=str(e.get("champion",""))
+	var prize:=int(e.get("prize",0))
+	var results:=Sheet.flow(box,7)
+	Sheet.cell(ui,results,"Призовой фонд  $%d"%prize,0,Sheet.DIM,true)
+	if not champion.is_empty():
+		Sheet.chip(ui,results,"Победителю  $%d"%roundi(float(prize)*0.6),Sheet.GOLD)
+		_club_link(ui,results,champion,false)
+	var bottom:=Sheet.row(box)
+	var mvp: Dictionary=e.get("mvp",{})
+	if not str(mvp.get("id","")).is_empty():
+		var b: Button=ui._profile_button(str(mvp["id"]),"MVP   /   %s   ·   %.2f RTG"%[mvp.get("name",""),mvp.get("rating",0.0)],24,0)
+		bottom.add_child(Sheet.dress(b,Sheet.GOLD,-1))
+	var grid_link:=Sheet.action(ui,bottom,"Сетка турнира →",_results.bind(ui,e),tint,0,true)
+	grid_link.disabled=Sheet.locked(ui)
 
 static func clubs(ui) -> void:
 	Hub.build(ui)
@@ -455,4 +496,6 @@ static func _loc(_ui,_en: String,ru: String) -> String:
 	return ru
 
 static func _tier_color(tier: String) -> Color:
-	return Design.GOLD if tier=="T1" else (Design.PINK if tier=="T2" else Design.CYAN)
+	if tier=="OPEN": return Sheet.TEAL
+	if tier=="T1": return Sheet.GOLD
+	return Sheet.VIOLET if tier=="T2" else Sheet.SKY

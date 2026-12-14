@@ -1036,6 +1036,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	var probe:=false
 	var copied_usec:=0
 	var encoded_usec:=0
+	var waited_usec:=0
 	var completed:=0
 	var next_memory_check:=Time.get_ticks_msec()+1000
 	guard["next_note"]=0
@@ -1059,7 +1060,10 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			var pending: ExitRowJob=jobs[j]
 			var index: int=i-jobs.size()+j
 			var part: String=""
-			if WorkerThreadPool.wait_for_task_completion(pending.task)==OK:
+			var wait_started:=Time.get_ticks_usec()
+			var joined:=WorkerThreadPool.wait_for_task_completion(pending.task)
+			waited_usec+=Time.get_ticks_usec()-wait_started
+			if joined==OK:
 				part=pending.json
 				encoded_usec+=pending.encode_usec
 				completed+=1
@@ -1087,6 +1091,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 				next_memory_check=Time.get_ticks_msec()+1000
 	out.append("]" if keys.is_empty() else "}")
 	if not out.finish(): return false
+	guard["capture_json_wait_usec"]=int(guard.get("capture_json_wait_usec",0))+waited_usec
 	if archive_maps:
 		guard["maps_ms"]=Time.get_ticks_msec()-start_ms
 	else:
@@ -1175,6 +1180,7 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 				# blocks are re-framed, so don't precompress them a second time.
 				var block:=StreamCheckpoint.CapturedRows.new(child)
 				if child=="maps" and part is Dictionary and part.size()>=StreamCheckpoint.LARGE_ROWS:
+					var validate_started:=Time.get_ticks_usec()
 					var ids: Array=part.keys()
 					var ordinary:=true
 					for id in ids:
@@ -1185,6 +1191,7 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 						if not card is Dictionary or card.size()>=StreamCheckpoint.LARGE_ROWS:
 							ordinary=false
 							break
+					guard["maps_validate_usec"]=Time.get_ticks_usec()-validate_started
 					if ordinary:
 						ids.sort()
 						guard["label"]="Карточки матчей"
@@ -1247,7 +1254,11 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> b
 		snapshot=_career_snapshot(source)
 	if snapshot.is_empty() or not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
-	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | maps_ms=",guard.get("maps_ms","-")," previous_writer=",_autosave_thread.is_started())
+	var validate_usec: Variant=guard.get("maps_validate_usec")
+	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | maps_ms=",guard.get("maps_ms","-"),
+		" maps_validate_ms=",float(validate_usec)/1000.0 if validate_usec is int else "-",
+		" capture_json_wait_ms=",float(guard.get("capture_json_wait_usec",0))/1000.0,
+		" previous_writer=",_autosave_thread.is_started())
 	# Keep the old pending save until the replacement is complete. The same
 	# single writer applies previous cold-page acknowledgements before launch.
 	if _autosave_thread.is_started():

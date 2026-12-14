@@ -1255,12 +1255,17 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
 	var frame:=Time.get_ticks_usec()
 	var roster: Array=candidates if candidates is Array else c.get("faceit_players",[])
-	# Cut the repeated hour roll only on adjacent regular polls. At an hour
-	# boundary the previous hour's invitations can still be live; retain
-	# the full scan there and for jumps, UI queries and legacy dispatches.
-	var regular: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=hour_start and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
+	# Use the clock index only for adjacent polls. At :00, waiters and
+	# :58/:59 of the indexed previous hour retain their original windows.
+	# Jumps, date/roster changes and UI requests keep the broad lookup.
+	var adjacent: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
+	var regular: bool=adjacent and previous>=hour_start
 	var grouped: bool=regular and dispatch.aim_hour==hour_start
 	var building: bool=regular and not grouped
+	var wrapped: bool=adjacent and now==hour_start and dispatch.aim_hour==hour_start-60
+	var tail: Dictionary={}
+	if wrapped:
+		for position in dispatch.aim_due.get(60,[]): tail[roster[position]["id"]]=true
 	var version: int=int(dispatch.revision) if building else -1
 	var buckets: Dictionary={}
 	var slot: int=-1
@@ -1285,6 +1290,9 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 			var due:=hour_start+(arrival if building else Activity.life_roll(p,day,salt,60))
 			if due<=previous or due>now: continue
 		if id.is_empty() or busy.has(id) or p.has("retired_day") or Accounts.owner_id(id)!=id: continue
+		# Other owners have no prior invitation after the last poll. Only a
+		# zero-minute roll in this hour can yield a fresh arrival now.
+		if wrapped and not carry and not tail.has(id) and Activity.life_roll(p,day,salt,60)!=0: continue
 		var window:=_arrival(c,p,now,-1 if carry else previous)
 		if window.y<=now or _restricted_until(s,id)>now or int(p.get("npc_activity",{}).get("until",0))>now: continue
 		if Moderation.banned(c,id,day) or not Activity.can_train_aim(c,p,day,minute,busy,reserve): continue

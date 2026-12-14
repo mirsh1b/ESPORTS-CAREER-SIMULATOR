@@ -41,7 +41,11 @@ class StockCut:
 var _stock: StockContours
 var _stock_piece := 0
 
+# Only an opted-in quad prefix ever keeps spare vertices. Layout code
+# cannot see them: before mixed topology or attach, restore exact sizes.
+const PREFILL_STEP := 128
 var _prefix: FacePrefix
+var _panel_vertices := 0
 
 func _init(prefix: FacePrefix=null) -> void:
 	_prefix = prefix
@@ -69,7 +73,8 @@ func _quad(at: int, a: int, b: int, c: int, d: int) -> void:
 # slice before writing any subsequent strips, caps, reliefs or panels.
 func _seal_faces() -> void:
 	if _prefix==null: return
-	var vertices := _vertices.size()
+	var vertices := _panel_vertices
+	if vertices!=_vertices.size(): _size_attributes(vertices)
 	var needed := (vertices >> 2)*6
 	if _prefix.vertices<vertices:
 		_indices = _prefix.indices
@@ -89,6 +94,12 @@ func _seal_faces() -> void:
 # The vertex and index cursors are independent in these mixed surfaces.
 func _reserve_faces(start: int, at: int, count: int) -> void:
 	var size := start + count*4
+	if _prefix!=null:
+		_panel_vertices = size
+		if size<=_vertices.size(): return
+		# Two boxes or a handful of panels need no spare page. Long static
+		# facade runs grow by one page, not four resizes per primitive.
+		if size>48: size += posmod(-size,PREFILL_STEP)
 	_vertices.resize(size)
 	_normals.resize(size)
 	_colors.resize(size)
@@ -120,7 +131,7 @@ func _write_face(start: int, at: int, a: Vector3, b: Vector3, c: Vector3, d: Vec
 
 
 func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
-	var start := _vertices.size()
+	var start := _panel_vertices if _prefix!=null else _vertices.size()
 	var at := _indices.size()
 	_reserve_faces(start,at,1)
 	_write_face(start,at,a,b,c,d,color)
@@ -138,7 +149,7 @@ func box(center: Vector3, size: Vector3, color: Color, axes := Basis.IDENTITY) -
 	var x := axes.x * size.x * 0.5
 	var y := axes.y * size.y * 0.5
 	var z := axes.z * size.z * 0.5
-	var start := _vertices.size()
+	var start := _panel_vertices if _prefix!=null else _vertices.size()
 	var at := _indices.size()
 	_reserve_faces(start,at,6)
 	_box_panel(start,   at,   center + z, x, y, color)
@@ -348,7 +359,7 @@ func cross_sections(sections: Array, color: Color, sides: int, shape: float) -> 
 	var rings := []
 	for s: Array in sections:
 		rings.append([s[0], s[1], s[2], -s[3]])
-	var start := _vertices.size()
+	var start := _panel_vertices if _prefix!=null else _vertices.size()
 	loft(rings, color, sides, shape)
 	var turn := Basis(Vector3.BACK, -PI * 0.5)
 	for i in range(start, _vertices.size()):

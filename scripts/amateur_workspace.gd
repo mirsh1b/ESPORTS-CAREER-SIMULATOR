@@ -1,0 +1,521 @@
+extends VBoxContainer
+
+## One visible workspace at a time; large directories own just the current
+## page of controls. Only transient view state is kept on the browser root.
+const K=preload("res://scripts/contracts_kit.gd")
+const D=preload("res://scripts/cyber_design.gd")
+const Five=preload("res://scripts/contracts_lineup.gd")
+const Hub=preload("res://scripts/amateur_hub_ui.gd")
+const Directory=preload("res://scripts/amateur_directory.gd")
+const R=preload("res://scripts/amateur_roster.gd")
+const P=preload("res://scripts/pro_career.gd")
+const A=preload("res://scripts/faceit_accounts.gd")
+const Dates=preload("res://scripts/career_calendar.gd")
+const SECTIONS:={"TEAM":"Пятёрка","INVITE":"Набор","MIX":"Вакансии","REPLIES":"Отклики","CUP":"Кубок","SCHEDULE":"Расписание","PROMOTION":"Путь в Т3"}
+var ui
+var current: String
+var active: bool
+var lock: String
+var lock_message: String
+var members: Array
+var club: Dictionary
+var editing: Dictionary
+var live_tip: Label
+var notices: Label
+var contents: VBoxContainer
+var list: VBoxContainer
+var records: Array=[]
+var options: Dictionary={}
+var expanded: String=""
+var pending:=false
+var last_busy:=false
+
+func setup(host) -> void:
+	ui=host
+	name="CareerAmateurGroup"
+	size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	add_theme_constant_override("separation",6)
+	build()
+
+func build() -> void:
+	K.clear(self)
+	records.clear()
+	expanded=""
+	pending=false
+	var c: Dictionary=ui.career
+	var s:=P.state(c)
+	editing=R.draft(c)
+	active=R.active(c)
+	club=s["amateur"] if active else {}
+	members=R.members(c)
+	lock=R.recruitment_lock(c)
+	current=str(ui.get_meta("contracts_amateur_section","TEAM"))
+	if current=="MIX": expanded=str(ui.get_meta("contracts_open_mix",""))
+	if not SECTIONS.has(current) or (not active and current in ["PROMOTION","SCHEDULE"]):
+		current="TEAM"
+	ui.set_meta("contracts_amateur_section",current)
+	var promotion: Dictionary=Hub.Promotion.state(c)["offer"] if active else {}
+	var offered: bool=active and promotion.get("status","") in ["PENDING","ACCEPTED"]
+	var header:=K.block(self,K.SKY,5)
+	var top:=D.row(header,D.width(ui)>=580,7)
+	if D.width(ui)>=580:
+		var crest:=Hub.crest(str(club.get("name","Open Circuit Cup")))
+		crest.custom_minimum_size=Vector2(29,32)
+		top.add_child(crest)
+	var title:=Directory.team_title(club,str(club.get("origin_mix",""))) if active else "Сбор команды"
+	if lock=="CONTRACT": title="Любительская сцена"
+	var heading:=K.cell(ui,top,title,-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,17)
+	if active and club.has("origin_mix"):
+		heading.tooltip_text+="\nДо вступления: %d карт, %d побед, %d трофеев"%[int(club.get("prior_maps",0)),int(club.get("prior_wins",0)),int(club.get("prior_titles",0))]
+	if lock!="CONTRACT": K.line(ui,top,"%d / 5"%[1+members.size()],K.SKY,15,true)
+	if active:
+		K.line(ui,top,"Карт: %d   ·   Побед: %d   ·   Трофеев: %d"%[int(club.get("matches",0)),int(club.get("wins",0)),int(club.get("titles",0))],K.DIM,14)
+	if offered and current!="PROMOTION": K.button(ui,top,"Предложение Т3",_choose.bind("PROMOTION"),true)
+	elif not active and current!="TEAM" and lock.is_empty() and members.size()==4:
+		K.button(ui,top,"К созданию команды",_choose.bind("TEAM"),true)
+	lock_message=Directory.reason(lock)
+	if lock=="MATCHES": lock_message+="   ·   сыграно %d / 10"%int(A.primary(c,"matches",0))
+	if lock_message.is_empty():
+		if current=="INVITE" and members.size()>=4: lock_message="Все 5 мест заняты. Для приглашения нужно свободное место."
+		if current=="MIX" and active: lock_message="Ты уже в команде. Можно посмотреть другие составы."
+	if not lock_message.is_empty(): K.line(ui,header,lock_message,K.GOLD,14,true,true)
+	live_tip=K.line(ui,header,"Для изменения состава и подачи заявки поставь время на паузу.",K.DIM,14,false,true)
+	var nav:=K.flow(self)
+	for key in SECTIONS:
+		if not active and key in ["SCHEDULE","PROMOTION"]: continue
+		var b:=K.tab(ui,nav,str(SECTIONS[key]),_choose.bind(key),key==current)
+		b.name="AmateurView"+str(key)
+	var notice:=str(ui.get_meta("amateur_notice",""))
+	if ui.has_meta("amateur_notice"): ui.remove_meta("amateur_notice")
+	notices=K.line(ui,self,notice,K.GOLD,14,true,true)
+	notices.visible=not notice.is_empty()
+	contents=D.column(self)
+	contents.add_theme_constant_override("separation",5)
+	match current:
+		"TEAM": _team()
+		"INVITE","MIX": _directory()
+		"REPLIES":
+			records=Directory.replies(c,editing,club,members)
+			options=ui.get_meta("amateur_view_REPLIES",{})
+			K.line(ui,contents,"Последний ответ на каждое приглашение и заявку, а также уходы из команды.",K.DIM,14,false,true)
+			list=D.column(contents)
+			_page()
+		"CUP": Hub.build_circuit(ui,contents,not lock.is_empty())
+		"SCHEDULE": Hub.build_team_life(ui,contents,Hub.TeamLife.own_key(c),true)
+		"PROMOTION": Hub.build_promotion(ui,contents,not lock.is_empty())
+	clock_controls(true)
+
+func _choose(key: String) -> void:
+	if not is_inside_tree(): return
+	ui.set_meta("contracts_amateur_section",key)
+	build()
+	K.top(ui)
+
+func _message(value: String) -> void:
+	notices.text=value
+	notices.visible=not value.is_empty()
+
+func refresh_visible() -> void:
+	# A live interval can change a friend's rating or a mix while the user
+	# browses. No hidden list is rebuilt and filters retain focus/order.
+	if current not in ["INVITE","MIX"] or not is_instance_valid(list): return
+	var fresh:=Directory.contacts(ui.career,members) if current=="INVITE" else Directory.teams(ui.career,"OWN" if active else lock)
+	if fresh==records and expanded.is_empty(): return
+	records=fresh
+	_page()
+
+func clock_controls(force: bool=false) -> void:
+	if not is_instance_valid(contents) or not is_instance_valid(live_tip): return
+	var busy:=K.busy(ui)
+	if not force and busy==last_busy: return
+	last_busy=busy
+	live_tip.visible=busy and lock.is_empty() and current in ["TEAM","INVITE","MIX","CUP","PROMOTION"]
+	# This runs on a transition, never once per player per frame.
+	for b in contents.find_children("*","Button",true,false):
+		if b is Button and b.has_meta("amateur_action"):
+			b.disabled=busy or not bool(b.get_meta("amateur_action"))
+
+func _mutable() -> bool:
+	if not is_inside_tree() or pending or ui.active_page!="CAREER": return false
+	if K.busy(ui):
+		_message("Поставь время на паузу и дождись завершения текущего действия.")
+		return false
+	var current_lock:=R.recruitment_lock(ui.career)
+	if not current_lock.is_empty():
+		_message(Directory.reason(current_lock))
+		return false
+	return true
+
+func _done(message: String,section: String="") -> void:
+	pending=true
+	if not section.is_empty(): ui.set_meta("contracts_amateur_section",section)
+	Hub.refresh(ui,message)
+
+func _team() -> void:
+	var c: Dictionary=ui.career
+	var width:=D.width(ui)
+	var hero:=D.row(contents,width>=690,6)
+	K.line(ui,hero,Five.fixtures(c),K.INK,15,true,true)
+	var actions:=D.row(hero,width>=410,5)
+	actions.size_flags_horizontal=Control.SIZE_SHRINK_END if width>=690 else Control.SIZE_EXPAND_FILL
+	if not active and lock!="CONTRACT":
+		K.button(ui,actions,"Подать заявку  →",_choose.bind("MIX"),true)
+	K.button(ui,actions,"Сетка" if not Hub.Circuit.current(c).is_empty() else "Регистрация",_choose.bind("CUP"),active)
+	if active: K.button(ui,actions,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
+	if lock=="CONTRACT":
+		K.line(ui,contents,"Состав клуба и календарь доступны в разделе «Мой состав». Здесь можно изучать любительские команды и сетку.",K.DIM,14,false,true)
+		K.button(ui,contents,"Мой состав",Callable(ui,"_open_career_page").bind("ROSTER"),true)
+		return
+	var joined:=active and not str(club.get("origin_mix","")).is_empty()
+	var can_edit:=not joined and lock.is_empty()
+	var entries:=["you"]+members
+	Five.build(ui,contents,entries,width,_confirm_remove if can_edit else Callable(),_choose.bind("INVITE") if lock.is_empty() else Callable(),false,joined)
+	if active:
+		var footer:=D.row(contents,width>=620,6)
+		var subtitle:="За состав отвечает капитан микса." if joined else "Свою пятёрку можно менять между кубками."
+		var missing:=R.match_reason(c)
+		if not missing.is_empty(): subtitle=Directory.reason(missing)
+		K.line(ui,footer,subtitle,K.DIM,14,false,true)
+		if lock.is_empty():
+			var exit:=K.button(ui,footer,"Покинуть состав",_confirm_leave)
+			exit.set_meta("amateur_action",true)
+	else:
+		var footer:=D.row(contents,width>=620,6)
+		var title:=LineEdit.new()
+		title.name="AmateurTeamName"
+		title.placeholder_text="Название команды  ·  2–24 символа"
+		title.max_length=24
+		title.text=str(editing.get("name",""))
+		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		title.custom_minimum_size.y=32
+		footer.add_child(title)
+		var create:=K.button(ui,footer,"Создать команду",_found.bind(title),true)
+		create.name="CareerCreateAmateur"
+		title.text_changed.connect(_title_changed.bind(create))
+		_toggle_create(title.text,create)
+		K.line(ui,contents,"Для своей команды нужно согласие четырёх друзей. Можно вместо этого присоединиться к готовому миксу во «Вакансиях».",K.DIM,14,false,true)
+
+func _title_changed(value: String,create: Button) -> void:
+	editing["name"]=value
+	_toggle_create(value,create)
+
+func _toggle_create(value: String,create: Button) -> void:
+	var available:=lock.is_empty() and members.size()==4 and value.strip_edges().length()>=2 and value.strip_edges().length()<=24
+	create.set_meta("amateur_action",available)
+	create.disabled=not available or K.busy(ui)
+	create.tooltip_text="Создать команду" if available else "Нужно название из 2–24 символов и четыре согласившихся друга."
+
+func _found(title: LineEdit) -> void:
+	if not _mutable(): return
+	if P.create_amateur(ui.career,title.text): _done("Команда создана","TEAM")
+	else: _message("Проверь название и согласие четырёх разных игроков. Состав мог измениться.")
+
+func _confirm_remove(id: String) -> void:
+	if not _mutable(): return
+	K.confirm(ui,self,"Освободить место?","Игрок выйдет из пятёрки. Срок повторного приглашения сохранится.","Освободить",_remove.bind(id))
+
+func _remove(id: String) -> void:
+	if not _mutable(): return
+	if R.remove(ui.career,id): _done("Место свободно.")
+	else: _message("Состав изменился. Сейчас освободить это место нельзя.")
+
+func _confirm_leave() -> void:
+	if not _mutable(): return
+	K.confirm(ui,self,"Покинуть команду?","Ты выйдешь из состава «%s». Результаты команды останутся в карьере."%str(club.get("name","")),"Покинуть",_leave)
+
+func _leave() -> void:
+	if not _mutable(): return
+	if R.leave(ui.career): _done("Ты вышел из команды.","TEAM")
+	else: _message("Сейчас покинуть команду нельзя.")
+
+func _directory() -> void:
+	var teams:=current=="MIX"
+	options=ui.get_meta("amateur_view_"+current,{})
+	var tools:=K.flow(contents,6)
+	var query:=LineEdit.new()
+	query.name="AmateurDirectoryQuery"
+	query.placeholder_text="Название команды" if teams else "Ник FACEIT"
+	query.text=str(options.get("q",""))
+	query.clear_button_enabled=true
+	query.max_length=48
+	query.custom_minimum_size=Vector2(185,31)
+	query.text_changed.connect(_filter.bind("q"))
+	tools.add_child(query)
+	if not teams:
+		var roles:=["Все роли"]
+		for role in Five.Role.ROLES: roles.append(Five.Role.title(str(role),true))
+		K.picker(tools,roles,int(options.get("role",0)),"Предпочитаемая роль",_filter.bind("role"))
+	var states:=["Все команды","Могу подать заявку","Только 4 / 5"] if teams else ["Все друзья","Можно пригласить","Недоступные"]
+	K.picker(tools,states,int(options.get("show",0)),"Доступность",_filter.bind("show"))
+	var sorts:=["Сначала вакансии","Победы ↓","Карты ↓","Название А–Я"] if teams else ["Сначала доступные","ELO ↓","Матчи ↓","Ник А–Я"]
+	K.picker(tools,sorts,int(options.get("sort",0)),"Сортировка",_filter.bind("sort"))
+	K.button(ui,tools,"Сбросить",_reset)
+	list=D.column(contents)
+	list.add_theme_constant_override("separation",3)
+	var c: Dictionary=ui.career
+	if teams:
+		records=Directory.teams(c,"OWN" if active else lock)
+	else:
+		records=Directory.contacts(c,members)
+	_page()
+
+func _reset() -> void:
+	if current=="MIX": ui.set_meta("contracts_open_mix","")
+	ui.set_meta("amateur_view_"+current,{})
+	build()
+
+func _filter(value: Variant,key: String) -> void:
+	options[key]=value
+	options["page"]=0
+	expanded=""
+	_page()
+
+func _jump(index: int) -> void:
+	options["page"]=index
+	expanded=""
+	_page()
+	K.top(ui)
+
+func _page() -> void:
+	K.clear(list)
+	var width:=D.width(ui)
+	var teams:=current=="MIX"
+	var replies:=current=="REPLIES"
+	var small:=width<720.0
+	var rows:=records if replies else Directory.filtered(records,teams,options)
+	if not teams and not replies and not lock_message.is_empty():
+		var mode:=int(options.get("show",0))
+		if mode==1: rows=[]
+		elif mode==2: rows=Directory.filtered(records,false,options.merged({"show":0},true))
+	var chunk:=K.page_size(ui,small)
+	var pages:=maxi(1,ceili(float(rows.size())/chunk))
+	var page:=clampi(int(options.get("page",0)),0,pages-1)
+	if teams and not expanded.is_empty():
+		var found:=false
+		for i in range(rows.size()):
+			if rows[i]["id"]==expanded:
+				page=floori(float(i)/chunk)
+				found=true
+				break
+		if not found:
+			expanded=""
+			_message("Этой команды уже нет в списке.")
+	options["page"]=page
+	ui.set_meta("amateur_view_"+current,options)
+	var bar:=D.row(list,true)
+	var count:="Отклики" if replies else ("Команды" if teams else "Друзья FACEIT")
+	var summary:="%s   ·   %d"%[count,rows.size()]
+	if rows.size()!=records.size(): summary+=" из %d"%records.size()
+	if teams and width>=620:
+		var total:=0
+		for data in records:
+			if int(data["count"])==4: total+=1
+		summary+="   ·   Вакансий: %d"%total
+	K.line(ui,bar,summary,K.SKY,14,true,true)
+	if pages>1: K.pager(ui,bar,page,pages,_jump)
+	if rows.is_empty():
+		if teams: ui.set_meta("contracts_open_mix","")
+		var msg:="Ничего не найдено. Измени фильтры или сбрось поиск."
+		if records.is_empty():
+			msg="Ответов пока нет." if replies else ("В мире ещё нет любительских команд." if teams else "Нет свободных контактов в списке. Друзей можно найти на FACEIT.")
+		elif not lock_message.is_empty() and int(options.get("show",0))==1:
+			msg="Сейчас нет доступных действий. Выбери первый фильтр доступности, чтобы посмотреть весь список."
+		K.line(ui,list,msg,K.DIM,14,false,true)
+		if records.is_empty() and not replies and not teams:
+			var next:=K.flow(list)
+			K.button(ui,next,"Друзья на FACEIT",Callable(ui,"_open_faceit_social").bind("FRIENDS"))
+			K.button(ui,next,"Вакансии команд",_choose.bind("MIX"),true)
+		return
+	if teams:
+		ui.set_meta("contracts_open_mix",expanded)
+		_team_header(width)
+	elif not replies:
+		if small:
+			K.line(ui,list,"Игрок   ·   роль   ·   ELO",K.DIM,13,true)
+		else:
+			var heading:=Five.table_row(list,0)
+			heading.custom_minimum_size.y=24
+			K.cell(ui,heading,"Игрок",-1,K.DIM,true)
+			_contact_columns(heading,{},width)
+			K.cell(ui,heading,"Приглашение",227,K.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in range(page*chunk,mini(rows.size(),(page+1)*chunk)):
+		var data: Dictionary=rows[i]
+		if replies: _reply(data,i,width)
+		elif teams: _mix(data,i,width)
+		else: _contact(data,i,width)
+	clock_controls(true)
+
+func _contact_columns(row: Control,item: Dictionary,width: float) -> void:
+	var remaining:=width-235
+	var role_width:=Five.role_width(remaining)
+	if item.is_empty():
+		K.cell(ui,row,"Роль",role_width,K.DIM)
+		K.cell(ui,row,"ELO",82 if remaining>=545 else 58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=870: K.cell(ui,row,"Матчи",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=760: K.cell(ui,row,"ADR",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=545: K.cell(ui,row,"K/D",52,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=660: K.cell(ui,row,"Победы",58,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=840: K.cell(ui,row,"Форма  ·  5",108,K.DIM,false,HORIZONTAL_ALIGNMENT_CENTER).tooltip_text="Пять последних матчей. Новый справа."
+	else:
+		Five.role_cell(ui,row,str(item["role"]),role_width)
+		Five.elo_cell(ui,row,item,remaining)
+		if remaining>=870: K.cell(ui,row,str(item["matches"]) if int(item["matches"])>=0 else "—",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if remaining>=545: Five.form(ui,row,item,remaining>=760,remaining>=660,remaining>=840)
+
+func _contact(item: Dictionary,index: int,width: float) -> void:
+	var row:=Five.table_row(list,index)
+	Five.profile(ui,row,item)
+	_contact_columns(row,item,width)
+	var controls:=row
+	if width<720:
+		controls=Five.table_row(list,index)
+		var total:=int(item["matches"])
+		if width>=440: K.cell(ui,controls,"Матчей: %d"%total if total>=0 else "Матчей: —",-1,K.DIM)
+		if width>=545: Five.form(ui,controls,item,false,true)
+	var why:=str(item["why"])
+	if not why.is_empty() or not lock_message.is_empty():
+		_state(controls,why if not why.is_empty() else "—",width)
+		return
+	var id:=str(item["id"])
+	var invite:=_action(controls,"Пригласить",_invite.bind(id,str(item["uid"])),width)
+	invite.name="AmateurInvite_"+id
+
+func _state(parent: Control,why: String,width: float) -> void:
+	var tag:=K.cell(ui,parent,why,227 if width>=720 else -1,K.DIM if why=="—" else K.GOLD,false,HORIZONTAL_ALIGNMENT_RIGHT,13)
+	tag.tooltip_text=why if why!="—" else lock_message
+
+func _action(parent: Control,title: String,cb: Callable,width: float) -> Button:
+	var spot:=D.row(parent,true,0)
+	spot.custom_minimum_size.x=227 if width>=720 else 0
+	spot.size_flags_horizontal=Control.SIZE_FILL if width>=720 else Control.SIZE_EXPAND_FILL
+	spot.alignment=BoxContainer.ALIGNMENT_END
+	var b:=K.button(ui,spot,title,cb,true)
+	b.set_meta("amateur_action",true)
+	return b
+
+func _invite(id: String,uid: String) -> void:
+	if not _mutable(): return
+	var target:=Five.contact(id,R.Rules.contact_profile(ui.career,id))
+	if not bool(target["known"]) or target["uid"]!=uid:
+		_message("Профиль изменился. Открой список заново.")
+		return
+	var result:=R.invite(ui.career,id)
+	var message:=Directory.reason(result)
+	if result=="ACCEPTED": message="Вступил в пятёрку"
+	elif result=="DECLINED": message="Отклонил приглашение. Повтор с "+Dates.date_text(int(ui.career["day"])+R.Cooldown)
+	_done(str(target["nick"])+"  ·  "+message)
+
+func _team_header(width: float) -> void:
+	if width<720: return
+	var row:=Five.table_row(list,0)
+	row.custom_minimum_size.y=24
+	K.cell(ui,row,"Команда  ·  нажми для состава",-1,K.DIM,true)
+	K.cell(ui,row,"Игроки",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	K.cell(ui,row,"Карты",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	K.cell(ui,row,"Победы",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	if width>=920: K.cell(ui,row,"Титулы",68,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	K.cell(ui,row,"Заявка",227,K.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+
+func _mix(item: Dictionary,index: int,width: float) -> void:
+	var row:=Five.table_row(list,index)
+	var key:=str(item["id"])
+	var vacancy:=int(item["count"])==4
+	var b:=K.button(ui,row,("▾   " if expanded==key else "›   ")+str(item["nick"]),_expand.bind(key))
+	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text=true
+	b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	b.tooltip_text=str(item["nick"])+" · Состав"
+	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	K.cell(ui,row,"%d / 5"%int(item["count"]),68,K.TEAL if vacancy else K.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	if width>=720:
+		for field in ["matches","wins","titles"]:
+			if field=="titles" and width<920: continue
+			K.cell(ui,row,str(item[field]),68,K.INK,false,HORIZONTAL_ALIGNMENT_RIGHT)
+	else:
+		row=Five.table_row(list,index)
+		if width>=475: K.cell(ui,row,"%d карт  ·  %d побед"%[item["matches"],item["wins"]],175,K.DIM)
+	var why:=str(item["why"])
+	if why.is_empty():
+		var apply:=_action(row,"Подать заявку",_apply.bind(key,int(item["roster_stamp"])),width)
+		apply.name="AmateurApply_"+key
+	else:
+		_state(row,"Вакансия   ·   4/5" if vacancy and not lock_message.is_empty() else why,width)
+	if key==expanded:
+		var detail:=K.block(list,K.SKY,5)
+		detail.name="AmateurExpandedRoster"
+		var squad: Dictionary=ui.career.get("living_world",{}).get("mixes",{}).get(key,{})
+		var ids: Array=squad.get("roster",[])
+		if ids.is_empty():
+			K.line(ui,detail,"Состав недоступен.",K.DIM)
+		else:
+			Five.build(ui,detail,ids,width-20,Callable(),Callable(),false,true,ids.size())
+			K.line(ui,detail,"Статистика FACEIT показана только для открытых или предоставленных профилей.",K.DIM,13,false,true)
+
+func _expand(key: String) -> void:
+	expanded="" if expanded==key else key
+	_page()
+	if not expanded.is_empty(): get_tree().process_frame.connect(_focus_team.bind(key),CONNECT_ONE_SHOT)
+
+func _focus_team(key: String) -> void:
+	if not is_inside_tree() or current!="MIX" or key!=expanded or not is_instance_valid(ui.page_scroll): return
+	var detail:=list.find_child("AmateurExpandedRoster",true,false) as Control
+	if is_instance_valid(detail) and detail.is_visible_in_tree(): ui.page_scroll.ensure_control_visible(detail)
+
+func _apply(key: String,stamp: int) -> void:
+	if not _mutable(): return
+	var squad: Dictionary=ui.career.get("living_world",{}).get("mixes",{}).get(key,{})
+	var ids: Array=squad.get("roster",[]).duplicate()
+	if hash(ids)!=stamp:
+		_message("Состав изменился. Проверь игроков и подай заявку ещё раз.")
+		refresh_visible()
+		return
+	if not members.is_empty():
+		K.confirm(ui,self,"Подать заявку?","Если команда примет тебя, твой черновой состав будет распущен.","Подать заявку",_send.bind(key,ids))
+	else: _send(key,ids)
+
+func _send(key: String,ids: Array) -> void:
+	if not _mutable(): return
+	var squad: Dictionary=ui.career.get("living_world",{}).get("mixes",{}).get(key,{})
+	if squad.is_empty() or ids!=squad.get("roster",[]):
+		_message("Состав изменился. Проверь игроков и подай заявку ещё раз.")
+		return
+	var title:=Directory.team_title(squad,key)
+	var result:=R.apply_to_mix(ui.career,key)
+	if result=="ACCEPTED":
+		_done("Ты в составе «%s»."%title,"TEAM")
+	elif result=="DECLINED":
+		_done(title+"  ·  Заявка отклонена. Повтор с "+Dates.date_text(int(ui.career["day"])+R.Cooldown))
+	else: _done(title+"  ·  "+Directory.reason(result))
+
+func _review_team(key: String) -> void:
+	# Locate the row by stable key, never by a potentially repeated team name.
+	ui.set_meta("contracts_open_mix",key)
+	ui.set_meta("amateur_view_MIX",{})
+	_choose("MIX")
+	if not expanded.is_empty(): get_tree().process_frame.connect(_focus_team.bind(key),CONNECT_ONE_SHOT)
+
+func _reply(item: Dictionary,index: int,width: float) -> void:
+	var row:=Five.table_row(list,index)
+	var day:=int(item["day"])
+	K.cell(ui,row,Dates.date_text(day) if day>0 else "—",94,K.DIM)
+	if width>=620: K.cell(ui,row,str(item["type"]),120,K.SKY,true)
+	var account: Dictionary=item.get("profile",{})
+	var target:=str(item.get("target",""))
+	if bool(account.get("known",false)): Five.profile(ui,row,account)
+	elif not target.is_empty():
+		var b:=K.button(ui,row,str(item["label"])+"   ›",_review_team.bind(target))
+		b.clip_text=true
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.tooltip_text="Открыть состав «%s»"%str(item["label"])
+	else: K.cell(ui,row,str(item["label"]),-1,K.INK,true)
+	if width<620:
+		row=Five.table_row(list,index)
+		K.cell(ui,row,str(item["type"]),107,K.SKY)
+	var status:=str(item["status"])
+	var outcome:=Directory.reason(status)
+	if outcome.is_empty(): outcome="Нет ответа в записи"
+	if bool(item["member"]): outcome+="   ·   в составе"
+	elif status=="DECLINED" and day>0 and day+R.Cooldown>int(ui.career["day"]): outcome+="   ·   повтор с "+Dates.date_text(day+R.Cooldown)
+	K.cell(ui,row,outcome,258 if width>=620 else -1,K.TEAL if status=="ACCEPTED" else K.GOLD,false,HORIZONTAL_ALIGNMENT_RIGHT)

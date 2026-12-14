@@ -19,9 +19,36 @@ static func draft(c: Dictionary) -> Dictionary:
 	if not d.get("name") is String: d["name"] = ""
 	return d
 
-static func membership_reason(c: Dictionary,id: String) -> String:
+# The index belongs to ONE synchronous list build. Clicks omit it and always
+# resolve ownership, friendship, the open slot and cooldown against the save.
+static func review(c: Dictionary, size_hint: int) -> Dictionary:
+	var s:=Data.state(c)
+	var social:=Rules.social(c)
+	var friends:={}
+	for raw in social["friends"]: friends[str(raw)]=true
+	var cup:={}
+	for team in s.get("amateur_circuit",{}).get("event",{}).get("teams",[]):
+		cup[str(team.get("key",""))]=true
+	var people:={}
+	# For a handful of contacts keep the original O(1) catalog lookup.
+	# Longer lists, successors and reordered saves share a single pass.
+	if size_hint>12 or (size_hint<0 and friends.size()>12):
+		for identity_row in c.get("faceit_players",[]):
+			var id:=str(identity_row["id"])
+			if not people.has(id): people[id]=identity_row
+	return {"social":social,"friends":friends,"cup":cup,"people":people,"draft":draft(c),
+		"elo":float(Accounts.primary(c,"elo",650)),"locked":not can_recruit(c) or active(c)}
+
+static func person(c: Dictionary,id: String,view: Dictionary) -> Dictionary:
+	var people: Dictionary=view.get("people",{})
+	if people.is_empty(): return Accounts.owner(c,id)
+	var target:=Accounts.owner_id(id)
+	if people.has(target): return people[target]
+	return c.get("npc_generations",{}).get("retired",{}).get(target,{})
+
+static func membership_reason(c: Dictionary,id: String,view: Dictionary={}) -> String:
 	if id.is_empty() or id=="you" or Accounts.owner_id(id)!=id: return "IDENTITY"
-	var p := Accounts.owner(c,id)
+	var p:=person(c,id,view)
 	if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)): return "RETIRED"
 	var life: Dictionary = p.get("career_life",{})
 	if not str(life.get("club","")).is_empty(): return "PRO CLUB"
@@ -29,14 +56,27 @@ static func membership_reason(c: Dictionary,id: String) -> String:
 	if Special.is_identity(id) or str(p.get("npc_category",""))=="ATHLETE": return "OTHER CAREER"
 	return ""
 
-static func reason(c: Dictionary,id: String) -> String:
-	var base := membership_reason(c,id)
+static func _relation(social: Dictionary,id: String,preview: bool) -> Dictionary:
+	if not preview: return Dialogue.bond(social,id)
+	var stored: Dictionary=social["bonds"].get(id,{})
+	if stored.has("trust") and stored.has("tension"): return stored
+	# Reuse Dialogue's defaults without creating relationships from a UI read.
+	var local:={"bonds":{}}
+	local["bonds"][id]=stored.duplicate()
+	return Dialogue.bond(local,id)
+
+static func reason(c: Dictionary,id: String,view: Dictionary={}) -> String:
+	var base := membership_reason(c,id,view)
 	if not base.is_empty(): return base
-	var social := Rules.social(c)
-	if not id in social["friends"] or Rules.is_blocked(c,id) or id in social["muted"]: return "CONTACT"
+	var social: Dictionary=Rules.social(c) if view.is_empty() else view["social"]
+	var friend: bool=id in social["friends"] if view.is_empty() else view["friends"].has(id)
+	if not friend: return "CONTACT"
+	if Rules._blocked(social,id): return "CONTACT" if view.is_empty() else "BLOCKED"
+	if id in social["muted"]: return "CONTACT" if view.is_empty() else "MUTED"
 	if Moderation.banned(c,id): return "SUSPENDED"
-	var b := Dialogue.bond(social,id)
-	if int(b["trust"])<35 or int(b["tension"])>=55: return "RELATIONSHIP"
+	var b:=_relation(social,id,not view.is_empty())
+	if int(b["tension"])>=55: return "RELATIONSHIP" if view.is_empty() else "TENSION"
+	if int(b["trust"])<35: return "RELATIONSHIP" if view.is_empty() else "TRUST"
 	return ""
 
 static func active(c: Dictionary) -> bool:
@@ -46,9 +86,16 @@ static func active(c: Dictionary) -> bool:
 static func members(c: Dictionary) -> Array:
 	return Data.state(c)["amateur"]["roster"] if active(c) else draft(c)["members"]
 
+static func recruitment_lock(c: Dictionary) -> String:
+	var s:=Data.state(c)
+	if not s["contract"].is_empty(): return "CONTRACT"
+	if not s["trial"].is_empty(): return "TRIAL"
+	if Format.human_index(s.get("amateur_circuit",{}).get("event",{}))>=0: return "CUP LOCK"
+	if int(Accounts.primary(c,"matches",0))<10: return "MATCHES"
+	return ""
+
 static func can_recruit(c: Dictionary) -> bool:
-	var s := Data.state(c)
-	return s["contract"].is_empty() and s["trial"].is_empty() and Format.human_index(s.get("amateur_circuit",{}).get("event",{}))<0 and int(Accounts.primary(c,"matches",0))>=10
+	return recruitment_lock(c).is_empty()
 
 static func invite(c: Dictionary,id: String) -> String:
 	if not can_recruit(c): return "LOCKED"
@@ -132,25 +179,32 @@ static func match_reason(c: Dictionary) -> String:
 	return ""
 
 # Existing NPC squads keep their identity and results when one member leaves.
-static func join_reason(c: Dictionary,key: String) -> String:
-	if not can_recruit(c) or active(c): return "LOCKED"
+static func join_reason(c: Dictionary,key: String,view: Dictionary={}) -> String:
+	var locked: bool=(not can_recruit(c) or active(c)) if view.is_empty() else bool(view["locked"])
+	if locked: return "LOCKED"
 	var mix: Dictionary=c.get("living_world",{}).get("mixes",{}).get(key,{})
 	if mix.is_empty() or mix.get("roster",[]).size()!=4: return "NO VACANCY"
-	for entry in Data.state(c).get("amateur_circuit",{}).get("event",{}).get("teams",[]):
-		if str(entry.get("key",""))==key: return "CUP LOCK"
+	if not view.is_empty():
+		if view["cup"].has(key): return "CUP LOCK"
+	else:
+		for entry in Data.state(c).get("amateur_circuit",{}).get("event",{}).get("teams",[]):
+			if str(entry.get("key",""))==key: return "CUP LOCK"
 	var total:=0.0
 	var known:=false
-	var social:=Rules.social(c)
+	var social: Dictionary=Rules.social(c) if view.is_empty() else view["social"]
 	for raw in mix["roster"]:
 		var id:=str(raw)
-		var p:=Accounts.owner(c,id)
-		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Moderation.banned(c,id) or Rules.is_blocked(c,id): return "ROSTER CHANGED"
+		var p:=person(c,id,view)
+		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Moderation.banned(c,id) or Rules._blocked(social,id): return "ROSTER CHANGED"
 		var life: Dictionary=p.get("career_life",{})
 		if not str(life.get("club","")).is_empty() or str(life.get("mix",""))!=key: return "ROSTER CHANGED"
 		total+=float(p.get("elo",650))
-		if id in social["friends"] and int(Dialogue.bond(social,id)["trust"])>=35: known=true
-	if absf(float(Accounts.primary(c,"elo",650))-total/4.0)> (450.0 if known else 250.0): return "RATING GAP"
-	var last: Dictionary=draft(c).get("applications",{}).get(key,{})
+		var friend: bool=id in social["friends"] if view.is_empty() else view["friends"].has(id)
+		if friend and int(_relation(social,id,not view.is_empty())["trust"])>=35: known=true
+	var elo:=float(Accounts.primary(c,"elo",650)) if view.is_empty() else float(view["elo"])
+	if absf(elo-total/4.0)> (450.0 if known else 250.0): return "RATING GAP"
+	var d: Dictionary=draft(c) if view.is_empty() else view["draft"]
+	var last: Dictionary=d.get("applications",{}).get(key,{})
 	if int(c["day"])<int(last.get("day",-Cooldown))+Cooldown: return "COOLDOWN"
 	return ""
 

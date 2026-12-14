@@ -10,9 +10,6 @@ const TeamLife = preload("res://scripts/team_life.gd")
 const Promotion = preload("res://scripts/team_promotion.gd")
 const R = preload("res://scripts/amateur_roster.gd")
 const P = preload("res://scripts/pro_career.gd")
-const A = preload("res://scripts/faceit_accounts.gd")
-const Rules = preload("res://scripts/faceit_rules.gd")
-const Dialogue = preload("res://scripts/social_dialogue.gd")
 const D = preload("res://scripts/cyber_design.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -20,7 +17,9 @@ const INK := Color("#dbe8f5")
 const LIME := Color("#b1e675")
 const AMBER := Color("#e9b86c")
 const SURFACE := Color("#152331")
-const TEAM_HISTORY_PAGE_SIZE := 20
+const K=preload("res://scripts/contracts_kit.gd")
+const Five=preload("res://scripts/contracts_lineup.gd")
+const Names=preload("res://scripts/game_data.gd")
 
 static func loc(_ui,_en: String,ru: String) -> String:
 	return ru
@@ -47,38 +46,15 @@ static func surface(ui,parent: Control,strong: bool=false) -> VBoxContainer:
 	pad.add_child(col)
 	return col
 
-static func button(ui,parent: Control,title: String,callback: Callable,disabled: bool=false,primary: bool=false) -> Button:
-	var b: Button = ui._button(title,callback,primary)
-	D.action(b,primary,LIME)
-	b.disabled = disabled
-	parent.add_child(b)
-	return b
-
-static func text_reason(ui,key: String) -> String:
-	var ru := {"ACCEPTED":"Согласен","DECLINED":"Пока отказался","COOLDOWN":"Недавно приглашён","PRO CLUB":"Профессиональный контракт","OTHER TEAM":"Уже в другой команде","OTHER CAREER":"Другая карьера","CONTACT":"Нужен контакт","RELATIONSHIP":"Недостаточно доверия","SUSPENDED":"Дисквалифицирован","RETIRED":"Завершил карьеру","IDENTITY":"Основной профиль","FULL":"Состав заполнен","LOCKED":"Недоступно","INCOMPLETE":"Нужна полная пятёрка","ROSTER CHANGED":"Состав изменился","NO VACANCY":"Нет свободного места","CUP LOCK":"Состав участвует в кубке","RATING GAP":"Слишком большая разница ELO"}
-	return str(ru.get(key,key)) if ui.ui_language=="ru" else key.capitalize()
-
 static func refresh(ui,message: String="") -> void:
 	ui.set_meta("amateur_notice",message)
-	var saves: Node = ui.get_tree().root.get_node_or_null("SaveManager")
-	if saves!=null and not bool(saves.stage_career(ui.career)): ui.set_meta("amateur_notice","Не удалось сохранить")
-	ui._show_page("CAREER")
-
-static func player(ui,parent: Control,id: String,allow_remove: bool,busy: bool) -> void:
-	var p: Dictionary = ui.career if id=="you" else A.owner(ui.career,id)
-	var row := surface(ui,parent,id=="you")
-	var head := HBoxContainer.new()
-	row.add_child(head)
-	var name := str(p.get("player_name",p.get("faceit_name",p.get("name",id)))) if id=="you" else str(p.get("faceit_name",p.get("name",id)))
-	var profile: Button = ui._profile_button(id,name,38,100)
-	profile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(profile)
-	label(ui,head,str(p.get("preferred_role","—")),12,LIME,true)
-	label(ui,row,"%d ELO   ·   OVR %.0f" % [int(A.primary(ui.career,"elo",650)) if id=="you" else int(p.get("elo",0)),float(p.get("skill",0))],12,D.MUTED)
-	if id=="you": label(ui,row,"Игрок состава" if not str(P.state(ui.career)["amateur"].get("origin_mix","")).is_empty() else "Основатель / игрок",11,LIME)
-	elif allow_remove: button(ui,row,"Освободить слот",func():
-		R.remove(ui.career,id)
-		refresh(ui),busy)
+	var saves: Node=ui.get_tree().root.get_node_or_null("SaveManager")
+	if saves!=null and not bool(saves.stage_career(ui.career)):
+		ui.set_meta("amateur_notice","Ошибка сохранения. Изменения пока только в памяти.")
+	var desk: Node=ui.page_container.get_node_or_null("CareerContractsDesk")
+	if is_instance_valid(desk) and desk.has_method("refresh_amateur"):
+		desk.call("refresh_amateur")
+	else: ui._show_page("CAREER")
 
 static func crest(title: String) -> TextureRect:
 	# Original vector crest, deterministic for each team name; no external art.
@@ -94,108 +70,9 @@ static func crest(title: String) -> TextureRect:
 	return view
 
 static func build(ui,parent: Control) -> void:
-	var c: Dictionary = ui.career
-	var s := P.state(c)
-	var d := R.draft(c)
-	var a: Dictionary = s["amateur"]
-	var active := R.active(c)
-	var roster := R.members(c)
-	var busy: bool = ui.match_busy or ui.activity_busy or ui.room_open or ui.clock_running or not R.can_recruit(c)
-	var hero := surface(ui,parent,true)
-	var headline:=D.row(hero,true,14)
-	headline.add_child(crest(str(a["name"]) if active else "NEXT ROUND"))
-	var identity:=D.column(headline)
-	label(ui,identity,"NEXT ROUND   /   ЛЮБИТЕЛЬСКАЯ ЛИГА",11,LIME,true)
-	label(ui,identity,str(a["name"]) if active else "Собери свою пятёрку",26,INK,true)
-	label(ui,identity,"Любительский состав · тренируйтесь вместе, выступайте в кубках и заслужите профессиональный контракт." if active else "Собери свою пятёрку или подай заявку в существующий состав.",13,D.MUTED)
-	var metrics := GridContainer.new()
-	metrics.columns = 2 if D.width(ui)<900 else 4
-	hero.add_child(metrics)
-	D.metric(ui,metrics,"Состав","%d / 5" % (1+roster.size()),LIME)
-	D.metric(ui,metrics,"Карты",str(a.get("matches",0)) if active else "0")
-	D.metric(ui,metrics,"Победы",str(a.get("wins",0)) if active else "0")
-	D.metric(ui,metrics,"Трофеи",str(a.get("titles",0)) if active else "0",AMBER)
-	if active and not str(a.get("origin_mix","" )).is_empty():
-		label(ui,hero,"Существующий состав · до вступления: %d карт / %d побед / %d трофеев"%[int(a.get("prior_maps",0)),int(a.get("prior_wins",0)),int(a.get("prior_titles",0))],12,D.MUTED)
-	var notice := str(ui.get_meta("amateur_notice",""))
-	if not notice.is_empty(): label(ui,hero,notice,13,AMBER,true)
-	if active:
-		var dashboard:=D.row(parent,D.width(ui)>=1100,10)
-		var schedule_col:=D.column(dashboard,1.3)
-		var promotion_col:=D.column(dashboard,1.0)
-		build_team_life(ui,schedule_col,TeamLife.own_key(c),true)
-		build_promotion(ui,promotion_col,busy)
-	build_circuit(ui,parent,busy)
-	var columns := D.row(parent,D.width(ui)>=850,12)
-	var left := D.column(columns,1.0)
-	var right := D.column(columns,1.2)
-	label(ui,left,"01  /  ОСНОВНАЯ ПЯТЁРКА",14,LIME,true)
-	player(ui,left,"you",false,busy)
-	for raw in roster: player(ui,left,str(raw),not active or str(a.get("origin_mix","")).is_empty(),busy)
-	for i in range(4-roster.size()):
-		var empty := surface(ui,left)
-		label(ui,empty,"СВОБОДНЫЙ СЛОТ %02d" % (roster.size()+i+2),13,D.MUTED,true)
-	if not active:
-		var title := LineEdit.new()
-		title.name = "AmateurTeamName"
-		title.placeholder_text = "Название команды"
-		title.max_length = 24
-		title.text = str(d["name"])
-		left.add_child(title)
-		var create := button(ui,left,"СОЗДАТЬ КОМАНДУ",func():
-			if P.create_amateur(c,title.text): refresh(ui,"Команда создана")
-			else: refresh(ui,"Проверь четырёх согласившихся игроков и название"),busy or roster.size()!=4 or title.text.strip_edges().length()<2,true)
-		create.name = "CareerCreateAmateur"
-		title.text_changed.connect(func(value: String):
-			d["name"] = value
-			create.disabled = busy or roster.size()!=4 or value.strip_edges().length()<2)
-	else:
-		var why := R.match_reason(c)
-		if not why.is_empty(): label(ui,left,text_reason(ui,why),12,AMBER)
-		button(ui,left,"Покинуть состав",func(): refresh(ui,"Команда покинута" if R.leave(c) else "Сейчас выйти нельзя"),busy)
-	label(ui,right,"02  /  ЦЕНТР НАБОРА",14,LIME,true)
-	if not R.can_recruit(c):
-		label(ui,right,"Состав зафиксирован до завершения кубка." if Circuit.Format.human_index(Circuit.current(c))>=0 else "Нужно 10 матчей на основном аккаунте. Нельзя участвовать во время просмотра в клубе или при действующем контракте.",13,AMBER)
-	var social := Rules.social(c)
-	var day := int(c["day"])
-	var shown := 0
-	for raw in social["friends"]:
-		var id := str(raw)
-		if id in roster: continue
-		var p := A.owner(c,id)
-		if p.is_empty(): continue
-		shown += 1
-		var item := surface(ui,right)
-		var row := HBoxContainer.new()
-		item.add_child(row)
-		var profile: Button = ui._profile_button(id,str(p.get("faceit_name",p.get("name",id))),34,100)
-		profile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(profile)
-		label(ui,row,str(p.get("preferred_role","—")),12,LIME,true)
-		var bond := Dialogue.bond(social,id)
-		label(ui,item,"%d ELO  ·  OVR %.0f  ·  %s %d" % [int(p.get("elo",0)),float(p.get("skill",0)),"Доверие",int(bond["trust"])],12,D.MUTED)
-		var reason := R.reason(c,id)
-		var request: Dictionary = d["requests"].get(id,{})
-		var until := int(request.get("day",-7))+R.Cooldown
-		if reason.is_empty() and day<until: reason = "COOLDOWN"
-		if not reason.is_empty(): label(ui,item,text_reason(ui,reason)+(" · %d %s" % [until-day,"дн."] if reason=="COOLDOWN" else ""),12,AMBER)
-		var invite := button(ui,item,"Пригласить в состав",func(): refresh(ui,text_reason(ui,R.invite(c,id))),busy or roster.size()>=4 or not reason.is_empty())
-		invite.name = "AmateurInvite_"+id
-	if shown==0: label(ui,right,"Знакомься с игроками на FACEIT, чтобы расширить выбор.",13,D.MUTED)
-	label(ui,parent,"03  /  ЖИВАЯ ЛЮБИТЕЛЬСКАЯ СЦЕНА",14,LIME,true)
-	var mixes: Dictionary = c.get("living_world",{}).get("mixes",{})
-	if mixes.is_empty(): label(ui,parent,"Команды NPC формируются во время еженедельной симуляции карьеры.",13,D.MUTED)
-	for key in mixes:
-		var mix: Dictionary=mixes[key]
-		var card := surface(ui,parent)
-		label(ui,card,str(mix.get("name","—")),15,INK,true)
-		label(ui,card,"%d игроков   /   %d карт   /   %d побед" % [mix.get("roster",[]).size(),int(mix.get("maps",0)),int(mix.get("wins",0))],12,D.MUTED)
-		if mix.get("roster",[]).size()==4 and not active:
-			var why:=R.join_reason(c,str(key))
-			label(ui,card,"ОТКРЫТА ВАКАНСИЯ / ЗАЯВКА",12,LIME,true)
-			if not why.is_empty(): label(ui,card,text_reason(ui,why),12,AMBER)
-			var apply:=button(ui,card,"Подать заявку",func(): refresh(ui,text_reason(ui,R.apply_to_mix(c,str(key)))),busy or not why.is_empty(),true)
-			apply.name="AmateurApply_"+str(key)
+	var desk: VBoxContainer=load("res://scripts/amateur_workspace.gd").new()
+	parent.add_child(desk)
+	desk.call("setup",ui)
 
 static func team_name(e: Dictionary,i: int) -> String:
 	return OpenStats.team_name(e,i)
@@ -205,11 +82,11 @@ static func fixture(ui,parent: Control,e: Dictionary,stage: int,a: int,b: int) -
 	for row in e["results"]:
 		if int(row["round"])==stage and int(row["a"])==a and int(row["b"])==b: played=row
 	var human:=Circuit.Format.human_index(e)
-	var card:=surface(ui,parent,human>=0 and human in [a,b])
+	var card:=K.block(parent,K.TEAL if human>=0 and human in [a,b] else K.EDGE,6,K.DEEP)
 	label(ui,card,"ПОЛУФИНАЛ  /  BO1" if stage==0 else "ФИНАЛ  /  BO%d"%int(e.get("final_bo",1)),11,LIME,true)
 	for index in [a,b]:
 		var won: bool=not played.is_empty() and int(played["winner"])==index and index>=0
-		label(ui,card,("✓  " if won else "    ")+team_name(e,index),14,LIME if won else INK,won)
+		K.line(ui,card,("✓  " if won else "    ")+team_name(e,index),LIME if won else INK,14,won,true)
 	if not played.is_empty():
 		if played["kind"]=="PLAYED":
 			label(ui,card,"Итог"+"  ·  "+str(played["score"]),16,LIME,true)
@@ -221,36 +98,53 @@ static func fixture(ui,parent: Control,e: Dictionary,stage: int,a: int,b: int) -
 		else: label(ui,card,"Технический результат",12,AMBER,true)
 	else: label(ui,card,Calendar.date_text(int(e["start"])+7*stage)+"  ·  18:00",12,D.MUTED)
 
-static func build_circuit(ui,parent: Control,busy: bool) -> void:
+static func _register(ui) -> void:
+	if K.busy(ui) or not R.can_recruit(ui.career): return
+	if Circuit.register(ui.career): refresh(ui,"Регистрация подтверждена.")
+	else: refresh(ui,"Условия изменились. Проверь состав и наличие соперников.")
+
+static func build_circuit(ui,parent: Control,locked: bool) -> void:
 	var c: Dictionary=ui.career
-	var panel:=surface(ui,parent,true)
-	label(ui,panel,"ОТКРЫТЫЙ КУБОК ЛИГИ",19,INK,true)
-	label(ui,panel,"4 команды  /  полуфиналы BO1  /  финал BO3  /  $150 каждому победителю",12,D.MUTED)
+	var panel:=K.block(parent,K.SKY)
+	var head:=D.row(panel,D.width(ui)>=710,6)
+	K.line(ui,head,"Open Circuit Cup",K.INK,17,true,true)
 	var s:=Circuit.state(c)
 	var e:=Circuit.current(c)
+	var final_bo:=3 if e.is_empty() else int(e.get("final_bo",1))
+	K.line(ui,head,"4 команды   ·   полуфиналы BO1   ·   финал BO%d   ·   $%d каждому победителю"%[final_bo,Circuit.PRIZE],K.DIM,14,false,true)
 	if e.is_empty():
-		var opponents:=Circuit.candidates(c)
-		label(ui,panel,"Регистрация до пятницы. Если не вступишь, кубок разыграют другие команды.",12,D.MUTED)
-		if s["archive"].is_empty():
-			label(ui,panel,"ПЕРВЫЙ КУБОК: только ROOKIE · каждый игрок ниже 1000 ELO. Полупрофессиональный уровень и выше допускается со второго выпуска.",12,AMBER,true)
-		else:
-			label(ui,panel,"Со второго выпуска снимается ограничение ROOKIE по ELO. Действующие клубные контракты по-прежнему исключают игрока из любительской сетки.",12,D.MUTED)
-		label(ui,panel,"Подходящие соперники: %d / 3"%opponents.size(),13,LIME,true)
-		label(ui,panel,"Матчи проходят в 18:00 по расписанию. Оставь время и энергию на игру.",12,D.MUTED)
-		var b:=button(ui,panel,"ЗАРЕГИСТРИРОВАТЬСЯ",func(): refresh(ui,"Регистрация подтверждена" if Circuit.register(c) else "Регистрация недоступна"),busy or opponents.size()!=3 or int(c["day"])<int(s["next_registration"]),true)
-		b.name="AmateurRegisterCup"
-		if not s["archive"].is_empty():
-			var last: Dictionary=s["archive"][0]
-			label(ui,panel,"Последний чемпион: "+team_name(last,int(last["champion"])),13,AMBER,true)
-			e=last
-	if e.is_empty(): return
-	if not Circuit.current(c).is_empty():
-		label(ui,panel,"Следующий раунд: "+Calendar.date_text(int(e["day"]))+" 18:00",14,LIME,true)
-		var maps:=Circuit.player_reserve(c,int(e["day"]))
-		if maps>0: label(ui,panel,"Резерв: %d карт / %d энергии"%[maps,maps*Calendar.MATCH_ENERGY],12,AMBER,true)
-		elif Circuit.Format.human_index(e)<0: label(ui,panel,"Кубок NPC — результаты появятся здесь.",12,D.MUTED)
-		button(ui,panel,"ОТКРЫТЬ КАЛЕНДАРЬ",ui._open_career_page.bind("CALENDAR"),ui.activity_busy or ui.match_busy)
-	var bracket:=D.row(panel,D.width(ui)>=850,8)
+		var own_team:=R.active(c)
+		var reason:=""
+		var day:=int(c["day"])
+		if not own_team: reason="Для регистрации нужна своя команда или место в готовом миксе."
+		elif not R.match_reason(c).is_empty(): reason="Нужна полная пятёрка с действующим составом."
+		elif day<int(s["next_registration"]): reason="Регистрация с "+Calendar.date_text(int(s["next_registration"]))
+		elif not locked:
+			var own:={"key":"player","roster":["you"]+R.members(c)}
+			var lineup:=Circuit.lineup(c,own,day,false)
+			if lineup.size()!=5: reason="Не все участники доступны. Проверь состав, травмы и дисквалификации."
+			elif s["archive"].is_empty() and not Circuit.rookie_lineup(lineup): reason="Не все участники относятся к ROOKIE."
+			else:
+				var opponents:=Circuit.candidates(c)
+				if opponents.size()!=3: reason="Соперников: %d / 3. Ждём ещё команды."%opponents.size()
+		K.line(ui,panel,"Регистрация до формирования пар в пятницу. Матчи по субботам в 18:00. "+("Первый розыгрыш: только ROOKIE, каждый ниже 1000 ELO." if s["archive"].is_empty() else "Ограничения ROOKIE нет."),K.DIM,14,false,true)
+		if not reason.is_empty(): K.line(ui,panel,reason,K.GOLD,14,true,true)
+		if not locked and reason.is_empty():
+			var register:=K.button(ui,panel,"Зарегистрироваться",_register.bind(ui),true)
+			register.name="AmateurRegisterCup"
+			register.set_meta("amateur_action",true)
+		if s["archive"].is_empty(): return
+		e=s["archive"][0]
+		K.line(ui,panel,"Прошлый розыгрыш   ·   чемпион: "+team_name(e,int(e.get("champion",-1))),K.GOLD,15,true,true)
+	else:
+		var next:=D.row(panel,D.width(ui)>=640,6)
+		var reserve:=Circuit.player_reserve(c,int(e["day"]))
+		var subtitle:=Five.fixtures(c)
+		if reserve>0: subtitle+="   ·   резерв %d карт / %d энергии"%[reserve,reserve*Calendar.MATCH_ENERGY]
+		K.line(ui,next,subtitle,K.SKY,14,true,true)
+		K.button(ui,next,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
+	if e.get("teams",[]).size()<4: return
+	var bracket:=D.row(panel,D.width(ui)>=810,6)
 	fixture(ui,bracket,e,0,0,1)
 	fixture(ui,bracket,e,0,2,3)
 	var finalists: Array=e.get("finalists",[])
@@ -270,8 +164,7 @@ static func _team_title(c: Dictionary,key: String,snapshot: Dictionary={}) -> St
 	var amateur: Dictionary=c.get("pro_career",{}).get("amateur",{})
 	if key==TeamLife.own_key(c) and not amateur.is_empty():
 		return str(amateur.get("name","Твоя команда"))
-	var club: Dictionary=P.team(key,c)
-	return str(club.get("name",key))
+	return Names.club_display_name(key) if not key.begins_with("mix_") else "Команда из архива"
 
 static func _hide_detail(detail: VBoxContainer) -> void:
 	detail.visible=false
@@ -522,185 +415,129 @@ static func _show_session_detail(ui,detail: VBoxContainer,c: Dictionary,session:
 static func _history_button(ui,parent: Control,event: Dictionary,index: int,c: Dictionary,key: String,detail: VBoxContainer) -> void:
 	var kind:=str(event.get("kind",""))
 	var report: Dictionary=event.get("report",{})
-	var tint:=D.CYAN if kind=="SCRIM" else (AMBER if kind=="MISSED" else LIME)
-	var title: String="Прак" if kind=="SCRIM" else ("Отмена" if kind=="MISSED" else "Тренировка")
+	var title:="Прак" if kind=="SCRIM" else ("Пропуск" if kind=="MISSED" else "Тренировка")
 	var subtitle:=str(event.get("detail",""))
 	if not report.is_empty():
 		var opponent:=_team_title(c,str(report.get("opponent_key",report.get("opponent",""))),report.get("opponent_team",{}))
-		subtitle+="  ·  "+opponent+"  ·  "+str(report.get("own",0))+":"+str(report.get("enemy",0))
-	var b:=Button.new()
+		subtitle=opponent+"   ·   "+str(report.get("own",0))+":"+str(report.get("enemy",0))+"   ·   "+subtitle
+	var row:=Five.table_row(parent,index)
+	K.cell(ui,row,Calendar.date_text(int(event.get("day",0))),94,K.DIM)
+	K.cell(ui,row,title,108,K.SKY if kind=="SCRIM" else (K.GOLD if kind=="MISSED" else K.TEAL),true)
+	var b:=K.button(ui,row,(subtitle if not subtitle.is_empty() else "Подробности")+"   ›",_open_history.bind(ui,detail,c,key,event))
 	b.name="TeamLifeHistoryEvent_%d_%d"%[int(event.get("day",0)),index]
-	b.text=""
-	b.custom_minimum_size=Vector2(0,62)
+	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	b.clip_text=true
+	b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	b.focus_mode=Control.FOCUS_ALL
-	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.tooltip_text="Открыть подробности события"
-	b.add_theme_stylebox_override("normal",ui._make_style(Color("#172737"),Color("#34495a"),6))
-	b.add_theme_stylebox_override("hover",ui._make_style(Color("#22394b"),tint,6))
-	b.add_theme_stylebox_override("pressed",ui._make_style(Color("#1b3040"),tint,6))
-	b.pressed.connect(_show_history_detail.bind(ui,detail,c,key,event.duplicate(true)))
-	parent.add_child(b)
-	var margin:=MarginContainer.new()
-	margin.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	for edge in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+edge,7)
-	b.add_child(margin)
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var content:=VBoxContainer.new()
-	content.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override("separation",2)
-	margin.add_child(content)
-	var heading:=D.row(content,true,6)
-	var caption:=label(ui,heading,title,13,tint,true)
-	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	label(ui,heading,Calendar.date_text(int(event.get("day",0))),11,D.MUTED)
-	var desc:=label(ui,content,subtitle,12,INK)
-	desc.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	desc.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 
-static func _change_team_history_page(ui,parent: Control,key: String,own: bool,page: int) -> void:
+static func _open_history(ui,detail: VBoxContainer,c: Dictionary,key: String,event: Dictionary) -> void:
+	_show_history_detail(ui,detail,c,key,event)
+	K.top(ui)
+
+static func _open_session(ui,detail: VBoxContainer,c: Dictionary,key: String,slot: Dictionary) -> void:
+	_show_session_detail(ui,detail,c,slot,key)
+	K.top(ui)
+
+static func _change_team_history_page(page: int,ui,parent: Control,key: String,own: bool) -> void:
 	var pages: Dictionary=ui.get_meta("TeamLifeHistoryPages",{})
 	pages[key]=maxi(0,page)
 	ui.set_meta("TeamLifeHistoryPages",pages)
-	for child in parent.get_children():
-		parent.remove_child(child)
-		child.queue_free()
+	K.clear(parent)
 	build_team_life(ui,parent,key,own)
-	if is_instance_valid(ui.page_scroll): ui.page_scroll.set_deferred("scroll_vertical",0)
+	K.top(ui)
 
 static func build_team_life(ui,parent: Control,key: String,own: bool) -> void:
 	var c: Dictionary=ui.career
-	var panel:=surface(ui,parent,true)
-	panel.name="TeamLifePanel"
-	label(ui,panel,"ЖИЗНЬ КОМАНДЫ  /  РАСПИСАНИЕ",19,INK,true)
 	var detail:=surface(ui,parent,true)
 	detail.name="TeamLifeEventDetail"
-	detail.visible=false
-	if detail.get_parent() is Control and detail.get_parent().get_parent() is Control: (detail.get_parent().get_parent() as Control).visible=false
-	var week:=D.row(panel,false,6)
-	var appointments:=TeamLife.day_sessions(c,key,int(c["day"]))
-	if appointments.is_empty(): label(ui,week,"Сегодня нет командных занятий",12,D.MUTED)
-	for slot in appointments:
-		var kind:=str(slot.get("kind","TRAIN"))
-		var at:=int(slot.get("start",TeamLife.TIME))
-		var duration:=int(slot.get("duration",100 if kind=="SCRIM" else 90))
-		var heading:=TeamLife.focus_label(slot,ui.ui_language=="ru")
-		var timing:=Calendar.clock_text(at)+" — "+Calendar.clock_text(at+duration)
-		var tile:=Button.new()
-		tile.name="TeamLifeSession_%d"%at
-		tile.text=""
-		tile.custom_minimum_size=Vector2(0,54)
-		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		tile.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		tile.tooltip_text="Открыть составы и детали занятия"
-		tile.add_theme_stylebox_override("normal",ui._make_style(Color("#142635"),Color("#3a6573"),6))
-		tile.add_theme_stylebox_override("hover",ui._make_style(Color("#203b4a"),D.CYAN,6))
-		tile.pressed.connect(_show_session_detail.bind(ui,detail,c,slot.duplicate(true),key))
-		week.add_child(tile)
-		var inset:=MarginContainer.new()
-		inset.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		for edge in ["left","right","top","bottom"]: inset.add_theme_constant_override("margin_"+edge,6)
-		tile.add_child(inset)
-		inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var tile_body:=VBoxContainer.new()
-		tile_body.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		tile_body.add_theme_constant_override("separation",2)
-		inset.add_child(tile_body)
-		label(ui,tile_body,heading,12,D.CYAN if kind=="SCRIM" else LIME,true)
-		label(ui,tile_body,timing+"  ·  ПОДРОБНОСТИ ↗",11,INK)
-	label(ui,panel,"Нужна свободная пятёрка; официальные матчи важнее.",12,D.MUTED)
+	_hide_detail(detail)
+	var panel:=K.block(parent,K.SKY,6)
+	panel.name="TeamLifePanel"
 	var stats:=TeamLife.summary(c,key)
-	var tiles:=GridContainer.new()
-	tiles.columns=3 if D.width(ui)>=700 else 2
-	panel.add_child(tiles)
-	D.metric(ui,tiles,"Тренировки",str(stats.get("training",0)),LIME)
-	D.metric(ui,tiles,"Пракки",str(stats.get("scrims",0)),D.CYAN)
-	D.metric(ui,tiles,"Пропуски",str(stats.get("missed",0)),AMBER)
-	var session:=TeamLife.appointment(c,key,int(c["day"]))
-	if not session.is_empty():
-		var scheduled:=str(session["kind"])
-		var appointment:=surface(ui,panel,true)
-		label(ui,appointment,"СЕГОДНЯ "+Calendar.clock_text(int(session.get("start",TeamLife.TIME)))+" · ЗАПЛАНИРОВАНО",11,LIME,true)
-		label(ui,appointment,TeamLife.focus_label(session,ui.ui_language=="ru"),16,INK,true)
-		if own: label(ui,appointment,"Оставь %d энергии"%(Calendar.TRAIN_ENERGY if scheduled=="TRAIN" else Calendar.MATCH_ENERGY),12,AMBER)
-		for t in session["teams"]:
-			if t["key"]==key: continue
-			var rival: Dictionary=c.get("living_world",{}).get("mixes",{}).get(str(t["key"]),{})
-			label(ui,appointment,"Соперник: "+str(rival.get("name",_team_title(c,str(t["key"])))),13,D.CYAN,true)
-		button(ui,appointment,"Открыть составы и подробности ↗",_show_session_detail.bind(ui,detail,c,session.duplicate(true),key),false)
+	var summary:="Тренировки: %d   ·   Праки: %d   ·   Пропуски: %d"%[int(stats.get("training",0)),int(stats.get("scrims",0)),int(stats.get("missed",0))]
+	var head:=D.row(panel,D.width(ui)>=610)
+	K.line(ui,head,"Сегодня",K.INK,16,true)
+	K.line(ui,head,summary,K.DIM,14,false,true)
+	K.button(ui,head,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
+	var appointments:=TeamLife.day_sessions(c,key,int(c["day"]))
+	if appointments.is_empty(): K.line(ui,panel,"На сегодня нет командных занятий.",K.DIM,14,false,true)
+	for slot in appointments:
+		var at:=int(slot.get("start",TeamLife.TIME))
+		var scrim:=str(slot.get("kind","TRAIN"))=="SCRIM"
+		var duration:=int(slot.get("duration",100 if scrim else 90))
+		var row:=D.row(panel,D.width(ui)>=610,6)
+		K.line(ui,row,Calendar.clock_text(at)+" – "+Calendar.clock_text(at+duration),K.SKY,14,true)
+		var heading:=TeamLife.focus_label(slot,true)
+		for other in slot.get("teams",[]):
+			if str(other["key"])!=key: heading+="   ·   "+_team_title(c,str(other["key"]))
+		K.line(ui,row,heading,K.INK,14,false,true)
+		if bool(slot.get("done",false)): K.line(ui,row,"Старт обработан",K.DIM)
+		elif own: K.line(ui,row,"%d энергии"%(Calendar.MATCH_ENERGY if scrim else Calendar.TRAIN_ENERGY),K.GOLD)
+		var tile:=K.button(ui,row,"Составы   ›",_open_session.bind(ui,detail,c,key,slot))
+		tile.name="TeamLifeSession_%d"%at
 	var history: Array=stats.get("history",[])
-	label(ui,panel,"ИСТОРИЯ КОМАНДЫ · %d"%history.size(),14,INK,true)
+	var pages: Dictionary=ui.get_meta("TeamLifeHistoryPages",{})
+	var chunk:=K.page_size(ui)
+	var count:=maxi(1,ceili(float(history.size())/chunk))
+	var page:=clampi(int(pages.get(key,0)),0,count-1)
+	var bar:=D.row(parent,true)
+	K.line(ui,bar,"История команды   ·   %d"%history.size(),K.INK,15,true,true)
+	if count>1: K.pager(ui,bar,page,count,_change_team_history_page.bind(ui,parent,key,own))
 	if stats.has("history_full_since"):
-		label(ui,panel,"Полная история сохраняется с игрового дня %d."%int(stats["history_full_since"]),11,D.MUTED)
+		K.line(ui,parent,"Полная история с игрового дня %d."%int(stats["history_full_since"]),K.DIM,13,false,true)
 	if stats.has("history_may_be_truncated_before"):
-		label(ui,panel,"Записи до игрового дня %d могли быть ограничены старой версией."%int(stats["history_may_be_truncated_before"]),11,AMBER)
-	if history.is_empty():
-		label(ui,panel,"Пока нет завершённых занятий и матчей.",12,D.MUTED)
-	else:
-		var history_pages: Dictionary=ui.get_meta("TeamLifeHistoryPages",{})
-		var page_count:=maxi(1,ceili(float(history.size())/float(TEAM_HISTORY_PAGE_SIZE)))
-		var history_page:=clampi(int(history_pages.get(key,0)),0,page_count-1)
-		var history_start:=history_page*TEAM_HISTORY_PAGE_SIZE
-		var history_end:=mini(history.size(),history_start+TEAM_HISTORY_PAGE_SIZE)
-		for i in range(history_start,history_end):
-			var event: Dictionary=history[i]
-			_history_button(ui,panel,event,i,c,key,detail)
-		if page_count>1:
-			var pager:=D.row(panel,true,6)
-			var previous: Button=ui._button("‹",_change_team_history_page.bind(ui,parent,key,own,history_page-1),false)
-			previous.name="TeamLifeHistoryPrevious"
-			previous.disabled=history_page==0
-			previous.custom_minimum_size.x=42
-			D.action(previous,false,D.CYAN)
-			pager.add_child(previous)
-			var page_label:=label(ui,pager,"Страница %d / %d · %d событий" % [history_page+1,page_count,history.size()],12,D.MUTED,true)
-			page_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			page_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			var next: Button=ui._button("›",_change_team_history_page.bind(ui,parent,key,own,history_page+1),false)
-			next.name="TeamLifeHistoryNext"
-			next.disabled=history_page>=page_count-1
-			next.custom_minimum_size.x=42
-			D.action(next,false,D.CYAN)
-			pager.add_child(next)
-static func build_promotion(ui,parent: Control,busy: bool) -> void:
+		K.line(ui,parent,"До дня %d в старой версии могли сохраниться не все записи."%int(stats["history_may_be_truncated_before"]),K.GOLD,13,false,true)
+	if history.is_empty(): K.line(ui,parent,"Пока нет завершённых занятий и матчей.",K.DIM,14,false,true)
+	for index in range(page*chunk,mini(history.size(),(page+1)*chunk)):
+		_history_button(ui,parent,history[index],index,c,key,detail)
+
+static func _promotion(ui,accepted: bool) -> void:
+	if K.busy(ui) or not R.can_recruit(ui.career): return
+	if Promotion.accept(ui.career,accepted):
+		refresh(ui,"Предложение принято." if accepted else "Предложение отклонено.")
+	else: refresh(ui,"Предложение недоступно. Проверь срок, привязку и состав.")
+
+static func build_promotion(ui,parent: Control,locked: bool) -> void:
 	var c: Dictionary=ui.career
-	var panel:=surface(ui,parent,true)
+	var panel:=K.block(parent,K.SKY)
 	panel.name="TeamPromotionPanel"
-	label(ui,panel,"ПУТЬ В TIER 3  /  ВСЕЙ ПЯТЁРКОЙ",19,INK,true)
-	var proof:=Promotion.evidence(c,"player",["you"]+R.members(c))
-	var grid:=GridContainer.new()
-	grid.columns=3 if D.width(ui)>=1100 else 2
-	panel.add_child(grid)
-	D.metric(ui,grid,"Карты кубка","%d / %d"%[int(proof["maps"]),Promotion.MIN_MAPS],LIME)
-	D.metric(ui,grid,"Победы","%d / %d"%[int(proof["wins"]),Promotion.MIN_WINS],LIME)
-	D.metric(ui,grid,"Трофеи","%d / %d"%[int(proof["titles"]),Promotion.MIN_TITLES],AMBER)
-	var wr:=100.0*int(proof["wins"])/maxi(1,int(proof["maps"]))
-	label(ui,panel,"Победы %.0f%% / 55%%"%wr,13,LIME if wr>=55 else D.MUTED,true)
-	panel.add_child(ui._progress(clampf(100.0*wr/55.0,0.0,100.0),LIME))
-	label(ui,panel,"В зачёт идут только реальные карты кубка этой пятёркой.",12,D.MUTED)
-	label(ui,panel,"Клубу нужны истекающие контракты и достаточный бюджет.",12,D.MUTED)
 	var offer: Dictionary=Promotion.state(c)["offer"]
 	var status:=str(offer.get("status",""))
-	if status in ["PENDING","ACCEPTED"]:
-		label(ui,panel,str(offer["tag"])+"  ·  "+Calendar.date_text(int(offer["day"])),20,AMBER,true)
+	var active_offer: bool=status in ["PENDING","ACCEPTED"]
+	if active_offer:
+		var head:=D.row(panel,D.width(ui)>=590,6)
+		K.line(ui,head,Names.club_display_name(str(offer["tag"]))+"   ·   "+Calendar.date_text(int(offer["day"])),K.INK,17,true,true)
+		K.line(ui,head,"Тебе $%d в день"%int(offer["human"].get("daily",0)),K.TEAL,14,true)
+		var entries:=[]
 		for role in offer["team"]["roles"]:
-			var id:=str(offer["team"]["roles"][role])
-			var p:=A.owner(c,id)
-			panel.add_child(ui._profile_button(id,str(p.get("name",id))+" · "+str(role),28,80))
-		label(ui,panel,"Твоя зарплата: $%d/день"%int(offer["human"].get("daily",0)),14,LIME,true)
+			entries.append({"id":str(offer["team"]["roles"][role]),"role":str(role)})
+		Five.build(ui,panel,entries,D.width(ui)-22,Callable(),Callable(),true)
+		var ready:=P.profile_link_ready(c)
+		if not ready:
+			K.line(ui,panel,"Восстанови привязку FACEIT к LINK, чтобы оформить переход. Публиковать связь не обязательно.",K.GOLD,14,false,true)
+			K.button(ui,panel,"Привязать FACEIT к LINK",Callable(ui,"_open_pro_link_setup"),true)
 		if status=="ACCEPTED":
-			var link_ready := P.profile_link_ready(c)
-			if link_ready:
-				label(ui,panel,"Принято · ждём трансферного окна",13,AMBER,true)
-			else:
-				label(ui,panel,"Переход принят, но оформление приостановлено: восстанови привязку FACEIT к LINK. Предложение не будет потеряно.",13,AMBER,true)
-				button(ui,panel,"Восстановить привязку FACEIT ↔ LINK",Callable(ui,"_open_pro_link_setup"),busy,true)
-		else:
-			var link_ready := P.profile_link_ready(c)
-			if not link_ready:
-				label(ui,panel,"Перед переходом в профессиональную команду нужно привязать аккаунт FACEIT к профилю LINK. Публиковать связь не обязательно.",13,AMBER,true)
-				button(ui,panel,"Привязать FACEIT к LINK",Callable(ui,"_open_pro_link_setup"),busy,true)
-			var actions:=D.row(panel,true,8)
-			button(ui,actions,"Принять предложение",func(): refresh(ui,"Предложение принято" if Promotion.accept(c,true) else "Предложение недоступно"),busy or not link_ready,true)
-			button(ui,actions,"Отказаться",func(): Promotion.accept(c,false); refresh(ui),busy)
-	elif not status.is_empty(): label(ui,panel,"Предыдущее предложение закрыто",12,D.MUTED)
+			K.line(ui,panel,"Принято. Ждём трансферного окна." if ready else "Предложение принято, оформление приостановлено.",K.GOLD,14,true,true)
+		elif int(c["day"])>=int(offer.get("day",0)):
+			K.line(ui,panel,"Срок ответа уже истёк.",K.GOLD)
+		elif not locked:
+			var actions:=K.flow(panel)
+			var accept:=K.button(ui,actions,"Принять предложение",_promotion.bind(ui,true),true)
+			accept.set_meta("amateur_action",ready)
+			var decline:=K.button(ui,actions,"Отказаться",_promotion.bind(ui,false))
+			decline.set_meta("amateur_action",true)
+	elif not status.is_empty(): K.line(ui,panel,"Предыдущее предложение закрыто.",K.DIM)
+	var proof:=Promotion.evidence(c,"player",["you"]+R.members(c))
+	var wr:=100.0*int(proof["wins"])/maxi(1,int(proof["maps"]))
+	K.line(ui,panel,"Путь в Т3 всей пятёркой",K.INK,16,true)
+	var grid:=GridContainer.new()
+	grid.columns=4 if D.width(ui)>=830 else 2
+	panel.add_child(grid)
+	for goal in [["Карты кубка",int(proof["maps"]),Promotion.MIN_MAPS],["Победы",int(proof["wins"]),Promotion.MIN_WINS],["Трофеи",int(proof["titles"]),Promotion.MIN_TITLES],["Победы, %",wr,55]]:
+		var item:=D.column(grid)
+		item.add_theme_constant_override("separation",3)
+		var achieved:=float(goal[1])>=float(goal[2])
+		var color:=K.TEAL if achieved else K.GOLD
+		K.line(ui,item,"%s   ·   %.0f / %d"%[goal[0],goal[1],goal[2]],color,14,true,true)
+		item.add_child(ui._progress(clampf(100.0*float(goal[1])/maxf(1.0,float(goal[2])),0,100),color))
+	K.line(ui,panel,"В зачёт идут только сыгранные карты кубка этой пятёркой. Для перехода нужны бюджет клуба и истекающие контракты.",K.DIM,14,false,true)

@@ -910,100 +910,74 @@ static func _leader(ui,parent: Control,rankings: Array) -> void:
 			btn.add_theme_color_override("font_color",D.GREEN if win else D.RED)
 			btn.tooltip_text="%s  ·  %s  %d:%d  %s"%[m.map,m.a,m.score_a,m.score_b,m.b]
 
+const Desk=preload("res://scripts/contracts_kit.gd")
+const Five=preload("res://scripts/contracts_lineup.gd")
+const Fixtures=preload("res://scripts/hltv_teams/club_fixtures.gd")
+
 static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: String="",lineup: Array=[]) -> void:
 	var c: Dictionary=ui.career
-	var team: Dictionary=Contract.state(c)["amateur"]
-	var title:=str(team.get("name","")) if active else "Свободный агент"
+	var s:=Contract.state(c)
+	var team: Dictionary=s["amateur"]
 	var signed:=not tag.is_empty()
-	var count:=mini(5,lineup.size() if signed else 1+members.size())
-	if signed:
-		title=ClubNames.club_display_name(tag)
-		ui._add_page_header("HLTV",title,"Профессиональная сцена   /   %s   /   %d из 5"%["Ты в запасе" if int(Contract.state(c)["bench_since"])>0 else "Основной состав",count])
-	else:
-		ui._add_page_header("HLTV",title,"Любительская сцена   /   %s   /   %d из 5"%["Основной состав" if active else "Сбор команды",count])
-	var grid:=GridContainer.new()
+	var entries:=lineup if signed else ["you"]+members
 	var width:=D.width(ui)
-	grid.columns=5 if width>=1150 else (3 if width>=720 else (2 if width>=480 else 1))
-	grid.add_theme_constant_override("h_separation",12)
-	grid.add_theme_constant_override("v_separation",12)
-	ui.page_container.add_child(grid)
-	var height:=clampf(width/grid.columns-42,165,325)
-	for i in range(5):
-		var body:=D.Portal.section(ui,grid,"")
-		if i>=count:
-			var empty: Button=ui._button("Открыть клуб" if signed else "+   Пригласить",Callable(ui,"_open_club_page").bind(tag) if signed else _amateur.bind(ui),false)
-			empty.custom_minimum_size.y=height
-			body.add_child(empty)
-			body.add_child(ui._label("Свободное место  ·  %d / 5"%(i+1),16,MUTED,true))
-			continue
-		var id: String=str(lineup[i]["id"]) if signed else ("you" if i==0 else str(members[i-1]))
-		var human:=id=="you"
-		var p: Dictionary=c if human else Accounts.owner(c,id)
-		var nick:=str(c.get("player_name","Ты")) if human else str(p.get("name",id))
-		var picture:=Button.new()
-		picture.custom_minimum_size.y=height
-		picture.tooltip_text=nick
-		picture.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		body.add_child(picture)
-		var image:=D.Portal.picture(picture,D.Portal.portrait(ui,id),0)
-		image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var b: Button=ui._profile_button(id,nick+("   ·   ТЫ" if human else ""),30,112,"",true)
-		b.add_theme_font_size_override("font_size",19)
-		b.custom_minimum_size.y=42
-		body.add_child(b)
-		picture.disabled=b.disabled
-		picture.pressed.connect(func(): b.pressed.emit())
-		if signed:
-			var roles:=preload("res://scripts/hltv_teams/role_labels.gd").describe(c,id,lineup[i],true)
-			var caption:Label=ui._label(roles.heading,15,roles.ink,true)
-			body.add_child(caption)
-			if not str(roles.assignment).is_empty(): body.add_child(ui._label(roles.assignment,15,INK,false))
-			picture.tooltip_text+="\n"+str(roles.hint)
-		else:
-			var role:=str(p.get("preferred_role",""))
-			body.add_child(ui._label(preload("res://scripts/role_choice.gd").title(role,true) if not role.is_empty() else "Роль не выбрана",15,BLUE,true))
-		var history: Array=Accounts.primary(c,"faceit_history",[]) if human else p.get("history",[])
-		var stats:=preload("res://scripts/faceit_recent_stats.gd").stats({"history":history})
-		var elo:=faceit_elo(ui,id,p)
-		var row:=D.row(body,true,4)
-		for spec in [["ELO",str(elo) if elo>=0 else "—"],["ADR","%.1f"%stats.adr if stats.adr>=0 else "—"],["K/D","%.2f"%stats.kd if stats.kd_available else "—"]]:
-			var col:=D.column(row)
-			col.add_theme_constant_override("separation",1)
-			col.add_child(ui._label(spec[0],13,MUTED,true))
-			col.add_child(ui._label(spec[1],19,D.GREEN if spec[0]=="K/D" else INK,true))
-			col.tooltip_text="FACEIT · последние 20 матчей"
+	var panel:=Desk.block(ui.page_container,Desk.SKY,7)
+	var head:=D.row(panel,width>=625,7)
+	var title:=ClubNames.club_display_name(tag) if signed else (str(team.get("name","")) if active else "Сбор команды")
+	if signed and width>=625: head.add_child(Art.view(Art.logo(tag),Vector2(36,36)))
+	Desk.cell(ui,head,title,-1,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,18)
+	var badge:="Запас" if signed and int(s["bench_since"])>0 else ("Основа" if signed else "Любители")
+	Desk.line(ui,head,"%s   ·   %d / 5"%[badge,mini(5,entries.size())],Desk.SKY,15,true)
+	var next:=D.row(panel,width>=850,6)
 	if signed:
-		var actions:=D.row(ui.page_container,width>=700)
-		for entry in [["Клуб и расписание",Callable(ui,"_open_club_page").bind(tag)],["Мой контракт",_contract.bind(ui)],["Турниры",Callable(ui,"_open_career_page").bind("TOURNAMENTS")]]:
-			var action: Button=ui._button(entry[0],entry[1],actions.get_child_count()==0)
-			action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			actions.add_child(action)
+		var fixture:=Fixtures.nearest(c,tag)
+		if fixture.is_empty():
+			Desk.line(ui,next,"Ближайший официальный соперник пока не определён.",Desk.DIM,14,false,true)
+		else:
+			var fixture_label:="%s   ·   %s   ·   %s"%[Fixtures.timing(fixture),str(fixture["title"]),ClubNames.club_display_name(str(fixture["opponent"]))]
+			Desk.line(ui,next,fixture_label,Desk.INK,14,true,true)
+	else:
+		Desk.line(ui,next,Five.fixtures(c),Desk.INK,14,true,true)
+	var actions:=Desk.flow(panel)
+	if signed:
+		Desk.button(ui,actions,"Клуб и расписание",Callable(ui,"_open_club_page").bind(tag),true)
+		Desk.button(ui,actions,"Мой контракт",_contract.bind(ui))
+		Desk.button(ui,actions,"Турниры",Callable(ui,"_open_career_page").bind("TOURNAMENTS"))
+	else:
+		Desk.button(ui,actions,"Управлять составом",_amateur.bind(ui,"TEAM"),true)
+		if not active: Desk.button(ui,actions,"Подать заявку",_amateur.bind(ui,"MIX"))
+		if active: Desk.button(ui,actions,"Расписание",_amateur.bind(ui,"SCHEDULE"))
+		Desk.button(ui,actions,"Кубок и регистрация",_amateur.bind(ui,"CUP"))
+		Desk.button(ui,actions,"Open Circuit Cup  ›",_open_cup.bind(ui,"OPEN"))
+		if active: Desk.button(ui,actions,"Путь в Т3",_amateur.bind(ui,"PROMOTION"))
+	var can_invite:=not signed and Pro.AmateurRoster.can_recruit(c)
+	var joined:=active and not signed and not str(team.get("origin_mix","")).is_empty()
+	Five.build(ui,panel,entries,width-20,Callable(),_amateur.bind(ui,"INVITE") if can_invite else Callable(),signed,joined)
+	Desk.line(ui,panel,"FACEIT   ·   ADR, K/D и победы по сыгранным матчам в последних 20, без предыстории. «—» при отсутствии данных.",Desk.DIM,13,false,true)
+	if signed:
 		ui._roster_club_schedule(tag,width<1050)
 		return
-	var lower:=D.row(ui.page_container,width>=850,14)
-	var cup:=D.Portal.section(ui,lower,"Open Circuit Cup",D.GOLD)
-	var event:=preload("res://scripts/amateur_circuit.gd").current(c)
-	var stage:="Состав и регистрация"
-	if not event.is_empty():
-		stage=("Финал" if int(event.get("round",0))==1 else "Полуфиналы")+"   /   "+Calendar.date_text(int(event["day"]))+"   ·   18:00"
-		if preload("res://scripts/amateur_format.gd").human_index(event)<0: stage+="   ·   Без твоей команды"
-	D.Portal.banner(ui,cup,stage,"Четыре команды   /   Любительская сцена","SCENE")
-	var actions:=D.row(cup,width>=620)
-	for entry in [["Состав и регистрация",_amateur.bind(ui)],["Open Circuit Cup   →",_open_cup.bind(ui,"OPEN")]]:
-		var action: Button=ui._button(entry[0],entry[1],actions.get_child_count()==0)
-		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		actions.add_child(action)
-	var goals:=D.Portal.section(ui,lower,"Отчёт скаута   /   Путь в T3")
-	for item in [["ELO основного аккаунта","elo"],["Карты на основе","maps"],["Сила игрока","skill"]]:
+	var goals:=Desk.block(ui.page_container,Desk.EDGE,7)
+	var scout_header:=D.row(goals,width>=730,6)
+	Desk.line(ui,scout_header,"Личный допуск в Т3",Desk.INK,15,true,true)
+	Desk.button(ui,scout_header,"Скаутинг",_scout_report.bind(ui))
+	Desk.button(ui,scout_header,"Профессиональная сцена",Callable(ui,"_open_career_page").bind("SCENE"))
+	var facts:=Desk.flow(goals,16)
+	for item in [["Основной FACEIT","elo"],["Сыграно карт","maps"],["Мастерство","skill"]]:
 		var value:=float(report.get("actual_"+item[1],0))
 		var limit:=float(report.get("required_"+item[1],0))
-		var tint:=D.GREEN if value>=limit else D.GOLD
-		D.Portal.pair(ui,goals,item[0],str(value).trim_suffix(".0")+" / "+str(limit).trim_suffix(".0") if limit>0 else "%d · без порога"%value,tint)
-		goals.add_child(ui._progress(100.0*value/limit if limit>0 else 100.0,tint))
-	goals.add_child(ui._button("Профессиональная сцена   →",Callable(ui,"_open_career_page").bind("SCENE"),false))
+		var info:="%s   ·   %s"%[item[0],str(value).trim_suffix(".0")]
+		info+=" / "+str(limit).trim_suffix(".0") if limit>0 else " ELO, без порога"
+		Desk.line(ui,facts,info,Desk.GOLD if value<limit else Desk.SKY,14,true)
 
-static func _amateur(ui) -> void:
+static func _scout_report(ui) -> void:
+	ui.set_meta("cyber_career_tab","DYNAMICS")
+	ui.set_meta("CareerDynamicsViews",2)
+	ui._open_career_page("CAREER")
+
+static func _amateur(ui,key: String="TEAM") -> void:
 	ui.set_meta("cyber_career_tab","AMATEUR")
+	ui.set_meta("contracts_amateur_section",key)
 	ui._open_career_page("CAREER")
 
 static func _open_cup(ui,tier: String) -> void:

@@ -20,41 +20,24 @@ const TABS = ["DYNAMICS","AMATEUR","PROGRESS","HONORS","HISTORY","MUSEUM"]
 static func loc(_ui, _en: String, ru: String) -> String:
 	return ru
 
-static func tabs(ui) -> HFlowContainer:
-	var bar := HFlowContainer.new()
-	bar.name = "CyberCareerTabs"
-	bar.add_theme_constant_override("h_separation",5)
-	bar.add_theme_constant_override("v_separation",5)
-	ui.page_container.add_child(bar)
-	var labels := ["Динамика и трансферы","Любительская сцена","Прогресс и репутация","Достижения","История карьеры","Музей"]
+const K=preload("res://scripts/contracts_kit.gd")
+
+static func tabs(ui,parent: Control,selected: String,cb: Callable) -> HFlowContainer:
+	var bar:=K.flow(parent,4)
+	bar.name="CyberCareerTabs"
+	var captions:=["Контракт и трансферы","Любительская сцена","Прогресс и репутация","Достижения","История карьеры","Музей"]
 	for i in range(TABS.size()):
-		var key: String = TABS[i]
-		var button: Button = Button.new()
-		button.text = labels[i]
-		button.custom_minimum_size.y = 39
-		button.add_theme_font_size_override("font_size",15)
-		button.focus_mode = Control.FOCUS_ALL
-		button.name = "CareerTab"+key
-		button.set_meta("career_tab",key)
-		button.toggle_mode = true
-		button.pressed.connect(func(): select_tab(ui,bar,key))
-		bar.add_child(button)
+		var key:=str(TABS[i])
+		var b:=K.tab(ui,bar,str(captions[i]),cb.bind(key),key==selected)
+		b.name="CareerTab"+key
+		b.set_meta("career_tab",key)
 	return bar
 
 static func frame(body: Control) -> Control:
 	return body.get_parent().get_parent() as Control
 
-static func groups(ui, bar: HFlowContainer, top: Control, market: Control, summary: Control, amateur: Control, history: Control, results: Control, timeline: Control, rows: Array) -> void:
-	top.name = "CareerDynamicsGroup"
-	market.name = "CareerTransfersGroup"
-	if market.get_child_count()>1:
-		agent_panel(ui,market.get_child(1) as Control)
-	summary.name = "CareerProgressGroup"
-	amateur.name = "CareerAmateurGroup"
-	history.name = "CareerHistoryGroup"
-	results.name = "CareerResultsGroup"
-	timeline.name = "CareerTimelineGroup"
-	var honors := Design.accent_card(ui,ui.page_container,"ДОСТИЖЕНИЯ КАРЬЕРЫ","",Design.GOLD)
+static func honors_panel(ui,parent: Control) -> void:
+	var honors := Design.accent_card(ui,parent,"ДОСТИЖЕНИЯ КАРЬЕРЫ","",Design.GOLD)
 	frame(honors).name = "CareerHonorsGroup"
 	var own := Awards.honors(ui.career,"you")
 	var metrics := GridContainer.new()
@@ -65,49 +48,12 @@ static func groups(ui, bar: HFlowContainer, top: Control, market: Control, summa
 	Design.metric(ui,metrics,"Топ-20",str(own.get("top20",0)),Design.PINK)
 	Design.metric(ui,metrics,"Игрок года",str(own.get("number_one",0)),Design.VIOLET)
 	AwardsUI.profile(ui,honors,"you")
-	var museum := Design.accent_card(ui,ui.page_container,"МУЗЕЙ КАРЬЕРЫ","",Design.GOLD)
+	honors.add_child(ui._button("ОТКРЫТЬ НАГРАДЫ",Callable(ui,"_show_page").bind("AWARDS"),true))
+
+static func museum_panel(ui,parent: Control) -> void:
+	var museum := Design.accent_card(ui,parent,"МУЗЕЙ КАРЬЕРЫ","",Design.GOLD)
 	frame(museum).name = "CareerMuseumGroup"
 	_museum(ui,museum)
-	honors.add_child(ui._button("ОТКРЫТЬ НАГРАДЫ",Callable(ui,"_show_page").bind("AWARDS"),true))
-	var transfers := Design.accent_card(ui,ui.page_container,"ИСТОРИЯ ТРАНСФЕРОВ","",Design.VIOLET)
-	frame(transfers).name = "CareerTransferHistoryGroup"
-	if rows.is_empty():
-		transfers.add_child(ui._label("Завершённых трансферов пока нет.",13,Design.MUTED,false))
-	for e in rows:
-		if not e is Dictionary:
-			continue
-		var text := "День %d · %s → %s · $%d" % [int(e.get("day",0)),ClubNames.club_display_name(str(e.get("from","—"))),ClubNames.club_display_name(str(e.get("to","—"))),int(e.get("fee",0))]
-		var label: Label = ui._label(text,13,Design.WHITE,false)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		transfers.add_child(label)
-	select_tab(ui,bar,str(ui.get_meta("cyber_career_tab","DYNAMICS")))
-
-static func select_tab(ui, bar: HFlowContainer, key: String) -> void:
-	if not key in TABS:
-		key = "DYNAMICS"
-	if bar.has_meta("scout_card"):
-		var scout: Control=bar.get_meta("scout_card")
-		var host: Control=bar.get_meta("progress_host" if key=="PROGRESS" else "scout_host")
-		if scout.get_parent()!=host:
-			scout.reparent(host,false)
-			host.move_child(scout,0)
-	var changed: bool=ui.get_meta("cyber_career_tab","DYNAMICS")!=key
-	ui.set_meta("cyber_career_tab",key)
-	for b in bar.get_children():
-		if b is Button:
-			var selected: bool = str(b.get_meta("career_tab",""))==key
-			b.set_pressed_no_signal(selected)
-			Design.Portal.tab(b,selected)
-	var states := {"CareerDynamicsViewsTabs":key=="DYNAMICS","CareerDynamicsGroup":key=="DYNAMICS","CareerTransfersGroup":key=="DYNAMICS","CareerProgressGroup":key=="PROGRESS","CareerAmateurGroup":key=="AMATEUR","CareerHistoryGroup":key=="HISTORY","CareerResultsGroup":key=="HISTORY","CareerTimelineGroup":key=="HISTORY","CareerHonorsGroup":key=="HONORS","CareerMuseumGroup":key=="MUSEUM","CareerTransferHistoryGroup":key=="HISTORY"}
-	for node_name in states:
-		var node:=bar.get_meta(node_name,null) as Control if bar.has_meta(node_name) else null
-		if not is_instance_valid(node):
-			node=ui.page_container.find_child(node_name,true,false) as Control
-			if node!=null: bar.set_meta(node_name,node)
-		if node != null:
-			node.visible = bool(states[node_name])
-			if changed and node.visible and Design.Portal.Motion.enabled(ui): Design.Portal.Motion.reveal(node)
-	ui.page_scroll.set_deferred("scroll_vertical",0)
 
 static func referral(ui,parent: Control,entry: Dictionary) -> void:
 	var review: Variant=entry.get("scout_fit")
@@ -255,18 +201,17 @@ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void
 		Design.meter(ui,details,str(names.get(key,key)),float(report["factors"][key]),Design.CYAN)
 
 static func contract(ui, parent: Control, deal: Dictionary, s: Dictionary, day: int) -> void:
-	var team := Pro.team(str(deal["tag"]),ui.career)
 	var brand := TeamBackdrops.banner(parent,str(deal["tag"]),8)
 	var line := Design.row(brand,true,6)
 	line.add_child(Art.view(Art.logo(str(deal["tag"])),Vector2(42,42)))
 	var info := Design.column(line)
-	var name_label: Label = ui._label(str(team.get("name",deal["tag"])),16,Design.WHITE,true)
+	var name_label: Label = ui._label(ClubNames.club_display_name(str(deal["tag"])),16,Design.WHITE,true)
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(name_label)
 	info.add_child(ui._label("%s · %s" % [str(deal["tier"]),"ЗАПАС" if int(s["bench_since"])>0 else "ОСНОВА"],11,Design.MUTED,false))
 	referral(ui,parent,deal)
 	Design.separator(parent)
-	_value(ui,parent,"Контракт до","День %d (осталось дн.: %d)" % [int(deal["end"]),maxi(0,int(deal["end"])-day)])
+	_value(ui,parent,"Контракт до","%s   ·   %d дн."%[preload("res://scripts/career_calendar.gd").date_text(int(deal["end"])),maxi(0,int(deal["end"])-day)])
 	_value(ui,parent,"Зарплата в неделю","$%d" % (int(deal["daily"])*7),Design.WHITE)
 	_value(ui,parent,"Бонус за выигранную карту","$%d" % int(deal.get("win_bonus",0)),Design.GREEN)
 	_value(ui,parent,"Выкуп","$%d" % int(deal["buyout"]),Design.GOLD)
@@ -299,14 +244,14 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 	var row := Design.row(card,true,6)
 	row.add_child(Art.view(Art.logo(tag),Vector2(34,34)))
 	var info := Design.column(row)
-	var title: Label = ui._label(str(Pro.team(tag,ui.career).get("name",tag)),14,Design.WHITE,true)
+	var title: Label = ui._label(ClubNames.club_display_name(tag),14,Design.WHITE,true)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	info.add_child(title)
 	info.add_child(ui._badge("КОНТРАКТ"+" · "+str(offer_data["tier"]),Design.ALT,Design.PINK))
 	referral(ui,card,offer_data)
 	_value(ui,card,"Зарплата / нед.","$%d" % (int(offer_data["daily"])*7))
 	_value(ui,card,"Бонус / победа","$%d" % int(offer_data.get("win_bonus",0)),Design.GREEN)
-	_value(ui,card,"Срок / до дня","%d / %d" % [int(offer_data["duration"]),int(offer_data["expires"])])
+	_value(ui,card,"Срок контракта","%d дн."%int(offer_data["duration"]))
 	_value(ui,card,"Переговоры / выкуп","%d/3 · $%d" % [int(offer_data.get("rounds",0)),int(offer_data.get("buyout",0))])
 	var actions := HFlowContainer.new()
 	card.add_child(actions)
@@ -321,10 +266,15 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 		negotiate.name = "AgentNegotiate_"+tag
 		negotiate.disabled = _busy(ui)
 		actions.add_child(negotiate)
-	if s["loan"].is_empty() and Market.affordable(ui.career,tag,int(offer_data["daily"]),Dynamic.transfer_fee(ui.career),int(offer_data.get("win_bonus",0))):
-		ui._career_button(actions,"ПРИНЯТЬ","sign",tag,true)
-	else:
-		ui._career_line(card,"Transfer currently unavailable: budget or active loan.")
+	var unavailable:=""
+	if int(offer_data.get("expires",0))<=int(ui.career["day"]): unavailable="Срок предложения истёк."
+	elif Pro._official_pending(ui.career): unavailable="Сначала заверши официальный матч."
+	elif not s["loan"].is_empty(): unavailable="Сначала нужно завершить аренду."
+	elif str(s["contract"].get("tag",""))==tag: unavailable="Для этого клуба доступно только продление своего договора."
+	elif not Market.affordable(ui.career,tag,int(offer_data["daily"]),Dynamic.transfer_fee(ui.career),int(offer_data.get("win_bonus",0))):
+		unavailable="У клуба не хватает бюджета на договор и переход."
+	if unavailable.is_empty(): ui._career_button(actions,"ПРИНЯТЬ","sign",tag,true)
+	else: ui._career_line(card,unavailable)
 
 static func result_row(ui,parent: Control,entry: Dictionary) -> void:
 	var row := Design.row(parent,true,6)
@@ -342,49 +292,6 @@ static func result_row(ui,parent: Control,entry: Dictionary) -> void:
 	row.add_child(detail)
 	Design.separator(parent)
 
-
-static func offer_filters(ui,parent: Control, contracts: int, trials: int) -> Array:
-	var bar := HFlowContainer.new()
-	bar.name = "CareerOfferFilters"
-	parent.add_child(bar)
-	var contract_list := VBoxContainer.new()
-	contract_list.name = "CareerContractOffers"
-	var trial_list := VBoxContainer.new()
-	trial_list.name = "CareerTrialOffers"
-	contract_list.add_theme_constant_override("separation",5)
-	trial_list.add_theme_constant_override("separation",5)
-	var keys := ["ALL","CONTRACTS","TRIALS"]
-	var captions := ["Все"+" (%d)" % (contracts+trials),"Контракты"+" (%d)" % contracts,"Просмотры"+" (%d)" % trials]
-	for i in range(keys.size()):
-		var key: String = keys[i]
-		var button := Button.new()
-		button.name = "CareerFilter"+key
-		button.text = captions[i]
-		button.toggle_mode = true
-		button.set_meta("offer_filter",key)
-		button.custom_minimum_size.y = 28
-		button.pressed.connect(func(): _filter(ui,bar,contract_list,trial_list,key))
-		bar.add_child(button)
-	parent.add_child(contract_list)
-	parent.add_child(trial_list)
-	if contracts==0:
-		contract_list.add_child(ui._label("Нет предложений контрактов.",12,Design.MUTED,false))
-	if trials==0:
-		trial_list.add_child(ui._label("Нет приглашений на просмотр.",12,Design.MUTED,false))
-	_filter(ui,bar,contract_list,trial_list,str(ui.get_meta("career_offer_filter","ALL")))
-	return [contract_list,trial_list]
-
-static func _filter(ui,bar: Control,contracts: Control,trials: Control,key: String) -> void:
-	if not key in ["ALL","CONTRACTS","TRIALS"]:
-		key = "ALL"
-	ui.set_meta("career_offer_filter",key)
-	contracts.visible = key!="TRIALS"
-	trials.visible = key!="CONTRACTS"
-	for child in bar.get_children():
-		if child is Button:
-			var selected: bool = child.get_meta("offer_filter","")==key
-			child.set_pressed_no_signal(selected)
-			Design.action(child,selected,Design.CYAN)
 
 static func _museum(ui,parent: Control) -> void:
 	var m := Memories.museum(ui.career)

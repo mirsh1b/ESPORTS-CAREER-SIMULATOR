@@ -100,6 +100,12 @@ static func open(ui,id: int,expected: String) -> void:
 			if expected=="offers":
 				ui.set_meta("CareerDynamicsViews",1)
 				ui.set_meta("career_offer_filter","TRIALS" if m.kind=="TRIAL" else "CONTRACTS")
+				# Mail.opportunity validates the exact, still-open entry above.
+				ui.set_meta("contracts_mail_offer","%s/%s/%d"%[m.kind,str(m.get("tag","")),int(m.get("expires",-1))])
+			elif expected=="amateur": ui.set_meta("contracts_amateur_section","PROMOTION")
+			elif expected=="history":
+				ui.set_meta("career_history_view",1)
+				ui.set_meta("career_log_page_1",0)
 			ui._open_career_page("CAREER")
 		"health","trial","week","journal":
 			ui.section_preferences["CALENDAR"]={"trial":"WEEK","health":"TODAY","week":"HISTORY","journal":"HISTORY"}[expected]

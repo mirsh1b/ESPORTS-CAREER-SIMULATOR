@@ -24,6 +24,7 @@ const Compare = preload("res://scripts/dm_comparison.gd")
 const RivalView = preload("res://scripts/dm_rival_view.gd")
 const ProfileView = preload("res://scripts/dm_profile_view.gd")
 const ContactView = preload("res://scripts/dm_contact_view.gd")
+const StandingView = preload("res://scripts/dm_standing_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -996,15 +997,15 @@ static func _record_highlight(ui,parent: Control,key: String,heading: String,tin
 	open.size_flags_horizontal=Control.SIZE_FILL
 	open.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 
-static func _fill_highlight(ui,group: HBoxContainer,record: Dictionary,rank: int) -> void:
+static func _fill_highlight(ui,group: HBoxContainer,record: Dictionary,rank: int,listing: StandingView) -> void:
 	var missing := record.is_empty()
 	var id := str(record.get("id",""))
-	var can_open := not id.is_empty() and not id.begins_with("npc_alt_")
+	var can_open := listing.names.has(id)
 	group.set_meta("record_id",id if can_open else "")
 	var portrait := group.get_node("Portrait") as TextureRect
-	portrait.texture=Art.account_avatar(ui.career,id) if can_open else null
+	portrait.texture=listing.portrait(ui.career,id)
 	var nickname := group.find_child("Nickname",true,false) as Label
-	nickname.text="Нет результата" if missing else "#%d   %s"%[rank,str(record.get("name","—"))]
+	nickname.text="Нет результата" if missing else "#%d   %s"%[rank,listing.caption(id)]
 	nickname.tooltip_text=nickname.text
 	var score := group.find_child("Score",true,false) as Label
 	score.text="—" if missing or not record.has_all(["k","d"]) else "%d K    /    %d D"%[int(record["k"]),int(record["d"])]
@@ -1051,7 +1052,12 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 	var comparison := tree.get_parent().get_node_or_null("DMComparison") as Label
 	# Changes outside this page need no rebuild unless they affect the two
 	# highlighted records, their ranks, or the number of available pages.
-	var revision := hash([indices,page,best.size(),rank,best[0] if not best.is_empty() else {},best[rank-1] if rank>0 else {},best.slice(offset,end)])
+	var displayed := best.slice(offset,end)
+	if offset>0 and not best.is_empty(): displayed.append(best[0])
+	if rank>0 and (rank<=offset or rank>end): displayed.append(best[rank-1])
+	var listing := StandingView.new()
+	listing.snapshot(ui.career,displayed)
+	var revision := hash([indices,page,best.size(),rank,displayed,listing.names,Compare.viewer(ui.career)])
 	if refreshing and tree.has_meta("dm_records_revision") and int(tree.get_meta("dm_records_revision"))==revision:
 		# A personal 30-day result can expire without changing an all-time PB.
 		if not selected_id.is_empty(): RecordView.sync_selection(ui.career,tree,comparison)
@@ -1076,15 +1082,16 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 	var focus := tree.get_parent().get_node("DMRecordsFocus") as BoxContainer
 	focus.visible=not best.is_empty()
 	if not best.is_empty():
-		_fill_highlight(ui,focus.find_child("DMRecordLeader",true,false),best[0],1)
-		_fill_highlight(ui,focus.find_child("DMRecordOwn",true,false),best[rank-1] if rank>0 else {},rank)
+		_fill_highlight(ui,focus.find_child("DMRecordLeader",true,false),best[0],1,listing)
+		_fill_highlight(ui,focus.find_child("DMRecordOwn",true,false),best[rank-1] if rank>0 else {},rank,listing)
 	for i in range(offset,end):
 		var p: Dictionary = best[i]
 		var item := tree.create_item(head)
 		var own: bool = p.get("id","")=="you"
 		var kills := int(p.get("k",-1))
 		var deaths := int(p.get("d",-1))
-		var data := ["%02d  %s"%[i+1,str(p.get("name",""))+(" · DM LEGEND" if bool(p.get("legend",false)) else "")],str(int(p.get("elo",0))),str(p.get("map","")),str(p.get("weapon","")),str(kills) if kills>=0 else "—",str(deaths) if deaths>=0 else "—",DMScores.ratio(kills,deaths),_live_hs(p),Calendar.date_text(int(p["day"])) if int(p.get("day",0))>0 else "—"]
+		var nickname := listing.caption(str(p.get("id","")))
+		var data := ["%02d  %s"%[i+1,nickname+(" · DM LEGEND" if bool(p.get("legend",false)) else "")],str(int(p.get("elo",0))),str(p.get("map","")),str(p.get("weapon","")),str(kills) if kills>=0 else "—",str(deaths) if deaths>=0 else "—",DMScores.ratio(kills,deaths),_live_hs(p),Calendar.date_text(int(p["day"])) if int(p.get("day",0))>0 else "—"]
 		for j in range(data.size()):
 			_cell(item,j,str(data[j]),ICE if own else WHITE)
 	var empty_result := tree.get_node_or_null("DMRecordsEmpty") as Control
@@ -1107,12 +1114,12 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		var rank_index := offset+item.get_index()
 		var record: Dictionary = best[rank_index]
 		var record_id := str(record.get("id",""))
-		var public_row := not record_id.is_empty() and not record_id.begins_with("npc_alt_")
+		var public_row := listing.names.has(record_id)
 		for col in range(tree.columns): item.set_selectable(col,public_row and record_id!="you")
-		if public_row: item.set_icon(0,Art.account_avatar(ui.career,record_id))
+		if public_row: item.set_icon(0,listing.portrait(ui.career,record_id))
 		item.set_icon_max_width(0,24)
 		# Display the historical ELO of this record, not the current account ELO.
-		var recorded_elo:=int(record.get("elo",0))
+		var recorded_elo:=int(record.get("elo",0)) if public_row else 0
 		if recorded_elo>0:
 			item.set_icon(1,LevelBadge.texture(recorded_elo))
 			item.set_icon_max_width(1,28)
@@ -1123,7 +1130,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		else:
 			item.set_text(1,"—")
 			item.set_custom_color(1,MUTED)
-			item.set_tooltip_text(1,"ELO не сохранён")
+			item.set_tooltip_text(1,"ELO не сохранён" if public_row else StandingView.HIDDEN)
 		if rank_index<3 or str(record.get("id",""))=="you":
 			var own := str(record.get("id",""))=="you"
 			var podium: Color=GREEN if own else [Studio.GOLD,Color("#cddbe6"),Color("#f9a882")][rank_index]
@@ -1131,9 +1138,9 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 			item.set_custom_color(0,podium)
 		item.set_custom_color(4,GREEN)
 		item.set_custom_color(5,MUTED)
-		item.set_metadata(0,record)
+		item.set_metadata(0,record if public_row else {})
 		if int(record.get("day",0))>0: item.set_tooltip_text(8,"Игровой день %d"%int(record["day"]))
-		item.set_tooltip_text(0,"Профиль DM: "+str(record.get("name","")) if public_row else "Профиль недоступен.")
+		item.set_tooltip_text(0,"Профиль DM: "+listing.caption(record_id) if public_row else "Профиль недоступен.")
 		if rank_index==selected_index and public_row and record_id!="you": item.select(0)
 	if request==RecordView.MINE and rank>0:
 		tree.scroll_to_item(head.get_child(rank-1-offset),true)
@@ -2887,6 +2894,10 @@ static func _legends_card(ui,root: Control,s: Dictionary) -> void:
 	Studio.title(box,"Легенды DM",DM_LEGEND_RULES)
 	Studio.copy(box,"Выше тот, у кого больше фрагов, при равенстве — меньше смертей. Выпал из тройки — потерял значок. При нехватке отрезков место не переходит четвёртому.",14,MUTED,false,true)
 	var count := 0
+	var listing := StandingView.new()
+	var titles: Array=s.get("arena_records",{}).get("legends",{}).values()
+	titles.append_array(s.get("legends",{}).values())
+	listing.snapshot(ui.career,titles)
 	for arena in [true,false]:
 		var book: Dictionary = s.get("arena_records",{}) if arena else s
 		var legends: Dictionary = book.get("legends",{})
@@ -2903,12 +2914,18 @@ static func _legends_card(ui,root: Control,s: Dictionary) -> void:
 			var r: Dictionary = legends[id]
 			var line := row(Studio.tile(box,ALT,9),9)
 			Studio.copy(line,"№%d"%int(r["rank"]),18,Studio.GOLD,true)
-			studio_portrait(line,ui.career,id,48)
-			line.add_child(ui._nickname_button(id,str(r["name"]),17,WHITE))
+			line.add_child(Art.view(listing.portrait(ui.career,id),Vector2(48,48)))
+			if listing.names.has(id):
+				var nickname := studio_button(line,listing.caption(id),Callable(ui,"_dm_open_platform_profile").bind(id),"NicknameLink")
+				nickname.alignment=HORIZONTAL_ALIGNMENT_LEFT
+				nickname.add_theme_font_size_override("font_size",17)
+				nickname.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			else:
+				Studio.copy(line,StandingView.HIDDEN,15,MUTED,false,true)
 			var result := Studio.copy(line,"%d / %d"%[int(r["k"]),int(r["d"])],17,GREEN,true)
 			result.tooltip_text = "%s · %s · Фраги / смерти за 15 мин" % [str(r["map"]),Calendar.date_text(int(r["day"]))]
 			result.mouse_filter = Control.MOUSE_FILTER_PASS
-			if id=="you" or not Rules.contact_profile(ui.career,id).is_empty():
+			if listing.names.has(id):
 				var link := studio_button(line,"Профиль  ›",Callable(ui,"_dm_open_platform_profile").bind(id),"DMLegend%d"%count)
 				link.size_flags_horizontal=Control.SIZE_FILL
 				link.custom_minimum_size.x=125
@@ -3641,6 +3658,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 
 
 const SeasonIdentity = preload("res://scripts/dm_season_identity.gd")
+const SeasonReceipt = preload("res://scripts/dm_season_receipt.gd")
 
 static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var day := int(ui.career.get("day",1))
@@ -3684,7 +3702,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		picker.set_item_metadata(picker.item_count-1,-int(key))
 	var search := studio_field(LineEdit.new())
 	search.name="DMSeasonSearch"
-	search.placeholder_text="Найти игрока"
+	search.placeholder_text="Ник в DM"
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	search.clear_button_enabled=true
 	catalogue.add_child(search)
@@ -3850,7 +3868,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		var version := int(snapshot.get("ranking_version",1)) if closed else CareerDM.RANK_VERSION
 		var ladder: Array
 		if closed:
-			ladder=snapshot.get("rows",[])
+			ladder=snapshot["rows"] if snapshot.get("rows") is Array else []
 			ranking_cache["month"]=-1
 		else:
 			var source: Dictionary=s.get("career_seasons",{}).get(str(key),{})
@@ -3861,35 +3879,46 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				ranking_cache["bans"]=bans.duplicate(true)
 				ranking_cache["rows"]=CareerDM.ladder(s,key,ui.career)
 			ladder=ranking_cache["rows"]
-		rules.text="300 мин. · 500 контактов · 7 дней · 6+ игроков" if version>=2 else "Старые правила · 120 мин. · 100 контактов"
+		rules.text=("%d мин. · %d контактов · %d дней · 6+ игроков"%[CareerDM.MIN_RANK_MINUTES,CareerDM.MIN_RANK_ENCOUNTERS,CareerDM.MIN_RANK_DAYS]) if version>=2 else "Старые правила · 120 мин. · 100 контактов"
 		var prize_season := not legacy and (closed or (key==first and key>=int(award_book["first"])))
-		var amounts: Dictionary=snapshot.get("awards",{})
-		var paid: Dictionary=snapshot.get("paid_days",{})
-		var paid_total := 0
-		var awarded_total := 0
-		for id in amounts: awarded_total+=int(amounts[id])
-		for id in paid: paid_total+=int(amounts.get(id,0))
-		fund_value.text="$%d"%int(snapshot.get("fund",CareerDM.PRIZE_FUND)) if prize_season else "—"
+		var receipts := SeasonReceipt.prizes(award_book,snapshot,key,day,ladder,prize_season)
+		fund_value.text=receipts["fund"]
 		prize_strip.visible=prize_season
-		for i in range(pool_labels.size()):
-			pool_labels[i].text="#%d\n$%d"%[i+1,CareerDM.prize(i+1)] if not closed else "#%d\n$%d"%[i+1,int(amounts.get(str(ladder[i]["id"]),0)) if i<ladder.size() else 0]
-		fund_note.text="5 мест · по итогам месяца" if prize_season else "Сезон до введения призовых"
-		if closed: fund_note.text="Выплачено $%d · ожидает $%d"%[paid_total,awarded_total-paid_total]
-		if legacy: fund_note.text="Архив до ребаланса · без новых выплат"
-		earned.text="За карьеру получено: $%d"%int(award_book["earned"].get("you",0))
+		if prize_season:
+			for i in range(pool_labels.size()):
+				pool_labels[i].text="#%d\n%s"%[i+1,receipts["pool"][i]]
+		fund_note.text="Архив до ребаланса · без новых выплат" if legacy else str(receipts["hint"])
+		var paid_book: Variant=award_book.get("earned")
+		var paid_to_you := CareerDM._whole(paid_book.get("you")) if paid_book is Dictionary else -1
+		earned.text="За карьеру получено: "+SeasonReceipt.cash(paid_to_you)
 		podium.visible=not ladder.is_empty()
 		empty_board.visible=ladder.is_empty()
 		season_servers.visible=not closed and not legacy
 		var identities := SeasonIdentity.new()
+		var listing := StandingView.new()
+		var needle := search.text.strip_edges().to_lower()
+		var focus_id := str(pager.get("profile_focus",""))
+		# Search may inspect all public names. Otherwise resolve only the
+		# podium and the requested page, never the entire ladder per row.
+		if needle.is_empty() and focus_id.is_empty() and ladder.size()>page_size:
+			var page_max := ceili(float(ladder.size())/page_size)-1
+			var start := clampi(int(pager["page"]),0,page_max)*page_size
+			var visible_rows := ladder.slice(start,mini(start+page_size,ladder.size()))
+			if start>0: visible_rows.append_array(ladder.slice(0,3))
+			listing.snapshot(ui.career,visible_rows)
+		else:
+			listing.snapshot(ui.career,ladder)
 		for i in range(3):
-			faces[i].texture=Art.account_avatar(ui.career,str(ladder[i]["id"])) if i<ladder.size() else null
+			var occupant := str(ladder[i]["id"]) if i<ladder.size() else ""
+			var visible_player := listing.names.has(occupant)
+			faces[i].texture=listing.portrait(ui.career,occupant)
 			positions[i].visible=i<ladder.size()
-			leaders[i].text=str(ladder[i]["name"]) if i<ladder.size() else "—"
-			leaders[i].set_meta("profile_id",str(ladder[i]["id"]) if i<ladder.size() else "")
-			leaders[i].disabled=i>=ladder.size()
-			leaders[i].tooltip_text="Открыть профиль DM" if i<ladder.size() else ""
+			leaders[i].text=listing.caption(occupant) if i<ladder.size() else "—"
+			leaders[i].set_meta("profile_id",occupant if visible_player else "")
+			leaders[i].disabled=not visible_player
+			leaders[i].tooltip_text=""
 			if i<ladder.size():
-				var identity := identities.entry(ui,str(ladder[i]["id"]))
+				var identity := identities.entry(ui,occupant,listing.people)
 				leader_logos[i].texture=identity["logo"]
 				leader_logos[i].visible=leader_logos[i].texture!=null
 				leader_logos[i].tooltip_text=str(identity["club"])
@@ -3900,28 +3929,26 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				leader_ratings[i].tooltip_text=str(identity["hint"])
 				var kills := SeasonIdentity.counter(ladder[i],1)
 				var deaths := SeasonIdentity.counter(ladder[i],2)
-				leaders[i].tooltip_text=str(ladder[i]["name"])+" · Открыть профиль DM"
+				leaders[i].tooltip_text=listing.caption(occupant)+" · Открыть профиль DM" if visible_player else StandingView.HIDDEN
 				if kills>=0 and deaths>=0: leaders[i].tooltip_text+="\nУбийства: %d · Смерти: %d"%[kills,deaths]
-				leader_scores[i].text=("%d очков DM" if table_width>=1050 else "%d DM")%int(ladder[i]["points"])
+				var points := CareerDM._whole(ladder[i].get("points"))
+				leader_scores[i].text=("%d очков DM" if table_width>=1050 else "%d DM")%points if points>=0 else "—"
 				leader_scores[i].tooltip_text=leader_scores[i].text
-			var amount := (int(amounts.get(str(ladder[i]["id"]),0)) if closed else (CareerDM.prize(i+1) if prize_season else 0)) if i<ladder.size() else 0
-			var paid_here := closed and i<ladder.size() and paid.has(str(ladder[i]["id"]))
-			leader_prizes[i].text=("$%d"%amount+(" ✓" if paid_here else " · "+"ожидает" if closed else "")) if amount>0 else "—"
-			leader_prizes[i].tooltip_text="Начислено" if closed and i<ladder.size() and paid.has(str(ladder[i]["id"])) else ("Ожидает выплаты" if closed else "Приз при сохранении места")
+			var leader_receipt: Dictionary=receipts["entries"].get(occupant,receipts["empty"])
+			leader_prizes[i].text=leader_receipt["text"]
+			leader_prizes[i].tooltip_text=leader_receipt["hint"]
 		tree.clear()
 		var head := tree.create_item()
 		var rank := 0
 		var matched := []
-		var needle := search.text.strip_edges().to_lower()
-		var focus_id := str(pager.get("profile_focus",""))
 		var focus_item: TreeItem=null
 		pager.erase("profile_focus")
 		for i in range(ladder.size()):
 			var r: Dictionary=ladder[i]
 			var id := str(r["id"])
 			if id=="you": rank=i+1
-			if not needle.is_empty() and not str(r["name"]).to_lower().contains(needle) and not id.to_lower().contains(needle): continue
-			if not focus_id.is_empty() and id==focus_id: pager["page"]=floori(float(matched.size())/page_size)
+			if not listing.matches(id,needle): continue
+			if not focus_id.is_empty() and id==focus_id and listing.names.has(id): pager["page"]=floori(float(matched.size())/page_size)
 			matched.append(i)
 		tree.visible=not matched.is_empty()
 		empty_search.visible=matched.is_empty() and not ladder.is_empty()
@@ -3932,7 +3959,9 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		for i in matched.slice(offset,offset+page_size):
 			var r: Dictionary=ladder[i]
 			var id := str(r["id"])
-			var identity := identities.entry(ui,id)
+			var accessible := listing.names.has(id)
+			var nickname := listing.caption(id)
+			var identity := identities.entry(ui,id,listing.people)
 			var member := str(identity["status"])
 			var kills := SeasonIdentity.counter(r,1)
 			var deaths := SeasonIdentity.counter(r,2)
@@ -3943,19 +3972,23 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			var kd := DMScores.ratio(kills,deaths)
 			var hs := DMScores.hs_percent(kills,SeasonIdentity.counter(r,3))
 			var item := tree.create_item(head)
-			var amount := int(amounts.get(id,0)) if closed else (CareerDM.prize(i+1) if prize_season else 0)
-			var reward_text := ("$%d"%amount+(" ✓" if paid.has(id) else " …" if closed else "")) if amount>0 else "—"
+			var receipt: Dictionary=receipts["entries"].get(id,receipts["empty"])
+			var amount := int(receipt["amount"])
+			var reward_text := str(receipt["text"])
+			var points := CareerDM._whole(r.get("points"))
+			var score := str(points) if points>=0 else "—"
 			var values: Array
 			if compact_board:
-				values=[i+1,r["name"],"" if identity["logo"]!=null else "—",identity["elo"],k,d,r["points"],reward_text]
+				values=[i+1,nickname,"" if identity["logo"]!=null else "—",identity["elo"],k,d,score,reward_text]
 			else:
-				values=[i+1,r["name"],member,identity["elo"],minutes,k,d,kd,hs,r["points"],reward_text]
+				values=[i+1,nickname,member,identity["elo"],minutes,k,d,kd,hs,score,reward_text]
 			for j in range(values.size()):
 				var tint := display_status_color(member) if not compact_board and j==2 else (ICE if id=="you" else WHITE)
 				_cell(item,j,str(values[j]),tint)
-			item.set_metadata(0,id)
-			for col in range(tree.columns): item.set_selectable(col,true)
-			item.set_tooltip_text(1,"%s · Открыть профиль DM\n%s мин. · K/D %s · HS %s"%[r["name"],minutes,kd,hs])
+			item.set_metadata(0,id if accessible else "")
+			for col in range(tree.columns): item.set_selectable(col,accessible)
+			var profile_hint := nickname+" · Открыть профиль DM" if accessible else StandingView.HIDDEN
+			item.set_tooltip_text(1,"%s\n%s мин. · K/D %s · HS %s"%[profile_hint,minutes,kd,hs])
 			item.set_tooltip_text(2,(str(identity["club"])+" · " if not str(identity["club"]).is_empty() else "")+member)
 			if identity["logo"]!=null:
 				item.set_icon(2,identity["logo"])
@@ -3967,12 +4000,11 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			item.set_tooltip_text(kills_column,"Убийства за сезон: "+k)
 			item.set_tooltip_text(kills_column+1,"Смерти за сезон: "+d)
 			item.set_text_alignment(1,HORIZONTAL_ALIGNMENT_LEFT)
-			item.set_icon(1,Art.account_avatar(ui.career,id))
+			item.set_icon(1,listing.portrait(ui.career,id))
 			item.set_icon_max_width(1,25)
 			item.set_custom_color(points_column,STUDIO_MINT)
-			item.set_custom_color(prize_column,STUDIO_MINT if amount>0 and closed and paid.has(id) else (Color("#ffcf83") if amount>0 else STUDIO_MUTE))
-			if amount>0:
-				item.set_tooltip_text(prize_column,"Начислено" if closed and paid.has(id) else ("Ожидает выплаты" if closed else "Прогноз, выплата в конце месяца"))
+			item.set_custom_color(prize_column,STUDIO_MINT if receipt["paid"] else (Color("#ffcf83") if amount>0 else STUDIO_MUTE))
+			item.set_tooltip_text(prize_column,str(receipt["hint"]))
 			if amount>0 or i<3 or id=="you":
 				for col in range(tree.columns): item.set_custom_bg_color(col,Color("#20453f") if id=="you" else (Color("#362f24") if i==0 and amount>0 else Color("#1b353b")))
 			if i<3:
@@ -3982,7 +4014,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				item.set_custom_color(0,SeasonIdentity.INKS[i])
 				item.set_custom_font(0,UISizes.strong_font(UISizes.make_theme().default_font))
 				item.set_tooltip_text(0,"%d место · %s"%[i+1,SeasonIdentity.NAMES[i]])
-			if not focus_id.is_empty() and id==focus_id: focus_item=item
+			if accessible and not focus_id.is_empty() and id==focus_id: focus_item=item
 		if focus_item!=null:
 			focus_item.select(0)
 			tree.scroll_to_item(focus_item,true)
@@ -3994,24 +4026,14 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		mine.disabled=rank==0
 		mine.tooltip_text="Позиция появится после квалификации." if rank==0 else "Показать моё место в таблице"
 		note.text=("#%d"%rank if rank>0 else "—")+"\n"+"Участников: %d"%ladder.size()
-		var own: Dictionary=s.get("career_seasons",{}).get(str(key),{}).get("you",{})
-		var total: Array=snapshot.get("own_total",[0,0,0,0]) if closed else own.get("total",[0,0,0,0])
-		var own_amount := int(amounts.get("you",0)) if closed else (CareerDM.prize(rank) if prize_season else 0)
-		if own_amount>0:
-			note.text+="\n"+("Получено: $%d" if closed and paid.has("you") else ("Ожидается: $%d" if closed else "Текущий приз: $%d"))%own_amount
-		var min_minutes := CareerDM.MIN_RANK_MINUTES if version>=2 else 120
-		var min_contacts := CareerDM.MIN_RANK_ENCOUNTERS if version>=2 else 100
-		var rank_days := int(snapshot.get("own_rank_days",0)) if closed else int(own.get("rank_days",0))
-		qualifying.text="Квалификация\n%d / %d мин. · %d / %d контактов"%[total[0],min_minutes,int(total[1])+int(total[2]),min_contacts]
-		var progress := minf(float(total[0])/float(min_minutes),float(int(total[1])+int(total[2]))/float(min_contacts))
-		if version>=2:
-			qualifying.text+="\n%d / %d игровых дней"%[rank_days,CareerDM.MIN_RANK_DAYS]
-			qualifying.text+="\nЗа день: от %d мин. и %d контактов."%[CareerDM.MIN_DAY_MINUTES,CareerDM.MIN_DAY_ENCOUNTERS]
-			progress=minf(progress,float(rank_days)/float(CareerDM.MIN_RANK_DAYS))
-		if not closed and Moderation.banned(ui.career,"you"):
-			qualifying.text+="\n"+"Дисквалификация: активный бан"
-			progress=0.0
-		qualify_bar.value=clampf(progress,0.0,1.0)
+		var own_receipt: Dictionary=receipts["entries"].get("you",receipts["empty"])
+		if not str(own_receipt["note"]).is_empty(): note.text+="\n"+str(own_receipt["note"])
+		var ranking_row: Dictionary=ladder[rank-1] if rank>0 else {}
+		var active_month := not closed and not legacy and key==first
+		var qualification := SeasonReceipt.qualification(s,key,day,snapshot,legacy,version,ranking_row,active_month,active_month and Moderation.banned(ui.career,"you"))
+		qualifying.text=qualification["text"]
+		qualify_bar.visible=float(qualification["progress"])>=0.0
+		qualify_bar.value=clampf(float(qualification["progress"]),0.0,1.0)
 		var bounds := Dates.month_bounds(key)
 		season_dates.text=Calendar.date_text(bounds.x)+" — "+Calendar.date_text(bounds.y)+"\n"+("Дней до конца: %d"%maxi(0,bounds.y-day+1) if day<=bounds.y else "Сезон завершён")
 		month_bar.value=clampf(float(day-bounds.x+1)/float(bounds.y-bounds.x+1),0.0,1.0)
@@ -4020,7 +4042,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		elif version>=2:
 			var tracked := int(snapshot.get("tracked_from",key)) if closed else maxi(key,int(s.get("ranking_started_day",key)))
 			if tracked>key: season_dates.text+="\n"+"Новые правила с %s"%Calendar.date_text(tracked)
-		if ladder.is_empty(): note.text="Без места"
+		if ladder.is_empty() and str(own_receipt["note"]).is_empty(): note.text="Без места"
 	picker.select(0)
 	for i in range(picker.item_count):
 		if int(picker.get_item_metadata(i))==int(ui.get_meta("dm_season_month",first)):

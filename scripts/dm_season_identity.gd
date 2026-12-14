@@ -4,7 +4,7 @@ extends RefCounted
 # or employer. Resolve these once per displayed person in the current render.
 const Clubs = preload("res://scripts/professional_club_badge.gd")
 const Marks = preload("res://scripts/club_marks.gd")
-const World = preload("res://scripts/faceit_world.gd")
+const Contacts = preload("res://scripts/dm_contact_view.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const Level = preload("res://scripts/faceit_level_badge.gd")
 const MEDAL_PATHS := [
@@ -73,13 +73,20 @@ static func _rating(c: Dictionary,id: String,person: Dictionary) -> int:
 	if not (elo is int or elo is float) or not is_finite(float(elo)) or float(elo)<1 or floor(float(elo))!=float(elo): return 0
 	return int(elo)
 
-func entry(ui,id: String) -> Dictionary:
+func entry(ui,id: String,actors: Variant=null) -> Dictionary:
 	if _people.has(id): return _people[id]
 	var c: Dictionary=ui.career
-	var person: Dictionary=c if id=="you" else World.profile(c,id)
+	var person: Dictionary=actors.get(id,{}) if actors is Dictionary else Contacts.profile(c,id)
+	if person.is_empty():
+		return {"status":"—","club":"","logo":null,"elo":"—","badge":null,"hint":"Профиль недоступен"}
 	if _rosters.is_empty(): _rosters=Clubs.ui_context(c,false)
-	# The DM leaderboard ranks physical players, not FACEIT aliases.
-	var tag := Clubs.current(ui,id,true,_rosters)
+	# The snapshot already resolved the public character. Reuse the same
+	# verified club index instead of looking up each replacement slot again.
+	var tag := ""
+	if id=="you":
+		tag=Clubs.current(ui,id,true,_rosters)
+	elif not person.has("retired_day") and not bool(person.get("retired",false)):
+		tag=str(_rosters["affiliations"].get(id,""))
 	var elo := _rating(c,id,person)
 	var member := DM.display_status(c,person,DM.stamp(c)) if not person.is_empty() else "—"
 	var data := {

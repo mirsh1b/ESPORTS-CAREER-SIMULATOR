@@ -122,26 +122,15 @@ static func _entry(person: Dictionary,slot: int,record: Dictionary,today: int) -
 		"retired":retired,
 		"total":wins+losses if verified else -1,"score":"%d : %d"%[wins,losses] if verified else "—"}
 
-# Called on opening the contacts tab only. Across a live refresh retain
-# plain ID-to-index hints, never profiles or someone else's account data.
-static func directory(c: Dictionary,prefs: Dictionary) -> Array:
-	var scope := _scope(c)
-	var viewer := Compare.viewer(c)
-	if prefs.get("viewer")!=viewer or scope.is_empty():
-		prefs.clear()
-		prefs["viewer"]=viewer
-	if scope.is_empty(): return []
-	var roster: Variant=c.get("faceit_players",[])
-	if not roster is Array: return []
-	var today := int(c.get("day",1))
-	var archive := _archive(c)
+# The directory may supply validated slot hints across its own refresh.
+# Standings always pass fresh hints, scoped to one visible table.
+static func roster_slots(roster: Array,archive: Dictionary,today: int,candidates: Dictionary,prefs: Dictionary) -> Dictionary:
 	var old: Dictionary=prefs.get("slots",{})
 	var signature := [today,roster.size(),archive.size()]
 	var unchanged: bool=prefs.get("signature")==signature
 	var missing := {}
 	var slots := {}
-	for id in scope["known"]:
-		if not id is String or not _eligible(scope,id,today): continue
+	for id in candidates:
 		var slot := int(old.get(id,-2))
 		if slot>=0 and slot<roster.size() and roster[slot] is Dictionary and roster[slot].get("id")==id:
 			slots[id]=slot
@@ -159,6 +148,25 @@ static func directory(c: Dictionary,prefs: Dictionary) -> Array:
 		for id in missing: slots[id]=-1
 	prefs["slots"]=slots
 	prefs["signature"]=signature
+	return slots
+
+# Called on opening the contacts tab only. Across a live refresh retain
+# plain ID-to-index hints, never profiles or someone else's account data.
+static func directory(c: Dictionary,prefs: Dictionary) -> Array:
+	var scope := _scope(c)
+	var viewer := Compare.viewer(c)
+	if prefs.get("viewer")!=viewer or scope.is_empty():
+		prefs.clear()
+		prefs["viewer"]=viewer
+	if scope.is_empty(): return []
+	var roster: Variant=c.get("faceit_players",[])
+	if not roster is Array: return []
+	var today := int(c.get("day",1))
+	var archive := _archive(c)
+	var candidates := {}
+	for id in scope["known"]:
+		if id is String and _eligible(scope,id,today): candidates[id]=true
+	var slots := roster_slots(roster,archive,today,candidates,prefs)
 	var result := []
 	for id in slots:
 		var person := _person(roster,archive,int(slots[id]),id)

@@ -4,6 +4,7 @@ extends RefCounted
 # recompute the podium or swap a selected PB for a different recent one.
 const DM = preload("res://scripts/cybershoke.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
+const Contacts = preload("res://scripts/dm_contact_view.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Score = preload("res://scripts/dm_view/scoreboard.gd")
 const PAGE_SIZE := 100
@@ -122,12 +123,15 @@ static func _line(who: String,record: Dictionary) -> String:
 
 static func selection_text(c: Dictionary,record: Dictionary,pace: int) -> String:
 	var id := str(record.get("id",""))
-	if id.is_empty() or id=="you" or id.begins_with("npc_alt_"): return ""
+	if id=="you": return ""
+	var subject := Contacts.profile(c,id)
+	if subject.is_empty(): return ""
+	var name := str(subject["name"]).strip_edges()
 	var version := int(record.get("combat_version",0))
 	if pace==2 or version<2:
-		return "Архив до ребаланса. Сравнение с новыми правилами недоступно.\n"+_line(str(record.get("name","Игрок")),record)
+		return "Архив до ребаланса. Сравнение с новыми правилами недоступно.\n"+_line(name,record)
 	if version!=(3 if pace==0 else 2): return "Нет подтверждённых данных о формате этого рекорда."
-	var selected := _line(str(record.get("name","Игрок")),record)
+	var selected := _line(name,record)
 	if int(record.get("elo",0))<=0: return selected+"\nУровень FACEIT на момент рекорда не сохранён. Сравнение недоступно."
 	if record.get("map") not in DM.Maps.ARCHIVE or record.get("weapon") not in DM.WEAPONS:
 		return selected+"\nНет сопоставимых данных о карте или оружии."

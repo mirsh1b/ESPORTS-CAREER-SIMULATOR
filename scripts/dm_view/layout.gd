@@ -31,22 +31,35 @@ var _horizontal := PackedVector4Array()
 var _spawn_mouths := PackedVector2Array()
 
 # Each layout is immutable after _build. Index original shapes in their
-# insertion order; a lookup only rejects shapes too far from the whole query.
-# The same exact intersection tests below still choose the nearest hit.
+# insertion order. Only spatially impossible shapes and back-facing walls
+# are skipped. The exact nearest hit remains available via fraction().
+const VISIBLE_AT := 0.999
 const CELL_SIZE := 8.0
 const LOCAL_REACH := 8.0
 const WALK_MARGIN := 1.5
 const PAD := 0.25  # Conservative, including the wall-end test's 0.0001.
 
 class GeometryCell:
-	var vertical := PackedVector4Array()
-	var horizontal := PackedVector4Array()
+	# Index by travel sign, not normal: a +X segment can only meet -X faces.
+	var plus_x := PackedVector4Array()
+	var minus_x := PackedVector4Array()
+	var plus_y := PackedVector4Array()
+	var minus_y := PackedVector4Array()
 	var low_blocks := []
 	var high_blocks := []
 	var areas := []
 	var obstacles := []
 
+	func add_vertical(v: Vector4) -> void:
+		if v.w < 0.0: plus_x.append(v)
+		else: minus_x.append(v)
+
+	func add_horizontal(h: Vector4) -> void:
+		if h.w < 0.0: plus_y.append(h)
+		else: minus_y.append(h)
+
 var _cells := {}
+var _whole: GeometryCell
 
 static func _cell_key(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x / CELL_SIZE), floori(p.y / CELL_SIZE))
@@ -68,12 +81,21 @@ func _touching(bounds: Rect2, reach: float) -> Array[GeometryCell]:
 
 func _index_geometry() -> void:
 	_cells.clear()
+	_whole = null
+	# Outside the built-in axial layouts fall back to the original arrays.
 	for v in _vertical:
-		for bucket in _touching(Rect2(v.x, v.y, 0.0, v.z - v.y), LOCAL_REACH):
-			bucket.vertical.append(v)
+		if not v.is_finite() or absf(v.w)!=1.0: return
 	for h in _horizontal:
+		if not h.is_finite() or absf(h.w)!=1.0: return
+	_whole = GeometryCell.new()
+	for v in _vertical:
+		_whole.add_vertical(v)
+		for bucket in _touching(Rect2(v.x, v.y, 0.0, v.z - v.y), LOCAL_REACH):
+			bucket.add_vertical(v)
+	for h in _horizontal:
+		_whole.add_horizontal(h)
 		for bucket in _touching(Rect2(h.y, h.x, h.z - h.y, 0.0), LOCAL_REACH):
-			bucket.horizontal.append(h)
+			bucket.add_horizontal(h)
 	for area: Rect2 in floors:
 		for bucket in _touching(area, WALK_MARGIN):
 			bucket.areas.append(area)
@@ -327,32 +349,44 @@ func room_link(a: Vector2,b: Vector2,margin: float) -> bool:
 	return true
 
 func fraction(a: Vector2,b: Vector2,low := false) -> float:
+	return _clip_fraction(a,b,low,0.0)
+
+# The running minimum never increases. Only boolean callers may stop at
+# a strictly smaller value; an exact threshold hit still needs the rest.
+func _clip_fraction(a: Vector2,b: Vector2,low: bool,stop_below: float) -> float:
 	var seen := 1.0
 	var line := b-a
 	if line.length_squared() <= 0.00001: return seen
 	# All wall segments are axial. Clip to the first boundary, even if the
 	# endpoint itself is in a different walkable space behind two corners.
 	# Every point of a short segment lies within LOCAL_REACH of its
-	# midpoint on both axes. Longer spans use the original full scan.
+	# midpoint on both axes. Longer spans use the whole-map direction list.
 	var local: GeometryCell
-	if absf(line.x) <= LOCAL_REACH * 2.0 and absf(line.y) <= LOCAL_REACH * 2.0 and a.is_finite():
-		local = _cells.get(_cell_key(a + line * 0.5))
+	var oriented: GeometryCell
+	if a.is_finite() and line.is_finite():
+		if absf(line.x) <= LOCAL_REACH * 2.0 and absf(line.y) <= LOCAL_REACH * 2.0:
+			local = _cells.get(_cell_key(a + line * 0.5))
+		oriented = local if local != null else _whole
 	if absf(line.x)>0.00001:
-		var vertical := local.vertical if local != null else _vertical
+		var vertical := (oriented.plus_x if line.x>0.0 else oriented.minus_x) if oriented != null else _vertical
 		for v in vertical:
 			if v.w*line.x>=0.0: continue
 			var t := (v.x-a.x)/line.x
 			if t>=0.0 and t<seen:
 				var at := a.y+line.y*t
-				if at>=v.y-0.0001 and at<=v.z+0.0001: seen=t
+				if at>=v.y-0.0001 and at<=v.z+0.0001:
+					seen = t
+					if seen < stop_below: return seen
 	if absf(line.y)>0.00001:
-		var horizontal := local.horizontal if local != null else _horizontal
+		var horizontal := (oriented.plus_y if line.y>0.0 else oriented.minus_y) if oriented != null else _horizontal
 		for h in horizontal:
 			if h.w*line.y>=0.0: continue
 			var t := (h.x-a.y)/line.y
 			if t>=0.0 and t<seen:
 				var at := a.x+line.x*t
-				if at>=h.y-0.0001 and at<=h.z+0.0001: seen=t
+				if at>=h.y-0.0001 and at<=h.z+0.0001:
+					seen = t
+					if seen < stop_below: return seen
 	var blocks: Array = cover if low else high_cover
 	if local != null: blocks = local.low_blocks if low else local.high_blocks
 	var coarse := Rect2(a,line).abs().grow(0.0001)
@@ -370,11 +404,13 @@ func fraction(a: Vector2,b: Vector2,low := false) -> float:
 				left[k] = minf(entry,exit)
 				right[k] = maxf(entry,exit)
 		var hit := maxf(left.x,left.y)
-		if not outside and hit>=0.0 and hit<seen and hit<=minf(right.x,right.y): seen = hit
+		if not outside and hit>=0.0 and hit<seen and hit<=minf(right.x,right.y):
+			seen = hit
+			if seen < stop_below: return seen
 	return seen
 
 func clear(a: Vector2,b: Vector2) -> bool:
-	return fraction(a,b)>=0.999
+	return _clip_fraction(a,b,false,VISIBLE_AT)>=VISIBLE_AT
 
 # A knee-height decorative cue cannot be seen through a low crate even when
 # both characters have open sight above it. This never selects an encounter.
@@ -382,4 +418,4 @@ func accent_clear(a: Vector3,b: Vector3) -> bool:
 	var start := ground(a)
 	var end := ground(b)
 	var low := minf(a.y-elevation(start),b.y-elevation(end)) < 1.02
-	return fraction(start,end,low)>=0.999
+	return _clip_fraction(start,end,low,VISIBLE_AT)>=VISIBLE_AT

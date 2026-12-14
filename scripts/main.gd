@@ -7205,7 +7205,10 @@ func _calendar_sleep() -> void:
 		var before := _live_page_stamp()
 		# Keep every NPC, match, training and event tick; only avoid rebuilding
 		# unrelated UI panels while the player is waiting for the next morning.
-		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"),stop)
+		# At MAX, share the live frame budget with nested calendar jobs. A
+		# round that already yielded must not pay for the previous frame again.
+		var skip_max := morning_speed==MorningSkipSpeed.MAXIMUM
+		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"),stop,skip_max)
 		var after := _live_page_stamp()
 		var elapsed := after - before
 		if elapsed<=0: break

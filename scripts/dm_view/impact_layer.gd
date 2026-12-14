@@ -16,6 +16,8 @@ var _plan: Layout
 var _mode: int = Impact.Setting.OFF
 var _budget := false
 var _cursor := 0
+var _has_live := false
+var _has_air := false
 
 class Burst:
 	var age := -1.0
@@ -55,6 +57,8 @@ func attach(arena) -> void:
 	if _mode == Impact.Setting.FULL: Impact.prepare()
 
 func _clear() -> void:
+	_has_live = false
+	_has_air = false
 	for burst in _pool: burst.clear()
 	queue_redraw()
 
@@ -64,6 +68,11 @@ func _advance(elapsed: float, detailed: bool, rewind: bool) -> void:
 		_mode = Duel.effects_preference()
 	if _mode == Impact.Setting.OFF: return
 	_budget = not detailed or get_screen_transform().get_scale().x < 1.0
+	# Keep the original sample of the projection budget even if the
+	# first contact arrives later in this same presentation pass.
+	if not _has_live: return
+	_has_live = false
+	_has_air = false
 	var lifetime := Impact.FLASH_TIME if _mode == Impact.Setting.REDUCED else Impact.Playback.DURATION
 	for burst in _pool:
 		if burst.age < 0.0: continue
@@ -72,7 +81,13 @@ func _advance(elapsed: float, detailed: bool, rewind: bool) -> void:
 		if previous < Impact.AIR_TIME: queue_redraw()
 		if burst.age >= lifetime:
 			burst.clear()
-		elif _mode == Impact.Setting.FULL:
+			continue
+		# Match the old traversal and the old airborne redraw predicates,
+		# including unusual age input. Decals still update below on this pass.
+		if not (burst.age<0.0):
+			_has_live = true
+			if burst.age>=0.0 and burst.age<Impact.AIR_TIME: _has_air = true
+		if _mode == Impact.Setting.FULL:
 			# Only skip repeated samples inside the flat part of all four curves.
 			# The first frame crossing either boundary (even at x4) still updates.
 			if previous >= STAMP_SETTLED and previous <= burst.age and burst.age <= FADE_START and not burst.marks.is_empty():
@@ -85,6 +100,8 @@ func _record(serial: int, source: Vector3, point: Vector3, feet: Vector3) -> voi
 	_cursor = (_cursor+1)%Impact.MAX_BURSTS
 	burst.clear()
 	burst.age = 0.0
+	_has_live = true
+	_has_air = true
 	burst.serial = serial
 	burst.point = point
 	burst.travel = source.direction_to(point)
@@ -93,10 +110,7 @@ func _record(serial: int, source: Vector3, point: Vector3, feet: Vector3) -> voi
 	queue_redraw()
 
 func _reproject() -> void:
-	for burst in _pool:
-		if burst.age >= 0.0 and burst.age < Impact.AIR_TIME:
-			queue_redraw()
-			return
+	if _has_air: queue_redraw()
 
 func _draw() -> void:
 	if _mode == Impact.Setting.OFF or not is_instance_valid(_camera) or size.y < 2: return

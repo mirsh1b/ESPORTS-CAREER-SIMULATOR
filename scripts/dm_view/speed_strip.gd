@@ -16,6 +16,8 @@ func setup(ui) -> void:
 	var selected := _tile(MINT,MINT)
 	var focus := _tile(Color.TRANSPARENT,Color("#ffe18e"))
 	focus.set_border_width_all(2)
+	# Practice supplies its own clock and keeps its original setter.
+	var choose := Callable(ui,"_clock_speed_pressed") if ui.has_method("_clock_speed_pressed") else Callable(ui,"_set_clock_speed")
 	for value in [1,2,3,4]:
 		var speed := float(value)
 		var b := Button.new()
@@ -40,7 +42,7 @@ func setup(ui) -> void:
 		b.add_theme_color_override("font_pressed_color",INK)
 		b.add_theme_color_override("font_hover_pressed_color",INK)
 		b.add_theme_color_override("font_disabled_color",Color("#74938e"))
-		b.pressed.connect(Callable(ui,"_set_clock_speed").bind(speed,true))
+		b.pressed.connect(choose.bind(speed,true))
 		ui.clock_speed_buttons.append(b)
 		add_child(b)
 

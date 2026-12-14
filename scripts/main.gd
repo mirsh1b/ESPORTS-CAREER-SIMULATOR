@@ -5932,7 +5932,7 @@ func _advance_live_segment(start: int, minutes: int, excluded: Array, tree: Scen
 
 
 func _build_clock_controls(parent: Control, global: bool = false) -> void:
-	var toggle := _button("CONTINUE TIME", Callable(self, "_toggle_clock"), true)
+	var toggle := _button("CONTINUE TIME", Callable(self, "_clock_toggle_pressed"), true)
 	toggle.name = "GlobalTimeToggle" if global else "LocalTimeToggle"
 	toggle.custom_minimum_size = Vector2(108, 36)
 	if global:
@@ -5947,7 +5947,7 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 	speeds.append(CLOCK_MAX_SPEED)
 	for speed in speeds:
 		var caption := "MAX" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed)
-		var button := _button(caption, Callable(self, "_set_clock_speed").bind(float(speed)), false)
+		var button := _button(caption, Callable(self, "_clock_speed_pressed").bind(float(speed)), false)
 		button.name = ("GlobalTimeSpeed" if global else "LocalTimeSpeed") + ("Max" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else str(int(speed)))
 		button.toggle_mode = true
 		button.custom_minimum_size = Vector2(42, 36)
@@ -6025,6 +6025,25 @@ func _dm_clock_active() -> bool:
 
 func _dm_clock_available() -> bool:
 	return startup_complete and _dm_clock_active() and not dm_stop and not close_requested and not closing_career and not planner_running
+
+func _dm_clock_button_defocused() -> bool:
+	# Windows focus loss gives a captured native Button a cleanup mouse-up
+	# after the root loses focus. It must not click a live match's clock.
+	if not _dm_clock_active() or dm_waiting or DisplayServer.get_name()!="Windows": return false
+	var window := get_window()
+	if not is_instance_valid(window) or window.has_focus(): return false
+	var active: Dictionary = career.get("cybershoke",{}).get("session",{})
+	return active.has("live_ticks")
+
+func _clock_toggle_pressed() -> void:
+	if not _dm_clock_button_defocused(): _toggle_clock()
+
+func _clock_speed_pressed(speed: float,dm_only: bool = false) -> void:
+	if _dm_clock_button_defocused():
+		# Toggle buttons already changed their visual mark in BaseButton.
+		_refresh_time_controls()
+		return
+	_set_clock_speed(speed,dm_only)
 
 # The compact 3D strip and the global controls share the same mode gate.
 # Queue pacing stays unchanged; MAX belongs only to the roster.
@@ -9179,7 +9198,7 @@ func _dm_saved_roster_speed(active: Dictionary) -> float:
 
 func _dm_restore_roster_speed(active: Dictionary) -> void:
 	var preferred := _dm_saved_roster_speed(active)
-	if preferred>=0.0: _set_clock_speed(preferred,true)
+	if preferred>=0.0: _clock_speed_pressed(preferred,true)
 
 # Queue only: keep the ordinary compressed calendar until we actually join.
 func _dm_wait_step(server: int) -> bool:

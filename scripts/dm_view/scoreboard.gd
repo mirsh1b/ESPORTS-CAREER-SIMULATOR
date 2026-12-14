@@ -248,7 +248,7 @@ func _compact_banner(x: float,cy: float,width: float,live: String) -> void:
 	var session := clock(_seconds,_goal)
 	var clock_width: float = ceilf(BOLD.get_string_size(session,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_px).x)+5.0
 	if _goal>0 and clock_width>limit:
-		session = clock(_seconds)
+		session = clock(_seconds,0)
 		clock_width = ceilf(BOLD.get_string_size(session,HORIZONTAL_ALIGNMENT_LEFT,-1,clock_px).x)+5.0
 	clock_width = maxf(62.0,clock_width)
 	var clock_x := x+width-clock_width-13.0

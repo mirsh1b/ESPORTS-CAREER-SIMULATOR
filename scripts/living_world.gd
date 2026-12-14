@@ -710,8 +710,17 @@ static func _settle_person_training(p: Dictionary,day: int,id: String,job: Dicti
 # Only wake-ups and training slots need these lookups. Walk from the back:
 # the full index(c) overwrites duplicate legacy IDs with their final row.
 # Never retain a profile across a worker handoff instead of re-resolving it.
-static func _appointment_index(c: Dictionary,owners: Array) -> Dictionary:
+static func _appointment_index(c: Dictionary,owners: Array, dispatch: Variant = null) -> Dictionary:
 	var players: Array=c.get("faceit_players",[])
+	if dispatch!=null and dispatch.prepare(c):
+		# Resolve every requested identity again, also after worker joins.
+		# Fall back to the full live lookup on a missing/replaced profile.
+		for raw in owners:
+			var uid:=str(raw)
+			var slot:=int(dispatch.slot_of.get(uid,-1))
+			if slot<0 or slot>=players.size() or not is_same(players[slot],dispatch.by_id.get(uid)) or players[slot].get("id")!=uid:
+				return _appointment_index(c,owners)
+		return dispatch.by_id
 	if owners.size()>=players.size(): return index(c)
 	var needed := {}
 	for raw in owners: needed[str(raw)]=true
@@ -729,10 +738,10 @@ static func _appointment_index(c: Dictionary,owners: Array) -> Dictionary:
 
 # Training jobs operate on detached physical NPC rows. Keep the due list
 # intact while calculating, then validate and credit in original order.
-static func _complete_person_training(c: Dictionary,finished: Array,day: int,minute: int,tree: SceneTree) -> void:
+static func _complete_person_training(c: Dictionary,finished: Array,day: int,minute: int,tree: SceneTree, dispatch: Variant = null) -> void:
 	if finished.is_empty(): return
 	var started:=Time.get_ticks_usec()
-	var by_id:=_appointment_index(c,finished)
+	var by_id:=_appointment_index(c,finished,dispatch)
 	var generation := tree==null and Scheduler.generation_coordinator()
 	var budget := Scheduler.capacity(generation)
 	# Scale cooperative training to the full gameplay pool as well.
@@ -791,7 +800,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 				await Scheduler.run_cooperative(execute,jobs.size(),Scheduler.capacity(),tree,Scheduler.WORLD,"Independent NPC training")
 			for i in range(jobs.size()):
 				if results[i] is Array: jobs[i]["delta"]=results[i]
-			by_id=_appointment_index(c,finished)
+			by_id=_appointment_index(c,finished,dispatch)
 		else:
 			job_by_id.clear()
 		for i in range(count):
@@ -802,7 +811,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 				_settle_person_training(person,day,id,job_by_id.get(id,{}))
 		if tree!=null and Time.get_ticks_usec()-started>=4000:
 			await tree.process_frame
-			if not finished.is_empty(): by_id=_appointment_index(c,finished)
+			if not finished.is_empty(): by_id=_appointment_index(c,finished,dispatch)
 			started=Time.get_ticks_usec()
 
 static func _add_slot(slots: Dictionary,minute: int,id: String) -> void:
@@ -846,12 +855,18 @@ static func personal_boundaries(c: Dictionary,day: int) -> Array:
 
 # Calendar only needs the nearest strictly future boundary. Read live slots
 # on every step because a completed activity can schedule a retry or finish.
-static func next_personal_boundary(c: Dictionary,day: int,minute: int,limit: int) -> int:
+static func next_personal_boundary(c: Dictionary,day: int,minute: int,limit: int, dispatch: Variant = null) -> int:
 	var s: Dictionary=c.get("living_world",{})
 	if int(s.get("personal_clock_day",Activity.LifeTime.NONE))!=day: return limit
-	# No integer timestamp can split a one-minute segment. Keep the full
-	# scan on wider segments (including legacy slot keys and late retries).
 	if limit<=minute+1: return limit
+	# A regular AIM step can contain at most two interior minutes. Probe
+	# live slot membership, so retries and new completions are seen at once.
+	# Legacy noncanonical keys and longer ranges keep the exact full scan.
+	if dispatch!=null and limit<=minute+3 and dispatch.canonical_slots(s,day):
+		for probe in range(minute+1,limit):
+			var lookup:=str(probe)
+			if s["sleep_slots"].has(lookup) or s["training_slots"].has(lookup) or s["training_finish_slots"].has(lookup): return probe
+		return limit
 	var next:=limit
 	for key in ["sleep_slots","training_slots","training_finish_slots"]:
 		for raw in s.get(key,{}):
@@ -861,7 +876,7 @@ static func next_personal_boundary(c: Dictionary,day: int,minute: int,limit: int
 				if next==minute+1: return next
 	return next
 
-static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=[],tree: SceneTree=null) -> void:
+static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=[],tree: SceneTree=null, dispatch: Variant = null) -> void:
 	var s: Dictionary=c.get("living_world",{})
 	if int(s.get("personal_clock_day",Activity.LifeTime.NONE))!=day: return
 	var key:=str(minute)
@@ -872,7 +887,7 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	# Wake-ups, training starts and completions often occupy different
 	# slots. Only build a roster for a phase that actually consumes it.
 	var sleepers: Array=sleeping.get(key,[])
-	var by_id: Dictionary=_appointment_index(c,sleepers) if not sleepers.is_empty() else {}
+	var by_id: Dictionary=_appointment_index(c,sleepers,dispatch) if not sleepers.is_empty() else {}
 	# Completion alone never consults the FACEIT/party exclusion snapshot.
 	var busy := {}
 	if not sleepers.is_empty() or training.has(key):
@@ -901,13 +916,13 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	sleeping.erase(key)
 	# Progress is credited only when the reserved 30 minutes have elapsed.
 	var finished: Array=finishing.get(key,[])
-	if tree!=null: await _complete_person_training(c,finished,day,minute,tree)
+	if tree!=null: await _complete_person_training(c,finished,day,minute,tree,dispatch)
 	else: _complete_person_training(c,finished,day,minute,null)
 	# Settlement can yield. Resolve trainees against the current roster,
 	# never a stale index captured before the wake-up/settlement phase.
 	finishing.erase(key)
 	var trainees: Array=training.get(key,[])
-	if not trainees.is_empty(): by_id=_appointment_index(c,trainees)
+	if not trainees.is_empty(): by_id=_appointment_index(c,trainees,dispatch)
 	started=Time.get_ticks_usec()
 	while not trainees.is_empty():
 		var id:=str(trainees.pop_back())

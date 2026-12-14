@@ -296,6 +296,28 @@ class DispatchIndex:
 	var slot_of: Dictionary = {}
 	var aim_hour := -1
 	var aim_due: Dictionary = {}
+	var _slot_day := -1
+	var _slots: Array = []
+	var _canonical := false
+
+	# LivingWorld._add_slot writes decimal minute strings. Verify existing
+	# keys once per plan, including restored saves, not once per tick.
+	# Keep references only to compare plan identity, not to cache deadlines.
+	func canonical_slots(s: Dictionary,day: int) -> bool:
+		var wake: Variant=s.get("sleep_slots")
+		var start: Variant=s.get("training_slots")
+		var finish: Variant=s.get("training_finish_slots")
+		if not wake is Dictionary or not start is Dictionary or not finish is Dictionary: return false
+		if _slot_day==day and not _slots.is_empty() and is_same(_slots[0],wake) and is_same(_slots[1],start) and is_same(_slots[2],finish):
+			return _canonical
+		_slot_day=day
+		_slots=[wake,start,finish]
+		_canonical=false
+		for group in _slots:
+			for raw in group:
+				if not raw is String or str(int(raw))!=raw: return false
+		_canonical=true
+		return true
 
 	func prepare(c: Dictionary) -> bool:
 		if not c.has("_calendar_checkpoint_inflight") or not bool(c.get("population_schema_v4",false)) or not bool(c.get("catalog_media_removed_v1",false)):
@@ -407,7 +429,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			step=mini(step,Aim.RANKED_POLL_MINUTES-offset)
 		first_step=false
 		if clock_driven:
-			step=World.Life.next_personal_boundary(c,int(c["day"]),minute,minute+step)-minute
+			step=World.Life.next_personal_boundary(c,int(c["day"]),minute,minute+step,dispatch)-minute
 		if live_progress.is_valid():
 			step = mini(step,15)
 		# Deathmatch is a world service, not a side effect of the main-scene
@@ -448,7 +470,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if next_minute in cup_boundaries or aim_event_boundary==at+step:
 				Aim.sync_cups(c)
 		if clock_driven:
-			if tree!=null: await World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [],tree)
+			if tree!=null: await World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [],tree,dispatch)
 			else: World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [])
 		if int(s["minute"]) == CUP_TIME:
 			var evening_started := Time.get_ticks_usec()

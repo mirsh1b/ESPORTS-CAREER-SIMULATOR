@@ -133,7 +133,8 @@ func _initialize() -> void:
 		relation["trust"] = 40
 		relation["tension"] = 0
 	career["elo"] = 700
-	assert(not Rules.validate_party(career,friends).is_empty(), "Low-Elo player cannot queue with an incompatible cold party.")
+	var trio:=friends.slice(0,2)
+	assert(not Rules.validate_party(career,trio).is_empty(), "Low-Elo player cannot queue with an incompatible cold party.")
 	assert(Rules.NPCParties.rating_compatible(0,1000))
 	assert(not Rules.NPCParties.rating_compatible(0,1001))
 	assert(Rules.NPCParties.rating_compatible(1500,2500))
@@ -143,12 +144,16 @@ func _initialize() -> void:
 	assert(Rules.NPCParties.rating_compatible(4000,2000))
 	career["elo"] = 1000
 	career["calendar"] = {"minute":19*60}
-	assert(Rules.validate_party(career,friends).is_empty(), "Compatible party fixture must pass anti-boosting.")
-	var lobby: Dictionary = World.make_lobby(career,friends,"MIRAGE",22)
+	assert(Rules.validate_party(career,trio).is_empty(), "Compatible party fixture must pass anti-boosting.")
+	for oversized in [friends.slice(0,3),friends]:
+		assert(Rules.validate_party(career,oversized)=="PARTY FULL")
+		assert(Rules.queue_party_reason(career,oversized)=="PARTY TOO LARGE")
+		assert(World.make_lobby(career,oversized,"MIRAGE",22).is_empty())
+	var lobby: Dictionary = World.make_lobby(career,trio,"MIRAGE",22)
 	assert(not lobby.is_empty(), "Compatible party must produce a lobby.")
 	assert(lobby["ours"].size()==5 and lobby["theirs"].size()==5)
-	for i in range(4):
-		assert(lobby["ours"][i+1]["id"]==friends[i])
+	for i in range(trio.size()):
+		assert(lobby["ours"][i+1]["id"]==trio[i])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 23
 	Rules.vote(lobby, "ANCIENT", "POLAND", rng)

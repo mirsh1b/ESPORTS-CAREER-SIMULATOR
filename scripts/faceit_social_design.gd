@@ -91,7 +91,7 @@ static func refresh(ui, contacts: Array) -> void:
 		if not bool(contact.get("friend",true)): continue
 		friends+=1
 		online+=int(contact["status"] in ["ONLINE","PARTY","QUEUED FOR FACEIT"])
-	for item in [["SocialPresenceSummary",str(friends)],["SocialOnlineCount",str(online)],["SocialPartyCount","%d / 5" % (ui.party_ids.size()+1)]]:
+	for item in [["SocialPresenceSummary",str(friends)],["SocialOnlineCount",str(online)],["SocialPartyCount","%d / %d" % [ui.party_ids.size()+1,Rules.MAX_PARTY_SIZE]]]:
 		var label := ui.page_container.find_child(item[0],true,false) as Label
 		if is_instance_valid(label) and label.text!=item[1]: label.text=item[1]
 	var slots := ui.page_container.find_child("SocialPartySlots",true,false) as HBoxContainer
@@ -158,7 +158,7 @@ static func header(ui, contacts: Array) -> void:
 	slots.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	slots.add_theme_constant_override("separation",3)
 	party.add_child(slots)
-	for i in range(5):
+	for i in range(Rules.MAX_PARTY_SIZE):
 		var slot := Panel.new()
 		slot.custom_minimum_size=Vector2(9,4)
 		slots.add_child(slot)

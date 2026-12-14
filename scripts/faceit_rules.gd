@@ -24,6 +24,8 @@ const NPCParties = preload("res://scripts/npc_parties.gd")
 const DarknetDuo = preload("res://scripts/darknet_duo.gd")
 const RankedContacts = preload("res://scripts/faceit_npc_contacts.gd")
 
+const MAX_PARTY_SIZE := SharedQueue.MAX_PARTY_SIZE
+const PARTY_LIMIT := MAX_PARTY_SIZE-1 # Other players only; the captain isn't in party_ids.
 const LEVEL_MAX = [500, 750, 900, 1050, 1200, 1350, 1530, 1750, 2000]
 const ELITE_ELO := 3000
 const SEASON_DAYS := 182
@@ -916,7 +918,7 @@ static func chat_party(c: Dictionary,id: String,party: Array) -> String:
 	var status := presence(c,id)
 	if status not in ["ONLINE",SharedQueue.STATUS]:
 		return status
-	if party.size()>=4:
+	if party.size()>=PARTY_LIMIT:
 		return "PARTY FULL"
 	var s := social(c)
 	var cold: bool = not id in s["friends"] and not s["requeue_until"].has(id)
@@ -1285,16 +1287,15 @@ static func request_npc_led_recruit(c: Dictionary,id: String,members: Array) -> 
 	return reason
 
 static func queue_party_reason(c: Dictionary, party: Array) -> String:
+	if party.size()>PARTY_LIMIT: return "PARTY TOO LARGE"
 	var contract: Dictionary=c.get("darknet_service",{}).get("active",{})
 	var helper:=str(contract.get("helper_account",""))
 	if not helper.is_empty() and Accounts.active_id(c)==str(contract.get("slot","")) and not helper in party:
 		return "Для совместного буста нужен согласованный напарник в пати."
-	if party.size() == 3:
-		return "FOUR STACK NOT ALLOWED"
 	return validate_party(c,party)
 
 static func validate_party(c: Dictionary, party: Array, incoming_id: String = "") -> String:
-	if party.size() > 4:
+	if party.size() > PARTY_LIMIT:
 		return "PARTY FULL"
 	var owners := {}
 	var low := int(c.get("elo",650))
@@ -2405,7 +2406,7 @@ static func maybe_invite(career: Dictionary, id: String, won: bool, rng: RandomN
 # A normal free-time invitation, not a post-match event. Use actual presence,
 # real party rules, a single weighted roll and saved cooldowns.
 static func process_reciprocal_invite(c: Dictionary,party: Array = []) -> bool:
-	if not Accounts.signed_in(c) or party.size()>=4: return false
+	if not Accounts.signed_in(c) or party.size()>=PARTY_LIMIT: return false
 	var s := social(c)
 	var now := Dialogue.minute(c)
 	var day := int(c.get("day",1))

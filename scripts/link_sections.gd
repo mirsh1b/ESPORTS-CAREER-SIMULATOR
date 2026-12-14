@@ -101,7 +101,7 @@ static func slots(parent: Control, count: int, accent: Color) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",4)
 	parent.add_child(row)
-	for i in range(5):
+	for i in range(Rules.MAX_PARTY_SIZE):
 		var slot := Panel.new()
 		slot.custom_minimum_size=Vector2(12,7)
 		var tone := accent if i<count else Color("#353847")
@@ -110,7 +110,7 @@ static func slots(parent: Control, count: int, accent: Color) -> void:
 		skin.set_corner_radius_all(3)
 		slot.add_theme_stylebox_override("panel",skin)
 		row.add_child(slot)
-	label(row,"%d/5"%count,12,MUTED)
+	label(row,"%d/%d"%[count,Rules.MAX_PARTY_SIZE],12,MUTED)
 
 static func panel(parent: Control, bg: Color=Color("#121722"), ratio: float=1.0) -> VBoxContainer:
 	var p := PanelContainer.new()
@@ -4358,7 +4358,7 @@ static func _guide_mechanics(ui, parent: Control, party: bool, accent: Color) ->
 	var rows: Array
 	if party:
 		rows=[
-			["01","Найди игрока","Find a player","В LINK открой диалоги или поиск пати Underground. Войди в FACEIT, проверь статус игрока и свободные места: максимум пять человек вместе с тобой.","Open LINK messages or Underground LFG. Sign into FACEIT, check presence and available slots: five players including you."],
+			["01","Найди игрока","Find a player","В LINK открой диалоги или поиск пати Underground. Войди в FACEIT, проверь статус игрока и свободные места: максимум три человека вместе с тобой.","Open LINK messages or Underground LFG. Sign into FACEIT, check presence and available slots: three players including you."],
 			["02","Предложи сыграть","Invite to play","Используй приглашение в пати или напиши «Го FACEIT в пати?». Сообщение может запустить реальное приглашение, если система распознает намерение и разрешит действие.","Use a party invite or write 'Want to queue FACEIT?'. A recognized message can trigger a real invite when the action is allowed."],
 			["03","Почему могут отказать","Why players decline","Разница Elo, занятость, усталость, низкое доверие, конфликт, заполненное лобби и лимит повторных приглашений влияют на результат. Незнакомые игроки оценивают интерес к совместной игре отдельно.","Elo gap, availability, fatigue, low trust, conflict, a full lobby and invite cooldown affect the result. Strangers also evaluate their interest in playing together."],
 			["04","После отказа","After a decline","Не повторяй приглашение сразу. Подожди, пока игрок освободится, развивай знакомство и выбирай подходящих по рейтингу партнёров. Перерисовка меню не меняет решение NPC.","Do not immediately repeat an invite. Wait until the player is available, build rapport and choose compatible partners. Reopening the UI does not reroll consent."]
@@ -4388,10 +4388,10 @@ static func _guide_mechanics(ui, parent: Control, party: bool, accent: Color) ->
 	if party:
 		var status := panel(parent,Color("#252019"))
 		label(status,"ТВОЁ ЛОББИ",12,accent)
-		var occupancy := clampi(ui.party_ids.size()+1,1,5)
-		label(status,"%d из 5 игроков"%occupancy,24,INK)
+		var occupancy: int = ui.party_ids.size()+1
+		label(status,"%d из %d игроков"%[occupancy,Rules.MAX_PARTY_SIZE],24,INK)
 		slots(status,occupancy,accent)
-		label(status,"Свободных мест: %d"%(5-occupancy),14,MUTED)
+		label(status,"Свободных мест: %d"%maxi(0,Rules.MAX_PARTY_SIZE-occupancy),14,MUTED)
 		button(ui,parent,"Открыть поиск пати  ›",Callable(ui,"_set_social_tab").bind("LFG"),accent,true).disabled=not Accounts.signed_in(ui.career) or ui.match_busy or ui.activity_busy or ui.planner_running
 	else:
 		_guide_action_cards(ui,parent)

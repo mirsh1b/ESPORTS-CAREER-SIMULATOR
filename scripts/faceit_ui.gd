@@ -347,6 +347,28 @@ static func refresh_online(ui,cooperative: bool=false,queue_event: bool=false) -
 	if is_instance_valid(label) and not label.is_queued_for_deletion():
 		update_online_label(ui,label,population)
 
+# These are team seats filled by matchmaking, never invitation buttons.
+static func _closed_party_seat(ui,content: VBoxContainer,index: int,spacious: bool) -> void:
+	var closed:=VBoxContainer.new()
+	closed.name="FaceitLockedSlot%d"%index
+	closed.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	closed.alignment=BoxContainer.ALIGNMENT_CENTER
+	closed.add_theme_constant_override("separation",8)
+	content.add_child(closed)
+	var mark:=TextureRect.new()
+	mark.texture=SocialDesign.Icons.icon("FILTERS")
+	mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.custom_minimum_size.y=40 if spacious else 26
+	mark.modulate=Color("#b28a78")
+	closed.add_child(mark)
+	var caption: Label=ui._label(Portal.words(ui,"Locked","Нельзя"),18 if spacious else 14,Color("#d8c6bd"),true)
+	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	closed.add_child(caption)
+	var hint: Label=ui._label(Portal.words(ui,"Party limit: %d","До %d игроков")%Rules.MAX_PARTY_SIZE,12,MUTED,false)
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	closed.add_child(hint)
+
 static func party(ui, card: Control) -> void:
 	var spacious := MatchmakingDesign.roomy(ui)
 	var state:=Rules.social(ui.career)
@@ -357,8 +379,8 @@ static func party(ui, card: Control) -> void:
 	intro.add_theme_constant_override("separation",1)
 	header.add_child(intro)
 	var amount: int=ui.party_ids.size()+1
-	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"FULL STACK","ПОЛНЫЙ СОСТАВ") if amount==5 else Portal.words(ui,"PARTY","ГРУППА")
-	var total: int=int(ui.npc_party_host.get("target",5))
+	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"TRIO","ТРИО") if amount==Rules.MAX_PARTY_SIZE else Portal.words(ui,"PARTY","ГРУППА")
+	var total:=mini(Rules.MAX_PARTY_SIZE,int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)))
 	var title: Label=ui._label("Группа    ·    %d / %d"%[amount,total],28 if spacious else 18,WHITE,true)
 	title.tooltip_text=mode
 	intro.add_child(title)
@@ -390,6 +412,19 @@ static func party(ui, card: Control) -> void:
 	browse.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	browse.tooltip_text=Portal.words(ui,"Browse available NPC parties","Посмотреть доступные группы NPC")
 	header.add_child(browse)
+	# Keep every legacy member accessible without opening the locked seats.
+	if amount>Rules.MAX_PARTY_SIZE:
+		var excess:=HFlowContainer.new()
+		card.add_child(excess)
+		excess.add_child(ui._label(ui._t("PARTY TOO LARGE"),13,Portal.ORANGE,true))
+		if not npc_led:
+			for raw in ui.party_ids.slice(World.PARTY_LIMIT):
+				var extra_id:=str(raw)
+				var extra:=World.profile(ui.career,extra_id)
+				var kick: Button=ui._button("×  "+str(extra.get("name",extra_id)),Callable(ui,"_toggle_party").bind(false,extra_id),false)
+				kick.name="FaceitRemoveParty_"+extra_id
+				kick.disabled=ui.match_busy or ui.activity_busy
+				excess.add_child(kick)
 	var roster:=HFlowContainer.new()
 	roster.name="FaceitPartySlots"
 	roster.add_theme_constant_override("h_separation",12 if spacious else 5)
@@ -397,8 +432,8 @@ static func party(ui, card: Control) -> void:
 	card.add_child(roster)
 	var portrait_size := (125.0 if ui.match_busy else 192.0) if spacious else 86.0
 	var ids: Array=["","","you","",""]
-	var positions: Array=[1,3,0,4]
-	for i in range(mini(4,ui.party_ids.size())): ids[positions[i]]=str(ui.party_ids[i])
+	var positions: Array=[1,0]
+	for i in range(mini(World.PARTY_LIMIT,ui.party_ids.size())): ids[positions[i]]=str(ui.party_ids[i])
 	for i in range(5):
 		var id:=str(ids[i])
 		var profile:=World.profile(ui.career,id) if not id.is_empty() and id!="you" else {}
@@ -419,10 +454,15 @@ static func party(ui, card: Control) -> void:
 		var slot_header:=HBoxContainer.new()
 		slot_header.add_theme_constant_override("separation",3)
 		content.add_child(slot_header)
-		var tag: Label=ui._label(Portal.words(ui,"YOU","ТЫ") if id=="you" else ("КАПИТАН" if npc_led and id==str(ui.npc_party_host.get("leader","")) else "%02d / 05"%(i+1)),13,Portal.ORANGE if id=="you" else MUTED,true)
+		var tag: Label=ui._label(Portal.words(ui,"YOU","ТЫ") if id=="you" else ("КАПИТАН" if npc_led and id==str(ui.npc_party_host.get("leader","")) else Portal.words(ui,"SEAT %02d","СЛОТ %02d")%(i+1)),13,Portal.ORANGE if id=="you" else MUTED,true)
 		tag.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		slot_header.add_child(tag)
+		if i>=Rules.MAX_PARTY_SIZE:
+			surface.bg_color=Color("#151619")
+			surface.border_color=Color("#363334")
+			_closed_party_seat(ui,content,i,spacious)
+			continue
 		if occupied and id!="you" and not npc_led:
 			var remove: Button=Portal.orange_button(ui,"×",Callable(ui,"_toggle_party").bind(false,id),false)
 			remove.name="FaceitRemoveParty_"+id
@@ -538,7 +578,7 @@ static func party(ui, card: Control) -> void:
 			toggle.add_theme_font_size_override("font_size",16)
 		toggle.add_theme_color_override("font_color",presence_color(friend_status))
 		toggle.button_pressed = ui.party_ids.has(id)
-		var reason := Rules.party_invite_reason(ui.career,id)
+		var reason := "PARTY FULL" if ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id)
 		toggle.disabled = ui.match_busy or ui.activity_busy or p.has("retired_day") or (not toggle.button_pressed and (ui.party_ids.size() >= World.PARTY_LIMIT or not reason.is_empty()))
 		toggle.tooltip_text = presence_text(ui,id,friend_status)+("\n"+ui._t(reason) if not reason.is_empty() else "")
 		toggle.toggled.connect(ui._toggle_party.bind(id))
@@ -1353,7 +1393,7 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 	invite.name="SocialPartyAction"
 	var reason:=Rules.party_invite_reason(ui.career,id)
 	invite.disabled=busy or (not joined and (restricted or ui.party_ids.size()>=World.PARTY_LIMIT or not reason.is_empty()))
-	var invite_reason: String=ui._t("Finish the current activity first.") if busy else ui._t("PARTY FULL") if ui.party_ids.size()>=World.PARTY_LIMIT else ui._t("PLAYER UNAVAILABLE") if restricted or (not reason.is_empty() and status not in ["ONLINE","QUEUED FOR FACEIT","PARTY"]) else ui._t(reason)
+	var invite_reason: String=ui._t("Finish the current activity first.") if busy else ui._t("PARTY FULL") if not joined and ui.party_ids.size()>=World.PARTY_LIMIT else ui._t("PLAYER UNAVAILABLE") if restricted or (not reason.is_empty() and status not in ["ONLINE","QUEUED FOR FACEIT","PARTY"]) else ui._t(reason)
 	RuntimeUI.set_button_hint(invite,invite_reason)
 	actions.add_child(invite)
 	if not joined and invite.disabled and not invite_reason.is_empty():
@@ -2816,7 +2856,7 @@ static func _profile_social(ui, parent: Control, p: Dictionary, id: String, row_
 			info.add_child(ui._button("НАПИСАТЬ", Callable(ui, "_open_social_contact").bind(id), true))
 			var joined: bool = id in ui.party_ids
 			var invite: Button = ui._button("УДАЛИТЬ ИЗ ПАТИ" if joined else "ПРИГЛАСИТЬ В ПАТИ",Callable(ui,"_toggle_party").bind(not joined,id),not joined)
-			var reason := Rules.party_invite_reason(ui.career,id)
+			var reason := "PARTY FULL" if not joined and ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id)
 			invite.disabled = ui.match_busy or ui.activity_busy or (not joined and (not reason.is_empty() or ui.party_ids.size()>=World.PARTY_LIMIT))
 			invite.tooltip_text = ui._t(reason) if not reason.is_empty() else invite.text
 			info.add_child(invite)

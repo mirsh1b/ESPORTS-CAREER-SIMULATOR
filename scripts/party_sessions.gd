@@ -199,7 +199,7 @@ static func tick(c: Dictionary,party: Array) -> void:
 		if id in party:
 			resolve_plan(c,id,true)
 			continue
-		if now<int(plan["at"]) or bool(plan["notified"]) or party.size()>=4 or social["invites"].size()>=3: continue
+		if now<int(plan["at"]) or bool(plan["notified"]) or party.size()>=World.PARTY_LIMIT or social["invites"].size()>=3: continue
 		if not Rules.party_accept_reason(c,id).is_empty(): continue
 		var proposed := party.duplicate()
 		proposed.append(id)
@@ -276,7 +276,7 @@ static func finish_wait(ui) -> void:
 
 static func save_stack(c: Dictionary,title: String,members: Array) -> bool:
 	var name := title.strip_edges()
-	if name.length()<2 or name.length()>24 or members.is_empty() or members.size()>4: return false
+	if name.length()<2 or name.length()>24 or members.is_empty() or members.size()>World.PARTY_LIMIT: return false
 	var stacks: Dictionary = state(c)["stacks"]
 	if stacks.size()>=5 and not stacks.has(name): return false
 	var owners := {}
@@ -307,13 +307,23 @@ static func record_match(c: Dictionary,party: Array,won: bool) -> void:
 			stack["wins"] = int(stack["wins"])+int(won)
 			stack["last_day"] = int(c["day"])
 
+# Reject an oversized saved roster as a whole. Never silently invite only
+# its first members, trim the save, or drop someone from the live party.
+static func _stack_fits(members: Array,party: Array) -> bool:
+	if members.size()>World.PARTY_LIMIT: return false
+	var proposed:=party.duplicate()
+	for id in members:
+		if id not in proposed: proposed.append(id)
+	return proposed.size()<=World.PARTY_LIMIT
+
 static func invite_stack(c: Dictionary,name: String,party: Array) -> int:
 	if not Accounts.signed_in(c): return 0
 	var stack: Dictionary = state(c)["stacks"].get(name,{})
+	if not _stack_fits(stack.get("members",[]),party): return 0
 	var joined := 0
 	for raw in stack.get("members",[]):
 		var id := str(raw)
-		if id in party or party.size()>=4 or not eligible(c,id): continue
+		if id in party or party.size()>=World.PARTY_LIMIT or not eligible(c,id): continue
 		var proposed := party.duplicate()
 		proposed.append(id)
 		if not Rules.validate_party(c,proposed).is_empty() or not Rules.party_invite_reason(c,id).is_empty(): continue
@@ -781,7 +791,7 @@ static func _hub_stacks(ui,parent: Control,s: Dictionary,busy: bool) -> void:
 		var saved := save_stack(ui.career,title.text,ui.party_ids)
 		if saved: ui.set_meta("PartyHubStackDraft","")
 		ui.social_notice=Portal.words(ui,"Roster saved","Состав сохранён") if saved else Portal.words(ui,"Choose friends, a unique name and roster (max 5).","Нужны друзья, уникальное название и состав (до 5 стаков).")
-		ui._save_faceit_social(),HUB_MINT,busy or ui.party_ids.is_empty())
+		ui._save_faceit_social(),HUB_MINT,busy or ui.party_ids.is_empty() or ui.party_ids.size()>World.PARTY_LIMIT)
 	if ui.party_ids.is_empty(): Portal.line(ui,form,Portal.words(ui,"Invite a friend first to save your party.","Сначала пригласите друга в группу."),12,HUB_MUTED)
 	if s["stacks"].is_empty():
 		_hub_empty(ui,parent,Portal.words(ui,"No saved rosters","Нет сохранённых стаков"),Portal.words(ui,"Save a party to bring the same players together again.","Сохраните группу, чтобы быстро собрать знакомый состав снова."))
@@ -791,16 +801,19 @@ static func _hub_stacks(ui,parent: Control,s: Dictionary,busy: bool) -> void:
 		var stack: Dictionary=s["stacks"][name]
 		Portal.line(ui,entry,name,18,Portal.WHITE,true)
 		Portal.line(ui,entry,Portal.words(ui,"%d games · %d wins","%d игр · %d побед")%[stack["matches"],stack["wins"]],12,HUB_MUTED)
+		var fits:=_stack_fits(stack["members"],ui.party_ids)
+		if not fits:
+			Portal.line(ui,entry,"В пати до трёх игроков вместе с тобой. Пригласи нужных напарников по одному или освободи места.",13,HUB_GOLD)
 		var members := _hub_flow(entry)
 		for member in stack["members"]:
 			var id := str(member)
 			var p := World.profile(ui.career,id)
-			_hub_action(ui,members,str(p.get("name",id))+" · "+ui._t(Rules.presence(ui.career,id,ui.party_ids)),ui._toggle_party.bind(true,id),HUB_BLUE,busy or id in ui.party_ids or ui.party_ids.size()>=4 or not Rules.party_invite_reason(ui.career,id).is_empty())
+			_hub_action(ui,members,str(p.get("name",id))+" · "+ui._t(Rules.presence(ui.career,id,ui.party_ids)),ui._toggle_party.bind(true,id),HUB_BLUE,busy or id in ui.party_ids or ui.party_ids.size()>=World.PARTY_LIMIT or not Rules.party_invite_reason(ui.career,id).is_empty())
 		var actions := _hub_flow(entry)
 		_hub_action(ui,actions,Portal.words(ui,"Assemble roster","Собрать стак"),func():
 			if not ui.npc_party_host.is_empty(): return
 			ui.social_notice=Portal.words(ui,"%d joined. Others are unavailable or declined.","Присоединились: %d. Остальные недоступны или отказались.")%invite_stack(ui.career,name,ui.party_ids)
-			ui._save_faceit_social(),HUB_MINT,busy)
+			ui._save_faceit_social(),HUB_MINT,busy or not fits or ui.party_ids.size()>=World.PARTY_LIMIT)
 		_hub_action(ui,actions,Portal.words(ui,"Remove","Удалить"),func(): s["stacks"].erase(name); ui._save_faceit_social(),HUB_RED,busy)
 
 static func _hub_discovery(ui,parent: Control,busy: bool) -> void:
@@ -886,8 +899,10 @@ static func build(ui,parent: Control) -> void:
 	elif not ui.party_ids.is_empty():
 		_hub_action(ui,hero,Portal.words(ui,"Leave party","Покинуть пати"),Callable(ui,"_leave_own_party"),HUB_RED,ui.match_busy or ui.activity_busy or ui.planner_running)
 	var roster := _hub_flow(hero)
-	var seats := "●".repeat(clampi(ui.party_ids.size()+1,1,5))+"○".repeat(clampi(4-ui.party_ids.size(),0,4))
-	Portal.line(ui,roster,seats+"  "+Portal.words(ui,"Group %d/5","Группа %d/5")%(ui.party_ids.size()+1),16,HUB_MINT,true)
+	var count: int=ui.party_ids.size()+1
+	var seats := "●".repeat(mini(count,Rules.MAX_PARTY_SIZE))+"○".repeat(maxi(0,Rules.MAX_PARTY_SIZE-count))
+	Portal.line(ui,roster,seats+"  "+Portal.words(ui,"Group %d/%d","Группа %d/%d")%[count,Rules.MAX_PARTY_SIZE],16,HUB_MINT,true)
+	if count>Rules.MAX_PARTY_SIZE: Portal.line(ui,roster,ui._t("PARTY TOO LARGE"),13,HUB_GOLD)
 	for raw in ui.party_ids:
 		var member_id := str(raw)
 		var member := World.profile(ui.career,member_id)
@@ -896,7 +911,7 @@ static func build(ui,parent: Control) -> void:
 		var pause := break_caption(ui.career,member_id,ui.ui_language=="ru")
 		if not pause.is_empty(): Portal.line(ui,roster,pause,12,HUB_GOLD,true)
 	if ui.party_ids.is_empty():
-		Portal.line(ui,roster,Portal.words(ui,"Solo · four free slots","Соло · четыре свободных места"),12,HUB_MUTED)
+		Portal.line(ui,roster,Portal.words(ui,"Solo · two free slots","Соло · два свободных места"),12,HUB_MUTED)
 	elif ui.has_meta("party_waiting"):
 		_hub_action(ui,roster,Portal.words(ui,"Stop waiting","Прекратить ожидание"),cancel_wait.bind(ui),HUB_GOLD,ui.match_busy or ui.activity_busy)
 	elif break_wait_possible(ui.career,ui.party_ids):

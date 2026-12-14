@@ -9,6 +9,8 @@ const DarknetWork = preload("res://scripts/darknet_work_history.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Schema = preload("res://scripts/save_schema.gd")
 const LFG = preload("res://scripts/underground_lfg.gd")
+# A premade includes its captain. A match still has two sides of five.
+const MAX_PARTY_SIZE := 3
 const STEP := 15
 const POLL_MINUTES := Policy.POLL_MINUTES
 const MAX_WAIT_MINUTES := Policy.MAX_WAIT_MINUTES
@@ -78,6 +80,7 @@ static func compatible_pool(entries: Dictionary, candidates: Array, center: floa
 # The controller registers intent; the dispatcher alone selects a lobby.
 # Offers are transient on reload, just like an interrupted manual session.
 static func begin_human(c: Dictionary, party: Array, now: int) -> void:
+	if party.size()+1>MAX_PARTY_SIZE: return
 	state(c)["human"] = {"phase":"SEARCHING","since":now,"party":party.duplicate(),"ids":[]}
 	state(c)["last_player_declines"]=0
 

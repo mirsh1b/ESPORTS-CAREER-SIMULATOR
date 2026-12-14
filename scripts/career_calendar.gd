@@ -299,6 +299,31 @@ class DispatchIndex:
 	var _slot_day := -1
 	var _slots: Array = []
 	var _canonical := false
+	var _team_day := -1
+	var _sessions: Array = []
+	var _team_starts: Array = []
+
+	# TeamLife._book appends fixed starts; actual eligibility and completion
+	# remain mutable. Include even completed sessions in the time index and
+	# always consult the live plan if the interval could contain a start.
+	func team_slot_between(c: Dictionary,day: int,first: int,last: int) -> bool:
+		if first>last: return false
+		var plan: Dictionary=c.get("team_life",{}).get("plan",{})
+		if int(plan.get("day",0))!=day or bool(plan.get("settled",false)): return false
+		var sessions: Variant=plan.get("sessions")
+		if not sessions is Array: return true
+		if _team_day!=day or not is_same(_sessions,sessions) or _team_starts.size()!=sessions.size():
+			var starts: Array=[]
+			for session in sessions:
+				# Legacy plans without explicit starts use TeamLife's fallback.
+				if not session is Dictionary or not session.has("start"): return true
+				starts.append(int(session["start"]))
+			starts.sort()
+			_team_starts=starts
+			_team_day=day
+			_sessions=sessions
+		var i:=_team_starts.bsearch(first)
+		return i<_team_starts.size() and int(_team_starts[i])<=last
 
 	# LivingWorld._add_slot writes decimal minute strings. Verify existing
 	# keys once per plan, including restored saves, not once per tick.
@@ -404,7 +429,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if club_finish>at: step=mini(step,club_finish-at)
 		var team_finish:=TeamLife.next_finish(c,at)
 		if team_finish>at: step=mini(step,team_finish-at)
-		step=TeamLife.next_boundary(c,int(c["day"]),minute,minute+step)-minute
+		if dispatch==null or dispatch.team_slot_between(c,int(c["day"]),minute+1,minute+step-1):
+			step=TeamLife.next_boundary(c,int(c["day"]),minute,minute+step)-minute
 		# AIM bracket rounds and absent-human cup deadlines can span midnight.
 		# Their persisted timestamps are first-class calendar boundaries.
 		var aim_event_boundary:=Aim.next_event_boundary(c,at)
@@ -510,7 +536,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				record(c,"AMATEUR CUP" if amateur_played>0 else ("OFFICIAL" if regular else "CLUB TOURNAMENT"),start,"%d maps"%played,forced_until)
 			elif reserve > 0 and (not allowed or amateur_reserve>0):
 				record(c, "MISSED AMATEUR CUP" if amateur_reserve>0 else "MISSED CLUB MATCH", start, "Forfeit" if amateur_reserve>0 else "Substitute played")
-		if TeamLife.has_boundary(c,int(c["day"]),int(s["minute"])):
+		var team_due: bool=dispatch==null or dispatch.team_slot_between(c,int(c["day"]),int(s["minute"]),int(s["minute"]))
+		if team_due and TeamLife.has_boundary(c,int(c["day"]),int(s["minute"])):
 			var team_minute:=int(s["minute"])
 			var start:=stamp(c)
 			var session_kind:=str(TeamLife.next_session(c,int(c["day"]),team_minute).get("kind",""))

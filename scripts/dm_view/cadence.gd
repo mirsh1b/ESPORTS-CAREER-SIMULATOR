@@ -301,7 +301,10 @@ func _attention(audio: Array) -> void:
 		p.volume = maxf(0.0,p.volume-DT/LISTEN)
 		var local := p.uid=="you" # presentation copy only
 		if local and p.foot: audio.append([p.uid,p.pos,1.0])
-		for j in walkers.size():
+		# A mask or held brake already forbids both new sights and hears.
+		# Keep the real retained ray, elapsed lock and turning below.
+		var observations := 0 if busy else walkers.size()
+		for j in observations:
 			if i==j: continue
 			var other: Member = walkers[j]
 			if other.down>0.0: continue

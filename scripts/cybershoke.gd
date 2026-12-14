@@ -1752,6 +1752,7 @@ static func _publish_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,w
 	var durations: Array=wave["durations"]
 	var prepared: Array=wave["prepared"]
 	for index in range(MAPS.size()):
+		if int(durations[index])<=0: continue
 		if prepared[index].is_empty():
 			# Preserve the original split logic for ineligible server windows.
 			_simulate(c,index,durations[index],stop,s)
@@ -1790,9 +1791,11 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) 
 			var server: Dictionary = s["servers"][index]
 			var playing: bool = not s["session"].is_empty() and int(s["session"]["server"])==index
 			if stop==boundary or playing or s["session"].has("live_ticks"):
-				_simulate(c,index,clampi(stop-int(server["last"]),0,WINDOW),stop,s)
-				server["last"] = stop
-		cursor = stop
+				var duration := clampi(stop-int(server["last"]),0,WINDOW)
+				if duration<=0: continue
+				_simulate(c,index,duration,stop,s)
+				server["last"]=stop
+		cursor=stop
 	if end%WINDOW==0:
 		sync(c,end,excluded)
 	occupied.merge(s["ids"])
@@ -1842,7 +1845,9 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 			var server: Dictionary = s["servers"][index]
 			var playing: bool = not s["session"].is_empty() and int(s["session"]["server"])==index
 			if stop==boundary or playing or s["session"].has("live_ticks"):
-				_simulate(c,index,clampi(stop-int(server["last"]),0,WINDOW),stop,s)
+				var duration := clampi(stop-int(server["last"]),0,WINDOW)
+				if duration<=0: continue
+				_simulate(c,index,duration,stop,s)
 				server["last"] = stop
 				# Default/native/connected paths retain exact combat and settlement.
 				# Do not leave a half-settled server or drop any combat window.

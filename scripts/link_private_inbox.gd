@@ -612,7 +612,7 @@ static func _initiative(c: Dictionary,root: Dictionary) -> bool:
 		if peer!="you" and presence(c,peer)!="ONLINE": continue
 		# Choose a new opener only after the existing weekly, relationship
 		# and availability checks passed. Do not generate any extra visits.
-		var text:=ScoutChat.opener(owner) if ScoutStaff.is_scout(owner) else Dialogue.Moments.Turns.opener("CHECKIN",(uid+str(hour)).hash(),history,peer)
+		var text:=ScoutChat.opener(owner,int(c.get("day",1)),int(rel.get("scout_friend_since",0))>0,c) if ScoutStaff.is_scout(owner) else Dialogue.Moments.Turns.opener("CHECKIN",(uid+str(hour)).hash(),history,peer)
 		if send(c,peer,text,owner):
 			s["last_private_initiative"]=now
 			if peer=="you": root["last_player_initiative"]=now

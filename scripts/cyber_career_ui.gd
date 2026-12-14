@@ -119,6 +119,14 @@ static func referral(ui,parent: Control,entry: Dictionary) -> void:
 		var reason: Label=ui._label(str(review.get("reason","")),13,Design.MUTED,false)
 		reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		card.add_child(reason)
+		var tag:=str(entry.get("tag",""))
+		var saved:=Pro.ScoutDesk.note(ui.career.get("pro_career",{}),tag)
+		if not saved.is_empty():
+			var detailed: Button=ui._button("Отчёт клуба · "+Pro.ScoutDesk.date(int(saved["day"])),func(): load("res://scripts/club_scout_case.gd").open(ui,tag),false)
+			detailed.disabled=_busy(ui) or ui.faceit_workspace
+			detailed.clip_text=true
+			detailed.tooltip_text="Посмотреть учтённые карты и текущее решение клуба"
+			card.add_child(detailed)
 		var id:=str(review.get("scout_id",""))
 		if not ui.faceit_workspace and not preload("res://scripts/link_faceit_connections.gd")._link_restricted(ui.career,"you",id):
 			var open: Button=ui._button("Скаут в LINK",func(): load("res://scripts/club_scout_profile.gd").open(ui,id),false)
@@ -129,14 +137,11 @@ static func referral(ui,parent: Control,entry: Dictionary) -> void:
 		var report:=Design.accent_card(ui,parent,"СКАУТИНГ ПО РОЛИ","",Design.GREEN)
 		var role: Label=ui._label("Ищут игрока на роль %s"%str(fit.get("role","—")),14,Design.WHITE,true)
 		report.add_child(role)
-		var rival:=str(fit.get("rival",""))
-		var description: Label=ui._label("Свободная роль" if rival.is_empty() else "Конкурент: %s  ·  разница оценки %+.1f"%[rival,float(fit.get("gap",0))],12,Design.MUTED,false)
+		# Legacy notes carried names without a verifiable public identity.
+		# Keep the old opportunity, but do not disclose the other applicants.
+		var description: Label=ui._label("Архив приглашения. Индивидуальные протоколы и даты отбора тогда не сохранялись.",12,Design.MUTED,false)
 		description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		report.add_child(description)
-		if not str(fit.get("candidate","")).is_empty():
-			var other: Label=ui._label("Другой кандидат: %s"%str(fit["candidate"]),12,Design.MUTED,false)
-			other.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			report.add_child(other)
 		if int(fit.get("amateur_maps",0))>0: report.add_child(ui._label("Опыт любительской сцены: %d карт"%int(fit["amateur_maps"]),12,Design.CYAN,true))
 		return
 	if entry.get("source","")!="NETWORK" or str(entry.get("recommended_name","")).is_empty():
@@ -189,6 +194,17 @@ static func _gate(ui,parent: Control,title: String,current: float,required: floa
 	Visuals.label(tile,"Выполнено" if passed else "Не хватает"+" "+(format%(required-current)),12,tint)
 
 static func scout_grid(ui,parent: Control,reports: Array) -> void:
+	# Just the bounded notebook index. No population, match or offer scan.
+	var notes: Variant=ui.career.get("pro_career",{}).get("club_scout_notes_v1",{})
+	var count: int=notes.size() if notes is Dictionary else 0
+	var cases: Button=ui._button("Личные отчёты клубов · %d"%count if count>0 else "Как попасть в поле зрения скаутов",func():
+		load("res://scripts/club_scout_case.gd").open(ui),false)
+	cases.name="CareerScoutCases"
+	cases.disabled=_busy(ui) or ui.faceit_workspace
+	cases.tooltip_text="Решения клубов, отчёты по картам, причины и советы скаутов"
+	cases.custom_minimum_size.y=36
+	cases.clip_text=true
+	parent.add_child(cases)
 	var layout:=Design.row(parent,Design.width(ui)>=1280,12)
 	for i in range(3):
 		scouting(ui,layout,"T%d"%(3-i),reports[i])

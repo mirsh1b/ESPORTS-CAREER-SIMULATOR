@@ -428,7 +428,11 @@ static func build(ui,parent: Control) -> void:
 		Sections.divider(contact_target)
 		Sections.label(contact_target,str(scout["job"])+"  ·  "+str(scout["club"]),17,Desk.ACCENT,true)
 		Sections.label(contact_target,"Обычно на связи: "+Inbox.ScoutStaff.hours(scout),14,Desk.DIM)
-		Sections.label(contact_target,"Общение не меняет шансы на контракт.",14,Desk.DIM)
+		Sections.label(contact_target,"%s   ·   %s"%[scout["focus"],scout["method_title"]],14,Desk.MINT,true)
+		var rapport:=Inbox.ScoutChat.rapport(s,scout,int(ui.career.get("day",1)))
+		Sections.label(contact_target,str(rapport["title"]),15,Desk.ACCENT,true)
+		Sections.label(contact_target,str(rapport["note"]),14,Desk.DIM)
+		Sections.label(contact_target,"Личный разбор: «Вопросы скауту». Дружба на отбор не влияет.",14,Desk.DIM)
 		var topics:=_button(ui,contact_target,"Вопросы скауту",func():
 			if guard.call(): open_topics.call(input))
 		Desk.action(topics,false,"MESSAGES")

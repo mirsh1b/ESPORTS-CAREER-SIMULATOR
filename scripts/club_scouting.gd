@@ -57,11 +57,24 @@ static func start(day: int) -> Dictionary:
 		boards[str(tier)]=roles
 	return {"day":day,"boards":boards,"reports":{}}
 
-# Separable so the existing market job can yield between candidates. Only
-# the approved, small public row is kept; never archive an account stamp.
+# Fix the public binding at observation time. No raw account identifiers
+# in the board; an absent marker is never a permission on an old save.
+# This is a match key only. Ownership and consent are verified again in
+# the directory before display AND before navigation.
+const Access = preload("res://scripts/link_faceit_connections.gd")
+static func public_mark(p: Dictionary) -> String:
+	if not Access.npc_connected(p) or not Access.npc_pro_linkable(p): return ""
+	return ("club-board-v1/"+str(p["id"])+"/"+Access.primary_uid(p)).sha256_text()
+
+# Separable so the existing market job can yield between candidates.
+# Visibility must not affect who the staff actually assess or select.
 static func observe(board: Dictionary,p: Dictionary,w: Dictionary) -> void:
 	var row:=evidence(p,int(board["day"]))
 	if row.is_empty(): return
+	var marker:=public_mark(p)
+	if not marker.is_empty():
+		row["scout_public_mark_v1"]=marker
+		row["confirmed_ranked"]=int(Review.report(w,p)["ranked"])
 	board["reports"][row["id"]]=row
 	for role in Roles.ROLES:
 		if not ClubRoles.qualified(p,role): continue

@@ -22,7 +22,7 @@ static func open(ui,id: String) -> void:
 	modal.in_thread=ui.active_page=="SOCIAL" and ui.social_tab=="LINK_DM" and ui.link_dm_peer==id
 	modal.eyebrow_text="LINK   /   КЛУБНЫЙ СКАУТ"
 	modal.heading_text=str(modal.employee["name"])
-	modal.desired_size=Vector2(690,630)
+	modal.desired_size=Vector2(760,780)
 	modal.canceled.connect(modal.queue_free)
 	modal.confirmed.connect(modal.queue_free)
 	if not modal.in_thread:
@@ -39,7 +39,7 @@ func _build_content() -> void:
 	var c: Dictionary=host.career
 	var registered:=not Inbox.Identity.player_author(c.get("link_channels",{})).is_empty()
 	var s:=Inbox.existing_state(c) if registered else {}
-	var since:=int(s.get("bonds",{}).get(id,{}).get("scout_friend_since",0))
+	var progress:=Chat.rapport(s,employee,int(c.get("day",1)))
 	var online:=Staff.presence(c,id)=="ONLINE"
 	_panel.add_theme_stylebox_override("panel",surface(Desk.SURFACE,Desk.LINE,16))
 	_eyebrow.add_theme_color_override("font_color",Desk.ACCENT)
@@ -49,15 +49,31 @@ func _build_content() -> void:
 	var bio:=Desk.v(head,4)
 	bio.add_child(caption(Staff.title(c,employee),19,Desk.TEXT,true))
 	bio.add_child(caption(("На связи" if online else "Не в сети")+"   ·   "+Staff.hours(employee),16,Desk.MINT if online else Desk.DIM))
-	if since>0: bio.add_child(caption("Друзья в LINK с дня %d"%since,15,Desk.ACCENT))
+	if registered:
+		bio.add_child(caption(str(progress["title"]),15,Desk.ACCENT,true))
+		bio.add_child(caption(str(progress["note"]),14,Desk.DIM))
 	head.add_child(Art.view(Art.logo(tag),Vector2(48,48)))
 	_body.add_child(caption("НА ЧТО СМОТРЮ   /   "+str(employee["focus"]).to_upper(),14,Desk.ACCENT,true))
-	_body.add_child(caption(str(employee["work"]),18,Desk.TEXT))
+	_body.add_child(caption(str(employee["work"]),17,Desk.TEXT))
+	var approach:=Desk.card(_body,1.0,Desk.WELL,11)
+	approach.add_child(caption("Вторая проверка  /  "+str(employee["method_title"]),15,Desk.MINT,true))
+	approach.add_child(caption(str(employee["method_note"]),16,Desk.TEXT))
 	_body.add_child(caption("СОСТАВ СЕГОДНЯ",14,Desk.ACCENT,true))
 	_body.add_child(caption(Chat.needs(c,tag),17,Desk.TEXT))
 	_body.add_child(caption("ПОСЛЕДНИЙ ОБЗОР",14,Desk.ACCENT,true))
 	_body.add_child(caption(Chat.activity(c,tag),16,Desk.TEXT))
-	_body.add_child(caption("Общение в LINK не меняет оценку кандидата.",15,Desk.DIM))
+	var signed:=Chat.Desk.signing(c,tag)
+	if not signed.is_empty():
+		var hire:=Desk.card(_body,1.0,Desk.LIFT,12)
+		hire.add_child(caption("ИЗ ПОСЛЕДНИХ ПОДПИСАНИЙ   /   "+str(signed.get("tier","")),14,Desk.MINT,true))
+		hire.add_child(caption(Chat.Desk.signing_line(signed),17,Desk.TEXT,true))
+		var matches:=Chat.Desk._list(signed.get("official"))
+		if matches.is_empty(): hire.add_child(caption("В этом разборе нет публичных официальных карт на позиции.",14,Desk.DIM))
+		else:
+			hire.add_child(caption("Официальные карты на этой роли, вошедшие в отбор:",14,Desk.DIM))
+			for card in matches.slice(0,3):
+				if Chat.Desk.card_valid(card): hire.add_child(caption(Chat.Desk.card_text(card),15,Desk.TEXT))
+	_body.add_child(caption("Личный разбор можно запросить в диалоге. Общение в LINK не меняет оценку кандидата.",15,Desk.DIM))
 	_safe_button=action("Вернуться в диалог" if in_thread else "Закрыть","secondary",_cancel)
 	_actions.add_child(Desk.action(_safe_button,false))
 	if not in_thread:

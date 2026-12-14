@@ -672,7 +672,12 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 			var delta:=int(last["elo_end"])-int(last["elo_start"])
 			_text(result,"ELO: %d → %d (%+d) · наблюдение, не оценка эффекта курса"%[int(last["elo_start"]),int(last["elo_end"]),delta],12,GREEN if delta>0 else MUTED,false,true)
 		if not str(last.get("signed_club","")).is_empty(): _text(result,"Контракт: "+_club_name(ui,str(last["signed_club"])),12,BLUE,false,true)
+	# This weekly overview is not the club's private shortlist. Do not join
+	# cached names, ratings or profile links to a new account by person ID.
 	var board: Dictionary=report.get("boards",{}).get(str(b.get("tier",0)),{})
+	var slots: Array=[]
+	var controls:=Design.row(panel,Design.width(ui)>=1000.0,6)
+	controls.hide()
 	var labels: Dictionary={"VACANT":"Вакансия","EXPIRING":"Контракт истекает","VETERAN":"Возрастной риск","NO_BACKUP":"Нет дублёра","COVERED":"Есть дублёр"}
 	for row in Scout.succession(b.get("roster",[]),index,day):
 		var role:=str(row["role"])
@@ -683,15 +688,67 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 		role_text.custom_minimum_size.x=96
 		var status:=_text(strip,str(labels.get(risk,risk)),12,GREEN if risk=="COVERED" else GOLD,true)
 		status.custom_minimum_size.x=138
-		var added:=0
+		var available: Array=[]
 		for candidate in board.get(role,[]):
+			if not candidate is Dictionary or not candidate.get("id") is String: continue
 			var id:=str(candidate["id"])
 			if assigned.has(id) or not index.has(id) or index[id].has("retired_day"): continue
-			var nick: Button=ui._nickname_button(id,str(candidate["name"]),13,INK)
-			strip.add_child(nick)
-			nick.tooltip_text="На дату обзора: %d лет · %d ELO · %d матчей · рейтинг %.2f"%[int(candidate["age"]),int(candidate["elo"]),int(candidate["maps"]),float(candidate["rating"])]
-			added+=1
-		if added==0: _text(strip,"Нет кандидатов в отчёте",12,MUTED,false,true)
+			available.append(candidate)
+			if available.size()>=Scout.MAX_PER_ROLE: break
+		if available.is_empty():
+			_text(strip,"Нет кандидатов в отчёте",12,MUTED,false,true)
+			continue
+		var results:=Design.row(strip,Design.width(ui)>=1000.0,6)
+		results.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		_text(results,"Кандидатов в обзоре: %d"%available.size(),13,BLUE)
+		slots.append([results,available])
+	if slots.is_empty(): return
+	controls.show()
+	var help:=_text(controls,"В общем обзоре видны только открытые профили. Закрытые и старые записи без подтверждения входят в число кандидатов без имён.",12,MUTED,false,true)
+	help.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	# Only an explicit lookup builds the current visibility snapshot once
+	# for all five roles. Never retain the snapshot for a later click.
+	var reveal_profiles:=func():
+		if not is_instance_valid(ui) or not is_same(ui.career,c): return
+		var current:=is_same(c.get("club_market",{}).get("scouting_v1"),report)
+		var context:=ClubBadge.ui_context(c) if current else {}
+		if not current: help.text="Уже вышел новый обзор. Открой раздел заново."
+		for slot in slots:
+			var results: Control=slot[0]
+			for child in results.get_children():
+				results.remove_child(child)
+				child.queue_free()
+			if not current: continue
+			var visible_count:=0
+			for candidate in slot[1]:
+				var id:=str(candidate["id"])
+				var mark:=str(candidate.get("scout_public_mark_v1",""))
+				var author:=_board_author(c,id,mark,context)
+				if author.is_empty(): continue
+				var title:=str(author["name"])
+				var nick:=_button(ui,results,title,_open_board_profile.bind(ui,c,id,mark,title),BLUE)
+				nick.tooltip_text=title+" · Профиль LINK"
+				if Scout.Review._integer(candidate.get("elo")) and int(candidate["elo"])>=0:
+					nick.tooltip_text+="\nНа дату обзора: %d ELO"%int(candidate["elo"])
+				if Scout.Review._integer(candidate.get("confirmed_ranked")) and int(candidate["confirmed_ranked"])>0:
+					nick.tooltip_text+=" · подтверждённых карт FACEIT: %d"%int(candidate["confirmed_ranked"])
+				visible_count+=1
+			var hidden:=int(slot[1].size())-visible_count
+			if hidden>0: _text(results,"Без ссылки: %d"%hidden,12,MUTED,false,true)
+	var reveal:=_button(ui,controls,"Показать открытые профили",reveal_profiles,BLUE)
+	reveal.custom_minimum_size.x=208
+
+static func _board_author(c: Dictionary,id: String,mark: String,context: Dictionary) -> Dictionary:
+	if mark.is_empty() or context["verification"].is_empty() or context["affiliations"].has(id): return {}
+	var person:=World.RosterLookup.active(c.get("faceit_players",[]),id)
+	if Scout.public_mark(person)!=mark: return {}
+	return load("res://scripts/link_people.gd")._public_author(c,person,context["verification"])
+
+static func _open_board_profile(ui,c: Dictionary,id: String,mark: String,title: String) -> void:
+	if not is_instance_valid(ui) or not is_same(c,ui.career): return
+	var author:=_board_author(c,id,mark,ClubBadge.ui_context(c))
+	if author.is_empty() or author.get("name")!=title: return
+	ui._open_link_identity(id)
 
 static func _agents(ui,parent: Control,free: Array) -> void:
 	var card:=_surface(parent,Design.VIOLET,10)

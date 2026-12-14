@@ -5,6 +5,8 @@ extends RefCounted
 # The same report and grade are used for applicants and incumbents.
 const Dossier = preload("res://scripts/identity_pro_dossier.gd")
 const Staff = preload("res://scripts/club_scout_staff.gd")
+const Method = preload("res://scripts/club_scout_method.gd")
+const Desk = preload("res://scripts/club_scout_record.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const Plan = preload("res://scripts/club_role_plan.gd")
 const TIERS := ["T3","T2","T1"]
@@ -16,10 +18,14 @@ const TARGETS := [1500.0,2250.0,3100.0]
 static func _number(x: Variant) -> bool:
 	return (x is int or x is float) and is_finite(float(x))
 
+static func _integer(x: Variant) -> bool:
+	if x is int: return x>=-9007199254740991 and x<=9007199254740991
+	return x is float and is_finite(x) and absf(x)<=9007199254740991.0 and x==floorf(x)
+
 # One bounded pass over the already settled official archive. The standard
 # identity validator rejects duplicate participants, broken scores and rows.
 # No prehistory, scheduled fixture, trial, training session or cold-page load.
-static func window(c: Dictionary,day: int) -> Dictionary:
+static func window(c: Dictionary,day: int,personal: bool=false) -> Dictionary:
 	var pro: Dictionary={}
 	var maps: Variant=c["pro_stats"].get("maps",[]) if c.get("pro_stats") is Dictionary else []
 	if maps is Array and not maps.is_empty():
@@ -46,11 +52,15 @@ static func window(c: Dictionary,day: int) -> Dictionary:
 				if records.size()>=16: continue
 				var other:=1-int(line[2])
 				var strength:=float(opposition[other])/float(count[other]) if int(count[other])>=3 else 0.0
-				records.append([int(event["day"]),float(line[9]),str(line[10]),strength,division])
+				var own: Variant=elo.get(id)
+				# Keep one short-lived reference, never copy a full scoreboard.
+				records.append([int(event["day"]),float(line[9]),str(line[10]),strength,division,
+					event,int(line[2]),float(own) if _number(own) and float(own)>=100.0 else 0.0,line])
 	var archive: Dictionary=c.get("profile_match_archive",{}) if c.get("profile_match_archive") is Dictionary else {}
 	var cards: Variant=archive.get("maps",{})
 	var stamps: Variant=archive.get("identity_by_match",{})
-	return {"day":day,"official":pro,"cards":cards if cards is Dictionary else {},
+	var main:=Desk.account(c)
+	return {"day":day,"official":pro,"personal":personal,"main":main,"cards":cards if cards is Dictionary else {},
 		"stamps":stamps if stamps is Dictionary else {},"sides":{},"reports":{}}
 
 # Validate each hot FACEIT card once. Keep references to its own rows only
@@ -61,29 +71,59 @@ static func _ranked_card(w: Dictionary,key: String) -> Dictionary:
 	known[key]={}
 	var card: Variant=w["cards"].get(key)
 	if not card is Dictionary or not card.get("scoreboard") is Array or card["scoreboard"].size()!=10: return {}
-	if not _number(card.get("day")) or not _number(card.get("our_score")) or not _number(card.get("enemy_score")): return {}
+	if not _integer(card.get("day")) or not _integer(card.get("our_score")) or not _integer(card.get("enemy_score")): return {}
+	if not key.is_valid_int() or int(key)<1 or str(int(key))!=key or card.has("prehistory_id") or bool(card.get("trial",false)): return {}
+	if not card.get("map") is String or str(card["map"]).is_empty(): return {}
 	var a:=int(card["our_score"])
 	var b:=int(card["enemy_score"])
 	if a<0 or b<0 or a==b: return {}
 	var members: Dictionary={}
+	var owners: Dictionary={}
+	var accounts: Dictionary={}
+	var stamp: Variant=w["stamps"].get(key)
+	# Legacy or partially stamped cards cannot prove who played on a
+	# transferred account. They remain in history, not in new shortlists.
+	if not stamp is Dictionary or stamp.size()!=10: return {}
 	var sides:=[0,0]
 	var sums:=[0.0,0.0]
 	var count:=[0,0]
 	for row in card["scoreboard"]:
-		if not row is Dictionary or row.get("team") not in [0,1] or not _number(row.get("rating")): return {}
-		var id:=str(row.get("id",""))
+		if not row is Dictionary or not _integer(row.get("team")) or int(row["team"]) not in [0,1] or not _number(row.get("rating")): return {}
+		if not row.get("id") is String: return {}
+		var id:=str(row["id"])
 		if id.is_empty() or members.has(id) or float(row["rating"])<0.0: return {}
+		# All ten players must be settled. Never use a partial board as
+		# evidence for one side while rejecting its opponents.
+		if not _integer(row.get("elo_before")) or not _integer(row.get("elo_after")) or not _integer(row.get("elo_delta_actual")): return {}
+		if int(row["elo_before"])<0 or int(row["elo_after"])<0 or int(row["elo_after"])-int(row["elo_before"])!=int(row["elo_delta_actual"]): return {}
+		var receipt: Variant=stamp.get(id)
+		if not receipt is Dictionary: return {}
+		var actor:=str(receipt.get("operator_id",""))
+		var uid:=str(receipt.get("account_uid",""))
+		if actor.is_empty() or uid.is_empty() or owners.has(actor) or accounts.has(uid): return {}
+		if not Dossier.Evidence.person_id(receipt.get("operator_id")) or not receipt.get("account_uid") is String: return {}
+		if not receipt.get("owner_id") is String or not receipt.get("nick") is String or str(receipt["nick"]).strip_edges().is_empty(): return {}
+		if not receipt.get("slot") is String or str(receipt["slot"]).is_empty(): return {}
+		if id=="you":
+			if actor!=id: return {}
+		elif id.begins_with("npc_alt_"):
+			var parts:=id.split("_")
+			if parts.size()!=4 or actor!="npc_"+parts[2] or receipt["slot"]!=id: return {}
+		elif actor!=id or receipt["slot"]!=id: return {}
+		owners[actor]=true
+		accounts[uid]=true
 		var team:=int(row["team"])
 		members[id]=row
 		sides[team]+=1
-		if _number(row.get("elo_before")) and float(row["elo_before"])>=100.0:
+		if float(row["elo_before"])>=100.0:
 			sums[team]+=float(row["elo_before"])
 			count[team]+=1
 	if sides!=[5,5]: return {}
 	for i in range(2):
 		sums[i]=float(sums[i])/float(count[i]) if int(count[i])>=3 else 0.0
 	known[key]={"day":int(card["day"]),"members":members,"strength":sums,
-		"rounds":a+b,"winner":0 if a>b else 1}
+		"map":str(card["map"]).left(40),"scores":[a,b],"rounds":a+b,"winner":0 if a>b else 1,
+		"started_at":card.get("started_at")}
 	return known[key]
 
 # FACEIT is oldest-first, while official reports are newest-first. Weights
@@ -105,34 +145,47 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var role_sum: Dictionary={}
 	var seen: Dictionary={}
 	var ranked:=0
+	var signals:=Method.start()
+	var collect:=id=="you" and bool(w.get("personal",false))
+	var samples: Array=[]
+	var slot:="main" if id=="you" else id
+	var account:=str(w["main"].get("account_uid","")) if id=="you" else str(p.get("faceit_account_uid","faceit_primary_"+id))
+	if id=="you" and (w["main"].get("owner")!="you" or bool(w["main"].get("locked",false)) or bool(w["main"].get("darknet_contract",false))): account=""
 	var cutoff:=maxi(1,day-DAYS+1)
 	for i in range(history.size()-1,maxi(-1,history.size()-RANKED_WINDOW-1),-1):
 		var row: Variant=history[i]
-		if not row is Dictionary or row.has("prehistory_id") or bool(row.get("trial",false)): continue
-		if not _number(row.get("day")) or not _number(row.get("rating")) or float(row["rating"])<0.0: continue
+		if not row is Dictionary or row.has("prehistory_id") or bool(row.get("generated_history",false)) or bool(row.get("trial",false)): continue
+		if not _integer(row.get("day")) or not _number(row.get("rating")) or float(row["rating"])<0.0: continue
 		var at:=int(row["day"])
-		if at<cutoff or at>day or not _number(row.get("rounds")) or int(row["rounds"])<=0 or not row.has("won"): continue
+		if at<cutoff or at>day or not _integer(row.get("rounds")) or int(row["rounds"])<=0 or not row.get("won") is bool: continue
 		# A bought or reassigned account must not make its previous matches
 		# evidence for the new person. Never expose ownership or any stamp.
 		var key:=str(row.get("profile_match_id",""))
-		if key.is_empty() or seen.has(key) or str(row.get("id",""))!=id or row.get("team") not in [0,1]: continue
+		if key.is_empty() or seen.has(key) or str(row.get("id",""))!=id or not _integer(row.get("team")) or int(row["team"]) not in [0,1]: continue
 		var card:=_ranked_card(w,key)
 		if card.is_empty() or int(card["day"])!=at or int(card["rounds"])!=int(row["rounds"]): continue
-		var stamp: Variant=w["stamps"].get(key)
-		if stamp is Dictionary and not stamp.is_empty():
-			var person: Variant=stamp.get(id)
-			if not person is Dictionary or person.get("operator_id")!=id or person.get("owner_id",id) not in [id,""]: continue
+		var person: Dictionary=w["stamps"][key][id] if w["stamps"][key].get(id) is Dictionary else {}
+		if person.get("operator_id")!=id or person.get("owner_id")!=id or person.get("slot")!=slot or person.get("account_uid")!=account: continue
 		var side:=int(row["team"])
 		var member: Dictionary=card["members"].get(id,{})
 		if member.is_empty() or int(member["team"])!=side or bool(row["won"])!=(int(card["winner"])==side): continue
-		if absf(float(member["rating"])-float(row["rating"]))>0.01: continue
+		if row.get("map")!=card["map"] or absf(float(member["rating"])-float(row["rating"]))>0.01: continue
+		if row.has("score") and row["score"]!="%d:%d"%[int(card["scores"][side]),int(card["scores"][1-side])]: continue
+		if row.has("role") and row["role"]!=member.get("role",""): continue
 		seen[key]=true
 		var opp:=float(card["strength"][1-side])
 		if opp>0.0:
 			context_sum+=opp
 			context_n+=1.0
-		var role:=str(row.get("role",""))
-		var value:=clampf(float(row["rating"]),0.0,2.0)
+		var role:=str(member.get("role",""))
+		var value:=clampf(float(member["rating"]),0.0,2.0)
+		var a:=int(card["scores"][side])
+		var b:=int(card["scores"][1-side])
+		var mask:=Method.observe(signals,day,at,value,str(card["map"]),a,b,false,opp,float(member["elo_before"]))
+		if collect:
+			var evidence:=Desk.sample(at,str(card["map"]),role,float(member["rating"]),a,b,opp)
+			Desk.personal_stats(evidence,member,a+b,card.get("started_at"))
+			Method.remember(samples,evidence,mask)
 		if role in Roles.ROLES:
 			by_role[role]=int(by_role.get(role,0))+1
 			role_sum[role]=float(role_sum.get(role,0.0))+value
@@ -146,8 +199,15 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var tier_sum:=0
 	var tiers:=0
 	var recent_pro:=0
+	signals["after"]=-1.0
 	for entry in official:
 		var value:=clampf(float(entry[1]),0.0,2.0)
+		var event: Dictionary=entry[5]
+		var side:=int(entry[6])
+		var a:=int(event["score_a"] if side==0 else event["score_b"])
+		var b:=int(event["score_b"] if side==0 else event["score_a"])
+		var mask:=Method.observe(signals,day,int(entry[0]),value,str(event["map"]),a,b,true,float(entry[3]),float(entry[7]))
+		if collect: Method.remember(samples,Desk.official(entry),mask)
 		sum+=value*1.6
 		sum_sq+=value*value*1.6
 		weight+=1.6
@@ -168,8 +228,18 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var mean:=sum/weight if weight>0.0 else 1.0
 	var spread:=sqrt(maxf(0.0,sum_sq/weight-mean*mean)) if weight>0.0 else 0.0
 	var trend:=(hot/recent-mean)*minf(1.0,recent/5.0) if recent>0.0 else 0.0
+	Method.finish(signals)
+	if collect:
+		# Preserve the recorded order within each source when a legacy map
+		# has a day but no clock. Never infer a time or join two sessions.
+		samples.sort_custom(func(a,b):
+			if a["day"]!=b["day"]: return int(a["day"])>int(b["day"])
+			return int(a["order"])<int(b["order"]))
+		w["trace"]=samples
+	var fresh:=clampf(float(DAYS-(day-int(signals["last"])))/float(DAYS-14),0.0,1.0)
 	var summary:={"samples":ranked+official.size(),"pro":official.size(),"ranked":ranked,
-		"mean":mean,"spread":spread,"trend":trend,"confidence":weight/(weight+8.0),
+		"signals":signals,
+		"mean":mean,"spread":spread,"trend":trend,"confidence":fresh*weight/(weight+8.0),
 		"opposition":context_sum/context_n if context_n>0.0 else 0.0,
 		"context_n":context_n,"division":float(tier_sum)/float(tiers) if tiers>0 else -1.0,
 		"by_role":by_role,"role_sum":role_sum,"preferred":Plan.preferred(p),"grades":{}}
@@ -181,9 +251,15 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 # the SAME evidence, not the applicant's stats, account or competitive skill.
 static func grade(w: Dictionary,p: Dictionary,role: String,tier: int,tag: String="") -> float:
 	var r:=report(w,p)
-	# Cache the common evaluation and the four specialists' interpretations.
-	# Several clubs may compare the same free agent during a market window.
-	var style:=int(Staff.STAFF[tag][1])+1 if Staff.STAFF.has(tag) else 0
+	var staff: Array=Staff.STAFF.get(tag,[])
+	var style:=int(staff[1])+1 if not staff.is_empty() else 0
+	var core:=_base(r,p,role,tier,style)
+	if staff.is_empty(): return core
+	return clampf(core+Method.shift(r,role,int(staff[4])),0.0,100.0)
+
+# Cache the common evaluation and four specialties. A second question is
+# applied per scout, not cached under the first scout's tag.
+static func _base(r: Dictionary,p: Dictionary,role: String,tier: int,style: int) -> float:
 	var grades: Dictionary=r["grades"]
 	if not grades.has(role): grades[role]={}
 	if grades[role].has(tier): return float(grades[role][tier][style])
@@ -192,13 +268,13 @@ static func grade(w: Dictionary,p: Dictionary,role: String,tier: int,tag: String
 	var skill:=float(p.get("skill",mastery))
 	var base:=mastery*0.52+skill*0.23
 	var target:=float(TARGETS[tier])
-	var ladder:=tanh((float(p.get("elo",0))-target)/850.0)
+	var ladder:=tanh((float(p["elo"])-target)/850.0) if _number(p.get("elo")) and float(p["elo"])>0.0 else 0.0
 	var confidence:=float(r["confidence"])
 	var form:=clampf((float(r["mean"])-1.0)*28.0,-11.0,11.0)
 	var consistency:=clampf((0.23-float(r["spread"]))*14.0,-5.0,2.5)
 	var trend:=clampf(float(r["trend"])*19.0,-4.0,4.0)
 	var pressure:=tanh((float(r["opposition"])-target)/800.0)*minf(1.0,float(r["context_n"])/8.0)
-	var official:=minf(1.0,float(r["pro"])/10.0)
+	var official:=minf(1.0,float(r["pro"])/10.0)*clampf(confidence*2.0,0.0,1.0)
 	var level:=clampf(float(r["division"])-float(tier)+0.75,-1.0,1.0) if float(r["division"])>=0.0 else 0.0
 	var played:=int(r["by_role"].get(role,0))
 	var practiced:=minf(1.0,float(played)/8.0)
@@ -214,13 +290,64 @@ static func grade(w: Dictionary,p: Dictionary,role: String,tier: int,tag: String
 	var grades_for_tier:=[0.0,consistency*0.75,practiced*2.0+clampf((mastery-skill)*0.2,-2.0,2.0),
 		trend*0.85,pressure*1.8+official*level]
 	for i in range(grades_for_tier.size()):
-		grades_for_tier[i]=clampf(estimate+confidence*float(grades_for_tier[i]),0.0,100.0)
+		# Preserve separation for a genuinely exceptional field instead of
+		# resolving a pile of 100s by dictionary or catalogue order.
+		var score:=estimate+confidence*float(grades_for_tier[i])
+		grades_for_tier[i]=maxf(0.0,score if score<=90.0 else 90.0+9.0*tanh((score-90.0)/9.0))
 	grades[role][tier]=grades_for_tier
 	return float(grades_for_tier[style])
 
-# Keep a recap of the actual weekly search. Count a person once per club,
-# even if the club compared them for more than one role. No shortlist,
-# account IDs or individual scores are published in LINK.
+static func current(r: Dictionary,day: int) -> bool:
+	return int(r["samples"])>0 and day-int(r["signals"]["last"])<=Desk.MAX_AGE
+
+# The weekly job has moving rosters, so it always uses the live pool. An
+# applicant review has a fixed pool: discard only players who mathematically
+# cannot enter the top three even with opposite maximum method adjustments.
+static func contenders(w: Dictionary,role: String,tier: int,tag: String) -> Array:
+	var pool: Array=w["eligible"][role]
+	if not bool(w.get("personal",false)) or not Staff.STAFF.has(tag): return pool
+	var style:=int(Staff.STAFF[tag][1])+1
+	var key:="%s:%d:%d"%[role,tier,style]
+	if not w.has("front"): w["front"]={}
+	if w["front"].has(key): return w["front"][key]
+	var leaders: Array=[]
+	var candidates: Array=[]
+	for p in pool:
+		if float(p["skill"])<[45.0,60.0,72.0][tier]: continue
+		var r:=report(w,p)
+		if not current(r,int(w["day"])): continue
+		var score:=_base(r,p,role,tier,style)
+		if leaders.size()==3 and score<float(leaders[0])-2.0*Method.MAX_SHIFT: continue
+		candidates.append([score,p])
+		if leaders.size()<3 or score>float(leaders[0]):
+			leaders.append(score)
+			leaders.sort()
+			if leaders.size()>3: leaders.pop_front()
+	var result: Array=[]
+	for pair in candidates:
+		if leaders.size()<3 or float(pair[0])>=float(leaders[0])-2.0*Method.MAX_SHIFT: result.append(pair[1])
+	w["front"][key]=result
+	return result
+
+# The same deterministic draw resolves exact ties for everyone. Comparing
+# raw IDs first would always put 'you' after every 'npc_' with equal merit.
+static func ahead(first: String,second: String,tag: String) -> bool:
+	var a:=(tag+"/"+first).hash()
+	var b:=(tag+"/"+second).hash()
+	return a<b if a!=b else first<second
+
+# Rank only live contenders on the same role. No saved row contains a person.
+static func nominate(list: Array,p: Dictionary,value: float,tag: String="") -> void:
+	var pos:=list.size()
+	while pos>0:
+		var old: Array=list[pos-1]
+		if value<float(old[0]) or (value==float(old[0]) and not ahead(str(p["id"]),str(old[1]["id"]),tag)): break
+		pos-=1
+	if pos>=3: return
+	list.insert(pos,[value,p])
+	if list.size()>3: list.pop_back()
+
+# The public recap counts unique people, never reveals unsuccessful names.
 static func observe(w: Dictionary,p: Dictionary,role: String) -> void:
 	if not w.has("work"): return
 	var work: Dictionary=w["work"]
@@ -235,8 +362,29 @@ static func observe(w: Dictionary,p: Dictionary,role: String) -> void:
 static func finish_club(w: Dictionary,b: Dictionary) -> void:
 	var work: Dictionary=w["work"]
 	b["scout_activity_v1"]={"day":w["day"],"roles":work["roles"].duplicate(),
-		"candidates":work["ids"].size(),"with_maps":work["with_maps"],"with_official":work["with_official"]}
+		"candidates":work["ids"].size(),"with_maps":work["with_maps"],"with_official":work["with_official"],
+		"shortlist":work.get("shortlist",{}).size()}
 	w.erase("work")
+
+# A public explanation is allowed only after an actual signing/transfer.
+# Only the public club name and official map records are visible. Never
+# expose a rejected candidate, private FACEIT row or a link/account handle.
+static func hired(w: Dictionary,b: Dictionary,p: Dictionary,role: String,route: String) -> void:
+	var id:=str(p.get("id",""))
+	if id.is_empty() or id=="you" or not Staff.STAFF.has(str(b.get("tag",""))): return
+	if not w["work"].has("shortlist"): w["work"]["shortlist"]={}
+	w["work"]["shortlist"][id]=true
+	var maps: Array=[]
+	for entry in w["official"].get(id,[]):
+		var card:=Desk.official(entry)
+		if card["role"]!=role: continue
+		card.erase("opposition")
+		maps.append(card)
+		if maps.size()==3: break
+	var name:=preload("res://scripts/identity_link.gd").npc_name(p)
+	if name.is_empty(): return
+	b["scout_last_signing_v1"]={"day":int(w["day"]),"tier":TIERS[int(b["tier"])],
+		"player":name,"role":role,"official":maps,"route":route}
 
 static func squad(w: Dictionary,b: Dictionary,index: Dictionary) -> Dictionary:
 	var best: Dictionary={}
@@ -285,10 +433,25 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	if coverage>0 and other>0.0: baseline=maxf(baseline,other-12.0)
 	var confirmed:=report(w,p)
 	var delta:=clampf((trial_mean-1.0)*25.0,-8.0,8.0) if trial_mean>=0.0 else 0.0
+	var place:=1
+	var list: Array=w.get("shortlist",[])
+	for row in list:
+		if float(row[0])>own+delta or (float(row[0])==own+delta and ahead(str(row[1]["id"]),str(p["id"]),tag)): place+=1
+	# A trial is a chance to prove the assessment wrong. It must not be a
+	# way to bypass role fit, an incumbent or a much better available field.
+	if list.size()==3:
+		# Before a trial, allow the full improvement a trial can produce.
+		# After it, apply the observed result once: no second allowance.
+		baseline=maxf(baseline,float(list[2][0])-(8.0 if trial_mean<0.0 else 0.0))
 	var margin:=own+delta-baseline
-	var approved:=Plan.qualified(p,role) and margin>=0.0
+	var proven:=current(confirmed,int(w["day"])) or trial_mean>=0.0
+	var approved:=Plan.qualified(p,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
 	var reason:="По нашей оценке, ты подходишь на эту роль."
 	if not Plan.qualified(p,role): reason="Роль изменилась, а опыта на прежней позиции пока не хватает."
+	elif not proven:
+		reason="Для решения нужны недавние подтверждённые матчи. Счётчик игр без протоколов не заменяет просмотр."
+	elif trial_mean>=0.0 and place>3:
+		reason="Даже с учётом просмотра три других кандидата на эту роль оказались сильнее."
 	elif not approved:
 		if int(confirmed["samples"])<8: reason="Пока мало свежих карт, чтобы уверенно сравнить тебя с составом."
 		elif float(confirmed["spread"])>0.32: reason="Сильные карты есть, но от матча к матчу результат слишком скачет."
@@ -296,19 +459,20 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 		elif coverage>=2: reason="На позиции уже есть конкуренция, пока не видим усиления."
 		elif tier>0 and int(confirmed["pro"])<4: reason="Хотим увидеть больше официальных карт против сильных соперников."
 		else: reason="По текущей форме и опыту на роли ты пока уступаешь другим кандидатам."
+	elif place>3 and trial_mean<0.0:
+		reason="Три других кандидата оценены выше. Сравнить игру в составе нам поможет просмотр."
 	elif coverage==0: reason="В составе есть пробел на твоей позиции. Твой профиль подходит."
 	elif float(confirmed["trend"])>0.08: reason="У тебя заметно выросла форма на последних картах."
 	elif float(confirmed["spread"])<0.20 and int(confirmed["samples"])>=8:
 		reason="Результаты держатся на дистанции. Это хороший аргумент в твою пользу."
-	return {"version":2,"day":int(w["day"]),"role":role,"scout_id":scout["id"],"scout_name":scout["name"],
-		"coverage":coverage,"samples":int(confirmed["samples"]),"pro":int(confirmed["pro"]),
+	var fit:={"version":2,"day":int(w["day"]),"role":role,"scout_id":scout["id"],"scout_name":scout["name"],
+		"tier":TIERS[tier],"coverage":coverage,"samples":int(confirmed["samples"]),"pro":int(confirmed["pro"]),
 		"rating":snappedf(float(confirmed["mean"]),0.01),"reason":reason,"approved":approved,
-		"gap":snappedf(own-rival,0.1),"margin":snappedf(margin,0.1),
-		"need":margin+(10.0 if coverage==0 else -2.0*float(coverage)),
-		"direct":approved and margin>=2.0 and int(confirmed["samples"])>=8 and (tier==0 or int(confirmed["pro"])>0)}
+		"place":place,"field":list.size(),"gap":snappedf(own-rival,0.1),"margin":snappedf(margin,0.1),
+		"need":margin+(10.0 if coverage==0 else -2.0*float(coverage))-float(place-1)*1.5,
+		"direct":approved and place==1 and margin>=2.0 and int(confirmed["samples"])>=8 and (tier==0 or int(confirmed["pro"])>0)}
+	Desk.document(fit,confirmed,int(scout["method"]))
+	return fit
 
-static func remember(s: Dictionary,tag: String,fit: Dictionary) -> void:
-	if fit.is_empty() or not Staff.STAFF.has(tag): return
-	if not s.get("club_scout_notes_v1") is Dictionary: s["club_scout_notes_v1"]={}
-	# One latest assessment per current club; no history growth per match.
-	s["club_scout_notes_v1"][tag]=fit.duplicate()
+static func remember(s: Dictionary,tag: String,fit: Dictionary,w: Dictionary={}) -> void:
+	Desk.save(s,tag,fit,w)

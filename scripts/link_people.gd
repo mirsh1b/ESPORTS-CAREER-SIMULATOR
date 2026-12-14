@@ -122,7 +122,7 @@ static func _scouts(c: Dictionary) -> Array:
 		var id:=str(p["id"])
 		if _blocked(c,id) or Connections._link_restricted(c,"you",id): continue
 		people.append({"id":id,"name":p["name"],"title":ScoutStaff.title(c,p),
-			"group":"SCOUTS","tag":tag,"focus":p["focus"],"elo":-1,"pro":false,"level":-1,"audience":-1})
+			"group":"SCOUTS","tag":tag,"focus":"%s · %s"%[p["focus"],p["method_title"]],"elo":-1,"pro":false,"level":-1,"audience":-1})
 	return people
 
 func _open(row: Dictionary) -> void:

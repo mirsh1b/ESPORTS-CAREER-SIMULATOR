@@ -23,6 +23,7 @@ const Form = preload("res://scripts/player_form.gd")
 const GameData = preload("res://scripts/game_data.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const Review = preload("res://scripts/club_scout_review.gd")
+const ScoutDesk = preload("res://scripts/club_scout_record.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const TIERS := ["T3", "T2", "T1"]
 const MIN_MATCHES := [15, 15, 20]
@@ -78,17 +79,22 @@ static func assessment(c: Dictionary, tier: int) -> Dictionary:
 	var s := state(c)
 	var dev := Attributes.ensure(c)
 	var role := Roles.player_data(c)
-	var recent: Array = Accounts.primary(c, "faceit_history", [])
+	# Admission is the same career stage as before. Do not silently use a
+	# different account after a primary transfer, or count corrupt rows.
 	var samples: Array[float] = []
-	for row in recent:
-		if row.has("rating"):
-			samples.append(float(row["rating"]))
-	if tier > 0:
-		samples.clear()
+	if tier==0:
+		var recent: Variant=Accounts.value(c,"main","faceit_history",[])
+		if recent is Array:
+			for i in range(maxi(0,recent.size()-Review.RANKED_WINDOW),recent.size()):
+				var row: Variant=recent[i]
+				if row is Dictionary and Review._number(row.get("rating")) and float(row["rating"])>=0.0:
+					samples.append(float(row["rating"]))
+	else:
 		for row in s["history"]:
+			if not row is Dictionary or not Review._number(row.get("rating")) or float(row["rating"])<0.0: continue
 			var played_tier := str(row.get("tier",""))
 			if played_tier.is_empty(): played_tier=str(terms(str(row.get("tag",""))).get("tier",""))
-			if not bool(row.get("trial", false)) and row.has("rating") and played_tier==TIERS[tier-1]:
+			if not bool(row.get("trial", false)) and played_tier==TIERS[tier-1]:
 				samples.append(float(row["rating"]))
 			if samples.size() >= 20:
 				break
@@ -102,9 +108,10 @@ static func assessment(c: Dictionary, tier: int) -> Dictionary:
 		spread += absf(value - mean) / float(samples.size())
 	var skill := float(c["skill"])
 	var elo_target := float(GameData.scene_rosters()[tier]["threshold"])
-	var exposure: int = int(Accounts.primary(c, "matches", 0)) if tier == 0 else int(s["appearances"].get(TIERS[tier-1], 0))
+	var exposure: int = int(Accounts.value(c,"main","matches",0)) if tier == 0 else int(s["appearances"].get(TIERS[tier-1], 0))
+	var elo:=int(Accounts.value(c,"main","elo",0))
 	var factors := {
-		"ELO": clampf(float(Accounts.primary(c, "elo", 650)) / elo_target * 75.0, 0.0, 100.0),
+		"ELO": clampf(float(elo) / elo_target * 75.0, 0.0, 100.0),
 		"FORM": clampf(mean * 65.0, 0.0, 100.0),
 		"CONSISTENCY": clampf(float(dev["consistency"]) * 0.5 + (100.0 - spread * 180.0) * 0.5, 0.0, 100.0),
 		"ROLE": Roles.skill(role, str(role["preferred_role"])),
@@ -122,7 +129,6 @@ static func assessment(c: Dictionary, tier: int) -> Dictionary:
 	# first-team access harder merely because a rookie has no fame yet.
 	var minimum: float = [60.0, 67.0, 74.0][tier]
 	score = clampf((score-float(factors["RESPECT"])*0.10)/0.90 + float(factors["RESPECT"])*0.085,0.0,100.0)
-	var elo := int(Accounts.primary(c,"elo",650))
 	# ELO still contributes to the weighted assessment and to the club's
 	# comparison of candidates. A seasonal reset is never a veto by itself.
 	var required_elo := 0 # Compatibility field for older consumers.
@@ -156,17 +162,38 @@ static func stage(c: Dictionary) -> int:
 
 static func _scout_player(c: Dictionary) -> Dictionary:
 	var p:=Roles.player_data(c)
-	p["elo"]=int(Accounts.primary(c,"elo",0))
-	p["history"]=Accounts.primary(c,"faceit_history",[])
+	# An empty inventory or an active alternate is not the main account.
+	# Legacy inventory initialization still belongs to Accounts.value.
+	p["elo"]=int(Accounts.value(c,"main","elo",0))
+	p["history"]=Accounts.value(c,"main","faceit_history",[])
 	return p
 
-static func _scout_context(c: Dictionary) -> Dictionary:
+static func _scout_context(c: Dictionary,after_trial: bool=false,ensure_population: bool=false) -> Dictionary:
+	var candidate:=_scout_player(c)
+	var w:=Review.window(c,int(c["day"]),true)
+	var report:=Review.report(w,candidate)
+	# No world scan and no rewriting a real earlier decision with today's
+	# date when there is no evidence. Three new trial maps are evidence too.
+	if not after_trial and not Review.current(report,int(c["day"])): return {}
+	if ensure_population: _world_script().ensure_world(c)
 	var market=_market_script()
 	var clubs: Dictionary=market.state(c)["clubs"]
-	return {"window":Review.window(c,int(c["day"])),"clubs":clubs,"profiles":market._profile_index(c),"applicant":_scout_player(c)}
+	return {"window":w,"clubs":clubs,"profiles":market._profile_index(c),"career":c,
+		"applicant":candidate,"last":int(report["signals"]["last"])}
 
-static func _scout_decision(ctx: Dictionary,tag: String,alternative: Dictionary={},trial_mean: float=-1.0,role: String="") -> Dictionary:
-	return Review.decision(ctx["window"],ctx["clubs"].get(tag,{}),ctx["profiles"],ctx["applicant"],alternative,trial_mean,role)
+static func _scout_decision(ctx: Dictionary,tag: String,trial_mean: float=-1.0,role: String="") -> Dictionary:
+	var club: Dictionary=ctx["clubs"].get(tag,{})
+	var tier:=int(club.get("tier",-1))
+	if tier<0 or tier>=TIERS.size(): return {}
+	var position:=str(ctx["applicant"]["preferred_role"]) if role.is_empty() else role
+	if not position in Roles.ROLES: return {}
+	var w: Dictionary=ctx["window"]
+	var market=_market_script()
+	# One pool per real evaluation. The ordinary, recommended and post-trial
+	# paths all consult the same eligible field and the current division.
+	if not ctx.has("pool"): ctx["pool"]=market.free_agents(ctx["career"],false)
+	var rival: Dictionary=market._find_candidate(ctx["pool"],position,tier,0.0,ctx["career"],w,tag)
+	return Review.decision(w,club,ctx["profiles"],ctx["applicant"],rival,trial_mean,position)
 
 static func scout(c: Dictionary) -> void:
 	if Injuries.blocked(c,int(c.get("day",1))): return
@@ -179,23 +206,23 @@ static func scout(c: Dictionary) -> void:
 	if day < int(s["next_scout"]) and not fast_track:
 		return
 	var current: Dictionary = s["contract"]
-	var current_tier: int = -1 if current.is_empty() else TIERS.find(current["tier"])
+	var current_tier: int = -1 if current.is_empty() else TIERS.find(GameData.current_tier(c,str(current["tag"]),str(current["tier"])))
 	var ctx: Dictionary={}
 	var market=_market_script()
-	var pool: Array=[]
+	if int(s.get("last_scout_pass_v1",-1))==day and day<int(s["next_scout"]): return
 	for i in range(2, -1, -1):
 		if i < current_tier and not (i == current_tier - 1 and (DynamicCareer.transfer_approved(c) or int(s["bench_since"]) > 0)):
 			continue
-		var exposure: int = int(Accounts.primary(c, "matches", 0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
+		var exposure: int = int(Accounts.value(c,"main","matches",0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
 		if exposure < (8 if i == 0 else 10) or not eligible(c, i):
 			continue
 		var count_before: int = s["invitations"].size() + s["offers"].size()
 		if ctx.is_empty():
-			_world_script().ensure_world(c)
-			ctx=_scout_context(c)
-			pool=market.free_agents(c,false)
-		var role:=str(ctx["applicant"]["preferred_role"])
-		var alternatives: Dictionary={}
+			ctx=_scout_context(c,false,true)
+			s["last_scout_pass_v1"]=day
+			if ctx.is_empty():
+				s["next_scout"]=day+7
+				return
 		var shortlist: Dictionary={}
 		var teams: Array=[]
 		# Prefer a real need over the old day-based club rotation. Consult the
@@ -203,13 +230,11 @@ static func scout(c: Dictionary) -> void:
 		for club_tag in ctx["clubs"]:
 			var tag:=str(club_tag)
 			if int(ctx["clubs"][tag].get("tier",-1))!=i: continue
-			if tag==current.get("tag","") or tag==s["trial"].get("tag",""): continue
-			if not Review.Staff.STAFF.has(tag): continue
-			var style:=int(Review.Staff.STAFF[tag][1])
-			if not alternatives.has(style):
-				alternatives[style]=market._find_candidate(pool,role,i,0.0,c,ctx["window"],tag)
-			var fit:=_scout_decision(ctx,tag,alternatives[style])
-			Review.remember(s,tag,fit)
+			if not Review.Staff.STAFF.has(tag) or not ScoutDesk.can_review(s,tag,day,int(ctx["last"])): continue
+			var fit:=_scout_decision(ctx,tag)
+			if fit.is_empty(): continue
+			fit["source"]="T3_SCOUT" if i==0 else "CLUB_SCOUT"
+			Review.remember(s,tag,fit,ctx["window"])
 			if not bool(fit.get("approved",false)): continue
 			shortlist[tag]=fit
 			teams.append(tag)
@@ -220,29 +245,29 @@ static func scout(c: Dictionary) -> void:
 		for club_tag in teams:
 			var tag:=str(club_tag)
 			if not market.affordable(c,tag,int(terms(tag,c)["daily"]),DynamicCareer.transfer_fee(c)):
-				continue
-			var exists := false
-			for invite in s["invitations"] + s["offers"]:
-				if invite["tag"] == tag:
-					exists = true
-			if exists:
+				ScoutDesk.mark(s,tag,"BUDGET",day)
 				continue
 			var fit: Dictionary=shortlist[tag]
-			var source:="T3_SCOUT" if i==0 else "CLUB_SCOUT"
+			var source:=str(fit["source"])
 			if bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(assessment(c,i)["score"]) >= 70.0:
 				var offer:=_offer(c,tag)
+				if not market.affordable(c,tag,int(offer["daily"]),DynamicCareer.transfer_fee(c),int(offer.get("win_bonus",0))):
+					ScoutDesk.mark(s,tag,"BUDGET",day)
+					continue
 				offer["scout_fit"]=fit.duplicate()
+				ScoutDesk.mark(s,tag,"OFFER",day)
 				offer["source"]=source
 				s["offers"].append(offer)
 				note(c, "Direct contract offer from %s." % tag)
 			else:
 				var invitation: Dictionary={"tag":tag,"expires":day+10,"source":source,"scout_fit":fit.duplicate()}
 				s["invitations"].append(invitation)
+				ScoutDesk.mark(s,tag,"INVITE",day)
 				note(c, "Trial invitation from %s." % tag)
-			Mail.sync(c)
 			if s["invitations"].size() + s["offers"].size() >= 3:
 				break
 		if s["invitations"].size()+s["offers"].size()==count_before: continue
+		Mail.sync(c)
 		s["next_scout"] = day + maxi(6,14-roundi(Respect.score(c)/12.5))
 		if fast_track: QualificationIdentity.consume(c,"you",qualification)
 		return
@@ -274,21 +299,27 @@ static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
 			break
 	if not on_roster:
 		return false
-	var current_tier := TIERS.find(str(s["contract"].get("tier","")))
+	var current_tier := TIERS.find(GameData.current_tier(c,str(s["contract"].get("tag","")),str(s["contract"].get("tier",""))))
 	if current_tier>=0 and tier<current_tier:
 		return false
 	for item in s["invitations"]+s["offers"]:
 		if str(item.get("tag",""))==tag:
 			return false
 	var report := assessment(c,tier)
-	var exposure := int(Accounts.primary(c,"matches",0)) if tier==0 else int(s["appearances"].get(TIERS[tier-1],0))
+	var exposure := int(Accounts.value(c,"main","matches",0)) if tier==0 else int(s["appearances"].get(TIERS[tier-1],0))
 	if (tier>0 and not bool(report["hard_gates"])) or not Network.referral_ready(report,exposure,float(c["skill"]),tier,float(s["professionalism"])):
 		return false
 	if not _market_script().affordable(c,tag,int(terms(tag,c)["daily"]),DynamicCareer.transfer_fee(c)):
 		return false
-	var fit:=_scout_decision(_scout_context(c),tag)
-	Review.remember(s,tag,fit)
+	if not ScoutDesk.can_review(s,tag,day,day): return false
+	var ctx:=_scout_context(c)
+	if ctx.is_empty() or not ScoutDesk.can_review(s,tag,day,int(ctx["last"])): return false
+	var fit:=_scout_decision(ctx,tag)
+	if fit.is_empty(): return false
+	fit["source"]="NETWORK"
+	Review.remember(s,tag,fit,ctx["window"])
 	if not bool(fit.get("approved",false)): return false
+	ScoutDesk.mark(s,tag,"INVITE",day)
 	s["invitations"].append({"tag":tag,"expires":day+10,"recommended_by":sponsor,"recommended_name":str(person["name"]),"source":"NETWORK","scout_fit":fit})
 	# Preserve the regular club workflow and its existing contract test.
 	note(c,"Trial invitation from %s."%tag)
@@ -571,13 +602,16 @@ static func tick(c: Dictionary, recovery: int = 0) -> void:
 	var available: Array = s["offers"]
 	for i in range(available.size()-1,-1,-1):
 		if day >= int(available[i]["expires"]):
+			ScoutDesk.mark(s,str(available[i]["tag"]),"EXPIRED",int(available[i]["expires"]))
 			available.remove_at(i)
 	var invitations: Array = s["invitations"]
 	for i in range(invitations.size() - 1, -1, -1):
 		if day >= int(invitations[i]["expires"]):
+			ScoutDesk.mark(s,str(invitations[i]["tag"]),"EXPIRED",int(invitations[i]["expires"]))
 			invitations.remove_at(i)
 	var trial: Dictionary = s["trial"]
 	if not trial.is_empty() and day >= int(trial["expires"]):
+		ScoutDesk.mark(s,str(trial["tag"]),"EXPIRED",int(trial["expires"]))
 		note(c, "Trial / offer expired: %s." % trial["tag"])
 		s["trial"] = {}
 	Network.tick(c,func(sponsor: String) -> bool: return recommended_trial(c,sponsor))
@@ -627,6 +661,7 @@ static func start_trial(c: Dictionary, tag: String) -> bool:
 			for key in ["recommended_by","recommended_name","source","scout_fit"]:
 				if invitation.has(key):
 					s["trial"][key] = invitation[key]
+			ScoutDesk.mark(s,tag,"TRIAL",int(c["day"]))
 			Mail.resolve(c,"TRIAL",tag,int(invitation["expires"]),"ACCEPTED")
 			s["invitations"].erase(invitation)
 			# Keep the timeline entry, but send only the actionable calendar notice.
@@ -643,6 +678,7 @@ static func decline_one(c: Dictionary,kind: String,tag: String,expires: int) -> 
 	for i in range(list.size()):
 		var entry: Dictionary=list[i]
 		if str(entry.get("tag",""))!=tag or int(entry.get("expires",0))!=expires: continue
+		ScoutDesk.mark(s,tag,"DECLINED",int(c["day"]))
 		Mail.resolve(c,kind,tag,expires,"DECLINED")
 		list.remove_at(i)
 		if kind=="OFFER" and bool(s["trial"].get("offer",false)) and str(s["trial"].get("tag",""))==tag:
@@ -654,6 +690,7 @@ static func decline_one(c: Dictionary,kind: String,tag: String,expires: int) -> 
 
 static func decline(c: Dictionary) -> void:
 	var s := state(c)
+	ScoutDesk.dismiss_all(s,int(c["day"]))
 	s["trial"] = {}
 	s["invitations"] = []
 	s["offers"] = []
@@ -704,6 +741,8 @@ static func sign(c: Dictionary, tag: String = "") -> bool:
 	deal["end"] = int(c["day"]) + int(deal["duration"])
 	Agents.lock_contract(c,deal)
 	s["contract"] = deal
+	ScoutDesk.dismiss_all(s,int(c["day"]),tag)
+	ScoutDesk.mark(s,tag,"SIGNED",int(c["day"]))
 	Mail.resolve(c,"OFFER",tag,int(deal.get("expires",0)),"ACCEPTED")
 	AmateurRoster.reconcile(c)
 	Memories.unlock(c,"FIRST_CONTRACT",int(c["day"]),str(deal["tag"]))
@@ -907,6 +946,7 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 		history.pop_back()
 	if trial_match:
 		_credit_npc_participants(c,result,"TRIAL")
+		ScoutDesk.record_trial(s,deal,result,int(c["day"]))
 		deal["games"] = int(deal["games"]) + 1
 		deal["wins"] = int(deal["wins"]) + int(won)
 		deal["rating_sum"] = float(deal["rating_sum"]) + rating
@@ -922,14 +962,24 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 			var prior: Dictionary=deal.get("scout_fit",{}) if deal.get("scout_fit") is Dictionary else {}
 			if int(prior.get("version",0))==2:
 				var tag:=str(deal["tag"])
-				var fit:=_scout_decision(_scout_context(c),tag,{},mean,str(prior.get("role","")))
+				var ctx:=_scout_context(c,true)
+				var role:=str(prior.get("role",""))
+				# Older invitations did not promise a new rival comparison.
+				var fit:=_scout_decision(ctx,tag,mean,role) if prior.has("method") else Review.decision(
+					ctx["window"],ctx["clubs"].get(tag,{}),ctx["profiles"],ctx["applicant"],{},mean,role)
 				selection_ok=selection_ok and bool(fit.get("approved",false))
 				if not fit.is_empty():
+					fit["source"]="TRIAL"
+					fit["entry_source"]=str(prior.get("source",deal.get("source","")))
+					fit["entry_day"]=prior.get("day",0)
+					fit["trial_rating"]=snappedf(mean,0.01)
+					fit["trial_wins"]=int(deal["wins"])
 					if bool(fit["approved"]) and (not selection_ok or not passed_trial):
 						fit["approved"]=false
 						fit["reason"]="По результатам трёх карт пока не готовы предложить место в составе."
+					Review.remember(s,tag,fit,ctx["window"])
+					ScoutDesk.finish_trial(s,tag,deal,selection_ok and passed_trial,int(c["day"]))
 					deal["scout_fit"]=fit
-					Review.remember(s,tag,fit)
 			if selection_ok and passed_trial:
 				deal["offer"] = true
 				deal["expires"] = int(c["day"]) + 7
@@ -937,6 +987,7 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 				note(c, "%s offered you a contract." % deal["tag"],false)
 				offers(c)
 			else:
+				ScoutDesk.mark(s,str(deal["tag"]),"FAILED",int(c["day"]))
 				DynamicCareer.event(c, "TRIAL FAILED", str(deal["tag"]))
 				note(c, "%s declined after the trial." % deal["tag"])
 				s["trial"] = {}

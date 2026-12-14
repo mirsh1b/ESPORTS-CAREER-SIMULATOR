@@ -17,9 +17,26 @@ func _initialize() -> void:
 	c["role_skills"] = {}
 	c["matches"] = 15
 	Pro.scout(c)
+	assert(s["invitations"].is_empty(),"A match counter alone is not evidence")
+	preload("res://tests/club_scout_fixture.gd").ranked(c,15,1.25)
+	s["next_scout"]=c["day"]
+	Pro.scout(c)
 	assert(s["invitations"].size() >= 2)
 	var tag := str(s["invitations"][0]["tag"])
 	assert(Pro.team(tag)["tier"] == "T3")
+	var review:=Pro.ScoutDesk.note(s,tag)
+	assert(review["samples"]==15 and Pro.ScoutDesk.rows(s,review).size()==15)
+	assert(Pro.ScoutDesk.status(c,tag,review)["key"]=="INVITE")
+	assert(not Pro.ScoutDesk.rows(s,review)[0].has("account_uid"))
+	assert(not Pro.ScoutDesk.same_binding(c,review),"A private link cannot reveal a scouting report in messages")
+	var refusal: Dictionary={"club_scout_notes_v1":{}}
+	refusal[Pro.ScoutDesk.NOTES][tag]=review.duplicate(true)
+	var at:=int(c["day"])
+	Pro.ScoutDesk.mark(refusal,tag,"DECLINED",at)
+	assert(not Pro.ScoutDesk.can_review(refusal,tag,at+13,at+1))
+	assert(not Pro.ScoutDesk.can_review(refusal,tag,at+14,at))
+	assert(Pro.ScoutDesk.can_review(refusal,tag,at+14,at+1))
+	assert(not Pro.ScoutDesk.stale({"day":at+29},tag,review).is_empty())
 	assert(not Pro.sign(c))
 	assert(Pro.start_trial(c, tag))
 	assert(not Pro.start_trial(c, tag))
@@ -28,6 +45,8 @@ func _initialize() -> void:
 	for i in range(3):
 		Pro.record(c, true, good)
 	assert(s["trial"]["offer"])
+	assert(Pro.ScoutDesk.note(s,tag)["review_maps"].size()==3)
+	assert(Pro.ScoutDesk.status(c,tag,Pro.ScoutDesk.note(s,tag))["key"]=="OFFER")
 	assert(Pro.sign(c))
 	assert(not Pro.sign(c))
 	assert(s["contract"]["tier"] == "T3")

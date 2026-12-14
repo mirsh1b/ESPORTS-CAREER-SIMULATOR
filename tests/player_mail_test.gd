@@ -35,9 +35,7 @@ func check_club_referral(source: Dictionary) -> void:
 	p["tournament_maps"]=15
 	c["matches"]=50
 	c["elo"]=2200
-	c["faceit_history"]=[]
-	for i in range(20):
-		c["faceit_history"].append({"rating":1.20})
+	preload("res://tests/club_scout_fixture.gd").ranked(c,20,1.20)
 	var dev: Dictionary=c["development"]
 	for key in dev["attributes"]:
 		dev["attributes"][key]=65.0

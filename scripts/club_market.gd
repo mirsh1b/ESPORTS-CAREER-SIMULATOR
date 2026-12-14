@@ -657,23 +657,38 @@ static func _consider_candidate(w: Dictionary,p: Dictionary,role: String="",from
 			# During a weekly pass warm shared evidence in the time-sliced loop.
 			if from_pool: Review.report(w,p)
 
-static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c: Dictionary={},reports: Dictionary={},tag: String="") -> Dictionary:
+static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c: Dictionary={},reports: Dictionary={},tag: String="",replacing_daily: int=0) -> Dictionary:
 	var w:=reports if reports.has("official") else Review.window(c,int(c.get("day",1)))
 	if not w.has("eligible"): w["eligible"]={}
 	if not w["eligible"].has(role):
 		w["eligible"][role]=[]
 		for p in pool: _consider_candidate(w,p,role)
-	var best: Dictionary={}
-	var score:=minimum
+	var list: Array=[]
+	var emergency: Array=[]
 	var taken: Dictionary=w.get("taken",{})
-	for p in w["eligible"][role]:
+	for p in Review.contenders(w,role,tier,tag):
 		if taken.has(str(p["id"])) or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
-		var value:=Review.grade(w,p,role,tier,tag)
 		if w.has("work"): Review.observe(w,p,role)
-		if value>score or (value==score and not best.is_empty() and str(p["id"])<str(best["id"])):
-			score=value
-			best=p
-	return best
+		var fresh:=Review.current(Review.report(w,p),int(w["day"]))
+		if not fresh and (minimum>0.0 or bool(w.get("personal",false))): continue
+		var value:=Review.grade(w,p,role,tier,tag)
+		if value>minimum: Review.nominate(list if fresh else emergency,p,value,tag)
+	# Only an actual vacancy below five may call for an unproven stand-in.
+	if list.is_empty() and minimum<=0.0 and not bool(w.get("personal",false)): list=emergency
+	w["shortlist"]=list
+	if list.is_empty(): return {}
+	if not w.has("work"): return list[0][1]
+	var work: Dictionary=w["work"]
+	if not work.has("shortlist"): work["shortlist"]={}
+	for row in list: work["shortlist"][str(row[1]["id"])]=true
+	# If the first choice costs too much, compare the next candidate from
+	# this exact search. Never mutate a rival while obtaining their quote.
+	var cash:=maxi(0,int(c.get("club_market",{}).get("clubs",{}).get(tag,{}).get("cash",0)))
+	for row in list:
+		var candidate: Dictionary=row[1]
+		var daily:=salary_quote(_payroll_profile(candidate),tier,role,cash)
+		if affordable(c,tag,maxi(0,daily-replacing_daily)): return candidate
+	return {}
 
 
 # A normal paid move requires a meaningful spell at the current club.
@@ -699,8 +714,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 	var contract: Dictionary=c.get("pro_career",{}).get("contract",{})
 	if int(contract.get("start",day))<=day and day<int(contract.get("end",0)):
 		var member:=Roles.player_data(c)
-		member["elo"]=int(Accounts.primary(c,"elo",0))
-		member["history"]=Accounts.primary(c,"faceit_history",[])
+		member["elo"]=int(Accounts.value(c,"main","elo",0))
+		member["history"]=Accounts.value(c,"main","faceit_history",[])
 		reports["signed"]={"id":"you","tag":contract.get("tag",""),"role":contract.get("role",member["preferred_role"]),"member":member}
 	for p in pool:
 		if tree!=null and Time.get_ticks_usec()-scan_started>=8000:
@@ -750,7 +765,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if member["role"] == d["role"]:
 					role_count += 1
 			var threshold:=Review.grade(reports,p,str(d["role"]),tier,str(tag))+3.0
-			var candidate:=_find_candidate(pool,str(d["role"]),tier,threshold,c,reports,str(tag))
+			var candidate:=_find_candidate(pool,str(d["role"]),tier,threshold,c,reports,str(tag),int(d["daily"]))
 			if Special.is_identity(str(d.get("id",""))):
 				# Papich does not roll into a normal renewal. Replace him when
 				# possible; otherwise release an extra or keep only a 7-day
@@ -758,6 +773,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var replacement: Dictionary=_new_deal(candidate,tier,str(d["role"]),day,0,maxi(0,int(b["cash"]))) if not candidate.is_empty() else {}
 				if not replacement.is_empty() and affordable(c,tag,maxi(0,int(replacement["daily"])-int(d["daily"]))) and not outgoing.has(tag):
 					roster[i]=replacement
+					Review.hired(reports,b,candidate,str(d["role"]),"REPLACE")
 					pool.erase(candidate)
 					moved_today[str(candidate["id"])]=true
 					moved_today[str(d["id"])]=true
@@ -792,6 +808,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 						continue
 					outgoing[tag] = true
 					roster[i] = next
+					Review.hired(reports,b,candidate,str(d["role"]),"REPLACE")
 					pool.erase(candidate)
 					moved_today[str(candidate["id"])] = true
 					if not p.is_empty():
@@ -827,6 +844,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var deal:=_new_deal(p,tier,role,day,0,maxi(0,int(b["cash"])))
 				if not affordable(c,tag,int(deal["daily"])): continue
 				roster.append(deal)
+				Review.hired(reports,b,p,role,"SIGN" if Review.current(Review.report(reports,p),day) else "COVER")
 				pool.erase(p)
 				moved_today[str(p["id"])]=true
 				_event(s,day,"SIGN",str(p["id"]),"FREE",tag)
@@ -862,6 +880,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if not ClubRoles.qualified(p,target_role) or Injuries.blocked(p,day) or _ac_excluded(p): continue
 				var value:=Review.grade(reports,p,target_role,tier,str(tag))
 				Review.observe(reports,p,target_role)
+				if not Review.current(Review.report(reports,p),day): continue
 				var local_best:=float(squad["best"].get(target_role,0.0))
 				if value>=Review.reference(squad,target_role) and value-local_best>maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
 					best_value = value-local_best
@@ -875,6 +894,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			bought["end"] = day+CONTRACT_DAYS[tier]
 			bought["signed_day"] = day
 			roster.append(bought)
+			Review.hired(reports,b,index[str(bought["id"])],str(bought["role"]),"TRANSFER")
 			moved_today[str(bought["id"])] = true
 			transfer(c,best_origin,tag,fee)
 			_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)

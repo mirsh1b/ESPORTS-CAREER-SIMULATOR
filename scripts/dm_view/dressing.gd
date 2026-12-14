@@ -4,6 +4,7 @@ extends "res://scripts/dm_view/maps/quarter.gd"
 ## A chalk-white hotel, ochre repair yard, restored western kasbah and
 ## sunlit tunnel hall. All trim is in static, spatially local batches.
 const District = preload("res://scripts/dm_view/maps/dust2.gd")
+const Medina = preload("res://scripts/dm_view/maps/medina.gd")
 const PEARL := Color("#f0e5ca")
 const CHISEL := Color("#dac29a")
 const CEDAR := Color("#986039")
@@ -83,10 +84,24 @@ func _foundation() -> void:
 
 func _square(plot: Rect2, room: int) -> void:
 	# Gates live in the nearest block so that the two far pairs cull with it.
+	var gate := -1
 	match room:
-		4: _double_gate(District.DOORS[0])
-		1: _double_gate(District.DOORS[1])
-		8: _double_gate(District.DOORS[2])
+		4:
+			gate = 0
+			Medina.new(self).skyline()
+		1: gate = 1
+		8: gate = 2
+	if gate >= 0:
+		_double_gate(District.DOORS[gate])
+		Medina.new(self).gate_tile(District.DOORS[gate])
+	# Inlaid risers follow the same grade as route sampling. No raised
+	# step is placed in the narrow corridor or at a spawn socket.
+	if room == 0:
+		for i in 12:
+			_pave(Rect2(-18.78+i*0.762,-25.28,0.053,3.456),CHISEL.darkened(0.271),0.009)
+	if room == 5:
+		for i in 6:
+			_pave(Rect2(7.13+i*0.514,-13.68,0.059,3.562),CHISEL.darkened(0.237),0.009)
 	if room not in [0,2]: return
 	var centre := plot.get_center()
 	var p := _terrain(centre.x,centre.y,0.012)
@@ -123,6 +138,7 @@ func _roofed(plan: Layout) -> void:
 			var bar_p := p + Vector3(along if across else 0.0,-0.233,0.0 if across else along)
 			var extent := Vector3(0.152,0.218,width) if across else Vector3(width,0.218,0.152)
 			wood.box(bar_p,extent,Color(UMBER,0.5))
+	Medina.new(self).skylight()
 	# Three pools of indirect light; no new shadow maps. Leave the six-
 	# metre opening in the roof unobstructed apart from its cross braces.
 	for x in [-27.77,-26.44,-24.12,-22.25]:
@@ -154,8 +170,15 @@ func _gateway(gate: Dictionary, destination: int, _plan: Layout) -> void:
 	var inset := radius+width*0.5 if rounded else half-0.016
 	var depth := 0.74 if rounded else 0.663
 	var tunnel: bool = destination==3 or (gate.gap.x < -18.9 and absf(gate.gap.y-4.0)<=6.1)
+	if gate.gap.is_equal_approx(Vector2(7,-20)): tunnel = true
+	var crossing := false
+	for aperture: Vector2 in District.CUTS:
+		if gate.gap.is_equal_approx(aperture):
+			crossing = true
+			break
 	var spring := 2.10 if tunnel else 2.51
 	var high := 3.78 if tunnel and not rounded else spring
+	if crossing: high = 2.941
 	for side: int in [-1,1]:
 		var p := Vector3(side*inset,high*0.5,0)
 		_clearance(p,Vector3(width,high,depth))
@@ -172,6 +195,9 @@ func _gateway(gate: Dictionary, destination: int, _plan: Layout) -> void:
 			_box(wood,Vector3(0,3.8,0),Vector3(half*2+0.32,0.371,0.722),UMBER)
 			_box(stone,Vector3(0,4.36,0),Vector3(half*2+0.32,0.76,0.661),CHISEL)
 			_clearance(Vector3(0,4.11,0),Vector3(half*2+0.32,1.08,0.75))
+	if crossing:
+		Medina.new(self).portal(gate.gap,half)
+		return
 	# Flush route markers. Keep door jambs physically open on both sides.
 	var nameplate := ""
 	match destination:
@@ -264,30 +290,65 @@ func _front(section: Dictionary, room: int, index: int) -> void:
 	var hotel := room==2 and n.y>0.95 and span>11.0
 	var fortress := room==0 and n.y>0.95 and span>11.0
 	var depot := room==7 and n.x < -0.95 and span>8.0
+	var east_wing := room==2 and n.x < -0.95 and span>11.0
+	var citadel := room==0 and n.x>0.95 and span>11.0
+	var station := (room==1 and n.y>0.95) or (room==6 and n.y < -0.95)
+	var parapet := room==5 and n.x>0.95 and span>7.5
+	# The continuous west frontage of the elbow is a single wall.
+	# Its south face is split between two floor rectangles.
+	var workshop := room<0 and n.x>0.95 and is_equal_approx(mid.x,19.01) and mid.y>0.0 and mid.y<5.85
 	var tint: Color = PLASTER[room] if room>=0 else (PLASTER[0] if western else PLASTER[4])
+	# Whitewash through the middle and east, warmer earthen walls in
+	# the kasbah. Keep the two regions distinct behind moving silhouettes.
+	if not inside and not western:
+		var wash := 0.44 if room in [2,4,5,7,8] or (room<0 and mid.x>=0.0) else 0.164
+		tint = tint.lerp(Medina.CHALK,wash)
 	tint = tint.darkened(0.019*posmod(index*7,4))
 	var height := 5.6+0.407*posmod(index*5,4)
 	if inside: height = 5.33
 	if hotel: height = 9.91
 	if fortress: height = 7.72
+	if east_wing: height = 8.44
+	if citadel: height = 6.51
+	if station: height = 6.77
+	if parapet: height = 3.42
 	_box(stone,Vector3(0,(height-1.42)*0.5,-0.231),Vector3(span+0.014,height+1.42,0.462),tint)
 	_box(stone,Vector3(0,-0.38,0.014),Vector3(span,2.1,0.043),tint.darkened(0.135))
 	_box(stone,Vector3(0,0.731,0.036),Vector3(span,0.122,0.081),PEARL.darkened(0.058))
 	_box(stone,Vector3(0,height-0.174,-0.162),Vector3(span+0.057,0.22,0.717),PEARL)
 	_box(stone,Vector3(0,height-0.411,-0.133),Vector3(span,0.071,0.567),tint.darkened(0.258))
 	if span < 1.33: return
+	var facade := Medina.new(self)
 	var parts := ceili(span*1.12)
 	for i in parts:
 		var x := span*((i+0.5)/parts-0.5)
 		var chip := 0.117 + 0.071*posmod(5*i+index,4)
 		var y := 0.914 + 0.146*posmod(i*13+index,12)
-		_box(stone,Vector3(x,y,0.004),Vector3(chip,0.117,0.009),tint.darkened(0.063+0.034*(i%3)))
+		facade.flake(x,y,chip,i+index,tint.darkened(0.063+0.034*(i%3)))
 	if western and not inside:
 		var blocks := ceili(span/1.26)
 		for j in blocks:
 			var x := span*((j+0.5)/blocks-0.5)
 			_box(stone,Vector3(x,height+0.24,-0.211),Vector3(0.63,0.62,0.462),tint)
 			_box(stone,Vector3(x,height+0.574,-0.211),Vector3(0.7,0.084,0.539),CHISEL)
+	if east_wing:
+		facade.hotel_wing(span,height)
+		return
+	if citadel:
+		facade.citadel(span,height)
+		return
+	if station and span >= 14.0:
+		facade.junction(span,height,room==6)
+		return
+	if room==4 and n.y>0.95 and span>3.9:
+		facade.mid_wall(mid.x>0.0,height)
+		return
+	if parapet:
+		facade.parapet(span,height)
+		return
+	if workshop and span>4.9:
+		facade.repair_shop(span)
+		return
 	if inside:
 		_arcade(span,index)
 		return
@@ -303,9 +364,13 @@ func _front(section: Dictionary, room: int, index: int) -> void:
 	if span<2.77: return
 	var trim := OLIVE_LEAF if western else (BLUE if (index%3) else DENIM)
 	var count := maxi(1,floori(span/2.664))
+	var grilles := room<0 and not western
 	for i in count:
 		var x := span*((i+0.5)/count-0.5)
-		_louvre(x,height-1.786,trim,room>=0)
+		if grilles:
+			facade.grille(x,height-1.786,trim)
+		else:
+			_louvre(x,height-1.786,trim,room>=0)
 	if span >= 4.3:
 		if room>=0:
 			_shuttered_shop(0,trim)
@@ -463,6 +528,17 @@ func _garage(span: float) -> void:
 		_box(wood,Vector3(x,4.73,0.176),Vector3(1.247,0.055,0.09),PEARL)
 
 func _cargo(index: int, foot: Vector3, tall: bool) -> void:
+	# One continuous dented chassis per adjacent pair. Quarter.construct
+	# still registers BOTH individual low bounds for the orbit camera.
+	if index == District.CAR_B or index == District.CAR_LONG:
+		var long_side := index == District.CAR_LONG
+		var other: Vector2 = District.PACKS[District.CAR_LONG_END if long_side else District.CAR_B_END]
+		Medina.new(self).compact(foot,_terrain(other.x,other.y,0.0),long_side)
+		return
+	if index == District.CAR_B_END or index == District.CAR_LONG_END: return
+	if not tall and index in [4,7,8,11]:
+		Medina.new(self).drums(foot,BLUE if index in [4,8] else VERMILION)
+		return
 	# Leave all trim within the nav footprint. The two-pallet stack ends
 	# at exactly 2.45 m; a single low case stays below a metre.
 	var levels := 2 if tall else 1
@@ -508,7 +584,7 @@ func _landmarks(_plan: Layout) -> void:
 	_palm(Vector3(-33.8,0,9.87),1)
 	_palm(Vector3(-13.3,0,15.87),1)
 	_palm(Vector3(20.8,0,18.42),1)
-	_palm(Vector3(24.4,0,5.08),-1)
+	_palm(Vector3(24.4,0,8.52),-1)
 	_palm(Vector3(37.8,0,-12.1),1)
 	for index in 6:
 		var x := -35.6+index*13.97

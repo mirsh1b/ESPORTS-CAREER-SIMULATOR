@@ -9,7 +9,7 @@ const CLIP_PATHS := [
 	"res://assets/audio/dm/streak/unstoppable.mp3",
 	"res://assets/audio/dm/streak/wichkedseek.mp3"
 ]
-var _clips := {}
+static var _clips := {} # Loaded only when a qualified line is actually needed.
 var _pending: Array = []
 var _playing_event := 0
 var _heard_through := 0

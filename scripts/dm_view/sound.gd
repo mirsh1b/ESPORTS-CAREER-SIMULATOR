@@ -13,6 +13,11 @@ const RATE := 24000
 const SOUNDS := {"contact":[0.165,0.78],"fall":[0.237,0.59],"step":[0.107,0.49],"return":[0.26,0.39],"mark":[0.135,0.36]}
 const VOICES := 8
 const FOOTSTEP_TRIM_DB := -5.0
+# PCM and imported resources are immutable after loading. Retain the small
+# bank across visits; the 3D players, gains and alternating takes stay local.
+# No bank is touched until a stage actually opens.
+static var _sample_cache := {}
+static var _procedural_cache := {}
 var bank := {}
 var _single := {}
 var _burst := {}
@@ -88,7 +93,7 @@ func setup(lens: Camera3D) -> void:
 	_camera = lens
 	for kind in SOUNDS:
 		bank[kind] = _make(kind)
-	# Decode at setup only. A partial set still has the old procedural cue.
+	# Resolve samples when the 3D stage opens. A partial set still has the old procedural cue.
 	for weapon in CONTACTS:
 		var file: String = CONTACTS[weapon]
 		_single[weapon] = _sample(file,bank["contact"])
@@ -108,12 +113,15 @@ func setup(lens: Camera3D) -> void:
 		_priorities.append(0.0)
 
 func _sample(file: String, fallback: AudioStream) -> AudioStream:
-	var path := "res://assets/audio/dm/"+file+".wav"
-	if not ResourceLoader.exists(path): return fallback
-	var clip := ResourceLoader.load(path) as AudioStream
-	return clip if clip != null else fallback
+	if not _sample_cache.has(file):
+		var path := "res://assets/audio/dm/"+file+".wav"
+		var clip: AudioStream
+		if ResourceLoader.exists(path): clip = ResourceLoader.load(path) as AudioStream
+		_sample_cache[file] = clip if clip!=null else fallback
+	return _sample_cache[file]
 
 func _make(kind: String) -> AudioStreamWAV:
+	if _procedural_cache.has(kind): return _procedural_cache[kind]
 	var length: float = SOUNDS[kind][0]
 	var samples := PackedByteArray()
 	# This trim belongs only to the procedural fallback. Each stone WAV
@@ -152,6 +160,7 @@ func _make(kind: String) -> AudioStreamWAV:
 	clip.stereo = false
 	clip.mix_rate = RATE
 	clip.data = samples
+	_procedural_cache[kind] = clip
 	return clip
 
 func volume(value: float) -> void:

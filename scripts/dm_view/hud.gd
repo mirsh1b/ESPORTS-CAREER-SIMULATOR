@@ -3,6 +3,7 @@ const Scoreboard = preload("res://scripts/dm_view/scoreboard.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Stage = preload("res://scripts/dm_view/stage.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
+const MissAccent = preload("res://scripts/dm_view/miss_accent.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
@@ -592,6 +593,8 @@ func _guard(actor: Runner,head: Vector2,feet: Vector2,projected: float) -> Rect2
 func _tags_and_contact() -> void:
 	_paint_index += 1
 	var visible_plates: Array[Plate] = []
+	var pending: Array = []
+	var show_misses := not paused and speed<=4.0 and lag_seconds==0 and not flow.gap and stage.spawn_cut<=0.0
 	var lens := stage.camera
 	var eye := Layout.ground(lens.position)
 	var small := get_window().size.y<900 or get_screen_transform().get_scale().x<0.77
@@ -618,6 +621,19 @@ func _tags_and_contact() -> void:
 					and stage.crowd.plan.accent_clear(source,actor.last_target)
 					and (not actor.burst or _burst_visible(actor,source))):
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
+		elif show_misses and actor.warm>MissAccent.MIN_WARM and actor.uid!="you" and actor.marker.mode!="AWP":
+			# Query verified pairs once, and only for visible, raised NPCs.
+			if pending.is_empty(): pending = flow.preparing()
+			var miss := MissAccent.sample(actor,stage,flow,pending)
+			if miss.w>0.0:
+				var origin := _screen(actor.to_global(actor.tip))
+				var dash := (_screen(Vector3(miss.x,miss.y,miss.z))-origin).limit_length(84.0)
+				if _on_screen(Rect2(origin,dash).abs().grow(12.0)):
+					if dash.length_squared()>400.0:
+						draw_line(origin+dash*0.24,origin+dash,Color(1.0,0.80,0.42,0.51*miss.w),1.45,true)
+					# Zero contact power: source glow only, never an end spark.
+					var tip := origin+dash if dash.length()>=36.0*miss.w else origin
+					_flash(origin,tip,0.0,false,miss.w)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
 		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue

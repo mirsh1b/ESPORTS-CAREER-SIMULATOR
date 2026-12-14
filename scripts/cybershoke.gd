@@ -774,7 +774,7 @@ static func _rest_after_dm(p: Dictionary,bucket: int,at: int,joined_at: int=Acti
 	Activity.LifeTime.record_elapsed(p,joined_at,at,"DEATHMATCH")
 	Activity.mark_activity_end(p,at)
 
-static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bool = true) -> void:
+static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bool = true,dispatch: Variant = null) -> void:
 	var s := state(c)
 	var bucket := floori(float(at)/WINDOW)
 	var day := floori(float(at)/1440.0)+1
@@ -809,11 +809,15 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		_notify_pro(c,s,at)
 		return
 	var players: Array = c.get("faceit_players",[])
-	# Only previous occupants need an ID lookup. Fill these keys in roster
-	# order below, retaining the original last-match rule for legacy slots.
-	var by_id := {}
-	for server in s["servers"]:
-		for old in server["rows"]: by_id[str(old.get("id",""))]=null
+	# Only default destinations are stable over multiple windows. Camp
+	# choices and every admission decision must still read the live world.
+	var camp_hour := minute>=19*60 and minute<20*60
+	var indexed: bool = not camp_hour and dispatch!=null and dispatch.prepare(c)
+	var by_id: Dictionary = dispatch.by_id if indexed else {}
+	if not indexed:
+		# Legacy duplicate IDs retain the original last-match rule.
+		for server in s["servers"]:
+			for old in server["rows"]: by_id[str(old.get("id",""))]=null
 	var used := forbidden.duplicate()
 	# FACEIT membership cannot change during this synchronous roster fill.
 	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index else null
@@ -821,7 +825,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	var camp_maps := {}
 	# Camp membership is stable during synchronous server filling. Cache only
 	# this window's positive decisions; non-camp hours need no roster scan.
-	if minute>=19*60 and minute<20*60:
+	if camp_hour:
 		for p in players:
 			var target := camp_target(c,p,day,minute)
 			if target>=0:
@@ -832,19 +836,23 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	# Membership and game time cannot change during this synchronous fill.
 	var own_reserve := reserve_access(c)
 	var time_factor := _arrival_time_factor(minute)
-	# One ascending projection of the original roster, not a population-wide
-	# wrap per map. Destination is the only cached choice: never availability,
-	# membership, admission or seat priority. Forbidden IDs remain used.
-	var routes := [[],[],[]]
+	# Build the ascending projection once per physical roster on MAX. Leave
+	# temporarily forbidden slots in that projection: used.has below filters
+	# them before any admission checks or draws, using this window's owners.
+	var routes: Array = dispatch.dm_routes if indexed else []
 	var population := players.size()
-	for slot in range(population):
-		var p: Dictionary = players[slot]
-		var id := str(p["id"])
-		if by_id.has(id): by_id[id]=p
-		if forbidden.has(id): continue
-		var destination := int(camp_maps.get(id,-1))
-		if destination<0: destination=posmod((id+"/dm-server").hash(),3)
-		routes[destination].append(slot)
+	if routes.is_empty():
+		routes=[[],[],[]]
+		for slot in range(population):
+			var p: Dictionary = players[slot]
+			var id := str(p["id"])
+			if not indexed:
+				if by_id.has(id): by_id[id]=p
+				if forbidden.has(id): continue
+			var destination := int(camp_maps.get(id,-1))
+			if destination<0: destination=posmod((id+"/dm-server").hash(),3)
+			routes[destination].append(slot)
+		if indexed: dispatch.dm_routes=routes
 	for index in range(MAPS.size()):
 		var server: Dictionary = s["servers"][index]
 		var player_here := not active.is_empty() and int(active.get("server",-1))==index
@@ -1767,7 +1775,7 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 	_publish_independent_dm_wave(c,s,stop,wave)
 	return true
 
-static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: Array,tree: SceneTree) -> Array:
+static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: Array,tree: SceneTree,dispatch: Variant = null) -> Array:
 	if tree==null or OS.get_thread_caller_id()!=OS.get_main_thread_id() or not c.has("_calendar_checkpoint_inflight"):
 		return advance(c,start,minutes,excluded)
 	var s := state(c)
@@ -1780,7 +1788,7 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 	var budget_started:=Time.get_ticks_usec()
 	var end := start+maxi(0,minutes)
 	while cursor<end:
-		sync(c,cursor,excluded)
+		sync(c,cursor,excluded,true,dispatch)
 		occupied.merge(s["ids"])
 		var boundary := (floori(float(cursor)/WINDOW)+1)*WINDOW
 		var stop := mini(end,boundary)
@@ -1801,7 +1809,7 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 					budget_started=Time.get_ticks_usec()
 		cursor = stop
 	if end%WINDOW==0:
-		sync(c,end,excluded)
+		sync(c,end,excluded,true,dispatch)
 	occupied.merge(s["ids"])
 	return occupied.keys()
 

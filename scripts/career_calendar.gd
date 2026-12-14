@@ -296,6 +296,7 @@ class DispatchIndex:
 	var slot_of: Dictionary = {}
 	var aim_hour := -1
 	var aim_due: Dictionary = {}
+	var dm_routes: Array = []
 	var _slot_day := -1
 	var _slots: Array = []
 	var _canonical := false
@@ -361,6 +362,7 @@ class DispatchIndex:
 		revision+=1
 		aim_hour=-1
 		aim_due={}
+		dm_routes=[]
 		by_id={}
 		slot_of={}
 		for slot in range(_count):
@@ -467,7 +469,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			live_prepare.call(at,step)
 		var dm_started:=Time.get_ticks_usec()
 		var dm_occupied: Array=[]
-		if tree!=null: dm_occupied=await DM.advance_cooperative(c,at,step,excluded,tree)
+		if tree!=null: dm_occupied=await DM.advance_cooperative(c,at,step,excluded,tree,dispatch)
 		else: dm_occupied=DM.advance(c,at,step,excluded)
 		if profile.has("dm_us"):
 			profile["dm_us"]=int(profile.get("dm_us",0))+Time.get_ticks_usec()-dm_started

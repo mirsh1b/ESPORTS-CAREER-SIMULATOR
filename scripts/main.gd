@@ -394,6 +394,8 @@ var room_tactic := "AUTO_META"
 var room_buy := "AUTO"
 var room_pause_button: Button
 var room_economy_label: Label
+const ROOM_TABLE_SIZE := InterfaceUI.TextReadability.CONTROL_TEXT
+enum RoomColumn { PLAYER, ROLE, KILLS, DEATHS, ASSISTS, ADR, HS_PERCENT, RATING, GEAR }
 var room_cells: Array = []
 var room_rows: Array[Control] = []
 var room_journal: TextEdit
@@ -3527,10 +3529,12 @@ func _match_team_name(side: int) -> String:
 	return FaceitTeamName.label(team,"Твоя команда" if side==0 else "Соперники")
 
 
-func _match_metric(value: String, width: float, color: Color, strong: bool = false) -> Label:
-	var cell := _label(value, 11, color, strong)
+func _match_metric(value: String, width: float, color: Color, font: Font) -> Label:
+	var cell := _label(value, ROOM_TABLE_SIZE, color, false)
+	cell.add_theme_font_override("font", font)
 	cell.custom_minimum_size.x = width
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	cell.autowrap_mode = TextServer.AUTOWRAP_OFF
 	cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	return cell
@@ -3576,8 +3580,11 @@ func _build_live_board(parent: Control) -> void:
 	var board: Array = room_result.get("scoreboard", [])
 	var lobby: Dictionary = room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	var widths := [74.0, 72.0, 26.0, 26.0, 36.0, 43.0, 100.0]
-	var headings := ["ROLE","K(HS)↓","D","A","ADR","RTG","GEAR / CASH"]
+	# Split K and HS% inside the old 412 px budget, including column gaps.
+	var widths := [74.0, 26.0, 26.0, 26.0, 36.0, 42.0, 42.0, 100.0]
+	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","GEAR / CASH"]
+	var row_font := parent.get_theme_font("font", "Label")
+	var header_font := InterfaceUI.strong_font(row_font)
 	var compact := get_viewport_rect().size.y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
 	# Keep the marker legible while allowing all ten players to remain visible.
@@ -3600,11 +3607,13 @@ func _build_live_board(parent: Control) -> void:
 		var heading := HBoxContainer.new()
 		box.add_child(heading)
 		heading.add_child(VisualAssets.view(VisualAssets.logo(_match_team_name(side)), Vector2(26,26)))
-		var name := _label(_match_team_name(side), 16, Color("#f0f0f0"), true)
+		var name := _label(_match_team_name(side), ROOM_TABLE_SIZE, Color("#f0f0f0"), false)
+		name.add_theme_font_override("font", header_font)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		heading.add_child(name)
-		var side_label:=_label("ВАША КОМАНДА" if side == 0 else "СОПЕРНИКИ", 10, Broadcast.team_tint(side,_room_our_ct()), true)
+		var side_label:=_label("ВАША КОМАНДА" if side == 0 else "СОПЕРНИКИ", ROOM_TABLE_SIZE, Broadcast.team_tint(side,_room_our_ct()), false)
+		side_label.add_theme_font_override("font", header_font)
 		side_label.name="RoomBoardSide%d"%side
 		heading.add_child(side_label)
 		if not match_busy:
@@ -3614,14 +3623,15 @@ func _build_live_board(parent: Control) -> void:
 		var columns := HBoxContainer.new()
 		columns.add_theme_constant_override("separation", 5)
 		box.add_child(columns)
-		var player_heading := _label("PLAYER / ELO", 11, Color("#a8a8a8"), true)
-		player_heading.custom_minimum_size.x = 140
+		var player_heading := _match_metric("PLAYER / ELO", 140, Color("#a8a8a8"), header_font)
+		player_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		player_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		columns.add_child(player_heading)
 		for j in range(headings.size()):
-			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if j == 1 else Color("#a8a8a8"), true)
-			if j == 1:
-				column.tooltip_text = "Убийства (из них в голову) · по убыванию убийств, затем ADR" if ui_language=="ru" else "Kills (headshot kills) · sorted by kills, then ADR"
+			var stat: int = j + 1 # Player identity occupies the first column.
+			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if stat == RoomColumn.KILLS else Color("#a8a8a8"), header_font)
+			if stat in [RoomColumn.KILLS, RoomColumn.HS_PERCENT]:
+				column.tooltip_text = "По убыванию убийств, затем ADR" if stat == RoomColumn.KILLS else "Доля убийств в голову"
 				column.accessibility_name = column.tooltip_text
 				column.mouse_filter = Control.MOUSE_FILTER_PASS
 			columns.add_child(column)
@@ -3649,7 +3659,8 @@ func _build_live_board(parent: Control) -> void:
 			# Ten compact roster rows must fit above the fold at 1280x720.
 			# Two pixels per row recover 20px without hiding player statistics.
 			player.custom_minimum_size.y = 24 if compact else 30
-			player.add_theme_font_size_override("font_size",13 if compact else 14)
+			player.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
+			player.add_theme_font_override("font", row_font)
 			player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			player.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 			player.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
@@ -3675,7 +3686,8 @@ func _build_live_board(parent: Control) -> void:
 				LevelBadge.attach(row,player,int(snapshot.get("elo",-1)),ui_language=="ru",140.0,badge_size,int(snapshot.get("rank",0)),badge_size)
 			var cells: Array[Control] = [player]
 			for j in range(widths.size()):
-				var cell := _match_metric("—", widths[j], Color("#eeeeee") if j in [1,2,3,4,5] else Color("#a8a8a8"),j==1 or j==5)
+				var muted := (j + 1) in [RoomColumn.ROLE, RoomColumn.GEAR]
+				var cell := _match_metric("—", widths[j], Color("#a8a8a8") if muted else Color("#eeeeee"), row_font)
 				row.add_child(cell)
 				cells.append(cell)
 			room_cells.append(cells)
@@ -3762,30 +3774,35 @@ func _refresh_live_details() -> void:
 		var nickname := Matchroom.MatchParties.prefix(parties.get(str(p["id"]),{})) + ("%s  ·  %d" % [p.get("name","Player"), int(snapshot.get("elo", 0))])
 		if not match_busy and int(room_result.get("mvp_index",-1)) == i:
 			nickname += " ★"
-		# Use the live counter, not HS% or a reconstruction from the event log.
+		# Use the recorded counters; no kills or an absent counter means no percentage.
 		var kills := int(p.get("kills",0))
 		var raw_hs: Variant = p.get("headshots")
-		var hs := "—"
-		if (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):
-			hs = str(int(raw_hs))
-		var values := [nickname, str(p.get("role","—")), "%d(%s)" % [kills,hs], str(p.get("deaths",0)), str(p.get("assists",0)), "%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(room_round))), "%.2f" % float(p.get("rating",0)), gear]
+		var hs_percent := "—"
+		if kills > 0 and (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):
+			hs_percent = "%.0f%%" % (100.0 * float(raw_hs) / float(kills))
+		var values := [nickname, str(p.get("role","—")), str(kills), str(p.get("deaths",0)), str(p.get("assists",0)),
+			"%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(room_round))), hs_percent, "%.2f" % float(p.get("rating",0)), gear]
 		for j in range(values.size()):
 			var cell: Control = room_cells[i][j]
 			if is_instance_valid(cell):
 				cell.set("text", values[j])
-				if j == 1 and int(room_result.get("position_model",0))==CTPositions.VERSION:
+				if j == RoomColumn.ROLE and int(room_result.get("position_model",0))==CTPositions.VERSION:
 					var map_name := str(room_result.get("map",""))
 					var pos := str(p.get("ct_position",""))
 					cell.tooltip_text = "CT "+_t(pos)+" · "+CTPositions.hint(map_name,pos,ui_language=="ru")+"\nT · "+CTPositions.role_hint(str(p.get("role","")),ui_language=="ru")
 					cell.mouse_filter = Control.MOUSE_FILTER_PASS
-				if j == 2:
-					var known_hs := hs if hs != "—" else ("нет данных" if ui_language=="ru" else "unknown")
-					cell.tooltip_text = ("Убийства: %d · из них в голову: %s" if ui_language=="ru" else "Kills: %d · headshot kills: %s") % [kills,known_hs]
+				if j == RoomColumn.KILLS or j == RoomColumn.HS_PERCENT:
+					if j == RoomColumn.KILLS:
+						cell.tooltip_text = "Убийства: %d" % kills
+					elif hs_percent != "—":
+						cell.tooltip_text = "В голову: %d из %d · %s" % [int(raw_hs), kills, hs_percent]
+					else:
+						cell.tooltip_text = "Пока нет убийств" if kills == 0 else "Нет данных о попаданиях в голову"
 					cell.accessibility_name = cell.tooltip_text
 					cell.mouse_filter = Control.MOUSE_FILTER_PASS
-				if j == 6 and cell is Label:
+				if j == RoomColumn.RATING and cell is Label:
 					cell.add_theme_color_override("font_color", Color("#65d69a") if float(p.get("rating",0)) >= 1.15 else (Color("#ff767c") if room_round > 0 and float(p.get("rating",0)) < 0.85 else Color("#eeeeee")))
-				if j == 7:
+				if j == RoomColumn.GEAR:
 					cell.tooltip_text=gear
 					cell.mouse_filter=Control.MOUSE_FILTER_PASS
 	_sort_live_board(board)

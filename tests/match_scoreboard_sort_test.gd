@@ -11,7 +11,17 @@ func _check(game: Control, result: Dictionary, rounds: int) -> void:
 	var cells: Array = game.get("room_cells")
 	var rows: Array = game.get("room_rows")
 	assert(board.size() == 10 and rows.size() == 10 and cells.size() == 10)
+	var table_size: int = cells[0][0].get_theme_font_size("font_size")
 	for side in range(2):
+		var headers := rows[side*5].get_parent().get_child(1) as HBoxContainer
+		assert(headers != null and headers.get_child_count() == 9)
+		var captions := PackedStringArray()
+		for node in headers.get_children():
+			var header := node as Label
+			assert(header != null)
+			captions.append(header.text)
+			assert(header.get_theme_font_size("font_size") == table_size)
+		assert(captions[2] == "K" and captions[6] == "HS%" and captions[7] == "RTG")
 		var expected := StatsUI.sorted_team(board, side, "KILLS", false, rounds)
 		assert(expected.size() == 5)
 		for i in range(side*5,side*5+5):
@@ -19,11 +29,18 @@ func _check(game: Control, result: Dictionary, rounds: int) -> void:
 			assert(rows[i].get_index() == rank+2)
 			assert(rows[i].is_ancestor_of(cells[i][0]))
 			assert(str(cells[i][0].text).contains(str(board[i]["name"])))
-			assert(cells[i][2].text == "%d(%d)" % [int(board[i]["kills"]),int(board[i]["headshots"])])
+			assert(cells[i].size() == headers.get_child_count())
+			for cell in cells[i]:
+				assert(cell.get_theme_font_size("font_size") == table_size)
+			var kills := int(board[i]["kills"])
+			var hs := int(board[i]["headshots"])
+			assert(cells[i][2].text == str(kills))
 			assert(cells[i][5].text == "%.0f" % (float(board[i]["damage"])/maxf(1.0,rounds)))
+			assert(cells[i][6].text == ("%.0f%%" % (100.0*hs/kills) if kills > 0 else "—"))
+			assert(cells[i][7].text == "%.2f" % float(board[i]["rating"]))
 			if rounds > 0:
 				var buy: Dictionary = result["rounds"][rounds-1]["purchases"][i]
-				assert(cells[i][7].text == "%s · $%d%s" % [buy.get("weapon","—"),int(buy.get("cash_end",0))," · S" if bool(buy.get("saved",false)) else ""])
+				assert(cells[i][8].text == "%s · $%d%s" % [buy.get("weapon","—"),int(buy.get("cash_end",0))," · S" if bool(buy.get("saved",false)) else ""])
 		for j in range(1,expected.size()):
 			var a: Dictionary = expected[j-1]
 			var b: Dictionary = expected[j]

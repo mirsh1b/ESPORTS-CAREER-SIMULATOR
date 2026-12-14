@@ -278,6 +278,7 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 			Generations.enforce_pro_age_limit(career,int(career.get("day",1)))
 			career["pro_age_limit_v1"]=true
 		AntiCheat.initialize(career)
+		_calibrate_malr1ne(career)
 		_migrate_npc_sleep(career)
 		if not bool(career.get("chronicle_v1",false)):
 			for p in players: Chronicle.observe(p,int(career.get("day",1)),true)
@@ -403,6 +404,7 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 	LinkConnections.sync_pro_connections(career)
 	career["link_pro_roster_connections_v2"]=true
 	Generations.remove_catalog_media(career,int(career.get("day",1)))
+	_calibrate_malr1ne(career)
 	if fresh_world and generate_legacy_history:
 		Prehistory.generate(career, progress)
 		Respect.refresh_ladder(career)
@@ -416,6 +418,38 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 	Generations.enforce_pro_age_limit(career,int(career.get("day",1)))
 	career["pro_age_limit_v1"]=true
 	AntiCheat.initialize(career)
+
+# Apply after rating seeding. Adjust the active person's current skills once,
+# not the player's account, historical snapshots or the other Dota profiles.
+static func _calibrate_malr1ne(career: Dictionary) -> void:
+	var id := "npc_900442"
+	var person := RosterLookup.active(career.get("faceit_players", []), id)
+	if person.is_empty() or person.is_read_only() or bool(person.get("is_alias", false)):
+		return
+	var current: Variant = person.get("development")
+	if not current is Dictionary or bool(current.get("malr1ne_skills_v1", false)):
+		return
+	var reference := Streamers.roster_profile(id)
+	if reference.get("name") != "Malr1ne" or reference.get("occupation") != "DOTA_PRO":
+		return
+	# A renamed FACEIT account is not proof of identity. Prefer the public handle.
+	if str(person.get("public_handle", person.get("name", ""))) != "Malr1ne" or live_ids(career).has(id):
+		return
+	var attrs: Variant = current.get("attributes")
+	if not attrs is Dictionary or current.is_read_only() or attrs.is_read_only():
+		return
+	# Validate and prepare all ten values before touching the live profile.
+	var adjusted: Dictionary = attrs.duplicate()
+	for key in Attributes.MECHANICS + Attributes.MENTAL:
+		var value: Variant = attrs.get(key)
+		if not (value is int or value is float) or not is_finite(float(value)) or float(value) < 0.0 or float(value) > 100.0:
+			return
+		adjusted[key] = snappedf(float(value) * 0.90, 0.001)
+	var updated: Dictionary = current.duplicate()
+	updated["attributes"] = adjusted
+	person["development"] = updated
+	person["skill"] = Attributes.overall(updated)
+	updated["malr1ne_skills_v1"] = true
 
 # Backfill metadata for media NPCs saved before performer schedules were persisted.
 # V2 also catches later catalog additions such as Dora when an older save has

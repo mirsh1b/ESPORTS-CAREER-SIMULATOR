@@ -3314,11 +3314,15 @@ static func _cups(ui,page:Control,_s:Dictionary) -> void:
 	host.name="AimCupLiveHost"
 	_refresh_cup_host(ui,host)
 
+static func cup_host(ui) -> Control:
+	if ui.active_page!="AIM" or ui.aim_tab!="CUPS" or not is_instance_valid(ui.page_container): return null
+	return ui.page_container.find_child("AimCupLiveHost",true,false) as Control
+
+
 # Called by settled clock updates, signup/withdraw and map completion.
 # No timer invokes the simulation engine. Unchanged clock ticks touch labels.
 static func refresh_cups(ui) -> bool:
-	if ui.active_page!="AIM" or ui.aim_tab!="CUPS" or not is_instance_valid(ui.page_container): return false
-	var host := ui.page_container.find_child("AimCupLiveHost",true,false) as Control
+	var host := cup_host(ui)
 	if not is_instance_valid(host): return false
 	_refresh_cup_host(ui,host)
 	var busy: bool=ui.match_busy or ui.activity_busy

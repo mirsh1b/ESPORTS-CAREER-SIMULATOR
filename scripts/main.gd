@@ -6918,9 +6918,11 @@ func _finish_activity(save_result: int = -1) -> void:
 	if saved and save_result<0: _request_chat_read_save()
 	var destination := activity_return_page if active_page == "CALENDAR" and not activity_return_page.is_empty() else active_page
 	activity_return_page = ""
-	if had_aim_live or not (destination=="AIM" and AimUI.refresh_cups(self)):
+	if had_aim_live or destination!="AIM" or not is_instance_valid(AimUI.cup_host(self)):
 		_show_page(destination)
 	else:
+		# The existing host is refreshed by _refresh_clock below. Do not
+		# compute the same cup projection twice at the settled timestamp.
 		_refresh_clock()
 	if not saved:
 		page_container.add_child(_label("Не удалось сохранить прогресс. Он пока только в памяти.", 13, RED, true))

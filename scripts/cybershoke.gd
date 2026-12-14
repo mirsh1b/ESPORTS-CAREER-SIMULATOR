@@ -617,7 +617,8 @@ static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_i
 			var late := 30+_personal_choice(p,"dm-late",61)
 			return before<=early or after<=late
 		return false
-	if not Activity.commitment(c,p,day,minute).is_empty() or Activity.available_fatigue(p,day,minute)>=60.0:
+	# The identical commitment was checked above, without a yield.
+	if Activity.available_fatigue(p,day,minute)>=60.0:
 		return false
 	if status in ["TEAM PRACTICE","TRAINING","ON BREAK","RETIRED","INJURED"]:
 		return false
@@ -665,6 +666,10 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-npc_minutes(p,day)<15:
 		return false
 	var profile_enabled := not profile.is_empty()
+	# Roster retention/departure and occupancy stay in sync(). Only new
+	# arrivals can bypass the identity-seeded interest/availability scan,
+	# and only when their actual sleep reservation already blocks DM.
+	if not profile_enabled and Activity.sleep_blocks_arrival(c,p,day,minute): return false
 	var category := Activity.category(p)
 	var camp := (camp_target(c,p,day,minute) if camp_hint==-2 else camp_hint)>=0
 	# Most NPCs do not intend to warm up in this 15-minute window. Check that

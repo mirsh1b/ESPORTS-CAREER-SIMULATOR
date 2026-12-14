@@ -49,6 +49,10 @@ var _caught := false
 var _drift := Vector3.ZERO
 var _held_shift := Vector3.ZERO
 var _held_tilt := Basis.IDENTITY
+const FallMotion = preload("res://scripts/dm_view/fall_motion.gd")
+const FallFade = preload("res://scripts/dm_view/fall_fade.gd")
+var _landing: FallMotion
+var _veil: FallFade
 
 # Runner supplies the smoothed visual cue, including any clearance limit.
 # Side is local +Z, depth is independent: a change of side never implies
@@ -156,9 +160,14 @@ func catch_stride(serial: int, momentum: Vector3) -> float:
 # offsets are gone before the inherited floor-contact and settling pose.
 func _fold_stance(t: float) -> void:
 	var retain := 1.0-smoothstep(0.04,0.52,t)
+	var depth := 1.0-0.64*clampf(-_held_shift.y/0.15,0.0,1.0)
+	if _landing:
+		var transfer := _landing.transfer(t,_drift,depth)
+		_shift = _held_shift*retain+transfer.origin
+		_tilt = _held_tilt.slerp(Basis.IDENTITY,1.0-retain)*transfer.basis
+		return
 	var compression := smoothstep(0.0,0.25,t)*(1.0-smoothstep(0.25,0.62,t))
 	var carry := smoothstep(0.0,0.33,t)*(1.0-smoothstep(0.33,0.74,t))
-	var depth := 1.0-0.64*clampf(-_held_shift.y/0.15,0.0,1.0)
 	_shift = _held_shift*retain + (_drift+Vector3(-0.022,0.0,0.040*_land))*carry
 	_shift.y -= (0.055+0.013*_tumble)*depth*compression
 	var tip_over := Basis(Vector3.RIGHT,0.156*_land*carry)
@@ -169,6 +178,7 @@ func _fold_stance(t: float) -> void:
 # sooner; a longer upright catch builds speed before touching down.
 func _fall_phase(t: float, number: int) -> float:
 	if not _caught or t<=0.0 or t>=1.0: return t
+	if _landing: return _landing.phase(t,_tumble)
 	var style := posmod(number+int(home),3)
 	var gather := (0.23 if style==2 else (0.43 if style==1 else 0.60))+0.12*_tumble
 	return t-gather*t*(1.0-t)*(1.0-t)
@@ -494,6 +504,7 @@ func _falling_boot(i: int, side: float, style: int, sink: float) -> void:
 	var loaded := side*_land>0.0
 	var reach := _tuck[i] if style==2 else 0.0
 	var delay := 0.216+0.044*_tumble if loaded else 0.025
+	if _landing and loaded: delay += _landing.heel_delay
 	var arrival := 0.942+0.026*_tumble if loaded else 0.804-0.034*_tumble
 	var travel := smoothstep(delay*(1.0-0.73*reach),arrival-0.205*reach,sink)
 	if travel<=0.0:
@@ -508,6 +519,7 @@ func _falling_boot(i: int, side: float, style: int, sink: float) -> void:
 	var initial_clearance := maxf(0.0,source.origin.y-_floor_y(source.basis))
 	var rest_clearance := maxf(0.0,rest.origin.y-_floor_y(rest.basis))
 	var arc := 0.018 if loaded else 0.056+0.30*_drift.length()
+	if _landing and not loaded: arc *= _landing.heel_lift
 	boot.origin.y = _floor_y(boot.basis)+lerpf(initial_clearance,rest_clearance,travel)+arc*sin(PI*travel)
 	feet[i].transform = boot
 
@@ -523,6 +535,7 @@ func _sole_shadow(i: int) -> void:
 	var edge := -0.077 if slope>0.0 else 0.18
 	var ground := boot.origin.y+slope*edge
 	var alpha := 1.0-smoothstep(0.003,0.143,ground)
+	if _caught and _veil: alpha *= _veil.alpha
 	var level := roundi(alpha*24.0)
 	if level!=_shade_step[i]:
 		_shade_step[i] = level

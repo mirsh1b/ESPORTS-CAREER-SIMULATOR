@@ -174,7 +174,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		a.confirm_burst(reaction)
 		b.action_serial = pair.id
 		b.action_age = 0.0
-		b.impact(reaction,a.position,float(pair.get("down_span",0.855)))
+		b.impact(reaction,a.position,float(pair.get("down_span",0.855)),plan)
 		confirmed_impact.emit(int(pair.id),end,a.last_target,b.position)
 		var own: bool = "you" in [a.uid,b.uid]
 		sounds.contact(pair.weapon,a.position,own,bool(pair.get("burst",false)))
@@ -214,7 +214,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 func _settle_without_shot(person: Runner, event: Dictionary) -> void:
 	# A confirmed fall still has weight if too many frames were missed
 	# to portray its source. No origin, hit marker, trail or sound.
-	person.impact(event,person.position,float(event.get("down_span",0.855)))
+	person.impact(event,person.position,float(event.get("down_span",0.855)),plan)
 	person.cancel_accent()
 	person.landing_turn = 0.0
 

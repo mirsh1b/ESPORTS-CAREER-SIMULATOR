@@ -154,6 +154,10 @@ func _shoe() -> MeshInstance3D:
 	return _cached(90+int(home))
 
 func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
+	if _veil:
+		_veil.reset()
+		fallen_on = -1
+		rotation = Vector3.ZERO
 	clear_burst()
 	life = generation
 	variant = "BODY"
@@ -302,7 +306,7 @@ func prepare(event: Dictionary, lateral_room: float) -> void:
 	if float(event.get("window",1.0))<0.18: contact_target.x = clampf(contact_target.x,-0.2,0.2)
 	contact_target.y = clampf(cue.w,0.0,1.0)
 
-func impact(event: Dictionary, spot: Vector3, span: float) -> void:
+func impact(event: Dictionary, spot: Vector3, span: float, plan: FallMotion.Layout = null) -> void:
 	clear_burst()
 	_contact_stance.reset()
 	falling = true
@@ -314,7 +318,16 @@ func impact(event: Dictionary, spot: Vector3, span: float) -> void:
 	_settle_ratio = catch_stride(fallen_on,velocity)
 	var upright := pose_id
 	fired = 0
-	if variant=="LEGS":
+	# The camera anchor keeps its original fall. A Runner is tied to one
+	# roster identity; allocate the optional helpers only on an NPC impact.
+	if uid!="you":
+		if not _landing:
+			_landing = FallMotion.new()
+			_veil = FallFade.new()
+		_landing.begin(code,life,event,transform,spot,near_side,_land,plan)
+		# Preserve the standing stance (mod 4) while selecting the end pose (mod 3).
+		pose_id += 4*posmod(int(_landing.style)-int(home)-upright,3)
+	elif variant=="LEGS":
 		var preferred := posmod(2-int(home),3)
 		pose_id += 4*posmod(preferred-pose_id,3)
 	else:
@@ -323,7 +336,7 @@ func impact(event: Dictionary, spot: Vector3, span: float) -> void:
 	_breath_offset += float(upright-pose_id)
 	var v := spot-position
 	var cross := transform.basis.x.cross(v.normalized()).y
-	landing_turn = clampf(cross*0.57,-0.51,0.51)
+	landing_turn = _landing.turn if _landing else clampf(cross*0.57,-0.51,0.51)
 	velocity = Vector3.ZERO
 	gait_vector *= 0.38
 
@@ -341,7 +354,11 @@ func animate(dt: float) -> void:
 		var collapse := 0.494 if head else (0.613 if variant=="BODY" else 0.687)
 		var span := clampf(collapse*_settle_ratio,0.44,0.70)
 		drop = minf(1.0,down_time / maxf(0.001,minf(down_span,span)))
-		rotation.y += (smoothstep(0.03,0.67,drop)-smoothstep(0.03,0.67,old))*landing_turn
+		if _caught and _landing:
+			if drop>0.0: basis = _landing.facing(drop,landing_turn)
+			_veil.sample(self,contacts,costume.shell,down_time,down_span)
+		else:
+			rotation.y += (smoothstep(0.03,0.67,drop)-smoothstep(0.03,0.67,old))*landing_turn
 	var raise_prop := 0.13*(1.0-smoothstep(0.0,lerpf(0.205,0.118,footwork),spawn_age))
 	var lift := maxf(maxf(fired,readiness),smoothstep(0.0,0.193,engagement)*0.61)
 	var relax := raise_prop + lerpf(0.267,0.176,footwork)*(1.0-lift)*(1.0-drop)

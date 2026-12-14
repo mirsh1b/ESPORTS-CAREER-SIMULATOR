@@ -1581,13 +1581,15 @@ static func _request_surface(parent: Control, fill: Color, edge: Color, padding:
 	panel.add_child(stack)
 	return stack
 
-static func _request_metric(ui, parent: Control, caption: String, value: String, tint: Color) -> void:
+static func _request_metric(ui, parent: Control, caption: String, value: String, tint: Color) -> Label:
 	var tile := _request_surface(parent,Color("#212121"),Color("#343434"),10)
 	var panel := tile.get_parent() as PanelContainer
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	panel.custom_minimum_size.x=125
 	tile.add_child(ui._label(caption,12,MUTED,true))
-	tile.add_child(ui._label(value,24,tint,true))
+	var count: Label=ui._label(value,24,tint,true)
+	tile.add_child(count)
+	return count
 
 static func _request_status_caption(ui, entry: Dictionary, direction: String) -> String:
 	var ru: bool=ui.ui_language=="ru"
@@ -1604,7 +1606,7 @@ static func _request_status_caption(ui, entry: Dictionary, direction: String) ->
 		"FRIENDSHIP ENDED": return "Дружба завершена" if ru else "Friendship ended"
 	return ui._t(status)
 
-static func _request_row(ui, parent: Control, entry: Dictionary, p: Dictionary, direction: String, day: int, live: Variant) -> void:
+static func _request_row(ui, parent: Control, entry: Dictionary, p: Dictionary, direction: String, day: int, live: Variant) -> Dictionary:
 	var id := str(entry["id"])
 	var ru: bool=ui.ui_language=="ru"
 	var status := str(entry.get("status",""))
@@ -1673,6 +1675,8 @@ static func _request_row(ui, parent: Control, entry: Dictionary, p: Dictionary, 
 	if active:
 		# Preserve the existing guarded callbacks, restrictions and busy states.
 		friendship_controls(ui,card,id)
+		return {"panel":card.get_parent(),"flow":flow,"status":label,"dates":dates}
+	return {}
 
 static func _social_requests(ui,state: Dictionary,direction: String, parent: Control = null) -> void:
 	if parent==null: parent=ui.page_container
@@ -1698,8 +1702,8 @@ static func _social_requests(ui,state: Dictionary,direction: String, parent: Con
 	metrics.add_theme_constant_override("h_separation",8)
 	metrics.add_theme_constant_override("v_separation",6)
 	requests.add_child(metrics)
-	_request_metric(ui,metrics,"ОЖИДАЮТ" if ru else "PENDING",str(pending.size()) if incoming else "%d / 20"%pending.size(),orange)
-	_request_metric(ui,metrics,"ИСТОРИЯ" if ru else "HISTORY",str(archive.size()),WHITE)
+	var pending_count:=_request_metric(ui,metrics,"ОЖИДАЮТ" if ru else "PENDING",str(pending.size()) if incoming else "%d / 20"%pending.size(),orange)
+	var archive_count:=_request_metric(ui,metrics,"ИСТОРИЯ" if ru else "HISTORY",str(archive.size()),WHITE)
 	if not incoming:
 		_request_metric(ui,metrics,"СЕГОДНЯ" if ru else "SENT TODAY","%d / 5"%int(state["request_count"]),WHITE)
 		var limits: Label=ui._label("Срок действия исходящей заявки: 14 игровых дней" if ru else "Outgoing requests expire after 14 in-game days",12,MUTED,false)
@@ -1710,29 +1714,108 @@ static func _social_requests(ui,state: Dictionary,direction: String, parent: Con
 	var active_list := VBoxContainer.new()
 	active_list.add_theme_constant_override("separation",5)
 	requests.add_child(active_list)
-	active_list.add_child(ui._label(("АКТИВНЫЕ ЗАЯВКИ · %d" if ru else "ACTIVE REQUESTS · %d")%pending.size(),15,orange,true))
-	var active_visible := 0
+	var active_title: Label=ui._label(("АКТИВНЫЕ ЗАЯВКИ · %d" if ru else "ACTIVE REQUESTS · %d")%pending.size(),15,orange,true)
+	active_list.add_child(active_title)
+	var cards: Dictionary={}
 	for entry in pending:
 		var p := World.profile(ui.career,str(entry["id"]))
 		if p.is_empty(): continue
-		_request_row(ui,active_list,entry,p,direction,day,live)
-		active_visible+=1
-	if active_visible==0:
+		cards[str(entry["id"])]=_request_row(ui,active_list,entry,p,direction,day,live)
+	if cards.is_empty():
 		var empty := _request_surface(active_list,Color("#1b1b1b"),Color("#333333"),12)
 		empty.add_child(ui._label("Нет заявок, требующих ответа." if ru else "No requests awaiting a response.",13,MUTED,false))
 	var history := VBoxContainer.new()
 	history.add_theme_constant_override("separation",5)
 	requests.add_child(history)
-	history.add_child(ui._label(("ИСТОРИЯ ЗАЯВОК · %d" if ru else "REQUEST HISTORY · %d")%archive.size(),15,WHITE,true))
-	var history_visible := 0
+	var history_title: Label=ui._label(("ИСТОРИЯ ЗАЯВОК · %d" if ru else "REQUEST HISTORY · %d")%archive.size(),15,WHITE,true)
+	history.add_child(history_title)
+	var archived: Dictionary={}
 	for entry in archive:
 		var p := World.profile(ui.career,str(entry["id"]))
 		if p.is_empty(): continue
 		_request_row(ui,history,entry,p,direction,day,live)
-		history_visible+=1
-	if history_visible==0:
+		archived[str(entry["id"])]=true
+	var placeholder: Control
+	if archived.is_empty():
 		var empty := _request_surface(history,Color("#1b1b1b"),Color("#333333"),12)
 		empty.add_child(ui._label("Завершённых заявок пока нет." if ru else "No completed requests yet.",13,MUTED,false))
+		placeholder=empty.get_parent() as Control
+	if incoming:
+		var statuses: Dictionary={}
+		for entry in rows: statuses[entry["id"]]=entry.get("status","")
+		requests.set_meta("incoming_view",{
+			"day":day,"slot":Accounts.active_id(ui.career),"statuses":statuses,"cards":cards,"archived":archived,
+			"active":active_list,"history":history,"placeholder":placeholder,"pending_count":pending_count,
+			"archive_count":archive_count,"active_title":active_title,"history_title":history_title})
+
+# Declining doesn't change the friend roster. Keep the existing profile, presence
+# and Elo controls and move this one row in the same order as Rules.request_rows.
+# If another request also changed, let the normal page render reconcile it.
+static func refresh_declined_request(ui,id: String) -> bool:
+	if ui.active_page!="SOCIAL" or not ui.faceit_workspace or ui.social_tab!="INCOMING": return false
+	if ui.faceit_login_required or not Accounts.signed_in(ui.career): return false
+	if not is_instance_valid(ui.page_container) or not is_instance_valid(ui.fixed_page_bar): return false
+	var requests:=ui.page_container.get_node_or_null("SocialIncomingRequests") as VBoxContainer
+	var tab:=ui.fixed_page_bar.get_node_or_null("SocialTabs/SocialTabINCOMING") as Button
+	var notice:=ui.page_container.find_child("SocialActionNotice",true,false) as Label
+	if requests==null or tab==null or notice==null: return false
+	var view: Dictionary=requests.get_meta("incoming_view",{})
+	if view.get("slot")!=Accounts.active_id(ui.career) or view.get("day")!=ui.career.get("day"): return false
+	var statuses: Dictionary=view["statuses"]
+	var cards: Dictionary=view["cards"]
+	var archived: Dictionary=view["archived"]
+	if statuses.get(id)!="INCOMING" or not cards.has(id): return false
+	var rows:=Rules.request_rows(ui.career["faceit_social"],"IN")
+	if rows.size()!=statuses.size(): return false
+	var pending:=0
+	var position:=1 # History heading occupies the first row.
+	var target: Dictionary={}
+	for row in rows:
+		var key:=str(row["id"])
+		if key==id:
+			if row.get("status")!="DECLINED" or not row.has("resolved"): return false
+			target=row
+		elif row.get("status","")!=statuses.get(key): return false
+		elif row.get("status","") in ["INCOMING","PENDING"]: pending+=1
+		elif target.is_empty() and archived.has(key): position+=1
+	if target.is_empty(): return false
+	var item: Dictionary=cards[id]
+	var panel: Control=item["panel"]
+	if not is_instance_valid(panel) or panel.is_queued_for_deletion(): return false
+	var ru: bool=ui.ui_language=="ru"
+	var history: VBoxContainer=view["history"]
+	var card:=_request_surface(history,Color("#1c1c1c"),Color("#333333"),9)
+	card.name="Request_"+id
+	history.move_child(card.get_parent(),position)
+	item["flow"].reparent(card,false)
+	var status: Label=item["status"]
+	status.text=_request_status_caption(ui,target,"IN")
+	status.add_theme_color_override("font_color",Color("#ef9292"))
+	var dates: VBoxContainer=item["dates"]
+	if dates.get_child_count()>1: dates.get_child(1).queue_free()
+	dates.add_child(ui._label(("Завершено: день %d" if ru else "Resolved: day %d")%int(target["resolved"]),11,MUTED,false))
+	panel.hide()
+	panel.queue_free()
+	cards.erase(id)
+	archived[id]=true
+	statuses[id]="DECLINED"
+	if is_instance_valid(view["placeholder"]):
+		view["placeholder"].queue_free()
+		view["placeholder"]=null
+	if cards.is_empty():
+		var empty:=_request_surface(view["active"],Color("#1b1b1b"),Color("#333333"),12)
+		empty.add_child(ui._label("Нет заявок, требующих ответа." if ru else "No requests awaiting a response.",13,MUTED,false))
+	var done:=rows.size()-pending
+	view["pending_count"].text=str(pending)
+	view["archive_count"].text=str(done)
+	view["active_title"].text=("АКТИВНЫЕ ЗАЯВКИ · %d" if ru else "ACTIVE REQUESTS · %d")%pending
+	view["history_title"].text=("ИСТОРИЯ ЗАЯВОК · %d" if ru else "REQUEST HISTORY · %d")%done
+	tab.text=ui._t("Входящие"+(" (%d)"%pending if pending>0 else ""))
+	tab.tooltip_text=tab.text
+	notice.text=ui._t(ui.social_notice)
+	notice.visible=true
+	ConnectionPalette.faceit_controls(card.get_parent())
+	return true
 
 static func _social_invites(ui, state: Dictionary, parent: Control = null) -> void:
 	if parent==null: parent=ui.page_container

@@ -4201,11 +4201,12 @@ func _set_friend(id: String, enabled: bool) -> void:
 func _respond_friend_request(id: String, accept: bool) -> void:
 	if match_busy or activity_busy:
 		return
-	if FaceitRules.respond_friend(career,id,accept):
+	var changed:=FaceitRules.respond_friend(career,id,accept)
+	if changed:
 		social_notice = "FRIEND REQUEST ACCEPTED" if accept else "FRIEND REQUEST DECLINED"
 	else:
 		social_notice = "FRIEND REQUEST UNAVAILABLE"
-	_save_faceit_social()
+	_save_faceit_social(id if changed and not accept else "")
 
 
 func _set_follow(id: String,enabled: bool) -> void:
@@ -5442,15 +5443,18 @@ func _enter_qualification() -> void:
 	if not match_busy and not activity_busy and FaceitRules.start_qualification(career):
 		_save_faceit_social()
 
-func _save_faceit_social() -> void:
+func _save_faceit_social(declined_id: String = "") -> void:
 	PartySessions.sync_idle(career,party_ids,party_idle)
 	# Blocking or removing a friend can alter the roster while time is paused.
 	# Reconcile before rendering/saving instead of letting the next tick
 	# dissolve the entire group or display a stale captain.
 	if not npc_party_host.is_empty() and party_ids!=npc_party_host.get("members",[]) and not match_busy:
 		_prune_guest_party()
+		declined_id=""
 	var saved: bool = SaveManager.stage_career(career)
-	if not AimUI.refresh_cups(self): _show_page(active_page)
+	if saved and not declined_id.is_empty() and FaceitUI.refresh_declined_request(self,declined_id):
+		if is_instance_valid(browser_shell): browser_shell.refresh_status()
+	elif not AimUI.refresh_cups(self): _show_page(active_page)
 	if not saved:
 		page_container.add_child(_label("Не удалось сохранить изменения общения. Пока они только в памяти.", 12, RED, true))
 

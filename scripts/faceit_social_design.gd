@@ -209,8 +209,10 @@ static func header(ui, contacts: Array) -> void:
 		var warning := caption(ui,"Смешанная группа: применяется уменьшенный ELO за матч." if ru else "Mixed party: reduced match ELO applies.",13,ORANGE)
 		warning.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		hero.add_child(warning)
-	if not ui.social_notice.is_empty():
+	if not ui.social_notice.is_empty() or ui.social_tab=="INCOMING":
 		var notice := caption(ui,ui.social_notice,12,ONLINE)
+		notice.name="SocialActionNotice"
+		notice.visible=not ui.social_notice.is_empty()
 		notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		hero.add_child(notice)
 	refresh(ui,contacts)

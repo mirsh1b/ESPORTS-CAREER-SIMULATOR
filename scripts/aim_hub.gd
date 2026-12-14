@@ -924,10 +924,30 @@ static func ranked_wait(c: Dictionary,id: String="you") -> int:
 static func _last_dispatch(s: Dictionary) -> int:
 	return int(s.npc_duel_stamp) if Schema.compatible(s.get("npc_duel_stamp"),0) and s.get("npc_waiting") is Dictionary else -1
 
-static func ranked_pool(c: Dictionary) -> Array:
+static func ranked_pool(c: Dictionary,for_display: bool=false) -> Array:
 	var s:=state(c)
 	var pool: Array=[]
-	_scan_arrivals(c,s,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",480)),_last_dispatch(s),Rules.social(c)["blocked"],pool,{},false)
+	var day:=int(c.get("day",1))
+	var minute:=int(c.get("calendar",{}).get("minute",480))
+	var previous:=_last_dispatch(s)
+	var blocked: Array=Rules.social(c)["blocked"]
+	var candidates: Variant=null
+	# In a settled minute _scan_arrivals rejects every non-waiter. Only
+	# the counter can ignore roster order. Pairing and unsampled minutes
+	# always use the full ordered scan. Never count the waiting map raw:
+	# blocks, other commitments, expiry and the human reserve still apply.
+	if for_display and previous>=0 and previous==(day-1)*1440+minute and not c.has("_calendar_checkpoint_inflight"):
+		var waiting: Dictionary=s["npc_waiting"]
+		if waiting.is_empty(): return pool
+		# Normal dispatch leaves at most a spare and a held offer. A long
+		# legacy list uses one linear scan, not many fallback ID lookups.
+		if waiting.size()<=2:
+			var roster: Array=c.get("faceit_players",[])
+			candidates=[]
+			for id in waiting:
+				var person:=Accounts.RosterLookup.active(roster,str(id))
+				if not person.is_empty(): candidates.append(person)
+	_scan_arrivals(c,s,day,minute,previous,blocked,pool,{},false,null,candidates)
 	return pool
 
 # The owner of a match draws once, after finding two different opponents.
@@ -1205,7 +1225,7 @@ static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_
 # only genuinely waiting entrants may carry over into a later poll. Recheck
 # their original expiry, interest, suspension and physical calendar every time.
 # Busy people never join retroactively merely because they became free.
-static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null) -> void:
+static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null,candidates: Variant=null) -> void:
 	var now := (day-1)*1440+minute
 	var busy := Activity.faceit_busy_index(c)
 	for id in excluded: busy[Accounts.owner_id(str(id))]=true
@@ -1217,7 +1237,8 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var salt:="aim-minute/%d"%floori(float(minute)/60.0)
 	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
 	var frame:=Time.get_ticks_usec()
-	for p in c.get("faceit_players",[]):
+	var roster: Array=candidates if candidates is Array else c.get("faceit_players",[])
+	for p in roster:
 		if tree!=null and Time.get_ticks_usec()-frame>=4000:
 			await tree.process_frame
 			frame=Time.get_ticks_usec()

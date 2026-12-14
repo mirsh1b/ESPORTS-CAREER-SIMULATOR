@@ -1359,7 +1359,7 @@ static func _update_duel_queue(ui,host: Control) -> void:
 	var bucket := floori(float(stamp)/3.0)
 	if int(host.get_meta("queue_bucket",-1))==bucket: return
 	var total := 0
-	for person in Aim.ranked_pool(ui.career):
+	for person in Aim.ranked_pool(ui.career,true):
 		if str(person.id)!=str(pending.get("id","")): total+=1
 	var status := host.get_node("AimQueueStatus") as Label
 	var minute := posmod(stamp,1440)

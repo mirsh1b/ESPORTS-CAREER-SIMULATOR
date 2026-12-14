@@ -144,6 +144,10 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	if is_instance_valid(workspace):
 		_workspace = weakref(workspace)
 		workspace.resized.connect(_queue_workspace_height)
+		var window: Window = get_window()
+		# Canvas-items can retain the same logical size after a native window
+		# resize. Coalesce its physical density change with the container fit.
+		if is_instance_valid(window): window.size_changed.connect(_queue_workspace_height)
 	visibility_changed.connect(_visibility)
 	# Reflow can rebuild the page mid-visit; it is not a user speed command.
 	_select(not (ui.has_method("_dm_roster_selected") and ui._dm_roster_selected(_session)),false)
@@ -299,14 +303,15 @@ func _fit_workspace_height() -> void:
 	if not is_instance_valid(scroll) or not is_instance_valid(ui) or ui.page_scroll!=scroll: return
 	var height := _arena_height(UISizes.workspace_size(ui).y)
 	if not is_equal_approx(display.custom_minimum_size.y,height):
+		# picture.resized measures the real final bounds after layout.
 		display.custom_minimum_size.y = height
-		_dirty = true
+	else:
+		_fit()
 
 func _fit() -> void:
 	if not _drawable or not is_instance_valid(stage) or not _live or not _in_view(): return
-	var density := get_screen_transform().get_scale().x
-	stage.fit(picture.size,maxf(0.1,density))
-	_dirty = true
+	var density: float = get_screen_transform().get_scale().x
+	if stage.fit(picture.size,maxf(0.1,density)): _dirty = true
 
 func _change_route(index: int) -> void:
 	Route.request(_session,index)

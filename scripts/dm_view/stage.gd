@@ -77,10 +77,16 @@ func quality(index: int) -> void:
 	_frames = 0
 	_resize()
 
-func fit(logical: Vector2, factor: float) -> void:
+func fit(logical: Vector2, factor: float) -> bool:
+	var reframing: bool = not logical.is_equal_approx(_layout)
+	if not reframing and is_equal_approx(factor,_density): return false
 	_layout = logical
 	_density = factor
+	# On a paused resize the camera alone may need to extend again after
+	# the change of aspect. Its existing real-time settle handles this.
+	if reframing and _subject!=0: _settle = true
 	_resize()
+	return true
 
 func _resize() -> void:
 	if _layout.x < 2.0 or _layout.y < 2.0: return

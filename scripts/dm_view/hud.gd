@@ -167,6 +167,17 @@ func sample_ear(delta: float) -> void:
 			ear_clock = 0.333
 			ear_at = signal_row[1]
 
+func clear_unseen_cues() -> void:
+	# Leave the verified feed, last encounter and scoreboard intact. Only
+	# the brief cues belong to the visible viewport that received them.
+	flow.joined.clear()
+	flow.left.clear()
+	notice = ""
+	notice_clock = 0.0
+	ear_clock = 0.0
+	_pinned_id = int(flow.personal.get("id",-1))
+	_pinned_until = -1
+
 func update_notices() -> void:
 	# Several events can be presented in one frame. Select our encounter
 	# from the same authoritative prefix, not merely the last global event.

@@ -216,9 +216,7 @@ func _visibility(creating: bool = false) -> void:
 		var current := Route.display(_session)
 		flow.open(_snapshot,current.pose,current.sight)
 		hud.flow = flow
-		hud.notice = ""
-		hud.notice_clock = 0.0
-		hud.ear_clock = 0.0
+		hud.clear_unseen_cues()
 		trace.open(_session)
 	elif not on and _watching:
 		trace.close()
@@ -241,11 +239,15 @@ func _visibility(creating: bool = false) -> void:
 			stage.crowd.reset()
 		if _drawable: _fit()
 	if on and not _live:
-		# The roster tab is a view of the same active server. It displays
-		# committed totals directly, so settle any unfinished presentation.
-		flow.advance(1.0,false)
+		_catch_up_unseen()
 	_watching = on
 	_dirty = true
+
+func _catch_up_unseen() -> void:
+	# The roster and parked viewport use the same confirmed results. Do
+	# not relabel hidden arrivals, departures or kills as fresh on return.
+	flow.advance(1.0,false)
+	hud.clear_unseen_cues()
 
 func _streak_in_view() -> bool:
 	if not streak_audio_enabled or not _live or not _watching or _muted or _volume<=0.0: return false
@@ -360,16 +362,14 @@ func sync(active: Dictionary, rows: Array) -> void:
 	_route_state()
 	if not _watching: return
 	var delivery := trace.read()
-	# The roster uses the qualified final snapshot above. Past 3D poses
-	# folded in this mode cannot display an intermediate badge.
-	if _live and qualify.is_valid():
+	# Qualify the current roster above. Past poses folded off-screen
+	# cannot display an intermediate badge.
+	var watched: bool = _live and _in_view()
+	if watched and qualify.is_valid():
 		for receipt in delivery.slices: qualify.call(receipt.roster)
 	var current := Route.display(_session)
 	flow.receive(delivery,_snapshot,current.pose,current.sight)
-	if not _live:
-		flow.advance(1.0,false)
-		flow.joined.clear()
-		flow.left.clear()
+	if not watched: _catch_up_unseen()
 	_dirty = true
 
 func _visible_rect(surface: Control) -> Rect2:
@@ -541,7 +541,8 @@ func _process(delta: float) -> void:
 		_dirty = true
 	if not available:
 		if _board.visible or stage.orbit_active(): _cancel_gestures()
-		if not paused: flow.advance(1.0,false)
+		if not paused: _catch_up_unseen()
+		else: hud.clear_unseen_cues()
 		return
 	if _board.visible and ((_tab_down and not Input.is_key_pressed(KEY_TAB)) or not _can_use_arena(true)):
 		_dismiss_board()

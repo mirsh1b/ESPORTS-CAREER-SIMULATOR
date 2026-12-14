@@ -1336,7 +1336,9 @@ static func _training_pulse(ui,tree: Tree,stat: Label,values: Array[Label]) -> v
 	if home<0 or home>=servers.size() or view<0 or view>=servers.size(): return
 	if not servers[view] is Dictionary or not servers[view].get("rows") is Array: return
 	_sync_map_picker(ui,ui.page_container)
-	if home==view or _viewed_changed(tree,view,servers[view],state):
+	# _select(false) calls this in the same frame it reveals the roster,
+	# even when DM is paused. Consume a hidden full refresh before paint.
+	if tree.has_meta(&"dm_roster_full_due") or home==view or _viewed_changed(tree,view,servers[view],state):
 		var prior: Vector3i = tree.get_meta(&"dm_viewed_stamp",Vector3i(-1,-1,-1))
 		_render_roster(ui,tree,state,prior.x==view)
 	_session_numbers(stat,values,active,true)
@@ -1512,14 +1514,15 @@ static func refresh(ui) -> void:
 	if connected: sync_arena(ui,false)
 	var tree := _server_control(root,"DMScoreboard") as Tree
 	if not is_instance_valid(tree): return
-	# Arena._select(false) reveals the standard controls and calls training_live
-	# synchronously. Coalesce only an already-built, covered classic scoreboard.
-	# sync_arena above, the first build and other views always run normally.
+	# A visible arena covers the roster, even if its selected server
+	# differs from our active one. Leave the first build alone; the live
+	# callback refreshes this tree when its entire panel is shown again.
 	var arena := root.get_node_or_null("DMObservation") as DMArena
-	if (connected and int(active.get("server",-1))==int(ui.dm_server)
+	var roster_panel := tree.get_parent() as Control
+	if (connected and is_instance_valid(roster_panel) and not roster_panel.is_visible_in_tree()
 			and is_instance_valid(arena) and arena.is_visible_in_tree() and arena.training_live.is_valid()
 			and is_instance_valid(arena.display) and arena.display.visible and not arena.is_queued_for_deletion()
-			and tree.visible and not tree.is_visible_in_tree() and tree.columns==10 and tree.get_root()!=null):
+			and tree.columns==10 and tree.get_root()!=null):
 		tree.set_meta(&"dm_roster_full_due",true)
 	else:
 		_render_roster(ui,tree,s)

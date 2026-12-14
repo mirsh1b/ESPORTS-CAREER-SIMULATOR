@@ -4,6 +4,9 @@ extends Control
 const Impact = preload("res://scripts/aim_arena/impact.gd")
 const Duel = preload("res://scripts/aim_live_duel_view.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
+# Growth ends after both Impact.spread (0.103) and paving_size (0.171).
+const STAMP_SETTLED := 0.32
+const FADE_START := 0.705
 
 # World height of AIM's fixed frame (aim_arena/stage.gd::_camera).
 var _span := 2.0 * 8.58 * tan(deg_to_rad(17.35 * 0.5))
@@ -70,6 +73,10 @@ func _advance(elapsed: float, detailed: bool, rewind: bool) -> void:
 		if burst.age >= lifetime:
 			burst.clear()
 		elif _mode == Impact.Setting.FULL:
+			# Only skip repeated samples inside the flat part of all four curves.
+			# The first frame crossing either boundary (even at x4) still updates.
+			if previous >= STAMP_SETTLED and previous <= burst.age and burst.age <= FADE_START and not burst.marks.is_empty():
+				continue
 			_update_marks(burst)
 
 func _record(serial: int, source: Vector3, point: Vector3, feet: Vector3) -> void:
@@ -170,8 +177,8 @@ func _update_marks(burst: Burst) -> void:
 			mark.hide()
 			_camera.get_viewport().add_child(mark)
 			burst.marks.append(mark)
-	var alpha := (1.0-0.19*smoothstep(0.705,Impact.Playback.DURATION,age))*(1.0-smoothstep(0.762,Impact.Playback.DURATION,age))
-	var layer := smoothstep(0.17,0.32,age)
+	var alpha := (1.0-0.19*smoothstep(FADE_START,Impact.Playback.DURATION,age))*(1.0-smoothstep(0.762,Impact.Playback.DURATION,age))
+	var layer := smoothstep(0.17,STAMP_SETTLED,age)
 	var paving := burst.paving
 	var ground_size := Impact.paving_size(_span*burst.paving_fit,layer,volume,age)
 	if ground_size.x > 0.001:

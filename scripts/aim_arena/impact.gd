@@ -13,7 +13,11 @@ const DARK := Color("#58080e")
 const RED := Color("#9a1016")
 const LIGHT := Color("#c52323")
 var _contact := PackedVector2Array()
-var _directions := PackedVector2Array()
+# Sample-independent constants only. Preserve double precision for the sine
+# until the final scale multiply; the other two values already were Vector2.
+static var _directions := PackedVector2Array()
+static var _vertical := PackedFloat64Array()
+static var _scatter := PackedVector2Array()
 var _round := -1
 var _count := 0
 var _direction := 1.0
@@ -25,11 +29,20 @@ static var _air: ImageTexture
 
 func _init() -> void:
 	_contact.resize(MAX_BURSTS)
+
+
+static func _static_init() -> void:
+	_directions.resize(MAX_DROPS)
+	_vertical.resize(MAX_DROPS)
+	_scatter.resize(MAX_DROPS)
 	for i in MAX_DROPS:
 		# A diverging fan with fixed local offsets, not spawned objects.
 		var theta := -0.33 + 1.18*sin(2.396*i+0.71)
 		var length := 0.46 + 0.66*absf(sin(i*0.842 + 4.27))
-		_directions.append(Vector2.RIGHT.rotated(theta)*length)
+		_directions[i] = Vector2.RIGHT.rotated(theta)*length
+		_vertical[i] = sin(i*2.55)
+		if i%3 != 0:
+			_scatter[i] = Vector2(2.7*cos(i*8.01),5.6*sin(i*4.371))
 
 
 static func _spot(img: Image, center: Vector2, width: float, height: float, shade: float, opacity: float) -> void:
@@ -213,14 +226,16 @@ func draw_spray(ui: Control, centre: Vector2, h: float, age: float, axis: Vector
 	ui.draw_set_transform(core,side*(j*0.72-0.418 + t*0.387),Vector2(side,1))
 	ui.draw_texture_rect(_air,Rect2(-size*0.5,size),false,Color(RED,alpha*0.74))
 	ui.draw_set_transform(Vector2.ZERO)
+	var delta := Vector2(0.0,1.058*scale*t*t)
+	var drift := axis*scale*t*0.143
 	for k in max_drops:
 		var slot := (k+seed_index*5+j*7)%MAX_DROPS
-		var ray := axis*_directions[slot].x + Vector2(0,_directions[slot].y)
+		var direction := _directions[slot]
+		var ray := axis*direction.x + Vector2(0,direction.y)
 		if depth != 0.0:
 			# The same fan seen end-on still has lateral spread.
 			ray.x += depth*_directions[(slot+11)%MAX_DROPS].y*0.5
-		var delta := Vector2(0.0,1.058*scale*t*t)
-		var point := centre + ray*scale*t + delta + axis*scale*t*0.143 + Vector2(0,scale*0.078*sin(k*2.55))
+		var point := centre + ray*scale*t + delta + drift + Vector2(0,scale*0.078*_vertical[k])
 		if duel_index >= 0 and (point.y < 44 or point.y > h*0.88 or point.x < 6 or point.x > ui.size.x-6):
 			continue
 		var radius := (0.413+0.242*(k%6))*width*(1.0-0.54*t)
@@ -229,5 +244,5 @@ func draw_spray(ui: Control, centre: Vector2, h: float, age: float, axis: Vector
 		ui.draw_line(point-stretch,point,Color(tone,alpha*0.81),radius*1.42,true)
 		ui.draw_circle(point,radius*0.931,Color(tone,alpha))
 		if not budget and k%3!=0:
-			var offset := Vector2(2.7*cos(k*8.01),5.6*sin(k*4.371))*width
+			var offset := _scatter[k]*width
 			ui.draw_circle(point+offset,radius*0.52,Color(tone,alpha*0.768))

@@ -31,7 +31,7 @@ static func save_settings(values: Dictionary, path: String = PATH) -> bool:
 		config.set_value("settings", key, values.get(key, defaults()[key]))
 	return config.save(path) == OK
 
-static func apply(values: Dictionary) -> void:
+static func apply(values: Dictionary,previous: Dictionary = {}) -> void:
 	Engine.max_fps = FPS_LIMITS[int(values["fps"])]
 	var bus := AudioServer.get_bus_index("Master")
 	if bus >= 0:
@@ -40,16 +40,20 @@ static func apply(values: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
 	var mode := int(values["mode"])
-	var target := DisplayServer.WINDOW_MODE_WINDOWED
-	if mode == 1:
-		target = DisplayServer.WINDOW_MODE_MAXIMIZED
-	elif mode == 2:
-		target = DisplayServer.WINDOW_MODE_FULLSCREEN
-	DisplayServer.window_set_mode(target)
-	if mode == 0:
-		var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
-		var desired: Vector2i = RESOLUTIONS[int(values["resolution"])]
-		var window_size := Vector2i(mini(desired.x, usable.size.x), mini(desired.y, usable.size.y))
-		DisplayServer.window_set_size(window_size)
-		DisplayServer.window_set_position(usable.position + Vector2i((usable.size - window_size) / 2))
+	var resolution := int(values["resolution"])
+	# Startup has no prior values. Saving only audio, FPS or interface
+	# settings must not reset a window the player moved or resized by hand.
+	if mode!=int(previous.get("mode",-1)) or (mode==0 and resolution!=int(previous.get("resolution",-1))):
+		var target := DisplayServer.WINDOW_MODE_WINDOWED
+		if mode == 1:
+			target = DisplayServer.WINDOW_MODE_MAXIMIZED
+		elif mode == 2:
+			target = DisplayServer.WINDOW_MODE_FULLSCREEN
+		DisplayServer.window_set_mode(target)
+		if mode == 0:
+			var usable := DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen())
+			var desired: Vector2i = RESOLUTIONS[resolution]
+			var window_size := Vector2i(mini(desired.x, usable.size.x), mini(desired.y, usable.size.y))
+			DisplayServer.window_set_size(window_size)
+			DisplayServer.window_set_position(usable.position + Vector2i((usable.size - window_size) / 2))
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if bool(values["vsync"]) else DisplayServer.VSYNC_DISABLED)

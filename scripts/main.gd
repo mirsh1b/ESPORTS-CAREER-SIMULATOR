@@ -5649,11 +5649,9 @@ func _refresh_clock(refresh_faceit_population: bool=true) -> void:
 		if is_instance_valid(aim_energy):
 			var aim_energy_caption: String = ("Энергия %d/100") % int(s["energy"])
 			if aim_energy.text!=aim_energy_caption: aim_energy.text=aim_energy_caption
-		var aim_progress := page_container.find_child("AimLiveProgress",true,false) as ProgressBar
-		if is_instance_valid(aim_progress):
-			var aim_progress_value: float = float(activity_progress)
-			if aim_progress.value!=aim_progress_value: aim_progress.value=aim_progress_value
-		AimUI.refresh_duel_queue(self)
+		# The live HUD paints its progress from the same committed round.
+		# Its 3D subtree contains neither an idle queue nor a cash countdown.
+		if aim_live_session.is_empty(): AimUI.refresh_duel_queue(self)
 		AimUI.refresh_cups(self)
 
 
@@ -8579,7 +8577,8 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 	aim_live_session = {"type":session_kind,"mode":str(session.get("mode","RIFLE")),"map":str(session.get("map","AIM ARENA")),"player_name":player_name,"opponent_name":opponent_name,"score":[0,0],"rounds":[],"current_round":0,"elapsed_minutes":0,"duration_minutes":reserve_duration,"phase":"WARMUP"}
 	_show_page("AIM")
 	await _wait_aim_live(AIM_WARMUP_SECONDS)
-	await _advance_clock(Calendar.AIM_WARMUP_MINUTES,true,[],true)
+	# Publish each clock boundary once, after its progress is up to date.
+	await _advance_clock(Calendar.AIM_WARMUP_MINUTES,true,[],true,false)
 	var elapsed_minutes := Calendar.AIM_WARMUP_MINUTES
 	aim_live_session["elapsed_minutes"] = elapsed_minutes
 	aim_live_session["phase"] = "LIVE"
@@ -8612,17 +8611,19 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 			aim_live_session["last_event"] = visual_event
 		AimUI.refresh_live_duel(self)
 		await _wait_aim_live(AIM_ROUND_SECONDS)
-		await _advance_clock(Calendar.AIM_ROUND_MINUTES,true,[],true)
+		await _advance_clock(Calendar.AIM_ROUND_MINUTES,true,[],true,false)
 		elapsed_minutes = Calendar.aim_duration(rounds.size())
 		aim_live_session["elapsed_minutes"] = elapsed_minutes
 		activity_progress = roundi(100.0*float(elapsed_minutes)/float(reserve_duration))
+		if Aim.duel_finished(session): break
 		AimUI.refresh_live_duel(self)
 		_refresh_clock()
-		if Aim.duel_finished(session): break
 	var raw_result: Dictionary = Aim.duel_result(session)
 	var actual_rounds: Array = session.get("rounds",[])
 	var actual_duration := Calendar.aim_duration(actual_rounds.size())
 	if raw_result.is_empty():
+		AimUI.refresh_live_duel(self)
+		_refresh_clock()
 		aim_notice = "Матч не удалось завершить корректно. Рейтинг и статистика не изменены."
 	else:
 		aim_live_session["phase"] = "FINISHED"
@@ -8631,7 +8632,9 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		aim_live_session["duration_minutes"] = actual_duration
 		activity_progress = 100
 		AimUI.refresh_live_duel(self)
+		_refresh_clock()
 		await _wait_aim_live(AIM_RESULT_SECONDS)
+	var settlement_started := Time.get_ticks_usec()
 	for id in reserve_ids:
 		var person: Dictionary = FaceitAccounts.owner(career,id)
 		if not person.is_empty():
@@ -8664,6 +8667,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		aim_history_filter = "ALL"
 		aim_history_page = 0
 		aim_history_index = 0
+	_note_ui_stall("aim_settlement",settlement_started)
 	_finish_activity(recovery_save)
 
 # Opening this dialog never releases a seat. The confirmed callback

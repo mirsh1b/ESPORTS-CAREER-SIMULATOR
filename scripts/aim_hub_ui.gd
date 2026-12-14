@@ -589,6 +589,8 @@ static func _live_duel(ui,parent: Control,cup_hero: HBoxContainer=null) -> void:
 		var factor := maxf(1.0,minf(view.y/214.0,view.x/960.0))
 		combat.size = view/factor
 		combat.scale = Vector2.ONE*factor)
+	# Keep references local to this specific replay, including after a resize.
+	var hud := {"combat":combat}
 	var state := row(live,8)
 	for item in [["AimLiveStatus",ORANGE,HORIZONTAL_ALIGNMENT_LEFT],["AimLiveRound",WHITE,HORIZONTAL_ALIGNMENT_CENTER],["AimLiveTime",MUTED,HORIZONTAL_ALIGNMENT_RIGHT]]:
 		var field := strong_label("",16,item[1])
@@ -596,6 +598,7 @@ static func _live_duel(ui,parent: Control,cup_hero: HBoxContainer=null) -> void:
 		field.horizontal_alignment = item[2]
 		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		state.add_child(field)
+		hud[item[0]]=field
 	var progress := meter(live,0.0,100.0,6)
 	progress.name = "AimLiveProgress"
 	var timeline := GridContainer.new()
@@ -614,6 +617,10 @@ static func _live_duel(ui,parent: Control,cup_hero: HBoxContainer=null) -> void:
 		tile.add_child(number)
 		timeline.add_child(tile)
 	live.add_child(timeline)
+	hud["progress"]=progress
+	hud["timeline"]=timeline
+	hud["skins"]=[_flat(PANEL.lerp(GREEN,0.14),6),_flat(PANEL.lerp(RED,0.14),6),_flat(ALT,6)]
+	live.set_meta("aim_hud",hud)
 	live.add_child(label("%d мин разминка   ·   %d мин на раунд   ·   перерыв после 12-го раунда"%[Calendar.AIM_WARMUP_MINUTES,Calendar.AIM_ROUND_MINUTES],15,MUTED,true))
 	refresh_live_duel(ui)
 
@@ -629,7 +636,9 @@ static func refresh_live_duel(ui) -> void:
 	var current := int(session.get("current_round",0))
 	var elapsed := int(session.get("elapsed_minutes",0))
 	var total := int(session.get("duration_minutes",Calendar.AIM_MAX_MINUTES))
-	var combat: Control = live.find_child("AimLiveCombat",true,false) as Control
+	var hud: Dictionary=live.get_meta("aim_hud",{})
+	if hud.is_empty(): return
+	var combat := hud["combat"] as Control
 	if is_instance_valid(combat):
 		combat.call("set_score",score)
 		var last_event: Variant = session.get("last_event",{})
@@ -640,7 +649,7 @@ static func refresh_live_duel(ui) -> void:
 		if combat.call("round_pending") and not rounds.is_empty():
 			score = combat.call("visible_score")
 			rounds = rounds.slice(0,rounds.size()-1)
-	var status: Label = live.find_child("AimLiveStatus",true,false) as Label
+	var status: Label = hud["AimLiveStatus"] as Label
 	if is_instance_valid(status):
 		match phase:
 			"WARMUP": status.text = "РАЗМИНКА  ·  10 МИН"
@@ -650,7 +659,7 @@ static func refresh_live_duel(ui) -> void:
 				# Same left/right order as the player panels after the break.
 				var first := 1 if current>12 else 0
 				status.text = "В ЭФИРЕ   ·   %d : %d"%[int(score[first]),int(score[1-first])]
-	var round_label: Label = live.find_child("AimLiveRound",true,false) as Label
+	var round_label: Label = hud["AimLiveRound"] as Label
 	if is_instance_valid(round_label):
 		if phase=="FINISHED":
 			round_label.text = "ИТОГ  ·  %d РАУНДОВ"%rounds.size()
@@ -658,18 +667,24 @@ static func refresh_live_duel(ui) -> void:
 			round_label.text = "РАУНД %d  ·  ДО 13 ПОБЕД"%current
 		else:
 			round_label.text = "РАЗМИНКА"
-	var time_label: Label = live.find_child("AimLiveTime",true,false) as Label
+	var time_label: Label = hud["AimLiveTime"] as Label
 	if is_instance_valid(time_label):
 		if phase=="FINISHED":
 			time_label.text = "Матч занял %d игровых минут"%elapsed
 		else:
 			time_label.text = "Игровое время  ·  %d / %d мин"%[elapsed,total]
-	var progress: ProgressBar = live.find_child("AimLiveProgress",true,false) as ProgressBar
+	var progress: ProgressBar = hud["progress"] as ProgressBar
 	if is_instance_valid(progress): progress.value = float(ui.activity_progress)
-	var timeline := live.find_child("AimLiveTimeline",true,false) as GridContainer
+	var timeline := hud["timeline"] as GridContainer
 	if is_instance_valid(timeline):
 		for i in range(timeline.get_child_count()):
 			var tile: PanelContainer = timeline.get_child(i) as PanelContainer
+			# The camera may reveal a point between two clock publications.
+			# Repaint only newly visible/changed results, never a pending round.
+			var side := int(int(rounds[i])!=0) if i<rounds.size() else 2
+			tile.visible = phase!="FINISHED" or i<rounds.size()
+			if int(tile.get_meta("aim_side",-1))==side: continue
+			tile.set_meta("aim_side",side)
 			var mark: Label = tile.get_child(0) as Label
 			if i<rounds.size():
 				var won := int(rounds[i])==0
@@ -677,13 +692,11 @@ static func refresh_live_duel(ui) -> void:
 				mark.text = "%02d %s"%[i+1,"+" if won else "−"]
 				tile.tooltip_text = "Раунд %d · %s"%[i+1,"Победа" if won else "Поражение"]
 				mark.add_theme_color_override("font_color",tint)
-				tile.add_theme_stylebox_override("panel",_flat(PANEL.lerp(tint,0.14),6))
 			else:
 				mark.text = "%02d"%(i+1)
 				tile.tooltip_text = ""
 				mark.add_theme_color_override("font_color",MUTED)
-				tile.add_theme_stylebox_override("panel",_flat(ALT,6))
-			tile.visible = phase!="FINISHED" or i<rounds.size()
+			tile.add_theme_stylebox_override("panel",hud["skins"][side])
 
 static func build(ui) -> void:
 	Aim.sync_cups(ui.career)

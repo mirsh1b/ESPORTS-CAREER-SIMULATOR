@@ -1102,8 +1102,12 @@ static func _training_reason(c: Dictionary,horizon: int) -> String:
 		return "FATIGUE"
 	var minute := int(Calendar.state(c)["minute"])
 	if not Calendar.Aim.booking_reason(c,horizon).is_empty(): return "AIM_CUP"
-	if minute<Calendar.CUP_TIME and minute+horizon>=Calendar.CUP_TIME and Cups.player_reserve(c,int(c["day"]))>0:
-		return "CLUB"
+	if minute<Calendar.CUP_TIME and minute+horizon>=Calendar.CUP_TIME:
+		var day := int(c["day"])
+		if Cups.player_reserve(c,day)>0: return "CLUB"
+		# An active DM minute is occupied to Calendar.advance. Keep the
+		# same real amateur booking from becoming an unattended forfeit.
+		if Calendar.AmateurCircuit.player_reserve(c,day)>0: return "AMATEUR_CUP"
 	return ""
 
 static func join(c: Dictionary, index: int, weapon: String, style: String) -> bool:

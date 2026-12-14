@@ -190,7 +190,7 @@ static func skill_name(ui, key: String) -> String:
 	return str({"aim":"Аим","reaction":"Реакция","spray":"Спрей","movement":"Движение","crosshair":"Прицел"}.get(key,key))
 
 static func _why(ui, reason: String) -> String:
-	return str({"AIM_CUP":"Забронирован кубок AIM. Заявку можно снять в AIM HUB до старта.","ENERGY":"Нет энергии. Нужен отдых.","FATIGUE":"Слишком высокая усталость.","CLUB":"Скоро матч клуба.","INJURED":"Травма. Нужен отдых."}.get(reason,""))
+	return str({"AIM_CUP":"Забронирован кубок AIM. Заявку можно снять в AIM HUB до старта.","ENERGY":"Нет энергии. Нужен отдых.","FATIGUE":"Слишком высокая усталость.","CLUB":"Скоро матч клуба.","AMATEUR_CUP":"Скоро матч любительского кубка.","INJURED":"Травма. Нужен отдых."}.get(reason,""))
 
 static func membership_color(plan: String) -> Color:
 	match plan:

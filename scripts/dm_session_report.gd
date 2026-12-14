@@ -60,6 +60,7 @@ static func end_text(session: Dictionary) -> String:
 		"INJURED": return "Травма"
 		"AIM_CUP": return "Забронирован кубок AIM"
 		"CLUB": return "Матч клуба"
+		"AMATEUR_CUP": return "Матч любительского кубка"
 	return "Причина не указана"
 
 static func splits(session: Dictionary) -> Dictionary:

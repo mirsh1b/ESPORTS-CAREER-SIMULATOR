@@ -40,6 +40,7 @@ var _watching := false
 var _dirty := true
 var _watch_button: Button
 var _table_button: Button
+var _restore_speed: Button
 var _score_button: Button
 var _board := Scoreboard.new()
 var _speed_strip := SpeedStrip.new()
@@ -71,8 +72,14 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_table_button = _button("Состав и тренировка",_select.bind(false))
 	if ui.has_method("_dm_switch_view"):
 		_toolbar.move_child(_table_button,0)
-		_table_button.tooltip_text = "Скрыть арену и ускорить тренировку. Скорость и MAX — на верхней панели. Сервер и счёт сохранятся."
+		_table_button.tooltip_text = "Скрыть арену без выхода с сервера. На ходу состав откроется на ×1, а прежнюю скорость можно вернуть отдельной кнопкой. На паузе скорость вернётся, но время не пойдёт."
 		_watch_button.tooltip_text = "Открыть текущую игру в 3D на ×1. Пауза сохранится."
+		if ui.has_method("_dm_saved_roster_speed"):
+			_restore_speed = _button("",Callable(ui,"_dm_restore_roster_speed").bind(_session))
+			_restore_speed.name = "DMRestoreRosterSpeed"
+			_restore_speed.tooltip_text = "Вернуть выбранную скорость состава без снятия паузы"
+			_restore_speed.hide()
+			_toolbar.move_child(_restore_speed,1)
 	_score_button = _button("TAB   ·   Табло",_toggle_board)
 	_score_button.name = "DMShowScoreboard"
 	_score_button.custom_minimum_size.x = 168
@@ -205,7 +212,18 @@ func _select(live: bool, command: bool = true) -> void:
 		_sync_sound()
 		stage_created.emit(self)
 	_visibility(creating)
+	refresh_roster_speed()
 	if not live and training_live.is_valid(): training_live.call()
+
+func refresh_roster_speed() -> void:
+	if not is_instance_valid(_restore_speed) or is_queued_for_deletion(): return
+	var preferred: float = -1.0
+	var ui = _host.get_ref()
+	if not _live and is_instance_valid(ui): preferred = ui._dm_saved_roster_speed(_session)
+	if preferred>=0.0:
+		var caption := "Вернуть ×MAX" if preferred==0.0 else "Вернуть ×%d"%int(preferred)
+		if _restore_speed.text!=caption: _restore_speed.text = caption
+	if _restore_speed.visible!=(preferred>=0.0): _restore_speed.visible = preferred>=0.0
 
 func _visibility(creating: bool = false) -> void:
 	var on := is_visible_in_tree()

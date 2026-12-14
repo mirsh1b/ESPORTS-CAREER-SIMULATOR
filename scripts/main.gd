@@ -132,6 +132,7 @@ var _dm_mark_usec := -1
 var _dm_due_usec := 0.0
 const DM_COMPRESSED_STEP_SECONDS := 1.2
 var _dm_roster_mode := false
+var _dm_roster_speed := 1.0
 var _dm_fast_credit_usec := 0.0
 
 var aim_mode := "RIFLE"
@@ -6186,6 +6187,7 @@ func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
 			_dm_capture_elapsed()
 			if speed!=dm_speed: _dm_fast_credit_usec = 0.0
 			dm_speed = speed
+			if _dm_roster_mode and not dm_waiting: _dm_roster_speed = speed
 			_clock_control_feedback()
 		else:
 			_refresh_time_controls()
@@ -6485,6 +6487,10 @@ func _clock_input_recent() -> bool:
 func _clock_control_feedback() -> void:
 	clock_input_frame=Engine.get_process_frames()+1
 	_refresh_time_controls()
+	if _dm_clock_active() and active_page=="CYBERSHOKE" and is_instance_valid(page_container):
+		var dm_view := page_container.get_node_or_null("DMObservation")
+		if is_instance_valid(dm_view) and dm_view.has_method("refresh_roster_speed"):
+			dm_view.call("refresh_roster_speed")
 	if is_instance_valid(calendar_progress_label):
 		var caption := _time_activity_caption() + "  ·  %d%%" % activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
@@ -9156,9 +9162,20 @@ func _dm_switch_view(active: Dictionary,roster: bool) -> bool:
 	_dm_capture_elapsed()
 	_dm_roster_mode = roster
 	_dm_fast_credit_usec = 0.0
-	if not roster: dm_speed = 1.0
+	# A visible arena always starts at ×1. Do not silently resume an old
+	# fast-forward when reopening the roster with the clock still running.
+	dm_speed = _dm_roster_speed if roster and dm_paused and _dm_speed_supported(_dm_roster_speed) else 1.0
 	_clock_control_feedback()
 	return true
+
+func _dm_saved_roster_speed(active: Dictionary) -> float:
+	if not _dm_roster_mode or dm_waiting or not _dm_clock_available(): return -1.0
+	if not active.has("live_ticks") or not is_same(active,career.get("cybershoke",{}).get("session",{})): return -1.0
+	return _dm_roster_speed if _dm_roster_speed!=dm_speed and _dm_speed_supported(_dm_roster_speed) else -1.0
+
+func _dm_restore_roster_speed(active: Dictionary) -> void:
+	var preferred := _dm_saved_roster_speed(active)
+	if preferred>=0.0: _set_clock_speed(preferred,true)
 
 # Queue only: keep the ordinary compressed calendar until we actually join.
 func _dm_wait_step() -> bool:
@@ -9324,6 +9341,7 @@ func _dm_enter(pro: bool = false) -> void:
 	dm_paused = false
 	dm_speed = 1.0
 	_dm_roster_mode = false
+	_dm_roster_speed = 1.0
 	_dm_fast_credit_usec = 0.0
 	dm_notice = ""
 	dm_tab = "SERVERS"
@@ -9358,6 +9376,7 @@ func _dm_enter(pro: bool = false) -> void:
 		# Start every real visit on the live roster, including queued and PRO
 		# joins. Only a deliberate view switch changes this during the visit.
 		_dm_roster_mode = true
+		_dm_roster_speed = dm_speed
 		var active: Dictionary = DM.state(career)["session"]
 		var target := int(get_meta("dm_target_minutes",0))
 		active["target_minutes"] = target if target in DMProgress.DURATIONS else 0
@@ -9379,6 +9398,7 @@ func _dm_enter(pro: bool = false) -> void:
 	dm_paused = true
 	dm_speed = 1.0
 	_dm_roster_mode = false
+	_dm_roster_speed = 1.0
 	_dm_fast_credit_usec = 0.0
 	activity_busy = false
 	activity_name = ""

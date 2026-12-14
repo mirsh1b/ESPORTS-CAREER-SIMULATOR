@@ -49,6 +49,7 @@ var overlay: Control
 var dock: HBoxContainer
 var dragging := false
 var drag_offset := Vector2.ZERO
+var _return_focus: WeakRef
 const EDGE_MARGIN := 8.0
 const POPUP_GAP := 8.0
 
@@ -245,6 +246,7 @@ func setup(service: Node) -> void:
 	body.add_child(picker)
 	picker.item_selected.connect(func(i:int): music.select_track(i))
 	popup.hide()
+	set_process_shortcut_input(false)
 	overlay.resized.connect(_layout_overlay,CONNECT_DEFERRED)
 	popup.resized.connect(_layout_overlay,CONNECT_DEFERRED)
 	dock.resized.connect(_layout_overlay,CONNECT_DEFERRED)
@@ -342,21 +344,65 @@ func set_embedded(value: bool) -> void:
 func toggle_panel() -> void:
 	if is_instance_valid(popup): _flip()
 
-func _flip() -> void:
-	popup.visible=not popup.visible
+func _flip(keyboard: bool = false) -> void:
+	var viewport := get_viewport()
+	var focus := viewport.gui_get_focus_owner()
+	popup.visible = not popup.visible
 	set_process(popup.visible)
+	set_process_shortcut_input(popup.visible and keyboard)
 	if popup.visible:
 		refresh()
 		_layout_overlay.call_deferred()
-	else:
-		picker.get_popup().hide()
-		var focus:=get_viewport().gui_get_focus_owner()
-		if is_instance_valid(focus) and (popup.is_ancestor_of(focus) or focus==toggle): focus.release_focus()
+		if keyboard:
+			if is_instance_valid(focus) and not popup.is_ancestor_of(focus): _return_focus = weakref(focus)
+			pause.grab_focus()
+		return
+	picker.get_popup().hide()
+	var from_radio := is_instance_valid(focus) and popup.is_ancestor_of(focus)
+	if is_instance_valid(focus) and (from_radio or focus==toggle): focus.release_focus()
+	var previous: Control = _return_focus.get_ref() as Control if _return_focus else null
+	_return_focus = null
+	# The old page could have been replaced, or the user may have picked
+	# another control while the radio was open. Do not steal its focus.
+	if not from_radio or is_instance_valid(viewport.gui_get_focus_owner()) or not is_instance_valid(previous): return
+	if previous.is_queued_for_deletion() or not previous.is_visible_in_tree() or previous.get_viewport()!=viewport: return
+	if not previous.can_process() or previous.get_focus_mode_with_override()==Control.FOCUS_NONE: return
+	if previous is BaseButton and previous.disabled: return
+	previous.grab_focus()
 
-func _unhandled_key_input(event:InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F8:
-		_flip()
+func _unhandled_key_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F8 and is_instance_valid(popup):
+		if not popup.visible and _dialog_blocks_radio(): return
 		get_viewport().set_input_as_handled()
+		_flip(true)
+
+func _shortcut_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.echo or key.keycode!=KEY_ESCAPE: return
+	if key.alt_pressed or key.ctrl_pressed or key.meta_pressed or key.shift_pressed: return
+	if not is_instance_valid(popup) or not popup.visible or picker.get_popup().visible: return
+	var viewport := get_viewport()
+	var focus := viewport.gui_get_focus_owner()
+	if not is_instance_valid(focus) or not popup.is_ancestor_of(focus) or _dialog_blocks_radio(): return
+	# This runs before the scene's normal unhandled Escape navigation.
+	viewport.set_input_as_handled()
+	_flip()
+
+func _dialog_blocks_radio() -> bool:
+	var window := get_window()
+	if not is_instance_valid(window) or not window.has_focus() or get_last_exclusive_window()!=window: return true
+	# Real dialogs outrank this overlay. Tooltips do not own input.
+	for other: Window in get_viewport().get_embedded_subwindows():
+		if other.exclusive or not other.get_flag(Window.FLAG_NO_FOCUS) or not other.get_flag(Window.FLAG_MOUSE_PASSTHROUGH): return true
+	var own_id := window.get_window_id()
+	for native_id in DisplayServer.get_window_list():
+		if native_id != own_id and (not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS,native_id)
+				or not DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_MOUSE_PASSTHROUGH,native_id)): return true
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene):
+		for child in scene.get_children():
+			if child is CanvasLayer and child.visible and child.has_method("popup_centered"): return true
+	return false
 
 func _clock(value:float) -> String:
 	var seconds:=maxi(0,int(value))

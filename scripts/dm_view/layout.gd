@@ -120,7 +120,17 @@ func _index_geometry() -> void:
 			bucket.areas.append(area)
 			bucket.run_areas.append(run)
 			bucket.lean_areas.append(lean)
+	# Stock high cover is an ordered subsequence of cover. A matching
+	# rectangle touches exactly the same cells; append its stored value
+	# to the independent high array without looking up those cells twice.
+	var next_high := 0
 	for box: Rect2 in cover:
+		var high_box: Rect2
+		var shared := false
+		if next_high<high_cover.size():
+			high_box = high_cover[next_high]
+			shared = box==high_box
+			if shared: next_high += 1
 		var run := box.grow(RUN_INSET)
 		var lean := box.grow(LEAN_INSET)
 		for bucket in _touching(box, WALK_MARGIN):
@@ -129,9 +139,14 @@ func _index_geometry() -> void:
 			bucket.lean_obstacles.append(lean)
 		for bucket in _touching(box, LOCAL_REACH):
 			bucket.low_blocks.append(box)
+			if shared: bucket.high_blocks.append(high_box)
 		for bucket in _touching(box, SHORT_REACH, true):
 			bucket.low_blocks.append(box)
-	for box: Rect2 in high_cover:
+			if shared: bucket.high_blocks.append(high_box)
+	# If another source provides unmatched bounds, retain the exact
+	# remaining high order, including any repeated rectangles.
+	for i in range(next_high,high_cover.size()):
+		var box: Rect2 = high_cover[i]
 		for bucket in _touching(box, LOCAL_REACH):
 			bucket.high_blocks.append(box)
 		for bucket in _touching(box, SHORT_REACH, true):

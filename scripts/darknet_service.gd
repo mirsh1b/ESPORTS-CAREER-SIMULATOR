@@ -411,8 +411,9 @@ static func bid_capacity(curve: Array,day: int,due: int,distance: int=1000,npc: 
 	return capacity
 
 # The NPC market and the player use exactly the same available worker pool.
-static func _market_pool(c: Dictionary,day: int,occupied: Dictionary) -> Dictionary:
+static func _market_pool(c: Dictionary,day: int,occupied: Dictionary,only_job: Dictionary={}) -> Dictionary:
 	var s:=state(c)
+	var network: Dictionary=Work.customer_network(s,str(only_job["client"])) if not only_job.is_empty() else {}
 	var human: Dictionary=s["active"]
 	var workers: Array=[]
 	var helpers: Array=[]
@@ -435,7 +436,12 @@ static func _market_pool(c: Dictionary,day: int,occupied: Dictionary) -> Diction
 		if (not willing and not referral_only) or Trade.busy(c,id) or Accounts.aliases_for(c,id).size()+1>=Accounts.LIMIT: continue
 		var profile := public_worker(c,p,int(p.get("elo",650)))
 		var verified: Dictionary=s["reputation"].get(id,{})
-		workers.append({"id":id,"referral_only":referrals.get(id,[]) if referral_only else [],"claimed":profile["claimed"],"tariff":profile["tariff"],"rating":rating(s,id),"verified_done":int(verified.get("done",0)),"verified_failed":int(verified.get("failed",0)),"tier":worker_tier(c,p),"fatigue":float(p.get("condition",{}).get("fatigue",0.0)),"available":int(Market.funds(c,id)["available"]),"customers":Work.profile(s,id).get("customers",{}),"capacity_by_budget":npc_capacity_curves(c,p,day),"evidence":Business.evidence(s,id)})
+		var worker:={"id":id,"referral_only":referrals.get(id,[]) if referral_only else [],"claimed":profile["claimed"],"tariff":profile["tariff"],"rating":rating(s,id),"verified_done":int(verified.get("done",0)),"verified_failed":int(verified.get("failed",0)),"tier":worker_tier(c,p),"fatigue":float(p.get("condition",{}).get("fatigue",0.0)),"available":int(Market.funds(c,id)["available"]),"customers":Work.profile(s,id).get("customers",{}),"evidence":Business.evidence(s,id)}
+		# For one interactive order, skip the 29-day schedule of a worker
+		# whose quotes are both invalid even with unconstrained capacity.
+		if not only_job.is_empty() and _bid_rows([worker],only_job,day,network).is_empty(): continue
+		worker["capacity_by_budget"]=npc_capacity_curves(c,p,day)
+		workers.append(worker)
 	return {"workers":workers,"helpers":helpers}
 
 static func ranked_bids(workers: Array,job: Dictionary,day: int=-1,market: Dictionary={}) -> Array:
@@ -859,21 +865,29 @@ static func player_offer(c: Dictionary,job: Dictionary,flexible: bool=false,curv
 	return result
 
 static func compete(c: Dictionary,token: String,flexible: bool=false) -> bool:
-	if not player_can_work(c): return false
+	var terms:=_winning_bid(c,token,flexible)
+	if terms.is_empty(): return false
+	return accept(c,token,int(terms["quote"]),int(terms["due"]),flexible)
+
+# Selection must not touch the loan, the customer's wallet or the active account.
+static func _winning_bid(c: Dictionary,token: String,flexible: bool) -> Dictionary:
+	if not player_can_work(c): return {}
 	for job in offers(c):
 		if str(job["id"])!=token: continue
-		if not bool(job.get("reserved",false)): return not flexible and accept(c,token)
+		if not bool(job.get("reserved",false)): return {} if flexible else {"quote":-1,"due":-1}
 		var day:=int(c.get("day",1))
 		var elo:=player_claimed_elo(c)
 		var s:=state(c)
 		var me: Dictionary={"id":"you","claimed":elo,"tariff":player_tariff(c),"rating":rating(s,"you"),"tier":player_tier(c),"fatigue":float(c.get("condition",{}).get("fatigue",0.0)),"customers":Work.profile(s,"you").get("customers",{}),"chosen_mode":flexible,"capacity_curve":player_capacity(c,day),"evidence":Business.evidence(s,"you")}
-		if me["tier"]=="T1" or float(me["fatigue"])>=55.0: return false
-		var workers: Array=_market_pool(c,day,{})["workers"]
+		if me["tier"]=="T1" or float(me["fatigue"])>=55.0: return {}
+		# Do not forecast the whole market for an ineligible offer.
+		if ranked_bids([me],job,day,s).is_empty(): return {}
+		var workers: Array=_market_pool(c,day,{},job)["workers"]
 		workers.append(me)
 		var bids:=ranked_bids(workers,job,day,s)
-		if bids.is_empty() or str(bids[0]["id"])!="you": return false
-		return accept(c,token,int(bids[0]["quote"]),int(bids[0]["due"]),flexible)
-	return false
+		if bids.is_empty() or str(bids[0]["id"])!="you": return {}
+		return {"quote":bids[0]["quote"],"due":bids[0]["due"]}
+	return {}
 
 # Customer and worker dashboards use the same real settlement inputs.
 static func customer_progress(c: Dictionary,row: Dictionary) -> Dictionary:
@@ -1010,17 +1024,51 @@ static func close(c: Dictionary, claim: bool) -> bool:
 	s["active"]={}
 	return true
 
+# Only the game's read-only validator can use a narrow snapshot. Keep full
+# isolation for external callbacks and for legacy account migrations.
+static func _can_preview(c: Dictionary, persist: Callable) -> bool:
+	if persist.get_method() != &"stage_career": return false
+	var saver:=persist.get_object() as Node
+	if not is_instance_valid(saver) or not saver.is_inside_tree() or saver.get_node_or_null("/root/SaveManager")!=saver: return false
+	var ac: Variant=c.get("faceit_accounts")
+	return ac is Dictionary and bool(ac.get("account_schema_v5",false)) and bool(ac.get("account_schema_v4",false)) and ac.get("npc") is Dictionary and ac.get("own") is Dictionary and ac["own"].has(str(ac.get("active","")))
+
+static func _preview(c: Dictionary, bid: bool) -> Dictionary:
+	var view:=c.duplicate()
+	# These accessors may fill defaults even during a read. No loan, account
+	# transfer or money mutation is allowed until after selection succeeds.
+	var domains:=["darknet_service"]
+	if bid: domains.append_array(["darknet_market","career_planner"])
+	for key in domains:
+		if view.get(key) is Dictionary: view[key]=view[key].duplicate(true)
+	return view
+
 static func action(c: Dictionary, kind: String, token: String, persist: Callable, nickname: Variant=null) -> bool:
 	if not persist.is_valid() or Accounts.session_busy(c): return false
 	# The fast retry guard is read-only. Availability and social migration
 	# must run on the staged career, never on a failed live transaction.
 	if kind in ["duo","invite_duo"] and Duo.decision(c.get("darknet_service",{}).get("active",{}),Accounts.owner_id(token),int(c.get("day",1)))!="": return false
-	var staged := c.duplicate(true)
+	var bid:=kind in ["bid","bid_flexible"]
+	var profile:=kind in ["register","update_claim"]
+	var narrow:=(profile or bid) and _can_preview(c,persist)
+	var staged:=_preview(c,bid) if narrow else c.duplicate(true)
 	var ok := false
-	if kind in ["register", "update_claim"]:
+	if profile:
 		var registered := player_registered(staged)
 		var action_allowed := (kind == "register" and not registered) or (kind == "update_claim" and registered)
 		ok = action_allowed and token.is_valid_int() and set_player_profile(staged, token.to_int(), nickname)
+	elif bid and narrow:
+		var flexible:=kind=="bid_flexible"
+		var terms:=_winning_bid(staged,token,flexible)
+		if terms.is_empty(): return false
+		# Detach every write target before the first transfer. These two large
+		# archives are never used or modified by a loan. Do not edit live c.
+		staged.erase("world_prehistory")
+		staged.erase("profile_match_archive")
+		staged=staged.duplicate(true)
+		for key in ["world_prehistory","profile_match_archive"]:
+			if c.has(key): staged[key]=c[key]
+		ok=accept(staged,token,int(terms["quote"]),int(terms["due"]),flexible)
 	else:
 		ok = compete(staged,token,kind=="bid_flexible") if kind in ["bid","bid_flexible"] else accept(staged,token) if kind=="accept" else add_helper(staged,token) if kind=="duo" else invite_helper(staged,token) if kind=="invite_duo" else release_helper(staged) if kind=="release_duo" else rebind_player_helper(staged,token) if kind=="rebind_duo" else request_extension(staged,state(staged)["active"],"you",int(staged.get("day",1))) if kind=="extend" else close(staged,kind=="claim") if kind in ["claim","cancel"] else false
 	if ok and kind=="extend":
@@ -1031,6 +1079,9 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 	var declined:=not ok and kind in ["duo","invite_duo"] and Duo.decision(state(staged)["active"],Accounts.owner_id(token),int(staged.get("day",1)))=="DECLINED"
 	if not ok and not declined: return false
 	if not bool(persist.call(staged)): return false
+	if profile and narrow:
+		c["darknet_service"]=staged["darknet_service"]
+		return true
 	c.clear()
 	c.merge(staged)
 	return ok

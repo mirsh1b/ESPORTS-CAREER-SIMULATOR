@@ -41,6 +41,7 @@ var max_price := 10000000
 var needle := ""
 var ascending := false
 var notice := ""
+var _service_pending := false
 var form_account := ""
 var root_body: VBoxContainer
 var boost_mode := "customer"
@@ -288,10 +289,22 @@ func _save(kind: String,id: String,amount: int,remove: bool = false) -> void:
 	notice="Черновик обновлён. Деньги и аккаунты не изменены." if ok else "Не удалось сохранить черновик."
 	_render()
 
+# Trade.inventory materializes the history of every slot. Only the identity
+# of the selected slot is needed to decide whether to reset FACEIT.
+func _service_slot_uid(slot: String) -> String:
+	var own: Dictionary=Accounts.state(c)["own"]
+	if not own.has(slot): return ""
+	return str(own[slot].get("account_uid","faceit_you_"+slot))
+
 func _service_action(kind: String, token: String = "", nickname: Variant=null) -> void:
-	if host.match_busy or host.activity_busy or host.planner_running or host.room_open: return
+	if _service_pending: return
+	if _host_busy():
+		notice="Сначала закончи текущую активность."
+		_render()
+		return
+	_service_pending=true
 	var old_slot:=Accounts.active_id(c)
-	var old_uid:=Trade.slot_uid(c,"you",old_slot)
+	var old_uid:=_service_slot_uid(old_slot)
 	var old_helper:=str(Service.state(c)["active"].get("helper_account",""))
 	var saver := host.get_node_or_null("/root/SaveManager")
 	var ok := saver!=null and Service.action(c,kind,token,Callable(saver,"stage_career"),nickname)
@@ -315,10 +328,11 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null) -
 		var decision:=Service.Duo.decision(Service.state(c)["active"],Accounts.owner_id(token),int(c.get("day",1)))
 		notice="Напарник принял условия. Собери пати во вкладке парного буста." if ok else ("Напарник отказался. Решение сохранено до завтра." if decision=="DECLINED" else "Предложение недоступно или не удалось сохранить решение.")
 	if ok:
-		if old_slot!=Accounts.active_id(c) or old_uid!=Trade.slot_uid(c,"you",Accounts.active_id(c)):
+		if old_slot!=Accounts.active_id(c) or old_uid!=_service_slot_uid(old_slot):
 			if host.has_method("_reset_faceit_account_view"): host._reset_faceit_account_view(not Accounts.signed_in(c))
 		if host.has_method("_refresh_topbar"): host._refresh_topbar()
 	_render()
+	set_deferred("_service_pending",false)
 
 func _customer_action(kind: String,uid: String="",target: int=0,budget_percent: int=100,manual: bool=true,expected: Dictionary={}) -> void:
 	if host.match_busy or host.activity_busy or host.planner_running or host.room_open: return

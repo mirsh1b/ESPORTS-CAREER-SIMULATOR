@@ -128,16 +128,21 @@ static func _offer(u,a:Dictionary)->void:
 		K.btn(p,"Встречная   ·   "+K.usd(alt.quote)+"   ·   +%d дн."%alt.extra_days,34,807,w-68,59,_reply.bind(u,a,alt,true) if cause.is_empty() and alt.quote<=a.price else Callable(),"line","",19)
 
 static func _reply(u,a:Dictionary,q:Dictionary,flexible:bool)->void:
+	u._dismiss()
 	var box:Control=u.modal("Условия отклика",780,404)
+	var dialog:Control=u.sheet
 	var net:=int(q.quote)-T.fee(int(q.quote),Service.order_tariff_version(a))
 	K.prose(box,"Цель: %d → %d ELO. Цена %s, после комиссии %s. Срок до дня %d. Назначение не гарантировано."%[a.start,a.target,K.usd(q.quote),K.usd(net),q.due],36,107,698,89,22,K.INK)
 	K.prose(box,"По твоему расписанию: %d матчей. Ориентир для заказа: %d."%[q.scheduled_maps,q.estimated_maps],36,205,698,78,19,K.MUTED)
 	K.btn(box,"Назад",36,298,173,63,u.close)
-	K.btn(box,"Отправить отклик",226,298,518,63,u.ui._service_action.bind("bid_flexible" if flexible else "bid",str(a.id)),"hot","send")
-
-static func _set_text(f:LineEdit,value:String)->void:
-	f.text=value
-	f.text_changed.emit(value)
+	var token:=str(a.id)
+	var submit:=func():
+		if not is_instance_valid(dialog) or u.sheet!=dialog or not dialog.visible: return
+		# Remove the input blocker before dispatch, including busy/refusal paths.
+		dialog.hide()
+		u.close()
+		u.ui._service_action("bid_flexible" if flexible else "bid",token)
+	K.btn(box,"Отправить отклик",226,298,518,63,submit,"hot","send")
 
 static func _profile(u)->void:
 	var alias:=D.alias("you",u.c)
@@ -155,26 +160,43 @@ static func _profile(u)->void:
 	var nick:=K.field(p,alias if u.ui.draft_name==null else str(u.ui.draft_name),"Ник",36,367,w-336,65,Callable(),"person")
 	nick.max_length=18
 	nick.name="DarknetBoosterName"
-	K.btn(p,"Другой ник",w-281,367,245,65,func():_set_text(nick,D.Handles.PICKS[posmod(D.Handles.PICKS.find(nick.text)+1,D.Handles.PICKS.size())]),"line","reset")
 	K.txt(p,"Заявленный ELO",36,462,w-72,46,22,K.INK,true)
 	var claim:=K.field(p,str(rating if u.ui.draft_elo<0 else u.ui.draft_elo),"400–5000",36,527,w-336,65,Callable(),"chart")
 	claim.max_length=4
 	claim.name="DarknetBoosterClaimElo"
-	K.btn(p,"Мой ELO · %d"%actual,w-281,527,245,65,_set_text.bind(claim,str(actual)),"line")
 	var info:=K.prose(p,"Площадка не проверяет заявленный рейтинг. Он не меняет навыки персонажа. Для отклика нужен рейтинг минимум на 100 ELO выше цели заказа.",36,632,w-72,125,21)
 	var guide:=info.text
 	var action:=K.btn(p,"Сохранить профиль" if registered else "Зарегистрироваться",36,794,w-72,65,func():
 		u.ui._service_action("update_claim" if registered else "register",str(int(claim.text)),nick.text),"hot","check")
 	action.name="DarknetBoosterUpdateElo" if registered else "DarknetBoosterRegister"
-	var refresh:=func():
-		var err:String=u.ui._registration_block()
+	# Editing a draft does not change eligibility. Recheck the account on
+	# clock updates and validate again in the transaction, not per keystroke.
+	var gate:={"reason":""}
+	var validate:=func():
+		var err:String=gate["reason"]
 		if err.is_empty():err=D.Handles.error(nick.text)
 		if not claim.text.is_valid_int() or int(claim.text)<400 or int(claim.text)>5000:err="Укажи ELO от 400 до 5 000."
 		info.text=guide if err.is_empty() else err
 		info.add_theme_color_override("font_color",K.MUTED if err.is_empty() else K.GOLD)
 		K.enable_hot(action,err.is_empty() and not (registered and rating==int(claim.text) and alias==nick.text.strip_edges()))
-	nick.text_changed.connect(func(value):u.ui.draft_name=value;refresh.call())
-	claim.text_changed.connect(func(value):u.ui.draft_elo=int(value);refresh.call())
+	var refresh:=func():
+		gate["reason"]=u.ui._registration_block()
+		validate.call()
+	var edit_name:=func(value:String):
+		u.ui.draft_name=value
+		validate.call()
+	var edit_elo:=func(value:String):
+		u.ui.draft_elo=int(value)
+		validate.call()
+	nick.text_changed.connect(edit_name)
+	claim.text_changed.connect(edit_elo)
+	K.btn(p,"Другой ник",w-281,367,245,65,func():
+		nick.text=D.Handles.PICKS[posmod(D.Handles.PICKS.find(nick.text)+1,D.Handles.PICKS.size())]
+		edit_name.call(nick.text),"line","reset")
+	K.btn(p,"Мой ELO · %d"%actual,w-281,527,245,65,func():
+		if claim.text==str(actual): return
+		claim.text=str(actual)
+		edit_elo.call(claim.text),"line")
 	refresh.call()
 	u.valid_form=refresh
 	w=u.rw

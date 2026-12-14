@@ -21,6 +21,11 @@ static var _last_map := ""
 static var _scenery: PackedScene
 static var _shells: Array[AABB] = []
 static var _ticket := 0
+static var _lease_scene := 0
+static var _lease_ticket := 0
+static var _expiry_ref: WeakRef
+static var _expiry_tree := 0
+static var _expiry_ticket := 0
 
 func _ready() -> void:
 	var still := plan == null
@@ -130,10 +135,65 @@ static func _own_parts(root: Node, branch: Node) -> int:
 		count += _own_parts(root,child)
 	return count
 
+func _live_stage() -> bool:
+	if OS.has_feature("editor") or not plan or plan.get_script()!=Layout: return false
+	if map_id!=plan.map_id or map_id not in Layout.Maps.IDS: return false
+	var path := "res://scenes/dm/"+map_id
+	if scene_file_path!=path+".tscn" and scene_file_path!=path+".scn": return false
+	var host := get_parent()
+	if not host is SubViewport: return false
+	var code: Script = host.get_script()
+	return code!=null and code.resource_path in ["res://scripts/dm_view/stage.gd","res://scripts/dm_view/stage.gdc"]
+
 func _keep_briefly() -> void:
 	_ticket += 1
-	var expiry := get_tree().create_timer(RETAIN_SECONDS,true,false,true)
-	expiry.timeout.connect(_forget.bind(_ticket),CONNECT_ONE_SHOT)
+	# These are the same static mesh resources already used by the live
+	# viewport. Start its return window at teardown, not 45s into a match.
+	# Menu photographs and non-stock scenes keep their short entry timer.
+	var scene := get_tree().current_scene
+	if _live_stage() and is_instance_valid(scene) and not scene.is_queued_for_deletion() and scene.is_ancestor_of(self):
+		var scope := scene.get_instance_id()
+		if _lease_scene!=scope:
+			_lease_scene = scope
+			scene.tree_exiting.connect(_end_scene.bind(scope),CONNECT_ONE_SHOT)
+		_lease_ticket = _ticket
+		tree_exiting.connect(_expire_later.bind(_ticket),CONNECT_ONE_SHOT)
+	else:
+		_expire_later(_ticket)
+
+static func _end_scene(scope: int) -> void:
+	if _lease_scene!=scope: return
+	_lease_scene = 0
+	_forget(_lease_ticket)
+
+func _expire_later(ticket: int) -> void:
+	if ticket!=_ticket or not _scenery: return
+	var tree := get_tree()
+	if tree==null:
+		_forget(ticket)
+		return
+	if ticket==_lease_ticket:
+		var scene := tree.current_scene
+		if not is_instance_valid(scene) or scene.is_queued_for_deletion() or scene.get_instance_id()!=_lease_scene:
+			_forget(ticket)
+			return
+	# Rapid revisits rearm one weakly referenced timer, never a queue of
+	# pending callbacks. A new stage advances _ticket before this can fire.
+	var expiry: SceneTreeTimer = _expiry_ref.get_ref() if _expiry_ref else null
+	_expiry_ticket = ticket
+	if expiry and _expiry_tree==tree.get_instance_id() and expiry.time_left>0.0:
+		expiry.time_left = RETAIN_SECONDS
+		return
+	expiry = tree.create_timer(RETAIN_SECONDS,true,false,true)
+	_expiry_ref = weakref(expiry)
+	_expiry_tree = tree.get_instance_id()
+	expiry.timeout.connect(_expire.bind(expiry.get_instance_id()),CONNECT_ONE_SHOT)
+
+static func _expire(identity: int) -> void:
+	var expiry: SceneTreeTimer = _expiry_ref.get_ref() if _expiry_ref else null
+	if not expiry or expiry.get_instance_id()!=identity: return
+	_expiry_ref = null
+	_forget(_expiry_ticket)
 
 static func _forget(ticket: int) -> void:
 	if ticket != _ticket: return

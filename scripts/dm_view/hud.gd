@@ -764,6 +764,9 @@ func clear_misses() -> void:
 func sample_misses(dt: float,animate: bool) -> void:
 	var display := Vector2(size.x,size.y-TOP-FOOT)
 	_miss.step(stage,flow,dt,display,animate and not paused and speed<=4.0 and lag_seconds==0)
+	# The deferred draw uses streaks only. End this frame's borrow even
+	# when the effect declined a paused, occluded or skipped sample.
+	if is_instance_valid(stage) and stage.crowd: stage.crowd.visible_preparations.clear()
 
 func _draw_misses() -> void:
 	var lens := stage.camera

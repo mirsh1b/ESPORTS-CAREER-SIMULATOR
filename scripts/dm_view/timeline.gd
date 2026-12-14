@@ -50,6 +50,9 @@ var _beat: Beat
 var _audio_ticks := PackedInt32Array()
 var _first_sample := true
 var _travel: Travel
+# Per-slice metadata used only by the synchronous presentation pass.
+# Neither the confirmed feed nor callers of preparing() borrow these rows.
+var _frame_pairs := {}
 var _queue := []
 var _overshoot := 0.0
 var _defer_tail := false
@@ -64,6 +67,7 @@ func open(roster: Array, current: Dictionary, sight: Dictionary={}) -> void:
 	left.clear()
 
 func _adopt_view(current: Dictionary, sight: Dictionary) -> void:
+	_frame_pairs.clear()
 	pose = current
 	attention = sight
 	responding.clear()
@@ -102,6 +106,7 @@ func _rank() -> void:
 		return a < b)
 
 func _begin(s: Ledger.Receipt) -> void:
+	_frame_pairs.clear()
 	# sequence is the LAST server tick, even on a shortened receipt.
 	_slice_start = s.path.sequence - (s.path.frames.size()-1)
 	_roster(s.roster)
@@ -195,7 +200,14 @@ func _event(s: Ledger.Receipt, i: int) -> Dictionary:
 # gesture must fit after the actual sight/hearing cue and inside this slice.
 func preparing() -> Array:
 	var result := []
-	if _cursor>=_slices.size() or phase>=1: return result
+	_fill_preparations(result,false)
+	return result
+
+# Internal only. Borrowed rows are consumed by Space.present and MissAccent
+# before the next presentation; refresh the complete dynamic part each call.
+func _fill_preparations(result: Array,borrow: bool) -> void:
+	result.clear()
+	if _cursor>=_slices.size() or phase>=1: return
 	var s: Ledger.Receipt = _slices[_cursor]
 	var offset := phase*_ticks-_completed
 	for i in range(_event_index,s.codes.size()):
@@ -203,7 +215,12 @@ func preparing() -> Array:
 		var until := (mark.reveal-offset)/Trail.HZ
 		if until>0.817: break
 		if not mark.cut and until>0 and offset>=mark.first:
-			var event := _event(s,i)
+			var event: Dictionary
+			if borrow and _frame_pairs.has(i):
+				event = _frame_pairs[i]
+			else:
+				event = _event(s,i)
+				if borrow: _frame_pairs[i] = event
 			var span := maxf(0.001,mark.reveal-mark.first)
 			event.until = until
 			event.window = span/Trail.HZ
@@ -211,7 +228,6 @@ func preparing() -> Array:
 			event.life_a = mark.life_a
 			event.life_b = mark.life_b
 			result.append(event)
-	return result
 
 # Only verified, revealed results count. The window is between consecutive
 # wins, measured from server contacts, never animation time or the audio streak.
@@ -292,7 +308,9 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 	var before: Trail.Frame = frames[tick]
 	var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
 	var offset := position-tick
+	var between := offset>0.00002 and offset<0.99998 and tick+1<frames.size()
 	for i in s.roster.size():
+		var id: String = s.roster[i].id
 		var mark := _beat.roles[i]
 		var a := before.pose[i]
 		var b := after.pose[i]
@@ -306,14 +324,13 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 			# Keep integral samples (including the reveal epsilon) exact.
 			# Preserve the original precision on the camera anchor and
 			# everyone with an event in this receipt, including the approach.
-			if not mark and s.roster[i].id!="you" and offset>0.00002 and offset<0.99998 and tick+1<frames.size():
+			if not mark and id!="you" and between:
 				if not _travel: _travel = Travel.new(s,_beat)
 				var shift := _travel.correction(i,tick,offset)
 				slide += shift.x
 				pivot += shift.y
 			point = a.lerp(b,slide)
 			point.y = lerp_angle(a.y,b.y,pivot)
-		var id: String = s.roster[i].id
 		var seen := before.attention[i]
 		if mark and position>=mark.tick:
 			if position<mark.reveal: flags &= ~Trail.DOWN
@@ -387,6 +404,7 @@ func _advance(step: float, animate: bool) -> Array:
 		_played = reached
 		while _event_index<s.codes.size() and _beat.marks[_event_index].reveal<=reached:
 			candidates.append(_apply(s,_event_index))
+			_frame_pairs.erase(_event_index)
 			_event_index += 1
 		# A complete non-animated fold adopts the authoritative tail below.
 		# Do not calculate poses or sight that no presentation can consume.
@@ -414,10 +432,12 @@ func _advance(step: float, animate: bool) -> Array:
 		else:
 			_settle_tail()
 		_slices.clear()
+		_frame_pairs.clear()
 		_beat = null
 		_travel = null
 	elif not candidates.is_empty():
 		_rank()
+	if candidates.is_empty(): return candidates
 	var shown := []
 	for event in candidates:
 		if animate and last_contact.get(event.a,-1)==event.id and last_contact.get(event.b,-1)==event.id:

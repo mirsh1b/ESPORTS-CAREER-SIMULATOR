@@ -7,6 +7,8 @@ extends RefCounted
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const MAX_CONTACTS := 4096
 const MAX_SLICES := 8
+const EMPTY_FIELDS := {}
+const SCORE_FIELDS := ["k","d","hs"]
 static var _receiver: WeakRef
 var _session: Dictionary
 var _pending: Array = []
@@ -66,9 +68,9 @@ static func snapshot(rows: Array) -> Array:
 # calls: turning off the viewport cannot mutate development or combat.
 static func gestures(receipt: Receipt, profiles: Dictionary) -> void:
 	for row in receipt.roster:
-		var profile: Dictionary = profiles.get(row.id,{})
-		var data: Dictionary = profile.get("development",{})
-		var attrs: Dictionary = data.get("attributes",{})
+		var profile: Dictionary = profiles.get(row.id,EMPTY_FIELDS)
+		var data: Dictionary = profile.get("development",EMPTY_FIELDS)
+		var attrs: Dictionary = data.get("attributes",EMPTY_FIELDS)
 		if attrs.is_empty(): continue
 		row["expression"] = Vector4(_pose_skill(attrs.get("aim")),_pose_skill(attrs.get("reaction")),
 			_pose_skill(attrs.get("crosshair")),_pose_skill(attrs.get("spray")))
@@ -153,7 +155,7 @@ static func _matches(receipt: Receipt, rows: Array, active: Dictionary) -> bool:
 		if who != before.id or ids.has(who) or int(after.get("joined_at",-1))!=before.joined: return false
 		ids[who] = true
 		for j in range(3):
-			var key: String = ["k","d","hs"][j]
+			var key: String = SCORE_FIELDS[j]
 			if int(before[key]) + int(change[i][j]) != int(after[key]): return false
 			if who == "you" and int(active.get(key,-1)) != int(after[key]): return false
 	return ids.has("you")

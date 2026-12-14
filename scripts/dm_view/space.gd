@@ -25,6 +25,8 @@ static var _stock_ticket := 0
 var players := {}
 # Presentation only: a row is added after its actual visible ready pose.
 var visible_preparations := {}
+var _frame_rows: Array = []
+const NO_ACTIONS := {}
 # One ordered view per roster revision, shared by presentation and both HUD passes.
 var render_order: Array = []
 var _gazes := {}
@@ -187,8 +189,11 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		sounds.step(plan.surface(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
 	for person: Runner in peers:
 		_observe_sighting(person,flow,dt)
-	var replies := {}
-	for pair in flow.preparing():
+	flow._fill_preparations(_frame_rows,true)
+	# No writes are possible for an empty source. Avoid constructing two
+	# scratch dictionaries on an uneventful frame.
+	var replies: Dictionary = NO_ACTIONS if _frame_rows.is_empty() else {}
+	for pair in _frame_rows:
 		var a: Runner = players.get(pair.a)
 		var b: Runner = players.get(pair.b)
 		if not a or not b or not a.visible or not b.visible or a.falling or b.falling or _down(flow,a) or _down(flow,b): continue
@@ -200,7 +205,8 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		a.guiding = bool(pair.response)
 		if _ready_pose(a,b,pair,dt) and pair.response: replies[a.uid] = pair
 		if flow.attention.get(b.uid,"")==a.uid: _ready_pose(b,a,pair,dt)
-	var posed := {}
+	_frame_rows.clear()
+	var posed: Dictionary = NO_ACTIONS if contacts.is_empty() else {}
 	for pair in contacts:
 		var a: Runner = players.get(pair.a)
 		var b: Runner = players.get(pair.b)
@@ -354,6 +360,7 @@ func _down(flow: Flow, person: Runner) -> bool:
 	return (int(flow.pose[person.uid].w)&Trail.DOWN)!=0
 
 func reset() -> void:
+	_frame_rows.clear()
 	visible_preparations.clear()
 	_rev = -1
 	for person: Runner in players.values():

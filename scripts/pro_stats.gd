@@ -1,4 +1,5 @@
 extends RefCounted
+const ClubMaps = preload("res://scripts/pro_club_maps.gd")
 const IdentityEvidence = preload("res://scripts/identity_pro_evidence.gd")
 const Dossier = preload("res://scripts/identity_pro_dossier.gd")
 
@@ -113,6 +114,7 @@ static func record(c: Dictionary,result: Dictionary,day: int,tag_a: String,tag_b
 	s["maps"].append(map_record)
 	if s["maps"].size() > MAX_MAPS:
 		var excess: int = s["maps"].size()-MAX_MAPS
+		ClubMaps.before_drop(s,excess,maxi(day,int(c.get("day",day))))
 		s["maps"] = s["maps"].slice(excess)
 		s["discarded"] = int(s["discarded"])+excess
 	return true

@@ -610,7 +610,8 @@ static func _profile_nav(ui,body: VBoxContainer,opts: Dictionary,links: Array) -
 static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,tag: String,maps: Array) -> void:
 	var report:=ClubReport.build(maps,Stats.roster(ui.career),tag)
 	var count:=int(report.maps)
-	var recent:=ProfileSheet.club_form(maps,tag)
+	var reserve:=Stats.ClubMaps.reserve(HLTVDirectory.archive_cache(ui),int(ui.career.get("day",1)))
+	var recent:=ProfileSheet.club_form(maps+reserve,tag,Stats.ClubMaps.LIMIT)
 	var numbers:=[
 		["Карты",str(count),WHITE],
 		["Победы","%.1f%%"%(100.0*float(report.wins)/count) if count else "—",GREEN],
@@ -625,12 +626,12 @@ static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,tag: String,m
 	link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	link.add_theme_color_override("font_color",WHITE)
-	ProfileSheet.text(identity,"Карты в архиве     /     "+ProfileSheet.tier_caption(report.tiers),17,Color("#c1d5e9"))
+	ProfileSheet.text(identity,"Общий архив     /     "+ProfileSheet.tier_caption(report.tiers),17,Color("#c1d5e9"))
 	var sides:=Portal.split(body,Workspace.workspace_size(ui).x>=1740,1.39)
 	var player:=func(id: String,nickname: String): _player(ui,body,opts,id,nickname)
 	var open:=func(serial: int): _match(ui,body,opts,serial)
 	ProfileSheet.roster(ui,sides[0],tag,report.roster,player)
-	ProfileSheet.recent(sides[1],recent,open)
+	ProfileSheet.club_recent(sides[1],recent,open,tag,opts)
 
 static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) -> void:
 	var key:=str(opts.group_key)
@@ -938,7 +939,9 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 
 static func _match_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	_back_button(ui,body,opts)
-	for m in maps:
+	# The report, not any global aggregate, can also read a club-only map.
+	var reserve:=Stats.ClubMaps.reserve(HLTVDirectory.archive_cache(ui),int(ui.career.get("day",1)))
+	for m in maps+reserve:
 		if int(m["id"]) != int(opts["match"]):
 			continue
 		var box := panel(ui,body)

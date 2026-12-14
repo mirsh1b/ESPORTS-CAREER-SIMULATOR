@@ -148,11 +148,18 @@ static func _form_result(m: Dictionary,own_a: bool) -> Dictionary:
 		"score_for":int(m.score_a if own_a else m.score_b),"score_against":int(m.score_b if own_a else m.score_a),
 		"won":own_a==(int(m.score_a)>int(m.score_b)),"team":m.a if own_a else m.b}
 
-static func club_form(maps: Array,tag: String) -> Array:
+static func club_form(maps: Array,tag: String,limit: int=5) -> Array:
 	var result:=[]
-	var ordered:=maps.duplicate()
+	var ordered:=[]
+	for m in maps:
+		if m.a==tag or m.b==tag: ordered.append(m)
 	ordered.sort_custom(MapMeta.latest_first)
-	for m in ordered.slice(0,5): result.append(_form_result(m,m.a==tag))
+	var seen:={}
+	for m in ordered:
+		if result.size()>=limit: break
+		if seen.has(int(m.id)): continue
+		seen[int(m.id)]=true
+		result.append(_form_result(m,m.a==tag))
 	return result
 
 static func player_form(played: Array) -> Array:
@@ -203,9 +210,50 @@ static func _tip(m: Dictionary) -> String:
 static func recent(parent: Control,maps: Array,open: Callable,empty_text:String="Нет официальных карт в архиве.") -> void:
 	var box:=card(parent)
 	box.name="HLTVProfileRecent"
+	_recent_rows(box,maps,open,empty_text)
+
+const CLUB_PAGE:=10
+
+static func club_recent(parent: Control,maps: Array,open: Callable,tag: String,opts: Dictionary) -> void:
+	var box:=card(parent)
+	box.name="HLTVProfileRecent"
+	var page:=int(opts.get("recent_page",-1)) if opts.get("recent_club","")==tag else -1
+	_club_page(box,maps,open,tag,opts,page)
+
+static func _club_page(box: VBoxContainer,maps: Array,open: Callable,tag: String,opts: Dictionary,page: int) -> void:
+	for child in box.get_children():
+		box.remove_child(child)
+		child.queue_free()
+	var last:=maxi(0,ceili(float(maps.size())/CLUB_PAGE)-1)
+	page=-1 if maps.is_empty() else clampi(page,-1,last)
+	# Keep the selected page on the existing back stack when opening a report.
+	opts.recent_club=tag
+	opts.recent_page=page
+	if page<0:
+		_recent_rows(box,maps.slice(0,5),open,"Нет официальных карт в архиве.")
+		if not maps.is_empty():
+			var expand:=button(box,"Открыть последние 50 карт",_club_page.bind(box,maps,open,tag,opts,0),
+				"Показать до 50 официальных карт клуба. Сохранено: %d"%maps.size())
+			expand.name="HLTVOpenClubMaps"
+			expand.add_theme_color_override("font_color",K.SKY)
+			expand.size_flags_horizontal=FILL
+		return
+	var start:=page*CLUB_PAGE
+	var end:=mini(start+CLUB_PAGE,maps.size())
+	title(box,"Карты клуба","calendar","Официальные   /   Сначала новые")
+	var nav:=row(box,8)
+	button(nav,"‹   Свернуть",_club_page.bind(box,maps,open,tag,opts,-1))
+	text(nav,"%d–%d из %d"%[start+1,end,maps.size()],17,K.INK,true,-1,K.MID)
+	var prev:=button(nav,"‹",_club_page.bind(box,maps,open,tag,opts,page-1),"Предыдущие карты",22)
+	var next:=button(nav,"›",_club_page.bind(box,maps,open,tag,opts,page+1),"Следующие карты",22)
+	prev.disabled=page==0
+	next.disabled=page==last
+	_recent_rows(box,maps.slice(start,end),open,"",true)
+
+static func _recent_rows(box: VBoxContainer,maps: Array,open: Callable,empty_text: String,expanded: bool=false) -> void:
 	var wins:=0
 	for m in maps: wins+=int(m.won)
-	title(box,"Последние карты","calendar","Победы: %d   /   Поражения: %d"%[wins,maps.size()-wins] if not maps.is_empty() else "")
+	if not expanded: title(box,"Последние карты","calendar","Победы: %d   /   Поражения: %d"%[wins,maps.size()-wins] if not maps.is_empty() else "")
 	if maps.is_empty():
 		rule(box)
 		text(box,empty_text,18,K.MUTED)
@@ -218,7 +266,7 @@ static func recent(parent: Control,maps: Array,open: Callable,empty_text:String=
 		seg.add_theme_color_override("font_color",tint)
 		seg.custom_minimum_size.y=28
 		seg.size_flags_horizontal=FILL
-	for m in maps.slice(0,5):
+	for m in maps.slice(0,CLUB_PAGE if expanded else 5):
 		rule(box)
 		var link:=button(box,"",open.bind(int(m.id)),_tip(m))
 		link.name="HLTVRecentResult_"+str(m.id)

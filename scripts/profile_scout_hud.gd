@@ -4,6 +4,7 @@ const Finish=preload("res://scripts/faceit_profile_finish.gd")
 const Attributes=preload("res://scripts/player_attributes.gd")
 const Rules=preload("res://scripts/faceit_rules.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
+const EloTrail=preload("res://scripts/profile_skill_elo.gd")
 const HISTORY_INK=Color("#ff8b45")
 static var _slider_icons: Dictionary={}
 
@@ -123,7 +124,8 @@ static func _history_style(fill: Color) -> StyleBoxFlat:
 	skin.content_margin_bottom=3
 	return skin
 
-static func _history_control(ui,parent: Control,first: int,today: int) -> Dictionary:
+static func _history_control(ui,parent: Control,first: int,today: int,points: Dictionary,only_elo: bool=false) -> Dictionary:
+	var ru: bool=ui.ui_language=="ru"
 	var panel:=HUD.panel(ui,parent,"",Color("#624332"))
 	panel.name="ScoutHistoryPanel"
 	HUD.shell(ui,panel,Color("#624332"),Color("#211e1c"),12)
@@ -131,12 +133,16 @@ static func _history_control(ui,parent: Control,first: int,today: int) -> Dictio
 	heading.add_theme_constant_override("h_separation",10)
 	heading.add_theme_constant_override("v_separation",5)
 	panel.add_child(heading)
-	var title:=HUD.label(ui,heading,"ИСТОРИЯ НАВЫКОВ  /  АРХИВ",13,HISTORY_INK,true)
+	var caption:="ИСТОРИЯ НАВЫКОВ  /  АРХИВ" if ru else "SKILL HISTORY  /  ARCHIVE"
+	if only_elo: caption="ИСТОРИЯ FACEIT ELO" if ru else "FACEIT ELO HISTORY"
+	var title:=HUD.label(ui,heading,caption,13,HISTORY_INK,true)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var date:=HUD.label(ui,heading,"",20,HUD.WHITE,true)
 	date.name="ScoutHistoryDate"
 	var age:=HUD.label(ui,heading,"",13,HISTORY_INK,true)
 	age.name="ScoutHistoryAge"
+	var trail:=EloTrail.new()
+	trail.mount(ui,panel,first,today,points)
 	var slider:=HSlider.new()
 	slider.name="ScoutHistorySlider"
 	slider.min_value=first
@@ -158,25 +164,44 @@ static func _history_control(ui,parent: Control,first: int,today: int) -> Dictio
 	foot.add_theme_constant_override("h_separation",7)
 	foot.add_theme_constant_override("v_separation",5)
 	panel.add_child(foot)
-	var earliest:=HUD.label(ui,foot,"С %s  ·  %d дн. архива"%[Calendar.date_text(first),today-first] if first<today else "Архив пока не накоплен",12,HUD.MUTED,true)
+	var span:=("С %s  ·  %d дн. архива" if ru else "Since %s  ·  %d days")%[Calendar.date_text(first),today-first]
+	var earliest:=HUD.label(ui,foot,span if first<today else ("Архив пока не накоплен" if ru else "No history yet"),12,HUD.MUTED,true)
 	earliest.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for offset in [30,7,0]:
-		var button: Button=ui._button("СЕГОДНЯ" if offset==0 else "−%d ДН."%offset,func(): slider.value=today-offset,offset==0)
+		var shortcut:=("СЕГОДНЯ" if ru else "TODAY") if offset==0 else ("−%d ДН." if ru else "−%d DAYS")%offset
+		var button: Button=ui._button(shortcut,func(): slider.value=today-offset,offset==0)
 		button.custom_minimum_size=Vector2(86,30)
 		button.disabled=today-offset<first or first==today
-		button.tooltip_text="Показать текущие значения" if offset==0 else "Перейти на %d игровых дней назад"%offset
+		button.tooltip_text=("Показать текущие значения" if ru else "Show current values") if offset==0 else ("Перейти на %d игровых дней назад" if ru else "Go back %d game days")%offset
 		foot.add_child(button)
 	var status:=HUD.label(ui,panel,"",12,HUD.MUTED)
 	status.name="ScoutHistoryStatus"
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	return {"slider":slider,"date":date,"age":age,"status":status}
+	return {"slider":slider,"date":date,"age":age,"status":status,"elo":trail,"ru":ru}
+
+static func _select_day(controls: Dictionary,day: int,today: int) -> void:
+	var ru: bool=controls["ru"]
+	controls["date"].text=Calendar.date_text(day)
+	controls["age"].text=("СЕГОДНЯ" if ru else "TODAY") if day==today else ("%d ДН. НАЗАД" if ru else "%d DAYS AGO")%(today-day)
+	controls["elo"].select_day(day)
+
+# The active player has Training, not a scout tab. Do not invent a timeline
+# or displace training controls when no historical rating has been retained.
+static func own_elo_history(ui,parent: Control,profile: Dictionary,verification: Dictionary) -> void:
+	if profile.get("id")!="you": return
+	var today:=maxi(1,int(ui.career.get("day",1)))
+	var points:=EloTrail.observations(ui.career,profile,verification,true,1,today)
+	if points.size()<2 or not points.has(today): return
+	var first:=int(points.keys().min())
+	var controls:=_history_control(ui,parent,first,today,points,true)
+	controls["status"].text="Только записи активного аккаунта. Пробелы означают, что за эти дни нет данных." if controls["ru"] else "Active account only. Gaps indicate missing records."
+	var slider: HSlider=controls["slider"]
+	slider.value_changed.connect(func(value: float): _select_day(controls,roundi(value),today))
+	_select_day(controls,today,today)
 
 static func _apply_history_view(day: int,today: int,first: int,development: Dictionary,count: float,controls: Dictionary,radar: Radar,numbers: Array,bars: Array,coverage: Label) -> void:
-	var date: Label=controls["date"]
-	var age: Label=controls["age"]
 	var status: Label=controls["status"]
-	date.text=Calendar.date_text(day)
-	age.text="СЕГОДНЯ" if day==today else "%d ДН. НАЗАД"%(today-day)
+	_select_day(controls,day,today)
 	var snapshot:=development if day==today else Attributes.history_at(development,day)
 	var rows:=evidence(snapshot,count)
 	var known:=0
@@ -200,7 +225,7 @@ static func _apply_history_view(day: int,today: int,first: int,development: Dict
 		radar.queue_redraw()
 	coverage.text="Оценено %d из %d навыков"%[known,rows.size()]
 	if day!=today and snapshot.is_empty():
-		status.text="На эту дату нет точного среза. Выбери другой день."
+		status.text="На эту дату нет точного среза навыков. Выбери другой день."
 		status.add_theme_color_override("font_color",HISTORY_INK)
 	elif day!=today:
 		status.text="Архивная оценка с учётом текущей изученности игрока. Счётчики матчей выше относятся к сегодняшнему дню."
@@ -212,7 +237,7 @@ static func _apply_history_view(day: int,today: int,first: int,development: Dict
 		status.text="Передвинь ползунок, чтобы посмотреть сохранённые характеристики за конкретный игровой день."
 		status.add_theme_color_override("font_color",HUD.MUTED)
 
-static func build(ui,parent: Control,development: Dictionary,id: String,first_allowed_day: int=1) -> void:
+static func build(ui,parent: Control,development: Dictionary,id: String,first_allowed_day: int=1,profile: Dictionary={},verification: Dictionary={},person_visible: bool=false) -> void:
 	var social:=Rules.social(ui.career)
 	var together:=int(social.get("shared_matches",{}).get(id,{}).get("played",0))
 	var against:=int(social.get("rivals",{}).get(id,{}).get("played",0))
@@ -247,7 +272,8 @@ static func build(ui,parent: Control,development: Dictionary,id: String,first_al
 	# Existing scouting disclosure rules still apply; history is retrospective,
 	# not an unrestricted view into a character's hidden underlying skills.
 	var first:=_earliest_day(development,today,maxi(1,first_allowed_day)) if count>=1.0 else today
-	var history_controls:=_history_control(ui,parent,first,today)
+	var points:=EloTrail.observations(ui.career,profile,verification,person_visible,first,today) if profile.get("id")==id else {}
+	var history_controls:=_history_control(ui,parent,first,today,points)
 	var numbers: Array=[]
 	var bars: Array=[]
 	var names: Array=["Стрельба","Реакция","Контроль спрея","Передвижение","Прицеливание","Понимание игры","Позиционирование","Гранаты","Коммуникация","Клатчи"] if ru else ["Aim","Reaction","Spray","Movement","Crosshair","Game sense","Positioning","Utility","Communication","Clutch"]

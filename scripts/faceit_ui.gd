@@ -2543,7 +2543,7 @@ static func profile(ui) -> void:
 			relations.name="ProfileRelationships"
 		if not ui.faceit_workspace: ProfileLayout.style_subtabs(views[0].get_parent() as TabContainer)
 		if ui.faceit_workspace: ProfileHUD.tabs(ui,views[0].get_parent() as TabContainer)
-		if scout_index>=0: _scouted_attributes(ui,views[scout_index],p,development,id)
+		if scout_index>=0: _scouted_attributes(ui,views[scout_index],p,development,id,verification,person_visible)
 		overview=views[0]
 		about=views[1]
 		about.name="ProfileAboutList"
@@ -2725,6 +2725,7 @@ static func profile(ui) -> void:
 			if training_index>=0:
 				role_card(ui,training,p,true,true)
 				condition_card(ui,training,p,true)
+				ScoutHUD.own_elo_history(ui,training,p,verification)
 		"CAREER":
 			if not compact_history: ProfileLayout.career(ui,right,p)
 			if not bool(p.get("is_alias",false)):
@@ -2771,10 +2772,10 @@ static func profile(ui) -> void:
 				condition_card(ui,training,p,true)
 
 
-static func _scouted_attributes(ui,parent: Control,p: Dictionary,development: Dictionary,id: String) -> void:
+static func _scouted_attributes(ui,parent: Control,p: Dictionary,development: Dictionary,id: String,verification: Dictionary={},person_visible: bool=false) -> void:
 	# Never expose a prior identity through an alternate account before its creation.
 	var first_day:=maxi(1,int(p.get("account_created",1))) if bool(p.get("is_alias",false)) else 1
-	ScoutHUD.build(ui,parent,development,id,first_day)
+	ScoutHUD.build(ui,parent,development,id,first_day,p,verification,person_visible)
 
 # The unified FACEIT profile reuses all existing social actions and permissions.
 static func _faceit_relationships(ui,parent: Control,p: Dictionary,id: String,row_context: Dictionary) -> void:

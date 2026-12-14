@@ -545,11 +545,13 @@ static func peak_capacity(data: Dictionary) -> float:
 
 # Lazy migration keeps old save files, old tests and standalone lineups compatible.
 static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true) -> Dictionary:
-	var existing: Dictionary = profile.get("development", {}) if profile.get("development", {}) is Dictionary else {}
+	var raw: Variant=profile.get("development")
+	var existing: Dictionary=raw if raw is Dictionary else {}
 	if not existing.is_empty():
 		var base := clampf(float(profile.get("skill",34.0)),0.0,100.0)
 		for group in ["attributes","maps"]:
-			var values: Dictionary = existing.get(group,{}) if existing.get(group,{}) is Dictionary else {}
+			var raw_values: Variant=existing.get(group)
+			var values: Dictionary=raw_values if raw_values is Dictionary else {}
 			var keys: Array = MECHANICS+MENTAL if group=="attributes" else MAPS
 			for key in keys:
 				if not _finite_number(values.get(key)):
@@ -963,7 +965,12 @@ static func _age_schema(data: Dictionary, profile: Dictionary, identity: String)
 	var day := maxi(1, int(profile.get("day", 1)))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = (id + "/birthday").hash()
-	var preserved := data.duplicate(true)
+	# Migration only restores these five numeric fields. Do not copy the
+	# full development diary, per-map history or practice ledger.
+	var preserved := {}
+	for key in ["birth_day", "peak_age", "peak_ovr", "peak_reached_age", "start_ceiling"]:
+		var value: Variant=data.get(key)
+		if _finite_number(value): preserved[key]=value
 	var birth_day := 1 - roundi(START_AGE * YEAR_DAYS)
 	if player:
 		birth_day = 1 + roundi(float(Time.get_unix_time_from_datetime_dict({"year": 2010, "month": 12, "day": 1, "hour": 0, "minute": 0, "second": 0}) - EPOCH) / 86400.0)
@@ -989,9 +996,7 @@ static func _age_schema(data: Dictionary, profile: Dictionary, identity: String)
 		initial = maxf(initial, float(data["attributes"][key]) + 2.0)
 	data["start_ceiling"] = minf(98.4, initial)
 	# The talent model owns potential. Age initialization must not overwrite it.
-	for key in ["birth_day", "peak_age", "peak_ovr", "peak_reached_age", "start_ceiling"]:
-		if _finite_number(preserved.get(key)):
-			data[key] = preserved[key]
+	for key in preserved: data[key]=preserved[key]
 	_refresh_age(data, day, false, true)
 
 # Correct existing age data without retroactive decay, rating or skill changes.
@@ -1081,8 +1086,9 @@ static func training_pace(data: Dictionary) -> float:
 	return float(data["training_units"]) / float(days)
 
 static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
-	var attributes: Dictionary = data.get("attributes",{}) if data.get("attributes",{}) is Dictionary else {}
-	var maps: Dictionary = data.get("maps",{}) if data.get("maps",{}) is Dictionary else {}
+	var attributes: Variant=data.get("attributes")
+	var maps: Variant=data.get("maps")
+	if not attributes is Dictionary or not maps is Dictionary: return {}
 	var attribute_values: Dictionary = {}
 	var map_values: Dictionary = {}
 	var keys: Array = MECHANICS+MENTAL
@@ -1192,7 +1198,7 @@ static func _normalize_history(data: Dictionary) -> Array:
 # History is complete for newly recorded days; no arbitrary age limit is applied.
 static func record_history(profile: Dictionary, day: int = -1) -> void:
 	# Every persistent profile receives its own development timeline, including NPCs.
-	var value: Variant = profile.get("development",{})
+	var value: Variant = profile.get("development")
 	if not value is Dictionary or value.is_empty():
 		return
 	var data: Dictionary = value

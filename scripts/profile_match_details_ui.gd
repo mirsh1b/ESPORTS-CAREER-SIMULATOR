@@ -305,18 +305,27 @@ static func _elo_cell(ui,window: Node,grid: GridContainer,p: Dictionary,fill: Co
 	cell.tooltip_text+="\n"+"Открыть профиль"
 	_pass(row)
 
-static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: String,rounds: int,caption: String,score: int,tint: Color,mvp: String="",other: int=-1,party_info: Dictionary={}) -> void:
+static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: String,rounds: int,caption: String,score: int,tint: Color,mvp: String="",other: int=-1,party_info: Dictionary={},archive_skin: bool=false) -> void:
 	var team := board.filter(func(p): return int(p.get("team",-1))==side)
 	var team_ink:=ResultBadge.tint(ResultBadge.outcome(score,other)) if other>=0 else tint
-	var box := _panel(parent,Color("#101c2c"),team_ink.darkened(0.60))
-	box.add_theme_constant_override("separation",4)
+	var box := _panel(parent,Color("#14191f") if archive_skin else Color("#101c2c"),team_ink.darkened(0.60))
+	box.add_theme_constant_override("separation",8 if archive_skin else 4)
 	var skin: StyleBoxFlat=box.get_parent().get_theme_stylebox("panel").duplicate()
 	skin.border_width_left=3
 	skin.content_margin_top=5
 	skin.content_margin_bottom=5
 	skin.border_color=team_ink.darkened(0.35)
+	if archive_skin:
+		skin.set_corner_radius_all(10)
+		skin.set_border_width_all(1)
+		skin.border_width_left=3
+		skin.content_margin_left=12
+		skin.content_margin_right=12
+		skin.content_margin_top=8
+		skin.content_margin_bottom=8
 	box.get_parent().add_theme_stylebox_override("panel",skin)
 	var head := HBoxContainer.new()
+	if archive_skin: head.add_theme_constant_override("separation",10)
 	box.add_child(head)
 	var title := _hero_label(ui,head,caption,18,team_ink)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -330,7 +339,9 @@ static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: St
 	var viewport: Vector2=ui.get_viewport_rect().size
 	var compact:=viewport.x<1100.0
 	grid.set_meta("column_widths",[98,158,84,184,34,34,34,52,48,57] if compact else [106,218,100,212,44,44,44,66,60,74])
-	grid.set_meta("row_height",clampf(floorf((minf(1000.0,viewport.y-54.0)-270.0)/10.0),28.0,64.0))
+	var row_height := clampf(floorf((minf(1000.0,viewport.y-54.0)-270.0)/10.0),28.0,64.0)
+	grid.set_meta("row_height",clampf(roundf(viewport.y*0.042),32.0,40.0) if archive_skin else row_height)
+	grid.set_meta("archive_skin",archive_skin)
 	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	box.add_child(grid)
 	var note := MatchParties.team_note(board,side,party_info,ui.ui_language=="ru")
@@ -341,6 +352,7 @@ static func _table(ui,window: Node,parent: Control,board: Array,side: int,id: St
 static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: String,rounds: int,state: Dictionary,mvp: String,party_info: Dictionary={}) -> void:
 	if not is_instance_valid(grid) or not is_instance_valid(window): return
 	Analysis.clear(grid)
+	var archive_skin := bool(grid.get_meta("archive_skin",false))
 	var headings := ["LVL / ELO","Игрок","Роль","ELO ДО → ПОСЛЕ","K","D","A","ADR","HS%","Rating"]
 	var keys := ["elo","name","role","delta","kills","deaths","assists","adr","hs","rating"]
 	for i in range(headings.size()):
@@ -353,7 +365,9 @@ static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: Stri
 		button.clip_text=true
 		button.add_theme_font_size_override("font_size",12)
 		button.add_theme_color_override("font_color",ORANGE if state["key"]==key else MUTED)
-		var head_skin := UI.surface(Color("#38281f") if state["key"]==key else Color("#1b2c3e"),ORANGE if state["key"]==key else Color("#3b5269"),4)
+		var header_fill := Color("#1c242c") if archive_skin else Color("#1b2c3e")
+		var header_stroke := Color("#2a333d") if archive_skin else Color("#3b5269")
+		var head_skin := UI.surface(Color("#38281f") if state["key"]==key else header_fill,ORANGE if state["key"]==key else header_stroke,4)
 		head_skin.border_width_bottom=2
 		button.add_theme_stylebox_override("normal",head_skin)
 		button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
@@ -371,6 +385,8 @@ static func _fill_table(ui,window: Node,grid: GridContainer,team: Array,id: Stri
 		var ink := ORANGE if selected else WHITE
 		var award := MVPBadge.kind(str(p["id"]),mvp if rounds>0 else "",team_best)
 		var fill := Color("#3d271b") if selected else Color("#152438") if i%2==0 else Color("#101c2c")
+		if archive_skin:
+			fill=Color("#39291e") if selected else Color("#1b222a") if i%2==0 else Color("#171d24")
 		if not selected and not award.is_empty():
 			fill=fill.lerp(Color("#554020") if award=="MVP" else Color("#263b4e"),0.40)
 		_elo_cell(ui,window,grid,p,fill,ink)
@@ -710,6 +726,54 @@ static func open(ui,profile: Dictionary,entry: Dictionary,frozen: Dictionary={})
 	reveal.tween_property(background,"modulate:a",1.0,0.19).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 # Read-only archived match page: never touches the player's live room or result.
+static func _archive_tab_skin(button: Button,selected: bool) -> void:
+	var fill := Color("#37271d") if selected else Color("#1a2129")
+	var stroke := ORANGE if selected else Color("#303943")
+	var skin := UI.surface(fill,stroke,7)
+	skin.border_width_bottom=2 if selected else 1
+	button.add_theme_stylebox_override("normal",skin)
+	button.add_theme_stylebox_override("hover",UI.surface(fill.lightened(0.09),ORANGE,7))
+	button.add_theme_color_override("font_color",ORANGE if selected else WHITE)
+
+
+static func _archive_hero(ui,head: VBoxContainer,card: Dictionary,entry: Dictionary,own: int,other: int) -> void:
+	var viewport: Vector2=ui.get_viewport_rect().size
+	var compact := viewport.x<1130.0
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation",12 if compact else 20)
+	head.add_child(hero)
+	var map_name:=str(card.get("map",""))
+	var artwork:=Art.view(Art.map_art(map_name),Vector2(112,76) if compact else Vector2(224,112))
+	artwork.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	artwork.clip_contents=true
+	artwork.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	hero.add_child(artwork)
+	var info:=VBoxContainer.new()
+	info.add_theme_constant_override("separation",4)
+	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	hero.add_child(info)
+	var map_title:=_hero_label(ui,info,map_name.to_upper(),26 if compact else 35,WHITE)
+	map_title.clip_text=true
+	map_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	_label(ui,info,_date_line(ui,card,entry),13,MUTED)
+	_label(ui,info,"MATCH #"+str(entry.get("profile_match_id",entry.get("prehistory_id","—"))),12,MUTED,true)
+	var score_card:=_panel(hero,Color("#181e25"),Color("#343e49"))
+	var frame:=score_card.get_parent() as PanelContainer
+	frame.size_flags_horizontal=Control.SIZE_SHRINK_END
+	frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	frame.custom_minimum_size.x=124 if compact else 180
+	var score:=HBoxContainer.new()
+	score.alignment=BoxContainer.ALIGNMENT_CENTER
+	score.add_theme_constant_override("separation",8)
+	score_card.add_child(score)
+	var result_tint:=ResultBadge.tint(ResultBadge.outcome(own,other))
+	_hero_label(ui,score,str(own),31 if compact else 44,result_tint)
+	_hero_label(ui,score,":",22 if compact else 28,MUTED)
+	_hero_label(ui,score,str(other),31 if compact else 44,WHITE)
+	ResultBadge.make(score_card,own,other,ui.ui_language=="ru")
+
+
 static func build_archive(ui, parent: Control) -> void:
 	var context: Dictionary=ui.get_meta("faceit_archive_view",{})
 	var card: Dictionary=context.get("card",{})
@@ -721,8 +785,17 @@ static func build_archive(ui, parent: Control) -> void:
 		if str(p["id"])==id: side=int(p["team"]); break
 	var own:=int(card.get("our_score",0) if side==0 else card.get("enemy_score",0))
 	var other:=int(card.get("enemy_score",0) if side==0 else card.get("our_score",0))
-	var head:=_panel(parent,Color("#191c21"),Color("#65402b"))
+	var head:=_panel(parent,Color("#1b2027"),Color("#3a424c"))
+	head.add_theme_constant_override("separation",10)
+	var hero_skin: StyleBoxFlat=head.get_parent().get_theme_stylebox("panel").duplicate()
+	hero_skin.set_corner_radius_all(11)
+	hero_skin.content_margin_left=14
+	hero_skin.content_margin_right=14
+	hero_skin.content_margin_top=10
+	hero_skin.content_margin_bottom=12
+	head.get_parent().add_theme_stylebox_override("panel",hero_skin)
 	var line:=HBoxContainer.new()
+	line.add_theme_constant_override("separation",12)
 	head.add_child(line)
 	var return_stats:=str(context.get("return_page","PROFILE"))=="STATS"
 	var back: Button=ui._button("← К статистике" if return_stats else "← Назад к профилю",func():
@@ -734,32 +807,34 @@ static func build_archive(ui, parent: Control) -> void:
 			ui.set_meta("ProfileFACEITView",context["view"])
 			ui._show_page("PROFILE")
 		ui.page_scroll.set_deferred("scroll_vertical",int(context["scroll"])),false)
+	var kicker:=_hero_label(ui,line,"FACEIT  /  ЗАВЕРШЁННЫЙ МАТЧ",13,ORANGE)
+	kicker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	line.add_child(back)
-	_hero_label(ui,line,"FACEIT  /  "+"ЗАВЕРШЁННЫЙ МАТЧ",18,ORANGE)
-	var hero:=HBoxContainer.new()
-	head.add_child(hero)
-	hero.add_child(Art.view(Art.map_art(str(card.get("map",""))),Vector2(180,82)))
-	var info:=VBoxContainer.new()
-	hero.add_child(info)
-	_hero_label(ui,info,str(card.get("map","")).to_upper()+"   "+str(own)+" : "+str(other),30,WHITE)
-	_label(ui,info,_date_line(ui,card,entry),13,MUTED)
-	_label(ui,info,"MATCH #"+str(entry.get("profile_match_id",entry.get("prehistory_id","—"))),12,MUTED)
+	_archive_hero(ui,head,card,entry,own,other)
 	var nav:=HBoxContainer.new()
+	nav.add_theme_constant_override("separation",6)
 	parent.add_child(nav)
 	var body:=VBoxContainer.new()
+	body.add_theme_constant_override("separation",10)
 	parent.add_child(body)
+	var tab_buttons: Dictionary={}
 	var best:=RatingPanel.best_recorded(card)
 	var party_info:=MatchParties.index(card,card.get("scoreboard",[]),ui.ui_language=="ru")
 	var show:=func(key: String):
 		Analysis.clear(body)
+		for tab_key in tab_buttons:
+			_archive_tab_skin(tab_buttons[tab_key],tab_key==key)
 		match key:
 			"TABLE":
-				_table(ui,parent,body,card["scoreboard"],side,id,own+other,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),other,party_info)
-				_table(ui,parent,body,card["scoreboard"],1-side,id,own+other,"СОПЕРНИКИ",other,MUTED,str(best.get("id","")),own,party_info)
+				_table(ui,parent,body,card["scoreboard"],side,id,own+other,"КОМАНДА ИГРОКА",own,ORANGE,str(best.get("id","")),other,party_info,true)
+				_table(ui,parent,body,card["scoreboard"],1-side,id,own+other,"СОПЕРНИКИ",other,MUTED,str(best.get("id","")),own,party_info,true)
 			"ROUNDS": Analysis.rounds_view(ui,body,card,side)
 			"COMPARE": Analysis.comparison(ui,body,card["scoreboard"],id,own+other)
 			"ELO": Analysis.elo_history(ui,body,card["scoreboard"],id)
 	for tab in [["TABLE","Таблица"],["ROUNDS","Раунды"],["COMPARE","Сравнение"],["ELO","ELO"]]:
 		var key: String=tab[0]
-		nav.add_child(ui._button(str(tab[1]),func(): show.call(key),false))
+		var tab_button: Button=ui._button(str(tab[1]),func(): show.call(key),false)
+		tab_button.custom_minimum_size=Vector2(88,34)
+		nav.add_child(tab_button)
+		tab_buttons[key]=tab_button
 	show.call("TABLE")

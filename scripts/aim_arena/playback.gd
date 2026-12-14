@@ -5,6 +5,7 @@ const DURATION := 0.84
 const WARMUP := 3.2
 const TRAVEL := 0.054
 const END_OF_VOLLEY := 0.576
+const AIRSHOT_SPAN := 0.118
 
 var round_number := 0
 var winner := -1
@@ -29,6 +30,9 @@ var stagger := 0.0
 # Staging only. No opposing hit ever enters the event, health or score.
 var reply_glint := 0.0
 var reply_pose := 0.0
+var miss_pose := 0.0
+var airshots: Array[Vector3] = [] # shooter, clip time, free-lane angle
+var _air_floor := -1.0
 var flinch := 0.0
 var drop := 0.0
 var relax := 0.0
@@ -58,7 +62,38 @@ func begin(event: Dictionary, weapon: String) -> void:
 	# before the landing deadline. Positions derive from absolute clip time.
 	first = minf(reaction_ms * 0.001, END_OF_VOLLEY - TRAVEL)
 	interval = minf(0.181, (END_OF_VOLLEY - TRAVEL - first) / maxi(1, shots - 1))
+	_air_floor = -1.0
+	_plan_airshots()
 	sample(0.0)
+
+
+# Reserve decorative time only inside the existing clip. Keep the fixture
+# and round outcome read-only. A true one-shot never adds a shot.
+func _plan_airshots() -> void:
+	airshots.clear()
+	if winner not in [0,1] or shots<=1 or per_hit>=target_hp: return
+	var rhythm := posmod(round_number*37+mode.hash(),96)
+	var bend := -1.0 if rhythm%3!=0 else 0.72
+	var before := -1
+	if first>=0.163:
+		before = posmod(round_number+(rhythm>>3),2)
+		var at := maxf(0.041,first-lerpf(0.084,0.131,float(rhythm%7)/6.0))
+		airshots.append(Vector3(float(before),at,bend))
+	# Leave visible room for the original hit to land and for the next
+	# confirmed muzzle pose. Don't squeeze a miss into a compact burst.
+	if interval>=0.103 and (before<0 or rhythm%3!=0):
+		var slot := posmod(rhythm>>2,mini(2,shots-1))
+		var at := first+float(slot)*interval+maxf(TRAVEL+0.018,interval*0.52)
+		if at<first+float(slot+1)*interval-0.026:
+			var side := 1-before if before>=0 else posmod(rhythm>>1,2)
+			airshots.append(Vector3(float(side),at,-1.0 if bend>0.0 else (0.66 if rhythm%5==0 else -0.78)))
+
+func skip_airshots_through(point: float) -> void:
+	_air_floor = maxf(_air_floor,point)
+
+func airshot_phase(mark: Vector3) -> float:
+	if mark.y<=_air_floor or time<mark.y: return -1.0
+	return (time-mark.y)/AIRSHOT_SPAN
 
 
 func sample(elapsed: float) -> void:
@@ -67,6 +102,7 @@ func sample(elapsed: float) -> void:
 	stagger = 0.0
 	reply_glint = 0.0
 	reply_pose = 0.0
+	miss_pose = 0.0
 	flinch = 0.0
 	landed = 0
 	last_impact = 0.0
@@ -77,13 +113,18 @@ func sample(elapsed: float) -> void:
 		approach = 0.0
 		relax = 0.81 - 0.55 * smoothstep(0.45, 2.85, time)
 		return
-	# A brief counter-gesture is possible only between distinct impacts.
-	if shots > 1 and per_hit < target_hp and interval > 0.045:
-		var age_reply := time - first - 0.515 * interval
-		var span := minf(0.097, interval)
-		reply_glint = _impulse(age_reply, span * 0.83)
-		reply_pose = _impulse(age_reply, span) * 0.68
-		flinch = _impulse(age_reply - span * 0.41, span) * 0.49
+	# Air movement is sampled on the same display clock, not the impact
+	# sequence below. A response can read as a feint without damaging anyone.
+	for mark in airshots:
+		var phase := airshot_phase(mark)
+		if phase<0.0 or phase>=1.0: continue
+		var pulse_now := _impulse(phase*AIRSHOT_SPAN,AIRSHOT_SPAN)
+		if int(mark.x)==winner:
+			miss_pose = maxf(miss_pose,pulse_now*0.68)
+		else:
+			reply_glint = maxf(reply_glint,pulse_now)
+			reply_pose = maxf(reply_pose,pulse_now*0.68)
+			flinch = maxf(flinch,_impulse(phase*AIRSHOT_SPAN-0.028,AIRSHOT_SPAN)*0.13)
 	for i in shots:
 		var age := time - first - i * interval
 		if age < 0:

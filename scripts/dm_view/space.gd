@@ -12,6 +12,8 @@ const Gaze = preload("res://scripts/dm_view/gaze.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 var players := {}
+# Presentation only: a row is added after its actual visible ready pose.
+var visible_preparations := {}
 # One ordered view per roster revision, shared by presentation and both HUD passes.
 var render_order: Array = []
 var _gazes := {}
@@ -92,6 +94,7 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: boo
 	person.position = point
 
 func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> void:
+	visible_preparations.clear()
 	reconcile(flow)
 	var peers := render_order
 	var rewind := _cut!=flow.discontinuity
@@ -210,6 +213,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			if distance>676.0: stride = 2 if quality else 4
 			elif not quality and distance>158.0: stride = 2
 		if (_tick+person.code)%stride:
+			visible_preparations.erase(person.uid)
 			person.elapsed += dt
 			person.spawn_age += dt
 		else:
@@ -264,6 +268,7 @@ func _ready_pose(person: Runner, other: Runner, event: Dictionary, dt: float) ->
 	if person.guiding: person.observe_visible(other.get_instance_id(),other.life,point,facing,dt)
 	var already_raised := person.readiness
 	person.prepare(event,room)
+	visible_preparations[person.uid] = event
 	person.readiness = maxf(person.readiness,already_raised)
 	if alignment<0.94: person.warm = 0.0
 	person.direct_pose(point,facing*person.readiness)
@@ -283,6 +288,7 @@ func _down(flow: Flow, person: Runner) -> bool:
 	return (int(flow.pose[person.uid].w)&Trail.DOWN)!=0
 
 func reset() -> void:
+	visible_preparations.clear()
 	_rev = -1
 	for person: Runner in players.values():
 		_world.remove_child(person)

@@ -224,7 +224,9 @@ func _visibility(creating: bool = false) -> void:
 	_drawable = on and _live and is_instance_valid(stage)
 	set_process(_drawable)
 	set_process_input(_drawable)
-	if not _drawable: _cancel_gestures()
+	if not _drawable:
+		hud.clear_misses()
+		_cancel_gestures()
 	if is_instance_valid(stage):
 		stage.audio.set_active(_drawable,trace.confirmed_through())
 		if not _drawable:
@@ -521,6 +523,7 @@ func _process(delta: float) -> void:
 	var available := _in_view()
 	if available != _drawable:
 		_drawable = available
+		if not available: hud.clear_misses()
 		stage.audio.set_active(available,trace.confirmed_through())
 		if available:
 			_fit()
@@ -555,9 +558,11 @@ func _process(delta: float) -> void:
 	# coordinator can advance game time, and only receipts can add events.
 	var tempo := speed / maxf(0.05,float(ui.match_pacing_scale))
 	var step := 0.0 if paused else delta*tempo
-	var contacts := flow.advance(step*Trail.HZ/float(Trail.WINDOW),tempo<=8.0 and step<0.5)
+	var animate := tempo<=8.0 and step<0.5
+	var contacts := flow.advance(step*Trail.HZ/float(Trail.WINDOW),animate)
 	var dt := minf(0.25,step)
 	stage.follow(flow,contacts,dt,0.0 if paused else delta,tempo>2.5)
+	hud.sample_misses(dt,animate and not paused and not _board.visible)
 	_sync_orbit_notice()
 	if _board.visible: _update_board()
 	hud.notice_clock -= dt

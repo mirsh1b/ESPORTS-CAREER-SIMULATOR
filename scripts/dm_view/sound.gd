@@ -228,6 +228,12 @@ func contact(weapon: String, at: Vector3, local: bool, burst: bool) -> void:
 	if burst: clip = _burst.get(weapon,clip)
 	cue("contact",at,local,1.0,clip)
 
+# One faint positional accent only when the corresponding visible trace
+# was admitted. It cannot replace a voice for a confirmed contact.
+func miss(weapon: String,at: Vector3,local: bool) -> void:
+	var clip: AudioStream = _single.get(weapon,bank.get("contact"))
+	cue("air_shot",at,local,0.42,clip)
+
 func _footfall(local: bool) -> AudioStream:
 	# Keep our alternation independent of nearby voices. Each side picks
 	# from three distinct takes, never repeating its previous recording.
@@ -264,12 +270,13 @@ func _play_cue(kind: String,at: Vector3,local: bool,gain: float,clip: AudioStrea
 	if distance > 20.0: return
 	var priority := (40.0 if local else 20.0) - distance
 	if kind=="step": priority *= 0.206
+	if kind=="air_shot": priority *= 0.31
 	var which := -1
 	for i in VOICES:
 		if not _voices[i].playing:
 			which = i
 			break
-		if priority > _priorities[i] and (which < 0 or _priorities[i] < _priorities[which]):
+		if kind!="air_shot" and priority > _priorities[i] and (which < 0 or _priorities[i] < _priorities[which]):
 			which = i
 	if which < 0: return
 	var voice := _voices[which]
@@ -282,7 +289,8 @@ func _play_cue(kind: String,at: Vector3,local: bool,gain: float,clip: AudioStrea
 		_step_colour = (1103515245*_step_colour+12345) & 0x7fffffff
 		clip = _footfall(local)
 		pitch += 0.04*(float(_step_colour)/1073741824.0-1.0)
-	voice.stream = clip if clip != null else bank[kind]
+	var instrument := "contact" if kind=="air_shot" else kind
+	voice.stream = clip if clip != null else bank[instrument]
 	voice.pitch_scale = pitch
-	voice.volume_db = linear_to_db(maxf(0.001,level*gain*float(SOUNDS[kind][1]))) - (2.0 if local else 5.0)
+	voice.volume_db = linear_to_db(maxf(0.001,level*gain*float(SOUNDS[instrument][1]))) - (2.0 if local else 5.0)
 	voice.play()

@@ -4,6 +4,7 @@ const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Stage = preload("res://scripts/dm_view/stage.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
 const MissAccent = preload("res://scripts/dm_view/miss_accent.gd")
+const Airshot = preload("res://scripts/airshot_overlay.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
@@ -152,6 +153,7 @@ class Plate:
 var _projected_plates: Array[Plate] = []
 var _plates := {}
 var _roster_revision := -1
+var _miss := MissAccent.new()
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
@@ -691,12 +693,29 @@ func _guard(body: Vector2,head: Vector2,feet: Vector2,projected: float) -> Rect2
 	var bottom := maxf(body.y,maxf(head.y+7,feet.y))
 	return Rect2(left,top,right-left,bottom-top)
 
+func clear_misses() -> void:
+	_miss.clear()
+
+func sample_misses(dt: float,animate: bool) -> void:
+	var display := Vector2(size.x,size.y-TOP-FOOT)
+	_miss.step(stage,flow,dt,display,animate and not paused and speed<=4.0 and lag_seconds==0)
+
+func _draw_misses() -> void:
+	var lens := stage.camera
+	var plan := stage.crowd.plan
+	for streak in _miss.streaks:
+		if streak.age<0.0: continue
+		# Recheck the camera after an orbit. Never draw the old line over
+		# cover solely because it was visible from the previous eye.
+		if lens.is_position_behind(streak.origin) or lens.is_position_behind(streak.tip): continue
+		if not plan.accent_clear(lens.global_position,streak.origin) or not plan.accent_clear(lens.global_position,streak.tip): continue
+		Airshot.draw(self,_world,_screen(streak.origin),_screen(streak.tip),streak.age/MissAccent.LIFETIME,streak.weight)
+
 func _tags_and_contact() -> void:
+	_draw_misses()
 	_paint_index += 1
 	var visible_plates := _projected_plates
 	var outer := _world.grow(4)
-	var pending: Array = []
-	var show_misses := not paused and speed<=4.0 and lag_seconds==0 and not flow.gap and stage.spawn_cut<=0.0
 	var lens := stage.camera
 	var lens_position := lens.position
 	var eye := Layout.ground(lens_position)
@@ -726,19 +745,6 @@ func _tags_and_contact() -> void:
 					and stage.crowd.plan.accent_clear(source,actor.last_target)
 					and (not actor.burst or _burst_visible(actor,source))):
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
-		elif show_misses and actor.warm>MissAccent.MIN_WARM and actor.uid!="you" and actor.marker.mode!="AWP":
-			# Query verified pairs once, and only for visible, raised NPCs.
-			if pending.is_empty(): pending = flow.preparing()
-			var miss := MissAccent.sample(actor,stage,flow,pending)
-			if miss.w>0.0:
-				var origin := _screen(actor.to_global(actor.tip))
-				var dash := (_screen(Vector3(miss.x,miss.y,miss.z))-origin).limit_length(84.0)
-				if _on_screen(Rect2(origin,dash).abs().grow(12.0)):
-					if dash.length_squared()>400.0:
-						draw_line(origin+dash*0.24,origin+dash,Color(1.0,0.80,0.42,0.51*miss.w),1.45,true)
-					# Zero contact power: source glow only, never an end spark.
-					var tip := origin+dash if dash.length()>=36.0*miss.w else origin
-					_flash(origin,tip,0.0,false,miss.w)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
 		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue

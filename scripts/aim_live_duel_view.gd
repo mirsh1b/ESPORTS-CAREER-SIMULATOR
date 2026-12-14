@@ -8,6 +8,7 @@ const ArenaStage = preload("res://scripts/aim_arena/stage.gd")
 const Playback = preload("res://scripts/aim_arena/playback.gd")
 const FlatArena = preload("res://scripts/aim_arena/flat.gd")
 const Impact = preload("res://scripts/aim_arena/impact.gd")
+const Airshot = preload("res://scripts/airshot_overlay.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const BLUE := Color("#53d7ff")
 const RED := Color("#ff6076")
@@ -220,6 +221,7 @@ func play_event(value: Dictionary, settled := false) -> void:
 	if next_round <= shown_round:
 		if next_round == shown_round and settled and round_pending():
 			animation_elapsed = _duration()
+			_frame.skip_airshots_through(animation_elapsed)
 			_frame.sample(animation_elapsed)
 			if _on_screen:
 				set_process(false)
@@ -230,6 +232,7 @@ func play_event(value: Dictionary, settled := false) -> void:
 	event_data = value.duplicate(true)
 	_frame.begin(event_data, weapon_class_label(event_data))
 	animation_elapsed = _duration() if settled else 0.0
+	if settled: _frame.skip_airshots_through(animation_elapsed)
 	if _on_screen:
 		set_process(not settled)
 		_paint_pose()
@@ -262,6 +265,7 @@ func _refresh_surface() -> void:
 		return
 	if not _on_screen and _hidden_at > 0:
 		animation_elapsed = minf(_duration(), animation_elapsed + (Time.get_ticks_msec() - _hidden_at) * 0.001)
+		_frame.skip_airshots_through(animation_elapsed)
 	_on_screen = true
 	_fit_names()
 	if _use_3d:
@@ -303,6 +307,7 @@ func _process(delta: float) -> void:
 			else:
 				_apply_quality(Quality.FLAT)
 	animation_elapsed = minf(animation_elapsed + delta, _duration())
+	if delta>0.10: _frame.skip_airshots_through(animation_elapsed)
 	_paint_pose()
 	if animation_elapsed >= _duration():
 		set_process(false)
@@ -470,6 +475,27 @@ func _text(value: String, pos: Vector2, px: int, tint: Color, width: float, alig
 		draw_set_transform(Vector2.ZERO)
 
 
+func _airshots() -> void:
+	var bounds := Rect2(Vector2.ZERO,size)
+	for mark in _frame.airshots:
+		var phase := _frame.airshot_phase(mark)
+		if phase<0.0 or phase>=1.0: continue
+		var shooter := int(mark.x)
+		var other := 1-shooter
+		var left := (shooter==0)!=_frame.swapped
+		var sign_x := 1.0 if left else -1.0
+		var source := _stage.projected(shooter,true)*size if _stage else _flat.tips[shooter]
+		var far_muzzle := _stage.projected(other,true)*size if _stage else _flat.tips[other]
+		# Stop in the shared air lane before reaching the opposing muzzle.
+		# The model lies behind that socket on both render backends.
+		var gap := (far_muzzle.x-source.x)*sign_x
+		var reach := minf(gap-maxf(9.0,size.y*0.047),(size.x*(0.5+sign_x*0.103)-source.x)*sign_x)
+		if gap<36.0 or reach<22.0: continue
+		var bend := size.y*0.124*mark.z
+		var end := Vector2(source.x+sign_x*reach,clampf(source.y+bend,10.0,size.y-10.0))
+		Airshot.draw(self,bounds,source,end,phase,0.75+0.13*absf(mark.z))
+
+
 func _impact() -> void:
 	var id := _frame.winner
 	var left := (id == 0) != _frame.swapped
@@ -482,15 +508,7 @@ func _impact() -> void:
 	else:
 		tip = _flat.tips[id]
 		hit = _flat.hits[1 - id]
-	# A small secondary glow and a movement on the rig, never a hit marker.
-	if _frame.reply_glint > 0.0:
-		var from_other: Vector2 = _stage.projected(1 - id, true) * size if _stage else _flat.tips[1 - id]
-		var glow := _frame.reply_glint
-		var dir := Vector2(-sign_x, 0)
-		draw_circle(from_other, 18 * glow, Color(GOLD, 0.18 * glow))
-		draw_circle(from_other, 8 * glow, Color(GOLD, 0.46 * glow))
-		draw_line(from_other, from_other + dir * 16.0 * glow, Color(GOLD, glow), 4.5, true)
-		draw_circle(from_other, 3.8 * glow, Color(WHITE, glow))
+	_airshots()
 	for j in _frame.shots:
 		var age := animation_elapsed - _frame.first - _frame.interval * j
 		if age < 0 or age > Playback.TRAVEL + 0.055:

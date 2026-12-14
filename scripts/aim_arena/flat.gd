@@ -32,7 +32,7 @@ func _draw_athlete(ui: Control, frame: Playback, team: Color, id: int) -> void:
 	var own := frame.winner == id
 	var fall := 0.0 if own else frame.drop
 	var hit := frame.flinch if own else frame.stagger
-	var burst := frame.pulse if own else frame.reply_pose
+	var burst := maxf(frame.pulse,frame.miss_pose) if own else frame.reply_pose
 	var rest := maxf(frame.relax, fall)
 	var shift := 5 * frame.approach - 7 * hit - 3 * burst
 	var hip := Vector2(shift - 13 * fall, -62 + 33 * fall + 3 * frame.approach)

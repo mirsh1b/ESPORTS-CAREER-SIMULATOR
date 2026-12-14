@@ -143,7 +143,7 @@ func pose(frame: Playback) -> void:
 		var actor: Athlete = players[i]
 		var attacking := frame.winner == i
 		actor.place((i == 0) != frame.swapped, 1.33)
-		actor.pose(frame.round_number, frame.time, frame.approach, frame.pulse if attacking else frame.reply_pose,
+		actor.pose(frame.round_number, frame.time, frame.approach, maxf(frame.pulse,frame.miss_pose) if attacking else frame.reply_pose,
 				frame.flinch if attacking else frame.stagger, 0.0 if attacking else frame.drop,
 				frame.relax, "BODY" if attacking else frame.zone, frame.mode)
 	render_target_update_mode = SubViewport.UPDATE_ONCE

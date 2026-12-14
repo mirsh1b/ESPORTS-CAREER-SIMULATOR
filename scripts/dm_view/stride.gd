@@ -68,6 +68,9 @@ var _pickup_height := 0.0
 func set_locomotion(profile: int, alert: bool, moving: float) -> void:
 	_motion.set_input(profile,alert,moving)
 
+func set_stride_traits(npc: bool, reaction: float) -> void:
+	_motion.set_traits(npc,reaction)
+
 func contact_pose(sign_step: float, squat: float) -> void:
 	_brace = Vector2(clampf(sign_step,-1.0,1.0),clampf(squat,0.0,1.0))
 	# A small cue only shifts weight. Hysteresis prevents shuffling on a
@@ -237,6 +240,7 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	else:
 		_pivot = move_toward(_pivot,0.0,metres*0.18)
 	_phase = fposmod(gait+_pivot+_first_foot,1.0)
+	if _motion.individual: _motion.counter_turn(dt,_phase,near_side,spin,_brace.length(),attention)
 	var contact := sin(TAU*(_phase+0.068))
 	var rebound := (0.5-0.5*cos(2.0*TAU*(_phase-0.153)))*_motion.bounce
 	var novice := 1.0-_balance
@@ -299,6 +303,17 @@ func pose(number: int, seconds: float, approach: float, pulse: float, stagger: f
 		sleeves[i].transform = carry*sleeves[i].transform
 		gloves[i].transform = carry*gloves[i].transform
 
+func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
+	if _motion.individual and _motion.enabled and not _caught and fold<=0.0 and absf(_motion.shoulder)>0.0001:
+		# Rotate just the shirt and shoulder sockets about the hip-to-neck
+		# line, once on top of the supplied turn. Both arms still solve
+		# to the unchanged wrist anchors using the same final shoulder pose.
+		if i==0:
+			var axis := hip.direction_to(helmet.position)
+			body.transform = Transform3D(Basis(axis,_motion.shoulder)*turn,hip)
+		turn = body.transform.basis
+	super._pose_arm(i,hip,turn,fold)
+
 func _sole(i: int, side: float, hip: Vector3) -> void:
 	# Support and recovery share a world-space anchor. A turn shortens
 	# support rather than re-snapping an ankle on the ground.
@@ -307,6 +322,7 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 		_locked[i] = true
 		_lift[i] *= _settling
 		_rock[i] *= _settling
+		if _motion.individual: _motion.settle_foot(i,_lift[i],_settling)
 		# Once down, resume from this sole rather than the old take-off
 		# point. The separate contact step keeps its own offset.
 		if _motion.enabled and _pickup!=i and _lift[i]<0.007 and absf(_rock[i])<0.015:
@@ -392,6 +408,7 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	var height := (0.084+0.069*_running+0.012*(1.0-_balance))*lift_weight*(1.0-lateral*0.49)
 	_lift[i] = maxf(clearance,arc*arc*height*curve.z*room)
 	_rock[i] = -sin(TAU*swing)*arc*(0.178+0.103*_running)*_moving*_drive.x*room
+	if _motion.individual: _motion.airborne(i,side,swing,_lift[i],room)
 
 # Additional footprint offsets live in stage space, independently of the
 # gait anchors. A planted sole does not follow a hip lean or a turn. In a
@@ -527,10 +544,20 @@ func _pose_leg(i: int, _number: int, _seconds: float, hip: Vector3, crouch: floa
 		_falling_boot(i,side,style,sink)
 	else:
 		_sole(i,side,hip+_shift)
-		var swivel := Basis(Vector3.UP,_sole_yaw[i])
-		var sole := swivel*Basis(Vector3.BACK,_rock[i])
+		var toe := _sole_yaw[i]
+		var rock := _rock[i]
+		var lift := _lift[i]
+		var detailed := _motion.individual and _motion.enabled and _lift[i]>0.004
+		if detailed:
+			var shape := _motion.recovery[i]
+			lift += shape.x
+			toe += shape.y
+			rock *= 1.0+shape.z
+		var swivel := Basis(Vector3.UP,toe)
+		var sole := swivel*Basis(Vector3.BACK,rock)
 		var pivot := Vector3(0.159 if _rock[i]<0.0 else -0.071,0,0)
-		var base := _flat[i]+Vector3.UP*_lift[i]+swivel*pivot-sole*pivot
+		var base := _flat[i]+Vector3.UP*lift+swivel*pivot-sole*pivot
+		if detailed: base.y = maxf(base.y,_floor_y(sole))
 		feet[i].transform = Transform3D(sole,base+_brace_foot(i,side))
 	_sole_shadow(i)
 	var socket := Vector3(-side*near_side*0.034,0,side*0.094)
@@ -545,6 +572,7 @@ func _pose_leg(i: int, _number: int, _seconds: float, hip: Vector3, crouch: floa
 		# lateral steps. Never rotate the hip socket or the planted sole.
 		outward += 0.85*_motion.width+0.34*_lift[i]*absf(_drive.z)
 		outward += clampf(-0.06*side*_sole_yaw[i],-0.018,0.032)
+		if _motion.individual: outward += _motion.recovery[i].w
 		outward = clampf(outward,0.022,0.156)
 	var pole := Vector3(thigh.y-ankle.y,ankle.x-thigh.x,side*outward)
 	if style==1:

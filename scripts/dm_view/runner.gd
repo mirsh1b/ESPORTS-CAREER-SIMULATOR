@@ -82,6 +82,7 @@ func refresh(row: Dictionary) -> void:
 	footwork = float(row.get("footwork",footwork))
 	route_profile = int(row.get("route_profile",route_profile))
 	expression = row.get("expression",expression)
+	set_stride_traits(not uid.is_empty() and uid!="you",expression.y)
 	affinity = float(row.get("affinity",affinity))
 	_outfit = str(row.weapon)
 	# A refresh must not replace the outfit of a still-visible accent

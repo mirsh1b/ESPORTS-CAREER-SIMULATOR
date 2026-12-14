@@ -427,6 +427,9 @@ func _selected(b: Button, active: bool) -> void:
 	b.add_theme_color_override("icon_normal_color",ACCENT if active else MUTED)
 
 func refresh() -> void:
+	# The dock has a fixed caption; current track controls are populated
+	# synchronously by _flip when either mouse or F8 opens the panel.
+	if not is_instance_valid(popup) or not popup.is_visible_in_tree(): return
 	var index:=int(music.track_index)
 	var track: Dictionary=music.TRACKS[index]
 	picker.select(index)

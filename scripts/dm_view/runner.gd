@@ -33,6 +33,9 @@ var contact_target := Vector2.ZERO
 var _stance := Vector2.ZERO
 var _contact_stance := Stance.new()
 var _phrase := ActionPhrase.new()
+var _gesture := Gesture.Recipe.new()
+var _gesture_frame := -1
+var _gesture_stamp := -1
 var _upper := Vector3.ZERO
 var readiness := 0.0
 var warm := 0.0
@@ -199,6 +202,9 @@ func spawn(point: Vector3, heading: Vector3, generation: int) -> void:
 	animate(0.0)
 
 func _reset_sighting() -> void:
+	_gesture.valid = false
+	_gesture_frame = -1
+	_gesture_stamp = -1
 	_sighting_id = 0
 	_sighting_life = -1
 	_sighting_weight = 0.0
@@ -303,7 +309,15 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 # pose nor any individual shoulder pulse creates a hit, sound or stat.
 func prepare(event: Dictionary, lateral_room: float) -> void:
 	if burst: clear_burst()
-	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until),expression,affinity,footwork)
+	# Reuse only within one visible receipt. Re-entry, respawn, rewind or
+	# a missed sampling frame must not borrow a previous encounter.
+	var frame := Engine.get_process_frames()
+	var stamp := int(event.get("stamp",-1))
+	if stamp<0 or stamp!=_gesture_stamp or (frame!=_gesture_frame and frame!=_gesture_frame+1):
+		_gesture.valid = false
+	_gesture_frame = frame
+	_gesture_stamp = stamp
+	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until),expression,affinity,footwork,_gesture)
 	readiness = clampf(cue.x,0.0,1.0)
 	warm = clampf(cue.y,0.0,0.55)
 	if uid!="you" and readiness>0.0:

@@ -43,11 +43,38 @@ static func _shoulders(beats: int, duration: float, raised_at: float, until: flo
 
 # Keep the original argument list valid. Do not telegraph the result:
 # the future impact zone, headshot flag and winner never shape anticipation.
-static func cue(style: String, weapon: String, serial: int, code: int, precision: float, _zone: String, until: float,
-		skill: Vector4=Vector4(0.5,0.5,0.5,0.5), affinity: float=0.5, footwork: float=0.5) -> Vector4:
-	if until<0.0 or until>=0.817: return Vector4.ZERO
-	# Identity persists across loadout changes. The selected cosmetic and
-	# event ordinal vary the phrase without touching the simulation RNG.
+# One local shape per actor. Store scalar parameters only, never the
+# receipt, the target, a timestamped pose or an action in progress.
+class Recipe:
+	var valid := false
+	var serial: int
+	var code: int
+	var weapon: String
+	var style: String
+	var zone: String
+	var precision: float
+	var skill: Vector4
+	var affinity: float
+	var footwork: float
+	var duration: float
+	var start: float
+	var raised_at: float
+	var correction: float
+	var peak: float
+	var beats: int
+	var steady: float
+	var swing: float
+	var settle_at: float
+	var transfer: float
+	var reach: float
+	var recover: float
+	var depth: float
+	var lower_start: float
+	var lower_end: float
+	var crouch_weight: float
+
+static func _shape(recipe: Recipe, style: String, weapon: String, serial: int, code: int,
+		precision: float, zone: String, skill: Vector4, affinity: float, footwork: float) -> void:
 	var person := _mix(code ^ 0x197e2bf)
 	var phrase := _mix(person ^ weapon.hash() ^ ((serial & 0x7fffffff)*0x1e35a7bd))
 	var accent := _mix(phrase ^ 0x5ca143)
@@ -108,29 +135,57 @@ static func cue(style: String, weapon: String, serial: int, code: int, precision
 			recover=0.95 if roll>0.71 else 0.46+0.45*movement
 			low_threshold=0.68
 	duration=clampf(duration,0.214,0.71)
-	if until>=duration: return Vector4.ZERO
-	var t := 1.0-until/duration
-
-	# One small settling correction, not frame noise. Even the latest pose
-	# reaches full alignment before the actual cue and has a quiet final gap.
-	var lift := smoothstep(start,raised_at,t)
-	var correction := (0.157*(1.0-aim)+0.055*(1.0-placement))*(0.62+0.46*swing)
-	lift*=1.0-correction*_accent(t,0.689+0.039*roll,0.142)
-	var steady := 0.58*sustained+0.24*aim+0.18*fit
-	var shoulders := _shoulders(beats,duration,raised_at,until,lift,steady,swing)
-
+	recipe.style = style
+	recipe.weapon = weapon
+	recipe.serial = serial
+	recipe.code = code
+	recipe.precision = precision
+	recipe.zone = zone
+	recipe.skill = skill
+	recipe.affinity = affinity
+	recipe.footwork = footwork
+	recipe.duration = duration
+	recipe.start = start
+	recipe.raised_at = raised_at
+	recipe.correction = (0.157*(1.0-aim)+0.055*(1.0-placement))*(0.62+0.46*swing)
+	recipe.peak = 0.689+0.039*roll
+	recipe.beats = beats
+	recipe.steady = 0.58*sustained+0.24*aim+0.18*fit
+	recipe.swing = swing
 	# A brief encounter can lean but must not ask Stride for a foot pickup:
 	# even with Runner's trim, 0.208 stays below the 0.245 brace threshold.
-	# Longer cues have one weight transfer, hold and return. The small
-	# counter-lean never reaches a second pickup on the opposite side.
 	var room_in_time := smoothstep(0.350,0.470,duration)
-	reach=lerpf(minf(0.208,reach),reach,room_in_time)
-	var transfer := 0.394+0.082*(1.0-movement)+0.031*pace
-	var settle := smoothstep(0.691+0.048*carriage,0.987,t)
-	var sway := side*reach*(smoothstep(0.034,transfer,t)-recover*settle)
+	recipe.reach = side*lerpf(minf(0.208,reach),reach,room_in_time)
+	recipe.recover = recover
+	recipe.transfer = 0.394+0.082*(1.0-movement)+0.031*pace
+	recipe.settle_at = 0.691+0.048*carriage
 	var posture := 0.38*carriage+0.62*_unit(accent,8)+0.112*(sustained-placement)
 	var low := smoothstep(low_threshold-0.087,low_threshold+0.087,posture)
-	var depth := lerpf(0.060+0.137*habit,0.746+0.221*roll,low)
-	var lower := smoothstep(0.085+0.086*swing,0.571+0.186*(1.0-movement),t)
-	var crouch := depth*lower*(1.0-0.067*settle)*lerpf(0.63,1.0,smoothstep(0.225,0.398,duration))
+	recipe.depth = lerpf(0.060+0.137*habit,0.746+0.221*roll,low)
+	recipe.lower_start = 0.085+0.086*swing
+	recipe.lower_end = 0.571+0.186*(1.0-movement)
+	recipe.crouch_weight = lerpf(0.63,1.0,smoothstep(0.225,0.398,duration))
+	recipe.valid = true
+
+static func cue(style: String, weapon: String, serial: int, code: int, precision: float, _zone: String, until: float,
+		skill: Vector4=Vector4(0.5,0.5,0.5,0.5), affinity: float=0.5, footwork: float=0.5, recipe: Recipe=null) -> Vector4:
+	if until<0.0 or until>=0.817: return Vector4.ZERO
+	# Identity persists across loadout changes. The selected cosmetic and
+	# event ordinal vary the phrase without touching the simulation RNG.
+	if recipe==null: recipe = Recipe.new()
+	if (not recipe.valid or recipe.serial!=serial or recipe.code!=code or recipe.style!=style
+			or recipe.weapon!=weapon or recipe.zone!=_zone or recipe.precision!=precision
+			or recipe.skill!=skill or recipe.affinity!=affinity or recipe.footwork!=footwork):
+		_shape(recipe,style,weapon,serial,code,precision,_zone,skill,affinity,footwork)
+	if until>=recipe.duration: return Vector4.ZERO
+	var t := 1.0-until/recipe.duration
+	# No phase is cached: pause, seek and speed changes still sample the
+	# exact continuous pose for this instant, including the quiet final gap.
+	var lift := smoothstep(recipe.start,recipe.raised_at,t)
+	lift*=1.0-recipe.correction*_accent(t,recipe.peak,0.142)
+	var shoulders := _shoulders(recipe.beats,recipe.duration,recipe.raised_at,until,lift,recipe.steady,recipe.swing)
+	var settle := smoothstep(recipe.settle_at,0.987,t)
+	var sway := recipe.reach*(smoothstep(0.034,recipe.transfer,t)-recipe.recover*settle)
+	var lower := smoothstep(recipe.lower_start,recipe.lower_end,t)
+	var crouch := recipe.depth*lower*(1.0-0.067*settle)*recipe.crouch_weight
 	return Vector4(lift,shoulders,clampf(sway,-1.0,1.0),crouch)

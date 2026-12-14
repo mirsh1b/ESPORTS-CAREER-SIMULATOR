@@ -20,6 +20,7 @@ const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
 const Period = preload("res://scripts/dm_period_view.gd")
+const RhythmView = preload("res://scripts/dm_rhythm_view.gd")
 const RecordView = preload("res://scripts/dm_record_view.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const RivalView = preload("res://scripts/dm_rival_view.gd")
@@ -2370,46 +2371,36 @@ static func _rhythm_text(ui,rhythm: Dictionary) -> String:
 	var en: String = {"COLD":"Cold start","WARMING":"Warming up","PEAK":"Peak","FADING":"Focus fading","IDLE":"No opponents"}.get(phase,"—")
 	return localize(ui,ru,en)+" · "+"Фокус %.0f%%"%float(rhythm.get("focus",0.0))+" · %+.1f"%float(rhythm.get("modifier",0.0))
 
-static func _session_rhythm(ui,root: Control,s: Dictionary) -> void:
+static func _session_rhythm(_ui,root: Control,s: Dictionary) -> void:
 	var last: Dictionary = s["last_session"]
-	var timeline: Array = last.get("timeline",[]) if last.get("timeline",[]) is Array else []
-	# Older sessions may have incomplete slices. Use the same valid set for the table and graph.
-	timeline=timeline.filter(func(part): return part is Dictionary and int(part.get("minutes",0))>0 and part.has_all(["k","d","hs","start","focus_sum","modifier_sum","opponents_sum"]))
-	if timeline.is_empty():
-		return
-	var box := panel(root,"Динамика последней тренировки")
-	box.add_child(label("Фактические 6-минутные отрезки · K/D зависит и от состава сервера",12,MUTED,true))
-	var table := _table(box,["Минуты","K / D","K/D","HS%","Фокус","Соперники","Фаза"],"DMRhythmHistory",mini(345,62+timeline.size()*35))
-	studio_tree(table)
-	table.set_column_expand_ratio(6,2)
-	var head := table.create_item()
-	for part: Dictionary in timeline:
-		var duration := int(part["minutes"])
-		var k := int(part["k"])
-		var d := int(part["d"])
-		var hs := int(part["hs"])
-		var item := table.create_item(head)
-		var phase := _rhythm_text(ui,{"phase":part.get("phase","IDLE"),"focus":float(part["focus_sum"])/duration,"modifier":float(part["modifier_sum"])/duration}).split(" · ")[0]
-		var data := ["%d–%d"%[int(part["start"]),int(part["start"])+duration],"%d / %d"%[k,d],DMScores.ratio(k,d),DMScores.hs_percent(k,hs),"%.0f%%"%(float(part["focus_sum"])/duration),"%.1f"%(float(part["opponents_sum"])/duration),phase]
-		for j in range(data.size()):
-			_cell(item,j,str(data[j]),ICE if j==4 else WHITE)
-	# Keep individual six-minute blocks: the final one may be shorter.
-	Studio.title(box,"Убийства в минуту","Последние 12 отрезков. Внизу указана минута окончания каждого из них.")
-	var bars := row(box,10)
+	var review := RhythmView.render(root,last,SessionReportUI.visit_clock(last))
+	if review.is_empty(): return
+	studio_tree(review["table"])
+	var box: Control=review["box"]
+	var timeline: Array=review["rows"]
+	Studio.title(box,"Фраги в минуту","Последние 12 сохранённых отрезков. Под столбцом указана минута окончания.")
+	# Wrap at the actual width rather than stretching a narrow statistics tab.
+	var bars := HFlowContainer.new()
+	bars.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	bars.add_theme_constant_override("h_separation",7)
+	bars.add_theme_constant_override("v_separation",6)
+	box.add_child(bars)
 	var start := maxi(0,timeline.size()-12)
 	var max_rate := 1.0
 	for i in range(start,timeline.size()):
-		var part: Dictionary=timeline[i]
-		max_rate=maxf(max_rate,float(part.get("k",0))/maxf(1.0,float(part.get("minutes",0))))
+		max_rate=maxf(max_rate,float(timeline[i]["pace"]))
 	for i in range(start,timeline.size()):
 		var part: Dictionary=timeline[i]
-		var rate := float(part.get("k",0))/maxf(1.0,float(part.get("minutes",0)))
-		var col := Studio.tile(bars,ALT,9)
-		var tint := GREEN if part.get("phase","")=="PEAK" else ICE
-		Studio.copy(col,"%.2f"%rate,21,tint,true)
-		studio_bar(col,rate/max_rate,tint)
-		var mark := int(part.get("start",0))+int(part.get("minutes",0))
-		Studio.copy(col,"%d мин"%mark,14,MUTED)
+		var rate := float(part["pace"])
+		var col := Studio.tile(bars,ALT,8)
+		var card := col.get_parent() as Control
+		card.size_flags_horizontal=Control.SIZE_FILL
+		card.custom_minimum_size.x=77
+		var tint := GREEN if part["peak"] else ICE
+		Studio.copy(col,str(part["cells"][7]),19,tint,true)
+		var bar := studio_bar(col,maxf(0.0,rate)/max_rate,tint)
+		if rate<0: bar.modulate.a=0.0
+		Studio.copy(col,"%d мин"%int(part["end"]),14,MUTED)
 
 static func _personal_tabs(tabs: TabContainer) -> void:
 	tabs.add_theme_stylebox_override("panel",StyleBoxEmpty.new())

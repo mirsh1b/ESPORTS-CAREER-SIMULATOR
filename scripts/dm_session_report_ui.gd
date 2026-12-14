@@ -8,6 +8,7 @@ const Score = preload("res://scripts/dm_view/scoreboard.gd")
 const Report = preload("res://scripts/dm_session_report.gd")
 const Clock = preload("res://scripts/dm_session_clock.gd")
 const Period = preload("res://scripts/dm_period_view.gd")
+const RhythmView = preload("res://scripts/dm_rhythm_view.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const FOCUS_KEY := &"dm_personal_refresh_focus"
@@ -111,6 +112,7 @@ static func open_visit(ui,session: Dictionary) -> void:
 	_overview(sheet,session,compact)
 	_practice(sheet,session)
 	_records(sheet,session)
+	RhythmView.render(sheet,session,visit_clock(session),true,compact)
 	_weapons(sheet,session,DM.tier(ui.career)!="FREE")
 	dialog.popup_centered(area)
 

@@ -1500,38 +1500,47 @@ static func record(p: Dictionary, day: int, minute: int, background: bool = fals
 			s["weeks"].erase(old)
 
 
-# Read the shared DM registry without creating a circular script dependency.
+# Read-only membership sources. Iterate the two sides in their original
+# order rather than concatenating an array per room on every world poll.
+const _BUSY_SIDES := ["ours","theirs"]
+const _BUSY_GROUPS := ["ids","party"]
+const _BUSY_EMPTY := []
+
 # Snapshot only for one synchronous roster/eligibility scan. Never retain across ticks.
 static func faceit_busy_index(c: Dictionary,live_owners: Variant = null) -> Dictionary:
 	var ids: Dictionary = live_owners.duplicate() if live_owners is Dictionary else {}
 	if live_owners==null:
-		for game in c.get("live_faceit",{}).get("active",[]):
+		for game in c.get("live_faceit",_EMPTY_READ).get("active",_BUSY_EMPTY):
 			if not game is Dictionary: continue
-			var lobby: Dictionary = game.get("lobby",{})
-			for row in lobby.get("ours",[])+lobby.get("theirs",[]):
-				if row is Dictionary:
-					ids[Accounts.owner_id(str(row.get("id","")))]=true
-	var queue: Dictionary = c.get("shared_faceit_queue",{})
-	var human: Dictionary = queue.get("human",{})
-	for id in human.get("ids",[])+human.get("party",[]):
-		ids[Accounts.owner_id(str(id))]=true
-	for id in queue.get("entries",{}):
+			var lobby: Dictionary = game.get("lobby",_EMPTY_READ)
+			for side in _BUSY_SIDES:
+				for row in lobby.get(side,_BUSY_EMPTY):
+					if row is Dictionary:
+						ids[Accounts.owner_id(str(row.get("id","")))]=true
+	var queue: Dictionary = c.get("shared_faceit_queue",_EMPTY_READ)
+	var human: Dictionary = queue.get("human",_EMPTY_READ)
+	for field in _BUSY_GROUPS:
+		for id in human.get(field,_BUSY_EMPTY):
+			ids[Accounts.owner_id(str(id))]=true
+	for id in queue.get("entries",_EMPTY_READ):
 		ids[id]=true
 	return ids
 
 static func faceit_busy(c: Dictionary,id: String,busy_index: Variant = null) -> bool:
 	var owner := Accounts.owner_id(id)
 	if busy_index is Dictionary: return busy_index.has(owner)
-	var queue: Dictionary = c.get("shared_faceit_queue",{})
-	var human: Dictionary = queue.get("human",{})
-	for member in human.get("ids",[])+human.get("party",[]):
-		if Accounts.owner_id(str(member))==owner: return true
-	if queue.get("entries",{}).has(owner): return true
-	var live: Dictionary = c.get("live_faceit",{})
-	for game in live.get("active",[]):
-		var lobby: Dictionary = game.get("lobby",{})
-		for row in lobby.get("ours",[])+lobby.get("theirs",[]):
-			if Accounts.owner_id(str(row.get("id","")))==owner: return true
+	var queue: Dictionary = c.get("shared_faceit_queue",_EMPTY_READ)
+	var human: Dictionary = queue.get("human",_EMPTY_READ)
+	for field in _BUSY_GROUPS:
+		for member in human.get(field,_BUSY_EMPTY):
+			if Accounts.owner_id(str(member))==owner: return true
+	if queue.get("entries",_EMPTY_READ).has(owner): return true
+	var live: Dictionary = c.get("live_faceit",_EMPTY_READ)
+	for game in live.get("active",_BUSY_EMPTY):
+		var lobby: Dictionary = game.get("lobby",_EMPTY_READ)
+		for side in _BUSY_SIDES:
+			for row in lobby.get(side,_BUSY_EMPTY):
+				if Accounts.owner_id(str(row.get("id","")))==owner: return true
 	return false
 
 static func dm_busy(c: Dictionary, id: String, day: int, minute: int) -> bool:

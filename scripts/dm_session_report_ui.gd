@@ -7,6 +7,7 @@ const DM = preload("res://scripts/cybershoke.gd")
 const Score = preload("res://scripts/dm_view/scoreboard.gd")
 const Report = preload("res://scripts/dm_session_report.gd")
 const Clock = preload("res://scripts/dm_session_clock.gd")
+const Period = preload("res://scripts/dm_period_view.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const FOCUS_KEY := &"dm_personal_refresh_focus"
@@ -113,35 +114,90 @@ static func open_visit(ui,session: Dictionary) -> void:
 	_weapons(sheet,session,DM.tier(ui.career)!="FREE")
 	dialog.popup_centered(area)
 
+# Reading a tab must not call DM.personal(), which bootstraps a saved career
+# total from at most 20 visits. Keep the source and clock next to the UI copy.
+static func personal_view(s: Dictionary) -> Dictionary:
+	var coverage := {}
+	var raw := Period.lifetime(s,"you",coverage)
+	var archive := bool(coverage.get("retained",false))
+	var recorded: bool=s.get("personal") is Dictionary and not s["personal"].is_empty()
+	if not archive and not recorded: raw={}
+	var view := {"archive":archive,"incomplete":bool(coverage.get("incomplete",false))}
+	for field in ["sessions","minutes","k","d","hs"]:
+		view[field]=Period.count(raw,field)
+		if not raw.is_empty() and view[field]<0: view["incomplete"]=true
+	if view["hs"]>view["k"]:
+		view["hs"]=-1
+		view["incomplete"]=true
+	# Tail ticks are additional fractions, not a second copy of whole minutes.
+	# If any of their counters is missing, show only a provable lower bound.
+	var sessions := int(view["sessions"])
+	var minutes := int(view["minutes"])
+	var timed := Period.count(raw,"clock_visits")
+	var tail := Period.count(raw,"clock_tail_ticks")
+	var duration := "≥ %d мин"%minutes if minutes>0 else "—"
+	var ticks := -1
+	if sessions>0 and minutes>=0 and timed>0 and timed<=sessions and tail>=0:
+		if Clock.total_ticks(raw)>0:
+			duration=Clock.total_time(raw)
+			if timed==sessions: ticks=Clock.total_ticks(raw)
+	view["elapsed"]=duration
+	view["exact_ticks"]=ticks
+	view["partial_time"]=ticks<0 and (sessions>0 or minutes>0)
+	var gains: Dictionary=raw["gain"].duplicate(false) if raw.get("gain") is Dictionary else {}
+	if archive:
+		# Never sum through a missing receipt or infer a zero for an absent skill.
+		for visit in s["history"]:
+			if not visit is Dictionary or not visit.get("gain") is Dictionary:
+				gains.clear()
+				break
+			for key in visit["gain"]:
+				if not _known_gain(visit["gain"][key]): gains.erase(key)
+	view["gain"]=gains
+	return view
+
+static func _known_gain(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and value>=0
+
+static func gain_label(gains: Dictionary,key: String) -> String:
+	return "+%.3f"%float(gains[key]) if _known_gain(gains.get(key)) else "—"
+
+# A classic visit is timed in whole minutes. A live visit that lost its
+# sub-minute clock keeps only a lower bound, never an invented pace.
+static func visit_clock(session: Dictionary) -> Dictionary:
+	var minutes := Period.count(session,"minutes")
+	var ticks := Clock.measured(session) if Period._valid_time(session) else -1
+	if ticks>0 and ticks>=minutes*Clock.MINUTE:
+		return {"ticks":ticks,"elapsed":Clock.format_ticks(ticks),"whole":false}
+	if minutes>0 and not session.has("live_visit") and not session.has("elapsed_ticks") and not session.has("elapsed_seconds"):
+		return {"ticks":minutes*Clock.MINUTE,"elapsed":"%d мин"%minutes,"whole":true}
+	return {"ticks":-1,"elapsed":"≥ %d мин"%minutes if minutes>0 else "—","whole":false}
+
 static func _overview(sheet: Control,session: Dictionary,compact: bool) -> void:
 	var box := Studio.tile(sheet,Color("#102c2c"),14,Color("#236661"))
 	Studio.copy(box,visit_stamp(session),14,Studio.MUTE,true,true)
 	var line := Studio.line(box,8)
 	Studio.copy(line,DM.Maps.history_label(session),23,Studio.INK,true,true)
-	var ticks := Clock.measured(session)
-	var minutes := maxi(0,int(session.get("minutes",0)))
-	var whole_only := ticks<0 and minutes>0 and not session.has("live_visit")
-	var unknown_time := not whole_only and (ticks<=0 or ticks<minutes*Clock.MINUTE)
-	var elapsed := Clock.session_time(session)
-	if whole_only: ticks=minutes*Clock.MINUTE
-	elif unknown_time:
-		ticks=-1
-		elapsed="≥ %d мин"%minutes if minutes>0 else "—"
+	var clock := visit_clock(session)
+	var ticks := int(clock["ticks"])
+	var whole_only := bool(clock["whole"])
+	var unknown_time := ticks<0
+	var elapsed := str(clock["elapsed"])
 	var duration := Studio.copy(line,elapsed,23,Studio.MINT,true)
 	duration.name = "DMVisitTime"
-	var target := int(session.get("target_minutes",0))
+	var target := Period.count(session,"target_minutes")
 	var reason := Report.end_text(session)
 	if target>0: reason += "   ·   Лимит: %d мин"%target
 	Studio.copy(box,reason,15,Studio.INK,false,true)
-	var k := int(session.get("k",-1))
-	var d := int(session.get("d",-1))
-	var hs := int(session.get("hs",-1))
+	var k := Period.count(session,"k")
+	var d := Period.count(session,"d")
+	var hs := Period.count(session,"hs")
 	var grid := GridContainer.new()
 	grid.columns = 2 if compact else 4
 	grid.add_theme_constant_override("h_separation",6)
 	grid.add_theme_constant_override("v_separation",6)
 	box.add_child(grid)
-	var pair := "%d / %d"%[k,d] if k>=0 and d>=0 else "—"
+	var pair := Period.score(session)
 	Studio.metric(grid,"Фраги / смерти",pair,Studio.INK,21)
 	Studio.metric(grid,"K/D",Score.ratio(k,d),Studio.MINT,21)
 	Studio.metric(grid,"В голову",Score.hs_percent(k,hs),Studio.ICE,21)
@@ -158,15 +214,22 @@ static func _practice(sheet: Control,session: Dictionary) -> void:
 	var box := Studio.tile(sheet)
 	var header := Studio.line(box)
 	Studio.copy(header,"Развитие",18,Studio.INK,true,true)
-	if session.has("energy"): Studio.copy(header,"Потрачено энергии: %d"%int(session["energy"]),14,Studio.MUTE)
+	var energy := Period.count(session,"energy")
+	if energy>=0: Studio.copy(header,"Потрачено энергии: %d"%energy,14,Studio.MUTE)
 	var gains: Array[String] = []
 	var values: Variant = session.get("gain")
-	if values is Dictionary:
-		for key in NAMES:
-			var change := float(values.get(key,0.0))
-			if change>0.0: gains.append("%s +%.3f"%[NAMES[key],change])
 	var headline := "Нет сохранённых данных о навыках"
-	if values is Dictionary: headline = "Без прироста навыков" if gains.is_empty() else "     ·     ".join(gains)
+	if values is Dictionary:
+		var complete := true
+		for key in values:
+			if not NAMES.has(key) or not _known_gain(values[key]):
+				complete=false
+				break
+		for key in NAMES:
+			if not _known_gain(values.get(key)): continue
+			if float(values[key])>0.0: gains.append("%s +%.3f"%[NAMES[key],float(values[key])])
+		if complete: headline="Без прироста навыков"
+		if not gains.is_empty(): headline="     ·     ".join(gains)+("" if complete else "  ·  неполные данные")
 	Studio.copy(box,headline,16,Studio.MINT if not gains.is_empty() else Studio.MUTE,true,true)
 	var context := Report.practice_text(session)
 	if not context.is_empty(): Studio.copy(box,context,15,Studio.MUTE,false,true)

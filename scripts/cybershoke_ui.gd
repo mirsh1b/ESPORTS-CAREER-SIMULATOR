@@ -19,6 +19,7 @@ const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionReportUI = preload("res://scripts/dm_session_report_ui.gd")
+const Period = preload("res://scripts/dm_period_view.gd")
 const RecordView = preload("res://scripts/dm_record_view.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const RivalView = preload("res://scripts/dm_rival_view.gd")
@@ -2441,22 +2442,26 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	ProgressUI.build(ui,views[0],s,focus)
 	var box := studio_panel(views[1])
 	var header := row(box,8)
-	Studio.title(header,"История тренировок","Итоги за карьеру и до 20 последних тренировок. Двойной щелчок по строке открывает отчёт.")
+	var total := SessionReportUI.personal_view(s)
+	var source := "Итоги за карьеру и до 20 последних тренировок."
+	if total["archive"]: source="Только по сохранённым тренировкам (до 20). Общего итога нет."
+	elif total["incomplete"]: source="Итог за карьеру сохранился не полностью. В списке до 20 тренировок."
+	elif total["sessions"]<0: source="Здесь появятся итоги тренировок и до 20 последних отчётов."
+	Studio.title(header,"История тренировок",source+" Двойной щелчок по строке открывает отчёт.")
 	var profile_link := studio_button(header,"Мой профиль DM  ›",Callable(ui,"_dm_open_platform_profile").bind("you"),"DMOwnProfileLink")
 	profile_link.size_flags_horizontal=Control.SIZE_FILL
 	profile_link.custom_minimum_size.x=206
-	var total := SessionClock.with_retained(DM.personal(ui.career),SessionClock.retained(s["history"],false).get("all",{}))
 	var metrics := row(box)
-	for value in [["Сессии",str(total["sessions"])],["Время",SessionClock.total_time(total)],["K / D","%d / %d"%[total["k"],total["d"]]],["K/D",DMScores.ratio(int(total["k"]),int(total["d"]))],["HS%",_live_hs(total)]]:
+	for value in [["Сессии",Period.label(int(total["sessions"]))],["Время",total["elapsed"]],["K / D",Period.score(total)],["K/D",Period.ratio(total)],["HS%",Period.heads(total)]]:
 		var measure := Studio.metric(metrics,str(value[0]),str(value[1]),GREEN if value[0]=="K/D" else WHITE)
 		measure.mouse_filter=Control.MOUSE_FILTER_STOP
 		measure.tooltip_text="%s: %s"%[value[0],value[1]]
-	if SessionClock.partly_measured(total):
+	if total["partial_time"]:
 		Studio.copy(box,SessionClock.PARTIAL_HINT,14,MUTED,false,true)
 	var gains: Dictionary=total["gain"]
 	var gain_line := row(box,8)
 	for key in Attributes.MECHANICS:
-		var chip := server_strong("%s    +%.3f"%[skill_name(ui,key),float(gains.get(key,0.0))],16,GREEN)
+		var chip := server_strong("%s    %s"%[skill_name(ui,key),SessionReportUI.gain_label(gains,key)],16,GREEN)
 		chip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		chip.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		chip.add_theme_stylebox_override("normal",style(Color("#10332e"),Color("#23574e"),9))
@@ -2472,9 +2477,10 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 		if not session is Dictionary or session.is_empty(): continue
 		var item := history.create_item(head)
 		item.set_metadata(0,session)
-		var k := int(session.get("k",-1))
-		var d := int(session.get("d",-1))
-		var data := [SessionReportUI.visit_stamp(session),DM.Maps.history_label(session),SessionReport.loadout_title(session),SessionClock.session_time(session),str(k) if k>=0 else "—",str(d) if d>=0 else "—",DMScores.ratio(k,d),_live_hs(session)]
+		var k := Period.count(session,"k")
+		var d := Period.count(session,"d")
+		var data := [SessionReportUI.visit_stamp(session),DM.Maps.history_label(session),SessionReport.loadout_title(session),
+			SessionReportUI.visit_clock(session)["elapsed"],Period.label(k),Period.label(d),DMScores.ratio(k,d),Period.heads(session)]
 		var hint := "Открыть отчёт  ·  "+SessionReport.end_text(session)
 		for j in range(data.size()):
 			_cell(item,j,str(data[j]),GREEN if j==6 and d>0 and k>d else WHITE)
@@ -3157,13 +3163,13 @@ static func _summary_values(parent: Control,ui,a: Array,session_total: Dictionar
 	var ticks := int(a[0])*SessionClock.MINUTE
 	var elapsed := "%d мин"%int(a[0]) if ticks>0 else "—"
 	if not session_total.is_empty():
-		ticks = -1 if SessionClock.partly_measured(session_total) else SessionClock.total_ticks(session_total)
-		elapsed = SessionClock.total_time(session_total)
+		ticks = int(session_total["exact_ticks"])
+		elapsed = str(session_total["elapsed"])
 	for entry in [["K/D",DMScores.ratio(k,d)],["HS%",DMScores.hs_percent(k,int(a[3]))],["K/min",SessionClock.per_minute(k,ticks)],["Время",elapsed]]:
 		var amount := Studio.metric(metrics,str(entry[0]),str(entry[1]),GREEN if entry[0]=="K/D" else WHITE,25)
 		amount.mouse_filter=Control.MOUSE_FILTER_STOP
 		amount.tooltip_text="%s: %s"%[entry[0],entry[1]]
-		if not session_total.is_empty() and SessionClock.partly_measured(session_total) and entry[0] in ["K/min","Время"]:
+		if not session_total.is_empty() and session_total["partial_time"] and entry[0] in ["K/min","Время"]:
 			amount.tooltip_text+="\n"+SessionClock.PARTIAL_HINT
 
 # Use the same recorded career ledger as the profile's weapon bars, not
@@ -3415,15 +3421,14 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		studio_rule(identity)
 		var hero := studio_panel(layout)
 		var summary := row(hero)
-		Studio.copy(summary,"Статистика за карьеру",19,WHITE,true,true)
-		var legacy := DM.personal(c) if id=="you" else ProfileView.entry(s,"npc_totals",id)
+		var legacy := SessionReportUI.personal_view(s) if id=="you" else ProfileView.entry(s,"npc_totals",id)
+		var archived: bool=id=="you" and bool(legacy["archive"])
+		Studio.copy(summary,"Статистика по архиву" if archived else "Статистика за карьеру",19,WHITE,true,true)
+		if archived: Studio.copy(hero,"Только сохранённые тренировки (до 20). Общего итога за карьеру нет.",14,Studio.GOLD,false,true)
 		var all_time := []
 		for field in ["minutes","k","d","hs"]: all_time.append(CareerDM._whole(legacy.get(field)))
 		if all_time[3]>all_time[1]: all_time[3]=-1
-		var visit_total := {}
-		if id=="you" and not all_time.has(-1) and CareerDM._whole(legacy.get("sessions"))>=0:
-			visit_total=SessionClock.with_retained(legacy,SessionClock.retained(s["history"],false).get("all",{}))
-		_summary_values(hero,ui,all_time,visit_total)
+		_summary_values(hero,ui,all_time,legacy if id=="you" else {})
 		var k_text := str(all_time[1]) if int(all_time[1])>=0 else "—"
 		var d_text := str(all_time[2]) if int(all_time[2])>=0 else "—"
 		Studio.copy(summary,"Убийства / смерти    %s / %s"%[k_text,d_text],16,MUTED,true)
@@ -3432,7 +3437,7 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		var session_note := str(session_count) if session_count>=0 else "—"
 		var minute_note := str(detail["minutes"]) if int(detail["minutes"])>=0 else "—"
 		identity.add_child(label("Сессии: %s · полных минут в разбивке: %s"%[session_note,minute_note],13,STUDIO_MUTE,true))
-		if bool(detail["incomplete"]) or (not legacy.is_empty() and all_time.has(-1)):
+		if bool(detail["incomplete"]) or (bool(legacy["incomplete"]) if id=="you" else not legacy.is_empty() and all_time.has(-1)):
 			identity.add_child(label("Сохранилась только часть данных. Показываем подтверждённые записи.",12,Studio.GOLD,true))
 		var history_days: Dictionary=detail["days"]
 		var has_detail: bool=not detail["maps"].is_empty() or not detail["weapons"].is_empty() or not history_days.is_empty()

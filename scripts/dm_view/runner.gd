@@ -1,6 +1,7 @@
 extends "res://scripts/dm_view/stride.gd"
 
 const Gesture = preload("res://scripts/dm_view/gesture.gd")
+const ActionPhrase = preload("res://scripts/dm_view/action_phrase.gd")
 const Stance = preload("res://scripts/dm_view/stance.gd")
 const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const Costume = preload("res://scripts/dm_view/costume.gd")
@@ -29,6 +30,8 @@ var manner := "BALANCED"
 var contact_target := Vector2.ZERO
 var _stance := Vector2.ZERO
 var _contact_stance := Stance.new()
+var _phrase := ActionPhrase.new()
+var _upper := Vector3.ZERO
 var readiness := 0.0
 var warm := 0.0
 var variant := "BODY"
@@ -209,6 +212,7 @@ func finish_facing(serial: int, point: Vector3, dt: float) -> void:
 
 func cancel_accent() -> void:
 	clear_burst()
+	_phrase.reset()
 	_contact_stance.reset()
 	fired = 0.0
 	action_age = 1.0
@@ -232,6 +236,8 @@ func clear_burst() -> void:
 func confirm_burst(event: Dictionary) -> void:
 	# All confirmed sources pass here, including those with no extra accent.
 	if uid!="you":
+		_phrase.select(code,int(event.id),manner,expression,footwork)
+		_phrase.confirm(spawn_age)
 		_contact_stance.confirm(spawn_age,code,int(event.id),_stance.y,footwork,expression.y)
 	if not bool(event.get("burst",false)) or event.head or event.weapon!=costume.weapon_id: return
 	burst = BurstPose.new(event,action_age,code,manner,expression,affinity)
@@ -256,6 +262,14 @@ func direct_pose(point: Vector3,amount: float) -> void:
 # The same transform therefore drives the visible prop, hands and glint.
 func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse: float, stagger: float, relax: float, breath: float, fold: float, style: int) -> void:
 	super._pose_prop(hip,turn,approach,crouch,pulse,stagger,relax,breath,fold,style)
+	# A small local chest twist only. Keep the hip, helmet, tracked point
+	# and original cue axis separate from this shoulder articulation.
+	if _upper.x!=0.0:
+		body.transform = Transform3D(turn*Basis(Vector3.UP,near_side*_upper.x),hip)
+	if _upper.z!=0.0:
+		var bank := near_side*_upper.z
+		marker.transform = Transform3D(marker.basis*Basis(Vector3.RIGHT,bank),marker.position+Vector3.BACK*(0.15*bank))
+		tip = marker.transform*marker.flash
 	if falling or _aim_weight<=0.0: return
 	var carry := Transform3D(_tilt,hip+_shift-_tilt*hip)
 	var point := carry.affine_inverse()*(transform.affine_inverse()*_look_at)
@@ -266,6 +280,11 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 	marker.transform = Transform3D(axes.slerp(correction*axes,clampf(_aim_weight,0,1)),marker.position)
 	tip = marker.transform*marker.flash
 
+# Athlete solves both wrists after _pose_prop and before the stride carry.
+# Keep the elbows attached to the newly rotated shoulders, not the old ones.
+func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
+	super._pose_arm(i,hip,body.transform.basis if _upper.x!=0.0 else turn,fold)
+
 # Only an already committed encounter can drive this pose. Neither the
 # pose nor any individual shoulder pulse creates a hit, sound or stat.
 func prepare(event: Dictionary, lateral_room: float) -> void:
@@ -273,6 +292,8 @@ func prepare(event: Dictionary, lateral_room: float) -> void:
 	var cue := Gesture.cue(manner,costume.weapon_id,int(event.id),code,dexterity,str(event.zone),float(event.until),expression,affinity,footwork)
 	readiness = clampf(cue.x,0.0,1.0)
 	warm = clampf(cue.y,0.0,0.55)
+	if uid!="you" and readiness>0.0:
+		_phrase.select(code,int(event.id),manner,expression,footwork)
 	# Movement is independent of weapon style. Cleaner transitions and a
 	# smaller correction at the end of a weight shift for practiced movers.
 	var trim := (1.0-footwork)*0.111*sin(23.0*float(event.until)+code%9)
@@ -338,4 +359,14 @@ func animate(dt: float) -> void:
 	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)
 	# Pose only: never extend fired, focus or the root's turn lock.
 	var accent := maxf(maxf(fired,warm),_burst_lift())
+	_upper = Vector3.ZERO
+	if uid!="you" and not falling:
+		var relative := Vector2(near_side*_stance.x,_stance.y)
+		_upper = _phrase.sample(spawn_age,readiness,relative,accent,fresh)
+		# Return the prop to the unmodified rig before any glint or reveal.
+		if fresh or fired>0.0 or warm>0.0 or burst or readiness>=0.72:
+			_upper.y = 0.0
+			_upper.z = 0.0
+		elif _upper.y!=0.0:
+			relax = clampf(relax+_upper.y,0.0,0.40)
 	pose(pose_id,elapsed+_breath_offset,lerpf(0.922,0.813,footwork),accent,stagger,drop,relax,variant if falling else "BODY",marker.mode)

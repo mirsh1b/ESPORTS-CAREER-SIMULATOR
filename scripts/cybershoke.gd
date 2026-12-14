@@ -503,14 +503,19 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	var quality := clampf(float(opponents)/10.0,0.65,1.0)
 	var remaining := minutes
 	var practice_remaining := credit
+	var history_due := false
 	while remaining>0:
 		var step := mini(STEP,remaining)
 		_dm_condition_load(form,step)
 		if practice_remaining>0 and not data.is_empty():
 			var trained := mini(step,practice_remaining)
-			Attributes.practice_dm_credit(p,data,keys,quality,day,float(trained)/float(STEP))
+			if Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP)):
+				history_due=true
 			practice_remaining-=trained
 		remaining-=step
+	# One same-day history row is overwritten by every successful step;
+	# no yield or observer can see intermediate rows inside this window.
+	if history_due: Attributes.record_history(p)
 	if credit>0 and opponents>=2:
 		TrainingPlan.practice(p,day,credit,true)
 

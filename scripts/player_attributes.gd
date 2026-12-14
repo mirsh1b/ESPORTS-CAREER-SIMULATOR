@@ -780,7 +780,7 @@ static func _begin_growth(profile: Dictionary, data: Dictionary, source: String,
 	var learning := prospect_growth(profile,int(ledger["day"]))
 	return {"data":data,"source":source,"keys":keys,"broad":broad,"cap":cap,"learning":learning,"credit":credit,"quality":quality,"ledger":ledger,"age_budget":age_budget}
 
-static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFloat64Array) -> float:
+static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFloat64Array, defer_history: bool = false) -> float:
 	if job.is_empty(): return 0.0
 	var data: Dictionary=job["data"]
 	var ledger: Dictionary=job["ledger"]
@@ -835,16 +835,16 @@ static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFlo
 			total+=allowed
 	ledger["last"] = {"source":source,"units":credit,"gain":total / 10.0,"quality":quality,"attributes":gains}
 	profile["skill"] = _record_peak(data)
-	# Match practice writes this same day after it has also applied map
-	# knowledge. There is no observer or yield between these two updates.
-	if source not in MATCH_SOURCES:
+	# Match practice writes this same day after applying map knowledge.
+	# Atomic background DM windows also publish once after the last step.
+	if not defer_history and source not in MATCH_SOURCES:
 		record_history(profile)
 	return credit
 
-static func _player_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0) -> float:
+static func _player_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0, defer_history: bool = false) -> float:
 	var job:=_begin_growth(profile,data,source,keys,broad,intensity,activity_day,unit_scale)
 	if job.is_empty(): return 0.0
-	return _finish_growth(profile,job,_native_growth_values(data,keys,broad,float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"])))
+	return _finish_growth(profile,job,_native_growth_values(data,keys,broad,float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"])),defer_history)
 
 # Only detached, mutually independent NPC profiles may enter this routine.
 # Preparation and publication still use the original ledger/age cap methods.
@@ -1334,6 +1334,11 @@ static func practice_aim(profile: Dictionary, mode: String, activity_day: int = 
 # The NPC caller reuses the already validated development dictionary for a batch.
 static func practice_dm_credit(profile: Dictionary,data: Dictionary,keys: Array,quality: float,activity_day: int,unit_scale: float = 1.0) -> void:
 	_player_growth(profile,data,"DEATHMATCH",keys,0.0,quality,activity_day,unit_scale)
+
+# The caller commits history before leaving the synchronous DM window.
+# Never defer the training ledger, fatigue-dependent learning or peak checks.
+static func practice_dm_credit_deferred(profile: Dictionary,data: Dictionary,keys: Array,quality: float,activity_day: int,unit_scale: float) -> bool:
+	return _player_growth(profile,data,"DEATHMATCH",keys,0.0,quality,activity_day,unit_scale,true)>0.0
 
 static func practice_dm(profile: Dictionary, keys: Array, quality: float) -> Dictionary:
 	var data := ensure(profile)

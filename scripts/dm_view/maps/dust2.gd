@@ -110,6 +110,9 @@ const FURNISHINGS := {
 # Room, stable lane IDs at the two entrances, and inset walking arcs.
 # These add alternatives without opening a new district or moving a wall.
 const INTERIOR_ROUTES := [
+	# The lower elbow lies on the upper tunnel's approach. Transfer at
+	# that actual junction instead of overshooting to the hall and back.
+	[3,1,2],
 	# За световым пятном под кровлей нижнего тоннеля
 	[3,1,5,Vector2(-26.48,3.38), Vector2(-26.51,6.37)],
 	# В обход ящиков от тоннелей к площади T

@@ -129,7 +129,17 @@ static func view(session: Dictionary) -> Dictionary:
 	if not is_same(_active,session) or not _street: return result
 	if _street._pending: return _street._last_resolved.duplicate()
 	for p: Member in _street.walkers:
-		result[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,(p.life<<Trail.GENERATION) | int(p.down>0))
+		var flags := p.life<<Trail.GENERATION
+		if p.down>0.0:
+			flags |= Trail.DOWN
+		elif p.uid!="you":
+			# Tail settlement and re-opening the viewport are not a new
+			# observation. Preserve an ongoing NPC cue, never replay a step.
+			var other: Member = _street.members.get(p.focus)
+			if p.focus.is_empty() or (other and other.down<=0.0 and _street._same_sighting(p,other)):
+				if p.alert>0.0: flags |= Trail.ALERT
+				if other and p.lock>0.0: flags |= Trail.FOCUS
+		result[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,flags)
 	return result
 
 # The driver may distribute a fixed 12-tick receipt across several frames.

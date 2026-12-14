@@ -8,9 +8,11 @@ signal confirmed_impact(serial: int, source: Vector3, point: Vector3, feet: Vect
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const Network = preload("res://scripts/dm_view/network.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
+const Gaze = preload("res://scripts/dm_view/gaze.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 var players := {}
+var _gazes := {}
 var _patterns := {}
 var _world: Node3D
 var _rev := -1
@@ -33,6 +35,7 @@ func reconcile(flow: Flow) -> void:
 			_world.remove_child(person)
 			person.queue_free()
 			players.erase(id)
+			_gazes.erase(id)
 	for id in flow.people:
 		var row: Dictionary = flow.people[id]
 		if not players.has(id):
@@ -42,6 +45,18 @@ func reconcile(flow: Flow) -> void:
 			players[id] = person
 		else:
 			players[id].refresh(row)
+
+func _visible_sample(flow: Flow, id: String) -> Vector4:
+	var sample: Vector4 = flow.pose[id]
+	var flags := int(sample.w)
+	if id=="you" or (flags & Trail.DOWN)!=0: return sample
+	# A claimed pair can keep its last attention until the receipt ends.
+	# Stop renewing that pose only after the *displayed* fall. Empty
+	# attention with ALERT is a directional cue, not a missing person.
+	var seen: String = flow.attention.get(id,"")
+	if not seen.is_empty() and (not flow.pose.has(seen) or (int(flow.pose[seen].w) & Trail.DOWN)!=0):
+		sample.w = float(flags & ~(Trail.ALERT | Trail.FOCUS))
+	return sample
 
 func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 	var state := int(sample.w)
@@ -75,6 +90,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 	var peers := players.values()
 	var rewind := _cut!=flow.discontinuity
 	_cut = flow.discontinuity
+	if rewind: _gazes.clear()
 	impact_frame.emit(dt,quality,rewind)
 	_tick += 1
 	for person: Runner in peers:
@@ -88,8 +104,10 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		person.contact_target = Vector2.ZERO
 		person.direct_pose(person.last_target,person.fired)
 		person.visible = flow.pose.has(person.uid)
-		if not person.visible: continue
-		_follow(person,flow.pose[person.uid],dt,sounds)
+		if not person.visible:
+			_gazes.erase(person.uid)
+			continue
+		_follow(person,_visible_sample(flow,person.uid),dt,sounds)
 	for row in flow.footsteps:
 		sounds.step(Layout.lift(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
 	for pair in flow.preparing():
@@ -186,6 +204,12 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 			person.spawn_age += dt
 		else:
 			person.animate(dt)
+			if person.uid!="you" and not person.falling:
+				var gaze: Gaze = _gazes.get(person.uid)
+				if not gaze:
+					gaze = Gaze.new()
+					_gazes[person.uid] = gaze
+				gaze.pose(person,flow.pose[person.uid].y,plan)
 
 func _settle_without_shot(person: Runner, event: Dictionary) -> void:
 	# A confirmed fall still has weight if too many frames were missed
@@ -217,3 +241,4 @@ func reset() -> void:
 		_world.remove_child(person)
 		person.queue_free()
 	players.clear()
+	_gazes.clear()

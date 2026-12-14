@@ -65,7 +65,9 @@ static func live_pulse(c: Dictionary,ticks: int) -> bool:
 	if DM._live.inputs.is_empty():
 		var prepared := DM._prepare_slice_combat(c,DM._live.index,1,DM._live.start+1,s,false,ticks)
 		if not DM._live.begin(prepared,rows): return false
-	elif not DM._live.resume(rows,ticks):
+	# Nonempty inputs reached here only after contains(rows) above. This
+	# scope did not yield or replace a row between validation and use.
+	elif not DM._live._resume_checked(rows,ticks):
 		return false
 	pos += ticks
 	active.live_ticks = pos

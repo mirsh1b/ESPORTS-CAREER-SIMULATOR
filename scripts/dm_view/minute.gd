@@ -61,6 +61,11 @@ func invalidate() -> void:
 
 func resume(rows: Array,steps: int) -> bool:
 	if not contains(rows): return false
+	return _resume_checked(rows,steps)
+
+# A synchronous owner may reuse its immediately preceding contains check.
+# Other callers, including the independent practice arena, use resume().
+func _resume_checked(rows: Array,steps: int) -> bool:
 	if not packet.is_empty():
 		return Route.extend_live(session,packet.journey,steps)
 	var path := Route.prepare_live(session,rows,inputs.weights,steps,start+1,profiles)

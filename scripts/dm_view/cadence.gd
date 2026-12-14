@@ -408,13 +408,22 @@ func _choose(path: Trail,tick: int) -> void:
 		if not _set_up(p,early): continue
 		if mutual and (q.aim_ticks<AIM_SAMPLES or not _set_up(q,early)): continue
 		if not network.plan.clear(p.pos,q.pos): continue
+		var response_ticks := 0
+		if not mutual:
+			# A reply must fit before this offer owns either participant or
+			# influences the queue. Equality fits on the final packet tick.
+			var angle := absf(angle_difference(q.yaw,(p.pos-q.pos).angle()))
+			response_ticks = Trail.reply_ticks(angle)
+			if tick+response_ticks>Trail.WINDOW: continue
 		var held := mini(p.aim_ticks,q.aim_ticks) if mutual else p.aim_ticks
-		# Store the rotated traversal position to make ties deterministic.
-		offers.append(Vector4i(j,q.slot,0 if mutual else 1,held))
+		# Keep the rotated traversal order as the deterministic tie-breaker.
+		offers.append(Vector4i(j,q.slot,response_ticks,held))
 	if offers.is_empty(): return
 	if offers.size()>1:
 		offers.sort_custom(func(a: Vector4i,b: Vector4i) -> bool:
-			if a.z!=b.z: return a.z<b.z
+			# z==0 denotes mutual sight; a shorter turn must not outrank
+			# the older aim among two feasible one-sided contacts.
+			if (a.z==0)!=(b.z==0): return a.z==0
 			if a.w!=b.w: return a.w>b.w
 			return a.x<b.x)
 	# Prefer a ready contact that does not take a rival away from a
@@ -444,19 +453,9 @@ func _choose(path: Trail,tick: int) -> void:
 		var p: Member = walkers[(_turn+offer.x)%n]
 		var q: Member = walkers[offer.y]
 		taken |= (1<<p.slot)|(1<<q.slot)
-		var response_ticks := 0
-		if offer.z!=0:
-			# The kernel can legitimately award the point to either side.
-			# Leave room for an unanticipated reply without compressing the
-			# turn or advancing these people's route past the contact point.
-			var angle := absf(angle_difference(q.yaw,(p.pos-q.pos).angle()))
-			response_ticks = Trail.reply_ticks(angle)
-			if tick+response_ticks>Trail.WINDOW: continue
-		# A late unpaired offer is still subject to ordinary movement and
-		# sight next tick; it is not saved or promised a result.
 		p.idle = true
 		q.idle = true
-		path.append_pair(p.slot,q.slot,tick,response_ticks)
+		path.append_pair(p.slot,q.slot,tick,offer.z)
 
 func _frame(heard: Array) -> Trail.Frame:
 	var f := Trail.Frame.new()

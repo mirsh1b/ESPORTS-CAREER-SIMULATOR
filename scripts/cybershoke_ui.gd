@@ -688,7 +688,12 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		server_button_skin(pro,false)
 	# Optional drill details belong below the full roster, never above it.
 	_program_card(ui,root,s)
-	if connected and DisplayServer.get_name()!="headless" and not ui.get_viewport().disable_3d:
+	if connected:
+		var pulse: Callable = _training_pulse.bind(ui,tree,stats,live_fields)
+		if DisplayServer.get_name()=="headless" or ui.get_viewport().disable_3d:
+			# No 3D toggle here, but use the very same confirmed live table.
+			tree.set_meta("dm_training_pulse",pulse)
+			return
 		var normal := root.get_children().slice(server_row.get_index())
 		var arena := DMArena.new()
 		arena.name = "DMObservation"
@@ -697,9 +702,13 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		root.move_child(arena,server_row.get_index())
 		var index := int(active["server"])
 		arena.qualify = _arena_badges.bind(ui.career)
-		arena.training_live = _training_pulse.bind(ui,tree,stats,live_fields)
+		arena.training_live = pulse
+		arena.stage_created.connect(_attach_impacts)
 		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui))
-		DMImpacts.new().attach(arena)
+
+# The career overlay needs a real camera, and has no work on the roster.
+static func _attach_impacts(arena: DMArena) -> void:
+	DMImpacts.new().attach(arena)
 
 # Presentation snapshots only. Missing accounts have no badge, not a
 # placeholder rank. A human's actual contract is not in player_profile().
@@ -1131,7 +1140,14 @@ static func _build_subscriptions(ui,root: Control) -> void:
 static func sync_arena(ui, update_training: bool=true) -> void:
 	if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS" or not is_instance_valid(ui.page_container): return
 	var arena := ui.page_container.get_node_or_null("DMObservation") as DMArena
-	if not is_instance_valid(arena) or arena.is_queued_for_deletion(): return
+	if not is_instance_valid(arena):
+		if update_training:
+			var tree := ui.page_container.find_child("DMScoreboard",true,false) as Tree
+			if is_instance_valid(tree) and tree.has_meta("dm_training_pulse"):
+				var pulse: Callable = tree.get_meta("dm_training_pulse")
+				if pulse.is_valid(): pulse.call()
+		return
+	if arena.is_queued_for_deletion(): return
 	var state: Dictionary = ui.career.get("cybershoke",{})
 	var active: Dictionary = state.get("session",{})
 	var servers: Array = state.get("servers",[])

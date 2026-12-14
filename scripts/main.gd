@@ -1202,6 +1202,7 @@ func _open_career_page(page_id: String) -> void:
 		_open_link_identity("you")
 	else:
 		if page_id=="CLUBS": set_meta("club_focus_tag","")
+		if page_id=="CYBERSHOKE": dm_tab = "SERVERS"
 		_show_page(page_id)
 
 func _faceit_can_resume() -> bool:
@@ -9002,7 +9003,9 @@ func _dm_leave() -> void:
 
 # The host owns the mode for this visit, not a particular viewport instance.
 func _dm_roster_selected(active: Dictionary) -> bool:
-	return _dm_roster_mode and is_same(active,career.get("cybershoke",{}).get("session",{}))
+	# A stale/restored observer never counts as a request to watch in 3D.
+	if not _dm_clock_active() or not active.has("live_ticks"): return true
+	return _dm_roster_mode or not is_same(active,career.get("cybershoke",{}).get("session",{}))
 
 func _dm_switch_view(active: Dictionary,roster: bool) -> bool:
 	if not _dm_clock_available() or dm_waiting or not active.has("live_ticks"): return false
@@ -9168,6 +9171,7 @@ func _dm_enter(pro: bool = false) -> void:
 	_dm_roster_mode = false
 	_dm_fast_credit_usec = 0.0
 	dm_notice = ""
+	dm_tab = "SERVERS"
 	dm_waiting = not DM.can_join(career,dm_server)
 	if dm_waiting:
 		if not DM.queue(career,dm_server): dm_stop = true
@@ -9196,6 +9200,9 @@ func _dm_enter(pro: bool = false) -> void:
 	var joined := not dm_stop and not close_requested and not closing_career and (not pro or (DM.tier(career)=="ELITE" and DM.has_pro(career,dm_server))) and DM.join(career,dm_server,dm_weapon,dm_style)
 	dm_waiting = false
 	if joined:
+		# Start every real visit on the live roster, including queued and PRO
+		# joins. Only a deliberate view switch changes this during the visit.
+		_dm_roster_mode = true
 		var active: Dictionary = DM.state(career)["session"]
 		var target := int(get_meta("dm_target_minutes",0))
 		active["target_minutes"] = target if target in DMProgress.DURATIONS else 0

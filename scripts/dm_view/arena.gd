@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+signal stage_created(view)
+
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const Route = preload("res://scripts/dm_view/cadence.gd")
 const Ledger = preload("res://scripts/dm_view/ledger.gd")
@@ -62,8 +64,9 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_watch_button = _button("Арена 3D",_select.bind(true))
 	_table_button = _button("Состав и тренировка",_select.bind(false))
 	if ui.has_method("_dm_switch_view"):
+		_toolbar.move_child(_table_button,0)
 		_table_button.tooltip_text = "Скрыть арену и ускорить тренировку. Скорость и MAX — на верхней панели. Сервер и счёт сохранятся."
-		_watch_button.tooltip_text = "Вернуться к текущей игре в 3D на ×1. Пауза сохранится."
+		_watch_button.tooltip_text = "Открыть текущую игру в 3D на ×1. Пауза сохранится."
 	_score_button = _button("TAB   ·   Табло",_toggle_board)
 	_score_button.name = "DMShowScoreboard"
 	_score_button.custom_minimum_size.x = 168
@@ -179,41 +182,43 @@ func _select(live: bool, command: bool = true) -> void:
 	for node in _standard:
 		if is_instance_valid(node): node.visible = not live
 	for item in [_score_button,_speed_strip,_sound,_slider,_modes,_leave,display]: item.visible = live
-	# The impact layer binds to the camera in setup, including after reflow.
-	# _visibility disables rendering, input and sound on the roster.
-	if not stage:
+	var creating := live and not is_instance_valid(stage)
+	if creating:
 		stage = Stage.new(Route.plan_for(_session))
 		add_child(stage)
 		hud.stage = stage
 		picture.texture = stage.get_texture()
 		stage.quality(_quality)
 		_sync_sound()
-	_visibility()
+		stage_created.emit(self)
+	_visibility(creating)
 	if not live and training_live.is_valid(): training_live.call()
-	_fit()
 
-func _visibility() -> void:
-	if not is_instance_valid(stage): return
+func _visibility(creating: bool = false) -> void:
 	var on := is_visible_in_tree()
-	set_process(on and _live)
-	set_process_input(on and _live)
-	if not on or not _live: _cancel_gestures()
-	_drawable = on and _live
-	stage.audio.set_active(_drawable)
-	if not on or not _live:
-		stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	# Receipts describe the same visit in both views. Keep reading them on
+	# the roster, without constructing a SubViewport, world or audio bank.
 	if on and not _watching:
 		flow = Flow.new()
 		flow.open(_snapshot,Route.view(_session))
-		if streak_audio_enabled: stage.audio.follow_streaks(flow)
 		hud.flow = flow
 		hud.notice = ""
 		hud.notice_clock = 0.0
 		hud.ear_clock = 0.0
 		trace.open(_session)
-		stage.crowd.reset()
 	elif not on and _watching:
 		trace.close()
+	_drawable = on and _live and is_instance_valid(stage)
+	set_process(_drawable)
+	set_process_input(_drawable)
+	if not _drawable: _cancel_gestures()
+	if is_instance_valid(stage):
+		stage.audio.set_active(_drawable)
+		if not _drawable: stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if on and (creating or not _watching):
+			if streak_audio_enabled: stage.audio.follow_streaks(flow)
+			stage.crowd.reset()
+		if _drawable: _fit()
 	if on and not _live:
 		# The roster tab is a view of the same active server. It displays
 		# committed totals directly, so settle any unfinished presentation.
@@ -274,7 +279,7 @@ func _route_state() -> void:
 
 func _change_quality(index: int) -> void:
 	_quality = index
-	stage.quality(index)
+	if is_instance_valid(stage): stage.quality(index)
 	_dirty = true
 
 func _toggle_sound() -> void:
@@ -291,7 +296,7 @@ func _change_volume(value: float) -> void:
 func _sync_sound() -> void:
 	_sound.text = "Без звука" if _muted else "Звук  %d%%"%roundi(_volume*100)
 	_sound.custom_minimum_size.x = 139
-	stage.audio.volume(0.0 if _muted else _volume)
+	if is_instance_valid(stage): stage.audio.volume(0.0 if _muted else _volume)
 
 func sync(active: Dictionary, rows: Array) -> void:
 	if not is_same(_session,active): return
@@ -445,7 +450,7 @@ func _input(event: InputEvent) -> void:
 	_sync_orbit_notice()
 
 func _process(delta: float) -> void:
-	if not _watching: return
+	if not _watching or not _live or not is_instance_valid(stage): return
 	var ui = _host.get_ref()
 	if not is_instance_valid(ui) or _session.is_empty():
 		stage.audio.set_active(false)

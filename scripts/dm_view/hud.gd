@@ -877,12 +877,19 @@ func _burst_visible(actor: Runner, source: Vector3) -> bool:
 	var peer: Runner = stage.crowd.players.get(accent.peer)
 	if not is_instance_valid(peer) or not peer.visible or not peer.falling: return false
 	if peer.life!=accent.life or peer.since!=accent.joined or peer.fallen_on!=accent.serial: return false
-	var line := actor.position.direction_to(peer.position)
+	# Space admits the standing body's yaw on the map independently of pitch.
+	var base := Layout.ground(actor.position)
+	var feet := Layout.ground(peer.position)
+	var offset := feet-base
+	var bearing := Layout.ground(actor.transform.basis.x)
+	if offset.length_squared()<=0.000001 or bearing.length_squared()<=0.000001: return false
+	var line := offset.normalized()
+	var muzzle := Layout.ground(source)
 	var art := actor.transform*actor.marker.transform
-	return (actor.transform.basis.x.dot(line)>=0.94 and art.basis.x.dot(art.origin.direction_to(actor.last_target))>=0.96
-			and line.dot(source.direction_to(peer.position+Vector3.UP*source.y))>=0.0
-			and stage.crowd.plan.clear(Layout.ground(actor.position),Layout.ground(source))
-			and stage.crowd.plan.clear(Layout.ground(actor.position),Layout.ground(peer.position)))
+	return (bearing.normalized().dot(line)>=0.94 and art.basis.x.dot(art.origin.direction_to(actor.last_target))>=0.96
+			and line.dot(muzzle.direction_to(feet))>=0.0
+			and stage.crowd.plan.clear(base,muzzle)
+			and stage.crowd.plan.clear(base,feet))
 
 func _flash(a: Vector2, b: Vector2, power: float, local: bool, glow: float=0.0) -> void:
 	# Only the source has a longer envelope. Neither the original streak

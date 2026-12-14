@@ -3,6 +3,9 @@ extends RefCounted
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Channels = preload("res://scripts/link_channel_store.gd")
 const Consent = preload("res://scripts/link_faceit_connections.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
+const Roles = preload("res://scripts/role_system.gd")
+const Market = preload("res://scripts/club_market.gd")
 
 # Isolated test data only. Pure, already-settled FACEIT scoreboards; never
 # issue an invitation, add pro appearances, override an assessment or run RNG.
@@ -42,3 +45,37 @@ static func ranked(c: Dictionary,count: int,rating: float) -> void:
 		var row: Dictionary=board[0].duplicate()
 		row.merge({"won":true,"rounds":23,"day":day,"map":map_name,"score":"13:10","profile_match_id":key})
 		c["faceit_history"].append(row)
+
+# A legal five with one starter per position and a real rotation place.
+# Keep the sponsor on the roster even when the seed listed him as a sixth.
+# No fabricated invitation, grade, budget, salary or available applicant.
+static func opening(c: Dictionary,club: Dictionary,sponsor: String="") -> void:
+	var deals: Array=club["roster"]
+	assert(deals.size()>=5)
+	var chosen:=deals.slice(0,5)
+	if not sponsor.is_empty() and not chosen.any(func(d): return d["id"]==sponsor):
+		for extra in deals.slice(5):
+			if extra["id"]!=sponsor: continue
+			var target:=0
+			for i in range(5):
+				if chosen[i]["role"]==extra["role"]: target=i
+			chosen[target]=extra
+			break
+	var missing: Array=Roles.ROLES.duplicate()
+	var flexible: Array=[]
+	for d in chosen:
+		if d["role"] in missing: missing.erase(d["role"])
+		else: flexible.append(d)
+	for i in range(flexible.size()): flexible[i]["role"]=missing[i]
+	club["roster"]=chosen
+	var request:=Vacancy.position(Vacancy.plan(c,club,int(c["day"])),str(c["preferred_role"]))
+	assert(request.get("seats")==2 and request.get("coverage")==1 and request["kind"]!="RENEW")
+
+static func rotation(c: Dictionary,tier: int) -> void:
+	var count:=0
+	for club in Market.state(c)["clubs"].values():
+		if club["tier"]!=tier or club["roster"].size()<5: continue
+		opening(c,club)
+		count+=1
+		if count==3: break
+	assert(count==3)

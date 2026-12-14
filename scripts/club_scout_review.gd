@@ -9,6 +9,8 @@ const Method = preload("res://scripts/club_scout_method.gd")
 const Desk = preload("res://scripts/club_scout_record.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const Plan = preload("res://scripts/club_role_plan.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
+const Board = preload("res://scripts/club_scout_board.gd")
 const TIERS := ["T3","T2","T1"]
 const DAYS := 56
 const OFFICIAL_WINDOW := 288
@@ -143,6 +145,8 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 	var context_n:=0.0
 	var by_role: Dictionary={}
 	var role_sum: Dictionary={}
+	var performances: Dictionary={}
+	var weekly:=w.has("observed")
 	var seen: Dictionary={}
 	var ranked:=0
 	var signals:=Method.start()
@@ -189,6 +193,7 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 		if role in Roles.ROLES:
 			by_role[role]=int(by_role.get(role,0))+1
 			role_sum[role]=float(role_sum.get(role,0.0))+value
+			Board.record(performances,role,at,value,false,weekly)
 		sum+=value
 		sum_sq+=value*value
 		weight+=1.0
@@ -219,6 +224,7 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 		if role in Roles.ROLES:
 			by_role[role]=int(by_role.get(role,0))+1
 			role_sum[role]=float(role_sum.get(role,0.0))+value
+			Board.record(performances,role,int(entry[0]),value,true,weekly)
 		if float(entry[3])>0.0:
 			context_sum+=float(entry[3])*1.6
 			context_n+=1.6
@@ -242,6 +248,7 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 		"mean":mean,"spread":spread,"trend":trend,"confidence":fresh*weight/(weight+8.0),
 		"opposition":context_sum/context_n if context_n>0.0 else 0.0,
 		"context_n":context_n,"division":float(tier_sum)/float(tiers) if tiers>0 else -1.0,
+		"performances":performances,"role_proof":{},
 		"by_role":by_role,"role_sum":role_sum,"preferred":Plan.preferred(p),"grades":{}}
 	w["reports"][id]=summary
 	return summary
@@ -303,11 +310,12 @@ static func current(r: Dictionary,day: int) -> bool:
 # The weekly job has moving rosters, so it always uses the live pool. An
 # applicant review has a fixed pool: discard only players who mathematically
 # cannot enter the top three even with opposite maximum method adjustments.
-static func contenders(w: Dictionary,role: String,tier: int,tag: String) -> Array:
+static func contenders(w: Dictionary,role: String,tier: int,tag: String,positioned: bool=false) -> Array:
 	var pool: Array=w["eligible"][role]
+	if positioned and w.has("observed"): return w["observed"][role]
 	if not bool(w.get("personal",false)) or not Staff.STAFF.has(tag): return pool
 	var style:=int(Staff.STAFF[tag][1])+1
-	var key:="%s:%d:%d"%[role,tier,style]
+	var key:="%s:%d:%d:%d"%[role,tier,style,int(positioned)]
 	if not w.has("front"): w["front"]={}
 	if w["front"].has(key): return w["front"][key]
 	var leaders: Array=[]
@@ -316,6 +324,7 @@ static func contenders(w: Dictionary,role: String,tier: int,tag: String) -> Arra
 		if float(p["skill"])<[45.0,60.0,72.0][tier]: continue
 		var r:=report(w,p)
 		if not current(r,int(w["day"])): continue
+		if positioned and Board.readiness(r,role,int(w["day"]),tier,style-1)==Board.WAIT: continue
 		var score:=_base(r,p,role,tier,style)
 		if leaders.size()==3 and score<float(leaders[0])-2.0*Method.MAX_SHIFT: continue
 		candidates.append([score,p])
@@ -360,6 +369,7 @@ static func observe(w: Dictionary,p: Dictionary,role: String) -> void:
 	if int(r["pro"])>0: work["with_official"]+=1
 
 static func finish_club(w: Dictionary,b: Dictionary) -> void:
+	Board.publish(w,b)
 	var work: Dictionary=w["work"]
 	b["scout_activity_v1"]={"day":w["day"],"roles":work["roles"].duplicate(),
 		"candidates":work["ids"].size(),"with_maps":work["with_maps"],"with_official":work["with_official"],
@@ -374,6 +384,7 @@ static func hired(w: Dictionary,b: Dictionary,p: Dictionary,role: String,route: 
 	if id.is_empty() or id=="you" or not Staff.STAFF.has(str(b.get("tag",""))): return
 	if not w["work"].has("shortlist"): w["work"]["shortlist"]={}
 	w["work"]["shortlist"][id]=true
+	Board.stage(w,role,"SIGNED")
 	var maps: Array=[]
 	for entry in w["official"].get(id,[]):
 		var card:=Desk.official(entry)
@@ -416,9 +427,27 @@ static func role_baseline(squad_report: Dictionary,role: String) -> float:
 	var rival:=float(squad_report["best"].get(role,0.0))
 	return maxf(baseline,rival+(2.0 if count>=2 else -7.0))
 
+# Do not scan a free-agent pool for a candidate the club cannot even
+# shortlist yet. The owner's evidence and the roster are sufficient to
+# explain why this is only an observation, not a head-to-head ranking.
+static func observation(w: Dictionary,p: Dictionary,tag: String,position: Dictionary) -> Dictionary:
+	var role:=str(position.get("role",""))
+	var scout:=Staff.for_club(tag)
+	var tier:=TIERS.find(str(position.get("division","")))
+	if scout.is_empty() or tier<0 or role not in Roles.ROLES: return {}
+	var r:=report(w,p)
+	var style:=int(scout["style"])
+	if position["kind"]!="RENEW" and Board.readiness(r,role,int(w["day"]),tier,style)!=Board.WAIT: return {}
+	var fit:={"version":2,"day":int(w["day"]),"role":role,"scout_id":scout["id"],"scout_name":scout["name"],
+		"tier":TIERS[tier],"coverage":int(position["coverage"]),"samples":int(r["samples"]),"pro":int(r["pro"]),
+		"rating":snappedf(float(r["mean"]),0.01),"reason":"","approved":false,"field":0,"place":0,"need":0.0,"direct":false}
+	Desk.document(fit,r,int(scout["method"]))
+	Board.annotate(fit,r,position,style,false)
+	return fit
+
 # A dated, private explanation for the applicant, never an agreement to sign.
 # The same staff member also compares NPC applicants with the same squad.
-static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary,alternative: Dictionary={},trial_mean: float=-1.0,fixed_role: String="") -> Dictionary:
+static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary,alternative: Dictionary={},trial_mean: float=-1.0,fixed_role: String="",position: Dictionary={}) -> Dictionary:
 	var tag:=str(b.get("tag",""))
 	var scout:=Staff.for_club(tag)
 	var tier:=int(b.get("tier",-1))
@@ -430,9 +459,13 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	var other:=grade(w,alternative,role,tier,tag) if not alternative.is_empty() else 0.0
 	var coverage:=int(team["count"].get(role,0))
 	var baseline:=role_baseline(team,role)
+	var sporting_floor:=Vacancy.floor_grade(position,rival,baseline)
+	# The trial can demonstrate an upgrade, not promise it. At the final
+	# comparison the club requires the full improvement on its incumbent.
+	baseline=Vacancy.invite_floor(baseline,sporting_floor) if trial_mean<0.0 else sporting_floor
 	if coverage>0 and other>0.0: baseline=maxf(baseline,other-12.0)
 	var confirmed:=report(w,p)
-	var delta:=clampf((trial_mean-1.0)*25.0,-8.0,8.0) if trial_mean>=0.0 else 0.0
+	var delta:=Vacancy.trial_shift(trial_mean)
 	var place:=1
 	var list: Array=w.get("shortlist",[])
 	for row in list:
@@ -442,7 +475,7 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 	if list.size()==3:
 		# Before a trial, allow the full improvement a trial can produce.
 		# After it, apply the observed result once: no second allowance.
-		baseline=maxf(baseline,float(list[2][0])-(8.0 if trial_mean<0.0 else 0.0))
+		baseline=maxf(baseline,float(list[2][0])-(Vacancy.TRIAL_RANGE if trial_mean<0.0 else 0.0))
 	var margin:=own+delta-baseline
 	var proven:=current(confirmed,int(w["day"])) or trial_mean>=0.0
 	var approved:=Plan.qualified(p,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
@@ -472,6 +505,13 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 		"need":margin+(10.0 if coverage==0 else -2.0*float(coverage))-float(place-1)*1.5,
 		"direct":approved and place==1 and margin>=2.0 and int(confirmed["samples"])>=8 and (tier==0 or int(confirmed["pro"])>0)}
 	Desk.document(fit,confirmed,int(scout["method"]))
+	if not position.is_empty():
+		fit["needs_gain"]=Vacancy.ambition(position)>0.0 and own+delta<sporting_floor
+		if Vacancy.ambition(position)>0.0:
+			fit["direct"]=bool(fit["direct"]) and own-sporting_floor>=2.0
+			fit["need"]=float(fit["need"])-maxf(0.0,sporting_floor-baseline)
+			if bool(fit["needs_gain"]) and approved: fit["reason"]="Место для усиления есть. Нужно показать на просмотре, что ты сможешь конкурировать с основой."
+		Board.annotate(fit,confirmed,position,int(scout["style"]),trial_mean>=0.0)
 	return fit
 
 static func remember(s: Dictionary,tag: String,fit: Dictionary,w: Dictionary={}) -> void:

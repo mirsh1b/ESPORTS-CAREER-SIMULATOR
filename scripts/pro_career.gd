@@ -24,6 +24,7 @@ const GameData = preload("res://scripts/game_data.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const Review = preload("res://scripts/club_scout_review.gd")
 const ScoutDesk = preload("res://scripts/club_scout_record.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const TIERS := ["T3", "T2", "T1"]
 const MIN_MATCHES := [15, 15, 20]
@@ -178,10 +179,13 @@ static func _scout_context(c: Dictionary,after_trial: bool=false,ensure_populati
 	if ensure_population: _world_script().ensure_world(c)
 	var market=_market_script()
 	var clubs: Dictionary=market.state(c)["clubs"]
-	return {"window":w,"clubs":clubs,"profiles":market._profile_index(c),"career":c,
-		"applicant":candidate,"last":int(report["signals"]["last"])}
+	# After declining an invitation, a map on an unrelated role does not
+	# re-open the same comparison. Only new evidence for the requested job.
+	var proof: Dictionary=report["performances"].get(candidate["preferred_role"],{})
+	return {"window":w,"clubs":clubs,"career":c,
+		"applicant":candidate,"last":int(proof.get("last",0))}
 
-static func _scout_decision(ctx: Dictionary,tag: String,trial_mean: float=-1.0,role: String="") -> Dictionary:
+static func _scout_decision(ctx: Dictionary,tag: String,trial_mean: float=-1.0,role: String="",prior: Dictionary={}) -> Dictionary:
 	var club: Dictionary=ctx["clubs"].get(tag,{})
 	var tier:=int(club.get("tier",-1))
 	if tier<0 or tier>=TIERS.size(): return {}
@@ -189,11 +193,23 @@ static func _scout_decision(ctx: Dictionary,tag: String,trial_mean: float=-1.0,r
 	if not position in Roles.ROLES: return {}
 	var w: Dictionary=ctx["window"]
 	var market=_market_script()
-	# One pool per real evaluation. The ordinary, recommended and post-trial
-	# paths all consult the same eligible field and the current division.
+	var opening: Dictionary={}
+	if trial_mean<0.0:
+		opening=Vacancy.position(Vacancy.plan(ctx["career"],club,int(w["day"])),position)
+		if opening.is_empty(): return {}
+		var watch:=Review.observation(w,ctx["applicant"],tag,opening)
+		if not watch.is_empty(): return watch
+	elif prior.has("position"):
+		opening=Vacancy.snapshot(prior)
+		if opening.is_empty(): return {}
+	# No roster or free-agent indexing for closed positions and observations.
+	# Every live comparison in this pass shares one index and one pool.
+	if not ctx.has("profiles"): ctx["profiles"]=market._profile_index(ctx["career"])
+	if trial_mean>=0.0 and not prior.has("method"):
+		return Review.decision(w,club,ctx["profiles"],ctx["applicant"],{},trial_mean,position)
 	if not ctx.has("pool"): ctx["pool"]=market.free_agents(ctx["career"],false)
-	var rival: Dictionary=market._find_candidate(ctx["pool"],position,tier,0.0,ctx["career"],w,tag)
-	return Review.decision(w,club,ctx["profiles"],ctx["applicant"],rival,trial_mean,position)
+	var rival: Dictionary=market._find_candidate(ctx["pool"],position,tier,0.0,ctx["career"],w,tag,0,opening)
+	return Review.decision(w,club,ctx["profiles"],ctx["applicant"],rival,trial_mean,position,opening)
 
 static func scout(c: Dictionary) -> void:
 	if Injuries.blocked(c,int(c.get("day",1))): return
@@ -214,8 +230,9 @@ static func scout(c: Dictionary) -> void:
 		if i < current_tier and not (i == current_tier - 1 and (DynamicCareer.transfer_approved(c) or int(s["bench_since"]) > 0)):
 			continue
 		var exposure: int = int(Accounts.value(c,"main","matches",0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
-		if exposure < (8 if i == 0 else 10) or not eligible(c, i):
-			continue
+		if exposure < (8 if i == 0 else 10): continue
+		var admission:=assessment(c,i)
+		if not bool(admission["eligible"]): continue
 		var count_before: int = s["invitations"].size() + s["offers"].size()
 		if ctx.is_empty():
 			ctx=_scout_context(c,false,true)
@@ -249,8 +266,8 @@ static func scout(c: Dictionary) -> void:
 				continue
 			var fit: Dictionary=shortlist[tag]
 			var source:=str(fit["source"])
-			if bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(assessment(c,i)["score"]) >= 70.0:
-				var offer:=_offer(c,tag)
+			if bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(admission["score"]) >= 70.0:
+				var offer:=_offer(c,tag,str(fit["role"]))
 				if not market.affordable(c,tag,int(offer["daily"]),DynamicCareer.transfer_fee(c),int(offer.get("win_bonus",0))):
 					ScoutDesk.mark(s,tag,"BUDGET",day)
 					continue
@@ -326,13 +343,14 @@ static func recommended_trial(c: Dictionary,sponsor: String) -> bool:
 	Mail.sync(c)
 	return true
 
-static func _offer(c: Dictionary, tag: String) -> Dictionary:
+static func _offer(c: Dictionary, tag: String,position: String="") -> Dictionary:
 	var deal := terms(tag,c)
 	var s := state(c)
 	var tier := TIERS.find(deal["tier"])
 	var market = _market_script()
 	var club: Dictionary = market.club(c,tag)
-	var role := str(c.get("preferred_role","ENTRY"))
+	var role := position if position in Roles.ROLES else str(c.get("preferred_role","ENTRY"))
+	if position in Roles.ROLES: deal["role"]=position
 	var maps := int(s.get("matches",0))
 	var rating := float(s.get("rating_sum",0.0))/float(maxi(1,maps)) if maps>0 else 1.0
 	deal["daily"] = market.salary_quote(c,tier,role,int(club.get("cash",0)),rating,maps)
@@ -345,23 +363,25 @@ static func _offer(c: Dictionary, tag: String) -> Dictionary:
 	return deal
 
 static func offers(c: Dictionary) -> Array:
-	var s := state(c)
-	var trial: Dictionary = s["trial"]
-	if bool(trial.get("offer",false)):
-		var exists := false
-		for item in s["offers"]:
-			if item["tag"] == trial["tag"]:
-				exists = true
-		if not exists:
-			var item := _offer(c,str(trial["tag"]))
-			item["expires"] = trial["expires"]
-			# Keep the referral provenance through a successful trial and signing.
-			for key in ["recommended_by","recommended_name","source","scout_fit"]:
-				if trial.has(key):
-					item[key] = trial[key]
-			s["offers"].append(item)
-			Mail.sync(c)
+	var s:=state(c)
+	_issue_trial_offer(c,s)
 	return s["offers"]
+
+static func _issue_trial_offer(c: Dictionary,s: Dictionary,quoted: Dictionary={}) -> void:
+	var trial: Dictionary=s["trial"]
+	if not bool(trial.get("offer",false)): return
+	for pending in s["offers"]:
+		if pending.get("tag")==trial.get("tag"): return
+	# A reviewed quote is the very quote checked for affordability. Legacy
+	# pending trials with no quote retain the existing deferred materialization.
+	var opening:=Vacancy.snapshot(ScoutDesk._dict(trial.get("scout_fit")))
+	var role:=str(opening.get("role",""))
+	var item:=quoted if not quoted.is_empty() else _offer(c,str(trial["tag"]),role)
+	item["expires"]=trial["expires"]
+	for key in ["recommended_by","recommended_name","source","scout_fit"]:
+		if trial.has(key): item[key]=trial[key]
+	s["offers"].append(item)
+	Mail.sync(c)
 
 static func negotiate(c: Dictionary, tag: String, salary_percent: int, bonus_percent: int) -> bool:
 	for item in offers(c):
@@ -372,6 +392,10 @@ static func negotiate(c: Dictionary, tag: String, salary_percent: int, bonus_per
 static func negotiate_terms(c: Dictionary,tag: String,daily: int,bonus: int,duration: int,buyout: int,expires: int) -> bool:
 	for item in offers(c):
 		if str(item.get("tag",""))!=tag or int(item.get("expires",0))!=expires or int(c["day"])>=expires or int(item.get("rounds",0))>=3: continue
+		var fit:=ScoutDesk._dict(item.get("scout_fit"))
+		if fit.has("position") and not Vacancy.changed(c,tag,fit).is_empty():
+			_reconcile_positions(c,state(c),int(c["day"]))
+			return false
 		var b := Agents.baseline(item)
 		if daily==int(item["daily"]) and bonus==int(item.get("win_bonus",0)) and duration==int(item["duration"]) and buyout==int(item.get("buyout",0)): return false
 		item["rounds"] = int(item.get("rounds",0))+1
@@ -614,6 +638,7 @@ static func tick(c: Dictionary, recovery: int = 0) -> void:
 		ScoutDesk.mark(s,str(trial["tag"]),"EXPIRED",int(trial["expires"]))
 		note(c, "Trial / offer expired: %s." % trial["tag"])
 		s["trial"] = {}
+	_reconcile_positions(c,s,day)
 	Network.tick(c,func(sponsor: String) -> bool: return recommended_trial(c,sponsor))
 	scout(c)
 	Mail.sync(c)
@@ -651,12 +676,48 @@ static func release(c: Dictionary, reason: String) -> void:
 	s["bench_since"] = 0
 	s["next_scout"] = maxi(int(s["next_scout"]), int(c["day"]) + 3)
 
+# Never reserve an opening for a letter. If another signing happened in
+# the same week, close only that exact opportunity against the live club.
+# This is not a refusal by the player and must not set a refusal timer.
+static func _reconcile_positions(c: Dictionary,s: Dictionary,day: int) -> void:
+	for key in ["invitations","offers"]:
+		var list: Array=s[key]
+		var kind:="TRIAL" if key=="invitations" else "OFFER"
+		for i in range(list.size()-1,-1,-1):
+			var item: Variant=list[i]
+			if not item is Dictionary or not item.get("scout_fit") is Dictionary: continue
+			var fit: Dictionary=item["scout_fit"]
+			if not fit.has("position") or ScoutDesk._day(item.get("expires"))<=day: continue
+			var tag:=str(item.get("tag",""))
+			var reason:=Vacancy.changed(c,tag,fit)
+			if reason.is_empty(): continue
+			ScoutDesk.close(s,tag,reason,day)
+			Mail.resolve(c,kind,tag,int(item["expires"]),"CLOSED")
+			list.remove_at(i)
+			if key=="offers" and bool(s["trial"].get("offer",false)) and s["trial"].get("tag")==tag:
+				s["trial"]={}
+			note(c,"%s: %s"%[GameData.club_display_name(tag),reason],false)
+
+static func _position_ready(c: Dictionary,s: Dictionary,entry: Dictionary) -> bool:
+	var fit:=ScoutDesk._dict(entry.get("scout_fit"))
+	if not fit.has("position"): return true
+	var tag:=str(entry.get("tag",""))
+	if not Vacancy.changed(c,tag,fit).is_empty():
+		_reconcile_positions(c,s,int(c["day"]))
+		return false
+	var warning:=Vacancy.role_warning(c,fit)
+	if not warning.is_empty():
+		note(c,"%s: %s"%[GameData.club_display_name(tag),warning],false)
+		return false
+	return true
+
 static func start_trial(c: Dictionary, tag: String) -> bool:
 	var s := state(c)
 	if not s["trial"].is_empty():
 		return false
 	for invitation in s["invitations"]:
 		if str(invitation["tag"]) == tag and int(c["day"]) < int(invitation["expires"]):
+			if not _position_ready(c,s,invitation): return false
 			s["trial"] = {"tag": tag, "games": 0, "wins": 0, "rating_sum": 0.0, "expires": int(c["day"]) + 10, "offer": false}
 			for key in ["recommended_by","recommended_name","source","scout_fit"]:
 				if invitation.has(key):
@@ -678,6 +739,10 @@ static func decline_one(c: Dictionary,kind: String,tag: String,expires: int) -> 
 	for i in range(list.size()):
 		var entry: Dictionary=list[i]
 		if str(entry.get("tag",""))!=tag or int(entry.get("expires",0))!=expires: continue
+		var fit:=ScoutDesk._dict(entry.get("scout_fit"))
+		if fit.has("position") and not Vacancy.changed(c,tag,fit).is_empty():
+			_reconcile_positions(c,s,int(c["day"]))
+			return false
 		ScoutDesk.mark(s,tag,"DECLINED",int(c["day"]))
 		Mail.resolve(c,kind,tag,expires,"DECLINED")
 		list.remove_at(i)
@@ -690,6 +755,9 @@ static func decline_one(c: Dictionary,kind: String,tag: String,expires: int) -> 
 
 static func decline(c: Dictionary) -> void:
 	var s := state(c)
+	if not s["offers"].is_empty() or not s["invitations"].is_empty():
+		_reconcile_positions(c,s,int(c["day"]))
+		if s["offers"].is_empty() and s["invitations"].is_empty() and s["trial"].is_empty(): return
 	ScoutDesk.dismiss_all(s,int(c["day"]))
 	s["trial"] = {}
 	s["invitations"] = []
@@ -724,6 +792,7 @@ static func sign(c: Dictionary, tag: String = "") -> bool:
 	# charge a fictitious buyout. Extensions use the existing renewal path.
 	if not previous.is_empty() and str(previous.get("tag",""))==tag: return false
 	_world_script().ensure_world(c)
+	if not _position_ready(c,s,deal): return false
 	if not _market_script().affordable(c,tag,int(deal["daily"]),DynamicCareer.transfer_fee(c),int(deal.get("win_bonus",0))):
 		note(c,"Transfer blocked: club cannot afford the contract.")
 		return false
@@ -920,6 +989,70 @@ static func _credit_npc_participants(c: Dictionary,result: Dictionary,source: St
 		Roles.experience(person,role,0.35 if source=="AMATEUR" else 0.45)
 		Form.update(person,"MATCH",day,rating,won,rounds,true)
 
+# The ordinary three-map pass and T3 lineup contest remain prerequisites.
+# Only a new position-bound case also needs the same opening, the played
+# role and enough money at the END of the trial. A lost opening is a club
+# decision, not a bad performance or a refusal by the applicant.
+static func _review_trial(c: Dictionary,s: Dictionary,deal: Dictionary,mean: float,passed: bool,selection: bool) -> Dictionary:
+	var outcome:={"passed":passed and selection,"closed":"","quote":{}}
+	var prior:=ScoutDesk._dict(deal.get("scout_fit"))
+	if prior.get("version")!=2: return outcome
+	var tag:=str(deal["tag"])
+	var role:=str(prior.get("role",""))
+	var day:=int(c["day"])
+	var current:=prior.has("position")
+	var summary:=ScoutDesk.trial_evidence(deal,role,mean) if current else {}
+	var reason:=Vacancy.changed(c,tag,prior)
+	if not reason.is_empty():
+		var old:=ScoutDesk.note(s,tag)
+		if not old.is_empty():
+			old["trial_rating"]=snappedf(mean,0.01)
+			old["trial_wins"]=int(deal["wins"])
+			old.merge(summary["report"],true)
+			old.erase("trial_weighted")
+		return {"passed":false,"closed":reason,"quote":{}}
+	var ctx:=_scout_context(c,true)
+	var comparison:=float(summary["mean"]) if current else mean
+	var fit:=_scout_decision(ctx,tag,comparison,role,prior)
+	if fit.is_empty(): return {"passed":false,"closed":"","quote":{}}
+	fit["source"]="TRIAL"
+	fit["entry_source"]=str(prior.get("source",deal.get("source","")))
+	fit["entry_day"]=prior.get("day",0)
+	fit["trial_rating"]=snappedf(mean,0.01)
+	fit["trial_wins"]=int(deal["wins"])
+	if current:
+		fit.merge(summary["report"],true)
+		if int(prior.get("on_role",0))>0 and ScoutDesk._number(prior.get("role_rating")): fit["prior_rating"]=prior["role_rating"]
+		if ScoutDesk._number(prior.get("place")): fit["prior_place"]=int(prior["place"])
+	if current and not bool(summary["enough"]):
+		fit["approved"]=false
+		fit["reason"]="На двух или трёх картах была другая роль. Для решения нужны минимум две игры на позиции «%s»."%ScoutDesk.role_name(role)
+	elif not passed:
+		fit["approved"]=false
+		fit["reason"]="Результата трёх карт не хватило: рейтинг %.2f, побед — %d из 3."%[mean,int(deal["wins"])]
+	elif not selection:
+		fit["approved"]=false
+		fit["reason"]="По рейтингу просмотр пройден, но конкуренцию с действующим составом на этой позиции ты не выиграл."
+	elif not bool(fit["approved"]) and bool(fit.get("needs_gain",false)):
+		fit["reason"]="Просмотр пройден по результату, но клуб искал усиление. После трёх карт преимущества над основой не хватило."
+	elif bool(fit["approved"]) and current:
+		var quote:=_offer(c,tag,role)
+		if quote.is_empty() or not _market_script().affordable(c,tag,int(quote["daily"]),DynamicCareer.transfer_fee(c),int(quote.get("win_bonus",0))):
+			fit["approved"]=false
+			fit["reason"]="По игре просмотр пройден. Бюджет клуба не позволяет оплатить контракт и переход."
+			outcome["closed"]=fit["reason"]
+		else:
+			outcome["quote"]=quote
+			fit["reason"]="Просмотр пройден. После сравнения на позиции «%s» клуб одобрил контракт."%ScoutDesk.role_name(role)
+	outcome["passed"]=bool(fit["approved"])
+	Review.remember(s,tag,fit,ctx["window"])
+	if str(outcome["closed"]).is_empty(): ScoutDesk.finish_trial(s,tag,deal,bool(outcome["passed"]),day)
+	else:
+		var saved:=ScoutDesk.note(s,tag)
+		if not saved.is_empty(): saved["review_maps"]=ScoutDesk._list(deal.get("review_maps")).slice(0,3)
+	deal["scout_fit"]=fit
+	return outcome
+
 static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void:
 	var s := state(c)
 	var deal: Dictionary = s["trial"] if trial_match else s["contract"]
@@ -957,35 +1090,18 @@ static func record(c: Dictionary, trial_match: bool, result: Dictionary) -> void
 				var competition: Dictionary=_market_script().competition(c,str(deal["tag"]))
 				selection_ok=float(competition["score"])+(mean-1.0)*25.0>=float(competition["best"])-8.0
 			var passed_trial:=mean>=1.0-Respect.score(c)*0.0007 or (int(deal["wins"])>=2 and mean>=0.90)
-			# Preserve existing invitations/trials without retroactive checks.
-			# A new review can veto but never bypass the three-map result.
-			var prior: Dictionary=deal.get("scout_fit",{}) if deal.get("scout_fit") is Dictionary else {}
-			if int(prior.get("version",0))==2:
-				var tag:=str(deal["tag"])
-				var ctx:=_scout_context(c,true)
-				var role:=str(prior.get("role",""))
-				# Older invitations did not promise a new rival comparison.
-				var fit:=_scout_decision(ctx,tag,mean,role) if prior.has("method") else Review.decision(
-					ctx["window"],ctx["clubs"].get(tag,{}),ctx["profiles"],ctx["applicant"],{},mean,role)
-				selection_ok=selection_ok and bool(fit.get("approved",false))
-				if not fit.is_empty():
-					fit["source"]="TRIAL"
-					fit["entry_source"]=str(prior.get("source",deal.get("source","")))
-					fit["entry_day"]=prior.get("day",0)
-					fit["trial_rating"]=snappedf(mean,0.01)
-					fit["trial_wins"]=int(deal["wins"])
-					if bool(fit["approved"]) and (not selection_ok or not passed_trial):
-						fit["approved"]=false
-						fit["reason"]="По результатам трёх карт пока не готовы предложить место в составе."
-					Review.remember(s,tag,fit,ctx["window"])
-					ScoutDesk.finish_trial(s,tag,deal,selection_ok and passed_trial,int(c["day"]))
-					deal["scout_fit"]=fit
-			if selection_ok and passed_trial:
+			var verdict:=_review_trial(c,s,deal,mean,passed_trial,selection_ok)
+			if not str(verdict["closed"]).is_empty():
+				var reason:=str(verdict["closed"])
+				ScoutDesk.close(s,str(deal["tag"]),reason,int(c["day"]))
+				note(c,"%s: %s"%[GameData.club_display_name(str(deal["tag"])),reason])
+				s["trial"]={}
+			elif bool(verdict["passed"]):
 				deal["offer"] = true
 				deal["expires"] = int(c["day"]) + 7
 				DynamicCareer.event(c, "TRIAL PASSED", str(deal["tag"]))
 				note(c, "%s offered you a contract." % deal["tag"],false)
-				offers(c)
+				_issue_trial_offer(c,s,verdict["quote"])
 			else:
 				ScoutDesk.mark(s,str(deal["tag"]),"FAILED",int(c["day"]))
 				DynamicCareer.event(c, "TRIAL FAILED", str(deal["tag"]))

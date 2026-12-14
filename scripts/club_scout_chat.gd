@@ -4,6 +4,7 @@ extends RefCounted
 # script does not call market, invitation, party, disclosure or payment APIs.
 const Staff = preload("res://scripts/club_scout_staff.gd")
 const Desk = preload("res://scripts/club_scout_record.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
 const TOPICS := [
 	{"title":"Знакомство","icon":"MESSAGES","rows":[
 		{"title":"Представиться","text":"Привет! Можно познакомиться?"},
@@ -17,6 +18,9 @@ const TOPICS := [
 	]},
 	{"title":"Отбор в состав","icon":"LINK_PROFILE","rows":[
 		{"title":"Вакансии","text":"Кого вы ищете в состав сейчас?"},
+		{"title":"Причина поиска","text":"Почему клуб ищет усиление именно сейчас?"},
+		{"title":"Когда решение","text":"Когда вы снова проверите состав?"},
+		{"title":"Что ждут на просмотре","text":"Что именно покажет просмотр на позиции?"},
 		{"title":"Последний обзор","text":"Как прошёл последний обзор кандидатов?"},
 		{"title":"Недавнее подписание","text":"Кого вы недавно подписали и какие карты смотрели?"},
 		{"title":"Моя кандидатура","text":"Вы уже оценивали мою игру?"},
@@ -28,6 +32,9 @@ const TOPICS := [
 	]},
 	{"title":"Личный разбор","icon":"LINK_PROFILE","rows":[
 		{"title":"Моя заявка","text":"Как сейчас обстоят дела с моей заявкой?"},
+		{"title":"Моя вакансия","text":"За какое место вы меня рассматривали?"},
+		{"title":"Сравнение","text":"Я прошёл в тройку на эту роль?"},
+		{"title":"Срок ожидания","text":"Почему вы ждёте ещё карты?"},
 		{"title":"Конкретная карта","text":"Какую мою карту ты разбираешь?"},
 		{"title":"Две игры для сравнения","text":"Какие две игры мне пересмотреть?"},
 		{"title":"Моя позиция","text":"Сколько игр на моей роли ты учитываешь?"},
@@ -48,7 +55,7 @@ const TOPICS := [
 		{"title":"Только работа","text":"Давай останемся просто знакомыми."}
 	]}
 ]
-const ROLE_NAMES := {"ENTRY":"энтри","AWP":"снайпер","SUPPORT":"саппорт","IGL":"капитан","RIFLER":"рифлер"}
+const ROLE_NAMES := Vacancy.ROLES
 
 static func _has(value: String,parts: Array) -> bool:
 	for phrase in parts:
@@ -59,25 +66,42 @@ static func _reply(line: String) -> Dictionary:
 	# Legacy LINK recall needs both keys even in the Russian-only UI.
 	return {"ru":line,"en":line}
 
-static func needs(c: Dictionary,tag: String) -> String:
-	var b: Dictionary=c.get("club_market",{}).get("clubs",{}).get(tag,{})
-	if b.is_empty(): return "Сейчас сверяем состав с тренером. Не хочу называть вакансию раньше времени."
-	var roles: Dictionary={}
-	for d in b.get("roster",[]):
-		var role:=str(d.get("role",""))
-		roles[role]=int(roles.get(role,0))+1
-	var active: Dictionary=c.get("pro_career",{}).get("contract",{})
-	if active.get("tag")==tag and int(c.get("day",1))<int(active.get("end",0)):
-		var role:=str(active.get("role",c.get("preferred_role","")))
-		roles[role]=int(roles.get(role,0))+1
-	var gaps:=PackedStringArray()
-	var no_backup:=PackedStringArray()
-	for role in ROLE_NAMES:
-		if int(roles.get(role,0))==0: gaps.append(ROLE_NAMES[role])
-		elif int(roles[role])==1: no_backup.append(ROLE_NAMES[role])
-	if not gaps.is_empty(): return "Без постоянного исполнителя: %s. Начинаем сравнение с этих ролей, но место никому не обещаем." % ", ".join(gaps)
-	if not no_backup.is_empty(): return "Основа укомплектована. Без прямой замены пока: %s. Следим за этими позициями." % ", ".join(no_backup)
-	return "Все позиции закрыты. Появится возможность усилиться — вернёмся к списку."
+static func needs(c: Dictionary,tag: String,details: bool=false) -> String:
+	var b:=Vacancy.club(c,tag)
+	var day:=int(c.get("day",1))
+	var roster:=Vacancy.seats(c,b,day)
+	if roster.is_empty(): return "Сейчас сверяем состав с тренером. Не хочу называть вакансию раньше времени."
+	var rows:=Vacancy.plan(c,b,day)
+	var options:=Desk.role_names(rows)
+	if options.is_empty():
+		if not rows.is_empty():
+			return "Свободного места на эту роль пока нет. Сначала пересмотрим действующий договор: %s. Это не объявление набора."%ROLE_NAMES[rows[0]["role"]]
+		return "Сейчас набор не открыт. По действующим договорам занято мест: %d из %d."%[int(roster["occupied"]),Vacancy.LIMIT]
+	var top: Dictionary=rows[0]
+	var role:=str(top["role"])
+	var line:="Сейчас ищем: %s. "%options
+	if int(roster["seats"])==1 and not Desk.role_names(rows,role).is_empty():
+		line="Есть одно место. Сравниваем варианты: %s. "%options
+	line+="Сначала смотрим позицию «%s». "%ROLE_NAMES[role]+Vacancy.question(top)
+	if details:
+		if int(top.get("due",0))>day: line+=" Срок договора до %s включительно."%Desk.date(int(top["due"])-1)
+		var stage:=Desk.public_round(c,b,top)
+		if not stage.is_empty(): line+=" "+stage
+	return line
+
+static func expectations(c: Dictionary,tag: String) -> String:
+	var tier:=Staff.division(c,tag)
+	var approach:="Нас интересуют повторяемые результаты на нужной роли."
+	if tier=="T3": approach="Для начала подойдёт серия на нужной роли в FACEIT."
+	elif tier=="T2": approach="Кроме игры в рейтинге, смотрим, как ты выдерживаешь официальный матч на той же позиции."
+	elif tier=="T1": approach="Здесь особенно важны игры на сцене и повторяемый результат против сильной оппозиции."
+	return approach+" На просмотре три карты. Ждём хотя бы две на заявленной позиции, затем проверим состав и бюджет ещё раз."
+
+static func meeting(c: Dictionary,tag: String) -> String:
+	var b:=Vacancy.club(c,tag)
+	var next:=Desk.next_meeting(c)
+	if b.is_empty() or next<=0: return "Пока нет подтверждённой даты следующего обзора. Набор не идёт по расписанию."
+	return "Ближайшая плановая проверка состава — %s. Это не срок ответа на личную заявку. Состав и бюджет могли измениться."%Desk.date(next)
 
 static func activity(c: Dictionary,tag: String) -> String:
 	var report: Variant=c.get("club_market",{}).get("clubs",{}).get(tag,{}).get("scout_activity_v1")
@@ -133,6 +157,17 @@ static func _my_review(c: Dictionary,s: Dictionary,tag: String,question: String=
 		var warning:=stale+" " if not last.contains(stale) else ""
 		return stamp+warning+last+" По старым картам не буду судить о твоей игре сегодня."
 	match question:
+		"vacancy":
+			var assignment:=Desk.position_line(fit)
+			if assignment.is_empty(): return stamp+"В этом разборе потребность клуба ещё не записывали. "+needs(c,tag)
+			return stamp+"Роль «%s». "%Desk.role_name(str(fit["role"]))+assignment+" "+str(current["line"])
+		"field":
+			var comparison:=Desk.comparison(fit)
+			if comparison.is_empty(): return stamp+str(current["line"])
+			return stamp+comparison+" "+str(current["line"])
+		"follow":
+			if fit.get("stage")=="FOLLOW": return stamp+str(fit.get("reason",current["line"]))+" "+Desk.role_line(fit)
+			return stamp+str(current["line"])+" "+Desk.concern(fit)
 		"contrast":
 			var exercise:=Desk.contrast(Desk.rows(career,fit),fit)
 			if not exercise.is_empty(): return exercise
@@ -165,7 +200,10 @@ static func _my_review(c: Dictionary,s: Dictionary,tag: String,question: String=
 			return change if not change.is_empty() else "На этой позиции и в этом тире у меня нет двух сопоставимых разборов твоей игры."
 		"trial":
 			if fit.has("trial_rating"):
-				return stamp+"За три карты: %.2f, побед — %d. %s"%[float(fit["trial_rating"]),int(fit.get("trial_wins",0)),str(current["line"])]
+				var result:="За три карты: %.2f, побед — %d. "%[float(fit["trial_rating"]),int(fit.get("trial_wins",0))]
+				var detail:=Desk.trial_line(fit)
+				if not detail.is_empty(): result+=detail+" "
+				return stamp+result+(str(current["line"]) if current["key"]=="CLOSED" else str(fit.get("reason",current["line"])))
 			return str(current["line"]) if current["key"]=="TRIAL" else "Итогов трёх карт в последнем разборе нет."
 	if bool(current["live"]): return str(current["line"])+" "+stamp+str(fit.get("reason",""))
 	return stamp+str(current["line"])+" "+str(fit.get("reason",""))
@@ -252,6 +290,12 @@ static func reply(c: Dictionary,s: Dictionary,id: String,raw: String,topic: Stri
 	if _has(text,["проверяешь во вторую","твой подход","твоя методика","твой метод","что еще проверяешь"]): return _reply(str(p["method_note"]))
 	if _has(text,["еще о своем хобби","еще о хобби","еще про хобби","как там твое хобби"]):
 		return _reply(str(Staff.AFTER_HOURS.get(tag,p["interest"])))
+	if _has(text,["за какое место","моя вакансия","на какую роль меня","куда меня рассматрив"]): return _reply(_my_review(c,s,tag,"vacancy"))
+	if _has(text,["в тройку","я в списке","мое место в списке","меня сравнивали"]): return _reply(_my_review(c,s,tag,"field"))
+	if _has(text,["ждете еще карты","ждете еще матч","почему ждем","почему ждете"]): return _reply(_my_review(c,s,tag,"follow"))
+	if _has(text,["снова проверите состав","пересмотр состава","следующий обзор","когда решит клуб"]): return _reply(meeting(c,tag))
+	if _has(text,["ищет усиление","почему ищете","причина поиска","почему у вас набор"]): return _reply(needs(c,tag,true))
+	if _has(text,["покажет просмотр","ожидаете на просмотре","требования к просмотру","что ждете на просмотре"]): return _reply(expectations(c,tag))
 	if _has(text,["недавно подписали","кого подписали","новое подписание","последнее подписание","кого взяли в состав"]): return _reply(_signed(c,tag))
 	if _has(text,["моей заявк","мой статус","что с заявкой","ждать приглашения"]): return _reply(_my_review(c,s,tag,"status"))
 	if _has(text,["какие две игры","какие две карты","пару карт","пересмотреть","что сравнить"]): return _reply(_my_review(c,s,tag,"contrast"))

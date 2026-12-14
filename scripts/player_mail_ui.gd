@@ -316,6 +316,7 @@ static func _body(ui,selected: Dictionary) -> String:
 		"WELCOME_MAIL": content="Сюда будут приходить реальные приглашения на просмотр и контракты клубов. Проверяй почту после перемотки времени."
 		"TRIAL_INVITE":
 			content="Приглашаем тебя на просмотр из трёх карт. По результатам решим, предложить ли контракт."
+			content+=preload("res://scripts/club_scout_vacancy.gd").letter(selected.get("terms"),true)
 			if selected.get("terms",{}).get("source","")=="NETWORK":
 				content="%s порекомендовал тебя нашему тренерскому штабу. "%str(selected["terms"].get("recommended_name",""))+content
 		"NETWORK_INTRO":
@@ -323,7 +324,9 @@ static func _body(ui,selected: Dictionary) -> String:
 		"NETWORK_MIX":
 			content="Сыграем втроём в рейтинговом 5×5? После вступления откроется FACEIT → Играть. Ты капитан: чтобы начать поиск, нажми «Найти матч». «Готов» нажимать не нужно."
 			if not str(selected.get("status","")).is_empty(): content="Приглашение в пати для рейтингового 5×5. Напарники: "+_mix_roster(selected.get("terms",{}))+"."
-		"CONTRACT_OFFER": content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
+		"CONTRACT_OFFER":
+			content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
+			content+=preload("res://scripts/club_scout_vacancy.gd").letter(selected.get("terms"),false)
 		"EXPIRY_REMINDER": content="Крайний срок ответа: %s включительно."%_last_day(selected) if int(selected.get("expires",0))>1 else "В письме не указана дата. Проверь действующие предложения."
 		"TRIAL_CALENDAR":
 			var terms: Dictionary=selected.get("terms",{})
@@ -1123,8 +1126,10 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 		match str(selected["kind"]):
 			"TRIAL":
 				if not p.get("trial",{}).is_empty(): reason="Уже идёт просмотр"
+				else: reason=preload("res://scripts/club_scout_vacancy.gd").reply_block(ui.career,active)
 			"OFFER":
 				if not p.get("loan",{}).is_empty(): reason="Действует аренда"
+				else: reason=preload("res://scripts/club_scout_vacancy.gd").reply_block(ui.career,active)
 			"INTRO":
 				reason="Войди в основной аккаунт FACEIT" if Accounts.active_id(ui.career)!="main" or not Accounts.signed_in(ui.career) else ui._t(Rules.friend_accept_reason(ui.career,str(selected["tag"])))
 			"MIX":

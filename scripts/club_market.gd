@@ -15,6 +15,8 @@ const Roles = preload("res://scripts/role_system.gd")
 const ClubRoles = preload("res://scripts/club_role_plan.gd")
 const Scout = preload("res://scripts/club_scouting.gd")
 const Review = preload("res://scripts/club_scout_review.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
+const Board = preload("res://scripts/club_scout_board.gd")
 const Academy = preload("res://scripts/club_academy.gd")
 const Nicknames = preload("res://scripts/npc_nicknames.gd")
 const START_CASH = [40000, 200000, 700000]
@@ -22,7 +24,7 @@ const SPONSOR = [330, 1600, 5000]
 const OPERATIONS = [90, 450, 1600]
 const BASE_WAGE = [20, 100, 300]
 const CONTRACT_DAYS = [56, 84, 112]
-const ROSTER_LIMIT = 7
+const ROSTER_LIMIT = Vacancy.LIMIT
 const PRO_MAX_AGE := 40
 
 # The upper bound is exclusive: the 40th birthday ends pro eligibility.
@@ -71,11 +73,17 @@ static func _payroll_profile(p: Dictionary) -> Dictionary:
 
 # Shared salary valuation for human and NPC contracts. Existing contracts stay fixed.
 static func salary_quote(p: Dictionary, tier: int, role: String, cash: int, rating: float = 1.0, maps: int = 0) -> int:
+	return _quote(p,tier,role,cash,rating,maps,false)
+
+# Preserve normalization on the original payroll path. A speculative quote
+# already has its own detached profile for Roles.skill; reuse that same
+# scratch record for Attributes.ensure, with identical inputs and order.
+static func _quote(p: Dictionary,tier: int,role: String,cash: int,rating: float,maps: int,detached: bool) -> int:
 	tier = clampi(tier,0,2)
 	var quality := clampf((Roles.skill(p,role)*0.6+float(p.get("skill",50))*0.4)/100.0,0.0,1.0)
 	var performance := lerpf(1.0,clampf(rating,0.65,1.45),clampf(float(maps)/20.0,0.0,1.0))
 	var finances := clampf(sqrt(float(maxi(cash,0))/float(START_CASH[tier])),0.55,1.45)
-	var overall := Attributes.overall(Attributes.ensure(_payroll_profile(p)))
+	var overall := Attributes.overall(Attributes.ensure(p if detached else _payroll_profile(p)))
 	quality = clampf((quality*0.35+overall/100.0*0.65),0.0,1.0)
 	var quality_curve := pow(clampf(quality/0.58,0.55,1.65),1.35)
 	var elite := 1.0 + 1.8*pow(clampf((quality-0.85)/0.15,0.0,1.0),1.5) if tier==2 else 1.0
@@ -656,13 +664,19 @@ static func _consider_candidate(w: Dictionary,p: Dictionary,role: String="",from
 	if Injuries.blocked(p,day): return
 	if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0 and int(p.get("matches",0))<8: return
 	var keys: Array=Roles.ROLES if role.is_empty() else [role]
+	var evidence: Dictionary={}
 	for key in keys:
-		if ClubRoles.qualified(p,key):
-			w["eligible"][key].append(p)
-			# During a weekly pass warm shared evidence in the time-sliced loop.
-			if from_pool: Review.report(w,p)
+		if not ClubRoles.qualified(p,key): continue
+		# The full pool remains available to emergency cover. On a normal
+		# search, skip unconfirmed records once here, not for each club.
+		w["eligible"][key].append(p)
+		if not from_pool: continue
+		if evidence.is_empty(): evidence=Review.report(w,p)
+		if not w.has("observed") or int(evidence["samples"])<2: continue
+		var last:=int(evidence["performances"].get(key,{}).get("last",0))
+		if last>0 and day-last<=Vacancy.MAX_AGE: w["observed"][key].append(p)
 
-static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c: Dictionary={},reports: Dictionary={},tag: String="",replacing_daily: int=0) -> Dictionary:
+static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c: Dictionary={},reports: Dictionary={},tag: String="",replacing_daily: int=0,opening: Dictionary={},entry_floor: float=-1.0) -> Dictionary:
 	var w:=reports if reports.has("official") else Review.window(c,int(c.get("day",1)))
 	if not w.has("eligible"): w["eligible"]={}
 	if not w["eligible"].has(role):
@@ -671,28 +685,56 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 	var list: Array=[]
 	var emergency: Array=[]
 	var taken: Dictionary=w.get("taken",{})
-	for p in Review.contenders(w,role,tier,tag):
+	var day:=int(w["day"])
+	var personal:=bool(w.get("personal",false))
+	var urgent:=minimum<=0.0 and not personal and opening.is_empty()
+	var positioned:=not opening.is_empty() and not urgent and Review.Staff.STAFF.has(tag)
+	var cutoff:=minf(entry_floor,minimum) if positioned and entry_floor>=0.0 else minimum
+	var style:=int(Review.Staff.STAFF[tag][1]) if positioned else 0
+	for p in Review.contenders(w,role,tier,tag,positioned):
 		if taken.has(str(p["id"])) or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
 		if w.has("work"): Review.observe(w,p,role)
-		var fresh:=Review.current(Review.report(w,p),int(w["day"]))
-		if not fresh and (minimum>0.0 or bool(w.get("personal",false))): continue
+		var evidence:=Review.report(w,p)
+		var fresh:=Review.current(evidence,day)
+		if not fresh and not urgent: continue
+		# The personal pass filters this in Review.contenders before truncation.
+		if positioned and not personal and Board.readiness(evidence,role,day,tier,style)==Board.WAIT: continue
 		var value:=Review.grade(w,p,role,tier,tag)
-		if value>minimum: Review.nominate(list if fresh else emergency,p,value,tag)
+		if value>cutoff or (positioned and value==cutoff):
+			Review.nominate(list if fresh else emergency,p,value,tag)
 	# Only an actual vacancy below five may call for an unproven stand-in.
-	if list.is_empty() and minimum<=0.0 and not bool(w.get("personal",false)): list=emergency
+	if list.is_empty() and urgent: list=emergency
 	w["shortlist"]=list
+	if not w.has("work"): return {} if list.is_empty() else list[0][1]
+	var b:=Vacancy.club(c,tag)
+	var council:=Board.begin(w,b,opening) if positioned else {}
 	if list.is_empty(): return {}
-	if not w.has("work"): return list[0][1]
 	var work: Dictionary=w["work"]
 	if not work.has("shortlist"): work["shortlist"]={}
-	for row in list: work["shortlist"][str(row[1]["id"])]=true
-	# If the first choice costs too much, compare the next candidate from
-	# this exact search. Never mutate a rival while obtaining their quote.
-	var cash:=maxi(0,int(c.get("club_market",{}).get("clubs",{}).get(tag,{}).get("cash",0)))
+	var options: Array=[]
 	for row in list:
 		var candidate: Dictionary=row[1]
-		var daily:=salary_quote(_payroll_profile(candidate),tier,role,cash)
-		if affordable(c,tag,maxi(0,daily-replacing_daily)): return candidate
+		var id:=str(candidate["id"])
+		work["shortlist"][id]=true
+		if positioned:
+			var report:=Review.report(w,candidate)
+			var sample:=Board.sample(report,role,day)
+			var depth:=Board.level(sample,day,tier,style)
+			var ready:=Board.direct(sample,opening,depth) and float(row[0])-minimum>=2.0
+			if not Board.consider(council,report,tag,id,ready,minimum-float(row[0])): continue
+		options.append(candidate)
+	if options.is_empty():
+		Board.stage(w,role,"FOLLOW")
+		return {}
+	# Keep the shortlist after the first unaffordable quote. The quote alone
+	# neither registers the person as employed nor reserves a cent.
+	var cash:=maxi(0,int(b.get("cash",0)))
+	for candidate in options:
+		var daily:=_quote(_payroll_profile(candidate),tier,role,cash,1.0,0,true)
+		if affordable(c,tag,maxi(0,daily-replacing_daily)):
+			Board.stage(w,role,"FIELD")
+			return candidate
+	Board.stage(w,role,"BUDGET")
 	return {}
 
 
@@ -704,6 +746,45 @@ static func transfer_eligible(p: Dictionary, deal: Dictionary, day: int, tier: i
 	var joined := int(deal.get("signed_day",life.get("joined",day)))
 	return day-joined >= CONTRACT_DAYS[clampi(tier,0,2)]
 
+# A club can name alternative roles for its last place, but can sign only
+# one person into that place. Compare the gain over the actual requirement
+# for each role before committing a wage or releasing a candidate.
+static func _free_pick(c: Dictionary,b: Dictionary,openings: Array,squad: Dictionary,pool: Array,w: Dictionary) -> Dictionary:
+	var best: Dictionary={}
+	var tier:=int(b["tier"])
+	var tag:=str(b["tag"])
+	for row in openings:
+		if row["kind"]=="RENEW": continue
+		var role:=str(row["role"])
+		var rival:=float(squad["best"].get(role,0.0))
+		var anchor_grade:=Review.role_baseline(squad,role)
+		var minimum:=Vacancy.floor_grade(row,rival,anchor_grade)
+		var candidate:=_find_candidate(pool,role,tier,minimum,c,w,tag,0,row,Vacancy.invite_floor(anchor_grade,minimum))
+		if candidate.is_empty(): continue
+		var gain:=maxf(0.0,Review.grade(w,candidate,role,tier,tag)-minimum)+Vacancy.priority(row)
+		if not best.is_empty() and gain<=float(best["gain"]): continue
+		best={"person":candidate,"role":role,"gain":gain}
+	return best
+
+static func _sign_pick(c: Dictionary,s: Dictionary,b: Dictionary,choice: Dictionary,pool: Array,w: Dictionary) -> bool:
+	if choice.is_empty(): return false
+	var role:=str(choice["role"])
+	var tag:=str(b["tag"])
+	var day:=int(w["day"])
+	var p: Dictionary=choice["person"]
+	var id:=str(p["id"])
+	if w["taken"].has(id): return false
+	var deal:=_new_deal(p,int(b["tier"]),role,day,0,maxi(0,int(b["cash"])))
+	if not affordable(c,tag,int(deal["daily"])):
+		Board.stage(w,role,"BUDGET")
+		return false
+	b["roster"].append(deal)
+	Review.hired(w,b,p,role,"SIGN" if Review.current(Review.report(w,p),day) else "COVER")
+	pool.erase(p)
+	w["taken"][id]=true
+	_event(s,day,"SIGN",id,"FREE",tag)
+	return true
+
 static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneTree = null) -> void:
 	var s := state(c)
 	var scan_started:=Time.get_ticks_usec()
@@ -713,7 +794,10 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 	var reports:=Review.window(c,day)
 	var scouting:=Scout.start(day)
 	reports["eligible"]={}
-	for role in Roles.ROLES: reports["eligible"][role]=[]
+	reports["observed"]={}
+	for role in Roles.ROLES:
+		reports["eligible"][role]=[]
+		reports["observed"][role]=[]
 	# The player's live deal is separate from the NPC payroll. Count the
 	# occupied position, without appending to / changing a real roster.
 	var contract: Dictionary=c.get("pro_career",{}).get("contract",{})
@@ -770,7 +854,9 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if member["role"] == d["role"]:
 					role_count += 1
 			var threshold:=Review.grade(reports,p,str(d["role"]),tier,str(tag))+3.0
-			var candidate:=_find_candidate(pool,str(d["role"]),tier,threshold,c,reports,str(tag),int(d["daily"]))
+			var succession:={"role":str(d["role"]),"kind":"RENEW","division":Vacancy.DIVISIONS[tier],
+				"coverage":role_count,"appointed":maxi(0,Vacancy._whole(d.get("signed_day")))}
+			var candidate:=_find_candidate(pool,str(d["role"]),tier,threshold,c,reports,str(tag),int(d["daily"]),succession)
 			if Special.is_identity(str(d.get("id",""))):
 				# Papich does not roll into a normal renewal. Replace him when
 				# possible; otherwise release an extra or keep only a 7-day
@@ -828,11 +914,14 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 					d["daily"] = renewed
 					d["buyout"] = renewed*35
 				d["end"] = day+CONTRACT_DAYS[tier]
+				Board.stage(reports,str(d["role"]),"RENEWED")
 				_event(s,day,"RENEW",str(d["id"]),tag,tag)
-		# Fill an actual contract vacancy before adding a sixth specialist.
-		# For a complete five, prioritize the weakest uncovered backup role.
 		var squad:=Review.squad(reports,b,index)
-		if roster.size()<6:
+		var openings:=Vacancy.plan(c,b,day)
+		var added:=false
+		if roster.size()<5:
+			# Preserve the emergency path. Even a club with its human away
+			# must be able to field five and never wait a week for paperwork.
 			var coverage: Dictionary={}
 			var quality: Dictionary={}
 			for role in Roles.ROLES:
@@ -853,15 +942,24 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				pool.erase(p)
 				moved_today[str(p["id"])]=true
 				_event(s,day,"SIGN",str(p["id"]),"FREE",tag)
-				squad=Review.squad(reports,b,index)
+				added=true
 				break
-		# Richer clubs may buy an upgrade from another club, but only a spare for that role.
-		if roster.size() >= ROSTER_LIMIT:
+		elif roster.size()<6:
+			added=_sign_pick(c,s,b,_free_pick(c,b,openings,squad,pool,reports),pool,reports)
+		if added:
+			squad=Review.squad(reports,b,index)
+			openings=Vacancy.plan(c,b,day)
+		# Count the human's signed agreement too. An invitation, an ongoing
+		# trial or a shortlisting is not a reservation or a payment.
+		if roster.size()>=ROSTER_LIMIT or not openings.any(func(row): return row["kind"]!="RENEW"):
 			Review.finish_club(reports,b)
 			continue
+		# Compare an upgrade on the free market with a paid transfer for
+		# the SAME remaining place. No second free signing in one pass.
+		var challenger:=_free_pick(c,b,openings,squad,pool,reports) if not added and roster.size()>=6 else {}
 		var best_deal: Dictionary = {}
 		var best_origin := ""
-		var best_value := 0.0
+		var best_value := float(challenger.get("gain",0.0))
 		for other in s["clubs"]:
 			if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
 				await tree.process_frame
@@ -872,6 +970,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			if int(seller["tier"]) > tier or seller["roster"].size() <= 5:
 				continue
 			for d in seller["roster"]:
+				var need:=Vacancy.position(openings,str(d["role"]))
+				if need.is_empty() or need["kind"]=="RENEW": continue
 				var same_role := 0
 				for mate in seller["roster"]:
 					if mate["role"] == d["role"]:
@@ -885,10 +985,16 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				if not ClubRoles.qualified(p,target_role) or Injuries.blocked(p,day) or _ac_excluded(p): continue
 				var value:=Review.grade(reports,p,target_role,tier,str(tag))
 				Review.observe(reports,p,target_role)
-				if not Review.current(Review.report(reports,p),day): continue
+				var proof:=Review.report(reports,p)
+				if not Review.current(proof,day): continue
+				var style:=int(Review.Staff.STAFF[tag][1])
+				var sample:=Board.sample(proof,target_role,day)
+				if not Board.direct(sample,need,Board.level(sample,day,tier,style)): continue
 				var local_best:=float(squad["best"].get(target_role,0.0))
-				if value>=Review.role_baseline(squad,target_role) and value-local_best>maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
-					best_value = value-local_best
+				var minimum:=maxf(Review.role_baseline(squad,target_role),local_best+5.0)
+				var gain:=value-minimum+Vacancy.priority(need)
+				if value>minimum and gain>best_value and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
+					best_value = gain
 					best_deal = d
 					best_origin = other
 		if not best_deal.is_empty():
@@ -903,6 +1009,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			moved_today[str(bought["id"])] = true
 			transfer(c,best_origin,tag,fee)
 			_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)
+		elif not challenger.is_empty():
+			_sign_pick(c,s,b,challenger,pool,reports)
 		Review.finish_club(reports,b)
 
 # Replace a retiring player before removing his identity from the active pool.

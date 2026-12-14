@@ -143,11 +143,11 @@ static func scout_grid(ui,parent: Control,reports: Array) -> void:
 	# Just the bounded notebook index. No population, match or offer scan.
 	var notes: Variant=ui.career.get("pro_career",{}).get("club_scout_notes_v1",{})
 	var count: int=notes.size() if notes is Dictionary else 0
-	var cases: Button=ui._button("Личные отчёты клубов · %d"%count if count>0 else "Как попасть в поле зрения скаутов",func():
+	var cases: Button=ui._button("Вакансии клубов и мои отчёты · %d"%count if count>0 else "Вакансии клубов и условия отбора",func():
 		load("res://scripts/club_scout_case.gd").open(ui),false)
 	cases.name="CareerScoutCases"
 	cases.disabled=_busy(ui) or ui.faceit_workspace
-	cases.tooltip_text="Решения клубов, отчёты по картам, причины и советы скаутов"
+	cases.tooltip_text="Открытые позиции по ролям и тирам, личные оценки, результаты просмотров и советы скаутов"
 	cases.custom_minimum_size.y=36
 	cases.clip_text=true
 	parent.add_child(cases)

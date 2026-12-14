@@ -64,6 +64,7 @@ func check_club_referral(source: Dictionary) -> void:
 	Dialogue.bond(social,sponsor_id)["tension"]=0
 	Network.state(c)["club_until"].erase(tag)
 	var club: Dictionary=c["club_market"]["clubs"][tag]
+	preload("res://tests/club_scout_fixture.gd").opening(c,club,sponsor_id)
 	# First confirm that a friend cannot bypass the club's budget.
 	club["cash"]=0
 	assert(not Pro.recommended_trial(c,sponsor_id))

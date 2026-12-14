@@ -5,6 +5,9 @@ const Pro = preload("res://scripts/pro_career.gd")
 const Save = preload("res://scripts/save_manager.gd")
 const Agents = preload("res://scripts/career_agents.gd")
 const Market = preload("res://scripts/club_market.gd")
+const Fixture = preload("res://tests/club_scout_fixture.gd")
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
+const Board = preload("res://scripts/club_scout_board.gd")
 
 func _initialize() -> void:
 	var c := GameData.fresh_career()
@@ -18,7 +21,9 @@ func _initialize() -> void:
 	c["matches"] = 15
 	Pro.scout(c)
 	assert(s["invitations"].is_empty(),"A match counter alone is not evidence")
-	preload("res://tests/club_scout_fixture.gd").ranked(c,15,1.25)
+	Fixture.ranked(c,15,1.25)
+	Pro._world_script().ensure_world(c)
+	Fixture.rotation(c,0)
 	s["next_scout"]=c["day"]
 	Pro.scout(c)
 	assert(s["invitations"].size() >= 2)
@@ -27,6 +32,7 @@ func _initialize() -> void:
 	var review:=Pro.ScoutDesk.note(s,tag)
 	assert(review["samples"]==15 and Pro.ScoutDesk.rows(s,review).size()==15)
 	assert(Pro.ScoutDesk.status(c,tag,review)["key"]=="INVITE")
+	_position_regression(c,tag,review)
 	assert(not Pro.ScoutDesk.rows(s,review)[0].has("account_uid"))
 	assert(not Pro.ScoutDesk.same_binding(c,review),"A private link cannot reveal a scouting report in messages")
 	var refusal: Dictionary={"club_scout_notes_v1":{}}
@@ -90,6 +96,7 @@ func _initialize() -> void:
 	for i in range(20):
 		s["history"].append({"trial":false,"rating":1.25,"tier":"T3"})
 	_supply_official_cards(c,tag,"T3")
+	Fixture.rotation(c,1)
 	s["invitations"] = []
 	s["offers"] = []
 	s["next_scout"] = c["day"]
@@ -101,6 +108,7 @@ func _initialize() -> void:
 	s["appearances"]["T2"] = 30
 	for row in s["history"]: row["tier"]="T2"
 	_supply_official_cards(c,tag,"T2")
+	Fixture.rotation(c,2)
 	s["next_scout"] = c["day"]
 	Pro.scout(c)
 	assert(not s["offers"].is_empty())
@@ -120,6 +128,64 @@ func _initialize() -> void:
 	_agent_regression(c)
 	print("PASS: scouting gates, trial, contract, salary, official simulation, bench, recovery, transfers to T1, save and expiry.")
 	quit()
+
+func _position_regression(c: Dictionary,tag: String,fit: Dictionary) -> void:
+	var day:=int(c["day"])
+	var opening:=Vacancy.snapshot(fit)
+	assert(not opening.is_empty() and opening["role"]==c["preferred_role"])
+	assert(Vacancy.changed(c,tag,fit).is_empty())
+	var role:=str(fit["role"])
+	var person:=Pro._scout_player(c)
+	person["history"]=person["history"].slice(-1)
+	var window:=Pro.Review.window(c,day,true)
+	var sparse:=Pro.Review.observation(window,person,tag,opening)
+	assert(sparse.get("samples")==1 and sparse["stage"]=="FOLLOW" and not sparse["approved"])
+	assert(not sparse["direct"] and sparse["place"]==0 and sparse["field"]==0)
+
+	# An actual signing, not an enquiry, takes the place. Withdraw only that
+	# opportunity and do not charge, count a refusal, or revoke a legacy bid.
+	var filled:=c.duplicate(true)
+	var s:=Pro.state(filled)
+	var club:=Vacancy.club(filled,tag)
+	var balance:=int(club["cash"])
+	var count:=int(s["invitations"].size())
+	club["roster"].append({"id":"npc_fixture_new","role":role,"signed_day":day,"end":day+42})
+	assert(not Vacancy.changed(filled,tag,fit).is_empty())
+	assert(Vacancy.changed(filled,tag,{"version":2,"role":role}).is_empty())
+	assert(not Pro.start_trial(filled,tag))
+	assert(s["invitations"].size()==count-1 and s["trial"].is_empty() and s["contract"].is_empty())
+	assert(int(club["cash"])==balance and not s.get(Pro.ScoutDesk.PAUSES,{}).has(tag))
+	assert(Pro.ScoutDesk.note(s,tag)["stage"]=="CLOSED")
+
+	# Neither the first discovery nor a second look at the same maps can
+	# stand in for three later games, and a public summary contains no IDs.
+	var batch:={"work":{},"day":day}
+	var notebook: Dictionary={}
+	var old:=Board.begin(batch,notebook,opening)
+	var evidence:={"performances":{}}
+	Board.record(evidence["performances"],role,day,1.30,false)
+	assert(not Board.consider(old,evidence,tag,"npc_test",false))
+	Board.stage(batch,role,"FOLLOW")
+	Board.publish(batch,notebook)
+	var visible:=Board.public_round(notebook,opening,day)
+	assert(visible["count"]==1 and not visible.has("pending"))
+	batch={"work":{},"day":day+7}
+	for i in range(2): Board.record(evidence["performances"],role,day+i+1,1.10,false)
+	assert(not Board.consider(Board.begin(batch,notebook,opening),evidence,tag,"npc_test",false))
+	Board.record(evidence["performances"],role,day+3,1.10,true)
+	assert(Board.consider(Board.begin(batch,notebook,opening),evidence,tag,"npc_test",false,2.0))
+	assert(not Board.consider(Board.begin(batch,notebook,opening),evidence,tag,"npc_test",false,3.0))
+	assert(not Board.consider(Board.begin(batch,notebook,opening),evidence,tag,"npc_other",false))
+
+	var another:="RIFLER" if role!="RIFLER" else "ENTRY"
+	var on_role:=Pro.ScoutDesk.sample(day,"MIRAGE",role,1.0,13,8,0.0)
+	var other:=Pro.ScoutDesk.sample(day,"NUKE",another,1.6,13,8,0.0)
+	on_role["trial"]=true
+	other["trial"]=true
+	var summary:=Pro.ScoutDesk.trial_evidence({"review_maps":[on_role,other,on_role]},role,1.2)
+	assert(summary["enough"] and is_equal_approx(float(summary["mean"]),1.12))
+	assert(not Pro.ScoutDesk.trial_evidence({"review_maps":[other,on_role,other]},role,1.4)["enough"])
+	assert(Pro.ScoutDesk.trial_evidence({},role,1.2)["enough"])
 
 # A direct offer now needs settled official evidence as well as the
 # counters above. Use the same compact identity and map ledger as a career.

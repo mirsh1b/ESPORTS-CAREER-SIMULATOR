@@ -5,15 +5,18 @@ extends RefCounted
 const Staff = preload("res://scripts/club_scout_staff.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const Method = preload("res://scripts/club_scout_method.gd")
-const MAX_AGE:=28
+const Vacancy = preload("res://scripts/club_scout_vacancy.gd")
+const Board = preload("res://scripts/club_scout_board.gd")
+const MAX_AGE:=Vacancy.MAX_AGE
 const MAX_PACKS:=8
 const NOTES:="club_scout_notes_v1"
 const PACKS:="club_scout_samples_v1"
 const PAUSES:="club_scout_pauses_v1"
-const ROLE_NAMES:={"ENTRY":"энтри","AWP":"снайпер","SUPPORT":"саппорт","IGL":"капитан","RIFLER":"рифлер"}
+const ROLE_NAMES:=Vacancy.ROLES
 const SOURCES:={"CLUB_SCOUT":"Клубный отбор","T3_SCOUT":"Отбор T3","NETWORK":"Рекомендация одноклубника","TRIAL":"Три карты просмотра"}
 const CLOSED:=["DECLINED","EXPIRED","FAILED","OTHER"]
-const TITLES:={"WATCH":"Наблюдение","SHORT":"Короткий список","CHECK":"Рассмотрен","BUDGET":"Не согласован бюджет",
+const TITLES:={"FOLLOW":"Ждут новые карты","RENEW":"Проверка состава","CLOSED":"Отбор закрыт",
+	"WATCH":"Наблюдение","SHORT":"Короткий список","CHECK":"Рассмотрен","BUDGET":"Не согласован бюджет",
 	"DECLINED":"Ты отказался","EXPIRED":"Срок истёк","FAILED":"Просмотр не пройден","OTHER":"Выбран другой клуб",
 	"OFFER":"Предложение контракта","INVITE":"Приглашение на просмотр","TRIAL":"Идёт просмотр","SIGNED":"Контракт действует","LOAN":"В аренде","PARENT":"Основной контракт"}
 
@@ -108,10 +111,11 @@ static func note(s: Dictionary,tag: String) -> Dictionary:
 	# expansions rather than constructing extra evidence from zeroes.
 	if not _number(value.get("samples")) or int(value["samples"])<0 or int(value["samples"])>36: return {}
 	if not _number(value.get("rating")) or not value.get("role") is String: return {}
-	for key in ["stage","tier","source","entry_source","reason","pack"]:
+	for key in ["stage","tier","source","entry_source","reason","pack","closure","trial_note"]:
 		if value.has(key) and not value[key] is String: return {}
 	for key in ["stage_day","retry","first","last","entry_day","method","method_n","method_value","field","place",
-		"coverage","pro","on_role","role_rating","spread","trend","opposition","trial_rating","trial_wins","method_shift","confidence"]:
+		"coverage","pro","on_role","role_rating","spread","trend","opposition","trial_rating","trial_wins","method_shift","confidence",
+		"role_days","role_last","role_evidence","role_official","trial_known","trial_on_role","trial_role_rating","trial_weighted","prior_rating","prior_place"]:
 		if value.has(key) and not _number(value[key]): return {}
 	if value.has("first") and not value.has("last"): return {}
 	if value.has("on_role") and not value.has("role_rating"): return {}
@@ -144,11 +148,23 @@ static func same_binding(c: Dictionary,fit: Dictionary) -> bool:
 	var mark:=_public_mark(account(c))
 	return not mark.is_empty() and _pack(_dict(c.get("pro_career")),fit).get("binding")==mark
 
+# A repeat of the same shortlist is not a new report. A newly public
+# account must never inherit the old note through this shortcut.
+static func _unchanged(s: Dictionary,old: Dictionary,fit: Dictionary,w: Dictionary) -> bool:
+	if old.is_empty() or old.get("stage") not in ["FOLLOW","WATCH","RENEW","CHECK"] or bool(fit.get("approved",false)): return false
+	if not fit.has("position") or not w.has("trace") or fit.get("source")=="TRIAL": return false
+	for key in ["stage","role","tier","position","source","field","place","reason","method_n","method_value","needs_gain","role_evidence"]:
+		if old.get(key)!=fit.get(key): return false
+	var packet:=_pack(s,old)
+	if packet.is_empty() or packet.get("binding")!=_public_mark(_dict(w.get("main"))): return false
+	return packet.get("rows")==w["trace"]
+
 static func save(s: Dictionary,tag: String,fit: Dictionary,w: Dictionary) -> void:
 	if fit.is_empty() or not Staff.STAFF.has(tag) or fit.get("scout_id")!=Staff.PREFIX+tag: return
 	if not s.get(NOTES) is Dictionary: s[NOTES]={}
 	var previous:=note(s,tag)
 	if not previous.is_empty() and int(previous["day"])>int(fit["day"]): return
+	if _unchanged(s,previous,fit,w): return
 	if bool(w.get("personal",false)) and w.has("trace") and w["trace"].size()==int(fit["samples"]):
 		if not w.has("pack"):
 			var items:=_list(s.get(PACKS))
@@ -225,11 +241,58 @@ static func record_trial(s: Dictionary,deal: Dictionary,result: Dictionary,day: 
 	var saved:=note(s,tag)
 	if not saved.is_empty(): saved["review_maps"]=maps.duplicate(true)
 
+# Distinguish the role requested in the invitation from the role actually
+# played. Never copy today's preference onto an older, incomplete card.
+static func trial_evidence(deal: Dictionary,role: String,mean: float) -> Dictionary:
+	var known:=0
+	var same:=0
+	var total:=0.0
+	for card in _list(deal.get("review_maps")).slice(0,3):
+		if not card_valid(card) or not bool(card.get("trial",false)) or not ROLE_NAMES.has(card["role"]): continue
+		known+=1
+		if card["role"]==role:
+			total+=float(card["rating"])
+			same+=1
+	# All three results still enter the original pass/fail rule. When the
+	# role is known on every map, double only its weight in the separate
+	# comparison with other candidates. A single off-role map cannot carry it.
+	var weighted:=(mean*3.0+total)/float(3+same) if known==3 and same==2 else mean
+	var review:={"trial_known":known,"trial_on_role":same,"trial_weighted":snappedf(weighted,0.01)}
+	if same>0: review["trial_role_rating"]=snappedf(total/float(same),0.01)
+	return {"enough":known-same<2,"mean":weighted,"report":review}
+
+static func trial_line(fit: Dictionary) -> String:
+	if not fit.has("trial_known"): return ""
+	var known:=int(fit["trial_known"])
+	var same:=int(fit.get("trial_on_role",0))
+	if known<1:
+		if fit.has("closure"): return "Позиции на картах не сохранились."
+		return "Позиции на картах не сохранились. Для сравнения использован обычный рейтинг просмотра."
+	var role:=role_name(str(fit["role"]))
+	var line:="На позиции «%s»: %d из %d карт с известной ролью."%[role,same,known]
+	if same>0 and fit.has("trial_role_rating"):
+		line+=" Рейтинг на роли: %.2f."%float(fit["trial_role_rating"])
+	if known==3 and same==2 and fit.has("trial_weighted"):
+		line+=" При сравнении кандидатов две карты на позиции получили двойной вес: %.2f."%float(fit["trial_weighted"])
+	if fit.has("prior_rating") and same>0: line+=" До просмотра на этой роли: %.2f."%float(fit["prior_rating"])
+	return line
+
 static func finish_trial(s: Dictionary,tag: String,deal: Dictionary,passed: bool,day: int) -> void:
 	var fit:=note(s,tag)
 	if fit.is_empty(): return
 	fit["review_maps"]=_list(deal.get("review_maps")).slice(0,3)
 	mark(s,tag,"OFFER" if passed else "FAILED",day)
+
+# Trials already in progress are settled against their three actual results.
+# A withdrawn invitation / quote is NOT a player decline and creates no
+# rejection cooldown. Older unpositioned offers are never rewritten.
+static func close(s: Dictionary,tag: String,reason: String,day: int) -> void:
+	var fit:=note(s,tag)
+	if fit.is_empty() or not fit.has("position") or int(fit["day"])>day: return
+	fit["closure"]=reason
+	fit["approved"]=false
+	fit["direct"]=false
+	mark(s,tag,"CLOSED",day)
 
 static func dismiss_all(s: Dictionary,day: int,chosen: String="") -> void:
 	for entry in _list(s.get("invitations"))+_list(s.get("offers"))+[_dict(s.get("trial"))]:
@@ -261,8 +324,59 @@ static func stale(c: Dictionary,tag: String,fit: Dictionary) -> String:
 	if not current.is_empty() and fit.has("tier") and fit["tier"]!=current: return "После оценки клуб перешёл из %s в %s."%[fit["tier"],current]
 	if c.has("preferred_role") and fit.get("role")!=c["preferred_role"]: return "После оценки твоя основная роль изменилась."
 	if today-at>MAX_AGE: return "С оценки прошло больше %d дней."%MAX_AGE
+	if fit.get("source")=="TRIAL" and fit.has("trial_rating"): return ""
+	var played:=_day(fit.get("role_last"))
+	if played>0 and today-played>MAX_AGE: return "С последней игры на нужной позиции прошло больше %d дней."%MAX_AGE
 	if fit.has("last") and int(fit["last"])>0 and today-int(fit["last"])>MAX_AGE: return "Последняя учтённая карта старше %d дней."%MAX_AGE
 	return ""
+
+static func next_meeting(c: Dictionary) -> int:
+	var day:=int(c.get("day",1))
+	var last:=_day(_dict(c.get("club_market")).get("last_market"))
+	if last<1 or last>day or day-last>=Board.DAYS_BETWEEN: return 0
+	return last+Board.DAYS_BETWEEN
+
+static func role_names(openings: Array,except_role: String="") -> String:
+	var titles:=PackedStringArray()
+	for row in openings:
+		if row["kind"]!="RENEW" and row["role"]!=except_role: titles.append(role_name(str(row["role"])))
+	return ", ".join(titles)
+
+static func public_round(c: Dictionary,b: Dictionary,opening: Dictionary) -> String:
+	var data:=Board.public_round(b,opening,int(c.get("day",1)))
+	if data.is_empty(): return ""
+	var title:=date(int(data["day"]))+" · "
+	if data["state"]=="EMPTY": return title+"В короткий список по этой роли никто не прошёл."
+	var line:="В списке свободных игроков: %d."%int(data["count"])
+	if int(data["repeat"])>0: line+=" Повторно проверили: %d."%int(data["repeat"])
+	if data["state"]=="FOLLOW": line+=" Наблюдают за новыми играми."
+	elif data["state"]=="BUDGET": line+=" Сделка не прошла по бюджету."
+	return title+line
+
+static func position_line(fit: Dictionary) -> String:
+	var row:=Vacancy.snapshot(fit)
+	if row.is_empty(): return ""
+	var result:="%s. %s"%[Vacancy.TITLES[row["kind"]],Vacancy.question(row)]
+	if int(row["due"])>int(fit["day"]): result+=" Срок договора: до %s включительно."%date(int(row["due"])-1)
+	return result
+
+static func role_line(fit: Dictionary) -> String:
+	if not fit.has("role_days"): return ""
+	var last:=int(fit.get("role_last",0))
+	if last<=0: return "Пока нет подтверждённых игр на позиции «%s»."%role_name(str(fit["role"]))
+	return "На позиции «%s»: %d карт за %d дн., из них официальных — %d. Последняя — %s."%[
+		role_name(str(fit["role"])),int(fit.get("on_role",0)),int(fit["role_days"]),int(fit.get("role_official",0)),date(last)]
+
+static func comparison(fit: Dictionary) -> String:
+	if fit.get("stage") in ["FOLLOW","RENEW"] or int(fit.get("place",0))<1: return ""
+	if fit.get("stage")=="CLOSED" and fit.get("source")!="TRIAL" and fit.has("trial_rating"): return "После просмотра сравнение не проводили: заявка закрылась."
+	var field:=int(fit.get("field",0))
+	if field<1: return "В этот раз других свободных кандидатов не сравнивали."
+	var rank:=int(fit.get("place",0))
+	var line:="Сравнили с лучшими свободными кандидатами на эту роль: %d. Выше тебя: %d."%[field,maxi(0,rank-1)]
+	if fit.get("source")=="TRIAL" and int(fit.get("prior_place",0))>0:
+		line+=" Место до просмотра: %d, после: %d. Состав кандидатов мог измениться."%[int(fit["prior_place"]),rank]
+	return line
 
 static func _status(kind: String,line: String,live: bool=false) -> Dictionary:
 	return {"key":kind,"title":TITLES.get(kind,"Архив оценки"),"line":line,"live":live}
@@ -285,27 +399,45 @@ static func status(c: Dictionary,tag: String,fit: Dictionary) -> Dictionary:
 		for item in entries:
 			if not item is Dictionary or item.get("tag")!=tag or _day(item.get("expires"))<=day: continue
 			var deadline:=date(int(item["expires"])-1)
-			if slot=="offers": return _status("OFFER","Предложение клуба в почте. Ответить можно до %s включительно."%deadline,true)
-			if slot=="invitations": return _status("INVITE","Приглашение в почте до %s включительно. Просмотр состоит из трёх карт."%deadline,true)
+			var original:=_dict(item.get("scout_fit"))
+			var warning:=Vacancy.role_warning(c,original)
+			if not warning.is_empty(): warning=" "+warning
+			var gone:=Vacancy.changed(c,tag,original)
+			if not gone.is_empty():
+				if slot=="trial" and not bool(item.get("offer",false)):
+					return _status("TRIAL","Просмотр: %d из 3. %s Состав проверят снова после третьей карты."%[int(item.get("games",0)),gone],true)
+				return _status("CLOSED",gone)
+			if slot=="offers": return _status("OFFER","Предложение клуба в почте. Ответить можно до %s включительно."%deadline+warning,true)
+			if slot=="invitations": return _status("INVITE","Приглашение в почте до %s включительно. Просмотр состоит из трёх карт."%deadline+warning,true)
 			if bool(item.get("offer",false)): return _status("OFFER","Просмотр пройден. Срок ответа по просмотру: до %s включительно."%deadline,true)
-			return _status("TRIAL","Просмотр в клубе: %d из 3 карт. Срок до %s включительно."%[int(item.get("games",0)),deadline],true)
+			return _status("TRIAL","Просмотр в клубе: %d из 3 карт. Срок до %s включительно."%[int(item.get("games",0)),deadline]+warning,true)
 	if fit.is_empty(): return _status("","В этом клубе пока нет оценки твоей игры.")
 	var phase:=str(fit.get("stage",""))
 	var at:=int(fit.get("stage_day",fit.get("day",0)))
 	if at<1 or at>day: return _status("","Нет подтверждённого текущего решения.")
+	if phase=="CLOSED": return _status(phase,"%s. %s"%[date(at),str(fit.get("closure","Клуб завершил отбор."))])
 	if phase in CLOSED:
 		var result:="%s: %s."%[date(at),TITLES[phase]]
 		if day<int(fit.get("retry",0)): result+=" Новый отбор возможен не раньше %s."%date(int(fit["retry"]))
-		result+=" Для повтора учитываются матчи, сыгранные после %s."%date(at)
+		result+=" Для повторной оценки нужны карты на заявленной роли после %s."%date(at)
 		return _status(phase,result)
 	if phase in ["SIGNED","TRIAL","OFFER","INVITE"]:
 		var former:={"SIGNED":"подписан договор","TRIAL":"начался просмотр","OFFER":"получено предложение","INVITE":"получено приглашение"}
 		return _status("","В записи от %s: %s. Действующего договора или приглашения этого клуба сейчас нет."%[date(at),former[phase]])
 	var obsolete:=stale(c,tag,fit)
 	if not obsolete.is_empty(): return _status("",obsolete+" Это прошлый отбор.")
+	if phase=="RENEW":
+		var b:=Vacancy.club(c,tag)
+		var search:=Vacancy.position(Vacancy.plan(c,b,day),str(fit.get("role","")))
+		if search.get("kind")!="RENEW" or search.get("due")!=Vacancy.snapshot(fit).get("due"):
+			return _status("","Пересмотр договора завершён или изменился состав. Это прежний отчёт.")
+		return _status(phase,"Решение по действующему договору не принято. Свободного места на эту позицию пока нет.")
+	var closed_reason:=Vacancy.changed(c,tag,fit)
+	if not closed_reason.is_empty(): return _status("CLOSED",closed_reason+" Ниже прошлый разбор.")
+	if phase=="FOLLOW": return _status(phase,"Скаут ждёт новые подтверждённые игры на позиции «%s». До сравнения с другими кандидатами дело ещё не дошло."%role_name(str(fit["role"])))
 	if phase=="BUDGET": return _status(phase,"На дату отбора клуб не мог оплатить сделку. Предложения нет.")
 	if phase=="SHORT": return _status(phase,"На дату отбора ты был в тройке на эту роль. Предложения пока нет.")
-	if phase=="WATCH": return _status(phase,"Клуб сравнил тебя с составом. Приглашения пока нет.")
+	if phase=="WATCH": return _status(phase,"Клуб сравнил тебя с другими кандидатами. Приглашения пока нет.")
 	return _status("CHECK","Клуб провёл оценку. Сейчас приглашения нет.")
 
 static func previous(fit: Dictionary) -> String:

@@ -1370,6 +1370,7 @@ static func _training_pulse(ui,tree: Tree,stat: Label,values: Array[Label]) -> v
 		var prior: Vector3i = tree.get_meta(&"dm_viewed_stamp",Vector3i(-1,-1,-1))
 		_render_roster(ui,tree,state,prior.x==view)
 	_session_numbers(stat,values,active,true)
+	_weapon_category(ui.page_container,ui.dm_weapon,active)
 	# A selector can change in the middle of a confirmed packet. Clear the
 	# one-off hint once, on the ordinary UI pulse, never on a separate timer.
 	if stat.has_meta(&"dm_pending_choice") and not active.has("queued_setup"):
@@ -1564,6 +1565,8 @@ static func refresh(ui) -> void:
 		tree.set_meta(&"dm_roster_full_due",true)
 	else:
 		_render_roster(ui,tree,s)
+		if not connected or not is_instance_valid(arena) or (is_instance_valid(arena.display) and not arena.display.visible):
+			_weapon_category(root,ui.dm_weapon,active)
 	_render_training(ui,s,active,connected)
 
 # Source dictionaries mutate in place. Keep only scalar values and the
@@ -1840,6 +1843,31 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	var table_hint := "K/D и HS% после входа" if not connected else ("Состав выбранного сервера" if browsing else "В игре · текущая сессия")
 	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+table_hint
 
+static func _weapon_category(root: Control, weapon: String, active: Dictionary) -> void:
+	# The selector can be one packet ahead of the equipped item. A packet
+	# belongs only to the weapon under which it settled, even while browsing
+	# another server. Never use total HS or the old row for this card.
+	var category := _server_control(root,"DMWeaponCategory") as Label
+	if not is_instance_valid(category) or category.is_queued_for_deletion(): return
+	var connected := not active.is_empty()
+	var splits: Variant = active.get("weapon_stats")
+	var selected: Variant = splits.get(weapon) if splits is Dictionary else null
+	var kills := int(selected.get("k",-1)) if selected is Dictionary else -1
+	var heads := int(selected.get("hs",-1)) if selected is Dictionary else -1
+	var prior: Variant = category.get_meta(&"dm_weapon_sample",false)
+	if (prior is Array and prior.size()==4 and prior[0]==weapon and prior[1]==kills
+			and prior[2]==heads and prior[3]==connected): return
+	var kind := LoadoutArt.category(weapon)
+	var caption := "ВИНТОВКА" if kind=="RIFLE" else ("СНАЙПЕР" if kind=="SNIPER" else "ПИСТОЛЕТ")
+	var hint := ""
+	if connected:
+		caption += " · HS "+DMScores.hs_percent(kills,heads)
+		hint = "HS только с этим оружием за текущую сессию"
+	_stable_ink(category,LoadoutArt.tint(weapon))
+	if category.text!=caption: category.text=caption
+	if category.tooltip_text!=hint: category.tooltip_text=hint
+	category.set_meta(&"dm_weapon_sample",[weapon,kills,heads,connected])
+
 static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool) -> void:
 	var c: Dictionary = ui.career
 	var root: Control = ui.page_container
@@ -1852,16 +1880,6 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 	if is_instance_valid(lighting): lighting.texture=LoadoutArt.glow(ui.dm_weapon)
 	var weapon_name := _server_control(root,"DMWeaponName") as Label
 	if is_instance_valid(weapon_name): weapon_name.text=ui.dm_weapon
-	var category := _server_control(root,"DMWeaponCategory") as Label
-	if is_instance_valid(category):
-		var kind := LoadoutArt.category(ui.dm_weapon)
-		_stable_ink(category,LoadoutArt.tint(ui.dm_weapon))
-		category.text="ВИНТОВКА" if kind=="RIFLE" else ("СНАЙПЕР" if kind=="SNIPER" else "ПИСТОЛЕТ")
-		category.tooltip_text=""
-		if connected:
-			var selected_stat: Dictionary = active.get("weapon_stats",{}).get(ui.dm_weapon,{})
-			category.text += " · HS "+_live_hs(selected_stat)
-			category.tooltip_text="HS только с этим оружием за текущую сессию"
 	var energy := _server_control(root,"DMEnergy") as Label
 	energy.text = "Энергия %d / 100"%int(Calendar.state(c)["energy"])
 	var fatigue_label := _server_control(root,"DMFatigue") as Label

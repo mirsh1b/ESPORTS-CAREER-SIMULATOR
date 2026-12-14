@@ -1268,11 +1268,7 @@
       "id": "npc_0167",
       "name": "FreeZe",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "ef7d9f1b8dff870e0b54cbf2ec80e5d3834352f5",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "16b7d6fe974dc6058c2823a6fdf567fb36987a60"
     },
     {
       "id": "npc_0168",
@@ -1362,11 +1358,7 @@
       "id": "npc_0182",
       "name": "kye",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "88e80660e6b913bc6ed1b06b10fcca8354dd8126",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "a225bbee0bf184e10ad6a10d0a326c4ae1d1aaa4"
     },
     {
       "id": "npc_0183",
@@ -1378,61 +1370,37 @@
       "id": "npc_0184",
       "name": "Lucaozy",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "139d238f5f939e7481012628927776be1d20d51d",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "c67ad21671b7aef027b33ea694aac583ddf46e87"
     },
     {
       "id": "npc_0185",
       "name": "zevy",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "408d7aa025b0cdec1c9ac26e4226f448e3b1ea6a",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "60ae9522f631d5bd37c189ade29a68629256e129"
     },
     {
       "id": "npc_0186",
       "name": "myltsi",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "a40b207813b4745fc6d5ec169be537281eaf62d6",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "242a7b6cbec0ea0f806b93508840641be0872363"
     },
     {
       "id": "npc_0187",
       "name": "Neityu",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "a2598009233fb8c7f17e37f4f349c4b94dcc7300",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "1097b136b31ce8e3b972fa67853911f2d4746137"
     },
     {
       "id": "npc_0188",
       "name": "podi",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "73a6913001a61802f9bb87b87b5c549e12f42a03",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "f59b19c6c74e9f0b604096fff51e769c0bef606d"
     },
     {
       "id": "npc_0189",
       "name": "rigoN",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "a48e68981fff2224e972fd4c20d64482c03187f5",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "562ed28513851f9e8881d3df8e5dcf9358c8442a"
     },
     {
       "id": "npc_0190",

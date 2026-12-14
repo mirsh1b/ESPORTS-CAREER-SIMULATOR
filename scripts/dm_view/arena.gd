@@ -373,7 +373,8 @@ func _route_state() -> void:
 
 func _change_quality(index: int) -> void:
 	_quality = index
-	if is_instance_valid(stage): stage.quality(index)
+	if is_instance_valid(stage):
+		stage.quality(index,_drawable and _live and _in_view())
 	_dirty = true
 
 func _toggle_sound() -> void:
@@ -645,6 +646,9 @@ func _process(delta: float) -> void:
 		if not paused: _catch_up_unseen()
 		else: hud.clear_unseen_cues()
 		return
+	# The picture may leave and re-enter the clip between two frames.
+	# Apply a parked quality choice before the first visible paused frame too.
+	if stage.quality_fit_pending: _fit()
 	if _board.visible and ((_tab_down and not Input.is_key_pressed(KEY_TAB)) or not _can_use_arena(true)):
 		_dismiss_board()
 	if stage.orbit_active():

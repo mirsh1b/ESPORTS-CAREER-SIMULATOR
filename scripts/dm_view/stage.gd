@@ -35,6 +35,7 @@ var _slow := 0.0
 var _frame_seconds := 0.0
 var _frames := 0
 var _quality_sampling := false
+var quality_fit_pending := false
 var _layout := Vector2.ZERO
 var _density := 1.0
 var spawn_cut := 0.0
@@ -67,7 +68,7 @@ func _ready() -> void:
 	audio.setup(listener)
 	quality(0)
 
-func quality(index: int) -> void:
+func quality(index: int, drawable: bool = true) -> void:
 	_dynamic = index == 0
 	var card := RenderingServer.get_video_adapter_name().to_lower()
 	var software := card.contains("llvmpipe") or card.contains("swiftshader") or card.contains("software") or card.contains("softpipe")
@@ -77,11 +78,18 @@ func quality(index: int) -> void:
 	_frame_seconds = 0
 	_frames = 0
 	_quality_sampling = false
-	_resize()
+	quality_fit_pending = true
+	if drawable:
+		_resize()
+	else:
+		# UPDATE_ONCE draws even if the texture is entirely clipped. Leave
+		# the parked target alone until fit receives its actual visible size.
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
 
 func fit(logical: Vector2, factor: float) -> bool:
 	var reframing: bool = not logical.is_equal_approx(_layout)
-	if not reframing and is_equal_approx(factor,_density): return false
+	if not reframing and is_equal_approx(factor,_density):
+		if not quality_fit_pending or logical.x<2.0 or logical.y<2.0: return false
 	_layout = logical
 	_density = factor
 	# On a paused resize the camera alone may need to extend again after
@@ -92,6 +100,7 @@ func fit(logical: Vector2, factor: float) -> bool:
 
 func _resize() -> void:
 	if _layout.x < 2.0 or _layout.y < 2.0: return
+	quality_fit_pending = false
 	var scale_factor := minf(_density,minf(_pixel_budget/_layout.x,1110.0/_layout.y))
 	var wanted := Vector2i(maxi(2,roundi(_layout.x*scale_factor)),maxi(2,roundi(_layout.y*scale_factor)))
 	if size != wanted: size = wanted

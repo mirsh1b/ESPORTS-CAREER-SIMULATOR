@@ -16,8 +16,16 @@ func _run() -> void:
 	var career := {"player_name":"Игрок 🚀","elo":650,"day":1,"unknown_future":{"text":"a\\b\n\"я\"","values":[null,true,42,1.123456789012345]},"world_prehistory":{"version":2,"match_count":maps.size(),"maps":maps},"faceit_players":[{"id":"npc_probe","career_chronicle":{"samples":PackedInt32Array([1,900,450])}}]}
 	var manager := Save.new()
 	root.add_child(manager)
+	# A later invalid leaf must not freeze any already visited live branch.
+	var untouched: Dictionary={"nested":[1,2]}
+	var invalid: Dictionary={"match_count":2,"maps":[untouched,{"new_value":PackedInt32Array([3])}]}
+	manager._prepare_prehistory({"world_prehistory":invalid})
+	assert(not untouched.is_read_only() and not untouched["nested"].is_read_only())
+	assert(not invalid.is_read_only() and not invalid["maps"].is_read_only())
 	var snapshot: Dictionary=manager._career_snapshot(career)
 	assert(is_same(snapshot["world_prehistory"],career["world_prehistory"]))
+	assert(snapshot["world_prehistory"].is_read_only() and snapshot["world_prehistory"]["maps"].is_read_only())
+	assert(snapshot["world_prehistory"]["maps"][0]["scoreboard"][0].is_read_only())
 	var first := Stream.new().write_checkpoint(base,snapshot,"",{},snapshot["world_prehistory"])
 	var expected:=JSON.stringify(snapshot,"",true,true)
 	assert(first.get("digest","")==expected.sha256_text())

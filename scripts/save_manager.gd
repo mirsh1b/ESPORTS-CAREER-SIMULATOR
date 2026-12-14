@@ -862,21 +862,40 @@ func _write_launcher_profile(absolute: String, career: Dictionary, display_refre
 
 # Validate before freezing. Two depth-bounded traversals avoid storing a
 # temporary reference to every nested container in the world archive.
-func _prehistory_shape(value: Variant,depth: int=0) -> bool:
+# A normal history contains many scalar score fields per container. Capture
+# only postorder container references during the full shape validation, not
+# another copy of the archive. Extremely large shapes retain the old walk.
+const PREHISTORY_PLAN_LIMIT := 128*1024
+
+class PrehistoryFreezePlan:
+	var containers: Array=[]
+	var exceeded:=false
+
+	func remember(container: Variant) -> void:
+		if exceeded: return
+		if containers.size()>=PREHISTORY_PLAN_LIMIT:
+			exceeded=true
+			containers.clear()
+			return
+		containers.append(container)
+
+
+func _prehistory_shape(value: Variant,depth: int=0,plan: PrehistoryFreezePlan=null) -> bool:
 	if depth>32: return false
 	if value is Dictionary:
 		for key in value:
 			if not key is String and not key is int: return false
 			var child: Variant=value[key]
 			if child is Dictionary or child is Array:
-				if not _prehistory_shape(child,depth+1): return false
+				if not _prehistory_shape(child,depth+1,plan): return false
 			elif typeof(child)>TYPE_STRING: return false
 	elif value is Array:
 		for child in value:
 			if child is Dictionary or child is Array:
-				if not _prehistory_shape(child,depth+1): return false
+				if not _prehistory_shape(child,depth+1,plan): return false
 			elif typeof(child)>TYPE_STRING: return false
 	else: return false
+	if plan!=null: plan.remember(value)
 	return true
 
 func _freeze_prehistory_tree(value: Variant) -> void:
@@ -907,8 +926,13 @@ func _prepare_prehistory(career: Dictionary) -> void:
 	var count: Variant = archive.get("match_count",-1)
 	if not (count is int or count is float) or not is_finite(float(count)): return
 	if not archive.get("maps") is Array or float(count)!=float(archive["maps"].size()): return
-	if not _prehistory_shape(archive): return
-	_freeze_prehistory_tree(archive)
+	var plan:=PrehistoryFreezePlan.new()
+	if not _prehistory_shape(archive,0,plan): return
+	# Never freeze even one child until every key, leaf and depth passes.
+	if plan.exceeded:
+		_freeze_prehistory_tree(archive)
+	else:
+		for container in plan.containers: container.make_read_only()
 	_frozen_prehistory = archive
 
 func _career_snapshot(career: Dictionary) -> Dictionary:

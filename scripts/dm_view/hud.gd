@@ -397,7 +397,7 @@ func _radar() -> void:
 		var tint := Color(LEMON,0.85*smoothstep(0.0,0.28,ear_clock))
 		draw_arc(c,37,angle-0.35,angle+0.35,12,tint,3.0,true)
 		draw_arc(c,43,angle-0.27,angle+0.27,11,tint,1.9,true)
-	for runner: Runner in stage.crowd.players.values():
+	for runner: Runner in stage.crowd.render_order:
 		if not runner.visible: continue
 		var xz := Layout.ground(runner.position)
 		var dot := c+(xz-origin)*rate
@@ -609,7 +609,7 @@ func _tags_and_contact() -> void:
 		_roster_revision = flow.revision
 		for uid in _plates.keys():
 			if not flow.people.has(uid): _plates.erase(uid)
-	for actor: Runner in stage.crowd.players.values():
+	for actor: Runner in stage.crowd.render_order:
 		if not actor.visible or lens.is_position_behind(actor.position): continue
 		var neck := actor.to_global(actor.helmet.position)
 		if lens.is_position_behind(neck): continue

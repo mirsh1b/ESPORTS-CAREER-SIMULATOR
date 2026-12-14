@@ -12,6 +12,8 @@ const Gaze = preload("res://scripts/dm_view/gaze.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 var players := {}
+# One ordered view per roster revision, shared by presentation and both HUD passes.
+var render_order: Array = []
 var _gazes := {}
 var _patterns := {}
 var _world: Node3D
@@ -45,6 +47,7 @@ func reconcile(flow: Flow) -> void:
 			players[id] = person
 		else:
 			players[id].refresh(row)
+	render_order = players.values()
 
 func _visible_sample(flow: Flow, id: String) -> Vector4:
 	var sample: Vector4 = flow.pose[id]
@@ -87,7 +90,7 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 
 func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> void:
 	reconcile(flow)
-	var peers := players.values()
+	var peers := render_order
 	var rewind := _cut!=flow.discontinuity
 	_cut = flow.discontinuity
 	if rewind: _gazes.clear()
@@ -241,4 +244,5 @@ func reset() -> void:
 		_world.remove_child(person)
 		person.queue_free()
 	players.clear()
+	render_order = []
 	_gazes.clear()

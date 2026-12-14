@@ -43,12 +43,15 @@ var _event_index := 0
 var _completed := 0
 var _played := 0.0
 var _beat: Beat
+var _audio_ticks := PackedInt32Array()
+var _first_sample := true
 var _travel: Travel
 var _queue := []
 var _overshoot := 0.0
 var _defer_tail := false
 
 func open(roster: Array, current: Dictionary) -> void:
+	_first_sample = true
 	_runs.clear()
 	_highlights.clear()
 	_roster(roster)
@@ -91,6 +94,10 @@ func _begin(s: Ledger.Receipt) -> void:
 	for i in s.path.profiles.size():
 		people[s.roster[i].id]["route_profile"] = s.path.profiles[i]
 	_beat = Beat.new(s)
+	_first_sample = true
+	_audio_ticks.clear()
+	for i in range(1,s.path.frames.size()):
+		if not s.path.frames[i].audio.is_empty(): _audio_ticks.append(i)
 	_travel = null
 
 func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
@@ -257,8 +264,12 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 
 func _sample(s: Ledger.Receipt, position: float) -> void:
 	var frames := s.path.frames
-	pose.clear()
-	attention.clear()
+	# Receipt membership is fixed until _begin(). Every pose, state flag
+	# and attention value is still overwritten at the original sample rate.
+	if _first_sample:
+		pose.clear()
+		attention.clear()
+		_first_sample = false
 	for i in s.roster.size():
 		var mark := _beat.roles[i]
 		var time := _beat.sample(i,position)
@@ -343,8 +354,12 @@ func _advance(step: float, animate: bool) -> Array:
 		var reached := minf(progress-_completed,count)
 		var tick := floori(reached)
 		_revealed_tick = _slice_start+tick
-		if animate:
-			for i in range(floori(_played)+1,count+1):
+		if animate and not _audio_ticks.is_empty():
+			var first_audio := floori(_played)+1
+			var last_audio := _beat.audible_through(reached)
+			for i in _audio_ticks:
+				if i<first_audio: continue
+				if i>last_audio: break
 				for footstep in s.path.frames[i].audio:
 					if _beat.heard(footstep[0],i,_played,reached): footsteps.append(footstep)
 		_played = reached

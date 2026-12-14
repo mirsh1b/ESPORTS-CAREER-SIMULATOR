@@ -24,6 +24,7 @@ var marks: Array[Mark] = []
 var roles: Array[Mark] = []
 var _by_id := {}
 var _timing: Array[Mark] = []
+var _retimed_marks: Array[Mark] = []
 
 func _init(s: Ledger.Receipt) -> void:
 	var frames := s.path.frames
@@ -88,6 +89,7 @@ func _init(s: Ledger.Receipt) -> void:
 			m.first = minf(m.first,m.arrive)
 			_timing[m.a] = m
 			_timing[m.b] = m
+			_retimed_marks.append(m)
 	if fit<0.99999: _preserve_separation(frames)
 
 # An accelerated final approach may otherwise overtake an unrelated person
@@ -172,6 +174,15 @@ func _sample(mark: Mark,time: float) -> float:
 	if not mark: return time
 	if time>=mark.arrive: return maxf(mark.tick,time)
 	return time*mark.tick/maxf(mark.arrive,0.001)
+
+# Every entry in _timing is null (the unmodified clock) or one of these
+# marks, including neighbours assigned by _preserve_separation. No sample
+# can reach a later integer tick. The exact per-actor check stays in heard().
+func audible_through(end: float) -> int:
+	var latest := end
+	for m: Mark in _retimed_marks:
+		latest = maxf(latest, _sample(m,end))
+	return floori(latest)
 
 func heard(id: String,tick: int,begin: float,end: float) -> bool:
 	var index := int(_by_id.get(id,-1))

@@ -426,6 +426,10 @@ func _turn(actor,peers: Array) -> void:
 	if _cost.has(actor.destination):
 		var prices: PackedFloat32Array = _cost[actor.destination]
 		var preferred := -1
+		# Both endpoints of each directed sight check stay fixed for
+		# this choice. Keep its result only for this order of peers.
+		var checked := 0
+		var open := 0
 		for candidate: int in options:
 			var length := points[here].distance_to(points[candidate])
 			var through := length+prices[candidate]
@@ -442,12 +446,24 @@ func _turn(actor,peers: Array) -> void:
 			if _bypass.has(candidate) and actor.profile!=PRESS: cost -= 1.86
 			# Only react to a person already close at this junction. No
 			# information about remote traffic or the next recorded result.
-			for other in peers:
+			var heading := Vector2.ZERO
+			var heading_ready := false
+			for i in peers.size():
+				var other = peers[i]
 				if actor==other or other.down>0.0 or actor.pos.distance_squared_to(other.pos)>8.41: continue
 				if other.velocity.length_squared()<0.1: continue
-				var heading := points[here].direction_to(points[candidate])
+				if not heading_ready:
+					heading = points[here].direction_to(points[candidate])
+					heading_ready = true
 				if heading.dot(other.velocity.normalized())<0.7: continue
-				if plan.clear(actor.pos,other.pos): cost += 3.8
+				if i>=63:
+					if plan.clear(actor.pos,other.pos): cost += 3.8
+					continue
+				var peer_bit := 1 << i
+				if (checked & peer_bit)==0:
+					checked |= peer_bit
+					if plan.clear(actor.pos,other.pos): open |= peer_bit
+				if (open & peer_bit)!=0: cost += 3.8
 			if cost<least:
 				least = cost
 				chosen = candidate

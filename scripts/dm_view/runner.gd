@@ -133,7 +133,8 @@ func _body() -> MeshInstance3D:
 	return _cached(10+swatch)
 
 func _helmet() -> MeshInstance3D:
-	return _cached(20+swatch)
+	# Both the helmet and its lens use only the uniform family.
+	return _cached(20+int(home))
 
 func _arm() -> MeshInstance3D:
 	return _cached(30+swatch)
@@ -151,7 +152,8 @@ func _glove() -> MeshInstance3D:
 	return _cached(70+int(home))
 
 func _gaiter() -> MeshInstance3D:
-	return _cached(80+int(home))
+	# The cuff is dyed from trousers, not just the uniform family.
+	return _cached(80+swatch)
 
 func _shoe() -> MeshInstance3D:
 	return _cached(90+int(home))

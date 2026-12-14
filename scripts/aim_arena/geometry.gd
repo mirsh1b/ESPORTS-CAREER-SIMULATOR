@@ -10,6 +10,8 @@ var _indices := PackedInt32Array()
 var _uv := PackedVector2Array()
 static var _grain: ImageTexture
 static var _finishes := {}
+static var _rings := {}
+static var _folds := {}
 
 
 func _point(p: Vector3, n: Vector3, color: Color, uv: Vector2) -> void:
@@ -19,14 +21,29 @@ func _point(p: Vector3, n: Vector3, color: Color, uv: Vector2) -> void:
 	_uv.append(uv)
 
 
+# Consecutive triangles in the original winding order. The caller
+# reserves the exact destination range, avoiding two arrays per quad.
+func _quad(at: int, a: int, b: int, c: int, d: int) -> void:
+	_indices[at] = a
+	_indices[at+1] = c
+	_indices[at+2] = b
+	_indices[at+3] = a
+	_indices[at+4] = d
+	_indices[at+5] = c
+
+
 func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
 	var start := _vertices.size()
 	var normal := (b - a).cross(d - a).normalized()
 	var tex_x := Vector3.RIGHT if absf(normal.x) < 0.75 else Vector3.BACK
 	var tex_y := normal.cross(tex_x)
-	for point: Vector3 in [a, b, c, d]:
-		_point(point, normal, color, Vector2(point.dot(tex_x), point.dot(tex_y)))
-	_indices.append_array(PackedInt32Array([start, start + 2, start + 1, start, start + 3, start + 2]))
+	_point(a, normal, color, Vector2(a.dot(tex_x), a.dot(tex_y)))
+	_point(b, normal, color, Vector2(b.dot(tex_x), b.dot(tex_y)))
+	_point(c, normal, color, Vector2(c.dot(tex_x), c.dot(tex_y)))
+	_point(d, normal, color, Vector2(d.dot(tex_x), d.dot(tex_y)))
+	var at := _indices.size()
+	_indices.resize(at+6)
+	_quad(at,start,start+1,start+2,start+3)
 
 
 func _panel(origin: Vector3, u: Vector3, v: Vector3, color: Color) -> void:
@@ -52,6 +69,44 @@ func bar(a: Vector3, b: Vector3, width: float, thickness: float, tone: Color) ->
 	box((a + b) * 0.5, Vector3(a.distance_to(b), width, thickness), tone, Basis(dir, cross, dir.cross(cross)))
 
 
+# Cache only the angular basis. A point's scale, offset, shade, cloth
+# amplitude, colour and UV remain destination-specific. Keep the shape
+# as a float key (no conversion to a single-precision Vector2).
+static func _ring(sides: int, shape: float, reuse: bool) -> PackedVector3Array:
+	if reuse and _rings.has(sides) and _rings[sides].has(shape):
+		return _rings[sides][shape]
+	var ring := PackedVector3Array()
+	for i in sides:
+		var angle := TAU * i / sides
+		var sx := cos(angle)
+		var sz := sin(angle)
+		ring.append(Vector3(signf(sx) * pow(absf(sx), shape), 0, signf(sz) * pow(absf(sz), shape)))
+	if reuse:
+		if not _rings.has(sides): _rings[sides] = {}
+		if _rings[sides].size()<32: _rings[sides][shape] = ring
+	return ring
+
+
+# Columns include the seam at TAU, not a second copy of angle zero.
+# Each row depends only on its section index and the tessellation.
+# Store raw terms at script precision, before any cloth/height multipliers.
+static func _fold_terms(sides: int, rows: int, reuse: bool) -> PackedFloat64Array:
+	var terms := PackedFloat64Array()
+	if reuse and _folds.has(sides): terms = _folds[sides]
+	var width := 2*(sides+1)
+	if terms.size()>=width*rows: return terms
+	var first := floori(float(terms.size())/width)
+	terms.resize(width*rows)
+	for j in range(first,rows):
+		for i in sides+1:
+			var az := TAU * i / sides
+			var index := j*width+i*2
+			terms[index] = sin(az * 3.0 + j * 2.8) * 0.6 + cos(az * 6.0 + j * 0.19) * 0.4
+			terms[index+1] = sin(2.0 * az + j * 1.1 + sin(az) * 0.7)
+	if reuse: _folds[sides] = terms
+	return terms
+
+
 # Cross-section: [height, x radius, z radius, optional x/z center,
 # optional ambient-occlusion multiplier]. Cloth makes the creases
 # asymmetric, without using simulation RNG or mutating match state.
@@ -59,31 +114,36 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 	var first := _vertices.size()
 	var cursor := first
 	var step := sides + 1
-	var ring := PackedVector3Array()
-	for i in sides:
-		var angle := TAU * i / sides
-		var sx := cos(angle)
-		var sz := sin(angle)
-		ring.append(Vector3(signf(sx) * pow(absf(sx), shape), 0, signf(sz) * pow(absf(sz), shape)))
+	var reuse := sides>0 and sides<=32 and OS.get_thread_caller_id()==OS.get_main_thread_id()
+	var ring := _ring(sides,shape,reuse)
+	var terms := PackedFloat64Array()
+	var height_scale := 0.0
+	if cloth>0.0 and not sections.is_empty():
+		terms = _fold_terms(sides,sections.size(),reuse and sections.size()<=32)
+		var h := float(sections[sections.size() - 1][0]) - float(sections[0][0])
+		height_scale = minf(h * 0.022, 0.016)
+	# One strip per adjacent section pair plus two capped triangle fans.
+	var write := _indices.size()
+	_indices.resize(write + 6*(maxi(0,sections.size()-1)*sides + maxi(0,sides-2)))
 	for j in sections.size():
 		var s: Array = sections[j]
 		var offset := Vector3(s[3] if s.size() > 3 else 0.0, s[0], s[4] if s.size() > 4 else 0.0)
 		var scale := Vector3(s[1], 0, s[2])
 		var shade := float(s[5]) if s.size() > 5 else 1.0
-		var h := float(sections[sections.size() - 1][0]) - float(sections[0][0])
 		for i in step:
 			var p := ring[i % sides] * scale
 			var occlusion := shade
 			if cloth > 0.0:
-				var az := TAU * i / sides
-				var crease := sin(az * 3.0 + j * 2.8) * 0.6 + cos(az * 6.0 + j * 0.19) * 0.4
+				var index := (j*step+i)*2
+				var crease := terms[index]
 				p *= 1.0 + crease * cloth * 0.080
-				p.y += sin(2.0 * az + j * 1.1 + sin(az) * 0.7) * minf(h * 0.022, 0.016) * cloth
+				p.y += terms[index+1] * height_scale * cloth
 				occlusion *= 1.0 + crease * 0.130 * cloth
 			var tint := Color(color.r * occlusion, color.g * occlusion, color.b * occlusion)
 			_point(p + offset, Vector3.UP, tint, Vector2(float(i) / sides, p.y + offset.y))
 			if i < sides and j > 0:
-				_indices.append_array(PackedInt32Array([cursor-step, cursor+1, cursor, cursor-step, cursor-step+1, cursor+1]))
+				_quad(write,cursor-step,cursor,cursor+1,cursor-step+1)
+				write += 6
 			cursor += 1
 	for j in sections.size():
 		var base := first + j * step
@@ -100,7 +160,10 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 			var p := _vertices[base + (i if cap == 1 else sides - i - 1)]
 			_point(p, Vector3.UP if cap == 1 else Vector3.DOWN, color, Vector2(p.x, p.z))
 		for i in range(1, sides - 1):
-			_indices.append_array(PackedInt32Array([start, start + i, start + i + 1]))
+			_indices[write] = start
+			_indices[write+1] = start+i
+			_indices[write+2] = start+i+1
+			write += 3
 
 
 # Each entry describes an upright cross-section along a shoe's longitudinal

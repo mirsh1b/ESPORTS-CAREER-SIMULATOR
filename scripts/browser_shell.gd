@@ -65,6 +65,8 @@ var _tab_context: PopupMenu
 var _context_site := ""
 var _manager: AcceptDialog
 var _manager_rows: VBoxContainer
+var _manager_help: Label
+var _manager_save: Timer
 var hint: Label
 var _restoring := false
 var _signature := ""
@@ -380,7 +382,7 @@ func _sync_chrome(site: String, page: String) -> void:
 		add.get_popup().theme = theme
 		overflow.get_popup().theme = theme
 		_tab_context.theme = theme
-		if is_instance_valid(_manager): _manager.theme = theme
+		if is_instance_valid(_manager) and _manager.visible: _manager.theme = theme
 		_home_button.theme_type_variation = &"BrowserCurrent" if key == "home" else &""
 		calendar_shortcut.theme_type_variation = &"BrowserCurrent" if key == "calendar" else &""
 		settings_shortcut.theme_type_variation = &"BrowserCurrent" if key == "settings" else &""
@@ -546,7 +548,18 @@ func reset_tab_width(site: String) -> bool:
 	return set_tab_width(site,TAB_WIDTH_DEFAULT)
 
 func _manager_width_changed(value: float, site: String) -> void:
-	set_tab_width(site,roundi(value))
+	# Apply every step on screen. Persist only after the control settles,
+	# or when the dialog closes. Career/exit flushes remain authoritative.
+	if set_tab_width(site,roundi(value),false):
+		_manager_save.start()
+
+func _manager_visibility_changed() -> void:
+	if not _manager.visible and is_instance_valid(_manager_save) and not _manager_save.is_stopped():
+		flush_memory()
+
+func _manager_reset_width(site: String, counter: SpinBox) -> void:
+	reset_tab_width(site)
+	counter.set_value_no_signal(tab_width(site))
 
 func toggle_pin(site: String) -> bool:
 	if _busy() or site=="home" or not state["tabs"].has(site): return false
@@ -589,7 +602,9 @@ func _tab_action(action: int, site: String) -> void:
 		1: move_tab_step(site,-1)
 		2: move_tab_step(site,1)
 		3: close_site(site)
-		4: _show_tab_manager()
+		4:
+			_show_tab_manager()
+			return
 	if is_instance_valid(_manager) and _manager.visible: _refresh_manager.call_deferred()
 
 func _show_tab_manager() -> void:
@@ -599,7 +614,12 @@ func _show_tab_manager() -> void:
 		_manager.name = "BrowserTabManager"
 		_manager.title = "Управление вкладками"
 		_manager.ok_button_text = "Готово"
-		_manager.theme = theme
+		_manager_save = Timer.new()
+		_manager_save.one_shot = true
+		_manager_save.wait_time = 0.4
+		add_child(_manager_save)
+		_manager_save.timeout.connect(flush_memory)
+		_manager.visibility_changed.connect(_manager_visibility_changed)
 		add_child(_manager)
 		var scroll := ScrollContainer.new()
 		scroll.custom_minimum_size = Vector2(700,360)
@@ -608,24 +628,45 @@ func _show_tab_manager() -> void:
 		_manager_rows = VBoxContainer.new()
 		_manager_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(_manager_rows)
+		_manager_help = Label.new()
+		_manager_rows.add_child(_manager_help)
+	if _manager.theme != theme: _manager.theme = theme
 	_refresh_manager()
 	_manager.popup_centered(Vector2i(760,560))
 
 func _refresh_manager() -> void:
 	if not is_instance_valid(_manager_rows): return
+	# Keep stable widgets (including focus) when moving or pinning a tab.
+	var retained := {}
 	for child in _manager_rows.get_children():
-		_manager_rows.remove_child(child)
-		child.queue_free()
-	var help := Label.new()
-	help.text = "Закреплено %d/%d · ↑ ↓ — порядок · ширину меняй счётчиком или перетаскиванием края вкладки" % [state["pinned"].size(),MAX_PINNED_TABS]
-	_manager_rows.add_child(help)
+		if child == _manager_help: continue
+		var site := str(child.get_meta("manager_site",""))
+		if state["order"].has(site):
+			retained[site] = child
+		else:
+			_manager_rows.remove_child(child)
+			child.queue_free()
+	_manager_help.text = "Закреплено %d/%d · ↑ ↓ — порядок · ширину меняй счётчиком или перетаскиванием края вкладки" % [state["pinned"].size(),MAX_PINNED_TABS]
 	var order: Array = state["order"].filter(func(id): return id!="home")
 	var visible := visible_sites()
 	for i in range(order.size()):
 		var id := str(order[i])
 		var pinned: bool = state["pinned"].has(id)
+		var signature := [pinned,not pinned and state["pinned"].size()>=MAX_PINNED_TABS,i==0,i==order.size()-1,visible.has(id),_title(id),_chrome.site]
+		var old := retained.get(id) as HBoxContainer
+		if is_instance_valid(old):
+			if old.get_meta("manager_signature",[]) == signature:
+				if old.get_index() != i+1: _manager_rows.move_child(old,i+1)
+				var counter := old.get_node("BrowserManagerWidth_"+id) as SpinBox
+				if roundi(counter.value) != tab_width(id): counter.set_value_no_signal(tab_width(id))
+				continue
+			_manager_rows.remove_child(old)
+			old.queue_free()
 		var row := HBoxContainer.new()
+		row.set_meta("manager_site",id)
+		row.set_meta("manager_signature",signature)
 		_manager_rows.add_child(row)
+		if row.get_index() != i+1: _manager_rows.move_child(row,i+1)
 		var emblem := TextureRect.new()
 		emblem.texture=SiteArt.icon(id)
 		emblem.custom_minimum_size=Vector2(24,24)
@@ -649,7 +690,7 @@ func _refresh_manager() -> void:
 		width_control.tooltip_text = "Ширина вкладки в пикселях"
 		width_control.value_changed.connect(_manager_width_changed.bind(id))
 		row.add_child(width_control)
-		var reset_width := _button("↺","Вернуть стандартную ширину",reset_tab_width.bind(id))
+		var reset_width := _button("↺","Вернуть стандартную ширину",_manager_reset_width.bind(id,width_control))
 		reset_width.name = "BrowserManagerResetWidth_"+id
 		row.add_child(reset_width)
 		var pin := _button("★" if pinned else "☆","Открепить" if pinned else "Закрепить",_tab_action.bind(0,id))
@@ -1094,6 +1135,7 @@ static func read_memory(path: String) -> Dictionary:
 	return sanitize_memory(parser.data)
 
 func flush_memory() -> void:
+	if is_instance_valid(_manager_save): _manager_save.stop()
 	if _memory_path.is_empty() or state.is_empty():
 		return
 	var payload := state.duplicate(true)

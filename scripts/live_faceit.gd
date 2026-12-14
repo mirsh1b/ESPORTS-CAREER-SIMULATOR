@@ -349,11 +349,12 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# identities are legitimate extra slots, not a missing catalog. A full
 	# startup migration here used to run twice per round for such careers.
 	if not _ensure_runtime_population(career): return
-	var live_ids := World.live_ids(career)
+	var live_owners: Dictionary={}
+	var busy:=World.live_busy_ids(career,live_owners)
 	if tree != null:
-		await Queue.refresh(career,day,at,live_ids,excluded,tree,{},dispatch)
+		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners)
 	else:
-		Queue.refresh(career,day,at,live_ids,excluded)
+		Queue.refresh(career,day,at,[],excluded,null,{},null,live_owners)
 	var clock_driven := bool(career.get("clock_faceit_v2",false))
 	# A poll has one immutable game timestamp. There is no room/start budget;
 	# legacy spawn_window counters may be present in saves but are not gates.
@@ -363,9 +364,6 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		return
 	s["last_spawn"] = absolute
 	var slice_started := Time.get_ticks_usec()
-	var busy := {}
-	for id in live_ids:
-		busy[id] = true
 	var excluded_owners := {}
 	for id in excluded+Queue.reserved(career):
 		excluded_owners[Accounts.owner_id(str(id))] = true

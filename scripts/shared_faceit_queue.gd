@@ -179,7 +179,7 @@ static func _indexed_owner(c: Dictionary,id: String,dispatch: Variant) -> Dictio
 		return players[slot]
 	return Accounts.owner(c,id)
 
-static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null) -> void:
+static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null) -> void:
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
 	# The smooth caller owns the simulation; a conflicting queue mutation
@@ -206,8 +206,12 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	if profile_enabled:
 		profile["queue_snapshot_copies"] = int(profile.get("queue_snapshot_copies",0))+(1 if staged else 0)
 	var reservations := reserved(c)
-	var busy := {}
-	for group in [busy_ids,excluded,reservations]:
+	# Borrow only the same captured LIVE owners. Retry reads fresh queue
+	# reservations without mutating that snapshot or the matchmaker's set.
+	var supplied:=live_owners is Dictionary
+	var busy: Dictionary=live_owners.duplicate() if supplied else {}
+	var busy_sources: Array=[excluded,reservations] if supplied else [busy_ids,excluded,reservations]
+	for group in busy_sources:
 		for raw in group:
 			busy[Accounts.owner_id(str(raw))] = true
 	# Immediate exclusion even between arrival ticks. Pending invitations
@@ -244,7 +248,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			var current := state(c)
 			if current!=original:
 				if int(current["tick"])<=tick:
-					refresh(c,day,minute,busy_ids,excluded,null,profile)
+					refresh(c,day,minute,busy_ids,excluded,null,profile,null,live_owners)
 				return
 			current.assign(s)
 			s=current
@@ -326,7 +330,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			# a newer tick. Never rewind it using the older busy-ID snapshot.
 			if int(latest["tick"])>=tick and int(latest["tick"])!=int(original.get("tick",-1)): return
 			# A user action may have changed reservations while yielding.
-			refresh(c,day,minute,busy_ids,excluded,null,profile)
+			refresh(c,day,minute,busy_ids,excluded,null,profile,null,live_owners)
 			return
 		else:
 			latest.assign(s)

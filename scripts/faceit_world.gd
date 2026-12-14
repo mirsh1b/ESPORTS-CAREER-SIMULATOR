@@ -2264,11 +2264,20 @@ static func live_snapshot(p: Dictionary) -> Dictionary:
 	return out
 
 static func live_ids(career: Dictionary) -> Array:
-	var ids: Array = []
+	var ids: Array=[]
+	_scan_live_members(career,ids)
+	return ids
+
+# One dispatch snapshot, not an availability cache. Preserve both views:
+# match assembly checks the presented slots and the queue checks owners.
+static func live_busy_ids(career: Dictionary,owners: Dictionary) -> Dictionary:
+	return _scan_live_members(career,null,owners)
+
+static func _scan_live_members(career: Dictionary,ordered: Variant,owners: Variant=null) -> Dictionary:
 	var seen := {}
 	var live: Dictionary = career.get("live_faceit", {}) if career.get("live_faceit", {}) is Dictionary else {}
 	var games: Variant = live.get("active",[])
-	if not games is Array: return ids
+	if not games is Array: return seen
 	for game in games:
 		if not game is Dictionary: continue
 		var lobby: Dictionary = game.get("lobby", {}) if game.get("lobby", {}) is Dictionary else {}
@@ -2279,13 +2288,14 @@ static func live_ids(career: Dictionary) -> Array:
 			for p in lobby.get(side,[]):
 				if not p is Dictionary or not p.has("id"): continue
 				var id := str(p["id"])
-				ids.append(id)
+				if ordered!=null: ordered.append(id)
 				seen[id]=true
 				var owner := Accounts.owner_id(id)
 				if owner != id and not seen.has(owner):
-					ids.append(owner)
+					if ordered!=null: ordered.append(owner)
 					seen[owner]=true
-	return ids
+				if owners!=null: owners[owner]=true
+	return seen
 
 
 static func _record_party_social(career: Dictionary, lobby: Dictionary, won: bool, rng: RandomNumberGenerator, by_id: Dictionary, board: Array=[],at: int=-2147483648) -> void:

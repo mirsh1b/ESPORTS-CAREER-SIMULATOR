@@ -5,6 +5,21 @@ extends RefCounted
 const ENTER := 0.19
 const RETURN_TIME := 0.40
 const HEADROOM := 3.035
+
+# Camera queries only. A wider query or an unindexed map still visits the
+# original bounds. Fitting sweeps use one lookup, then the same exact tests.
+const LENS_CELL := 8.0
+const QUERY_REACH := 10.5
+const INDEX_PAD := 0.02
+const EYE_INSET := 0.20
+const INDEX_DOMAIN := 128.0
+const MIN_INDEXED := 32
+const MAX_INDEX_MEMBERS := 24576
+const FULL_SWEEP := Vector2i(-1, -1)
+
+class LensBuildCell:
+	var indices := PackedInt32Array()
+
 var frame_yaw := 0.0
 var widen_deg := 0.0
 var _turn := 0.0
@@ -13,6 +28,8 @@ var heading := 0.0
 var pitch := 0.0
 var blend := 0.0
 var clearance: Array[AABB] = []
+var _lens_spans := {}
+var _lens_members := PackedInt32Array()
 var _vicinity := AABB()
 var _nearby: Array[AABB] = []
 var _overhangs: Array[AABB] = []
@@ -34,16 +51,93 @@ func plant(body: float) -> void:
 	widen_deg = 0.0
 	_turn = 0.0
 
+# Stage passes the final static bounds once, after the map attaches its
+# dressing. Keep packed source indices, never another copy of a lens box.
+func use_static_clearance(bounds: Array[AABB]) -> void:
+	clearance = bounds
+	_lens_spans.clear()
+	_lens_members.clear()
+	_vicinity = AABB()
+	_nearby.clear()
+	if bounds.size() < MIN_INDEXED: return
+	var ranges: Array[Vector4i] = []
+	var radius := QUERY_REACH + INDEX_PAD
+	var count := 0
+	for box: AABB in bounds:
+		var low := box.position
+		var high := box.end
+		if (not box.is_finite() or not high.is_finite()
+			or box.size.x < 0.0 or box.size.y < 0.0 or box.size.z < 0.0
+			or not _in_lens_domain(low) or not _in_lens_domain(high)):
+			return
+		var first := _lens_cell(low.x - radius, low.z - radius)
+		var last := _lens_cell(high.x + radius, high.z + radius)
+		count += (last.x - first.x + 1) * (last.y - first.y + 1)
+		# A large list uses the original search, not truncated coverage.
+		if count > MAX_INDEX_MEMBERS: return
+		ranges.append(Vector4i(first.x, first.y, last.x, last.y))
+	var pending := {}
+	for i in ranges.size():
+		var cells := ranges[i]
+		for z in range(cells.y, cells.w + 1):
+			for x in range(cells.x, cells.z + 1):
+				var key := Vector2i(x, z)
+				var bucket: LensBuildCell = pending.get(key)
+				if bucket == null:
+					bucket = LensBuildCell.new()
+					pending[key] = bucket
+				bucket.indices.append(i)
+	_lens_members.resize(count)
+	var cursor := 0
+	for key in pending:
+		var bucket: LensBuildCell = pending[key]
+		var first := cursor
+		for i in bucket.indices:
+			_lens_members[cursor] = i
+			cursor += 1
+		_lens_spans[key] = Vector2i(first, cursor)
+
+static func _in_lens_domain(point: Vector3) -> bool:
+	return absf(point.x) <= INDEX_DOMAIN and absf(point.z) <= INDEX_DOMAIN
+
+static func _lens_cell(x: float, z: float) -> Vector2i:
+	return Vector2i(floori(x / LENS_CELL), floori(z / LENS_CELL))
+
+func _sweep_span(sweep: AABB) -> Vector2i:
+	if _lens_spans.is_empty() or not sweep.is_finite(): return FULL_SWEEP
+	var a := sweep.position
+	var b := sweep.end
+	if not b.is_finite() or not _in_lens_domain(a) or not _in_lens_domain(b): return FULL_SWEEP
+	var width := b.x - a.x
+	var depth := b.z - a.z
+	if width < 0.0 or depth < 0.0 or maxf(width, depth) > 2.0 * QUERY_REACH: return FULL_SWEEP
+	# If XZ overlap is possible, the sweep midpoint lies no further than
+	# QUERY_REACH from the box. Index padding only adds candidates at seams.
+	var key := _lens_cell(a.x + width * 0.5, a.z + depth * 0.5)
+	return _lens_spans.get(key, Vector2i.ZERO)
+
+static func _blocks_eyeline(shell: AABB, eye: Vector3, observer: Vector3, centre: Vector3) -> bool:
+	# Undo most of the 0.225 m near-plane padding, not the artwork.
+	var extent := shell.grow(-EYE_INSET)
+	return extent.intersects_segment(eye, centre) != null or extent.intersects_segment(observer, centre) != null
+
 # Eyeline of a currently open contact, not a way to discover one. The
 # gameplay sight check is authoritative. In addition, reject a framing
 # correction if a rendered arch, trim or crate crosses the picture.
 func open_frame(eye: Vector3, observer: Vector3, centre: Vector3) -> bool:
 	var sweep := AABB(eye, Vector3.ZERO).expand(observer).expand(centre).grow(0.001)
-	var bounds: Array[AABB] = _nearby if _vicinity.encloses(sweep) else clearance
+	var local := _vicinity.encloses(sweep)
+	if not local:
+		var span := _sweep_span(sweep)
+		if span.x >= 0:
+			for i in range(span.x, span.y):
+				var shell: AABB = clearance[_lens_members[i]]
+				if sweep.intersects(shell) and _blocks_eyeline(shell, eye, observer, centre): return false
+			return true
+	var bounds: Array[AABB] = _nearby if local else clearance
 	for shell in bounds:
 		if not sweep.intersects(shell): continue
-		# Undo most of the 0.225 m near-plane padding, not the artwork.
-		var extent := shell.grow(-0.20)
+		var extent := shell.grow(-EYE_INSET)
 		if extent.intersects_segment(eye, centre) != null or extent.intersects_segment(observer, centre) != null:
 			return false
 	return true
@@ -173,8 +267,14 @@ func limits(anchor: Vector3, arm: Vector3) -> Vector2:
 	if not _vicinity.encloses(sweep):
 		_vicinity = AABB(anchor - Vector3(7, 0.5, 7), Vector3(14, 4, 14))
 		_nearby.clear()
-		for obstacle in clearance:
-			if _vicinity.intersects(obstacle): _nearby.append(obstacle)
+		var span := _sweep_span(_vicinity)
+		if span.x >= 0:
+			for i in range(span.x, span.y):
+				var obstacle: AABB = clearance[_lens_members[i]]
+				if _vicinity.intersects(obstacle): _nearby.append(obstacle)
+		else:
+			for obstacle in clearance:
+				if _vicinity.intersects(obstacle): _nearby.append(obstacle)
 	_overhangs.clear()
 	for shell in _nearby:
 		if not sweep.intersects(shell): continue

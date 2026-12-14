@@ -62,7 +62,7 @@ func _ready() -> void:
 	camera.far = 85.0
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.fov = 54.0
-	_orbit.clearance = _world.clearance
+	_orbit.use_static_clearance(_world.clearance)
 	crowd.setup(_world)
 	_world.add_child(audio)
 	audio.setup(listener)

@@ -872,12 +872,17 @@ static func account_rank(career: Dictionary, id: String) -> int:
 	var target := profile(career,id)
 	if target.is_empty(): return 0
 	var elo := int(target["elo"])
-	var found := false
-	var rank := 1
 	var entries: Array = career.get("faceit_players",[]).filter(func(p):return not bool(p.get("faceit_no_account",false)))
 	if Accounts.has_account(career):
 		entries.append(player_profile(career))
 	entries.append_array(Accounts.npc_profiles(career))
+	return account_rank_in(entries,id,elo)
+
+# A profile that also draws the comparison already has these exact accounts.
+# Count rather than use the first index: preserve the legacy duplicate-ID rule.
+static func account_rank_in(entries: Array, id: String, elo: int) -> int:
+	var found := false
+	var rank := 1
 	for p in entries:
 		var other := str(p["id"])
 		if other==id:

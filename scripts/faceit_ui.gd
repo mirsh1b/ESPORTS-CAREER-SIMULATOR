@@ -2404,7 +2404,10 @@ static func profile(ui) -> void:
 		ChemistryUI.build(ui,ui.page_container,p)
 		return
 	var recent := World.stats(p)
-	var rank := World.account_rank(ui.career,id)
+	# Reuse this render's account views, not a persistent/cross-career cache.
+	var show_compare: bool = ui.faceit_workspace and str(ui.profile_tab)=="FACEIT" and not p.has("retired_day")
+	var page_ladder: Array = World.account_ladder(ui.career) if show_compare else []
+	var rank := World.account_rank_in(page_ladder,id,int(p["elo"])) if show_compare else World.account_rank(ui.career,id)
 	# One official archive selection per profile build. All overview and
 	# history panels read the same snapshot, including an empty selection.
 	var recorded_maps: Array=[] if ui.faceit_workspace else ProfileLayout.official_maps(ui,p)
@@ -2741,7 +2744,7 @@ static func profile(ui) -> void:
 			_profile_matches(ui,analysis,p,unified_faceit,recorded_entries)
 			if unified_faceit:
 				# Keep comparison in About; the match archive has its own destination.
-				ProfileLayout.compare(ui,about,p,World.account_ladder(ui.career),rank,row_context)
+				ProfileLayout.compare(ui,about,p,page_ladder,rank,row_context)
 				if relations!=null: _faceit_relationships(ui,relations,p,id,row_context)
 				_faceit_account_reports(ui,extra,id)
 			var season: VBoxContainer = ui._card(extra,"СЕЗОН FACEIT","",0)

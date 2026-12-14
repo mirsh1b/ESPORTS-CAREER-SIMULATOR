@@ -55,9 +55,12 @@ static func membership(c: Dictionary,id: String) -> Dictionary:
 
 # One read-only archive projection for HLTV and the person dossier.
 # Ambiguous serials are excluded in their entirety, never rewritten.
-static func valid_maps(c: Dictionary) -> Array:
+static func valid_maps(c: Dictionary,inventory: Variant=null) -> Array:
 	var maps := _array(_dict(c.get("pro_stats")).get("maps"))
 	var serials := {}
+	var count_lists:=inventory is Dictionary
+	var people: Dictionary={}
+	var club_days: Dictionary={}
 	for raw in maps:
 		var m := _dict(raw)
 		if _int(m.get("id")) and int(m["id"])>0:
@@ -118,7 +121,24 @@ static func valid_maps(c: Dictionary) -> Array:
 			if not valid: break
 			seen[id]=true
 			if int(side)==0: side_a+=1
-		if valid and side_a==5: out.append(m)
+		if not valid or side_a!=5: continue
+		out.append(m)
+		if count_lists:
+			# Merge the already checked IDs only for a map accepted in full.
+			# The header needs counts, not a second complete ratings table.
+			people.merge(seen)
+			var day:=int(m["day"])
+			var home: String=m["a"]
+			var away: String=m["b"]
+			club_days[home]=maxi(int(club_days.get(home,0)),day)
+			club_days[away]=maxi(int(club_days.get(away,0)),day)
+	if count_lists:
+		var clubs:=club_days.keys()
+		# Identical to the team's archive grouping: last day, then tag.
+		clubs.sort_custom(func(a:String,b:String)->bool:
+			return int(club_days[a])>int(club_days[b]) if club_days[a]!=club_days[b] else a<b)
+		inventory["players"]=people.size()
+		inventory["teams"]=clubs
 	return out
 
 # Membership and honours are career-wide, even when a profile shows a

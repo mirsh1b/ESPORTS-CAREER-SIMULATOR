@@ -48,7 +48,8 @@ func show_view(ui,options:Dictionary,source:Array,top:String,detail:bool,limit:i
 	size_flags_vertical=Control.SIZE_FILL if article else Control.SIZE_EXPAND_FILL
 	var archive:=Scene.archive_cache(ui)
 	cup_index=Cups.catalog(ui.career,archive)
-	counts={"players":Scene.player_index(ui).size(),"teams":Scene.archive_groups(ui,"team").size(),"events":cup_index.groups.size(),"results":archive.valid.size()}
+	var inventory: Dictionary=archive.inventory
+	counts={"players":inventory.players,"teams":inventory.teams.size(),"events":cup_index.groups.size(),"results":archive.valid.size()}
 	if not article: _prepare()
 	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
 	_queue_layout()
@@ -239,10 +240,9 @@ func _filters()->void:
 		# Filters still select a title across editions, unlike a row link.
 		for g in cup_index.groups:
 			if not str(g.name).is_empty() and not str(g.name) in tour:tour.append(str(g.name))
-		var clubs:Array=[""]
-		for g in Scene.archive_groups(host,"team"):clubs.append(str(g.name))
-		var values:Array=[""]+BASE_MAPS
 		var cache:=Scene.archive_cache(host)
+		var clubs:Array=[""]+cache.inventory.teams
+		var values:Array=[""]+BASE_MAPS
 		if not cache.has("map_filter_values"):
 			for m in cache.valid:
 				if not m.map in values:values.append(m.map)

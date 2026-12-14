@@ -134,26 +134,48 @@ static func filter_validated(validated: Array,day: int,days: int=0,tier: String=
 			continue
 		if not event_name.is_empty() and str(m.get("event","")) != event_name:
 			continue
-		if not team.is_empty() and team not in [str(m.get("a","")),str(m.get("b",""))]:
+		if not team.is_empty() and team!=str(m.get("a","")) and team!=str(m.get("b","")):
 			continue
 		result.append(m)
 	return result
 
 static func rankings(maps: Array,minimum: int = 1,query: String = "",sort_key: String = "rating",team_filter: String = "") -> Array:
+	return _ranked(maps,false,minimum,query,sort_key,team_filter)
+
+const NO_RANK_ROWS: Array=[]
+
+# The player history supplies one existing (map,row) pair per entry. Use
+# the identical aggregation without cloning each map or replacing its rows.
+static func _ranked(entries: Array,personal: bool,minimum: int,query: String,sort_key: String,team_filter: String) -> Array:
 	var totals := {}
-	for m in maps:
+	var length:=entries.size()
+	var restrict_team:=not team_filter.is_empty()
+	for i in length:
+		# Preserve the old chronological accumulation, including the last
+		# recorded nickname and the exact floating-point addition order.
+		var entry: Dictionary=entries[length-1-i if personal else i]
+		var m: Dictionary=entry["match"] if personal else entry
+		var rows: Array=NO_RANK_ROWS if personal else m["rows"]
 		var rounds := int(m.get("rounds",0))
-		for p in m["rows"]:
-			if not p is Array or p.size() < 11:
-				continue
-			var id := str(p[ID])
-			var tag := str(m["a"] if int(p[SIDE]) == 0 else m["b"])
-			if not team_filter.is_empty() and tag != team_filter:
-				continue
-			if not totals.has(id):
-				totals[id]={"id":id,"name":str(p[NAME]),"teams":{},"maps":0,"rounds":0,"kills":0,"deaths":0,"assists":0,"damage":0,"hs":0,"kas":0,"rating_sum":0.0,"wins":0}
-			var t: Dictionary=totals[id]
-			t["name"] = str(p[NAME])
+		var home:=str(m.get("a",""))
+		var away:=str(m.get("b",""))
+		var home_won:=int(m.get("score_a",0))>int(m.get("score_b",0))
+		for j in (1 if personal else rows.size()):
+			var p: Variant=entry["row"] if personal else rows[j]
+			if not p is Array or p.size()<11: continue
+			var id:=str(p[ID])
+			var home_side:=int(p[SIDE])==0
+			var tag:=home if home_side else away
+			if restrict_team and tag!=team_filter: continue
+			var nickname:=str(p[NAME])
+			var found: Variant=totals.get(id)
+			var t: Dictionary
+			if found==null:
+				t={"id":id,"name":nickname,"teams":{},"maps":0,"rounds":0,"kills":0,"deaths":0,"assists":0,"damage":0,"hs":0,"kas":0,"rating_sum":0.0,"wins":0}
+				totals[id]=t
+			else:
+				t=found
+			t["name"] = nickname
 			t["teams"][tag] = true
 			t["maps"] += 1
 			t["rounds"] += rounds
@@ -164,7 +186,7 @@ static func rankings(maps: Array,minimum: int = 1,query: String = "",sort_key: S
 			t["hs"] += int(p[HS])
 			t["kas"] += int(p[KAST])
 			t["rating_sum"] += float(p[RATING])
-			t["wins"] += int((int(p[SIDE])==0)==(int(m["score_a"])>int(m["score_b"])))
+			t["wins"] += int(home_side==home_won)
 	var result: Array = []
 	for t in totals.values():
 		t["avg_kills"] = float(t["kills"])/maxf(1.0,float(t["maps"]))
@@ -263,15 +285,7 @@ static func history(played: Array,day: int,period: int,map_name: String,outcome:
 	return result
 
 static func player_summary(played: Array) -> Dictionary:
-	var personal: Array = []
-	# Aggregate only the requested player, not every participant on their maps.
-	for entry in played:
-		var m: Dictionary = entry["match"].duplicate()
-		m["rows"] = [entry["row"]]
-		personal.append(m)
-	# rankings expects chronological input for the most recent nickname.
-	personal.reverse()
-	var result := rankings(personal)
+	var result := _ranked(played,true,1,"","rating","")
 	return result[0] if not result.is_empty() else {}
 
 static func roster(c: Dictionary) -> Array:

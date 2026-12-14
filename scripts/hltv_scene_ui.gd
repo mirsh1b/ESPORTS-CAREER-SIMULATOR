@@ -109,9 +109,11 @@ static func archive_cache(ui) -> Dictionary:
 	var maps: Variant=archive.get("maps",[])
 	var revision := [int(ui.career.get("day",1)),int(archive.get("serial",0)),maps.size() if maps is Array else 0]
 	var cached: Dictionary=ui.get_meta("hltv_archive_cache",{})
-	if is_same(cached.get("archive"),archive) and is_same(cached.get("source"),maps) and cached.get("revision",[])==revision:
+	if is_same(cached.get("archive"),archive) and is_same(cached.get("source"),maps) and cached.get("revision",[])==revision and cached.get("inventory") is Dictionary:
 		return cached
-	cached={"archive":archive,"source":maps,"revision":revision,"valid":Dossier.valid_maps(ui.career)}
+	var inventory: Dictionary={}
+	var valid:=Dossier.valid_maps(ui.career,inventory)
+	cached={"archive":archive,"source":maps,"revision":revision,"valid":valid,"inventory":inventory}
 	ui.set_meta("hltv_archive_cache",cached)
 	return cached
 

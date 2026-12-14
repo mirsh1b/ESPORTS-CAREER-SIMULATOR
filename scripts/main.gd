@@ -1104,7 +1104,9 @@ func _show_page(page_id: String) -> void:
 	fixed_page_bar.visible = fixed_page_bar.get_child_count()>0
 	cyber_layout_band = _cyber_band()
 	_refresh_topbar()
-	if active_page in ["FACEIT","SOCIAL","PROFILE","INBOX"] and FaceitAccounts.signed_in(career):
+	# A mail reader, a single profile or a match view does not consume a
+	# full roster signature. Their visible controls own their own refresh.
+	if active_page=="SOCIAL" and FaceitAccounts.signed_in(career):
 		social_presence_signature = FaceitUI.presence_signature(self)
 	else:
 		social_presence_signature = ""
@@ -5336,7 +5338,16 @@ func _mail_action(action: String,id: int) -> void:
 func _mail_clock_revision() -> int:
 	# Bounded mailbox only: avoid rebuilding every 15 game minutes while
 	# the player is reading. Day changes still refresh deadlines.
-	return hash([int(career.get("day",1)),PlayerMail.state(career)["messages"],match_busy,activity_busy,planner_running,party_ids,FaceitAccounts.active_id(career),FaceitAccounts.signed_in(career)])
+	var reader: Array=[]
+	if mail_selected!=0:
+		var letter:=PlayerMail.find(career,mail_selected)
+		if not letter.is_empty():
+			reader=[mail_selected,room_open,role_selecting,dm_waiting,MailUI.Links.destination(self,letter)]
+			# Availability of a mix, a friend request or a trial can change
+			# without changing its letter. Preserve periodic action checks.
+			if not PlayerMail.opportunity(career,letter).is_empty() or letter.get("subject","")=="EXPIRY_REMINDER":
+				reader.append(_live_page_stamp())
+	return hash([int(career.get("day",1)),PlayerMail.state(career)["messages"],match_busy,activity_busy,planner_running,party_ids,FaceitAccounts.active_id(career),FaceitAccounts.signed_in(career),reader])
 
 func _build_inbox() -> void:
 	# Mail provides its own title, scoped theme and scrolling reading pane.
@@ -6662,7 +6673,7 @@ func _flush_live_page_refresh() -> bool:
 		"CALENDAR": handled=int(get_meta("calendar_clock_revision",-1))==_calendar_clock_revision()
 		"INBOX":
 			PlayerMail.sync(career)
-			handled=int(get_meta("mail_clock_revision",-1))==_mail_clock_revision() and mail_selected==0
+			handled=int(get_meta("mail_clock_revision",-1))==_mail_clock_revision()
 		"CYBERSHOKE":
 			if dm_tab=="RECORDS": handled=DMUI.refresh_records(self)
 		"SKIN_MARKET":

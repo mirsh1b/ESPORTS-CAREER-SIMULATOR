@@ -219,6 +219,21 @@ static func observe_cuda_wave(contexts: Array) -> void:
 static func ranking_expectation(weapon: String,enemy_weapon: String,enemy_power: float,population: int,weapon_power: Dictionary) -> float:
 	return weapon_hit_chance(RANK_REFERENCE_POWER+float(weapon_power.get(weapon,0.0)),enemy_power,population,weapon,enemy_weapon)
 
+# Only an actual disjoint receipt can bypass the directed chance cache.
+# A generic caller may provide repeated/reversed contacts, which must keep
+# the first sampled direction and its complement exactly as before.
+static func _one_contact_per_member(pairs: PackedInt32Array,n: int) -> bool:
+	if n>32 or pairs.size()*2>n: return false
+	var used := 0
+	for pair in pairs:
+		var a := pair>>5
+		var b := pair&31
+		if a<0 or a>=n or b>=n or a==b: return false
+		var both := (1<<a)|(1<<b)
+		if (used&both)!=0: return false
+		used |= both
+	return true
+
 static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], weights: Array[float], total_weight: float, events: int, rng: RandomNumberGenerator, counts: Dictionary, connected: bool, encounters: Dictionary, slice_pairs: Dictionary, ranking: Variant = null, weapon_power: Dictionary = {}, wave_context: Dictionary={}, journey: Variant=null) -> void:
 	var n := rows.size()
 	if n<2 or events<=0: return
@@ -230,12 +245,16 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	var counters: Array = []
 	var tilts: Array[bool] = []
 	var humans: Array[bool] = []
+	var paced: bool = connected and journey != null and journey.pairs.size() == events
+	var paced_pairs: Variant = journey.pairs if paced else null
+	var single_contact: bool = paced_pairs is PackedInt32Array and _one_contact_per_member(paced_pairs,n)
 	var remaining: Array[float] = []
 	var left_edges: Array[float] = []
-	# Both exclusions depend only on the frozen contact weights.
-	for j in range(n):
-		remaining.append(total_weight-weights[j])
-		left_edges.append(prefix[j]-weights[j])
+	# Geometric contacts never use these aggregate sampling projections.
+	if not paced:
+		for j in range(n):
+			remaining.append(total_weight-weights[j])
+			left_edges.append(prefix[j]-weights[j])
 	for row in rows:
 		var id: Variant = row["id"]
 		ids.append(id)
@@ -258,20 +277,26 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	deaths.resize(n)
 	hs_counts.resize(n)
 	var chances := PackedFloat64Array()
-	chances.resize(n*n)
-	chances.fill(-1.0)
+	if not single_contact:
+		chances.resize(n*n)
+		chances.fill(-1.0)
 	var rank_enabled := ranking is Dictionary and n>=6
 	var contact_counts := PackedInt32Array()
-	if rank_enabled: contact_counts.resize(n*n)
-	var paced: bool = connected and journey != null and journey.pairs.size() == events
+	var opponents := PackedInt32Array()
+	if rank_enabled:
+		if single_contact:
+			opponents.resize(n)
+			opponents.fill(-1)
+		else:
+			contact_counts.resize(n*n)
 	for i in range(events):
 		var a: int
 		var b: int
 		if paced:
 			# One server with a human present. Only how and when people
 			# encounter one another changes. Use the same combat math.
-			a = journey.pairs[i] >> 5
-			b = journey.pairs[i] & 31
+			a = paced_pairs[i] >> 5
+			b = paced_pairs[i] & 31
 		else:
 			a = clampi(prefix.bsearch(rng.randf()*total_weight,false),0,n-1)
 			var value := rng.randf()*remaining[a]
@@ -280,12 +305,23 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 			b = clampi(prefix.bsearch(value,false),0,n-1)
 			if b==a: b=(a+1)%n
 		var pair := a*n+b
-		if rank_enabled: contact_counts[pair]+=1
-		var chance := chances[pair]
-		if chance<0.0:
-			chance=weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
-			chances[pair]=chance
-			chances[b*n+a]=1.0-chance
+		if rank_enabled:
+			if single_contact:
+				opponents[a] = b
+				opponents[b] = a
+			else:
+				contact_counts[pair] += 1
+		var chance: float
+		if single_contact:
+			# There is no other use of this directed probability in the
+			# same packet. The formula and the following two draws stay put.
+			chance = weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+		else:
+			chance = chances[pair]
+			if chance<0.0:
+				chance=weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+				chances[pair]=chance
+				chances[b*n+a]=1.0-chance
 		var winner := a if rng.randf()<chance else b
 		var loser := b if winner==a else a
 		kills[winner]+=1
@@ -321,7 +357,24 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	# Only the optional money ladder consumes this output. No extra RNG calls,
 	# and no weapon expectation calculation inside the encounter loop.
 	if rank_enabled:
-		_rank_samples(ids,powers,weapons,contact_counts,ranking,weapon_power)
+		if single_contact:
+			_rank_single_contacts(ids,powers,weapons,opponents,ranking,weapon_power)
+		else:
+			_rank_samples(ids,powers,weapons,contact_counts,ranking,weapon_power)
+
+static func _rank_single_contacts(ids: Array,powers: PackedFloat64Array,weapons: PackedStringArray,opponents: PackedInt32Array,ranking: Dictionary,weapon_power: Dictionary) -> void:
+	var n := ids.size()
+	for i in range(n):
+		var enemy := opponents[i]
+		var expected := 0.0
+		var exposure := 0.0
+		if enemy>=0:
+			# The dense accumulator has exactly one count-1 term per
+			# person, so the summation order cannot affect either value.
+			var chance := ranking_expectation(weapons[i],weapons[enemy],powers[enemy],n,weapon_power)
+			expected += chance
+			exposure += 4.0*chance*(1.0-chance)
+		ranking[ids[i]] = [expected,exposure]
 
 static func _rank_samples(ids: Array,powers: PackedFloat64Array,weapons: PackedStringArray,contacts: PackedInt32Array,ranking: Dictionary,weapon_power: Dictionary) -> void:
 	var n := ids.size()

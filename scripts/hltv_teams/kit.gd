@@ -128,7 +128,7 @@ static func wipe(node: Node) -> void:
 		c.queue_free()
 
 static func number(d: Dictionary,key: String) -> String:
-	if d.get(key)==null: return "—"
+	if d.get(key)==null or (key=="rank" and int(d[key])<1): return "—"
 	return str(int(d[key]))
 
 static func role(elo: int) -> String:

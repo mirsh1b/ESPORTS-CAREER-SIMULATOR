@@ -466,7 +466,7 @@ static func _rank_row(ui,parent: Control,team: Dictionary,wide: bool,alternate: 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",6)
 	box.add_child(row)
-	_rank_cell(ui,row,"Место" if header else "#%d"%int(team.get("rank",0)),56,BLUE,true)
+	_rank_cell(ui,row,"В мире" if header else "#%d"%int(team.rank) if team.get("rank")!=null and int(team.rank)>0 else "—",56,BLUE,true)
 	if header:
 		text(ui,row,"Команда",14,INK,true,true)
 	else:
@@ -527,7 +527,7 @@ static func _render(ui,list: VBoxContainer,teams: Array,ranks: Dictionary,state:
 	state["page"]=page
 	var first := page*page_size
 	counter.text="%d–%d / %d"%[first+1 if not filtered.is_empty() else 0,mini(first+page_size,filtered.size()),filtered.size()]
-	counter.tooltip_text="Страница %d из %d"%[page+1,pages]
+	counter.tooltip_text="Страница %d из %d. Показаны номера строк; места клубов — среди всех тиров."%[page+1,pages]
 	previous.disabled=page==0
 	next.disabled=page>=pages-1
 	var contract: Dictionary=Contract.state(ui.career)["contract"]
@@ -649,7 +649,7 @@ static func directory(ui,parent: Control,source: Array,ranks: Dictionary,filter_
 		tier_picker.free()
 	var sort_picker := OptionButton.new()
 	sort_picker.name="HLTVSceneSort"
-	for title in ["По месту","По рейтингу состава","По победам","По трофеям","По названию"]: sort_picker.add_item(title)
+	for title in ["По месту в мире","По рейтингу состава","По победам","По трофеям","По названию"]: sort_picker.add_item(title)
 	sort_picker.custom_minimum_size=Vector2(146,30)
 	filters.add_child(sort_picker)
 	var list := VBoxContainer.new()

@@ -11,7 +11,8 @@ const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const News = preload("res://scripts/hltv_teams/news.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
-const SORT := [["rank","По месту"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
+const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
+const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег."
 const LEFT_TOP := 136.0
 const FOOT := 63.0
 const METRICS := ["rank","name","points","rating","elo"]
@@ -253,6 +254,7 @@ func _filters() -> void:
 	sort_widget.name="HLTVSceneSort"
 	for spec in SORT:
 		if not board or spec[0]!="elo": sort_widget.add_item(spec[1])
+	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
 	sort_widget.fit_to_longest_item=false
 	sort_widget.add_theme_font_override("font",K.REG)
 	sort_widget.add_theme_font_size_override("font_size",18)
@@ -293,16 +295,16 @@ func _sort(index: int) -> void:
 func _table_header() -> void:
 	var cols:=_cols()
 	if _cards():
-		K.txt(left,"Составы клубов",30,86,360,48,17,K.MUTED,true)
+		K.txt(left,"Составы клубов   ·   # место в мире",30,86,leftw-60,48,17,K.MUTED,true)
 	else:
-		var labels:Array=["Место","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["Место","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
+		var labels:Array=["В мире","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["В мире","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
 		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
 		var selected_key:=str(SORT[_sort_index()][0])
 		for i in labels.size():
 			var x:=float(cols[i])
 			var title:=str(labels[i])
 			var k:=str(keys[i])
-			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":"Место в мировом рейтинге","wins":"Победы / сыгранные серии"}.get(k,title))
+			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":RANK_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
 			var w:=142 if i==3 and not board else 94
 			var bx:=x-w/2 if i!=1 else x+26
 			if not k.is_empty():
@@ -323,7 +325,8 @@ func _value(a: Dictionary,k: String) -> int:
 			if int(p.get("elo",-1))<100: return -1
 			total+=int(p.elo)
 		return roundi(total/5.0)
-	if a.get(k)==null: return 99999 if k=="rank" else -1
+	if k=="rank" and (a.get(k)==null or int(a[k])<1): return 99999
+	if a.get(k)==null: return -1
 	return int(a[k])
 
 func _comes_first(a: Dictionary,b: Dictionary) -> bool:
@@ -335,6 +338,7 @@ func _comes_first(a: Dictionary,b: Dictionary) -> bool:
 	var ar:=_value(a,"rank")
 	var br:=_value(b,"rank")
 	if ar!=br: return ar<br
+	if a.name==b.name: return str(a.tag)<str(b.tag)
 	return str(a.name)<str(b.name)
 
 func _refresh(reset: bool=true) -> void:
@@ -490,7 +494,8 @@ func _card(club: Dictionary) -> void:
 	var b:=_base_row(club,floorf((height-LEFT_TOP-FOOT-22)/3.0))
 	var w:=leftw-30
 	var mark:=K.block(b,0,10,5,175,K.BLUE,K.CLEAR,3)
-	var rank:=K.txt(b,"#"+K.number(club,"rank") if club.get("rank")!=null else "—",14,4,66,54,22,K.SKY,true,K.MID)
+	var score:=K.number(club,"rank")
+	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
 	K.pic(b,club.logo,84,8,42,42)
 	K.txt(b,club.name,144,3,382,54,22,K.WHITE,true)
 	K.txt(b,K.number(club,"points")+" очк.    ·    "+K.number(club,"rating")+" OVR",w-365,3,300,54,18,K.MUTED,false,K.END)
@@ -517,8 +522,14 @@ func _pager(first: int,per: int,pages: int) -> void:
 	K.wipe(foot)
 	K.block(foot,0,0,leftw,1,K.LINE)
 	var page:=int(_state().page)
-	K.txt(foot,"%d–%d из %d"%[first+1 if _filtered_count else 0,first+rows.size(),_filtered_count],30,1,185,FOOT,17,K.INK,true)
-	K.txt(foot,"По %d на странице"%per,204,1,330,FOOT,17,K.MUTED)
+	var scope:=str(_state().get("tier","")) if board else tier
+	var label:="Все тиры" if scope.is_empty() else scope
+	var range_text:="%s   ·   Клубы %d–%d из %d"%[label,first+1 if _filtered_count else 0,first+rows.size(),_filtered_count]
+	K.txt(foot,range_text,30,1,285,FOOT,17,K.INK,true)
+	var note:="По %d на странице"%per
+	if not scope.is_empty() or _filtered_count<data.teams.size():
+		note="Места указаны среди всех тиров"
+	K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
 	K.txt(foot,"%d / %d"%[page+1,pages],leftw-190,0,80,FOOT,17,K.INK,false,K.MID)
 	for i in 2:
 		var disabled:=page==0 if i==0 else page+1>=pages

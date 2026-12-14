@@ -65,7 +65,8 @@ static func _hero(panel: Control,club: Dictionary,w: float,send: Callable,board:
 	var heading:=K.txt(frame,club.name,148,15,w-410,56,36 if str(club.name).length()<17 else 29,K.WHITE,true)
 	heading.tooltip_text=club.name
 	var idx:=148.0
-	for entry in [[str(club.tier),65,Meetings.Meta.tint(club)],["№%s в мире"%K.number(club,"rank") if club.has("rank") else "Без места",146,K.INK],[K.number(club,"points")+" очк.",129,K.GOLD]]:
+	var place:=K.number(club,"rank")
+	for entry in [[str(club.tier),65,Meetings.Meta.tint(club)],["№%s в мире"%place if place!="—" else "Без места",146,K.INK],[K.number(club,"points")+" очк.",129,K.GOLD]]:
 		var label:=str(entry[0])
 		var width:=float(entry[1])
 		var badge:=K.block(frame,idx,79,width,37,Color("#081523bc"),Color(entry[2],0.35),7)

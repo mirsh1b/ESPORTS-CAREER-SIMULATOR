@@ -279,6 +279,16 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 	while history.size() > 100:
 		history.pop_back()
 
+# Scoped to a single MAX transaction. Hook process_frame before any
+# nested await registers its continuation. On resume this keeps work already
+# done in the current frame in budget, without charging the previous frame's wait.
+# LIVE and training use this same stamp after cooperative worker joins.
+class _ClockFrame:
+	var started_us := 0
+
+	func begin() -> void:
+		started_us = Time.get_ticks_usec()
+
 # Single-writer, one advance only. Keep the physical roster and positions,
 # never a decision, selected FACEIT account, availability or saved field.
 # Roster mutations here are a new array (load/repair), appended returnees,
@@ -286,6 +296,7 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 # Rebuild on every day change too. Unmigrated or ambiguous layouts use the
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
+	var frame := _ClockFrame.new()
 	var _people: Array = []
 	var _count := -1
 	var _day := -1
@@ -375,15 +386,6 @@ class DispatchIndex:
 		_valid=true
 		return true
 
-# Scoped to a single manual MAX transaction. Hook process_frame before any
-# nested await registers its continuation. On resume this keeps work already
-# done in the current frame in budget, without charging the previous frame's wait.
-class _ClockFrame:
-	var started_us := 0
-
-	func begin() -> void:
-		started_us = Time.get_ticks_usec()
-
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches simulate at 18:00; a busy or tired player is replaced.
 static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null) -> void:
@@ -406,7 +408,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var frame_started := Time.get_ticks_usec()
 	var max_frame: _ClockFrame
 	if idle_max and tree != null:
-		max_frame = _ClockFrame.new()
+		max_frame = dispatch.frame if dispatch!=null else _ClockFrame.new()
 		tree.process_frame.connect(max_frame.begin)
 	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.

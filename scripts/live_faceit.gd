@@ -830,6 +830,8 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		for group_size in group_plan:
 			var offset:=cursor
 			cursor+=group_size
+			# Worker joins and queue refreshes can already have yielded to the UI.
+			if dispatch!=null: slice_started=maxi(slice_started,int(dispatch.frame.started_us))
 			if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
 				settlement_index.clear()
 				await tree.process_frame

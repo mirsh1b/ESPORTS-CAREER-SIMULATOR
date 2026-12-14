@@ -809,6 +809,9 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 			var person: Dictionary=by_id.get(id,{})
 			if _training_due(person,day,minute):
 				_settle_person_training(person,day,id,job_by_id.get(id,{}))
+		# A worker may have completed on a later frame. Charge its settlement,
+		# not the wait that has already returned control to the UI.
+		if dispatch!=null: started=maxi(started,int(dispatch.frame.started_us))
 		if tree!=null and Time.get_ticks_usec()-started>=4000:
 			await tree.process_frame
 			if not finished.is_empty(): by_id=_appointment_index(c,finished,dispatch)

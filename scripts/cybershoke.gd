@@ -784,6 +784,10 @@ static func _rest_after_dm(p: Dictionary,bucket: int,at: int,joined_at: int=Acti
 static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bool = true,dispatch: Variant = null) -> void:
 	var s := state(c)
 	var bucket := floori(float(at)/WINDOW)
+	# A cooperative calendar step can publish the next roster before it
+	# publishes the public clock. Never let an old view rewind that roster
+	# or its last settled score. Restored careers reset their own bucket.
+	if bucket<int(s["bucket"]): return
 	var day := floori(float(at)/1440.0)+1
 	CareerDM.sync_awards(c,s,day)
 	var minute := posmod(at,1440)
@@ -799,13 +803,18 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		for index in range(MAPS.size()):
 			var server: Dictionary = s["servers"][index]
 			var rows: Array = server["rows"]
+			var sealed := false
 			for i in range(rows.size()-1,-1,-1):
 				if forbidden.has(str(rows[i]["id"])) and rows[i]["id"]!="you":
-					if index!=server_id:
-						_seal_background(c,s,index,at)
-					elif _live and _live.matches(active):
-						_live.flush_pending.call(c)
-						_live.invalidate()
+					if not sealed:
+						if index!=server_id:
+							_seal_background(c,s,index,at)
+						elif _live and _live.matches(active):
+							# A receipt belongs to the exact old rows. Do not
+							# remove a member if this batch cannot be sealed.
+							if not bool(_live.flush_pending.call(c)): break
+							_live.invalidate()
+						sealed = true
 					_rest_after_dm(World.profile(c,str(rows[i]["id"])),bucket,at,int(rows[i].get("joined_at",Activity.LifeTime.NONE)))
 					rows.remove_at(i)
 					if server_id>=0 and server_id<s["servers"].size() and is_same(server,s["servers"][server_id]):
@@ -820,11 +829,14 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	# choices and every admission decision must still read the live world.
 	var camp_hour := minute>=19*60 and minute<20*60
 	var indexed: bool = not camp_hour and dispatch!=null and dispatch.prepare(c)
-	var by_id: Dictionary = dispatch.by_id if indexed else {}
-	if not indexed:
-		# Legacy duplicate IDs retain the original last-match rule.
-		for server in s["servers"]:
-			for old in server["rows"]: by_id[str(old.get("id",""))]=null
+	# All existing visits get a retention check on their own server.
+	# In particular, a 19:00 camp cannot pull an occupant from a later
+	# server before that server has considered their normal departure.
+	var already_here := {}
+	for server in s["servers"]:
+		for old in server["rows"]: already_here[str(old.get("id",""))]=true
+	# Legacy duplicate IDs retain the original last-match lookup rule.
+	var by_id: Dictionary = dispatch.by_id if indexed else already_here.duplicate()
 	var used := forbidden.duplicate()
 	# FACEIT membership cannot change during this synchronous roster fill.
 	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index else null
@@ -935,7 +947,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 					route_cursor+=1
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
-				if used.has(id): continue
+				if used.has(id) or already_here.has(id): continue
 				var camp_map := int(camp_maps.get(id,-1))
 				if slot<0 and camp_map!=index: continue
 				if rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at):

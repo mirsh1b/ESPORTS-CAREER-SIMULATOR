@@ -244,7 +244,10 @@ static func display_status_fill(value: String) -> Color:
 static func build(ui,sync_roster: bool = true) -> void:
 	var c: Dictionary = ui.career
 	var s := DM.state(c)
-	if sync_roster: DM.sync(c,DM.stamp(c),ui.party_ids)
+	# The calendar owns roster mutations while it settles a world step.
+	# The ordinary post-step refresh reads the committed rows in place.
+	if sync_roster and not c.has(Calendar.Checkpoint.CALENDAR_KEY):
+		DM.sync(c,DM.stamp(c),ui.party_ids)
 	var root: VBoxContainer = ui.page_container
 	root.set_meta(&"dm_server_controls", {})
 	root.theme = platform_theme()

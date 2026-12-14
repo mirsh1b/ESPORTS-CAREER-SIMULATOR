@@ -45,6 +45,7 @@ static func _valid_row(row: Variant) -> bool:
 
 static func _repair_groups(s: Dictionary,now: int) -> void:
 	var groups: Dictionary=s["groups"]
+	if groups.is_empty(): return
 	var occupied: Dictionary={}
 	var expired: Dictionary={}
 	var keys:=groups.keys()
@@ -82,7 +83,7 @@ static func locked(c: Dictionary) -> Dictionary:
 static func preparing(c: Dictionary,now: int) -> Dictionary:
 	var out: Dictionary={}
 	for row in c.get("underground_lfg",{}).get("groups",{}).values():
-		if not _valid_row(row) or row.get("phase","")!="BREAK" or now>=int(row.get("until",0)): continue
+		if not row is Dictionary or row.get("phase","")!="BREAK" or not _valid_row(row) or now>=int(row.get("until",0)): continue
 		for id in row.get("members",[]): out[str(id)]=true
 	return out
 
@@ -92,11 +93,18 @@ static func ready_continuations(c: Dictionary,day: int,minute: int,busy: Diction
 	var now: int=(day-1)*1440+minute
 	var ready: Array=[]
 	var seen: Dictionary={}
-	var aliases:=Accounts.aliases_by_owner(c)
+	# Preserve account migration even when no agreement is ready. Building
+	# the alternate-account index is only necessary for actual admissions.
+	Accounts.state(c)
+	var aliases: Dictionary={}
+	var indexed:=false
 	for row in c.get("underground_lfg",{}).get("groups",{}).values():
-		if not _valid_row(row) or row.get("phase","")!="BREAK" or now<int(row.get("ready_at",0)) or now>=int(row.get("until",0)): continue
+		if not row is Dictionary or row.get("phase","")!="BREAK" or not _valid_row(row) or now<int(row.get("ready_at",0)) or now>=int(row.get("until",0)): continue
 		var ids: Array=row.get("members",[])
 		if ids.size()<2 or ids.size()>target_size(row): continue
+		if not indexed:
+			aliases=Accounts.aliases_by_owner(c)
+			indexed=true
 		var people: Array=[]
 		var owners: Dictionary={}
 		for raw in ids:
@@ -263,17 +271,19 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 			var id:=str(raw)
 			if taken.has(id) or s["cooldown"].has(id) or id in row.get("excluded",[]) or int(targets[id])!=target_size(row): continue
 			var p: Dictionary=by_id[id]
-			if not compatible_elo(int(leader["elo"]),int(p["elo"])) or not Parties.compatible(leader,p) or not Parties.compatible(p,leader): continue
+			if not compatible_elo(int(leader["elo"]),int(p["elo"])): continue
+			var bond:=Parties.bond(leader,p)
+			if not Parties.compatible(leader,p,bond) or not Parties.compatible(p,leader): continue
 			if not Parties.reputation_willing(leader,p,day,tick) or not Parties.reputation_willing(p,leader,day,tick): continue
 			var fits := true
-			for member in members:
-				var peer: Dictionary=by_id[member]
+			# The leader was just checked both ways. Test any other members.
+			for member_index in range(1,members.size()):
+				var peer: Dictionary=by_id[members[member_index]]
 				if not _valid_group([peer,p]) or not Parties.reputation_willing(peer,p,day,tick) or not Parties.reputation_willing(p,peer,day,tick):
 					fits=false
 					break
 			if not fits: continue
 			var role_fit:=str(p.get("preferred_role","RIFLER"))==str(row["role"])
-			var bond:=Parties.bond(leader,p)
 			var fatigue:=maxf(float(leader.get("condition",{}).get("fatigue",0.0)),float(p.get("condition",{}).get("fatigue",0.0)))
 			var distance:=absi(int(leader["elo"])-int(p["elo"]))
 			var personality: Dictionary=Personality.traits(id)

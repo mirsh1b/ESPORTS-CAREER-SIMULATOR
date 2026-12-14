@@ -218,6 +218,18 @@ static func build(ui) -> void:
 	ui.page_container.add_child(root)
 	populate(ui,root)
 
+static func _feed_request(ui) -> Array:
+	var c: Dictionary=ui.career
+	var pin:=ProfileLiveMatch.pinned(ui)
+	var account: Variant=c.get("faceit_accounts")
+	var live: Variant=c.get("live_faceit")
+	var followed: Variant=live.get("following") if ui.live_filter=="FOLLOWING" and live is Dictionary else null
+	return [ui.active_page,ui.profile_id,account.get("active") if account is Dictionary else "",
+		ui.live_filter,ui.get_meta("live_map_filter","ALL"),ui.get_meta("live_elo_filter",0),c.get("elo"),
+		ui.live_watch,pin.get("id"),pin.get("ticket"),ui.get_meta("live_list_page",0),
+		followed.duplicate() if followed is Array else null]
+
+
 static func refresh(ui,force: bool=false) -> bool:
 	var root := ui.page_container.find_child("FaceitLiveCenter",true,false) as VBoxContainer
 	if root==null: return false
@@ -228,13 +240,21 @@ static func refresh(ui,force: bool=false) -> bool:
 	for node in root.find_children("Live*Filter","OptionButton",true,false):
 		if not force and node.get_popup().visible: return true
 	var y: int=ui.page_scroll.scroll_vertical
-	if not force and int(root.get_meta("structure",-1))==int(snapshot["structure"]) and refresh_rounds(ui,root,snapshot,selected):
+	var same_structure:=int(root.get_meta("structure",-1))==int(snapshot["structure"])
+	if not force and same_structure and refresh_rounds(ui,root,snapshot,selected):
 		ui.page_scroll.set_deferred("scroll_vertical",y)
 		return true
+	# A changed structure (including a new day) already settled this read-only
+	# feed. Teardown is synchronous; keep the old reread for manual refresh,
+	# partial card repair and FRIENDS, which can process social requests.
+	var reuse_feed: bool=not force and not same_structure and ui.live_filter in ["ALL","RECENT","TOP ELO","PROFESSIONALS","FOLLOWING"]
+	var source: Dictionary=ui.career
+	var request:=_feed_request(ui) if reuse_feed else []
 	for child in root.get_children():
 		root.remove_child(child)
 		child.queue_free()
-	populate(ui,root)
+	var ready: Variant=games if reuse_feed and is_same(source,ui.career) and request==_feed_request(ui) else null
+	populate(ui,root,ready)
 	ui.page_scroll.set_deferred("scroll_vertical",y)
 	return true
 
@@ -281,8 +301,8 @@ static func card_data(ui,g: Dictionary,summary: Dictionary) -> Dictionary:
 		"finished":bool(g.get("finished",false)),"waiting":summary.is_empty(),"date":MatchDate.label(lobby.get("match_start",-1),true),
 		"compact_date":MatchDate.compact(lobby.get("match_start",-1)),"revision":[Cards.revision(g),summary.is_empty()]}
 
-static func populate(ui,root: Control) -> void:
-	var games := filter_games(ui)
+static func populate(ui,root: Control,ready_feed: Variant=null) -> void:
+	var games: Array=ready_feed if ready_feed is Array else filter_games(ui)
 	var selected := ProfileLiveMatch.select(ui,games)
 	var pin := ProfileLiveMatch.pinned(ui)
 	ui.live_watch=str(selected.get("id",pin.get("id","")))

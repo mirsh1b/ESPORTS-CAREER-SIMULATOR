@@ -132,8 +132,10 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	_leave.name = "DMArenaLeave"
 	_leave.add_theme_color_override("font_color",RED)
 	display.name = "DMCourtyard"
-	# Identify the actual mouse target, but keep wheel scrolling and the
-	# browser's normal focus behaviour. The camera never captures the mouse.
+	# Clicking the picture returns TAB to the arena after browser controls
+	# like radio keep focus. The picture is not itself a TAB-navigation stop.
+	display.focus_mode = Control.FOCUS_CLICK
+	# Preserve wheel scrolling. The camera never captures the mouse.
 	display.mouse_filter = Control.MOUSE_FILTER_PASS
 	display.custom_minimum_size.y = _arena_height(available.y)
 	display.clip_contents = true
@@ -421,7 +423,7 @@ func _can_use_arena(keyboard: bool, starting := false) -> bool:
 	# (checked above) or a foreign editor's keyboard navigation.
 	if keyboard and is_instance_valid(focus):
 		if focus is MenuButton or (focus is OptionButton and focus!=_route and focus!=_modes): return false
-		if not focus is BaseButton and focus!=_slider: return false
+		if not focus is BaseButton and focus!=_slider and focus!=display: return false
 		if not is_ancestor_of(focus) and not ui.clock_toggle_buttons.has(focus) and not ui.clock_speed_buttons.has(focus): return false
 	var soundtrack = get_node_or_null("/root/Soundtrack")
 	var radio = soundtrack.mini_player if is_instance_valid(soundtrack) else null

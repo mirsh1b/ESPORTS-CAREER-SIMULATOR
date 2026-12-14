@@ -6265,7 +6265,15 @@ func _note_ui_stall(stage: String, started: int) -> void:
 	var now:=Time.get_ticks_msec()
 	if now-int(_ui_stall_last_log.get(stage,-5000))<5000: return
 	_ui_stall_last_log[stage]=now
-	print("[FTL frame] %s %.1f ms | page=%s | paused=%s"%[stage,float(elapsed)/1000.0,active_page,str(not clock_running)])
+	var paused := not clock_running
+	if _dm_clock_active() and not dm_waiting:
+		var state: Variant = career.get("cybershoke")
+		var visit: Variant = state.get("session") if state is Dictionary else null
+		# A confirmed visit owns its pause separately from the world clock.
+		# open_live creates the cursor; finish removes it before archiving.
+		if visit is Dictionary and visit.get("live_ticks") is int:
+			paused = dm_paused
+	print("[FTL frame] %s %.1f ms | page=%s | paused=%s"%[stage,float(elapsed)/1000.0,active_page,str(paused)])
 
 func _sample_runtime_memory() -> bool:
 	if not is_instance_valid(memory_watch) or career.is_empty(): return false

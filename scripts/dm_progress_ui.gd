@@ -1,5 +1,6 @@
 extends RefCounted
 const Progress = preload("res://scripts/dm_progress.gd")
+const View = preload("res://scripts/dm_progress_view.gd")
 const Chart = preload("res://scripts/dm_progress_chart.gd")
 const Duels = preload("res://scripts/dm_duel_stats.gd")
 const Warmup = preload("res://scripts/dm_warmup_view.gd")
@@ -66,17 +67,17 @@ static func metric_card(parent: Control,caption: String) -> Label:
 
 static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 	var n := int(e["matches"])
-	fields[0].text=str(n)
+	fields[0].text=View.count_text(e,"matches")
 	if n<=0:
 		for i in range(1,fields.size()): fields[i].text="—"
 		return
 	var openings := int(e["opening_win"])+int(e["opening_loss"])
-	fields[1].text="%.1f%%"%(100.0*float(e["wins"])/n)
-	fields[2].text="%.2f"%(float(e["rating"])/n)
-	fields[3].text=Duels.kd([e["k"],e["d"]]) if int(e["d"])>0 else "—"
-	fields[4].text="%.1f%%"%(100.0*float(e["opening_win"])/openings) if openings>0 else "—"
-	fields[5].text="%.1f"%(float(e["fatigue"])/n)
-	fields[6].text="+%.2f"%(float(e["bonus"])/n)
+	fields[1].text="%.1f%%"%(100.0*float(e["wins"])/n) if View.known(e,"wins") else "—"
+	fields[2].text="%.2f"%(float(e["rating"])/n) if View.known(e,"rating") else "—"
+	fields[3].text=Duels.kd([e["k"],e["d"]]) if View.known(e,"k") and View.known(e,"d") and int(e["d"])>0 else "—"
+	fields[4].text="%.1f%%"%(100.0*float(e["opening_win"])/openings) if View.known(e,"opening_win") and View.known(e,"opening_loss") and openings>0 else "—"
+	fields[5].text="%.1f"%(float(e["fatigue"])/n) if View.known(e,"fatigue") else "—"
+	fields[6].text="+%.2f"%(float(e["bonus"])/n) if View.known(e,"bonus") else "—"
 
 # Inspect a day without needing a precise hover over a narrow 90-day bar.
 # The list contains only recorded sessions; gaps are not presented as zeroes.
@@ -100,7 +101,8 @@ static func daily_detail(parent: Control,chart: Chart,focus: Dictionary = {}) ->
 		var point: Dictionary=chart.points[choice.get_item_id(index)]
 		var gain := 0.0
 		for delta in point.get("gain",{}).values(): gain+=float(delta)
-		report.text="Сессии: %d    ·    %s    ·    K / D: %d / %d    ·    В голову: %d    ·    Навыки: +%.3f"%[point["sessions"],SessionClock.total_time(point),point.get("k",0),point.get("d",0),point.get("hs",0),gain]
+		var growth := "+%.3f"%gain if View.known(point,"gain") else "—"
+		report.text="Сессии: %d    ·    %s    ·    K / D: %s / %s    ·    В голову: %s    ·    Навыки: %s"%[point["sessions"],View.clock_text(point),View.count_text(point,"k"),View.count_text(point,"d"),View.count_text(point,"hs"),growth]
 		report.mouse_filter=Control.MOUSE_FILTER_STOP
 		report.tooltip_text=SessionClock.PARTIAL_HINT if SessionClock.partly_measured(point) else "Время всех завершённых тренировок за день начала сессии."
 	choice.item_selected.connect(func(index: int):
@@ -135,7 +137,7 @@ static func _coverage(s: Dictionary,start: int,day: int,observed: int) -> String
 		return "Дата начала учёта FACEIT не сохранилась. Данные могут быть неполными."
 	if int(stamp)<=start: return ""
 	var rows: Variant=s.get("faceit_progress_days")
-	var bucket: Variant=rows.get(str(int(stamp))) if rows is Dictionary else null
+	var bucket: Variant=View.bucket(rows,int(stamp),true) if rows is Dictionary else null
 	if bucket is Dictionary:
 		for key in ["warm","none"]:
 			var entry: Variant=bucket.get(key)
@@ -220,12 +222,13 @@ static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void
 		ui.set_meta("dm_progress_period",length)
 		ui.set_meta("dm_progress_metric",kind)
 		var day := int(ui.career.get("day",1))
-		var data := Progress.period(s,day,length)
+		var data := View.sessions(s,day,length)
 		var total: Dictionary=data["total"]
 		var kills := int(total["k"])
-		var ticks := -1 if SessionClock.partly_measured(total) else SessionClock.total_ticks(total)
-		var kd := Duels.kd([kills,total["d"]]) if int(total["d"])>0 else "—"
-		var texts := [str(total["sessions"]),SessionClock.total_time(total),kd,"%.1f%%"%(100.0*float(total["hs"])/kills) if kills>0 else "—",SessionClock.per_minute(kills,ticks)]
+		var ticks := -1 if SessionClock.partly_measured(total) or not View.known(total,"minutes") or not View.known(total,"k") else SessionClock.total_ticks(total)
+		var kd := Duels.kd([kills,total["d"]]) if View.known(total,"k") and View.known(total,"d") and int(total["d"])>0 else "—"
+		var hs := "%.1f%%"%(100.0*float(total["hs"])/kills) if View.known(total,"hs") and View.known(total,"k") and kills>0 else "—"
+		var texts := [View.count_text(total,"sessions"),View.clock_text(total),kd,hs,SessionClock.per_minute(kills,ticks)]
 		for i in range(values.size()):
 			values[i].text=texts[i]
 			values[i].tooltip_text=texts[i]
@@ -248,12 +251,13 @@ static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void
 		graph_label.text=metrics.get_item_text(metrics.selected)
 		chart.empty_message="Недостаточно данных для этого показателя"
 		chart.visible=int(total["sessions"])>0
-		intro.visible=not chart.visible
+		intro.visible=not chart.visible and not data["incomplete"]
 		hint.text="Сессии учитываются по дню начала." + (" Наведи на график, чтобы увидеть результат за день." if chart.visible else "")
 		coverage.text="%s – %s   ·   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
 		if bool(data["partial"]): coverage.text+="   ·   Ранние тренировки могли сохраниться не полностью."
 		if SessionClock.partly_measured(total): coverage.text+="   ·   Часть времени записана без секунд. «≥» — минимум, темп по неполному времени скрыт."
-		var comparison := Progress.faceit_period(s,day,length)
+		if data["incomplete"]: coverage.text+="   ·   Сохранились не все показатели. Прочерк не означает ноль."
+		var comparison := View.faceit(s,day,length)
 		set_cohort(warm,comparison["warm"])
 		set_cohort(cold,comparison["none"])
 		var warmup := Warmup.describe(ui.career)
@@ -264,10 +268,12 @@ static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void
 		explanation.tooltip_text=warmup["tip"]
 		var warm_count := int(comparison["warm"]["matches"])
 		var cold_count := int(comparison["none"]["matches"])
-		var range_note := _coverage(s,int(data["start"]),day,warm_count+cold_count)
+		var range_note := _coverage(s,int(data["start"]),day,warm_count+cold_count) if warm_count+cold_count>0 or not comparison["incomplete"] else ""
 		evidence.text="Все аккаунты FACEIT. Сравнение не доказывает эффект разминки."
 		if not range_note.is_empty(): evidence.text=range_note+" "+evidence.text
-		if mini(warm_count,cold_count)<10:
+		if comparison["incomplete"]:
+			evidence.text="В архиве есть неполные записи. Значения без подтверждения не показаны. "+evidence.text
+		elif mini(warm_count,cold_count)<10:
 			evidence.text="Для сравнения нужно по 10 матчей. Осталось с бонусом: %d, без: %d. "%[maxi(0,10-warm_count),maxi(0,10-cold_count)]+evidence.text
 	periods.item_selected.connect(func(_i: int): render.call())
 	metrics.item_selected.connect(func(_i: int): render.call())

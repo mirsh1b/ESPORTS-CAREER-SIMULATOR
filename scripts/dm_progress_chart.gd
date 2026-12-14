@@ -6,6 +6,7 @@ var unit := ""
 var studio_mode := false
 const Studio = preload("res://scripts/dm_studio.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
+const View = preload("res://scripts/dm_progress_view.gd")
 var hover_index := -1
 var empty_message := ""
 
@@ -33,6 +34,10 @@ func configure(data: Array,kind: int,suffix: String) -> void:
 
 func _value(p: Dictionary) -> float:
 	if not bool(p.get("known",false)): return -1.0
+	if metric in [0,1] and not View.known(p,"minutes"): return -1.0
+	if metric in [1,2] and not View.known(p,"k"): return -1.0
+	if metric==2 and not View.known(p,"hs"): return -1.0
+	if metric==3 and not View.known(p,"gain"): return -1.0
 	var minutes := float(SessionClock.total_ticks(p))/SessionClock.MINUTE
 	var kills := int(p.get("k",0))
 	match metric:
@@ -141,6 +146,6 @@ func _get_tooltip(at_position: Vector2) -> String:
 	if v<0: return caption+"  ·  Нет данных"
 	var description: String=["Время (мин:сек)","K/min","HS","Прирост навыков"][metric]
 	var note := "%s  ·  %s: %s"%[caption,description,_format(v)]
-	if p.has("sessions"): note+="\nСессии: %d  ·  K / D: %d / %d"%[p["sessions"],p["k"],p["d"]]
+	if p.has("sessions"): note+="\nСессии: %d  ·  K / D: %s / %s"%[p["sessions"],View.count_text(p,"k"),View.count_text(p,"d")]
 	if metric==0 and SessionClock.partly_measured(p): note+="\n"+SessionClock.PARTIAL_HINT
 	return note

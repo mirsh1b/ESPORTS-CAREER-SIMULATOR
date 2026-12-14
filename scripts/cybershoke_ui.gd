@@ -4442,6 +4442,8 @@ static func _coach_programme(ui,root: Control,r: Dictionary) -> void:
 		apply.tooltip_text=note
 		panel.add_child(label(note,14,Studio.GOLD if apply.disabled else STUDIO_MUTE,true))
 	var warmup: Dictionary=r.get("warmup",{})
+	if not warmup.is_empty() and ui.career.get("cybershoke") is Dictionary:
+		warmup=ProgressUI.View.faceit(ui.career["cybershoke"],int(ui.career.get("day",1)),30)
 	studio_rule(panel)
 	Studio.copy(panel,"FACEIT и разминка",17,WHITE,true)
 	var cards := studio_layout(ui,panel)
@@ -4450,8 +4452,11 @@ static func _coach_programme(ui,root: Control,r: Dictionary) -> void:
 		var n := int(data.get("matches",0))
 		var card := studio_panel(cards,ALT,EDGE,9)
 		studio_kicker(card,"С БОНУСОМ DM" if key=="warm" else "БЕЗ БОНУСА DM")
-		card.add_child(label("%.2f"%(float(data.get("rating",0.0))/float(n)) if n>0 else "—",25,WHITE))
-		card.add_child(label("Средний рейтинг · %d матчей"%n,13,STUDIO_MUTE,true))
-		card.add_child(label("Победы: %.0f%%"%(100.0*float(data.get("wins",0))/float(n)) if n>0 else "—",16,STUDIO_INK,true))
+		var rated := n>0 and ProgressUI.View.known(data,"rating")
+		var results := n>0 and ProgressUI.View.known(data,"wins")
+		card.add_child(label("%.2f"%(float(data["rating"])/float(n)) if rated else "—",25,WHITE))
+		card.add_child(label("Средний рейтинг · %s матчей"%ProgressUI.View.count_text(data,"matches"),13,STUDIO_MUTE,true))
+		card.add_child(label("Победы: %.0f%%"%(100.0*float(data["wins"])/float(n)) if results else "Победы: —",16,STUDIO_INK,true))
 		if n<5: card.add_child(label("Недостаточно матчей для вывода",13,Color("#efc27d"),true))
+	if warmup.get("incomplete",false): panel.add_child(label("Не все показатели сохранились. Прочерк не означает ноль.",13,STUDIO_MUTE,true))
 	panel.add_child(label("За 30 дней, по бонусу разминки в матче. Без бонуса не значит без тренировки. Разница рейтинга не доказывает эффект разминки.",13,STUDIO_MUTE,true))

@@ -1228,8 +1228,10 @@ func _exit_faceit_workspace() -> void:
 	if not npc_party_host.is_empty():
 		var was_running := clock_running
 		if not await _await_player_boundary(): return
-		_npc_party_depart("Ты покинул группу NPC.")
-		clock_running=was_running
+		# A captain may already have dissolved the group during the await.
+		if not npc_party_host.is_empty():
+			_npc_party_depart("Ты покинул группу NPC.")
+			clock_running=was_running
 		SaveManager.stage_career(career)
 	if is_instance_valid(browser_shell): browser_shell.remember_faceit_view()
 	room_open = false
@@ -2172,9 +2174,11 @@ func _open_npc_parties(id: String="") -> void:
 
 func _request_join_npc_party(id: String,_public_lfg: bool = true,expected_members: Array = [],expected_offer: Dictionary = {}) -> void:
 	var was_running := clock_running
+	var was_guest := not npc_party_host.is_empty()
 	if not await _await_player_boundary(): return
 	if clock_step_active:
 		if not await _await_idle_clock_boundary(): return
+	if was_guest and npc_party_host.is_empty(): return
 	if match_busy or room_open or activity_busy or planner_running or dm_waiting or role_selecting or not FaceitAccounts.signed_in(career):
 		clock_running=was_running
 		return
@@ -2321,8 +2325,9 @@ func _leave_npc_host_party() -> void:
 	if match_busy or activity_busy or planner_running or npc_party_host.is_empty(): return
 	var was_running := clock_running
 	if not await _await_player_boundary(): return
-	_npc_party_depart("Ты покинул группу NPC.")
-	clock_running=was_running
+	if not npc_party_host.is_empty():
+		_npc_party_depart("Ты покинул группу NPC.")
+		clock_running=was_running
 	_save_faceit_social()
 
 func _npc_party_plan_recruit(now: int) -> void:
@@ -2497,6 +2502,7 @@ func _npc_party_tick() -> void:
 	if npc_party_host.is_empty() or match_busy or activity_busy or planner_running or close_requested or closing_career or _player_boundary_pending: return
 	if party_ids!=npc_party_host.get("members",[]):
 		_npc_party_end("Группа NPC распалась: состав изменился.")
+		_pause_after_guest_loss()
 		_show_page(active_page)
 		return
 	_refresh_npc_party_status()
@@ -4425,6 +4431,7 @@ func _open_previous_room() -> void:
 		return
 	room_details_open = false
 	section_preferences["MATCH"]="OVERVIEW"
+	if has_meta("npc_party_room_loss"): remove_meta("npc_party_room_loss")
 	room_result = career.get("last_match", {})
 	if room_result.get("lobby", {}).is_empty():
 		return
@@ -4486,6 +4493,13 @@ func _build_match_room() -> void:
 		_room_tab_style(back,false,true)
 		tabs.add_child(back)
 		if npc_party_host.is_empty():
+			# The old match report stays historical. Show the later departure
+			# separately, in the same strip that previously showed the captain.
+			var loss: Dictionary=get_meta("npc_party_room_loss",{})
+			if loss.get("queue",-1)==queue_generation and loss.get("notice","")==social_notice and not social_notice.is_empty():
+				var departure := _label(social_notice,13,FACEIT_ORANGE,true)
+				departure.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+				fixed_page_bar.add_child(departure)
 			var rematch := _button("REMATCH",Callable(self,"_request_rematch"),true)
 			rematch.name = "RoomRematch"
 			_room_tab_style(rematch,true,true)
@@ -5726,8 +5740,22 @@ func _leave_own_party() -> void:
 	_save_faceit_social()
 
 
+# Only after automatic loss of the player's NPC-led group. The calendar
+# transaction (including LIVE) settles normally; stop scheduling the next
+# step, not the current match, an explicit activity or the save pipeline.
+func _pause_after_guest_loss() -> void:
+	clock_running=false
+	clock_accumulator=0.0
+	if close_restore_valid:
+		# Cancelling a concurrent OS close must not undo the later pause.
+		close_restore_clock_running=false
+		close_restore_clock_accumulator=0.0
+	if room_open and not match_busy:
+		set_meta("npc_party_room_loss",{"queue":queue_generation,"notice":social_notice})
+
 func _prune_guest_party() -> void:
 	if match_busy: return
+	var was_guest := not npc_party_host.is_empty()
 	PartySessions.sync_idle(career,party_ids,party_idle)
 	var previous := party_ids.duplicate()
 	var old_breaks: Dictionary = FaceitRules.social(career).get("party_sessions",{}).get("breaks",{}).duplicate() if FaceitAccounts.signed_in(career) else {}
@@ -5794,8 +5822,12 @@ func _prune_guest_party() -> void:
 			_npc_party_depart("Капитан завершил ожидание.")
 	if not departures.is_empty():
 		social_notice=FaceitPortal.words(self,"Left the party: ","Покинули пати: ")+"; ".join(departures)
+	# _npc_party_end also clears party_waiting, so finish_wait alone cannot
+	# catch a dissolved group. A surviving duo with a new captain is intact.
+	var lost_guest := was_guest and npc_party_host.is_empty()
+	if lost_guest: _pause_after_guest_loss()
 	var new_breaks: Dictionary = FaceitRules.social(career).get("party_sessions",{}).get("breaks",{}) if FaceitAccounts.signed_in(career) else {}
-	if previous!=party_ids or old_breaks!=new_breaks:
+	if lost_guest or previous!=party_ids or old_breaks!=new_breaks:
 		if active_page=="FACEIT" or (active_page=="SOCIAL" and social_tab=="PARTNERS"):
 			PartySessions.refresh_wait_ui(self)
 	PartySessions.finish_wait(self)

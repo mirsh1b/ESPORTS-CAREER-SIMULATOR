@@ -132,14 +132,20 @@ func scroll_lines(direction: int) -> bool:
 	queue_redraw()
 	return true
 
-func _box(r: Rect2, tone: Color, radius: int=6) -> void:
-	var key := "%s/%d"%[tone.to_html(),radius]
-	if not _boxes.has(key):
-		var tile := StyleBoxFlat.new()
+# Fixed 8-bit HUD palettes, radii 1..12. Keep the same RGBA and
+# radius tuple without allocating the HTML string and a format array.
+static func rounded_box(cache: Dictionary, tone: Color, radius: int) -> StyleBoxFlat:
+	var key := (tone.to_rgba32() << 8) | radius
+	var tile := cache.get(key) as StyleBoxFlat
+	if tile==null:
+		tile = StyleBoxFlat.new()
 		tile.bg_color = tone
 		tile.set_corner_radius_all(radius)
-		_boxes[key] = tile
-	draw_style_box(_boxes[key],r)
+		cache[key] = tile
+	return tile
+
+func _box(r: Rect2, tone: Color, radius: int=6) -> void:
+	draw_style_box(rounded_box(_boxes,tone,radius),r)
 
 # Shared with the HUD. A long player name must never displace a badge
 # or score. Bound glyph measurements logarithmically, even for old names.

@@ -35,7 +35,11 @@ var notice := ""
 var notice_clock := 0.0
 var ear_clock := 0.0
 var ear_at := Vector2.ZERO
-var _blockers := []
+# Store the same two-pixel clearance once per occupied box, not once
+# for each subsequent placement attempt against that box.
+var _blockers: Array[Rect2] = []
+var _plate_bounds := Rect2()
+var _projection_scale := Vector2.ONE
 var _tiles := {}
 var _runs: Array[Scoreboard.LabelFit] = []
 var _run_index := 0
@@ -100,6 +104,7 @@ class Plate:
 	var full_title := 0.0
 	var down_alpha := 0.0
 
+var _projected_plates: Array[Plate] = []
 var _plates := {}
 var _roster_revision := -1
 
@@ -147,16 +152,10 @@ func _tag(x: float, y: float, value: String, px: int, color: Color, centre := fa
 	draw_string(font,Vector2(x,y).round(),value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
 func _box(r: Rect2, tone: Color, radius := 6) -> void:
-	var key := "%s/%d"%[tone.to_html(),radius]
-	if not _tiles.has(key):
-		var tile := StyleBoxFlat.new()
-		tile.bg_color = tone
-		tile.set_corner_radius_all(radius)
-		_tiles[key] = tile
-	draw_style_box(_tiles[key],r)
+	draw_style_box(Scoreboard.rounded_box(_tiles,tone,radius),r)
 
 func _screen(point: Vector3) -> Vector2:
-	return _world.position + stage.camera.unproject_position(point)*(_world.size/Vector2(stage.size))
+	return _world.position + stage.camera.unproject_position(point)*_projection_scale
 
 func _draw() -> void:
 	_run_index = 0
@@ -170,6 +169,8 @@ func _draw() -> void:
 		_tag(size.x/2,size.y/2+12,"Ожидание данных сервера",24,MILK,true)
 		_tag(size.x/2,size.y/2+43,"Пауза" if paused else "Табло доступно по TAB",17,PALE,true,false)
 		return
+	_projection_scale = _world.size/Vector2(stage.size)
+	_plate_bounds = _world.grow(-5.0)
 	if stage.spawn_cut > 0:
 		draw_rect(_world,Color(0.73,0.87,0.79,stage.spawn_cut*2.35))
 	_header(flow.people["you"])
@@ -309,13 +310,13 @@ func _activity() -> void:
 		_tag(area.get_center().x,area.position.y+31,message,19,tint,true,true,260)
 		if player.falling and not paused:
 			draw_rect(Rect2(area.position+Vector2(12,42),Vector2(262*clampf(player.down_time/maxf(0.001,player.down_span),0,1),3)),tint)
-		_blockers.append(area)
+		_blockers.append(area.grow(2))
 	if notice_clock > 0.0 and w>=960:
 		var width := minf(324.0,w*0.31)
 		var area := Rect2(14,_world.position.y+13,width,33)
 		_box(area,GLASS)
 		_tag(area.get_center().x,area.position.y+23,notice,16,MILK,true,false,width-20.0)
-		_blockers.append(area)
+		_blockers.append(area.grow(2))
 
 func _messages() -> void:
 	if flow.feed.is_empty() or size.x<514: return
@@ -332,7 +333,7 @@ func _messages() -> void:
 	var y := TOP+13
 	var box := Rect2(x,y,w,31*events.size())
 	var summary := flow.quick_chain()
-	_blockers.append(box)
+	_blockers.append(box.grow(2))
 	for i in events.size():
 		var event := events[i]
 		var win: bool = event.a=="you"
@@ -370,7 +371,7 @@ func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
 	var px := 16 if w>280 else 14
 	var right := ceilf(BOLD.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
 	var bar := Rect2(x,y,w,29)
-	_blockers.append(bar)
+	_blockers.append(bar.grow(2))
 	_box(bar,Color("#103731f5") if own else Color("#392f1df5"),4)
 	_tag(x+10,y+20,nick,px,MILK,false,true,maxf(0.0,w-right-28))
 	_tag(x+w-10-right,y+20,detail,px,TEAL if own else GOLD)
@@ -379,7 +380,7 @@ func _radar() -> void:
 	if size.x < 936 or _world.size.y < 478: return
 	var r := Rect2(16,_world.end.y-153,184,137)
 	_box(r,GLASS)
-	_blockers.append(r)
+	_blockers.append(r.grow(2))
 	var c := r.get_center()
 	var field := Rect2(c-Vector2(85,62),Vector2(170,124))
 	var observer: Runner = stage.crowd.players["you"]
@@ -424,7 +425,7 @@ func _radar() -> void:
 func _on_screen(r: Rect2) -> bool:
 	if not _world.encloses(r): return false
 	for block: Rect2 in _blockers:
-		if block.grow(2).intersects(r): return false
+		if block.intersects(r): return false
 	return true
 
 func _measure_plate(plate: Plate, actor: Runner, small: bool) -> void:
@@ -528,7 +529,7 @@ func _place_plate(plate: Plate,dim: Vector2) -> Rect2:
 		pos = shoulder+Vector2(-dim.x-11.0,plate.model_height*0.31-dim.y*0.5)
 		if pos.x+dim.x>_world.get_center().x-_world.size.x*0.1: return Rect2()
 	var area := Rect2(pos.round(),dim)
-	if not _world.grow(-5.0).encloses(area) or not _on_screen(area): return Rect2()
+	if not _plate_bounds.encloses(area) or not _on_screen(area): return Rect2()
 	return area
 
 func _draw_plate(plate: Plate,small: bool) -> void:
@@ -586,10 +587,9 @@ func _draw_plate(plate: Plate,small: bool) -> void:
 		end -= 8.0
 	draw_rect(Rect2(start,line-1.5,maxf(0,end-start),3),tint)
 
-func _guard(actor: Runner,head: Vector2,feet: Vector2,projected: float) -> Rect2:
+func _guard(body: Vector2,head: Vector2,feet: Vector2,projected: float) -> Rect2:
 	# The original guard covered only a few pixels of the forehead. Protect
 	# head, shoulders and torso even when this actor has no readable label.
-	var body := _screen(actor.to_global(actor.body.position))
 	var pad := clampf(projected*0.18,7.0,_world.size.x*0.13)
 	var top := head.y-clampf(projected*0.106,5.0,72.0)
 	var left := minf(head.x,minf(body.x,feet.x))-pad
@@ -599,11 +599,13 @@ func _guard(actor: Runner,head: Vector2,feet: Vector2,projected: float) -> Rect2
 
 func _tags_and_contact() -> void:
 	_paint_index += 1
-	var visible_plates: Array[Plate] = []
+	var visible_plates := _projected_plates
+	var outer := _world.grow(4)
 	var pending: Array = []
 	var show_misses := not paused and speed<=4.0 and lag_seconds==0 and not flow.gap and stage.spawn_cut<=0.0
 	var lens := stage.camera
-	var eye := Layout.ground(lens.position)
+	var lens_position := lens.position
+	var eye := Layout.ground(lens_position)
 	var small := get_window().size.y<900 or get_screen_transform().get_scale().x<0.77
 	if _roster_revision!=flow.revision:
 		_roster_revision = flow.revision
@@ -614,8 +616,10 @@ func _tags_and_contact() -> void:
 		var neck := actor.to_global(actor.helmet.position)
 		if lens.is_position_behind(neck): continue
 		var p := _screen(neck)
-		if not _world.grow(4).has_point(p):
-			var waist := _screen(actor.to_global(actor.body.position))
+		var waist := Vector2.ZERO
+		var check_waist := not outer.has_point(p)
+		if check_waist:
+			waist = _screen(actor.to_global(actor.body.position))
 			if not _world.has_point(waist): continue
 		if not stage.crowd.plan.clear(eye,Layout.ground(actor.position)): continue
 		if actor.fired>0 or actor.burst_glow>0.0:
@@ -646,8 +650,9 @@ func _tags_and_contact() -> void:
 		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue
 		var feet := _screen(actor.position)
 		var projected := clampf(feet.y-p.y,0.0,_world.size.y*1.25)
-		var body := _guard(actor,p,feet,projected)
-		_blockers.append(body)
+		if not check_waist: waist = _screen(actor.to_global(actor.body.position))
+		var body := _guard(waist,p,feet,projected)
+		_blockers.append(body.grow(2))
 		if not _world.has_point(p): continue
 		if flow.people[actor.uid].get("joined",-1)!=actor.since: continue
 		var plate := _plates.get(actor.uid) as Plate
@@ -660,7 +665,7 @@ func _tags_and_contact() -> void:
 			plate.own = actor.uid=="you"
 			_plates[actor.uid] = plate
 		plate.box = Rect2()
-		plate.depth_sq = actor.position.distance_squared_to(lens.position)
+		plate.depth_sq = actor.position.distance_squared_to(lens_position)
 		plate.model_height = projected
 		plate.silhouette = body
 		plate.down_alpha = 0.0
@@ -696,8 +701,9 @@ func _tags_and_contact() -> void:
 				plate.box = _place_plate(plate,_dimensions(plate,small,true))
 		if not plate.box.has_area(): continue
 		plate.last_draw = _paint_index
-		_blockers.append(plate.box)
+		_blockers.append(plate.box.grow(2))
 		_draw_plate(plate,small)
+	visible_plates.clear()
 
 func _burst_visible(actor: Runner, source: Vector3) -> bool:
 	# Don't chase a falling model or hold the actor's heading for an effect.

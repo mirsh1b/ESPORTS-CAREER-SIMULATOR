@@ -324,6 +324,7 @@ func _messages() -> void:
 	var x := size.x-w-14
 	var y := TOP+13
 	var box := Rect2(x,y,w,31*events.size())
+	var summary := flow.quick_chain()
 	_blockers.append(box)
 	for i in events.size():
 		var event := events[i]
@@ -336,12 +337,36 @@ func _messages() -> void:
 		if win or loss: draw_rect(Rect2(x,line+3,3,23),tint)
 		var half := (w-72.0)*0.5
 		var f := 17 if w>280 else 15
-		_tag(x+10,line+20,"ВЫ" if win else str(event.by),f,TEAL if win else MILK,false,true,half)
+		var name_width := half
+		if not summary.is_empty() and event.id!=summary.id:
+			var count := flow.quick_count(event)
+			if count>1:
+				var badge := "×%d"%count
+				var span := ceilf(BOLD.get_string_size(badge,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+				name_width = maxf(0.0,half-span-5)
+				_tag(x+10+half-span,line+20,badge,14,GOLD)
+		_tag(x+10,line+20,"ВЫ" if win else str(event.by),f,TEAL if win else MILK,false,true,name_width)
 		_tag(x+half+20,line+21,"›",21,tint,true)
 		_tag(x+half+31,line+20,"ВЫ" if loss else str(event.victim),f,RED if loss else MILK,false,true,half)
 		if event.head:
 			_box(Rect2(x+w-37,line+4,31,21),Color("#514123"),4)
 			_tag(x+w-22,line+20,"HS",14,LEMON,true)
+	if not summary.is_empty(): _quick_summary(summary,x,y+31*events.size(),w)
+
+# Keep the ordinary feed and the pinned personal event intact.
+func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
+	if y+29>_world.end.y: return
+	var own: bool = row.actor=="you"
+	var nick := "ВЫ" if own else str(row.by).replace("\n"," ").replace("\r"," ")
+	var seconds := ("%.1f"%(float(row.tick-row.first)/Flow.Trail.HZ)).replace(".",",")
+	var detail := ("Серия ×%d за %s с" if w>254 else "×%d за %s с")%[row.count,seconds]
+	var px := 16 if w>280 else 14
+	var right := ceilf(BOLD.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
+	var bar := Rect2(x,y,w,29)
+	_blockers.append(bar)
+	_box(bar,Color("#103731f5") if own else Color("#392f1df5"),4)
+	_tag(x+10,y+20,nick,px,MILK,false,true,maxf(0.0,w-right-28))
+	_tag(x+w-10-right,y+20,detail,px,TEAL if own else GOLD)
 
 func _radar() -> void:
 	if size.x < 936 or _world.size.y < 478: return

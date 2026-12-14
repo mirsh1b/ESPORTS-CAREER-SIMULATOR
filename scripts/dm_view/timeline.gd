@@ -11,6 +11,11 @@ const Trail = preload("res://scripts/dm_view/trail.gd")
 const Beat = preload("res://scripts/dm_view/beat.gd")
 const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const HISTORY := 5
+const QUICK_GAP := 3 * Trail.HZ
+var _slice_start := 0
+var _revealed_tick := 0
+var _runs := {}
+var _highlights := {}
 var people := {}
 var pose := {}
 var attention := {}
@@ -42,6 +47,8 @@ var _overshoot := 0.0
 var _defer_tail := false
 
 func open(roster: Array, current: Dictionary) -> void:
+	_runs.clear()
+	_highlights.clear()
 	_roster(roster)
 	pose = current
 	joined.clear()
@@ -60,6 +67,8 @@ func _roster(roster: Array) -> void:
 			if id == "you": local_streak_reset.emit()
 			left.append(str(people[id].name))
 			last_contact.erase(id)
+			_runs.erase(id)
+			_highlights.erase(id)
 	people = fresh
 	_rank()
 	revision += 1
@@ -74,6 +83,8 @@ func _rank() -> void:
 		return a < b)
 
 func _begin(s: Ledger.Receipt) -> void:
+	# sequence is the LAST server tick, even on a shortened receipt.
+	_slice_start = s.path.sequence - (s.path.frames.size()-1)
 	_roster(s.roster)
 	for i in s.path.profiles.size():
 		people[s.roster[i].id]["route_profile"] = s.path.profiles[i]
@@ -123,6 +134,8 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 		local_streak_reset.emit()
 		discontinuity += 1
 		last_contact.clear()
+		_runs.clear()
+		_highlights.clear()
 		feed.clear()
 		personal.clear()
 	if receipts.is_empty():
@@ -177,6 +190,40 @@ func preparing() -> Array:
 			result.append(event)
 	return result
 
+# Only verified, revealed results count. The window is between consecutive
+# wins, measured from server contacts, never animation time or the audio streak.
+func _remember_win(event: Dictionary, tick: int) -> void:
+	_runs.erase(event.b)
+	var run: Dictionary = _runs.get(event.a,{})
+	if (run.is_empty() or run.joined!=event.a_join or run.life!=event.life_a
+			or tick<=int(run.tick) or tick-int(run.tick)>QUICK_GAP):
+		_runs[event.a] = {"joined":event.a_join,"life":event.life_a,"first":tick,"tick":tick,"count":1}
+		return
+	run.tick = tick
+	run.count += 1
+	# At most one past highlight per participant. Death ends the run immediately,
+	# but does not erase the fact from a frame containing several reveals.
+	_highlights[event.a] = {"actor":event.a,"by":event.by,"id":event.id,
+		"first":run.first,"tick":tick,"count":run.count}
+
+func quick_count(event: Dictionary) -> int:
+	var row: Dictionary = _highlights.get(event.a,{})
+	if row.get("id",-1)!=event.id or _revealed_tick-int(row.tick)>QUICK_GAP: return 0
+	return int(row.count)
+
+func quick_chain() -> Dictionary:
+	var best := {}
+	for id in _highlights:
+		var row: Dictionary = _highlights[id]
+		if _revealed_tick-int(row.tick)>QUICK_GAP: continue
+		if id=="you": return row
+		# Simultaneous ties: keep the older event in the summary, since
+		# the later one is still at the top of even the short feed.
+		if (best.is_empty() or row.count>best.count or (row.count==best.count
+				and (row.tick>best.tick or (row.tick==best.tick and row.id<best.id)))):
+			best = row
+	return best
+
 func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	var event := _event(s,i)
 	# Only after reveal. Four body variants per one low variant before
@@ -195,6 +242,7 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	serial = event.id
 	last_contact[a] = serial
 	last_contact[b] = serial
+	_remember_win(event,_slice_start+s.path.at[i])
 	if a == "you" or b == "you":
 		personal = event
 		# Emit once at reveal, before fast playback can fold the visual contacts.
@@ -281,6 +329,7 @@ func _advance(step: float, animate: bool) -> Array:
 		var count := s.path.frames.size()-1
 		var reached := minf(progress-_completed,count)
 		var tick := floori(reached)
+		_revealed_tick = _slice_start+tick
 		if animate:
 			for i in range(floori(_played)+1,count+1):
 				for footstep in s.path.frames[i].audio:

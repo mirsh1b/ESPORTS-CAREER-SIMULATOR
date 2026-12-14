@@ -167,9 +167,9 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 		week.add_child(entry)
 	var stats:=Life.summary(ui.career,tag)
 	var counters:=D.row(schedule,true,5)
-	stat(counters,"Тренировки",str(stats.get("training",0)),D.GREEN,true)
-	stat(counters,"Пракки",str(stats.get("scrims",0)),ICE,true)
-	stat(counters,"Пропуски",str(stats.get("missed",0)),AMBER,true)
+	stat(counters,"Тренировки",str(int(stats.get("training",0))),D.GREEN,true)
+	stat(counters,"Праки",str(int(stats.get("scrims",0))),ICE,true)
+	stat(counters,"Пропуски",str(int(stats.get("missed",0))),AMBER,true)
 	caption(schedule,"План меняется с календарём. Прак может затянуться; официальные матчи в приоритете.",11,D.MUTED,false,true)
 	var status:=Sheet.card(split,18) if ui.active_page=="CLUBS" else card(split,ICE,Color("#142331"),8)
 	status.name="ClubOverviewEvents"
@@ -358,7 +358,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 			next.disabled=current>=pages-1
 			nav.add_child(next)
 		5:
-			load("res://scripts/amateur_hub_ui.gd").build_team_life(ui,parent,tag,signed)
+			preload("res://scripts/hltv_teams/club_schedule.gd").build(ui,parent,tag,signed)
 
 static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,assignment: Dictionary,period: Dictionary,tag: String) -> void:
 	if p.is_empty(): return

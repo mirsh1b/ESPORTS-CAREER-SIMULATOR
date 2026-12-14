@@ -290,7 +290,7 @@ func _exit_tree() -> void:
 	# A target, exhaustion or Leave ends the session immediately. Its final
 	# committed slice need not wait for a frame. Pass just the last verified
 	# personal result to the next page, outside the serialized session.
-	if not _session.has("map") or not _host: return
+	if not _session.has("map") or int(_session.get("live_visit",0))<=0 or not _host: return
 	var host = _host.get_ref()
 	if not is_instance_valid(host): return
 	flow.advance(1.0,false)
@@ -305,10 +305,16 @@ func _exit_tree() -> void:
 
 static func take_summary(host, summary: Dictionary) -> String:
 	if not host.has_meta("dm_last_observed_contact"): return ""
+	# Refreshing the same completed session is not a new result. Keep one
+	# transient contact until the actual visit changes, not just one render.
+	if int(summary.get("live_visit",0))<=0:
+		host.remove_meta("dm_last_observed_contact")
+		return ""
 	var result: Dictionary = host.get_meta("dm_last_observed_contact")
-	host.remove_meta("dm_last_observed_contact")
 	for key in ["server","start","minutes","day","k","d","hs","live_visit","elapsed_ticks"]:
-		if summary.get(key) != result.get(key): return ""
+		if summary.get(key)!=result.get(key):
+			host.remove_meta("dm_last_observed_contact")
+			return ""
 	var e: Dictionary = result.event
 	var detail: String = ("ваш фраг · "+e.victim) if e.a == "you" else ("вас убил "+e.by)
 	return "Последняя встреча: "+detail+" · "+e.weapon+(" · HS" if e.head else "")

@@ -22,6 +22,12 @@ class Socket:
 	var normal: Vector2
 	var shoulder: bool
 
+class Circuit:
+	var districts: Array
+	var gates: Array
+	var sockets: Array[Socket]
+	var prices: Dictionary
+
 var plan: Layout
 var points := PackedVector2Array()
 var links := []
@@ -33,6 +39,9 @@ var districts := []
 var _bypass := {}
 var _source := {}
 var _cost := {}
+# Local to this visit and fixed geometry. Never store spawn selections,
+# actors, clocks, waypoints in progress or any match state here.
+var _circuits := {}
 
 static func layout(map_id: String = Layout.Maps.DUST) -> Layout:
 	if not _shared or _shared.map_id != map_id: _shared = Layout.new(map_id)
@@ -191,9 +200,16 @@ func occupy(n: int) -> void:
 	if plan.map_id == Layout.Maps.INFERNO: count = Layout.Inferno.sector_count(n)
 	if count == population: return
 	population = count
+	var cached: Circuit = _circuits.get(count)
+	if cached:
+		districts = cached.districts
+		gates = cached.gates
+		sockets = cached.sockets
+		_cost = cached.prices
+		return
 	districts = plan.order.slice(0,count)
-	gates.clear()
-	sockets.clear()
+	gates = []
+	sockets = []
 	var preferred := {}
 	var spare: Array[Socket] = []
 	var spare_points := {}
@@ -242,9 +258,17 @@ func occupy(n: int) -> void:
 			gates[j].append(i)
 			near[j] = true
 			frontier.append(j)
-	_cost.clear()
+	_cost = {}
 	for zone: int in districts:
 		_cost[zone] = _prices(zone)
+	# After this point route choice only reads the circuit. If roster
+	# size crosses this threshold again, reuse its exact socket order.
+	var circuit := Circuit.new()
+	circuit.districts = districts
+	circuit.gates = gates
+	circuit.sockets = sockets
+	circuit.prices = _cost
+	_circuits[count] = circuit
 
 func _socket(list: Array[Socket], used: Dictionary, p: Vector2, a: int, b: int, normal: Vector2, shoulder: bool) -> void:
 	# Several branches can sample the same metre of a courtyard. Keep

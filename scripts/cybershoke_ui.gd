@@ -2088,6 +2088,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	rival_box.name="DMRivalries"
 	var rival_heading := row(rival_box,8)
 	Studio.title(rival_heading,"Личные противостояния","За всё сохранённое время. Выбранный месяц на этот раздел не влияет.")
+	rival_heading.tooltip_text="Показаны доступные соперники. История без совпадающего публичного ника не привязывается к новому профилю."
 	var amount := Studio.copy(rival_heading,"Соперников: %d"%ids.size(),16,ICE,true)
 	Studio.copy(rival_box,"От двух встреч. Встреча — от %d дуэлей с одним игроком за тренировку. В личный счёт входят и более короткие сессии."%DuelStats.MIN_DUELS,14,MUTED,false,true)
 	var search := studio_field(LineEdit.new())
@@ -2110,8 +2111,6 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	picker.custom_minimum_size.y=43
 	picker.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	picker.add_theme_font_size_override("font_size",16)
-	picker.add_theme_constant_override("icon_max_width",22)
-	picker.get_popup().add_theme_constant_override("icon_max_width",22)
 	picker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	picker.add_theme_stylebox_override("normal",style(BG,EDGE,8))
 	picker.add_theme_stylebox_override("hover",style(Color("#1b353b"),STUDIO_ICE,8))
@@ -2198,16 +2197,11 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	enemy_side.add_child(enemy_caption)
 	var enemy_rating := row(enemy_side,3)
 	enemy_rating.alignment=BoxContainer.ALIGNMENT_CENTER
-	var enemy_badge := TextureRect.new()
-	enemy_badge.name="DMRivalFaceitBadge"
-	enemy_badge.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	enemy_badge.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	enemy_badge.custom_minimum_size=Vector2(24,24)
-	enemy_badge.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	enemy_badge.hide()
-	enemy_rating.add_child(enemy_badge)
+	# This ledger records no historical FACEIT score or account identity.
+	# Do not replace it with the current owner's ELO or account avatar.
 	var enemy_elo_label := label("ELO —",15,ICE,true)
 	enemy_elo_label.name="DMRivalElo"
+	enemy_elo_label.tooltip_text="Рейтинг ELO на момент встречи не сохранился."
 	enemy_rating.add_child(enemy_elo_label)
 	var trend := label("",16,WHITE,true)
 	trend.name="DMRivalTrend"
@@ -2228,8 +2222,31 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	var recent_table := _table(results,["Дата","K","D","K/D"],"DMRivalRecent",230)
 	studio_tree(recent_table)
 	recent_table.add_theme_constant_override("v_separation",4)
+	var same_viewer := func() -> bool:
+		return is_same(ui.career.get("cybershoke"),ledger) and Compare.viewer(ui.career)==viewer
+	var stale := func():
+		results.hide()
+		picker.clear()
+		picker.disabled=true
+		pages.hide()
+		empty.show()
+		amount.text="Обнови поиск"
+		enemy.texture=null
+		enemy_caption.text="—"
+		enemy_caption.tooltip_text=""
+		saved.erase("id")
 	var open_profile := func():
-		if picker.selected>=0: ui.call_deferred("_dm_open_platform_profile",str(picker.get_item_metadata(picker.selected)))
+		if picker.selected<0 or not same_viewer.call():
+			stale.call()
+			return
+		var id := str(picker.get_item_metadata(picker.selected))
+		var record: Dictionary=rivals.get(id,{})
+		if not record.get("available",false): return
+		var person := ContactView.profile(ui.career,id)
+		if person.is_empty() or str(person["name"]).strip_edges()!=record["name"]:
+			stale.call()
+			return
+		ui._dm_open_platform_profile(id)
 	var profile_button := studio_button(results,"Профиль соперника  ›",open_profile,"DMRivalProfile",true)
 	profile_button.custom_minimum_size.y=44
 	profile_button.add_theme_font_size_override("font_size",17)
@@ -2238,20 +2255,10 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 		var id := str(picker.get_item_metadata(i))
 		var r: Dictionary = rivals[id]
 		saved["id"]=id
-		var archived := bool(r["archived"])
-		var person: Dictionary={} if archived else Rules.contact_profile(ui.career,id)
-		var available := bool(r["available"]) and (archived or (not person.is_empty() and not bool(person.get("is_alias",false))))
-		var same_account := available and not archived and str(person.get("faceit_account_uid",""))==str(r["account"])
-		var rival_elo := int(r["elo"]) if same_account else 0
+		var available := bool(r["available"])
 		own_avatar.show()
-		enemy.show()
-		enemy.texture=Art.portrait(id)
-		enemy_badge.visible=rival_elo>0
-		enemy_badge.texture=LevelBadge.texture(rival_elo) if rival_elo>0 else null
-		enemy_badge.tooltip_text=LevelBadge.description(rival_elo,true) if rival_elo>0 else ""
-		enemy_badge.set_meta("elo",rival_elo)
-		enemy_elo_label.text="%d ELO"%rival_elo if rival_elo>0 else "ELO —"
-		enemy_elo_label.tooltip_text="Текущий FACEIT ELO соперника."
+		enemy.visible=available
+		enemy.texture=Art.portrait(id) if available else null
 		enemy_caption.text=str(r["name"])
 		enemy_caption.tooltip_text=enemy_caption.text
 		score.text="%d : %d"%[int(r["k"]),int(r["d"])]
@@ -2263,7 +2270,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 		var last_date := Calendar.date_text(int(r["last_day"])) if int(r["last_day"])>0 else "—"
 		trend.text="Встреч: %d · Дуэлей: %d · Победы: %.1f%% · Последняя сессия: %s"%[int(r["meetings"]),encounters,share.value,last_date]
 		profile_button.disabled=not available
-		SharedSkin.set_button_hint(profile_button,"Профиль этого игрока недоступен." if not available else "")
+		SharedSkin.set_button_hint(profile_button,"Публичный ник в этой записи не подтверждён. Сохранился только результат." if not available else "")
 		recent_table.clear()
 		var recent_root := recent_table.create_item()
 		var recent_rows: Array=r.get("recent",[])
@@ -2288,7 +2295,11 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	var fill := func(query: String,requested: int):
 		var sort_mode := sort_picker.selected
 		if not sorted.has(sort_mode): sorted[sort_mode]=RivalView.sorted_ids(rivals,sort_mode)
-		var matches := RivalView.search(sorted[sort_mode],rivals,query)
+		if not same_viewer.call():
+			stale.call()
+			return
+		var visible := RivalView.visible_ids(ui.career,rivals,sorted[sort_mode])
+		var matches := RivalView.search(visible,rivals,query)
 		saved["query"]=query
 		saved["sort"]=sort_mode
 		var count := matches.size()
@@ -2306,7 +2317,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			for n in range(page_count):
 				pages.add_item("%d–%d / %d"%[n*RivalView.PAGE+1,mini(count,(n+1)*RivalView.PAGE),count])
 			pages.select(page)
-		amount.text="Соперников: %d"%count if count==ids.size() else "Найдено: %d / %d"%[count,ids.size()]
+		amount.text="Соперников: %d"%count if count==visible.size() else "Найдено: %d / %d"%[count,visible.size()]
 		picker.clear()
 		var first_index := page*RivalView.PAGE
 		for i in range(first_index,mini(count,first_index+RivalView.PAGE)):
@@ -2315,11 +2326,10 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			picker.add_item(str(r["caption"]))
 			var item_index := picker.item_count-1
 			picker.set_item_metadata(item_index,id)
-			if r["icon"]!=null: picker.set_item_icon(item_index,r["icon"])
-			if int(r["elo"])>0: picker.set_item_tooltip(item_index,LevelBadge.description(int(r["elo"]),true))
+			picker.set_item_tooltip(item_index,str(r["caption"]))
 		picker.disabled=picker.item_count==0
-		sort_picker.disabled=ids.is_empty()
-		filters.visible=not ids.is_empty()
+		sort_picker.disabled=visible.is_empty()
+		filters.visible=not visible.is_empty()
 		empty.visible=picker.item_count==0
 		results.visible=picker.item_count>0
 		if picker.item_count>0:
@@ -2330,9 +2340,7 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 			score.text="—"
 			kd_label.text=""
 			enemy.texture=null
-			enemy_badge.texture=null
-			enemy_badge.hide()
-			enemy_elo_label.text="ELO —"
+			enemy_caption.tooltip_text=""
 			own_avatar.hide()
 			enemy.hide()
 			trend.text="Тренируйтесь с одними и теми же игроками." if ids.is_empty() else "Попробуйте другой никнейм."
@@ -2343,7 +2351,13 @@ static func _build_duel_analytics(ui,root: Control) -> void:
 	search.text_changed.connect(func(query: String): fill.call(query,-1))
 	sort_picker.item_selected.connect(func(_index: int): fill.call(search.text,-1))
 	pages.item_selected.connect(func(index: int): fill.call(search.text,index))
-	picker.item_selected.connect(render)
+	picker.item_selected.connect(func(i: int):
+		if i<0 or i>=picker.item_count: return
+		var chosen := str(picker.get_item_metadata(i))
+		if not same_viewer.call() or RivalView.visible_ids(ui.career,rivals,[chosen]).is_empty():
+			stale.call()
+			return
+		render.call(i))
 	fill.call(search.text,-1)
 
 static func _rhythm_text(ui,rhythm: Dictionary) -> String:
@@ -2805,7 +2819,12 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 		var option: Dictionary = options[i]
 		var id := str(option["id"])
 		var nickname := Compare.current_name(ui.career,option)
-		if nickname.is_empty() or nickname!=str(option["name"]):
+		var allowed: bool=is_same(ui.career.get("cybershoke"),s) and Compare.viewer(ui.career)==prefs["viewer"] and ContactView.permitted(ContactView.visibility(ui.career),id)
+		if not allowed or nickname.is_empty() or nickname!=str(option["name"]):
+			prefs["chosen"].erase(pace.selected)
+			portraits[1].texture=null
+			names[1].text=""
+			names[1].tooltip_text=""
 			display.hide()
 			empty.show()
 			output.text="Список игроков изменился. Обнови поиск."
@@ -2865,7 +2884,13 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 			cache.clear()
 			cache["stamp"]=signature
 			cache["index"]=Compare.directory(ui.career,book,DM.WEAPONS)
-		var index: Dictionary=cache["index"]
+		# Restrict the selector before counting and paging. Restrictions can
+		# change without any new match or change to the comparison revision.
+		var index: Dictionary=cache["index"].duplicate(false)
+		var eligible := []
+		for candidate in ContactView.visible_options(ui.career,index["people"]):
+			if Compare.current_name(ui.career,candidate)==candidate["name"]: eligible.append(candidate)
+		index["people"]=eligible
 		ui.set_meta("dm_compare_continuation",{"stamp":signature,"index":index})
 		prefs["query"]=search.text
 		var matching := Compare.filter_people(index["people"],search.text)
@@ -2894,7 +2919,11 @@ static func _comparison_card(ui,root: Control,s: Dictionary) -> void:
 			display.hide()
 			empty.show()
 			output.text=_comparison_blank(index,search.text)
+			portraits[1].texture=null
+			names[1].text=""
+			names[1].tooltip_text=""
 			cache["page"]=[]
+			cache.erase("rendered")
 			return
 		var first := current*Compare.PAGE
 		var options := matching.slice(first,mini(count,first+Compare.PAGE))

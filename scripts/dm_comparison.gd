@@ -62,7 +62,9 @@ static func _public_name(person: Variant,id: String) -> String:
 	if not person is Dictionary or not _subject(id) or str(person.get("id",""))!=id: return ""
 	if person.has("retired_day") or bool(person.get("retired",false)) or bool(person.get("is_alias",false)): return ""
 	if not person.get("name") is String or not person.get("id") is String: return ""
-	return str(person["name"]).strip_edges()
+	if person.get("retirement_reason")=="CATALOG_REMOVED" or id!=id.strip_edges(): return ""
+	var nickname := str(person["name"]).strip_edges()
+	return nickname if nickname!=id else ""
 
 static func current_name(c: Dictionary,option: Dictionary) -> String:
 	var roster: Variant = c.get("faceit_players")

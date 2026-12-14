@@ -3,11 +3,8 @@ extends RefCounted
 # Read-only projection of the retained rivalry records. No entries are added
 # to the save, and no display-only correction can affect the underlying score.
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
-const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
-const Rules = preload("res://scripts/faceit_rules.gd")
+const Contacts = preload("res://scripts/dm_contact_view.gd")
 const PAGE := 60
-const MINI := 22
-static var _small_icons: Dictionary = {}
 
 static func _count(value: Variant) -> int:
 	if value is int: return value if value>=0 else -1
@@ -40,60 +37,63 @@ static func _history(rows: Variant,day: int) -> Array:
 		result.append([score[0],score[1],stamp])
 	return result
 
-# Only compact rank art is shared. Each rank follows its actual source texture.
-# Never capture account data here, and never read GPU pixels in a text callback.
-static func _miniature(elo: int) -> Texture2D:
-	if elo<=0: return null
-	var rank := LevelBadge.level(elo)
-	var source := LevelBadge.texture(elo)
-	if source==null: return null
-	var prior: Dictionary=_small_icons.get(rank,{})
-	if is_same(prior.get("source"),source): return prior.get("small") as Texture2D
-	var pixels := source.get_image()
-	var small: Texture2D
-	if pixels!=null and not pixels.is_empty():
-		if pixels.is_compressed(): pixels.decompress()
-		if not pixels.is_compressed():
-			if pixels.has_mipmaps(): pixels.clear_mipmaps()
-			pixels.resize(MINI,MINI,Image.INTERPOLATE_LANCZOS)
-			small=ImageTexture.create_from_image(pixels)
-	_small_icons[rank]={"source":source,"small":small}
-	return small
-
+# Rivalries remember a DM nickname, not a FACEIT account or ELO at the
+# encounter. Do not join yesterday's name to a newly purchased account.
+# Resolve the bounded set of candidates in one scan, never one walk per row.
 static func prepare(c: Dictionary,raw: Variant) -> Dictionary:
 	var out := {}
-	if not raw is Dictionary: return out
+	var roster: Variant=c.get("faceit_players")
+	if not raw is Dictionary or not roster is Array: return out
 	var day := int(c.get("day",1))
-	var generations: Variant=c.get("npc_generations")
-	var retired: Variant=generations.get("retired") if generations is Dictionary else null
+	var scope := Contacts.visibility(c)
+	var archive := Contacts._archive(c)
+	var candidates := {}
 	for raw_id in raw:
-		if not raw_id is String: continue
-		var id := str(raw_id)
-		if id.is_empty() or id=="you" or id.begins_with("npc_alt_") or id.begins_with("alt_"): continue
-		var record: Variant=raw[id]
-		if not record is Dictionary: continue
-		var meetings := _count(record.get("meetings"))
-		if meetings<2: continue
+		if not raw_id is String or not Contacts.permitted(scope,raw_id): continue
+		var record: Variant=raw[raw_id]
+		if not record is Dictionary or _count(record.get("meetings"))<2: continue
 		var k := _count(record.get("k"))
 		var d := _count(record.get("d"))
 		if k<0 or d<0 or k+d==0: continue
-		var name := str(record.get("name","")).strip_edges() if record.get("name") is String else ""
-		if name.is_empty() or name==id: name="Ник не сохранился"
+		candidates[raw_id]=true
+	var slots := Contacts.roster_slots(roster,archive,day,candidates,{})
+	for id in slots:
+		var slot := int(slots[id])
+		var person := Contacts._person(roster,archive,slot,id)
+		if person.is_empty(): continue
+		var record: Dictionary=raw[id]
+		var k := int(record["k"])
+		var d := int(record["d"])
+		var meetings := int(record["meetings"])
+		var seen := str(record["name"]).strip_edges() if record.get("name") is String else ""
+		var available := not seen.is_empty() and seen==str(person["name"]).strip_edges()
+		var nickname := seen if available else "Соперник из архива"
 		var last := _count(record.get("last_day"))
 		if last<1 or last>day: last=0
-		# Known archived IDs do not need failed lookups across the entire roster.
-		var archived: bool=retired is Dictionary and retired.get(id) is Dictionary
-		var person: Dictionary=retired[id] if archived else Rules.contact_profile(c,id)
-		if bool(person.get("is_alias",false)): continue
-		var available := not archived and not person.is_empty() and not person.has("retired_day") and not bool(person.get("retired",false))
-		var elo := maxi(0,_count(person.get("elo"))) if available and not bool(person.get("faceit_no_account",false)) else 0
-		var caption := "%s · %d дуэлей · %d встреч"%[name,k+d,meetings]
-		if elo>0: caption+=" · %d ELO"%elo
-		out[id]={"k":k,"d":d,"meetings":meetings,"last_day":last,"name":name,"key":name.to_lower(),
+		var caption := "%s · %d дуэлей · %d встреч"%[nickname,k+d,meetings]
+		if not available and last>0: caption+=" · день %d"%last
+		out[id]={"k":k,"d":d,"meetings":meetings,"last_day":last,"name":nickname,
+			"key":nickname.to_lower() if available else "","slot":slot,
 			"early":_history(record.get("early"),day),"recent":_history(record.get("recent"),day),
-			"elo":elo,"icon":_miniature(elo),"caption":caption,
-			"account":str(person.get("faceit_account_uid","")),"available":not person.is_empty(),"archived":archived}
+			"caption":caption,"available":available}
 	return out
+
+# Apply current visibility before both the page size and the match count.
+# Cached slots never fall through to another identity after a roster refresh.
+static func visible_ids(c: Dictionary,rivals: Dictionary,ids: Array) -> Array:
+	var result := []
+	var roster: Variant=c.get("faceit_players")
+	if not roster is Array: return result
+	var archive := Contacts._archive(c)
+	var scope := Contacts.visibility(c)
+	for id in ids:
+		if not rivals.has(id) or not Contacts.permitted(scope,id): continue
+		var item: Dictionary=rivals[id]
+		var person := Contacts._person(roster,archive,int(item["slot"]),id)
+		if person.is_empty(): continue
+		if item["available"] and item["name"]!=str(person["name"]).strip_edges(): continue
+		result.append(id)
+	return result
 
 static func sorted_ids(rivals: Dictionary,sort_mode: int) -> Array:
 	var ordered_ids := rivals.keys()

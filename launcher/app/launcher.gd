@@ -2209,8 +2209,8 @@ func native_patch_range(job: Dictionary, url: String, total: int) -> bool:
 	curl_download_path=""
 	var good := bool(response["ok"]) and int(response["code"])==206 and range_header_ok(response["headers"],first,last,total) and disk_bytes(path)==int(job["size"])
 	log_download("Windows curl range %d-%d: HTTP %d, exit %d, %d/%d байт, %s" % [first,last,response["code"],response["exit"],disk_bytes(path),job["size"],str(response.get("error",""))])
-	if good: prefer_native=true
-	else: job["error"]="curl: HTTP %d / код %d · %s" % [response["code"],response["exit"],str(response.get("error","неполный или неверный ответ"))]
+	job["range_timeout"]=not good and int(response["code"])==0 and int(response["exit"])==28
+	if not good: job["error"]="curl: HTTP %d / код %d · %s" % [response["code"],response["exit"],str(response.get("error","неполный или неверный ответ"))]
 	return good
 
 func _exit_tree() -> void:
@@ -2999,17 +2999,26 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 		speed_sample_ms=0
 		var missing: Array = plan["missing"]
 		log_download("Патч %s: %d отдельных диапазонов" % [str(m["commit"]).left(12),missing.size()])
-		for offset in range(0,missing.size(),6):
+		# A native manifest is a hint for the first range, not a permanent
+		# transport decision for hundreds of independent patch requests.
+		var native_left := 1 if prefer_native and native_http.available() else 0
+		var offset := 0
+		while offset<missing.size():
 			if patch_pause_requested: return pause_patch()
+			var native_only := native_left>0 and native_http.available()
+			var first_hint := native_only and offset==0
+			var batch_size := mini(native_left,6) if native_only else 6
+			var stop := mini(missing.size(),offset+batch_size)
+			if native_only: native_left-=(stop-offset)
 			range_jobs.clear()
-			for i in range(offset,mini(offset+6,missing.size())):
+			for i in range(offset,stop):
 				var job: Dictionary=missing[i]
 				job["path"]=stage+".delta-%d"%i
 				job["ok"]=false
 				job["request"]=null
 				range_jobs.append(job)
 			downloading=true
-			for attempt in range(0 if prefer_native and native_http.available() else 2):
+			for attempt in range(0 if native_only else 2):
 				if patch_pause_requested: break
 				status.text = "Загрузка только изменений" if attempt==0 else "Повтор недостающих частей…"
 				var accepted := 0
@@ -3056,16 +3065,32 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 				if not failed or patch_pause_requested: break
 				# If the whole batch failed, change transport immediately instead
 				# of repeating six identical stalled connections.
-				if accepted==0 and native_http.available(): break
+				if accepted==0 and native_http.available():
+					# Only a whole failed first pass can suspend parallelism.
+					# Probe HTTPRequest again after three batches on native TLS.
+					if attempt==0 and range_jobs.size()>1:
+						native_left=18
+						log_download("Патч: переход на Windows curl ещё на 18 частей")
+					break
 				if attempt==0: await get_tree().create_timer(0.5).timeout
 			# Native TLS can recover only missing ranges; previously verified chunks stay intact.
 			if native_http.available():
 				var consecutive_failures := 0
+				var retry_timeout := not first_hint
 				for job in range_jobs:
 					if patch_pause_requested: break
 					if job.get("applied",false): continue
 					status.text="Резервное соединение Windows…"
 					job["ok"]=await native_patch_range(job,_asset_url(m,"NextRound.exe"),size)
+					# At most one delayed retry per batch, only for a connection
+					# timeout with no HTTP response, never for a bad payload.
+					if retry_timeout and consecutive_failures==0 and job.get("range_timeout",false) and not patch_pause_requested:
+						retry_timeout=false
+						status.text="Повтор недостающей части…"
+						await get_tree().create_timer(0.75).timeout
+						if patch_pause_requested: break
+						consecutive_failures+=1
+						job["ok"]=await native_patch_range(job,_asset_url(m,"NextRound.exe"),size)
 					if job["ok"] and PatchData.apply_range(stage,str(job["path"]),job):
 						job["applied"]=true
 						consecutive_failures=0
@@ -3087,8 +3112,12 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 					if not reason.is_empty(): failure_reason=reason
 			range_jobs.clear()
 			if patch_pause_requested: return pause_patch()
+			# A timed-out singleton hint has committed no bytes. Retry it
+			# via the standard path, with the hint already consumed.
+			if failed and first_hint and missing[0].get("range_timeout",false): continue
 			if failed:
 				return patch_failed("Патч приостановлен: "+(failure_reason if not failure_reason.is_empty() else "сервер не передал данные")+". Проверенные части сохранены. Нажми «Продолжить».")
+			offset=stop
 			await get_tree().process_frame
 		status.text = "Проверка собранного EXE…"
 		await get_tree().process_frame
@@ -3267,9 +3296,17 @@ func _process(_delta: float) -> void:
 			speed_mbps = instant if speed_mbps==0.0 else lerpf(speed_mbps,instant,0.65)
 			speed_sample_ms = now
 			speed_sample_bytes = amount
-		details.text = "%.1f / %.1f МБ  ·  %.1f МБ/с" % [float(amount)/1048576.0,float(download_total)/1048576.0,speed_mbps]
+		var rate := "%.1f МБ/с" % speed_mbps
+		if not range_jobs.is_empty() and speed_mbps<0.1:
+			var bps := roundi(speed_mbps*1048576.0)
+			if bps>=1024: rate="%.1f КБ/с" % (float(bps)/1024.0)
+			elif bps>0: rate="%d Б/с" % bps
+			else: rate="—"
+		details.text = "%.1f / %.1f МБ  ·  %s" % [float(amount)/1048576.0,float(download_total)/1048576.0,rate]
 		var seconds_left := ceili(float(maxi(0,download_total-amount))/1048576.0/speed_mbps) if speed_mbps>0.01 else -1
 		var eta := "Осталось ~%d:%02d"%[floori(float(seconds_left)/60.0),seconds_left%60] if seconds_left>=0 else ("Ожидание данных…" if not range_jobs.is_empty() else "Подключение…")
+		if seconds_left<0 and not range_jobs.is_empty() and speed_mbps>=0.5/1048576.0:
+			eta="Загрузка фрагментов…"
 		if transfer_hint.text!=eta: transfer_hint.text=eta
 		details.tooltip_text=details.text+" · "+eta
 	if game_pid>0:

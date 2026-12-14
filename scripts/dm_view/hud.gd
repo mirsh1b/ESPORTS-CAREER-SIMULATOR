@@ -44,6 +44,47 @@ var _tiles := {}
 var _runs: Array[Scoreboard.LabelFit] = []
 var _run_index := 0
 var _world := Rect2()
+var _feed_items: Array[Dictionary] = []
+
+# Last formatted scalars, never the scoreboard, people or event objects.
+# Keep reading the presented prefix each frame, including on a resize, a
+# pause, or a switch to a different match with the same revision number.
+const HEADINGS := ["МЕСТО","ФРАГИ","СМЕРТИ","K/D","HS  /  HS %"]
+const SMALL_HEADINGS := ["K","D","HS %"]
+
+class Readout:
+	var elo := -1
+	var badge: Texture2D
+	var level := -1
+	var level_text := ""
+	var name_raw := ""
+	var name_text := ""
+	var kills := 0
+	var deaths := 0
+	var heads := 0
+	var rank := 0
+	var count := 0
+	var values := []
+	var small_values := []
+	var seconds := -1
+	var target := -1
+	var stamp := ""
+	var multiplier := 0.0
+	var pace := ""
+	var lag := 0
+	var lag_text := ""
+	var map := ""
+	var map_text := ""
+	var serial := -1
+	var status := ""
+	var encounter_id := -1
+	var won := false
+	var peer := ""
+	var weapon := ""
+	var head := false
+	var encounter := ""
+
+var _readout := Readout.new()
 
 # Harness-only visual switch. Do not write to the session, controls or
 # saved preferences. Keep header, footer and actual contact effects identical.
@@ -77,6 +118,10 @@ class Plate:
 	var score_width := 0.0
 	var raw := ""
 	var nick := ""
+	var clean_title := "—"
+	# A blocked full plate retries a short plate in the same socket.
+	# Preserve one fit for each layout rather than evicting each other.
+	var fits: Array[Scoreboard.LabelFit] = [Scoreboard.LabelFit.new(),Scoreboard.LabelFit.new()]
 	var title_width := 0.0
 	var title_limit := 0
 	var px := 0
@@ -151,6 +196,11 @@ func _tag(x: float, y: float, value: String, px: int, color: Color, centre := fa
 		x -= run.midpoint
 	draw_string(font,Vector2(x,y).round(),value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
+func _message_width(value: String, px: int) -> float:
+	var run := Scoreboard.measured(_runs,_run_index,BOLD,value,-1.0,px,true)
+	_run_index += 1
+	return ceilf(run.midpoint*2.0)
+
 func _box(r: Rect2, tone: Color, radius := 6) -> void:
 	draw_style_box(Scoreboard.rounded_box(_tiles,tone,radius),r)
 
@@ -196,38 +246,56 @@ func _header(own: Dictionary) -> void:
 	var identity_x := margin
 	var elo := int(own.get("elo",-1))
 	if elo>=0 and left>=212:
-		draw_texture_rect(Badge.texture(elo),Rect2(margin,13,43,43),false)
-		var level := Badge.level(elo)
+		if _readout.elo!=elo:
+			_readout.elo = elo
+			_readout.badge = Badge.texture(elo)
+			_readout.level = Badge.level(elo)
+			_readout.level_text = str(_readout.level)
+		draw_texture_rect(_readout.badge,Rect2(margin,13,43,43),false)
+		var level := _readout.level
 		if level<=10:
 			draw_circle(Vector2(margin+21.5,34.5),12.1,Color("#1f1f22"),true,-1,true)
-			_tag(margin+21.5,40,str(level),15 if level==10 else 18,MILK,true)
+			_tag(margin+21.5,40,_readout.level_text,15 if level==10 else 18,MILK,true)
 		identity_x += 54
 	var pro := bool(own.get("pro",false))
 	var show_hp := left-identity_x>=228
-	_tag(identity_x,25,"FFA   /   ВЫ"+("   ·   PRO" if pro else ""),15,GOLD if pro else TEAL,false,true,left-identity_x-(76 if show_hp else 8))
+	_tag(identity_x,25,"FFA   /   ВЫ   ·   PRO" if pro else "FFA   /   ВЫ",15,GOLD if pro else TEAL,false,true,left-identity_x-(76 if show_hp else 8))
 	if show_hp:
 		var down: bool = stage.crowd.players["you"].falling
 		_tag(left-13-34,25,"HP 0" if down else "HP 100",15,RED if down else MINT,true)
-	_tag(identity_x,54,str(own.name).replace("\n"," ").replace("\r"," "),20 if short else 24,MILK,false,true,left-identity_x-8)
+	var raw := str(own.name)
+	if _readout.name_raw!=raw:
+		_readout.name_raw = raw
+		_readout.name_text = raw.replace("\n"," ").replace("\r"," ")
+	_tag(identity_x,54,_readout.name_text,20 if short else 24,MILK,false,true,left-identity_x-8)
 	var k := int(own.k)
 	var d := int(own.d)
 	var heads := int(own.hs)
 	var rank := flow.order.find("you")
-	var place := "%d / %d"%[rank+1,flow.order.size()] if rank>=0 else "—"
-	var rate := Scoreboard.hs_percent(k,heads)
-	var headings := ["МЕСТО","ФРАГИ","СМЕРТИ","K/D","HS  /  HS %"] if not tiny else ["K","D","HS %"]
-	var values := [place,str(k),str(d),Scoreboard.ratio(k,d),"%d  ·  %s"%[heads,rate]] if not tiny else [str(k),str(d),rate]
+	var count := flow.order.size()
+	if (_readout.values.is_empty() or _readout.kills!=k or _readout.deaths!=d
+			or _readout.heads!=heads or _readout.rank!=rank or _readout.count!=count):
+		_readout.kills = k
+		_readout.deaths = d
+		_readout.heads = heads
+		_readout.rank = rank
+		_readout.count = count
+		var place := "%d / %d"%[rank+1,count] if rank>=0 else "—"
+		var rate := Scoreboard.hs_percent(k,heads)
+		_readout.small_values = [str(k),str(d),rate]
+		_readout.values = [place,_readout.small_values[0],_readout.small_values[1],Scoreboard.ratio(k,d),"%d  ·  %s"%[heads,rate]]
+	var headings := SMALL_HEADINGS if tiny else HEADINGS
+	var values := _readout.small_values if tiny else _readout.values
 	var cell := (w-left-clock_w-gear_w)/headings.size()
-	if not tiny and cell<128:
-		headings[4] = "HS %"
-		values[4] = rate
 	for i in headings.size():
 		var x := left+i*cell
 		var hot := i==(0 if tiny else 1)
 		if hot: _box(Rect2(x+3,6,cell-6,TOP-14),Color("#103731"),5)
 		else: draw_rect(Rect2(x,15,1,39),Color("#214046"))
-		_tag(x+cell*0.5,24,headings[i],14 if short else 15,PALE,true,true,cell-9)
-		_tag(x+cell*0.5,53,values[i],24 if cell>116 and values[i].length()<=8 else 19,TEAL if hot else MILK,true,true,cell-9)
+		var rate_only := not tiny and cell<128 and i==4
+		var value: String = _readout.small_values[2] if rate_only else values[i]
+		_tag(x+cell*0.5,24,"HS %" if rate_only else headings[i],14 if short else 15,PALE,true,true,cell-9)
+		_tag(x+cell*0.5,53,value,24 if cell>116 and value.length()<=8 else 19,TEAL if hot else MILK,true,true,cell-9)
 	if gear_w>0:
 		var gx := w-clock_w-gear_w
 		draw_rect(Rect2(gx,15,1,39),Color("#214046"))
@@ -235,11 +303,20 @@ func _header(own: Dictionary) -> void:
 		_tag(gx+gear_w/2,53,str(own.weapon),20,MILK,true,true,gear_w-20)
 	var cx := w-clock_w
 	draw_rect(Rect2(cx,15,1,39),Color("#214046"))
-	var pace := str(roundi(speed)) if is_equal_approx(speed,float(roundi(speed))) else String.num(speed,2)
-	var state := "Пауза" if paused else "×"+pace
-	var time_value := Scoreboard.clock(elapsed_seconds,goal)
+	if _readout.pace.is_empty() or _readout.multiplier!=speed:
+		_readout.multiplier = speed
+		_readout.pace = "×"+(str(roundi(speed)) if is_equal_approx(speed,float(roundi(speed))) else String.num(speed,2))
+	if _readout.seconds!=elapsed_seconds or _readout.target!=goal or _readout.stamp.is_empty():
+		_readout.seconds = elapsed_seconds
+		_readout.target = goal
+		_readout.stamp = Scoreboard.clock(elapsed_seconds,goal)
+	var state := "Пауза" if paused else _readout.pace
+	var time_value := _readout.stamp
 	var lag := lag_seconds>0 and not paused
-	var caption := ("Догоняем: +%d с"%lag_seconds) if lag else "ВРЕМЯ СЕССИИ"
+	if lag and _readout.lag!=lag_seconds:
+		_readout.lag = lag_seconds
+		_readout.lag_text = "Догоняем: +%d с"%lag_seconds
+	var caption := _readout.lag_text if lag else "ВРЕМЯ СЕССИИ"
 	if tiny:
 		_tag(cx+clock_w*0.5,24,caption if lag else state,15,LEMON if paused or lag else TEAL,true)
 		_tag(cx+clock_w*0.5,52,time_value,17,MILK,true,true,clock_w-8)
@@ -267,20 +344,34 @@ func _footer() -> void:
 	var status_w := minf(w*0.305,466.0)
 	var info_x := w-status_w-hints
 	var area := stage.crowd.plan.label(Layout.ground(stage.crowd.players["you"].position))
-	_tag(16,y+23,"FFA    /    "+server.to_upper(),16,TEAL,false,true,left-25)
+	if _readout.map_text.is_empty() or _readout.map!=server:
+		_readout.map = server
+		_readout.map_text = "FFA    /    "+server.to_upper()
+	_tag(16,y+23,_readout.map_text,16,TEAL,false,true,left-25)
 	_tag(16,y+46,area,16,MILK,false,true,left-25)
 	var own := flow.personal
 	var activity := "Ждём первую встречу" if flow.people.size()>1 else "Ждём других игроков"
 	var tint := PALE
 	if not own.is_empty():
 		var win: bool = own.a == "you"
-		activity = "#%d   "%own.id + ("Ваш фраг   ›   "+own.victim if win else "Вас убил   ›   "+own.by)
-		activity += "    /    "+str(own.weapon)+("    HS" if own.head else "")
+		var peer: String = own.victim if win else own.by
+		if (_readout.encounter_id!=own.id or _readout.won!=win or _readout.peer!=peer
+				or _readout.weapon!=own.weapon or _readout.head!=own.head or _readout.encounter.is_empty()):
+			_readout.encounter_id = own.id
+			_readout.won = win
+			_readout.peer = peer
+			_readout.weapon = str(own.weapon)
+			_readout.head = own.head
+			_readout.encounter = "#%d   "%own.id + ("Ваш фраг   ›   " if win else "Вас убил   ›   ")+peer
+			_readout.encounter += "    /    "+_readout.weapon+("    HS" if own.head else "")
+		activity = _readout.encounter
 		tint = TEAL if win else RED
 	_tag(left,y+23,"ПОСЛЕДНЯЯ ВСТРЕЧА" if w>870 else "ВСТРЕЧА",15,PALE)
 	_tag(left,y+46,activity,18 if w>870 else 15,tint,false,true,info_x-left-12)
-	var status := "СОБЫТИЯ   /   "+str(flow.serial)
-	_tag(info_x,y+23,status,15,PALE,false,true,status_w-12)
+	if _readout.serial!=flow.serial or _readout.status.is_empty():
+		_readout.serial = flow.serial
+		_readout.status = "СОБЫТИЯ   /   "+str(flow.serial)
+	_tag(info_x,y+23,_readout.status,15,PALE,false,true,status_w-12)
 	var detail := ("Свёрнуто: %d"%flow.folded) if flow.folded>0 else "По событиям сервера"
 	if flow.gap: detail = ("Свёрнуто: %d · сверка"%flow.folded) if flow.folded>0 else "Сверено по таблице"
 	# HP is a visual signal, never an independent damage counter.
@@ -321,7 +412,7 @@ func _activity() -> void:
 func _messages() -> void:
 	if flow.feed.is_empty() or size.x<514: return
 	var capacity := 3 if _world.size.y>=470 and size.x>=940 else 2
-	var events: Array[Dictionary] = []
+	var events := _feed_items
 	if _pinned_until>=elapsed_seconds and not flow.personal.is_empty() and _pinned_id==int(flow.personal.id):
 		events.append(flow.personal)
 	for entry: Dictionary in flow.feed:
@@ -350,7 +441,7 @@ func _messages() -> void:
 			var count := flow.quick_count(event)
 			if count>1:
 				var badge := "×%d"%count
-				var span := ceilf(BOLD.get_string_size(badge,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x)
+				var span := _message_width(badge,14)
 				name_width = maxf(0.0,half-span-5)
 				_tag(x+10+half-span,line+20,badge,14,GOLD)
 		_tag(x+10,line+20,"ВЫ" if win else str(event.by),f,TEAL if win else MILK,false,true,name_width)
@@ -360,6 +451,7 @@ func _messages() -> void:
 			_box(Rect2(x+w-37,line+4,31,21),Color("#514123"),4)
 			_tag(x+w-22,line+20,"HS",14,LEMON,true)
 	if not summary.is_empty(): _quick_summary(summary,x,y+31*events.size(),w)
+	events.clear()
 
 # Keep the ordinary feed and the pinned personal event intact.
 func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
@@ -369,7 +461,7 @@ func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
 	var seconds := ("%.1f"%(float(row.tick-row.first)/Flow.Trail.HZ)).replace(".",",")
 	var detail := ("Серия ×%d за %s с" if w>254 else "×%d за %s с")%[row.count,seconds]
 	var px := 16 if w>280 else 14
-	var right := ceilf(BOLD.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
+	var right := _message_width(detail,px)
 	var bar := Rect2(x,y,w,29)
 	_blockers.append(bar.grow(2))
 	_box(bar,Color("#103731f5") if own else Color("#392f1df5"),4)
@@ -462,6 +554,8 @@ func _measure_plate(plate: Plate, actor: Runner, small: bool) -> void:
 	while plate.band>0 and plate.model_height<BANDS[plate.band]-8.0: plate.band-=1
 	if plate.raw!=actor.nick:
 		plate.raw = actor.nick
+		plate.clean_title = plate.raw.replace("\n"," ").replace("\r"," ").strip_edges()
+		if plate.clean_title.is_empty(): plate.clean_title = "—"
 		plate.title_limit = -1
 
 func _by_priority(a: Plate, b: Plate) -> bool:
@@ -506,9 +600,9 @@ func _dimensions(plate: Plate,small: bool,brief: bool) -> Vector2:
 	if plate.title_limit!=limit or plate.px!=px:
 		plate.px = px
 		plate.title_limit = limit
-		var title := plate.raw.replace("\n"," ").replace("\r"," ").strip_edges()
-		plate.nick = Scoreboard.fitted(BOLD,"—" if title.is_empty() else title,limit,px)
-		plate.title_width = ceilf(BOLD.get_string_size(plate.nick,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
+		var run := Scoreboard.measured(plate.fits,int(plate.compact),BOLD,plate.clean_title,limit,px,true)
+		plate.nick = run.display
+		plate.title_width = ceilf(run.midpoint*2.0)
 	if plate.nick.is_empty() or plate.nick=="…": return Vector2.ZERO
 	plate.full_title = plate.title_width+level_space+pro_space+score_space
 	var width := plate.full_title+padding

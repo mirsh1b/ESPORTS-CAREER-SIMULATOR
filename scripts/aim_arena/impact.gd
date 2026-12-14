@@ -6,6 +6,9 @@ const Playback = preload("res://scripts/aim_arena/playback.gd")
 enum Setting { FULL, REDUCED, OFF }
 const MAX_BURSTS := 5
 const MAX_DROPS := 32
+const AIR_TIME := 0.242
+const FLASH_TIME := 0.133
+const WALL_SIZE := Vector2(0.608,0.446)
 const DARK := Color("#58080e")
 const RED := Color("#9a1016")
 const LIGHT := Color("#c52323")
@@ -104,6 +107,19 @@ static func prepare() -> void:
 		_stamp()
 
 
+static func stencil(paving: bool) -> ImageTexture:
+	prepare()
+	return _ground if paving else _mask
+
+
+static func spread(seed_index: int, age: float) -> float:
+	return (0.94 + 0.04*sin(seed_index*4.68)) * smoothstep(0.019, 0.103, age)
+
+
+static func paving_size(h: float, layer: float, volume: float, age: float) -> Vector2:
+	return h*Vector2(0.852+0.11*layer,0.173+0.025*layer)*volume*smoothstep(0.071, 0.171, age)
+
+
 func reset() -> void:
 	_round = -1
 	_count = 0
@@ -133,23 +149,21 @@ func backdrop(ui: Control, frame: Playback) -> void:
 	var h := canvas.y
 	var p := _contact[0] * canvas
 	var age := frame.time - frame.first - Playback.TRAVEL
-	var spread := smoothstep(0.019, 0.103, age)
-	var volume := (0.94 + 0.04*sin(frame.round_number*4.68)) * spread
+	var volume := spread(frame.round_number,age)
 	if volume < 0.01:
 		return
-	var stencil := _stamp()
+	var mask := _stamp()
 	# Project behind the actors, toward the near masonry. Ground marks
 	# stay put after the body moves. Two stamps per plane, no scene nodes.
 	var wall := Vector2(canvas.x*(0.5+_direction*(0.411 + 0.011*sin(_round))),clampf(p.y+0.121*h,0.535*h,0.612*h))
-	var wall_size := Vector2(0.608,0.446) * h * volume
+	var wall_size := WALL_SIZE * h * volume
 	wall_size.x = minf(wall_size.x,1.98*minf(wall.x,canvas.x-wall.x))
 	var layer := smoothstep(0.17,0.32,age) + 0.3*float(_count-1)
-	ui.draw_texture_rect(stencil,Rect2(wall-wall_size*0.5,wall_size),false,Color(RED,0.961*alpha))
+	ui.draw_texture_rect(mask,Rect2(wall-wall_size*0.5,wall_size),false,Color(RED,0.961*alpha))
 	var offset := wall + Vector2(-_direction*0.081,0.028)*h
-	ui.draw_texture_rect(stencil,Rect2(offset-wall_size*0.34,wall_size*0.68),false,Color(DARK,minf(0.81,0.59*layer)*alpha))
-	var floor_spread := smoothstep(0.071, 0.171, age)
+	ui.draw_texture_rect(mask,Rect2(offset-wall_size*0.34,wall_size*0.68),false,Color(DARK,minf(0.81,0.59*layer)*alpha))
 	var spot := Vector2((0.5 + 0.274*_direction)*canvas.x,0.875*h)
-	var ground_size := h*Vector2(0.852+0.11*layer,0.173+0.025*layer)*volume*floor_spread
+	var ground_size := paving_size(h,layer,volume,age)
 	if ground_size.x > 1:
 		ui.draw_texture_rect(_ground,Rect2(spot-ground_size*0.5,ground_size),false,Color(DARK,alpha))
 		var tail := spot + Vector2(_direction*0.087,0.006)*h
@@ -163,45 +177,57 @@ func foreground(ui: Control, frame: Playback, budget: bool) -> void:
 	var index := _count-1
 	var age := frame.time-frame.last_impact
 	if _enabled == Setting.REDUCED:
-		if age < 0.133:
-			# No particle fan and no decals in reduced mode.
-			var p := _contact[index]*ui.size
-			var flash := 1.0 - smoothstep(0.01,0.133,age)
-			ui.draw_circle(p,0.063*h*flash,Color(RED,0.40*flash))
-			ui.draw_circle(p,0.029*h*flash,Color(DARK,0.86*flash))
+		draw_flash(ui,_contact[index]*ui.size,h,age)
 		return
-	if age >= 0.242:
-		return
-	var width := minf(1.35, h/245.0)
-	var max_drops := 14 if budget else MAX_DROPS
+	if age >= AIR_TIME: return
+	var fade := 1.0-smoothstep(0.762,Playback.DURATION,frame.time)
 	for j in range(maxi(0,index-1),index+1):
 		var life := age+(index-j)*frame.interval
-		var t := minf(1.0, life/0.242)
-		if t < 0.0 or t >= 1.0:
-			continue
-		var final := j+1 == frame.shots
-		var scale := h*(0.517 if final else 0.36)
-		var centre := _contact[j]*ui.size
-		var alpha := (1.0 - smoothstep(0.38,1.0,t))*(1.0-smoothstep(0.762,Playback.DURATION,frame.time))
-		var size := Vector2(0.87,0.772)*scale*(0.454+1.03*t)
-		var core := centre + Vector2(_direction*0.493,-0.125)*scale*t
+		draw_spray(ui,_contact[j]*ui.size,h,life,Vector2(_direction,0),_round,budget,0.0,j,j+1==frame.shots,fade)
+
+
+static func draw_flash(ui: Control, centre: Vector2, h: float, age: float) -> void:
+	if age >= FLASH_TIME: return
+	var flash := 1.0 - smoothstep(0.01,FLASH_TIME,age)
+	ui.draw_circle(centre,0.063*h*flash,Color(RED,0.40*flash))
+	ui.draw_circle(centre,0.029*h*flash,Color(DARK,0.86*flash))
+
+
+# Same stencil, palette, timing and fan for the fixed duel and the moving DM camera.
+# A duel is perfectly side-on: no depth term and its own scoreboard margins.
+func draw_spray(ui: Control, centre: Vector2, h: float, age: float, axis: Vector2,
+		seed_index: int, budget: bool, depth: float, duel_index := -1, final := true, fade := 1.0) -> void:
+	var t := minf(1.0, age/AIR_TIME)
+	if t < 0.0 or t >= 1.0: return
+	var j := maxi(0,duel_index)
+	var side := -1.0 if axis.x < 0.0 else 1.0
+	var width := minf(1.35, h/245.0)
+	var max_drops := 14 if budget else MAX_DROPS
+	var scale := h*(0.517 if final else 0.36)
+	var alpha := (1.0 - smoothstep(0.38,1.0,t))*fade
+	var size := Vector2(0.87,0.772)*scale*(0.454+1.03*t)
+	var core := centre + (axis*0.493+Vector2(0,-0.125))*scale*t
+	if duel_index >= 0:
 		core.y = clampf(core.y,47.0+size.y*0.35,h-26.0-size.y*0.35)
-		if not _air:
-			_stamp()
-		ui.draw_set_transform(core,_direction*(j*0.72-0.418 + t*0.387),Vector2(_direction,1))
-		ui.draw_texture_rect(_air,Rect2(-size*0.5,size),false,Color(RED,alpha*0.74))
-		ui.draw_set_transform(Vector2.ZERO)
-		for k in max_drops:
-			var ray := _directions[(k+_round*5+j*7)%MAX_DROPS]*Vector2(_direction,1.0)
-			var delta := Vector2(0.0,1.058*scale*t*t)
-			var point := centre + ray*scale*t + delta + Vector2(_direction*scale*t*0.143,scale*0.078*sin(k*2.55))
-			if point.y < 44 or point.y > h*0.88 or point.x < 6 or point.x > ui.size.x-6:
-				continue
-			var radius := (0.413+0.242*(k%6))*width*(1.0-0.54*t)
-			var tone := DARK if k%4==0 else (RED if k%4!=3 else LIGHT)
-			var stretch := ray*scale*(0.023 + 0.016*(k%4)) + delta*0.057
-			ui.draw_line(point-stretch,point,Color(tone,alpha*0.81),radius*1.42,true)
-			ui.draw_circle(point,radius*0.931,Color(tone,alpha))
-			if not budget and k%3!=0:
-				var offset := Vector2(2.7*cos(k*8.01),5.6*sin(k*4.371))*width
-				ui.draw_circle(point+offset,radius*0.52,Color(tone,alpha*0.768))
+	if not _air: _stamp()
+	ui.draw_set_transform(core,side*(j*0.72-0.418 + t*0.387),Vector2(side,1))
+	ui.draw_texture_rect(_air,Rect2(-size*0.5,size),false,Color(RED,alpha*0.74))
+	ui.draw_set_transform(Vector2.ZERO)
+	for k in max_drops:
+		var slot := (k+seed_index*5+j*7)%MAX_DROPS
+		var ray := axis*_directions[slot].x + Vector2(0,_directions[slot].y)
+		if depth != 0.0:
+			# The same fan seen end-on still has lateral spread.
+			ray.x += depth*_directions[(slot+11)%MAX_DROPS].y*0.5
+		var delta := Vector2(0.0,1.058*scale*t*t)
+		var point := centre + ray*scale*t + delta + axis*scale*t*0.143 + Vector2(0,scale*0.078*sin(k*2.55))
+		if duel_index >= 0 and (point.y < 44 or point.y > h*0.88 or point.x < 6 or point.x > ui.size.x-6):
+			continue
+		var radius := (0.413+0.242*(k%6))*width*(1.0-0.54*t)
+		var tone := DARK if k%4==0 else (RED if k%4!=3 else LIGHT)
+		var stretch := ray*scale*(0.023 + 0.016*(k%4)) + delta*0.057
+		ui.draw_line(point-stretch,point,Color(tone,alpha*0.81),radius*1.42,true)
+		ui.draw_circle(point,radius*0.931,Color(tone,alpha))
+		if not budget and k%3!=0:
+			var offset := Vector2(2.7*cos(k*8.01),5.6*sin(k*4.371))*width
+			ui.draw_circle(point+offset,radius*0.52,Color(tone,alpha*0.768))

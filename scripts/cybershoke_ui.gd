@@ -11,6 +11,7 @@ const UISizes = preload("res://scripts/interface_ui.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const DMArena = preload("res://scripts/dm_view/arena.gd")
+const DMImpacts = preload("res://scripts/dm_view/impact_layer.gd")
 const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
 const DuelStats = preload("res://scripts/dm_duel_stats.gd")
 const ProgressUI = preload("res://scripts/dm_progress_ui.gd")
@@ -697,6 +698,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		arena.qualify = _arena_badges.bind(ui.career)
 		arena.training_live = _training_pulse.bind(ui,tree,stats,live_fields)
 		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui))
+		DMImpacts.new().attach(arena)
 
 # Presentation snapshots only. Missing accounts have no badge, not a
 # placeholder rank. A human's actual contract is not in player_profile().

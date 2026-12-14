@@ -1,5 +1,8 @@
 extends RefCounted
 
+signal impact_frame(elapsed: float, detailed: bool, rewind: bool)
+signal confirmed_impact(serial: int, source: Vector3, point: Vector3, feet: Vector3)
+
 # A read-only pose player. Geometry, timing, detection and outcomes are not
 # decided by this script: it interpolates the same paths used by the server.
 const Layout = preload("res://scripts/dm_view/layout.gd")
@@ -72,6 +75,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 	var peers := players.values()
 	var rewind := _cut!=flow.discontinuity
 	_cut = flow.discontinuity
+	impact_frame.emit(dt,quality,rewind)
 	_tick += 1
 	for person: Runner in peers:
 		if rewind:
@@ -153,6 +157,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		b.action_serial = pair.id
 		b.action_age = 0.0
 		b.impact(reaction,a.position,float(pair.get("down_span",0.855)))
+		confirmed_impact.emit(int(pair.id),end,a.last_target,b.position)
 		var own: bool = "you" in [a.uid,b.uid]
 		sounds.contact(pair.weapon,a.position,own,bool(pair.get("burst",false)))
 		sounds.cue("fall",b.position,own)

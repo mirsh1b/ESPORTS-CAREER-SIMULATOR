@@ -47,6 +47,10 @@ var _labels: Array[String] = ["ИГРОК", "СОПЕРНИК"]
 var _feed: Array[String] = ["ИГРОК", "СОПЕРНИК"]
 
 
+static func effects_preference() -> int:
+	return _effects_preference
+
+
 static func effective_damage(target_hp: int, damage_per_shot: int, landed_shots: int) -> int:
 	return Playback.effective_damage(target_hp, damage_per_shot, landed_shots)
 
@@ -127,7 +131,7 @@ func _prepare_effects() -> void:
 	_effects_menu = OptionButton.new()
 	_style_menu(_effects_menu)
 	_effects_menu.name = "AimArenaEffects"
-	_effects_menu.tooltip_text = "Только оформление дуэли. Минимум: вспышка без брызг и следов. Выкл: без крови."
+	_effects_menu.tooltip_text = "Для дуэлей AIM HUB и 3D-арены CYBERSHOKE. Минимум: вспышка без брызг и следов. Выкл: без крови."
 	for label in ["Кровь · Все эффекты", "Кровь · Минимум", "Кровь · Выкл"]:
 		_effects_menu.add_item(label)
 	add_child(_effects_menu)

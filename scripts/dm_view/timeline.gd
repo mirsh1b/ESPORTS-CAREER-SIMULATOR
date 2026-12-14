@@ -388,7 +388,9 @@ func _advance(step: float, animate: bool) -> Array:
 		while _event_index<s.codes.size() and _beat.marks[_event_index].reveal<=reached:
 			candidates.append(_apply(s,_event_index))
 			_event_index += 1
-		_sample(s,reached)
+		# A complete non-animated fold adopts the authoritative tail below.
+		# Do not calculate poses or sight that no presentation can consume.
+		if animate or phase<1.0: _sample(s,reached)
 		if tick<count: break
 		if animate and not candidates.is_empty() and _cursor+1<_slices.size():
 			# A split caused by actual arrivals/departures may share a

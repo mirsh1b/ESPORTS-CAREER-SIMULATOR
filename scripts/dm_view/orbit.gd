@@ -15,6 +15,7 @@ var blend := 0.0
 var clearance: Array[AABB] = []
 var _vicinity := AABB()
 var _nearby: Array[AABB] = []
+var _overhangs: Array[AABB] = []
 var _drag_size := Vector2.ONE
 var _wanted_yaw := 0.0
 var _wanted_pitch := 0.0
@@ -174,16 +175,17 @@ func limits(anchor: Vector3, arm: Vector3) -> Vector2:
 		_nearby.clear()
 		for obstacle in clearance:
 			if _vicinity.intersects(obstacle): _nearby.append(obstacle)
+	_overhangs.clear()
 	for shell in _nearby:
 		if not sweep.intersects(shell): continue
+		# First retract at walls. The array order of authored boxes must
+		# not let a farther roof constrain an arm that stops before it.
+		if shell.position.y - anchor.y > 1.80:
+			_overhangs.append(shell)
+			continue
 		var start := Vector3(anchor.x, shell.get_center().y, anchor.z)
 		var hit: Variant = shell.intersects_segment(start, start + arm * result.x)
 		if hit == null: continue
-		# Headroom is relative to the body, while the shell is in world space.
-		var underside := shell.position.y - anchor.y
-		if underside > 1.80:
-			result.y = minf(result.y, underside)
-			continue
 		# A shoulder may begin inside the padding of a shallow decoration.
 		# Let the arm travel out of it but not across its interior.
 		if shell.has_point(start):
@@ -195,4 +197,8 @@ func limits(anchor: Vector3, arm: Vector3) -> Vector2:
 			continue
 		var at: Vector3 = hit
 		result.x = minf(result.x, maxf(0.0, (at - start).dot(arm) / length_sq - 0.005))
+	for shell in _overhangs:
+		var start := Vector3(anchor.x, shell.get_center().y, anchor.z)
+		if shell.has_point(start) or shell.intersects_segment(start, start + arm * result.x) != null:
+			result.y = minf(result.y, shell.position.y - anchor.y)
 	return result

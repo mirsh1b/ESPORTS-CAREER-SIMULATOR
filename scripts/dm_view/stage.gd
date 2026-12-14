@@ -136,6 +136,11 @@ func orbit_paused(dt: float) -> bool:
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 	return true
 
+func park_view() -> void:
+	# Presentation only. Set the arm from the actual body on return to 3D,
+	# even when the player was never killed while the picture was hidden.
+	if _subject!=0: _detach()
+
 func _detach() -> void:
 	_subject = 0
 	_life = -1

@@ -10,6 +10,7 @@ const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Hud = preload("res://scripts/dm_view/hud.gd")
 const Scoreboard = preload("res://scripts/dm_view/scoreboard.gd")
 const SpeedStrip = preload("res://scripts/dm_view/speed_strip.gd")
+const UISizes = preload("res://scripts/interface_ui.gd")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const INK := Color("#071515")
 const TEXT := Color("#eff8f6")
@@ -49,8 +50,10 @@ var _modes: OptionButton
 var _route: OptionButton
 var _drawable := true
 var _leave: Button
+var _workspace: WeakRef
+var _height_fit_queued := false
 
-func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Array, available: Vector2) -> void:
+func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Array, available: Vector2,workspace: ScrollContainer=null) -> void:
 	_host = weakref(ui)
 	_session = session
 	_standard = standard
@@ -122,7 +125,7 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	# Identify the actual mouse target, but keep wheel scrolling and the
 	# browser's normal focus behaviour. The camera never captures the mouse.
 	display.mouse_filter = Control.MOUSE_FILTER_PASS
-	display.custom_minimum_size.y = maxf(413.0,available.y-161.0)
+	display.custom_minimum_size.y = _arena_height(available.y)
 	display.clip_contents = true
 	add_child(display)
 	display.add_child(picture)
@@ -138,6 +141,9 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.server = map_label
 	display.add_child(_board)
+	if is_instance_valid(workspace):
+		_workspace = weakref(workspace)
+		workspace.resized.connect(_queue_workspace_height)
 	visibility_changed.connect(_visibility)
 	# Reflow can rebuild the page mid-visit; it is not a user speed command.
 	_select(not (ui.has_method("_dm_roster_selected") and ui._dm_roster_selected(_session)),false)
@@ -210,13 +216,16 @@ func _visibility(creating: bool = false) -> void:
 		trace.open(_session)
 	elif not on and _watching:
 		trace.close()
+	var was_drawable := _drawable
 	_drawable = on and _live and is_instance_valid(stage)
 	set_process(_drawable)
 	set_process_input(_drawable)
 	if not _drawable: _cancel_gestures()
 	if is_instance_valid(stage):
 		stage.audio.set_active(_drawable,trace.confirmed_through())
-		if not _drawable: stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if not _drawable:
+			stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			if was_drawable: stage.park_view()
 		if on and (creating or not _watching):
 			var ui = _host.get_ref()
 			if streak_audio_enabled and is_instance_valid(ui):
@@ -274,8 +283,27 @@ static func take_summary(host, summary: Dictionary) -> String:
 	var detail: String = ("ваш фраг · "+e.victim) if e.a == "you" else ("вас убил "+e.by)
 	return "Последняя встреча: "+detail+" · "+e.weapon+(" · HS" if e.head else "")
 
+static func _arena_height(available: float) -> float:
+	return maxf(413.0,available-161.0)
+
+func _queue_workspace_height() -> void:
+	if _height_fit_queued: return
+	_height_fit_queued = true
+	_fit_workspace_height.call_deferred()
+
+func _fit_workspace_height() -> void:
+	_height_fit_queued = false
+	if not is_inside_tree() or is_queued_for_deletion() or not _workspace: return
+	var scroll := _workspace.get_ref() as ScrollContainer
+	var ui = _host.get_ref()
+	if not is_instance_valid(scroll) or not is_instance_valid(ui) or ui.page_scroll!=scroll: return
+	var height := _arena_height(UISizes.workspace_size(ui).y)
+	if not is_equal_approx(display.custom_minimum_size.y,height):
+		display.custom_minimum_size.y = height
+		_dirty = true
+
 func _fit() -> void:
-	if not stage or not _live or not is_visible_in_tree(): return
+	if not _drawable or not is_instance_valid(stage) or not _live or not _in_view(): return
 	var density := get_screen_transform().get_scale().x
 	stage.fit(picture.size,maxf(0.1,density))
 	_dirty = true
@@ -323,7 +351,9 @@ func sync(active: Dictionary, rows: Array) -> void:
 	_route_state()
 	if not _watching: return
 	var delivery := trace.read()
-	if qualify.is_valid():
+	# The roster uses the qualified final snapshot above. Past 3D poses
+	# folded in this mode cannot display an intermediate badge.
+	if _live and qualify.is_valid():
 		for receipt in delivery.slices: qualify.call(receipt.roster)
 	var current := Route.display(_session)
 	flow.receive(delivery,_snapshot,current.pose,current.sight)
@@ -486,7 +516,12 @@ func _process(delta: float) -> void:
 	if available != _drawable:
 		_drawable = available
 		stage.audio.set_active(available,trace.confirmed_through())
-		if not available: stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if available:
+			_fit()
+		else:
+			stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_cancel_gestures()
+			stage.park_view()
 		_dirty = true
 	if not available:
 		if _board.visible or stage.orbit_active(): _cancel_gestures()

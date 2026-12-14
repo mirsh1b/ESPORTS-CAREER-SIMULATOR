@@ -720,7 +720,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		arena.qualify = _arena_badges.bind(ui.career)
 		arena.training_live = pulse
 		arena.stage_created.connect(_attach_impacts)
-		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui))
+		arena.setup(ui,active,s["servers"][index]["rows"],str(DM.MAPS[index]),normal,UISizes.workspace_size(ui),ui.page_scroll)
 
 # The career overlay needs a real camera, and has no work on the roster.
 static func _attach_impacts(arena: DMArena) -> void:

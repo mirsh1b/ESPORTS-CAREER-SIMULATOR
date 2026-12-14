@@ -771,6 +771,22 @@ func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers
 	return engines
 
 
+# Borrow the clock's read-only physical ID index only after the workers
+# joined. Validate all ten owners against current roster slots. Account
+# ownership, loans and session stamps are still checked by World.settle_live.
+static func _confirmed_owner_index(career: Dictionary, result: Dictionary, dispatch: Variant) -> Dictionary:
+	if not dispatch.prepare(career): return {}
+	var board: Variant=result.get("scoreboard")
+	if not board is Array or board.size()!=10: return {}
+	var players: Array=career["faceit_players"]
+	for row in board:
+		if not row is Dictionary: return {}
+		var owner:=Accounts.owner_id(str(row.get("id","")))
+		var slot:=int(dispatch.slot_of.get(owner,-1))
+		if slot<0 or slot>=players.size() or not is_same(players[slot],dispatch.by_id.get(owner)) or players[slot].get("id")!=owner:
+			return {}
+	return dispatch.by_id
+
 func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null, dispatch: Variant = null) -> void:
 	var early:=_early_round
 	# Matchmaking at the start boundary uses only persisted rooms and
@@ -807,8 +823,8 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		var minimum := GENERATION_PARALLEL_ROOMS if generation else (COOPERATIVE_PARALLEL_ROOMS if tree!=null else MIN_PARALLEL_ROOMS)
 		# Use the common scheduler capacity; no subsystem owns a fixed CPU set.
 		var group_plan := _round_group_plan(round_games,workers,minimum,generation)
-		# Reuse the lazy roster index between synchronous groups. Discard it
-		# before every yield, where the UI/controller could replace roster rows.
+		# This fallback alone is local and cleared on yields. Never clear or
+		# edit a borrowed roster; revalidate each result independently.
 		var settlement_index: Dictionary = {}
 		var cursor:=0
 		for group_size in group_plan:
@@ -843,10 +859,13 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 					var began := int(game.get("started_at",ended-1))
 					var played_day := floori(float(began)/1440.0)+1
 					var end_minute := ended-(played_day-1)*1440
-					if settlement_index.is_empty():
-						for person in career["faceit_players"]:
-							settlement_index[person["id"]]=person
-					if not World.settle_live(career,match_engine.result,played_day,end_minute,settlement_index,int(game.get("started_at",Activity.LifeTime.NONE))):
+					var owners := _confirmed_owner_index(career,match_engine.result,dispatch) if dispatch!=null else settlement_index
+					if owners.is_empty():
+						if settlement_index.is_empty():
+							for person in career["faceit_players"]:
+								settlement_index[person["id"]]=person
+						owners=settlement_index
+					if not World.settle_live(career,match_engine.result,played_day,end_minute,owners,int(game.get("started_at",Activity.LifeTime.NONE))):
 						# Preserve the room for diagnosis rather than count an unapplied result.
 						var recovery: Array = Schema.dictionary_rows(s.get("recovery_rooms",[]))
 						var rejected:=game.duplicate(true)

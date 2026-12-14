@@ -2175,6 +2175,11 @@ static func _migrate_rookie_registration(c: Dictionary,reg: Dictionary) -> void:
 	reg["attempted"]={}
 	reg["queue_ready"]=false
 
+static func _before_evening_open(event: Dictionary,now: int) -> bool:
+	if event.get("status")!="PENDING" or not Schema.compatible(event.get("open"),0) or now>=int(event["open"]): return false
+	if not Schema.compatible(event.get("format_version"),0) or int(event["format_version"])!=EVENING_VERSION: return false
+	return not str(event["id"]).ends_with("-evening-0") or (event.get("eligibility_band")=="ROOKIE" and int(event.get("rookie_filter_version",0))>=ROOKIE_FILTER_VERSION)
+
 static func daily_events(c: Dictionary) -> Array:
 	expire(c)
 	var s := state(c)
@@ -2190,10 +2195,7 @@ static func daily_events(c: Dictionary) -> Array:
 	if int(s["daily_cup_day"])==day and not events.is_empty() and s["cup"].get("status","")!="ACTIVE":
 		var dormant:=true
 		for event in events:
-			if event["status"]!="PENDING" or now>=int(event["open"]) or not Schema.compatible(event.get("format_version"),0) or int(event["format_version"])!=EVENING_VERSION:
-				dormant=false
-				break
-			if str(event["id"]).ends_with("-evening-0") and (event.get("eligibility_band")!="ROOKIE" or int(event.get("rookie_filter_version",0))<ROOKIE_FILTER_VERSION):
+			if not _before_evening_open(event,now):
 				dormant=false
 				break
 		if dormant: return events
@@ -2228,8 +2230,36 @@ static func daily_events(c: Dictionary) -> Array:
 			expire(c)
 	return events
 
+# Common calendar case before the first registration: no round can expire
+# and no signup can arrive. Check the live rows each call, then preserve the
+# usual shallow array replacement. Nothing is cached across a minute or save.
+static func _preopening_rows(c: Dictionary) -> Array:
+	var raw: Variant=c.get("aim_hub")
+	if not raw is Dictionary: return []
+	var day: Variant=raw.get("daily_cup_day")
+	if not Schema.compatible(day,0) or int(day)!=int(c.get("day",1)): return []
+	var cup: Variant=raw.get("cup")
+	if not cup is Dictionary or cup.get("status","")=="ACTIVE": return []
+	var events: Variant=raw.get("daily_cups")
+	if not events is Array or events.is_empty() or events.is_typed(): return []
+	var now:=_stamp(c)
+	for event in events:
+		if not event is Dictionary or not event.get("id") is String or event["id"].is_empty(): return []
+		if not Schema.compatible(event.get("capacity",8),0) or not Schema.compatible(event.get("interest_version",0),0): return []
+		if event["id"].ends_with("-evening-0") and not Schema.compatible(event.get("rookie_filter_version",0),0): return []
+		if not _before_evening_open(event,now) or not _valid_registration(event): return []
+	return events.duplicate()
+
 static func sync_cups(c: Dictionary, event_id: String = "") -> Dictionary:
-	var events := daily_events(c)
+	var events:=_preopening_rows(c)
+	var normalized: Dictionary={}
+	if events.is_empty():
+		events=daily_events(c)
+	else:
+		# expire() would only normalize this state. No event mutation follows
+		# until an exact opening/deadline, so one normalization is sufficient.
+		normalized=state(c)
+		normalized["daily_cups"]=events
 	var selected: Dictionary = {}
 	for event in events:
 		if str(event.get("id",""))==event_id and not event_id.is_empty():
@@ -2248,7 +2278,8 @@ static func sync_cups(c: Dictionary, event_id: String = "") -> Dictionary:
 		if selected.is_empty() and not events.is_empty():
 			selected = events.back()
 	if event_id.is_empty() and not selected.is_empty():
-		state(c)["registration"] = selected
+		if normalized.is_empty(): normalized=state(c)
+		normalized["registration"] = selected
 	return selected
 
 static func entry_fee(reg: Dictionary) -> int:

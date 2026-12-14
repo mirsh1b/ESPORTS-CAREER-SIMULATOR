@@ -165,6 +165,17 @@ static func _admit_ready_parties(c: Dictionary,s: Dictionary,busy: Dictionary,da
 			if not entries.has(id): s["joined"]=int(s["joined"])+1
 			entries[id]={"since":now,"until":now+MAX_WAIT_MINUTES}
 
+# Replacements and returning players need not occupy their numeric ID
+# slot. Check the actual owner at the calendar position and preserve the
+# normal authoritative lookup, including retired records, for every miss.
+static func _indexed_owner(c: Dictionary,id: String,dispatch: Variant) -> Dictionary:
+	var owner:=Accounts.owner_id(id)
+	var slot:=int(dispatch.slot_of.get(owner,-1))
+	var players: Array=c["faceit_players"]
+	if slot>=0 and slot<players.size() and players[slot].get("id")==owner:
+		return players[slot]
+	return Accounts.owner(c,id)
+
 static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null) -> void:
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
@@ -216,12 +227,14 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		# ticks. Do not retain an unavailable player just because arrivals
 		# are intentionally evaluated only once per fifteen minutes.
 		var cleanup_started := Time.get_ticks_usec()
+		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
 		for id in entries.keys():
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
+				if indexed: indexed=dispatch.prepare(c)
 			if id in pending: continue
-			var person := Accounts.owner(c,str(id))
+			var person := _indexed_owner(c,str(id),dispatch) if indexed else Accounts.owner(c,str(id))
 			if Moderation.banned(c,str(id),day) or not Activity.can_play(c,person,day,minute):
 				_leave_owner(s,str(id),now)
 		if staged:

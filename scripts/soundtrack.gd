@@ -59,7 +59,7 @@ func _ready() -> void:
 	load_preferences()
 	_apply_volume()
 	if enabled and allow_audio:
-		_start_track.call_deferred()
+		_start_track_and_refresh.call_deferred()
 	if allow_audio:
 		mini_player=MiniPlayer.new()
 		add_child(mini_player)
@@ -245,10 +245,25 @@ func _on_finished() -> void:
 	if _closing or not enabled:
 		return
 	if play_mode==REPEAT:
-		_start_track()
-		changed.emit()
+		_start_track_and_refresh()
 	else:
 		next_track()
+
+# Selecting a track and hearing it are separate states. A different
+# generated track may still be occupying the only render worker.
+func playback_caption() -> String:
+	if not audio_available: return "НЕДОСТУПЕН"
+	if not enabled: return "ПАУЗА"
+	if is_instance_valid(player) and player.stream!=null:
+		if player.stream_paused: return "ПАУЗА"
+		return "СЕЙЧАС ИГРАЕТ" if player.playing else "ВЫБРАН"
+	if render_thread!=null and TRACKS[track_index].has("original"):
+		return "ПОДГОТОВКА…" if render_index==track_index else "ЖДЁТ ПОДГОТОВКИ"
+	return "ВЫБРАН"
+
+func _start_track_and_refresh() -> void:
+	_start_track()
+	changed.emit()
 
 func _start_track() -> void:
 	if _closing or not allow_audio or not enabled or not is_instance_valid(player):
@@ -262,7 +277,6 @@ func _start_track() -> void:
 			if render_thread.start(Chill.render.bind(int(TRACKS[track_index]["original"]),Callable(self,"_render_should_stop")),Thread.PRIORITY_LOW)!=OK:
 				render_thread=null
 				audio_available=false
-				changed.emit()
 		return
 	# Imported WAV streams are loaded on demand, not all held in memory.
 	var path: String = TRACKS[track_index]["path"]
@@ -286,8 +300,10 @@ func _process(_delta: float) -> void:
 		cached_stream=Chill.stream(data)
 		if enabled and not _closing: _play_stream(cached_stream)
 		changed.emit()
-	elif enabled and TRACKS[track_index].has("original"):
-		_start_track()
+	elif enabled and is_instance_valid(player) and player.stream==null and TRACKS[track_index].has("original"):
+		# An older render may finish after the selected cached track has
+		# already started. Do not restart that playing or paused stream.
+		_start_track_and_refresh()
 
 func _play_stream(stream: AudioStream) -> void:
 	var wav := stream as AudioStreamWAV

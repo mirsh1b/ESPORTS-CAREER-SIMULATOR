@@ -109,7 +109,7 @@ func _commit_arena(_values:Dictionary) -> void:
 
 func _music_state(radio:Node) -> Dictionary:
 	if not is_instance_valid(radio): return {}
-	return {"enabled":radio.enabled,"index":radio.track_index,"mode":radio.play_mode,"volume":radio.music_volume,"available":radio.audio_available,"preparing":radio.enabled and radio.render_thread!=null and radio.render_index==radio.track_index}
+	return {"enabled":radio.enabled,"index":radio.track_index,"mode":radio.play_mode,"volume":radio.music_volume,"available":radio.audio_available,"playback_caption":radio.call("playback_caption")}
 
 func _refresh_arena_music() -> void:
 	if current_view!="SETTINGS" or not is_instance_valid(arena_options) or not arena_options.is_inside_tree(): return

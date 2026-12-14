@@ -93,9 +93,7 @@ func _refresh() -> void:
 	var playing := bool(music.get("enabled"))
 	if index>=0 and index<picker.item_count:
 		picker.select(index)
-		now_playing.text = "СЕЙЧАС ИГРАЕТ · " + picker.get_item_text(index) if playing else "ПАУЗА · "+picker.get_item_text(index)
-	if music.get("render_thread")!=null and int(music.get("render_index"))==index and playing:
-		now_playing.text += " · Подготовка…"
+		now_playing.text = str(music.call("playback_caption"))+" · "+picker.get_item_text(index)
 	if not bool(music.get("audio_available")):
 		now_playing.text = "Трек недоступен. Выбери другой."
 	toggle.text = "ПАУЗА" if playing else "ВОСПРОИЗВЕСТИ"

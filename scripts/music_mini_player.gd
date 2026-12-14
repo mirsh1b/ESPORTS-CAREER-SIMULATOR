@@ -388,8 +388,7 @@ func refresh() -> void:
 	playing.tooltip_text=playing.text
 	metadata.text="%s  ·  %d BPM"%[track["genre"],track["bpm"]]
 	metadata.tooltip_text=metadata.text
-	var preparing: bool=music.enabled and music.render_thread!=null and music.player.stream==null
-	status_label.text="ПОДГОТОВКА" if preparing else ("НЕДОСТУПЕН" if not music.audio_available else ("СЕЙЧАС ИГРАЕТ" if music.enabled else "ПАУЗА"))
+	status_label.text = str(music.call("playback_caption"))
 	playlist_label.text="ПЛЕЙЛИСТ"
 	count_label.text="%d ТРЕКА"%music.TRACKS.size()
 	cover.track=index

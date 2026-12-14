@@ -252,6 +252,5 @@ func refresh_music(music:Dictionary) -> void:
 	transport_icon.queue_redraw()
 	transport.tooltip_text="Пауза" if music.enabled else "Продолжить"
 	transport.accessibility_name=transport.tooltip_text
-	var state:="СЕЙЧАС ИГРАЕТ" if music.enabled else "ПАУЗА"
-	if music.get("preparing",false): state="ПОДГОТОВКА…"
+	var state := str(music.get("playback_caption","ВЫБРАН" if music.enabled else "ПАУЗА"))
 	music_status.text="%s   /   %02d ИЗ %02d"%[state,music.index+1,tracks.size()] if music.get("available",true) else "Трек недоступен. Выбери другой."

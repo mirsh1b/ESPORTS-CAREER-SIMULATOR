@@ -1174,6 +1174,46 @@ static func _profile_split(ui,parent: Control,first_ratio: float=1.0) -> Array:
 	left.size_flags_stretch_ratio=first_ratio
 	return [left,Desk.v(row,12)]
 
+# Hidden tabs must not resolve the entire contact network or career on
+# every profile visit. Capture only the destination, never a permission grant.
+static func _guest_tab(ui,pane: Control,id: String,section: String,accent: Color) -> void:
+	var render:=func():
+		if not pane.is_visible_in_tree() or pane.get_child_count()!=0: return
+		if str(ui.get_meta("link_public_identity","you"))!=id or id.begins_with("npc_alt_"): return
+		var p:=World.profile(ui.career,id)
+		if p.is_empty() or str(p.get("id",""))!=id or bool(p.get("is_alias",false)): return
+		var person:=Accounts.owner(ui.career,id)
+		if person.is_empty(): person=p
+		if bool(person.get("is_alias",false)): return
+		match section:
+			"People": _guest_people(ui,pane,id,p,person,accent)
+			"Career": _career_view(ui,pane,id,p,person)
+			"Compare": _comparison_card(ui,pane,id,p)
+	pane.visibility_changed.connect(render)
+	render.call()
+
+static func _guest_people(ui,pane: Control,id: String,p: Dictionary,person: Dictionary,accent: Color) -> void:
+	var people:=_profile_split(ui,pane,0.85)
+	var connections: Control=people[0]
+	var updates: Control=people[1]
+	var nickname:=public_identity_name(person)
+	if nickname.is_empty(): nickname="Неизвестный игрок"
+	_disclosure_card(ui,connections,id,nickname)
+	var remembered_disclosures := DisclosureMemory.history(ui.career,"you",id)
+	if not remembered_disclosures.is_empty():
+		var memory := _identity_card(connections,PURPLE)
+		memory.name="LinkDisclosureMemory"
+		label(memory,"Личная память",18,INK)
+		label(memory,"Ранее узнанных связей с FACEIT: %d"%remembered_disclosures.size(),14,INK)
+		label(memory,"Прошлое знание не даёт доступ к скрытым, проданным или отозванным аккаунтам.",12,MUTED)
+	var public_uid:=LinkConnections.primary_uid(p) if LinkConnections.public_npc(ui.career,p) else ""
+	_profile_wall(ui,updates,id,person)
+	_appearance_history_card(ui,updates,id,person)
+	_public_friendships_card(ui,connections,id,person,accent)
+	_relationship_card(ui,connections,id,accent)
+	_congratulations_card(ui,updates,id,person,accent)
+	_bio_history_card(ui,updates,id,person,public_uid,accent)
+
 static func public_identity(ui,parent: Control,id: String) -> void:
 	if id.begins_with("npc_alt_"): return
 	var p := World.profile(ui.career,id)
@@ -1270,9 +1310,6 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	var overview:=_profile_split(ui,views["Overview"],0.43)
 	var about: Control=overview[0]
 	var platforms: Control=overview[1]
-	var people:=_profile_split(ui,views["People"],0.85)
-	var connections: Control=people[0]
-	var updates: Control=people[1]
 	var club:=club_tag
 	var club_display:=ClubBadge.title(club)
 	_club_identity_card(ui,about,club,accent)
@@ -1287,9 +1324,11 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	_identity_highlights(ui,about,id)
 	var status_api = preload("res://scripts/link_profile_status.gd")
 	var live_bio := status_api.current(person,id,int(ui.career.get("day",1)))
-	# Share the public-ownership check across the current card and history.
-	var public_uid := ""
-	if LinkConnections.public_npc(ui.career,p): public_uid=LinkConnections.primary_uid(p)
+	# One synchronous ownership snapshot for this view only. Deferred tabs
+	# read the current account and permissions on first display.
+	var platform_verification := LinkConnections.visibility_snapshot(ui.career)
+	var published := LinkConnections.public_npc(ui.career,p,platform_verification)
+	var public_uid := LinkConnections.primary_uid(p) if published else ""
 	if not live_bio.is_empty() and status_api.visible_status(live_bio,public_uid):
 		var quote := panel(about,Desk.SURFACE)
 		var quote_skin := style(Desk.SURFACE,Desk.LINE.lerp(accent,0.16))
@@ -1303,17 +1342,7 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 		label(quote,"Обновлено"+" · "+bio_calendar.date_text(int(live_bio["day"]))+(" · "+bio_detail if not bio_detail.is_empty() else ""),12,MUTED)
 		chip(quote,_bio_topic_label(ui,str(live_bio["topic"])),accent)
 
-	_disclosure_card(ui,connections,id,nickname)
 	var remembered_disclosures := DisclosureMemory.history(ui.career,"you",id)
-	if not remembered_disclosures.is_empty():
-		var memory := _identity_card(connections,PURPLE)
-		memory.name="LinkDisclosureMemory"
-		label(memory,"Личная память",18,INK)
-		label(memory,"Ранее узнанных связей с FACEIT: %d"%remembered_disclosures.size(),14,INK)
-		label(memory,"Прошлое знание не даёт доступ к скрытым, проданным или отозванным аккаунтам.",12,MUTED)
-	# This platform block is synchronous. Do not retain verification in UI
-	# callbacks: subsequent account/consent changes must be checked afresh.
-	var platform_verification := LinkConnections.visibility_snapshot(ui.career)
 	var primary_visible := LinkConnections.npc_visible(ui.career,p,"you",platform_verification)
 	var disclosed_alts := LinkConnections.visible_npc_alts(ui.career,id,"you",platform_verification)
 	var cards:=_responsive_columns(ui,platforms,1580.0,10)
@@ -1321,7 +1350,6 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	var face:=_platform_card(cards,"faceit","FACEIT","Соревновательный режим · 5×5",Color("#ff9454"),Color("#241f21"))
 	face.get_parent().size_flags_stretch_ratio=1.12
 	if primary_visible:
-		var published := LinkConnections.public_npc(ui.career,p,platform_verification)
 		chip(face,"Публичная привязка" if published else "Раскрыт вам лично",CYAN if published else PURPLE)
 		var face_rating: Variant=p.get("elo",null)
 		var rating_row := HBoxContainer.new()
@@ -1353,15 +1381,9 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	elif not primary_visible:
 		_platform_empty(ui,face,"Нет доступной привязки","Здесь появятся только публичные или лично раскрытые аккаунты FACEIT.",Color("#ff864b"))
 	_mode_connections(ui,cards,id,p)
-	_career_view(ui,views["Career"],id,p,person)
-	_comparison_card(ui,views["Compare"],id,p)
-	_profile_wall(ui,updates,id,person)
-	_appearance_history_card(ui,updates,id,person)
 	_ambition_card(ui,about,id,person,accent)
-	_public_friendships_card(ui,connections,id,person,accent)
-	_relationship_card(ui,connections,id,accent)
-	_congratulations_card(ui,updates,id,person,accent)
-	_bio_history_card(ui,updates,id,person,public_uid,accent)
+	for section in ["People","Career","Compare"]:
+		_guest_tab(ui,views[section],id,section,accent)
 	_activity_view(ui,views["Activity"],id,p)
 	var bio_data: Dictionary=load("res://scripts/player_bio.gd").describe(p,str(ui.ui_language))
 	var bio_text := str(bio_data.get("text","")).strip_edges()

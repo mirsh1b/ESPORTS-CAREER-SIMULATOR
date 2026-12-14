@@ -19,8 +19,17 @@ var _at := 0
 var _serial := 0
 var _clock: Timer
 
+static func busy_reason(ui) -> String:
+	if ui.role_selecting: return "Сейчас идёт выбор ролей. Переход будет доступен после выхода из комнаты матча."
+	if ui.match_busy: return "Идёт матч FACEIT. Дождись его завершения и выйди из комнаты."
+	if ui.room_open: return "Открыта комната матча FACEIT. Вернись к матчу и нажми «"+str(ui._t("BACK TO MATCHMAKING"))+"»."
+	if ui.dm_waiting: return "Сначала выйди из очереди на Deathmatch."
+	if ui.planner_running: return "Дождись завершения перемотки в календаре."
+	if ui.activity_busy: return "Сначала заверши текущую активность."
+	return ""
+
 static func _busy(ui) -> bool:
-	return ui.match_busy or ui.activity_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting
+	return not busy_reason(ui).is_empty()
 
 static func _in_chat(ui,id: String) -> bool:
 	return ui.faceit_workspace and ui.active_page=="SOCIAL" and ui.social_tab in ["FRIENDS","MESSAGES"] and ui.social_contact_id==id
@@ -37,7 +46,13 @@ func configure(ui,peer: Dictionary,profile: bool,social: Dictionary,already_visi
 	_peer_uid=Links.faceit_profile_uid(peer)
 	_sender=Identity.active_uid(ui.career)
 	_refresh(peer,social,already_visible)
+	mouse_entered.connect(_sync_gate)
+	focus_entered.connect(_sync_gate)
 	pressed.connect(_activate)
+
+func _sync_gate() -> void:
+	if not is_instance_valid(_ui): return
+	_present(int(_snapshot.get("remaining",0)))
 
 func _refresh(peer: Dictionary,social: Dictionary,already_visible: bool=false) -> void:
 	_at=Chat.minute(_ui.career)
@@ -53,8 +68,7 @@ func _refresh(peer: Dictionary,social: Dictionary,already_visible: bool=false) -
 		if _snapshot.state in ["ASK","REGISTER"] and not Rules.can_message_in(_ui.career,social,_id):
 			_snapshot={"state":"RESTRICTED"}
 	_mode=str(_snapshot.state)
-	disabled=_sender.is_empty() or _busy(_ui) or _mode not in ["ASK","OPEN","REGISTER"]
-	_present(int(_snapshot.get("remaining",0)))
+	_sync_gate()
 	if _mode in ["WAIT","COOLDOWN"]:
 		if _clock==null:
 			_clock=Timer.new()
@@ -92,7 +106,10 @@ func _present(remaining: int) -> void:
 			text="Связь с LINK не раскрыта"
 			tooltip_text="Для этого аккаунта нет доступной ссылки."
 	if remaining>0: tooltip_text+=" Повторить через "+Links.faceit_request_wait_text(remaining)+" игрового времени."
-	if _busy(_ui): tooltip_text="Сначала заверши текущую активность."
+	var blocked:=busy_reason(_ui)
+	if _sender.is_empty(): blocked="Сначала войди в аккаунт FACEIT."
+	disabled=not blocked.is_empty() or _mode not in ["ASK","OPEN","REGISTER"]
+	if not blocked.is_empty(): tooltip_text=blocked
 
 # Only a pending request needs a countdown. Update its label from game time,
 # not real seconds; resolve permissions again only on delivery/boundaries.
@@ -126,12 +143,20 @@ func _activate() -> void:
 		if _ui.active_page!="PROFILE" or _ui.profile_id!=_id: return
 	elif not _in_chat(_ui,_id): return
 	if _sender.is_empty() or Identity.active_uid(_ui.career)!=_sender: return
+	# The route rechecks the exact UID and disclosure. Do not initialize the
+	# whole social ledger and verify ownership twice on every open click.
+	if _mode=="OPEN":
+		if _id!="you" and _peer_uid.is_empty(): return
+		_ui._open_link_identity(_id,_peer_uid)
+		# A rejected shortcut stays on this page. Refresh only in that case;
+		# never convert a stale open click into a request or registration.
+		if is_instance_valid(self) and is_visible_in_tree() and _ui.faceit_workspace:
+			_refresh(World.profile(_ui.career,_id),_ui.career.get("faceit_social",{}))
+		return
 	var old:=_mode
 	_refresh(World.profile(_ui.career,_id),Rules.social(_ui.career))
-	# Never turn an old "open" click into a request or registration.
 	if disabled or old!=_mode: return
 	match _mode:
-		"OPEN": _ui._open_link_identity(_id,_peer_uid)
 		"REGISTER": _ui._set_social_tab("LINK_PROFILE")
 		"ASK":
 			# Navigation detaches this control. Bind only the account pair
@@ -167,7 +192,7 @@ static func _stage(ui,id: String,uid: String,sender: String) -> void:
 # a request button when the account or its visibility later changes.
 static func open_shared(ui,id: String,uid: String,sender: String) -> void:
 	if not is_instance_valid(ui) or not _in_chat(ui,id) or _busy(ui) or not _same_peer(ui,id,uid,sender): return
-	if Links.faceit_link_open(ui.career,World.profile(ui.career,id)): ui._open_link_identity(id,uid)
+	ui._open_link_identity(id,uid)
 
 static func can_submit(ui,id: String,field: LineEdit,value: String) -> bool:
 	if not Links.is_faceit_request(value): return true

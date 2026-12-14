@@ -3896,23 +3896,24 @@ func _save_link_private() -> void:
 
 func _open_link_identity(id: String,expected_uid: String="") -> void:
 	if career.is_empty() or id.is_empty(): return
+	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting: return
 	var from_alias := id.begins_with("npc_alt_")
 	var source_slot := id
 	if from_alias:
 		var from_contact: bool=active_page=="SOCIAL" and social_tab in ["FRIENDS","MESSAGES"] and social_contact_id==id
 		if not faceit_workspace or not ((active_page=="PROFILE" and profile_id==id) or from_contact) or expected_uid.is_empty(): return
-		if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting: return
 		var alias := FaceitWorld.profile(career,id)
 		if str(alias.get("account_uid",id))!=expected_uid: return
 		id=load("res://scripts/link_faceit_connections.gd").linked_alias_person(career,alias)
 		if id.is_empty(): return
 	var person := FaceitWorld.profile(career,id)
 	if person.is_empty() or bool(person.get("is_alias",false)): return
+	# Reject a stale primary-account shortcut just as we do for an alias.
+	if not from_alias and not expected_uid.is_empty() and load("res://scripts/link_faceit_connections.gd").faceit_profile_uid(person)!=expected_uid: return
 	# FACEIT-to-LINK navigation requires an authorized current connection.
 	var from_faceit_social := active_page=="SOCIAL" and social_tab not in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE"]
 	if (faceit_workspace or from_faceit_social) and not from_alias and not load("res://scripts/link_sections.gd").faceit_connection(career,person): return
-	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting:
-		return
+	if faceit_workspace and is_instance_valid(browser_shell): browser_shell.remember_faceit_view()
 	# Preserve the source platform so a LINK identity opened from AIM,
 	# CYBERSHOKE, FACEIT or a conversation can return to the exact context.
 	# When navigating between LINK profiles, keep the original origin.
@@ -4043,8 +4044,10 @@ func _back_from_profile() -> void:
 func _open_club_page(tag: String,view: int=0) -> void:
 	if match_busy or activity_busy or planner_running or role_selecting or room_open or dm_waiting:
 		return
-	if tag.is_empty() or ProCareer.team(tag,career).is_empty():
+	# Checking a tag must not materialize a roster before the hub builds it.
+	if tag.is_empty() or GameData.scene_club(tag).is_empty():
 		return
+	if faceit_workspace and is_instance_valid(browser_shell): browser_shell.remember_faceit_view()
 	faceit_workspace = false
 	set_meta("club_focus_tag",tag)
 	set_meta("ClubHubView",clampi(view,0,5))

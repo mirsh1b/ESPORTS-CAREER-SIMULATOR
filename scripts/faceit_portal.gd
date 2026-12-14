@@ -675,8 +675,14 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 		team_link.add_theme_constant_override("icon_max_width",22)
 		team_link.expand_icon=true
 		team_link.custom_minimum_size.x=clampf(team_link.get_theme_font("font").get_string_size(team_link.text,HORIZONTAL_ALIGNMENT_LEFT,-1,team_link.get_theme_font_size("font_size")).x+38.0,124.0,260.0)
-		team_link.disabled = ui.match_busy or ui.activity_busy or ui.planner_running or ui.room_open or ui.role_selecting or ui.dm_waiting
-		team_link.tooltip_text = "Открыть страницу команды"
+		var refresh_team_link:=func():
+			var blocked:=LinkRequest.busy_reason(ui)
+			if not ClubBadge.known(club_tag): blocked="Этого клуба нет в текущем рейтинге."
+			team_link.disabled=not blocked.is_empty()
+			team_link.tooltip_text=blocked if team_link.disabled else "Открыть страницу команды: "+club_name
+		team_link.mouse_entered.connect(refresh_team_link)
+		team_link.focus_entered.connect(refresh_team_link)
+		refresh_team_link.call()
 		buttons.add_child(team_link)
 	for control in buttons.get_children():
 		if control is Button: ProfileHUD.button(ui,control,control.name!="FaceitProfileTeamLink" and str(profile["id"])!="you")

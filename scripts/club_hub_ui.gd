@@ -6,7 +6,7 @@ const History = preload("res://scripts/hltv_teams/club_history.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const HLTVScene = preload("res://scripts/hltv_scene_ui.gd")
 const Market = preload("res://scripts/club_market.gd")
-const Pro = preload("res://scripts/pro_career.gd")
+const SceneLife = preload("res://scripts/living_world.gd")
 const Contract = preload("res://scripts/career_contract_data.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
@@ -203,30 +203,37 @@ static func choose(ui, tag: String) -> void:
 
 static func build(ui) -> void:
 	var c: Dictionary = ui.career
-	var rankings := Cups.rankings(c)
+	# Prepare one compact HLTV ranking. Only the displayed roster needs
+	# full player records; the ranking reads the same selection and strength.
+	var wanted := str(ui.get_meta("club_focus_tag",""))
+	World.ensure_world(c)
+	var finance: Dictionary=Market.club(c,wanted) if not wanted.is_empty() else {}
+	var divisions:=SceneLife.scene(c,SceneLife.UI_ALL_TIERS,true)
+	var rankings := Cups.rankings(c,divisions)
 	var compact: bool = preload("res://scripts/interface_ui.gd").workspace_size(ui).y<700.0
 	if not compact and str(ui.get_meta("club_focus_tag","")).is_empty():
 		ui._add_page_header("PRO SCENE / CLUB DIRECTORY","Профессиональные команды","Составы, контракты, история и расписание клубов.")
 	if rankings.is_empty():
 		line(ui,ui.page_container,"Нет доступных команд")
 		return
-	var wanted := str(ui.get_meta("club_focus_tag",""))
 	if wanted.is_empty():
 		HLTVScene.ranking_page(ui,ui.page_container,rankings)
 		return
-	var selected:Dictionary=rankings[0]
+	var selected:Dictionary={}
 	for club in rankings:
 		if str(club.tag)==wanted:
 			selected=club
 			break
+	if selected.is_empty():
+		line(ui,ui.page_container,"Этого клуба нет в текущем рейтинге.")
+		Sheet.button(ui.page_container,"‹   Рейтинг",Callable(ui,"_open_career_page").bind("CLUBS"))
+		return
 	var tag:=str(selected.tag)
 	ui.set_meta("club_focus_tag",tag)
-	var team:=Pro.team(tag,c)
-	var finance:=Market.club(c,tag)
 	var contract:=Contract.state(c)
 	var signed:=str(contract.contract.get("tag",""))==tag
 	var active:=clampi(int(ui.get_meta("ClubHubView",0)),0,5)
-	var starters:=Pro.lineup(c,team,signed and int(contract.bench_since)==0) if active in [0,1] and not team.is_empty() else []
+	var starters:=Market.lineup(c,tag,signed and int(contract.bench_since)==0) if active in [0,1] else []
 	_focused(ui,rankings,selected,finance,contract,starters,active,compact)
 
 # Keep the visual projection separate from club selection and world preparation.

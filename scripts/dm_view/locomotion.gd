@@ -121,14 +121,14 @@ func set_input(profile: int, alert: bool, moving: float) -> void:
 	_alert = alert
 	_moving = clampf(moving,0.0,1.0)
 
-func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, attention: float, gap: bool, support: float = 0.0) -> void:
+func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, attention: float, gap: bool, support: float = 0.0) -> float:
 	var profile := _profile
 	_profile = -1 # Missing input must fall back, not keep a stale alert.
 	var focused := profile>=0 and (_alert or attention>0.0)
 	if profile<0 or gap:
 		if enabled: _neutral()
 		restraint = 1.0 if focused else 0.0
-		return
+		return 0.0
 	var target := Vector3.RIGHT if profile==PRESS else (Vector3.UP if profile==ROAM else Vector3.BACK)
 	_skill = clampf(skill,0.0,1.0)
 	if individual:
@@ -153,7 +153,7 @@ func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, a
 	bounce = (0.87+0.14*_reserve+0.11*push-0.31*hold)*_accent
 	width = 0.043*weave+0.015*hold-0.017*push
 	stance_bias = 0.043*push-0.055*weave-0.036*hold
-	if dt<=0.0: return
+	if dt<=0.0: return 0.0
 
 	# Two response times in world space distinguish real changes of travel
 	# from looking around in place. Their difference fades on a straight
@@ -207,6 +207,8 @@ func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, a
 	lean.y = free_weight*(0.044*weave*_turn-0.029*change.z)
 	lean.z = free_weight*(-0.054*push*velocity.x-0.062*change.x*carry+0.032*hold*_rest+0.023*hold*travel)
 	turn_out = free_weight*clampf((0.07+0.04*weave)*_turn-0.048*change.z,-0.12,0.12)
+	# Counter-turn uses the same post-smoothing flow in this pose.
+	return travel
 
 # Latch each recovery at plant time. The leading and trailing foot do not
 # share a curve. Variation is keyed to actual plants, not rendered frames.
@@ -244,13 +246,13 @@ func plant(i: int, side: float, lateral: float) -> void:
 			knee -= 0.014
 	_arc[i] = Vector4(early,rise,-side*toe_out,knee)
 
-func airborne(i: int, side: float, swing: float, lift: float, room: float) -> void:
+func airborne(i: int, side: float, swing: float, lift: float, room: float, sampled_arc: float = -1.0) -> void:
 	if not enabled or swing<=0.0 or lift<=0.004:
 		recovery[i] = Vector4.ZERO
 		return
 	var form := _arc[i]
 	var weight := smoothstep(0.004,0.032,lift)*room*(1.0-0.56*_focus)
-	var arc := sin(PI*swing)*weight
+	var arc := (sin(PI*swing) if sampled_arc<0.0 else sampled_arc)*weight
 	var roll := form.x*(1.0-2.0*swing)
 	# In a pivot the outside knee travels around the support side. The
 	# inside boot stays low. A trained mover turns the free toe earlier.
@@ -265,10 +267,10 @@ func settle_foot(i: int, lift: float, decay: float) -> void:
 	# of popping back to the original pose or turning a planted boot.
 	recovery[i] = recovery[i]*decay if lift>0.004 else Vector4.ZERO
 
-func counter_turn(dt: float, phase: float, side: float, spin: float, brace: float, attention: float) -> void:
+func counter_turn(dt: float, phase: float, side: float, spin: float, brace: float, attention: float, sampled_travel: float = -1.0) -> void:
 	if not enabled or dt<=0.0: return
 	var loose := 1.0-_control
-	var speed := _moving*smoothstep(0.03,0.55,_flow.length())
+	var speed := _moving*smoothstep(0.03,0.55,_flow.length()) if sampled_travel<0.0 else sampled_travel
 	var lag := 0.018+0.068*loose+0.034*(_rhythm-0.5)
 	var swing := sin(TAU*(phase+0.068-lag))*side*speed
 	var amplitude := 0.042+0.069*loose+0.023*_mix.x-0.011*_mix.z+0.017*_reserve
@@ -289,8 +291,9 @@ func counter_turn(dt: float, phase: float, side: float, spin: float, brace: floa
 		# less composed stop. No bobbing or alternating feet at rest.
 		var catch_at := 0.066+0.065*loose+0.025*_mix.z
 		var back := catch_at+0.11+0.101*loose
-		var catch_weight := smoothstep(0.0,catch_at,_stop)-smoothstep(catch_at,back,_stop)
-		var return_weight := smoothstep(catch_at,back,_stop)-smoothstep(back,back+0.17,_stop)
+		var release := smoothstep(catch_at,back,_stop)
+		var catch_weight := smoothstep(0.0,catch_at,_stop)-release
+		var return_weight := release-smoothstep(back,back+0.17,_stop)
 		carry += _side*((0.048+0.082*loose)*catch_weight-0.044*loose*return_weight)
 	# On a real cue, square the shoulders instead of walking through it.
 	# Defer to an existing weight transfer or low stance.

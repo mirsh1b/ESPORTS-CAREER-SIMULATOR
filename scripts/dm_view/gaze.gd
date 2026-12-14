@@ -26,7 +26,7 @@ func pose(person: Runner, recorded_yaw: float, plan: Layout) -> void:
 	# the previous mesh pose, not the duration of a single display frame.
 	var dt := person.spawn_age-_age
 	var heading := person.rotation.y
-	var turn := angle_difference(_heading,heading)
+	var prior_heading := _heading
 	_age = person.spawn_age
 	_heading = heading
 	if _life!=person.life or dt<0.0 or dt>0.255 or person.fired>0.0 or person.burst!=null:
@@ -34,7 +34,8 @@ func pose(person: Runner, recorded_yaw: float, plan: Layout) -> void:
 		_still = 0.0
 		_offset = 0.0
 		return
-	var head := person.helmet.transform
+	var head := Transform3D.IDENTITY
+	var have_head := false
 	var want := 0.0
 	if person.guiding or person.readiness>0.0 or person.warm>0.0:
 		_still = 0.0
@@ -42,15 +43,19 @@ func pose(person: Runner, recorded_yaw: float, plan: Layout) -> void:
 		# The shared rig faces slightly sideways. Let the eyes follow
 		# this actor's own recorded turn, including a remembered sound.
 		_still = 0.0
+		head = person.helmet.transform
+		have_head = true
 		var rest := atan2(-head.basis.x.z,head.basis.x.x)
 		want = clampf(angle_difference(_heading,-recorded_yaw),-ANGLE,ANGLE)-rest
-	elif person.velocity.length_squared()<0.015 and absf(turn)<=0.75*dt:
+	elif person.velocity.length_squared()<0.015 and absf(angle_difference(prior_heading,heading))<=0.75*dt:
 		# One short check after settling; no repeating idle oscillator.
 		var previous := _still
 		_still += dt
 		if previous<SETTLE and _still>=SETTLE: _side = _opening(person,plan)
 		if _still>=SETTLE and _side!=0.0:
 			var weight := smoothstep(SETTLE,0.24,_still)-smoothstep(0.34,0.58,_still)
+			head = person.helmet.transform
+			have_head = true
 			var rest := atan2(-head.basis.x.z,head.basis.x.x)
 			want = (_side-rest)*weight
 	else:
@@ -61,5 +66,6 @@ func pose(person: Runner, recorded_yaw: float, plan: Layout) -> void:
 	# Runner freshly rebuilt the rig. Rotate its basis about the existing
 	# neck only; the anchor, root, feet and all event transforms stay put.
 	if absf(_offset)>0.0001:
+		if not have_head: head = person.helmet.transform
 		head.basis = Basis(Vector3.UP,_offset)*head.basis
 		person.helmet.transform = head

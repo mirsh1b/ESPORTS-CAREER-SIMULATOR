@@ -38,6 +38,11 @@ class PoseAxes:
 
 static var _positive_axes := PoseAxes.new(1.0)
 static var _negative_axes := PoseAxes.new(-1.0)
+# Keep the axis-angle constructor's exact signed-zero entries.
+static var _roll_positive_zero := Basis(Vector3.RIGHT,0.0)
+static var _roll_negative_zero := Basis(Vector3.RIGHT,-0.0)
+static var _yaw_positive_zero := Basis(Vector3.UP,0.0)
+static var _yaw_negative_zero := Basis(Vector3.UP,-0.0)
 
 var shirt: Color
 var trousers: Color
@@ -492,8 +497,13 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 		hip = hip.lerp(destination, fall) + Vector3.LEFT*reaction*0.042
 		torso_pitch = lerpf(lean,pitch,fold) + 0.26*reaction - signf(pitch)*spring*0.057
 		torso_yaw = lerpf(waist_turn, near_side*(0.22 if style==2 else -0.147), fold)
-	# Preserve the sign of a mirrored zero roll, and the original basis order.
-	var roll_frame := Basis(Vector3.RIGHT,roll*fold)
+	# Keep both matrix multiplications, including the sign of a mirrored
+	# zero. Only the known zero-angle matrix is shared between poses.
+	var roll_frame: Basis
+	if _upright_stride:
+		roll_frame = _roll_negative_zero if style==1 and near_side<0.0 else _roll_positive_zero
+	else:
+		roll_frame = Basis(Vector3.RIGHT,roll*fold)
 	var turn := Basis(Vector3.BACK,torso_pitch) * roll_frame * Basis(Vector3.UP,torso_yaw)
 	_torso_local = Transform3D(turn,hip)
 	if not _carry_arms: body.transform = _torso_local
@@ -530,8 +540,13 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 		var inertia := sin(PI*fold)
 		centre = centre.lerp(low,fold) + Vector3(0.015,0.085,near_side*0.082)*inertia
 		tilt = lerpf(tilt,-0.114 if short else -0.089,fold) - 0.268*inertia
-	var twist := -near_side*fold*(0.643 if style==1 else 0.387)
-	var axes := Basis(Vector3.UP,twist) * Basis(Vector3.BACK,tilt)
+	var swivel: Basis
+	if _upright_stride:
+		swivel = _yaw_negative_zero if near_side>0.0 else _yaw_positive_zero
+	else:
+		var twist := -near_side*fold*(0.643 if style==1 else 0.387)
+		swivel = Basis(Vector3.UP,twist)
+	var axes := swivel * Basis(Vector3.BACK,tilt)
 	centre.y = maxf(centre.y, 0.054 - (axes * marker.flash).y)
 	_prop_local = Transform3D(axes,centre)
 	if not _carry_arms: marker.transform = _prop_local

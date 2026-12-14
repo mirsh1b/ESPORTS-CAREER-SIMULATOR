@@ -235,7 +235,7 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	var seconds := maxf(0.001,dt)
 	var speed := minf(4.65,metres/seconds)
 	var spin := clampf(turn/seconds,-7.5,7.5)
-	_motion.sample(dt,delta,transform.basis,spin,_balance,attention,gap,_support_side())
+	var sampled_travel := _motion.sample(dt,delta,transform.basis,spin,_balance,attention,gap,_support_side())
 	if _motion.enabled:
 		# The shared arena rig adds a perpetual hip and waist oscillator.
 		# Ease that *local* phase to rest, without freezing pivots, cues,
@@ -268,7 +268,7 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	else:
 		_pivot = move_toward(_pivot,0.0,metres*0.18)
 	_phase = fposmod(gait+_pivot+_first_foot,1.0)
-	if _motion.individual: _motion.counter_turn(dt,_phase,near_side,spin,_brace.length(),attention)
+	if _motion.individual: _motion.counter_turn(dt,_phase,near_side,spin,_brace.length(),attention,sampled_travel)
 	var contact := sin(TAU*(_phase+0.068))
 	var rebound := (0.5-0.5*cos(2.0*TAU*(_phase-0.153)))*_motion.bounce
 	var novice := 1.0-_balance
@@ -344,6 +344,19 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 		_arm_carry = Transform3D(_tilt,hip+_shift-_tilt*hip)
 	super._pose_arm(i,hip,turn,fold)
 
+func _track_point(i: int, side: float, lateral: float, phase: float, outside: float, planting: bool) -> Vector3:
+	# Active support uses the old ground anchor. A new lane/step endpoint
+	# is needed only for a replant or recovery, never for that support.
+	var spread := 0.146+0.043*lateral+_motion.width
+	var offset := -1.0 if i==0 else 1.0
+	var home_mark := Vector3(0.033+(0.223+_motion.stance_bias)*offset,0.0,side*(0.153+_motion.width))
+	var line := home_mark.lerp(Vector3(0.022+offset*0.077*lateral,0.0,side*spread),_travel)
+	var travel := _drive*(CYCLE_METRES*_travel)
+	travel.z *= 1.0-0.412*lateral
+	var point := line+travel*phase
+	if planting: point.z = side*clampf(side*point.z,0.118,outside)
+	return home_mark.lerp(point,_moving)
+
 func _sole(i: int, side: float, hip: Vector3) -> void:
 	# Support and recovery share a world-space anchor. A turn shortens
 	# support rather than re-snapping an ankle on the ground.
@@ -371,15 +384,9 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	# Vary the time on the ground, not the next landing point. Crossing
 	# a support boundary must not jump the footprint to a new curve.
 	var support := 0.458-0.041*_running-0.241*lateral
-	var spread := 0.146+0.043*lateral+_motion.width
 	# Shorter cross-steps at right angles to the route. Reserve one boot
 	# width for each foot even while switching direction on a tight corner.
 	var outside := 0.221+0.051*lateral
-	var offset := -1.0 if i==0 else 1.0
-	var home_mark := Vector3(0.033+(0.223+_motion.stance_bias)*offset,0.0,side*(0.153+_motion.width))
-	var line := home_mark.lerp(Vector3(0.022+offset*0.077*lateral,0.0,side*spread),_travel)
-	var travel := _drive*(CYCLE_METRES*_travel)
-	travel.z *= 1.0-0.412*lateral
 	var toes := _plant_yaw-side*(0.095+0.08*(1.0-_moving)) - _drive.z*0.158*_moving + _motion.turn_out
 	var from_floor := _plant_local
 	var replant := planting
@@ -388,9 +395,8 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 			var held := from_floor*(gait_plants[i]-_plant_frame.origin)
 			replant = side*held.z<0.112 or side*held.z>outside or absf(held.x-hip.x)>SOLE_REACH
 		if replant:
-			var stance := line+travel*(support*0.5-minf(support,p))
-			stance.z = side*clampf(side*stance.z,0.118,outside)
-			gait_plants[i] = _plant_frame*home_mark.lerp(stance,_moving)
+			var phase := support*0.5-minf(support,p)
+			gait_plants[i] = _plant_frame*_track_point(i,side,lateral,phase,outside,true)
 			_contact_yaw[i] = toes
 		_release[i] = clampf(support+curve.x,0.142,0.52)
 	var lock := from_floor*(gait_plants[i]-_plant_frame.origin)
@@ -424,8 +430,8 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	swing += curve.y*swing*(1.0-swing)
 	var arc := sin(PI*swing)
 	var u := smoothstep(0.0,1.0,swing)
-	var follow := line + travel*(support*0.5+1.0-p)
-	var mark := lock.lerp(home_mark.lerp(follow,_moving),u)
+	var follow := _track_point(i,side,lateral,support*0.5+1.0-p,outside,false)
+	var mark := lock.lerp(follow,u)
 	mark.y = 0.0
 	# Allow a released foot to correct its path. Prevent a side-step from
 	# crossing through the other shin on a tight switchback.
@@ -448,7 +454,7 @@ func _sole(i: int, side: float, hip: Vector3) -> void:
 	var height := (0.084+0.069*_running+0.012*(1.0-_balance))*lift_weight*(1.0-lateral*0.49)
 	_lift[i] = maxf(clearance,arc*arc*height*curve.z*room)
 	_rock[i] = -sin(TAU*swing)*arc*(0.178+0.103*_running)*_moving*_drive.x*room
-	if _motion.individual: _motion.airborne(i,side,swing,_lift[i],room)
+	if _motion.individual: _motion.airborne(i,side,swing,_lift[i],room,arc)
 
 # Additional footprint offsets live in stage space, independently of the
 # gait anchors. A planted sole does not follow a hip lean or a turn. In a

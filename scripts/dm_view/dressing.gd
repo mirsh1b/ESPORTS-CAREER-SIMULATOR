@@ -2,7 +2,7 @@ extends "res://scripts/dm_view/arcade.gd"
 ## Permanent scenery for Dust II. Everything is built into vertex-
 ## painted batches once. No process callback, collision, imported art, RNG,
 ## dynamic lights or camera changes. +Z in the workshop below faces the viewer.
-const Surface = preload("res://scripts/dm_view/masonry.gdshader")
+const Finishes = preload("res://scripts/dm_view/maps/finishes.gd")
 const MADDER := Color("#a33628")
 const PETROL := Color("#136d73")
 const INDIGO := Color("#223e5e")
@@ -26,8 +26,8 @@ static func tone(env: Environment, sun: DirectionalLight3D) -> void:
 	# original directions, reach, shadow map, visibility and light count.
 	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
 		var air := env.sky.sky_material as ProceduralSkyMaterial
-		air.sky_horizon_color = Color("#c6d9d9")
-		air.sky_top_color = Color("#286795")
+		air.sky_horizon_color = Color("#d4d7cc")
+		air.sky_top_color = Color("#2c6991")
 		air.sky_curve = 0.206
 		air.ground_horizon_color = Color("#e2c491")
 	env.fog_light_color = Color("#bbd0dc")
@@ -38,10 +38,7 @@ static func tone(env: Environment, sun: DirectionalLight3D) -> void:
 	sun.light_color = Color("#ffdfb4")
 
 func decorate(plan: Layout) -> void:
-	var material := ShaderMaterial.new()
-	material.shader = Surface
-	material.set_shader_parameter("grain",Geo.grain())
-	material.set_shader_parameter("surface",4)
+	var material := Finishes.surface(4)
 	for room in plan.zones.size():
 		_batch = Geo.new()
 		for section in plan.walls:
@@ -289,7 +286,11 @@ func _cornice(point: Vector2, axis: Vector2, half_width: float, tint: Color) -> 
 		_trim(side*half_width*1.122,5.151,0,0.526,0.081,0.515,BONE)
 		var base := _axes*Vector3(side*half_width*1.122,5.19,0)
 		_batch.loft([[base.y,0.165,0.165,base.x,base.z],[base.y+0.159,0.149,0.149,base.x,base.z],[base.y+0.322,0.044,0.044,base.x,base.z]],tint,8)
-	# End insets leave the centre keystone bare.
+	# Eight-point glazed inset on the existing lintel, above the aperture.
+	_panel_at(0,4.59,0.425,0.34,0.308,tint)
+	_rhombus(0,4.59,0.431,0.477,0.339,BRASS)
+	_panel_at(0,4.59,0.435,0.202,0.203,BONE)
+	_rhombus(0,4.59,0.44,0.174,0.177,tint)
 	for side in [-1,1]:
 		var midpoint: float = side*half_width*0.983
 		_panel_at(midpoint,4.593,0.422,half_width*0.591,0.241,tint)
@@ -322,6 +323,31 @@ func _tower(p: Vector3, height: float, dye: Color) -> void:
 	_batch.box(tip-Vector3.UP*1.681,Vector3(2.93,0.108,2.93),BONE)
 	_batch.box(tip,Vector3(3.17,0.17,3.17),BONE)
 	_batch.box(tip+Vector3.UP*0.162,Vector3(2.874,0.131,2.874),dye)
+	# The existing market and dye-house roofs now have different
+	# silhouettes. Every new piece starts above the old capstone.
+	if dye == INDIGO:
+		_batch.loft([[tip.y+0.23,1.128,1.128,tip.x,tip.z],
+			[tip.y+0.46,1.174,1.174,tip.x,tip.z],
+			[tip.y+1.02,0.757,0.757,tip.x,tip.z],
+			[tip.y+1.35,0.11,0.11,tip.x,tip.z]],PETROL,16)
+		_batch.box(tip+Vector3.UP*1.52,Vector3(0.093,0.529,0.093),BRASS)
+	elif dye == MADDER:
+		var pole := tip+Vector3(-0.615,0,0.665)
+		_batch.box(pole+Vector3.UP*1.245,Vector3(0.068,2.049,0.068),UMBER)
+		for j in 5:
+			var start := pole+Vector3(j*0.294,2.137-j*0.052,sin(j*1.224)*0.111)
+			var end := pole+Vector3((j+1)*0.294,2.137-(j+1)*0.052,sin((j+1)*1.224)*0.111)
+			var down := Vector3.DOWN*0.704
+			var fabric := Color(BONE if j == 1 else MADDER,0.75)
+			_batch.face(start,end,end+down,start+down,fabric)
+			_batch.face(end,start,start+down,end+down,fabric)
+	else:
+		for a in 4:
+			var frame := Basis(Vector3.UP,a*PI*0.5)
+			for j in 3:
+				var pos := tip+frame*Vector3((j-1)*0.896,0.484,1.248)
+				_batch.box(pos,Vector3(0.462,0.531,0.35),plaster_tone,frame)
+				_batch.box(pos+Vector3.UP*0.262,Vector3(0.518,0.097,0.405),BONE,frame)
 	for k in 4:
 		var basis := Basis(Vector3.UP,k*PI*0.5)
 		for i in 3:

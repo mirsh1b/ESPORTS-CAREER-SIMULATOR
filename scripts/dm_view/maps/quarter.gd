@@ -9,7 +9,6 @@ const GILT := Color("#b99053")
 const TILE_A := Color("#ad422d")
 const TILE_B := Color("#2c6175")
 
-var tile_scale := Vector2(0.78,1.08)
 var paving := Color("#cebb9d")
 var border := Color("#eee0c2")
 var joinery := Color("#345968")
@@ -17,55 +16,67 @@ var arch_stone := Color("#dbc8a7")
 var _face := Transform3D.IDENTITY
 
 func construct(plan: Layout) -> void:
-	for i in 4:
-		var surf := ShaderMaterial.new()
-		surf.shader = Finishes
-		surf.set_shader_parameter("grain",Geo.grain())
-		surf.set_shader_parameter("surface",i)
-		surf.set_shader_parameter("paver_scale",tile_scale)
-		materials.append(surf)
+	materials = Finishes.block(plan.map_id)
 	stone.box(Vector3(0,-0.13,0),Vector3(87,0.26,76),paving)
 	_roofed(plan)
-	_flush()
+	finish(materials)
+	var cells := []
+	var faces := []
 	for room in plan.zones.size():
-		var plot: Rect2 = plan.zones[room]
-		_square(plot,room)
-		for index in plan.walls.size():
-			var section: Dictionary = plan.walls[index]
-			if section.room == room: _front(section,room,index)
+		cells.append([Geo.new(),Geo.new(),Geo.new(),Geo.new()])
+		faces.append([])
+	var alleys := PackedInt32Array()
+	for index in plan.walls.size():
+		var block_id: int = plan.walls[index].room
+		if block_id >= 0: faces[block_id].append(index)
+		else: alleys.append(index)
+	# Keep the original creation order of all lens volumes. Only the static
+	# surfaces move between batches; there are still two independent gates.
+	for room in plan.zones.size():
+		_use_cell(cells[room])
+		_square(plan.zones[room],room)
+		for index: int in faces[room]:
+			_front(plan.walls[index],room,index)
 		for lane: int in plan.passages[room]:
 			var design: Array = plan.lanes[lane]
 			var side := 0 if design[0] == room else 1
 			var neighbour: int = design[1-side]
 			var opening_plan: Dictionary = plan.portals[lane][side]
 			_gateway(opening_plan,neighbour,plan)
-		_flush()
-	# Group short alley walls rather than spawning individual mesh nodes
-	# for each stair, window, shutter or roof tile.
-	var count := 0
-	for index in plan.walls.size():
+	# A route's two halves now cull with their neighbouring buildings.
+	# Avoid large bounding boxes that spanned unrelated streets.
+	for index in alleys:
 		var section: Dictionary = plan.walls[index]
-		if section.room != -1: continue
+		_use_cell(cells[_nearest(plan,(section.a+section.b)*0.5)])
 		_front(section,-1,index)
-		count += 1
-		if count % 18 == 0: _flush()
-	_face = Transform3D.IDENTITY
 	for index in plan.packs.size():
+		_use_cell(cells[_nearest(plan,plan.packs[index])])
 		var foot := Layout.lift(plan.packs[index])
 		var tall := index in plan.tall
 		var height := 2.45 if tall else 1.0
 		_lens_box(foot+Vector3.UP*(height*0.5),Vector3(1.724,height,1.724))
 		_cargo(index,foot,tall)
-	_flush()
+	for cell: Array in cells: _emit(cell,materials)
+	cells.clear()
+	_use_cell([Geo.new(),Geo.new(),Geo.new(),Geo.new()])
 	_landmarks(plan)
 	finish(materials)
 
-func _flush() -> void:
-	finish(materials)
-	stone = Geo.new()
-	wood = Geo.new()
-	paint = Geo.new()
-	sky = Geo.new()
+func _nearest(plan: Layout, centre: Vector2) -> int:
+	var found := 0
+	var best := INF
+	for i in plan.hubs.size():
+		var distance := centre.distance_squared_to(plan.hubs[i])
+		if distance < best:
+			found = i
+			best = distance
+	return found
+
+func _use_cell(cell: Array) -> void:
+	stone = cell[0]
+	paint = cell[1]
+	wood = cell[2]
+	sky = cell[3]
 	_face = Transform3D.IDENTITY
 
 # Frontage axes: positive Z faces into the street. Every detail is drawn
@@ -157,6 +168,8 @@ func _gateway(gate: Dictionary, destination: int, plan: Layout) -> void:
 	var inset := radius+width*0.5 if round_top else half-0.016
 	var height := 1.96 if round_top else 3.61
 	var depth := 0.74 if round_top else 0.663
+	_jamb_inlay(_face,plan.map_id,inset,width,depth,gate.index)
+	_threshold(half-0.351,plan.map_id)
 	for side: int in [-1,1]:
 		var centre := Vector3(side*inset,height*0.5,0)
 		_clearance(centre,Vector3(width,height,depth))
@@ -185,6 +198,28 @@ func _gateway(gate: Dictionary, destination: int, plan: Layout) -> void:
 		_box(paint,plaque+Vector3.BACK*0.055,Vector3(1.54,0.413,0.045),tint)
 		var letter_size := minf(0.203,1.65/maxi(1,title.length()))
 		_letters(title.to_upper(),plaque+Vector3.BACK*0.082,letter_size,CHALK)
+
+# Painted flush into the threshold, short of the existing perimeter
+# border. The floor and camera shell stay exactly where they were.
+func _threshold(span: float, slug: String) -> void:
+	var centre := _face*Vector3(0,0.011,0.463)
+	var across := _face.basis.x
+	var along := _face.basis.z
+	var count := maxi(5,roundi(span*2.0/0.358))
+	var pitch := 2.0*span/count
+	stone._panel(centre,along*0.161,across*span,paving.darkened(0.255))
+	for j in count:
+		var p := centre+across*((j+0.5)*pitch-span)+Vector3.UP*0.004
+		if slug == Layout.Maps.MIRAGE:
+			stone._panel(p,along*0.143,across*pitch*0.461,CHALK)
+			var mid := p+Vector3.UP*0.005
+			var u := along*0.124
+			var v := across*pitch*0.42
+			stone.face(mid-u,mid-v,mid+u,mid+v,joinery if j%2 else TILE_A)
+		else:
+			var tile := arch_stone if j%2 else border.darkened(0.157)
+			stone._panel(p,along*0.153,across*pitch*0.476,tile)
+			stone._panel(p+Vector3.UP*0.005,along*0.097,across*0.012,IRON)
 
 func _vault(radius: float, width: float, spring: float) -> void:
 	# Two finished faces. The central aperture is open, including in the

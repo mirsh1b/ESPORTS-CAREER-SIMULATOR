@@ -1,33 +1,45 @@
 extends "res://scripts/dm_view/arcade.gd"
 
 const Arcade = preload("res://scripts/dm_view/arcade.gd")
-const Finishes = preload("res://scripts/dm_view/masonry.gdshader")
+const Finishes = preload("res://scripts/dm_view/maps/finishes.gd")
 const SAND := Color("#bca585")
 const BRICK := Color("#aa5637")
 var materials := []
 
+func _sector(groups: Dictionary, centre: Vector2) -> Array:
+	# The original quarter fits inside a four-by-four grid of 24 x 18 m
+	# sectors. Keep frustum culling local instead of one city-wide mesh.
+	var key := Vector2i(floori((centre.x+48.0)/24.0),floori((centre.y+36.0)/18.0))
+	if not groups.has(key): groups[key] = [Geo.new(),Geo.new(),Geo.new(),Geo.new()]
+	return groups[key]
+
+func _keep_signs(frontage: Arcade) -> void:
+	lens_bounds.append_array(frontage.lens_bounds)
+	# Once the surfaces are in a sector, only lettering needs its old axes.
+	if frontage.get_child_count() > 0:
+		add_child(frontage)
+	else:
+		frontage.free()
+
 func construct(plan: Layout) -> void:
-	for i in 4:
-		var surf := ShaderMaterial.new()
-		surf.shader = Finishes
-		surf.set_shader_parameter("grain",Geo.grain())
-		surf.set_shader_parameter("surface",i)
-		materials.append(surf)
+	materials = Finishes.block(plan.map_id)
+	var groups := {}
 	stone.box(Vector3(0,-0.149,0),Vector3(117,0.298,88),SAND)
 	for i in plan.walls.size():
+		var wall: Dictionary = plan.walls[i]
 		var frontage := Arcade.new()
-		add_child(frontage)
-		frontage.stripe(plan.walls[i],i,materials,plan)
-		lens_bounds.append_array(frontage.lens_bounds)
+		frontage.sector = _sector(groups,(wall.a+wall.b)*0.5)
+		frontage.stripe(wall,i,materials,plan)
+		_keep_signs(frontage)
 	for i in plan.paths.size():
 		var line: Array = plan.paths[i].duplicate()
 		line.reverse()
 		# Doors and head-height sight lines use one shared opening plan.
 		for gate: Dictionary in plan.portals[i]:
 			var portal := Arcade.new()
-			add_child(portal)
+			portal.sector = _sector(groups,gate.gap)
 			portal.opening(gate.gap,gate.axis,gate.width,gate.index,materials)
-			lens_bounds.append_array(portal.lens_bounds)
+			_keep_signs(portal)
 		# A hanging telephone line and hook between the two inner bends.
 		if i not in [3,6,11]:
 			var p := Layout.lift(line[1])+Vector3.UP*4.307
@@ -35,6 +47,8 @@ func construct(plan: Layout) -> void:
 			for r in [p,q]:
 				paint.box(r,Vector3(0.109,0.184,0.186),STEEL)
 			_wire(p,q,0.59,0.023)
+	for parts: Array in groups.values(): _emit(parts,materials)
+	groups.clear()
 	_interiors(plan)
 	_street(plan)
 	finish(materials)
@@ -88,16 +102,8 @@ func _interiors(plan: Layout) -> void:
 		if i in [1,3,8]: _sail(ne,hub,OXIDE if i==1 else SHUTTER)
 
 func _lamp(pos: Vector3) -> void:
-	var emitter := StandardMaterial3D.new()
-	emitter.albedo_color = Color("#ffe4b2")
-	emitter.emission_enabled = true
-	emitter.emission = Color("#ffbf64")
-	emitter.emission_energy_multiplier = 0.76
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.256,0.175,0.275)
-	mesh.material = emitter
 	var fixture := MeshInstance3D.new()
-	fixture.mesh = mesh
+	fixture.mesh = Finishes.bulb()
 	fixture.position = pos
 	fixture.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(fixture)

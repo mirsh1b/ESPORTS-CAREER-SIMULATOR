@@ -112,6 +112,14 @@ func _niche(p: Vector3, trim: Color) -> void:
 	for j in 6:
 		_box(wood,p+Vector3(0,0.201*(j-2.5),0.125),Vector3(0.858,0.135,0.053),trim,Basis(Vector3.RIGHT,-0.413))
 	_box(stone,p+Vector3(0,-0.763,0.108),Vector3(1.37,0.105,0.321),PALE)
+	if p.y > 3.56:
+		# Glazed voussoirs on the upper floor. Flush with the painted
+		# reveals, so they cannot intrude into a passage.
+		var spring := p+Vector3(0,0.695,0.143)
+		for j in 9:
+			var a := Vector3(cos(PI*j/9.0),sin(PI*j/9.0)*0.695,0)
+			var b := Vector3(cos(PI*(j+1)/9.0),sin(PI*(j+1)/9.0)*0.695,0)
+			_panel(spring+a*0.446,spring+a*0.602,spring+b*0.602,spring+b*0.446,trim if j%2 else PALE)
 
 func _screen(span: float, trim: Color, index: int) -> void:
 	# Offset wooden oriel, with a folded rug over the balustrade.
@@ -130,14 +138,14 @@ func _screen(span: float, trim: Color, index: int) -> void:
 		_box(wood,centre+Vector3(0,0.299*(j-2),0.538),Vector3(w,0.069,0.054),trim.lightened(0.12))
 	var colour := DYE if index%2 else JADE
 	var rug := Vector3(w*0.184,3.282,1.039)
-	_box(wood,rug,Vector3(1.464,0.951,0.046),colour)
+	_box(wood,rug,Vector3(1.464,0.951,0.046),Color(colour,0.24))
 	for side: int in [-1,1]:
 		_box(wood,rug+Vector3(0,side*0.353,0.027),Vector3(1.438,0.063,0.02),PALE)
 	for j in 3:
 		_box(wood,rug+Vector3(0.414*(j-1),0,0.027),Vector3(0.274,0.274,0.02),SUN,Basis(Vector3.BACK,PI*0.25))
 
 func _carpet(p: Vector3, dye: Color) -> void:
-	_box(wood,p,Vector3(1.525,2.346,0.043),dye)
+	_box(wood,p,Vector3(1.525,2.346,0.043),Color(dye,0.24))
 	_box(wood,p+Vector3(0,1.191,0),Vector3(1.755,0.08,0.08),DATE)
 	for s: int in [-1,1]:
 		_box(wood,p+Vector3(0.648*s,0,0.031),Vector3(0.067,2.205,0.018),PALE)
@@ -151,7 +159,7 @@ func _carpet(p: Vector3, dye: Color) -> void:
 		_box(wood,p+Vector3(0.162*(j-4),-1.247,0),Vector3(0.032,0.161,0.023),PALE)
 
 func _lantern(p: Vector3) -> void:
-	_box(paint,p,Vector3(0.244,0.41,0.195),Color("#ffce78"))
+	_box(paint,p,Vector3(0.244,0.41,0.195),Color("#ffce7836"))
 	for s: int in [-1,1]:
 		_box(paint,p+Vector3(0,s*0.224,0),Vector3(0.288,0.064,0.26),GILT)
 		_box(paint,p+Vector3(s*0.09,0,0.099),Vector3(0.026,0.407,0.025),IRON)
@@ -162,10 +170,12 @@ func _shade(span: float, trim: Color) -> void:
 	var count := maxi(6,ceili(w/0.456))
 	_clearance(Vector3(0,3.36,0.841),Vector3(w,0.841,1.79))
 	for j in count:
-		var tint := PALE if j%2 else trim
+		var tint := Color(PALE if j%2 else trim,0.24)
 		var x := w*((j+0.5)/count-0.5)
 		_box(wood,Vector3(x,3.47,0.828),Vector3(w/count,0.048,1.78),tint,Basis(Vector3.RIGHT,0.284))
 		_box(wood,Vector3(x,3.098,1.677),Vector3(w/count,0.258,0.052),tint.darkened(0.09))
+		_box(wood,Vector3(x,3.015,1.708),Vector3(w/count,0.034,0.018),SUN)
+		_box(wood,Vector3(x,2.935,1.69),Vector3(0.039,0.084,0.041),PALE)
 	for side: int in [-1,1]:
 		_bar(wood,Vector3(w*0.47*side,2.631,0),Vector3(w*0.47*side,3.19,1.625),0.087,0.096,DATE)
 	_niche(Vector3(0,4.66,0.046),trim)
@@ -179,7 +189,7 @@ func _cargo(index: int, foot: Vector3, tall: bool) -> void:
 		var p := foot+Vector3.UP*(0.483*j+0.243)
 		var fabric := dye.lightened(0.107*((j+index)%3))
 		if j%3 == 1: fabric = PALE.darkened(0.095)
-		wood.box(p,Vector3(1.628,0.47,1.628),fabric)
+		wood.box(p,Vector3(1.628,0.47,1.628),Color(fabric,0.24))
 		for s: int in [-1,1]:
 			wood.box(p+Vector3(0.47*s,0,0),Vector3(0.083,0.477,1.659),UMBER)
 			wood.box(p+Vector3(0,0,0.47*s),Vector3(1.659,0.477,0.083),UMBER)
@@ -216,6 +226,13 @@ func _tower(origin: Vector3, h: float, trim: Color) -> void:
 		sky.box(origin+cap,Vector3(3.94-k*0.18,0.24,3.94-k*0.18),PALE if k!=1 else trim)
 	for i in 4:
 		var axes := Basis(Vector3.UP,i*PI*0.5)
+		var seal := origin+axes*Vector3(0,h-4.348,1.736)
+		var diamond := axes*Basis(Vector3.BACK,PI*0.25)
+		sky.box(seal,Vector3(1.329,1.329,0.056),trim,diamond)
+		sky.box(seal+axes.z*0.037,Vector3(1.288,1.288,0.054),trim,axes)
+		sky.box(seal+axes.z*0.075,Vector3(1.035,1.035,0.044),PALE,diamond)
+		sky.box(seal+axes.z*0.112,Vector3(0.847,0.847,0.035),NIGHT,axes)
+		sky.box(seal+axes.z*0.143,Vector3(0.511,0.511,0.034),SUN,diamond)
 		for s: int in [-1,1]:
 			var offset := origin+axes*Vector3(s*0.649,h-2.136,1.739)
 			sky.box(offset,Vector3(0.913,2.013,0.114),trim,axes)
@@ -223,6 +240,12 @@ func _tower(origin: Vector3, h: float, trim: Color) -> void:
 			for j in 6:
 				sky.box(offset+axes*Vector3(0,0.228*(j-2.5),0.137),Vector3(0.601,0.084,0.117),trim,axes)
 	sky.box(origin+Vector3.UP*(h+0.82),Vector3(2.07,1.69,2.07),arch_stone)
+	for j in 8:
+		var frame := Basis(Vector3.UP,TAU*j/8.0)
+		var tip := origin+frame*Vector3(0,h+0.58,1.584)
+		sky.box(tip,Vector3(0.343,0.92,0.332),PALE,frame)
+		sky.box(tip+Vector3.UP*0.455,Vector3(0.442,0.16,0.426),trim,frame)
+		sky.box(tip+Vector3.UP*0.63,Vector3(0.185,0.246,0.176),GILT,frame)
 	_dome(origin+Vector3.UP*(h+1.65),1.11,trim)
 
 func _dome(p: Vector3, r: float, tint: Color) -> void:

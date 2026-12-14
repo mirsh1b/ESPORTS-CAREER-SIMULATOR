@@ -5,6 +5,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // never written to ALPHA. No extra light, transparency or depth passes.
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform vec2 paver_scale = vec2(0.78, 1.08);
+uniform vec3 mineral_tint = vec3(0.913, 0.831, 0.702);
 uniform int surface = 0; // lime, metal, timber, skyline, market fittings
 varying vec3 site;
 varying vec3 up;
@@ -37,8 +38,9 @@ void fragment() {
 	vec2 uv = abs(up.y) > 0.68 ? site.xz : (abs(up.x) > 0.74 ? site.zy : site.xy);
 	vec2 domain = uv;
 	if (surface == 2) {
-		// Posts and door planks stand upright; horizontal rails are tagged.
-		domain = (COLOR.a < 0.7 || abs(up.y) > 0.68 ? uv : uv.yx) * vec2(0.31, 3.27);
+		// Low tags pick cloth, mid tags horizontal timber, otherwise posts.
+		domain = COLOR.a < 0.33 ? uv * vec2(1.41, 1.13) :
+			(COLOR.a < 0.7 || abs(up.y) > 0.68 ? uv : uv.yx) * vec2(0.31, 3.27);
 	} else if (surface == 1) {
 		domain *= vec2(0.62, 1.85);
 	} else if (surface == 4 && COLOR.a > 0.68 && COLOR.a < 0.82) {
@@ -65,9 +67,14 @@ void fragment() {
 		tint *= 0.877 + 0.137 * wash + 0.073 * tooth + 0.034 * fine - 0.10 * pits;
 		if (site.y < 0.002 && up.y > 0.94) {
 			tint = paving(tint, stones, footprint, range_fade, tooth);
+			// Polished high spots share the existing grain samples.
+			ROUGHNESS = 0.925 - 0.168 * smoothstep(0.39, 0.77, wash + 0.19 * tooth);
+			SPECULAR = 0.219;
 		} else {
 			float bloom = smoothstep(0.65, 0.87, wash * 0.62 + tooth * 0.38);
-			tint = mix(tint, vec3(0.913, 0.831, 0.702), bloom * 0.17);
+			float bleach = smoothstep(2.63, 5.84, site.y) * 0.052;
+			tint = mix(tint, mineral_tint, bloom * 0.17 + bleach);
+			ROUGHNESS = 0.908 - 0.115 * tooth;
 			if (COLOR.a < 0.7) {
 				// Glazed inlay on the existing spring course of each arch.
 				float line = 1.0 - smoothstep(0.025 - y_width, 0.025 + y_width, abs(site.y - 1.931));
@@ -83,16 +90,39 @@ void fragment() {
 		ROUGHNESS = 0.355 + wash * 0.17 + pits * 0.185;
 		METALLIC = 0.17 + 0.26 * pits;
 		SPECULAR = 0.365;
+		if (COLOR.a < 0.32) {
+			// Warm glass without point lights, transparency or a second pass.
+			lit = 0.53 - 0.63 * COLOR.a;
+			ROUGHNESS = 0.26;
+			METALLIC = 0.035;
+		} else if (COLOR.a < 0.62) {
+			// Sky tint on windows and the shallow fountain.
+			tint = mix(tint, vec3(0.75, 0.87, 0.93), 0.041 + 0.065 * wash);
+			ROUGHNESS = 0.225 + 0.044 * fine;
+			METALLIC = 0.06;
+		}
 	} else if (surface == 2) {
-		// Elongated dark pores and golden earlywood on the same board.
-		float fibre = smoothstep(0.34, 0.69, tooth * 0.73 + fine * 0.27);
-		tint *= 0.804 + 0.174 * wash + 0.126 * fibre + 0.072 * fine - 0.106 * pits;
-		tint *= vec3(1.02, 0.983, 0.93);
-		ROUGHNESS = 0.80 - 0.125 * fibre;
-		SPECULAR = 0.214;
+		vec2 weave_uv = uv * vec2(15.0, 17.0);
+		vec2 weave_width = fwidth(weave_uv);
+		if (COLOR.a < 0.33) {
+			// Fade the woven threads before they become sub-pixel.
+			vec2 yarn = abs(fract(weave_uv) * 2.0 - 1.0) - 0.5;
+			vec2 resolved = vec2(1.0) - smoothstep(vec2(0.14), vec2(0.46), weave_width);
+			tint *= 0.898 + 0.119 * tooth + 0.081 * fine + 0.082 * dot(yarn, resolved);
+			ROUGHNESS = 0.961;
+			SPECULAR = 0.126;
+		} else {
+			// Elongated dark pores and golden earlywood on the same board.
+			float fibre = smoothstep(0.34, 0.69, tooth * 0.73 + fine * 0.27);
+			tint *= 0.804 + 0.174 * wash + 0.126 * fibre + 0.072 * fine - 0.106 * pits;
+			tint *= vec3(1.02, 0.983, 0.93);
+			ROUGHNESS = 0.80 - 0.125 * fibre;
+			SPECULAR = 0.214;
+		}
 	} else if (surface == 3) {
 		// Let distant rooftops recede behind the stronger foreground dyes.
-		tint = mix(tint * (0.881 + 0.117 * wash), vec3(0.68, 0.754, 0.774), 0.126);
+		float haze = 0.059 + 0.111 * smoothstep(14.0, 48.0, length(VERTEX));
+		tint = mix(tint * (0.881 + 0.117 * wash), vec3(0.68, 0.754, 0.774), haze);
 	} else {
 		tint *= 0.931 + 0.07 * wash + 0.05 * tooth + 0.022 * fine;
 		if (COLOR.a < 0.42) {

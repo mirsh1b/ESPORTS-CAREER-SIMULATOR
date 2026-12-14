@@ -21,7 +21,6 @@ const STORES := ["ФОНТАН","ЧАСОВНЯ","АРКА","ПЕКАРНЯ","П
 
 func _init() -> void:
 	paving = Color("#aaa59a")
-	tile_scale = Vector2(1.95,3.24)
 	border = Color("#cfc9b5")
 	joinery = LEAF
 	arch_stone = Color("#d4c6a9")
@@ -62,6 +61,10 @@ func _facade(span: float, room: int, index: int) -> void:
 		var x := span*((j+0.5)/windows-0.5)
 		var elevated := room >= 0 and span>4.65 and j == floori(windows*0.5) and index%2 == 0
 		_shutters(Vector3(x,4.147,0.064),trim,elevated)
+		if room >= 0:
+			_fanlight(Vector3(x,5.134 if elevated else 4.93,0.125),trim)
+	if room in [0,3,6,7,8] and span > 3.91:
+		_ivy(Vector3(-span*0.5+0.243,h-0.372,0.293),index)
 	if span>3.32 and (room >= 0 or index%3 == 0):
 		_portone(0,trim)
 	if span>4.8 and room >= 0:
@@ -106,7 +109,7 @@ func _portone(x: float, trim: Color) -> void:
 func _shutters(p: Vector3, trim: Color, balcony: bool) -> void:
 	var size := 1.784 if balcony else 1.378
 	_box(stone,p,Vector3(1.208,size+0.155,0.123),LINEN)
-	_box(paint,p+Vector3.BACK*0.078,Vector3(1.051,size,0.047),GLASS)
+	_box(paint,p+Vector3.BACK*0.078,Vector3(1.051,size,0.047),Color(GLASS,0.48))
 	_box(wood,p+Vector3.BACK*0.117,Vector3(0.082,size,0.054),LINEN)
 	_box(wood,p+Vector3(0,0.189,0.12),Vector3(1.039,0.062,0.051),LINEN)
 	for side: int in [-1,1]:
@@ -135,8 +138,33 @@ func _shutters(p: Vector3, trim: Color, balcony: bool) -> void:
 		_box(wood,sprig,Vector3(0.234,0.166,0.245),LAUREL)
 		_box(wood,sprig+Vector3(0.053,0.107,0.067),Vector3(0.103,0.127,0.127),ROSE if j%2 else CHALK)
 
+func _fanlight(p: Vector3, trim: Color) -> void:
+	# Splayed keystones and a recessed, glazed fan above upper shutters.
+	for j in 9:
+		var a := Vector3(cos(PI*j/9),sin(PI*j/9)*0.554,0)
+		var b := Vector3(cos(PI*(j+1)/9),sin(PI*(j+1)/9)*0.554,0)
+		_panel(p+a*0.514,p+a*0.672,p+b*0.672,p+b*0.514,LINEN if j!=4 else arch_stone)
+		_panel(p+a*0.022,p+a*0.511,p+b*0.511,p+b*0.022,trim.darkened(0.29))
+		if j%2:
+			_bar(paint,p+Vector3.BACK*0.029,p+a*0.514+Vector3.BACK*0.029,0.023,0.019,GILT)
+
+func _ivy(p: Vector3, index: int) -> void:
+	# A folded leaf silhouette in the existing facade batch, never
+	# alpha cards or a separate node. Lowest leaf stays over 3.6 m.
+	var previous := p
+	for j in 8:
+		var anchor := p+Vector3(0.079*sin(index+j),-0.189*j,0.013*cos(j))
+		if j > 0: _bar(wood,previous,anchor,0.021,0.016,EARTH)
+		previous = anchor
+		for side: int in [-1,1]:
+			var leaf := anchor+Vector3(side*0.108,-0.096,0.038)
+			var tilt := Basis(Vector3.BACK,side*(0.728+0.075*sin(index+j)))
+			_box(wood,leaf,Vector3(0.316,0.151,0.058),LAUREL if j%2 else LEAF,tilt)
+		if j%3 == 2:
+			_box(wood,anchor+Vector3(0.073,-0.05,0.097),Vector3(0.127,0.127,0.121),ROSE)
+
 func _wall_lamp(p: Vector3) -> void:
-	_box(paint,p,Vector3(0.209,0.322,0.211),Color("#ffdd9c"))
+	_box(paint,p,Vector3(0.209,0.322,0.211),Color("#ffdd9c34"))
 	_box(paint,p+Vector3(0,0.235,-0.106),Vector3(0.053,0.064,0.368),IRON)
 	for side: int in [-1,1]:
 		_box(paint,p+Vector3(0,side*0.177,0),Vector3(0.291,0.057,0.298),IRON)
@@ -198,13 +226,22 @@ func _fountain(p: Vector3) -> void:
 	# and water remain below the same one-metre silhouette as the planters.
 	stone.loft([[0,0.79,0.79,p.x,p.z],[0.12,0.85,0.85,p.x,p.z],
 		[0.29,0.786,0.786,p.x,p.z],[0.455,0.856,0.856,p.x,p.z]],arch_stone,8)
-	paint.loft([[0.456,0.711,0.711,p.x,p.z],[0.479,0.713,0.713,p.x,p.z]],Color("#449ba7"),16)
+	paint.loft([[0.456,0.711,0.711,p.x,p.z],[0.479,0.713,0.713,p.x,p.z]],Color("#449ba778"),16)
 	stone.loft([[0.47,0.253,0.253,p.x,p.z],[0.614,0.138,0.138,p.x,p.z],
 		[0.796,0.111,0.111,p.x,p.z],[0.884,0.276,0.276,p.x,p.z],
 		[0.936,0.286,0.286,p.x,p.z]],LINEN,12)
+	# Static highlights where each arc meets the water.
 	for i in 8:
 		var angle := TAU*(i+0.5)/8.0
 		var axis := Vector3(cos(angle),0,sin(angle))
+		var splash := p+axis*0.569+Vector3.UP*0.484
+		var cross := axis.cross(Vector3.UP)
+		for j in 8:
+			var start := TAU*j/8.0
+			var end := TAU*(j+1)/8.0
+			var u := axis*cos(start)+cross*sin(start)
+			var v := axis*cos(end)+cross*sin(end)
+			paint.face(splash+u*0.079,splash+u*0.097,splash+v*0.097,splash+v*0.079,Color("#bfebeb79"))
 		var a := p+axis*0.264+Vector3.UP*0.91
 		for j in range(1,6):
 			var t := j/5.0
@@ -258,6 +295,7 @@ func _campanile(p: Vector3) -> void:
 				_bar(sky,tick+a*0.985,tick+a*1.125,0.06,0.046,IRON)
 		_bar(sky,clock_face+Vector3.BACK*0.076,clock_face+Vector3(-0.54,0.31,0.076),0.111,0.07,IRON)
 		_bar(sky,clock_face+Vector3.BACK*0.076,clock_face+Vector3(0.782,0.452,0.076),0.073,0.07,IRON)
+		_box(sky,clock_face+Vector3.BACK*0.143,Vector3(0.204,0.204,0.102),GILT,Basis(Vector3.BACK,PI/4))
 		for side: int in [-1,1]:
 			var window := Vector3(side*0.717,11.728,1.98)
 			_box(sky,window,Vector3(0.984,1.693,0.107),EARTH)
@@ -266,7 +304,12 @@ func _campanile(p: Vector3) -> void:
 				_box(sky,window+Vector3(0,0.217*(j-2.5),0.156),Vector3(0.729,0.102,0.09),LEAF)
 	_face = Transform3D.IDENTITY
 	sky.loft([[h,2.266,2.266,p.x,p.z],[h+2.493,0.155,0.155,p.x,p.z]],CLAY,16,0.22)
-	sky.box(p+Vector3.UP*(h+2.838),Vector3(0.079,0.796,0.079),GILT)
+	var weathercock := p+Vector3.UP*(h+3.038)
+	sky.box(weathercock,Vector3(0.079,1.238,0.079),GILT)
+	sky.box(weathercock,Vector3(1.413,0.066,0.065),IRON)
+	var vane := weathercock+Vector3.RIGHT*0.54
+	sky.box(vane,Vector3(0.451,0.32,0.06),GILT,Basis(Vector3.BACK,0.212))
+	sky.box(weathercock-Vector3.RIGHT*0.672,Vector3(0.239,0.235,0.07),GILT,Basis(Vector3.BACK,PI*0.25))
 
 func _clothes(a: Vector3, b: Vector3, number: int) -> void:
 	_wire(a,b,0.489,0.021)
@@ -277,7 +320,7 @@ func _clothes(a: Vector3, b: Vector3, number: int) -> void:
 		var hue: Color = [LINEN,PALE_BLUE,CLAY,CHALK][(j+number)%4]
 		var edge := along*(0.278+0.033*(j%3))
 		var drop := Vector3(0.032,0.587+0.152*(j%3),0.127)
-		wood.face(p-edge,p+edge,p+edge-drop,p-edge-drop,hue)
-		wood.face(p+edge,p-edge,p-edge-drop,p+edge-drop,hue)
+		wood.face(p-edge,p+edge,p+edge-drop,p-edge-drop,Color(hue,0.24))
+		wood.face(p+edge,p-edge,p-edge-drop,p+edge-drop,Color(hue,0.24))
 		for sign_side: int in [-1,1]:
 			wood.box(p+edge*sign_side*0.844,Vector3(0.052,0.115,0.044),EARTH)

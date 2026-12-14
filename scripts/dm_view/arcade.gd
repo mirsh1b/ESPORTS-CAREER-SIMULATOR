@@ -18,6 +18,9 @@ var plaster := Color("#cba47c")
 # from the same local frontage axes as the artwork. No scene nodes or shared
 # simulation geometry. High shells are ceilings; the others shorten the arm.
 var lens_bounds: Array[AABB] = []
+# Optional shared, spatially local batches for Dust II's individual faces.
+# An empty array keeps the normal single-block path for other builders.
+var sector: Array = []
 
 func _lens_box(mid: Vector3, span: Vector3) -> void:
 	lens_bounds.append((transform * AABB(mid - span * 0.5, span)).grow(0.225))
@@ -90,16 +93,39 @@ func stripe(section: Dictionary, index: int, materials: Array, plan: Layout) -> 
 
 func finish(materials: Array) -> void:
 	var parts := [stone,paint,wood,sky]
+	if sector.is_empty():
+		_emit(parts,materials)
+	else:
+		# Bake the exact original rotation + translation into the static
+		# vertices. The same transform is still used for labels and AABBs.
+		# This is a rigid frame, so normals rotate without a translation.
+		var turn := Transform3D(transform.basis,Vector3.ZERO)
+		for index in parts.size():
+			var source: Geo = parts[index]
+			if source._vertices.is_empty(): continue
+			var target: Geo = sector[index]
+			var first := target._vertices.size()
+			target._vertices.append_array(transform*source._vertices)
+			target._normals.append_array(turn*source._normals)
+			target._colors.append_array(source._colors)
+			target._uv.append_array(source._uv)
+			var triangles := source._indices
+			if first > 0:
+				for i in triangles.size(): triangles[i] += first
+			target._indices.append_array(triangles)
+		sector = []
+	stone = null
+	paint = null
+	wood = null
+	sky = null
+
+func _emit(parts: Array, materials: Array) -> void:
 	for index in parts.size():
 		var brush: Geo = parts[index]
 		if brush._vertices.is_empty(): continue
 		var piece := brush.attach(self,"flat")
 		piece.material_override = materials[index]
 		if index!=3: piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	stone = null
-	paint = null
-	wood = null
-	sky = null
 
 func _shutter(x: float, accent: Color) -> void:
 	var p := Vector3(x,1.513,0.082)
@@ -153,10 +179,44 @@ func _door(x: float, side: int) -> void:
 	stone.box(Vector3(x+1.452,1.75,0.27),Vector3(0.489,0.681,0.137),SHUTTER)
 	_sign(str(27+block*4),Vector3(x+1.452,1.75,0.347),0.181,LIME)
 
+# Flush inlays in the same opaque batches as the fittings. Nothing extends
+# across the jamb into the free opening. The reverse side faces the alley.
+func _jamb_inlay(frame: Transform3D, slug: String, inset: float, width: float, depth: float, number: int) -> void:
+	var size := width*0.422
+	var up := frame.basis.y
+	for side: int in [-1,1]:
+		for face: int in [-1,1]:
+			var right := frame.basis.x*face
+			var normal := frame.basis.z*face
+			var p := frame*Vector3(inset*side,1.644,face*(depth*0.5+0.006))
+			if slug == Layout.Maps.INFERNO:
+				# Forged anchor plates with a single warm brass fixing.
+				paint._panel(p,right*size,up*0.063,INK)
+				paint._panel(p+normal*0.004,right*0.041,up*0.148,STEEL)
+				paint._panel(p+normal*0.008,right*0.042,up*0.042,Color("#d4a762"))
+				continue
+			var tile := Color("#216b95") if slug == Layout.Maps.MIRAGE else (SHUTTER if number%2 else OXIDE)
+			paint._panel(p,right*size,up*0.121,tile)
+			var centre := p+normal*0.005
+			var u := right*size*0.784
+			var v := up*0.118
+			paint.face(centre-u,centre-v,centre+u,centre+v,LIME)
+			if slug == Layout.Maps.MIRAGE:
+				paint._panel(centre+normal*0.003,u*0.693,v*0.693,LIME)
+				paint._panel(centre+normal*0.007,u*0.374,v*0.374,tile)
+			else:
+				for sign_side: int in [-1,1]:
+					paint._panel(p+up*0.139*sign_side,right*size,up*0.009,Color("#e4b75f"))
+
 func opening(point: Vector2, axis: Vector2, half_width: float, index: int, materials: Array) -> void:
 	position = Layout.lift(point)
 	rotation.y = atan2(axis.x,axis.y)
 	var hue := Color.hex(FACADES[index % 9])
+	if index%3 != 1:
+		var radius := half_width-0.125
+		_jamb_inlay(Transform3D.IDENTITY,Layout.Maps.DUST,radius*1.1275,radius*0.255,0.74,index)
+	else:
+		_jamb_inlay(Transform3D.IDENTITY,Layout.Maps.DUST,half_width-0.016,0.322,0.663,index)
 	for s in [-1, 1]:
 		_lens_box(Vector3(s * (half_width + 0.137), 1.52, 0), Vector3(0.71, 3.04, 0.87))
 		if index % 3 != 1:

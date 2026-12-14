@@ -4273,8 +4273,7 @@ func _finish_match(result: Dictionary) -> void:
 		room_round = room_result.get("rounds",[]).size() if room_result.get("rounds",[]) is Array else 0
 		room_open = true
 		_npc_party_end("Серия остановлена: результат матча не засчитан.")
-		var recovery_queued: bool = SaveManager.queue_social_save(career)
-		_request_chat_read_save()
+		var recovery_queued := _queue_settled_checkpoint()
 		match_status = "Матч завершён, но результат не засчитан."
 		if not recovery_queued: match_status += " Диагностика в памяти, сохранение будет повторено."
 		_show_page("FACEIT")
@@ -4301,8 +4300,7 @@ func _finish_match(result: Dictionary) -> void:
 		section_preferences["MATCH"]="OVERVIEW"
 	pending_lobby = {}
 	room_round = result["rounds"].size()
-	var queued: bool = SaveManager.queue_social_save(career)
-	_request_chat_read_save()
+	var queued := _queue_settled_checkpoint()
 	match_status = "Матч завершён: %d - %d  |  %s ELO" % [int(result["our_score"]), int(result["enemy_score"]), _signed(int(result["elo_delta"]))]
 	if not queued:
 		match_status += "  |  Сохранение будет повторено."
@@ -4938,11 +4936,10 @@ func _career_action(action: String, tag: String = "") -> void:
 			pro_live_session={}
 			pro_live_stage=""
 			Calendar.cancel_match_start(career)
-			SaveManager.queue_social_save(career)
-			_request_chat_read_save()
 			ProCareer.note(career,"Матч не засчитан. Результат сохранён для диагностики.")
+			var recovery_queued := _queue_settled_checkpoint()
 			_show_page("CAREER")
-			_finish_activity()
+			_finish_activity(1 if recovery_queued else 0)
 			return
 		var duration:=int(ProCareer.state(career).get("last_manual_duration",60))
 		var participants: Array=session.get("participant_ids",[])
@@ -6065,6 +6062,17 @@ func _on_save_finished(path: String, _success: bool) -> void:
 
 # Monotonic wall time, independent of game clock speed or pause. Called only
 # at settled transaction boundaries. A busy writer or failed write is retried.
+func _queue_settled_checkpoint() -> bool:
+	# queue_social_save owns a complete snapshot, including previous pending
+	# changes. Do not copy the same world a second time 1.5 seconds later.
+	# Later edits still call _request_chat_read_save and pull the timer in.
+	if not SaveManager.queue_social_save(career):
+		_request_chat_read_save()
+		return false
+	next_autosave_ms = Time.get_ticks_msec()+AUTOSAVE_INTERVAL_MS
+	if is_instance_valid(browser_shell): browser_shell.call_deferred("flush_memory")
+	return true
+
 func _request_chat_read_save() -> void:
 	if not startup_complete or career.is_empty() or closing_career or close_requested: return
 	# Coalesce bursts while scrolling. The existing checkpoint path owns
@@ -6739,7 +6747,8 @@ func _finish_activity(save_result: int = -1) -> void:
 	if had_aim_live:
 		aim_live_session.clear()
 	var saved := SaveManager.stage_career(career) if save_result<0 else save_result==1
-	if saved: _request_chat_read_save()
+	# Only a stage-only activity still needs a near-term disk checkpoint.
+	if saved and save_result<0: _request_chat_read_save()
 	var destination := activity_return_page if active_page == "CALENDAR" and not activity_return_page.is_empty() else active_page
 	activity_return_page = ""
 	if had_aim_live or not (destination=="AIM" and AimUI.refresh_cups(self)):
@@ -7455,9 +7464,7 @@ func _simulate_calendar_days() -> void:
 	# Do not lock the UI waiting for disk. The writer owns an immutable snapshot.
 	# Explicit exit/slot changes still drain writes, and save errors stay visible.
 	var save_started := Time.get_ticks_usec()
-	var final_queued := SaveManager.queue_social_save(career)
-	if final_queued:
-		next_autosave_ms = Time.get_ticks_msec()+AUTOSAVE_INTERVAL_MS
+	var final_queued := _queue_settled_checkpoint()
 	planner_profile["final_save_submit_us"] = Time.get_ticks_usec()-save_started
 	planner_profile["total_us"] = Time.get_ticks_usec()-run_started
 	planner_profile["days"] = int(career["day"])-int(before["day"])
@@ -8514,6 +8521,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		Aim.expire(career)
 	aim_busy_ids.clear()
 	if has_meta("aim_display_cup"): remove_meta("aim_display_cup")
+	var recovery_save := -1
 	if result.is_empty():
 		if raw_result.is_empty():
 			Calendar.record(career,"AIM_DUEL",start,"MATCH ERROR · "+session_kind)
@@ -8521,7 +8529,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 			var rejected: Array = career.get("recovery_aim_results",[]) if career.get("recovery_aim_results",[]) is Array else []
 			rejected.append({"day":int(career.get("day",1)),"kind":session_kind,"result":raw_result.duplicate(true),"reason":"AIM_SETTLEMENT_REJECTED"})
 			career["recovery_aim_results"]=rejected
-			SaveManager.queue_social_save(career)
+			recovery_save = 1 if _queue_settled_checkpoint() else 0
 			aim_notice = "Матч завершён, но не засчитан. Результат сохранён для диагностики."
 	else:
 		Calendar.record(career, "AIM_DUEL", start, "%s %d:%d" % [result["mode"], result["our_score"], result["enemy_score"]])
@@ -8529,7 +8537,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		aim_history_filter = "ALL"
 		aim_history_page = 0
 		aim_history_index = 0
-	_finish_activity()
+	_finish_activity(recovery_save)
 
 # Opening this dialog never releases a seat. The confirmed callback
 # rechecks that exact event, refunds it once and retries normal admission.

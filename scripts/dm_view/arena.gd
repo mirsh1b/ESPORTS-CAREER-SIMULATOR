@@ -496,7 +496,8 @@ func _input(event: InputEvent) -> void:
 		return
 	var bounds := _visible_rect(picture)
 	var owned := stage.orbit_active()
-	var starting := not owned and event is InputEventMouseButton and event.pressed
+	var button := event as InputEventMouseButton
+	var starting: bool = not owned and button!=null and button.pressed
 	var blocked := not _can_use_arena(false,starting)
 	if not owned:
 		blocked = blocked or not bounds.has_point(event.position) or not _pointer_over_display()

@@ -1024,7 +1024,7 @@ func _append_exit_row(out: StreamCheckpoint.CapturedRows,keys: Array,i: int,enco
 # locally. Join the whole batch IN ORDER before a yield, pause/slot check or
 # return. Probe local row lengths and actual copy costs to avoid paying
 # pool overhead for small rows or keeping the pool if cloning dominates.
-func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,guard: Dictionary) -> bool:
+func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,guard: Dictionary,archive_maps: bool=false) -> bool:
 	var tree:=get_tree()
 	var live: Dictionary=guard["live"]
 	var key: String=guard["field"]
@@ -1076,14 +1076,21 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			_capture_status(guard,i+1,count)
 			await tree.process_frame
 			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
-			if not is_same(live.get(key),rows) or rows.size()!=count: return false
+			var observed: Variant=live.get(key)
+			if archive_maps:
+				if not observed is Dictionary or not is_same(observed,guard["origin"]): return false
+				observed=observed.get("maps")
+			if not is_same(observed,rows) or rows.size()!=count: return false
 			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 			if helpers>0 and Time.get_ticks_msec()>=next_memory_check:
 				helpers=mini(helpers,_exit_helpers())
 				next_memory_check=Time.get_ticks_msec()+1000
 	out.append("]" if keys.is_empty() else "}")
 	if not out.finish(): return false
-	print("SAVE EXIT | ",key," | ",Time.get_ticks_msec()-start_ms," ms | rows=",count," worker_rows=",completed," raw_bytes=",out.raw_bytes," buffer_bytes=",out.buffer_bytes)
+	if archive_maps:
+		guard["maps_ms"]=Time.get_ticks_msec()-start_ms
+	else:
+		print("SAVE EXIT | ",key," | ",Time.get_ticks_msec()-start_ms," ms | rows=",count," worker_rows=",completed," raw_bytes=",out.raw_bytes," buffer_bytes=",out.buffer_bytes)
 	return true
 
 # A settled exit must not deep-clone the rest of the world after capturing
@@ -1163,7 +1170,28 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 				if not ordinary_keys or child==ColdArchive.FIELD:
 					archive[child]=part.duplicate(true)
 					continue
+				# Only ordinary hot cards previously stringified as whole rows.
+				# Keep legacy/unusual shapes on the sliced writer below. Nested
+				# blocks are re-framed, so don't precompress them a second time.
 				var block:=StreamCheckpoint.CapturedRows.new(child)
+				if child=="maps" and part is Dictionary and part.size()>=StreamCheckpoint.LARGE_ROWS:
+					var ids: Array=part.keys()
+					var ordinary:=true
+					for id in ids:
+						if not id is String:
+							ordinary=false
+							break
+						var card: Variant=part[id]
+						if not card is Dictionary or card.size()>=StreamCheckpoint.LARGE_ROWS:
+							ordinary=false
+							break
+					if ordinary:
+						ids.sort()
+						guard["label"]="Карточки матчей"
+						if not await _capture_exit_table(block,part,ids,guard,true): return {}
+						guard["label"]="Архив профиля"
+						archive[child]=block
+						continue
 				if not await _capture_exit_rows(block,part,2,guard): return {}
 				if not block.finish(): return {}
 				archive[child]=block
@@ -1219,7 +1247,7 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> b
 		snapshot=_career_snapshot(source)
 	if snapshot.is_empty() or not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
-	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | previous_writer=",_autosave_thread.is_started())
+	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | maps_ms=",guard.get("maps_ms","-")," previous_writer=",_autosave_thread.is_started())
 	# Keep the old pending save until the replacement is complete. The same
 	# single writer applies previous cold-page acknowledgements before launch.
 	if _autosave_thread.is_started():

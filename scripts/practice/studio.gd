@@ -554,7 +554,10 @@ func _start() -> void:
 	_pause_button.text="Пауза"
 	_pause_button.show()
 	_release_focus()
-	_sound_options={"volume":Arena._volume,"muted":Arena._muted,"quality":Arena._quality}
+	_sound_options={
+		"volume":Arena._volume,"muted":Arena._muted,"quality":Arena._quality,
+		"last_audible":Arena._last_audible_volume,
+	}
 	_arena=Arena.new()
 	# Keep one frozen UI label per ID. The TAB order changes during the minute.
 	_run_ratings={}
@@ -669,6 +672,7 @@ func _discard() -> void:
 		Arena._volume=_sound_options.volume
 		Arena._muted=_sound_options.muted
 		Arena._quality=_sound_options.quality
+		Arena._last_audible_volume=_sound_options.last_audible
 		_sound_options.clear()
 	clock_speed_buttons.clear()
 	_debt=0.0

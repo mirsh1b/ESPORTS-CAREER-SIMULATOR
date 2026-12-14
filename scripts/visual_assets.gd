@@ -3,6 +3,7 @@ extends RefCounted
 const ClubMarks = preload("res://scripts/club_marks.gd")
 const Portraits = preload("res://scripts/player_portraits.gd")
 const CharacterArt = preload("res://scripts/npc_character_art.gd")
+const PortraitPack = preload("res://scripts/npc_portrait_pack.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const AthleteLife = preload("res://scripts/athlete_life.gd")
 const ARTHAS_AVATAR := "res://assets/characters/evil_arthas.webp"
@@ -29,6 +30,7 @@ static func cache_metrics() -> Dictionary:
 
 static func clear_cache() -> void:
 	_texture_cache.clear()
+	PortraitPack.clear_cache()
 
 static func _rng(key: String) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
@@ -48,8 +50,6 @@ static func _texture(key: String, source: String) -> Texture2D:
 # Optional offline facepack; never fetch images while drawing the interface.
 # Public NPC IDs are stable and alt accounts deliberately have no facepack lookup.
 static func facepack_texture(id: String) -> Texture2D:
-	# The bespoke fictional avatar takes precedence over generic facepacks.
-	if Special.is_identity(id) or AthleteLife.DATA.has(id): return null
 	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int():
 		return null
 	var key := "facepack:" + id
@@ -59,6 +59,16 @@ static func facepack_texture(id: String) -> Texture2D:
 	for base in ["user://facepack/","res://assets/facepack/"]:
 		var path: String = base + id + ".webp"
 		var texture: Texture2D = null
+		# A private local override always wins. Only replace known ink art;
+		# don't load the superseded WebP, or fall back to it if import failed.
+		if base.begins_with("res://"):
+			if Special.is_identity(id) or AthleteLife.DATA.has(id):
+				return null
+			if PortraitPack.replaces_illustration(id):
+				texture = _named_character(id)
+				if texture == null:
+					texture = PortraitPack.replacement(id)
+				return _texture_cache.store(key, texture)
 		if base.begins_with("res://") and ResourceLoader.exists(path,"Texture2D"):
 			texture = ResourceLoader.load(path,"Texture2D") as Texture2D
 		elif FileAccess.file_exists(path):
@@ -72,19 +82,20 @@ static func facepack_texture(id: String) -> Texture2D:
 			return _texture_cache.store(key,texture)
 	return null
 
+static func _named_character(id: String) -> Texture2D:
+	if Special.is_identity(id) and ResourceLoader.exists(ARTHAS_AVATAR,"Texture2D"):
+		return ResourceLoader.load(ARTHAS_AVATAR,"Texture2D") as Texture2D
+	var photo_path := "res://assets/characters/" + id + ".webp"
+	if ResourceLoader.exists(photo_path,"Texture2D"):
+		return ResourceLoader.load(photo_path,"Texture2D") as Texture2D
+	return null
+
 static func character_texture(id: String) -> Texture2D:
 	var key := "character_art:" + id
 	var cached := _texture_cache.lookup(key)
 	if cached != null: return cached
-	if Special.is_identity(id) and ResourceLoader.exists(ARTHAS_AVATAR,"Texture2D"):
-		var custom := ResourceLoader.load(ARTHAS_AVATAR,"Texture2D") as Texture2D
-		if custom!=null: return _texture_cache.store(key,custom)
-	# Any explicitly bundled character portrait wins over the generic vector fallback.
-	# This covers media NPCs as well as athletes and keeps avatars offline.
-	var photo_path := "res://assets/characters/"+id+".webp"
-	if ResourceLoader.exists(photo_path,"Texture2D"):
-		var photo := ResourceLoader.load(photo_path,"Texture2D") as Texture2D
-		if photo!=null: return _texture_cache.store(key,photo)
+	var custom := _named_character(id)
+	if custom != null: return _texture_cache.store(key, custom)
 	if AthleteLife.DATA.has(id):
 		var athlete_path := "res://assets/characters/"+id+".svg"
 		if ResourceLoader.exists(athlete_path,"Texture2D"):
@@ -95,61 +106,29 @@ static func character_texture(id: String) -> Texture2D:
 	return null if source.is_empty() else _texture(key,source)
 
 static func portrait(id: String) -> Texture2D:
+	# The supplied key is public identity *or* a public account seed. Never
+	# resolve an alias, purchased account or new registration back to its owner.
+	var fallback_key := "portrait_fallback:" + id
+	var cached := _texture_cache.lookup(fallback_key)
+	if cached != null:
+		return cached
 	var photo := facepack_texture(id)
 	if photo != null:
 		return photo
-	var illustration := character_texture(id)
-	if illustration != null:
-		return illustration
-	var key := "portrait:" + id
-	var cached := _texture_cache.lookup(key)
-	if cached != null:
-		return cached
-	var rng := _rng(id)
-	var skin: String = SKINS[rng.randi_range(0, SKINS.size() - 1)]
-	var hair: String = HAIR[rng.randi_range(0, HAIR.size() - 1)]
-	var accent: String = COLORS[rng.randi_range(0, COLORS.size() - 1)]
-	var shape := rng.randi_range(0, 3)
-	var beard := rng.randi_range(0, 3)
-	var eyes := rng.randi_range(0, 3)
-	var jaw := rng.randi_range(31, 37)
-	var nose := rng.randi_range(60, 67)
-	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">'
-	svg += '<rect width="128" height="128" rx="14" fill="#192434"/><path d="M0 94L91 0H128V29L28 128H0Z" fill="%s" opacity=".17"/><circle cx="64" cy="59" r="48" fill="none" stroke="%s" stroke-width="1.5" opacity=".45"/>' % [accent, accent]
-	svg += '<path d="M14 128V111Q16 101 48 94L51 84H77L80 94Q112 101 114 111V128Z" fill="#252f43"/><path d="M45 95L64 110L83 95L76 85H52Z" fill="%s"/><path d="M24 128L36 103L49 100L64 112L79 100L92 103L104 128" fill="none" stroke="%s" stroke-width="4"/><path d="M54 109L64 116L74 109" stroke="#0e1624" stroke-width="3" fill="none"/>' % [skin, accent]
-	# Broad jaw and short male hairstyles, with varied eyebrows, stubble and headsets.
-	svg += '<ellipse cx="35" cy="65" rx="6" ry="10" fill="%s"/><ellipse cx="93" cy="65" rx="6" ry="10" fill="%s"/><path d="M35 44Q35 19 64 19Q93 19 93 44L91 72Q88 83 %d 91Q64 103 %d 91Q40 83 37 72Z" fill="%s"/>' % [skin, skin, 128-jaw, jaw, skin]
-	var styles := [
-		"M34 53L32 36Q34 17 58 16Q85 12 95 35L94 55L85 42L47 39L39 55Z",
-		"M34 55L32 35Q40 13 65 15L88 20L98 34L93 55L86 37L74 32L50 43L40 41Z",
-		"M34 56L33 32Q39 20 57 19L80 17L94 28L96 55L87 41L41 40Z",
-		"M34 53L32 34L40 24L52 20L63 12L75 20L88 22L96 36L92 54L85 42L43 41Z"
-	]
-	svg += '<path d="%s" fill="%s"/>' % [styles[shape], hair]
-	svg += '<path d="M43 54L56 %dM72 %dL85 54" stroke="%s" stroke-width="3.5" stroke-linecap="round"/><ellipse cx="50" cy="61" rx="3" ry="2.3" fill="#20232c"/><ellipse cx="78" cy="61" rx="3" ry="2.3" fill="#20232c"/><path d="M64 60L%d 73L67 75" stroke="#56392d" opacity=".40" stroke-width="2" fill="none"/>' % [52+eyes,52+eyes,hair,nose]
-	if beard == 1 or beard == 2:
-		svg += '<path d="M39 73Q44 79 53 81L64 78L75 81Q84 79 89 73L87 85L76 92L64 97L52 92L41 85Z" fill="%s" opacity="%s"/>' % [hair, ".68" if beard == 1 else ".35"]
-	if beard == 3:
-		svg += '<path d="M54 78L64 76L74 78L72 81H56Z" fill="%s" opacity=".8"/>' % hair
-	svg += '<path d="M57 83Q64 85 71 83" fill="none" stroke="#5d3b35" stroke-width="2" stroke-linecap="round"/>'
-	if rng.randf() < 0.45:
-		svg += '<path d="M30 62V43Q30 18 64 18Q98 18 98 43V62" stroke="#101822" stroke-width="7" fill="none"/><rect x="25" y="52" width="12" height="24" rx="5" fill="#101822"/><rect x="91" y="52" width="12" height="24" rx="5" fill="#101822"/><path d="M97 72Q96 88 77 88" stroke="%s" stroke-width="3" fill="none"/>' % accent
-	elif rng.randf() < 0.28:
-		svg += '<rect x="40" y="55" width="20" height="13" rx="4" stroke="#20252c" stroke-width="2" fill="none"/><rect x="68" y="55" width="20" height="13" rx="4" stroke="#20252c" stroke-width="2" fill="none"/><path d="M60 59H68" stroke="#20252c" stroke-width="2"/>'
-	svg += '</svg>'
-	return _texture(key, svg)
+	# Custom characters and scouts can supply their own named WebP. The
+	# legacy vector API is retained for explicit callers only, not automatic UI.
+	if id.begins_with("npc_") and id.trim_prefix("npc_").is_valid_int():
+		photo = _named_character(id)
+	if photo == null:
+		photo = PortraitPack.fallback(id)
+	return _texture_cache.store(fallback_key, photo)
 
-# All avatars are original, local SVG art. Five distinct styles, stable per public account.
-# The unique identity tiles also distinguish NPCs whose colors/shapes happen to match.
+# Preserve all 30 explicitly chosen account icons and their original seeds.
+# Automatic profiles and compact avatars share the same portrait.
 static func avatar(id: String, choice: int = -1) -> Texture2D:
 	if choice < 0:
-		var photo := facepack_texture(id)
-		if photo != null:
-			return photo
-		var illustration := character_texture(id)
-		if illustration != null:
-			return illustration
-	var selected := posmod(id.hash(),30) if choice < 0 else posmod(choice,30)
+		return portrait(id)
+	var selected := posmod(choice,30)
 	var key := "avatar_v3:" + id + ":" + str(selected)
 	var cached := _texture_cache.lookup(key)
 	if cached != null:
@@ -208,12 +187,17 @@ static func avatar(id: String, choice: int = -1) -> Texture2D:
 static func account_avatar(c: Dictionary, id: String, account_id: String = "") -> Texture2D:
 	if id!="you":
 		var accounts=load("res://scripts/faceit_accounts.gd")
-		var row: Dictionary=accounts.alias_record(c,id) if id.begins_with("npc_alt_") else accounts.owner(c,id)
+		var is_alias := id.begins_with("npc_alt_")
+		var row: Dictionary=accounts.alias_record(c,id) if is_alias else accounts.owner(c,id)
 		var selection:=int(row.get("avatar_choice",row.get("faceit_avatar_choice",-1)))
 		if selection<0:
 			var portrait:=Portraits.texture(int(row.get("avatar_portrait",row.get("faceit_avatar_portrait",-1))))
 			if portrait!=null: return portrait
-		return avatar(str(row.get("avatar_seed",row.get("faceit_avatar_seed",id))),selection)
+		var public_seed := str(row.get("avatar_seed",row.get("faceit_avatar_seed",id)))
+		# Even legacy aliases with an owner ID copied into their seed stay private.
+		if is_alias and (public_seed == str(row.get("owner","")) or public_seed == accounts.owner_id(id)):
+			public_seed = id
+		return avatar(public_seed,selection)
 	var state_value: Variant = c.get("faceit_accounts",{})
 	var state: Dictionary = state_value if state_value is Dictionary else {}
 	var key := str(state.get("active","main")) if account_id.is_empty() else account_id
@@ -376,6 +360,8 @@ static func aim_arena_art(mode: String, source_path: String = "") -> Texture2D:
 static func view(texture: Texture2D, dimensions: Vector2) -> TextureRect:
 	var rect := TextureRect.new()
 	rect.texture = texture
+	if texture != null and texture.has_meta(&"portrait_mips"):
+		rect.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	rect.custom_minimum_size = dimensions
 	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

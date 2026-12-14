@@ -92,17 +92,14 @@ static func portrait(ui,id: String) -> Texture2D:
 	if id=="you":
 		var chosen:=Art.Portraits.texture(Art.Portraits.choice(ui.career))
 		if chosen!=null: return chosen
-	else:
-		var photo_tex:=Art.facepack_texture(id)
-		if photo_tex!=null: return photo_tex
-		var person:=preload("res://scripts/faceit_accounts.gd").owner(ui.career,id)
-		var selected:=Art.Portraits.texture(int(person.get("faceit_avatar_portrait",-1)))
-		if selected!=null: return selected
+	# Use only the selected account: owner() also resolves hidden aliases.
 	return Art.account_avatar(ui.career,id)
 
 static func picture(parent: Control,texture: Texture2D,height: float,width: float=0,cover: bool=true) -> TextureRect:
 	var img:=TextureRect.new()
 	img.texture=texture
+	if texture!=null and texture.has_meta(&"portrait_mips"):
+		img.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	img.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED if cover else TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	img.custom_minimum_size=Vector2(width,height)

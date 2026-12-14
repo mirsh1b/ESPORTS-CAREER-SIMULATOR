@@ -26,8 +26,9 @@ func construct(plan: Layout) -> void:
 	finish(materials)
 	var cells := []
 	var faces := []
+	var prefix := Geo.FacePrefix.new()
 	for room in plan.zones.size():
-		cells.append([Geo.new(),Geo.new(),Geo.new(),Geo.new()])
+		cells.append([Geo.new(prefix),Geo.new(prefix),Geo.new(prefix),Geo.new(prefix)])
 		faces.append([])
 	var alleys := PackedInt32Array()
 	for index in plan.walls.size():
@@ -65,6 +66,7 @@ func construct(plan: Layout) -> void:
 			Furnishing.draw(kind,foot,extent,stone,paint,wood)
 	for cell: Array in cells: _emit(cell,materials)
 	cells.clear()
+	prefix = null
 	_use_cell([Geo.new(),Geo.new(),Geo.new(),Geo.new()])
 	_landmarks(plan)
 	finish(materials)

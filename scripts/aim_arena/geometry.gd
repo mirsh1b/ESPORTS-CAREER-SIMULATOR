@@ -13,6 +13,17 @@ static var _finishes := {}
 static var _rings := {}
 static var _folds := {}
 
+# Opt-in scratch space for one set of static facade batches. Their first
+# run of panels always starts at vertex zero, in the same quad order.
+class FacePrefix:
+	var vertices := 0
+	var indices := PackedInt32Array()
+
+var _prefix: FacePrefix
+
+func _init(prefix: FacePrefix=null) -> void:
+	_prefix = prefix
+
 
 func _point(p: Vector3, n: Vector3, color: Color, uv: Vector2) -> void:
 	_vertices.append(p)
@@ -32,6 +43,25 @@ func _quad(at: int, a: int, b: int, c: int, d: int) -> void:
 	_indices[at+5] = c
 
 
+# No prefix may survive a change of topology. Give this mesh a separate
+# slice before writing any subsequent strips, caps, reliefs or panels.
+func _seal_faces() -> void:
+	if _prefix==null: return
+	var vertices := _vertices.size()
+	var needed := (vertices >> 2)*6
+	if _prefix.vertices<vertices:
+		_indices = _prefix.indices
+		var at := _indices.size()
+		_indices.resize(needed)
+		for start in range(_prefix.vertices,vertices,4):
+			_quad(at,start,start+1,start+2,start+3)
+			at += 6
+		_prefix.vertices = vertices
+		_prefix.indices = _indices
+	_indices = _prefix.indices.slice(0,needed)
+	_prefix = null
+
+
 # The object is private to the builder. Reserve one contiguous block for a
 # box or panel run, even when it follows unrelated lofts or cap triangles.
 # The vertex and index cursors are independent in these mixed surfaces.
@@ -41,7 +71,7 @@ func _reserve_faces(start: int, at: int, count: int) -> void:
 	_normals.resize(size)
 	_colors.resize(size)
 	_uv.resize(size)
-	_indices.resize(at + count*6)
+	if _prefix==null: _indices.resize(at + count*6)
 
 
 func _write_face(start: int, at: int, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
@@ -64,7 +94,7 @@ func _write_face(start: int, at: int, a: Vector3, b: Vector3, c: Vector3, d: Vec
 	_uv[start+1] = Vector2(b.dot(tex_x), b.dot(tex_y))
 	_uv[start+2] = Vector2(c.dot(tex_x), c.dot(tex_y))
 	_uv[start+3] = Vector2(d.dot(tex_x), d.dot(tex_y))
-	_quad(at,start,start+1,start+2,start+3)
+	if _prefix==null: _quad(at,start,start+1,start+2,start+3)
 
 
 func face(a: Vector3, b: Vector3, c: Vector3, d: Vector3, color: Color) -> void:
@@ -146,6 +176,7 @@ static func _fold_terms(sides: int, rows: int, reuse: bool) -> PackedFloat64Arra
 # optional ambient-occlusion multiplier]. Cloth makes the creases
 # asymmetric, without using simulation RNG or mutating match state.
 func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0) -> void:
+	if _prefix!=null: _seal_faces()
 	var first := _vertices.size()
 	var cursor := first
 	var step := sides + 1
@@ -218,6 +249,7 @@ func cross_sections(sections: Array, color: Color, sides: int, shape: float) -> 
 # A decorative relief with explicit UVs in the plane of the design. Both
 # sides share the swatch. No internal detail, collisions or gameplay state.
 func relief(outline: PackedVector2Array, depth: float, shade: Color, bounds: Rect2, z := 0.0) -> void:
+	if _prefix!=null: _seal_faces()
 	var triangles := Geometry2D.triangulate_polygon(outline)
 	for sign_z in [-1, 1]:
 		var start := _vertices.size()
@@ -282,6 +314,7 @@ static func finish(kind: String) -> Material:
 
 
 func attach(parent: Node3D, kind := "cloth") -> MeshInstance3D:
+	if _prefix!=null: _seal_faces()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = _vertices

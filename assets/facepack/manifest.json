@@ -1502,41 +1502,25 @@
       "id": "npc_0206",
       "name": "moonwalk",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "5d3fcb2047bd147744fc4b12ed41e25c6d9de9b5",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "ca3db99c3b0cf82b0847d1c6682354666328ce3a"
     },
     {
       "id": "npc_0207",
       "name": "olimp",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e2b1fd9a1f295f5fdc4f21338d4d0bafcf7b07e7",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "08799198aa8719af1722b0cb4ec8693730a237fd"
     },
     {
       "id": "npc_0208",
       "name": "reiko",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "9ac4a8ec3662c7f3a6612798201a6e80699f2c2c",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "4e51edb643b1ff729eb348fdff4a55dbf263dd60"
     },
     {
       "id": "npc_0209",
       "name": "SaMey",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "af7f79ffa1e4975eda07329a840817bf29af427b",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "efff030741bf1a9bd578afb54b0ec7ad2405fcd9"
     },
     {
       "id": "npc_0210",
@@ -1566,41 +1550,25 @@
       "id": "npc_0214",
       "name": "zorte",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "f4ba7c5b5d95856021902319a720c4f6fff66361",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "e386663510e0fcc28744ae48ae4495808ede1379"
     },
     {
       "id": "npc_0215",
       "name": "C4LLM3SU3",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "1609097aff55fd3ba50fd05781822ba8e8adcdc5",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "07a48adaf29dbe6439a437506a2f827466f5b493"
     },
     {
       "id": "npc_0216",
       "name": "EmiliaQAQ",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "9848f398332f749a228e1779364b2d33e29e1ef6",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "c27f847bbbe13fa5934a0d6b230357fd6a3eea8d"
     },
     {
       "id": "npc_0217",
       "name": "Starry",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e27f76d3c9e34fd025ee629543e2a1551b10c037",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "6505802fd9305b93f80202be5af4a977d8653b71"
     },
     {
       "id": "npc_0218",

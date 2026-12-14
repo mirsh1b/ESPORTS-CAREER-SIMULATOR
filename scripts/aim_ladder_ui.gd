@@ -48,14 +48,14 @@ func build(ui, page: Control, state: Dictionary) -> void:
 	table.name = "AimLadderTable"
 	table.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	table.get_parent().size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	var top: HBoxContainer = hub.row(_box(table, PANEL, 20, 14), 16)
-	_text(top, "Общий рейтинг", 25, INK, true)
+	var top: HBoxContainer = hub.row(_box(table, PANEL, 18, 11), 14)
+	_text(top, "Общий рейтинг", 24, INK, true)
 	_text(top, "Все дисциплины   /   За всё время", 16, DIM).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_text(top, "В рейтинге:  %d из %d" % [active, ranks.size()], 16, DIM, true)
 	_standing(ui, body if rail else table, state, ranks, active, mine, visible, per_page, rail)
 	var widths := _widths(table_width)
 	var head: HBoxContainer = hub.row(_box(table, HEADER, 8, 0), 0)
-	head.custom_minimum_size.y = 42
+	head.custom_minimum_size.y = 38
 	_cell(head, "Место", widths[0], DIM, 15)
 	var name_column := _cell(head, "Игрок", 0, DIM, 15)
 	name_column.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -77,10 +77,11 @@ func build(ui, page: Control, state: Dictionary) -> void:
 		var empty := _box(table, PANEL, 20, 32)
 		_cell(empty, "Рейтинг пока пуст", 0, INK, 22, true)
 		_cell(empty, "Здесь появятся участники рейтинговых дуэлей.", 0, DIM, 16)
+	var context: Dictionary = hub.ladder_context(ui.career)
 	for i in range(start, stop):
-		_player_row(ui, table, ranks[i], i + 1, state, widths, row_height)
+		_player_row(ui, table, ranks[i], i + 1, state, widths, row_height, context)
 	if not visible:
-		_player_row(ui, table, player, mine, state, widths, row_height)
+		_player_row(ui, table, player, mine, state, widths, row_height, context)
 	_pager(ui, table, current, pages, start, stop, active)
 	if int(state["rating_version"]) < Aim.RATING_VERSION:
 		_text(table, "   История прежнего рейтинга сохранена.", 14, DIM)
@@ -95,7 +96,7 @@ func _widths(width: float) -> Array:
 		maxi(132, roundi(198 * factor)), maxi(94, roundi(166 * factor)), roundi(108 * factor)
 	]
 
-func _player_row(ui, table: Control, entry: Dictionary, rank: int, state: Dictionary, widths: Array, height: int) -> void:
+func _player_row(ui, table: Control, entry: Dictionary, rank: int, state: Dictionary, widths: Array, height: int, context: Dictionary) -> void:
 	var id := str(entry["id"])
 	var own := id == "you"
 	var profile: Dictionary = ui.career if own else World.profile(ui.career, id)
@@ -113,29 +114,23 @@ func _player_row(ui, table: Control, entry: Dictionary, rank: int, state: Dictio
 	place.custom_minimum_size.x = widths[0]
 	row.add_child(place)
 	place.add_child(RankBadge.create(rank, own, 42))
-	var person: HBoxContainer = hub.row(row, 12)
+	var person: HBoxContainer = hub.row(row, 8)
 	person.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hub.avatar(person, ui, id, 42)
-	var info: VBoxContainer = hub.column(person, 1)
-	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var nick: Button = hub.profile_link(ui, info, id, str(entry["name"]), 18, AMBER if own else INK)
-	nick.add_theme_font_override("font", BOLD)
 	var day := int(ui.career.get("day", 1))
-	var details := Age.hint(profile, day, ui.ui_language)
-	if not details.is_empty():
-		nick.tooltip_text += "\n" + details
-	if not own:
-		nick.tooltip_text += "\nТитулы AIM / призовые: %d / $%d" % [int(stats.get("cup_titles", 0)), int(stats.get("cup_prize", 0))]
 	var role := Role.preferred(profile)
 	var age := Age.caption(profile, day, ui.ui_language)
 	var extra := "Ты" if own else ""
 	if not age.is_empty():
 		extra += ("   ·   " if own else "") + age
 	if not widths[1]:
-		extra += ("   ·   " if not extra.is_empty() else "") + role
-	if not extra.is_empty():
-		var sub: Label = hub.label(extra, 15, DIM)
-		info.add_child(sub)
+		extra += ("   ·   " if not extra.is_empty() else "") + Role.title(role, true)
+	var nick: Button = hub.ladder_identity(ui, person, id, str(entry["name"]), 18, AMBER if own else INK, context, extra)
+	var details := Age.hint(profile, day, ui.ui_language)
+	if not details.is_empty():
+		nick.tooltip_text += "\n" + details
+	if not own:
+		nick.tooltip_text += "\nТитулы AIM / призовые: %d / $%d" % [int(stats.get("cup_titles", 0)), int(stats.get("cup_prize", 0))]
 	if widths[1]:
 		var tag := _cell(row, Role.title(role, true), widths[1], Role.ink(role), 16)
 		tag.mouse_filter = Control.MOUSE_FILTER_PASS

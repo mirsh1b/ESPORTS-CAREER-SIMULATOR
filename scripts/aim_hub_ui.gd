@@ -10,6 +10,7 @@ const SharedSkin = preload("res://scripts/interface_ui.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const FaceitBadge = preload("res://scripts/faceit_level_badge.gd")
+const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Assets = preload("res://scripts/visual_assets.gd")
 const LiveDuelView = preload("res://scripts/aim_live_duel_view.gd")
@@ -245,6 +246,57 @@ static func profile_link(ui,parent: Control,id: String,caption: String,font_size
 	parent.add_child(link)
 	return link
 
+# AIM uses player identities, not FACEIT aliases. Index live contracts once
+# per board redraw, never while ranking or in a saved monthly snapshot.
+static func ladder_context(career: Dictionary) -> Dictionary:
+	return ClubBadge.ui_context(career,false)
+
+static func _ladder_player(career: Dictionary,id: String) -> Dictionary:
+	if id=="you": return career
+	if id.is_empty() or id.begins_with("npc_alt_"): return {}
+	var person := FaceitAccounts.owner(career,id)
+	if str(person.get("id",""))!=id or bool(person.get("is_alias",false)): return {}
+	if person.has("retired_day") or bool(person.get("retired",false)): return {}
+	return person
+
+static func _ladder_team(ui,id: String,person: Dictionary,context: Dictionary) -> String:
+	var tag := ClubBadge.current(ui,id,true,context)
+	if not tag.is_empty(): return ClubBadge.title(tag)
+	# Read the actual amateur side, not a draft, invitation or former lineup.
+	var pro: Dictionary = ui.career.get("pro_career",{})
+	var team: Dictionary = pro.get("amateur",{})
+	if pro.get("contract",{}).is_empty() and not team.is_empty() and not bool(team.get("archived",false)):
+		if id=="you" or id in team.get("roster",[]):
+			return str(team.get("name","")).strip_edges()
+	if id=="you": return ""
+	var mix_id := str(person.get("career_life",{}).get("mix",""))
+	if mix_id.is_empty(): return ""
+	var mix: Dictionary = ui.career.get("living_world",{}).get("mixes",{}).get(mix_id,{})
+	return str(mix.get("name","")).strip_edges() if id in mix.get("roster",[]) else ""
+
+static func ladder_identity(ui,parent: Control,id: String,caption: String,font_size: int,tint: Color,context: Dictionary,detail: String = "",badge_size: float = 32.0) -> Button:
+	var person := _ladder_player(ui.career,id)
+	var team := ""
+	if not person.is_empty():
+		var elo := _primary_faceit_elo(ui.career,id)
+		if elo>=100:
+			var badge := FaceitBadge.make(elo,ui.ui_language=="ru",badge_size,0,FaceitBadge.COMPACT_MATCH_SIZE)
+			badge.tooltip_text = "FACEIT · основной аккаунт\n" + badge.tooltip_text
+			parent.add_child(badge)
+		team = _ladder_team(ui,id,person,context)
+	var copy := column(parent,0)
+	copy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var nick := profile_link(ui,copy,id,caption,font_size,tint)
+	nick.add_theme_font_override("font",BOLD)
+	if not team.is_empty():
+		nick.tooltip_text += "\nКоманда: " + team
+		detail += ("   ·   " if not detail.is_empty() else "") + team
+	if not detail.is_empty():
+		var sub := label(detail,15 if font_size>=18 else 14,MUTED if team.is_empty() else SKY)
+		sub.mouse_filter = Control.MOUSE_FILTER_PASS
+		copy.add_child(sub)
+	return nick
+
 static func profile_line(ui,parent: Control,title: String,id: String,tint: Color = WHITE) -> void:
 	var r := row(parent,5)
 	var key := label(title,13,MUTED,true)
@@ -424,18 +476,22 @@ static func _divider(parent: Control, tall: bool = false) -> void:
 		divider.custom_minimum_size.y = 1
 	parent.add_child(divider)
 
-static func brand_bar(parent: Control, subtitle: String, compact: bool = false) -> HBoxContainer:
+static func brand_bar(parent: Control, subtitle: String, compact: bool = false, dense: bool = false) -> HBoxContainer:
 	var frame := PanelContainer.new()
-	frame.add_theme_stylebox_override("panel",_flat(PANEL,10,16,8))
+	frame.add_theme_stylebox_override("panel",_flat(PANEL,10,14 if dense else 16,5 if dense else 8))
 	parent.add_child(frame)
 	frame.add_child(HeroPattern.new())
 	var hero := column(frame,0)
 	hero.name = "AimHero"
-	var bar := row(hero,12 if compact else 16)
-	bar.custom_minimum_size.y = 40 if compact else 48
+	var bar := row(hero,12 if compact or dense else 16)
 	var wordmark := ArenaBrand.new()
 	wordmark.name = "AimHubLogo"
-	wordmark.custom_minimum_size = Vector2(140,36) if compact else Vector2(169,44)
+	if dense:
+		bar.custom_minimum_size.y = 38 if compact else 42
+		wordmark.custom_minimum_size = Vector2(134,34) if compact else Vector2(148,38)
+	else:
+		bar.custom_minimum_size.y = 40 if compact else 48
+		wordmark.custom_minimum_size = Vector2(140,36) if compact else Vector2(169,44)
 	wordmark.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	wordmark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(wordmark)
@@ -636,11 +692,11 @@ static func build(ui) -> void:
 	var busy: bool = ui.activity_busy or ui.match_busy
 	var size := UISizes.workspace_size(ui)
 	var compact := size.x<1050.0
-	var root := column(ui.page_container,8)
+	var root := column(ui.page_container,6)
 	root.name = "AimHubWebsite"
 	root.theme = platform_theme()
-	var browser := brand_bar(root,"Арена дуэлей 1 на 1",compact)
-	avatar(browser,ui,"you",36 if compact else 42)
+	var browser := brand_bar(root,"Арена дуэлей 1 на 1",compact,true)
+	avatar(browser,ui,"you",34 if compact else 38)
 	var profile := column(browser,0)
 	profile.size_flags_horizontal = Control.SIZE_SHRINK_END
 	profile.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -662,24 +718,24 @@ static func build(ui) -> void:
 	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close.custom_minimum_size.x = 106
 	close.disabled = busy
-	var page := column(root,12)
+	var page := column(root,9)
 	var nav := PanelContainer.new()
-	nav.add_theme_stylebox_override("panel",_flat(PANEL,9,5,4))
+	nav.add_theme_stylebox_override("panel",_flat(PANEL,9,5,3))
 	page.add_child(nav)
 	var tabs := HFlowContainer.new()
-	tabs.add_theme_constant_override("h_separation",6)
-	tabs.add_theme_constant_override("v_separation",5)
+	tabs.add_theme_constant_override("h_separation",4)
+	tabs.add_theme_constant_override("v_separation",4)
 	nav.add_child(tabs)
 	var icons := {"DUELS":"AIM","CUPS":"TOURNAMENTS","HISTORY":"STATS","LADDER":"LADDER","MONTHLY":"CALENDAR","PROFILES":"ROSTER"}
 	for tab in TABS + ["TRAINING"]:
 		var develops: bool = tab=="TRAINING"
 		var caption := "Тренировки и навыки" if develops else _tab_name(ui,tab)
 		var callback := Callable(ui,"_open_career_page").bind("TRAINING") if develops else Callable(ui,"_aim_switch_tab").bind(tab)
-		var b := action(tabs,caption,callback,false,false,38)
+		var b := action(tabs,caption,callback,false,false,34)
 		b.name = "AimDevelopment" if develops else "AimTab"+tab
 		b.icon = Assets.nav_icon(str(icons.get(tab,"TRAINING")))
 		style_tab(b,ui.aim_tab==tab)
-		b.custom_minimum_size.x = ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+68.0
+		b.custom_minimum_size.x = ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+60.0
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		b.disabled = busy
 
@@ -1361,18 +1417,18 @@ static func _queue_widget(ui,parent: Control,offer: Dictionary,remaining: int) -
 
 # Keep the entire performance line in one strip, not seven individual cards.
 static func _record_line(parent: Control, title: String, records: Array, wide: bool) -> void:
-	var frame := panel(parent,"",Color.TRANSPARENT,PANEL,14)
-	var bar: Control = row(frame,16) if wide else column(frame)
-	var heading_label := strong_label(title,26)
-	heading_label.custom_minimum_size.x = 246
+	var frame := panel(parent,"",Color.TRANSPARENT,PANEL,10)
+	var bar: Control = row(frame,12) if wide else column(frame)
+	var heading_label := strong_label(title,24)
+	heading_label.custom_minimum_size.x = 220
 	heading_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	bar.add_child(heading_label)
-	var stats := row(bar,16 if wide else 6)
+	var stats := row(bar,12 if wide else 6)
 	for item in records:
 		if wide: _divider(stats,true)
-		var pair := column(stats,1)
+		var pair := column(stats,0)
 		pair.add_child(label(str(item[0]),15,MUTED))
-		pair.add_child(strong_label(str(item[1]),24,item[2]))
+		pair.add_child(strong_label(str(item[1]),22,item[2]))
 
 static func _duel_ink(mode: String) -> Color:
 	match mode:
@@ -1422,16 +1478,17 @@ static func _discipline(parent: Control, index: int, stats: Dictionary, compact:
 	var fade := Assets.view(shade,Vector2.ZERO)
 	fade.stretch_mode = TextureRect.STRETCH_SCALE
 	art.add_child(fade)
-	var copy := panel(art,"",Color.TRANSPARENT,Color.TRANSPARENT,12)
+	var copy := panel(art,"",Color.TRANSPARENT,Color.TRANSPARENT,10)
 	var status := fixed_label("✓  ВЫПАЛО" if selected else ("ШАНС  1/3" if draw.is_empty() else "—"),14,BG if selected else WHITE)
 	status.add_theme_stylebox_override("normal",_flat(ORANGE if selected else Color(BG,0.88),5,10,5))
 	status.size_flags_horizontal = Control.SIZE_SHRINK_END
 	copy.add_child(status)
 	copy.add_spacer(false)
-	var word := strong_label(mode,34 if compact else 44,WHITE)
+	var word := strong_label(mode,32 if compact else 40,WHITE)
 	word.add_theme_font_override("font",BRAND)
 	copy.add_child(word)
-	var details := panel(layers,"",Color.TRANSPARENT,Color.TRANSPARENT,10)
+	var details := panel(layers,"",Color.TRANSPARENT,Color.TRANSPARENT,8)
+	details.add_theme_constant_override("separation",6)
 	details.add_child(label(Aim.map_pool_description(mode),15,WHITE))
 	var numbers := row(details)
 	var record := label("Победы    %d / %d"%[wins,games],15,MUTED)
@@ -1465,11 +1522,11 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	if not offer.is_empty():
 		duel_tabs.set_meta("offer_end",(int(ui.career["day"])-1)*1440+_cash_offer_deadline(offer))
 	var arena: Control = views[0]
-	arena.add_theme_constant_override("separation",12)
-	var content: Control = row(arena,12) if wide else column(arena)
-	var selection := panel(content,"",LINE,PANEL,14)
+	arena.add_theme_constant_override("separation",10)
+	var content: Control = row(arena,10) if wide else column(arena)
+	var selection := panel(content,"",LINE,PANEL,12)
 	selection.get_parent().size_flags_stretch_ratio = 2.0
-	selection.add_theme_constant_override("separation",12)
+	selection.add_theme_constant_override("separation",10)
 	var intro := row(selection)
 	var ranked_offer := Aim.ranked_offer(ui.career)
 	var draw := str(ranked_offer.get("mode",""))
@@ -1478,7 +1535,10 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	format_line.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	format_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	intro.add_child(format_line)
-	var modes := row(selection,12)
+	var modes := row(selection,10)
+	# On tall workspaces give spare height to the arena art, not larger HUD text.
+	if wide and not compact:
+		modes.custom_minimum_size.y = clampf(minf(area.y*0.36,area.x*0.20),348.0,402.0)
 	modes.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for i in Aim.MODES.size():
 		_discipline(modes,i,s["mode_stats"].get(Aim.MODES[i],{}),compact,draw)
@@ -1492,9 +1552,9 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	_cash_duels(ui,views[2],offer)
 
 static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,offer: Dictionary) -> void:
-	var controls := panel(parent,"",LINE,PANEL,14)
+	var controls := panel(parent,"",LINE,PANEL,12)
 	controls.name = "AimRankedControls"
-	controls.add_theme_constant_override("separation",7 if compact else 13)
+	controls.add_theme_constant_override("separation",7 if compact else 10)
 	var title := row(controls)
 	var heading_label := strong_label("Рейтинговый подбор",21)
 	heading_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1524,6 +1584,7 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,of
 	var p: Dictionary = World.profile(ui.career,str(offer.id)) if not offer.is_empty() else {}
 	var found := not p.is_empty()
 	var busy: bool = ui.match_busy or ui.activity_busy or ui.planner_running
+	controls.add_spacer(false)
 	var slot := panel(controls,"",Color.TRANSPARENT,PANEL.lerp(GREEN,0.09) if found else INPUT,10)
 	slot.name = "AimOpponentSlot"
 	var sides := row(slot,10)
@@ -1540,6 +1601,7 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,of
 	else:
 		var availability := "Временная блокировка" if remaining>0 else ("Поиск недоступен" if busy or not reason.is_empty() else "Готов к поиску")
 		info.add_child(strong_label("Идёт поиск" if ui.aim_ranked_searching else availability,18))
+	controls.add_spacer(false)
 	var actions := row(controls,8)
 	var ticket := int(offer.get("ticket",0))
 	var searching: bool=ui.aim_ranked_searching
@@ -1572,7 +1634,6 @@ static func _ranked_controls(ui,parent: Control,cal: Dictionary,compact: bool,of
 	var notice := label(message,15,GOLD if found else (RED if not reason.is_empty() else MUTED),true)
 	notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	controls.add_child(notice)
-	controls.add_spacer(false)
 
 static func _community(ui, parent: Control, rows: Array, count: int, detailed: bool) -> void:
 	if rows.is_empty():
@@ -1596,8 +1657,8 @@ static func _community(ui, parent: Control, rows: Array, count: int, detailed: b
 			entry.add_child(fixed_label("%+d / %+d"%[int(duel.get("a_delta",0)),int(duel.get("b_delta",0))],14,MUTED,96))
 
 static func _recent_panels(ui, parent: Control, s: Dictionary, wide: bool, tabs: TabContainer) -> void:
-	var strip: Control = row(parent,12) if wide else column(parent)
-	var recent := panel(strip,"Последняя дуэль",LINE,PANEL,14)
+	var strip: Control = row(parent,10) if wide else column(parent)
+	var recent := panel(strip,"Последняя дуэль",LINE,PANEL,12)
 	recent.name = "AimRecentSummary"
 	if s["history"].is_empty():
 		recent.add_child(label("Здесь появится результат первой дуэли.",16,MUTED,true))
@@ -1614,11 +1675,12 @@ static func _recent_panels(ui, parent: Control, s: Dictionary, wide: bool, tabs:
 	recent.add_spacer(false)
 	var open := action(recent,"Вся история →",Callable(ui,"_aim_switch_tab").bind("HISTORY"),false,false,36)
 	open.disabled = ui.match_busy or ui.activity_busy
-	var community := panel(strip,"Дуэли сообщества",LINE,PANEL,14)
+	var community := panel(strip,"Дуэли сообщества",LINE,PANEL,12)
 	community.name = "AimCommunityPreview"
 	community.get_parent().size_flags_stretch_ratio = 1.3
-	_community(ui,community,s["npc_history"],3,false)
-	var strength := panel(strip,"Сила по дисциплинам",LINE,PANEL,14)
+	var preview_rows := 4 if wide and UISizes.workspace_size(ui).y>=960.0 else 3
+	_community(ui,community,s["npc_history"],preview_rows,false)
+	var strength := panel(strip,"Сила по дисциплинам",LINE,PANEL,12)
 	for mode in Aim.MODES:
 		_duel_stat(row(strength,8),mode,"%.1f / 100"%Aim.power(ui.career,mode),_duel_ink(mode))
 	strength.add_spacer(false)

@@ -61,6 +61,9 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	add_child(_toolbar)
 	_watch_button = _button("Арена 3D",_select.bind(true))
 	_table_button = _button("Состав и тренировка",_select.bind(false))
+	if ui.has_method("_dm_switch_view"):
+		_table_button.tooltip_text = "Скрыть арену и ускорить тренировку. Скорость и MAX — на верхней панели. Сервер и счёт сохранятся."
+		_watch_button.tooltip_text = "Вернуться к текущей игре в 3D на ×1. Пауза сохранится."
 	_score_button = _button("TAB   ·   Табло",_toggle_board)
 	_score_button.name = "DMShowScoreboard"
 	_score_button.custom_minimum_size.x = 168
@@ -132,7 +135,8 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 	hud.server = map_label
 	display.add_child(_board)
 	visibility_changed.connect(_visibility)
-	_select(true)
+	# Reflow can rebuild the page mid-visit; it is not a user speed command.
+	_select(not (ui.has_method("_dm_roster_selected") and ui._dm_roster_selected(_session)),false)
 
 func _button(title: String, target: Callable) -> Button:
 	var b := Button.new()
@@ -164,14 +168,20 @@ func _style(b: Button, active: bool) -> void:
 	b.add_theme_color_override("font_color",TEAL if active else TEXT)
 	b.add_theme_color_override("font_hover_color",TEAL)
 
-func _select(live: bool) -> void:
+func _select(live: bool, command: bool = true) -> void:
+	if command:
+		var ui = _host.get_ref()
+		if not is_instance_valid(ui) or is_queued_for_deletion(): return
+		if ui.has_method("_dm_switch_view") and not ui._dm_switch_view(_session,not live): return
 	_live = live
 	_style(_watch_button,live)
 	_style(_table_button,not live)
 	for node in _standard:
 		if is_instance_valid(node): node.visible = not live
 	for item in [_score_button,_speed_strip,_sound,_slider,_modes,_leave,display]: item.visible = live
-	if not stage and live:
+	# The impact layer binds to the camera in setup, including after reflow.
+	# _visibility disables rendering, input and sound on the roster.
+	if not stage:
 		stage = Stage.new(Route.plan_for(_session))
 		add_child(stage)
 		hud.stage = stage

@@ -129,6 +129,9 @@ var dm_speed := 1.0
 var dm_lag_seconds := 0.0
 var _dm_mark_usec := -1
 var _dm_due_usec := 0.0
+const DM_COMPRESSED_STEP_SECONDS := 1.2
+var _dm_roster_mode := false
+var _dm_fast_credit_usec := 0.0
 
 var aim_mode := "RIFLE"
 var aim_tab := "DUELS"
@@ -5937,7 +5940,9 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 				if not active.is_empty():
 					var seconds := DMUI.DMScores.session_seconds(active)
 					status += (" · %d с"%seconds) if seconds<60 else (" · %d мин %02d с"%[floori(seconds/60.0),seconds%60])
-			status += " · " + (_t("TIME PAUSED") if dm_paused else "%dx"%int(dm_speed))
+			if _dm_roster_mode: status += " · Тренировка"
+			var dm_rate := "MAX" if dm_speed==CLOCK_MAX_SPEED else "%dx"%int(dm_speed)
+			status += " · " + (_t("TIME PAUSED") if dm_paused else dm_rate)
 		elif activity_busy:
 			status += " · %d%%" % activity_progress
 			if activity_name == "END DAY / SLEEP":
@@ -6001,7 +6006,7 @@ func _refresh_time_controls() -> void:
 		var button_speed: float = float(button.get_meta("clock_speed"))
 		if button_speed==DM_EXTRA_SPEED and button.visible!=dm_clock:
 			button.visible = dm_clock
-		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and is_equal_approx(button_speed,CLOCK_MAX_SPEED))
+		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and not _dm_roster_mode and is_equal_approx(button_speed,CLOCK_MAX_SPEED))
 		var button_disabled: bool = speed_disabled or unsupported_mode_speed
 		if button.disabled!=button_disabled: button.disabled=button_disabled
 		var selected:=is_equal_approx(button_speed,shown_speed)
@@ -6045,8 +6050,10 @@ func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
 		_refresh_time_controls()
 		return
 	if _dm_clock_active():
-		if _dm_clock_available() and (speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED):
+		var roster_max := _dm_roster_mode and speed==CLOCK_MAX_SPEED
+		if _dm_clock_available() and (speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED or roster_max):
 			_dm_capture_elapsed()
+			if speed!=dm_speed: _dm_fast_credit_usec = 0.0
 			dm_speed = speed
 			_clock_control_feedback()
 		else:
@@ -8974,9 +8981,24 @@ func _dm_leave() -> void:
 	dm_stop = true
 	_refresh_time_controls()
 
+# The host owns the mode for this visit, not a particular viewport instance.
+func _dm_roster_selected(active: Dictionary) -> bool:
+	return _dm_roster_mode and is_same(active,career.get("cybershoke",{}).get("session",{}))
+
+func _dm_switch_view(active: Dictionary,roster: bool) -> bool:
+	if not _dm_clock_available() or dm_waiting or not active.has("live_ticks"): return false
+	if not is_same(active,career.get("cybershoke",{}).get("session",{})): return false
+	if roster==_dm_roster_mode: return true
+	_dm_capture_elapsed()
+	_dm_roster_mode = roster
+	_dm_fast_credit_usec = 0.0
+	if not roster: dm_speed = 1.0
+	_clock_control_feedback()
+	return true
+
 # Queue only: keep the ordinary compressed calendar until we actually join.
 func _dm_wait_step() -> bool:
-	var remaining := 1.2*maxf(0.05,match_pacing_scale)
+	var remaining := DM_COMPRESSED_STEP_SECONDS*maxf(0.05,match_pacing_scale)
 	while remaining>0.0 or dm_paused:
 		await get_tree().process_frame
 		if dm_stop or close_requested or closing_career or not _dm_clock_active():
@@ -8994,7 +9016,14 @@ func _dm_capture_elapsed() -> void:
 	var elapsed := now-_dm_mark_usec
 	_dm_mark_usec = now
 	if dm_paused or dm_stop or close_requested or closing_career: return
-	_dm_due_usec += elapsed*dm_speed/maxf(0.05,match_pacing_scale)
+	var scaled := elapsed*dm_speed/maxf(0.05,match_pacing_scale)
+	if not _dm_roster_mode:
+		_dm_due_usec += scaled
+	elif dm_speed!=CLOCK_MAX_SPEED:
+		# Compressed time is a work allowance, not a second clock or a debt
+		# to replay after returning to 3D. Preserve sub-pulse credit only.
+		var rate := DM.STEP*60.0/DM_COMPRESSED_STEP_SECONDS
+		_dm_fast_credit_usec = minf(_dm_fast_credit_usec,2.0*DM_TICK_USEC)+scaled*rate
 
 # Real-time DM uses the activity's existing clock controls. At ×1..×4 we
 # process 100 ms ticks in pairs. A slow frame can drain up to three quanta
@@ -9012,12 +9041,20 @@ func _dm_live_loop(active: Dictionary) -> bool:
 		var draining := dm_stop or close_requested
 		if dm_paused and not draining: continue
 		if draining and _dm_due_usec<DM_TICK_USEC: break
-		var deadline := Time.get_ticks_usec()+2000
+		# Leave drains earned real time only. Fast-forward offers several
+		# receipts per frame, still through the identical fixed-tick writer.
+		var fast := _dm_roster_mode and not draining
+		var unlimited := fast and dm_speed==CLOCK_MAX_SPEED
+		var deadline := Time.get_ticks_usec()+(8000 if fast else 2000)
 		var budget := 3 if dm_speed<=4.0 else 6
-		while _dm_due_usec>=DM_TICK_USEC:
+		var panels_dirty := false
+		var pending_receipts := 0
+		while true:
+			var available := _dm_due_usec+(_dm_fast_credit_usec if fast else 0.0)
+			if not unlimited and available<DM_TICK_USEC: break
 			var cursor := int(active.get("live_ticks",0))
 			var ticks := mini(2,DM_PACKET_TICKS-cursor%DM_PACKET_TICKS)
-			if _dm_due_usec<DM_TICK_USEC*ticks:
+			if not unlimited and available<DM_TICK_USEC*ticks:
 				if not draining: break
 				ticks = 1 # flush the last elapsed tenth on an explicit exit
 			ok = DMLive.live_pulse(career,ticks)
@@ -9028,21 +9065,29 @@ func _dm_live_loop(active: Dictionary) -> bool:
 			if consumed<=0 or consumed>ticks:
 				ok = false
 				break
-			_dm_due_usec -= DM_TICK_USEC*consumed
+			var cost := DM_TICK_USEC*consumed
+			if fast and not unlimited:
+				_dm_fast_credit_usec = maxf(0.0,_dm_fast_credit_usec-maxf(0.0,cost-_dm_due_usec))
+			_dm_due_usec = maxf(0.0,_dm_due_usec-cost)
 			dm_lag_seconds = maxf(0.0,(_dm_due_usec-2.0*DM_TICK_USEC)/1000000.0)
 			ended = bool(active.get("spent",false))
 			# Crossing a whole session second is independent of 1.2 s score
 			# packets, minute settlement and whether the 3D viewport is visible.
 			if int(active.elapsed_ticks)%DMTrail.HZ<consumed:
-				var minute := int(career["calendar"]["minute"])
-				_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING)
+				panels_dirty = true
 			if played%DM_PACKET_TICKS==0:
-				DMUI.sync_arena(self)
+				pending_receipts += 1
+				# Deliver well before Ledger.MAX_SLICES; patch the Tree only once
+				# per frame. Never carry a pending receipt across a world yield.
+				if pending_receipts>=4 or played==DM_MINUTE_TICKS:
+					DMUI.sync_arena(self,played==DM_MINUTE_TICKS)
+					pending_receipts = 0
 			if played==DM_MINUTE_TICKS:
+				panels_dirty = false
 				ok = DMLive.live_minute(career)
 				if not ok: break
 				_remember_dm_setup(active)
-				# Exactly one real minute is now complete. This cooperative
+				# Exactly one session minute is complete. This cooperative
 				# path also refreshes CYBERSHOKE once if it is visible.
 				await _advance_clock(1,true,[],true)
 				if closing_career: break
@@ -9051,9 +9096,14 @@ func _dm_live_loop(active: Dictionary) -> bool:
 				await get_tree().process_frame
 				if not closing_career: _periodic_checkpoint()
 				break
-			if ended or played%DM_PACKET_TICKS==0: break
+			if ended or (not fast and played%DM_PACKET_TICKS==0): break
 			budget -= 1
-			if budget<=0 or Time.get_ticks_usec()>=deadline: break
+			if (not fast and budget<=0) or Time.get_ticks_usec()>=deadline: break
+		if panels_dirty:
+			var minute := int(career["calendar"]["minute"])
+			_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING)
+		if pending_receipts>0 or (fast and panels_dirty):
+			DMUI.sync_arena(self)
 		if closing_career or not _dm_clock_active(): break
 	_dm_mark_usec = -1
 	_dm_due_usec = 0.0
@@ -9096,6 +9146,8 @@ func _dm_enter(pro: bool = false) -> void:
 	# pacing and calendar still own every elapsed minute.
 	dm_paused = false
 	dm_speed = 1.0
+	_dm_roster_mode = false
+	_dm_fast_credit_usec = 0.0
 	dm_notice = ""
 	dm_waiting = not DM.can_join(career,dm_server)
 	if dm_waiting:
@@ -9144,6 +9196,8 @@ func _dm_enter(pro: bool = false) -> void:
 	dm_stop = false
 	dm_paused = true
 	dm_speed = 1.0
+	_dm_roster_mode = false
+	_dm_fast_credit_usec = 0.0
 	activity_busy = false
 	activity_name = ""
 	activity_progress = 0

@@ -18,6 +18,9 @@ var _slice_start := 0
 var _revealed_tick := 0
 var _runs := {}
 var _highlights := {}
+var _quick_valid := false
+var _quick_tick := 0
+var _quick_actor: Variant
 var people := {}
 var pose := {}
 var attention := {}
@@ -61,6 +64,7 @@ func open(roster: Array, current: Dictionary, sight: Dictionary={}) -> void:
 	_first_sample = true
 	_runs.clear()
 	_highlights.clear()
+	_forget_summary()
 	_roster(roster)
 	_adopt_view(current,sight)
 	joined.clear()
@@ -92,11 +96,39 @@ func _roster(roster: Array) -> void:
 			last_contact.erase(id)
 			_runs.erase(id)
 			_highlights.erase(id)
+			_forget_summary()
 	people = fresh
 	_rank()
 	revision += 1
 
+# A receipt boundary can have the same ordering even when counters moved.
+# Prove a strict permutation from the current rows, not their last revision:
+# deferred final contacts may have changed a row before this roster arrived.
+func _still_ordered() -> bool:
+	if order.size()!=people.size() or order.size()<2: return false
+	var previous := ""
+	var last_k := 0
+	var last_d := 0
+	for key in order:
+		if typeof(key)!=TYPE_STRING or key.is_empty(): return false
+		var row: Variant = people.get(key)
+		if not row is Dictionary or not row.get("k") is int or not row.get("d") is int: return false
+		var kills: int = row.k
+		var deaths: int = row.d
+		if not previous.is_empty():
+			if kills>last_k: return false
+			if kills==last_k:
+				if deaths<last_d: return false
+				if deaths==last_d and not (previous<key): return false
+		previous = key
+		last_k = kills
+		last_d = deaths
+	return true
+
 func _rank() -> void:
+	if _still_ordered():
+		order = order.duplicate()
+		return
 	order = people.keys()
 	order.sort_custom(func(a:String,b:String) -> bool:
 		var x: Dictionary = people[a]
@@ -164,6 +196,7 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary, sight: D
 		last_contact.clear()
 		_runs.clear()
 		_highlights.clear()
+		_forget_summary()
 		feed.clear()
 		personal.clear()
 	if receipts.is_empty():
@@ -242,25 +275,41 @@ func _remember_win(event: Dictionary, tick: int) -> void:
 	run.count += 1
 	# At most one past highlight per participant. Death ends the run immediately,
 	# but does not erase the fact from a frame containing several reveals.
+	_forget_summary()
 	_highlights[event.a] = {"actor":event.a,"by":event.by,"id":event.id,
 		"first":run.first,"tick":tick,"count":run.count}
 
 func quick_count(event: Dictionary) -> int:
-	var row: Dictionary = _highlights.get(event.a,{})
-	if row.get("id",-1)!=event.id or _revealed_tick-int(row.tick)>QUICK_GAP: return 0
+	var row: Variant = _highlights.get(event.a)
+	if row==null or row.get("id",-1)!=event.id or _revealed_tick-int(row.tick)>QUICK_GAP: return 0
 	return int(row.count)
 
+func _forget_summary() -> void:
+	_quick_valid = false
+	_quick_actor = null
+
 func quick_chain() -> Dictionary:
+	# Several rendered frames can share one confirmed tick. Keep only the
+	# selected key, invalidated on every highlight mutation and visit reset.
+	if _quick_valid and _quick_tick==_revealed_tick:
+		return _highlights[_quick_actor] if _quick_actor!=null else {}
 	var best := {}
+	_quick_actor = null
 	for id in _highlights:
 		var row: Dictionary = _highlights[id]
 		if _revealed_tick-int(row.tick)>QUICK_GAP: continue
-		if id=="you": return row
+		if id=="you":
+			best = row
+			_quick_actor = id
+			break
 		# Simultaneous ties: keep the older event in the summary, since
 		# the later one is still at the top of even the short feed.
 		if (best.is_empty() or row.count>best.count or (row.count==best.count
 				and (row.tick>best.tick or (row.tick==best.tick and row.id<best.id)))):
 			best = row
+			_quick_actor = id
+	_quick_tick = _revealed_tick
+	_quick_valid = true
 	return best
 
 func _apply(s: Ledger.Receipt, i: int) -> Dictionary:

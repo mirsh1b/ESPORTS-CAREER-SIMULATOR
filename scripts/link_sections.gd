@@ -3341,14 +3341,14 @@ static func _mode_metric_grid(body: Control,values: Array,bg: Color,accent: Colo
 	_responsive_grid(body,grid,3,2,340.0)
 
 static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
-	var state: Dictionary=ui.career.get("cybershoke",{})
-	var report := preload("res://scripts/mode_daily_stats.gd").report(state,id,int(ui.career.get("day",1)),30)
+	var state: Dictionary=ui.career["cybershoke"] if ui.career.get("cybershoke") is Dictionary else {}
+	var report: Dictionary=load("res://scripts/dm_period_view.gd").daily(state,id,int(ui.career.get("day",1)),30)
 	var days: Dictionary=report.get("days",{})
 	var kills := 0
 	var deaths := 0
 	var hs := 0
 	var minutes := 0
-	var best := 0
+	var best := -1
 	var arena_best := -1
 	var weapons := {}
 	for day in days.values():
@@ -3360,10 +3360,8 @@ static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
 			deaths+=int(row[2])
 			hs+=int(row[3])
 			weapons[weapon]=int(weapons.get(weapon,0))+int(row[0])
-		best=maxi(best,int(day.get("best",{}).get("k",0)))
-		var arena_pb: Variant=day.get("arena_best")
-		if arena_pb is Dictionary and arena_pb.get("id")==id and int(arena_pb.get("combat_version",0))==3:
-			arena_best=maxi(arena_best,int(arena_pb.get("k",-1)))
+		if day.has("best"): best=maxi(best,int(day["best"]["k"]))
+		if day.has("arena_best"): arena_best=maxi(arena_best,int(day["arena_best"]["k"]))
 	var favorite := "—"
 	var favorite_minutes := 0
 	for weapon in weapons:
@@ -3371,15 +3369,18 @@ static func _dm_recent_metrics(ui,body: Control,id: String) -> void:
 			favorite=str(weapon)
 			favorite_minutes=int(weapons[weapon])
 	if days.is_empty():
-		label(body,"Нет записей за последние 30 дней.",12,MUTED)
+		label(body,"Нет проверяемых записей за последние 30 дней." if report["incomplete"] else "Нет записей за последние 30 дней.",12,MUTED)
 		return
 	label(body,"ПОСЛЕДНИЕ 30 ДНЕЙ · %d дн. с данными"%days.size(),11,MUTED)
+	if not weapons.is_empty(): label(body,"Фраги / смерти · %d / %d"%[kills,deaths],13,MUTED)
+	if report["incomplete"]: label(body,"Сохранилась только часть данных.",12,MUTED)
+	var can_rate: bool=minutes>0 and not report["pending"] and not report["incomplete"] and report["clockless"].is_empty()
 	_mode_metric_grid(body,[
 		["K/D","%.2f"%(float(kills)/deaths) if deaths>0 else "—"],
 		["HS%","%.0f%%"%(100.0*hs/kills) if kills>0 else "—"],
-		["K/MIN","%.1f"%(float(kills)/minutes) if minutes>0 else "—"],
+		["K/MIN","%.1f"%(float(kills)/minutes) if can_rate else "—"],
 		["МИН.",str(minutes) if minutes>0 else "—"],
-		["КЛАССИКА 15М",str(best) if best>0 else "—"],
+		["КЛАССИКА 15М",str(best) if best>=0 else "—"],
 		["ОРУЖИЕ",favorite]],Color("#153034"),CYAN)
 	if arena_best>=0:
 		label(body,"Арена · рекорд за 15 минут: %d K"%arena_best,13,CYAN)
@@ -3467,20 +3468,22 @@ static func _platform_empty(ui,body: Control,title: String,detail: String,accent
 
 static func _mode_connections(ui,parent: Control,id: String,p: Dictionary) -> void:
 	var dm := _platform_card(parent,"cybershoke","CYBERSHOKE","Тренировки · DM",CYAN,Color("#102326"))
-	var totals: Dictionary=ui.career.get("cybershoke",{}).get("npc_totals",{}).get(id,{})
-	if id=="you": totals=load("res://scripts/cybershoke.gd").personal(ui.career)
-	var deaths := int(totals.get("d",0))
-	var kills := int(totals.get("k",0))
-	var minutes := int(totals.get("minutes",0))
-	if kills>0 or deaths>0 or minutes>0:
-		label(dm,"КАРЬЕРНЫЙ K/D",11,MUTED)
-		label(dm,("%.2f"%(float(kills)/deaths) if deaths>0 else "—"),32,CYAN)
-		label(dm,"Убийства / смерти"+" · %d / %d"%[kills,deaths],13,MUTED)
-		label(dm,"Тренировки: %d мин."%minutes,13,MUTED)
+	if load("res://scripts/dm_contact_view.gd").profile(ui.career,id).is_empty():
+		_platform_empty(ui,dm,"Профиль DM недоступен","Нет открытых данных о тренировках.",CYAN)
 	else:
-		_platform_empty(ui,dm,"Нет карьерной статистики","Накопленные результаты тренировок пока отсутствуют.",CYAN)
-	_dm_recent_metrics(ui,dm,id)
-	_platform_action(ui,dm,"Профиль DM ↗",Callable(ui,"_dm_open_platform_profile").bind(id),CYAN)
+		var period=load("res://scripts/dm_period_view.gd")
+		var state: Dictionary=ui.career["cybershoke"] if ui.career.get("cybershoke") is Dictionary else {}
+		var coverage := {}
+		var totals: Dictionary=period.lifetime(state,id,coverage)
+		if period.present(totals):
+			label(dm,"K/D ПО ИСТОРИИ" if coverage.get("retained",false) else "КАРЬЕРНЫЙ K/D",11,MUTED)
+			label(dm,period.ratio(totals),32,CYAN)
+			label(dm,"Убийства / смерти · "+period.score(totals),13,MUTED)
+			label(dm,"Тренировки: "+period.duration(totals,id=="you"),13,MUTED)
+		else:
+			_platform_empty(ui,dm,"Нет карьерной статистики","Накопленные результаты тренировок пока отсутствуют.",CYAN)
+		_dm_recent_metrics(ui,dm,id)
+		_platform_action(ui,dm,"Профиль DM ↗",Callable(ui,"_dm_open_platform_profile").bind(id),CYAN)
 	var aim := _platform_card(parent,"aim","AIM HUB","Дуэли · 1×1",PURPLE,Color("#20182d"))
 	var aim_state: Dictionary=ui.career.get("aim_hub",{})
 	var recorded: Dictionary=aim_state if id=="you" else aim_state.get("npc_stats",{}).get(id,{})

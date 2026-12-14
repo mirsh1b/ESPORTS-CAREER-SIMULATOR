@@ -4,6 +4,7 @@ const Editorial = preload("res://scripts/profile_editorial.gd")
 const Stats = preload("res://scripts/profile_mode_stats.gd")
 const Pro = preload("res://scripts/pro_stats.gd")
 const DM = preload("res://scripts/cybershoke.gd")
+const Period = preload("res://scripts/dm_period_view.gd")
 const Layout = preload("res://scripts/interface_ui.gd")
 const Graph = preload("res://scripts/profile_charts.gd")
 const WHITE := Color("#e8e9ed")
@@ -154,48 +155,68 @@ static func _dm(ui,parent: Control,id: String) -> void:
 	_period(ui,parent,"DM",func(body: Control,days: int): _dm_content(ui,body,id,days))
 
 static func _dm_content(ui,parent: Control,id: String,days: int) -> void:
+	if preload("res://scripts/dm_profile_preview.gd").resolve(ui,id).is_empty():
+		note(ui,parent,"Профиль DM недоступен.")
+		return
 	var report := Stats.deathmatch(ui.career,id,days)
-	if days>0:
-		_period_coverage(ui,parent,days,int(report["since"]))
-	var s: Dictionary = report["summary"]
-	var minutes := int(s.get("minutes",0))
-	var k := int(s.get("k",0))
-	var d := int(s.get("d",0))
-	var live: Dictionary = report["live"]
+	if days>0: _period_coverage(ui,parent,days,int(report["since"]))
+	var total: Dictionary=report["summary"]
+	var coverage: Dictionary=report["coverage"]
+	var live: Dictionary=report["live"]
 	if not live.is_empty():
 		var banner := card(ui,parent,"● СЕЙЧАС НА DM",GREEN)
-		note(ui,banner,"%s · %s · %d K / %d D"%[live["map"],live["weapon"],live["k"],live["d"]],WHITE)
-	if minutes>0:
-		var sixth := ["Сессии",str(s.get("sessions",0))] if report["personal"] else (["С игрового дня",str(s.get("since",0))] if report["cumulative"] else ["Отрезки по 15 мин",str(s.get("windows",0))])
-		if days>0: sixth = ["Смерти",str(d)]
-		metrics(ui,parent,[["K/D",ratio(k,d)],["HS%",pct(int(s.get("hs",0)),k)],["Убийств / мин","%.2f"%(float(k)/minutes)],["Убийства",str(k)],["Время, мин",str(minutes)],sixth],PURPLE)
-		if days>0:
-			note(ui,parent,"Боевые минуты за выбранный период; текущая сессия показана отдельно.")
+		var setup := str(live["weapon"]) if live.get("weapon") in DM.WEAPONS else "—"
+		note(ui,banner,"%s · %s · фраги / смерти: %s"%[live["map"],setup,Period.score(live)],WHITE)
+		note(ui,banner,"Текущий счёт на сервере. Отдельно к итогам не прибавляется.")
+	if Period.present(total):
+		var personal := bool(report["personal"])
+		var sixth := ["Отрезки по 15 мин",Period.label(Period.count(total,"windows"))]
+		if personal:
+			sixth=["Сессии",Period.label(Period.count(total,"sessions"))]
 		elif report["cumulative"]:
-			note(ui,parent,"Все боевые минуты с начала учёта. Старые 15-минутные отрезки доступны ниже и не суммируются повторно.")
+			var start := Period.count(total,"since")
+			sixth=["С игрового дня",str(start) if start>0 and start<=int(ui.career.get("day",1)) else "—"]
+		elif days>0:
+			sixth=["Хедшоты",Period.label(Period.count(total,"hs"))]
+		var short: Dictionary=coverage["clockless"]
+		var uncertain: bool=coverage["incomplete"] or coverage["pending"] or not short.is_empty()
+		var rate := Period.pace(total,personal,uncertain)
+		metrics(ui,parent,[["Фраги / смерти",Period.score(total)],["K/D",Period.ratio(total)],["HS%",Period.heads(total)],["Время",Period.duration(total,personal)],["Фраги / мин",rate],sixth],PURPLE)
+		if days>0:
+			note(ui,parent,"За период учтены обе категории DM. Отрезки ниже показаны отдельно для сравнения.")
+		elif report["cumulative"]:
+			note(ui,parent,"Накопленные результаты с начала учёта. Отрезки ниже не прибавляются повторно.")
+		elif personal:
+			note(ui,parent,"Только завершённые тренировки из сохранившейся истории." if coverage["retained"] else "Завершённые тренировки.")
 		else:
-			note(ui,parent,loc(ui,"Сохранённые завершённые сессии." if report["personal"] else "Выборка последних сохранённых 15-минутных отрезков с достаточным онлайном, не вся карьера.","Recorded completed sessions." if report["personal"] else "Recent recorded 15-minute windows with sufficient population, not lifetime totals."))
-	else:
-		note(ui,parent,"Пока нет завершённых измерений DM.")
+			note(ui,parent,"Выборка сохранившихся 15-минутных отрезков Классики, не вся карьера.")
+		if rate=="—" and Period.count(total,"k")>=0:
+			note(ui,parent,"Для расчёта темпа нужна полная запись времени и счёта.")
+	elif not coverage["incomplete"]:
+		note(ui,parent,"За этот период нет учтённых тренировок DM." if days>0 else "Нет накопленной статистики DM.")
+	if coverage["incomplete"]: note(ui,parent,"Часть записей неполная. Показаны только проверяемые результаты.")
 	for key in ["arena_best","best"]:
-		var best: Dictionary = report[key]
+		var best: Dictionary=report[key]
 		if best.is_empty(): continue
 		var mode := "Арена" if key=="arena_best" else "Классика"
-		var record := card(ui,parent,mode+" · личный рекорд за 15 минут",PURPLE)
-		note(ui,record,"%s · %s · %d K / %d D · %s K/D"%[best.get("map",""),best.get("weapon",""),int(best.get("k",0)),int(best.get("d",0)),ratio(int(best.get("k",0)),int(best.get("d",0)))],WHITE)
+		var title := "личный рекорд за 15 минут" if best.has("combat_version") else "лучший из сохранённых отрезков"
+		var record := card(ui,parent,mode+" · "+title,PURPLE)
+		note(ui,record,"День %d · %s · %s · %s · K/D %s"%[best["day"],best["map"],best["weapon"],Period.score(best),Period.ratio(best)],WHITE)
 	var rows := []
 	for weapon in report["weapons"]:
-		var v: Dictionary = report["weapons"][weapon]
-		rows.append([weapon,str(v["minutes"]),ratio(int(v["k"]),int(v["d"])),pct(int(v["hs"]),int(v["k"])),"%.2f"%(float(v["k"])/maxf(1.0,float(v["minutes"])))])
+		var sample: Dictionary=report["weapons"][weapon]
+		var uncertain: bool=coverage["incomplete"] or coverage["pending"] or coverage["clockless"].has(weapon)
+		rows.append([weapon,Period.duration(sample),Period.score(sample),Period.ratio(sample),Period.heads(sample),Period.pace(sample,false,uncertain)])
 	if not rows.is_empty():
-		table(ui,card(ui,parent,"Оружие · весь учёт" if report["cumulative"] else ("Оружие · Классика · сохранённые отрезки" if days==0 else "Оружие · за выбранный период"),PURPLE),["Оружие","Мин","K/D","HS%","K/min"],rows)
+		var title := "Оружие · весь учёт" if report["cumulative"] else ("Оружие · Классика · сохранённые отрезки" if days==0 else "Оружие · за выбранный период")
+		table(ui,card(ui,parent,title,PURPLE),["Оружие","Время","Ф / С","K/D","HS%","K/min"],rows)
 	for key in ["arena_recent","recent"]:
-		rows = []
+		rows=[]
 		for v in report[key].slice(0,6):
-			rows.append(["День %d"%int(v[0]),DM.Maps.ARCHIVE[int(v[1])],str(v[2]),"%d/%d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
+			rows.append(["День %d"%int(v[0]),DM.Maps.ARCHIVE[int(v[1])],str(v[2]),"%d / %d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
 		if not rows.is_empty():
 			var mode := "Арена" if key=="arena_recent" else "Классика"
-			table(ui,card(ui,parent,mode+" · недавние отрезки",PURPLE),["Дата","Карта","Оружие","K/D","HS%"],rows)
+			table(ui,card(ui,parent,mode+" · недавние отрезки",PURPLE),["Дата","Карта","Оружие","Фраги / смерти","HS%"],rows)
 
 static func build_aim_platform(ui,parent: Control,p: Dictionary) -> void:
 	if not Stats.accessible(p): return

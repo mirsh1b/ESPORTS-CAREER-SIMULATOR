@@ -2,6 +2,7 @@ extends RefCounted
 
 const Pro = preload("res://scripts/pro_stats.gd")
 const DM = preload("res://scripts/cybershoke.gd")
+const Period = preload("res://scripts/dm_period_view.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
 const Daily = preload("res://scripts/mode_daily_stats.gd")
 
@@ -22,89 +23,86 @@ static func _dm_total(rows: Array) -> Dictionary:
 		total["hs"] += int(r[7])
 	return total
 
+static func _dm_live(s: Dictionary,id: String) -> Dictionary:
+	var servers: Variant=s.get("servers")
+	if not servers is Array: return {}
+	for index in mini(servers.size(),DM.MAPS.size()):
+		var server: Variant=servers[index]
+		if not server is Dictionary or not server.get("rows") is Array: continue
+		for member in server["rows"]:
+			if not member is Dictionary or member.get("id")!=id: continue
+			var published: Dictionary=member.duplicate(false)
+			published["map"]=DM.MAPS[index]
+			return published
+	return {}
+
 static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
-	var s: Dictionary = c.get("cybershoke",{})
-	# The arena is a separate comparison book, not an extra source of
-	# minutes or kills. The daily and lifetime ledgers already contain both.
-	var arena: Dictionary = s.get("arena_records",{}) if s.get("arena_records") is Dictionary else {}
-	var arena_recent := []
-	var arena_best := {}
-	var raw: Variant = s.get("comparison_samples",{}).get(id,[])
-	var windows: Array = []
-	var day := int(c.get("day",1))
-	var cutoff := day-days+1 if days>0 else 0
-	if raw is Array:
-		for r in raw:
-			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.Maps.ARCHIVE.size() and int(r[0])>=cutoff and int(r[0])<=day:
-				windows.append(r)
-	var arena_samples: Variant = arena.get("comparison_samples",{})
-	if arena_samples is Dictionary and arena_samples.get(id) is Array:
-		for r in arena_samples[id]:
-			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.Maps.ARCHIVE.size() and int(r[0])>=cutoff and int(r[0])<=day:
-				arena_recent.append(r)
-		arena_recent.reverse()
-	var by_weapon := {}
-	for weapon in DM.WEAPONS:
-		var subset := windows.filter(func(r: Array) -> bool: return str(r[2])==weapon)
-		if not subset.is_empty():
-			by_weapon[weapon] = _dm_total(subset)
-	var personal: Dictionary = DM.personal(c) if id=="you" else {}
-	var cumulative: Dictionary = s.get("npc_totals",{}).get(id,{})
-	if not cumulative.is_empty():
-		by_weapon = cumulative.get("weapons",{})
-	var best: Dictionary = s.get("records",{}).get(id,{})
-	var live := {}
-	for index in range(s.get("servers",[]).size()):
-		if index>=DM.MAPS.size(): break
-		for member in s["servers"][index].get("rows",[]):
-			if str(member.get("id",""))==id:
-				live = member.duplicate()
-				live["map"] = DM.MAPS[index]
-				break
-		if not live.is_empty(): break
+	var s: Dictionary=c["cybershoke"] if c.get("cybershoke") is Dictionary else {}
+	var arena: Dictionary=s["arena_records"] if s.get("arena_records") is Dictionary else {}
+	var day := maxi(1,int(c.get("day",1)))
+	var first := maxi(1,day-days+1) if days>0 else 1
+	var windows := Period.windows(s,id,first,day)
+	var arena_recent := Period.windows(arena,id,first,day)
+	arena_recent.reverse()
 	var recent := windows.duplicate()
 	recent.reverse()
-	if days==0:
-		var records: Variant = arena.get("records")
-		if records is Dictionary and records.get(id) is Dictionary:
-			var pb: Dictionary = records[id]
-			if pb.get("id")==id and int(pb.get("combat_version",0))==3 and int(pb.get("day",0))>0 and int(pb["day"])<=day:
-				arena_best = pb
-		return {"arena_recent":arena_recent,"arena_best":arena_best,"summary":personal if id=="you" else (cumulative if not cumulative.is_empty() else _dm_total(windows)),"personal":id=="you","cumulative":not cumulative.is_empty(),"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":0,"since":0}
-	var dated := Daily.report(s,id,day,days)
-	var since := int(dated["since"])
+	var live := _dm_live(s,id)
+	var by_weapon := {}
+	var coverage := {"incomplete":false,"clockless":{},"retained":false,"pending":false}
+	if days<=0:
+		var lifetime := Period.lifetime(s,id,coverage)
+		var cumulative := id!="you" and not lifetime.is_empty()
+		if cumulative:
+			var breakdown: Variant=lifetime.get("weapons")
+			if breakdown is Dictionary:
+				for weapon in DM.WEAPONS:
+					if not breakdown.get(weapon) is Dictionary: continue
+					var row: Dictionary=breakdown[weapon]
+					if not Period.present(row): continue
+					if Period.count(row,"minutes")<=0: coverage["clockless"][weapon]=true
+					by_weapon[weapon]=row
+		else:
+			for weapon in DM.WEAPONS:
+				var subset := windows.filter(func(r: Array) -> bool: return r[2]==weapon)
+				if not subset.is_empty(): by_weapon[weapon]=_dm_total(subset)
+		var classic := Period.record(Period.Profile.entry(s,"records",id),id,2,first,day)
+		var personal_best := Period.record(Period.Profile.entry(arena,"records",id),id,3,first,day)
+		var total := lifetime if id=="you" or cumulative else _dm_total(windows)
+		return {"arena_recent":arena_recent,"arena_best":personal_best,"summary":total,"personal":id=="you","cumulative":cumulative,"weapons":by_weapon,"recent":recent,"best":classic,"live":live,"period":0,"since":0,"coverage":coverage}
+
+	# Both modes share credited days. Do not add two copies of the same
+	# activity from the independent 15-minute comparison ledgers.
+	var dated := Period.daily(s,id,day,days)
+	coverage["incomplete"]=dated["incomplete"]
+	coverage["clockless"]=dated["clockless"]
+	coverage["pending"]=dated["pending"]
+	var before := int(dated["before"])
 	var summary := {"minutes":0,"k":0,"d":0,"hs":0,"windows":0}
-	by_weapon = {}
-	best = {}
-	# Use the retained old samples only BEFORE daily tracking started.
-	# This prevents counting the same kills in both ledgers.
+	var best := {}
+	var arena_best := {}
 	for row in windows:
-		if since>0 and int(row[0])>=since: continue
+		if before>0 and int(row[0])>=before: continue
 		var weapon := str(row[2])
-		var item: Dictionary = by_weapon.get(weapon,{"minutes":0,"k":0,"d":0,"hs":0})
-		item["minutes"] += DM.WINDOW
-		item["k"] += int(row[5])
-		item["d"] += int(row[6])
-		item["hs"] += int(row[7])
-		by_weapon[weapon] = item
-		summary["windows"] += 1
-		if best.is_empty() or int(row[5])>int(best["k"]):
-			best = {"day":int(row[0]),"map":DM.Maps.ARCHIVE[int(row[1])],"weapon":weapon,"k":int(row[5]),"d":int(row[6]),"hs":int(row[7])}
+		var item: Dictionary=by_weapon.get(weapon,{"minutes":0,"k":0,"d":0,"hs":0})
+		item["minutes"]+=DM.WINDOW
+		item["k"]+=int(row[5])
+		item["d"]+=int(row[6])
+		item["hs"]+=int(row[7])
+		by_weapon[weapon]=item
+		summary["windows"]+=1
+		var sample := {"day":int(row[0]),"map":DM.Maps.ARCHIVE[int(row[1])],"weapon":weapon,"k":int(row[5]),"d":int(row[6]),"hs":int(row[7])}
+		if best.is_empty() or DM._better(sample,best): best=sample
 	for entry in dated["days"].values():
-		for weapon in entry.get("weapons",{}):
-			var values: Array = entry["weapons"][weapon]
-			var item: Dictionary = by_weapon.get(weapon,{"minutes":0,"k":0,"d":0,"hs":0})
-			for i in range(4): item[["minutes","k","d","hs"][i]] += int(values[i])
-			by_weapon[weapon] = item
-		var arena_pb: Variant = entry.get("arena_best")
-		if arena_pb is Dictionary and arena_pb.get("id")==id and int(arena_pb.get("combat_version",0))==3:
-			if arena_best.is_empty() or DM._better(arena_pb,arena_best): arena_best = arena_pb
-		var candidate: Dictionary = entry.get("best",{})
-		if not candidate.is_empty() and (best.is_empty() or int(candidate["k"])>int(best["k"])):
-			best = candidate
+		for weapon in entry["weapons"]:
+			var values: Array=entry["weapons"][weapon]
+			var item: Dictionary=by_weapon.get(weapon,{"minutes":0,"k":0,"d":0,"hs":0})
+			for i in 4: item[["minutes","k","d","hs"][i]]+=int(values[i])
+			by_weapon[weapon]=item
+		if entry.has("arena_best") and (arena_best.is_empty() or DM._better(entry["arena_best"],arena_best)): arena_best=entry["arena_best"]
+		if entry.has("best") and (best.is_empty() or DM._better(entry["best"],best)): best=entry["best"]
 	for item in by_weapon.values():
-		for key in ["minutes","k","d","hs"]: summary[key] += int(item[key])
-	return {"arena_recent":arena_recent,"arena_best":arena_best,"summary":summary,"personal":false,"cumulative":false,"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":days,"since":since}
+		for key in ["minutes","k","d","hs"]: summary[key]+=int(item[key])
+	return {"arena_recent":arena_recent,"arena_best":arena_best,"summary":summary,"personal":false,"cumulative":false,"weapons":by_weapon,"recent":recent,"best":best,"live":live,"period":days,"since":dated["since"],"coverage":coverage}
 
 # Legacy recent results are displayed from the two existing logs. New ranked
 # duels have a per-identity bounded archive, written when their Elo is settled.

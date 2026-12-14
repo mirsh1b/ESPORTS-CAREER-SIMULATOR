@@ -188,6 +188,17 @@ func _roofed(plan: Layout) -> void:
 
 # At a plaza mouth, use precisely the jamb profile in Layout._jambs.
 # Keep the approach to each of the three main double doors unobscured.
+# Keep the masonry courses and arch spring level while the paving drops
+# under one post. Only ground the underside of its first stone course.
+func _footing_drop(x: float, width: float, depth: float) -> float:
+	var lowest := _face.origin.y
+	for side: int in [-1,1]:
+		for end: int in [-1,1]:
+			var corner := Vector3(x+side*width*0.5,0.0,end*depth*0.5)
+			lowest = minf(lowest,District.grade(Layout.ground(_face*corner)))
+	var drop := _face.origin.y-lowest
+	return drop+0.012 if drop>0.0001 else 0.0
+
 func _gateway(gate: Dictionary, destination: int, _plan: Layout) -> void:
 	_frame(gate.gap,gate.axis)
 	var half: float = gate.width
@@ -210,9 +221,11 @@ func _gateway(gate: Dictionary, destination: int, _plan: Layout) -> void:
 		var p := Vector3(side*inset,high*0.5,0)
 		_clearance(p,Vector3(width,high,depth))
 		var count := 8 if high>3.0 else 5
+		var base_drop := _footing_drop(p.x,width,depth)
 		for i in count:
-			var course := Vector3(p.x,(i+0.5)*high/count,0)
-			_box(stone,course,Vector3(width,high/count-0.007,depth),CHISEL.darkened(0.025*(i%3)))
+			var drop := base_drop if i==0 else 0.0
+			var course := Vector3(p.x,(i+0.5)*high/count-drop*0.5,0)
+			_box(stone,course,Vector3(width,high/count-0.007+drop,depth),CHISEL.darkened(0.025*(i%3)))
 		_box(stone,Vector3(p.x,high-0.076,0),Vector3(width,0.152,depth+0.02),PEARL)
 		_box(stone,Vector3(p.x,high-0.19,0),Vector3(width,0.06,depth+0.023),BLUE if tunnel else CEDAR)
 	if tunnel:
@@ -251,8 +264,10 @@ func _double_gate(door: Array) -> void:
 	var width := radius*0.255
 	for side: int in [-1,1]:
 		var x := side*(radius+width*0.5)
+		var base_drop := _footing_drop(x,width,0.74)
 		for j in 7:
-			_box(stone,Vector3(x,(j+0.5)*spring/7,0),Vector3(width,spring/7-0.006,0.74),CHISEL.darkened(0.04*(j%3)))
+			var drop := base_drop if j==0 else 0.0
+			_box(stone,Vector3(x,(j+0.5)*spring/7-drop*0.5,0),Vector3(width,spring/7-0.006+drop,0.74),CHISEL.darkened(0.04*(j%3)))
 		_box(stone,Vector3(x,spring,0),Vector3(width+0.068,0.19,0.821),PEARL)
 		_box(stone,Vector3(x,spring-0.155,0),Vector3(width+0.027,0.061,0.796),trim)
 	_vault(radius,width,spring)

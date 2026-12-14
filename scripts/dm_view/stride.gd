@@ -19,6 +19,7 @@ var _shadow_boot: Array[Transform3D] = [Transform3D.IDENTITY,Transform3D.IDENTIT
 var _plant_frame := Transform3D.IDENTITY
 var _plant_yaw := 0.0
 var _plant_local := Basis.IDENTITY
+var _sampled_plant := false
 var _landing_local := Transform3D.IDENTITY
 # Only the fixed, local landing endpoints, not world-space footholds.
 var _rest_style := -1
@@ -109,6 +110,7 @@ func reset_stride(identity: int, generation: int) -> void:
 	_release_brace()
 	_motion.reset(identity,generation)
 	_shadow_ready.fill(false)
+	_sampled_plant = false
 	_rest_style = -1
 	_first_foot = 0.0
 	gait = 0.0
@@ -199,9 +201,10 @@ func _fall_phase(t: float, number: int) -> float:
 	var gather := (0.23 if style==2 else (0.43 if style==1 else 0.60))+0.12*_tumble
 	return t-gather*t*(1.0-t)*(1.0-t)
 
-func sample_stride(age: float, agility: float, control: float, attention: float, sink: float, is_down: bool) -> void:
+func sample_stride(age: float, agility: float, control: float, attention: float, sink: float, is_down: bool, immediate_pose: bool=false) -> void:
 	# age includes skipped far-LOD frames. Express smoothing in presentation
 	# seconds, not render calls, and never write back into the playback clock.
+	_sampled_plant = false
 	var dt := maxf(0.0,age-_prior_age)
 	var origin := position
 	var bearing_y := rotation.y
@@ -235,7 +238,17 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	var seconds := maxf(0.001,dt)
 	var speed := minf(4.65,metres/seconds)
 	var spin := clampf(turn/seconds,-7.5,7.5)
-	var sampled_travel := _motion.sample(dt,delta,transform.basis,spin,_balance,attention,gap,_support_side())
+	var root := transform
+	var axes := root.basis
+	if immediate_pose and sink==0.0 and not _caught:
+		# Runner is about to pose synchronously; that call never changes
+		# this root. Both legs and locomotion used this exact transpose.
+		_plant_frame = root
+		_plant_yaw = bearing_y
+		_plant_local = axes.transposed()
+		axes = _plant_local
+		_sampled_plant = true
+	var sampled_travel := _motion.sample(dt,delta,axes,spin,_balance,attention,gap,_support_side(),_sampled_plant)
 	if _motion.enabled:
 		# The shared arena rig adds a perpetual hip and waist oscillator.
 		# Ease that *local* phase to rest, without freezing pivots, cues,
@@ -318,6 +331,7 @@ func pose(number: int, seconds: float, approach: float, pulse: float, stagger: f
 	_carry_arms = not (sink>=0.74)
 	super.pose(number,seconds-_paused_sway,approach,pulse,stagger,_fall_phase(sink,number),relax,zone,mode)
 	_carry_arms = false
+	_sampled_plant = false
 	if sink>=0.74: return
 	# Move the upper-body rig as one assembly around the hips; both hands
 	# stay attached. The legs solve separately against the planted soles.
@@ -325,7 +339,9 @@ func pose(number: int, seconds: float, approach: float, pulse: float, stagger: f
 	body.transform = carry*_torso_local
 	helmet.transform = carry*_head_local
 	marker.transform = carry*_prop_local
-	tip = carry*tip
+	# Finish the current prop after its bank and look adjustment. Keep
+	# the two multiplies separate, in the original order of operations.
+	tip = carry*(_prop_local*marker.flash)
 	if zone!="LEGS": target = carry*target
 
 func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
@@ -604,7 +620,7 @@ func _pose_leg(i: int, _number: int, _seconds: float, hip: Vector3, crouch: floa
 	if sink>0.0 or _caught:
 		boot = _falling_boot(i,side,style,sink)
 	else:
-		if i==0:
+		if i==0 and not _sampled_plant:
 			_plant_frame = transform
 			_plant_yaw = rotation.y
 			_plant_local = _plant_frame.basis.transposed()

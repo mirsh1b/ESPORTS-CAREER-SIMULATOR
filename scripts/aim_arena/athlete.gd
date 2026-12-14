@@ -549,8 +549,9 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 	var axes := swivel * Basis(Vector3.BACK,tilt)
 	centre.y = maxf(centre.y, 0.054 - (axes * marker.flash).y)
 	_prop_local = Transform3D(axes,centre)
-	if not _carry_arms: marker.transform = _prop_local
-	tip = (_prop_local if _carry_arms else marker.transform) * marker.flash
+	if not _carry_arms:
+		marker.transform = _prop_local
+		tip = marker.transform * marker.flash
 
 
 func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:

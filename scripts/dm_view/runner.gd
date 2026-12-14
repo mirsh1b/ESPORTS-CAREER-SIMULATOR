@@ -287,19 +287,22 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 		var bank := near_side*_upper.z
 		var base := _prop_local if _carry_arms else marker.transform
 		_prop_local = Transform3D(base.basis*Basis(Vector3.RIGHT,bank),base.origin+Vector3.BACK*(0.15*bank))
-		if not _carry_arms: marker.transform = _prop_local
-		tip = (_prop_local if _carry_arms else marker.transform)*marker.flash
+		if not _carry_arms:
+			marker.transform = _prop_local
+			tip = marker.transform*marker.flash
 	if falling or _aim_weight<=0.0: return
 	var carry := Transform3D(_tilt,hip+_shift-_tilt*hip)
-	var point := carry.affine_inverse()*(transform.affine_inverse()*_look_at)
+	var root := _plant_frame if _sampled_plant else transform
+	var point := carry.affine_inverse()*(root.affine_inverse()*_look_at)
 	var prop := _prop_local if _carry_arms else marker.transform
 	var line := prop.origin.direction_to(point)
 	var axes := prop.basis
 	if axes.x.dot(line)<0.43: return
 	var correction := Basis(Quaternion(axes.x.normalized(),line))
 	_prop_local = Transform3D(axes.slerp(correction*axes,clampf(_aim_weight,0,1)),prop.origin)
-	if not _carry_arms: marker.transform = _prop_local
-	tip = (_prop_local if _carry_arms else marker.transform)*marker.flash
+	if not _carry_arms:
+		marker.transform = _prop_local
+		tip = marker.transform*marker.flash
 
 # Athlete solves both wrists after _pose_prop and before the stride carry.
 # Keep the elbows attached to the newly rotated shoulders, not the old ones.
@@ -400,7 +403,7 @@ func animate(dt: float) -> void:
 			_stance.y = maxf(_stance.y,held)
 		contact_pose(_stance.x,_stance.y)
 	set_locomotion(route_profile,listening or engagement>0.0 or readiness>0.0 or warm>0.0 or fired>0.0,gait_vector.length())
-	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling)
+	sample_stride(spawn_age,footwork,dexterity,lift,drop,falling,true)
 	# Pose only: never extend fired, focus or the root's turn lock.
 	var accent := maxf(maxf(fired,warm),_burst_lift())
 	_upper = Vector3.ZERO

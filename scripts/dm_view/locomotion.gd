@@ -121,7 +121,7 @@ func set_input(profile: int, alert: bool, moving: float) -> void:
 	_alert = alert
 	_moving = clampf(moving,0.0,1.0)
 
-func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, attention: float, gap: bool, support: float = 0.0) -> float:
+func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, attention: float, gap: bool, support: float = 0.0, local_axes: bool=false) -> float:
 	var profile := _profile
 	_profile = -1 # Missing input must fall back, not keep a stale alert.
 	var focused := profile>=0 and (_alert or attention>0.0)
@@ -167,7 +167,7 @@ func sample(dt: float, delta: Vector3, axes: Basis, spin: float, skill: float, a
 	_inertia = _inertia.lerp(drive,follow)
 	_turn = lerpf(_turn,spin/7.5,follow)
 	_focus = lerpf(_focus,1.0 if focused else 0.0,fast)
-	var local := axes.transposed()
+	var local := axes if local_axes else axes.transposed()
 	var velocity := local*_flow
 	var change := local*(_flow-_inertia).limit_length(0.5)*2.0
 	var travel := _moving*smoothstep(0.03,0.55,_flow.length())

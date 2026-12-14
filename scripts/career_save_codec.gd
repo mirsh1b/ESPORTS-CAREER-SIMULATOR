@@ -198,8 +198,11 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 					# The same worker can reuse freed storage for later fields.
 					part=PackedByteArray()
 					if not identity_only and rehydrate.is_valid(): rehydrate.call(section)
-					part.append(123)
-					part.append_array(block.slice(1))
+					# Both digests already consumed the original bytes. This
+					# owned frame starts with the comma at the verified seam,
+					# so replace it with a fragment brace without two copies.
+					block[0]=123
+					part=block
 					current_key=next_key
 					previous_size=count
 					failed_boundaries=0

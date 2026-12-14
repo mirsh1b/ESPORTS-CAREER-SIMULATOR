@@ -36,7 +36,11 @@ var _spawn_mouths := PackedVector2Array()
 const VISIBLE_AT := 0.999
 const CELL_SIZE := 8.0
 const LOCAL_REACH := 8.0
+const SHORT_REACH := 4.0
 const WALK_MARGIN := 1.5
+# Exact repeat queries only: these are index entries, not movement settings.
+const RUN_INSET := 0.57
+const LEAN_INSET := 0.49
 const PAD := 0.25  # Conservative, including the wall-end test's 0.0001.
 
 class GeometryCell:
@@ -49,6 +53,10 @@ class GeometryCell:
 	var high_blocks := []
 	var areas := []
 	var obstacles := []
+	var run_areas := []
+	var run_obstacles := []
+	var lean_areas := []
+	var lean_obstacles := []
 
 	func add_vertical(v: Vector4) -> void:
 		if v.w < 0.0: plus_x.append(v)
@@ -59,12 +67,14 @@ class GeometryCell:
 		else: minus_y.append(h)
 
 var _cells := {}
+var _short_cells := {}
 var _whole: GeometryCell
 
 static func _cell_key(p: Vector2) -> Vector2i:
 	return Vector2i(floori(p.x / CELL_SIZE), floori(p.y / CELL_SIZE))
 
-func _touching(bounds: Rect2, reach: float) -> Array[GeometryCell]:
+func _touching(bounds: Rect2, reach: float, short_range := false) -> Array[GeometryCell]:
+	var cells := _short_cells if short_range else _cells
 	var padded := bounds.abs().grow(reach + PAD)
 	var first := _cell_key(padded.position)
 	var last := _cell_key(padded.end)
@@ -72,15 +82,16 @@ func _touching(bounds: Rect2, reach: float) -> Array[GeometryCell]:
 	for y in range(first.y, last.y + 1):
 		for x in range(first.x, last.x + 1):
 			var key := Vector2i(x, y)
-			var bucket: GeometryCell = _cells.get(key)
+			var bucket: GeometryCell = cells.get(key)
 			if bucket == null:
 				bucket = GeometryCell.new()
-				_cells[key] = bucket
+				cells[key] = bucket
 			result.append(bucket)
 	return result
 
 func _index_geometry() -> void:
 	_cells.clear()
+	_short_cells.clear()
 	_whole = null
 	# Outside the built-in axial layouts fall back to the original arrays.
 	for v in _vertical:
@@ -90,22 +101,40 @@ func _index_geometry() -> void:
 	_whole = GeometryCell.new()
 	for v in _vertical:
 		_whole.add_vertical(v)
-		for bucket in _touching(Rect2(v.x, v.y, 0.0, v.z - v.y), LOCAL_REACH):
+		var bounds := Rect2(v.x, v.y, 0.0, v.z - v.y)
+		for bucket in _touching(bounds, LOCAL_REACH):
+			bucket.add_vertical(v)
+		for bucket in _touching(bounds, SHORT_REACH, true):
 			bucket.add_vertical(v)
 	for h in _horizontal:
 		_whole.add_horizontal(h)
-		for bucket in _touching(Rect2(h.y, h.x, h.z - h.y, 0.0), LOCAL_REACH):
+		var bounds := Rect2(h.y, h.x, h.z - h.y, 0.0)
+		for bucket in _touching(bounds, LOCAL_REACH):
+			bucket.add_horizontal(h)
+		for bucket in _touching(bounds, SHORT_REACH, true):
 			bucket.add_horizontal(h)
 	for area: Rect2 in floors:
+		var run := area.grow(-RUN_INSET)
+		var lean := area.grow(-LEAN_INSET)
 		for bucket in _touching(area, WALK_MARGIN):
 			bucket.areas.append(area)
+			bucket.run_areas.append(run)
+			bucket.lean_areas.append(lean)
 	for box: Rect2 in cover:
+		var run := box.grow(RUN_INSET)
+		var lean := box.grow(LEAN_INSET)
 		for bucket in _touching(box, WALK_MARGIN):
 			bucket.obstacles.append(box)
+			bucket.run_obstacles.append(run)
+			bucket.lean_obstacles.append(lean)
 		for bucket in _touching(box, LOCAL_REACH):
+			bucket.low_blocks.append(box)
+		for bucket in _touching(box, SHORT_REACH, true):
 			bucket.low_blocks.append(box)
 	for box: Rect2 in high_cover:
 		for bucket in _touching(box, LOCAL_REACH):
+			bucket.high_blocks.append(box)
+		for bucket in _touching(box, SHORT_REACH, true):
 			bucket.high_blocks.append(box)
 
 func _init(id: String = Maps.DUST) -> void:
@@ -306,16 +335,29 @@ func walkable(p: Vector2, margin := 0.46) -> bool:
 	var local: GeometryCell
 	if margin >= 0.0 and margin <= WALK_MARGIN and p.is_finite():
 		local = _cells.get(_cell_key(p))
-	var areas: Array = local.areas if local != null else floors
-	var obstacles: Array = local.obstacles if local != null else cover
+	var areas: Array = floors
+	var obstacles: Array = cover
+	var prepared := false
+	if local != null:
+		if margin==RUN_INSET:
+			areas = local.run_areas
+			obstacles = local.run_obstacles
+			prepared = true
+		elif margin==LEAN_INSET:
+			areas = local.lean_areas
+			obstacles = local.lean_obstacles
+			prepared = true
+		else:
+			areas = local.areas
+			obstacles = local.obstacles
 	var inside := false
 	for rect: Rect2 in areas:
-		if rect.grow(-margin).has_point(p):
+		if (rect if prepared else rect.grow(-margin)).has_point(p):
 			inside = true
 			break
 	if not inside: return false
 	for box: Rect2 in obstacles:
-		if box.grow(margin).has_point(p): return false
+		if (box if prepared else box.grow(margin)).has_point(p): return false
 	return true
 
 # In-room shortcuts already lie in a convex, inset floor. Check
@@ -359,13 +401,17 @@ func _clip_fraction(a: Vector2,b: Vector2,low: bool,stop_below: float) -> float:
 	if line.length_squared() <= 0.00001: return seen
 	# All wall segments are axial. Clip to the first boundary, even if the
 	# endpoint itself is in a different walkable space behind two corners.
-	# Every point of a short segment lies within LOCAL_REACH of its
-	# midpoint on both axes. Longer spans use the whole-map direction list.
+	# Every point on the segment is within half its per-axis extent of its
+	# midpoint, also on diagonals. Both indices use the same floor-based
+	# keys, inclusive end cells, ordering and padding. No sampling or range cap.
 	var local: GeometryCell
 	var oriented: GeometryCell
 	if a.is_finite() and line.is_finite():
-		if absf(line.x) <= LOCAL_REACH * 2.0 and absf(line.y) <= LOCAL_REACH * 2.0:
-			local = _cells.get(_cell_key(a + line * 0.5))
+		var extent := maxf(absf(line.x),absf(line.y))
+		if extent<=LOCAL_REACH*2.0:
+			var key := _cell_key(a + line * 0.5)
+			if extent<=SHORT_REACH*2.0: local = _short_cells.get(key)
+			if local==null: local = _cells.get(key)
 		oriented = local if local != null else _whole
 	if absf(line.x)>0.00001:
 		var vertical := (oriented.plus_x if line.x>0.0 else oriented.minus_x) if oriented != null else _vertical
@@ -414,6 +460,9 @@ func clear(a: Vector2,b: Vector2) -> bool:
 
 # A knee-height decorative cue cannot be seen through a low crate even when
 # both characters have open sight above it. This never selects an encounter.
+func obscured(a: Vector2,b: Vector2,low: bool) -> bool:
+	return _clip_fraction(a,b,low,VISIBLE_AT)<VISIBLE_AT
+
 func accent_clear(a: Vector3,b: Vector3) -> bool:
 	var start := ground(a)
 	var end := ground(b)

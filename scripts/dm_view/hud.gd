@@ -815,7 +815,7 @@ func _tags_and_contact() -> void:
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
-		if stage.crowd.plan.fraction(eye,Layout.ground(neck),actor.falling and actor.drop>0.4)<0.999: continue
+		if stage.crowd.plan.obscured(eye,Layout.ground(neck),actor.falling and actor.drop>0.4): continue
 		var feet := _screen(actor.position)
 		var projected := clampf(feet.y-p.y,0.0,_world.size.y*1.25)
 		if not check_waist: waist = _screen(actor.to_global(actor.body.position))

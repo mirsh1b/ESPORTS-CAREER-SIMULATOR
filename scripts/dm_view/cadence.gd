@@ -22,10 +22,12 @@ const RETURN := 0.85
 const NEAR := 6.2
 const BRAKE := 0.81
 const MIN_RECOVERY := 1.5
+const AIM_SAMPLES := 2
 
 class Member:
 	var uid: String
 	var joined: int
+	var slot := -1
 	var salt: int
 	var origin := 0
 	var goal := 0
@@ -69,6 +71,7 @@ class Member:
 	# recovery floor belongs to us and survives a respawn or slice split.
 	var sight_ticks := 0
 	var close_ticks := 0
+	var aim_ticks := 0
 	var sight_joined := -1
 	var sight_life := -1
 	var ready_turn := 0
@@ -190,6 +193,7 @@ func _align(rows: Array,weights: Array) -> void:
 			p.offset = 0.49+float(p.salt%9)*0.041
 			p.speed = 3.742+float(p.salt%13)*0.065
 			p.delay = 2.45 + (p.salt%12)*0.1
+		p.slot = i
 		p.pace = float(weights[i]) if i<weights.size() else 1.0
 		p.idle = false
 		fresh[id] = p
@@ -199,12 +203,7 @@ func _align(rows: Array,weights: Array) -> void:
 		if p.life==0: network.place(p,walkers)
 		var other: Member = members.get(p.focus)
 		if not other or not _same_sighting(p,other) or other.down>0.0:
-			p.sight_ticks = 0
-			p.close_ticks = 0
-			p.spacing = 1.0
-			p.shift = 0.0
-			p.focus = ""
-			p.lock = 0.0
+			_clear_sighting(p)
 
 func _apply(rows: Array,profiles: Dictionary) -> void:
 	for i in walkers.size():
@@ -249,6 +248,17 @@ func _record(path: Trail,ticks: int) -> void:
 func _same_sighting(p: Member, other: Member) -> bool:
 	return p.focus==other.uid and p.sight_joined==other.joined and p.sight_life==other.life
 
+func _clear_sighting(p: Member) -> void:
+	p.focus = ""
+	p.sight_ticks = 0
+	p.close_ticks = 0
+	p.aim_ticks = 0
+	p.sight_joined = -1
+	p.sight_life = -1
+	p.lock = 0.0
+	p.spacing = 1.0
+	p.shift = 0.0
+
 func _attention(audio: Array) -> void:
 	# A footfall is an actual stride sample. Direct, unmasked nearby steps
 	# are perceived without a coin flip. Occluded steps travel a short
@@ -262,18 +272,23 @@ func _attention(audio: Array) -> void:
 		var seen: Member = null
 		var loudest := 0.0
 		var direction := Vector2.ZERO
-		# A blocked, expired or replaced contact cannot still claim this tick.
+		# A finite brake is not a reason to give up a clear target. Keep the
+		# same visit/life until there is actual loss of sight, or a nearer
+		# threat is seen before aim has settled. A pending result does not
+		# make that rival invisible or allow a second claim in the slice.
 		var retained: Member = members.get(p.focus)
-		var held := p.lock>0.0 and retained!=null and not retained.idle and retained.down<=0 and _same_sighting(p,retained)
+		var held := p.mask<=0.0 and retained!=null and retained.down<=0.0 and _same_sighting(p,retained)
+		var stored_range := INF
 		if held:
-			var retained_line := retained.pos-p.pos
-			held = retained_line.length_squared()<=SIGHT*SIGHT and forward.dot(retained_line.normalized())>RETAIN
+			var line := retained.pos-p.pos
+			stored_range = line.length_squared()
+			held = stored_range<=SIGHT*SIGHT and forward.dot(line.normalized())>RETAIN
 		if held:
-			var k := walkers.find(retained)
-			var pair_key := mini(i,k)*32+maxi(i,k)
+			var pair_key := mini(i,retained.slot)*32+maxi(i,retained.slot)
 			if not nearby.has(pair_key): nearby[pair_key] = network.plan.clear(p.pos,retained.pos)
 			held = bool(nearby[pair_key])
-		var busy := p.mask>0.0 or held
+		if held: seen = retained
+		var busy := p.mask>0.0 or (held and p.lock>0.0)
 		p.volume = maxf(0.0,p.volume-DT/LISTEN)
 		var local := p.uid=="you" # presentation copy only
 		if local and p.foot: audio.append([p.uid,p.pos,1.0])
@@ -285,32 +300,23 @@ func _attention(audio: Array) -> void:
 			var squared := v.length_squared()
 			if squared>SIGHT*SIGHT: continue
 			var hear := other.foot and squared<=AUDIBLE*AUDIBLE and not busy
-			# During a committed motion do not swivel to a third party.
-			# Reacquire from the next real observation, not a stored target.
-			var attentive := p.mask<=0.0
-			var continuity := _same_sighting(p,other)
 			# Hysteresis covers a sidestep near the edge of view, not a
 			# blind sector. A wall always breaks the sighting immediately.
 			var facing := forward.dot(v.normalized())
-			var look := attentive and not other.idle and facing>(RETAIN if continuity else AWARE)
+			var look := p.mask<=0.0 and not other.idle and facing>AWARE
+			if held:
+				# Only a genuinely closer threat in front may interrupt an
+				# unfinished look. Once ready, finish the observed contact.
+				look = look and other!=retained and p.lock<=0.0 and p.aim_ticks<AIM_SAMPLES and facing>=FACE and squared<=NEAR*NEAR and squared<stored_range*0.36
 			if not look and not hear: continue
 			var key := mini(i,j)*32+maxi(i,j)
 			if not nearby.has(key): nearby[key] = network.plan.clear(p.pos,other.pos)
 			var clear: bool = nearby[key]
 			if clear and look:
 				var rank := squared*(1.15-0.15*facing)
-				if continuity:
-					# While the current rival remains visible, suppress flicker
-					# between nearby candidates. A lost line immediately frees
-					# the choice, even during the short brake.
-					if held: rank = -1.0
-					else: rank *= 0.62 if p.sight_ticks<=9 else 0.84
 				if rank<best:
 					best = rank
 					seen = other
-					# A retained lock masks footsteps and outranks every
-					# other candidate. No more rays are needed for p.
-					if best<0.0: break
 			if not hear: continue
 			var point := other.pos
 			var gain := 1.0-0.8*sqrt(squared)/AUDIBLE
@@ -327,6 +333,7 @@ func _attention(audio: Array) -> void:
 			var same := _same_sighting(p,seen)
 			if not same:
 				p.lock = 0.0
+				p.aim_ticks = 0
 			p.sight_ticks = p.sight_ticks+1 if same else 1
 			p.sight_joined = seen.joined
 			p.sight_life = seen.life
@@ -350,12 +357,7 @@ func _attention(audio: Array) -> void:
 		else:
 			# Alert can still turn toward the last point or a sound. Neither
 			# is evidence of current visibility or grounds for a contact.
-			p.lock = 0.0
-			p.focus = ""
-			p.spacing = 1.0
-			p.shift = 0.0
-			p.sight_ticks = 0
-			p.close_ticks = 0
+			_clear_sighting(p)
 			if loudest>0.0 and (p.alert<=0 or loudest>=p.volume*0.7):
 				p.cue = direction
 				p.alert = LISTEN
@@ -365,6 +367,8 @@ func _attention(audio: Array) -> void:
 			bearing = (p.cue-p.pos).angle()
 		var turn_rate := 5.34 if p.alert>0.0 else 3.77
 		p.yaw = rotate_toward(p.yaw,bearing,DT*turn_rate)
+		var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=FACE
+		p.aim_ticks = p.aim_ticks+1 if aligned else 0
 
 func _available(p: Member) -> bool:
 	return not p.idle and p.down<=0.0 and p.mask<=0.0 and _turn>=p.ready_turn
@@ -376,30 +380,40 @@ func _set_up(p: Member, early: bool) -> bool:
 	return p.sight_ticks-1 >= ceili(0.2*Trail.HZ)+p.salt%2
 
 func _choose(path: Trail,tick: int) -> void:
-	# Claim mutual close approaches first. Keep rotating priority within
-	# each pass; a contested runner can be assigned at most once per slice.
+	# A mutual sighting has first claim even beyond the near-brake range.
+	# In an overlap, favour the already aimed contact over whichever
+	# one-sided visitor a rotating roster slot happens to visit first.
 	var n := walkers.size()
-	for priority in 2:
-		for j in n:
-			var i := (_turn+j)%n
-			var p: Member = walkers[i]
-			if p.focus.is_empty() or not _available(p): continue
-			var q: Member = members.get(p.focus)
-			if not q or not _available(q): continue
-			var mutual := p.close_ticks>0 and q.close_ticks>0 and q.focus==p.uid
-			if mutual != (priority==0): continue
-			var early := p.delay>0.0 or q.delay>0.0
-			if early and not mutual: continue
-			if not _set_up(p,early) or (mutual and not _set_up(q,early)): continue
-			# Verify facing after the actual turn and confirm the registered
-			# direction is clear even at the edge of a corner.
-			var line := p.pos.direction_to(q.pos)
-			if Vector2.from_angle(p.yaw).dot(line)<FACE: continue
-			if mutual and Vector2.from_angle(q.yaw).dot(-line)<FACE: continue
-			if not network.plan.clear(p.pos,q.pos): continue
-			p.idle = true
-			q.idle = true
-			path.append_pair(i,walkers.find(q),tick)
+	var offers: Array[Vector4i] = []
+	for j in n:
+		var p: Member = walkers[(_turn+j)%n]
+		if p.focus.is_empty() or p.aim_ticks<AIM_SAMPLES or not _available(p): continue
+		var q: Member = members.get(p.focus)
+		if not q or not _available(q) or not _same_sighting(p,q): continue
+		var mutual := _same_sighting(q,p)
+		var early := p.delay>0.0 or q.delay>0.0
+		if early and not (mutual and p.close_ticks>0 and q.close_ticks>0): continue
+		if not _set_up(p,early): continue
+		if mutual and (q.aim_ticks<AIM_SAMPLES or not _set_up(q,early)): continue
+		if not network.plan.clear(p.pos,q.pos): continue
+		var held := mini(p.sight_ticks,p.aim_ticks) if not mutual else mini(p.aim_ticks,q.aim_ticks)
+		# Store the rotated traversal position to make ties deterministic.
+		offers.append(Vector4i(j,q.slot,0 if mutual else 1,held))
+	if offers.size()>1:
+		offers.sort_custom(func(a: Vector4i,b: Vector4i) -> bool:
+			if a.z!=b.z: return a.z<b.z
+			if a.w!=b.w: return a.w>b.w
+			return a.x<b.x)
+	for offer in offers:
+		var p: Member = walkers[(_turn+offer.x)%n]
+		var q: Member = walkers[offer.y]
+		# The winner cannot be known yet. A third party can still get a
+		# legitimate encounter if the first offer lost its target to an
+		# earlier valid pair; never force the first or the second kill.
+		if not _available(p) or not _available(q): continue
+		p.idle = true
+		q.idle = true
+		path.append_pair(p.slot,q.slot,tick)
 
 func _frame(heard: Array) -> Trail.Frame:
 	var f := Trail.Frame.new()
@@ -453,12 +467,7 @@ func _accept(path: Trail) -> void:
 			# Unlike search spacing, this floor cannot be skipped by a close
 			# contact. Count from the actual event, not end of the slice.
 			p.ready_turn = _turn-tail_ticks+ceili(MIN_RECOVERY*Trail.HZ)
-			p.sight_ticks = 0
-			p.close_ticks = 0
-			p.focus = ""
-			p.lock = 0.0
+			_clear_sighting(p)
 			p.idle = false
-			p.spacing = 1.0
-			p.shift = 0.0
 			p.alert = 0.0
 			p.mask = maxf(0,MASK-tail)

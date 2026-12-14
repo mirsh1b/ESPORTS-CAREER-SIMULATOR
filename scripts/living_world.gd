@@ -59,7 +59,7 @@ static func _note(s: Dictionary, p: Dictionary, day: int, message: String) -> vo
 	if news.size() > 80:
 		news.pop_back()
 
-static func _advance_retired_person(c: Dictionary,p: Dictionary,day: int) -> bool:
+static func _advance_retired_person(c: Dictionary,p: Dictionary,day: int,today_hint: Variant=null) -> bool:
 	var retired_day:=int(p.get("retired_day",p.get("day",0)))
 	if retired_day>=day or int(p.get("day",retired_day))>=day: return false
 	var life: Variant=p.get("career_life",{})
@@ -78,7 +78,7 @@ static func _advance_retired_person(c: Dictionary,p: Dictionary,day: int) -> boo
 			_note(world_state,p,day,"%s fully recovered from the injury."%p.get("name",p.get("id","NPC")))
 	var condition: Dictionary=Form.npc_sleep(p,day)
 	AdaptiveTraining.daily(p,day)
-	Attributes.sync_age(p,day)
+	Attributes.sync_age(p,day,true,today_hint)
 	Attributes.prospect_daily_decay(p,day)
 	Roles.age_roles(p,day)
 	life["form"]=float(condition.get("form",55.0))-55.0
@@ -1008,6 +1008,7 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 	var occupied := {}
 	for id in excluded:
 		occupied[str(id)] = true
+	var today_hint:=Attributes.age_date(day)
 	# Keep RNG order and every NPC update intact; only yield between people.
 	var slice_started := Time.get_ticks_usec()
 	for p in by_id.values():
@@ -1038,7 +1039,7 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		# Age synchronization already normalizes/migrates development and
 		# recalculates skill. Reuse its dictionary instead of repeating that
 		# full pass for every NPC every day.
-		var development: Dictionary = Attributes.sync_age(p,day)
+		var development: Dictionary = Attributes.sync_age(p,day,true,today_hint)
 		life["peak_elo"] = maxi(int(life["peak_elo"]), int(p["elo"]))
 		life["form"] = float(condition["form"])-55.0
 		life["talent"] = Attributes.talent_rate(development)
@@ -1111,7 +1112,7 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 	for retired_id in retired_ids:
 		var retired_person: Variant=retired_profiles[retired_id]
 		if not retired_person is Dictionary: continue
-		_advance_retired_person(c,retired_person,day)
+		_advance_retired_person(c,retired_person,day,today_hint)
 		if tree!=null and Time.get_ticks_usec()-retired_slice_started>=4000:
 			await tree.process_frame
 			retired_slice_started=Time.get_ticks_usec()

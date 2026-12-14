@@ -61,8 +61,10 @@ static func talent_class(identity: String) -> String:
 		return "PROMISING"
 	return "ORDINARY"
 
+const _TALENT_RATE := {"PRODIGY":1.45,"TALENT":1.20,"PROMISING":1.05,"ORDINARY":0.80,"PLAYER":1.0}
+
 static func talent_rate(data: Dictionary) -> float:
-	return float({"PRODIGY":1.45,"TALENT":1.20,"PROMISING":1.05,"ORDINARY":0.80,"PLAYER":1.0}.get(data.get("talent_class","ORDINARY"),0.80))
+	return float(_TALENT_RATE.get(data.get("talent_class","ORDINARY"),0.80))
 
 # The visible prospect badge is rarer than the broad internal PROMISING class.
 # For the original 1000 NPCs: 25 natural talents + 25 hard-working prospects.
@@ -1023,9 +1025,22 @@ static func _apply_reference_birth(data: Dictionary, profile: Dictionary, identi
 		life["birth_day"] = data["birth_day"]
 	_refresh_age(data,int(data["age_day"]),false,true)
 
-static func age_on_day(data: Dictionary, day: int) -> int:
+# One read-only conversion of the current date per population pass.
+# Birth dates remain individual; a different requested day always falls back.
+class AgeDate:
+	var day: int
+	var parts: Dictionary
+
+static func age_date(day: int) -> AgeDate:
+	var stamp:=AgeDate.new()
+	stamp.day=day
+	stamp.parts=_date(day)
+	stamp.parts.make_read_only()
+	return stamp
+
+static func age_on_day(data: Dictionary, day: int, today_hint: AgeDate=null) -> int:
 	var birth := _date(int(data["birth_day"]))
-	var today := _date(day)
+	var today := today_hint.parts if today_hint!=null and today_hint.day==day else _date(day)
 	var years := int(today["year"])-int(birth["year"])
 	if int(today["month"])*32+int(today["day"]) < int(birth["month"])*32+int(birth["day"]):
 		years -= 1
@@ -1039,29 +1054,32 @@ static func is_birthday(data: Dictionary, day: int) -> bool:
 	var today := _date(day)
 	return int(today["month"]) == int(birth["month"]) and int(today["day"]) == int(birth["day"])
 
-static func _refresh_age(data: Dictionary, day: int, decay: bool = true, force: bool = false) -> void:
+# Return the exact OVR already calculated while updating the peak. A
+# skipped refresh has no such value; the caller can use the normal path.
+static func _refresh_age(data: Dictionary, day: int, decay: bool = true, force: bool = false, today_hint: AgeDate=null) -> float:
 	var previous_day := int(data.get("age_day", day))
 	if not force and day <= previous_day:
-		return
-	var years := age_on_day(data,day)
+		return -1.0
+	var years := age_on_day(data,day,today_hint)
 	var exact := clampf(float(day - int(data["birth_day"])) / YEAR_DAYS, float(years), float(years) + 0.999)
 	var previous_exact := float(data.get("age_exact", exact))
 	data["age"] = years
 	data["age_exact"] = exact
 	data["age_day"] = day
 	if decay: AgeModel.decay(data,previous_exact,exact,MECHANICS,MENTAL)
-	_record_peak(data)
+	return _record_peak(data)
 
-static func sync_age(profile: Dictionary, day: int, decay: bool = true) -> Dictionary:
+static func sync_age(profile: Dictionary, day: int, decay: bool = true, today_hint: AgeDate=null) -> Dictionary:
 	# Explicit synchronization owns the elapsed interval; ensure must not
 	# advance a profile with a day field before the requested decay flag.
 	var data := ensure(profile,"",false)
 	var life: Dictionary = profile.get("career_life", {})
+	var refreshed_ovr: float
 	if life.has("birth_day") and int(life["birth_day"]) != int(data["birth_day"]):
 		data["birth_day"] = int(life["birth_day"])
-		_refresh_age(data, day, false, true)
+		refreshed_ovr=_refresh_age(data,day,false,true,today_hint)
 	else:
-		_refresh_age(data, day, decay)
+		refreshed_ovr=_refresh_age(data,day,decay,false,today_hint)
 	if Special.is_identity(str(profile.get("id",""))) and not profile.has("retired_day"):
 		var elapsed:=mini(Special.ARC_DAYS,Special.arc_elapsed(profile,day))
 		if elapsed>int(data.get("arthas_arc_elapsed",-1)):
@@ -1071,11 +1089,11 @@ static func sync_age(profile: Dictionary, day: int, decay: bool = true) -> Dicti
 				data["attributes"][keys[i]]=values[i]
 				data["attribute_caps"][keys[i]]=values[i]
 			data["arthas_arc_elapsed"]=elapsed
-			_record_peak(data)
+			refreshed_ovr=_record_peak(data)
 			if elapsed>=Special.PEAK_DAY and int(data.get("peak_reached_age",-1))<0:
 				data["peak_reached_age"]=int(data["age"])
 				data["peak_age"]=int(data["age"])
-	profile["skill"] = overall(data)
+	profile["skill"] = refreshed_ovr if refreshed_ovr>=0.0 else overall(data)
 	record_history(profile,day)
 	# Return the exact normalized object so daily callers do not immediately
 	# run the full schema/migration pass a second time for the same player.

@@ -3,14 +3,17 @@ const ControllerRules = preload("res://scripts/match_controller_rules.gd")
 const RoundV4 = preload("res://scripts/faceit_round_model.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 
+const _CONDITION_FIELDS := ["form", "fatigue", "confidence", "trend", "steps"]
+
 # Form is temporary and independent of permanent attributes and role mastery.
 static func ensure(p: Dictionary, identity: String = "") -> Dictionary:
-	var state: Dictionary = p.get("condition", {}) if p.get("condition", {}) is Dictionary else {}
+	var raw: Variant=p.get("condition")
+	var state: Dictionary=raw if raw is Dictionary else {}
 	# Old careers had no persistent NPC debt. Never invent past sleep duration.
-	if not (state.get("sleep_debt_minutes") is int or state.get("sleep_debt_minutes") is float):
-		state["sleep_debt_minutes"]=0.0
-	if not (state.get("sleep_debt") is int or state.get("sleep_debt") is float):
-		state["sleep_debt"]=0.0
+	var debt_minutes: Variant=state.get("sleep_debt_minutes")
+	if not (debt_minutes is int or debt_minutes is float): state["sleep_debt_minutes"]=0.0
+	var debt: Variant=state.get("sleep_debt")
+	if not (debt is int or debt is float): state["sleep_debt"]=0.0
 	var history_valid := state.get("history",null) is Array
 	# Validate/migrate history once. Never rescan an unbounded lifetime diary
 	# on every NPC update; versioned rows are already normalized.
@@ -23,9 +26,11 @@ static func ensure(p: Dictionary, identity: String = "") -> Dictionary:
 		state["history"]=history
 		state["history_schema_version"]=1
 	var complete := true
-	for key in ["form", "fatigue", "confidence", "trend", "steps"]:
-		if not (state.get(key) is int or state.get(key) is float):
+	for key in _CONDITION_FIELDS:
+		var field: Variant=state.get(key)
+		if not (field is int or field is float):
 			complete = false
+			break
 	if complete:
 		state["strain"] = strain(state)
 		p["condition"]=state

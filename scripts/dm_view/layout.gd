@@ -263,21 +263,37 @@ func _jambs(gap: Vector2,axis: Vector2,half_width: float,index: int) -> void:
 func _edge(a: Vector2,b: Vector2,inward: Vector2,zone: int) -> void:
 	var spans := PackedFloat32Array([0.0,a.distance_to(b)])
 	var tangent := a.direction_to(b)
-	for r: Rect2 in floors:
-		var low := (r.position-a).dot(tangent)
-		var high := (r.end-a).dot(tangent)
+	# Every edge is axial. Its two probes keep these normal coordinates
+	# along the whole edge, so select possible blockers only once. Keep
+	# every original split, even one from a non-blocking floor.
+	var normal_axis := 0 if inward.x!=0.0 else 1
+	var along_axis := 1-normal_axis
+	var outside: float = (a-inward*0.015)[normal_axis]
+	var inside: float = (a+inward*0.015)[normal_axis]
+	var bands := PackedVector2Array()
+	for i in floors.size():
+		var rect: Rect2 = floors[i]
+		var finish := rect.end
+		var low := (rect.position-a).dot(tangent)
+		var high := (finish-a).dot(tangent)
 		if low>0.0 and low<spans[1]: spans.append(low)
 		if high>0.0 and high<spans[1]: spans.append(high)
+		if i==zone: continue
+		var left: float = rect.position[normal_axis]
+		var right: float = finish[normal_axis]
+		# Rect2.has_point uses a half-open interval on both axes. Both
+		# normal probes have the same coordinate along the edge.
+		if (outside>=left and outside<right) or (i<zone and inside>=left and inside<right):
+			bands.append(Vector2(rect.position[along_axis],finish[along_axis]))
 	spans.sort()
 	var start := -1.0
 	for k in range(1,spans.size()):
 		if is_equal_approx(spans[k],spans[k-1]): continue
 		var p := a+tangent*(0.5*(spans[k]+spans[k-1]))
+		var along: float = p[along_axis]
 		var boundary := true
-		for i in floors.size():
-			if i==zone: continue
-			var rect: Rect2 = floors[i]
-			if rect.has_point(p-inward*0.015) or (i<zone and rect.has_point(p+inward*0.015)):
+		for band in bands:
+			if along>=band.x and along<band.y:
 				boundary = false
 				break
 		if boundary and start<0.0: start = spans[k-1]

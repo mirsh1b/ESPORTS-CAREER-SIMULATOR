@@ -303,7 +303,8 @@ func _destination(actor, node: int, quiet: bool) -> int:
 		var score := 12.0*_choice(actor,zone+730)-0.58*route
 		if zone==actor.destination: score -= 15.0
 		if zone==actor.previous: score -= 11.0
-		if quiet or actor.profile==PRESS: score += 1.85*plan.passages[zone].size()
+		# Prefer real junctions, not streets closed by a small population.
+		if quiet or actor.profile==PRESS: score += 1.85*gates[zone].size()
 		if score>best:
 			best = score
 			chosen = zone

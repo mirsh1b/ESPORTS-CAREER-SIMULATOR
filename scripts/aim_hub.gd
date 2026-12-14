@@ -2164,6 +2164,20 @@ static func daily_events(c: Dictionary) -> Array:
 	var events: Array = s["daily_cups"]
 	events = events.filter(func(e): return e is Dictionary and _valid_registration(e) and not str(e.get("id","")).is_empty())
 	s["daily_cups"] = events
+	# Overnight the current plans are often all waiting for registration.
+	# After validating every row and expiring the human cup above, a pending
+	# plan before opening has no work. Keep migration, active/legacy brackets,
+	# rollover and the exact opening minute on the full path.
+	if int(s["daily_cup_day"])==day and not events.is_empty() and s["cup"].get("status","")!="ACTIVE":
+		var dormant:=true
+		for event in events:
+			if event["status"]!="PENDING" or now>=int(event["open"]) or not Schema.compatible(event.get("format_version"),0) or int(event["format_version"])!=EVENING_VERSION:
+				dormant=false
+				break
+			if str(event["id"]).ends_with("-evening-0") and (event.get("eligibility_band")!="ROOKIE" or int(event.get("rookie_filter_version",0))<ROOKIE_FILTER_VERSION):
+				dormant=false
+				break
+		if dormant: return events
 	if int(s["daily_cup_day"])!=day or events.is_empty():
 		# Preserve a registered legacy weekly event instead of silently dropping it.
 		var old: Dictionary = s["registration"]

@@ -4,6 +4,7 @@ extends RefCounted
 const Mail = preload("res://scripts/player_mail.gd")
 const Cases = preload("res://scripts/skin_cases.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
+const DMMaps = preload("res://scripts/dm_view/maps/catalog.gd")
 
 static func _link(key: String,caption: String,note: String="") -> Dictionary:
 	return {"key":key,"caption":caption,"note":note}
@@ -44,7 +45,15 @@ static func destination(ui,m: Dictionary) -> Dictionary:
 			return _link("week","Матчи недели","В журнале сохранилась часть записей." if rows.size()<int(terms.get("count",0)) else "")
 		"MEDICAL_INJURY","MEDICAL_RETURNED","MEDICAL_RECOVERED": return _link("health","Состояние сегодня")
 		"SALARY": return _link("money","Баланс и заработок")
-		"DM_PRO_ONLINE": return _link("servers","Проверить сервер DM","Состав сервера мог измениться.")
+		"DM_PRO_ONLINE":
+			# Keep the old message as it was sent. The action names the
+			# live map replacing its retired server slot instead.
+			var written := str(terms.get("map",m.get("tag",""))).strip_edges().to_lower()
+			var target := DMMaps.server_for(written)
+			if written in ["ancient","de_ancient"] and target>=0 and target<DMMaps.IDS.size() and DMMaps.IDS[target]==DMMaps.DUST:
+				var replacement := str(DMMaps.TITLES[target])
+				return _link("servers","Открыть "+replacement,"Ancient заменён на "+replacement+". Состав сервера мог измениться.")
+			return _link("servers","Проверить сервер DM","Состав сервера мог измениться.")
 		"DM_ELITE_DROP","FACEIT_ELO_REFUND","FACEIT: ELO correction","FACEIT_ELO_REVOKED":
 			var uid:=Cases.account_uid(c)
 			var recorded:=str(terms.get("account_uid",""))

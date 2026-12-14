@@ -19,6 +19,8 @@ static var _muted := false
 static var _quality := 0
 var qualify: Callable
 var training_live: Callable
+# The practice studio reuses this view, but not the career DM announcer.
+var streak_audio_enabled := false
 var trace := Ledger.new()
 var flow := Flow.new()
 var stage: Stage
@@ -193,6 +195,7 @@ func _visibility() -> void:
 	if on and not _watching:
 		flow = Flow.new()
 		flow.open(_snapshot,Route.view(_session))
+		if streak_audio_enabled: stage.audio.follow_streaks(flow)
 		hud.flow = flow
 		hud.notice = ""
 		hud.notice_clock = 0.0
@@ -435,6 +438,7 @@ func _process(delta: float) -> void:
 	if not _watching: return
 	var ui = _host.get_ref()
 	if not is_instance_valid(ui) or _session.is_empty():
+		stage.audio.set_active(false)
 		_cancel_gestures()
 		return
 	var paused := bool(ui.dm_paused)

@@ -1,5 +1,8 @@
 extends RefCounted
 
+signal local_kill
+signal local_streak_reset
+
 # A moving prefix of already verified server results and their route frames.
 # An impact, the totals and the feed share one reveal inside the verified slice.
 # Delivery may contain multiple short slices split at a roster/sample boundary.
@@ -54,6 +57,7 @@ func _roster(roster: Array) -> void:
 			last_contact.erase(id)
 	for id in people:
 		if not fresh.has(id) or fresh[id].joined != people[id].joined:
+			if id == "you": local_streak_reset.emit()
 			left.append(str(people[id].name))
 			last_contact.erase(id)
 	people = fresh
@@ -116,6 +120,7 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	folded += int(delivery.skipped)
 	gap = bool(delivery.gap)
 	if gap:
+		local_streak_reset.emit()
 		discontinuity += 1
 		last_contact.clear()
 		feed.clear()
@@ -190,7 +195,11 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	serial = event.id
 	last_contact[a] = serial
 	last_contact[b] = serial
-	if a == "you" or b == "you": personal = event
+	if a == "you" or b == "you":
+		personal = event
+		# Emit once at reveal, before fast playback can fold the visual contacts.
+		if b == "you": local_streak_reset.emit()
+		else: local_kill.emit()
 	feed.push_front(event)
 	if feed.size() > HISTORY: feed.pop_back()
 	return event

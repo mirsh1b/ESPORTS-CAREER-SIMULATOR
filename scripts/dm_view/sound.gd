@@ -1,6 +1,7 @@
 extends Node3D
 # CYBERSHOKE 3D only. Positional voices and their local variations never
 # reach the server, global RNG or bus effects. Credits: assets/audio/dm/CREDITS.txt.
+const StreakVoice = preload("res://scripts/dm_view/streak_voice.gd")
 const CONTACTS := {
 	"AK-47":"ak47", "M4A1-S":"m4a1s", "M4A4":"m4a4", "AWP":"awp",
 	"Desert Eagle":"deagle", "USP-S":"usps", "Glock-18":"glock18"
@@ -26,6 +27,20 @@ var _paused := false
 var _step_count := 0
 var _step_colour := 93157
 var _allow := true
+var _announcer: StreakVoice
+
+func follow_streaks(flow) -> void:
+	if not is_instance_valid(_announcer):
+		_announcer = StreakVoice.new()
+		add_child(_announcer)
+	_announcer.reset_chain()
+	flow.local_kill.connect(_announcer.score)
+	flow.local_streak_reset.connect(_announcer.reset_chain)
+	_sync_streaks()
+
+func _sync_streaks() -> void:
+	if is_instance_valid(_announcer):
+		_announcer.mix(0.0 if _off else level,_paused)
 
 func setup(lens: Camera3D) -> void:
 	_camera = lens
@@ -100,6 +115,7 @@ func _make(kind: String) -> AudioStreamWAV:
 func volume(value: float) -> void:
 	var was := maxf(level,0.001)
 	level = clampf(value,0.0,1.0)
+	_sync_streaks()
 	for voice in _voices:
 		if level <= 0.0: voice.stop()
 		elif voice.playing: voice.volume_db += linear_to_db(level/was)
@@ -107,11 +123,13 @@ func volume(value: float) -> void:
 func freeze(paused: bool) -> void:
 	if _paused == paused: return
 	_paused = paused
+	_sync_streaks()
 	for voice in _voices:
 		voice.stream_paused = paused
 
 func set_active(on: bool) -> void:
 	_off = not on
+	_sync_streaks()
 	if _off:
 		for voice in _voices: voice.stop()
 

@@ -690,6 +690,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		var normal := root.get_children().slice(server_row.get_index())
 		var arena := DMArena.new()
 		arena.name = "DMObservation"
+		arena.streak_audio_enabled = true
 		root.add_child(arena)
 		root.move_child(arena,server_row.get_index())
 		var index := int(active["server"])

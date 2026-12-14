@@ -533,7 +533,8 @@ func _radar() -> void:
 	# Scale both the drawing rectangle and pixels per metre. The compact
 	# map covers the same streets; neither range nor sightings grow.
 	var rate := 3.124*radar_scale
-	MapRadar.draw(self,stage.crowd.plan,field,origin,rate)
+	var plan := stage.crowd.plan
+	MapRadar.draw(self,plan,field,origin,rate)
 	_tag(field.end.x-11,field.position.y+11,"N",11,PALE)
 	if ear_clock>0 and origin.distance_squared_to(ear_at)>0.12:
 		var angle := (ear_at-origin).angle()
@@ -548,10 +549,11 @@ func _radar() -> void:
 		var own := runner.uid == "you"
 		if not own:
 			if origin.distance_squared_to(xz)>15.6*15.6: continue
-			if bearing.dot(origin.direction_to(xz))<0.415 or not stage.crowd.plan.clear(origin,xz): continue
+			if bearing.dot(origin.direction_to(xz))<0.415 or not plan.clear(origin,xz): continue
 		var tone := TEAL if own else (LEMON if runner.fired>0.0 else MILK)
 		if own:
-			var direction := Vector2(-stage.camera.transform.basis.z.x,-stage.camera.transform.basis.z.z).normalized()
+			var camera_back := stage.camera.transform.basis.z
+			var direction := Vector2(-camera_back.x,-camera_back.z).normalized()
 			var cone := 26.0*radar_scale
 			draw_colored_polygon(PackedVector2Array([dot,dot+direction.rotated(-0.49)*cone,dot+direction.rotated(0.49)*cone]),Color("#42e8cc43"))
 			# The small line follows the runner; the translucent cone
@@ -560,7 +562,7 @@ func _radar() -> void:
 		if runner.action_age < 0.256 and not runner.falling:
 			var target := Layout.ground(runner.last_target)
 			var end := c+(target-origin)*rate
-			if field.has_point(end) and stage.crowd.plan.clear(origin,target):
+			if field.has_point(end) and plan.clear(origin,target):
 				draw_line(dot,end,Color(LEMON,0.82),1.6*radar_scale,true)
 		if runner.falling:
 			draw_line(dot+Vector2(-3,3)*radar_scale,dot+Vector2(3,-3)*radar_scale,RED,1.6*radar_scale,true)
@@ -799,6 +801,8 @@ func _tags_and_contact() -> void:
 	var outer := _world.grow(4)
 	var lens := stage.camera
 	var lens_position := lens.position
+	var lens_world := lens.global_position
+	var plan := stage.crowd.plan
 	var eye := Layout.ground(lens_position)
 	var small := get_window().size.y<900 or get_screen_transform().get_scale().x<0.77
 	if _roster_revision!=flow.revision:
@@ -806,32 +810,37 @@ func _tags_and_contact() -> void:
 		for uid in _plates.keys():
 			if not flow.people.has(uid): _plates.erase(uid)
 	for actor: Runner in stage.crowd.render_order:
-		if not actor.visible or lens.is_position_behind(actor.position): continue
-		var neck := actor.to_global(actor.helmet.position)
+		if not actor.visible: continue
+		var origin := actor.position
+		if lens.is_position_behind(origin): continue
+		# Godot's to_global is this same transform applied to the point.
+		# Neither the actor nor the lens moves during this draw pass.
+		var frame := actor.global_transform
+		var neck := frame*actor.helmet.position
 		if lens.is_position_behind(neck): continue
 		var p := _screen(neck)
 		var waist := Vector2.ZERO
 		var check_waist := not outer.has_point(p)
 		if check_waist:
-			waist = _screen(actor.to_global(actor.body.position))
+			waist = _screen(frame*actor.body.position)
 			if not _world.has_point(waist): continue
-		if not stage.crowd.plan.clear(eye,Layout.ground(actor.position)): continue
+		if not plan.clear(eye,Layout.ground(origin)): continue
 		if actor.fired>0 or actor.burst_glow>0.0:
-			var source := actor.to_global(actor.tip)
+			var source := frame*actor.tip
 			# A visible actor is not evidence that the observer can see
 			# both endpoints. Never reveal a contact around a corner.
 			if (not lens.is_position_behind(source) and not lens.is_position_behind(actor.last_target)
-					and stage.crowd.plan.accent_clear(lens.global_position,source)
-					and stage.crowd.plan.accent_clear(lens.global_position,actor.last_target)
-					and stage.crowd.plan.accent_clear(source,actor.last_target)
+					and plan.accent_clear(lens_world,source)
+					and plan.accent_clear(lens_world,actor.last_target)
+					and plan.accent_clear(source,actor.last_target)
 					and (not actor.burst or _burst_visible(actor,source))):
 				_flash(_screen(source),_screen(actor.last_target),actor.fired,actor.uid=="you",actor.burst_glow)
 		if clean_view or not flow.people.has(actor.uid): continue
 		# A turning head can already be on the hidden side of a corner.
-		if stage.crowd.plan.obscured(eye,Layout.ground(neck),actor.falling and actor.drop>0.4): continue
-		var feet := _screen(actor.position)
+		if plan.obscured(eye,Layout.ground(neck),actor.falling and actor.drop>0.4): continue
+		var feet := _screen(origin)
 		var projected := clampf(feet.y-p.y,0.0,_world.size.y*1.25)
-		if not check_waist: waist = _screen(actor.to_global(actor.body.position))
+		if not check_waist: waist = _screen(frame*actor.body.position)
 		var body := _guard(waist,p,feet,projected)
 		_blockers.append(body.grow(2))
 		if not _world.has_point(p): continue
@@ -846,7 +855,7 @@ func _tags_and_contact() -> void:
 			plate.own = actor.uid=="you"
 			_plates[actor.uid] = plate
 		plate.box = Rect2()
-		plate.depth_sq = actor.position.distance_squared_to(lens_position)
+		plate.depth_sq = origin.distance_squared_to(lens_position)
 		plate.model_height = projected
 		plate.silhouette = body
 		plate.down_alpha = 0.0
@@ -856,7 +865,7 @@ func _tags_and_contact() -> void:
 			# skeleton, switch sides, or reappear after an intervening occluder.
 			if plate.own or plate.last_draw!=_paint_index-1 or actor.down_time>=0.15 or actor.drop>=0.35: continue
 			if plate.pin_world.distance_squared_to(neck)>0.62*0.62 or lens.is_position_behind(plate.pin_world): continue
-			if not stage.crowd.plan.clear(eye,Layout.ground(plate.pin_world)): continue
+			if not plan.clear(eye,Layout.ground(plate.pin_world)): continue
 			plate.anchor = _screen(plate.pin_world)
 			plate.down_alpha = 1.0-smoothstep(0.0,0.15,actor.down_time)
 			if plate.down_alpha<=0.01: continue

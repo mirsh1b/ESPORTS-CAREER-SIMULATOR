@@ -588,8 +588,14 @@ func _floor_y(sole: Basis) -> float:
 func _sole_shadow(i: int, boot: Transform3D) -> void:
 	# Two feet share a mesh, not an opacity. Keep a soft contact patch at
 	# full size and fade it once the boot leaves the ground, never a dot.
+	var previous := _shadow_boot[i]
+	var same_pose := _shadow_ready[i] and previous==boot
+	# A zero level refers to the previous (possibly hidden) sole, not
+	# necessarily the last visible patch. Always resample on reveal or fade.
+	if same_pose and not _caught and _shade_step[i]>0 and boot.is_finite(): return
 	var patch := contacts[i]
-	var slope := boot.basis.x.y
+	var axis := boot.basis.x
+	var slope := axis.y
 	var edge := -0.077 if slope>0.0 else 0.18
 	var ground := boot.origin.y+slope*edge
 	var alpha := 1.0-smoothstep(0.003,0.143,ground)
@@ -604,15 +610,17 @@ func _sole_shadow(i: int, boot: Transform3D) -> void:
 				shade = patch.get_active_material(0).duplicate() as StandardMaterial3D
 				patch.material_override = shade
 			shade.albedo_color = Color(1.0,1.0,1.0,0.69*level/24.0)
-	if level==0: return
-	# Shading above still follows the fade. Only the patch pose is
-	# constant when the entire local boot transform is unchanged.
-	if _shadow_ready[i] and _shadow_boot[i]==boot: return
+	if level==0 or same_pose: return
+	var before := previous.basis.x
+	# A changed centre does not require the exact same yaw notification.
+	# Signed zero in atan2 and unusual inputs keep the original setter.
+	var same_heading := (not _caught and _shadow_ready[i] and axis.x!=0.0 and axis.z!=0.0
+		and axis.x==before.x and axis.z==before.z and boot.is_finite())
 	_shadow_ready[i] = true
 	_shadow_boot[i] = boot
 	var centre := boot*Vector3(lerpf(0.052,edge,smoothstep(0.0,0.731,absf(slope))),0.0,0.0)
 	patch.position = Vector3(centre.x,0.007,centre.z)
-	patch.rotation.y = atan2(-boot.basis.x.z,boot.basis.x.x)
+	if not same_heading: patch.rotation.y = atan2(-axis.z,axis.x)
 
 func _pose_leg(i: int, _number: int, _seconds: float, hip: Vector3, crouch: float, sink: float, style: int, zone: String) -> void:
 	var side := near_side if i==0 else -near_side

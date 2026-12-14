@@ -1880,9 +1880,11 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 		_stable_ink(rhythm_label,Color("#ff8b9b") if rhythm.get("phase")=="FADING" else ICE)
 	var warmup := _server_control(root,"DMWarmup") as Label
 	if is_instance_valid(warmup):
-		var bonus := Form.dm_warmup_bonus(c)
-		var remaining := maxi(0,Form.RoundV4.WARMUP_WINDOW-(Form.dm_clock(c)-int(Form.ensure(c).get("dm_warmup",{}).get("end",-10000))))
-		warmup.text = "Разминка +%.2f / +%.2f · осталось %d мин · следующий матч"%[bonus,Form.RoundV4.WARMUP_MAX,remaining] if bonus>0.0 else "Разминка до +%.2f · %d мин · 9–30 мин DM"%[Form.RoundV4.WARMUP_MAX,Form.RoundV4.WARMUP_WINDOW]
+		var status_now := preload("res://scripts/dm_warmup_view.gd").describe(c)
+		if warmup.text!=status_now["line"]: warmup.text=status_now["line"]
+		if warmup.tooltip_text!=status_now["tip"]: warmup.tooltip_text=status_now["tip"]
+		warmup.mouse_filter=Control.MOUSE_FILTER_PASS
+		_stable_ink(warmup,GREEN if status_now["active"] else MUTED)
 	var program: Dictionary = s.get("program",{})
 	if program.get("status","")=="TRAINING":
 		var info := _server_control(root,"DMOpeningStatus") as Label

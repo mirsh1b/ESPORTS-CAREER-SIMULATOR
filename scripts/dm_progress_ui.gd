@@ -2,7 +2,7 @@ extends RefCounted
 const Progress = preload("res://scripts/dm_progress.gd")
 const Chart = preload("res://scripts/dm_progress_chart.gd")
 const Duels = preload("res://scripts/dm_duel_stats.gd")
-const Form = preload("res://scripts/player_form.gd")
+const Warmup = preload("res://scripts/dm_warmup_view.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const Studio = preload("res://scripts/dm_studio.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
@@ -200,7 +200,12 @@ static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void
 	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var readiness := Studio.copy(header,"",16,Studio.MINT,true)
 	readiness.add_theme_stylebox_override("normal",Studio.slab(Color("#10332e"),Color("#23574e"),6))
-	Studio.copy(faceit,"Для бонуса: 9–30 минут DM при усталости ниже 35.",14,MUTED,false,true)
+	readiness.name="DMWarmupNow"
+	readiness.mouse_filter=Control.MOUSE_FILTER_PASS
+	var explanation := Studio.copy(faceit,"",14,Studio.INK,false,true)
+	explanation.name="DMWarmupReason"
+	explanation.mouse_filter=Control.MOUSE_FILTER_PASS
+	Studio.copy(faceit,Warmup.RULE,14,MUTED,false,true)
 	var warm: Array[Label]=[]
 	var cold: Array[Label]=[]
 	comparison_grid(faceit,warm,cold)
@@ -251,7 +256,12 @@ static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void
 		var comparison := Progress.faceit_period(s,day,length)
 		set_cohort(warm,comparison["warm"])
 		set_cohort(cold,comparison["none"])
-		readiness.text="Бонус сейчас   +%.2f"%Form.dm_warmup_bonus(ui.career)
+		var warmup := Warmup.describe(ui.career)
+		readiness.text=warmup["badge"]
+		readiness.tooltip_text=warmup["tip"]
+		readiness.add_theme_color_override("font_color",Studio.MINT if warmup["active"] else MUTED)
+		explanation.text=warmup["detail"]
+		explanation.tooltip_text=warmup["tip"]
 		var warm_count := int(comparison["warm"]["matches"])
 		var cold_count := int(comparison["none"]["matches"])
 		var range_note := _coverage(s,int(data["start"]),day,warm_count+cold_count)

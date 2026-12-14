@@ -145,7 +145,7 @@ static func display(session: Dictionary) -> Dictionary:
 			flags |= Trail.DOWN
 		else:
 			var other: Member = _street.members.get(p.focus)
-			var visible_target := other!=null and other.down<=0.0 and _street._same_sighting(p,other)
+			var visible_target: bool = other!=null and other.down<=0.0 and _street._same_sighting(p,other)
 			if p.focus.is_empty() or visible_target:
 				if p.alert>0.0: flags |= Trail.ALERT
 				if visible_target:

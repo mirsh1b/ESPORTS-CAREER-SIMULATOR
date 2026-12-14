@@ -1167,15 +1167,8 @@ func _sync_faceit_shell() -> void:
 	set_meta("applied_shell_skin",shell_skin_key)
 	var time_panel := find_child("GlobalTimeControls",true,false) as PanelContainer
 	if is_instance_valid(time_panel):
+		# Keep workspace fonts; BrowserShell owns the colors of the persistent clock.
 		time_panel.theme = FaceitPortal.platform_theme() if faceit_workspace else CyberDesign.page_theme()
-		time_panel.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_PANEL,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#101923"),Color("#303e4d"),0))
-		for node in time_panel.find_children("*","Button",true,false):
-			var control := node as Button
-			if control == morning_stop_button: continue # Keep the stop action distinct in both themes.
-			if faceit_workspace:
-				FaceitPortal.decorate_button(self,control,control.name=="GlobalTimeToggle")
-			else:
-				CyberDesign.action(control,control.name=="GlobalTimeToggle")
 	shell_sidebar.custom_minimum_size.x = 166 if faceit_workspace else (200 if hltv else 184)
 	shell_background.color = FaceitPalette.FACEIT_BG if faceit_workspace else CyberDesign.BG
 	shell_sidebar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_BG,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#202b35") if hltv else Color("#151f2b"),Color("#394957") if hltv else Color("#303e4d"),0))
@@ -5931,7 +5924,8 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 		var failed := SaveManager.has_save_failure()
 		if failed:
 			status += " · " + ("СБОЙ СОХР.")
-		var status_color := Color("#ff646c") if failed else TEXT
+		var paused := (room_clock and room_paused) or (_dm_clock_active() and dm_paused) or (not match_busy and not activity_busy and not clock_running)
+		var status_color := Color("#ff646c") if failed else (Color("#ffda92") if paused else TEXT)
 		if not global_clock_status.has_theme_color_override("font_color") or global_clock_status.get_theme_color("font_color")!=status_color:
 			global_clock_status.add_theme_color_override("font_color",status_color)
 		var save_hint := ("Не удалось сохранить карьеру. Игра повторит запись; не закрывай окно.") if failed else ""

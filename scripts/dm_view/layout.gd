@@ -27,6 +27,62 @@ var high_cover := []
 var _vertical := PackedVector4Array()
 var _horizontal := PackedVector4Array()
 
+# Each layout is immutable after _build. Index original shapes in their
+# insertion order; a lookup only rejects shapes too far from the whole query.
+# The same exact intersection tests below still choose the nearest hit.
+const CELL_SIZE := 8.0
+const LOCAL_REACH := 8.0
+const WALK_MARGIN := 1.5
+const PAD := 0.25  # Conservative, including the wall-end test's 0.0001.
+
+class GeometryCell:
+	var vertical := PackedVector4Array()
+	var horizontal := PackedVector4Array()
+	var low_blocks := []
+	var high_blocks := []
+	var areas := []
+	var obstacles := []
+
+var _cells := {}
+
+static func _cell_key(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / CELL_SIZE), floori(p.y / CELL_SIZE))
+
+func _touching(bounds: Rect2, reach: float) -> Array[GeometryCell]:
+	var padded := bounds.abs().grow(reach + PAD)
+	var first := _cell_key(padded.position)
+	var last := _cell_key(padded.end)
+	var result: Array[GeometryCell] = []
+	for y in range(first.y, last.y + 1):
+		for x in range(first.x, last.x + 1):
+			var key := Vector2i(x, y)
+			var bucket: GeometryCell = _cells.get(key)
+			if bucket == null:
+				bucket = GeometryCell.new()
+				_cells[key] = bucket
+			result.append(bucket)
+	return result
+
+func _index_geometry() -> void:
+	_cells.clear()
+	for v in _vertical:
+		for bucket in _touching(Rect2(v.x, v.y, 0.0, v.z - v.y), LOCAL_REACH):
+			bucket.vertical.append(v)
+	for h in _horizontal:
+		for bucket in _touching(Rect2(h.y, h.x, h.z - h.y, 0.0), LOCAL_REACH):
+			bucket.horizontal.append(h)
+	for area: Rect2 in floors:
+		for bucket in _touching(area, WALK_MARGIN):
+			bucket.areas.append(area)
+	for box: Rect2 in cover:
+		for bucket in _touching(box, WALK_MARGIN):
+			bucket.obstacles.append(box)
+		for bucket in _touching(box, LOCAL_REACH):
+			bucket.low_blocks.append(box)
+	for box: Rect2 in high_cover:
+		for bucket in _touching(box, LOCAL_REACH):
+			bucket.high_blocks.append(box)
+
 func _init(id: String = Maps.DUST) -> void:
 	map_id = id
 	match id:
@@ -41,6 +97,7 @@ func _init(id: String = Maps.DUST) -> void:
 			_set_blueprint(Dust)
 			street_names = Dust.STREETS
 	_build()
+	_index_geometry()
 
 func _set_blueprint(blueprint: Variant) -> void:
 	districts = blueprint.DISTRICTS
@@ -196,13 +253,18 @@ func label(p: Vector2) -> String:
 	return "Переулок"
 
 func walkable(p: Vector2, margin := 0.46) -> bool:
+	var local: GeometryCell
+	if margin >= 0.0 and margin <= WALK_MARGIN and p.is_finite():
+		local = _cells.get(_cell_key(p))
+	var areas: Array = local.areas if local != null else floors
+	var obstacles: Array = local.obstacles if local != null else cover
 	var inside := false
-	for rect: Rect2 in floors:
+	for rect: Rect2 in areas:
 		if rect.grow(-margin).has_point(p):
 			inside = true
 			break
 	if not inside: return false
-	for box: Rect2 in cover:
+	for box: Rect2 in obstacles:
 		if box.grow(margin).has_point(p): return false
 	return true
 
@@ -212,21 +274,29 @@ func fraction(a: Vector2,b: Vector2,low := false) -> float:
 	if line.length_squared() <= 0.00001: return seen
 	# All wall segments are axial. Clip to the first boundary, even if the
 	# endpoint itself is in a different walkable space behind two corners.
+	# Every point of a short segment lies within LOCAL_REACH of its
+	# midpoint on both axes. Longer spans use the original full scan.
+	var local: GeometryCell
+	if absf(line.x) <= LOCAL_REACH * 2.0 and absf(line.y) <= LOCAL_REACH * 2.0 and a.is_finite():
+		local = _cells.get(_cell_key(a + line * 0.5))
 	if absf(line.x)>0.00001:
-		for v in _vertical:
+		var vertical := local.vertical if local != null else _vertical
+		for v in vertical:
 			if v.w*line.x>=0.0: continue
 			var t := (v.x-a.x)/line.x
 			if t>=0.0 and t<seen:
 				var at := a.y+line.y*t
 				if at>=v.y-0.0001 and at<=v.z+0.0001: seen=t
 	if absf(line.y)>0.00001:
-		for h in _horizontal:
+		var horizontal := local.horizontal if local != null else _horizontal
+		for h in horizontal:
 			if h.w*line.y>=0.0: continue
 			var t := (h.x-a.y)/line.y
 			if t>=0.0 and t<seen:
 				var at := a.x+line.x*t
 				if at>=h.y-0.0001 and at<=h.z+0.0001: seen=t
 	var blocks: Array = cover if low else high_cover
+	if local != null: blocks = local.low_blocks if low else local.high_blocks
 	var coarse := Rect2(a,line).abs().grow(0.0001)
 	for r: Rect2 in blocks:
 		if not r.intersects(coarse): continue

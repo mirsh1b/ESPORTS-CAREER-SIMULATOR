@@ -37,6 +37,8 @@ var ear_clock := 0.0
 var ear_at := Vector2.ZERO
 var _blockers := []
 var _tiles := {}
+var _runs: Array[Scoreboard.LabelFit] = []
+var _run_index := 0
 var _world := Rect2()
 
 # Harness-only visual switch. Do not write to the session, controls or
@@ -137,8 +139,11 @@ func update_notices() -> void:
 
 func _tag(x: float, y: float, value: String, px: int, color: Color, centre := false, bold := true, limit := -1.0) -> void:
 	var font: Font = BOLD if bold else REG
-	if limit>=0: value = Scoreboard.fitted(font,value,limit,px)
-	if centre: x -= font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x*0.5
+	if limit >= 0.0 or centre:
+		var run := Scoreboard.measured(_runs, _run_index, font, value, limit, px, centre)
+		_run_index += 1
+		value = run.display
+		x -= run.midpoint
 	draw_string(font,Vector2(x,y).round(),value,HORIZONTAL_ALIGNMENT_LEFT,-1,px,color)
 
 func _box(r: Rect2, tone: Color, radius := 6) -> void:
@@ -154,6 +159,7 @@ func _screen(point: Vector3) -> Vector2:
 	return _world.position + stage.camera.unproject_position(point)*(_world.size/Vector2(stage.size))
 
 func _draw() -> void:
+	_run_index = 0
 	if not stage or not flow or size.x < 4.0: return
 	_world = Rect2(0,TOP,size.x,size.y-TOP-FOOT)
 	_blockers.clear()
@@ -376,7 +382,9 @@ func _radar() -> void:
 	_blockers.append(r)
 	var c := r.get_center()
 	var field := Rect2(c-Vector2(85,62),Vector2(170,124))
-	var origin := Layout.ground(stage.crowd.players["you"].position)
+	var observer: Runner = stage.crowd.players["you"]
+	var origin := Layout.ground(observer.position)
+	var bearing := Layout.ground(observer.transform.basis.x)
 	var rate := 3.124
 	for floor_area: Rect2 in stage.crowd.plan.floors:
 		var tile := Rect2(c+(floor_area.position-origin)*rate,floor_area.size*rate)
@@ -396,9 +404,8 @@ func _radar() -> void:
 		if not field.has_point(dot): continue
 		var own := runner.uid == "you"
 		if not own:
-			var bearing := Layout.ground(stage.crowd.players["you"].transform.basis.x)
-			if not stage.crowd.plan.clear(origin,xz) or bearing.dot(origin.direction_to(xz))<0.415: continue
 			if origin.distance_squared_to(xz)>15.6*15.6: continue
+			if bearing.dot(origin.direction_to(xz))<0.415 or not stage.crowd.plan.clear(origin,xz): continue
 		var tone := TEAL if own else (LEMON if runner.fired>0.0 else MILK)
 		if own:
 			var direction := Vector2(-stage.camera.transform.basis.z.x,-stage.camera.transform.basis.z.z).normalized()
@@ -604,13 +611,13 @@ func _tags_and_contact() -> void:
 			if not flow.people.has(uid): _plates.erase(uid)
 	for actor: Runner in stage.crowd.players.values():
 		if not actor.visible or lens.is_position_behind(actor.position): continue
-		if not stage.crowd.plan.clear(eye,Layout.ground(actor.position)): continue
 		var neck := actor.to_global(actor.helmet.position)
 		if lens.is_position_behind(neck): continue
 		var p := _screen(neck)
 		if not _world.grow(4).has_point(p):
 			var waist := _screen(actor.to_global(actor.body.position))
 			if not _world.has_point(waist): continue
+		if not stage.crowd.plan.clear(eye,Layout.ground(actor.position)): continue
 		if actor.fired>0 or actor.burst_glow>0.0:
 			var source := actor.to_global(actor.tip)
 			# A visible actor is not evidence that the observer can see

@@ -31,6 +31,39 @@ var _start := 0
 var _capacity := 0
 var _boxes := {}
 
+# Each draw reuses the same slots. Refit only when a label's actual inputs
+# change; names, scores, font sizes and resize limits are checked individually.
+# Storage is bounded by the largest visible layout, not the length of a match.
+class LabelFit:
+	var face: Font
+	var px: int
+	var limit: float
+	var raw: String
+	var display: String
+	var centred: bool
+	var midpoint: float
+	var baseline: float
+
+var _runs: Array[LabelFit] = []
+var _run_index := 0
+
+static func measured(runs: Array[LabelFit], index: int, face: Font, value: String, limit: float, px: int, centred: bool) -> LabelFit:
+	if index == runs.size():
+		runs.append(LabelFit.new())
+	var run := runs[index]
+	if run.face == face and run.px == px and run.raw == value and run.limit == limit and run.centred == centred:
+		return run
+	if run.face != face or run.px != px:
+		run.baseline = (face.get_ascent(px) - face.get_descent(px)) * 0.5
+	run.face = face
+	run.px = px
+	run.raw = value
+	run.limit = limit
+	run.centred = centred
+	run.display = fitted(face, value, limit, px) if limit >= 0.0 else value
+	run.midpoint = face.get_string_size(run.display, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x * 0.5 if centred else 0.0
+	return run
+
 func _init() -> void:
 	name = "DMTabScoreboard"
 	focus_mode = Control.FOCUS_NONE
@@ -127,11 +160,12 @@ static func fitted(face: Font,value: String,w: float,px: int) -> String:
 func _text(x: float, y: float, w: float, value: String, px: int, tint: Color, align := HORIZONTAL_ALIGNMENT_CENTER, strong := true) -> void:
 	if w<5: return
 	var face: Font = BOLD if strong else REG
-	value = fitted(face,value,w,px)
-	var base := y+(face.get_ascent(px)-face.get_descent(px))*0.5
-	draw_string(face,Vector2(x,base).round(),value,align,floorf(w),px,tint)
+	var run := measured(_runs, _run_index, face, value, w, px, false)
+	_run_index += 1
+	draw_string(face,Vector2(x,y + run.baseline).round(),run.display,align,floorf(w),px,tint)
 
 func _draw() -> void:
+	_run_index = 0
 	if not _flow or size.x<320.0 or size.y<155.0: return
 	var count := _flow.order.size()
 	var compact := size.y<600.0 or size.x<1000.0

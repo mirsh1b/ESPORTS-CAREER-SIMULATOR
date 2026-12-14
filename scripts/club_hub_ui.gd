@@ -331,25 +331,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 				if bool(p.get("medical_standin",false)):
 					rows.add_child(ui._profile_button(str(p["id"]),str(p["name"])+" · "+"Замена",30,0))
 		2:
-			var card := Sheet.card(parent)
-			Sheet.title(card,"Экономика клуба","market")
-			var finance_rows := UI.bounded_list(card,150 if compact else 220,"ClubFinanceRows")
-			for pair in [["Касса","cash"],["Спонсоры","sponsor"],["Призовые","prizes"],["Зарплаты","wages"],["Расходы","operations"],["Продажи","transfer_in"],["Покупки","transfer_out"]]:
-				line(ui,finance_rows,"%s  ·  $%d"%[pair[0],int(finance.get(pair[1],0))],D.WHITE,14)
-			line(ui,card,"Зарплаты в день: $%d"%Market.wage_bill(c,tag),D.GOLD)
-			var feed := Sheet.card(parent)
-			Sheet.title(feed,"Последние трансферы","market")
-			var transfer_rows := UI.bounded_list(feed,105 if compact else 220,"ClubTransferRows")
-			var count := 0
-			for e in Market.state(c)["news"]:
-				if tag not in [str(e.get("from","")),str(e.get("to",""))]: continue
-				var p := World.profile(c,str(e.get("id","")))
-				var transfer := HBoxContainer.new()
-				transfer_rows.add_child(transfer)
-				transfer.add_child(ui._nickname_button(str(e.get("id","")),str(p.get("name",e.get("id",""))),14,D.WHITE))
-				line(ui,transfer,"%s → %s · $%d"%[e.get("from",""),e.get("to",""),e.get("fee",0)],D.WHITE)
-				count+=1
-			if count==0: line(ui,transfer_rows,"Трансферов пока нет")
+			preload("res://scripts/hltv_teams/club_finance.gd").build(ui,parent,tag,finance,compact)
 		3:
 			var card := Sheet.card(parent)
 			Sheet.title(card,"Турнирная история","cup")

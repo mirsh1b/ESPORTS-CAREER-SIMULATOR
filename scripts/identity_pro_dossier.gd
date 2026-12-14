@@ -10,7 +10,8 @@ static func _array(value: Variant) -> Array:
 	return value if value is Array else []
 
 static func _int(value: Variant) -> bool:
-	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value))
+	if value is int: return true
+	return value is float and is_finite(value) and value==floorf(value)
 
 static func _nonnegative(value: Variant) -> int:
 	return int(value) if _int(value) and float(value)>=0.0 else 0
@@ -64,6 +65,9 @@ static func valid_maps(c: Dictionary) -> Array:
 			serials[serial]=int(serials.get(serial,0))+1
 	var out: Array=[]
 	var today := int(c.get("day",1))
+	# Only the pure String identity predicate is memoized within this
+	# validation pass. Per-map duplicates, sides and evidence are still checked.
+	var person_ids: Dictionary={}
 	for raw in maps:
 		var m := _dict(raw)
 		if not _int(m.get("id")) or int(serials.get(int(m["id"]),0))!=1: continue
@@ -91,16 +95,26 @@ static func valid_maps(c: Dictionary) -> Array:
 			var id: Variant=p[0]
 			var side: Variant=p[2]
 			var rating: Variant=p[9]
-			if not Evidence.person_id(id) or seen.has(id) or not _int(side) or (int(side)!=0 and int(side)!=1):
+			if not id is String or seen.has(id) or not _int(side) or (int(side)!=0 and int(side)!=1):
 				valid=false
 				break
-			if not (rating is int or rating is float) or not is_finite(float(rating)) or float(rating)<0.0:
+			var public_id: Variant=person_ids.get(id)
+			if public_id==null:
+				public_id=Evidence.person_id(id)
+				person_ids[id]=public_id
+			if not public_id or not (rating is int or rating is float) or not is_finite(float(rating)) or float(rating)<0.0:
 				valid=false
 				break
 			for i in range(3,9):
-				if not _int(p[i]) or float(p[i])<0.0:
-					valid=false
-					break
+				# Official rows already store these counters as ints. Integral
+				# finite floats from imported/JSON archives follow the same rule.
+				var counter: Variant=p[i]
+				if counter is int:
+					if counter>=0: continue
+				elif counter is float and counter>=0.0 and is_finite(counter) and counter==floorf(counter):
+					continue
+				valid=false
+				break
 			if not valid: break
 			seen[id]=true
 			if int(side)==0: side_a+=1

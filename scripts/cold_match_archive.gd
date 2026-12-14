@@ -332,9 +332,9 @@ static func _decode_page_uncached(page: Dictionary) -> Dictionary:
 	var decoded: Variant=JSON.parse_string(raw.get_string_from_utf8())
 	return decoded if decoded is Dictionary and decoded.size()<=PAGE_ROWS else {}
 
-# Internal consumers only: private identity/dialogue are never exposed by
-# the public card accessor. Decompression is bounded to a single page.
-static func record_for(archive: Dictionary,id: String) -> Dictionary:
+# Borrow only inside this module; the read entry points detach their results
+# from sealed pages. Decompression is still bounded to one indexed page.
+static func _lookup_record(archive: Dictionary,id: String) -> Dictionary:
 	var s := _state(archive)
 	if s.is_empty(): return {}
 	var page_id: Variant=s["index"].get(id)
@@ -342,9 +342,12 @@ static func record_for(archive: Dictionary,id: String) -> Dictionary:
 	var page := _dict(s["pages"].get(page_id))
 	if page.is_empty(): return {}
 	var records := _decode_page(page)
-	return _dict(records.get(id)).duplicate(true)
+	return _dict(records.get(id))
+
+# Internal consumers only: this preserves the private detached record API.
+static func record_for(archive: Dictionary,id: String) -> Dictionary:
+	return _lookup_record(archive,id).duplicate(true)
 
 static func card(archive: Dictionary,id: String) -> Dictionary:
-	var row := record_for(archive,id)
-	# The returned card must not mutate a sealed page or expose private proof.
-	return _dict(row.get("card"))
+	# Deep-copy the public card, not the unrelated identity/dialogue branches.
+	return _dict(_lookup_record(archive,id).get("card")).duplicate(true)

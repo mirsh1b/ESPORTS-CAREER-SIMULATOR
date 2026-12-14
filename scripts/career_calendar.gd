@@ -276,9 +276,18 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 	while history.size() > 100:
 		history.pop_back()
 
+# Scoped to a single manual MAX transaction. Hook process_frame before any
+# nested await registers its continuation. On resume this keeps work already
+# done in the current frame in budget, without charging the previous frame's wait.
+class _ClockFrame:
+	var started_us := 0
+
+	func begin() -> void:
+		started_us = Time.get_ticks_usec()
+
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches simulate at 18:00; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -296,6 +305,10 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	Aim.sync_cups(c)
 	# Accumulate work across small steps; resetting on every step can starve rendering.
 	var frame_started := Time.get_ticks_usec()
+	var max_frame: _ClockFrame
+	if idle_max and tree != null:
+		max_frame = _ClockFrame.new()
+		tree.process_frame.connect(max_frame.begin)
 	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.
 	# Mutable team and personal schedules must still be read at every step.
@@ -513,7 +526,11 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			else: Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
 		if settled_progress.is_valid():
 			settled_progress.call((int(c["day"])-1)*1440+int(s["minute"]))
+		if max_frame != null:
+			frame_started = maxi(frame_started, max_frame.started_us)
 		if tree != null and Time.get_ticks_usec()-frame_started >= 4000:
 			await tree.process_frame
 			frame_started = Time.get_ticks_usec()
+	if max_frame != null:
+		tree.process_frame.disconnect(max_frame.begin)
 	if tree!=null: c.erase(Checkpoint.CALENDAR_KEY)

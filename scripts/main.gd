@@ -5666,7 +5666,7 @@ func _prune_guest_party() -> void:
 	PartySessions.finish_wait(self)
 
 
-func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable()) -> void:
+func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
 	# Initialise the patience clock at the committed start, not after a skip.
 	if not match_busy and not party_ids.is_empty():
 		PartySessions.sync_idle(career,party_ids,party_idle)
@@ -5685,7 +5685,7 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
 	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree())
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent)
+	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent,idle_max)
 	# If pause/speed changed while the cooperative step was yielding, let the
 	# new controls paint before the synchronous social and UI settlement.
 	if smooth and _clock_input_recent():
@@ -6516,7 +6516,8 @@ func _run_clock_step(minutes: int,smooth: bool=false) -> void:
 	if clock_step_active or _player_boundary_pending or closing_career or career.is_empty(): return
 	clock_step_active=true
 	_begin_idle_minutes()
-	await _advance_clock(minutes,false,[],smooth,true,Callable(self,"_idle_segment_committed"))
+	var idle_max := is_equal_approx(clock_speed,CLOCK_MAX_SPEED)
+	await _advance_clock(minutes,false,[],smooth,true,Callable(self,"_idle_segment_committed"),Callable(),idle_max)
 	clock_step_active=false
 	_npc_party_tick()
 	# The pending-step caption must clear even if no further tick is scheduled.

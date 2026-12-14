@@ -167,12 +167,14 @@ static func lift(pos: Vector2) -> Vector3:
 # Absolute positions use the rendered terrain; lift() above remains a
 # projection for direction vectors and the original, level districts.
 func elevation(p: Vector2) -> float:
+	if map_id == Maps.MIRAGE: return Mirage.grade(p)
 	return Dust.grade(p) if map_id == Maps.DUST else 0.0
 
 func surface(p: Vector2) -> Vector3:
 	return Vector3(p.x,elevation(p),p.y)
 
 func floor_normal(p: Vector2) -> Vector3:
+	if map_id == Maps.MIRAGE: return Mirage.normal(p)
 	if map_id != Maps.DUST: return Vector3.UP
 	var dx := Vector2(0.025,0)
 	var dz := Vector2(0,0.025)

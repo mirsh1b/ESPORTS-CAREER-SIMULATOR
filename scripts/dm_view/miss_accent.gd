@@ -128,7 +128,11 @@ func _show(actor: Runner,peer: Runner,stage: Stage,display: Vector2,serial: int,
 	var line := centre-source
 	var distance := line.length()
 	if distance<2.8 or distance>24.0 or not lens.is_position_in_frustum(source) or lens.is_position_behind(centre): return false
-	if actor.global_basis.x.dot(actor.global_position.direction_to(peer.global_position))<0.94: return false
+	# The torso tracks yaw on the map, including an already visible rival
+	# above/below stairs. Pitch is validated separately on the actual prop.
+	var bearing := Layout.ground(actor.global_basis.x).normalized()
+	var rival := Layout.ground(actor.global_position).direction_to(Layout.ground(peer.global_position))
+	if bearing.dot(rival)<0.94: return false
 	if not plan.clear(Layout.ground(actor.global_position),Layout.ground(source)): return false
 	if not plan.accent_clear(eye,source) or not plan.accent_clear(eye,centre) or not plan.accent_clear(source,centre): return false
 	var across := line.cross(Vector3.UP).normalized()

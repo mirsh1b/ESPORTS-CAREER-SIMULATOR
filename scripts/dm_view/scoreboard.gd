@@ -212,8 +212,8 @@ func _draw() -> void:
 		guide = "%d–%d из %d  ·  прокрутка колёсиком"%[_start+1,_start+_capacity,count]
 	_text(x+19,base,minf(422.0,width-38),guide,15 if compact else 17,TEAL,HORIZONTAL_ALIGNMENT_LEFT)
 	if width>=858:
-		var note := "Без смертей нет K/D   ·   Без фрагов нет HS %"
-		if width>1180: note = "Место: больше фрагов, затем меньше смертей     /     "+note
+		var note := "Счёт в кадре   ·   K/D без смертей: —   ·   HS% без фрагов: —"
+		if width>1280: note += "   /   Место: больше фрагов, затем меньше смертей"
 		_text(x+410,base,width-429,note,15,MUTED,HORIZONTAL_ALIGNMENT_RIGHT,false)
 
 func _banner(x: float,y: float,w: float,h: float) -> void:

@@ -151,13 +151,32 @@ func pose(frame: Playback) -> void:
 
 func projected(id: int, is_tip: bool) -> Vector2:
 	var actor: Athlete = players[id]
-	var point := actor.to_global(actor.tip if is_tip else actor.target)
+	return projected_point(id,actor.to_global(actor.tip if is_tip else actor.target))
+
+
+# Both lanes use an atlas square. Keep its exact transform when a free-air
+# tracer is reprojected from its captured world-space points.
+func projected_point(id: int,point: Vector3) -> Vector2:
 	var left := (id == 0) != _swapped
 	var uv := camera.unproject_position(point) / float(size.y)
 	if not left:
 		uv.x -= 1.0
 	var lane := _panel(left)
 	return lane.position + uv * lane.size
+
+
+func airshot_world_points(id: int,end: Vector2) -> PackedVector3Array:
+	var actor: Athlete = players[id]
+	var source := actor.to_global(actor.tip)
+	var depth := -camera.to_local(source).z
+	if depth<=camera.near: return PackedVector3Array()
+	var left := (id == 0) != _swapped
+	var lane := _panel(left)
+	var uv := (end-lane.position)/lane.size
+	if not left: uv.x += 1.0
+	var free_point := camera.project_position(uv*float(size.y),depth)
+	return PackedVector3Array([source,free_point])
+
 
 # Draw a camera-projected, articulated contact shadow on the floor plane.
 # Its silhouette bends with the body; no animated shadow maps are needed.

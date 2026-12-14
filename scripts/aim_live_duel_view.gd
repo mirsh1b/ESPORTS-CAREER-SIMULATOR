@@ -39,6 +39,13 @@ var _map := ""
 var _stage: ArenaStage
 var _frame := Playback.new()
 var _flat := FlatArena.new()
+
+class AirPath:
+	var world := PackedVector3Array()
+	var flat := PackedVector2Array()
+
+var _air_paths := {}
+
 var _on_screen := false
 var _hidden_at := 0
 var _use_3d := true
@@ -172,6 +179,8 @@ func _apply_quality(index: int) -> void:
 	_selector.set_item_text(0, ("Авто · " + detail) if _preference == Quality.AUTO else "Авто")
 	_selector.select(_preference)
 	if was_3d != _use_3d:
+		_air_paths.clear()
+		_frame.skip_airshots_through(animation_elapsed)
 		flat_mode_changed.emit(not _use_3d)
 
 
@@ -228,6 +237,7 @@ func play_event(value: Dictionary, settled := false) -> void:
 				_paint_pose()
 		return
 	_effects.reset()
+	_air_paths.clear()
 	shown_round = next_round
 	event_data = value.duplicate(true)
 	_frame.begin(event_data, weapon_class_label(event_data))
@@ -258,6 +268,7 @@ func _refresh_surface() -> void:
 	if not _visible_area():
 		if _on_screen:
 			_hidden_at = Time.get_ticks_msec()
+			_air_paths.clear()
 		_on_screen = false
 		set_process(false)
 		if _stage:
@@ -475,24 +486,53 @@ func _text(value: String, pos: Vector2, px: int, tint: Color, width: float, alig
 		draw_set_transform(Vector2.ZERO)
 
 
+# Freeze a decorative line at the muzzle pose that actually appeared.
+# The same world points are projected again if the camera or aspect changes.
+func _capture_air_path(shooter: int,bend: float) -> AirPath:
+	var other := 1-shooter
+	var sign_x := 1.0 if (shooter==0)!=_frame.swapped else -1.0
+	var source := _stage.projected(shooter,true)*size if _stage else _flat.tips[shooter]
+	var far_muzzle := _stage.projected(other,true)*size if _stage else _flat.tips[other]
+	var gap := (far_muzzle.x-source.x)*sign_x
+	var reach := minf(gap-maxf(9.0,size.y*0.047),(size.x*(0.5+sign_x*0.103)-source.x)*sign_x)
+	if gap<36.0 or reach<22.0: return null
+	var end := Vector2(source.x+sign_x*reach,clampf(source.y+size.y*0.124*bend,10.0,size.y-10.0))
+	var bounds := Rect2(Vector2.ZERO,size)
+	if not bounds.grow(-4.0).has_point(source) or not bounds.has_point(end): return null
+	var path := AirPath.new()
+	if _stage:
+		path.world = _stage.airshot_world_points(shooter,end/size)
+		if path.world.size()!=2: return null
+	else:
+		path.flat = PackedVector2Array([source/size,end/size])
+	return path
+
+
 func _airshots() -> void:
 	var bounds := Rect2(Vector2.ZERO,size)
-	for mark in _frame.airshots:
+	for i in _frame.airshots.size():
+		var mark: Vector3 = _frame.airshots[i]
 		var phase := _frame.airshot_phase(mark)
 		if phase<0.0 or phase>=1.0: continue
 		var shooter := int(mark.x)
-		var other := 1-shooter
-		var left := (shooter==0)!=_frame.swapped
-		var sign_x := 1.0 if left else -1.0
-		var source := _stage.projected(shooter,true)*size if _stage else _flat.tips[shooter]
-		var far_muzzle := _stage.projected(other,true)*size if _stage else _flat.tips[other]
-		# Stop in the shared air lane before reaching the opposing muzzle.
-		# The model lies behind that socket on both render backends.
-		var gap := (far_muzzle.x-source.x)*sign_x
-		var reach := minf(gap-maxf(9.0,size.y*0.047),(size.x*(0.5+sign_x*0.103)-source.x)*sign_x)
-		if gap<36.0 or reach<22.0: continue
-		var bend := size.y*0.124*mark.z
-		var end := Vector2(source.x+sign_x*reach,clampf(source.y+bend,10.0,size.y-10.0))
+		if not _air_paths.has(i): _air_paths[i] = _capture_air_path(shooter,mark.z)
+		var path: AirPath = _air_paths[i]
+		# An off-panel shot is consumed too, rather than appearing later.
+		if not path: continue
+		var source := Vector2.ZERO
+		var end := Vector2.ZERO
+		if _stage:
+			if path.world.size()!=2 or _stage.camera.is_position_behind(path.world[0]) or _stage.camera.is_position_behind(path.world[1]): continue
+			source = _stage.projected_point(shooter,path.world[0])*size
+			end = _stage.projected_point(shooter,path.world[1])*size
+		elif path.flat.size()==2:
+			source = path.flat[0]*size
+			end = path.flat[1]*size
+		else:
+			continue
+		var sign_x := 1.0 if (shooter==0)!=_frame.swapped else -1.0
+		var far_muzzle := _stage.projected(1-shooter,true)*size if _stage else _flat.tips[1-shooter]
+		if (far_muzzle.x-end.x)*sign_x<maxf(8.0,size.y*0.044): continue
 		Airshot.draw(self,bounds,source,end,phase,0.75+0.13*absf(mark.z))
 
 

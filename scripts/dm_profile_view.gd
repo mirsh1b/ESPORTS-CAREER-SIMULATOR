@@ -4,6 +4,7 @@ extends RefCounted
 # buckets into the career ledger: they have different retention windows.
 const Career = preload("res://scripts/dm_career.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
+const Moderation = preload("res://scripts/faceit_moderation.gd")
 const SUGGESTIONS := 6
 
 static func entry(s: Dictionary,field: String,id: String) -> Dictionary:
@@ -90,6 +91,77 @@ static func detail(s: Dictionary,id: String,today: int) -> Dictionary:
 	dates.reverse()
 	view["dates"]=dates
 	return view
+
+# Use only the season ledger. Profile minutes include servers and fragments
+# outside the ranked sample and must never stand in for qualification.
+static func season_rules() -> String:
+	return "За сезон: %d мин., %d контактов и %d зачётных дней. За день: от %d мин. и %d контактов. Нужны подтверждённые отрезки с 6 и более игроками. Контакты = фраги + смерти."%[Career.MIN_RANK_MINUTES,Career.MIN_RANK_ENCOUNTERS,Career.MIN_RANK_DAYS,Career.MIN_DAY_MINUTES,Career.MIN_DAY_ENCOUNTERS]
+
+static func _day_note(row: Dictionary,today: int) -> String:
+	var rule := "За день: от %d мин. и %d контактов."%[Career.MIN_DAY_MINUTES,Career.MIN_DAY_ENCOUNTERS]
+	if Career._whole(row.get("rate_day"))!=today: return rule
+	var minutes := Career._whole(row.get("day_minutes"))
+	var contacts := Career._whole(row.get("day_contacts"))
+	if minutes<0 or contacts<0: return rule
+	if minutes>=Career.MIN_DAY_MINUTES and contacts>=Career.MIN_DAY_ENCOUNTERS:
+		return "Сегодняшний день зачтён." if row.get("day_qualified")==true else rule
+	return "Сегодня: %d/%d мин. · %d/%d контактов."%[minutes,Career.MIN_DAY_MINUTES,contacts,Career.MIN_DAY_ENCOUNTERS]
+
+static func _own_progress(row: Dictionary,today: int) -> String:
+	if row.is_empty(): return "Пока нет зачётных записей. Нужны серверы с 6 и более игроками."
+	var sample: Variant=row.get("total")
+	var days := Career._whole(row.get("rank_days"))
+	if not sample is Array or sample.size()<3 or days<0: return "Сохранились не все данные квалификации."
+	var minutes := Career._whole(sample[0])
+	var k := Career._whole(sample[1])
+	var d := Career._whole(sample[2])
+	if minutes<0 or k<0 or d<0: return "Сохранились не все данные квалификации."
+	var remaining := PackedStringArray()
+	if minutes<Career.MIN_RANK_MINUTES: remaining.append("%d мин."%(Career.MIN_RANK_MINUTES-minutes))
+	if k+d<Career.MIN_RANK_ENCOUNTERS: remaining.append("контактов: %d"%(Career.MIN_RANK_ENCOUNTERS-k-d))
+	if days<Career.MIN_RANK_DAYS: remaining.append("дней: %d"%(Career.MIN_RANK_DAYS-days))
+	var text := "До квалификации осталось:\n"+" · ".join(remaining)
+	if days<Career.MIN_RANK_DAYS: text+="\n"+_day_note(row,today)
+	return text
+
+static func season(c: Dictionary,s: Dictionary,id: String,first: int,today: int) -> Dictionary:
+	var result := {"rank":0,"note":"Нет места в открытой таблице."}
+	var key := str(first)
+	var awards: Variant=s.get("season_awards")
+	var snapshot: Dictionary=entry(awards,"archive",key) if awards is Dictionary else {}
+	var rows: Array=[]
+	if not snapshot.is_empty():
+		# Published rows are definitive, including pre-migration results.
+		if not snapshot.get("rows") is Array: return result
+		rows=snapshot["rows"]
+	else:
+		var book := entry(s,"career_seasons",key)
+		var row: Variant=book.get(id,{})
+		if not row is Dictionary: return result
+		if id=="you" and Moderation.banned(c,id):
+			result["note"]="Во время блокировки место в лиге недоступно."
+			return result
+		if not row.is_empty():
+			var sample: Variant=row.get("total",[])
+			if not sample is Array or sample.size()<3: return result
+			for value in [sample[0],sample[1],sample[2],row.get("rank_days",0)]:
+				if value is int or (value is float and is_finite(value)) or (value is String and value.is_valid_int()): continue
+				if id=="you": result["note"]="Сохранились не все данные квалификации."
+				return result
+		# Same gate as ladder(), not a second approximation. Ineligible
+		# players need neither a population scan nor a full leaderboard sort.
+		if row.is_empty() or not Career.qualified(row):
+			if id=="you": result["note"]=_own_progress(row,today)
+			return result
+		rows=Career.ladder(s,first,c)
+	for index in rows.size():
+		var listed: Variant=rows[index]
+		if not listed is Dictionary or str(listed.get("id",""))!=id: continue
+		result["rank"]=index+1
+		var points := Career._whole(listed.get("points"))
+		result["note"]="Очки DM: %d"%points if points>=0 else "Место в сезонной таблице."
+		break
+	return result
 
 # The directory is local to this screen, materialised only for non-empty
 # input. Search and validate the DM character, not a LINK/alternate account.

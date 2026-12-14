@@ -3236,11 +3236,9 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		if not has_detail:
 			var first_profile := Studio.banner(hero,"DMFirstProfile",Art.map_art(str(DM.MAPS[ui.dm_server])),"DM    /    ПРОФИЛЬ","Пока нет подробной истории","После новых тренировок здесь появятся любимые карты, распределение времени и динамика игрока.")
 			if id=="you": Studio.banner_action(first_profile,"DMFirstTraining","Выбрать сервер   ›",Callable(ui,"_dm_tab").bind("SERVERS"),ui.activity_busy or ui.match_busy)
-		var first := Dates.month_bounds(int(c.get("day",1))).x
-		var ladder := CareerDM.ladder(s,first,c)
-		var rank := 0
-		for i in range(ladder.size()):
-			if str(ladder[i]["id"])==id: rank=i+1; break
+		var first := Dates.month_bounds(today).x
+		var season := ProfileView.season(c,s,id,first,today)
+		var rank := int(season["rank"])
 		studio_kicker(identity,"ПОЗИЦИЯ СЕЗОНА")
 		var rank_line := row(identity,9)
 		var rank_label := server_strong("#%d"%rank if rank>0 else "—",34,STUDIO_MINT)
@@ -3250,8 +3248,23 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 		rank_label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		rank_label.custom_minimum_size.x=65 if rank<100 else (88 if rank<1000 else 106)
 		rank_line.add_child(rank_label)
-		var season_link := studio_button(rank_line,Dates.month_title(int(c.get("day",1)),ui.ui_language)+" ›",Callable(ui,"_dm_tab").bind("SEASON"),"DMProfileSeason")
-		season_link.tooltip_text="Открыть сезонный рейтинг"
+		var go_to_season := func():
+			if ui.activity_busy or ui.match_busy or not is_same(c,ui.career): return
+			if str(ui.get_meta("dm_platform_profile","you"))!=id: return
+			var focus := {"month":first,"id":id}
+			ui.set_meta("dm_profile_season_focus",focus)
+			ui._dm_tab("SEASON")
+			# _dm_tab builds synchronously. A blocked transition must not
+			# leak its request into an unrelated later visit.
+			if ui.has_meta("dm_profile_season_focus"): ui.remove_meta("dm_profile_season_focus")
+		var season_link := studio_button(rank_line,Dates.month_title(today,ui.ui_language)+" ›",go_to_season,"DMProfileSeason")
+		season_link.disabled=ui.activity_busy or ui.match_busy
+		season_link.tooltip_text="Показать игрока в сезонной таблице" if rank>0 else "Открыть сезонный рейтинг"
+		var season_note := label(str(season["note"]),13,STUDIO_MUTE,true)
+		season_note.name="DMProfileQualification"
+		season_note.tooltip_text=ProfileView.season_rules()
+		season_note.mouse_filter=Control.MOUSE_FILTER_STOP
+		identity.add_child(season_note)
 		var global := studio_button(identity,"Профиль LINK  ›",Callable(ui,"_open_link_identity").bind(id),"DMGlobalProfile")
 		global.disabled=ui.activity_busy
 		var lower := studio_layout(ui,content)
@@ -3795,11 +3808,15 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 		var rank := 0
 		var matched := []
 		var needle := search.text.strip_edges().to_lower()
+		var focus_id := str(pager.get("profile_focus",""))
+		var focus_item: TreeItem=null
+		pager.erase("profile_focus")
 		for i in range(ladder.size()):
 			var r: Dictionary=ladder[i]
 			var id := str(r["id"])
 			if id=="you": rank=i+1
 			if not needle.is_empty() and not str(r["name"]).to_lower().contains(needle) and not id.to_lower().contains(needle): continue
+			if not focus_id.is_empty() and id==focus_id: pager["page"]=floori(float(matched.size())/page_size)
 			matched.append(i)
 		tree.visible=not matched.is_empty()
 		empty_search.visible=matched.is_empty() and not ladder.is_empty()
@@ -3860,6 +3877,10 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				item.set_custom_color(0,SeasonIdentity.INKS[i])
 				item.set_custom_font(0,UISizes.strong_font(UISizes.make_theme().default_font))
 				item.set_tooltip_text(0,"%d место · %s"%[i+1,SeasonIdentity.NAMES[i]])
+			if not focus_id.is_empty() and id==focus_id: focus_item=item
+		if focus_item!=null:
+			focus_item.select(0)
+			tree.scroll_to_item(focus_item,true)
 		footer.visible=not matched.is_empty()
 		page_info.text="%d–%d из %d · клик: профиль DM"%[offset+1 if not matched.is_empty() else 0,mini(offset+page_size,matched.size()),matched.size()]
 		prev.disabled=int(pager["page"])==0
@@ -3901,6 +3922,18 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			picker.select(i)
 			break
 	search.text=str(ui.get_meta("dm_season_query",""))
+	# Explicit profile button only. Re-evaluate the exact player on the
+	# selected month's actual rows rather than a stale rank or nickname.
+	var focus: Variant=ui.get_meta("dm_profile_season_focus",{})
+	if ui.has_meta("dm_profile_season_focus"): ui.remove_meta("dm_profile_season_focus")
+	if focus is Dictionary and not focus.is_empty() and focus.get("id")==ui.get_meta("dm_platform_profile","you"):
+		for i in picker.item_count:
+			if int(picker.get_item_metadata(i))!=int(focus.get("month",0)): continue
+			picker.select(i)
+			search.text=""
+			pager["page"]=0
+			pager["profile_focus"]=str(focus["id"])
+			break
 	picker.item_selected.connect(func(_i):
 		pager["page"]=0
 		render.call())

@@ -426,7 +426,7 @@ func _install_practice(status_row: HFlowContainer) -> void:
 	if not is_instance_valid(status_row) or is_instance_valid(_practice_button): return
 	var permit = get_node_or_null("/root/PracticePermit")
 	if not is_instance_valid(permit) or not permit.available(): return
-	_practice_button=_button("Редактор","Тестовые статы · CYBERSHOKE без изменения карьеры",_open_practice)
+	_practice_button=_button("Редактор","Характеристики и проба CYBERSHOKE · запись в карьеру только после подтверждения",_open_practice)
 	_practice_button.name="BrowserPractice"
 	_practice_button.custom_minimum_size.y=29
 	_practice_button.add_theme_color_override("font_color",Color("#66efc9"))
@@ -447,7 +447,11 @@ func _open_practice() -> void:
 			if not stats.is_empty():
 				var view: CanvasLayer = studio.new()
 				game.add_child(view)
-				view.call("present",stats)
+				var editor = load("res://scripts/career_attribute_edit.gd")
+				if editor!=null and editor.can_instantiate():
+					editor.attach(game,view,stats)
+				else:
+					view.call("present",stats)
 				return
 			reason="Для пробы нужны все семь характеристик персонажа. В этой карьере часть значений недоступна."
 	var message := AcceptDialog.new()
@@ -1314,7 +1318,7 @@ func _set_enabled() -> void:
 	SharedUI.set_button_hint(settings_shortcut,busy_hint,"Настройки интерфейса")
 	if is_instance_valid(_practice_button):
 		_practice_button.disabled=busy
-		SharedUI.set_button_hint(_practice_button,busy_hint,"Тестовые статы · CYBERSHOKE без изменения карьеры")
+		SharedUI.set_button_hint(_practice_button,busy_hint,"Характеристики и проба CYBERSHOKE · запись в карьеру только после подтверждения")
 	notification_button.disabled = busy
 	SharedUI.set_button_hint(notification_button,busy_hint,"Входящие письма")
 	social_notification_button.disabled = busy

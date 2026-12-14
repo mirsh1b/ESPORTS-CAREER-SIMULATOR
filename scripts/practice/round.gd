@@ -11,6 +11,7 @@ const Network = preload("res://scripts/dm_view/network.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const STAMP := 720
 const SIZES := [5,10,20]
+const MAX_OVR := Attributes.MAX_OVR
 
 var active: Dictionary = {}
 var rows: Array = []
@@ -45,12 +46,39 @@ static func free_lane() -> bool:
 	# replace a live slot, including a manual session with its tab hidden.
 	return DM._live==null and Route._street==null and Route._active.is_empty() and (Ledger._receiver==null or Ledger._receiver.get_ref()==null)
 
-static func _copy_stats(values: Dictionary,slot: int) -> Dictionary:
-	var mine: bool = slot<0
-	var attributes: Dictionary = {}
-	var caps: Dictionary = {}
+# OVR is the game's mean over ten skills, not the mean of the seven controls.
+# The other four skills stay neutral unless a lobby-only target is supplied.
+static func _attributes(values: Dictionary) -> Dictionary:
+	var attributes := {}
 	for key in Attributes.MECHANICS+Attributes.MENTAL:
 		attributes[key]=float(values.get(key,50.0))
+	return attributes
+
+static func default_ovr(values: Dictionary) -> float:
+	return Attributes.overall({"attributes":_attributes(values)})
+
+static func valid_ovrs(total: int,targets: Dictionary) -> bool:
+	if total not in SIZES: return false
+	for seat in targets:
+		if typeof(seat)!=TYPE_INT or seat<0 or seat>=total: return false
+		var value: Variant=targets[seat]
+		if typeof(value) not in [TYPE_FLOAT,TYPE_INT]: return false
+		if not is_finite(float(value)) or float(value)<0.0 or float(value)>MAX_OVR: return false
+	return true
+
+static func _copy_stats(values: Dictionary,slot: int,target: float=-1.0) -> Dictionary:
+	var mine: bool = slot<0
+	var attributes := _attributes(values)
+	if target>=0.0 and not is_equal_approx(Attributes.overall({"attributes":attributes}),target):
+		# Interpolate towards a common bound: the mean reaches the target,
+		# specialization order is preserved and no skill can leave [0,100].
+		var mean := Attributes.average(attributes,Attributes.MECHANICS+Attributes.MENTAL)
+		var bound := 100.0 if target>mean else 0.0
+		var weight := (target-mean)/(bound-mean)
+		for key in attributes:
+			attributes[key]=lerpf(float(attributes[key]),bound,weight)
+	var caps: Dictionary = {}
+	for key in attributes:
 		caps[key]=100.0
 	return {
 		"id":"you" if mine else "drill_%02d"%(slot+1),
@@ -63,17 +91,18 @@ static func _copy_stats(values: Dictionary,slot: int) -> Dictionary:
 			"sleep_debt":0.0,"sleep_debt_minutes":0.0,"practice_rust":0.0,"trend":0.0,"steps":0}
 	}
 
-func begin(trial: Dictionary,origin: Dictionary,total: int,loadout: int) -> bool:
+func begin(trial: Dictionary,origin: Dictionary,total: int,loadout: int,targets: Dictionary={}) -> bool:
 	if not active.is_empty() or not free_lane() or not valid(trial) or not valid(origin): return false
-	if total not in SIZES or total>DM.CAPACITY or loadout<0 or loadout>=DM.WEAPONS.size(): return false
+	if not valid_ovrs(total,targets) or total>DM.CAPACITY or loadout<0 or loadout>=DM.WEAPONS.size(): return false
 	var item: String = DM.WEAPONS[loadout]
-	_hero=_copy_stats(trial,-1)
+	_hero=_copy_stats(trial,-1,float(targets.get(0,-1.0)))
 	_hero["faceit_players"]=[]
 	for slot in range(-1,total-1):
-		var profile: Dictionary = _hero if slot<0 else _copy_stats(origin,slot)
+		var profile: Dictionary = _hero if slot<0 else _copy_stats(origin,slot,float(targets.get(slot+1,-1.0)))
 		if slot>=0: _hero.faceit_players.append(profile)
 		var entry: Dictionary = DM.row(profile,item)
 		entry["joined_at"]=STAMP
+		entry["practice_ovr"]=Attributes.overall(profile.development)
 		# Guarantee _row_profile resolves by the private population slot.
 		if entry.id!=profile.id or int(entry.slot)!=slot: return false
 		if slot>=0 and not is_same(_hero.faceit_players[slot],profile): return false

@@ -1,5 +1,9 @@
 extends CanvasLayer
 
+# Only a confirmed seven-field edit can reach the host. The benchmark has
+# no save callback and never sends its profiles, results or lobby settings.
+signal career_requested(base: Dictionary,values: Dictionary)
+
 const Trial = preload("res://scripts/practice/round.gd")
 const Arena = preload("res://scripts/dm_view/arena.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
@@ -31,6 +35,13 @@ var _base: Dictionary = {}
 var _draft: Dictionary = {}
 var _sliders: Dictionary = {}
 var _fields: Dictionary = {}
+var _current_labels: Dictionary = {}
+var _ovr_fields: Array[LineEdit] = []
+var _ovr_grid: GridContainer
+var _limits: Dictionary = {}
+var _save_button: Button
+var _saving_notice: Label
+var _saving := false
 var _invalid: Dictionary = {}
 var _content: VBoxContainer
 var _root: ColorRect
@@ -68,7 +79,7 @@ static func can_enter(game) -> bool:
 	if not state is Dictionary or not state.get("session",{}) is Dictionary or not state.get("session",{}).is_empty(): return false
 	return Trial.free_lane()
 
-func present(stats: Dictionary) -> void:
+func present(stats: Dictionary,limits: Dictionary={}) -> void:
 	var permit = get_node_or_null("/root/PracticePermit")
 	if not is_instance_valid(permit) or not permit.available():
 		queue_free()
@@ -80,6 +91,7 @@ func present(stats: Dictionary) -> void:
 	layer=90
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	_base=stats.duplicate()
+	_limits=limits.duplicate()
 	_draft=_base.duplicate()
 	_release_focus()
 	# Don't toggle the real career's pause/speed controls, even temporarily.
@@ -100,12 +112,14 @@ func present(stats: Dictionary) -> void:
 	_text(bar," / ",20,LOW)
 	_text(bar,"ТЕСТОВЫЕ СТАТЫ",22,AMBER,true)
 	_spacer(bar)
-	_text(bar,"Карьера на паузе  ·  без наград и записи",19,LOW)
+	_text(bar,"Карьера на паузе  ·  проба без записи",19,LOW)
 	_pause_button=_button(bar,"Пауза",_toggle_pause)
 	_pause_button.hide()
 	clock_toggle_buttons.append(_pause_button)
 	_button(bar,"В карьеру   ×",_close)
 	_editor()
+	_saving_notice=_text(_content,"Сохраняем изменения персонажа…",22,TEAL,true)
+	_saving_notice.hide()
 	set_process(false)
 
 func _editor() -> void:
@@ -118,18 +132,21 @@ func _editor() -> void:
 	center.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	center.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.add_child(center)
-	var card := _stack(center,17)
+	var card := _stack(center,12)
 	card.custom_minimum_size.x=clampf(get_viewport().get_visible_rect().size.x-88.0,1020.0,1570.0)
 	var title := _line(card,10)
 	_text(title,"Редактор персонажа",34,PAPER,true,true)
 	_text(title,"Пресет на все 7",19,LOW)
 	for value in [30,60,90]: _button(title,str(value),_preset.bind(value))
 	_button(title,"Сбросить",_preset.bind(-1))
-	_text(card,"Измените тестовую колонку. Остальные участники сохранят исходные характеристики вашего персонажа.",20,LOW)
+	var intro := "Проба не меняет карьеру. Только кнопка «Сохранить в карьеру» запишет ваши характеристики после подтверждения."
+	if _limits.is_empty(): intro="Проба не меняет карьеру. Сохранение сейчас недоступно."
+	_text(card,intro,17,LOW).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var groups := _line(card,16)
 	_group(groups,"01   /   Точность",["aim","crosshair","reaction","spray"])
 	_group(groups,"02   /   Движение и стабильность",["movement","positioning","consistency"])
-	var lower := _tile(card,18)
+	var lower := _tile(card,14)
+	lower.add_theme_constant_override("separation",10)
 	var controls := _line(lower,14)
 	_text(controls,"Проба   /   01:00",22,TEAL,true)
 	_spacer(controls)
@@ -137,19 +154,32 @@ func _editor() -> void:
 	_population=_select(controls)
 	for count in Trial.SIZES: _population.add_item("Вы + %d копий"%(count-1) if count!=5 else "Вы + 4 копии")
 	_population.select(1)
+	_population.item_selected.connect(_resize_lobby)
 	_text(controls,"Общий слот",19,LOW)
 	_equipment=_select(controls)
 	for choice in DM.WEAPONS: _equipment.add_item(choice)
 	_equipment.select(0)
-	_text(lower,"У всех одинаковые условия: нейтральная форма, один слот и стиль. Меняются только ваши тестовые значения.",18,LOW)
+	var heading := _line(lower,10)
+	_text(heading,"OVR по местам",18,PAPER,true)
+	_text(heading,"0–%d  ·  Пустое поле = авто. Один слот, стиль и нейтральная форма."%int(Trial.MAX_OVR),16,LOW,false,true).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_button(heading,"Сбросить OVR",_reset_ovrs)
+	_ovr_grid=GridContainer.new()
+	_ovr_grid.columns=5
+	_ovr_grid.add_theme_constant_override("h_separation",15)
+	_ovr_grid.add_theme_constant_override("v_separation",6)
+	lower.add_child(_ovr_grid)
 	_last=_text(card,"",19,PAPER)
 	_preview=_text(card,"",19,LOW)
 	_last.hide()
 	_preview.hide()
 	var bottom := _line(card,12)
-	_prompt=_text(bottom,"",19,TEAL,false,true)
+	_prompt=_text(bottom,"",17,TEAL,false,true)
+	_prompt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_save_button=_button(bottom,"Сохранить в карьеру",_request_save)
+	_save_button.visible=not _limits.is_empty() and not career_requested.get_connections().is_empty()
+	_save_button.tooltip_text="Только семь характеристик игрока. Настройки OVR и результаты пробы не сохраняются."
 	_play_button=_button(bottom,"Начать пробу   →",_start,true)
-	_refresh()
+	_resize_lobby(_population.selected)
 
 func _group(parent: Control,title: String,keys: Array) -> void:
 	var card := _tile(parent,17)
@@ -162,7 +192,9 @@ func _group(parent: Control,title: String,keys: Array) -> void:
 	for key in keys:
 		var row := _line(card,12)
 		_text(row,TITLES[key],20,PAPER,false,true).custom_minimum_size.x=195
-		_text(row,_number(_base[key]),19,LOW).custom_minimum_size.x=82
+		var current := _text(row,_number(_base[key]),19,LOW)
+		current.custom_minimum_size.x=82
+		_current_labels[key]=current
 		var slider := HSlider.new()
 		slider.min_value=0
 		slider.max_value=100
@@ -210,46 +242,153 @@ func _slide(amount: float,key: String) -> void:
 	_invalid.erase(key)
 	_refresh()
 
-func _edit(input: String,key: String) -> void:
-	var trimmed: String = input.strip_edges().replace(",",".")
-	if trimmed.is_empty() or trimmed.length()>5:
-		_invalid[key]=true
-		_refresh()
-		return
-	var parts: PackedStringArray = trimmed.split(".")
-	var ok: bool = parts.size()<=2 and not parts[0].is_empty() and parts[0].length()<=3
-	if parts.size()==2: ok=ok and parts[1].length()==1
+func _parse(input: String,maximum: float) -> float:
+	var trimmed := input.strip_edges().replace(",",".")
+	if trimmed.is_empty() or trimmed.length()>5: return -1.0
+	var parts := trimmed.split(".")
+	if parts.size()>2 or parts[0].is_empty() or parts[0].length()>3: return -1.0
+	if parts.size()==2 and parts[1].length()!=1: return -1.0
 	for part in parts:
 		for digit in part:
-			if not "0123456789".contains(digit): ok=false
-	if ok and trimmed.to_float()<=100.0:
-		_draft[key]=trimmed.to_float()
-		_sliders[key].set_value_no_signal(_draft[key])
+			if not "0123456789".contains(digit): return -1.0
+	var amount := trimmed.to_float()
+	return amount if amount<=maximum else -1.0
+
+func _edit(input: String,key: String) -> void:
+	var amount := _parse(input,100.0)
+	if amount>=0.0:
+		_draft[key]=amount
+		_sliders[key].set_value_no_signal(amount)
 		_invalid.erase(key)
 	else:
 		_invalid[key]=true
 	_refresh()
+
+# Seat zero belongs to the player. Keep only the overlapping seats when
+# resizing; an invalid, removed field must never block the smaller lobby.
+func _resize_lobby(choice: int) -> void:
+	if choice<0 or choice>=Trial.SIZES.size(): return
+	var total: int=Trial.SIZES[choice]
+	while _ovr_fields.size()>total:
+		var removed: LineEdit=_ovr_fields.pop_back()
+		var cell := removed.get_parent()
+		_ovr_grid.remove_child(cell)
+		cell.queue_free()
+	for seat in range(_ovr_fields.size(),total):
+		var cell := _line(_ovr_grid,6)
+		cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var title := "Вы" if seat==0 else "Копия %02d"%seat
+		_text(cell,title,16,TEAL if seat==0 else LOW,seat==0,true)
+		var entry := LineEdit.new()
+		entry.name="PracticeOVR%d"%seat
+		entry.alignment=HORIZONTAL_ALIGNMENT_CENTER
+		entry.custom_minimum_size=Vector2(76,35)
+		entry.add_theme_font_size_override("font_size",16)
+		entry.add_theme_color_override("font_placeholder_color",LOW)
+		entry.add_theme_stylebox_override("normal",_style(INK,EDGE,7,5))
+		entry.add_theme_stylebox_override("focus",_style(INK,TEAL,7,5))
+		entry.tooltip_text=title+" · OVR только в пробе. В авторасчёте шесть навыков и четыре нейтральных по 50. Очистите поле для сброса."
+		entry.text_changed.connect(func(_value: String): _refresh())
+		cell.add_child(entry)
+		_ovr_fields.append(entry)
+	_refresh()
+
+func _reset_ovrs() -> void:
+	for entry in _ovr_fields: entry.text=""
+	_refresh()
+
+func _targets() -> Dictionary:
+	var targets := {}
+	for seat in _ovr_fields.size():
+		var raw := _ovr_fields[seat].text.strip_edges()
+		if not raw.is_empty(): targets[seat]=_parse(raw,Trial.MAX_OVR)
+	return targets
 
 func _refresh() -> void:
 	var changed: int = 0
 	for key in _fields:
 		_fields[key].add_theme_color_override("font_color",RED if _invalid.has(key) else TEAL)
 		if not is_equal_approx(float(_draft[key]),float(_base[key])): changed+=1
-	_play_button.disabled=not _invalid.is_empty() or not Trial.valid(_draft)
+	var targets := _targets()
+	var auto_player := _number(Trial.default_ovr(_draft))
+	var auto_copy := _number(Trial.default_ovr(_base))
+	for seat in _ovr_fields.size():
+		var entry := _ovr_fields[seat]
+		entry.placeholder_text=auto_player if seat==0 else auto_copy
+		entry.add_theme_color_override("font_color",RED if float(targets.get(seat,0.0))<0.0 else TEAL)
+	var invalid_stats := not _invalid.is_empty() or not Trial.valid(_draft)
+	_save_button.disabled=invalid_stats or changed==0 or _saving
+	_play_button.disabled=invalid_stats or not Trial.valid_ovrs(_ovr_fields.size(),targets) or _saving
 	_prompt.text="Изменено: %d / 7  ·  Esc — в карьеру"%changed
 	_prompt.add_theme_color_override("font_color",TEAL)
-	if _play_button.disabled: _warn("Введите число от 0 до 100, не больше одного знака после запятой.")
+	if invalid_stats: _warn("Характеристики: 0–100, до одного знака после запятой.")
+	elif _play_button.disabled: _warn("OVR: 0–%d, до одного знака после запятой, или оставьте поле пустым."%int(Trial.MAX_OVR))
+
+func _request_save() -> void:
+	if _closing or _saving or _trial!=null or _save_button.disabled or not _save_button.visible: return
+	var values := _base.duplicate()
+	var lines := PackedStringArray(["Изменить текущего персонажа?",""])
+	for key in TITLES:
+		var before := float(_base[key])
+		var requested := float(_draft[key])
+		if is_equal_approx(requested,before): continue
+		var next := minf(requested,float(_limits[key]))
+		if is_equal_approx(next,before): continue
+		values[key]=next
+		var note := " (предел карьеры)" if next<requested else ""
+		lines.append("%s: %s → %s%s"%[TITLES[key],_number(before),_number(next),note])
+	if values==_base:
+		_warn("Значения уже на пределе карьеры. Сохранять нечего.")
+		return
+	lines.append("\nOVR лобби, копии и результаты пробы не сохраняются.")
+	var dialog := ConfirmationDialog.new()
+	dialog.title="Сохранить в карьеру"
+	dialog.dialog_text="\n".join(lines)
+	dialog.ok_button_text="Сохранить"
+	dialog.cancel_button_text="Отмена"
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.confirmed.connect(_confirm_save.bind(values),CONNECT_ONE_SHOT)
+	dialog.confirmed.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered()
+	dialog.get_cancel_button().grab_focus()
+
+func _confirm_save(values: Dictionary) -> void:
+	if _closing or _saving or _trial!=null or not _owns_pause or not get_tree().paused: return
+	if not Trial.valid(values) or career_requested.get_connections().is_empty(): return
+	_saving=true
+	_panel.hide()
+	_saving_notice.show()
+	career_requested.emit(_base.duplicate(),values)
+
+func saving_edit() -> bool:
+	return _saving and not _closing and _owns_pause and _trial==null and get_tree().paused
+
+func save_result(error: String,values: Dictionary) -> void:
+	if not _saving: return
+	_saving=false
+	_saving_notice.hide()
+	_panel.show()
+	if not error.is_empty():
+		_warn(error)
+		return
+	_base=values.duplicate()
+	for key in _current_labels: _current_labels[key].text=_number(_base[key])
+	_preset(-1)
+	_prompt.text="Характеристики сохранены в текущей карьере."
 
 func _warn(message: String) -> void:
 	_prompt.text=message
 	_prompt.add_theme_color_override("font_color",RED)
 
 func _start() -> void:
-	if _closing or _trial!=null or not _invalid.is_empty() or not Trial.valid(_draft): return
+	if _closing or _saving or _trial!=null or not _invalid.is_empty() or not Trial.valid(_draft): return
 	var choice: int = _population.selected
 	if choice<0 or choice>=Trial.SIZES.size(): return
+	var targets := _targets()
+	if _ovr_fields.size()!=Trial.SIZES[choice] or not Trial.valid_ovrs(Trial.SIZES[choice],targets): return
 	var candidate := Trial.new()
-	if not candidate.begin(_draft,_base,Trial.SIZES[choice],_equipment.selected):
+	if not candidate.begin(_draft,_base,Trial.SIZES[choice],_equipment.selected,targets):
 		candidate.stop()
 		_warn("Арена недоступна. Закройте другие тренировки и повторите.")
 		return
@@ -342,6 +481,9 @@ func _finish(completed: bool) -> void:
 		summary=_setup_title()+"   ·   "+summary
 		var lines := PackedStringArray()
 		for key in TITLES: lines.append(TITLES[key]+"   "+_number(_draft[key]))
+		lines.append("OVR лобби")
+		for entry in _trial.rows:
+			if entry.has("practice_ovr"): lines.append("%s   %s"%[entry.name,_number(float(entry.practice_ovr))])
 		_last.text="Последняя проба   /   "+summary
 		_last.mouse_filter=Control.MOUSE_FILTER_PASS
 		_last.tooltip_text="\n".join(lines)
@@ -384,7 +526,7 @@ func _input(event: InputEvent) -> void:
 	else: _close()
 
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and _owns_pause:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and _owns_pause and not _saving:
 		_close()
 		_release_pause()
 	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and _trial!=null and not dm_paused:
@@ -395,7 +537,7 @@ func _release_focus() -> void:
 	if is_instance_valid(focus): focus.release_focus()
 
 func _close() -> void:
-	if _closing: return
+	if _closing or _saving: return
 	_closing=true
 	_release_focus()
 	_discard()

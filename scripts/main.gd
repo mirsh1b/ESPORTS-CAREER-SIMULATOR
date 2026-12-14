@@ -9191,11 +9191,11 @@ func _dm_restore_roster_speed(active: Dictionary) -> void:
 	if preferred>=0.0: _set_clock_speed(preferred,true)
 
 # Queue only: keep the ordinary compressed calendar until we actually join.
-func _dm_wait_step() -> bool:
+func _dm_wait_step(server: int) -> bool:
 	var remaining := DM_COMPRESSED_STEP_SECONDS*maxf(0.05,match_pacing_scale)
 	while remaining>0.0 or dm_paused:
 		await get_tree().process_frame
-		if dm_stop or close_requested or closing_career or not _dm_clock_active():
+		if dm_stop or close_requested or closing_career or not _dm_clock_active() or not DM.owns_queued_seat(career,server):
 			return false
 		if not dm_paused:
 			remaining -= get_process_delta_time()*dm_speed
@@ -9363,13 +9363,15 @@ func _dm_enter(pro: bool = false) -> void:
 	dm_notice = ""
 	dm_tab = "SERVERS"
 	dm_waiting = not DM.can_join(career,dm_server)
-	if dm_waiting:
-		if not DM.queue(career,dm_server): dm_stop = true
-	else:
-		DM.cancel_queue(career)
+	# activity_busy is acquired before queuing and held through finalization.
+	# No other _dm_enter can mint a new request while this one is still alive.
+	var waited_for_seat := dm_waiting
+	var waiting_server := dm_server
+	if waited_for_seat:
+		if not DM.queue(career,waiting_server): dm_stop = true
 	_show_page("CYBERSHOKE")
 	var wait_minutes := 0
-	while dm_waiting and not dm_stop and not close_requested and not closing_career:
+	while dm_waiting and not dm_stop and not close_requested and not closing_career and DM.owns_queued_seat(career,waiting_server):
 		if (pro and (DM.tier(career)!="ELITE" or not DM.has_pro(career,dm_server))) or not DM.reason(career).is_empty():
 			break
 		# No artificial timeout: wait for an actual slot, player cancellation
@@ -9377,8 +9379,9 @@ func _dm_enter(pro: bool = false) -> void:
 		if DM.can_join(career,dm_server):
 			dm_waiting = false
 			break
-		if not await _dm_wait_step():
+		if not await _dm_wait_step(waiting_server):
 			break
+		if not DM.owns_queued_seat(career,waiting_server): break
 		await _advance_clock(DM.STEP,false,[],true)
 		wait_minutes += DM.STEP
 		_periodic_checkpoint()
@@ -9386,8 +9389,11 @@ func _dm_enter(pro: bool = false) -> void:
 		DMUI.refresh(self)
 		if DM.can_join(career,dm_server):
 			dm_waiting = false
-	DM.cancel_queue(career)
-	var joined := not dm_stop and not close_requested and not closing_career and (not pro or (DM.tier(career)=="ELITE" and DM.has_pro(career,dm_server))) and DM.join(career,dm_server,dm_weapon,dm_style)
+	# Canceling the close dialog may clear dm_stop, but must not restore a
+	# seat explicitly canceled in this visit. Check before releasing it.
+	var ticket_valid: bool = not waited_for_seat or (dm_server==waiting_server and DM.owns_queued_seat(career,waiting_server))
+	if waited_for_seat: DM.release_queued_seat(career,waiting_server)
+	var joined := ticket_valid and not dm_stop and not close_requested and not closing_career and (not pro or (DM.tier(career)=="ELITE" and DM.has_pro(career,dm_server))) and DM.join(career,dm_server,dm_weapon,dm_style)
 	dm_waiting = false
 	if joined:
 		# Start every real visit on the live roster, including queued and PRO

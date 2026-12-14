@@ -1040,15 +1040,17 @@ static func queue(c: Dictionary,index: int) -> bool:
 static func cancel_queue(c: Dictionary) -> void:
 	state(c)["queue_server"] = -1
 
+static func owns_queued_seat(c: Dictionary,index: int) -> bool:
+	if index<0 or index>=MAPS.size(): return false
+	var s: Variant = c.get("cybershoke")
+	if not s is Dictionary or s.get("queue_server",-1)!=index: return false
+	var active: Variant = s.get("session")
+	return active is Dictionary and active.is_empty()
+
 # A click may arrive while the current calendar step is yielding. Release
 # only this transient request, without normalizing or rebuilding the roster.
 static func release_queued_seat(c: Dictionary,index: int) -> void:
-	if index<0 or index>=MAPS.size(): return
-	var s: Variant = c.get("cybershoke")
-	if not s is Dictionary or s.get("queue_server",-1)!=index: return
-	var active: Variant = s.get("session")
-	if not active is Dictionary or not active.is_empty(): return
-	s["queue_server"] = -1
+	if owns_queued_seat(c,index): c["cybershoke"]["queue_server"] = -1
 
 static func can_join(c: Dictionary, index: int) -> bool:
 	return index>=0 and index<MAPS.size() and state(c)["session"].is_empty() and state(c)["servers"][index]["rows"].size()<(PUBLIC_CAPACITY if not reserve_access(c) else CAPACITY)

@@ -297,21 +297,18 @@ func sample_stride(age: float, agility: float, control: float, attention: float,
 	_tilt = Basis(Vector3.UP,twist)*Basis(Vector3.BACK,pitch)*Basis(Vector3.RIGHT,roll)
 
 func pose(number: int, seconds: float, approach: float, pulse: float, stagger: float, sink: float, relax: float, zone: String, mode: String) -> void:
+	_carry_arms = not (sink>=0.74)
 	super.pose(number,seconds-_paused_sway,approach,pulse,stagger,_fall_phase(sink,number),relax,zone,mode)
+	_carry_arms = false
 	if sink>=0.74: return
 	# Move the upper-body rig as one assembly around the hips; both hands
 	# stay attached. The legs solve separately against the planted soles.
-	var hip := body.position
-	var carry := Transform3D(_tilt,hip+_shift-_tilt*hip)
+	var carry := _arm_carry
 	body.transform = carry*body.transform
 	helmet.transform = carry*helmet.transform
 	marker.transform = carry*marker.transform
 	tip = carry*tip
 	if zone!="LEGS": target = carry*target
-	for i in 2:
-		arms[i].transform = carry*arms[i].transform
-		sleeves[i].transform = carry*sleeves[i].transform
-		gloves[i].transform = carry*gloves[i].transform
 
 func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 	if _motion.individual and _motion.enabled and not _caught and fold<=0.0 and absf(_motion.shoulder)>0.0001:
@@ -322,6 +319,10 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 			var axis := hip.direction_to(helmet.position)
 			body.transform = Transform3D(Basis(axis,_motion.shoulder)*turn,hip)
 		turn = body.transform.basis
+	# Hip, shift and tilt are fixed throughout both limb solves. Bake
+	# exactly this carry at publication, not into the intermediate joints.
+	if i==0 and _carry_arms:
+		_arm_carry = Transform3D(_tilt,hip+_shift-_tilt*hip)
 	super._pose_arm(i,hip,turn,fold)
 
 func _sole(i: int, side: float, hip: Vector3) -> void:

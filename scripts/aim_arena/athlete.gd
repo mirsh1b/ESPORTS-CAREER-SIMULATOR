@@ -34,6 +34,11 @@ var sleeves: Array[MeshInstance3D] = []
 var gloves: Array[MeshInstance3D] = []
 var contacts: Array[MeshInstance3D] = []
 
+# The walking presentation can supply a final local carry for this pose.
+# Wrist, elbow and shoulder calculations always stay in uncarried space.
+var _carry_arms := false
+var _arm_carry := Transform3D.IDENTITY
+
 # Markers in local space, projected only for the short overlay FX.
 var tip: Vector3
 var target: Vector3
@@ -378,13 +383,14 @@ static func _joint(a: Vector3, b: Vector3, pole: Vector3, length: float) -> Vect
 	return (a + b) * 0.5 + pole.slide(d).normalized() * radius
 
 
-static func _span(piece: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+static func _span(piece: MeshInstance3D, a: Vector3, b: Vector3, carried: bool=false, carry: Transform3D=Transform3D.IDENTITY) -> void:
 	var y := a - b
 	var x := Vector3.RIGHT.slide(y.normalized()).normalized()
 	if x.length_squared() < 0.5:
 		x = Vector3.UP
 	var z := x.cross(y).normalized()
-	piece.transform = Transform3D(Basis(x, y, z), b)
+	var frame := Transform3D(Basis(x, y, z), b)
+	piece.transform = carry*frame if carried else frame
 
 
 func place(left: bool, distance: float) -> void:
@@ -479,14 +485,14 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 	if short:
 		rotate = Basis(Vector3.BACK,0.163 if close else -0.29)
 	var hand := marker.transform * Transform3D(rotate,socket)
-	gloves[i].transform = hand
+	gloves[i].transform = _arm_carry*hand if _carry_arms else hand
 	var wrist := hand * Vector3(-0.042,-0.026,0.004*side)
 	var bend := Vector3(-0.296,-0.939,side*(0.455 if close else 0.235))
 	bend = bend.lerp(Vector3(0.041,-0.294,side*0.961),fold)
 	var elbow := _joint(shoulder,wrist,bend,0.303 if close else 0.321)
 	elbow.y = maxf(0.085,elbow.y)
-	_span(arms[i],shoulder,elbow)
-	_span(sleeves[i],elbow,wrist)
+	_span(arms[i],shoulder,elbow,_carry_arms,_arm_carry)
+	_span(sleeves[i],elbow,wrist,_carry_arms,_arm_carry)
 
 
 # The plant point is stationary while the sole is in contact; the slight

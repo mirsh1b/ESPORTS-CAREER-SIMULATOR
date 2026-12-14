@@ -42,16 +42,44 @@ static func count(c: Dictionary,id: String) -> int:
 static func bonus(c: Dictionary,id: String) -> float:
 	return minf(MAX_RESPECT,2.0*log(1.0+float(count(c,id))/5.0))
 
-static func _rank_entries(c: Dictionary) -> Array:
-	var entries: Array = []
-	var retired: Dictionary = c.get("npc_generations",{}).get("retired",{})
-	for p in c.get("faceit_players",[]):
-		if not bool(p.get("faceit_no_account",false)) and not p.has("retired_day") and not retired.has(str(p["id"])):
-			entries.append(p)
-	for a in c.get("faceit_accounts",{}).get("npc",{}).values():
-		if not retired.has(str(a.get("owner",""))):
-			entries.append(a)
-	entries.append({"id":"you","elo":int(c.get("elo",650))})
+# Per-settlement only. Collect the requested ratings while applying the
+# account filters, not in a second pass over every retained dictionary.
+class _RankScan:
+	var wanted: Dictionary
+	var targets: Dictionary={}
+	var elos:=PackedInt64Array()
+	var duplicate_id:=false
+
+static func _rank_entries(c: Dictionary,scan: _RankScan=null) -> Array:
+	var entries: Array=[]
+	var retired: Dictionary=c.get("npc_generations",{}).get("retired",{})
+	var people: Array=c.get("faceit_players",[])
+	var aliases: Array=c.get("faceit_accounts",{}).get("npc",{}).values()
+	var own: Array=[{"id":"you","elo":int(c.get("elo",650))}]
+	var wanted: Dictionary=scan.wanted if scan!=null else {}
+	var pack:=wanted.size()>1
+	var ratings:=PackedInt64Array()
+	if pack: ratings.resize(people.size()+aliases.size()+1)
+	# Keep physical owners, aliases, then the human account, in that order.
+	for source in [people,aliases,own]:
+		var primary:=is_same(source,people)
+		var alternate:=is_same(source,aliases)
+		for entry in source:
+			if primary and (bool(entry.get("faceit_no_account",false)) or entry.has("retired_day")): continue
+			if alternate and retired.has(str(entry.get("owner",""))): continue
+			var id:=str(entry["id"])
+			if primary and retired.has(id): continue
+			if scan!=null:
+				if pack: ratings[entries.size()]=int(entry["elo"])
+				if wanted.has(id):
+					if scan.targets.has(id):
+						scan.duplicate_id=true
+						return entries
+					scan.targets[id]=int(entry["elo"])
+			entries.append(entry)
+	if pack:
+		ratings.resize(entries.size())
+		scan.elos=ratings
 	return entries
 
 static func ranks(c: Dictionary) -> Dictionary:
@@ -78,24 +106,17 @@ static func match_ranks(c: Dictionary,result: Dictionary,reward_only: bool = fal
 		if not float(row.get("rating",0.0))<minimum:
 			wanted[str(row.get("id",""))]=true
 	if wanted.is_empty(): return {}
-	var entries := _rank_entries(c)
-	var targets := {}
-	# Pack Elo while locating the requested identities; no repeated dictionary
-	# scan for strictly higher Elo. Keep the existing duplicate-ID fallback.
-	var elos := PackedInt64Array()
-	if wanted.size()>1: elos.resize(entries.size())
-	for i in range(entries.size()):
-		var entry: Dictionary = entries[i]
-		var id := str(entry["id"])
-		if not elos.is_empty(): elos[i]=int(entry["elo"])
-		if not wanted.has(id): continue
-		if targets.has(id):
-			var all := ranks(c)
-			var fallback := {}
-			for key in wanted:
-				if all.has(key): fallback[key]=all[key]
-			return fallback
-		targets[id]=int(entry["elo"])
+	var scan:=_RankScan.new()
+	scan.wanted=wanted
+	var entries:=_rank_entries(c,scan)
+	if scan.duplicate_id:
+		var all:=ranks(c)
+		var fallback: Dictionary={}
+		for key in wanted:
+			if all.has(key): fallback[key]=all[key]
+		return fallback
+	var targets:=scan.targets
+	var elos:=scan.elos
 	var out := {}
 	if targets.is_empty(): return out
 	# The original early exit is faster for a lone below-cutoff candidate.

@@ -4,6 +4,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 // Shared grain tile and opaque vertex batches. Alpha is a *finish tag*,
 // never written to ALPHA. No extra light, transparency or depth passes.
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
+uniform vec2 paver_scale = vec2(0.78, 1.08);
 uniform int surface = 0; // lime, metal, timber, skyline, market fittings
 varying vec3 site;
 varying vec3 up;
@@ -55,7 +56,7 @@ void fragment() {
 	SPECULAR = 0.17;
 
 	if (surface == 0) {
-		vec2 stones = site.xz * vec2(0.78, 1.08);
+		vec2 stones = site.xz * paver_scale;
 		vec2 footprint = fwidth(stones);
 		float y_width = max(fwidth(site.y), 0.001);
 		float range_fade = 1.0 - smoothstep(8.0, 23.0, length(VERTEX));

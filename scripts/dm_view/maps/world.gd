@@ -5,6 +5,8 @@ extends Node3D
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const Court = preload("res://scripts/dm_view/courtyard.gd")
 const Dressing = preload("res://scripts/dm_view/dressing.gd")
+const Riad = preload("res://scripts/dm_view/maps/riad.gd")
+const Village = preload("res://scripts/dm_view/maps/village.gd")
 @export var map_id := Layout.Maps.DUST
 @export var eye := Vector3(-38.3, 2.45, 6.7)
 @export var focus := Vector3(-26.0, 1.84, -2.6)
@@ -22,10 +24,28 @@ func _ready() -> void:
 	env.sky = sky
 	env.fog_enabled = true
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	var dressing := Dressing.new()
-	dressing.tone(env, sun)
-	get_world_3d().environment = env
+	Dressing.tone(env, sun)
 	sun.rotation_degrees = Vector3(-48,-32,0)
+	var court: Court
+	match plan.map_id:
+		Layout.Maps.MIRAGE:
+			court = Riad.new()
+			sun.rotation_degrees = Vector3(-54,32,0)
+			sun.light_color = Color("#ffe4bb")
+			env.ambient_light_color = Color("#bcdefb")
+			env.fog_density = 0.0023
+		Layout.Maps.INFERNO:
+			court = Village.new()
+			sun.rotation_degrees = Vector3(-43,-58,0)
+			sun.light_color = Color("#ffdaab")
+			env.ambient_light_color = Color("#d2e3fd")
+			env.fog_light_color = Color("#dfd5ba")
+			var air := sky.sky_material as ProceduralSkyMaterial
+			air.sky_horizon_color = Color("#e6d9bd")
+			air.sky_top_color = Color("#416b93")
+		_:
+			court = Court.new()
+	get_world_3d().environment = env
 	sun.light_specular = 0.40
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -41,12 +61,13 @@ func _ready() -> void:
 	back.light_energy = 0.405
 	back.light_specular = 0.31
 	add_child(back)
-	var court := Court.new()
 	add_child(court)
 	court.construct(plan)
 	clearance = court.lens_bounds
-	add_child(dressing)
-	dressing.decorate(plan)
+	if plan.map_id == Layout.Maps.DUST:
+		var dressing := Dressing.new()
+		add_child(dressing)
+		dressing.decorate(plan)
 	if still:
 		var camera := Camera3D.new()
 		camera.fov = 58.0

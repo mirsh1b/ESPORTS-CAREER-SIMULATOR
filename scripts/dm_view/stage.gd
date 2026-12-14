@@ -5,6 +5,8 @@ const Space = preload("res://scripts/dm_view/space.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const World = preload("res://scripts/dm_view/maps/world.gd")
 const DustScene = preload("res://scenes/dm/de_dust2.tscn")
+const MirageScene = preload("res://scenes/dm/de_mirage.tscn")
+const InfernoScene = preload("res://scenes/dm/de_inferno.tscn")
 const Sound = preload("res://scripts/dm_view/sound.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
@@ -38,10 +40,10 @@ var spawn_cut := 0.0
 
 func _init(geometry: Layout = null) -> void:
 	crowd = Space.new(geometry)
-	if crowd.plan.map_id == Layout.Maps.DUST:
-		_world = DustScene.instantiate() as World
-	else:
-		_world = World.new()
+	match crowd.plan.map_id:
+		Layout.Maps.MIRAGE: _world = MirageScene.instantiate() as World
+		Layout.Maps.INFERNO: _world = InfernoScene.instantiate() as World
+		_: _world = DustScene.instantiate() as World
 	_world.plan = crowd.plan
 	world_3d = World3D.new()
 	gui_disable_input = true

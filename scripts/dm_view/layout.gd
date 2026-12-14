@@ -4,6 +4,8 @@ extends RefCounted
 ## presentation layer knows how to draw it. Coordinates are on the XZ plane.
 const Maps = preload("res://scripts/dm_view/maps/catalog.gd")
 const Dust = preload("res://scripts/dm_view/maps/dust2.gd")
+const Mirage = preload("res://scripts/dm_view/maps/mirage.gd")
+const Inferno = preload("res://scripts/dm_view/maps/inferno.gd")
 var map_id: String
 var districts: Array
 var zones: Array
@@ -16,7 +18,8 @@ var order: Array
 var paths: Array = []
 var portals: Array = []
 var passages: Array = []
-var links: Array = []
+var street_names: Array = []
+var _street_for_floor := PackedInt32Array()
 var floors := []
 var walls := []
 var cover := []
@@ -26,7 +29,16 @@ var _horizontal := PackedVector4Array()
 
 func _init(id: String = Maps.DUST) -> void:
 	map_id = id
-	_set_blueprint(Dust)
+	match id:
+		Maps.MIRAGE:
+			_set_blueprint(Mirage)
+			street_names = Mirage.STREETS
+		Maps.INFERNO:
+			_set_blueprint(Inferno)
+			street_names = Inferno.STREETS
+		_:
+			map_id = Maps.DUST
+			_set_blueprint(Dust)
 	_build()
 
 func _set_blueprint(blueprint: Variant) -> void:
@@ -54,6 +66,7 @@ func _build() -> void:
 			var rect := Rect2(a,b-a).abs().grow(design[2])
 			if zones[design[0]].encloses(rect) or zones[design[1]].encloses(rect): continue
 			floors.append(rect)
+			_street_for_floor.append(j)
 		passages[design[0]].append(j)
 		passages[design[1]].append(j)
 		paths.append(line)
@@ -152,6 +165,9 @@ func district(p: Vector2) -> int:
 func label(p: Vector2) -> String:
 	var zone := district(p)
 	if zone >= 0: return districts[zone]
+	if not street_names.is_empty():
+		for i in _street_for_floor.size():
+			if floors[zones.size()+i].has_point(p): return street_names[_street_for_floor[i]]
 	for roof: Rect2 in ceilings:
 		if roof.has_point(p): return "Переход"
 	return "Переулок"

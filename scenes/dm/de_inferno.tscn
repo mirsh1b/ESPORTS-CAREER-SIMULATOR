@@ -1,0 +1,9 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/dm_view/maps/world.gd" id="1_map"]
+
+[node name="Inferno" type="Node3D"]
+script = ExtResource("1_map")
+map_id = "de_inferno"
+eye = Vector3(-33.0, 2.1, -23.3)
+focus = Vector3(-22.5, 3.8, -14.5)

@@ -21,7 +21,7 @@ const PIGMENT := [OCHRE, PETROL, INDIGO, MADDER, WASH, OCHRE, OLIVE, OXIDE, INDI
 var _batch: Geo
 var _axes := Transform3D.IDENTITY
 
-func tone(env: Environment, sun: DirectionalLight3D) -> void:
+static func tone(env: Environment, sun: DirectionalLight3D) -> void:
 	# Cool skylight in the alleys, chalkier sun in the open squares. Keep the
 	# original directions, reach, shadow map, visibility and light count.
 	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:

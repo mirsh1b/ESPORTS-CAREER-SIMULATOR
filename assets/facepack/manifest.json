@@ -1330,81 +1330,49 @@
       "id": "npc_0174",
       "name": "TMB",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "af310c71002b0a9b24a1d1884f8027a4e6fe6327",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "116c660ba74675eaa93efb3f801864fea0903b30"
     },
     {
       "id": "npc_0175",
       "name": "afro",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "146d22663256fb714b7dadb93b28c11ae09555a0",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "0f163af78e4946779745f666e5448c4a04dcf673"
     },
     {
       "id": "npc_0176",
       "name": "AZUWU",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "6e3883c7e23d25de58ddb07c899e48d30cb36754",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "55d1515fc10a794f94b4f1c013ad8f5da86dbccf"
     },
     {
       "id": "npc_0177",
       "name": "Bymas",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "188b37e2e4f93ef6673d1ee1966f505818ec51ed",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "7a00b59323ddd91997ef8d76d57dd8a381260c86"
     },
     {
       "id": "npc_0178",
       "name": "Gizmy",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "5ec0f800346f603e944e47253ab0abed6ac5f9d9",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "85c36946b22237356bcc7cdc90a6b79d7d4e5a46"
     },
     {
       "id": "npc_0179",
       "name": "ryu",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "6c7e56bb56c45221fdbfc20e1b11690e6785b67a",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "f0fdde033cb7b26da1b69410e5d84b524cd57092"
     },
     {
       "id": "npc_0180",
       "name": "arT",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e0ac5e1ace86f26f9626a0b76e6dcfdd93fac5db",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "d32ba1476a0bb34dd6f71cc1c14c21747e3ee96b"
     },
     {
       "id": "npc_0181",
       "name": "decenty",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "486dbfe4742ba2653042a743be5b3905a780ba25",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "9d07218df37b6fb8b2662910e7d76cac4d93bc0d"
     },
     {
       "id": "npc_0182",

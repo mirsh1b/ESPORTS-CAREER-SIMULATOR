@@ -32,8 +32,11 @@ static func worker_budget(logical_cpus: int,jobs: int,pool_limit: int=-1,request
 	if requested_limit>0: budget=mini(budget,requested_limit)
 	return mini(budget,jobs)
 
+static func _configured_limit() -> int:
+	return int(ProjectSettings.get_setting("threading/worker_pool/max_threads",-1))
+
 static func capacity(generation: bool=false) -> int:
-	return worker_budget(OS.get_processor_count(),2147483647,int(ProjectSettings.get_setting("threading/worker_pool/max_threads",-1)),0,generation)
+	return worker_budget(OS.get_processor_count(),2147483647,_configured_limit(),0,generation)
 
 # Only a dedicated private-world coordinator may join a pool from another
 # thread. Arbitrary pool workers must execute nested work inline.
@@ -88,8 +91,13 @@ static func _pump_locked() -> void:
 				ticket.erase("work")
 		else:
 			used+=int(flight["workers"])
-	var gameplay_limit:=capacity()
-	var generation_limit:=capacity(true)
+	# Finish/reap flights above even when every job has already been
+	# submitted. Only pending work needs CPU and engine-limit queries.
+	if _pending.is_empty(): return
+	var cpus := OS.get_processor_count()
+	var pool_limit := _configured_limit()
+	var gameplay_limit:=worker_budget(cpus,2147483647,pool_limit,0,false)
+	var generation_limit:=worker_budget(cpus,2147483647,pool_limit,0,true)
 	while not _pending.is_empty():
 		var best:=-1
 		for i in range(_pending.size()):

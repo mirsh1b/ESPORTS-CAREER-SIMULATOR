@@ -11,6 +11,17 @@ const Runner = preload("res://scripts/dm_view/runner.gd")
 const Gaze = preload("res://scripts/dm_view/gaze.gd")
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
+# Only the fixed procedural uniform pieces from Runner._cached may survive
+# one immediate return to this map. No character, stage or inventory keys.
+const StockGeo = preload("res://scripts/aim_arena/geometry.gd")
+const StockBody = preload("res://scripts/aim_arena/athlete.gd")
+const STOCK_REVISION := 1
+const STOCK_VARIANTS := [0,8,2,8,8,8,8,2,8,2]
+const STOCK_MS := 45000
+static var _closed_uniforms := {}
+static var _closed_signature: Array = []
+static var _stock_deadline := 0
+static var _stock_ticket := 0
 var players := {}
 # Presentation only: a row is added after its actual visible ready pose.
 var visible_preparations := {}
@@ -29,6 +40,61 @@ func _init(geometry: Layout = null) -> void:
 
 func setup(world: Node3D) -> void:
 	_world = world
+	if OS.has_feature("editor") or not _patterns.is_empty() or not world.is_inside_tree(): return
+	var signature := _stock_signature()
+	if signature.is_empty(): return
+	if Time.get_ticks_msec() < _stock_deadline and _closed_signature == signature:
+		_patterns = _closed_uniforms
+	_drop_uniforms(_stock_ticket)
+	world.tree_exiting.connect(_retain_uniforms.bind(signature), CONNECT_ONE_SHOT)
+
+func _stock_signature() -> Array:
+	if plan == null or plan.map_id not in Layout.Maps.IDS: return []
+	var scene := "res://scenes/dm/%s" % plan.map_id
+	if _world.scene_file_path not in [scene + ".tscn", scene + ".scn"]: return []
+	var parent := _world.get_parent()
+	if not parent is SubViewport: return []
+	var stage_code: Script = parent.get_script()
+	if stage_code == null or stage_code.resource_path not in ["res://scripts/dm_view/stage.gd", "res://scripts/dm_view/stage.gdc"]: return []
+	var rig_code: Script = Runner
+	var shape_code: Script = StockGeo
+	var body_code: Script = StockBody
+	return [STOCK_REVISION, plan.map_id, stage_code.get_instance_id(), rig_code.get_instance_id(),
+		body_code.get_instance_id(), shape_code.get_instance_id(), Runner.DYE, Runner.STRIPE]
+
+static func _stock_part(key: int, parts: Variant) -> bool:
+	if key < 10 or key > 91 or not parts is Array: return false
+	var group := floori(key / 10.0)
+	if key % 10 >= STOCK_VARIANTS[group] or parts.size() != (2 if group == 2 else 1): return false
+	for i in range(parts.size()):
+		if not parts[i] is ArrayMesh: return false
+		var mesh: ArrayMesh = parts[i]
+		if mesh == null or mesh.get_surface_count() != 1 or not mesh.resource_path.is_empty(): return false
+		if mesh.surface_get_material(0) != StockGeo.finish("cloth" if i == 0 else "chrome"): return false
+	return true
+
+func _retain_uniforms(signature: Array) -> void:
+	if not is_instance_valid(_world) or not _world.is_inside_tree() or signature != _stock_signature(): return
+	var tree := _world.get_tree()
+	if tree == null or not is_instance_valid(tree.current_scene) or tree.current_scene.is_queued_for_deletion(): return
+	var bank := {}
+	for key in _patterns:
+		if key is int and _stock_part(key,_patterns[key]):
+			bank[key] = _patterns[key].duplicate(false)
+	if bank.is_empty(): return
+	_closed_uniforms = bank
+	_closed_signature = signature
+	_stock_deadline = Time.get_ticks_msec() + STOCK_MS
+	_stock_ticket += 1
+	var expiry := tree.create_timer(STOCK_MS * 0.001, true, false, true)
+	expiry.timeout.connect(_drop_uniforms.bind(_stock_ticket), CONNECT_ONE_SHOT)
+
+static func _drop_uniforms(ticket: int) -> void:
+	if ticket != _stock_ticket: return
+	# On a matching setup the new Space owns this dictionary. Never clear it.
+	_closed_uniforms = {}
+	_closed_signature = []
+	_stock_deadline = 0
 
 func reconcile(flow: Flow) -> void:
 	if _rev == flow.revision: return

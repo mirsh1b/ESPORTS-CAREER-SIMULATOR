@@ -14,6 +14,31 @@ const LIGHT := Color("#d2b698")
 # never changes the plane, its base material or its radial texture.
 static var _shadow_meshes := {}
 
+
+# Constant local axes of the two mirrored poses. These contain no model,
+# scale, live prop, skeleton or actor references. Each invocation still
+# selects the current handedness and silhouette and applies the live pose.
+class PoseAxes:
+	var neck: Basis
+	var regular: Array[Transform3D] = []
+	var compact: Array[Transform3D] = []
+
+	func _init(facing: float) -> void:
+		neck = Basis(Vector3.UP,-facing*0.29)
+		for i in 2:
+			var close := i == 0
+			var side := facing if close else -facing
+			var socket := Vector3(-0.089,-0.029,side*0.029) if close else Vector3(0.139,-0.007,side*0.019)
+			var rotate := Basis(Vector3.BACK,0.14 if close else -0.611)
+			regular.append(Transform3D(rotate,socket))
+			socket = Vector3(-0.052,-0.029,side*0.031) if close else Vector3(-0.016,-0.024,side*0.029)
+			rotate = Basis(Vector3.BACK,0.163 if close else -0.29)
+			compact.append(Transform3D(rotate,socket))
+
+
+static var _positive_axes := PoseAxes.new(1.0)
+static var _negative_axes := PoseAxes.new(-1.0)
+
 var shirt: Color
 var trousers: Color
 var vest: Color
@@ -407,6 +432,12 @@ func place(left: bool, distance: float) -> void:
 # Every pose is a function of the presentation clock, never an integration
 # step. A missed display frame cannot make the feet drift or leave a hand
 # behind. The variants are seeded by the visual round id, not match RNG.
+func _local_axes() -> PoseAxes:
+	if near_side == 1.0: return _positive_axes
+	if near_side == -1.0: return _negative_axes
+	return PoseAxes.new(near_side)
+
+
 func pose(round_number: int, elapsed: float, approach: float, pulse: float, stagger: float, drop: float, relax: float, zone: String, mode: String) -> void:
 	if not mode.is_empty() and mode != marker.mode:
 		marker.show_class(mode, band)
@@ -440,7 +471,8 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	hip = hip.lerp(destination, fall) + Vector3.LEFT*reaction*0.042
 	var torso_pitch := lerpf(lean,pitch,fold) + 0.26*reaction - signf(pitch)*spring*0.057
 	var torso_yaw := lerpf(waist_turn, near_side*(0.22 if style==2 else -0.147), fold)
-	var turn := Basis(Vector3.BACK,torso_pitch) * Basis(Vector3.RIGHT,roll*fold) * Basis(Vector3.UP,torso_yaw)
+	var roll_frame := Basis(Vector3.RIGHT,roll*fold)
+	var turn := Basis(Vector3.BACK,torso_pitch) * roll_frame * Basis(Vector3.UP,torso_yaw)
 	_torso_local = Transform3D(turn,hip)
 	if not _carry_arms: body.transform = _torso_local
 	# Tilt, lag and a small landing settle are separate from torso travel.
@@ -448,7 +480,7 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	neck.y = maxf(0.158, neck.y)
 	var nod := -approach*(0.049+0.083*crouch) + pulse*0.031 + stagger*(0.29 if zone=="HEAD" else 0.115)
 	nod = lerpf(nod,pitch*0.97,fold) + 0.284*reaction - 0.061*spring
-	_head_local = Transform3D(Basis(Vector3.BACK,nod) * Basis(Vector3.RIGHT,roll*fold) * Basis(Vector3.UP,-near_side*0.29),neck)
+	_head_local = Transform3D(Basis(Vector3.BACK,nod) * roll_frame * _local_axes().neck,neck)
 	if not _carry_arms: helmet.transform = _head_local
 	_pose_prop(hip,turn,approach,crouch,pulse,stagger,relax,breath,fold,style)
 	target = neck if zone=="HEAD" else (hip + turn*Vector3(0.112,0.321,0))
@@ -485,14 +517,9 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 	var close := i == 0
 	var side := near_side if close else -near_side
 	var shoulder := hip + turn*Vector3(0.026,0.442,side*0.181)
-	var short := marker.mode == "PISTOL"
-	var socket := Vector3(-0.089,-0.029,side*0.029) if close else Vector3(0.139,-0.007,side*0.019)
-	if short:
-		socket = Vector3(-0.052,-0.029,side*0.031) if close else Vector3(-0.016,-0.024,side*0.029)
-	var rotate := Basis(Vector3.BACK,0.14 if close else -0.611)
-	if short:
-		rotate = Basis(Vector3.BACK,0.163 if close else -0.29)
-	var hand := (_prop_local if _carry_arms else marker.transform) * Transform3D(rotate,socket)
+	var axes := _local_axes()
+	var socket := axes.compact[i] if marker.mode == "PISTOL" else axes.regular[i]
+	var hand := (_prop_local if _carry_arms else marker.transform) * socket
 	gloves[i].transform = _arm_carry*hand if _carry_arms else hand
 	var wrist := hand * Vector3(-0.042,-0.026,0.004*side)
 	var bend := Vector3(-0.296,-0.939,side*(0.455 if close else 0.235))

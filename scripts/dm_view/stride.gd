@@ -20,6 +20,11 @@ var _plant_frame := Transform3D.IDENTITY
 var _plant_yaw := 0.0
 var _plant_local := Basis.IDENTITY
 var _landing_local := Transform3D.IDENTITY
+# Only the fixed, local landing endpoints, not world-space footholds.
+var _rest_style := -1
+var _rest_near := 0.0
+var _rest_load := 0.0
+var _rest_frames: Array[Transform3D] = [Transform3D.IDENTITY,Transform3D.IDENTITY]
 var _contact_yaw := PackedFloat32Array([0.0,0.0])
 var _last_phase := PackedFloat32Array([-1.0,-1.0])
 var _release := PackedFloat32Array([0.0,0.0])
@@ -104,6 +109,7 @@ func reset_stride(identity: int, generation: int) -> void:
 	_release_brace()
 	_motion.reset(identity,generation)
 	_shadow_ready.fill(false)
+	_rest_style = -1
 	_first_foot = 0.0
 	gait = 0.0
 	gait_plants.fill(Vector3.INF)
@@ -149,6 +155,7 @@ func catch_stride(serial: int, momentum: Vector3) -> float:
 	# A down event captures the last real stance, including a raised foot.
 	# There is no second event for these variations and no random draw.
 	_caught = true
+	_rest_style = -1
 	_drift = transform.basis.transposed()*momentum.limit_length(4.65)*0.024
 	_held_shift = _shift
 	_held_tilt = _tilt
@@ -516,9 +523,18 @@ func _resting_boot(i: int, side: float, style: int) -> Transform3D:
 	return Transform3D(sole,Vector3(x-collar.x,lift-(sole*toe).y,z-collar.z))
 
 func _falling_boot(i: int, side: float, style: int, sink: float) -> Transform3D:
-	var rest := _resting_boot(i,side,style)
-	if not _caught or sink>=1.0:
-		return rest
+	if not _caught: return _resting_boot(i,side,style)
+	# With a captured step the local end pose depends only on the style,
+	# handedness, support side and leg. No model or scale participates;
+	# world placement, source sole and interpolation are not cached.
+	if _rest_style!=style or _rest_near!=near_side or _rest_load!=_land:
+		_rest_frames[0] = _resting_boot(0,near_side,style)
+		_rest_frames[1] = _resting_boot(1,-near_side,style)
+		_rest_style = style
+		_rest_near = near_side
+		_rest_load = _land
+	var rest := _rest_frames[i] if side==(near_side if i==0 else -near_side) else _resting_boot(i,side,style)
+	if sink>=1.0: return rest
 	if i==0: _landing_local = transform.affine_inverse()
 	var source := _landing_local*_lift_from[i]
 	# Leave the loaded sole on its actual print through the first bend.

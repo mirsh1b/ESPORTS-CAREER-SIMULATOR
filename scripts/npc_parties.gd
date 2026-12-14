@@ -192,15 +192,25 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 	# A duplicated slot or UID is ambiguous, not a second eligible player.
 	# Reject both copies before choosing partners; never overwrite one owner.
 	var counts := {}
+	# Resolve each slot's immutable account once for this synchronous proposal.
+	# Empty is a permanent ambiguity marker, never a valid account UID.
 	var slots := {}
+	var first_rows: Array=[]
 	for raw in players:
 		if not raw is Dictionary: continue
 		var uid := RankedContacts.uid(raw)
 		var id := str(raw.get("id",""))
 		if uid.is_empty() or id.is_empty(): continue
 		counts[uid]=int(counts.get(uid,0))+1
-		slots[id]=int(slots.get(id,0))+1
-	var ordered := players.filter(func(raw): return raw is Dictionary and counts.get(RankedContacts.uid(raw),0)==1 and slots.get(str(raw.get("id","")),0)==1)
+		if slots.has(id):
+			slots[id]=""
+		else:
+			slots[id]=uid
+			first_rows.append(raw)
+	var ordered: Array=[]
+	for p in first_rows:
+		var uid: String=slots[str(p["id"])]
+		if not uid.is_empty() and counts[uid]==1: ordered.append(p)
 	ordered.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a["id"])<str(b["id"]))
 	var by_id := {}
 	var by_uid := {}
@@ -208,8 +218,7 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 	for p in ordered:
 		var id := str(p["id"])
 		by_id[id] = p
-		var uid := RankedContacts.uid(p)
-		if not uid.is_empty(): by_uid[uid]=p
+		by_uid[slots[id]]=p
 		var club := club_id(p)
 		if not club.is_empty():
 			if not clubs.has(club):
@@ -227,7 +236,8 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 	var session := floori(float(minute)/240.0)
 	for host in ordered:
 		var id := str(host["id"])
-		if taken.has(id) or taken_owners.has(_social_id(host)) or RankedContacts.uid(host).is_empty():
+		var host_owner := _social_id(host)
+		if taken.has(id) or taken_owners.has(host_owner):
 			continue
 		var key := "%s/%d/%d/npc-party-v2" % [id,day,session]
 		var roll := posmod(key.hash(),100)
@@ -236,8 +246,9 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 		var club_only := roll>=PARTY_INITIATIVE and not planned.has(id)
 		if not planned.has(id) and (roll>=PARTY_INITIATIVE+CLUB_INITIATIVE_BONUS or (club_only and club_id(host).is_empty())):
 			continue
+		var primary := RankedContacts.original(host)
 		var contacts: Array=RankedContacts.slots(c,host,by_uid,day)
-		for source in [RankedContacts.social(host).get("friends",[]),clubs.get(club_id(host),[]) if RankedContacts.original(host) else [],planned.get(id,[])]:
+		for source in [RankedContacts.social(host).get("friends",[]),clubs.get(club_id(host),[]) if primary else [],planned.get(id,[])]:
 			if not source is Array: continue
 			for member in source:
 				if not member in contacts: contacts.append(member)
@@ -249,8 +260,9 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 				continue
 			checked[member]=true
 			var person: Dictionary = by_id[member]
-			if _social_id(host)==_social_id(person) or taken_owners.has(_social_id(person)) or RankedContacts.uid(person).is_empty(): continue
-			var teammate := RankedContacts.original(host) and RankedContacts.original(person) and same_club(host,person)
+			var owner := _social_id(person)
+			if host_owner==owner or taken_owners.has(owner): continue
+			var teammate := primary and RankedContacts.original(person) and same_club(host,person)
 			if club_only and not teammate: continue
 			var gap := absf(float(host["elo"])-float(person["elo"]))
 			# An out-of-range contact cannot enter the ranked list, so avoid
@@ -265,16 +277,19 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 			var score := float(row["trust"])*2.0-float(row["tension"])*2.0+minf(30.0,float(row["games"]))-gap/100.0+float(posmod((key+member).hash(),25))+(affinity-50.0)*1.25
 			score+=(reputation(person)-50.0)*0.6
 			if teammate: score+=CLUB_PARTNER_PREFERENCE
-			if member in planned.get(id,[]): score+=1000.0
+			if planned_pair: score+=1000.0
 			ranked.append({"id":member,"score":score})
 		ranked.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(a["score"])>float(b["score"]) if a["score"]!=b["score"] else str(a["id"])<str(b["id"]))
 		var group: Array = [host]
 		var limit := int(planned[id].size()) if planned.has(id) else (3 if posmod((key+"/size").hash(),100)<40 else 2)
 		for option in ranked:
 			var person: Dictionary = by_id[option["id"]]
-			# Friends of friends are welcome, but not rivals or people cooling off.
+			# The host's forward bond, gap and willingness already passed in
+			# this proposal. Check reverse consent and each additional member.
+			if not reputation_willing(person,host,day,session): continue
 			var allowed := true
-			for existing in group:
+			for i in range(1,group.size()):
+				var existing: Dictionary=group[i]
 				var row := RankedContacts.row(c,existing,person,day)
 				if _social_id(existing)==_social_id(person) or not reputation_willing(existing,person,day,session) or not reputation_willing(person,existing,day,session) or row["status"]=="FORMER" or int(row["tension"])>=55 or int(row["cooldown"])>day or not rating_compatible(int(existing["elo"]),int(person["elo"])):
 					allowed=false

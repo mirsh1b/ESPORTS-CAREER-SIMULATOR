@@ -20,6 +20,17 @@ static func _packed_samples(raw: Variant) -> PackedInt32Array:
 	var packed := PackedInt32Array()
 	if not raw is Array:
 		return packed
+	# Current saves use a flat numeric stream of complete triples. Convert it
+	# with the same constructor once, without temporary arrays per sample.
+	# Legacy rows, partial tails and bad entries retain the original filtering.
+	if raw.size()>=6 and raw.size()%3==0 and not raw[0] is Array:
+		var numeric := true
+		for value in raw:
+			if not (value is int or value is float):
+				numeric = false
+				break
+		if numeric:
+			return PackedInt32Array(raw)
 	if not raw.is_empty() and raw[0] is Array:
 		for row in raw:
 			if row is Array and row.size()==3 and (row[0] is int or row[0] is float) and (row[1] is int or row[1] is float) and (row[2] is int or row[2] is float):

@@ -43,24 +43,22 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 		c[key] = dictionary_rows(c[key])
 	# Keep valid NPC records, even when a previous population migration was interrupted.
 	var players: Array = []
-	var seen := {}
+	var identities := {}
 	# Filter malformed rows and duplicate IDs in one pass. The intermediate
 	# array of every valid NPC is unnecessary while building the final roster.
 	for p in c["faceit_players"]:
 		if not p is Dictionary: continue
 		var id := str(p.get("id", ""))
-		if id.is_empty() or id == "you" or seen.has(id):
+		if id.is_empty() or id == "you" or identities.has(id):
 			continue
-		seen[id] = true
+		identities[id] = p
 		fill(p, {"name": id, "country": "EU", "elo": 650, "skill": 34.0, "matches": 0, "history": [], "role_skills": {}, "role_matches": {}, "development": {}, "condition": {}, "career_life": {}})
 		p["elo"] = maxi(400, int(p["elo"]))
 		p["history"] = dictionary_rows(p["history"])
 		Chronicle.pack_existing(p)
 		players.append(p)
-	var identities := {}
-	for p in players: identities[str(p["id"])]=p
 	normalize_npc_contacts(identities)
-	reconcile_npc_bonds(identities,take_ownership)
+	reconcile_npc_bonds(identities,take_ownership,take_ownership and knowledge_linked)
 	c["faceit_players"] = players
 	Chemistry.normalize(c)
 	# A complete match report is needed for replay. Incomplete legacy reports
@@ -335,7 +333,7 @@ static func _bond_priority(row: Dictionary) -> int:
 # sort therefore has exactly the former deterministic tie-breaker.
 enum Bond { PRIORITY, GAMES, DAY, KEY, A, B, ROW }
 
-static func reconcile_npc_bonds(by_id: Dictionary,detached: bool=false) -> void:
+static func reconcile_npc_bonds(by_id: Dictionary,detached: bool=false,normalized_json: bool=false) -> void:
 	var edges: Dictionary={}
 	var archived: Dictionary={}
 	for id in by_id:
@@ -359,6 +357,11 @@ static func reconcile_npc_bonds(by_id: Dictionary,detached: bool=false) -> void:
 					if int(row["last_day"])>int(previous["last_day"]):
 						edges[key][Bond.ROW]=row.duplicate(true)
 					elif int(row["last_day"])==int(previous["last_day"]):
+						# Owned JSON has just passed normalize_npc_contacts: counters are
+						# ints and wins <= games. Equal canonical pairs merge to themselves.
+						# Retain the same sorted rebuild and independent deep copies.
+						if normalized_json and row.size()==BOND_DEFAULTS.size() and row==previous:
+							continue
 						previous["trust"]=mini(int(previous["trust"]),int(row["trust"]))
 						previous["tension"]=maxi(int(previous["tension"]),int(row["tension"]))
 						previous["cooldown"]=maxi(int(previous["cooldown"]),int(row["cooldown"]))

@@ -335,7 +335,10 @@ static func post_customer(c: Dictionary,uid: String,target: int,day: int,budget_
 
 static func customer_action(c: Dictionary,kind: String,uid: String,target: int,persist: Callable,budget_percent: int=100,manual: bool=false,expected: Dictionary={}) -> bool:
 	if not persist.is_valid() or Accounts.session_busy(c): return false
-	var staged:=c.duplicate(true)
+	# Never share a writable branch with an order, even a failed one. Only
+	# the actual read-only career validator can reuse certified archives.
+	var saver:=persist.get_object() as Node
+	var staged: Dictionary=saver.call("transaction_snapshot",c) if _can_preview(c,persist) and saver.has_method("transaction_snapshot") else c.duplicate(true)
 	var day:=int(c.get("day",1))
 	var ok:=false
 	if kind=="post":

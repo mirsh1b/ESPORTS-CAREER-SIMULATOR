@@ -928,6 +928,24 @@ func _snapshot_archive(career: Dictionary) -> Dictionary:
 	# the exact object inside this snapshot; never infer immutability on disk.
 	return _frozen_prehistory if not _frozen_prehistory.is_empty() and is_same(career.get("world_prehistory"),_frozen_prehistory) else {}
 
+# Synchronous transactional copy, NOT an autosave. Reuse an archive only
+# when this manager already certified it. A rejected operation must not
+# freeze new data, mutate the live root, or hand out writable references.
+func transaction_snapshot(career: Dictionary) -> Dictionary:
+	var archive:=_snapshot_archive(career)
+	if archive.is_empty(): return career.duplicate(true)
+	var cold:=ColdArchive.live_state(career)
+	if cold.is_empty() or (cold["index"].is_read_only() and cold["pages"].is_read_only()):
+		# Preparation is a no-op for this exact frozen object. No new
+		# sealing is needed for either the page directory or the index.
+		return _career_snapshot(career)
+	# Unsealed page directory: isolate it along with every mutable domain.
+	var isolated:=career.duplicate()
+	isolated["world_prehistory"]={}
+	isolated=isolated.duplicate(true)
+	isolated["world_prehistory"]=archive
+	return isolated
+
 # Nonblocking periodic save; explicit saves and slot changes still join first.
 # There is at most one writer and a busy writer never queues stale snapshots.
 func queue_autosave(career: Dictionary) -> bool:

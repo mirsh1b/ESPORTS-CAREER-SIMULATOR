@@ -12,6 +12,7 @@ const MAX_DEFERRED_FRAMES := 8192
 
 var _file: FileAccess
 var _source: FileAccess
+var _source_bytes := 0
 var _hash: HashingContext
 var _parts := PackedStringArray()
 var _chars := 0
@@ -30,6 +31,7 @@ var _edge := false
 var _out_offset := Codec.HEADER_BYTES
 var _deferred: Array[Dictionary] = []
 var _previous_by_digest: Dictionary = {}
+var _previous_index_ready := false
 var _page_frames: Dictionary = {}
 var _page_sources: Dictionary = {}
 var _previous_page_frames: Dictionary = {}
@@ -132,12 +134,14 @@ class CapturedRows:
 		frames[_stage_index]=job.packed
 		buffer_bytes-=job.raw.size()-job.packed.size()
 
-	func raw_frame(index: int) -> PackedByteArray:
+	func raw_frame(index: int,proof: Variant=null) -> PackedByteArray:
 		if not _staged.has(index): return frames[index]
 		var meta: Array=_staged[index]
 		var size: int=meta[0]
+		var digest: String=meta[1]
 		var raw: PackedByteArray=frames[index].decompress(size,FileAccess.COMPRESSION_ZSTD)
-		if raw.size()!=size or Codec._raw_digest(raw)!=meta[1]: return PackedByteArray()
+		if raw.size()!=size or Codec._raw_digest(raw)!=digest: return PackedByteArray()
+		if proof is Dictionary: proof["digest"]=digest
 		return raw
 
 	func prepared_frame(index: int) -> PackedByteArray:
@@ -227,9 +231,11 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	if _hash.start(HashingContext.HASH_SHA256)!=OK: return {}
 	if not source_path.is_empty() and source_path!=path and not previous.is_empty():
 		_source = FileAccess.open(source_path,FileAccess.READ)
-		if _source!=null and _source.get_buffer(4).get_string_from_ascii()!=Codec.CHUNK_MAGIC:
-			_source.close()
-			_source=null
+		if _source!=null:
+			_source_bytes=_source.get_length()
+			if _source_bytes<=Codec.HEADER_BYTES or _source.get_buffer(4).get_string_from_ascii()!=Codec.CHUNK_MAGIC:
+				_source.close()
+				_source=null
 	_path=path
 	_allow_noop=allow_noop and _source!=null and not FileAccess.file_exists(path) and str(previous.get("digest","")).length()==64
 	if not _allow_noop and not _open_output():
@@ -258,8 +264,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		_section=[]
 		_previous=old.get("frames",[])
 		_previous_by_digest={}
-		for frame in _previous:
-			if frame is Dictionary and frame.get("digest") is String: _previous_by_digest[frame["digest"]]=frame
+		_previous_index_ready=false
 		_frame_index=0
 		# Only a recursively frozen archive explicitly identified by the main
 		# thread can skip serialization. Reference identity alone is not safe.
@@ -285,6 +290,9 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		_append("}")
 		_flush()
 		_edge=false
+	# Compare the live extent again before using this source in a decision.
+	# Final storage verification still reopens and checks the whole new file.
+	if _ok and _source!=null and _source.get_length()!=_source_bytes: _ok=false
 	var digest := ""
 	if _ok and _total>0:
 		digest=_hash.finish().hex_encode()
@@ -413,9 +421,12 @@ func _emit_captured(value: CapturedRows) -> void:
 		_chars=0
 		first.append_array(value.frames[0])
 		_flush_bytes(first,value.frames.size()==1)
+		var proof: Dictionary={}
 		for i in range(1,value.frames.size()):
 			if not _ok: break
-			_flush_bytes(value.raw_frame(i),i==value.frames.size()-1,value.prepared_frame(i))
+			proof.clear()
+			var bytes:=value.raw_frame(i,proof)
+			_flush_bytes(bytes,i==value.frames.size()-1,value.prepared_frame(i),str(proof.get("digest","")))
 	_drain_packs()
 	_lanes=1
 
@@ -454,7 +465,7 @@ func _flush(end_of_field: bool=false) -> void:
 # The two producers use identical code-point boundaries; hashing, verified
 # frame reuse and publication stay ordered on one writer. Only fresh byte
 # compression can fan out, never a file operation or a read of live data.
-func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false,prepared: PackedByteArray=PackedByteArray()) -> void:
+func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false,prepared: PackedByteArray=PackedByteArray(),verified_digest: String="") -> void:
 	if raw.is_empty() or raw.size()>Codec.CHUNK_BYTES:
 		_ok=false
 		return
@@ -467,7 +478,9 @@ func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false,prepared: Packed
 		_flush_bytes(raw.slice(0,raw.size()-1))
 		if _ok: _flush_bytes(raw.slice(raw.size()-1))
 		return
-	var digest := Codec._raw_digest(raw)
+	# Only raw_frame supplies the digest of the bytes it has just verified
+	# against the staged payload. Splits above intentionally hash anew.
+	var digest := verified_digest if not prepared.is_empty() and verified_digest.length()==64 else Codec._raw_digest(raw)
 	if digest.length()!=64:
 		_ok=false
 		return
@@ -479,6 +492,13 @@ func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false,prepared: Packed
 	if not _ok: return
 	# A lexicographic insertion or removal shifts offsets. Hash lookup
 	# reuses exact unchanged frames regardless of their previous position.
+	# Most retained frames still occupy the same index, and immutable
+	# sections never need a search. Build this only after a positional miss.
+	if not _previous_index_ready:
+		_previous_index_ready=true
+		for previous_frame in _previous:
+			if previous_frame is Dictionary and previous_frame.get("digest") is String:
+				_previous_by_digest[previous_frame["digest"]]=previous_frame
 	var candidate: Dictionary=_previous_by_digest.get(digest,{})
 	if not candidate.is_empty() and _reuse(candidate,raw,digest):
 		_frame_index+=1
@@ -519,13 +539,15 @@ func _reuse(frame: Dictionary, known_raw: PackedByteArray = PackedByteArray(), k
 		_drain_packs()
 		if not _ok: return false
 	var offset := int(frame.get("offset",-1))
-	if offset<Codec.HEADER_BYTES or offset>_source.get_length()-8: return false
+	if offset<Codec.HEADER_BYTES or offset>_source_bytes-8: return false
 	_source.seek(offset)
-	var count := _source.get_32()
-	var stored := _source.get_32()
+	var header := _source.get_buffer(8)
+	if header.size()!=8: return false
+	var count := header.decode_u32(0)
+	var stored := header.decode_u32(4)
 	if count<=0 or count>Codec.CHUNK_BYTES or stored<0 or stored>=count: return false
 	var size := count if stored==0 else stored
-	if size>_source.get_length()-_source.get_position(): return false
+	if size>_source_bytes-offset-8: return false
 	var payload := _source.get_buffer(size)
 	if payload.size()!=size: return false
 	var raw := known_raw

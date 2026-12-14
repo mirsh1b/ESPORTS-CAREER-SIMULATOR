@@ -172,6 +172,13 @@ static func _fold_terms(sides: int, rows: int, reuse: bool) -> PackedFloat64Arra
 	return terms
 
 
+func _size_attributes(size: int) -> void:
+	_vertices.resize(size)
+	_normals.resize(size)
+	_colors.resize(size)
+	_uv.resize(size)
+
+
 # Cross-section: [height, x radius, z radius, optional x/z center,
 # optional ambient-occlusion multiplier]. Cloth makes the creases
 # asymmetric, without using simulation RNG or mutating match state.
@@ -188,6 +195,15 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 		terms = _fold_terms(sides,sections.size(),reuse and sections.size()<=32)
 		var h := float(sections[sections.size() - 1][0]) - float(sections[0][0])
 		height_scale = minf(h * 0.022, 0.016)
+	# One seam vertex per ring, none on either cap. Keep the old append
+	# path for partial, unusually large or degenerate section input.
+	var contiguous := sides>=3 and sides<=64 and sections.size()>=2 and sections.size()<=128
+	if contiguous:
+		for section in sections:
+			if not section is Array or section.size()<3:
+				contiguous = false
+				break
+	if contiguous: _size_attributes(first + sections.size()*step + 2*sides)
 	# One strip per adjacent section pair plus two capped triangle fans.
 	var write := _indices.size()
 	_indices.resize(write + 6*(maxi(0,sections.size()-1)*sides + maxi(0,sides-2)))
@@ -206,7 +222,14 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 				p.y += terms[index+1] * height_scale * cloth
 				occlusion *= 1.0 + crease * 0.130 * cloth
 			var tint := Color(color.r * occlusion, color.g * occlusion, color.b * occlusion)
-			_point(p + offset, Vector3.UP, tint, Vector2(float(i) / sides, p.y + offset.y))
+			var uv := Vector2(float(i) / sides, p.y + offset.y)
+			if contiguous:
+				_vertices[cursor] = p + offset
+				_colors[cursor] = tint
+				_uv[cursor] = uv
+				# Every side normal, seam included, is written below.
+			else:
+				_point(p + offset, Vector3.UP, tint, uv)
 			if i < sides and j > 0:
 				_quad(write,cursor-step,cursor,cursor+1,cursor-step+1)
 				write += 6
@@ -220,11 +243,18 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 			_normals[base + i] = (_vertices[upper] - _vertices[lower]).cross(tangent).normalized()
 		_normals[base + sides] = _normals[base]
 	for cap in 2:
-		var start := _vertices.size()
+		var start := cursor + cap*sides if contiguous else _vertices.size()
 		var base := first if cap == 0 else cursor - step
+		var normal := Vector3.UP if cap == 1 else Vector3.DOWN
 		for i in sides:
 			var p := _vertices[base + (i if cap == 1 else sides - i - 1)]
-			_point(p, Vector3.UP if cap == 1 else Vector3.DOWN, color, Vector2(p.x, p.z))
+			if contiguous:
+				_vertices[start+i] = p
+				_normals[start+i] = normal
+				_colors[start+i] = color
+				_uv[start+i] = Vector2(p.x,p.z)
+			else:
+				_point(p, normal, color, Vector2(p.x, p.z))
 		for i in range(1, sides - 1):
 			_indices[write] = start
 			_indices[write+1] = start+i
@@ -251,12 +281,23 @@ func cross_sections(sections: Array, color: Color, sides: int, shape: float) -> 
 func relief(outline: PackedVector2Array, depth: float, shade: Color, bounds: Rect2, z := 0.0) -> void:
 	if _prefix!=null: _seal_faces()
 	var triangles := Geometry2D.triangulate_polygon(outline)
+	var cursor := _vertices.size()
+	var contiguous := outline.size()>=3 and outline.size()<=4096 and not triangles.is_empty()
+	if contiguous: _size_attributes(cursor + 2*outline.size())
 	for sign_z in [-1, 1]:
-		var start := _vertices.size()
+		var start := cursor if contiguous else _vertices.size()
 		var dir := Vector3(0, 0, sign_z)
 		for point in outline:
 			var uv := (point - bounds.position) / bounds.size
-			_point(Vector3(point.x, point.y, z + sign_z * depth), dir, shade, Vector2(uv.x, 1.0 - uv.y))
+			var vertex := Vector3(point.x, point.y, z + sign_z * depth)
+			if contiguous:
+				_vertices[cursor] = vertex
+				_normals[cursor] = dir
+				_colors[cursor] = shade
+				_uv[cursor] = Vector2(uv.x, 1.0 - uv.y)
+				cursor += 1
+			else:
+				_point(vertex, dir, shade, Vector2(uv.x, 1.0 - uv.y))
 		var write := _indices.size()
 		_indices.resize(write + triangles.size())
 		var second := 2 if sign_z == 1 else 1

@@ -834,9 +834,11 @@ static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFlo
 			else: gains.erase(key)
 			total+=allowed
 	ledger["last"] = {"source":source,"units":credit,"gain":total / 10.0,"quality":quality,"attributes":gains}
-	_record_peak(data)
-	profile["skill"] = overall(data)
-	record_history(profile)
+	profile["skill"] = _record_peak(data)
+	# Match practice writes this same day after it has also applied map
+	# knowledge. There is no observer or yield between these two updates.
+	if source not in MATCH_SOURCES:
+		record_history(profile)
 	return credit
 
 static func _player_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0) -> float:
@@ -1083,17 +1085,21 @@ static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
 	var maps: Dictionary = data.get("maps",{}) if data.get("maps",{}) is Dictionary else {}
 	var attribute_values: Dictionary = {}
 	var map_values: Dictionary = {}
-	for key in MECHANICS+MENTAL:
+	var keys: Array = MECHANICS+MENTAL
+	var total := 0.0
+	for key in keys:
 		var value: Variant = attributes.get(key)
 		if not _finite_number(value):
 			return {}
-		attribute_values[key] = clampf(float(value),0.0,100.0)
+		var bounded := clampf(float(value),0.0,100.0)
+		attribute_values[key] = bounded
+		total += bounded
 	for key in MAPS:
 		var map_value: Variant = maps.get(key)
 		if not _finite_number(map_value):
 			return {}
 		map_values[key] = clampf(float(map_value),0.0,100.0)
-	var current_ovr := snappedf(average(attribute_values,MECHANICS+MENTAL),0.1)
+	var current_ovr := snappedf(total / maxf(1.0,keys.size()),0.1)
 	return {
 		"day":maxi(1,day),
 		"ovr":current_ovr,
@@ -1272,15 +1278,16 @@ static func age_ceiling(data: Dictionary) -> float:
 		return 97.0
 	return AgeModel.ceiling(data)
 
-static func _record_peak(data: Dictionary) -> void:
+static func _record_peak(data: Dictionary) -> float:
 	var current := overall(data)
 	data["peak_ovr"] = maxf(float(data.get("peak_ovr", current)), current)
 	# Reaching the personal mature capacity is an earned milestone. It never
 	# moves the biological peak or assumes every participant can reach 99.
 	if bool(data.get("evil_arthas_v1",false)) or int(data.get("peak_reached_age",-1))>=0 or int(data["age"])<int(data["peak_age"]):
-		return
+		return current
 	if current>=peak_capacity(data):
 		data["peak_reached_age"]=int(data["age"])
+	return current
 
 
 static func train_role(profile: Dictionary, role: String, intensity: float = 1.0) -> void:

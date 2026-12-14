@@ -1,7 +1,7 @@
 extends RefCounted
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
-const ClubNames = preload("res://scripts/game_data.gd")
+const History = preload("res://scripts/hltv_teams/club_history.gd")
 
 const Cups = preload("res://scripts/tournaments.gd")
 const HLTVScene = preload("res://scripts/hltv_scene_ui.gd")
@@ -183,7 +183,7 @@ static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: b
 			if str(t.get("key",""))!=tag:
 				caption(status,"Соперник: "+str(t.get("key","")),12,ICE,false,true)
 				break
-	events(ui,status,tag,false,true)
+	History.preview(ui,status,tag,_open_cup_result)
 	var history: Button=ui._button("История турниров →",Callable(ui,"_open_club_page").bind(tag,3) if ui.active_page=="ROSTER" else set_tab.bind(ui,3),false)
 	history.name="ClubOverviewHistory"
 	history.custom_minimum_size=Vector2(0,27)
@@ -333,9 +333,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 		2:
 			preload("res://scripts/hltv_teams/club_finance.gd").build(ui,parent,tag,finance,compact)
 		3:
-			var card := Sheet.card(parent)
-			Sheet.title(card,"Турнирная история","cup")
-			events(ui,UI.bounded_list(card,230 if compact else 380,"ClubHistoryRows"),tag,true)
+			History.build(ui,parent,tag,compact,_open_cup_result)
 		4:
 			var card := Sheet.card(parent)
 			Sheet.title(card,"Рейтинг клубов","list")
@@ -413,59 +411,3 @@ static func _open_cup_result(ui,event: Dictionary) -> void:
 	var summary: Dictionary={"name":event.get("name",""),"tier":event.get("tier",""),"edition":event.get("edition",0),"champion":event.get("champion",""),"runner_up":event.get("runner_up",""),"mvp":mvp.get("name",""),"mvp_id":mvp.get("id","")}
 	if mvp.has("rating"): summary["rating"]=mvp["rating"]
 	TournamentResult.open_event(ui,summary,EventSnapshot.cup_card(event),int(event.get("start",0))+3)
-
-static func _cup_link(ui,parent: Control,event: Dictionary,title: String,tint: Color) -> void:
-	var link: Button=ui._button(title,_open_cup_result.bind(ui,event.duplicate(true)),false)
-	link.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-	link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	link.custom_minimum_size.y=34
-	link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	link.tooltip_text="Открыть сетку и результаты турнира"
-	D.action(link,false,tint)
-	parent.add_child(link)
-
-static func events(ui,parent: Control,tag: String,archive: bool,preview: bool=false) -> void:
-	var state := Cups.state(ui.career)
-	var count := 0
-	var today := int(ui.career.get("day",1))
-	for offset in range(15):
-		var day := today+offset
-		if day<=int(state["last_day"]): continue
-		var fixture := Cups.Activity.regular_fixture(ui.career,day,tag)
-		if fixture.is_empty(): continue
-		var weekdays := ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"] if ui.ui_language=="ru" else ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"]
-		var upcoming: Button = ui._button("Ближайший тур: %s · день %d · 18:00 · %s  ↗"%[weekdays[Cups.Activity.weekday(day)],day,ClubNames.club_display_name(str(fixture["opponent"]))],Callable(ui,"_open_club_page").bind(str(fixture["opponent"])),false)
-		upcoming.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting
-		upcoming.tooltip_text="Открыть страницу команды-соперника"
-		upcoming.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		upcoming.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		upcoming.add_theme_color_override("font_color",D.CYAN)
-		D.action(upcoming,false,D.CYAN)
-		Art.club_button(upcoming,str(fixture["opponent"]))
-		parent.add_child(upcoming)
-		count+=1
-		if preview: return
-		break
-	for e in state["events"]:
-		if tag not in e.get("teams",[]): continue
-		count+=1
-		_cup_link(ui,parent,e,"%s #%d · день %d  ↗"%[e["name"],e["edition"],e["start"]],D.WHITE)
-		if preview: return
-		for m in e.get("matches",[]):
-			if tag not in [str(m.get("a","")),str(m.get("b",""))]: continue
-			var won: bool=(str(m.get("a",""))==tag and int(m.get("a_maps",0))>int(m.get("b_maps",0))) or (str(m.get("b",""))==tag and int(m.get("b_maps",0))>int(m.get("a_maps",0)))
-			var text_value: String="%s  %d:%d  %s  ·  %s  ↗"%[ClubNames.club_display_name(str(m.get("a",""))),int(m.get("a_maps",0)),int(m.get("b_maps",0)),ClubNames.club_display_name(str(m.get("b",""))), "ПОБЕДА" if won else "РЕЗУЛЬТАТ"]
-			_cup_link(ui,parent,e,text_value,D.GREEN if won else D.RED)
-	if archive:
-		for e in state["archive"]:
-			if tag not in e.get("teams",[]) and str(e.get("champion",""))!=tag: continue
-			count+=1
-			var champion:=str(e.get("champion",""))==tag
-			_cup_link(ui,parent,e,("Чемпион · " if champion else "Архив · ")+str(e.get("name","Турнир"))+" #%d  ↗"%int(e.get("edition",0)),D.GOLD if champion else D.MUTED)
-			for m in e.get("matches",[]):
-				if tag not in [str(m.get("a","")),str(m.get("b",""))]: continue
-				var won: bool=(str(m.get("a",""))==tag and int(m.get("a_maps",0))>int(m.get("b_maps",0))) or (str(m.get("b",""))==tag and int(m.get("b_maps",0))>int(m.get("a_maps",0)))
-				var archived_match: String="%s  %d:%d  %s  ↗"%[ClubNames.club_display_name(str(m.get("a",""))),int(m.get("a_maps",0)),int(m.get("b_maps",0)),ClubNames.club_display_name(str(m.get("b","")))]
-				_cup_link(ui,parent,e,archived_match,D.GREEN if won else D.RED)
-	if count==0: line(ui,parent,"Пока нет турнирных записей")

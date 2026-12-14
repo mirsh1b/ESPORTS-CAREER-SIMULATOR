@@ -272,25 +272,32 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 	# A small local chest twist only. Keep the hip, helmet, tracked point
 	# and original cue axis separate from this shoulder articulation.
 	if _upper.x!=0.0:
-		body.transform = Transform3D(turn*Basis(Vector3.UP,near_side*_upper.x),hip)
+		_torso_local = Transform3D(turn*Basis(Vector3.UP,near_side*_upper.x),hip)
+		if not _carry_arms: body.transform = _torso_local
 	if _upper.z!=0.0:
 		var bank := near_side*_upper.z
-		marker.transform = Transform3D(marker.basis*Basis(Vector3.RIGHT,bank),marker.position+Vector3.BACK*(0.15*bank))
-		tip = marker.transform*marker.flash
+		var base := _prop_local if _carry_arms else marker.transform
+		_prop_local = Transform3D(base.basis*Basis(Vector3.RIGHT,bank),base.origin+Vector3.BACK*(0.15*bank))
+		if not _carry_arms: marker.transform = _prop_local
+		tip = (_prop_local if _carry_arms else marker.transform)*marker.flash
 	if falling or _aim_weight<=0.0: return
 	var carry := Transform3D(_tilt,hip+_shift-_tilt*hip)
 	var point := carry.affine_inverse()*(transform.affine_inverse()*_look_at)
-	var line := marker.position.direction_to(point)
-	var axes := marker.transform.basis
+	var prop := _prop_local if _carry_arms else marker.transform
+	var line := prop.origin.direction_to(point)
+	var axes := prop.basis
 	if axes.x.dot(line)<0.43: return
 	var correction := Basis(Quaternion(axes.x.normalized(),line))
-	marker.transform = Transform3D(axes.slerp(correction*axes,clampf(_aim_weight,0,1)),marker.position)
-	tip = marker.transform*marker.flash
+	_prop_local = Transform3D(axes.slerp(correction*axes,clampf(_aim_weight,0,1)),prop.origin)
+	if not _carry_arms: marker.transform = _prop_local
+	tip = (_prop_local if _carry_arms else marker.transform)*marker.flash
 
 # Athlete solves both wrists after _pose_prop and before the stride carry.
 # Keep the elbows attached to the newly rotated shoulders, not the old ones.
 func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
-	super._pose_arm(i,hip,body.transform.basis if _upper.x!=0.0 else turn,fold)
+	if _upper.x!=0.0:
+		turn = _torso_local.basis if _carry_arms else body.transform.basis
+	super._pose_arm(i,hip,turn,fold)
 
 # Only an already committed encounter can drive this pose. Neither the
 # pose nor any individual shoulder pulse creates a hit, sound or stat.

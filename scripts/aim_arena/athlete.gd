@@ -38,6 +38,11 @@ var contacts: Array[MeshInstance3D] = []
 # Wrist, elbow and shoulder calculations always stay in uncarried space.
 var _carry_arms := false
 var _arm_carry := Transform3D.IDENTITY
+# Uncarried transforms for the current stride solve, never previous-frame
+# state. Direct AIM and late falls still publish their nodes immediately.
+var _torso_local := Transform3D.IDENTITY
+var _head_local := Transform3D.IDENTITY
+var _prop_local := Transform3D.IDENTITY
 
 # Markers in local space, projected only for the short overlay FX.
 var tip: Vector3
@@ -436,13 +441,15 @@ func pose(round_number: int, elapsed: float, approach: float, pulse: float, stag
 	var torso_pitch := lerpf(lean,pitch,fold) + 0.26*reaction - signf(pitch)*spring*0.057
 	var torso_yaw := lerpf(waist_turn, near_side*(0.22 if style==2 else -0.147), fold)
 	var turn := Basis(Vector3.BACK,torso_pitch) * Basis(Vector3.RIGHT,roll*fold) * Basis(Vector3.UP,torso_yaw)
-	body.transform = Transform3D(turn,hip)
+	_torso_local = Transform3D(turn,hip)
+	if not _carry_arms: body.transform = _torso_local
 	# Tilt, lag and a small landing settle are separate from torso travel.
 	var neck := hip + turn*Vector3(0.059,0.679,0)
 	neck.y = maxf(0.158, neck.y)
 	var nod := -approach*(0.049+0.083*crouch) + pulse*0.031 + stagger*(0.29 if zone=="HEAD" else 0.115)
 	nod = lerpf(nod,pitch*0.97,fold) + 0.284*reaction - 0.061*spring
-	helmet.transform = Transform3D(Basis(Vector3.BACK,nod) * Basis(Vector3.RIGHT,roll*fold) * Basis(Vector3.UP,-near_side*0.29),neck)
+	_head_local = Transform3D(Basis(Vector3.BACK,nod) * Basis(Vector3.RIGHT,roll*fold) * Basis(Vector3.UP,-near_side*0.29),neck)
+	if not _carry_arms: helmet.transform = _head_local
 	_pose_prop(hip,turn,approach,crouch,pulse,stagger,relax,breath,fold,style)
 	target = neck if zone=="HEAD" else (hip + turn*Vector3(0.112,0.321,0))
 	for i in 2:
@@ -469,8 +476,9 @@ func _pose_prop(hip: Vector3, turn: Basis, approach: float, crouch: float, pulse
 	var twist := -near_side*fold*(0.643 if style==1 else 0.387)
 	var axes := Basis(Vector3.UP,twist) * Basis(Vector3.BACK,tilt)
 	centre.y = maxf(centre.y, 0.054 - (axes * marker.flash).y)
-	marker.transform = Transform3D(axes,centre)
-	tip = marker.transform * marker.flash
+	_prop_local = Transform3D(axes,centre)
+	if not _carry_arms: marker.transform = _prop_local
+	tip = (_prop_local if _carry_arms else marker.transform) * marker.flash
 
 
 func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
@@ -484,7 +492,7 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 	var rotate := Basis(Vector3.BACK,0.14 if close else -0.611)
 	if short:
 		rotate = Basis(Vector3.BACK,0.163 if close else -0.29)
-	var hand := marker.transform * Transform3D(rotate,socket)
+	var hand := (_prop_local if _carry_arms else marker.transform) * Transform3D(rotate,socket)
 	gloves[i].transform = _arm_carry*hand if _carry_arms else hand
 	var wrist := hand * Vector3(-0.042,-0.026,0.004*side)
 	var bend := Vector3(-0.296,-0.939,side*(0.455 if close else 0.235))

@@ -315,9 +315,9 @@ func pose(number: int, seconds: float, approach: float, pulse: float, stagger: f
 	# Move the upper-body rig as one assembly around the hips; both hands
 	# stay attached. The legs solve separately against the planted soles.
 	var carry := _arm_carry
-	body.transform = carry*body.transform
-	helmet.transform = carry*helmet.transform
-	marker.transform = carry*marker.transform
+	body.transform = carry*_torso_local
+	helmet.transform = carry*_head_local
+	marker.transform = carry*_prop_local
 	tip = carry*tip
 	if zone!="LEGS": target = carry*target
 
@@ -327,9 +327,10 @@ func _pose_arm(i: int, hip: Vector3, turn: Basis, fold: float) -> void:
 		# line, once on top of the supplied turn. Both arms still solve
 		# to the unchanged wrist anchors using the same final shoulder pose.
 		if i==0:
-			var axis := hip.direction_to(helmet.position)
-			body.transform = Transform3D(Basis(axis,_motion.shoulder)*turn,hip)
-		turn = body.transform.basis
+			var axis := hip.direction_to(_head_local.origin if _carry_arms else helmet.position)
+			_torso_local = Transform3D(Basis(axis,_motion.shoulder)*turn,hip)
+			if not _carry_arms: body.transform = _torso_local
+		turn = _torso_local.basis if _carry_arms else body.transform.basis
 	# Hip, shift and tilt are fixed throughout both limb solves. Bake
 	# exactly this carry at publication, not into the intermediate joints.
 	if i==0 and _carry_arms:

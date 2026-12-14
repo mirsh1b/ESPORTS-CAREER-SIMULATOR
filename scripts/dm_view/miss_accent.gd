@@ -38,6 +38,10 @@ var _frame := 0
 var _flow_id := 0
 var _cut := -1
 var _roster := -1
+var _air_frame := -1
+var _air_uids: Array[String] = []
+var _air_world := PackedVector2Array()
+var _air_screen: Array[Rect2] = []
 
 func _init() -> void:
 	for i in MAX_VISIBLE: streaks.append(Streak.new())
@@ -74,7 +78,8 @@ func step(stage: Stage,flow: Flow,dt: float,display: Vector2,enabled: bool) -> v
 		var other: Runner = stage.crowd.players.get(streak.peer_uid)
 		streak.age += dt
 		if (streak.age>=LIFETIME or not _current(owner,flow,streak.joined,streak.life)
-				or not _current(other,flow,streak.peer_joined,streak.peer_life) or owner.fired>0.0):
+				or not _current(other,flow,streak.peer_joined,streak.peer_life) or owner.fired>0.0
+				or not _free_air(stage,owner,streak.origin,streak.tip,display)):
 			streak.age = -1.0
 	var made := 0
 	var probes := 0
@@ -160,30 +165,50 @@ func _show(actor: Runner,peer: Runner,stage: Stage,display: Vector2,serial: int,
 		return true
 	return false
 
-static func _free_air(stage: Stage,shooter: Runner,origin: Vector3,end: Vector3,display: Vector2) -> bool:
-	var a := Layout.ground(origin)
-	var b := Layout.ground(end)
+func _refresh_air(stage: Stage,scale: Vector2) -> void:
+	if _air_frame==_frame: return
+	_air_frame = _frame
+	_air_uids.clear()
+	_air_world.clear()
+	_air_screen.clear()
 	var lens := stage.camera
+	# Lazily project the current rendered roster once for all admitted tails
+	# and new pulses. There is no crowd pass on a frame without a candidate.
+	for other: Runner in stage.crowd.render_order:
+		if not other.visible: continue
+		var base := other.global_position
+		var top := other.to_global(other.helmet.position)
+		var bounds := Rect2()
+		if not lens.is_position_behind(base) and not lens.is_position_behind(top):
+			var upper := lens.unproject_position(top)*scale
+			var foot := lens.unproject_position(base)*scale
+			var mid := lens.unproject_position(other.to_global(other.body.position))*scale
+			var padding := clampf(upper.distance_to(foot)*0.18,3.0,42.0)
+			bounds = Rect2(upper,Vector2.ZERO).expand(foot).expand(mid).grow(padding)
+		_air_uids.append(other.uid)
+		_air_world.append(Layout.ground(base))
+		_air_screen.append(bounds)
+
+func _free_air(stage: Stage,shooter: Runner,origin: Vector3,end: Vector3,display: Vector2) -> bool:
+	var lens := stage.camera
+	if lens.is_position_behind(origin) or lens.is_position_behind(end): return false
 	var scale := display/Vector2(stage.size).max(Vector2.ONE)
 	var from_px := lens.unproject_position(origin)*scale
 	var to_px := lens.unproject_position(end)*scale
 	var beam := Rect2(from_px,to_px-from_px).abs().grow(0.5)
 	var viewport := Rect2(Vector2.ZERO,display)
 	if from_px.distance_squared_to(to_px)<225.0 or not viewport.grow(-5.0).has_point(from_px) or not viewport.has_point(to_px): return false
-	for other: Runner in stage.crowd.render_order:
-		if other==shooter or not other.visible: continue
-		# Conservatively reserve the entire moving figure, even if a line
-		# over it would be technically clear in 3D.
-		var point := Layout.ground(other.global_position)
+	var a := Layout.ground(origin)
+	var b := Layout.ground(end)
+	_refresh_air(stage,scale)
+	for i in _air_uids.size():
+		if _air_uids[i]==shooter.uid: continue
+		# If motion or orbit brings another silhouette into the frame, drop
+		# this decorative tail instead of suggesting a second hit.
+		var point: Vector2 = _air_world[i]
 		if point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,a,b))<0.48: return false
-		var top := other.to_global(other.helmet.position)
-		if lens.is_position_behind(other.global_position) or lens.is_position_behind(top): continue
-		var upper := lens.unproject_position(top)*scale
-		var foot := lens.unproject_position(other.global_position)*scale
-		var mid := lens.unproject_position(other.to_global(other.body.position))*scale
-		var padding := clampf(upper.distance_to(foot)*0.18,3.0,42.0)
-		var bounds := Rect2(upper,Vector2.ZERO).expand(foot).expand(mid).grow(padding)
-		if not beam.intersects(bounds): continue
+		var bounds: Rect2 = _air_screen[i]
+		if not bounds.has_area() or not beam.intersects(bounds): continue
 		if bounds.has_point(from_px) or bounds.has_point(to_px): return false
 		var corner := bounds.position
 		var right := Vector2(bounds.end.x,corner.y)

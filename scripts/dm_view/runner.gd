@@ -67,6 +67,7 @@ func create(row: Dictionary, meshes: Dictionary) -> void:
 	near_side = -1.0 if (code & 2) else 1.0
 	marker.free()
 	costume = Costume.new()
+	costume.share_meshes(meshes)
 	marker = costume
 	var key: String = row.weapon
 	var initial := str(Costume.LOOK.get(key,["RIFLE"])[0])

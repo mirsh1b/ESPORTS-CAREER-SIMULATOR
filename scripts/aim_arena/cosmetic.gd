@@ -28,6 +28,16 @@ var flash := Vector3.ZERO
 var _team := Color.WHITE
 var _selection: Dictionary = {}
 var _surfaces: Dictionary = {}
+# Optional arena pool of immutable geometry only. Color is part of the mesh:
+# vertex tints may not be shared between different uniforms.
+var _shapes_by_class := {}
+
+func _piece_from_mesh(shape: Mesh) -> MeshInstance3D:
+	var piece := MeshInstance3D.new()
+	piece.mesh = shape
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(piece)
+	return piece
 
 
 static func _design(coords: Array) -> PackedVector2Array:
@@ -48,6 +58,10 @@ func show_class(value: String, team: Color) -> void:
 		shell.visible = false
 	mode = next
 	_team = team
+	var variants: Dictionary = _shapes_by_class.get(mode, {})
+	if not _surfaces.has(mode) and variants.has(team):
+		var shapes: Array = variants[team]
+		_surfaces[mode] = [_piece_from_mesh(shapes[0]), _piece_from_mesh(shapes[1]), shapes[2]]
 	if not _surfaces.has(mode):
 		var outline := _design(PROFILE[mode])
 		var panel := _design(WRAP[mode])
@@ -76,6 +90,9 @@ func show_class(value: String, team: Color) -> void:
 				base.box(Vector3(x + length * 0.14 + k * 0.009,top-0.017,z), Vector3(0.004,0.021,0.005), Color("#16181b"), Basis(Vector3.BACK,-0.23))
 			base.box(Vector3(x + length * 0.68,top-0.017,z),Vector3(0.018,0.009,0.003), _team)
 		_surfaces[mode] = [base.attach(self,"chrome"), deco.attach(self,"metal"), Vector3(0.19,0.055,0.0) if mode == "PISTOL" else Vector3(0.561,0.056,0.0) if mode == "AWP" else Vector3(0.434,0.037,0.0)]
+		var parts: Array = _surfaces[mode]
+		variants[team] = [parts[0].mesh, parts[1].mesh, parts[2]]
+		_shapes_by_class[mode] = variants
 	edge = _surfaces[mode][0]
 	shell = _surfaces[mode][1]
 	flash = _surfaces[mode][2]

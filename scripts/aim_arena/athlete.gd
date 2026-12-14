@@ -10,6 +10,10 @@ const GUNMETAL := Color("#666865")
 const SKIN := Color("#b37b5e")
 const LIGHT := Color("#d2b698")
 
+# Two fixed contact shapes. Per-actor fading/pose uses instance overrides,
+# never changes the plane, its base material or its radial texture.
+static var _shadow_meshes := {}
+
 var shirt: Color
 var trousers: Color
 var vest: Color
@@ -334,7 +338,10 @@ func _shoe() -> MeshInstance3D:
 	return m.attach(self)
 
 
-func _shadow(size: Vector2, alpha: float) -> MeshInstance3D:
+static func _shadow_mesh(size: Vector2, alpha: float) -> PlaneMesh:
+	var key := Vector3(size.x, size.y, alpha)
+	if _shadow_meshes.has(key):
+		return _shadow_meshes[key]
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.43, 1.0])
 	ramp.colors = PackedColorArray([Color(0, 0, 0.015, alpha), Color(0, 0, 0.015, alpha * 0.65), Color.TRANSPARENT])
@@ -352,8 +359,12 @@ func _shadow(size: Vector2, alpha: float) -> MeshInstance3D:
 	var plane := PlaneMesh.new()
 	plane.size = size
 	plane.material = material
+	_shadow_meshes[key] = plane
+	return plane
+
+func _shadow(size: Vector2, alpha: float) -> MeshInstance3D:
 	var surface := MeshInstance3D.new()
-	surface.mesh = plane
+	surface.mesh = _shadow_mesh(size, alpha)
 	surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(surface)
 	return surface

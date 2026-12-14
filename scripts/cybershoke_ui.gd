@@ -333,9 +333,93 @@ static func _nav_button(ui,parent: Control,info: Array) -> Button:
 	b.add_theme_color_override("icon_normal_color",GREEN if selected else MUTED)
 	return b
 
+static func _map_picker_allowed(ui) -> bool:
+	return bool(ui._dm_can_browse_servers()) if ui.has_method("_dm_can_browse_servers") else (not ui.activity_busy and not ui.match_busy)
+
+static func _server_tile_style(frame: PanelContainer, button: Button, selected: bool, connected: bool) -> void:
+	var tile_skin := style(Color("#1b353b") if selected else PANEL,Color("#21e6d3") if selected else EDGE,7)
+	tile_skin.set_corner_radius_all(9)
+	tile_skin.border_width_left=2 if selected else 1
+	frame.add_theme_stylebox_override("panel",tile_skin)
+	var tile_button := style(Color("#12372d") if selected else ALT,Color("#21f47b") if selected else EDGE,3)
+	tile_button.set_corner_radius_all(5)
+	button.add_theme_stylebox_override("normal",tile_button)
+	button.add_theme_stylebox_override("disabled",tile_button)
+	button.add_theme_color_override("font_disabled_color",Color("#b2ffd0") if selected else MUTED)
+	button.text = "✓ Выбран" if selected else ("Смотреть ›" if connected else "Открыть ›")
+	button.tooltip_text = "Смотреть состав и счёт, оставаясь на текущем сервере." if connected else ""
+
+static func _sync_map_picker(ui, root: Control, restyle := false) -> void:
+	var allowed := _map_picker_allowed(ui)
+	var key := Vector2i(int(ui.dm_server),1 if allowed else 0)
+	if not restyle and root.get_meta(&"dm_picker_availability",Vector2i(-1,-1))==key: return
+	root.set_meta(&"dm_picker_availability",key)
+	for index in DM.MAPS.size():
+		var button := _server_control(root,"DMServer%d"%index) as Button
+		if not is_instance_valid(button): continue
+		var selected := index==int(ui.dm_server)
+		button.disabled = not allowed or selected
+		if restyle:
+			var frame := _server_control(root,"DMServerCard%d"%index) as PanelContainer
+			if is_instance_valid(frame): _server_tile_style(frame,button,selected,true)
+			var art := _server_control(root,"DMMapPlate_"+str(DM.MAPS[index]).to_upper()) as TextureRect
+			if is_instance_valid(art): art.modulate = Color.WHITE if selected else Color(0.82,0.87,0.93)
+
+static func _map_status(ui,active: Dictionary,connected: bool) -> String:
+	if not connected: return "● ОЖИДАНИЕ СЛОТА" if ui.dm_waiting else "Без ограничений ELO · FFA"
+	var home := int(active.get("server",-1))
+	if home>=0 and home<DM.MAPS.size() and home!=int(ui.dm_server):
+		return "● В ИГРЕ · "+str(DM.Maps.TITLES[home])
+	return "● В ИГРЕ"
+
+static func _preview_header(ui, root: Control, active: Dictionary, selected: Dictionary) -> void:
+	var home := int(active.get("server",-1))
+	var browsing := int(ui.dm_server)!=home
+	var selected_name := str(DM.MAPS[ui.dm_server])
+	var title := _server_control(root,"DMRosterTitle") as Label
+	if is_instance_valid(title): title.text = selected_name.to_upper()+"  /  LIVE"
+	var chip := _server_control(root,"DMViewedClock") as Label
+	if is_instance_valid(chip):
+		chip.text = _viewed_clock(int(selected.get("last",-1))) if browsing else "● В ИГРЕ"
+		chip.custom_minimum_size.x = 152 if browsing else 98
+		chip.tooltip_text = ("Срез счёта выбранной карты. Твоя сессия остаётся на "+str(DM.Maps.TITLES[home])+".") if browsing else ""
+	var status := _server_control(root,"DMStatus") as Label
+	if is_instance_valid(status): status.text = _map_status(ui,active,true)
+	var leave := _server_control(root,"DMLeave") as Button
+	if is_instance_valid(leave): leave.text = ("Покинуть "+str(DM.Maps.TITLES[home])) if browsing else "Покинуть сервер"
+	var standby := _server_control(root,"DMRosterStandby") as PanelContainer
+	if is_instance_valid(standby):
+		var background := standby.get_node_or_null("Background") as TextureRect
+		if is_instance_valid(background): background.texture = Art.map_art(selected_name)
+
+static func preview_server(ui, index: int) -> void:
+	if not ui.activity_busy or not _map_picker_allowed(ui) or ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS": return
+	var root: Control = ui.page_container
+	if not is_instance_valid(root) or root.is_queued_for_deletion(): return
+	var tree := _server_control(root,"DMScoreboard") as Tree
+	if not is_instance_valid(tree) or tree.is_queued_for_deletion(): return
+	var panel_root := tree.get_parent() as Control
+	if not is_instance_valid(panel_root) or not panel_root.is_visible_in_tree(): return
+	var state: Dictionary = ui.career.get("cybershoke",{})
+	var active: Dictionary = state.get("session",{})
+	var servers: Array = state.get("servers",[])
+	var home := int(active.get("server",-1))
+	if home<0 or home>=DM.MAPS.size() or home>=servers.size(): return
+	if index<0 or index>=DM.MAPS.size() or index>=servers.size(): return
+	if not servers[index] is Dictionary or not servers[index].get("rows") is Array: return
+	# Keep the existing arena/ledger attached to active.server. Only the
+	# toolbar and classic table use this separate browse selection.
+	ui.dm_server = index
+	_sync_map_picker(ui,root,true)
+	_preview_header(ui,root,active,servers[index])
+	_render_roster(ui,tree,state)
+
 static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
+	var home := int(active.get("server",-1))
+	var browsing := connected and home>=0 and home<DM.MAPS.size() and home!=int(ui.dm_server)
+	var can_select := _map_picker_allowed(ui)
 	var available_width := UISizes.workspace_size(ui).x
 	var server_row: BoxContainer=HBoxContainer.new() if available_width>=880.0 else VBoxContainer.new()
 	server_row.add_theme_constant_override("separation",8)
@@ -345,10 +429,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		var card := studio_panel(server_row,ALT if selected else PANEL,GREEN if selected else EDGE,6)
 		card.add_theme_constant_override("separation",3)
 		var frame := card.get_parent() as PanelContainer
-		var tile_skin := style(Color("#1b353b") if selected else PANEL,Color("#21e6d3") if selected else EDGE,7)
-		tile_skin.set_corner_radius_all(9)
-		tile_skin.border_width_left=2 if selected else 1
-		frame.add_theme_stylebox_override("panel",tile_skin)
+		frame.name = "DMServerCard%d"%i
 		var tile := row(card,8)
 		if available_width>=1220.0 or server_row is VBoxContainer:
 			var thumbnail := Identity.plate(tile,str(DM.MAPS[i]),selected)
@@ -397,12 +478,9 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		b.custom_minimum_size.x=110
 		b.custom_minimum_size.y = 31
 		b.add_theme_font_size_override("font_size",14)
-		var tile_button := style(Color("#12372d") if selected else ALT,Color("#21f47b") if selected else EDGE,3)
-		tile_button.set_corner_radius_all(5)
-		b.add_theme_stylebox_override("normal",tile_button)
-		b.add_theme_stylebox_override("disabled",tile_button)
-		b.add_theme_color_override("font_disabled_color",Color("#b2ffd0") if selected else MUTED)
-		b.disabled = ui.activity_busy or ui.match_busy or selected
+		_server_tile_style(frame,b,selected,connected)
+		b.disabled = not can_select or selected
+	root.set_meta(&"dm_picker_availability",Vector2i(int(ui.dm_server),1 if can_select else 0))
 	var columns: BoxContainer = HBoxContainer.new() if available_width>=1250.0 else VBoxContainer.new()
 	columns.add_theme_constant_override("separation",10)
 	columns.name = "DMMainColumns"
@@ -415,13 +493,19 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	roster.add_theme_constant_override("separation",3)
 	var roster_header := row(roster,6)
 	var roster_title := server_strong(str(DM.MAPS[ui.dm_server]).to_upper()+"  /  "+("LIVE" if connected else "СОСТАВ"),17,WHITE)
+	roster_title.name = "DMRosterTitle"
 	roster_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	roster_header.add_child(roster_title)
 	if connected:
-		var live_chip := label("● В ИГРЕ",11,Color("#4deba6"))
+		var stamp := int(s["servers"][ui.dm_server].get("last",-1))
+		var live_chip := label(_viewed_clock(stamp) if browsing else "● В ИГРЕ",11,Color("#4deba6"))
 		live_chip.add_theme_stylebox_override("normal",style(Color("#102f2d"),Color("#1c6b59"),3))
+		live_chip.custom_minimum_size.x=152 if browsing else 98
+		live_chip.name = "DMViewedClock"
+		live_chip.mouse_filter = Control.MOUSE_FILTER_PASS
+		if browsing:
+			live_chip.tooltip_text = "Срез счёта выбранной карты. Твоя сессия остаётся на "+str(DM.Maps.TITLES[home])+"."
 		roster_header.add_child(live_chip)
-		live_chip.custom_minimum_size.x=98
 	var roster_spacer := Control.new()
 	roster_spacer.custom_minimum_size.x=4
 	roster_header.add_child(roster_spacer)
@@ -506,7 +590,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		elif i==7 or i==8: width=55 if wide else 48
 		tree.set_column_custom_minimum_width(i,width)
 	var map_name := str(DM.MAPS[ui.dm_server])
-	var standby := Studio.banner(roster,"DMRosterStandby",Art.map_art(map_name),map_name.to_upper()+"    /    DM","На сервере пока никого","Можно присоединиться первым или выбрать другую карту. Состав обновится, когда подключатся игроки.")
+	var standby := Studio.banner(roster,"DMRosterStandby",Art.map_art(map_name),"CYBERSHOKE    /    DM","На сервере пока никого","Состав обновится, когда подключатся игроки. Можно выбрать другую карту.")
 	standby.custom_minimum_size.y=tree.custom_minimum_size.y
 	standby.visible=false
 	var info := label("",14,MUTED,true)
@@ -702,7 +786,9 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	space.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	control.add_child(space)
 	if connected or ui.dm_waiting:
-		var leave := studio_button(control,"Покинуть сервер" if connected else "Отменить очередь",Callable(ui,"_dm_leave"),"DMLeave",true)
+		var leave_title := "Покинуть сервер" if connected else "Отменить очередь"
+		if browsing: leave_title = "Покинуть "+str(DM.Maps.TITLES[home])
+		var leave := studio_button(control,leave_title,Callable(ui,"_dm_leave"),"DMLeave",true)
 		server_button_skin(leave,true)
 	else:
 		var play := studio_button(control,"Подключиться",Callable(ui,"_dm_enter").bind(false),"DMJoin",true)
@@ -1215,15 +1301,43 @@ static func sync_arena(ui, update_training: bool=true, ending_visit: bool=false)
 	if update_training and not arena.display.visible and arena.training_live.is_valid():
 		arena.training_live.call()
 
-# The separate training pane has a sortable Tree already. Update only its
-# live cells while it is actually open; no second roster beneath the arena.
+static func _viewed_clock(stamp: int) -> String:
+	if stamp<0: return "● ПРОСМОТР"
+	var minute := posmod(stamp,1440)
+	return "● ПРОСМОТР  /  %02d:%02d"%[floori(float(minute)/60.0),minute%60]
+
+static func _viewed_changed(tree: Tree,view: int,server: Dictionary,state: Dictionary) -> bool:
+	var rows: Array = server.get("rows",[])
+	var key := Vector3i(view,int(server.get("last",-1)),rows.size())
+	if key!=tree.get_meta(&"dm_viewed_stamp",Vector3i(-1,-1,-1)): return true
+	var titles := Vector2i(int(state.get("legend_revision",0)),int(state.get("arena_records",{}).get("legend_revision",0)))
+	if titles!=tree.get_meta("dm_title_revisions",Vector2i(-1,-1)): return true
+	# A same-minute swap can leave the clock and the row count unchanged.
+	# Reuse the existing scalar pulse snapshot; don't sort or build profiles.
+	var displayed: Array = tree.get_meta(&"dm_score_snapshot",[])
+	if displayed.size()!=rows.size(): return true
+	for i in rows.size():
+		if displayed[i][0]!=rows[i].id or displayed[i][1]!=rows[i].get("joined_at",-1): return true
+	return false
+
+# The separate training pane shows the selected server and our own visit.
+# The play loop, not this view, publishes the other servers' snapshots.
 static func _training_pulse(ui,tree: Tree,stat: Label,values: Array[Label]) -> void:
-	if not is_instance_valid(tree) or not tree.is_visible_in_tree(): return
+	if not is_instance_valid(tree) or tree.is_queued_for_deletion(): return
+	var parent := tree.get_parent() as Control
+	# An empty table is hidden by a standby message, not by the arena.
+	if not is_instance_valid(parent) or not parent.is_visible_in_tree(): return
 	var state: Dictionary = ui.career.get("cybershoke",{})
 	var active: Dictionary = state.get("session",{})
-	var index := int(active.get("server",-1))
-	if index!=int(ui.dm_server) or index<0 or index>=state.get("servers",[]).size(): return
-	_render_roster(ui,tree,state,true)
+	var servers: Array = state.get("servers",[])
+	var home := int(active.get("server",-1))
+	var view := int(ui.dm_server)
+	if home<0 or home>=servers.size() or view<0 or view>=servers.size(): return
+	if not servers[view] is Dictionary or not servers[view].get("rows") is Array: return
+	_sync_map_picker(ui,ui.page_container)
+	if home==view or _viewed_changed(tree,view,servers[view],state):
+		var prior: Vector3i = tree.get_meta(&"dm_viewed_stamp",Vector3i(-1,-1,-1))
+		_render_roster(ui,tree,state,prior.x==view)
 	_session_numbers(stat,values,active,true)
 	# A selector can change in the middle of a confirmed packet. Clear the
 	# one-off hint once, on the ordinary UI pulse, never on a separate timer.
@@ -1470,7 +1584,20 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	var root: Control = ui.page_container
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
-	var source: Array = s["servers"][ui.dm_server]["rows"]
+	var view := int(ui.dm_server)
+	var server: Dictionary = s["servers"][view]
+	var source: Array = server["rows"]
+	var stamp := int(server.get("last",-1))
+	var home := int(active.get("server",-1))
+	var browsing := connected and home>=0 and home<DM.MAPS.size() and home!=view
+	var seen := Vector3i(view,stamp,source.size())
+	if tree.get_meta(&"dm_viewed_stamp",Vector3i(-1,-1,-1))!=seen:
+		tree.set_meta(&"dm_viewed_stamp",seen)
+		if browsing:
+			var chip := _server_control(root,"DMViewedClock") as Label
+			if is_instance_valid(chip):
+				var caption := _viewed_clock(stamp)
+				if chip.text!=caption: chip.text=caption
 	var sort_mode := clampi(int(ui.get_meta("dm_roster_sort",1)),0,4)
 	# Live K/D is intentionally unavailable before joining a server.
 	if not connected and sort_mode in [3,4]:
@@ -1609,7 +1736,8 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 		var age_hint := AgeUI.hint(person,int(c.get("day",1)),ui.ui_language)
 		if not age_hint.is_empty(): hint+="\n"+age_hint
 		if connected and not own and p.has("joined_at"):
-			hint+="\n"+"На сервере: %d мин"%maxi(0,DM.stamp(c)-int(p["joined_at"]))
+			var time_at := stamp if browsing and stamp>=0 else DM.stamp(c)
+			hint+="\n"+"На сервере: %d мин"%maxi(0,time_at-int(p["joined_at"]))
 		if connected and not own and p.get("rhythm") is Dictionary:
 			if not hint.is_empty(): hint+="\n"
 			hint+=_rhythm_text(ui,p["rhythm"])
@@ -1637,13 +1765,15 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 	else:
 		tree.set_meta(&"dm_score_order",-1)
 	var info := _server_control(root,"DMRosterInfo") as Label
-	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+ ("K/D и HS% после входа" if not connected else "В игре · текущая сессия")
+	var table_hint := "K/D и HS% после входа" if not connected else ("Состав выбранного сервера" if browsing else "В игре · текущая сессия")
+	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+table_hint
 
 static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool) -> void:
 	var c: Dictionary = ui.career
 	var root: Control = ui.page_container
 	var status := _server_control(root,"DMStatus") as Label
-	status.text = "● В ИГРЕ" if connected else ("● ОЖИДАНИЕ СЛОТА" if ui.dm_waiting else "Без ограничений ELO · FFA")
+	var caption := _map_status(ui,active,connected)
+	if status.text!=caption: status.text=caption
 	var preview := _server_control(root,"DMWeaponPreview") as TextureRect
 	if is_instance_valid(preview): preview.texture=LoadoutArt.texture(ui.dm_weapon)
 	var lighting := _server_control(root,"DMWeaponGlow") as TextureRect

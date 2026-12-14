@@ -9095,8 +9095,19 @@ func _dm_coach_week(first: int,shown: Array,weapon: String,style: String) -> voi
 		Planner.set_plan(career,first+index,updates[index],false)
 	_select_planner_day(first)
 
+func _dm_can_browse_servers() -> bool:
+	if match_busy or close_requested or closing_career: return false
+	if not activity_busy: return true
+	# The queue uses dm_server as its destination. Only a settled live
+	# visit in the roster view may use that control to browse other maps.
+	if not _dm_roster_mode or dm_waiting or not _dm_clock_available(): return false
+	var active: Dictionary = career.get("cybershoke",{}).get("session",{})
+	return active.has("live_ticks") and not bool(active.get("spent",false)) and not DMProgress.target_reached(active)
+
 func _dm_select(index: int) -> void:
-	if activity_busy or match_busy or index<0 or index>=DM.MAPS.size():
+	if index<0 or index>=DM.MAPS.size() or index==dm_server or not _dm_can_browse_servers(): return
+	if activity_busy:
+		DMUI.preview_server(self,index)
 		return
 	dm_server = index
 	dm_notice = ""

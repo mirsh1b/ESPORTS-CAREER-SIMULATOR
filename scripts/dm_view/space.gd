@@ -131,6 +131,16 @@ func _visible_sample(flow: Flow, id: String) -> Vector4:
 		sample.w = float(flags & ~(Trail.ALERT | Trail.FOCUS))
 	return sample
 
+# Changing either root property propagates to every mesh in the rig, even
+# when the same value is written. Only an ordinary, already spawned rig
+# with no transform hooks may omit that duplicate notification.
+func _steady_root(person: Runner, sample: Vector4, dt: float) -> bool:
+	return (person.life>0 and person.spawn_age>0.0 and dt>0.0 and dt<=0.255
+		and sample.is_finite() and (int(sample.w) & Trail.DOWN)==0
+		and person.get_parent()==_world and person.is_inside_tree() and not person.top_level
+		and not person.is_transform_notification_enabled() and not person.is_local_transform_notification_enabled()
+		and person.scale==Vector3.ONE and not Engine.is_editor_hint())
+
 func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: bool) -> void:
 	var state := int(sample.w)
 	var life := state>>Trail.GENERATION
@@ -145,12 +155,19 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: boo
 	var rate := lerpf(4.22,7.44,person.dexterity)
 	if responding: rate = lerpf(15.7,21.2,person.dexterity)
 	elif (state&Trail.ALERT)!=0: rate = lerpf(5.68,8.4,person.dexterity)
+	var repeat_yaw := false
 	if person.fired<=0.01:
-		person.rotation.y = rotate_toward(person.rotation.y,-sample.y,minf(0.66,rate*dt))
+		var facing := person.rotation
+		var yaw := rotate_toward(facing.y,-sample.y,minf(0.66,rate*dt))
+		# Never substitute an approximate angle or canonicalize signed zero.
+		repeat_yaw = (yaw==facing.y and yaw!=0.0 and facing.x==0.0 and facing.z==0.0
+			and is_finite(yaw) and _steady_root(person,sample,dt))
+		if not repeat_yaw: person.rotation.y = yaw
 	person.guiding = false
 	person.listening = (state&Trail.ALERT)!=0
 	if state&Trail.FOCUS: person.engagement = 0.213
-	var movement := point-person.position
+	var origin := person.position
+	var movement := point-origin
 	var distance := movement.length()
 	if dt > 0.0:
 		person.velocity = (movement/dt).limit_length(4.6)
@@ -159,7 +176,11 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: boo
 		var weight := smoothstep(0.0,1.27,distance/dt)
 		person.gait_vector = person.gait_vector.move_toward(direction*weight,dt*lerpf(8.7,14.3,person.footwork))
 		person.gait = fposmod(person.gait+distance/1.652,1.0)
-	person.position = point
+	# In this life the only root translations are spawn and this same
+	# plan.surface(X,Z). Equal nonzero X/Z reproduce the identical grade.
+	if (point!=origin or point.x==0.0 or point.z==0.0 or not point.is_finite()
+			or not (repeat_yaw or _steady_root(person,sample,dt))):
+		person.position = point
 
 func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> void:
 	visible_preparations.clear()

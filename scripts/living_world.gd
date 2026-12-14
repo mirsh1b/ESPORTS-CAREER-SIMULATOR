@@ -244,9 +244,11 @@ static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dict
 static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -> Array[Dictionary]:
 	var divisions:=Data.scene_rosters(c)
 	var s:=ensure(c)
-	var by_id:=index(c)
+	# Only the pre-market fallback in _scene_club reads this map.
+	var legacy: bool=c.get("club_market",{}).is_empty()
+	var by_id:=index(c) if legacy else {}
 	# Recompute for every scene read; never persist medical or roster selections.
-	var market_context: Dictionary=Market.lineup_context(c) if (batch_rankings or not ui_tier.is_empty()) and not c.get("club_market",{}).is_empty() else {}
+	var market_context: Dictionary=Market.lineup_context(c,true) if (batch_rankings or not ui_tier.is_empty()) and not legacy else {}
 	# Only HLTV requests a displayed tier. The non-UI and legacy duplicate-ID
 	# paths keep the full selected objects; no lookup may conflate identities.
 	var ui_compact: bool=not ui_tier.is_empty() and not market_context.is_empty() and market_context["first"].size()==c.get("faceit_players",[]).size()
@@ -260,7 +262,9 @@ static func scene(c: Dictionary,ui_tier: String="",batch_rankings: bool=false) -
 static func scene_team(c: Dictionary,tag: String) -> Dictionary:
 	var club:=Data.scene_club(tag,c)
 	if club.is_empty(): return {}
-	_scene_club(c,club,ensure(c),index(c))
+	var s:=ensure(c)
+	var by_id:=index(c) if c.get("club_market",{}).is_empty() else {}
+	_scene_club(c,club,s,by_id)
 	return club
 
 
@@ -983,13 +987,14 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		else: s.erase("mix_fixture_pending_day")
 	var rng := _rng("career-day-%d" % day)
 	var injury_seed := Injuries.seed_for(c)
-	var by_id := index(c)
+	var by_id: Dictionary
 	var starters: Dictionary={}
 	var club_competition: Dictionary={}
 	if clocked:
-		# All selections observe the same pre-update roster. Reuse its index and
-		# medical cover for this pass only; never retain it across a world change.
-		var lineup_context:=Market.lineup_context(c)
+		# Market's index uses the same last-row rule as index(c), even on
+		# legacy duplicates. No person update precedes this selection pass.
+		var lineup_context:=Market.lineup_context(c,true)
+		by_id=lineup_context["index"]
 		var club_budget:=Time.get_ticks_usec()
 		for tag in lineup_context["clubs"]:
 			if tree!=null and Time.get_ticks_usec()-club_budget>=4000:
@@ -998,6 +1003,8 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 			var human: bool=str(c.get("pro_career",{}).get("contract",{}).get("tag",""))==str(tag) and int(c.get("pro_career",{}).get("bench_since",0))==0
 			for member in Market.lineup(c,str(tag),human,Callable(),lineup_context,true): starters[str(member.get("id",""))]=true
 			club_competition[str(tag)]=not Activity.pending_club_fixture(c,{"career_life":{"club":str(tag)}},day).is_empty()
+	else:
+		by_id=index(c)
 	var occupied := {}
 	for id in excluded:
 		occupied[str(id)] = true

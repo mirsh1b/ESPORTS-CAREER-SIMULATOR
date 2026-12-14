@@ -426,9 +426,14 @@ static func _ac_excluded(p: Dictionary) -> bool:
 	return int(p.get("_ac_convictions",0))>0
 
 # One synchronous scene read owns the context; never retain it across ticks.
-static func lineup_context(c: Dictionary) -> Dictionary:
+static func lineup_context(c: Dictionary,read_only_indices: bool=false) -> Dictionary:
 	var market:=state(c)
 	var index:=_profile_index(c)
+	# When no two rows have the same ID, the first and last owner agree.
+	# Only borrow one map for read-only consumers; legacy collisions still
+	# need both selection orders, and other callers keep independent maps.
+	if read_only_indices and index.size()==c.get("faceit_players",[]).size():
+		return {"clubs":market["clubs"],"index":index,"first":index}
 	var first: Dictionary={}
 	for p in c.get("faceit_players",[]):
 		var id:=str(p["id"])

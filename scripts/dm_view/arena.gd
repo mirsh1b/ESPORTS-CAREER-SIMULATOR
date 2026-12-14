@@ -528,10 +528,10 @@ func _update_board() -> void:
 	_board.present(flow,hud.server,hud.elapsed_seconds,hud.goal,hud.paused,_tab_down,hud.lag_seconds)
 
 func _show_board(held: bool) -> void:
-	_cancel_orbit()
 	_tab_down = held
 	_update_board()
 	if not _board.visible: return
+	_cancel_orbit()
 	hud.hide()
 	_score_button.tooltip_text = BOARD_HINT
 	_score_button.text = "TAB   ·   Закрыть"
@@ -617,7 +617,12 @@ func _input(event: InputEvent) -> void:
 	var blocked := not _can_use_arena(false,starting)
 	if not owned:
 		blocked = blocked or not bounds.has_point(event.position) or not _pointer_over_display()
-	if stage.orbit_input(event,bounds,blocked,picture.size): get_viewport().set_input_as_handled()
+	if stage.orbit_input(event,bounds,blocked,picture.size):
+		# Keep the local orbit, but let GUI controls see left-button motion
+		# so a deliberate drag away cancels their captured click on release.
+		var motion := event as InputEventMouseMotion
+		if not motion or (motion.button_mask & MOUSE_BUTTON_MASK_LEFT)==0:
+			get_viewport().set_input_as_handled()
 	_sync_orbit_notice()
 
 func _process(delta: float) -> void:

@@ -61,7 +61,7 @@ func _visible_sample(flow: Flow, id: String) -> Vector4:
 		sample.w = float(flags & ~(Trail.ALERT | Trail.FOCUS))
 	return sample
 
-func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
+func _follow(person: Runner, sample: Vector4, dt: float, sounds, responding: bool) -> void:
 	var state := int(sample.w)
 	var life := state>>Trail.GENERATION
 	var point := plan.surface(Vector2(sample.x,sample.z))
@@ -70,10 +70,13 @@ func _follow(person: Runner, sample: Vector4, dt: float, sounds) -> void:
 		person.spawn(point,Vector3(cos(sample.y),0,sin(sample.y)),life)
 		if came_back and person.uid=="you": sounds.cue("return",point,true)
 	if person.falling: return
-	# Bound presentation lag without feeding it back into detection.
+	# The recorded reply supplies a continuous bearing. Do not have a
+	# second controller override it or snap the torso on the shot frame.
 	var rate := lerpf(4.22,7.44,person.dexterity)
-	if person.fired<=0.01 and not person.guiding:
-		person.rotation.y = rotate_toward(person.rotation.y,-sample.y,rate*dt)
+	if responding: rate = lerpf(15.7,21.2,person.dexterity)
+	elif (state&Trail.ALERT)!=0: rate = lerpf(5.68,8.4,person.dexterity)
+	if person.fired<=0.01:
+		person.rotation.y = rotate_toward(person.rotation.y,-sample.y,minf(0.66,rate*dt))
 	person.guiding = false
 	person.listening = (state&Trail.ALERT)!=0
 	if state&Trail.FOCUS: person.engagement = 0.213
@@ -110,7 +113,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		if not person.visible:
 			_gazes.erase(person.uid)
 			continue
-		_follow(person,_visible_sample(flow,person.uid),dt,sounds)
+		_follow(person,_visible_sample(flow,person.uid),dt,sounds,flow.responding.has(person.uid))
 	for row in flow.footsteps:
 		sounds.step(Layout.lift(row[1])+Vector3.UP*0.52,row[0]=="you",row[2])
 	for pair in flow.preparing():
@@ -119,9 +122,9 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		if not a or not b or not a.visible or not b.visible or a.falling or b.falling: continue
 		if a.since!=pair.a_join or b.since!=pair.b_join or a.life!=pair.life_a or b.life!=pair.life_b: continue
 		if not plan.clear(Layout.ground(a.position),Layout.ground(b.position)): continue
-		# A reaction starts at this pair's recorded sighting/contact.
-		# The other participant need not have seen it coming.
-		a.face_event(pair,b.position,dt)
+		# The response starts at the real contact, without giving either
+		# participant foreknowledge or overriding the recorded bearing.
+		a.guiding = bool(pair.response)
 		_ready_pose(a,b,pair)
 		if flow.attention.get(b.uid,"")==a.uid: _ready_pose(b,a,pair)
 	var posed := {}
@@ -138,8 +141,7 @@ func present(flow: Flow, contacts: Array, dt: float, quality: bool, sounds) -> v
 		# No source, impact, marker or sound is emitted from a backwards or
 		# occluded body. Catch up to the exact down state below instead.
 		var line := a.position.direction_to(b.position)
-		a.finish_facing(int(pair.id),b.position,dt)
-		if a.transform.basis.x.dot(line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
+		if bool(pair.cut_pose) or a.transform.basis.x.dot(line)<0.94 or not plan.clear(Layout.ground(a.position),Layout.ground(b.position)):
 			_settle_without_shot(b,pair)
 			flow.folded += 1
 			continue

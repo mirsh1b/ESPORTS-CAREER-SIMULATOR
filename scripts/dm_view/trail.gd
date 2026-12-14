@@ -12,6 +12,8 @@ const GENERATION := 4
 const HZ := 10
 const TICKS_PER_MINUTE := HZ*60
 const WINDOW := 12
+const REPLY_DELAY := 0.117
+const REPLY_RATE := 8.6
 
 class Frame:
 	var pose := PackedVector3Array()
@@ -28,8 +30,15 @@ var at := PackedInt32Array()
 var pairs := PackedInt32Array()
 var codes := PackedInt32Array()
 var return_at := PackedInt32Array()
+# Upper bound for an unsuspecting recipient's possible reply. Only the
+# already-scored outcome decides whether that reaction is ever shown.
+var reply := PackedByteArray()
 
-func append_pair(a: int,b: int,tick: int) -> void:
+static func reply_ticks(deviation: float) -> int:
+	return ceili((REPLY_DELAY+deviation/REPLY_RATE)*HZ)
+
+func append_pair(a: int,b: int,tick: int,response_ticks: int = 0) -> void:
 	pairs.append((a<<5)|b)
 	at.append(tick)
 	codes.append(-1)
+	reply.append(response_ticks)

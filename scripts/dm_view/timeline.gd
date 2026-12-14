@@ -21,6 +21,8 @@ var _highlights := {}
 var people := {}
 var pose := {}
 var attention := {}
+# Unsettled body turn from a confirmed, unexpected threat, not eyesight.
+var responding := {}
 var footsteps := []
 var feed := []
 var order := []
@@ -53,6 +55,7 @@ var _defer_tail := false
 
 func open(roster: Array, current: Dictionary) -> void:
 	_first_sample = true
+	responding.clear()
 	_runs.clear()
 	_highlights.clear()
 	_roster(roster)
@@ -152,6 +155,8 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	if receipts.is_empty():
 		_roster(roster)
 		pose = current
+		attention.clear()
+		responding.clear()
 		return
 	_ticks = 0
 	for s: Ledger.Receipt in receipts:
@@ -176,7 +181,8 @@ func _event(s: Ledger.Receipt, i: int) -> Dictionary:
 	# and the visual override in _apply never enter the ledger or stats.
 	var zone := "HEAD" if (code&1) else ("LEGS" if posmod(s.first+i+str(b.id).hash(),4)==0 else "BODY")
 	return {"id":s.first+i,"zone":zone,"a":a.id,"b":b.id,"by":a.name,"victim":b.name,"head":bool(code & 1),
-		"weapon":a.weapon,"stamp":s.stamp,"a_join":a.joined,"b_join":b.joined}
+		"weapon":a.weapon,"stamp":s.stamp,"a_join":a.joined,"b_join":b.joined,
+		"cut_pose":_beat.marks[i].cut}
 
 # A confirmed event permits a short preparatory pose, not a second result.
 # No target or winner is exposed in the HUD before the event; the visible
@@ -190,12 +196,13 @@ func preparing() -> Array:
 		var mark := _beat.marks[i]
 		var until := (mark.reveal-offset)/Trail.HZ
 		if until>0.817: break
-		if until>0 and offset>=mark.first:
+		if not mark.cut and until>0 and offset>=mark.first:
 			var event := _event(s,i)
 			var span := maxf(0.001,mark.reveal-mark.first)
 			event.until = until
 			event.window = span/Trail.HZ
-			event.turn = smoothstep(0.0,0.83,(offset-mark.first)/span)
+			event.turn = _beat.turning(mark,offset)
+			event.response = mark.response
 			event.life_a = mark.life_a
 			event.life_b = mark.life_b
 			result.append(event)
@@ -273,13 +280,13 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 		pose.clear()
 		attention.clear()
 		_first_sample = false
+	responding.clear()
+	var tick := clampi(floori(position),0,frames.size()-1)
+	var before: Trail.Frame = frames[tick]
+	var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
+	var offset := position-tick
 	for i in s.roster.size():
 		var mark := _beat.roles[i]
-		var time := _beat.sample(i,position)
-		var tick := clampi(floori(time),0,frames.size()-1)
-		var before: Trail.Frame = frames[tick]
-		var after: Trail.Frame = frames[mini(tick+1,frames.size()-1)]
-		var offset := time-tick
 		var a := before.pose[i]
 		var b := after.pose[i]
 		var flags := before.states[i]
@@ -299,14 +306,21 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 				pivot += shift.y
 			point = a.lerp(b,slide)
 			point.y = lerp_angle(a.y,b.y,pivot)
-		if mark and time>=mark.tick:
-			if position<mark.reveal:
-				flags &= ~Trail.DOWN
-				flags |= Trail.FOCUS
-			elif mark.a==i:
-				point.y = mark.facing
-		attention[s.roster[i].id] = before.attention[i] if i<before.attention.size() else ""
-		pose[s.roster[i].id] = Vector4(point.x,point.y,point.z,flags)
+		var id: String = s.roster[i].id
+		var seen := before.attention[i]
+		if mark and position>=mark.tick:
+			if position<mark.reveal: flags &= ~Trail.DOWN
+			if mark.a==i and mark.response:
+				# A reply is a reaction to the committed threat, not a
+				# claim that the shooter had already seen it behind them.
+				seen = ""
+				flags &= ~Trail.FOCUS
+				if not mark.cut:
+					point.y = lerp_angle(mark.yaw,mark.facing,_beat.turning(mark,position))
+					responding[id] = true
+					if position<mark.reveal: flags |= Trail.ALERT
+		attention[id] = seen
+		pose[id] = Vector4(point.x,point.y,point.z,flags)
 
 func _settle_tail() -> void:
 	_roster(_tail)
@@ -314,6 +328,7 @@ func _settle_tail() -> void:
 	pose = _end_pose
 	_end_pose = {}
 	attention.clear()
+	responding.clear()
 	_defer_tail = false
 
 func advance(step: float, animate: bool = true) -> Array:
@@ -359,12 +374,10 @@ func _advance(step: float, animate: bool) -> Array:
 		_revealed_tick = _slice_start+tick
 		if animate and not _audio_ticks.is_empty():
 			var first_audio := floori(_played)+1
-			var last_audio := _beat.audible_through(reached)
 			for i in _audio_ticks:
 				if i<first_audio: continue
-				if i>last_audio: break
-				for footstep in s.path.frames[i].audio:
-					if _beat.heard(footstep[0],i,_played,reached): footsteps.append(footstep)
+				if i>tick: break
+				footsteps.append_array(s.path.frames[i].audio)
 		_played = reached
 		while _event_index<s.codes.size() and _beat.marks[_event_index].reveal<=reached:
 			candidates.append(_apply(s,_event_index))

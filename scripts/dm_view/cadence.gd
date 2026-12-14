@@ -13,6 +13,7 @@ const SIGHT := 15.6
 const AUDIBLE := 11.6
 const BENT := 7.3
 const FACE := 0.884
+const AIMED := 0.945
 const AWARE := 0.415
 const RETAIN := 0.31
 const LISTEN := 0.67
@@ -367,7 +368,7 @@ func _attention(audio: Array) -> void:
 			bearing = (p.cue-p.pos).angle()
 		var turn_rate := 5.34 if p.alert>0.0 else 3.77
 		p.yaw = rotate_toward(p.yaw,bearing,DT*turn_rate)
-		var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=FACE
+		var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=AIMED
 		p.aim_ticks = p.aim_ticks+1 if aligned else 0
 
 func _available(p: Member) -> bool:
@@ -396,7 +397,7 @@ func _choose(path: Trail,tick: int) -> void:
 		if not _set_up(p,early): continue
 		if mutual and (q.aim_ticks<AIM_SAMPLES or not _set_up(q,early)): continue
 		if not network.plan.clear(p.pos,q.pos): continue
-		var held := mini(p.sight_ticks,p.aim_ticks) if not mutual else mini(p.aim_ticks,q.aim_ticks)
+		var held := mini(p.aim_ticks,q.aim_ticks) if mutual else p.aim_ticks
 		# Store the rotated traversal position to make ties deterministic.
 		offers.append(Vector4i(j,q.slot,0 if mutual else 1,held))
 	if offers.size()>1:
@@ -404,16 +405,26 @@ func _choose(path: Trail,tick: int) -> void:
 			if a.z!=b.z: return a.z<b.z
 			if a.w!=b.w: return a.w>b.w
 			return a.x<b.x)
+	var taken := 0
 	for offer in offers:
 		var p: Member = walkers[(_turn+offer.x)%n]
 		var q: Member = walkers[offer.y]
-		# The winner cannot be known yet. A third party can still get a
-		# legitimate encounter if the first offer lost its target to an
-		# earlier valid pair; never force the first or the second kill.
-		if not _available(p) or not _available(q): continue
+		var mask := (1<<p.slot)|(1<<q.slot)
+		if (taken&mask)!=0 or not _available(p) or not _available(q): continue
+		taken |= mask
+		var response_ticks := 0
+		if offer.z!=0:
+			# The kernel can legitimately award the point to either side.
+			# Leave room for an unanticipated reply without compressing the
+			# turn or advancing these people's route past the contact point.
+			var angle := absf(angle_difference(q.yaw,(p.pos-q.pos).angle()))
+			response_ticks = Trail.reply_ticks(angle)
+			if tick+response_ticks>Trail.WINDOW: continue
+		# A late unpaired offer is still subject to ordinary movement and
+		# sight next tick; it is not saved or promised a result.
 		p.idle = true
 		q.idle = true
-		path.append_pair(p.slot,q.slot,tick)
+		path.append_pair(p.slot,q.slot,tick,response_ticks)
 
 func _frame(heard: Array) -> Trail.Frame:
 	var f := Trail.Frame.new()

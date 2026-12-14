@@ -21,8 +21,8 @@ func _init(receipt: Ledger.Receipt, beat: Beat) -> void:
 	_slopes.resize(count*_knots)
 	_slopes.fill(Vector4.ZERO)
 	if _knots<3: return
-	# Compare against every other person's entire swept box. This is
-	# conservative even if Beat accelerates a neighbour or a life changes.
+	# Compare against every other person's entire swept box. Keep the
+	# original gap even when an adjacent handoff or a new life begins.
 	var swept: Array[Rect2] = []
 	var tracked := {}
 	for i in count:
@@ -37,12 +37,10 @@ func _init(receipt: Ledger.Receipt, beat: Beat) -> void:
 		swept.append(area.grow(HALF_GAP))
 	var peers: Array[Rect2] = []
 	for i in count:
-		# Camera anchor, event participants and shared catch-up clocks
-		# stay on the original interpolation for this entire receipt.
+		# Camera anchor and event participants stay on the original
+		# interpolation for the entire receipt.
 		var id: String = receipt.roster[i].id
 		if id=="you" or tracked.has(id) or beat.roles[i]: continue
-		# Probe before tick one; a first-tick catch-up is already over at 1.0.
-		if beat.sample(i,0.5)!=0.5: continue
 		peers.clear()
 		for j in count:
 			if j!=i and swept[i].intersects(swept[j]): peers.append(swept[j])

@@ -71,15 +71,15 @@ static func open_tier(ui,tier: String) -> void:
 	ui.set_meta("cup_filter_1",TIERS.find(tier)+1)
 	ui._open_career_page("TOURNAMENTS")
 
-static func _club_link(ui,parent: Control,tag: String,flex: bool=true) -> Button:
+static func _club_link(ui,parent: Control,tag: String,flex: bool=true,compact: bool=false) -> Button:
 	var title:=ClubNames.club_display_name(tag)
 	var link:=Sheet.action(ui,parent,"",Callable(ui,"_open_club_page").bind(tag),Sheet.SKY,-1 if flex else 0)
-	link.text=title+"  ↗"
+	link.text=title if compact else title+"  ↗"
 	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	link.disabled=tag.is_empty() or Sheet.locked(ui)
 	link.tooltip_text="Открыть страницу команды: "+title
 	TeamBackdrops.button(link,tag)
-	Art.club_button(link,tag,18)
+	Art.club_button(link,tag,16 if compact else 18)
 	return link
 
 static func _summary(ui,parent: Control,s: Dictionary) -> void:
@@ -175,7 +175,6 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 	if index==2:
 		_archive(ui,body,s,amateur,tier,page)
 		return
-	if tier in ["","OPEN"]: _open_cup(ui,body,amateur.get("event",{}),false)
 	var pending: Array[int]=[]
 	var active: Array[Dictionary]=[]
 	for i in range(1,4):
@@ -183,10 +182,15 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 		var event:=_event(s,amateur,i)
 		if event.is_empty(): pending.append(i)
 		else: active.append(event)
+	# Before the pro draw there are two independent panels, not four copies
+	# of the same dates. Stack below their combined readable width.
+	var calendar: Control=body
+	if tier.is_empty() and pending.size()==3: calendar=Sheet.grid(body,822,2,8)
+	if tier in ["","OPEN"]: _open_cup(ui,calendar,amateur.get("event",{}),false)
 	if not active.is_empty():
-		var gallery:=Sheet.grid(body,570,active.size())
+		var gallery:=Sheet.grid(body,422,active.size())
 		for event in active: _professional(ui,gallery,event)
-	if not pending.is_empty(): _upcoming(ui,body,int(s["next_start"]),pending)
+	if not pending.is_empty(): _upcoming(ui,calendar,int(s["next_start"]),pending)
 
 static func _teams(ui,tier: String) -> void:
 	ui.section_preferences["PRO_SCENE"]=tier
@@ -209,7 +213,7 @@ static func _upcoming(ui,parent: Control,start: int,tiers: Array[int]) -> void:
 		var time_row:=Sheet.row(tile,3)
 		Sheet.cell(ui,time_row,"Финал BO3" if offset==3 else "BO1  ·  тур %d"%(offset+1),-1,tint,true)
 		Sheet.cell(ui,time_row,Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME),0,Sheet.DIM)
-	var cups:=Sheet.grid(box,300,tiers.size())
+	var cups:=Sheet.grid(box,260,tiers.size())
 	for i in tiers:
 		var tint:=_tier_color(TIERS[i])
 		var card:=Sheet.block(cups,tint,Sheet.DEEP,5)
@@ -324,7 +328,8 @@ static func _professional(ui,events_col: Control,e: Dictionary) -> void:
 	Sheet.cell(ui,captions,"П",30,Sheet.ROSE,true,HORIZONTAL_ALIGNMENT_CENTER)
 	Sheet.cell(ui,captions,"RD",50,Sheet.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT).tooltip_text="Разница раундов"
 	var rank:=0
-	for tag in Cups.standings(e):
+	var ranking:=Cups.standings(e)
+	for tag in ranking:
 		rank+=1
 		var line:=Sheet.band(group,Sheet.DEEP,30)
 		Sheet.cell(ui,line,str(rank),22,tint,true)
@@ -334,9 +339,9 @@ static func _professional(ui,events_col: Control,e: Dictionary) -> void:
 		Sheet.cell(ui,line,str(int(stats["wins"])),30,Sheet.TEAL,true,HORIZONTAL_ALIGNMENT_CENTER)
 		Sheet.cell(ui,line,str(int(stats["losses"])),30,Sheet.ROSE,true,HORIZONTAL_ALIGNMENT_CENTER)
 		Sheet.cell(ui,line,"%+d"%int(stats["round_diff"]),50,Sheet.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
-	_pro_fixtures(ui,Sheet.column(columns,3),e)
+	_pro_fixtures(ui,Sheet.column(columns,3),e,ranking)
 
-static func _pro_fixtures(ui,parent: Control,e: Dictionary) -> void:
+static func _pro_fixtures(ui,parent: Control,e: Dictionary,ranking: Array) -> void:
 	var first:=int(e["start"])
 	var tags: Array=e["teams"]
 	var matches: Array=e["matches"]
@@ -356,37 +361,77 @@ static func _pro_fixtures(ui,parent: Control,e: Dictionary) -> void:
 				var pair: Array=Cups.PAIRS[n]
 				if tags.size()<=maxi(int(pair[0]),int(pair[1])): continue
 				if (tags[pair[0]]==a and tags[pair[1]]==b) or (tags[pair[0]]==b and tags[pair[1]]==a): played[n]=true
-		var maps:=PackedStringArray()
-		for card in m.get("maps",[]):
-			maps.append("%s %d:%d"%[card.get("map","—"),int(card.get("a",0)),int(card.get("b",0))])
-		var title: String="%s   ·   %s  %d:%d  %s"%["Финал BO3" if final else "BO1",ClubNames.club_display_name(a),int(m.get("a_maps",0)),int(m.get("b_maps",0)),ClubNames.club_display_name(b)]
-		if int(m.get("day",0))>0: title=Dates.date_text(int(m["day"]))+"  ·  "+title
-		if bool(m.get("forfeit",false)): title+="   ·   Технический результат"
-		if not str(m.get("player_tag","")).is_empty(): title+="   ·   Вы играли"
-		if not maps.is_empty(): title+="   /   "+", ".join(maps)
-		var link:=Sheet.action(ui,parent,title+"  ↗",_results.bind(ui,e),Sheet.GOLD if final else Sheet.SKY,-1)
-		link.name="TournamentMatch_%s_%d_%d"%[str(e.get("tier","")),int(e.get("edition",0)),i]
-		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		link.disabled=Sheet.locked(ui)
-		link.tooltip_text=title+"\nОткрыть сетку, соперников и сохранённые результаты турнира"
+		_pro_result(ui,parent,e,m,i)
 	for i in range(Cups.PAIRS.size()):
 		if played.has(i): continue
 		var pair: Array=Cups.PAIRS[i]
 		if tags.size()<=maxi(int(pair[0]),int(pair[1])): continue
 		_pro_pair(ui,parent,first+i,[tags[pair[0]],tags[pair[1]]],false)
-	if not has_final: _pro_pair(ui,parent,first+3,e.get("finalists",[]),true)
+	if not has_final:
+		var finalists: Array=e.get("finalists",[])
+		# The calendar only pins these names on finals day. Once all three
+		# distinct group pairings have settled, use its exact standings order.
+		if finalists.is_empty() and played.size()==Cups.PAIRS.size() and not bool(e.get("recovery_blocked",false)):
+			finalists=ranking.slice(0,2)
+		_pro_pair(ui,parent,first+3,finalists,true)
+
+static func _pro_stamp(ui,line: Control,day: int) -> void:
+	var date: String=Dates.date_text(day) if day>0 else "—"
+	var time:=Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME)
+	var stamp:=Sheet.cell(ui,line,date.left(5)+"   "+time,99,Sheet.DIM)
+	stamp.tooltip_text=date+"  ·  "+time
+
+# A clipped sentence could hide both the score and the second team. Only the
+# team names may shrink here. The score links to the same event as before.
+static func _pro_result(ui,parent: Control,e: Dictionary,m: Dictionary,index: int) -> void:
+	var line:=Sheet.row(parent,4)
+	var final:=bool(m.get("final",false))
+	var technical:=bool(m.get("forfeit",false))
+	var a:=str(m.get("a",""))
+	var b:=str(m.get("b",""))
+	var day:=int(m.get("day",0))
+	_pro_stamp(ui,line,day)
+	var first:=_club_link(ui,line,a,true,true)
+	var ink:=Sheet.GOLD if final or technical else Sheet.SKY
+	var link:=Sheet.action(ui,line,"",_results.bind(ui,e),ink,0,true)
+	link.name="TournamentMatch_%s_%d_%d"%[str(e.get("tier","")),int(e.get("edition",0)),index]
+	link.custom_minimum_size.x=89
+	link.disabled=Sheet.locked(ui)
+	var second:=_club_link(ui,line,b,true,true)
+	var winner:=str(m.get("winner",""))
+	if not winner.is_empty() and winner in [a,b]:
+		var best: Button=first if winner==a else second
+		best.add_theme_color_override("font_color",Sheet.TEAL)
+	var caption: String="Финал BO3" if final else "BO1"
+	var series: String="%d:%d"%[int(m["a_maps"]),int(m["b_maps"])] if Sheet.recorded(m.get("a_maps")) and Sheet.recorded(m.get("b_maps")) else "—"
+	var score: String=series if not technical else "Тех."
+	if technical: caption+="   ·   "+("Без победителя" if winner.is_empty() else "Победа: "+ClubNames.club_display_name(winner))
+	if not str(m.get("player_tag","")).is_empty(): caption+="   ·   Вы играли"
+	var cards: Array=m.get("maps",[])
+	for card in cards:
+		if not card is Dictionary: continue
+		caption+="   ·   "+str(card.get("map","—"))
+		if not Sheet.recorded(card.get("a")) or not Sheet.recorded(card.get("b")): continue
+		var rounds: String="%d:%d"%[int(card["a"]),int(card["b"])]
+		if not final and not technical and cards.size()==1: score=rounds
+		else: caption+=" "+rounds
+	link.text=score+"  ↗"
+	var title: String=ClubNames.club_display_name(a)+"   "+score+"   "+ClubNames.club_display_name(b)
+	link.tooltip_text=title+"\n"+caption+"\nОткрыть сетку и результаты турнира"
+	var sub:=Sheet.cell(ui,parent,caption,-1,ink if final or technical else Sheet.DIM,false,HORIZONTAL_ALIGNMENT_LEFT,13)
+	sub.tooltip_text=title+"\n"+caption
 
 static func _pro_pair(ui,parent: Control,day: int,pair: Array,final: bool) -> void:
 	var line:=Sheet.row(parent,4)
 	var tint:=Sheet.GOLD if final else Sheet.SKY
-	var stamp:=Dates.date_text(day)+"  "+Dates.clock_text(Cups.Activity.LifeTime.FIXTURE_TIME)
-	Sheet.cell(ui,line,stamp,134,Sheet.DIM)
+	_pro_stamp(ui,line,day)
 	if pair.size()==2:
-		_club_link(ui,line,str(pair[0]))
-		_club_link(ui,line,str(pair[1]))
+		_club_link(ui,line,str(pair[0]),true,true)
+		Sheet.chip(ui,line,"Финал BO3" if final else "BO1",tint,89)
+		_club_link(ui,line,str(pair[1]),true,true)
 	else:
 		Sheet.cell(ui,line,"Два лучших клуба группы",-1,Sheet.DIM)
-	Sheet.chip(ui,line,"Финал BO3" if final else "BO1",tint)
+		Sheet.chip(ui,line,"Финал BO3" if final else "BO1",tint,89)
 
 static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: String,page: int) -> void:
 	var events: Array=[]

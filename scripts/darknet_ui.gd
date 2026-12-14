@@ -296,6 +296,21 @@ func _service_slot_uid(slot: String) -> String:
 	if not own.has(slot): return ""
 	return str(own[slot].get("account_uid","faceit_you_"+slot))
 
+# Read the already owned view and account keys without initializing a
+# profile while the game clock still owns the career.
+func _bid_view_key() -> Array:
+	var account_state: Variant=c.get("faceit_accounts")
+	var slot:=str(account_state.get("active","")) if account_state is Dictionary else ""
+	var own: Variant=account_state.get("own") if account_state is Dictionary else null
+	var account: Variant=own.get(slot) if own is Dictionary else null
+	var uid:=str(account.get("account_uid","")) if account is Dictionary else ""
+	var key: Array=[section,boost_mode,slot,uid]
+	if is_instance_valid(desktop):
+		key.append_array([desktop.route,desktop.subroute,desktop.draw_more,desktop.state.get("job"),
+			desktop.state.get("jobpage"),desktop.state.get("eligible"),desktop.state.get("jsort")])
+	return key
+
+
 func _service_action(kind: String, token: String = "", nickname: Variant=null, expected: Dictionary={}) -> void:
 	if _service_pending: return
 	var busy_reason:=_service_busy_reason()
@@ -304,6 +319,25 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null, e
 		_render()
 		return
 	_service_pending=true
+	if kind in ["bid","bid_flexible"] and not expected.is_empty() and host.clock_step_active:
+		# Wait for the committed boundary once. Keep the exact confirmed terms,
+		# and let Service.action reject any changed posting before the loan.
+		var source: Dictionary=c
+		var view_key:=_bid_view_key()
+		expected=expected.duplicate()
+		var ready: bool=await host._await_player_boundary()
+		if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(host):
+			_service_pending=false
+			return
+		if host.active_page!="DARKNET" or host.closing_career or host.close_requested or not is_same(c,source) or not is_same(host.career,source) or _bid_view_key()!=view_key:
+			_service_pending=false
+			return
+		busy_reason=_service_busy_reason()
+		if not ready or not busy_reason.is_empty():
+			_service_pending=false
+			notice=busy_reason if not busy_reason.is_empty() else "Дождись конца текущего шага игрового времени и повтори отклик."
+			_render()
+			return
 	var old_slot:=Accounts.active_id(c)
 	var old_uid:=_service_slot_uid(old_slot)
 	var old_helper:=str(Service.state(c)["active"].get("helper_account",""))

@@ -12,6 +12,7 @@ const Business = preload("res://scripts/darknet_business.gd")
 const Ledger = preload("res://scripts/darknet_order_ledger.gd")
 const Duo = preload("res://scripts/darknet_duo.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
+const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const Market = preload("res://scripts/faceit_account_market.gd")
 const Wallet = preload("res://scripts/faceit_registration.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
@@ -1137,11 +1138,16 @@ static func _preview(c: Dictionary, bid: bool) -> Dictionary:
 static func action(c: Dictionary, kind: String, token: String, persist: Callable, nickname: Variant=null, feedback: Dictionary={}) -> bool:
 	feedback.erase("reason")
 	if not persist.is_valid(): return _reject(feedback,"Сервис сохранения недоступен. Изменения не применены.")
+	var bid:=kind in ["bid","bid_flexible"]
+	# Never replace an owned career while a cooperative writer still holds
+	# its live branches. Autonomous assignment does not use this UI entry point.
+	if bid or kind=="accept":
+		if c.has(Checkpoint.CALENDAR_KEY): return _reject(feedback,"Дождись конца текущего шага игрового времени и повтори отклик.")
+		if c.has(Checkpoint.KEY): return _reject(feedback,"Дождись завершения текущей операции и повтори отклик.")
 	if Accounts.session_busy(c): return _reject(feedback,"Сначала выйди из очереди или заверши матч FACEIT.")
 	# The fast retry guard is read-only. Availability and social migration
 	# must run on the staged career, never on a failed live transaction.
 	if kind in ["duo","invite_duo"] and Duo.decision(c.get("darknet_service",{}).get("active",{}),Accounts.owner_id(token),int(c.get("day",1)))!="": return false
-	var bid:=kind in ["bid","bid_flexible"]
 	var profile:=kind in ["register","update_claim"]
 	var narrow:=(profile or bid) and _can_preview(c,persist)
 	var staged:=_preview(c,bid) if narrow else c.duplicate(true)

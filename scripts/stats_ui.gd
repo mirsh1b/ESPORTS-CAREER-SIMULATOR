@@ -10,6 +10,8 @@ const NPCParties = preload("res://scripts/npc_parties.gd")
 const MatchParties = preload("res://scripts/match_party_snapshot.gd")
 
 const Stats = preload("res://scripts/career_stats.gd")
+const GameData = preload("res://scripts/game_data.gd")
+const RecentStats = preload("res://scripts/faceit_recent_stats.gd")
 const StatisticsView = preload("res://scripts/faceit_statistics_view.gd")
 const StatisticsAccounts = preload("res://scripts/faceit_accounts.gd")
 const RatingPanel = preload("res://scripts/rating_performance_ui.gd")
@@ -268,17 +270,60 @@ static func _ladder_navigation(ui,parent: Control,pages: int,total: int,own_rank
 		ui._show_page("LADDER"),"LadderMyPosition"+suffix,110)
 	mine.disabled=own_rank<=0
 
+# Keep only the original global rank (zero based) and the selected sort key.
+# The same ranked profiles back the page, the season rank and the filters.
+static func _ladder_indices(ui, rankings: Array, season_ranks: Dictionary) -> Array[int]:
+	var mode: String=ui.ladder_sort
+	var ascending: bool=ui.ladder_sort_ascending
+	var filter_by: String=ui.ladder_filter
+	var term: String=ui.ladder_search.to_lower()
+	var metric: String={"WIN RATE":"winrate","K/D":"kd","HS %":"hs","AVG KILLS":"avg_kills","ADR":"adr","RATING":"rating"}.get(mode,"")
+	var detailed := mode not in ["ELO","LEVEL","SEASON ELO","MATCHES"]
+	var sorting := mode!="ELO" or ascending
+	var indices: Array[int]=[]
+	var keys := PackedFloat64Array()
+	if sorting: keys.resize(rankings.size())
+	if mode=="SEASON ELO":
+		# A filtered page still displays the global season rank.
+		var season_order: Array[int]=[]
+		var gains := PackedInt64Array()
+		gains.resize(rankings.size())
+		for i in range(rankings.size()):
+			season_order.append(i)
+			gains[i]=Rules.season_gain(ui.career,rankings[i])
+			keys[i]=float(gains[i])
+		season_order.sort_custom(func(a: int,b: int) -> bool:
+			return gains[a]>gains[b] if gains[a]!=gains[b] else a<b)
+		for i in range(season_order.size()):
+			season_ranks[rankings[season_order[i]]["id"]]=i+1
+	for i in range(rankings.size()):
+		var profile: Dictionary=rankings[i]
+		if not term.is_empty() and not str(profile["name"]).to_lower().contains(term): continue
+		var elo := int(profile["elo"])
+		if filter_by!="ALL" and GameData.tier_for_elo(elo)!=filter_by:
+			var level := Rules.label(elo)
+			if level!=filter_by and not (filter_by=="LVL 10" and level=="ELITE"): continue
+		indices.append(i)
+		if not sorting or mode=="SEASON ELO": continue
+		if mode=="LEVEL": keys[i]=float(LevelBadge.level(elo))
+		elif mode=="MATCHES": keys[i]=float(int(profile["matches"]))
+		elif not metric.is_empty(): keys[i]=RecentStats.ladder_key(profile,metric)
+		else: keys[i]=float(elo)
+	if sorting:
+		indices.sort_custom(func(a: int,b: int) -> bool:
+			var av: float=keys[a]
+			var bv: float=keys[b]
+			if detailed and (av<0.0)!=(bv<0.0): return av>=0.0
+			return (av<bv if ascending else av>bv) if av!=bv else a<b)
+	return indices
+
 static func build_ladder(ui) -> void:
 	var career: Dictionary = ui.career
 	var club_context:=ClubBadge.ui_context(career)
-	# Global Elo rank and filters need metadata only. Defer recent match
-	# aggregation until we know which rows can participate in the sort.
-	var detailed := str(ui.ladder_sort) not in ["ELO","LEVEL","SEASON ELO","MATCHES"]
-	# The default view already has the exact global order (including Elo ties).
-	# Materialize the expensive presentation fields for the visible page only.
-	# Search, filters and alternative sorts retain the full ranking pipeline.
+	# Global order already resolves Elo ties. Build full display rows only
+	# for the visible page, including filtered and alternative orders.
 	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
-	var rankings: Array = Stats.ranking_profiles(career) if direct else Stats.rankings(career,false)
+	var rankings: Array = Stats.ranking_profiles(career)
 	var own_rank := 0
 	for i in range(rankings.size()):
 		if rankings[i]["id"] == "you":
@@ -334,57 +379,22 @@ static func build_ladder(ui) -> void:
 	search_controls.add_child(reset_button)
 	_ladder_button(ui,controls,"FACEIT SEASON TOP 20",Callable(ui,"_show_page").bind("FACEIT_SEASON"),"LadderSeasonTop",155)
 	var season_ranks := {}
-	if ui.ladder_sort == "SEASON ELO":
-		var season_rows: Array = rankings.duplicate()
-		season_rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["season_gain"]) > int(b["season_gain"]) if int(a["season_gain"]) != int(b["season_gain"]) else int(a["rank"]) < int(b["rank"]))
-		for i in range(season_rows.size()):
-			season_ranks[season_rows[i]["id"]] = i+1
-	var filtered: Array = rankings if direct else []
-	if not direct:
-		var search_term: String = ui.ladder_search.to_lower()
-		for entry in rankings:
-			if ui.ladder_filter != "ALL" and entry["tier"] != ui.ladder_filter and entry["level"] != ui.ladder_filter and not (ui.ladder_filter == "LVL 10" and entry["level"] == "ELITE"):
-				continue
-			if not search_term.is_empty() and not str(entry["name"]).to_lower().contains(search_term):
-				continue
-			filtered.append(entry)
-	var sort_mode: String = ui.ladder_sort
-	# Compute detailed statistics only for the filtered population. Non-stat
-	# sorts still fill the visible rows below, exactly as before.
-	if detailed:
-		for entry in filtered: Stats.complete_ranking_row(entry)
-	# Sorting by Elo needs no sort. Other modes compute a key once per row
-	# instead of reconstructing it in each comparator call.
-	if sort_mode != "ELO" or ui.ladder_sort_ascending:
-		var keys: Dictionary={}
-		var stat_key: String={"K/D":"kd","HS %":"hs","AVG KILLS":"avg_kills","ADR":"adr","RATING":"rating"}.get(sort_mode,"")
-		for entry in filtered:
-			var value:=float(entry["elo"])
-			if sort_mode=="LEVEL": value=float(LevelBadge.level(int(entry["elo"])))
-			elif sort_mode=="SEASON ELO": value=float(entry["season_gain"])
-			elif sort_mode=="MATCHES": value=float(entry["matches"])
-			elif sort_mode=="WIN RATE": value=float(entry["winrate"]) if int(entry["count"])>0 else -1.0
-			elif not stat_key.is_empty():
-				value=float(entry[stat_key]) if int(entry["count"])>0 and (stat_key!="kd" or bool(entry.get("kd_available",false))) else -1.0
-			keys[int(entry["rank"])]=value
-		filtered.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			var av: float=keys[int(a["rank"])]
-			var bv: float=keys[int(b["rank"])]
-			if detailed and (av<0.0)!=(bv<0.0): return av>=0.0
-			return (av<bv if ui.ladder_sort_ascending else av>bv) if av!=bv else int(a["rank"])<int(b["rank"]))
+	var indices: Array[int]=[]
+	if not direct: indices=_ladder_indices(ui,rankings,season_ranks)
+	var total := rankings.size() if direct else indices.size()
 	var page_size := LADDER_PAGE_SIZE
-	var pages := maxi(1, ceili(float(filtered.size()) / float(page_size)))
+	var pages := maxi(1, ceili(float(total) / float(page_size)))
 	ui.ladder_page = clampi(int(ui.ladder_page), 0, pages - 1)
-	_ladder_navigation(ui,card,pages,filtered.size(),own_rank,"Top")
+	_ladder_navigation(ui,card,pages,total,own_rank,"Top")
 	var table := _grid(card, 11)
 	table.set_meta("ladder", true)
 	table.add_theme_constant_override("h_separation", 2)
 	table.add_theme_constant_override("v_separation", 2)
 	_ladder_header(ui,table)
 	var offset := int(ui.ladder_page) * page_size
-	for i in range(offset, mini(offset + page_size, filtered.size())):
-		var entry: Dictionary = Stats.ranking_row(career,filtered[i],i+1) if direct else filtered[i]
-		if not direct: Stats.complete_ranking_row(entry)
+	for i in range(offset, mini(offset + page_size, total)):
+		var source_index: int=i if direct else indices[i]
+		var entry: Dictionary=Stats.ranking_row(career,rankings[source_index],source_index+1)
 		var played := int(entry["matches"])
 		var has_stats := int(entry["count"]) > 0
 		var color := GREEN if entry["id"] == "you" else WHITE
@@ -439,9 +449,9 @@ static func build_ladder(ui) -> void:
 				var live_kd := "%.2f"%float(entry["live_kd"]) if bool(entry["live_kd_available"]) else "—"
 				var pre_kd := "%.2f"%float(entry["pre_kd"]) if bool(entry["pre_kd_available"]) else "—"
 				kd_cell.tooltip_text+="\n"+(("После старта: %d матчей · K/D %s\nПредыстория: %d матчей · K/D %s" if ui.ui_language=="ru" else "Since career start: %d matches · K/D %s\nPrehistory: %d matches · K/D %s")%[int(entry["live_count"]),live_kd,int(entry["pre_count"]),pre_kd])
-	if filtered.is_empty():
+	if total==0:
 		card.add_child(ui._label("No matching players.", 14, MUTED, false))
-	_ladder_navigation(ui,card,pages,filtered.size(),own_rank,"Bottom")
+	_ladder_navigation(ui,card,pages,total,own_rank,"Bottom")
 
 # Presentation only: lifetime counters and archived samples are kept separate.
 const StatDesign=preload("res://scripts/faceit_social_design.gd")

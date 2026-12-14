@@ -82,6 +82,52 @@ static func stats(profile: Dictionary,period: String = "all",include_split: bool
 	return result
 
 
+# Read-only projection for ordering invisible rows. Match stats("all")'s
+# unfiltered last-20 window, invalid-row rejection and unrounded numerators.
+# A missing value sorts last in BOTH directions, including K/D with zero deaths.
+static func ladder_key(profile: Dictionary, metric: String) -> float:
+	var history: Array = profile.get("history", []) if profile.get("history", []) is Array else []
+	var sample_size := mini(20, history.size())
+	var count := 0
+	var wins := 0
+	var kills := 0
+	var deaths := 0
+	var hs := 0
+	var total := 0.0
+	var weight := 0
+	var by_win := metric=="winrate"
+	var by_hs := metric=="hs"
+	var by_adr := metric=="adr"
+	var by_rating := metric=="rating"
+	for i in range(history.size()-sample_size,history.size()):
+		var raw: Variant=history[i]
+		if not raw is Dictionary: continue
+		var entry: Dictionary=raw
+		if not _valid_counter(entry.get("kills")) or not _valid_counter(entry.get("deaths")): continue
+		var k := int(entry["kills"])
+		var d := int(entry["deaths"])
+		var rounds := int(entry["rounds"]) if _valid_counter(entry.get("rounds")) else 0
+		if rounds>0 and (d>rounds or k>rounds*5): continue
+		count+=1
+		kills+=k
+		deaths+=d
+		if by_win:
+			wins+=int(bool(entry.get("won",false)))
+		elif by_hs:
+			if _valid_counter(entry.get("headshots")): hs+=mini(k,int(entry["headshots"]))
+		elif by_adr or by_rating:
+			if by_adr and rounds<=0: continue
+			var value: Variant=entry.get("damage" if by_adr else "rating")
+			if (value is int or value is float) and is_finite(float(value)) and float(value)>=0.0:
+				total+=float(value)
+				weight+=(rounds if by_adr else 1)
+	if count==0: return -1.0
+	if by_win: return 100.0*wins/maxf(1.0,count)
+	if by_hs: return 100.0*hs/maxf(1.0,kills)
+	if by_adr or by_rating: return total/float(weight) if weight>0 else -1.0
+	if metric=="kd": return float(kills)/maxf(1.0,deaths) if deaths>0 else -1.0
+	return float(kills)/maxf(1.0,count) # avg_kills
+
 # Account-local observed maximum, not the person's lifetime career record.
 # The historical archive is bounded, so old saves may only supply a lower bound.
 static func season_peak(profile: Dictionary,period: int,start_day: int,end_day: int,baseline: int=0) -> int:

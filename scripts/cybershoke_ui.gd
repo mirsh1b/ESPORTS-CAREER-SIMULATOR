@@ -242,6 +242,7 @@ static func build(ui,sync_roster: bool = true) -> void:
 	var s := DM.state(c)
 	if sync_roster: DM.sync(c,DM.stamp(c),ui.party_ids)
 	var root: VBoxContainer = ui.page_container
+	root.set_meta(&"dm_server_controls", {})
 	root.theme = platform_theme()
 	# One wrapping platform header, like the reference. All existing routes remain.
 	var top := HFlowContainer.new()
@@ -1142,7 +1143,7 @@ static func sync_arena(ui, update_training: bool=true) -> void:
 	var arena := ui.page_container.get_node_or_null("DMObservation") as DMArena
 	if not is_instance_valid(arena):
 		if update_training:
-			var tree := ui.page_container.find_child("DMScoreboard",true,false) as Tree
+			var tree := _server_control(ui.page_container,"DMScoreboard") as Tree
 			if is_instance_valid(tree) and tree.has_meta("dm_training_pulse"):
 				var pulse: Callable = tree.get_meta("dm_training_pulse")
 				if pulse.is_valid(): pulse.call()
@@ -1240,13 +1241,33 @@ static func _score_hint(item: TreeItem,row: Dictionary,active: Dictionary) -> vo
 	item.set_tooltip_text(8,hint)
 	item.set_custom_color(8,MUTED if int(row.k)==0 else item.get_custom_color(5))
 
+# The server view rebuilds as a unit. Cache only weak handles to this page's
+# controls, never model state. A replaced child or detached tree is re-resolved.
+static func _server_control(root: Control, key: String) -> Node:
+	if not root.has_meta(&"dm_server_controls"):
+		root.set_meta(&"dm_server_controls", {})
+	var refs: Dictionary = root.get_meta(&"dm_server_controls")
+	var ref := refs.get(key) as WeakRef
+	if ref != null:
+		var cached := ref.get_ref() as Node
+		if cached != null and not cached.is_queued_for_deletion() and str(cached.name) == key and root.is_ancestor_of(cached):
+			return cached
+	var found := root.find_child(key, true, false)
+	if found != null:
+		refs[key] = weakref(found)
+	return found
+
+static func _stable_ink(label: Label, ink: Color) -> void:
+	if not label.has_theme_color_override("font_color") or label.get_theme_color("font_color") != ink:
+		label.add_theme_color_override("font_color",ink)
+
 static func refresh(ui) -> void:
 	if ui.active_page!="CYBERSHOKE":
 		return
 	var c: Dictionary = ui.career
 	var s := DM.state(c)
 	var root: Control = ui.page_container
-	var plan := root.find_child("DMPlan",true,false) as Label
+	var plan := _server_control(root,"DMPlan") as Label
 	if is_instance_valid(plan):
 		var member := DM.status(c)
 		var days := ceili(float(int(s["expires"])-DM.stamp(c))/1440.0)
@@ -1268,19 +1289,20 @@ static func refresh(ui) -> void:
 	if ui.dm_tab!="SERVERS":
 		return
 	for i in range(DM.MAPS.size()):
-		var count := root.find_child("DMCount%d"%i,true,false) as Label
+		var count := _server_control(root,"DMCount%d"%i) as Label
 		if is_instance_valid(count):
 			var metrics := DM.server_summary(c,i)
 			var pros := int(metrics["verified_pros"])
 			count.text = "%d/%d  ·  PRO %d"%[s["servers"][i]["rows"].size(),DM.CAPACITY,pros]
 			var occupancy: int = s["servers"][i]["rows"].size()
-			count.add_theme_color_override("font_color",Studio.GOLD if occupancy>=DM.PUBLIC_CAPACITY else GREEN)
-			var seats := root.find_child("DMSeats%d"%i,true,false) as HBoxContainer
-			if is_instance_valid(seats):
+			_stable_ink(count,Studio.GOLD if occupancy>=DM.PUBLIC_CAPACITY else GREEN)
+			var seats := _server_control(root,"DMSeats%d"%i) as HBoxContainer
+			if is_instance_valid(seats) and int(seats.get_meta(&"dm_occupancy",-1))!=occupancy:
+				seats.set_meta(&"dm_occupancy",occupancy)
 				for slot in range(seats.get_child_count()):
 					var cell := seats.get_child(slot) as ColorRect
 					cell.color = (ICE if slot>=DM.PUBLIC_CAPACITY else GREEN) if slot<occupancy else (Color("#3a304c") if slot>=DM.PUBLIC_CAPACITY else EDGE)
-			var line := root.find_child("DMMetrics%d"%i,true,false) as Label
+			var line := _server_control(root,"DMMetrics%d"%i) as Label
 			if is_instance_valid(line):
 				var eta := int(metrics["eta"])
 				var wait := "Очередь ≈%d мин"%eta if eta>0 else ("Нет прогноза ожидания" if eta<0 else "Без очереди")
@@ -1288,7 +1310,7 @@ static func refresh(ui) -> void:
 				line.tooltip_text = "Средний ELO · механика /100 без формы · среднее время на сервере (мин) · ожидаемая очередь для вашего тарифа. Прогноз по текущим выходам, не гарантия."
 				line.tooltip_text += "\n"+"Механика: %.0f · Средняя сессия: %d мин"%[float(metrics["mechanics"]),int(metrics["avg_minutes"])] if float(metrics["mechanics"])>=0 and int(metrics["avg_minutes"])>=0 else ""
 				if not metrics["groups"].is_empty(): line.tooltip_text += "\n"+"Одноклубники онлайн: "+", ".join(metrics["groups"])
-			var access := root.find_child("DMAccess%d"%i,true,false) as Label
+			var access := _server_control(root,"DMAccess%d"%i) as Label
 			if is_instance_valid(access):
 				if occupancy>=DM.CAPACITY:
 					access.text = "Очередь"
@@ -1305,22 +1327,52 @@ static func refresh(ui) -> void:
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
 	if connected: sync_arena(ui,false)
-	var tree := root.find_child("DMScoreboard",true,false) as Tree
+	var tree := _server_control(root,"DMScoreboard") as Tree
 	if not is_instance_valid(tree): return
 	_render_roster(ui,tree,s)
 	_render_training(ui,s,active,connected)
+
+# Snapshot only scalar inputs to sorting and _patch_scores. The live server
+# mutates dictionaries in place, so neither object identity nor time is a key.
+# A full refresh always renders profile changes, membership, badges and hints.
+static func _remember_scores(tree: Tree, source: Array, mode: int) -> void:
+	var previous: Array = []
+	for row: Dictionary in source:
+		previous.append([row.id, row.get("joined_at", -1), row.get("weapon", "—"), row.get("elo"), row.get("k"), row.get("d"), row.get("hs")])
+	tree.set_meta(&"dm_score_snapshot", previous)
+	tree.set_meta(&"dm_score_order", mode)
+
+static func _same_scores(tree: Tree, source: Array, mode: int) -> bool:
+	if tree.columns != 10 or int(tree.get_meta(&"dm_score_order", -1)) != mode:
+		return false
+	var head := tree.get_root()
+	if head == null or head.get_child_count() != source.size():
+		return false
+	var previous: Array = tree.get_meta(&"dm_score_snapshot", [])
+	if previous.size() != source.size():
+		return false
+	for i in source.size():
+		var old: Array = previous[i]
+		var row: Dictionary = source[i]
+		if old[0] != row.id or old[1] != row.get("joined_at", -1) or old[2] != row.get("weapon", "—") or old[3] != row.get("elo"):
+			return false
+		if old[4] != row.get("k") or old[5] != row.get("d") or old[6] != row.get("hs"):
+			return false
+	return true
 
 static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> void:
 	var c: Dictionary = ui.career
 	var root: Control = ui.page_container
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty()
-	var rows: Array = s["servers"][ui.dm_server]["rows"].duplicate()
+	var source: Array = s["servers"][ui.dm_server]["rows"]
 	var sort_mode := clampi(int(ui.get_meta("dm_roster_sort",1)),0,4)
 	# Live K/D is intentionally unavailable before joining a server.
 	if not connected and sort_mode in [3,4]:
 		sort_mode = 1
 		ui.set_meta("dm_roster_sort",sort_mode)
+	if pulse and connected and _same_scores(tree,source,sort_mode): return
+	var rows := source.duplicate()
 	if sort_mode in [1,2]:
 		rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 			var ea := int(a["elo"])
@@ -1338,7 +1390,9 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 			if int(a["k"])!=int(b["k"]): return int(a["k"])>int(b["k"])
 			if int(a["d"])!=int(b["d"]): return int(a["d"])<int(b["d"])
 			return str(a["id"])<str(b["id"]))
-	if pulse and _patch_scores(tree,rows,active): return
+	if pulse and _patch_scores(tree,rows,active):
+		_remember_scores(tree,source,sort_mode)
+		return
 	var standby := tree.get_parent().get_node_or_null("DMRosterStandby") as Control
 	if is_instance_valid(standby):
 		standby.visible=rows.is_empty()
@@ -1349,7 +1403,7 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 			scrollbar = child
 			break
 	var scroll := scrollbar.value if is_instance_valid(scrollbar) else 0.0
-	var sorting := root.find_child("DMRosterSort",true,false) as OptionButton
+	var sorting := _server_control(root,"DMRosterSort") as OptionButton
 	if is_instance_valid(sorting):
 		sorting.set_item_disabled(3,not connected)
 		sorting.set_item_disabled(4,not connected)
@@ -1458,62 +1512,66 @@ static func _render_roster(ui,tree: Tree,s: Dictionary,pulse: bool=false) -> voi
 			item.set_tooltip_text(1,hint)
 	if not reuse and is_instance_valid(scrollbar):
 		scrollbar.set_deferred("value",scroll)
-	var info := root.find_child("DMRosterInfo",true,false) as Label
+	if connected:
+		_remember_scores(tree,source,sort_mode)
+	else:
+		tree.set_meta(&"dm_score_order",-1)
+	var info := _server_control(root,"DMRosterInfo") as Label
 	info.text = ("%d/%d · " % [rows.size(),DM.CAPACITY])+ ("K/D и HS% после входа" if not connected else "В игре · текущая сессия")
 
 static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool) -> void:
 	var c: Dictionary = ui.career
 	var root: Control = ui.page_container
-	var status := root.find_child("DMStatus",true,false) as Label
+	var status := _server_control(root,"DMStatus") as Label
 	status.text = "● В ИГРЕ" if connected else ("● ОЖИДАНИЕ СЛОТА" if ui.dm_waiting else "Без ограничений ELO · FFA")
-	var preview := root.find_child("DMWeaponPreview",true,false) as TextureRect
+	var preview := _server_control(root,"DMWeaponPreview") as TextureRect
 	if is_instance_valid(preview): preview.texture=LoadoutArt.texture(ui.dm_weapon)
-	var lighting := root.find_child("DMWeaponGlow",true,false) as TextureRect
+	var lighting := _server_control(root,"DMWeaponGlow") as TextureRect
 	if is_instance_valid(lighting): lighting.texture=LoadoutArt.glow(ui.dm_weapon)
-	var weapon_name := root.find_child("DMWeaponName",true,false) as Label
+	var weapon_name := _server_control(root,"DMWeaponName") as Label
 	if is_instance_valid(weapon_name): weapon_name.text=ui.dm_weapon
-	var category := root.find_child("DMWeaponCategory",true,false) as Label
+	var category := _server_control(root,"DMWeaponCategory") as Label
 	if is_instance_valid(category):
 		var kind := LoadoutArt.category(ui.dm_weapon)
-		category.add_theme_color_override("font_color",LoadoutArt.tint(ui.dm_weapon))
+		_stable_ink(category,LoadoutArt.tint(ui.dm_weapon))
 		category.text="ВИНТОВКА" if kind=="RIFLE" else ("СНАЙПЕР" if kind=="SNIPER" else "ПИСТОЛЕТ")
 		category.tooltip_text=""
 		if connected:
 			var selected_stat: Dictionary = active.get("weapon_stats",{}).get(ui.dm_weapon,{})
 			category.text += " · HS "+_live_hs(selected_stat)
 			category.tooltip_text="HS только с этим оружием за текущую сессию"
-	var energy := root.find_child("DMEnergy",true,false) as Label
+	var energy := _server_control(root,"DMEnergy") as Label
 	energy.text = "Энергия %d / 100"%int(Calendar.state(c)["energy"])
-	var fatigue_label := root.find_child("DMFatigue",true,false) as Label
+	var fatigue_label := _server_control(root,"DMFatigue") as Label
 	if is_instance_valid(fatigue_label):
 		var fatigue_value := float(Form.ensure(c)["fatigue"])
 		fatigue_label.text="Усталость %.0f/100"%fatigue_value
-		var fatigue_bar := root.find_child("DMFatigueBar",true,false) as ProgressBar
+		var fatigue_bar := _server_control(root,"DMFatigueBar") as ProgressBar
 		if is_instance_valid(fatigue_bar): fatigue_bar.value=fatigue_value
-		fatigue_label.add_theme_color_override("font_color",Color("#ffad6e") if fatigue_value>=35.0 else Color("#e6bc92"))
-	(root.find_child("DMEnergyBar",true,false) as ProgressBar).value = float(Calendar.state(c)["energy"])
-	var stat := root.find_child("DMSessionStats",true,false) as Label
+		_stable_ink(fatigue_label,Color("#ffad6e") if fatigue_value>=35.0 else Color("#e6bc92"))
+	(_server_control(root,"DMEnergyBar") as ProgressBar).value = float(Calendar.state(c)["energy"])
+	var stat := _server_control(root,"DMSessionStats") as Label
 	var summary: Dictionary = active if connected else s["last_session"]
 	var values: Array[Label] = []
 	for key in ["K","D","KD","HS"]:
-		values.append(root.find_child("DMLiveValue"+key,true,false) as Label)
+		values.append(_server_control(root,"DMLiveValue"+key) as Label)
 	_session_numbers(stat,values,summary,connected)
-	var rhythm_label := root.find_child("DMRhythm",true,false) as Label
+	var rhythm_label := _server_control(root,"DMRhythm") as Label
 	if is_instance_valid(rhythm_label):
 		var rhythm: Dictionary = summary.get("rhythm",{}) if summary.get("rhythm",{}) is Dictionary else {}
 		rhythm_label.visible = connected or not rhythm.is_empty()
-		var rhythm_line := root.find_child("DMRhythmLine",true,false) as Control
+		var rhythm_line := _server_control(root,"DMRhythmLine") as Control
 		if is_instance_valid(rhythm_line): rhythm_line.visible=rhythm_label.visible
 		rhythm_label.text = "Форма: ожидание первой перестрелки" if rhythm.is_empty() else _rhythm_text(ui,rhythm)
 		if not rhythm.is_empty():
 			rhythm_label.modulate=Color.WHITE
-		rhythm_label.add_theme_color_override("font_color",Color("#ff8b9b") if rhythm.get("phase")=="FADING" else ICE)
-	var warmup := root.find_child("DMWarmup",true,false) as Label
+		_stable_ink(rhythm_label,Color("#ff8b9b") if rhythm.get("phase")=="FADING" else ICE)
+	var warmup := _server_control(root,"DMWarmup") as Label
 	if is_instance_valid(warmup):
 		var bonus := Form.dm_warmup_bonus(c)
 		var remaining := maxi(0,Form.RoundV4.WARMUP_WINDOW-(Form.dm_clock(c)-int(Form.ensure(c).get("dm_warmup",{}).get("end",-10000))))
 		warmup.text = "Разминка +%.2f / +%.2f · осталось %d мин · следующий матч"%[bonus,Form.RoundV4.WARMUP_MAX,remaining] if bonus>0.0 else "Разминка до +%.2f · %d мин · 9–30 мин DM"%[Form.RoundV4.WARMUP_MAX,Form.RoundV4.WARMUP_WINDOW]
-	var gains := root.find_child("DMGains",true,false) as Label
+	var gains := _server_control(root,"DMGains") as Label
 	var keys := DM.focus(ui.dm_weapon,ui.dm_style)
 	var lines: Array[String] = []
 	for key in keys:
@@ -1523,7 +1581,7 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 	gains.tooltip_text="Развиваем: "+" · ".join(lines)
 	var attributes: Dictionary=Attributes.ensure(c)["attributes"]
 	for i in range(3):
-		var cell := root.find_child("DMSkillCell%d"%i,true,false) as PanelContainer
+		var cell := _server_control(root,"DMSkillCell%d"%i) as PanelContainer
 		if not is_instance_valid(cell): continue
 		cell.visible=i<keys.size()
 		if i>=keys.size(): continue
@@ -1533,7 +1591,7 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 		skill.text=skill_name(ui,key)
 		value.text="+%.3f"%float(active.get("gain",{}).get(key,0.0)) if connected else "%.1f"%float(attributes.get(key,0.0))
 		cell.tooltip_text="Прирост за текущую сессию" if connected else "Текущий уровень навыка"
-	var notice := root.find_child("DMNotice",true,false) as Label
+	var notice := _server_control(root,"DMNotice") as Label
 	var reason := DM.reason(c)
 	var blocked := _why(ui,reason)
 	if ui.match_busy:
@@ -1541,15 +1599,15 @@ static func _render_training(ui,s: Dictionary,active: Dictionary,connected: bool
 	elif ui.planner_running or (ui.activity_busy and not connected and not ui.dm_waiting):
 		blocked="Сначала заверши текущее действие."
 	notice.text=str(ui.dm_notice) if not str(ui.dm_notice).is_empty() else (blocked if not blocked.is_empty() else "−1 энергия / 3 мин. Чем меньше игроков, тем ниже отдача.")
-	var join := root.find_child("DMJoin",true,false) as Button
+	var join := _server_control(root,"DMJoin") as Button
 	if is_instance_valid(join):
 		if not blocked.is_empty(): notice.text=blocked
-		notice.add_theme_color_override("font_color",Studio.GOLD if not blocked.is_empty() else MUTED)
+		_stable_ink(notice,Studio.GOLD if not blocked.is_empty() else MUTED)
 		join.text="Подключиться" if DM.can_join(c,ui.dm_server) else "Встать в очередь"
 		var allow_choice: bool=reason=="AIM_CUP" and not ui.match_busy and not ui.planner_running and not ui.activity_busy
 		join.disabled=not allow_choice and (not reason.is_empty() or not blocked.is_empty())
 		SharedSkin.set_button_hint(join,blocked)
-		var pro := root.find_child("DMJoinPro",true,false) as Button
+		var pro := _server_control(root,"DMJoinPro") as Button
 		if is_instance_valid(pro):
 			var elite := DM.tier(c)=="ELITE"
 			pro.disabled=join.disabled or not elite

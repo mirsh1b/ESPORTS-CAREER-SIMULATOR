@@ -1622,91 +1622,55 @@
       "id": "npc_0226",
       "name": "Dawy",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "b2795e7dbc0a0883f47b60d31dcea2751ef3f743",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "2eac067072e99791270b35c2f05e798f47a84a1a"
     },
     {
       "id": "npc_0227",
       "name": "Flierax",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e5029e90aff1a4918e7040a626d9d472247b36a5",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "f2a8a24afc84b718456e843a651aa77f27dbf2af"
     },
     {
       "id": "npc_0228",
       "name": "onic",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "eb0965762119d68fff54a08c5f4ee2344572671d",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "7d681e5134a7950138bde243f0689d8745b76804"
     },
     {
       "id": "npc_0229",
       "name": "zeRRoFIX",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "24fc4b43df1198143c976f62c5653a4b8bfe9ef9",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "367d0ec3835ce67a1595efe0c38baea48483740e"
     },
     {
       "id": "npc_0230",
       "name": "doc",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "f9ec1a6e34af89a986ce814ce1b43bfdc384854c",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "20c895c8da97538d8ee0f3ecc1f2b13a95babece"
     },
     {
       "id": "npc_0231",
       "name": "gafolo",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e8e10bf01c2b67c5b0112fdf39d12c2915ab4f08",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "7f5779cf02430b362174ae977de8ebcde149e588"
     },
     {
       "id": "npc_0232",
       "name": "koala",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "2f72725763fc95f3ee3606303ff6b2aa823a0945",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "6a32a6608e2ec58d07e9ad6177ad28a4914f79c0"
     },
     {
       "id": "npc_0233",
       "name": "maxxkor",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "29107be3b6116e681e338198e021ee96f338d9dc",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "14d37fc024168496723402ad071c12174dec6fff"
     },
     {
       "id": "npc_0234",
       "name": "rdnzao",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e7d927180b69b6034d1def124838f2b741e02d58",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "c27ca951301edac1c70773e312aa810f98b4887d"
     },
     {
       "id": "npc_0235",

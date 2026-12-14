@@ -929,17 +929,30 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 	for group in fixed_groups:
 		var valid := true
 		var ids: Array[String] = []
+		# Same youngest-member rule as Queue.group_since. Each owner and
+		# queue row is already resolved here to validate the assignment.
+		var since := -2147483648
 		for p in group:
 			var owner := Accounts.owner_id(str(p["id"]))
 			var row: Dictionary = entries.get(owner,{})
-			if row.is_empty() or int(row.get("until",0))<=now or int(row.get("since",now+1))>now or owner in ids:
+			if row.is_empty() or int(row.get("until",0))<=now:
+				valid=false
+				break
+			var joined := int(row.get("since",now+1))
+			if joined>now or owner in ids:
 				valid=false
 				break
 			ids.append(owner)
+			since=maxi(since,joined)
 		if not valid: continue
-		ids.sort()
-		var key := ",".join(PackedStringArray(ids))
-		out.append({"fixed":group,"since":Queue.group_since(entries,group,now),"key":key,"priority":RankedPolicy.priority_key(key,now)})
+		var key := ""
+		if ids.size()==1:
+			key=ids[0]
+		else:
+			if ids.is_empty(): since=now
+			ids.sort()
+			key=",".join(PackedStringArray(ids))
+		out.append({"fixed":group,"since":since,"key":key,"priority":RankedPolicy.priority_key(key,now)})
 	out.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a["since"])!=int(b["since"]): return int(a["since"])<int(b["since"])
 		if int(a["priority"])!=int(b["priority"]): return int(a["priority"])<int(b["priority"])
@@ -948,7 +961,7 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 
 # Do not split a ready paid pair to fill an unrelated lobby. Registered LFG
 # groups are protected separately by assemble_ranked and Queue.invite.
-static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loans: Array, fixed: Array, center: float, radius: int, now: int, compatible_paid: Array=[], explicit_groups: Array=[], entry_view: Variant=null) -> Array:
+static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loans: Array, fixed: Array, center: float, radius: int, now: int, compatible_paid: Array=[], explicit_groups: Array=[], entry_view: Variant=null, minimum_slots: int=0) -> Array:
 	var paid_pairs:=ranked_paid_pairs(career,candidates,duo_loans,now,explicit_ranked_owners(explicit_groups))
 	var protected: Dictionary = {}
 	var entries: Dictionary=entry_view if entry_view is Dictionary else Queue.entries_of(career)
@@ -964,6 +977,10 @@ static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loa
 	var pool := candidates.filter(func(p: Dictionary) -> bool:
 		if p in fixed or (has_protected and protected.has(Accounts.owner_id(str(p["id"])))): return false
 		return Queue.compatible_candidate(entries,p,center,radius,now))
+	# A failed attempt cannot use a rare substitution as the tenth player.
+	# Skip only the sort for a provably short pool. Keep full, ordered lists
+	# for diagnostics and controller block checks, including old-save repairs.
+	if pool.size()+2*compatible_paid.size()<minimum_slots: return pool
 	RankedPolicy.order_candidates(pool,center)
 	return pool
 
@@ -1368,10 +1385,11 @@ static func ranked_attempt(career: Dictionary, search: Dictionary, candidates: A
 	var radius := RankedPolicy.radius_at(center,int(search["since"]),now)
 	if radius<0: return {}
 	var paid_groups: Array=[]
-	var pool := ranked_candidate_pool(career,candidates,duo_loans,fixed,center,radius,now,paid_groups,explicit_groups,entry_view)
+	var blocked_by_anchor := fixed.any(func(person): return str(person["id"])=="you")
+	var minimum_slots := 0 if blocked_by_anchor else 10-fixed.size()
+	var pool := ranked_candidate_pool(career,candidates,duo_loans,fixed,center,radius,now,paid_groups,explicit_groups,entry_view,minimum_slots)
 	# A block is a pre-existing incompatibility between two accounts, not a
 	# priority. Filter it before assembly whenever the anchor makes it known.
-	var blocked_by_anchor := fixed.any(func(person): return str(person["id"])=="you")
 	if blocked_by_anchor:
 		pool=pool.filter(func(person): return not ranked_blocked(career,person))
 		paid_groups=paid_groups.filter(func(group): return not group.any(func(person): return ranked_blocked(career,person)))

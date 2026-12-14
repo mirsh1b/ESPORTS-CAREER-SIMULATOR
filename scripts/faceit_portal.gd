@@ -3,6 +3,7 @@ const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
 const ProfileFinish = preload("res://scripts/faceit_profile_finish.gd")
 const ProfileHUD = preload("res://scripts/faceit_profile_hud.gd")
+const LinkRequest = preload("res://scripts/faceit_link_request_ui.gd")
 const MatchmakingDesign = preload("res://scripts/faceit_matchmaking_design.gd")
 const AgeUI = preload("res://scripts/player_age_ui.gd")
 const UISizes = preload("res://scripts/interface_ui.gd")
@@ -602,9 +603,7 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	var link_ui = load("res://scripts/link_sections.gd")
 	var linked: bool=link_ui.faceit_connection(ui.career,profile,verification)
 	var person_visible: bool=str(profile["id"])=="you" or linked
-	var alias_owner: String=load("res://scripts/link_faceit_connections.gd").linked_alias_person(ui.career,profile)
-	# Only the explicit LINK shortcut is unlocked; the alias remains an account profile.
-	linked=linked or not alias_owner.is_empty()
+	# A private alias grant can unlock the shortcut, never the identity fields above.
 	if not person_visible:
 		club_tag=""
 		club_name=""
@@ -681,32 +680,22 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 		buttons.add_child(team_link)
 	for control in buttons.get_children():
 		if control is Button: ProfileHUD.button(ui,control,control.name!="FaceitProfileTeamLink" and str(profile["id"])!="you")
-	# Resolve the exact current account again at click time.
-	var link_id := str(profile["id"])
-	var link_account_uid := str(profile.get("account_uid",link_id))
-	var link := Button.new()
+	var link:=LinkRequest.new()
 	link.name="FaceitProfileLink"
-	link.text="Профиль LINK ↗" if linked else "Связь с LINK не раскрыта"
+	link.configure(ui,profile,true,ui.career.get("faceit_social",{}),linked)
 	link.icon=Art.nav_icon("LINK",false)
 	link.add_theme_constant_override("icon_max_width",17)
 	link.expand_icon=true
 	link.custom_minimum_size=Vector2(145,30)
-	link.disabled=not linked or ui.match_busy or ui.activity_busy or ui.planner_running or ui.room_open or ui.role_selecting or ui.dm_waiting
-	link.tooltip_text="Открыть привязанный профиль личности" if linked else "У этого аккаунта нет доступной привязки LINK"
 	buttons.add_child(link)
 	ProfileHUD.button(ui,link,false)
-	var accent := Color("#b39aff") if linked else Color("#91a6be")
-	for state in ["normal","hover","pressed","disabled"]:
-		var ink := accent if state=="hover" and linked else accent.darkened(0.55)
-		link.add_theme_stylebox_override(state,ui._make_style(Color("#20283c") if linked else Color("#142131"),ink,6))
+	var accent:=Color("#c1abff")
+	for state in ["normal","hover","pressed"]:
+		var ink:=accent if state=="hover" else accent.darkened(0.55)
+		link.add_theme_stylebox_override(state,ui._make_style(Color("#27213a") if state!="pressed" else Color("#382e54"),ink,6))
+	link.add_theme_stylebox_override("disabled",ui._make_style(Color("#142131"),Color("#374455"),6))
 	link.add_theme_color_override("font_color",accent)
-	link.add_theme_color_override("font_disabled_color",Color("#91a6be"))
-	link.pressed.connect(func():
-		if ui.active_page!="PROFILE" or ui.profile_id!=link_id or not ui.faceit_workspace: return
-		var current := World.profile(ui.career,link_id)
-		if link_id.begins_with("npc_alt_"):
-			if str(current.get("account_uid",link_id))==link_account_uid and not load("res://scripts/link_faceit_connections.gd").linked_alias_person(ui.career,current).is_empty(): ui._open_link_identity(link_id,link_account_uid)
-		elif link_ui.faceit_connection(ui.career,current): ui._open_link_identity(link_id))
+	link.add_theme_color_override("font_disabled_color",Color("#aab7ca"))
 	var elo_box := VBoxContainer.new()
 	elo_box.custom_minimum_size.x=124 if compact else 160
 	elo_box.size_flags_vertical=Control.SIZE_SHRINK_CENTER

@@ -31,6 +31,8 @@ const ChronicleUI = preload("res://scripts/npc_career_history_ui.gd")
 const Portal = preload("res://scripts/faceit_portal.gd")
 const MatchmakingDesign = preload("res://scripts/faceit_matchmaking_design.gd")
 const PrivateThread = preload("res://scripts/private_thread_ui.gd")
+const LinkRequest = preload("res://scripts/faceit_link_request_ui.gd")
+const LinkSender = preload("res://scripts/identity_communication.gd")
 const SocialDesign = preload("res://scripts/faceit_social_design.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -1407,7 +1409,7 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 	RuntimeUI.set_button_hint(join_party,ui._t("Finish the current activity first.") if busy else ui._t("LEAVE YOUR PARTY FIRST") if not ui.party_ids.is_empty() else ui._t("PLAYER UNAVAILABLE"))
 	actions.add_child(join_party)
 	if not restricted:
-		_faceit_request_button(ui,actions,s,id,p,busy)
+		_faceit_request_button(ui,actions,s,p)
 	var last:=PrivateThread.Moments.shared(s,id) if not restricted else {}
 	var discuss: Button
 	if not last.is_empty(): discuss=_recent_together(ui,details,last)
@@ -1439,10 +1441,12 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 			var total:=Dialogue.total_unread(s)
 			if nav!=null: nav.text="Диалоги"+(" (%d)"%total if total>0 else "")
 		return {"changed":changed,"confirmed":PrivateThread.Reads.confirmed(Dialogue.thread_messages(s,id),serials,"serial",func(row): return Dialogue.owner_read(s,id,row))}
+	var link_sender_uid:=LinkSender.active_uid(ui.career)
+	var link_peer_uid: String=links.faceit_profile_uid(p)
 	var extra:=func(column: Control,row: Dictionary):
 		var reply: Variant=row.get("reply")
 		if row.get("source")=="DIRECT" and reply is Dictionary and reply.get("link_shared",false)==true and links.faceit_shared_message_open(ui.career,p,row):
-			var shortcut: Button=ui._button("Открыть профиль LINK",_faceit_link_action.bind(ui,id,links.faceit_profile_uid(p)),false)
+			var shortcut: Button=ui._button("Открыть профиль LINK",LinkRequest.open_shared.bind(ui,id,link_peer_uid,link_sender_uid),false)
 			shortcut.name="SocialSharedLinkProfile"
 			SocialDesign.action(shortcut,false,"LINK_PROFILE")
 			column.add_child(shortcut)
@@ -1475,6 +1479,8 @@ static func _social_detail(ui, panel: Control, s: Dictionary, contacts: Array) -
 		load("res://scripts/social_dialogue_menu.gd").open(ui,id,input,current,presence_text(ui,id,shown),ui._t(Dialogue.relationship(s,id)),int(bond["trust"]),options)
 	var allow_party: bool=not invite.disabled and not joined and ui.npc_party_host.is_empty()
 	var composer:=PrivateThread.compose(ui,chat,s,id,false,status,str(ui.social_drafts.get(id,"")),eligible,guard,edited,commit,open_topics,allow_party)
+	composer.set_meta("link_peer_uid",link_peer_uid)
+	composer.set_meta("link_sender_uid",link_sender_uid)
 	if is_instance_valid(discuss):
 		discuss.disabled=not eligible
 		discuss.pressed.connect(func():
@@ -1519,57 +1525,21 @@ static func _recent_together(ui, parent: Control, game: Dictionary) -> Button:
 		LinkDesk.line(footer,"День %d"%int(game.day),14,SocialDesign.INK,false)
 	return discuss
 
-static func _faceit_request_button(ui, actions: Control, s: Dictionary, id: String, p: Dictionary, busy: bool) -> void:
-	var link_requests=load("res://scripts/link_faceit_connections.gd")
-	var request_info: Dictionary=link_requests.faceit_request_info(ui.career,s,id,p,Dialogue.minute(ui.career))
-	var request_state: String=str(request_info["state"])
-	var phase: String=str(request_info.get("phase",""))
-	var caption: String={"OPEN":"Профиль LINK","WAIT":"LINK: отправлено","COOLDOWN":"LINK: позже","REGISTER":"Создать LINK","UNAVAILABLE":"LINK недоступен"}.get(request_state,"Попросить LINK")
-	if request_state=="WAIT" and phase=="READ": caption="LINK: прочитано"
-	if request_state=="COOLDOWN":
-		caption="LINK: отменён" if phase=="WITHDRAWN" else "LINK: "+link_requests.faceit_request_wait_text(int(request_info["remaining"]))
-	var link_action: Button=ui._button(caption,_faceit_link_action.bind(ui,id,link_requests.faceit_profile_uid(p)),false)
+static func _faceit_request_button(ui, actions: Control, s: Dictionary, p: Dictionary) -> void:
+	var link_action:=LinkRequest.new()
 	link_action.name="SocialOpenLinkProfile"
+	link_action.configure(ui,p,false,s)
 	SocialDesign.action(link_action,false,"LINK_PROFILE")
-	if request_state=="OPEN":
-		link_action.add_theme_stylebox_override("normal",SocialDesign.skin(Color("#292335"),Color("#68528d"),10,5))
-		link_action.add_theme_color_override("font_color",Color("#d9c7ff"))
-	link_action.disabled=busy or request_state not in ["OPEN","ASK","REGISTER"] or (request_state=="ASK" and not Rules.can_message(ui.career,id))
-	var hint: String={"OPEN":"Открыть доступный профиль LINK.","ASK":"Вставить в черновик просьбу поделиться личным LINK. Общение и совместные игры помогают заслужить доверие.","WAIT":"Просьба отправлена. Собеседник может ответить позднее или не ответить.","COOLDOWN":"Повторная просьба пока недоступна.","REGISTER":"Открыть свой LINK и зарегистрироваться. Затем вернись к другу.","UNAVAILABLE":"Нет доступного аккаунта FACEIT."}.get(request_state,"")
-	if phase=="READ": hint="Собеседник прочитал просьбу. Ответа ещё нет."
-	elif phase=="WITHDRAWN": hint="Собеседник прочитал отмену просьбы."
-	elif phase=="ANSWERED": hint="Собеседник ответил. Ответ находится в переписке; профиль пока недоступен."
-	elif phase=="EXPIRED": hint="Срок ожидания истёк. Собеседник не ответил на просьбу вовремя."
-	if bool(request_info.get("other_account",false)): hint+=" Запрос уже был отправлен с другого FACEIT-аккаунта."
-	if int(request_info.get("remaining",0))>0: hint+=" Повторить через: "+link_requests.faceit_request_wait_text(int(request_info["remaining"]))
-	if request_state=="ASK" and not Rules.can_message(ui.career,id): hint="Переписка с этим игроком недоступна."
-	link_action.tooltip_text=hint
+	link_action.add_theme_stylebox_override("normal",SocialDesign.skin(Color("#292335"),Color("#68528d"),10,5))
+	link_action.add_theme_color_override("font_color",Color("#d9c7ff"))
 	actions.add_child(link_action)
-
-# Recheck the selected account at click time; never navigate using a stale
-# card or reveal an unshared physical identity from an alias.
-static func _faceit_link_action(ui,id: String,expected_uid: String) -> void:
-	if not is_instance_valid(ui) or not ui.faceit_workspace or ui.active_page!="SOCIAL" or ui.social_tab not in ["FRIENDS","MESSAGES"] or ui.social_contact_id!=id: return
-	if ui.match_busy or ui.activity_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting: return
-	var p:=World.profile(ui.career,id)
-	var api=load("res://scripts/link_faceit_connections.gd")
-	if p.is_empty() or expected_uid.is_empty() or api.faceit_profile_uid(p)!=expected_uid: return
-	var state: String=api.faceit_request_state(ui.career,Rules.social(ui.career),id,p,Dialogue.minute(ui.career))
-	if ui.active_page!="SOCIAL" or not ui.faceit_workspace or ui.social_tab not in ["FRIENDS","MESSAGES"] or ui.social_contact_id!=id: return
-	if state=="OPEN":
-		ui._open_link_identity(id,expected_uid)
-	elif state=="REGISTER":
-		ui._set_social_tab("LINK_PROFILE")
-	elif state=="ASK" and Rules.can_message(ui.career,id):
-		var input:=ui.page_container.find_child("SocialMessageInput",true,false) as LineEdit
-		if input!=null: PrivateThread.draft(input,api.FACEIT_REQUEST_TEXT)
 
 static func _submit_message(ui,id: String,input: LineEdit, account: String, state: Dictionary) -> void:
 	if not is_instance_valid(ui) or not is_instance_valid(input) or not input.is_visible_in_tree() or input.is_queued_for_deletion(): return
 	if ui.active_page!="SOCIAL" or not ui.faceit_workspace or ui.social_tab not in ["MESSAGES","FRIENDS"] or ui.social_contact_id!=id or Accounts.active_id(ui.career)!=account or not is_same(state,Rules.social(ui.career)): return
 	if ui.match_busy or ui.activity_busy or ui.planner_running or ui.room_open or ui.dm_waiting or ui.role_selecting or not Rules.can_message(ui.career,id): return
 	var value:=input.text.strip_edges()
-	if not value.is_empty(): ui._send_social_message(id,value)
+	if not value.is_empty() and LinkRequest.can_submit(ui,id,input,value): ui._send_social_message(id,value)
 	if is_instance_valid(input) and input.is_visible_in_tree(): input.editable=true
 
 static func _social_menu_action(action: int, ui, panel: Control, s: Dictionary, contacts: Array, id: String, nickname: String) -> void:

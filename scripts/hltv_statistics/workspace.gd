@@ -11,11 +11,12 @@ const Stats=preload("res://scripts/pro_stats.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Roles=preload("res://scripts/role_choice.gd")
 const Names=preload("res://scripts/game_data.gd")
+const Cups=preload("res://scripts/hltv_statistics/cup_index.gd")
 const Grid=preload("res://scripts/hltv_statistics/table.gd")
 const Detail=preload("res://scripts/hltv_statistics/feature.gd")
 const TABS:=[["players","Игроки",178],["teams","Команды",188],["events","Турниры",182],["results","Результаты",217],["roster","Составы",146]]
 const BASE_MAPS:=["MIRAGE","INFERNO","ANCIENT","NUKE","ANUBIS"]
-const SEARCH:={"players":"Найти игрока","teams":"Найти команду","events":"Найти турнир","results":"Команда или турнир","roster":"Игрок или команда"}
+const SEARCH:={"players":"Найти игрока","teams":"Найти команду","events":"Турнир или победитель","results":"Команда или турнир","roster":"Игрок или команда"}
 var host
 var opts:Dictionary
 var maps:Array
@@ -28,6 +29,8 @@ var pad:float
 var width:float
 var selected:int
 var counts:Dictionary
+var cup_index:Dictionary
+var cup_mode:=false
 var pending:=false
 var search:LineEdit
 var restore_search:=false
@@ -40,9 +43,12 @@ func show_view(ui,options:Dictionary,source:Array,top:String,detail:bool,limit:i
 	active=top
 	article=detail
 	page_size=limit
-	custom_minimum_size=Vector2(1840,184 if article else 1056)
+	cup_mode=filtered_view=="events" or (filtered_view=="group" and str(opts.group_key)=="event")
+	custom_minimum_size=Vector2(1840,(149 if article else 942) if cup_mode else (184 if article else 1056))
 	size_flags_vertical=Control.SIZE_FILL if article else Control.SIZE_EXPAND_FILL
-	counts={"players":Scene.player_index(ui).size(),"teams":Scene.archive_groups(ui,"team").size(),"events":Scene.archive_groups(ui,"event").size(),"results":Scene.archive_cache(ui).valid.size()}
+	var archive:=Scene.archive_cache(ui)
+	cup_index=Cups.catalog(ui.career,archive)
+	counts={"players":Scene.player_index(ui).size(),"teams":Scene.archive_groups(ui,"team").size(),"events":cup_index.groups.size(),"results":archive.valid.size()}
 	if not article: _prepare()
 	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
 	_queue_layout()
@@ -61,9 +67,14 @@ func _prepare()->void:
 			var is_team:=filtered_view=="teams"
 			var group_key:="team" if is_team else "event"
 			var all:bool=maps.size()==int(counts.results)
-			var groups:=Scene.archive_groups(host,group_key) if all else Stats.groups(maps,group_key)
+			var groups:Array
+			if is_team:groups=Scene.archive_groups(host,group_key) if all else Stats.groups(maps,group_key)
+			else:
+				var filtered:bool=not all or opts.days!=0 or opts.team!="" or opts.event!="" or opts.tier!="" or opts.map!=""
+				groups=Cups.groups(cup_index,maps,opts) if filtered else cup_index.groups
 			for g in groups:
-				var caption:=Names.club_display_name(str(g.name)) if is_team else str(g.name)
+				var caption:=Names.club_display_name(str(g.name)) if is_team else Cups.title(g)
+				if not is_team and not Cups.champion(g).is_empty():caption+=" "+Names.club_display_name(Cups.champion(g))
 				if query.is_empty() or caption.to_lower().contains(query) or str(g.name).to_lower().contains(query):
 					rows.append(g)
 		"results":
@@ -100,7 +111,7 @@ func _prepare()->void:
 			var x:=_value(a,sort_key)
 			var y:=_value(b,sort_key)
 			if x<0 or y<0:return x>y
-			if is_equal_approx(x,y):return str(a.name)<str(b.name)
+			if is_equal_approx(x,y):return key_for(a)<key_for(b) if filtered_view=="events" else str(a.name)<str(b.name)
 			return x<y if asc else x>y)
 	opts.page=clampi(int(opts.page),0,maxi(0,ceili(float(rows.size())/page_size)-1))
 	selected=int(opts.page)*page_size
@@ -112,9 +123,15 @@ func _prepare()->void:
 				break
 
 func key_for(p:Dictionary)->String:
-	return str(p.get("id",p.get("name","")))
+	return str(p.get("cup_key",p.get("id",p.get("name",""))))
+
+func event_route(p:Dictionary)->Dictionary:
+	var title:=str(p.get("event",p.get("name","")))
+	var edition:=str(p.get("cup_key",cup_index.by_map.get(int(p.get("id",-1)),"")))
+	return {"key":"event","name":title,"cup_key":edition}
 
 func _value(p:Dictionary,k:String)->float:
+	if k=="last_day" and int(p.get("last_day",0))==0:return -1.0
 	if k=="wr":return float(p.wins)/maxf(1.0,float(p.maps))
 	if k=="people":return float(p.players.size())
 	return float(p.get(k,-1))
@@ -135,8 +152,8 @@ func _rebuild()->void:
 	_title()
 	if article:return
 	_filters()
-	var y:=298.0
-	var h:=minf(size.y-y-24,978)
+	var y:=248.0 if cup_mode else 298.0
+	var h:=minf(size.y-y-20,797) if cup_mode else minf(size.y-y-24,978)
 	if rows.is_empty():
 		_empty(y,h)
 		return
@@ -159,24 +176,27 @@ func _navigate(key:String)->void:
 		Routes._route(key,{},host)
 
 func _title()->void:
-	K.txt(self,"Статистика",pad,94,310,83,44,K.WHITE,true)
+	var rail_y:=93.0 if cup_mode else 108.0
+	var rail_h:=48.0 if cup_mode else 58.0
+	var btn_h:=38.0 if cup_mode else 46.0
+	K.txt(self,"Статистика",pad,rail_y if cup_mode else 94,310,rail_h if cup_mode else 83,34 if cup_mode else 44,K.WHITE,true)
 	var x:=pad+314
-	var rail:=K.block(self,x,108,943,58,Color("#101b29"),K.LINE,11)
+	var rail:=K.block(self,x,rail_y,943,rail_h,Color("#101b29"),K.LINE,11)
 	rail.name="HLTVOverviewMetrics"
 	x=6
 	for item in TABS:
 		var key:=str(item[0])
 		var w:=float(item[2])
 		var on:=key==active
-		var b:=K.btn(rail,item[1],x,6,w,46,emit_action.bind("tab",{"key":key}),Color("#1c3c5d") if on else K.CLEAR,Color("#355f85") if on else K.CLEAR,8,Color("#203e5c"))
+		var b:=K.btn(rail,item[1],x,(rail_h-btn_h)/2,w,btn_h,emit_action.bind("tab",{"key":key}),Color("#1c3c5d") if on else K.CLEAR,Color("#355f85") if on else K.CLEAR,8,Color("#203e5c"))
 		b.name="ProStatsTab_"+key
 		b.accessibility_name=str(item[1])
 		if key=="roster":
-			K.txt(b,item[1],0,0,w,46,18,K.WHITE if on else K.MUTED,on,K.MID)
+			K.txt(b,item[1],0,0,w,btn_h,17 if cup_mode else 18,K.WHITE if on else K.MUTED,on,K.MID)
 			b.tooltip_text="Текущие действующие составы клубов"
 		else:
-			K.txt(b,item[1],13,0,w-76,46,18,K.WHITE if on else K.MUTED,on,K.MID)
-			var count:=K.block(b,w-63,9,54,28,Color("#2a547b") if on else K.HIGH,K.CLEAR,6)
+			K.txt(b,item[1],13,0,w-76,btn_h,17 if cup_mode else 18,K.WHITE if on else K.MUTED,on,K.MID)
+			var count:=K.block(b,w-63,(btn_h-28)/2,54,28,Color("#2a547b") if on else K.HIGH,K.CLEAR,6)
 			count.name="HLTVOverviewMetric_"+key
 			K.txt(count,str(counts[key]),0,0,54,28,16,K.WHITE if on else K.MUTED,true,K.MID)
 			b.tooltip_text="Карт в архиве: "+str(counts.results) if key=="results" else str(item[1])+" в архиве: "+str(counts[key])
@@ -190,12 +210,13 @@ func _title()->void:
 		K.txt(b,"Обычная таблица" if more else "Больше столбцов",52,0,177,48,17,K.INK,true)
 	elif article:
 		var scope:="Профиль игрока  /  Официальные карты" if filtered_view=="player" else "Официальные матчи  /  Весь архив"
-		K.txt(self,scope,edge-415,108,415,58,17,K.MUTED,false,K.END)
+		if cup_mode:scope="Турниры   /   Официальные карты"
+		K.txt(self,scope,edge-415,rail_y,415,rail_h,17,K.MUTED,false,K.END)
 	else:
-		K.txt(self,"Действующие контракты" if filtered_view=="roster" else "Архив официальных карт",edge-420,108,420,58,18,K.MUTED,false,K.END)
+		K.txt(self,"Действующие контракты" if filtered_view=="roster" else "Архив официальных карт",edge-420,rail_y,420,rail_h,18,K.MUTED,false,K.END)
 
 func _filters()->void:
-	var bar:=K.block(self,pad,185,width,93,K.CARD,K.LINE,13)
+	var bar:=K.block(self,pad,150 if cup_mode else 185,width,86 if cup_mode else 93,K.CARD,K.LINE,10 if cup_mode else 13)
 	bar.name="HLTVListFiltersFrame"
 	var w:=width-36
 	var search_w:=w*0.222
@@ -215,8 +236,9 @@ func _filters()->void:
 		K.txt(bar,"Клубов: %d    /    Игроков: %d"%[counts.roster_clubs.size(),counts.roster_total],x,22,width-158-x,48,17,K.MUTED)
 	else:
 		var tour:Array=[""]
-		for g in Scene.archive_groups(host,"event"):
-			if not str(g.name).is_empty():tour.append(str(g.name))
+		# Filters still select a title across editions, unlike a row link.
+		for g in cup_index.groups:
+			if not str(g.name).is_empty() and not str(g.name) in tour:tour.append(str(g.name))
 		var clubs:Array=[""]
 		for g in Scene.archive_groups(host,"team"):clubs.append(str(g.name))
 		var values:Array=[""]+BASE_MAPS

@@ -1,6 +1,7 @@
 extends RefCounted
 
 const K=preload("res://scripts/hltv_teams/kit.gd")
+const Cups=preload("res://scripts/hltv_statistics/cup_index.gd")
 const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Portal=preload("res://scripts/hltv_design.gd")
@@ -17,21 +18,22 @@ static func draw(u,t:Control,w:float,h:float)->void:
 	var v:=str(u.filtered_view)
 	var offset:=int(u.opts.page)*int(u.page_size)
 	var end:=mini(u.rows.size(),offset+int(u.page_size))
-	var row_h:=floorf((h-166.0)/u.page_size)
-	var top:=108.0
+	var compact:=v=="events"
+	var row_h:=minf(43.0,floorf((h-146.0)/u.page_size)) if compact else floorf((h-166.0)/u.page_size)
+	var top:=89.0 if compact else 108.0
 	var fmt:=_columns(u,w)
-	K.txt(t,HEADERS[v],25,4,375,57,25,K.WHITE,true)
+	K.txt(t,HEADERS[v],25,2 if compact else 4,375,44 if compact else 57,21 if compact else 25,K.WHITE,true)
 	var count:=str(u.rows.size())
-	var head_w:float={"players":268,"teams":300,"events":303,"results":266,"roster":252}.get(v,260)
-	var badge:=K.block(t,head_w,17,68,31,K.HIGH,K.CLEAR,7)
+	var head_w:float={"players":268,"teams":300,"events":255,"results":266,"roster":252}.get(v,260)
+	var badge:=K.block(t,head_w,9 if compact else 17,68,31,K.HIGH,K.CLEAR,7)
 	K.txt(badge,count,0,0,68,31,17,K.SKY,true,K.MID)
 	var note:="Карты: %d из %d"%[u.maps.size(),u.counts.results]
 	if v=="roster":note="Статистика по всем доступным картам"
 	elif v=="players":note+="    ·    Рейтинг игры, не официальный рейтинг HLTV"
 	if int(u.host.career.get("pro_stats",{}).get("discarded",0))>0:note="Архив: последние %d карт    /    "%Stats.MAX_MAPS+note
-	K.txt(t,note,379,6,w-407,55,16,K.MUTED,false,K.END)
-	var header:=K.block(t,1,63,w-2,45,K.DARK)
-	K.txt(header,"№",8,0,58,45,16,K.DIM,true,K.MID)
+	K.txt(t,note,379,2 if compact else 6,w-407,45 if compact else 55,16,K.MUTED,false,K.END)
+	var header:=K.block(t,1,49 if compact else 63,w-2,40 if compact else 45,K.DARK)
+	K.txt(header,"№",8,0,58,header.size.y,16,K.DIM,true,K.MID)
 	for col in fmt:
 		_heading(u,header,col)
 	for i in range(offset,end):
@@ -40,7 +42,7 @@ static func draw(u,t:Control,w:float,h:float)->void:
 		var active:bool=i==u.selected
 		var line:=K.btn(t,"Выбрать для просмотра",1,y,w-2,row_h,u.emit_action.bind("selection",{"value":u.key_for(p)}),K.SELECTED if active else K.CARD,K.CLEAR,0,Color("#1c3046"))
 		line.name="StatisticsSelect_"+str(i)
-		line.accessibility_name="Просмотреть: "+str(p.get("name",str(p.get("map",""))))
+		line.accessibility_name="Просмотреть: "+(Cups.title(p) if compact else str(p.get("name",str(p.get("map","")))))
 		if active:K.block(line,0,2,4,row_h-4,K.BLUE,K.CLEAR,2)
 		K.txt(line,str(i+1),8,0,58,row_h,17,K.SKY if active else K.DIM,active,K.MID)
 		for c in fmt:_cell(u,line,p,c,i,row_h,active)
@@ -68,7 +70,7 @@ static func _columns(u,w:float)->Array:
 		"teams":
 			cols=[["team","Команда",30],["people","Игроки",11],["maps","Карты",10],["rounds","Раунды",11],["wins","Победы",11],["wr","Победы, %",12],["last_day","Последняя карта",15]]
 		"events":
-			cols=[["event","Турнир",38],["people","Игроки",13],["maps","Карты",14],["rounds","Раунды",14],["last_day","Последняя карта",21]]
+			cols=[["event","Турнир",29],["champion","Победитель",24],["people","Игроки",10],["maps","Карты",10],["rounds","Раунды",10],["last_day","Последняя карта",17]]
 		"results":
 			cols=[["date","Завершение",17],["event","Турнир",24],["map","Карта",10],["a","Команда",20],["score","Счёт",9],["b","Команда",20]]
 		"roster":
@@ -91,17 +93,17 @@ static func _heading(u,t:Control,c:Array)->void:
 	var x:=float(c[3])
 	var w:=float(c[4])
 	if not TIPS.has(key):
-		var align:=K.START if key in ["id","clubs","role","event","team","b"] else (K.END if key=="a" else K.MID)
-		K.txt(t,str(c[1]),x+5,0,w-10,45,16,K.MUTED,true,align)
+		var align:=K.START if key in ["id","clubs","role","event","champion","team","b"] else (K.END if key=="a" else K.MID)
+		K.txt(t,str(c[1]),x+5,0,w-10,t.size.y,16,K.MUTED,true,align)
 		return
 	var current:=str(u.opts.get("sort" if u.filtered_view=="players" else "sort_"+u.filtered_view,""))
 	var on:=key==current
 	var asc:=bool(u.opts.get("ascending" if u.filtered_view=="players" else "ascending_"+u.filtered_view,false))
-	var b:=K.hit(t,str(TIPS[key])+"\nНажмите, чтобы изменить порядок",x+1,3,w-2,39,u.emit_action.bind("sort",{"key":key}))
+	var b:=K.hit(t,str(TIPS[key])+"\nНажмите, чтобы изменить порядок",x+1,3,w-2,t.size.y-6,u.emit_action.bind("sort",{"key":key}))
 	b.name="ProStatsSort_"+key
 	b.accessibility_name="Сортировать: "+str(TIPS[key])
-	if on:K.block(b,0,0,w-2,39,K.SELECTED,K.CLEAR,6)
-	K.txt(b,str(c[1]),1,0,w-20 if on else w-4,39,16,K.SKY if on else K.MUTED,true,K.MID)
+	if on:K.block(b,0,0,w-2,b.size.y,K.SELECTED,K.CLEAR,6)
+	K.txt(b,str(c[1]),1,0,w-20 if on else w-4,b.size.y,16,K.SKY if on else K.MUTED,true,K.MID)
 	if on:
 		var arrow:=K.icon(b,"down",w-25,11,17,K.SKY)
 		arrow.flip_v=asc
@@ -143,9 +145,16 @@ static func _cell(u,line:Button,p:Dictionary,c:Array,i:int,h:float,on:bool)->voi
 		"team":
 			var tag:=str(p.get("team",p.name))
 			club(u,line,tag,x,w,h,"HLTVGroup_team_"+str(i) if u.filtered_view=="teams" else "HLTVRosterClub_"+str(i))
+		"champion":
+			var winner:=Cups.champion(p)
+			if not winner.is_empty():
+				club(u,line,winner,x,w,h,"HLTVCupWinner_"+str(i))
+			else:
+				var active:bool=not p.cup.is_empty() and not p.cup.finished and not p.cup.blocked
+				K.txt(line,"Идёт турнир" if active else "—",x+6,0,w-12,h,16,K.SKY if active else K.DIM)
 		"event":
-			var title:=str(p.get("event",p.get("name","")))
-			var b:=K.hit(line,"История турнира "+title,x,1,w-2,h-2,u.emit_action.bind("group",{"key":"event","name":title}))
+			var title:=Cups.title(p)
+			var b:=K.hit(line,"История турнира "+title,x,1,w-2,h-2,u.emit_action.bind("group",u.event_route(p)))
 			b.name="HLTVGroup_event_"+str(i)
 			b.accessibility_name=b.tooltip_text
 			MapMeta.badge(b,p,4,(h-31)*0.5)
@@ -159,7 +168,7 @@ static func _cell(u,line:Button,p:Dictionary,c:Array,i:int,h:float,on:bool)->voi
 			var clock:=MapMeta.time_text(p)
 			K.txt(line,clock,x+w-56,0,53,h,16,K.DIM if clock=="—" else K.SKY,true)
 		"last_day":
-			K.txt(line,Calendar.date_text(int(p.last_day)),x,0,w,h,16,K.MUTED,false,K.MID)
+			K.txt(line,Calendar.date_text(int(p.last_day)) if int(p.last_day)>0 else "—",x,0,w,h,16,K.MUTED,false,K.MID)
 		"score":
 			var b:=K.btn(line,"Протокол карты",x+4,(h-35)*0.5,w-8,35,u.emit_action.bind("match",{"id":p.id}),K.DARK,K.LINE,6)
 			b.name="HLTVMatch_"+str(p.id)
@@ -214,9 +223,10 @@ static func elo(u,parent:Control,p:Dictionary,x:float,w:float,h:float)->void:
 # A short list leaves room to compare the actual map pool of the selection.
 # It is derived from the same filtered maps and never goes into saved data.
 static func _map_summary(u,t:Control,w:float,h:float,top:float,team:bool)->void:
-	var title:=str(u.rows[u.selected].name)
+	var chosen:Dictionary=u.rows[u.selected]
+	var title:=str(chosen.name)
 	var played:Dictionary={}
-	for m in u.maps:
+	for m in chosen.get("records",u.maps):
 		if team and not title in [m.a,m.b]:continue
 		if not team and title!=m.event:continue
 		if str(m.map).is_empty(): continue
@@ -234,7 +244,7 @@ static func _map_summary(u,t:Control,w:float,h:float,top:float,team:bool)->void:
 	var y:=top+26
 	var tile_h:=minf(184,h-72-y-56)
 	if tile_h<108:return
-	K.txt(t,("Частые карты: " if keys.size()>5 else "Карты: ")+(Names.club_display_name(title) if team else title),25,y,w-52,42,21,K.WHITE,true)
+	K.txt(t,("Частые карты: " if keys.size()>5 else "Карты: ")+(Names.club_display_name(title) if team else Cups.title(chosen)),25,y,w-52,42,21,K.WHITE,true)
 	for j in count:
 		var k:=str(keys[j])
 		var item:Dictionary=played[k]
@@ -262,7 +272,8 @@ static func historical(u,parent:Control,ranking:Array)->void:
 	var grid:=Control.new()
 	grid.name="HLTVArchiveLeaders"
 	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	grid.custom_minimum_size.y=48+rows.size()*51
+	var compact:bool=u.opts.get("group_key")=="event"
+	grid.custom_minimum_size.y=(38+rows.size()*40) if compact else (48+rows.size()*51)
 	parent.add_child(grid)
 	grid.resized.connect(_draw_history.bind(u,grid,rows))
 	_draw_history(u,grid,rows)
@@ -272,14 +283,17 @@ static func _draw_history(u,grid:Control,rows:Array)->void:
 	K.wipe(grid)
 	var w:=grid.size.x
 	var fmt:=_columns(u,w)
-	K.block(grid,0,0,w,47,K.DARK,K.CLEAR,7)
-	K.txt(grid,"№",8,0,58,47,16,K.DIM,true,K.MID)
+	var compact:bool=u.opts.get("group_key")=="event"
+	var heading:=37 if compact else 47
+	var step:=40 if compact else 51
+	K.block(grid,0,0,w,heading,K.DARK,K.CLEAR,7)
+	K.txt(grid,"№",8,0,58,heading,16,K.DIM,true,K.MID)
 	for col in fmt:
-		K.txt(grid,col[1],col[3]+5,0,col[4]-10,47,16,K.MUTED,true,K.START if col[0] in ["clubs","id"] else K.MID)
+		K.txt(grid,col[1],col[3]+5,0,col[4]-10,heading,16,K.MUTED,true,K.START if col[0] in ["clubs","id"] else K.MID)
 	for i in rows.size():
 		var p:Dictionary=rows[i]
-		var line:=K.hit(grid,"Статистика игрока "+str(p.name),0,48+i*51,w,51,u.emit_action.bind("player",{"id":p.id,"name":p.name}))
+		var line:=K.hit(grid,"Статистика игрока "+str(p.name),0,heading+1+i*step,w,step,u.emit_action.bind("player",{"id":p.id,"name":p.name}))
 		line.accessibility_name=line.tooltip_text
-		K.txt(line,str(i+1),8,0,58,51,17,K.DIM,false,K.MID)
-		for col in fmt:_cell(u,line,p,col,i,51,false)
-		K.block(line,15,50,w-30,1,K.LINE)
+		K.txt(line,str(i+1),8,0,58,step,17,K.DIM,false,K.MID)
+		for col in fmt:_cell(u,line,p,col,i,step,false)
+		K.block(line,15,step-1,w-30,1,K.LINE)

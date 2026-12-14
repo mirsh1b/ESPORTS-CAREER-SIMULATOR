@@ -31,6 +31,8 @@ const RED := SheetKit.RED
 const PAGE_SIZE := 12
 const HISTORY_SIZE := 20
 const MatchSheet = preload("res://scripts/hltv_statistics/match_sheet.gd")
+const CupBracket = preload("res://scripts/hltv_statistics/cup_bracket.gd")
+const CupIndex = preload("res://scripts/hltv_statistics/cup_index.gd")
 const CupMaps = preload("res://scripts/hltv_statistics/cup_maps.gd")
 const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const BROADCAST_HOME := SheetKit.SKY
@@ -41,7 +43,7 @@ const BROADCAST_MUTED := Color("#a5b8ca")
 static func loc(_ui,_en: String,ru: String) -> String:
 	return ru
 
-static func panel(ui,parent: Control,title: String = "") -> VBoxContainer:
+static func panel(ui,parent: Control,title: String = "",compact: bool = false) -> VBoxContainer:
 	var outer := PanelContainer.new()
 	outer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	outer.add_theme_stylebox_override("panel",SheetKit.skin(PANEL,LINE,14))
@@ -49,10 +51,10 @@ static func panel(ui,parent: Control,title: String = "") -> VBoxContainer:
 	parent.add_child(outer)
 	var margin := MarginContainer.new()
 	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+edge,14)
+		margin.add_theme_constant_override("margin_"+edge,8 if compact else 14)
 	outer.add_child(margin)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation",10)
+	box.add_theme_constant_override("separation",4 if compact else 10)
 	margin.add_child(box)
 	if not title.is_empty():
 		box.add_child(ui._label(title,18,BLUE,true))
@@ -79,7 +81,7 @@ static func build(ui) -> void:
 	body.add_theme_constant_override("separation",14)
 	inset.add_child(body)
 	body.set_meta("board",board)
-	var opts := {"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","sort":"rating","page":0,"view":"players","player":"","match":0,"expanded":false,"player_tab":"overview","back":[],"group":"","group_key":"","history_days":0,"history_map":"","history_outcome":"","history_order":"date","player_name":""}
+	var opts := {"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","sort":"rating","page":0,"view":"players","player":"","match":0,"expanded":false,"player_tab":"overview","back":[],"group":"","group_key":"","cup_key":"","history_days":0,"history_map":"","history_outcome":"","history_order":"date","player_name":""}
 	# Automatic world-clock refresh must preserve filters, match details and back stack.
 	if bool(ui.get("live_page_refreshing")):
 		var saved: Variant=ui.get_meta("hltv_statistics_view_state",{})
@@ -174,11 +176,24 @@ static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Di
 		"tab": _view(ui,body,opts,key);return
 		"page": _page(ui,body,opts,int(d.delta));return
 		"player": _player(ui,body,opts,str(d.id),str(d.name));return
+		"cup_back": _back(ui,body,opts);return
+		"cup_edition":
+			if v!="group" or opts.group_key!="event":return
+			opts.cup_key=str(d.cup_key)
+			opts.page=0
+			_render(ui,body,opts)
+			_scroll(ui,0)
+			return
 		"group":
 			if v=="group" and str(opts.group)==str(d.name) and str(opts.group_key)==key:
 				if key=="team":ui._open_club_page(str(d.name))
 				return
-			_group(ui,body,opts,key,str(d.name))
+			var edition:=str(d.get("cup_key",""))
+			if key=="event" and v=="match":
+				# The protocol header knows the title, not the edition.
+				var board:=body.get_meta("board") as LiveSheet
+				edition=str(board.cup_index.by_map.get(int(opts["match"]),CupIndex.ALL))
+			_group(ui,body,opts,key,str(d.name),edition)
 			return
 		"match": _match(ui,body,opts,int(d.id));return
 		"selection":
@@ -282,8 +297,8 @@ static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_na
 static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
 	_enter(ui,body,opts,"match",{"match":id})
 
-static func _group(ui,body: VBoxContainer,opts: Dictionary,key: String,name: String) -> void:
-	_enter(ui,body,opts,"group",{"group":name,"group_key":key})
+static func _group(ui,body: VBoxContainer,opts: Dictionary,key: String,name: String,cup_key: String = "") -> void:
+	_enter(ui,body,opts,"group",{"group":name,"group_key":key,"cup_key":cup_key})
 
 static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	if not is_instance_valid(body):
@@ -309,6 +324,7 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	else:
 		maps=HLTVDirectory.filtered(ui,int(opts.days),str(opts.tier),str(opts.map),str(opts.event),str(opts.team))
 	board.show_view(ui,opts,maps,top_view,detail,PAGE_SIZE)
+	body.add_theme_constant_override("separation",7 if board.cup_mode else 14)
 	body.set_meta("hltv_page",int(opts.page))
 	if not detail: return
 	if int(Stats.state(ui.career).discarded)>0:
@@ -448,7 +464,8 @@ static func _result_event_link(ui,parent: Control,body: VBoxContainer,opts: Dict
 	var tier := str(m.get("tier",""))
 	var event_name := str(m.get("event",""))
 	var caption := tier+" · "+event_name if not tier.is_empty() else event_name
-	var link := _action(ui,caption,_group.bind(ui,body,opts,"event",event_name))
+	var board:=body.get_meta("board") as LiveSheet
+	var link := _action(ui,caption,_group.bind(ui,body,opts,"event",event_name,str(board.event_route(m).cup_key)))
 	link.name="HLTVMatchEvent_"+str(m["id"])
 	link.add_theme_font_size_override("font_size",12)
 	link.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -544,6 +561,46 @@ static func _highlight(ui,parent: Control,body: VBoxContainer,opts: Dictionary,m
 		row.add_child(ui._label("  %.2f RTG    %.1f ADR"%[player.rating,player.adr],15,GREEN,true))
 	side.add_child(_action(ui,"Открыть матч   →",_match.bind(ui,body,opts,int(m.id)),true))
 
+# Edition selection is a navigation value, not a save field. Keep a combined
+# view available for the old title-wide map and player statistics.
+static func _cup_view(ui,body:VBoxContainer,opts:Dictionary,title:String)->void:
+	var board:=body.get_meta("board") as LiveSheet
+	var index:Dictionary=board.cup_index
+	var choices:Array=[]
+	for entry in index.groups:
+		if str(entry.name)==title:choices.append(entry)
+	if choices.is_empty():
+		_back_button(ui,body,opts)
+		body.add_child(ui._label("В архиве не осталось протоколов этого турнира.",16,MUTED,true))
+		return
+	var key:=str(opts.get("cup_key",""))
+	var selected:Dictionary=choices[0] if key.is_empty() and choices.size()==1 else index.by_key.get(key,{})
+	if selected.is_empty() or str(selected.name)!=title:
+		var all:Array=[]
+		for group in choices:all.append_array(group.records)
+		if all.is_empty():
+			selected=choices[0]
+		else:
+			selected=Stats.groups(all,"event")[0]
+			selected.records=all
+			selected.cup_key=CupIndex.ALL
+			selected.cup={}
+	opts.cup_key=selected.cup_key
+	var bracket:=CupBracket.new()
+	bracket.name="HLTVCupBracket"
+	body.add_child(bracket)
+	bracket.setup(selected,choices,_sheet_action.bind(ui,body,opts))
+	var records:Array=selected.records
+	if records.is_empty():
+		var info:="Пока нет завершённых карт." if not selected.cup.finished else "Турнир завершён без сыгранных карт."
+		body.add_child(ui._label(info,16,MUTED,false))
+		return
+	_results(ui,body,opts,records)
+	var ranking:=Stats.rankings(records,1,"","rating")
+	var box:=panel(ui,body,"",true)
+	box.add_child(ui._label("Игроки  /  %d    ·    Карты  /  %d"%[ranking.size(),records.size()],16,BLUE,true))
+	LiveSheet.Grid.historical(board,box,ranking)
+
 static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
 	var reversed := maps.duplicate()
 	reversed.sort_custom(MapMeta.latest_first)
@@ -551,10 +608,9 @@ static func _results(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> voi
 		var recent:=CupMaps.new()
 		recent.name="HLTVCupMaps"
 		body.add_child(recent)
-		# Keep the Back action and any archive warning above the results.
-		body.move_child(recent,body.get_node("HLTVBack").get_index()+1)
 		recent.setup(ui,reversed,int(opts.page),_sheet_action.bind(ui,body,opts))
 		opts.page=recent.page
+		body.set_meta("hltv_page",recent.page)
 		return
 	var host: Control=body
 	var width := _result_width(ui,body)
@@ -636,7 +692,7 @@ static func _club_overview(ui,body: VBoxContainer,opts: Dictionary,tag: String,m
 static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) -> void:
 	var key:=str(opts.group_key)
 	var name:=str(opts.group)
-	var group_maps:=HLTVDirectory.filtered(ui,0,"","",name if key=="event" else "",name if key=="team" else "")
+	var group_maps:Array=HLTVDirectory.filtered(ui,0,"","","",name) if key=="team" else []
 	var box:VBoxContainer
 	if key=="team":
 		var links:=[["Состав","HLTVCurrentLineup"],["История игроков","HLTVClubHistory"]]
@@ -647,8 +703,8 @@ static func _group_view(ui,body: VBoxContainer,opts: Dictionary,_maps: Array) ->
 		box.name="HLTVClubHistory"
 		ProfileSheet.title(box,"Игроки клуба за всё время","list","По всем сохранённым официальным картам")
 	else:
-		_back_button(ui,body,opts)
-		box=panel(ui,body,name)
+		_cup_view(ui,body,opts,name)
+		return
 	var ranking:=Stats.rankings(group_maps,1,"","rating",name if key=="team" else "")
 	box.add_child(ui._label("%d карт · %d игроков"%[group_maps.size(),ranking.size()],14,MUTED,false))
 	LiveSheet.Grid.historical(body.get_meta("board"),box,ranking)

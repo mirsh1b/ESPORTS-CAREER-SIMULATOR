@@ -1,6 +1,7 @@
 extends RefCounted
 
 const K=preload("res://scripts/hltv_teams/kit.gd")
+const Cups=preload("res://scripts/hltv_statistics/cup_index.gd")
 const MapMeta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Scene=preload("res://scripts/hltv_scene_ui.gd")
 const Portal=preload("res://scripts/hltv_design.gd")
@@ -21,9 +22,10 @@ static func draw(u,t:Control,w:float,h:float,p:Dictionary)->void:
 static func _background(t:Control,w:float,map_id:String)->Control:
 	var frame:=K.block(t,1,1,w-2,HERO,K.CARD,K.CLEAR,14)
 	frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-	var photo:=K.pic(frame,Art.map_art(map_id),0,0,w,HERO)
-	photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	photo.modulate=Color("#b2d8fa")
+	if not map_id.is_empty():
+		var photo:=K.pic(frame,Art.map_art(map_id),0,0,w,HERO)
+		photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		photo.modulate=Color("#b2d8fa")
 	var gradient:=GradientTexture2D.new()
 	var ramp:=Gradient.new()
 	ramp.offsets=PackedFloat32Array([0.0,0.35,0.70,1.0])
@@ -117,25 +119,38 @@ static func _match_link(u,t:Control,w:float,m:Dictionary,y:float,step:float)->Bu
 
 static func _group(u,t:Control,w:float,h:float,p:Dictionary)->void:
 	var team:bool=u.filtered_view=="teams"
-	var records:Array=[]
-	for m in u.maps:
-		if (team and p.name in [m.a,m.b]) or (not team and p.name==m.event):records.append(m)
+	var records:Array=p.get("records",[])
+	if team:
+		for m in u.maps:
+			if p.name in [m.a,m.b]:records.append(m)
 	var latest:=Scene.latest_maps(records,5)
-	var frame:=_background(t,w,str(latest[0].map) if not latest.is_empty() else "MIRAGE")
+	var frame:=_background(t,w,str(latest[0].map) if not latest.is_empty() else "")
 	if team:_eyebrow(frame,"Команда",w)
 	else:
 		MapMeta.badge(frame,p,25,22)
 		K.txt(frame,"Турнир",100,18,w-131,39,16,MapMeta.tint(p),true)
-	var title:=Names.club_display_name(str(p.name)) if team else str(p.name)
-	var caption:=K.txt(frame,title,24,62,w-195,77,32 if title.length()<14 else 24,K.WHITE,true)
+	var title:=Names.club_display_name(str(p.name)) if team else Cups.title(p)
+	var caption:=K.txt(frame,title,24,62 if team else 51,w-195 if team else w-121,77 if team else 58,32 if title.length()<14 else 24,K.WHITE,true)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	caption.max_lines_visible=2
 	if team:K.pic(frame,Art.logo(str(p.name)),w-153,39,120,120)
-	else:K.icon(frame,"cup",w-141,47,104,MapMeta.tint(p))
-	K.txt(frame,Calendar.date_text(int(p.last_day))+"   ·   Последняя карта",26,145,w-52,37,17,K.INK)
+	else:
+		K.icon(frame,"cup",w-91,33,66,MapMeta.tint(p))
+		var champion:=Cups.champion(p)
+		if not champion.is_empty():
+			var label:=Names.club_display_name(champion)
+			var club:=K.hit(frame,"Победитель: "+label,21,109,w-42,40,u.emit_action.bind("group",{"key":"team","name":champion}))
+			club.accessibility_name=club.tooltip_text
+			K.pic(club,Art.logo(champion),4,3,33,33)
+			K.txt(club,"Победитель   ·   "+label,47,0,w-105,40,17,K.GOLD,true)
+		elif not p.cup.is_empty() and not p.cup.finished and not p.cup.blocked:
+			K.txt(frame,"Идёт турнир",26,109,w-62,40,16,K.SKY,true)
+	var stamp:=Calendar.date_text(int(p.last_day))+"   ·   Последняя карта"
+	if not team and records.is_empty():stamp=Calendar.date_text(int(p.cup.start))+"   ·   Начало турнира"
+	K.txt(frame,stamp,26,145 if team else 152,w-52,37,17,K.INK)
 	var last:Array=["Победы","%.0f%%"%(100.0*float(p.wins)/maxf(1.0,float(p.maps))),K.GREEN if int(p.wins)*2>=int(p.maps) else K.RED] if team else ["Раунды",str(p.rounds)]
 	_metrics(t,w,[["Карты",str(p.maps)],["Игроки",str(p.players.size())],last])
-	K.txt(t,"Последние карты",25,321,w-54,43,21,K.WHITE,true)
+	K.txt(t,"Последние карты" if not latest.is_empty() else "Нет протоколов карт",25,321,w-54,43,21,K.WHITE,true)
 	var step:=minf(67.0,floorf((h-472.0)/5.0))
 	for i in latest.size():
 		var m:Dictionary=latest[i]
@@ -157,7 +172,7 @@ static func _group(u,t:Control,w:float,h:float,p:Dictionary)->void:
 			K.txt(b,"%d:%d"%[m.score_a,m.score_b],mid-47,0,85,step-1,18,K.SKY,true,K.MID)
 			K.txt(b,Names.club_display_name(str(m.b)),mid+44,0,mid-106,step-1,16,K.INK,true,K.END)
 			K.pic(b,Art.logo(str(m.b)),w-96,(step-32)*0.5,30,30)
-	_action(t,w,h,"Открыть команду" if team else "Открыть турнир",u.emit_action.bind("group",{"key":"team" if team else "event","name":p.name}))
+	_action(t,w,h,"Открыть команду" if team else "Открыть турнир",u.emit_action.bind("group",{"key":"team","name":p.name} if team else u.event_route(p)))
 
 static func _result(u,t:Control,w:float,h:float,m:Dictionary)->void:
 	var frame:=_background(t,w,str(m.map))
@@ -171,7 +186,7 @@ static func _result(u,t:Control,w:float,h:float,m:Dictionary)->void:
 		K.pic(b,Art.logo(tag),60,7,76,76)
 		K.txt(b,b.tooltip_text,0,88,196,39,18,K.WHITE,true,K.MID)
 	K.txt(frame,"%d : %d"%[m.score_a,m.score_b],mid-85,69,170,70,37,K.WHITE,true,K.MID)
-	var event:=K.hit(t,"Открыть турнир: "+str(m.event),18,216,w-36,53,u.emit_action.bind("group",{"key":"event","name":m.event}))
+	var event:=K.hit(t,"Открыть турнир: "+str(m.event),18,216,w-36,53,u.emit_action.bind("group",u.event_route(m)))
 	event.accessibility_name=event.tooltip_text
 	MapMeta.badge(event,m,7,12)
 	K.txt(event,str(m.event),87,0,w-159,53,21,K.WHITE,true)

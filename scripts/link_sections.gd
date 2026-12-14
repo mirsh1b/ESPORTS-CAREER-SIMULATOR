@@ -1978,7 +1978,7 @@ static func _calendar_data(c: Dictionary,id: String,p: Dictionary,first: int,tod
 			if not _calendar_day_valid(sample_day,first,today): continue
 			if dm_since>0 and int(sample_day)>=dm_since: continue
 			var map_index: Variant=sample[1]
-			if not (map_index is int or map_index is float) or not is_finite(float(map_index)) or float(map_index)!=floorf(float(map_index)) or int(map_index)<0 or int(map_index)>=3: continue
+			if not (map_index is int or map_index is float) or not is_finite(float(map_index)) or float(map_index)!=floorf(float(map_index)) or int(map_index)<0 or int(map_index)>=preload("res://scripts/dm_view/maps/catalog.gd").ARCHIVE.size(): continue
 			if not str(sample[2]) in weapons: continue
 			var day_key:=int(sample_day)
 			sample_dm_minutes[day_key]=int(sample_dm_minutes.get(day_key,0))+15

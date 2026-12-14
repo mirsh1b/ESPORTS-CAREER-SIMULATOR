@@ -1,5 +1,5 @@
 extends "res://scripts/dm_view/arcade.gd"
-## Permanent scenery for the Silk Quarter. Everything is built into vertex-
+## Permanent scenery for Dust II. Everything is built into vertex-
 ## painted batches once. No process callback, collision, imported art, RNG,
 ## dynamic lights or camera changes. +Z in the workshop below faces the viewer.
 const Surface = preload("res://scripts/dm_view/masonry.gdshader")
@@ -42,7 +42,7 @@ func decorate(plan: Layout) -> void:
 	material.shader = Surface
 	material.set_shader_parameter("grain",Geo.grain())
 	material.set_shader_parameter("surface",4)
-	for room in Layout.ZONES.size():
+	for room in plan.zones.size():
 		_batch = Geo.new()
 		for section in plan.walls:
 			if section.room != room: continue
@@ -51,7 +51,7 @@ func decorate(plan: Layout) -> void:
 			var inward: Vector2 = section.inward
 			_axes = Transform3D(Basis(Vector3.UP,atan2(inward.x,inward.y)),Layout.lift((a+b)*0.5))
 			_frontage(room, a.distance_to(b), inward)
-		_paving(room)
+		_paving(room,plan)
 		_hang("Souk_%02d" % room, material, false)
 	_batch = Geo.new()
 	_axes = Transform3D.IDENTITY
@@ -261,11 +261,11 @@ func _basket(x: float, y: float, w: float) -> void:
 		_panel_at(x+(j-4)*0.076*w,y+0.167,0.132,0.016,h,WOOD.lightened(0.16))
 	_trim(x,y+h,0.135,w*1.055,0.061,0.063,WOOD)
 
-func _paving(room: int) -> void:
+func _paving(room: int,plan: Layout) -> void:
 	# Hand-laid running borders, not markers in the playable lane. Mounted
 	# 9–16 mm above paving to clear the original 6 mm joints and gravel.
 	if room not in [1,3,5,7]: return
-	var hub := Layout.lift(Layout.HUBS[room])
+	var hub := Layout.lift(plan.hubs[room])
 	var accent: Color = [OXIDE,PETROL,OLIVE,EARTH][floori(room/2.0)]
 	var bone_tile := Color("#d0b38b")
 	var pigment := accent.lerp(bone_tile,0.33)

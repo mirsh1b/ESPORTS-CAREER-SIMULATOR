@@ -1,6 +1,6 @@
 extends RefCounted
 
-# Public paths through the Silk Quarter. Built only for the occupied server,
+# Public paths on the connected server. Built only for the occupied server,
 # never in background combat or in the viewport. No simulation RNG.
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const PRESS := 0
@@ -14,6 +14,7 @@ const HINTS := [
 ]
 const STRIDE := 0.826
 static var _shared: Layout
+var plan: Layout
 var points := PackedVector2Array()
 var links := []
 var sections := []
@@ -25,8 +26,8 @@ var _bypass := {}
 var _source := {}
 var _cost := {}
 
-static func layout() -> Layout:
-	if not _shared: _shared = Layout.new()
+static func layout(map_id: String = Layout.Maps.DUST) -> Layout:
+	if not _shared or _shared.map_id != map_id: _shared = Layout.new(map_id)
 	return _shared
 
 # The same three profiles are available to everyone. NPCs choose one from
@@ -57,14 +58,14 @@ func _join(a: int,b: int,lane: int) -> void:
 	links[b].append(a)
 	sections.append(Vector3i(a,b,lane))
 
-func _init() -> void:
+func _init(map_id: String = Layout.Maps.DUST) -> void:
+	plan = layout(map_id)
 	var mouths := []
-	for p: Vector2 in Layout.HUBS:
+	for p: Vector2 in plan.hubs:
 		_node(p)
 		mouths.append([])
-	var plan := layout()
 	for k in plan.paths.size():
-		var design: Array = Layout.LANES[k]
+		var design: Array = plan.lanes[k]
 		var line: Array = plan.paths[k]
 		var a: int = design[0]
 		for i in range(1,line.size()):
@@ -94,11 +95,11 @@ func _space(a: Vector2,b: Vector2,room: Rect2) -> bool:
 	if not room.has_point(a) or not room.has_point(b): return false
 	var n := maxi(1,ceili(a.distance_to(b)/0.55))
 	for j in range(n+1):
-		if not layout().walkable(a.lerp(b,float(j)/n),1.25): return false
+		if not plan.walkable(a.lerp(b,float(j)/n),1.25): return false
 	return true
 
 func _passages(zone: int, mouths: Array) -> void:
-	var room: Rect2 = Layout.ZONES[zone].grow(-1.35)
+	var room: Rect2 = plan.zones[zone].grow(-1.35)
 	for i in mouths.size():
 		var a: int = mouths[i]
 		var p := points[a]
@@ -122,7 +123,7 @@ func _passages(zone: int, mouths: Array) -> void:
 
 func _linked(node: int) -> bool:
 	for k in _source.get(node,[]):
-		var lane: Array = Layout.LANES[k]
+		var lane: Array = plan.lanes[k]
 		if not (lane[0] in districts and lane[1] in districts): return false
 	return true
 
@@ -133,7 +134,7 @@ func occupy(n: int) -> void:
 	var count := clampi(3+floori(float(n-5)*6.0/15.0),2,9)
 	if count == population: return
 	population = count
-	districts = [3,4,0,7,5,1,6,2,8].slice(0,count)
+	districts = plan.order.slice(0,count)
 	gates.clear()
 	sockets.clear()
 	for i in points.size():
@@ -143,7 +144,7 @@ func occupy(n: int) -> void:
 			if -section.z-1 not in districts: continue
 			if not _linked(section.x) or not _linked(section.y): continue
 		else:
-			var lane: Array = Layout.LANES[section.z]
+			var lane: Array = plan.lanes[section.z]
 			if not (lane[0] in districts and lane[1] in districts): continue
 		var a := section.x
 		var b := section.y
@@ -154,7 +155,7 @@ func occupy(n: int) -> void:
 		var count_here := maxi(1,roundi(p.distance_to(q)/4.3))
 		for j in count_here:
 			var spot := p.lerp(q,(j+0.5)/count_here)
-			if layout().walkable(spot,1.34):
+			if plan.walkable(spot,1.34):
 				sockets.append({"p":spot,"a":a,"b":b})
 	# Reverse breadth-first transport only for people walking in from a
 	# now inactive block; they follow the actual lane, never a shortcut.
@@ -212,7 +213,7 @@ func _destination(actor, node: int, quiet: bool) -> int:
 		var score := 12.0*_choice(actor,zone+730)-0.58*route
 		if zone==actor.destination: score -= 15.0
 		if zone==actor.previous: score -= 11.0
-		if quiet or actor.profile==PRESS: score += 1.85*layout().passages[zone].size()
+		if quiet or actor.profile==PRESS: score += 1.85*plan.passages[zone].size()
 		if score>best:
 			best = score
 			chosen = zone
@@ -242,7 +243,7 @@ func place(actor, peers: Array) -> void:
 		# street with room to move, not the farthest empty corner.
 		var score := minf(range_goal,sqrt(nearest)) - 0.023*j
 		if score <= best: continue
-		if nearest < 159.0 and layout().clear(spot,neighbour):
+		if nearest < 159.0 and plan.clear(spot,neighbour):
 			score -= 5.2
 		if actor.life>0 and spot.distance_squared_to(actor.pos)<72.0: score -= 4.0
 		if score>best:
@@ -327,7 +328,7 @@ func _turn(actor,peers: Array) -> void:
 				if other.velocity.length_squared()<0.1: continue
 				var heading := points[here].direction_to(points[candidate])
 				if heading.dot(other.velocity.normalized())<0.7: continue
-				if layout().clear(actor.pos,other.pos): cost += 3.8
+				if plan.clear(actor.pos,other.pos): cost += 3.8
 			if cost<least:
 				least = cost
 				chosen = candidate
@@ -364,7 +365,7 @@ func _rejoin(actor,link: Vector2,step: float) -> Vector2:
 	for delta: Vector2 in [aim,here.direction_to(centre),link,aim.rotated(0.82*side),aim.rotated(-0.82*side)]:
 		if delta.length_squared()<0.1: continue
 		var point := here+delta*step
-		if layout().walkable(point,CLEARANCE): return point
+		if plan.walkable(point,CLEARANCE): return point
 	return here
 
 # Never cross bodies in the middle of a step. An already advanced neighbour
@@ -397,10 +398,10 @@ func _pass(actor,point: Vector2,peers: Array,side: Vector2) -> Vector2:
 	if shift>0.005:
 		for scale: float in [0.83,-0.65]:
 			var end := here+side*scale*shift
-			if layout().walkable(end,CLEARANCE) and _permitted(actor,end,peers): return end
+			if plan.walkable(end,CLEARANCE) and _permitted(actor,end,peers): return end
 		for fraction: float in [0.65,0.28]:
 			var short := here.lerp(point,fraction)
-			if _permitted(actor,short,peers) and layout().walkable(short,CLEARANCE): return short
+			if _permitted(actor,short,peers) and plan.walkable(short,CLEARANCE): return short
 	return here
 
 func walk(actor, peers: Array, dt: float) -> void:
@@ -424,7 +425,7 @@ func walk(actor, peers: Array, dt: float) -> void:
 		if actor==other or other.life==0 or other.down>0.0: continue
 		var difference: Vector2 = actor.pos-other.pos
 		var d := difference.length_squared()
-		if d>=4.0 or not layout().clear(actor.pos,other.pos): continue
+		if d>=4.0 or not plan.clear(actor.pos,other.pos): continue
 		var side := difference.dot(perpendicular)
 		var behind := difference.dot(direction)<0.0
 		if behind and absf(side)<0.68: separation = minf(separation,0.42+0.14*d)
@@ -449,7 +450,7 @@ func walk(actor, peers: Array, dt: float) -> void:
 			steer = (steer.slide(to_cue.normalized())+side*0.68).normalized()
 			if steer.length_squared()<0.1: steer = perpendicular
 		var lateral: Vector2 = actor.pos+steer*maxf(0.8,dt*pace)
-		if not layout().walkable(lateral,CLEARANCE): steer = direction
+		if not plan.walkable(lateral,CLEARANCE): steer = direction
 	elif actor.hold>0.0: pace = 0.0
 	elif actor.alert>0.0:
 		pace *= 0.74
@@ -459,7 +460,7 @@ func walk(actor, peers: Array, dt: float) -> void:
 	var drive: Vector2 = actor.velocity.move_toward(steer*pace,dt*(16.0 if pace<0.7 else 11.8))
 	var next: Vector2 = actor.pos+drive*dt
 	var recovering: bool = actor.recover_for>0.0 and actor.focus.is_empty()
-	if recovering or not layout().walkable(next,CLEARANCE):
+	if recovering or not plan.walkable(next,CLEARANCE):
 		next = _rejoin(actor,link,minf(dt*pace,drive.length()*dt))
 	# Also detect circling against a wall while still taking small steps.
 	# A hold, turn, sighting or crowd pause is deliberate, not a jam.
@@ -506,7 +507,7 @@ func audible_bend(listener,other,max_distance: float) -> Vector2:
 			if a!=b and not b in links[a]: continue
 			var there: Vector2 = points[b]
 			var total: float = first+here.distance_to(there)+there.distance_to(other.pos)
-			if total<nearest and layout().clear(listener.pos,here) and layout().clear(there,other.pos):
+			if total<nearest and plan.clear(listener.pos,here) and plan.clear(there,other.pos):
 				nearest = total
 				anchor = here
 	return anchor

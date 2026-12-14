@@ -118,8 +118,8 @@ static func open(ui,id: int,expected: String) -> void:
 			ui._aim_switch_tab("MONTHLY")
 		"servers":
 			var map_name:=str(terms.get("map",m.get("tag",""))).to_upper()
-			for i in ui.DM.MAPS.size():
-				if str(ui.DM.MAPS[i]).to_upper()==map_name: ui.dm_server=i
+			var server := preload("res://scripts/dm_view/maps/catalog.gd").server_for(map_name)
+			if server >= 0: ui.dm_server = server
 			ui._dm_tab("SERVERS")
 		"dm","dm_current":
 			ui.set_meta("dm_season_month",int(terms["month"]) if expected=="dm" else Calendar.Dates.month_bounds(int(c["day"])).x)

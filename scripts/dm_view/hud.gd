@@ -258,9 +258,9 @@ func _footer() -> void:
 	var hints := 153.0 if w>=960 else 0.0
 	var status_w := minf(w*0.305,466.0)
 	var info_x := w-status_w-hints
-	var area := Layout.label(Layout.ground(stage.crowd.players["you"].position))
+	var area := stage.crowd.plan.label(Layout.ground(stage.crowd.players["you"].position))
 	_tag(16,y+23,"FFA    /    "+server.to_upper(),16,TEAL,false,true,left-25)
-	_tag(16,y+46,("Шёлковый квартал  ·  " if left>=292 else "")+area,16,MILK,false,true,left-25)
+	_tag(16,y+46,area,16,MILK,false,true,left-25)
 	var own := flow.personal
 	var activity := "Ждём первую встречу" if flow.people.size()>1 else "Ждём других игроков"
 	var tint := PALE
@@ -355,7 +355,7 @@ func _radar() -> void:
 	for floor_area: Rect2 in stage.crowd.plan.floors:
 		var tile := Rect2(c+(floor_area.position-origin)*rate,floor_area.size*rate)
 		if tile.intersects(field): draw_rect(tile.intersection(field),Color("#24534e"))
-	for p: Vector2 in Layout.PACKS:
+	for p: Vector2 in stage.crowd.plan.packs:
 		var marker := c+(p-origin)*rate
 		if field.has_point(marker): draw_rect(Rect2(marker-Vector2.ONE*2.5,Vector2.ONE*5),Color("#687e77"))
 	if ear_clock>0 and origin.distance_squared_to(ear_at)>0.12:

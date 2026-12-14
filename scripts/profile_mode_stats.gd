@@ -35,12 +35,12 @@ static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 	var cutoff := day-days+1 if days>0 else 0
 	if raw is Array:
 		for r in raw:
-			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.MAPS.size() and int(r[0])>=cutoff and int(r[0])<=day:
+			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.Maps.ARCHIVE.size() and int(r[0])>=cutoff and int(r[0])<=day:
 				windows.append(r)
 	var arena_samples: Variant = arena.get("comparison_samples",{})
 	if arena_samples is Dictionary and arena_samples.get(id) is Array:
 		for r in arena_samples[id]:
-			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.MAPS.size() and int(r[0])>=cutoff and int(r[0])<=day:
+			if r is Array and r.size()==8 and int(r[1])>=0 and int(r[1])<DM.Maps.ARCHIVE.size() and int(r[0])>=cutoff and int(r[0])<=day:
 				arena_recent.append(r)
 		arena_recent.reverse()
 	var by_weapon := {}
@@ -89,7 +89,7 @@ static func deathmatch(c: Dictionary,id: String,days: int = 0) -> Dictionary:
 		by_weapon[weapon] = item
 		summary["windows"] += 1
 		if best.is_empty() or int(row[5])>int(best["k"]):
-			best = {"day":int(row[0]),"map":DM.MAPS[int(row[1])],"weapon":weapon,"k":int(row[5]),"d":int(row[6]),"hs":int(row[7])}
+			best = {"day":int(row[0]),"map":DM.Maps.ARCHIVE[int(row[1])],"weapon":weapon,"k":int(row[5]),"d":int(row[6]),"hs":int(row[7])}
 	for entry in dated["days"].values():
 		for weapon in entry.get("weapons",{}):
 			var values: Array = entry["weapons"][weapon]

@@ -19,7 +19,8 @@ const Cups = preload("res://scripts/tournaments.gd")
 const Schema = preload("res://scripts/save_schema.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const NPC_DM_LIMIT := 90
-const MAPS := ["MIRAGE", "INFERNO", "ANCIENT"]
+const Maps = preload("res://scripts/dm_view/maps/catalog.gd")
+const MAPS := Maps.NAMES
 const DMRoute = preload("res://scripts/dm_view/cadence.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const LiveMinute = preload("res://scripts/dm_view/minute.gd")
@@ -101,6 +102,15 @@ static func state(c: Dictionary) -> Dictionary:
 	c["cybershoke"] = s
 	_migrate_records(s)
 	_migrate_combat_records(s)
+	if not s.has("dust_rotation"):
+		# A partially counted Ancient window must not become a Dust II PB.
+		# Keep cumulative scores, completed records and ongoing visits intact.
+		var old: Variant = s["servers"][2]
+		if old is Dictionary and old.get("rows") is Array:
+			for participant in old.rows:
+				if participant is Dictionary and int(participant.get("sample_minutes",0)) > 0:
+					_reset_sample(participant)
+		s["dust_rotation"] = true
 	CareerDM.migrate_rankings(s,int(c.get("day",1)))
 	if not s.get("comparison_samples") is Dictionary:
 		s["comparison_samples"] = {}
@@ -1046,7 +1056,7 @@ static func join(c: Dictionary, index: int, weapon: String, style: String) -> bo
 	var server: Dictionary = s["servers"][index]
 	var now := stamp(c)
 	_seal_background(c,s,index,now)
-	s["session"] = {"server":index,"weapon":weapon,"style":style,"start":Calendar.stamp(c),"minutes":0,"k":0,"d":0,"hs":0,"energy":0,"gain":{},"encounters":{},"weapon_stats":{},"timeline":[],"timeline_minutes":0,"day":int(c.get("day",1))}
+	s["session"] = {"server":index,"map_id":Maps.IDS[index],"weapon":weapon,"style":style,"start":Calendar.stamp(c),"minutes":0,"k":0,"d":0,"hs":0,"energy":0,"gain":{},"encounters":{},"weapon_stats":{},"timeline":[],"timeline_minutes":0,"day":int(c.get("day",1))}
 	var own := row(World.player_profile(c),weapon,style)
 	own["joined_at"]=now
 	server["rows"].append(own)
@@ -1209,7 +1219,7 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 # Compare actual completed 15-minute records, never synthetic NPC statistics.
 # A common map, weapon and FACEIT level are required; these are personal bests.
 static func compare_records(c: Dictionary,npc_id: String,map_name: String,weapon: String,level: int,arena: bool = false) -> Dictionary:
-	if npc_id.is_empty() or npc_id=="you" or npc_id.begins_with("npc_alt_") or map_name not in MAPS or weapon not in WEAPONS or level<1 or level>10:
+	if npc_id.is_empty() or npc_id=="you" or npc_id.begins_with("npc_alt_") or map_name not in Maps.ARCHIVE or weapon not in WEAPONS or level<1 or level>10:
 		return {}
 	# Comparison needs only two personal bests, never the global sorted table.
 	var best := _best_records(c,map_name,weapon,30,level,{"you":true,npc_id:true},arena)
@@ -1828,7 +1838,7 @@ static func finish(c: Dictionary) -> Dictionary:
 			else:
 				_set_record_pace(rows[i],false)
 	if int(active.get("minutes",0))>0 or int(active.get("elapsed_ticks",0))>0:
-		active["map"] = str(MAPS[index]) if index>=0 and index<MAPS.size() else ""
+		active["map"] = Maps.history_label(active)
 		Progress.record_session(s,active,int(c.get("day",1)))
 		_update_personal(s,active)
 		DuelStats.finish(s,active)
@@ -1902,7 +1912,7 @@ static func weapon_history(c: Dictionary) -> Dictionary:
 			totals[weapon] = stat
 	return totals
 
-# Each compact row is day, map index, weapon, population band, opponent
+# Each compact row is day, archive code, weapon, population band, opponent
 # strength band, kills, deaths, headshots. No fabricated legacy windows.
 static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> void:
 	var id := str(p["id"])
@@ -1911,7 +1921,7 @@ static func _observe_window(s: Dictionary,p: Dictionary,index: int,day: int) -> 
 	var occupancy := float(p["sample_density"])/WINDOW
 	var enemy_power := float(p["sample_opposition"])/WINDOW
 	var density := 0 if occupancy<10.0 else (1 if occupancy<15.0 else 2)
-	var sample := [day,index,str(p["weapon"]),density,clampi(floori(enemy_power/15.0),0,6),int(p["sample_k"]),int(p["sample_d"]),int(p["sample_hs"])]
+	var sample := [day,Maps.WINDOW_CODES[index],str(p["weapon"]),density,clampi(floori(enemy_power/15.0),0,6),int(p["sample_k"]),int(p["sample_d"]),int(p["sample_hs"])]
 	history.append(sample)
 	var limit := PLAYER_COMPARISON_WINDOWS if id=="you" else COMPARISON_WINDOWS
 	while history.size()>limit:
@@ -1964,7 +1974,7 @@ static func comparison(c: Dictionary,id: String,arena: bool = false) -> Dictiona
 	var day := int(c.get("day",1))
 	for i in range(own.size()-1,-1,-1):
 		var focus_row: Array = own[i]
-		if focus_row.size()!=8 or int(focus_row[0])<day-89:
+		if focus_row.size()!=8 or int(focus_row[0])<day-89 or int(focus_row[1])<0 or int(focus_row[1])>=Maps.ARCHIVE.size():
 			continue
 		var key := _condition_key(focus_row)
 		var a := []
@@ -1977,7 +1987,7 @@ static func comparison(c: Dictionary,id: String,arena: bool = false) -> Dictiona
 				b.append(r)
 		if a.size()>=2 and b.size()>=2:
 			var mid := floori(float(a.size())/2.0)
-			return {"map":MAPS[int(focus_row[1])],"weapon":focus_row[2],"density":int(focus_row[3]),"opposition":int(focus_row[4]),"own":_window_totals(a),"npc":_window_totals(b),"early":_window_totals(a.slice(0,mid)),"late":_window_totals(a.slice(mid))}
+			return {"map":Maps.ARCHIVE[int(focus_row[1])],"weapon":focus_row[2],"density":int(focus_row[3]),"opposition":int(focus_row[4]),"own":_window_totals(a),"npc":_window_totals(b),"early":_window_totals(a.slice(0,mid)),"late":_window_totals(a.slice(mid))}
 	return {}
 
 # Coaching is opt-in and based only on analyzed FACEIT round ledgers.

@@ -3,8 +3,8 @@ extends SubViewport
 const Flow = preload("res://scripts/dm_view/timeline.gd")
 const Space = preload("res://scripts/dm_view/space.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
-const Court = preload("res://scripts/dm_view/courtyard.gd")
-const Dressing = preload("res://scripts/dm_view/dressing.gd")
+const World = preload("res://scripts/dm_view/maps/world.gd")
+const DustScene = preload("res://scenes/dm/de_dust2.tscn")
 const Sound = preload("res://scripts/dm_view/sound.gd")
 const Runner = preload("res://scripts/dm_view/runner.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
@@ -12,12 +12,11 @@ const Orbit = preload("res://scripts/dm_view/orbit.gd")
 
 const SPAWN_CUT := 0.16
 
-var crowd := Space.new()
+var crowd: Space
 var audio := Sound.new()
 var camera := Camera3D.new()
 var listener := AudioListener3D.new()
-var sun := DirectionalLight3D.new()
-var _world := Node3D.new()
+var _world: World
 var _orbit := Orbit.new()
 var _subject := 0
 var _headroom := Orbit.HEADROOM
@@ -37,7 +36,13 @@ var _layout := Vector2.ZERO
 var _density := 1.0
 var spawn_cut := 0.0
 
-func _init() -> void:
+func _init(geometry: Layout = null) -> void:
+	crowd = Space.new(geometry)
+	if crowd.plan.map_id == Layout.Maps.DUST:
+		_world = DustScene.instantiate() as World
+	else:
+		_world = World.new()
+	_world.plan = crowd.plan
 	world_3d = World3D.new()
 	gui_disable_input = true
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -53,38 +58,7 @@ func _ready() -> void:
 	camera.far = 85.0
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.fov = 54.0
-	var env := Environment.new()
-	var sky := Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.fog_enabled = true
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	var dressing := Dressing.new()
-	dressing.tone(env, sun)
-	world_3d.environment = env
-	sun.rotation_degrees = Vector3(-48,-32,0)
-	sun.light_specular = 0.40
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 36.0
-	sun.shadow_bias = 0.043
-	sun.shadow_normal_bias = 0.457
-	_world.add_child(sun)
-	var back := DirectionalLight3D.new()
-	back.rotation_degrees = Vector3(-34,163,0)
-	# Cool edge on the unlit shoulder and roofed passages. Reuse the
-	# existing shadowless fill; no outline pass or character override.
-	back.light_color = Color("#baddfc")
-	back.light_energy = 0.405
-	back.light_specular = 0.31
-	_world.add_child(back)
-	var court := Court.new()
-	_world.add_child(court)
-	court.construct(crowd.plan)
-	_orbit.clearance = court.lens_bounds
-	_world.add_child(dressing)
-	dressing.decorate(crowd.plan)
+	_orbit.clearance = _world.clearance
 	crowd.setup(_world)
 	_world.add_child(audio)
 	audio.setup(camera)

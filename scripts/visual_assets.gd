@@ -305,10 +305,12 @@ static func map_art(map_name: String) -> Texture2D:
 		if photo != null:
 			return _texture_cache.store(key,photo)
 	# Keep deterministic original art only as an offline missing-file fallback.
-	var colors := {"MIRAGE":["#be986c","#6d4c37","#e8c69a"],"INFERNO":["#bc7051","#633e39","#f3bb7e"],"ANCIENT":["#6d9d77","#2d554a","#b9bf95"],"NUKE":["#7796ac","#334d64","#c4d6db"],"ANUBIS":["#c8a05d","#7c593d","#f0ce84"]}
+	var colors := {"DUST II":["#dfba87","#487790","#f7dfb4"],"MIRAGE":["#be986c","#6d4c37","#e8c69a"],"INFERNO":["#bc7051","#633e39","#f3bb7e"],"ANCIENT":["#6d9d77","#2d554a","#b9bf95"],"NUKE":["#7796ac","#334d64","#c4d6db"],"ANUBIS":["#c8a05d","#7c593d","#f0ce84"]}
 	var c: Array = colors.get(map_name, colors["MIRAGE"])
 	var scene := ""
 	match map_name:
+		"DUST II":
+			scene = '<path fill="%s" d="M0 42H9V22H36V42H72V30H141V50H165V22H188V37H215V118H0Z"/><path fill="%s" d="M4 20H39V25H4ZM161 18H193V24H161ZM64 26H146V33H64ZM0 90H215V118H0Z"/><path fill="#35525b" d="M15 28H20V36H15ZM25 28H30V36H25ZM170 29H178V37H170ZM79 93V71Q106 16 132 71V93Z"/><path fill="#8f5841" d="M72 96V66L89 73V98ZM140 96V66L123 73V98Z"/><path fill="#c15f38" d="M34 67H66V71H34ZM29 68L40 61V76Z"/><path fill="#775840" d="M167 72H194V100H167ZM146 89H169V110H146Z"/>' % [c[0],c[2]]
 		"MIRAGE":
 			scene = '<path d="M0 118V65H35V40H75V62H125V27H183V63H215V118Z" fill="%s"/><path d="M124 118V80Q154 39 184 80V118" fill="#28303b"/><path d="M29 65H81M117 64H192" stroke="%s" stroke-width="5"/><path d="M25 118V86H54V118M74 118V79H96V118" fill="#36303a"/>' % [c[0],c[2]]
 		"INFERNO":

@@ -170,7 +170,7 @@ func _select(live: bool) -> void:
 		if is_instance_valid(node): node.visible = not live
 	for item in [_score_button,_speed_strip,_sound,_slider,_modes,_leave,display]: item.visible = live
 	if not stage and live:
-		stage = Stage.new()
+		stage = Stage.new(Route.plan_for(_session))
 		add_child(stage)
 		hud.stage = stage
 		picture.texture = stage.get_texture()

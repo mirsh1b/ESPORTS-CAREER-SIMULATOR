@@ -192,7 +192,7 @@ static func _dm_content(ui,parent: Control,id: String,days: int) -> void:
 	for key in ["arena_recent","recent"]:
 		rows = []
 		for v in report[key].slice(0,6):
-			rows.append(["День %d"%int(v[0]),DM.MAPS[int(v[1])],str(v[2]),"%d/%d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
+			rows.append(["День %d"%int(v[0]),DM.Maps.ARCHIVE[int(v[1])],str(v[2]),"%d/%d"%[v[5],v[6]],pct(int(v[7]),int(v[5]))])
 		if not rows.is_empty():
 			var mode := "Арена" if key=="arena_recent" else "Классика"
 			table(ui,card(ui,parent,mode+" · недавние отрезки",PURPLE),["Дата","Карта","Оружие","K/D","HS%"],rows)

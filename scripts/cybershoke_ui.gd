@@ -345,9 +345,13 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 				thumbnail.texture=map_texture
 				thumbnail.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			thumbnail.custom_minimum_size=Vector2(165 if available_width>1700.0 else 109,96)
+			if not connected and DM.Maps.IDS[i] == DM.Maps.DUST:
+				preload("res://scripts/dm_view/maps/portrait.gd").request(thumbnail,DM.Maps.DUST,DMArena.Stage.DustScene)
 		var body := stack(tile,3)
 		var headline := row(body,4)
-		var map_title := server_strong(str(DM.MAPS[i]).capitalize(),22,WHITE)
+		var map_title := server_strong(DM.Maps.TITLES[i],22,WHITE)
+		frame.set_meta("map_id",DM.Maps.IDS[i])
+		map_title.tooltip_text = DM.Maps.IDS[i]
 		map_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		map_title.custom_minimum_size.x=ceili(map_title.get_theme_font("font").get_string_size(map_title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x+4.0)
 		headline.add_child(map_title)
@@ -2035,8 +2039,7 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	for session in s["history"]:
 		if not session is Dictionary:
 			continue
-		var index := int(session.get("server",-1))
-		var map_name := str(session.get("map",DM.MAPS[index] if index>=0 and index<DM.MAPS.size() else "—"))
+		var map_name := DM.Maps.history_label(session)
 		var item := history.create_item(head)
 		var data := [Calendar.date_text(int(session["day"])) if int(session.get("day",0))>0 else "—",map_name,str(session.get("weapon","—")),str(session.get("minutes",0)),str(session.get("k",0)),str(session.get("d",0)),"%.2f"%(float(session.get("k",0))/maxf(1.0,float(session.get("d",0)))),"%d%%"%roundi(100.0*float(session.get("hs",0))/maxf(1.0,float(session.get("k",0))))]
 		for j in range(data.size()):

@@ -11,9 +11,12 @@ var players := {}
 var _patterns := {}
 var _world: Node3D
 var _rev := -1
-var plan := Network.layout()
+var plan: Layout
 var _tick := 0
 var _cut := 0
+
+func _init(geometry: Layout = null) -> void:
+	plan = geometry if geometry != null else Network.layout()
 
 func setup(world: Node3D) -> void:
 	_world = world

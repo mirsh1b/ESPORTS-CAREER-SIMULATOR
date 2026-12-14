@@ -3,6 +3,7 @@ extends RefCounted
 # Session-local movement, attention and pairing only. Outcomes still belong
 # to DMCombatKernel. No Node, audio receiver, active tab, real-time clock,
 # render setting or random draw is consulted. Movement continues in table mode.
+const Layout = preload("res://scripts/dm_view/layout.gd")
 const Network = preload("res://scripts/dm_view/network.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const PROFILES := Network.LABELS
@@ -74,7 +75,7 @@ class Member:
 
 static var _active: Dictionary
 static var _street
-var network := Network.new()
+var network: Network
 var members := {}
 var walkers := []
 var _turn := 0
@@ -100,9 +101,16 @@ static func pending(session: Dictionary) -> bool:
 	var actor: Member = _street.members.get("you")
 	return actor != null and actor.profile != _street._requested
 
+func _init(map_id: String = Layout.Maps.DUST) -> void:
+	network = Network.new(map_id)
+
+static func plan_for(session: Dictionary) -> Layout:
+	if is_same(_active,session) and _street: return _street.network.plan
+	return Network.layout(Layout.Maps.session_id(session))
+
 static func start(session: Dictionary,rows: Array,stamp: int) -> void:
 	_active = session
-	_street = new()
+	_street = new(Layout.Maps.session_id(session))
 	_street._seed = stamp
 	_street._align(rows,[])
 
@@ -253,7 +261,7 @@ func _attention(audio: Array) -> void:
 		if held:
 			var k := walkers.find(retained)
 			var pair_key := mini(i,k)*32+maxi(i,k)
-			if not nearby.has(pair_key): nearby[pair_key] = Network.layout().clear(p.pos,retained.pos)
+			if not nearby.has(pair_key): nearby[pair_key] = network.plan.clear(p.pos,retained.pos)
 			held = bool(nearby[pair_key])
 		var busy := p.mask>0.0 or held
 		p.volume = maxf(0.0,p.volume-DT/LISTEN)
@@ -277,7 +285,7 @@ func _attention(audio: Array) -> void:
 			var look := attentive and not other.idle and facing>(RETAIN if continuity else AWARE)
 			if not look and not hear: continue
 			var key := mini(i,j)*32+maxi(i,j)
-			if not nearby.has(key): nearby[key] = Network.layout().clear(p.pos,other.pos)
+			if not nearby.has(key): nearby[key] = network.plan.clear(p.pos,other.pos)
 			var clear: bool = nearby[key]
 			if clear and look:
 				var rank := squared*(1.15-0.15*facing)
@@ -378,7 +386,7 @@ func _choose(path: Trail,tick: int) -> void:
 			var line := p.pos.direction_to(q.pos)
 			if Vector2.from_angle(p.yaw).dot(line)<FACE: continue
 			if mutual and Vector2.from_angle(q.yaw).dot(-line)<FACE: continue
-			if not Network.layout().clear(p.pos,q.pos): continue
+			if not network.plan.clear(p.pos,q.pos): continue
 			p.idle = true
 			q.idle = true
 			path.append_pair(i,walkers.find(q),tick)

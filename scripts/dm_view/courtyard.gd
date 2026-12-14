@@ -17,7 +17,7 @@ func construct(plan: Layout) -> void:
 	for i in plan.walls.size():
 		var frontage := Arcade.new()
 		add_child(frontage)
-		frontage.stripe(plan.walls[i],i,materials)
+		frontage.stripe(plan.walls[i],i,materials,plan)
 		lens_bounds.append_array(frontage.lens_bounds)
 	for i in plan.paths.size():
 		var line: Array = plan.paths[i].duplicate()
@@ -35,13 +35,13 @@ func construct(plan: Layout) -> void:
 			for r in [p,q]:
 				paint.box(r,Vector3(0.109,0.184,0.186),STEEL)
 			_wire(p,q,0.59,0.023)
-	_interiors()
-	_street()
+	_interiors(plan)
+	_street(plan)
 	finish(materials)
 
-func _interiors() -> void:
-	for j in Layout.CEILINGS.size():
-		var roof: Rect2 = Layout.CEILINGS[j]
+func _interiors(plan: Layout) -> void:
+	for j in plan.ceilings.size():
+		var roof: Rect2 = plan.ceilings[j]
 		var centre := Layout.lift(roof.get_center())
 		var span := Vector3(roof.size.x+0.415,0.297,roof.size.y+0.415)
 		var y := 4.23 if j<2 else 4.431
@@ -70,8 +70,8 @@ func _interiors() -> void:
 		bounce.distance_fade_begin = 20.0
 		add_child(bounce)
 	# Out-of-the-way, chipped threshold blocks and entrance cornices.
-	for i in Layout.ZONES.size():
-		var space: Rect2 = Layout.ZONES[i]
+	for i in plan.zones.size():
+		var space: Rect2 = plan.zones[i]
 		var p := Layout.lift(space.get_center())
 		for j in 17:
 			var x := p.x+cos(i+j*7.41)*(space.size.x*0.462)
@@ -104,27 +104,27 @@ func _lamp(pos: Vector3) -> void:
 	paint.box(pos+Vector3.UP*0.117,Vector3(0.41,0.081,0.422),STEEL)
 	paint.box(pos-Vector3.UP*0.111,Vector3(0.316,0.034,0.323),INK)
 
-func _street() -> void:
-	for i in Layout.PACKS.size():
-		var p := Layout.lift(Layout.PACKS[i])
+func _street(plan: Layout) -> void:
+	for i in plan.packs.size():
+		var p := Layout.lift(plan.packs[i])
 		var col := SHUTTER if i%2 else UMBER
-		var size := 1.52 if i in Layout.TALL else 0.944
-		if i in Layout.TALL: _lens_box(p + Vector3.UP * 1.36, Vector3(2.17, 2.72, 2.17))
+		var size := 1.52 if i in plan.tall else 0.944
+		if i in plan.tall: _lens_box(p + Vector3.UP * 1.36, Vector3(2.17, 2.72, 2.17))
 		_crate(p,size,0.012*i)
-		if i in Layout.TALL:
+		if i in plan.tall:
 			_crate(p+Vector3(0.045,size,-0.01),1.191,-0.104)
 		else:
 			paint.box(p+Vector3.UP*(size+0.031),Vector3(1.022,0.057,0.95),col,Basis(Vector3.UP,i*0.012))
 	for pos in [Vector3(-36,0,35.9),Vector3(-43.4,0,-0.61),Vector3(9.66,0,-24.91),Vector3(17,0,-23),Vector3(43,0,-9),Vector3(42,0,15.77),Vector3(18,0,32)]:
 		_palm(pos,int(signf(pos.z)))
 	for i in [1,3,5,7]:
-		var origin := Layout.lift(Layout.HUBS[i])
+		var origin := Layout.lift(plan.hubs[i])
 		var tone := BRICK if i%3 else SHUTTER
 		for j in 12:
 			var p := origin+Vector3((j%6-2.5)*1.107,0.003,2.3 if j<6 else -2.3)
 			stone.box(p,Vector3(0.891,0.006,0.063),tone.darkened(0.04*(j%3)))
 	for zone in [0,1,2,5,6,7]:
-		var r: Rect2 = Layout.ZONES[zone]
+		var r: Rect2 = plan.zones[zone]
 		var origin := Layout.lift(r.get_center())
 		var azimuth := signf(origin.z)
 		var x := origin.x+sin(zone)*6.51

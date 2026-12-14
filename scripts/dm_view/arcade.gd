@@ -22,7 +22,7 @@ var lens_bounds: Array[AABB] = []
 func _lens_box(mid: Vector3, span: Vector3) -> void:
 	lens_bounds.append((transform * AABB(mid - span * 0.5, span)).grow(0.225))
 
-func stripe(section: Dictionary, index: int, materials: Array) -> void:
+func stripe(section: Dictionary, index: int, materials: Array, plan: Layout) -> void:
 	var a: Vector2 = section.a
 	var b: Vector2 = section.b
 	var n: Vector2 = section.inward
@@ -73,7 +73,7 @@ func stripe(section: Dictionary, index: int, materials: Array) -> void:
 			_: _shutter(-span*0.123,accent)
 		_sign("%02d"%(block+1),Vector3(0.32*span,1.562,0.196 if interior else 0.125),0.655,OXIDE)
 		if span > 9.0:
-			_sign(Layout.DISTRICTS[block].to_upper(),Vector3(span*0.312,0.987,0.197 if interior else 0.124),0.215,SHUTTER)
+			_sign(str(plan.districts[block]).to_upper(),Vector3(span*0.312,0.987,0.197 if interior else 0.124),0.215,SHUTTER)
 			_wire(Vector3(-span/2+0.27,height,0.237),Vector3(span/2-0.26,height-0.182,0.61),0.797,0.017)
 			_wire(Vector3(-span/2+0.25,height,0.277),Vector3(span/2-0.22,height-0.221,0.647),0.871,0.011)
 	if exterior and not interior:

@@ -1,48 +1,18 @@
 extends RefCounted
 
-# "Шёлковый квартал": original ground plan in world X/Z. Public squares and
-# roofed rooms are joined by bent alleys. The same edges drive architecture,
-# camera collision, path planning, occlusion and the small floor plan.
-const DISTRICTS := ["Мастерская","Караванный двор","Колодец","Рынок","Галерея","Погрузка","Сад","Башня","Красильня"]
-const ZONES := [
-	Rect2(-46,-33,22,18),Rect2(-13,-33,22,18),Rect2(20,-29,22,19),
-	Rect2(-42,-6,21,16),Rect2(-9,-7,20,17),Rect2(23,-1,22,16),
-	Rect2(-38,19,23,16),Rect2(-8,18,20,17),Rect2(20,22,20,13)
-]
-const HUBS := [
-	Vector2(-34,-22),Vector2(-2,-22),Vector2(30,-19),
-	Vector2(-31,1),Vector2(1,1),Vector2(34,7),
-	Vector2(-26,26),Vector2(2,26),Vector2(30,27)
-]
-# From, to, half width, intermediate bends. Walkable loops, not a series
-# of disconnected stages. A zero-height XZ projection is enough for sight.
-const LANES := [
-	[0,1,2.4,Vector2(-18,-22),Vector2(-18,-27),Vector2(-2,-27)],
-	[1,2,2.5,Vector2(14,-22),Vector2(14,-15),Vector2(30,-15)],
-	[3,4,2.4,Vector2(-16,1),Vector2(-16,-3),Vector2(1,-3)],
-	[4,5,2.8,Vector2(16,1),Vector2(16,7)],
-	[6,7,2.3,Vector2(-12,26),Vector2(-12,22),Vector2(2,22)],
-	[7,8,2.3,Vector2(16,26),Vector2(16,29),Vector2(30,29)],
-	[0,3,2.7,Vector2(-34,-11),Vector2(-27,-11),Vector2(-27,1)],
-	[1,4,2.4,Vector2(-2,-11),Vector2(5,-11),Vector2(5,1)],
-	[2,5,2.4,Vector2(30,-5),Vector2(37,-5),Vector2(37,7)],
-	[3,6,2.5,Vector2(-31,14),Vector2(-22,14),Vector2(-22,26)],
-	[4,7,2.6,Vector2(1,14),Vector2(8,14),Vector2(8,26)],
-	[5,8,2.5,Vector2(34,19),Vector2(26,19),Vector2(26,27)]
-]
-const PACKS := [
-	Vector2(-41,-27),Vector2(-29,-29),Vector2(-40,-18),Vector2(-9,-29),Vector2(4,-18),
-	Vector2(25,-24),Vector2(37,-15),Vector2(36,-22),Vector2(-38,-2),Vector2(-35,6),
-	Vector2(-24,6),Vector2(-5,-5.7),Vector2(-4,6),Vector2(7,6),Vector2(27,3),
-	Vector2(41,11),Vector2(29,12),Vector2(-34,23),Vector2(-31,31),Vector2(-19,30),
-	Vector2(-4,31),Vector2(7,31),Vector2(-5,19.5),Vector2(22,32),Vector2(34,31)
-]
-const TALL := [0,2,3,5,7,8,10,12,14,15,17,19,21,23]
-const CEILINGS := [
-	Rect2(-46,-33,22,18),Rect2(-9,-7,20,17),
-	Rect2(-36.8,-15.1,12.6,9.2),Rect2(11,-1.92,12,11.84),
-	Rect2(23.42,14.95,13.16,7.12)
-]
+## All consumers share one immutable floor plan per live visit. Only the
+## presentation layer knows how to draw it. Coordinates are on the XZ plane.
+const Maps = preload("res://scripts/dm_view/maps/catalog.gd")
+const Dust = preload("res://scripts/dm_view/maps/dust2.gd")
+var map_id: String
+var districts: Array
+var zones: Array
+var hubs: Array
+var lanes: Array
+var packs: Array
+var tall: Array
+var ceilings: Array
+var order: Array
 var paths: Array = []
 var portals: Array = []
 var passages: Array = []
@@ -54,20 +24,35 @@ var high_cover := []
 var _vertical := PackedVector4Array()
 var _horizontal := PackedVector4Array()
 
-func _init() -> void:
-	floors = ZONES.duplicate()
-	for p in HUBS:
+func _init(id: String = Maps.DUST) -> void:
+	map_id = id
+	_set_blueprint(Dust)
+	_build()
+
+func _set_blueprint(blueprint: Variant) -> void:
+	districts = blueprint.DISTRICTS
+	zones = blueprint.ZONES
+	hubs = blueprint.HUBS
+	lanes = blueprint.LANES
+	packs = blueprint.PACKS
+	tall = blueprint.TALL
+	ceilings = blueprint.CEILINGS
+	order = blueprint.ORDER
+
+func _build() -> void:
+	floors = zones.duplicate()
+	for p in hubs:
 		passages.append([])
-	for j in LANES.size():
-		var design: Array = LANES[j]
-		var line: Array = [HUBS[design[0]]]
+	for j in lanes.size():
+		var design: Array = lanes[j]
+		var line: Array = [hubs[design[0]]]
 		line.append_array(design.slice(3))
-		line.append(HUBS[design[1]])
+		line.append(hubs[design[1]])
 		for i in range(1,line.size()):
 			var a: Vector2 = line[i-1]
 			var b: Vector2 = line[i]
 			var rect := Rect2(a,b-a).abs().grow(design[2])
-			if ZONES[design[0]].encloses(rect) or ZONES[design[1]].encloses(rect): continue
+			if zones[design[0]].encloses(rect) or zones[design[1]].encloses(rect): continue
 			floors.append(rect)
 		passages[design[0]].append(j)
 		passages[design[1]].append(j)
@@ -76,7 +61,7 @@ func _init() -> void:
 		for end in 2:
 			var route := line.duplicate()
 			if end==1: route.reverse()
-			var space: Rect2 = ZONES[design[end]]
+			var space: Rect2 = zones[design[end]]
 			for k in range(1,route.size()):
 				var a: Vector2 = route[k-1]
 				var b: Vector2 = route[k]
@@ -98,10 +83,10 @@ func _init() -> void:
 		_edge(ne,end,Vector2.LEFT,i)
 		_edge(sw,end,Vector2.UP,i)
 		_edge(nw,sw,Vector2.RIGHT,i)
-	for i in PACKS.size():
-		var box := Rect2(PACKS[i]-Vector2.ONE*0.862,Vector2.ONE*1.724)
+	for i in packs.size():
+		var box := Rect2(packs[i]-Vector2.ONE*0.862,Vector2.ONE*1.724)
 		cover.append(box)
-		if i in TALL: high_cover.append(box)
+		if i in tall: high_cover.append(box)
 
 # Project only the existing eye-height masonry from Arcade.opening / Hall._arch.
 # A roof is not a wall: the central aperture is deliberately empty. The two
@@ -151,7 +136,7 @@ func _wall(a: Vector2,b: Vector2,inward: Vector2,zone: int) -> void:
 		_vertical.append(Vector4(a.x,a.y,b.y,inward.x))
 	else:
 		_horizontal.append(Vector4(a.y,a.x,b.x,inward.y))
-	walls.append({"a":a,"b":b,"inward":inward,"room":zone if zone<ZONES.size() else -1})
+	walls.append({"a":a,"b":b,"inward":inward,"room":zone if zone<zones.size() else -1})
 
 static func ground(pos: Vector3) -> Vector2:
 	return Vector2(pos.x,pos.z)
@@ -159,15 +144,15 @@ static func ground(pos: Vector3) -> Vector2:
 static func lift(pos: Vector2) -> Vector3:
 	return Vector3(pos.x,0,pos.y)
 
-static func district(p: Vector2) -> int:
-	for i in ZONES.size():
-		if ZONES[i].has_point(p): return i
+func district(p: Vector2) -> int:
+	for i in zones.size():
+		if zones[i].has_point(p): return i
 	return -1
 
-static func label(p: Vector2) -> String:
+func label(p: Vector2) -> String:
 	var zone := district(p)
-	if zone >= 0: return DISTRICTS[zone]
-	for roof: Rect2 in CEILINGS:
+	if zone >= 0: return districts[zone]
+	for roof: Rect2 in ceilings:
 		if roof.has_point(p): return "Переход"
 	return "Переулок"
 

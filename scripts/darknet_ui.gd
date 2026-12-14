@@ -296,10 +296,11 @@ func _service_slot_uid(slot: String) -> String:
 	if not own.has(slot): return ""
 	return str(own[slot].get("account_uid","faceit_you_"+slot))
 
-func _service_action(kind: String, token: String = "", nickname: Variant=null) -> void:
+func _service_action(kind: String, token: String = "", nickname: Variant=null, expected: Dictionary={}) -> void:
 	if _service_pending: return
-	if _host_busy():
-		notice="Сначала закончи текущую активность."
+	var busy_reason:=_service_busy_reason()
+	if not busy_reason.is_empty():
+		notice=busy_reason
 		_render()
 		return
 	_service_pending=true
@@ -307,7 +308,8 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null) -
 	var old_uid:=_service_slot_uid(old_slot)
 	var old_helper:=str(Service.state(c)["active"].get("helper_account",""))
 	var saver := host.get_node_or_null("/root/SaveManager")
-	var ok := saver!=null and Service.action(c,kind,token,Callable(saver,"stage_career"),nickname)
+	var feedback: Dictionary={"expected":expected}
+	var ok := saver!=null and Service.action(c,kind,token,Callable(saver,"stage_career"),nickname,feedback)
 	notice="Договор оформлен." if ok else "Операция недоступна: проверь срок, цель, слот и статус аккаунта."
 	if ok and kind in ["register","update_claim"]:
 		draft_elo=-1
@@ -316,7 +318,10 @@ func _service_action(kind: String, token: String = "", nickname: Variant=null) -
 		job_page=0
 	if kind=="register": notice="Профиль бустера создан. Заявленный ELO появился в каталоге исполнителей." if ok else "Регистрация недоступна: нужен активный FACEIT-аккаунт, свободный слот и отсутствие работы бустером, очереди или бана."
 	if kind=="update_claim": notice="Профиль бустера обновлён." if ok else "Не удалось изменить профиль: проверь свободный слот, очередь и активную работу бустером."
-	if kind in ["bid","bid_flexible"]: notice="Заказ получен." if ok else "Заявка не прошла: конкуренция, тариф или ограничения аккаунта."
+	if kind in ["bid","bid_flexible","accept"]:
+		if ok: notice="Заказ получен. Временный аккаунт активен."
+		elif saver==null: notice="Сервис сохранения недоступен. Заказ не оформлен."
+		else: notice=str(feedback.get("reason","Заказ не оформлен. Обнови условия на бирже."))
 	if kind=="release_duo": notice="Партнёрство завершено до начала матчей." if ok else "После начала работы доли договора изменить нельзя."
 	if kind=="release_duo" and ok and not old_helper.is_empty():
 		var rules=load("res://scripts/faceit_rules.gd")
@@ -1005,18 +1010,20 @@ func _confirm_duo_release() -> void:
 func _host_busy() -> bool:
 	return host.match_busy or host.activity_busy or host.planner_running or host.room_open
 
+func _service_busy_reason() -> String:
+	if host.match_busy: return "Сначала заверши текущий матч."
+	if host.activity_busy: return "Сначала закончи текущую активность."
+	if host.planner_running: return "Дождись завершения работы планировщика."
+	if host.room_open: return "Сначала выйди из комнаты матча."
+	return ""
+
 func _registration_block() -> String:
-	if _host_busy(): return "Сначала закончи текущую активность."
-	if Service.player_can_register(c): return ""
-	if not Accounts.has_account(c): return "Создай или купи аккаунт FACEIT."
-	if not Accounts.signed_in(c): return "Войди в аккаунт FACEIT."
-	if Accounts.session_busy(c): return "Выйди из очереди или заверши матч FACEIT."
-	if Service.Moderation.banned(c,"you"): return "Дождись окончания блокировки FACEIT."
-	if Service.player_tier(c)=="T1": return "Контракт TIER 1 не позволяет работать бустером."
-	if not Service.state(c)["active"].is_empty(): return "Сначала закрой действующий договор."
-	if Service.state(c)["npc_helpers"].has("you"): return "Заверши работу напарником."
-	if Accounts.free_slots(c)==0: return "Освободи слот для временного аккаунта заказчика."
-	return "Проверь доступность профиля в FACEIT."
+	var reason:=_service_busy_reason()
+	return Service.registration_block(c) if reason.is_empty() else reason
+
+func _work_block() -> String:
+	var reason:=_service_busy_reason()
+	return Service.player_work_block(c) if reason.is_empty() else reason
 
 func _work() -> void:
 	var s:=Service.state(c)
@@ -1264,12 +1271,8 @@ func _jobs(box: VBoxContainer,s: Dictionary) -> void:
 	prev.disabled=job_page==0
 	var next:=_button(controls,"Далее →",_job_page.bind(1))
 	next.disabled=job_page+1>=pages
-	var can_accept: bool = Service.player_can_work(c) and not _host_busy()
-	if not Service.player_registered(c): _label(box,"Сначала зарегистрируйся бустером, чтобы откликаться на заказы.",13,AMBER)
-	elif Service.player_tier(c)=="T1": _label(box,"Игроки TIER 1 не выполняют заказы AnyELO.",13,RED)
-	elif not can_accept:
-		var why:=_registration_block()
-		_label(box,why if not why.is_empty() else "Сначала заверши свой заказ на буст.",15,AMBER)
+	var work_block:=_work_block()
+	if not work_block.is_empty(): _label(box,work_block,15,AMBER)
 	if rows.is_empty():
 		if all_rows.is_empty():
 			_label(box,"Пока нет открытых заказов. Биржа обновляется каждый игровой день.",15,MUTED)
@@ -1297,13 +1300,12 @@ func _jobs(box: VBoxContainer,s: Dictionary) -> void:
 		_stat(overview,"Срок работы","%d дн."%Service.Policy.work_term(row))
 		_label(card,"Поиск исполнителя ещё %d дн."%maxi(0,int(row.get("search_deadline",row.get("deadline",0)))-int(c.get("day",1))),12,MUTED)
 		var priority:=Service.Business.priority_workers(row,int(c.get("day",1)))
-		var priority_ok:=priority.is_empty() or priority.has("you")
-		if int(row.get("player_priority_until",0))>=int(c.get("day",1)) and (priority.is_empty() or priority.has("you")):
-			_label(card,"Новая заявка · сначала доступна игроку до следующего игрового дня",12,GREEN)
-		if priority.has("you"): _label(card,"Личный заказ · приоритет доверенного круга до завтра",13,GREEN)
-		elif not priority.is_empty(): _label(card,"Закрытый круг · публичный доступ с завтра",12,AMBER)
-		var rating_ok:=claimed_elo>=int(row["target"])+100
-		if not rating_ok: _label(card,"Необходим ELO от %d"%(int(row["target"])+100),12,AMBER)
+		var block:=work_block if not work_block.is_empty() else Service.bid_block(c,row)
+		if not block.is_empty():
+			if work_block.is_empty(): _label(card,block,13,AMBER)
+		elif priority.has("you"): _label(card,"Ты в доверенном круге. Отклики всё равно сравниваются.",13,GREEN)
+		elif int(row.get("player_priority_until",0))>=int(c.get("day",1)):
+			_label(card,"Можно откликнуться до автоподбора. Отбор остаётся конкурсным.",12,GREEN)
 		var regular:=Service.player_offer(c,row,false,curve)
 		var flexible:=Service.player_offer(c,row,true,curve)
 		if not regular.is_empty():
@@ -1314,23 +1316,21 @@ func _jobs(box: VBoxContainer,s: Dictionary) -> void:
 		card.add_child(space)
 		var actions:=_flow(card)
 		var net:=maxi(0,int(regular.get("quote",0))-Service.Terms.fee(int(regular.get("quote",0)),Service.order_tariff_version(row)))
-		var btn:=_button(actions,"Заявка · чистыми $%d"%net,_service_action.bind("bid",str(row["id"])),true)
+		var btn:=_button(actions,"Заявка · чистыми $%d"%net,_service_action.bind("bid",str(row["id"]),null,Service.bid_confirmation(row,regular)),true)
 		btn.name="DarknetAcceptService_"+str(row["id"])
 		_primary(btn)
 		btn.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		btn.disabled=not can_accept or not priority_ok or not rating_ok or regular.is_empty() or int(regular.get("quote",0))>int(row["price"])
+		btn.disabled=not block.is_empty() or regular.is_empty() or int(regular.get("quote",0))>int(row["price"])
 		if btn.disabled:
-			btn.tooltip_text="Сначала заверши регистрацию и проверь доступ к работе."
-			if not priority_ok: btn.tooltip_text="Заявка пока доступна только доверенным исполнителям."
-			elif not rating_ok: btn.tooltip_text="Требуется не менее %d ELO."%(int(row["target"])+100)
-			if can_accept and priority_ok and rating_ok:
+			btn.tooltip_text=block
+			if block.is_empty():
 				var reason:="Стандартные условия недоступны." if regular.is_empty() else "Тариф выше бюджета заказчика."
 				btn.tooltip_text=reason
 				_label(card,reason,13,AMBER)
 		if not flexible.is_empty():
-			var alt:=_button(actions,"Встречная $%d · до дня %d"%[int(flexible["quote"]),int(flexible["due"])],_service_action.bind("bid_flexible",str(row["id"])))
-			alt.disabled=not can_accept or not priority_ok or not rating_ok or int(flexible["quote"])>int(row["price"])
-			if alt.disabled: alt.tooltip_text=btn.tooltip_text if not can_accept or not priority_ok or not rating_ok else "Цена выше бюджета заказчика."
+			var alt:=_button(actions,"Встречная $%d · до дня %d"%[int(flexible["quote"]),int(flexible["due"])],_service_action.bind("bid_flexible",str(row["id"]),null,Service.bid_confirmation(row,flexible)))
+			alt.disabled=not block.is_empty() or int(flexible["quote"])>int(row["price"])
+			if alt.disabled: alt.tooltip_text=block if not block.is_empty() else "Цена выше бюджета заказчика."
 
 func _boosters() -> void:
 	var directory = load("res://scripts/darknet_executor_directory.gd").new()

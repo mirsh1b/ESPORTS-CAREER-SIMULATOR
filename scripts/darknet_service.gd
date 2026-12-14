@@ -55,15 +55,31 @@ static func player_claimed_elo(c: Dictionary) -> int:
 	var actual := int(Accounts.primary(c, "elo", 650))
 	return clampi(int(profile.get("claimed_elo", actual)) if bool(profile.get("registered", false)) else actual, 400, 5000)
 
+# The form and the submit handler use the same eligibility checks.
+static func registration_block(c: Dictionary) -> String:
+	var s:=state(c)
+	if not Accounts.has_account(c): return "Создай или купи аккаунт FACEIT."
+	if not Accounts.signed_in(c): return "Войди в аккаунт FACEIT."
+	if Accounts.session_busy(c): return "Сначала выйди из очереди или заверши матч FACEIT."
+	if Moderation.banned(c,"you"): return "Дождись окончания блокировки FACEIT."
+	if player_tier(c)=="T1": return "Контракт TIER 1 не позволяет работать бустером."
+	if not s["active"].is_empty(): return "Сначала закрой действующий договор."
+	if s["npc_helpers"].has("you"): return "Сначала заверши работу напарником."
+	if Accounts.free_slots(c)==0: return "Освободи слот для временного аккаунта заказчика."
+	return ""
+
 static func player_can_register(c: Dictionary) -> bool:
-	var s := state(c)
-	if not Accounts.has_account(c) or not Accounts.signed_in(c): return false
-	if Accounts.session_busy(c) or Moderation.banned(c, "you") or player_tier(c) == "T1": return false
-	if Accounts.free_slots(c)==0 or not s["active"].is_empty() or s["npc_helpers"].has("you"): return false
-	return true
+	return registration_block(c).is_empty()
+
+static func player_work_block(c: Dictionary) -> String:
+	if not player_registered(c): return "Сначала создай профиль бустера."
+	var reason:=registration_block(c)
+	if not reason.is_empty(): return reason
+	if not customer_order(c).is_empty(): return "Сначала заверши свой заказ на буст."
+	return ""
 
 static func player_can_work(c: Dictionary) -> bool:
-	return player_registered(c) and player_can_register(c) and customer_order(c).is_empty()
+	return player_work_block(c).is_empty()
 
 const Handles = preload("res://scripts/darknet_handles.gd")
 
@@ -792,24 +808,64 @@ static func release_helper(c: Dictionary) -> bool:
 	for field in ["helper","helper_account","helper_uid","helper_since"]: active.erase(field)
 	return true
 
-static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_due: int=-1, flexible: bool=false) -> bool:
+# Feedback belongs to one UI call only, never to the career or the order.
+static func _reject(feedback: Dictionary, reason: String) -> bool:
+	feedback["reason"]=reason
+	return false
+
+static func _no_bid(feedback: Dictionary, reason: String) -> Dictionary:
+	_reject(feedback,reason)
+	return {}
+
+static func _unlisted_reason(c: Dictionary,token: String) -> String:
+	var s:=state(c)
+	var job: Variant=s["posted"].get(token)
+	if not job is Dictionary:
+		for active in s["npc_active"].values():
+			if active is Dictionary and active.get("id")==token: return "По этому заказу уже заключён договор."
+		return "Заказ больше не опубликован. Выбери другой на бирже."
+	if job.get("client")=="you": return "Нельзя откликнуться на собственный заказ."
+	if not Ledger.posted_valid(s,token): return "Резерв заказа не прошёл проверку."
+	match _invalid_post_reason(c,job,int(c.get("day",1))):
+		"ESCROW_DISPUTED": return "Резерв заказа не прошёл проверку."
+		"SERVICE_REMOVED": return "Этот тип заказа больше недоступен."
+		"SEARCH_EXPIRED": return "Срок поиска исполнителя истёк."
+		"CUSTOMER_UNAVAILABLE": return "Заказчик сейчас не может передать аккаунт."
+		"ACCOUNT_UNAVAILABLE": return "Аккаунт из заказа больше недоступен для передачи."
+		"ACCOUNT_CHANGED": return "ELO аккаунта заказчика изменился. Дождись пересчёта заказа."
+	if Trade.busy(c,str(job["client"])): return "Заказчик сейчас занят в FACEIT. Попробуй позже."
+	return "Заказ больше не в списке доступных. Обнови биржу."
+
+static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_due: int=-1, flexible: bool=false, feedback: Dictionary={}) -> bool:
 	var s := state(c)
 	var ac := Accounts.state(c)
-	if player_tier(c)=="T1" or not customer_order(c).is_empty() or not s["active"].is_empty() or Accounts.session_busy(c) or Moderation.banned(c,"you") or ac["own"].is_empty() or Accounts.free_slots(c)==0: return false
+	if player_tier(c)=="T1": return _reject(feedback,"Контракт TIER 1 не позволяет работать бустером.")
+	if not customer_order(c).is_empty(): return _reject(feedback,"Сначала заверши свой заказ на буст.")
+	if not s["active"].is_empty(): return _reject(feedback,"Сначала закрой действующий договор.")
+	if Accounts.session_busy(c): return _reject(feedback,"Сначала выйди из очереди или заверши матч FACEIT.")
+	if Moderation.banned(c,"you"): return _reject(feedback,"Дождись окончания блокировки FACEIT.")
+	if ac["own"].is_empty(): return _reject(feedback,"Сначала создай аккаунт FACEIT.")
+	if Accounts.free_slots(c)==0: return _reject(feedback,"Освободи слот для временного аккаунта заказчика.")
 	var offer := {}
 	for row in offers(c):
 		if row["id"]==token: offer=row; break
-	if offer.is_empty() or not Policy.is_boost(offer): return false
-	if not Business.priority_allows(offer,"you",int(c.get("day",1))): return false
+	if offer.is_empty(): return _reject(feedback,_unlisted_reason(c,token))
+	if not Policy.is_boost(offer): return _reject(feedback,"Этот тип заказа больше недоступен.")
+	if not Business.priority_allows(offer,"you",int(c.get("day",1))): return _reject(feedback,"Заказ пока только для доверенных исполнителей.")
 	var client := str(offer["client"])
 	var a := Trade.find(c,client,str(offer["uid"]))
 	var debit := Wallet.wallet(c,client)
-	if a.is_empty() or debit.is_empty() or Wallet.wallet(c,"you").is_empty(): return false
-	if not Ledger.unique_live_uid(c,str(a["uid"]),client,str(a["slot"])): return false
+	if a.is_empty(): return _reject(feedback,"У заказчика больше нет указанного аккаунта.")
+	if debit.is_empty(): return _reject(feedback,"Не найден кошелёк заказчика.")
+	if Wallet.wallet(c,"you").is_empty(): return _reject(feedback,"Не найден твой кошелёк для выплат.")
+	if not Ledger.unique_live_uid(c,str(a["uid"]),client,str(a["slot"])): return _reject(feedback,"Не удалось подтвердить единственного владельца аккаунта.")
 	var ceiling:=int(offer["price"])
-	if agreed_price!=-1 and (not bool(offer.get("reserved",false)) or agreed_price<=0 or agreed_price>ceiling): return false
-	if agreed_price!=-1 and order_tariff_version(offer)>=Terms.PROGRESSIVE_TARIFF_VERSION and agreed_price<Policy.quote(order_base(offer),60): return false
-	if not bool(offer.get("reserved",false)) and int(Market.funds(c,client)["available"])<ceiling: return false
+	if agreed_price!=-1:
+		if not bool(offer.get("reserved",false)): return _reject(feedback,"Бюджет заказа не зарезервирован.")
+		if agreed_price>ceiling: return _reject(feedback,"Твоя цена выше бюджета заказчика.")
+		if agreed_price<=0 or (order_tariff_version(offer)>=Terms.PROGRESSIVE_TARIFF_VERSION and agreed_price<Policy.quote(order_base(offer),60)):
+			return _reject(feedback,"Цена ниже допустимого минимума.")
+	if not bool(offer.get("reserved",false)) and int(Market.funds(c,client)["available"])<ceiling: return _reject(feedback,"У заказчика недостаточно свободных средств.")
 	var previous := Accounts.active_id(c)
 	var signed := Accounts.signed_in(c)
 	var day := int(c.get("day",1))
@@ -819,16 +875,23 @@ static func accept(c: Dictionary, token: String, agreed_price: int=-1, agreed_du
 	var capacity_curve:=player_capacity(c,day)
 	if agreed_due!=-1:
 		var expected_due:=day+work_days+(Policy.counter_days(work_days) if flexible else 0)
-		if agreed_due!=expected_due or agreed_due>day+Policy.MAX_WORK_DAYS: return false
-	if not Trade.can_transfer(c,client,a): return false
+		if agreed_due!=expected_due or agreed_due>day+Policy.MAX_WORK_DAYS: return _reject(feedback,"Срок договора изменился. Проверь новые условия.")
+	if not Trade.can_transfer(c,client,a): return _reject(feedback,"Передача аккаунта заказчика запрещена.")
 	Trade._take(c,client,a,day)
 	Trade._give(c,"you",a)
-	var loan := Trade.find(c,"you",str(offer["uid"]))
-	var slot := str(loan["slot"])
+	# Locate the new loan by UID without copying histories for every slot.
+	# Never consume escrow or confirm a contract if activation failed.
+	var slot:=""
+	for key in ac["own"]:
+		if ac["own"][key].get("account_uid")==offer["uid"]:
+			slot=str(key)
+			break
+	if slot.is_empty() or slot==previous or int(ac["own"][slot].get("picker_slot",0))<1: return _reject(feedback,"Не удалось выделить временный слот FACEIT.")
 	ac["own"][slot]["locked"] = true
-	Accounts.sign_in(c,slot)
+	if not Accounts.sign_in(c,slot) or Accounts.active_id(c)!=slot:
+		return _reject(feedback,"Не удалось войти во временный аккаунт FACEIT.")
 	if bool(offer.get("reserved",false)):
-		_consume(c,offer)
+		if Ledger.consume(s,token).is_empty(): return _reject(feedback,"Резерв заказа не прошёл проверку.")
 		if agreed_price!=-1:
 			var surplus:=ceiling-agreed_price
 			debit["balance"]=int(debit["balance"])+surplus
@@ -867,30 +930,55 @@ static func player_offer(c: Dictionary,job: Dictionary,flexible: bool=false,curv
 	result["completion_forecast"]=Business.forecast(job,claimed,int(result["scheduled_maps"]),int(result["due"])-day+1,Business.evidence(state(c),"you"))
 	return result
 
-static func compete(c: Dictionary,token: String,flexible: bool=false) -> bool:
-	var terms:=_winning_bid(c,token,flexible)
+# Only bind contractual fields from the dialog. Forecasts are not promises.
+static func bid_confirmation(job: Dictionary,terms: Dictionary) -> Dictionary:
+	return {"uid":str(job["uid"]),"client":str(job["client"]),"start":int(job["start"]),"target":int(job["target"]),
+		"budget":int(job["price"]),"version":order_tariff_version(job),"quote":int(terms.get("quote",0)),"due":int(terms.get("due",0))}
+
+static func bid_block(c: Dictionary,job: Dictionary) -> String:
+	if float(c.get("condition",{}).get("fatigue",0.0))>=55.0: return "Слишком высокая усталость. Отдохни до значения ниже 55."
+	if not Business.priority_allows(job,"you",int(c.get("day",1))): return "Заказ пока только для доверенных исполнителей."
+	var minimum:=int(job["target"])+100
+	if player_claimed_elo(c)<minimum: return "Не хватает заявленного рейтинга. Нужно от %d ELO."%minimum
+	return ""
+
+static func compete(c: Dictionary,token: String,flexible: bool=false,feedback: Dictionary={}) -> bool:
+	var terms:=_winning_bid(c,token,flexible,feedback)
 	if terms.is_empty(): return false
-	return accept(c,token,int(terms["quote"]),int(terms["due"]),flexible)
+	return accept(c,token,int(terms["quote"]),int(terms["due"]),flexible,feedback)
 
 # Selection must not touch the loan, the customer's wallet or the active account.
-static func _winning_bid(c: Dictionary,token: String,flexible: bool) -> Dictionary:
-	if not player_can_work(c): return {}
+static func _winning_bid(c: Dictionary,token: String,flexible: bool,feedback: Dictionary={}) -> Dictionary:
+	var blocked:=player_work_block(c)
+	if not blocked.is_empty(): return _no_bid(feedback,blocked)
 	for job in offers(c):
 		if str(job["id"])!=token: continue
-		if not bool(job.get("reserved",false)): return {} if flexible else {"quote":-1,"due":-1}
+		if not bool(job.get("reserved",false)):
+			if flexible: return _no_bid(feedback,"Для этого заказа нет встречных предложений.")
+			if not feedback.get("expected",{}).is_empty(): return _no_bid(feedback,"Условия заказа изменились. Проверь их заново.")
+			return {"quote":-1,"due":-1}
+		blocked=bid_block(c,job)
+		if not blocked.is_empty(): return _no_bid(feedback,blocked)
 		var day:=int(c.get("day",1))
 		var elo:=player_claimed_elo(c)
 		var s:=state(c)
-		var me: Dictionary={"id":"you","claimed":elo,"tariff":player_tariff(c),"rating":rating(s,"you"),"tier":player_tier(c),"fatigue":float(c.get("condition",{}).get("fatigue",0.0)),"customers":Work.profile(s,"you").get("customers",{}),"chosen_mode":flexible,"capacity_curve":player_capacity(c,day),"evidence":Business.evidence(s,"you")}
-		if me["tier"]=="T1" or float(me["fatigue"])>=55.0: return {}
+		var tariff:=player_tariff(c)
+		var terms:=Policy.contract_terms(order_base(job),tariff,job,day,flexible)
+		if terms.is_empty(): return _no_bid(feedback,"Встречные условия больше недоступны." if flexible else "Для заказа нет действующих условий.")
+		if int(terms["quote"])>int(job["price"]): return _no_bid(feedback,"Твоя цена $%d выше бюджета заказчика $%d."%[terms["quote"],job["price"]])
+		var expected: Dictionary=feedback.get("expected",{})
+		if not expected.is_empty() and expected!=bid_confirmation(job,terms):
+			return _no_bid(feedback,"Условия изменились. Проверь новую цену, цель и срок.")
+		var me: Dictionary={"id":"you","claimed":elo,"tariff":tariff,"rating":rating(s,"you"),"tier":player_tier(c),"fatigue":float(c.get("condition",{}).get("fatigue",0.0)),"customers":Work.profile(s,"you").get("customers",{}),"chosen_mode":flexible,"capacity_curve":player_capacity(c,day),"evidence":Business.evidence(s,"you")}
 		# Do not forecast the whole market for an ineligible offer.
-		if ranked_bids([me],job,day,s).is_empty(): return {}
+		if ranked_bids([me],job,day,s).is_empty(): return _no_bid(feedback,"Твой отклик не прошёл проверку условий заказа.")
 		var workers: Array=_market_pool(c,day,{},job)["workers"]
 		workers.append(me)
 		var bids:=ranked_bids(workers,job,day,s)
-		if bids.is_empty() or str(bids[0]["id"])!="you": return {}
+		if bids.is_empty(): return _no_bid(feedback,"Нет подходящих откликов по этому заказу.")
+		if str(bids[0]["id"])!="you": return _no_bid(feedback,"Другой отклик занял первое место. Заказ тебе не назначен.")
 		return {"quote":bids[0]["quote"],"due":bids[0]["due"]}
-	return {}
+	return _no_bid(feedback,_unlisted_reason(c,token))
 
 # Customer and worker dashboards use the same real settlement inputs.
 static func customer_progress(c: Dictionary,row: Dictionary) -> Dictionary:
@@ -1046,8 +1134,10 @@ static func _preview(c: Dictionary, bid: bool) -> Dictionary:
 		if view.get(key) is Dictionary: view[key]=view[key].duplicate(true)
 	return view
 
-static func action(c: Dictionary, kind: String, token: String, persist: Callable, nickname: Variant=null) -> bool:
-	if not persist.is_valid() or Accounts.session_busy(c): return false
+static func action(c: Dictionary, kind: String, token: String, persist: Callable, nickname: Variant=null, feedback: Dictionary={}) -> bool:
+	feedback.erase("reason")
+	if not persist.is_valid(): return _reject(feedback,"Сервис сохранения недоступен. Изменения не применены.")
+	if Accounts.session_busy(c): return _reject(feedback,"Сначала выйди из очереди или заверши матч FACEIT.")
 	# The fast retry guard is read-only. Availability and social migration
 	# must run on the staged career, never on a failed live transaction.
 	if kind in ["duo","invite_duo"] and Duo.decision(c.get("darknet_service",{}).get("active",{}),Accounts.owner_id(token),int(c.get("day",1)))!="": return false
@@ -1062,7 +1152,7 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 		ok = action_allowed and token.is_valid_int() and set_player_profile(staged, token.to_int(), nickname)
 	elif bid and narrow:
 		var flexible:=kind=="bid_flexible"
-		var terms:=_winning_bid(staged,token,flexible)
+		var terms:=_winning_bid(staged,token,flexible,feedback)
 		if terms.is_empty(): return false
 		# Detach every write target before the first transfer. These two large
 		# archives are never used or modified by a loan. Do not edit live c.
@@ -1071,9 +1161,13 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 		staged=staged.duplicate(true)
 		for key in ["world_prehistory","profile_match_archive"]:
 			if c.has(key): staged[key]=c[key]
-		ok=accept(staged,token,int(terms["quote"]),int(terms["due"]),flexible)
+		ok=accept(staged,token,int(terms["quote"]),int(terms["due"]),flexible,feedback)
+	elif bid:
+		ok=compete(staged,token,kind=="bid_flexible",feedback)
+	elif kind=="accept":
+		ok=accept(staged,token,-1,-1,false,feedback)
 	else:
-		ok = compete(staged,token,kind=="bid_flexible") if kind in ["bid","bid_flexible"] else accept(staged,token) if kind=="accept" else add_helper(staged,token) if kind=="duo" else invite_helper(staged,token) if kind=="invite_duo" else release_helper(staged) if kind=="release_duo" else rebind_player_helper(staged,token) if kind=="rebind_duo" else request_extension(staged,state(staged)["active"],"you",int(staged.get("day",1))) if kind=="extend" else close(staged,kind=="claim") if kind in ["claim","cancel"] else false
+		ok = add_helper(staged,token) if kind=="duo" else invite_helper(staged,token) if kind=="invite_duo" else release_helper(staged) if kind=="release_duo" else rebind_player_helper(staged,token) if kind=="rebind_duo" else request_extension(staged,state(staged)["active"],"you",int(staged.get("day",1))) if kind=="extend" else close(staged,kind=="claim") if kind in ["claim","cancel"] else false
 	if ok and kind=="extend":
 		var row: Dictionary=state(staged)["active"]
 		var day:=int(staged.get("day",1))
@@ -1081,7 +1175,7 @@ static func action(c: Dictionary, kind: String, token: String, persist: Callable
 	# Persist a real refusal, but do not commit a failed validation.
 	var declined:=not ok and kind in ["duo","invite_duo"] and Duo.decision(state(staged)["active"],Accounts.owner_id(token),int(staged.get("day",1)))=="DECLINED"
 	if not ok and not declined: return false
-	if not bool(persist.call(staged)): return false
+	if not bool(persist.call(staged)): return _reject(feedback,"Проверка карьеры не пройдена. Изменения не применены.")
 	if profile and narrow:
 		c["darknet_service"]=staged["darknet_service"]
 		return true

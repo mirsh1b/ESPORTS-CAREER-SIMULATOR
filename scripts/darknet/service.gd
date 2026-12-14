@@ -93,13 +93,8 @@ static func _offer(u,a:Dictionary)->void:
 	var fee:=T.fee(quote,version)
 	var net:=quote-fee
 	var priority:=Service.Business.priority_workers(a,u.day)
-	var cause:=""
-	if not Service.player_registered(u.c):cause="Сначала создай профиль бустера."
-	elif not Service.player_can_work(u.c) or u.ui._host_busy():
-		cause=u.ui._registration_block()
-		if cause.is_empty():cause="Сначала заверши свой заказ на буст."
-	elif not priority.is_empty() and not priority.has("you"):cause="Этот заказ пока доступен только доверенным исполнителям."
-	elif not ok:cause="Не хватает заявленного ELO для этой цели."
+	var cause: String=u.ui._work_block()
+	if cause.is_empty(): cause=Service.bid_block(u.c,a)
 	var hero:=_slab(p,25,25,w-50,173,K.ICE)
 	K.txt(hero,"При выполнении",25,22,w-110,40,20,K.INK,true)
 	K.txt(hero,K.usd(net) if not q.is_empty() else "—",24,62,w-103,79,51,K.WHITE,true)
@@ -113,19 +108,24 @@ static func _offer(u,a:Dictionary)->void:
 	K.pair(p,"Твоя цена",K.usd(quote) if quote else "—",34,525,w-68)
 	K.pair(p,"Комиссия","−"+K.usd(fee),34,572,w-68,K.HOT2)
 	var prompt:="Заказчик может выбрать другого исполнителя. Число матчей указано для ориентира."
-	if priority.has("you"):prompt="Личный заказ: у тебя приоритет до завтра."
-	elif int(a.get("player_priority_until",0))>=u.day:prompt="Новая заявка доступна тебе до следующего игрового дня."
+	if priority.has("you"):prompt="Ты в доверенном круге. Заказчик всё равно сравнивает доступные отклики."
+	elif int(a.get("player_priority_until",0))>=u.day:prompt="Можно откликнуться до автоподбора. Другие заявки тоже участвуют."
 	if not cause.is_empty():prompt=cause
 	elif q.is_empty():prompt="Стандартные условия недоступны."
-	elif quote>a.price:prompt="Обычный тариф выше бюджета клиента."
+	elif quote>a.price:
+		prompt="Твоя цена $%d выше бюджета $%d."%[quote,a.price]
+		if not alt.is_empty() and alt.quote<=a.price: prompt+=" Подойдёт встречная цена."
 	K.prose(p,prompt,34,639,w-68,78,18,K.MUTED if cause.is_empty() else K.GOLD)
 	if not Service.player_registered(u.c):
 		K.btn(p,"Создать профиль",34,728,w-68,64,u.go.bind("profile"),"hot","person")
 		return
 	var accept:bool=cause.is_empty() and not q.is_empty() and quote<=int(a.price)
-	K.btn(p,"Откликнуться · "+K.usd(net)+" чистыми",34,728,w-68,64,_reply.bind(u,a,q,false) if accept else Callable(),"hot","send",20).name="DarknetAcceptService_"+str(a.id)
+	var standard:=K.btn(p,"Откликнуться · "+K.usd(net)+" чистыми",34,728,w-68,64,_reply.bind(u,a,q,false) if accept else Callable(),"hot","send",20)
+	standard.name="DarknetAcceptService_"+str(a.id)
+	if not accept: standard.tooltip_text=prompt
 	if not alt.is_empty():
-		K.btn(p,"Встречная   ·   "+K.usd(alt.quote)+"   ·   +%d дн."%alt.extra_days,34,807,w-68,59,_reply.bind(u,a,alt,true) if cause.is_empty() and alt.quote<=a.price else Callable(),"line","",19)
+		var counter:=K.btn(p,"Встречная   ·   "+K.usd(alt.quote)+"   ·   +%d дн."%alt.extra_days,34,807,w-68,59,_reply.bind(u,a,alt,true) if cause.is_empty() and alt.quote<=a.price else Callable(),"line","",19)
+		if counter.disabled: counter.tooltip_text=cause if not cause.is_empty() else "Встречная цена выше бюджета заказчика."
 
 static func _reply(u,a:Dictionary,q:Dictionary,flexible:bool)->void:
 	u._dismiss()
@@ -136,12 +136,13 @@ static func _reply(u,a:Dictionary,q:Dictionary,flexible:bool)->void:
 	K.prose(box,"По твоему расписанию: %d матчей. Ориентир для заказа: %d."%[q.scheduled_maps,q.estimated_maps],36,205,698,78,19,K.MUTED)
 	K.btn(box,"Назад",36,298,173,63,u.close)
 	var token:=str(a.id)
+	var expected:=Service.bid_confirmation(a,q)
 	var submit:=func():
 		if not is_instance_valid(dialog) or u.sheet!=dialog or not dialog.visible: return
 		# Remove the input blocker before dispatch, including busy/refusal paths.
 		dialog.hide()
 		u.close()
-		u.ui._service_action("bid_flexible" if flexible else "bid",token)
+		u.ui._service_action("bid_flexible" if flexible else "bid",token,null,expected)
 	K.btn(box,"Отправить отклик",226,298,518,63,submit,"hot","send")
 
 static func _profile(u)->void:

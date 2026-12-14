@@ -806,11 +806,16 @@ static func personal_boundaries(c: Dictionary,day: int) -> Array:
 static func next_personal_boundary(c: Dictionary,day: int,minute: int,limit: int) -> int:
 	var s: Dictionary=c.get("living_world",{})
 	if int(s.get("personal_clock_day",Activity.LifeTime.NONE))!=day: return limit
+	# No integer timestamp can split a one-minute segment. Keep the full
+	# scan on wider segments (including legacy slot keys and late retries).
+	if limit<=minute+1: return limit
 	var next:=limit
 	for key in ["sleep_slots","training_slots","training_finish_slots"]:
 		for raw in s.get(key,{}):
 			var boundary:=int(raw)
-			if boundary>minute and boundary<next: next=boundary
+			if boundary>minute and boundary<next:
+				next=boundary
+				if next==minute+1: return next
 	return next
 
 static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=[],tree: SceneTree=null) -> void:
@@ -821,12 +826,14 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	var training: Dictionary=s.get("training_slots",{})
 	var finishing: Dictionary=s.get("training_finish_slots",{})
 	if not sleeping.has(key) and not training.has(key) and not finishing.has(key): return
-	var by_id:=index(c)
+	# Wake-ups, training starts and completions often occupy different
+	# slots. Only build a roster for a phase that actually consumes it.
+	var sleepers: Array=sleeping.get(key,[])
+	var by_id: Dictionary=index(c) if not sleepers.is_empty() else {}
 	var busy:=Activity.faceit_busy_index(c)
 	for id in excluded: busy[str(id)]=true
 	var at:=Activity.LifeTime.stamp(day,minute)
 	var started:=Time.get_ticks_usec()
-	var sleepers: Array=sleeping.get(key,[])
 	while not sleepers.is_empty():
 		var id:=str(sleepers.pop_back())
 		var p: Dictionary=by_id.get(id,{})
@@ -850,10 +857,12 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	var finished: Array=finishing.get(key,[])
 	if tree!=null: await _complete_person_training(c,finished,day,minute,tree)
 	else: _complete_person_training(c,finished,day,minute,null)
-	by_id=index(c)
-	started=Time.get_ticks_usec()
+	# Settlement can yield. Resolve trainees against the current roster,
+	# never a stale index captured before the wake-up/settlement phase.
 	finishing.erase(key)
 	var trainees: Array=training.get(key,[])
+	if not trainees.is_empty(): by_id=index(c)
+	started=Time.get_ticks_usec()
 	while not trainees.is_empty():
 		var id:=str(trainees.pop_back())
 		var p: Dictionary=by_id.get(id,{})

@@ -1471,7 +1471,7 @@ func _return_to_menu() -> void:
 	modulate.a=0.0
 	await tree.process_frame
 	var saved := false
-	if await SaveManager.queue_settled_save(career):
+	if await SaveManager.queue_settled_save(career,Callable(exit_dialog,"set_write_stage") if is_instance_valid(exit_dialog) else Callable()):
 		var progress:=Callable()
 		if is_instance_valid(exit_dialog):
 			exit_dialog.call("set_writing")
@@ -6394,7 +6394,7 @@ func prepare_close() -> bool:
 	modulate.a=0.0
 	await tree.process_frame
 	var saved:=false
-	if await SaveManager.queue_settled_save(career):
+	if await SaveManager.queue_settled_save(career,Callable(exit_dialog,"set_write_stage") if is_instance_valid(exit_dialog) else Callable()):
 		var progress:=Callable()
 		if is_instance_valid(exit_dialog):
 			exit_dialog.call("set_writing")

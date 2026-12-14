@@ -41,7 +41,7 @@ var _reused_pages := 0
 const CAPTURE_FIELDS:=["faceit_players","identity_knowledge_v1","match_archive"]
 
 # Only the frozen byte payload goes to a helper. No JSON, career, files,
-# hash contexts or publication state are accessed by these jobs.
+# shared hash contexts or publication state are accessed by these jobs.
 class ExitPack:
 	var raw: PackedByteArray
 	var digest: String
@@ -50,6 +50,14 @@ class ExitPack:
 
 	func encode() -> void:
 		packed=raw.compress(FileAccess.COMPRESSION_ZSTD)
+
+	# Prepared bytes may replace an in-memory frame only after exact
+	# round-trip verification. A failed job leaves the raw frame untouched.
+	func prepare() -> void:
+		encode()
+		if packed.is_empty() or packed.size()>=raw.size(): return
+		if packed.decompress(raw.size(),FileAccess.COMPRESSION_ZSTD)!=raw: return
+		digest=Codec._raw_digest(raw)
 
 var _packs: Array[ExitPack]=[]
 var _exit_lanes:=1
@@ -62,11 +70,18 @@ var _lanes:=1
 class CapturedRows:
 	var prefix: String
 	var frames: Array[PackedByteArray] = []
+	var raw_bytes:=0
+	var buffer_bytes:=0
 	var _pending := PackedStringArray()
 	var _count := 0
 	var _valid := true
+	var _can_stage := false
+	var _stage_job: ExitPack
+	var _stage_index: int
+	var _staged: Dictionary={}
 
-	func _init(key: String) -> void:
+	func _init(key: String,stage: bool=false) -> void:
+		_can_stage=stage and not OS.has_feature("web") and OS.get_processor_count()>2
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
 		prefix=","+JSON.stringify(key,"",true,true)+":"
@@ -90,9 +105,48 @@ class CapturedRows:
 			_valid=false
 			return
 		frames.append(bytes)
+		raw_bytes+=bytes.size()
+		buffer_bytes+=bytes.size()
+		# Once a section exceeds ~8 MiB, keep only one compression job
+		# in flight, overlapping work on the next JSON rows. Never stage
+		# the prefix frame or the tail, whose boundary the writer may split.
+		if _can_stage and frames.size()>16:
+			join_staged()
+			if not _can_stage: return
+			_stage_index=frames.size()-2
+			var job:=ExitPack.new()
+			job.raw=frames[_stage_index]
+			job.task=WorkerThreadPool.add_task(job.prepare,true,"Checkpoint memory frame")
+			if job.task>=0: _stage_job=job
+			else: _can_stage=false
+
+	func join_staged() -> void:
+		if _stage_job==null: return
+		var job: ExitPack=_stage_job
+		_stage_job=null
+		if WorkerThreadPool.wait_for_task_completion(job.task)!=OK:
+			_can_stage=false
+			return
+		if job.digest.length()!=64: return
+		_staged[_stage_index]=[job.raw.size(),job.digest]
+		frames[_stage_index]=job.packed
+		buffer_bytes-=job.raw.size()-job.packed.size()
+
+	func raw_frame(index: int) -> PackedByteArray:
+		if not _staged.has(index): return frames[index]
+		var meta: Array=_staged[index]
+		var size: int=meta[0]
+		var raw: PackedByteArray=frames[index].decompress(size,FileAccess.COMPRESSION_ZSTD)
+		if raw.size()!=size or Codec._raw_digest(raw)!=meta[1]: return PackedByteArray()
+		return raw
+
+	func prepared_frame(index: int) -> PackedByteArray:
+		return frames[index] if _staged.has(index) else PackedByteArray()
 
 	func finish() -> bool:
 		_seal()
+		join_staged()
+		_staged.make_read_only()
 		frames.make_read_only()
 		return _valid and not frames.is_empty()
 
@@ -104,7 +158,10 @@ class CapturedRows:
 
 	func json_value() -> String:
 		var pieces:=PackedStringArray()
-		for bytes in frames: pieces.append(text_frame(bytes))
+		for i in range(frames.size()):
+			var bytes:=raw_frame(i)
+			if bytes.is_empty(): return ""
+			pieces.append(text_frame(bytes))
 		return "".join(pieces)
 
 static func captured(career: Dictionary) -> bool:
@@ -132,6 +189,7 @@ static func _captured_object(data: Dictionary,root: bool) -> String:
 		elif root and key=="profile_match_archive" and value is Dictionary:
 			raw=_captured_object(value,false)
 		else: raw=JSON.stringify(value,"",true,true)
+		if raw.is_empty(): return ""
 		fields.append(JSON.stringify(key,"",true,true)+":"+raw)
 	return "{"+",".join(fields)+"}"
 
@@ -342,8 +400,12 @@ func _emit_captured(value: CapturedRows) -> void:
 	if _parts.size()!=1 or _parts[0]!=value.prefix:
 		# The first field has no preceding comma; nested archive fields
 		# can begin partway into a frame. Re-split using the actual prefix.
-		for bytes in value.frames:
+		for i in range(value.frames.size()):
 			if not _ok: break
+			var bytes:=value.raw_frame(i)
+			if bytes.is_empty():
+				_ok=false
+				break
 			_append(value.text_frame(bytes))
 	else:
 		var first:=_parts[0].to_utf8_buffer()
@@ -353,7 +415,7 @@ func _emit_captured(value: CapturedRows) -> void:
 		_flush_bytes(first,value.frames.size()==1)
 		for i in range(1,value.frames.size()):
 			if not _ok: break
-			_flush_bytes(value.frames[i],i==value.frames.size()-1)
+			_flush_bytes(value.raw_frame(i),i==value.frames.size()-1,value.prepared_frame(i))
 	_drain_packs()
 	_lanes=1
 
@@ -392,7 +454,7 @@ func _flush(end_of_field: bool=false) -> void:
 # The two producers use identical code-point boundaries; hashing, verified
 # frame reuse and publication stay ordered on one writer. Only fresh byte
 # compression can fan out, never a file operation or a read of live data.
-func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
+func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false,prepared: PackedByteArray=PackedByteArray()) -> void:
 	if raw.is_empty() or raw.size()>Codec.CHUNK_BYTES:
 		_ok=false
 		return
@@ -422,6 +484,15 @@ func _flush_bytes(raw: PackedByteArray,end_of_field: bool=false) -> void:
 		_frame_index+=1
 		return
 	if not _ok: return
+	# Only byte-identical validated interiors of an aligned section
+	# reach this path. Preserve the writer's ordered hash and frame index.
+	if not prepared.is_empty():
+		if not _packs.is_empty(): _drain_packs()
+		if not _ok: return
+		_write_frame(raw,prepared,prepared.size(),digest)
+		_encoded_frames+=1
+		_frame_index+=1
+		return
 	if _lanes>1 and not _edge:
 		var job:=ExitPack.new()
 		job.raw=raw

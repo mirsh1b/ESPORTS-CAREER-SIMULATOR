@@ -724,6 +724,10 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 			return false
 		streamed={}
 		var serialized := StreamCheckpoint.fallback_json(disk_career)
+		# A staged frame failed validation: never publish an empty fallback.
+		if serialized.is_empty():
+			DirAccess.remove_absolute(temp)
+			return false
 		expected_digest=Codec.write_text_digest(temp,serialized)
 		serialized=""
 	if expected_digest.is_empty():
@@ -974,6 +978,114 @@ func queue_social_save(career: Dictionary) -> bool:
 		return true
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
+# Only detached, ordinary row dictionaries may go through the pool. Never
+# give a job the career, a JSON frame builder, a node or a file handle.
+class ExitRowJob:
+	var detached: Dictionary
+	var json := ""
+	var task := -1
+	var encode_usec := 0
+
+	func encode() -> void:
+		var started:=Time.get_ticks_usec()
+		json=JSON.stringify(detached,"",true,true)
+		encode_usec=Time.get_ticks_usec()-started
+		detached={}
+
+const EXIT_SLICE_USEC:=16000
+const EXIT_TABLE_LABELS:={"faceit_players":"Игроки и статистика","identity_knowledge_v1":"Знакомства и встречи","match_archive":"История матчей"}
+const EXIT_HELPER_RESERVE:=1536*1024*1024
+
+func _exit_helpers() -> int:
+	if OS.has_feature("web") or OS.get_processor_count()<4: return 0
+	if int(OS.get_memory_info().get("available",-1))<EXIT_HELPER_RESERVE: return 0
+	# Keep room for the previous writer and the main thread.
+	return mini(3, OS.get_processor_count()-2)
+
+func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) -> void:
+	if total<=0: return
+	var notify: Callable=guard["notify"]
+	if not notify.is_valid(): return
+	var now:=Time.get_ticks_msec()
+	if now<int(guard["next_note"]): return
+	guard["next_note"]=now+150
+	notify.call("%s%s: %d / %d"%[guard["label"]," · записи" if nested else "",done,total])
+
+func _exit_row(rows: Variant,keys: Array,i: int,roster: bool) -> Variant:
+	var row: Variant=rows[i] if keys.is_empty() else rows[keys[i]]
+	return DerivedData._profile(row) if roster and row is Dictionary else row
+
+func _append_exit_row(out: StreamCheckpoint.CapturedRows,keys: Array,i: int,encoded: String) -> void:
+	if i>0: out.append(",")
+	if not keys.is_empty(): out.append(JSON.stringify(keys[i],"",true,true)+":")
+	out.append(encoded)
+
+# At most three independent rows in flight; always encode the final row
+# locally. Join the whole batch IN ORDER before a yield, pause/slot check or
+# return. Probe local row lengths and actual copy costs to avoid paying
+# pool overhead for small rows or keeping the pool if cloning dominates.
+func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,guard: Dictionary) -> bool:
+	var tree:=get_tree()
+	var live: Dictionary=guard["live"]
+	var key: String=guard["field"]
+	var roster:=key=="faceit_players"
+	var count: int=rows.size()
+	var start_ms:=Time.get_ticks_msec()
+	var helpers:=_exit_helpers()
+	var jobs: Array[ExitRowJob]=[]
+	var probe:=false
+	var copied_usec:=0
+	var encoded_usec:=0
+	var completed:=0
+	var next_memory_check:=Time.get_ticks_msec()+1000
+	guard["next_note"]=0
+	_capture_status(guard,0,count)
+	out.append("[" if keys.is_empty() else "{")
+	for i in range(count):
+		var row: Variant=_exit_row(rows,keys,i,roster)
+		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
+			var job:=ExitRowJob.new()
+			var started:=Time.get_ticks_usec()
+			job.detached=row.duplicate(true)
+			copied_usec+=Time.get_ticks_usec()-started
+			job.task=WorkerThreadPool.add_task(job.encode,true,"Career JSON row")
+			if job.task>=0:
+				jobs.append(job)
+				continue
+			helpers=0
+		var encoded:=JSON.stringify(row,"",true,true)
+		probe=encoded.length()>=4096 and encoded.length()<=StreamCheckpoint.FRAME_CHARS
+		for j in range(jobs.size()):
+			var pending: ExitRowJob=jobs[j]
+			var index: int=i-jobs.size()+j
+			var part: String=""
+			if WorkerThreadPool.wait_for_task_completion(pending.task)==OK:
+				part=pending.json
+				encoded_usec+=pending.encode_usec
+				completed+=1
+			if part.is_empty():
+				# No await since dispatch: the original paused row is still current.
+				helpers=0
+				part=JSON.stringify(_exit_row(rows,keys,index,roster),"",true,true)
+			_append_exit_row(out,keys,index,part)
+		jobs.clear()
+		_append_exit_row(out,keys,i,encoded)
+		if completed>=8 and copied_usec>=encoded_usec: helpers=0
+		if Time.get_ticks_usec()>=int(guard["deadline"]):
+			out.join_staged()
+			_capture_status(guard,i+1,count)
+			await tree.process_frame
+			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
+			if not is_same(live.get(key),rows) or rows.size()!=count: return false
+			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
+			if helpers>0 and Time.get_ticks_msec()>=next_memory_check:
+				helpers=mini(helpers,_exit_helpers())
+				next_memory_check=Time.get_ticks_msec()+1000
+	out.append("]" if keys.is_empty() else "}")
+	if not out.finish(): return false
+	print("SAVE EXIT | ",key," | ",Time.get_ticks_msec()-start_ms," ms | rows=",count," worker_rows=",completed," raw_bytes=",out.raw_bytes," buffer_bytes=",out.buffer_bytes)
+	return true
+
 # A settled exit must not deep-clone the rest of the world after capturing
 # the roster. A single social/training ledger can itself exceed the remaining
 # RAM. Keep these private strings/bytes on the same paused boundary, never
@@ -1000,22 +1112,30 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 		else:
 			out.append(JSON.stringify(item,"",true,true))
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
+			out.join_staged()
+			_capture_status(guard,i+1,count,depth<2)
 			var tree:=get_tree()
 			await tree.process_frame
 			var live: Dictionary=guard["live"]
 			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
 			if not is_same(live.get(guard["field"]),guard["origin"]) or rows.size()!=count: return false
-			guard["deadline"]=Time.get_ticks_usec()+16000
+			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	out.append("]" if array else "}")
 	return true
 
 # Compact the same exactly reproducible caches the writer would remove
 # before encoding. Leave scalar metadata available to the verified writer.
-func _capture_exit_tail(career: Dictionary,source: Dictionary,path: String) -> Dictionary:
+func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary) -> Dictionary:
+	var notify: Callable=guard["notify"]
+	if notify.is_valid(): notify.call("Проверяем архив предыстории.")
 	_prepare_prehistory(career)
 	var snapshot:=DerivedData.checkpoint(source).duplicate()
-	var guard:={"live":career,"path":path,"deadline":Time.get_ticks_usec()+16000}
+	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
+	guard["next_note"]=0
+	var field_number:=0
+	var field_count:=snapshot.size()
 	for key in snapshot.keys():
+		field_number+=1
 		var value: Variant=snapshot[key]
 		if typeof(value)>=TYPE_PACKED_BYTE_ARRAY:
 			snapshot[key]=value.duplicate()
@@ -1024,6 +1144,8 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,path: String) -> D
 		if key=="world_prehistory" and not _frozen_prehistory.is_empty() and is_same(value,_frozen_prehistory): continue
 		guard["field"]=key
 		guard["origin"]=career.get(key)
+		guard["label"]="Архив профиля" if key=="profile_match_archive" else ("Карьера · раздел %d/%d"%[field_number,field_count])
+		_capture_status(guard,0,value.size())
 		if key=="profile_match_archive" and value is Dictionary and value.has(ColdArchive.FIELD):
 			# Preserve the existing cold-page materialization, indexing and
 			# post-commit acknowledgement. Never stringify a disk locator.
@@ -1047,27 +1169,28 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,path: String) -> D
 				archive[child]=block
 			snapshot[key]=archive
 			continue
-		var field:=StreamCheckpoint.CapturedRows.new(key)
+		var field:=StreamCheckpoint.CapturedRows.new(key,true)
 		if not await _capture_exit_rows(field,value,2,guard): return {}
 		if not field.finish(): return {}
 		snapshot[key]=field
 	return snapshot
 
 # Normal close only, once the activity has settled and the scene is paused.
-# Capture the largest branches one row at a time instead of cloning an entire
+# Capture the largest branches in bounded groups instead of cloning an entire
 # second roster, serializing it and destroying it on the next thread join.
 # Small careers retain the regular snapshot. For large ones the remainder
 # follows the same sliced path, with immutable prehistory and cold pages.
-func queue_settled_save(career: Dictionary) -> bool:
+func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> bool:
 	var tree:=get_tree()
 	if not tree.paused or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	var path:=save_path
 	if not _pending_social_snapshot.is_empty() and _pending_social_path!=path:
+		if on_prepare.is_valid(): on_prepare.call("Дожидаемся записи другого слота.")
 		await flush_queued_saves()
+		if not tree.paused or save_path!=path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	var pending_before:=_pending_social_snapshot
 	var source:=career.duplicate()
-	const SLICE_USEC:=16000
-	var deadline:=Time.get_ticks_usec()+SLICE_USEC
+	var guard:={"live":career,"path":path,"deadline":Time.get_ticks_usec()+EXIT_SLICE_USEC,"notify":on_prepare,"next_note":0}
 	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):
 		for key in StreamCheckpoint.CAPTURE_FIELDS:
 			var rows: Variant=source.get(key)
@@ -1081,32 +1204,22 @@ func queue_settled_save(career: Dictionary) -> bool:
 				keys=rows.keys()
 				if not keys.all(func(k: Variant) -> bool: return k is String): continue
 				keys.sort()
-			var capture:=StreamCheckpoint.CapturedRows.new(key)
-			capture.append("[" if rows is Array else "{")
-			for i in range(count):
-				var row: Variant=rows[i] if rows is Array else rows[keys[i]]
-				if key=="faceit_players" and row is Dictionary:
-					row=DerivedData._profile(row)
-				if i>0: capture.append(",")
-				if rows is Dictionary: capture.append(JSON.stringify(keys[i],"",true,true)+":")
-				capture.append(JSON.stringify(row,"",true,true))
-				if Time.get_ticks_usec()>=deadline:
-					await tree.process_frame
-					if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career): return false
-					if not is_same(career.get(key),rows) or rows.size()!=count: return false
-					deadline=Time.get_ticks_usec()+SLICE_USEC
-			capture.append("]" if rows is Array else "}")
-			if not capture.finish(): return false
+			var capture:=StreamCheckpoint.CapturedRows.new(key,true)
+			guard["field"]=key
+			guard["label"]=EXIT_TABLE_LABELS.get(key,"Данные карьеры")
+			if not await _capture_exit_table(capture,rows,keys,guard): return false
 			source[key]=capture
 	if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
 	var snapshot: Dictionary
+	var tail_started:=Time.get_ticks_msec()
 	if StreamCheckpoint.captured(source):
-		snapshot=await _capture_exit_tail(career,source,path)
+		snapshot=await _capture_exit_tail(career,source,guard)
 	else:
 		snapshot=_career_snapshot(source)
 	if snapshot.is_empty() or not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
+	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | previous_writer=",_autosave_thread.is_started())
 	# Keep the old pending save until the replacement is complete. The same
 	# single writer applies previous cold-page acknowledgements before launch.
 	if _autosave_thread.is_started():
@@ -1135,7 +1248,11 @@ func _record_save_result(path: String, success: bool) -> void:
 # does not synchronously destroy thousands of nested rows on the UI thread.
 func _write_owned(absolute: String, handoff: Array, frozen_archive: Dictionary) -> bool:
 	var owned: Dictionary=handoff.pop_back()
-	return _write_disk(absolute,owned,frozen_archive)
+	if not StreamCheckpoint.captured(owned): return _write_disk(absolute,owned,frozen_archive)
+	var started:=Time.get_ticks_msec()
+	var saved:=_write_disk(absolute,owned,frozen_archive)
+	print("SAVE EXIT | writer | ",Time.get_ticks_msec()-started," ms | ok=",saved)
+	return saved
 
 func _start_autosave(path: String, snapshot: Dictionary, cold_target: Dictionary = {}) -> bool:
 	_report_write("Начинаем запись сохранения.")

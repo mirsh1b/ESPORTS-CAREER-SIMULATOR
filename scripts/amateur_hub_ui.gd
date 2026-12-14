@@ -293,16 +293,43 @@ static func _team_detail_title(ui,parent: Control,c: Dictionary,key: String,titl
 	link.add_theme_font_size_override("font_size",15)
 	Art.club_button(link,key,18)
 
-static func _practice_elo(c: Dictionary,id: String) -> String:
-	# The booked five use the main account. Never substitute an alias owner's
-	# rating, or attach a current value to a historical report.
-	if id=="you":
-		var value: Variant=PracticeAccounts.primary(c,"elo",null)
-		return str(int(value)) if Sheet.recorded(value) else "—"
-	if not id.begins_with("npc_") or id.begins_with("npc_alt_"): return "—"
+# A session stores person IDs, not account slots. Resolve the exact active
+# participant (including new generations), never by nickname, alias or old seat.
+static func _practice_account(c: Dictionary,id: String,verification: Variant=null) -> Dictionary:
+	if id.is_empty() or id=="you" or id.begins_with("npc_alt_"): return {}
 	var p: Dictionary=PracticeAccounts.RosterLookup.active(c.get("faceit_players",[]),id)
-	if p.is_empty() or bool(p.get("faceit_no_account",false)) or not Sheet.recorded(p.get("elo")): return "—"
-	return str(int(p["elo"]))
+	if p.is_empty() or bool(p.get("faceit_no_account",false)) or p.has("retired_day") or bool(p.get("retired",false)): return {}
+	if not PracticeAccounts.LinkConsent.person_fields_visible(c,p,"you",verification): return {}
+	return p
+
+static func _practice_elo(c: Dictionary,id: String,account: Dictionary) -> String:
+	# A live rating belongs only to a planned five. Reports keep their own stats.
+	var value: Variant=PracticeAccounts.primary(c,"elo",null) if id=="you" else account.get("elo")
+	return str(int(value)) if Sheet.recorded(value) else "—"
+
+static func _open_practice_profile(ui,id: String,uid: String) -> void:
+	# A sale or a revoked link while this panel was open invalidates the shortcut.
+	if id!="you":
+		var current:=_practice_account(ui.career,id)
+		if current.is_empty() or uid.is_empty() or PracticeAccounts.LinkConsent.primary_uid(current)!=uid: return
+	ui._open_context_profile(id)
+
+static func _practice_member(ui,line: Control,c: Dictionary,id: String,player_name: String,account: Dictionary,accent: Color) -> void:
+	if id!="you" and account.is_empty():
+		Sheet.cell(ui,line,player_name,-1,Sheet.INK,false,HORIZONTAL_ALIGNMENT_LEFT,15)
+		return
+	var uid: String="" if id=="you" else PracticeAccounts.LinkConsent.primary_uid(account)
+	var profile:=Sheet.action(ui,line,"",_open_practice_profile.bind(ui,id,uid),accent,-1)
+	profile.text="Вы  ·  "+player_name if id=="you" else player_name
+	profile.tooltip_text="Открыть профиль · "+player_name
+	profile.set_meta("profile_id",id)
+	profile.icon=Art.account_avatar(c,id,"main" if id=="you" else "")
+	profile.expand_icon=true
+	profile.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	profile.add_theme_constant_override("icon_max_width",20)
+	profile.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	profile.add_theme_color_override("font_color",accent if id=="you" else Sheet.INK)
+	profile.add_theme_font_size_override("font_size",15)
 
 static func _practice_columns(ui,table: Control,stats: bool,ratings: bool) -> void:
 	var line:=Sheet.band(table,Sheet.EDGE,24)
@@ -312,9 +339,9 @@ static func _practice_columns(ui,table: Control,stats: bool,ratings: bool) -> vo
 		Sheet.stats_titles(ui,line)
 	elif ratings:
 		var elo:=Sheet.cell(ui,line,"ELO",64,Sheet.INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		elo.tooltip_text="Текущий рейтинг FACEIT основного аккаунта"
+		elo.tooltip_text="Текущий ELO основного аккаунта FACEIT · прочерк, если рейтинг недоступен"
 
-static func _team_detail(ui,parent: Control,c: Dictionary,title: String,key: String,tier: String,entries: Array,planned: Array,accent: Color,ratings: bool=false) -> void:
+static func _team_detail(ui,parent: Control,c: Dictionary,title: String,key: String,tier: String,entries: Array,planned: Array,accent: Color,verification: Dictionary,ratings: bool=false) -> void:
 	var box:=Sheet.block(parent,accent,Sheet.PAPER,5)
 	var header:=Sheet.row(box)
 	_team_detail_title(ui,header,c,key,title,accent)
@@ -338,19 +365,14 @@ static func _team_detail(ui,parent: Control,c: Dictionary,title: String,key: Str
 		var player_name:=str(raw.get("name","—"))
 		var fill:=Sheet.DEEP if i%2==0 else Color("#1b2e40")
 		var line:=Sheet.band(table,fill.lerp(accent,0.12) if id=="you" else fill,30)
-		var profile: Button=ui._profile_button(id,player_name,24,110)
-		Sheet.dress(profile,accent,-1)
-		profile.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		profile.add_theme_color_override("font_color",accent if id=="you" else Sheet.INK)
-		profile.add_theme_font_size_override("font_size",15)
-		if id=="you": profile.text="Вы  ·  "+player_name
-		line.add_child(profile)
+		var account:=_practice_account(c,id,verification)
+		_practice_member(ui,line,c,id,player_name,account,accent)
 		var role:=str(raw.get("role",""))
 		Sheet.cell(ui,line,ui._t(role) if not role.is_empty() else "—",112,Sheet.DIM)
 		if stats:
 			Sheet.stats_values(ui,line,raw)
 		elif ratings:
-			var elo:=_practice_elo(c,id)
+			var elo:=_practice_elo(c,id,account)
 			Sheet.cell(ui,line,elo,64,Sheet.INK,true,HORIZONTAL_ALIGNMENT_RIGHT)
 			if elo.is_valid_int():
 				known+=1
@@ -428,6 +450,7 @@ static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: Str
 	var tint:=Sheet.SKY if kind=="SCRIM" else (Sheet.GOLD if kind=="MISSED" else Sheet.TEAL)
 	var title: String="ПРАК · ПРОТОКОЛ" if kind=="SCRIM" else ("ТРЕНИРОВКА · ОТЧЁТ" if kind=="TRAIN" else "ОТМЕНА · ОТЧЁТ")
 	var info:=_detail_heading(ui,detail,title,tint)
+	var verification:=PracticeAccounts.LinkConsent.visibility_snapshot(c)
 	if day>0: Sheet.cell(ui,info,Calendar.display_date(day),0,Sheet.DIM,true)
 	if report.is_empty():
 		var team: Dictionary=event.get("team",{})
@@ -439,7 +462,7 @@ static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: Str
 			Sheet.note(ui,detail,"Команду не удалось собрать. Матч или тренировка не запускались.",Sheet.GOLD)
 		else:
 			Sheet.note(ui,detail,"Сохранённое занятие команды. Результаты не создавались.")
-		_team_detail(ui,detail,c,team_name,team_key,str(team.get("tier","")),[],team.get("members",[]),Sheet.TEAL)
+		_team_detail(ui,detail,c,team_name,team_key,str(team.get("tier","")),[],team.get("members",[]),Sheet.TEAL,verification)
 		return
 	var own_team: Dictionary=report.get("own_team",event.get("team",{}))
 	var rival_team: Dictionary=report.get("opponent_team",{})
@@ -465,8 +488,8 @@ static func _show_history_detail(ui,detail: VBoxContainer,c: Dictionary,key: Str
 	var teams:=Sheet.grid(detail,558,2)
 	var own_board: Array=report.get("board",[])
 	var rival_board: Array=report.get("opponent_board",[])
-	_team_detail(ui,teams,c,own_name,own_key,str(own_team.get("tier","")),own_board,own_team.get("members",[]),Sheet.TEAL)
-	_team_detail(ui,teams,c,rival_name,rival_key,str(rival_team.get("tier","")),rival_board,rival_team.get("members",[]),Sheet.SKY)
+	_team_detail(ui,teams,c,own_name,own_key,str(own_team.get("tier","")),own_board,own_team.get("members",[]),Sheet.TEAL,verification)
+	_team_detail(ui,teams,c,rival_name,rival_key,str(rival_team.get("tier","")),rival_board,rival_team.get("members",[]),Sheet.SKY,verification)
 	if rival_board.is_empty() and rival_team.is_empty():
 		Sheet.note(ui,detail,"В старой записи есть соперник и счёт, но нет его индивидуальной таблицы.")
 	_round_timeline(ui,detail,report)
@@ -485,6 +508,7 @@ static func _show_session_detail(ui,detail: VBoxContainer,c: Dictionary,session:
 	Sheet.cell(ui,info,Calendar.display_date(day),0,Sheet.DIM)
 	Sheet.cell(ui,info,TeamLife.focus_label(session,ui.ui_language=="ru"),0,Sheet.DIM)
 	var booked: Array=session.get("teams",[])
+	var verification:=PracticeAccounts.LinkConsent.visibility_snapshot(c)
 	var teams:=Sheet.grid(detail,373,2 if booked.size()>1 else 1)
 	for team in booked:
 		if not team is Dictionary: continue
@@ -493,7 +517,7 @@ static func _show_session_detail(ui,detail: VBoxContainer,c: Dictionary,session:
 		var team_key:=str(snapshot.get("key",""))
 		var team_name:=_team_title(c,team_key,snapshot)
 		var accent:=Sheet.TEAL if team_key==key else Sheet.SKY
-		_team_detail(ui,teams,c,team_name,team_key,str(snapshot.get("tier","")),[],snapshot.get("members",[]),accent,not done)
+		_team_detail(ui,teams,c,team_name,team_key,str(snapshot.get("tier","")),[],snapshot.get("members",[]),accent,verification,not done)
 
 static func _history_button(ui,parent: Control,event: Dictionary,index: int,c: Dictionary,key: String,detail: VBoxContainer) -> void:
 	var kind:=str(event.get("kind",""))

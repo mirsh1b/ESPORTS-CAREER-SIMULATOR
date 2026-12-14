@@ -250,8 +250,8 @@ func _record(path: Trail,ticks: int) -> void:
 			else:
 				network.walk(p,walkers,DT)
 		var audio := []
-		_attention(audio)
-		_choose(path,tick)
+		var rays := _attention(audio)
+		_choose(path,tick,rays)
 		path.frames.append(_frame(audio))
 
 func _same_sighting(p: Member, other: Member) -> bool:
@@ -268,10 +268,12 @@ func _clear_sighting(p: Member) -> void:
 	p.spacing = 1.0
 	p.shift = 0.0
 
-func _attention(audio: Array) -> void:
+func _attention(audio: Array) -> Dictionary:
 	# A footfall is an actual stride sample. Direct, unmasked nearby steps
 	# are perceived without a coin flip. Occluded steps travel a short
 	# distance around a reachable bend and point to that bend only.
+	# Keep the original first-check order for pair perception. The sign
+	# records clearance, the magnitude is the observer slot plus one.
 	var nearby := {}
 	for i in walkers.size():
 		var p: Member = walkers[i]
@@ -294,8 +296,11 @@ func _attention(audio: Array) -> void:
 			held = stored_range<=SIGHT*SIGHT and forward.dot(line.normalized())>RETAIN
 		if held:
 			var pair_key := mini(i,retained.slot)*32+maxi(i,retained.slot)
-			if not nearby.has(pair_key): nearby[pair_key] = network.plan.clear(p.pos,retained.pos)
-			held = bool(nearby[pair_key])
+			var cached: int = nearby.get(pair_key,0)
+			if cached==0:
+				cached = (i+1) if network.plan.clear(p.pos,retained.pos) else -(i+1)
+				nearby[pair_key] = cached
+			held = cached>0
 		if held: seen = retained
 		var busy := p.mask>0.0 or (held and p.lock>0.0)
 		p.volume = maxf(0.0,p.volume-DT/LISTEN)
@@ -314,16 +319,22 @@ func _attention(audio: Array) -> void:
 			var hear := other.foot and squared<=AUDIBLE*AUDIBLE and not busy
 			# Hysteresis covers a sidestep near the edge of view, not a
 			# blind sector. A wall always breaks the sighting immediately.
-			var facing := forward.dot(v.normalized())
-			var look := p.mask<=0.0 and not other.idle and facing>AWARE
+			var look := p.mask<=0.0 and not other.idle
 			if held:
 				# Only a genuinely closer threat in front may interrupt an
 				# unfinished look. Once ready, finish the observed contact.
-				look = look and other!=retained and p.lock<=0.0 and p.aim_ticks<AIM_SAMPLES and facing>=FACE and squared<=NEAR*NEAR and squared<stored_range*0.36
+				look = look and other!=retained and p.lock<=0.0 and p.aim_ticks<AIM_SAMPLES and squared<=NEAR*NEAR and squared<stored_range*0.36
+			var facing := 0.0
+			if look:
+				facing = forward.dot(v.normalized())
+				look = facing>AWARE and (not held or facing>=FACE)
 			if not look and not hear: continue
 			var key := mini(i,j)*32+maxi(i,j)
-			if not nearby.has(key): nearby[key] = network.plan.clear(p.pos,other.pos)
-			var clear: bool = nearby[key]
+			var cached: int = nearby.get(key,0)
+			if cached==0:
+				cached = (i+1) if network.plan.clear(p.pos,other.pos) else -(i+1)
+				nearby[key] = cached
+			var clear := cached>0
 			if clear and look:
 				var rank := squared*(1.15-0.15*facing)
 				if rank<best:
@@ -381,6 +392,7 @@ func _attention(audio: Array) -> void:
 		p.yaw = rotate_toward(p.yaw,bearing,DT*turn_rate)
 		var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=AIMED
 		p.aim_ticks = p.aim_ticks+1 if aligned else 0
+	return nearby
 
 func _available(p: Member) -> bool:
 	return not p.idle and p.down<=0.0 and p.mask<=0.0 and _turn>=p.ready_turn
@@ -391,7 +403,7 @@ func _set_up(p: Member, early: bool) -> bool:
 	if early: return p.close_ticks-1 >= ceili(0.4*Trail.HZ)+p.salt%3
 	return p.sight_ticks-1 >= ceili(0.2*Trail.HZ)+p.salt%2
 
-func _choose(path: Trail,tick: int) -> void:
+func _choose(path: Trail,tick: int,rays: Dictionary) -> void:
 	# A mutual sighting has first claim even beyond the near-brake range.
 	# In an overlap, favour the already aimed contact over whichever
 	# one-sided visitor a rotating roster slot happens to visit first.
@@ -407,7 +419,12 @@ func _choose(path: Trail,tick: int) -> void:
 		if early and not (mutual and p.close_ticks>0 and q.close_ticks>0): continue
 		if not _set_up(p,early): continue
 		if mutual and (q.aim_ticks<AIM_SAMPLES or not _set_up(q,early)): continue
-		if not network.plan.clear(p.pos,q.pos): continue
+		# Positions and the map are unchanged since _attention. Reuse an
+		# already clear ray only in this exact direction; boundary clipping
+		# is directional, so a reverse or missing sample runs the old test.
+		var key := mini(p.slot,q.slot)*32+maxi(p.slot,q.slot)
+		var clear_from_here: bool = int(rays.get(key,0))==p.slot+1
+		if not clear_from_here and not network.plan.clear(p.pos,q.pos): continue
 		var response_ticks := 0
 		if not mutual:
 			# A reply must fit before this offer owns either participant or

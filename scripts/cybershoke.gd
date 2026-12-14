@@ -804,9 +804,11 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		_notify_pro(c,s,at)
 		return
 	var players: Array = c.get("faceit_players",[])
+	# Only previous occupants need an ID lookup. Fill these keys in roster
+	# order below, retaining the original last-match rule for legacy slots.
 	var by_id := {}
-	for p in players:
-		by_id[str(p["id"])] = p
+	for server in s["servers"]:
+		for old in server["rows"]: by_id[str(old.get("id",""))]=null
 	var used := forbidden.duplicate()
 	# FACEIT membership cannot change during this synchronous roster fill.
 	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index else null
@@ -825,11 +827,19 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	# Membership and game time cannot change during this synchronous fill.
 	var own_reserve := reserve_access(c)
 	var time_factor := _arrival_time_factor(minute)
-	# Only the destination is immutable during this synchronous fill. Cache
-	# it on first use by original roster slot: 0 = unseen, otherwise map + 1.
-	# Never cache availability, membership, seat priority or admission.
-	var route_by_slot := PackedByteArray()
+	# One ascending projection of the original roster, not a population-wide
+	# wrap per map. Destination is the only cached choice: never availability,
+	# membership, admission or seat priority. Forbidden IDs remain used.
+	var routes := [[],[],[]]
 	var population := players.size()
+	for slot in range(population):
+		var p: Dictionary = players[slot]
+		var id := str(p["id"])
+		if by_id.has(id): by_id[id]=p
+		if forbidden.has(id): continue
+		var destination := int(camp_maps.get(id,-1))
+		if destination<0: destination=posmod((id+"/dm-server").hash(),3)
+		routes[destination].append(slot)
 	for index in range(MAPS.size()):
 		var server: Dictionary = s["servers"][index]
 		var player_here := not active.is_empty() and int(active.get("server",-1))==index
@@ -843,7 +853,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		var queue_limit := (PUBLIC_CAPACITY if not own_reserve else CAPACITY)-1
 		for old in server["rows"]:
 			var id := str(old.get("id",""))
-			if id=="you" or not by_id.has(id):
+			if id=="you" or not by_id.get(id) is Dictionary:
 				continue
 			var p: Dictionary = by_id[id]
 			if used.has(id) or rows.size()>=target:
@@ -888,26 +898,25 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 			var offset := rng.randi_range(0,population-1)
 			var camp: Array = camp_candidates[index]
 			var camp_count := camp.size()
-			if rows.size()<fill_target and route_by_slot.is_empty():
-				route_by_slot.resize(population)
-				route_by_slot.fill(0)
-			for j in range(population+camp_count):
+			# The draw still spans the entire population. Lower bound gives
+			# the first matching slot at/after it, then wrap in the same order.
+			var route: Array=routes[index]
+			var route_cursor := route.bsearch(offset)
+			for j in range(route.size()+camp_count):
 				if rows.size()>=fill_target:
 					break
 				# Camp priority is a separate pass. Keep its ordinary second
 				# chance at the same wrapped slot and re-read mutable state.
-				var slot := -1 if j<camp_count else (offset+j-camp_count)%population
-				var chosen_map := -1 if slot<0 else int(route_by_slot[slot])-1
-				if chosen_map>=0 and chosen_map!=index: continue
+				var slot := -1
+				if j>=camp_count:
+					if route_cursor==route.size(): route_cursor=0
+					slot=int(route[route_cursor])
+					route_cursor+=1
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
 				if used.has(id): continue
 				var camp_map := int(camp_maps.get(id,-1))
-				if chosen_map<0:
-					chosen_map=camp_map
-					if chosen_map<0: chosen_map=posmod((id+"/dm-server").hash(),3)
-					if slot>=0: route_by_slot[slot]=chosen_map+1
-					if chosen_map!=index: continue
+				if slot<0 and camp_map!=index: continue
 				if rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at):
 					continue
 				if not wants(c,p,day,minute,bucket,busy_index,{},camp_map,time_factor) or Moderation.banned(c,id,day):

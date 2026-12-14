@@ -5915,8 +5915,9 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 			global_clock_status.add_theme_color_override("font_color",status_color)
 		var save_hint := ("Не удалось сохранить карьеру. Игра повторит запись; не закрывай окно.") if failed else ""
 		if global_clock_status.tooltip_text!=save_hint: global_clock_status.tooltip_text=save_hint
-		var day := int(career["day"]) if display_day<1 else display_day
-		var caption := "%s  %s  ·  %s" % [Calendar.display_date(day,ui_language), Calendar.clock_text(minute), status]
+		# Use the same one-based day as the visible date, including an interpolated midnight.
+		var day := maxi(1,int(career["day"]) if display_day<1 else display_day)
+		var caption := "%s  %s · День карьеры %d  ·  %s" % [Calendar.display_date(day,ui_language), Calendar.clock_text(minute), day, status]
 		if global_clock_status.text!=caption: global_clock_status.text=caption
 
 

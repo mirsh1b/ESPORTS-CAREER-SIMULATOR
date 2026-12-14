@@ -22,6 +22,7 @@ var _added: Array[Control] = []
 var _draws: Array = []
 var _stamp: Label
 var _date: Label
+var _career_day: Label
 var _time: Label
 var _state: Label
 var _state_icon: TextureRect
@@ -95,11 +96,13 @@ func _style_stamp() -> void:
 	_added.append(_stamp_line)
 	K.place(_stamp_line,0,0,526,48)
 	K.place(K.texture(_stamp_line,K.crest()),0,-1,48,50)
-	_date = K.label(_stamp_line,"",21,K.INK,true)
+	_date = K.label(_stamp_line,"",19,K.INK,true)
+	_career_day = K.label(_stamp_line,"",15,K.MUTED,true)
 	_time = K.label(_stamp_line,"",24,K.INK,true)
 	_state = K.label(_stamp_line,"",18,Color("#ffac7c"),true)
 	_state_icon = K.texture(_stamp_line,K.icon("pause",Color("#ffac7c")))
-	K.place(_date,68,-3,222,54)
+	K.place(_date,68,0,222,25)
+	K.place(_career_day,68,25,222,21)
 	K.place(_time,300,-3,82,54)
 	K.place(_state_icon,395,13,22,22)
 	K.place(_state,425,-3,99,54)
@@ -126,8 +129,10 @@ func _sync_stamp() -> void:
 			date = "%s, %d %s %s" % [fields[0],ymd[0].to_int(),MONTHS[ymd[1].to_int()-1],ymd[2]]
 	if _date.text != date:
 		_date.text = date
-		K.fit(_date,222,21,15)
-	_time.text = parts[1]
+		K.fit(_date,222,19,15)
+	var time_parts := parts[1].split(" · ",true,1)
+	_time.text = time_parts[0]
+	_career_day.text = time_parts[1] if time_parts.size()>1 else ""
 	var paused := status == "ВРЕМЯ НА ПАУЗЕ"
 	var hue := Color("#ffac7c") if paused else Color("#a5e282")
 	_state.text = "Пауза" if paused else "Идёт"

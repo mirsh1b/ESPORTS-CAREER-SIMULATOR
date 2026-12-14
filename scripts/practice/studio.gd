@@ -22,6 +22,8 @@ const RED := Color("#ff8c84")
 const TITLES := {"aim":"Аим","reaction":"Реакция","crosshair":"Прицел","spray":"Контроль спрея",
 	"movement":"Движение","positioning":"Позиционирование","consistency":"Стабильность"}
 
+const EXTRA_TITLES := {"game_sense":"Чтение игры","utility":"Гранаты","communication":"Коммуникация","clutch":"Клатчи"}
+
 # The normal arena's small view contract, deliberately not the real host.
 # This controller has no 'career', SaveManager, roster or page callbacks.
 var active_page := "CYBERSHOKE"
@@ -40,6 +42,8 @@ var _fields: Dictionary = {}
 var _current_labels: Dictionary = {}
 var _ovr_fields: Array[LineEdit] = []
 var _ovr_grid: GridContainer
+var _ovr_hint: Label
+var _run_ratings := {}
 var _limits: Dictionary = {}
 var _save_button: Button
 var _saving_notice: Label
@@ -174,7 +178,8 @@ func _editor() -> void:
 	_equipment.select(0)
 	var heading := _line(lower,10)
 	_text(heading,"OVR по местам",18,PAPER,true)
-	_text(heading,"0–%d  ·  Пустое поле = авто. Один слот, стиль и нейтральная форма."%int(Trial.MAX_OVR),16,LOW,false,true).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_ovr_hint=_text(heading,"",16,LOW,false,true)
+	_ovr_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_button(heading,"Сбросить OVR",_reset_ovrs)
 	_ovr_grid=GridContainer.new()
 	_ovr_grid.columns=5
@@ -183,6 +188,8 @@ func _editor() -> void:
 	lower.add_child(_ovr_grid)
 	_last=_text(card,"",19,PAPER)
 	_preview=_text(card,"",19,LOW)
+	_last.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	_preview.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_last.hide()
 	_preview.hide()
 	var bottom := _line(card,12)
@@ -233,11 +240,10 @@ func _editor_tools(card: Control) -> void:
 	grid.add_theme_constant_override("h_separation",15)
 	grid.add_theme_constant_override("v_separation",7)
 	body.add_child(grid)
-	var extra := {"ovr":"OVR","game_sense":"Чтение игры","utility":"Гранаты","communication":"Коммуникация","clutch":"Клатчи"}
-	for key in ["ovr"]+TITLES.keys()+["game_sense","utility","communication","clutch"]:
+	for key in ["ovr"]+TITLES.keys()+EXTRA_TITLES.keys():
 		var cell := _line(grid,5)
 		cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var title := _text(cell,str(TITLES.get(key,extra.get(key,""))),15,LOW,false,true)
+		var title := _text(cell,str(TITLES.get(key,EXTRA_TITLES.get(key,"OVR"))),15,LOW,false,true)
 		title.clip_text=true
 		title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		var value := _text(cell,"—",16,TEAL,true)
@@ -339,6 +345,9 @@ func _group(parent: Control,title: String,keys: Array) -> void:
 func _number(value: float) -> String:
 	return ("%.1f"%value).trim_suffix(".0")
 
+func _skill_number(value: float) -> String:
+	return ("%.2f"%value).trim_suffix("0").trim_suffix(".0")
+
 func _preset(value: int) -> void:
 	for key in _fields:
 		var amount: float = float(_base[key]) if value<0 else float(value)
@@ -394,12 +403,13 @@ func _resize_lobby(choice: int) -> void:
 		var entry := LineEdit.new()
 		entry.name="PracticeOVR%d"%seat
 		entry.alignment=HORIZONTAL_ALIGNMENT_CENTER
-		entry.custom_minimum_size=Vector2(76,35)
+		entry.custom_minimum_size=Vector2(102,35)
 		entry.add_theme_font_size_override("font_size",16)
 		entry.add_theme_color_override("font_placeholder_color",LOW)
 		entry.add_theme_stylebox_override("normal",_style(INK,EDGE,7,5))
 		entry.add_theme_stylebox_override("focus",_style(INK,TEAL,7,5))
-		entry.tooltip_text=title+" · OVR только в пробе. В авторасчёте шесть навыков и четыре нейтральных по 50. Очистите поле для сброса."
+		var source := "ваши ползунки «Тест»" if seat==0 else "значения «Сейчас»"
+		entry.tooltip_text=title+" · OVR только в пробе. Пустое поле: "+source+" и ещё четыре навыка по 50.\nВведённый OVR пересчитывает десять навыков, но не стабильность."
 		entry.text_changed.connect(func(_value: String): _refresh())
 		cell.add_child(entry)
 		_ovr_fields.append(entry)
@@ -416,22 +426,38 @@ func _targets() -> Dictionary:
 		if not raw.is_empty(): targets[seat]=_parse(raw,Trial.MAX_OVR)
 	return targets
 
+func _rating_hint(targets: Dictionary,automatic: float,invalid: bool) -> void:
+	var manual := targets.has(0)
+	var target := float(targets.get(0,automatic))
+	_ovr_hint.add_theme_color_override("font_color",AMBER if manual else LOW)
+	if invalid or target < 0:
+		_ovr_hint.text="Исправьте значения. Пустое поле OVR включает авторасчёт."
+	elif not manual:
+		_ovr_hint.text="0–%d  ·  Вы: авто %s по ползункам «Тест». Копии в авто берут навыки из «Сейчас»."%[int(Trial.MAX_OVR),_number(automatic)]
+	elif is_equal_approx(target,automatic):
+		_ovr_hint.text="Вы: OVR %s задан вручную и совпадает с авто. Очистите поле, чтобы OVR менялся с ползунками."%_number(target)
+	else:
+		var aim := Trial.preview_aim(_draft,target)
+		_ovr_hint.text="Вы: OVR %s пересчитывает навыки пробы. Аим: %s → %s. Очистите «Вы» для авто %s."%[_number(target),_number(_draft.aim),_skill_number(aim),_number(automatic)]
+
 func _refresh() -> void:
 	var changed: int = 0
 	for key in _fields:
 		_fields[key].add_theme_color_override("font_color",RED if _invalid.has(key) else TEAL)
 		if not is_equal_approx(float(_draft[key]),float(_base[key])): changed+=1
 	var targets := _targets()
-	var auto_player := _number(Trial.default_ovr(_draft))
+	var auto_player := Trial.default_ovr(_draft)
 	var auto_copy := _number(Trial.default_ovr(_base))
 	for seat in _ovr_fields.size():
 		var entry := _ovr_fields[seat]
-		entry.placeholder_text=auto_player if seat==0 else auto_copy
-		entry.add_theme_color_override("font_color",RED if float(targets.get(seat,0.0))<0.0 else TEAL)
+		entry.placeholder_text="авто "+(_number(auto_player) if seat==0 else auto_copy)
+		var tint := AMBER if seat==0 else TEAL
+		entry.add_theme_color_override("font_color",RED if float(targets.get(seat,0.0))<0.0 else tint)
 	var invalid_stats := not _invalid.is_empty() or not Trial.valid(_draft)
+	_rating_hint(targets,auto_player,invalid_stats)
 	_save_button.disabled=invalid_stats or changed==0 or _saving
 	_play_button.disabled=invalid_stats or not Trial.valid_ovrs(_ovr_fields.size(),targets) or _saving
-	_prompt.text="Изменено: %d / 7  ·  Esc — в карьеру"%changed
+	_prompt.text="Изменено навыков: %d / 7  ·  Esc — в карьеру"%changed
 	_prompt.add_theme_color_override("font_color",TEAL)
 	if invalid_stats: _warn("Характеристики: 0–100, до одного знака после запятой.")
 	elif _play_button.disabled: _warn("OVR: 0–%d, до одного знака после запятой, или оставьте поле пустым."%int(Trial.MAX_OVR))
@@ -530,6 +556,12 @@ func _start() -> void:
 	_release_focus()
 	_sound_options={"volume":Arena._volume,"muted":Arena._muted,"quality":Arena._quality}
 	_arena=Arena.new()
+	# Keep one frozen UI label per ID. The TAB order changes during the minute.
+	_run_ratings={}
+	for entry in _trial.rows:
+		var suffix := "" if targets.has(int(entry.slot)+1) else " · авто"
+		_run_ratings[str(entry.id)]=_number(float(entry.practice_ovr))+suffix
+	_arena._board.practice_ratings=_run_ratings
 	_arena.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	_content.add_child(_arena)
 	_arena.setup(self,_trial.active,_trial.rows,"ПРОБА   /   01:00",[],get_viewport().get_visible_rect().size)
@@ -586,16 +618,18 @@ func _process(delta: float) -> void:
 func _dm_leave() -> void:
 	if _trial!=null: _finish(false)
 
-func _setup_title() -> String:
-	var changes: Array = []
-	var uniform: bool = true
-	for key in TITLES:
-		if not is_equal_approx(float(_draft[key]),float(_base[key])): changes.append(key)
-		if not is_equal_approx(float(_draft[key]),float(_draft.aim)): uniform=false
-	if changes.is_empty(): return "Исходные"
-	if uniform: return "Все по "+_number(_draft.aim)
-	if changes.size()==1: return TITLES[changes[0]]+" "+_number(_draft[changes[0]])
-	return "Свой набор (%d/7)"%changes.size()
+func _result_details(stats: Dictionary) -> String:
+	var lines := PackedStringArray(["Ваши навыки в пробе после расчёта OVR"])
+	for key in TITLES: lines.append(TITLES[key]+"   "+_skill_number(float(stats[key])))
+	for key in EXTRA_TITLES: lines.append(EXTRA_TITLES[key]+"   "+_skill_number(float(stats[key])))
+	lines.append("OVR по местам")
+	for seat in range(0,_trial.rows.size(),2):
+		var pair := PackedStringArray()
+		for i in range(seat,mini(seat+2,_trial.rows.size())):
+			var entry: Dictionary=_trial.rows[i]
+			pair.append("%s: %s"%[entry.name,_run_ratings[entry.id]])
+		lines.append("     /     ".join(pair))
+	return "\n".join(lines)
 
 func _finish(completed: bool) -> void:
 	if _trial==null or _closing: return
@@ -604,15 +638,11 @@ func _finish(completed: bool) -> void:
 	if completed:
 		var headshots: String = "%.1f%%"%(100.0*int(session.hs)/int(session.k)) if int(session.k)>0 else "—"
 		var summary: String = "%s   ·   %d игроков   ·   K/D  %d / %d   ·   HS  %s"%[session.weapon,_trial.rows.size(),session.k,session.d,headshots]
-		summary=_setup_title()+"   ·   "+summary
-		var lines := PackedStringArray()
-		for key in TITLES: lines.append(TITLES[key]+"   "+_number(_draft[key]))
-		lines.append("OVR лобби")
-		for entry in _trial.rows:
-			if entry.has("practice_ovr"): lines.append("%s   %s"%[entry.name,_number(float(entry.practice_ovr))])
+		var stats := _trial.applied_stats()
+		summary="Вы: OVR %s   ·   Аим %s   ·   "%[_run_ratings["you"],_skill_number(float(stats.aim))]+summary
 		_last.text="Последняя проба   /   "+summary
 		_last.mouse_filter=Control.MOUSE_FILTER_PASS
-		_last.tooltip_text="\n".join(lines)
+		_last.tooltip_text=_result_details(stats)
 		_preview.mouse_filter=Control.MOUSE_FILTER_PASS
 		_preview.tooltip_text=_previous_details
 		_previous_details=_last.tooltip_text
@@ -627,6 +657,7 @@ func _finish(completed: bool) -> void:
 	if not completed: _warn("Проба прервана. Можно поменять значения и повторить.")
 
 func _discard() -> void:
+	_run_ratings={}
 	if is_instance_valid(_arena):
 		_arena.hide()
 		_arena.queue_free()

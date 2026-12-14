@@ -91,6 +91,18 @@ static func _copy_stats(values: Dictionary,slot: int,target: float=-1.0) -> Dict
 			"sleep_debt":0.0,"sleep_debt_minutes":0.0,"practice_rust":0.0,"trend":0.0,"steps":0}
 	}
 
+# The hint must use the exact same projection as the seat, not another OVR formula.
+static func preview_aim(values: Dictionary,target: float) -> float:
+	var profile := _copy_stats(values,-1,target)
+	return float(profile.development.attributes.aim)
+
+# Read the private profile that actually played, not the editor draft or a career.
+func applied_stats() -> Dictionary:
+	if _hero.is_empty(): return {}
+	var values: Dictionary = _hero.development.attributes.duplicate()
+	values["consistency"] = float(_hero.development.consistency)
+	return values
+
 func begin(trial: Dictionary,origin: Dictionary,total: int,loadout: int,targets: Dictionary={}) -> bool:
 	if not active.is_empty() or not free_lane() or not valid(trial) or not valid(origin): return false
 	if not valid_ovrs(total,targets) or total>DM.CAPACITY or loadout<0 or loadout>=DM.WEAPONS.size(): return false

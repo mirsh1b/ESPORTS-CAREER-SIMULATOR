@@ -16,6 +16,8 @@ const GOLD := Color("#ffda8b")
 const WARM := Color("#ffac91")
 const PODIUM := [GOLD, Color("#c2d9ec"), Color("#e8aa87")]
 const TITLES := ["#", "Игрок", "FACEIT", "K", "D", "+/−", "K/D", "HS", "HS %"]
+# Only the one-minute studio supplies these labels. A career retains FACEIT/Elo.
+var practice_ratings := {}
 var _flow: Flow
 var _revision := -1
 var _serial := -1
@@ -214,6 +216,7 @@ func _lane(x: float,y: float,width: float,heading: float,height: float,first: in
 		var caption: String = TITLES[i]
 		if i==2 and room<80: caption = "LVL"
 		if i==2 and room>=120: caption = "FACEIT  ·  ELO"
+		if i==2 and not practice_ratings.is_empty(): caption = "OVR"
 		if i in [3,4] and width>=1140: caption = "Фраги" if i==3 else "Смерти"
 		if i==1:
 			_text(edge+7,y+heading*0.5,room-7,caption,16,MUTED,HORIZONTAL_ALIGNMENT_LEFT)
@@ -237,7 +240,12 @@ func _lane(x: float,y: float,width: float,heading: float,height: float,first: in
 		var medal: Color = PODIUM[index] if index<3 else MUTED
 		_text(x,cy,widths[0],str(index+1),px,TEAL if own else medal)
 		_name_cell(offsets[1]+7,cy,widths[1]-11,height,row,own,px)
-		_badge(offsets[2],cy,widths[2],height,int(row.get("elo",-1)),px)
+		if practice_ratings.is_empty():
+			_badge(offsets[2],cy,widths[2],height,int(row.get("elo",-1)),px)
+		else:
+			var rating := str(practice_ratings.get(uid,"—"))
+			if widths[2]<99: rating = rating.get_slice(" ",0)
+			_text(offsets[2],cy,widths[2],rating,mini(16,px),TEAL if own else TEXT)
 		var k := int(row.get("k",-1))
 		var d := int(row.get("d",-1))
 		var hs := int(row.get("hs",-1))

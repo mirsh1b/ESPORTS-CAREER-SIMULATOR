@@ -2247,6 +2247,19 @@ func _npc_party_depart(message: String) -> void:
 	_npc_party_end(message)
 	if remaining.size()==2: SharedQueue.LFG.resume_npc_duo(career,remaining,played,pressure,excluded)
 
+# Resolve only the action described when this control was drawn. A stale
+# button must never cancel a new search, a match offer or role selection.
+func _leave_party_from_panel(npc_led: bool,cancel_search: bool=false,search_id: int=-1) -> void:
+	if not startup_complete or closing_career or close_requested or _close_save_failed or _player_boundary_pending: return
+	if activity_busy or dm_waiting or planner_running or role_selecting or room_open or queue_cancel_pending: return
+	if npc_led != (not npc_party_host.is_empty()): return
+	if cancel_search:
+		if npc_led and match_busy and pending_lobby.is_empty() and search_id==queue_generation: _player_cancel_search()
+		return
+	if match_busy: return
+	if npc_led: await _leave_npc_host_party()
+	else: await _leave_own_party()
+
 func _leave_npc_host_party() -> void:
 	if match_busy or activity_busy or planner_running or npc_party_host.is_empty(): return
 	var was_running := clock_running
@@ -4418,7 +4431,9 @@ func _build_match_room() -> void:
 			captain_status.name="NpcPartyCaptainStatus"
 			captain_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			fixed_page_bar.add_child(captain_status)
-			var leave_party := _button("Покинуть пати",Callable(self,"_leave_npc_host_party"),false)
+		if not npc_party_host.is_empty() or not party_ids.is_empty():
+			var leave_party := _button("Покинуть пати",Callable(self,"_leave_own_party" if npc_party_host.is_empty() else "_leave_npc_host_party"),false)
+			leave_party.disabled=activity_busy or planner_running or dm_waiting
 			fixed_page_bar.add_child(leave_party)
 	if match_busy:
 		_build_match_controls(fixed_page_bar)

@@ -423,23 +423,41 @@ static func party(ui, card: Control) -> void:
 			var last_message: Label=ui._label(str(message),13,MUTED,false)
 			last_message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			intro.add_child(last_message)
-		var leave: Button=ui._button("Покинуть пати",Callable(ui,"_leave_npc_host_party"),false)
-		leave.disabled=ui.match_busy or ui.activity_busy
+	# One action slot: do not leave a disabled party finder next to a tiny exit.
+	if npc_led or not ui.party_ids.is_empty():
+		var searching: bool=ui.match_busy and ui.pending_lobby.is_empty() and not ui.room_open and not ui.role_selecting
+		var cancels_search: bool=npc_led and searching
+		var leave := Portal.orange_button(ui,Portal.words(ui,"Leave party","Покинуть пати"),Callable(ui,"_leave_party_from_panel").bind(npc_led,cancels_search,ui.queue_generation),false)
+		leave.name="FaceitLeaveNpcParty" if npc_led else "FaceitLeaveOwnParty"
+		leave.disabled=ui.queue_cancel_pending or ui.activity_busy or ui.dm_waiting or ui.planner_running or ui.room_open or ui.role_selecting or (ui.match_busy and not cancels_search)
+		leave.custom_minimum_size=Vector2(196,44) if spacious else Vector2(145,34)
+		leave.clip_text=false
+		leave.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		leave.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		leave.add_theme_stylebox_override("normal",MatchmakingDesign.skin(Color("#322322"),Color("#bd624c"),7,7,true))
+		leave.add_theme_color_override("font_color",Color("#ffb8a4"))
 		header.add_child(leave)
-	elif not ui.party_ids.is_empty():
-		var leave: Button=Portal.orange_button(ui,Portal.words(ui,"Leave party","Покинуть пати"),Callable(ui,"_leave_own_party"),false)
-		leave.name="FaceitLeaveOwnParty"
-		leave.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
-		header.add_child(leave)
-	var browse: Button=ui._button(Portal.words(ui,"FIND A PARTY","НАЙТИ ГРУППУ"),Callable(ui,"_open_npc_parties"),false)
-	browse.name="FaceitBrowseParties"
-	browse.disabled=ui.match_busy or ui.activity_busy or not ui.party_ids.is_empty()
-	browse.custom_minimum_size=Vector2(214,44) if spacious else Vector2(145,30)
-	browse.clip_text=false
-	browse.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	browse.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	browse.tooltip_text=Portal.words(ui,"Browse available NPC parties","Посмотреть доступные группы NPC")
-	header.add_child(browse)
+		var hint := ""
+		if ui.queue_cancel_pending: hint="Завершаем отмену поиска…"
+		elif cancels_search: hint="При выходе твой поиск отменится."
+		elif searching: hint="Чтобы выйти, сначала отмени поиск."
+		elif ui.match_busy: hint="Сейчас нельзя выйти: матч уже найден."
+		elif ui.has_meta("party_waiting"): hint="Ожидание прекратится. Время продолжит идти." if ui.clock_running else "Ожидание прекратится. Пауза сохранится."
+		if not hint.is_empty():
+			leave.tooltip_text=hint
+			var detail: Label=ui._label(hint,13,MUTED,false)
+			detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			intro.add_child(detail)
+	else:
+		var browse: Button=ui._button(Portal.words(ui,"FIND A PARTY","НАЙТИ ГРУППУ"),Callable(ui,"_open_npc_parties"),false)
+		browse.name="FaceitBrowseParties"
+		browse.disabled=ui.match_busy or ui.activity_busy
+		browse.custom_minimum_size=Vector2(214,44) if spacious else Vector2(145,30)
+		browse.clip_text=false
+		browse.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		browse.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		browse.tooltip_text=Portal.words(ui,"Browse available NPC parties","Посмотреть доступные группы NPC")
+		header.add_child(browse)
 	# Keep every legacy member accessible without opening the locked seats.
 	if amount>Rules.MAX_PARTY_SIZE:
 		var excess:=HFlowContainer.new()
@@ -607,8 +625,8 @@ static func party(ui, card: Control) -> void:
 		toggle.add_theme_color_override("font_color",presence_color(friend_status))
 		toggle.button_pressed = ui.party_ids.has(id)
 		var reason := "PARTY FULL" if ui.party_ids.size()>=World.PARTY_LIMIT else Rules.party_invite_reason(ui.career,id,false,state)
-		toggle.disabled = ui.match_busy or ui.activity_busy or p.has("retired_day") or (not toggle.button_pressed and (ui.party_ids.size() >= World.PARTY_LIMIT or not reason.is_empty()))
-		toggle.tooltip_text = presence_text(ui,id,friend_status)+("\n"+ui._t(reason) if not reason.is_empty() else "")
+		toggle.disabled = npc_led or ui.match_busy or ui.activity_busy or p.has("retired_day") or (not toggle.button_pressed and (ui.party_ids.size() >= World.PARTY_LIMIT or not reason.is_empty()))
+		toggle.tooltip_text = "Состав собирает капитан." if npc_led else presence_text(ui,id,friend_status)+("\n"+ui._t(reason) if not reason.is_empty() else "")
 		toggle.toggled.connect(ui._toggle_party.bind(id))
 		row.add_child(toggle)
 	var invitations: Button = Portal.orange_button(ui,Portal.words(ui,"Friends (%d)","Друзья (%d)") % (state["invites"].size()+_open_request_count(state)),Callable(ui,"_set_social_tab").bind("INVITES"),false)

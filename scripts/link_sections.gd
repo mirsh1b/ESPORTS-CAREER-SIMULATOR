@@ -4188,9 +4188,17 @@ static func lfg(ui,parent: Control) -> void:
 	view.name="LinkLFGWorkspace"
 	view.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	view.controls_locked=locked
+	var npc_led: bool=not ui.npc_party_host.is_empty()
+	view.has_party=npc_led or not ui.party_ids.is_empty()
+	view.own_target=Rules.MAX_PARTY_SIZE
+	if ui.has_meta("party_waiting"):
+		view.leave_hint="Ожидание прекратится. Время продолжит идти." if ui.clock_running else "Ожидание прекратится. Пауза сохранится."
+	view.leave_requested.connect(func():
+		if not is_instance_valid(view) or view.is_queued_for_deletion() or view.join_pending or view.controls_locked: return
+		await ui._leave_party_from_panel(npc_led))
 	view.club_decorator=func(control: Control,tag: String): ClubBadge.attach(ui,control,tag)
 	if not ui.npc_party_host.is_empty():
-		view.own_target=int(ui.npc_party_host.get("target",members.size()+1))
+		view.own_target=clampi(int(ui.npc_party_host.get("target",members.size()+1)),2,Rules.MAX_PARTY_SIZE)
 		view.captain_text=ui._npc_party_caption()
 	view.set_data(groups,own,members)
 	parent.add_child(view)

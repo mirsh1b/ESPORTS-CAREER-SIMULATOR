@@ -4,6 +4,7 @@ signal join_requested(ids: Array)
 signal refresh_requested
 signal profile_requested(id: String)
 signal lobby_requested
+signal leave_requested
 signal filters_changed(values: Dictionary)
 const BG := Color("#121212")
 const PANEL := Color("#1b1b1b")
@@ -17,7 +18,9 @@ var groups: Array = []
 var own: Dictionary = {}
 var club_decorator: Callable
 var own_party: Array = []
-var own_target: int = 5
+var own_target: int = 3
+var has_party := false
+var leave_hint := ""
 var captain_text: String = ""
 var query: LineEdit
 var role: OptionButton
@@ -181,9 +184,9 @@ func _person(parent: Control,p: Dictionary,extent: int=44) -> void:
 	_label(rating,"%s ELO"%str(p.get("elo",0)),14,INK,true)
 	_label(rating,str(p.get("role","—")),13,_role_color(str(p.get("role",""))))
 
-func _slots(parent: Control,count: int,total: int=5) -> void:
+func _slots(parent: Control,count: int,total: int=3) -> void:
 	var line:=HBoxContainer.new(); line.add_theme_constant_override("separation",4); parent.add_child(line)
-	for i in range(clampi(total,1,5)):
+	for i in range(clampi(total,1,3)):
 		var cell:=Panel.new(); cell.custom_minimum_size=Vector2(19,8)
 		var segment:=_skin(ORANGE if i<count else Color("#373737"),Color.TRANSPARENT,0)
 		segment.set_corner_radius_all(2); segment.set_border_width_all(0)
@@ -331,6 +334,15 @@ func _render() -> void:
 	if not captain_text.is_empty():
 		var captain:=_label(party,captain_text,13,ORANGE,true)
 		captain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if has_party and not demo:
+		var leave := _button(party,"Покинуть пати",func(): leave_requested.emit())
+		leave.name="LinkLFGLeaveParty"
+		leave.disabled=controls_locked or join_pending
+		leave.add_theme_stylebox_override("normal",_skin(Color("#322322"),Color("#bd624c"),8))
+		leave.add_theme_color_override("font_color",Color("#ffb8a4"))
+		if not leave_hint.is_empty():
+			var leave_note:=_label(party,leave_hint,13,GOLD)
+			leave_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if not own.is_empty(): _person(party,own,48)
 	for p in own_party: _person(party,p)
 	for i in range(maxi(0,own_target-1-own_party.size())):

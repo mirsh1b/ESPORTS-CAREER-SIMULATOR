@@ -26,7 +26,7 @@ var _side := PackedInt32Array([0,0])
 var _last_take := PackedInt32Array([-1,-1,-1,-1])
 var _voices: Array[AudioStreamPlayer3D] = []
 var _priorities: Array[float] = []
-var _camera: Camera3D
+var _listener: Node3D
 var level := 0.55
 var _off := false
 var _paused := false
@@ -36,6 +36,17 @@ var _allow := true
 var _announcer: StreakVoice
 var _streak_flow: Timeline
 var _can_offer_streak: Callable
+
+class SpatialCue:
+	var kind: String
+	var point: Vector3
+	var local: bool
+	var gain: float
+	var clip: AudioStream
+
+var _frame_cues: Array[SpatialCue] = []
+var _frame_cue_count := 0
+var _collect_cues := false
 
 func follow_streaks(flow: Timeline,host: Node,confirmed_through: int,audible_now: Callable) -> void:
 	_disconnect_streaks()
@@ -89,8 +100,8 @@ func _sync_streaks() -> void:
 	if is_instance_valid(_announcer):
 		_announcer.mix(0.0 if _off else level,_paused)
 
-func setup(lens: Camera3D) -> void:
-	_camera = lens
+func setup(ear: Node3D) -> void:
+	_listener = ear
 	for kind in SOUNDS:
 		bank[kind] = _make(kind)
 	# Resolve samples when the 3D stage opens. A partial set still has the old procedural cue.
@@ -186,9 +197,22 @@ func set_active(on: bool,confirmed_through: int=0) -> void:
 	if _off:
 		for voice in _voices: voice.stop()
 
-func frame(_delta: float, accelerated: bool) -> void:
+func frame(_delta: float, accelerated: bool,wait_for_listener: bool=false) -> void:
 	_step_count = 0
 	_allow = not accelerated
+	_frame_cue_count = 0
+	_collect_cues = wait_for_listener and not _off and not _paused and level>0.0
+
+func finish_frame() -> void:
+	_collect_cues = false
+	if _frame_cue_count==0: return
+	if _off or _paused or level<=0.0:
+		_frame_cue_count = 0
+		return
+	for i in _frame_cue_count:
+		var sound := _frame_cues[i]
+		_play_cue(sound.kind,sound.point,sound.local,sound.gain,sound.clip)
+	_frame_cue_count = 0
 
 func step(at: Vector3, local: bool, gain: float) -> void:
 	# Projection of a stride already heard by the player's character.
@@ -220,7 +244,23 @@ func _footfall(local: bool) -> AudioStream:
 func cue(kind: String, at: Vector3, local: bool, gain: float = 1.0, clip: AudioStream = null) -> void:
 	if level <= 0.0 or _paused or _off: return
 	if not _allow and (not local or kind not in ["fall","contact"]): return
-	var distance := _camera.position.distance_to(at)
+	if not _collect_cues:
+		_play_cue(kind,at,local,gain,clip)
+		return
+	# Scratch slots grow only to the busiest audible frame. Never carry
+	# a spatial cue into another frame or change its event/mixer order.
+	if _frame_cue_count==_frame_cues.size(): _frame_cues.append(SpatialCue.new())
+	var sound := _frame_cues[_frame_cue_count]
+	sound.kind = kind
+	sound.point = at
+	sound.local = local
+	sound.gain = gain
+	sound.clip = clip
+	_frame_cue_count += 1
+
+func _play_cue(kind: String,at: Vector3,local: bool,gain: float,clip: AudioStream) -> void:
+	if not is_instance_valid(_listener): return
+	var distance := _listener.position.distance_to(at)
 	if distance > 20.0: return
 	var priority := (40.0 if local else 20.0) - distance
 	if kind=="step": priority *= 0.206

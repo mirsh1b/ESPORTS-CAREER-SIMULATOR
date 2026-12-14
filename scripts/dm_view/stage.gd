@@ -63,7 +63,7 @@ func _ready() -> void:
 	_orbit.clearance = _world.clearance
 	crowd.setup(_world)
 	_world.add_child(audio)
-	audio.setup(camera)
+	audio.setup(listener)
 	quality(0)
 
 func quality(index: int) -> void:
@@ -142,7 +142,7 @@ func _detach() -> void:
 
 func follow(flow: Flow, contacts: Array, elapsed: float, raw_delta: float, fast: bool) -> void:
 	_adapt(raw_delta)
-	audio.frame(raw_delta,fast)
+	audio.frame(raw_delta,fast,true)
 	crowd.present(flow,contacts,elapsed,_full,audio)
 	var player: Runner = crowd.players.get("you")
 	if player and player.visible:
@@ -154,6 +154,9 @@ func follow(flow: Flow, contacts: Array, elapsed: float, raw_delta: float, fast:
 		listener.rotation.y = _yaw-PI*0.5
 	elif _subject != 0:
 		_detach()
+	# Mix the requests from this frame at the actual ear pose, including
+	# a just completed respawn. The camera orbit is not a second listener.
+	audio.finish_frame()
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _track(player: Runner, dt: float, flow: Flow) -> void:

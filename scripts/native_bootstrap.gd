@@ -82,6 +82,8 @@ func _init() -> void:
 		print("NATIVE CORE READY: verified core and round libraries")
 
 func _ready() -> void:
+	if DisplayServer.get_name()=="Windows":
+		get_tree().root.window_input.connect(_refresh_native_fullscreen_mode)
 	Cuda.initialize()
 	if Cuda.mode!=0:
 		var waves: Script=load("res://scripts/cuda_match_wave.gd")
@@ -93,6 +95,21 @@ func _ready() -> void:
 		_cuda_sample_at=_cuda_frame_at
 		_cuda_log_at=_cuda_frame_at
 		print("CUDA HYBRID EXPERIMENT MODE: ",Cuda.mode)
+
+func _refresh_native_fullscreen_mode(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.is_action_pressed(&"ui_toggle_fullscreen"): return
+	var window := get_tree().root
+	if not window.fullscreen_shortcut_enabled or not window.has_focus() or window.get_last_exclusive_window()!=window: return
+	for popup: Window in window.get_embedded_subwindows():
+		if popup.exclusive or not popup.get_flag(Window.FLAG_NO_FOCUS) or not popup.get_flag(Window.FLAG_MOUSE_PASSTHROUGH): return
+	var scene := get_tree().current_scene
+	if is_instance_valid(scene):
+		for child in scene.get_children():
+			if child is CanvasLayer and child.visible and child.has_method("popup_centered"): return
+	# Godot 4.8 emits this signal before its native Alt+Enter check. Its
+	# getter refreshes the cached Window mode after an OS or DisplayServer
+	# change. Leave the actual shortcut, focus and saved preset to their owners.
+	window.get_mode()
 
 func _process(_delta: float) -> void:
 	var now:=Time.get_ticks_usec()

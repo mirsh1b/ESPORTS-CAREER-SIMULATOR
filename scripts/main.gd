@@ -2185,8 +2185,10 @@ func _request_join_npc_party(id: String,_public_lfg: bool = true,expected_member
 		if changed:
 			social_notice="Объявление изменилось. Выбери актуальную пати."
 		else:
-			social_notice=FaceitRules.request_join_party(career,members,true)
-			if social_notice=="JOINED NPC PARTY":
+			var feedback: Dictionary={}
+			var result:=FaceitRules.request_join_party(career,members,true,feedback)
+			social_notice=str(feedback.get("notice","Заявка в пати отклонена." if result=="PARTY INVITATION DECLINED" else result))
+			if result=="JOINED NPC PARTY":
 				var now := _npc_party_now()
 				var target := SharedQueue.LFG.target_size(advert)
 				SharedQueue.LFG.transfer(career,id,now,members)

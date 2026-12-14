@@ -1129,8 +1129,34 @@ static func _party_acceptance_factors(c: Dictionary,id: String,cold: bool,public
 static func _party_acceptance_chance(c: Dictionary,id: String,cold: bool,public_lfg: bool,party_members: Array = []) -> float:
 	return float(_party_acceptance_factors(c,id,cold,public_lfg,party_members).get("chance",0.0))
 
+# An optional reply in the existing LFG notice, never a new message or consent
+# roll. Only the captain speaks; a teammate's private reason stays private.
+static func _lfg_decline_reply(c: Dictionary,s: Dictionary,members: Array,id: String,now: int,cold: bool,factors: Dictionary) -> String:
+	if members.is_empty(): return ""
+	var captain := str(members[0])
+	if _blocked(s,captain) or not Dialogue.can_write(s,captain): return ""
+	var profile := Accounts.primary_profile(contact_profile(c,captain))
+	var nick := str(profile.get("name","")).strip_edges()
+	if nick.is_empty() or bool(profile.get("faceit_no_account",false)): return ""
+	var sociability := int(Dialogue.traits(captain).get("sociability",50))
+	var answer := posmod(("%s/%s/%d/lfg-reply"%[Accounts.active_id(c),captain,now]).hash(),10000)
+	if answer%100>=clampi(20+roundi(0.7*sociability),20,90): return ""
+	var brief := answer>=5000
+	var line := ""
+	if id!=captain:
+		line="Не все в пати согласны, сорри." if brief else "Я за, но мы не договорились по составу."
+	elif int(factors.get("tension",0))>=30:
+		line="Давай пока отдельно, надо остыть." if brief else "Между нами сейчас напряжённо. Давай в другой раз."
+	elif int(factors.get("shared_games",0))>0 and (float(factors.get("memory",0.0))< -0.1 or int(factors.get("chemistry",0))<0):
+		line="Пока не сыгрались, сорри." if brief else "Вместе у нас не очень пошло. Сегодня поищу другого."
+	elif int(factors.get("elo_gap",0))>=350:
+		line="Ищу кого-то поближе по ELO." if brief else "У нас заметная разница в рейтинге. Хочу сыграть с кем-то своего уровня."
+	elif cold and not bool(factors.get("current_teammate",false)) and int(factors.get("shared_games",0))==0 and int(factors.get("rival_games",0))==0 and int(factors.get("contact_days",0))==0:
+		line="В эту катку хочу взять знакомого." if brief else "Мы почти не знакомы. В этот раз позову своих."
+	return "%s: «%s»"%[nick,line] if not line.is_empty() else ""
+
 # NPC consent is independent of chat cooldown and cannot be rerolled by reopening the UI.
-static func request_party(c: Dictionary, id: String, online: bool, busy: bool, emit_message: bool = true, cold: bool = false, record_initiative: bool = true, public_lfg: bool = false, party_members: Array = []) -> String:
+static func request_party(c: Dictionary, id: String, online: bool, busy: bool, emit_message: bool = true, cold: bool = false, record_initiative: bool = true, public_lfg: bool = false, party_members: Array = [], lfg_feedback: Dictionary = {}) -> String:
 	var group_join: bool=public_lfg and id in party_members
 	if group_join:
 		var vacancy := SharedQueue.LFG.join_target_reason(c,party_members)
@@ -1141,12 +1167,16 @@ static func request_party(c: Dictionary, id: String, online: bool, busy: bool, e
 	var s := social(c)
 	var now := Dialogue.minute(c)
 	s["party_cooldown"][id] = now + PARTY_COOLDOWN_MINUTES
-	var chance := _party_acceptance_chance(c,id,cold,public_lfg,party_members)
+	var factors := _party_acceptance_factors(c,id,cold,public_lfg,party_members)
+	var chance := float(factors.get("chance",0.0))
 	var roll := float(posmod(("%s/%s/%d/party" % [Accounts.active_id(c),id,now]).hash(),10000))/10000.0
 	var accepted: bool = online and not busy and (paid_partner(c,id) or roll < chance)
 	if emit_message:
 		Dialogue.emit(c,s,id,"ACCEPT" if accepted else "BUSY","PARTY")
 	if not accepted:
+		if group_join and online and not busy and not emit_message:
+			var reply := _lfg_decline_reply(c,s,party_members,id,now,cold,factors)
+			if not reply.is_empty(): lfg_feedback["notice"]=reply
 		return "PLAYER UNAVAILABLE" if not online or busy else "PARTY INVITATION DECLINED"
 	# A successful invitation may be retried after leaving, but never by spam-clicking.
 	s["party_cooldown"][id] = now + 15
@@ -1247,7 +1277,8 @@ static func join_party_preview(c: Dictionary,members: Array,public_lfg: bool = t
 		rows.append(factors)
 	return {"reason":"","chance":clampf(overall,0.0,1.0),"members":rows,"respect":roundi(Respect.score(c,{},-1,true))}
 
-static func request_join_party(c: Dictionary, members: Array,public_lfg: bool = true) -> String:
+static func request_join_party(c: Dictionary, members: Array,public_lfg: bool = true,feedback: Dictionary = {}) -> String:
+	feedback.clear()
 	var preview := join_party_reason(c,members,public_lfg)
 	if not preview.is_empty():
 		return preview
@@ -1262,7 +1293,7 @@ static func request_join_party(c: Dictionary, members: Array,public_lfg: bool = 
 	if reason.is_empty():
 		for raw in members:
 			var id := str(raw)
-			var accepted := request_party(c,id,available(c,id,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",queue_hour(c)*60))),false,false,not id in s["friends"],false,true,members)
+			var accepted := request_party(c,id,available(c,id,int(c.get("day",1)),int(c.get("calendar",{}).get("minute",queue_hour(c)*60))),false,false,not id in s["friends"],false,true,members,feedback)
 			if accepted != "PARTY INVITATION ACCEPTED":
 				reason = accepted
 				break

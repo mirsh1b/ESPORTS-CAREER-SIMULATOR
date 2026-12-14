@@ -20,6 +20,7 @@ const DATA_PATH := "res://scripts/game_data.gd"
 const ACCOUNTS_PATH := "res://scripts/faceit_accounts.gd"
 const SCHEMA_PATH := "res://scripts/save_schema.gd"
 const ROSTER_PATH := "res://scripts/russian_streamers.gd"
+const SKIN_ARCHIVE_CLEANUP := "skin_archive_cleanup_v1"
 const SAVE_PATH := "user://next_round_career.json"
 const SLOT_COUNT := 3
 var save_path: String = SAVE_PATH
@@ -166,7 +167,11 @@ func _new_career() -> Dictionary:
 	if data == null:
 		return {}
 	var fresh: Variant = data.call("fresh_career")
-	return fresh if fresh is Dictionary and _readable(fresh) else {}
+	if not fresh is Dictionary or not _readable(fresh): return {}
+	# Keep this out of schema defaults: normalizing an old save is not
+	# evidence it has already passed through the inventory migration.
+	fresh[SKIN_ARCHIVE_CLEANUP]=true
+	return fresh
 
 # Record actual wall-clock work, not a guessed percentage or ETA.
 func _load_timing(label: String, started: int) -> int:
@@ -375,6 +380,23 @@ func _finish_career_restore(context: Dictionary,restored: Dictionary,path: Strin
 			if not condition.has("sleep_debt_minutes"): condition["sleep_debt_minutes"]=0.0
 			if not condition.has("sleep_debt"): condition["sleep_debt"]=0.0
 		restored["earned_world_upgrade_v1"]=1
+	# Cleanup belongs only to a full restore, never previews, opening a case,
+	# or normalizing defaults. Preserve the actual selected file (.tmp/.bak
+	# included) and fold any edits into the usual verified restore checkpoint.
+	if not bool(restored.get(SKIN_ARCHIVE_CLEANUP,false)):
+		var cleanup := _dependency("res://scripts/skin_archive_migration.gd")
+		if cleanup==null: return {}
+		var changes: Variant = cleanup.call("plan",restored)
+		if not changes is Dictionary: return {}
+		if not changes.is_empty():
+			if not _backup_before_migration(path,".pre_skin_archive_v1.bak",backup_source,source_digest):
+				push_error("Не удалось сохранить исходную карьеру перед очисткой архивных скинов: "+path)
+				return {}
+			restored["skin_market"].merge(changes,true)
+			upgrade_pending=true
+		# With no affected holdings/links the next ordinary save can persist
+		# this flag; don't force a full-world rewrite for an empty migration.
+		restored[SKIN_ARCHIVE_CLEANUP]=true
 	# Restore only missing, independently proven DARKNET indexes. Keep the
 	# exact original checkpoint before modifying the normalized career.
 	var index_repair := _dependency("res://scripts/darknet_index_repair.gd")

@@ -50,13 +50,31 @@ static func _profile(c: Dictionary, id: String) -> Dictionary:
 			return p
 	return {}
 
+# The player offer passes the entire career here, not just a player row.
+# Detach only the inputs read by Attributes.ensure / Roles.skill. Their
+# migration and history writes stay private and cannot touch the live save.
+static func _payroll_profile(p: Dictionary) -> Dictionary:
+	var fields: Dictionary={}
+	for key in ["id","skill","day","debut_day","retired_day","is_alias","generation_v2","career_life","preferred_role","role_skills","role_matches","role_initialization_v2"]:
+		if p.has(key): fields[key]=p[key]
+	if p.get("development") is Dictionary:
+		var growth: Dictionary=p["development"].duplicate()
+		# History is output-only for skill normalization. Keep a scratch
+		# ledger without recursively copying prior days of this career.
+		if growth.has("history_v1"): growth["history_v1"]=[]
+		fields["development"]=growth
+	if p.get("pro_career") is Dictionary:
+		var pro: Dictionary=p["pro_career"]
+		fields["pro_career"]={"matches":pro.get("matches",0),"appearances":pro.get("appearances",{})}
+	return fields.duplicate(true)
+
 # Shared salary valuation for human and NPC contracts. Existing contracts stay fixed.
 static func salary_quote(p: Dictionary, tier: int, role: String, cash: int, rating: float = 1.0, maps: int = 0) -> int:
 	tier = clampi(tier,0,2)
 	var quality := clampf((Roles.skill(p,role)*0.6+float(p.get("skill",50))*0.4)/100.0,0.0,1.0)
 	var performance := lerpf(1.0,clampf(rating,0.65,1.45),clampf(float(maps)/20.0,0.0,1.0))
 	var finances := clampf(sqrt(float(maxi(cash,0))/float(START_CASH[tier])),0.55,1.45)
-	var overall := Attributes.overall(Attributes.ensure(p.duplicate(true)))
+	var overall := Attributes.overall(Attributes.ensure(_payroll_profile(p)))
 	quality = clampf((quality*0.35+overall/100.0*0.65),0.0,1.0)
 	var quality_curve := pow(clampf(quality/0.58,0.55,1.65),1.35)
 	var elite := 1.0 + 1.8*pow(clampf((quality-0.85)/0.15,0.0,1.0),1.5) if tier==2 else 1.0
@@ -70,10 +88,10 @@ static func _new_deal(p: Dictionary, tier: int, role: String, day: int, duration
 # Reallocate each club's existing NPC payroll by actual player overall.
 # The total daily payroll is conserved exactly per club, so the average wage
 # does not change; only the split between stronger and weaker players changes.
-static func _rebalance_club_payroll(c: Dictionary, club_data: Dictionary) -> void:
+static func _rebalance_club_payroll(c: Dictionary, club_data: Dictionary, known_index: Variant = null) -> void:
 	var roster: Array = club_data.get("roster",[])
 	if roster.size()<2: return
-	var index := _profile_index(c)
+	var index: Dictionary = known_index if known_index is Dictionary else _profile_index(c)
 	var total := 0
 	var weights: Array[float] = []
 	for deal in roster:
@@ -81,9 +99,9 @@ static func _rebalance_club_payroll(c: Dictionary, club_data: Dictionary) -> voi
 		var profile: Dictionary = index.get(str(deal.get("id","")), {})
 		var ovr := float(profile.get("skill",35.0))
 		if not profile.is_empty():
-			ovr = Attributes.overall(Attributes.ensure(profile.duplicate(true)))
+			ovr = Attributes.overall(Attributes.ensure(_payroll_profile(profile)))
 			var role := str(deal.get("role",profile.get("preferred_role","ENTRY")))
-			ovr = ovr*0.78+Roles.skill(profile.duplicate(true),role)*0.22
+			ovr = ovr*0.78+Roles.skill(_payroll_profile(profile),role)*0.22
 		weights.append(pow(maxf(1.0,ovr),2.0))
 	var distributable := maxi(0,total-roster.size())
 	var weight_sum := 0.0
@@ -109,9 +127,10 @@ static func _rebalance_club_payroll(c: Dictionary, club_data: Dictionary) -> voi
 		deal["buyout"] = maxi(1,int(deal["daily"]))*35
 
 static func _rebalance_all_club_payroll(c: Dictionary, market_state: Dictionary) -> void:
+	var index := _profile_index(c)
 	for club_data in market_state.get("clubs",{}).values():
 		if club_data is Dictionary:
-			_rebalance_club_payroll(c,club_data)
+			_rebalance_club_payroll(c,club_data,index)
 
 # Repair initial positional contracts once. Never touch wages, duration,
 # results, earned mastery or the role of a later legitimate signing.

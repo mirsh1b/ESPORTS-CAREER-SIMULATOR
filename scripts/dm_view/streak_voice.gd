@@ -2,6 +2,7 @@ extends AudioStreamPlayer
 
 # One non-positional voice, independent of the pool of spatial effects.
 const FIRST := 5
+const VOICE_GAINS := [1.5, 2.0, 2.5, 3.0]
 const CLIP_PATHS := [
 	"res://assets/audio/dm/streak/godlike.mp3",
 	"res://assets/audio/dm/streak/monsterkill.mp3",
@@ -14,9 +15,28 @@ var _pending := 0
 var _busy := false
 var _audible := false
 var _frozen := false
+var _limiter := AudioEffectHardLimiter.new()
+var _voice_bus := ""
+
+func _enter_tree() -> void:
+	# Only this announcer reaches the limiter. Never change Master or spatial SFX.
+	_voice_bus = "DMStreak_%d" % get_instance_id()
+	var index := AudioServer.bus_count
+	AudioServer.add_bus()
+	if AudioServer.bus_count <= index: return
+	AudioServer.set_bus_name(index, _voice_bus)
+	AudioServer.set_bus_send(index, &"Master")
+	_limiter.ceiling_db = -1.0
+	AudioServer.add_bus_effect(index, _limiter)
+	bus = StringName(_voice_bus)
+
+func _exit_tree() -> void:
+	reset_chain()
+	var index := AudioServer.get_bus_index(_voice_bus)
+	bus = &"Master"
+	if index > 0: AudioServer.remove_bus(index)
 
 func _ready() -> void:
-	bus = &"Master"
 	max_polyphony = 1
 	finished.connect(_on_finished)
 
@@ -75,8 +95,11 @@ func _drain() -> void:
 	while _pending > 0:
 		var oldest := _kills - _pending + 1
 		_pending -= 1
-		var clip := _clip(mini(oldest-FIRST,CLIP_PATHS.size()-1))
+		var index := mini(oldest-FIRST,CLIP_PATHS.size()-1)
+		var clip := _clip(index)
 		if clip == null: continue
+		# Use the queued kill, not the current streak. mix() keeps the slider independent.
+		_limiter.pre_gain_db = linear_to_db(VOICE_GAINS[index])
 		stream = clip
 		play()
 		if playing:

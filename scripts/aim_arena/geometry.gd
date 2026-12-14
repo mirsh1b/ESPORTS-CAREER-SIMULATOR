@@ -19,6 +19,28 @@ class FacePrefix:
 	var vertices := 0
 	var indices := PackedInt32Array()
 
+# Scratch for ONE synchronous cold build of the stock DM roster. The six
+# dyed pieces share contour topology within each uniform family, never
+# paint, materials, instances or a resource obtained back from the GPU.
+class StockContours:
+	var cuts := {}
+	var vertices := 0
+
+class StockCut:
+	var sections: Array
+	var sides: int
+	var shape: float
+	var cloth: float
+	var first_index: int
+	var gain: PackedFloat64Array
+	var vertices: PackedVector3Array
+	var normals: PackedVector3Array
+	var uv: PackedVector2Array
+	var indices: PackedInt32Array
+
+var _stock: StockContours
+var _stock_piece := 0
+
 var _prefix: FacePrefix
 
 func _init(prefix: FacePrefix=null) -> void:
@@ -179,6 +201,42 @@ func _size_attributes(size: int) -> void:
 	_uv.resize(size)
 
 
+func _new_cut(sections: Array, sides: int, shape: float, cloth: float) -> StockCut:
+	# Stock contours have no per-section AO field; their initial shade
+	# is exactly 1.0. Reject other recipes, including irregular inputs.
+	if sides<12 or sides>18 or sides%2!=0 or sections.size()>16: return null
+	if not (shape>=0.58 and shape<=1.0 and cloth>=0.0 and cloth<=1.3): return null
+	var count := (sides+1)*sections.size()
+	if _stock.cuts.size()>=52 or _stock.vertices+count+2*sides>5400: return null
+	for row: Array in sections:
+		if row.size()>4: return null
+		for value in row:
+			if not (value is float or value is int) or not is_finite(float(value)): return null
+	var cut := StockCut.new()
+	cut.sections = sections.duplicate(true)
+	cut.sides = sides
+	cut.shape = shape
+	cut.cloth = cloth
+	cut.first_index = _indices.size()
+	return cut
+
+
+func _repeat_cut(cut: StockCut, color: Color) -> void:
+	var cursor := _vertices.size()
+	_vertices.append_array(cut.vertices)
+	_normals.append_array(cut.normals)
+	_uv.append_array(cut.uv)
+	_indices.append_array(cut.indices)
+	_colors.resize(_vertices.size())
+	for occlusion: float in cut.gain:
+		_colors[cursor] = Color(color.r * occlusion, color.g * occlusion, color.b * occlusion)
+		cursor += 1
+	# Neither cap is shaded; both preserve the input alpha.
+	while cursor<_colors.size():
+		_colors[cursor] = color
+		cursor += 1
+
+
 # Cross-section: [height, x radius, z radius, optional x/z center,
 # optional ambient-occlusion multiplier]. Cloth makes the creases
 # asymmetric, without using simulation RNG or mutating match state.
@@ -203,6 +261,19 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 			if not section is Array or section.size()<3:
 				contiguous = false
 				break
+	var capture: StockCut
+	var gains := PackedFloat64Array()
+	if _stock!=null and contiguous and reuse:
+		var saved: StockCut = _stock.cuts.get(Vector2i(_stock_piece,first))
+		if saved==null:
+			capture = _new_cut(sections,sides,shape,cloth)
+			if capture!=null:
+				gains.resize(step*sections.size())
+				if cloth==0.0: gains.fill(1.0)
+		elif (saved.first_index==_indices.size() and saved.sides==sides and saved.shape==shape
+				and saved.cloth==cloth and saved.sections==sections):
+			_repeat_cut(saved,color)
+			return
 	if contiguous: _size_attributes(first + sections.size()*step + 2*sides)
 	# One strip per adjacent section pair plus two capped triangle fans.
 	var write := _indices.size()
@@ -221,6 +292,7 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 				p *= 1.0 + crease * cloth * 0.080
 				p.y += terms[index+1] * height_scale * cloth
 				occlusion *= 1.0 + crease * 0.130 * cloth
+				if capture!=null: gains[cursor-first] = occlusion
 			var tint := Color(color.r * occlusion, color.g * occlusion, color.b * occlusion)
 			var uv := Vector2(float(i) / sides, p.y + offset.y)
 			if contiguous:
@@ -260,6 +332,14 @@ func loft(sections: Array, color: Color, sides := 12, shape := 1.0, cloth := 0.0
 			_indices[write+1] = start+i
 			_indices[write+2] = start+i+1
 			write += 3
+	if capture!=null:
+		capture.gain = gains
+		capture.vertices = _vertices.slice(first)
+		capture.normals = _normals.slice(first)
+		capture.uv = _uv.slice(first)
+		capture.indices = _indices.slice(capture.first_index)
+		_stock.cuts[Vector2i(_stock_piece,first)] = capture
+		_stock.vertices += capture.vertices.size()
 
 
 # Each entry describes an upright cross-section along a shoe's longitudinal

@@ -1,5 +1,6 @@
 extends "res://scripts/dm_view/stride.gd"
 
+const StockGeo = preload("res://scripts/aim_arena/geometry.gd")
 const Gesture = preload("res://scripts/dm_view/gesture.gd")
 const ActionPhrase = preload("res://scripts/dm_view/action_phrase.gd")
 const Stance = preload("res://scripts/dm_view/stance.gd")
@@ -62,7 +63,7 @@ var elapsed := 0.0
 var _settle_ratio := 1.0
 var _breath_offset := 12.0
 
-func create(row: Dictionary, meshes: Dictionary) -> void:
+func create(row: Dictionary, meshes: Dictionary, contours: StockGeo.StockContours = null) -> void:
 	_pool = meshes
 	uid = row.id
 	since = row.joined
@@ -76,7 +77,9 @@ func create(row: Dictionary, meshes: Dictionary) -> void:
 	marker = costume
 	var key: String = row.weapon
 	var initial := str(Costume.LOOK.get(key,["RIFLE"])[0])
+	_cold_contours = contours
 	build(swatch % 2 == 0,initial)
+	_cold_contours = null
 	refresh(row)
 	for part in [body,helmet,thighs[0],thighs[1],shins[0],shins[1]]:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON

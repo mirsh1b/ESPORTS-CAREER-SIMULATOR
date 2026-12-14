@@ -69,6 +69,8 @@ var _arm_carry := Transform3D.IDENTITY
 var _torso_local := Transform3D.IDENTITY
 var _head_local := Transform3D.IDENTITY
 var _prop_local := Transform3D.IDENTITY
+# Set only around a stock Runner.build; AIM has no batch.
+var _cold_contours: Geo.StockContours
 
 # Markers in local space, projected only for the short overlay FX.
 var tip: Vector3
@@ -108,8 +110,16 @@ func _pair(parts: Array[MeshInstance3D], piece: MeshInstance3D) -> void:
 	parts.append(other)
 
 
+func _uniform_piece(group: int) -> Geo:
+	var piece := Geo.new()
+	if _cold_contours!=null:
+		piece._stock = _cold_contours
+		piece._stock_piece = group*2+int(home)
+	return piece
+
+
 func _body() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(1)
 	m.loft([[-0.109,0.071,0.110,-0.019],[-0.065,0.127,0.178,-0.019],[0.021,0.127,0.175,-0.010],[0.089,0.121,0.143]], trousers,14,0.84,0.5)
 	m.loft([[0.046,0.135,0.163],[0.072,0.138,0.178],[0.133,0.133,0.174],[0.221,0.136,0.185],[0.307,0.152,0.202],[0.45,0.128,0.211],[0.512,0.099,0.159],[0.539,0.065,0.096]], shirt,16,0.83,0.64)
 	m.loft([[0.008,0.142,0.178,-0.006],[0.017,0.152,0.188,-0.005],[0.067,0.150,0.185,-0.005],[0.076,0.139,0.176]], LEATHER,18,0.78)
@@ -228,7 +238,7 @@ func _helmet() -> MeshInstance3D:
 
 
 func _arm() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(3)
 	m.loft([[-0.09,0.052,0.052],[0,0.078,0.080],[0.098,0.075,0.073],[0.152,0.081,0.078],[0.181,0.073,0.070],[0.237,0.089,0.084],[0.30,0.078,0.075],[0.43,0.095,0.091],[0.55,0.094,0.095],[0.63,0.091,0.090],[0.68,0.099,0.097],[0.85,0.101,0.098],[0.98,0.103,0.099],[1.125,0.092,0.092],[1.235,0.063,0.060],[1.264,0.034,0.031]],shirt,12,0.91,0.77)
 	# Folded sleeve or elbow reinforcement, woven armband and plain shoulder panel.
 	if home:
@@ -246,7 +256,7 @@ func _arm() -> MeshInstance3D:
 
 
 func _sleeve() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(4)
 	if home:
 		m.loft([[-0.065,0.048,0.047],[0.039,0.064,0.060],[0.176,0.069,0.062],[0.216,0.056,0.056],[0.268,0.072,0.069],[0.318,0.066,0.063],[0.462,0.077,0.068],[0.619,0.082,0.076],[0.714,0.076,0.070],[0.768,0.085,0.076],[0.857,0.078,0.072],[0.967,0.081,0.077],[1.143,0.060,0.062],[1.178,0.040,0.044]],shirt,12,0.95,0.72)
 		m.loft([[0.76,0.086,0.079],[0.812,0.087,0.080]],vest,12)
@@ -279,7 +289,7 @@ func _glove() -> MeshInstance3D:
 
 
 func _thigh() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(5)
 	m.loft([[-0.112,0.055,0.058],[-0.052,0.087,0.075],[0.076,0.085,0.080],[0.143,0.092,0.082],[0.185,0.083,0.078],[0.253,0.104,0.088],[0.302,0.097,0.092],[0.412,0.108,0.087],[0.539,0.112,0.096],[0.771,0.128,0.106],[0.848,0.120,0.102],[0.917,0.127,0.106],[1.035,0.109,0.099],[1.124,0.074,0.071]],trousers,12,0.84,0.82)
 	if home:
 		m.loft([[0.176,0.102,0.090],[0.218,0.105,0.092]],LEATHER,12)
@@ -295,7 +305,7 @@ func _thigh() -> MeshInstance3D:
 # The soft transition follows the calf, not the rigid shoe. In a deep
 # bend this closes the gap at the front of the cuff without sliding a sole.
 func _gaiter() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(8)
 	var cuff := trousers.darkened(0.183)
 	m.loft([[-0.27,0.053,0.049],[0.061,0.062,0.055],[0.237,0.066,0.057],
 		[0.506,0.072,0.062],[0.721,0.077,0.071],[0.8,0.070,0.065],[0.938,0.076,0.067],
@@ -305,7 +315,7 @@ func _gaiter() -> MeshInstance3D:
 
 
 func _shin() -> MeshInstance3D:
-	var m := Geo.new()
+	var m := _uniform_piece(6)
 	m.loft([[0.031,0.051,0.046],[0.154,0.057,0.052],[0.192,0.063,0.056],[0.248,0.071,0.068],[0.264,0.075,0.070],[0.303,0.083,0.076],[0.370,0.079,0.073,-0.008],[0.493,0.094,0.079,-0.014],[0.622,0.091,0.074,-0.014],[0.689,0.098,0.079,-0.011],[0.759,0.084,0.075,-0.007],[0.84,0.079,0.071],[0.947,0.082,0.078],[1.038,0.078,0.075],[1.123,0.057,0.058]],trousers,12,0.94,0.82)
 	if home:
 		m.loft([[0.743,0.093,0.084],[0.797,0.090,0.084]],LEATHER,12)

@@ -108,11 +108,18 @@ func reconcile(flow: Flow) -> void:
 			person.queue_free()
 			players.erase(id)
 			_gazes.erase(id)
+	# Only the initial, uncached stock roster benefits. This scratch book
+	# never enters the mesh pool, an actor's live state or the return lease.
+	var contours: StockGeo.StockContours
+	if (players.is_empty() and _patterns.is_empty() and flow.people.size()>=6
+			and not OS.has_feature("editor") and is_instance_valid(_world) and _world.is_inside_tree()
+			and not _stock_signature().is_empty()):
+		contours = StockGeo.StockContours.new()
 	for id in flow.people:
 		var row: Dictionary = flow.people[id]
 		if not players.has(id):
 			var person := Runner.new()
-			person.create(row,_patterns)
+			person.create(row,_patterns,contours)
 			_world.add_child(person)
 			players[id] = person
 		else:

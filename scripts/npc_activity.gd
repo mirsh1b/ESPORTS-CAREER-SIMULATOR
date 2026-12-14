@@ -958,6 +958,35 @@ static func _pending_blocks(c: Dictionary,p: Dictionary,day: int,ignore_team_res
 		if left<right: blocks.append({"kind":"SLEEPING","span":Vector2i(left,right)})
 	return blocks
 
+# Keep the half-open interval shared with the status/priority path below.
+# A plan can start on the previous day and its wake credit can change the
+# right edge during this very poll. Never infer a bedtime from the hour.
+static func _reserved_sleep(personal: Dictionary,day: int,minute: int,background: bool) -> bool:
+	if int(personal.get("sleep_plan_day",LifeTime.NONE))!=day: return false
+	var day_start:=LifeTime.stamp(day,0)
+	var left:=maxi(0,int(personal.get("sleep_plan_start",day_start))-day_start)
+	var right:=mini(1440,int(personal.get("sleep_plan_end",day_start))-day_start)
+	return left<right and (background or (minute>=left and minute<right))
+
+# Admission only, never for a status label or an existing queue/room.
+# A booked sleeper cannot pass commitment(). Preserve the original path
+# for legacy ledgers/plan indexes that could still need migration, and for
+# simultaneous recorded events whose own status takes priority.
+static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: int) -> bool:
+	var personal: Variant=p.get("npc_activity")
+	if not personal is Dictionary or not _reserved_sleep(personal,day,minute,false): return false
+	if not personal.get("days") is Dictionary or not personal.get("weeks") is Dictionary or not bool(personal.get("calendar_dec_2026",false)): return false
+	var until_value: Variant=personal.get("until")
+	if not (until_value is int or until_value is float): return false
+	var teams: Variant=c.get("team_life",_EMPTY_READ)
+	var cups: Variant=c.get("tournaments",_EMPTY_READ)
+	if not teams is Dictionary or not cups is Dictionary: return false
+	var plan: Variant=teams.get("plan",_EMPTY_READ)
+	if not plan is Dictionary or (int(plan.get("day",0))==day and not bool(plan.get("settled",false)) and not plan.has("by_person")): return false
+	var pending: Variant=cups.get("pending_people",_EMPTY_READ)
+	if not pending is Dictionary or pending.has(str(p.get("id",""))): return false
+	return LifeTime.status(p,day,minute).is_empty()
+
 # Hot-path equivalent of _pending_blocks, in the same priority order.
 # Do not allocate a list of dictionaries just to answer an availability
 # query. Full block lists remain available for calendar/planner displays.
@@ -979,11 +1008,7 @@ static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,bac
 	if int(personal.get("training_plan_day",LifeTime.NONE))==day:
 		var start:=int(personal.get("training_plan_minute",0))
 		if background or (minute>=start and minute<start+LifeTime.TRAIN_MINUTES): return "TRAINING"
-	if int(personal.get("sleep_plan_day",LifeTime.NONE))==day:
-		var day_start:=LifeTime.stamp(day,0)
-		var left:=maxi(0,int(personal.get("sleep_plan_start",day_start))-day_start)
-		var right:=mini(1440,int(personal.get("sleep_plan_end",day_start))-day_start)
-		if left<right and (background or (minute>=left and minute<right)): return "SLEEPING"
+	if _reserved_sleep(personal,day,minute,background): return "SLEEPING"
 	return ""
 
 # One physical owner is occupied even when a different FACEIT account is used.

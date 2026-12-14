@@ -7,6 +7,7 @@ const CYAN := Color("62d8ef")
 const GREEN := Color("63e1ac")
 const AMBER := Color("f6c36b")
 const RED := Color("ff8190")
+const FRAME_WINDOW_US := 2000000
 var panel: PanelContainer
 var fps_value: Label
 var fps_detail: Label
@@ -20,9 +21,9 @@ var probe_kind := ""
 var probe_age := 0.0
 var probe_output := PackedByteArray()
 var peak_observed_ram:=0
-var frame_last_us:=0
-var frame_peak_ms:=0.0
-var frame_peak_due:=0
+var frame_last_us := -1
+var frame_peak_ms := 0.0
+var frame_peak_due := 0
 
 func _ready() -> void:
 	layer = 120
@@ -36,13 +37,15 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		panel.visible = not panel.visible
 		set_process(panel.visible)
+		# A new F3 session must not display the previous session's peak.
+		frame_last_us = -1
+		frame_peak_ms = 0.0
+		frame_peak_due = 0
+		values["ПИК КАДРА"].text = "—"
 		if panel.visible:
 			cpu_previous.clear()
 			sample_due = 0.0
 			fps_due = 0.0
-			frame_last_us=Time.get_ticks_usec()
-			frame_peak_ms=0.0
-			frame_peak_due=frame_last_us+2000000
 			_set_metric("CPU", -1.0)
 			_set_metric("GPU", -1.0)
 			values["ОЗУ"].text = "—"
@@ -154,20 +157,24 @@ func _set_ram(bytes: int) -> void:
 	values["ПИК ОЗУ"].text="%.2f ГиБ"%(float(peak_observed_ram)/1073741824.0) if peak_observed_ram>0 else "—"
 
 func _process(delta: float) -> void:
-	var now:=Time.get_ticks_usec()
-	if frame_last_us>0: frame_peak_ms=maxf(frame_peak_ms,float(now-frame_last_us)/1000.0)
-	frame_last_us=now
-	if now>=frame_peak_due:
-		values["ПИК КАДРА"].text="%.1f мс"%frame_peak_ms
-		frame_peak_ms=0.0
-		frame_peak_due=now+2000000
+	var now := Time.get_ticks_usec()
+	if frame_last_us < 0:
+		# Anchor at the first process callback, not halfway through input.
+		frame_peak_due = now + FRAME_WINDOW_US
+	else:
+		frame_peak_ms = maxf(frame_peak_ms,float(now-frame_last_us)/1000.0)
+		if now >= frame_peak_due:
+			values["ПИК КАДРА"].text = "%.1f мс"%frame_peak_ms
+			frame_peak_ms = 0.0
+			frame_peak_due = now + FRAME_WINDOW_US
+	frame_last_us = now
 	fps_due -= delta
 	if fps_due <= 0.0:
 		fps_due = 0.4
 		var fps := roundi(Engine.get_frames_per_second())
 		fps_value.text = str(fps)
 		fps_value.add_theme_color_override("font_color", GREEN if fps >= 60 else (AMBER if fps >= 30 else RED))
-		fps_detail.text = "FPS  /  %.1f мс" % (1000.0 / fps) if fps > 0 else "FPS"
+		fps_detail.text = "FPS  /  ≈%.1f мс" % (1000.0 / fps) if fps > 0 else "FPS"
 		var compute:=Scheduler.metrics()
 		values["ПОТОКИ"].text="%d/%d"%[int(compute["active_workers"]),int(compute["capacity"])]
 		values["ОЧЕРЕДЬ"].text=str(compute["queued_jobs"])

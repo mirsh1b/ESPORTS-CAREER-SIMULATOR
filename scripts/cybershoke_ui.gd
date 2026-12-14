@@ -23,6 +23,7 @@ const RecordView = preload("res://scripts/dm_record_view.gd")
 const Compare = preload("res://scripts/dm_comparison.gd")
 const RivalView = preload("res://scripts/dm_rival_view.gd")
 const ProfileView = preload("res://scripts/dm_profile_view.gd")
+const ContactView = preload("res://scripts/dm_contact_view.gd")
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Dates = preload("res://scripts/career_dates.gd")
@@ -2443,35 +2444,137 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 	_comparison_card(ui,views[3],s)
 	var directory := studio_layout(ui,views[4])
 	_legends_card(ui,directory,s)
-	var contacts: Dictionary = Rules.social(ui.career).get("dm_encounters",{})
-	var known := []
-	for id in contacts:
-		if int(contacts[id].get("days",0))>=2:
-			known.append(str(id))
-	known.sort_custom(func(a,b): return int(contacts[a]["last_day"])>int(contacts[b]["last_day"]))
-	if not known.is_empty():
-		var people := studio_panel(directory)
-		Studio.title(people,"Знакомые по DM","Игроки, с которыми ты пересекался на сервере хотя бы два дня.")
-		for i in range(mini(6,known.size())):
-			var id: String = known[i]
-			var contact: Dictionary = contacts[id]
-			var profile := Rules.contact_profile(ui.career,id)
-			if profile.is_empty():
-				continue
-			var line := row(Studio.tile(people,ALT,9),9)
-			studio_portrait(line,ui.career,id,55)
-			var person: Button = ui._nickname_button(id,str(profile.get("name",id)),18,WHITE)
-			if bool(profile.get("retired",false))==false:
-				var habit := DM.pro_window(ui.career,profile,int(ui.career.get("day",1)))
-				if not str(profile.get("career_life",{}).get("club","")).is_empty():
-					person.tooltip_text = "Обычное окно DM: "+Calendar.clock_text(habit.x)+"–"+Calendar.clock_text(habit.y)
-			line.add_child(person)
-			Studio.copy(line,"%d дн. встреч"%int(contact["days"]),16,GREEN,true)
-			var link := studio_button(line,"Профиль  ›",Callable(ui,"_dm_open_platform_profile").bind(id),"DMContact%d"%i)
-			link.size_flags_horizontal=Control.SIZE_FILL
-			link.custom_minimum_size.x=134
-	else:
-		Studio.empty(directory,ui,"DMPeopleEmpty","Знакомые по DM","Чтобы познакомиться, встреться с одним игроком на сервере в разные дни.")
+	var contacts := stack(directory,0)
+	var show_contacts := func(index: int):
+		if index!=4: return
+		for child in contacts.get_children():
+			contacts.remove_child(child)
+			child.queue_free()
+		_personal_contacts(ui,contacts,focus)
+	tabs.tab_changed.connect(show_contacts)
+	show_contacts.call(tabs.current_tab)
+
+static func _personal_contacts(ui,root: Control,focus: Dictionary) -> void:
+	var prefs: Dictionary=focus.get("contacts",{})
+	focus["contacts"]=prefs
+	var people := ContactView.directory(ui.career,prefs)
+	if people.is_empty():
+		var note := ContactView.RULES if ContactView.Accounts.signed_in(ui.career) else "Войди в FACEIT, чтобы увидеть знакомых этого аккаунта."
+		var empty := studio_panel(root,ALT)
+		empty.name="DMPeopleEmpty"
+		Studio.title(empty,"Знакомые по DM",note)
+		if ContactView.Accounts.signed_in(ui.career):
+			var servers := studio_button(empty,"Выбрать сервер  ›",Callable(ui,"_dm_tab").bind("SERVERS"),"DMPeopleEmptyServers",true)
+			servers.disabled=ui.activity_busy or ui.match_busy
+			if servers.disabled: servers.tooltip_text="Сначала заверши текущее действие."
+		return
+	var viewer: Array=prefs["viewer"]
+	var panel_box := studio_panel(root)
+	Studio.title(panel_box,"Знакомые по DM",ContactView.RULES)
+	var tools: Control=stack(panel_box) if UISizes.workspace_size(ui).x<530 else row(panel_box)
+	var search := studio_field(LineEdit.new())
+	search.name="DMContactSearch"
+	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	search.placeholder_text="Ник в DM"
+	search.clear_button_enabled=true
+	search.text=str(prefs.get("query",""))
+	tools.add_child(search)
+	var order := studio_picker(OptionButton.new(),194)
+	order.name="DMContactOrder"
+	for caption in ContactView.HEADINGS: order.add_item(caption)
+	order.select(clampi(int(prefs.get("order",0)),0,order.item_count-1))
+	tools.add_child(order)
+	ContactView.ordered(people,order.selected)
+	var nav := row(panel_box,6)
+	var counts := Studio.copy(nav,"",14,STUDIO_MUTE,true,true)
+	var pages := studio_picker(OptionButton.new(),116)
+	pages.name="DMContactPages"
+	var previous := studio_button(nav,"‹",func(): pages.item_selected.emit(pages.selected-1),"DMContactPrevious")
+	nav.add_child(pages)
+	var following := studio_button(nav,"›",func(): pages.item_selected.emit(pages.selected+1),"DMContactNext")
+	for arrow in [previous,following]:
+		arrow.size_flags_horizontal=Control.SIZE_FILL
+		arrow.custom_minimum_size.x=38
+	previous.tooltip_text="Предыдущая страница"
+	following.tooltip_text="Следующая страница"
+	var body := stack(panel_box,5)
+	var draw := func(target: int):
+		for child in body.get_children():
+			body.remove_child(child)
+			child.queue_free()
+		if Compare.viewer(ui.career)!=viewer or not ContactView.Accounts.signed_in(ui.career):
+			nav.hide()
+			tools.hide()
+			Studio.copy(body,"Войди в FACEIT и заново открой список знакомых.",16,STUDIO_MUTE,false,true)
+			return
+		var results := ContactView.matches(ui.career,people,search.text)
+		var total := results.size()
+		var count := maxi(1,ceili(float(total)/ContactView.PAGE))
+		if target<0:
+			target=0
+			for i in total:
+				if results[i]["id"]==prefs.get("anchor",""):
+					target=floori(float(i)/ContactView.PAGE)
+					break
+		var page := clampi(target,0,count-1)
+		var first := page*ContactView.PAGE
+		var last := mini(first+ContactView.PAGE,total)
+		prefs["anchor"]=results[first]["id"] if total>0 else ""
+		pages.clear()
+		for i in count: pages.add_item("%d из %d"%[i+1,count])
+		pages.select(page)
+		for control in [previous,pages,following]: control.visible=count>1
+		previous.disabled=page==0
+		following.disabled=page+1>=count
+		counts.text="%d–%d из %d"%[first+1,last,total] if total>0 else "Нет совпадений"
+		if total==0:
+			Studio.copy(body,"Проверь ник в DM или очисти поиск.",16,STUDIO_MUTE,false,true)
+			return
+		Studio.copy(body,"Личный счёт: ты : соперник. Только зачтённые заходы.",14,STUDIO_MUTE,false,true)
+		for i in range(first,last):
+			_contact_row(ui,body,viewer,results[i],i-first)
+	pages.item_selected.connect(draw)
+	search.text_changed.connect(func(value: String):
+		prefs["query"]=value
+		draw.call(0))
+	order.item_selected.connect(func(index: int):
+		prefs["order"]=index
+		ContactView.ordered(people,index)
+		draw.call(0))
+	draw.call(-1)
+
+static func _contact_row(ui,parent: Control,viewer: Array,item: Dictionary,index: int) -> void:
+	var person := ContactView.current(ui.career,viewer,item)
+	if person.is_empty(): return
+	var id := str(item["id"])
+	var line := row(Studio.tile(parent,ALT,7),8)
+	line.add_child(Art.view(Art.portrait(id),Vector2(48,48)))
+	var info := stack(line,2)
+	var open := func():
+		if ContactView.current(ui.career,viewer,item).is_empty(): return
+		if ui.activity_busy or ui.match_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting: return
+		ui._dm_open_platform_profile(id)
+	var link := studio_button(info,str(item["name"])+"  ›",open,"DMContact%d"%index)
+	link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	link.tooltip_text="Профиль DM  ·  "+str(item["name"])
+	link.disabled=ui.activity_busy or ui.match_busy or ui.planner_running or ui.dm_waiting or ui.room_open or ui.role_selecting
+	if link.disabled: link.tooltip_text+="\nОткроется после завершения занятия."
+	var life: Variant=person.get("career_life")
+	if not item["retired"] and life is Dictionary and not str(life.get("club","")).is_empty():
+		var habit := DM.pro_window(ui.career,person,int(ui.career.get("day",1)))
+		link.tooltip_text+="\nОбычное окно DM: "+Calendar.clock_text(habit.x)+"–"+Calendar.clock_text(habit.y)
+		if habit.y<habit.x: link.tooltip_text+=" (+1 день)"
+	var stamp := Calendar.date_text(int(item["last"])) if int(item["last"])>0 else "—"
+	var detail := "%d дн.  ·  Последний зачёт: %s"%[int(item["days"]),stamp]
+	if item["retired"]: detail+="  ·  Архив"
+	Studio.copy(info,detail,14,STUDIO_MUTE,false,true)
+	var score := Studio.copy(line,str(item["score"]),17,GREEN if int(item["total"])>=0 else STUDIO_MUTE,true)
+	score.clip_text=true
+	score.custom_minimum_size.x=112
+	score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	score.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	score.tooltip_text="Ты : соперник  ·  %s\nДуэлей за зачтённые заходы: %d"%[str(item["score"]),int(item["total"])] if int(item["total"])>=0 else "Полный счёт не сохранился"
+	score.mouse_filter=Control.MOUSE_FILTER_PASS
 
 static func _opening_status(ui,info: Label,p: Dictionary,active: Dictionary) -> void:
 	var target := int(active.get("target_minutes",ui.get_meta("dm_target_minutes",0)))

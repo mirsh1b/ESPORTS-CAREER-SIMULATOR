@@ -127,24 +127,32 @@ static func roster(session: Dictionary,rows: Array) -> void:
 	if is_same(_active,session) and _street and not _street._pending: _street._align(rows,[])
 
 static func view(session: Dictionary) -> Dictionary:
-	# Return a copy of the last resolved position; never create a route
-	# simply because a user opened the page, or write UI state to a save.
-	var result := {}
-	if not is_same(_active,session) or not _street: return result
-	if _street._pending: return _street._last_resolved.duplicate()
+	return display(session).pose
+
+static func display(session: Dictionary) -> Dictionary:
+	# Return pose and real open sightings from the same resolved moment.
+	# During a pending packet do not expose its speculative movement or
+	# attention. Each consumer owns its two small, value-only dictionaries.
+	var pose := {}
+	var sight := {}
+	if not is_same(_active,session) or not _street: return {"pose":pose,"sight":sight}
+	if _street._pending:
+		var snapshot: Dictionary = _street._last_resolved
+		return {"pose":snapshot.pose.duplicate(),"sight":snapshot.sight.duplicate()}
 	for p: Member in _street.walkers:
 		var flags := p.life<<Trail.GENERATION
 		if p.down>0.0:
 			flags |= Trail.DOWN
-		elif p.uid!="you":
-			# Tail settlement and re-opening the viewport are not a new
-			# observation. Preserve an ongoing NPC cue, never replay a step.
+		else:
 			var other: Member = _street.members.get(p.focus)
-			if p.focus.is_empty() or (other and other.down<=0.0 and _street._same_sighting(p,other)):
+			var visible_target := other!=null and other.down<=0.0 and _street._same_sighting(p,other)
+			if p.focus.is_empty() or visible_target:
 				if p.alert>0.0: flags |= Trail.ALERT
-				if other and p.lock>0.0: flags |= Trail.FOCUS
-		result[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,flags)
-	return result
+				if visible_target:
+					if p.lock>0.0: flags |= Trail.FOCUS
+					sight[p.uid] = other.uid
+		pose[p.uid] = Vector4(p.pos.x,p.yaw,p.pos.y,flags)
+	return {"pose":pose,"sight":sight}
 
 # The driver may distribute a fixed 12-tick receipt across several frames.
 # A frame, speed change or TAB switch is **not** an encounter boundary.
@@ -156,7 +164,7 @@ static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: i
 	if _street._pending: return null
 	_street._align(rows,weights)
 	_street._apply(rows,profiles)
-	_street._last_resolved = view(session)
+	_street._last_resolved = display(session)
 	var path := Trail.new()
 	path.first = _street._contacts+1
 	for p: Member in _street.walkers: path.profiles.append(p.profile)

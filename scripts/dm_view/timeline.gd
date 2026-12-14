@@ -40,6 +40,7 @@ var phase := 1.0
 var _slices := []
 var _tail := []
 var _end_pose := {}
+var _end_sight := {}
 var _ticks := 0
 var _cursor := 0
 var _event_index := 0
@@ -53,15 +54,24 @@ var _queue := []
 var _overshoot := 0.0
 var _defer_tail := false
 
-func open(roster: Array, current: Dictionary) -> void:
+func open(roster: Array, current: Dictionary, sight: Dictionary={}) -> void:
 	_first_sample = true
-	responding.clear()
 	_runs.clear()
 	_highlights.clear()
 	_roster(roster)
-	pose = current
+	_adopt_view(current,sight)
 	joined.clear()
 	left.clear()
+
+func _adopt_view(current: Dictionary, sight: Dictionary) -> void:
+	pose = current
+	attention = sight
+	responding.clear()
+
+func _store_tail(roster: Array,current: Dictionary,sight: Dictionary) -> void:
+	_tail = roster
+	_end_pose = current
+	_end_sight = sight
 
 func _roster(roster: Array) -> void:
 	var fresh := {}
@@ -104,7 +114,7 @@ func _begin(s: Ledger.Receipt) -> void:
 		if not s.path.frames[i].audio.is_empty(): _audio_ticks.append(i)
 	_travel = null
 
-func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
+func receive(delivery: Dictionary, roster: Array, current: Dictionary, sight: Dictionary={}) -> void:
 	# A fixed receipt can land just *before* this frame's final advance.
 	# Let the old slice show its final impact rather than silently eating
 	# every event at tick 12. No unbounded queue on a suspended renderer.
@@ -112,32 +122,31 @@ func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	if not next_slice and not _queue.is_empty():
 		_queue.back().roster = roster
 		_queue.back().current = current
+		_queue.back().sight = sight
 		return
 	if not next_slice and _defer_tail:
-		_tail = roster
-		_end_pose = current
+		_store_tail(roster,current,sight)
 		return
 	if next_slice and (phase<1.0 or _defer_tail or not _queue.is_empty()):
 		if not delivery.gap and _queue.size()<3:
-			_queue.append({"delivery":delivery,"roster":roster,"current":current})
+			_queue.append({"delivery":delivery,"roster":roster,"current":current,"sight":sight})
 			return
 		advance(1.0,false)
-	_install(delivery,roster,current)
+	_install(delivery,roster,current,sight)
 
 func _take() -> void:
 	var item: Dictionary = _queue.pop_front()
-	_install(item.delivery,item.roster,item.current)
+	_install(item.delivery,item.roster,item.current,item.sight)
 
-func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
+func _install(delivery: Dictionary, roster: Array, current: Dictionary, sight: Dictionary) -> void:
 	var receipts: Array = delivery.slices
 	if receipts.is_empty() and not delivery.gap:
 		# A sort or loadout refresh is not a new clock step.
 		if phase < 1.0:
-			_tail = roster
-			_end_pose = current
+			_store_tail(roster,current,sight)
 		else:
 			_roster(roster)
-			pose = current
+			_adopt_view(current,sight)
 		return
 	if phase < 1.0:
 		discontinuity += 1
@@ -154,9 +163,7 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 		personal.clear()
 	if receipts.is_empty():
 		_roster(roster)
-		pose = current
-		attention.clear()
-		responding.clear()
+		_adopt_view(current,sight)
 		return
 	_ticks = 0
 	for s: Ledger.Receipt in receipts:
@@ -166,8 +173,7 @@ func _install(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	_completed = 0
 	_event_index = 0
 	phase = 0.0
-	_tail = roster
-	_end_pose = current
+	_store_tail(roster,current,sight)
 	_slices = receipts
 	_begin(_slices.front())
 	serial = maxi(serial,int(_slices.front().first)-1)
@@ -276,8 +282,10 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 	# Receipt membership is fixed until _begin(). Every pose, state flag
 	# and attention value is still overwritten at the original sample rate.
 	if _first_sample:
-		pose.clear()
-		attention.clear()
+		# The previous frame may belong to a resolved-snapshot consumer.
+		# Build live replay dictionaries once per slice, not once per tick.
+		pose = {}
+		attention = {}
 		_first_sample = false
 	responding.clear()
 	var tick := clampi(floori(position),0,frames.size()-1)
@@ -324,10 +332,9 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 func _settle_tail() -> void:
 	_roster(_tail)
 	_tail = []
-	pose = _end_pose
+	_adopt_view(_end_pose,_end_sight)
 	_end_pose = {}
-	attention.clear()
-	responding.clear()
+	_end_sight = {}
 	_defer_tail = false
 
 func advance(step: float, animate: bool = true) -> Array:

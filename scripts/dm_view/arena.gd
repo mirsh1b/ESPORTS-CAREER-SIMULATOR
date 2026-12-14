@@ -201,7 +201,8 @@ func _visibility(creating: bool = false) -> void:
 	# the roster, without constructing a SubViewport, world or audio bank.
 	if on and not _watching:
 		flow = Flow.new()
-		flow.open(_snapshot,Route.view(_session))
+		var current := Route.display(_session)
+		flow.open(_snapshot,current.pose,current.sight)
 		hud.flow = flow
 		hud.notice = ""
 		hud.notice_clock = 0.0
@@ -324,7 +325,8 @@ func sync(active: Dictionary, rows: Array) -> void:
 	var delivery := trace.read()
 	if qualify.is_valid():
 		for receipt in delivery.slices: qualify.call(receipt.roster)
-	flow.receive(delivery,_snapshot,Route.view(_session))
+	var current := Route.display(_session)
+	flow.receive(delivery,_snapshot,current.pose,current.sight)
 	if not _live:
 		flow.advance(1.0,false)
 		flow.joined.clear()

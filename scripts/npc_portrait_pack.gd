@@ -47,9 +47,13 @@ const STAGE_Y := [92, 276, 456, 635, 811, 983, 1163]
 # Three lazy RGB8 sources at most (~13.5 MiB combined). No atlas UV leakage in
 # LINK's rounded mask. The caller caches individual mipmapped Texture2Ds.
 static var _sheets: Dictionary = {}
+# Several fallback IDs can select the exact same immutable atlas crop.
+# Keep no extra GPU allocation alive and never key on profile/owner data.
+static var _live_tiles: Dictionary = {}
 
 static func clear_cache() -> void:
 	_sheets.clear()
+	_live_tiles.clear()
 
 static func replaces_illustration(id: String) -> bool:
 	return ARENA_CELLS.has(id) or STUDIO_CELLS.has(id)
@@ -96,6 +100,12 @@ static func _sheet(path: String) -> Image:
 	return source
 
 static func _tile(path: String, cell: int, side: int) -> Texture2D:
+	var key := "%s:%d:%d" % [path, cell, side]
+	var ref := _live_tiles.get(key) as WeakRef
+	if ref != null:
+		var resident := ref.get_ref() as Texture2D
+		if resident != null:
+			return resident
 	var source := _sheet(path)
 	if source == null:
 		return null
@@ -112,4 +122,5 @@ static func _tile(path: String, cell: int, side: int) -> Texture2D:
 	tile.generate_mipmaps()
 	var texture := ImageTexture.create_from_image(tile)
 	texture.set_meta(&"portrait_mips", true)
+	_live_tiles[key] = weakref(texture)
 	return texture

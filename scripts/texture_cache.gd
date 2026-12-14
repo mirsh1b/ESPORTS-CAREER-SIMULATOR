@@ -2,8 +2,10 @@ extends RefCounted
 ## A bounded LRU for UI textures. The byte estimate includes a mip chain.
 const MAX_ENTRIES := 160
 const MAX_BYTES := 64 * 1024 * 1024
+# Dictionary iteration follows insertion order. Remove/reinsert on a touch:
+# no full Array.erase scan and no shift of the remaining keys on eviction.
 var _entries: Dictionary = {}
-var _order: Array[String] = []
+var _newest: String = ""
 var _bytes: int = 0
 var _entry_limit: int
 var _byte_limit: int
@@ -20,16 +22,23 @@ static func estimate(texture: Texture2D) -> int:
 func lookup(key: String) -> Texture2D:
 	if not _entries.has(key):
 		return null
-	_order.erase(key)
-	_order.append(key)
-	return _entries[key]["texture"]
+	var entry: Dictionary = _entries[key]
+	if _newest != key:
+		_entries.erase(key)
+		_entries[key] = entry
+		_newest = key
+	return entry["texture"]
+
+func _oldest() -> String:
+	for key in _entries:
+		return key
+	return ""
 
 func _remove(key: String) -> void:
 	if not _entries.has(key):
 		return
 	_bytes -= int(_entries[key]["bytes"])
 	_entries.erase(key)
-	_order.erase(key)
 
 func store(key: String, texture: Texture2D) -> Texture2D:
 	if texture == null:
@@ -39,10 +48,10 @@ func store(key: String, texture: Texture2D) -> Texture2D:
 	# Do not retain oversized resources solely because they were viewed once.
 	if weight > _byte_limit:
 		return texture
-	while not _order.is_empty() and (_entries.size() >= _entry_limit or _bytes + weight > _byte_limit):
-		_remove(_order[0])
+	while not _entries.is_empty() and (_entries.size() >= _entry_limit or _bytes + weight > _byte_limit):
+		_remove(_oldest())
 	_entries[key] = {"texture":texture,"bytes":weight}
-	_order.append(key)
+	_newest = key
 	_bytes += weight
 	return texture
 
@@ -51,5 +60,5 @@ func metrics() -> Dictionary:
 
 func clear() -> void:
 	_entries.clear()
-	_order.clear()
+	_newest = ""
 	_bytes = 0

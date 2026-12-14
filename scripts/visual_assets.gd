@@ -392,6 +392,9 @@ const NAV_GLYPHS := {
 
 static func nav_icon(id: String, active: bool = false) -> Texture2D:
 	var key := "nav:" + id + (":on" if active else ":off")
+	var cached := _texture_cache.lookup(key)
+	if cached != null:
+		return cached
 	var ink := "#c4f447" if active else "#bbd0e4"
 	var body: String = NAV_GLYPHS.get("MARKET" if id in ["SKIN_MARKET","DARKNET"] else id, NAV_GLYPHS["OVERVIEW"])
 	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"><g fill="none" stroke="%s" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">%s</g></svg>' % [ink, body]

@@ -1294,61 +1294,37 @@
       "id": "npc_0168",
       "name": "gr1ks",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "4672235f308e2dee67f75f843dcf01a3c4d07833",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "d6a6cdc1c482fed9831cb44aae27912fb305c330"
     },
     {
       "id": "npc_0169",
       "name": "JDC",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "9c954340ef5f959bfa269d5c57b0671bf9e170e4",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "19c9ea2e5b2dce1a9ed10cd4534222e9d7e4e542"
     },
     {
       "id": "npc_0170",
       "name": "prosus",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "9b88631cfaa0b369911b78fe03f8234c890c3c52",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "d252512d95f5a139359c8e7e36b5adb7068d7517"
     },
     {
       "id": "npc_0171",
       "name": "Anlelele",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "34be6a6775512d451e8ae4f9c6c5d972657c3380",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "5d75ad371c3840fdd2ba649886446f0435614463"
     },
     {
       "id": "npc_0172",
       "name": "nut nut",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "aa9e5d45dc2e8ec39fbfb3deca879f8f6ff53c3c",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "5db3655d5eb409553fdc2ab78a11572bc9f1937c"
     },
     {
       "id": "npc_0173",
       "name": "sirah",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "713ff0749c72ff80767308c4dbf8a83859554033",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "752f0c8fbe9de7bcb34dcbe2dc403ef957098760"
     },
     {
       "id": "npc_0174",
@@ -4994,11 +4970,7 @@
       "id": "npc_0666",
       "name": "tabseN",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "8812625367d1e6567bc75cdd9fdda5e124bbc563",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "6137830275473d94d9520cefc1226299dae79040"
     },
     {
       "id": "npc_0667",
@@ -6422,11 +6394,7 @@
       "id": "npc_0894",
       "name": "acoR",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "d13e45b97015baee23fd57ea0971f19eb6cc282a",
-      "size": [
-        160,
-        160
-      ]
+      "git_blob": "aaa1e6dad822918cd76f870ff47b08605929d7a7"
     },
     {
       "id": "npc_0895",

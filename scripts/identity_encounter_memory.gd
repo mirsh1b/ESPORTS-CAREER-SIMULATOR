@@ -92,6 +92,21 @@ static func remember_settled(c: Dictionary,event: String) -> bool:
 	if changed: c[FIELD]=root
 	return changed
 
+# Read the same canonical string keys in ascending calendar order. Some
+# teammate diaries may contain only one or two observations in a 90-day window.
+# Dense or legacy-keyed histories keep the original bounded date scan.
+static func _sample_dates(days: Dictionary,first: int,past_end: int) -> Array:
+	if days.is_empty() or first>=past_end: return []
+	if days.size()*4>=past_end-first: return range(first,past_end)
+	var dates: Array=[]
+	for key in days:
+		if not key is String or not key.is_valid_int(): return range(first,past_end)
+		var date := int(key)
+		if str(date)!=key: return range(first,past_end)
+		if date>=first and date<past_end: dates.append(date)
+	if dates.size()>1: dates.sort()
+	return dates
+
 # Compare actual teammates against at least three earlier observations of
 # the same stable account. No operator comparison or hidden skill input.
 # A normal change of form or role can create the same weak clues.
@@ -106,26 +121,34 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 	var raw_ledger: Variant=local.get(FAMILIAR_BRANCH,{})
 	if not raw_ledger is Dictionary or raw_ledger.is_read_only(): return
 	var ledger: Dictionary=raw_ledger
+	var first_day := maxi(1,day-Suspicion.WINDOW)
 	for uid in targets:
-		var retained: Dictionary=_memory_history(ledger.get(uid,[]))
+		# A first meeting has no retained evidence, but can still overlap a
+		# prior archived board and must still create a diary below.
+		if not ledger.has(uid): continue
+		var retained: Dictionary=_memory_history(ledger[uid])
 		if _newer_sample(retained,day): continue
 		var retained_days: Dictionary=retained["days"]
 		# Only the live suspicion window is read for inference; older evidence stays stored.
-		for date in range(maxi(1,day-Suspicion.WINDOW),day):
+		for date in _sample_dates(retained_days,first_day,day):
 			var row: Variant=retained_days.get(str(date))
 			if row is Dictionary:
 				var clean:=_compact_sample(row,date)
 				if not clean.is_empty(): targets[uid][date]=clean
+	var maps := _dict(archive.get("maps"))
+	var identities := _dict(archive.get("identity_by_match"))
 	for prior in old:
 		if int(prior)>=int(event): continue
-		var card:=_dict(_dict(archive.get("maps")).get(prior))
+		var card:=_dict(maps.get(prior))
 		var raw_day: Variant=card.get("day")
 		if not _integer(raw_day): continue
 		var earlier:=int(raw_day)
-		if earlier<maxi(1,day-Suspicion.WINDOW) or earlier>=day: continue
+		if earlier<first_day or earlier>=day: continue
 		# Cheap intersection before authenticating the whole previous card.
 		var overlap:=false
-		for stamp in _dict(_dict(archive.get("identity_by_match")).get(prior)).values():
+		var stamps := _dict(identities.get(prior))
+		for key in stamps:
+			var stamp: Variant=stamps[key]
 			if stamp is Dictionary and targets.has(stamp.get("account_uid","")):
 				overlap=true
 				break
@@ -224,7 +247,7 @@ static func _remember_replies(c: Dictionary,local: Dictionary,observer: String,e
 		var history_events: Dictionary=history["events"]
 		if history_events.has(event): continue
 		var by_day: Dictionary={}
-		for date in range(maxi(1,day-Suspicion.WINDOW),day+1):
+		for date in _sample_dates(history_days,maxi(1,day-Suspicion.WINDOW),day+1):
 			var raw: Variant=history_days.get(str(date))
 			if raw is Dictionary and _event(raw.get("event")) and raw.get("kind") in ["COOPERATIVE","HOSTILE"]:
 				by_day[date]=raw

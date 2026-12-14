@@ -275,7 +275,7 @@ static func _status(c: Dictionary,id: String,p: Dictionary,played: int,day: int,
 	if played<MIN_MATCHES: return "MATCHES"
 	return "QUALIFIED"
 
-static func _live_row(c: Dictionary,id: String,p: Dictionary,raw: Dictionary,key: int,day: int,worldwide: bool) -> Dictionary:
+static func _live_row(c: Dictionary,id: String,p: Dictionary,raw: Dictionary,key: int,day: int,worldwide: bool,at_month: int=-1) -> Dictionary:
 	var row:=raw.duplicate()
 	row["id"]=id
 	row["played"]=int(row.get("played",0))
@@ -283,7 +283,7 @@ static func _live_row(c: Dictionary,id: String,p: Dictionary,raw: Dictionary,key
 	row["status"]=_status(c,id,p,int(row["played"]),day,worldwide)
 	row["rank"]=0
 	row["prize"]=0
-	var live_rating:=key==month(day) and day>=int(c.get("day",day))-1
+	var live_rating:=key==(at_month if at_month>=0 else month(day)) and day>=int(c.get("day",day))-1
 	if id=="you":
 		var account: Dictionary=Accounts.state(c)["own"].get("main",{})
 		if live_rating or not row.has("name"): row["name"]=str(account.get("name",c.get("player_name","You")))
@@ -302,15 +302,20 @@ static func standings(c: Dictionary,key: int,day: int,worldwide: bool=false) -> 
 	var rows: Dictionary=s["global_months" if worldwide else "months"].get(str(key),{})
 	var result: Array=[]
 	var active:=_roster(c)
+	var at_month:=month(day)
 	for id in rows:
-		var row:=_live_row(c,str(id),active.get(id,{}),rows[id],key,day,worldwide)
+		var row:=_live_row(c,str(id),active.get(id,{}),rows[id],key,day,worldwide,at_month)
 		if row["status"]=="QUALIFIED": result.append(row)
+	return _rank(result,worldwide)
+
+static func _rank(result: Array,worldwide: bool) -> Array:
 	result.sort_custom(func(a,b):
 		if int(a["elo"])!=int(b["elo"]): return int(a["elo"])>int(b["elo"])
 		return str(a["id"])<str(b["id"]))
+	var awards:=prizes(worldwide)
 	for i in range(result.size()):
 		result[i]["rank"]=i+1
-		result[i]["prize"]=int(prizes(worldwide)[i]) if i<prizes(worldwide).size() else 0
+		result[i]["prize"]=int(awards[i]) if i<awards.size() else 0
 	return result
 
 # Use the full current roster for live lookup, including zero-match players.
@@ -319,25 +324,38 @@ static func entries(c: Dictionary,key: int,day: int,worldwide: bool,ranked: Arra
 	var s:=state(c)
 	var rows: Dictionary=s["global_months" if worldwide else "months"].get(str(key),{})
 	var active:=_roster(c)
+	var at_month:=month(day)
 	var result: Array=ranked.duplicate(true)
 	var seen: Dictionary={}
 	for row in ranked: seen[str(row["id"])]=true
 	for id in rows:
 		if not seen.has(id):
-			result.append(_live_row(c,str(id),active.get(id,{}),rows[id],key,day,worldwide))
+			result.append(_live_row(c,str(id),active.get(id,{}),rows[id],key,day,worldwide,at_month))
 			seen[id]=true
 	if include_inactive:
 		for id in active:
 			if seen.has(id): continue
-			result.append(_live_row(c,str(id),active[id],{},key,day,worldwide))
-		if not seen.has("you"): result.append(_live_row(c,"you",{}, {},key,day,worldwide))
+			result.append(_live_row(c,str(id),active[id],{},key,day,worldwide,at_month))
+		if not seen.has("you"): result.append(_live_row(c,"you",{}, {},key,day,worldwide,at_month))
 	return result
 
-static func _snapshot(c: Dictionary,s: Dictionary,key: int,day: int,worldwide: bool) -> Dictionary:
+static func _snapshot(c: Dictionary,s: Dictionary,key: int,day: int,worldwide: bool,active: Dictionary={}) -> Dictionary:
+	# Resolve each entrant once. Preserve ranked order first, then the
+	# original insertion order of all other entries and independent copies.
 	var k:=str(key)
-	var ranked:=standings(c,key,day-1,worldwide)
+	var rows: Dictionary=s["global_months" if worldwide else "months"].get(k,{})
+	var ranked: Array=[]
+	var other: Array=[]
+	if active.is_empty() and not rows.is_empty(): active=_roster(c)
+	var at_month:=month(day-1)
+	for id in rows:
+		var entry:=_live_row(c,str(id),active.get(id,{}),rows[id],key,day-1,worldwide,at_month)
+		if entry["status"]=="QUALIFIED": ranked.append(entry)
+		else: other.append(entry)
+	_rank(ranked,worldwide)
 	var top:=ranked.slice(0,PRIZES.size())
-	var all_entries:=entries(c,key,day-1,worldwide,ranked)
+	var all_entries:=ranked.duplicate(true)
+	all_entries.append_array(other)
 	var personal: Dictionary={}
 	for row in all_entries:
 		if row["id"]=="you": personal=row.duplicate(true); break
@@ -372,13 +390,16 @@ static func close_before(c: Dictionary,day: int) -> void:
 		for k in s[field]: keys[str(k)]=true
 	if day>1 and month(day-1)!=current and previous>int(s["closed_through"]): keys[str(previous)]=true
 	var ordered: Array=keys.keys()
+	var active: Dictionary={}
 	ordered.sort_custom(func(a,b):return int(a)<int(b))
 	for k in ordered:
 		var key:=int(k)
 		if key>=current: continue
-		if key>int(s["closed_through"]):
-			if not s["archive"].has(k): s["archive"][k]=_snapshot(c,s,key,day,false)
-			if not s["global_archive"].has(k): s["global_archive"][k]=_snapshot(c,s,key,day,true)
+		if key>int(s["closed_through"]) and (not s["archive"].has(k) or not s["global_archive"].has(k)):
+			# Membership cannot change between OPEN and GLOBAL settlements.
+			if active.is_empty(): active=_roster(c)
+			if not s["archive"].has(k): s["archive"][k]=_snapshot(c,s,key,day,false,active)
+			if not s["global_archive"].has(k): s["global_archive"][k]=_snapshot(c,s,key,day,true,active)
 		s["months"].erase(k)
 		s["global_months"].erase(k)
 		s["global_partial"].erase(k)

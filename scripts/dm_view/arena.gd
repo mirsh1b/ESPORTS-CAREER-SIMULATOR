@@ -410,9 +410,11 @@ func _can_use_arena(keyboard: bool, starting := false) -> bool:
 	if not _live or not _watching or _session.is_empty() or not is_visible_in_tree() or not is_instance_valid(stage): return false
 	var ui = _host.get_ref()
 	if not is_instance_valid(ui) or ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS" or not ui._dm_clock_available(): return false
-	if not get_window().has_focus() or get_viewport().gui_is_dragging(): return false
+	var window := get_window()
+	var viewport := get_viewport()
+	if not is_instance_valid(window) or not window.has_focus() or viewport.gui_is_dragging(): return false
 	if _modes.get_popup().visible or _route.get_popup().visible: return false
-	var focus := get_viewport().gui_get_focus_owner()
+	var focus := viewport.gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit or focus is SpinBox: return false
 	# A closed arena picker or the volume slider may keep focus. Leave
 	# it there, but give TAB back to the arena. Never steal an open menu
@@ -428,11 +430,23 @@ func _can_use_arena(keyboard: bool, starting := false) -> bool:
 		# Also cover the instant before a newly opened modal gets focus.
 		for child in ui.get_children():
 			if child is CanvasLayer and child.visible and child.has_method("popup_centered"): return false
-		# Nested OptionButton menus also belong to the browser. Search for
-		# them once on gesture start, never in the render or mouse-motion path.
-		for popup in ui.find_children("*","Window",true,false):
-			if popup is Window and popup.visible: return false
+		# Inspect active windows, not every control, actor and mesh in the
+		# scene. Godot tooltips are popup windows too, but never own input.
+		if get_last_exclusive_window()!=window: return false
+		for popup: Window in viewport.get_embedded_subwindows():
+			if _blocks_gesture(popup): return false
+		# A forced native dialog is outside the embedded list. Preserve the
+		# old check when the display server has another native window (or
+		# when embedding is explicitly disabled), also before focus moves.
+		if not viewport.gui_embed_subwindows or DisplayServer.get_window_list().size()>1:
+			for found in ui.find_children("*","Window",true,false):
+				var popup := found as Window
+				if is_instance_valid(popup) and not popup.is_embedded() and _blocks_gesture(popup): return false
 	return true
+
+func _blocks_gesture(popup: Window) -> bool:
+	if not popup.visible: return false
+	return popup.exclusive or not popup.get_flag(Window.FLAG_NO_FOCUS) or not popup.get_flag(Window.FLAG_MOUSE_PASSTHROUGH)
 
 func _pointer_over_display() -> bool:
 	var hovered := get_viewport().gui_get_hovered_control()

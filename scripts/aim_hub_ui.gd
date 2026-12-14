@@ -3272,9 +3272,16 @@ static func _cup_view_data(ui) -> Dictionary:
 
 static func _cup_view_revision(ui,data:Dictionary) -> Array:
 	var own_faceit:=_primary_faceit_elo(ui.career,"you")
-	var revision: Array=[own_faceit]
+	# A synchronous probe can compare the current membership directly against
+	# the previous owned snapshot. Only copy live arrays when keeping it.
+	var rosters: Array=[]
+	var revision: Array=[own_faceit,rosters]
 	for event in data["events"]:
-		revision.append([str(event["id"]),str(event["status"]),event["roster"].duplicate(),Aim.prize_pool(event)])
+		var id:=str(event["id"])
+		var status:=str(event["status"])
+		var roster: Variant=event["roster"]
+		rosters.append(roster if roster is Array else roster.duplicate())
+		revision.append([id,status,Aim.prize_pool(event)])
 	for raw_id in data["reg"].get("roster",[]):
 		var id := str(raw_id)
 		var participant: Dictionary=data["state"] if id=="you" else data["state"].get("npc_stats",{}).get(id,{})
@@ -3286,11 +3293,21 @@ static func _cup_view_revision(ui,data:Dictionary) -> Array:
 	var state:Dictionary=data["state"]
 	var results:Array=bracket.get("results",[])
 	var series:Variant=bracket.get("final_series",{})
+	var draw_roster: Variant=bracket.get("roster",[])
+	rosters.append(draw_roster if draw_roster is Array else draw_roster.duplicate())
 	revision.append([data["reg"]["id"],data["reason"],data["blocked"],data["play_reason"],data["walkover"],
 		data["active"],data["preview"],bracket.get("champion",""),bracket.get("status",""),bracket.get("stage",-1),
-		bracket.get("capacity",0),bracket.get("next_round_at",-1),bracket.get("prize",-1),bracket.get("display_live",false),bracket.get("roster",[]).duplicate(),
+		bracket.get("capacity",0),bracket.get("next_round_at",-1),bracket.get("prize",-1),bracket.get("display_live",false),
 		results.size(),results.hash(),hash(series),hash(bracket.get("clock_slots",[])),bracket.get("deadline_stamp",-1),int(state.get("played",0)),int(state.get("wins",0)),int(state.get("elo",0))])
 	return revision
+
+
+static func _own_cup_revision_rosters(revision: Array) -> void:
+	var rosters: Array=revision[1]
+	for index in range(rosters.size()):
+		# Keep the old shallow snapshot semantics. Legal rosters store IDs;
+		# any legacy non-array container was copied during projection.
+		if rosters[index] is Array: rosters[index]=rosters[index].duplicate()
 
 static func _cups(ui,page:Control,_s:Dictionary) -> void:
 	var host := column(page,9)
@@ -3341,6 +3358,8 @@ static func _refresh_cup_host(ui,host:Control) -> void:
 		if is_instance_valid(old) and not ui.activity_busy:
 			var picker := old.find_child("AimBracketRound",true,false) as OptionButton
 			if is_instance_valid(picker) and picker.get_popup().visible: return
+		# Freeze the new signature before detaching or drawing controls.
+		_own_cup_revision_rosters(revision)
 		if is_instance_valid(old) and str(host.get_meta("cup_event",""))==key and not data["preview"] and int(old.get_meta("cup_model",{}).get("capacity",0))==int(data["bracket"].get("capacity",0)):
 			var scroll := old.find_child("AimBracketScroll",true,false) as ScrollContainer
 			if is_instance_valid(scroll):

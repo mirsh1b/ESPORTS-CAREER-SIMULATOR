@@ -115,11 +115,14 @@ func cancel_orbit() -> void:
 func _watching(player: Runner) -> bool:
 	return is_instance_valid(player) and player.visible and player.get_instance_id() == _subject and player.life == _life
 
-func orbit_input(event: InputEvent, bounds: Rect2, blocked: bool) -> bool:
+func release_orbit() -> void:
+	_orbit.release(_orbit.frame_yaw)
+
+func orbit_input(event: InputEvent, bounds: Rect2, blocked: bool,surface_size: Vector2=Vector2.ZERO) -> bool:
 	if not _watching(crowd.players.get("you")):
 		cancel_orbit()
 		return false
-	return _orbit.receive(event, bounds, blocked, _orbit.frame_yaw)
+	return _orbit.receive(event, bounds, blocked, _orbit.frame_yaw,surface_size)
 
 func orbit_paused(dt: float) -> bool:
 	# The paused path never samples a new pose, advances the presentation

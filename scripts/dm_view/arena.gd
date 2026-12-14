@@ -355,10 +355,12 @@ func _can_use_arena(keyboard: bool, starting := false) -> bool:
 	if _modes.get_popup().visible or _route.get_popup().visible: return false
 	var focus := get_viewport().gui_get_focus_owner()
 	if focus is LineEdit or focus is TextEdit or focus is SpinBox: return false
-	# An ordinary arena/time button may retain focus after a click. Never
-	# move or drop that focus. Editors, menus and other pages own their TAB.
+	# A closed arena picker or the volume slider may keep focus. Leave
+	# it there, but give TAB back to the arena. Never steal an open menu
+	# (checked above) or a foreign editor's keyboard navigation.
 	if keyboard and is_instance_valid(focus):
-		if focus is OptionButton or focus is MenuButton or not focus is BaseButton: return false
+		if focus is MenuButton or (focus is OptionButton and focus!=_route and focus!=_modes): return false
+		if not focus is BaseButton and focus!=_slider: return false
 		if not is_ancestor_of(focus) and not ui.clock_toggle_buttons.has(focus) and not ui.clock_speed_buttons.has(focus): return false
 	var soundtrack = get_node_or_null("/root/Soundtrack")
 	var radio = soundtrack.mini_player if is_instance_valid(soundtrack) else null
@@ -461,9 +463,12 @@ func _input(event: InputEvent) -> void:
 	elif not (event is InputEventMouseMotion and stage.orbit_active()):
 		return
 	var bounds := _visible_rect(picture)
-	var blocked := not bounds.has_point(event.position) or not _pointer_over_display()
-	blocked = blocked or not _can_use_arena(false,event is InputEventMouseButton and event.pressed)
-	if stage.orbit_input(event,bounds,blocked): get_viewport().set_input_as_handled()
+	var owned := stage.orbit_active()
+	var starting := not owned and event is InputEventMouseButton and event.pressed
+	var blocked := not _can_use_arena(false,starting)
+	if not owned:
+		blocked = blocked or not bounds.has_point(event.position) or not _pointer_over_display()
+	if stage.orbit_input(event,bounds,blocked,picture.size): get_viewport().set_input_as_handled()
 	_sync_orbit_notice()
 
 func _process(delta: float) -> void:
@@ -487,8 +492,9 @@ func _process(delta: float) -> void:
 		return
 	if _board.visible and ((_tab_down and not Input.is_key_pressed(KEY_TAB)) or not _can_use_arena(true)):
 		_dismiss_board()
-	if stage.orbit_active() and (not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or not _pointer_over_display() or not _can_use_arena(false)):
-		_cancel_orbit()
+	if stage.orbit_active():
+		if not _can_use_arena(false): _cancel_orbit()
+		elif not Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT): stage.release_orbit()
 	stage.audio.freeze(paused)
 	if paused and not _dirty and hud.paused and hud.speed == speed:
 		if stage.orbit_paused(delta): hud.queue_redraw()

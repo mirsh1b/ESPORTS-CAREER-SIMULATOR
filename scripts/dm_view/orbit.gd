@@ -15,7 +15,7 @@ var blend := 0.0
 var clearance: Array[AABB] = []
 var _vicinity := AABB()
 var _nearby: Array[AABB] = []
-var _last := Vector2.ZERO
+var _drag_size := Vector2.ONE
 var _wanted_yaw := 0.0
 var _wanted_pitch := 0.0
 var _start_blend := 0.0
@@ -82,7 +82,8 @@ func cancel() -> void:
 	pitch = 0.0
 	_elapsed = RETURN_TIME
 
-func _release(follow_yaw: float) -> void:
+func release(follow_yaw: float) -> void:
+	if not held: return
 	# Return from the last displayed angle, not an unpresented input sample.
 	# Follow may keep turning during the ease, including across +/-PI.
 	if blend == 0.0:
@@ -95,20 +96,24 @@ func _release(follow_yaw: float) -> void:
 	_elapsed = 0.0
 	_dirty = true
 
-func receive(event: InputEvent, bounds: Rect2, blocked: bool, follow_yaw: float) -> bool:
+func receive(event: InputEvent, bounds: Rect2, blocked: bool, follow_yaw: float,surface_size: Vector2=Vector2.ZERO) -> bool:
 	var mouse := event as InputEventMouse
 	if not mouse: return false
-	if blocked or not bounds.has_area() or not bounds.has_point(mouse.position):
+	if blocked or not bounds.has_area():
 		cancel()
 		return false
+	# An already started local drag owns motion and release within this
+	# window. Only the initial press must be over the clipped picture.
+	if not held and not bounds.has_point(mouse.position): return false
 	var button := event as InputEventMouseButton
 	if button and button.button_index == MOUSE_BUTTON_RIGHT:
 		if button.canceled:
+			var owned := held
 			cancel()
-			return false
+			return owned
 		if not button.pressed:
 			if not held: return false
-			_release(follow_yaw)
+			release(follow_yaw)
 			return true
 		if not held:
 			held = true
@@ -116,18 +121,19 @@ func receive(event: InputEvent, bounds: Rect2, blocked: bool, follow_yaw: float)
 			_wanted_yaw = heading
 			_wanted_pitch = pitch
 			_start_blend = blend
-			_last = mouse.position
+			var area := surface_size if surface_size.x>0.0 and surface_size.y>0.0 else bounds.size
+			_drag_size = Vector2(maxf(1.0,area.x),maxf(1.0,area.y))
 			_elapsed = 0.0
 			_dirty = true
 		return true
-	if not held or not event is InputEventMouseMotion: return false
-	if (mouse.button_mask & MOUSE_BUTTON_MASK_RIGHT) == 0:
-		_release(follow_yaw)
+	var motion := event as InputEventMouseMotion
+	if not held or not motion: return false
+	if (motion.button_mask & MOUSE_BUTTON_MASK_RIGHT) == 0:
+		release(follow_yaw)
 		return false
-	# Both positions live in the parent viewport. A half-width sweep reaches
-	# the far side even at 720p and with a reduced internal render budget.
-	var stride := (mouse.position - _last) / bounds.size
-	_last = mouse.position
+	# Match the logical picture, not the scrolled sliver or internal 3D
+	# pixel size. Relative motion also stays in the GUI's coordinate space.
+	var stride := motion.relative / _drag_size
 	_wanted_yaw -= stride.x * TAU * 1.15
 	_wanted_pitch = clampf(_wanted_pitch + stride.y * 1.15, -0.371, 0.317)
 	_dirty = true

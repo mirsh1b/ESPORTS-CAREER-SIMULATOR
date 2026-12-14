@@ -1,5 +1,23 @@
 extends RefCounted
 
+# Both observers append one new match and one unique string key in order.
+# In this exact shape the existing keys prove uniqueness without allocating
+# and populating a second dictionary. A reordered, partial or legacy index
+# must still go through the full comparison in _compact_diary.
+static func _ordered_diary_ids(diary: Array,ids: Dictionary) -> bool:
+	if ids.size()!=diary.size(): return false
+	var i:=0
+	for key in ids:
+		if not key is String or key.is_empty() or key=="0": return false
+		var flag: Variant=ids[key]
+		if not flag is bool or not flag: return false
+		var row: Variant=diary[i]
+		if not row is Dictionary: return false
+		var recorded: Variant=row.get("id")
+		if not recorded is String or recorded!=key: return false
+		i+=1
+	return i==diary.size()
+
 # Disk-only removal of optional, exactly reproducible caches. The authoritative
 # diaries are never edited. Keep the existing JSON/NRZ formats and old readers:
 # both training systems already rebuild absent indexes and recent windows.
@@ -13,7 +31,9 @@ static func _compact_diary(data: Dictionary, diary_key: String, ids_key: String,
 	var drop_recent: bool=recent is Array and recent.size()==diary.size() and recent==diary
 	var drop_ids:=false
 	var ids: Variant=data.get(ids_key)
-	if ids is Dictionary:
+	if ids is Dictionary and _ordered_diary_ids(diary,ids):
+		drop_ids=true
+	elif ids is Dictionary:
 		var expected: Dictionary={}
 		var valid:=true
 		for row in diary:

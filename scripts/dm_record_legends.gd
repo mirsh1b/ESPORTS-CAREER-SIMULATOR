@@ -7,6 +7,11 @@ const PLACES := 3
 const FIELD := 20
 const WINDOWS := 5
 
+# Three non-overlapping 21-bit fields. At their maxima the largest key is
+# 2^63-1, so ordinary ascending signed integer sort is sufficient.
+const ORDER_BITS := 21
+const ORDER_MASK := (1 << ORDER_BITS)-1
+
 static func _verified(r: Variant,version: int,weapons: Array) -> bool:
 	if not r is Dictionary or int(r.get("combat_version",0))!=version: return false
 	var id := str(r.get("id",""))
@@ -19,6 +24,46 @@ static func ahead(a: Dictionary,b: Dictionary) -> bool:
 	if int(a.get("k",0))!=int(b.get("k",0)): return int(a.get("k",0))>int(b.get("k",0))
 	if int(a.get("d",0))!=int(b.get("d",0)): return int(a.get("d",0))<int(b.get("d",0))
 	return str(a.get("id",""))<str(b.get("id",""))
+
+static func _full_sort(best: Dictionary) -> Array:
+	var rows := best.values()
+	rows.sort_custom(ahead)
+	return rows
+
+static func _order_field(value: Variant) -> int:
+	if value is int and value>=0 and value<=ORDER_MASK: return int(value)
+	# JSON careers may store whole numbers as floats.
+	if value is float and is_finite(value) and value>=0.0 and value<=ORDER_MASK and floorf(value)==value:
+		return int(value)
+	return -1
+
+# Display only, after the original best-window selection. Keep the same
+# complete order as ahead(): K descending, D ascending, exact string ID
+# ascending. No hash, case folding, index truncation or player cap.
+static func ordered_rows(best: Dictionary) -> Array:
+	var n := best.size()
+	if n<128 or n>ORDER_MASK+1: return _full_sort(best)
+	var ids := best.keys()
+	for key in ids:
+		if not key is String: return _full_sort(best)
+	ids.sort()
+	var order := PackedInt64Array()
+	if order.resize(n)!=OK: return _full_sort(best)
+	for i in n:
+		var id: String = ids[i]
+		var row: Dictionary = best[id]
+		if not row.get("id") is String or row["id"]!=id: return _full_sort(best)
+		if i>0 and not (ids[i-1]<id): return _full_sort(best)
+		var kills := _order_field(row.get("k"))
+		var deaths := _order_field(row.get("d"))
+		if kills<0 or deaths<0: return _full_sort(best)
+		order[i] = ((ORDER_MASK-kills) << (2*ORDER_BITS)) | (deaths << ORDER_BITS) | i
+	order.sort()
+	var rows: Array = []
+	if rows.resize(n)!=OK: return _full_sort(best)
+	for i in n:
+		rows[i] = best[ids[order[i] & ORDER_MASK]]
+	return rows
 
 static func _consider(top: Array,r: Dictionary) -> bool:
 	if top.size()==PLACES and not ahead(r,top[-1]): return false

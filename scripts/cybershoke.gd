@@ -10,6 +10,7 @@ const SessionReport = preload("res://scripts/dm_session_report.gd")
 const SessionClock = preload("res://scripts/dm_session_clock.gd")
 const Membership = preload("res://scripts/dm_membership.gd")
 const RecordPodium = preload("res://scripts/dm_record_legends.gd")
+const EMPTY_RECORD := {}
 const CareerDM = preload("res://scripts/dm_career.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -1179,7 +1180,7 @@ static func _record_key(r: Dictionary) -> String:
 	return "%s|%s|%s|%d"%[str(r.get("id","")),str(r.get("map","")),str(r.get("weapon","")),Rules.level(int(r.get("elo",650)))]
 
 static func _store_best(bucket: Dictionary,key: String,r: Dictionary) -> void:
-	var old: Dictionary = bucket.get(key,{})
+	var old: Dictionary = bucket.get(key,EMPTY_RECORD)
 	if old.is_empty() or _better(r,old):
 		bucket[key] = r
 
@@ -1316,8 +1317,12 @@ static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String
 			if int(key)>=today-clampi(days,1,30)+1 and int(key)<=today:
 				buckets.append(s["record_days"][key])
 	var best := {}
+	# Iteration preserves insertion order, including the first PB on an
+	# exact tie. Only the separate 'best' dictionary is modified.
 	for bucket in buckets:
-		for r in bucket.values():
+		if not bucket is Dictionary: continue
+		for scope in bucket:
+			var r: Variant = bucket[scope]
 			if not r is Dictionary:
 				continue
 			var id := str(r.get("id",""))
@@ -1332,8 +1337,7 @@ static func _best_records(c: Dictionary,map_filter: String,weapon_filter: String
 	return best
 
 static func records(c: Dictionary,map_filter: String = "",weapon_filter: String = "",days: int = 0,level: int = 0,arena: bool = false) -> Array:
-	var rows := _best_records(c,map_filter,weapon_filter,days,level,{},arena).values()
-	rows.sort_custom(RecordPodium.ahead)
+	var rows := RecordPodium.ordered_rows(_best_records(c,map_filter,weapon_filter,days,level,{},arena))
 	# Old PB dictionaries may carry permanent flags. Only decorate returned
 	# copies; rotating titles must never rewrite a PB or tag the v1 archive.
 	var holders: Dictionary = record_book(c["cybershoke"],arena)["legends"] if days>=0 else {}

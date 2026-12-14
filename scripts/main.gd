@@ -9315,7 +9315,11 @@ func _dm_voice_tail_visible(source: Dictionary,visit: int) -> bool:
 	if activity_busy and activity_name!="DEATHMATCH": return false
 	var state: Dictionary = career.get("cybershoke",{})
 	var active: Dictionary = state.get("session",{})
-	var shown: Dictionary = state.get("last_session",{}) if active.is_empty() else active
+	if not active.is_empty():
+		# dm_server is only the selected scoreboard. The visible arena
+		# owns the live visit even if another server was last browsed there.
+		return _dm_clock_active() and not _dm_roster_mode and not dm_paused and int(active.get("live_visit",0))==visit
+	var shown: Dictionary = state.get("last_session",{})
 	return int(shown.get("live_visit",0))==visit and int(shown.get("server",-1))==dm_server
 
 func _dm_enter(pro: bool = false) -> void:
@@ -9400,7 +9404,9 @@ func _dm_enter(pro: bool = false) -> void:
 		var why := DMLive.live_reason(career)
 		var reached := DMProgress.target_reached(active)
 		DM.SessionReport.mark_end(active,opened,why,reached,close_requested,dm_stop)
-		DM.finish(career)
+		var finished := DM.finish(career)
+		var home := int(finished.get("server",-1))
+		if home>=0 and home<DM.MAPS.size(): dm_server = home
 		dm_notice = DMUI._why(self,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
 		if not opened and why.is_empty(): dm_notice = "Сессия прервана: не удалось подтвердить шаг сервера"
 	else:

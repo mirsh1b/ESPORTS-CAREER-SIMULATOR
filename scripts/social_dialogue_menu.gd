@@ -54,7 +54,10 @@ static func open(ui, id: String, input: LineEdit, profile: Dictionary, status_te
 	modal.relationship=relation_text
 	modal.trust=clampi(trust_value,0,100)
 	modal.link_mode=on_link
-	modal.groups=Catalog.groups(suggestions,on_link,input.get_meta("private_catalogue",{}))
+	if on_link and preload("res://scripts/club_scout_staff.gd").is_scout(id):
+		modal.groups=preload("res://scripts/club_scout_chat.gd").TOPICS.duplicate(true)
+	else:
+		modal.groups=Catalog.groups(suggestions,on_link,input.get_meta("private_catalogue",{}))
 	ui.add_child(modal)
 	modal.popup_centered()
 

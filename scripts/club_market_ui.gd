@@ -604,6 +604,18 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 	var panel:=_surface(parent,BLUE,10,"SCOUTING")
 	panel.name="ClubSuccessionPanel"
 	_feature_header(ui,panel,"SCOUTING","SCOUT / 01","СКАУТИНГ · ПЛАН СМЕНЫ ПОКОЛЕНИЙ",BLUE)
+	var staff:=preload("res://scripts/club_scout_staff.gd").for_club(str(b.get("tag","")))
+	if not staff.is_empty():
+		var contact:=Design.row(panel,Design.width(ui)>=850.0,8)
+		contact.add_child(Art.view(Art.avatar(str(staff["id"])),Vector2(36,36)))
+		var person:=_text(contact,"%s  ·  %s"%[staff["name"],staff["job"]],15,INK,true,true)
+		person.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var id:=str(staff["id"])
+		if not preload("res://scripts/link_faceit_connections.gd")._link_restricted(c,"you",id):
+			var profile:=_button(ui,contact,"Профиль скаута в LINK",func(): load("res://scripts/club_scout_profile.gd").open(ui,id),Design.VIOLET)
+			profile.name="ClubScoutContact"
+			profile.tooltip_text="Фокус: "+str(staff["focus"])+". Открыть профиль и написать скауту."
+			profile.disabled=profile.disabled or ui.faceit_workspace
 	_text(panel,"Наблюдение по реальным матчам. Потенциал и будущий успех неизвестны.",12,MUTED,false,true)
 	if report.is_empty():
 		_text(panel,"Первый отчёт появится после очередного обзора рынка.",12,MUTED,false,true)

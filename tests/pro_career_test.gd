@@ -70,6 +70,7 @@ func _initialize() -> void:
 	s["history"] = []
 	for i in range(20):
 		s["history"].append({"trial":false,"rating":1.25,"tier":"T3"})
+	_supply_official_cards(c,tag,"T3")
 	s["invitations"] = []
 	s["offers"] = []
 	s["next_scout"] = c["day"]
@@ -80,6 +81,7 @@ func _initialize() -> void:
 	assert(Pro.sign(c,tag))
 	s["appearances"]["T2"] = 30
 	for row in s["history"]: row["tier"]="T2"
+	_supply_official_cards(c,tag,"T2")
 	s["next_scout"] = c["day"]
 	Pro.scout(c)
 	assert(not s["offers"].is_empty())
@@ -99,6 +101,24 @@ func _initialize() -> void:
 	_agent_regression(c)
 	print("PASS: scouting gates, trial, contract, salary, official simulation, bench, recovery, transfers to T1, save and expiry.")
 	quit()
+
+# A direct offer now needs settled official evidence as well as the
+# counters above. Use the same compact identity and map ledger as a career.
+func _supply_official_cards(c: Dictionary,tag: String,tier: String) -> void:
+	var board: Array=[]
+	var left: Array=[]
+	var right: Array=[]
+	for i in range(10):
+		var id:="you" if i==0 else "npc_fixture_%d"%i
+		var member:={"id":id,"name":id,"team":int(i>=5),"elo":3000,"kills":17,"deaths":14,"assists":5,
+			"role":str(c["preferred_role"]) if i==0 else "RIFLER","rating":1.25 if i==0 else 1.0}
+		board.append(member)
+		if i<5: left.append(member)
+		else: right.append(member)
+	for i in range(12):
+		var result:={"scoreboard":board,"our_score":13,"enemy_score":8,"map":"MIRAGE"}
+		var recorded:=Pro.ProStats.record(c,result,maxi(1,int(c["day"])-11+i),tag,"OPPONENT",tier,"LEAGUE",left,right)
+		assert(recorded)
 
 func _agent_regression(c: Dictionary) -> void:
 	var s := Pro.state(c)

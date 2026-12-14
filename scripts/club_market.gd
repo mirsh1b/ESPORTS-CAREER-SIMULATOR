@@ -14,6 +14,7 @@ const Attributes = preload("res://scripts/player_attributes.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const ClubRoles = preload("res://scripts/club_role_plan.gd")
 const Scout = preload("res://scripts/club_scouting.gd")
+const Review = preload("res://scripts/club_scout_review.gd")
 const Academy = preload("res://scripts/club_academy.gd")
 const Nicknames = preload("res://scripts/npc_nicknames.gd")
 const START_CASH = [40000, 200000, 700000]
@@ -478,9 +479,10 @@ static func _medical_cover(c: Dictionary, tag: String, context: Dictionary={}) -
 			var best_score: float=-INF
 			for i in range(pool.size()):
 				var p: Dictionary=pool[i]
-				# Emergency stand-ins may not bypass rookie entry requirements.
+				# Keep the real rookie history and skill checks. An ELO reset by
+				# itself must not disqualify an available emergency substitute.
 				if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0:
-					if int(p.get("matches",0))<8 or int(p.get("elo",0))<[1400,1750,2100][tier] or float(p.get("skill",0.0))<[45.0,60.0,72.0][tier]: continue
+					if int(p.get("matches",0))<8 or float(p.get("skill",0.0))<[45.0,60.0,72.0][tier]: continue
 				var score:=ClubRoles.cover_score(p,role)
 				if score>best_score:
 					best_index=i
@@ -625,7 +627,7 @@ static func record_map(c: Dictionary, tag: String, board: Array, won: bool, seed
 		d["maps"] = int(d["maps"])+1
 		# Role and attribute learning are settled once by LivingWorld.record_pro.
 
-static func free_agents(c: Dictionary) -> Array:
+static func free_agents(c: Dictionary,sort_by_skill: bool=true) -> Array:
 	var day:=int(c.get("day",1))
 	var used := {}
 	for b in state(c)["clubs"].values():
@@ -635,26 +637,44 @@ static func free_agents(c: Dictionary) -> Array:
 	for p in c.get("faceit_players",[]):
 		if Special.is_identity(str(p.get("id",""))):
 			continue
-		if str(p.get("npc_category",""))!="ATHLETE" and pro_age_eligible(p,day) and LinkConnections.npc_pro_linkable(p) and not used.has(p["id"]) and not _ac_excluded(p) and (int(p["elo"]) >= 1400 or int(p.get("career_life",{}).get("released_day",0)) > 0):
+		if str(p.get("npc_category",""))!="ATHLETE" and pro_age_eligible(p,day) and LinkConnections.npc_pro_linkable(p) and not used.has(p["id"]) and not _ac_excluded(p):
 			pool.append(p)
-	pool.sort_custom(func(a: Dictionary,b: Dictionary): return float(a["skill"]) > float(b["skill"]))
+	if sort_by_skill: pool.sort_custom(func(a: Dictionary,b: Dictionary): return float(a["skill"]) > float(b["skill"]))
 	return pool
 
-static func _find_candidate(pool: Array, role: String, tier: int, minimum: float, c: Dictionary = {},reports: Dictionary={}) -> Dictionary:
-	var day:=int(c.get("day",1))
-	var best: Dictionary = {}
-	var score := minimum
-	for p in pool:
-		if Special.is_identity(str(p.get("id",""))) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or Injuries.blocked(p,int(c.get("day",1))) or not ClubRoles.qualified(p,role) or float(p["skill"]) < [45.0,60.0,72.0][tier] or int(p.get("elo",0)) < [1400,1750,2100][tier]:
-			continue
-		var rating := Roles.skill(p,role)*0.8+float(p["skill"])*0.2+Respect.selection_bonus(Respect.score(c,p,0))
-		# Scouting cannot turn a below-threshold applicant into an upgrade.
-		if rating<=minimum: continue
-		rating+=Scout.priority(reports.get(str(p["id"]),{}),role)
-		if rating > score:
-			score = rating
-			best = p
+# One transient role index per market pass. Never store player objects
+# or the archive on a contract. The taken set follows signings within the pass.
+static func _consider_candidate(w: Dictionary,p: Dictionary,role: String="",from_pool: bool=false) -> void:
+	if float(p.get("skill",0.0))<45.0: return
+	var day:=int(w["day"])
+	if not from_pool and (Special.is_identity(str(p.get("id",""))) or _ac_excluded(p) or not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)): return
+	if Injuries.blocked(p,day): return
+	if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0 and int(p.get("matches",0))<8: return
+	var keys: Array=Roles.ROLES if role.is_empty() else [role]
+	for key in keys:
+		if ClubRoles.qualified(p,key):
+			w["eligible"][key].append(p)
+			# During a weekly pass warm shared evidence in the time-sliced loop.
+			if from_pool: Review.report(w,p)
+
+static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c: Dictionary={},reports: Dictionary={},tag: String="") -> Dictionary:
+	var w:=reports if reports.has("official") else Review.window(c,int(c.get("day",1)))
+	if not w.has("eligible"): w["eligible"]={}
+	if not w["eligible"].has(role):
+		w["eligible"][role]=[]
+		for p in pool: _consider_candidate(w,p,role)
+	var best: Dictionary={}
+	var score:=minimum
+	var taken: Dictionary=w.get("taken",{})
+	for p in w["eligible"][role]:
+		if taken.has(str(p["id"])) or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
+		var value:=Review.grade(w,p,role,tier,tag)
+		if w.has("work"): Review.observe(w,p,role)
+		if value>score or (value==score and not best.is_empty() and str(p["id"])<str(best["id"])):
+			score=value
+			best=p
 	return best
+
 
 # A normal paid move requires a meaningful spell at the current club.
 # Renewals do not reset this clock. Legacy saves use the existing joined date.
@@ -666,17 +686,35 @@ static func transfer_eligible(p: Dictionary, deal: Dictionary, day: int, tier: i
 
 static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneTree = null) -> void:
 	var s := state(c)
-	var pool := free_agents(c)
+	var scan_started:=Time.get_ticks_usec()
+	var pool := free_agents(c,false)
 	# Only observed, recent match evidence. Persist a bounded public report,
 	# keep the larger per-pass lookup local to this market review.
-	var scouting:=Scout.build(pool,day)
-	var reports: Dictionary=scouting["reports"]
+	var reports:=Review.window(c,day)
+	var scouting:=Scout.start(day)
+	reports["eligible"]={}
+	for role in Roles.ROLES: reports["eligible"][role]=[]
+	# The player's live deal is separate from the NPC payroll. Count the
+	# occupied position, without appending to / changing a real roster.
+	var contract: Dictionary=c.get("pro_career",{}).get("contract",{})
+	if int(contract.get("start",day))<=day and day<int(contract.get("end",0)):
+		var member:=Roles.player_data(c)
+		member["elo"]=int(Accounts.primary(c,"elo",0))
+		member["history"]=Accounts.primary(c,"faceit_history",[])
+		reports["signed"]={"id":"you","tag":contract.get("tag",""),"role":contract.get("role",member["preferred_role"]),"member":member}
+	for p in pool:
+		if tree!=null and Time.get_ticks_usec()-scan_started>=8000:
+			await tree.process_frame
+			scan_started=Time.get_ticks_usec()
+		_consider_candidate(reports,p,"",true)
+		Scout.observe(scouting,p,reports)
 	scouting.erase("reports")
 	s["scouting_v1"]=scouting
 	# A player may change employer only once in this market pass.
 	# The roster mutates while clubs are visited; without this guard a newly
 	# signed reserve can be bought repeatedly by subsequent clubs on the same day.
 	var moved_today := {}
+	reports["taken"]=moved_today
 	# Routine departures are paced per club, including sales to other clubs.
 	# Emergency replacements (retirement, sanctions) are independent.
 	var outgoing := {}
@@ -688,6 +726,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 		var b: Dictionary = s["clubs"][tag]
 		var tier := int(b["tier"])
 		var roster: Array = b["roster"]
+		reports["work"]={"ids":{},"roles":[],"with_maps":0,"with_official":0}
 		for i in range(roster.size()-1,-1,-1):
 			if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
 				await tree.process_frame
@@ -710,7 +749,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			for member in roster:
 				if member["role"] == d["role"]:
 					role_count += 1
-			var candidate := _find_candidate(pool,str(d["role"]),tier,Roles.skill(p,str(d["role"]))+3.0+Respect.selection_bonus(Respect.score(c,p,0)),c,reports) if not p.is_empty() else {}
+			var threshold:=Review.grade(reports,p,str(d["role"]),tier,str(tag))+3.0
+			var candidate:=_find_candidate(pool,str(d["role"]),tier,threshold,c,reports,str(tag))
 			if Special.is_identity(str(d.get("id",""))):
 				# Papich does not roll into a normal renewal. Replace him when
 				# possible; otherwise release an extra or keep only a 7-day
@@ -769,25 +809,20 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				_event(s,day,"RENEW",str(d["id"]),tag,tag)
 		# Fill an actual contract vacancy before adding a sixth specialist.
 		# For a complete five, prioritize the weakest uncovered backup role.
+		var squad:=Review.squad(reports,b,index)
 		if roster.size()<6:
 			var coverage: Dictionary={}
 			var quality: Dictionary={}
 			for role in Roles.ROLES:
-				coverage[role]=0
-				quality[role]=0.0
-			for d in roster:
-				var p: Dictionary=index.get(str(d["id"]),{})
-				var role:=str(d.get("role",""))
-				if not coverage.has(role) or p.is_empty(): continue
-				coverage[role]=int(coverage[role])+1
-				quality[role]=maxf(float(quality[role]),Roles.skill(p,role))
+				coverage[role]=int(squad["count"].get(role,0))
+				quality[role]=float(squad["best"].get(role,0.0))
 			var priorities: Array=Roles.ROLES.duplicate()
 			priorities.sort_custom(func(a,b):
 				if int(coverage[a])!=int(coverage[b]): return int(coverage[a])<int(coverage[b])
 				if float(quality[a])!=float(quality[b]): return float(quality[a])<float(quality[b])
 				return Roles.ROLES.find(a)<Roles.ROLES.find(b))
 			for role in priorities:
-				var p:=_find_candidate(pool,role,tier,0.0,c,reports)
+				var p:=_find_candidate(pool,role,tier,Review.reference(squad,role),c,reports,str(tag))
 				if p.is_empty(): continue
 				var deal:=_new_deal(p,tier,role,day,0,maxi(0,int(b["cash"])))
 				if not affordable(c,tag,int(deal["daily"])): continue
@@ -795,9 +830,11 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				pool.erase(p)
 				moved_today[str(p["id"])]=true
 				_event(s,day,"SIGN",str(p["id"]),"FREE",tag)
+				squad=Review.squad(reports,b,index)
 				break
 		# Richer clubs may buy an upgrade from another club, but only a spare for that role.
 		if roster.size() >= ROSTER_LIMIT:
+			Review.finish_club(reports,b)
 			continue
 		var best_deal: Dictionary = {}
 		var best_origin := ""
@@ -821,14 +858,12 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var p: Dictionary = index.get(str(d["id"]),{})
 				if Special.is_identity(str(d.get("id",""))) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or c.get("tournaments",{}).get("pending_people",{}).has(str(d["id"])) or moved_today.has(str(d["id"])) or not transfer_eligible(p,d,day,int(seller["tier"])):
 					continue
-				var value := _npc_score(p,d,c)
-				var local_best := 0.0
-				for local in roster:
-					if local["role"] == d["role"]:
-						var lp: Dictionary = index.get(str(local["id"]),{})
-						if not lp.is_empty():
-							local_best = maxf(local_best,_npc_score(lp,local,c))
-				if value-local_best > maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
+				var target_role:=str(d["role"])
+				if not ClubRoles.qualified(p,target_role) or Injuries.blocked(p,day) or _ac_excluded(p): continue
+				var value:=Review.grade(reports,p,target_role,tier,str(tag))
+				Review.observe(reports,p,target_role)
+				var local_best:=float(squad["best"].get(target_role,0.0))
+				if value>=Review.reference(squad,target_role) and value-local_best>maxf(5.0,best_value) and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
 					best_value = value-local_best
 					best_deal = d
 					best_origin = other
@@ -843,6 +878,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 			moved_today[str(bought["id"])] = true
 			transfer(c,best_origin,tag,fee)
 			_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)
+		Review.finish_club(reports,b)
 
 # Replace a retiring player before removing his identity from the active pool.
 # An emergency starter keeps every club playable even during a deficit.
@@ -866,7 +902,8 @@ static func replace_retiree(c: Dictionary, id: String, day: int, reason: String 
 	var previous: Dictionary = roster[position]
 	var role := str(previous["role"])
 	var candidate: Dictionary = {}
-	var best := -1.0
+	var best := -INF
+	var reports:=Review.window(c,day)
 	for p in c.get("faceit_players", []):
 		if used.has(p["id"]) or _ac_excluded(p) or Injuries.blocked(p,day) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or p.has("retired_day") or str(p.get("npc_category",""))=="ATHLETE" or int(p.get("development", {}).get("age", 25)) >= 35:
 			continue
@@ -876,9 +913,11 @@ static func replace_retiree(c: Dictionary, id: String, day: int, reason: String 
 		# amateur/ranked route. Established pros still qualify as emergency cover.
 		if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0:
 			var tier := int(b["tier"])
-			if int(p.get("matches",0))<8 or int(p.get("elo",0))<[1400,1750,2100][tier] or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
-		var score := Roles.skill(p, role) + float(p["skill"]) * 0.25
-		score+=ClubRoles.recruitment_bonus(p,role)
+			if int(p.get("matches",0))<8 or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
+		# Prefer a natural replacement; retain the emergency fallback if
+		# nobody qualified is available and the club would lose its five.
+		var score:=Review.grade(reports,p,role,int(b["tier"]),tag)
+		if ClubRoles.qualified(p,role): score+=20.0
 		if score > best:
 			best = score
 			candidate = p

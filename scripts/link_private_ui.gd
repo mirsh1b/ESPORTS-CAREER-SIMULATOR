@@ -144,6 +144,7 @@ static func _contacts(ui, workspace: Control, s: Dictionary) -> Dictionary:
 		var detail:=_contact_status(ui,s,id,status,Inbox.Dialogue.unread(s,id))
 		var thread: Array=s["dm_threads"].get(id,[]) if s["dm_threads"].get(id) is Array else []
 		var preview: String="Переписка приостановлена" if restricted else "Начать переписку"
+		if not restricted and Inbox.ScoutStaff.is_scout(id): preview=Inbox.ScoutStaff.title(ui.career,Inbox.ScoutStaff.person(id))
 		if not restricted and not thread.is_empty() and thread[0] is Dictionary and thread[0].get("id")==id:
 			preview=("Ты: " if thread[0].get("source","")=="PLAYER" else "")+Inbox.Dialogue.message_text(thread[0],str(ui.ui_language)).replace("\n"," ")
 		if id==ui.link_dm_peer: last_preview=preview
@@ -221,12 +222,20 @@ static func _welcome(ui, chat: Control, sidebar: Dictionary, s: Dictionary) -> v
 			Desk.line(text,"Новых: %d"%unread if unread>0 else _status(ui,id),14,Desk.ACCENT if unread else Desk.DIM)
 			var actions:=Desk.h(card)
 			Desk.action(_button(ui,actions,"Открыть",_select.bind(ui,id)),false,"MESSAGES")
-			Desk.action(_button(ui,actions,"Профиль",Callable(ui,"_open_link_identity").bind(id)),false,"LINK_PROFILE")
+			if not Inbox.ScoutStaff.is_scout(id) or not Connections._link_restricted(ui.career,"you",id):
+				Desk.action(_button(ui,actions,"Профиль",_profile.bind(ui,id)),false,"LINK_PROFILE")
 	else:
 		var actions:=Desk.h(chat)
 		Desk.action(_button(ui,actions,"Мой профиль",Callable(ui,"_set_social_tab").bind("LINK_PROFILE")),false,"LINK_PROFILE")
 		Desk.action(_button(ui,actions,"Группы",Callable(ui,"_set_social_tab").bind("GROUPS")),false,"GROUPS")
 		Desk.action(_button(ui,actions,"Справочник общения",Callable(ui,"_set_social_tab").bind("LINK_GUIDE")),false,"GUIDE")
+
+static func _profile(ui,id: String) -> void:
+	if _busy(ui): return
+	if Inbox.ScoutStaff.is_scout(id):
+		load("res://scripts/club_scout_profile.gd").open(ui,id)
+	else:
+		ui._open_link_identity(id)
 
 static func build(ui,parent: Control) -> void:
 	var s:=Inbox.state(ui.career)
@@ -285,15 +294,17 @@ static func build(ui,parent: Control) -> void:
 	var nick:=Desk.line(info,str(peer["name"]),25,Desk.TEXT)
 	nick.add_theme_font_override("font",Sections.heading_font(nick.get_theme_default_font()))
 	nick.tooltip_text=nick.text
+	var scout:=Inbox.ScoutStaff.person(id)
 	var status_text:=("Заблокирован" if blocked else "Без звука") if restricted else str(ui._t(status))
+	if not restricted and not scout.is_empty(): status_text+="  ·  "+str(scout["club"])+"  ·  "+str(scout["job"])
 	var subtitle:=Desk.line(info,status_text,15,status_color)
 	subtitle.name="LinkPrivatePresence"
-	var profile:=_button(ui,title,"Профиль",Callable(ui,"_open_link_identity").bind(id))
+	var profile:=_button(ui,title,"Профиль" if scout.is_empty() else "О скауте",_profile.bind(ui,id))
 	Desk.action(profile,false,"LINK_PROFILE",152)
 	profile.name="LinkPrivateProfile"
 	profile.size_flags_horizontal=Control.SIZE_SHRINK_END
 	profile.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	profile.disabled=profile.disabled or _busy(ui)
+	profile.disabled=profile.disabled or _busy(ui) or (not scout.is_empty() and Connections._link_restricted(ui.career,"you",id))
 	var aside:=Desk.card(workspace,0.36,Desk.SURFACE,14) if wide else Desk.card(chat,1.0,Desk.SURFACE,10)
 	var aside_frame:=aside.get_parent() as PanelContainer
 	if wide:
@@ -351,7 +362,7 @@ static func build(ui,parent: Control) -> void:
 		restriction.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		restriction.clip_text=true
 		restriction.tooltip_text="Без звука личный обмен сообщениями приостанавливается." if key=="muted" else caption
-	if not restricted: _shared_accounts(ui,contact_target,id)
+	if not restricted and scout.is_empty(): _shared_accounts(ui,contact_target,id)
 	var update_count:=func():
 		var unread:=Inbox.Dialogue.unread(s,id)
 		read_summary.text="Новых: %d"%unread
@@ -362,6 +373,7 @@ static func build(ui,parent: Control) -> void:
 		if not restricted:
 			var updated:=Inbox.contact_history(ui.career,"you",id)
 			connection.text="Взаимное знакомство" if updated["reciprocal"] else "Пока нет взаимных ответов"
+			if not scout.is_empty() and int(s.get("bonds",{}).get(id,{}).get("scout_friend_since",0))>0: connection.text="Друзья в LINK"
 			connection.add_theme_color_override("font_color",Desk.MINT if updated["reciprocal"] else Desk.DIM)
 			sent.text="Собеседник прочитал: %d"%int(updated["sent_read"])
 			received.text="Ты прочитал: %d"%int(updated["received_read"])
@@ -407,12 +419,21 @@ static func build(ui,parent: Control) -> void:
 		if current.is_empty(): return
 		var current_status:=Inbox.presence(ui.career,id)
 		var relation:=Inbox.Dialogue.bond(s,id)
-		var options:=Inbox.Dialogue.suggestions(ui.career,s,id,current_status,0.0)
+		var options: Array=Inbox.Dialogue.suggestions(ui.career,s,id,current_status,0.0) if scout.is_empty() else []
 		load("res://scripts/social_dialogue_menu.gd").open(ui,id,input,current,ui._t(current_status),ui._t(Inbox.Dialogue.relationship(s,id)),int(relation["trust"]),options,true)
 	var eligible: bool=not _busy(ui) and Inbox.can_message(ui.career,id)
 	var commit:=func(field: LineEdit): _send(ui,id,field)
 	var input:=Private.compose(ui,chat,s,id,true,status,str(drafts.get(id,"")),eligible,guard,edited,commit,open_topics)
-	if not restricted:
+	if not restricted and not scout.is_empty():
+		Sections.divider(contact_target)
+		Sections.label(contact_target,str(scout["job"])+"  ·  "+str(scout["club"]),17,Desk.ACCENT,true)
+		Sections.label(contact_target,"Обычно на связи: "+Inbox.ScoutStaff.hours(scout),14,Desk.DIM)
+		Sections.label(contact_target,"Общение не меняет шансы на контракт.",14,Desk.DIM)
+		var topics:=_button(ui,contact_target,"Вопросы скауту",func():
+			if guard.call(): open_topics.call(input))
+		Desk.action(topics,false,"MESSAGES")
+		topics.disabled=not eligible
+	elif not restricted:
 		Sections.divider(contact_target)
 		var request:=_button(ui,contact_target,"Попросить профиль FACEIT",func():
 			if guard.call() and Inbox.can_message(ui.career,id): Private.draft(input,"Скинь свой фейсит"))

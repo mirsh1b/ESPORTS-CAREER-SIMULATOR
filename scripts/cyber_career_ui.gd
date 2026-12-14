@@ -110,7 +110,20 @@ static func select_tab(ui, bar: HFlowContainer, key: String) -> void:
 	ui.page_scroll.set_deferred("scroll_vertical",0)
 
 static func referral(ui,parent: Control,entry: Dictionary) -> void:
-	if entry.get("source","")=="T3_SCOUT":
+	var review: Variant=entry.get("scout_fit")
+	if review is Dictionary and int(review.get("version",0))==2:
+		var card:=Design.accent_card(ui,parent,"Скаут: "+str(review.get("scout_name","")),"",Design.GREEN)
+		var data: Label=ui._label("Роль: %s  ·  В оценке: %d карт, из них официальных: %d"%[str(review.get("role","")),int(review.get("samples",0)),int(review.get("pro",0))],13,Design.WHITE,true)
+		data.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		card.add_child(data)
+		var reason: Label=ui._label(str(review.get("reason","")),13,Design.MUTED,false)
+		reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		card.add_child(reason)
+		var id:=str(review.get("scout_id",""))
+		if not ui.faceit_workspace and not preload("res://scripts/link_faceit_connections.gd")._link_restricted(ui.career,"you",id):
+			var open: Button=ui._button("Скаут в LINK",func(): load("res://scripts/club_scout_profile.gd").open(ui,id),false)
+			card.add_child(open)
+	elif entry.get("source","")=="T3_SCOUT":
 		var fit: Dictionary=entry.get("scout_fit",{})
 		if fit.is_empty(): return
 		var report:=Design.accent_card(ui,parent,"СКАУТИНГ ПО РОЛИ","",Design.GREEN)
@@ -200,7 +213,7 @@ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void
 	if report.has("hard_gates"):
 		Visuals.label(card,"УСЛОВИЯ ДОПУСКА",13,Design.MUTED)
 		var gates := Visuals.flow(card)
-		_gate(ui,gates,"ELO основного аккаунта",float(report["actual_elo"]),float(report["required_elo"]))
+		Visuals.label(card,"Основной FACEIT: %d ELO. Это один из факторов, а не проходной балл. Скаут сравнит твою форму и роль с составом клуба."%int(report["actual_elo"]),12,Design.MUTED)
 		_gate(ui,gates,"OVR",float(report["actual_skill"]),float(report["required_skill"]),"%.1f")
 		_gate(ui,gates,"Карты основного аккаунта" if tier=="T3" else "Карты предыдущего тира",float(report["actual_maps"]),float(report["required_maps"]))
 		if tier=="T3": Visuals.label(card,"Действующий допуск использует историю основного аккаунта; личный опыт показан отдельно ниже.",12,Design.MUTED)

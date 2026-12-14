@@ -13,8 +13,9 @@ const Occupations = preload("res://scripts/link_occupations.gd")
 const Audience = preload("res://scripts/streamer_audience_reference.gd")
 const Badge = preload("res://scripts/faceit_level_badge.gd")
 
+const ScoutStaff = preload("res://scripts/club_scout_staff.gd")
 const CATEGORIES := {
-	"ALL":"Все", "PRO":"Киберспортсмены", "STREAM":"Стримеры",
+	"ALL":"Все", "PRO":"Киберспортсмены", "STREAM":"Стримеры", "SCOUTS":"Скауты",
 	"MUSIC":"Музыканты", "SPORT":"Спортсмены", "MEDIA":"Кино и медиа", "CS":"Игроки CS2"
 }
 const REACH := ["Вся аудитория", "Меньше 100 тыс.", "100–499 тыс.", "500–999 тыс.", "От 1 млн"]
@@ -112,6 +113,18 @@ static func _profiles(c: Dictionary) -> Array:
 		})
 	return rows
 
+# Staff are a separate public directory. They have no FACEIT accounts and
+# cannot enter the public-player list or bypass its identity verification.
+static func _scouts(c: Dictionary) -> Array:
+	var people: Array=[]
+	for tag in ScoutStaff.STAFF:
+		var p:=ScoutStaff.for_club(str(tag))
+		var id:=str(p["id"])
+		if _blocked(c,id) or Connections._link_restricted(c,"you",id): continue
+		people.append({"id":id,"name":p["name"],"title":ScoutStaff.title(c,p),
+			"group":"SCOUTS","tag":tag,"focus":p["focus"],"elo":-1,"pro":false,"level":-1,"audience":-1})
+	return people
+
 func _open(row: Dictionary) -> void:
 	if not _current(): return
 	if not _typing.is_stopped():
@@ -119,6 +132,10 @@ func _open(row: Dictionary) -> void:
 		return
 	var c: Dictionary=_ui.career
 	var id := str(row["id"])
+	if row.get("group")=="SCOUTS":
+		if _blocked(c,id) or not ScoutStaff.is_scout(id): return
+		load("res://scripts/club_scout_profile.gd").open(_ui,id)
+		return
 	var verification := Connections.visibility_snapshot(c)
 	if verification.is_empty():
 		_render_people()
@@ -296,9 +313,10 @@ func _option(title: String, key: int, n: int) -> void:
 func _filters(groups: Dictionary, bands: Dictionary, n: int) -> void:
 	for key in _tabs:
 		var b: Button=_tabs[key]
-		b.visible=key in ["ALL","PRO","STREAM"] or groups.has(key) or _group==key
+		b.visible=key in ["ALL","PRO","STREAM","SCOUTS"] or groups.has(key) or _group==key or (_group=="SCOUTS" and b.visible)
 		b.button_pressed=key==_group
-	_legend.text="Только публичные профили LINK с привязанным основным аккаунтом FACEIT"
+	_query.placeholder_text="Имя, клуб или специализация" if _group=="SCOUTS" else "Ник в LINK"
+	_legend.text="Профили сотрудников клубов  ·  Выбери скаута, чтобы посмотреть его задачи и написать в LINK" if _group=="SCOUTS" else "Только публичные профили LINK с привязанным основным аккаунтом FACEIT"
 	_band_picker.visible=_group in ["PRO","STREAM"]
 	_order_picker.visible=_band_picker.visible
 	if not _band_picker.visible: return
@@ -333,11 +351,13 @@ func _render_people() -> void:
 	var bands := {}
 	var matches: Array=[]
 	var eligible := 0
-	var rows := _profiles(_ui.career)
+	var rows:=_scouts(_ui.career) if _group=="SCOUTS" else _profiles(_ui.career)
 	for row in rows:
 		groups[row["group"]]=true
 		if not _matches_group(row): continue
-		if not needle.is_empty() and not str(row["name"]).to_lower().contains(needle): continue
+		var searchable:=str(row["name"])
+		if _group=="SCOUTS": searchable+=" "+str(row["title"])+" "+str(row["focus"])
+		if not needle.is_empty() and not searchable.to_lower().contains(needle): continue
 		eligible+=1
 		var value := _band_for(row)
 		bands[value]=int(bands.get(value,0))+1
@@ -358,6 +378,7 @@ func _render_people() -> void:
 		var empty := Desk.card(_grid,1.0,Desk.WELL,18)
 		Desk.line(empty,"Нет публичных профилей" if rows.is_empty() else "Никого не нашли",19,Desk.TEXT)
 		var hint := "Здесь появятся люди с публичной привязкой LINK к FACEIT." if rows.is_empty() else "Попробуй другой ник или сбрось фильтры."
+		if _group=="SCOUTS": hint="Попробуй имя скаута, название клуба или другую специализацию."
 		Desk.line(empty,hint,15,Desk.DIM).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
 	for i in range(start,end): _contact(matches[i])
@@ -387,6 +408,14 @@ func _contact(row: Dictionary) -> void:
 		detail=Audience.caption(id,true) if int(row["audience"])>=0 else "Аудитория  ·  нет данных"
 		if int(row["audience"])>=0 and not Audience.estimated(id): detail="В игре  ·  "+detail
 		tint=Audience.tint(id) if int(row["audience"])>=0 else Desk.DIM
+		tip+="\n"+detail
+	if row["group"]=="SCOUTS":
+		var mark:=Art.view(Art.logo(str(row["tag"])),Vector2(36,36))
+		mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		tail.add_child(mark)
+		var online:=ScoutStaff.presence(_ui.career,id)=="ONLINE"
+		detail=str(row["focus"])+("  ·  В сети" if online else "  ·  Не в сети")
+		tint=Desk.MINT if online else Desk.ACCENT
 		tip+="\n"+detail
 	Desk.line(tail,"›",21,Desk.DIM,false)
 	var card := Visuals.contact_card(_grid,Art.avatar(id),str(row["name"]),str(row["title"]),detail,Color.TRANSPARENT,false,true,tail,tint)

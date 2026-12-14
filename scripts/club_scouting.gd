@@ -4,12 +4,12 @@ extends RefCounted
 const ClubRoles=preload("res://scripts/club_role_plan.gd")
 const Roles=preload("res://scripts/role_system.gd")
 const MAX_PER_ROLE:=3
-const MIN_ELO:=[1400,1750,2100]
+const Review=preload("res://scripts/club_scout_review.gd")
 
 static func evidence(p: Dictionary,day: int) -> Dictionary:
 	var age:=int(p.get("development",{}).get("age",0))
 	if age<16 or age>23 or p.has("retired_day") or bool(p.get("retired",false)): return {}
-	var history: Array=p.get("history",[])
+	var history: Array=p.get("history",[]) if p.get("history") is Array else []
 	var maps:=0
 	var sum:=0.0
 	var by_role: Dictionary={}
@@ -49,28 +49,35 @@ static func priority(report: Dictionary,role: String) -> float:
 
 # One board per tier, not 48 copies of the same reports. Fixed maximum of
 # 45 entries across the scene, rebuilt only during the real market review.
-static func build(pool: Array,day: int) -> Dictionary:
-	var reports: Dictionary={}
+static func start(day: int) -> Dictionary:
 	var boards: Dictionary={}
 	for tier in range(3):
 		var roles: Dictionary={}
 		for role in Roles.ROLES: roles[role]=[]
 		boards[str(tier)]=roles
-	for p in pool:
-		var row:=evidence(p,day)
-		if row.is_empty(): continue
-		reports[row["id"]]=row
-		for role in Roles.ROLES:
-			if not ClubRoles.qualified(p,role): continue
-			for tier in range(3):
-				if int(row["elo"])<MIN_ELO[tier]: continue
-				var list: Array=boards[str(tier)][role]
-				var item:=row.duplicate()
-				item["priority"]=float(row["elo"])/100.0+priority(row,role)
-				list.append(item)
-				list.sort_custom(func(a,b):return float(a["priority"])>float(b["priority"]) if float(a["priority"])!=float(b["priority"]) else str(a["id"])<str(b["id"]))
-				if list.size()>MAX_PER_ROLE: list.pop_back()
-	return {"day":day,"boards":boards,"reports":reports}
+	return {"day":day,"boards":boards,"reports":{}}
+
+# Separable so the existing market job can yield between candidates. Only
+# the approved, small public row is kept; never archive an account stamp.
+static func observe(board: Dictionary,p: Dictionary,w: Dictionary) -> void:
+	var row:=evidence(p,int(board["day"]))
+	if row.is_empty(): return
+	board["reports"][row["id"]]=row
+	for role in Roles.ROLES:
+		if not ClubRoles.qualified(p,role): continue
+		for tier in range(3):
+			var list: Array=board["boards"][str(tier)][role]
+			var item:=row.duplicate()
+			item["priority"]=Review.grade(w,p,role,tier)
+			list.append(item)
+			list.sort_custom(func(a,b):return float(a["priority"])>float(b["priority"]) if float(a["priority"])!=float(b["priority"]) else str(a["id"])<str(b["id"]))
+			if list.size()>MAX_PER_ROLE: list.pop_back()
+
+static func build(pool: Array,day: int,review: Dictionary={}) -> Dictionary:
+	var w:=review if review.has("official") else Review.window({},day)
+	var board:=start(day)
+	for p in pool: observe(board,p,w)
+	return board
 
 # Contract expiry and age are risk indicators, not a retirement prediction.
 # Return one incumbent per role, without mutating any contract.

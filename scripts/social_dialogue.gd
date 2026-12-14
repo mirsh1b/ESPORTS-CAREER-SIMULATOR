@@ -368,6 +368,8 @@ static func _conversation_candidate(state: Dictionary,id: String,raw: String,con
 			if not personal.is_empty(): return personal
 	return Chat.reply(id,context_text,status,detail,relation,authority,friend,count,seed)
 
+const ScoutChat = preload("res://scripts/club_scout_chat.gd")
+
 static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status: String,detail: String,authority: float,action: Dictionary = {},context: Dictionary = {}) -> bool:
 	var value := raw.strip_edges().left(300)
 	if value.is_empty() or not can_write(s,id):
@@ -385,7 +387,8 @@ static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status:
 	var answer := {}
 	var link_requests=load("res://scripts/link_faceit_connections.gd")
 	var link_request: bool=not s.has("owner_uid") and action.is_empty() and link_requests.is_faceit_request(value)
-	var primary_request: bool=s.has("owner_uid") and action.is_empty() and link_requests.is_primary_request(value)
+	var staff: bool=s.has("owner_uid") and context.get("club_scout")==true and ScoutChat.Staff.is_scout(id)
+	var primary_request: bool=s.has("owner_uid") and not staff and action.is_empty() and link_requests.is_primary_request(value)
 	var topic := "OTHER" if link_request or primary_request else Chat.topic(value)
 	var recall := not link_request and not primary_request and action.is_empty() and LinkMemory.wants_recall(value)
 	var attention=load("res://scripts/npc_chat_attention.gd")
@@ -417,6 +420,10 @@ static func send_text(c: Dictionary,s: Dictionary,id: String,raw: String,status:
 		if primary_request and count<3:
 			# LINK resolves the real permission after mirroring the read receipt.
 			answer={"ru":"По поводу FACEIT: сейчас не могу поделиться профилем.","en":"По поводу FACEIT: сейчас не могу поделиться профилем."}
+		elif staff and count<3:
+			answer=ScoutChat.reply(c,s,id,value,topic,relation,context)
+		elif staff:
+			answer={"ru":"Давай по одному вопросу. Сейчас слишком много сообщений."}
 		elif followup and topic=="OTHER" and count<3:
 			answer={"ru":"Уточни, какой мой ответ ты имеешь в виду?","en":"Уточни, какой мой ответ ты имеешь в виду?"}
 		else:
@@ -565,6 +572,7 @@ static func _ordinary_message(msg: Dictionary) -> bool:
 	var raw := str(msg.get("text",""))
 	if raw.is_empty(): return false
 	var topic: String=str(msg["topic"]) if msg.has("topic") else Chat.topic(raw)
+	if ScoutChat.Staff.is_scout(str(msg.get("id",""))): return topic!="INSULT"
 	return topic!="INSULT" and not Chat.Situations.party_intent(raw) and not Chat.Situations.friend_intent(raw)
 
 static func _queue_delayed(s: Dictionary,id: String,msg: Dictionary,relation: Dictionary,context: Dictionary,authority: float,now: int,paced: bool=false,positive: bool=false) -> void:
@@ -744,6 +752,8 @@ static func _deliver_delayed(c: Dictionary,s: Dictionary,status_for: Callable,no
 			answer={"ru":"По поводу FACEIT: сейчас не могу поделиться профилем.","en":"По поводу FACEIT: сейчас не могу поделиться профилем."}
 		elif bool(outgoing.get("recall",false)):
 			answer=LinkMemory.recall(s,str(id),str(outgoing.get("topic","OTHER")),history,now)
+		elif s.has("owner_uid") and context.get("club_scout")==true and ScoutChat.Staff.is_scout(str(id)):
+			answer=ScoutChat.reply(c,s,str(id),str(outgoing["text"]),str(outgoing.get("topic","OTHER")),relation,context)
 		elif Chat.Situations.followup_intent(str(outgoing.get("text",""))) and outgoing.get("topic","OTHER")=="OTHER":
 			answer={"ru":"Уточни, какой мой ответ ты имеешь в виду?","en":"Уточни, какой мой ответ ты имеешь в виду?"}
 		else:

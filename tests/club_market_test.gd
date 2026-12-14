@@ -203,9 +203,45 @@ func _check_scouting() -> void:
 	assert(Scout.priority(report,"AWP")>0.0)
 	var board:=Scout.build([p],100)
 	assert(board["boards"]["0"]["AWP"].size()==1)
-	assert(board["boards"]["1"]["AWP"].is_empty())
+	# An observed prospect is not hidden from a tier by a rating floor.
+	assert(board["boards"]["1"]["AWP"].size()==1)
+	assert(board["boards"]["2"]["AWP"].size()==1)
+	assert(board["boards"]["2"]["IGL"].is_empty())
+	for tag in Data.club_tags():
+		var staff:=Scout.Review.Staff.for_club(tag)
+		assert(not staff.is_empty() and Scout.Review.Staff.person(staff["id"])==staff)
+		assert(staff["faceit_no_account"])
+	_check_scout_samples()
 	assert(Scout.evidence(p,200).is_empty())
 	assert(p==before)
+
+# Same role and ability. A single highlight or an inflated ladder score
+# cannot replace repeated, verified performances against a strong field.
+func _check_scout_samples() -> void:
+	var a: Dictionary={"id":"prospect","elo":1850,"skill":84.0,"preferred_role":"AWP","role_skills":{"AWP":85.0}}
+	var b:=a.duplicate(true)
+	b["id"]="rival"
+	b["elo"]=3200
+	var archive: Array=[]
+	for i in range(12):
+		var rows: Array=[]
+		var elo: Dictionary={}
+		for j in range(10):
+			var id:=str(a["id"]) if j==0 else (str(b["id"]) if j==1 else "member_%d"%j)
+			rows.append([id,id,int(j>=5),14,13,4,1250,6,14,1.35 if j==0 else (0.75 if j==1 else 1.0),"AWP" if j<2 else "RIFLER"])
+			elo[id]=3300 if j>=5 else 2400
+		archive.append({"id":i+1,"day":88+i,"a":"POL","b":"NTH","tier":"T2","event":"LEAGUE",
+			"map":"MIRAGE","score_a":13,"score_b":9,"rounds":22,"rows":rows,"faceit_elo":elo})
+	var w:=Scout.Review.window({"pro_stats":{"maps":archive}},100)
+	var one:=Scout.Review.window({"pro_stats":{"maps":archive.slice(0,1)}},100)
+	assert(Scout.Review.report(w,a)["samples"]==12 and Scout.Review.report(w,a)["opposition"]>3200.0)
+	assert(Scout.Review.report(w,a)["confidence"]>Scout.Review.report(one,a)["confidence"])
+	assert(Scout.Review.grade(w,a,"AWP",2,"VRS001")>Scout.Review.grade(one,a,"AWP",2,"VRS001"))
+	assert(Scout.Review.grade(w,a,"AWP",2,"VRS001")>Scout.Review.grade(w,b,"AWP",2,"VRS001"))
+	var stale:=Scout.Review.window({"pro_stats":{"maps":archive}},200)
+	assert(Scout.Review.report(stale,a)["samples"]==0)
+	var duplicate:=Scout.Review.window({"pro_stats":{"maps":[archive[0],archive[0]]}},100)
+	assert(Scout.Review.report(duplicate,a)["samples"]==0)
 
 # Pure lifecycle fixture. No synthetic matches or skill grants.
 func _check_academy() -> void:

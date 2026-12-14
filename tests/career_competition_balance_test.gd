@@ -29,19 +29,21 @@ func _run()->void:
 	p["professionalism"]=95
 	for i in range(20): p["history"].append({"tier":"T3","rating":1.25,"trial":false})
 	var report:=Pro.assessment(c,1)
-	assert(not report["hard_gates"] and not Pro.eligible(c,1))
-	assert(not Network.referral_ready(report,25,85.0,1,95.0))
+	assert(report["hard_gates"] and report["required_elo"]==0)
+	assert(Pro.eligible(c,1)==(float(report["score"])>=float(report["minimum"])))
+	var lower_score:=float(report["score"])
 	c["elo"]=1500
 	report=Pro.assessment(c,1)
-	assert(report["hard_gates"])
+	assert(report["hard_gates"] and float(report["score"])>lower_score)
 	p["appearances"]["T3"]=17
 	assert(not Pro.assessment(c,1)["hard_gates"])
+	assert(not Network.referral_ready(Pro.assessment(c,1),17,85.0,1,95.0))
 	p["appearances"]["T3"]=25
 	for row in p["history"]: row["rating"]=0.8
 	assert(not Pro.assessment(c,1)["hard_gates"])
 	for row in p["history"]: row["rating"]=1.25; row["tier"]="T1"
 	assert(not Pro.assessment(c,1)["hard_gates"])
-	print("PASS: Tier-2 hard gate checks main Elo, 18 lower-tier maps and recent lower-tier performance")
+	print("PASS: Tier-2 weights Elo and requires 18 lower-tier maps plus recent lower-tier performance")
 	var a:=person("a",1200)
 	var b:=person("b",2500)
 	for i in range(5): Parties.interact(a,b,1,2,true,true)

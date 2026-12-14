@@ -12,6 +12,8 @@ const RankedContacts = preload("res://scripts/faceit_npc_contacts.gd")
 const Activity = preload("res://scripts/npc_activity.gd")
 const Lookup = preload("res://scripts/roster_lookup.gd")
 const Respect = preload("res://scripts/player_respect.gd")
+const ScoutStaff = preload("res://scripts/club_scout_staff.gd")
+const ScoutChat = preload("res://scripts/club_scout_chat.gd")
 const KEY := "link_private_inbox"
 const VERSION := 1
 const INTRO_KEY := "link_ranked_intro_v1"
@@ -20,6 +22,7 @@ const CONTACT_LIMIT := 120
 
 static func person(c: Dictionary,id: String,include_retired: bool=false) -> Dictionary:
 	if Identity.uid_for(id).is_empty() or id=="you": return {}
+	if ScoutStaff.is_scout(id): return ScoutStaff.person(id)
 	var p := Lookup.active(c.get("faceit_players",[]),id)
 	if p.is_empty() and include_retired:
 		var retired: Variant=c.get("npc_generations",{}).get("retired",{}).get(id,{})
@@ -107,6 +110,7 @@ static func restrict(c: Dictionary,id: String,key: String,enabled: bool,owner: S
 # LINK reflects a person's actual routine. A FACEIT ban, registration,
 # sign-in or daily ranked quota is not a social-network logout.
 static func presence(c: Dictionary,id: String) -> String:
+	if ScoutStaff.is_scout(id): return ScoutStaff.presence(c,id)
 	var p := person(c,id,true)
 	if p.is_empty(): return "OFFLINE"
 	if Identity.npc_author(id,p).is_empty(): return "RETIRED" if p.has("retired_day") or bool(p.get("retired",false)) else "OFFLINE"
@@ -149,6 +153,11 @@ static func _context(c: Dictionary,s: Dictionary,id: String,owner: String) -> Di
 			var history := SocialEvents.exchange_summary(owner,id,s,other,Dialogue.minute(c))
 			if bool(history.get("reciprocal",false)):
 				encounters=mini(6,mini(int(history.get("sent_read",0)),int(history.get("received_read",0))))
+	if ScoutStaff.is_scout(id):
+		var friendly:=int(s.get("bonds",{}).get(id,{}).get("scout_friend_since",0))>0
+		return {"club_scout":true,"friend":friendly,"friend_active":friendly,"friend_level":int(friendly),
+			"encounters":encounters,"authority":0.0,"target_respect":0.0,"professional":false,
+			"patience":traits["patience"],"sociability":traits["sociability"],"sender_account":s["owner_uid"]}
 	return {"friend":false,"friend_level":0,"friend_active":false,"target_respect":_personal_respect(c,id),"authority":_personal_respect(c,owner),"sender_elo":650,"target_elo":650,"encounters":encounters,"professional":Activity.category(p) in ["T1","T2","T3"],"patience":traits["patience"],"sociability":traits["sociability"],"sender_account":s["owner_uid"]}
 
 # Serial numbers belong to each owner's inbox. Preserve a stable origin key
@@ -219,7 +228,7 @@ static func _mirror(c: Dictionary,owner: String,peer_id: String,msg: Dictionary)
 	entry.erase("link_request_uid")
 	entry.erase("link_request_resolved")
 	entry.erase("link_request_result")
-	if entry["source"]=="DIRECT" and peer_id!="you" and msg.get("text") is String and LinkConsent.is_primary_request(msg["text"]):
+	if entry["source"]=="DIRECT" and peer_id!="you" and not ScoutStaff.is_scout(peer_id) and msg.get("text") is String and LinkConsent.is_primary_request(msg["text"]):
 		entry["link_request_uid"]=LinkConsent.primary_request_uid(c,peer_id)
 	_append(other,owner,entry)
 	if msg.get("source","")=="PLAYER" and msg.get("delivery","")=="READ":
@@ -276,6 +285,20 @@ static func _stamp_new(c: Dictionary,s: Dictionary,owner: String,before: int) ->
 			for key in fields: row[key]=fields[key]
 			break
 		_mirror(c,owner,id,msg)
+		# Friendship with staff is a two-sided LINK bond, never a FACEIT
+		# invitation, a contact-list write on the player's behalf or a perk.
+		if not outgoing and ScoutStaff.is_scout(id) and bool(msg.get("discussion_answer",false)) and msg.get("reply") is Dictionary and msg["reply"].get("scout_friend") is bool:
+			var opposite:=existing_state(c,id)
+			if not opposite.is_empty() and can_message(c,id,owner):
+				var day:=int(c.get("day",1))
+				var mine:=Dialogue.bond(s,id)
+				var theirs:=Dialogue.bond(opposite,owner)
+				if msg["reply"]["scout_friend"]:
+					mine["scout_friend_since"]=day
+					theirs["scout_friend_since"]=day
+				else:
+					mine.erase("scout_friend_since")
+					theirs.erase("scout_friend_since")
 
 static func send(c: Dictionary,id: String,raw: String,owner: String="you") -> bool:
 	var value := raw.strip_edges().left(300)
@@ -293,8 +316,9 @@ static func send(c: Dictionary,id: String,raw: String,owner: String="you") -> bo
 		var action := {}
 		# Account-specific actions remain in FACEIT. A LINK message must never
 		# secretly invite an account or establish a competitive friendship.
-		if Dialogue.Chat.Situations.party_intent(value): action={"type":"PARTY","result":"LINK ONLY"}
-		elif Dialogue.Chat.Situations.friend_intent(value): action={"type":"FRIEND","result":"LINK ONLY"}
+		if not ScoutStaff.is_scout(id):
+			if Dialogue.Chat.Situations.party_intent(value): action={"type":"PARTY","result":"LINK ONLY"}
+			elif Dialogue.Chat.Situations.friend_intent(value): action={"type":"FRIEND","result":"LINK ONLY"}
 		if not Dialogue.send_text(c,s,id,value,presence(c,id),"",float(context["authority"]),action,context): return false
 	_stamp_new(c,s,owner,before)
 	if not s["delayed_dm"].is_empty():
@@ -489,6 +513,11 @@ static func search(c: Dictionary,query: String) -> Array:
 		if not p is Dictionary: continue
 		var a := Identity.npc_author(str(p.get("id","")),p)
 		if not a.is_empty() and str(a["name"]).to_lower().contains(needle): results.append(a)
+	for tag in ScoutStaff.STAFF:
+		var staff:=ScoutStaff.for_club(str(tag))
+		var id:=str(staff["id"])
+		if not (str(staff["name"])+" "+str(staff["club"])+" "+str(staff["job"])).to_lower().contains(needle): continue
+		if not LinkConsent._link_restricted(c,"you",id): results.append(Identity.npc_author(id,staff))
 	results.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"]))<0 if a["name"]!=b["name"] else str(a["id"])<str(b["id"]))
 	return results.slice(0,40)
 
@@ -502,6 +531,7 @@ static func reciprocal(c: Dictionary,owner: String,peer: String) -> bool:
 	return bool(contact_history(c,owner,peer)["reciprocal"])
 
 static func group_contact(c: Dictionary,id: String,minimum_trust: int=35) -> bool:
+	if ScoutStaff.is_scout(id): return false
 	var s:=existing_state(c)
 	if s.is_empty() or not reciprocal(c,"you",id) or not can_message(c,id): return false
 	var bond: Dictionary=s["bonds"].get(id,{})
@@ -566,7 +596,7 @@ static func _initiative(c: Dictionary,root: Dictionary) -> bool:
 		# priority. A busy unread thread must not starve other saved contacts.
 		if status=="ONLINE" and _grow_link_trust(c,owner,peer,now): return true
 		if status=="ONLINE" and _save_known_npc_contact(c,s,owner,peer,now): return true
-		if status=="ONLINE" and peer in s.get("contacts",[]) and LinkConsent.consider_link_reconnect(c,owner,peer,int(c.get("day",1))): return true
+		if status=="ONLINE" and not ScoutStaff.is_scout(owner) and peer in s.get("contacts",[]) and LinkConsent.consider_link_reconnect(c,owner,peer,int(c.get("day",1))): return true
 		if now-int(s.get("last_private_initiative",-10000))<10080: continue
 		if not reciprocal(c,owner,peer): continue
 		var history: Array=s["dm_threads"].get(peer,[])
@@ -582,7 +612,7 @@ static func _initiative(c: Dictionary,root: Dictionary) -> bool:
 		if peer!="you" and presence(c,peer)!="ONLINE": continue
 		# Choose a new opener only after the existing weekly, relationship
 		# and availability checks passed. Do not generate any extra visits.
-		var text:=Dialogue.Moments.Turns.opener("CHECKIN",(uid+str(hour)).hash(),history,peer)
+		var text:=ScoutChat.opener(owner) if ScoutStaff.is_scout(owner) else Dialogue.Moments.Turns.opener("CHECKIN",(uid+str(hour)).hash(),history,peer)
 		if send(c,peer,text,owner):
 			s["last_private_initiative"]=now
 			if peer=="you": root["last_player_initiative"]=now

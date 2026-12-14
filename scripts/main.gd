@@ -8326,6 +8326,14 @@ func _aim_close() -> void:
 	else:
 		_show_page(aim_return_page if aim_return_page != "AIM" else "OVERVIEW")
 
+func _aim_refresh_history() -> void:
+	var started := Time.get_ticks_usec()
+	if not AimUI.refresh_history(self):
+		_show_page("AIM")
+		return
+	if is_instance_valid(browser_shell): browser_shell.observe()
+	_note_ui_stall("aim_history_navigation",started)
+
 func _aim_filter_history(index: int) -> void:
 	var filters := ["ALL","RIFLE","PISTOL","AWP"]
 	if index < 0 or index >= filters.size():
@@ -8333,16 +8341,16 @@ func _aim_filter_history(index: int) -> void:
 	aim_history_filter = filters[index]
 	aim_history_index = -1
 	aim_history_page = 0
-	_show_page("AIM")
+	_aim_refresh_history()
 
 func _aim_pick_history(index: int) -> void:
 	aim_history_index = index
-	_show_page("AIM")
+	_aim_refresh_history()
 
 func _aim_history_turn(delta: int) -> void:
 	aim_history_page = maxi(0,aim_history_page+delta)
 	aim_history_index = -1
-	_show_page("AIM")
+	_aim_refresh_history()
 
 func _aim_select_mode(index: int) -> void:
 	if match_busy or activity_busy or index < 0 or index >= Aim.MODES.size():
@@ -8639,6 +8647,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		activity_progress = 100
 		AimUI.refresh_live_duel(self)
 		_refresh_clock()
+		if not cup and active_page=="AIM": AimUI.warm_history_portraits(self,opponent_id)
 		await _wait_aim_live(AIM_RESULT_SECONDS)
 	var settlement_started := Time.get_ticks_usec()
 	for id in reserve_ids:

@@ -762,7 +762,10 @@ static func build(ui) -> void:
 	ui._build_duel_challenges(page)
 	match ui.aim_tab:
 		"CUPS": _cups(ui, page, s)
-		"HISTORY": _history(ui, page, s)
+		"HISTORY":
+			var archive := column(page,9)
+			archive.name = "AimHistoryBody"
+			_history(ui,archive,s)
 		"LADDER": _ladder(ui, page, s)
 		"MONTHLY": MonthlyUI.build(ui,page)
 		_: _duels(ui, page, s, cal)
@@ -3845,6 +3848,71 @@ static func cell(parent: Control, value: String, width: float, tint: Color = WHI
 	parent.add_child(l)
 	return l
 
+static func _history_page_size(area: Vector2) -> int:
+	return 5 if area.y<730.0 else (8 if area.y<960.0 else 10)
+
+# Heat only the usual visible public portraits, one per existing result frame.
+# No result is published here. If the screen closes or the timer wins, stop;
+# row construction always resolves the current identity and texture normally.
+static func warm_history_portraits(ui,opponent: String) -> void:
+	var session: Dictionary=ui.aim_live_session
+	var source: Array=ui.career.get("aim_hub",{}).get("history",[])
+	var limit:=_history_page_size(UISizes.workspace_size(ui))
+	var ids: Array[String]=[opponent]
+	for i in mini(source.size(),limit-1):
+		if not source[i] is Dictionary: continue
+		var id:=str(source[i].get("b",""))
+		if not ids.has(id): ids.append(id)
+	for id in ids:
+		if id.is_empty() or id=="you" or id.begins_with("npc_alt_"): continue
+		await ui.get_tree().process_frame
+		if not is_instance_valid(ui) or not ui.is_inside_tree() or ui.active_page!="AIM": return
+		if not is_same(ui.aim_live_session,session) or session.get("phase","")!="FINISHED": return
+		Assets.account_avatar(ui.career,id)
+
+static func _empty_history_panel(panel_node: Control) -> void:
+	for child in panel_node.get_children():
+		panel_node.remove_child(child)
+		child.queue_free()
+
+# Local clicks at the same settled minute keep the surrounding site, challenges
+# and controls. A different ledger, clock boundary or layout uses the full route.
+static func refresh_history(ui) -> bool:
+	if ui.active_page!="AIM" or ui.aim_tab!="HISTORY" or ui.match_busy or ui.activity_busy or not is_instance_valid(ui.page_container): return false
+	var host:=ui.page_container.find_child("AimHistoryBody",true,false) as Control
+	if not is_instance_valid(host) or host.is_queued_for_deletion() or not host.has_meta("aim_archive"): return false
+	var view: Dictionary=host.get_meta("aim_archive")
+	var s: Dictionary=ui.career.get("aim_hub",{})
+	if not is_same(s.get("history"),view["source"]) or int(s.get("serial",0))!=view["serial"]: return false
+	var source: Array=view["source"]
+	if source.size()!=view["size"] or _queue_stamp(ui.career)!=view["stamp"] or UISizes.workspace_size(ui)!=view["area"]: return false
+	if ui.aim_history_filter!=view["filter"]:
+		_empty_history_panel(host)
+		_history(ui,host,s)
+		UISizes.stabilize_layout(host)
+		return true
+	var picked:=int(ui.aim_history_index)
+	if ui.aim_history_page!=view["page"] or picked<0:
+		var content:=view["content"] as Control
+		if not is_instance_valid(content): return false
+		_empty_history_panel(content)
+		_history_page(ui,content,view)
+		UISizes.stabilize_layout(content)
+		return true
+	var previous:=int(view["picked"])
+	var rows: Dictionary=view["rows"]
+	var detail:=view["detail"] as Control
+	if not rows.has(previous) or not rows.has(picked) or not is_instance_valid(detail): return false
+	if not source[picked] is Dictionary: return false
+	if previous==picked: return true
+	_mark_history_row(rows[previous],false)
+	_mark_history_row(rows[picked],true)
+	view["picked"]=picked
+	_empty_history_panel(detail)
+	_history_detail(ui,detail,source[picked])
+	UISizes.stabilize_layout(detail)
+	return true
+
 static func _history(ui, page: Control, s: Dictionary) -> void:
 	var source: Array = s["history"]
 	var indices: Array[int] = []
@@ -3858,7 +3926,6 @@ static func _history(ui, page: Control, s: Dictionary) -> void:
 		if bool(source[i].get("ranked",false)): elo_change += int(source[i].get("elo_delta",0))
 	var area := UISizes.workspace_size(ui)
 	var wide := area.x>=1140.0
-	var full := area.x>=1590.0
 	var count := indices.size()
 	_record_line(page,"История дуэлей",[
 		["Дуэлей в архиве" if ui.aim_history_filter=="ALL" else "Дуэлей   ·   "+str(ui.aim_history_filter),count,ORANGE],
@@ -3867,6 +3934,19 @@ static func _history(ui, page: Control, s: Dictionary) -> void:
 	if int(s.get("played",0))>source.size():
 		page.add_child(label("Не сохранились в ранних версиях игры: %d дуэлей."%(int(s["played"])-source.size()),14,MUTED,true))
 	var content: Control = row(page,12) if wide else column(page)
+	# Retain the filtered offsets only for this open view; never in a save.
+	var view := {"source":source,"size":source.size(),"serial":int(s.get("serial",0)),
+		"stamp":_queue_stamp(ui.career),"area":area,"filter":ui.aim_history_filter,
+		"indices":indices,"content":content}
+	page.set_meta("aim_archive",view)
+	_history_page(ui,content,view)
+
+static func _history_page(ui,content: Control,view: Dictionary) -> void:
+	var area: Vector2=view["area"]
+	var full:=area.x>=1590.0
+	var source: Array=view["source"]
+	var indices: Array[int]=view["indices"]
+	var count:=indices.size()
 	var history := panel(content,"",LINE,PANEL,14)
 	history.get_parent().size_flags_stretch_ratio = 1.17
 	history.add_theme_constant_override("separation",6)
@@ -3883,17 +3963,21 @@ static func _history(ui, page: Control, s: Dictionary) -> void:
 	filter.select(maxi(0,FILTERS.find(ui.aim_history_filter)))
 	filter.item_selected.connect(Callable(ui,"_aim_filter_history"))
 	tools.add_child(filter)
-	var page_size := 5 if area.y<730.0 else (8 if area.y<960.0 else 10)
+	var page_size := _history_page_size(area)
 	var pages := maxi(1,ceili(float(count)/float(page_size)))
 	ui.aim_history_page = clampi(ui.aim_history_page,0,pages-1)
 	var start: int = ui.aim_history_page*page_size
 	var visible := indices.slice(start,start+page_size)
 	if not int(ui.aim_history_index) in visible:
 		ui.aim_history_index = int(visible[0]) if not visible.is_empty() else -1
+	var rows: Dictionary={}
+	view["page"]=int(ui.aim_history_page)
+	view["picked"]=int(ui.aim_history_index)
+	view["rows"]=rows
 	if not visible.is_empty():
-		_history_row(ui,history,{},-1,full)
+		_history_row(ui,history,{},-1,full,rows)
 		for idx in visible:
-			_history_row(ui,history,source[idx],idx,full)
+			_history_row(ui,history,source[idx],idx,full,rows)
 		history.add_spacer(false)
 		_history_pager(ui,history,start,visible.size(),count,pages)
 	else:
@@ -3901,6 +3985,7 @@ static func _history(ui, page: Control, s: Dictionary) -> void:
 		history.add_child(label(message,16,MUTED,true))
 	var detail := panel(content,"",LINE,PANEL,14)
 	detail.name = "AimHistoryDetail"
+	view["detail"]=detail
 	detail.add_theme_constant_override("separation",12)
 	if ui.aim_history_index < 0:
 		detail.add_child(strong_label("Разбор дуэли",21))
@@ -3914,16 +3999,25 @@ static func _duel_type(result: Dictionary) -> String:
 	if bool(result.get("friendly_challenge",false)): return "Товарищеская"
 	return "Кубок"
 
-static func _history_cell(parent: Control,caption: String,width: int,ink: Color,heavy: bool=false) -> void:
+static func _history_cell(parent: Control,caption: String,width: int,ink: Color,heavy: bool=false) -> Label:
 	var item := strong_label(caption,16,ink) if heavy else label(caption,15,ink)
 	item.custom_minimum_size.x = width
 	item.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	item.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	parent.add_child(item)
+	return item
+
+static func _mark_history_row(refs: Dictionary,selected: bool) -> void:
+	var normal := _flat(ACTIVE if selected else INPUT,7)
+	normal.border_color = ORANGE
+	normal.border_width_left = 3 if selected else 0
+	refs["report"].add_theme_stylebox_override("normal",normal)
+	refs["date"].add_theme_color_override("font_color",ORANGE if selected else MUTED)
+	refs["arrow"].add_theme_color_override("font_color",ORANGE if selected else MUTED)
 
 # A single hit area for the report. The nickname above it remains a separate
 # profile link. The same layout builds the headings and all data rows.
-static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: bool) -> void:
+static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: bool,rows: Dictionary) -> void:
 	var heading_row := index<0
 	var selected: bool = not heading_row and index==ui.aim_history_index
 	var tint := GREEN if bool(result.get("won",false)) else RED
@@ -3935,18 +4029,15 @@ static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: 
 	card.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	card.custom_minimum_size.y = 34 if heading_row else 51
 	parent.add_child(card)
+	var report: Button
 	if not heading_row:
-		var report := action(card,"",Callable(ui,"_aim_pick_history").bind(index),false,selected,48)
+		report = action(card,"",Callable(ui,"_aim_pick_history").bind(index),false,selected,48)
 		report.name = "AimHistoryReport%d"%index
 		report.accessibility_name = "Разбор дуэли: %s, %s, %s"%[nickname,mode,score]
 		report.tooltip_text = "Открыть разбор   ·   День %d   ·   %s   ·   %s"%[day,_duel_type(result),str(result.get("map","—"))]
-		var normal := _flat(ACTIVE if selected else INPUT,7)
-		normal.border_color = ORANGE
-		normal.border_width_left = 3 if selected else 0
-		report.add_theme_stylebox_override("normal",normal)
 	var cells := row(card,8)
 	cells.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_history_cell(cells,"Дата" if heading_row else Calendar.date_text(day),110,ORANGE if selected else MUTED)
+	var date_label:=_history_cell(cells,"Дата" if heading_row else Calendar.date_text(day),110,ORANGE if selected else MUTED)
 	if heading_row:
 		var opponent := label("Соперник",15,MUTED)
 		opponent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3963,7 +4054,10 @@ static func _history_row(ui,parent: Control,result: Dictionary,index: int,full: 
 	var delta := int(result.get("elo_delta",0))
 	var ranked := bool(result.get("ranked",false))
 	_history_cell(cells,"Elo" if heading_row else ("%+d"%delta if ranked else "—"),55,tint if ranked and delta!=0 else MUTED)
-	_history_cell(cells,"" if heading_row else "›",25,ORANGE if selected else MUTED,true)
+	var arrow:=_history_cell(cells,"" if heading_row else "›",25,ORANGE if selected else MUTED,true)
+	if not heading_row:
+		rows[index]={"report":report,"date":date_label,"arrow":arrow}
+		_mark_history_row(rows[index],selected)
 
 static func _history_pager(ui, parent: Control, start: int, shown: int, count: int, pages: int) -> void:
 	var pager := row(parent,6)
@@ -4131,6 +4225,7 @@ static func _round_breakdown(ui,detail: Control,last: Dictionary) -> void:
 	grid.add_theme_constant_override("h_separation",5)
 	grid.add_theme_constant_override("v_separation",5)
 	detail.add_child(grid)
+	var skins := [_flat(PANEL.lerp(GREEN,0.12),5,1,6),_flat(PANEL.lerp(RED,0.12),5,1,6)]
 	for i in data["points"].size():
 		if i==12:
 			while grid.get_child_count()%grid.columns!=0: grid.add_child(Control.new())
@@ -4138,7 +4233,7 @@ static func _round_breakdown(ui,detail: Control,last: Dictionary) -> void:
 		var won := int(point["side"])==0
 		var ink := GREEN if won else RED
 		var block := PanelContainer.new()
-		block.add_theme_stylebox_override("panel",_flat(PANEL.lerp(ink,0.12),5,1,6))
+		block.add_theme_stylebox_override("panel",skins[0 if won else 1])
 		block.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		block.tooltip_text = "Раунд %d · %s · счёт %d:%d"%[i+1,"Победа" if won else "Поражение",int(point["a"]),int(point["b"])]
 		block.mouse_filter = Control.MOUSE_FILTER_STOP

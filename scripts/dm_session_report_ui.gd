@@ -8,6 +8,8 @@ const Score = preload("res://scripts/dm_view/scoreboard.gd")
 const Report = preload("res://scripts/dm_session_report.gd")
 const Clock = preload("res://scripts/dm_session_clock.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
+const Compare = preload("res://scripts/dm_comparison.gd")
+const FOCUS_KEY := &"dm_personal_refresh_focus"
 const NAMES := {"aim":"Аим","reaction":"Реакция","crosshair":"Прицел","movement":"Движение","spray":"Спрей","positioning":"Позиция"}
 
 static func visit_stamp(session: Dictionary) -> String:
@@ -16,8 +18,64 @@ static func visit_stamp(session: Dictionary) -> String:
 	var day := int(session.get("day",0))
 	return Calendar.date_text(day) if day>0 else "—"
 
+# Keep plain keys only across a synchronous clock refresh of this tab.
+# An ordinary navigation or a different career starts from the latest visit.
+static func refresh_focus(ui,host: Control) -> Dictionary:
+	var focus := {}
+	if ui.has_meta(FOCUS_KEY):
+		var pending: Variant=ui.get_meta(FOCUS_KEY)
+		ui.remove_meta(FOCUS_KEY)
+		if ui.get("live_page_refreshing")==true and pending is Dictionary:
+			focus=pending
+	var career: Dictionary=ui.career
+	var viewer := Compare.viewer(career)
+	var remember := func():
+		if focus.is_empty() or not is_instance_valid(ui) or ui.get("live_page_refreshing")!=true: return
+		if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="PERSONAL" or not is_same(ui.career,career): return
+		if Compare.viewer(ui.career)==viewer: ui.set_meta(FOCUS_KEY,focus)
+	host.tree_exiting.connect(remember,Object.CONNECT_ONE_SHOT)
+	return focus
+
+static func _visit_key(session: Dictionary) -> Array:
+	var serial := int(session.get("live_visit",0))
+	var day := int(session.get("day",0))
+	var start := str(session.get("start","")).strip_edges()
+	if serial>0: return ["live",serial,day,start]
+	# Old and scheduled sessions have no serial. Never use row index or a
+	# nickname. Invalid/ambiguous stamps cannot identify a retained receipt.
+	if day<1 or start.is_empty(): return []
+	return ["classic",day,start,str(session.get("map_id",session.get("server",""))),
+		int(session.get("minutes",-1)),int(session.get("k",-1)),int(session.get("d",-1)),int(session.get("hs",-1))]
+
+static func restore_history(tree: Tree,head: TreeItem,focus: Dictionary) -> bool:
+	var wanted: Variant=focus.get("visit")
+	var exact: TreeItem=null
+	if wanted is Array and not wanted.is_empty():
+		var item := head.get_first_child()
+		while item!=null:
+			var source: Variant=item.get_metadata(0)
+			if source is Dictionary and _visit_key(source)==wanted:
+				if exact!=null:
+					exact=null
+					break
+				exact=item
+			item=item.get_next()
+	var expired: bool=wanted!=null and exact==null
+	if exact!=null:
+		exact.select(0)
+		tree.scroll_to_item(exact,true)
+	else:
+		focus.erase("visit")
+		if head.get_first_child()!=null: head.get_first_child().select(0)
+	tree.item_selected.connect(func():
+		var choice := tree.get_selected()
+		if choice==null: return
+		var source: Variant=choice.get_metadata(0)
+		if source is Dictionary: focus["visit"]=_visit_key(source))
+	return expired
+
 static func selected_visit(ui,tree: Tree) -> void:
-	if not is_instance_valid(tree): return
+	if not is_instance_valid(tree) or not tree.is_inside_tree(): return
 	var item := tree.get_selected()
 	if item==null: return
 	var entry: Variant = item.get_metadata(0)
@@ -60,7 +118,16 @@ static func _overview(sheet: Control,session: Dictionary,compact: bool) -> void:
 	Studio.copy(box,visit_stamp(session),14,Studio.MUTE,true,true)
 	var line := Studio.line(box,8)
 	Studio.copy(line,DM.Maps.history_label(session),23,Studio.INK,true,true)
-	var duration := Studio.copy(line,Clock.session_time(session),23,Studio.MINT,true)
+	var ticks := Clock.measured(session)
+	var minutes := maxi(0,int(session.get("minutes",0)))
+	var whole_only := ticks<0 and minutes>0 and not session.has("live_visit")
+	var unknown_time := not whole_only and (ticks<=0 or ticks<minutes*Clock.MINUTE)
+	var elapsed := Clock.session_time(session)
+	if whole_only: ticks=minutes*Clock.MINUTE
+	elif unknown_time:
+		ticks=-1
+		elapsed="≥ %d мин"%minutes if minutes>0 else "—"
+	var duration := Studio.copy(line,elapsed,23,Studio.MINT,true)
 	duration.name = "DMVisitTime"
 	var target := int(session.get("target_minutes",0))
 	var reason := Report.end_text(session)
@@ -75,8 +142,6 @@ static func _overview(sheet: Control,session: Dictionary,compact: bool) -> void:
 	grid.add_theme_constant_override("v_separation",6)
 	box.add_child(grid)
 	var pair := "%d / %d"%[k,d] if k>=0 and d>=0 else "—"
-	var ticks := Clock.measured(session)
-	if ticks<0 and int(session.get("minutes",0))>0: ticks = int(session["minutes"])*Clock.MINUTE
 	Studio.metric(grid,"Фраги / смерти",pair,Studio.INK,21)
 	Studio.metric(grid,"K/D",Score.ratio(k,d),Studio.MINT,21)
 	Studio.metric(grid,"В голову",Score.hs_percent(k,hs),Studio.ICE,21)
@@ -84,7 +149,9 @@ static func _overview(sheet: Control,session: Dictionary,compact: bool) -> void:
 	var notes: Array[String] = []
 	if k>0 and hs>=0 and hs<=k: notes.append("В голову: %d из %d"%[hs,k])
 	if d==0: notes.append("Без смертей K/D не считается")
-	if ticks>0 and ticks<Clock.MINUTE: notes.append("Темп по неполной минуте")
+	if unknown_time: notes.append("Точное время не сохранилось. Темп не рассчитывается")
+	elif whole_only: notes.append("Темп по полным минутам")
+	elif ticks<Clock.MINUTE: notes.append("Темп по неполной минуте")
 	if not notes.is_empty(): Studio.copy(box,"   ·   ".join(notes),14,Studio.MUTE,false,true)
 
 static func _practice(sheet: Control,session: Dictionary) -> void:

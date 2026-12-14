@@ -80,7 +80,7 @@ static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 
 # Inspect a day without needing a precise hover over a narrow 90-day bar.
 # The list contains only recorded sessions; gaps are not presented as zeroes.
-static func daily_detail(parent: Control,chart: Chart) -> Callable:
+static func daily_detail(parent: Control,chart: Chart,focus: Dictionary = {}) -> Callable:
 	var box := Studio.tile(parent,Studio.SURFACE,10)
 	box.name="DMProgressDay"
 	var controls := Studio.line(box,8)
@@ -103,24 +103,50 @@ static func daily_detail(parent: Control,chart: Chart) -> Callable:
 		report.text="Сессии: %d    ·    %s    ·    K / D: %d / %d    ·    В голову: %d    ·    Навыки: +%.3f"%[point["sessions"],SessionClock.total_time(point),point.get("k",0),point.get("d",0),point.get("hs",0),gain]
 		report.mouse_filter=Control.MOUSE_FILTER_STOP
 		report.tooltip_text=SessionClock.PARTIAL_HINT if SessionClock.partly_measured(point) else "Время всех завершённых тренировок за день начала сессии."
-	choice.item_selected.connect(update)
+	choice.item_selected.connect(func(index: int):
+		if index<0 or index>=choice.item_count: return
+		focus["day"]=int(choice.get_item_metadata(index))
+		update.call(index))
 	var panel := box.get_parent() as PanelContainer
 	return func(points: Array):
-		var selected_date := str(choice.get_item_metadata(choice.selected)) if choice.selected>=0 else ""
+		var selected_date := int(focus.get("day",0))
 		choice.clear()
-		var selected_index := 0
+		var selected_index := -1
 		for index in range(points.size()-1,-1,-1):
 			var point: Dictionary=points[index]
 			if int(point.get("sessions",0))<1: continue
 			choice.add_item(str(point["label"]),index)
-			choice.set_item_metadata(choice.item_count-1,str(point["day"]))
-			if selected_date==str(point["day"]): selected_index=choice.item_count-1
+			choice.set_item_metadata(choice.item_count-1,int(point["day"]))
+			if selected_date==int(point["day"]): selected_index=choice.item_count-1
 		panel.visible=choice.item_count>0
 		if choice.item_count>0:
-			choice.select(selected_index)
-			update.call(selected_index)
+			choice.select(maxi(0,selected_index))
+			update.call(choice.selected)
+			if selected_date>0 and selected_index<0:
+				focus.erase("day")
+				report.text+="\nПрежняя дата недоступна в этом периоде. Показан последний день с тренировкой."
 
-static func build(ui,root: Control,s: Dictionary) -> void:
+# 'since' in the period result has a fallback for old saves. Only describe a
+# real observation start when the ledger itself recorded it.
+static func _coverage(s: Dictionary,start: int,day: int,observed: int) -> String:
+	if observed<=0: return "За этот период завершённых матчей с записью бонуса нет."
+	var stamp: Variant=s.get("faceit_progress_since")
+	if not (stamp is int or stamp is float) or not is_finite(float(stamp)) or floorf(float(stamp))!=stamp or stamp<1 or stamp>day:
+		return "Дата начала учёта FACEIT не сохранилась. Данные могут быть неполными."
+	if int(stamp)<=start: return ""
+	var rows: Variant=s.get("faceit_progress_days")
+	var bucket: Variant=rows.get(str(int(stamp))) if rows is Dictionary else null
+	if bucket is Dictionary:
+		for key in ["warm","none"]:
+			var entry: Variant=bucket.get(key)
+			if not entry is Dictionary: continue
+			var count: Variant=entry.get("matches")
+			if (count is int or count is float) and is_finite(float(count)) and floorf(float(count))==count and count>0:
+				var date := Dates.date(int(stamp))
+				return "Данные FACEIT с %02d.%02d.%04d. Более ранние матчи не учтены."%[date["day"],date["month"],date["year"]]
+	return "За часть периода данные FACEIT не сохранились."
+
+static func build(ui,root: Control,s: Dictionary,focus: Dictionary = {}) -> void:
 	# Keep the period common to both panels, including the FACEIT sample.
 	var filters := Studio.line(root,8)
 	Studio.title(filters,"Динамика тренировок","")
@@ -182,7 +208,7 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 	evidence.name="DMFaceitEvidence"
 	evidence.mouse_filter=Control.MOUSE_FILTER_STOP
 	evidence.tooltip_text="Завершённые матчи всех аккаунтов FACEIT. «Без бонуса» не означает «без тренировки». На результат влияют роль, ELO, усталость и соперники. Сравнение само по себе не доказывает эффект разминки."
-	var days_menu := daily_detail(root,chart)
+	var days_menu := daily_detail(root,chart,focus)
 	var render := func():
 		var length := periods.get_selected_id()
 		var kind := metrics.get_selected_id()
@@ -220,7 +246,7 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		intro.visible=not chart.visible
 		hint.text="Сессии учитываются по дню начала." + (" Наведи на график, чтобы увидеть результат за день." if chart.visible else "")
 		coverage.text="%s – %s   ·   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
-		if bool(data["partial"]): coverage.text+="   ·   С дня %d история полная, более ранние данные могут быть неполными."%data["since"]
+		if bool(data["partial"]): coverage.text+="   ·   Ранние тренировки могли сохраниться не полностью."
 		if SessionClock.partly_measured(total): coverage.text+="   ·   Часть времени записана без секунд. «≥» — минимум, темп по неполному времени скрыт."
 		var comparison := Progress.faceit_period(s,day,length)
 		set_cohort(warm,comparison["warm"])
@@ -228,7 +254,9 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		readiness.text="Бонус сейчас   +%.2f"%Form.dm_warmup_bonus(ui.career)
 		var warm_count := int(comparison["warm"]["matches"])
 		var cold_count := int(comparison["none"]["matches"])
+		var range_note := _coverage(s,int(data["start"]),day,warm_count+cold_count)
 		evidence.text="Все аккаунты FACEIT. Сравнение не доказывает эффект разминки."
+		if not range_note.is_empty(): evidence.text=range_note+" "+evidence.text
 		if mini(warm_count,cold_count)<10:
 			evidence.text="Для сравнения нужно по 10 матчей. Осталось с бонусом: %d, без: %d. "%[maxi(0,10-warm_count),maxi(0,10-cold_count)]+evidence.text
 	periods.item_selected.connect(func(_i: int): render.call())

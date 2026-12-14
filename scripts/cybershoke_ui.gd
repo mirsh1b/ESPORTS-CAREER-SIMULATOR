@@ -2361,8 +2361,10 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 		"Динамика","История",
 		"Подготовка","Сравнение",
 		"Игроки DM"])
-	_personal_tabs(root.get_node("DMPersonalViewViews") as TabContainer)
-	ProgressUI.build(ui,views[0],s)
+	var tabs := root.get_node("DMPersonalViewViews") as TabContainer
+	_personal_tabs(tabs)
+	var focus := SessionReportUI.refresh_focus(ui,tabs)
+	ProgressUI.build(ui,views[0],s,focus)
 	var box := studio_panel(views[1])
 	var header := row(box,8)
 	Studio.title(header,"История тренировок","Итоги за карьеру и до 20 последних тренировок. Двойной щелчок по строке открывает отчёт.")
@@ -2404,13 +2406,15 @@ static func _build_personal(ui,root: Control,s: Dictionary) -> void:
 			_cell(item,j,str(data[j]),GREEN if j==6 and d>0 and k>d else WHITE)
 			item.set_selectable(j,true)
 			item.set_tooltip_text(j,hint)
+	var expired := SessionReportUI.restore_history(history,head,focus)
 	if head.get_child_count()==0:
 		history.hide()
 		Studio.empty(box,ui,"DMHistoryEmpty","Сессий пока нет","Заверши первую тренировку. Здесь появятся карта, время и результаты сессии.")
 	else:
 		var show_visit := func(): SessionReportUI.selected_visit(ui,history)
 		history.item_activated.connect(show_visit)
-		head.get_first_child().select(0)
+		if expired:
+			Studio.copy(box,"Не удалось найти выбранную тренировку среди последних 20. Показана самая новая.",14,Studio.GOLD,false,true)
 		var open_visit := studio_button(header,"Отчёт  ›",show_visit,"DMHistoryReport",true)
 		open_visit.size_flags_horizontal=Control.SIZE_FILL
 		open_visit.custom_minimum_size.x=105

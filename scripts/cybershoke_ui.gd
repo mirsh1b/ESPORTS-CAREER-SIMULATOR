@@ -245,18 +245,18 @@ static func build(ui,sync_roster: bool = true) -> void:
 	# One wrapping platform header, like the reference. All existing routes remain.
 	var top := HFlowContainer.new()
 	top.name="DMPlatformHeader"
-	top.add_theme_constant_override("h_separation",10)
-	top.add_theme_constant_override("v_separation",5)
+	top.add_theme_constant_override("h_separation",6)
+	top.add_theme_constant_override("v_separation",3)
 	root.add_child(top)
 	var brand := row(top,0)
 	brand.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var mark := Studio.new()
-	mark.custom_minimum_size=Vector2(45,40)
+	mark.custom_minimum_size=Vector2(38,34)
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	brand.add_child(mark)
-	Studio.copy(brand,"CYBER",23,WHITE,true)
-	Studio.copy(brand,"SHOKE",23,GREEN,true)
-	brand.custom_minimum_size.x=212
+	Studio.copy(brand,"CYBER",20,WHITE,true)
+	Studio.copy(brand,"SHOKE",20,GREEN,true)
+	brand.custom_minimum_size.x=178
 	var items := [["SERVERS","Серверы"],["RECORDS","Рекорды"],["PERSONAL","Моя статистика"],["ANALYTICS","Аналитика"],["PROFILES","Профили DM"],["SEASON","Рейтинг"],["COACH","COACH"],["SUBSCRIPTIONS","Подписки"]]
 	for info in items:
 		var b := _nav_button(ui,top,info)
@@ -267,14 +267,15 @@ static func build(ui,sync_roster: bool = true) -> void:
 	top.add_child(spacer)
 	var development := action(top,"Навыки и форма ↗",Callable(ui,"_open_career_page").bind("TRAINING"),"DMDevelopment")
 	development.size_flags_horizontal=Control.SIZE_FILL
-	development.custom_minimum_size=Vector2(196,46)
+	development.custom_minimum_size=Vector2(166,38)
+	development.add_theme_font_size_override("font_size",15)
 	development.disabled=ui.activity_busy or ui.match_busy
 	if development.disabled: development.tooltip_text="Сначала заверши текущее действие."
 	var current_plan:=DM.status(c)
 	var plan := server_strong("",15,membership_color(current_plan))
 	plan.name = "DMPlan"
 	plan.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	plan.custom_minimum_size.x = 278
+	plan.custom_minimum_size.x = 234
 	plan.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	plan.add_theme_stylebox_override("normal",style(membership_fill(current_plan),membership_color(current_plan),5))
 	top.add_child(plan)
@@ -301,18 +302,18 @@ static func _nav_button(ui,parent: Control,info: Array) -> Button:
 	var selected: bool=ui.dm_tab==info[0]
 	var b := action(parent,str(info[1]),Callable(ui,"_dm_tab").bind(str(info[0])),"DMTab_"+str(info[0]))
 	b.size_flags_horizontal=Control.SIZE_FILL
-	b.custom_minimum_size.y=46
-	b.add_theme_font_size_override("font_size",17)
+	b.custom_minimum_size.y=38
+	b.add_theme_font_size_override("font_size",16)
 	b.add_theme_font_override("font",UISizes.strong_font(UISizes.make_theme().default_font))
 	var key: String={"SERVERS":"AIM","RECORDS":"LADDER","PERSONAL":"STATS","ANALYTICS":"STATS","PROFILES":"ROSTER","SEASON":"LADDER","COACH":"TRAINING","SUBSCRIPTIONS":"CAREER"}.get(str(info[0]),"AIM")
 	b.icon=Art.nav_icon(key)
-	b.add_theme_constant_override("icon_max_width",20)
-	b.add_theme_constant_override("h_separation",8)
+	b.add_theme_constant_override("icon_max_width",18)
+	b.add_theme_constant_override("h_separation",6)
 	var font := b.get_theme_font("font")
-	b.custom_minimum_size.x=ceili(font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,17).x+57)
+	b.custom_minimum_size.x=ceili(font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+43)
 	var skin := style(Color("#12332f") if selected else BG,GREEN,6)
 	skin.set_border_width_all(0)
-	skin.border_width_bottom=3 if selected else 0
+	skin.border_width_bottom=2 if selected else 0
 	skin.set_corner_radius_all(4)
 	b.add_theme_stylebox_override("normal",skin)
 	b.add_theme_stylebox_override("hover",style(ALT,GREEN,6))
@@ -1993,9 +1994,9 @@ static func _personal_tabs(tabs: TabContainer) -> void:
 	for state in ["tab_selected","tab_unselected","tab_hovered"]:
 		var ink := GREEN if state=="tab_selected" else EDGE
 		var bg := Color("#16352f") if state=="tab_selected" else (ALT if state=="tab_hovered" else PANEL)
-		var cap := style(bg,ink,10)
-		cap.content_margin_left=22
-		cap.content_margin_right=22
+		var cap := style(bg,ink,7)
+		cap.content_margin_left=16
+		cap.content_margin_right=16
 		cap.set_border_width_all(0)
 		cap.border_width_bottom=2
 		cap.set_corner_radius_all(3)

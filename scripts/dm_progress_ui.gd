@@ -28,24 +28,40 @@ static func duration(ui,parent: Control,connected: bool) -> void:
 	p.item_selected.connect(func(i: int):
 		if not ui.activity_busy: ui.set_meta("dm_target_minutes",p.get_item_id(i)))
 
-# One aligned pair of rows, always over the same period and only for
-# completed matches with an observed warm-up state.
-static func cohort_line(parent: Control,key: String,caption: String,tint: Color) -> Array[Label]:
-	var box := Studio.tile(parent,Studio.TILE,13)
-	var row := Studio.line(box,6)
-	var title := Studio.copy(row,caption,17,tint,true)
-	title.name=key
-	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	title.size_flags_stretch_ratio=1.35
-	var fields: Array[Label]=[]
-	for tag in ["Матчи","Победы","Рейтинг","K/D","Первые дуэли","Усталость","Бонус"]:
-		var block := VBoxContainer.new()
-		block.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		block.add_theme_constant_override("separation",1)
-		row.add_child(block)
-		Studio.copy(block,tag,14,MUTED)
-		fields.append(Studio.copy(block,"—",20,Studio.INK,true))
-	return fields
+# Shared columns keep both cohorts aligned; no relative bar or winner
+# is inferred from incomplete samples. Counts always remain visible.
+static func comparison_grid(parent: Control,warm: Array[Label],cold: Array[Label]) -> void:
+	var grid := GridContainer.new()
+	grid.columns=3
+	grid.add_theme_constant_override("h_separation",2)
+	grid.add_theme_constant_override("v_separation",2)
+	parent.add_child(grid)
+	var labels := ["Показатель","Матчи","Победы","Рейтинг","K/D","Первые дуэли","Усталость","Бонус"]
+	for i in range(labels.size()):
+		for col in range(3):
+			var value: String = labels[i] if col==0 else ("С бонусом DM" if col==1 else "Без бонуса DM")
+			var ink := MUTED if col==0 else (Studio.MINT if col==1 else Studio.ICE)
+			var cell := Studio.copy(grid,value if i==0 or col==0 else "—",14 if i==0 or col==0 else 17,ink if i==0 or col==0 else Studio.INK,i==0 or col>0)
+			cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if col==0 else HORIZONTAL_ALIGNMENT_CENTER
+			cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			var fill := Studio.TILE if i%2==1 else Studio.SURFACE
+			var skin := Studio.slab(fill.lerp(ink,0.10) if i==0 else fill,Color.TRANSPARENT,5)
+			skin.set_corner_radius_all(3)
+			cell.add_theme_stylebox_override("normal",skin)
+			if col>0:
+				if i==0: cell.name="DMFaceitWarm" if col==1 else "DMFaceitNone"
+				elif col==1: warm.append(cell)
+				else: cold.append(cell)
+
+static func metric_card(parent: Control,caption: String) -> Label:
+	var tile := Studio.tile(parent,Studio.TILE,8)
+	tile.add_theme_constant_override("separation",1)
+	Studio.copy(tile,caption,14,MUTED,false,true)
+	var value := Studio.copy(tile,"—",23,Studio.INK,true)
+	value.clip_text=true
+	value.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	return value
 
 static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 	var n := int(e["matches"])
@@ -61,42 +77,109 @@ static func set_cohort(fields: Array[Label],e: Dictionary) -> void:
 	fields[5].text="%.1f"%(float(e["fatigue"])/n)
 	fields[6].text="+%.2f"%(float(e["bonus"])/n)
 
+# Inspect a day without needing a precise hover over a narrow 90-day bar.
+# The list contains only recorded sessions; gaps are not presented as zeroes.
+static func daily_detail(parent: Control,chart: Chart) -> Callable:
+	var box := Studio.tile(parent,Studio.SURFACE,10)
+	box.name="DMProgressDay"
+	var controls := Studio.line(box,8)
+	var heading := Studio.copy(controls,"День тренировки",17,Studio.INK,true)
+	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var choice := OptionButton.new()
+	choice.name="DMProgressDayChoice"
+	choice.custom_minimum_size=Vector2(124,34)
+	choice.add_theme_font_size_override("font_size",15)
+	choice.tooltip_text="Выбери день с завершённой тренировкой"
+	controls.add_child(choice)
+	var report := Studio.copy(controls,"",16,Studio.MINT,true,true)
+	report.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	report.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	var update := func(index: int):
+		if index<0 or index>=choice.item_count: return
+		var point: Dictionary=chart.points[choice.get_item_id(index)]
+		var gain := 0.0
+		for delta in point.get("gain",{}).values(): gain+=float(delta)
+		report.text="Сессии: %d    ·    %d мин    ·    K / D: %d / %d    ·    В голову: %d    ·    Навыки: +%.3f"%[point["sessions"],point.get("minutes",0),point.get("k",0),point.get("d",0),point.get("hs",0),gain]
+	choice.item_selected.connect(update)
+	var panel := box.get_parent() as PanelContainer
+	return func(points: Array):
+		var selected_date := str(choice.get_item_metadata(choice.selected)) if choice.selected>=0 else ""
+		choice.clear()
+		var selected_index := 0
+		for index in range(points.size()-1,-1,-1):
+			var point: Dictionary=points[index]
+			if int(point.get("sessions",0))<1: continue
+			choice.add_item(str(point["label"]),index)
+			choice.set_item_metadata(choice.item_count-1,str(point["day"]))
+			if selected_date==str(point["day"]): selected_index=choice.item_count-1
+		panel.visible=choice.item_count>0
+		if choice.item_count>0:
+			choice.select(selected_index)
+			update.call(selected_index)
+
 static func build(ui,root: Control,s: Dictionary) -> void:
-	var box := Studio.tile(root)
-	box.name="DMProgressCard"
-	var filters := Studio.line(box)
-	var heading := Studio.title(filters,"Динамика тренировок","")
-	var hint := Studio.copy(heading,"",15,MUTED,false,true)
+	# Keep the period common to both panels, including the FACEIT sample.
+	var filters := Studio.line(root,8)
+	Studio.title(filters,"Динамика тренировок","")
 	var items := []
 	for days in [7,30,90]: items.append(["%d дней"%days,days])
 	var periods := picker(filters,"DMProgressPeriod",items,int(ui.get_meta("dm_progress_period",30)))
+	periods.tooltip_text="Период для тренировок и сравнения матчей FACEIT"
 	var metrics := picker(filters,"DMProgressMetric",[["Минуты DM",0],["K/min",1],["HS%",2],["Прирост навыков",3]],int(ui.get_meta("dm_progress_metric",0)))
+	metrics.tooltip_text="Показатель на графике тренировок"
 	for filter in [periods,metrics]:
 		filter.size_flags_horizontal=Control.SIZE_FILL
 		filter.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		filter.custom_minimum_size=Vector2(218 if filter==metrics else 152,43)
+		filter.custom_minimum_size=Vector2(189 if filter==metrics else 125,37)
 		filter.clip_text=true
-	var kpis := Studio.line(box)
+		filter.add_theme_font_size_override("font_size",15)
+		filter.add_theme_stylebox_override("normal",Studio.slab(Studio.TILE,Studio.EDGE,6))
+	var columns := BoxContainer.new()
+	columns.add_theme_constant_override("separation",9)
+	columns.vertical=Studio.Fonts.workspace_size(ui).x<1220
+	root.add_child(columns)
+	# Measure the scroll viewport, not a row widened by its own minimum size.
+	var viewport := root.get_parent() as ScrollContainer
+	if viewport!=null:
+		var fit := func():
+			if viewport.size.x>0: columns.vertical=viewport.size.x<1220
+		viewport.resized.connect(fit)
+		fit.call()
+	var box := Studio.tile(columns,Studio.SURFACE,12)
+	box.name="DMProgressCard"
+	(box.get_parent() as Control).size_flags_stretch_ratio=1.8
+	var kpis := Studio.line(box,6)
 	var values: Array[Label]=[]
 	for metric_title in ["Тренировки","Время на сервере","K/D","HS%","K/min"]:
-		values.append(Studio.metric(kpis,metric_title,"—"))
+		values.append(metric_card(kpis,metric_title))
+	var graph_top := Studio.line(box,8)
+	var graph_label := Studio.copy(graph_top,"",17,Studio.INK,true)
+	var coverage := Studio.copy(graph_top,"",14,MUTED,false,true)
+	coverage.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	coverage.name="DMProgressCoverage"
 	var chart := Chart.new()
 	chart.name="DMProgressChart"
 	chart.studio_mode=true
+	chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	box.add_child(chart)
-	var intro := Studio.empty(box,ui,"DMProgressEmpty","За этот период тренировок нет","Выбери другой период или начни сессию на сервере DM. Здесь появятся время, точность и прирост навыков.")
-	var coverage := Studio.copy(box,"",14,MUTED,false,true)
-	coverage.name="DMProgressCoverage"
-	var faceit := Studio.tile(root)
+	var intro := Studio.empty(box,ui,"DMProgressEmpty","За этот период тренировок нет","Выбери другой период или начни сессию на сервере DM.")
+	var hint := Studio.copy(box,"",14,MUTED,false,true)
+	var faceit := Studio.tile(columns,Studio.SURFACE,12)
 	faceit.name="DMFaceitEffect"
 	var header := Studio.line(faceit)
-	Studio.title(header,"Разминка перед FACEIT","Для бонуса: от 9 до 30 минут DM при усталости ниже 35.")
-	var readiness := Studio.copy(header,"",19,Studio.MINT,true)
-	readiness.add_theme_stylebox_override("normal",Studio.slab(Color("#10332e"),Color("#23574e"),9))
-	var warm := cohort_line(faceit,"DMFaceitWarm","С бонусом DM",Studio.MINT)
-	var cold := cohort_line(faceit,"DMFaceitNone","Без бонуса DM",Studio.ICE)
-	var evidence := Studio.copy(faceit,"",15,MUTED,false,true)
+	var heading := Studio.copy(header,"Разминка перед FACEIT",19,Studio.INK,true,true)
+	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var readiness := Studio.copy(header,"",16,Studio.MINT,true)
+	readiness.add_theme_stylebox_override("normal",Studio.slab(Color("#10332e"),Color("#23574e"),6))
+	Studio.copy(faceit,"Для бонуса: 9–30 минут DM при усталости ниже 35.",14,MUTED,false,true)
+	var warm: Array[Label]=[]
+	var cold: Array[Label]=[]
+	comparison_grid(faceit,warm,cold)
+	var evidence := Studio.copy(faceit,"",14,MUTED,false,true)
 	evidence.name="DMFaceitEvidence"
+	evidence.mouse_filter=Control.MOUSE_FILTER_STOP
+	evidence.tooltip_text="Завершённые матчи всех аккаунтов FACEIT. «Без бонуса» не означает «без тренировки». На результат влияют роль, ELO, усталость и соперники. Сравнение само по себе не доказывает эффект разминки."
+	var days_menu := daily_detail(root,chart)
 	var render := func():
 		var length := periods.get_selected_id()
 		var kind := metrics.get_selected_id()
@@ -110,26 +193,38 @@ static func build(ui,root: Control,s: Dictionary) -> void:
 		var texts := [str(total["sessions"]),"%d мин"%mins,Duels.kd([kills,total["d"]]),"%.1f%%"%(100.0*float(total["hs"])/kills) if kills>0 else "—","%.2f"%(float(kills)/mins) if mins>0 else "—"]
 		for i in range(values.size()):
 			values[i].text=texts[i]
-			values[i].add_theme_color_override("font_color",Studio.MINT if i==[1,4,3,-1][kind] else Studio.INK)
+			values[i].tooltip_text=texts[i]
+			values[i].mouse_filter=Control.MOUSE_FILTER_STOP
+			var active: bool=i==[1,4,3,-1][kind]
+			var accent := Studio.ICE if kind in [1,3] else Studio.MINT
+			values[i].add_theme_color_override("font_color",accent if active else Studio.INK)
+			var card := values[i].get_parent().get_parent() as PanelContainer
+			var skin := Studio.slab(Studio.TILE.lerp(accent,0.07) if active else Studio.TILE,accent if active else Studio.EDGE,8)
+			if active: skin.border_width_top=3
+			card.add_theme_stylebox_override("panel",skin)
 		var points: Array=data["points"]
 		for point in points:
 			var date := Dates.date(int(point["day"]))
 			point["label"]="%02d.%02d"%[int(date["day"]),int(date["month"])]
 		chart.configure(points,kind,["","","%",""][kind])
-		chart.custom_minimum_size.y=247
+		days_menu.call(points)
+		chart.custom_minimum_size.y=220
+		graph_label.text=metrics.get_item_text(metrics.selected)
 		chart.empty_message="Недостаточно данных для этого показателя"
-		chart.visible=mins>0
+		chart.visible=int(total["sessions"])>0
 		intro.visible=not chart.visible
 		hint.text="Сессии учитываются по дню начала." + (" Наведи на график, чтобы увидеть результат за день." if chart.visible else "")
-		coverage.text="%s - %s   /   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
+		coverage.text="%s – %s   ·   Игровых дней: %d"%[str(points.front().get("label","—")),str(points.back().get("label","—")),points.size()] if not points.is_empty() else "—"
 		if bool(data["partial"]): coverage.text+="   ·   С дня %d история полная, более ранние данные могут быть неполными."%data["since"]
 		var comparison := Progress.faceit_period(s,day,length)
 		set_cohort(warm,comparison["warm"])
 		set_cohort(cold,comparison["none"])
 		readiness.text="Бонус сейчас   +%.2f"%Form.dm_warmup_bonus(ui.career)
-		evidence.text="Завершённые матчи всех аккаунтов FACEIT. «Без бонуса» не означает «без тренировки». На результат влияют роль, ELO, усталость и соперники. Сравнение само по себе не доказывает эффект разминки."
-		if mini(int(comparison["warm"]["matches"]),int(comparison["none"]["matches"]))<10:
-			evidence.text+="\nДля сравнения нужно хотя бы по 10 матчей в каждой группе."
+		var warm_count := int(comparison["warm"]["matches"])
+		var cold_count := int(comparison["none"]["matches"])
+		evidence.text="Все аккаунты FACEIT. Сравнение не доказывает эффект разминки."
+		if mini(warm_count,cold_count)<10:
+			evidence.text="Для сравнения нужно по 10 матчей. Осталось с бонусом: %d, без: %d. "%[maxi(0,10-warm_count),maxi(0,10-cold_count)]+evidence.text
 	periods.item_selected.connect(func(_i: int): render.call())
 	metrics.item_selected.connect(func(_i: int): render.call())
 	render.call()

@@ -134,11 +134,13 @@ func _linked(node: int) -> bool:
 	return true
 
 func occupy(n: int) -> void:
-	# Dust adds connected loops in pairs rather than opening a one-way spur.
+	# Each map opens connected circuits for the current population.
 	# A departing crowd never warps survivors or fences
 	# them in: outlying streets simply lead back to the remaining area.
 	var count := clampi(3+floori(float(n-5)*6.0/15.0),2,9)
 	if plan.map_id == Layout.Maps.DUST: count = Layout.Dust.sector_count(n)
+	if plan.map_id == Layout.Maps.MIRAGE: count = Layout.Mirage.sector_count(n)
+	if plan.map_id == Layout.Maps.INFERNO: count = Layout.Inferno.sector_count(n)
 	if count == population: return
 	population = count
 	districts = plan.order.slice(0,count)
@@ -163,6 +165,8 @@ func occupy(n: int) -> void:
 		for j in count_here:
 			var spot := p.lerp(q,(j+0.5)/count_here)
 			if plan.map_id == Layout.Maps.DUST and not Layout.Dust.clear_start(spot): continue
+			if plan.map_id == Layout.Maps.MIRAGE and not Layout.Mirage.clear_start(spot): continue
+			if plan.map_id == Layout.Maps.INFERNO and not Layout.Inferno.clear_start(spot): continue
 			if plan.walkable(spot,1.34):
 				sockets.append({"p":spot,"a":a,"b":b})
 	# Reverse breadth-first transport only for people walking in from a

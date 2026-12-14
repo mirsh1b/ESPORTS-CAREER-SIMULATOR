@@ -1510,8 +1510,11 @@ func _build_overview() -> void:
 	overview_complete=page_container.get_child_count()>0
 
 
+func _showing_faceit_archive() -> bool:
+	return active_page=="FACEIT" and has_meta("faceit_archive_view") and not room_open and not match_busy and not activity_busy and not role_selecting
+
 func _build_faceit() -> void:
-	if has_meta("faceit_archive_view") and not room_open and not match_busy and not activity_busy and not role_selecting:
+	if _showing_faceit_archive():
 		load("res://scripts/profile_match_details_ui.gd").build_archive(self,page_container)
 		return
 	if role_selecting:
@@ -3958,7 +3961,7 @@ func _back_from_link_identity(id: String) -> void:
 	_show_page(return_page)
 	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",int(origin.get("scroll",0)))
 
-func _open_profile(id: String, requested_tab: String = "") -> void:
+func _open_profile(id: String, requested_tab: String = "", restored_view: int = -1) -> void:
 	# Legacy callers default to LINK outside FACEIT; explicit account
 	# requests and anonymous accounts must stay on the FACEIT platform.
 	if career.is_empty() or id.is_empty(): return
@@ -4002,6 +4005,9 @@ func _open_profile(id: String, requested_tab: String = "") -> void:
 		profile_tab="FACEIT"
 		var relationship_index:=5 if id!="you" else 4
 		set_meta("ProfileFACEITView",relationship_index if requested_tab=="RIVAL" or (requested_tab=="SOCIAL" and not room_open) else (3 if requested_tab=="SOCIAL" else 0))
+	# A return from a recorded match already knows the desired subview.
+	# Install it before building the profile or updating browser history.
+	if restored_view>=0: set_meta("ProfileFACEITView",restored_view)
 	profile_id = id
 	profile_return = active_page if active_page != "PROFILE" else profile_return
 	_show_page("PROFILE")
@@ -6552,7 +6558,7 @@ func _live_page_interval() -> int:
 	match active_page:
 		"LIVE": return 3
 		"CYBERSHOKE": return 0 if dm_tab=="SERVERS" else 15
-		"FACEIT": return 0 if faceit_tab in ["ACCOUNTS","AVATARS"] or room_open else 15
+		"FACEIT": return 0 if faceit_tab in ["ACCOUNTS","AVATARS"] or room_open or _showing_faceit_archive() else 15
 		"AIM": return 0 if aim_tab=="CUPS" else 15
 		"SOCIAL","INBOX","DARKNET": return 15
 		"PROFILE": return 15

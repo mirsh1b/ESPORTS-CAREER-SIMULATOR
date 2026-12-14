@@ -1040,9 +1040,7 @@ static func build_archive(ui, parent: Control) -> void:
 		if return_stats:
 			ui._show_page("STATS")
 		else:
-			ui._open_profile(str(profile["id"]),str(context["tab"]))
-			ui.set_meta("ProfileFACEITView",context["view"])
-			ui._show_page("PROFILE")
+			ui._open_profile(str(profile["id"]),str(context["tab"]),int(context["view"]))
 		ui.page_scroll.set_deferred("scroll_vertical",int(context["scroll"])),false)
 	back.custom_minimum_size=Vector2(184,30 if tight else 34)
 	back.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -1058,6 +1056,7 @@ static func build_archive(ui, parent: Control) -> void:
 	var best:=RatingPanel.best_recorded(card)
 	var party_info:=MatchParties.index(card,card.get("scoreboard",[]),ui.ui_language=="ru")
 	var show:=func(key: String):
+		context["section"]=key
 		Analysis.clear(body)
 		for tab_key in tab_buttons:
 			_archive_tab_skin(tab_buttons[tab_key],tab_key==key)
@@ -1074,4 +1073,5 @@ static func build_archive(ui, parent: Control) -> void:
 		tab_button.custom_minimum_size=Vector2(86 if key=="ELO" else 110,32 if tight else 40)
 		nav.add_child(tab_button)
 		tab_buttons[key]=tab_button
-	show.call("TABLE")
+	var section:=str(context.get("section","TABLE"))
+	show.call(section if tab_buttons.has(section) else "TABLE")

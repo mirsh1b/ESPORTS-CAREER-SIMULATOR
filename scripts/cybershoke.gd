@@ -1473,12 +1473,15 @@ static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Di
 static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary,detached: bool=false,live_ticks: int=0) -> Dictionary:
 	var rows: Array=s["servers"][index]["rows"]
 	var n := rows.size()
-	var rng := RandomNumberGenerator.new()
-	rng.seed = ("dm-score/%d/%d/%d"%[index,end,minutes]).hash()
+	var rng: RandomNumberGenerator
 	var counts := {}
 	var active: Dictionary = s["session"]
 	var connected := not active.is_empty() and int(active.get("server",-1))==index
-	var encounters: Dictionary = active.get("encounters",{}) if connected else {}
+	var encounters := {}
+	if live_ticks<=0:
+		rng = RandomNumberGenerator.new()
+		rng.seed = ("dm-score/%d/%d/%d"%[index,end,minutes]).hash()
+		if connected: encounters = active.get("encounters",{})
 	var slice_pairs := {}
 	var profiles := {}
 	# Live score updates are not new ELITE qualification windows. Keep
@@ -1487,7 +1490,7 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 	for p in rows:
 		if defer_contacts and n>=6 and int(p.get("sample_minutes",0))+minutes==WINDOW:
 			defer_contacts = false
-		counts[p["id"]] = [0,0,0]
+		if live_ticks<=0: counts[p["id"]] = [0,0,0]
 		var profile := _row_profile(c,p)
 		if not profile.is_empty():
 			profiles[p["id"]] = profile
@@ -1512,22 +1515,23 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 		weights.append(weight)
 		total_weight += weight
 		prefix.append(total_weight)
-	var journey = DMRoute.prepare_live(active,rows,weights,live_ticks,end,profiles) if connected and not detached and live_ticks>0 else null
-	var budget := Vector2i.ZERO
-	# Manual sessions use actual contacts exclusively. The planner, like
-	# an NPC-only server, settles whole minutes without creating a scene.
-	if live_ticks<=0:
-		budget = BackgroundCadence.budget(s["servers"][index],n,total_weight,minutes)
-	var events: int = journey.pairs.size() if journey else budget.x
+	if live_ticks>0:
+		# This is only the live projection. Minute.seal owns the one real
+		# combat packet and its seed, after the route has recorded contacts.
+		var journey: Trail = DMRoute.prepare_live(active,rows,weights,live_ticks,end,profiles) if connected and not detached else null
+		var live := {"journey":journey,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight}
+		return {"packet":live,"profiles":profiles,"base_power":total_base_power}
+	# The planner and NPC-only servers settle whole minutes with the
+	# same original budget, weights and combat seed as before.
+	var budget := BackgroundCadence.budget(s["servers"][index],n,total_weight,minutes)
 	var ranking := {}
-	var packet := {"rows":rows.duplicate(true) if detached else rows,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight,"events":events,"rng":rng,"counts":counts,"connected":connected,"encounters":encounters,"slice_pairs":slice_pairs,"ranking":ranking}
-	if live_ticks<=0: packet[BackgroundCadence.FRACTION] = budget.y
+	var packet := {"rows":rows.duplicate(true) if detached else rows,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight,"events":budget.x,"rng":rng,"counts":counts,"connected":connected,"encounters":encounters,"slice_pairs":slice_pairs,"ranking":ranking}
+	packet[BackgroundCadence.FRACTION] = budget.y
 	if defer_contacts: packet["defer_contacts"] = true
-	if journey:
-		packet["journey"] = journey
 	return {"packet":packet,"profiles":profiles,"base_power":total_base_power}
 
 static func _roll_slice_packet(packet: Dictionary,wave_context: Dictionary={}) -> void:
+	if int(packet["events"])<=0: return
 	var prefix: Array[float]=packet["prefix"]
 	var weights: Array[float]=packet["weights"]
 	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet["rng"],packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context,packet.get("journey"))

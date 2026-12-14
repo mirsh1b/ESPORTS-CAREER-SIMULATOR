@@ -6,6 +6,8 @@ extends RefCounted
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const Route = preload("res://scripts/dm_view/cadence.gd")
 const Receipt = preload("res://scripts/dm_view/ledger.gd")
+# Empty receipts are never passed to the mutable combat kernel.
+const QUIET_COUNTS := [0,0,0]
 var flush_pending: Callable
 var session: Dictionary
 var index: int
@@ -71,18 +73,27 @@ func begin(prepared: Dictionary,rows: Array) -> bool:
 	return true
 
 func _start_packet(path: Trail) -> void:
-	var rng := RandomNumberGenerator.new()
-	# Seed by simulated receipt boundary, never host frames or UI speed.
-	rng.seed = ("dm-live/%d/%d/%d/%d"%[index,serial,start,ticks]).hash()
-	var counts := {}
-	for row in roster: counts[row.id] = [0,0,0]
-	packet = {"rows":roster,"connected":true,"journey":path,"rng":rng,
-		"counts":counts,"encounters":session.encounters,"slice_pairs":{},"ranking":{}}
-	packet.merge(inputs)
+	packet = {"journey":path}
 
 func seal() -> void:
 	var path: Trail = packet.journey
-	packet["events"] = path.pairs.size()
+	var contacts := path.pairs.size()
+	var counts := {}
+	for row in roster: counts[row.id] = [0,0,0] if contacts>0 else QUIET_COUNTS
+	packet["events"] = contacts
+	packet["counts"] = counts
+	packet["slice_pairs"] = {}
+	packet["ranking"] = {}
+	if contacts>0:
+		# ticks is the committed prefix and only advances in account().
+		# This is the same seed as at packet start, regardless of UI mode.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = ("dm-live/%d/%d/%d/%d"%[index,serial,start,ticks]).hash()
+		packet["rng"] = rng
+		packet["rows"] = roster
+		packet["connected"] = true
+		packet["encounters"] = session.encounters
+		packet.merge(inputs)
 	var ticket := Receipt.reserve(session,roster,start,0,path)
 	if ticket:
 		Receipt.gestures(ticket,profiles)

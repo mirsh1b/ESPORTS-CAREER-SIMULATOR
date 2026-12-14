@@ -8,6 +8,7 @@ signal local_streak_reset
 # Delivery may contain multiple short slices split at a roster/sample boundary.
 const Ledger = preload("res://scripts/dm_view/ledger.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
+const Travel = preload("res://scripts/dm_view/travel_curve.gd")
 const Beat = preload("res://scripts/dm_view/beat.gd")
 const BurstPose = preload("res://scripts/dm_view/burst_pose.gd")
 const HISTORY := 5
@@ -42,6 +43,7 @@ var _event_index := 0
 var _completed := 0
 var _played := 0.0
 var _beat: Beat
+var _travel: Travel
 var _queue := []
 var _overshoot := 0.0
 var _defer_tail := false
@@ -89,6 +91,7 @@ func _begin(s: Ledger.Receipt) -> void:
 	for i in s.path.profiles.size():
 		people[s.roster[i].id]["route_profile"] = s.path.profiles[i]
 	_beat = Beat.new(s)
+	_travel = null
 
 func receive(delivery: Dictionary, roster: Array, current: Dictionary) -> void:
 	# A fixed receipt can land just *before* this frame's final advance.
@@ -270,8 +273,18 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 		# A new life starts at its own spawn frame. Never blend across a
 		# respawn, a wall or a roster swap.
 		if flags>>Trail.GENERATION == after.states[i]>>Trail.GENERATION:
-			point = a.lerp(b,offset)
-			point.y = lerp_angle(a.y,b.y,offset)
+			var slide := offset
+			var pivot := offset
+			# Keep integral samples (including the reveal epsilon) exact.
+			# Preserve the original precision on the camera anchor and
+			# everyone with an event in this receipt, including the approach.
+			if not mark and s.roster[i].id!="you" and offset>0.00002 and offset<0.99998 and tick+1<frames.size():
+				if not _travel: _travel = Travel.new(s,_beat)
+				var shift := _travel.correction(i,tick,offset)
+				slide += shift.x
+				pivot += shift.y
+			point = a.lerp(b,slide)
+			point.y = lerp_angle(a.y,b.y,pivot)
 		if mark and time>=mark.tick:
 			if position<mark.reveal:
 				flags &= ~Trail.DOWN
@@ -363,6 +376,7 @@ func _advance(step: float, animate: bool) -> Array:
 			_settle_tail()
 		_slices.clear()
 		_beat = null
+		_travel = null
 	elif not candidates.is_empty():
 		_rank()
 	var shown := []

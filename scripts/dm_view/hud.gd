@@ -511,23 +511,35 @@ func _quick_summary(row: Dictionary, x: float, y: float, w: float) -> void:
 	_tag(x+w-10-right,y+20,detail,px,TEAL if own else GOLD)
 
 func _radar() -> void:
-	if size.x < 936 or _world.size.y < 478: return
-	var r := Rect2(16,_world.end.y-153,184,137)
+	var compact := size.x < 936.0 or _world.size.y < 478.0
+	if compact and (size.x < 600.0 or _world.size.y < 265.0): return
+	var radar_scale := 0.68 if compact else 1.0
+	var panel_size := Vector2(184,137)*radar_scale
+	var r := Rect2(Vector2(16.0,_world.end.y-16.0-panel_size.y),panel_size)
+	# Keep the middle of a small arena free. The feed and respawn panel
+	# have already registered their actual bounds before the radar draws.
+	if compact:
+		var room := r.grow(6.0)
+		if not _world.encloses(room): return
+		for reserved: Rect2 in _blockers:
+			if room.intersects(reserved): return
 	_box(r,GLASS)
 	_blockers.append(r.grow(2))
 	var c := r.get_center()
-	var field := Rect2(c-Vector2(85,62),Vector2(170,124))
+	var field := Rect2(c-Vector2(85,62)*radar_scale,Vector2(170,124)*radar_scale)
 	var observer: Runner = stage.crowd.players["you"]
 	var origin := Layout.ground(observer.position)
 	var bearing := Layout.ground(observer.transform.basis.x)
-	var rate := 3.124
+	# Scale both the drawing rectangle and pixels per metre. The compact
+	# map covers the same streets; neither range nor sightings grow.
+	var rate := 3.124*radar_scale
 	MapRadar.draw(self,stage.crowd.plan,field,origin,rate)
 	_tag(field.end.x-11,field.position.y+11,"N",11,PALE)
 	if ear_clock>0 and origin.distance_squared_to(ear_at)>0.12:
 		var angle := (ear_at-origin).angle()
 		var tint := Color(LEMON,0.85*smoothstep(0.0,0.28,ear_clock))
-		draw_arc(c,37,angle-0.35,angle+0.35,12,tint,3.0,true)
-		draw_arc(c,43,angle-0.27,angle+0.27,11,tint,1.9,true)
+		draw_arc(c,37.0*radar_scale,angle-0.35,angle+0.35,12,tint,3.0*radar_scale,true)
+		draw_arc(c,43.0*radar_scale,angle-0.27,angle+0.27,11,tint,1.9*radar_scale,true)
 	for runner: Runner in stage.crowd.render_order:
 		if not runner.visible: continue
 		var xz := Layout.ground(runner.position)
@@ -540,20 +552,21 @@ func _radar() -> void:
 		var tone := TEAL if own else (LEMON if runner.fired>0.0 else MILK)
 		if own:
 			var direction := Vector2(-stage.camera.transform.basis.z.x,-stage.camera.transform.basis.z.z).normalized()
-			draw_colored_polygon(PackedVector2Array([dot,dot+direction.rotated(-0.49)*26,dot+direction.rotated(0.49)*26]),Color("#42e8cc43"))
+			var cone := 26.0*radar_scale
+			draw_colored_polygon(PackedVector2Array([dot,dot+direction.rotated(-0.49)*cone,dot+direction.rotated(0.49)*cone]),Color("#42e8cc43"))
 			# The small line follows the runner; the translucent cone
 			# above follows the camera when it orbits the runner.
-			draw_line(dot+bearing*5.2,dot+bearing*12.3,TEAL,1.9,true)
+			draw_line(dot+bearing*(5.2*radar_scale),dot+bearing*(12.3*radar_scale),TEAL,1.9*radar_scale,true)
 		if runner.action_age < 0.256 and not runner.falling:
 			var target := Layout.ground(runner.last_target)
 			var end := c+(target-origin)*rate
 			if field.has_point(end) and stage.crowd.plan.clear(origin,target):
-				draw_line(dot,end,Color(LEMON,0.82),1.6,true)
+				draw_line(dot,end,Color(LEMON,0.82),1.6*radar_scale,true)
 		if runner.falling:
-			draw_line(dot+Vector2(-3,3),dot+Vector2(3,-3),RED,1.6,true)
-			draw_line(dot-Vector2.ONE*3,dot+Vector2.ONE*3,RED,1.6,true)
+			draw_line(dot+Vector2(-3,3)*radar_scale,dot+Vector2(3,-3)*radar_scale,RED,1.6*radar_scale,true)
+			draw_line(dot-Vector2.ONE*(3.0*radar_scale),dot+Vector2.ONE*(3.0*radar_scale),RED,1.6*radar_scale,true)
 		else:
-			draw_circle(dot,5.3 if own else 3.3,tone,true,-1,true)
+			draw_circle(dot,(5.3 if own else 3.3)*radar_scale,tone,true,-1,true)
 
 func _on_screen(r: Rect2) -> bool:
 	if not _world.encloses(r): return false

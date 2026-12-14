@@ -22,6 +22,21 @@ func _run() -> void:
 	var expected:=JSON.stringify(snapshot,"",true,true)
 	assert(first.get("digest","")==expected.sha256_text())
 	assert(Codec.read_text(base)==expected and Codec.verify_digest(base,first["digest"]))
+	var checked:=Codec.read_dictionary_with_file_digest(base)
+	assert(checked["digest"]==FileAccess.get_sha256(base))
+	assert(checked["data"]==Codec.read_dictionary(base))
+	# Extra bytes are not part of a complete checkpoint, even if its raw
+	# digest and all of the former frames are otherwise correct.
+	var corrupt_path:=base+".trailing"
+	assert(DirAccess.copy_absolute(base,corrupt_path)==OK)
+	var corrupt:=FileAccess.open(corrupt_path,FileAccess.READ_WRITE)
+	assert(corrupt!=null)
+	corrupt.seek_end()
+	corrupt.store_8(0)
+	corrupt.close()
+	assert(Codec.read_dictionary_with_file_digest(corrupt_path).get("data",{}).is_empty())
+	assert(not Codec.verify_digest(corrupt_path,first["digest"]))
+	DirAccess.remove_absolute(corrupt_path)
 	assert(int(first["encoded_frames"])>0)
 	career["day"]=2
 	career["unknown_future"]["text"]="новые данные"

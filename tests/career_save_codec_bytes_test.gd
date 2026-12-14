@@ -30,6 +30,8 @@ func _run() -> void:
 	assert(Codec.read_text(path)==large)
 	assert(Codec.verify_digest(path,large.sha256_text()))
 	assert(not Codec.verify_digest(path,small.sha256_text()))
+	var legacy_read:=Codec.read_dictionary_with_file_digest(path)
+	assert(legacy_read["digest"]==FileAccess.get_sha256(path) and legacy_read["data"]==JSON.parse_string(large))
 	# Corrupt checksum, valid compressed payload.
 	file=FileAccess.open(path,FileAccess.READ_WRITE)
 	file.seek(12)

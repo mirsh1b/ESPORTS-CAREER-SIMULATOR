@@ -44,6 +44,29 @@ static func read_text(path: String) -> String:
 static func read_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
 	var streamed:=_read_sectioned_dictionary(path,identity_only,progress,rehydrate)
 	if not streamed.is_empty(): return streamed
+	return _read_dictionary_fallback(path,identity_only,progress,rehydrate)
+
+# Capture the physical SHA-256 from the exact NRZ2 bytes parsed on this one
+# open handle. The manager still independently rechecks the live file after
+# parsing and again at slot handover. Never substitute the logical JSON hash.
+# Legacy fallback still takes its independent before/after hashes.
+static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
+	var physical:=HashingContext.new()
+	var can_capture:=physical.start(HashingContext.HASH_SHA256)==OK
+	if can_capture:
+		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical)
+		if not streamed.is_empty():
+			var digest:=physical.finish().hex_encode()
+			return {"data":streamed,"digest":digest} if digest.length()==64 else {}
+	var before:=FileAccess.get_sha256(path)
+	if before.length()!=64: return {}
+	# Some NRZ2 files aren't section-framed. Don't retry the section parser;
+	# if the optional hash couldn't start, keep the old non-capturing route.
+	var data:=_read_dictionary_fallback(path,false,progress,rehydrate) if can_capture else read_dictionary(path,false,progress,rehydrate)
+	return {"data":data,"digest":before}
+
+
+static func _read_dictionary_fallback(path: String,identity_only: bool,progress: Callable,rehydrate: Callable) -> Dictionary:
 	if progress.is_valid(): progress.call("decode",0,0)
 	var raw:=_read_bytes(path,"",progress)
 	if raw.is_empty(): return {}
@@ -98,16 +121,21 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
 	# extent for the sequential read, then recheck the actual end at commit.
 	var file_bytes:=file.get_length()
-	if file_bytes<=HEADER_BYTES or file.get_buffer(4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
-	var total:=file.get_64()
-	var digest:=file.get_buffer(64).get_string_from_ascii()
+	if file_bytes<=HEADER_BYTES: return {}
+	var header:=file.get_buffer(HEADER_BYTES)
+	if header.size()!=HEADER_BYTES or header.slice(0,4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
+	# FileAccess writes this format little-endian; hash the original header,
+	# not an encoding reconstructed from interpreted values.
+	var total:=header.decode_u64(4)
+	var digest:=header.slice(12).get_string_from_ascii()
 	if total<=0 or digest.length()!=64: return {}
+	if physical!=null and physical.update(header)!=OK: return {}
 	var ctx:=HashingContext.new()
 	if ctx.start(HashingContext.HASH_SHA256)!=OK: return {}
 	var remaining:=total
@@ -122,14 +150,17 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var failed_boundaries:=0
 	while remaining>0:
 		if physical_left<8: return {}
-		var count:=file.get_32()
-		var stored:=file.get_32()
+		var frame_header:=file.get_buffer(8)
+		if frame_header.size()!=8: return {}
+		var count:=frame_header.decode_u32(0)
+		var stored:=frame_header.decode_u32(4)
 		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
 		var payload_size:=count if stored==0 else stored
 		if payload_size>physical_left-8: return {}
 		physical_left-=8+payload_size
 		var block:=file.get_buffer(payload_size)
 		if block.size()!=payload_size: return {}
+		if physical!=null and (physical.update(frame_header)!=OK or physical.update(block)!=OK): return {}
 		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
 		if block.size()!=count or ctx.update(block)!=OK: return {}
 		remaining-=count

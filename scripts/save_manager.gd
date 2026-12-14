@@ -1676,12 +1676,12 @@ func _prepare_primary_load(path: String) -> Dictionary:
 		if not FileAccess.file_exists(candidate): continue
 		_report_load("verify" if candidate==path else "recovery")
 		var absolute:=ProjectSettings.globalize_path(candidate)
-		var digest:=FileAccess.get_sha256(absolute)
-		if digest.length()!=64: continue
-		# Collapse only exact duplicate observer-local diary rows before
-		# decoding the following archives. The protected bytes never change.
-		var parsed:=Codec.read_dictionary(candidate,false,Callable(self,"_report_load"),DerivedData.relink_knowledge)
-		if not _readable(parsed): continue
+		# Hash the physical NRZ2 frames as they are read, without a separate
+		# walk of an unchanged large file before the decode.
+		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge)
+		var digest: String=opened.get("digest","")
+		var parsed: Dictionary=opened.get("data",{})
+		if digest.length()!=64 or not _readable(parsed): continue
 		_report_load("verify")
 		if signature!=_slot_signature(path) or FileAccess.get_sha256(absolute)!=digest:
 			# Do not retain or publish a moving checkpoint.

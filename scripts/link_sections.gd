@@ -4207,7 +4207,8 @@ static func lfg(ui,parent: Control) -> void:
 	view.club_decorator=func(control: Control,tag: String): ClubBadge.attach(ui,control,tag)
 	if not ui.npc_party_host.is_empty():
 		view.own_target=clampi(int(ui.npc_party_host.get("target",members.size()+1)),2,Rules.MAX_PARTY_SIZE)
-		view.captain_text=ui._npc_party_caption()
+		view.guest_caption=Callable(ui,"_npc_party_caption")
+		view.guest_ready_control=Callable(ui,"_npc_party_ready_button")
 	view.set_data(groups,own,members)
 	parent.add_child(view)
 	view.set_filters(ui.get_meta("FaceitPartyFinderFilters",{}))

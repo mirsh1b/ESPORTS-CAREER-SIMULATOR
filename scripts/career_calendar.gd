@@ -118,7 +118,7 @@ static func mark_activity(c: Dictionary, kind: String, count: int = 1) -> void:
 	for i in range(count):
 		s["activity_starts"].append({"at":now,"kind":kind})
 
-static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,allow_withdraw: bool=false) -> String:
+static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,allow_withdraw: bool=false,npc_guest_ready: bool=false) -> String:
 	# UI probes during scene handover must not initialize activities in a partial save.
 	if not c.has("day"):
 		return "Career is not loaded."
@@ -155,7 +155,10 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 		if not clash.is_empty(): return clash
 	if kind in ["OFFICIAL","TRIAL"] and (minute < MORNING or minute + duration > NIGHT):
 		return "Not enough time today. Rest or advance to morning."
-	if int(s["energy"]) < cost:
+	# Explicit readiness in a guest FACEIT party only waives the base cost
+	# floor. Fatigue, injuries, bookings and team reserves still apply.
+	var guest_energy := npc_guest_ready and kind=="FACEIT" and not cup
+	if int(s["energy"]) < cost and not guest_energy:
 		return "Not enough energy. Take a break or sleep."
 	if kind != "REST" and float(Form.ensure(c)["fatigue"]) >= FATIGUE_LIMIT:
 		return "Too tired to play or train. Rest or sleep."
@@ -175,8 +178,8 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 		if team_kind=="TRAIN" and kind=="TRAINING" and maxi(int(s["training"]),recent_count(c,"TRAIN"))+1>=MAX_TRAINING: return "Reserve the last training slot for the team."
 	return ""
 
-static func begin(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1) -> bool:
-	if not reason(c,kind,cup,duration_override).is_empty():
+static func begin(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,npc_guest_ready: bool=false) -> bool:
+	if not reason(c,kind,cup,duration_override,false,npc_guest_ready).is_empty():
 		return false
 	var s := state(c)
 	if kind == "TRAINING":
@@ -188,7 +191,7 @@ static func begin(c: Dictionary, kind: String, cup: bool = false, duration_overr
 		s["aim"] = int(s["aim"]) + 1
 		mark_activity(c,"AIM")
 	elif kind in ["FACEIT", "OFFICIAL", "TRIAL"]:
-		s["energy"] = int(s["energy"]) - MATCH_ENERGY
+		s["energy"] = maxi(0,int(s["energy"]) - MATCH_ENERGY)
 		s["matches"] = int(s["matches"]) + 1
 		mark_activity(c,"MATCH")
 		s["matches_since_break"] = int(s["matches_since_break"]) + 1

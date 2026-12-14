@@ -436,7 +436,15 @@ static func party(ui, card: Control) -> void:
 		leave.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		leave.add_theme_stylebox_override("normal",MatchmakingDesign.skin(Color("#322322"),Color("#bd624c"),7,7,true))
 		leave.add_theme_color_override("font_color",Color("#ffb8a4"))
-		header.add_child(leave)
+		if npc_led and not ui.match_busy:
+			var actions := VBoxContainer.new()
+			actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+			actions.add_theme_constant_override("separation",5)
+			header.add_child(actions)
+			actions.add_child(ui._npc_party_ready_button())
+			actions.add_child(leave)
+		else:
+			header.add_child(leave)
 		var hint := ""
 		if ui.queue_cancel_pending: hint="Завершаем отмену поиска…"
 		elif cancels_search: hint="При выходе твой поиск отменится."

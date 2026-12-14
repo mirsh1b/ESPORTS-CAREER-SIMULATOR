@@ -22,6 +22,8 @@ var own_target: int = 3
 var has_party := false
 var leave_hint := ""
 var captain_text: String = ""
+var guest_ready_control: Callable
+var guest_caption: Callable
 var query: LineEdit
 var role: OptionButton
 var elo_filter: OptionButton
@@ -331,9 +333,16 @@ func _render() -> void:
 		message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	_label(party,"МОЯ ПАТИ",13,ORANGE,true); _label(party,"%d из %d участников"%[own_party.size()+1,own_target],23,INK,true)
 	_slots(party,own_party.size()+1,own_target)
+	if guest_caption.is_valid(): captain_text=str(guest_caption.call())
 	if not captain_text.is_empty():
 		var captain:=_label(party,captain_text,13,ORANGE,true)
+		captain.name="NpcPartyCaptainStatus"
 		captain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		if not demo and guest_ready_control.is_valid():
+			var ready_button := guest_ready_control.call() as Button
+			if is_instance_valid(ready_button):
+				ready_button.disabled=ready_button.disabled or controls_locked or join_pending
+				party.add_child(ready_button)
 	if has_party and not demo:
 		var leave := _button(party,"Покинуть пати",func(): leave_requested.emit())
 		leave.name="LinkLFGLeaveParty"

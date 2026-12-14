@@ -213,6 +213,7 @@ var pro_live_stage := ""
 var pro_live_skip_requested := false
 const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
 const DM_EXTRA_SPEED := 3.0
+const DM_WATCH_SPEEDS := [1.0,2.0,DM_EXTRA_SPEED,4.0]
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
@@ -6023,6 +6024,13 @@ func _dm_clock_active() -> bool:
 func _dm_clock_available() -> bool:
 	return startup_complete and _dm_clock_active() and not dm_stop and not close_requested and not closing_career and not planner_running
 
+# The compact 3D strip and the global controls share the same mode gate.
+# Queue pacing stays unchanged; MAX belongs only to the roster.
+func _dm_speed_supported(speed: float) -> bool:
+	if dm_waiting: return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED
+	if _dm_roster_mode: return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED or speed==CLOCK_MAX_SPEED
+	return speed in DM_WATCH_SPEEDS
+
 func _time_activity_caption() -> String:
 	if _morning_requested:
 		return "ЗАВЕРШЕНИЕ ШАГА" if _morning_stop_requested() else "ПЕРЕМОТКА ДО 08:00"
@@ -6130,7 +6138,7 @@ func _refresh_time_controls() -> void:
 		var button_speed: float = float(button.get_meta("clock_speed"))
 		if button_speed==DM_EXTRA_SPEED and button.visible!=dm_clock:
 			button.visible = dm_clock
-		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and not _dm_roster_mode and is_equal_approx(button_speed,CLOCK_MAX_SPEED))
+		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and not _dm_speed_supported(button_speed))
 		var button_disabled: bool = speed_disabled or unsupported_mode_speed
 		if button.disabled!=button_disabled: button.disabled=button_disabled
 		var selected:=is_equal_approx(button_speed,shown_speed)
@@ -6174,8 +6182,7 @@ func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
 		_refresh_time_controls()
 		return
 	if _dm_clock_active():
-		var roster_max := _dm_roster_mode and speed==CLOCK_MAX_SPEED
-		if _dm_clock_available() and (speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED or roster_max):
+		if _dm_clock_available() and _dm_speed_supported(speed):
 			_dm_capture_elapsed()
 			if speed!=dm_speed: _dm_fast_credit_usec = 0.0
 			dm_speed = speed

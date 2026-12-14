@@ -568,7 +568,9 @@ func _process(delta: float) -> void:
 	var animate := tempo<=8.0 and step<0.5
 	var contacts := flow.advance(step*Trail.HZ/float(Trail.WINDOW),animate)
 	var dt := minf(0.25,step)
-	stage.follow(flow,contacts,dt,0.0 if paused else delta,tempo>2.5,_window_focused and not paused)
+	# A paused reflow can still turn the camera in wall time. Motion,
+	# contacts and HUD clocks get dt=0, sound stays frozen and auto sampling is off.
+	stage.follow(flow,contacts,dt,delta,tempo>2.5,_window_focused and not paused)
 	hud.sample_misses(dt,animate and not paused and not _board.visible)
 	_sync_orbit_notice()
 	if _board.visible: _update_board()

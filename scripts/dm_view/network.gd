@@ -258,9 +258,24 @@ func occupy(n: int) -> void:
 			gates[j].append(i)
 			near[j] = true
 			frontier.append(j)
+	# For every district the same directed gates permit a walk back from
+	# each predecessor. Keep links[a]'s order, and read each exact distance
+	# once. Double storage preserves distance_to's script value before
+	# the original relaxations write their intermediate costs as Float32.
+	var price_offsets := PackedInt32Array()
+	var price_targets := PackedInt32Array()
+	var price_steps := PackedFloat64Array()
+	price_offsets.resize(points.size()+1)
+	for a in points.size():
+		price_offsets[a] = price_targets.size()
+		for b: int in links[a]:
+			if a not in gates[b]: continue
+			price_targets.append(b)
+			price_steps.append(points[a].distance_to(points[b]))
+	price_offsets[points.size()] = price_targets.size()
 	_cost = {}
 	for zone: int in districts:
-		_cost[zone] = _prices(zone)
+		_cost[zone] = _prices(zone,price_offsets,price_targets,price_steps)
 	# After this point route choice only reads the circuit. If roster
 	# size crosses this threshold again, reuse its exact socket order.
 	var circuit := Circuit.new()
@@ -290,7 +305,7 @@ func _socket(list: Array[Socket], used: Dictionary, p: Vector2, a: int, b: int, 
 	row.shoulder = shoulder
 	list.append(row)
 
-func _prices(zone: int) -> PackedFloat32Array:
+func _prices(zone: int, offsets: PackedInt32Array, targets: PackedInt32Array, distances: PackedFloat64Array) -> PackedFloat32Array:
 	# Rebuild only on changes in district count. The positive weights
 	# describe the actual graph, not direct sight or hidden enemies.
 	var cost := PackedFloat32Array()
@@ -302,9 +317,9 @@ func _prices(zone: int) -> PackedFloat32Array:
 	while cursor<todo.size():
 		var a: int = todo[cursor]
 		cursor += 1
-		for b: int in links[a]:
-			if a not in gates[b]: continue
-			var value := cost[a]+points[a].distance_to(points[b])
+		for edge in range(offsets[a],offsets[a+1]):
+			var b: int = targets[edge]
+			var value := cost[a]+distances[edge]
 			if value+0.001>=cost[b]: continue
 			cost[b] = value
 			todo.append(b)

@@ -5353,8 +5353,13 @@ func _mail_mix_action(action: String,id: int,key: String,expires: int) -> void:
 	var account:=FaceitAccounts.active_id(career)
 	var running:=clock_running
 	var frame:=clock_input_frame
+	var guest_party:=npc_party_host
+	var was_guest:=not guest_party.is_empty()
 	if not await _await_player_boundary(): return
-	if running and frame==clock_input_frame: clock_running=true
+	# A forced guest departure may have paused the clock during this wait.
+	# A surviving group keeps its host object when another NPC takes over.
+	var lost_guest:=was_guest and (npc_party_host.is_empty() or not is_same(npc_party_host,guest_party))
+	if running and frame==clock_input_frame and not lost_guest: clock_running=true
 	if active_page!="INBOX" or mail_selected!=id or FaceitAccounts.active_id(career)!=account: return
 	var m:=PlayerMail.find(career,id)
 	if m.get("kind")!="MIX" or m.get("tag")!=key or int(m.get("expires",0))!=expires: return

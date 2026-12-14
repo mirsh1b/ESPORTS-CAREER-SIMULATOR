@@ -373,7 +373,22 @@ static func _body(ui,selected: Dictionary) -> String:
 			var terms: Dictionary=selected.get("terms",{})
 			if not terms.has_all(["month","rank","points","prize"]): return "Итоги сезона CYBERSHOKE. Полные сведения в письме не сохранились."
 			content="%s: место #%d, %d очков. Начислено: $%d. Новый сезон начался; общая статистика DM сохранена."%[Dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("points",0)),int(terms.get("prize",0))]
-		_: content=UISizes.event_text(str(selected.get("detail","")),ui.ui_language)
+		_:
+			var detail := "" if selected.get("detail")==null else str(selected["detail"])
+			if not detail.strip_edges().is_empty():
+				return UISizes.event_text(detail,ui.ui_language)
+			# DynamicCareer records phase changes and transfer decisions by subject
+			# alone. Explain the rules, never infer past stats from today's career.
+			match str(selected["subject"]):
+				"BREAKTHROUGH":
+					content="В карьере начался «Прорыв». Для него нужны мотивация от 72% и рейтинг не ниже 1,15 хотя бы в четырёх из пяти последних матчей.\n\nСкауты могут рассмотреть твою кандидатуру раньше, но это ещё не приглашение на просмотр."
+				"CAREER CRISIS":
+					content="В карьере начался кризис. Он наступает, если мотивация падает до 30% или ниже. Другая возможная причина: мотивация ниже 55% и рейтинг ниже 0,85 хотя бы в четырёх из пяти последних матчей."
+				"TRANSFER REQUEST APPROVED": content="Клуб одобрил твой запрос на трансфер. Само по себе одобрение не означает переход в другой клуб."
+				"TRANSFER REQUEST REJECTED": content="Клуб отклонил твой запрос на трансфер."
+				"TRANSFER REQUEST EXPIRED": content="Срок действия твоего запроса на трансфер истёк."
+				_:
+					if selected.get("kind")=="CAREER": content="Подробности этого события в письме не сохранились."
 	return content
 
 static func _terms_preview(m: Dictionary) -> String:

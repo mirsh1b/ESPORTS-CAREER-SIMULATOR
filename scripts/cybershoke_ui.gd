@@ -1144,7 +1144,7 @@ static func _build_subscriptions(ui,root: Control) -> void:
 
 # Pulse delivery needs only the already active server. Leave migration,
 # server metrics, the roster tree and all page controls to the full refresh.
-static func sync_arena(ui, update_training: bool=true) -> void:
+static func sync_arena(ui, update_training: bool=true, ending_visit: bool=false) -> void:
 	if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="SERVERS" or not is_instance_valid(ui.page_container): return
 	var arena := ui.page_container.get_node_or_null("DMObservation") as DMArena
 	if not is_instance_valid(arena):
@@ -1163,6 +1163,7 @@ static func sync_arena(ui, update_training: bool=true) -> void:
 	var rows: Variant = servers[index].get("rows")
 	if not rows is Array: return
 	arena.sync(active,rows)
+	if ending_visit: arena.finish_voice(active)
 	if update_training and not arena.display.visible and arena.training_live.is_valid():
 		arena.training_live.call()
 

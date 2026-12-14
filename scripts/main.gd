@@ -9262,8 +9262,19 @@ func _dm_live_loop(active: Dictionary) -> bool:
 	dm_lag_seconds = 0.0
 	if closing_career or not _dm_clock_active(): return false
 	var flushed := DMLive.live_flush(career)
-	if flushed: DMUI.sync_arena(self)
+	if flushed: DMUI.sync_arena(self,true,ok and not close_requested)
 	return ok and flushed
+
+# An earned final callout may finish on the immediate DM results page, but
+# never follows the user into another page, career, activity or visit.
+func _dm_voice_tail_visible(source: Dictionary,visit: int) -> bool:
+	if visit<=0 or not startup_complete or close_requested or closing_career or not is_same(career,source): return false
+	if active_page!="CYBERSHOKE" or dm_tab!="SERVERS" or dm_waiting or get_window().mode==Window.MODE_MINIMIZED: return false
+	if activity_busy and activity_name!="DEATHMATCH": return false
+	var state: Dictionary = career.get("cybershoke",{})
+	var active: Dictionary = state.get("session",{})
+	var shown: Dictionary = state.get("last_session",{}) if active.is_empty() else active
+	return int(shown.get("live_visit",0))==visit
 
 func _dm_enter(pro: bool = false) -> void:
 	if not await _await_player_boundary(): return

@@ -82,7 +82,8 @@ func setup(ui, session: Dictionary, rows: Array, map_label: String, standard: Ar
 		+ "Нарезка, затухание, монтаж, сведение в моно,\n"
 		+ "изменение уровня и частоты дискретизации.\n\n"
 		+ "Другие звуки (CC0): kurt, rubberduck, iamoneabe.\n"
-		+ "Шаги (CC0): Fantozzi, нарезка qubodup.")
+		+ "Шаги (CC0): Fantozzi, нарезка qubodup.\n\n"
+		+ "Диктор: от пяти ваших фрагов подряд. Только в 3D.")
 	_slider = HSlider.new()
 	_slider.custom_minimum_size = Vector2(104,29)
 	_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -213,10 +214,12 @@ func _visibility(creating: bool = false) -> void:
 	set_process_input(_drawable)
 	if not _drawable: _cancel_gestures()
 	if is_instance_valid(stage):
-		stage.audio.set_active(_drawable)
+		stage.audio.set_active(_drawable,trace.confirmed_through())
 		if not _drawable: stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		if on and (creating or not _watching):
-			if streak_audio_enabled: stage.audio.follow_streaks(flow)
+			var ui = _host.get_ref()
+			if streak_audio_enabled and is_instance_valid(ui):
+				stage.audio.follow_streaks(flow,ui,trace.confirmed_through(),_streak_in_view)
 			stage.crowd.reset()
 		if _drawable: _fit()
 	if on and not _live:
@@ -225,6 +228,20 @@ func _visibility(creating: bool = false) -> void:
 		flow.advance(1.0,false)
 	_watching = on
 	_dirty = true
+
+func _streak_in_view() -> bool:
+	if not streak_audio_enabled or not _live or not _watching or _muted or _volume<=0.0: return false
+	if not is_instance_valid(stage) or not is_visible_in_tree() or not _in_view(): return false
+	var host = _host.get_ref()
+	return is_instance_valid(host) and not bool(host.dm_paused)
+
+func finish_voice(active: Dictionary) -> void:
+	if not is_same(active,_session) or not _streak_in_view(): return
+	var host = _host.get_ref()
+	var event := trace.terminal_voice(int(active.get("elapsed_ticks",-1)))
+	if event<=0 or not host.has_method("_dm_voice_tail_visible"): return
+	var guard := Callable(host,"_dm_voice_tail_visible").bind(host.career,int(active.get("live_visit",0)))
+	stage.audio.finish_streaks(flow,event,guard)
 
 func _exit_tree() -> void:
 	_cancel_gestures()
@@ -461,7 +478,7 @@ func _process(delta: float) -> void:
 	var available := _in_view()
 	if available != _drawable:
 		_drawable = available
-		stage.audio.set_active(available)
+		stage.audio.set_active(available,trace.confirmed_through())
 		if not available: stage.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		_dirty = true
 	if not available:

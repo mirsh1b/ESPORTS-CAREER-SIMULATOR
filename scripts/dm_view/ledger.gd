@@ -15,6 +15,8 @@ var _next := 1
 var _last_stamp := -1
 var _skipped := 0
 var _gap := false
+var _voice_tick := -1
+var _voice_event := 0
 
 class Receipt:
 	var roster: Array
@@ -24,6 +26,8 @@ class Receipt:
 	var minutes: int
 	var first: int
 	var observer_id: int
+	var local_voice_index := -1
+	var local_voice_streak := 0
 
 func open(active: Dictionary) -> void:
 	_session = active
@@ -177,6 +181,15 @@ func _enqueue(receipt: Receipt) -> void:
 	_next = receipt.first+receipt.codes.size()
 	_size += receipt.codes.size()
 	_pending.append(receipt)
+	_voice_tick = receipt.path.sequence
+	_voice_event = receipt.first + receipt.local_voice_index if receipt.local_voice_index>=0 else 0
+
+func confirmed_through() -> int:
+	return _next-1
+
+# Only the accepted receipt for the actual end tick can authorize an outro.
+func terminal_voice(elapsed_ticks: int) -> int:
+	return _voice_event if _voice_tick==elapsed_ticks else 0
 
 func read() -> Dictionary:
 	var delivery := {"slices":_pending, "gap":_gap, "skipped":_skipped}

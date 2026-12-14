@@ -2,6 +2,7 @@ extends Node3D
 # CYBERSHOKE 3D only. Positional voices and their local variations never
 # reach the server, global RNG or bus effects. Credits: assets/audio/dm/CREDITS.txt.
 const StreakVoice = preload("res://scripts/dm_view/streak_voice.gd")
+const Timeline = preload("res://scripts/dm_view/timeline.gd")
 const CONTACTS := {
 	"AK-47":"ak47", "M4A1-S":"m4a1s", "M4A4":"m4a4", "AWP":"awp",
 	"Desert Eagle":"deagle", "USP-S":"usps", "Glock-18":"glock18"
@@ -28,15 +29,56 @@ var _step_count := 0
 var _step_colour := 93157
 var _allow := true
 var _announcer: StreakVoice
+var _streak_flow: Timeline
+var _can_offer_streak: Callable
 
-func follow_streaks(flow) -> void:
+func follow_streaks(flow: Timeline,host: Node,confirmed_through: int,audible_now: Callable) -> void:
+	_disconnect_streaks()
 	if not is_instance_valid(_announcer):
 		_announcer = StreakVoice.new()
-		add_child(_announcer)
+		# The voice is non-positional. Keep it independent of the SubViewport
+		# so an already-earned final line can finish without holding the arena.
+		host.add_child(_announcer)
+	_streak_flow = flow
+	_can_offer_streak = audible_now
 	_announcer.reset_chain()
-	flow.local_kill.connect(_announcer.score)
+	_announcer.skip_through(confirmed_through)
+	flow.local_voice_kill.connect(_offer_streak)
 	flow.local_streak_reset.connect(_announcer.reset_chain)
 	_sync_streaks()
+
+func _offer_streak(event: int,streak: int) -> void:
+	if not is_instance_valid(_announcer): return
+	if not _can_offer_streak.is_valid() or not bool(_can_offer_streak.call()):
+		_announcer.skip_through(event)
+		return
+	_announcer.score(event,streak)
+
+func _disconnect_streaks() -> void:
+	if _streak_flow and is_instance_valid(_announcer):
+		if _streak_flow.local_voice_kill.is_connected(_offer_streak):
+			_streak_flow.local_voice_kill.disconnect(_offer_streak)
+		if _streak_flow.local_streak_reset.is_connected(_announcer.reset_chain):
+			_streak_flow.local_streak_reset.disconnect(_announcer.reset_chain)
+	_streak_flow = null
+	_can_offer_streak = Callable()
+
+func _exit_tree() -> void:
+	_disconnect_streaks()
+	if is_instance_valid(_announcer):
+		_announcer.mix(0.0,false)
+		_announcer.queue_free()
+	_announcer = null
+
+func finish_streaks(flow: Timeline,event: int,guard: Callable) -> void:
+	if _off or _paused or level<=0.0 or not is_instance_valid(_announcer) or flow!=_streak_flow: return
+	if not _announcer.prepare_outro(event): return
+	# These are the last verified events, not a new simulation or spatial
+	# playback. No old footsteps, weapon sounds or animations are replayed.
+	flow.advance(1.0,false)
+	if _announcer.keep_outro(guard):
+		_disconnect_streaks()
+		_announcer = null
 
 func _sync_streaks() -> void:
 	if is_instance_valid(_announcer):
@@ -127,7 +169,9 @@ func freeze(paused: bool) -> void:
 	for voice in _voices:
 		voice.stream_paused = paused
 
-func set_active(on: bool) -> void:
+func set_active(on: bool,confirmed_through: int=0) -> void:
+	if on and _off and is_instance_valid(_announcer):
+		_announcer.skip_through(confirmed_through)
 	_off = not on
 	_sync_streaks()
 	if _off:

@@ -23,6 +23,8 @@ var visits := {}
 var practiced := {}
 var occupancy := 0
 var ticks := 0
+var _streak_join := -2
+var _streak_kills := 0
 
 func _init(active: Dictionary,server: int,begin: int,visit: int) -> void:
 	session = active
@@ -93,7 +95,9 @@ func account() -> void:
 	var elapsed := path.frames.size()-1
 	occupancy = roster.size() if ticks==0 else mini(occupancy,roster.size())
 	ticks += elapsed
-	for row in roster:
+	var local_found := false
+	for i in roster.size():
+		var row: Dictionary = roster[i]
 		var id: String = row.id
 		var visit := int(row.get("joined_at",-1))
 		if visits.get(id,-2)!=visit:
@@ -107,10 +111,52 @@ func account() -> void:
 		if packet.ranking.has(id):
 			for k in 2: ranking[id][k] += float(packet.ranking[id][k])
 		if id!="you": continue
+		local_found = true
+		_account_streak(path,i,visit,count)
 		var pick: String = str(row.weapon)+"/"+str(row.style)
 		if not practiced.has(pick):
 			practiced[pick] = {"weapon":row.weapon,"style":row.style,"ticks":0}
 		practiced[pick].ticks += elapsed
+	if not local_found:
+		_streak_join = -2
+		_streak_kills = 0
+
+# Runtime only: the chain belongs to this real visit, even with no viewer or
+# between minute rollovers. The combat kernel has already filled these codes.
+func _account_streak(path: Trail,index: int,joined: int,count: Array) -> void:
+	if _streak_join!=joined:
+		_streak_join = joined
+		_streak_kills = 0
+	var wins := int(count[0])
+	var deaths := int(count[1])
+	if wins==0 and deaths==0: return
+	var stem := _streak_kills
+	var win_index := -1
+	var seen_wins := 0
+	var seen_deaths := 0
+	for i in path.codes.size():
+		var code := path.codes[i]
+		if code<0:
+			_streak_kills = 0
+			return
+		if ((code>>1)&31)==index:
+			stem = 0
+			win_index = -1
+			seen_deaths += 1
+		elif (code>>6)==index:
+			stem += 1
+			win_index = i
+			seen_wins += 1
+	if seen_wins!=wins or seen_deaths!=deaths:
+		_streak_kills = 0
+		return
+	_streak_kills = stem
+	# A validated presentation receipt permits only one contact per person.
+	# Label that exact event without letting the renderer infer from TAB totals.
+	var observation: Receipt.Receipt = packet.get("receipt")
+	if observation and seen_wins==1 and seen_deaths==0:
+		observation.local_voice_index = win_index
+		observation.local_voice_streak = stem
 
 func setup() -> Dictionary:
 	# Attribute the integer minute in legacy weapon tables to the setup used

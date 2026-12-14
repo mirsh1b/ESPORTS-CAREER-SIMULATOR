@@ -10,13 +10,16 @@ const CLIP_PATHS := [
 	"res://assets/audio/dm/streak/wichkedseek.mp3"
 ]
 var _clips := {}
-var _kills := 0
-var _pending := 0
-var _busy := false
+var _pending: Array = []
+var _playing_event := 0
+var _heard_through := 0
 var _audible := false
 var _frozen := false
 var _limiter := AudioEffectHardLimiter.new()
 var _voice_bus := ""
+var _outro_event := 0
+var _outro := false
+var _guard: Callable
 
 func _enter_tree() -> void:
 	# Only this announcer reaches the limiter. Never change Master or spatial SFX.
@@ -38,6 +41,7 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	max_polyphony = 1
+	set_process(false)
 	finished.connect(_on_finished)
 
 func mix(level: float, paused: bool) -> void:
@@ -51,26 +55,62 @@ func mix(level: float, paused: bool) -> void:
 	_drain()
 
 func _silence() -> void:
-	_pending = 0
-	_busy = false
+	_pending.clear()
+	_playing_event = 0
 	stop()
 
+func skip_through(event: int) -> void:
+	_heard_through = maxi(_heard_through,event)
+
 func reset_chain() -> void:
-	_kills = 0
+	# The live ledger has already reset the count on death. Only stop
+	# leftover audio here; the next receipt always carries the actual series.
 	_silence()
 
-func score() -> void:
-	_kills += 1
-	if _kills < FIRST or not _audible: return
+func score(event: int,streak: int) -> void:
+	if event<=_heard_through: return
+	_heard_through = event
+	if streak<FIRST or not _audible or (_outro_event>0 and _outro_event!=event): return
 	if AudioServer.is_bus_mute(0):
 		_silence()
 		return
-	_pending += 1
+	_pending.append([event,streak])
 	_drain()
 
+func prepare_outro(event: int) -> bool:
+	if event<=0 or _outro_event>0 or _frozen or not _audible or AudioServer.is_bus_mute(0): return false
+	_outro_event = event
+	# Do not replay a backlog after leaving the server. At most the one
+	# qualifying cue from the final confirmed packet may survive.
+	for i in range(_pending.size()-1,-1,-1):
+		if int(_pending[i][0])!=event: _pending.remove_at(i)
+	return true
+
+func keep_outro(guard: Callable) -> bool:
+	if _outro_event<=0 or not guard.is_valid() or not bool(guard.call()): return false
+	if _playing_event!=_outro_event or not playing:
+		stop()
+		_playing_event = 0
+		_drain(true)
+	if _playing_event!=_outro_event or not playing: return false
+	_guard = guard
+	_outro = true
+	set_process(true)
+	return true
+
+func _process(_delta: float) -> void:
+	if AudioServer.is_bus_mute(0) or not _guard.is_valid() or not bool(_guard.call()):
+		_silence()
+		set_process(false)
+		queue_free()
+
 func _on_finished() -> void:
-	_busy = false
-	_drain()
+	_playing_event = 0
+	if _outro:
+		set_process(false)
+		queue_free()
+	else:
+		_drain()
 
 func _clip(index: int) -> AudioStreamMP3:
 	# A missing optional cue must not prevent the arena or the next cue from loading.
@@ -85,17 +125,15 @@ func _clip(index: int) -> AudioStreamMP3:
 		_clips[index] = clip
 	return _clips[index]
 
-func _drain() -> void:
-	if _pending == 0 or _busy or _frozen or not _audible: return
+func _drain(terminal: bool=false) -> void:
+	if _pending.is_empty() or _playing_event>0 or _frozen or not _audible: return
+	if _outro_event>0 and not terminal: return
 	if AudioServer.is_bus_mute(0):
-		_pending = 0
+		_pending.clear()
 		return
-	# Pending announcements are always a contiguous suffix of this streak.
-	# Preserve every kill even when several arrive in a single frame.
-	while _pending > 0:
-		var oldest := _kills - _pending + 1
-		_pending -= 1
-		var index := mini(oldest-FIRST,CLIP_PATHS.size()-1)
+	while not _pending.is_empty():
+		var cue: Array = _pending.pop_front()
+		var index := mini(int(cue[1])-FIRST,CLIP_PATHS.size()-1)
 		var clip := _clip(index)
 		if clip == null: continue
 		# Use the queued kill, not the current streak. mix() keeps the slider independent.
@@ -103,5 +141,5 @@ func _drain() -> void:
 		stream = clip
 		play()
 		if playing:
-			_busy = true
+			_playing_event = int(cue[0])
 			return

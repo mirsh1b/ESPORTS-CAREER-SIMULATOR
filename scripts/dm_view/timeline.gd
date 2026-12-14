@@ -1,6 +1,7 @@
 extends RefCounted
 
 signal local_kill
+signal local_voice_kill(event_id: int, streak: int)
 signal local_streak_reset
 
 # A moving prefix of already verified server results and their route frames.
@@ -257,7 +258,9 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 		personal = event
 		# Emit once at reveal, before fast playback can fold the visual contacts.
 		if b == "you": local_streak_reset.emit()
-		else: local_kill.emit()
+		else:
+			local_kill.emit()
+			if i==s.local_voice_index: local_voice_kill.emit(int(event.id),s.local_voice_streak)
 	feed.push_front(event)
 	if feed.size() > HISTORY: feed.pop_back()
 	return event

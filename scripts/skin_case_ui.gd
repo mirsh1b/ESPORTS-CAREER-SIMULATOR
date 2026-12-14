@@ -788,6 +788,10 @@ func _show_last() -> void:
 	var last_index := int(last.get("case",-1))
 	result_title.text="Последнее открытие"
 	if last_index>=0 and last_index<Cases.LABELS.size(): result_title.text+=" · "+str(Cases.LABELS[last_index])
+	# Receipts identify a catalog entry, not an individual copy. A player
+	# may have sold it, lost it to a migration, or acquired another one.
+	var signed_in := not Cases.account_uid(host.career).is_empty()
+	var current_ids := Market.inventory(host.career,page_ui.person) if signed_in else []
 	var lines: PackedStringArray=[]
 	var spent := 0
 	var returned := 0
@@ -797,10 +801,10 @@ func _show_last() -> void:
 		spent+=int(result["cost"])
 		returned+=value
 		var item := Market.item(id)
-		var destination := "Дубликат продан" if bool(result.get("duplicate",false)) else "В инвентарь"
-		if bool(item.get("archived",false)) and not bool(result.get("duplicate",false)):
-			destination="В инвентарь · можно сдать, но не выставить"
-		lines.append("Выпало: %s · %s · %s"%[str(item.get("name",id)),page_ui._cash(value),destination])
+		var receipt := "Дубликат продан" if bool(result.get("duplicate",false)) else "Был получен"
+		if signed_in:
+			receipt+=" · Такой скин сейчас есть в инвентаре" if current_ids.has(id) else " · Такого скина сейчас нет в инвентаре"
+		lines.append("Выпало: %s · %s · %s"%[str(item.get("name",id)),page_ui._cash(value),receipt])
 	result_values[0].text=page_ui._cash(spent)
 	result_values[1].text=page_ui._cash(returned)
 	result_values[2].text=("+" if returned>spent else "")+str(page_ui._cash(returned-spent))

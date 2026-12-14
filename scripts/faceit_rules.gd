@@ -2061,7 +2061,7 @@ static func online_projection(career: Dictionary) -> Dictionary:
 	_online_scan(career,players,0,players.size(),s)
 	return s
 
-static func online_projection_cooperative(career: Dictionary,tree: SceneTree) -> Dictionary:
+static func online_projection_cooperative(career: Dictionary,tree: SceneTree,current: Callable=Callable()) -> Dictionary:
 	var s:=_projection_context(career)
 	var players: Array=career.get("faceit_players",[])
 	var started:=Time.get_ticks_usec()
@@ -2069,6 +2069,9 @@ static func online_projection_cooperative(career: Dictionary,tree: SceneTree) ->
 		_online_scan(career,players,begin,mini(begin+16,players.size()),s)
 		if Time.get_ticks_usec()-started>=4000:
 			await tree.process_frame
+			# A navigation-only reader can become stale while yielding. The
+			# authoritative calendar call supplies no guard and always finishes.
+			if current.is_valid() and not current.call(): return {}
 			started=Time.get_ticks_usec()
 	return s
 

@@ -301,7 +301,33 @@ static func _queue_activity(ui,card: Control) -> void:
 	# Lifetime belongs to this page. Re-resolve after an awaited scan;
 	# a tab switch or layout rebuild may already have detached the label.
 	ui.set_meta("faceit_counter_label",weakref(online))
-	update_online_label(ui,online)
+	if not ui.is_inside_tree() or ui.match_busy or ui.activity_busy or ui.clock_step_active or ui.live_page_refreshing or bool(ui.get_meta("faceit_online_sampling",false)):
+		update_online_label(ui,online)
+	else:
+		_online_after_navigation(ui,online)
+
+# Paint the new site before scanning its full roster. The clock keeps its
+# own awaited scan: this optional reader must never own its sampling flag,
+# delay a queue event or overwrite a newer population on the same label.
+static func _online_after_navigation(ui,label: Label) -> void:
+	var owner: WeakRef=weakref(ui)
+	var control: WeakRef=weakref(label)
+	var source: Dictionary=ui.career
+	var account:=Accounts.active_id(source)
+	var tree: SceneTree=ui.get_tree()
+	var current:=func() -> bool:
+		var page=owner.get_ref()
+		var counter:=control.get_ref() as Label
+		if not is_instance_valid(page) or not is_instance_valid(counter): return false
+		if not counter.is_inside_tree() or counter.is_queued_for_deletion() or counter.has_meta("faceit_rendered_population"): return false
+		if page.active_page!="FACEIT" or page.closing_career or page.clock_step_active or bool(page.get_meta("faceit_online_sampling",false)): return false
+		if source.has("_calendar_checkpoint_inflight") or not is_same(source,page.career) or account!=Accounts.active_id(source): return false
+		return is_instance_valid(page.page_container) and _online_label(page)==counter
+	await tree.process_frame
+	if not current.call(): return
+	var projection: Dictionary=await Rules.online_projection_cooperative(source,tree,current)
+	if projection.is_empty() or not current.call(): return
+	update_online_label(ui,label,_remember_online(ui,projection))
 
 static func _online_label(ui) -> Label:
 	if ui.has_meta("faceit_counter_label"):

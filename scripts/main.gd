@@ -9158,6 +9158,8 @@ func _dm_alerts(enabled: bool) -> void:
 func _dm_leave() -> void:
 	_dm_capture_elapsed()
 	dm_stop = true
+	if dm_waiting and _dm_clock_active():
+		DM.release_queued_seat(career,dm_server)
 	_refresh_time_controls()
 
 # The host owns the mode for this visit, not a particular viewport instance.

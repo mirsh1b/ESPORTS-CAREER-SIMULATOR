@@ -616,6 +616,29 @@ static func _train_person_private(p: Dictionary,day: int,rng: RandomNumberGenera
 	var intensity:=float(plan["intensity"])
 	_finish_person_training(p,role,intensity,day,Attributes.train_npc(p,role,intensity,day),bool(plan["academy"]))
 
+# Only call with a job's own detached before image, never a live profile.
+# Growth replaces entire daily rows, form appends events. Give the worker
+# separate arrays while reusing their read-only rows inside this one job.
+# All mutable fields and legacy migration paths still get full copies.
+static func _training_working_copy(before: Dictionary) -> Dictionary:
+	var development: Variant=before.get("development")
+	var condition: Variant=before.get("condition")
+	if not development is Dictionary or development.get("history_version")!=1 or not development.get("history_v1") is Array:
+		return before.duplicate(true)
+	if not condition is Dictionary or condition.get("history_schema_version")!=1 or not condition.get("history") is Array:
+		return before.duplicate(true)
+	var source:=before.duplicate()
+	var growth: Dictionary=development.duplicate()
+	var state: Dictionary=condition.duplicate()
+	growth["history_v1"]=[]
+	state["history"]=[]
+	source["development"]=growth
+	source["condition"]=state
+	var owned:=source.duplicate(true)
+	owned["development"]["history_v1"]=development["history_v1"].duplicate()
+	owned["condition"]["history"]=condition["history"].duplicate()
+	return owned
+
 # A single packed native call for several independent owned profiles.
 # Original per-NPC seed, role selection and post-growth effects are retained.
 static func _native_training_batch(jobs: Array,day: int,results: Array) -> void:
@@ -624,7 +647,7 @@ static func _native_training_batch(jobs: Array,day: int,results: Array) -> void:
 	var intensities: Array=[]
 	var academy_flags: Array[bool]=[]
 	for item in jobs:
-		var owned: Dictionary=item["before"].duplicate(true)
+		var owned: Dictionary=_training_working_copy(item["before"])
 		var plan:=_prepare_person_training(owned,day,_rng("individual-practice/%d/%s"%[day,item["id"]]))
 		profiles.append(owned)
 		roles.append(plan["role"])
@@ -682,7 +705,7 @@ static func _settle_person_training(p: Dictionary,day: int,id: String,job: Dicti
 	var ledger:=Activity.ledger(p)
 	ledger["training_completed_day"]=day
 	ledger.erase("training_started_day")
-	p["skill"]=Attributes.overall(Attributes.ensure(p))
+	Attributes.ensure(p) # also publishes the current skill
 
 # Only wake-ups and training slots need these lookups. Walk from the back:
 # the full index(c) overwrites duplicate legacy IDs with their final row.
@@ -741,7 +764,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 			var lock:=Mutex.new()
 			var execute:=func(i: int):
 				var item: Dictionary=jobs[i]
-				var owned: Dictionary=item["before"].duplicate(true)
+				var owned: Dictionary=_training_working_copy(item["before"])
 				_train_person_private(owned,day,_rng("individual-practice/%d/%s"%[day,item["id"]]))
 				var delta:=_build_training_delta(item["before"],owned)
 				lock.lock()

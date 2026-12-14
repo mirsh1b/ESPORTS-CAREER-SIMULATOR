@@ -3,6 +3,8 @@ extends CanvasLayer
 # Only a confirmed seven-field edit can reach the host. The benchmark has
 # no save callback and never sends its profiles, results or lobby settings.
 signal career_requested(base: Dictionary,values: Dictionary)
+signal relations_requested
+signal skills_requested(query: String,position: int)
 
 const Trial = preload("res://scripts/practice/round.gd")
 const Arena = preload("res://scripts/dm_view/arena.gd")
@@ -42,6 +44,15 @@ var _limits: Dictionary = {}
 var _save_button: Button
 var _saving_notice: Label
 var _saving := false
+var _relations_count := 0
+var _relations_note: Label
+var _writing_relations := false
+var _reveal: CheckBox
+var _details: Control
+var _search: LineEdit
+var _selection: Label
+var _index := 0
+var _skill_cells := {}
 var _invalid: Dictionary = {}
 var _content: VBoxContainer
 var _root: ColorRect
@@ -79,7 +90,7 @@ static func can_enter(game) -> bool:
 	if not state is Dictionary or not state.get("session",{}) is Dictionary or not state.get("session",{}).is_empty(): return false
 	return Trial.free_lane()
 
-func present(stats: Dictionary,limits: Dictionary={}) -> void:
+func present(stats: Dictionary,limits: Dictionary={},contacts: int=0) -> void:
 	var permit = get_node_or_null("/root/PracticePermit")
 	if not is_instance_valid(permit) or not permit.available():
 		queue_free()
@@ -92,6 +103,7 @@ func present(stats: Dictionary,limits: Dictionary={}) -> void:
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	_base=stats.duplicate()
 	_limits=limits.duplicate()
+	_relations_count=contacts
 	_draft=_base.duplicate()
 	_release_focus()
 	# Don't toggle the real career's pause/speed controls, even temporarily.
@@ -142,6 +154,7 @@ func _editor() -> void:
 	var intro := "Проба не меняет карьеру. Только кнопка «Сохранить в карьеру» запишет ваши характеристики после подтверждения."
 	if _limits.is_empty(): intro="Проба не меняет карьеру. Сохранение сейчас недоступно."
 	_text(card,intro,17,LOW).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if not skills_requested.get_connections().is_empty(): _editor_tools(card)
 	var groups := _line(card,16)
 	_group(groups,"01   /   Точность",["aim","crosshair","reaction","spray"])
 	_group(groups,"02   /   Движение и стабильность",["movement","positioning","consistency"])
@@ -180,6 +193,105 @@ func _editor() -> void:
 	_save_button.tooltip_text="Только семь характеристик игрока. Настройки OVR и результаты пробы не сохраняются."
 	_play_button=_button(bottom,"Начать пробу   →",_start,true)
 	_resize_lobby(_population.selected)
+
+func _editor_tools(card: Control) -> void:
+	var tools := _line(card,14)
+	_reveal=CheckBox.new()
+	_reveal.text="Показывать навыки"
+	_reveal.add_theme_font_size_override("font_size",18)
+	_reveal.tooltip_text="Точные числа из карьеры только в этом окне. Изученность игроков не меняется."
+	_reveal.toggled.connect(_toggle_skills)
+	tools.add_child(_reveal)
+	_relations_note=_text(tools,"",15,LOW,false,true)
+	_relations_note.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_relations_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var relations := _button(tools,"Отношения со всеми: 100",_request_relations)
+	relations.disabled=_relations_count==0 or relations_requested.get_connections().is_empty()
+	relations.tooltip_text="Нужен активный FACEIT с доступными игроками." if relations.disabled else "Только ваши отношения с активными игроками FACEIT. Потребуется подтверждение."
+	var body := _tile(card,12)
+	_details=body.get_parent()
+	_details.hide()
+	body.add_theme_constant_override("separation",8)
+	var controls := _line(body,10)
+	_search=LineEdit.new()
+	_search.placeholder_text="Поиск по нику"
+	_search.clear_button_enabled=true
+	_search.custom_minimum_size=Vector2(235,40)
+	_search.add_theme_font_size_override("font_size",17)
+	_search.add_theme_stylebox_override("normal",_style(INK,EDGE,8,7))
+	_search.add_theme_stylebox_override("focus",_style(INK,TEAL,8,7))
+	_search.text_changed.connect(func(_value: String): _read_skills(0))
+	controls.add_child(_search)
+	_button(controls,"‹",func(): _read_skills(_index-1))
+	_selection=_text(controls,"",17,PAPER,true,true)
+	_selection.clip_text=true
+	_selection.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	_selection.mouse_filter=Control.MOUSE_FILTER_PASS
+	_button(controls,"›",func(): _read_skills(_index+1))
+	var grid := GridContainer.new()
+	grid.columns=4
+	grid.add_theme_constant_override("h_separation",15)
+	grid.add_theme_constant_override("v_separation",7)
+	body.add_child(grid)
+	var extra := {"ovr":"OVR","game_sense":"Чтение игры","utility":"Гранаты","communication":"Коммуникация","clutch":"Клатчи"}
+	for key in ["ovr"]+TITLES.keys()+["game_sense","utility","communication","clutch"]:
+		var cell := _line(grid,5)
+		cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var title := _text(cell,str(TITLES.get(key,extra.get(key,""))),15,LOW,false,true)
+		title.clip_text=true
+		title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		var value := _text(cell,"—",16,TEAL,true)
+		value.mouse_filter=Control.MOUSE_FILTER_PASS
+		_skill_cells[key]=value
+
+func _toggle_skills(enabled: bool) -> void:
+	_details.visible=enabled
+	if enabled:
+		_read_skills(0)
+	else:
+		_search.text=""
+		skills_result({})
+
+func _read_skills(position: int) -> void:
+	if not editor_ready(false): return
+	skills_result({})
+	skills_requested.emit(_search.text,position)
+
+func skills_result(row: Dictionary) -> void:
+	_index=int(row.get("index",0))
+	_selection.text="Ничего не найдено"
+	var values: Dictionary=row.get("values",{})
+	var previous: Dictionary=row.get("previous",{})
+	if not row.is_empty():
+		var note := " · Δ за день" if not previous.is_empty() else ""
+		_selection.text="%s   ·   %d/%d   ·   День %d%s"%[row.name,_index+1,row.total,row.day,note]
+	_selection.tooltip_text=_selection.text
+	for key in _skill_cells:
+		var cell: Label=_skill_cells[key]
+		cell.text="—"
+		cell.tooltip_text="Нет данных"
+		if not values.has(key): continue
+		var current := float(values[key])
+		cell.text=_number(current)
+		cell.tooltip_text="Сейчас: "+str(current)
+		if previous.has(key):
+			var delta := current-float(previous[key])
+			if absf(delta)>=0.05: cell.text+="  %+.1f"%delta
+			cell.tooltip_text+="\nВчера: "+str(previous[key])
+
+func _request_relations() -> void:
+	if _closing or _saving or _trial!=null or _relations_count<1: return
+	var text := "Изменятся только ваши отношения с активными NPC\nна текущем аккаунте FACEIT. Игроков: %d.\n\n"%_relations_count
+	text+="Доверие и сыгранность: 100/100. Напряжение: 0/100.\nОтношение в профиле: +10 из +10.\n\n"
+	text+="Запишется в эту карьеру. Не создаёт друзей или матчей.\nLINK, связи между NPC и ваши тестовые навыки не изменятся."
+	_confirmation("Сохранить отношения",text,_confirm_relations)
+
+func _confirm_relations() -> void:
+	if _closing or _saving or _trial!=null or not _owns_pause or not get_tree().paused: return
+	if _relations_count<1 or relations_requested.get_connections().is_empty(): return
+	_writing_relations=true
+	_begin_write("Сохраняем отношения…")
+	relations_requested.emit()
 
 func _group(parent: Control,title: String,keys: Array) -> void:
 	var card := _tile(parent,17)
@@ -341,13 +453,16 @@ func _request_save() -> void:
 		_warn("Значения уже на пределе карьеры. Сохранять нечего.")
 		return
 	lines.append("\nOVR лобби, копии и результаты пробы не сохраняются.")
+	_confirmation("Сохранить в карьеру","\n".join(lines),_confirm_save.bind(values))
+
+func _confirmation(title: String,message: String,accepted: Callable) -> void:
 	var dialog := ConfirmationDialog.new()
-	dialog.title="Сохранить в карьеру"
-	dialog.dialog_text="\n".join(lines)
+	dialog.title=title
+	dialog.dialog_text=message
 	dialog.ok_button_text="Сохранить"
 	dialog.cancel_button_text="Отмена"
 	dialog.canceled.connect(dialog.queue_free)
-	dialog.confirmed.connect(_confirm_save.bind(values),CONNECT_ONE_SHOT)
+	dialog.confirmed.connect(accepted,CONNECT_ONE_SHOT)
 	dialog.confirmed.connect(dialog.queue_free)
 	add_child(dialog)
 	dialog.popup_centered()
@@ -356,23 +471,34 @@ func _request_save() -> void:
 func _confirm_save(values: Dictionary) -> void:
 	if _closing or _saving or _trial!=null or not _owns_pause or not get_tree().paused: return
 	if not Trial.valid(values) or career_requested.get_connections().is_empty(): return
-	_saving=true
-	_panel.hide()
-	_saving_notice.show()
+	_begin_write("Сохраняем изменения персонажа…")
 	career_requested.emit(_base.duplicate(),values)
 
-func saving_edit() -> bool:
-	return _saving and not _closing and _owns_pause and _trial==null and get_tree().paused
+func _begin_write(message: String) -> void:
+	_saving=true
+	_panel.hide()
+	_saving_notice.text=message
+	_saving_notice.show()
+
+func editor_ready(writing: bool) -> bool:
+	if not writing and (not is_instance_valid(_reveal) or not _reveal.button_pressed): return false
+	return _saving==writing and not _closing and _owns_pause and _trial==null and get_tree().paused
 
 func save_result(error: String,values: Dictionary) -> void:
 	if not _saving: return
 	_saving=false
 	_saving_notice.hide()
 	_panel.show()
+	if _writing_relations:
+		_writing_relations=false
+		_relations_note.text="Отношения сохранены. Игроков: %d."%_relations_count if error.is_empty() else error
+		_relations_note.add_theme_color_override("font_color",TEAL if error.is_empty() else AMBER)
+		return
 	if not error.is_empty():
 		_warn(error)
 		return
 	_base=values.duplicate()
+	_read_skills(_index)
 	for key in _current_labels: _current_labels[key].text=_number(_base[key])
 	_preset(-1)
 	_prompt.text="Характеристики сохранены в текущей карьере."

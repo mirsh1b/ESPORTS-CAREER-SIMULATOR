@@ -25,9 +25,6 @@ const GREEN := Color("55d578")
 var local: Dictionary = {}
 var remote: Dictionary = {}
 var account_release_info: ReleaseInfo
-var artem_last_grant := ""
-var artem_grant_pending := false
-var artem_auto_running := false
 var busy := false
 var online := false
 var auto_update := true
@@ -171,9 +168,7 @@ func _ready() -> void:
 	get_window().title="From FACEIT to Legend — Вход в лаунчер · "+_self_product_version()
 	account_release_info=ReleaseInfo.new()
 	add_child(account_release_info)
-	account_release_info.approved_changed.connect(_approved_changed)
-	account_release_info.approved_checked.connect(_approved_tick)
-	account_release_info.main_checked.connect(_refresh_soul_available)
+	account_release_info.main_checked.connect(_refresh_stable_available)
 	var login_screen := Login.new()
 	preauth_login_screen=login_screen
 	login_screen.release_info=account_release_info
@@ -257,18 +252,15 @@ func _ready() -> void:
 	if U.valid(saved_patch) and saved_patch.has("patch_chunks") and saved_patch.get("commit")!=local.get("commit"): pending_patch=saved_patch
 	settings = U.read(U.account_path("settings.json"))
 	compute_mode = "cuda" if settings.get("compute_mode")=="cuda" else "cpu"
-	auto_update = account=="soul" or bool(settings.get("auto_check",true))
+	auto_update = account in U.STABLE_ACCOUNTS or bool(settings.get("auto_check",true))
 	auto_self = true # Launcher security/compatibility updates are mandatory.
 	pinned_commit = str(settings.get("pinned_commit",""))
-	# Neither remotely selected nor always-latest profiles take local pins.
+	# Ignore old local pins without touching another account’s settings.
 	if U.active_account in ["artem666","soul"]: pinned_commit=""
 	build()
 	refresh()
 	if remember_failed:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
-	if _live_artem():
-		_approved_changed(account_release_info.snapshot())
-		_approved_tick.call_deferred()
 	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in args: _start_gpu_probe()
 	if U.migration_needed():
 		await migrate_installation()
@@ -487,19 +479,16 @@ func _handoff_self(target: String, token: String, manifest: Dictionary) -> bool:
 	get_tree().quit()
 	return true
 
-func _live_artem() -> bool:
-	return U.active_account=="artem666" and is_instance_valid(account_release_info) and account_release_info.live_enabled
-
 func _refresh_artem_available(manifest: Dictionary) -> void:
 	if not is_instance_valid(artem_available_label): return
-	var explanation := "Версия, разрешённая аккаунту artem666. Не подтверждает установку на другом ПК."
+	var explanation := "Последний опубликованный Stable для artem666. Не подтверждает установку на другом ПК."
 	if U.valid(manifest):
 		var stable:=int(BuildInfo.metadata(manifest)["stable_number"])
 		artem_available_label.text="Stable №%d"%stable if stable>0 else BuildInfo.title(manifest)
 		artem_available_label.add_theme_color_override("font_color",LauncherHome.BLUE)
 		artem_available_label.tooltip_text=explanation+"\n"+BuildInfo.tooltip(manifest)
 	else:
-		var waiting: bool=is_instance_valid(account_release_info) and account_release_info.polling
+		var waiting:=account_release_info.main_polling or account_release_info.main_last_poll_ms<0
 		artem_available_label.text="Проверка…" if waiting else "Не подтверждена"
 		artem_available_label.add_theme_color_override("font_color",LauncherHome.MUTED)
 		artem_available_label.tooltip_text=explanation+"\nНет подтверждённого манифеста."
@@ -507,9 +496,10 @@ func _refresh_artem_available(manifest: Dictionary) -> void:
 
 # Availability only: shared metadata lookup, no local install or account
 # mutation. Triggered on build and after every completed MAIN check.
-func _refresh_soul_available() -> void:
+func _refresh_stable_available() -> void:
 	if not is_instance_valid(soul_available_label) or not is_instance_valid(account_release_info): return
-	var manifest:=ReleaseInfo.soul_release(account_release_info.main_manifest)
+	var manifest:=ReleaseInfo.stable_release(account_release_info.main_manifest)
+	_refresh_artem_available(manifest)
 	if not manifest.is_empty():
 		soul_available_label.text="Stable №%d"%int(manifest["stable_number"])
 		soul_available_label.add_theme_color_override("font_color",Color("74dbbd"))
@@ -520,57 +510,6 @@ func _refresh_soul_available() -> void:
 		soul_available_label.add_theme_color_override("font_color",LauncherHome.MUTED)
 		soul_available_label.tooltip_text="Для soul нет подтверждённого релиза Windows."
 	launcher_home.refs.VersionLabel3.tooltip_text=soul_available_label.tooltip_text
-
-func _approved_changed(manifest: Dictionary) -> void:
-	# Presentation is independent of the authenticated account. Only Artem's
-	# own session is allowed to change its game updater state below.
-	_refresh_artem_available(manifest)
-	if not _live_artem() or not is_instance_valid(play): return
-	if U.valid(manifest):
-		var grant:=str(manifest["commit"])
-		if grant!=artem_last_grant:
-			artem_last_grant=grant
-			artem_grant_pending=true
-		remote=manifest.duplicate(true)
-		online=true
-		var feed:=News.snapshot(remote)
-		if feed!=news_cache:
-			news_cache=feed
-			U.atomic_write(U.account_path("release-news.json"),news_cache)
-	else:
-		remote={}
-		online=false
-	# The pointer can change while an older incremental transfer is active.
-	# Pause at a verified chunk boundary, retaining all downloaded bytes.
-	var selected:=account_release_info.approved_commit
-	if patch_active and not selected.is_empty() and pending_patch.get("commit","")!=selected:
-		request_patch_pause()
-	refresh()
-
-func _approved_tick() -> void:
-	if is_instance_valid(account_release_info): _refresh_artem_available(account_release_info.snapshot())
-	if not _live_artem() or not is_instance_valid(play) or artem_auto_running: return
-	if busy or manual_self_pending or patch_self_probe_running or _game_running(): return
-	if not online or not U.valid(remote): return
-	var target:=str(remote["commit"])
-	if artem_grant_pending:
-		artem_grant_pending=false
-		auto_retry_at_ms=0
-		if not pending_patch.is_empty() and pending_patch.get("commit")!=target:
-			var pointer_path:=U.state_path("pending-update.json")
-			if FileAccess.file_exists(pointer_path) and DirAccess.remove_absolute(pointer_path)!=OK:
-				artem_grant_pending=true
-				status.text="Не удалось освободить указатель старого патча"
-				return
-			pending_patch={}
-		status.text="Назначена доступная версия · "+BuildInfo.title(remote)
-		refresh()
-	if not auto_update or not update_available() or Time.get_ticks_msec()<auto_retry_at_ms: return
-	artem_auto_running=true
-	await update_game()
-	artem_auto_running=false
-	auto_retry_at_ms=0 if local.get("commit","")==target else Time.get_ticks_msec()+AUTO_INSTALL_RETRY_MS
-
 
 func periodic_check() -> void:
 	if U.active_account.is_empty() or manual_self_pending: return
@@ -586,7 +525,7 @@ func periodic_check() -> void:
 	# Discover the game pointer first, but never start an automatic game
 	# transfer before giving launcher updates their opportunity.
 	var found := false
-	if auto_update and not _live_artem():
+	if auto_update:
 		found = await check_remote()
 	if busy or manual_self_pending or _game_running(): return
 	if _self_supported() and Time.get_ticks_msec()-last_self_check_ms>=SELF_CHECK_INTERVAL_MS:
@@ -910,8 +849,7 @@ func build() -> void:
 	switch_button.tooltip_text = "Выйти из "+U.active_account+", удалить сохранённый вход и выбрать другой аккаунт"
 	self_version = ui.ActiveAccount
 	self_version.text = U.active_account
-	var channel := "Контролируемый релиз" if U.active_account=="artem666" else "Автоматический канал main"
-	if U.active_account=="soul": channel="Последний Stable · автообновления"
+	var channel := "Последний Stable · автообновления" if U.active_account in U.STABLE_ACCOUNTS else "Автоматический канал main"
 	self_version.tooltip_text = U.active_account+" · "+channel+" · Версия лаунчера: "+_self_product_version()+" · Техническая сборка №%d"%_self_number()
 	ui.Avatar.text = U.active_account.left(1).to_upper()
 	ui.LauncherEdition.text = str(ProjectSettings.get_setting("launcher/product_edition","Final Beta")).to_upper()
@@ -954,10 +892,10 @@ func build() -> void:
 	available_label = ui.AvailableGameBuild
 	installed_date_label = ui.InstalledReleaseDate
 	available_date_label = ui.AvailableReleaseDate
-	ui.VersionLabel1.text = "Доступна вам" if U.active_account=="artem666" else "Общий канал"
+	ui.VersionLabel1.text = "Общий канал"
 	artem_available_label = ui.ArtemAvailableBuild
 	soul_available_label = ui.SoulAvailableBuild
-	_refresh_soul_available()
+	_refresh_stable_available()
 	news_meta = ui.LauncherNewsMeta
 	news_title = ui.NewsTitle
 	news_body = ui.NewsBody
@@ -1051,9 +989,9 @@ func show_tab(tab: int) -> void:
 			toggle.position = Vector2(53,132)
 			toggle.add_theme_font_size_override("font_size",18)
 			toggle.button_pressed = auto_update
-			if U.active_account=="soul":
+			if U.active_account in U.STABLE_ACCOUNTS:
 				toggle.disabled=true
-				toggle.tooltip_text="Для soul автоматически устанавливается последний Stable."
+				toggle.tooltip_text="Для %s автоматически устанавливается последний Stable."%U.active_account
 			toggle.toggled.connect(func(value):
 				auto_update=value
 				_save_settings()
@@ -1075,7 +1013,7 @@ func show_tab(tab: int) -> void:
 			rollback_button.disabled=U.active_account in ["artem666","soul"]
 			var resume_button:=button("Снять фиксацию версии",Rect2(430,265,360,40),func(): show_tab(0); resume_updates(),false,overlay)
 			resume_button.name="ResumeUpdates"
-			resume_button.disabled=U.active_account=="soul"
+			resume_button.disabled=U.active_account in U.STABLE_ACCOUNTS
 			refresh_settings_summary()
 			var save_card := panel(Rect2(35,330,1498,196),"181615","513829",overlay)
 			save_card.name = "SaveManagementCard"
@@ -1931,7 +1869,6 @@ func refresh_hero_state(installed_ok: bool, remote_ok: bool, same_build: bool) -
 	launcher_home.set_indicator(caption,tint,glyph)
 
 func refresh() -> void:
-	if is_instance_valid(account_release_info): _refresh_artem_available(account_release_info.snapshot())
 	# Build numbers are presentation only; equality still uses the complete SHA.
 	var installed_ok := U.valid(local)
 	var remote_ok := online and U.valid(remote)
@@ -2498,7 +2435,7 @@ func download_self_asset(url: String, path: String, size: int, digest: String) -
 		return true
 	return false
 
-func _soul_release_allowed(m: Dictionary) -> bool:
+func _stable_release_allowed(m: Dictionary) -> bool:
 	if not U.windows_stable(m): return false
 	if not U.windows_stable(local): return true
 	# A stale CDN redirect after restarting must not downgrade an install.
@@ -2506,37 +2443,18 @@ func _soul_release_allowed(m: Dictionary) -> bool:
 	var installed:=int(local["stable_number"])
 	return incoming>installed or (incoming==installed and m["commit"]==local["commit"])
 
-func _soul_same_release(m: Dictionary, approved: Dictionary) -> bool:
-	return _soul_release_allowed(m) and U.windows_stable(approved) and m["commit"]==approved["commit"] and m["files"]==approved["files"] and int(m["stable_number"])==int(approved["stable_number"])
+func _same_stable_release(m: Dictionary, approved: Dictionary) -> bool:
+	return _stable_release_allowed(m) and U.windows_stable(approved) and m["commit"]==approved["commit"] and m["files"]==approved["files"] and int(m["stable_number"])==int(approved["stable_number"])
 
 func check_remote(force_channel: bool=false) -> bool:
 	if U.active_account.is_empty() or busy or _game_running(): return false
-	# Also refresh the other visible channel. Both queries are coalesced.
-	# This never assigns that other channel to the active account.
-	if force_channel and is_instance_valid(account_release_info) and account_release_info.live_enabled:
-		if U.active_account=="artem666": account_release_info.refresh_main(true)
-		else: account_release_info.refresh_approved(true)
 	checking_remote = true
 	busy = true
 	var before_launch := launch_serial
 	status.text = "Проверка обновлений…"
 	refresh()
-	var expected := ""
 	var result: Array
-	if _live_artem():
-		var approved: Dictionary=await account_release_info.refresh_approved(force_channel)
-		expected=account_release_info.approved_commit
-		result=[HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(approved).to_utf8_buffer()] if U.valid(approved) else [HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray()]
-	elif U.active_account=="artem666":
-		var pointer: Array=await request_manifest(U.ARTEM_POINTER,"Контролируемый канал")
-		if pointer[0]==HTTPRequest.RESULT_SUCCESS and pointer[1]==200:
-			var selector: Variant=JSON.parse_string(pointer[3].get_string_from_utf8())
-			if selector is Dictionary: expected=str(selector.get("commit",""))
-		if U.hex(expected,40):
-			result=await request_manifest(_release_base()+"download/nr-game-"+expected+"/manifest.json","Манифест разрешённой версии")
-		else:
-			result=[HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray()]
-	elif is_instance_valid(account_release_info) and account_release_info.live_enabled:
+	if is_instance_valid(account_release_info) and account_release_info.live_enabled:
 		# The main page and account list consume the same MAIN lookup.
 		var latest: Dictionary=await account_release_info.refresh_main(force_channel)
 		result=[HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(latest).to_utf8_buffer()] if U.valid(latest) else [HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray()]
@@ -2547,7 +2465,7 @@ func check_remote(force_channel: bool=false) -> bool:
 	var reason := transfer_error(int(result[0]),int(result[1]))
 	if result[0]==HTTPRequest.RESULT_SUCCESS and result[1]==200:
 		var parsed = JSON.parse_string(result[3].get_string_from_utf8())
-		if U.valid(parsed) and (U.active_account!="artem666" or parsed.get("commit")==expected) and (U.active_account!="soul" or _soul_release_allowed(parsed)):
+		if U.valid(parsed) and (U.active_account not in U.STABLE_ACCOUNTS or _stable_release_allowed(parsed)):
 			remote=parsed
 			if U.active_account in ["artem666","soul"] and not pending_patch.is_empty() and pending_patch.get("commit")!=remote.get("commit"):
 				# Keep staged bytes; only drop the obsolete selection pointer.
@@ -2621,19 +2539,11 @@ func update_game() -> void:
 	if not pinned_commit.is_empty():
 		status.text = "Сначала сними фиксацию версии в настройках"
 		return
-	if _live_artem():
-		# Refresh/coalesce a manual request too, not only the background tick.
-		if not artem_auto_running and not await check_remote(true): return
-		if not online or not U.valid(remote): return
-		if not pending_patch.is_empty() and pending_patch.get("commit")!=remote.get("commit"):
-			status.text="Назначение версии изменилось · ожидаю обновление указателя"
-			return
-	elif U.active_account=="soul":
+	if U.active_account in U.STABLE_ACCOUNTS:
 		# The normal timer already checked this release. A manual resume
 		# must also follow the current shared lookup, never an old pointer.
-		if not online or not _soul_same_release(remote,account_release_info.main_manifest):
+		if not online or not _same_stable_release(remote,account_release_info.main_manifest):
 			if not await check_remote(): return
-	elif U.active_account=="artem666" and not online and not await check_remote(): return
 	if busy or _game_running(): return
 	if not pending_patch.is_empty():
 		await install(pending_patch.duplicate(true))
@@ -2935,15 +2845,12 @@ func repair_files() -> void:
 
 func install(m: Dictionary) -> bool:
 	if U.active_account.is_empty() or busy or not U.valid(m) or _game_running(): return false
-	if U.active_account=="soul":
-		if not online or not _soul_same_release(m,remote):
-			status.text="Для soul доступен только подтверждённый Stable."
+	if U.active_account in U.STABLE_ACCOUNTS:
+		if not online or not _same_stable_release(m,remote):
+			status.text="Для %s доступен только подтверждённый Stable."%U.active_account
 			return false
 		# Use approved chunk metadata too, not the local resume pointer.
 		m=remote.duplicate(true)
-	if U.active_account=="artem666" and (not online or not U.valid(remote) or m.get("commit")!=remote.get("commit") or m.get("files")!=remote.get("files")):
-		status.text="Эта сборка не разрешена для аккаунта"
-		return false
 	busy = true
 	refresh()
 	var folder := U.directory(m)
@@ -3035,19 +2942,14 @@ func install(m: Dictionary) -> bool:
 func finish_install(m: Dictionary) -> bool:
 	status.text="Проверка и активация сборки…"
 	var activated:=false
-	if _live_artem() or U.active_account=="soul":
+	if U.active_account in U.STABLE_ACCOUNTS:
 		# Hashing may take time. Verify on the disk worker, then check the
-		# current grant immediately before the short synchronous state write.
+		# shared Stable immediately before the short synchronous state write.
 		var prepared: Variant=await run_disk(Callable(U,"prepare_activation").bind(m))
 		if prepared is Dictionary and prepared.get("ok",false):
-			if U.active_account=="soul":
-				var latest: Dictionary=await account_release_info.refresh_main(true)
-				if not _soul_same_release(m,latest):
-					return patch_failed("Последний Stable изменился или недоступен · установка сохранена")
-			else:
-				var approved: Dictionary=await account_release_info.refresh_approved(true)
-				if not U.valid(approved) or approved.get("commit")!=m.get("commit") or approved.get("files")!=m.get("files"):
-					return patch_failed("Разрешённая версия изменилась или недоступна · старая установка сохранена")
+			var latest: Dictionary=await account_release_info.refresh_main(true)
+			if not _same_stable_release(m,latest):
+				return patch_failed("Последний Stable изменился или недоступен · установка сохранена")
 			activated=U.commit_activation(m,prepared)
 	else:
 		activated=(await run_disk(Callable(U,"activate").bind(m)))==true
@@ -3218,7 +3120,7 @@ func patch_failed(message: String) -> bool:
 
 func rollback() -> void:
 	if U.active_account in ["artem666","soul"]:
-		status.text="Версия назначается отдельно для этого аккаунта"
+		status.text="Для канала Stable откат недоступен"
 		return
 	if busy or _game_running():
 		status.text = "Сначала заверши загрузку или закрой игру"

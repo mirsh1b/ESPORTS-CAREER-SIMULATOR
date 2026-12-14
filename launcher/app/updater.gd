@@ -1,6 +1,7 @@
 extends RefCounted
 const BASE := "https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/"
-const ARTEM_POINTER := "https://raw.githubusercontent.com/mirsh1b/From-FACEIT-to-Legend/main/launcher/channels/artem666.json"
+# Distribution policy only. Login, installation roots and account rights are separate.
+const STABLE_ACCOUNTS := ["artem666","soul"]
 const LEGACY_ROOT := "user://versions"
 static var active_account := ""
 # Wire identifiers are immutable for old launchers and signed-off release manifests.
@@ -178,7 +179,7 @@ static func atomic_write(path: String, data: Dictionary) -> bool:
 static func installed() -> Dictionary:
 	for path in [state_path("current.json"),state_path("current.bak")]:
 		var m := read(path)
-		if valid(m) and (active_account!="soul" or windows_stable(m)): return m
+		if valid(m) and (active_account not in STABLE_ACCOUNTS or windows_stable(m)): return m
 	return {}
 
 static func present(m: Dictionary) -> bool:
@@ -229,7 +230,7 @@ static func prepare_activation(m: Dictionary) -> Dictionary:
 	return {"ok":true,"backup":backup}
 
 # Only the already verified manifest is committed; no expensive hash pass
-# between the controlled-channel grant check and current.json activation.
+# between the Stable channel check and current.json activation.
 static func commit_activation(m: Dictionary, prepared: Dictionary) -> bool:
 	if not prepared.get("ok",false) or not valid(m): return false
 	var backup: Dictionary=prepared.get("backup",{})

@@ -72,9 +72,7 @@ func _ready() -> void:
 	if not is_instance_valid(release_info):
 		release_info=ReleaseInfo.new()
 		add_child(release_info)
-	release_info.approved_changed.connect(_live_approved)
 	release_info.main_changed.connect(_live_main)
-	if not release_info.snapshot().is_empty(): _live_approved(release_info.snapshot())
 	if not release_info.main_snapshot().is_empty(): _live_main(release_info.main_snapshot())
 	timer=Timer.new()
 	timer.wait_time=ReleaseInfo.LIVE_SECONDS
@@ -120,34 +118,28 @@ func set_version(account: String, manifest: Dictionary, unavailable: String="Н�
 func _live_main(manifest: Dictionary) -> void:
 	if not is_inside_tree(): return
 	set_version("demon2",manifest)
-	set_version("soul",ReleaseInfo.soul_release(manifest))
-
-func _live_approved(manifest: Dictionary) -> void:
-	if is_inside_tree(): set_version("artem666",manifest)
+	var stable := ReleaseInfo.stable_release(manifest)
+	set_version("artem666",stable)
+	set_version("soul",stable)
 
 func _refresh_snapshot() -> void:
 	if refreshing or not is_inside_tree(): return
 	var latest:=release_info.main_snapshot()
-	var approved:=release_info.snapshot()
 	_live_main(latest)
-	set_version("artem666",approved)
-	status_label.text=("Версии проверены" if not ReleaseInfo.soul_release(latest).is_empty() and not approved.is_empty() else "Не все версии доступны")+"  ·  Автопроверка каждые 5 сек."
+	status_label.text=("Версии проверены" if not ReleaseInfo.stable_release(latest).is_empty() else "Не все версии доступны")+"  ·  Автопроверка каждые 5 сек."
 
 func refresh_versions() -> void:
 	if refreshing or not is_inside_tree(): return
 	refreshing=true
 	refresh_button.disabled=true
 	status_label.text="Проверяем доступные версии…"
-	# Shared resolver refreshes both channels concurrently and coalesces
-	# duplicate requests from the sign-in and signed-in screens.
-	await release_info.refresh_both()
+	# Use one shared request for all visible rows.
+	await release_info.refresh_main(true)
 	if not is_inside_tree(): return
 	var latest:=release_info.main_snapshot()
-	var approved:=release_info.snapshot()
 	_live_main(latest)
-	set_version("artem666",approved)
 	var stamp:=Time.get_time_string_from_system()
-	status_label.text=("Проверено в "+stamp if not ReleaseInfo.soul_release(latest).is_empty() and not approved.is_empty() else "Не все версии доступны · "+stamp)+"  ·  Автопроверка каждые 5 сек."
+	status_label.text=("Проверено в "+stamp if not ReleaseInfo.stable_release(latest).is_empty() else "Не все версии доступны · "+stamp)+"  ·  Автопроверка каждые 5 сек."
 	refresh_button.disabled=false
 	refreshing=false
 

@@ -101,7 +101,7 @@ func _ready() -> void:
 	refresh_versions.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	left.add_child(refresh_versions)
 	_account_row(left,"demon2","MAIN  /  Автообновления",Rect2(58,456,774,88),ORANGE)
-	_account_row(left,"artem666","STABLE  /  По разрешению",Rect2(58,552,774,88),Color("87b6f9"))
+	_account_row(left,"artem666","STABLE  /  Автообновления",Rect2(58,552,774,88),Color("87b6f9"))
 	_account_row(left,"soul","STABLE  /  Автообновления",Rect2(58,648,774,88),Color("74dbbd"))
 	text(left,"Выберите аккаунт, затем введите пароль.",Rect2(58,749,774,32),18,MUTED)
 	text(left,"Игровые файлы загружаются только после входа.",Rect2(58,782,774,30),16,MUTED)
@@ -180,9 +180,7 @@ func _ready() -> void:
 	if not is_instance_valid(release_info):
 		release_info=ReleaseInfo.new()
 		add_child(release_info)
-	release_info.approved_changed.connect(_live_approved)
 	release_info.main_changed.connect(_live_main)
-	if U.valid(release_info.snapshot()): _live_approved(release_info.snapshot())
 	if U.valid(release_info.main_snapshot()): _live_main(release_info.main_snapshot())
 	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
 		release_info.start_live()
@@ -303,21 +301,18 @@ func _set_version(account: String, manifest: Dictionary, unavailable: String="Н
 func _live_main(manifest: Dictionary) -> void:
 	if not is_inside_tree(): return
 	_set_version("demon2",manifest)
-	_set_version("soul",ReleaseInfo.soul_release(manifest))
-
-func _live_approved(manifest: Dictionary) -> void:
-	if is_inside_tree(): _set_version("artem666",manifest)
+	var stable := ReleaseInfo.stable_release(manifest)
+	_set_version("artem666",stable)
+	_set_version("soul",stable)
 
 # Shared read-only lookup used by the signed-in Accounts tab as well.
 func _refresh_versions() -> void:
 	if loading_versions or not is_inside_tree(): return
 	loading_versions=true
 	refresh_versions.disabled=true
-	# Signals update each account independently as soon as it resolves.
-	await release_info.refresh_both()
+	await release_info.refresh_main(true)
 	if not is_inside_tree(): return
 	_live_main(release_info.main_snapshot())
-	_set_version("artem666",release_info.snapshot())
 	loading_versions=false
 	refresh_versions.disabled=false
 

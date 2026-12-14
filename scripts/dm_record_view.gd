@@ -6,7 +6,7 @@ const DM = preload("res://scripts/cybershoke.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Contacts = preload("res://scripts/dm_contact_view.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
-const Score = preload("res://scripts/dm_view/scoreboard.gd")
+const Period = preload("res://scripts/dm_period_view.gd")
 const PAGE_SIZE := 100
 const REFRESH := -1
 const MINE := -2
@@ -93,33 +93,41 @@ static func update_pager(parent: Node,count: int,page: int,rank: int) -> void:
 		for i in range(pages): menu.add_item("%d / %d"%[i+1,pages])
 	menu.select(page)
 
-# A per-day scope directly identifies the player's matching result. At most
-# 30 dictionary lookups, no second global record search for a clicked row.
+# As in DM._best_records, use the first saved witness of a K/D tie. Reading
+# newest-first can swap the date and HS even when both scorelines are equal.
+# One exact scope lookup per stored day key; never iterate the player buckets.
 static func _matching_personal(c: Dictionary,rival: Dictionary,version: int) -> Dictionary:
-	var state: Dictionary = c.get("cybershoke",{})
-	var book: Dictionary = state.get("arena_records",{}) if version==3 else state
-	var days: Dictionary = book.get("record_days",{})
+	var state: Variant=c.get("cybershoke")
+	if not state is Dictionary: return {}
+	var book: Variant=state.get("arena_records") if version==3 else state
+	if not book is Dictionary or not book.get("record_days") is Dictionary: return {}
+	var days: Dictionary=book["record_days"]
 	var today := int(c.get("day",1))
+	var first := maxi(1,today-29)
 	var scope := DM._record_key({"id":"you","map":rival["map"],"weapon":rival["weapon"],"elo":rival["elo"]})
 	var best := {}
-	for day in range(today,maxi(0,today-30),-1):
-		var bucket: Variant = days.get(str(day))
+	# Old int and canonical string keys may coexist. They compete for the
+	# same single PB under the book's strict comparator, never add together.
+	for key in days:
+		if not (key is int or (key is String and key.is_valid_int())): continue
+		var day := int(key)
+		if day<first or day>today: continue
+		var bucket: Variant=days[key]
 		if not bucket is Dictionary: continue
-		var candidate: Variant = bucket.get(scope)
+		var candidate: Variant=bucket.get(scope)
 		if not candidate is Dictionary or candidate.get("id")!="you": continue
-		if int(candidate.get("day",0))!=day or int(candidate.get("combat_version",0))!=version: continue
-		if int(candidate.get("elo",0))<=0 or DM._record_key(candidate)!=scope: continue
+		if Period.count(candidate,"day")!=day or Period.count(candidate,"combat_version")!=version: continue
+		if Period.count(candidate,"elo")<=0 or DM._record_key(candidate)!=scope: continue
+		if Period.count(candidate,"k")<0 or Period.count(candidate,"d")<0: continue
 		if best.is_empty() or DM._better(candidate,best): best=candidate
 	return best
 
 static func _line(who: String,record: Dictionary) -> String:
-	var day := int(record.get("day",0))
+	var day := Period.count(record,"day")
 	var stamp := Calendar.date_text(day) if day>0 else "Дата не сохранена"
-	var k := int(record.get("k",-1))
-	var d := int(record.get("d",-1))
-	var pair := "%d / %d"%[k,d] if k>=0 and d>=0 else "—"
+	var k := Period.count(record,"k")
 	var rate := "%.2f"%(float(k)/DM.WINDOW) if k>=0 else "—"
-	return "%s   ·   %s   ·   %s   ·   K/D %s   ·   HS %s   ·   K/min %s"%[who,stamp,pair,Score.ratio(k,d),Score.hs_percent(k,int(record.get("hs",-1))),rate]
+	return "%s   ·   %s   ·   %s   ·   K/D %s   ·   HS %s   ·   K/min %s"%[who,stamp,Period.score(record),Period.ratio(record),Period.heads(record),rate]
 
 static func selection_text(c: Dictionary,record: Dictionary,pace: int) -> String:
 	var id := str(record.get("id",""))
@@ -127,12 +135,12 @@ static func selection_text(c: Dictionary,record: Dictionary,pace: int) -> String
 	var subject := Contacts.profile(c,id)
 	if subject.is_empty(): return ""
 	var name := str(subject["name"]).strip_edges()
-	var version := int(record.get("combat_version",0))
-	if pace==2 or version<2:
+	var version := Period.count(record,"combat_version")
+	if pace==2 or version==1:
 		return "Архив до ребаланса. Сравнение с новыми правилами недоступно.\n"+_line(name,record)
 	if version!=(3 if pace==0 else 2): return "Нет подтверждённых данных о формате этого рекорда."
 	var selected := _line(name,record)
-	if int(record.get("elo",0))<=0: return selected+"\nУровень FACEIT на момент рекорда не сохранён. Сравнение недоступно."
+	if Period.count(record,"elo")<=0: return selected+"\nУровень FACEIT на момент рекорда не сохранён. Сравнение недоступно."
 	if record.get("map") not in DM.Maps.ARCHIVE or record.get("weapon") not in DM.WEAPONS:
 		return selected+"\nНет сопоставимых данных о карте или оружии."
 	var caption := "%s   /   %s   /   %s   ·   FACEIT %d"%["Арена" if pace==0 else "Классика",record["map"],record["weapon"],Rules.level(int(record["elo"]))]

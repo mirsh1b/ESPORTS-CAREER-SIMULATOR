@@ -1128,7 +1128,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		var record: Dictionary = best[rank_index]
 		var record_id := str(record.get("id",""))
 		var public_row := listing.names.has(record_id)
-		for col in range(tree.columns): item.set_selectable(col,public_row and record_id!="you")
+		for col in range(tree.columns): item.set_selectable(col,public_row)
 		if public_row: item.set_icon(0,listing.portrait(ui.career,record_id))
 		item.set_icon_max_width(0,24)
 		# Display the historical ELO of this record, not the current account ELO.
@@ -1154,7 +1154,7 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		item.set_metadata(0,record if public_row else {})
 		if int(record.get("day",0))>0: item.set_tooltip_text(8,"Игровой день %d"%int(record["day"]))
 		item.set_tooltip_text(0,"Профиль DM: "+listing.caption(record_id) if public_row else "Профиль недоступен.")
-		if rank_index==selected_index and public_row and record_id!="you": item.select(0)
+		if rank_index==selected_index and public_row: item.select(0)
 	if request==RecordView.MINE and rank>0:
 		tree.scroll_to_item(head.get_child(rank-1-offset),true)
 	elif is_instance_valid(scroll):
@@ -1163,17 +1163,24 @@ static func _render_records(ui,tree: Tree,summary: Label,indices: Array,request:
 		tree.set_meta("dm_compare_connected",true)
 		# Selection compares the exact displayed PB. Opening a profile keeps
 		# the current filter and page for the return to Records.
+		var open_record := func(entry: TreeItem):
+			if entry==null or not entry.is_selectable(0): return
+			var data: Variant=entry.get_metadata(0)
+			if not data is Dictionary or not data.get("id") is String: return
+			var id := str(data["id"])
+			if id.is_empty(): return
+			var source_career: Dictionary=ui.career
+			var viewer := Compare.viewer(source_career)
+			var open_visible := func():
+				if not is_instance_valid(tree) or not tree.is_visible_in_tree() or not is_instance_valid(ui): return
+				if ui.active_page!="CYBERSHOKE" or ui.dm_tab!="RECORDS": return
+				if not is_same(source_career,ui.career) or Compare.viewer(ui.career)!=viewer: return
+				ui._dm_open_platform_profile(id)
+			open_visible.call_deferred()
 		tree.item_mouse_selected.connect(func(position: Vector2,mouse_button: int):
 			if mouse_button!=MOUSE_BUTTON_LEFT or tree.get_column_at_position(position)!=0: return
-			var selected := tree.get_selected()
-			if selected!=null:
-				var record: Dictionary = selected.get_metadata(0)
-				ui.call_deferred("_dm_open_platform_profile",str(record.get("id",""))))
-		tree.item_activated.connect(func():
-			var selected := tree.get_selected()
-			if selected!=null:
-				var record: Dictionary = selected.get_metadata(0)
-				ui.call_deferred("_dm_open_platform_profile",str(record.get("id",""))))
+			open_record.call(tree.get_item_at_position(position)))
+		tree.item_activated.connect(func(): open_record.call(tree.get_selected()))
 		tree.item_selected.connect(func():
 			RecordView.sync_selection(ui.career,tree,comparison))
 	if selected_index>=0: RecordView.sync_selection(ui.career,tree,comparison)

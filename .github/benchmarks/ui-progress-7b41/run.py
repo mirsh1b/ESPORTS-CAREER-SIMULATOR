@@ -26,6 +26,7 @@ FILES = {WORKFLOW, *(f"{PREFIX}/{x}" for x in ("run.py", "probe.gd", "candidate.
 REF = "refs/heads/benchmark/ui-xvfb-progress-7b41"
 BASE = "7b41f5e2e6cd0aecd6c291784ea691daea8e5293"
 BASE_TREE = "8cfb4af46db567ce8ff348d2f0f13949368bcc36"
+PREP = "2f3a94fef21983836367d394ffe9a63349aefee7"
 ENGINE = "4.8.stable.official.6b1d9928d"
 ENGINE_SHA256 = "282e94c68452b889e85f8ce42bc08ddc3bab8fce0633c567ddd4856c02e1942a"
 PATCH_FILES = {"scripts/main.gd", "scripts/cyber_career_ui.gd"}
@@ -182,8 +183,9 @@ def summarize(before: dict, after: dict, out: Path, manifest: dict) -> None:
 def review(out: Path, manifest: dict) -> None:
     env=os.environ
     require(env.get("GITHUB_ACTIONS")=="true" and env.get("GITHUB_EVENT_NAME")=="push" and env.get("GITHUB_REF")==REF and
-            env.get("GITHUB_REPOSITORY_ID")=="1488523740" and env.get("UI_QA_RUNNER")=="github-hosted" and
-            env.get("RUNNER_OS")=="Linux" and platform.system()=="Linux" and env.get("GITHUB_RUN_ATTEMPT")=="1",
+            env.get("GITHUB_REPOSITORY_ID")=="1488523740" and env.get("UI_QA_RUNNER")==env.get("RUNNER_ENVIRONMENT")=="github-hosted" and
+            env.get("RUNNER_OS")=="Linux" and platform.system()=="Linux" and
+            env.get("RUNNER_ARCH")=="X64" and platform.machine()=="x86_64" and env.get("GITHUB_RUN_ATTEMPT")=="1",
             "Not the one approved branch-only GitHub-hosted Linux run")
     head=env["GITHUB_SHA"]
     manifest.update({"baseline_sha":BASE,"baseline_tree":BASE_TREE,"workflow_sha":head,"engine_expected":ENGINE,
@@ -191,9 +193,11 @@ def review(out: Path, manifest: dict) -> None:
                      "cpu_arch":platform.machine(),"logical_cpus":os.cpu_count(),"run_id":env["GITHUB_RUN_ID"],
                      "runner_image_os":env.get("ImageOS","unavailable"),"runner_image_version":env.get("ImageVersion","unavailable")})
     require(re.fullmatch(r"[0-9a-f]{40}",head) is not None and git("rev-parse","HEAD")==head and
-            git("rev-parse","HEAD^")==BASE and git("rev-parse",BASE+"^{tree}")==BASE_TREE,
-            "Wrong checkout, parent or base tree")
+            git("rev-parse","HEAD^")==PREP and git("rev-parse","HEAD^^")==BASE and git("rev-parse",BASE+"^{tree}")==BASE_TREE,
+            "Wrong checkout, preparation commit or base tree")
     require(set(git("diff","--name-only",BASE,head).splitlines())==FILES, "Unexpected change(s) in benchmark branch")
+    require(set(git("diff","--name-only",PREP,head).splitlines())=={WORKFLOW,f"{PREFIX}/run.py"},
+            "The workflow repair must not change the probe or candidate")
     pinned=json.loads((BUNDLE/"input.json").read_text(encoding="utf-8"))
     require(set(pinned["inputs"])=={"candidate.patch","probe.gd"} and all(digest(BUNDLE/name)==check for name,check in pinned["inputs"].items()),
             "Payload digest mismatch")

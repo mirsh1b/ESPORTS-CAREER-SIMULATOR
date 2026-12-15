@@ -19,7 +19,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
-      UI_QA_RUNNER: ${{ runner.environment }}
       PYTHONUTF8: '1'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -31,7 +30,7 @@ jobs:
         timeout-minutes: 1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
         timeout-minutes: 2
@@ -50,6 +49,8 @@ jobs:
           fi
       - name: Два запуска Godot под Xvfb, один стенд
         timeout-minutes: 9
+        env:
+          UI_QA_RUNNER: ${{ runner.environment }}
         run: python3 .github/benchmarks/ui-progress-7b41/run.py
       - name: Скриншоты, геометрия, замеры и логи
         if: always()

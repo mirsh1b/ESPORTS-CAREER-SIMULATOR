@@ -97,6 +97,55 @@ func check_club_referral(source: Dictionary) -> void:
 	assert(p["contract"]["recommended_by"]==sponsor_id)
 	print("PASS: actual club recommendation, budget/experience gates, failed and successful three-map trial, contract provenance")
 
+func _aim_mail_label(id: String) -> String:
+	var label := body.find_child(id,true,false) as Label
+	assert(label!=null,"Missing mailbox label "+id)
+	return label.text
+
+func _check_aim_monthly_mail(c: Dictionary) -> void:
+	var old_monthly: Variant = c.get("aim_monthly")
+	var monthlies: Dictionary = old_monthly.duplicate(true) if old_monthly is Dictionary else {}
+	monthlies["archives"] = [{"start":1,"end":31,"tracked_from":1,"closed_day":32,"matches":26,"rows":[{"id":"fixture_winner","name":"QA","elo":501,"played":26,"wins":20,"losses":6},{"id":"you","name":"MailProbe","elo":421,"played":26,"wins":6,"losses":20}],"fund":400,"awards":{"fixture_winner":250,"you":150},"paid_days":{"fixture_winner":32,"you":32}}]
+	c["aim_monthly"] = monthlies
+	var before_credit := int(c.get("pro_career",{}).get("balance",0))
+	var before_archive := JSON.stringify(monthlies["archives"])
+	var legacy := "Февраль 2027: итоги за 9 дуэлей. Сохранённый текст старого уведомления."
+	var samples := [
+		{"id":"paid","date":32,"detail":"","terms":{"month":1,"rank":2,"elo":421,"played":26,"prize":150}},
+		{"id":"no_award","date":63,"detail":"","terms":{"month":32.0,"rank":993.0,"elo":20.0,"played":8.0,"prize":0.0}},
+		{"id":"legacy","date":91,"detail":legacy,"terms":{}},
+	]
+	for sample in samples:
+		Mail.send(c,"qa_aim_monthly_"+str(sample["id"]),"INFO","AIM HUB","AIM_MONTHLY_RESULT",str(sample["detail"]),"",0,int(sample["date"]),sample["terms"])
+		var m: Dictionary = Mail.state(c)["messages"][0]
+		assert(not m["read"])
+		game.call("_show_page","INBOX")
+		await process_frame
+		await process_frame
+		await press("MailFilter_ALL")
+		await press("MailOpen_"+str(m["id"]))
+		assert(m["read"] and m["terms"]==sample["terms"])
+		if sample["id"]=="legacy":
+			assert(body.find_child("MailAimMonthly",true,false)==null and _aim_mail_label("MailAimMonthlyLegacyText")==legacy)
+		else:
+			assert(body.find_child("MailAimMonthly",true,false)!=null)
+			var paid: bool = sample["id"]=="paid"
+			assert(_aim_mail_label("MailAimMonthlyPeriod")==("Декабрь 2026" if paid else "Январь 2027"))
+			assert(_aim_mail_label("MailAimMonthlyRank")==("#2" if paid else "#993"))
+			assert(_aim_mail_label("MailAimMonthlyElo")==("421" if paid else "20"))
+			assert(_aim_mail_label("MailAimMonthlyDuels")==("26" if paid else "8"))
+			assert(_aim_mail_label("MailAimMonthlyPrize")==("$150" if paid else "$0"))
+			assert(_aim_mail_label("MailAimMonthlySettlement")==("Зачислено на баланс · 01.01.2027" if paid else "Без денежного приза."))
+			assert(_aim_mail_label("MailAimMonthlyNote").contains("Общий AIM Elo сохранён"))
+			var archive_link := body.find_child("MailEvent",true,false) as Button
+			if paid: assert(archive_link!=null and archive_link.text=="Итоги этого месяца")
+		await press("MailClose")
+		assert(body.find_child("MailList",true,false)!=null)
+	assert(int(c.get("pro_career",{}).get("balance",0))==before_credit and JSON.stringify(monthlies["archives"])==before_archive)
+	if old_monthly==null: c.erase("aim_monthly")
+	else: c["aim_monthly"] = old_monthly
+	print("PASS: structured AIM month paid and zero-prize cards, exact old letter, unchanged archive/payment, normal mailbox read/back")
+
 func _run() -> void:
 	var saves := root.get_node("SaveManager")
 	var folder := "user://mail_test_%d" % Time.get_ticks_usec()
@@ -282,6 +331,7 @@ func _run() -> void:
 	if DisplayServer.get_name()!="headless":
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://test-output/mail-inbox-1280.png")==OK)
+	await _check_aim_monthly_mail(c)
 	# Exercise the new career scouting accordion and live planning preview
 	# within the same initialized real game, in both languages and sizes.
 	for resolution in [Vector2i(1280,720),Vector2i(1600,900)]:

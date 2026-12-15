@@ -310,6 +310,89 @@ static func category_name(category: String) -> String:
 		if entry[0]==category: return str(entry[1])
 	return "Сообщения"
 
+# The letter is a historical receipt, never an input to standings or payouts.
+# Accept integer JSON values after reload, but do not turn missing/invalid data into zeros.
+static func _aim_mail_integer(value: Variant) -> bool:
+	return value is int or (value is float and is_finite(value) and value==floor(value))
+
+static func _aim_mail_terms(m: Dictionary) -> Dictionary:
+	if str(m.get("subject",""))!="AIM_MONTHLY_RESULT": return {}
+	var stored: Variant = m.get("terms")
+	if not stored is Dictionary: return {}
+	var terms: Dictionary = stored
+	for key in ["month","rank","elo","played","prize"]:
+		if not _aim_mail_integer(terms.get(key)): return {}
+	var month := int(terms["month"])
+	if month<1 or Dates.month_bounds(month).x!=month: return {}
+	if int(terms["rank"])<1 or int(terms["elo"])<0 or int(terms["played"])<1 or int(terms["prize"])<0: return {}
+	return terms
+
+static func _aim_mail_paid_day(career: Dictionary,month: int,amount: int) -> int:
+	if amount<=0: return 0
+	var monthly: Variant = career.get("aim_monthly")
+	if not monthly is Dictionary: return 0
+	var archive: Variant = monthly.get("archives")
+	if not archive is Array: return 0
+	for saved in archive:
+		if not saved is Dictionary or not _aim_mail_integer(saved.get("start")) or int(saved["start"])!=month: continue
+		var amounts: Variant = saved.get("awards")
+		var paid: Variant = saved.get("paid_days")
+		if not amounts is Dictionary or not paid is Dictionary: return 0
+		var recorded: Variant = amounts.get("you")
+		var day: Variant = paid.get("you")
+		if not _aim_mail_integer(recorded) or int(recorded)!=amount or not _aim_mail_integer(day): return 0
+		return int(day) if int(day)>Dates.month_bounds(month).y else 0
+	return 0
+
+static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float) -> void:
+	var month := int(terms["month"])
+	var prize := int(terms["prize"])
+	var paid := _aim_mail_paid_day(ui.career,month,prize)
+	var card_skin := paint(Color("#232a25"),14,16,14,Color("#40544a"))
+	card_skin.border_width_left = 3
+	var panel := _panel(parent,card_skin)
+	panel.name = "MailAimMonthly"
+	var stack := _column(panel,12)
+	var header := _row(stack,11)
+	var badge := _panel(header,paint(Color("#35463b"),10,9,9))
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_image(badge,Art.icon("clock",MINT,23),23)
+	var heading := _column(header,2)
+	_text(heading,"РЕЙТИНГОВЫЙ МЕСЯЦ  /  ЗАКРЫТ",12,MINT,true,true)
+	_text(heading,Dates.month_title(month,ui.ui_language),24,INK,true,true).name = "MailAimMonthlyPeriod"
+	var last := Dates.month_bounds(month).y
+	_text(heading,"%s – %s"%[Cal.date_text(month),Cal.date_text(last)],13,MUTED,false,true)
+	var grid := GridContainer.new()
+	grid.name = "MailAimMonthlyMetrics"
+	grid.columns = 4 if width>=560.0 else (2 if width>=256.0 else 1)
+	grid.add_theme_constant_override("h_separation",8)
+	grid.add_theme_constant_override("v_separation",8)
+	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.add_child(grid)
+	var metrics := [
+		["Rank","Место","#%d"%int(terms["rank"]),INK],
+		["Elo","Elo месяца",str(int(terms["elo"])),MINT],
+		["Duels","Рейтинговые дуэли",str(int(terms["played"])),INK],
+		["Prize","Приз","$%d"%prize,AMBER if prize>0 else INK],
+	]
+	for metric in metrics:
+		var tile := _panel(grid,paint(Color("#2e3530"),9,11,8))
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var number := _column(tile,3)
+		_text(number,str(metric[1]),13,MUTED,false,true)
+		_text(number,str(metric[2]),24,metric[3],true,true).name = "MailAimMonthly"+str(metric[0])
+	var transfer := _row(stack,8)
+	_image(transfer,Art.icon("reward",MINT if paid>0 else MUTED,18),18)
+	var settlement := "Без денежного приза."
+	if paid>0:
+		settlement = "Зачислено на баланс · %s"%Cal.date_text(paid)
+	elif prize>0:
+		settlement = "Дата зачисления в архиве не сохранилась."
+	_text(transfer,settlement,14,MINT if paid>0 else MUTED,false,true).name = "MailAimMonthlySettlement"
+	_rule(stack)
+	_text(stack,"Новый месячный рейтинг начинается с нуля. Общий AIM Elo сохранён.",14,MUTED,false,true).name = "MailAimMonthlyNote"
+
 static func _body(ui,selected: Dictionary) -> String:
 	var content := ""
 	match str(selected["subject"]):
@@ -371,9 +454,11 @@ static func _body(ui,selected: Dictionary) -> String:
 			if net<=0: return "Сумма зарплаты в этом письме не сохранилась."
 			content="Чистая зарплата за расчётный период: $%d. Деньги уже зачислены на баланс."%net
 		"AIM_MONTHLY_RESULT":
-			var terms: Dictionary = selected.get("terms",{})
-			if not terms.has_all(["month","rank","elo","played","prize"]): return "Итоги месяца AIM HUB. Полные сведения в письме не сохранились."
-			content = "%s: место #%d, %d Elo месяца, %d рейтинговых дуэлей. Начислено: $%d. Новый месяц начинается с нуля; общий AIM Elo сохранён."%[Dates.month_title(int(terms.get("month",1)),ui.ui_language),int(terms.get("rank",0)),int(terms.get("elo",0)),int(terms.get("played",0)),int(terms.get("prize",0))]
+			var terms := _aim_mail_terms(selected)
+			if terms.is_empty():
+				var legacy := "" if selected.get("detail")==null else str(selected["detail"])
+				return legacy if not legacy.strip_edges().is_empty() else "Итоги месяца AIM HUB. Полные сведения в письме не сохранились."
+			content = "%s: место #%d, %d Elo месяца, %d рейтинговых дуэлей. Приз: $%d. Новый месяц начинается с нуля; общий AIM Elo сохранён."%[Dates.month_title(int(terms["month"]),ui.ui_language),int(terms["rank"]),int(terms["elo"]),int(terms["played"]),int(terms["prize"])]
 		"DM_MONTHLY_RESULT":
 			var terms: Dictionary=selected.get("terms",{})
 			if not terms.has_all(["month","rank","points","prize"]): return "Итоги сезона CYBERSHOKE. Полные сведения в письме не сохранились."
@@ -936,12 +1021,13 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	paper.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	paper.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
 	var letter:=_column(paper,18 if compact else 24)
-	var line:=_row(letter,12)
+	var narrow_aim := str(m.subject)=="AIM_MONTHLY_RESULT" and size.x<420.0
+	var line:=_box(letter,not narrow_aim,6 if narrow_aim else 12)
 	_chip(line,category_name(category),tint)
 	if bool(m.get("archived",false)): _chip(line,"В архиве",MUTED)
-	var date:=_text(line,"Получено: "+_received(m),16,MUTED)
+	var date:=_text(line,"Получено: "+_received(m),16,MUTED,false,narrow_aim)
 	date.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	date.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	date.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if narrow_aim else HORIZONTAL_ALIGNMENT_RIGHT
 	_text(letter,subject(ui,m),27 if compact else 32,INK,true,true).name="MailSubject"
 	var header:=_row(letter,14)
 	_sender_face(ui,header,m,54)
@@ -958,17 +1044,24 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 		_text(names,sender(ui,m),18,INK,true,true)
 	_text(names,"Кому: "+str(ui.career.get("player_name","Игрок")),15,MUTED,false,true)
 	_rule(letter)
-	var content:=_body(ui,m)
-	if str(m.subject)=="WELCOME_MAIL" and size.x>1200:
-		var welcome:=_row(letter)
-		var intro:=_text(welcome,content,19,INK,false,true)
-		intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		var art:=Art.new()
-		art.custom_minimum_size=Vector2(250,156)
-		welcome.add_child(art)
+	var monthly := _aim_mail_terms(m)
+	if not monthly.is_empty():
+		var rail_width := clampf(size.x*0.26,350.0,438.0)+14.0 if columns else 0.0
+		var width := minf(size.x,1620.0)-rail_width-(48.0 if compact else 72.0)-32.0
+		_aim_mail_card(ui,letter,monthly,width)
 	else:
-		var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
-		text.add_theme_constant_override("line_spacing",8)
+		var content:=_body(ui,m)
+		if str(m.subject)=="WELCOME_MAIL" and size.x>1200:
+			var welcome:=_row(letter)
+			var intro:=_text(welcome,content,19,INK,false,true)
+			intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			var art:=Art.new()
+			art.custom_minimum_size=Vector2(250,156)
+			welcome.add_child(art)
+		else:
+			var text:=_text(letter,content if not content.is_empty() else "Письмо без текста.",18,INK,false,true)
+			text.add_theme_constant_override("line_spacing",8)
+			if str(m.subject)=="AIM_MONTHLY_RESULT": text.name = "MailAimMonthlyLegacyText"
 	var review: Dictionary={}
 	if kind=="MIX" and not active.is_empty():
 		review=_mix_review(ui,active)

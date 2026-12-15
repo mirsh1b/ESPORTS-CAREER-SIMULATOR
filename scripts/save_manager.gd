@@ -1103,7 +1103,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			out.join_staged()
 			_capture_status(guard,i+1,count)
 			await tree.process_frame
-			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
+			if not _capture_current(guard): return false
 			var observed: Variant=live.get(key)
 			if archive_maps:
 				if not observed is Dictionary or not is_same(observed,guard["origin"]): return false
@@ -1153,7 +1153,7 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 			var tree:=get_tree()
 			await tree.process_frame
 			var live: Dictionary=guard["live"]
-			if not tree.paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(live): return false
+			if not _capture_current(guard): return false
 			if not is_same(live.get(guard["field"]),guard["origin"]) or rows.size()!=count: return false
 			guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	out.append("]" if array else "}")
@@ -1234,22 +1234,28 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 		snapshot[key]=field
 	return snapshot
 
-# Normal close only, once the activity has settled and the scene is paused.
-# Capture the largest branches in bounded groups instead of cloning an entire
-# second roster, serializing it and destroying it on the next thread join.
+# An emergency close can supersede an in-game capture without unpausing.
+# Recheck ownership after each yield and before handing anything to disk.
+func _capture_current(guard: Dictionary) -> bool:
+	if not get_tree().paused or save_path!=guard["path"] or IdentityCheckpoint.blocked(guard["live"]): return false
+	var allowed: Callable = guard["can_capture"]
+	return allowed.is_null() or (allowed.is_valid() and bool(allowed.call()))
+
+# Once the activity has settled and the scene is paused, capture the largest
+# branches in bounded groups instead of cloning an entire second roster.
 # Small careers retain the regular snapshot. For large ones the remainder
 # follows the same sliced path, with immutable prehistory and cold pages.
-func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> bool:
-	var tree:=get_tree()
-	if not tree.paused or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_capture: Callable=Callable()) -> bool:
 	var path:=save_path
+	var guard:={"live":career,"path":path,"can_capture":can_capture,"notify":on_prepare,"next_note":0}
+	if not _capture_current(guard) or not _readable(career): return false
 	if not _pending_social_snapshot.is_empty() and _pending_social_path!=path:
 		if on_prepare.is_valid(): on_prepare.call("Дожидаемся записи другого слота.")
 		await flush_queued_saves()
-		if not tree.paused or save_path!=path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+		if not _capture_current(guard) or not _readable(career): return false
 	var pending_before:=_pending_social_snapshot
 	var source:=career.duplicate()
-	var guard:={"live":career,"path":path,"deadline":Time.get_ticks_usec()+EXIT_SLICE_USEC,"notify":on_prepare,"next_note":0}
+	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):
 		for key in StreamCheckpoint.CAPTURE_FIELDS:
 			var rows: Variant=source.get(key)
@@ -1268,7 +1274,7 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> b
 			guard["label"]=EXIT_TABLE_LABELS.get(key,"Данные карьеры")
 			if not await _capture_exit_table(capture,rows,keys,guard): return false
 			source[key]=capture
-	if not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+	if not _capture_current(guard) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
 	var snapshot: Dictionary
 	var tail_started:=Time.get_ticks_msec()
@@ -1276,7 +1282,7 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable()) -> b
 		snapshot=await _capture_exit_tail(career,source,guard)
 	else:
 		snapshot=_career_snapshot(source)
-	if snapshot.is_empty() or not tree.paused or path!=save_path or IdentityCheckpoint.blocked(career) or not _readable(career): return false
+	if snapshot.is_empty() or not _capture_current(guard) or not _readable(career): return false
 	if not is_same(pending_before,_pending_social_snapshot): return false
 	var validate_usec: Variant=guard.get("maps_validate_usec")
 	print("SAVE EXIT | remainder | ",Time.get_ticks_msec()-tail_started," ms | maps_ms=",guard.get("maps_ms","-"),

@@ -3380,13 +3380,20 @@ func _confirm_roles() -> void:
 			var settled: Dictionary = resolved[idx]
 			var challenge := _apply_incident_social(settled,str(settled["action"]))
 			if not challenge.is_empty(): settled["duel_challenge"]=challenge
-		await _advance_clock(MatchFormat.ROUND_MINUTES if format_version >= MatchFormat.CURRENT else 2, true)
-		room_round = room_result["rounds"].size()
-		# Settlement rebuilds the room in this frame, including on rejection.
-		# Don't repaint the live board, journal and chat just to discard them.
-		if not room_simulator.finished or pending_lobby.is_empty() or not match_busy or not room_open:
+		# The deciding score is known before the last cooperative calendar step.
+		# Do not leave the previous round on screen or announce uncredited Elo.
+		if room_simulator.finished:
+			room_round = room_result["rounds"].size()
 			_update_room_score()
-	_finish_match(room_result)
+			_room_finish_progress("Подводим итоги матча…")
+			# Even when no background room needs a frame, paint the score first.
+			await get_tree().process_frame
+			if closing_career: return
+		await _advance_clock(MatchFormat.ROUND_MINUTES if format_version >= MatchFormat.CURRENT else 2, true)
+		if not room_simulator.finished:
+			room_round = room_result["rounds"].size()
+			_update_room_score()
+	await _finish_match(room_result)
 	room_simulator = null
 
 
@@ -3577,6 +3584,7 @@ func _build_match_controls(parent: Control) -> void:
 	(box.get_parent() as MarginContainer).add_theme_constant_override("margin_bottom",2)
 	box.add_theme_constant_override("separation",3)
 	var controls := HFlowContainer.new()
+	controls.name = "RoomRoundControls"
 	controls.add_theme_constant_override("h_separation",6)
 	controls.add_theme_constant_override("v_separation",3)
 	box.add_child(controls)
@@ -4411,11 +4419,55 @@ func _respond_invite(id: String, accept: bool) -> void:
 	_save_faceit_social()
 
 
+func _room_finish_progress(stage: String) -> void:
+	if is_instance_valid(room_phase_label):
+		room_phase_label.text = "ИТОГОВЫЙ СЧЁТ"
+	if not is_instance_valid(room_economy_label) or not room_economy_label.is_inside_tree(): return
+	var controls := room_economy_label.get_parent().get_node_or_null("RoomRoundControls") as Control
+	if is_instance_valid(controls): controls.hide()
+	room_economy_label.visible = true
+	room_economy_label.text = stage
+
+
 func _finish_match(result: Dictionary) -> void:
-	if pending_lobby.is_empty() or not match_busy or not room_open:
+	if pending_lobby.is_empty() or not match_busy or not room_open or closing_career:
 		return
-	# Claim completion before mutating any career counters.
+	# Claim completion and settle synchronously. In either outcome the lobby
+	# is consumed before we yield, so a signal cannot credit this match twice.
+	var started := Time.get_ticks_usec()
 	match_busy = false
+	var credited := _settle_room_result(result)
+	_note_ui_stall("faceit_settlement",started)
+
+	# Keep navigation, new clock steps and ordinary quit behind the match gate
+	# until the existing writer owns a complete checkpoint. Only freeze the
+	# world for the sliced capture, not for the disk write or verification.
+	match_busy = true
+	var tree := get_tree()
+	var previous_pause := tree.paused
+	var source := career
+	var slot := SaveManager.active_slot
+	var path := SaveManager.save_path
+	var current := func() -> bool:
+		return is_inside_tree() and not closing_career and is_same(source,career) and SaveManager.active_slot==slot and SaveManager.save_path==path
+	tree.paused = true
+	_room_finish_progress("Сохраняем результат…" if credited else "Сохраняем диагностику матча…")
+	await tree.process_frame
+	var queued := false
+	if current.call():
+		queued = await SaveManager.queue_settled_save(source,Callable(self,"_room_finish_progress"),current)
+	match_busy = false
+	# Emergency quit takes ownership of the pause and the recovery writer.
+	if closing_career: return
+	tree.paused = previous_pause
+	if not current.call(): return
+	if not _track_settled_checkpoint(queued):
+		match_status += "  |  Сохранение будет повторено." if credited else " Диагностика в памяти, сохранение будет повторено."
+	# Completion must not close the finished room via a different active tab.
+	_show_page("FACEIT")
+
+
+func _settle_room_result(result: Dictionary) -> bool:
 	if not CareerProgress.apply_faceit_result(career, pending_lobby, result):
 		var rejection := CareerProgress.faceit_rejection_reason(career,pending_lobby,result)
 		SharedQueue.release_human(career)
@@ -4427,11 +4479,8 @@ func _finish_match(result: Dictionary) -> void:
 		room_round = room_result.get("rounds",[]).size() if room_result.get("rounds",[]) is Array else 0
 		room_open = true
 		_npc_party_end("Серия остановлена: результат матча не засчитан.")
-		var recovery_queued := _queue_settled_checkpoint()
 		match_status = "Матч завершён, но результат не засчитан."
-		if not recovery_queued: match_status += " Диагностика в памяти, сохранение будет повторено."
-		_show_page("FACEIT")
-		return
+		return false
 	var won:=int(result["our_score"])>int(result["enemy_score"])
 	PartySessions.record_match(career,pending_lobby.get("party_ids",[]),won)
 	SharedQueue.release_human(career)
@@ -4454,12 +4503,8 @@ func _finish_match(result: Dictionary) -> void:
 		section_preferences["MATCH"]="OVERVIEW"
 	pending_lobby = {}
 	room_round = result["rounds"].size()
-	var queued := _queue_settled_checkpoint()
 	match_status = "Матч завершён: %d - %d  |  %s ELO" % [int(result["our_score"]), int(result["enemy_score"]), _signed(int(result["elo_delta"]))]
-	if not queued:
-		match_status += "  |  Сохранение будет повторено."
-	# Completion must not close the finished room via a different active tab.
-	_show_page("FACEIT")
+	return true
 
 
 func _open_previous_room() -> void:
@@ -6016,6 +6061,8 @@ func _set_room_speed(speed: float) -> void:
 
 func _faceit_busy_status() -> String:
 	if room_open:
+		if room_simulator != null and room_simulator.finished:
+			return "ПОДВЕДЕНИЕ ИТОГОВ"
 		return _t("MATCH IN PROGRESS")
 	if not pending_lobby.is_empty():
 		return "ПОДТВЕРЖДЕНИЕ МАТЧА"
@@ -6244,10 +6291,12 @@ func _on_save_finished(path: String, _success: bool) -> void:
 # Monotonic wall time, independent of game clock speed or pause. Called only
 # at settled transaction boundaries. A busy writer or failed write is retried.
 func _queue_settled_checkpoint() -> bool:
-	# queue_social_save owns a complete snapshot, including previous pending
-	# changes. Do not copy the same world a second time 1.5 seconds later.
-	# Later edits still call _request_chat_read_save and pull the timer in.
-	if not SaveManager.queue_social_save(career):
+	return _track_settled_checkpoint(SaveManager.queue_social_save(career))
+
+# Either queue path hands the same writer a complete snapshot, including pending edits.
+# Later edits still call _request_chat_read_save and pull the timer in.
+func _track_settled_checkpoint(queued: bool) -> bool:
+	if not queued:
 		_request_chat_read_save()
 		return false
 	next_autosave_ms = Time.get_ticks_msec()+AUTOSAVE_INTERVAL_MS

@@ -5,6 +5,7 @@ const Athlete = preload("res://scripts/athlete_life.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const LifeTime = preload("res://scripts/life_activity_time.gd")
 const LifePhase = preload("res://scripts/npc_life_phase.gd")
+const CupSchedule = preload("res://scripts/pro_cup_schedule.gd")
 
 const TeamLife = preload("res://scripts/team_life.gd")
 const Data = preload("res://scripts/game_data.gd")
@@ -777,12 +778,17 @@ static func tournament(c: Dictionary, p: Dictionary, day: int) -> String:
 		return ""
 	var cups: Dictionary = c.get("tournaments",{})
 	# Do not allocate a merged archive for every player; filter by date first.
+	var planned_format := CupSchedule.enabled(cups) and day>=int(cups["pro_calendar"]["first_anchor"])-1
 	for events in [cups.get("events",[]),cups.get("archive",[])]:
 		for event in events:
 			if not event is Dictionary: continue
+			if CupSchedule.is_playoff(event):
+				if CupSchedule.maps_on(event,club,day)>0: return str(event["name"])
+				continue
 			var stage := day-int(event.get("start",-100))
 			if stage>=0 and stage<CUP_DAYS and club in event.get("teams",[]):
 				return str(event.get("name","Club tournament"))
+	if planned_format: return ""
 	var upcoming := int(cups.get("next_start",-1))
 	if upcoming>0: upcoming=cup_start_on_or_after(upcoming)
 	if upcoming>0 and day>=upcoming:
@@ -821,10 +827,16 @@ static func cup_start_on_or_after(day: int) -> int:
 static func regular_matchday(c: Dictionary,day: int) -> bool:
 	if weekday(day) not in [2,5,6] or LifePhase.offseason(day): return false
 	var cups: Dictionary=c.get("tournaments",{})
+	if CupSchedule.enabled(cups) and day>=int(cups["pro_calendar"]["first_anchor"])-1:
+		for tier: String in CupSchedule.TIERS:
+			if CupSchedule.regular_allowed(cups,tier,day): return true
+		return false
 	for e in cups.get("events",[]):
+		if CupSchedule.is_playoff(e): continue
 		var stage := day-int(e.get("start",day+1))
 		if stage>=0 and stage<CUP_DAYS: return false
 	for e in cups.get("archive",[]):
+		if CupSchedule.is_playoff(e): continue
 		var stage := day-int(e.get("start",day+1))
 		if stage>=0 and stage<CUP_DAYS: return false
 	# Dictionary.get evaluates a fallback eagerly, even for known schedules.
@@ -859,15 +871,20 @@ static func regular_fixture(c: Dictionary,day: int,club: String = "") -> Diction
 		tag=str(deal.get("tag",""))
 		if tag.is_empty() or day<int(deal.get("start",1)) or day>=int(deal.get("end",0)): return {}
 	if not regular_matchday(c,day): return {}
+	_load_clubs()
+	var tier := Data.current_tier(c,tag,str(tiers.get(tag,"")))
+	if not CupSchedule.regular_allowed(c.get("tournaments",{}),tier,day): return {}
 	var opponent := regular_opponent(tag,day,c)
 	if opponent.is_empty(): return {}
-	return {"tag":tag,"opponent":opponent,"tier":Data.current_tier(c,tag,str(tiers.get(tag,"")))}
+	return {"tag":tag,"opponent":opponent,"tier":tier}
 
 static func regular_fixtures(c: Dictionary,day: int) -> Array:
 	var fixtures: Array = []
 	if not regular_matchday(c,day): return fixtures
 	_load_clubs()
+	var cups: Dictionary = c.get("tournaments",{})
 	for tier in ["T1","T2","T3"]:
+		if not CupSchedule.regular_allowed(cups,tier,day): continue
 		for tag in _division(c,tier):
 			var other := regular_opponent(str(tag),day,c)
 			if not other.is_empty() and str(tag)<other:
@@ -894,11 +911,18 @@ static func pending_club_fixture(c: Dictionary,p: Dictionary,day: int) -> Dictio
 	var cups: Dictionary=c.get("tournaments",{})
 	if day<=int(cups.get("last_day",-2147483648)): return {}
 	for event in cups.get("events",[]):
-		if not event is Dictionary or bool(event.get("finished",false)): continue
+		if not event is Dictionary or bool(event.get("finished",false)) or bool(event.get("recovery_blocked",false)): continue
+		if CupSchedule.is_playoff(event):
+			var knockout_maps := CupSchedule.maps_on(event,club,day)
+			if knockout_maps>0: return {"kind":"IN TOURNAMENT","maps":knockout_maps}
+			continue
 		var stage:=day-int(event.get("start",day+1))
 		if stage<0 or stage>=CUP_DAYS: continue
 		var maps:=_cup_maps_for(club,event.get("teams",[]),stage,event)
 		if maps>0: return {"kind":"IN TOURNAMENT","maps":maps}
+	if CupSchedule.enabled(cups) and day>=int(cups["pro_calendar"]["first_anchor"])-1:
+		if not regular_fixture(c,day,club).is_empty(): return {"kind":"TEAM MATCH DAY","maps":1}
+		return {}
 	var upcoming:=int(cups.get("next_start",-2147483648))
 	if upcoming!=-2147483648: upcoming=cup_start_on_or_after(upcoming)
 	if upcoming!=-2147483648 and day>=upcoming:

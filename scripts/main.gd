@@ -7796,7 +7796,7 @@ func _build_calendar_month(week_page: Control) -> void:
 	var development := Attributes.ensure(career)
 	var rows: Array = []
 	var ps := ContractData.state(career)
-	var cups := Tournaments.state(career)
+	Tournaments.state(career)
 	var activity_counts := {}
 	for entry in s["history"]:
 		if entry is Dictionary:
@@ -7817,9 +7817,9 @@ func _build_calendar_month(week_page: Control) -> void:
 			events.append("18:00 · "+("Любительский кубок"))
 		if day > 1 and Attributes.is_birthday(development, day):
 			events.append(_t("BIRTHDAY"))
-		var next_cup := int(cups["next_start"])
-		if (day >= next_cup and (day - next_cup) % Tournaments.INTERVAL < 4) or (not cups["events"].is_empty() and day >= int(cups["events"][0]["start"]) and day <= int(cups["events"][0]["start"]) + 3):
-			events.insert(0,"18:00 · Кубок")
+		var scheduled_cups := Tournaments.calendar_entries(career,day)
+		for index in range(scheduled_cups.size()-1,-1,-1):
+			events.insert(0,scheduled_cups[index])
 		if day>=int(career["day"]) and not Tournaments.Activity.regular_fixture(career,day).is_empty():
 			events.insert(0,"18:00 "+("Матч клуба"))
 		if not ps["contract"].is_empty() and day == int(ps["contract"]["end"]):

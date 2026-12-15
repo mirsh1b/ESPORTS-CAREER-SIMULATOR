@@ -78,16 +78,21 @@ static func recent(cache:Dictionary,cups:Dictionary,tag:String)->Array:
 	index.meetings[tag]=matches.slice(0,5)
 	return index.meetings[tag]
 
+
 var items:Array
 var open_map:Callable
+var open_series:Callable
+var open_all:Callable
 var maximum:int
 
-func setup(results:Array,action:Callable,limit:int=5)->void:
+func setup(results:Array,map_action:Callable,limit:int=5,series_action:Callable=Callable(),all_action:Callable=Callable())->void:
 	name="HLTVRecentMeetings"
 	items=results
-	open_map=action
-	maximum=limit
-	resized.connect(_layout)
+	open_map=map_action
+	open_series=series_action
+	open_all=all_action
+	maximum=maxi(1,limit)
+	if not resized.is_connected(_layout):resized.connect(_layout)
 	_layout()
 
 func _layout()->void:
@@ -95,35 +100,70 @@ func _layout()->void:
 	K.wipe(self)
 	var w:=size.x
 	var h:=size.y
+	var tight:=w<738.0
 	K.block(self,0,0,w,h,K.CARD,K.LINE,14)
-	K.txt(self,"Последние встречи",24,0,w-260,52,22,K.WHITE,true)
-	K.txt(self,"Счёт по картам",w-237,0,208,52,16,K.MUTED,false,K.END)
+	K.txt(self,"Последние встречи",18,0,w-195,48,21,K.WHITE,true)
+	if open_all.is_valid():
+		var more:=K.btn(self,"Открыть все встречи",w-151,7,137,35,open_all,K.HIGH,K.LINE,7,K.SELECTED)
+		more.name="HLTVAllMeetings"
+		more.accessibility_name=more.tooltip_text
+		K.txt(more,"Все встречи",6,0,99,35,15,K.SKY,true,K.MID)
+		K.icon(more,"chev",108,9,16,K.SKY)
 	if items.is_empty():
-		K.txt(self,"Пока нет завершённых встреч",24,52,w-48,h-64,18,K.MUTED,false,K.MID)
+		K.txt(self,"Пока нет завершённых встреч",18,49,w-36,h-58,17,K.MUTED,false,K.MID)
 		return
-	var step:=minf(78,floorf((h-62)/maximum))
+	var step:=minf(78,floorf((h-53)/maximum))
 	for i in mini(items.size(),maximum):
 		var m:Dictionary=items[i]
-		var y:=52.0+i*step
+		var y:=49.0+i*step
 		var tint:=K.GREEN if m.won else K.RED
 		var result:="Победа" if m.won else "Поражение"
 		var opponent:=Names.club_display_name(m.opponent)
 		var recorded:String=Dates.date_text(m.day)+("  "+m.time if m.time!="—" else "")
-		var tip:="%s · %s · %s\n%s: %s (%s по картам)"%[recorded,m.tier,m.event,opponent,result,m.score]
-		K.block(self,18,y,w-36,1,K.LINE)
-		var jump:=K.hit(self,tip+"\nОткрыть последнюю карту",16,y+1,w-251,step-1,open_map.bind(int(m.id)))
-		jump.name="HLTVMeeting_"+str(m.id)
-		K.txt(jump,Dates.date_text(m.day),8,0,105,step-1,16,K.MUTED)
-		K.txt(jump,m.tier,120,0,41,step-1,17,Meta.tint(m),true,K.MID)
-		K.pic(jump,Art.logo(m.opponent),177,(step-31)*0.5,31,31)
-		K.txt(jump,opponent,222,0,w-644,step-1,18,K.WHITE,true)
-		K.txt(jump,m.score,w-429,0,66,step-1,20,tint,true,K.MID)
-		K.txt(jump,result,w-355,0,116,step-1,16,tint,true)
-		for j in mini(m.games.size(),3):
+		var tip:="%s · %s · %s\n%s: %s (%s по картам)"%[recorded,Meta.tier(m),m.event,opponent,result,m.score]
+		var arrow_name:="HLTVMeetingSeries_"+str(m.id if int(m.id)>0 else i)
+		var action:Callable
+		var series_known:=open_series.is_valid() and not str(m.get("key","")).is_empty()
+		if series_known:action=open_series.bind(str(m.key),arrow_name)
+		elif int(m.id)>0 and open_map.is_valid():action=open_map.bind(int(m.id))
+		var map_step:=62.0
+		var map_count:=mini(m.games.size(),3)
+		var map_x:=w-57.0-map_count*map_step
+		var row_w:=w-64.0 if tight else map_x-23.0
+		var height:=step-27.0 if tight else step-2.0
+		K.block(self,13,y,w-26,1,K.LINE)
+		var summary:=K.hit(self,tip,13,y+1,row_w,height,action)
+		summary.disabled=not action.is_valid()
+		summary.name="HLTVMeeting_"+str(m.id if int(m.id)>0 else i)
+		summary.accessibility_name=tip
+		var score_x:=row_w-(70.0 if tight else 151.0)
+		K.txt(summary,Dates.date_text(m.day),5,0,96,height,14,K.MUTED)
+		K.txt(summary,Meta.tier(m),101,0,35,height,15,Meta.tint(m),true,K.MID)
+		var icon_size:=minf(29,height-5)
+		K.pic(summary,Art.logo(m.opponent),142,(height-icon_size)*0.5,icon_size,icon_size)
+		K.txt(summary,opponent,179,0,score_x-183,height,16,K.WHITE,true)
+		K.txt(summary,m.score,score_x,0,66,height,20,tint,true,K.MID)
+		if tight:
+			K.txt(self,result,19,y+step-25,96,23,14,tint,true)
+		else:
+			K.txt(summary,result,score_x+69,0,82,height,14,tint,true)
+		var arrow:=K.btn(self,tip+("\nОткрыть статистику серии" if series_known else "\nОткрыть последний протокол"),w-49,y+(step-35)*0.5,34,35,action,K.HIGH,K.LINE,6,K.SELECTED)
+		arrow.name=arrow_name
+		arrow.accessibility_name=("Статистика серии: " if series_known else "Последняя карта: ")+opponent
+		arrow.disabled=not action.is_valid()
+		K.icon(arrow,"chev",9,9,17,K.DIM if arrow.disabled else K.SKY)
+		var chip_h:=24.0 if tight else 33.0
+		for j in map_count:
 			var game:Dictionary=m.games[j]
 			var color:=K.GREEN if game.won else K.RED
-			var label:="%s\n%s   %s   ·   Открыть протокол"%[tip,str(game.map).capitalize(),game.score]
-			var button:=K.btn(self,label,w-222+63*j,y+(step-33)*0.5,59,33,open_map.bind(int(game.id)),Color(color,0.10),K.CLEAR,6,K.HIGH)
-			button.name="MeetingMap_"+str(game.id)
-			K.txt(button,game.score,0,0,59,33,15,color,true,K.MID)
-		K.icon(self,"chev",w-36,y+(step-18)*0.5,18,K.DIM)
+			var known:=int(game.id)>0
+			var label:="%s · %s %s"%[tip,str(game.map).capitalize(),game.score]
+			label+="\nПротокол карты" if known else "\nПротокол не сохранился"
+			var call_map:=open_map.bind(int(game.id)) if known and open_map.is_valid() else Callable()
+			var x:=map_x+map_step*j
+			var map_y:=y+step-chip_h-1.0 if tight else y+(step-chip_h)*0.5
+			var button:=K.btn(self,label,x,map_y,58,chip_h,call_map,Color(color,0.11),K.CLEAR,6,K.HIGH)
+			button.name="MeetingMap_"+str(game.id) if known else "MeetingMissing_%d_%d"%[i,j]
+			button.disabled=not call_map.is_valid()
+			button.accessibility_name=label
+			K.txt(button,game.score,0,0,58,chip_h,14,color if known else K.MUTED,true,K.MID)

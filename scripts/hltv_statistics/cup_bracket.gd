@@ -3,6 +3,7 @@ extends Control
 ## official map IDs and the same return stack as the rest of the portal.
 const K=preload("res://scripts/hltv_teams/kit.gd")
 const Index=preload("res://scripts/hltv_statistics/cup_index.gd")
+const Series=preload("res://scripts/hltv_statistics/series_index.gd")
 const Meta=preload("res://scripts/hltv_statistics/map_meta.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Art=preload("res://scripts/visual_assets.gd")
@@ -137,7 +138,7 @@ func _map_link(parent:Control,series:Dictionary,tile:Dictionary,x:float,y:float,
 	if id<0:
 		K.txt(parent,label,x,y,w,h,14 if small else 16,K.MUTED,true,K.MID)
 		return
-	var link:=K.btn(parent,"Протокол: "+label,x,y,w,h,send.bind("match",{"id":id}),K.CLEAR if small else K.HIGH,K.CLEAR if small else K.LINE,6,K.SELECTED)
+	var link:=K.btn(parent,"Протокол: "+label,x,y,w,h,send.bind("match",{"id":id,"focus":"HLTVCupMap_"+str(id)}),K.CLEAR if small else K.HIGH,K.CLEAR if small else K.LINE,6,K.SELECTED)
 	link.name="HLTVCupMap_"+str(id)
 	link.accessibility_name=link.tooltip_text
 	K.txt(link,label,0,0,w-16,h,14 if small else 16,K.SKY,true,K.MID)
@@ -207,11 +208,17 @@ func _final(parent:Control,w:float)->void:
 			if value>=0:count=str(value)
 		K.txt(row,count,w-65,0,42,51,22,K.GOLD if won else K.INK,true,K.MID)
 	var tiles:Array=series.get("maps",[])
+	var report: bool = not series.is_empty() and not series.live and not series.forfeit and int(series.a_maps)+int(series.b_maps)>0
+	if report:
+		var details:=K.btn(parent,"Статистика серии",8,185,w-16,25,send.bind("series",{"key":Series.key(item.cup_key,series),"focus":"HLTVCupSeriesStats"}),K.SELECTED,K.LINE,6,K.HIGH)
+		details.name="HLTVCupSeriesStats"
+		details.accessibility_name="Открыть статистику серии финала"
+		K.txt(details,"Статистика серии   ↗",10,0,w-36,25,15,K.SKY,true,K.MID)
 	if tiles.is_empty():
 		var note:="Карты появятся после завершения игр."
 		if item.cup.finished:note="Протоколов карт финала нет."
-		K.txt(parent,note,15,155,w-30,46,15,K.MUTED,false,K.MID)
+		K.txt(parent,note,15,153,w-30,30 if report else 46,15,K.MUTED,false,K.MID)
 		return
 	var width:=floorf((w-16-(tiles.size()-1)*6)/tiles.size())
 	for i in range(tiles.size()):
-		if tiles[i] is Dictionary:_map_link(parent,series,tiles[i],8+i*(width+6),157,width,42,reverse)
+		if tiles[i] is Dictionary:_map_link(parent,series,tiles[i],8+i*(width+6),151 if report else 157,width,30 if report else 42,reverse)

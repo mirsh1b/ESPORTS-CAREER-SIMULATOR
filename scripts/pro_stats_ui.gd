@@ -31,6 +31,8 @@ const RED := SheetKit.RED
 const PAGE_SIZE := 12
 const HISTORY_SIZE := 20
 const MatchSheet = preload("res://scripts/hltv_statistics/match_sheet.gd")
+const SeriesIndex = preload("res://scripts/hltv_statistics/series_index.gd")
+const SeriesSheet = preload("res://scripts/hltv_statistics/series_sheet.gd")
 const CupBracket = preload("res://scripts/hltv_statistics/cup_bracket.gd")
 const CupIndex = preload("res://scripts/hltv_statistics/cup_index.gd")
 const CupMaps = preload("res://scripts/hltv_statistics/cup_maps.gd")
@@ -81,12 +83,14 @@ static func build(ui) -> void:
 	body.add_theme_constant_override("separation",14)
 	inset.add_child(body)
 	body.set_meta("board",board)
-	var opts := {"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","sort":"rating","page":0,"view":"players","player":"","match":0,"expanded":false,"player_tab":"overview","back":[],"group":"","group_key":"","cup_key":"","history_days":0,"history_map":"","history_outcome":"","history_order":"date","player_name":""}
+	var opts := {"days":0,"tier":"","map":"","event":"","team":"","min":1,"query":"","sort":"rating","page":0,"view":"players","player":"","match":0,"expanded":false,"player_tab":"overview","back":[],"group":"","group_key":"","cup_key":"","history_days":0,"history_map":"","history_outcome":"","history_order":"date","player_name":"","series":"","meetings_club":"","meetings_tier":"","meetings_days":0}
 	# Automatic world-clock refresh must preserve filters, match details and back stack.
 	if bool(ui.get("live_page_refreshing")):
 		var saved: Variant=ui.get_meta("hltv_statistics_view_state",{})
 		if saved is Dictionary: opts.merge(saved,true)
 	ui.set_meta("hltv_statistics_view_state",opts)
+	var pending_series: Dictionary=ui.get_meta("hltv_pending_series_route",{})
+	if ui.has_meta("hltv_pending_series_route"): ui.remove_meta("hltv_pending_series_route")
 	var from_club: Dictionary=ui.get_meta("hltv_pending_club_stats",{})
 	if ui.has_meta("hltv_pending_club_stats"): ui.remove_meta("hltv_pending_club_stats")
 	var pending_player := str(ui.get_meta("hltv_pending_player",""))
@@ -106,12 +110,24 @@ static func build(ui) -> void:
 		if ui.has_meta("hltv_meeting_origin"):
 			opts.back[0]["meeting_return"]=ui.get_meta("hltv_meeting_origin")
 			ui.remove_meta("hltv_meeting_origin")
+	elif not pending_series.is_empty():
+		opts.view="results"
+		opts.back=[]
+		if not str(pending_series.get("key","")).is_empty():
+			_series(ui,body,opts,str(pending_series.key))
+		else:
+			_meetings(ui,body,opts,str(pending_series.get("tag","")))
+		opts.back[0]["meeting_return"]=pending_series
 	elif not str(from_club.get("club","")).is_empty():
 		# A fresh entry from the club page owns one return point. Keep it
 		# in the normal stack so local navigation and refresh cannot replay it.
 		opts.view="teams"
 		opts.back=[]
-		if int(from_club.get("serial",0))>0:
+		if not str(from_club.get("series","")).is_empty():
+			_series(ui,body,opts,str(from_club.series))
+		elif bool(from_club.get("meetings",false)):
+			_meetings(ui,body,opts,str(from_club.club))
+		elif int(from_club.get("serial",0))>0:
 			_match(ui,body,opts,int(from_club.serial))
 		elif not str(from_club.get("player","")).is_empty():
 			_player(ui,body,opts,str(from_club.player))
@@ -195,7 +211,10 @@ static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Di
 				edition=str(board.cup_index.by_map.get(int(opts["match"]),CupIndex.ALL))
 			_group(ui,body,opts,key,str(d.name),edition)
 			return
-		"match": _queue_map_link(ui,body,opts,int(d.id));return
+		"match": _queue_map_link(ui,body,opts,int(d.id),str(d.get("focus","")));return
+		"series":
+			if not key.is_empty():_series(ui,body,opts,key,str(d.get("focus","")))
+			return
 		"selection":
 			opts["selection_"+v]=str(d.value)
 			_render(ui,body,opts)
@@ -241,10 +260,11 @@ static func _view(ui,body: VBoxContainer,opts: Dictionary,view: String) -> void:
 	if preload("res://scripts/ui_motion.gd").enabled(ui): preload("res://scripts/ui_motion.gd").reveal(body.get_meta("board"))
 	_scroll(ui,0)
 
-static func _enter(ui,body: VBoxContainer,opts: Dictionary,view: String,changes: Dictionary) -> void:
+static func _enter(ui,body: VBoxContainer,opts: Dictionary,view: String,changes: Dictionary,source_focus: String="") -> void:
 	var previous := opts.duplicate()
 	previous.erase("back")
 	previous["scroll"] = ui.page_scroll.scroll_vertical if is_instance_valid(ui.page_scroll) else 0
+	if not source_focus.is_empty():previous["return_focus"]=source_focus
 	var stack: Array = opts["back"]
 	stack.append(previous)
 	if stack.size()>64: stack.pop_front()
@@ -262,19 +282,42 @@ static func _back(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		return
 	if stack.back().has("meeting_return"):
 		var origin:Dictionary=stack.back().meeting_return
+		if str(origin.get("page",""))=="TOURNAMENTS":
+			ui._open_career_page("TOURNAMENTS")
+			load("res://scripts/tournament_ui.gd").restore_result.call_deferred(ui,origin)
+			return
 		ui.section_preferences.PRO_SCENE=origin.tier
-		ui._open_career_page("SCENE" if origin.page=="SCENE" else "CLUBS")
+		var route:="SCENE" if origin.page=="SCENE" else "CLUBS"
+		ui._open_career_page(route)
+		_scroll(ui,int(origin.get("scroll",0)))
+		_restore_focus.call_deferred(ui,route,str(origin.get("focus","")))
 		return
 	if stack.back().has("club_return"):
 		var source: Dictionary=stack.back().club_return
 		ui._open_club_page(str(source.club),int(source.get("tab",0)))
+		_scroll(ui,int(source.get("scroll",0)))
+		_restore_focus.call_deferred(ui,"CLUBS",str(source.get("focus","")))
 		return
 	var previous: Dictionary = stack.pop_back()
 	var offset := int(previous.get("scroll",0))
+	var focus:=str(previous.get("return_focus",""))
 	previous.erase("scroll")
+	previous.erase("return_focus")
 	opts.merge(previous,true)
 	_render(ui,body,opts)
 	_scroll(ui,offset)
+	_restore_focus.call_deferred(ui,"PRO_STATS",focus)
+
+static func _restore_focus(ui,route:String,node_name:String)->void:
+	if node_name.is_empty() or not is_instance_valid(ui) or not ui.is_inside_tree():return
+	var tree:SceneTree=ui.get_tree()
+	for _attempt in range(3):
+		if not is_instance_valid(ui) or ui.active_page!=route or not is_instance_valid(ui.page_container):return
+		var target:=ui.page_container.find_child(node_name,true,false) as Button
+		if is_instance_valid(target) and not target.disabled and target.is_visible_in_tree():
+			target.grab_focus()
+			return
+		await tree.process_frame
 
 static func _back_button(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	var b := _action(ui,"‹   Назад",_back.bind(ui,body,opts))
@@ -294,21 +337,27 @@ static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_na
 	var days:=int(opts.get("days",0)) if opts.view=="players" else 0
 	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":days,"history_map":"","history_outcome":"","history_order":"date"})
 
-static func _queue_map_link(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
+static func _queue_map_link(ui,body: VBoxContainer,opts: Dictionary,id: int,focus:String="") -> void:
 	if id<=0 or body.has_meta("hltv_pending_map_link"): return
 	# Detaching the pressed row destroys its mouse/focus target. Finish this
 	# input packet before replacing the sheet and coalesce duplicate activation.
 	body.set_meta("hltv_pending_map_link",true)
-	_open_queued_map.call_deferred(ui,body,opts,id,int(body.get_meta("hltv_render_epoch",0)))
+	_open_queued_map.call_deferred(ui,body,opts,id,int(body.get_meta("hltv_render_epoch",0)),focus)
 
-static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epoch: int) -> void:
+static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epoch: int,focus:String) -> void:
 	if not is_instance_valid(ui) or not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion(): return
 	body.remove_meta("hltv_pending_map_link")
 	if epoch!=int(body.get_meta("hltv_render_epoch",0)): return
-	_match(ui,body,opts,id)
+	_match(ui,body,opts,id,focus)
 
-static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
-	_enter(ui,body,opts,"match",{"match":id})
+static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int,source_focus:String="") -> void:
+	_enter(ui,body,opts,"match",{"match":id},source_focus)
+
+static func _series(ui,body:VBoxContainer,opts:Dictionary,key:String,source_focus:String="")->void:
+	_enter(ui,body,opts,"series",{"series":key},source_focus)
+
+static func _meetings(ui,body:VBoxContainer,opts:Dictionary,tag:String)->void:
+	_enter(ui,body,opts,"meetings",{"meetings_club":tag,"meetings_tier":"","meetings_days":0})
 
 static func _group(ui,body: VBoxContainer,opts: Dictionary,key: String,name: String,cup_key: String = "") -> void:
 	_enter(ui,body,opts,"group",{"group":name,"group_key":key,"cup_key":cup_key})
@@ -326,7 +375,7 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
-	var detail:=str(opts.view) in ["player","match","group"]
+	var detail:=str(opts.view) in ["player","match","group","series","meetings"]
 	body.get_parent().visible=detail
 	var board:=body.get_meta("board") as LiveSheet
 	var maps:Array
@@ -346,6 +395,22 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		"player": _player_view(ui,body,opts)
 		"match": _match_view(ui,body,opts)
 		"group": _group_view(ui,body,opts,maps)
+		"series","meetings": _series_page(ui,body,opts)
+
+static func _series_page(ui,body:VBoxContainer,opts:Dictionary)->void:
+	_back_button(ui,body,opts)
+	var board:=body.get_meta("board") as LiveSheet
+	var archive:=HLTVDirectory.archive_cache(ui)
+	var registry:=SeriesIndex.catalog(ui.career,archive,board.cup_index)
+	var router:=_sheet_action.bind(ui,body,opts)
+	if opts.view=="series":
+		var row:Dictionary=registry.by_key.get(str(opts.series),{})
+		var edition_ok:bool=board.cup_index.by_key.has(str(row.get("cup_key","")))
+		SeriesSheet.build_report(ui,body,row,SeriesIndex.playable_maps(registry,row),router,edition_ok)
+	else:
+		var tag:=str(opts.meetings_club)
+		SeriesSheet.build_history(body,tag,SeriesIndex.for_club(registry,tag),int(ui.career.get("day",1)),opts,router)
+		body.set_meta("hltv_page",int(opts.page))
 
 static func _cell(ui,parent: Control,value: String,width: int,color: Color = WHITE) -> void:
 	var label: Label = ui._label(value,15,color,false)
@@ -1024,6 +1089,8 @@ static func _match_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		return
 	var box := panel(ui,body)
 	box.name="HLTVBroadcastMatch"
+	box.set_meta("official_map_serial",id)
+	box.set_meta("official_map_rounds",int(report.rounds))
 	var sheet:=MatchSheet.new()
 	box.add_child(sheet)
 	sheet.setup(ui,report,_sheet_action.bind(ui,body,opts))

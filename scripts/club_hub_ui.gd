@@ -15,6 +15,7 @@ const TeamBackdrops = preload("res://scripts/team_backdrops.gd")
 const D = preload("res://scripts/cyber_design.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
+const Series = preload("res://scripts/hltv_statistics/series_index.gd")
 const Sheet = preload("res://scripts/hltv_statistics/profile_sheet.gd")
 const Life = preload("res://scripts/team_life.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
@@ -99,9 +100,10 @@ static func set_tab(ui,index: int) -> void:
 	ui._show_page("CLUBS")
 	if is_instance_valid(ui.page_scroll): ui.page_scroll.set_deferred("scroll_vertical",0)
 
-static func open_stats(ui,tag: String,player: String="",serial: int=0) -> void:
+static func open_stats(ui,tag: String,player: String="",serial: int=0,series:String="",meetings:bool=false,focus:String="") -> void:
 	if ui.match_busy or ui.activity_busy or ui.planner_running or ui.role_selecting or ui.room_open or ui.dm_waiting: return
-	ui.set_meta("hltv_pending_club_stats",{"club":tag,"player":player,"serial":serial,"tab":int(ui.get_meta("ClubHubView",0))})
+	ui.set_meta("hltv_pending_club_stats",{"club":tag,"player":player,"serial":serial,"tab":int(ui.get_meta("ClubHubView",0)),
+		"series":series,"meetings":meetings,"focus":focus,"scroll":ui.page_scroll.scroll_vertical if is_instance_valid(ui.page_scroll) else 0})
 	ui._open_career_page("PRO_STATS")
 	if ui.has_meta("hltv_pending_club_stats"): ui.remove_meta("hltv_pending_club_stats")
 
@@ -113,7 +115,8 @@ static func _club_header(ui,parent: Control,selected: Dictionary,finance: Dictio
 		["Победы / серии","%d / %d"%[selected.wins,selected.series],INK],
 		["Призовые","$%d"%int(selected.prize),D.GREEN],
 	]
-	var identity:=Sheet.hero(ui,parent,Art.logo(tag),recent,metrics)
+	var photo_refs:=recent.filter(func(f:Dictionary):return not str(f.map).is_empty())
+	var identity:=Sheet.hero(ui,parent,Art.logo(tag),photo_refs,metrics)
 	identity.name="ClubHubHero"
 	var top:=Sheet.row(identity,16)
 	Sheet.text(top,str(selected.name),36,INK,true)
@@ -124,13 +127,15 @@ static func _club_header(ui,parent: Control,selected: Dictionary,finance: Dictio
 static func _club_overview(ui,parent: Control,tag: String,starters: Array,recent: Array) -> void:
 	var sides:=Sheet.Portal.split(parent,D.width(ui)>=1740,1.39)
 	var player:=func(id: String,_nickname: String): open_stats(ui,tag,id)
-	var result:=func(serial: int): open_stats(ui,tag,"",serial)
+	var result:=func(serial: int): open_stats(ui,tag,"",serial,"",false,"MeetingMap_"+str(serial))
+	var series_action:=func(key:String,focus:String): open_stats(ui,tag,"",0,key,false,focus)
+	var all_action:=func(): open_stats(ui,tag,"",0,"",true,"HLTVAllMeetings")
 	Sheet.roster(ui,sides[0],tag,starters,player,true)
 	var form:=Meetings.new()
 	form.custom_minimum_size.y=380
 	form.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	sides[1].add_child(form)
-	form.setup(recent,result)
+	form.setup(recent,result,5,series_action,all_action)
 
 static func overview_life(ui,parent: Control,tag: String,signed: bool,compact: bool) -> void:
 	var wide:=D.width(ui)>=790.0
@@ -272,7 +277,8 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 	Sheet.button(toolbar,"Статистика клуба   ↗",open_stats.bind(ui,tag)).name="ClubHubStatsLink"
 	Sheet.button(toolbar,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"))
 	var brand_accent := TeamBackdrops.accent(tag)
-	var recent:=Meetings.recent(HLTVScene.archive_cache(ui),c.get("tournaments",{}),tag)
+	var archive:=HLTVScene.archive_cache(ui)
+	var recent:=Series.for_club(Series.catalog(c,archive),tag,5)
 	_club_header(ui,parent,selected,finance,signed,recent)
 	# Only render the selected tab. Navigation expands across the available
 	# width on desktop and wraps on narrow layouts without hiding content.

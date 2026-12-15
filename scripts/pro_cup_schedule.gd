@@ -1,0 +1,231 @@
+extends RefCounted
+
+const Dates = preload("res://scripts/career_dates.gd")
+const LifePhase = preload("res://scripts/npc_life_phase.gd")
+const VERSION := 1
+const FORMAT := "PLAYOFF_8"
+const DAYS_BETWEEN := 14
+const LAST_DAY := 11
+const TIERS := ["T3","T2","T1"]
+const OFFSETS := [0,4,8]
+const PHASES := ["QF","SF","FINAL"]
+const SEED_PAIRS := [[0,7],[3,4],[1,6],[2,5]]
+const LABELS := {"T3":"Challenger Cup","T2":"Masters Cup","T1":"Premier Cup"}
+const PURSES := {"T3":6000,"T2":30000,"T1":120000}
+
+# Start on Thursday. Never start a new block that would schedule an
+# official date across a seasonal break, including its Wednesday qualifier.
+static func anchor(first_day: int) -> int:
+	var first := first_day+posmod(3-Dates.weekday(first_day),7)
+	while true:
+		var eligible := true
+		for delta in range(-1,LAST_DAY+1):
+			if LifePhase.offseason(first+delta):
+				eligible = false
+				break
+		if eligible: return first
+		first += 7
+	return first
+
+static func enabled(s: Dictionary) -> bool:
+	var settings: Variant = s.get("pro_calendar",{})
+	return settings is Dictionary and int(settings.get("version",0))==VERSION and int(settings.get("first_anchor",0))>0
+
+# Only the authoritative calendar can opt in. Never invalidate a saved
+# legacy cup, queued map, archive or result, even if its race day is past.
+static func activate(s: Dictionary,today: int) -> void:
+	if enabled(s) or not s.get("pending_series",[]).is_empty(): return
+	if s.has("pro_calendar"): return # Preserve unknown newer versions.
+	for event in s.get("events",[]):
+		if not event is Dictionary or not bool(event.get("finished",false)): return
+	var first := anchor(maxi(int(s["next_start"]),today+2))
+	s["next_start"] = first
+	s["pro_calendar"] = {"version":VERSION,"first_anchor":first,"anchor":0}
+
+static func active_anchor(s: Dictionary,day: int) -> int:
+	if not enabled(s) or day<int(s["pro_calendar"]["first_anchor"])-1: return 0
+	var current := int(s["pro_calendar"].get("anchor",0))
+	if current>0 and day>=current-1 and day<=current+LAST_DAY: return current
+	var next := int(s.get("next_start",0))
+	if next<=0 or day<next-1: return 0
+	# Schedule is bounded even when UI asks for decades of forward preview.
+	if day>next+DAYS_BETWEEN*12: return 0
+	while day>=next+DAYS_BETWEEN-1:
+		next = anchor(next+DAYS_BETWEEN)
+		if day<next-1: return 0
+	return next if day<=next+LAST_DAY else 0
+
+static func days_for(first: int,tier: String) -> Array:
+	var index := TIERS.find(tier)
+	if index<0: return []
+	var start := first+int(OFFSETS[index])
+	return [start,start+1,start+3]
+
+# Max 99 official club maps in a valid cycle at 48 clubs: 24 shared
+# Wednesday qualifiers, three 16-map league rounds, 24–27 cup maps.
+# The dropped league rounds were chosen for cup load and recovery. No
+# extra fixtures are generated on the cup/recovery dates they replace.
+static func regular_allowed(s: Dictionary,tier: String,day: int) -> bool:
+	if not enabled(s): return true
+	for event in s.get("events",[]):
+		if is_playoff(event) and event.tier==tier and phase_on(event,day)>=0: return false
+	var first := active_anchor(s,day)
+	if first==0: return true
+	match day-first:
+		2,6: return false
+		3: return tier!="T3"
+		9,10: return tier!="T1"
+	return true
+
+static func is_playoff(event: Dictionary) -> bool:
+	return str(event.get("format",""))==FORMAT
+
+# JSON save round trips have numeric days, not necessarily native ints.
+static func phase_on(event: Dictionary,day: int) -> int:
+	var days: Variant = event.get("days")
+	if not days is Array: return -1
+	for index in days.size():
+		if int(days[index])==day: return index
+	return -1
+
+static func event_id(first: int,tier: String) -> String:
+	return "pro-cup/v1/%d/%s" % [first,tier.to_lower()]
+
+static func draft(first: int,edition: int,tier: String) -> Dictionary:
+	var days := days_for(first,tier)
+	return {"id":event_id(first,tier),"calendar_cycle":first,"edition":edition,"tier":tier,"name":LABELS[tier],"format":FORMAT,
+		"qualifier_day":first-1,"start":int(days[0]),"end":int(days[2]),"days":days,"prize":PURSES[tier],"status":"QUALIFYING",
+		"qualifiers":[],"teams":[],"table":{},"matches":[],"finalists":[],"champion":"","runner_up":"","finished":false}
+
+static func create(s: Dictionary,first: int,fixtures: Array) -> void:
+	var edition := int(s["edition"])+1
+	s["edition"] = edition
+	s["pro_calendar"]["anchor"] = first
+	s["next_start"] = anchor(first+DAYS_BETWEEN)
+	s["events"] = []
+	for tier: String in TIERS:
+		var e := draft(first,edition,tier)
+		for f in fixtures:
+			if str(f.get("tier",""))!=tier: continue
+			var tags: Array = [str(f["tag"]),str(f["opponent"])]
+			tags.sort()
+			e.qualifiers.append({"id":"%s/qualifier/%s/%s" % [e.id,tags[0],tags[1]],"day":first-1,
+				"a":tags[0],"b":tags[1],"status":"PENDING","winner":"","map_id":0})
+		s["events"].append(e)
+
+static func qualifier(s: Dictionary,tier: String,day: int,a: String,b: String) -> Dictionary:
+	for raw in s.get("events",[]):
+		if not raw is Dictionary or not is_playoff(raw) or raw.get("tier")!=tier or int(raw.get("qualifier_day",0))!=day: continue
+		for q in raw.get("qualifiers",[]):
+			if q is Dictionary and ((q.a==a and q.b==b) or (q.a==b and q.b==a)): return q
+	return {}
+
+static func settle_qualifier(s: Dictionary,job: Dictionary,result: Dictionary,map_id: int) -> bool:
+	var id := str(job.get("qualifier_id",""))
+	if id.is_empty() or bool(result.get("settlement_rejected",false)): return false
+	var a := str(result.get("a",""))
+	var b := str(result.get("b",""))
+	var q := qualifier(s,str(job["tier"]),int(job["day"]),a,b)
+	if q.is_empty() or q.id!=id or q.status!="PENDING": return false
+	var winner := str(result.get("winner",""))
+	if winner!="" and winner not in [a,b]: return false
+	if bool(result.get("forfeit",false)):
+		q.status = "VOID" if winner.is_empty() else "WALKOVER"
+		q.winner = winner
+		return true
+	var maps: Variant = result.get("maps")
+	if not maps is Array or maps.size()!=1 or map_id<=0: return false
+	if int(result.get("a_maps",0))+int(result.get("b_maps",0))!=1 or winner!=(a if int(result.get("a_maps",0))==1 else b): return false
+	q.status = "PLAYED"
+	q.winner = winner
+	q.map_id = map_id
+	return true
+
+static func seed(event: Dictionary) -> bool:
+	if str(event.get("status",""))=="BRACKET": return true
+	if str(event.get("status",""))!="QUALIFYING" or event.qualifiers.size()!=8: return false
+	var tags := {}
+	var winners: Array = []
+	for q in event.qualifiers:
+		if str(q.status) not in ["PLAYED","WALKOVER"] or q.winner not in [q.a,q.b] or q.a==q.b or q.a=="" or q.b=="": return false
+		if tags.has(q.a) or tags.has(q.b): return false
+		if (q.status=="PLAYED" and int(q.map_id)<=0) or (q.status=="WALKOVER" and int(q.map_id)!=0): return false
+		tags[q.a] = true
+		tags[q.b] = true
+		winners.append(str(q.winner))
+	event.teams = winners
+	for tag in winners:
+		event.table[tag] = {"wins":0,"losses":0,"round_diff":0}
+	event.status = "BRACKET"
+	return true
+
+static func slot_id(event: Dictionary,stage: String,slot: int) -> String:
+	return "%s/%s/%d" % [str(event["id"]),stage.to_lower(),slot+1]
+
+# Stable presentation model, including unplayed slots. Partial results
+# can only unlock their own next side, never seed an arbitrary replacement.
+static func bracket(event: Dictionary) -> Array:
+	if not is_playoff(event): return []
+	var played := {}
+	for m in event.get("matches",[]):
+		if m is Dictionary and m.has("id"): played[m.id] = m
+	var boxes: Array = []
+	for i in PHASES.size():
+		var n: int = [4,2,1][i]
+		for index in n:
+			var stage: String = PHASES[i]
+			var id := slot_id(event,stage,index)
+			var sources: Array = []
+			var a := ""
+			var b := ""
+			if i==0:
+				if event.teams.size()==8:
+					a = str(event.teams[SEED_PAIRS[index][0]])
+					b = str(event.teams[SEED_PAIRS[index][1]])
+			else:
+				var previous: String = PHASES[i-1]
+				sources = [slot_id(event,previous,index*2),slot_id(event,previous,index*2+1)]
+				a = str(played.get(sources[0],{}).get("winner",""))
+				b = str(played.get(sources[1],{}).get("winner",""))
+			boxes.append({"id":id,"stage":stage,"slot":index,"day":int(event.days[i]),"best_of":3 if i==2 else 1,"from":sources,
+				"a":a,"b":b,"state":"DONE" if played.has(id) else ("VOID" if bool(event.get("finished",false)) else ("READY" if a!="" and b!="" else "WAITING")),
+				"winner":str(played.get(id,{}).get("winner",""))})
+	return boxes
+
+static func series_on(event: Dictionary,day: int) -> Array:
+	return bracket(event).filter(func(box): return int(box.day)==day)
+
+static func maps_on(event: Dictionary,tag: String,day: int) -> int:
+	if not is_playoff(event) or tag.is_empty(): return 0
+	var phase := phase_on(event,day)
+	if phase<0: return 0
+	if str(event.get("status",""))=="CANCELLED":
+		for m in event.matches:
+			if int(m.get("day",0))==day and tag in [m.get("a",""),m.get("b","")]: return 3 if phase==2 else 1
+		return 0
+	if phase==0:
+		if tag in event.get("teams",[]): return 1
+		if str(event.get("status",""))=="QUALIFYING":
+			for q in event.get("qualifiers",[]):
+				if q.get("winner","")==tag: return 1
+		return 0
+	if tag not in event.get("teams",[]): return 0
+	var previous: String = PHASES[phase-1]
+	for m in event.get("matches",[]):
+		if m.get("stage","")==previous and m.get("winner","")==tag: return 3 if phase==2 else 1
+	return 0
+
+static func semifinal_losers(event: Dictionary) -> Array:
+	var tags: Array = []
+	for m in event.get("matches",[]):
+		if m.get("stage","")!="SF" or str(m.get("winner","")).is_empty(): continue
+		var loser := str(m.b if m.winner==m.a else m.a)
+		if not tags.has(loser): tags.append(loser)
+	return tags
+
+static func share(event: Dictionary,tag: String) -> float:
+	if not is_playoff(event): return 0.60 if tag==event.champion else (0.30 if tag==event.runner_up else 0.10)
+	if str(event.champion).is_empty(): return 0.0
+	if tag==event.champion: return 0.60
+	if tag==event.runner_up: return 0.30
+	return 0.05 if tag in semifinal_losers(event) else 0.0

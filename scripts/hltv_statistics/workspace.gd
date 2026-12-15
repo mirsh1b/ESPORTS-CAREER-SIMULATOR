@@ -51,7 +51,7 @@ func show_view(ui,options:Dictionary,source:Array,top:String,detail:bool,limit:i
 	# A map click from this workspace does not alter a bracket or its archive.
 	# Reuse the already validated index instead of hashing all editions again
 	# in the input handler. A fresh workspace or archive always revalidates.
-	if filtered_view!="match" or not article or not is_same(archive,archive_snapshot) or cup_index.is_empty():
+	if filtered_view not in ["match","series","meetings"] or not article or not is_same(archive,archive_snapshot) or cup_index.is_empty():
 		cup_index=Cups.catalog(ui.career,archive)
 	archive_snapshot=archive
 	var inventory: Dictionary=archive.inventory

@@ -20,6 +20,7 @@ const Awards = preload("res://scripts/annual_awards.gd")
 const MAPS := ["MIRAGE", "INFERNO", "ANCIENT", "NUKE", "ANUBIS"]
 const Activity = preload("res://scripts/npc_activity.gd")
 const Divisions = preload("res://scripts/club_divisions.gd")
+const Schedule = preload("res://scripts/pro_cup_schedule.gd")
 const INTERVAL := Activity.CUP_INTERVAL
 const PURSES := [6000, 30000, 120000]
 const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
@@ -169,6 +170,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 		wins_b += int(b_score > a_score)
 		round_diff += a_score - b_score
 		maps.append({"map": map_name, "a": a_score, "b": b_score, "engine_version": result["engine_version"], "round_count": result["rounds"].size(), "duration_minutes":duration, "overtime_rules_version":int(result.get("overtime_rules_version",2)), "rating_model_version":int(result.get("rating_model_version",1))})
+		if Schedule.is_playoff(event): maps.back()["map_id"] = int(c["pro_stats"]["serial"])
 	var winner := forfeit_winner if forfeit else (a if wins_a > wins_b else b)
 	return {"forfeit":forfeit,"day": day, "a": a, "b": b, "a_maps": wins_a, "b_maps": wins_b, "maps": maps, "winner": winner, "round_diff": round_diff, "final": is_final, "player_tag": player_tag if human_played else "", "duration_minutes":elapsed}
 
@@ -259,11 +261,21 @@ static func next_finish(c: Dictionary,at: int) -> int:
 	return next
 
 static func _clock_complete(c: Dictionary,s: Dictionary,job: Dictionary,event: Dictionary,forfeit: bool=false,winner_override: String="") -> void:
-	if bool(job["regular"]) or bool(event.get("recovery_blocked",false)): return
+	if bool(event.get("recovery_blocked",false)): return
+	if bool(job["regular"]) and str(job.get("qualifier_id","")).is_empty(): return
 	var a:=str(job["a"])
 	var b:=str(job["b"])
 	var winner:=winner_override if forfeit else (a if int(job["wins_a"])>int(job["wins_b"]) else b)
 	var match_data: Dictionary={"forfeit":forfeit,"day":int(job["day"]),"a":a,"b":b,"a_maps":int(job["wins_a"]),"b_maps":int(job["wins_b"]),"maps":job["maps"],"winner":winner,"round_diff":int(job["round_diff"]),"final":bool(job["final"]),"player_tag":str(job["player_tag"]) if bool(job["human_played"]) else "","duration_minutes":int(job.get("elapsed",0))}
+	if bool(job["regular"]):
+		if Schedule.settle_qualifier(s,job,match_data,int(c.get("pro_stats",{}).get("serial",0))):
+			_seed_results(s,str(job["tier"]))
+		return
+	if job.has("slot_id"):
+		match_data["id"] = job["slot_id"]
+		match_data["stage"] = job["stage"]
+		match_data["slot"] = job["slot"]
+		match_data["best_of"] = 3 if bool(job["final"]) else 1
 	_record(s,event,match_data)
 	if bool(job["final"]): _finish(c,s,event,match_data)
 
@@ -330,7 +342,7 @@ static func _clock_map_start(c: Dictionary,s: Dictionary,job: Dictionary,event: 
 		s["pending_people"][str(row["id"])]={"end":at+duration,"kind":kind}
 	return true
 
-static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,allow_player: bool,tree: SceneTree=null) -> void:
+static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: String,b: String,day: int,is_final: bool,allow_player: bool,tree: SceneTree=null,box: Dictionary={}) -> void:
 	var player_tag:=_starter(c,a,b,day) if allow_player else ""
 	if player_tag==b:
 		var swap:=a
@@ -339,6 +351,11 @@ static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: Strin
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=("%d/%s/%s/%s"%[day,event["tier"],a,b]).hash()
 	var job: Dictionary={"a":a,"b":b,"day":day,"edition":int(event.get("edition",0)),"tier":str(event["tier"]),"regular":bool(event.get("regular",false)),"final":is_final,"target":2 if is_final else 1,"player_tag":player_tag,"human_played":false,"wins_a":0,"wins_b":0,"round_diff":0,"maps":[],"elapsed":0,"rng":str(rng.state)}
+	if event.has("qualifier_id"): job["qualifier_id"] = event["qualifier_id"]
+	if not box.is_empty():
+		job["slot_id"] = box.id
+		job["stage"] = box.stage
+		job["slot"] = box.slot
 	if await _clock_map_start(c,s,job,event,Activity.LifeTime.stamp(day,Activity.LifeTime.FIXTURE_TIME),tree):
 		s["pending_series"].append(job)
 
@@ -378,6 +395,7 @@ static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
 		job["wins_b"]=int(job["wins_b"])+int(b_score>a_score)
 		job["round_diff"]=int(job["round_diff"])+a_score-b_score
 		job["maps"].append({"map":str(result["map"]),"a":a_score,"b":b_score,"engine_version":result["engine_version"],"round_count":result["rounds"].size(),"duration_minutes":int(job["duration"]),"overtime_rules_version":int(result.get("overtime_rules_version",2)),"rating_model_version":int(result.get("rating_model_version",1))})
+		if job.has("slot_id"): job["maps"].back()["map_id"] = int(c["pro_stats"]["serial"])
 		if human:
 			var calendar=load("res://scripts/career_calendar.gd")
 			var start: String="%s  %s"%[calendar.date_text(day),calendar.clock_text(posmod(int(job["start"]),1440))]
@@ -393,6 +411,9 @@ static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
 
 static func _record(s: Dictionary, event: Dictionary, match_data: Dictionary) -> void:
 	if bool(match_data.get("settlement_rejected",false)): return
+	if Schedule.is_playoff(event):
+		var id := str(match_data.get("id",""))
+		if id.is_empty() or event["matches"].any(func(m):return str(m.get("id",""))==id): return
 	event["matches"].append(match_data)
 	var a: String = match_data["a"]
 	var b: String = match_data["b"]
@@ -421,6 +442,15 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 			return
 	var champion: String = final_result["winner"]
 	var runner: String = "" if champion.is_empty() else (final_result["b"] if final_result["a"] == champion else final_result["a"])
+	if Schedule.is_playoff(e):
+		if champion.is_empty():
+			_cancel_playoff(c,s,e,"NO_FINAL_WINNER")
+			return
+		if not e["matches"].any(func(m):return not m.get("maps",[]).is_empty()):
+			_cancel_playoff(c,s,e,"NO_PLAYED_MAPS")
+			return
+	var settled_day := int(final_result.get("day",int(e["start"])+3))
+	if Schedule.is_playoff(e): e["status"] = "COMPLETE"
 	e["champion"] = champion
 	e["runner_up"] = runner
 	e["finished"] = true
@@ -431,16 +461,16 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 			played_tags[m["player_tag"]] = true
 	for tag in e["teams"]:
 		var club: Dictionary = s["clubs"][tag]
-		var share := 0.60 if tag == champion else (0.30 if tag == runner else 0.10)
-		var prize := roundi(float(e["prize"]) * share)
-		club["prize"] = int(club["prize"]) + prize
-		Market.post(c,tag,"prizes",prize)
-		_pay_npc_prizes(c,e,tag,prize)
+		var prize := roundi(float(e["prize"]) * Schedule.share(e,tag))
+		if prize>0:
+			club["prize"] = int(club["prize"]) + prize
+			Market.post(c,tag,"prizes",prize)
+			_pay_npc_prizes(c,e,tag,prize,settled_day)
 		club["points"] = int(club["points"]) + Divisions.cup_points(e,tag) * tier_weight
 		if tag == champion:
 			club["titles"] = int(club["titles"]) + 1
 		# A player receives one share only if he represented this club in the event.
-		if played_tags.has(tag):
+		if played_tags.has(tag) and prize>0:
 			var personal := roundi(prize * 0.15)
 			var p := ContractData.state(c)
 			p["balance"] = int(p["balance"]) + personal
@@ -450,19 +480,31 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 			Memories.income_changed(c,before_income)
 			s["player_titles"] = int(s["player_titles"]) + int(tag == champion)
 			if tag == champion:
-				Memories.unlock(c,"FIRST_TROPHY",int(e["start"])+3,str(e["name"])+" · "+str(tag))
+				Memories.unlock(c,"FIRST_TROPHY",settled_day,str(e["name"])+" · "+str(tag))
 			if tag == champion and e["tier"] == "T1":
 				p["t1_titles"] = int(p["t1_titles"])+1
 			Pro.note(c, "%s / %s: tournament prize $%d." % [e["name"], tag, personal])
-	Awards.complete_event(c, e, int(e["start"]) + 3)
+	Awards.complete_event(c,e,settled_day)
+	_archive_finished(c,s,e)
+
+static func _archive_finished(c: Dictionary,s: Dictionary,e: Dictionary) -> void:
 	s["archive"].push_front(e.duplicate(true))
 	while s["archive"].size() > 30:
 		s["archive"].pop_back()
-	Divisions.settle(c,s)
+	Divisions.settle(c,s,func() -> Array: return rankings(c,Life.scene(c,"",true)))
+
+static func _cancel_playoff(c: Dictionary,s: Dictionary,e: Dictionary,reason: String) -> void:
+	if bool(e.get("finished",false)): return
+	e["finished"] = true
+	e["status"] = "CANCELLED"
+	e["reason"] = reason
+	for q in e.get("qualifiers",[]):
+		if q.status=="PENDING": q.status = "VOID"
+	_archive_finished(c,s,e)
 
 # A modest NPC prize pool is paid by the club, weighted by maps played.
 # Existing human prize shares are unchanged. Only actual event participants earn.
-static func _pay_npc_prizes(c: Dictionary,e: Dictionary,tag: String,amount: int) -> void:
+static func _pay_npc_prizes(c: Dictionary,e: Dictionary,tag: String,amount: int,settled_day: int) -> void:
 	var eligible := {}
 	var total_maps := 0
 	for id in e.get("award_players",{}):
@@ -480,17 +522,108 @@ static func _pay_npc_prizes(c: Dictionary,e: Dictionary,tag: String,amount: int)
 		var id := str(p["id"])
 		if not eligible.has(id): continue
 		var share := floori(float(pool)*float(eligible[id])/float(total_maps))
-		if Chronicle.prize(p,int(e["start"])+3,event_id,share): paid += share
-	if paid>0: Market.post(c,tag,"bonuses",-paid,int(e["start"])+3)
+		if Chronicle.prize(p,settled_day,event_id,share): paid += share
+	if paid>0: Market.post(c,tag,"bonuses",-paid,settled_day)
+
+static func _seed_results(s: Dictionary,tier: String) -> void:
+	for e in s.get("events",[]):
+		if e.get("tier","")==tier and Schedule.is_playoff(e): Schedule.seed(e)
+
+static func _manual_qualifier(c: Dictionary,s: Dictionary,regular: Dictionary,a: String,b: String,day: int) -> void:
+	if not regular.has("qualifier_id"): return
+	# A human may already have fulfilled this exact pairing. Only one
+	# retained official map on the same day/tier/pair can qualify it.
+	var found: Dictionary = {}
+	var maps: Array = c.get("pro_stats",{}).get("maps",[])
+	for index in range(maps.size()-1,-1,-1):
+		var m: Dictionary = maps[index]
+		if int(m.get("day",0))<day: break
+		if int(m.get("day",0))!=day or str(m.get("tier",""))!=str(regular["tier"]) or str(m.get("event","")) not in ["OFFICIAL","Regular club fixture"]: continue
+		if not ((m.a==a and m.b==b) or (m.a==b and m.b==a)): continue
+		var sa := int(m.get("score_a",0))
+		var sb := int(m.get("score_b",0))
+		if sa==sb or not Sim.ScoreRules.finished(sa,sb,int(m.get("overtime_rules_version",2))): continue
+		if not found.is_empty(): return
+		found = m
+	if found.is_empty(): return
+	var aw := int(int(found.score_a)>int(found.score_b))
+	var result := {"a":found.a,"b":found.b,"winner":found.a if aw==1 else found.b,"a_maps":aw,"b_maps":1-aw,"maps":[found.map]}
+	if Schedule.settle_qualifier(s,regular,result,int(found.id)): _seed_results(s,str(regular["tier"]))
+
+static func _has_open_event_jobs(s: Dictionary,e: Dictionary) -> bool:
+	for job in s.get("pending_series",[]):
+		if not bool(job.get("regular",false)) and int(job.get("edition",-1))==int(e["edition"]) and str(job.get("tier",""))==str(e["tier"]): return true
+	return false
+
+static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,allow_player: bool,tree: SceneTree,clocked: bool) -> void:
+	var phase := Schedule.phase_on(e,day)
+	if phase<0: return
+	# Normal matches settle before the following day. If a saved result is
+	# still live, defer remaining dates; do not void or duplicate that map.
+	if _has_open_event_jobs(s,e):
+		for index in range(phase,e.days.size()): e.days[index] = int(e.days[index])+1
+		e["end"] = int(e.days.back())
+		return
+	if not Schedule.seed(e):
+		_cancel_playoff(c,s,e,"QUALIFIER_INCOMPLETE")
+		return
+	var series := Schedule.series_on(e,day)
+	if series.is_empty(): return
+	for box in series:
+		if box.state=="DONE": continue
+		if box.state!="READY":
+			_cancel_playoff(c,s,e,"PREVIOUS_WINNER_UNAVAILABLE")
+			return
+	var slice_started := Time.get_ticks_usec()
+	for box in series:
+		if box.state=="DONE" or bool(e.get("recovery_blocked",false)): continue
+		var final_round: bool = box.stage=="FINAL"
+		if final_round: e["finalists"] = [box.a,box.b]
+		if tree!=null and Time.get_ticks_usec()-slice_started>=8000:
+			await tree.process_frame
+			slice_started = Time.get_ticks_usec()
+		if clocked:
+			await _clock_series(c,s,e,str(box.a),str(box.b),day,final_round,allow_player,tree,box)
+		else:
+			var result := _series(c,e,str(box.a),str(box.b),day,final_round,allow_player)
+			result["id"] = box.id
+			result["stage"] = box.stage
+			result["slot"] = box.slot
+			result["best_of"] = box.best_of
+			_record(s,e,result)
+			if final_round: _finish(c,s,e,result)
+
+static func _open_qualifiers(c: Dictionary,s: Dictionary,day: int) -> void:
+	if day<int(s["next_start"])-1: return
+	if not s["pending_series"].is_empty():
+		# Preserve the old job and wait for a genuinely new qualifying date.
+		s["next_start"] = Schedule.anchor(maxi(day+2,int(s["next_start"])+7))
+		return
+	for event in s["events"]:
+		if not Schedule.is_playoff(event) or bool(event.get("finished",false)): continue
+		if not bool(event.get("recovery_blocked",false)) and day<=int(event.get("end",0))+1:
+			s["next_start"] = Schedule.anchor(maxi(day+2,int(s["next_start"])+7))
+			return
+		_cancel_playoff(c,s,event,"UNRESOLVED_OLDER_EVENT")
+	if day!=int(s["next_start"])-1:
+		s["next_start"] = Schedule.anchor(day+2)
+		return
+	Schedule.create(s,day+1,Activity.regular_fixtures(c,day))
 
 static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = null, clocked: bool=false) -> void:
 	var s := state(c)
 	var today := int(c["day"])
+	Schedule.activate(s,today)
 	for day in range(int(s["last_day"]) + 1, today + 1):
-		if day >= int(s["next_start"]):
+		if Schedule.enabled(s):
+			_open_qualifiers(c,s,day)
+		elif day >= int(s["next_start"]) and s["pending_series"].is_empty():
 			_start(s, day,c)
 		for event in s["events"]:
 			if bool(event["finished"]) or bool(event.get("recovery_blocked",false)):
+				continue
+			if Schedule.is_playoff(event):
+				await _advance_playoff(c,s,event,day,allow_player,tree,clocked and day==today)
 				continue
 			var stage: int = int(day) - int(event["start"])
 			if stage >= 0 and stage < PAIRS.size():
@@ -508,14 +641,23 @@ static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = 
 		var slice_started := Time.get_ticks_usec()
 		var human_fixture := Activity.regular_fixture(c,day)
 		for fixture in Activity.regular_fixtures(c,day):
+			var a := str(fixture["tag"])
+			var b := str(fixture["opponent"])
+			var regular := {"name":"Regular club fixture","tier":fixture["tier"],"regular":true,"day":day}
+			var q := Schedule.qualifier(s,str(fixture["tier"]),day,a,b)
+			if not q.is_empty(): regular["qualifier_id"] = q.id
 			# A manually completed human fixture must never be replayed.
-			if not human_fixture.is_empty() and human_fixture["tag"] in [fixture["tag"],fixture["opponent"]] and _already_played_regular(c,day,str(human_fixture["tag"])): continue
+			if not human_fixture.is_empty() and human_fixture["tag"] in [a,b] and _already_played_regular(c,day,str(human_fixture["tag"])):
+				_manual_qualifier(c,s,regular,a,b,day)
+				continue
 			if tree!=null and Time.get_ticks_usec()-slice_started>=8000:
 				await tree.process_frame
 				slice_started=Time.get_ticks_usec()
-			var regular := {"name":"Regular club fixture","tier":fixture["tier"],"regular":true}
-			if clocked and day==today: await _clock_series(c,s,regular,str(fixture["tag"]),str(fixture["opponent"]),day,false,allow_player,tree)
-			else: _series(c,regular,str(fixture["tag"]),str(fixture["opponent"]),day,false,allow_player)
+			if clocked and day==today: await _clock_series(c,s,regular,a,b,day,false,allow_player,tree)
+			else:
+				var result := _series(c,regular,a,b,day,false,allow_player)
+				if Schedule.settle_qualifier(s,regular,result,int(c.get("pro_stats",{}).get("serial",0))):
+					_seed_results(s,str(fixture["tier"]))
 		s["last_day"] = day
 		# Direct catch-up simulations also close old award years, in calendar order.
 		Awards.close_before(c, day)
@@ -523,10 +665,68 @@ static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = 
 static func upcoming(c: Dictionary) -> int:
 	var s := state(c)
 	var today := int(c["day"])
+	if Schedule.enabled(s):
+		var next := int(s["next_start"])-1
+		for e in s["events"]:
+			if not Schedule.is_playoff(e) or bool(e["finished"]): continue
+			for fixture_day in e["days"]:
+				if int(fixture_day)>=today: next = mini(next,int(fixture_day))
+		return next
 	for e in s["events"]:
 		if not bool(e["finished"]):
 			return today + 1
 	return int(s["next_start"])
+
+# Read-only contracts for HLTV and the wider calendar. Never fabricate
+# clubs, seed results, or reopen a settled event on page visit.
+static func calendar_preview(c: Dictionary) -> Array:
+	var s: Dictionary = c.get("tournaments",{})
+	var rows: Array = []
+	if not Schedule.enabled(s): return rows
+	for e in s.get("events",[]):
+		if Schedule.is_playoff(e): rows.append(e.duplicate(true))
+	var first := int(s.get("next_start",0))
+	if first>0:
+		for tier: String in Schedule.TIERS:
+			var row := Schedule.draft(first,int(s.get("edition",0))+1,tier)
+			row.status = "SCHEDULED"
+			rows.append(row)
+	return rows
+
+static func playoff_slots(e: Dictionary) -> Array:
+	return Schedule.bracket(e)
+
+static func calendar_entries(c: Dictionary,day: int) -> Array:
+	var s: Dictionary = c.get("tournaments",{})
+	var rows: Array = []
+	var seen := {}
+	var saved_calendar := Schedule.enabled(s)
+	for entries in [s.get("events",[]),s.get("archive",[])]:
+		for event in entries:
+			if not event is Dictionary: continue
+			if not Schedule.is_playoff(event):
+				if day-int(event.get("start",day+1)) in range(4) and "18:00 · Кубок" not in rows:
+					rows.append("18:00 · Кубок")
+				continue
+			if seen.has(event.id): continue
+			seen[event.id] = true
+			if day==int(event.qualifier_day) and not event.qualifiers.is_empty() and "18:00 · Квалификация клубов" not in rows:
+				rows.append("18:00 · Квалификация клубов")
+			var phase := Schedule.phase_on(event,day)
+			if phase<0: continue
+			if event.status=="CANCELLED" and not event.matches.any(func(m):return int(m.get("day",0))==day): continue
+			rows.append("18:00 · %s · %s" % [event.name,["1/4","1/2","Финал"][phase]])
+	if not saved_calendar:
+		var next := int(s.get("next_start",0))
+		if next>0 and day>=next and (day-next)%INTERVAL<4 and rows.is_empty(): rows.append("18:00 · Кубок")
+		return rows
+	var first := Schedule.active_anchor(s,day)
+	if first==0 or first<int(s.get("next_start",0)): return rows
+	if day==first-1: return ["18:00 · Квалификация клубов"]
+	for tier: String in Schedule.TIERS:
+		var times := Schedule.days_for(first,tier)
+		if day in times: rows.append("18:00 · %s · %s" % [Schedule.LABELS[tier],["1/4","1/2","Финал"][times.find(day)]])
+	return rows
 
 # A manual official map on this day fulfills the regular commitment.
 # The shared last_day cursor makes scheduled results idempotent on reload.
@@ -545,6 +745,13 @@ static func player_reserve(c: Dictionary, day: int) -> int:
 	var s := state(c)
 	if day <= int(s["last_day"]):
 		return 0
+	if Schedule.enabled(s):
+		for e in s["events"]:
+			if Schedule.is_playoff(e) and not bool(e["finished"]) and not bool(e.get("recovery_blocked",false)):
+				var maps := Schedule.maps_on(e,tag,day)
+				if maps>0: return maps
+		var official := Activity.regular_fixture(c,day)
+		return 1 if not official.is_empty() and not _already_played_regular(c,day,tag) else 0
 	if day == int(s["next_start"]):
 		for tier in Data.scene_rosters(c):
 			var entrants := _entrants(tier["teams"],int(s["edition"])+1)

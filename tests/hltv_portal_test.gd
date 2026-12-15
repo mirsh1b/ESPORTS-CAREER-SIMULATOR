@@ -2,6 +2,8 @@ extends SceneTree
 const Stats = preload("res://scripts/pro_stats.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const UIStrings = preload("res://scripts/interface_ui.gd")
+const Series = preload("res://scripts/hltv_statistics/series_index.gd")
+const Evidence = preload("res://scripts/identity_pro_dossier.gd")
 var game: Control
 var body: Control
 var portal: Control
@@ -194,9 +196,125 @@ func _run() -> void:
 	open_faceit.pressed.emit()
 	assert(game.get("faceit_workspace") and game.get("profile_id")=="you" and game.get("profile_tab")=="FACEIT")
 	print("PASS: character profile FACEIT deep link and separate official team statistics")
+	await _bo3_report(c)
 	game.queue_free()
 	await process_frame
 	saves.call("leave_slot")
 	assert(saves.call("delete_slot",1))
 	print("PASS: HLTV actual career scene, cross-team player navigation, full history, paging, filters, back stack and empty roster profile")
 	quit()
+
+
+func _archive_map(serial:int,day:int,a:String,b:String,map:String,score_a:int,score_b:int,final_map:int=-1)->Dictionary:
+	var roster:Array=[]
+	for side in range(2):
+		var tag:=a if side==0 else b
+		for i in range(5):
+			var id:=tag.to_lower()+"_receipt_"+str(i)
+			var ours:=tag=="NAVI" and final_map>=0
+			var k:int=[8,38,12][final_map] if ours else 11
+			var d:int=[14,20,16][final_map] if ours else 12
+			var assists:int=[4,8,7][final_map] if ours else 5
+			var damage:int=[1400,9200,2400][final_map] if ours else 1300
+			var hs:int=[4,19,6][final_map] if ours else 5
+			var kast:int=[12,30,14][final_map] if ours else 10
+			roster.append([id,"Archive "+str(i),side,k,d,assists,damage,hs,kast,1.05,"RIFLER",2,3,4,0,1])
+	return {"id":serial,"day":day,"ended_at":(day-1)*1440+19*60+20*maxi(0,final_map),"a":a,"b":b,
+		"tier":"T1","event":"Premier Cup","map":map,"score_a":score_a,"score_b":score_b,"rounds":score_a+score_b,"rows":roster}
+
+func _edition_fixture(start:int,edition:int,base_id:int,append_to:Array)->Dictionary:
+	var group:=[["NAVI","Spirit","NUKE",16,7],["Spirit","MOUZ","ANUBIS",16,7],["NAVI","MOUZ","ANCIENT",16,8]]
+	var fixtures:Array=[]
+	for i in range(group.size()):
+		var pair:Array=group[i]
+		var day:=start+i
+		append_to.append(_archive_map(base_id+i,day,pair[0],pair[1],pair[2],pair[3],pair[4]))
+		fixtures.append({"day":day,"a":pair[0],"b":pair[1],"a_maps":1,"b_maps":0,"winner":pair[0],"final":false,
+			"maps":[{"map":pair[2],"a":pair[3],"b":pair[4]}]})
+	var final_day:=start+3
+	append_to.append(_archive_map(base_id+3,final_day,"NAVI","Spirit","MIRAGE",6,16,0))
+	append_to.append(_archive_map(base_id+4,final_day,"NAVI","Spirit","INFERNO",25,21,1))
+	# Record with reversed sides while keeping the final's NAVI–Spirit order.
+	append_to.append(_archive_map(base_id+5,final_day,"Spirit","NAVI","ANCIENT",16,8,2))
+	fixtures.append({"day":final_day,"a":"NAVI","b":"Spirit","a_maps":1,"b_maps":2,"winner":"Spirit","final":true,
+		"maps":[{"map":"MIRAGE","a":6,"b":16},{"map":"INFERNO","a":25,"b":21},{"map":"ANCIENT","a":8,"b":16}]})
+	return {"name":"Premier Cup","tier":"T1","edition":edition,"start":start,"teams":["NAVI","Spirit","MOUZ"],"finished":true,
+		"champion":"Spirit","finalists":["NAVI","Spirit"],"matches":fixtures,
+		"table":{"NAVI":{"wins":2,"losses":0,"round_diff":17},"Spirit":{"wins":1,"losses":1,"round_diff":0},
+			"MOUZ":{"wins":0,"losses":2,"round_diff":-17}}}
+
+func _stats_portal()->void:
+	portal=game.get("page_container").find_child("ProStatisticsPortal",true,false)
+	assert(portal!=null)
+	body=portal.find_child("ProStatisticsResults",true,false)
+	assert(body!=null)
+
+func _bo3_report(c:Dictionary)->void:
+	game.set("clock_running",false)
+	var maps:Array=[]
+	var first:=_edition_fixture(17,2,1,maps)
+	var other:=_edition_fixture(47,3,7,maps)
+	c["tournaments"]={"archive":[first,other],"events":[],"pending_series":[]}
+	c["pro_stats"]={"serial":maps.size(),"maps":maps,"discarded":0}
+	var original:=maps.duplicate(true)
+	var old_key:="cup:T1:2:17:Premier Cup"
+	var key:=Series.key(old_key,first.matches.back())
+	var duplicate:=maps[4].duplicate(true) as Dictionary
+	duplicate.id=13
+	var ambiguous:={"day":c.day,"tournaments":c.tournaments,"pro_stats":{"serial":13,"maps":maps+[duplicate],"discarded":0}}
+	var ambiguous_cache:={"valid":Evidence.valid_maps(ambiguous),"archive":ambiguous.pro_stats}
+	var registry:=Series.catalog(ambiguous,ambiguous_cache)
+	assert(registry.by_key.has(key))
+	assert(int(registry.by_key[key].games[1].id)==-1 and Series.playable_maps(registry,registry.by_key[key]).is_empty(),
+		"An equally matching but different serial makes this map ambiguous; never total a partial BO3.")
+	game.call("_show_page","PRO_STATS")
+	await process_frame
+	await process_frame
+	_stats_portal()
+	var board:=portal.find_child("HLTVStatistics",true,false)
+	board.call("emit_action","group",{"key":"event","name":"Premier Cup","cup_key":old_key})
+	await process_frame
+	await process_frame
+	var started:=Time.get_ticks_msec()
+	await press("HLTVCupMap_5")
+	var map:=portal.find_child("HLTVBroadcastMatch",true,false)
+	assert(map!=null and int(map.get_meta("official_map_serial",0))==5 and int(map.get_meta("official_map_rounds",0))==46)
+	print("HLTV_REPORT_OPEN: bracket=Premier_Cup_2 final=NAVI_vs_Spirit map=Inferno score=25:21 rounds=46 input_to_frames_ms=",Time.get_ticks_msec()-started)
+	await screenshot("hltv-inferno-25-21")
+	await press("HLTVBack")
+	await press("HLTVCupSeriesStats")
+	var report:=body.find_child("HLTVSeriesReport",true,false)
+	assert(report!=null and report.get_meta("series_key")==key and report.get_meta("map_serials")==[4,5,6])
+	assert(int(report.get_meta("series_rounds",0))==92)
+	var player:=body.find_child("HLTVSeriesPlayer_navi_receipt_0",true,false)
+	assert(player!=null)
+	var aggregate:Dictionary=player.get_meta("series_stat")
+	assert(aggregate.kills==58 and aggregate.deaths==50 and aggregate.assists==19 and aggregate.rounds==92)
+	assert(is_equal_approx(float(aggregate.adr),13000.0/92.0) and is_equal_approx(float(aggregate.kast),56.0*100.0/92.0))
+	await screenshot("hltv-series-92-rounds")
+	await press("HLTVSeriesMap_5")
+	assert(int(body.find_child("HLTVBroadcastMatch",true,false).get_meta("official_map_serial",0))==5)
+	await press("HLTVBack")
+	assert(body.get_meta("pro_stats_view")=="series")
+	await press("HLTVBack")
+	assert(body.get_meta("pro_stats_view")=="group" and portal.find_child("HLTVCupSeriesStats",true,false)!=null)
+	game.call("_open_club_page","NAVI")
+	await process_frame
+	await process_frame
+	portal=game.get("page_container")
+	await press("HLTVMeetingSeries_6")
+	_stats_portal()
+	assert(body.find_child("HLTVSeriesReport",true,false).get_meta("series_key")==key)
+	await press("HLTVBack")
+	assert(game.get("active_page")=="CLUBS")
+	portal=game.get("page_container")
+	await press("HLTVAllMeetings")
+	_stats_portal()
+	assert(body.get_meta("pro_stats_view")=="meetings")
+	await press("HLTVArchiveSeries_6")
+	assert(body.find_child("HLTVSeriesReport",true,false).get_meta("map_serials")==[4,5,6])
+	await press("HLTVBack")
+	assert(body.get_meta("pro_stats_view")=="meetings")
+	await press("HLTVBack")
+	assert(game.get("active_page")=="CLUBS" and maps==original)
+	print("PASS: exact archived series, 25:21 Inferno link, 92-round totals, duplicate protection and club archive navigation")

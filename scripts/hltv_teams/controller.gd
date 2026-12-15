@@ -3,7 +3,7 @@ extends RefCounted
 ## One isolated, read-only view over the same world, profile and stats sources.
 ## Never move directory data to the career or reuse the initial game rosters.
 const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
-const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
+const Series = preload("res://scripts/hltv_statistics/series_index.gd")
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const Page = preload("res://scripts/hltv_teams/directory.gd")
 const Scene = preload("res://scripts/hltv_scene_ui.gd")
@@ -157,7 +157,12 @@ static func _prepare(team: Dictionary,details: bool,ui,periods: RosterMatches) -
 		member.badge=Level.texture(member.elo) if member.elo>=100 else null
 
 static func _meetings(tag: String,ui) -> Array:
-	return Meetings.recent(Scene.archive_cache(ui),ui.career.get("tournaments",{}),tag)
+	var cache:=Scene.archive_cache(ui)
+	return Series.for_club(Series.catalog(ui.career,cache),tag,5)
+
+static func _meetings_origin(ui,focus:String)->Dictionary:
+	return {"page":ui.active_page,"tier":ui.section_preferences.get("PRO_SCENE","T3"),
+		"scroll":ui.page_scroll.scroll_vertical if is_instance_valid(ui.page_scroll) else 0,"focus":focus}
 
 static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
 	b.set_meta("profile_id",p.id)
@@ -185,8 +190,16 @@ static func _route(key: String,payload: Dictionary,ui) -> void:
 		"METRICS": Scene.open_player(ui,str(payload.id))
 		"CUP": Scene._open_cup(ui,str(payload.tier))
 		"MEETING":
-			ui.set_meta("hltv_meeting_origin",{"page":ui.active_page,"tier":ui.section_preferences.get("PRO_SCENE","T3")})
+			ui.set_meta("hltv_meeting_origin",_meetings_origin(ui,"MeetingMap_"+str(payload.id)))
 			Scene.open_results(ui,int(payload.id))
 			if ui.has_meta("hltv_meeting_origin"): ui.remove_meta("hltv_meeting_origin")
+		"MEETING_SERIES","MEETING_ARCHIVE":
+			var origin:=_meetings_origin(ui,str(payload.get("focus","HLTVAllMeetings")))
+			origin.key=str(payload.get("key",""))
+			origin.tag=str(payload.get("tag",""))
+			if origin.key.is_empty() and origin.tag.is_empty():return
+			ui.set_meta("hltv_pending_series_route",origin)
+			ui._open_career_page("PRO_STATS")
+			if ui.has_meta("hltv_pending_series_route"):ui.remove_meta("hltv_pending_series_route")
 		"RESULTS": Scene.open_results(ui,int(payload.get("id",0)))
 		"CLUBS","PRO_STATS","TOURNAMENTS","ROSTER","CAREER","MARKET": ui._open_career_page(key)

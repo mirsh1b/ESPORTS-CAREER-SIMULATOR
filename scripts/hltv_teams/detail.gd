@@ -34,14 +34,17 @@ static func draw(parent: Control,club: Dictionary,w: float,h: float,send: Callab
 	var form:=Meetings.new()
 	parent.add_child(form)
 	K.place(form,0,main_h+14,w,h-main_h-14)
-	form.setup(club.get("meetings",[]),func(id:int):send.call("MEETING",{"id":id}),count)
+	var map_action:=func(id:int):send.call("MEETING",{"id":id})
+	var series_action:=func(key:String,focus:String):send.call("MEETING_SERIES",{"key":key,"focus":focus,"tag":club.tag})
+	var all_action:=func():send.call("MEETING_ARCHIVE",{"tag":club.tag})
+	form.setup(club.get("meetings",[]),map_action,count,series_action,all_action)
 
 static func _hero(panel: Control,club: Dictionary,w: float,send: Callable,board: bool) -> void:
 	# Two static gradient layers over a bundled project map. No rendered UI image.
 	var frame:=K.block(panel,1,1,w-2,BANNER,K.CARD,K.CLEAR,15)
 	frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
 	var fixtures:Array=club.get("meetings",[])
-	var map_name:=str(fixtures[0].map) if not fixtures.is_empty() else "MIRAGE"
+	var map_name:=str(fixtures[0].map) if not fixtures.is_empty() and not str(fixtures[0].map).is_empty() else "MIRAGE"
 	var photo:=K.pic(frame,Art.map_art(map_name),0,0,w,BANNER)
 	photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	photo.modulate=Color("#b2d8fa")

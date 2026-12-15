@@ -1517,7 +1517,8 @@ func _import_legacy_owned(disk_only: bool) -> void:
 	if not _has_unimported_legacy(): return
 	# Occupied slot 1 cannot import legacy data. Avoid decoding the obsolete world.
 	var target := slot_path(1)
-	for suffix in ["", ".tmp", ".bak"]:
+	# A migrated pending file can be the slot's only recovery source.
+	for suffix in ["", ".tmp", ".bak", ".migration-older-tmp"]:
 		if FileAccess.file_exists(target + suffix): return
 	var legacy := _read_recoverable(legacy_path)
 	if legacy.is_empty(): return

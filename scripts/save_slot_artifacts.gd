@@ -23,13 +23,15 @@ static func roster_backups(absolute: String,include_staging: bool=false) -> Arra
 
 static func remove(absolute: String) -> bool:
 	if absolute.is_empty(): return false
-	var directory := DirAccess.open(absolute.get_base_dir())
-	if directory!=null:
-		var prefix := absolute.get_file()+".pre_roster_"
-		for name in directory.get_files():
-			if name.begins_with(prefix) and (name.ends_with(".bak") or name.ends_with(".bak.tmp")):
-				if directory.remove(name)!=OK: return false
-	for suffix in MIGRATION_BACKUPS:
+	# Reuse the exact roster naming rules. A similarly named manual backup
+	# (e.g. .pre_roster_notes.bak) is not owned by the game.
+	for path in roster_backups(absolute,true):
+		if path.ends_with(".bak.tmp") and FileAccess.file_exists(path+".tmp"):
+			if DirAccess.remove_absolute(path+".tmp")!=OK: return false
+		if DirAccess.remove_absolute(path)!=OK: return false
+	# These additional one-time snapshots belong to this occupant too,
+	# but are not part of the background recompression allowlist.
+	for suffix in MIGRATION_BACKUPS+[".pre_catalog_media_removal_v1.bak",".pre_earned_world_v1.bak",".pre_faceit_result_recovery_v1.bak"]:
 		for ending in [".compact.tmp",".tmp",""]:
 			var target: String = absolute+suffix+ending
 			if FileAccess.file_exists(target) and DirAccess.remove_absolute(target)!=OK: return false

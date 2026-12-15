@@ -1274,6 +1274,25 @@ static func _profile_cups_section(ui,parent:Control,id:String,days:int,report:Di
 			toggle.text="←  История дуэлей"
 		toggle.tooltip_text=toggle.text)
 
+static func _platform_profile_club(ui,parent: Control,id: String) -> void:
+	# This is a player's public AIM profile, not a FACEIT account lookup or
+	# a historical team label. Use the same current contract as the ladder.
+	if _ladder_player(ui.career,id).is_empty(): return
+	var tag := ClubBadge.current(ui,id,true)
+	var club := ClubBadge.title(tag)
+	if club.is_empty(): return
+	var team := row(parent,6)
+	team.name="AimProfileClub"
+	var mark := Assets.ClubMarks.texture(tag)
+	if mark!=null:
+		var icon := Assets.view(mark,Vector2(20,20))
+		icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		team.add_child(icon)
+	var caption := strong_label("Команда · "+club,14,SKY)
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	caption.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	team.add_child(caption)
+
 static func _platform_profile(ui, page: Control) -> void:
 	var id := str(ui.get_meta("aim_platform_profile","you"))
 	var person := World.profile(ui.career,id)
@@ -1331,6 +1350,7 @@ static func _platform_profile(ui, page: Control) -> void:
 		copy.add_child(nickname)
 		var role:=RoleDisplay.preferred(ui.career if id=="you" else person)
 		copy.add_child(strong_label(RoleDisplay.title(role,true),16,RoleDisplay.ink(role)))
+		_platform_profile_club(ui,copy,id)
 		var score:=row(dossier,10)
 		var rating:=strong_label(str(report["rating"]),40,ORANGE)
 		rating.size_flags_horizontal=Control.SIZE_EXPAND_FILL

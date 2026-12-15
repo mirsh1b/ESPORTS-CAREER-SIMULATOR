@@ -214,7 +214,6 @@ var pro_live_stage := ""
 var pro_live_skip_requested := false
 const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
 const DM_EXTRA_SPEED := 3.0
-const DM_WATCH_SPEEDS := [1.0,2.0,DM_EXTRA_SPEED,4.0]
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
@@ -5947,8 +5946,7 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 	toggle.clip_text = false
 	clock_toggle_buttons.append(toggle)
 	parent.add_child(toggle)
-	var speeds := CLOCK_SPEEDS.duplicate()
-	speeds.insert(speeds.find(4.0),DM_EXTRA_SPEED)
+	var speeds := _dm_watch_speeds()
 	speeds.append(CLOCK_MAX_SPEED)
 	for speed in speeds:
 		var caption := "MAX" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed)
@@ -6050,12 +6048,16 @@ func _clock_speed_pressed(speed: float,dm_only: bool = false) -> void:
 		return
 	_set_clock_speed(speed,dm_only)
 
-# The compact 3D strip and the global controls share the same mode gate.
-# Queue pacing stays unchanged; MAX belongs only to the roster.
+# Both toolbars use the same ordered rates. Each gets its own copy;
+# only the global bar appends MAX, which belongs to the roster in DM.
+func _dm_watch_speeds() -> Array:
+	var speeds := CLOCK_SPEEDS.duplicate()
+	speeds.insert(speeds.find(4.0),DM_EXTRA_SPEED)
+	return speeds
+
 func _dm_speed_supported(speed: float) -> bool:
-	if dm_waiting: return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED
-	if _dm_roster_mode: return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED or speed==CLOCK_MAX_SPEED
-	return speed in DM_WATCH_SPEEDS
+	if speed==CLOCK_MAX_SPEED: return not dm_waiting and _dm_roster_mode
+	return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED
 
 func _time_activity_caption() -> String:
 	if _morning_requested:
@@ -9245,9 +9247,8 @@ func _dm_capture_elapsed() -> void:
 		var rate := DM.STEP*60.0/DM_COMPRESSED_STEP_SECONDS
 		_dm_fast_credit_usec = minf(_dm_fast_credit_usec,2.0*DM_TICK_USEC)+scaled*rate
 
-# Real-time DM uses the activity's existing clock controls. At ×1..×4 we
-# process 100 ms ticks in pairs. A slow frame can drain up to three quanta
-# while affordable, never crossing a 12-tick packet or losing the debt.
+# All viewing rates spend the same elapsed-time debt in 100 ms tick
+# pairs. Finish each 12-tick packet before starting the next one.
 # Neither a slow frame nor a page change can replace overdue simulation.
 func _dm_live_loop(active: Dictionary) -> bool:
 	_dm_due_usec = 0.0
@@ -9265,8 +9266,12 @@ func _dm_live_loop(active: Dictionary) -> bool:
 		# receipts per frame, still through the identical fixed-tick writer.
 		var fast := _dm_roster_mode and not draining
 		var unlimited := fast and dm_speed==CLOCK_MAX_SPEED
-		var deadline := Time.get_ticks_usec()+(8000 if fast else 2000)
-		var budget := 3 if dm_speed<=4.0 else 6
+		# ×32 needs 320 ticks/s. A single packet per frame would cap
+		# playback below ×32 even at 25 FPS. Allow up to two packets'
+		# worth of pairs, still bounded by real debt and the frame budget.
+		var quick_watch := not _dm_roster_mode and dm_speed>4.0
+		var deadline := Time.get_ticks_usec()+(8000 if fast or quick_watch else 2000)
+		var budget := DM_PACKET_TICKS if quick_watch else (3 if dm_speed<=4.0 else 6)
 		var panels_dirty := false
 		var pending_receipts := 0
 		while true:
@@ -9316,7 +9321,7 @@ func _dm_live_loop(active: Dictionary) -> bool:
 				await get_tree().process_frame
 				if not closing_career: _periodic_checkpoint()
 				break
-			if ended or (not fast and played%DM_PACKET_TICKS==0): break
+			if ended or (not fast and not quick_watch and played%DM_PACKET_TICKS==0): break
 			budget -= 1
 			if (not fast and budget<=0) or Time.get_ticks_usec()>=deadline: break
 		if panels_dirty:

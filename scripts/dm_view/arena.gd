@@ -678,8 +678,11 @@ func _process(delta: float) -> void:
 	# coordinator can advance game time, and only receipts can add events.
 	var tempo := speed / maxf(0.05,float(ui.match_pacing_scale))
 	var step := 0.0 if paused else delta*tempo
-	var animate := tempo<=8.0 and step<0.5
-	var contacts := flow.advance(step*Trail.HZ/float(Trail.WINDOW),animate)
+	var packets := step*Trail.HZ/float(Trail.WINDOW)
+	# At ×16/×32, still show confirmed contacts when the frame fits in a
+	# single packet. A full-packet stall uses the existing exact catch-up.
+	var animate := packets<1.0 if speed>4.0 else (tempo<=8.0 and step<0.5)
+	var contacts := flow.advance(packets,animate)
 	var dt := minf(0.25,step)
 	# A paused reflow can still turn the camera in wall time. Motion,
 	# contacts and HUD clocks get dt=0, sound stays frozen and auto sampling is off.

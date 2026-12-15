@@ -18,8 +18,10 @@ func setup(ui) -> void:
 	focus.set_border_width_all(2)
 	# Practice supplies its own clock and keeps its original setter.
 	var choose := Callable(ui,"_clock_speed_pressed") if ui.has_method("_clock_speed_pressed") else Callable(ui,"_set_clock_speed")
-	for value in [1,2,3,4]:
-		var speed := float(value)
+	var rates: Array = ui._dm_watch_speeds() if ui.has_method("_dm_watch_speeds") else [1,2,3,4]
+	for rate in rates:
+		var speed := float(rate)
+		var value := int(rate)
 		var b := Button.new()
 		b.name = "DMArenaSpeed%d"%value
 		b.custom_minimum_size = Vector2(45,40)

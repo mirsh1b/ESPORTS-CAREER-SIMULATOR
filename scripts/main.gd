@@ -945,7 +945,7 @@ func _show_page(page_id: String) -> void:
 	var site_brand := career_sidebar.find_child("PlatformSidebarBrand",true,false) as Label
 	var old_brand := career_sidebar.find_child("CareerBrand",true,false) as Control
 	if is_instance_valid(site_brand):
-		site_brand.text="LINK" if page_id in ["NEWS","AWARDS"] else "HLTV"
+		site_brand.text="HLTV"
 		site_brand.add_theme_color_override("font_color",CyberDesign.page_accent(page_id))
 		site_brand.visible=not faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
@@ -1041,7 +1041,7 @@ func _show_page(page_id: String) -> void:
 			TournamentUI.build(self)
 		"AWARDS":
 			top_title.text = "LINK · НАГРАДЫ"
-			AwardsUI.build(self)
+			AwardsUI.build(self,FaceitUI.link_page(self,"AWARDS"))
 		"FACEIT_MONTHLY":
 			top_title.text = "FACEIT · РЕЙТИНГ МЕСЯЦА"
 			load("res://scripts/faceit_monthly_ladder_ui.gd").build(self)
@@ -1069,7 +1069,7 @@ func _show_page(page_id: String) -> void:
 			_build_calendar()
 		"NEWS":
 			top_title.text = "LINK · ЛИЧНЫЕ СОБЫТИЯ"
-			PersonalNews.build(self,page_container)
+			PersonalNews.build(self,FaceitUI.link_page(self,"NEWS"))
 		"INBOX":
 			top_title.text = "ПОЧТА"
 			_build_inbox()

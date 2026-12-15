@@ -20,6 +20,20 @@ func _select_filter(body: Control,key: String) -> void:
 				return
 	assert(false,"Missing news filter "+key)
 
+func _assert_link_rail(game: Control,active: String) -> VBoxContainer:
+	var body := game.get("page_container") as Control
+	var rail := body.find_child("LinkNavigation",true,false) as VBoxContainer
+	assert(rail!=null and rail.is_visible_in_tree())
+	assert(body.find_children("LinkNavigation","VBoxContainer",true,false).size()==1)
+	for id in ["LinkPrivateNav","LinkPeopleNav","LinkGroupsNav","LinkIdentityNav","LinkGuideNav","LinkSection_CLASSIC","LinkSection_HQ","LinkOpenNEWS","LinkOpenAWARDS","FaceitSocialBack","LinkFaceitRequests"]:
+		var button := rail.find_child(id,true,false) as Button
+		assert(button!=null and button.is_visible_in_tree(),"Missing LINK item "+id)
+		assert(button.focus_mode!=Control.FOCUS_NONE)
+		assert(bool(button.get_meta("link_active",false))==(id==active),"Wrong LINK route selection "+id)
+	var legacy := game.find_child("CareerNavNEWS",true,false) as Button
+	assert(legacy==null or not legacy.is_visible_in_tree(),"Do not render the retired LINK sidebar")
+	return rail
+
 func _run() -> void:
 	var c := {"day":12,"elo":1010,"matches":1,"faceit_players":[{"id":"friend","name":"Friend"},{"id":"stranger","name":"Stranger"}],"faceit_social":{"friends":["friend"]},"match_archive":[{"number":1,"day":12,"elo":1010,"delta":25,"kills":30,"deaths":10,"assists":3,"map":"MIRAGE","score":"13:6","won":true}],"player_mail":{"messages":[{"id":1,"kind":"INFO","subject":"WELCOME_MAIL"},{"id":2,"kind":"OFFER","subject":"CONTRACT_OFFER","day":12,"expires":15,"sender":"Club"}]},"club_market":{"news":[{"day":11,"id":"friend","kind":"SIGN","from":"FREE","to":"Club"},{"day":11,"id":"stranger","kind":"TRANSFER","from":"A","to":"B"}]},"living_world":{"events":[{"day":11,"id":"friend","text":"Friend: FREE → Club"},{"day":10,"id":"friend","text":"Friend switched role to AWP."}]}}
 	var before := c.duplicate(true)
@@ -71,18 +85,33 @@ func _run() -> void:
 	var mail := preload("res://scripts/player_mail.gd")
 	mail.send(career,"qa-news","CAREER","Career office","CAREER_UPDATE","QA test")
 	var message: Dictionary = career["player_mail"]["messages"][0]
-	# The local sidebar is scoped to the current LINK site. Open its
-	# AWARDS page first so the NEWS navigation entry is visible.
-	game.call("_open_career_page","AWARDS")
+	# Deep links, in-site clicks and browser history all mount the same full rail.
+	var browser := game.get("browser_shell") as Control
+	browser.call("_address_entered","from-faceit-to-legend.local/link/awards")
 	await process_frame
 	await process_frame
-	var nav := game.find_child("CareerNavNEWS",true,false) as Button
-	assert(nav!=null and nav.is_visible_in_tree())
-	nav.pressed.emit()
+	assert(game.get("active_page")=="AWARDS")
+	var rail := _assert_link_rail(game,"LinkOpenAWARDS")
+	(rail.find_child("LinkOpenNEWS",true,false) as Button).pressed.emit()
 	await process_frame
 	await process_frame
-	var body: Control = game.get("page_container")
+	var body: Control=game.get("page_container")
 	assert(game.get("active_page")=="NEWS" and body.find_child("PersonalNews",true,false)!=null)
+	rail=_assert_link_rail(game,"LinkOpenNEWS")
+	var remembered := str(game.get_meta("news_selected",""))
+	(rail.find_child("LinkIdentityNav",true,false) as Button).pressed.emit()
+	await process_frame
+	assert(game.get("active_page")=="SOCIAL" and game.get("social_tab")=="LINK_PROFILE")
+	_assert_link_rail(game,"LinkIdentityNav")
+	browser.call("go",-1)
+	await process_frame
+	assert(game.get("active_page")=="NEWS" and game.get_meta("news_selected","")==remembered)
+	_assert_link_rail(game,"LinkOpenNEWS")
+	# Older bookmarks must open the unified setup rather than a standalone page.
+	browser.call("_address_entered","from-faceit-to-legend.local/home/news")
+	await process_frame
+	assert(game.get("active_page")=="NEWS")
+	_assert_link_rail(game,"LinkOpenNEWS")
 	assert(not (game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible)
 	var toolbar := body.find_child("NewsFilterToolbar",true,false) as HFlowContainer
 	assert(toolbar!=null and toolbar.size.y<=68.0,"Compact news toolbar at 1280x720")

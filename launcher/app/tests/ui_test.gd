@@ -422,10 +422,19 @@ func run() -> void:
 	var diagnostic := FileAccess.get_file_as_string(app.DOWNLOAD_LOG)
 	assert(diagnostic.contains("HTTP 200") and diagnostic.contains("Размер файла неверный"))
 	assert(app.find_child("DownloadLogs",true,false)!=null)
+	# Recreate the single-version cache state. The previous pointer survives
+	# but its files must be fetched by exact SHA, not the current bad release c.
+	var archived:=U.read(U.state_path("current.bak"))
+	assert(archived["commit"]=="a".repeat(40))
+	for name in U.FILES:
+		assert(DirAccess.remove_absolute(U.directory(archived).path_join(name))==OK)
+	assert(DirAccess.remove_absolute(U.directory(archived))==OK)
 	await click("Nav4")
 	await click("Rollback")
 	await idle()
-	assert(app.local["commit"]=="a".repeat(40) and app.pinned_commit==app.local["commit"])
+	assert(app.local["commit"]=="a".repeat(40) and app.pinned_commit==app.local["commit"] and U.verify(app.local))
+	assert(U.read(U.state_path("current.bak"))["commit"]=="b".repeat(40))
+	print("PASS: restore exact evicted release without following latest")
 	choose_release("b")
 	await click("CheckUpdates")
 	await idle()

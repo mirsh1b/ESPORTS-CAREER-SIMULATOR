@@ -13,6 +13,9 @@ $m = Get-Content (Join-Path $fixture 'manifest.json') -Raw | ConvertFrom-Json
 if ($m.channel -ne 'windows-smoke-tested' -or $tag -ne "nr-game-$($m.commit)") { throw 'Invalid standalone manifest' }
 $exe = Join-Path $fixture 'NextRound.exe'
 if ((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $m.files.'NextRound.exe'.sha256) { throw 'Wrong downloaded EXE' }
+# All launcher receipts, game data and process logs below belong only to
+# this fresh fixture, including on a persistent Windows runner.
+$env:APPDATA = Join-Path $fixture 'Roaming'
 $data = Join-Path $env:APPDATA 'Godot/app_userdata/NEXT ROUND Launcher'
 $version = Join-Path $data "versions/$($m.commit)"
 New-Item -ItemType Directory -Force $version | Out-Null
@@ -41,6 +44,47 @@ $installedName = if ($m.brand_assets -eq $true -and $portableRoot -ne $oldPortab
 $installedExe = Join-Path $portableRoot "$($m.commit)/$installedName"
 $legacyInstalledExe = Join-Path $portableRoot "$($m.commit)/NextRound.exe"
 if (!(Test-Path $installedExe) -and (Test-Path $legacyInstalledExe)) { $installedExe = $legacyInstalledExe }
+# Model the pre-retention cache in this fresh portable installation. No
+# extra game download: tiny inert bytes and their exact test receipts.
+$utf8 = [Text.UTF8Encoding]::new($false)
+$cacheProofs = @{}
+function Make-CachePair([string]$key,[string]$baseName='NextRound') {
+    $dir = Join-Path $portableRoot ($key * 40)
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    $proof = ''
+    foreach ($ext in 'exe','pck') {
+        $path = Join-Path $dir "$baseName.$ext"
+        [IO.File]::WriteAllText($path,"fixture-$ext",$utf8)
+        $proof += (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+    $cacheProofs[($key * 40)] = $proof
+    return $dir
+}
+$old = Make-CachePair 'a'
+$backup = @{ commit=('a' * 40); stable_number=1; channel='windows-smoke-tested'; files=@{
+    'NextRound.exe'=@{size=11;sha256=$cacheProofs[('a' * 40)].Substring(0,64)}
+    'NextRound.pck'=@{size=11;sha256=$cacheProofs[('a' * 40)].Substring(64)}
+}}
+$cacheProofs.Remove(('a' * 40))
+$backupPath = Join-Path $portableRoot 'current.bak'
+[IO.File]::WriteAllText($backupPath,($backup | ConvertTo-Json -Depth 6 -Compress),$utf8)
+$backupHash = (Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash
+$custom = Make-CachePair 'b'
+[IO.File]::WriteAllText((Join-Path $custom 'save.json'),'not a launcher file',$utf8)
+$different = Make-CachePair 'c'
+[IO.File]::WriteAllText((Join-Path $different 'NextRound.pck'),'changed',$utf8)
+$unowned = Make-CachePair 'd'
+$cacheProofs.Remove(('d' * 40))
+$linked = Make-CachePair 'e'
+New-Item -ItemType HardLink -Path (Join-Path $fixture 'linked.bin') -Target (Join-Path $linked 'NextRound.exe') | Out-Null
+$busyDir = Make-CachePair '1'
+$outside = Make-CachePair '2'
+$junction = Join-Path $portableRoot ('3' * 40)
+Move-Item -LiteralPath $outside -Destination (Join-Path $fixture 'outside')
+New-Item -ItemType Junction -Path $junction -Target (Join-Path $fixture 'outside') | Out-Null
+$cacheProofs[('3' * 40)] = $cacheProofs[('2' * 40)]
+$oldBranded = Make-CachePair 'f' 'From-FACEIT-to-Legend'
+[IO.File]::WriteAllText((Join-Path $data 'settings.json'),(@{verified_game_pairs_v1=$cacheProofs} | ConvertTo-Json -Depth 5 -Compress),$utf8)
 $launcherLog = Join-Path $fixture "launcher-start.log"
 $diagnostic = Join-Path $data 'downloads.log'
 # The runner is disposable. Remove ONLY prior diagnostic files to prevent a
@@ -89,6 +133,7 @@ function Find-ReadySession {
     }
     return $null
 }
+$busyHandle = [IO.File]::Open((Join-Path $busyDir 'NextRound.pck'),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::None)
 $launchTime = [DateTime]::UtcNow
 $env:NR_LAUNCHER_LOGIN_PASSWORD = 'launcher-ci-fixture-only'
 $p = Start-Process -FilePath $portableLauncher -ArgumentList @('--headless','--log-file',('"' + $launcherLog + '"'),'--','--play-installed') -WorkingDirectory $env:RUNNER_TEMP -PassThru
@@ -143,6 +188,18 @@ try {
     if (!(Test-Path (Join-Path $portableRoot 'current.json'))) { throw 'Portable manifest absent' }
     if (!(Test-Path (Join-Path $version 'NextRound.exe'))) { throw 'Legacy install unexpectedly deleted' }
     if ((Get-FileHash $installedExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $m.files.'NextRound.exe'.sha256) { throw 'Portable EXE hash mismatch' }
+    for ($i=0; $i -lt 80 -and ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded)); $i++) {
+        Start-Sleep -Milliseconds 250
+    }
+    if ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded)) { throw 'Authenticated launcher did not retire both obsolete verified pairs' }
+    foreach ($kept in $custom,$different,$unowned,$linked,$busyDir,$junction) {
+        foreach ($ext in 'exe','pck') {
+            if (!(Test-Path -LiteralPath (Join-Path $kept "NextRound.$ext"))) { throw "Cache sweep changed protected entry: $kept" }
+        }
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $custom 'save.json'))) { throw 'Unowned contents changed' }
+    if ((Get-FileHash -LiteralPath $backupPath -Algorithm SHA256).Hash -ne $backupHash) { throw 'Rollback pointer changed' }
+    Write-Host "PASS: verified old EXE/PCK pairs reclaimed; locked, altered, unknown, hardlinked, junction and save-bearing entries preserved"
     # Close only this disposable test game and verify that the supervisor reports exit.
     $child | Stop-Process -Force
     if (!$child.WaitForExit(10000)) { throw 'Game process did not exit' }
@@ -156,6 +213,7 @@ try {
     Write-Host "PASS: real exported launcher started installed Windows game to MENU READY without external PCK or game download"
     Write-Host "PASS: registered native supervisor tracked startup and actual game exit"
 } finally {
+    $busyHandle.Dispose()
     if (!$p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
     Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $installedExe } | Stop-Process -Force -ErrorAction SilentlyContinue
 }

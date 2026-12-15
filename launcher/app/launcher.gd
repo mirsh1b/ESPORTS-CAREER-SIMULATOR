@@ -11,6 +11,8 @@ const Maintenance = preload("res://maintenance.gd")
 const U = preload("res://updater.gd")
 const SelfUpdate = preload("res://self_update.gd")
 const SelfCleanup = preload("res://self_update_cleanup.gd")
+const GameCache = preload("res://game_cache.gd")
+var game_cache := GameCache.new()
 const Build = preload("res://build_version.gd")
 const PatchData = preload("res://patch_data.gd")
 const WindowsGameProcess = preload("res://windows_game_process.gd")
@@ -270,6 +272,8 @@ func _ready() -> void:
 			settings.erase("self_failed_number")
 			_save_settings()
 			status.text = "Лаунчер обновлён"
+	# Upgrading the launcher alone must also retire accumulated game copies.
+	_prune_game_versions.call_deferred()
 	if "--play-installed" in args:
 		await get_tree().process_frame
 		play.pressed.emit()
@@ -1033,6 +1037,7 @@ func show_tab(tab: int) -> void:
 			overlay.add_child(graphics)
 			var rollback_button := button("Вернуть предыдущую версию",Rect2(53,265,365,40),func(): show_tab(0); rollback(),false,overlay)
 			rollback_button.name = "Rollback"
+			rollback_button.tooltip_text="После очистки кэша предыдущая сборка загружается заново. Нужен интернет."
 			rollback_button.disabled=U.active_account in ["artem666","soul"]
 			var resume_button:=button("Снять фиксацию версии",Rect2(430,265,360,40),func(): show_tab(0); resume_updates(),false,overlay)
 			resume_button.name="ResumeUpdates"
@@ -2867,7 +2872,12 @@ func repair_files() -> void:
 	if not online and not await check_remote(): return
 	await install(remote)
 
-func install(m: Dictionary) -> bool:
+func _prune_game_versions(activated: bool=false) -> void:
+	if not GameCache.enabled() or not pending_patch.is_empty() or patch_active or local.is_empty(): return
+	if activated and GameCache.remember(settings,local): _save_settings()
+	game_cache.request(get_tree(),local,pinned_commit,settings)
+
+func install(m: Dictionary, restoring: bool=false) -> bool:
 	if U.active_account.is_empty() or busy or not U.valid(m) or _game_running(): return false
 	if U.active_account in U.STABLE_ACCOUNTS:
 		if not online or not _same_stable_release(m,remote):
@@ -2889,7 +2899,7 @@ func install(m: Dictionary) -> bool:
 	var space: Variant=await run_disk(Callable(Maintenance,"space_plan").bind(m,folder))
 	if not space is Dictionary or not space.get("ok",false):
 		return patch_failed(str(space.get("error","Недостаточно места")) if space is Dictionary else "Не удалось проверить диск")
-	if local.get("commit")!=m["commit"] and not await backup_career("update"):
+	if local.get("commit")!=m["commit"] and not await backup_career("rollback" if restoring else "update"):
 		busy=false
 		refresh()
 		return false
@@ -2897,7 +2907,9 @@ func install(m: Dictionary) -> bool:
 	percent.text = "0%"
 	download_total = 0
 	download_done = 0
-	if m.has("patch_chunks") and local.get("commit")!=m["commit"]:
+	# Recovery uses the exact archived assets and must not replace a paused
+	# forward update's resume pointer or follow the live latest channel.
+	if not restoring and m.has("patch_chunks") and local.get("commit")!=m["commit"]:
 		if not U.atomic_write(U.state_path("pending-update.json"),m): return patch_failed("Не удалось сохранить выбранную сборку")
 		pending_patch=m.duplicate(true)
 		patch_active=true
@@ -2994,6 +3006,7 @@ func finish_install(m: Dictionary) -> bool:
 	details.text = "Целостность файлов подтверждена"
 	details.tooltip_text = ""
 	log_download("Активирована сборка " + str(m["commit"]))
+	_prune_game_versions.call_deferred(true)
 	refresh()
 	return true
 
@@ -3184,22 +3197,34 @@ func rollback() -> void:
 		return
 	busy=true
 	refresh()
-	if not await backup_career("rollback"):
+	await game_cache.before_rollback(get_tree())
+	if not U.present(prev):
+		# current.bak is intentionally a manifest, not a second resident game.
+		# Reuse the normal verified transfer and career snapshot before switching.
 		busy=false
-		refresh()
-		return
-	status.text="Проверка резервной версии…"
-	var restored: Variant=await run_disk(Callable(U,"activate").bind(prev))
-	busy=false
-	if restored==true:
-		local = prev
-		pinned_commit = str(prev["commit"])
-		_save_settings()
-		status.text = "Восстановлена предыдущая версия"
-		refresh()
+		status.text="Загрузка предыдущей версии…"
+		if not await install(prev,true):
+			status.text="Откат не выполнен · "+status.text
+			refresh()
+			return
 	else:
-		status.text = "Нет исправной предыдущей версии"
-		refresh()
+		if not await backup_career("rollback"):
+			busy=false
+			refresh()
+			return
+		status.text="Проверка резервной версии…"
+		var restored: Variant=await run_disk(Callable(U,"activate").bind(prev))
+		busy=false
+		if restored!=true:
+			status.text="Нет исправной предыдущей версии"
+			refresh()
+			return
+		local=prev
+		_prune_game_versions.call_deferred(true)
+	pinned_commit=str(prev["commit"])
+	_save_settings()
+	status.text="Восстановлена предыдущая версия"
+	refresh()
 
 func resume_updates() -> void:
 	if busy or _game_running():
@@ -3394,3 +3419,5 @@ func _process(_delta: float) -> void:
 			refresh()
 			if not was_cancelled and (not was_ready or code!=0):
 				show_download_log()
+			elif was_ready and not was_cancelled:
+				_prune_game_versions.call_deferred()

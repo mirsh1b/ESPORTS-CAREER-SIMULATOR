@@ -1,4 +1,6 @@
 extends RefCounted
+
+const ClubPicker = preload("res://scripts/hltv_club_picker.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
 const History = preload("res://scripts/hltv_teams/club_history.gd")
@@ -255,22 +257,8 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 	var tags: Array[String] = []
 	var toolbar:=Sheet.row(parent,8,D.width(ui)>=860)
 	Sheet.button(toolbar,"‹   Рейтинг",Callable(ui,"_open_career_page").bind("CLUBS"))
-	var picker := OptionButton.new()
-	picker.name = "ClubHubPicker"
-	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for club in rankings:
-		tags.append(str(club["tag"]))
-		picker.add_item("#%d · %s · %s"%[club["rank"],club["name"],club["tier"]])
-	picker.select(tags.find(tag))
-	picker.item_selected.connect(func(i: int): choose(ui,tags[i]))
-	picker.add_theme_font_override("font",Sheet.K.BOLD)
-	picker.add_theme_font_size_override("font_size",17)
-	picker.add_theme_color_override("font_color",INK)
-	var pick_style:=Sheet.K.skin(Sheet.K.DARK,Sheet.K.LINE,7)
-	pick_style.content_margin_left=15
-	picker.add_theme_stylebox_override("normal",pick_style)
-	picker.custom_minimum_size.y=42
-	toolbar.add_child(picker)
+	for club in rankings: tags.append(str(club["tag"]))
+	ClubPicker.mount(ui,toolbar,rankings,selected,active)
 	var i := tags.find(tag)
 	Sheet.button(toolbar,"‹",Callable(ui,"_open_club_page").bind(tags[posmod(i-1,tags.size())]),"Предыдущий клуб",23)
 	Sheet.button(toolbar,"›",Callable(ui,"_open_club_page").bind(tags[posmod(i+1,tags.size())]),"Следующий клуб",23)

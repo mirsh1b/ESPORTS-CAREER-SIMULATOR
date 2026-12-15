@@ -197,10 +197,33 @@ func _run() -> void:
 		for frame in range(5): await process_frame
 		assert(int(game.get_meta("ClubHubView"))==tab)
 		assert(not (game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible)
-	var picker := body.find_child("ClubHubPicker",true,false) as OptionButton
-	assert(is_instance_valid(picker) and picker.item_count>1)
-	picker.item_selected.emit((picker.selected+1)%picker.item_count)
-	assert(game.get_meta("club_focus_tag")!=club_tag and int(game.get_meta("ClubHubView"))==0)
+	var picker:=body.find_child("ClubHubPicker",true,false) as Button
+	assert(is_instance_valid(picker) and picker.is_visible_in_tree() and not picker.disabled)
+	picker.pressed.emit()
+	await process_frame
+	var picker_dialog:=game.get_node_or_null("ClubHubPickerDialog") as Window
+	assert(is_instance_valid(picker_dialog) and picker_dialog.visible)
+	var search:=picker_dialog.find_child("ClubHubPickerSearch",true,false) as LineEdit
+	assert(is_instance_valid(search))
+	search.text="no_such_club_qa"
+	search.text_changed.emit(search.text)
+	assert(picker_dialog.find_children("ClubHubChoice_*","Button",true,false).is_empty())
+	search.text=""
+	search.text_changed.emit("")
+	var choices:=picker_dialog.find_children("ClubHubChoice_*","Button",true,false)
+	assert(choices.size()>1)
+	var target: Button
+	for button in choices:
+		if str(button.get_meta("club_tag",""))!=club_tag:
+			target=button
+			break
+	assert(is_instance_valid(target),"The picker only showed the current club")
+	var expected:=str(target.get_meta("club_tag"))
+	target.pressed.emit()
+	await process_frame
+	await process_frame
+	assert(not is_instance_valid(game.get_node_or_null("ClubHubPickerDialog")))
+	assert(str(game.get_meta("club_focus_tag"))==expected and int(game.get_meta("ClubHubView"))==4)
 	assert(int(c["day"])==day_before)
 	print("PASS: real profile-to-club navigation, five club tabs, switching and no horizontal overflow")
 	print("PASS: AIM bracket profile, return to selected cup, unknown slot disabled, DM nickname click and live-session player card")

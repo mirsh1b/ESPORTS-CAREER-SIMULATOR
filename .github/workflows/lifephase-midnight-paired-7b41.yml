@@ -1,0 +1,47 @@
+name: LifePhase paired midnight A-B, GitHub-hosted
+on:
+  push:
+    branches: [benchmark/lifephase-midnight-paired-7b41]
+    paths: ['.github/workflows/lifephase-midnight-paired-7b41.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lifephase-midnight-paired-7b41-single-vm
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository_id == '1488523740' && github.event_name == 'push' && github.ref == 'refs/heads/benchmark/lifephase-midnight-paired-7b41' && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout the exact benchmark control files
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          path: benchmark-control
+          sparse-checkout: .github/benchmarks/lifephase-midnight-paired-7b41
+      - name: Checkout immutable game sources before the candidate
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 0e1d16b6390b1877d7692d39e3a68a4cf27a19b1
+          persist-credentials: false
+          path: baseline
+      - name: Generate the exact synthetic references and compare on one VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          control="$GITHUB_WORKSPACE/benchmark-control"
+          payload="$control/.github/benchmarks/lifephase-midnight-paired-7b41"
+          printf '%s  %s\n' 4b1b7a8f602ca7910e0954a5c83c2e1338459718c519f1dd8c9b24e74710123e "$payload/payload.sha256" | sha256sum --strict -c -
+          ( cd "$payload"; sha256sum --strict -c payload.sha256 )
+          timeout --signal=TERM --kill-after=5s 415s bash "$payload/run.sh" "$control" "$GITHUB_WORKSPACE/baseline"
+      - name: Upload reports only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: lifephase-midnight-paired-7b41-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lifephase-midnight-paired-reports/
+          retention-days: 7
+          if-no-files-found: warn

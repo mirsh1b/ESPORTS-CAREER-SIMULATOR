@@ -1,0 +1,123 @@
+{
+  "base_commit": "0e1d16b6390b1877d7692d39e3a68a4cf27a19b1",
+  "base_tree": "bc7e184b8f8aa18a87c7aea8bfcde3640fc73a54",
+  "branch": "benchmark/lifephase-midnight-paired-7b41",
+  "branch_parent": "7b41f5e2e6cd0aecd6c291784ea691daea8e5293",
+  "branch_parent_tree": "8cfb4af46db567ce8ff348d2f0f13949368bcc36",
+  "branch_policy": "first normal push only: no force, deletion or re-run; one Ubuntu 24.04 VM, test source remains separate pinned base_commit",
+  "diagnostic_file_hashes": {
+    "profile": {
+      "scripts/career_calendar.gd": "94381c039290c3ebc62d0a9478db5a186b0c0fccfdf84a360b98e96b147ddcca",
+      "scripts/faceit_world.gd": "55da520002a2c28d11c0a1c172198d07de046db051f4e1fd3fca3bafc5d9532d",
+      "scripts/living_world.gd": "0d9c3fff395262010c6c1623196b4fa9ce9742efbfcaf81169ae1fa77d775610",
+      "scripts/main.gd": "f048b6eab0c054a805a32f2152a3fca2a7096319fc873cc691c839a946822378",
+      "tests/qa_midnight_probe.gd": "492ad763bf9123facd594a330ab5a8036e76a422bc542a84ba7d7734e65e2f94",
+      "tests/qa_midnight_probe_host.gd": "e0dd122bc8227641020d50b96f1e5ad1735fbd6aa1c777041c4daffb2f9e4f89",
+      "tests/qa_midnight_probe_meter.gd": "bdae162f65f6f412aaad36a6899b39adf8e28180789087fd5a056900945c53f6"
+    },
+    "replay": {
+      "scripts/career_calendar.gd": "94381c039290c3ebc62d0a9478db5a186b0c0fccfdf84a360b98e96b147ddcca",
+      "scripts/faceit_world.gd": "55da520002a2c28d11c0a1c172198d07de046db051f4e1fd3fca3bafc5d9532d",
+      "scripts/living_world.gd": "f4f7604eb2b9fac4f5069ce21738e2f3d8459847e258b343a190be47f299231f",
+      "scripts/main.gd": "f048b6eab0c054a805a32f2152a3fca2a7096319fc873cc691c839a946822378",
+      "tests/qa_midnight_probe.gd": "9c79c82e1773038b829c559e37dce91a3b7e3544e79f2bf313778947d3342fd0",
+      "tests/qa_midnight_probe_host.gd": "e0dd122bc8227641020d50b96f1e5ad1735fbd6aa1c777041c4daffb2f9e4f89",
+      "tests/qa_midnight_probe_meter.gd": "fb2a77445cf3b0fa8c997dc041fbce7e6a0fe18b5deefdbac84d7cb49cf273a8"
+    }
+  },
+  "godot_release_zip_sha256": "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893",
+  "godot_sha256": "282e94c68452b889e85f8ce42bc08ddc3bab8fce0633c567ddd4856c02e1942a",
+  "label": "New same-host jointly frozen-input paired benchmark; separate from historical managed replay and prior strict cross-host replay.",
+  "new_ABBA_guard_seconds": [
+    156,
+    3
+  ],
+  "order": [
+    "A1",
+    "B1",
+    "B2",
+    "A2"
+  ],
+  "prior_strict_replay": {
+    "phase": "stock prep 2/2; failed closed on prior input hash before any ABBA",
+    "reused_artifacts": false,
+    "run_id": 49652981604
+  },
+  "prod_whitelist": [
+    "scripts/npc_life_phase.gd"
+  ],
+  "production_file": "scripts/npc_life_phase.gd",
+  "production_patch_sha256": "a5d15fa121174c336c6e614aa73e0e85308ea46db851eb8350bfea3acab84a0b",
+  "production_postimage_sha256": "b9777bf34642f65f02a65751f6480374be92f83b80dcc324b149d1b44f952a91",
+  "production_preimage_sha256": "1407e3f190455a5637d1ed0364303733d581c9a185d83fe214be12e505e2eb06",
+  "projection_tree_at_product_base": "3129f7926c38bd17f53647ea67ab9542f7d28edd",
+  "reference_policy": "Fresh stock fixtures generated once in this isolated job. Freeze exact input hashes before A1. A1 must match its own stock prep receipts; B1/B2/A2 must each match A1. Never compare fresh data against prior frozen world hashes or reuse artifacts. Prep excluded from timing.",
+  "repo_id": "1488523740",
+  "scenario_requirements": {
+    "annual_boundary": {
+      "annual_archives": 0,
+      "annual_open_event_counts": {},
+      "coach_tier_after": 0,
+      "end": 44664,
+      "monthly_aim_archives": 1,
+      "monthly_faceit_archives": 1,
+      "monthly_faceit_global_archives": 1,
+      "population": 1472,
+      "seed": 714735201,
+      "source": "0e1d16b6390b1877d7692d39e3a68a4cf27a19b1",
+      "source_tree": "bc7e184b8f8aa18a87c7aea8bfcde3640fc73a54",
+      "start": 44622,
+      "steps": [
+        44625,
+        44628,
+        44631,
+        44634,
+        44637,
+        44640,
+        44643,
+        44646,
+        44649,
+        44652,
+        44655,
+        44658,
+        44661,
+        44664
+      ],
+      "wallet_after": 0,
+      "wallet_before": 0
+    },
+    "weekly_boundary": {
+      "annual_archives": 0,
+      "annual_open_event_counts": {},
+      "coach_tier_after": 0,
+      "end": 34584,
+      "monthly_aim_archives": 0,
+      "monthly_faceit_archives": 0,
+      "monthly_faceit_global_archives": 0,
+      "population": 1472,
+      "seed": 714735201,
+      "source": "0e1d16b6390b1877d7692d39e3a68a4cf27a19b1",
+      "source_tree": "bc7e184b8f8aa18a87c7aea8bfcde3640fc73a54",
+      "start": 34542,
+      "steps": [
+        34545,
+        34548,
+        34551,
+        34554,
+        34557,
+        34560,
+        34563,
+        34566,
+        34569,
+        34572,
+        34575,
+        34578,
+        34581,
+        34584
+      ],
+      "wallet_after": 0,
+      "wallet_before": 0
+    }
+  },
+  "synthetic_population": 1472
+}

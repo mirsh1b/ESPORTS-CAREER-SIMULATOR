@@ -463,9 +463,12 @@ static func hit_chance(p: float, other: float, population: int = CAPACITY) -> fl
 static func npc_habit(p: Dictionary,day: int) -> String:
 	return Habits.habit(p,day,Activity.category(p) in Activity.PRO_KINDS)
 
-static func npc_weapon(p: Dictionary,day: int = -1) -> String:
+static func npc_weapon(p: Dictionary,day: int = -1,visit_start: int = -1) -> String:
 	var training := TrainingPlan.current(p,day)
 	if training.get("focus","")=="OPENING": return "AK-47"
+	# Only actual, modern admissions rotate. Legacy callers keep their old pick.
+	if day>=1 and visit_start>=0:
+		return _npc_visit_weapon(p,day,visit_start,str(training.get("focus","")))
 	if day>=1 and npc_habit(p,day)=="SNIPER" and Habits.roll(str(p["id"]),"sniper/%d"%day,100)<88: return "AWP"
 	var data := Attributes.ensure(p)
 	var a: Dictionary = data["attributes"]
@@ -478,6 +481,39 @@ static func npc_weapon(p: Dictionary,day: int = -1) -> String:
 	if seed_value<awp_chance+16:
 		return str(WEAPONS[4+_personal_choice(p,"dm-pistol",3)])
 	return str(WEAPONS[_personal_choice(p,"dm-rifle",3)])
+
+# Read-only visit selection: a separate salted roll never advances combat or
+# roster RNG. The admitted row stores the weapon; do not call this on refresh.
+static func _npc_visit_weapon(p: Dictionary,day: int,visit_start: int,training_focus: String) -> String:
+	var id := str(p["id"])
+	var role := str(p.get("preferred_role","RIFLER"))
+	var life: Variant = p.get("career_life")
+	# Match LivingWorld's active contract-role rule: a stale duty on a free agent
+	# cannot change their training preference.
+	if life is Dictionary and not str(life.get("club","")).is_empty():
+		var contracted := str(life.get("club_role",""))
+		if contracted in Attributes.ROLES: role = contracted
+	var awp_chance := 68
+	if role!="AWP":
+		var development: Variant = p.get("development")
+		var stats: Variant = development.get("attributes") if development is Dictionary else null
+		var bias := 0.0
+		if stats is Dictionary:
+			var reaction: Variant = stats.get("reaction")
+			var spray: Variant = stats.get("spray")
+			if (reaction is int or reaction is float) and (spray is int or spray is float) and is_finite(float(reaction)) and is_finite(float(spray)):
+				bias = clampf(float(reaction),0.0,100.0)-clampf(float(spray),0.0,100.0)
+		var habit_bonus := 6 if npc_habit(p,day)=="SNIPER" else 0
+		awp_chance = clampi(roundi(14.0+0.45*bias)+habit_bonus,6,39)
+	var pistol_chance := (10 if role=="AWP" else 16)+(5 if training_focus=="MECHANICS" else 0)
+	var visit := "dm-weapon-visit-v3/%d"%visit_start
+	var family := Habits.roll(id,visit+"/family",100)
+	if family<awp_chance: return "AWP"
+	var first := 4 if family<awp_chance+pistol_chance else 0
+	# Each NPC has one soft favourite in each group (2:1:1), not a locked weapon.
+	var favourite := Habits.roll(id,"dm-weapon-favourite-v3/%d"%first,3)
+	var choice := Habits.roll(id,visit+"/choice",4)
+	return str(WEAPONS[first+posmod(favourite+(0 if choice<2 else choice-1),3)])
 
 static func npc_style(p: Dictionary, weapon: String,day: int = -1) -> String:
 	var training := TrainingPlan.current(p,day)
@@ -975,7 +1011,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				var departure := _departure_bucket(c,p,at,busy_index)
 				if departure<0: continue
 				var drill := CareerDM.npc_drill(c,p,at)
-				var w := str(drill.get("weapon",npc_weapon(p,day)))
+				var w := str(drill.get("weapon",npc_weapon(p,day,at)))
 				var selected_style := str(drill.get("style",npc_style(p,w,day)))
 				if not selected_style in styles(w): selected_style="BALANCED"
 				Activity.recover_break(p,day,minute)

@@ -19,6 +19,7 @@ const ACTIVE := Color("#33261f")
 const GREEN := Color("#4cdba9")
 const SORT_IDS := ["elo","played","wins","losses","winrate","prize","rank"]
 const SORT_LABELS := ["Elo месяца","Дуэли","Победы","Поражения","Винрейт","Приз","Место"]
+const COLUMN_W := {"rank":30.0,"name":80.0,"elo":60.0,"played":58.0,"wins":33.0,"losses":33.0,"winrate":74.0,"prize":58.0}
 
 static func _ink(rank: int) -> Color:
 	return [GOLD,SILVER,BRONZE][rank-1] if rank in [1,2,3] else (ORANGE if rank in [4,5] else MUTED)
@@ -171,46 +172,103 @@ static func _cell(ui,skin: Script,parent: Control,value: String,width: float,col
 	if not expand: cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return cell
 
-static func _sort_metric(data: Dictionary,key: String) -> float:
-	match key:
-		"played": return float(int(data.get("played",0)))
-		"wins": return float(int(data.get("wins",0)))
-		"losses": return float(int(data.get("losses",0)))
-		"winrate": return float(int(data.get("wins",0)))/float(maxi(1,int(data.get("played",0))))
-		"prize": return float(int(data.get("_monthly_prize",0)))
-		"rank": return float(int(data.get("_monthly_rank",0)))
-		_: return float(int(data.get("elo",0)))
+static func _stat_value(data: Dictionary,key: String) -> Variant:
+	var value: Variant=data.get(key)
+	if not (value is int or value is float) or not is_finite(float(value)): return null
+	if value<0 or value>2147483647 or float(value)!=floorf(float(value)): return null
+	return int(value)
+
+static func _stat_text(value: Variant) -> String:
+	return "—" if value==null else str(int(value))
+
+static func _win_fraction(data: Dictionary) -> Array:
+	var played: Variant=_stat_value(data,"played")
+	var wins: Variant=_stat_value(data,"wins")
+	if played==null or wins==null or played<=0 or wins>played: return []
+	return [wins,played]
+
+# Display the awarded amount from this archive, not today's prize schedule.
+# The historical fallback is retained only for old snapshots without awards.
+static func _display_prize(entry: Dictionary,rank: int,closed: bool,archive: Dictionary) -> Variant:
+	if not closed: return Monthly.prize(rank)
+	var awards: Variant=archive.get("awards")
+	if awards is Dictionary:
+		var id:=str(entry.get("id",""))
+		if awards.has(id): return _stat_value(awards,id)
+		return 0 if rank>Monthly.PRIZES.size() else null
+	var archived_rows: Variant=archive.get("rows")
+	if archive.has("awards") or not archived_rows is Array or rank>archived_rows.size(): return null
+	return Monthly.archived_prize(archive,rank)
 
 # Attach immutable official rank/prize before applying a display-only sort.
 static func _sorted_rows(source: Array,key: String,descending: bool,closed: bool,archive: Dictionary) -> Array:
 	var result: Array=[]
 	for i in range(source.size()):
+		if not source[i] is Dictionary or str(source[i].get("id","")).is_empty(): continue
 		var entry: Dictionary=source[i].duplicate()
 		entry["_monthly_rank"]=i+1
-		entry["_monthly_prize"]=Monthly.archived_prize(archive,i+1) if closed else Monthly.prize(i+1)
+		entry["_monthly_prize"]=_display_prize(entry,i+1,closed,archive)
 		result.append(entry)
-	# Live standings already use exact tie-breaks in descending Elo order.
-	if (key=="rank" and not descending) or (key=="elo" and descending and not closed):
-		return result
+	if key=="rank" and not descending: return result
+	var metric_key := "_monthly_rank" if key=="rank" else ("_monthly_prize" if key=="prize" else key)
 	result.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if key=="winrate":
-			var left:=int(a.get("wins",0))*maxi(1,int(b.get("played",0)))
-			var right:=int(b.get("wins",0))*maxi(1,int(a.get("played",0)))
-			if left!=right: return left>right if descending else left<right
+			var aa:=_win_fraction(a)
+			var bb:=_win_fraction(b)
+			if aa.is_empty()!=bb.is_empty(): return not aa.is_empty()
+			if not aa.is_empty():
+				var left: int=aa[0]*bb[1]
+				var right: int=bb[0]*aa[1]
+				if left!=right: return left>right if descending else left<right
 		else:
-			var av:=_sort_metric(a,key)
-			var bv:=_sort_metric(b,key)
-			if not is_equal_approx(av,bv): return av>bv if descending else av<bv
-		var ar:=int(a.get("_monthly_rank",0))
-		var br:=int(b.get("_monthly_rank",0))
-		if ar!=br: return ar<br
-		return str(a.get("id",""))<str(b.get("id","")))
+			var av: Variant=_stat_value(a,metric_key)
+			var bv: Variant=_stat_value(b,metric_key)
+			if (av==null)!=(bv==null): return av!=null
+			if av!=bv: return av>bv if descending else av<bv
+		return int(a["_monthly_rank"])<int(b["_monthly_rank"]))
 	return result
 
 static func _display_index(rows: Array,id: String) -> int:
 	for i in range(rows.size()):
 		if str(rows[i].get("id",""))==id: return i
 	return -1
+
+static func _apply_sort(ui,page_key: String,sort_key: String,descending: bool,focus_name: String) -> void:
+	var scroll: ScrollContainer=ui.page_scroll
+	var x := scroll.scroll_horizontal if is_instance_valid(scroll) else 0
+	var y := scroll.scroll_vertical if is_instance_valid(scroll) else 0
+	ui.set_meta("aim_monthly_sort",sort_key)
+	ui.set_meta("aim_monthly_sort_desc",descending)
+	ui.set_meta(page_key,0)
+	ui._show_page("AIM")
+	# Preserve the current board's scroll and restore keyboard focus after
+	# rebuilding the headers and pager for the new display order.
+	var target := ui.page_container.find_child(focus_name,true,false) as Control
+	if is_instance_valid(target): target.grab_focus.call_deferred()
+	if is_instance_valid(scroll):
+		scroll.set_deferred("scroll_horizontal",x)
+		scroll.set_deferred("scroll_vertical",y)
+
+static func _sort_header(ui,skin: Script,parent: Control,title: String,metric: String,closed: bool,active: bool,descending: bool,apply: Callable) -> void:
+	var node_name := "AimMonthlyColumnSort_"+metric
+	var caption := title
+	if active: caption+=" ↓" if descending else " ↑"
+	var next_descending := not descending if active else metric!="rank"
+	var control: Button=skin.action(parent,caption,apply.bind(metric,next_descending,node_name),false,active,25)
+	control.name=node_name
+	control.custom_minimum_size.x=_width(ui,COLUMN_W[metric],closed)
+	control.size_flags_horizontal=Control.SIZE_FILL
+	control.add_theme_font_size_override("font_size",14)
+	control.add_theme_color_override("font_color",ORANGE if active else MUTED)
+	control.add_theme_stylebox_override("normal",skin._flat(ACTIVE if active else INPUT,4,0,2))
+	control.add_theme_stylebox_override("hover",skin._flat(ALT,4,0,2))
+	control.add_theme_stylebox_override("pressed",skin._flat(ACTIVE,4,0,2))
+	control.add_theme_stylebox_override("hover_pressed",skin._flat(ACTIVE,4,0,2))
+	var current := " · сейчас по убыванию" if descending else " · сейчас по возрастанию"
+	var order := "По убыванию" if next_descending else "По возрастанию"
+	var label := str(SORT_LABELS[SORT_IDS.find(metric)])
+	control.accessibility_name="Сортировать: "+label+(current if active else "")
+	control.tooltip_text=control.accessibility_name+"\nНажать: "+order
 
 static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,closed: bool,start: int,archive: Dictionary = {},context: Dictionary = {}) -> void:
 	board.add_theme_constant_override("separation",4)
@@ -219,8 +277,9 @@ static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,close
 	if not SORT_IDS.has(sort_key): sort_key="elo"
 	var descending:=bool(ui.get_meta("aim_monthly_sort_desc",true))
 	var display_rows:=_sorted_rows(ranks,sort_key,descending,closed,archive)
-	var own := Monthly.own_rank(ranks)
 	var own_display_index:=_display_index(display_rows,"you")
+	var own:=int(display_rows[own_display_index]["_monthly_rank"]) if own_display_index>=0 else 0
+	var apply := func(metric: String,desc: bool,focus_name: String): _apply_sort(ui,key,metric,desc,focus_name)
 	var controls: HBoxContainer=skin.row(header,8)
 	controls.name="AimMonthlySortToolbar"
 	var count_label: Label=skin.strong_label("Итоги  ·  "+Dates.month_title(start,ui.ui_language) if closed else "Рейтинг дуэлянтов",20,WHITE)
@@ -232,7 +291,8 @@ static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,close
 	controls.add_child(sort_caption)
 	var sort_picker := OptionButton.new()
 	sort_picker.name="AimMonthlySort"
-	sort_picker.tooltip_text="Выбери показатель для сортировки таблицы"
+	sort_picker.tooltip_text="Выбери показатель здесь или нажми заголовок столбца"
+	sort_picker.accessibility_name="Показатель сортировки рейтинга дуэлянтов"
 	for sort_label in SORT_LABELS: sort_picker.add_item(sort_label)
 	sort_picker.select(SORT_IDS.find(sort_key))
 	sort_picker.custom_minimum_size=Vector2(184,36)
@@ -245,32 +305,26 @@ static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,close
 	sort_picker.add_theme_color_override("font_pressed_color",WHITE)
 	sort_picker.add_theme_font_size_override("font_size",15)
 	sort_picker.item_selected.connect(func(index: int):
-		ui.set_meta("aim_monthly_sort",SORT_IDS[index])
-		ui.set_meta("aim_monthly_sort_desc",SORT_IDS[index]!="rank")
-		ui.set_meta(key,0)
-		ui._show_page("AIM"))
+		var metric := str(SORT_IDS[index])
+		apply.call(metric,metric!="rank","AimMonthlySort"))
 	controls.add_child(sort_picker)
-	var direction: Button=skin.action(controls,"↓" if descending else "↑",func():
-		ui.set_meta("aim_monthly_sort_desc",not bool(ui.get_meta("aim_monthly_sort_desc",true)))
-		ui.set_meta(key,0)
-		ui._show_page("AIM"),false,true,32)
+	var direction: Button=skin.action(controls,"↓" if descending else "↑",apply.bind(sort_key,not descending,"AimMonthlySortDirection"),false,true,32)
 	direction.name="AimMonthlySortDirection"
 	direction.custom_minimum_size.x=40
 	direction.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	direction.tooltip_text="Сменить порядок на возрастающий" if descending else "Сменить порядок на убывающий"
-	var column_shell: VBoxContainer=skin.panel(header,"",INPUT,INPUT,6)
+	direction.accessibility_name=direction.tooltip_text
+	var column_shell: VBoxContainer=skin.panel(header,"",INPUT,INPUT,4)
 	column_shell.name="AimMonthlyColumnHeader"
 	var hr: HBoxContainer=skin.row(column_shell,7)
-	hr.custom_minimum_size.y=22
-	for spec in [["#",30,"rank"],["Игрок",80,""],["Elo",60,"elo"],["Дуэли",48,"played"],["В / П",56,""],["Винрейт",60,"winrate"],["Приз",58,"prize"]]:
-		var active: bool=sort_key==spec[2] or (str(spec[0])=="В / П" and sort_key in ["wins","losses"])
-		var caption:=str(spec[0])
-		if active: caption+=" ↓" if descending else " ↑"
-		var heading_cell: Label=_cell(ui,skin,hr,caption,float(spec[1]),ORANGE if active else MUTED,closed,str(spec[0])=="Игрок")
-		heading_cell.add_theme_font_size_override("font_size",14)
-		if str(spec[0])=="В / П":
-			heading_cell.mouse_filter=Control.MOUSE_FILTER_PASS
-			heading_cell.tooltip_text="Победы / поражения"
+	hr.custom_minimum_size.y=25
+	for spec in [["#","rank"],["Игрок","name"],["Elo","elo"],["Дуэли","played"],["В","wins"],["П","losses"],["Винрейт","winrate"],["Приз","prize"]]:
+		var metric := str(spec[1])
+		if metric=="name":
+			var heading_cell:=_cell(ui,skin,hr,str(spec[0]),COLUMN_W[metric],MUTED,closed,true)
+			heading_cell.add_theme_font_size_override("font_size",14)
+		else:
+			_sort_header(ui,skin,hr,str(spec[0]),metric,closed,sort_key==metric,descending,apply)
 	var count := display_rows.size()
 	var page_size := visible_rows(ui,closed)
 	var pages := maxi(1,ceili(float(count)/float(page_size)))
@@ -281,11 +335,11 @@ static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,close
 	for i in range(first,last):
 		var data: Dictionary=display_rows[i]
 		var official_rank:=int(data.get("_monthly_rank",i+1))
-		_table_row(ui,board,skin,data,official_rank,closed,start,archive,context)
+		_table_row(ui,board,skin,data,official_rank,closed,start,context)
 	if own==0 and not closed:
-		_table_row(ui,board,skin,{"id":"you","name":str(ui.career.get("player_name","PLAYER")),"elo":0,"played":0,"wins":0,"losses":0},0,false,start,archive,context)
+		_table_row(ui,board,skin,{"id":"you","name":str(ui.career.get("player_name","PLAYER")),"elo":0,"played":0,"wins":0,"losses":0},0,false,start,context)
 	elif own>0 and own_display_index>=0 and (own_display_index<first or own_display_index>=last):
-		_table_row(ui,board,skin,display_rows[own_display_index],own,closed,start,archive,context)
+		_table_row(ui,board,skin,display_rows[own_display_index],own,closed,start,context)
 	if count==0:
 		var wait: VBoxContainer=skin.column(board,14)
 		wait.custom_minimum_size.y=218 if closed else 312
@@ -329,7 +383,7 @@ static func _table(ui,board: Control,skin: Script,ranks: Array,key: String,close
 		arrow.add_theme_font_size_override("font_size",21)
 	board.add_child(skin.label("Архив доступен только для чтения. Сортировка не меняет место и приз." if closed else "Порядок мест: Elo, затем винрейт, число дуэлей и ID. Сортировка меняет только порядок строк.",14,MUTED,true))
 
-static func _table_row(ui,board: Control,skin: Script,data: Dictionary,rank: int,closed: bool,start: int,archive: Dictionary,context: Dictionary) -> void:
+static func _table_row(ui,board: Control,skin: Script,data: Dictionary,rank: int,closed: bool,start: int,context: Dictionary) -> void:
 	var own:=str(data["id"])=="you"
 	var color:=_ink(rank)
 	var fill:=ACTIVE if own else (ALT.lerp(color,0.055) if rank in [1,2,3] else (ALT if rank%2==0 else DARK))
@@ -342,11 +396,11 @@ static func _table_row(ui,board: Control,skin: Script,data: Dictionary,rank: int
 	var r: HBoxContainer=skin.row(frame,7)
 	r.custom_minimum_size.y=41
 	var rank_slot:=CenterContainer.new()
-	rank_slot.custom_minimum_size.x=_width(ui,30,closed)
+	rank_slot.custom_minimum_size.x=_width(ui,COLUMN_W["rank"],closed)
 	rank_slot.add_child(Badge.create(rank,own,36))
 	r.add_child(rank_slot)
 	var person: HBoxContainer=skin.row(r,10 if closed else 8)
-	person.custom_minimum_size.x=_width(ui,80,closed)
+	person.custom_minimum_size.x=_width(ui,COLUMN_W["name"],closed)
 	skin.avatar(person,ui,str(data["id"]),36)
 	var link: Button
 	if closed:
@@ -356,21 +410,26 @@ static func _table_row(ui,board: Control,skin: Script,data: Dictionary,rank: int
 	else:
 		link=skin.ladder_identity(ui,person,str(data["id"]),str(data["name"]),17,ORANGE if own else WHITE,context)
 	link.tooltip_text+=" · Рейтинг месяца" if closed else "\nРейтинг месяца"
-	var elo_label:=_cell(ui,skin,r,str(int(data["elo"])),60,ORANGE if own else WHITE,closed)
+	var elo_label:=_cell(ui,skin,r,_stat_text(_stat_value(data,"elo")),COLUMN_W["elo"],ORANGE if own else WHITE,closed)
 	elo_label.add_theme_font_override("font",skin.BOLD)
 	elo_label.add_theme_font_size_override("font_size",18)
-	_cell(ui,skin,r,str(int(data["played"])),48,MUTED if int(data["played"])<5 else WHITE,closed)
-	var wins:=int(data["wins"])
-	var losses:=int(data["losses"])
-	_cell(ui,skin,r,"%d / %d"%[wins,losses],56,WHITE,closed)
-	var winrate_color: Color=GREEN if wins>losses else (skin.RED if losses>wins else WHITE)
-	var rate:=_cell(ui,skin,r,skin.winrate(wins,int(data["played"])),60,winrate_color,closed)
+	var played: Variant=_stat_value(data,"played")
+	_cell(ui,skin,r,_stat_text(played),COLUMN_W["played"],MUTED if played==null or played<5 else WHITE,closed)
+	var wins: Variant=_stat_value(data,"wins")
+	var losses: Variant=_stat_value(data,"losses")
+	_cell(ui,skin,r,_stat_text(wins),COLUMN_W["wins"],WHITE,closed)
+	_cell(ui,skin,r,_stat_text(losses),COLUMN_W["losses"],WHITE,closed)
+	var fraction:=_win_fraction(data)
+	var winrate_color:=MUTED
+	if wins!=null and losses!=null: winrate_color=GREEN if wins>losses else (skin.RED if losses>wins else WHITE)
+	var rate:=_cell(ui,skin,r,"—" if fraction.is_empty() else skin.winrate(fraction[0],fraction[1]),COLUMN_W["winrate"],winrate_color,closed)
 	rate.add_theme_font_override("font",skin.BOLD)
-	var prize:=Monthly.archived_prize(archive,rank) if closed and not archive.is_empty() else Monthly.prize(rank)
+	var prize: Variant=data.get("_monthly_prize")
+	var has_prize := prize!=null and prize>0
 	var waiting: bool=closed and ui.career.get("aim_monthly",{}).get("pending",{}).has("%d:%s"%[start,str(data["id"])])
-	var amount:=("$%d"%prize) if prize>0 else "—"
-	var label:=_cell(ui,skin,r,amount,58,MUTED if waiting or prize==0 else color,closed)
-	if prize>0: label.add_theme_font_override("font",skin.BOLD)
+	var amount: String="$%d"%int(prize) if has_prize else "—"
+	var label:=_cell(ui,skin,r,amount,COLUMN_W["prize"],MUTED if waiting or not has_prize else color,closed)
+	if has_prize: label.add_theme_font_override("font",skin.BOLD)
 	if waiting:
 		label.mouse_filter=Control.MOUSE_FILTER_PASS
 		label.tooltip_text="Выплата ожидается"

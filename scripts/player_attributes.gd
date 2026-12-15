@@ -7,6 +7,7 @@ const MENTAL = ["game_sense", "positioning", "utility", "communication", "clutch
 const ROLES = ["RIFLER", "ENTRY", "SUPPORT", "AWP", "IGL"]
 const MAPS = ["MIRAGE", "INFERNO", "ANCIENT", "NUKE", "ANUBIS"]
 const Dates = preload("res://scripts/career_dates.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 const AgeModel = preload("res://scripts/age_model.gd")
 const EPOCH := Dates.EPOCH
 const START_AGE := 16
@@ -975,7 +976,7 @@ static func _age_schema(data: Dictionary, profile: Dictionary, identity: String)
 		if _finite_number(value): preserved[key]=value
 	var birth_day := 1 - roundi(START_AGE * YEAR_DAYS)
 	if player:
-		birth_day = 1 + roundi(float(Time.get_unix_time_from_datetime_dict({"year": 2010, "month": 12, "day": 1, "hour": 0, "minute": 0, "second": 0}) - EPOCH) / 86400.0)
+		birth_day = Dates.day_from_date(CreationBirth.DEFAULT_DATE)
 	else:
 		var old_age := clampi(int(data.get("age", 21)), 16, 40)
 		var life: Dictionary = profile.get("career_life",{}) if profile.get("career_life",{}) is Dictionary else {}
@@ -1041,18 +1042,33 @@ static func age_date(day: int) -> AgeDate:
 static func age_on_day(data: Dictionary, day: int, today_hint: AgeDate=null) -> int:
 	var birth := _date(int(data["birth_day"]))
 	var today := today_hint.parts if today_hint!=null and today_hint.day==day else _date(day)
-	var years := int(today["year"])-int(birth["year"])
-	if int(today["month"])*32+int(today["day"]) < int(birth["month"])*32+int(birth["day"]):
-		years -= 1
-	return years
+	return Dates.completed_years(birth,today)
 
 static func _date(day: int) -> Dictionary:
-	return Time.get_datetime_dict_from_unix_time(EPOCH + (day - 1) * 86400)
+	return Dates.date(day)
 
 static func is_birthday(data: Dictionary, day: int) -> bool:
-	var birth := _date(int(data["birth_day"]))
-	var today := _date(day)
-	return int(today["month"]) == int(birth["month"]) and int(today["day"]) == int(birth["day"])
+	return Dates.is_anniversary(_date(int(data["birth_day"])),_date(day))
+
+static func apply_initial_player_birth(profile: Dictionary, birth_day: int, start_day: int) -> bool:
+	# The world worker calls this once, after NPC history and before handing off
+	# a newly created career. This is not a migration or a character editor.
+	if not bool(profile.get("_world_generation_active",false)) or str(profile.get("id","you"))!="you" or bool(profile.get("is_alias",false)):
+		return false
+	if int(profile.get("day",0))!=start_day or int(profile.get("matches",0))!=0 or not CreationBirth.valid_day(birth_day,start_day):
+		return false
+	var data: Variant = profile.get("development")
+	if not data is Dictionary or not bool(data.get("is_player",false)) or not data.has("birth_day"):
+		return false
+	if int(data["birth_day"])==birth_day: return true
+	data["birth_day"]=birth_day
+	_refresh_age(data,start_day,false,true)
+	# Existing snapshots came from the absent player's default during world
+	# history; none are lived days for this newly created character.
+	data["history_v1"]=[]
+	data["history_version"]=1
+	record_history(profile,start_day)
+	return true
 
 # Return the exact OVR already calculated while updating the peak. A
 # skipped refresh has no such value; the caller can use the normal path.

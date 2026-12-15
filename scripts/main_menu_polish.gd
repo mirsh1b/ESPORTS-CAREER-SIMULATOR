@@ -251,6 +251,7 @@ func _build_create() -> void:
 	form.add_child(name_input)
 	var hint := _label("2–20 символов • Стартовый рейтинг 650 Elo",16,FAINT,true)
 	form.add_child(hint)
+	_build_birth_picker(form,HOT,BRAND_WHITE,FAINT,RED)
 	var ru := ui_language == "ru"
 	# Reuse the base history picker in the actual polished creation screen.
 	_build_world_history_picker(form, ru)
@@ -278,15 +279,8 @@ func _build_create() -> void:
 	start.name = "MenuCreateConfirm"
 	start.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	start.disabled = true
-	InterfaceUI.set_button_hint(start,_t("Enter a valid nickname: 2–20 characters, no control characters."))
 	row.add_child(start)
-	name_input.text_changed.connect(func(value: String) -> void:
-		start.disabled = not SaveManager.valid_name(value)
-		InterfaceUI.set_button_hint(start,_t("Enter a valid nickname: 2–20 characters, no control characters."))
-		hint.text = "Никнейм принят • 650 Elo" if not start.disabled else "Введи от 2 до 20 символов")
-	name_input.text_submitted.connect(func(value: String) -> void:
-		if SaveManager.valid_name(value):
-			_create_from_input())
+	_wire_create_validation(start,hint)
 	name_input.call_deferred("grab_focus")
 	var journey := _panel(content)
 	_section(journey,"ТВОЙ ПУТЬ","Тренировки, FACEIT, команды и профессиональная сцена.")

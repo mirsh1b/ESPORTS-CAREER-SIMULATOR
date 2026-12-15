@@ -1,6 +1,8 @@
 extends Node
 
 const Portraits = preload("res://scripts/player_portraits.gd")
+const Dates = preload("res://scripts/career_dates.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 
 signal save_finished(path: String, success: bool)
 const RETRY_DELAY_MS := 3000
@@ -1808,7 +1810,10 @@ func open_slot(slot: int) -> bool:
 
 # These methods are main-thread only. The worker receives only the
 # newly allocated dictionary, and hands it back before any slot write.
-func prepare_new_slot(slot: int, nickname: String, role: String = "ENTRY") -> Dictionary:
+func prepare_new_slot(slot: int, nickname: String, role: String = "ENTRY", birth_date: Variant = null, history_days: int = Dates.DEFAULT_WORLD_HISTORY_DAYS) -> Dictionary:
+	if not Dates.WORLD_HISTORY_DAYS.has(history_days): return {}
+	var birth_day := CreationBirth.resolved_day(birth_date,Dates.career_start_day(history_days))
+	if birth_day==Dates.INVALID_DAY: return {}
 	var path := slot_path(slot)
 	if path.is_empty() or not valid_name(nickname) or bool(browser_slot_info(slot).get("occupied", false)):
 		return {}
@@ -1823,10 +1828,14 @@ func prepare_new_slot(slot: int, nickname: String, role: String = "ENTRY") -> Di
 	if accounts == null:
 		return {}
 	var state: Variant = accounts.call("state",fresh)
+	# Don't expose the player-selected age to the NPC-only prehistory. The
+	# generator installs it at arrival and removes this private handoff field.
+	if birth_day!=Dates.day_from_date(CreationBirth.DEFAULT_DATE):
+		fresh[CreationBirth.PENDING_FIELD]=birth_day
 	return fresh if state is Dictionary and not state.is_empty() else {}
 
-func create_slot(slot: int, nickname: String, role: String = "ENTRY") -> bool:
-	var fresh := prepare_new_slot(slot, nickname, role)
+func create_slot(slot: int, nickname: String, role: String = "ENTRY", birth_date: Variant = null, history_days: int = Dates.DEFAULT_WORLD_HISTORY_DAYS) -> bool:
+	var fresh := prepare_new_slot(slot,nickname,role,birth_date,history_days)
 	if fresh.is_empty():
 		return false
 	var world_script: Script = _dependency("res://scripts/faceit_world.gd")
@@ -1834,7 +1843,7 @@ func create_slot(slot: int, nickname: String, role: String = "ENTRY") -> bool:
 		return false
 	var task_script:=_dependency("res://scripts/world_generation_task.gd")
 	if task_script==null: return false
-	var generated: Variant=task_script.call("generate_new",world_script,fresh)
+	var generated: Variant=task_script.call("generate_new",world_script,fresh,Callable(),history_days)
 	return generated is Dictionary and not generated.is_empty() and commit_new_slot(slot,generated)
 
 func _prepare_slot_commit(slot: int, fresh: Dictionary) -> bool:
@@ -1844,6 +1853,9 @@ func _prepare_slot_commit(slot: int, fresh: Dictionary) -> bool:
 		return false
 	if bool(fresh.get("_world_generation_active",false)) or fresh.get("world_prehistory", {}).is_empty():
 		push_error("Initial match history could not be generated; no slot was written.")
+		return false
+	var development: Variant = fresh.get("development")
+	if fresh.has(CreationBirth.PENDING_FIELD) or (development is Dictionary and development.has("birth_day") and not CreationBirth.valid_day(development["birth_day"],int(fresh.get("day",1)))):
 		return false
 	for suffix in [".launcher-profile.json.tmp",".launcher-profile.json",".browser.json.tmp", ".browser.json"]:
 		var stale := ProjectSettings.globalize_path(path + suffix)

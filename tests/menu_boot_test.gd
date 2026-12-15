@@ -83,8 +83,44 @@ func _run() -> void:
 		var selected := 0
 		for item in choices.get_children(): selected+=int(item.button_pressed)
 		assert(selected==1)
+	var birth := menu.find_child("MenuBirthDate",true,false) as Control
+	var birth_status := birth.find_child("MenuBirthStatus",true,false) as Label
+	var year := birth.find_child("MenuBirthYear",true,false) as OptionButton
+	var month := birth.find_child("MenuBirthMonth",true,false) as OptionButton
+	var date := birth.find_child("MenuBirthDay",true,false) as OptionButton
+	var confirm := menu.find_child("MenuCreateConfirm",true,false) as Button
+	var name_input := menu.get("name_input") as LineEdit
+	assert(birth.is_visible_in_tree() and birth.get_global_rect().position.x<gallery.get_global_rect().position.x)
+	assert(birth_status.text.contains("02.12.2026") and confirm.disabled)
+	assert(year.get_selected_id()==2010 and month.get_selected_id()==12 and date.get_selected_id()==1)
+	name_input.text="ДатаРождения"
+	name_input.text_changed.emit(name_input.text)
+	assert(not confirm.disabled)
+	var choose := func(picker: OptionButton,id: int):
+		var index := picker.get_item_index(id)
+		assert(index>=0 and not picker.is_item_disabled(index))
+		picker.select(index)
+		picker.item_selected.emit(index)
+	choose.call(year,2003)
+	choose.call(month,1)
+	assert(not confirm.disabled and birth_status.text.contains("23 года"))
+	var long_history := choices.find_child("WorldDays360",true,false) as Button
+	long_history.button_pressed=true
+	long_history.pressed.emit()
+	assert(year.get_selected_id()==2003 and confirm.disabled and birth_status.text.contains("26.11.2027"))
+	confirm.pressed.emit() # Even a direct signal must not start world generation.
 	assert(not menu.get("transitioning") and menu.get("generation_task")==null)
-	print("PASS: six world lengths, one-day default, preview and visible order without simulation")
+	choose.call(year,2004)
+	choose.call(month,2)
+	choose.call(date,29)
+	assert(not confirm.disabled)
+	assert(date.is_item_disabled(date.get_item_index(30)))
+	choose.call(year,2005)
+	assert(confirm.disabled and date.get_selected_id()==29 and birth_status.text.contains("Такой даты нет"))
+	choose.call(date,28)
+	assert(not confirm.disabled)
+	assert(not menu.get("transitioning") and menu.get("generation_task")==null)
+	print("PASS: six world lengths, one-day default, visible birth choices and age validation without simulation")
 	menu.call("_show_view","HOME")
 	var nav: Dictionary = menu.get("nav")
 	assert(nav.size()==4)

@@ -521,24 +521,25 @@ func _build_create() -> void:
 	if form == null:
 		return
 	var nodes := form.get_children()
-	# Nickname title, detail, input, hint; world picker; role label, picker, description;
-	# portrait label, gallery; action row. The original implementation owns all signals.
-	if nodes.size() != 11:
+	# Nickname title, detail, input, hint; birth and world pickers; role label,
+	# picker, description; portrait label, gallery; action row.
+	if nodes.size() != 12 or nodes[4]!=creation_birth_picker:
 		return
 	var split := _flow(content)
 	content.move_child(split, 3)
 	var left := _column(split, 360)
 	var right := _column(split, 510)
 	var identity := _panel(left)
-	for index in [0, 1, 2, 3, 5, 6, 7]:
+	for index in [0, 1, 2, 3, 4, 6, 7, 8]:
 		nodes[index].reparent(identity)
 	name_input.custom_minimum_size.y = 44
-	nodes[4].reparent(left)
+	creation_birth_picker.set_accent(MENU_ACCENT)
+	nodes[5].reparent(left)
 	var gallery := _panel(right)
-	nodes[8].reparent(gallery)
-	(nodes[5] as Label).add_theme_color_override("font_color", MENU_ACCENT)
-	(nodes[8] as Label).add_theme_color_override("font_color", MENU_ACCENT)
 	nodes[9].reparent(gallery)
+	(nodes[6] as Label).add_theme_color_override("font_color", MENU_ACCENT)
+	(nodes[9] as Label).add_theme_color_override("font_color", MENU_ACCENT)
+	nodes[10].reparent(gallery)
 	var preview := gallery.find_child("PlayerPortraitPreview", true, false) as TextureRect
 	if preview != null:
 		preview.custom_minimum_size = Vector2(144, 144)
@@ -566,7 +567,7 @@ func _build_create() -> void:
 	var path := _column(action_row, 0)
 	path.add_child(_label(_local("ТВОЙ ПУТЬ", "YOUR JOURNEY"), 13, MENU_ACCENT))
 	path.add_child(_label("650 ELO  →  FACEIT  →  PRO", 19, MENU_INK, true))
-	nodes[10].reparent(action_row)
+	nodes[11].reparent(action_row)
 	content.remove_child(old_surface)
 	old_surface.queue_free()
 	if journey_surface != null:
@@ -596,7 +597,7 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 	timeline.add_theme_stylebox_override("background", _editorial_box(MENU_BG, MENU_EDGE, 0))
 	timeline.add_theme_stylebox_override("fill", _editorial_box(MENU_ACCENT, MENU_ACCENT, 0))
 	var refresh := func():
-		day_label.text = _local("Начало карьеры: день %d", "Career begins: day %d") % (creation_world_days + 1)
+		day_label.text = _local("Начало карьеры: день %d", "Career begins: day %d") % Dates.career_start_day(creation_world_days)
 		timeline.value = creation_world_days
 		detail.text = _local("NPC проживут %d дн. · Стартовый рейтинг 650 ELO", "NPCs will live %d days · Starting rating 650 ELO") % creation_world_days
 	var names_ru := ["Мин. история", "Быстрый старт", "Стандарт", "Месяц", "Сезон", "Полный год"]
@@ -624,7 +625,7 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 		options.add_child(item)
 		item.set_pressed_no_signal(days == creation_world_days)
 		item.pressed.connect(func():
-			creation_world_days = days
+			_update_creation_history(days)
 			refresh.call())
 	panel.add_child(day_label)
 	panel.add_child(detail)

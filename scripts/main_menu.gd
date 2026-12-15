@@ -9,6 +9,9 @@ const MusicUI = preload("res://scripts/music_settings_ui.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const MainScene = "res://scenes/main.tscn"
 const WorldTask = preload("res://scripts/world_generation_task.gd")
+const Dates = preload("res://scripts/career_dates.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
+const BirthPicker = preload("res://scripts/career_birth_picker.gd")
 const StartupErrorCapture = preload("res://scripts/startup_error_capture.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
@@ -38,6 +41,8 @@ var creation_role := "ENTRY"
 var creation_portrait := 0
 var creation_role_picker: OptionButton
 var creation_world_days: int = WorldTask.DAY_OPTIONS[0]
+var creation_birth_date := CreationBirth.DEFAULT_DATE
+var creation_birth_picker: BirthPicker
 var selected_slot := 0
 var transitioning := false
 var _menu_closing := false
@@ -626,6 +631,7 @@ func _start_create(slot: int) -> void:
 	creation_role = "ENTRY"
 	# The shortest real history is the default in both desktop and headless menus.
 	creation_world_days = WorldTask.DAY_OPTIONS[0]
+	creation_birth_date = CreationBirth.default_date(Dates.career_start_day(creation_world_days))
 	creation_portrait = 0
 	status = ""
 	_show_view("CREATE")
@@ -645,6 +651,7 @@ func _build_create() -> void:
 	form.add_child(name_input)
 	var error_label := _label("2–20 characters. Your career starts at 650 Elo.", 15, MUTED, true)
 	form.add_child(error_label)
+	_build_birth_picker(form,LIME,TEXT,MUTED,RED)
 	var ru := ui_language=="ru"
 	# History length is a primary creation choice, not hidden below portraits.
 	_build_world_history_picker(form, ru)
@@ -665,17 +672,42 @@ func _build_create() -> void:
 	start.name = "MenuCreateConfirm"
 	start.disabled = true
 	form.add_child(start)
-	name_input.text_changed.connect(func(value: String) -> void:
-		start.disabled = not SaveManager.valid_name(value))
-	name_input.text_submitted.connect(func(value: String) -> void:
-		if SaveManager.valid_name(value):
-			_create_from_input())
+	_wire_create_validation(start)
 	var back := _button("BACK TO SLOTS", _show_view.bind("SLOTS"))
 	back.name = "MenuCreateBack"
 	form.add_child(back)
 	name_input.call_deferred("grab_focus")
 
 
+
+func _build_birth_picker(parent: Control, accent: Color, ink: Color, muted: Color, error: Color) -> void:
+	creation_birth_picker = BirthPicker.new()
+	creation_birth_picker.name = "MenuBirthDate"
+	parent.add_child(creation_birth_picker)
+	creation_birth_picker.setup(creation_birth_date,Dates.career_start_day(creation_world_days),accent,ink,muted,error)
+
+func _update_creation_history(days: int) -> void:
+	creation_world_days=days
+	if is_instance_valid(creation_birth_picker):
+		creation_birth_picker.set_start_day(Dates.career_start_day(days))
+
+func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void:
+	var refresh := func():
+		var valid_name := SaveManager.valid_name(name_input.text)
+		var birth_error := creation_birth_picker.validation_error()
+		start.disabled=not valid_name or not birth_error.is_empty()
+		var reason := "Никнейм должен содержать от 2 до 20 символов." if not valid_name else birth_error
+		InterfaceUI.set_button_hint(start,reason)
+		start.accessibility_description=reason
+		if nickname_hint!=null:
+			nickname_hint.text="Никнейм принят · 650 Elo" if valid_name else "2–20 символов · Стартовый рейтинг 650 Elo"
+	name_input.text_changed.connect(func(_value: String): refresh.call())
+	name_input.text_submitted.connect(func(_value: String):
+		if not start.disabled: _create_from_input())
+	creation_birth_picker.selection_changed.connect(func(value: Vector3i):
+		creation_birth_date=value
+		refresh.call())
+	refresh.call()
 
 func _build_world_history_picker(parent: Control, ru: bool) -> void:
 	var panel := _panel(parent)
@@ -706,7 +738,7 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 	var names_ru := ["Минимальная история", "Быстрый старт", "Стандарт", "Месяц", "Сезон", "Полный год"]
 	var names_en := ["Minimal history", "Quick start", "Standard", "Month", "Season", "Full year"]
 	var refresh := func():
-		day_label.text = ("Начало карьеры: день %d" if ru else "Career begins: day %d") % (creation_world_days + 1)
+		day_label.text = ("Начало карьеры: день %d" if ru else "Career begins: day %d") % Dates.career_start_day(creation_world_days)
 		timeline.value = creation_world_days
 		var duration := ("1 день" if ru else "1 day") if creation_world_days == 1 else (("%d дней" if ru else "%d days") % creation_world_days)
 		detail.text = ("До твоего появления NPC проживут %s. Твой стартовый рейтинг — 650 ELO." if ru else "NPCs will live through %s before you enter. Your starting rating is 650 ELO.") % duration
@@ -750,7 +782,7 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 		button.toggled.connect(func(active: bool):
 			number.add_theme_color_override("font_color", LIME if active else TEXT))
 		button.pressed.connect(func():
-			creation_world_days = days
+			_update_creation_history(days)
 			refresh.call())
 	refresh.call()
 	panel.add_child(_label("90 и 360 дней требуют больше времени и места на диске." if ru else "90 and 360 days require more time and disk space.", 14, MUTED, true))
@@ -1043,7 +1075,10 @@ func _create_from_input() -> void:
 		return
 	var nickname := name_input.text.strip_edges()
 	var slot := selected_slot
-	var fresh: Dictionary = SaveManager.prepare_new_slot(slot, nickname, RoleChoice.selected(creation_role_picker, creation_role))
+	var world_days := creation_world_days
+	if CreationBirth.resolved_day(creation_birth_date,Dates.career_start_day(world_days))==Dates.INVALID_DAY:
+		return
+	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,RoleChoice.selected(creation_role_picker,creation_role),creation_birth_date,world_days)
 	if fresh.is_empty():
 		status = "Не удалось создать карьеру. Проверьте имя и слот."
 		_show_view("CREATE")
@@ -1064,7 +1099,7 @@ func _create_from_input() -> void:
 		_load_failed("Не удалось загрузить модуль игрового мира." + _career_compile_diagnostic())
 		return
 	generation_task = WorldTask.new()
-	if generation_task.start(world, fresh, creation_world_days) != OK:
+	if generation_task.start(world, fresh, world_days) != OK:
 		generation_task = null
 		_load_failed("Не удалось начать создание мира.")
 		return

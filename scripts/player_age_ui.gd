@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Attributes = preload("res://scripts/player_attributes.gd")
+const Dates = preload("res://scripts/career_dates.gd")
 
 # Read-only display model. Never initialize or age a character from a UI draw.
 static func years(profile: Dictionary, day: int) -> int:
@@ -23,17 +24,12 @@ static func caption(profile: Dictionary, day: int, _language: String) -> String:
 	if age<0:
 		return ""
 	var prefix := "≈" if approximate(profile) else ""
-	var ending := "лет"
-	if age%100<11 or age%100>14:
-		if age%10==1: ending="год"
-		elif age%10 in [2,3,4]: ending="года"
-	return "%s%d %s" % [prefix,age,ending]
+	return prefix+Dates.years_text(age)
 
 static func birth_text(profile: Dictionary, day: int) -> String:
 	if years(profile,day)<0 or approximate(profile):
 		return ""
-	var birth := Time.get_datetime_dict_from_unix_time(Attributes.EPOCH+(int(profile["development"]["birth_day"])-1)*86400)
-	return "%02d.%02d.%04d" % [birth["day"],birth["month"],birth["year"]]
+	return Dates.date_text(int(profile["development"]["birth_day"]))
 
 static func hint(profile: Dictionary, day: int, language: String) -> String:
 	var value := caption(profile,day,language)

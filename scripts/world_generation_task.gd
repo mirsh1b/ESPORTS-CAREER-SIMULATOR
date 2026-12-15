@@ -2,8 +2,10 @@ extends RefCounted
 
 const Activity = preload("res://scripts/npc_activity.gd")
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
-const DAYS := 14
-const DAY_OPTIONS := [1, 7, 14, 30, 90, 360]
+const Dates = preload("res://scripts/career_dates.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
+const DAYS := Dates.DEFAULT_WORLD_HISTORY_DAYS
+const DAY_OPTIONS := Dates.WORLD_HISTORY_DAYS
 const TEST_DAYS := 1
 var _mutex := Mutex.new()
 var _progress: Dictionary = {"stage": "population", "done": 0, "total": 0, "rounds": 0}
@@ -32,11 +34,14 @@ func progress() -> Dictionary:
 	_mutex.unlock()
 	return copy
 
+static func _valid_birth_request(fresh: Dictionary, days: int) -> bool:
+	return not fresh.has(CreationBirth.PENDING_FIELD) or CreationBirth.valid_day(fresh[CreationBirth.PENDING_FIELD],Dates.career_start_day(days))
+
 # The normal calendar drives both NPC-only modes and ranked rooms. Keep the
 # clock moving forwards: absolute days are shared by contracts and seasons.
 static func generate_new(world: Script, fresh: Dictionary, report: Callable=Callable(), days: int=DAYS, dedicated_coordinator: bool=false, stop_requested: Callable=Callable()) -> Dictionary:
 	if stop_requested.is_valid() and bool(stop_requested.call()): return {}
-	if not DAY_OPTIONS.has(days): return {}
+	if not DAY_OPTIONS.has(days) or not _valid_birth_request(fresh,days): return {}
 	if bool(fresh.get("_world_generation_active",false)) or int(fresh.get("day",1))!=1 or not fresh.get("faceit_players",[]).is_empty() or not fresh.get("world_prehistory",{}).is_empty(): return {}
 	var clock: Script=load("res://scripts/career_calendar.gd")
 	var live_script: Script=load("res://scripts/live_faceit.gd")
@@ -121,13 +126,26 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	if rounds!=int(state["completed_rounds"]) or int(fresh["matches"])!=before_matches or int(fresh["elo"])!=before_elo or int(fresh.get("pro_career",{}).get("balance",0))!=0: return {}
 	# History is immutable after generation, just like the legacy archive.
 	# Keep numeric match IDs and the serial: live matches continue from there.
-	fresh["world_prehistory"]={"version":2,"days":days,"start_day":1,"end_day":days+1,"start_minute":start_minute,"generation_seed":fresh["world_seed"],"maps":maps,"match_count":count,"rounds":rounds,"seed_ratings":seed_ratings,"elapsed_ms":Time.get_ticks_msec()-started}
+	var arrival_day := Dates.career_start_day(days)
+	if not _apply_arrival_birth(fresh,arrival_day): return {}
+	fresh["world_prehistory"]={"version":2,"days":days,"start_day":1,"end_day":arrival_day,"start_minute":start_minute,"generation_seed":fresh["world_seed"],"maps":maps,"match_count":count,"rounds":rounds,"seed_ratings":seed_ratings,"elapsed_ms":Time.get_ticks_msec()-started}
 	storage["maps"]={}
 	fresh["calendar"]=hero_calendar
 	fresh["condition"]=hero_condition
 	fresh.erase("_world_generation_active")
 	if report.is_valid(): report.call("validate",days,days,rounds)
 	return fresh
+
+static func _apply_arrival_birth(fresh: Dictionary, arrival_day: int) -> bool:
+	if int(fresh.get("day",0))!=arrival_day: return false
+	if not fresh.has(CreationBirth.PENDING_FIELD): return true
+	var birth: Variant = fresh[CreationBirth.PENDING_FIELD]
+	if not CreationBirth.valid_day(birth,arrival_day): return false
+	var attributes := load("res://scripts/player_attributes.gd") as Script
+	if attributes==null or not attributes.can_instantiate() or not bool(attributes.call("apply_initial_player_birth",fresh,int(birth),arrival_day)):
+		return false
+	fresh.erase(CreationBirth.PENDING_FIELD)
+	return true
 
 func _generate(world: Script, fresh: Dictionary, days: int) -> Dictionary:
 	Scheduler.register_coordinator(true)
@@ -139,7 +157,7 @@ func _generate(world: Script, fresh: Dictionary, days: int) -> Dictionary:
 	return generated
 
 func start(world: Script, fresh: Dictionary, days: int=DAYS) -> Error:
-	if not DAY_OPTIONS.has(days): return ERR_INVALID_PARAMETER
+	if not DAY_OPTIONS.has(days) or not _valid_birth_request(fresh,days): return ERR_INVALID_PARAMETER
 	if _thread.is_started(): return ERR_BUSY
 	_mutex.lock()
 	_cancel_requested = false

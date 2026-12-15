@@ -1563,10 +1563,10 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 		total_weight += weight
 		prefix.append(total_weight)
 	if live_ticks>0:
-		# This is only the live projection. Minute.seal owns the one real
-		# combat packet and its seed, after the route has recorded contacts.
-		var journey: Trail = DMRoute.prepare_live(active,rows,weights,live_ticks,end,profiles) if connected and not detached else null
-		var live := {"journey":journey,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight}
+		# Inputs only. LiveMinute opens the route with its packet RNG before
+		# sampling the first tick. Neither preparation nor the view rolls it.
+		if not connected or detached: return {}
+		var live := {"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight}
 		return {"packet":live,"profiles":profiles,"base_power":total_base_power}
 	# The planner and NPC-only servers settle whole minutes with the
 	# same original budget, weights and combat seed as before.
@@ -1581,7 +1581,7 @@ static func _roll_slice_packet(packet: Dictionary,wave_context: Dictionary={}) -
 	if int(packet["events"])<=0: return
 	var prefix: Array[float]=packet["prefix"]
 	var weights: Array[float]=packet["weights"]
-	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet["rng"],packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context,packet.get("journey"))
+	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet.get("rng"),packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context,packet.get("journey"))
 
 # One fixed roster per settled slice. ELITE counts time in paid training,
 # not personal kills: a participant can move for a whole slice without

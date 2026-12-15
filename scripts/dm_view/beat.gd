@@ -24,9 +24,7 @@ var roles: Array[Mark] = []
 
 func _init(s: Ledger.Receipt) -> void:
 	var frames := s.path.frames
-	var length := float(frames.size()-1)
 	roles.resize(s.roster.size())
-	var latest := 0.0
 	for i in s.codes.size():
 		var m := Mark.new()
 		m.a = s.codes[i]>>6
@@ -46,13 +44,7 @@ func _init(s: Ledger.Receipt) -> void:
 		# begins at the contact itself, not at an accelerated approach.
 		var reserve := int(s.path.reply[i]) if i<s.path.reply.size() else 0
 		m.response = reserve>0 and (s.path.pairs[i]>>5)!=m.a
-		var span := 0.0
-		if m.response:
-			var deviation := absf(angle_difference(m.yaw,m.facing))
-			var dex := clampf(float(s.roster[m.a].get("dexterity",0.5)),0.0,1.0)
-			var seconds := lerpf(Trail.REPLY_DELAY,0.079,dex)+deviation/lerpf(Trail.REPLY_RATE,12.4,dex)
-			span = minf(float(reserve),seconds*Trail.HZ)
-		elif at.attention[m.a]==target:
+		if not m.response and at.attention[m.a]==target:
 			for j in range(m.tick-1,maxi(-1,m.tick-8),-1):
 				var old: Trail.Frame = frames[j]
 				if old.attention[m.a]!=target: break
@@ -60,12 +52,11 @@ func _init(s: Ledger.Receipt) -> void:
 				if (old.states[m.a]|old.states[m.b])&Trail.DOWN: break
 				first = j
 		m.first = first
-		# Ending a session can seal a partial packet before the promised
-		# turn can be seen. Show the authoritative fall without a false shot.
-		m.cut = m.tick+span>length
-		m.reveal = minf(length,maxf(latest,m.tick+span))
-		latest = m.reveal
-		if i<s.path.return_at.size(): m.down_span = (s.path.return_at[i]-m.reveal)/Trail.HZ
+		# The view replays the authoritative fire tick, rather than picking
+		# a separate time at which the casualty is supposed to take effect.
+		m.reveal = float(s.path.fired_at[i])
+		m.cut = s.path.fired_at[i]<s.path.due_at[i]
+		m.down_span = (s.path.return_at[i]-m.reveal)/Trail.HZ
 		marks.append(m)
 		roles[m.a] = m
 		roles[m.b] = m

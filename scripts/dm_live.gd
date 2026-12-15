@@ -64,7 +64,7 @@ static func live_pulse(c: Dictionary,ticks: int) -> bool:
 		DM._live.invalidate()
 	if DM._live.inputs.is_empty():
 		var prepared := DM._prepare_slice_combat(c,DM._live.index,1,DM._live.start+1,s,false,ticks)
-		if not DM._live.begin(prepared,rows): return false
+		if not DM._live.begin(prepared,rows,ticks): return false
 	# Nonempty inputs reached here only after contains(rows) above. This
 	# scope did not yield or replace a row between validation and use.
 	elif not DM._live._resume_checked(rows,ticks):
@@ -90,7 +90,7 @@ static func live_flush(c: Dictionary) -> bool:
 	if DM._live.packet.is_empty(): return true
 	var rows: Array = s.servers[DM._live.index].rows
 	if not DM._live.contains(rows): return false
-	DM._live.seal()
+	if not DM._live.seal(): return false
 	var packet := DM._live.packet
 	DM._roll_slice_packet(packet)
 	DM._live.account()

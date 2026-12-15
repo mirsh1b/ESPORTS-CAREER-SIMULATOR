@@ -137,13 +137,13 @@ func tick() -> bool:
 	if _minute.inputs.is_empty():
 		var scratch: Dictionary = {"servers":[{"rows":rows}],"session":active}
 		var prepared: Dictionary = DM._prepare_slice_combat(_hero,0,1,STAMP+1,scratch,false,1)
-		if not _minute.begin(prepared,rows): return false
+		if not _minute.begin(prepared,rows,1): return false
 	elif not _minute.resume(rows,1):
 		return false
 	active.live_ticks+=1
 	active.elapsed_ticks+=1
 	if int(active.live_ticks)%Trail.WINDOW!=0: return true
-	_minute.seal()
+	if not _minute.seal(): return false
 	var packet: Dictionary = _minute.packet
 	if not packet.has("receipt"): return false
 	DM._roll_slice_packet(packet)

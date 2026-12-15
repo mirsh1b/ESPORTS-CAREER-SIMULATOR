@@ -1,6 +1,7 @@
 extends RefCounted
 const Cuda = preload("res://scripts/cuda_hybrid.gd")
 const ComputeScheduler = preload("res://scripts/compute_scheduler.gd")
+const Trail = preload("res://scripts/dm_view/trail.gd")
 
 # Exact encounter sampler. The slice freezes each participant's mechanics,
 # rhythm and contact weights before any combat event; only counts change.
@@ -219,6 +220,42 @@ static func observe_cuda_wave(contexts: Array) -> void:
 static func ranking_expectation(weapon: String,enemy_weapon: String,enemy_power: float,population: int,weapon_power: Dictionary) -> float:
 	return weapon_hit_chance(RANK_REFERENCE_POWER+float(weapon_power.get(weapon,0.0)),enemy_power,population,weapon,enemy_weapon)
 
+# Same odds/HS arithmetic for the foreground and for the batch sampler.
+# The foreground freezes inputs and consumes the original packet RNG only at
+# accepted contacts. Settlement consumes the result, not a second roll.
+class PacedRoll:
+	var rng: RandomNumberGenerator
+	var powers := PackedFloat64Array()
+	var weapons := PackedStringArray()
+	var heads := PackedFloat64Array()
+
+
+static func _head_rate(row: Dictionary) -> float:
+	var sniper := str(row.get("weapon",""))=="AWP"
+	var rhythm_scale := 0.0005 if sniper else 0.002
+	var hs_max := 0.25 if sniper else 0.90
+	return clampf(float(row["hs_rate"])+float(row.get("rhythm",{}).get("modifier",0.0))*rhythm_scale,0.03,hs_max)
+
+
+static func paced_roll(rows: Array, fluctuating: Dictionary, rng_seed: int) -> PacedRoll:
+	var result := PacedRoll.new()
+	result.rng = RandomNumberGenerator.new()
+	result.rng.seed = rng_seed
+	for row in rows:
+		result.powers.append(float(fluctuating[row["id"]]))
+		result.weapons.append(str(row.get("weapon","AK-47")))
+		result.heads.append(_head_rate(row))
+	return result
+
+
+static func paced_contact(a: int, b: int, state: PacedRoll) -> int:
+	var chance := weapon_hit_chance(state.powers[a],state.powers[b],state.powers.size(),state.weapons[a],state.weapons[b])
+	var winner := a if state.rng.randf()<chance else b
+	var loser := b if winner==a else a
+	var headshot := int(state.rng.randf()<state.heads[winner])
+	return (winner<<6)|(loser<<1)|headshot
+
+
 # Only an actual disjoint receipt can bypass the directed chance cache.
 # A generic caller may provide repeated/reversed contacts, which must keep
 # the first sampled direction and its complement exactly as before.
@@ -248,6 +285,9 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	var paced: bool = connected and journey != null and journey.pairs.size() == events
 	var paced_pairs: Variant = journey.pairs if paced else null
 	var single_contact: bool = paced_pairs is PackedInt32Array and _one_contact_per_member(paced_pairs,n)
+	var pre_scored: bool = paced and journey is Trail and journey.pre_scored
+	# A live route is closed and validated by Minute.seal before any write.
+	if pre_scored and (not single_contact or not journey.valid_results(n)): return
 	var remaining: Array[float] = []
 	var left_edges: Array[float] = []
 	# Geometric contacts never use these aggregate sampling projections.
@@ -261,11 +301,7 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 		humans.append(id=="you")
 		powers.append(float(fluctuating[id]))
 		weapons.append(str(row.get("weapon","AK-47")))
-		# AWP kills remain predominantly body shots even during a hot streak.
-		var sniper := str(row.get("weapon",""))=="AWP"
-		var rhythm_scale := 0.0005 if sniper else 0.002
-		var hs_max := 0.25 if sniper else 0.90
-		headshots.append(clampf(float(row["hs_rate"])+float(row.get("rhythm",{}).get("modifier",0.0))*rhythm_scale,0.03,hs_max))
+		if not pre_scored: headshots.append(_head_rate(row))
 		counters.append(counts[id])
 		tilts.append(row.get("habit","")=="TILT")
 	# Lazy directed-pair cache: short slices need not calculate unused pairs.
@@ -311,19 +347,28 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 				opponents[b] = a
 			else:
 				contact_counts[pair] += 1
-		var chance: float
-		if single_contact:
-			# There is no other use of this directed probability in the
-			# same packet. The formula and the following two draws stay put.
-			chance = weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+		var winner: int
+		var loser: int
+		var headshot: int
+		if pre_scored:
+			var code: int = journey.codes[i]
+			winner = code>>6
+			loser = (code>>1)&31
+			headshot = code&1
 		else:
-			chance = chances[pair]
-			if chance<0.0:
-				chance=weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
-				chances[pair]=chance
-				chances[b*n+a]=1.0-chance
-		var winner := a if rng.randf()<chance else b
-		var loser := b if winner==a else a
+			var chance: float
+			if single_contact:
+				chance = weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+			else:
+				chance = chances[pair]
+				if chance<0.0:
+					chance=weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+					chances[pair]=chance
+					chances[b*n+a]=1.0-chance
+			winner = a if rng.randf()<chance else b
+			loser = b if winner==a else a
+			headshot = int(rng.randf()<headshots[winner])
+			if paced: journey.codes[i] = (winner<<6)|(loser<<1)|headshot
 		kills[winner]+=1
 		deaths[loser]+=1
 		if tilts[winner]: rows[winner]["death_streak"]=0
@@ -332,11 +377,7 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 			var streak := int(row.get("death_streak",0))+1
 			row["death_streak"]=streak
 			row["worst_streak"]=maxi(int(row.get("worst_streak",0)),streak)
-		var headshot := int(rng.randf()<headshots[winner])
 		hs_counts[winner]+=headshot
-		# Store the original three outcomes for the route and its optional view
-		# in loop order without drawing a second sample or mutating rows.
-		if paced: journey.codes[i] = (winner << 6) | (loser << 1) | headshot
 		if connected and (humans[winner] or humans[loser]):
 			var contact := str(ids[loser] if humans[winner] else ids[winner])
 			var encounter: Dictionary = encounters.get(contact,{"wins":0,"losses":0})

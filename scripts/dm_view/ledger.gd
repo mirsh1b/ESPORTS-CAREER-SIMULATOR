@@ -119,25 +119,10 @@ static func _matches(receipt: Receipt, rows: Array, active: Dictionary) -> bool:
 	var n := rows.size()
 	if receipt.roster.size() != n: return false
 	var path := receipt.path
-	if path.frames.size()<2 or path.frames.size()>Trail.WINDOW+1 or path.profiles.size()!=n: return false
-	if path.at.size()!=receipt.codes.size() or path.pairs.size()!=path.at.size(): return false
-	if path.return_at.size()!=path.at.size(): return false
+	if not path.pre_scored or not path.valid_results(n) or path.profiles.size()!=n: return false
+	if receipt.codes.size()!=path.codes.size(): return false
 	for f: Trail.Frame in path.frames:
 		if f.pose.size()!=n or f.states.size()!=n or f.attention.size()!=n: return false
-	var tick := 0
-	var claimed := 0
-	for i in path.at.size():
-		if path.at[i]<maxi(1,tick) or path.at[i]>=path.frames.size(): return false
-		tick = path.at[i]
-		var first := path.pairs[i]>>5
-		var second := path.pairs[i]&31
-		if first>=n or second>=n or first<0 or first==second: return false
-		var mask := (1<<first)|(1<<second)
-		if (mask&claimed)!=0: return false
-		claimed |= mask
-		var winner := receipt.codes[i]>>6
-		var loser := (receipt.codes[i]>>1)&31
-		if not ((first==winner and second==loser) or (first==loser and second==winner)): return false
 	var change := PackedVector3Array()
 	change.resize(n)
 	change.fill(Vector3.ZERO)

@@ -1,8 +1,8 @@
 extends RefCounted
 
-# Session-local movement, attention and pairing only. Outcomes still belong
-# to DMCombatKernel. No Node, audio receiver, active tab, real-time clock,
-# render setting or random draw is consulted. Movement continues in table mode.
+# Session-local movement, attention and contact schedule. DMCombatKernel
+# owns the result and samples once per accepted offer through its frozen
+# packet resolver. Neither the active tab nor the renderer participates.
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const Network = preload("res://scripts/dm_view/network.gd")
 const Trail = preload("res://scripts/dm_view/trail.gd")
@@ -24,6 +24,10 @@ const NEAR := 6.2
 const BRAKE := 0.81
 const MIN_RECOVERY := 1.5
 const AIM_SAMPLES := 2
+# Do not wait out the search timer after both participants have sustained
+# real attention and aim. The minimum recovery, LOS and response stay.
+const MUTUAL_SIGHT_SAMPLES := 5
+const MUTUAL_AIM_SAMPLES := 3
 
 class Member:
 	var uid: String
@@ -85,6 +89,7 @@ var walkers := []
 var _turn := 0
 var _contacts := 0
 var _pending: Trail
+var _score_contact: Callable
 var _last_resolved := {}
 var _seed := 0
 var _requested := Network.ROAM
@@ -157,8 +162,8 @@ static func display(session: Dictionary) -> Dictionary:
 # The driver may distribute a fixed 12-tick receipt across several frames.
 # A frame, speed change or TAB switch is **not** an encounter boundary.
 # Only a real session stop can seal a short final receipt.
-static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: int,end: int,profiles: Dictionary = {}) -> Trail:
-	if ticks<1 or ticks>Trail.WINDOW: return null
+static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: int,end: int,profiles: Dictionary,score_contact: Callable) -> Trail:
+	if ticks<1 or ticks>Trail.WINDOW or not score_contact.is_valid(): return null
 	if not is_same(_active,session) or not _street:
 		start(session,rows,end-1)
 	if _street._pending: return null
@@ -167,6 +172,8 @@ static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: i
 	_street._last_resolved = display(session)
 	var path := Trail.new()
 	path.first = _street._contacts+1
+	path.pre_scored = true
+	_street._score_contact = score_contact
 	for p: Member in _street.walkers: path.profiles.append(p.profile)
 	path.frames.append(_street._frame([]))
 	_street._pending = path
@@ -175,13 +182,24 @@ static func prepare_live(session: Dictionary,rows: Array,weights: Array,ticks: i
 
 static func extend_live(session: Dictionary,path: Trail,ticks: int) -> bool:
 	if not is_same(_active,session) or not _street or path!=_street._pending: return false
-	if ticks<1 or path.frames.size()-1+ticks>Trail.WINDOW: return false
+	if path.closed or ticks<1 or path.frames.size()-1+ticks>Trail.WINDOW: return false
 	_street._record(path,ticks)
 	return true
 
+# Exit, time depletion and roster changes may end a short packet. Commit
+# each reserved event once, but never invent the missing reply animation.
+static func close_packet(session: Dictionary, path: Trail) -> bool:
+	if not is_same(_active,session) or not _street or path!=_street._pending or path.closed: return false
+	_street._complete_contacts(path,path.frames.size()-1,true)
+	path.closed = true
+	_street._score_contact = Callable()
+	return path.valid_results(_street.walkers.size())
+
+
 static func settle(session: Dictionary,path: Trail) -> void:
-	if not is_same(_active,session) or not _street or path!=_street._pending: return
-	_street._accept(path)
+	if not is_same(_active,session) or not _street or path!=_street._pending or not path.closed: return
+	# Commit presentation ordinals only after the authoritative score writer.
+	_street._contacts += path.codes.size()
 	_street._pending = null
 	_street._last_resolved = {}
 
@@ -253,6 +271,9 @@ func _record(path: Trail,ticks: int) -> void:
 		var rays := _attention(audio)
 		_choose(path,tick,rays)
 		path.frames.append(_frame(audio))
+		# Save the true firing-frame position/orientation before applying the
+		# result. The surviving actor resumes on the next simulation tick.
+		_complete_contacts(path,tick)
 
 func _same_sighting(p: Member, other: Member) -> bool:
 	return p.focus==other.uid and p.sight_joined==other.joined and p.sight_life==other.life
@@ -399,9 +420,17 @@ func _available(p: Member) -> bool:
 
 func _set_up(p: Member, early: bool) -> bool:
 	# The first observation has zero elapsed ticks. At 10 Hz allow 0.2–0.3 s
-	# to react, or 0.4–0.6 s of *near* evidence to shorten a search delay.
+	# to react. Preserve the existing close early-contact path.
 	if early: return p.close_ticks-1 >= ceili(0.4*Trail.HZ)+p.salt%3
 	return p.sight_ticks-1 >= ceili(0.2*Trail.HZ)+p.salt%2
+
+
+func _mutual_ready(p: Member, q: Member) -> bool:
+	if p.aim_ticks<AIM_SAMPLES or q.aim_ticks<AIM_SAMPLES: return false
+	if not _set_up(p,false) or not _set_up(q,false): return false
+	if p.delay<=0.0 and q.delay<=0.0: return true
+	if _set_up(p,true) and _set_up(q,true): return true
+	return mini(p.sight_ticks,q.sight_ticks)>=MUTUAL_SIGHT_SAMPLES and mini(p.aim_ticks,q.aim_ticks)>=MUTUAL_AIM_SAMPLES
 
 func _choose(path: Trail,tick: int,rays: Dictionary) -> void:
 	# A mutual sighting has first claim even beyond the near-brake range.
@@ -415,10 +444,10 @@ func _choose(path: Trail,tick: int,rays: Dictionary) -> void:
 		var q: Member = members.get(p.focus)
 		if not q or not _available(q) or not _same_sighting(p,q): continue
 		var mutual := _same_sighting(q,p)
-		var early := p.delay>0.0 or q.delay>0.0
-		if early and not (mutual and p.close_ticks>0 and q.close_ticks>0): continue
-		if not _set_up(p,early): continue
-		if mutual and (q.aim_ticks<AIM_SAMPLES or not _set_up(q,early)): continue
+		if mutual:
+			if not _mutual_ready(p,q): continue
+		elif p.delay>0.0 or q.delay>0.0 or not _set_up(p,false):
+			continue
 		# Positions and the map are unchanged since _attention. Reuse an
 		# already clear ray only in this exact direction; boundary clipping
 		# is directional, so a reverse or missing sample runs the old test.
@@ -472,7 +501,8 @@ func _choose(path: Trail,tick: int,rays: Dictionary) -> void:
 		taken |= (1<<p.slot)|(1<<q.slot)
 		p.idle = true
 		q.idle = true
-		path.append_pair(p.slot,q.slot,tick,offer.z)
+		var outcome: int = _score_contact.call(p.slot,q.slot)
+		path.append_pair(p.slot,q.slot,tick,offer.z,outcome)
 
 func _frame(heard: Array) -> Trail.Frame:
 	var f := Trail.Frame.new()
@@ -488,45 +518,34 @@ func _frame(heard: Array) -> Trail.Frame:
 	f.audio = heard
 	return f
 
-func _accept(path: Trail) -> void:
-	# Presentation ordinals survive closing the viewport. Never consume a
-	# number twice when a row refresh happens without a new server step.
-	_contacts += path.codes.size()
-	var density := clampf((walkers.size()-4)/16.0,0.0,1.0)
-	for i in path.codes.size():
+func _complete_contacts(path: Trail, tick: int, force: bool = false) -> void:
+	# Firing time is ordered even with two simultaneous, disjoint fights.
+	# Hold a surprise reply only for its actual reply window, not the rest
+	# of the packet. One writer still owns all career counters.
+	while path.fired_at.size()<path.codes.size():
+		var i := path.fired_at.size()
+		if path.due_at[i]>tick and not force: break
 		var code := path.codes[i]
-		if code<0: continue
 		var winner: Member = walkers[code>>6]
-		var index := (code>>1)&31
-		var loser: Member = walkers[index]
-		# The loser cannot run, hear or be chosen while down. Keep the
-		# actual body through the rest of the slice; re-enter at a real
-		# route point in the next one, not when a renderer feels ready.
-		var tail_ticks := path.frames.size()-1-path.at[i]
-		var tail := tail_ticks*DT
-		# Carry the actual winner's final orientation into the next route
-		# sample, never into this slice's already settled pair selection.
+		var loser_index := (code>>1)&31
+		var loser: Member = walkers[loser_index]
+		var frame: Trail.Frame = path.frames[tick]
+		frame.states[loser_index] |= Trail.DOWN
+		path.fired_at.append(tick)
+		path.return_at.append(tick+ceili(RETURN/DT))
 		winner.yaw = (loser.pos-winner.pos).angle()
-		loser.down = maxf(DT,RETURN-tail)
-		path.return_at.append(path.frames.size()-1+ceili(loser.down/DT))
-		for j in range(path.at[i],path.frames.size()):
-			var f: Trail.Frame = path.frames[j]
-			f.states[index] |= Trail.DOWN
+		loser.down = RETURN
+		var density := clampf((walkers.size()-4)/16.0,0.0,1.0)
 		for p: Member in [winner,loser]:
 			p.meetings += 1
 			p.waited = 0.0
-			p.reroute = 6.7 + float(posmod(p.salt+13*p.meetings,17))*0.13
+			p.reroute = 6.7+float(posmod(p.salt+13*p.meetings,17))*0.13
 			p.velocity = Vector2.ZERO
 			p.hold = 0.0
-			# Contact spacing, not hit probabilities. Use the existing
-			# style/tempo/tiredness weights for both player and NPCs.
 			var jitter := posmod(p.salt+13*p.meetings,17)*0.074
-			var seconds := (lerpf(3.12,2.52,density)+jitter)/clampf(sqrt(p.pace),0.73,1.21)
-			p.delay = maxf(1.0,seconds-tail)
-			# Unlike search spacing, this floor cannot be skipped by a close
-			# contact. Count from the actual event, not end of the slice.
-			p.ready_turn = _turn-tail_ticks+ceili(MIN_RECOVERY*Trail.HZ)
+			p.delay = (lerpf(3.12,2.52,density)+jitter)/clampf(sqrt(p.pace),0.73,1.21)
+			p.ready_turn = _turn+ceili(MIN_RECOVERY*Trail.HZ)
 			_clear_sighting(p)
 			p.idle = false
 			p.alert = 0.0
-			p.mask = maxf(0,MASK-tail)
+			p.mask = MASK

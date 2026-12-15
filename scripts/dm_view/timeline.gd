@@ -330,7 +330,7 @@ func _apply(s: Ledger.Receipt, i: int) -> Dictionary:
 	serial = event.id
 	last_contact[a] = serial
 	last_contact[b] = serial
-	_remember_win(event,_slice_start+s.path.at[i])
+	_remember_win(event,_slice_start+s.path.fired_at[i])
 	if a == "you" or b == "you":
 		personal = event
 		# Emit once at reveal, before fast playback can fold the visual contacts.
@@ -383,7 +383,7 @@ func _sample(s: Ledger.Receipt, position: float) -> void:
 		var seen := before.attention[i]
 		if mark and position>=mark.tick:
 			if position<mark.reveal: flags &= ~Trail.DOWN
-			if mark.a==i and mark.response:
+			if mark.a==i and mark.response and position<=mark.reveal:
 				# A reply is a reaction to the committed threat, not a
 				# claim that the shooter had already seen it behind them.
 				seen = ""

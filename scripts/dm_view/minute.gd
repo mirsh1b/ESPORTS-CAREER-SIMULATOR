@@ -5,6 +5,7 @@ extends RefCounted
 # that have actually been earned are published to the career by CYBERSHOKE.
 const Trail = preload("res://scripts/dm_view/trail.gd")
 const Route = preload("res://scripts/dm_view/cadence.gd")
+const Kernel = preload("res://scripts/dm_combat_kernel.gd")
 const Receipt = preload("res://scripts/dm_view/ledger.gd")
 # Empty receipts are never passed to the mutable combat kernel.
 const QUIET_COUNTS := [0,0,0]
@@ -68,15 +69,12 @@ func resume(rows: Array,steps: int) -> bool:
 func _resume_checked(rows: Array,steps: int) -> bool:
 	if not packet.is_empty():
 		return Route.extend_live(session,packet.journey,steps)
-	var path := Route.prepare_live(session,rows,inputs.weights,steps,start+1,profiles)
-	if not path: return false
-	_start_packet(path)
-	return true
+	return _open_packet(steps)
 
-func begin(prepared: Dictionary,rows: Array) -> bool:
-	var original: Dictionary = prepared.packet
-	var path: Trail = original.get("journey")
-	if not path: return false
+
+func begin(prepared: Dictionary,rows: Array,steps: int) -> bool:
+	var original: Dictionary = prepared.get("packet",{})
+	if original.is_empty(): return false
 	# Powers, profile projections and weights are frozen within one simulated
 	# minute. Roster and equipment changes invalidate them before the next packet.
 	roster = rows.duplicate(false)
@@ -84,14 +82,26 @@ func begin(prepared: Dictionary,rows: Array) -> bool:
 	base = float(prepared.base_power)
 	for key in ["fluctuating","prefix","weights","total_weight"]:
 		inputs[key] = original[key]
-	_start_packet(path)
+	if _open_packet(steps): return true
+	invalidate()
+	return false
+
+
+func _open_packet(steps: int) -> bool:
+	# Same seed as the old seal-time roller. The fixed, committed prefix,
+	# not a frame, renderer or speed, identifies a packet.
+	var rng_seed := ("dm-live/%d/%d/%d/%d"%[index,serial,start,ticks]).hash()
+	var roll := Kernel.paced_roll(roster,inputs.fluctuating,rng_seed)
+	var score_contact := func(a: int,b: int) -> int: return Kernel.paced_contact(a,b,roll)
+	var path := Route.prepare_live(session,roster,inputs.weights,steps,start+1,profiles,score_contact)
+	if not path: return false
+	packet = {"journey":path}
 	return true
 
-func _start_packet(path: Trail) -> void:
-	packet = {"journey":path}
 
-func seal() -> void:
+func seal() -> bool:
 	var path: Trail = packet.journey
+	if not Route.close_packet(session,path): return false
 	var contacts := path.pairs.size()
 	var counts := {}
 	for row in roster: counts[row.id] = [0,0,0] if contacts>0 else QUIET_COUNTS
@@ -100,11 +110,7 @@ func seal() -> void:
 	packet["slice_pairs"] = {}
 	packet["ranking"] = {}
 	if contacts>0:
-		# ticks is the committed prefix and only advances in account().
-		# This is the same seed as at packet start, regardless of UI mode.
-		var rng := RandomNumberGenerator.new()
-		rng.seed = ("dm-live/%d/%d/%d/%d"%[index,serial,start,ticks]).hash()
-		packet["rng"] = rng
+		# The real draws have already happened on the route clock.
 		packet["rows"] = roster
 		packet["connected"] = true
 		packet["encounters"] = session.encounters
@@ -113,6 +119,7 @@ func seal() -> void:
 	if ticket:
 		Receipt.gestures(ticket,profiles)
 		packet["receipt"] = ticket
+	return true
 
 func account() -> void:
 	# The kernel has already produced the only results for these participants.

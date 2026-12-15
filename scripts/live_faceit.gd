@@ -811,6 +811,13 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		_early_round={}
 	var already_played:=_validate_early_round(early,s,start,minutes,tree!=null and parallel_rounds)
 	var slice_started := Time.get_ticks_usec()
+	# Short clock steps need no roster DispatchIndex, but worker waits
+	# still pump actual frames. Observe them without changing any budget.
+	var fallback_frame_us: Array[int] = [0]
+	var mark_frame := Callable()
+	if tree!=null and dispatch==null and OS.get_thread_caller_id()==OS.get_main_thread_id():
+		mark_frame=func() -> void: fallback_frame_us[0]=Time.get_ticks_usec()
+		if tree.process_frame.connect(mark_frame)!=OK: mark_frame=Callable()
 	while elapsed < maxi(0, minutes):
 		var step := mini(minutes - elapsed, ROUND_MINUTES - int(s["carry"]))
 		s["carry"] = int(s["carry"]) + step
@@ -837,7 +844,13 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 			var offset:=cursor
 			cursor+=group_size
 			# Worker joins and queue refreshes can already have yielded to the UI.
-			if dispatch!=null: slice_started=maxi(slice_started,int(dispatch.frame.started_us))
+			if dispatch!=null:
+				slice_started=maxi(slice_started,int(dispatch.frame.started_us))
+			elif mark_frame.is_valid() and fallback_frame_us[0]>slice_started:
+				# Only a newer observed frame can reset the 4 ms gate.
+				# Do not reuse the previous frame's physical roster lookup.
+				slice_started=fallback_frame_us[0]
+				settlement_index.clear()
 			if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
 				settlement_index.clear()
 				await tree.process_frame
@@ -899,6 +912,8 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)
 		else:
 			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440)
+	if mark_frame.is_valid() and is_instance_valid(tree) and tree.process_frame.is_connected(mark_frame):
+		tree.process_frame.disconnect(mark_frame)
 
 
 # Count only actually completed maps, never queued or replayed matches.

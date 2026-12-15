@@ -51,8 +51,9 @@ func _run() -> void:
 	assert(int(H.state(npc,13)["wages"])==prior+int(deal["daily"]))
 	var before := int(H.state(npc,13)["prizes"])
 	var event := {"tier":"T3","edition":99,"start":13,"award_players":{npc["id"]:{"clubs":{tag:2}}}}
-	Tours._pay_npc_prizes(c,event,tag,1000)
-	Tours._pay_npc_prizes(c,event,tag,1000)
+	var settled_day := int(event["start"])+3
+	Tours._pay_npc_prizes(c,event,tag,1000,settled_day)
+	Tours._pay_npc_prizes(c,event,tag,1000,settled_day)
 	assert(int(H.state(npc,13)["prizes"])==before+150)
 	_test_long_history()
 	print("PASS: 730 days, weekly samples, top 10, teams, phase history, JSON, legacy prehistory, wage and prize idempotence")

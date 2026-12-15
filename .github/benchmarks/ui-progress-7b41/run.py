@@ -27,6 +27,7 @@ REF = "refs/heads/benchmark/ui-xvfb-progress-7b41"
 BASE = "7b41f5e2e6cd0aecd6c291784ea691daea8e5293"
 BASE_TREE = "8cfb4af46db567ce8ff348d2f0f13949368bcc36"
 PREP = "2f3a94fef21983836367d394ffe9a63349aefee7"
+REVIEWED = "7b45a56c86183732164777f7207c8a6701f6fa58"
 ENGINE = "4.8.stable.official.6b1d9928d"
 ENGINE_SHA256 = "282e94c68452b889e85f8ce42bc08ddc3bab8fce0633c567ddd4856c02e1942a"
 PATCH_FILES = {"scripts/main.gd", "scripts/cyber_career_ui.gd"}
@@ -193,11 +194,14 @@ def review(out: Path, manifest: dict) -> None:
                      "cpu_arch":platform.machine(),"logical_cpus":os.cpu_count(),"run_id":env["GITHUB_RUN_ID"],
                      "runner_image_os":env.get("ImageOS","unavailable"),"runner_image_version":env.get("ImageVersion","unavailable")})
     require(re.fullmatch(r"[0-9a-f]{40}",head) is not None and git("rev-parse","HEAD")==head and
-            git("rev-parse","HEAD^")==PREP and git("rev-parse","HEAD^^")==BASE and git("rev-parse",BASE+"^{tree}")==BASE_TREE,
-            "Wrong checkout, preparation commit or base tree")
+            git("rev-parse","HEAD^")==REVIEWED and git("rev-parse","HEAD^^")==PREP and
+            git("rev-parse","HEAD^^^")==BASE and git("rev-parse",BASE+"^{tree}")==BASE_TREE,
+            "Wrong checkout, reviewed preparation chain or base tree")
     require(set(git("diff","--name-only",BASE,head).splitlines())==FILES, "Unexpected change(s) in benchmark branch")
-    require(set(git("diff","--name-only",PREP,head).splitlines())=={WORKFLOW,f"{PREFIX}/run.py"},
-            "The workflow repair must not change the probe or candidate")
+    repair_files={WORKFLOW,f"{PREFIX}/run.py"}
+    require(set(git("diff","--name-only",PREP,REVIEWED).splitlines())==repair_files and
+            set(git("diff","--name-only",REVIEWED,head).splitlines())==repair_files,
+            "The workflow harness repairs must not change the probe or candidate")
     pinned=json.loads((BUNDLE/"input.json").read_text(encoding="utf-8"))
     require(set(pinned["inputs"])=={"candidate.patch","probe.gd"} and all(digest(BUNDLE/name)==check for name,check in pinned["inputs"].items()),
             "Payload digest mismatch")
@@ -252,7 +256,7 @@ def review(out: Path, manifest: dict) -> None:
                        "--max-fps","60","--audio-driver","Dummy","--path",str(project),"--script","res://tests/ui_progress_resize_probe.gd"]
         if variant=="candidate": command += ["--","--expect-retained"]
         try:
-            trace=logged(variant,target/"play.log",command,user,175,manifest)
+            trace=logged(variant,target/"play.log",command,user,project,175,manifest)
         finally:
             captures=project/"test-output/ui-progress"
             for name in {*SHOTS,"probe.json"}:

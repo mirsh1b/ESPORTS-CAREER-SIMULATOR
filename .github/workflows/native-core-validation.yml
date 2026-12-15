@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        description: 'cloud = GitHub-hosted Linux, windows = GitHub-hosted Windows, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -19,7 +19,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:

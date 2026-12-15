@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Cloud build plus local Windows artifact verification'
+        description: 'Cloud build plus hosted Windows artifact verification'
         type: choice
         default: both
         options: [cloud, both]
@@ -181,7 +181,7 @@ jobs:
     if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.runner == 'both'))
     permissions:
       contents: read
-    runs-on: nr-forne-windows
+    runs-on: windows-2022
     timeout-minutes: 15
     defaults:
       run:

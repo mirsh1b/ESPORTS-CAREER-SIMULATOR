@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        description: 'cloud = GitHub-hosted Linux, windows = GitHub-hosted Windows, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -27,7 +27,7 @@ jobs:
             cases: 'friendship_test mixed_party_test npc_parties_integration faceit_queue_test social_dialogue_test live_faceit_test'
           - group: simulation
             cases: 'smoke_test match_engine_test training_progression_test aim_hub_test state_integrity_test'
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
       run:

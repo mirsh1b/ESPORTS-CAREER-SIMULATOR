@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'cloud = GitHub Linux, windows = local PC, both = both'
+        description: 'cloud = GitHub-hosted Linux, windows = GitHub-hosted Windows, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -16,7 +16,7 @@ jobs:
     concurrency:
       group: next-round-startup-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}-{1}', github.run_id, matrix.target) || format('{0}-{1}-{2}', github.event_name, github.ref, matrix.target) }}
       cancel-in-progress: false
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     permissions:
       contents: read
     timeout-minutes: 120

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        description: 'cloud = GitHub-hosted Linux, windows = GitHub-hosted Windows, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -33,7 +33,7 @@ jobs:
   focused-regression:
     needs: duplicate-guard
     if: needs.duplicate-guard.outputs.execute == 'true'
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 18
     strategy:
       fail-fast: false
@@ -81,7 +81,7 @@ jobs:
   gui-regression:
     needs: [duplicate-guard, focused-regression]
     if: always() && !cancelled() && needs.duplicate-guard.outputs.execute == 'true'
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 25
     strategy:
       fail-fast: false

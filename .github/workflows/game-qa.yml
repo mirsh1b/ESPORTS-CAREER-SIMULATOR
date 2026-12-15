@@ -11,7 +11,7 @@ on:
         default: faceit
         options: [faceit, cybershoke]
       target:
-        description: Linux с кадрами, локальный Windows без графики или по очереди
+        description: Облачный Linux с кадрами, облачный Windows без графики или оба по очереди
         required: true
         type: choice
         default: both
@@ -31,7 +31,7 @@ jobs:
       max-parallel: 1
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.target == 'both' && '["ubuntu-latest","nr-forne-windows"]' || inputs.target == 'windows' && '["nr-forne-windows"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(inputs.target == 'both' && '["ubuntu-latest","windows-2022"]' || inputs.target == 'windows' && '["windows-2022"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:

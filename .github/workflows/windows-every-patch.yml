@@ -35,7 +35,7 @@ on:
         default: false
       # Keep the existing dispatch input used by release recovery.
       export_runner:
-        description: 'Windows checks: cloud = GitHub, windows = local PC, both = both'
+        description: 'Windows checks: cloud = hosted primary, windows = hosted alternate, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -56,7 +56,7 @@ env:
 # Never interrupt an active candidate. New ordinary pushes replace only the
 # pending automatic hosted request; manual and pinned builds stay separate.
 concurrency:
-  group: next-round-game-build-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && !inputs.full_validation)) && 'automatic-cloud' || format('snapshot-{0}-{1}-{2}', github.sha, github.event_name, inputs.full_validation && 'full' || 'fast') }}
+  group: next-round-game-build-hosted-fallback-${{ ((github.event_name == 'push' && !(contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_') || contains(github.event.head_commit.message || '', 'pinned'))) || (github.event_name == 'workflow_dispatch' && inputs.automatic_request && !inputs.full_validation)) && 'automatic-cloud' || format('snapshot-{0}-{1}-{2}', github.sha, github.event_name, inputs.full_validation && 'full' || 'fast') }}
   cancel-in-progress: false
 
 jobs:
@@ -628,7 +628,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.export_runner == 'both') && '["cloud","windows"]' || inputs.export_runner == 'windows' && '["windows"]') || '["cloud"]') }}
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'windows-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 240
     defaults:
       run:
@@ -707,7 +707,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.export_runner == 'both') && '["cloud","windows"]' || inputs.export_runner == 'windows' && '["windows"]') || '["cloud"]') }}
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'windows-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 60
     defaults:
       run:

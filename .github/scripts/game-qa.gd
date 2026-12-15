@@ -281,12 +281,16 @@ func _checkpoint() -> bool:
 	return true
 
 func _run() -> void:
-	var local_windows := (OS.get_environment("QA_RUNNER") == "self-hosted"
-		and OS.get_environment("RUNNER_OS") == "Windows"
-		and OS.get_environment("RUNNER_NAME") == "streamer-windows-local"
-		and OS.get_environment("GITHUB_REPOSITORY_ID") == "1488523740")
-	var hosted_linux := OS.get_environment("QA_RUNNER") == "github-hosted" and OS.get_environment("RUNNER_OS") == "Linux"
-	if OS.get_environment("GITHUB_ACTIONS") != "true" or not (local_windows or hosted_linux) or output.is_empty() or not scenario in ["faceit","cybershoke"]:
+	var runner_os := OS.get_environment("RUNNER_OS")
+	var hosted := (OS.get_environment("GITHUB_ACTIONS") == "true"
+		and OS.get_environment("GITHUB_REPOSITORY_ID") == "1488523740"
+		and OS.get_environment("GITHUB_EVENT_NAME") == "workflow_dispatch"
+		and OS.get_environment("GITHUB_REF") == "refs/heads/main"
+		and OS.get_environment("RUNNER_ENVIRONMENT") == "github-hosted"
+		and OS.get_environment("QA_RUNNER") == "github-hosted"
+		and runner_os in ["Linux","Windows"] and runner_os == OS.get_name()
+		and OS.get_environment("RUNNER_ARCH") == "X64" and OS.has_feature("x86_64"))
+	if not hosted or output.is_empty() or not scenario in ["faceit","cybershoke"]:
 		quit(1)
 		return
 	events = FileAccess.open(output.path_join("events.jsonl"),FileAccess.WRITE)

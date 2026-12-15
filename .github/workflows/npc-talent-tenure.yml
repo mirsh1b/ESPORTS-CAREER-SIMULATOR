@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        description: 'cloud = GitHub-hosted Linux, windows = GitHub-hosted Windows, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   cohorts:
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 350
     strategy:
       fail-fast: false

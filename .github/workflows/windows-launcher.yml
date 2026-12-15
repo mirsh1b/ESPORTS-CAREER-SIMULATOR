@@ -9,7 +9,7 @@ on:
     inputs:
       # Keep the existing dispatch input used by release recovery.
       export_runner:
-        description: 'Windows checks: cloud = GitHub, windows = local PC, both = both'
+        description: 'Windows checks: cloud = hosted primary, windows = hosted alternate, both = both'
         type: choice
         default: both
         options: [cloud, windows, both]
@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('next-round-launcher-manual-{0}', github.run_id) || 'next-round-launcher' }}
+  group: ${{ github.event_name == 'workflow_dispatch' && format('next-round-launcher-manual-{0}', github.run_id) || 'next-round-launcher-hosted-fallback' }}
   cancel-in-progress: false
 jobs:
   check:
@@ -181,7 +181,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.export_runner == 'both') && '["cloud","windows"]' || inputs.export_runner == 'windows' && '["windows"]') || '["cloud"]') }}
-    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'windows-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'windows-latest' }}
     timeout-minutes: 15
     defaults:
       run:

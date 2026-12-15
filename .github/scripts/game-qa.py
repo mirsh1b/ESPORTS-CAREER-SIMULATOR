@@ -1,7 +1,8 @@
-"""One bounded playtest on GitHub Linux or the designated Windows runner. No network or uploads here."""
+"""One bounded playtest on GitHub-hosted Linux or Windows. No network or uploads here."""
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import shutil
@@ -75,12 +76,18 @@ def main():
         # The console build used by startup-diagnostic reliably returns stdout and an exit code.
         exe = temp / "nr-engine" / "Godot_v4.8-stable_win64_console.exe"
     check(exe and Path(exe).is_file(), "Godot executable missing")
-    local = (windows and env["QA_RUNNER"] == "self-hosted"
-             and env.get("RUNNER_NAME") == "streamer-windows-local"
-             and env.get("GITHUB_REPOSITORY_ID") == "1488523740")
-    check(local or (not windows and env["QA_RUNNER"] == "github-hosted"), "Unexpected QA runner")
+    runner_os = "Windows" if windows else "Linux"
+    hosted = (env.get("GITHUB_ACTIONS") == "true"
+              and env.get("GITHUB_REPOSITORY_ID") == "1488523740"
+              and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
+              and env.get("QA_RUNNER") == "github-hosted"
+              and env.get("RUNNER_OS") == runner_os == platform.system()
+              and env.get("RUNNER_ARCH") == "X64"
+              and platform.machine().lower() in {"amd64", "x86_64"})
+    check(hosted, "Expected the authorized GitHub-hosted x64 runner")
     inherit = ("PATH", "SystemRoot", "WINDIR", "PATHEXT", "ComSpec", "TEMP", "TMP", "LANG",
-               "GITHUB_ACTIONS", "QA_RUNNER", "QA_CASE", "RUNNER_OS", "RUNNER_NAME", "GITHUB_REPOSITORY_ID")
+               "GITHUB_ACTIONS", "GITHUB_REPOSITORY_ID", "GITHUB_EVENT_NAME", "GITHUB_REF",
+               "QA_RUNNER", "QA_CASE", "RUNNER_ENVIRONMENT", "RUNNER_OS", "RUNNER_ARCH")
     child = {k: env[k] for k in inherit if k in env}
     home.mkdir()
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME",

@@ -10,24 +10,10 @@ const STUDIO := "res://assets/characters/roster_studio.webp"
 # Explicit, stable cells: do not derive identity from display name or list order.
 # 0..48 on STAGE, 49..84 on ARENA. Each retired ink portrait gets its own tile.
 const ARENA_CELLS := {
-	"npc_0235": 0, "npc_0236": 1, "npc_0237": 2, "npc_0238": 3,
-	"npc_0239": 4, "npc_0289": 5, "npc_0290": 6, "npc_0291": 7,
-	"npc_0292": 8, "npc_0293": 9, "npc_0294": 10, "npc_0295": 11,
-	"npc_0296": 12, "npc_0297": 13, "npc_0298": 14, "npc_0299": 15,
-	"npc_0300": 16, "npc_0301": 17, "npc_0302": 18, "npc_0303": 19,
-	"npc_0304": 20, "npc_0305": 21, "npc_0306": 22, "npc_0307": 23,
-	"npc_0308": 24, "npc_0309": 25, "npc_0311": 26, "npc_0312": 27,
-	"npc_0313": 28, "npc_0314": 29, "npc_0315": 30, "npc_0316": 31,
-	"npc_0317": 32, "npc_0318": 33, "npc_0319": 34, "npc_0320": 35,
-	"npc_0321": 36, "npc_0322": 37, "npc_0323": 38, "npc_0324": 39,
-	"npc_0325": 40, "npc_0326": 41, "npc_0327": 42, "npc_0328": 43,
-	"npc_0329": 44, "npc_0330": 45, "npc_0331": 46, "npc_0332": 47,
-	"npc_0333": 48, "npc_0335": 49, "npc_0346": 50, "npc_0385": 51,
-	"npc_0409": 53, "npc_0443": 54, "npc_0445": 55, "npc_0446": 56,
-	"npc_0449": 58, "npc_0450": 59, "npc_0466": 61, "npc_0520": 62,
-	"npc_0618": 63, "npc_0620": 65, "npc_0621": 66, "npc_0673": 68,
-	"npc_0779": 69, "npc_0826": 71, "npc_0841": 72, "npc_0842": 73,
-	"npc_0915": 75, "npc_0917": 76,
+	"npc_0299": 15,
+	"npc_0325": 40,
+	"npc_0333": 48,
+	"npc_0826": 71,
 }
 const STUDIO_CELLS := {
 	"npc_0815": 16, "npc_0816": 8, "npc_0818": 19, "npc_0820": 12,

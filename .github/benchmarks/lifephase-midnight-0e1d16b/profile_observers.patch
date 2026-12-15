@@ -1,0 +1,216 @@
+diff --git a/scripts/career_calendar.gd b/scripts/career_calendar.gd
+--- a/scripts/career_calendar.gd
++++ b/scripts/career_calendar.gd
+@@ -1,4 +1,6 @@
+ extends RefCounted
++
++const MidnightProbe = preload("res://tests/qa_midnight_probe_meter.gd")
+ const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
+ const PersonalNewsData = preload("res://scripts/personal_news_data.gd")
+ const Injuries = preload("res://scripts/player_injuries.gd")
+@@ -572,12 +574,14 @@
+ 				record(c,"TEAM PRACTICE" if training else "TEAM SCRIM",start,"%d min"%duration if training else str(team_result.get("map",""))+" · "+str(team_result.get("score","")),forced_until)
+ 		if next_minute >= 1440:
+ 			var midnight_started := Time.get_ticks_usec()
++			var qa_phase: Array[int]=MidnightProbe.start()
+ 			# Recover a missed legacy fixture before advancing the date.
+ 			if tree!=null:
+ 				await Cups.advance(c,false,tree)
+ 			else:
+ 				Cups.advance(c, false)
+ 			AmateurCircuit.advance(c,false)
++			qa_phase=MidnightProbe.split("calendar.recover_prior",qa_phase)
+ 			if tree!=null: await tree.process_frame
+ 			s["minute"] = next_minute - 1440
+ 			# Midnight resets daily counters, never restores the player without sleep.
+@@ -594,10 +598,13 @@
+ 			else: Cups.finish_due(c,at+step)
+ 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
+ 			Aim.Monthly.sync(c)
++			qa_phase=MidnightProbe.split("calendar.date_and_cup_then_aim",qa_phase)
+ 			World.MonthlyLadder.close_before(c,int(c["day"]))
++			qa_phase=MidnightProbe.split("calendar.faceit_month",qa_phase)
+ 			if tree!=null: await tree.process_frame
+ 			if not npc_only: Pro.injury_day(c)
+ 			Awards.close_before(c, int(c["day"]))
++			qa_phase=MidnightProbe.split("calendar.injury_and_year",qa_phase)
+ 			if tree!=null: await tree.process_frame
+ 			if not npc_only:
+ 				Attributes.sync_age(c, int(c["day"]))
+@@ -610,12 +617,15 @@
+ 			var season := Rules.sync_season(c)
+ 			if int(season["number"]) != previous_season:
+ 				record(c, "SEASON RESET", stamp(c), "%d · -%d ELO" % [int(season["number"]), int(season.get("last_reset", 0))])
++			qa_phase=MidnightProbe.split("calendar.age_and_season",qa_phase)
+ 			if tree!=null:
+ 				await World.advance_world(c,excluded,-1,tree,clock_driven)
+ 			else:
+ 				World.advance_world(c,excluded,-1,null,clock_driven)
++			qa_phase=MidnightProbe.split("calendar.world_total",qa_phase)
+ 			if not npc_only: Pro.tick(c)
+ 			AmateurCircuit.auto_schedule(c)
++			qa_phase=MidnightProbe.split("calendar.pro_and_amateur",qa_phase)
+ 			# World.advance_world already prepares the current day team plan.
+ 			# Keep the second call until its post-scheduling dependencies are audited.
+ 			if tree!=null: await tree.process_frame
+@@ -624,6 +634,7 @@
+ 				else: TeamLife.plan(c,int(c["day"]),clock_driven)
+ 			if tree!=null: await tree.process_frame
+ 			PersonalNewsData.capture(c)
++			MidnightProbe.finish("calendar.team_guard_news",qa_phase)
+ 			if profile.has("midnight_us"):
+ 				profile["midnight_us"] = int(profile["midnight_us"])+Time.get_ticks_usec()-midnight_started
+ 		Aim.sync_cups(c)
+diff --git a/scripts/faceit_world.gd b/scripts/faceit_world.gd
+--- a/scripts/faceit_world.gd
++++ b/scripts/faceit_world.gd
+@@ -1,4 +1,6 @@
+ extends RefCounted
++
++const MidnightProbe = preload("res://tests/qa_midnight_probe_meter.gd")
+ const CombatInputSnapshot = preload("res://scripts/match_input_snapshot.gd")
+ const LinkConnections = preload("res://scripts/link_faceit_connections.gd")
+ const LinkIdentity = preload("res://scripts/identity_link.gd")
+@@ -1927,9 +1929,11 @@
+ 	# Daily life, transfers, ranked settlement and chronicle all belong to
+ 	# one world-advance checkpoint. A nested pass cannot publish half a day.
+ 	if not IdentityCheckpoint.begin(career): return
++	var qa_phase: Array[int]=MidnightProbe.start()
+ 	ensure_world(career)
+ 	var s := Life.ensure(career)
+ 	var today := int(career.get("day", 1)) if target_day < 0 else target_day
++	qa_phase=MidnightProbe.split("world.ensure",qa_phase)
+ 	for day in range(int(s["last_day"]) + 1, today + 1):
+ 		var reserved := live_ids(career)
+ 		# The human room is also an active ranked reservation. Include both
+@@ -1940,17 +1944,22 @@
+ 			for id in reserved.duplicate():
+ 				var owner := Accounts.owner_id(str(id))
+ 				if not reserved.has(owner): reserved.append(owner)
++		qa_phase=MidnightProbe.split("world.reservations",qa_phase)
+ 		if tree!=null:
+ 			await Life.daily(career,day,reserved,tree,clock_driven and day==today)
+ 		else:
+ 			Life.daily(career,day,reserved,null,clock_driven and day==today)
++		qa_phase=MidnightProbe.split("world.life_total",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		Accounts.daily(career, day)
++		qa_phase=MidnightProbe.split("world.accounts",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		var trading = load("res://scripts/darknet_trade.gd")
+ 		trading.daily(career,day,reserved)
++		qa_phase=MidnightProbe.split("world.darknet_trade",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		Moderation.review(career, day)
++		qa_phase=MidnightProbe.split("world.moderation",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		# Reserve the actual team calendar before forecasting or assigning
+ 		# paid shifts. Otherwise a morning plan could overlap an appointment
+@@ -1959,11 +1968,14 @@
+ 			var team_life=load("res://scripts/team_life.gd")
+ 			if tree!=null: await team_life.plan(career,day,clock_driven,tree)
+ 			else: team_life.plan(career,day,clock_driven)
++		qa_phase=MidnightProbe.split("world.team_plan",qa_phase)
+ 		var services = load("res://scripts/darknet_service.gd")
+ 		if tree!=null: await services.daily(career,day,reserved,tree)
+ 		else: services.daily(career,day,reserved)
++		qa_phase=MidnightProbe.split("world.darknet_services",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		AntiCheat.daily(career,day)
++		qa_phase=MidnightProbe.split("world.anticheat",qa_phase)
+ 		if tree!=null: await tree.process_frame
+ 		if not clock_driven:
+ 			if tree!=null:
+@@ -1977,6 +1989,7 @@
+ 			totals["last_rounds"] = 0
+ 			career["background_simulation"] = totals
+ 		var status_snapshot := LinkProfileStatus.faceit_snapshot(career,true) if not bool(career.get("_world_generation_active",false)) else {}
++		qa_phase=MidnightProbe.split("world.old_ranked_and_status_snapshot",qa_phase)
+ 		var chronicle_budget: int=Time.get_ticks_usec()
+ 		for p in career["faceit_players"]:
+ 			Chronicle.observe(p,day)
+@@ -1987,6 +2000,7 @@
+ 				await tree.process_frame
+ 				chronicle_budget=Time.get_ticks_usec()
+ 		Respect.refresh_ladder(career)
++		MidnightProbe.finish("world.chronicles_and_respect",qa_phase)
+ 	IdentityCheckpoint.finish(career)
+ 
+ static func _background_day(career: Dictionary, excluded: Array, day: int, tree: SceneTree = null) -> void:
+diff --git a/scripts/living_world.gd b/scripts/living_world.gd
+--- a/scripts/living_world.gd
++++ b/scripts/living_world.gd
+@@ -1,4 +1,6 @@
+ extends RefCounted
++
++const MidnightProbe = preload("res://tests/qa_midnight_probe_meter.gd")
+ const Special = preload("res://scripts/special_npc.gd")
+ const Chemistry = preload("res://scripts/team_chemistry.gd")
+ const Injuries = preload("res://scripts/player_injuries.gd")
+@@ -976,8 +978,10 @@
+ 	Market.state(c)
+ 	if day <= int(s["last_day"]):
+ 		return
++	var qa_phase: Array[int]=MidnightProbe.start()
+ 	# Check birthdays before any club lineups, team training or wages.
+ 	Generations.enforce_pro_age_limit(c,day)
++	qa_phase=MidnightProbe.split("life.pro_age",qa_phase)
+ 	if clocked:
+ 		s["personal_clock_day"]=day
+ 		s["sleep_slots"]={}
+@@ -1005,6 +1009,7 @@
+ 			club_competition[str(tag)]=not Activity.pending_club_fixture(c,{"career_life":{"club":str(tag)}},day).is_empty()
+ 	else:
+ 		by_id=index(c)
++	qa_phase=MidnightProbe.split("life.lineups",qa_phase)
+ 	var occupied := {}
+ 	for id in excluded:
+ 		occupied[str(id)] = true
+@@ -1069,6 +1074,7 @@
+ 				var next_role:=Roles.review_specialization(p,day)
+ 				if not next_role.is_empty():
+ 					_note(s,p,day,"%s switched role to %s."%[p["name"],next_role])
++	qa_phase=MidnightProbe.split("life.population",qa_phase)
+ 	if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
+ 		await tree.process_frame
+ 		slice_started = Time.get_ticks_usec()
+@@ -1076,6 +1082,7 @@
+ 		await Market.advance(c,day,tree,by_id)
+ 	else:
+ 		Market.advance(c,day,null,by_id)
++	qa_phase=MidnightProbe.split("life.club_window",qa_phase)
+ 	if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
+ 		await tree.process_frame
+ 	if clocked:
+@@ -1088,6 +1095,7 @@
+ 		await SkinFinance.advance(c,day,tree)
+ 	else:
+ 		SkinFinance.advance(c,day)
++	qa_phase=MidnightProbe.split("life.skin_window",qa_phase)
+ 	if Generations.review(c, day, excluded) > 0:
+ 		SkinFinance.bootstrap(c,day)
+ 		var previous_ids:=by_id
+@@ -1105,6 +1113,7 @@
+ 				AdaptiveTraining.daily(fresh,day)
+ 				_plan_personal_training(s,fresh,day)
+ 	var generation_state: Dictionary=Generations.state(c)
++	qa_phase=MidnightProbe.split("life.generations",qa_phase)
+ 	var retired_profiles: Dictionary=generation_state.get("retired",{})
+ 	var retired_ids: Array=retired_profiles.keys()
+ 	retired_ids.sort()
+@@ -1123,6 +1132,7 @@
+ 			await _mix_fixtures(s,by_id,day,rng,c,tree)
+ 		else:
+ 			_mix_fixtures(s,by_id,day,rng,c)
++	qa_phase=MidnightProbe.split("life.retired_and_mixes",qa_phase)
+ 	# Retired people leave competition, not the world. They keep aging and
+ 	# remain part of the social graph, while the active roster stays unchanged.
+ 	var social_by_id: Dictionary=by_id.duplicate()
+@@ -1135,6 +1145,7 @@
+ 		social_day(c,day,social_by_id)
+ 	s["last_day"] = day
+ 	s["days"] = int(s["days"]) + 1
++	MidnightProbe.finish("life.social",qa_phase)
+ 
+ const ProGame = preload("res://scripts/pro_game_skill.gd")
+ 

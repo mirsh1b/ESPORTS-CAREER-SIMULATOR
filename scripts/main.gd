@@ -303,6 +303,10 @@ var planner_start_minute := 0
 var planner_seconds_per_day := 0.0
 var planner_target_day := 0
 var planner_step_name := ""
+const PLANNER_DISPLAY_INTERVAL_MS := 125
+var planner_committed_stamp := -1
+var planner_display_epoch := 0
+var planner_display_last_ms := -1
 var planner_drafts: Dictionary = {}
 var planner_running := false
 var planner_profile: Dictionary = {}
@@ -5949,7 +5953,7 @@ func _advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded
 		if not excluded.has(owner): excluded.append(owner)
 	var started := Time.get_ticks_usec()
 	var interrupt := Callable(self,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),Callable(self,"_advance_live_segment").bind(get_tree()),planner_profile,Callable(),interrupt,Callable(self,"_prepare_live_segment"))
+	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),Callable(self,"_advance_live_segment").bind(get_tree()),planner_profile,_planner_settled_observer(),interrupt,Callable(self,"_prepare_live_segment"))
 	planner_profile["calendar_us"] = int(planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
 	started = Time.get_ticks_usec()
 	Aim.expire(career)
@@ -6119,6 +6123,11 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 	if idle_stamp>=0:
 		display_day=floori(float(idle_stamp)/1440.0)+1
 		minute=posmod(idle_stamp,1440)
+		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
+	# A save notification or a Stop click may occur while the next planner step is staged.
+	if display_day<1 and planner_running and planner_committed_stamp>=0:
+		display_day=floori(float(planner_committed_stamp)/1440.0)+1
+		minute=posmod(planner_committed_stamp,1440)
 		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
 	# A speed change or save notification must not jump the visual clock ahead.
 	if display_day<1 and activity_busy and activity_name=="END DAY / SLEEP" and morning_start_stamp>=0:
@@ -7586,9 +7595,62 @@ func _planner_duration(seconds: float) -> String:
 	return "%d:%02d" % [floori(float(total)/60.0), total%60]
 
 
+func _planner_settled_observer() -> Callable:
+	return Callable(self,"_planner_show_committed_step").bind(planner_display_epoch) if planner_running else Callable()
+
+
+func _planner_elapsed_minutes() -> int:
+	var start := (planner_start_day-1)*1440+planner_start_minute
+	return maxi(0,planner_committed_stamp-start)
+
+
+func _planner_goal_minutes() -> int:
+	return maxi(1,(planner_target_day-planner_start_day)*1440-planner_start_minute)
+
+
+func _planner_show_committed_step(stamp: int, epoch: int) -> void:
+	# Presentation only. Calendar owns commits and saving; a cancelled or
+	# replaced run's callbacks must never repaint the next plan.
+	if not planner_running or epoch!=planner_display_epoch or stamp<=planner_committed_stamp: return
+	planner_committed_stamp=stamp
+	activity_progress=mini(99,floori(100.0*float(_planner_elapsed_minutes())/float(_planner_goal_minutes())))
+	if active_page!="CALENDAR" or not is_instance_valid(page_container) or page_container.is_queued_for_deletion(): return
+	var now := Time.get_ticks_msec()
+	if planner_display_last_ms>=0 and now-planner_display_last_ms<PLANNER_DISPLAY_INTERVAL_MS: return
+	planner_display_last_ms=now
+	_refresh_planner_estimate()
+	_refresh_planner_running_status(page_container.find_child("CalendarSimulationStatus",true,false) as Label)
+	if is_instance_valid(calendar_status_label) and not calendar_status_label.is_queued_for_deletion():
+		_display_calendar_minute(stamp)
+	if is_instance_valid(calendar_progress_label) and not calendar_progress_label.is_queued_for_deletion():
+		calendar_progress_label.text=_time_activity_caption()+"  ·  %d%%"%activity_progress
+	if is_instance_valid(global_clock_status) and not global_clock_status.is_queued_for_deletion():
+		var minute := posmod(stamp,1440)
+		_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,floori(float(stamp)/1440.0)+1)
+
+
+func _refresh_planner_running_status(status: Label) -> void:
+	if not is_instance_valid(status) or status.is_queued_for_deletion() or planner_committed_stamp<0: return
+	var day := floori(float(planner_committed_stamp)/1440.0)+1
+	var target := planner_target_day-planner_start_day
+	var done := clampi(day-planner_start_day,0,target)
+	var stamp := Calendar.date_text(day)+"  "+Calendar.clock_text(posmod(planner_committed_stamp,1440))
+	var ru := ui_language=="ru"
+	var message := ("%d / %d дней · %s" if ru else "%d / %d days · %s") % [done,target,stamp]
+	var wallet: Variant = career.get("pro_career")
+	if wallet is Dictionary and Planner.Coach.tier(wallet,planner_committed_stamp)==0:
+		message += " · " + ("Срок тренера истёк. Завершаем шаг." if ru else "Coach access expired. Finishing the step.")
+	elif planner_cancel:
+		message += " · " + ("Остановка…" if ru else "Stopping…")
+	elif not planner_step_name.is_empty():
+		message += " · " + _t(planner_step_name)
+	if status.text!=message: status.text=message
+
+
 func _refresh_planner_estimate() -> void:
+	if not is_instance_valid(page_container) or page_container.is_queued_for_deletion(): return
 	var panel := page_container.find_child("CalendarSimulationMetrics",true,false) as Control
-	if not is_instance_valid(panel): return
+	if not is_instance_valid(panel) or panel.is_queued_for_deletion(): return
 	panel.visible = planner_running or planner_days>0
 	var ru := ui_language=="ru"
 	var remaining := float(planner_days)
@@ -7597,13 +7659,12 @@ func _refresh_planner_estimate() -> void:
 	var completed := 0
 	var target := planner_days
 	if planner_running:
-		var minute := int(Calendar.state(career)["minute"])
-		var advanced := maxi(0,(int(career["day"])-planner_start_day)*1440+minute-planner_start_minute)
-		var total := maxi(1,(planner_target_day-planner_start_day)*1440-planner_start_minute)
+		var advanced := _planner_elapsed_minutes()
+		var total := _planner_goal_minutes()
 		remaining = float(maxi(0,total-advanced))/1440.0
-		fraction = clampf(float(advanced)/float(total),0.0,1.0)
-		completed = clampi(int(career["day"])-planner_start_day,0,planner_target_day-planner_start_day)
+		fraction = minf(float(advanced)/float(total),0.99)
 		target = planner_target_day-planner_start_day
+		completed = clampi(floori(float(planner_committed_stamp)/1440.0)+1-planner_start_day,0,target)
 		if advanced>=60 and planner_started_usec>0 and planner_step_name!="SAVE" and not planner_cancel:
 			rate = float(Time.get_ticks_usec()-planner_started_usec)*1440.0/(1000000.0*float(advanced))
 			planner_seconds_per_day = rate
@@ -7613,12 +7674,14 @@ func _refresh_planner_estimate() -> void:
 	var detail := panel.find_child("CalendarETADetail",true,false) as Label
 	var progress := panel.find_child("CalendarSimulationProgress",true,false) as ProgressBar
 	if is_instance_valid(count): count.text = "%d / %d" % [completed,target]
-	if is_instance_valid(eta): eta.text = _planner_duration(rate*remaining) if rate>0.0 else "—"
+	if is_instance_valid(eta): eta.text = _planner_duration(rate*remaining) if rate>0.0 and remaining>0.0 and not (planner_running and planner_cancel) else "—"
 	if is_instance_valid(pace): pace.text = _planner_duration(rate) if rate>0.0 else "—"
 	if is_instance_valid(progress): progress.value = fraction*100.0
 	if is_instance_valid(detail):
 		if planner_running and planner_cancel:
 			detail.text = "Остановка запрошена · завершаем безопасный шаг…" if ru else "Stop requested · settling the current step…"
+		elif planner_running and remaining<=0.0:
+			detail.text = "Завершаем текущий шаг…" if ru else "Settling the current step…"
 		elif rate<=0.0:
 			detail.text = "Оценка появится после первого игрового часа." if ru else "Estimate available after the first simulated hour."
 		else:
@@ -7626,7 +7689,7 @@ func _refresh_planner_estimate() -> void:
 
 
 func _refresh_planner_controls() -> void:
-	if active_page != "CALENDAR" or not is_instance_valid(page_container):
+	if active_page != "CALENDAR" or not is_instance_valid(page_container) or page_container.is_queued_for_deletion():
 		return
 	var status := page_container.find_child("CalendarSimulationStatus",true,false) as Label
 	var licensed := Planner.has_coach(career)
@@ -7639,14 +7702,7 @@ func _refresh_planner_controls() -> void:
 	var ru := ui_language == "ru"
 	if is_instance_valid(status):
 		if planner_running:
-			var done := clampi(day-planner_start_day,0,planner_target_day-planner_start_day)
-			status.text = ("%d / %d дней · %s" if ru else "%d / %d days · %s") % [done,planner_target_day-planner_start_day,Calendar.stamp(career)]
-			if not licensed:
-				status.text += " · Срок действия тренера истёк. Завершаем текущий шаг."
-			elif planner_cancel:
-				status.text += " · " + ("Остановка…" if ru else "Stopping…")
-			elif not planner_step_name.is_empty():
-				status.text += " · " + _t(planner_step_name)
+			_refresh_planner_running_status(status)
 		elif not licensed:
 			status.text="Необходим тренер CYBERSHOKE."
 		elif pending>0:
@@ -7715,6 +7771,9 @@ func _simulate_calendar_days() -> void:
 	planner_start_minute = int(Calendar.state(career)["minute"])
 	planner_started_usec = Time.get_ticks_usec()
 	planner_target_day = target
+	planner_committed_stamp = (planner_start_day-1)*1440+planner_start_minute
+	planner_display_epoch += 1
+	planner_display_last_ms = -1
 	planner_step_name = ""
 	_show_page("CALENDAR")
 	await get_tree().process_frame
@@ -7724,7 +7783,6 @@ func _simulate_calendar_days() -> void:
 		if Calendar.stamp(career)==old_stamp:
 			planner_cancel = true
 			break
-		activity_progress = clampi(roundi(100.0*float(int(career["day"])-int(before["day"]))/float(days)),0,100)
 		_sample_runtime_memory()
 		# A planner step is fully settled: checkpoint only if the wall-clock timer is due.
 		if not planner_cancel and not close_requested and Time.get_ticks_msec() >= next_autosave_ms:
@@ -7748,6 +7806,7 @@ func _simulate_calendar_days() -> void:
 	planner_profile["save_queued"] = final_queued
 	print("PLANNER_PROFILE ",JSON.stringify(planner_profile))
 	planner_running = false
+	planner_committed_stamp = -1
 	planner_days = 0
 	planner_step_name = ""
 	planner_day = int(career["day"])
@@ -7873,10 +7932,10 @@ func _refresh_calendar_dashboard(s: Dictionary, settled_date: bool = true) -> vo
 	if active_page!="CALENDAR" or not is_instance_valid(calendar_dashboard.get("root")): return
 	var root := calendar_dashboard.get("root") as Control
 	if not is_instance_valid(root) or root.is_queued_for_deletion(): return
-	var idle_stamp := _visible_idle_stamp() if settled_date else -1
-	var shown_minute := posmod(idle_stamp,1440) if idle_stamp>=0 else int(s["minute"])
+	var shown_stamp := (planner_committed_stamp if planner_running else _visible_idle_stamp()) if settled_date else -1
+	var shown_minute := posmod(shown_stamp,1440) if shown_stamp>=0 else int(s["minute"])
 	if settled_date and is_instance_valid(calendar_status_label):
-		var stamp := Calendar.display_date(floori(float(idle_stamp)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if idle_stamp>=0 else Calendar.display_stamp(career,ui_language)
+		var stamp := Calendar.display_date(floori(float(shown_stamp)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if shown_stamp>=0 else Calendar.display_stamp(career,ui_language)
 		if calendar_status_label.text!=stamp: calendar_status_label.text=stamp
 	if is_instance_valid(calendar_progress_label):
 		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))

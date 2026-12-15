@@ -4,6 +4,7 @@ extends CanvasLayer
 # no save callback and never sends its profiles, results or lobby settings.
 signal career_requested(base: Dictionary,values: Dictionary)
 signal relations_requested
+signal write_settled(success: bool)
 signal skills_requested(query: String,position: int)
 
 const Trial = preload("res://scripts/practice/round.gd")
@@ -519,15 +520,17 @@ func save_result(error: String,values: Dictionary) -> void:
 		_writing_relations=false
 		_relations_note.text="Отношения сохранены. Игроков: %d."%_relations_count if error.is_empty() else error
 		_relations_note.add_theme_color_override("font_color",TEAL if error.is_empty() else AMBER)
-		return
-	if not error.is_empty():
+	elif not error.is_empty():
 		_warn(error)
-		return
-	_base=values.duplicate()
-	_read_skills(_index)
-	for key in _current_labels: _current_labels[key].text=_number(_base[key])
-	_preset(-1)
-	_prompt.text="Характеристики сохранены в текущей карьере."
+	else:
+		_base=values.duplicate()
+		_read_skills(_index)
+		for key in _current_labels: _current_labels[key].text=_number(_base[key])
+		_preset(-1)
+		_prompt.text="Характеристики сохранены в текущей карьере."
+	# The host has now either published the candidate to its live profile
+	# or returned an error. Only now may an exit capture the live profile.
+	write_settled.emit(error.is_empty())
 
 func _warn(message: String) -> void:
 	_prompt.text=message
@@ -686,11 +689,15 @@ func _input(event: InputEvent) -> void:
 	if _trial!=null: _dm_leave()
 	else: _close()
 
+# The host owns WM_CLOSE_REQUEST. Relinquish this layer's pause before
+# the host takes its own, regardless of scene-tree notification order.
+func close_for_exit() -> void:
+	if _saving: return
+	_close()
+	_release_pause()
+
 func _notification(what: int) -> void:
-	if what==NOTIFICATION_WM_CLOSE_REQUEST and _owns_pause and not _saving:
-		_close()
-		_release_pause()
-	elif what==NOTIFICATION_APPLICATION_FOCUS_OUT and _trial!=null and not dm_paused:
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and _trial!=null and not dm_paused:
 		_toggle_pause()
 
 func _release_focus() -> void:

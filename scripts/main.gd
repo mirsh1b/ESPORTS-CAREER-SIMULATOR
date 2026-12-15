@@ -6443,6 +6443,23 @@ func prepare_close() -> bool:
 		return false
 	if closing_career: return false
 	if not startup_complete or career.is_empty(): return true
+	var studio := get_node_or_null("DrillStudio")
+	if is_instance_valid(studio) and studio.has_method("close_for_exit"):
+		# A confirmed editor write owns a detached candidate. Serializing the
+		# still-old live career now could overwrite that edit on disk.
+		if studio.call("editor_ready",true):
+			closing_career = true
+			_stay_after_exit_save = false
+			_show_exit_dialog()
+			exit_dialog.call("set_saving",false)
+			exit_dialog.call("set_write_stage","Дожидаемся записи изменений редактора.")
+			var applied: bool = await Signal(studio,"write_settled")
+			closing_career = false
+			if not applied or _stay_after_exit_save:
+				_stay_after_exit_save = false
+				exit_dialog.hide()
+				return false
+		studio.call("close_for_exit")
 	_close_save_failed = false
 	# Searches and unstarted role selection can be cancelled safely.
 	# Do not rebuild a page just before saving and quitting.

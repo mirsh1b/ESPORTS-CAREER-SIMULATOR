@@ -30,6 +30,7 @@ var width:float
 var selected:int
 var counts:Dictionary
 var cup_index:Dictionary
+var archive_snapshot:Dictionary
 var cup_mode:=false
 var pending:=false
 var search:LineEdit
@@ -47,7 +48,12 @@ func show_view(ui,options:Dictionary,source:Array,top:String,detail:bool,limit:i
 	custom_minimum_size=Vector2(1840,(149 if article else 942) if cup_mode else (184 if article else 1056))
 	size_flags_vertical=Control.SIZE_FILL if article else Control.SIZE_EXPAND_FILL
 	var archive:=Scene.archive_cache(ui)
-	cup_index=Cups.catalog(ui.career,archive)
+	# A map click from this workspace does not alter a bracket or its archive.
+	# Reuse the already validated index instead of hashing all editions again
+	# in the input handler. A fresh workspace or archive always revalidates.
+	if filtered_view!="match" or not article or not is_same(archive,archive_snapshot) or cup_index.is_empty():
+		cup_index=Cups.catalog(ui.career,archive)
+	archive_snapshot=archive
 	var inventory: Dictionary=archive.inventory
 	counts={"players":inventory.players,"teams":inventory.teams.size(),"events":cup_index.groups.size(),"results":archive.valid.size()}
 	if not article: _prepare()

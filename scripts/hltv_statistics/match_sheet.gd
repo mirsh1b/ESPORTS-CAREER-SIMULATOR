@@ -27,14 +27,16 @@ var host
 var entry:Dictionary
 var send:Callable
 var pending:=false
+var rendered_width:=-1
 
 func setup(ui,m:Dictionary,callback:Callable)->void:
 	host=ui
 	entry=m
 	send=callback
+	rendered_width=-1
 	custom_minimum_size=Vector2(1690,698)
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	resized.connect(_queue_layout)
+	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
 	_queue_layout()
 
 func _queue_layout()->void:
@@ -44,7 +46,12 @@ func _queue_layout()->void:
 
 func _render()->void:
 	pending=false
-	if not is_inside_tree() or size.x<450:return
+	if not is_inside_tree() or is_queued_for_deletion() or size.x<450:return
+	# This fixed-height sheet lays out by width only. A vertical resize does
+	# not need a second decode/layout of the same photo and 10 player rows.
+	var pixels:=roundi(size.x)
+	if rendered_width==pixels: return
+	rendered_width=pixels
 	K.wipe(self)
 	var w:=size.x
 	var mid:=w*0.5

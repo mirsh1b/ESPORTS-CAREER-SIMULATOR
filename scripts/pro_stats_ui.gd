@@ -195,7 +195,7 @@ static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Di
 				edition=str(board.cup_index.by_map.get(int(opts["match"]),CupIndex.ALL))
 			_group(ui,body,opts,key,str(d.name),edition)
 			return
-		"match": _match(ui,body,opts,int(d.id));return
+		"match": _queue_map_link(ui,body,opts,int(d.id));return
 		"selection":
 			opts["selection_"+v]=str(d.value)
 			_render(ui,body,opts)
@@ -294,6 +294,19 @@ static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_na
 	var days:=int(opts.get("days",0)) if opts.view=="players" else 0
 	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":days,"history_map":"","history_outcome":"","history_order":"date"})
 
+static func _queue_map_link(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
+	if id<=0 or body.has_meta("hltv_pending_map_link"): return
+	# Detaching the pressed row destroys its mouse/focus target. Finish this
+	# input packet before replacing the sheet and coalesce duplicate activation.
+	body.set_meta("hltv_pending_map_link",true)
+	_open_queued_map.call_deferred(ui,body,opts,id,int(body.get_meta("hltv_render_epoch",0)))
+
+static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epoch: int) -> void:
+	if not is_instance_valid(ui) or not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion(): return
+	body.remove_meta("hltv_pending_map_link")
+	if epoch!=int(body.get_meta("hltv_render_epoch",0)): return
+	_match(ui,body,opts,id)
+
 static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int) -> void:
 	_enter(ui,body,opts,"match",{"match":id})
 
@@ -303,6 +316,7 @@ static func _group(ui,body: VBoxContainer,opts: Dictionary,key: String,name: Str
 static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	if not is_instance_valid(body):
 		return
+	body.set_meta("hltv_render_epoch",int(body.get_meta("hltv_render_epoch",0))+1)
 	body.set_meta("pro_stats_view",str(opts["view"]))
 	body.set_meta("hltv_page",int(opts["page"]))
 	body.set_meta("hltv_player",str(opts["player"]))
@@ -330,7 +344,7 @@ static func _render(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		body.add_child(ui._label("Архив хранит последние %d официальных карт."%Stats.MAX_MAPS,16,MUTED,false))
 	match str(opts.view):
 		"player": _player_view(ui,body,opts)
-		"match": _match_view(ui,body,opts,maps)
+		"match": _match_view(ui,body,opts)
 		"group": _group_view(ui,body,opts,maps)
 
 static func _cell(ui,parent: Control,value: String,width: int,color: Color = WHITE) -> void:
@@ -992,14 +1006,11 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 	if flow.get_child_count()==0:
 		stack.add_child(ui._label("Нет событий убийств в заключительном раунде.",11,BROADCAST_MUTED,false))
 
-static func _match_view(ui,body: VBoxContainer,opts: Dictionary,maps: Array) -> void:
+static func _match_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	_back_button(ui,body,opts)
 	var id:=int(opts["match"])
-	var report: Dictionary={}
-	for m in maps:
-		if int(m["id"])==id:
-			report=m
-			break
+	var board:=body.get_meta("board") as LiveSheet
+	var report: Dictionary=board.cup_index.get("by_serial",{}).get(id,{})
 	# The report, not any global aggregate, can also read a club-only map.
 	# Do not validate that reserve or concatenate both archives for a hit.
 	if report.is_empty():

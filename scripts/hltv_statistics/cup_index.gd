@@ -115,7 +115,7 @@ static func catalog(c:Dictionary,cache:Dictionary)->Dictionary:
 	# Map revision is already part of archive_cache. A forfeit, qualification
 	# or champion can change without another map; include public cup facts too.
 	var revision:=hash(cups)
-	if cache.get("cup_revision")==revision and cache.get("cup_index") is Dictionary:
+	if cache.get("cup_revision")==revision and cache.get("cup_index") is Dictionary and cache.cup_index.has("by_serial"):
 		return cache.cup_index
 	var days:Dictionary={}
 	for cup in cups.values():
@@ -123,8 +123,12 @@ static func catalog(c:Dictionary,cache:Dictionary)->Dictionary:
 			var key:=_day_key(cup.name,cup.tier,int(cup.start)+i)
 			if not days.has(key):days[key]=[]
 			days[key].append(cup)
-	var index:={"cups":cups,"by_map":{},"groups":[],"by_key":{},"no_maps":[]}
-	for m in cache.valid:index.by_map[int(m.id)]=_cup_key(m,days)
+	var index:={"cups":cups,"by_map":{},"by_serial":{},"groups":[],"by_key":{},"no_maps":[]}
+	for m in cache.valid:
+		var serial:=int(m.id)
+		index.by_map[serial]=_cup_key(m,days)
+		# Store references, not copies: archive_cache already validated unique serials.
+		index.by_serial[serial]=m
 	# The first live BO1 and a cup decided entirely by forfeits have no
 	# official maps yet. Show the real bracket, not fictional map receipts.
 	for cup in cups.values():

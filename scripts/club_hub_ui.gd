@@ -387,7 +387,7 @@ static func member(ui,parent: Control,p: Dictionary,deal: Dictionary,assignment:
 	member_link.tooltip_text+="\n"+str(roles.hint)
 	var salary:="$%d / нед."%(int(deal.daily)*7) if deal.has("daily") else "—"
 	var expiry:=Calendar.date_text(int(deal.end)) if int(deal.get("end",0))>0 else "—"
-	Sheet.text(contract,"%.1f OVR   ·   %s   ·   %s"%[Attributes.overall(Attributes.ensure(p.duplicate(true))),salary,expiry],15,Sheet.K.INK,false,-1)
+	Sheet.text(contract,"%s   ·   %s"%[salary,expiry],15,Sheet.K.INK,false,-1)
 	contract.tooltip_text="Рейтинг игрока, зарплата за неделю и дата окончания контракта"
 	HLTVScene.faceit_strip(ui,details,str(p.id),p,false)
 	var faceit:=details.get_child(-1) as Button

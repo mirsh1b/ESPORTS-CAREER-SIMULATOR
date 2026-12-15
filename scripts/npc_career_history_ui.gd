@@ -40,6 +40,9 @@ static func _metric(ui, parent: Control, heading: String, value: String, hint: S
 
 static func build(ui,parent: Control,p: Dictionary) -> Dictionary:
 	var report := Chronicle.report(ui.career,p)
+	var id:=str(p.get("id",""))
+	report["profile_id"]=id
+	if id!="you": report["samples"]=_public_samples(report["samples"])
 	var root := HUD.panel(ui,parent,"ХРОНИКА КАРЬЕРЫ / ДОСЬЕ ИГРОКА",Color("#a34c25"))
 	root.name = "NPCCareerChronicle"
 	root.add_theme_constant_override("separation",6)
@@ -54,7 +57,7 @@ static func build(ui,parent: Control,p: Dictionary) -> Dictionary:
 	HUD.metric(ui,summary,"УЧТЁННАЯ ЗАРПЛАТА","$%d"%int(report["wages"]),HUD.GREEN)
 	HUD.metric(ui,summary,"УЧТЁННЫЕ ПРИЗОВЫЕ","$%d"%int(report["prizes"]),HUD.CYAN)
 	var note := line(ui,root,"Данные с игрового дня %d · более ранние сведения могут отсутствовать" % int(report["since"]),MUTED,11)
-	note.tooltip_text="Если в старом сохранении нет сведений об OVR, зарплатах или командах, они не отображаются."
+	note.tooltip_text="Если в старом сохранении нет сведений об OVR, зарплатах или командах, они не отображаются." if id=="you" else "Если в старом сохранении нет сведений о рейтинге, зарплатах или командах, они не отображаются."
 	note.mouse_filter=Control.MOUSE_FILTER_PASS
 	root.add_child(HSeparator.new())
 	var tabs := HFlowContainer.new()
@@ -66,8 +69,6 @@ static func build(ui,parent: Control,p: Dictionary) -> Dictionary:
 	body.add_theme_constant_override("separation",5)
 	root.add_child(body)
 	var options := {"OVERVIEW":"Динамика","TEAMS":"Команды","MATCHES":"Лучшие матчи","PHASES":"Подъёмы и спады","SEASONS":"Сезоны","HONORS":"Награды"}
-	var id := str(p["id"])
-	report["profile_id"]=id
 	report["seasons"] = archived_seasons(ui.career,id)
 	for key in options:
 		var section := str(key)
@@ -151,13 +152,22 @@ static func _render(ui,body: VBoxContainer,report: Dictionary,id: String,section
 			if seasonal.get_child_count()==1:
 				line(ui,seasonal,"Пока нет зафиксированных наград сезона.",MUTED,12)
 
+# The graph model for a public NPC contains no hidden third column.
+# Keep the saved chronicle and the controlled player's graph intact.
+static func _public_samples(points: Array) -> Array:
+	var visible: Array=[]
+	for point in points:
+		if point is Array and point.size()>=2: visible.append([point[0],point[1]])
+	return visible
+
 static func _overview(ui,body: Control,report: Dictionary) -> void:
-	var points: Array = report["samples"]
+	var points: Array=report["samples"]
+	var own: bool=str(report.get("profile_id",""))=="you"
 	var charts := HFlowContainer.new()
 	charts.add_theme_constant_override("h_separation",12)
 	charts.add_theme_constant_override("v_separation",6)
 	body.add_child(charts)
-	for column in [1,2]:
+	for column in ([1,2] if own else [1]):
 		var chart_box := HUD.panel(ui,charts)
 		(chart_box.get_parent().get_parent() as Control).custom_minimum_size.x=238
 		line(ui,chart_box,"ELO" if column==1 else "OVR",INK,14,true)
@@ -177,18 +187,25 @@ static func _overview(ui,body: Control,report: Dictionary) -> void:
 				worst=minf(worst,float(row[column])/divisor)
 			var delta := (float(known[-1][column])-float(known[0][column]))/divisor
 			line(ui,chart_box,"Пик %.1f · мин. %.1f · %+.1f" % [best,worst,delta],GREEN if delta>=0 else RED,11)
+	if points.is_empty():
+		line(ui,body,"Динамика за 28 дней: пока мало данных.",MUTED,12)
+		return
 	var current: Array=points[-1]
 	var previous: Array=[]
 	for sample in points:
-		if int(sample[0])>=int(current[0])-28 and float(sample[2])>=0.0:
+		if int(sample[0])>=int(current[0])-28 and float(sample[2 if own else 1])>=0.0:
 			previous=sample
 			break
-	if not previous.is_empty() and int(previous[0])<int(current[0]):
-		var ovr_delta := (float(current[2])-float(previous[2]))/10.0
-		var elo_delta := int(current[1])-int(previous[1])
-		line(ui,body,"Изменение за %d дн.: OVR %+.1f · ELO %+d" % [int(current[0])-int(previous[0]),ovr_delta,elo_delta],GREEN if ovr_delta>=0 else RED,12)
-	else:
+	if previous.is_empty() or int(previous[0])>=int(current[0]):
 		line(ui,body,"Динамика за 28 дней: пока мало данных.",MUTED,12)
+		return
+	var days:=int(current[0])-int(previous[0])
+	var elo_delta:=int(current[1])-int(previous[1])
+	if own:
+		var ovr_delta:=(float(current[2])-float(previous[2]))/10.0
+		line(ui,body,"Изменение за %d дн.: OVR %+.1f · ELO %+d" % [days,ovr_delta,elo_delta],GREEN if ovr_delta>=0 else RED,12)
+	else:
+		line(ui,body,"Изменение за %d дн.: ELO %+d" % [days,elo_delta],GREEN if elo_delta>=0 else RED,12)
 
 static func _list(ui,body: VBoxContainer,report: Dictionary,id: String,section: String,page: int,rows: Array) -> void:
 	if rows.is_empty():

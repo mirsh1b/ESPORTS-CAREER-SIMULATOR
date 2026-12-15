@@ -230,7 +230,7 @@ func _run() -> void:
 	var panel := game.find_child("NPCCareerChronicle",true,false) as Control
 	assert(is_instance_valid(panel) and panel.is_visible_in_tree())
 	assert(panel.find_child("CareerEloGraph",true,false)!=null)
-	assert(panel.find_child("CareerOvrGraph",true,false)!=null)
+	assert(panel.find_child("CareerOvrGraph",true,false)==null,"A public NPC chronicle must not show historical OVR")
 	var scroll := game.get("page_scroll") as ScrollContainer
 	scroll.scroll_vertical=0
 	for frame in range(5): await process_frame

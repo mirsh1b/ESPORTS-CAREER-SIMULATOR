@@ -319,6 +319,29 @@ static func _finance(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		Design.separator(rows)
 
+static func _roster_by_name(a: Dictionary,b: Dictionary,names: Dictionary) -> bool:
+	var a_id:=str(a.get("id",""))
+	var b_id:=str(b.get("id",""))
+	var a_name:=str(names.get(a_id,"")).to_lower()
+	var b_name:=str(names.get(b_id,"")).to_lower()
+	return a_name<b_name if a_name!=b_name else a_id<b_id
+
+# The default grouping uses the already visible lineup membership, not
+# individual OVR or a side channel via colors, order or tooltips.
+static func _roster_by_lineup(a: Dictionary,b: Dictionary,starters: Dictionary,names: Dictionary) -> bool:
+	var a_start:=starters.has(str(a.get("id","")))
+	var b_start:=starters.has(str(b.get("id","")))
+	if a_start!=b_start: return a_start
+	return _roster_by_name(a,b,names)
+
+static func _roster_player_summary(id: String,person: Dictionary,share: float) -> Dictionary:
+	var public_share: String="%.1f%% ФОТ"%share
+	var pay_tip: String="Доля дневной зарплаты в фонде клуба."
+	if id!="you": return {"text":public_share,"ink":MUTED,"tip":pay_tip}
+	var ovr:=Attributes.overall(Attributes.ensure(person.duplicate(true)))
+	var ink:=GREEN if ovr>=75.0 else (GOLD if ovr>=55.0 else RED)
+	return {"text":"%.0f OVR  ·  %s"%[ovr,public_share],"ink":ink,"tip":"Твой общий рейтинг. "+pay_tip,"ovr":ovr}
+
 static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	_club_header(ui,parent,tag,b)
 	var c: Dictionary=ui.career
@@ -335,6 +358,7 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		player_deal["role"]=str(c.get("preferred_role","ENTRY"))
 		deals.append(player_deal)
 	var valid_deals: Array=[]
+	var visible_names: Dictionary={}
 	var overall_total:=0.0
 	var overall_count:=0
 	var starter_count:=0
@@ -346,6 +370,7 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		var person:=World.profile(c,id)
 		if person.is_empty() and id!="you": continue
 		valid_deals.append(deal)
+		visible_names[id]=str(person.get("name",c.get("player_name","")))
 		overall_total+=Attributes.overall(Attributes.ensure(person.duplicate(true)))
 		overall_count+=1
 		if starters.has(id): starter_count+=1
@@ -389,7 +414,7 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 	var sort:=OptionButton.new()
 	sort.name="MarketRosterSort"
 	sort.custom_minimum_size=Vector2(165,36)
-	for title in ["Сильнейшие OVR","Зарплата ↓","Контракт истекает","По имени"]: sort.add_item(title)
+	for title in ["Основа, затем запас","Зарплата ↓","Контракт истекает","По имени"]: sort.add_item(title)
 	sort.select(clampi(int(ui.get_meta("market_roster_sort",0)),0,3))
 	controls.add_child(sort)
 	_text(card,"Зарплата распределена по силе игроков; общий фонд клуба не меняется.",12,MUTED,false,true)
@@ -405,10 +430,9 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 		var needle:=search.text.strip_edges().to_lower()
 		for deal in valid_deals:
 			var id:=str(deal.get("id",""))
-			var person:=World.profile(c,id)
 			var starting:=starters.has(id)
 			var role:=str(deal.get("role",""))
-			var name:=str(person.get("name",c.get("player_name","")))
+			var name:=str(visible_names.get(id,""))
 			if status.selected==1 and not starting: continue
 			if status.selected==2 and starting: continue
 			if not needle.is_empty() and not (name+" "+role+" "+Roles.title(role,ui.ui_language=="ru")).to_lower().contains(needle): continue
@@ -418,19 +442,13 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 				visible.sort_custom(func(a: Dictionary,other: Dictionary) -> bool: return int(a.get("daily",0))>int(other.get("daily",0)))
 			2:
 				visible.sort_custom(func(a: Dictionary,other: Dictionary) -> bool: return int(a.get("end",999999))<int(other.get("end",999999)))
-			3:
-				visible.sort_custom(func(a: Dictionary,other: Dictionary) -> bool: return str(World.profile(c,str(a.get("id",""))).get("name","")).to_lower()<str(World.profile(c,str(other.get("id",""))).get("name","")).to_lower())
-			_:
-				visible.sort_custom(func(a: Dictionary,other: Dictionary) -> bool:
-					var pa:=World.profile(c,str(a.get("id","")))
-					var pb:=World.profile(c,str(other.get("id","")))
-					return Attributes.overall(Attributes.ensure(pa.duplicate(true)))>Attributes.overall(Attributes.ensure(pb.duplicate(true))))
+			3: visible.sort_custom(_roster_by_name.bind(visible_names))
+			_: visible.sort_custom(_roster_by_lineup.bind(starters,visible_names))
 		for deal in visible:
 			var id:=str(deal["id"])
 			var person:=World.profile(c,id)
 			var role:=str(deal.get("role",""))
 			var starting:=starters.has(id)
-			var overall:=Attributes.overall(Attributes.ensure(person.duplicate(true)))
 			var daily:=int(deal.get("daily",0))
 			var share:=100.0*float(daily)/float(maxi(1,payroll))
 			var tile:=TeamBackdrops.surface(rows,tag,9)
@@ -446,12 +464,14 @@ static func _roster(ui,parent: Control,b: Dictionary,tag: String) -> void:
 			info.add_child(nick)
 			ClubBadge.attach_current(ui,nick,id,true)
 			_text(info,Roles.title(role,ui.ui_language=="ru")+"  ·  "+("ОСНОВА" if starting else "ЗАПАС"),13,Roles.ink(role),true)
-			var detail:=_text(info,"%.0f OVR  ·  %.1f%% ФОТ"%[overall,share],12,GREEN if overall>=75.0 else GOLD if overall>=55.0 else RED,true)
-			detail.tooltip_text="Общий рейтинг игрока и доля его дневной зарплаты в фонде клуба."
+			var summary_row:=_roster_player_summary(id,person,share)
+			var detail:=_text(info,str(summary_row["text"]),12,summary_row["ink"],true)
+			detail.name="MarketRosterPayrollShare"
+			detail.tooltip_text=str(summary_row["tip"])
 			AgeUI.chip(info,person,int(c.get("day",1)),ui.ui_language,BLUE,11)
 			var stats:=Design.row(line,Design.width(ui)>=760.0,7)
 			stats.size_flags_stretch_ratio=1.75
-			_metric(stats,"ОВЕРАЛЛ","%.0f"%overall,GREEN if overall>=75.0 else GOLD if overall>=55.0 else RED,21)
+			if summary_row.has("ovr"): _metric(stats,"ОВЕРАЛЛ","%.0f"%float(summary_row["ovr"]),summary_row["ink"],21)
 			_metric(stats,"В НЕДЕЛЮ",_money(daily*7),GOLD,21)
 			_metric(stats,"ФОРМА","%.2f"%float(deal.get("form",1.0)),BLUE,21)
 			_metric(stats,"КОНТРАКТ","День %d"%int(deal.get("end",0)) if deal.has("end") else "—",INK,21)

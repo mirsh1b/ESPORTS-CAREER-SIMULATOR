@@ -890,9 +890,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 		role_button.text=_profile_role_glyph(role_key)+"  "+RoleChoice.title(role_key,ru)+("   ▴" if role_detail.visible else "   ▾")
 		role_button.tooltip_text=localized_text(ui,"Hide role profile","Скрыть профиль роли") if role_detail.visible else RoleChoice.description(role_key,ru)
 	)
-	var ovr := Attributes.overall(development)
-	var skill_label := label(ui,details,"%.1f OVR" % ovr,27,color(ovr),true)
-	emphasize(skill_label)
+	_own_ovr(ui,details,p,development)
 	if not bool(p.get("is_alias",false)):
 		var pro_level := Attributes.ProGame.level(development)
 		var pro_status:=Attributes.ProGame.label(pro_level,ui.ui_language=="ru")
@@ -1119,6 +1117,28 @@ static func history(ui, parent: Control, p: Dictionary, recorded_maps: Variant=n
 	chart.configure("TREND",values,PackedStringArray([localized_text(ui,"NO RATED MATCHES YET","ПОКА НЕТ МАТЧЕЙ С РЕЙТИНГОМ"),localized_text(ui,"OLDER → NEWER","РАНЬШЕ → ПОЗЖЕ")]))
 	panel.add_child(chart)
 
+# Knowing a profile to 100% unlocks the Scout HUD's displayed skill
+# estimates, not the underlying overall rating in public profile pages.
+static func _own_ovr(ui,parent: Control,p: Dictionary,development: Dictionary) -> void:
+	if str(p.get("id",""))!="you": return
+	var ovr:=Attributes.overall(development)
+	var rating_label:=label(ui,parent,"%.1f OVR" % ovr,27,color(ovr),true)
+	rating_label.name="ProfileOwnOvr"
+	emphasize(rating_label)
+
+static func _comparison_elo(p: Dictionary) -> int:
+	if bool(p.get("faceit_no_account",false)): return -1
+	var value: Variant=p.get("elo")
+	if value is int or (value is float and is_finite(value)):
+		return int(value) if int(value)>=100 else -1
+	return -1
+
+static func _comparison_order(a: Dictionary,b: Dictionary) -> bool:
+	var a_elo:=_comparison_elo(a)
+	var b_elo:=_comparison_elo(b)
+	if a_elo!=b_elo: return a_elo>b_elo
+	return str(a.get("id",""))<str(b.get("id",""))
+
 static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int, row_context: Dictionary = {}) -> void:
 	var tag := club_tag(ui.career,p)
 	var teammates: Array = []
@@ -1130,7 +1150,7 @@ static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int
 		same_team = teammates.size() > 1
 	var candidates: Array = []
 	if same_team:
-		teammates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(a["skill"]) > float(b["skill"]))
+		teammates.sort_custom(_comparison_order)
 		for candidate in teammates:
 			if candidate["id"]!=p["id"] and candidates.size()<4:
 				candidates.append(candidate)
@@ -1141,12 +1161,12 @@ static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int
 				if i>=0 and i<ladder.size() and ladder[i]["id"]!=p["id"] and candidates.size()<4:
 					candidates.append(ladder[i])
 	candidates.append(p)
-	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(a["skill"]) > float(b["skill"]))
-	var panel: VBoxContainer = ui._card(parent,localized_text(ui,"PLAYER COMPARISON","СРАВНЕНИЕ ИГРОКОВ"),localized_text(ui,"CLUB / OVR","КЛУБ / OVR") if same_team else localized_text(ui,"NEARBY FACEIT RANKS / OVR","СОСЕДИ ПО РЕЙТИНГУ FACEIT / OVR"),0)
+	candidates.sort_custom(_comparison_order)
+	var panel: VBoxContainer = ui._card(parent,localized_text(ui,"PLAYER COMPARISON","СРАВНЕНИЕ ИГРОКОВ"),localized_text(ui,"CLUB / FACEIT ELO","КЛУБ / FACEIT ELO") if same_team else localized_text(ui,"NEARBY FACEIT RANKS / ELO","СОСЕДИ ПО РЕЙТИНГУ FACEIT / ELO"),0)
 	panel.name = "ProfileComparison"
 	for candidate in candidates:
 		var selected: bool = candidate["id"]==p["id"]
-		var value := float(candidate["skill"])
+		var elo:=_comparison_elo(candidate)
 		var row := HBoxContainer.new()
 		panel.add_child(row)
 		var button: Button = ui._profile_button(str(candidate["id"]),str(candidate["name"]),22,0,"",false,row_context)
@@ -1155,13 +1175,14 @@ static func compare(ui, parent: Control, p: Dictionary, ladder: Array, rank: int
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.disabled = selected
 		row.add_child(button)
-		var bar: ProgressBar = ui._progress(value,GREEN if selected else CYAN)
-		bar.custom_minimum_size = Vector2(45,12)
-		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(bar)
-		var number := label(ui,row,"%.1f" % value,12,GREEN if selected else WHITE,true)
-		number.custom_minimum_size.x = 44
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var summary: String="%d ELO"%elo if elo>=0 else "—"
+		var ink: Color=(GREEN if selected else WHITE) if elo>=0 else MUTED
+		var number:=label(ui,row,summary,13,ink,true)
+		number.name="ProfileComparisonElo"
+		number.tooltip_text=localized_text(ui,"Public FACEIT account rating","Публичный рейтинг аккаунта FACEIT") if elo>=0 else localized_text(ui,"Rating unavailable","Рейтинг недоступен")
+		number.mouse_filter=Control.MOUSE_FILTER_PASS
+		number.custom_minimum_size.x=65
+		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 
 static func career(ui, parent: Control, p: Dictionary) -> void:
 	var id := str(p["id"])

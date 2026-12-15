@@ -570,7 +570,7 @@ static func _preview_metrics(ui,parent: Control,row: Dictionary) -> void:
 			for pair in [["days",_t(ui,"Дни","Days")],["wins",_t(ui,"Победы","Wins")],["losses",_t(ui,"Поражения","Losses")]]:
 				if data.has(pair[0]): entries.append([pair[1],str(int(data[pair[0]]))])
 		"NPC_POST","STREAM_POST":
-			if data.has("ovr"): entries.append(["OVR","%.1f"%float(data["ovr"])])
+			if str(row.get("id",""))=="you" and data.has("ovr"): entries.append(["OVR","%.1f"%float(data["ovr"])])
 			if data.has("elo"): entries.append(["ELO",str(int(data["elo"]))])
 			if data.has("kills"): entries.append(["K",str(int(data["kills"]))])
 		"PRO_RECORD":

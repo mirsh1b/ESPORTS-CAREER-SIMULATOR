@@ -344,6 +344,10 @@ static func _value(parent: Control,value: String,width: int,color: Color=INK,str
 	label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	parent.add_child(label)
 
+static func _player_role_caption(player: Dictionary) -> String:
+	var role:=str(player.get("role","PLAYER")).replace("_"," ").to_upper()
+	return role+"  ·  OVR "+str(int(player.get("ovr",0))) if str(player.get("id",""))=="you" else role
+
 static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary,side: int,stage: String,totals: Dictionary,team_zero_ct: bool) -> void:
 	# Team A/B identity stays fixed; its visual accent follows the active CT/T side.
 	var tint: Color=_side_tint(team_zero_ct,side)
@@ -432,9 +436,9 @@ static func _team_card(ui,parent: Control,result: Dictionary,session: Dictionary
 			if stage=="FINAL" and int(result.get("mvp_index",-1))==i:
 				top_label="MVP"
 			_pill(name_line,top_label,gold,Color("#302b1d"),7)
-		var role:=str(player.get("role","PLAYER")).replace("_"," ").to_upper()
-		var ovr:=int(player.get("ovr",0))
-		identity_stack.add_child(_label(null,identity_stack,role+"  ·  OVR "+str(ovr),8,MUTED,false))
+		var role_detail:=_label(null,identity_stack,_player_role_caption(player),8,MUTED,false)
+		role_detail.name="ProLiveRoleCaption"
+		identity_stack.add_child(role_detail)
 		var kills:=int(player.get("kills",0))
 		var deaths:=int(player.get("deaths",0))
 		var assists:=int(player.get("assists",0))

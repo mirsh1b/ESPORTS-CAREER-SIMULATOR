@@ -139,6 +139,16 @@ static func _gate(ui,parent: Control,title: String,current: float,required: floa
 		Visuals.meter(tile,1.0,1.0,tint)
 	Visuals.label(tile,"Выполнено" if passed else "Не хватает"+" "+(format%(required-current)),12,tint)
 
+# Scouting eligibility can explain its public requirement without publishing
+# the player's underlying OVR, its exact gap or a reconstructable meter.
+static func _skill_gate(parent: Control,report: Dictionary) -> void:
+	var required := float(report["required_skill"])
+	var passed := float(report["actual_skill"])>=required
+	var tint := Design.GREEN if passed else Design.GOLD
+	var tile := Visuals.tile(parent,"Игровой уровень","Достаточно" if passed else "Нужно расти",tint,124.0)
+	tile.name="ScoutSkillGate"
+	Visuals.label(tile,"Порог: %.1f OVR"%required,12,Design.MUTED)
+
 static func scout_grid(ui,parent: Control,reports: Array) -> void:
 	# Just the bounded notebook index. No population, match or offer scan.
 	var notes: Variant=ui.career.get("pro_career",{}).get("club_scout_notes_v1",{})
@@ -176,7 +186,7 @@ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void
 		Visuals.label(card,"УСЛОВИЯ ДОПУСКА",13,Design.MUTED)
 		var gates := Visuals.flow(card)
 		Visuals.label(card,"Основной FACEIT: %d ELO. Это один из факторов, а не проходной балл. Скаут сравнит твою форму и роль с составом клуба."%int(report["actual_elo"]),12,Design.MUTED)
-		_gate(ui,gates,"OVR",float(report["actual_skill"]),float(report["required_skill"]),"%.1f")
+		_skill_gate(gates,report)
 		_gate(ui,gates,"Карты основного аккаунта" if tier=="T3" else "Карты предыдущего тира",float(report["actual_maps"]),float(report["required_maps"]))
 		if tier=="T3": Visuals.label(card,"Действующий допуск использует историю основного аккаунта; личный опыт показан отдельно ниже.",12,Design.MUTED)
 		if tier!="T3":

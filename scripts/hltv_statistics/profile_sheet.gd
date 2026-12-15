@@ -365,7 +365,6 @@ static func roster(ui,parent: Control,tag: String,members: Array,open: Callable,
 		var role:=RoleLabels.describe(ui.career,id,member,starters)
 		var info:=str(role.heading)
 		if starters:
-			info+="  ·  %.1f OVR"%float(member.ovr)
 			if member.medical_standin: info+="  ·  Замена"
 		nick.tooltip_text+="\n"+str(role.hint)
 		text(labels,info,15,role.ink,true,-1)

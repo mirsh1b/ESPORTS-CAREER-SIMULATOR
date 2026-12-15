@@ -1,0 +1,104 @@
+name: Game QA · карьера и запись
+run-name: QA / ${{ inputs.scenario }} / ${{ inputs.target }} / ${{ github.sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Один сценарий на прогон
+        required: true
+        type: choice
+        default: faceit
+        options: [faceit, cybershoke]
+      target:
+        description: Linux с кадрами, Windows без графики или по очереди
+        required: true
+        type: choice
+        default: cloud
+        options: [cloud, windows, both]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nr-manual-game-qa
+  cancel-in-progress: false
+
+jobs:
+  play:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.target == 'both' && '["ubuntu-latest","windows-latest"]' || inputs.target == 'windows' && '["windows-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      QA_CASE: ${{ inputs.scenario }}
+      QA_TARGET: ${{ inputs.target }}
+      PYTHONUTF8: '1'
+    steps:
+      - name: Паспорт на случай сбоя подготовки
+        run: >-
+          python -c "import json,os,pathlib; e=os.environ;
+          p=pathlib.Path(e['RUNNER_TEMP'])/'nr-game-qa'; p.mkdir();
+          (p/'manifest.json').write_text(json.dumps(dict(status='setup_failed',sha=e['GITHUB_SHA'],scenario=e['QA_CASE'],os=e['RUNNER_OS'],run=e['GITHUB_RUN_ID'])),encoding='utf-8')"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        timeout-minutes: 2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: false
+          cache: false
+      - name: Подготовить запись Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg || ! command -v ffprobe || ! command -v xvfb-run || ! command -v xauth; then
+            sudo apt-get -o Acquire::Retries=0 -qq update
+            sudo apt-get -o Acquire::Retries=0 -qq install --no-install-recommends -y ffmpeg xvfb xauth libgl1-mesa-dri
+          fi
+      - name: Карьера, симуляция и проверка копии сейва
+        env:
+          QA_RUNNER: ${{ runner.environment }}
+        timeout-minutes: 9
+        run: python .github/scripts/game-qa.py
+      - name: Артефакты и диагностика
+        if: always()
+        id: evidence
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: game-qa-${{ runner.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/nr-game-qa/manifest.json
+            ${{ runner.temp }}/nr-game-qa/result.json
+            ${{ runner.temp }}/nr-game-qa/engine.log
+            ${{ runner.temp }}/nr-game-qa/import.log
+            ${{ runner.temp }}/nr-game-qa/play.log
+            ${{ runner.temp }}/nr-game-qa/events.jsonl
+            ${{ runner.temp }}/nr-game-qa/play.mp4
+            ${{ runner.temp }}/nr-game-qa/career_1.json
+            ${{ runner.temp }}/nr-game-qa/roles.png
+            ${{ runner.temp }}/nr-game-qa/live.png
+            ${{ runner.temp }}/nr-game-qa/final.png
+            ${{ runner.temp }}/nr-game-qa/roster.png
+            ${{ runner.temp }}/nr-game-qa/arena.png
+            ${{ runner.temp }}/nr-game-qa/camera.png
+            ${{ runner.temp }}/nr-game-qa/frame-*.png
+          retention-days: 7
+          if-no-files-found: error
+      - name: Ссылка на результат
+        if: always() && steps.evidence.outputs.artifact-url != ''
+        shell: bash
+        env:
+          URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: echo "[Скачать отчёт и артефакты]($URL)" >> "$GITHUB_STEP_SUMMARY"

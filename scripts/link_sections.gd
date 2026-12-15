@@ -2180,6 +2180,92 @@ static func _calendar_skin(tint: Color,level: int,focused: bool=false) -> StyleB
 		skin.set_border_width_all(2)
 	return skin
 
+static func _calendar_archive_row(ui,parent: Control,name: String,title: String,summary: String,context: String,tint: Color,open: Callable) -> void:
+	var item := button(ui,parent,"",open,tint)
+	item.name=name
+	item.custom_minimum_size.y=58
+	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	item.clip_contents=true
+	item.tooltip_text="%s · %s\n%s\nОткрыть сохранённый отчёт"%[title,summary,context]
+	item.accessibility_name="Открыть отчёт: %s, %s. %s"%[title,summary,context]
+	var inset := MarginContainer.new()
+	inset.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for edge in ["left","right"]: inset.add_theme_constant_override("margin_"+edge,12)
+	for edge in ["top","bottom"]: inset.add_theme_constant_override("margin_"+edge,5)
+	item.add_child(inset)
+	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var body := VBoxContainer.new()
+	body.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	body.alignment=BoxContainer.ALIGNMENT_CENTER
+	body.add_theme_constant_override("separation",1)
+	inset.add_child(body)
+	var line := HBoxContainer.new()
+	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	body.add_child(line)
+	var heading := label(line,title,15,INK,true)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	heading.autowrap_mode=TextServer.AUTOWRAP_OFF
+	heading.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var metric := label(line,summary+"   ›",14,tint,true)
+	metric.autowrap_mode=TextServer.AUTOWRAP_OFF
+	metric.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var context_line := label(body,context,12,MUTED)
+	context_line.autowrap_mode=TextServer.AUTOWRAP_OFF
+	context_line.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	context_line.mouse_filter=Control.MOUSE_FILTER_IGNORE
+
+static func _calendar_training_reports(ui,parent: Control,id: String,p: Dictionary,day: int,mode: int,counts: Dictionary) -> void:
+	if mode not in [0,2,3]: return
+	if id==str(p.get("id","")) and not id.is_empty() and not id.begins_with("npc_alt_") and not bool(p.get("is_alias",false)):
+		var data = load("res://scripts/profile_mode_stats.gd")
+		if mode in [0,2]:
+			var visits: Array=data.dated_dm_visits(ui.career,id,day)
+			var minutes:=int(counts.get("dm",0))
+			if mode==2 or minutes>0 or not visits.is_empty():
+				var heading := label(parent,"CYBERSHOKE · Отчёты: %d"%visits.size(),16,CYAN,true)
+				heading.name="LinkActivityCalendarDMHeading"
+				if minutes>0:
+					label(parent,"Учтено за день: %d мин. Отчёты идут по дате начала захода."%minutes if not visits.is_empty() else "Учтено за день: %d мин."%minutes,12,MUTED)
+				if visits.is_empty():
+					var empty := "За этот день нет сохранённых сессий."
+					if minutes>0: empty="Остался только дневной итог: отдельных отчётов в архиве нет." if id=="you" else "Доступно суммарное время. Личные отчёты игрока не публикуются."
+					label(parent,empty,12,MUTED)
+				else:
+					var ui_report = load("res://scripts/dm_session_report_ui.gd")
+					var arena = load("res://scripts/cybershoke.gd")
+					var period = load("res://scripts/dm_period_view.gd")
+					var open := func(session: Dictionary): ui_report.open_visit(ui,session)
+					for i in range(visits.size()):
+						var session: Dictionary=visits[i]
+						var time: Dictionary=ui_report.visit_clock(session)
+						var title: String=arena.Maps.history_label(session)
+						var score: String=period.score(session)
+						var detail: String="%s · Фраги / смерти %s"%[ui_report.visit_stamp(session),score]
+						_calendar_archive_row(ui,parent,"LinkActivityCalendarDM_%d"%i,title,str(time["elapsed"]),detail,CYAN,open.bind(session))
+		if mode in [0,3]:
+			var duels: Array=data.dated_aim_duels(ui.career,p,day)
+			var count:=int(counts.get("aim",0))
+			if mode==3 or count>0 or int(counts.get("cups",0))>0 or not duels.is_empty():
+				var heading := label(parent,"AIM HUB · Дуэли в архиве: %d"%duels.size(),16,PURPLE,true)
+				heading.name="LinkActivityCalendarAimHeading"
+				if duels.is_empty():
+					label(parent,"Учтено за день: %d. Счёт и разбор дуэлей не сохранились."%count if count>0 else "За этот день в архиве нет дуэлей.",12,MUTED)
+				else:
+					if count>duels.size(): label(parent,"В календаре учтено %d, но доступен не весь архив дуэлей."%count,12,MUTED)
+					var aim = load("res://scripts/aim_hub_ui.gd")
+					var open := func(duel: Dictionary): aim.open_calendar_duel(ui,duel)
+					for i in range(duels.size()):
+						var duel: Dictionary=duels[i]
+						var score: String="%d:%d"%[duel["our_score"],duel["enemy_score"]]
+						var tint:=PURPLE if duel["our_score"]==duel["enemy_score"] else (Color("#73d5a1") if bool(duel["won"]) else RED)
+						var detail:=PackedStringArray()
+						for key in ["map","mode","calendar_kind"]:
+							var value:=str(duel.get(key,"")).strip_edges()
+							if not value.is_empty(): detail.append(value)
+						if duel.has("elo_delta"): detail.append("Elo %+d"%int(duel["elo_delta"]))
+						_calendar_archive_row(ui,parent,"LinkActivityCalendarAim_%d"%i,str(duel["name"]),score," · ".join(detail) if not detail.is_empty() else "Сохранённый результат",tint,open.bind(duel))
+
 static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> void:
 	if id.is_empty() or id.begins_with("npc_alt_") or bool(p.get("is_alias",false)): return
 	var c: Dictionary=ui.career
@@ -2204,8 +2290,21 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 	var detail := label(card,"",13,INK)
 	detail.name="LinkActivityCalendarSelectedDay"
 	var cells: Dictionary={}
-	var selected_day:=today
-	if not faceit_matches.is_empty(): selected_day=int(faceit_matches[0].get("day",today))
+	var selection:={"day":today,"mode":0}
+	if not faceit_matches.is_empty(): selection["day"]=int(faceit_matches[0].get("day",today))
+	# The pending clock refresh resumes after the report closes. Retain the
+	# chosen date and filter only for that refresh of the same visible profile.
+	var focus_key := &"link_calendar_refresh_focus"
+	var pending: Variant=ui.get_meta(focus_key,{})
+	if ui.has_meta(focus_key): ui.remove_meta(focus_key)
+	if ui.get("live_page_refreshing")==true and pending is Dictionary and pending.get("id")==id and is_same(pending.get("career"),c):
+		selection["day"]=clampi(int(pending["day"]),first,today)
+		selection["mode"]=clampi(int(pending["mode"]),0,filter.item_count-1)
+		filter.select(int(selection["mode"]))
+	var remember := func():
+		if is_instance_valid(ui) and ui.get("live_page_refreshing")==true and is_same(ui.career,c):
+			ui.set_meta(focus_key,{"id":id,"career":c,"day":selection["day"],"mode":selection["mode"]})
+	card.tree_exiting.connect(remember,Object.CONNECT_ONE_SHOT)
 	var match_heading:=label(card,"",16,CYAN,true)
 	match_heading.name="LinkActivityCalendarMatchHeading"
 	var match_list:=VBoxContainer.new()
@@ -2213,10 +2312,8 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 	match_list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	match_list.add_theme_constant_override("separation",6)
 	card.add_child(match_list)
-	var faceit_counts: Dictionary={}
-	for entry in faceit_matches:
-		var day:=int(entry.get("day",0))
-		faceit_counts[day]=int(faceit_counts.get(day,0))+1
+	var training := Desk.v(card,7)
+	training.name="LinkActivityCalendarTrainingList"
 	var render_matches := func(day: int):
 		for child in match_list.get_children():
 			match_list.remove_child(child)
@@ -2226,7 +2323,7 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 			if int(entry.get("day",0))==day: selected.append(entry)
 		match_heading.text="FACEIT · матчи за "+calendar.date_text(day)+" · "+str(selected.size())
 		if selected.is_empty():
-			var empty_text: String="В этот день нет сохранённых матчей FACEIT. Выбери другую подсвеченную дату."
+			var empty_text: String="За выбранную дату матчей FACEIT в архиве нет."
 			if faceit_matches.is_empty(): empty_text="За последние 90 игровых дней в этом сохранении не найдено доступных записей FACEIT."
 			label(match_list,empty_text,12,MUTED)
 			return
@@ -2314,6 +2411,15 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 			times_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			times_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			match_button.tooltip_text+="\n"+preload("res://scripts/match_datetime.gd").description(entry,ui.ui_language=="ru")
+	var render_day := func(day: int,mode: int):
+		var show_faceit:=mode in [0,1]
+		match_heading.visible=show_faceit
+		match_list.visible=show_faceit
+		if show_faceit: render_matches.call(day)
+		for child in training.get_children():
+			training.remove_child(child)
+			child.queue_free()
+		_calendar_training_reports(ui,training,id,p,day,mode,data.get(day,{}))
 	var legend := label(card,"",12,MUTED)
 	legend.name="LinkActivityCalendarLegend"
 	var refresh := func(mode: int):
@@ -2323,7 +2429,7 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 			var cell: Button=cells[day]
 			var level := _calendar_level(data.get(day,{}),mode)
 			active+=int(level>0)
-			var focused: bool=int(day)==selected_day
+			var focused: bool=int(day)==int(selection["day"])
 			cell.add_theme_stylebox_override("normal",_calendar_skin(tint,level,focused))
 			cell.add_theme_stylebox_override("hover",_calendar_skin(tint,level,focused))
 			cell.add_theme_stylebox_override("pressed",_calendar_skin(tint,level,focused))
@@ -2338,9 +2444,9 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 		legend.text=str(notes[clampi(mode,0,4)])+" · "+"Серый: нет доступных записей, не обязательно отдых."
 		legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var select_day := func(day: int):
-		selected_day=day
+		selection["day"]=day
 		detail.text=_calendar_detail(ui,day,data.get(day,{}))
-		render_matches.call(day)
+		render_day.call(day,filter.selected)
 		refresh.call(filter.selected)
 	var grid:=GridContainer.new()
 	grid.name="LinkActivityCalendarGrid"
@@ -2381,10 +2487,11 @@ static func _activity_calendar(ui,parent: Control,id: String,p: Dictionary) -> v
 		trailing_blank.custom_minimum_size.y=34
 		trailing_blank.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		grid.add_child(trailing_blank)
-	detail.text=_calendar_detail(ui,selected_day,data.get(selected_day,{}))
-	render_matches.call(selected_day)
-	refresh.call(filter.selected)
-	filter.item_selected.connect(refresh)
+	select_day.call(int(selection["day"]))
+	filter.item_selected.connect(func(mode: int):
+		selection["mode"]=mode
+		refresh.call(mode)
+		render_day.call(int(selection["day"]),mode))
 
 # Public wall posts are stored snapshots, not fabricated match histories.
 static func _wall_text(ui,post: Dictionary) -> String:

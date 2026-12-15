@@ -176,3 +176,120 @@ static func duels(c: Dictionary,p: Dictionary,days: int = 0) -> Dictionary:
 			result["modes"][mode] = item
 	result["losses"] = int(result["played"])-int(result["wins"])
 	return result
+
+# Read-only receipts for LINK's selected day. Daily buckets are counters, not
+# substitutes for individual result records or for private training sessions.
+static func _calendar_integer(value: Variant, low: int, high: int) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and float(value)==floorf(float(value)) and value>=low and value<=high
+
+static func _calendar_recorded_day(row: Dictionary,day: int) -> bool:
+	var stamp: Variant=row.get("day")
+	return _calendar_integer(stamp,day,day) and day>0
+
+static func _calendar_duel(raw: Dictionary,id: String,own_name: String,compact: bool) -> Dictionary:
+	if bool(raw.get("forfeit",false)) or bool(raw.get("bye",false)): return {}
+	var own := id=="you"
+	var left := str(raw.get("a","you" if own else ""))
+	var left_side := left==id
+	if not compact and not left_side and str(raw.get("b",""))!=id: return {}
+	var other := str(raw.get("opponent","")) if compact else (str(raw.get("b","")) if left_side else left)
+	if other.is_empty() or other==id or (not own and other.begins_with("npc_alt_")): return {}
+	var for_key := "score" if compact else ("our_score" if left_side else "enemy_score")
+	var against_key := "against" if compact else ("enemy_score" if left_side else "our_score")
+	if not _calendar_integer(raw.get(for_key),0,99) or not _calendar_integer(raw.get(against_key),0,99): return {}
+	var score := int(raw[for_key])
+	var against := int(raw[against_key])
+	if score+against<=0: return {}
+	var opponent_name := str(raw.get("name" if compact or left_side else "a_name","")).strip_edges()
+	var recorded_name := "" if compact else str(raw.get("a_name" if left_side else "name","")).strip_edges()
+	var mode := str(raw.get("mode",""))
+	var ranked: Variant = raw.get("ranked")
+	var kind := ("Рейтинговая" if bool(ranked) else "Без рейтинга") if ranked is bool else ""
+	if own and raw.has("money_stake"): kind="Денежная"
+	elif bool(raw.get("friendly_challenge",false)): kind="Товарищеская"
+	elif raw.has("cup_seed") or raw.has("cup_stage") or raw.has("series_map"): kind="Кубок"
+	var result := {
+		"a":id,"b":other,"a_name":recorded_name if not recorded_name.is_empty() else own_name,
+		"name":opponent_name if not opponent_name.is_empty() else "Соперник",
+		"day":int(raw["day"]),"mode":mode,"our_score":score,"enemy_score":against,
+		"won":score>against,"ranked":ranked,"calendar_kind":kind
+	}
+	var delta: Variant = raw.get("delta" if compact else ("elo_delta" if own else ("a_delta" if left_side else "b_delta")))
+	if _calendar_integer(delta,-4000,4000): result["elo_delta"]=int(delta)
+	if compact: return result
+	for field in ["map","best_of","series_map","series_score"]:
+		if raw.has(field): result[field]=raw[field]
+	if own and _calendar_integer(raw.get("money_stake"),0,1000000000) and _calendar_integer(raw.get("money_profit"),-1000000000,1000000000):
+		result["money_stake"]=raw["money_stake"]
+		result["money_profit"]=raw["money_profit"]
+	var timeline: Variant=raw.get("rounds",[])
+	if timeline is Array and timeline.size()==score+against:
+		var oriented: Array=[]
+		for side in timeline:
+			if not _calendar_integer(side,0,1):
+				oriented.clear()
+				break
+			oriented.append(int(side) if left_side else 1-int(side))
+		if not oriented.is_empty(): result["rounds"]=oriented
+	return result
+
+static func _calendar_duel_key(row: Dictionary) -> String:
+	return JSON.stringify([row["b"],row["mode"],row["our_score"],row["enemy_score"],row["ranked"]])
+
+static func dated_aim_duels(c: Dictionary,p: Dictionary,day: int) -> Array:
+	if not accessible(p) or day<1 or day>int(c.get("day",1)): return []
+	var id := str(p.get("id",""))
+	if id.is_empty(): return []
+	var s: Variant=c.get("aim_hub",{})
+	if not s is Dictionary: return []
+	var own := id=="you"
+	var own_name := str(p.get("name",c.get("player_name","Вы") if own else "Игрок"))
+	var results: Array=[]
+	var seen: Dictionary={}
+	for source in (["history"] if own else ["npc_history","history"]):
+		var history: Variant=s.get(source,[])
+		if not history is Array: continue
+		for raw in history:
+			if not raw is Dictionary or not _calendar_recorded_day(raw,day): continue
+			# Public full reports follow the ranked history, without publishing
+			# arbitrary non-ranked rounds or financial details from other players.
+			if not own and (not raw.get("ranked") is bool or not bool(raw["ranked"])): continue
+			var entry := _calendar_duel(raw,id,own_name,false)
+			if not entry.is_empty():
+				results.append(entry)
+				var key := _calendar_duel_key(entry)
+				seen[key]=int(seen.get(key,0))+1
+	if own: return results
+	var people: Variant=s.get("npc_stats",{})
+	var book: Variant=people.get(id,{}) if people is Dictionary else {}
+	var compact: Variant=book.get("recent",[]) if book is Dictionary else []
+	if compact is Array:
+		for raw in compact:
+			if not raw is Dictionary or not _calendar_recorded_day(raw,day): continue
+			var entry := _calendar_duel(raw,id,own_name,true)
+			if entry.is_empty(): continue
+			var key := _calendar_duel_key(entry)
+			var remaining := int(seen.get(key,0))
+			# The same score can occur twice. Match the overlapping archives
+			# as a multiset; do not collapse genuinely separate duels.
+			if remaining>0: seen[key]=remaining-1
+			else: results.append(entry)
+	return results
+
+static func dated_dm_visits(c: Dictionary,id: String,day: int) -> Array:
+	if id!="you" or day<1 or day>int(c.get("day",1)): return []
+	var s: Variant=c.get("cybershoke",{})
+	if not s is Dictionary: return []
+	var history: Variant=s.get("history",[])
+	if not history is Array or history.is_empty(): history=[s.get("last_session")]
+	var visits: Array=[]
+	for visit in history:
+		if not visit is Dictionary or not _calendar_recorded_day(visit,day): continue
+		# Visits are dated by the actual saved start day. The daily minute
+		# ledger is independent and can include part of an overnight session.
+		var minutes := Period.count(visit,"minutes")
+		var elapsed := Period.count(visit,"elapsed_ticks")
+		var seconds: Variant=visit.get("elapsed_seconds")
+		if minutes>0 or elapsed>0 or ((seconds is int or seconds is float) and is_finite(float(seconds)) and seconds>0):
+			visits.append(visit)
+	return visits

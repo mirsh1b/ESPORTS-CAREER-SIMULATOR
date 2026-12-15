@@ -4108,8 +4108,46 @@ static func _history_pager(ui, parent: Control, start: int, shown: int, count: i
 		nav.add_theme_font_size_override("font_size",21)
 		nav.disabled = delta==0 or current+delta<0 or current+delta>=pages
 
-static func _history_detail(ui,detail: Control,last: Dictionary,known_portrait: Texture2D=null) -> void:
-	var tint := GREEN if bool(last.get("won",false)) else RED
+# Open the existing history report over LINK. Never switch to the personal
+# AIM tab or follow identity links from a public snapshot.
+static func open_calendar_duel(ui,last: Dictionary) -> void:
+	if not is_instance_valid(ui) or last.is_empty(): return
+	var host: Control=ui.page_container
+	if not is_instance_valid(host) or not host.is_inside_tree() or host.has_node("AimCalendarDuelReport") or host.has_node("DMVisitReport"): return
+	var available := host.get_viewport_rect().size
+	var area := Vector2i(mini(760,int(available.x*0.93)),mini(735,int(available.y*0.88)))
+	var dialog := AcceptDialog.new()
+	dialog.name="AimCalendarDuelReport"
+	dialog.title="AIM HUB   /   Разбор дуэли"
+	dialog.ok_button_text="Закрыть"
+	dialog.exclusive=true
+	dialog.add_theme_stylebox_override("panel",surface(BG,LINE,10))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.close_requested.connect(dialog.queue_free)
+	host.add_child(dialog)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	dialog.add_child(scroll)
+	var sheet := column(scroll,9)
+	_history_detail(ui,sheet,last,null,float(area.x)-36.0)
+	dialog.popup_centered(area)
+
+static func _calendar_duelist(parent: Control,id: String,caption: String) -> void:
+	if not id.is_empty() and not id.begins_with("npc_alt_"):
+		var portrait := Assets.view(Assets.avatar(id),Vector2(56,56))
+		portrait.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		parent.add_child(portrait)
+	var nickname := strong_label(caption,17,WHITE,true)
+	nickname.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	nickname.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	parent.add_child(nickname)
+
+static func _history_detail(ui,detail: Control,last: Dictionary,known_portrait: Texture2D=null,report_width: float=INF) -> void:
+	var snapshot := is_finite(report_width)
+	var drawn := snapshot and int(last.get("our_score",-1))==int(last.get("enemy_score",-2))
+	var tint := MUTED if drawn else (GREEN if bool(last.get("won",false)) else RED)
 	var header := row(detail)
 	var title := strong_label("Разбор дуэли",21)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4123,37 +4161,46 @@ static func _history_detail(ui,detail: Control,last: Dictionary,known_portrait: 
 	var map_name := label(str(last.get("map","—")),15,MUTED)
 	map_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	field.add_child(map_name)
-	field.add_child(fixed_label(_duel_type(last),15,ORANGE))
+	var kind := str(last.get("calendar_kind","")) if snapshot else _duel_type(last)
+	if not kind.is_empty(): field.add_child(fixed_label(kind,15,ORANGE))
 	var duel := row(result)
 	var own := column(duel,5)
-	avatar(own,ui,"you",62)
-	profile_link(ui,own,"you",name_for(ui,"you"),17).alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if snapshot:
+		_calendar_duelist(own,str(last.get("a","")),str(last.get("a_name","—")))
+	else:
+		avatar(own,ui,"you",62)
+		profile_link(ui,own,"you",name_for(ui,"you"),17).alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var center := column(duel,3)
 	var our := maxi(0,int(last.get("our_score",0)))
 	var enemy := maxi(0,int(last.get("enemy_score",0)))
 	var score := strong_label("%d : %d"%[our,enemy],36,WHITE)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(score)
-	var outcome := strong_label("ПОБЕДА" if bool(last.get("won",false)) else "ПОРАЖЕНИЕ",16,tint)
+	var outcome := strong_label("НИЧЬЯ" if drawn else ("ПОБЕДА" if bool(last.get("won",false)) else "ПОРАЖЕНИЕ"),16,tint)
 	outcome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	center.add_child(outcome)
 	result_ribbon(center,our,enemy,5)
 	var opponent := column(duel,5)
 	var id := str(last.get("b",""))
-	if known_portrait==null:
-		avatar(opponent,ui,id,62)
+	if snapshot:
+		_calendar_duelist(opponent,id,str(last.get("name","—")))
 	else:
-		opponent.add_child(Assets.view(known_portrait,Vector2(62,62)))
-	profile_link(ui,opponent,id,str(last.get("name","—")),17).alignment = HORIZONTAL_ALIGNMENT_CENTER
+		if known_portrait==null:
+			avatar(opponent,ui,id,62)
+		else:
+			opponent.add_child(Assets.view(known_portrait,Vector2(62,62)))
+		profile_link(ui,opponent,id,str(last.get("name","—")),17).alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if int(last.get("best_of",1))==3:
 		line(result,"Финал · BO3","Карта %d · серия %s" % [int(last.get("series_map",1)),str(last.get("series_score",""))],ORANGE)
 	var ranked := bool(last.get("ranked",false))
 	var delta := int(last.get("elo_delta",0))
-	_duel_stat(row(result),"AIM Elo","%+d"%delta if ranked else "Без изменений",tint if ranked and delta!=0 else MUTED)
+	var elo_text := "%+d"%delta if ranked else "Без изменений"
+	if snapshot and (not last.get("ranked") is bool or (ranked and not last.has("elo_delta"))): elo_text="—"
+	_duel_stat(row(result),"AIM Elo",elo_text,tint if ranked and delta!=0 else MUTED)
 	if last.has("money_stake"):
 		var profit := int(last.get("money_profit",0))
 		line(result,"Взнос $%d   ·   чистый результат"%int(last.get("money_stake",0)),("+$%d"%profit) if profit>=0 else ("-$%d"%absi(profit)),GREEN if profit>=0 else RED)
-	_round_breakdown(ui,detail,last)
+	_round_breakdown(ui,detail,last,report_width)
 
 # Derive every insight from the recorded round sequence; old incomplete records
 # retain the final score but never get invented momentum or streak statistics.
@@ -4227,7 +4274,7 @@ class DuelMomentum extends Control:
 		var p: Dictionary = points[index]
 		return ("Раунд %d · %d:%d · отрыв %+d" if ru else "Round %d · %d:%d · lead %+d")%[index+1,int(p["a"]),int(p["b"]),int(p["diff"])]
 
-static func _round_breakdown(ui,detail: Control,last: Dictionary) -> void:
+static func _round_breakdown(ui,detail: Control,last: Dictionary,report_width: float=INF) -> void:
 	var data := round_report(last)
 	if data.is_empty():
 		detail.add_child(label("Последовательность раундов этой дуэли не сохранилась.",16,MUTED,true))
@@ -4255,7 +4302,7 @@ static func _round_breakdown(ui,detail: Control,last: Dictionary) -> void:
 	# half starts on a new line, just as in the actual 12-round break.
 	var grid := GridContainer.new()
 	grid.name = "AimRoundTimeline"
-	var width := UISizes.workspace_size(ui).x
+	var width := minf(UISizes.workspace_size(ui).x,report_width)
 	grid.columns = 13 if width>=1560 or (width>=830 and width<1140) else 7
 	grid.add_theme_constant_override("h_separation",5)
 	grid.add_theme_constant_override("v_separation",5)

@@ -5,6 +5,7 @@ class DummyUI:
 
 const Activity = preload("res://scripts/npc_activity.gd")
 const LinkSections = preload("res://scripts/link_sections.gd")
+const ModeStats = preload("res://scripts/profile_mode_stats.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -76,5 +77,31 @@ func _run() -> void:
 		var expected_word:=str(plural_case[1])
 		var faceit_detail:=LinkSections._calendar_detail(DummyUI.new(),100,{"faceit":count})
 		assert(faceit_detail.contains("FACEIT: %d %s."%[count,expected_word]),"Incorrect FACEIT plural for %d"%count)
+	print("STAGE: архивы AIM HUB и CYBERSHOKE за выбранную дату")
+	var duel := {"a":"you","b":"npc_calendar_probe","name":"Дуэлянт","day":100,"mode":"RIFLE","map":"aim_example","our_score":2,"enemy_score":1,"ranked":true,"elo_delta":18,"rounds":[0,1,0]}
+	var public_duel := {"a":"npc_calendar_probe","b":"npc_calendar_other","a_name":"Дуэлянт","name":"Другой игрок","day":99,"mode":"AWP","our_score":1,"enemy_score":2,"ranked":true,"b_delta":16,"rounds":[1,0,1]}
+	var compact := {"day":99,"opponent":"npc_calendar_probe","name":"Дуэлянт","mode":"AWP","score":2,"against":1,"ranked":true,"delta":16}
+	var visit := {"day":100,"map_id":"mirage","minutes":22,"k":17,"d":16}
+	var dated_career := {
+		"day":100,
+		"aim_hub":{"history":[duel],"npc_history":[public_duel],"npc_stats":{"npc_calendar_other":{"recent":[compact,compact.duplicate()]}},
+			"profile_days":{"you":{"since":99,"days":{"99":{"played":2},"100":{"played":1}}}}},
+		"cybershoke":{"history":[visit,{"day":98,"minutes":0,"elapsed_ticks":155}],"last_session":visit.duplicate(),
+			"profile_days":{"you":{"since":99,"days":{"99":{"weapons":{"AK-47":[198,2,1,0]}}}}}}
+	}
+	var serialized := JSON.stringify(dated_career)
+	var aim := ModeStats.dated_aim_duels(dated_career,profile,100)
+	assert(aim.size()==1 and aim[0]["map"]=="aim_example" and aim[0]["rounds"]==[0,1,0],"AIM reports use the actual saved result")
+	assert(ModeStats.dated_aim_duels(dated_career,profile,99).is_empty(),"Daily AIM count cannot create duel receipts")
+	assert(ModeStats.dated_aim_duels(dated_career,{"id":"npc_alt_probe"},99).is_empty(),"A hidden identity must not open another player's archive")
+	var public_duels := ModeStats.dated_aim_duels(dated_career,{"id":"npc_calendar_other"},99)
+	assert(public_duels.size()==2 and public_duels[0]["rounds"]==[0,1,0] and not public_duels[1].has("rounds"),"Overlap hides exactly one duplicate, preserving a second equal-score duel and its actual coverage")
+	assert(ModeStats.dated_dm_visits(dated_career,"you",100)==[visit],"The exact saved session uses its start day, with no second copy from last_session")
+	assert(ModeStats.dated_dm_visits(dated_career,"you",98).size()==1,"A measured partial minute is a real visit")
+	assert(ModeStats.dated_dm_visits(dated_career,"you",99).is_empty(),"A daily DM minute total cannot create a session")
+	assert(ModeStats.dated_dm_visits(dated_career,"npc_calendar_probe",100).is_empty(),"No private visit records in an NPC profile")
+	var dated_buckets := LinkSections._calendar_data(dated_career,"you",profile,11,100)
+	assert(int(dated_buckets[99]["aim"])==2 and int(dated_buckets[99]["dm"])==198,"Dates still use their original daily counters even when individual results are missing")
+	assert(JSON.stringify(dated_career)==serialized,"Reading dates and receipts must not rewrite career data")
 	print("PASS: professional activity calendar storage, exact participants, legacy scrim recovery, 90-day retention and Russian pluralization")
 	quit()

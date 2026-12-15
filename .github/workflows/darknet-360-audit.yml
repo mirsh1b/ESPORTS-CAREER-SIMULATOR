@@ -2,6 +2,12 @@ name: DARKNET 360-day stable audit
 on:
   # Long simulations require an explicit request; ordinary builds remain independent.
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 permissions:
   contents: read
 
@@ -82,23 +88,51 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
         test: [darknet_career_audit, darknet_npc_audit, darknet_ui_test]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 180
     env:
       STABLE_SHA: ${{ needs.resolve.outputs.sha }}
       AUDIT: ${{ matrix.test }}
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        if: matrix.target == 'windows'
+        id: msys
+        with:
+          msystem: UCRT64
+          update: false
+          install: git python
+      - name: Expose Git to checkout
+        if: matrix.target == 'windows'
+        shell: powershell
+        run: |
+          "${{ steps.msys.outputs.msys2-location }}/usr/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          persist-credentials: false
           ref: ${{ needs.resolve.outputs.sha }}
-      - uses: chickensoft-games/setup-godot@v2
+      - name: Load Windows setup from the dispatch revision
+        if: matrix.target == 'windows'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          path: .nr-ci
+          sparse-checkout: .github/actions/windows-godot
+      - uses: ./.nr-ci/.github/actions/windows-godot
+        if: matrix.target == 'windows'
+        with:
+          prepared: 'true'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import stable source
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -108,7 +142,6 @@ jobs:
           godot --headless --path . --import 2>&1 | tee test-output/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Run existing production-engine audit
-        shell: bash
         run: |
           set -euo pipefail
           export XDG_DATA_HOME="$RUNNER_TEMP/darknet-audit-user"
@@ -132,5 +165,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: ${{ matrix.test }}-stable-360
+          name: ${{ matrix.test }}-stable-360${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

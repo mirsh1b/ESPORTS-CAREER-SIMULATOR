@@ -3,20 +3,20 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'GitHub-hosted diagnostic platform (cloud = Linux)'
+        description: 'cloud = GitHub Linux, windows = local PC, both = both'
         type: choice
-        default: cloud
+        default: both
         options: [cloud, windows, both]
 jobs:
   startup:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(inputs.runner == 'both' && '["windows","cloud"]' || inputs.runner == 'windows' && '["windows"]' || '["cloud"]') }}
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
     concurrency:
       group: next-round-startup-${{ github.event_name == 'workflow_dispatch' && format('manual-{0}-{1}', github.run_id, matrix.target) || format('{0}-{1}-{2}', github.event_name, github.ref, matrix.target) }}
       cancel-in-progress: false
-    runs-on: ${{ matrix.target == 'windows' && 'windows-latest' || 'ubuntu-latest' }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     permissions:
       contents: read
     timeout-minutes: 120
@@ -24,15 +24,14 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
-      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
-        if: runner.os == 'Windows'
-        with:
-          msystem: MSYS
       - name: Verify script import and saved career startup
         if: runner.os == 'Windows'
         shell: msys2 {0}
@@ -44,7 +43,7 @@ jobs:
           godot_bin=godot
           startup_timeout=4500s
           if [[ "$RUNNER_OS" == Windows ]]; then
-            godot_bin="$(cygpath -u "$USERPROFILE")/godot/Godot_v4.8-stable_win64_console.exe"
+            godot_bin=godot
             diagnostic_home="$(cygpath -u "$RUNNER_TEMP")/nr-startup-diagnostic"
             mkdir -p "$diagnostic_home/roaming" "$diagnostic_home/local"
             export APPDATA="$(cygpath -w "$diagnostic_home/roaming")"

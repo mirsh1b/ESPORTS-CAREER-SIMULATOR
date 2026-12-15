@@ -1,6 +1,12 @@
 name: Browser validation
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 
 # Keep the latest automatic pending push, without interrupting running or explicit checks.
 concurrency:
@@ -9,35 +15,42 @@ concurrency:
 
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
         test: [link_group_store_test, link_group_ui_test, link_channel_store_test, browser_shell_test, browser_persistence_test, browser_live_test, faceit_live_center_test, faceit_live_card_test, input_responsiveness_test, save_exit_regression, player_age_ui_test, profile_finish_test, profile_insights_test, profile_scout_hud_test, profile_career_archive_test, personal_news_test, personal_news_journal_test, cs_updates_ui_test, browser_catalog_test, team_chemistry_ui_test, darknet_executor_directory_test]
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import project
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
           timeout 90s godot --headless --path . --import 2>&1 | tee test-output/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Validate browser scenario
-        shell: bash
         env:
           TEST: ${{ matrix.test }}
         run: |
           set -euo pipefail
           if [ "$TEST" = link_group_ui_test ] || [ "$TEST" = faceit_live_center_test ] || [ "$TEST" = faceit_live_card_test ] || [ "$TEST" = cs_updates_ui_test ] || [ "$TEST" = browser_catalog_test ] || [ "$TEST" = team_chemistry_ui_test ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y xvfb xauth
+            if [[ "$RUNNER_OS" == Linux ]]; then sudo apt-get update -qq; fi
+            if [[ "$RUNNER_OS" == Linux ]]; then sudo apt-get install -y xvfb xauth; fi
             timeout 180s xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --audio-driver Dummy --path . --script "res://tests/$TEST.gd" 2>&1 | tee "test-output/$TEST.log"
           else
             timeout 120s godot --headless --path . --script "res://tests/$TEST.gd" 2>&1 | tee "test-output/$TEST.log"
@@ -47,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: ${{ matrix.test }}
+          name: ${{ matrix.test }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: |
             test-output/*.log
             test-output/cs-updates-*.png

@@ -3,6 +3,11 @@ run-name: Core simulation / ${{ inputs.profile_days }} days / identity=${{ input
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
       profile_days:
         description: One calendar run only (25-minute simulation budget)
         type: choice
@@ -31,18 +36,31 @@ jobs:
     uses: ./.github/workflows/simulation-dedup.yml
     with:
       workflow_file: core-simulation-profile.yml
-      artifact: core-calendar-profile
+      artifact: core-calendar-profile${{ inputs.runner == 'windows' && '-local' || '' }}
       title: Core simulation / ${{ inputs.profile_days }} days / identity=${{ inputs.identity_checks }}
+      require_local: ${{ inputs.runner == 'both' && github.ref == 'refs/heads/main' }}
       force_recheck: ${{ inputs.force_recheck }}
 
   equivalence:
     needs: duplicate-guard
     if: needs.duplicate-guard.outputs.execute == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 12
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
@@ -63,7 +81,6 @@ jobs:
             grep -F 'PASS' "test-output/$test.log"
           done
       - name: Verify identity reservation and checkpoint diagnostics
-        shell: bash
         run: |
           set -euo pipefail
           for test in identity_reservation_perf_test identity_profile_checkpoint_test identity_encounter_refs_test identity_encounter_memory_test; do
@@ -77,17 +94,29 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: core-equivalence
+          name: core-equivalence${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/
   continuous-calendar:
     # Both equivalence and calendar profiling require an explicit request.
     if: github.event_name == 'workflow_dispatch'
     needs: equivalence
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 34
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
@@ -100,7 +129,6 @@ jobs:
           echo "Godot import completed; full output saved in artifact."
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Profile one real calendar, 25-minute budget
-        shell: bash
         env:
           DAYS: ${{ inputs.profile_days }}
           IDENTITY: ${{ inputs.identity_checks }}
@@ -135,5 +163,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: core-calendar-profile
+          name: core-calendar-profile${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

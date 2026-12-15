@@ -9,6 +9,11 @@ on:
     paths: ['.github/workflows/windows-stable.yml', 'launcher/release_news.py', 'launcher/test_release_news.py']
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'Cloud operation plus local Windows checks'
+        type: choice
+        default: both
+        options: [cloud, both]
       source_run:
         description: 'Optional completed/finishing Windows build run ID'
         type: string
@@ -264,3 +269,24 @@ jobs:
           cmp manifest.json "$RUNNER_TEMP/nr-published-check/manifest.json"
           gh api "repos/$GH_REPO/releases/latest" | python "$GITHUB_WORKSPACE/tools/windows_release_readback.py" "$SOURCE_SHA" "$RUNNER_TEMP/nr-published-check/manifest.json" --stable-number "$GITHUB_RUN_NUMBER" --source-run "$SOURCE_RUN"
           echo "Launcher manifest: https://github.com/$GH_REPO/releases/latest/download/manifest.json" >> "$GITHUB_STEP_SUMMARY"
+
+  local-verification:
+    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.runner == 'both'))
+    permissions:
+      contents: read
+    runs-on: nr-forne-windows
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python tools/test_windows_release_gate.py
+      - run: python tools/test_windows_release_readback.py
+      - run: python tools/test_rank_release_candidates.py
+      - run: python tools/test_await_windows_candidate.py

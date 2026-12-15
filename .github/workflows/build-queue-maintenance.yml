@@ -11,6 +11,12 @@ on:
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Cloud operation plus local Windows checks'
+        type: choice
+        default: both
+        options: [cloud, both]
 permissions:
   actions: write
   contents: read
@@ -92,3 +98,22 @@ jobs:
         run: python3 tools/coalesce_windows_queue.py --prune-published
       - name: Report remaining obsolete automatic Windows requests without cancelling builds
         run: python3 tools/coalesce_windows_queue.py
+
+  local-verification:
+    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.runner == 'both'))
+    permissions:
+      contents: read
+    runs-on: nr-forne-windows
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python tools/test_coalesce_windows_queue.py
+      - run: python tools/test_published_queue_policy.py

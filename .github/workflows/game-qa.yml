@@ -11,10 +11,10 @@ on:
         default: faceit
         options: [faceit, cybershoke]
       target:
-        description: Linux с кадрами, Windows без графики или по очереди
+        description: Linux с кадрами, локальный Windows без графики или по очереди
         required: true
         type: choice
-        default: cloud
+        default: both
         options: [cloud, windows, both]
 
 permissions:
@@ -26,12 +26,12 @@ concurrency:
 
 jobs:
   play:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main'
     strategy:
       max-parallel: 1
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.target == 'both' && '["ubuntu-latest","windows-latest"]' || inputs.target == 'windows' && '["windows-latest"]' || '["ubuntu-latest"]') }}
+        os: ${{ fromJSON(inputs.target == 'both' && '["ubuntu-latest","nr-forne-windows"]' || inputs.target == 'windows' && '["nr-forne-windows"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
@@ -39,6 +39,21 @@ jobs:
       QA_TARGET: ${{ inputs.target }}
       PYTHONUTF8: '1'
     steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        id: msys
+        if: runner.os == 'Windows'
+        with:
+          msystem: MSYS
+          install: git
+      - name: Git для сверки ревизии
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          "${{ steps.msys.outputs.msys2-location }}/usr/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Паспорт на случай сбоя подготовки
         run: >-
           python -c "import json,os,pathlib; e=os.environ;
@@ -49,7 +64,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: runner.os == 'Windows'
+        with:
+          prepared: 'true'
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: runner.os == 'Linux'
         timeout-minutes: 2
         with:
           version: 4.8.0
@@ -98,7 +118,7 @@ jobs:
           if-no-files-found: error
       - name: Ссылка на результат
         if: always() && steps.evidence.outputs.artifact-url != ''
-        shell: bash
         env:
           URL: ${{ steps.evidence.outputs.artifact-url }}
-        run: echo "[Скачать отчёт и артефакты]($URL)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python -c "import os,pathlib; p=pathlib.Path(os.environ['GITHUB_STEP_SUMMARY']); f=p.open('a', encoding='utf-8'); print('[Скачать отчёт и артефакты]('+os.environ['URL']+')', file=f); f.close()"

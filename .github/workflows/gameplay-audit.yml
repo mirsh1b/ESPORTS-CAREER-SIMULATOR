@@ -1,6 +1,12 @@
 name: Independent gameplay audit
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 permissions:
   contents: read
 jobs:
@@ -9,7 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        include:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+        scenario:
           - group: boot
             cases: 'career_boot_fast_test startup_test menu_test browser_shell_test'
           - group: interface
@@ -20,17 +27,24 @@ jobs:
             cases: 'friendship_test mixed_party_test npc_parties_integration faceit_queue_test social_dialogue_test live_faceit_test'
           - group: simulation
             cases: 'smoke_test match_engine_test training_progression_test aim_hub_test state_integrity_test'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and compile current snapshot
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -40,9 +54,8 @@ jobs:
           grep -F 'PASS: all production scripts loaded' test-output/audit-compile.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|TEST COMPILE FAIL' test-output/audit-compile.log; then exit 1; fi
       - name: Run isolated game scenarios and report each result
-        shell: bash
         env:
-          CASES: ${{ matrix.cases }}
+          CASES: ${{ matrix.scenario.cases }}
         run: |
           set -euo pipefail
           failed=0
@@ -73,5 +86,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: gameplay-audit-${{ matrix.group }}
+          name: gameplay-audit-${{ matrix.scenario.group }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

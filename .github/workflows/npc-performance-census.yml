@@ -2,6 +2,12 @@ name: NPC career and performance census
 on:
   # Long simulations require an explicit request; ordinary builds remain independent.
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 permissions:
   contents: read
 
@@ -15,18 +21,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
         days: [7,30,180,730]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 350
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Simulate the real world and collect NPC statistics
-        shell: bash
         env:
           DAYS: ${{ matrix.days }}
         run: |
@@ -41,5 +55,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: npc-census-${{ matrix.days }}
+          name: npc-census-${{ matrix.days }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

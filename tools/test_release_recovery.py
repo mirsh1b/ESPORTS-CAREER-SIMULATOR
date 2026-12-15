@@ -33,15 +33,15 @@ class Recovery(unittest.TestCase):
             r.launcher()
             dispatch.assert_not_called()
 
-    def test_game_recovery_dispatch_uses_only_cloud_lane(self):
+    def test_game_recovery_dispatch_uses_both_runners(self):
         with patch.object(r, "gh") as gh:
             r.dispatch(r.GAME)
-            gh.assert_called_once_with("workflow", "run", r.GAME, "--ref", "main", "--repo", REPO, "-f", "export_runner=cloud", "-f", "automatic_request=true")
+            gh.assert_called_once_with("workflow", "run", r.GAME, "--ref", "main", "--repo", REPO, "-f", "export_runner=both", "-f", "automatic_request=true")
 
-    def test_launcher_recovery_dispatch_uses_only_cloud_lane(self):
+    def test_launcher_recovery_dispatch_uses_both_runners(self):
         with patch.object(r, "gh") as gh:
             r.dispatch(r.LAUNCHER)
-            gh.assert_called_once_with("workflow", "run", r.LAUNCHER, "--ref", "main", "--repo", REPO, "-f", "export_runner=cloud")
+            gh.assert_called_once_with("workflow", "run", r.LAUNCHER, "--ref", "main", "--repo", REPO, "-f", "export_runner=both")
 
     def test_incomplete_game_release_not_current(self):
         release = game_release()

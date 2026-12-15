@@ -1,0 +1,3 @@
+self-hosted-runner:
+  labels:
+    - nr-forne-windows

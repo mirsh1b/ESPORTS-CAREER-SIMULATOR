@@ -281,7 +281,12 @@ func _checkpoint() -> bool:
 	return true
 
 func _run() -> void:
-	if OS.get_environment("GITHUB_ACTIONS") != "true" or OS.get_environment("QA_RUNNER") != "github-hosted" or output.is_empty() or not scenario in ["faceit","cybershoke"]:
+	var local_windows := (OS.get_environment("QA_RUNNER") == "self-hosted"
+		and OS.get_environment("RUNNER_OS") == "Windows"
+		and OS.get_environment("RUNNER_NAME") == "streamer-windows-local"
+		and OS.get_environment("GITHUB_REPOSITORY_ID") == "1488523740")
+	var hosted_linux := OS.get_environment("QA_RUNNER") == "github-hosted" and OS.get_environment("RUNNER_OS") == "Linux"
+	if OS.get_environment("GITHUB_ACTIONS") != "true" or not (local_windows or hosted_linux) or output.is_empty() or not scenario in ["faceit","cybershoke"]:
 		quit(1)
 		return
 	events = FileAccess.open(output.path_join("events.jsonl"),FileAccess.WRITE)

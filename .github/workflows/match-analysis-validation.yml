@@ -2,6 +2,11 @@ name: Match analysis validation
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
       run_match_simulations:
         description: "Run the 100-match analysis simulation"
         required: false
@@ -16,31 +21,40 @@ concurrency:
 
 jobs:
   analysis:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 8
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and parse
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
           timeout 90s godot --headless --path . --import 2>&1 | tee test-output/analysis-import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/analysis-import.log; then exit 1; fi
       - name: Verify CT positions, T neutrality and power cache parity
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/ct_positions_test.gd 2>&1 | tee test-output/analysis-ct-positions.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/analysis-ct-positions.log; then exit 1; fi
           grep -F 'PASS: 25 CT positions' test-output/analysis-ct-positions.log
       - name: Verify universal pair chemistry and exact match evidence
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/team_chemistry_test.gd 2>&1 | tee test-output/analysis-chemistry.log
@@ -48,42 +62,36 @@ jobs:
           grep -F 'PASS: symmetric NPC chemistry' test-output/analysis-chemistry.log
       - name: Verify evidence and 100 real simulations (opt-in)
         if: github.event_name == 'workflow_dispatch' && inputs.run_match_simulations
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/match_analysis_test.gd 2>&1 | tee test-output/analysis-logic.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/analysis-logic.log; then exit 1; fi
           grep -F 'PASS: opposite fixtures' test-output/analysis-logic.log
       - name: Verify live scoreboard ordering and immutable match ledger
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/match_scoreboard_sort_test.gd 2>&1 | tee test-output/analysis-scoreboard.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/analysis-scoreboard.log; then exit 1; fi
           grep -F 'PASS: live scoreboard order every round' test-output/analysis-scoreboard.log
       - name: Verify position hints in real graphical match at 720p and 1080p
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s xvfb-run -a -s "-screen 0 1920x1080x24" godot --audio-driver Dummy --path . --script res://tests/ct_position_ui_test.gd 2>&1 | tee test-output/analysis-position-ui.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script|ERROR: The object does not have any.*meta.*values with the key' test-output/analysis-position-ui.log; then exit 1; fi
           grep -F 'PASS: position UI' test-output/analysis-position-ui.log
       - name: Verify Rating archive integrity
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/rating_archive_regression_test.gd 2>&1 | tee test-output/analysis-rating-archive.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/analysis-rating-archive.log; then exit 1; fi
           grep -F 'PASS: rating archive regression' test-output/analysis-rating-archive.log
       - name: Verify Rating panel responsive layout and recorded evidence
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s xvfb-run -a -s "-screen 0 1920x1080x24" godot --audio-driver Dummy --path . --script res://tests/rating_performance_ui_test.gd 2>&1 | tee test-output/analysis-rating-ui.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/analysis-rating-ui.log; then exit 1; fi
           grep -F 'PASS: rating performance UI' test-output/analysis-rating-ui.log
       - name: Verify completed match and training link in game
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s xvfb-run -a -s "-screen 0 1920x1080x24" godot --audio-driver Dummy --path . --script res://tests/match_analysis_ui_test.gd 2>&1 | tee test-output/analysis-ui.log
@@ -92,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: match-analysis
+          name: match-analysis${{ matrix.target == 'windows' && '-local' || '' }}
           path: |
             test-output/analysis-*.log
             test-output/match-analysis-*.png

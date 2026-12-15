@@ -4,6 +4,12 @@ run-name: Linux playtest / Godot 4.8 / ${{ github.sha }}
 on:
   # Full Linux bundles are explicit, not a side effect of a Windows patch.
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Cloud build plus local Windows artifact verification'
+        type: choice
+        default: both
+        options: [cloud, both]
 
 # A manually requested Linux bundle remains independent of Windows.
 concurrency:
@@ -83,3 +89,30 @@ jobs:
           path: ${{ runner.temp }}/linux-playtest/
           if-no-files-found: error
           retention-days: 7
+
+  local-verification:
+    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.runner == 'both'))
+    permissions:
+      contents: read
+    runs-on: nr-forne-windows
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    needs: bundle
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: From-FACEIT-to-Legend-Linux-playtest-${{ github.sha }}
+          path: ${{ runner.temp }}/package
+      - name: Verify the exact package on Windows
+        working-directory: ${{ runner.temp }}/package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-Content commit.txt -Raw).Trim() -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          $checks = Get-Content SHA256SUMS
+          foreach ($file in 'Godot_v4.8-stable_linux.x86_64','From-FACEIT-to-Legend.pck','source.zip') {
+            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+            if ($checks -notcontains "$hash  $file") { throw "Checksum mismatch for $file" }
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'MENU READY:' -Path startup.log)) { throw 'Missing startup result' }

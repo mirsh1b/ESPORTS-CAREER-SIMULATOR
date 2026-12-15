@@ -2,6 +2,12 @@ name: OVR impact validation
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 
 permissions:
   contents: read
@@ -12,12 +18,24 @@ concurrency:
 
 jobs:
   ovr-impact:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - name: Install Godot 4.8
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
@@ -29,7 +47,6 @@ jobs:
           timeout 90s godot --headless --path . --import 2>&1 | tee test-output/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Compare OVR impact on player and team performance
-        shell: bash
         run: |
           set -euo pipefail
           timeout 180s godot --headless --path . --script res://tests/ovr_impact_test.gd 2>&1 | tee test-output/ovr-impact.log
@@ -39,6 +56,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ovr-impact-report
+          name: ovr-impact-report${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/ovr-impact.log
           if-no-files-found: ignore

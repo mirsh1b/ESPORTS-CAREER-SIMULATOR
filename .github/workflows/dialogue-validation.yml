@@ -1,6 +1,12 @@
 name: Dialogue validation
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 
 concurrency:
   # Keep the latest ordinary push waiting while the running validation finishes.
@@ -9,12 +15,24 @@ concurrency:
 
 jobs:
   dialogue:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - name: Install Godot 4.8.0
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
@@ -45,8 +63,8 @@ jobs:
       - name: Render compact match at both desktop sizes
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb xauth
+          if [[ "$RUNNER_OS" == Linux ]]; then sudo apt-get update -qq; fi
+          if [[ "$RUNNER_OS" == Linux ]]; then sudo apt-get install -y xvfb xauth; fi
           mkdir -p test-output
           bash tools/run_godot_test.sh 180 test-output/compact-layout.log xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --path . --script res://tests/career_boot_fast_test.gd
           grep -F 'PASS: actual career chat UI' test-output/compact-layout.log
@@ -56,5 +74,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: dialogue-validation-output
+          name: dialogue-validation-output${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

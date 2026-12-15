@@ -3,6 +3,11 @@ run-name: Seven-day world soak / full NPC life-history update
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
       force_recheck:
         description: Repeat a successful identical request explicitly
         type: boolean
@@ -23,40 +28,63 @@ jobs:
     uses: ./.github/workflows/simulation-dedup.yml
     with:
       workflow_file: world-seven-day-generation.yml
-      artifact: world-seven-day-generation
+      artifact: world-seven-day-generation${{ inputs.runner == 'windows' && '-local' || '' }}
+      require_local: ${{ inputs.runner == 'both' && github.ref == 'refs/heads/main' }}
       force_recheck: ${{ inputs.force_recheck }}
 
   seven-day-world:
     needs: duplicate-guard
     if: needs.duplicate-guard.outputs.execute == 'true'
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     # 50 minutes for the actual simulation, plus setup/import and artifact upload.
     timeout-minutes: 55
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        if: matrix.target == 'windows'
+        id: msys
+        with:
+          msystem: UCRT64
+          update: false
+          install: git mingw-w64-ucrt-x86_64-jq
+      - name: Expose Git to checkout
+        if: matrix.target == 'windows'
+        shell: powershell
+        run: |
+          "${{ steps.msys.outputs.msys2-location }}/usr/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
+          persist-credentials: false
           ref: ${{ github.sha }}
-      - uses: chickensoft-games/setup-godot@v2
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+        with:
+          prepared: 'true'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Record exact tested main revision
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
           git rev-parse HEAD | tee test-output/tested-commit.txt
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - name: Confirm Godot 4.8.0 stable
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
           godot --version | tee test-output/engine-version.log
           grep -F '4.8.stable' test-output/engine-version.log
       - name: Import and parse project
-        shell: bash
         run: |
           set -euo pipefail
           timeout 180s godot --headless --path . --import > "test-output/import.log" 2>&1 || { code=$?; tail -n 40 "test-output/import.log"; exit "$code"; }
@@ -65,7 +93,6 @@ jobs:
             exit 1
           fi
       - name: Verify thread-safe role cache initialization
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/role_cache_parity_test.gd 2>&1 | tee test-output/role-cache-parity.log
@@ -76,7 +103,6 @@ jobs:
           fi
       - name: Generate the full 1155-NPC world for seven natural days
         id: simulation
-        shell: bash
         run: |
           set -euo pipefail
           timeout --signal=TERM --kill-after=30s 3000s godot --headless --path . --script res://tests/world_generation_14_test.gd -- 7 2>&1 | tee test-output/world-seven-day.log | awk '/WORLD HISTORY DAY|PASS:|SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script/ {print; fflush()}'
@@ -87,7 +113,6 @@ jobs:
           fi
       - name: Save compact result and last completed day
         if: always()
-        shell: bash
         env:
           SIMULATION_OUTCOME: ${{ steps.simulation.outcome }}
         run: |
@@ -108,5 +133,5 @@ jobs:
         if: always()
         with:
           retention-days: 30
-          name: world-seven-day-generation
+          name: world-seven-day-generation${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

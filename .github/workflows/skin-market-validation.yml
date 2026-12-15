@@ -2,6 +2,11 @@ name: Skin market validation
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
       run_endurance:
         description: "Run the 10-year NPC finance endurance simulation"
         required: false
@@ -14,16 +19,27 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and validate
-        shell: bash
         run: |
           set -euo pipefail
           godot --headless --path . --editor --import --quit 2>&1 | tee import.log
@@ -49,7 +65,6 @@ jobs:
           grep -F 'PASS: skin browser' skin-browser.log
       - name: Run 10-year NPC finance endurance (opt-in)
         if: github.event_name == 'workflow_dispatch' && inputs.run_endurance
-        shell: bash
         run: |
           set -euo pipefail
           timeout 240s godot --headless --path . --script res://tests/npc_finance_endurance_test.gd 2>&1 | tee endurance.log

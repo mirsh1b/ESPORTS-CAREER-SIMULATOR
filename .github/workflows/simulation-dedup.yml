@@ -8,6 +8,9 @@ on:
       artifact:
         type: string
         required: true
+      require_local:
+        type: boolean
+        default: false
       title:
         type: string
         default: ''
@@ -37,6 +40,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           WORKFLOW: ${{ inputs.workflow_file }}
           ARTIFACT: ${{ inputs.artifact }}
+          REQUIRE_LOCAL: ${{ inputs.require_local }}
           TITLE: ${{ inputs.title }}
           FORCE: ${{ inputs.force_recheck }}
         run: |
@@ -48,7 +52,7 @@ jobs:
           fi
           runs=$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?head_sha=$GITHUB_SHA&status=success&per_page=100" --jq '.workflow_runs[]' | jq -s --arg sha "$GITHUB_SHA" --arg title "$TITLE" --arg current "$GITHUB_RUN_ID" 'map(select(.head_sha == $sha and .conclusion == "success" and (.id|tostring) != $current and ($title == "" or .display_title == $title))) | sort_by(.id) | .[].id')
           for run in $runs; do
-            artifacts=$(gh api --paginate "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[]' | jq -s --arg name "$ARTIFACT" 'any(.[]; .name == $name and .expired == false)')
+            artifacts=$(gh api --paginate "repos/$GH_REPO/actions/runs/$run/artifacts?per_page=100" --jq '.artifacts[]' | jq -s --arg name "$ARTIFACT" --arg both "$REQUIRE_LOCAL" '[.[] | select(.expired == false) | .name] | (index($name) != null) and ($both != "true" or index($name + "-local") != null)')
             if [[ "$artifacts" == true ]]; then
               echo "execute=false" >> "$GITHUB_OUTPUT"
               printf '### Reused result (no new simulation)\n\n- Revision: %s\n- Original result: https://github.com/%s/actions/runs/%s\n' "$GITHUB_SHA" "$GH_REPO" "$run" >> "$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,12 @@
 name: CYBERSHOKE balance audit
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 
 concurrency:
   # Keep the latest ordinary push waiting while the running validation finishes.
@@ -9,17 +15,42 @@ concurrency:
 
 jobs:
   audit:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 18
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        if: matrix.target == 'windows'
+        id: msys
+        with:
+          msystem: UCRT64
+          update: false
+          install: git
+      - name: Expose Git to checkout
+        if: matrix.target == 'windows'
+        shell: powershell
+        run: |
+          "${{ steps.msys.outputs.msys2-location }}/usr/bin" | Out-File $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+        with:
+          prepared: 'true'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and audit
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -29,28 +60,24 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-balance.log; then exit 1; fi
           grep -F 'PASS: expanded DM balance audit' test-output/dm-balance.log
       - name: Validate realistic K/D on sparse and full servers
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s godot --headless --path . --script res://tests/cybershoke_kd_test.gd 2>&1 | tee test-output/dm-kd.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-kd.log; then exit 1; fi
           grep -F 'PASS: sparse and full-server K/D' test-output/dm-kd.log
       - name: Validate individual session rhythm
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_rhythm_test.gd 2>&1 | tee test-output/dm-rhythm.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-rhythm.log; then exit 1; fi
           grep -F 'PASS: real session rhythm' test-output/dm-rhythm.log
       - name: Validate 365-day practice and alerts
-        shell: bash
         run: |
           set -euo pipefail
           timeout 240s godot --headless --path . --script res://tests/cybershoke_endurance_test.gd 2>&1 | tee test-output/dm-endurance.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-endurance.log; then exit 1; fi
           grep -F 'PASS: 365-day DM practice' test-output/dm-endurance.log
       - name: Verify queue and recovery edge cases
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_recovery_test.gd 2>&1 | tee test-output/dm-recovery.log
@@ -62,5 +89,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: cybershoke-balance
+          name: cybershoke-balance${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

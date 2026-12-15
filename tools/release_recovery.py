@@ -95,11 +95,11 @@ def retry(run):
 
 def dispatch(workflow):
     args = ["workflow", "run", workflow, "--ref", "main", "--repo", REPO]
-    # Keep the cloud dispatch contract compatible with older workflow revisions.
+    # Run the same two Windows checks as an ordinary main build.
     if workflow == GAME:
-        args.extend(["-f", "export_runner=cloud", "-f", "automatic_request=true"])
+        args.extend(["-f", "export_runner=both", "-f", "automatic_request=true"])
     elif workflow == LAUNCHER:
-        args.extend(["-f", "export_runner=cloud"])
+        args.extend(["-f", "export_runner=both"])
     gh(*args)
     note(f"Requested {workflow} on main.")
 

@@ -1,6 +1,12 @@
 name: CYBERSHOKE validation
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 # Keep the latest automatic pending push, without interrupting running or explicit checks.
 concurrency:
   group: nr-check-cybershoke-validation-${{ (github.event_name != 'push' || contains(github.event.head_commit.message || '', '[pin-') || contains(github.event.head_commit.message || '', '[pin_')) && format('explicit-{0}', github.run_id) || github.ref }}
@@ -8,52 +14,58 @@ concurrency:
 
 jobs:
   cybershoke:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 12
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import project
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
           timeout 90s godot --headless --path . --import 2>&1 | tee test-output/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Verify paid NPC memberships and Tier 1 status
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_membership_test.gd 2>&1 | tee test-output/dm-membership.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-membership.log; then exit 1; fi
           grep -F 'PASS: paid NPC memberships' test-output/dm-membership.log
       - name: Validate platform profiles, seasons and paid coaching
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_career_test.gd 2>&1 | tee test-output/dm-career.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-career.log; then exit 1; fi
           grep -F 'PASS: DM career profiles' test-output/dm-career.log
       - name: Verify NPC coach wallet accounting
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_coach_economy_test.gd 2>&1 | tee test-output/dm-coach-economy.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-coach-economy.log; then exit 1; fi
           grep -F 'PASS: NPC coach purchases' test-output/dm-coach-economy.log
       - name: Validate local inventory artwork
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/cybershoke_loadout_art_test.gd 2>&1 | tee test-output/dm-art.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-art.log; then exit 1; fi
           grep -F 'PASS: seven original inventory textures' test-output/dm-art.log
       - name: Validate DM mechanics
-        shell: bash
         run: |
           set -euo pipefail
           timeout 120s godot --headless --path . --script res://tests/cybershoke_test.gd 2>&1 | tee test-output/dm.log
@@ -62,42 +74,36 @@ jobs:
           grep -F 'PASS: NPC load and persistent personal totals' test-output/dm.log
           grep -F 'PASS: cap=20' test-output/dm.log
       - name: Verify NPC session duration and turnover
-        shell: bash
         run: |
           set -o pipefail
           timeout 150s godot --headless --path . --script res://tests/cybershoke_session_test.gd 2>&1 | tee test-output/dm-sessions.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed' test-output/dm-sessions.log; then exit 1; fi
           grep -F 'PASS: varied sustained DM sessions' test-output/dm-sessions.log
       - name: Validate rare professional DM attendance
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s godot --headless --path . --script res://tests/cybershoke_pro_rarity_test.gd 2>&1 | tee test-output/dm-pro-rarity.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-pro-rarity.log; then exit 1; fi
           grep -F 'PASS: rare professional public DM' test-output/dm-pro-rarity.log
       - name: Validate rolling progress and FACEIT cohorts
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s godot --headless --path . --script res://tests/cybershoke_progress_test.gd 2>&1 | tee test-output/dm-progress.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-progress.log; then exit 1; fi
           grep -F 'PASS: 90-day rolling DM progress' test-output/dm-progress.log
       - name: Validate full-year training persistence
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s godot --headless --path . --script res://tests/cybershoke_endurance_test.gd 2>&1 | tee test-output/dm-endurance.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-endurance.log; then exit 1; fi
           grep -F 'PASS: 365-day DM practice' test-output/dm-endurance.log
       - name: Graphical DM career, ranking and coach
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s xvfb-run -a -s "-screen 0 1600x900x24" godot --audio-driver Dummy --rendering-method gl_compatibility --path . --script res://tests/cybershoke_career_ui_test.gd 2>&1 | tee test-output/dm-career-ui.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/dm-career-ui.log; then exit 1; fi
           grep -F 'PASS: actual DM profile' test-output/dm-career-ui.log
       - name: Graphical CYBERSHOKE playtest
-        shell: bash
         run: |
           set -euo pipefail
           timeout 300s xvfb-run -a -s "-screen 0 1600x900x24" godot --rendering-method gl_compatibility --path . --script res://tests/cybershoke_ui_test.gd 2>&1 | tee test-output/dm-ui.log
@@ -106,5 +112,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: cybershoke-validation
+          name: cybershoke-validation${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

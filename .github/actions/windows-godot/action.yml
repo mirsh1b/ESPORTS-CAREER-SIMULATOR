@@ -1,0 +1,63 @@
+name: Windows Godot console
+description: Prepare an isolated Godot console and MSYS2 for the local Windows service
+inputs:
+  version:
+    description: Godot release
+    default: '4.8'
+  prepared:
+    description: MSYS2 was installed before checkout for git operations
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+      if: inputs.prepared != 'true'
+      with:
+        msystem: MSYS
+        install: zip
+        update: false
+    - name: Fetch and verify official Windows console
+      shell: powershell
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $hash = switch ($env:VERSION) {
+          '4.8' { 'a7e86c1dcbf8a1846f5f26c3d35a2bdd222459b5fc74c52f13f4422941e38001' }
+          '4.7.2' { '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953' }
+          default { throw 'Unsupported engine version' }
+        }
+        $release = "$env:VERSION-stable"
+        New-Item -ItemType Directory -Force $env:RUNNER_TOOL_CACHE | Out-Null
+        $archive = Join-Path $env:RUNNER_TOOL_CACHE "Godot_v${release}_win64.exe.zip"
+        if (!(Test-Path $archive) -or (Get-FileHash $archive).Hash -ne $hash) {
+          curl.exe -fsSL --retry 3 --max-time 300 "https://github.com/godotengine/godot-builds/releases/download/$release/Godot_v${release}_win64.exe.zip" -o $archive
+          if ($LASTEXITCODE -or (Get-FileHash $archive).Hash -ne $hash) { throw 'Godot checksum mismatch' }
+        }
+        $dir = Join-Path $env:RUNNER_TEMP 'nr-engine'
+        Expand-Archive -Path $archive -DestinationPath $dir -Force
+        foreach ($name in 'APPDATA','LOCALAPPDATA') {
+          $path = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Force $path | Out-Null
+          "$name=$path" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+        }
+        "MSYS2_ARG_CONV_EXCL=res://" | Out-File $env:GITHUB_ENV -Encoding utf8 -Append
+    - name: Use native Windows rendering for graphical checks
+      shell: msys2 {0}
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        console="$(cygpath -u "$RUNNER_TEMP")/nr-engine/Godot_v${VERSION}-stable_win64_console.exe"
+        test -f "$console"
+        printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$console" > /usr/bin/godot
+        cat > /usr/bin/xvfb-run <<'EOF'
+        #!/usr/bin/env bash
+        set -eu
+        [[ "$1" == -a && "$2" == -s && "$3" =~ ^-screen\ 0\ ([0-9]+x[0-9]+)x24$ && "$4" == godot ]] || exit 64
+        size="${BASH_REMATCH[1]}"
+        shift 4
+        exec godot --resolution "$size" "$@"
+        EOF
+        chmod +x /usr/bin/{godot,xvfb-run}
+        godot --version | grep -F "$VERSION.stable"

@@ -10,6 +10,11 @@ concurrency:
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
       run_long_endurance:
         description: 'Include long 16–75 minute startup, prehistory, roster, Darknet, career planner and menu checks'
         type: boolean
@@ -59,47 +64,54 @@ jobs:
 
   headless-validation:
     if: github.event_name == 'workflow_dispatch'
-    name: Full regression (manual)
-    runs-on: ubuntu-latest
+    name: Full regression (manual) - ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.run_long_endurance && 360 || 180 }}
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - name: Install Godot 4.8.0 stable (setup-godot requires full semver 4.8.0)
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and parse project
-        shell: bash
         run: |
           set -o pipefail
           mkdir -p test-output
           godot --headless --path . --import 2>&1 | tee test-output/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Confirm Godot 4.8.0 stable for full regression
-        shell: bash
         run: |
           mkdir -p test-output
           godot --version | tee test-output/full-engine-version.log
           grep -F '4.8.stable' test-output/full-engine-version.log
       - name: Compile every production script independently
-        shell: bash
         run: |
           set -o pipefail
           timeout 90s godot --headless --path . --script res://tests/compile_all.gd -- --include-tests 2>&1 | tee test-output/compile-all.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/compile-all.log; then exit 1; fi
           grep -F 'PASS: all production scripts loaded' test-output/compile-all.log
       - name: Validate shared visual finish without changing layout metrics
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/ui_finish_v2_test.gd 2>&1 | tee test-output/ui-finish-v2.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Assertion failed' test-output/ui-finish-v2.log; then exit 1; fi
           grep -F 'PASS: five workspace palettes' test-output/ui-finish-v2.log
       - name: Verify editorial artwork, compact profile charts and calendar day tiles
-        shell: bash
         run: |
           set -euo pipefail
           for test in ui_editorial_art_test ui_editorial_integration_test profile_chart_readability_test calendar_day_tile_test browser_site_art_test; do
@@ -108,14 +120,12 @@ jobs:
             grep -F 'PASS:' "test-output/${test}.log"
           done
       - name: Validate profile editorial styles and signed Elo indicators
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/profile_editorial_test.gd 2>&1 | tee test-output/profile-editorial.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Assertion failed' test-output/profile-editorial.log; then exit 1; fi
           grep -F 'PASS: profile editorial styles' test-output/profile-editorial.log
       - name: Validate broadcast matchroom economy and round visuals
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/matchroom_broadcast_test.gd 2>&1 | tee test-output/matchroom-broadcast.log
@@ -125,7 +135,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/aim-live-bracket.log; then exit 1; fi
           grep -F 'PASS: live bracket keeps unchanged match cards' test-output/aim-live-bracket.log
       - name: Verify exact optimized rankings and NPC party decisions
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -135,7 +144,6 @@ jobs:
           grep -F 'PASS: optimized party selection and chemistry exactly match legacy choices' test-output/party-selection-exact.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script|Assertion failed' test-output/recent-stats-exact.log test-output/party-selection-exact.log; then exit 1; fi
       - name: Verify controller-neutral activity and refund accounting
-        shell: bash
         run: |
           set -euo pipefail
           timeout 45s godot --headless --path . --script res://tests/controller_activity_parity_test.gd 2>&1 | tee test-output/controller-activity-parity.log
@@ -144,14 +152,12 @@ jobs:
           grep -F 'PASS: equal actual Elo compensation' test-output/refund-parity.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/controller-activity-parity.log test-output/refund-parity.log; then exit 1; fi
       - name: Validate identity foundation fixtures
-        shell: bash
         run: |
           set -euo pipefail
           timeout 45s godot --headless --path . --script res://tests/identity_foundation_test.gd 2>&1 | tee test-output/identity-foundation.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed|^FAIL:' test-output/identity-foundation.log; then exit 1; fi
           grep -F 'IDENTITY FOUNDATION: 21 checks; 0 failures' test-output/identity-foundation.log
       - name: Validate identity UID migration and allocation
-        shell: bash
         run: |
           set -euo pipefail
           timeout 45s godot --headless --path . --script res://tests/identity_uid_migration_test.gd 2>&1 | tee test-output/identity-uid-migration.log
@@ -161,35 +167,30 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed|^FAIL:' test-output/identity-uid-integration.log; then exit 1; fi
           grep -F 'PASS: identity UID allocation through actual account normalization and paid human/NPC registration' test-output/identity-uid-integration.log
       - name: Validate identity UID audit and guarded materialization
-        shell: bash
         run: |
           set -euo pipefail
           timeout 45s godot --headless --path . --script res://tests/identity_uid_audit_test.gd 2>&1 | tee test-output/identity-uid-audit.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed|^FAIL:' test-output/identity-uid-audit.log; then exit 1; fi
           grep -F 'IDENTITY UID AUDIT: 41 checks; 0 failures' test-output/identity-uid-audit.log
       - name: Validate raw identity save protection
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/identity_save_guard_test.gd 2>&1 | tee test-output/identity-save-guard.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed|^FAIL:' test-output/identity-save-guard.log; then exit 1; fi
           grep -F 'IDENTITY SAVE GUARD: 28 checks; 0 failures' test-output/identity-save-guard.log
       - name: Validate month calendar boundaries, controls and responsive layout
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/calendar_regression.gd 2>&1 | tee test-output/calendar-regression.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed|^FAIL ' test-output/calendar-regression.log; then exit 1; fi
           grep -F 'UI CASES 50 CHECKS 15666 FAILURES 0' test-output/calendar-regression.log
       - name: Validate bundled CS2 map photos
-        shell: bash
         run: |
           set -o pipefail
           timeout 45s godot --headless --path . --script res://tests/map_photos_test.gd 2>&1 | tee test-output/map-photos.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/map-photos.log; then exit 1; fi
           grep -F 'PASS: all five bundled CS2 map photos' test-output/map-photos.log
       - name: Verify missing artwork and real fast career startup
-        shell: bash
         run: |
           set -euo pipefail
           timeout 60s godot --headless --path . --script res://tests/optional_art_test.gd 2>&1 | tee test-output/optional-art.log
@@ -199,14 +200,12 @@ jobs:
           grep -F 'PASS: fast saved-career boot and four AIM tabs' test-output/fast-career.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/fast-career.log; then exit 1; fi
       - name: Validate internal browser tabs, history and local routes
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/browser_shell_test.gd 2>&1 | tee test-output/browser.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/browser.log; then exit 1; fi
           grep -F 'PASS: browser tabs, history, reload, local address, busy guard, closing, preference rebuild, unchanged day' test-output/browser.log
       - name: Validate browser persistence, route safety and slot isolation
-        shell: bash
         run: |
           set -euo pipefail
           timeout 90s godot --headless --path . --script res://tests/browser_persistence_test.gd 2>&1 | tee test-output/browser-persistence.log
@@ -215,14 +214,12 @@ jobs:
       - name: Validate persistent game playtime ledger
         run: timeout 30s godot --headless --path . --script res://tests/playtime_tracker_test.gd
       - name: Validate soundtrack and persistent music settings
-        shell: bash
         run: |
           set -o pipefail
           timeout 45s godot --headless --path . --script res://tests/soundtrack_test.gd 2>&1 | tee test-output/soundtrack.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/soundtrack.log; then exit 1; fi
           grep -F 'PASS: soundtrack assets, playlist and persistent settings' test-output/soundtrack.log
       - name: Verify isolated generation memo (no simulation)
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/generation_memo_scope_test.gd 2>&1 | tee test-output/generation-memo.log
@@ -232,7 +229,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/optimization-fixture.log; then exit 1; fi
           grep -F 'PASS: exact visible ranking rows and verified cooperative save' test-output/optimization-fixture.log
       - name: Verify visible main menu before simulation
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/menu_boot_test.gd 2>&1 | tee test-output/menu-boot.log
@@ -240,7 +236,6 @@ jobs:
           grep -F 'PASS: main menu boot' test-output/menu-boot.log
       - name: Verify actual startup from save slots
         if: inputs.run_long_endurance
-        shell: bash
         run: |
           set -o pipefail
           mkdir -p test-output
@@ -248,21 +243,18 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/startup.log; then exit 1; fi
           grep -F 'PASS: actual menu-to-career transition' test-output/startup.log
       - name: Validate FACEIT party sessions, persistent stacks and teammate discovery
-        shell: bash
         run: |
           set -euo pipefail
           timeout 180s godot --headless --path . --script res://tests/party_sessions_test.gd 2>&1 | tee test-output/party-sessions.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/party-sessions.log; then exit 1; fi
           grep -F 'PASS teammate discovery and blocked contact exclusion' test-output/party-sessions.log
       - name: Validate voluntary multi-match party series
-        shell: bash
         run: |
           set -euo pipefail
           timeout 180s godot --headless --path . --script res://tests/party_series_test.gd 2>&1 | tee test-output/party-series.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/party-series.log; then exit 1; fi
           grep -F 'PASS real consent, two-game series' test-output/party-series.log
       - name: Validate monthly FACEIT cash ladder
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -270,7 +262,6 @@ jobs:
           grep -F 'PASS monthly boundary' test-output/monthly-ladder.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed' test-output/monthly-ladder.log; then exit 1; fi
       - name: Validate amateur roster and actual four-team circuit
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -282,7 +273,6 @@ jobs:
           grep -F 'PASS real teams' test-output/amateur-circuit.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Assertion failed' test-output/amateur-{format,roster,circuit}.log; then exit 1; fi
       - name: Validate future generation cohorts and reproducible potentials
-        shell: bash
         run: |
           set -o pipefail
           mkdir -p test-output
@@ -295,7 +285,6 @@ jobs:
       - name: Simulate 500 matches
         run: timeout 90s godot --headless --path . --script res://tests/smoke_test.gd
       - name: Validate exact fast roster lookup and profile ordering
-        shell: bash
         run: |
           set -o pipefail
           timeout 90s godot --headless --path . --script res://tests/roster_lookup_test.gd 2>&1 | tee test-output/roster-lookup.log
@@ -304,7 +293,6 @@ jobs:
       - name: Validate performance model and snapshot isolation
         run: timeout 90s godot --headless --path . --script res://tests/performance_model_test.gd
       - name: Validate map-to-map performance variance across all players
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -312,7 +300,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/match-variance.log; then exit 1; fi
           grep -F 'PASS: match variance and conserved kill/death ledger' test-output/match-variance.log
       - name: Validate OVR impact across individual and team match outcomes
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -320,7 +307,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/ovr-impact.log; then exit 1; fi
           grep -F 'PASS: OVR materially controls individual output and team win rate' test-output/ovr-impact.log
       - name: Validate shared ranked matchmaking policy
-        shell: bash
         run: |
           set -o pipefail
           timeout 30s godot --headless --path . --script res://tests/ranked_search_policy_test.gd 2>&1 | tee /tmp/ranked-search-policy.log
@@ -338,7 +324,6 @@ jobs:
       - name: Validate rare elite skill distribution
         run: timeout 90s godot --headless --path . --script res://tests/elite_distribution_test.gd
       - name: Validate calibrated rating, diminishing learning and cumulative fatigue
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -346,7 +331,6 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' test-output/career-balance.log; then exit 1; fi
           grep -F 'PASS: calibrated ratings, diminishing match learning, persistent overload, save and recovery' test-output/career-balance.log
       - name: Validate next-morning speed and NPC simulation decisions
-        shell: bash
         run: |
           set -euo pipefail
           timeout 120s godot --headless --path . --script res://tests/time_skip_performance_test.gd 2>&1 | tee test-output/time-skip.log
@@ -356,7 +340,6 @@ jobs:
         run: timeout 90s godot --headless --path . --script res://tests/age_progression_test.gd
       - name: Validate expanded roster and old-save migration
         if: inputs.run_long_endurance
-        shell: bash
         run: |
           set -o pipefail
           timeout 960s godot --headless --path . --script res://tests/roster_expansion_test.gd 2>&1 | tee test-output/roster-expansion.log
@@ -393,7 +376,6 @@ jobs:
       - name: Validate investigations and rare moderation
         run: timeout 120s godot --headless --path . --script res://tests/faceit_moderation_test.gd
       - name: Validate fictional cheating, evidence and automatic Elo compensation
-        shell: bash
         run: |
           set -euo pipefail
           timeout 120s godot --headless --path . --script res://tests/faceit_anticheat_test.gd 2>&1 | tee test-output/anticheat.log
@@ -422,28 +404,24 @@ jobs:
       - name: Validate FACEIT season Top 20 archives
         run: timeout 90s godot --headless --path . --script res://tests/faceit_season_awards_test.gd
       - name: Validate persistent NPC social bonds
-        shell: bash
         run: |
           set -o pipefail
           timeout 60s godot --headless --path . --script res://tests/npc_social_life_test.gd 2>&1 | tee test-output/npc-social-life.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/npc-social-life.log; then exit 1; fi
           grep -F 'PASS: persistent mutual trust' test-output/npc-social-life.log
       - name: Validate NPC party relationships and actual matchmaking
-        shell: bash
         run: |
           set -o pipefail
           timeout 150s godot --headless --path . --script res://tests/npc_parties_integration.gd 2>&1 | tee test-output/npc-parties.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/npc-parties.log; then exit 1; fi
           grep -F 'PASS: solo lobbies with NPC parties=' test-output/npc-parties.log
       - name: Validate rating-dependent elite matchmaking
-        shell: bash
         run: |
           set -o pipefail
           timeout 120s godot --headless --path . --script res://tests/elite_matchmaking_test.gd 2>&1 | tee test-output/elite-matchmaking.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/elite-matchmaking.log; then exit 1; fi
           grep -F 'PASS: Elo-dependent lobby diversity' test-output/elite-matchmaking.log
       - name: Validate wide Elo and night matchmaking
-        shell: bash
         run: |
           set -o pipefail
           timeout 120s godot --headless --path . --script res://tests/faceit_queue_test.gd 2>&1 | tee test-output/faceit-queue.log
@@ -502,7 +480,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: faceit-desktop-screenshot
+          name: faceit-desktop-screenshot${{ matrix.target == 'windows' && '-local' || '' }}
           path: |
             test-output/*.png
             test-output/*.log

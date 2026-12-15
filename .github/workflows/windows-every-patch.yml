@@ -35,10 +35,10 @@ on:
         default: false
       # Keep the existing dispatch input used by release recovery.
       export_runner:
-        description: 'Standard GitHub-hosted Windows runner'
+        description: 'Windows checks: cloud = GitHub, windows = local PC, both = both'
         type: choice
-        default: cloud
-        options: [cloud]
+        default: both
+        options: [cloud, windows, both]
   # Scheduled catch-up goes through release-recovery, which checks main,
   # active runs and the tested/published revision before requesting an EXE.
 
@@ -624,7 +624,11 @@ jobs:
   windows-native-validation:
     if: github.event_name == 'workflow_dispatch' && inputs.full_validation
     needs: export
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.export_runner == 'both') && '["cloud","windows"]' || inputs.export_runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'windows-latest' }}
     timeout-minutes: 240
     defaults:
       run:
@@ -634,7 +638,14 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        if: matrix.target == 'windows'
+        with:
+          python-version: '3.12'
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: ${{ env.GODOT_SETUP_VERSION }}
           use-dotnet: false
@@ -646,6 +657,9 @@ jobs:
       - name: Validate exact Windows native gameplay before publishing
         run: |
           $godot = Join-Path $env:USERPROFILE "godot/Godot_v$($env:GODOT_VERSION)-stable_win64_console.exe"
+          if ('${{ matrix.target }}' -eq 'windows') {
+            $godot = Join-Path $env:RUNNER_TEMP "nr-engine/Godot_v$($env:GODOT_VERSION)-stable_win64_console.exe"
+          }
           if (!(Test-Path -LiteralPath $godot -PathType Leaf)) {
             # The setup action may extract only the GUI executable. Recover the
             # matching console binary from its original archive, not the GUI stub.
@@ -677,17 +691,23 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: native-windows-logs-${{ github.sha }}
+          name: native-windows-logs-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/native-windows/
           if-no-files-found: ignore
 
   # Both Windows checks consume artifacts from export and can run independently.
   windows-smoke:
+    # The Stable gate expects exactly one job named windows-smoke.
+    name: ${{ matrix.target == 'windows' && inputs.export_runner != 'windows' && 'windows-smoke-local' || 'windows-smoke' }}
     # Fast candidates already ran the exact same startup checks before upload.
     # A full audit retains a second clean Windows runner and downloaded artifact.
-    if: github.event_name == 'workflow_dispatch' && inputs.full_validation
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.full_validation || inputs.export_runner == 'both' || inputs.export_runner == 'windows'))
     needs: export
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.export_runner == 'both') && '["cloud","windows"]' || inputs.export_runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'windows-latest' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -725,7 +745,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: windows-startup-${{ github.sha }}
+          name: windows-startup-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: |
             ${{ runner.temp }}/game-windows.log
             ${{ runner.temp }}/game-windows-health.log
@@ -737,7 +757,7 @@ jobs:
     # explicit fallback for manual runs and bot pushes; ordinary user pushes
     # rely on the normal workflow_run publisher to avoid duplicate dispatches.
     needs: [export, linux-validation, windows-native-validation, windows-smoke]
-    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor == 'github-actions[bot]')) && needs.export.result == 'success' && (needs.windows-smoke.result == 'success' || (!inputs.full_validation && needs.windows-smoke.result == 'skipped')) && (needs.linux-validation.result == 'success' || (!inputs.full_validation && needs.linux-validation.result == 'skipped')) && (needs.windows-native-validation.result == 'success' || (!inputs.full_validation && needs.windows-native-validation.result == 'skipped'))
+    if: always() && !cancelled() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.actor == 'github-actions[bot]')) && needs.export.result == 'success' && (needs.windows-smoke.result == 'success' || (github.event_name != 'push' && !inputs.full_validation && inputs.export_runner != 'both' && inputs.export_runner != 'windows' && needs.windows-smoke.result == 'skipped')) && (needs.linux-validation.result == 'success' || (!inputs.full_validation && needs.linux-validation.result == 'skipped')) && (needs.windows-native-validation.result == 'success' || (!inputs.full_validation && needs.windows-native-validation.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 3
     continue-on-error: true

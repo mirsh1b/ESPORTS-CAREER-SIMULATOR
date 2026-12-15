@@ -1,4 +1,4 @@
-"""One bounded playtest on an ephemeral GitHub-hosted runner. No network or uploads here."""
+"""One bounded playtest on GitHub Linux or the designated Windows runner. No network or uploads here."""
 import hashlib
 import json
 import os
@@ -73,11 +73,14 @@ def main():
     exe = shutil.which("godot")
     if windows:
         # The console build used by startup-diagnostic reliably returns stdout and an exit code.
-        exe = Path(env["USERPROFILE"]) / "godot" / "Godot_v4.8-stable_win64_console.exe"
+        exe = temp / "nr-engine" / "Godot_v4.8-stable_win64_console.exe"
     check(exe and Path(exe).is_file(), "Godot executable missing")
-    check(env["QA_RUNNER"] == "github-hosted", "GitHub-hosted runners only")
+    local = (windows and env["QA_RUNNER"] == "self-hosted"
+             and env.get("RUNNER_NAME") == "streamer-windows-local"
+             and env.get("GITHUB_REPOSITORY_ID") == "1488523740")
+    check(local or (not windows and env["QA_RUNNER"] == "github-hosted"), "Unexpected QA runner")
     inherit = ("PATH", "SystemRoot", "WINDIR", "PATHEXT", "ComSpec", "TEMP", "TMP", "LANG",
-               "GITHUB_ACTIONS", "QA_RUNNER", "QA_CASE", "RUNNER_OS")
+               "GITHUB_ACTIONS", "QA_RUNNER", "QA_CASE", "RUNNER_OS", "RUNNER_NAME", "GITHUB_REPOSITORY_ID")
     child = {k: env[k] for k in inherit if k in env}
     home.mkdir()
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_DATA_HOME",

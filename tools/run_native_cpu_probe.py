@@ -39,8 +39,15 @@ def main():
         original = a.reference.read_text(encoding="utf-8")
         (root / "reference.cpp").write_text(original.replace("NRNativeRoundV1", "NRNativeRoundRef").replace("nr_native_round_init", "nr_native_ref_init"), encoding="utf-8")
         flags = ["g++", "-std=c++17", "-O3", "-march=x86-64", "-mtune=generic", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread", "-fno-fast-math", "-ffp-contract=off", "-I", root]
-        run([*flags, root / "reference.cpp", "-o", project / "libreference.so"], "build-reference.log")
-        native = project / "libnative.so"
+        windows = os.name == "nt"
+        suffix = ".dll" if windows else ".so"
+        platform = "windows" if windows else "linux"
+        if windows:
+            flags.remove("-fPIC")
+            flags.append("-static")
+            env.update(APPDATA=str(root / "roaming"), LOCALAPPDATA=str(root / "local"))
+        run([*flags, root / "reference.cpp", "-o", project / ("libreference" + suffix)], "build-reference.log")
+        native = project / ("libnative" + suffix)
         if a.optimization != "portable": flags.append("-flto")
         profile = root / "profile"
         def build(extra, name):
@@ -48,7 +55,7 @@ def main():
         build([f"-fprofile-generate={profile}", "-fprofile-update=atomic"] if a.optimization == "pgo" else [], "build.log")
         (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="NativeCPUProbe"\n[rendering]\nrenderer/rendering_method="gl_compatibility"\n')
         for name, symbol in (("reference", "nr_native_ref_init"), ("native", "nr_native_round_init")):
-            (project / (name + ".gdextension")).write_text(f'[configuration]\nentry_symbol="{symbol}"\ncompatibility_minimum="4.7"\n[libraries]\nlinux.x86_64="res://lib{name}.so"\n')
+            (project / (name + ".gdextension")).write_text(f'[configuration]\nentry_symbol="{symbol}"\ncompatibility_minimum="4.7"\n[libraries]\n{platform}.x86_64="res://lib{name}{suffix}"\n')
         (project / ".godot").mkdir()
         (project / ".godot/extension_list.cfg").write_text("res://reference.gdextension\nres://native.gdextension\n")
         shutil.copyfile(SOURCE / "round_cpu_probe.gd.txt", project / "probe.gd")

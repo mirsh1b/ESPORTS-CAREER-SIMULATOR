@@ -1,6 +1,12 @@
 name: NPC career history
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 permissions:
   contents: read
 
@@ -11,17 +17,28 @@ concurrency:
 
 jobs:
   chronicle:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 8
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and compile
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -32,14 +49,12 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/compile.log; then exit 1; fi
       - name: Validate career history
         if: github.event_name != 'push' || contains(toJSON(github.event.head_commit.modified), 'scripts/') || contains(toJSON(github.event.head_commit.modified), 'tests/npc_career_history_test.gd')
-        shell: bash
         run: |
           set -euo pipefail
           bash tools/run_godot_test.sh 120 test-output/chronicle.log godot --headless --path . --script res://tests/npc_career_history_test.gd
           grep -F 'PASS: 730 days' test-output/chronicle.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' test-output/chronicle.log; then exit 1; fi
       - name: Render career profile
-        shell: bash
         run: |
           set -euo pipefail
           bash tools/run_godot_test.sh 120 test-output/ui.log xvfb-run -a -s "-screen 0 1920x1080x24" godot --rendering-method gl_compatibility --path . --script res://tests/npc_career_history_ui_test.gd
@@ -48,5 +63,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: npc-career-history
+          name: npc-career-history${{ matrix.target == 'windows' && '-local' || '' }}
           path: test-output/

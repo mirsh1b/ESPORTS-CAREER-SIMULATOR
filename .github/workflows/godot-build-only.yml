@@ -15,6 +15,12 @@ on:
       - 'assets/**'
       - 'data/**'
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 
 permissions:
   contents: read
@@ -25,12 +31,24 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && ((github.event_name == 'push' || github.event_name == 'schedule' || inputs.runner == 'both') && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
       - name: Install official Godot 4.8.0 stable
-        uses: chickensoft-games/setup-godot@v2
+        uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
@@ -40,7 +58,6 @@ jobs:
         run: godot --version
 
       - name: Require Dora's bundled portrait
-        shell: bash
         run: |
           set -euo pipefail
           test -s assets/characters/npc_900351.webp
@@ -87,7 +104,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-Godot-4.8-build-${{ github.sha }}
+          name: From-FACEIT-to-Legend-Godot-4.8-build-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: ${{ runner.temp }}/godot-build-only/
           if-no-files-found: error
           retention-days: 7
@@ -96,7 +113,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: build-only-logs-${{ github.sha }}
+          name: build-only-logs-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: ${{ runner.temp }}/nr-build-only-logs/
           if-no-files-found: ignore
           retention-days: 7

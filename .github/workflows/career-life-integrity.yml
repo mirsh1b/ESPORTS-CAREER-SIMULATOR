@@ -1,6 +1,12 @@
 name: Career life integrity
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'cloud = GitHub, windows = local PC on main, both = both'
+        type: choice
+        default: both
+        options: [cloud, windows, both]
 permissions:
   contents: read
 
@@ -11,17 +17,28 @@ concurrency:
 
 jobs:
   life:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+    runs-on: ${{ matrix.target == 'windows' && 'nr-forne-windows' || 'ubuntu-latest' }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: chickensoft-games/setup-godot@v2
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/windows-godot
+        if: matrix.target == 'windows'
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        if: matrix.target == 'cloud'
         with:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
       - name: Import and compile
-        shell: bash
         run: |
           set -euo pipefail
           godot --headless --path . --import 2>&1 | tee import.log
@@ -30,28 +47,24 @@ jobs:
           grep -F 'PASS: all production scripts loaded' compile.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' compile.log; then exit 1; fi
       - name: Relationship migration and focus cycle
-        shell: bash
         run: |
           set -euo pipefail
           timeout 45s godot --headless --path . --script res://tests/career_life_integrity_test.gd 2>&1 | tee life.log
           grep -F 'PASS: balanced NPC career focus' life.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' life.log; then exit 1; fi
       - name: Validate rare prospects and career trajectories
-        shell: bash
         run: |
           set -euo pipefail
           timeout 120s godot --headless --path . --script res://tests/talent_balance_test.gd 2>&1 | tee talent.log
           grep -F 'PASS: talent quotas' talent.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' talent.log; then exit 1; fi
       - name: Check ten-year rookie learning trajectories
-        shell: bash
         run: |
           set -euo pipefail
           timeout 150s godot --headless --path . --script res://tests/generation_longterm_test.gd 2>&1 | tee generation-longterm.log
           grep -F 'PASS 10-year controlled learning audit:' generation-longterm.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed' generation-longterm.log; then exit 1; fi
       - name: Render match prospect badges and verify layout
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p test-output
@@ -61,7 +74,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
-          name: career-life-logs
+          name: career-life-logs${{ matrix.target == 'windows' && '-local' || '' }}
           path: |
             *.log
             test-output/talent-*.png

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux x86_64 opt-in GDExtension experiment; never edits the input checkout."""
+"""Linux and Windows x86_64 opt-in GDExtension experiment; never edits the input checkout."""
 import argparse
 import json
 import os
@@ -20,6 +20,8 @@ reloadable = false
 [libraries]
 linux.debug.x86_64 = "res://libmatch_kernel.so"
 linux.release.x86_64 = "res://libmatch_kernel.so"
+windows.debug.x86_64 = "res://libmatch_kernel.dll"
+windows.release.x86_64 = "res://libmatch_kernel.dll"
 '''
 
 
@@ -62,8 +64,8 @@ def main():
     parser.add_argument("--logs", type=Path, required=True)
     parser.add_argument("--optimization", choices=("portable", "lto", "pgo"), default="portable")
     args = parser.parse_args()
-    if platform.system() != "Linux" or platform.machine() not in ("x86_64", "AMD64"):
-        raise SystemExit("The native experiment has only been validated on Linux x86_64")
+    if platform.system() not in ("Linux", "Windows") or platform.machine() not in ("x86_64", "AMD64"):
+        raise SystemExit("The native experiment requires Linux or Windows x86_64")
     godot = args.godot.resolve(strict=True)
     project = args.project.resolve(strict=True)
     logs = args.logs.resolve()
@@ -80,15 +82,22 @@ def main():
             Path(env[key]).mkdir()
         env["GODOT_SILENCE_ROOT_WARNING"] = "1"
         # Do not touch the user's game, .godot cache, or real career saves.
-        shutil.copytree(project, clone, ignore=shutil.ignore_patterns(".git", ".godot", "__pycache__", "builds", "test-output", "libmatch_kernel.so", "native_match_kernel.gdextension", "native_match_kernel.gdextension.uid"))
+        shutil.copytree(project, clone, ignore=shutil.ignore_patterns(".git", ".godot", "__pycache__", "builds", "test-output", "libmatch_kernel.so", "libmatch_kernel.dll", "native_match_kernel.gdextension", "native_match_kernel.gdextension.uid"))
         run([godot, "--headless", "--dump-gdextension-interface"], work, env, 60, logs / "interface.log")
         run([godot, "--headless", "--dump-extension-api"], work, env, 60, logs / "api.log")
         verify_api(work / "extension_api.json")
         flags = ["g++", "-std=c++17", "-O3", "-march=x86-64", "-mtune=generic", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-pthread", "-fno-fast-math", "-ffp-contract=off", "-fvisibility=hidden", "-I", work]
+        library = "libmatch_kernel.so"
+        if os.name == "nt":
+            library = "libmatch_kernel.dll"
+            flags.remove("-fPIC")
+            flags.remove("-fvisibility=hidden")
+            flags.append("-static")
+            env.update(APPDATA=str(work / "roaming"), LOCALAPPDATA=str(work / "local"))
         if args.optimization != "portable": flags.append("-flto")
         profile = work / "profile"
         def build(extra, name):
-            run([*flags, *extra, HERE / "kernel.cpp", "-o", clone / "libmatch_kernel.so"], work, env, 120, logs / name)
+            run([*flags, *extra, HERE / "kernel.cpp", "-o", clone / library], work, env, 120, logs / name)
         env["NR_NATIVE_FORCE_SCALAR"] = "0"
         build([f"-fprofile-generate={profile}", "-fprofile-update=atomic"] if args.optimization == "pgo" else [], "build.log")
         (clone / "native_match_kernel.gdextension").write_text(DESCRIPTOR, encoding="utf-8")

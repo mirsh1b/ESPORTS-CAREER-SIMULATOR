@@ -5,6 +5,12 @@ on:
     branches: [main]
     paths: ['.github/workflows/windows-cuda-build-only.yml']
   workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Cloud build plus local Windows artifact verification'
+        type: choice
+        default: both
+        options: [cloud, both]
 permissions:
   contents: read
 concurrency:
@@ -170,3 +176,35 @@ jobs:
             ${{ runner.temp }}/nr-cuda-export/*.log
           if-no-files-found: ignore
           retention-days: 7
+
+  local-verification:
+    if: github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.runner == 'both'))
+    permissions:
+      contents: read
+    runs-on: nr-forne-windows
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    needs: build
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: From-FACEIT-to-Legend-Windows-CUDA-experimental-${{ github.sha }}
+          path: ${{ runner.temp }}/package
+      - name: Verify the exact package on Windows
+        working-directory: ${{ runner.temp }}/package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-Content commit.txt -Raw).Trim() -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          $exe = Get-Item From-FACEIT-to-Legend.exe
+          $manifest = Get-Content cuda-manifest.json -Raw | ConvertFrom-Json
+          if (!$manifest -or $exe.Length -lt 1024) { throw 'Incomplete CUDA export' }
+          $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe.FullName))
+          try {
+            if ($reader.ReadUInt16() -ne 0x5A4D) { throw 'Missing MZ header' }
+            $reader.BaseStream.Position = 60
+            $reader.BaseStream.Position = $reader.ReadUInt32()
+            if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x8664) { throw 'Expected x64 PE' }
+          } finally { $reader.Dispose() }
+          Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256

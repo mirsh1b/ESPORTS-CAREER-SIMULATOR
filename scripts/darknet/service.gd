@@ -70,7 +70,7 @@ static func _jobs(u)->void:
 		_offer(u,sel)
 	else:
 		K.txt(p,"Открытых заказов пока нет" if u.jobs.is_empty() else "Нет подходящих заказов",28,394,w-56,60,29,K.WHITE,true,K.MID)
-		if u.jobs.is_empty():K.txt(p,"Биржа обновляется каждый игровой день.",29,472,w-58,44,21,K.MUTED,false,K.MID)
+		if u.jobs.is_empty():K.txt(p,"Заказы появятся, когда у клиентов есть свободный бюджет.",29,472,w-58,44,19,K.MUTED,false,K.MID)
 		else:K.btn(p,"Показать все",(w-245)/2.,498,245,58,u.change.bind("eligible",false),"line")
 		var empty:=K.block(u.body,u.right,0,u.rw,900,K.CARD,K.LINE,17)
 		K.txt(empty,"Допуск по ELO",33,30,u.rw-66,58,27,K.WHITE,true)
@@ -217,13 +217,24 @@ static func _pulse(u)->void:
 	var w:float=u.w
 	var p:=K.block(u.body,0,0,w,900,K.CARD,K.LINE,17)
 	K.txt(p,"Заказы на буст",38,33,w-76,58,32,K.WHITE,true)
-	K.txt(p,"Результаты рынка за всё время",39,102,w-78,43,20,K.MUTED)
+	K.txt(p,"Открытые заявки, работа и фактические результаты договоров",39,100,w-78,43,20,K.MUTED)
+	var diag: Dictionary = u.service.get("outcome_diagnostics",{})
+	var unassigned: Dictionary = diag.get("unassigned",{})
+	var activity: Dictionary = u.service.get("market_activity_v2",{})
+	var cleared := maxi(0,int(unassigned.get("closed",0))-int(unassigned.get("reasons",{}).get("SERVICE_REMOVED",0)))
+	var current := int(activity.get("day",0))==int(u.day)
+	var col := (w-124.)/4.
 	for i in 4:
-		var col:=(w-124.)/4.
-		var b:=K.block(p,38+i*(col+16),208,col,185,K.WELL)
-		K.stat(b,["Успешность","В работе","На бирже","Личные заявки"][i],["%d%%"%info.percent if info.percent>=0 else "—",str(info.active),str(info.pending),str(info.priority)][i],27,39,col-56,K.TEAL if not i else K.WHITE,36)
-	K.txt(p,"%d выполнено   ·   %d сорвано"%[info.done,info.failed],38,464,w-76,62,28,K.WHITE,true)
-	K.bar(p,39,562,w-78,float(info.done)/maxi(1,int(info.closed)),K.TEAL,14)
-	K.prose(p,"Здесь учитываются только закрытые договоры. Эти данные не предсказывают успех нового заказа.",39,634,w-78,90,22)
-	K.btn(p,"Открыть биржу",38,762,370,67,u.go.bind("jobs"),"hot","jobs")
-	K.btn(p,"Исполнители",429,762,370,67,u.go.bind("crew"),"line","crew")
+		var b:=K.block(p,38+i*(col+16),174,col,142,K.WELL)
+		K.stat(b,["В работе","На бирже","Личные заявки","Успешность"][i],[str(info.active),str(info.pending),str(info.priority),"%d%%"%info.percent if info.percent>=0 else "—"][i],25,25,col-51,K.TEAL if i==3 else K.WHITE,32)
+	K.txt(p,"Закрытые сделки",38,356,w-76,50,27,K.WHITE,true)
+	K.txt(p,"%d выполнено   ·   %d сорвано   ·   %d снято до назначения"%[info.done,info.failed,cleared],39,418,w-78,54,25,K.INK,true)
+	K.bar(p,39,483,w-78,float(info.done)/maxi(1,int(info.closed)),K.TEAL,12)
+	K.txt(p,"Движение рынка",38,548,w-76,49,26,K.WHITE,true)
+	var meter := "С обновления NPC разместили: %d."%int(activity.get("npc_posted",0))
+	if current:
+		meter="Сегодня новых заявок NPC: %d   ·   Подходящих кандидатов в автоподборе: %d   ·   Назначений: %d. "%[activity.get("posted_today",0),activity.get("competing_today",0),activity.get("assigned_today",0)]+meter
+	K.prose(p,meter+" Учитываются оплаченные заявки, а не черновики. Успешность считается по закрытым договорам, не по всем заявкам.",39,612,w-78,99,19)
+	K.btn(p,"Открыть биржу",38,762,col,65,u.go.bind("jobs"),"hot","jobs")
+	K.btn(p,"Исполнители",54+col,762,col,65,u.go.bind("crew"),"line","crew")
+	K.btn(p,"Топ месяца",70+2*col,762,col,65,u.go.bind("ranking"),"line","star")

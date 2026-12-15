@@ -43,11 +43,15 @@ static func roster(c: Dictionary) -> Array[Dictionary]:
 	for p in c.get("faceit_players", []):
 		if p is Dictionary and ids.has(str(p.get("id", ""))): people[str(p["id"])] = p
 	var aliases := {}
+	var alias_counts := {}
 	var records: Dictionary = c.get("faceit_accounts", {}).get("npc", {})
 	for a in records.values():
-		if not a is Dictionary or bool(a.get("locked", false)) or bool(a.get("darknet_contract", false)): continue
-		var owner := str(a.get("owner", ""))
-		if ids.has(owner) and (not aliases.has(owner) or str(a.get("id", "")) < str(aliases[owner].get("id", ""))): aliases[owner] = a
+		if not a is Dictionary: continue
+		var owner := str(a.get("owner",""))
+		if not ids.has(owner): continue
+		alias_counts[owner]=int(alias_counts.get(owner,0))+1
+		if bool(a.get("locked",false)) or bool(a.get("darknet_contract",false)): continue
+		if not aliases.has(owner) or str(a.get("id",""))<str(aliases[owner].get("id","")): aliases[owner]=a
 	var result: Array[Dictionary] = []
 	var day := int(c.get("day", 1))
 	var month:=Service.Business.month_key(day)
@@ -68,6 +72,7 @@ static func roster(c: Dictionary) -> Array[Dictionary]:
 			elif own_account.is_empty() or bool(own_account.get("locked", false)) or not Accounts.signed_in(c): status = "no_account"
 			elif Service.player_tier(c) == "T1" or Accounts.free_slots(c)==0: status = "ineligible"
 			elif Service.Work.paused(s, "you", day): status = "paused"
+			elif Service.Trade.busy(c,"you"): status = "not_accepting"
 			result.append({"alias":Data.alias("you",c), "worker_id":"you", "elo":Service.player_claimed_elo(c), "tariff":Service.player_tariff(c), "matches":-1, "peak":-1, "rating":Service.rating(s, "you"), "done":int(s.get("completed", 0)), "failed":int(s.get("cancelled", 0)), "earned":int(s.get("earned", 0)), "status":status, "order":contract, "loan_elo":int(loan.get("data", {}).get("elo", -1)) if not loan.is_empty() else -1, "repeat_clients":Service.repeat_clients(s, "you"), "days_left":maxi(0, int(contract.get("deadline", day))-day), "reviews":Service.Work.profile(s, "you").get("reviews", []), "month_finance":Service.Business.totals(s, "you", month), "year_finance":Service.Business.totals(s, "you", month.substr(0, 4))})
 			continue
 		var p: Dictionary = people.get(id, {})
@@ -84,7 +89,7 @@ static func roster(c: Dictionary) -> Array[Dictionary]:
 		elif own.is_empty(): status = "no_account"
 		elif phase=="CAREER_BREAK": status = "career_break"
 		elif phase=="BURNOUT" or Service.Work.paused(s, str(id), day): status = "paused"
-		elif not life.is_empty() and (float(p.get("condition",{}).get("fatigue",0.0))>=55.0 or not Service.worker_allowed(c,p,day)): status = "not_accepting"
+		elif not Service.worker_allowed(c,p,day) or not Service.worker_market_open(c,p,int(alias_counts.get(id,0))): status = "not_accepting"
 		var advertised := Service.public_worker(c, p, int(own.get("elo", -1)))
 		result.append({"alias":Data.alias(str(id)), "worker_id":str(id), "profession":phase, "professional":bool(life.get("professional",false)), "newcomer":not life.is_empty() and int(r.get("done",0))+int(r.get("failed",0))==0, "elo":advertised["claimed"], "tariff":advertised["tariff"], "matches":-1, "peak":-1, "rating":Service.rating({"reputation":rep}, str(id)), "done":int(r.get("done", 0)), "failed":int(r.get("failed", 0)), "earned":int(r.get("earned", 0)), "status":status, "order":a, "loan_elo":int(loan.get("elo", -1)), "repeat_clients":Service.repeat_clients(s, str(id)), "days_left":maxi(0, int(a.get("deadline", day))-day), "reviews":Service.Work.profile(s, str(id)).get("reviews", []), "month_finance":Service.Business.totals(s, str(id), month), "year_finance":Service.Business.totals(s, str(id), month.substr(0, 4))})
 	return result

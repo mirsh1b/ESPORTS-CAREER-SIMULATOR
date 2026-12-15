@@ -20,6 +20,7 @@ const Anti = preload("res://scripts/faceit_anticheat.gd")
 const Balance = preload("res://scripts/elo_balance.gd")
 const Activity = preload("res://scripts/npc_activity.gd")
 const Memories = preload("res://scripts/career_memories.gd")
+const BoosterRanking = preload("res://scripts/darknet_booster_ranking.gd")
 const TERM := 21
 const NPC_CAP := 12
 const MAX_OFFERS := 20
@@ -108,8 +109,11 @@ static func order_tariff_version(job: Dictionary) -> int:
 static func order_base(job: Dictionary) -> int:
 	return Terms.quote(int(job["start"]),int(job["target"]),order_tariff_version(job))
 
-static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1) -> Array:
+static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, demand_scale: int = 100) -> Array:
 	var result: Array = []
+	var scale := clampi(demand_scale,100,150)
+	var ceiling := roundi(150.0*float(scale)/100.0)
+	var dialogue = load("res://scripts/social_dialogue.gd")
 	var day := int(c.get("day", 1)) if at_day<0 else at_day
 	var week := floori(float(day-1)/7.0)
 	var s := state(c)
@@ -122,19 +126,22 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1) 
 		var roll := posmod(hash(id+"/service/"+str(week)), 1000)
 		var memory:=Work.customer(s,id)
 		var retry_blocked:=day<int(memory.get("next_day",0)) if not memory.is_empty() else recent.has(id)
-		if roll>=150 or retry_blocked or s["posted_clients"].has(id) or s["npc_clients"].has(id) or s["npc_active"].has(id) or s["npc_helpers"].has(id) or bool(p.get("faceit_no_account", false)): continue
+		if roll>=ceiling or retry_blocked or s["posted_clients"].has(id) or s["npc_clients"].has(id) or s["npc_active"].has(id) or s["npc_helpers"].has(id) or bool(p.get("faceit_no_account", false)): continue
+		var available:=int(Market.funds(c,id)["available"])
+		var spending_limit:=floori(float(available)*0.65)
+		# Even the cheapest legal order needs real cash beyond the reserve.
+		if spending_limit<Terms.quote(400,400+Terms.MIN_ORDER_ELO): continue
 		var history_rows: Array=p.get("history",[])
 		var losses:=0
 		var gain:=0
 		for h in history_rows.slice(maxi(0,history_rows.size()-8)):
 			if not bool(h.get("won",true)): losses+=1
 			gain+=int(h.get("elo_delta",0))
-		var dialogue=load("res://scripts/social_dialogue.gd")
 		var traits: Dictionary=dialogue.traits(id)
 		var ambition:=float(traits.get("ambition",50))
 		var repeat:=Business.repeat_priority(memory,day)
 		var threshold:=Policy.customer_interest(ambition,losses,maxi(Work.repeat_interest(memory),repeat))
-		if roll>=mini(150,roundi(float(threshold)*Work.demand(day)/100.0)): continue
+		if roll>=mini(ceiling,roundi(float(threshold)*Work.demand(day)*float(scale)/10000.0)): continue
 		if not Trade.eligible(c,id,day) or Trade.busy(c,id) or not Accounts.aliases_for(c,id).is_empty(): continue
 		var uid := Trade.slot_uid(c,id,id)
 		if uid.is_empty() or Trade.state(c)["listings"].has(uid): continue
@@ -155,8 +162,6 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1) 
 		# Real disposable cash determines how many points the NPC can buy.
 		# Keep a meaningful reserve, but let NPCs participate in the market.
 		# Expensive high-rating steps still require genuinely wealthy customers.
-		var available:=int(Market.funds(c,id)["available"])
-		var spending_limit:=floori(float(available)*0.65)
 		var cost := price(start,target)
 		while target-start>Terms.MIN_ORDER_ELO and cost>spending_limit:
 			target=maxi(start+Terms.MIN_ORDER_ELO,target-25)
@@ -210,7 +215,22 @@ static func post(c: Dictionary,offer: Dictionary,day: int) -> bool:
 		row["circle_workers"]=Work.customer_network(s,client)["circle"]
 	if not Ledger.reserve(s,wallet,row): return false
 	s["posted_initialized"]=true
+	if client!="you":
+		var activity := _market_activity(s,day)
+		activity["npc_posted"]=int(activity.get("npc_posted",0))+1
+		if int(activity.get("day",0))==day: activity["posted_today"]=int(activity.get("posted_today",0))+1
 	return true
+
+# Counters begin at the market update, not by guessing from retained history.
+static func _market_activity(s: Dictionary,day: int) -> Dictionary:
+	var a: Dictionary = s.get("market_activity_v2",{}) if s.get("market_activity_v2") is Dictionary else {}
+	if day>int(a.get("day",0)):
+		a["day"]=day
+		a["posted_today"]=0
+		a["competing_today"]=0
+		a["assigned_today"]=0
+	s["market_activity_v2"]=a
+	return a
 
 static func _consume(c: Dictionary,offer: Dictionary) -> void:
 	var s:=state(c)
@@ -430,14 +450,34 @@ static func bid_capacity(curve: Array,day: int,due: int,distance: int=1000,npc: 
 		return mini(capacity,days*Policy.planned_map_capacity(1440,Policy.daily_work_minutes(distance)))
 	return capacity
 
+# A catalog entry is not the same as an executor able to accept a loan.
+# Both views and matching use these same non-quote availability gates.
+static func worker_market_open(c: Dictionary,p: Dictionary,alias_count: int) -> bool:
+	var id := str(p.get("id",""))
+	var s: Dictionary = c.get("darknet_service",{})
+	var human: Dictionary = s.get("active",{})
+	if id.is_empty() or bool(p.get("faceit_no_account",false)) or float(p.get("condition",{}).get("fatigue",0.0))>=55.0: return false
+	if s.get("npc_active",{}).has(id) or s.get("npc_clients",{}).has(id) or s.get("npc_helpers",{}).has(id) or s.get("posted_clients",{}).has(id): return false
+	if id in [str(human.get("client","")),str(human.get("helper",""))]: return false
+	return alias_count+1<Accounts.LIMIT and not Wallet.wallet(c,id).is_empty() and not Trade.busy(c,id)
+
+static func _could_quote(worker: Dictionary,job: Dictionary,day: int) -> bool:
+	if str(worker["id"])==str(job["client"]) or int(worker["claimed"])<int(job["target"])+100: return false
+	var base := order_base(job)
+	for flexible in [false,true]:
+		var quote := Policy.contract_terms(base,int(worker["tariff"]),job,day,bool(flexible))
+		if not quote.is_empty() and int(quote["quote"])<=int(job["price"]): return true
+	return false
+
 # The NPC market and the player use exactly the same available worker pool.
-static func _market_pool(c: Dictionary,day: int,occupied: Dictionary,only_job: Dictionary={}) -> Dictionary:
+static func _market_pool(c: Dictionary,day: int,occupied: Dictionary,only_job: Dictionary={},market_jobs: Array=[]) -> Dictionary:
 	var s:=state(c)
 	var network: Dictionary=Work.customer_network(s,str(only_job["client"])) if not only_job.is_empty() else {}
 	var human: Dictionary=s["active"]
 	var workers: Array=[]
 	var helpers: Array=[]
 	var referrals: Dictionary={}
+	var aliases := Accounts.aliases_by_owner(c)
 	for job in s["posted"].values():
 		for preferred in Business.priority_workers(job,day):
 			if preferred=="you": continue
@@ -453,13 +493,16 @@ static func _market_pool(c: Dictionary,day: int,occupied: Dictionary,only_job: D
 		var willing:=worker_allowed(c,p,day)
 		if not bool(p.get("faceit_no_account",false)): helpers.append({"id":id,"elo":int(p.get("elo",650)),"worker":willing})
 		var referral_only:=not willing and referrals.has(id) and worker_allowed(c,p,day,true)
-		if (not willing and not referral_only) or Trade.busy(c,id) or Accounts.aliases_for(c,id).size()+1>=Accounts.LIMIT: continue
+		if (not willing and not referral_only) or not worker_market_open(c,p,aliases.get(id,[]).size()): continue
 		var profile := public_worker(c,p,int(p.get("elo",650)))
 		var verified: Dictionary=s["reputation"].get(id,{})
 		var worker:={"id":id,"referral_only":referrals.get(id,[]) if referral_only else [],"claimed":profile["claimed"],"tariff":profile["tariff"],"rating":rating(s,id),"verified_done":int(verified.get("done",0)),"verified_failed":int(verified.get("failed",0)),"tier":worker_tier(c,p),"fatigue":float(p.get("condition",{}).get("fatigue",0.0)),"available":int(Market.funds(c,id)["available"]),"customers":Work.profile(s,id).get("customers",{}),"evidence":Business.evidence(s,id)}
 		# For one interactive order, skip the 29-day schedule of a worker
 		# whose quotes are both invalid even with unconstrained capacity.
 		if not only_job.is_empty() and _bid_rows([worker],only_job,day,network).is_empty(): continue
+		# Do not forecast a month of schedules for a price/ELO mismatch.
+		# This is only a conservative prefilter; normal bid selection is unchanged.
+		if not market_jobs.is_empty() and not market_jobs.any(func(job): return _could_quote(worker,job,day)): continue
 		worker["capacity_by_budget"]=npc_capacity_curves(c,p,day)
 		workers.append(worker)
 	return {"workers":workers,"helpers":helpers}
@@ -1113,6 +1156,7 @@ static func close(c: Dictionary, claim: bool) -> bool:
 		Work.note_customer(s,client,"you",int(record["closed"]),str(record["status"]))
 		if not helper.is_empty(): Work.record(s,helper,client,"you",int(record["closed"]),completed,share,int(record["maps"]),str(record["status"]),record,"DUO")
 	Ledger.mark_settled(s,active,"you")
+	BoosterRanking.record(c,s,record,"you")
 	s["active"]={}
 	return true
 
@@ -1226,7 +1270,11 @@ static func _worker_interest(c: Dictionary,p: Dictionary,day: int,referral: bool
 		# A genuine repeat request can motivate an otherwise idle worker.
 		# Existing affordability, reputation, fatigue and tier checks remain.
 		limit=mini(450,limit+120)
-	return roll < limit
+	var life := profession(c.get("darknet_service",{}),id)
+	# Known independent executors rotate availability. No new biographies
+	# or work history are needed to keep the catalog from being all closed.
+	var shift := str(life.get("phase",""))=="ACTIVE" and int(p.get("elo",650))>=1850 and Policy.market_shift(id,day,available,professional)
+	return roll<limit or shift
 
 # Saved profession state is independent of the per-week willingness roll.
 # Never add fictional reputation, credit, results or historical contracts.
@@ -1740,6 +1788,7 @@ static func close_npc(c: Dictionary,executor: String,day: int,cancel: bool=false
 		Work.note_customer(s,client,executor,day,str(row["status"]))
 		if not helper.is_empty(): Work.record(s,helper,client,executor,day,success,share,maps,str(row["status"]),row,"DUO")
 	Ledger.mark_settled(s,active,executor)
+	BoosterRanking.record(c,s,row,executor)
 	s["npc_active"].erase(executor)
 	s["npc_clients"].erase(client)
 	return true
@@ -1843,6 +1892,8 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 	if has_removed_services(c): retire_removed_services(c,day,excluded)
 	if day<=int(s.get("last_day",0)): return
 	s["last_day"]=day
+	BoosterRanking.advance(c,s,day)
+	var market_stats := _market_activity(s,day)
 	var occupied := {}
 	for id in excluded: occupied[Accounts.owner_id(str(id))]=true
 	for executor in s["npc_active"].keys():
@@ -1874,9 +1925,11 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 	refresh_professions(c,day)
 	s["posted_initialized"]=true
 	var pending_npc: int=int(s["posted"].size())-int(s["posted_clients"].has("you"))
-	var allow_auto_post:=Policy.can_auto_post(day,int(s.get("last_auto_post",-1000)),s["npc_active"].size(),pending_npc,NPC_CAP)
-	var new_proposals:=proposals(c,MAX_OFFERS,day) if allow_auto_post else []
+	var post_budget := Policy.auto_post_budget(day,int(s.get("last_auto_post",-1000)),s["npc_active"].size(),pending_npc,NPC_CAP)
+	var pressure := 150 if pending_npc<2 else 115
+	var new_proposals:=proposals(c,MAX_OFFERS,day,pressure) if post_budget>0 else []
 	for proposal in new_proposals:
+		if post_budget<=0: break
 		if occupied.has(proposal["client"]): continue
 		var client_id:=str(proposal["client"])
 		var available:=int(Market.funds(c,client_id)["available"])
@@ -1885,26 +1938,29 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 		proposal["budget_percent"]=percent if Policy.quote(int(proposal["price"]),percent)<=floori(float(available)*0.65) else 100
 		if post(c,proposal,day):
 			s["last_auto_post"]=day
-			break
+			post_budget-=1
 	if s["npc_active"].size()>=NPC_CAP: return
-	var jobs := offers(c,MAX_OFFERS,day)
+	var jobs: Array = []
+	for job in offers(c,MAX_OFFERS,day):
+		var preferred_workers := Business.priority_workers(job,day)
+		var player_first := int(job.get("player_priority_until",0))>=day and (preferred_workers.is_empty() or preferred_workers.has("you"))
+		if player_first or occupied.has(job["client"]) or (job["client"]=="you" and bool(job.get("manual_choice",false))): continue
+		jobs.append(job)
 	if jobs.is_empty(): return
-	var pool:=_market_pool(c,day,occupied)
+	var pool:=_market_pool(c,day,occupied,{},jobs)
 	var workers: Array=pool["workers"]
 	var helpers: Array=pool["helpers"]
-	# At most two assignments per day. Competition consumes the same offers
-	# that the human could accept; capacity and price never depend on the UI.
+	# At most two assignments per day. Player priority and the hard cap
+	# are applied before any forecast; counts describe actual evaluated bids.
+	var competitors := {}
 	var assigned := 0
 	for job in jobs:
-		if assigned>=2 or workers.is_empty(): break
-		var preferred_workers := Business.priority_workers(job, day)
-		var player_first := int(job.get("player_priority_until", 0)) >= day and (preferred_workers.is_empty() or preferred_workers.has("you"))
-		if player_first: continue
-		if occupied.has(job["client"]) or (job["client"]=="you" and bool(job.get("manual_choice",false))): continue
+		if assigned>=2 or workers.is_empty() or s["npc_active"].size()>=NPC_CAP: break
 		var bids: Array=[]
 		if tree!=null and c.has("_identity_checkpoint_inflight"):
 			bids=await ranked_bids_cooperative(workers,job,day,s,tree)
 		else: bids=ranked_bids(workers,job,day,s)
+		for quote in bids: competitors[str(quote["id"])]=true
 		for worker in bids:
 			var person:=Trade.person(c,str(worker["id"]))
 			var client:=str(job["client"])
@@ -1920,6 +1976,9 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 				if not helper.is_empty(): workers=workers.filter(func(w):return str(w["id"])!=helper)
 				assigned+=1
 				break
+	if int(market_stats["day"])==day:
+		market_stats["competing_today"]=competitors.size()
+		market_stats["assigned_today"]=assigned
 
 static func _bid(worker: Dictionary,job: Dictionary,personal: Dictionary={}) -> float:
 	var score:=Policy.bid(int(worker.get("claimed",0)),int(worker["rating"]),int(worker.get("tariff",100)),str(worker["tier"]),float(worker.get("fatigue",0)),int(job["price"]),order_base(job),int(job["target"]),str(job["kind"]),str(job["id"]),str(worker["id"]))

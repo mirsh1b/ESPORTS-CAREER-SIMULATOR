@@ -9,6 +9,7 @@ const Room=preload("res://scripts/darknet_contract_room.gd")
 const Directory=preload("res://scripts/darknet_executor_directory.gd")
 const MarketPanel=preload("res://scripts/darknet/market.gd")
 const Channels=preload("res://scripts/darknet/channels.gd")
+const Ranking=preload("res://scripts/darknet/ranking.gd")
 const MONTHS:=["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"]
 
 static func draw(u)->void:
@@ -16,6 +17,7 @@ static func draw(u)->void:
 		"ledger": _ledger(u)
 		"sales": _sales(u)
 		"crew","report": _crew(u)
+		"ranking": Ranking.draw(u)
 		"rules": _rules(u)
 		"chat": Channels.draw(u)
 
@@ -45,6 +47,10 @@ static func _activity(u)->Array:
 			var amount:=int(row.get("escrow",cost))
 			var result:="%s → %s ELO"%[K.fmt(int(row.get("start",0))),K.fmt(int(row.get("final_elo",row.get("start",0))))]
 			data.append([int(row.get("closed",0)),"Выплата за буст" if worker else "Заказ буста",result,paid if worker else -cost,amount,int(row.get("fee",0)),"Исполнитель" if worker else "Заказчик",int(row.get("maps",0))])
+	for receipt in Service.BoosterRanking.paid_receipts(u.service):
+		var place := "Топ месяца · #%d"%receipt["place"]
+		var paid := int(receipt["paid"])
+		data.append([int(receipt["day"]),"Приз AnyELO",place,paid,paid,0,"Исполнитель",0])
 	data.sort_custom(func(a,b):return a[0]>b[0])
 	return data
 
@@ -248,6 +254,12 @@ static func _crew(u)->void:
 	K.option(p,["По репутации","По ELO","По заказам","По заработку","По цене"],st.esort,w-560,25,244,57,func(i):st.epage=0;u.change("esort",i),18)
 	K.option(p,["Действующие","Принимают заказы","В работе","Перерыв","Архив"],st.efilter,w-301,25,276,57,func(i):st.epage=0;u.change("efilter",i),18)
 	var roster:=Directory.roster(u.c)
+	var ready := roster.filter(func(r):return r.status=="idle").size()
+	var busy := roster.filter(func(r):return r.status=="busy").size()
+	var archived := roster.filter(Directory._is_archive).size()
+	var totals := K.txt(p,"Профилей: %d   ·   Готовы к отклику: %d   ·   В работе: %d   ·   Архив: %d"%[roster.size(),ready,busy,archived],32,96,w-64,36,17,K.ICE,true)
+	totals.name="AnyELOCatalogCounts"
+	totals.tooltip_text="Профиль не означает доступный отклик. Допуск зависит от аккаунта, занятости, режима работы и условий конкретного заказа."
 	var rows:=roster.filter(func(r):
 		var status:=str(r.status)
 		var archive:=Directory._is_archive(r)
@@ -261,8 +273,8 @@ static func _crew(u)->void:
 	st.epage=pg
 	var visible:=rows.slice(pg*7,pg*7+7)
 	for i in 4:
-		K.txt(p,["Исполнитель","Репутация","Выполнено","Тариф"][i],32 if not i else [0.,.345,.55,.762][i]*w,110,w*.18,43,17,K.MUTED,true,K.START if not i else K.MID)
-	K.line(p,0,163,w)
+		K.txt(p,["Исполнитель","Репутация","Выполнено","Тариф"][i],32 if not i else [0.,.345,.55,.762][i]*w,141,w*.18,38,17,K.MUTED,true,K.START if not i else K.MID)
+	K.line(p,0,186,w)
 	if visible.is_empty():
 		K.txt(p,"Таких исполнителей нет",26,379,w-52,55,27,K.WHITE,true,K.MID)
 		K.btn(p,"Сбросить фильтры",w*.5-160,484,320,61,func():st.eq="";u.change("efilter",0),"hot")
@@ -277,19 +289,19 @@ static func _crew(u)->void:
 		var q:=_presentation(visible[i])
 		var index:=str(q[0])
 		var chosen:bool=st.exec==index
-		var b:=K.hit(p,11,170+i*92,w-22,89,q[0],u.change.bind("exec",index),K.PINK if chosen else K.CLEAR,K.PINKEDGE if chosen else K.CLEAR)
-		K.art(b,"tile",21,17,55,55,[K.ICE,K.TEAL,K.HOT,K.GOLD][index.hash()%4],[str(q[0]).hash()])
-		K.txt(b,q[0],96,10,w*.285-66,36,22,K.WHITE,true)
-		K.txt(b,q[6],96,48,w*.285-66,31,18,K.TEAL if q[6]=="Свободен" else K.MUTED)
+		var b:=K.hit(p,11,194+i*88,w-22,85,q[0],u.change.bind("exec",index),K.PINK if chosen else K.CLEAR,K.PINKEDGE if chosen else K.CLEAR)
+		K.art(b,"tile",21,15,54,54,[K.ICE,K.TEAL,K.HOT,K.GOLD][index.hash()%4],[str(q[0]).hash()])
+		K.txt(b,q[0],96,9,w*.285-66,36,22,K.WHITE,true)
+		K.txt(b,q[6],96,45,w*.285-66,31,17,K.TEAL if q[6]=="Готов к отклику" else K.MUTED)
 		for j in 3:
-			K.txt(b,["%d / 100"%q[2],"%d из %d"%[q[3],q[3]+q[4]],"%d%%"%q[5]][j],float([.345,.55,.762][j])*w-11,0,w*.18,89,21,K.TEAL if j==0 else K.INK,true,K.MID)
-		K.ico(b,"next",w-64,33,23,K.DIM)
+			K.txt(b,["%d / 100"%q[2],"%d из %d"%[q[3],q[3]+q[4]],"%d%%"%q[5]][j],float([.345,.55,.762][j])*w-11,0,w*.18,85,21,K.TEAL if j==0 else K.INK,true,K.MID)
+		K.ico(b,"next",w-64,31,23,K.DIM)
 	K.line(p,0,827,w)
 	K.pager(p,29,843,w-58,pg,7,rows.size(),func(i):u.change("epage",i))
 	_profile_sidebar(u,_presentation(selected))
 
 static func _presentation(row:Dictionary)->Array:
-	var names:={"idle":"Свободен","busy":"В работе","banned":"Блокировка","archived":"Архив","ineligible":"Недоступен","no_account":"Нет аккаунта","paused":"Перерыв","left":"Покинул профессию","career_break":"Карьерный перерыв","not_accepting":"Не принимает заказы"}
+	var names:={"idle":"Готов к отклику","busy":"В работе","banned":"Блокировка","archived":"Архив","ineligible":"Недоступен","no_account":"Нет аккаунта","paused":"Перерыв","left":"Покинул профессию","career_break":"Карьерный перерыв","not_accepting":"Не принимает заказы"}
 	return [row.alias,row.elo,row.rating,row.done,row.failed,row.tariff,str(names.get(str(row.status),"Недоступен")),row.earned,row.repeat_clients]
 
 static func _profile_sidebar(u,a:Array,full:bool=false)->void:

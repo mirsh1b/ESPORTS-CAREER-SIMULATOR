@@ -75,12 +75,29 @@ static func projected_capacity(curve: Array,days: int) -> int:
 	var recent:=maxi(0,int(curve[end])-int(curve[start]))
 	return int(curve[end])+floori(float(index-end)*float(recent)/float(end-start))
 
-# Keep an empty public board supplied, but slow autonomous demand when orders
-# are already waiting. Each NPC posting gets one full day of player priority.
+# Funded demand follows the amount of outstanding work, not the directory
+# size. Keep a small waiting board even when the NPC work slots are full.
+const NPC_PENDING_LIMIT := 6
+const ACTIVE_PLUS_PENDING := 4
+
+static func auto_post_budget(day: int,last_post: int,active: int,pending: int,cap: int) -> int:
+	if cap<=0 or active<0 or pending<0 or active>cap: return 0
+	var free := cap-active
+	var target := clampi(2+ceili(float(free)/3.0),2,NPC_PENDING_LIMIT)
+	var room := mini(target-pending,cap+ACTIVE_PLUS_PENDING-active-pending)
+	var interval := 1 if pending<2 else 2 if free>0 else 3
+	if room<=0 or day-last_post<interval: return 0
+	return mini(room,2 if pending<=1 and free>=4 else 1)
+
 static func can_auto_post(day: int,last_post: int,active: int,pending: int,cap: int) -> bool:
-	if cap<=0 or active>=cap or pending>=4 or active+pending>=cap+2: return false
-	var interval:=1 if pending==0 else (3 if active+pending<ceili(float(cap)*0.5) else 7)
-	return day-last_post>=interval
+	return auto_post_budget(day,last_post,active,pending,cap)>0
+
+# Voluntary rotating availability for already enrolled experienced free agents.
+# An open shift still needs a free account slot, a legal bid and actual time.
+static func market_shift(id: String,day: int,available: int,professional: bool) -> bool:
+	var phase := posmod(hash(id+"/anyelo-shift"),7)
+	var days := 4 if professional else (3 if available<250 else 2)
+	return posmod(day+phase,7)<days
 
 static func customer_interest(ambition: float,losses: int,repeat_bonus: int) -> int:
 	return clampi(30+roundi(clampf(ambition,0.0,100.0)*0.35)+(25 if losses>=5 else 0)+maxi(0,repeat_bonus),20,140)

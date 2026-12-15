@@ -87,10 +87,15 @@ func _initialize()->void:
 		for active in range(13):
 			for pending in range(7):
 				for elapsed in range(9):
-					var allowed:=P.can_auto_post(day,day-elapsed,active,pending,12)
-					var interval:=1 if pending==0 else (3 if active+pending<6 else 7)
-					var expected:=active<12 and pending<4 and active+pending<14 and elapsed>=interval
-					assert(allowed==expected)
+					var amount:=P.auto_post_budget(day,day-elapsed,active,pending,12)
+					assert(P.can_auto_post(day,day-elapsed,active,pending,12)==(amount>0))
+					assert(amount>=0 and amount<=2)
+					if amount>0:
+						assert(elapsed>=1 and pending+amount<=6 and active+pending+amount<=16)
+						if pending>=2: assert(elapsed>=2)
+						if active==12: assert(pending+amount<=2 and amount==1)
+					if pending==0 and elapsed>=1:
+						assert(amount==(2 if active<=8 else 1))
 					gates+=1
 	assert(P.customer_interest(50,5,45)>P.customer_interest(50,0,0))
 	print("PASS: ",long_checked," long contract combinations; ",gates," market admission checks")

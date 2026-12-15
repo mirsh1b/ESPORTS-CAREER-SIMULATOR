@@ -15,7 +15,7 @@ const Contract=preload("res://scripts/darknet/contract.gd")
 const Duo=preload("res://scripts/darknet/duo.gd")
 const ServicePanel=preload("res://scripts/darknet/service.gd")
 const Motion=preload("res://scripts/ui_motion.gd")
-const SECTIONS:={"market":"market","tag":"sell","order":"boost","jobs":"boost","duo":"boost","crew":"boosters","ledger":"deals","chat":"messages","rules":"risks","profile":"boost","pulse":"boost","rates":"boost","sales":"deals","report":"boosters"}
+const SECTIONS:={"market":"market","tag":"sell","order":"boost","jobs":"boost","duo":"boost","crew":"boosters","ledger":"deals","chat":"messages","rules":"risks","profile":"boost","pulse":"boost","rates":"boost","sales":"deals","report":"boosters","ranking":"boosters"}
 const MAIN:={"market":"market","sell":"tag","boosters":"crew","deals":"ledger","messages":"chat","risks":"rules"}
 
 const NAV:=[
@@ -28,7 +28,8 @@ const TITLES:={
 	"order":["Заказать буст","Выбери цель и предел расходов","Тарифы","rates","chart"],
 	"jobs":["Биржа заказов","Выбери заявку по рейтингу, сроку и оплате","Мой профиль","profile","person"],
 	"duo":["Парный буст","Работа с напарником по одному договору","Мои сделки","ledger","ledger"],
-	"crew":["Исполнители","Репутация и результаты закрытых заказов","Биржа заказов","jobs","jobs"],
+	"crew":["Исполнители","Кто принимает заказы и кто уже в работе","Топ месяца","ranking","star"],
+	"ranking":["Топ месяца","Результаты выполненных заказов · только внутри игры","Исполнители","crew","crew"],
 	"chat":["Сообщения","Закрытые каналы договоров","Мои сделки","ledger","ledger"],
 	"ledger":["Мои сделки","Выплаты, расходы на буст и торговля аккаунтами","Мои объявления","sales","tag"],
 	"sales":["Мои объявления","Текущие лоты, архив и черновики","Выставить аккаунт","tag","plus"],
@@ -46,7 +47,7 @@ var ui
 var c:Dictionary
 var route:="market"
 var subroute:=""
-var state:={"q":"","min":1000,"max":10000,"price":10000000,"sort":0,"page":0,"own":0,"gap":100,"budget":1,"manual":true,"job":"","jobpage":0,"eligible":false,"jsort":0,"fin":0,"exec":"","esort":0,"efilter":0,"epage":0,"eq":"","chat":"","chatpage":0,"period":0,"cashpage":0,"bidpage":0}
+var state:={"q":"","min":1000,"max":10000,"price":10000000,"sort":0,"page":0,"own":0,"gap":100,"budget":1,"manual":true,"job":"","jobpage":0,"eligible":false,"jsort":0,"fin":0,"exec":"","esort":0,"efilter":0,"epage":0,"eq":"","chat":"","chatpage":0,"period":0,"cashpage":0,"bidpage":0,"rank_period":0,"rank_page":0}
 var active:Dictionary={}
 var customer:Dictionary={}
 var service:Dictionary={}
@@ -74,6 +75,7 @@ var inner_scroll:ScrollContainer
 var inner_key:=""
 var toast:Control
 var restore_scroll:=0
+var rank_render_key: Array = []
 
 func setup(owner_site)->void:
 	ui=owner_site
@@ -134,6 +136,7 @@ func update_clock()->void:
 		ui.live_form_refresh.call()
 		return
 	if route in ["tag","profile"] or (route=="order" and valid_form.is_valid()):return
+	if route=="ranking" and rank_render_key==[day,Service.BoosterRanking.revision(c.get("darknet_service",{}))]: return
 	refresh()
 
 func refresh()->void:
@@ -154,7 +157,7 @@ func go(key:String)->void:
 		if mode=="work":state.jobpage=0
 	ui.section=SECTIONS[key]
 	ui.boost_mode=mode
-	subroute=key if key in ["rates","profile","sales","pulse","report"] else ""
+	subroute=key if key in ["rates","profile","sales","pulse","report","ranking"] else ""
 	draw_more=""
 	ui.notice=""
 	ui.editing_profile=key=="profile"
@@ -241,6 +244,7 @@ func _rebuild()->void:
 	wallet=int(funds.available)
 	attention=ui._business_attention()
 	_resolve()
+	if route=="ranking": rank_render_key=[day,Service.BoosterRanking.revision(service)]
 	if route in ["tag","order","sales","rates"]:
 		own=D.own_accounts(c)
 		state.own=0
@@ -329,7 +333,7 @@ func _sidebar(rail:float,th:float)->void:
 		var second:=K.txt(p,"ELO",94+K.Brand.get_string_size("Any",HORIZONTAL_ALIGNMENT_LEFT,-1,55).x,27,106,73,55,K.HOT,true)
 		second.add_theme_font_override("font",K.Brand)
 	K.line(p,24,128,rail-48)
-	var focus:String={"sales":"ledger","rates":"order","bids":"order","client":"order","active":"jobs","report":"crew","profile":"jobs","pulse":"jobs"}.get(route,route)
+	var focus:String={"sales":"ledger","rates":"order","bids":"order","client":"order","active":"jobs","report":"crew","ranking":"crew","profile":"jobs","pulse":"jobs"}.get(route,route)
 	var y:=132.
 	for entry in NAV+[["rules","Правила и риски"]]:
 		var key:=str(entry[0])

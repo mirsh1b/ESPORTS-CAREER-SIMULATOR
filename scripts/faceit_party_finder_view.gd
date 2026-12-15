@@ -18,6 +18,8 @@ var groups: Array = []
 var own: Dictionary = {}
 var club_decorator: Callable
 var captain_builder: Callable
+var own_advert: Callable
+var pinned_party: VBoxContainer
 var captain_inbox: VBoxContainer
 var captain_pending:=false
 var own_party: Array = []
@@ -254,6 +256,8 @@ func _build() -> void:
 		captain_inbox=VBoxContainer.new()
 		captain_inbox.name="FaceitCaptainApplications"
 		main.add_child(captain_inbox)
+	pinned_party=VBoxContainer.new()
+	main.add_child(pinned_party)
 	summary=_label(main,"",18,INK,true); summary.name="LinkLFGResultCount"
 	rows=VBoxContainer.new(); rows.add_theme_constant_override("separation",7); main.add_child(rows)
 	pager=HBoxContainer.new(); pager.add_theme_constant_override("separation",8); main.add_child(pager)
@@ -292,8 +296,26 @@ func _recruiting(g: Dictionary) -> bool:
 func _can_join(g: Dictionary) -> bool:
 	return _recruiting(g) and str(g.get("reason","")).is_empty() and not controls_locked
 
+# Personal context stays above all pages, like the application inbox.
+# Keep it out of groups, eligibility, public filters and pagination.
+func _pin_party() -> void:
+	_clear(pinned_party)
+	pinned_party.hide()
+	if demo or own.is_empty(): return
+	var post: Dictionary=own_advert.call() if own_advert.is_valid() else {}
+	if post.is_empty() and not has_party: return
+	var members: Array=[own]
+	members.append_array(own_party)
+	var total:=0
+	for member in members: total+=int(member["elo"])
+	_card({"players":members,"avg":roundi(float(total)/members.size()),
+		"target":int(post.get("target",own_target)),"public":not post.is_empty(),
+		"wanted":str(post.get("role","")),"radius":int(post.get("radius",0))},true)
+	pinned_party.show()
+
 func _render() -> void:
 	_clear(rows); _clear(party); _clear(pager)
+	_pin_party()
 	var result: Array=[]; var eligible:=0; var closed:=0; var recruiting_count:=0
 	var term:=query.text.strip_edges().to_lower(); var wanted:=role.get_item_text(role.selected)
 	for g in groups:
@@ -325,6 +347,7 @@ func _render() -> void:
 		if _recruiting(a)!=_recruiting(b): return _recruiting(a)
 		return _score(a)<_score(b) if _score(a)!=_score(b) else str(a["id"])<str(b["id"]))
 	summary.text="Набирают игроков: %d    ·    Доступно тебе: %d"%[result.size()-closed,eligible]
+	if pinned_party.visible: summary.text="Другие пати    ·    "+summary.text
 	if show_closed.button_pressed:
 		summary.text+="    ·    Только доступные" if available.button_pressed else "    ·    Без набора: %d"%closed
 	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -338,10 +361,13 @@ func _render() -> void:
 	if result.is_empty():
 		var empty:=_box(rows)
 		var detail:="Нет подходящих пати. Измени фильтры."
-		if groups.is_empty():
+		if pinned_party.visible and groups.is_empty():
+			detail="Сейчас нет других активных пати."
+		elif groups.is_empty():
 			detail="Сейчас нет активных пати. Проверь список позже."
 		elif recruiting_count==0 and not show_closed.button_pressed and not available.button_pressed:
-			detail="Сейчас никто не ищет игроков. Включи «Показывать пати без набора», чтобы посмотреть составы."
+			detail="Другие пати сейчас не ищут игроков." if pinned_party.visible else "Сейчас никто не ищет игроков."
+			detail+=" Включи «Показывать пати без набора», чтобы посмотреть составы."
 		elif available.button_pressed:
 			detail="Тебе пока некуда подать заявку с этими фильтрами. Отключи «Только доступные», чтобы увидеть другие пати."
 		var message:=_label(empty,detail,18,MUTED)
@@ -390,15 +416,20 @@ func _go_page(value: int) -> void:
 	_render()
 	filters_changed.emit(filter_state())
 
-func _card(g: Dictionary) -> void:
+func _card(g: Dictionary, mine: bool=false) -> void:
 	var reason:=str(g.get("reason",""))
 	var target := _target(g)
-	var allowed: bool=_can_join(g)
+	var allowed: bool=not mine and _can_join(g)
 	var recruiting:=_recruiting(g)
 	var full: bool=g["players"].size()>=target
-	var card:=_box(rows,Color("#202020"),Color("#4a3b32") if allowed else EDGE,10)
+	var card:=_box(pinned_party,Color("#241e1a"),Color("#855334"),10) if mine else _box(rows,Color("#202020"),Color("#4a3b32") if allowed else EDGE,10)
+	if mine: card.name="LinkLFGMyParty"
 	var line:=HFlowContainer.new(); line.add_theme_constant_override("h_separation",16); line.add_theme_constant_override("v_separation",6); card.add_child(line)
 	var members:=VBoxContainer.new(); members.custom_minimum_size.x=220; members.size_flags_horizontal=Control.SIZE_EXPAND_FILL; members.add_theme_constant_override("separation",4); line.add_child(members)
+	if mine:
+		var title:=_label(members,"Моя пати",16,ORANGE,true)
+		title.mouse_filter=Control.MOUSE_FILTER_PASS
+		title.tooltip_text="Закреплено над списком. Фильтры и счётчики относятся к другим пати."
 	for p in g["players"]: _person(members,p)
 	var details:=VBoxContainer.new(); details.custom_minimum_size.x=190; details.size_flags_horizontal=Control.SIZE_EXPAND_FILL; details.add_theme_constant_override("separation",3); line.add_child(details)
 	var phase:=str(g.get("phase","OPEN"))
@@ -407,7 +438,7 @@ func _card(g: Dictionary) -> void:
 	_label(details,format+" · "+state_text if not state_text.is_empty() else format,16,INK,true)
 	_label(details,"%d из %d участников"%[g["players"].size(),target],13,MUTED)
 	_label(details,"%d ELO · средний"%int(g["avg"]),15,ORANGE,true)
-	if recruiting:
+	if recruiting and not mine:
 		var wanted := str(g["wanted"])
 		var matched:=not wanted.is_empty() and wanted!="—" and wanted==str(own.get("role",""))
 		var preference:="Твоя роль подходит: " if matched else "Желательно: "
@@ -420,8 +451,22 @@ func _card(g: Dictionary) -> void:
 	if int(g.get("matches",0))>0: _label(details,"Матчей вместе: %d"%int(g["matches"]),13,MUTED)
 	var capacity:=VBoxContainer.new(); capacity.custom_minimum_size.x=125; capacity.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(capacity)
 	_slots(capacity,g["players"].size(),target)
-	if recruiting: _label(capacity,"Набор: ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
+	if not mine and recruiting: _label(capacity,"Набор: ещё %d мин."%int(g["left"]),13,MUTED).tooltip_text="Оставшееся время объявления в игровых минутах"
 	var action:=VBoxContainer.new(); action.custom_minimum_size.x=205; action.size_flags_vertical=Control.SIZE_SHRINK_CENTER; line.add_child(action)
+	if mine:
+		if recruiting:
+			_label(action,"Набор открыт",15,GREEN,true)
+			var choice:=str(g["wanted"])
+			var radius:=int(g["radius"])
+			_label(action,"Любая роль" if choice.is_empty() else "Ищем: "+choice,13,INK)
+			_label(action,"±%d ELO"%radius if radius>0 else "По правилам FACEIT",13,MUTED)
+		elif guest_caption.is_valid():
+			_label(action,"Полный состав" if full else "Ты в пати",15,INK,true)
+			_label(action,"Составом управляет капитан",13,MUTED)
+		else:
+			_label(action,"Полный состав" if full else "Набор закрыт",15,MUTED,true)
+			_label(action,"Ты капитан",13,ORANGE)
+		return
 	if not recruiting:
 		_label(action,"Полный состав" if full else "Набор закрыт",15,MUTED,true)
 		return

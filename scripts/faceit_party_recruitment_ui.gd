@@ -19,6 +19,11 @@ static func install(ui,view) -> void:
 	if not post.is_empty():
 		view.own_target=int(post["target"])
 		post["view"]=weakref(view)
+	# A solo captain with an active post has no party_ids yet. Expose only
+	# the public criteria; never copy applicant tickets into the catalogue.
+	view.own_advert=func():
+		var live:=Captain.current(ui)
+		return {} if live.is_empty() else {"role":live["role"],"radius":live["radius"],"target":live["target"]}
 	view.captain_builder=func(finder,side,inbox): _build(ui,finder,side,inbox)
 
 static func _flow(parent: Control,gap: int=7) -> HFlowContainer:

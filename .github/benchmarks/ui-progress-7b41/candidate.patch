@@ -1,0 +1,139 @@
+diff --git a/scripts/main.gd b/scripts/main.gd
+index f2754baf3df74071b0ad0e66040012dbef6a633f..bebf32ed9ca4f5cdab75b96d111afdf24d7c362f 100644
+--- a/scripts/main.gd
++++ b/scripts/main.gd
+@@ -930,12 +930,7 @@
+ 		child.queue_free()
+ 	# Keep page chrome compact on every workspace; preserve native font sizes.
+ 	# Long data is paginated by its own controls, never clipped here.
+-	var compact_margin:=page_container.get_parent() as MarginContainer
+-	var short_screen:=get_viewport_rect().size.y<820.0
+-	compact_margin.add_theme_constant_override("margin_top",4 if short_screen or room_open else 8)
+-	compact_margin.add_theme_constant_override("margin_bottom",4 if short_screen or room_open else 6)
+-	page_container.add_theme_constant_override("separation",5 if short_screen or room_open else 7)
+-	fixed_page_bar.add_theme_constant_override("separation",3 if short_screen or room_open else 5)
++	_fit_workspace_spacing()
+ 	# Fill the available height only for the records workspace. Reset when
+ 	# leaving it so other pages keep their established scrolling layout.
+ 	var fill_records := page_id=="CYBERSHOKE" and dm_tab=="RECORDS"
+@@ -5246,12 +5241,14 @@
+ 	_career_line(summary,_t("REPUTATION %.0f / 100  ·  PROFESSIONALISM %.0f / 100  ·  WIN BONUSES $%d") % [float(s["reputation"]),float(s["professionalism"]),int(s["win_bonuses"])],true)
+ 	var career_metrics := GridContainer.new()
+ 	career_metrics.name="CareerFinancialReadouts"
+-	career_metrics.columns=4 if CyberDesign.width(self)>=740.0 else 2
+ 	career_metrics.add_theme_constant_override("h_separation",6)
+ 	career_metrics.add_theme_constant_override("v_separation",5)
+ 	summary.add_child(career_metrics)
+ 	for item in [[ "Баланс","$%d"%int(s["balance"]),CyberDesign.GREEN],["Заработано","$%d"%int(s["earned"]),CyberDesign.GOLD],["Про-карты",str(int(s["matches"])),CyberDesign.CYAN],["Победы",str(int(s["wins"])),CyberDesign.WHITE]]:
+ 		CyberDesign.metric(self,career_metrics,str(item[0]),str(item[1]),item[2])
++	CyberCareer.fit_workspace_width(self,career_metrics,func(width: float):
++		var columns:=4 if width>=740.0 else (2 if width>=420.0 else 1)
++		if career_metrics.columns!=columns: career_metrics.columns=columns)
+ 	var mean := 0.0 if int(s["matches"]) == 0 else float(s["rating_sum"]) / float(s["matches"])
+ 	_career_line(summary, _t("AVERAGE RATING  %.2f   ·   T3 %d / T2 %d / T1 %d appearances") % [mean, int(s["appearances"]["T3"]), int(s["appearances"]["T2"]), int(s["appearances"]["T1"])])
+ 	_career_line(summary,_t("BEST OFFICIAL RATING %.2f · T1 TITLES %d · TRANSFER FEES $%d") % [float(s["best_rating"]),int(s["t1_titles"]),int(s["transfer_fees"])])
+@@ -9063,10 +9060,34 @@
+ 		signature=signature*16+int(monthly.visible_rows(self,false))+int(workspace.y>=850.0)*2
+ 	return signature
+ 
++func _fit_workspace_spacing() -> void:
++	var compact_margin:=page_container.get_parent() as MarginContainer
++	var compact:=get_viewport_rect().size.y<820.0 or room_open
++	var top:=4 if compact else 8
++	var bottom:=4 if compact else 6
++	var content_gap:=5 if compact else 7
++	var bar_gap:=3 if compact else 5
++	if compact_margin.get_theme_constant("margin_top")!=top:
++		compact_margin.add_theme_constant_override("margin_top",top)
++	if compact_margin.get_theme_constant("margin_bottom")!=bottom:
++		compact_margin.add_theme_constant_override("margin_bottom",bottom)
++	if page_container.get_theme_constant("separation")!=content_gap:
++		page_container.add_theme_constant_override("separation",content_gap)
++	if fixed_page_bar.get_theme_constant("separation")!=bar_gap:
++		fixed_page_bar.add_theme_constant_override("separation",bar_gap)
++
++func _is_responsive_career_progress() -> bool:
++	return active_page=="CAREER" and str(get_meta("cyber_career_tab",""))=="PROGRESS"
++
+ func _cyber_resize() -> void:
+ 	if not is_instance_valid(page_scroll):
+ 		return
+ 	if not startup_complete or cyber_resize_queued or active_page not in ["OVERVIEW","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"] or match_busy or activity_busy:
++		return
++	# Progress can fit its cards in place. Do not lose the expanded report
++	# or focused action by rerendering this workspace during a window drag.
++	if _is_responsive_career_progress():
++		_fit_workspace_spacing()
+ 		return
+ 	if _cyber_band() != cyber_layout_band:
+ 		cyber_resize_queued = true
+@@ -9084,6 +9105,10 @@
+ func _cyber_reflow() -> void:
+ 	cyber_resize_queued = false
+ 	if not startup_complete or match_busy or activity_busy or active_page not in ["OVERVIEW","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"]:
++		return
++	# A resize queued in another workspace can outlive a tab selection.
++	if _is_responsive_career_progress():
++		_fit_workspace_spacing()
+ 		return
+ 	if CyberDesign.enabled(active_page) and not _can_refresh_page():
+ 		return
+diff --git a/scripts/cyber_career_ui.gd b/scripts/cyber_career_ui.gd
+index 77a2580d645a37e57da30f6dd66b0ee6a1c48ace..7d3602d198e38b6045ad8e62c13817a195adc201 100644
+--- a/scripts/cyber_career_ui.gd
++++ b/scripts/cyber_career_ui.gd
+@@ -149,6 +149,35 @@
+ 	tile.name="ScoutSkillGate"
+ 	Visuals.label(tile,"Порог: %.1f OVR"%required,12,Design.MUTED)
+ 
++# Reflow only the existing Progress widgets. Measure PageScroll's available
++# width, not the over-wide child whose minimum size we are trying to shrink.
++class WorkspaceWidthFit extends Node:
++	var host: Control
++	var apply_width: Callable
++	var _scroll: ScrollContainer
++	var _last_width := -1.0
++
++	func _enter_tree() -> void:
++		_scroll=host.get("page_scroll") as ScrollContainer
++		if is_instance_valid(_scroll): _scroll.resized.connect(_fit)
++		_fit()
++
++	func _exit_tree() -> void:
++		if is_instance_valid(_scroll) and _scroll.resized.is_connected(_fit):
++			_scroll.resized.disconnect(_fit)
++
++	func _fit() -> void:
++		var width:=Design.width(host)
++		if width==_last_width: return
++		_last_width=width
++		apply_width.call(width)
++
++static func fit_workspace_width(ui,parent: Control,apply_width: Callable) -> void:
++	var fit:=WorkspaceWidthFit.new()
++	fit.host=ui
++	fit.apply_width=apply_width
++	parent.add_child(fit,false,Node.INTERNAL_MODE_BACK)
++
+ static func scout_grid(ui,parent: Control,reports: Array) -> void:
+ 	# Just the bounded notebook index. No population, match or offer scan.
+ 	var notes: Variant=ui.career.get("pro_career",{}).get("club_scout_notes_v1",{})
+@@ -161,9 +190,17 @@
+ 	cases.custom_minimum_size.y=36
+ 	cases.clip_text=true
+ 	parent.add_child(cases)
+-	var layout:=Design.row(parent,Design.width(ui)>=1280,12)
++	var layout:=BoxContainer.new()
++	layout.name="CareerScoutLayout"
++	layout.size_flags_horizontal=Control.SIZE_EXPAND_FILL
++	layout.add_theme_constant_override("separation",12)
++	layout.vertical=Design.width(ui)<1280.0
++	parent.add_child(layout)
+ 	for i in range(3):
+ 		scouting(ui,layout,"T%d"%(3-i),reports[i])
++	fit_workspace_width(ui,layout,func(width: float):
++		var narrow:=width<1280.0
++		if layout.vertical!=narrow: layout.vertical=narrow)
+ 
+ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void:
+ 	var eligible := bool(report["eligible"])

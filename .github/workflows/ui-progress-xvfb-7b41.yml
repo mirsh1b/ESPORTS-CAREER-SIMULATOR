@@ -1,0 +1,61 @@
+name: UI A/B · размер окна карьеры (разовый стенд)
+run-name: UI Progress A/B · ${{ github.sha }}
+
+on:
+  push:
+    branches: [benchmark/ui-xvfb-progress-7b41]
+    paths: [.github/workflows/ui-progress-xvfb-7b41.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nr-benchmark-ui-progress-7b41
+  cancel-in-progress: false
+
+jobs:
+  measure:
+    if: github.repository_id == '1488523740' && github.event_name == 'push' && github.ref == 'refs/heads/benchmark/ui-xvfb-progress-7b41' && !github.event.deleted && !github.event.forced && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      UI_QA_RUNNER: ${{ runner.environment }}
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - name: Паспорт на случай сбоя подготовки
+        run: |
+          mkdir -m700 "$RUNNER_TEMP/nr-ui-progress-ab"
+          python3 -c 'import json,os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"nr-ui-progress-ab"/"manifest.json"; p.write_text(json.dumps({"status":"setup_failed","workflow_sha":os.environ["GITHUB_SHA"]})+"\n")'
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        timeout-minutes: 1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6 # v2
+        timeout-minutes: 2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: false
+          cache: false
+      - name: Изолированный X11
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run || ! command -v xauth || ! command -v glxinfo; then
+            sudo apt-get -o Acquire::Retries=0 -qq update
+            sudo apt-get -o Acquire::Retries=0 -qq install --no-install-recommends -y xvfb xauth mesa-utils libgl1-mesa-dri
+          fi
+      - name: Два запуска Godot под Xvfb, один стенд
+        timeout-minutes: 9
+        run: python3 .github/benchmarks/ui-progress-7b41/run.py
+      - name: Скриншоты, геометрия, замеры и логи
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ui-progress-ab-7b41-${{ github.run_id }}
+          path: ${{ runner.temp }}/nr-ui-progress-ab
+          if-no-files-found: error
+          retention-days: 7

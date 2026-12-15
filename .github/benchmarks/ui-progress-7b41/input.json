@@ -1,0 +1,11 @@
+{
+  "candidate_blobs": {
+    "scripts/cyber_career_ui.gd": "7d3602d198e38b6045ad8e62c13817a195adc201",
+    "scripts/main.gd": "bebf32ed9ca4f5cdab75b96d111afdf24d7c362f"
+  },
+  "candidate_tree": "2673dc4ba2d09fa6efbd0905dbd937971811473f",
+  "inputs": {
+    "candidate.patch": "a67ee8d19538e14fe73b524555dafb31cd30a058594bf259c8154300ccf48a16",
+    "probe.gd": "221979cfa1b628624d9eb9792f84e003613db8ca70a7a68f41b3e8dbd150a072"
+  }
+}

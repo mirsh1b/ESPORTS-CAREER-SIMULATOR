@@ -3,6 +3,7 @@ extends Node
 ## own every button, pressed signal, selected speed, tooltip and busy guard.
 ## No second clock, callbacks to gameplay, clock polling or route replacement.
 const K = preload("res://scripts/career_home_kit.gd")
+const WIDE_SKIN_META := &"career_wide_clock_skin"
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
 const WIDTHS := {
 	"GlobalTimeToggle":195, "GlobalTimeSpeed1":57, "GlobalTimeSpeed2":53,
@@ -20,6 +21,8 @@ const COLORS := ["font_color","font_pressed_color","font_hover_color","font_hove
 var _restore: Array = []
 var _added: Array[Control] = []
 var _draws: Array = []
+var _panel: PanelContainer
+var _pending_browser_paint := Callable()
 var _stamp: Label
 var _date: Label
 var _career_day: Label
@@ -65,7 +68,7 @@ func attach(ui) -> void:
 	var margins := flow.get_parent() as MarginContainer
 	if margins == null: return
 	var panel := margins.get_parent() as PanelContainer
-	if panel == null or panel.name != "GlobalTimeControls": return
+	if panel == null or panel.name != "GlobalTimeControls" or panel.has_meta(WIDE_SKIN_META): return
 	var group := flow.get_node_or_null("MorningSpeedControls") as HBoxContainer
 	if group == null: return
 	var controls := {}
@@ -74,6 +77,8 @@ func attach(ui) -> void:
 	# Keep the entire original row if a future version changes its controls.
 	for key in WIDTHS:
 		if key != "GlobalRadio" and not controls.has(key): return
+	_panel = panel
+	panel.set_meta(WIDE_SKIN_META,self)
 	_override(panel,"theme_override_styles/panel",K.skin(Color("#121a26"),K.EDGE,0))
 	for edge in ["left","right","top","bottom"]:
 		_override(margins,"theme_override_constants/margin_"+edge,49 if edge in ["left","right"] else 20)
@@ -85,6 +90,11 @@ func attach(ui) -> void:
 		var b: Button = controls[key]
 		if GAPS.has(key): _space(group if key == "GlobalNextMorning" else b,GAPS[key])
 		_style_button(b,key,WIDTHS[key])
+
+func defer_browser_paint(paint: Callable) -> void:
+	# The browser may already have switched palettes when this page exits.
+	# Keep only its latest request; the wide skin still owns the button ink.
+	_pending_browser_paint = paint
 
 func _style_stamp() -> void:
 	_override(_stamp,"custom_minimum_size",Vector2(526,48))
@@ -227,3 +237,9 @@ func _exit_tree() -> void:
 	for entry in _restore:
 		if is_instance_valid(entry[0]): entry[0].set(entry[1],entry[2])
 	_restore.clear()
+	if is_instance_valid(_panel) and _panel.has_meta(WIDE_SKIN_META) and _panel.get_meta(WIDE_SKIN_META) == self:
+		_panel.remove_meta(WIDE_SKIN_META)
+		if _panel.is_inside_tree() and not _panel.is_queued_for_deletion() and _pending_browser_paint.is_valid():
+			_pending_browser_paint.call()
+	_pending_browser_paint = Callable()
+	_panel = null

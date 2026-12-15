@@ -7,6 +7,7 @@ const Faceit = preload("res://scripts/ui_neutral_palette.gd")
 const DM = preload("res://scripts/dm_studio.gd")
 const Link = preload("res://scripts/link_workspace_ui.gd")
 const Updates = preload("res://scripts/cs_updates_kit.gd")
+const WideClock = preload("res://scripts/career_home_clock.gd")
 
 # [canvas, panel, raised, accent]. Keep the full page controllers out of the
 # shell's preload graph: opening Home must not load the markets or the inbox.
@@ -169,6 +170,13 @@ func _menus() -> void:
 # This strip is a sibling, not a child of BrowserShell. Its buttons already
 # have local overrides. Limit replacement to visual items, not fonts or sizes.
 func paint_clock(strip: PanelContainer) -> void:
+	# Wide Home/Calendar put decorative captions over the actual Buttons.
+	# Recolouring those Buttons now would reveal a second set of glyphs.
+	if strip.has_meta(WideClock.WIDE_SKIN_META):
+		var wide := strip.get_meta(WideClock.WIDE_SKIN_META) as WideClock
+		if is_instance_valid(wide):
+			wide.defer_browser_paint(paint_clock.bind(strip))
+			return
 	strip.add_theme_stylebox_override("panel",clock_surface)
 	for node in strip.find_children("*","Button",true,false):
 		var button := node as Button

@@ -2,6 +2,7 @@ extends SceneTree
 const U = preload("res://updater.gd")
 const SelfUpdater = preload("res://self_update.gd")
 const Driver = preload("res://tests/test_driver.gd")
+const GameProcess = preload("res://windows_game_process.gd")
 var app: Control
 var fixture: String
 func _initialize() -> void:
@@ -307,6 +308,15 @@ func run() -> void:
 	assert(not app.auto_update and not U.read("user://settings.json")["auto_check"])
 	var mandatory_update := app.find_child("AutoLauncherUpdate",true,false) as CheckButton
 	assert(mandatory_update.disabled and mandatory_update.button_pressed and app.auto_self)
+	assert(not app._use_opengl())
+	await click("GameCompatibility")
+	assert(app._use_opengl() and U.read("user://settings.json")["game_renderer"]=="gl_compatibility")
+	var gl := GameProcess.command("game.exe","game.log",true,false,"session","off",0,app._use_opengl())
+	assert(gl.contains("--rendering-method gl_compatibility --rendering-driver opengl3"))
+	assert(not GameProcess.command("game.exe","game.log",true,true,"session","off",0,true).contains("--rendering-method"))
+	await click("GameCompatibility")
+	assert(not app._use_opengl() and U.read("user://settings.json")["game_renderer"]=="default")
+	assert(not GameProcess.command("game.exe","game.log",true,false,"session").contains("--rendering-method"))
 	await click("OpenGameFolder")
 	assert(app.opened.back().ends_with("a".repeat(40)))
 	await click("OpenSaves")

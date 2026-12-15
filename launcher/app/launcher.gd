@@ -627,7 +627,9 @@ func _start_game(path: String) -> int:
 	# Capture all scene/display inputs on the main thread. Native process
 	# creation may block on Windows security scanning or a slow drive.
 	var practice_pid: int = OS.get_process_id() if _practice_login and U.active_account=="demon2" else 0
-	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,"hybrid-experimental" if launch_cuda else "off",practice_pid)
+	var compatibility := _use_opengl()
+	log_download("Графика игры: "+("OpenGL" if compatibility else "по умолчанию"))
+	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,"hybrid-experimental" if launch_cuda else "off",practice_pid,compatibility)
 	launch_worker=Thread.new()
 	var pid := -1
 	if launch_worker.start(task)==OK:
@@ -665,6 +667,9 @@ func _read_native_start() -> void:
 
 func _game_running() -> bool:
 	return launching or direct_game_open or game_pid>0
+
+func _use_opengl() -> bool:
+	return settings.get("game_renderer")=="gl_compatibility"
 
 func _save_settings() -> bool:
 	settings["auto_check"] = auto_update
@@ -1008,6 +1013,24 @@ func show_tab(tab: int) -> void:
 			self_toggle.tooltip_text="Обязательная проверка даже до авторизации"
 			overlay.add_child(self_toggle)
 			save_secondary("Открыть папку игры",Rect2(53,215,345,40),"OpenGameFolder",preload("res://save_folder.svg"),func(): open_folder(U.directory(local) if U.valid(local) else U.root()),overlay)
+			var graphics := CheckButton.new()
+			graphics.name = "GameCompatibility"
+			graphics.text = "Совместимость (OpenGL)"
+			graphics.position = Vector2(430,215)
+			graphics.size = Vector2(360,40)
+			graphics.add_theme_font_size_override("font_size",18)
+			graphics.tooltip_text = "По умолчанию игра использует Forward+. Включи OpenGL, если игра не запускается или тормозит. Изменение вступит в силу при следующем запуске."
+			graphics.button_pressed = _use_opengl()
+			graphics.toggled.connect(func(enabled: bool):
+				var previous: Variant = settings.get("game_renderer")
+				settings["game_renderer"] = "gl_compatibility" if enabled else "default"
+				if not _save_settings():
+					settings["game_renderer"] = previous
+					graphics.set_pressed_no_signal(_use_opengl())
+					tab_status.text = "Не удалось сохранить режим графики"
+					return
+				tab_status.text = "При следующем запуске игры — "+("OpenGL" if enabled else "Forward+"))
+			overlay.add_child(graphics)
 			var rollback_button := button("Вернуть предыдущую версию",Rect2(53,265,365,40),func(): show_tab(0); rollback(),false,overlay)
 			rollback_button.name = "Rollback"
 			rollback_button.disabled=U.active_account in ["artem666","soul"]
@@ -2111,7 +2134,7 @@ func show_download_log() -> void:
 	dialog.add_child(viewer)
 	dialog.add_button("Копировать все",true,"copy")
 	dialog.add_button("Открыть папку логов",true,"folder")
-	if direct_launch_offered and not _has_cuda_payload() and OS.get_name()=="Windows" and U.standalone(local) and U.launch_present(local) and not _game_running():
+	if direct_launch_offered and not _use_opengl() and not _has_cuda_payload() and OS.get_name()=="Windows" and U.standalone(local) and U.launch_present(local) and not _game_running():
 		dialog.add_button("Запустить EXE напрямую",true,"direct")
 	dialog.custom_action.connect(func(action: StringName):
 		if action==&"copy": DisplayServer.clipboard_set(viewer.text)
@@ -2708,7 +2731,8 @@ func _cancel_launch(target: int) -> void:
 func _direct_start_verified(path: String) -> bool:
 	# ShellExecute is the same open operation as double-clicking the verified
 	# standalone EXE. Never use it to start a separate-PCK build.
-	if OS.get_name()!="Windows" or launch_cuda or _has_cuda_payload() or not U.standalone(local):
+	# shell_open cannot forward the selected rendering arguments.
+	if OS.get_name()!="Windows" or _use_opengl() or launch_cuda or _has_cuda_payload() or not U.standalone(local):
 		return false
 	launch_worker=Thread.new()
 	var err := launch_worker.start(Callable(OS,"shell_open").bind(path))
@@ -3364,6 +3388,8 @@ func _process(_delta: float) -> void:
 				last_compute_result="Запуск CUDA завершился ошибкой · выбран CPU"
 				status.text="CUDA завершилась с ошибкой · выбран CPU Stable"
 				details.text="Следующий запуск будет на CPU; причины в логах"
+			elif not was_cancelled and not was_ready and not _use_opengl():
+				details.text="Если игра не открывается, включи «Совместимость (OpenGL)» в настройках"
 			details.tooltip_text=details.text
 			refresh()
 			if not was_cancelled and (not was_ready or code!=0):

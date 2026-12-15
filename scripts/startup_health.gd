@@ -44,6 +44,8 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	if not installed: return
+	if DisplayServer.get_name() != "headless":
+		print("Графика игры: %s / %s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name()])
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://logs"))
 	flush_report()
 

@@ -9,11 +9,16 @@ void vertex() {
 	top = (MODEL_NORMAL_MATRIX * NORMAL).y;
 }
 
-void fragment() {
-	vec3 base = COLOR.rgb;
+// Vertex paint and the artist's dust/haze swatches are all authored in sRGB.
+vec3 paint_color(vec3 base) {
 	if (!OUTPUT_IS_SRGB) {
-		base = mix(pow((base + 0.055) / 1.055, vec3(2.4)), base / 12.92, lessThanEqual(base, vec3(0.04045)));
+		return mix(pow((base + 0.055) / 1.055, vec3(2.4)), base / 12.92, lessThanEqual(base, vec3(0.04045)));
 	}
+	return base;
+}
+
+void fragment() {
+	vec3 base = paint_color(COLOR.rgb);
 	if (finish == 0) {
 		float dye = texture(grain, UV * vec2(0.83, 1.4)).r;
 		float yarn = texture(grain, UV * vec2(2.9, 6.9)).r;
@@ -31,7 +36,7 @@ void fragment() {
 		float patina = 0.702 + 0.33 * weather + 0.18 * cut + 0.085 * porous;
 		float chip = 1.0 - smoothstep(0.14, 0.29, 0.63 * cut + 0.37 * porous);
 		float dust = smoothstep(0.76, 0.87, weather - 0.14 + 0.28 * cut);
-		ALBEDO = mix(base * (patina - chip * 0.27), vec3(0.55,0.43,0.30), dust * 0.5);
+		ALBEDO = mix(base * (patina - chip * 0.27), paint_color(vec3(0.55,0.43,0.30)), dust * 0.5);
 		float stain = (1.0 - smoothstep(0.0, 0.31 + weather * 0.20, world_pos.y)) * (1.0 - max(0.0,top));
 		float depth = smoothstep(3.2, 15.0, -world_pos.z);
 		float edge = smoothstep(2.4, 5.2, abs(world_pos.x));
@@ -41,7 +46,7 @@ void fragment() {
 			float band = smoothstep(0.4, 3.2, world_pos.z);
 			ALBEDO *= (0.714 + 0.175 * mottling - 0.2 * band);
 		}
-		ALBEDO = mix(ALBEDO, vec3(0.54,0.61,0.66), depth * 0.37);
+		ALBEDO = mix(ALBEDO, paint_color(vec3(0.54,0.61,0.66)), depth * 0.37);
 		ROUGHNESS = finish == 3 ? 0.44 + chip * 0.39 : 0.86;
 		METALLIC = finish == 3 ? 0.12 : 0.0;
 		SPECULAR = finish == 3 ? 0.39 : 0.17;

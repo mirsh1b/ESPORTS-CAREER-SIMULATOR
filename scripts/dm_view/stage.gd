@@ -1,6 +1,7 @@
 extends SubViewport
 
 const Flow = preload("res://scripts/dm_view/timeline.gd")
+const Lighting = preload("res://scripts/arena_lighting.gd")
 const Space = preload("res://scripts/dm_view/space.gd")
 const Layout = preload("res://scripts/dm_view/layout.gd")
 const World = preload("res://scripts/dm_view/maps/world.gd")
@@ -121,6 +122,8 @@ func _resize() -> void:
 	# Keep the entire near plane inside the padded lens corridor on ultrawide.
 	camera.near = clampf(0.205 * float(size.y) / maxi(1, size.x), 0.02, 0.102)
 	msaa_3d = Viewport.MSAA_2X if _full else Viewport.MSAA_DISABLED
+	# Also runs after auto quality drops its pixel budget.
+	Lighting.contact_shadows(world_3d.environment, _full)
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _adapt(delta: float) -> void:

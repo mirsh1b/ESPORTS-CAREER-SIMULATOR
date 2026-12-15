@@ -4,6 +4,7 @@ extends SubViewport
 ## the steelwork or its lighting. No always-on viewport, physics or input.
 
 const Hall = preload("res://scripts/aim_arena/hall.gd")
+const Lighting = preload("res://scripts/arena_lighting.gd")
 const Athlete = preload("res://scripts/aim_arena/athlete.gd")
 const Playback = preload("res://scripts/aim_arena/playback.gd")
 const DESIGN_ASPECT := 3.25
@@ -50,6 +51,7 @@ func _ready() -> void:
 		players.append(actor)
 	add_child(backdrop)
 	_camera(backdrop, 0.48)
+	Lighting.contact_shadows(backdrop.world_3d.environment, backdrop.msaa_3d != Viewport.MSAA_DISABLED)
 	_light(backdrop, Vector3(-42, AZIMUTH, 0), SUN, 0.70, true)
 	_light(backdrop, Vector3(-51, 166, 0), CLOUD, 0.18)
 	backdrop.add_child(hall)
@@ -97,13 +99,14 @@ func fit(screen: Vector2, density: float) -> void:
 	var cap := 390.0 if density < 1.0 else 570.0
 	var pixels := clampi(roundi(minf(screen.y, cap) * density), 2, 570)
 	var smoothing := Viewport.MSAA_DISABLED if density < 1 else Viewport.MSAA_2X
+	msaa_3d = smoothing
 	if size != Vector2i(pixels * 2, pixels):
 		size = Vector2i(pixels * 2, pixels)
-		msaa_3d = smoothing
 	var factor := minf(1.0, 1920.0 / maxf(1, screen.x)) * density
 	var background_size := Vector2i((screen * factor).round().max(Vector2(2, 2)))
-	if backdrop.size != background_size:
+	if backdrop.size != background_size or backdrop.msaa_3d != smoothing:
 		backdrop.msaa_3d = smoothing
+		Lighting.contact_shadows(backdrop.world_3d.environment, density >= 1.0)
 		backdrop.size = background_size
 		_aspect = float(background_size.x) / background_size.y
 		_span = minf(0.47, 1.0 / _aspect)

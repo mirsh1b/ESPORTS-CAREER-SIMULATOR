@@ -6,7 +6,7 @@ const Practice = preload("res://practice_handoff.gd")
 static func literal(value: String) -> String:
 	return "'"+value.replace("'","''")+"'"
 
-static func command(path: String,log_path: String,standalone: bool,headless: bool,session: String,compute_mode: String="off",practice_pid: int=0) -> String:
+static func command(path: String,log_path: String,standalone: bool,headless: bool,session: String,compute_mode: String="off",practice_pid: int=0,compatibility: bool=false) -> String:
 	# Native Windows paths also avoid ambiguity in Win32 argument parsing.
 	var native_path := path.replace("/", "\\")
 	var native_log := log_path.replace("/", "\\")
@@ -18,6 +18,7 @@ static func command(path: String,log_path: String,standalone: bool,headless: boo
 			pack = branded_pack if FileAccess.file_exists(branded_pack) else path.get_base_dir().path_join("NextRound.pck")
 		args+=' --main-pack "'+pack.replace("/", "\\")+'"'
 	if headless: args+=" --headless --max-fps 60"
+	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"
 	var prefix := "$ErrorActionPreference='Stop'; $state="+literal(session+".started")+"; $end="+literal(session+".ended")+"; $cancel="+literal(session+".cancel")+"; $reply="+literal(session+".reply")+"; $log="+literal(native_log)+"; $readyFile="+literal(session+".ready")+"; $health="+literal(session+".health")+"; $stdout="+literal(session+".stdout")+"; $stderr="+literal(session+".stderr")+"; $headless="+("$true" if headless else "$false")+"; "
 	# Explicit per-child mode. Never inherit auto-CUDA in the CPU selection.
 	prefix += "$env:NR_CUDA_MODE="+literal("hybrid-experimental" if compute_mode=="hybrid-experimental" else "off")+"; "
@@ -101,7 +102,7 @@ try {
 	return prefix + (script % [literal(native_path),literal(native_path.get_base_dir().replace("/", "\\")),literal(args),
 		Practice.prepare(practice_pid) if offer else "",Practice.ISSUE if offer else "",Practice.RETIRE if offer else ""])
 
-static func start(path: String,log_path: String,standalone: bool,headless: bool,session: String,compute_mode: String="off",practice_pid: int=0) -> int:
+static func start(path: String,log_path: String,standalone: bool,headless: bool,session: String,compute_mode: String="off",practice_pid: int=0,compatibility: bool=false) -> int:
 	var shell := OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
 	if not FileAccess.file_exists(shell): return -1
 	if DirAccess.make_dir_recursive_absolute(session.get_base_dir())!=OK: return -1
@@ -109,7 +110,7 @@ static func start(path: String,log_path: String,standalone: bool,headless: bool,
 	if probe==null: return -1
 	probe.close()
 	DirAccess.remove_absolute(session+".probe")
-	var encoded := Marshalls.raw_to_base64(command(path,log_path,standalone,headless,session,compute_mode,practice_pid).to_utf16_buffer())
+	var encoded := Marshalls.raw_to_base64(command(path,log_path,standalone,headless,session,compute_mode,practice_pid,compatibility).to_utf16_buffer())
 	# A long native path must not make an otherwise valid launch fail.
 	if practice_pid>0 and encoded.length()>30000:
 		encoded=Marshalls.raw_to_base64(command(path,log_path,standalone,headless,session,compute_mode).to_utf16_buffer())

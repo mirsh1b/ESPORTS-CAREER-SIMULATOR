@@ -3,6 +3,7 @@ extends Node3D
 ## The actual arena backdrop. When opened on its own this scene shows only
 ## the architecture from a fixed camera: no career, roster, clock or actors.
 const Layout = preload("res://scripts/dm_view/layout.gd")
+const Lighting = preload("res://scripts/arena_lighting.gd")
 const Court = preload("res://scripts/dm_view/courtyard.gd")
 const Dressing = preload("res://scripts/dm_view/dressing.gd")
 const Riad = preload("res://scripts/dm_view/maps/riad.gd")
@@ -71,6 +72,11 @@ func _ready() -> void:
 			env.fog_light_color = Color("#dfd5ba")
 			air.sky_horizon_color = Color("#e6d9bd")
 			air.sky_top_color = Color("#416b93")
+	# The original sun and fill were balanced in gamma space. Recover
+	# daylight contrast in linear light without lifting the fog or sky.
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		sun.light_energy = 1.24
+		env.ambient_light_energy = 0.48
 	get_world_3d().environment = env
 	sun.light_specular = 0.40
 	sun.shadow_enabled = true
@@ -90,6 +96,7 @@ func _ready() -> void:
 	add_child(back)
 	_architecture()
 	if still:
+		Lighting.contact_shadows(env, true)
 		var camera := Camera3D.new()
 		camera.fov = 58.0
 		add_child(camera)

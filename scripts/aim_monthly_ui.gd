@@ -425,7 +425,7 @@ static func _table_row(ui,board: Control,skin: Script,data: Dictionary,rank: int
 	var rate:=_cell(ui,skin,r,"—" if fraction.is_empty() else skin.winrate(fraction[0],fraction[1]),COLUMN_W["winrate"],winrate_color,closed)
 	rate.add_theme_font_override("font",skin.BOLD)
 	var prize: Variant=data.get("_monthly_prize")
-	var has_prize := prize!=null and prize>0
+	var has_prize: bool = prize!=null and prize>0
 	var waiting: bool=closed and ui.career.get("aim_monthly",{}).get("pending",{}).has("%d:%s"%[start,str(data["id"])])
 	var amount: String="$%d"%int(prize) if has_prize else "—"
 	var label:=_cell(ui,skin,r,amount,COLUMN_W["prize"],MUTED if waiting or not has_prize else color,closed)

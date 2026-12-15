@@ -1,0 +1,46 @@
+name: Overnight hosted A-B - AnyELO and map cache
+on:
+  push:
+    branches: [benchmark/overnight-ab-7b41]
+    paths: ['.github/workflows/overnight-ab-7b41.yml']
+permissions:
+  contents: read
+concurrency:
+  group: overnight-ab-7b41-single-vm
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository_id == '1488523740' && github.event_name == 'push' && github.ref == 'refs/heads/benchmark/overnight-ab-7b41'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout the exact reviewed benchmark branch
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: benchmark-control
+          sparse-checkout: .github/benchmarks/overnight-7b41
+      - name: Checkout the immutable Stable source before the candidates
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7b41f5e2e6cd0aecd6c291784ea691daea8e5293
+          persist-credentials: false
+          path: baseline
+      - name: Verify the sealed payload and compare both synthetic targets on one VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          control="$GITHUB_WORKSPACE/benchmark-control"
+          payload="$control/.github/benchmarks/overnight-7b41"
+          printf '%s  %s\n' 291fbe1723bcef3d9dff1316ecced92cc08b94ad6bdd8eb9deed87ad0d396d1b "$payload/payload.sha256" | sha256sum --strict -c -
+          ( cd "$payload"; sha256sum --strict -c payload.sha256 )
+          timeout --signal=TERM --kill-after=5s 560s bash "$payload/run.sh" "$control" "$GITHUB_WORKSPACE/baseline"
+      - name: Upload reports only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: overnight-hosted-ab-7b41-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/overnight-ab-reports/
+          retention-days: 7
+          if-no-files-found: warn

@@ -1,0 +1,87 @@
+diff --git a/scripts/visual_assets.gd b/scripts/visual_assets.gd
+index 77e2e3c6ab3520f62d94ce00c0597efb75375867..07ab358200b86ed61619ecf77dc5eed92049a3f4 100644
+--- a/scripts/visual_assets.gd
++++ b/scripts/visual_assets.gd
+@@ -278,6 +278,21 @@ static func map_photo(path: String) -> Texture2D:
+ 		texture = ResourceLoader.load(path,"Texture2D") as Texture2D
+ 	return texture
+ 
++# MAP_PHOTOS is an immutable catalog, not a save-provided path. The same
++# capture appears in the map list and decorative cards. Keep a single slot
++# for the actual pixels; a generated fallback belongs to its own caller.
++static func _bundled_map_photo(path: String) -> Texture2D:
++	var key := "map-photo:" + path
++	var cached := _texture_cache.lookup(key)
++	if cached != null: return cached
++	return _texture_cache.store(key,map_photo(path))
++
++static func _is_bundled_map_webp(path: String) -> bool:
++	if not path.ends_with(".webp"): return false
++	for map_name in MAP_PHOTOS:
++		if MAP_PHOTOS[map_name]==path: return true
++	return false
++
+ static func map_art(map_name: String) -> Texture2D:
+ 	map_name = map_name.strip_edges().to_upper()
+ 	var key := "map:" + map_name
+@@ -285,9 +300,9 @@ static func map_art(map_name: String) -> Texture2D:
+ 	if cached != null:
+ 		return cached
+ 	if MAP_PHOTOS.has(map_name):
+-		var photo := map_photo(str(MAP_PHOTOS[map_name]))
++		var photo := _bundled_map_photo(str(MAP_PHOTOS[map_name]))
+ 		if photo != null:
+-			return _texture_cache.store(key,photo)
++			return photo
+ 	# Keep deterministic original art only as an offline missing-file fallback.
+ 	var colors := {"DUST II":["#dfba87","#487790","#f7dfb4"],"MIRAGE":["#be986c","#6d4c37","#e8c69a"],"INFERNO":["#bc7051","#633e39","#f3bb7e"],"ANCIENT":["#6d9d77","#2d554a","#b9bf95"],"NUKE":["#7796ac","#334d64","#c4d6db"],"ANUBIS":["#c8a05d","#7c593d","#f0ce84"]}
+ 	var c: Array = colors.get(map_name, colors["MIRAGE"])
+@@ -315,6 +330,11 @@ static func optional_webp(path: String, fallback_map: String) -> Texture2D:
+ 	var cached := _texture_cache.lookup(key)
+ 	if cached != null:
+ 		return cached
++	if _is_bundled_map_webp(path):
++		var photo := _bundled_map_photo(path)
++		if photo != null: return photo
++	# Non-catalog assets and a broken development checkout still use
++	# the original validation and per-caller fallback below.
+ 	var texture: Texture2D = null
+ 	if FileAccess.file_exists(path):
+ 		var bytes := FileAccess.get_file_as_bytes(path)
+diff --git a/tests/map_art_source_cache_test.gd b/tests/map_art_source_cache_test.gd
+new file mode 100644
+index 0000000000000000000000000000000000000000..47684ac928478a59282e988c13cdb666d37d4e09
+--- /dev/null
++++ b/tests/map_art_source_cache_test.gd
+@@ -0,0 +1,31 @@
++extends SceneTree
++
++# Component-only, no roster, game scene, or world generation.
++const Art = preload("res://scripts/visual_assets.gd")
++
++func _initialize() -> void:
++	Art.clear_cache()
++	for map in ["MIRAGE","ANCIENT"]:
++		var path: String = Art.MAP_PHOTOS[map]
++		# Either order covers the visible map list and decorative lobby card.
++		var from_list := Art.map_art(map)
++		assert(from_list!=null and from_list.get_size()==Vector2(1920,1080))
++		var before := Art.cache_metrics()
++		assert(Art.optional_webp(path,"INFERNO")==from_list)
++		assert(Art.cache_metrics()==before)
++		Art.clear_cache()
++		var from_card := Art.optional_webp(path,"INFERNO")
++		assert(from_card!=null and from_card.get_size()==from_list.get_size())
++		assert(Art.map_art(map)==from_card and Art.cache_metrics()==before)
++		var image := from_card.get_image()
++		var prior := from_list.get_image()
++		assert(image!=null and prior!=null and not image.is_empty() and not prior.is_empty())
++		assert(image.get_format()==prior.get_format() and image.has_mipmaps()==prior.has_mipmaps())
++		assert(image.get_data()==prior.get_data())
++		Art.clear_cache()
++	var fallback := Art.optional_webp("res://assets/maps/__missing_probe.webp","MIRAGE")
++	assert(fallback==Art.map_art("MIRAGE"))
++	Art.clear_cache()
++	assert(int(Art.cache_metrics()["estimated_bytes"])==0 and int(Art.cache_metrics()["entries"])==0)
++	print("PASS: one texture per bundled map photograph across card and map-list paths; fallbacks and pixels unchanged")
++	quit(0)

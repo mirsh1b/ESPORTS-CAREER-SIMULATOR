@@ -10,9 +10,15 @@ const Art = preload("res://scripts/visual_assets.gd")
 const QuickProfile = preload("res://scripts/faceit_quick_profile.gd")
 const RecentStats = preload("res://scripts/faceit_recent_stats.gd")
 const Board = preload("res://mockups/faceit_season/season_board.gd")
-const GOLD := Color("#f5ce83")
+const Design = preload("res://scripts/faceit_season_design.gd")
+const GOLD := Design.GOLD
 const SILVER := Color("#d5d5d5")
 const BRONZE := Color("#e9a47e")
+# Preserve the original reward tokens in loaded careers. Only their captions change.
+const REWARDS := {
+	"NO REWARD": "Без награды", "SEASON CHAMPION": "Чемпион сезона",
+	"TOP 10": "Топ-10", "TOP 100": "Топ-100", "ELITE VETERAN": "Элитный ветеран",
+	"SEASON PARTICIPANT": "Участник сезона"}
 
 static func loc(_ui,_en: String,ru: String) -> String:
 	return ru
@@ -93,18 +99,15 @@ static func build(ui) -> void:
 	if not choices.has(ui.faceit_award_season):
 		ui.faceit_award_season = current
 	var number: int = ui.faceit_award_season
-	ui._add_page_header("FACEIT / СЕЗОННЫЙ РЕЙТИНГ", "Топ-200 FACEIT", "Минимум 10 матчей сезона · награды за топ-20 · рейтинг по итоговому ELO")
-	var back: Button = ui._button("BACK TO FACEIT", Callable(ui, "_faceit_open_play"), false)
+	var back: Button = ui._button("‹  Вернуться в FACEIT", Callable(ui, "_faceit_open_play"), false)
 	back.name = "FaceitSeasonBack"
 	back.disabled = ui.match_busy or ui.activity_busy
-	ui.page_container.add_child(back)
+	if back.disabled: back.tooltip_text = "Возврат доступен после завершения матча или занятия"
+	Design.heading(ui.page_container, back)
 	ui._section_bar("FACEIT_SEASON_VIEW",[["TOP","Топ-200","Топ-200"],["MINE","Мой результат","Мой результат"],["ARCHIVE","Архив","Архив"]],"TOP")
 	var top_page: VBoxContainer=ui._section_content("TOP")
 	var own_page: VBoxContainer=ui._section_content("MINE")
 	var archive_page: VBoxContainer=ui._section_content("ARCHIVE")
-	var picker_row:=HBoxContainer.new()
-	top_page.add_child(picker_row)
-	picker_row.add_child(ui._label("СЕЗОН",12,ui.MUTED,true))
 	var picker:=OptionButton.new()
 	picker.name="FaceitSeasonPicker"
 	for option in choices:
@@ -114,7 +117,9 @@ static func build(ui) -> void:
 		ui.faceit_award_season=int(choices[index])
 		ui.set_meta("season_top_page",0)
 		ui._show_page("FACEIT_SEASON"))
-	picker_row.add_child(picker)
+	picker.custom_minimum_size = Vector2(198, 36)
+	picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	Design.option(picker)
 	var archive: Dictionary=s["archive"].get(str(number),{})
 	var rows: Array=[]
 	var personal: Dictionary={}
@@ -139,13 +144,13 @@ static func build(ui) -> void:
 		p["role"]=str({"AWP":"СНАЙПЕР","ENTRY":"ЭНТРИ","RIFLER":"РИФЛЕР","SUPPORT":"САППОРТ","IGL":"КАПИТАН"}.get(role,"—"))
 		p["role_color"]=RoleDisplay.ink(role)
 		display.append(p)
-	var status: String="* — статистика по доступным матчам сезона; — нет данных."
+	var status: String="* Показатель по части матчей. Прочерк означает, что данных нет."
 	if number!=current and not archive.has("top200"): status+=" Старый архив: сохранены только первые 20 мест."
 	if (number!=current and bool(archive.get("partial",false))) or (number==current and int(s["tracked_from"])>(Rules.season_period(int(c["day"]))-1)*Rules.SEASON_DAYS+1): status+=" Сезон отслеживался не полностью."
 	var board:=Board.new()
 	board.name="FaceitSeasonBoard"
 	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	board.custom_minimum_size.y=maxf(900.0 if ui.get_viewport_rect().size.y>=1000.0 else 600.0,ui.page_scroll.size.y-145.0)
+	board.custom_minimum_size.y=maxf(894.0 if ui.get_viewport_rect().size.y>=1000.0 else 578.0, ui.page_scroll.size.y-82.0)
 	top_page.add_child(board)
 	var avatar_factory:=func(p: Dictionary) -> Texture2D:
 		var id:=str(p.get("id",""))
@@ -181,42 +186,80 @@ static func build(ui) -> void:
 	var view_key: String="season_board_%d_%s"%[number,active_key.sha256_text().left(16)]
 	var view_state: Dictionary=ui.get_meta(view_key,{})
 	var save_view:=func(data: Dictionary): ui.set_meta(view_key,data)
-	board.configure(display,{"embedded":true,"number":number,"live":number==current,"days_left":Rules.season_days_left(c) if number==current else 0,"days_total":Rules.SEASON_DAYS,"eligible":rows.size() if number==current else int(archive.get("eligible",rows.size())),"personal":personal,"status":status,"viewport_height":ui.get_viewport_rect().size.y,"profile_factory":profile_factory,"badge_factory":badge_factory,"level_factory":level_factory,"avatar_factory":avatar_factory,"view_state":view_state,"save_view":save_view})
-	var mine: VBoxContainer = ui._card(own_page, "YOUR SEASON RESULT", Accounts.nickname(c), 0)
-	skin(ui,mine,Color("#f28a45"))
-	if personal.is_empty():
-		_line(ui, mine, ui._t("Not eligible or not tracked in this season."), ui.MUTED)
-	else:
-		var identity:=HBoxContainer.new()
-		mine.add_child(identity)
-		identity.add_child(Badge.make(int(personal["elo"]),ui.ui_language=="ru",48,int(personal["rank"])))
-		_line(ui,identity,"#%d   ·   %d ELO"%[int(personal["rank"]),int(personal["elo"])],ui.ACCENT)
-		_line(ui,mine,"За сезон: %+d ELO  ·  %d матчей"%[int(personal["gain"]),int(personal["played"])],ui.TEXT)
-		var stats_row:=HBoxContainer.new()
-		mine.add_child(stats_row)
-		var sample:=int(personal.get("sample",0))
-		var metrics: Array=[["W/L","%d/%d"%[int(personal["wins"]),int(personal["losses"])] if personal.has("wins") else "—"],["ADR","%.1f"%float(personal["adr"]) if personal.get("adr")!=null else "—"],["AVG KILLS","%.1f"%float(personal["avg_kills"]) if personal.get("avg_kills")!=null else "—"],["KDR","%.2f"%float(personal["kdr"]) if personal.get("kdr")!=null else "—"]]
-		for metric in metrics:
-			var tile: VBoxContainer=ui._card(stats_row,str(metric[0]),"",0)
-			(tile.get_parent().get_parent() as PanelContainer).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var metric_text:=str(metric[1])
-			var coverage:=int(personal.get("adr_sample",sample)) if str(metric[0])=="ADR" else int(personal["played"]) if str(metric[0])=="W/L" and bool(personal.get("wl_full",false)) else sample
-			if metric_text!="—" and coverage<int(personal["played"]): metric_text+="*"
-			_line(ui,tile,metric_text,ui.TEXT)
-		_line(ui,mine,"Подробная статистика: %d из %d матчей."%[sample,int(personal["played"])],ui.MUTED)
-	profile(ui, mine, "you")
-	var personal_archive: VBoxContainer = ui._card(archive_page, "PERSONAL SEASON ARCHIVE", "", 0)
-	var history: Array = Rules.sync_season(c)["archive"]
-	if history.is_empty():
-		_line(ui, personal_archive, ui._t("No completed seasons yet."), ui.MUTED)
-	for index in range(history.size()-1,-1,-1):
-		var entry: Dictionary = history[index]
-		var history_card: VBoxContainer=ui._card(personal_archive,"", "",0)
-		skin(ui,history_card,tint(int(entry.get("rank",0))))
-		_line(ui, history_card, "%s %d · %+d ELO · #%d · %d %s · %s" % [ui._t("SEASON"),int(entry["number"]),int(entry.get("delta",0)),int(entry.get("rank",0)),int(entry.get("matches",0)),ui._t("MATCHES"),ui._t(str(entry.get("reward","")))],ui.TEXT)
-		if entry.has("reset_elo"):
-			_line(ui,history_card,"%d → %d ELO" % [int(entry["elo"]),int(entry["reset_elo"])],ui.MUTED)
+	board.configure(display,{"embedded":true,"season_picker":picker,"number":number,"live":number==current,"days_left":Rules.season_days_left(c) if number==current else 0,"days_total":Rules.SEASON_DAYS,"eligible":rows.size() if number==current else int(archive.get("eligible",rows.size())),"personal":personal,"status":status,"viewport_height":ui.get_viewport_rect().size.y,"profile_factory":profile_factory,"badge_factory":badge_factory,"level_factory":level_factory,"avatar_factory":avatar_factory,"view_state":view_state,"save_view":save_view})
+	_result(ui, own_page, personal, number, number == current)
+	_archive(ui, archive_page, Rules.sync_season(c)["archive"])
 	ui._finish_sections("TOP")
+
+static func _result(ui, parent: Control, personal: Dictionary, number: int, live: bool) -> void:
+	var mine := Design.column(Design.frame(parent, Design.PANEL, 18, 14), 12)
+	Design.text(mine, "МОЙ РЕЗУЛЬТАТ   /   СЕЗОН %d   ·   %s" % [number, "ТЕКУЩИЙ" if live else "ИТОГИ"], 13, Design.ORANGE, true)
+	var identity := Design.row(mine, 12)
+	if not personal.is_empty():
+		identity.add_child(Badge.make(int(personal["elo"]), ui.ui_language=="ru", 48, int(personal["rank"])))
+	var nick := Design.text(identity, Accounts.nickname(ui.career), 25, Design.INK, true)
+	nick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nick.clip_text = true
+	nick.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	nick.mouse_filter = Control.MOUSE_FILTER_PASS
+	nick.tooltip_text = nick.text
+	if personal.is_empty():
+		Design.text(mine, "Нет позиции в этом сезоне", 18, Design.INK, true)
+		var hint := "Для участия в рейтинге нужно сыграть не меньше 10 матчей за сезон." if live else "Условия не выполнены или в архиве нет данных за этот сезон."
+		Design.text(mine, hint, 14, Design.MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	else:
+		Design.text(identity, "#%d" % int(personal["rank"]), 25, Design.ORANGE, true)
+		Design.rule(mine)
+		var primary := Design.row(mine, 16)
+		Design.metric(primary, "Рейтинг", "%d ELO" % int(personal["elo"]), Design.ORANGE)
+		var gain := int(personal["gain"])
+		Design.metric(primary, "За сезон", "%+d ELO" % gain, Design.GREEN if gain >= 0 else Design.RED)
+		Design.metric(primary, "Матчи", str(int(personal["played"])))
+		Design.rule(mine)
+		var stats := Design.row(mine, 16)
+		var sample := int(personal.get("sample", 0))
+		var metrics: Array = [
+			["W/L", "%d/%d" % [int(personal["wins"]), int(personal["losses"])] if personal.has("wins") else "—"],
+			["ADR", "%.1f" % float(personal["adr"]) if personal.get("adr") != null else "—"],
+			["AVG KILLS", "%.1f" % float(personal["avg_kills"]) if personal.get("avg_kills") != null else "—"],
+			["KDR", "%.2f" % float(personal["kdr"]) if personal.get("kdr") != null else "—"]]
+		for metric in metrics:
+			var metric_text := str(metric[1])
+			var coverage := int(personal.get("adr_sample", sample)) if str(metric[0])=="ADR" else int(personal["played"]) if str(metric[0])=="W/L" and bool(personal.get("wl_full", false)) else sample
+			if metric_text != "—" and coverage < int(personal["played"]): metric_text += "*"
+			Design.metric(stats, str(metric[0]), metric_text)
+		var coverage_text := "Подробная статистика: %d из %d матчей.  * Неполные данные.  Прочерк: нет данных." % [sample, int(personal["played"])]
+		Design.text(mine, coverage_text, 13, Design.MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	profile(ui, mine, "you")
+
+static func _archive(ui, parent: Control, history: Array) -> void:
+	var archive := Design.column(Design.frame(parent, Design.PANEL, 16, 14), 10)
+	Design.text(archive, "Личный архив сезонов", 22, Design.INK, true)
+	if history.is_empty():
+		Design.text(archive, "Здесь появятся итоги первого завершённого сезона.", 15, Design.MUTED).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		return
+	# Account history ranks the ELO change. It is not the final-ELO leaderboard.
+	var guide := Design.text(archive, "В личном архиве место зависит от прироста ELO. В топ-200 учитывается итоговый ELO.", 14, Design.MUTED)
+	guide.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for index in range(history.size()-1, -1, -1):
+		var entry: Dictionary = history[index]
+		Design.rule(archive)
+		var item := Design.flow(archive, 24)
+		var result := Design.row(item, 12)
+		var rank := int(entry.get("rank", 0))
+		var delta := int(entry.get("delta", 0))
+		Design.text(result, "Сезон %d" % int(entry["number"]) if entry.has("number") else "Сезон", 17, Design.INK, true).custom_minimum_size.x = 112
+		Design.text(result, "#%d" % rank if rank > 0 else "—", 16, tint(rank), true).custom_minimum_size.x = 76
+		Design.text(result, "%+d ELO" % delta if entry.has("delta") else "—", 15, Design.MUTED if not entry.has("delta") else Design.GREEN if delta >= 0 else Design.RED, true).custom_minimum_size.x = 108
+		Design.text(result, "Матчи: %d" % int(entry["matches"]) if entry.has("matches") else "Матчи: —", 14, Design.MUTED)
+		var reward := Design.column(item, 2)
+		var prize := str(entry.get("reward", ""))
+		if not prize.is_empty():
+			Design.text(reward, str(REWARDS.get(prize, ui._t(prize))), 15, Design.MUTED if prize == "NO REWARD" else Design.GOLD, true).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if entry.has("reset_elo") and entry.has("elo"):
+			Design.text(reward, "Сброс: %d → %d ELO" % [int(entry["elo"]), int(entry["reset_elo"])], 13, Design.MUTED)
+		elif entry.has("elo"):
+			Design.text(reward, "Итог: %d ELO" % int(entry["elo"]), 13, Design.MUTED)
 
 # A preview is deliberately read-only and account-specific. Do not impersonate
 # another slot via _open_profile("you") or switch the active account.

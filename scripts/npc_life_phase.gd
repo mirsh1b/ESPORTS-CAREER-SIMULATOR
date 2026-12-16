@@ -3,9 +3,13 @@ extends RefCounted
 # private habits of a real person. Identity preferences survive account swaps.
 const Dates=preload("res://scripts/career_dates.gd")
 const Form=preload("res://scripts/player_form.gd")
+const HASH_NAMESPACE := "/life-v1/"
 
 static func roll(p: Dictionary,salt: String,modulo: int=101) -> int:
-	var x:=("%s/life-v1/%s"%[str(p.get("id","you")),salt]).hash() & 0xffffffff
+	return _roll_key(str(p.get("id","you"))+HASH_NAMESPACE+salt,modulo)
+
+static func _roll_key(key: String,modulo: int=101) -> int:
+	var x:=key.hash() & 0xffffffff
 	x=((x^(x>>16))*0x45d9f3b)&0xffffffff
 	x=((x^(x>>16))*0x45d9f3b)&0xffffffff
 	return posmod(x^(x>>16),maxi(1,modulo))
@@ -13,10 +17,13 @@ static func roll(p: Dictionary,salt: String,modulo: int=101) -> int:
 # Independent fictional preferences: competitive strength is not ranked appetite.
 # Optional designer-authored preferences are game data, not inferred biography.
 static func interest_trait(p: Dictionary,mode: String) -> float:
-	var configured: Variant=p.get("life_preferences",{}).get(mode,null) if p.get("life_preferences",{}) is Dictionary else null
+	return _interest_trait(p.get("life_preferences",null),str(p.get("id","you"))+HASH_NAMESPACE,mode)
+
+static func _interest_trait(preferences: Variant,prefix: String,mode: String) -> float:
+	var configured: Variant=preferences.get(mode,null) if preferences is Dictionary else null
 	if (configured is int or configured is float) and is_finite(float(configured)):
 		return clampf(float(configured),0.02,2.50)
-	var u:=float(roll(p,"interest-v2/"+mode,1001))/1000.0
+	var u:=float(_roll_key(prefix+"interest-v2/"+mode,1001))/1000.0
 	if mode=="FACEIT":
 		# Low interest is genuinely low; high interest is not a map quota.
 		if u<0.12: return lerpf(0.03,0.18,u/0.12)
@@ -29,16 +36,8 @@ static func interest_trait(p: Dictionary,mode: String) -> float:
 const INTEREST_MODES=["FACEIT","TRAIN","TEAM","AIM","DM","REST","OTHER"]
 const FOCUS_MODES=["FACEIT","TEAM","TRAIN","AIM","DM","OTHER","REST","BALANCED"]
 
-static func _focus(p: Dictionary,epoch: int) -> String:
-	# Weight the multi-week preference shift by this person's interests,
-	# without preventing unusual phases or making everybody switch together.
-	var weights: Array=[]
-	var total:=0.0
-	for key in FOCUS_MODES:
-		var w:=0.8 if key=="BALANCED" else interest_trait(p,key)
-		weights.append(w)
-		total+=w
-	var pick:=float(roll(p,"focus/%d"%epoch,10000))/10000.0*total
+static func _focus(prefix: String,epoch: int,weights: Array,total: float) -> String:
+	var pick:=float(_roll_key(prefix+"focus/"+str(epoch),10000))/10000.0*total
 	for i in range(weights.size()):
 		pick-=float(weights[i])
 		if pick<0.0: return str(FOCUS_MODES[i])
@@ -57,16 +56,29 @@ static func _focus_multiplier(focus: String,activity: String) -> float:
 # transition over the first three days. This is pure date/identity data:
 # no rerolls when UI opens, the account changes, or a save is loaded.
 static func _rhythm(p: Dictionary,day: int) -> Dictionary:
-	var length:=9+roll(p,"rhythm-length",24)
-	var shifted:=day+roll(p,"rhythm-offset",length)
+	var prefix:=str(p.get("id","you"))+HASH_NAMESPACE
+	var length:=9+_roll_key(prefix+"rhythm-length",24)
+	var shifted:=day+_roll_key(prefix+"rhythm-offset",length)
 	var epoch:=floori(float(shifted)/float(length))
 	var fraction:=clampf(float(posmod(shifted,length)+1)/3.0,0.0,1.0)
-	var current:=_focus(p,epoch)
-	var previous:=_focus(p,epoch-1) if fraction<1.0 else current
+	# Both epochs use the same preferences, in the same weight order.
+	# Share this projection only inside the pure call; saves and later
+	# computations must use their own authoritative identity/preferences.
+	var preferences: Variant=p.get("life_preferences",null)
+	var weights: Array=[]
+	var total:=0.0
+	for key in FOCUS_MODES:
+		var w:=0.8 if key=="BALANCED" else _interest_trait(preferences,prefix,key)
+		weights.append(w)
+		total+=w
+	var current:=_focus(prefix,epoch,weights,total)
+	var previous:=_focus(prefix,epoch-1,weights,total) if fraction<1.0 else current
+	var mood_prefix:=prefix+"mood/"
+	var day_suffix:="/"+str(day)
 	var factors: Dictionary={}
 	for activity in INTEREST_MODES:
 		var swing:=lerpf(_focus_multiplier(previous,activity),_focus_multiplier(current,activity),fraction)
-		var noise:=0.75+0.005*float(roll(p,"mood/%s/%d"%[activity,day]))
+		var noise:=0.75+0.005*float(_roll_key(mood_prefix+activity+day_suffix))
 		factors[activity]=swing*noise
 	return {"day":day,"focus":current,"until":day+length-posmod(shifted,length)-1,"factors":factors}
 

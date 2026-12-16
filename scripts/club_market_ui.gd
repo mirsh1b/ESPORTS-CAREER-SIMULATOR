@@ -506,7 +506,8 @@ static func _news(ui,parent: Control,events: Array) -> void:
 	var types:=["","TRANSFER","SIGN","RELEASE","RENEW"]
 	for label in ["Все события","Трансферы","Подписания","Уходы","Продления"]: kind.add_item(label)
 	filters.add_child(kind)
-	var sides:=Design.Portal.split(card,Design.width(ui)>=1170,1.95)
+	var wide:=Design.width(ui)>=1170
+	var sides:=Design.Portal.split(card,wide,1.95)
 	var rows:=Layout.bounded_list(sides[0],clampf(Layout.workspace_size(ui).y*0.57,400,700),"MarketNewsList")
 	var detail:=Design.Portal.section(ui,sides[1],"Карточка перехода")
 	var chosen:={"record":{}}
@@ -530,30 +531,10 @@ static func _news(ui,parent: Control,events: Array) -> void:
 			if not needle.is_empty() and not (str(record["name"])+" "+origin+" "+destination+" "+_club_name(ui,origin)+" "+_club_name(ui,destination)).to_lower().contains(needle): continue
 			if first.is_empty(): first=record
 			if is_same(record,chosen.record): found=true
-			var tile:=_surface(rows,GREEN if event_kind=="SIGN" else GOLD if event_kind=="TRANSFER" else BLUE,7)
-			var top:=Design.row(tile,true,12)
-			var id:=str(e.get("id",""))
-			Design.Portal.picture(top,Design.Portal.portrait(ui,id),64,64)
-			var info:=Design.column(top,0.75)
-			var nick: Button=ui._nickname_button(id,str(record.name),17,INK)
-			info.add_child(nick)
-			_text(info,_kind_label(ui,event_kind),13,GOLD,true)
-			var path:=Design.row(top,Design.width(ui)>=890,8)
-			path.size_flags_stretch_ratio=1.6
-			for index in range(2):
-				var club:=origin if index==0 else destination
-				if index==1: _text(path,"→",20,BLUE,true)
-				if club!="" and club!="FREE": Design.Portal.picture(path,Art.logo(club),32,32,false)
-				var label:=_text(path,_club_name(ui,club),16,INK,true)
-				label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-				label.clip_text=true
-				label.tooltip_text=label.text
-			var pick: Button=ui._button(_money(int(e.get("fee",0)))+"    ›",_show_transfer.bind(ui,detail,record,chosen),false)
-			pick.custom_minimum_size.x=125
-			pick.add_theme_color_override("font_color",GREEN)
-			pick.tooltip_text="Показать переход · "+str(record.name)
-			top.add_child(pick)
-			_text(top,preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))),14,MUTED)
+			if wide:
+				_transfer_slot(ui,rows,record,detail,chosen)
+			else:
+				_transfer_row(ui,rows,record,detail,chosen,Design.width(ui)>=890)
 			count+=1
 		_show_transfer(ui,detail,chosen.record if found else first,chosen)
 		if count==0: _text(rows,"Нет подходящих событий.",14,MUTED,false,true)
@@ -567,6 +548,60 @@ static func _news(ui,parent: Control,events: Array) -> void:
 		delay.stop()
 		render.call())
 	render.call()
+
+static func _transfer_row(ui,parent: Control,record: Dictionary,detail: VBoxContainer,chosen: Dictionary,horizontal_path: bool) -> Control:
+	var e: Dictionary=record["event"]
+	var origin:=str(e.get("from",""))
+	var destination:=str(e.get("to",""))
+	var event_kind:=str(e.get("kind",""))
+	var tile:=_surface(parent,GREEN if event_kind=="SIGN" else GOLD if event_kind=="TRANSFER" else BLUE,7)
+	var top:=Design.row(tile,true,12)
+	var id:=str(e.get("id",""))
+	Design.Portal.picture(top,Design.Portal.portrait(ui,id),64,64)
+	var info:=Design.column(top,0.75)
+	var nick: Button=ui._nickname_button(id,str(record.name),17,INK)
+	info.add_child(nick)
+	_text(info,_kind_label(ui,event_kind),13,GOLD,true)
+	var path:=Design.row(top,horizontal_path,8)
+	path.size_flags_stretch_ratio=1.6
+	for index in range(2):
+		var club:=origin if index==0 else destination
+		if index==1: _text(path,"→",20,BLUE,true)
+		if club!="" and club!="FREE": Design.Portal.picture(path,Art.logo(club),32,32,false)
+		var label:=_text(path,_club_name(ui,club),16,INK,true)
+		label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		label.clip_text=true
+		label.tooltip_text=label.text
+	var pick: Button=ui._button(_money(int(e.get("fee",0)))+"    ›",_show_transfer.bind(ui,detail,record,chosen),false)
+	pick.custom_minimum_size.x=125
+	pick.add_theme_color_override("font_color",GREEN)
+	pick.tooltip_text="Показать переход · "+str(record.name)
+	top.add_child(pick)
+	_text(top,preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))),14,MUTED)
+	return tile.get_parent() as Control
+
+# Wide cards have a 64px image and 7px vertical padding on either side.
+# Placeholders let the standard variable-height pager choose pages before
+# loading portraits, logos and buttons. A mounted row can increase the
+# recorded height if its actual theme requires more room.
+static func _sync_transfer_holder(holder: MarginContainer,build: Callable) -> void:
+	if not holder.visible:
+		for child in holder.get_children():
+			holder.remove_child(child)
+			child.queue_free()
+		return
+	if not holder.is_visible_in_tree() or holder.get_child_count()!=0: return
+	var row: Control=build.call()
+	holder.custom_minimum_size.y=maxf(holder.custom_minimum_size.y,row.get_combined_minimum_size().y)
+
+static func _transfer_slot(ui,rows: VBoxContainer,record: Dictionary,detail: VBoxContainer,chosen: Dictionary) -> void:
+	var holder:=MarginContainer.new()
+	holder.custom_minimum_size.y=78.0
+	holder.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	holder.hide()
+	var build:=_transfer_row.bind(ui,holder,record,detail,chosen,true)
+	holder.visibility_changed.connect(_sync_transfer_holder.bind(holder,build))
+	rows.add_child(holder)
 
 static func _show_transfer(ui,detail: VBoxContainer,record: Dictionary,chosen: Dictionary) -> void:
 	for child in detail.get_children():

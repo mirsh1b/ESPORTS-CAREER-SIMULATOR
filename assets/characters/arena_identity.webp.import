@@ -1,0 +1,13 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://05ogqbb3owii"
+path="res://.godot/imported/arena_identity.webp-8dbaef712b05bee548ba65326af21def.image"
+
+[deps]
+
+source_file="res://assets/characters/arena_identity.webp"
+dest_files=["res://.godot/imported/arena_identity.webp-8dbaef712b05bee548ba65326af21def.image"]
+
+[params]

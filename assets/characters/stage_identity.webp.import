@@ -1,0 +1,13 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://so165ckd4r4v"
+path="res://.godot/imported/stage_identity.webp-70151fdad7c89cafdea48dba937aff64.image"
+
+[deps]
+
+source_file="res://assets/characters/stage_identity.webp"
+dest_files=["res://.godot/imported/stage_identity.webp-70151fdad7c89cafdea48dba937aff64.image"]
+
+[params]

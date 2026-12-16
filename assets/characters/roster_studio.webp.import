@@ -1,0 +1,13 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://c3iaq3u7074ki"
+path="res://.godot/imported/roster_studio.webp-647b5e2d768195c8436ec0b0d4f0d5a8.image"
+
+[deps]
+
+source_file="res://assets/characters/roster_studio.webp"
+dest_files=["res://.godot/imported/roster_studio.webp-647b5e2d768195c8436ec0b0d4f0d5a8.image"]
+
+[params]

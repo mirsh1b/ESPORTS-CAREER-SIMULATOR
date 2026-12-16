@@ -68,11 +68,15 @@ static func _sheet(path: String) -> Image:
 		return _sheets[path] as Image
 	_sheets[path] = null
 	var source: Image = null
-	if ResourceLoader.exists(path, "Texture2D"):
-		var sheet := ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
-		if sheet != null:
-			source = sheet.get_image()
-	elif FileAccess.file_exists(path):
+	if ResourceLoader.exists(path):
+		var sheet := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
+		# The current atlas import is CPU-only. Keep the older Texture2D
+		# remap usable for packs and editor caches made before this switch.
+		if sheet is Image:
+			source = sheet as Image
+		elif sheet is Texture2D:
+			source = (sheet as Texture2D).get_image()
+	if source == null and FileAccess.file_exists(path):
 		source = Image.new()
 		if source.load_webp_from_buffer(FileAccess.get_file_as_bytes(path)) != OK:
 			return null

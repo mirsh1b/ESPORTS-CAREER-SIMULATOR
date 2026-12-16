@@ -7368,7 +7368,8 @@ func _morning_segment_committed(stamp: int) -> void:
 	# same absolute stamp again. Keep the final clock strictly monotonic.
 	if morning_start_stamp<0 or stamp<=morning_committed_stamp: return
 	morning_committed_stamp=stamp
-	activity_progress=clampi(roundi(100.0*float(morning_committed_stamp-morning_start_stamp)/float(maxi(1,morning_target_stamp-morning_start_stamp))),0,100)
+	var limit:=100 if stamp>=morning_target_stamp else 99
+	activity_progress=clampi(roundi(100.0*float(morning_committed_stamp-morning_start_stamp)/float(maxi(1,morning_target_stamp-morning_start_stamp))),0,limit)
 
 
 func _animate_morning_clock(delta: float) -> void:

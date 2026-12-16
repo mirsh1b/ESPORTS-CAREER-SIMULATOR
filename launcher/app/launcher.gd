@@ -3316,9 +3316,12 @@ func _process(_delta: float) -> void:
 	if transfer_hint.visible!=show_eta: transfer_hint.visible=show_eta
 	if status.tooltip_text!=status.text: status.tooltip_text=status.text
 	if downloading:
-		var received := disk_bytes(curl_download_path) if not curl_download_path.is_empty() else http.get_downloaded_bytes()
+		var received := 0
+		if not curl_download_path.is_empty():
+			received = disk_bytes(curl_download_path)
+		elif range_jobs.is_empty():
+			received = http.get_downloaded_bytes()
 		if not range_jobs.is_empty():
-			received = disk_bytes(curl_download_path) if not curl_download_path.is_empty() else 0
 			for job in range_jobs:
 				var request: HTTPRequest = job["request"]
 				if job["ok"]: received += int(job["size"])

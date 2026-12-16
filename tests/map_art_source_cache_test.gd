@@ -1,0 +1,31 @@
+extends SceneTree
+
+# Component-only, no roster, game scene, or world generation.
+const Art = preload("res://scripts/visual_assets.gd")
+
+func _initialize() -> void:
+	Art.clear_cache()
+	for map in ["MIRAGE","ANCIENT"]:
+		var path: String = Art.MAP_PHOTOS[map]
+		# Either order covers the visible map list and decorative lobby card.
+		var from_list := Art.map_art(map)
+		assert(from_list!=null and from_list.get_size()==Vector2(1920,1080))
+		var before := Art.cache_metrics()
+		assert(Art.optional_webp(path,"INFERNO")==from_list)
+		assert(Art.cache_metrics()==before)
+		Art.clear_cache()
+		var from_card := Art.optional_webp(path,"INFERNO")
+		assert(from_card!=null and from_card.get_size()==from_list.get_size())
+		assert(Art.map_art(map)==from_card and Art.cache_metrics()==before)
+		var image := from_card.get_image()
+		var prior := from_list.get_image()
+		assert(image!=null and prior!=null and not image.is_empty() and not prior.is_empty())
+		assert(image.get_format()==prior.get_format() and image.has_mipmaps()==prior.has_mipmaps())
+		assert(image.get_data()==prior.get_data())
+		Art.clear_cache()
+	var fallback := Art.optional_webp("res://assets/maps/__missing_probe.webp","MIRAGE")
+	assert(fallback==Art.map_art("MIRAGE"))
+	Art.clear_cache()
+	assert(int(Art.cache_metrics()["estimated_bytes"])==0 and int(Art.cache_metrics()["entries"])==0)
+	print("PASS: one texture per bundled map photograph across card and map-list paths; fallbacks and pixels unchanged")
+	quit(0)

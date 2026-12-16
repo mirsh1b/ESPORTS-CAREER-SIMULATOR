@@ -278,6 +278,21 @@ static func map_photo(path: String) -> Texture2D:
 		texture = ResourceLoader.load(path,"Texture2D") as Texture2D
 	return texture
 
+# MAP_PHOTOS is an immutable catalog, not a save-provided path. The same
+# capture appears in the map list and decorative cards. Keep a single slot
+# for the actual pixels; a generated fallback belongs to its own caller.
+static func _bundled_map_photo(path: String) -> Texture2D:
+	var key := "map-photo:" + path
+	var cached := _texture_cache.lookup(key)
+	if cached != null: return cached
+	return _texture_cache.store(key,map_photo(path))
+
+static func _is_bundled_map_webp(path: String) -> bool:
+	if not path.ends_with(".webp"): return false
+	for map_name in MAP_PHOTOS:
+		if MAP_PHOTOS[map_name]==path: return true
+	return false
+
 static func map_art(map_name: String) -> Texture2D:
 	map_name = map_name.strip_edges().to_upper()
 	var key := "map:" + map_name
@@ -285,9 +300,9 @@ static func map_art(map_name: String) -> Texture2D:
 	if cached != null:
 		return cached
 	if MAP_PHOTOS.has(map_name):
-		var photo := map_photo(str(MAP_PHOTOS[map_name]))
+		var photo := _bundled_map_photo(str(MAP_PHOTOS[map_name]))
 		if photo != null:
-			return _texture_cache.store(key,photo)
+			return photo
 	# Keep deterministic original art only as an offline missing-file fallback.
 	var colors := {"DUST II":["#dfba87","#487790","#f7dfb4"],"MIRAGE":["#be986c","#6d4c37","#e8c69a"],"INFERNO":["#bc7051","#633e39","#f3bb7e"],"ANCIENT":["#6d9d77","#2d554a","#b9bf95"],"NUKE":["#7796ac","#334d64","#c4d6db"],"ANUBIS":["#c8a05d","#7c593d","#f0ce84"]}
 	var c: Array = colors.get(map_name, colors["MIRAGE"])
@@ -315,6 +330,11 @@ static func optional_webp(path: String, fallback_map: String) -> Texture2D:
 	var cached := _texture_cache.lookup(key)
 	if cached != null:
 		return cached
+	if _is_bundled_map_webp(path):
+		var photo := _bundled_map_photo(path)
+		if photo != null: return photo
+	# Non-catalog assets and a broken development checkout still use
+	# the original validation and per-caller fallback below.
 	var texture: Texture2D = null
 	if FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)

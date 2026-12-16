@@ -165,13 +165,15 @@ static func _sell(u)->void:
 		K.message(u.body,"Нет аккаунтов для продажи","Для размещения объявления нужен аккаунт FACEIT.","К рынку",u.go.bind("market"))
 		return
 	var a:Dictionary=u.own[st.own]
-	var cap:=Market.max_listing_price(a.elo)
 	var quote:=int(a.quote)
 	var uid:=Trade.slot_uid(u.c,"you",str(a.id))
 	var existing:Dictionary=Trade.state(u.c).listings.get(uid,{})
 	var draft:Dictionary=D.drafts(u.c).get("sale",{}).get(str(a.id),{})
-	var amount:=clampi(int(existing.get("price",draft.get("amount",quote))),1,maxi(1,cap))
 	var account:=Trade.find(u.c,"you",uid)
+	# Mirror the broker's existing cap, including unvalidated boost ELO.
+	var pricing_elo:=Market.market_elo(account.get("data",a))
+	var cap:=Market.max_listing_price(pricing_elo)
+	var amount:=clampi(int(existing.get("price",draft.get("amount",quote))),1,cap)
 	var valid_account:=not account.is_empty() and Trade.can_transfer(u.c,"you",account)
 	var social:Variant=account.get("data",{}).get("faceit_social",{})
 	var friends:Dictionary={}
@@ -208,12 +210,16 @@ static func _sell(u)->void:
 	w=u.rw
 	p=K.block(u.body,u.right,0,w,900,K.CARD,K.LINE,17)
 	K.txt(p,"Цена объявления",34,31,w-68,52,30,K.WHITE,true)
-	K.txt(p,"Максимум  "+K.usd(cap),35,99,w-70,36,19,K.MUTED)
+	K.txt(p,"Максимум  "+K.usd(cap),35,99,w-70,36,19,K.MUTED).name="DarknetSaleCap"
 	var field:=K.field(p,str(amount),"$",34,151,w-68,82,Callable(),"coin",30)
 	field.name="DarknetSalePrice"
 	field.max_length=8
 	K.btn(p,"По оценке · "+K.usd(quote),34,254,(w-79)*.56,55,_set_price.bind(field,quote),"line","",18)
-	K.btn(p,"Максимум",45+(w-79)*.56,254,(w-79)*.44,55,_set_price.bind(field,cap),"line","",18)
+	var maximum:=K.btn(p,"Максимум",45+(w-79)*.56,254,(w-79)*.44,55,_set_price.bind(field,cap),"line","",18)
+	maximum.name="DarknetSaleMax"
+	if not account.is_empty() and pricing_elo<int(a.elo):
+		maximum.tooltip_text="Цена считается по %s ELO. Прирост от заказа учитывается после %d матчей." % [K.fmt(pricing_elo),Market.BOOST_VALIDATION_MATCHES]
+		maximum.accessibility_description=maximum.tooltip_text
 	var summary:=K.block(p,34,346,w-68,183,K.WELL,K.CLEAR,14)
 	K.txt(summary,"Комиссия 5%",24,19,w-200,40,19,K.MUTED)
 	var fee:=K.txt(summary,"",w-261,19,169,40,21,K.INK,true,K.END)

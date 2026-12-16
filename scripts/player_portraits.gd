@@ -37,6 +37,20 @@ static func available() -> bool:
 		if texture(index) == null: return false
 	return true
 
+static func _gallery_textures() -> Array[Texture2D]:
+	# Snapshot only handles already in the LRU before loading any misses.
+	# Otherwise the first rows evict the last rows before the same gallery
+	# can reuse them. The returned array is temporary; the buttons own their
+	# textures for the lifetime of the gallery, as before.
+	var images: Array[Texture2D] = []
+	images.resize(COUNT)
+	for index in range(COUNT):
+		images[index] = _cache.lookup(str(index))
+	for index in range(COUNT):
+		if images[index] == null:
+			images[index] = texture(index)
+	return images
+
 static func surface(fill: Color, edge: Color, radius: int = 9, border: int = 1, padding: int = 8) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = fill
@@ -103,6 +117,7 @@ static func _fit_creation_grid(scroll: ScrollContainer, grid: GridContainer, sel
 
 static func picker(parent: Control, selected: int, ru: bool, on_change: Callable, tile: int = 106, accent: Color = Color("#55dce8"), dialog_mode: bool = false, viewport_size: Vector2 = Vector2.ZERO) -> GridContainer:
 	var initial := selected if valid(selected) else 0
+	var portraits := _gallery_textures()
 	var viewport := parent.get_viewport_rect().size if viewport_size == Vector2.ZERO else viewport_size
 	var compact := viewport.x < 1000.0
 	var side := 142 if compact else 190
@@ -125,7 +140,6 @@ static func picker(parent: Control, selected: int, ru: bool, on_change: Callable
 	image.custom_minimum_size = Vector2(side, side)
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	image.texture = texture(initial)
 	preview_body.add_child(image)
 	var number := caption("", Color("#f1f5fa"), 20)
 	number.name = "PlayerPortraitSelection"
@@ -162,11 +176,11 @@ static func picker(parent: Control, selected: int, ru: bool, on_change: Callable
 	grid.add_theme_constant_override("h_separation", 7)
 	grid.add_theme_constant_override("v_separation", 7)
 	scroll.add_child(grid)
-	var update_preview := func(index: int):
-		image.texture = texture(index)
+	var update_preview := func(index: int, portrait: Texture2D):
+		image.texture = portrait
 		number.text = ("Портрет %02d / %02d" if ru else "Portrait %02d / %02d") % [index + 1, COUNT]
 		collection.text = (["Основная серия", "Неоновая серия", "Повседневная серия"] if ru else ["Original series", "Neon series", "Everyday series"])[floori(index / 10.0)]
-	update_preview.call(initial)
+	update_preview.call(initial, portraits[initial])
 	var group := ButtonGroup.new()
 	group.allow_unpress = false
 	for index in range(COUNT):
@@ -174,7 +188,7 @@ static func picker(parent: Control, selected: int, ru: bool, on_change: Callable
 		button.name = "PlayerPortrait%d" % index
 		button.text = ("✓  %02d" if index == initial else "%02d") % (index + 1)
 		button.tooltip_text = ("Портрет %02d" if ru else "Portrait %02d") % (index + 1)
-		button.icon = texture(index)
+		button.icon = portraits[index]
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
@@ -193,7 +207,7 @@ static func picker(parent: Control, selected: int, ru: bool, on_change: Callable
 		button.pressed.connect(func():
 			for item in grid.get_children():
 				item.text = ("✓  %02d" if item == button else "%02d") % (item.get_index() + 1)
-			update_preview.call(index)
+			update_preview.call(index, _cache.store(str(index), button.icon))
 			on_change.call(index))
 		grid.add_child(button)
 	for index in range(0, COUNT, 10):
@@ -241,10 +255,16 @@ static func open_picker(owner: Control, selected: int, ru: bool, on_confirm: Cal
 	dialog.add_child(body)
 	body.add_child(caption(("ГАЛЕРЕЯ  /  %d ПОРТРЕТОВ" if ru else "GALLERY  /  %d PORTRAITS") % COUNT, accent, 19))
 	body.add_child(caption("Выбери аватар и подтверди изменение." if ru else "Choose an avatar and confirm the change.", Color("#a6b8ca"), 13))
-	picker(body, selected, ru, func(index: int): dialog.set_meta("portrait", index), 100, accent, true, owner.get_viewport_rect().size)
+	var grid := picker(body, selected, ru, func(index: int): dialog.set_meta("portrait", index), 100, accent, true, owner.get_viewport_rect().size)
 	style_button(dialog.get_ok_button(), accent, true)
 	style_button(dialog.get_cancel_button(), accent)
-	dialog.get_ok_button().disabled = not available()
+	var all_loaded := grid.get_child_count() == COUNT
+	for node in grid.get_children():
+		var card := node as Button
+		if card == null or card.icon == null:
+			all_loaded = false
+			break
+	dialog.get_ok_button().disabled = not all_loaded
 	dialog.confirmed.connect(func():
 		on_confirm.call(int(dialog.get_meta("portrait")))
 		dialog.queue_free())

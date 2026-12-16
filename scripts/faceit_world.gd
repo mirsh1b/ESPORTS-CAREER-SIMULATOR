@@ -194,7 +194,7 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 				var added := Generations.newcomer(career,slot,int(career.get("day",1))) if Generations.retired(career,Streamers.identity(slot)) else _streamer(career,slot)
 				LinkConnections.initialize_npc(added)
 				players.append(added)
-				if Special.is_identity(str(added["id"])) or Streamers.roster_profile(str(added["id"])).has("legend_stats") or (slot>=PRE_EXPANSION_POPULATION and (str(added["id"])==Streamers.seed_identity(slot) or Streamers.seed_identity(slot)==Streamers.REMOVED_MEDIA_ID)):
+				if not bool(added.get("cs2_media_guest_v1",false)) and (Special.is_identity(str(added["id"])) or Streamers.roster_profile(str(added["id"])).has("legend_stats") or (slot>=PRE_EXPANSION_POPULATION and (str(added["id"])==Streamers.seed_identity(slot) or Streamers.seed_identity(slot)==Streamers.REMOVED_MEDIA_ID))):
 					var account_state := Accounts.state(career)
 					account_state["minted_elo"]=int(account_state.get("minted_elo",0))+int(added["elo"])
 				Chronicle.observe(added,int(career.get("day",1)),true)
@@ -705,6 +705,11 @@ static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Di
 	var day := int(c.get("day",1))
 	var category := str(source.get("category","STREAMER"))
 	var p := {"id":id,"population_slot":slot,"name":display,"npc_category":category,"streamer_pack":category=="STREAMER","country":"EU","elo":int(source["seed_elo"]),"skill":float(source["base"]),"matches":0,"history":[],"day":day,"preferred_role":source["role"]}
+	var media_guest := bool(source.get("cs2_media_guest_v1",false))
+	if media_guest:
+		# Same physical streamer activities, but no invented ranked account.
+		p["cs2_media_guest_v1"]=true
+		p["faceit_no_account"]=true
 	if bool(source.get("account_buyer",false)): p["account_buyer"]=true
 	if source.has("occupation"): p["npc_occupation"]=str(source["occupation"])
 	if source.has("occupation_label_ru"): p["npc_occupation_label_ru"]=str(source["occupation_label_ru"])
@@ -737,7 +742,10 @@ static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Di
 	# Establish the arc origin before the first age sync, including late imports.
 	if Special.is_identity(id): p["special_npc_joined_day"]=day
 	Life._init_player(p,day)
-	if Special.is_identity(id):
+	if media_guest:
+		# Zero is internal to the unranked identity, never an account rating.
+		p["elo_calibrated_v2"]=true
+	elif Special.is_identity(id):
 		# Fresh account, never an administrative Elo boost.
 		p["elo"]=Special.START_ELO
 		p["elo_calibrated_v2"]=true
@@ -750,7 +758,7 @@ static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Di
 			p["elo"]=int(source.get("seed_elo",p["elo"]))
 			p["career_life"]["peak_elo"]=p["elo"]
 	if slot>=PRE_EXPANSION_POPULATION: p["elo_calibrated_v2"]=true
-	if Rules.season_period(day)>1 and not Special.is_identity(id) and not bool(p.get("account_buyer",false)) and not bool(source.get("preserve_seed_elo",false)):
+	if not media_guest and Rules.season_period(day)>1 and not Special.is_identity(id) and not bool(p.get("account_buyer",false)) and not bool(source.get("preserve_seed_elo",false)):
 		p["elo"] = Rules.reset_elo(int(p["elo"]))
 		p["career_life"]["peak_elo"] = p["elo"]
 	p.erase("day")

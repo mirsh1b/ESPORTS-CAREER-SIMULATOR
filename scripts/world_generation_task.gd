@@ -59,7 +59,8 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	var people: Variant=fresh.get("faceit_players",[])
 	if not people is Array or not world.roster_complete(people,fresh): return {}
 	var seed_ratings: Dictionary={}
-	for p in fresh["faceit_players"]+accounts.state(fresh)["npc"].values(): seed_ratings[str(p["id"])]=int(p["elo"])
+	for p in fresh["faceit_players"]+accounts.state(fresh)["npc"].values():
+		if not bool(p.get("cs2_media_guest_v1",false)): seed_ratings[str(p["id"])]=int(p["elo"])
 	var live=live_script.new()
 	# Only our dedicated Thread (not a pool job) may coordinate pool work.
 	live.dedicated_coordinator=dedicated_coordinator

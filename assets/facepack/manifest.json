@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1463,
+  "count": 1468,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -11260,6 +11260,56 @@
       ],
       "appearance_reference": "https://www.cybersport.ru/profiles/voodoosh",
       "appearance_note": "Stylized interpretation; exact likeness not verified."
+    },
+    {
+      "id": "npc_900472",
+      "name": "Leron_Baron",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "feec483b258196e01b5e35e343d19a9565cf2dbd",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "id": "npc_900473",
+      "name": "IRBITka",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "4ba65cd02035b2cbee2683b55d8cb220597b5a5a",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "id": "npc_900474",
+      "name": "VladRagovsky",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "8e3a037ba25f2e9c46f246abc2017c7363f5470f",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "id": "npc_900475",
+      "name": "Cutierover",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "077f426c0ad56a32d517cb0aa2d847fa72248cf0",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "id": "npc_900476",
+      "name": "yuuechka",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "0ca19db5cbe09896f860484040e06a46601af90a",
+      "size": [
+        512,
+        512
+      ]
     }
   ],
   "special_portraits": [
@@ -11305,5 +11355,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1469
+  "total_unique_portraits": 1474
 }

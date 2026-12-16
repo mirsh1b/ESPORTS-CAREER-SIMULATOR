@@ -120,10 +120,15 @@ static func _wave(groups: Array, records: Dictionary, people: Dictionary, archiv
 		archive["rounds"] = int(archive["rounds"]) + rounds
 	return true
 
+# Same historical ordering and malformed-row validation for the old roster.
+# Only this opt-in creator set is not a historical ranked entrant.
+static func ranked_history_person(p: Variant) -> bool:
+	return not p is Dictionary or (not Special.is_identity(str(p.get("id",""))) and not bool(p.get("cs2_media_guest_v1",false)))
+
 static func expected_match_count(players: Array, aliases: Dictionary) -> int:
 	var eligible := 0
 	for p in players:
-		if not p is Dictionary or not Special.is_identity(str(p.get("id",""))): eligible+=1
+		if ranked_history_person(p): eligible+=1
 	return MAIN_WAVES*floori(float(eligible)/10.0)+ALIAS_WAVES*aliases.size()
 
 # Rotate bye slots across the stable catalog order, then sort by Elo.
@@ -152,7 +157,7 @@ static func complete(archive: Dictionary, players: Array, aliases: Dictionary) -
 	var maps: Variant = archive.get("maps")
 	var initial: Variant = archive.get("initial_total_elo")
 	var final: Variant = archive.get("final_total_elo")
-	var eligible := players.filter(func(p): return not p is Dictionary or not Special.is_identity(str(p.get("id",""))))
+	var eligible := players.filter(ranked_history_person)
 	var expected := MAIN_WAVES*floori(float(eligible.size())/10.0)+ALIAS_WAVES*aliases.size()
 	if eligible.size()<10: return false
 	var minimum_matches := MAIN_WAVES-ceili(float(MAIN_WAVES*(eligible.size()%10))/float(eligible.size()))
@@ -185,7 +190,7 @@ static func complete(archive: Dictionary, players: Array, aliases: Dictionary) -
 static func generate(c: Dictionary, progress: Callable = Callable()) -> void:
 	if not c.get("world_prehistory", {}).is_empty():
 		return
-	var players: Array=c["faceit_players"].filter(func(p: Dictionary)->bool: return not Special.is_identity(str(p["id"])))
+	var players: Array=c["faceit_players"].filter(ranked_history_person)
 	var state := Accounts.state(c)
 	var aliases: Dictionary = state["npc"]
 	# players is already filtered to the exact eligible population.

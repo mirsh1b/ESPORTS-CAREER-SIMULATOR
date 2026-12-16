@@ -237,6 +237,10 @@ func _initialize() -> void:
 		assert(p["id"]==id and p["npc_category"]=="STREAMER")
 		assert(p["matches"]==0 and p["history"].is_empty())
 		assert(p["preferred_role"]==source["role"])
+		if bool(source.get("cs2_media_guest_v1",false)):
+			assert(p.get("faceit_no_account") and p["elo"]==0 and not p.has("faceit_account_uid"))
+			assert(source["reference_status"]=="PUBLIC_PARTICIPATION" and not source.has("source_elo"))
+			continue
 		# Evgeniy25CM was added as a sourced FACEIT profile between media-pack
 		# append batches. Keep him in the world, but do not misclassify him as
 		# a fictional media personality or require a media-only dialogue pack.

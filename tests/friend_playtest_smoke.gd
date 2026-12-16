@@ -82,7 +82,7 @@ func _run() -> void:
 	if int(c.get("matches",0))!=old_matches+1 or c.get("faceit_history",[]).is_empty(): fail("settlement"); return
 	var expected_elo := int(c["elo"])
 	print("PASS: match settled, score=",result["our_score"],":",result["enemy_score"]," Elo=",expected_elo)
-	if not bool(game.call("prepare_close")): fail("exit save"); return
+	if not bool(await game.call("prepare_close")): fail("exit save"); return
 	var loaded: Dictionary=saves.call("load_career")
 	if loaded.get("player_name")!="FriendSmoke" or int(loaded.get("elo",-1))!=expected_elo or int(loaded.get("matches",-1))!=old_matches+1: fail("disk reload"); return
 	print("PASS: save and reload")

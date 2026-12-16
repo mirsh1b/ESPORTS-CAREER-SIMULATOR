@@ -113,10 +113,8 @@ func _process(delta: float) -> void:
 				marker.text="✓  ПРОЧИТАНО" if host.ui_language=="ru" else "✓  READ"
 				marker.add_theme_color_override("font_color",Color("#a3aec5"))
 			markers.erase(key)
-		# Stage is validation only in the current SaveManager. Request one
-		# near-term checkpoint on the owning career, not a save per bubble.
-		var changed: bool=bool(result.get("changed",false)) if result is Dictionary else result==true
-		if changed and host.has_method("_request_chat_read_save"): host.call("_request_chat_read_save")
+		# The read watermark is live state. Reading does not change the
+		# next career autosave deadline.
 	_update_navigation()
 	if rows.is_empty(): set_process(false)
 

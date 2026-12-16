@@ -976,6 +976,11 @@ func transaction_snapshot(career: Dictionary) -> Dictionary:
 	isolated["world_prehistory"]=archive
 	return isolated
 
+# Wait for a settled safe point without consuming the due interval or
+# copying state repeatedly. The actual queue still checks writer ownership.
+func autosave_deferred(career: Dictionary) -> bool:
+	return IdentityCheckpoint.blocked(career) or _autosave_thread.is_alive() or not _pending_social_snapshot.is_empty() or (has_save_failure() and not retry_due())
+
 # Nonblocking periodic save; explicit saves and slot changes still join first.
 # There is at most one writer and a busy writer never queues stale snapshots.
 func queue_autosave(career: Dictionary) -> bool:
@@ -987,8 +992,8 @@ func queue_autosave(career: Dictionary) -> bool:
 		return false
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
-# Social clicks must not wait for disk I/O. Keep only the newest owned
-# snapshot while a write is in flight; slot switches and explicit saves drain it.
+# Coalesced writer primitive retained for storage compatibility and tests.
+# Live-career actions only stage state; they must never call this method.
 func queue_social_save(career: Dictionary) -> bool:
 	if IdentityCheckpoint.blocked(career): return false
 	if not _readable(career):

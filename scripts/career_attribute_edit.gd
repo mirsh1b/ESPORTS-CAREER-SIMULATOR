@@ -5,6 +5,7 @@ extends RefCounted
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Trial = preload("res://scripts/practice/round.gd")
 const Dialogue = preload("res://scripts/social_dialogue.gd")
+const IdentityCheckpoint = preload("res://scripts/identity_checkpoint.gd")
 
 static func _limits(source: Dictionary) -> Dictionary:
 	var limits := {"consistency":100.0}
@@ -26,10 +27,10 @@ static func attach(game,view: CanvasLayer,stats: Dictionary) -> void:
 	var path := str(saves.save_path)
 	var account := _current_account(source)
 	var submit := func(base: Dictionary,values: Dictionary):
-		var message := await _commit(game,view,source,slot,path,base,values)
+		var message := _commit(game,view,source,slot,path,base,values)
 		_finish(game,view,message,values)
 	var relationships := func():
-		var message := await _commit_relations(game,view,source,slot,path,account)
+		var message := _commit_relations(game,view,source,slot,path,account)
 		_finish(game,view,message,{})
 	var read := func(query: String,position: int):
 		if not _allowed(game,view,source,slot,path,false): return
@@ -138,8 +139,8 @@ static func _commit_relations(game,view: CanvasLayer,source: Dictionary,slot: in
 		social.relationships[id]=10
 	if social.bonds==live.get("bonds",{}) and social.relationships==live.get("relationships",{}):
 		return "Отношения уже на максимуме."
-	var error := await _write(game,source,candidate,slot,path)
-	if not error.is_empty(): return error
+	if not _stage(game,candidate):
+		return "Не удалось подтвердить изменения. Карьера не изменена."
 	live["bonds"]=social.bonds
 	live["relationships"]=social.relationships
 	return ""
@@ -155,8 +156,8 @@ static func _commit(game,view: CanvasLayer,source: Dictionary,slot: int,path: St
 		if values[key]!=base[key] and float(values[key])>float(limits[key]):
 			return "Значение выше предела карьеры. Откройте редактор заново."
 
-	# Prepare only the player's progress off to the side. Never clone the
-	# full world or replace the live skill values before a verified write.
+	# Validate and apply synchronously, without replacing the live career
+	# or capturing it for disk. The draft touches only the player's progress.
 	var candidate := source.duplicate()
 	var data: Dictionary=source.development.duplicate(true)
 	candidate["development"]=data
@@ -175,20 +176,14 @@ static func _commit(game,view: CanvasLayer,source: Dictionary,slot: int,path: St
 	data["peak_ovr"]=maxf(float(data.get("peak_ovr",source.get("skill",overall))),overall)
 	candidate["skill"]=overall
 	Attributes.record_history(candidate,day)
-	var error := await _write(game,source,candidate,slot,path)
-	if not error.is_empty(): return error
+	if not _stage(game,candidate):
+		return "Не удалось подтвердить изменения. Карьера не изменена."
 	for key in Trial.DM.SKILL_KEYS: source.development.attributes[key]=values[key]
 	for key in ["consistency","peak_ovr","history_v1","history_version"]:
 		source.development[key]=data[key]
 	source["skill"]=overall
 	return ""
 
-static func _write(game,source: Dictionary,candidate: Dictionary,slot: int,path: String) -> String:
+static func _stage(game,candidate: Dictionary) -> bool:
 	var saves = game.get_node_or_null("/root/SaveManager")
-	if not await saves.queue_settled_save(candidate):
-		return "Не удалось подготовить запись. Карьера не изменена."
-	if not await saves.flush_queued_saves():
-		return "Запись не подтверждена. Проверьте свободное место и повторите."
-	if not is_instance_valid(game) or not is_same(game.career,source) or slot!=int(saves.active_slot) or path!=str(saves.save_path):
-		return "Слот сменился. Загляните в исходную карьеру."
-	return ""
+	return is_instance_valid(saves) and not IdentityCheckpoint.blocked(candidate) and saves.stage_career(candidate)

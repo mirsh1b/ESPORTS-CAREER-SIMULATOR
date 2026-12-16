@@ -37,7 +37,7 @@ func _run() -> void:
 	# Ordinary clicks must not write or queue a career checkpoint.
 	var digest := FileAccess.get_sha256(path)
 	var deadline := int(game.get("next_autosave_ms"))
-	assert(deadline-Time.get_ticks_msec()>290000 and deadline-Time.get_ticks_msec()<=300000)
+	assert(deadline-Time.get_ticks_msec()>590000 and deadline-Time.get_ticks_msec()<=600000)
 	toggle.pressed.emit()
 	assert(game.get("clock_running"))
 	Clock.state(c)["minute"] = 603
@@ -55,11 +55,11 @@ func _run() -> void:
 	assert(saves.call("_finish_autosave",true))
 	assert(FileAccess.get_sha256(path)==digest,"Pause must not save")
 	assert(not FileAccess.file_exists(path+".browser.json"),"Browser actions must not create a save before checkpoint")
-	# Model five real minutes passing without waiting five minutes in CI.
-	game.set("next_autosave_ms",Time.get_ticks_msec()-1)
+	# Model the real deadline arriving without sleeping ten minutes in CI.
+	game.set("next_autosave_ms",maxi(1,Time.get_ticks_msec()-1))
 	await process_frame
 	await process_frame
-	assert(int(game.get("next_autosave_ms"))>Time.get_ticks_msec()+290000)
+	assert(int(game.get("next_autosave_ms"))>Time.get_ticks_msec()+590000)
 	assert(saves.call("_finish_autosave",true))
 	assert(int(saves.call("_read",path)["calendar"]["minute"])==606)
 	assert(not saves.call("_read",path+".bak").is_empty())
@@ -79,7 +79,7 @@ func _run() -> void:
 	toggle.pressed.emit()
 	Clock.state(c)["minute"] = 609
 	toggle.pressed.emit()
-	assert(game.call("prepare_close"))
+	assert(await game.call("prepare_close"))
 	assert(int(saves.call("_read",path)["calendar"]["minute"])==609)
 	game.queue_free()
 	await process_frame

@@ -225,7 +225,7 @@ func _run() -> void:
 	assert(current_scene.get("career")["role_skills"]==mastery)
 	assert(saves.call("_read",saves.get("save_path"))==disk_before_change,"Role change wrote before the scheduled checkpoint")
 	# The real close handler must persist staged changes before the scene is freed.
-	assert(current_scene.call("prepare_close"),"Career exit failed to save")
+	assert(await current_scene.call("prepare_close"),"Career exit failed to save")
 	var persisted: Dictionary = saves.call("load_career")
 	assert(persisted["preferred_role"]=="IGL" and persisted["role_choice_confirmed"],"Exit checkpoint lost the selected role")
 	print("PASS: role changes stay in memory until the periodic or exit checkpoint.")

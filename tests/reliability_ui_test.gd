@@ -142,7 +142,9 @@ func _run() -> void:
 	assert(not saves._finish_autosave(true),"Blocked checkpoint must report failure")
 	assert(saves.has_save_failure())
 	assert(str(game.get("global_clock_status").text).contains("СБОЙ СОХР."))
-	# A pending role-choice dialog must not suspend disk-error recovery.
+	var failed_deadline := int(game.get("next_autosave_ms"))
+	assert(failed_deadline>Time.get_ticks_msec()+590000)
+	# A pending role-choice dialog must still allow the next normal save.
 	var role_dialog: Window=game.get("role_choice_window")
 	if not is_instance_valid(role_dialog):
 		role_dialog=Window.new()
@@ -156,6 +158,11 @@ func _run() -> void:
 		assert(root.get_texture().get_image().save_png("res://test-output/save-error.png")==OK)
 	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(base))==OK)
 	await create_timer(3.2).timeout
+	assert(saves.has_save_failure() and saves.retry_due())
+	assert(not FileAccess.file_exists(saves.save_path),"Disk failure must not trigger an early autosave")
+	assert(int(game.get("next_autosave_ms"))==failed_deadline)
+	# Move the stored monotonic deadline instead of sleeping ten minutes.
+	game.set("next_autosave_ms",Time.get_ticks_msec()-1)
 	var until := Time.get_ticks_msec()+15000
 	while saves.has_save_failure() and Time.get_ticks_msec()<until: await process_frame
 	assert(not saves.has_save_failure())
@@ -165,7 +172,7 @@ func _run() -> void:
 	assert(int(recovered.get("day",-1))==int(c["day"]) and int(recovered.get("elo",-1))==int(c["elo"]))
 	assert(is_instance_valid(role_dialog))
 	print("PASS retry while role dialog remains open")
-	print("PASS real career retry while paused; confirmation clears dirty minutes and error (wall-clock checkpoint policy)")
+	print("PASS real career retry while paused at the next 10-minute deadline; no immediate retry")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(saves.save_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(base))
 	saves.save_path = original_path

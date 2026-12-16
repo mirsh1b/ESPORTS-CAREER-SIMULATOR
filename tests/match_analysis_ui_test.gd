@@ -31,6 +31,8 @@ func _run() -> void:
 	game.set("match_pacing_scale",0.02)
 	var c: Dictionary=game.get("career")
 	var old_matches:=int(c["matches"])
+	var before_match_save := FileAccess.get_sha256(path)
+	var before_match_due := int(game.get("next_autosave_ms"))
 	game.call("_open_career_page","FACEIT")
 	assert(game.get("faceit_login_required"))
 	game.call("_faceit_transition","switch","main")
@@ -87,8 +89,9 @@ func _run() -> void:
 	assert(bool(actual.get("chemistry_recorded",false)))
 	var report:=Analysis.analyze(actual)
 	assert(report["valid"]==actual["rounds"].size())
-	var restored: Dictionary=saves.call("load_career")
-	assert(Analysis.analyze(restored["last_match"])==report)
+	assert(await saves.call("flush_queued_saves"))
+	assert(FileAccess.get_sha256(path)==before_match_save and int(game.get("next_autosave_ms"))==before_match_due,
+		"Result view must not write or move the autosave deadline.")
 	var tab:=fixed.find_child("PageSection_ANALYSIS",true,false) as Button
 	assert(tab!=null and not tab.disabled)
 	tab.pressed.emit()
@@ -175,6 +178,9 @@ func _run() -> void:
 	back.pressed.emit()
 	await process_frame
 	assert(game.get("active_page")=="TRAINING")
+	assert(await game.call("prepare_close"))
+	var restored: Dictionary=saves.call("_read",path)
+	assert(Analysis.analyze(restored["last_match"])==Analysis.analyze(actual))
 	game.queue_free()
 	await process_frame
 	var music:=root.get_node_or_null("Soundtrack")

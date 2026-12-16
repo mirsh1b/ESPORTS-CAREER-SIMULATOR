@@ -78,7 +78,7 @@ func _build_content() -> void:
 	_wait_button=action("Дождаться завершения","primary",_wait)
 	_wait_button.name="ExitWait"
 	_actions.add_child(_wait_button)
-	_emergency_button=action("Экстренный выход","danger",_emergency)
+	_emergency_button=action("Выйти без сохранения","danger",_emergency)
 	_emergency_button.name="ExitEmergency"
 	_footer.add_child(_emergency_button)
 	for b in [_stay_button,_wait_button,_emergency_button]:
@@ -111,7 +111,7 @@ func _reset() -> void:
 		b.disabled=false
 	_stay_button.text="Остаться в игре"
 	_wait_button.text="Дождаться завершения"
-	_emergency_button.text="Экстренный выход"
+	_emergency_button.text="Выйти без сохранения"
 	_update_tooltips()
 	set_process(false)
 	_schedule_layout()
@@ -120,14 +120,14 @@ func set_activity_label(value: String) -> void:
 	_reset()
 	_heading.text="Завершение сессии"
 	_state("ОЖИДАНИЕ АКТИВНОСТИ",value if not value.is_empty() else "Текущая активность","Дождись завершения действия, чтобы безопасно сохранить карьеру.",AMBER)
-	_warning.text="Экстренный выход прервёт активность и попробует сохранить доступное состояние."
+	_warning.text="Выход без сохранения прервёт активность. Последние изменения могут быть потеряны."
 
 func set_save_failure() -> void:
 	_reset()
 	_heading.text="Не удалось сохранить карьеру"
 	_state("ОШИБКА ЗАПИСИ","Контрольная точка не подтверждена","Повтори запись или вернись в игру. Не удаляй файлы карьеры.",RED)
 	_wait_button.text="Повторить сохранение"
-	_warning.text="Экстренный выход попробует сохранить доступное состояние ещё раз."
+	_warning.text="Выход без сохранения не создаст новую запись."
 	_update_tooltips()
 	_focus_safe.call_deferred()
 
@@ -137,7 +137,7 @@ func set_saving(emergency: bool=true,returning_to_menu: bool=false) -> void:
 	_emergency_saving=emergency
 	_heading.text="Возвращение в меню" if returning_to_menu else "Завершение сессии"
 	if emergency:
-		_state("ЭКСТРЕННАЯ ЗАПИСЬ","Сохраняем карьеру","Записываем прогресс и проверяем файл.",BLUE)
+		_state("ВЫХОД БЕЗ СОХРАНЕНИЯ","Новая запись не создаётся","Если запись уже началась, игра дождётся её завершения.",AMBER)
 	else:
 		_state("СОХРАНЕНИЕ КАРЬЕРЫ","Готовим данные","Игровое время на паузе. Собираем последние изменения.",BLUE)
 	_started_ms=Time.get_ticks_msec()
@@ -145,7 +145,7 @@ func set_saving(emergency: bool=true,returning_to_menu: bool=false) -> void:
 	_stay_button.visible=not emergency
 	_wait_button.text="Продолжить ожидание"
 	_emergency_button.text="Закрыть без ожидания"
-	_warning.text="Если закрыть игру до конца записи, можно потерять последние изменения." if not emergency else "Принудительное закрытие прерывает запись. Несохранённый прогресс может быть потерян."
+	_warning.text="Если закрыть игру до конца записи, можно потерять последние изменения." if not emergency else "Будет доступна последняя подтверждённая запись."
 	_update_tooltips()
 	set_process(true)
 	_schedule_layout()
@@ -191,7 +191,7 @@ func _process(_delta: float) -> void:
 	var seconds:=maxi(0,floori(float(Time.get_ticks_msec()-_started_ms)/1000.0))
 	var value:="%02d:%02d"%[floori(float(seconds)/60.0),seconds%60]
 	if _elapsed.text!=value: _elapsed.text=value
-	if seconds>=15 and _saving and not _finalizing and not _force_armed and not _stay_after:
+	if seconds>=15 and _saving and not _emergency_saving and not _finalizing and not _force_armed and not _stay_after:
 		_warning.text="Запись занимает больше времени. Можно дождаться её или закрыть процесс с риском потери последних действий."
 
 func _set_stay_after(value: bool) -> void:
@@ -224,12 +224,25 @@ func _wait() -> void:
 			_warning.text="Ожидание продолжается. При принудительном закрытии последние действия могут быть потеряны."
 			_update_tooltips()
 		return
-	# Waiting keeps the escape route available rather than hiding the modal.
+	# Waiting also disarms the explicit no-save exit.
+	if _force_armed:
+		_force_armed=false
+		_emergency_button.text="Выйти без сохранения"
+		_warning.text="Ожидание продолжается. Можно дождаться безопасного сохранения."
+		_update_tooltips()
 	wait_requested.emit()
 
 func _emergency() -> void:
 	if not visible: return
 	if not _saving:
+		if not _force_armed:
+			_force_armed=true
+			_force_armed_ms=Time.get_ticks_msec()
+			_emergency_button.text="Подтвердить выход без сохранения"
+			_warning.text="Повторное нажатие закроет игру без новой записи. Последние изменения могут быть потеряны."
+			_update_tooltips()
+			return
+		if Time.get_ticks_msec()-_force_armed_ms<650: return
 		emergency_exit_requested.emit()
 		return
 	if not _force_armed:

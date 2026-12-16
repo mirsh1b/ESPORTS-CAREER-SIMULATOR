@@ -148,8 +148,8 @@ func request_quit() -> void:
 
 # Emergency exit deliberately bypasses prepare_close(): that path waits for
 # active work to settle and can therefore trap the player in a broken activity.
-# Freeze gameplay, let the updated status render, cooperatively commit the
-# best available checkpoint, then perform the same audio-safe teardown.
+# Freeze gameplay, let any already-started checkpoint finish, and leave
+# without writing a new snapshot of the unfinished activity.
 func request_emergency_quit() -> void:
 	if _closing or _quit_in_progress: return
 	_quit_in_progress = true
@@ -160,16 +160,8 @@ func request_emergency_quit() -> void:
 	# The exit CanvasLayer processes even while paused; leave its controls live.
 	await tree.process_frame
 	tree.paused = true
-	var report: Dictionary = {}
 	if is_instance_valid(scene) and scene.has_method("finish_emergency_close"):
-		var result: Variant = await scene.call("finish_emergency_close")
-		if result is Dictionary:
-			report = result
-	if not bool(report.get("saved",false)):
-		if bool(report.get("recoverable",false)):
-			push_warning("Emergency exit: current checkpoint failed; the last verified career save remains recoverable.")
-		else:
-			push_error("Emergency exit: no verified career checkpoint is available.")
+		await scene.call("finish_emergency_close")
 	await shutdown()
 	tree.root.gui_disable_input = true
 	await tree.create_timer(0.1).timeout

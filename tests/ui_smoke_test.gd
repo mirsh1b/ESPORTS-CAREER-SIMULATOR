@@ -708,6 +708,8 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://test-output/role-negotiation-1920x1080.png") == OK)
+	var before_match_save := FileAccess.get_sha256(test_path) if FileAccess.file_exists(test_path) else ""
+	var before_match_due := int(game.get("next_autosave_ms"))
 	game.call("_confirm_roles")
 	game.call("_confirm_roles")
 	assert(int(game.get("room_round")) == 0, "Warmup must precede round one.")
@@ -795,7 +797,10 @@ func _run() -> void:
 	assert(last_match["lobby"]["ours"][1]["id"] == "npc_0000" and last_match["lobby"]["ours"][2]["id"] == "npc_0001")
 	assert(career["faceit_players"].size() == World.POPULATION)
 	assert(career["faceit_history"].size() == 1)
-	assert(int(saves.call("load_career")["matches"]) == 1, "Career was not saved.")
+	assert(await saves.call("flush_queued_saves"))
+	var after_match_save := FileAccess.get_sha256(test_path) if FileAccess.file_exists(test_path) else ""
+	assert(after_match_save==before_match_save and int(game.get("next_autosave_ms"))==before_match_due,
+		"FACEIT result must not write or move the autosave deadline")
 	if DisplayServer.get_name() != "headless":
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://test-output"))
 		await RenderingServer.frame_post_draw
@@ -1039,7 +1044,9 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless":
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://test-output/calendar-1920x1080.png") == OK)
-	var persisted: Dictionary = saves.call("load_career")
+	assert(await game.call("prepare_close"),"Normal exit did not save the career.")
+	var persisted: Dictionary = saves.call("_read",test_path)
+	assert(int(persisted["matches"])==1 and int(persisted["elo"])==int(career["elo"]))
 	assert(is_equal_approx(float(persisted["development"]["attributes"]["aim"]), float(career["development"]["attributes"]["aim"])))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(str(game.get("preferences_path"))))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))

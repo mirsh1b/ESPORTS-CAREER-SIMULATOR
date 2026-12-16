@@ -135,7 +135,7 @@ func present(stats: Dictionary,limits: Dictionary={},contacts: int=0) -> void:
 	clock_toggle_buttons.append(_pause_button)
 	_button(bar,"В карьеру   ×",_close)
 	_editor()
-	_saving_notice=_text(_content,"Сохраняем изменения персонажа…",22,TEAL,true)
+	_saving_notice=_text(_content,"Применяем изменения персонажа…",22,TEAL,true)
 	_saving_notice.hide()
 	set_process(false)
 
@@ -156,8 +156,8 @@ func _editor() -> void:
 	_text(title,"Пресет на все 7",19,LOW)
 	for value in [30,60,90]: _button(title,str(value),_preset.bind(value))
 	_button(title,"Сбросить",_preset.bind(-1))
-	var intro := "Проба не меняет карьеру. Только кнопка «Сохранить в карьеру» запишет ваши характеристики после подтверждения."
-	if _limits.is_empty(): intro="Проба не меняет карьеру. Сохранение сейчас недоступно."
+	var intro := "Проба не меняет карьеру. Подтверждённые правки действуют сразу и записываются при автосохранении или обычном выходе."
+	if _limits.is_empty(): intro="Проба не меняет карьеру. Правки сейчас недоступны."
 	_text(card,intro,17,LOW).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if not skills_requested.get_connections().is_empty(): _editor_tools(card)
 	var groups := _line(card,16)
@@ -196,9 +196,9 @@ func _editor() -> void:
 	var bottom := _line(card,12)
 	_prompt=_text(bottom,"",17,TEAL,false,true)
 	_prompt.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	_save_button=_button(bottom,"Сохранить в карьеру",_request_save)
+	_save_button=_button(bottom,"Применить к карьере",_request_save)
 	_save_button.visible=not _limits.is_empty() and not career_requested.get_connections().is_empty()
-	_save_button.tooltip_text="Только семь характеристик игрока. Настройки OVR и результаты пробы не сохраняются."
+	_save_button.tooltip_text="Только семь характеристик игрока. Настройки OVR и результаты пробы не переносятся."
 	_play_button=_button(bottom,"Начать пробу   →",_start,true)
 	_resize_lobby(_population.selected)
 
@@ -290,14 +290,14 @@ func _request_relations() -> void:
 	if _closing or _saving or _trial!=null or _relations_count<1: return
 	var text := "Изменятся только ваши отношения с активными NPC\nна текущем аккаунте FACEIT. Игроков: %d.\n\n"%_relations_count
 	text+="Доверие и сыгранность: 100/100. Напряжение: 0/100.\nОтношение в профиле: +10 из +10.\n\n"
-	text+="Запишется в эту карьеру. Не создаёт друзей или матчей.\nLINK, связи между NPC и ваши тестовые навыки не изменятся."
-	_confirmation("Сохранить отношения",text,_confirm_relations)
+	text+="Применится в этой карьере. Не создаёт друзей или матчей.\nLINK, связи между NPC и ваши тестовые навыки не изменятся."
+	_confirmation("Применить отношения",text,_confirm_relations)
 
 func _confirm_relations() -> void:
 	if _closing or _saving or _trial!=null or not _owns_pause or not get_tree().paused: return
 	if _relations_count<1 or relations_requested.get_connections().is_empty(): return
 	_writing_relations=true
-	_begin_write("Сохраняем отношения…")
+	_begin_write("Применяем отношения…")
 	relations_requested.emit()
 
 func _group(parent: Control,title: String,keys: Array) -> void:
@@ -480,13 +480,13 @@ func _request_save() -> void:
 		_warn("Значения уже на пределе карьеры. Сохранять нечего.")
 		return
 	lines.append("\nOVR лобби, копии и результаты пробы не сохраняются.")
-	_confirmation("Сохранить в карьеру","\n".join(lines),_confirm_save.bind(values))
+	_confirmation("Применить к карьере","\n".join(lines),_confirm_save.bind(values))
 
 func _confirmation(title: String,message: String,accepted: Callable) -> void:
 	var dialog := ConfirmationDialog.new()
 	dialog.title=title
 	dialog.dialog_text=message
-	dialog.ok_button_text="Сохранить"
+	dialog.ok_button_text="Применить"
 	dialog.cancel_button_text="Отмена"
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.confirmed.connect(accepted,CONNECT_ONE_SHOT)
@@ -498,7 +498,7 @@ func _confirmation(title: String,message: String,accepted: Callable) -> void:
 func _confirm_save(values: Dictionary) -> void:
 	if _closing or _saving or _trial!=null or not _owns_pause or not get_tree().paused: return
 	if not Trial.valid(values) or career_requested.get_connections().is_empty(): return
-	_begin_write("Сохраняем изменения персонажа…")
+	_begin_write("Применяем изменения персонажа…")
 	career_requested.emit(_base.duplicate(),values)
 
 func _begin_write(message: String) -> void:
@@ -518,7 +518,7 @@ func save_result(error: String,values: Dictionary) -> void:
 	_panel.show()
 	if _writing_relations:
 		_writing_relations=false
-		_relations_note.text="Отношения сохранены. Игроков: %d."%_relations_count if error.is_empty() else error
+		_relations_note.text="Отношения применены. Игроков: %d."%_relations_count if error.is_empty() else error
 		_relations_note.add_theme_color_override("font_color",TEAL if error.is_empty() else AMBER)
 	elif not error.is_empty():
 		_warn(error)
@@ -527,7 +527,7 @@ func save_result(error: String,values: Dictionary) -> void:
 		_read_skills(_index)
 		for key in _current_labels: _current_labels[key].text=_number(_base[key])
 		_preset(-1)
-		_prompt.text="Характеристики сохранены в текущей карьере."
+		_prompt.text="Характеристики применены. Запись при автосохранении или выходе."
 	# The host has now either published the candidate to its live profile
 	# or returned an error. Only now may an exit capture the live profile.
 	write_settled.emit(error.is_empty())

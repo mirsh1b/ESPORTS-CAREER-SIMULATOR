@@ -259,8 +259,9 @@ var _minute_sample_frame := 0
 var _minute_regular_us := 0
 var _minute_window_us := 0
 const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
-const AUTOSAVE_INTERVAL_MS := 5 * 60 * 1000
+const AUTOSAVE_INTERVAL_MS := 10 * 60 * 1000
 var next_autosave_ms := 0
+var _autosave_after_frame := -1
 var close_requested := false
 var closing_career := false
 var _close_save_failed := false
@@ -3398,7 +3399,7 @@ func _confirm_roles() -> void:
 		if not room_simulator.finished:
 			room_round = room_result["rounds"].size()
 			_update_room_score()
-	await _finish_match(room_result)
+	_finish_match(room_result)
 	room_simulator = null
 
 
@@ -4441,34 +4442,12 @@ func _finish_match(result: Dictionary) -> void:
 	# is consumed before we yield, so a signal cannot credit this match twice.
 	var started := Time.get_ticks_usec()
 	match_busy = false
-	var credited := _settle_room_result(result)
+	_settle_room_result(result)
 	_note_ui_stall("faceit_settlement",started)
 
-	# Keep navigation, new clock steps and ordinary quit behind the match gate
-	# until the existing writer owns a complete checkpoint. Only freeze the
-	# world for the sliced capture, not for the disk write or verification.
-	match_busy = true
-	var tree := get_tree()
-	var previous_pause := tree.paused
-	var source := career
-	var slot := SaveManager.active_slot
-	var path := SaveManager.save_path
-	var current := func() -> bool:
-		return is_inside_tree() and not closing_career and is_same(source,career) and SaveManager.active_slot==slot and SaveManager.save_path==path
-	tree.paused = true
-	_room_finish_progress("Сохраняем результат…" if credited else "Сохраняем диагностику матча…")
-	await tree.process_frame
-	var queued := false
-	if current.call():
-		queued = await SaveManager.queue_settled_save(source,Callable(self,"_room_finish_progress"),current)
-	match_busy = false
-	# Emergency quit takes ownership of the pause and the recovery writer.
-	if closing_career: return
-	tree.paused = previous_pause
-	if not current.call(): return
-	if not _track_settled_checkpoint(queued):
-		match_status += "  |  Сохранение будет повторено." if credited else " Диагностика в памяти, сохранение будет повторено."
-	# Completion must not close the finished room via a different active tab.
+	# Paint the final page before any elapsed-time checkpoint. Match
+	# completion itself does not pause the game tree or start a write.
+	_autosave_after_frame = Engine.get_process_frames()
 	_show_page("FACEIT")
 
 
@@ -5149,10 +5128,9 @@ func _career_action(action: String, tag: String = "") -> void:
 			pro_live_session={}
 			pro_live_stage=""
 			Calendar.cancel_match_start(career)
-			ProCareer.note(career,"Матч не засчитан. Результат сохранён для диагностики.")
-			var recovery_queued := _queue_settled_checkpoint()
+			ProCareer.note(career,"Матч не засчитан. Результат оставлен в памяти для диагностики.")
 			_show_page("CAREER")
-			_finish_activity(1 if recovery_queued else 0)
+			_finish_activity()
 			return
 		var duration:=int(ProCareer.state(career).get("last_manual_duration",60))
 		var participants: Array=session.get("participant_ids",[])
@@ -6171,7 +6149,7 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 		var status_color := Color("#ff646c") if failed else (Color("#ffda92") if paused else TEXT)
 		if not global_clock_status.has_theme_color_override("font_color") or global_clock_status.get_theme_color("font_color")!=status_color:
 			global_clock_status.add_theme_color_override("font_color",status_color)
-		var save_hint := ("Не удалось сохранить карьеру. Игра повторит запись; не закрывай окно.") if failed else ""
+		var save_hint := ("Не удалось сохранить карьеру. Следующая попытка по расписанию или при обычном выходе.") if failed else ""
 		if global_clock_status.tooltip_text!=save_hint: global_clock_status.tooltip_text=save_hint
 		# Use the same one-based day as the visible date, including an interpolated midnight.
 		var day := maxi(1,int(career["day"]) if display_day<1 else display_day)
@@ -6301,28 +6279,6 @@ func _on_save_finished(path: String, _success: bool) -> void:
 		_refresh_time_controls()
 
 
-# Monotonic wall time, independent of game clock speed or pause. Called only
-# at settled transaction boundaries. A busy writer or failed write is retried.
-func _queue_settled_checkpoint() -> bool:
-	return _track_settled_checkpoint(SaveManager.queue_social_save(career))
-
-# Either queue path hands the same writer a complete snapshot, including pending edits.
-# Later edits still call _request_chat_read_save and pull the timer in.
-func _track_settled_checkpoint(queued: bool) -> bool:
-	if not queued:
-		_request_chat_read_save()
-		return false
-	next_autosave_ms = Time.get_ticks_msec()+AUTOSAVE_INTERVAL_MS
-	if is_instance_valid(browser_shell): browser_shell.call_deferred("flush_memory")
-	return true
-
-func _request_chat_read_save() -> void:
-	if not startup_complete or career.is_empty() or closing_career or close_requested: return
-	# Coalesce bursts while scrolling. The existing checkpoint path owns
-	# validation, snapshotting, retries and all transaction boundaries.
-	var due:=Time.get_ticks_msec()+1500
-	next_autosave_ms=mini(next_autosave_ms,due) if next_autosave_ms>0 else due
-
 func _note_ui_stall(stage: String, started: int) -> void:
 	var elapsed:=Time.get_ticks_usec()-started
 	if elapsed<35000: return
@@ -6352,23 +6308,28 @@ func _sample_runtime_memory() -> bool:
 	_note_ui_stall("memory_probe",started)
 	return true
 
-func _periodic_checkpoint() -> bool:
-	if not startup_complete or career.is_empty() or closing_career or close_requested:
+# Only this path admits gameplay checkpoints. Its callers are settled
+# boundaries: the idle main loop and completed planner/DM steps.
+func _periodic_checkpoint(before_capture: Callable = Callable()) -> bool:
+	if not startup_complete or career.is_empty() or closing_career or close_requested or _close_save_failed or get_tree().paused:
 		return false
+	if Engine.get_process_frames() <= _autosave_after_frame: return false
 	# Never combine diagnostic sampling and a save snapshot in the same frame.
 	if _sample_runtime_memory(): return true
 	var now := Time.get_ticks_msec()
-	if now < next_autosave_ms and not SaveManager.retry_due():
+	if next_autosave_ms <= 0 or now < next_autosave_ms:
 		return false
+	# The deadline is absolute real time. Defer without copying while unsafe;
+	# once admitted, even a failed attempt consumes this interval.
+	if SaveManager.autosave_deferred(career): return false
+	next_autosave_ms = now + AUTOSAVE_INTERVAL_MS
+	if before_capture.is_valid(): before_capture.call()
 	var started:=Time.get_ticks_usec()
 	var queued:=SaveManager.queue_autosave(career)
 	_note_ui_stall("autosave_snapshot",started)
-	if queued:
-		next_autosave_ms = now + AUTOSAVE_INTERVAL_MS
-		if is_instance_valid(browser_shell):
-			browser_shell.flush_memory()
-		return true
-	return false
+	if queued and is_instance_valid(browser_shell):
+		browser_shell.flush_memory()
+	return true
 
 
 func _exit_tree() -> void:
@@ -6458,20 +6419,8 @@ func prepare_close() -> bool:
 	if not startup_complete or career.is_empty(): return true
 	var studio := get_node_or_null("DrillStudio")
 	if is_instance_valid(studio) and studio.has_method("close_for_exit"):
-		# A confirmed editor write owns a detached candidate. Serializing the
-		# still-old live career now could overwrite that edit on disk.
-		if studio.call("editor_ready",true):
-			closing_career = true
-			_stay_after_exit_save = false
-			_show_exit_dialog()
-			exit_dialog.call("set_saving",false)
-			exit_dialog.call("set_write_stage","Дожидаемся записи изменений редактора.")
-			var applied: bool = await Signal(studio,"write_settled")
-			closing_career = false
-			if not applied or _stay_after_exit_save:
-				_stay_after_exit_save = false
-				exit_dialog.hide()
-				return false
+		# The editor applies synchronously to the live career. Release its
+		# pause before this normal exit takes ownership of the final write.
 		studio.call("close_for_exit")
 	_close_save_failed = false
 	# Searches and unstarted role selection can be cancelled safely.
@@ -6562,8 +6511,8 @@ func prepare_close() -> bool:
 func begin_emergency_close() -> void:
 	if not startup_complete or career.is_empty():
 		return
-	# Freeze all new work immediately. Unlike a normal exit, this path never
-	# waits for a stuck activity, match loop or planner coroutine to settle.
+	# Freeze new work. This explicitly requested exit abandons unfinished
+	# gameplay, not any already-started atomic file replacement.
 	if match_busy and (not room_open or role_selecting):
 		_cancel_search(false)
 	clock_running = false
@@ -6580,17 +6529,10 @@ func begin_emergency_close() -> void:
 	_show_exit_dialog()
 	exit_dialog.call("set_saving")
 
-func finish_emergency_close() -> Dictionary:
-	if not startup_complete or career.is_empty():
-		return {"saved":false,"recoverable":true,"source":"no_active_career"}
-	if is_instance_valid(browser_shell):
-		browser_shell.flush_memory()
-	var report: Dictionary = await SaveManager.save_career_emergency_cooperative(career)
-	if is_instance_valid(exit_dialog):
-		exit_dialog.call("set_save_result",report)
-	return report
-
-
+func finish_emergency_close() -> void:
+	# Do not snapshot the unfinished live career. Allow an already-started
+	# checkpoint to complete using the original atomic writer.
+	await SaveManager.flush_queued_saves()
 
 
 func _clock_input_recent() -> bool:
@@ -7021,16 +6963,14 @@ func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
 		_refresh_clock()
 
 
-func _finish_activity(save_result: int = -1) -> void:
+func _finish_activity() -> void:
 	var had_aim_live := not aim_live_session.is_empty()
 	activity_busy = false
 	activity_name = ""
 	activity_progress = 0
 	if had_aim_live:
 		aim_live_session.clear()
-	var saved := SaveManager.stage_career(career) if save_result<0 else save_result==1
-	# Only a stage-only activity still needs a near-term disk checkpoint.
-	if saved and save_result<0: _request_chat_read_save()
+	var valid := SaveManager.stage_career(career)
 	var destination := activity_return_page if active_page == "CALENDAR" and not activity_return_page.is_empty() else active_page
 	activity_return_page = ""
 	if had_aim_live or destination!="AIM" or not is_instance_valid(AimUI.cup_host(self)):
@@ -7039,8 +6979,8 @@ func _finish_activity(save_result: int = -1) -> void:
 		# The existing host is refreshed by _refresh_clock below. Do not
 		# compute the same cup projection twice at the settled timestamp.
 		_refresh_clock()
-	if not saved:
-		page_container.add_child(_label("Не удалось сохранить прогресс. Он пока только в памяти.", 13, RED, true))
+	if not valid:
+		page_container.add_child(_label("Не удалось подтвердить состояние карьеры после активности.", 13, RED, true))
 
 
 func _can_start_rest() -> bool:
@@ -7793,9 +7733,8 @@ func _simulate_calendar_days() -> void:
 		_sample_runtime_memory()
 		# A planner step is fully settled: checkpoint only if the wall-clock timer is due.
 		if not planner_cancel and not close_requested and Time.get_ticks_msec() >= next_autosave_ms:
-			Planner.report(career,before,days,true)
 			var checkpoint_started := Time.get_ticks_usec()
-			_periodic_checkpoint()
+			_periodic_checkpoint(func(): Planner.report(career,before,days,true))
 			planner_profile["checkpoint_submit_us"] = int(planner_profile["checkpoint_submit_us"])+Time.get_ticks_usec()-checkpoint_started
 		_refresh_clock()
 		await get_tree().process_frame
@@ -7803,14 +7742,9 @@ func _simulate_calendar_days() -> void:
 	var final_report := Planner.report(career,before,days,planner_cancel or incomplete)
 	if incomplete and not Planner.has_coach(career):
 		final_report["coach_expired"]=true
-	# Do not lock the UI waiting for disk. The writer owns an immutable snapshot.
-	# Explicit exit/slot changes still drain writes, and save errors stay visible.
-	var save_started := Time.get_ticks_usec()
-	var final_queued := _queue_settled_checkpoint()
-	planner_profile["final_save_submit_us"] = Time.get_ticks_usec()-save_started
+	# Plan completion settles live state; it does not start a save.
 	planner_profile["total_us"] = Time.get_ticks_usec()-run_started
 	planner_profile["days"] = int(career["day"])-int(before["day"])
-	planner_profile["save_queued"] = final_queued
 	print("PLANNER_PROFILE ",JSON.stringify(planner_profile))
 	planner_running = false
 	planner_committed_stamp = -1
@@ -7825,7 +7759,7 @@ func _simulate_calendar_days() -> void:
 	var pending_site := planner_pending_site
 	planner_pending_page = ""
 	planner_pending_site = ""
-	_finish_activity(1 if final_queued else 0)
+	_finish_activity()
 	if not close_requested:
 		if not pending_site.is_empty() and is_instance_valid(browser_shell):
 			browser_shell.open_site(pending_site)
@@ -8879,7 +8813,6 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		Aim.expire(career)
 	aim_busy_ids.clear()
 	if has_meta("aim_display_cup"): remove_meta("aim_display_cup")
-	var recovery_save := -1
 	if result.is_empty():
 		if raw_result.is_empty():
 			Calendar.record(career,"AIM_DUEL",start,"MATCH ERROR · "+session_kind)
@@ -8887,8 +8820,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 			var rejected: Array = career.get("recovery_aim_results",[]) if career.get("recovery_aim_results",[]) is Array else []
 			rejected.append({"day":int(career.get("day",1)),"kind":session_kind,"result":raw_result.duplicate(true),"reason":"AIM_SETTLEMENT_REJECTED"})
 			career["recovery_aim_results"]=rejected
-			recovery_save = 1 if _queue_settled_checkpoint() else 0
-			aim_notice = "Матч завершён, но не засчитан. Результат сохранён для диагностики."
+			aim_notice = "Матч завершён, но не засчитан. Результат оставлен в памяти для диагностики."
 	else:
 		Calendar.record(career, "AIM_DUEL", start, "%s %d:%d" % [result["mode"], result["our_score"], result["enemy_score"]])
 		aim_tab = "CUPS" if cup else "HISTORY"
@@ -8896,7 +8828,7 @@ func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,r
 		aim_history_page = 0
 		aim_history_index = 0
 	_note_ui_stall("aim_settlement",settlement_started)
-	_finish_activity(recovery_save)
+	_finish_activity()
 
 # Opening this dialog never releases a seat. The confirmed callback
 # rechecks that exact event, refunds it once and retries normal admission.

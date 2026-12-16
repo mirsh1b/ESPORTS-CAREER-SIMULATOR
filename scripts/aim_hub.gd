@@ -1231,7 +1231,7 @@ static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_
 # Merge last poll's waiters at their original positions; a carried arrival
 # can also be due this minute. Do not iterate in hash or deadline order.
 static func _poll_rows(roster: Array,dispatch: Variant,waiting: Dictionary,offset: int) -> Array:
-	var slots: Array=dispatch.aim_due.get(offset,[])
+	var slots: Array=dispatch.aim.due.get(offset,[])
 	if not waiting.is_empty():
 		slots=slots.duplicate()
 		for id in waiting:
@@ -1259,30 +1259,29 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var hour_start:=now-posmod(now,60)
 	var salt:="aim-minute/%d"%floori(float(minute)/60.0)
 	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
-	var frame:=Time.get_ticks_usec()
+	var deadline: int=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	var roster: Array=candidates if candidates is Array else c.get("faceit_players",[])
 	# Use the clock index only for adjacent polls. At :00, waiters and
 	# :58/:59 of the indexed previous hour retain their original windows.
 	# Jumps, date/roster changes and UI requests keep the broad lookup.
 	var adjacent: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
 	var regular: bool=adjacent and previous>=hour_start
-	var grouped: bool=regular and dispatch.aim_hour==hour_start
-	# An unaligned MAX slice can span :00. The mandatory broad scan at
-	# that boundary can also build the next hour's index; avoid building
-	# it at all if no following poll is expected in this transaction.
-	var building: bool=adjacent and not grouped and int(dispatch.planned_until)>=now+RANKED_POLL_MINUTES
-	var wrapped: bool=adjacent and now==hour_start and dispatch.aim_hour==hour_start-60
+	var grouped: bool=regular and dispatch.aim.hour==hour_start
+	# Manual MAX advances by just one poll. Build on that first scan too,
+	# then reuse only the ordered slot numbers for the same absolute hour.
+	var building: bool=adjacent and not grouped
+	var wrapped: bool=adjacent and now==hour_start and dispatch.aim.hour==hour_start-60
 	var tail: Dictionary={}
 	if wrapped:
-		for position in dispatch.aim_due.get(60,[]): tail[roster[position]["id"]]=true
+		for position in dispatch.aim.due.get(60,[]): tail[roster[position]["id"]]=true
 	var version: int=int(dispatch.revision) if building else -1
 	var buckets: Dictionary={}
 	var slot: int=-1
 	if grouped: roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
 	for p in roster:
-		if tree!=null and Time.get_ticks_usec()-frame>=4000:
+		if tree!=null and Time.get_ticks_usec()>=deadline:
 			await tree.process_frame
-			frame=Time.get_ticks_usec()
+			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 		var id := str(p.get("id",""))
 		var carry:=waiting.has(id)
 		var arrival: int=-1
@@ -1311,8 +1310,8 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		entered[id]=window.x
 		busy[id]=true
 	if building and dispatch.prepare(c) and version==dispatch.revision:
-		dispatch.aim_due=buckets
-		dispatch.aim_hour=hour_start
+		dispatch.aim.due=buckets
+		dispatch.aim.hour=hour_start
 
 static func _ordinary_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array) -> Array:
 	var pool: Array=[]

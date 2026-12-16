@@ -477,6 +477,7 @@ class RankedWindow:
 class _RankedHabit:
 	var kind: String
 	var reaction: String
+	var native_daily: bool
 	var mode: float
 	var weekend: float
 	var marathon: bool
@@ -490,7 +491,7 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 	window.monthly="monthly-ladder/"+tick
 	window.ladder="ladder-life/"+tick
 	window.arrival="ranked-arrival/"+tick
-	if day>1 and not native_daily_enabled:
+	if day>1:
 		var cache: Variant=_memo_cache("ranked")
 		if cache is Dictionary:
 			window.memoized=true
@@ -500,13 +501,22 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,habits: Dictionary) -> _RankedHabit:
 	var id := str(p.get("id",""))
 	var prior: _RankedHabit=habits.get(id)
-	if prior!=null and prior.kind==kind and prior.reaction==reaction: return prior
+	if prior!=null and prior.kind==kind and prior.reaction==reaction and prior.native_daily==native_daily_enabled: return prior
 	var habit := _RankedHabit.new()
 	habit.kind=kind
 	habit.reaction=reaction
-	habit.mode=_mode_roll(p,day,"FACEIT")
-	habit.weekend=weekend_interest(p,day)
-	habit.marathon=marathon(p,day)
+	habit.native_daily=native_daily_enabled
+	# Native daily data already contains all three deterministic terms.
+	# Keep the original operation order when applying live modifiers below.
+	var native := _native_day(p,day,kind) if native_daily_enabled else PackedFloat64Array()
+	if not native.is_empty():
+		habit.mode=native[7]
+		habit.weekend=native[9] if weekend(day) else 1.0
+		habit.marathon=NATIVE_DAY_TYPES[int(native[0])] in ["DAY LEAVE","MARATHON"]
+	else:
+		habit.mode=_mode_roll(p,day,"FACEIT")
+		habit.weekend=weekend_interest(p,day)
+		habit.marathon=marathon(p,day)
 	if habits.size()<MEMO_PLAYERS: habits[id]=habit
 	return habit
 
@@ -599,7 +609,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow) -> bool:
 				return result[0]==1.0
 	var base := float(RANKED_ARRIVAL_BASE.get(kind,22))
 	var reaction := rating_reaction(p,day)
-	var habit := _ranked_habit(p,day,kind,reaction,window.habits) if window.memoized and not native_daily_enabled else null
+	var habit := _ranked_habit(p,day,kind,reaction,window.habits) if window.memoized and not Athlete.is_athlete(p) else null
 	var chance := base*window.time_factor
 	if habit!=null:
 		chance *= _apply_interest(p,day,"FACEIT",habit.mode)

@@ -287,9 +287,28 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 # LIVE and training use this same stamp after cooperative worker joins.
 class _ClockFrame:
 	var started_us := 0
+	# MAX can spend up to half a 60 Hz frame on an interruptible scan.
+	# Nested scans share the deadline instead of starting another slice.
+	const SCAN_US := 8000
 
 	func begin() -> void:
 		started_us = Time.get_ticks_usec()
+
+	func scan_deadline() -> int:
+		return started_us+SCAN_US if started_us>0 else Time.get_ticks_usec()+4000
+
+# Only identity-derived arrival minutes may span MAX transactions. No NPC
+# dictionaries, waiting list, eligibility or simulation results live here.
+class AimSchedule:
+	var ids: Array = []
+	var hour := -1
+	var due: Dictionary = {}
+
+	func bind_roster(ordered_ids: Array) -> void:
+		if ids==ordered_ids: return
+		ids=ordered_ids
+		hour=-1
+		due={}
 
 # Single-writer, one advance only. Keep the physical roster and positions,
 # never a decision, selected FACEIT account, availability or saved field.
@@ -299,9 +318,7 @@ class _ClockFrame:
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
 	var frame := _ClockFrame.new()
-	# Scheduling hint only. A forced extension or early cancellation may
-	# differ from this endpoint; never use it to decide whether to poll.
-	var planned_until := -1
+	var aim := AimSchedule.new()
 	var _people: Array = []
 	var _count := -1
 	var _day := -1
@@ -310,8 +327,6 @@ class DispatchIndex:
 	var revision := 0
 	var by_id: Dictionary = {}
 	var slot_of: Dictionary = {}
-	var aim_hour := -1
-	var aim_due: Dictionary = {}
 	var dm_routes: Array = []
 	var _slot_day := -1
 	var _slots: Array = []
@@ -376,8 +391,6 @@ class DispatchIndex:
 		_births=births
 		_valid=false
 		revision+=1
-		aim_hour=-1
-		aim_due={}
 		dm_routes=[]
 		by_id={}
 		slot_of={}
@@ -388,6 +401,9 @@ class DispatchIndex:
 			if not id is String or id.is_empty() or by_id.has(id): return false
 			by_id[id]=person
 			slot_of[id]=slot
+		# Dictionary keys preserve insertion order. Compare all IDs, even
+		# for a reordered or replaced roster with exactly the same size.
+		aim.bind_roster(slot_of.keys())
 		_valid=true
 		return true
 
@@ -414,6 +430,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var max_frame: _ClockFrame
 	if idle_max and tree != null:
 		max_frame = dispatch.frame if dispatch!=null else _ClockFrame.new()
+		max_frame.begin()
 		tree.process_frame.connect(max_frame.begin)
 	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.
@@ -421,7 +438,6 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var cup_boundaries := Aim.evening_boundaries()
 	var forced_until:=LifeTime.latest_end(c)
 	var initial_at:=LifeTime.stamp(int(c["day"]),int(s["minute"]))
-	if dispatch!=null: dispatch.planned_until=initial_at+remaining
 	if tree!=null: await Cups.finish_due(c,initial_at,tree)
 	else: Cups.finish_due(c,initial_at)
 	forced_until=maxi(forced_until,LifeTime.latest_end(c))
@@ -635,9 +651,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			else: Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
 		if settled_progress.is_valid():
 			settled_progress.call((int(c["day"])-1)*1440+int(s["minute"]))
-		if max_frame != null:
-			frame_started = maxi(frame_started, max_frame.started_us)
-		if tree != null and Time.get_ticks_usec()-frame_started >= 4000:
+		var deadline := max_frame.scan_deadline() if max_frame!=null else frame_started+4000
+		if tree != null and Time.get_ticks_usec()>=deadline:
 			await tree.process_frame
 			frame_started = Time.get_ticks_usec()
 	if max_frame != null:

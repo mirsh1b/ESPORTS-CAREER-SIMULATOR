@@ -236,6 +236,7 @@ const CLOCK_MINUTES_PER_SECOND := 5.0
 var clock_running := false
 var clock_speed := 1.0
 var clock_step_active := false
+var _max_aim_schedule := Calendar.AimSchedule.new()
 var _player_boundary_pending := false
 # A user action gets a rendered frame before any new world step or full redraw.
 var clock_input_frame := -1
@@ -5893,7 +5894,10 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 		if not excluded.has(owner): excluded.append(owner)
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
-	var dispatch: Variant = Calendar.DispatchIndex.new() if idle_max and minutes>Aim.RANKED_POLL_MINUTES else null
+	var dispatch: Variant = null
+	if idle_max:
+		dispatch=Calendar.DispatchIndex.new()
+		dispatch.aim=_max_aim_schedule
 	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree(),dispatch)
 	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent,idle_max,dispatch)
 	# If pause/speed changed while the cooperative step was yielding, let the
@@ -7009,7 +7013,9 @@ func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
 		else:
 			await get_tree().process_frame
 		var step := mini(30, remaining)
-		await _advance_clock(step,true,[],true)
+		# MAX rest can use the same transaction-local roster and frame clock
+		# as the morning skip. Keep every 30-minute social settlement.
+		await _advance_clock(step,true,[],true,true,Callable(),Callable(),pacing_speed==0)
 		remaining -= step
 		activity_progress = roundi(100.0 * float(minutes - remaining) / maxf(1.0, minutes))
 		_refresh_clock()

@@ -268,11 +268,11 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# Minute is fixed throughout this arrival tick; NPC state is still live.
 	var window:=Activity.ranked_window(day,minute)
 	var pending_sleep: Variant=Activity.sleep_guard(c,day)
-	var slice_started := Time.get_ticks_usec()
+	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	for person in c.get("faceit_players",[]):
-		if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
+		if tree != null and Time.get_ticks_usec()>=deadline:
 			await tree.process_frame
-			slice_started = Time.get_ticks_usec()
+			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 			pending_sleep=Activity.sleep_guard(c,day)
 		var id := str(person.get("id",""))
 		if id.is_empty() or busy.has(id) or preparing.has(id): continue

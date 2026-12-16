@@ -86,10 +86,13 @@ func _store_result(index: int,result: Dictionary) -> void:
 	var item: Dictionary=_jobs[index]
 	if not _valid_result(result) or not _matches_job(result,item): return
 	var output: Dictionary = result if _detailed else {"won": result["won"], "map": result["map"], "our_score": result["our_score"], "enemy_score": result["enemy_score"], "elo_delta": result["elo_delta"], "scoreboard": result["scoreboard"], "round_count": result["rounds"].size(), "engine_version": result["engine_version"], "seed": item["seed"], "mvp": result["mvp"], "chemistry_evidence":result.get("chemistry_evidence",[]), "anticheat_evidence":result.get("anticheat_evidence",{}), "lobby":{"chemistry":result.get("lobby",{}).get("chemistry",{})}}
-	# Keep explicit solo-only lobbies distinct from unavailable party history.
+	# Preserve the original party evidence, including explicit solo lobbies.
+	# A compact result must not give its caller a writable path into the job.
 	if not _detailed:
 		for key in ["party_groups","party_groups_complete","party_ids"]:
-			if item["lobby"].has(key): output["lobby"][key]=item["lobby"][key]
+			if not item["lobby"].has(key): continue
+			var value: Variant=item["lobby"][key]
+			output["lobby"][key]=value.duplicate(true) if value is Array or value is Dictionary else value
 	# The compact worker result omits the teams but must retain match-time evidence.
 	if not _detailed and item["lobby"].has(MatchIdentity.KEY):
 		output["lobby"][MatchIdentity.KEY]=item["lobby"][MatchIdentity.KEY].duplicate(true)
@@ -163,6 +166,8 @@ func _collect(retry: bool = true) -> Array:
 			push_error("NPC match failed after deterministic retry; batch aborted at job %d." % i)
 			_release_batch()
 			return []
+		if _detailed:
+			CombatInputSnapshot.finish_lobby_history(_jobs[i]["lobby"],_results[i]["lobby"])
 	var completed := _results
 	_release_batch()
 	return completed

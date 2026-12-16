@@ -464,7 +464,7 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 		var prize := roundi(float(e["prize"]) * Schedule.share(e,tag))
 		if prize>0:
 			club["prize"] = int(club["prize"]) + prize
-			Market.post(c,tag,"prizes",prize)
+			Market.post(c,tag,"prizes",prize,settled_day)
 			_pay_npc_prizes(c,e,tag,prize,settled_day)
 		club["points"] = int(club["points"]) + Divisions.cup_points(e,tag) * tier_weight
 		if tag == champion:
@@ -474,7 +474,7 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 			var personal := roundi(prize * 0.15)
 			var p := ContractData.state(c)
 			p["balance"] = int(p["balance"]) + personal
-			Market.post(c,tag,"bonuses",-personal)
+			Market.post(c,tag,"bonuses",-personal,settled_day)
 			var before_income := Memories.income(c)
 			s["player_prize"] = int(s["player_prize"]) + personal
 			Memories.income_changed(c,before_income)

@@ -1261,6 +1261,7 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var reserve:=NPC_DUEL_RESERVE if autonomous else Activity.AIM_RESERVE
 	var deadline: int=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	var roster: Array=candidates if candidates is Array else c.get("faceit_players",[])
+	var pre_career := bool(c.get("_world_generation_active",false))
 	# Use the clock index only for adjacent polls. At :00, waiters and
 	# :58/:59 of the indexed previous hour retain their original windows.
 	# Jumps, date/roster changes and UI requests keep the broad lookup.
@@ -1293,6 +1294,7 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 			var poll:=arrival+posmod(-arrival,RANKED_POLL_MINUTES)
 			if not buckets.has(poll): buckets[poll]=[]
 			buckets[poll].append(slot)
+		if pre_career and not _present_in_prehistory(p): continue
 		if not grouped and not carry and previous>=hour_start:
 			if previous==now: continue
 			var due:=hour_start+(arrival if building else Activity.life_roll(p,day,salt,60))
@@ -1318,8 +1320,15 @@ static func _ordinary_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excl
 	_scan_arrivals(c,s,day,minute,_last_dispatch(s),excluded,pool,{},true)
 	return pool
 
+static func _present_in_prehistory(p: Variant) -> bool:
+	return not p is Dictionary or not bool(p.get("cs2_media_live_debut_v1",false))
+
 static func _archive_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array,rng: RandomNumberGenerator) -> Array:
 	var players: Array=c.get("faceit_players",[])
+	# Filter before random picks, not after: the old ordered pool, draw
+	# range and RNG consumption must not change when tagged guests append.
+	players=players.filter(_present_in_prehistory)
+	if players.is_empty(): return []
 	var unavailable: Dictionary={}
 	for id in World.live_ids(c)+excluded: unavailable[str(id)]=true
 	var pool: Array=[]

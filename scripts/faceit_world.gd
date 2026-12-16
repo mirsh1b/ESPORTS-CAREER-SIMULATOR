@@ -710,6 +710,8 @@ static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Di
 		# Same physical streamer activities, but no invented ranked account.
 		p["cs2_media_guest_v1"]=true
 		p["faceit_no_account"]=true
+		# New media entrants begin at live debut, never in the AIM prehistory.
+		if bool(source.get("cs2_media_live_debut_v1",false)): p["cs2_media_live_debut_v1"]=true
 	if bool(source.get("account_buyer",false)): p["account_buyer"]=true
 	if source.has("occupation"): p["npc_occupation"]=str(source["occupation"])
 	if source.has("occupation_label_ru"): p["npc_occupation_label_ru"]=str(source["occupation_label_ru"])

@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1470,
+  "count": 1474,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -11330,6 +11330,46 @@
         512,
         512
       ]
+    },
+    {
+      "id": "npc_900479",
+      "name": "Akyuliych",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "b5c15db681ae15eddac1b863e50b72f053dfcd2d",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900480",
+      "name": "Korya_MC",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "bffa099edd43d1f9387937aff97fcb6e149ebbef",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900481",
+      "name": "Murzofix",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "ef711771c5dc21977a1f7861264f9f6d5cb0bc16",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900482",
+      "name": "m4ga",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "83e35ed016bcb86686b7cd8b65f0ed8fecaddf82",
+      "size": [
+        320,
+        320
+      ]
     }
   ],
   "special_portraits": [
@@ -11375,5 +11415,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1476
+  "total_unique_portraits": 1480
 }

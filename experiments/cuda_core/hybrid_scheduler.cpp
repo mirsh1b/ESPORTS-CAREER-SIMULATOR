@@ -386,7 +386,8 @@ class Scheduler {
                     execute(batch);
                 }
             }catch(...){
-                {std::lock_guard<std::mutex> g(lock_);if(!batch.empty())stats_[batch.front()->kind].quarantine=true;}
+                // Wake queued CPU fallbacks for this kind, even if another kind runs next.
+                if(!batch.empty())quarantine(batch.front()->kind);
                 reject(batch);
             }
         }

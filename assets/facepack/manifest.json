@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1479,
+  "count": 1483,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -11420,6 +11420,46 @@
         320,
         320
       ]
+    },
+    {
+      "id": "npc_900488",
+      "name": "CAWABAW",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "09254df900543879792edb02346223155d33cf60",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900489",
+      "name": "almazer",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "03ed8cd1b2ab9b19da2bfd70e3eaaeb252be1783",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900490",
+      "name": "Ubica",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "87f8a89aa83ac989d6bfb64b80a7f92ebdd391bd",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900491",
+      "name": "M1xerboy",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "af0201397174eb73431fa6c527c97fffbf433abd",
+      "size": [
+        320,
+        320
+      ]
     }
   ],
   "special_portraits": [
@@ -11465,5 +11505,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1485
+  "total_unique_portraits": 1489
 }

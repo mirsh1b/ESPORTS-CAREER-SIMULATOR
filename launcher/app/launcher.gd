@@ -3017,7 +3017,14 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 	var stage := target+".part"
 	var size := int(m["files"]["NextRound.exe"]["size"])
 	var hash := str(m["files"]["NextRound.exe"]["sha256"])
-	if not file_matches(target,size,hash):
+	# A resumed installation may already have the complete target. This read-only
+	# hint must not stall input; finish_install still re-verifies the whole build.
+	var cached_exe: Variant = false
+	if FileAccess.file_exists(target):
+		cached_exe = await run_disk(Callable(U,"matches").bind(target,{"size":size,"sha256":hash}))
+	if patch_pause_requested: return pause_patch()
+	if not cached_exe is bool: return patch_failed("Не удалось запустить проверку EXE. Старая версия сохранена.")
+	if not cached_exe:
 		status.text = "Подготовка патча…"
 		details.text = "Сравнение с установленными файлами"
 		var old := U.file_path(U.directory(local),local,"NextRound.exe") if U.valid(local) else ""
@@ -3168,7 +3175,11 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 	var pack := U.file_path(folder,m,"NextRound.pck")
 	var pack_size := int(m["files"]["NextRound.pck"]["size"])
 	var pack_hash := str(m["files"]["NextRound.pck"]["sha256"])
-	if not file_matches(pack,pack_size,pack_hash):
+	var cached_pack: Variant = false
+	if FileAccess.file_exists(pack):
+		cached_pack = await run_disk(Callable(U,"matches").bind(pack,{"size":pack_size,"sha256":pack_hash}))
+	if not cached_pack is bool: return patch_failed("Не удалось запустить проверку игрового пакета. Старая версия сохранена.")
+	if not cached_pack:
 		status.text = "Извлечение игрового пакета…"
 		details.text = "Без повторного скачивания PCK"
 		await get_tree().process_frame

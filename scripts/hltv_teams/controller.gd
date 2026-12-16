@@ -61,7 +61,7 @@ static func build(ui) -> void:
 		var source: Variant=ui.career.get("living_world" if tier in ["MIXES","NEWS"] else "npc_generations",{})
 		if tier=="MIXES" and source is Dictionary: source=source.get("mixes",{})
 		if not source is Dictionary: source={}
-		_mount_view(ui,tier,false,{"teams":[],"source":source,"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
+		_mount_view(ui,tier,false,{"teams":[],"source":source,"career":ui.career if tier=="NEWS" else {},"official_maps":Scene.archive_cache(ui).valid if tier=="NEWS" else [],"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
 		return
 	World.ensure_world(ui.career)
 	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking else tier,ranking)

@@ -10,7 +10,7 @@ const Community = preload("res://scripts/hltv_teams/community.gd")
 const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
-const News = preload("res://scripts/hltv_teams/news.gd")
+const News = preload("res://scripts/hltv_teams/news_live.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
 const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
@@ -99,11 +99,12 @@ func _rebuild() -> void:
 	leftw=roundf(width*0.511)
 	rightw=width-leftw-26
 	_navigation()
-	_heading()
+	if tier!="NEWS": _heading()
 	if tier in COMMUNITY:
 		var community: Control=News.new() if tier=="NEWS" else Community.new()
 		add_child(community)
-		K.place(community,pad,211,width,height)
+		if tier=="NEWS": K.place(community,0,66,size.x,maxf(0,size.y-66))
+		else: K.place(community,pad,211,width,height)
 		community.setup(tier,data,view_state,_send)
 		_trim_header(background,trim)
 		return

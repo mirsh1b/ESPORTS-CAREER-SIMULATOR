@@ -5,6 +5,8 @@ const Desk = preload("res://scripts/hltv_tournament_desk.gd")
 const ReportRoutes = preload("res://scripts/hltv_tournament_report_routes.gd")
 const Playoffs = preload("res://scripts/hltv_playoff_desk.gd")
 const OpenStats = preload("res://scripts/open_circuit_score_ui.gd")
+const Studio = preload("res://scripts/hltv_tournament_studio.gd")
+const StudioData = preload("res://scripts/hltv_tournament_studio_model.gd")
 
 const ClubNames = preload("res://scripts/game_data.gd")
 
@@ -85,74 +87,219 @@ static func build(ui) -> void:
 	hub(ui,s,amateur)
 
 static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
-	var hero:=Desk.card(ui.page_container,Desk.BLUE,Desk.PANEL,13,true)
-	hero.name="TournamentEditorialHeader"
-	var heading:=Desk.title(ui,hero,"HLTV  /  CS2","Турниры","Календарь, сетки и результаты официальных кубков")
-	heading.name="TournamentEditorialTitle"
-	var facts:=Sheet.flow(hero,9)
-	Sheet.chip(ui,facts,Dates.display_date(int(ui.career["day"])),Desk.BLUE)
-	Sheet.chip(ui,facts,"Профессиональные кубки и Open Circuit",Desk.SILVER)
+	var nav := VBoxContainer.new()
+	nav.name="TournamentStudioNavigation"
+	ui.page_container.add_child(nav)
 	var pages:=UIStrings.workspace_tabs(ui,ui.page_container,"TournamentWorkspace",["Обзор","Расписание и сетки","Результаты"])
 	var tabs:=pages[0].get_parent() as TabContainer
-	tabs.add_theme_stylebox_override("panel",Sheet.skin(Desk.BOARD,Desk.LINE,9,10))
-	var bar:=tabs.get_tab_bar()
-	bar.add_theme_stylebox_override("tab_selected",Portal.tab_skin(true))
-	bar.add_theme_stylebox_override("tab_unselected",Portal.tab_skin(false))
-	bar.add_theme_stylebox_override("tab_hovered",Portal.tab_skin(false,true))
-	Portal.Motion.watch_tabs(tabs,ui)
+	tabs.tabs_visible=false
+	tabs.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	var studio:=Studio.new()
+	pages[0].add_child(studio)
+	var mode:=_studio_mode(ui)
 	var load_page:=func(index: int):
-		var body:=pages[index]
-		if body.get_child_count()>0: return
-		if index==0: _overview(ui,body,tabs,s,amateur)
-		else: _filtered(ui,body,s,amateur,index)
+		if index>0 and pages[index].get_child_count()==0: _filtered(ui,pages[index],s,amateur,index)
+	var switch_page:=func(index: int):
+		tabs.current_tab=index
+		load_page.call(index)
+	var show_navigation:=func(index: int):
+		_clear(nav)
+		studio.build_navigation(nav,index,switch_page)
 	tabs.tab_changed.connect(load_page)
+	tabs.tab_changed.connect(show_navigation)
+	var route:=_studio_route.bind(ui,tabs,pages,s,amateur)
+	var pick_mode:=func(selected: int):
+		if selected not in range(1,6) or not is_instance_valid(ui) or ui.active_page!="TOURNAMENTS": return
+		_store_studio_mode(ui,selected)
+		studio.change_view(selected)
+		tabs.current_tab=0
+		show_navigation.call(0)
+		_focus.call_deferred(nav,"TournamentMode%d"%selected)
+		ui.page_scroll.set_deferred("scroll_vertical",0)
+	studio.setup(ui,_studio_events(ui,s,amateur),int(ui.career["day"]),mode,route,pick_mode)
+	show_navigation.call(tabs.current_tab)
 	load_page.call(tabs.current_tab)
+	# Keep the career tools and ranking links available below the studio.
+	_summary(ui,pages[0],s)
 
-static func _choose_schedule(ui,tabs: TabContainer,index: int) -> void:
-	ui.set_meta("cup_filter_1",index+1)
-	ui.remove_meta("tournament_event_key")
-	ui.remove_meta("tournament_stage")
-	_clear(tabs.get_tab_control(1) as Control)
-	tabs.current_tab=1
+static func _studio_mode(ui) -> int:
+	if ui.has_meta("hltv_tours_mode"): return clampi(int(ui.get_meta("hltv_tours_mode")),1,5)
+	var config:=ConfigFile.new()
+	var candidate:=1
+	if config.load(_studio_config(ui))==OK:
+		var stored: Variant=config.get_value("interface","view",1)
+		if stored is int and int(stored) in range(1,6): candidate=int(stored)
+	ui.set_meta("hltv_tours_mode",candidate)
+	return candidate
 
-static func _overview(ui,body: Control,tabs: TabContainer,s: Dictionary,amateur: Dictionary) -> void:
+static func _studio_config(ui) -> String:
+	return str(ui.preferences_path)+".tournament-view.cfg"
+
+static func _store_studio_mode(ui,mode: int) -> void:
+	if _studio_mode(ui)==mode: return
+	ui.set_meta("hltv_tours_mode",mode)
+	# This is only an interface preference; no career save or simulation.
+	var config:=ConfigFile.new()
+	config.set_value("interface","view",mode)
+	config.save(_studio_config(ui))
+
+static func _studio_events(ui,s: Dictionary,amateur: Dictionary) -> Array[Dictionary]:
 	var today:=int(ui.career["day"])
-	var current: Array[Dictionary]=[]
-	var future: Array[Dictionary]=[]
+	var rows: Array[Dictionary]=[]
+	var seen: Dictionary={}
 	for i in range(TIERS.size()):
-		var event:=_event(s,amateur,i)
-		var actual: bool=not event.is_empty()
-		if i>0 and not actual: event=_preview(s,TIERS[i],today)
-		var entry: Dictionary={"index":i,"event":event,"start":int(event.get("start",0 if i==0 else s["next_start"])),"actual":actual}
-		var begins:=int(event.get("qualifier_day",entry["start"]))
-		if actual and begins>0 and begins<=today: current.append(entry)
-		else: future.append(entry)
-	future.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-		var x:=int(a["start"])
-		var y:=int(b["start"])
-		if x!=y: return x>0 and (y==0 or x<y)
-		return int(a["index"])<int(b["index"]))
-	if not current.is_empty():
-		Desk.section(ui,body,"СЕЙЧАС","Текущие выпуски","Составы известны. Счёт появляется после завершения матча.",Desk.LIVE)
-		for entry in current: _listing(ui,body,tabs,entry,s)
-	Desk.section(ui,body,"КАЛЕНДАРЬ","Ближайшие турниры","Время указано по игровому календарю.")
-	if future.is_empty(): Desk.copy(ui,body,"Новые даты ещё не объявлены.",15,Desk.SILVER)
-	for entry in future: _listing(ui,body,tabs,entry,s)
-	var last:=_newest(s,amateur)
-	if not last.is_empty():
-		Desk.section(ui,body,"АРХИВ","Последний итог","В архиве можно выбрать уровень и открыть прошлые выпуски.",Desk.GOLD)
-		if last.has("tier"): _pro_archive(ui,body,last)
-		else:
-			var highlight:=Desk.card(body,Desk.GOLD,Desk.PANEL,10,true)
-			var winner:=int(last.get("champion",-1))
-			Desk.title(ui,highlight,"OPEN CIRCUIT CUP","Победитель: "+_team(last,winner) if winner>=0 else "Победитель не записан",Desk.date(_end_day(last)),Desk.GOLD)
-			Desk.action(ui,highlight,"Сетка Open Circuit  ↗",_show_archive.bind(ui,tabs,1),Desk.GOLD)
-	_summary(ui,body,s)
+		var tier: String=TIERS[i]
+		var live:=_event(s,amateur,i)
+		if not live.is_empty():
+			var entry:=_studio_entry(live,tier,"active",s,today)
+			rows.append(entry)
+			seen[entry.id]=true
+		elif i==0:
+			rows.append(_studio_entry({},"OPEN","placeholder",s,today))
+		if i==0: continue
+		var preview:=_preview(s,tier,today,_event_key(live,i) if not live.is_empty() else "")
+		if not preview.is_empty():
+			var prospect:=_studio_entry(preview,tier,"preview",s,today)
+			if not seen.has(prospect.id):
+				rows.append(prospect)
+				seen[prospect.id]=true
+		elif live.is_empty():
+			var date:=int(s.get("next_start",0))
+			var horizon:=({"start":date,"edition":int(s.get("edition",0))+1} if date>0 else {})
+			rows.append(_studio_entry(horizon,tier,"placeholder",s,today))
+	# Keep exact archive editions (including old groups) searchable.
+	var archive: Array[Dictionary]=[]
+	for bucket in [s.get("archive",[]),amateur.get("archive",[])]:
+		for event in bucket:
+			if not event is Dictionary or str(event.get("tier","OPEN")) not in TIERS: continue
+			var entry:=_studio_entry(event,str(event.get("tier","OPEN")),"archive",s,today)
+			if seen.has(entry.id):
+				# An archived exact edition is the authority if both copies exist.
+				rows=rows.filter(func(e: Dictionary) -> bool: return e.id!=entry.id)
+				archive=archive.filter(func(e: Dictionary) -> bool: return e.id!=entry.id)
+			seen[entry.id]=true
+			archive.append(entry)
+	archive.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a.end)>int(b.end))
+	rows.append_array(archive)
+	return rows
 
-static func _show_archive(ui,tabs: TabContainer,filter: int) -> void:
-	ui.set_meta("cup_filter_2",filter)
-	_clear(tabs.get_tab_control(2) as Control)
-	tabs.current_tab=2
+static func _studio_entry(event: Dictionary,tier: String,origin: String,s: Dictionary,today: int) -> Dictionary:
+	var i:=TIERS.find(tier)
+	var title:=str(event.get("name","Open Circuit Cup" if i==0 else Cups.TITLES[i-1]))
+	var prize:=Circuit.PRIZE if i==0 else int(event.get("prize",Cups.PURSES[i-1]))
+	var e:=StudioData.row(event,tier,origin,title,prize,_end_day(event),today)
+	if tier=="OPEN":
+		e.series=StudioData.open_rows(event,e,origin=="archive")
+	elif _playoff(event):
+		var schedule:=_playoff_slots(event)
+		var official:=Playoffs.receipts(event)
+		var in_progress:=_playoff_live(s,event)
+		for slot in schedule:
+			var id:=str(slot.get("id",""))
+			var code:=str(slot.get("stage",""))
+			var phase:={"QF":"1/4 финала","SF":"Полуфинал","FINAL":"Финал"}
+			if not phase.has(code): continue
+			var saved:=Playoffs.match_for(slot,official)
+			var active: Dictionary=in_progress.slots.get(id,{}) if saved.is_empty() else {}
+			var recipe:=saved if not saved.is_empty() else active
+			var status: String="live" if not active.is_empty() else ("technical" if bool(saved.get("forfeit",false)) else ("done" if not saved.is_empty() else ("unconfirmed" if str(slot.get("state","")) in ["VOID","DONE"] else "next")))
+			e.series.append(StudioData.match_row(id,str(phase[code]),int(slot.get("day",0)),int(slot.get("best_of",1)),str(slot.get("a","")),str(slot.get("b","")),status,recipe,StudioData.fixture_hour(),["","QF","SF","FINAL"].find(code)))
+		for q in event.get("qualifiers",[]):
+			if not q is Dictionary: continue
+			var id:=str(q.get("id",""))
+			var status:=str(q.get("status",""))
+			var a:=str(q.get("a",""))
+			var b:=str(q.get("b",""))
+			if id.is_empty() or a.is_empty() or b.is_empty() or a==b: continue
+			var state_code: String="live" if in_progress.qualifiers.has(id) else str({"PLAYED":"done","WALKOVER":"technical","VOID":"unconfirmed"}.get(status,"next"))
+			var report: Dictionary={}
+			if state_code=="done" and str(q.get("winner","")) in [a,b]:
+				report={"a_maps":1 if q.winner==a else 0,"b_maps":1 if q.winner==b else 0}
+			e.qualifiers.append(StudioData.match_row(id,"Квалификация",int(q.get("day",0)),1,a,b,state_code,report,StudioData.fixture_hour(),0))
+	elif int(event.get("start",0))>0:
+		var slots:=_pro_schedule(event,s,_ranked(event))
+		for j in range(slots.size()):
+			var slot: Dictionary=slots[j]
+			var report: Dictionary=slot.get("match",{})
+			var final:=bool(slot.get("final",false))
+			var status: String="live" if bool(slot.get("live",false)) else ("technical" if bool(report.get("forfeit",false)) else ("done" if not report.is_empty() else ("unconfirmed" if origin=="archive" else "next")))
+			var id:=str(report.get("id",""))
+			if id.is_empty(): id="%s-legacy-%d"%[e.id,j]
+			var row:=StudioData.match_row(id,"Финал" if final else "Групповой этап",int(report.get("day",slot.day)),3 if final else 1,str(slot.a),str(slot.b),status,report,StudioData.fixture_hour(),j)
+			if final: e.series.append(row)
+			else: e.qualifiers.append(row)
+	for m in e.series+e.qualifiers:
+		if m.status=="live":
+			e.state="live"
+			e.phase=m.stage
+			break
+	return e
+
+static func _studio_route(kind: String,row: Dictionary,selection: Dictionary,focus: String,ui,tabs: TabContainer,pages: Array[VBoxContainer],s: Dictionary,amateur: Dictionary) -> void:
+	if row.is_empty() or not is_instance_valid(ui) or ui.active_page!="TOURNAMENTS" or Sheet.locked(ui): return
+	var origin:=str(row.origin)
+	var tier:=str(row.source.get("tier","OPEN" if row.tier=="AM" else row.tier))
+	var index:=TIERS.find(tier)
+	if index<0: return
+	var event: Dictionary=row.source
+	var match_row: Dictionary=selection.get("series",{}) if kind=="map" else selection
+	if kind=="map" or (kind=="series" and match_row.get("status","") in ["done","technical"] and tier!="OPEN"):
+		var records:=_snapshot_records(event)
+		var facts:=ReportRoutes.facts(ui,event,records)
+		var receipt:=_studio_match_receipt(records,match_row)
+		if kind=="map":
+			var wanted: Dictionary=selection.get("map",{})
+			for actual in receipt.get("maps",[]):
+				var rid:=int(actual.get("report_id",0))
+				if rid<=0 or not facts.confirmed_ids.has(rid): continue
+				var exact_id:=int(wanted.get("serial",0))
+				if (exact_id==0 or int(actual.get("map_id",0))==exact_id) and str(actual.get("map",""))==str(wanted.get("name","")) and str(actual.get("a",""))==str(wanted.get("a","")) and str(actual.get("b",""))==str(wanted.get("b","")):
+					ReportRoutes.queue(rid,focus.validate_node_name(),ui,event)
+					return
+			_results(ui,event)
+			return
+		var series_key:=str(receipt.get("series_report_key",""))
+		if not series_key.is_empty():
+			ReportRoutes.queue(series_key,focus.validate_node_name(),ui,event)
+			return
+		if str(match_row.get("stage",""))=="Квалификация":
+			for qualifier in event.get("qualifiers",[]):
+				if qualifier is Dictionary and str(qualifier.get("id",""))==str(match_row.get("id","")) and facts.confirmed_ids.has(int(qualifier.get("map_id",0))):
+					ReportRoutes.queue(int(qualifier["map_id"]),focus.validate_node_name(),ui,event)
+					return
+		_results(ui,event)
+		return
+	if origin=="archive":
+		if tier!="OPEN":
+			_results(ui,event)
+		else:
+			tabs.current_tab=2
+			_clear(pages[2])
+			var back:=Desk.action(ui,pages[2],"Ко всем результатам",func(): _filtered(ui,pages[2],s,amateur,2),Desk.GOLD)
+			back.name="StudioOpenArchiveBack"
+			_open_cup(ui,pages[2],event,true)
+		return
+	if kind=="results" and not event.is_empty() and origin=="active" and tier!="OPEN":
+		_results(ui,event)
+		return
+	if kind=="results" and tier!="OPEN":
+		ui.set_meta("cup_filter_2",index+1)
+		tabs.current_tab=2
+		_filtered(ui,pages[2],s,amateur,2)
+		return
+	ui.set_meta("cup_filter_1",index+1)
+	ui.set_meta("tournament_event_key",_event_key(event,index))
+	ui.set_meta("tournament_stage",int(match_row.get("index",-1)) if kind=="series" else -1)
+	tabs.current_tab=1
+	_filtered(ui,pages[1],s,amateur,1)
+
+static func _studio_match_receipt(records: Array,m: Dictionary) -> Dictionary:
+	var matches: Array[Dictionary]=[]
+	for record in records:
+		if not record is Dictionary: continue
+		if str(record.get("id",""))==str(m.get("id","")) or (not str(m.get("id","")).is_empty() and int(record.get("day",0))==int(m.get("day",-1)) and _pair_matches(record,m)):
+			matches.append(record)
+	return matches[0] if matches.size()==1 else {}
 
 static func _end_day(event: Dictionary) -> int:
 	var start:=int(event.get("start",0))
@@ -181,36 +328,6 @@ static func _newest(s: Dictionary,amateur: Dictionary) -> Dictionary:
 				latest=event
 				end_day=day
 	return latest
-
-static func _listing(ui,parent: Control,tabs: TabContainer,entry: Dictionary,s: Dictionary) -> void:
-	var i:=int(entry["index"])
-	var event: Dictionary=entry["event"]
-	var start:=int(entry["start"])
-	var tint:=_tier_color(TIERS[i])
-	var tile:=Desk.card(parent,tint,Desk.PANEL,9,true)
-	var line:=Sheet.flow(tile,9)
-	var live:=not event.is_empty() and _map_in_progress(s,event)
-	var status: String="Даты не назначены" if start<=0 else ("Идёт матч" if live else ("Розыгрыш" if bool(entry.get("actual",false)) and start<=int(ui.career["day"]) else "По календарю"))
-	if _playoff(event) and bool(entry.get("actual",false)) and str(event.get("status",""))=="QUALIFYING" and not live: status="Квалификация"
-	if bool(event.get("recovery_blocked",false)): status="Итог не подтверждён"
-	Sheet.chip(ui,line,NAMES[i].to_upper(),tint)
-	Sheet.chip(ui,line,status,Desk.LIVE if live else Desk.SILVER)
-	if start>0:
-		var window:=Playoffs.window(event) if _playoff(event) else Desk.span(start,start+(7 if i==0 else 3))
-		Sheet.cell(ui,line,window,0,Desk.SILVER,true)
-	var caption: String=str(event.get("name","Open Circuit Cup" if i==0 else Cups.TITLES[i-1]))
-	var edition:=int(event.get("edition",0))
-	Desk.copy(ui,tile,caption+("  ·  Выпуск %d"%edition if edition>0 else ""),20,Desk.INK,true)
-	var bottom:=Sheet.flow(tile,9)
-	var prize: String="$%d каждому победителю"%Circuit.PRIZE if i==0 else "$%d  ·  призовой фонд"%int(event.get("prize",Cups.PURSES[i-1]))
-	Sheet.cell(ui,bottom,prize,0,tint,true,HORIZONTAL_ALIGNMENT_LEFT,15)
-	var shape: String="4 пятёрки  ·  Плей-офф" if i==0 else ("Плей-офф" if _playoff(event) else "3 клуба  ·  Группа BO1, финал BO3")
-	Sheet.cell(ui,bottom,shape,0,Desk.SILVER)
-	if i>0:
-		for tag in event.get("teams",[]):
-			if not str(tag).is_empty(): _club_link(ui,bottom,str(tag),false,true)
-	var open:=Desk.action(ui,bottom,"Расписание и сетка  →",_choose_schedule.bind(ui,tabs,i),tint,true)
-	open.name="CupOpen_"+TIERS[i]
 
 static func _map_in_progress(s: Dictionary,event: Dictionary) -> bool:
 	if not event.has("tier") or bool(event.get("recovery_blocked",false)): return false
@@ -288,7 +405,7 @@ static func _clear(body: Control) -> void:
 static func _focus(body: Control,key: String) -> void:
 	if key.is_empty(): return
 	var target:=body.find_child(key,true,false) as Button
-	if is_instance_valid(target) and not target.disabled: target.grab_focus.call_deferred()
+	if is_instance_valid(target) and target.is_inside_tree() and target.is_visible_in_tree() and not target.disabled: target.grab_focus()
 
 static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: int,page: int=0, focus: String="") -> void:
 	_clear(body)
@@ -310,7 +427,7 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 	var tier:=str(TIERS[choice-1]) if choice>0 else ""
 	if index==2: _archive(ui,body,s,amateur,tier,page)
 	else: _schedule(ui,body,s,amateur,tier)
-	_focus(body,focus)
+	_focus.call_deferred(body,focus)
 
 static func _select_event(ui,body: Control,s: Dictionary,amateur: Dictionary,key: String,focus: String) -> void:
 	ui.set_meta("tournament_event_key",key)
@@ -327,9 +444,15 @@ static func _event_key(event: Dictionary,idx: int) -> String:
 static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: String) -> void:
 	var choices: Array[Dictionary]=[]
 	var upcoming: Array[int]=[]
+	var wanted:=str(ui.get_meta("tournament_event_key",""))
 	for i in range(TIERS.size()):
 		if not tier.is_empty() and TIERS[i]!=tier: continue
 		var event:=_event(s,amateur,i)
+		if i>0 and not wanted.is_empty() and _event_key(event,i)!=wanted:
+			for scheduled in s.get("ui_cup_calendar",[]):
+				if scheduled is Dictionary and str(scheduled.get("tier",""))==TIERS[i] and not bool(scheduled.get("finished",false)) and _event_key(scheduled,i)==wanted:
+					event=scheduled
+					break
 		if i>0 and event.is_empty():
 			event=_preview(s,TIERS[i],int(ui.career["day"]))
 			if event.is_empty():
@@ -344,7 +467,6 @@ static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: S
 		Desk.copy(ui,body,"На этот уровень нет расписания.",15,Desk.SILVER)
 		return
 	var current: Dictionary=choices[0]
-	var wanted:=str(ui.get_meta("tournament_event_key",""))
 	for choice in choices:
 		if choice["key"]==wanted:
 			current=choice
@@ -403,12 +525,12 @@ static func _next_pro_start(s: Dictionary,today: int) -> int:
 		if candidate>=today and (first<=0 or candidate<first): first=candidate
 	return first
 
-static func _preview(s: Dictionary,tier: String,today: int) -> Dictionary:
+static func _preview(s: Dictionary,tier: String,today: int,exclude: String="") -> Dictionary:
 	var next: Dictionary={}
 	for row in s.get("ui_cup_calendar",[]):
 		if not row is Dictionary or str(row.get("tier",""))!=tier or not _playoff(row): continue
 		var start:=int(row.get("start",0))
-		if start<=0 or int(row.get("end",0))<today or bool(row.get("finished",false)): continue
+		if start<=0 or int(row.get("end",0))<today or bool(row.get("finished",false)) or _event_key(row,TIERS.find(tier))==exclude: continue
 		if next.is_empty() or start<int(next["start"]): next=row
 	return next
 

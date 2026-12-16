@@ -53,11 +53,12 @@ func _qualify(c: Dictionary,state: Dictionary,favored: Array=[],omit_tier: Strin
 			Cups._clock_complete(c,state,job,{"regular":true})
 			_require(q.winner==chosen,"An already settled receipt must never be reassigned")
 
-func _stage(state: Dictionary,e: Dictionary,day: int,favored: Array=[]) -> void:
+func _stage(state: Dictionary,e: Dictionary,day: int,favored: Array=[],lose: String="") -> void:
 	for box in Cups.playoff_slots(e):
 		if int(box.day)!=day: continue
 		_require(box.state=="READY" and box.a!=box.b)
 		var winner: String = box.b if box.b in favored else box.a
+		if not lose.is_empty() and lose in [box.a,box.b]: winner = box.b if lose==box.a else box.a
 		var final_round: bool = box.stage=="FINAL"
 		var games: Array = []
 		for i in (2 if final_round else 1):
@@ -171,7 +172,7 @@ func _test_outages() -> void:
 	_require(q.status=="VOID" and not S.seed(t3),"Double no-show does not produce a seed")
 	# Archive real results only; the engine's closure labels incomplete
 	# registration without constructing matches, payouts or points.
-	Cups._cancel_playoff(c,state,t3,"QUALIFIER_INCOMPLETE")
+	Cups._cancel_playoff(c,state,t3,"QUALIFIER_INCOMPLETE",FIRST)
 	_require(t3.finished and t3.matches.is_empty() and t3.champion=="" and state.archive.size()==1)
 	_require(Cups.calendar_entries(c,FIRST).is_empty() and not Cups.calendar_entries(c,FIRST+4).is_empty())
 
@@ -208,15 +209,16 @@ func _test_movement() -> void:
 		_qualify(c,state,favored)
 		for e in state.events:
 			for day in e.days: _stage(state,e,int(day),favored)
+		var score := {}
 		for tier in seed:
 			for tag: String in seed[tier]:
-				state.clubs[tag].points = 450 if tag in strong else (350 if tag==best else 22)
+				score[tag] = 450 if tag in strong else (350 if tag==best else 22)
 				state.clubs[tag].titles = int(tag==best or tag in strong)
 		var roster := D.scene_rosters(c)
 		for tier in roster:
 			for team in tier.teams:
 				team.rating = 1 if str(team.tag) in [weak1,weak2] else 70
-		var rankings := Cups.rankings(c,roster)
+		var rankings := Cups._rank_rows(state,roster,score)
 		_require(rankings[8].tag==best,"Controlled two-checkpoint top-nine eligibility")
 		var sample: Array = state.events.duplicate(true)
 		V.settle(c,state,func() -> Array:return rankings)
@@ -234,11 +236,183 @@ func _test_movement() -> void:
 	_require(Array(all).filter(func(t):return all.count(t)==1).size()==48)
 	_require(D.current_tier({},best,"T3")=="T3","A view or another save can't inherit movement")
 
+func _rank_item(rows: Array,tag: String) -> Dictionary:
+	for row in rows:
+		if row.tag==tag: return row
+	return {}
+
+func _legacy_archive(tier: String,edition: int,final_day: int,champion: String,runner: String,third: String) -> Dictionary:
+	var teams := [champion,runner,third]
+	var matches: Array = []
+	for i in range(4):
+		var sides: Array = Cups.PAIRS[i] if i<3 else [0,1]
+		var is_final := i==3
+		var maps: Array = [{"map":"MIRAGE","a":16,"b":10}]
+		if is_final: maps.append({"map":"ANCIENT","a":16,"b":13})
+		matches.append({"day":final_day-3+i,"a":teams[sides[0]],"b":teams[sides[1]],"winner":teams[sides[0]],
+			"a_maps":maps.size(),"b_maps":0,"maps":maps,"round_diff":6,"final":is_final,"forfeit":false})
+	return {"tier":tier,"start":final_day-3,"edition":edition,"finished":true,"teams":teams,
+		"champion":champion,"runner_up":runner,"matches":matches,"finalists":[champion,runner]}
+
+func _test_world_archive() -> void:
+	var c := _fresh()
+	c.day = 240
+	var slots := _slots(c)
+	var nip := "VRS020"
+	var vitality := "AUR"
+	_require(nip in slots.T2 and vitality in slots.T1,"Real stock clubs under the expected historical seed")
+	var top: Array = slots.T1.filter(func(tag):return tag!=vitality)
+	var middle: Array = slots.T2.filter(func(tag):return tag!=nip)
+	var bottom: Array = slots.T3
+	var t1 := _legacy_archive("T1",1,151,vitality,str(top[0]),str(top[1]))
+	var n1 := _legacy_archive("T2",1,147,nip,str(middle[0]),str(middle[1]))
+	var n2 := _legacy_archive("T2",2,161,nip,str(middle[2]),str(middle[1]))
+	var bronze := _legacy_archive("T3",1,143,str(bottom[0]),str(bottom[1]),str(bottom[2]))
+	var cap := str(middle[3])
+	var inside := _legacy_archive("T1",3,129,str(top[2]),str(top[0]),str(top[1]))
+	var outside := _legacy_archive("T1",4,128,str(top[3]),str(top[0]),str(top[1]))
+	inside.matches.back().erase("day") # Legacy archive's fixed start+3 final.
+	var extra := _legacy_archive("T1",5,160,str(top[3]),str(top[0]),str(top[1]))
+	extra.status = "CANCELLED"
+	var future := _legacy_archive("T1",6,241,str(top[3]),str(top[0]),str(top[1]))
+	var recovered := _legacy_archive("T1",7,174,str(top[3]),str(top[0]),str(top[1]))
+	recovered.recovery_blocked = true
+	var wrong_final := _legacy_archive("T1",8,188,str(top[3]),str(top[0]),str(top[1]))
+	wrong_final.matches.back().winner = str(top[0])
+	var dup := n1.duplicate(true)
+	dup.id = "replayed-stale-copy" # the same authoritative tier/edition/start key
+	var ties: Array = top.slice(4,8)
+	var s := Cups.state(c)
+	s.clubs[nip].merge({"points":400,"titles":2,"prize":36000,"series":8,"wins":8},true)
+	s.clubs[vitality].merge({"points":300,"titles":1,"prize":72000},true)
+	s.clubs[str(top[3])].points=14000 # An opaque lifetime total can never leak back in.
+	s.archive=[dup,t1,n1,n2,bronze,inside,outside,extra,future,recovered,wrong_final,
+		_legacy_archive("T3",2,157,cap,str(bottom[3]),str(bottom[4])),
+		_legacy_archive("T3",3,171,cap,str(bottom[3]),str(bottom[4])),
+		_legacy_archive("T2",3,175,cap,str(middle[4]),str(middle[5])),
+		_legacy_archive("T2",4,189,cap,str(middle[4]),str(middle[5]))]
+	for i in ties.size():
+		s.clubs[str(ties[i])].titles = 3 if i==0 else 1
+		s.archive.append(_legacy_archive("T1",9+i,190+i,str(ties[i]),str(top[0]),str(top[1])))
+	var scene := D.scene_rosters(c)
+	for group in scene:
+		for team in group.teams:
+			var i := ties.find(team.tag)
+			if i>=0: team.rating = [50,70,80,80][i]
+	var before := JSON.stringify(c)
+	var ranked := Cups.rankings(c,scene)
+	var a := _rank_item(ranked,nip)
+	var b := _rank_item(ranked,vitality)
+	_require(a.get("points")==200 and a.get("titles")==2 and a.get("tier")=="T2" and a.get("prize")==36000,"NiP's two archived T2 wins, not raw 400 or a new-tier points multiplier")
+	_require(b.get("points")==300 and int(b.get("rank",0))<int(a.get("rank",0)),"A real T1 world title outranks the NiP case")
+	_require(_rank_item(ranked,str(middle[0])).get("points")==60 and _rank_item(ranked,str(bottom[0])).get("points")==50
+		and _rank_item(ranked,str(bottom[1])).get("points")==30,"T2 runner, T3 champion and runner weights")
+	_require(_rank_item(ranked,cap).get("points")==240,"Combined past T2+T3 points capped, no current-tier repricing")
+	_require(_rank_item(ranked,str(top[2])).get("points")==300 and _rank_item(ranked,str(top[3])).get("points")==0,
+		"111-day inclusive boundary; reject 112-day-old, future, canceled, corrupt, and recovery archives")
+	var first := _rank_item(ranked,str(ties[0]))
+	var last := _rank_item(ranked,str(ties[1]))
+	var same_a := _rank_item(ranked,str(ties[2]))
+	var same_b := _rank_item(ranked,str(ties[3]))
+	var title_and_rating := int(first.rank)<mini(int(same_a.rank),int(same_b.rank)) and int(last.rank)>maxi(int(same_a.rank),int(same_b.rank))
+	var exact_order := false
+	if title_and_rating:
+		exact_order = (int(same_a.rank)<int(same_b.rank))==(str(ties[2])<str(ties[3]))
+	_require(exact_order,"Preserve titles, roster strength and tag tie-breaks")
+	_require(JSON.stringify(c)==before,"Ranking projection cannot change old points, results, purse, histories, titles or career")
+	var restored: Dictionary = JSON.parse_string(before)
+	var restored_rows := Cups.rankings(restored,scene)
+	_require(restored_rows.size()==ranked.size(),"All 48 rows survive save reload")
+	for i in range(mini(restored_rows.size(),ranked.size())):
+		var old: Dictionary = ranked[i]
+		var current: Dictionary = restored_rows[i]
+		_require(str(old.tag)==str(current.tag) and str(old.tier)==str(current.tier)
+			and [int(old.rank),int(old.points),int(old.titles),int(old.prize)]==[int(current.rank),int(current.points),int(current.titles),int(current.prize)],
+			"Physical JSON numeric normalization preserves projection of "+str(old.tag))
+	var future_only := _fresh()
+	future_only.day = 240
+	Cups.state(future_only).clubs[nip].points=99999
+	_require(_rank_item(Cups.rankings(future_only,D.scene_rosters(future_only)),nip).get("points")==0,"No invented history when old archive is absent")
+	print("WORLD_RANK_ARCHIVE PASS nip=200 t1=300 cap=240 legacy=1 ties=1 raw_preserved=1")
+
+func _test_world_policy_move() -> void:
+	var c := _fresh()
+	var nip := "VRS020"
+	var vitality := "AUR"
+	var initial := _slots(c)
+	var avoid := {vitality:true}
+	var date := FIRST
+	for cycle in range(3):
+		for fixture in A.regular_fixtures(c,date-1):
+			if fixture.tag==vitality: avoid[fixture.opponent]=true
+			if fixture.opponent==vitality: avoid[fixture.tag]=true
+		date=S.anchor(date+S.DAYS_BETWEEN)
+	var weak := ""
+	for tag in initial.T1:
+		if not avoid.has(tag):
+			weak=str(tag)
+			break
+	_require(not weak.is_empty(),"Choose a T1 incumbent that can earn real qualifier/QF evidence against other sides")
+	if weak.is_empty(): return
+	var first := FIRST
+	for cycle in range(1,4):
+		var s := _begin(c,first)
+		_qualify(c,s,[nip,vitality,weak])
+		for e in s.events:
+			for day in e.days: _stage(s,e,int(day),[nip,vitality],weak)
+			s.archive.push_front(e.duplicate(true))
+		c.day=first+S.LAST_DAY
+		var scene := D.scene_rosters(c)
+		for group in scene:
+			for team in group.teams:
+				team.rating = 1 if team.tag==weak else 70
+		var new_table := Cups.rankings(c,scene)
+		var expected := mini(100*cycle,Cups.WORLD_RANK_LOWER_CAP)
+		_require(_rank_item(new_table,nip).get("points")==expected,"PLAYOFF_8 archived champion feeds real ranking and promotion")
+		var before := JSON.stringify([s.events,s.archive,s.clubs])
+		if cycle==1:
+			var old_table := Cups._rank_rows(s,scene,{nip:400})
+			V.settle(c,s,func() -> Array:return old_table)
+			var old: Dictionary = D.tier_cycle(c).rank_review
+			old.erase("points_policy") # matches a Stable #2095 rank review
+			old.changes[weak]={"edition":1,"direction":-1}
+			_require(int(old.ranks[nip].rank)==1 and int(old.ranks[nip].points)==400)
+		else:
+			var provide := func() -> Array: return new_table
+			V.settle(c,s,provide,Cups.WORLD_RANK_POINTS_POLICY)
+			var review: Dictionary = D.tier_cycle(c).rank_review
+			_require(int(review.points_policy)==Cups.WORLD_RANK_POINTS_POLICY and review.recent.size()==cycle,"Keep actual played evidence when the leaderboard policy changes")
+			_require(D.current_tier(c,nip,"T2")==("T2" if cycle==2 else "T1"),"No mixed old+new fast streak; two new qualified sporting checkpoints still promote NiP")
+			var movement: Dictionary = review.changes.get(weak,{})
+			_require(int(movement.get("edition",0))==(1 if cycle==2 else 3),"Keep cooldown ledger, and record only a real adjacent move")
+			if cycle==2:
+				_require(V._rank_pair({"u":{"rank":1,"points":400,"titles":0},"d":{"rank":48,"points":0,"titles":0}},
+					{"u":{"rank":int(review.ranks[nip].rank),"points":200,"titles":0},"d":{"rank":int(review.ranks[weak].rank),"points":0,"titles":0}},
+					"u","d",1),"The promoted candidate would have passed a wrongly mixed-policy comparison")
+			else:
+				_require(D.current_tier(c,weak)=="T2" and D.tier_cycle(c).moved[nip]=="T2","Physical adjacent slot exchange proven")
+			var once := JSON.stringify(D.tier_cycle(c))
+			V.settle(c,s,provide,Cups.WORLD_RANK_POINTS_POLICY)
+			_require(JSON.stringify(D.tier_cycle(c))==once,"No duplicate division settlement")
+		_require(JSON.stringify([s.events,s.archive,s.clubs])==before,"Policy and movement never rewrite sporting results, historical points, prizes or trophies")
+		c=JSON.parse_string(JSON.stringify(c))
+		first=S.anchor(first+S.DAYS_BETWEEN)
+	var s := Cups.state(c)
+	var promoted := _rank_item(Cups.rankings(c,D.scene_rosters(c)),nip)
+	_require(promoted.get("tier")=="T1" and promoted.get("points")==240,"Promoted team's historic T2 cups never become T1 cups")
+	c.day=int(c.day)+7
+	var opponents: Array = Array(_slots(c).T1).filter(func(tag):return tag!=nip)
+	s.archive.push_front(_legacy_archive("T1",42,int(c.day),nip,str(opponents[0]),str(opponents[1])))
+	_require(_rank_item(Cups.rankings(c,D.scene_rosters(c)),nip).get("points")==540,"New genuine T1 win adds 300 to capped historic lower points")
+	print("WORLD_RANK_MOVE PASS old_snapshot=ignored actual_checkpoints=2 adjacent=1 t1_win=+300")
+
 func _initialize() -> void:
 	_test_schedule()
 	_test_outages()
 	_test_manual()
 	_test_movement()
+	_test_world_archive()
+	_test_world_policy_move()
 	if failures>0:
 		printerr("PRO_CUP_CALENDAR FAIL count=",failures)
 		quit(1)

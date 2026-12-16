@@ -14,7 +14,8 @@ const News = preload("res://scripts/hltv_teams/news.gd")
 const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
 const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
-const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег.\n"+CYCLE_HELP
+const POINTS_HELP := "Очки: до 112 игровых дней по сохранённому архиву.\nЧемпион: T1 — 300, T2 — 100, T3 — 50. Суммарный вклад T2 и T3 — не более 240.\nТрофеи указаны за всю карьеру."
+const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег.\n"+POINTS_HELP
 const LEFT_TOP := 136.0
 const FOOT := 63.0
 const METRICS := ["rank","name","points","rating","elo"]
@@ -188,7 +189,8 @@ func _heading() -> void:
 	var edge:=pad+width
 	if board:
 		K.icon(self,"cup",edge-415,134,25,K.GOLD)
-		K.txt(self,"Очки  /  Трофеи  /  Сила состава",edge-380,116,380,58,19,K.MUTED,true,K.END)
+		K.txt(self,"Очки за период до 112 игровых дней",edge-380,116,380,34,19,K.INK,true,K.END)
+		K.txt(self,"По сохранённому архиву турниров",edge-380,148,380,24,16,K.MUTED,false,K.END)
 		return
 	if tier=="MIXES":
 		K.txt(self,"Любительские команды    /    %d"%data.source.size(),edge-580,116,580,58,19,K.MUTED,false,K.END)
@@ -307,7 +309,7 @@ func _table_header() -> void:
 			var x:=float(cols[i])
 			var title:=str(labels[i])
 			var k:=str(keys[i])
-			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":RANK_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
+			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":RANK_HELP,"points":POINTS_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
 			var w:=142 if i==3 and not board else 94
 			var bx:=x-w/2 if i!=1 else x+26
 			if not k.is_empty():

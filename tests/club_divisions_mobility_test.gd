@@ -37,13 +37,14 @@ func _edition(c: Dictionary,n: int,technical: String = "") -> Array:
 func _table(c: Dictionary,up: String,higher: Array,weak: Array) -> Array:
 	var scene := Data.scene_rosters(c)
 	var s := Cups.state(c)
+	var score := {}
 	for group in scene:
 		for team in group.teams:
 			var key := str(team.tag)
-			s.clubs[key].points = 450 if key in higher else (350 if key==up else 0)
+			score[key] = 450 if key in higher else (350 if key==up else 0)
 			s.clubs[key].titles = 1 if key==up or key in higher else 0
 			team.rating = 1 if key in weak else 70
-	return Cups.rankings(c,scene)
+	return Cups._rank_rows(s,scene,score)
 
 func _step(c: Dictionary,n: int,up: String,higher: Array,weak: Array,technical: String = "") -> void:
 	var s := Cups.state(c)

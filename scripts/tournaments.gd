@@ -25,6 +25,9 @@ const INTERVAL := Activity.CUP_INTERVAL
 const PURSES := [6000, 30000, 120000]
 const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
 const PAIRS := [[0, 1], [1, 2], [0, 2]]
+const WORLD_RANK_DAYS := 112
+const WORLD_RANK_LOWER_CAP := 240
+const WORLD_RANK_POINTS_POLICY := 2
 
 static func state(c: Dictionary) -> Dictionary:
 	var s: Dictionary = c.get("tournaments", {}) if c.get("tournaments", {}) is Dictionary else {}
@@ -49,11 +52,14 @@ static func state(c: Dictionary) -> Dictionary:
 
 static func rankings(c: Dictionary,prepared_scene: Array=[]) -> Array:
 	var s := state(c)
-	var rows: Array = []
 	var divisions: Array=prepared_scene
 	if divisions.is_empty():
 		World.ensure_world(c)
 		divisions=Life.scene(c,"",true)
+	return _rank_rows(s,divisions,_world_points(s.archive,int(c.get("day",1))))
+
+static func _rank_rows(s: Dictionary,divisions: Array,score: Dictionary) -> Array:
+	var rows: Array = []
 	for tier in divisions:
 		for team in tier["teams"]:
 			var row: Dictionary = s["clubs"][team["tag"]].duplicate()
@@ -61,6 +67,7 @@ static func rankings(c: Dictionary,prepared_scene: Array=[]) -> Array:
 			row["name"] = team["name"]
 			row["tier"] = tier["tier"]
 			row["rating"] = team["rating"]
+			row["points"] = int(score.get(team["tag"],0))
 			rows.append(row)
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a["points"]) != int(b["points"]):
@@ -73,6 +80,89 @@ static func rankings(c: Dictionary,prepared_scene: Array=[]) -> Array:
 	for i in range(rows.size()):
 		rows[i]["rank"] = i + 1
 	return rows
+
+# Only completed official archive entries can award rolling world points.
+# Count the historical tier even if the club has since been promoted.
+static func _world_points(archive: Array,review_day: int) -> Dictionary:
+	var t1 := {}
+	var lower := {}
+	var seen := {}
+	var first_day := maxi(1,review_day - WORLD_RANK_DAYS + 1)
+	for raw in archive:
+		if not raw is Dictionary: continue
+		var tier := str(raw.get("tier",""))
+		var start := _archive_day(raw.get("start"))
+		var edition := _archive_day(raw.get("edition"))
+		if tier not in Divisions.TIERS or start<1 or edition<1 or start>review_day: continue
+		var day := _archive_final_day(raw,tier,start)
+		if day<1 or day>review_day: continue
+		# Same identity as the settlement receipt guard, not a mutable name/ID.
+		var key := [tier,edition,start]
+		if seen.has(key): continue
+		seen[key]=true
+		if day<first_day: continue
+		for tag: String in raw.teams:
+			var base := Divisions.cup_points(raw,tag)
+			match tier:
+				"T1": t1[tag]=int(t1.get(tag,0))+3*base
+				"T2": lower[tag]=int(lower.get(tag,0))+base
+				"T3": lower[tag]=int(lower.get(tag,0))+roundi(float(base)*0.5)
+	for tag in lower:
+		t1[tag]=int(t1.get(tag,0))+mini(WORLD_RANK_LOWER_CAP,int(lower[tag]))
+	return t1
+
+# Positive integral JSON dates/editions only. Invalid or partial save rows
+# cannot be treated as cup wins; paid walkovers remain official results.
+static func _archive_day(raw: Variant) -> int:
+	if not (raw is int or raw is float): return 0
+	var number := float(raw)
+	return int(number) if is_finite(number) and number>=1 and number<=2147483647 and number==floorf(number) else 0
+
+static func _archive_final_day(event: Dictionary,tier: String,start: int) -> int:
+	if event.get("finished")!=true or bool(event.get("recovery_blocked",false)) or event.get("status")=="CANCELLED": return 0
+	var playoff := Schedule.is_playoff(event)
+	if playoff:
+		var cycle := _archive_day(event.get("calendar_cycle"))
+		if cycle<1 or event.get("status")!="COMPLETE" or event.get("id")!=Schedule.event_id(cycle,tier): return 0
+		if start!=int(Schedule.days_for(cycle,tier)[0]): return 0
+	elif str(event.get("format","")) not in ["","LEGACY"]: return 0
+	var teams: Variant = event.get("teams")
+	var matches: Variant = event.get("matches")
+	if not teams is Array or teams.size()!=(8 if playoff else 3): return 0
+	if not matches is Array or matches.size()!=(7 if playoff else 4): return 0
+	var members := {}
+	for tag in teams:
+		if not tag is String or tag.is_empty() or members.has(tag): return 0
+		members[tag]=true
+	var champion := str(event.get("champion",""))
+	var runner := str(event.get("runner_up",""))
+	if champion==runner or not members.has(champion) or not members.has(runner): return 0
+	var final_day := 0
+	var stages := {}
+	var played_map := false
+	for m in matches:
+		if not m is Dictionary or bool(m.get("settlement_rejected",false)): return 0
+		var a := str(m.get("a",""))
+		var b := str(m.get("b",""))
+		var winner := str(m.get("winner",""))
+		var final := bool(m.get("final",false))
+		if a==b or not members.has(a) or not members.has(b) or (winner!="" and winner!=a and winner!=b): return 0
+		if playoff:
+			var stage := str(m.get("stage",""))
+			if stage not in Schedule.PHASES or final!=(stage=="FINAL") or winner.is_empty(): return 0
+			stages[stage]=int(stages.get(stage,0))+1
+			var maps: Variant = m.get("maps")
+			if not maps is Array: return 0
+			played_map=played_map or not maps.is_empty()
+		if not final: continue
+		if final_day>0 or winner!=champion or runner!=(b if a==winner else a): return 0
+		# Legacy rounds were fixed at start+3; newer postponed brackets
+		# record the actual final day in both the issued series and event.
+		var expected := _archive_day(event.get("end")) if playoff else start+3
+		final_day=_archive_day(m.get("day",0 if playoff else expected))
+		if final_day<start+3 or final_day!=expected: return 0
+	if playoff and (not played_map or stages!={"QF":4,"SF":2,"FINAL":1}): return 0
+	return final_day
 
 # Rotate three entrants through each division without increasing the four-series cup.
 static func _entrants(teams: Array, edition: int) -> Array:
@@ -442,14 +532,14 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 			return
 	var champion: String = final_result["winner"]
 	var runner: String = "" if champion.is_empty() else (final_result["b"] if final_result["a"] == champion else final_result["a"])
+	var settled_day := int(final_result.get("day",int(e["start"])+3))
 	if Schedule.is_playoff(e):
 		if champion.is_empty():
-			_cancel_playoff(c,s,e,"NO_FINAL_WINNER")
+			_cancel_playoff(c,s,e,"NO_FINAL_WINNER",settled_day)
 			return
 		if not e["matches"].any(func(m):return not m.get("maps",[]).is_empty()):
-			_cancel_playoff(c,s,e,"NO_PLAYED_MAPS")
+			_cancel_playoff(c,s,e,"NO_PLAYED_MAPS",settled_day)
 			return
-	var settled_day := int(final_result.get("day",int(e["start"])+3))
 	if Schedule.is_playoff(e): e["status"] = "COMPLETE"
 	e["champion"] = champion
 	e["runner_up"] = runner
@@ -485,22 +575,25 @@ static func _finish(c: Dictionary, s: Dictionary, e: Dictionary, final_result: D
 				p["t1_titles"] = int(p["t1_titles"])+1
 			Pro.note(c, "%s / %s: tournament prize $%d." % [e["name"], tag, personal])
 	Awards.complete_event(c,e,settled_day)
-	_archive_finished(c,s,e)
+	_archive_finished(c,s,e,settled_day)
 
-static func _archive_finished(c: Dictionary,s: Dictionary,e: Dictionary) -> void:
+static func _archive_finished(c: Dictionary,s: Dictionary,e: Dictionary,review_day: int) -> void:
 	s["archive"].push_front(e.duplicate(true))
 	while s["archive"].size() > 30:
 		s["archive"].pop_back()
-	Divisions.settle(c,s,func() -> Array: return rankings(c,Life.scene(c,"",true)))
+	# Catch-up may be processing a completed edition earlier than c.day.
+	var world_table := func() -> Array:
+		return _rank_rows(s,Life.scene(c,"",true),_world_points(s.archive,review_day))
+	Divisions.settle(c,s,world_table,WORLD_RANK_POINTS_POLICY)
 
-static func _cancel_playoff(c: Dictionary,s: Dictionary,e: Dictionary,reason: String) -> void:
+static func _cancel_playoff(c: Dictionary,s: Dictionary,e: Dictionary,reason: String,review_day: int) -> void:
 	if bool(e.get("finished",false)): return
 	e["finished"] = true
 	e["status"] = "CANCELLED"
 	e["reason"] = reason
 	for q in e.get("qualifiers",[]):
 		if q.status=="PENDING": q.status = "VOID"
-	_archive_finished(c,s,e)
+	_archive_finished(c,s,e,review_day)
 
 # A modest NPC prize pool is paid by the club, weighted by maps played.
 # Existing human prize shares are unchanged. Only actual event participants earn.
@@ -565,14 +658,14 @@ static func _advance_playoff(c: Dictionary,s: Dictionary,e: Dictionary,day: int,
 		e["end"] = int(e.days.back())
 		return
 	if not Schedule.seed(e):
-		_cancel_playoff(c,s,e,"QUALIFIER_INCOMPLETE")
+		_cancel_playoff(c,s,e,"QUALIFIER_INCOMPLETE",day)
 		return
 	var series := Schedule.series_on(e,day)
 	if series.is_empty(): return
 	for box in series:
 		if box.state=="DONE": continue
 		if box.state!="READY":
-			_cancel_playoff(c,s,e,"PREVIOUS_WINNER_UNAVAILABLE")
+			_cancel_playoff(c,s,e,"PREVIOUS_WINNER_UNAVAILABLE",day)
 			return
 	var slice_started := Time.get_ticks_usec()
 	for box in series:
@@ -604,7 +697,7 @@ static func _open_qualifiers(c: Dictionary,s: Dictionary,day: int) -> void:
 		if not bool(event.get("recovery_blocked",false)) and day<=int(event.get("end",0))+1:
 			s["next_start"] = Schedule.anchor(maxi(day+2,int(s["next_start"])+7))
 			return
-		_cancel_playoff(c,s,event,"UNRESOLVED_OLDER_EVENT")
+		_cancel_playoff(c,s,event,"UNRESOLVED_OLDER_EVENT",day)
 	if day!=int(s["next_start"])-1:
 		s["next_start"] = Schedule.anchor(day+2)
 		return

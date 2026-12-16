@@ -403,7 +403,7 @@ static func _playoff_form_moves(slots: Dictionary,board: Dictionary,before: Dict
 
 # One review only after the whole edition settles. Nothing on load, on UI
 # reads, mid-cup, or on observing a partially recovered or repeated edition.
-static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable()) -> void:
+static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(),points_policy: int = 1) -> void:
 	var edition := int(s.get("edition",0))
 	var saved := Data.tier_cycle(c)
 	var previous := int(saved.get("last_edition",0))
@@ -449,10 +449,13 @@ static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(
 	var has_review := int(review.get("version",0))==REVIEW_VERSION
 	var recent: Array = []
 	var before: Dictionary = {}
+	var changed_policy := false
 	if has_review and consecutive and int(review.get("edition",0))==previous:
 		var tail: Variant = review.get("recent")
 		if tail is Array: recent = tail.slice(maxi(0,tail.size()-(ROUNDS-1)))
-		if _valid_saved_ranks(review.get("ranks"),known): before = review.ranks
+		var stored: Variant = review.get("points_policy",1)
+		changed_policy = not ((stored is int or stored is float) and float(stored)==float(points_policy))
+		if not changed_policy and _valid_saved_ranks(review.get("ranks"),known): before = review.ranks
 	elif not has_review:
 		# Bootstrap only playing evidence. The archived tables do not
 		# contain historical world ranks, so never synthesize a streak.
@@ -492,15 +495,18 @@ static func settle(c: Dictionary,s: Dictionary,world_table: Callable = Callable(
 	# Never apply both rules at one checkpoint. A changed slot invalidates
 	# the equal-access cycle but not the independent real playing evidence.
 	if moved.is_empty() and complete_cycle and clean_block and (not world_table.is_valid() or not after.is_empty()):
+		# Do not count the old points as one of two equal-policy ranks.
+		# Still protect current world top-nine clubs from a first-review drop.
+		var protection := after if changed_policy else before
 		if style==Schedule.FORMAT:
-			moved = _playoff_form_moves(slots,board,before,after,proof,edition,changes,busy)
+			moved = _playoff_form_moves(slots,board,protection,after,proof,edition,changes,busy)
 		else:
-			moved = _cycle_moves(c,slots,board,before,after,proof,edition,changes,busy)
+			moved = _cycle_moves(c,slots,board,protection,after,proof,edition,changes,busy)
 	cycle.last_edition = edition
 	cycle.form_style = style
 	cycle.played = 0 if complete_cycle or not clean_block or not moved.is_empty() else played+1
 	cycle.board = {} if complete_cycle or not clean_block or not moved.is_empty() else board
-	cycle.rank_review = {"version":REVIEW_VERSION,"edition":edition,"ranks":after,"recent":recent,"changes":changes}
+	cycle.rank_review = {"version":REVIEW_VERSION,"edition":edition,"ranks":after,"recent":recent,"changes":changes,"points_policy":points_policy}
 	if moved.is_empty():
 		s[Data.TIER_CYCLE_KEY] = cycle
 		return

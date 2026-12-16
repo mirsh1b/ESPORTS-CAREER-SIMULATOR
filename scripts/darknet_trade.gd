@@ -123,14 +123,19 @@ static func _payload(record: Dictionary) -> Dictionary:
 	data.merge(Accounts.DetailStats.snapshot(record).duplicate(true),true)
 	return data
 
+static func _own_uid(key: Variant,row: Dictionary) -> String:
+	return str(row.get("account_uid","faceit_you_"+str(key)))
+
+static func _own_entry(c: Dictionary,s: Dictionary,key: Variant,row: Dictionary) -> Dictionary:
+	var data: Dictionary=Accounts._capture(c) if key==s["active"] else row.get("data",{}).duplicate(true)
+	return {"slot":str(key),"uid":_own_uid(key,row),"name":str(row["name"]),"created":int(row.get("created",1)),"data":data,"locked":bool(row.get("locked",false)),"darknet_contract":bool(row.get("darknet_contract",false))}
+
 static func inventory(c: Dictionary, owner: String) -> Array:
 	var result: Array=[]
 	var s:=Accounts.state(c)
 	if owner=="you":
 		for key in s["own"]:
-			var row: Dictionary=s["own"][key]
-			var data: Dictionary=Accounts._capture(c) if key==s["active"] else row.get("data",{}).duplicate(true)
-			result.append({"slot":str(key),"uid":str(row.get("account_uid","faceit_you_"+str(key))),"name":str(row["name"]),"created":int(row.get("created",1)),"data":data,"locked":bool(row.get("locked",false)),"darknet_contract":bool(row.get("darknet_contract",false))})
+			result.append(_own_entry(c,s,key,s["own"][key]))
 		return result
 	var p:=person(c,owner)
 	if p.is_empty() or p.has("retired_day"): return result
@@ -141,11 +146,24 @@ static func inventory(c: Dictionary, owner: String) -> Array:
 	return result
 
 static func find(c: Dictionary, owner: String, uid: String) -> Dictionary:
+	if owner=="you":
+		# Normalize the real inventory first, preserving legacy UID repair.
+		# Only detach the matching payload; other accounts' archives stay put.
+		var s:=Accounts.state(c)
+		for key in s["own"]:
+			var row: Dictionary=s["own"][key]
+			if _own_uid(key,row)==uid: return _own_entry(c,s,key,row)
+		return {}
 	for a in inventory(c,owner):
 		if a["uid"]==uid: return a
 	return {}
 
 static func slot_uid(c: Dictionary, owner: String, slot: String) -> String:
+	if owner=="you":
+		var s:=Accounts.state(c)
+		for key in s["own"]:
+			if str(key)==slot: return _own_uid(key,s["own"][key])
+		return ""
 	for a in inventory(c,owner):
 		if a["slot"]==slot: return str(a["uid"])
 	return ""

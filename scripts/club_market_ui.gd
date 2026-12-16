@@ -770,65 +770,118 @@ static func _open_board_profile(ui,c: Dictionary,id: String,mark: String,title: 
 	if author.is_empty() or author.get("name")!=title: return
 	ui._open_link_identity(id)
 
+const AGENT_PAGE_SIZE:=6
+
+static func _agent_entry(p: Dictionary) -> Dictionary:
+	# Only the data this list already reveals participates in ordering.
+	# Keep the original transient player reference for the existing age chip.
+	var name:=str(p.get("name",""))
+	return {"id":str(p.get("id","")),"name":name,"query":name.to_lower(),
+		"role":str(p.get("preferred_role","")),"elo":int(p.get("elo",-1)),"player":p}
+
+static func _agent_before(a: Dictionary,b: Dictionary,by_name: bool) -> bool:
+	if not by_name and a["elo"]!=b["elo"]: return int(a["elo"])>int(b["elo"])
+	if a["query"]!=b["query"]: return str(a["query"])<str(b["query"])
+	return str(a["id"])<str(b["id"])
+
 static func _agents(ui,parent: Control,free: Array) -> void:
 	var card:=_surface(parent,Design.VIOLET,10)
+	card.name="MarketFreeAgents"
 	_text(card,"БАЗА СВОБОДНЫХ АГЕНТОВ",22,INK,true)
-	var filters:=Design.row(card,true,6)
+	var filters:=Design.row(card,Design.width(ui)>=620.0,6)
+	var preferences: Dictionary=ui.get_meta("market_agents_view",{})
 	var search:=LineEdit.new()
+	search.name="MarketAgentQuery"
 	search.placeholder_text="Найти по нику…"
+	search.text=str(preferences.get("query",""))
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	filters.add_child(search)
 	var role:=OptionButton.new()
+	role.name="MarketAgentRole"
 	role.custom_minimum_size.x=150
 	role.add_item("Все роли")
 	for id in Roles.ROLES: role.add_item(Roles.title(id,ui.ui_language=="ru"))
+	role.select(clampi(int(preferences.get("role",0)),0,role.item_count-1))
 	filters.add_child(role)
 	var sort:=OptionButton.new()
-	sort.add_item("По навыку")
-	sort.add_item("По Elo")
+	sort.name="MarketAgentSort"
+	sort.add_item("По ELO")
+	sort.add_item("По нику")
+	sort.select(clampi(int(preferences.get("sort",0)),0,sort.item_count-1))
 	filters.add_child(sort)
-	var rows:=Layout.bounded_list(card,330,"MarketAgentsList")
+	# One page of real controls instead of a 20-row list paged a second time.
+	var rows:=Design.column(card)
+	rows.name="MarketAgentsList"
+	rows.add_theme_constant_override("separation",5)
 	var pager:=Design.row(card,true,6)
-	var page:=[0]
-	var prev:=_button(ui,pager,"‹",func(): page[0]-=1; card.get_meta("agent_render").call())
+	var view:={"page":int(preferences.get("page",0)),"entries":[]}
+	var prev:=_button(ui,pager,"‹",func(): view["page"]-=1; card.get_meta("agent_render").call())
+	prev.name="MarketAgentPrevious"
 	var summary:=_text(pager,"",13,MUTED,true)
+	summary.name="MarketAgentCounter"
+	summary.clip_text=false
+	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var next:=_button(ui,pager,"›",func(): page[0]+=1; card.get_meta("agent_render").call())
+	var next:=_button(ui,pager,"›",func(): view["page"]+=1; card.get_meta("agent_render").call())
+	next.name="MarketAgentNext"
 	prev.size_flags_horizontal=Control.SIZE_FILL
 	next.size_flags_horizontal=Control.SIZE_FILL
 	prev.custom_minimum_size.x=44
 	next.custom_minimum_size.x=44
+	var entries:Array=[]
+	for p in free: entries.append(_agent_entry(p))
+	var orders:={}
 	var render:=func():
+		var focused:=ui.get_viewport().gui_get_focus_owner() as Control
 		for child in rows.get_children(): rows.remove_child(child); child.queue_free()
-		var needle:=search.text.strip_edges().to_lower()
-		var found:=free.filter(func(p): return (needle.is_empty() or str(p.get("name","")).to_lower().contains(needle)) and (role.selected==0 or str(p.get("preferred_role",""))==Roles.ROLES[role.selected-1]))
-		if sort.selected==1: found.sort_custom(func(a,b): return int(a.get("elo",0))>int(b.get("elo",0)))
-		var pages:=maxi(1,ceili(float(found.size())/20.0))
-		page[0]=clampi(int(page[0]),0,pages-1)
-		summary.text="Игроков: %d · страница %d / %d"%[found.size(),int(page[0])+1,pages]
-		prev.disabled=int(page[0])==0
-		next.disabled=int(page[0])>=pages-1
-		for p in found.slice(int(page[0])*20,(int(page[0])+1)*20):
-			var key:=str(p.get("preferred_role",""))
+		var found: Array=view["entries"]
+		var pages:=maxi(1,ceili(float(found.size())/AGENT_PAGE_SIZE))
+		var page:=clampi(int(view["page"]),0,pages-1)
+		view["page"]=page
+		summary.text="Игроков: %d · страница %d / %d"%[found.size(),page+1,pages]
+		ui.set_meta("market_agents_view",{"query":search.text,"role":role.selected,"sort":sort.selected,"page":page})
+		prev.disabled=page==0
+		next.disabled=page>=pages-1
+		prev.tooltip_text="Первая страница" if prev.disabled else "Предыдущая страница"
+		next.tooltip_text="Последняя страница" if next.disabled else "Следующая страница"
+		for entry in found.slice(page*AGENT_PAGE_SIZE,(page+1)*AGENT_PAGE_SIZE):
+			var key:=str(entry["role"])
+			var id:=str(entry["id"])
 			var tile:=_surface(rows,Roles.ink(key),6)
 			var line:=Design.row(tile,true,8)
-			line.add_child(Art.view(Art.account_avatar(ui.career,str(p["id"])),Vector2(32,32)))
-			var nick: Button=ui._nickname_button(str(p["id"]),str(p["name"]),15,INK)
+			line.add_child(Art.view(Art.account_avatar(ui.career,id),Vector2(32,32)))
+			var nick: Button=ui._nickname_button(id,str(entry["name"]),15,INK)
 			line.add_child(nick)
-			AgeUI.chip(line,p,int(ui.career.get("day",1)),ui.ui_language,BLUE,11)
+			AgeUI.chip(line,entry["player"],int(ui.career.get("day",1)),ui.ui_language,BLUE,11)
 			var role_label:=_text(line,Roles.title(key,ui.ui_language=="ru"),13,Roles.ink(key),true)
 			role_label.custom_minimum_size.x=90
-			var elo:=_text(line,"%d ELO"%int(p["elo"]),15,BLUE,true)
+			var elo:=_text(line,"%d ELO"%int(entry["elo"]) if int(entry["elo"])>=0 else "ELO —",15,BLUE,true)
 			elo.custom_minimum_size.x=80
-			var skill:=_text(line,"Навык %.0f"%float(p["skill"]),14,GOLD,true)
-			skill.custom_minimum_size.x=80
 		if found.is_empty(): _text(rows,"Нет подходящих игроков.",14,MUTED,false,true)
+		if focused==prev and prev.disabled and not next.disabled: next.grab_focus()
+		if focused==next and next.disabled and not prev.disabled: prev.grab_focus()
 	card.set_meta("agent_render",render)
-	search.text_changed.connect(func(_value: String): page[0]=0; render.call())
-	role.item_selected.connect(func(_index: int): page[0]=0; render.call())
-	sort.item_selected.connect(func(_index: int): page[0]=0; render.call())
-	render.call()
+	var filter:=func(reset_page: bool):
+		var index:=sort.selected
+		if not orders.has(index):
+			var ordered:=entries.duplicate()
+			ordered.sort_custom(_agent_before.bind(index==1))
+			orders[index]=ordered
+		var needle:=search.text.strip_edges().to_lower()
+		var role_key:=str(Roles.ROLES[role.selected-1]) if role.selected>0 else ""
+		var result:Array=[]
+		for entry in orders[index]:
+			if not needle.is_empty() and not str(entry["query"]).contains(needle): continue
+			if not role_key.is_empty() and entry["role"]!=role_key: continue
+			result.append(entry)
+		view["entries"]=result
+		if reset_page: view["page"]=0
+		render.call()
+	search.text_changed.connect(func(_value: String): filter.call(true))
+	role.item_selected.connect(func(_index: int): filter.call(true))
+	sort.item_selected.connect(func(_index: int): filter.call(true))
+	filter.call(false)
 
 static func build(ui) -> void:
 	var c: Dictionary=ui.career
@@ -855,7 +908,7 @@ static func build(ui) -> void:
 	for section in [finances,squad]:
 		section.set_meta("build_market",_club_page.bind(ui,section,tags,s["clubs"],tag,wide,section==finances))
 	headlines.set_meta("build_market",_news.bind(ui,headlines,s["news"]))
-	agents_page.set_meta("build_market",func(): _agents(ui,agents_page,Market.free_agents(c)))
+	agents_page.set_meta("build_market",func(): _agents(ui,agents_page,Market.free_agents(c,false)))
 	ui._finish_sections("FINANCE")
 
 

@@ -6,6 +6,12 @@ const MIN_COMPRESS_BYTES := 1024 * 1024
 # NRZ2 has no total size policy limit: each frame is independently bounded.
 const LEGACY_MAX_RAW_BYTES := 512 * 1024 * 1024
 const CHUNK_MAGIC := "NRZ2"
+const TABLE_MAGIC := "NRZ3"
+# Only top-level fields use a literal tab. Separators between rows use LF,
+# and neither can occur unescaped inside a compact JSON string.
+const FIELD_SEPARATOR := ",\t"
+const Rows = preload("res://scripts/career_row_codec.gd")
+
 const CHUNK_BYTES := 8 * 1024 * 1024
 # Format selection threshold, not a save limit. Avoid a giant monolithic
 # compression/decompression allocation long before the legacy size guard.
@@ -15,6 +21,15 @@ const CHUNKED_FROM_BYTES := 64 * 1024 * 1024
 # potentially 64 MiB contiguous byte buffer. NRZ2 is already readable.
 const CHUNKED_FROM_CHARS := CHUNKED_FROM_BYTES / 4
 const HEADER_BYTES := 76 # 4 magic, 8 uncompressed length, 64 ASCII SHA-256
+
+static func chunked(magic: String) -> bool:
+	return magic==CHUNK_MAGIC or magic==TABLE_MAGIC
+
+# Bind NRZ3 to its decoder. A flipped low bit of the final magic byte
+# must not turn a packed row into a valid legacy NPC (or vice versa).
+static func start_digest(ctx: HashingContext,tables: bool) -> bool:
+	if ctx.start(HashingContext.HASH_SHA256)!=OK: return false
+	return not tables or ctx.update(TABLE_MAGIC.to_ascii_buffer())==OK
 
 # Hash the UTF-8 bytes we already have, without another full String encoding.
 # The digest is byte-for-byte identical to String.sha256_text() for valid JSON.
@@ -27,16 +42,22 @@ static func _raw_digest(raw: PackedByteArray) -> String:
 static func compressed(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null: return false
-	var result := file.get_buffer(4).get_string_from_ascii() in [MAGIC,CHUNK_MAGIC]
+	var result := file.get_buffer(4).get_string_from_ascii() in [MAGIC,CHUNK_MAGIC,TABLE_MAGIC]
 	file.close()
 	return result
 
 static func read_text(path: String) -> String:
+	# Legacy tools expect a playable JSON object, not the physical tuples.
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null: return ""
+	var tables:=file.get_buffer(4).get_string_from_ascii()==TABLE_MAGIC
+	file.close()
+	if tables:
+		var data:=read_dictionary(path)
+		return "" if data.is_empty() else JSON.stringify(data,"",true,true)
 	return _read_bytes(path).get_string_from_utf8()
 
-# Save Engine 2 writes independent top-level sections inside the ordinary
-# NRZ2 container. Parse complete sections instead of materializing a
-# world-sized UTF-32 String. No format change, no skipped fields.
+# Both framed formats parse sections without a world-sized UTF-32 string.
 # Older NRZ2, NRZ1 and plain JSON always have the original fallback.
 # Optional rehydration works only on detached dictionaries, after parsing
 # a complete value. It must not publish data or have external side effects:
@@ -67,6 +88,10 @@ static func read_dictionary_with_file_digest(path: String,progress: Callable=Cal
 
 
 static func _read_dictionary_fallback(path: String,identity_only: bool,progress: Callable,rehydrate: Callable) -> Dictionary:
+	# A broken table must never be treated as an ordinary array of players.
+	var file:=FileAccess.open(path,FileAccess.READ)
+	if file==null or file.get_buffer(4).get_string_from_ascii()==TABLE_MAGIC: return {}
+	file.close()
 	if progress.is_valid(): progress.call("decode",0,0)
 	var raw:=_read_bytes(path,"",progress)
 	if raw.is_empty(): return {}
@@ -102,10 +127,31 @@ static func _frame_field(block: PackedByteArray,quote: int) -> String:
 		if not ((ch>=48 and ch<=57) or (ch>=65 and ch<=90) or (ch>=97 and ch<=122) or ch==95): return ""
 	return ""
 
-static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool) -> bool:
+# NRZ3 encodes whole rows separated by comma + LF. A JSON string can
+# only contain escaped LF. Decode complete batches, retaining at most one
+# partial row, instead of allocating a UTF-32 string for a lifetime roster.
+static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool) -> bool:
+	if section.size()!=1 or not section.has(key) or not Rows.restore(key,section[key]): return false
+	if identity_only: return true
+	if not batches.has(key):
+		batches[key]=section[key]
+	elif key==Rows.PLAYERS:
+		batches[key].append_array(section[key])
+	else:
+		for id in section[key]:
+			if batches[key].has(id): return false
+			batches[key][id]=section[key][id]
+	return true
+
+static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary) -> bool:
 	# A split is accepted only if it yields precisely the intended field.
 	# Ambiguous or unexpected framing is parsed by the legacy reader instead.
 	if key.is_empty() or section.size()!=1 or not section.has(key) or seen.has(key): return false
+	if tables and key in Rows.FIELDS:
+		if not _collect_rows(section,key,batches,identity_only): return false
+		if not identity_only:
+			section[key]=batches[key]
+			batches.erase(key)
 	seen[key]=true
 	if not identity_only or key in ["player_name","elo"]: result[key]=section[key]
 	return true
@@ -129,7 +175,11 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var file_bytes:=file.get_length()
 	if file_bytes<=HEADER_BYTES: return {}
 	var header:=file.get_buffer(HEADER_BYTES)
-	if header.size()!=HEADER_BYTES or header.slice(0,4).get_string_from_ascii()!=CHUNK_MAGIC: return {}
+	if header.size()!=HEADER_BYTES: return {}
+	var magic:=header.slice(0,4).get_string_from_ascii()
+	if not chunked(magic): return {}
+	var tables:=magic==TABLE_MAGIC
+	var batches: Dictionary={}
 	# FileAccess writes this format little-endian; hash the original header,
 	# not an encoding reconstructed from interpreted values.
 	var total:=header.decode_u64(4)
@@ -137,7 +187,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if total<=0 or digest.length()!=64: return {}
 	if physical!=null and physical.update(header)!=OK: return {}
 	var ctx:=HashingContext.new()
-	if ctx.start(HashingContext.HASH_SHA256)!=OK: return {}
+	if not start_digest(ctx,tables): return {}
 	var remaining:=total
 	var physical_left:=file_bytes-HEADER_BYTES
 	var result: Dictionary={}
@@ -173,11 +223,22 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 			part.append(123)
 			previous_size=count
 			continue
+		if tables and current_key in Rows.FIELDS:
+			var split:=part.rfind(10)
+			if split>=0:
+				if split==0 or part[split-1]!=44: return {}
+				var prefix:=('{"'+current_key+'":'+("[" if current_key==Rows.PLAYERS else "{")).to_ascii_buffer()
+				var batch:=part.slice(0,split-1)
+				batch.append(93 if current_key==Rows.PLAYERS else 125)
+				batch.append(125)
+				if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only): return {}
+				prefix.append_array(part.slice(split+1))
+				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
 			part.append(125)
 			var tail:=_parse_fragment(part)
-			if not _take_fragment(tail,current_key,seen,result,identity_only): return {}
+			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches): return {}
 			part=PackedByteArray()
 			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
 			closed=true
@@ -185,15 +246,16 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		if part.size()==1:
 			current_key=_frame_field(block,0)
 			if current_key.is_empty(): return {}
-		# Top-level sections are emitted in increasing key order. The
-		# short-frame hint and key order exclude ordinary archive subpages.
-		if part.size()>1 and count>2 and block[0]==44 and block[1]==34:
-			var next_key:=_frame_field(block,1)
-			if not next_key.is_empty() and next_key>current_key and _short_section_frame(part,previous_size):
+		# NRZ3 has unambiguous seams, even when archived page IDs sort
+		# after the parent field. Only NRZ2 needs the short-frame heuristic.
+		var quote:=2 if tables else 1
+		if part.size()>1 and count>quote+1 and block[0]==44 and block[quote]==34 and (not tables or block[1]==9):
+			var next_key:=_frame_field(block,quote)
+			if not next_key.is_empty() and next_key>current_key and (tables or _short_section_frame(part,previous_size)):
 				part.append(125)
 				var section:=_parse_fragment(part)
 				if not section.is_empty():
-					if not _take_fragment(section,current_key,seen,result,identity_only): return {}
+					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches): return {}
 					# Release the raw bytes before restoring shared references.
 					# The same worker can reuse freed storage for later fields.
 					part=PackedByteArray()
@@ -212,6 +274,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 				if failed_boundaries>8: return {}
 		part.append_array(block)
 		previous_size=count
+	if tables and (not batches.is_empty() or not seen.has_all(Rows.FIELDS)): return {}
 	if not closed or physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
@@ -222,8 +285,8 @@ static func verify_digest(path: String, expected: String) -> bool:
 	var file := FileAccess.open(path,FileAccess.READ)
 	if file==null: return false
 	var magic := file.get_buffer(4).get_string_from_ascii()
-	if magic==CHUNK_MAGIC:
-		var result := _read_chunked(file,expected,false)
+	if chunked(magic):
+		var result := _read_chunked(file,expected,false,Callable(),magic==TABLE_MAGIC)
 		file.close()
 		return not result.is_empty()
 	if magic==MAGIC:
@@ -235,8 +298,8 @@ static func _read_bytes(path: String, expected: String = "",progress: Callable=C
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null: return PackedByteArray()
 	var magic := file.get_buffer(4).get_string_from_ascii()
-	if magic==CHUNK_MAGIC:
-		var result := _read_chunked(file,expected,true,progress)
+	if chunked(magic):
+		var result := _read_chunked(file,expected,true,progress,magic==TABLE_MAGIC)
 		file.close()
 		return result.get("bytes",PackedByteArray())
 	if magic != MAGIC:
@@ -384,14 +447,14 @@ static func _write_chunked(path: String, raw: PackedByteArray, chunk_bytes: int 
 
 # Caller owns the file and has consumed the four-byte magic.
 # Verification hashes one frame at a time without allocating another world.
-static func _read_chunked(file: FileAccess, expected: String, collect: bool,progress: Callable=Callable()) -> Dictionary:
+static func _read_chunked(file: FileAccess, expected: String, collect: bool,progress: Callable=Callable(),tables: bool=false) -> Dictionary:
 	var file_bytes:=file.get_length()
 	if file_bytes<=HEADER_BYTES: return {}
 	var total := file.get_64()
 	var digest := file.get_buffer(64).get_string_from_ascii()
 	if total<=0 or digest.length()!=64 or (not expected.is_empty() and digest!=expected): return {}
 	var ctx := HashingContext.new()
-	if ctx.start(HashingContext.HASH_SHA256)!=OK: return {}
+	if not start_digest(ctx,tables): return {}
 	var raw := PackedByteArray()
 	var remaining := total
 	var physical_left:=file_bytes-HEADER_BYTES

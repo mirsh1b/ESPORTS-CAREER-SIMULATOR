@@ -330,7 +330,35 @@ static func _decode_page_uncached(page: Dictionary) -> Dictionary:
 	var raw := packed.decompress(int(count),FileAccess.COMPRESSION_ZSTD)
 	if raw.size()!=int(count) or Codec._raw_digest(raw)!=digest: return {}
 	var decoded: Variant=JSON.parse_string(raw.get_string_from_utf8())
-	return decoded if decoded is Dictionary and decoded.size()<=PAGE_ROWS else {}
+	if not decoded is Dictionary or decoded.size()>PAGE_ROWS: return {}
+	restore_counter_types(decoded)
+	return decoded
+
+# JSON decodes every number as a float. Normalize only the integer fields
+# of newly parsed pages, before caching/freezing. Ratings and unknown fields
+# must keep their precision, including values from future schemas.
+static func _counter(value: Variant) -> bool:
+	return value is float and is_finite(value) and absf(value)<9007199254740992.0 and value==floorf(value)
+
+static func restore_counter_types(records: Dictionary) -> void:
+	for record in records.values():
+		if not record is Dictionary: continue
+		var card_data: Variant=record.get("card")
+		if card_data is Dictionary:
+			for field in ["day","our_score","enemy_score","started_at","finished_at"]:
+				if _counter(card_data.get(field)): card_data[field]=int(card_data[field])
+			var board: Variant=card_data.get("scoreboard")
+			if board is Array:
+				for row in board:
+					if not row is Dictionary: continue
+					for field in ["team","kills","deaths","assists","headshots"]:
+						if _counter(row.get(field)): row[field]=int(row[field])
+		var dialogue: Variant=record.get("dialogue")
+		if dialogue is Array:
+			for item in dialogue:
+				if not item is Array or item.size()!=4: continue
+				for i in 3:
+					if _counter(item[i]): item[i]=int(item[i])
 
 # Borrow only inside this module; the read entry points detach their results
 # from sealed pages. Decompression is still bounded to one indexed page.

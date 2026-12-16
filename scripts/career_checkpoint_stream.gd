@@ -1,8 +1,9 @@
 extends RefCounted
-# Save Engine 2: write an ordinary NRZ2 checkpoint without constructing a
-# single world-sized JSON String. The existing codec/recovery/launcher can
-# read the result, including after a downgrade. Frame indexes are disposable
+# Save Engine 2: write framed NRZ2 / compact NRZ3 checkpoints without constructing a
+# single world-sized JSON String. NRZ3 has distinct magic so an older reader
+# cannot mistake a packed table for a playable career. Frame indexes are disposable
 # process-local acceleration data, never required to load or repair a save.
+const Rows = preload("res://scripts/career_row_codec.gd")
 const Codec = preload("res://scripts/career_save_codec.gd")
 const Cold = preload("res://scripts/cold_match_archive.gd")
 const FRAME_CHARS := 512 * 1024
@@ -10,6 +11,7 @@ const LARGE_ROWS := 128
 # Bound the descriptor-only staging queue for unusually large careers.
 const MAX_DEFERRED_FRAMES := 8192
 
+var _tables:=false
 var _file: FileAccess
 var _source: FileAccess
 var _source_bytes := 0
@@ -70,6 +72,7 @@ var _lanes:=1
 # otherwise costs almost four times the payload on a mature career.
 # Never attach this marker to the live career or to either save format.
 class CapturedRows:
+	var compact:=false
 	var prefix: String
 	var frames: Array[PackedByteArray] = []
 	var raw_bytes:=0
@@ -79,14 +82,16 @@ class CapturedRows:
 	var _valid := true
 	var _can_stage := false
 	var _stage_job: ExitPack
+	var _keep_raw:=false
+	var _prepared: Dictionary={}
 	var _stage_index: int
 	var _staged: Dictionary={}
 
-	func _init(key: String,stage: bool=false) -> void:
+	func _init(key: String,stage: bool=false,tables: bool=false) -> void:
 		_can_stage=stage and not OS.has_feature("web") and OS.get_processor_count()>2
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
-		prefix=","+JSON.stringify(key,"",true,true)+":"
+		prefix=(Codec.FIELD_SEPARATOR if tables else ",")+JSON.stringify(key,"",true,true)+":"
 		_count=prefix.length()
 
 	func append(text: String) -> void:
@@ -109,11 +114,13 @@ class CapturedRows:
 		frames.append(bytes)
 		raw_bytes+=bytes.size()
 		buffer_bytes+=bytes.size()
-		# Once a section exceeds ~8 MiB, keep only one compression job
-		# in flight, overlapping work on the next JSON rows. Never stage
-		# the prefix frame or the tail, whose boundary the writer may split.
-		if _can_stage and frames.size()>16:
+		# Overlap compression + frame hashing with the next CPU batch.
+		# Keep raw bytes on roomy machines for the final sequential SHA,
+		# but on long careers switch to verified compressed staging.
+		if _can_stage and frames.size()>2:
 			join_staged()
+			if frames.size()==3 or frames.size()%32==0:
+				_keep_raw=frames.size()<=256 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
 			if not _can_stage: return
 			_stage_index=frames.size()-2
 			var job:=ExitPack.new()
@@ -130,12 +137,18 @@ class CapturedRows:
 			_can_stage=false
 			return
 		if job.digest.length()!=64: return
+		if _keep_raw:
+			_prepared[_stage_index]=[job.packed,job.digest]
+			buffer_bytes+=job.packed.size()
+			return
 		_staged[_stage_index]=[job.raw.size(),job.digest]
 		frames[_stage_index]=job.packed
 		buffer_bytes-=job.raw.size()-job.packed.size()
 
 	func raw_frame(index: int,proof: Variant=null) -> PackedByteArray:
-		if not _staged.has(index): return frames[index]
+		if not _staged.has(index):
+			if proof is Dictionary and _prepared.has(index): proof["digest"]=_prepared[index][1]
+			return frames[index]
 		var meta: Array=_staged[index]
 		var size: int=meta[0]
 		var digest: String=meta[1]
@@ -145,12 +158,14 @@ class CapturedRows:
 		return raw
 
 	func prepared_frame(index: int) -> PackedByteArray:
+		if _prepared.has(index): return _prepared[index][0]
 		return frames[index] if _staged.has(index) else PackedByteArray()
 
 	func finish() -> bool:
 		_seal()
 		join_staged()
 		_staged.make_read_only()
+		_prepared.make_read_only()
 		frames.make_read_only()
 		return _valid and not frames.is_empty()
 
@@ -178,6 +193,7 @@ static func captured(career: Dictionary) -> bool:
 # capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
 	if not captured(career): return JSON.stringify(career,"",true,true)
+	if compact_capture(career): return "" # never downgrade captured tuples to plain JSON
 	return _captured_object(career,true)
 
 static func _captured_object(data: Dictionary,root: bool) -> String:
@@ -196,6 +212,26 @@ static func _captured_object(data: Dictionary,root: bool) -> String:
 		if raw.is_empty(): return ""
 		fields.append(JSON.stringify(key,"",true,true)+":"+raw)
 	return "{"+",".join(fields)+"}"
+
+static func compact_capture(career: Dictionary) -> bool:
+	for k in Rows.FIELDS:
+		var data: Variant=career.get(k)
+		if data is CapturedRows and data.compact: return true
+	return false
+
+static func compact_tables(career: Dictionary) -> bool:
+	var players: Variant=career.get(Rows.PLAYERS)
+	var observers: Variant=career.get(Rows.KNOWLEDGE)
+	if players is CapturedRows or observers is CapturedRows:
+		return players is CapturedRows and observers is CapturedRows and players.compact and observers.compact
+	if not players is Array or players.size()<LARGE_ROWS or not observers is Dictionary or observers.size()<LARGE_ROWS: return false
+	# Restrict the new format to ordinary root keys accepted by the
+	# section reader. Other saves keep their original full JSON fallback.
+	for key in career:
+		if not key is String or key.is_empty() or key.length()>150 or not key.is_valid_ascii_identifier(): return false
+	for id in observers:
+		if not id is String: return false
+	return true
 
 static func eligible(career: Dictionary) -> bool:
 	if captured(career): return true
@@ -227,13 +263,15 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		for container in [career["profile_match_archive"],Cold.live_state(career),Cold.live_state(career)["pages"]]:
 			for key in container:
 				if not key is String: return {}
+	_tables=compact_tables(career)
+	if not _tables and compact_capture(career): return {}
 	_hash = HashingContext.new()
-	if _hash.start(HashingContext.HASH_SHA256)!=OK: return {}
+	if not Codec.start_digest(_hash,_tables): return {}
 	if not source_path.is_empty() and source_path!=path and not previous.is_empty():
 		_source = FileAccess.open(source_path,FileAccess.READ)
 		if _source!=null:
 			_source_bytes=_source.get_length()
-			if _source_bytes<=Codec.HEADER_BYTES or _source.get_buffer(4).get_string_from_ascii()!=Codec.CHUNK_MAGIC:
+			if _source_bytes<=Codec.HEADER_BYTES or not Codec.chunked(_source.get_buffer(4).get_string_from_ascii()):
 				_source.close()
 				_source=null
 	_path=path
@@ -258,7 +296,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		if not _ok: break
 		var raw_start:=_total
 		var disk_start:=_out_offset
-		var prefix := ("" if first else ",")+JSON.stringify(key,"",true,true)+":"
+		var prefix := ("" if first else (Codec.FIELD_SEPARATOR if _tables else ","))+JSON.stringify(key,"",true,true)+":"
 		first=false
 		var old: Dictionary = old_sections.get(key,{})
 		_section=[]
@@ -278,7 +316,10 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		else:
 			_append(prefix)
 			var depth := 1 if key=="faceit_players" else (3 if key=="profile_match_archive" else 2)
-			_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0)
+			if _tables and key in Rows.FIELDS and not career[key] is CapturedRows:
+				_emit_table(key,career[key])
+			else:
+				_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0)
 			_flush(true)
 		_sections[key]={"prefix":prefix,"frames":_section,"raw_bytes":_total-raw_start,"stored_bytes":_out_offset-disk_start}
 		_previous=[]
@@ -315,6 +356,55 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	if _source!=null: _source.close()
 	if not _ok or digest.length()!=64: return {}
 	return {"digest":digest,"sections":_sections,"frozen_archive":frozen_archive,"reused_frames":_reused_frames,"encoded_frames":_encoded_frames,"frozen_reused":_frozen_reused,"raw_bytes":_total,"page_frames":_page_frames,"page_sources":_page_sources,"reused_pages":_reused_pages}
+
+# Shared by the joined, paused capture and the writer's owned snapshot.
+class RowJob:
+	var field: String
+	var borrowed: Dictionary
+	var json := ""
+	var task := -1
+
+	func run() -> void:
+		json=Rows.encode(field,borrowed)
+		borrowed={}
+
+func _emit_table(key: String,rows: Variant) -> void:
+	var players:=key==Rows.PLAYERS
+	var ids: Array=[] if players else rows.keys()
+	ids.sort()
+	_append("[" if players else "{")
+	# Ordinary autosaves already own a detached snapshot. Bound the group
+	# to two helpers and this writer, preserving order and joining on error.
+	var helpers:=0
+	if not OS.has_feature("web") and OS.get_processor_count()>=6 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024:
+		helpers=2
+	var pending: Array[RowJob]=[]
+	for i in rows.size():
+		if not _ok: return
+		var row: Variant=rows[i] if players else rows[ids[i]]
+		if pending.size()<helpers and i+1<rows.size() and row is Dictionary:
+			var job:=RowJob.new()
+			job.borrowed=row
+			job.field=key
+			job.task=WorkerThreadPool.add_task(job.run,false,"Career archive row")
+			if job.task>=0:
+				pending.append(job)
+				continue
+		var last:=Rows.encode(key,row)
+		for j in range(pending.size()+1):
+			var index: int=i-pending.size()+j
+			var text:=last
+			if j<pending.size():
+				var job:=pending[j]
+				if WorkerThreadPool.wait_for_task_completion(job.task)!=OK or job.json.is_empty():
+					_ok=false
+					continue
+				text=job.json
+			if index>0: _append(",\n")
+			if not players: _append(JSON.stringify(ids[index],"",true,true)+":")
+			_append(text)
+		pending.clear()
+	_append("]" if players else "}")
 
 # Split large containers only at safe JSON boundaries. Unknown dictionary
 # key types and packed arrays use Godot's own serializer without conversion.
@@ -573,7 +663,7 @@ func _open_output() -> bool:
 	if _file==null:
 		_ok=false
 		return false
-	_file.store_buffer(Codec.CHUNK_MAGIC.to_ascii_buffer())
+	_file.store_buffer((Codec.TABLE_MAGIC if _tables else Codec.CHUNK_MAGIC).to_ascii_buffer())
 	_file.store_64(0)
 	_file.store_buffer("0".repeat(64).to_ascii_buffer())
 	for item in _deferred:

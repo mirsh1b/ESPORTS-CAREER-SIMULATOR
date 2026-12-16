@@ -1030,7 +1030,7 @@ func _process(delta: float) -> void:
 		restore_bytes_progress.emit(done,total)
 		var detail:=str(phases.get(phase,loading_route_detail))
 		if total>0:
-			detail+=" · %d%% данных (%.1f / %.1f МБ)"%[mini(100,floori(float(done)*100.0/float(total))),float(done)/1048576.0,float(total)/1048576.0]
+			detail+=" · %d%% (%.1f / %.1f МиБ без сжатия)"%[mini(100,floori(float(done)*100.0/float(total))),float(done)/1048576.0,float(total)/1048576.0]
 		if loading_counts.text!=detail: loading_counts.text=detail
 	if generation_task!=null and is_instance_valid(loading_compute) and Time.get_ticks_msec()>=loading_sample_at:
 		loading_sample_at=Time.get_ticks_msec()+500

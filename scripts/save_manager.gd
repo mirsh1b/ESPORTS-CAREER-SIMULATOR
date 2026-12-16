@@ -6,6 +6,7 @@ const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 
 signal save_finished(path: String, success: bool)
 const RETRY_DELAY_MS := 3000
+const Rows = preload("res://scripts/career_row_codec.gd")
 const Codec = preload("res://scripts/career_save_codec.gd")
 const StreamCheckpoint = preload("res://scripts/career_checkpoint_stream.gd")
 const CheckpointIndex = preload("res://scripts/career_checkpoint_index.gd")
@@ -688,8 +689,8 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 		else:
 			_verified_backup_digests[absolute]=FileAccess.get_sha256(backup)
 	# Preserve floating-point match inputs exactly for seeded LIVE replay.
-	# The compressed container, JSON schema and atomic backup protocol stay
-	# unchanged; older saves remain readable at their stored precision.
+	# Old checkpoints retain their precision. Both formats use the same
+	# independent verification, staging and atomic backup protocol.
 	# Compress sealed cold pages here, not during gameplay or snapshot copying.
 	# The prepared career owns only replacement branches; the live input stays unchanged.
 	_report_write("Упаковываем архивы и записываем изменения.")
@@ -716,12 +717,11 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 			_report_write("Восстанавливаем резервную копию.")
 			streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute,previous,frozen_archive)
 		expected_digest=str(streamed.get("digest",""))
-	# The old codec is always a safe fallback, including unknown legacy shapes
-	# or an interrupted/ineligible frame reuse. No alternate save format.
+	# Only ordinary JSON branches may use the legacy fallback.
 	if expected_digest.is_empty():
 		# An indexed runtime page can only be emitted through the streaming
 		# writer. Never fall back to JSON.stringify on an Object locator.
-		if ColdArchive.has_disk_pages(disk_career):
+		if ColdArchive.has_disk_pages(disk_career) or StreamCheckpoint.compact_capture(disk_career):
 			DirAccess.remove_absolute(temp)
 			return false
 		streamed={}
@@ -1004,21 +1004,11 @@ func queue_social_save(career: Dictionary) -> bool:
 		return true
 	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
 
-# Only detached, ordinary row dictionaries may go through the pool. Never
-# give a job the career, a JSON frame builder, a node or a file handle.
-class ExitRowJob:
-	var detached: Dictionary
-	var json := ""
-	var task := -1
-	var encode_usec := 0
-
-	func encode() -> void:
-		var started:=Time.get_ticks_usec()
-		json=JSON.stringify(detached,"",true,true)
-		encode_usec=Time.get_ticks_usec()-started
-		detached={}
-
-const EXIT_SLICE_USEC:=16000
+# Paused capture uses a strictly synchronous fork/join: the owner cannot
+# yield, unpause, clear or mutate any row until ALL jobs have joined.
+# Jobs borrow one read-only row and return text. Nothing live reaches
+# the asynchronous disk writer. No Node/scene-tree access from the pool.
+const EXIT_SLICE_USEC:=24000
 const EXIT_TABLE_LABELS:={"faceit_players":"Игроки и статистика","identity_knowledge_v1":"Знакомства и встречи","match_archive":"История матчей"}
 const EXIT_HELPER_RESERVE:=1536*1024*1024
 
@@ -1026,7 +1016,7 @@ func _exit_helpers() -> int:
 	if OS.has_feature("web") or OS.get_processor_count()<4: return 0
 	if int(OS.get_memory_info().get("available",-1))<EXIT_HELPER_RESERVE: return 0
 	# Keep room for the previous writer and the main thread.
-	return mini(3, OS.get_processor_count()-2)
+	return mini(5, OS.get_processor_count()-2)
 
 func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) -> void:
 	if total<=0: return
@@ -1042,26 +1032,24 @@ func _exit_row(rows: Variant,keys: Array,i: int,roster: bool) -> Variant:
 	return DerivedData._profile(row) if roster and row is Dictionary else row
 
 func _append_exit_row(out: StreamCheckpoint.CapturedRows,keys: Array,i: int,encoded: String) -> void:
-	if i>0: out.append(",")
+	if i>0: out.append(",\n" if out.compact else ",")
 	if not keys.is_empty(): out.append(JSON.stringify(keys[i],"",true,true)+":")
 	out.append(encoded)
 
-# At most three independent rows in flight; always encode the final row
-# locally. Join the whole batch IN ORDER before a yield, pause/slot check or
-# return. Probe local row lengths and actual copy costs to avoid paying
-# pool overhead for small rows or keeping the pool if cloning dominates.
+# Join the whole batch in order before a yield or an ownership check.
+# Always process the last row locally, including if dispatch fails.
 func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,guard: Dictionary,archive_maps: bool=false) -> bool:
 	var tree:=get_tree()
 	var live: Dictionary=guard["live"]
 	var key: String=guard["field"]
 	var roster:=key=="faceit_players"
+	out.compact=guard.get("compact",false) and key in Rows.FIELDS
+	var field:=key if out.compact else ""
 	var count: int=rows.size()
 	var start_ms:=Time.get_ticks_msec()
 	var helpers:=_exit_helpers()
-	var jobs: Array[ExitRowJob]=[]
+	var jobs: Array[StreamCheckpoint.RowJob]=[]
 	var probe:=false
-	var copied_usec:=0
-	var encoded_usec:=0
 	var waited_usec:=0
 	var completed:=0
 	var next_memory_check:=Time.get_ticks_msec()+1000
@@ -1071,19 +1059,18 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	for i in range(count):
 		var row: Variant=_exit_row(rows,keys,i,roster)
 		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
-			var job:=ExitRowJob.new()
-			var started:=Time.get_ticks_usec()
-			job.detached=row.duplicate(true)
-			copied_usec+=Time.get_ticks_usec()-started
-			job.task=WorkerThreadPool.add_task(job.encode,true,"Career JSON row")
+			var job:=StreamCheckpoint.RowJob.new()
+			job.field=field
+			job.borrowed=row
+			job.task=WorkerThreadPool.add_task(job.run,true,"Career JSON row")
 			if job.task>=0:
 				jobs.append(job)
 				continue
 			helpers=0
-		var encoded:=JSON.stringify(row,"",true,true)
-		probe=encoded.length()>=4096 and encoded.length()<=StreamCheckpoint.FRAME_CHARS
+		var encoded:=Rows.encode(field,row)
+		probe=encoded.length()>=2048 and encoded.length()<=StreamCheckpoint.FRAME_CHARS*4
 		for j in range(jobs.size()):
-			var pending: ExitRowJob=jobs[j]
+			var pending: StreamCheckpoint.RowJob=jobs[j]
 			var index: int=i-jobs.size()+j
 			var part: String=""
 			var wait_started:=Time.get_ticks_usec()
@@ -1091,16 +1078,14 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			waited_usec+=Time.get_ticks_usec()-wait_started
 			if joined==OK:
 				part=pending.json
-				encoded_usec+=pending.encode_usec
 				completed+=1
 			if part.is_empty():
 				# No await since dispatch: the original paused row is still current.
 				helpers=0
-				part=JSON.stringify(_exit_row(rows,keys,index,roster),"",true,true)
+				part=Rows.encode(field,_exit_row(rows,keys,index,roster))
 			_append_exit_row(out,keys,index,part)
 		jobs.clear()
 		_append_exit_row(out,keys,i,encoded)
-		if completed>=8 and copied_usec>=encoded_usec: helpers=0
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
 			out.join_staged()
 			_capture_status(guard,i+1,count)
@@ -1124,10 +1109,45 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		print("SAVE EXIT | ",key," | ",Time.get_ticks_msec()-start_ms," ms | rows=",count," worker_rows=",completed," raw_bytes=",out.raw_bytes," buffer_bytes=",out.buffer_bytes)
 	return true
 
-# A settled exit must not deep-clone the rest of the world after capturing
-# the roster. A single social/training ledger can itself exceed the remaining
-# RAM. Keep these private strings/bytes on the same paused boundary, never
-# let a background thread read a live container, and re-check every yield.
+# Group many small dictionary rows into a single task. Binary output, row
+# order and the enclosing JSON punctuation remain under the owner's control.
+class ExitSlice:
+	var values: Array=[]
+	var names: PackedStringArray=[]
+	var text: String
+	var task: int=-1
+	func encode() -> void:
+		var parts:=PackedStringArray()
+		for i in values.size():
+			var prefix: String="" if names.is_empty() else JSON.stringify(names[i])+":"
+			parts.append(prefix+JSON.stringify(values[i],"",true,true))
+		text=",".join(parts)
+
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int) -> int:
+	var slices: Array[ExitSlice]=[]
+	var cursor:=first
+	for lane in range(helpers+1):
+		var job:=ExitSlice.new()
+		for i in range(cursor,mini(rows.size(),cursor+24)):
+			if keys.is_empty():
+				job.values.append(rows[i])
+			else:
+				job.names.append(keys[i])
+				job.values.append(rows[keys[i]])
+		cursor+=job.values.size()
+		slices.append(job)
+		if lane==helpers or cursor==rows.size():
+			job.encode()
+			break
+		job.task=WorkerThreadPool.add_task(job.encode,true,"Career JSON batch")
+		if job.task<0: job.encode()
+	for job in slices:
+		if job.task>=0 and WorkerThreadPool.wait_for_task_completion(job.task)!=OK: job.encode()
+		if first>0: out.append(",")
+		out.append(job.text)
+		first+=job.values.size()
+	return cursor
+
 func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: int,guard: Dictionary) -> bool:
 	var array:=rows is Array
 	var keys: Array=[]
@@ -1139,19 +1159,25 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 		keys.sort()
 	var count:int=rows.size()
 	out.append("[" if array else "{")
-	for i in range(count):
-		if i>0: out.append(",")
-		if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
-		var item: Variant=rows[i] if array else rows[keys[i]]
-		# Traverse large children one level further instead of creating one
-		# serialized string for a whole nested archive / training history.
-		if depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
-			if not await _capture_exit_rows(out,item,depth-1,guard): return false
+	var helpers:=_exit_helpers() if depth==1 and count>=256 else 0
+	var i:=0
+	while i<count:
+		if helpers>0:
+			i=_capture_exit_batch(out,rows,keys,i,helpers)
 		else:
-			out.append(JSON.stringify(item,"",true,true))
+			if i>0: out.append(",")
+			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")
+			var item: Variant=rows[i] if array else rows[keys[i]]
+			# Traverse large children one level further instead of creating one
+			# serialized string for a whole nested archive / training history.
+			if depth>1 and (item is Array or item is Dictionary) and item.size()>=StreamCheckpoint.LARGE_ROWS:
+				if not await _capture_exit_rows(out,item,depth-1,guard): return false
+			else:
+				out.append(JSON.stringify(item,"",true,true))
+			i+=1
 		if Time.get_ticks_usec()>=int(guard["deadline"]):
 			out.join_staged()
-			_capture_status(guard,i+1,count,depth<2)
+			_capture_status(guard,i,count,depth<2)
 			var tree:=get_tree()
 			await tree.process_frame
 			var live: Dictionary=guard["live"]
@@ -1230,7 +1256,7 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 				archive[child]=block
 			snapshot[key]=archive
 			continue
-		var field:=StreamCheckpoint.CapturedRows.new(key,true)
+		var field:=StreamCheckpoint.CapturedRows.new(key,true,guard.get("compact",false))
 		if not await _capture_exit_rows(field,value,2,guard): return {}
 		if not field.finish(): return {}
 		snapshot[key]=field
@@ -1257,6 +1283,7 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 		if not _capture_current(guard) or not _readable(career): return false
 	var pending_before:=_pending_social_snapshot
 	var source:=career.duplicate()
+	guard["compact"]=StreamCheckpoint.compact_tables(source)
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):
 		for key in StreamCheckpoint.CAPTURE_FIELDS:
@@ -1271,7 +1298,7 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 				keys=rows.keys()
 				if not keys.all(func(k: Variant) -> bool: return k is String): continue
 				keys.sort()
-			var capture:=StreamCheckpoint.CapturedRows.new(key,true)
+			var capture:=StreamCheckpoint.CapturedRows.new(key,true,guard.get("compact",false))
 			guard["field"]=key
 			guard["label"]=EXIT_TABLE_LABELS.get(key,"Данные карьеры")
 			if not await _capture_exit_table(capture,rows,keys,guard): return false
@@ -1561,7 +1588,9 @@ func _scan_slot_summary(slot: int,path: String,disk_only: bool=false,read_only: 
 	var parsed: Dictionary=selected.get("data",{})
 	var source: String=selected.get("path","")
 	selected.clear()
-	if not read_only and not parsed.is_empty() and int(parsed.get("combat_history_recovery_v1", 0)) < int(CombatHistoryRecovery.VERSION):
+	# A pending save/backup must reach repair_slot byte-for-byte. Migrating
+	# while listing it would overwrite the very file needed after a crash.
+	if not read_only and source==path and not parsed.is_empty() and int(parsed.get("combat_history_recovery_v1", 0)) < int(CombatHistoryRecovery.VERSION):
 		parsed = _migrate_combat_history_save(path,parsed,source,"",disk_only)
 		if parsed.is_empty():
 			return {"signature":_slot_signature(path),"info":{"slot":slot,"occupied":true,"damaged":true},"source":source,"combat_history_version":0}
@@ -1688,7 +1717,7 @@ func slot_preview_is_expensive(slot: int) -> bool:
 		if file==null: continue
 		var bytes := file.get_length()
 		var magic := file.get_buffer(4).get_string_from_ascii() if bytes>=4 else ""
-		var raw_bytes := file.get_64() if magic in [Codec.MAGIC,Codec.CHUNK_MAGIC] and bytes>=12 else bytes
+		var raw_bytes := file.get_64() if magic in [Codec.MAGIC,Codec.CHUNK_MAGIC,Codec.TABLE_MAGIC] and bytes>=12 else bytes
 		file.close()
 		if raw_bytes>=64*1024*1024 or bytes>=8*1024*1024: return true
 	return false

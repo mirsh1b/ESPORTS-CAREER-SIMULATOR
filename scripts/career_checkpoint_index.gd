@@ -1,6 +1,6 @@
 extends RefCounted
 
-# A disposable sidecar for direct reads of individual cold pages in NRZ2.
+# A disposable sidecar for direct reads of individual cold pages in NRZ2/NRZ3.
 # It contains offsets and IDs, never the only copy of a match or its proof.
 # Older readers and launcher backups remain independent of this index.
 const Codec = preload("res://scripts/career_save_codec.gd")
@@ -93,7 +93,7 @@ static func read_record(path: String,match_id: String) -> Dictionary:
 static func _read_record_from_file(source: FileAccess,meta: Dictionary,frames: Array,match_id: String) -> Dictionary:
 	var size := source.get_length()
 	if size<=Codec.HEADER_BYTES or size!=int(meta["file_bytes"]): return {}
-	if source.get_buffer(4).get_string_from_ascii()!=Codec.CHUNK_MAGIC or source.get_64()!=int(meta["raw_bytes"]) or source.get_buffer(64).get_string_from_ascii()!=meta["digest"]: return {}
+	if not Codec.chunked(source.get_buffer(4).get_string_from_ascii()) or source.get_64()!=int(meta["raw_bytes"]) or source.get_buffer(64).get_string_from_ascii()!=meta["digest"]: return {}
 	var raw := PackedByteArray()
 	var next_offset := -1
 	for frame in frames:
@@ -114,6 +114,7 @@ static func _read_record_from_file(source: FileAccess,meta: Dictionary,frames: A
 		raw.append_array(block)
 	var page: Variant=JSON.parse_string(raw.get_string_from_utf8())
 	if not page is Dictionary: return {}
+	if page.get("records") is Dictionary: Cold.restore_counter_types(page["records"])
 	var records := Cold._decode_page(page)
 	var record: Variant=records.get(match_id)
 	return record if record is Dictionary else {}

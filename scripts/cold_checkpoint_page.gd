@@ -40,7 +40,7 @@ func _read(path: String) -> Dictionary:
 func _read_open(source: FileAccess) -> Dictionary:
 	var size:=source.get_length()
 	if size!=int(_header["file_bytes"]) or size<=Codec.HEADER_BYTES or _frames.is_empty() or _frames.size()>MAX_FRAMES: return {}
-	if source.get_buffer(4).get_string_from_ascii()!=Codec.CHUNK_MAGIC or source.get_64()!=int(_header["raw_bytes"]) or source.get_buffer(64).get_string_from_ascii()!=_header["digest"]: return {}
+	if not Codec.chunked(source.get_buffer(4).get_string_from_ascii()) or source.get_64()!=int(_header["raw_bytes"]) or source.get_buffer(64).get_string_from_ascii()!=_header["digest"]: return {}
 	var raw:=PackedByteArray()
 	var next_offset:=-1
 	for frame in _frames:

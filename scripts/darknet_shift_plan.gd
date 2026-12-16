@@ -52,6 +52,27 @@ static func slots_in_windows(ranges: Array) -> Array:
 			result.append(minute)
 	return result
 
+# The caller supplies the sorted, half-open spans from windows(). Snap
+# inward to the same full 15-minute slots as slots_in_windows(), and join
+# only contiguous slots. Do not materialize a slot array or an availability
+# dictionary for a solo forecast. Paired and live scheduling still use slots.
+static func map_capacity_in_windows(ranges: Array,budget: int=540) -> int:
+	var cap:=floori(float(maxi(0,budget))/MINUTES)
+	if cap==0: return 0
+	var maps:=0
+	var run_start:=0
+	var run_end:=0
+	for span: Vector2i in ranges:
+		var first:=ceili(float(maxi(0,span.x))/STEP)*STEP
+		var end:=floori(float(mini(1440,span.y))/STEP)*STEP
+		if end<=first: continue
+		if first>run_end:
+			maps+=floori(float(run_end-run_start)/MINUTES)
+			if maps>=cap: return cap
+			run_start=first
+		run_end=maxi(run_end,end)
+	return mini(cap,maps+floori(float(run_end-run_start)/MINUTES))
+
 static func choose(token: String,day: int,lead: Array,partner: Array=[],paired: bool=false,not_before: int=0) -> Dictionary:
 	var other: Dictionary={}
 	if paired:

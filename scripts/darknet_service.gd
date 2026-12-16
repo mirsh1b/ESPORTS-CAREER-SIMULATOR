@@ -423,8 +423,7 @@ static func npc_capacity_curves(c: Dictionary,person: Dictionary,day: int,days: 
 	for offset in range(days+1):
 		var at:=day+offset
 		var minute:=int(c.get("calendar",{}).get("minute",0)) if offset==0 and at==int(c.get("day",0)) else 0
-		var slots:=Work._slots(p,at,c,minute)
-		var possible:=Shift.map_capacity(slots,[],false,540)
+		var possible:=Work.solo_capacity(p,at,c,minute)
 		for budget in budgets:
 			var count:=mini(possible,int(budget_caps[budget]))
 			result[budget].append(int(result[budget][-1])+count)

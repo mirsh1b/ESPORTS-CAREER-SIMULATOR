@@ -297,13 +297,21 @@ static func relationship_summary(s: Dictionary,worker: String) -> Dictionary:
 static func repeat_interest(row: Dictionary) -> int:
 	return 60 if int(row.get("done",0))>0 and not str(row.get("preferred","")).is_empty() and str(row.get("last_status","")) in ["COMPLETED","UNASSIGNED"] else 0
 
-static func _slots(person: Dictionary,day: int,c: Dictionary={},from_minute: int=0) -> Array:
+static func _forecast_windows(person: Dictionary,day: int,c: Dictionary,from_minute: int) -> Array:
 	if person.is_empty(): return []
 	var activity=load("res://scripts/npc_activity.gd")
 	if activity.personal_day_off(person,day) or activity.rating_reaction(person,day)=="REST": return []
 	# Subtract only actual and expected occupied time, not entire match days.
 	if not c.is_empty() and activity.Injuries.blocked(person,day): return []
-	return Shift.slots_in_windows(activity.forecast_ranked_windows(person,day,from_minute,c))
+	return activity.forecast_ranked_windows(person,day,from_minute,c)
+
+static func _slots(person: Dictionary,day: int,c: Dictionary={},from_minute: int=0) -> Array:
+	var windows:=_forecast_windows(person,day,c,from_minute)
+	return windows if windows.is_empty() else Shift.slots_in_windows(windows)
+
+static func solo_capacity(person: Dictionary,day: int,c: Dictionary,from_minute: int) -> int:
+	var windows:=_forecast_windows(person,day,c,from_minute)
+	return 0 if windows.is_empty() else Shift.map_capacity_in_windows(windows)
 
 # Forecast actual free hours without committing an appointment, advancing
 # the calendar or copying the whole career. Each row is a real contiguous

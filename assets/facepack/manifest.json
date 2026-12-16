@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1474,
+  "count": 1479,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -11370,6 +11370,56 @@
         320,
         320
       ]
+    },
+    {
+      "id": "npc_900483",
+      "name": "Bandurka",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "db937e48705382d295463f175284898a33db6d22",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900484",
+      "name": "avice",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "b923ed33c3331af44e897ded7178cbd582af945e",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900485",
+      "name": "8urd1DON",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "ecfef05d8d337941cf24d915e4ba28e33d7be1dc",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900486",
+      "name": "Chr1swave",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "6e0d6fbb6fd2e4dde2e2bc797e500606364a7bde",
+      "size": [
+        320,
+        320
+      ]
+    },
+    {
+      "id": "npc_900487",
+      "name": "relaxcis",
+      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
+      "git_blob": "020239402e113586fe0dac6cb55eda4ee5f7085d",
+      "size": [
+        320,
+        320
+      ]
     }
   ],
   "special_portraits": [
@@ -11415,5 +11465,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1480
+  "total_unique_portraits": 1485
 }

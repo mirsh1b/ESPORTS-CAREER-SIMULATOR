@@ -4,6 +4,7 @@ extends RefCounted
 ## Never move directory data to the career or reuse the initial game rosters.
 const RosterMatches = preload("res://scripts/hltv_teams/roster_matches.gd")
 const Series = preload("res://scripts/hltv_statistics/series_index.gd")
+const Titles = preload("res://scripts/hltv_teams/titles.gd")
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const Page = preload("res://scripts/hltv_teams/directory.gd")
 const Scene = preload("res://scripts/hltv_scene_ui.gd")
@@ -76,6 +77,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var pro:=Contracts.state(ui.career)
 	var own:=str(pro["contract"].get("tag",""))
 	var index:=Scene.rank_index(rankings)
+	var titles:=Titles.by_team(ui.career)
 	var cycle := Cups.Data.tier_cycle(ui.career)
 	var teams:Array=[]
 	var thresholds:Dictionary={}
@@ -93,6 +95,9 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 			item["previous_tier"] = str(cycle.get("moved",{}).get(tag,""))
 			for field in ["rank","points","wins","series","titles","prize"]:
 				if rank.has(field): item[field]=rank[field]
+			var recorded:Array=titles.get(tag,[])
+			item["recent_titles"]=recorded.slice(0,2)
+			item["trophy_counts"]=Titles.tally(recorded)
 			if not ranking and tier==t: _lineup(ui,item)
 			teams.append(item)
 	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"cycle":int(cycle.get("played",0)),"cycle_length":Cups.Divisions.ROUNDS,"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
@@ -189,6 +194,7 @@ static func _route(key: String,payload: Dictionary,ui) -> void:
 		"PROFILE": ui._open_context_profile(str(payload.id))
 		"METRICS": Scene.open_player(ui,str(payload.id))
 		"CUP": Scene._open_cup(ui,str(payload.tier))
+		"TITLES": Titles.open(ui,str(payload.tag),int(payload.get("count",-1)),str(payload.get("focus","")))
 		"MEETING":
 			ui.set_meta("hltv_meeting_origin",_meetings_origin(ui,"MeetingMap_"+str(payload.id)))
 			Scene.open_results(ui,int(payload.id))

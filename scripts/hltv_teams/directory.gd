@@ -5,6 +5,7 @@ const K = preload("res://scripts/hltv_teams/kit.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const Rules = preload("res://scripts/hltv_scene_ui.gd")
 const Detail = preload("res://scripts/hltv_teams/detail.gd")
+const Titles = preload("res://scripts/hltv_teams/titles.gd")
 const Community = preload("res://scripts/hltv_teams/community.gd")
 const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
@@ -486,9 +487,21 @@ func _row(club: Dictionary,h: float) -> void:
 		K.txt(b,K.number(club,"rating"),at.call(4)-43,0,86,h,19,K.INK,false,K.MID)
 		var played:=K.number(club,"wins")+" / "+K.number(club,"series") if club.has("wins") else "—"
 		K.txt(b,played,at.call(5)-69,0,138,h,19,K.INK,false,K.MID)
-		var trophies:=int(club.get("titles",0))
-		K.icon(b,"cup",at.call(6)-32,h*0.5-11,22,K.GOLD if trophies>0 else K.DIM)
-		K.txt(b,K.number(club,"titles"),at.call(6)-1,0,48,h,18,K.GOLD if trophies>0 else K.MUTED,true)
+		var trophies:=int(club.get("titles",-1))
+		var counts:Dictionary=club.get("trophy_counts",{})
+		var caption:="Трофеи: "+str(club.name)+" · "+K.number(club,"titles")
+		var focus:="HLTVRankingTrophies_"+str(club.tag)
+		var trophy:=K.btn(b,caption+"\n"+Titles.caption_count(counts,trophies)+"\nОткрыть список турниров",at.call(6)-56,(h-43)*0.5,112,43,
+			_send.bind("TITLES",{"tag":club.tag,"count":trophies,"focus":focus}),Color("#132435"),K.LINE,6,K.SELECTED)
+		trophy.name=focus
+		trophy.accessibility_name=trophy.tooltip_text
+		trophy.set_meta("trophy_counts",counts)
+		K.icon(trophy,"cup",13,5,16,K.MUTED if trophies>0 else K.DIM)
+		var unknown:=int(counts.get("?",0))+maxi(0,trophies-int(counts.get("archive",0)))
+		var total:=K.number(club,"titles")+("  ·  ?%d"%unknown if unknown>0 else "")
+		K.txt(trophy,total,31,1,65,21,15,K.INK,true,K.MID)
+		K.icon(trophy,"chev",96,7,10,K.SKY)
+		Titles.tier_counts(trophy,counts,1,22,111,19,11)
 	else:
 		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,22,K.WHITE,true,K.MID)
 		var mid:float=at.call(3)

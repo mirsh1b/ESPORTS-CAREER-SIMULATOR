@@ -211,7 +211,7 @@ static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Di
 				edition=str(board.cup_index.by_map.get(int(opts["match"]),CupIndex.ALL))
 			_group(ui,body,opts,key,str(d.name),edition)
 			return
-		"match": _queue_map_link(ui,body,opts,int(d.id),str(d.get("focus","")));return
+		"match": _queue_map_link(ui,body,opts,int(d.id),str(d.get("focus","")),bool(d.get("series_peer",false)));return
 		"series":
 			if not key.is_empty():_series(ui,body,opts,key,str(d.get("focus","")))
 			return
@@ -337,17 +337,26 @@ static func _player(ui,body: VBoxContainer,opts: Dictionary,id: String,player_na
 	var days:=int(opts.get("days",0)) if opts.view=="players" else 0
 	_enter(ui,body,opts,"player",{"player":id,"player_name":player_name,"history_days":days,"history_map":"","history_outcome":"","history_order":"date"})
 
-static func _queue_map_link(ui,body: VBoxContainer,opts: Dictionary,id: int,focus:String="") -> void:
+static func _queue_map_link(ui,body: VBoxContainer,opts: Dictionary,id: int,focus:String="",series_peer:bool=false) -> void:
 	if id<=0 or body.has_meta("hltv_pending_map_link"): return
 	# Detaching the pressed row destroys its mouse/focus target. Finish this
 	# input packet before replacing the sheet and coalesce duplicate activation.
 	body.set_meta("hltv_pending_map_link",true)
-	_open_queued_map.call_deferred(ui,body,opts,id,int(body.get_meta("hltv_render_epoch",0)),focus)
+	_open_queued_map.call_deferred(ui,body,opts,id,int(body.get_meta("hltv_render_epoch",0)),focus,series_peer)
 
-static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epoch: int,focus:String) -> void:
+static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epoch: int,focus:String,series_peer:bool) -> void:
 	if not is_instance_valid(ui) or not is_instance_valid(body) or not body.is_inside_tree() or body.is_queued_for_deletion(): return
 	body.remove_meta("hltv_pending_map_link")
 	if epoch!=int(body.get_meta("hltv_render_epoch",0)): return
+	var stack:Array=opts.back
+	if series_peer and opts.view=="match" and not stack.is_empty() and stack.back().view=="series":
+		# Sibling tabs keep a single map level; Back still restores the
+		# aggregate and focuses the exact last map tab.
+		stack.back()["return_focus"]=focus
+		opts["match"]=id
+		_render(ui,body,opts)
+		_scroll(ui,0)
+		return
 	_match(ui,body,opts,id,focus)
 
 static func _match(ui,body: VBoxContainer,opts: Dictionary,id: int,source_focus:String="") -> void:
@@ -1087,6 +1096,15 @@ static func _match_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 	if report.is_empty():
 		body.add_child(ui._label("Эта карта больше не хранится в архиве.",14,MUTED,false))
 		return
+	var stack:Array=opts.back
+	if not stack.is_empty() and stack.back().view=="series":
+		var registry:=SeriesIndex.catalog(ui.career,HLTVDirectory.archive_cache(ui),board.cup_index)
+		var series:Dictionary=registry.by_key.get(str(stack.back().get("series","")),{})
+		if not series.is_empty():
+			for tile:Dictionary in series.games:
+				if int(tile.id)==id:
+					SeriesSheet.build_tabs(body,series,_sheet_action.bind(ui,body,opts),id)
+					break
 	var box := panel(ui,body)
 	box.name="HLTVBroadcastMatch"
 	box.set_meta("official_map_serial",id)

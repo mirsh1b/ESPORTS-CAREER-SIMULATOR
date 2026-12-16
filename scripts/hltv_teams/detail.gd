@@ -4,6 +4,7 @@ const Meetings = preload("res://scripts/hltv_teams/meetings.gd")
 const K = preload("res://scripts/hltv_teams/kit.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
+const Titles = preload("res://scripts/hltv_teams/titles.gd")
 const MATCH_HELP := "Матчи за клуб с последнего перехода или возвращения.\nУчитываются только выходы игрока на официальные карты.\nСерия BO3 — один матч. Замены партнёров не обнуляют счётчик.\n«—» означает, что дата перехода или архив неполны."
 const DATA := [
 	["Матчи за клуб","club_matches",MATCH_HELP],
@@ -12,7 +13,7 @@ const DATA := [
 	["AVG","avg_kills","Среднее число убийств за карту"],
 	["RTG","rating","Рейтинг на официальных картах"],
 ]
-const BANNER:=145.0
+const BANNER:=167.0
 
 static func metric(p: Dictionary,k: String) -> String:
 	if p.get(k)==null: return "—"
@@ -81,6 +82,35 @@ static func _hero(panel: Control,club: Dictionary,w: float,send: Callable,board:
 	b.name="HLTVSceneClub_"+str(club.tag)
 	K.txt(b,"Открыть клуб",14,0,153,56,19,Color("#0e2843"),true,K.MID)
 	K.icon(b,"open",170,17,22,Color("#0e2843"))
+	_recent_titles(frame,club,w,send)
+
+static func _recent_titles(parent:Control,club:Dictionary,w:float,send:Callable)->void:
+	var rail:=K.block(parent,17,124,w-34,30,Color("#0c1a2b"),Color("#3a4b64"),6)
+	var recent:Array=club.get("recent_titles",[])
+	var tag:=str(club.tag)
+	var focus:="HLTVPreviewTrophies_"+tag
+	K.icon(rail,"cup",9,6,18,K.MUTED)
+	var count:=int(club.get("titles",-1))
+	var tallies:Dictionary=club.get("trophy_counts",{})
+	K.txt(rail,"Титулы "+K.number(club,"titles"),34,0,90,30,14,K.INK,true)
+	Titles.tier_counts(rail,tallies,124,0,127,30,13)
+	var all:=K.btn(rail,"Выигранные турниры клуба "+str(club.name)+"\n"+Titles.caption_count(tallies,count),w-153,1,118,28,
+		send.bind("TITLES",{"tag":tag,"count":count,"focus":focus}),K.SELECTED,K.LINE,5,K.HIGH)
+	all.name=focus
+	all.accessibility_name=all.tooltip_text
+	all.set_meta("trophy_counts",tallies)
+	K.txt(all,"Список  ↗",0,0,118,28,14,K.WHITE,true,K.MID)
+	var width:=w-422.0
+	if recent.is_empty():
+		K.txt(rail,"Нет в сохранённом архиве",259,0,width,30,14,K.MUTED)
+		return
+	var shown:=mini(recent.size(),2 if width>=430.0 else 1)
+	var part:=floorf(width/shown)
+	for i in shown:
+		var caption:=Titles.caption(recent[i])
+		var text:=K.txt(rail,caption,259+i*part,0,part-10,30,14,K.INK)
+		text.tooltip_text=caption
+		text.mouse_filter=Control.MOUSE_FILTER_PASS
 
 static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Callable,hint: Callable) -> void:
 	var top:=BANNER+4

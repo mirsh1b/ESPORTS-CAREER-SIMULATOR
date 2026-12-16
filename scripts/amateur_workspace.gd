@@ -27,6 +27,9 @@ var list: VBoxContainer
 var records: Array=[]
 var options: Dictionary={}
 var expanded: String=""
+var expanded_detail: VBoxContainer
+var expanded_toggle: Button
+var expanded_roster_ids: Array=[]
 var pending:=false
 var last_busy:=false
 
@@ -47,7 +50,7 @@ func build() -> void:
 	editing=R.draft(c)
 	active=R.active(c)
 	club=s["amateur"] if active else {}
-	members=R.members(c)
+	members=R.members(c).duplicate()
 	lock=R.recruitment_lock(c)
 	current=str(ui.get_meta("contracts_amateur_section","TEAM"))
 	if current=="MIX": expanded=str(ui.get_meta("contracts_open_mix",""))
@@ -119,10 +122,25 @@ func refresh_visible() -> void:
 	# A live interval can change a friend's rating or a mix while the user
 	# browses. No hidden list is rebuilt and filters retain focus/order.
 	if current not in ["INVITE","MIX"] or not is_instance_valid(list): return
-	var fresh:=Directory.contacts(ui.career,members) if current=="INVITE" else Directory.teams(ui.career,"OWN" if active else lock)
-	if fresh==records and expanded.is_empty(): return
-	records=fresh
-	_page()
+	var c: Dictionary=ui.career
+	if R.recruitment_lock(c)!=lock or R.active(c)!=active or R.members(c)!=members:
+		# An eligibility or membership change affects the page header and
+		# action controls, even when the visible mix rows compare equal.
+		build()
+		return
+	var fresh:=Directory.contacts(c,members) if current=="INVITE" else Directory.teams(c,"OWN" if active else lock)
+	if fresh!=records:
+		records=fresh
+		_page()
+		return
+	if current=="MIX" and not expanded.is_empty():
+		var ids:=_mix_roster(expanded)
+		if ids!=expanded_roster_ids or not is_instance_valid(expanded_detail):
+			_page()
+			return
+		# An unchanged directory does not imply unchanged FACEIT consent or
+		# form. Re-run the canonical roster renderer, not the whole list.
+		_refresh_expanded_roster(ids,D.width(ui))
 
 func clock_controls(force: bool=false) -> void:
 	if not is_instance_valid(contents) or not is_instance_valid(live_tip): return
@@ -277,6 +295,9 @@ func _jump(index: int) -> void:
 	K.top(ui)
 
 func _page() -> void:
+	expanded_detail=null
+	expanded_toggle=null
+	expanded_roster_ids=[]
 	K.clear(list)
 	var width:=D.width(ui)
 	var teams:=current=="MIX"
@@ -441,15 +462,36 @@ func _mix(item: Dictionary,index: int,width: float) -> void:
 	else:
 		_state(row,"Вакансия   ·   4/5" if vacancy and not lock_message.is_empty() else why,width)
 	if key==expanded:
-		var detail:=K.block(list,K.SKY,5)
-		detail.name="AmateurExpandedRoster"
-		var squad: Dictionary=ui.career.get("living_world",{}).get("mixes",{}).get(key,{})
-		var ids: Array=squad.get("roster",[])
-		if ids.is_empty():
-			K.line(ui,detail,"Состав недоступен.",K.DIM)
-		else:
-			Five.build(ui,detail,ids,width-20,Callable(),Callable(),false,true,ids.size())
-			K.line(ui,detail,"Статистика FACEIT показана только для открытых или предоставленных профилей.",K.DIM,13,false,true)
+		expanded_detail=K.block(list,K.SKY,5)
+		expanded_detail.name="AmateurExpandedRoster"
+		expanded_toggle=b
+		_refresh_expanded_roster(_mix_roster(key),width)
+
+func _mix_roster(key: String) -> Array:
+	var squad: Dictionary=ui.career.get("living_world",{}).get("mixes",{}).get(key,{})
+	return squad.get("roster",[])
+
+func _refresh_expanded_roster(ids: Array,width: float) -> void:
+	var focus:=get_viewport().gui_get_focus_owner()
+	var focus_id:=""
+	if is_instance_valid(focus) and expanded_detail.is_ancestor_of(focus):
+		focus_id=str(focus.get_meta("profile_id",""))
+	expanded_roster_ids=ids.duplicate()
+	K.clear(expanded_detail)
+	if ids.is_empty():
+		K.line(ui,expanded_detail,"Состав недоступен.",K.DIM)
+	else:
+		Five.build(ui,expanded_detail,ids,width-20,Callable(),Callable(),false,true,ids.size())
+		K.line(ui,expanded_detail,"Статистика FACEIT показана только для открытых или предоставленных профилей.",K.DIM,13,false,true)
+	if not focus_id.is_empty():
+		for node in expanded_detail.find_children("*","Button",true,false):
+			if node is Button and node.get_meta("profile_id","")==focus_id and node.is_visible_in_tree() and not node.disabled:
+				node.grab_focus()
+				return
+		# After consent is withdrawn, never leave focus on a stale profile
+		# or jump into another player's row.
+		if is_instance_valid(expanded_toggle) and expanded_toggle.is_visible_in_tree():
+			expanded_toggle.grab_focus()
 
 func _expand(key: String) -> void:
 	expanded="" if expanded==key else key

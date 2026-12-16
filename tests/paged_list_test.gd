@@ -41,8 +41,11 @@ func _run() -> void:
 	var wrap_pager := Pager.new()
 	var wrap_body := wrap_pager.setup(240)
 	wrap_host.add_child(wrap_pager)
+	var shared_font:=FontVariation.new()
+	shared_font.base_font=wrap_host.get_theme_default_font()
 	for i in range(100):
 		var row := Label.new()
+		row.add_theme_font_override("font",shared_font)
 		row.name = "Activity%d" % i
 		row.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.text = "Record %03d · 09:00 → 10:00 · Training and calendar activity" % i
@@ -61,6 +64,36 @@ func _run() -> void:
 				reached[row.name]=true
 	assert(reached.size()==100,"Wrapped records skipped")
 	print("PASS wrapped history: 100 unique records across ",pages," stable pages")
+	wrap_pager.select_page(0)
+	var hidden_wrap:=wrap_body.get_child(49) as Label
+	assert(not hidden_wrap.visible)
+	var original_text:=hidden_wrap.text
+	hidden_wrap.text=original_text+" Подробности игрового события и архивного матча.".repeat(60)
+	wrap_pager.select_page(0)
+	assert(wrap_pager.page_count>pages,"Cached wrap must see edits to unseen labels")
+	hidden_wrap.text=original_text
+	wrap_pager.select_page(0)
+	assert(wrap_pager.page_count==pages)
+	shared_font.spacing_top=40
+	wrap_pager.select_page(0)
+	assert(wrap_pager.page_count>pages,"A live change to the same font must invalidate measurement")
+	shared_font.spacing_top=0
+	wrap_pager.select_page(0)
+	assert(wrap_pager.page_count==pages)
+	wrap_pager.next.grab_focus()
+	wrap_pager.next.pressed.emit()
+	assert(wrap_pager.page==1 and root.gui_get_focus_owner()==wrap_pager.next)
+	var anchor: Control
+	for row in wrap_body.get_children():
+		if row.visible:
+			anchor=row
+			break
+	wrap_host.size.x=265
+	await settle()
+	assert(is_instance_valid(anchor) and anchor.visible,"Resize must retain first record from current page")
+	wrap_host.size.x=700
+	await settle()
+	print("PASS hidden text, shared font mutation, keyboard-focus and resize anchor")
 	# Reflow existing controls even when their identities and the list width stay unchanged.
 	var dynamic_pager := Pager.new()
 	var dynamic_body := dynamic_pager.setup(200)

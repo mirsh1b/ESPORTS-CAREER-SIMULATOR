@@ -23,6 +23,16 @@ var _fit_bottom := 24.0
 var _heights: Array[float] = []
 var _language := "en"
 
+# Only wrapping labels shape text synchronously for unseen rows. Keep this
+# bounded per list; compound and still-changing rows use their real minimum.
+const WRAP_CACHE_MIN_ROWS := 16
+const WRAP_CACHE_MAX_ROWS := 512
+var _cache_width := -1.0
+var _cache_wrap := false
+var _wrapped_heights := {}
+var _watched_fonts := {}
+var _used_fonts := {}
+
 static func language_for(node: Node) -> String:
 	while node != null:
 		if node.has_meta("nr_ui_language"):
@@ -130,8 +140,16 @@ func _rebuild() -> void:
 	var rows: Array[Control] = []
 	for node in body.get_children():
 		if node is Control and not node.is_queued_for_deletion(): rows.append(node)
+	# The fast path is strictly for text shaping. Compound controls still
+	# take the original sizing, visibility and page-change path.
+	_cache_wrap=rows.size()>=WRAP_CACHE_MIN_ROWS and rows.size()<=WRAP_CACHE_MAX_ROWS
+	if not _wrapped_heights.is_empty() and (not _cache_wrap or width!=_cache_width or rows!=_rows):
+		_wrapped_heights.clear()
+	_cache_width=width
+	if not _used_fonts.is_empty(): _used_fonts.clear()
 	var heights: Array[float] = []
 	for row in rows: heights.append(_row_height(row,width))
+	if not _watched_fonts.is_empty(): _prune_fonts()
 	var budget := _available_budget()
 	# A single page needs no navigation reserve. Avoid an unnecessary second page.
 	if is_instance_valid(_fit_scroll):
@@ -176,6 +194,25 @@ func _rebuild() -> void:
 	_apply_page(clampi(page,0,page_count-1))
 	_updating = false
 
+func _invalidate_wrapping() -> void:
+	_wrapped_heights.clear()
+	_schedule()
+
+func _watch_font(font: Font) -> void:
+	var id:=font.get_instance_id()
+	_used_fonts[id]=true
+	if _watched_fonts.has(id): return
+	font.changed.connect(_invalidate_wrapping)
+	_watched_fonts[id]=weakref(font)
+
+func _prune_fonts() -> void:
+	for id in _watched_fonts.keys():
+		if _used_fonts.has(id): continue
+		var font:=(_watched_fonts[id] as WeakRef).get_ref() as Font
+		if is_instance_valid(font) and font.changed.is_connected(_invalidate_wrapping):
+			font.changed.disconnect(_invalidate_wrapping)
+		_watched_fonts.erase(id)
+
 func _row_height(row: Control, width: float) -> float:
 	if not row is Label or row.autowrap_mode == TextServer.AUTOWRAP_OFF:
 		return row.get_combined_minimum_size().y
@@ -183,8 +220,18 @@ func _row_height(row: Control, width: float) -> float:
 	var label := row as Label
 	var font := label.get_theme_font("font")
 	var font_size := label.get_theme_font_size("font_size")
-	var style := label.get_theme_stylebox("normal")
-	var available := maxf(1.0,width-style.get_minimum_size().x)
+	var padding := label.get_theme_stylebox("normal").get_minimum_size()
+	var available := maxf(1.0,width-padding.x)
+	var line_spacing:=maxi(0,label.get_theme_constant("line_spacing"))
+	var minimum:=label.custom_minimum_size.y
+	var signature: Array=[]
+	var row_id:=0
+	if _cache_wrap:
+		_watch_font(font)
+		row_id=label.get_instance_id()
+		signature=[font.get_instance_id(),font_size,available,padding.y,label.autowrap_mode,line_spacing,minimum,label.text]
+		var cached: Array=_wrapped_heights.get(row_id,[])
+		if not cached.is_empty() and cached[0]==signature: return float(cached[1])
 	var flags := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND
 	if label.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART:
 		flags |= TextServer.BREAK_ADAPTIVE
@@ -192,7 +239,9 @@ func _row_height(row: Control, width: float) -> float:
 		flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_GRAPHEME_BOUND
 	var height := font.get_multiline_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,available,font_size,-1,flags).y
 	var lines := maxi(1,ceili(height/maxf(1.0,font.get_height(font_size))))
-	return maxf(label.custom_minimum_size.y,ceilf(height+style.get_minimum_size().y+maxi(0,label.get_theme_constant("line_spacing"))*(lines-1)))
+	var measured:=maxf(minimum,ceilf(height+padding.y+line_spacing*(lines-1)))
+	if _cache_wrap: _wrapped_heights[row_id]=[signature,measured]
+	return measured
 
 func select_page(index: int) -> void:
 	if _pages.is_empty(): return

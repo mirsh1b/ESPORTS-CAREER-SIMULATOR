@@ -18,6 +18,7 @@ const PatchData = preload("res://patch_data.gd")
 const WindowsGameProcess = preload("res://windows_game_process.gd")
 const NativeHTTP = preload("res://native_http.gd")
 const GPUProbe = preload("res://gpu_probe.gd")
+const ComputeBenchmarkResult = preload("res://compute_benchmark_result.gd")
 const LauncherHome = preload("res://ui/launcher_home/launcher_home.gd")
 const HomeScene = preload("res://ui/launcher_home/launcher_home.tscn")
 const ORANGE := Color("ff5700")
@@ -1589,26 +1590,14 @@ func _bench_line(report: Dictionary) -> String:
 	var d: Dictionary=r.get("dm",{})
 	return "FACEIT %.0f раунд/с  ·  DM %.0f событий/с  ·  p95 %.1f / %.1f мс" % [float(f.get("per_second",0)),float(d.get("events_per_second",0)),float(f.get("p95_ms",0)),float(d.get("p95_ms",0))]
 
-func _bench_advice() -> String:
+func _bench_comparison() -> Dictionary:
+	if not _bench_report_valid(bench_cpu) or not _bench_report_valid(bench_cuda): return {}
+	return ComputeBenchmarkResult.compare(bench_cpu,bench_cuda)
+
+func _bench_advice(comparison: Variant = null) -> String:
 	if not bench_message.is_empty(): return bench_message
-	if not _bench_report_valid(bench_cpu) or not _bench_report_valid(bench_cuda): return ""
-	var cpu: Dictionary=bench_cpu["results"]
-	var gpu: Dictionary=bench_cuda["results"]
-	var ratios: Array[float]=[]
-	var accepted:=0
-	var total:=0
-	for k in ["faceit","dm"]:
-		var a: Dictionary=cpu[k]
-		var b: Dictionary=gpu[k]
-		if a.get("reference_sha256")!=b.get("reference_sha256") or int(b.get("mismatch",0))>0 or bool(b.get("quarantined",false)):
-			return "CPU Stable · проверка точности CUDA не пройдена"
-		accepted+=int(b.get("gpu_jobs",0))
-		total+=int(b.get("jobs",0))
-		ratios.append(float(b["per_second"])/maxf(0.001,float(a["per_second"])))
-	if accepted==0: return "CPU Stable · GPU не принят планировщиком в этом прогоне"
-	var score:=sqrt(ratios[0]*ratios[1])
-	var recommend:="CUDA Beta" if score>=1.08 and minf(ratios[0],ratios[1])>=0.95 else "CPU Stable"
-	return "%s · FACEIT %+.0f%% / DM %+.0f%% · GPU %.1f%% задач"%[recommend,(ratios[0]-1.0)*100.0,(ratios[1]-1.0)*100.0,100.0*accepted/maxi(1,total)]
+	var result: Dictionary = _bench_comparison() if comparison==null else comparison
+	return str(result.get("advice",""))
 
 func _bench_render() -> void:
 	var dialog:=get_node_or_null("CudaComputeMode") as AcceptDialog
@@ -1638,25 +1627,17 @@ func _bench_render() -> void:
 	if _bench_report_valid(bench_cpu): stage.tooltip_text=str(bench_cpu.get("cpu",""))+" · SHA "+bench_commit.left(12)
 	stage.mouse_filter=Control.MOUSE_FILTER_PASS
 	cpu_line.text="CPU    "+_bench_line(bench_cpu)
-	gpu_line.text="CUDA  "+_bench_line(bench_cuda)
+	var comparison := _bench_comparison()
+	var detail := str(comparison.get("detail",""))
+	gpu_line.text=detail if not detail.is_empty() else "CPU + CUDA  "+_bench_line(bench_cuda)
 	var cpu_bar:=dialog.find_child("BenchmarkCPUBar",true,false) as ProgressBar
 	var cuda_bar:=dialog.find_child("BenchmarkCUDABar",true,false) as ProgressBar
 	var cpu_score:=1.0 if _bench_report_valid(bench_cpu) else 0.0
-	var cuda_score:=0.0
-	if cpu_score>0.0 and _bench_report_valid(bench_cuda):
-		var cpu_rows: Dictionary=bench_cpu["results"]
-		var gpu_rows: Dictionary=bench_cuda["results"]
-		var ratios: Array[float]=[]
-		for k in ["faceit","dm"]:
-			var cr: Dictionary=cpu_rows[k]
-			var gr: Dictionary=gpu_rows[k]
-			if cr.get("reference_sha256")==gr.get("reference_sha256") and int(gr.get("mismatch",0))==0 and not bool(gr.get("quarantined",false)):
-				ratios.append(float(gr["per_second"])/float(cr["per_second"]))
-		if ratios.size()==2: cuda_score=sqrt(ratios[0]*ratios[1])
+	var cuda_score:=float(comparison.get("score",0.0))
 	var max_score:=maxf(1.0,cuda_score)
 	if is_instance_valid(cpu_bar): cpu_bar.value=100.0*cpu_score/max_score
 	if is_instance_valid(cuda_bar): cuda_bar.value=100.0*cuda_score/max_score
-	advice.text=_bench_advice()
+	advice.text=_bench_advice(comparison)
 	advice.visible=not advice.text.is_empty() and (bench_active or advice.text!=stage.text)
 	advice.tooltip_text=advice.text
 	advice.mouse_filter=Control.MOUSE_FILTER_PASS

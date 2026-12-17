@@ -323,6 +323,7 @@ static func _club_row(ui,parent: Control,team: Dictionary,rank: Dictionary,contr
 		tile.add_child(player)
 		player_metrics(ui,tile,id,member)
 	if lineup.is_empty(): text(ui,roster,"Состав пока не опубликован",12,MUTED)
+	preload("res://scripts/club_staff_ui.gd").bar(body,tag,true)
 
 # The catalog spends its space on clubs, not repeated headings and card chrome.
 static var _compact_styles: Dictionary={}
@@ -452,6 +453,7 @@ static func compact_club_row(ui,parent: Control,team: Dictionary,rank: Dictionar
 	var lineup: Array=team["_ui_lineup"] if not human and team.has("_ui_lineup") else Pro.lineup(ui.career,team,human)
 	for member in lineup: compact_player(ui,roster,member,index,context)
 	if lineup.is_empty(): text(ui,roster,"Состав пока не опубликован",12,MUTED)
+	preload("res://scripts/club_staff_ui.gd").bar(body,tag,true)
 
 # Ranking is a real table; no roster lookups or avatar allocation for its rows.
 static func _rank_cell(ui,parent: Control,value: String,width: float,tint: Color=MUTED,strong: bool=false) -> Label:
@@ -932,6 +934,7 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 	Desk.line(ui,head,"%s   ·   %d / 5"%[badge,mini(5,entries.size())],Desk.SKY,15,true)
 	var next:=D.row(panel,width>=850,6)
 	if signed:
+		preload("res://scripts/club_staff_ui.gd").bar(panel,tag)
 		var fixture:=Fixtures.nearest(c,tag)
 		if fixture.is_empty():
 			Desk.line(ui,next,"Ближайший официальный соперник пока не определён.",Desk.DIM,14,false,true)

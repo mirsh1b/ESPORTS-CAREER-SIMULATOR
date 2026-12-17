@@ -520,7 +520,9 @@ func _row(club: Dictionary,h: float) -> void:
 func _card(club: Dictionary) -> void:
 	var b:=_base_row(club,floorf((height-LEFT_TOP-FOOT-22)/3.0))
 	var w:=leftw-30
-	var mark:=K.block(b,0,10,5,175,K.BLUE,K.CLEAR,3)
+	var spare:=maxf(0,b.custom_minimum_size.y-184)
+	var offset:=floorf(spare*0.25)
+	var mark:=K.block(b,0,10,5,b.custom_minimum_size.y-20,K.BLUE,K.CLEAR,3)
 	var score:=K.number(club,"rank")
 	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
 	K.pic(b,club.logo,84,8,42,42)
@@ -531,17 +533,18 @@ func _card(club: Dictionary) -> void:
 	for i in mini(5,club.lineup.size()):
 		var p:Dictionary=club.lineup[i]
 		var x:=16+span*i
-		K.block(b,x,62,span-6,119,K.DARK,K.CLEAR,10)
-		K.txt(b,p.name,x+8,69,span-22,27,16,K.INK,true,K.MID)
-		if p.get("photo")!=null: K.pic(b,p.photo,x+23,101,32,32)
-		K.txt(b,K.role(int(p.elo)) if p.elo>=100 else "—",x+66,101,span-76,32,15,K.MUTED)
+		K.block(b,x,56,span-6,89+spare-2*offset,K.DARK,K.CLEAR,10)
+		K.txt(b,p.name,x+8,56+offset,span-22,27,16,K.INK,true,K.MID)
+		if p.get("photo")!=null: K.pic(b,p.photo,x+23,84+offset,30,30)
+		K.txt(b,K.role(int(p.elo)) if p.elo>=100 else "—",x+66,83+offset,span-76,32,15,K.MUTED)
 		var metrics: String="K/D %s   ·   RTG %s"%[Detail.metric(p,"kd"),Detail.metric(p,"rating")]
-		K.txt(b,metrics,x+4,131,span-14,35,15,K.WHITE,true,K.MID)
+		K.txt(b,metrics,x+4,114+offset,span-14,30,15,K.WHITE,true,K.MID)
 		var payload:={"id":p.id}
-		K.hit(b,"Профиль: "+str(p.name),x,63,span-8,34,_send.bind("PROFILE",payload))
-		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+55,98,span-63,34,_send.bind("FACEIT",payload))
-		K.hit(b,"Официальная статистика · "+str(p.name),x,132,span-8,43,_send.bind("METRICS",payload))
-	if club.lineup.is_empty(): K.txt(b,"Состав пока не опубликован",25,70,w-50,76,19,K.MUTED)
+		K.hit(b,"Профиль: "+str(p.name),x,56,span-8,27+offset,_send.bind("PROFILE",payload))
+		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+55,83+offset,span-63,31,_send.bind("FACEIT",payload))
+		K.hit(b,"Официальная статистика · "+str(p.name),x,114+offset,span-8,31+offset,_send.bind("METRICS",payload))
+	if club.lineup.is_empty(): K.txt(b,"Состав пока не опубликован",25,64,w-50,76,19,K.MUTED)
+	K.place(preload("res://scripts/club_staff_ui.gd").bar(b,str(club.tag),true),16,150+spare-2*offset,w-38,29+offset)
 	K.block(b,16,b.custom_minimum_size.y-1,w-32,1,K.LINE)
 	row_widgets[club.tag]={"btn":b,"rank":rank,"mark":mark,"chev":chev}
 

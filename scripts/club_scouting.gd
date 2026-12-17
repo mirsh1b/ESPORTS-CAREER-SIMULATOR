@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 # Compact weekly reports based on observed public results, not latent talent.
 # No extra fixtures, skill awards, salary grants or invented observations.
 const ClubRoles=preload("res://scripts/club_role_plan.gd")
@@ -7,6 +8,7 @@ const MAX_PER_ROLE:=3
 const Review=preload("res://scripts/club_scout_review.gd")
 
 static func evidence(p: Dictionary,day: int) -> Dictionary:
+	if Staff.is_staff(str(p.get("id",""))): return {}
 	var age:=int(p.get("development",{}).get("age",0))
 	if age<16 or age>23 or p.has("retired_day") or bool(p.get("retired",false)): return {}
 	var history: Array=p.get("history",[]) if p.get("history") is Array else []

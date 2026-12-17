@@ -118,8 +118,9 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 	var step:=floorf((h-grid_y-11)/5)
 	var members: Array=club.lineup
 	K.txt(panel,"Основной состав",28,top,396,48,23,K.WHITE,true)
-	K.txt(panel,"Показатели с последнего перехода",w-493,top,426,48,17,K.MUTED,false,K.END)
-	var info:=K.hit(panel,MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+1,43,43,send.bind("PRO_STATS",{}))
+	var staff:=preload("res://scripts/club_staff_ui.gd").bar(panel,str(club.tag),true)
+	K.place(staff,251,top+7,w-320,34)
+	var info:=K.hit(panel,"Показатели с последнего перехода\n"+MATCH_HELP+"\n\nK/D: убийства / смерти\nADR: урон за раунд\nAVG: убийства за карту\nRTG: рейтинг на официальных картах",w-61,top+1,43,43,send.bind("PRO_STATS",{}))
 	K.icon(info,"info",11,11,21,K.MUTED)
 	var elo_x:=w*0.369
 	var metrics: Array=[w*0.528,w*0.654,w*0.745,w*0.836,w*0.926]

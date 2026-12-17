@@ -689,9 +689,53 @@ static func match_desk(ui, parent: Control, p: Dictionary, played: Array=[], ful
 		Layout.fit_flow_button(all_matches)
 		table.add_child(all_matches)
 
+static func _role_card(ui,meta: Control,p: Dictionary,ru: bool,coach: bool) -> void:
+	var role_key:=str(p.get("preferred_role","")).to_upper()
+	if not RoleChoice.ROLES.has(role_key): role_key="RIFLER"
+	var role_tint: Color=CYAN if coach else RoleChoice.ink(role_key)
+	var role_box:=_profile_meta_card(ui,meta,localized_text(ui,"ROLE","РОЛЬ"),role_tint)
+	(role_box.get_parent() as PanelContainer).name="ProfileRoleMeta"
+	if coach:
+		label(ui,role_box,"Тренер",18,CYAN,true)
+		return
+	var role_button:=Button.new()
+	role_button.name="ProfileRoleButton"
+	role_button.text=_profile_role_glyph(role_key)+"  "+RoleChoice.title(role_key,ru)+"   ▾"
+	role_button.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	role_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	role_button.custom_minimum_size.y=42
+	role_button.toggle_mode=true
+	role_button.focus_mode=Control.FOCUS_ALL
+	role_button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	role_button.tooltip_text=RoleChoice.description(role_key,ru)
+	role_button.add_theme_font_size_override("font_size",15)
+	role_button.add_theme_color_override("font_color",WHITE)
+	role_button.add_theme_color_override("font_hover_color",role_tint)
+	role_button.add_theme_color_override("font_pressed_color",role_tint)
+	var role_skin:=Layout.surface(Color("#172431"),Color(role_tint.r,role_tint.g,role_tint.b,0.58),8)
+	role_skin.set_border_width_all(1)
+	role_skin.border_width_left=3
+	role_skin.content_margin_left=12
+	role_skin.content_margin_right=12
+	role_skin.content_margin_top=7
+	role_skin.content_margin_bottom=7
+	role_button.add_theme_stylebox_override("normal",role_skin)
+	role_button.add_theme_stylebox_override("hover",Layout.surface(Color("#203343"),role_tint,8))
+	role_button.add_theme_stylebox_override("pressed",Layout.surface(Color(role_tint.r,role_tint.g,role_tint.b,0.16),role_tint,8))
+	role_button.add_theme_stylebox_override("focus",Layout.surface(Color("#203343"),role_tint,8))
+	role_box.add_child(role_button)
+	var role_detail:=_profile_role_details(ui,p,role_key)
+	role_box.add_child(role_detail)
+	role_button.pressed.connect(func() -> void:
+		role_detail.visible=role_button.button_pressed
+		role_button.text=_profile_role_glyph(role_key)+"  "+RoleChoice.title(role_key,ru)+("   ▴" if role_detail.visible else "   ▾")
+		role_button.tooltip_text=localized_text(ui,"Hide role profile","Скрыть профиль роли") if role_detail.visible else RoleChoice.description(role_key,ru)
+	)
+
 static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, development: Dictionary, rank: int, recorded_maps: Variant=null) -> void:
 	var id := str(p["id"])
-	var tag := club_tag(ui.career,p)
+	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(p)
+	var tag := club_tag(ui.career,p) if staff_tag.is_empty() else staff_tag
 	var condition := Form.ensure(p)
 	var pro: bool=not ui.faceit_workspace
 	var played: Array=(recorded_maps if recorded_maps is Array else official_maps(ui,p)) if pro else []
@@ -733,7 +777,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 	identity_column.size_flags_stretch_ratio=1.2 if three else 0.95
 	identity_column.add_theme_constant_override("separation",6)
 	summary.add_child(identity_column)
-	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА"))
+	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") if staff_tag.is_empty() else "ПРОФИЛЬ ТРЕНЕРА")
 	profile_rule(summary,wide)
 	var performance := VBoxContainer.new()
 	performance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -777,7 +821,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 			var ambition := localized_text(ui,"PRO CAREER","ПРО-КАРЬЕРА") if direction=="COMPETITIVE" else (localized_text(ui,"HOBBY","ХОББИ") if direction=="CASUAL" else localized_text(ui,"BALANCED","БАЛАНС"))
 			label(ui,details,localized_text(ui,"GOAL","ЦЕЛЬ")+": "+ambition,12,MUTED)
 	var style := PerformanceModel.playing_style(development,str(p["preferred_role"]))
-	var style_text := label(ui,details,PerformanceModel.style_label(style,ui.ui_language=="ru"),13,MUTED,true)
+	var style_text := label(ui,details,PerformanceModel.style_label(style,ui.ui_language=="ru") if staff_tag.is_empty() else "Тренер · "+club_name(tag),13,MUTED,true)
 	style_text.name = "ProfilePlayingStyle"
 	style_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -852,44 +896,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 	if not current_age.is_empty(): age_value.tooltip_text=localized_text(ui,"Age on the current in-game date: "+current_age,"Возраст на текущую игровую дату: "+current_age)
 	label(ui,age_box,localized_text(ui,"CURRENT IN-GAME AGE","ТЕКУЩИЙ ИГРОВОЙ ВОЗРАСТ"),10,MUTED)
 
-	var role_key:=str(p.get("preferred_role","")).to_upper()
-	if not RoleChoice.ROLES.has(role_key): role_key="RIFLER"
-	var role_tint: Color=RoleChoice.ink(role_key)
-	var role_box:=_profile_meta_card(ui,meta,localized_text(ui,"ROLE","РОЛЬ"),role_tint)
-	(role_box.get_parent() as PanelContainer).name="ProfileRoleMeta"
-	var role_button:=Button.new()
-	role_button.name="ProfileRoleButton"
-	role_button.text=_profile_role_glyph(role_key)+"  "+RoleChoice.title(role_key,ru)+"   ▾"
-	role_button.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	role_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	role_button.custom_minimum_size.y=42
-	role_button.toggle_mode=true
-	role_button.focus_mode=Control.FOCUS_ALL
-	role_button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	role_button.tooltip_text=RoleChoice.description(role_key,ru)
-	role_button.add_theme_font_size_override("font_size",15)
-	role_button.add_theme_color_override("font_color",WHITE)
-	role_button.add_theme_color_override("font_hover_color",role_tint)
-	role_button.add_theme_color_override("font_pressed_color",role_tint)
-	var role_skin:=Layout.surface(Color("#172431"),Color(role_tint.r,role_tint.g,role_tint.b,0.58),8)
-	role_skin.set_border_width_all(1)
-	role_skin.border_width_left=3
-	role_skin.content_margin_left=12
-	role_skin.content_margin_right=12
-	role_skin.content_margin_top=7
-	role_skin.content_margin_bottom=7
-	role_button.add_theme_stylebox_override("normal",role_skin)
-	role_button.add_theme_stylebox_override("hover",Layout.surface(Color("#203343"),role_tint,8))
-	role_button.add_theme_stylebox_override("pressed",Layout.surface(Color(role_tint.r,role_tint.g,role_tint.b,0.16),role_tint,8))
-	role_button.add_theme_stylebox_override("focus",Layout.surface(Color("#203343"),role_tint,8))
-	role_box.add_child(role_button)
-	var role_detail:=_profile_role_details(ui,p,role_key)
-	role_box.add_child(role_detail)
-	role_button.pressed.connect(func() -> void:
-		role_detail.visible=role_button.button_pressed
-		role_button.text=_profile_role_glyph(role_key)+"  "+RoleChoice.title(role_key,ru)+("   ▴" if role_detail.visible else "   ▾")
-		role_button.tooltip_text=localized_text(ui,"Hide role profile","Скрыть профиль роли") if role_detail.visible else RoleChoice.description(role_key,ru)
-	)
+	_role_card(ui,meta,p,ru,not staff_tag.is_empty())
 	_own_ovr(ui,details,p,development)
 	if not bool(p.get("is_alias",false)):
 		var pro_level := Attributes.ProGame.level(development)
@@ -905,7 +912,10 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 	if not birth.is_empty():
 		label(ui,details,localized_text(ui,"Born: ","Дата рождения: ")+birth,11,MUTED)
 	if pro and played.is_empty():
-		CharacterLinks.empty_pro(ui,performance,tag,p.has("retired_day"))
+		if staff_tag.is_empty():
+			CharacterLinks.empty_pro(ui,performance,tag,p.has("retired_day"))
+		else:
+			label(ui,performance,"Тренерский штаб · "+club_name(tag),17,CYAN,true)
 	else:
 		var rating_row := HBoxContainer.new()
 		rating_row.add_theme_constant_override("separation",8)
@@ -1197,7 +1207,10 @@ static func career(ui, parent: Control, p: Dictionary) -> void:
 				break
 	var panel:=ProfileHUD.panel(ui,parent,localized_text(ui,"CONTRACT STATUS","КОНТРАКТ"),Color("#a34c25"))
 	panel.name="ProfileContractHud"
-	if tag.is_empty():
+	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(p)
+	if not staff_tag.is_empty():
+		label(ui,panel,"Тренер · "+club_name(staff_tag),17,CYAN,true)
+	elif tag.is_empty():
 		label(ui,panel,localized_text(ui,"No public club contract.","Нет публичного клубного контракта."),14,MUTED)
 	else:
 		var identity:=HBoxContainer.new()

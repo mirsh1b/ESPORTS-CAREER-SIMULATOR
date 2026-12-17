@@ -1272,7 +1272,8 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	public_name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	public_name.tooltip_text=nickname
 	public_name.mouse_filter=Control.MOUSE_FILTER_PASS
-	var club_tag:=ClubBadge.current(ui,id,true)
+	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(person)
+	var club_tag:=staff_tag if not staff_tag.is_empty() else ClubBadge.current(ui,id,true)
 	ClubBadge.attach(ui,public_name,club_tag,ClubBadge.PROFILE_SIZE)
 	_identity_age_header(ui,info,person,"LinkPublicAge",accent)
 	var updated := int(appearance.get("updated",0))
@@ -1318,7 +1319,8 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	var language:=str(ui.ui_language)
 	var role:=str(person.get("role",""))
 	if not role in RoleUI.ROLES: role=str(person.get("preferred_role",""))
-	var role_value:=_identity_metric(facts,"РОЛЬ CS2" if language=="ru" else "CS2 ROLE",RoleUI.title(role,language=="ru") if role in RoleUI.ROLES else "—",RoleUI.ink(role))
+	var position:=RoleUI.title(role,language=="ru") if role in RoleUI.ROLES else "—"
+	var role_value:=_identity_metric(facts,"РОЛЬ CS2",position if staff_tag.is_empty() else "Тренер",RoleUI.ink(role) if staff_tag.is_empty() else accent)
 	role_value.name="LinkPublicRole"
 	_occupation_card(ui,about,person,club)
 	_identity_highlights(ui,about,id)

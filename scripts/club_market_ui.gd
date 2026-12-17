@@ -203,6 +203,7 @@ static func _club_header(ui,parent: Control,tag: String,b: Dictionary) -> void:
 	var link:=_button(ui,line,"Профиль клуба →",Callable(ui,"_open_club_page").bind(tag),GOLD)
 	link.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 	link.custom_minimum_size.x=125
+	preload("res://scripts/club_staff_ui.gd").bar(hero,tag,true)
 	if int(b["cash"])<0: _text(hero,"Дефицит бюджета — новые контракты заблокированы.",13,RED,true,true)
 
 static func _category(ui,key: String) -> String:

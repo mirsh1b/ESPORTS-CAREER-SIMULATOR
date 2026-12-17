@@ -303,6 +303,7 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 		1:
 			var card := Sheet.card(parent)
 			Sheet.title(card,"Контракты и состав","team")
+			preload("res://scripts/club_staff_ui.gd").bar(card,tag)
 			# This is a fixed-sized squad, not the global registry. Keep it together.
 			var rows:=Sheet.row(card,10,false)
 			rows.name="ClubRosterRows"

@@ -528,7 +528,7 @@ const GOALS := {
 	 "Goal: develop a roster that makes decisions as one"
 	],
 	"npc_900073": [
-	 "Цель — перенести тренерскую логику в личную игровую практику",
+	 "Хочу, чтобы команда умела перестраиваться по ходу матча",
 	 "Goal: bring coaching logic into personal practice"
 	],
 	"npc_900074": [

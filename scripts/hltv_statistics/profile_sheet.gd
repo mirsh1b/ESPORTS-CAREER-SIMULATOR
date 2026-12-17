@@ -324,6 +324,7 @@ static func roster(ui,parent: Control,tag: String,members: Array,open: Callable,
 	Stint.fill(Stint.Periods.new(ui.career),Scene.archive_cache(ui),tag,lineup)
 	var box:=card(parent)
 	box.name="HLTVCurrentLineup"
+	preload("res://scripts/club_staff_ui.gd").bar(box,tag)
 	title(box,"Стартовая пятёрка" if starters else "Действующий состав","team","С последнего перехода или возвращения")
 	if lineup.is_empty():
 		rule(box)

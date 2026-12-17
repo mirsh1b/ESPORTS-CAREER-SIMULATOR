@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 # The player uses the same physical identities as the living world. Invitations
 # are voluntary, durable and rate limited; aliases never create a second member.
 const Data = preload("res://scripts/career_contract_data.gd")
@@ -53,7 +54,7 @@ static func membership_reason(c: Dictionary,id: String,view: Dictionary={}) -> S
 	var life: Dictionary = p.get("career_life",{})
 	if not str(life.get("club","")).is_empty(): return "PRO CLUB"
 	if not str(life.get("mix","")).is_empty(): return "OTHER TEAM"
-	if Special.is_identity(id) or str(p.get("npc_category",""))=="ATHLETE": return "OTHER CAREER"
+	if Staff.is_staff(id) or Special.is_identity(id) or str(p.get("npc_category",""))=="ATHLETE": return "OTHER CAREER"
 	return ""
 
 static func _relation(social: Dictionary,id: String,preview: bool) -> Dictionary:
@@ -195,7 +196,7 @@ static func join_reason(c: Dictionary,key: String,view: Dictionary={}) -> String
 	for raw in mix["roster"]:
 		var id:=str(raw)
 		var p:=person(c,id,view)
-		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Moderation.banned(c,id) or Rules._blocked(social,id): return "ROSTER CHANGED"
+		if Staff.is_staff(id) or p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Moderation.banned(c,id) or Rules._blocked(social,id): return "ROSTER CHANGED"
 		var life: Dictionary=p.get("career_life",{})
 		if not str(life.get("club","")).is_empty() or str(life.get("mix",""))!=key: return "ROSTER CHANGED"
 		total+=float(p.get("elo",650))

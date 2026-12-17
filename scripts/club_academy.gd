@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 # Development course, not a second professional contract or an extra session.
 # Academy guidance consumes the existing individual training appointment.
 const Scout=preload("res://scripts/club_scouting.gd")
@@ -70,7 +71,7 @@ static func remember_report(b: Dictionary,p: Dictionary,row: Dictionary) -> void
 
 static func available(p: Dictionary,day: int) -> bool:
 	var id:=str(p.get("id",""))
-	if id.is_empty() or id=="you" or id.begins_with("npc_alt_") or bool(p.get("is_alias",false)): return false
+	if Staff.is_staff(id) or id.is_empty() or id=="you" or id.begins_with("npc_alt_") or bool(p.get("is_alias",false)): return false
 	if not str(p.get("career_life",{}).get("club","")).is_empty(): return false
 	var age:=int(p.get("development",{}).get("age",0))
 	if age<16 or age>21 or int(p.get("career_life",{}).get("pro_maps",0))>0: return false

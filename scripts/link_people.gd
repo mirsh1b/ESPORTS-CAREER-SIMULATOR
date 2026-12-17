@@ -13,9 +13,10 @@ const Occupations = preload("res://scripts/link_occupations.gd")
 const Audience = preload("res://scripts/streamer_audience_reference.gd")
 const Badge = preload("res://scripts/faceit_level_badge.gd")
 
+const Staff = preload("res://scripts/club_staff.gd")
 const ScoutStaff = preload("res://scripts/club_scout_staff.gd")
 const CATEGORIES := {
-	"ALL":"Все", "PRO":"Киберспортсмены", "STREAM":"Стримеры", "SCOUTS":"Скауты",
+	"ALL":"Все", "PRO":"Киберспортсмены", "STREAM":"Стримеры", "COACHES":"Тренеры", "SCOUTS":"Скауты",
 	"MUSIC":"Музыканты", "SPORT":"Спортсмены", "MEDIA":"Кино и медиа", "CS":"Игроки CS2"
 }
 const REACH := ["Вся аудитория", "Меньше 100 тыс.", "100–499 тыс.", "500–999 тыс.", "От 1 млн"]
@@ -87,7 +88,7 @@ static func _profiles(c: Dictionary) -> Array:
 	if verification.is_empty(): return []
 	var rows: Array=[]
 	for person in people:
-		if not person is Dictionary: continue
+		if not person is Dictionary or Staff.is_staff(str(person.get("id",""))): continue
 		var author := _public_author(c,person,verification)
 		if author.is_empty(): continue
 		var id := str(author["id"])
@@ -113,8 +114,16 @@ static func _profiles(c: Dictionary) -> Array:
 		})
 	return rows
 
-# Staff are a separate public directory. They have no FACEIT accounts and
-# cannot enter the public-player list or bypass its identity verification.
+# Staff cards show public club jobs without disclosing any account binding.
+static func _coaches(c: Dictionary) -> Array:
+	var people: Array=[]
+	for tag in Staff.COACHES:
+		var id:=Staff.coach_id(tag)
+		if _blocked(c,id) or Connections._link_restricted(c,"you",id): continue
+		people.append({"id":id,"name":Staff.COACHES[tag],"title":"Тренер · "+ScoutStaff.Data.club_display_name(tag),
+			"group":"COACHES","tag":tag,"focus":ScoutStaff.division(c,tag),"elo":-1,"pro":false,"level":-1,"audience":-1})
+	return people
+
 static func _scouts(c: Dictionary) -> Array:
 	var people: Array=[]
 	for tag in ScoutStaff.STAFF:
@@ -132,6 +141,10 @@ func _open(row: Dictionary) -> void:
 		return
 	var c: Dictionary=_ui.career
 	var id := str(row["id"])
+	if row.get("group")=="COACHES":
+		if _blocked(c,id) or Connections._link_restricted(c,"you",id): return
+		_ui._open_club_page(str(row["tag"]))
+		return
 	if row.get("group")=="SCOUTS":
 		if _blocked(c,id) or not ScoutStaff.is_scout(id): return
 		load("res://scripts/club_scout_profile.gd").open(_ui,id)
@@ -313,10 +326,13 @@ func _option(title: String, key: int, n: int) -> void:
 func _filters(groups: Dictionary, bands: Dictionary, n: int) -> void:
 	for key in _tabs:
 		var b: Button=_tabs[key]
-		b.visible=key in ["ALL","PRO","STREAM","SCOUTS"] or groups.has(key) or _group==key or (_group=="SCOUTS" and b.visible)
+		b.visible=key in ["ALL","PRO","STREAM","COACHES","SCOUTS"] or groups.has(key) or _group==key or (_group in ["SCOUTS","COACHES"] and b.visible)
 		b.button_pressed=key==_group
 	_query.placeholder_text="Имя, клуб или специализация" if _group=="SCOUTS" else "Ник в LINK"
 	_legend.text="Профили сотрудников клубов  ·  Выбери скаута, чтобы посмотреть его задачи и написать в LINK" if _group=="SCOUTS" else "Только публичные профили LINK с привязанным основным аккаунтом FACEIT"
+	if _group=="COACHES":
+		_query.placeholder_text="Тренер или клуб"
+		_legend.text="Тренеры клубов  ·  Выбери тренера, чтобы открыть его клуб и состав"
 	_band_picker.visible=_group in ["PRO","STREAM"]
 	_order_picker.visible=_band_picker.visible
 	if not _band_picker.visible: return
@@ -351,12 +367,16 @@ func _render_people() -> void:
 	var bands := {}
 	var matches: Array=[]
 	var eligible := 0
-	var rows:=_scouts(_ui.career) if _group=="SCOUTS" else _profiles(_ui.career)
+	var rows: Array
+	match _group:
+		"SCOUTS": rows=_scouts(_ui.career)
+		"COACHES": rows=_coaches(_ui.career)
+		_: rows=_profiles(_ui.career)
 	for row in rows:
 		groups[row["group"]]=true
 		if not _matches_group(row): continue
 		var searchable:=str(row["name"])
-		if _group=="SCOUTS": searchable+=" "+str(row["title"])+" "+str(row["focus"])
+		if _group in ["SCOUTS","COACHES"]: searchable+=" "+str(row["title"])+" "+str(row["focus"])
 		if not needle.is_empty() and not searchable.to_lower().contains(needle): continue
 		eligible+=1
 		var value := _band_for(row)
@@ -378,6 +398,7 @@ func _render_people() -> void:
 		var empty := Desk.card(_grid,1.0,Desk.WELL,18)
 		Desk.line(empty,"Нет публичных профилей" if rows.is_empty() else "Никого не нашли",19,Desk.TEXT)
 		var hint := "Здесь появятся люди с публичной привязкой LINK к FACEIT." if rows.is_empty() else "Попробуй другой ник или сбрось фильтры."
+		if _group=="COACHES": hint="Попробуй имя тренера или название клуба."
 		if _group=="SCOUTS": hint="Попробуй имя скаута, название клуба или другую специализацию."
 		Desk.line(empty,hint,15,Desk.DIM).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		return
@@ -409,16 +430,20 @@ func _contact(row: Dictionary) -> void:
 		if int(row["audience"])>=0 and not Audience.estimated(id): detail="В игре  ·  "+detail
 		tint=Audience.tint(id) if int(row["audience"])>=0 else Desk.DIM
 		tip+="\n"+detail
-	if row["group"]=="SCOUTS":
+	if row["group"] in ["COACHES","SCOUTS"]:
 		var mark:=Art.view(Art.logo(str(row["tag"])),Vector2(36,36))
 		mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		tail.add_child(mark)
-		var online:=ScoutStaff.presence(_ui.career,id)=="ONLINE"
-		detail=str(row["focus"])+("  ·  В сети" if online else "  ·  Не в сети")
-		tint=Desk.MINT if online else Desk.ACCENT
+		if row["group"]=="SCOUTS":
+			var online:=ScoutStaff.presence(_ui.career,id)=="ONLINE"
+			detail=str(row["focus"])+("  ·  В сети" if online else "  ·  Не в сети")
+			tint=Desk.MINT if online else Desk.ACCENT
+		else:
+			detail=str(row["focus"])+"  ·  Открыть клуб"
+			tint=Desk.ACCENT
 		tip+="\n"+detail
 	Desk.line(tail,"›",21,Desk.DIM,false)
 	var card := Visuals.contact_card(_grid,Art.avatar(id),str(row["name"]),str(row["title"]),detail,Color.TRANSPARENT,false,true,tail,tint)
 	card.add_theme_stylebox_override("normal",Desk.box(Desk.SURFACE,Desk.LINE,0,0))
-	card.tooltip_text=tip+"\nОткрыть профиль LINK"
+	card.tooltip_text=tip if row["group"]=="COACHES" else tip+"\nОткрыть профиль LINK"
 	card.pressed.connect(_open.bind(row))

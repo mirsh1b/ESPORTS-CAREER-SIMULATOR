@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
@@ -30,6 +31,7 @@ const PRO_MAX_AGE := 40
 # The upper bound is exclusive: the 40th birthday ends pro eligibility.
 # Read the actual birthday even before the daily development update.
 static func pro_age_eligible(p: Dictionary,day: int = -1) -> bool:
+	if Staff.is_staff(str(p.get("id",""))): return false
 	if p.is_empty() or p.has("pro_retired_day_v1") or p.has("retired_day") or bool(p.get("retired",false)): return false
 	var development: Dictionary=p.get("development",{})
 	if day>=1 and development.has("birth_day") and (development["birth_day"] is int or development["birth_day"] is float):
@@ -223,6 +225,8 @@ static func _assign_new_club_roles(roster: Array,index: Dictionary,tier: int) ->
 
 static func state(c: Dictionary) -> Dictionary:
 	var current: Dictionary = c.get("club_market", {}) if c.get("club_market", {}) is Dictionary else {}
+	if not current.is_empty() and not current.get("staff_slots_v1",false):
+		preload("res://scripts/club_staff_migration.gd").ensure(c)
 	if bool(current.get("startup_schema_v2", false)) and current.get("clubs", {}) is Dictionary:
 		var complete := true
 		for tag in Data.club_tags():
@@ -282,7 +286,7 @@ static func state(c: Dictionary) -> Dictionary:
 			var saved_roster: Array = saved.get("roster", []) if saved.get("roster", []) is Array else []
 			for entry in saved_roster:
 				var id := str(entry.get("id", "")) if entry is Dictionary else str(entry)
-				if not index.has(id) or used.has(id):
+				if not index.has(id) or used.has(id) or Staff.is_staff(id):
 					continue
 				var p: Dictionary = index[id]
 				var role := str(entry.get("role", p.get("preferred_role", "ENTRY"))) if entry is Dictionary else str(p.get("preferred_role", "ENTRY"))
@@ -334,6 +338,7 @@ static func state(c: Dictionary) -> Dictionary:
 				if not saved.has(key) or (key == "ledger" and not saved[key] is Array):
 					saved[key] = club_defaults[key]
 			saved["tier"] = tier
+			Staff.assign(saved,tag)
 			saved["roster"] = roster
 			s["clubs"][tag] = saved
 	_migrate_seed_roles(s,index)
@@ -345,6 +350,7 @@ static func state(c: Dictionary) -> Dictionary:
 	_sync_life(c, s, int(c["day"]),index)
 	s["club_role_training_v1"]=true
 	s["team_friend_links_v1"] = team_links_complete
+	s["staff_slots_v1"] = true
 	s["startup_schema_v2"] = true
 	return s
 
@@ -773,7 +779,7 @@ static func _sign_pick(c: Dictionary,s: Dictionary,b: Dictionary,choice: Diction
 	var day:=int(w["day"])
 	var p: Dictionary=choice["person"]
 	var id:=str(p["id"])
-	if w["taken"].has(id): return false
+	if Staff.is_staff(id) or w["taken"].has(id): return false
 	var deal:=_new_deal(p,int(b["tier"]),role,day,0,maxi(0,int(b["cash"])))
 	if not affordable(c,tag,int(deal["daily"])):
 		Board.stage(w,role,"BUDGET")

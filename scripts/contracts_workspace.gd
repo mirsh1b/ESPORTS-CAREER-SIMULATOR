@@ -15,7 +15,7 @@ const Names=preload("res://scripts/game_data.gd")
 const Dates=preload("res://scripts/career_calendar.gd")
 const Market=preload("res://scripts/club_market.gd")
 const Accounts=preload("res://scripts/faceit_accounts.gd")
-const VIEWS:=["Контракт и форма","Предложения","Скаутинг","Цели","Агент и переход","Состав и тренер"]
+const VIEWS:=["Контракт и форма","Предложения","Скаутинг","Цели","Агент и переход","Состав и штаб"]
 const HISTORY:=["Результаты","События","Трансферы"]
 var ui
 var current: String
@@ -171,7 +171,7 @@ func _overview(s: Dictionary,count: int) -> void:
 		var benched:=int(s["bench_since"])>0
 		var nav:=K.flow(club)
 		K.button(ui,nav,"Клуб",Callable(ui,"_open_club_page").bind(tag))
-		K.button(ui,nav,"Состав и тренер",_view.bind(5))
+		K.button(ui,nav,"Состав и штаб",_view.bind(5))
 		if benched:
 			K.button(ui,nav,"Тренировки",Callable(ui,"_show_page").bind("TRAINING"),true)
 			K.line(ui,club,"Запас. Верни 55 доверия тренировками или результатами FACEIT. Через 14 дней без восстановления клуб может расторгнуть договор.",K.GOLD,14,false,true)
@@ -207,6 +207,7 @@ func _club(s: Dictionary,deal: Dictionary) -> void:
 	# keeps the coach's selection but skips deep copies of NPC histories.
 	var lookup:=Market.lineup_context(c,true)
 	var starters:=Market.lineup(c,tag,int(s["bench_since"])==0,Callable(),lookup,true)
+	preload("res://scripts/club_staff_ui.gd").bar(parent,tag)
 	Five.build(ui,parent,starters,D.width(ui)-22,Callable(),Callable(),true)
 	var data: Dictionary=lookup["clubs"].get(tag,{})
 	K.line(ui,parent,"Бюджет: $%d   ·   Зарплаты: $%d / день"%[int(data.get("cash",0)),Market.wage_bill(c,tag)],K.DIM,14,false,true)

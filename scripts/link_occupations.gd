@@ -177,6 +177,11 @@ static func describe(person: Dictionary, ru: bool, club: String = "") -> Diction
 	# Never resolve an alias into a hidden person's profession here.
 	var id := str(person.get("id",""))
 	if id.is_empty() or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)): return {}
+	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(person)
+	if not staff_tag.is_empty():
+		return {"kind":"COACH","title":"Тренер · "+preload("res://scripts/game_data.gd").club_display_name(staff_tag),
+			"description":"Выбирает стартовую пятёрку, распределяет роли и готовит команду к матчам.",
+			"accent":Color(THEMES["CS_PRO"][0]),"variant":posmod(id.hash(),4)}
 	var source: Dictionary = Catalog.roster_profile(id) if not person.has("generation_v2") else {}
 	var explicit_kind := str(person.get("npc_occupation",source.get("occupation","")))
 	var schedule := str(person.get("performer_schedule_profile",source.get("schedule_profile","")))
@@ -224,6 +229,7 @@ static func describe(person: Dictionary, ru: bool, club: String = "") -> Diction
 # Small shared cache: each profession has a custom scene and four identity-
 # seeded framing variants. SVG textures are generated only on profile viewing.
 static func artwork(kind: String, variant: int) -> Texture2D:
+	if kind=="COACH": kind="CS_PRO"
 	if not THEMES.has(kind): kind="CASUAL"
 	variant=posmod(variant,4)
 	var key := kind+":"+str(variant)

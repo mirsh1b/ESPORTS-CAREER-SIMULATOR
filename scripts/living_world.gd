@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
@@ -89,6 +90,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 	var s: Dictionary = c.get("living_world", {}) if c.get("living_world", {}) is Dictionary else {}
 	var day := int(c.get("day", 1))
 	if not s.is_empty():
+		if not s.get("staff_slots_v1",false): preload("res://scripts/club_staff_migration.gd").ensure(c)
 		var repair := not bool(s.get("startup_schema_v3", false))
 		if not repair:
 			for tag in Data.club_tags():
@@ -145,6 +147,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 						row["roster"].append(chosen)
 						claimed[chosen] = true
 						available[chosen]["career_life"]["club"] = tag
+					Staff.assign(row,tag)
 					s["clubs"][tag] = row
 			s["startup_schema_v2"] = true
 			s["startup_schema_v3"] = true
@@ -179,6 +182,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 				p["career_life"]["club"] = tag
 			s["clubs"][tag] = {"tier": str(division["tier"]), "roster": roster, "offer": {}, "maps": 0, "wins": 0}
 	c["living_world"] = s
+	preload("res://scripts/club_staff_migration.gd").ensure(c)
 	return s
 
 static func age(p: Dictionary, day: int) -> int:
@@ -228,6 +232,7 @@ static func _scene_club(c: Dictionary,club: Dictionary,s: Dictionary,by_id: Dict
 		names.append(p["name"])
 		ids.append(p["id"])
 		total+=strength(p)
+	Staff.assign(club,str(club["tag"]))
 	club["players"]=names
 	club["player_ids"]=ids
 	club["star"]=str(names[0]) if not names.is_empty() else ""
@@ -421,7 +426,7 @@ static func _review_mixes(s: Dictionary, by_id: Dictionary, day: int, rng: Rando
 			_dissolve(s, by_id, str(id), day)
 	var player_team: Dictionary = c.get("pro_career",{}).get("amateur",{})
 	var player_roster: Array = player_team.get("roster",[]) if c.get("pro_career",{}).get("contract",{}).is_empty() and not bool(player_team.get("archived",false)) else []
-	var free: Array = by_id.values().filter(func(p: Dictionary) -> bool: return not p["id"] in player_roster and str(p.get("npc_category",""))!="ATHLETE" and not Special.is_identity(str(p["id"])) and str(p["career_life"]["club"]).is_empty() and str(p["career_life"]["mix"]).is_empty() and p["career_life"]["offer"].is_empty())
+	var free: Array = by_id.values().filter(func(p: Dictionary) -> bool: return not Staff.is_staff(str(p["id"])) and not p["id"] in player_roster and str(p.get("npc_category",""))!="ATHLETE" and not Special.is_identity(str(p["id"])) and str(p["career_life"]["club"]).is_empty() and str(p["career_life"]["mix"]).is_empty() and p["career_life"]["offer"].is_empty())
 	# Open vacancies for at least a week. NPCs use the same rating compatibility
 	# as applications and do not recruit a player from another roster.
 	for key in s["mixes"].keys():

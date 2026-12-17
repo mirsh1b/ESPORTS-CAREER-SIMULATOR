@@ -185,7 +185,7 @@ const VERIFIED = {
   },
   "npc_0011": {
     "name": "neo",
-    "ru": "Филип Кубский — польский ветеран Counter-Strike. В составе Virtus.pro выиграл EMS One Katowice 2014, а в 2020 году вместе с TaZ создал команду HONORIS.",
+    "ru": "Филип Кубский — польский ветеран Counter-Strike. В составе Virtus.pro выиграл EMS One Katowice 2014, а в 2020 году вместе с TaZ создал команду HONORIS. В NEXT ROUND тренирует FaZe.",
     "en": "Filip Kubski is a Polish Counter-Strike veteran. He won EMS One Katowice 2014 with Virtus.pro and co-founded HONORIS with TaZ in 2020.",
     "source": "https://www.hltv.org/news/29658/neo-taz-reunite-in-honoris"
   },

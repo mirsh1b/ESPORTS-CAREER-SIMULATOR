@@ -1,4 +1,5 @@
 extends RefCounted
+const Staff = preload("res://scripts/club_staff.gd")
 # Persistent four-team weekend cup. Every played score comes from MatchSimulator.
 const Data = preload("res://scripts/career_contract_data.gd")
 const R = preload("res://scripts/amateur_roster.gd")
@@ -65,7 +66,7 @@ static func lineup(c: Dictionary,entry: Dictionary,day: int,check_busy: bool=tru
 	var result: Array=[]
 	for raw in ids:
 		var id := str(raw)
-		if used.has(id) or A.owner_id(id)!=id: return []
+		if used.has(id) or Staff.is_staff(id) or A.owner_id(id)!=id: return []
 		used[id]=true
 		if id=="you":
 			if not own or Injuries.blocked(c,day): return []

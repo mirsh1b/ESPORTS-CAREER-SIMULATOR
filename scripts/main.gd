@@ -5511,7 +5511,7 @@ func _build_menu() -> void:
 	menu.add_child(_button("Новая вкладка",Callable(self,"_show_page").bind("OVERVIEW"),true))
 	var views := InterfaceUI.workspace_tabs(self,page_container,"CareerSettings",["Интерфейс","Музыка"])
 	var settings := _card(views[0],"ИНТЕРФЕЙС","",0)
-	settings.add_child(_label("Масштаб интерфейса · %d%%"%roundi(InterfaceUI.SCALE_DEFAULT*100.0),16,TEXT,true))
+	settings.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0],16,TEXT,true))
 	var animations := CheckButton.new()
 	animations.text = _t("PAGE ANIMATIONS")
 	animations.button_pressed = animate_pages

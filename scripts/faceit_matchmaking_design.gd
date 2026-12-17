@@ -472,10 +472,14 @@ static func animate_lobby_entry(host: Control, map_name: String, ru: bool) -> vo
 	motion.tween_callback(layer.queue_free)
 
 # Full-width portrait; art and border never intercept the profile click.
-static func portrait(parent: Control,texture: Texture2D,height: float,action: Callable,own: bool,caption: String) -> Button:
+static func portrait(parent: Control,texture: Texture2D,min_height: float,action: Callable,own: bool,caption: String) -> Button:
 	var button:=Button.new()
 	button.name="FaceitPartyPortrait"
-	button.custom_minimum_size=Vector2(0,height)
+	button.custom_minimum_size.y=min_height
+	# Keep at least five sixths of a square portrait visible in a wide slot.
+	button.resized.connect(func():
+		button.custom_minimum_size.y=maxf(min_height,roundf(button.size.x*5.0/6.0))
+	)
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.clip_contents=true
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
@@ -484,8 +488,7 @@ static func portrait(parent: Control,texture: Texture2D,height: float,action: Ca
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		button.add_theme_stylebox_override(state,StyleBoxEmpty.new())
 	parent.add_child(button)
-	# During search the slot gets shorter but stays just as wide.
-	# Keep the top of the original portrait instead of cropping the eyes.
+	# Keep the face visible on wide cards without stretching the image.
 	var crop:=AspectRatioContainer.new()
 	crop.ratio=float(texture.get_width())/maxf(1.0,texture.get_height()) if texture!=null else 1.0
 	crop.stretch_mode=AspectRatioContainer.STRETCH_COVER

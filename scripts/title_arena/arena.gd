@@ -176,7 +176,8 @@ func _confetti(front:bool) -> void:
 		if front: glow(x,y,21,21,Color(color,.14))
 
 func _unit() -> float:
-	return minf(size.x/2133.,size.y/1200.)
+	# Match the fixed, centered controls in surface.gd on a larger viewport.
+	return minf(1.0,minf(size.x/2133.,size.y/1200.))
 
 func _offset() -> Vector2:
 	return (size-Vector2(2133,1200)*_unit())*.5

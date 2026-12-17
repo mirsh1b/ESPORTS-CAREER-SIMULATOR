@@ -145,7 +145,7 @@ func _build_settings() -> void:
 	display.add_child(vsync_toggle)
 	var interface := _panel(left)
 	_section(interface,"02   ИНТЕРФЕЙС","Масштаб и переходы")
-	interface.add_child(_label("Масштаб интерфейса · %d%%"%roundi(InterfaceUI.SCALE_DEFAULT*100.0),16,BRAND_WHITE))
+	interface.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0],16,BRAND_WHITE))
 	animation_toggle = CheckButton.new()
 	animation_toggle.text = _t("PAGE ANIMATIONS")
 	animation_toggle.button_pressed = animate_pages

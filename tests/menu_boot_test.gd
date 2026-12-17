@@ -33,6 +33,8 @@ func _run() -> void:
 	menu.set("preferences_path",folder.path_join("ui.cfg"))
 	root.content_scale_factor = 1.0
 	root.add_child(menu)
+	assert(root.content_scale_size == InterfaceUI.LOGICAL_VIEWPORT)
+	assert(InterfaceUI.LOGICAL_VIEWPORT * 3 == Vector2i(2133,1200) * 4)
 	assert(is_equal_approx(root.content_scale_factor,InterfaceUI.SCALE_DEFAULT),"The 75% UI scale must be active synchronously in _ready, before the first boot-notice frame.")
 	assert(menu.find_child("MenuBootNotice",true,false)!=null)
 	var deadline := Time.get_ticks_msec()+15000

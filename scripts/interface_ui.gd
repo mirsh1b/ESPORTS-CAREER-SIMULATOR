@@ -10,15 +10,14 @@ const ANCHORED_FIT_META := "_nr_anchored_button_fit_driver"
 
 # Shared presentation tokens, original identity marks and interface preferences.
 const PREFS_PATH := "user://next_round_ui.cfg"
-# The previous 75% density is now baked into project.godot's logical viewport.
-# 100% preserves legacy physical sizing; do not apply another 0.75 multiplier.
+# The viewport supplies the displayed 75% scale. Never apply it twice.
 const SCALE_MIN := 1.0
 const SCALE_MAX := 1.0
 const SCALE_DEFAULT := 1.0
-const SCALE_LABELS := ["100%"]
+const SCALE_LABELS := ["75%"]
 const DENSITY_VERSION := 3
 const DESIGN_RESOLUTION := Vector2i(1920,1080)
-const LOGICAL_VIEWPORT := Vector2i(2133,1200)
+const LOGICAL_VIEWPORT := Vector2i(2844,1600)
 const FONT_BODY := 15
 const FONT_SECONDARY := 13
 const FONT_HEADING := 19
@@ -1336,8 +1335,7 @@ static func load_preferences(path: String = PREFS_PATH) -> Dictionary:
 	var config := ConfigFile.new()
 	config.load(path)
 	var language := "ru"
-	# Old 0.75 preferences are interpreted as the new 1.0; preserve animations.
-	# The next settings save writes the canonical density version and scale.
+	# Older saved factors must not rescale the project viewport.
 	return {"language": language, "scale": SCALE_DEFAULT, "animations": bool(config.get_value("interface", "animations", true))}
 
 # Use the allocated scroll area after the browser chrome and time toolbar.

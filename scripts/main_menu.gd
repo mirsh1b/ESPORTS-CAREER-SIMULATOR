@@ -107,7 +107,7 @@ func _ready() -> void:
 	if DisplayServer.get_name()=="headless" and "--ftl-benchmark" in OS.get_cmdline_user_args():
 		_dispatch_compute_benchmark.call_deferred()
 		return
-	# Apply the shared native 100% interface density before visible controls.
+	# Apply the shared interface density before visible controls.
 	# This keeps the boot notice and the finished menu on the same first-frame scale.
 	ui_scale = InterfaceUI.SCALE_DEFAULT
 	get_window().content_scale_factor = ui_scale
@@ -1532,7 +1532,7 @@ func _build_settings() -> void:
 	right.add_child(volume_slider)
 	panel.add_child(_label("Resolution applies in windowed mode. Fullscreen uses the desktop resolution. VSync may cap FPS to your display refresh rate.", 14, MUTED, true))
 	panel.add_child(_label("ИНТЕРФЕЙС", 18, LIME))
-	panel.add_child(_label("Масштаб интерфейса · %d%%"%roundi(InterfaceUI.SCALE_DEFAULT*100.0), 16, MUTED))
+	panel.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0], 16, MUTED))
 	animation_toggle = CheckButton.new()
 	animation_toggle.text = _t("PAGE ANIMATIONS")
 	animation_toggle.button_pressed = animate_pages

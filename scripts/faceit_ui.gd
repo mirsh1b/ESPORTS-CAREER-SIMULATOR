@@ -484,7 +484,7 @@ static func party(ui, card: Control) -> void:
 	roster.add_theme_constant_override("h_separation",12 if spacious else 5)
 	roster.add_theme_constant_override("v_separation",5)
 	card.add_child(roster)
-	var portrait_size := (125.0 if ui.match_busy else 192.0) if spacious else 86.0
+	var portrait_size := 192.0 if spacious else 86.0
 	var ids: Array=["","","you","",""]
 	var positions: Array=[1,0]
 	for i in range(mini(World.PARTY_LIMIT,ui.party_ids.size())): ids[positions[i]]=str(ui.party_ids[i])

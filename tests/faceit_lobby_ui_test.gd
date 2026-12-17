@@ -87,15 +87,18 @@ func _run() -> void:
 	game.party_ids.clear()
 	game._show_page("FACEIT")
 	for i in 8: await process_frame
+	var portrait_size := own_portrait_size(game)
 	game.find_match_button.pressed.emit()
 	await check_layout(game,"search")
 	assert(game.match_busy and game.pending_lobby.is_empty())
+	assert(own_portrait_size(game).is_equal_approx(portrait_size))
 	assert(game.find_child("FaceitSearchConsole",true,false).is_visible_in_tree())
 	assert(game.map_cards[0].disabled)
 	if game.match_busy and game.pending_lobby.is_empty():
 		game.find_match_button.pressed.emit()
 		await check_layout(game,"cancel")
 	assert(not game.match_busy and not game.map_cards[0].disabled)
+	assert(own_portrait_size(game).is_equal_approx(portrait_size))
 	assert(game.selected_map=="ANCIENT")
 	print("PASS lobby end")
 	game.queue_free()
@@ -103,6 +106,12 @@ func _run() -> void:
 	root.get_node("Soundtrack").shutdown()
 	await create_timer(0.3).timeout
 	quit()
+
+func own_portrait_size(game: Control) -> Vector2:
+	var slot := game.find_child("FaceitPartySlot2",true,false)
+	var portrait := slot.find_child("FaceitPartyPortrait",true,false) as Button
+	assert(portrait.is_visible_in_tree() and portrait.get_meta("profile_id")=="you")
+	return portrait.size
 
 func check_layout(game,tag):
 	for i in 10: await process_frame

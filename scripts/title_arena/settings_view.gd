@@ -1,5 +1,6 @@
 extends "res://scripts/title_arena/surface.gd"
 ## SETTINGS. All values are controlled by the parent; no filesystem or audio access.
+const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Toggle = preload("res://scripts/title_arena/switch.gd")
 const Volume = preload("res://scripts/title_arena/slider.gd")
 const Cover = preload("res://scripts/title_arena/artwork.gd")
@@ -75,7 +76,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	animation_toggle=_toggle("MenuAnimations","Анимации страниц",values.animations,LEFT+W-72,810)
 	rule(887,LEFT,W)
 	_text(LEFT,905,"Масштаб интерфейса")
-	pos(label("100%",22,SUB,BOLD,HORIZONTAL_ALIGNMENT_RIGHT),LEFT+W-240,905,237,59)
+	pos(label(InterfaceUI.SCALE_LABELS[0],22,SUB,BOLD,HORIZONTAL_ALIGNMENT_RIGHT),LEFT+W-240,905,237,59)
 	_heading(RIGHT,260,"Звук","sound")
 	volume_slider=_volume("MenuMasterVolume","Общая громкость",RIGHT,336,values.volume)
 	_heading(RIGHT,457,"Саундтрек","music")

@@ -21,6 +21,8 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_morning_speed()
+	_test_morning_clock_frames()
+	print("PASS: morning clock interpolation, midnight, stalls and catch-up")
 	_test_exact_hot_paths()
 	await _test_ranked_queue_gate()
 	await _test_same_tick_cleanup()
@@ -50,6 +52,44 @@ func _test_morning_speed() -> void:
 	assert(MorningSkipSpeed.display_step(1438.0,1453,0.0,1.0)==1438.0)
 	assert(MorningSkipSpeed.display_step(1438.0,1453,2.0,3.0)==1453.0)
 	assert(MorningSkipSpeed.display_step(1453.0,1453,1.0,1.0)==1453.0)
+
+
+func _test_morning_clock_frames() -> void:
+	# One burst crossing midnight must expose every intermediate minute,
+	# even if the frame that delivered it took longer than usual.
+	for fps: int in [30,60,120]:
+		for speed in MorningSkipSpeed.SPEEDS:
+			var motion := MorningSkipSpeed.new()
+			var shown := 1438.0
+			for frame in range(2*fps):
+				var delta := 0.2 if frame==0 else 1.0/fps
+				var next := motion.frame_step(shown,1453,delta,speed)
+				assert(next>=shown and next<=1453.0 and floori(next)-floori(shown)<=1)
+				shown=next
+			assert(shown==1453.0)
+
+	# Five three-minute commits that take 750 ms should pace the next
+	# window over 45 frames at 60 Hz. The duplicate slice callback is inert.
+	var clock := MorningSkipSpeed.new()
+	for i in range(6):
+		clock.observe(402+i*3,i*150000)
+	clock.observe(417,760000)
+	var shown := 402.0
+	for frame in range(45):
+		shown=clock.frame_step(shown,417,1.0/60.0,MorningSkipSpeed.MAXIMUM)
+		assert(is_equal_approx(shown,402.0+(frame+1)/3.0))
+	assert(clock.frame_step(shown,417,0.2,1.0)<=417.0)
+	assert(clock.frame_step(459.9,477,0.2,MorningSkipSpeed.MAXIMUM)==460.9)
+	# When 08:00 commits, use the frames left before the page refresh.
+	var final_stamp := 471.0
+	for minute in range(472,481):
+		final_stamp=clock.frame_step(final_stamp,480,1.0/120.0,MorningSkipSpeed.MAXIMUM,true)
+		assert(final_stamp==float(minute))
+	# A slow renderer must never build up minutes for the entire night.
+	for i in range(1,21):
+		var committed := 417+15*i
+		shown=clock.frame_step(shown,committed,1.0/30.0,MorningSkipSpeed.MAXIMUM)
+		assert(shown<=committed and committed-shown<=2*MorningSkipSpeed.DISPLAY_WINDOW)
 
 
 func _test_exact_hot_paths() -> void:

@@ -229,8 +229,8 @@ var morning_start_stamp := -1
 var morning_target_stamp := -1
 var morning_committed_stamp := -1
 var morning_display_stamp := -1.0
+var morning_motion := MorningSkipSpeed.new()
 var morning_last_drawn := -1
-var morning_last_drawn_progress := -1
 const ROOM_CLOCK_SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
 const CLOCK_MINUTES_PER_SECOND := 5.0
 var clock_running := false
@@ -7314,8 +7314,7 @@ func _morning_segment_committed(stamp: int) -> void:
 	# same absolute stamp again. Keep the final clock strictly monotonic.
 	if morning_start_stamp<0 or stamp<=morning_committed_stamp: return
 	morning_committed_stamp=stamp
-	var limit:=100 if stamp>=morning_target_stamp else 99
-	activity_progress=clampi(roundi(100.0*float(morning_committed_stamp-morning_start_stamp)/float(maxi(1,morning_target_stamp-morning_start_stamp))),0,limit)
+	morning_motion.observe(stamp,Time.get_ticks_usec())
 
 
 func _animate_morning_clock(delta: float) -> void:
@@ -7323,16 +7322,19 @@ func _animate_morning_clock(delta: float) -> void:
 	if _morning_stop_requested():
 		morning_display_stamp=float(morning_committed_stamp)
 	else:
-		morning_display_stamp=MorningSkipSpeed.display_step(morning_display_stamp,morning_committed_stamp,delta,morning_speed)
+		var finishing := morning_committed_stamp>=morning_target_stamp
+		morning_display_stamp=morning_motion.frame_step(morning_display_stamp,morning_committed_stamp,delta,morning_speed,finishing)
 	_draw_morning_clock()
 
 
 func _draw_morning_clock(force: bool = false) -> void:
 	if morning_start_stamp<0: return
 	var shown := clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
-	if not force and shown==morning_last_drawn and activity_progress==morning_last_drawn_progress: return
+	if not force and shown==morning_last_drawn: return
 	morning_last_drawn=shown
-	morning_last_drawn_progress=activity_progress
+	# The percentage, date and time must describe the same settled minute.
+	var limit := 100 if shown>=morning_target_stamp else 99
+	activity_progress=clampi(roundi(100.0*(shown-morning_start_stamp)/maxi(1,morning_target_stamp-morning_start_stamp)),0,limit)
 	var day := floori(float(shown)/1440.0)+1
 	var minute := posmod(shown,1440)
 	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
@@ -7388,8 +7390,8 @@ func _calendar_sleep() -> void:
 	morning_target_stamp=morning_start_stamp+minutes
 	morning_committed_stamp=morning_start_stamp
 	morning_display_stamp=float(morning_start_stamp)
+	morning_motion=MorningSkipSpeed.new()
 	morning_last_drawn=-1
-	morning_last_drawn_progress=-1
 	_refresh_time_controls()
 	# A brief, cancellable window before leaving the party or changing pages.
 	# MAX still adds no per-step pacing delay.

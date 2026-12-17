@@ -855,12 +855,12 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 		["PLAY","Играть",Callable(ui,"_faceit_open_play")],
 		["PROFILE","Профиль",Callable(ui,"_faceit_profile")],
 		["LADDER","Рейтинг",Callable(ui,"_show_page").bind("LADDER")],
+		["FACEIT_MONTHLY","Ладдер месяца",Callable(ui,"_show_page").bind("FACEIT_MONTHLY")],
 		["STATS","Статистика",Callable(ui,"_show_page").bind("STATS")],
 		["MATCHES","История матчей",Callable(ui,"_set_faceit_tab").bind("MATCHES")],
 		["SOCIAL","Друзья",Callable(ui,"_show_page").bind("SOCIAL")],
 		["LFG","Поиск пати",Callable(ui,"_open_faceit_social").bind("LFG")],
 		["LIVE","LIVE · Матчи",Callable(ui,"_open_live_list")],
-		["FACEIT_MONTHLY","Ладдер месяца",Callable(ui,"_show_page").bind("FACEIT_MONTHLY")],
 		["FACEIT_SEASON","Сезон",Callable(ui,"_show_page").bind("FACEIT_SEASON")],
 		["REPORTS","Жалобы",Callable(ui,"_set_faceit_tab").bind("REPORTS")]
 	]

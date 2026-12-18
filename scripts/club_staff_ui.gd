@@ -12,12 +12,15 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 	strip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	strip.add_theme_constant_override("separation",8)
 	parent.add_child(strip)
-	for slot in Staff.slots(tag):
-		var scout:=Staff.Scouts.is_scout(slot.id)
+	var slots:=Staff.slots(tag)
+	if tag.is_empty():
+		slots=[{"job":"Тренер","name":"Не назначен"},{"job":"Скаут","name":"Не назначен"}]
+	for slot in slots:
+		var scout:bool=Staff.Scouts.is_scout(slot.id) if slot.has("id") else slot.job=="Скаут"
 		var tint:=K.GREEN if scout else K.SKY
 		var cell:=PanelContainer.new()
 		cell.name="ClubScout" if scout else "ClubCoach"
-		cell.set_meta("staff_id",slot.id)
+		if slot.has("id"): cell.set_meta("staff_id",slot.id)
 		cell.mouse_filter=Control.MOUSE_FILTER_PASS
 		cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var skin:=K.skin(Color(tint,0.07),Color(tint,0.2),6)
@@ -31,15 +34,18 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 		row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		row.add_theme_constant_override("separation",9)
 		cell.add_child(row)
+		if not compact:
+			var symbol:=K.icon(row,"search" if scout else "coach",0,0,25,tint)
+			symbol.custom_minimum_size=Vector2(25,25)
 		for heading in [true,false]:
 			var label:=Label.new()
 			label.text=slot.job if heading else slot.name
 			label.mouse_filter=Control.MOUSE_FILTER_IGNORE
-			label.add_theme_font_override("font",K.BOLD if heading else K.REG)
-			label.add_theme_font_size_override("font_size",15 if compact else 16)
+			label.add_theme_font_override("font",K.REG if heading else K.BOLD)
+			label.add_theme_font_size_override("font_size",15 if compact else 21)
 			label.add_theme_color_override("font_color",tint if heading else K.WHITE)
 			label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-			label.custom_minimum_size.y=26 if compact else 34
+			label.custom_minimum_size.y=26 if compact else 50
 			if not heading:
 				label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 				label.clip_text=true

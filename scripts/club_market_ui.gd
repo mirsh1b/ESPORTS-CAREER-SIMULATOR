@@ -18,13 +18,14 @@ const Attributes = preload("res://scripts/player_attributes.gd")
 const Scout = preload("res://scripts/club_scouting.gd")
 const Academy = preload("res://scripts/club_academy.gd")
 const VisualKit = preload("res://scripts/ui_visuals.gd")
-const INK := Color("#edf4fb")
-const MUTED := Color("#a5b6c8")
-const GOLD := Color("#efbd72")
-const GREEN := Color("#8bd6a7")
-const RED := Color("#ee9495")
-const BLUE := Color("#8ccce7")
-static var _numbers: SystemFont
+const Kit=preload("res://scripts/hltv_teams/kit.gd")
+const INK := Kit.WHITE
+const MUTED := Kit.MUTED
+const GOLD := Kit.GOLD
+const GREEN := Kit.GREEN
+const RED := Kit.RED
+const BLUE := Kit.SKY
+
 
 static func competition(ui, parent: Control, tag: String) -> void:
 	var c: Dictionary = ui.career
@@ -56,9 +57,7 @@ static func _money(value: int, signed: bool=false) -> String:
 static func _surface(parent: Control,accent: Color=BLUE,padding: int=10,workspace: String="MARKET") -> VBoxContainer:
 	var panel:=PanelContainer.new()
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin:=Design.workspace_card(workspace,accent,false)
-	skin.bg_color=Design.page_panel(workspace).lerp(accent,0.045)
-	skin.border_width_left=2
+	var skin:=Kit.skin(Kit.CARD,Kit.LINE,14) if workspace=="MARKET" else Design.workspace_card(workspace,accent,false)
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]: skin.set_content_margin(side,padding)
 	panel.add_theme_stylebox_override("panel",skin)
 	parent.add_child(panel)
@@ -70,14 +69,9 @@ static func _surface(parent: Control,accent: Color=BLUE,padding: int=10,workspac
 static func _text(parent: Control,value: String,px: int=14,tint: Color=INK,strong: bool=false,wrap: bool=false) -> Label:
 	var item:=Label.new()
 	item.text=value
-	item.add_theme_font_size_override("font_size",px)
+	item.add_theme_font_size_override("font_size",px+3 if px<21 else px)
 	item.add_theme_color_override("font_color",tint)
-	if strong:
-		if _numbers==null:
-			_numbers=SystemFont.new()
-			_numbers.font_names=PackedStringArray(["Segoe UI","Noto Sans","DejaVu Sans"])
-			_numbers.font_weight=700
-		item.add_theme_font_override("font",_numbers)
+	item.add_theme_font_override("font",Kit.BOLD if strong else Kit.REG)
 	if wrap: item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	else:
 		item.clip_text=true
@@ -88,7 +82,7 @@ static func _text(parent: Control,value: String,px: int=14,tint: Color=INK,stron
 	return item
 
 static func _metric(parent: Control,title: String,value: String,tint: Color,px: int=25) -> void:
-	var box:=_surface(parent,tint,8)
+	var box:=_surface(parent,tint,14)
 	box.add_theme_constant_override("separation",3)
 	_text(box,title,12,MUTED,true)
 	_text(box,value,px,tint,true)
@@ -118,21 +112,24 @@ static func _directory(ui,parent: Control,tags: Array,clubs: Dictionary,tag: Str
 	box.name="MarketClubDirectory"
 	if wide:
 		var frame:=box.get_parent() as PanelContainer
-		frame.custom_minimum_size.x=238
+		frame.custom_minimum_size.x=clampf(Design.width(ui)*0.25,275,665)
 		frame.size_flags_horizontal=Control.SIZE_FILL
-	_text(box,"КЛУБЫ",15,GOLD,true)
-	var filters:=Design.row(box,not wide,5)
+	_text(box,"Клубы",25,INK,true)
+	var filters:=Design.row(box,not wide or Design.width(ui)>=1880,10)
 	var search:=LineEdit.new()
 	search.name="MarketClubSearch"
 	search.placeholder_text="Найти клуб…"
 	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	search.custom_minimum_size.y=34
+	search.custom_minimum_size.y=52
+	search.add_theme_font_override("font",Kit.REG)
+	search.add_theme_font_size_override("font_size",19)
 	search.text=str(ui.get_meta("market_club_search",""))
 	filters.add_child(search)
 	var tier:=OptionButton.new()
 	tier.name="MarketTierFilter"
 	tier.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	tier.custom_minimum_size.y=32
+	tier.custom_minimum_size.y=52
+	tier.add_theme_font_size_override("font_size",19)
 	for title in ["Все уровни","T1","T2","T3"]: tier.add_item(title)
 	tier.select(clampi(int(ui.get_meta("market_club_tier",0)),0,3))
 	filters.add_child(tier)
@@ -144,10 +141,18 @@ static func _directory(ui,parent: Control,tags: Array,clubs: Dictionary,tag: Str
 	box.add_child(picker)
 	var list:=ItemList.new()
 	list.name="MarketClubDirectoryList"
-	list.custom_minimum_size.y=clampf(ui.get_viewport_rect().size.y*0.52,360.0,520.0)
+	list.custom_minimum_size.y=clampf(Layout.workspace_size(ui).y-366,420,1080)
 	list.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	list.fixed_icon_size=Vector2i(23,23)
-	list.add_theme_constant_override("v_separation",7)
+	list.fixed_icon_size=Vector2i(44,44)
+	list.add_theme_constant_override("v_separation",18)
+	list.add_theme_constant_override("icon_margin",18)
+	list.add_theme_font_override("font",Kit.BOLD)
+	list.add_theme_font_size_override("font_size",21)
+	list.add_theme_color_override("font_color",Kit.INK)
+	list.add_theme_stylebox_override("panel",Kit.skin(Kit.CARD))
+	list.add_theme_stylebox_override("selected",Kit.skin(Kit.SELECTED,Kit.BLUE,8))
+	list.add_theme_stylebox_override("selected_focus",Kit.skin(Kit.SELECTED,Kit.BLUE,8))
+	list.add_theme_stylebox_override("hovered",Kit.skin(Kit.HIGH,Kit.LINE,8))
 	list.visible=wide
 	box.add_child(list)
 	var count:=_text(box,"",12,MUTED)
@@ -169,11 +174,12 @@ static func _directory(ui,parent: Control,tags: Array,clubs: Dictionary,tag: Str
 			picker.set_item_metadata(picker.item_count-1,id)
 			list.add_item(title,icon)
 			list.set_item_metadata(list.item_count-1,id)
-			list.set_item_custom_bg_color(list.item_count-1,Color("#172432").lerp(TeamBackdrops.accent(id),0.09))
 			if id==tag: selected_index=picker.item_count-1
 		picker.disabled=picker.item_count==0
 		picker.select(selected_index)
-		if selected_index>=0: list.select(selected_index)
+		if selected_index>=0:
+			list.select(selected_index)
+			list.ensure_current_is_visible.call_deferred()
 		count.text="Клубов: %d / %d"%[picker.item_count,tags.size()]
 		if picker.item_count==0: count.text="Ничего не найдено"
 	search.text_changed.connect(func(value: String):
@@ -188,22 +194,23 @@ static func _directory(ui,parent: Control,tags: Array,clubs: Dictionary,tag: Str
 	if wide: picker.hide()
 
 static func _club_header(ui,parent: Control,tag: String,b: Dictionary) -> void:
-	var tint := TeamBackdrops.accent(tag)
-	var hero:=TeamBackdrops.banner(parent,tag,11)
+	var tint := Kit.SKY
+	var hero:=Design.Portal.hero_body(parent,"NUKE",22)
 	hero.name="MarketClubHero"
 	var line:=Design.row(hero,Design.width(ui)>=650.0,10)
-	line.add_child(Art.view(Art.logo(tag),Vector2(62,62)))
+	line.add_child(Art.view(Art.logo(tag),Vector2(105,105)))
 	var identity:=Design.column(line)
 	identity.add_theme_constant_override("separation",2)
 	_text(identity,"КЛУБ  /  "+Pro.TIERS[int(b["tier"])],12,tint,true)
-	_text(identity,_club_name(ui,tag),34,INK,true,true)
+	_text(identity,_club_name(ui,tag),40,INK,true,true)
 	var human: Dictionary=ContractData.state(ui.career)["contract"]
 	var count: int=b.get("roster",[]).size()+int(str(human.get("tag",""))==tag)
 	_text(identity,"Игроков на контракте: %d"%count,12,MUTED)
-	var link:=_button(ui,line,"Профиль клуба →",Callable(ui,"_open_club_page").bind(tag),GOLD)
+	var link:=_button(ui,line,"Профиль клуба →",Callable(ui,"_open_club_page").bind(tag),BLUE)
 	link.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-	link.custom_minimum_size.x=125
-	preload("res://scripts/club_staff_ui.gd").bar(hero,tag,true)
+	link.custom_minimum_size=Vector2(226,54)
+	link.add_theme_font_size_override("font_size",19)
+	preload("res://scripts/club_staff_ui.gd").bar(hero,tag,Design.width(ui)<1500)
 	if int(b["cash"])<0: _text(hero,"Дефицит бюджета — новые контракты заблокированы.",13,RED,true,true)
 
 static func _category(ui,key: String) -> String:
@@ -922,12 +929,12 @@ static func _agents(ui,parent: Control,free: Array) -> void:
 static func build(ui) -> void:
 	var c: Dictionary=ui.career
 	var s:=Market.state(c)
-	Design.Portal.banner(ui,ui.page_container,"Рынок клубов","Финансы, составы и трансферы  ·  Клубов в базе — %d"%s["clubs"].size(),"MARKET")
+	Design.Portal.heading(ui.page_container,"Рынок клубов",Design.width(ui)<1500)
 	var tabs: HFlowContainer=ui._section_bar("CLUB_MARKET",[["FINANCE","Финансы","Finances"],["ROSTER","Состав","Roster"],["NEWS","Трансферы","Transfer news"],["AGENTS","Свободные агенты","Free agents"]],"FINANCE")
 	for button in tabs.get_children():
 		if button is Button:
-			button.custom_minimum_size=Vector2(125,40)
-			button.add_theme_font_size_override("font_size",15)
+			button.custom_minimum_size=Vector2(146,54)
+			button.add_theme_font_size_override("font_size",20)
 	var finances: VBoxContainer=ui._section_content("FINANCE")
 	var squad: VBoxContainer=ui._section_content("ROSTER")
 	var headlines: VBoxContainer=ui._section_content("NEWS")
@@ -949,7 +956,7 @@ static func build(ui) -> void:
 
 
 static func _club_page(ui,section: Control,tags: Array,clubs: Dictionary,tag: String,wide: bool,finance: bool) -> void:
-	var split:=Design.row(section,wide,8)
+	var split:=Design.row(section,wide,22)
 	_directory(ui,split,tags,clubs,tag,wide)
 	var content:=Design.column(split)
 	if finance: _finance(ui,content,clubs[tag],tag)

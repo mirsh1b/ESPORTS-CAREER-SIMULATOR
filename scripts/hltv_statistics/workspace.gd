@@ -152,7 +152,7 @@ func _rebuild()->void:
 	pending=false
 	if not is_inside_tree() or size.x<100 or not is_instance_valid(host): return
 	K.wipe(self)
-	width=minf(size.x-104,2290)
+	width=K.content_width(size.x)
 	pad=(size.x-width)*0.5
 	K.block(self,0,0,size.x,size.y,K.BG)
 	_nav()
@@ -160,11 +160,11 @@ func _rebuild()->void:
 	if article:return
 	_filters()
 	var y:=248.0 if cup_mode else 298.0
-	var h:=minf(size.y-y-20,797) if cup_mode else minf(size.y-y-24,978)
+	var h:=minf(size.y-y-28,1320)
 	if rows.is_empty():
 		_empty(y,h)
 		return
-	var aside:=clampf(width*0.282,486,612)
+	var aside:=clampf(width*0.37,486,maxf(520.0,width-1350.0))
 	var left:=width-aside-24
 	var table:=K.block(self,pad,y,left,h,K.CARD,K.LINE,15)
 	table.name="StatisticsTable"
@@ -186,7 +186,7 @@ func _title()->void:
 	var rail_y:=93.0 if cup_mode else 108.0
 	var rail_h:=48.0 if cup_mode else 58.0
 	var btn_h:=38.0 if cup_mode else 46.0
-	K.txt(self,"Статистика",pad,rail_y if cup_mode else 94,310,rail_h if cup_mode else 83,34 if cup_mode else 44,K.WHITE,true)
+	K.txt(self,"Результаты" if active=="results" else "Статистика",pad,rail_y if cup_mode else 94,310,rail_h if cup_mode else 83,34 if cup_mode else 44,K.WHITE,true)
 	var x:=pad+314
 	var rail:=K.block(self,x,rail_y,943,rail_h,Color("#101b29"),K.LINE,11)
 	rail.name="HLTVOverviewMetrics"

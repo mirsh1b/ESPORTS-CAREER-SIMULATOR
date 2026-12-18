@@ -22,18 +22,7 @@ static func draw(u,t:Control,w:float,h:float,p:Dictionary)->void:
 static func _background(t:Control,w:float,map_id:String)->Control:
 	var frame:=K.block(t,1,1,w-2,HERO,K.CARD,K.CLEAR,14)
 	frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-	if not map_id.is_empty():
-		var photo:=K.pic(frame,Art.map_art(map_id),0,0,w,HERO)
-		photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		photo.modulate=Color("#b2d8fa")
-	var gradient:=GradientTexture2D.new()
-	var ramp:=Gradient.new()
-	ramp.offsets=PackedFloat32Array([0.0,0.35,0.70,1.0])
-	ramp.colors=PackedColorArray([Color("#10294b"),Color("#0e2848f5"),Color("#16365cc8"),Color("#274f7b50")])
-	gradient.gradient=ramp
-	K.pic(frame,gradient,0,0,w,HERO).stretch_mode=TextureRect.STRETCH_SCALE
-	K.block(t,1,HERO-10,w-2,12,K.CARD)
-	K.block(t,1,HERO-10,w-2,1,Color("#324760"))
+	K.backdrop(frame,Art.map_art(map_id if not map_id.is_empty() else "Mirage"))
 	return frame
 
 static func _eyebrow(frame:Control,title:String,w:float,leader:bool=false)->void:
@@ -62,12 +51,8 @@ static func _player(u,t:Control,w:float,h:float,p:Dictionary)->void:
 	var frame:=_background(t,w,str(recent[0].match.map) if not recent.is_empty() else "MIRAGE")
 	var face:=K.pic(frame,Portal.portrait(u.host,str(p.id)),w-204,0,204,204)
 	face.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var fade:=GradientTexture2D.new()
-	var ramp:=Gradient.new()
-	ramp.offsets=PackedFloat32Array([0.0,clampf(1.0-204.0/w,0.42,0.77),0.81,1.0])
-	ramp.colors=PackedColorArray([Color("#10294b"),Color("#10294b"),Color("#10294b06"),Color("#10294b00")])
-	fade.gradient=ramp
-	K.pic(frame,fade,0,0,w,HERO).stretch_mode=TextureRect.STRETCH_SCALE
+	var portrait_overlay:=K.block(frame,w-206,0,206,206,K.CLEAR)
+	K.veil(portrait_overlay,true)
 	var first:bool=not roster and int(u.selected)==0
 	_eyebrow(frame,"Первый в выборке" if first else ("Игрок состава" if roster else "Место в выборке: %d"%(u.selected+1)),w-177,first)
 	var player:=K.hit(frame,"Профиль HLTV: "+str(p.name),18,62,w-202,66,u.emit_action.bind("player",{"id":p.id,"name":p.name}))
@@ -84,7 +69,11 @@ static func _player(u,t:Control,w:float,h:float,p:Dictionary)->void:
 	var ratio:="%.0f%%"%(100.0*float(p.wins)/float(p.maps)) if int(p.get("maps",0))>0 else "—"
 	_metrics(t,w,[["Карты",str(p.get("maps","—"))],["Победы",ratio],["ADR",Scene.metric(p,"adr")],["RTG",Scene.metric(p,"rating"),K.GREEN if float(p.get("rating",0))>=1.15 else K.WHITE]])
 	K.txt(t,"Последние карты",25,321,w-54,43,21,K.WHITE,true)
-	var step:=minf(67.0,floorf((h-472.0)/5.0))
+	var reserve:=62 if roster else 0
+	if roster:
+		var staff:=preload("res://scripts/club_staff_ui.gd").bar(t,str(p.get("team","")),true)
+		K.place(staff,24,h-140,w-48,46)
+	var step:=minf(125.0,floorf((h-472.0-reserve)/5.0))
 	if recent.is_empty():
 		K.txt(t,"Пока нет официальных карт",26,405,w-52,57,18,K.MUTED,false,K.MID)
 	for i in recent.size():
@@ -98,7 +87,12 @@ static func _player(u,t:Control,w:float,h:float,p:Dictionary)->void:
 		_mark(b,a>b_score,step)
 		K.pic(b,Art.logo(opponent),40,(step-32)*0.5,30,30)
 		K.txt(b,Names.club_display_name(opponent),81,0,w*0.36-49,step-1,17,K.INK,true)
-		K.txt(b,str(m.map).capitalize(),w*0.43,0,w*0.21,step-1,16,K.MUTED,false,K.MID)
+		if w>725 and step>55:
+			var map_thumb:=K.pic(b,Art.map_art(str(m.map)),w*0.435,step/2-24,84,48)
+			map_thumb.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			K.txt(b,str(m.map).capitalize(),w*0.435+96,0,w*0.565-317,step-1,18,K.INK)
+		else:
+			K.txt(b,str(m.map).capitalize(),w*0.43,0,w*0.21,step-1,16,K.MUTED,false,K.MID)
 		K.txt(b,"%d:%d"%[a,b_score],w-207,0,82,step-1,17,K.GREEN if a>b_score else K.RED,true,K.MID)
 		K.txt(b,"%.2f"%float(entry.row[Stats.RATING]),w-131,0,59,step-1,17,K.WHITE,true,K.END)
 	_action(t,w,h,"Открыть профиль игрока",u.emit_action.bind("player",{"id":p.id,"name":p.name}))
@@ -150,7 +144,11 @@ static func _group(u,t:Control,w:float,h:float,p:Dictionary)->void:
 	var last:Array=["Победы","%.0f%%"%(100.0*float(p.wins)/maxf(1.0,float(p.maps))),K.GREEN if int(p.wins)*2>=int(p.maps) else K.RED] if team else ["Раунды",str(p.rounds)]
 	_metrics(t,w,[["Карты",str(p.maps)],["Игроки",str(p.players.size())],last])
 	K.txt(t,"Последние карты" if not latest.is_empty() else "Нет протоколов карт",25,321,w-54,43,21,K.WHITE,true)
-	var step:=minf(67.0,floorf((h-472.0)/5.0))
+	var reserve:=62 if team else 0
+	if team:
+		var staff:=preload("res://scripts/club_staff_ui.gd").bar(t,str(p.name),true)
+		K.place(staff,24,h-140,w-48,46)
+	var step:=minf(125.0,floorf((h-472.0-reserve)/5.0))
 	for i in latest.size():
 		var m:Dictionary=latest[i]
 		var b:=_match_link(u,t,w,m,371+i*step,step)
@@ -195,7 +193,7 @@ static func _result(u,t:Control,w:float,h:float,m:Dictionary)->void:
 	K.txt(t,"K/D",w-232,300,91,43,16,K.MUTED,true,K.MID)
 	K.txt(t,"RTG",w-136,300,91,43,16,K.MUTED,true,K.MID)
 	var players:=Stats.rankings([m])
-	var step:=minf(72.0,floorf((h-450.0)/5.0))
+	var step:=minf(128.0,floorf((h-450.0)/5.0))
 	for i in mini(5,players.size()):
 		var p:Dictionary=players[i]
 		var b:=K.hit(t,"Открыть профиль "+str(p.name),19,354+i*step,w-38,step-1,u.emit_action.bind("player",{"id":p.id,"name":p.name}))

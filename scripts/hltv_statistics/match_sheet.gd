@@ -57,8 +57,8 @@ func _render()->void:
 	var mid:=w*0.5
 	var scene:=K.block(self,0,0,w,199,K.CARD,K.LINE,15)
 	scene.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-	K.pic(scene,Art.map_art(str(entry.map)),0,0,w,199).stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	K.block(scene,0,0,w,199,Color("#081628ca"))
+	K.backdrop(scene,Art.map_art(str(entry.map)))
+	K.block(scene,0,0,w,199,Color("#08162877"))
 	var tournament:=K.hit(scene,"Турнир: "+str(entry.event),20,6,w-40,53,send.bind("group",{"key":"event","name":entry.event}))
 	tournament.name="HLTVMatchEventLink"
 	tournament.accessibility_name=tournament.tooltip_text

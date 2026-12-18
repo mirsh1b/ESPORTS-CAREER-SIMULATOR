@@ -3,26 +3,29 @@ extends RefCounted
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const DISPLAY = preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
-const BG := Color("#090f19")
-const CARD := Color("#111c2a")
-const HIGH := Color("#19293c")
-const DARK := Color("#0d1724")
-const LINE := Color("#26374a")
-const WHITE := Color("#f1f6fc")
-const INK := Color("#d1dce9")
-const MUTED := Color("#9cabc0")
-const DIM := Color("#788ea8")
-const SKY := Color("#78c4ff")
-const BLUE := Color("#429ef9")
-const SELECTED := Color("#173654")
-const GREEN := Color("#62e2b3")
-const RED := Color("#ff8c92")
-const GOLD := Color("#f8c46e")
+const BG := Color("#0b111a")
+const CARD := Color("#131e2c")
+const HIGH := Color("#1b2a3c")
+const DARK := Color("#101a27")
+const LINE := Color("#293a50")
+const WHITE := Color("#f4f8ff")
+const INK := Color("#d5e0ee")
+const MUTED := Color("#9eafc5")
+const DIM := Color("#7e94af")
+const SKY := Color("#6dbbff")
+const BLUE := Color("#399fff")
+const SELECTED := Color("#1a3959")
+const GREEN := Color("#62deb0")
+const RED := Color("#fa8b90")
+const GOLD := Color("#ffce76")
 const CLEAR := Color(0,0,0,0)
 const MID := HORIZONTAL_ALIGNMENT_CENTER
 const END := HORIZONTAL_ALIGNMENT_RIGHT
 const START := HORIZONTAL_ALIGNMENT_LEFT
 const PATHS := {
+	"clock":"<circle cx='12' cy='12' r='9'/><path d='M12 6v6l4 2'/>",
+	"coach":"<rect x='2' y='3' width='20' height='14' rx='2'/><path d='m8 21 4-4 4 4M6 13l4-4 3 2 5-5m-4 0h4v4'/>",
+	"stats":"<path d='M4 20v-8M12 20V4m8 16V9' stroke-width='3'/>",
 	"search":"<circle cx='10.6' cy='10.6' r='7.4'/><path d='M16 16l5.5 5.5'/>",
 	"open":"<path d='M5 19 19 5M6.5 5H19v12.5'/>",
 	"chev":"<path d='m9 5 7 7-7 7'/>",
@@ -108,6 +111,7 @@ static func btn(p: Control,tip: String,x: float,y: float,w: float,h: float,cb: C
 	var c:=Button.new()
 	p.add_child(c)
 	c.tooltip_text=tip
+	c.accessibility_name=tip
 	c.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	c.clip_text=true
 	c.add_theme_stylebox_override("normal",skin(bg,stroke,r))
@@ -132,5 +136,88 @@ static func number(d: Dictionary,key: String) -> String:
 	return str(int(d[key]))
 
 static func role(elo: int) -> String:
-	return "%d ELO"%elo if elo>=100 else "Нет рейтинга FACEIT"
+	return grouped(elo)+" ELO" if elo>=100 else "Нет рейтинга FACEIT"
 
+static func grouped(n:int)->String:
+	var value:=str(n)
+	for i in range(value.length()-3,0,-3): value=value.insert(i," ")
+	return value
+
+
+# Reference gutters follow the real browser workspace at every window size.
+static func content_width(view_width: float) -> float:
+	return minf(view_width - 104.0, minf(view_width * 0.95, 3030.0))
+
+static var _veils: Dictionary = {}
+
+static func veil(p: Control, vertical: bool = false) -> TextureRect:
+	if not _veils.has(vertical):
+		var ramp := Gradient.new()
+		ramp.offsets = PackedFloat32Array([0.0, 0.32, 0.62, 1.0])
+		ramp.colors = PackedColorArray([Color("#0c192c"), Color("#0d213af7"), Color("#102b4c9e"), Color("#10233a65")])
+		if vertical:
+			ramp.colors = PackedColorArray([Color("#0a142100"), Color("#0a142100"), Color("#0b152248"), Color("#0b1522ff")])
+		var layer := GradientTexture2D.new()
+		layer.gradient = ramp
+		layer.fill_to = Vector2.DOWN if vertical else Vector2.RIGHT
+		_veils[vertical] = layer
+	var view := pic(p, _veils[vertical], 0, 0, 1, 1)
+	view.stretch_mode = TextureRect.STRETCH_SCALE
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return view
+
+static func backdrop(p: Control, art: Texture2D) -> void:
+	if art != null:
+		var photo := pic(p, art, 0, 0, 1, 1)
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil(p)
+	var marks := Control.new()
+	marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(marks)
+	marks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	marks.draw.connect(_stripes.bind(marks))
+	marks.resized.connect(marks.queue_redraw)
+
+static func _stripes(canvas: Control) -> void:
+	var w := canvas.size.x
+	var h := canvas.size.y
+	for stripe in [[0.67,0.79,0.15],[0.81,0.86,0.15],[0.87,0.872,0.43],[0.993,1.3,0.61]]:
+		var x := w * float(stripe[0])
+		var end := w * float(stripe[1])
+		var slant := h * 0.54
+		canvas.draw_colored_polygon(PackedVector2Array([Vector2(x,0), Vector2(end,0), Vector2(end-slant,h), Vector2(x-slant,h)]),Color(BLUE,float(stripe[2])))
+
+static func cover(p: Control, texture: Texture2D, fallback: String) -> void:
+	if texture != null:
+		var view := pic(p,texture,0,0,1,1)
+		view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	else:
+		var initial := txt(p,fallback.left(1),0,0,1,1,56,DIM,true,MID)
+		initial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	veil(p,true)
+
+
+# Use the alpha of the supplied dark crest on dark HLTV surfaces.
+static var _light_crest:Texture2D
+static func crest(tag:String,standard:Texture2D)->Texture2D:
+	if tag!="NVP": return standard
+	if _light_crest==null:
+		const PATH:="res://assets/team_marks/spirit.svg"
+		if not ResourceLoader.exists(PATH,"Texture2D"): return standard
+		var mark:=load(PATH) as Texture2D
+		if mark==null: return standard
+		var original:=mark.get_image()
+		if original==null or original.is_empty(): return standard
+		original.convert(Image.FORMAT_RGBA8)
+		original.resize(256,256,Image.INTERPOLATE_LANCZOS)
+		var bytes:=original.get_data()
+		for i in range(0,bytes.size(),4):
+			bytes[i]=255
+			bytes[i+1]=255
+			bytes[i+2]=255
+		var white:=Image.create_from_data(256,256,false,Image.FORMAT_RGBA8,bytes)
+		white.generate_mipmaps()
+		_light_crest=ImageTexture.create_from_image(white)
+	return _light_crest

@@ -8,12 +8,12 @@ const UI = preload("res://scripts/interface_ui.gd")
 const INK := Portal.INK
 const SKY := Portal.SKY
 const DIM := Portal.MUTED
-const EDGE := Color("#30465a")
-const PAPER := Color("#162534")
-const DEEP := Color("#101d2a")
-const TEAL := Color("#73e6c1")
-const GOLD := Color("#ffc477")
-const ROSE := Color("#ff9d98")
+const EDGE := Portal.Kit.LINE
+const PAPER := Portal.Kit.CARD
+const DEEP := Portal.Kit.DARK
+const TEAL := Portal.Kit.GREEN
+const GOLD := Portal.Kit.GOLD
+const ROSE := Portal.Kit.RED
 
 static func clear(host: Control) -> void:
 	for child in host.get_children():
@@ -31,20 +31,20 @@ static func flow(parent: Control,gap: int=5) -> HFlowContainer:
 static func block(parent: Control,accent: Color=EDGE,padding: int=8,fill: Color=PAPER) -> VBoxContainer:
 	var panel:=PanelContainer.new()
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin:=Portal.surface(fill,EDGE,padding)
+	var skin:=Portal.surface(fill,EDGE,padding+6)
 	if accent!=EDGE:
-		skin.border_color=accent
-		skin.set_border_width_all(0)
-		skin.border_width_left=3
+		skin.border_color=EDGE.lerp(accent,0.12)
 	panel.add_theme_stylebox_override("panel",skin)
 	parent.add_child(panel)
 	var col:=D.column(panel)
-	col.add_theme_constant_override("separation",5)
+	col.add_theme_constant_override("separation",10)
 	return col
 
 static func line(ui,parent: Control,title: String,tint: Color=INK,px: int=14,strong: bool=false,flex: bool=false) -> Label:
 	var label: Label=ui._label("",px,tint,strong)
 	label.text=title
+	label.add_theme_font_override("font",Portal.Kit.BOLD if strong else Portal.Kit.REG)
+	if flex or px>=16: label.add_theme_font_size_override("font_size",px+4)
 	label.add_theme_color_override("font_color",tint)
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if flex:
@@ -69,11 +69,12 @@ static func button(ui,parent: Control,title: String,cb: Callable,primary: bool=f
 	var b: Button=ui._button("",cb,primary)
 	b.text=title
 	b.tooltip_text=title
-	b.add_theme_font_size_override("font_size",14)
-	b.custom_minimum_size=Vector2(0,30)
+	b.add_theme_font_size_override("font_size",18)
+	b.add_theme_font_override("font",Portal.Kit.BOLD)
+	b.custom_minimum_size=Vector2(0,46)
 	b.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var normal:=Portal.surface(Color("#8ecfff") if primary else Color("#22384b"),SKY if primary else Color("#3d5870"),4)
+	var normal:=Portal.surface(Color("#72bcff") if primary else Color("#22384b"),SKY if primary else Color("#3d5870"),4)
 	normal.content_margin_left=10
 	normal.content_margin_right=10
 	var hover: StyleBoxFlat=normal.duplicate()

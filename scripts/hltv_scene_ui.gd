@@ -925,30 +925,32 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 	var signed:=not tag.is_empty()
 	var entries:=lineup if signed else ["you"]+members
 	var width:=D.width(ui)
-	var panel:=Desk.block(ui.page_container,Desk.SKY,7)
-	var head:=D.row(panel,width>=625,7)
+	var wide:=width>=1540
 	var title:=ClubNames.club_display_name(tag) if signed else (str(team.get("name","")) if active else "Сбор команды")
-	if signed and width>=625: head.add_child(Art.view(Art.logo(tag),Vector2(36,36)))
-	Desk.cell(ui,head,title,-1,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,18)
+	var title_row:=D.row(ui.page_container,width>=1020,24)
+	D.Portal.heading(title_row,"Мой состав",not wide)
 	var badge:="Запас" if signed and int(s["bench_since"])>0 else ("Основа" if signed else "Любители")
-	Desk.line(ui,head,"%s   ·   %d / 5"%[badge,mini(5,entries.size())],Desk.SKY,15,true)
-	var next:=D.row(panel,width>=850,6)
+	Desk.cell(ui,title_row,"%s   ·   %d / 5"%[badge,mini(5,entries.size())],-1,Desk.TEAL,true,HORIZONTAL_ALIGNMENT_LEFT,18)
+	var actions:=Desk.flow(title_row,10)
+	actions.alignment=FlowContainer.ALIGNMENT_END
+	var panel:=D.Portal.hero_body(ui.page_container,"INFERNO",26 if wide else 14)
+	var head:=D.row(panel,width>=900,18)
+	if signed: head.add_child(Art.view(Art.logo(tag),Vector2(105,105) if wide else Vector2(62,62)))
+	Desk.cell(ui,head,title,-1,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,39 if wide else 23)
+	var next:=D.column(head)
 	if signed:
-		preload("res://scripts/club_staff_ui.gd").bar(panel,tag)
 		var fixture:=Fixtures.nearest(c,tag)
 		if fixture.is_empty():
-			Desk.line(ui,next,"Ближайший официальный соперник пока не определён.",Desk.DIM,14,false,true)
+			Desk.line(ui,next,"Ближайший официальный соперник пока не определён.",Desk.DIM,16,false,true)
 		else:
-			var fixture_label:="%s   ·   %s   ·   %s"%[Fixtures.timing(fixture),str(fixture["title"]),ClubNames.club_display_name(str(fixture["opponent"]))]
-			Desk.line(ui,next,fixture_label,Desk.INK,14,true,true)
-	else:
-		Desk.line(ui,next,Five.fixtures(c),Desk.INK,14,true,true)
-	var actions:=Desk.flow(panel)
-	if signed:
-		Desk.button(ui,actions,"Клуб и расписание",Callable(ui,"_open_club_page").bind(tag),true)
+			Desk.line(ui,next,"Ближайший матч   ·   "+Fixtures.timing(fixture),Desk.SKY,17,true,true)
+			Desk.line(ui,next,str(fixture["title"])+"   ·   "+ClubNames.club_display_name(str(fixture["opponent"])),Desk.INK,21,true,true)
+			head.add_child(Art.view(Art.logo(str(fixture["opponent"])),Vector2(80,80)))
 		Desk.button(ui,actions,"Мой контракт",_contract.bind(ui))
 		Desk.button(ui,actions,"Турниры",Callable(ui,"_open_career_page").bind("TOURNAMENTS"))
+		Desk.button(ui,actions,"Клуб и расписание",Callable(ui,"_open_club_page").bind(tag),true)
 	else:
+		Desk.line(ui,next,Five.fixtures(c),Desk.INK,16,false,true)
 		Desk.button(ui,actions,"Управлять составом",_amateur.bind(ui,"TEAM"),true)
 		if not active: Desk.button(ui,actions,"Подать заявку",_amateur.bind(ui,"MIX"))
 		if active: Desk.button(ui,actions,"Расписание",_amateur.bind(ui,"SCHEDULE"))
@@ -957,8 +959,17 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 		if active: Desk.button(ui,actions,"Путь в Т3",_amateur.bind(ui,"PROMOTION"))
 	var can_invite:=not signed and Pro.AmateurRoster.can_recruit(c)
 	var joined:=active and not signed and not str(team.get("origin_mix","")).is_empty()
-	Five.build(ui,panel,entries,width-20,Callable(),_amateur.bind(ui,"INVITE") if can_invite else Callable(),signed,joined)
-	Desk.line(ui,panel,"FACEIT   ·   ADR, K/D и победы по сыгранным матчам в последних 20, без предыстории. «—» при отсутствии данных.",Desk.DIM,13,false,true)
+	var players:=D.column(ui.page_container)
+	players.add_theme_constant_override("separation",16)
+	var intro:=D.row(players,width>=1080,18)
+	Desk.cell(ui,intro,"Игроки",160,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,23)
+	Desk.line(ui,intro,"FACEIT   ·   Последние 20 матчей без предыстории. Форма за 5 матчей, последний справа.",Desk.DIM,15,false,true)
+	preload("res://scripts/club_staff_ui.gd").bar(intro,tag,not wide)
+	var invite:=_amateur.bind(ui,"INVITE") if can_invite else Callable()
+	if wide:
+		Five.cards(ui,players,entries,signed,joined,invite)
+	else:
+		Five.build(ui,players,entries,width-20,Callable(),invite,signed,joined)
 	if signed:
 		ui._roster_club_schedule(tag,width<1050)
 		return

@@ -98,20 +98,11 @@ static func hero(ui,parent: Control,portrait: Texture2D,maps: Array,stats: Array
 	plate.size_flags_horizontal=FILL
 	plate.add_theme_stylebox_override("panel",K.skin(K.CARD,K.LINE,13))
 	parent.add_child(plate)
-	# The most recent recorded map is a backdrop, not a fictional home map.
-	if not maps.is_empty():
-		var image:=Art.view(Art.map_art(str(maps[0].map)),Vector2.ZERO)
-		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		image.modulate=Color("#b9d8fa")
-		plate.add_child(image)
-		var gradient:=GradientTexture2D.new()
-		var ramp:=Gradient.new()
-		ramp.offsets=PackedFloat32Array([0.0,0.27,0.42,0.58,1.0])
-		ramp.colors=PackedColorArray([Color("#142d4af0"),Color("#0c2139e7"),Color("#12335577"),Color("#0c1e34e7"),Color("#0e2035fa")])
-		gradient.gradient=ramp
-		var shade:=Art.view(gradient,Vector2.ZERO)
-		shade.stretch_mode=TextureRect.STRETCH_SCALE
-		plate.add_child(shade)
+	plate.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
+	var photo:=Control.new()
+	photo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	plate.add_child(photo)
+	K.backdrop(photo,Art.map_art(str(maps[0].map)) if not maps.is_empty() else null)
 	var inset:=MarginContainer.new()
 	for edge in ["top","bottom","left","right"]:
 		inset.add_theme_constant_override("margin_"+edge,16 if edge in ["top","bottom"] else 24)
@@ -119,7 +110,7 @@ static func hero(ui,parent: Control,portrait: Texture2D,maps: Array,stats: Array
 	var wide:=Workspace.workspace_size(ui).x>=1390
 	var content:=row(inset,22,wide)
 	var nameplate:=row(content,23)
-	var size:=132 if player else 108
+	var size:=162 if player else 140
 	var avatar:=Art.view(portrait,Vector2(size,size))
 	avatar.size_flags_vertical=CENTER
 	nameplate.add_child(avatar)
@@ -133,7 +124,7 @@ static func hero(ui,parent: Control,portrait: Texture2D,maps: Array,stats: Array
 		var metric:Array=stats[i]
 		var item:=row(numbers,6,false)
 		text(item,str(metric[0]),17,Color("#c1d5e9"),false,-1,K.MID)
-		text(item,str(metric[1]),34,metric[2],true,-1,K.MID)
+		text(item,str(metric[1]),37,metric[2],true,-1,K.MID)
 	return identity
 
 static func tier_caption(tiers: Dictionary) -> String:

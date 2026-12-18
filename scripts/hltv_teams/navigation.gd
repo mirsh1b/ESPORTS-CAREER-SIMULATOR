@@ -20,33 +20,35 @@ func setup(key: String,callback: Callable) -> void:
 func _layout() -> void:
 	if size.x<100: return
 	K.wipe(self)
-	var width:=minf(size.x-104,2290)
+	var width:=K.content_width(size.x)
 	draw_nav(self,(size.x-width)/2.0,width,selected,route)
 
 static func draw_nav(parent: Control,pad: float,width: float,current: String,callback: Callable) -> void:
-	K.block(parent,0,0,parent.size.x,85,Color("#101a28"))
+	K.block(parent,0,0,parent.size.x,85,Color("#101925"))
 	K.block(parent,0,84,parent.size.x,1,K.LINE)
 	var x:=pad
-	K.icon(parent,"brand",x,26,34,K.BLUE)
-	K.txt(parent,"HLTV",x+39,7,103,67,48,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)
-	x+=153
+	var large:=width>2340
+	K.icon(parent,"brand",x,19 if large else 26,47 if large else 34,K.BLUE)
+	K.txt(parent,"HLTV",x+(54 if large else 39),4,142,72,61 if large else 48,K.WHITE,true).add_theme_font_override("font",K.DISPLAY)
+	x+=217 if large else 153
 	K.block(parent,x,23,1,39,K.LINE)
 	x+=22
 	var compact:=width<1760
+	var room:=clampf((width-1790.0)/10.0,0,55)
 	for tab in TABS:
-		var w:=float(tab[2])-(14.0 if compact else 0.0)
+		var w:=float(tab[2])-(14.0 if compact else 0.0)+room
 		var on:bool=tab[0]==current
 		var b:=_item(parent,tab,x,w,on,callback)
-		K.txt(b,str(tab[1]),0,0,w,58,18 if compact else 19,K.WHITE if on else K.MUTED,on,K.MID)
+		K.txt(b,str(tab[1]),0,0,w,58,18 if compact else (27 if large else 20),K.WHITE if on else K.MUTED,true,K.MID)
 		x+=w+5
-	x=pad+width-537
+	x=pad+width-537-3*room
 	K.block(parent,x-18,23,1,39,K.LINE)
 	for item in PERSONAL:
-		var w:=float(item[3])
+		var w:=float(item[3])+room
 		var on:bool=item[0]==current
 		var b:=_item(parent,item,x,w,on,callback)
 		K.icon(b,item[2],13,18,22,K.SKY if on else K.MUTED)
-		K.txt(b,item[1],46,0,w-48,58,18,K.WHITE if on else K.INK,on)
+		K.txt(b,item[1],46,0,w-48,58,24 if large else 18,K.WHITE if on else K.INK,on)
 		x+=w+6
 
 static func _item(parent: Control,item: Array,x: float,w: float,on: bool,callback: Callable) -> Button:

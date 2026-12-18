@@ -50,6 +50,10 @@ static func _map(parent:Control,map:Dictionary,send:Callable,reverse:bool=false)
 		Sheet.text(parent,"%s  %s  ·  Без протокола"%[title,score],15,K.MUTED,true)
 		return
 	var button:=Sheet.button(parent,"%s  %s  ↗"%[title,score],send.bind("match",{"id":id,"focus":"HLTVSeriesMap_"+str(id)}),"Открыть карту %s (%s)"%[title,score],16)
+	button.icon=Art.map_art(str(map.map))
+	button.expand_icon=true
+	button.add_theme_constant_override("icon_max_width",64)
+	button.custom_minimum_size=Vector2(238,53)
 	button.name="HLTVSeriesMap_"+str(id)
 	button.set_meta("map_serial",id)
 
@@ -82,7 +86,9 @@ static func _team_side(parent:Control,tag:String,won:bool,send:Callable,narrow:b
 		Sheet.text(stack," ",12,K.MUTED,false,-1,K.MID)
 
 static func _hero(parent:Control,entry:Dictionary,send:Callable,can_open_event:bool,narrow:bool)->void:
-	var hero:=_plate(parent,Color("#132841"),K.LINE,12,8)
+	var maps:Array=entry.get("games",[])
+	var hero:=preload("res://scripts/hltv_design.gd").hero_body(parent,str(maps.front().get("map","Nuke")) if not maps.is_empty() else "Nuke",16)
+	hero.add_theme_constant_override("separation",8)
 	var event:=str(entry.event)
 	var context:="%s · %s · %s"%[Meta.tier(entry),Meta.Calendar.date_text(int(entry.day)),
 		"Финал" if entry.final else "Официальная встреча"]
@@ -106,9 +112,9 @@ static func _hero(parent:Control,entry:Dictionary,send:Callable,can_open_event:b
 	score.add_theme_constant_override("separation",1)
 	row.add_child(score)
 	var result:=Sheet.row(score,2)
-	Sheet.text(result,str(entry.a_maps),32 if narrow else 42,K.GREEN if winner==a else K.WHITE,true,-1,K.MID)
+	Sheet.text(result,str(entry.a_maps),34 if narrow else 56,K.GREEN if winner==a else K.WHITE,true,-1,K.MID)
 	Sheet.text(result,":",22,K.MUTED,true)
-	Sheet.text(result,str(entry.b_maps),32 if narrow else 42,K.GREEN if winner==b else K.WHITE,true,-1,K.MID)
+	Sheet.text(result,str(entry.b_maps),34 if narrow else 56,K.GREEN if winner==b else K.WHITE,true,-1,K.MID)
 	Sheet.text(score,"BO%d · ЗАВЕРШЕНА"%entry.length,12,K.MUTED,true,-1,K.MID)
 	_team_side(row,b,b==winner,send,narrow)
 

@@ -2,16 +2,17 @@ extends Control
 
 const D := preload("res://scripts/hltv_teams/news_live_data.gd")
 const Art := preload("res://scripts/visual_assets.gd")
-const BG := Color("#0c1420")
-const SURFACE := Color("#142132")
-const RAISED := Color("#1a293d")
-const BORDER := Color("#31445a")
-const WHITE := Color("#edf4ff")
-const MUTED := Color("#afc0d3")
-const QUIET := Color("#91a3bb")
-const MINT := Color("#65e5bd")
-const ORANGE := Color("#ffb673")
-const SKY := Color("#84bbf4")
+const Kit := preload("res://scripts/hltv_teams/kit.gd")
+const BG := Kit.BG
+const SURFACE := Kit.CARD
+const RAISED := Kit.HIGH
+const BORDER := Kit.LINE
+const WHITE := Kit.WHITE
+const MUTED := Kit.MUTED
+const QUIET := Kit.MUTED
+const MINT := Kit.GREEN
+const ORANGE := Kit.GOLD
+const SKY := Kit.SKY
 const MODES := ["Витрина","Лента","Два потока","Хронология","Матч-центр"]
 const LEADS := [
 	"Главная история дня, счёт и важные изменения в командах.",
@@ -20,7 +21,6 @@ const LEADS := [
 	"Главные сюжеты в порядке событий: видно, как развивался игровой день.",
 	"Сначала результаты и состояние турниров, затем связанные новости.",
 ]
-const ACCENTS := ["#ffb673","#84bbf4","#65e5bd","#ffcc82","#a4bcff"]
 var date_ids:Array[String]=[""]
 var page:=0
 const PAGE_SIZE:=25
@@ -33,7 +33,7 @@ var topic := 0
 var day := ""
 var query := ""
 var team := ""
-var accent := ORANGE
+const accent := SKY
 var regular: FontFile
 var strong: FontFile
 var poster: FontFile
@@ -47,7 +47,6 @@ var date_control: OptionButton
 var search: LineEdit
 var info: Label
 var scope: Label
-var lead: Label
 var mode_buttons: Array[Button] = []
 var topic_buttons: Array[Button] = []
 var cards: Dictionary = {}
@@ -61,34 +60,12 @@ var last_visible := ""
 var render_pass_count := 0
 var resize_bucket := -1
 
-class TextureVeil extends Control:
-	var accent_color := Color("#ffb673")
-	var wire := false
-
-	func _ready() -> void:
-		mouse_filter=Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var p := PackedVector2Array([Vector2(0,0),Vector2(w,0),Vector2(w,h),Vector2(0,h)])
-		draw_polygon(p,PackedColorArray([Color("#14263c"),Color(0.03,0.07,0.15,0.28),Color("#14263c"),Color("#0c1726")]))
-		if wire:
-			var ink := Color(accent_color,0.15)
-			for i in range(9):
-				var x := w*0.49+i*w*0.083
-				draw_line(Vector2(x,0),Vector2(x-h*.50,h),ink,1.5,true)
-			for i in range(3):
-				draw_arc(Vector2(w*.83,h*.36),(i+1)*h*.26,0,TAU,36,Color(accent_color,0.13),1.6,true)
-
 func setup(_tier:String,model:Dictionary,view:Dictionary,navigate:Callable) -> void:
 	name="HLTVNews"
 	state=view
 	route=navigate
 	data=D.new(model)
 	mode=clampi(int(state.get("layout",0)),0,4)
-	accent=Color(ACCENTS[mode])
 	topic=clampi(int(state.get("live_topic",0)),0,D.TOPICS.size()-1)
 	query=str(state.get("live_query",""))
 	day=str(state.get("live_day",""))
@@ -96,11 +73,11 @@ func setup(_tier:String,model:Dictionary,view:Dictionary,navigate:Callable) -> v
 	page=maxi(0,int(state.get("live_page",0)))
 	date_ids.append_array(data.days)
 	if not day in date_ids: day=""
-	regular=preload("res://assets/hltv_news/fonts/OpenSans-Regular.ttf")
-	strong=preload("res://assets/hltv_news/fonts/OpenSans-Semibold.ttf")
-	poster=preload("res://assets/hltv_news/fonts/OpenSans-ExtraBold.ttf")
-	editorial=preload("res://assets/hltv_news/fonts/PlayfairDisplay_700Bold.ttf")
-	mono=preload("res://assets/hltv_news/fonts/DejaVuSansMono.ttf")
+	regular=Kit.REG
+	strong=Kit.BOLD
+	poster=Kit.BOLD
+	editorial=Kit.BOLD
+	mono=Kit.REG
 	theme=Theme.new()
 	theme.default_font=regular
 	theme.default_font_size=23
@@ -207,10 +184,11 @@ func _kind(row: Dictionary) -> String:
 func _logo(parent: Control, name: String, px: int=42, large: bool=false) -> void:
 	var plate:=PanelContainer.new()
 	var pad:=maxi(3,int(px*.10))
-	plate.add_theme_stylebox_override("panel",_skin(Color("#23324a") if name=="Spirit" else Color("#1b2b42"),Color("#405776") if large else Color("#2d405b"),13 if large else 8,pad))
+	plate.add_theme_stylebox_override("panel",_skin(Kit.HIGH,Color("#405776") if large else Color("#2d405b"),13 if large else 8,pad))
 	plate.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(plate)
-	var tx:=Art.logo(str(data.team_tags.get(name,name)))
+	var tag:=str(data.team_tags.get(name,name))
+	var tx:=Kit.crest(tag,Art.logo(tag))
 	if tx==null:
 		var stub:=_t(plate,name.left(2).to_upper(),maxi(14,int(px*.34)),WHITE,poster)
 		stub.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -268,7 +246,7 @@ func _build_shell() -> void:
 	bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shell:=_margin(self,48,22,48,16)
+	var shell:=_margin(self,71,26,71,16)
 	shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var stack:=_v(13)
 	shell.add_child(stack)
@@ -276,38 +254,24 @@ func _build_shell() -> void:
 	var header:=_h(17)
 	header.custom_minimum_size.y=58
 	stack.add_child(header)
-	_badge(header,"HLTV",SKY,23)
-	_t(header,"СЦЕНА CS2",22,WHITE,poster)
-	_t(header,"/",26,BORDER,strong)
-	_t(header,"Новости",22,QUIET,strong)
-	_empty_h(header)
-	_t(header,data.report_date,18,QUIET,mono)
-	_badge(header,"ИГРОВАЯ КАРЬЕРА",accent,17)
-	header.add_child(_pill("К командам",func(): route.call("SCENE",{}),false,true))
-	_line(stack)
-
+	_t(header,"Новости",47,WHITE,poster)
 	modebar=_h(9)
-	stack.add_child(modebar)
-	_t(modebar,"ВИД",18,QUIET,mono)
+	header.add_child(modebar)
 	for i in range(MODES.size()):
-		var b:=_pill("%02d  %s"%[i+1,MODES[i]],_set_mode.bind(i),i==mode,true)
+		var b:=_pill(MODES[i],_set_mode.bind(i),i==mode,true)
 		b.name="Variant%d"%[i+1]
+		b.tooltip_text=LEADS[i]
 		modebar.add_child(b)
 		mode_buttons.append(b)
-
-	var titlebar:=_h(15)
-	stack.add_child(titlebar)
-	var titles:=_v(3)
-	titles.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	titlebar.add_child(titles)
-	_t(titles,"Новости CS2",62,WHITE,poster)
-	lead=_t(titles,LEADS[mode],21,MUTED,strong)
-	var meta:=_v(6)
-	titlebar.add_child(meta)
-	info=_t(meta,"",24,WHITE,poster)
+	_empty_h(header)
+	_t(header,data.report_date,19,QUIET,regular)
+	var meta:=_v(3)
+	header.add_child(meta)
+	info=_t(meta,"",21,WHITE,strong)
 	info.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	scope=_t(meta,"Игровая карьера",17,QUIET,mono)
+	scope=_t(meta,"Игровая карьера",17,QUIET,regular)
 	scope.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_child(_pill("К командам",func(): route.call("SCENE",{}),false,true))
 
 	var controls:=_pane(stack,Color("#101b2c"),BORDER,9,10)
 	var controls_row:=_h(9)
@@ -369,7 +333,6 @@ func _set_mode(i: int) -> void:
 	if i<0 or i>=MODES.size(): return
 	mode=i
 	state.layout=i
-	accent=Color(ACCENTS[mode])
 	_close_story()
 	_rebuild(true)
 
@@ -441,7 +404,6 @@ func _rebuild(reset_scroll: bool=false) -> void:
 	league_links.clear()
 	for i in range(mode_buttons.size()): _style_pill(mode_buttons[i],i==mode,true)
 	for j in range(topic_buttons.size()): _style_pill(topic_buttons[j],j==topic,true)
-	lead.text=LEADS[mode]
 	var filtered:=data.filtered(topic,day,query,team)
 	var last:=maxi(0,ceili(float(filtered.size())/PAGE_SIZE)-1)
 	page=clampi(page,0,last)
@@ -519,22 +481,6 @@ func _subset(rows: Array[Dictionary], kinds: Array) -> Array[Dictionary]:
 		if row["kind"] in kinds: selected.append(row)
 	return selected
 
-func _photo(parent: Control, row: Dictionary) -> void:
-	var tx:=Art.map_art(str(row.get("art","Mirage")))
-	if tx==null: return
-	var image:=TextureRect.new()
-	image.texture=tx
-	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	image.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	parent.add_child(image)
-	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var veil:=TextureVeil.new()
-	veil.accent_color=accent
-	veil.wire=true
-	parent.add_child(veil)
-	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-
 func _score_identity(parent: Control, row: Dictionary, px: int=42, title_size: int=25) -> void:
 	var line:=_h(12)
 	line.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -560,7 +506,7 @@ func _body_mini(parent: Control, title: String, subtitle: String="") -> void:
 
 func _mini(parent: Control, row: Dictionary, stamp: bool=false, height: int=110, narrow: bool=false) -> void:
 	var outer:=_slot(parent,height)
-	var box:=_box_on(outer,Color("#18263a") if not narrow else Color("#142234"),BORDER,15)
+	var box:=_box_on(outer,SURFACE if not narrow else Kit.DARK,BORDER,15)
 	var title_line:=_h(10)
 	box.add_child(title_line)
 	if stamp: _t(title_line,str(row["time"]),18,QUIET,mono)
@@ -574,81 +520,160 @@ func _mini(parent: Control, row: Dictionary, stamp: bool=false, height: int=110,
 	_action(outer,row)
 
 func _hero(parent: Control, row: Dictionary) -> void:
-	var outer:=_slot(parent,433)
+	var outer:=_slot(parent,586)
 	outer.clip_contents=true
-	var backdrop:=ColorRect.new()
-	backdrop.color=Color("#142d43")
-	backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	outer.add_child(backdrop)
-	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if row.has("art"):
-		_photo(outer,row)
-	else:
-		var art:=TextureVeil.new()
-		art.accent_color=accent
-		art.wire=true
-		outer.add_child(art)
-		art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var mark:=ColorRect.new()
-	mark.color=accent
-	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	outer.add_child(mark)
-	mark.anchor_right=1
-	mark.offset_bottom=4
-	var padded:=_margin(outer,31,26,31,22)
+	Kit.backdrop(outer,Art.map_art(str(row.get("art","Mirage"))))
+	var crest:=str(row.get("winner",""))
+	if crest.is_empty() and row.teams.size()==1: crest=str(row.teams.front())
+	var with_logo:=resize_bucket==1 and not crest.is_empty()
+	if with_logo:
+		var insignia:=_margin(outer,0,0,56,0)
+		insignia.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var center:=CenterContainer.new()
+		center.size_flags_horizontal=Control.SIZE_SHRINK_END
+		insignia.add_child(center)
+		var tag:=str(data.team_tags.get(crest,crest))
+		var mark:=Kit.pic(center,Kit.crest(tag,Art.logo(tag)),0,0,1,1)
+		mark.custom_minimum_size=Vector2(273,273)
+	var padded:=_margin(outer,55,48,415 if with_logo else 55,48)
 	padded.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var col:=_v(10)
 	padded.add_child(col)
 	var top:=_h(10)
 	col.add_child(top)
-	_badge(top,"ГЛАВНАЯ ИСТОРИЯ",ORANGE,17)
+	_badge(top,"ФИНАЛ" if row.get("final",false) else _kind(row).to_upper(),ORANGE,20)
 	_t(top,str(row["competition"]),20,WHITE,strong)
 	_empty_h(top)
-	_t(top,str(row["time"]),22,WHITE,mono)
+	_t(top,data.day_label(row.day),21,WHITE,regular)
 	var space:=Control.new()
 	space.custom_minimum_size.y=21
 	col.add_child(space)
-	_t(col,str(row["title"]),53,WHITE,poster,true)
-	_t(col,str(row["subtitle"]),25,WHITE,strong,true)
+	var title:=str(row.title)
+	if row.get("final",false) and not crest.is_empty(): title=crest+" выигрывает\n"+str(row.competition)
+	elif row.kind=="score" and row.teams.size()==2 and not crest.is_empty():
+		title=crest+" побеждает "+str(row.teams[1] if crest==row.teams[0] else row.teams[0])
+	var headline:=_t(col,title,62 if title.length()<40 else 49,WHITE,poster,true)
+	headline.max_lines_visible=3
+	headline.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not row.get("final",false): _t(col,str(row["subtitle"]),23,WHITE,strong,true).max_lines_visible=2
 	if row.has("score"):
-		var score_board:=_pane(col,Color(0.06,0.10,0.17,0.93),Color(SKY,.52),13)
-		_score_identity(score_board,row,43,26)
+		var score_board:=_h(0)
+		col.add_child(score_board)
+		_score_identity(score_board,row,50,31)
 	elif not row["teams"].is_empty():
 		_logo_pair(col,row,47,row["kind"]=="transfer")
 	var spacer:=Control.new()
 	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	col.add_child(spacer)
-	_t(col,"Открыть материал  →",21,ORANGE,poster)
 	_action(outer,row)
+	var actions:=_h(18)
+	col.add_child(actions)
+	if row.has("series_key"):
+		var jump:=_pill("Открыть серию  →",_open_series.bind(row),true)
+		jump.add_theme_stylebox_override("normal",_skin(SKY,SKY,10,19))
+		jump.add_theme_color_override("font_color",BG)
+		actions.add_child(jump)
+	actions.add_child(_pill("Открыть материал  →",_open_story.bind(row)))
+	outer.move_child(padded,-1)
+	_pass_clicks(padded)
+
+func _pass_clicks(root:Control)->void:
+	if root is BaseButton: return
+	root.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for child in root.get_children():
+		if child is Control: _pass_clicks(child)
+
+func _cover_card(parent:Control,story:Dictionary,i:int)->void:
+	var tile:=_slot(parent,372)
+	tile.clip_contents=true
+	var map:=str(story.get("art",["Ancient","Nuke","Mirage"][i%3]))
+	Kit.backdrop(tile,Art.map_art(map))
+	Kit.veil(tile,true)
+	var pad:=_margin(tile,26,28)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var body_col:=_v(17)
+	pad.add_child(body_col)
+	var stamp:=_h(12)
+	body_col.add_child(stamp)
+	_badge(stamp,str(story.competition) if story.kind=="event" else "Матч",SKY,18)
+	_t(stamp,data.day_label(story.day),20,WHITE,strong)
+	var spacer:=Control.new()
+	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body_col.add_child(spacer)
+	_t(body_col,str(story.title),34,WHITE,poster,true).max_lines_visible=3
+	var footer:=_h(12)
+	body_col.add_child(footer)
+	var winner:=str(story.get("winner",""))
+	if not winner.is_empty():
+		var tag:=str(data.team_tags.get(winner,winner))
+		Kit.pic(footer,Kit.crest(tag,Art.logo(tag)),0,0,1,1).custom_minimum_size=Vector2(40,40)
+		_clip(_t(footer,winner,23,WHITE,strong))
+	else:
+		_clip(_t(footer,str(story.subtitle),21,MUTED,strong))
+	var number:="$"+Kit.grouped(int(story.prize)) if story.has("prize") else str(story.get("score",""))
+	_t(footer,number,23,ORANGE,strong)
+	_action(tile,story)
+
+func _feed_link(parent:Control,row:Dictionary)->void:
+	var outer:=_slot(parent,129)
+	var pad:=_margin(outer,6,17)
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var line:=_h(21)
+	pad.add_child(line)
+	var frame:=Control.new()
+	frame.clip_contents=true
+	frame.custom_minimum_size=Vector2(123,94)
+	line.add_child(frame)
+	Kit.backdrop(frame,Art.map_art(str(row.get("art","Mirage"))))
+	var crest:=str(row.get("winner",""))
+	if crest.is_empty() and not row.teams.is_empty(): crest=str(row.teams.front())
+	if crest.is_empty():
+		Kit.icon(frame,"paper",36,22,50,SKY)
+	else:
+		var tag:=str(data.team_tags.get(crest,crest))
+		Kit.pic(frame,Kit.crest(tag,Art.logo(tag)),26,12,70,70)
+	var col:=_v(7)
+	col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	col.alignment=BoxContainer.ALIGNMENT_CENTER
+	line.add_child(col)
+	var rail:=_h(13)
+	col.add_child(rail)
+	_t(rail,_kind(row),19,SKY,strong)
+	_t(rail,data.day_label(row.day),19,MUTED,regular)
+	if row.has("score"): _t(rail,str(row.score),20,MINT,strong)
+	var title:=str(row.title)
+	if row.kind=="event" and row.has("winner"): title+="   ·   Победитель — "+str(row.winner)
+	var label:=_t(col,title,24,WHITE,strong,true)
+	label.max_lines_visible=2
+	label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	Kit.icon(line,"chev",0,0,24,MUTED).custom_minimum_size=Vector2(24,24)
+	_action(outer,row)
+	_line(parent)
 
 func _layout_front(parent: Control, rows: Array[Dictionary]) -> void:
-	var parts:=_pair_columns(parent,1.92,1.0,23)
+	var parts:=_pair_columns(parent,1.53,1.0,23)
 	var left:=parts[0]
 	var right:=parts[1]
-	var hero:=rows[0]
-	_hero(left,hero)
-	var stories:=_v(10)
-	left.add_child(stories)
-	_section(stories,"Дальше в ленте","Редакционная подборка")
-	var two:=_pair_columns(stories,1.0,1.0,14)
-	if rows.size()>1: _mini(two[0],rows[1],true)
-	if rows.size()>2: _mini(two[1],rows[2],true)
-	for i in range(3,rows.size()):
-		_mini(stories,rows[i],true,100)
-	var result_box:=_pane(right,Color("#111d2e"),BORDER,17)
-	var results:=_v(10)
-	result_box.add_child(results)
-	_section(results,"Результаты","Серии",SKY)
-	for row in _subset(rows,["score"]).slice(0,3):
-		_mini(results,row,false,96,true)
-	if _subset(rows,["score"]).is_empty(): _t(results,"Нет матчей в выбранном срезе.",18,MUTED,strong,true)
-	var movers:=_subset(rows,["transfer","roster"])
-	if not movers.is_empty():
-		var changes:=_pane(right,Color("#152b34"),Color("#3d6569"),18)
-		var track:=_v(8)
-		changes.add_child(track)
-		_section(track,"На рынке","Составы и сделки",MINT)
-		_mini(track,movers[0],false,96,true)
+	_hero(left,rows[0])
+	var remaining:=rows.slice(1)
+	var highlights:=_subset(remaining,["event"]).slice(0,3)
+	if highlights.is_empty(): highlights=_subset(remaining,["score"]).slice(0,3)
+	if not highlights.is_empty():
+		var heading:=_h(18)
+		left.add_child(heading)
+		_t(heading,"Турниры" if highlights[0].kind=="event" else "Последние матчи",28,WHITE,strong)
+		_empty_h(heading)
+		heading.add_child(_pill("Все турниры  →",func():route.call("TOURNAMENTS",{}),false,true))
+		var strip:BoxContainer=_h(19) if resize_bucket else _v(15)
+		left.add_child(strip)
+		for i in highlights.size(): _cover_card(strip,highlights[i],i)
+	var stream:=_pane(right,SURFACE,BORDER,18)
+	var feed:=_v(9)
+	stream.add_child(feed)
+	_section(feed,"Лента событий","",WHITE)
+	for row in remaining: _feed_link(feed,row)
+	if remaining.is_empty():
+		_t(feed,"В выбранном срезе только одна новость.",20,MUTED,strong,true)
 
 func _wire_row(parent: Control, row: Dictionary, first: bool) -> void:
 	var outer:=_slot(parent,63)
@@ -782,7 +807,7 @@ func _timeline_card(parent: Control, row: Dictionary, major: bool) -> void:
 		photo.clip_contents=true
 		photo.custom_minimum_size=Vector2(380,210)
 		line.add_child(photo)
-		_photo(photo,row)
+		Kit.backdrop(photo,Art.map_art(str(row.get("art","Mirage"))))
 	_action(outer,row)
 
 func _layout_timeline(parent: Control, rows: Array[Dictionary]) -> void:

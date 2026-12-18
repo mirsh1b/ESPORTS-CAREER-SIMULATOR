@@ -2,12 +2,13 @@ extends RefCounted
 
 const Art = preload("res://scripts/visual_assets.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
-const SKY := Color("#89caff")
-const ORANGE := Color("#ffad55")
-const INK := Color("#f0f6ff")
-const MUTED := Color("#b0c5d9")
-const PANEL := Color("#1c2a39")
-const EDGE := Color("#33495d")
+const Kit = preload("res://scripts/hltv_teams/kit.gd")
+const SKY := Kit.SKY
+const ORANGE := Kit.GOLD
+const INK := Kit.WHITE
+const MUTED := Kit.MUTED
+const PANEL := Kit.CARD
+const EDGE := Kit.LINE
 const MAPS := {"SCENE":"MIRAGE","CLUBS":"ANCIENT","CAREER":"INFERNO","ROSTER":"NUKE","TOURNAMENTS":"ANUBIS","MARKET":"MIRAGE","PRO_STATS":"NUKE"}
 static var shade: GradientTexture2D
 
@@ -16,21 +17,21 @@ static func surface(fill: Color, edge: Color=EDGE, pad: int=0) -> StyleBoxFlat:
 	s.bg_color=fill
 	s.border_color=edge
 	s.set_border_width_all(1)
-	s.set_corner_radius_all(3)
+	s.set_corner_radius_all(10 if pad>3 else 6)
 	s.set_content_margin_all(pad)
 	return s
 
 static func tab_skin(active: bool, hover: bool=false) -> StyleBoxFlat:
-	var s:=surface(Color("#314f6b") if active else (Color("#293f54") if hover else PANEL),ORANGE if active else (SKY if hover else EDGE),8)
-	s.set_border_width_all(0)
-	s.border_width_bottom=3 if active else 1
-	s.content_margin_left=15
-	s.content_margin_right=15
+	var s:=surface(Kit.SELECTED if active else (Kit.HIGH if hover else Kit.DARK), Color("#315e8b") if active else Kit.LINE,9)
+	s.set_corner_radius_all(9)
+	s.content_margin_left=19
+	s.content_margin_right=19
 	return s
 
 static func tab(b: Button, active: bool) -> void:
 	b.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	b.clip_text=false
+	b.add_theme_font_override("font",Kit.BOLD if active else Kit.REG)
 	b.add_theme_stylebox_override("normal",tab_skin(active))
 	b.add_theme_stylebox_override("hover",tab_skin(active,true))
 	b.add_theme_stylebox_override("pressed",tab_skin(true))
@@ -40,6 +41,7 @@ static func tab(b: Button, active: bool) -> void:
 	b.add_theme_color_override("font_pressed_color",INK)
 
 static func theme_tabs(t: Theme) -> void:
+	t.default_font=Kit.REG
 	for kind in ["TabContainer","TabBar"]:
 		t.set_stylebox("tab_selected",kind,tab_skin(true))
 		t.set_stylebox("tab_unselected",kind,tab_skin(false))
@@ -47,7 +49,7 @@ static func theme_tabs(t: Theme) -> void:
 		t.set_color("font_selected_color",kind,INK)
 		t.set_color("font_unselected_color",kind,MUTED)
 		t.set_font_size("font_size",kind,15)
-	t.set_stylebox("panel","TabContainer",surface(Color("#131e2b"),EDGE,10))
+	t.set_stylebox("panel","TabContainer",surface(Kit.BG,EDGE,10))
 
 # Shared gradient, cropped photos, no shader or per-frame updates.
 static func photo(frame: Control, map_name: String) -> void:
@@ -160,3 +162,33 @@ static func pair(ui,parent: Control,key: String,value: String,tint: Color=INK) -
 	number.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(number)
 	parent.add_child(row)
+
+static func heading(parent: Control, title: String, compact: bool=false) -> Label:
+	var label := Label.new()
+	label.text=title
+	label.add_theme_font_override("font",Kit.BOLD)
+	label.add_theme_font_size_override("font_size",32 if compact else 47)
+	label.add_theme_color_override("font_color",Kit.WHITE)
+	label.custom_minimum_size.y=58 if compact else 81
+	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	parent.add_child(label)
+	return label
+
+static func hero_body(parent: Control, map_name: String, inset: int=22) -> VBoxContainer:
+	var panel:=PanelContainer.new()
+	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel",Kit.skin(Kit.CARD,Kit.LINE,14))
+	panel.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
+	parent.add_child(panel)
+	var art:=Control.new()
+	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	panel.add_child(art)
+	Kit.backdrop(art,Art.map_art(map_name))
+	var margin:=MarginContainer.new()
+	for edge in ["top","bottom","left","right"]:
+		margin.add_theme_constant_override("margin_"+edge,inset)
+	panel.add_child(margin)
+	var body:=VBoxContainer.new()
+	body.add_theme_constant_override("separation",14)
+	margin.add_child(body)
+	return body

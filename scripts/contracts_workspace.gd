@@ -34,7 +34,10 @@ func setup(host) -> void:
 	add_theme_constant_override("separation",6)
 	current=str(ui.get_meta("cyber_career_tab","DYNAMICS"))
 	if not current in C.TABS: current="DYNAMICS"
-	bar=C.tabs(ui,self,current,_select)
+	var header:=D.row(self,D.width(ui)>=1980,24)
+	D.Portal.heading(header,"Контракты",D.width(ui)<1980)
+	bar=C.tabs(ui,header,current,_select)
+	bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	body=D.column(self)
 	body.add_theme_constant_override("separation",6)
 	_render()
@@ -117,38 +120,58 @@ func _contracts(s: Dictionary,offers: Array) -> void:
 	if index==5 and deal.is_empty():
 		index=0
 		ui.set_meta("CareerDynamicsViews",0)
-	var nav:=K.flow(body,4)
+	var wide:=D.width(ui)>=1870
+	var layout:=D.row(body,wide,24)
+	var nav:BoxContainer=D.column(layout) if wide else D.row(layout,false,6)
+	nav.add_theme_constant_override("separation",8)
+	if wide:
+		nav.custom_minimum_size.x=clampf(D.width(ui)*0.20,328,520)
+		nav.size_flags_horizontal=Control.SIZE_FILL
+	var detail:=D.column(layout)
 	nav.name="CareerDynamicsViewsTabs"
 	for i in range(VIEWS.size()):
 		if i==5 and deal.is_empty(): continue
 		var title:=str(VIEWS[i])+("   ·   "+str(count) if i==1 else "")
 		var b:=K.tab(ui,nav,title,_view.bind(i),i==index)
 		b.name="CareerDynamicsViewsTab"+str(i)
+		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y=66 if wide else 44
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size",22 if wide else 18)
+	if wide and not deal.is_empty():
+		var tag:=str(deal.tag)
+		var summary:=D.Portal.hero_body(nav,"INFERNO",18)
+		var club_line:=D.row(summary,true,15)
+		club_line.add_child(preload("res://scripts/visual_assets.gd").view(preload("res://scripts/visual_assets.gd").logo(tag),Vector2(78,78)))
+		K.cell(ui,club_line,Names.club_display_name(tag),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,23)
+		var jump:=K.button(ui,summary,"Мой состав",Callable(ui,"_show_page").bind("ROSTER"))
+		jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	match index:
-		0: _overview(s,count)
+		0: _overview(detail,s,count)
 		1:
-			var pane:=D.column(body)
+			var pane:=D.column(detail)
 			pane.name="CareerTransfersGroup"
 			inbox=Inbox.new()
 			pane.add_child(inbox)
 			inbox.setup(ui,_view.bind(4))
-		2: _scouts(body)
-		3: ui._career_goals(body)
+		2: _scouts(detail)
+		3: ui._career_goals(detail)
 		4:
-			var both:=D.row(body,D.width(ui)>=960)
+			var both:=D.row(detail,D.width(ui)>=960)
 			var agency:=D.column(both)
 			C.agent_panel(ui,agency)
 			if not deal.is_empty() or not C.Dynamic.state(ui.career)["request"].is_empty():
 				ui._career_transfer(D.column(both))
-		5: _club(s,deal)
+		5: _club(detail,s,deal)
 
-func _overview(s: Dictionary,count: int) -> void:
+func _overview(detail: Control,s: Dictionary,count: int) -> void:
 	var c: Dictionary=ui.career
 	var deal: Dictionary=s["contract"]
 	var wide:=D.width(ui)>=850
-	var group:=D.row(body,wide,8)
+	var group:=D.row(detail,wide,22)
 	group.name="CareerDynamicsGroup"
-	var club:=K.block(group,K.SKY,9)
+	var club:=K.block(group,K.SKY,20)
+	club.add_theme_constant_override("separation",15)
 	club.name="CyberContract"
 	if deal.is_empty():
 		var own_team:=P.AmateurRoster.active(c)
@@ -193,10 +216,10 @@ func _all_offers() -> void:
 	ui.set_meta("career_offer_filter","ALL")
 	_view(1)
 
-func _club(s: Dictionary,deal: Dictionary) -> void:
+func _club(detail: Control,s: Dictionary,deal: Dictionary) -> void:
 	var c: Dictionary=ui.career
 	var tag:=str(deal["tag"])
-	var parent:=K.block(body,K.SKY)
+	var parent:=K.block(detail,K.SKY)
 	var head:=D.row(parent,D.width(ui)>=735)
 	K.line(ui,head,Names.club_display_name(tag)+"   ·   основная пятёрка",K.INK,16,true,true)
 	K.button(ui,head,"Клуб и расписание",Callable(ui,"_open_club_page").bind(tag))
@@ -208,7 +231,10 @@ func _club(s: Dictionary,deal: Dictionary) -> void:
 	var lookup:=Market.lineup_context(c,true)
 	var starters:=Market.lineup(c,tag,int(s["bench_since"])==0,Callable(),lookup,true)
 	preload("res://scripts/club_staff_ui.gd").bar(parent,tag)
-	Five.build(ui,parent,starters,D.width(ui)-22,Callable(),Callable(),true)
+	if D.width(ui)>=2200:
+		Five.cards(ui,parent,starters,true,false)
+	else:
+		Five.build(ui,parent,starters,D.width(ui)*0.75,Callable(),Callable(),true)
 	var data: Dictionary=lookup["clubs"].get(tag,{})
 	K.line(ui,parent,"Бюджет: $%d   ·   Зарплаты: $%d / день"%[int(data.get("cash",0)),Market.wage_bill(c,tag)],K.DIM,14,false,true)
 	# Present the actual club roster, not the selector's private score or

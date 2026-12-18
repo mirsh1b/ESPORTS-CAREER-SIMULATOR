@@ -1,4 +1,5 @@
 extends RefCounted
+const Kit=preload("res://scripts/hltv_teams/kit.gd")
 
 ## Shared by My lineup, Contracts, recruitment, and a vacancy's roster.
 ## A contact is a FACEIT account. An unknown teammate is a person, not
@@ -206,6 +207,76 @@ static func header(ui,parent: Control,width: float,tail: int=0,show_number: bool
 
 static func role_width(width: float) -> int:
 	return 134 if width>=760 else (115 if width>=580 else 76)
+
+# Reuse _member and profile so cards have the same privacy checks as the table.
+static func cards(ui,parent: Control,entries: Array,professional: bool,origin: bool,invite: Callable=Callable()) -> void:
+	var strip:=D.row(parent,true,18)
+	strip.name="HLTVStartingFive"
+	var visibility:=Links.visibility_snapshot(ui.career)
+	var wide:=D.width(ui)>=2200
+	for i in 5:
+		var frame:=PanelContainer.new()
+		frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		strip.add_child(frame)
+		var src:Dictionary={}
+		if i<entries.size(): src=entries[i] if entries[i] is Dictionary else {"id":str(entries[i])}
+		var id:=str(src.get("id",""))
+		frame.add_theme_stylebox_override("panel",Kit.skin(Kit.CARD,Kit.BLUE if id=="you" else Kit.LINE,14))
+		var box:=D.column(frame)
+		box.add_theme_constant_override("separation",0)
+		if id.is_empty():
+			var vacant:=K.cell(ui,box,"Свободное место",-1,K.DIM,true,HORIZONTAL_ALIGNMENT_CENTER,20)
+			vacant.custom_minimum_size.y=275
+			if invite.is_valid():
+				var callup:=K.button(ui,box,"Пригласить",invite,true)
+				callup.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+			continue
+		var item:=_member(ui.career,id,visibility,not professional and not origin)
+		item["standin"]=bool(src.get("medical_standin",false))
+		var details:=Roles.describe(ui.career,id,src,true) if professional else {}
+		var portrait:=Control.new()
+		portrait.custom_minimum_size.y=325 if wide else 230
+		portrait.clip_contents=true
+		box.add_child(portrait)
+		var photo:Texture2D=null
+		if item.known: photo=Art.account_avatar(ui.career,id,str(item.get("slot","")) if id=="you" else "")
+		Kit.cover(portrait,photo,str(item.nick))
+		var caption:=VBoxContainer.new()
+		portrait.add_child(caption)
+		caption.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+		caption.offset_top=-112
+		caption.offset_bottom=-11
+		caption.offset_left=17
+		caption.offset_right=-17
+		caption.alignment=BoxContainer.ALIGNMENT_END
+		var name_row:=D.row(caption,true,6)
+		profile(ui,name_row,item)
+		var identity:=name_row.get_child(0) as Control
+		identity.add_theme_font_override("font",Kit.BOLD)
+		identity.add_theme_font_size_override("font_size",27 if wide else 21)
+		if identity is Button: identity.icon=null
+		var rating:=int(item.elo)
+		K.cell(ui,name_row,"%d ELO"%rating if rating>=100 else "—",124 if wide else 95,K.SKY,true,HORIZONTAL_ALIGNMENT_RIGHT,16 if wide else 14)
+		var role:=str(details.get("heading",Role.title(str(item.role),true)))
+		var assignment:=str(details.get("assignment",""))
+		if not assignment.is_empty(): role+="   ·   "+assignment
+		K.cell(ui,caption,role,-1,K.INK,false,HORIZONTAL_ALIGNMENT_LEFT,16)
+		var stats:=recent(ui.career,item)
+		var stat_row:=D.row(box,true,6)
+		stat_row.custom_minimum_size.y=106 if wide else 85
+		var fields:=[["ADR","%.1f"%stats.adr if float(stats.adr)>=0 else "—"],["K/D","%.2f"%stats.kd if stats.kd_available else "—"],["Победы","%d%%"%roundi(float(stats.winrate)) if int(stats.count)>0 else "—"]]
+		for pair in fields:
+			var field:=D.column(stat_row)
+			field.alignment=BoxContainer.ALIGNMENT_CENTER
+			K.cell(ui,field,pair[0],-1,K.DIM,false,HORIZONTAL_ALIGNMENT_CENTER,15)
+			K.cell(ui,field,pair[1],-1,K.INK,true,HORIZONTAL_ALIGNMENT_CENTER,23 if wide else 18)
+		var form_line:=D.row(box,true,6)
+		form_line.custom_minimum_size.y=60
+		K.cell(ui,form_line,"    Форма",-1,K.DIM,true,HORIZONTAL_ALIGNMENT_LEFT,16)
+		_sequence(ui,form_line,stats.last_five)
+		var end:=Control.new()
+		end.custom_minimum_size.x=15
+		form_line.add_child(end)
 
 static func build(ui,parent: Control,entries: Array,width: float,remove: Callable=Callable(),invite: Callable=Callable(),professional: bool=false,origin: bool=false,slots: int=5) -> void:
 	var c: Dictionary=ui.career

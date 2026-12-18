@@ -214,13 +214,7 @@ func _choose(entry: Dictionary) -> void:
 	var w := right.size.x
 	var header := K.block(right, 1, 1, w - 2, 174, K.DARK, K.CLEAR, 15)
 	header.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
-	var photo := K.pic(header, Art.map_art("ANCIENT"), 0, 0, w, 174)
-	photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var shade := GradientTexture2D.new()
-	shade.gradient = Gradient.new()
-	shade.gradient.colors = PackedColorArray([Color("#10294b"), Color("#0c284ae0"), Color("#142e5060")])
-	shade.gradient.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
-	K.pic(header, shade, 0, 0, w, 174).stretch_mode = TextureRect.STRETCH_SCALE
+	K.backdrop(header,Art.map_art("ANCIENT"))
 	K.txt(header, "ЛЮБИТЕЛЬСКАЯ КОМАНДА", 32, 18, w - 64, 30, 16, K.SKY, true)
 	K.txt(header, entry.name, 30, 51, w - 60, 59, 38, K.WHITE, true)
 	var created := int(team.get("created", 0))
@@ -231,10 +225,12 @@ func _choose(entry: Dictionary) -> void:
 	K.txt(right, "Игрок", 32, 249, 304, 38, 17, K.MUTED, true)
 	K.txt(right, "Роль в миксе", w - 507, 249, 215, 38, 17, K.MUTED, true, K.MID)
 	K.txt(right, "FACEIT ELO", w - 237, 249, 174, 38, 17, K.MUTED, true, K.MID)
+	var staff:=preload("res://scripts/club_staff_ui.gd").bar(right,"",w<960)
+	K.place(staff,24,right.size.y-71,w-48,51)
 	if roster.is_empty():
 		K.txt(right, "Состав пока неизвестен", 20, 350, w - 40, 90, 22, K.MUTED, true, K.MID)
 		return
-	var h := floorf((right.size.y - 305) / maxi(roster.size(), 5))
+	var h := floorf((right.size.y - 377) / maxi(roster.size(), 5))
 	var plan: Dictionary = team.get("role_plan_v1", {}) if team.get("role_plan_v1") is Dictionary else {}
 	for i in roster.size():
 		var id := str(roster[i])
@@ -269,7 +265,7 @@ func _generations() -> void:
 		var second := int(b.get("retired_day", 0))
 		return first > second if first != second else str(a.get("id","")) < str(b.get("id","")))
 	var w := left.size.x
-	K.txt(left, "Хроника игроков", 28, 17, 350, 57, 26, K.WHITE, true)
+	K.txt(left, "Хроника игроков", 28, 17, 350, 57, 31, K.WHITE, true)
 	K.txt(left, "Дебюты: %d" % int(source.get("newcomers", 0)), w - 583, 17, 245, 57, 18, K.GREEN, true, K.END)
 	K.txt(left, "Завершили карьеру: %d" % int(source.get("retired_count", retired.size())), w - 330, 17, 301, 57, 18, K.INK, true, K.END)
 	K.block(left, 1, 92, w - 2, 48, K.DARK)
@@ -301,10 +297,10 @@ func _feed() -> void:
 		row.set_meta("profile_id", id)
 		row.disabled = not p.available
 		row.mouse_default_cursor_shape = Control.CURSOR_ARROW if row.disabled else Control.CURSOR_POINTING_HAND
-		K.txt(row, _date(int(event.get("day", 0))), 22, 0, 170, h, 18, K.MUTED)
-		_photo(row, p, 201, h / 2 - 25, 50)
-		K.txt(row, title, 270, 0, w - 616, h, 20, K.WHITE, true)
-		K.txt(row, kind[0], w - 325, 0, 278, h, 18, kind[1], true)
+		K.txt(row, _date(int(event.get("day", 0))), 22, 0, 170, h, 20, K.MUTED)
+		_photo(row, p, 201, h / 2 - 31, 62)
+		K.txt(row, title, 281, 0, w - 627, h, 24, K.WHITE, true)
+		K.txt(row, kind[0], w - 325, 0, 278, h, 21, kind[1], true)
 		if not row.disabled: K.icon(row, "open", w - 42, h / 2 - 10, 20, K.DIM)
 		K.block(row, 16, h - 1, w - 32, 1, K.LINE)
 

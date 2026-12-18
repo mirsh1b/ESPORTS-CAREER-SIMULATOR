@@ -92,18 +92,18 @@ func _rebuild() -> void:
 	clip_contents=true
 	var trim:=clampf(get_viewport_rect().size.y-size.y-119.0,0,8)
 	var background:=K.block(self,0,0,size.x,size.y,K.BG)
-	# canvas_items + expand: a 1280x720 window still has 2133 logical units.
-	width=minf(size.x-104,2290)
+	# canvas_items + expand: size comes from the scroll container, including the browser inset.
+	width=K.content_width(size.x)
 	pad=(size.x-width)/2.0
-	height=clampf(size.y-244+trim,775,1088)
-	leftw=roundf(width*0.511)
+	height=clampf(size.y-244+trim,775,1360)
+	leftw=roundf(width*(0.596 if board else 0.373))
 	rightw=width-leftw-26
 	_navigation()
 	if tier!="NEWS": _heading()
 	if tier in COMMUNITY:
 		var community: Control=News.new() if tier=="NEWS" else Community.new()
 		add_child(community)
-		if tier=="NEWS": K.place(community,0,66,size.x,maxf(0,size.y-66))
+		if tier=="NEWS": K.place(community,0,85,size.x,maxf(0,size.y-85))
 		else: K.place(community,pad,211,width,height)
 		community.setup(tier,data,view_state,_send)
 		_trim_header(background,trim)
@@ -166,26 +166,26 @@ func _heading() -> void:
 		K.txt(back,"К командам",52,0,142,56,19,K.WHITE,true)
 		return
 	var title:="Рейтинг клубов" if board else "Команды"
-	var start:=441 if board else 255
-	K.txt(self,title,pad,103,start-7,83,44,K.WHITE,true)
+	var start:=530 if board else 310
+	K.txt(self,title,pad,103,start-7,83,53,K.WHITE,true)
 	var x:=pad+start
 	var opts: Array=[["","Все тиры",135]]+TIER_NAV.slice(0,3) if board else TIER_NAV
 	var current:=str(_state().get("tier","")) if board else tier
 	var total:=0
-	for entry in opts: total+=int(entry[2])+4
+	for entry in opts: total+=int(entry[2])+4+(37 if width>2300 else 0)
 	K.block(self,x,116,total+8,58,Color("#101b29"),K.LINE,11)
 	x+=6
 	for entry in opts:
 		var k:=str(entry[0])
-		var w:=float(entry[2])
+		var w:=float(entry[2])+(37 if width>2300 else 0)
 		var active:=current==k
 		var b:=K.btn(self,entry[1],x,122,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
 		b.name="PageSection_"+k
 		if k in ["T1","T2","T3"]:
 			b.tooltip_text += "\n"+CYCLE_HELP
-			K.txt(b,k,16,0,34,46,19,K.SKY if active else K.MUTED,true)
-			K.txt(b,entry[1],53,0,w-58,46,18,K.WHITE if active else K.MUTED,active)
-		else: K.txt(b,entry[1],0,0,w,46,18,K.WHITE if active else K.MUTED,active,K.MID)
+			K.txt(b,k,16,0,34,46,22 if width>2300 else 19,K.SKY if active else K.MUTED,true)
+			K.txt(b,entry[1],53,0,w-58,46,22 if width>2300 else 18,K.WHITE if active else K.MUTED,active)
+		else: K.txt(b,entry[1],0,0,w,46,22 if width>2300 else 18,K.WHITE if active else K.MUTED,active,K.MID)
 		x+=w+4
 	var edge:=pad+width
 	if board:
@@ -234,11 +234,11 @@ func _filters() -> void:
 	var sw:=leftw-320-(114 if not board else 0)
 	var search:=LineEdit.new()
 	search.name="HLTVSceneSearch"
-	search.placeholder_text="Поиск команды или тега"
+	search.placeholder_text="Команда или тег" if board else "Команда или игрок"
 	search.clear_button_enabled=true
 	search.text=str(_state().get("query",""))
 	search.add_theme_font_override("font",K.REG)
-	search.add_theme_font_size_override("font_size",18)
+	search.add_theme_font_size_override("font_size",21)
 	search.add_theme_color_override("font_color",K.WHITE)
 	search.add_theme_color_override("font_placeholder_color",K.MUTED)
 	for kind in ["normal","focus"]:
@@ -263,7 +263,7 @@ func _filters() -> void:
 	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
 	sort_widget.fit_to_longest_item=false
 	sort_widget.add_theme_font_override("font",K.REG)
-	sort_widget.add_theme_font_size_override("font_size",18)
+	sort_widget.add_theme_font_size_override("font_size",21)
 	sort_widget.add_theme_color_override("font_color",K.INK)
 	for kind in ["normal","focus","hover","pressed"]:
 		var shape:=K.skin(K.CLEAR,K.SKY if kind=="focus" else K.CLEAR,7)
@@ -300,10 +300,11 @@ func _sort(index: int) -> void:
 
 func _table_header() -> void:
 	var cols:=_cols()
+	K.block(left,1,86,leftw-2,49,K.HIGH)
 	if _cards():
 		K.txt(left,"Составы клубов   ·   # место в мире",30,86,leftw-60,48,17,K.MUTED,true)
 	else:
-		var labels:Array=["В мире","Клуб","Очки","Сила состава","Ср. ELO"] if not board else ["В мире","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
+		var labels:Array=["В мире","Команда","Очки","OVR","Ср. ELO"] if not board else ["В мире","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
 		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
 		var selected_key:=str(SORT[_sort_index()][0])
 		for i in labels.size():
@@ -311,17 +312,17 @@ func _table_header() -> void:
 			var title:=str(labels[i])
 			var k:=str(keys[i])
 			var tip:=str({"elo":"Среднее ELO пяти игроков с действующим рейтингом FACEIT","rating":"Общая сила состава (OVR)","rank":RANK_HELP,"points":POINTS_HELP,"wins":"Победы / сыгранные серии"}.get(k,title))
-			var w:=142 if i==3 and not board else 94
+			var w:=88 if not board else 94
 			var bx:=x-w/2 if i!=1 else x+26
 			if not k.is_empty():
 				for j in SORT.size():
 					if SORT[j][0]==k: K.hit(left,tip,bx,89,w,44,_sort.bind(j))
-			K.txt(left,title,bx,89,w,44,16,K.SKY if k==selected_key else K.MUTED,true,K.START if i==1 else K.MID)
+			K.txt(left,title,bx,89,w,44,18,K.SKY if k==selected_key else K.MUTED,true,K.START if i==1 else K.MID)
 	K.block(left,0,LEFT_TOP-1,leftw,1,K.LINE)
 
 func _cols() -> Array:
 	if board: return [66,136,leftw-604,leftw-488,leftw-363,leftw-252,leftw-123]
-	return [72,143,leftw-557,leftw-355,leftw-146]
+	return [55,125,leftw*0.61,leftw*0.743,leftw*0.868]
 
 func _value(a: Dictionary,k: String) -> int:
 	if k=="elo":
@@ -356,7 +357,8 @@ func _refresh(reset: bool=true) -> void:
 	var pool:Array=[]
 	for club in data.teams:
 		if not tag.is_empty() and club.tier!=tag: continue
-		if not query.is_empty() and not (str(club.name).to_lower().contains(query) or str(club.tag).to_lower().contains(query)): continue
+		if not query.is_empty() and not (str(club.name).to_lower().contains(query) or str(club.tag).to_lower().contains(query)):
+			if board or not club.lineup.any(func(player: Dictionary): return str(player.name).to_lower().contains(query)): continue
 		pool.append(club)
 	_sort_key=str(SORT[_sort_index()][0])
 	pool.sort_custom(_comes_first)
@@ -384,7 +386,7 @@ func _refresh(reset: bool=true) -> void:
 	_choose(current)
 	cursor=0
 	requested_scroll=int(prior)
-	row_height=floorf((height-LEFT_TOP-FOOT)/8.0)
+	row_height=floorf((height-LEFT_TOP-FOOT)/(10.0 if height>=825 else 9.0))
 	var unit:=floorf((height-LEFT_TOP-FOOT-22)/3.0)+11 if _cards() else row_height
 	body.custom_minimum_size.y=rows.size()*unit-(11 if _cards() else 0)
 	add_to_group("hltv_building")
@@ -423,7 +425,7 @@ func _paint(tag: String) -> void:
 	var active:bool=tag==_state().get("selected","")
 	var widget: Dictionary=row_widgets[tag]
 	var b:Button=widget.btn
-	b.add_theme_stylebox_override("normal",K.skin(K.SELECTED if active else K.CLEAR,K.CLEAR,10))
+	b.add_theme_stylebox_override("normal",K.skin(K.SELECTED if active else K.CLEAR,K.CLEAR,0))
 	b.add_theme_stylebox_override("hover",K.skin(Color("#1e4469") if active else K.HIGH,K.CLEAR,10))
 	widget.mark.visible=active
 	widget.chev.modulate=K.SKY if active else K.DIM
@@ -466,14 +468,14 @@ func _row(club: Dictionary,h: float) -> void:
 	var w:=leftw-30
 	var at:=func(i: int) -> float: return float(cols[i])-8
 	var score:=K.number(club,"rank")
-	var mark:=K.block(b,0,10,5,h-20,K.BLUE,K.CLEAR,3)
+	var mark:=K.block(b,0,0,5,h,K.BLUE)
 	var medal:=K.MUTED
 	if board and score in ["1","2","3"]:
 		medal=[K.GOLD,Color("#cfd8e9"),Color("#e79a68")][int(score)-1]
 		K.block(b,at.call(0)-30,(h-40)*0.5,60,40,Color(medal,0.12),Color(medal,0.32),8)
 	var pos:=K.txt(b,"#"+score if score!="—" else "—",at.call(0)-42,0,84,h,21,medal,true,K.MID)
-	K.pic(b,club.logo,at.call(1)-36,(h-45)*0.5,45,45)
-	var n:=K.txt(b,_club_caption(club),at.call(1)+26,0,at.call(2)-at.call(1)-85,h,22,K.GREEN if club.own else K.WHITE,true)
+	K.pic(b,K.crest(club.tag,club.logo),at.call(1)-36,(h-45)*0.5,45,45)
+	var n:=K.txt(b,_club_caption(club),at.call(1)+26,0,at.call(2)-at.call(1)-85,h,25,K.GREEN if club.own else K.WHITE,true)
 	if club.own:
 		K.block(b,14,h*0.5-4,8,8,K.GREEN,K.CLEAR,4)
 	if str(club.name).length()>16: n.add_theme_font_size_override("font_size",19)
@@ -506,15 +508,13 @@ func _row(club: Dictionary,h: float) -> void:
 		K.icon(trophy,"chev",96,7,10,K.SKY)
 		Titles.tier_counts(trophy,counts,1,22,111,19,11)
 	else:
-		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,22,K.WHITE,true,K.MID)
+		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,25,K.WHITE,true,K.MID)
 		var mid:float=at.call(3)
-		K.txt(b,K.number(club,"rating"),mid-70,0,41,h,20,K.INK,true,K.MID)
-		K.block(b,mid-15,h*0.5-3,90,6,Color("#304257"),K.CLEAR,3)
-		if club.get("rating")!=null: K.block(b,mid-15,h*0.5-3,90*clampf(float(club.rating)/100,0,1),6,K.BLUE,K.CLEAR,3)
+		K.txt(b,K.number(club,"rating"),mid-45,0,90,h,22,K.INK,false,K.MID)
 		var avg:=_value(club,"elo")
-		K.txt(b,str(avg) if avg>=0 else "—",at.call(4)-65,0,130,h,21,K.INK,false,K.MID)
-	var chevron:=K.icon(b,"chev",w-43,h*0.5-10,20,K.DIM)
-	K.block(b,20,h-1,w-39,1,Color("#203043"))
+		K.txt(b,K.grouped(avg) if avg>=0 else "—",at.call(4)-65,0,130,h,23,K.INK,false,K.MID)
+	var chevron:=K.icon(b,"chev",w-21,h*0.5-10,20,K.DIM)
+	K.block(b,0,h-1,w,1,K.LINE)
 	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chevron,"medal":medal}
 
 func _card(club: Dictionary) -> void:
@@ -525,8 +525,8 @@ func _card(club: Dictionary) -> void:
 	var mark:=K.block(b,0,10,5,b.custom_minimum_size.y-20,K.BLUE,K.CLEAR,3)
 	var score:=K.number(club,"rank")
 	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
-	K.pic(b,club.logo,84,8,42,42)
-	K.txt(b,_club_caption(club),144,3,382,54,22,K.WHITE,true)
+	K.pic(b,K.crest(club.tag,club.logo),84,8,42,42)
+	K.txt(b,_club_caption(club),144,3,w-506,54,20,K.WHITE,true)
 	K.txt(b,K.number(club,"points")+" очк.    ·    "+K.number(club,"rating")+" OVR",w-365,3,300,54,18,K.MUTED,false,K.END)
 	var chev:=K.icon(b,"chev",w-43,19,20,K.DIM)
 	var span:=(w-32)/5
@@ -564,6 +564,11 @@ func _pager(first: int,per: int,pages: int) -> void:
 	var info := K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
 	info.mouse_filter = Control.MOUSE_FILTER_PASS
 	info.tooltip_text = RANK_HELP
+	if pages==1 and not board:
+		var ranking:=K.hit(foot,"Весь рейтинг",leftw-185,6,171,FOOT-12,_send.bind("CLUBS"))
+		K.txt(ranking,"Весь рейтинг",0,0,136,FOOT-12,18,K.SKY,true,K.MID)
+		K.icon(ranking,"arrow",142,15,20,K.SKY)
+		return
 	K.txt(foot,"%d / %d"%[page+1,pages],leftw-190,0,80,FOOT,17,K.INK,false,K.MID)
 	for i in 2:
 		var disabled:=page==0 if i==0 else page+1>=pages

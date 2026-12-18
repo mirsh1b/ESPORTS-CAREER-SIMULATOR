@@ -4,24 +4,26 @@ const F = preload("res://scripts/hltv_tournament_studio_model.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Dates = preload("res://scripts/career_calendar.gd")
 const Interface = preload("res://scripts/interface_ui.gd")
-const REG = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_400Regular.ttf")
-const BOLD = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
+const Kit = preload("res://scripts/hltv_teams/kit.gd")
+const Portal = preload("res://scripts/hltv_design.gd")
+const REG = Kit.REG
+const BOLD = Kit.BOLD
 const TROPHY_PATH := "res://assets/aim/monthly_trophy.svg"
 const CUP_PATH := "res://assets/ui/workspaces/tournaments.svg"
-const BG := Color("#101923")
-const BAR := Color("#131f2d")
-const SURFACE := Color("#172536")
-const SURFACE2 := Color("#1d2e41")
-const INSET := Color("#101b29")
-const EDGE := Color("#31455d")
-const INK := Color("#edf4ff")
-const SECOND := Color("#b2c2d7")
-const MUTED := Color("#91a6be")
-const BLUE := Color("#65b4ff")
-const MINT := Color("#5ae3b5")
-const GOLD := Color("#f3c078")
+const BG := Kit.BG
+const BAR := Kit.DARK
+const SURFACE := Kit.CARD
+const SURFACE2 := Kit.HIGH
+const INSET := Kit.DARK
+const EDGE := Kit.LINE
+const INK := Kit.WHITE
+const SECOND := Kit.INK
+const MUTED := Kit.MUTED
+const BLUE := Kit.SKY
+const MINT := Kit.GREEN
+const GOLD := Kit.GOLD
 const LILAC := Color("#c6abfc")
-const SKY := Color("#88c7fc")
+const SKY := Kit.SKY
 const MODES := ["Каталог","Витрина","Календарь","Сетка","Дивизионы"]
 const PAGES := ["Обзор","Расписание и сетка","Результаты"]
 const FILTER_KEYS := ["all","live","next","done"]
@@ -113,13 +115,6 @@ func _color(s: String) -> Color:
 
 func _tier(e: Dictionary) -> Color:
 	return _color(F.TIER_INFO[e.tier][2])
-
-func _current_color() -> Color:
-	if variant == 5:
-		return GOLD
-	if variant == 3:
-		return MINT
-	return BLUE
 
 func _n_team(e: Dictionary) -> String:
 	var n: int = e.teams.filter(func(tag: String) -> bool: return not tag.is_empty()).size()
@@ -332,21 +327,9 @@ func _select_match(id: String, go: int = -1) -> void:
 
 func _surface() -> VBoxContainer:
 	var stage := PanelContainer.new()
-	var box := StyleBoxTexture.new()
-	var gr := Gradient.new()
-	gr.colors = PackedColorArray([Color("#20364b") if variant == 3 else Color("#1c2d43"),BG,Color("#0c1521")])
-	gr.offsets = PackedFloat32Array([0.0,0.47,1.0])
-	var tex := GradientTexture2D.new()
-	tex.width = 384
-	tex.height = 256
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.82,0.07)
-	tex.fill_to = Vector2(0.0,0.92)
-	tex.gradient = gr
-	box.texture = tex
-	stage.add_theme_stylebox_override("panel",box)
+	stage.add_theme_stylebox_override("panel",Kit.skin(BG))
 	add_child(stage)
-	return _v(_m(stage,44,28),17)
+	return _v(_m(stage,44,12),21)
 
 func _render() -> void:
 	for n in get_children():
@@ -375,17 +358,17 @@ func _focus_control(control_name: String) -> void:
 	if is_instance_valid(node) and node.is_inside_tree() and node.is_visible_in_tree(): node.grab_focus()
 
 func build_navigation(parent: Control, index: int, switch_page: Callable) -> void:
-	var nav := _panel(parent,Color("#172334"),Color("#2b405b"),0)
+	var nav := _panel(parent,BG,BG,0)
 	var item := HFlowContainer.new()
 	item.add_theme_constant_override("h_separation",10)
 	item.add_theme_constant_override("v_separation",8)
 	_m(nav,28,10).add_child(item)
-	_lbl(_m(item,0,7),"ВИД",17,SKY,true)
+	_lbl(_m(item,0,0),"Турниры",47,INK,true)
 	for j in range(5):
-		_btn(item,"%02d  %s" % [j+1,MODES[j]],_set_mode.bind(j+1),"TournamentMode%d"%(j+1),variant==j+1,_current_color(),46,19)
+		_btn(item,MODES[j],_set_mode.bind(j+1),"TournamentMode%d"%(j+1),variant==j+1,BLUE,59,23)
 	_fill(item)
 	for j in range(PAGES.size()):
-		_btn(item,PAGES[j],switch_page.bind(j),"TournamentPage%d"%j,index==j,_current_color(),46,19)
+		_btn(item,PAGES[j],switch_page.bind(j),"TournamentPage%d"%j,index==j,BLUE,59,22)
 
 func _footer() -> void:
 	var strip := _panel(self,Color("#111d2a"),Color("#27394d"),0)
@@ -825,16 +808,32 @@ func _open_series(e: Dictionary, m: Dictionary, focus: String) -> void:
 	route.call("series",e,m,focus)
 
 func _bracket_home() -> void:
-	_page_title(body,"Путь к финалу","Сетка целиком: выберите серию, чтобы открыть карты и счёт.","HLTV  /  ТУРНИРЫ  /  ПЛЕЙ-ОФФ",BLUE)
 	_event_strip(body)
 	var e := _event(current_id)
-	var b := _block(body,Color("#132336"),Color("#3a5a7c"),19,15,12)
-	var top := _h(b,11)
-	_tier_pill(top,e)
-	_status(top,e.state)
-	_wide(_lbl(top,str(e.name)+"  ·  "+str(e.edition),30,INK,true,true))
+	var chosen:=_match(e)
+	var maps:Array=chosen.get("maps",[])
+	var banner:=Portal.hero_body(body,str(maps.front().name) if not maps.is_empty() else "Nuke",24)
+	var top:=_h(banner,28)
+	var cup:=Kit.icon(top,"cup",0,0,84,GOLD)
+	cup.custom_minimum_size=Vector2(84,84)
+	cup.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var info:=_v(top,8)
+	_wide(info,1.8)
+	var summary:=_h(info,14)
+	_tier_pill(summary,e)
+	_lbl(summary,str(e.edition)+"    ·    "+str(e.dates),21,SECOND,true)
+	_lbl(info,str(e.name),46,INK,true,true)
+	_datum(top,"Призовой фонд",str(e.prize),GOLD)
+	_datum(top,"Участники",_n_team(e),INK)
 	_fill(top)
-	_lbl(top,str(e.dates)+"   |   "+str(e.prize)+"   |   "+_n_team(e),20,SECOND)
+	var final:=_filtered_stage(e,"Финал")
+	if not final.is_empty():
+		var jump:=_btn(top,"Открыть финал  ↗",_open_series.bind(e,final[0],"BracketFinal"),"BracketFinal",false,BLUE,68,24)
+		jump.custom_minimum_size.x=293
+		jump.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		jump.add_theme_stylebox_override("normal",_style(INK,INK,10,16))
+		jump.add_theme_color_override("font_color",BG)
+	var b := _v(body,14)
 	_bracket(b,e)
 	var a := _h(b,10)
 	_btn(a,"Матчи и квалификация  ›",func():
@@ -842,7 +841,7 @@ func _bracket_home() -> void:
 	,"BracketSchedule",false,BLUE,44,19)
 	_btn(a,"Итоги выпуска",_set_page.bind(2),"BracketResults",false,GOLD,44,19)
 	_fill(a)
-	_lbl(a,"Выберите карточку серии, чтобы увидеть её карты ниже.",19,MUTED)
+	_lbl(a,"Выберите серию, чтобы увидеть карты и счёт.",19,MUTED)
 
 func _tiers() -> void:
 	_page_title(body,"Дивизионы","Четыре уровня на одном экране. Выберите выпуск и откройте его серию.","HLTV  /  ТУРНИРЫ  /  ЛИГА",GOLD)
@@ -909,29 +908,42 @@ func _series_score(p: Node,m: Dictionary,large: bool = false) -> HBoxContainer:
 	_wide(_team_row(r,str(m.b),large),1.0)
 	return r
 
-func _match_tile(p: Node,e: Dictionary,m: Dictionary) -> Control:
-	var active: bool = str(m.id) == current_match
-	var tint: Color = MINT if m.status == "live" else _tier(e)
-	var tile := _block(p,tint.lerp(INSET,0.89) if active else INSET,tint.lerp(EDGE,0.35) if active else EDGE,13,9,5)
-	var top := _h(tile,7)
-	_chip(top,str(m.format),tint,15)
-	_lbl(top,str(m.date)+" · "+str(m.time),16,MUTED)
-	_fill(top)
-	if m.status=="live":
-		_lbl(top,"● ЭФИР",16,MINT,true)
-	elif m.status=="done":
-		_lbl(top,"ИТОГ",16,SECOND,true)
-	else:
-		_lbl(top,"ОЖИДАНИЕ",15,MUTED,true)
-	var ar := _h(tile,9)
-	_wide(_team_row(ar,str(m.a)))
-	_lbl(ar,str(m.sa),22,INK,true)
-	var br := _h(tile,9)
-	_wide(_team_row(br,str(m.b)))
-	_lbl(br,str(m.sb),22,INK,true)
-	var id: String = str(m.id)
-	_btn(tile,"Выбрано  ↓" if active else "Открыть серию  ›",_select_match.bind(id),"Game_"+id,active,tint,33,16)
-	return tile.get_parent().get_parent() as Control
+func _match_tile(p: Node,_e: Dictionary,m: Dictionary) -> Control:
+	var active:bool=str(m.id)==current_match
+	var id:=str(m.id)
+	var title:="%s — %s   ·   %s   ·   %s %s   ·   %s"%[_team_label(m.a),_team_label(m.b),m.format,m.date,m.time,F.STATUS[m.status][0]]
+	var tile:=Kit.btn(p,title,0,0,0,0,_select_match.bind(id),Kit.SELECTED if active else SURFACE,BLUE if active else EDGE,14)
+	tile.name=("Game_"+id).validate_node_name()
+	tile.custom_minimum_size.y=163
+	var single:bool=m.status=="done" and m.format=="BO1" and m.maps.size()==1
+	for i in 2:
+		var team:=str(m.a if i==0 else m.b)
+		var points:=str(m.sa if i==0 else m.sb)
+		if single: points=str(m.maps[0].a if i==0 else m.maps[0].b)
+		var won:bool=m.status=="done" and str(m.sa).is_valid_int() and str(m.sb).is_valid_int() and (int(m.sa)>int(m.sb) if i==0 else int(m.sb)>int(m.sa))
+		var y:=81*i
+		if won:
+			var band:=Kit.block(tile,2,y+2,1,79,Color(MINT,0.055))
+			band.anchor_right=1
+			band.offset_right=-2
+			Kit.block(tile,2,y+4,5,74,MINT)
+		if team.is_empty() or team.begins_with("~"):
+			Kit.txt(tile,_team_label(team).left(2),22,y,48,81,21,SKY,true,Kit.MID)
+		else:
+			Kit.pic(tile,Kit.crest(team,Art.logo(team)),22,y+17,47,47)
+		var label:=Kit.txt(tile,_team_label(team),87,y,1,81,25,INK,true)
+		label.anchor_right=1
+		label.offset_right=-99
+		var number:=Kit.txt(tile,points,0,y,72,81,30,MINT if won else INK,true,Kit.END)
+		number.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT,Control.PRESET_MODE_KEEP_SIZE)
+		number.position=Vector2(tile.size.x-98,y)
+	var rule:=Kit.block(tile,1,81,1,1,EDGE)
+	rule.anchor_right=1
+	rule.offset_right=-1
+	if m.status in ["live","technical","unconfirmed"]:
+		var status:=Kit.txt(tile,F.STATUS[m.status][0],0,62,178,38,16,MINT if m.status=="live" else GOLD,true,Kit.MID)
+		status.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
+	return tile
 
 class BracketLinks:
 	extends Control
@@ -970,7 +982,7 @@ func _vertical_stretch(parent: Node, weight: float = 1.0) -> void:
 
 func _round_header(p: Node,label: String,sub: String,case_color: Color) -> void:
 	var r := _h(p,9)
-	_lbl(r,label,23,INK,true)
+	_lbl(r,label,29,INK,true)
 	_fill(r)
 	_chip(r,sub,case_color,16)
 
@@ -978,31 +990,31 @@ func _bracket(p: Node,e: Dictionary) -> void:
 	var qf := _filtered_stage(e,"1/4 финала")
 	var sf := _filtered_stage(e,"Полуфинал")
 	var fin := _filtered_stage(e,"Финал")
-	var table := _v(p,8)
+	var table := _v(p,26)
 	var heads := _h(table,0)
 	var body_row := _h(table,0)
 	if not qf.is_empty():
 		var hh := _h(heads,0)
 		_wide(hh)
-		_round_header(hh,"1/4 финала","4 СЕРИИ",_tier(e))
+		_round_header(hh,"1/4 финала",str(qf[0].date)+"   ·   "+str(qf[0].format),SKY)
 		var head_gap := Control.new()
 		head_gap.custom_minimum_size.x = 71
 		heads.add_child(head_gap)
-		var qc := _v(body_row,8)
+		var qc := _v(body_row,32)
 		_wide(qc)
 		for m in qf:
 			_match_tile(qc,e,m)
 		var qlinks := BracketLinks.new()
-		qlinks.shade = _tier(e).lerp(EDGE,0.22)
+		qlinks.shade = BLUE.lerp(EDGE,0.60)
 		body_row.add_child(qlinks)
 	if not sf.is_empty():
 		var hh := _h(heads,0)
 		_wide(hh)
-		_round_header(hh,"Полуфиналы","2 СЕРИИ",_tier(e))
+		_round_header(hh,"Полуфиналы",str(sf[0].date)+"   ·   "+str(sf[0].format),SKY)
 		var head_gap := Control.new()
 		head_gap.custom_minimum_size.x = 71
 		heads.add_child(head_gap)
-		var semi := _v(body_row,8)
+		var semi := _v(body_row,12)
 		_wide(semi)
 		if not qf.is_empty():
 			_vertical_stretch(semi)
@@ -1014,52 +1026,72 @@ func _bracket(p: Node,e: Dictionary) -> void:
 			_vertical_stretch(semi)
 		var slinks := BracketLinks.new()
 		slinks.pairings = 1
-		slinks.shade = _tier(e).lerp(EDGE,0.22)
+		slinks.shade = BLUE.lerp(EDGE,0.60)
 		body_row.add_child(slinks)
 	var fh := _h(heads,0)
-	_wide(fh)
-	_round_header(fh,"Финал","BO3",GOLD)
+	_wide(fh,1.75)
+	_round_header(fh,"Финал",str(fin[0].date)+"   ·   "+str(fin[0].format) if not fin.is_empty() else "—",GOLD)
 	var finals := _v(body_row,8)
-	_wide(finals)
-	if not sf.is_empty():
-		_vertical_stretch(finals)
+	_wide(finals,1.75)
+	var selected:=_match(e)
 	for m in fin:
-		_match_tile(finals,e,m)
+		if m.id!=selected.get("id",""): _match_tile(finals,e,m)
 	if fin.is_empty():
 		_para(finals,"Финальная серия не опубликована.",20,MUTED)
-	if not str(e.champion).is_empty():
-		var winner := _block(finals,Color("#302c29"),GOLD.lerp(EDGE,0.35),13,10,5)
-		_lbl(winner,"ЧЕМПИОН",16,GOLD,true)
-		_team_row(winner,str(e.champion),true)
-	if not sf.is_empty():
-		_vertical_stretch(finals)
 	if qf.is_empty() and sf.is_empty() and not e.qualifiers.is_empty():
 		var groups := _block(p,SURFACE,EDGE,13,9,7)
 		_strip_title(groups,"ДО ФИНАЛА","Групповой этап","",_tier(e))
 		for game in e.qualifiers: _match_tile(groups,e,game)
-	var detail := _block(p,Color("#16283b"),_tier(e).lerp(EDGE,0.50),15,12,8)
-	detail.name = "BracketDetail"
-	_selected_series(detail,e,_match(e))
-
+	var detail:=_v(finals if not sf.is_empty() else p,10)
+	detail.name="BracketDetail"
+	_selected_series(detail,e,selected)
 
 func _selected_series(p: Node,e: Dictionary,m: Dictionary) -> void:
 	if m.is_empty():
 		_para(p,"Серии ещё не опубликованы.",20,MUTED)
 		return
-	var top := _h(p,8)
-	_chip(top,str(m.format),_tier(e),16)
-	_status(top,str(m.status))
-	_wide(_lbl(top,str(m.stage),25,INK,true,true))
-	_lbl(top,str(m.date)+" · "+str(m.time),17,MUTED)
-	_series_score(p,m,false)
-	var holder := HFlowContainer.new()
-	holder.add_theme_constant_override("h_separation",8)
-	p.add_child(holder)
-	for map in m.maps:
-		var name := "StudioMap_"+str(m.id)+"_"+str(holder.get_child_count())
-		var b := _btn(holder,"%s   %s:%s   ›"%[map.name,map.a,map.b],func(): route.call("map",e,{"series":m,"map":map},name),name,false,_tier(e),48,20)
-		b.disabled = m.status!="done" or e.tier=="AM"
-		b.tooltip_text = "Открыть протокол карты" if not b.disabled else "Подтверждённый протокол пока недоступен."
-	if m.maps.is_empty():
+	var maps:Array=m.maps
+	var banner:=Portal.hero_body(p,str(maps.back().name) if not maps.is_empty() else "Ancient",24)
+	var line:=_h(banner,15)
+	line.custom_minimum_size.y=298 if m.stage=="Финал" else 156
+	for i in 3:
+		var side:=_v(line,12)
+		_wide(side)
+		side.alignment=BoxContainer.ALIGNMENT_CENTER
+		if i==1:
+			var score:=_lbl(side,"%s : %s"%[m.sa,m.sb],76,INK,true)
+			score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			_lbl(side,str(m.format)+"   ·   "+str(m.stage),20,SECOND,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			_lbl(side,F.STATUS[m.status][0],17,MINT if m.status=="done" else SKY,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			continue
+		var tag:=str(m.a if i==0 else m.b)
+		if not tag.is_empty() and not tag.begins_with("~"):
+			var crest:=_icon(side,Kit.crest(tag,Art.logo(tag)),128 if m.stage=="Финал" else 86)
+			crest.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		_lbl(side,_team_label(tag),28,INK,true,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	for i in maps.size():
+		var map:Dictionary=maps[i]
+		var key:="StudioMap_"+str(m.id)+"_"+str(i)
+		var b:=_btn(p,"",route.bind("map",e,{"series":m,"map":map},key),key,false,BLUE,102,26)
+		b.accessibility_name="Карта %d   %s   %s : %s"%[i+1,map.name,map.a,map.b]
+		Kit.txt(b,"Карта %d"%(i+1),148,10,205,36,20,MUTED)
+		Kit.txt(b,str(map.name),148,44,261,40,28,INK,true)
+		var scores:=[str(map.a),":",str(map.b),"›"]
+		var winner:=0 if int(map.a)>int(map.b) else 2
+		for j in 4:
+			var number:=Kit.txt(b,scores[j],0,0,55,102,31,MINT if j==winner else (INK if j in [0,2] else MUTED),true,Kit.MID)
+			number.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT,Control.PRESET_MODE_KEEP_SIZE)
+			number.position=Vector2(b.size.x-237+55*j,0)
+		b.icon=Art.map_art(str(map.name))
+		b.expand_icon=true
+		b.add_theme_constant_override("icon_max_width",112)
+		b.add_theme_constant_override("h_separation",24)
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled=m.status!="done" or e.tier=="AM"
+		b.tooltip_text="Открыть протокол карты" if not b.disabled else "Подтверждённый протокол пока недоступен."
+	if maps.is_empty():
 		_para(p,"Карты и счёт появятся после завершения карты." if m.status!="done" else "Карты этой серии не сохранены.",20,MUTED)
-	_btn(holder,"Отчёт серии  ›",_open_series.bind(e,m,"StudioSeries"),"StudioSeries",false,_tier(e),47,19)
+	var series:=_btn(p,"Отчёт серии  ›",_open_series.bind(e,m,"StudioSeries"),"StudioSeries",false,BLUE,55,21)
+	series.tooltip_text="%s · %s %s"%[m.stage,m.date,m.time]
+	if str(m.stage)=="Финал" and not str(e.champion).is_empty():
+		_lbl(p,"Победитель   ·   "+_team_label(e.champion),21,GOLD,true)

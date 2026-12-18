@@ -102,20 +102,22 @@ func _layout()->void:
 	var h:=size.y
 	var tight:=w<738.0
 	K.block(self,0,0,w,h,K.CARD,K.LINE,14)
-	K.txt(self,"Последние встречи",18,0,w-195,48,21,K.WHITE,true)
+	var heading:=64.0 if h>=270 else 49.0
+	K.icon(self,"clock",23,(heading-24)/2,24,K.SKY)
+	K.txt(self,"Последние матчи",60,0,w-260,heading,29 if h>=270 else 20,K.WHITE,true)
 	if open_all.is_valid():
-		var more:=K.btn(self,"Открыть все встречи",w-151,7,137,35,open_all,K.HIGH,K.LINE,7,K.SELECTED)
+		var more:=K.btn(self,"Открыть все встречи",w-196,(heading-40)/2,177,40,open_all,K.CLEAR,K.CLEAR,7,K.SELECTED)
 		more.name="HLTVAllMeetings"
 		more.accessibility_name=more.tooltip_text
-		K.txt(more,"Все встречи",6,0,99,35,15,K.SKY,true,K.MID)
-		K.icon(more,"chev",108,9,16,K.SKY)
+		K.txt(more,"Все результаты",0,0,150,40,17,K.SKY,true,K.MID)
+		K.icon(more,"arrow",151,10,20,K.SKY)
 	if items.is_empty():
 		K.txt(self,"Пока нет завершённых встреч",18,49,w-36,h-58,17,K.MUTED,false,K.MID)
 		return
-	var step:=minf(78,floorf((h-53)/maximum))
+	var step:=minf(108,floorf((h-heading-3)/maximum))
 	for i in mini(items.size(),maximum):
 		var m:Dictionary=items[i]
-		var y:=49.0+i*step
+		var y:=heading+i*step
 		var tint:=K.GREEN if m.won else K.RED
 		var result:="Победа" if m.won else "Поражение"
 		var opponent:=Names.club_display_name(m.opponent)
@@ -136,17 +138,31 @@ func _layout()->void:
 		summary.disabled=not action.is_valid()
 		summary.name="HLTVMeeting_"+str(m.id if int(m.id)>0 else i)
 		summary.accessibility_name=tip
-		var score_x:=row_w-(70.0 if tight else 151.0)
-		K.txt(summary,Dates.date_text(m.day),5,0,96,height,14,K.MUTED)
-		K.txt(summary,Meta.tier(m),101,0,35,height,15,Meta.tint(m),true,K.MID)
-		var icon_size:=minf(29,height-5)
-		K.pic(summary,Art.logo(m.opponent),142,(height-icon_size)*0.5,icon_size,icon_size)
-		K.txt(summary,opponent,179,0,score_x-183,height,16,K.WHITE,true)
-		K.txt(summary,m.score,score_x,0,66,height,20,tint,true,K.MID)
-		if tight:
-			K.txt(self,result,19,y+step-25,96,23,14,tint,true)
+		if w>=1190 and m.has("a") and m.has("b"):
+			var home:=str(m.b if m.opponent==m.a else m.a)
+			var mid:=row_w*0.49
+			var shown:=str(m.games[0].score) if m.games.size()==1 else str(m.score)
+			K.txt(summary,Dates.date_text(m.day),10,0,142,height,18,K.MUTED)
+			K.txt(summary,Names.club_display_name(home),150,0,mid-264,height,23,K.WHITE,true,K.END)
+			K.pic(summary,K.crest(home,Art.logo(home)),mid-104,height/2-20,40,40)
+			K.txt(summary,shown.replace(":"," : "),mid-61,0,122,height,27,K.WHITE,true,K.MID)
+			K.pic(summary,K.crest(m.opponent,Art.logo(m.opponent)),mid+64,height/2-20,40,40)
+			K.txt(summary,opponent,mid+116,0,row_w-mid-326,height,23,K.WHITE,true)
+			K.txt(summary,m.event,row_w-202,0,156,height,19,K.MUTED)
+			var result_mark:=K.block(summary,row_w-42,(height-34)/2,34,34,Color(tint,0.12),K.CLEAR,6)
+			K.txt(result_mark,"В" if m.won else "П",0,0,34,34,18,tint,true,K.MID)
 		else:
-			K.txt(summary,result,score_x+69,0,82,height,14,tint,true)
+			var score_x:=row_w-(70.0 if tight else 151.0)
+			K.txt(summary,Dates.date_text(m.day),5,0,96,height,14,K.MUTED)
+			K.txt(summary,Meta.tier(m),101,0,35,height,15,Meta.tint(m),true,K.MID)
+			var icon_size:=minf(29,height-5)
+			K.pic(summary,K.crest(m.opponent,Art.logo(m.opponent)),142,(height-icon_size)*0.5,icon_size,icon_size)
+			K.txt(summary,opponent,179,0,score_x-183,height,16,K.WHITE,true)
+			K.txt(summary,m.score,score_x,0,66,height,20,tint,true,K.MID)
+			if tight:
+				K.txt(self,result,19,y+step-25,96,23,14,tint,true)
+			else:
+				K.txt(summary,result,score_x+69,0,82,height,14,tint,true)
 		var arrow:=K.btn(self,tip+("\nОткрыть статистику серии" if series_known else "\nОткрыть последний протокол"),w-49,y+(step-35)*0.5,34,35,action,K.HIGH,K.LINE,6,K.SELECTED)
 		arrow.name=arrow_name
 		arrow.accessibility_name=("Статистика серии: " if series_known else "Последняя карта: ")+opponent

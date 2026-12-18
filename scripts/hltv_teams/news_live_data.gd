@@ -63,7 +63,9 @@ func _init(model:Dictionary)->void:
 					if linked.has(series_key): linked[series_key].erase("series_key")
 					else: result.series_key=series_key
 					linked[series_key]=result
-				result.body="Победитель: "+_team(str(s.winner))
+				result.winner=_team(str(s.winner))
+				result.final=s.final
+				result.body="Победитель: "+result.winner
 				var maps:Array=[]
 				for game in s.maps:
 					if game is Dictionary and game.has("map"): maps.append("%s %d:%d"%[game.map,game.get("a",0),game.get("b",0)])
@@ -75,6 +77,9 @@ func _init(model:Dictionary)->void:
 			var title:=str(cup.name)
 			var digest:=_row("cup-"+str(rows.size()),latest,"event",title,sides)
 			digest.competition=str(cup.tier)
+			if not champion.is_empty():
+				digest.winner=_team(champion)
+				if source.get("prize") is int and source.prize>0: digest.prize=int(source.prize)
 			digest.subtitle="Выпуск #%d"%int(cup.edition)
 			digest.body="Победитель: "+_team(champion) if not champion.is_empty() else "Турнир ещё не завершён."
 			rows.append(digest)
@@ -85,7 +90,7 @@ func _init(model:Dictionary)->void:
 		var sides:=[_team(str(game.a)),_team(str(game.b))]
 		var result:=_row("map-"+str(game.id),played,"score","%s — %s"%sides,sides)
 		var caption:="%d : %d"%[game.score_a,game.score_b]
-		result.merge({"score":caption,"time":Meta.time_text(game),"competition":"Официальный матч","subtitle":"BO1","series_key":"map:%d"%int(game.id),"art":str(game.map),"maps":["%s %s"%[game.map,caption]],"body":"Победитель: "+sides[int(int(game.score_a)<int(game.score_b))]},true)
+		result.merge({"winner":sides[int(int(game.score_a)<int(game.score_b))],"score":caption,"time":Meta.time_text(game),"competition":"Официальный матч","subtitle":"BO1","series_key":"map:%d"%int(game.id),"art":str(game.map),"maps":["%s %s"%[game.map,caption]],"body":"Победитель: "+sides[int(int(game.score_a)<int(game.score_b))]},true)
 		rows.append(result)
 	rows.sort_custom(func(a:Dictionary,b:Dictionary)->bool: return int(a.day)>int(b.day) if a.day!=b.day else int(a.id.get_slice("-",1))<int(b.id.get_slice("-",1)))
 	for row in rows:

@@ -505,7 +505,8 @@ static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: 
 	box.name="TournamentDateNavigation"
 	var rail:=Sheet.flow(box,6)
 	Sheet.cell(ui,rail,"ДНИ ТУРНИРА",0,Desk.SILVER,true)
-	var steps: Array[int]=[-1,0,3] if open else [-1,0,1,2,3]
+	var steps: Array[int]=[-1,0,3]
+	if not open: steps.assign([-1,0,1,2,3])
 	var today:=int(ui.career["day"])
 	for step in steps:
 		var name: String="TournamentStage_%d"%(step+1)

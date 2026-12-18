@@ -109,7 +109,7 @@ func _render(s: Dictionary) -> void:
 	trial_map=null
 	trial_reason=null
 	var wide:=D.width(ui)>=970.0
-	var split:=D.row(desk,wide,8)
+	var split:=D.row(desk,wide,18)
 	var left:=K.block(split,K.EDGE,7)
 	var right:=K.block(split,K.SKY,7)
 	var current: Dictionary=rows[0]
@@ -149,6 +149,7 @@ func _render(s: Dictionary) -> void:
 	var kind:=str(current["kind"])
 	var expires:=int(data.get("expires",0))
 	right.name="CareerContractOffers" if kind=="OFFER" else "CareerTrialOffers"
+	preload("res://scripts/club_staff_ui.gd").bar(right,tag,D.width(ui)<2140)
 	var row:=D.row(right,true,5)
 	K.line(ui,row,"Срок   ·   "+Dates.date_text(expires),K.GOLD,14,true,true)
 	K.button(ui,row,"Клуб  ›",Callable(ui,"_open_club_page").bind(tag))

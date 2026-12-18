@@ -19,7 +19,7 @@ static func draw(u,t:Control,w:float,h:float)->void:
 	var offset:=int(u.opts.page)*int(u.page_size)
 	var end:=mini(u.rows.size(),offset+int(u.page_size))
 	var compact:=v=="events"
-	var row_h:=minf(43.0,floorf((h-146.0)/u.page_size)) if compact else floorf((h-166.0)/u.page_size)
+	var row_h:=floorf((h-146.0)/u.page_size) if compact else floorf((h-166.0)/u.page_size)
 	var top:=89.0 if compact else 108.0
 	var fmt:=_columns(u,w)
 	K.txt(t,HEADERS[v],25,2 if compact else 4,375,44 if compact else 57,21 if compact else 25,K.WHITE,true)
@@ -32,7 +32,7 @@ static func draw(u,t:Control,w:float,h:float)->void:
 	elif v=="players":note+="    ·    Рейтинг игры, не официальный рейтинг HLTV"
 	if int(u.host.career.get("pro_stats",{}).get("discarded",0))>0:note="Архив: последние %d карт    /    "%Stats.MAX_MAPS+note
 	K.txt(t,note,379,2 if compact else 6,w-407,45 if compact else 55,16,K.MUTED,false,K.END)
-	var header:=K.block(t,1,49 if compact else 63,w-2,40 if compact else 45,K.DARK)
+	var header:=K.block(t,1,49 if compact else 63,w-2,40 if compact else 45,K.HIGH)
 	K.txt(header,"№",8,0,58,header.size.y,16,K.DIM,true,K.MID)
 	for col in fmt:
 		_heading(u,header,col)
@@ -43,11 +43,11 @@ static func draw(u,t:Control,w:float,h:float)->void:
 		var line:=K.btn(t,"Выбрать для просмотра",1,y,w-2,row_h,u.emit_action.bind("selection",{"value":u.key_for(p)}),K.SELECTED if active else K.CARD,K.CLEAR,0,Color("#1c3046"))
 		line.name="StatisticsSelect_"+str(i)
 		line.accessibility_name="Просмотреть: "+(Cups.title(p) if compact else str(p.get("name",str(p.get("map","")))))
-		if active:K.block(line,0,2,4,row_h-4,K.BLUE,K.CLEAR,2)
+		if active:K.block(line,0,0,5,row_h,K.BLUE)
 		K.txt(line,str(i+1),8,0,58,row_h,17,K.SKY if active else K.DIM,active,K.MID)
 		for c in fmt:_cell(u,line,p,c,i,row_h,active)
 		K.icon(line,"chev",w-35,(row_h-17)*0.5,17,K.SKY if active else K.DIM)
-		K.block(line,17,row_h-1,w-36,1,K.LINE)
+		K.block(line,0,row_h-1,w-2,1,K.LINE)
 	if v in ["events","teams"] and end-offset<=7:
 		_map_summary(u,t,w,h,top+row_h*(end-offset),v=="teams")
 	var y_foot:=h-55

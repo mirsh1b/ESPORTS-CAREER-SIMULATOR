@@ -255,7 +255,8 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 	ui.page_container.add_child(inset)
 	var parent:=Sheet.row(inset,14,false)
 	var tags: Array[String] = []
-	var toolbar:=Sheet.row(parent,8,D.width(ui)>=860)
+	var toolbar:=Sheet.row(parent,14,D.width(ui)>=1310)
+	D.Portal.heading(toolbar,"Клуб",compact)
 	Sheet.button(toolbar,"‹   Рейтинг",Callable(ui,"_open_career_page").bind("CLUBS"))
 	for club in rankings: tags.append(str(club["tag"]))
 	ClubPicker.mount(ui,toolbar,rankings,selected,active)
@@ -264,7 +265,6 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 	Sheet.button(toolbar,"›",Callable(ui,"_open_club_page").bind(tags[posmod(i+1,tags.size())]),"Следующий клуб",23)
 	Sheet.button(toolbar,"Статистика клуба   ↗",open_stats.bind(ui,tag)).name="ClubHubStatsLink"
 	Sheet.button(toolbar,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"))
-	var brand_accent := TeamBackdrops.accent(tag)
 	var archive:=HLTVScene.archive_cache(ui)
 	var recent:=Series.for_club(Series.catalog(c,archive),tag,5)
 	_club_header(ui,parent,selected,finance,signed,recent)
@@ -285,16 +285,12 @@ static func _focused(ui,rankings: Array,selected: Dictionary,finance: Dictionary
 		var button: Button=ui._button(labels[n],set_tab.bind(ui,n),active==n)
 		button.name="ClubHubTab%d"%n
 		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size=Vector2(80,34 if compact else 42)
+		button.custom_minimum_size=Vector2(80,44 if compact else 58)
 		button.icon=Art.nav_icon(icons[n],active==n)
 		button.expand_icon=true
 		button.add_theme_constant_override("icon_max_width",17)
-		button.add_theme_font_size_override("font_size",12 if compact else 14)
+		button.add_theme_font_size_override("font_size",16 if compact else 21)
 		D.Portal.tab(button,active==n)
-		var tab_skin:=UI.surface(Color("#202b39") if active==n else Color.TRANSPARENT,brand_accent if active==n else Color("#344253"),3)
-		tab_skin.set_border_width_all(0)
-		tab_skin.border_width_bottom=3 if active==n else 1
-		button.add_theme_stylebox_override("normal",tab_skin)
 		tab_nav.add_child(button)
 	match active:
 		0:

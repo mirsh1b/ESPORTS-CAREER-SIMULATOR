@@ -1,4 +1,5 @@
 extends Control
+const CAPTION := preload("res://scripts/ui_text_readability.gd").CAPTION
 ## Read-only overlay. Both order and rows come from the same presented prefix
 ## as the feed, never the committed tail, career stats or a second counter.
 const Flow = preload("res://scripts/dm_view/timeline.gd")
@@ -165,6 +166,7 @@ static func fitted(face: Font,value: String,w: float,px: int) -> String:
 
 func _text(x: float, y: float, w: float, value: String, px: int, tint: Color, align := HORIZONTAL_ALIGNMENT_CENTER, strong := true) -> void:
 	if w<5: return
+	if size.x>=1160 and w>=60 and px>=15: px=maxi(px,CAPTION)
 	var face: Font = BOLD if strong else REG
 	var run := measured(_runs, _run_index, face, value, w, px, false)
 	_run_index += 1
@@ -212,8 +214,8 @@ func _draw() -> void:
 		guide = "%d–%d из %d  ·  прокрутка колёсиком"%[_start+1,_start+_capacity,count]
 	_text(x+19,base,minf(422.0,width-38),guide,15 if compact else 17,TEAL,HORIZONTAL_ALIGNMENT_LEFT)
 	if width>=858:
-		var note := "Счёт в кадре   ·   K/D без смертей: —   ·   HS% без фрагов: —"
-		if width>1280: note += "   /   Место: больше фрагов, затем меньше смертей"
+		var note := "K/D без смертей и HS% без фрагов — прочерк"
+		if width>1280: note += "   ·   Больше фрагов, при равенстве — меньше смертей"
 		_text(x+410,base,width-429,note,15,MUTED,HORIZONTAL_ALIGNMENT_RIGHT,false)
 
 func _banner(x: float,y: float,w: float,h: float) -> void:

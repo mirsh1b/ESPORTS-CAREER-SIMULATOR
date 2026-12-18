@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 const Art = preload("res://scripts/visual_assets.gd")
 const World = preload("res://scripts/faceit_world.gd")
@@ -59,7 +60,7 @@ func configure(profile: Dictionary,ru: bool,on_match: Callable=Callable(),record
 	for entry in samples:
 		var rating:=rating_of(entry)
 		if rating>=0: high=maxf(high,ceilf(rating*2.0)/2.0)
-	custom_minimum_size.y=166
+	custom_minimum_size.y=194
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	mouse_filter=Control.MOUSE_FILTER_PASS
 	tooltip_text=" "
@@ -72,7 +73,7 @@ func _ready() -> void:
 	focus_exited.connect(func(): _notify_highlight())
 
 func plot() -> Rect2:
-	return Rect2(31,12,maxf(1.0,size.x-44),maxf(1.0,size.y-44))
+	return Rect2(52,16,maxf(1.0,size.x-65),maxf(1.0,size.y-48))
 
 func position_for(i: int,rating: float) -> Vector2:
 	var rect:=plot()
@@ -192,13 +193,13 @@ func _draw() -> void:
 		var value:=minf(high,float(tick)*tick_step)
 		var y:=rect.end.y-rect.size.y*value/high
 		draw_line(Vector2(rect.position.x,y),Vector2(rect.end.x,y),Color("#363636"),1.0)
-		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED)
+		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	var baseline:=rect.end.y-rect.size.y/high
 	for x in range(int(rect.position.x),int(rect.end.x),9):
 		draw_line(Vector2(x,baseline),Vector2(minf(x+4,rect.end.x),baseline),Color("#818181"),1.0)
 	# If the scale does not include 1.0 as a regular tick, label the benchmark.
 	if not is_equal_approx(fposmod(1.0,tick_step),0.0):
-		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED)
+		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	var found:=false
 	for i in range(samples.size()):
 		if rating_of(samples[i])<0.0: continue
@@ -245,18 +246,18 @@ func _draw() -> void:
 	if active>=0 and rating_of(samples[active])>=0.0:
 		var point:=_marker(active)
 		var value:="%.2f"%rating_of(samples[active])
-		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+12.0
-		var tag:=Rect2(clampf(point.x-width*0.5,rect.position.x,maxf(rect.position.x,rect.end.x-width)),maxf(0.0,point.y-29.0),width,18.0)
-		if point.y-29.0<0.0: tag.position.y=minf(rect.end.y-18.0,point.y+10.0)
+		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x+12.0
+		var tag:=Rect2(clampf(point.x-width*0.5,rect.position.x,maxf(rect.position.x,rect.end.x-width)),maxf(0.0,point.y-36.0),width,26.0)
+		if point.y-36.0<0.0: tag.position.y=minf(rect.end.y-26.0,point.y+10.0)
 		var skin:=Finish.style(Color("#303030"),Color("#616161"),4)
 		draw_style_box(skin,tag)
-		draw_string(font,tag.position+Vector2(6,13),value,HORIZONTAL_ALIGNMENT_LEFT,-1,11,INK)
+		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,INK)
 	if not found:
-		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),"Нет данных рейтинга" if russian else "No rating data",HORIZONTAL_ALIGNMENT_LEFT,-1,12,MUTED)
+		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),"Нет данных рейтинга" if russian else "No rating data",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if not samples.is_empty():
-		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED)
+		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		var last: String="Последний матч" if russian else "Latest match"
-		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED)
+		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if samples.is_empty(): return ""

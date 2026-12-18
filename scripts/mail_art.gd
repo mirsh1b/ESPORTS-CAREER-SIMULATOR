@@ -2,6 +2,13 @@ extends Control
 # Original mailbox glyphs, stamp and folded envelopes. Cache by size and tone;
 # never fetch an asset, animate, or redraw per message on the game clock.
 static var _icons: Dictionary = {}
+const BRAND_SHAPE := """<g stroke='none'>
+<rect x='1' y='4' width='22' height='16' rx='3' fill='#c96046'/>
+<path d='M1 7l11 8 11-8v10q0 3-3 3H4q-3 0-3-3z' fill='#f78260'/>
+<path d='M1.5 18.5L10 11h4l8.5 7.5Q22 20 20 20H4q-2 0-2.5-1.5' fill='#ffac83'/>
+<path d='M1 6q.5-2 3-2h16q2.5 0 3 2l-9.5 8q-1.5 1-3 0z' fill='#ffe4c8'/>
+<circle cx='20.5' cy='4.7' r='3.2' fill='#fe7a54' stroke='#1b1a19' stroke-width='1.3'/>
+</g>"""
 const GLYPHS := {
 	"message": "<rect x='2.5' y='4.5' width='19' height='15' rx='3'/><path d='M4 7l8 6 8-6'/>",
 	"inbox": "<path d='M3 13v5q0 2 2 2h14q2 0 2-2v-5l-3.5-9h-11zM3 13h5a4 4 0 0 0 8 0h5'/>",
@@ -34,13 +41,7 @@ static func icon(key: String,tint: Color,pixels: int=22) -> Texture2D:
 	if _icons.has(cache_key): return _icons[cache_key]
 	var shape := str(GLYPHS.get(key,GLYPHS.message)).replace("currentColor",hex)
 	if key=="brand":
-		shape = """<g stroke='none'>
-<rect x='1' y='4' width='22' height='16' rx='3' fill='#c96046'/>
-<path d='M1 7l11 8 11-8v10q0 3-3 3H4q-3 0-3-3z' fill='#f78260'/>
-<path d='M1.5 18.5L10 11h4l8.5 7.5Q22 20 20 20H4q-2 0-2.5-1.5' fill='#ffac83'/>
-<path d='M1 6q.5-2 3-2h16q2.5 0 3 2l-9.5 8q-1.5 1-3 0z' fill='#ffe4c8'/>
-<circle cx='20.5' cy='4.7' r='3.2' fill='#fe7a54' stroke='#1b1a19' stroke-width='1.3'/>
-</g>"""
+		shape = BRAND_SHAPE
 	var svg := "<svg xmlns='http://www.w3.org/2000/svg' width='%d' height='%d' viewBox='0 0 24 24' stroke='%s' stroke-width='1.8' fill='none' stroke-linecap='round' stroke-linejoin='round'>%s</svg>"%[pixels,pixels,hex,shape]
 	var image := Image.new()
 	if image.load_svg_from_string(svg,2.0)!=OK: return null

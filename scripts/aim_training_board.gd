@@ -36,7 +36,6 @@ func configure(data: Dictionary, start: Callable, navigate: Callable) -> void:
 
 func _text(parent: Control, caption: String, px: int, tint: Color=INK, bold: bool=false, wrap: bool=false) -> Label:
 	var label: Label=Hub.strong_label(caption,px,tint,wrap) if bold else Hub.label(caption,px,tint,wrap)
-	label.add_theme_font_size_override("font_size",maxi(px,14))
 	if not wrap:
 		label.clip_text=false
 		label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
@@ -141,7 +140,7 @@ func _build() -> void:
 	notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for tab in [["CYBERSHOKE","CYBERSHOKE ↗"],["CALENDAR","Календарь ↗"]]:
 		var link:=Hub.action(foot,tab[1],navigate_action.bind(tab[0]),false,false,32)
-		link.custom_minimum_size.x=150
+		link.custom_minimum_size.x=184
 		link.size_flags_horizontal=Control.SIZE_SHRINK_END
 
 func _clear(parent: Control) -> void:
@@ -205,7 +204,7 @@ func _build_drill_list(drills: Array) -> void:
 		selectors.append(b)
 		b.name="TrainingSelect_"+str(drill["kind"]).replace(" ","_")
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size",15 if compact else 17)
+		b.add_theme_font_size_override("font_size",Hub.UISizes.compact_font(15 if compact else 17))
 		b.add_theme_constant_override("h_separation",12)
 		b.icon=Art.texture(str(drill["kind"]),true)
 		b.expand_icon=true

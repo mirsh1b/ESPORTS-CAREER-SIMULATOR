@@ -1182,7 +1182,7 @@ func _sync_faceit_shell() -> void:
 	if is_instance_valid(time_panel):
 		# Keep workspace fonts; BrowserShell owns the colors of the persistent clock.
 		time_panel.theme = FaceitPortal.platform_theme() if faceit_workspace else CyberDesign.page_theme()
-	shell_sidebar.custom_minimum_size.x = 166 if faceit_workspace else (200 if hltv else 184)
+	shell_sidebar.custom_minimum_size.x = 222 if faceit_workspace else (220 if hltv else 210)
 	shell_background.color = FaceitPalette.FACEIT_BG if faceit_workspace else CyberDesign.BG
 	shell_sidebar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_BG,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#202b35") if hltv else Color("#151f2b"),Color("#394957") if hltv else Color("#303e4d"),0))
 	shell_topbar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_PANEL,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#34485b") if hltv else Color("#182431"),Color("#394957") if hltv else Color("#303e4d"),0))
@@ -3570,11 +3570,13 @@ func _toggle_room_pause() -> void:
 
 
 func _room_option(parent: Control, heading: String, choices: Array, current: int, callback: Callable) -> OptionButton:
-	var group := VBoxContainer.new()
+	var group: BoxContainer = HBoxContainer.new() if get_viewport_rect().size.x>=1560 else VBoxContainer.new()
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	group.add_theme_constant_override("separation",8)
 	parent.add_child(group)
 	group.add_child(_label(heading, 10, MUTED, true))
 	var option := OptionButton.new()
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	option.custom_minimum_size.y = 30
 	for value in choices:
 		option.add_item(_t(str(value)))
@@ -3594,12 +3596,12 @@ func _build_match_controls(parent: Control) -> void:
 	controls.add_theme_constant_override("h_separation",6)
 	controls.add_theme_constant_override("v_separation",3)
 	box.add_child(controls)
-	var speed_option := _room_option(controls, "SPEED", ["0.5x", "1x", "2x", "4x", "8x"], ROOM_CLOCK_SPEEDS.find(room_speed), func(i: int) -> void: _set_room_speed(float(ROOM_CLOCK_SPEEDS[i])))
+	var speed_option := _room_option(controls, "Скорость", ["0.5x", "1x", "2x", "4x", "8x"], ROOM_CLOCK_SPEEDS.find(room_speed), func(i: int) -> void: _set_room_speed(float(ROOM_CLOCK_SPEEDS[i])))
 	speed_option.name = "RoomTimeSpeed"
 	speed_option.disabled = room_quick_sim
 	var tactic_options: Array = ["AUTO_META"]+MatchSimulator.TACTICS
-	_room_option(controls, "TACTIC", ["AUTO / IGL"]+MatchSimulator.TACTICS, tactic_options.find(room_tactic), func(i: int) -> void: room_tactic = tactic_options[i])
-	_room_option(controls, "BUY PLAN", MatchSimulator.BUY_MODES, MatchSimulator.BUY_MODES.find(room_buy), func(i: int) -> void:
+	_room_option(controls, "Тактика", ["AUTO / IGL"]+MatchSimulator.TACTICS, tactic_options.find(room_tactic), func(i: int) -> void: room_tactic = tactic_options[i])
+	_room_option(controls, "Закупка", MatchSimulator.BUY_MODES, MatchSimulator.BUY_MODES.find(room_buy), func(i: int) -> void:
 		room_buy = MatchSimulator.BUY_MODES[i]
 		_refresh_economy_preview())
 	room_pause_button = _button("RESUME" if room_paused else "PAUSE", Callable(self, "_toggle_room_pause"), false)
@@ -4609,11 +4611,13 @@ func _build_match_room() -> void:
 			var message := _label(str(line),13,TEXT,false)
 			message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			discussion.add_child(message)
-	MatchChatUI.build(self,overview,room_result,match_busy,false,true)
+	var chat_in_middle := match_busy and get_viewport_rect().size.x>=1560
+	if not chat_in_middle: MatchChatUI.build(self,overview,room_result,match_busy,false,true)
 	var chat := _section_content("CHAT")
 	MatchChatUI.build(self,chat,room_result,match_busy)
 	if not match_busy: FaceitUI.duel_challenges(self,overview,room_result)
-	FaceitPortal.room_overview(self,lobby,match_busy,overview)
+	var middle := FaceitPortal.room_overview(self,lobby,match_busy,overview)
+	if chat_in_middle: MatchChatUI.build(self,middle,room_result,match_busy,false,true)
 	var chemistry_scores: Array=lobby.get("chemistry",{}).get("scores",[])
 	if chemistry_scores.size()==100:
 		var chemistry_summary := _label(("Сыгранность: %.0f / %.0f · 50 — нейтрально")%[Chemistry.team_mean(chemistry_scores,0),Chemistry.team_mean(chemistry_scores,1)],13,MUTED,false)
@@ -4959,7 +4963,7 @@ func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 func _label(text_value: String, size: int, color: Color, strong: bool) -> Label:
 	var label := Label.new()
 	label.text = _t(text_value)
-	label.add_theme_font_size_override("font_size", maxi(InterfaceUI.compact_font(size),14 if label.text.length()>32 else 13))
+	label.add_theme_font_size_override("font_size", InterfaceUI.compact_font(size))
 	var ink := color
 	if faceit_workspace:
 		if color == ACCENT:
@@ -6017,7 +6021,9 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 			var button := _button(speed_caption, Callable(self, "_set_morning_speed").bind(float(speed)), false)
 			button.name = "GlobalMorningSpeed" + ("Max" if maximum else str(int(speed)))
 			button.toggle_mode = true
-			button.custom_minimum_size = Vector2(52 if maximum else 32, 28)
+			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			button.clip_text = false
+			button.custom_minimum_size = Vector2(52 if maximum else 32, 36)
 			button.tooltip_text = ("Максимальная скорость компьютера: без искусственных задержек, все события сохраняются.") if maximum else (("Скорость перехода к утру ")+speed_caption)
 			button.set_meta("morning_speed", speed)
 			morning_speed_buttons.append(button)

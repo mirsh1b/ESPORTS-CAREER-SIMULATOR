@@ -287,10 +287,11 @@ func _header(own: Dictionary) -> void:
 		identity_x += 54
 	var pro := bool(own.get("pro",false))
 	var show_hp := left-identity_x>=228
-	_tag(identity_x,25,"FFA   /   ВЫ   ·   PRO" if pro else "FFA   /   ВЫ",15,GOLD if pro else TEAL,false,true,left-identity_x-(76 if show_hp else 8))
+	var caption_size := 15 if short else Scoreboard.CAPTION
+	_tag(identity_x,25,"FFA   /   ВЫ   ·   PRO" if pro else "FFA   /   ВЫ",caption_size,GOLD if pro else TEAL,false,true,left-identity_x-(76 if show_hp else 8))
 	if show_hp:
 		var down: bool = stage.crowd.players["you"].falling
-		_tag(left-13-34,25,"HP 0" if down else "HP 100",15,RED if down else MINT,true)
+		_tag(left-13-34,25,"HP 0" if down else "HP 100",caption_size,RED if down else MINT,true)
 	var raw := str(own.name)
 	if _readout.name_raw!=raw:
 		_readout.name_raw = raw
@@ -322,12 +323,12 @@ func _header(own: Dictionary) -> void:
 		else: draw_rect(Rect2(x,15,1,39),Color("#214046"))
 		var rate_only := not tiny and cell<128 and i==4
 		var value: String = _readout.small_values[2] if rate_only else values[i]
-		_tag(x+cell*0.5,24,"HS %" if rate_only else headings[i],14 if short else 15,PALE,true,true,cell-9)
+		_tag(x+cell*0.5,24,"HS %" if rate_only else headings[i],14 if short else caption_size,PALE,true,true,cell-9)
 		_tag(x+cell*0.5,53,value,24 if cell>116 and value.length()<=8 else 19,TEAL if hot else MILK,true,true,cell-9)
 	if gear_w>0:
 		var gx := w-clock_w-gear_w
 		draw_rect(Rect2(gx,15,1,39),Color("#214046"))
-		_tag(gx+gear_w/2,24,"НАБОР",15,PALE,true)
+		_tag(gx+gear_w/2,24,"НАБОР",caption_size,PALE,true)
 		_tag(gx+gear_w/2,53,str(own.weapon),20,MILK,true,true,gear_w-20)
 	var cx := w-clock_w
 	draw_rect(Rect2(cx,15,1,39),Color("#214046"))
@@ -352,7 +353,7 @@ func _header(own: Dictionary) -> void:
 		var badge_w := 74.0 if short else 87.0
 		var clock_x := cx+margin
 		var available := clock_w-3*margin-badge_w
-		_tag(clock_x,24,caption,15,LEMON if lag else PALE,false,true,available)
+		_tag(clock_x,24,caption,caption_size,LEMON if lag else PALE,false,true,available)
 		_tag(clock_x,53,time_value,19 if short else 22,MILK,false,true,available)
 		_box(Rect2(w-margin-badge_w,15,badge_w,38),Color("#463923") if paused else Color("#153d39"))
 		_tag(w-margin-badge_w*0.5,41,state,17 if short else 19,LEMON if paused else TEAL,true)
@@ -463,7 +464,7 @@ func _messages() -> void:
 		_box(Rect2(x,line,w,29),paper,4)
 		if win or loss: draw_rect(Rect2(x,line+3,3,23),tint)
 		var half := (w-72.0)*0.5
-		var f := 17 if w>280 else 15
+		var f := Scoreboard.CAPTION if w>280 else 15
 		var name_width := half
 		if not summary.is_empty() and event.id!=summary.id:
 			var count := flow.quick_count(event)

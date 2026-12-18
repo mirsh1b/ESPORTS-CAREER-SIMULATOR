@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 # Profile-only charts: real samples, no textures, timers or invented values.
 const INK := Color("#dbe6f2")
@@ -115,11 +116,11 @@ func _radar() -> void:
 		var max_width := size.x*0.42 if i!=0 else size.x-8.0
 		# Values already appear in the adjacent role table. Show them here only
 		# when there is enough room to avoid overlapping neighbouring axes.
-		var show_values := size.x>=220.0 and size.y>=165.0
-		_center_text(name,label_center,10,INK,max_width,9)
+		var show_values := size.x>=280.0 and size.y>=224.0
+		_center_text(name,label_center,CHART_FONT_SIZE,INK,max_width,15)
 		if show_values:
-			var y_offset := 12.0 if i==0 else 13.0
-			_center_text("%.0f"%values[i],label_center+Vector2(0,y_offset),11,_accent_ink(),max_width,9)
+			var y_offset := 19.0
+			_center_text("%.0f"%values[i],label_center+Vector2(0,y_offset),CHART_FONT_SIZE,_accent_ink(),max_width,15)
 
 func _gauge() -> void:
 	var valid := not values.is_empty() and is_finite(values[0])
@@ -150,7 +151,7 @@ func _gauge() -> void:
 	var baseline := center.y+ThemeDB.fallback_font.get_ascent(int(fit["size"]))*0.40
 	_center_text(text,Vector2(center.x,baseline),font_size,INK if valid else MUTED,width,8)
 	var caption := captions[0] if not captions.is_empty() else ""
-	_center_text(caption,Vector2(center.x,minf(91.0,size.y-5.0)),13,MUTED,size.x-8.0,11)
+	_center_text(caption,Vector2(center.x,minf(91.0,size.y-5.0)),CHART_FONT_SIZE,MUTED,size.x-8.0,16)
 
 # The two existing trend modes retain their original scale semantics. Invalid
 # entries stay gaps at their original positions rather than shifting history.
@@ -171,7 +172,7 @@ static func trend_ticks(limits: Vector2, height: float, local_scale: bool) -> Ar
 	var ticks: Array[float] = [1.0]
 	if span<=0.0 or height<=0.0: return ticks
 	var step := 0.25 if local_scale else 0.5
-	while span/step>maxf(2.0,floorf(height/18.0)): step*=2.0
+	while span/step>maxf(2.0,floorf(height/24.0)): step*=2.0
 	var candidates: Array[float] = [limits.x,limits.y]
 	var next := ceilf(limits.x/step)*step
 	while next<limits.y:
@@ -192,17 +193,17 @@ func _trend() -> void:
 	for sample in values:
 		if is_finite(sample): valid_count+=1
 	if valid_count==0:
-		_center_text(_empty_text(),size*0.5,12,MUTED)
+		_center_text(_empty_text(),size*0.5,CHART_FONT_SIZE,MUTED)
 		return
 	var local_scale := mode=="RATING_TREND"
 	var limits := trend_range(values,local_scale)
 	var span := limits.y-limits.x
-	var left := 52.0 if local_scale else 43.0
+	var left := 62.0 if local_scale else 52.0
 	var right := size.x-12.0
-	var top := 10.0
-	var bottom := size.y-24.0
+	var top := 15.0
+	var bottom := size.y-30.0
 	if right-left<12.0 or bottom-top<18.0:
-		_center_text("—",size*0.5,12,MUTED)
+		_center_text("—",size*0.5,CHART_FONT_SIZE,MUTED)
 		return
 	var tint := Color("#ff5500") if faceit_palette else (Color("#54cbd0") if local_scale else (_accent_ink() if gauge_color==LIME else gauge_color))
 	var reference := lerpf(bottom,top,(1.0-limits.x)/span)
@@ -214,7 +215,7 @@ func _trend() -> void:
 		var y := lerpf(bottom,top,(tick-limits.x)/span)
 		var reference_tick := is_equal_approx(tick,1.0)
 		if not reference_tick: draw_line(Vector2(left,y),Vector2(right,y),_surface_ink(GRID,Color("#383838")),1.0,true)
-		draw_string(ThemeDB.fallback_font,Vector2(2,y+4.0),"%.2f"%tick if local_scale else "%.1f"%tick,HORIZONTAL_ALIGNMENT_LEFT,left-4.0,13,INK if reference_tick else MUTED)
+		draw_string(ThemeDB.fallback_font,Vector2(2,y+4.0),"%.2f"%tick if local_scale else "%.1f"%tick,HORIZONTAL_ALIGNMENT_LEFT,left-4.0,CHART_FONT_SIZE,INK if reference_tick else MUTED)
 	for x in range(int(left),int(right),10):
 		draw_line(Vector2(x,reference),Vector2(minf(x+5.0,right),reference),_surface_ink(Color("#718599"),Color("#888888")),1.0,true)
 	var points := PackedVector2Array()
@@ -235,7 +236,7 @@ func _trend() -> void:
 			var ink := Color("#ef7885") if values[i]<0.85 else (Color("#e9ad72") if values[i]<1.0 else (Color("#aabed1") if values[i]<1.15 else (Color("#62d5a5") if values[i]<1.35 else Color("#91f5bd"))))
 			draw_circle(Vector2(x,y),4.4,_surface_ink(Color("#102131"),Color("#1a1a1a")),true,-1.0,true)
 			draw_circle(Vector2(x,y),3.1,ink,true,-1.0,true)
-	_center_text(captions[1] if captions.size()>1 else "RECENT MATCHES",Vector2((left+right)*0.5,size.y-5.0),13,MUTED,right-left,11)
+	_center_text(captions[1] if captions.size()>1 else "RECENT MATCHES",Vector2((left+right)*0.5,size.y-5.0),CHART_FONT_SIZE,MUTED,right-left,16)
 
 func _draw_segment(points: PackedVector2Array,bottom: float,tint: Color) -> void:
 	if points.is_empty(): return

@@ -452,7 +452,7 @@ func _button(value: String, tip: String, action: Callable, button: Button = null
 	button.tooltip_text = tip
 	button.custom_minimum_size = Vector2(34,34)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	button.add_theme_font_size_override("font_size",16)
+	button.add_theme_font_size_override("font_size",SharedUI.TextReadability.CONTROL_TEXT)
 	button.pressed.connect(action)
 	return button
 
@@ -519,9 +519,17 @@ static func _clean_tab_widths(raw: Variant, opened: Dictionary, pins: Array=[]) 
 				widths[site] = clampi(roundi(float(raw_width)),TAB_WIDTH_MIN,TAB_WIDTH_MAX)
 	return widths
 
+func _default_tab_width(site: String) -> int:
+	if not SITES.has(site) or not is_instance_valid(game): return TAB_WIDTH_DEFAULT
+	var font := get_theme_font("font","Button")
+	var width := font.get_string_size(_title(site),HORIZONTAL_ALIGNMENT_LEFT,-1,SharedUI.TextReadability.CONTROL_TEXT).x
+	# Room for the icon, gap, close button (or pin), drag handle and margins.
+	return clampi(ceili(width)+84,TAB_WIDTH_DEFAULT,TAB_WIDTH_MAX)
+
 func tab_width(site: String) -> int:
 	var widths: Dictionary = state.get("tab_widths",{})
-	return clampi(int(widths.get(site,TAB_WIDTH_DEFAULT)),TAB_WIDTH_MIN,TAB_WIDTH_MAX)
+	if not widths.has(site): return _default_tab_width(site)
+	return clampi(int(widths[site]),TAB_WIDTH_MIN,TAB_WIDTH_MAX)
 
 func _can_close(site: String) -> bool:
 	return site!="home" and state["tabs"].has(site) and not state["pinned"].has(site)
@@ -532,9 +540,12 @@ func set_tab_width(site: String, requested_width: int, persist: bool = true) -> 
 		return false
 	var width := clampi(requested_width,TAB_WIDTH_MIN,TAB_WIDTH_MAX)
 	var widths: Dictionary = state.get("tab_widths",{})
-	if int(widths.get(site,TAB_WIDTH_DEFAULT))==width:
+	if tab_width(site)==width:
 		return false
-	widths[site] = width
+	if width==_default_tab_width(site):
+		widths.erase(site)
+	else:
+		widths[site] = width
 	state["tab_widths"] = widths
 	var row := find_child("BrowserTabRow_"+site,true,false) as HBoxContainer
 	if is_instance_valid(row):
@@ -546,7 +557,7 @@ func set_tab_width(site: String, requested_width: int, persist: bool = true) -> 
 	return true
 
 func reset_tab_width(site: String) -> bool:
-	return set_tab_width(site,TAB_WIDTH_DEFAULT)
+	return set_tab_width(site,_default_tab_width(site))
 
 func _manager_width_changed(value: float, site: String) -> void:
 	# Apply every step on screen. Persist only after the control settles,
@@ -1235,16 +1246,13 @@ func _update(force: bool = false) -> void:
 			draggable.site_id = str(id)
 			var button := _button(("★ " if state["pinned"].has(id) else "")+_title(id),_title(id)+" — "+"перетащи; ПКМ — управление",open_site.bind(id),draggable)
 			button.custom_minimum_size = Vector2(0,38)
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			button.clip_text=true
 			button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 			button.icon = GameBrand._texture(GameBrand.COMPACT_PATH) if id=="home" else SiteArt.icon(str(id))
 			button.add_theme_constant_override("icon_max_width",26 if id=="home" else 18)
 			button.add_theme_constant_override("h_separation",6)
-			if id=="darknet":
-				button.add_theme_font_size_override("font_size",14)
-				button.add_theme_constant_override("h_separation",4)
-				button.add_theme_constant_override("icon_max_width",16)
 			if id=="messages": LinkVisuals.decorate(button,"LINK",Color("#ba96ff"),19)
 			button.theme_type_variation = &"BrowserCurrentTab" if site==id else &"BrowserTab"
 			button.name = "BrowserTab_"+str(id)

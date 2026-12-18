@@ -4,17 +4,24 @@ const Motion = preload("res://scripts/ui_motion.gd")
 ## Apply once to new text controls after construction, including controls
 ## created by a local tab, dialog, paginated list or live widget.
 
-const CAPTION := 13
-const BODY := 15
-const CONTROL_TEXT := 14
-const TOOLTIP := 16
+# At 720p each logical unit is 0.6 px. Keep regular controls at 12 px
+# or more without changing the project's canvas or the user's window.
+const CAPTION := 19
+const BODY := 21
+const CONTROL_TEXT := 20
+const HEADING := 26
+const TOOLTIP := 22
+# Painted axes cannot inherit font sizes from the native theme.
+const CHART_TEXT := 18
 var _pending: Array[WeakRef] = []
 var _scheduled := false
 var _hover_button: Button
 var _hover_down := false
 
 static func label_size(requested: int) -> int:
-	return maxi(CAPTION,requested)
+	# Translate the original type scale at construction only. Repeated
+	# layout passes below enforce minimums without scaling a second time.
+	return maxi(requested,clampi(requested+6,CAPTION,HEADING))
 
 static func _floor(control: Control,key: String,minimum: int) -> void:
 	if control.get_theme_font_size(key)<minimum:
@@ -27,7 +34,9 @@ static func fit_flow_button(button: Button) -> void:
 	if button is CheckBox or button is CheckButton: return
 	var font: Font=button.get_theme_font("font")
 	var font_size := button.get_theme_font_size("font_size")
-	var width := font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+	var width := 0.0
+	for line in button.text.split("\n"):
+		width=maxf(width,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
 	var padding := button.get_theme_stylebox("normal").get_minimum_size().x
 	var extra := 24.0 if button is OptionButton else 8.0
 	# Branded text+icon actions need room for both, not just the caption.
@@ -65,7 +74,7 @@ static func polish(node: Node) -> void:
 	if node is Label:
 		var label := node as Label
 		var prose := label.text.length()>32 or label.text.contains("\n")
-		_floor(label,"font_size",CONTROL_TEXT if prose else CAPTION)
+		_floor(label,"font_size",BODY if prose else CAPTION)
 		if prose and label.get_parent() is VBoxContainer and not label.clip_text and label.text_overrun_behavior==TextServer.OVERRUN_NO_TRIMMING and label.max_lines_visible<=0:
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		if prose and label.autowrap_mode!=TextServer.AUTOWRAP_OFF and label.get_theme_constant("line_spacing")<3:
@@ -76,8 +85,8 @@ static func polish(node: Node) -> void:
 			if label.mouse_filter==Control.MOUSE_FILTER_IGNORE: label.mouse_filter=Control.MOUSE_FILTER_PASS
 	elif node is Button:
 		var button := node as Button
+		_floor(button,"font_size",CONTROL_TEXT)
 		if not button.text.is_empty():
-			_floor(button,"font_size",CONTROL_TEXT)
 			if button.tooltip_text.is_empty():
 				button.tooltip_text=button.text
 			fit_flow_button(button)
@@ -90,7 +99,11 @@ static func polish(node: Node) -> void:
 	elif node is RichTextLabel:
 		var rich := node as RichTextLabel
 		for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
-			_floor(rich,key,CONTROL_TEXT)
+			_floor(rich,key,BODY)
+	elif node is PopupMenu:
+		var popup := node as PopupMenu
+		if popup.get_theme_font_size("font_size")<CONTROL_TEXT:
+			popup.add_theme_font_size_override("font_size",CONTROL_TEXT)
 	elif node is LineEdit or node is TextEdit or node is ItemList or node is TabBar or node is TabContainer:
 		_floor(node as Control,"font_size",CONTROL_TEXT)
 	elif node is ProgressBar:
@@ -103,7 +116,7 @@ static func apply_theme(theme: Theme) -> void:
 		theme.set_font_size("font_size",kind,maxi(authored,CONTROL_TEXT))
 	theme.set_font_size("title_button_font_size","Tree",CAPTION)
 	for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
-		theme.set_font_size(key,"RichTextLabel",CONTROL_TEXT)
+		theme.set_font_size(key,"RichTextLabel",BODY)
 	theme.set_font_size("font_size","TooltipLabel",TOOLTIP)
 	theme.set_constant("line_spacing","TooltipLabel",4)
 	theme.set_font_size("title_font_size","Window",BODY)

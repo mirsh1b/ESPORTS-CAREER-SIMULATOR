@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const HUD=preload("res://scripts/faceit_profile_hud.gd")
 const Finish=preload("res://scripts/faceit_profile_finish.gd")
 const Attributes=preload("res://scripts/player_attributes.gd")
@@ -18,7 +19,7 @@ class Radar extends Control:
 		resized.connect(queue_redraw)
 	func _draw() -> void:
 		var center:=size*0.5
-		var radius:=minf(size.x*0.30,size.y*0.34)
+		var radius:=minf(size.x*0.26,size.y*0.31)
 		var axes: Array[int]=[0,5,9,7,6]
 		var vectors:=PackedVector2Array()
 		for i in range(5):
@@ -38,8 +39,8 @@ class Radar extends Control:
 			var item: Dictionary=rows[axes[i]]
 			var point:=center+axis*(radius+17.0)
 			var caption:=str(captions[i])
-			var width:=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
-			draw_string(font,Vector2(clampf(point.x-width/2.0,0.0,maxf(0.0,size.x-width)),point.y+4),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("#a8b4c3"))
+			var width:=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
+			draw_string(font,Vector2(clampf(point.x-width/2.0,0.0,maxf(0.0,size.x-width)),point.y+4),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#a8b4c3"))
 			if item["known"]:
 				var lo:=center+axis*radius*float(item["low"])/100.0
 				var hi:=center+axis*radius*float(item["high"])/100.0

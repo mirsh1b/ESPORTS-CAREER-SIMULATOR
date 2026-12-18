@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 # Training-only presentation. The FACEIT profile retains its own dense layout.
 const Hub = preload("res://scripts/aim_hub_ui.gd")
@@ -200,7 +201,7 @@ class RatingDial extends Control:
 			draw_line(center+dir*(r-8),center+dir*(r-12),Hub.MUTED,1.0,true)
 		var px:=roundi(size.x*0.22)
 		draw_string(Hub.BOLD,Vector2(0,center.y+px*0.2),"%.1f"%score,HORIZONTAL_ALIGNMENT_CENTER,size.x,px,Hub.WHITE)
-		draw_string(Hub.BOLD,Vector2(0,center.y+px*0.88),"OVR / 99",HORIZONTAL_ALIGNMENT_CENTER,size.x,14,Hub.ORANGE)
+		draw_string(Hub.BOLD,Vector2(0,center.y+px*0.88),"OVR / 99",HORIZONTAL_ALIGNMENT_CENTER,size.x,CHART_FONT_SIZE,Hub.ORANGE)
 
 static func _recent(parent: Control,history: Array,tight: bool) -> void:
 	if history.is_empty(): return

@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const Monthly = preload("res://scripts/aim_monthly.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const Assets = preload("res://scripts/visual_assets.gd")
@@ -481,7 +482,7 @@ class HistoryChart extends Control:
 		tooltip_text = " " # Enable Godot's dynamic tooltip callback.
 		resized.connect(queue_redraw)
 	func _plot() -> Rect2:
-		return Rect2(40,18,maxf(1,size.x-48),maxf(1,size.y-40))
+		return Rect2(68,18,maxf(1,size.x-84),maxf(1,size.y-48))
 	func _entry_at(at: Vector2) -> Dictionary:
 		var area := _plot()
 		if entries.is_empty() or at.x<area.position.x or at.x>area.end.x: return {}
@@ -509,13 +510,14 @@ class HistoryChart extends Control:
 		for e in entries: ceiling = maxi(ceiling,int(e.get(metric_key,0)))
 		if not rank_mode: ceiling = maxi(5,ceili(float(ceiling)/5.0)*5)
 		var step := area.size.x/float(maxi(1,entries.size()))
+		var stride := maxi(1,ceili(68.0/step))
 		for i in range(3):
 			var y := area.position.y+area.size.y*float(i)/2.0
 			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),EDGE,1.0,true)
 			var tick := roundi(lerpf(1.0,float(ceiling),float(i)/2.0)) if rank_mode else roundi(float(ceiling)*(1.0-float(i)/2.0))
 			if rank_mode and ceiling<=2 and i==1: continue
 			if rank_mode and ceiling==1 and i>0: continue
-			draw_string(font,Vector2(2,y+4),("#" if rank_mode else "")+str(tick),HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+			draw_string(font,Vector2(2,y+4),("#" if rank_mode else "")+str(tick),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		var previous := Vector2.ZERO
 		var linked := false
 		var previous_start := 0
@@ -528,11 +530,12 @@ class HistoryChart extends Control:
 			if active:
 				draw_rect(Rect2(x-step/2.0+2,area.position.y-5,step-4,area.size.y+9),Color(tint,0.09))
 				draw_line(Vector2(x,area.position.y),Vector2(x,area.end.y),Color(tint,0.35),1.0,true)
-			var caption_width := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
-			draw_string(font,Vector2(x-caption_width/2.0,size.y-4),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,13,WHITE if active else MUTED)
+			var caption_width := font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
+			if i%stride==0:
+				draw_string(font,Vector2(x-caption_width/2.0,size.y-4),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,WHITE if active else MUTED)
 			if int(e["rank"])==0 and metric_key!="played":
 				linked=false
-				draw_string(font,Vector2(x-5,area.end.y-4),"—",HORIZONTAL_ALIGNMENT_LEFT,-1,12,MUTED)
+				draw_string(font,Vector2(x-5,area.end.y-4),"—",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 				continue
 			var value := int(e[metric_key])
 			var fraction := float(value-1)/float(maxi(1,ceiling-1)) if rank_mode else 1.0-float(value)/float(ceiling)
@@ -551,9 +554,10 @@ class HistoryChart extends Control:
 			else: draw_line(point-Vector2(4,0),point+Vector2(4,0),Color(tint,0.65),1.5,true)
 			if active: draw_arc(point,7,0,TAU,24,WHITE,1.5,true)
 			var number := ("#" if rank_mode else "")+str(value)
-			var number_width := font.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x
+			var number_width := font.get_string_size(number,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
 			var offset := 23.0 if point.y<30 else -11.0
-			draw_string(font,Vector2(clampf(x-number_width/2.0,32,size.x-number_width-1),point.y+offset),number,HORIZONTAL_ALIGNMENT_LEFT,-1,13,WHITE)
+			if step>=number_width+6 or active:
+				draw_string(font,Vector2(clampf(x-number_width/2.0,area.position.x,size.x-number_width-1),point.y+offset),number,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,WHITE)
 			previous=point
 			previous_start=int(e["start"])
 			linked=true

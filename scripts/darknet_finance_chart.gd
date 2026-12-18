@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 # Calendar-month settled cash flows. A future month is not a zero month.
 const INCOME:=Color("#83d3a3")
 const SPEND:=Color("#eab875")
@@ -28,12 +29,12 @@ func setup(rows: Array,through_month: int,language: String) -> void:
 func _draw() -> void:
 	if months.size()!=12 or size.x<220: return
 	var font:=get_theme_default_font()
-	var plot:=Rect2(Vector2(49,12),Vector2(size.x-62,size.y-41))
+	var plot:=Rect2(Vector2(88,16),Vector2(size.x-101,size.y-48))
 	var top:=scale_for(months.slice(0,through))
 	for tick in range(5):
 		var y:=plot.end.y-plot.size.y*float(tick)/4.0
 		draw_line(Vector2(plot.position.x,y),Vector2(plot.end.x,y),GRID,1)
-		draw_string(font,Vector2(2,y+4),"$"+str(roundi(float(top)*tick/4.0)),HORIZONTAL_ALIGNMENT_LEFT,-1,10,DIM)
+		draw_string(font,Vector2(2,y+4),"$"+str(roundi(float(top)*tick/4.0)),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,DIM)
 	var step:=plot.size.x/12.0
 	var bar:=maxf(2.0,minf(22.0,step*0.32))
 	var names:=["Я","Ф","М","А","М","И","И","А","С","О","Н","Д"] if ru else ["J","F","M","A","M","J","J","A","S","O","N","D"]
@@ -48,4 +49,4 @@ func _draw() -> void:
 		else:
 			draw_rect(Rect2(Vector2(x-step*0.38,plot.position.y),Vector2(step*0.76,plot.size.y)),Color("#20232b"))
 		var label:=str(names[i])
-		draw_string(font,Vector2(x-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x*0.5,size.y-7),label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,DIM)
+		draw_string(font,Vector2(x-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x*0.5,size.y-7),label,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,DIM)

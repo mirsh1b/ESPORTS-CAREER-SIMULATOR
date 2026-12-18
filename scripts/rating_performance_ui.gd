@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const Rating = preload("res://scripts/match_rating_v2.gd")
 
 const INK := Color("#f1f3f5")
@@ -132,7 +133,7 @@ static func match_mvp_index(result: Dictionary, players: int, rounds: int) -> in
 static func _scale(parent: Control,value: float,tint: Color) -> void:
 	var rail:=Control.new()
 	rail.name="RatingScale"
-	rail.custom_minimum_size.y=32
+	rail.custom_minimum_size.y=42
 	rail.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(rail)
 	rail.resized.connect(rail.queue_redraw)
@@ -153,9 +154,9 @@ static func _scale(parent: Control,value: float,tint: Color) -> void:
 		var labels:= ["0.00","1.00","2.20+"]
 		var xs:= [0.0,reference,rail.size.x]
 		for i in range(3):
-			var text_width:=font.get_string_size(labels[i],HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
+			var text_width:=font.get_string_size(labels[i],HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
 			var text_x:=clampf(float(xs[i])-text_width*0.5,0.0,maxf(0.0,rail.size.x-text_width))
-			rail.draw_string(font,Vector2(text_x,28.0),labels[i],HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED))
+			rail.draw_string(font,Vector2(text_x,35.0),labels[i],HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED))
 
 # parts is the actual rating model's seven additive components, or an empty array
 # for older/incomplete records. Presentation never reconstructs missing evidence.

@@ -1,4 +1,5 @@
 extends MarginContainer
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 signal section_requested(section: String)
 signal match_requested(index: int)
 const BG := Color("#121212")
@@ -21,17 +22,17 @@ var available_width := 0.0
 class Trend extends Control:
 	var values: Array = []
 	func _draw() -> void:
-		var area := Rect2(52,12,maxf(1,size.x-66),maxf(1,size.y-38))
+		var area := Rect2(66,16,maxf(1,size.x-80),maxf(1,size.y-46))
 		var font := get_theme_default_font()
 		if values.is_empty():
-			draw_string(font,Vector2(12,38),"Нет истории ELO",HORIZONTAL_ALIGNMENT_LEFT,-1,15,Color("#a4a4a4"))
+			draw_string(font,Vector2(12,38),"Нет истории ELO",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#a4a4a4"))
 			return
 		var low := floorf(float(values.min())/50.0)*50.0
 		var high := maxf(low+50,ceilf(float(values.max())/50.0)*50.0)
 		for i in range(5):
 			var y := area.end.y-area.size.y*i/4.0
 			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#343434"))
-			draw_string(font,Vector2(0,y+4),str(roundi(lerpf(low,high,i/4.0))),HORIZONTAL_ALIGNMENT_LEFT,47,12,Color("#a4a4a4"))
+			draw_string(font,Vector2(0,y+4),str(roundi(lerpf(low,high,i/4.0))),HORIZONTAL_ALIGNMENT_LEFT,62,CHART_FONT_SIZE,Color("#a4a4a4"))
 		var points := PackedVector2Array()
 		for i in range(values.size()):
 			points.append(Vector2(area.position.x+area.size.x*i/maxi(1,values.size()-1),area.end.y-area.size.y*(float(values[i])-low)/(high-low)))
@@ -41,8 +42,8 @@ class Trend extends Control:
 			draw_colored_polygon(fill,Color(1,0.33,0,0.10))
 			draw_polyline(points,Color("#ff5500"),2.5,true)
 		draw_circle(points[-1],4,Color("#ff995f"))
-		draw_string(font,Vector2(area.position.x,size.y-5),"Начало периода",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#a4a4a4"))
-		draw_string(font,Vector2(area.end.x-90,size.y-5),"Сейчас",HORIZONTAL_ALIGNMENT_RIGHT,90,12,Color("#a4a4a4"))
+		draw_string(font,Vector2(area.position.x,size.y-5),"Начало периода",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#a4a4a4"))
+		draw_string(font,Vector2(area.end.x-90,size.y-5),"Сейчас",HORIZONTAL_ALIGNMENT_RIGHT,90,CHART_FONT_SIZE,Color("#a4a4a4"))
 
 func _ready() -> void:
 	bold_font=SystemFont.new()

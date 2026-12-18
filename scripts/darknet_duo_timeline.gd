@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 # A read-only daily timeline. Layout is derived from actual planner windows.
 const TRACK:=Color("#26313e")
 const GRID:=Color("#495566")
@@ -41,8 +42,8 @@ func _draw() -> void:
 		var x:=left+width*float(hour)/24.0
 		draw_line(Vector2(x,y+13),Vector2(x,y+17),GRID,1)
 		var label:="%02d:00"%hour
-		var length:=font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,10).x
-		draw_string(font,Vector2(clampf(x-length/2.0,0.0,maxf(0.0,size.x-length)),39),label,HORIZONTAL_ALIGNMENT_LEFT,-1,10,MUTED)
+		var length:=font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
+		draw_string(font,Vector2(clampf(x-length/2.0,0.0,maxf(0.0,size.x-length)),39),label,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if current_minute>=0 and current_minute<1440:
 		var x:=left+width*float(current_minute)/1440.0
 		draw_line(Vector2(x,y-4),Vector2(x,y+15),NOW,2.0)

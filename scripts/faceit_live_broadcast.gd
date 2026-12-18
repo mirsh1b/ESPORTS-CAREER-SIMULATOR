@@ -126,6 +126,9 @@ func _box(r:Rect2,fill:Color,edge:Color=Color.TRANSPARENT,rad:int=5) -> void:
 func _txt(r:Rect2,s:String,px:int=14,color:Color=WHITE,weight:int=0,align:int=LEFT) -> void:
 	var font:Font=[_plain,_bold,_heavy,_caps][weight]
 	if r.size.x<1: return
+	# Honour both the height of the painted row and the available text width.
+	if not _tight and px<CHART_FONT_SIZE and r.size.y>=21 and font.get_string_size(s,LEFT,-1,CHART_FONT_SIZE).x<=r.size.x:
+		px=CHART_FONT_SIZE
 	var display:=s
 	var letters:=s.length()
 	while letters>0 and font.get_string_size(display,LEFT,-1,px).x>r.size.x+1:
@@ -294,7 +297,7 @@ func _top(r:Rect2) -> void:
 		x+=8
 	var filters:=["Все","Друзья","PRO","Топ ELO","Избранные","Завершённые"]
 	var keys:=["ALL","FRIENDS","PROFESSIONALS","TOPELO","FOLLOWING","RECENT"]
-	var font_size:=_tight_gap(12,15)
+	var font_size:=_tight_gap(12,CHART_FONT_SIZE)
 	for i in filters.size():
 		var length:=roundi(_bold.get_string_size(filters[i],LEFT,-1,font_size).x)+_tight_gap(18,30)
 		var b:=_rect(x,cy-_tight_gap(15,18),length,_tight_gap(30,36))
@@ -514,7 +517,7 @@ func _tabs(r:Rect2,g:Dictionary) -> void:
 	var x:=int(r.position.x)
 	var captions:=["Составы","Разбор раунда","Игроки","График","Чат  ·  %d"%g.chat.size()]
 	_line(Vector2(r.position.x,r.end.y-1),Vector2(r.end.x,r.end.y-1),STROKE,1)
-	var px:=_tight_gap(13,16)
+	var px:=_tight_gap(13,CHART_FONT_SIZE)
 	for i in captions.size():
 		var title:=str(captions[i])
 		var w:=roundi(_bold.get_string_size(title,LEFT,-1,px).x)+_tight_gap(20,36)

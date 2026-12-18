@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 const ViewportFit = preload("res://scripts/ui_viewport_fit.gd")
 const RoleDisplay = preload("res://scripts/role_choice.gd")
@@ -92,14 +93,14 @@ static func platform_theme() -> Theme:
 		t.set_color("font_hovered_color",kind,WHITE)
 		t.set_constant("h_separation",kind,6)
 		t.set_font("font",kind,BOLD)
-		t.set_font_size("font_size",kind,15)
+		t.set_font_size("font_size",kind,UISizes.TextReadability.CONTROL_TEXT)
 	_theme = t
 	return t
 
 static func label(value: String, font_size: int = 14, color: Color = WHITE, wrap: bool = false) -> Label:
 	var l := Label.new()
 	l.text = value
-	l.add_theme_font_size_override("font_size", maxi(UISizes.compact_font(font_size),14 if wrap else 13))
+	l.add_theme_font_size_override("font_size",UISizes.compact_font(font_size))
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if wrap:
@@ -168,7 +169,7 @@ static func action(parent: Control, title: String, callback: Callable, primary: 
 	b.add_theme_stylebox_override("disabled",_flat(ALT,8,5,5))
 	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_font_override("font",BOLD if primary or selected else TYPE)
-	b.add_theme_font_size_override("font_size",17 if primary else 15)
+	b.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT+2 if primary else UISizes.TextReadability.CONTROL_TEXT)
 	b.add_theme_color_override("font_color",BG if primary else (ORANGE if selected else WHITE))
 	for state in ["font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
 		b.add_theme_color_override(state,BG if primary else WHITE)
@@ -188,7 +189,7 @@ static func style_tab(button: Button, selected: bool) -> void:
 	button.add_theme_stylebox_override("pressed",_flat(ACTIVE,7,12,4))
 	button.add_theme_stylebox_override("disabled",_flat(ACTIVE if selected else Color.TRANSPARENT,7,12,4))
 	button.add_theme_font_override("font",BOLD)
-	button.add_theme_font_size_override("font_size",16)
+	button.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT)
 	button.add_theme_constant_override("h_separation",9)
 	button.add_theme_color_override("font_color",ORANGE if selected else Color("#bdcce0"))
 	button.add_theme_color_override("font_pressed_color",ORANGE)
@@ -748,7 +749,7 @@ static func build(ui) -> void:
 		b.name = "AimDevelopment" if develops else "AimTab"+tab
 		b.icon = Assets.nav_icon(str(icons.get(tab,"TRAINING")))
 		style_tab(b,ui.aim_tab==tab)
-		b.custom_minimum_size.x = ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+60.0
+		b.custom_minimum_size.x = ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,UISizes.TextReadability.CONTROL_TEXT).x)+60.0
 		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		b.disabled = busy
 
@@ -1010,19 +1011,19 @@ class RoundShareChart extends Control:
 	func _draw() -> void:
 		var plot:=_plot()
 		if samples.is_empty():
-			draw_string(TYPE,Vector2(0,size.y*0.52),"Нет сохранённых раундов за этот период",HORIZONTAL_ALIGNMENT_CENTER,size.x,16,MUTED)
+			draw_string(TYPE,Vector2(0,size.y*0.52),"Нет сохранённых раундов за этот период",HORIZONTAL_ALIGNMENT_CENTER,size.x,CHART_FONT_SIZE,MUTED)
 			return
 		for i in range(3):
 			var y:=plot.position.y+plot.size.y*i/2.0
 			draw_line(Vector2(plot.position.x,y),Vector2(plot.end.x,y),LINE,1.3,true)
-			draw_string(TYPE,Vector2(0,y+5),"%d%%"%(100-50*i),HORIZONTAL_ALIGNMENT_LEFT,-1,14,MUTED)
+			draw_string(TYPE,Vector2(0,y+5),"%d%%"%(100-50*i),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		var step:=plot.size.x/samples.size()
 		for i in range(samples.size()):
 			var sample: Dictionary=samples[i]
 			var score: Variant=sample["share"]
 			var x:=plot.position.x+step*(float(i)+0.5)
 			if score==null:
-				draw_string(TYPE,Vector2(x-8,plot.end.y-5),"—",HORIZONTAL_ALIGNMENT_LEFT,-1,14,MUTED)
+				draw_string(TYPE,Vector2(x-8,plot.end.y-5),"—",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 				continue
 			var h:=plot.size.y*float(score)/100.0
 			var y:=plot.end.y-h
@@ -1031,18 +1032,18 @@ class RoundShareChart extends Control:
 			draw_rect(Rect2(x-w/2,y,w,h),Color(ink,0.56 if i==hovered else 0.22))
 			draw_rect(Rect2(x-w/2,y-2,w,4),ink)
 			if step>62 and samples.size()>1:
-				draw_string(BOLD,Vector2(x-step/2.0,y-6 if y>22 else y+19),"%d%%"%roundi(float(score)),HORIZONTAL_ALIGNMENT_CENTER,step,13,WHITE if i==hovered else ink)
+				draw_string(BOLD,Vector2(x-step/2.0,y-6 if y>22 else y+19),"%d%%"%roundi(float(score)),HORIZONTAL_ALIGNMENT_CENTER,step,CHART_FONT_SIZE,WHITE if i==hovered else ink)
 		var initial: String=samples.front()["date"]
 		var final: String=samples.back()["date"]
-		draw_string(TYPE,Vector2(plot.position.x,plot.end.y+21),initial,HORIZONTAL_ALIGNMENT_LEFT,-1,14,MUTED)
+		draw_string(TYPE,Vector2(plot.position.x,plot.end.y+21),initial,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		if final!=initial:
-			draw_string(TYPE,Vector2(plot.position.x,plot.end.y+21),final,HORIZONTAL_ALIGNMENT_RIGHT,plot.size.x,14,MUTED)
+			draw_string(TYPE,Vector2(plot.position.x,plot.end.y+21),final,HORIZONTAL_ALIGNMENT_RIGHT,plot.size.x,CHART_FONT_SIZE,MUTED)
 		var focus:=hovered if hovered>=0 and hovered<samples.size() else samples.size()-1
 		var current: Dictionary=samples[focus]
 		var score_text: String="%.1f%%"%float(current["share"]) if current["share"]!=null else "—"
 		var summary: String="%s    ·    %d : %d    ·    %s"%[current["date"],current["score"],current["against"],score_text]
-		if plot.size.x>=445:
-			draw_string(BOLD,Vector2(plot.position.x,plot.end.y+21),summary,HORIZONTAL_ALIGNMENT_CENTER,plot.size.x,14,WHITE)
+		if plot.size.x>=520:
+			draw_string(BOLD,Vector2(plot.position.x,plot.end.y+21),summary,HORIZONTAL_ALIGNMENT_CENTER,plot.size.x,CHART_FONT_SIZE,WHITE)
 
 static func _profile_performance(ui,parent: Control,report: Dictionary,days: int) -> void:
 	var card:=_profile_card(parent,8)
@@ -3830,7 +3831,7 @@ static func _cup_cards(ui,page:Control,data:Dictionary) -> void:
 			var tab:=action(dates,caption,Callable(ui,"_aim_pick_cup").bind(str(pick["id"])),false,selected,35)
 			style_tab(tab,selected)
 			tab.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-			tab.custom_minimum_size.x=ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+32.
+			tab.custom_minimum_size.x=ceilf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,UISizes.TextReadability.CONTROL_TEXT).x)+32.
 			tab.disabled=selected or ui.match_busy or ui.activity_busy
 			if selected: tab.add_theme_color_override("font_disabled_color",ORANGE)
 	var cards:=HFlowContainer.new()
@@ -4259,14 +4260,14 @@ class DuelMomentum extends Control:
 	func _draw() -> void:
 		if points.is_empty(): return
 		var font := TYPE
-		var area := Rect2(31,12,maxf(1.0,size.x-46),maxf(1.0,size.y-32))
+		var area := Rect2(60,15,maxf(1.0,size.x-75),maxf(1.0,size.y-44))
 		var bound := 1
 		for p in points: bound = maxi(bound,absi(int(p["diff"])))
 		var zero := area.get_center().y
 		for tick in [-bound,0,bound]:
 			var y := zero-float(tick)/bound*area.size.y*0.5
 			draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),LINE if tick!=0 else MUTED.darkened(0.25),1.0,true)
-			draw_string(font,Vector2(2,y+4),"%+d"%tick if tick!=0 else "0",HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+			draw_string(font,Vector2(2,y+4),"%+d"%tick if tick!=0 else "0",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		var last := Vector2(area.position.x,zero)
 		for i in range(points.size()):
 			var p: Dictionary = points[i]
@@ -4286,8 +4287,8 @@ class DuelMomentum extends Control:
 			draw_line(last,point,ink,2.0,true)
 			draw_circle(point,2.8,ink)
 			last = point
-		draw_string(font,Vector2(area.position.x,size.y-3),"0",HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
-		draw_string(font,Vector2(area.end.x-15,size.y-3),str(points.size()),HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+		draw_string(font,Vector2(area.position.x,size.y-3),"0",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(area.position.x,size.y-5),str(points.size()),HORIZONTAL_ALIGNMENT_RIGHT,area.size.x,CHART_FONT_SIZE,MUTED)
 	func _get_tooltip(at: Vector2) -> String:
 		if points.is_empty(): return ""
 		var index := clampi(roundi((at.x-31)/maxf(1.0,size.x-46)*points.size())-1,0,points.size()-1)

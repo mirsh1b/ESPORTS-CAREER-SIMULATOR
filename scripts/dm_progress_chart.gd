@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 # Daily measurements; missing rates are gaps, not zeros or interpolations.
 var points: Array=[]
 var metric := 0
@@ -55,7 +56,7 @@ func _format(v: float) -> String:
 	return ("%.0f" if metric==2 else ("%.3f" if metric==3 else "%.2f"))%v+unit
 
 func _plot() -> Rect2:
-	return Rect2(68,23,maxf(1.0,size.x-81),maxf(1.0,size.y-55))
+	return Rect2(86,25,maxf(1.0,size.x-99),maxf(1.0,size.y-55))
 
 func _draw() -> void:
 	var area := _plot()
@@ -73,7 +74,7 @@ func _draw() -> void:
 			peak_idx=values.size()-1
 		measured=measured or value>0.0 or (value==0.0 and metric!=0 and (SessionClock.total_ticks(p)>0 or (metric==2 and int(p.get("k",0))>0)))
 	if not measured:
-		draw_string(font,Vector2(0,area.get_center().y+4),empty_message,HORIZONTAL_ALIGNMENT_CENTER,size.x,16,Studio.MUTE)
+		draw_string(font,Vector2(0,area.get_center().y+4),empty_message,HORIZONTAL_ALIGNMENT_CENTER,size.x,CHART_FONT_SIZE,Studio.MUTE)
 		return
 	# At short durations keep a visible seconds-scale axis; ordinary days
 	# still carry an integral minute step.
@@ -89,7 +90,7 @@ func _draw() -> void:
 	for i in range(ticks+1):
 		var y := area.end.y-area.size.y*float(i)/ticks
 		draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Studio.EDGE)
-		draw_string(font,Vector2(0,y+5),_format(scale_y*float(i)/ticks),HORIZONTAL_ALIGNMENT_RIGHT,56,14,Studio.MUTE)
+		draw_string(font,Vector2(0,y+5),_format(scale_y*float(i)/ticks),HORIZONTAL_ALIGNMENT_RIGHT,76,CHART_FONT_SIZE,Studio.MUTE)
 	var step := area.size.x/points.size()
 	var prev := Vector2.ZERO
 	var has_prev := false
@@ -101,7 +102,7 @@ func _draw() -> void:
 		if i==0 or i==last or (i%stride==0 and (last-i)*step>74):
 			var label_x := clampf(x-34,area.position.x,maxf(area.position.x,area.end.x-68))
 			var date := str(points[i].get("label",points[i]["day"]))
-			draw_string(font,Vector2(label_x,size.y-5),date,HORIZONTAL_ALIGNMENT_CENTER,68,14,Studio.MUTE)
+			draw_string(font,Vector2(label_x,size.y-5),date,HORIZONTAL_ALIGNMENT_CENTER,68,CHART_FONT_SIZE,Studio.MUTE)
 		var v := values[i]
 		var hover := i==hover_index
 		if hover:
@@ -131,7 +132,7 @@ func _draw() -> void:
 			draw_circle(point,4.0 if hover else clampf(step*0.26,1.75,3.8),tone)
 		if hover or (hover_index<0 and i==peak_idx and size.x>=420):
 			var label_x := clampf(x-42,area.position.x,maxf(area.position.x,area.end.x-84))
-			draw_string(font,Vector2(label_x,point.y-7),_format(v),HORIZONTAL_ALIGNMENT_CENTER,84,15,tone)
+			draw_string(font,Vector2(label_x,point.y-7),_format(v),HORIZONTAL_ALIGNMENT_CENTER,84,CHART_FONT_SIZE,tone)
 		prev=point
 		has_prev=true
 

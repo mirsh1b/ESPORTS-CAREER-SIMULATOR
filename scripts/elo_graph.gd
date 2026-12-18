@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const UI = preload("res://scripts/interface_ui.gd")
 var language := "ru"
 
@@ -22,7 +23,7 @@ func _draw() -> void:
 	var font: Font = UI.make_theme().default_font if UI.make_theme().default_font != null else ThemeDB.fallback_font
 	var color := Color("#bac9da")
 	if values.size() < 2:
-		draw_string(font, Vector2(16, 40), UI.translate("Complete two tracked matches to see your ELO trend.",language), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
+		draw_string(font, Vector2(16, 40), UI.translate("Complete two tracked matches to see your ELO trend.",language), HORIZONTAL_ALIGNMENT_LEFT, -1, CHART_FONT_SIZE, color)
 		return
 	var bounds := chart_bounds()
 	var low := bounds.x
@@ -32,7 +33,7 @@ func _draw() -> void:
 		var frac := float(j) / 4.0
 		var y := plot.position.y + frac * plot.size.y
 		draw_line(Vector2(plot.position.x, y), Vector2(plot.end.x, y), Color(0.15, 0.18, 0.22))
-		draw_string(font, Vector2(5, y+5), str(roundi(lerpf(high, low, frac))), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, color)
+		draw_string(font, Vector2(5, y+5), str(roundi(lerpf(high, low, frac))), HORIZONTAL_ALIGNMENT_LEFT, -1, CHART_FONT_SIZE, color)
 	var points := PackedVector2Array()
 	for i in range(values.size()):
 		var x := plot.position.x + float(i) / float(values.size()-1) * plot.size.x
@@ -55,9 +56,9 @@ func _draw() -> void:
 	for point in points:
 		draw_circle(point, 2.4, Color("#29e8f4"))
 	draw_circle(points[points.size()-1], 4.0, Color("#b5faff"))
-	draw_string(font, Vector2(plot.position.x, size.y-5), UI.translate("EARLIER",language), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+	draw_string(font, Vector2(plot.position.x, size.y-5), UI.translate("EARLIER",language), HORIZONTAL_ALIGNMENT_LEFT, -1, CHART_FONT_SIZE, color)
 	var now := UI.translate("NOW",language)
-	draw_string(font, Vector2(plot.end.x-font.get_string_size(now,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x, size.y-5), now, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, color)
+	draw_string(font, Vector2(plot.end.x-font.get_string_size(now,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x, size.y-5), now, HORIZONTAL_ALIGNMENT_LEFT, -1, CHART_FONT_SIZE, color)
 
 
 func chart_bounds() -> Vector2:

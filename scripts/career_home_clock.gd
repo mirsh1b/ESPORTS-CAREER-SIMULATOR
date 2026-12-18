@@ -14,8 +14,8 @@ const WIDTHS := {
 	"GlobalCalendar":172, "GlobalRadio":54
 }
 const GAPS := {
-	"GlobalTimeSpeed1":15, "GlobalNextMorning":147, "GlobalMorningSpeed1":14,
-	"GlobalCalendar":67,"GlobalRadio":14
+	"GlobalTimeSpeed1":15, "GlobalNextMorning":82, "GlobalMorningSpeed1":14,
+	"GlobalCalendar":40,"GlobalRadio":14
 }
 const COLORS := ["font_color","font_pressed_color","font_hover_color","font_hover_pressed_color","font_disabled_color","font_focus_color","font_outline_color"]
 var _restore: Array = []
@@ -219,7 +219,7 @@ func _sync_button(b: Button, key: String, copy: Control, mark: TextureRect, capt
 	if caption.get_theme_color("font_color") != tint: caption.add_theme_color_override("font_color",tint)
 	if caption.text != text:
 		caption.text = text
-		K.fit(caption,caption.size.x,17 if speed else 18,13)
+		K.fit(caption,caption.size.x,20,19)
 	if not glyph.is_empty(): mark.texture = K.icon(glyph,K.INK)
 
 func _exit_tree() -> void:

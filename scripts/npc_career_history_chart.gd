@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 var samples: Array = []
 var column := 1
@@ -41,7 +42,7 @@ func _draw() -> void:
 		var ratio := float(i)/2.0
 		var y := lerpf(bottom,top,ratio)
 		draw_line(Vector2(left,y),Vector2(right,y),Color("#354353"),1)
-		draw_string(font,Vector2(2,y+4),str(roundi(lerpf(low,high,ratio))),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#bac9da"))
+		draw_string(font,Vector2(2,y+4),str(roundi(lerpf(low,high,ratio))),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#bac9da"))
 	var line := PackedVector2Array()
 	for row in rows:
 		var x := lerpf(left,right,(float(row[0])-min_day)/maxf(1.0,max_day-min_day)) if max_day>min_day else (left+right)*0.5
@@ -50,7 +51,7 @@ func _draw() -> void:
 	for point in line:
 		if line.size()<100: draw_circle(point,2.4,tint)
 	var prefix := "День " if ru else "Day "
-	draw_string(font,Vector2(left,bottom+20),prefix+str(int(min_day)),HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#bac9da"))
+	draw_string(font,Vector2(left,bottom+20),prefix+str(int(min_day)),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#bac9da"))
 	if max_day>min_day:
 		var last := prefix+str(int(max_day))
-		draw_string(font,Vector2(right-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,bottom+20),last,HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#bac9da"))
+		draw_string(font,Vector2(right-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,bottom+20),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#bac9da"))

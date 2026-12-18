@@ -87,13 +87,26 @@ const FOLDERS := [["ALL","Входящие","inbox"],["UNREAD","Непрочит
 
 static func letter_tint(category: String) -> Color:
 	match category:
-		"medical": return Color("#e1acd4")
-		"network": return Color("#92cdba")
-		"contract", "finance": return AMBER
+		"medical": return Color("#ff98ad")
+		"network": return Color("#96caff")
+		"contract": return AMBER
+		"finance": return Color("#b7dc8e")
 		"security": return ROSE
 		"reward": return MINT
 		"career": return Color("#ccb9e5")
 		_: return BRICK
+
+static func sender_tint(m: Dictionary) -> Color:
+	# Keep service mail recognizable across categories without matching player nicknames.
+	if m.get("kind")=="INFO":
+		match m.get("sender"):
+			"FACEIT": return Color("#ff904f")
+			"AIM HUB": return Color("#ed9af8")
+			"CYBERSHOKE": return Color("#63dfc4")
+			"From FACEIT to Legend": return Color("#ffbf9b")
+	match m.get("subject"):
+		"EXPIRY_REMINDER", "TRIAL_CALENDAR", "CUP_LINEUP", "TEAM OFFER": return AMBER
+	return letter_tint(letter_category(m))
 
 static func status_tint(status: String) -> Color:
 	match status:
@@ -133,7 +146,7 @@ static func _text(parent: Control,caption: String,points: int=16,tint: Color=INK
 	var item := Label.new()
 	item.text=caption
 	item.add_theme_font_override("font",BOLD if strong else REGULAR)
-	item.add_theme_font_size_override("font_size",points)
+	item.add_theme_font_size_override("font_size",maxi(points,UISizes.FONT_SECONDARY))
 	item.add_theme_color_override("font_color",tint)
 	item.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	item.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
@@ -270,15 +283,14 @@ static func _remember_scroll(ui,scroll: ScrollContainer) -> void:
 
 # Public category artwork keeps the original 32 px default. The sender
 # rows share the same cached glyphs at their smaller display resolution.
-static func letter_icon(category: String,pixels: int=32) -> Texture2D:
+static func letter_icon(category: String,pixels: int=32,tint: Color=Color.TRANSPARENT) -> Texture2D:
 	var key:=category if Art.GLYPHS.has(category) else "message"
-	return Art.icon(key,letter_tint(key),pixels)
+	return Art.icon(key,letter_tint(key) if tint==Color.TRANSPARENT else tint,pixels)
 
-static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int) -> void:
+static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int,tint: Color) -> void:
 	var category := letter_category(message)
 	var tag := str(message.get("tag",""))
-	var tint := letter_tint(category)
-	var icon := letter_icon(category,28)
+	var icon := letter_icon(category,28,tint)
 	var pad := roundi(pixels*0.21)
 	var real_club: bool=(category=="contract" or message.get("subject","") in ["EXPIRY_REMINDER","CUP_LINEUP","TRIAL_CALENDAR","SALARY"]) and not ClubArt.ClubMarks.resolve(tag).is_empty()
 	if real_club:
@@ -344,21 +356,21 @@ static func _aim_mail_paid_day(career: Dictionary,month: int,amount: int) -> int
 		return int(day) if int(day)>Dates.month_bounds(month).y else 0
 	return 0
 
-static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float) -> void:
+static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float,tint: Color) -> void:
 	var month := int(terms["month"])
 	var prize := int(terms["prize"])
 	var paid := _aim_mail_paid_day(ui.career,month,prize)
-	var card_skin := paint(Color("#232a25"),14,16,14,Color("#40544a"))
+	var card_skin := paint(PAPER.lerp(tint,0.045),14,16,14,PAPER.lerp(tint,0.30))
 	card_skin.border_width_left = 3
 	var panel := _panel(parent,card_skin)
 	panel.name = "MailAimMonthly"
 	var stack := _column(panel,12)
 	var header := _row(stack,11)
-	var badge := _panel(header,paint(Color("#35463b"),10,9,9))
+	var badge := _panel(header,paint(PAPER.lerp(tint,0.16),10,9,9))
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_image(badge,Art.icon("clock",MINT,23),23)
+	_image(badge,Art.icon("clock",tint,23),23)
 	var heading := _column(header,2)
-	_text(heading,"РЕЙТИНГОВЫЙ МЕСЯЦ  /  ЗАКРЫТ",12,MINT,true,true)
+	_text(heading,"РЕЙТИНГОВЫЙ МЕСЯЦ  /  ЗАКРЫТ",12,tint,true,true)
 	_text(heading,Dates.month_title(month,ui.ui_language),24,INK,true,true).name = "MailAimMonthlyPeriod"
 	var last := Dates.month_bounds(month).y
 	_text(heading,"%s – %s"%[Cal.date_text(month),Cal.date_text(last)],13,MUTED,false,true)
@@ -372,12 +384,12 @@ static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float) ->
 	stack.add_child(grid)
 	var metrics := [
 		["Rank","Место","#%d"%int(terms["rank"]),INK],
-		["Elo","Elo месяца",str(int(terms["elo"])),MINT],
+		["Elo","Elo месяца",str(int(terms["elo"])),tint],
 		["Duels","Рейтинговые дуэли",str(int(terms["played"])),INK],
 		["Prize","Приз","$%d"%prize,AMBER if prize>0 else INK],
 	]
 	for metric in metrics:
-		var tile := _panel(grid,paint(Color("#2e3530"),9,11,8))
+		var tile := _panel(grid,paint(PAPER.lerp(tint,0.095),9,11,8))
 		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var number := _column(tile,3)
 		_text(number,str(metric[1]),13,MUTED,false,true)
@@ -389,7 +401,9 @@ static func _aim_mail_card(ui,parent: Control,terms: Dictionary,width: float) ->
 		settlement = "Зачислено на баланс · %s"%Cal.date_text(paid)
 	elif prize>0:
 		settlement = "Дата зачисления в архиве не сохранилась."
-	_text(transfer,settlement,14,MINT if paid>0 else MUTED,false,true).name = "MailAimMonthlySettlement"
+	var settlement_label := _text(transfer,settlement,14,MINT if paid>0 else MUTED,false,true)
+	settlement_label.name = "MailAimMonthlySettlement"
+	settlement_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rule(stack)
 	_text(stack,"Новый месячный рейтинг начинается с нуля. Общий AIM Elo сохранён.",14,MUTED,false,true).name = "MailAimMonthlyNote"
 
@@ -773,8 +787,9 @@ static func _folders(ui,parent: Control,counts: Dictionary,waiting: Array,wide: 
 	var tile:=_panel(note,paint(PAPER,12))
 	var copy:=_column(_panel(tile,paint(Color.TRANSPARENT,0,14,14)),8)
 	var author:=_row(copy,8)
-	_sender_face(ui,author,soon,32)
-	_fit(_text(author,sender(ui,soon),16,INK,true))
+	var tint:=sender_tint(soon)
+	_sender_face(ui,author,soon,32,tint)
+	_fit(_text(author,sender(ui,soon),16,tint,true))
 	_text(copy,subject(ui,soon),15,MUTED,false,true)
 	var time:=_row(copy,6)
 	_image(time,Art.icon("clock",AMBER,19),19)
@@ -871,7 +886,7 @@ static func _welcome(ui,rows: Control,m: Dictionary,open: Callable,size: Vector2
 	var sender_row:=_row(copy,12)
 	var fresh:=not bool(m.get("read",false))
 	_chip(sender_row,"Новое" if fresh else "Прочитано",BRICK if fresh else MUTED)
-	_text(sender_row,sender(ui,m),16,INK,true)
+	_text(sender_row,sender(ui,m),16,sender_tint(m),true)
 	_text(sender_row,Cal.date_text(int(m.day)),15,DIM)
 	_text(copy,subject(ui,m),31,INK,true,true)
 	_text(copy,"Здесь будут приглашения на просмотр, контракты клубов и сообщения от игроков.",17,MUTED,false,true)
@@ -897,7 +912,8 @@ static func _letter_row(ui,rows: Control,m: Dictionary,open: Callable,width: flo
 	var active:=Mail.opportunity(ui.career,m)
 	var muted:=MUTED if fresh else DIM
 	var ink:=INK if fresh else MUTED
-	var style:=paint(Color("#312c28") if fresh else PAPER)
+	var tint:=sender_tint(m)
+	var style:=paint(PAPER.lerp(tint,0.105 if fresh else 0.035))
 	style.border_width_bottom=1
 	style.border_color=Color("#3a3531")
 	var tile:=_panel(rows,style)
@@ -908,13 +924,13 @@ static func _letter_row(ui,rows: Control,m: Dictionary,open: Callable,width: flo
 	indicator.custom_minimum_size=Vector2(9,9)
 	indicator.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if fresh: indicator.name="MailUnread_"+id
-	_sender_face(ui,line,m,37 if height<58 else 42)
+	_sender_face(ui,line,m,37 if height<58 else 42,tint)
 	var words: Control=line
 	if small:
 		words=_column(line,4)
 		words.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var author:=sender(ui,m).replace("\n"," ").replace("\r"," ")
-	var label:=_text(words,author,18 if fresh else 17,ink,fresh)
+	var label:=_text(words,author,18 if fresh else 17,tint,fresh)
 	_fit(label,0 if small else 214 if medium else 255,small)
 	var item:=_row(words,12)
 	var title:=subject(ui,m).replace("\n"," ").replace("\r"," ")
@@ -1014,7 +1030,7 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	var body:=_box(detail,columns,14)
 	var category:=letter_category(m)
 	var active:=Mail.opportunity(ui.career,m)
-	var tint:=letter_tint(category)
+	var tint:=sender_tint(m)
 	var kind:=str(m["kind"])
 	var compact:=size.y<740
 	var paper:=_panel(body,paint(PAPER,18,24 if compact else 36,22 if compact else 32))
@@ -1030,25 +1046,25 @@ static func letter_view(ui,box: VBoxContainer,m: Dictionary,size: Vector2,adjace
 	date.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if narrow_aim else HORIZONTAL_ALIGNMENT_RIGHT
 	_text(letter,subject(ui,m),27 if compact else 32,INK,true,true).name="MailSubject"
 	var header:=_row(letter,14)
-	_sender_face(ui,header,m,54)
+	_sender_face(ui,header,m,54,tint)
 	var names:=_column(header,3)
 	var saved: Dictionary=m.get("terms",{})
 	var sender_id:=str(m.get("tag","")) if kind=="INTRO" else _mix_sender(ui,saved) if kind=="MIX" else ""
 	if not sender_id.is_empty():
-		var profile: Button=ui._nickname_button(sender_id,sender(ui,m),18,INK)
+		var profile: Button=ui._nickname_button(sender_id,sender(ui,m),18,tint)
 		profile.add_theme_color_override("font_hover_color",BRICK)
 		profile.add_theme_font_override("font",BOLD)
 		profile.disabled=profile.disabled or _busy(ui)
 		names.add_child(profile)
 	else:
-		_text(names,sender(ui,m),18,INK,true,true)
+		_text(names,sender(ui,m),18,tint,true,true)
 	_text(names,"Кому: "+str(ui.career.get("player_name","Игрок")),15,MUTED,false,true)
 	_rule(letter)
 	var monthly := _aim_mail_terms(m)
 	if not monthly.is_empty():
 		var rail_width := clampf(size.x*0.26,350.0,438.0)+14.0 if columns else 0.0
 		var width := minf(size.x,1620.0)-rail_width-(48.0 if compact else 72.0)-32.0
-		_aim_mail_card(ui,letter,monthly,width)
+		_aim_mail_card(ui,letter,monthly,width,tint)
 	else:
 		var content:=_body(ui,m)
 		if str(m.subject)=="WELCOME_MAIL" and size.x>1200:
@@ -1112,10 +1128,11 @@ static func _adjacent_cards(ui,parent: Control,items: Array) -> void:
 		var message: Dictionary=link.letter
 		var tile:=_panel(cards,paint(Color.TRANSPARENT,10))
 		var content:=_row(_panel(tile,paint(Color.TRANSPARENT,0,9,10)),12)
-		_sender_face(ui,content,message,36)
+		var tint:=sender_tint(message)
+		_sender_face(ui,content,message,36,tint)
 		var copy:=_column(content,4)
 		_text(copy,"Предыдущее" if link.prev else "Следующее",14,DIM)
-		_fit(_text(copy,sender(ui,message),16,INK,true))
+		_fit(_text(copy,sender(ui,message),16,tint,true))
 		_fit(_text(copy,subject(ui,message),15,MUTED))
 		_image(content,Art.icon("open",MUTED),20)
 		var title:="%s: %s"%[sender(ui,message),subject(ui,message)]

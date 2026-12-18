@@ -1,4 +1,5 @@
 extends MarginContainer
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 ## Presentation-only LIVE center. All entries are supplied by the controller.
 signal match_requested(id: String)
 signal round_requested(number: int)
@@ -489,10 +490,10 @@ class ScorePlot extends Control:
 			round_clicked.emit(int(rounds[index]["number"]))
 			accept_event()
 	func _draw() -> void:
-		var area:=Rect2(34,12,maxf(1,size.x-48),maxf(1,size.y-32)); var font:=get_theme_default_font(); var upper:=16.0
+		var area:=Rect2(42,16,maxf(1,size.x-56),maxf(1,size.y-45)); var font:=get_theme_default_font(); var upper:=16.0
 		for r in rounds: upper=maxf(upper,maxf(float(r["our_score"]),float(r["enemy_score"])))
 		for i in range(5):
-			var y:=area.end.y-area.size.y*i/4.0; draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#303238")); draw_string(font,Vector2(0,y+4),str(roundi(upper*i/4.0)),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#969ba5"))
+			var y:=area.end.y-area.size.y*i/4.0; draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),Color("#303238")); draw_string(font,Vector2(0,y+4),str(roundi(upper*i/4.0)),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#969ba5"))
 		for side in range(2):
 			var points:=PackedVector2Array([Vector2(area.position.x,area.end.y)])
 			for i in range(rounds.size()): points.append(Vector2(area.position.x+area.size.x*(i+1)/maxi(1,rounds.size()),area.end.y-area.size.y*float(rounds[i]["our_score" if side==0 else "enemy_score"])/upper))
@@ -500,8 +501,8 @@ class ScorePlot extends Control:
 				draw_polyline(points,colors[side],2.5,true)
 				draw_circle(points[-1],4,colors[side],true,-1,true)
 		if not rounds.is_empty():
-			draw_string(font,Vector2(area.position.x,area.end.y+17),"R1",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#969ba5"))
-			draw_string(font,Vector2(area.end.x-28,area.end.y+17),"R%d"%rounds.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#969ba5"))
+			draw_string(font,Vector2(area.position.x,area.end.y+22),"R1",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#969ba5"))
+			draw_string(font,Vector2(area.end.x-40,area.end.y+22),"R%d"%rounds.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#969ba5"))
 
 func chart(parent: Control,rounds: Array,g: Dictionary,side_panel: bool=false) -> void:
 	var v := panel(parent,12);

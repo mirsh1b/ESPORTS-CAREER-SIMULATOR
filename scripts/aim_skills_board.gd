@@ -1,4 +1,5 @@
 extends VBoxContainer
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 # AIM HUB skill analytics. Read-only historical snapshots, real forecast inputs.
 const Hub=preload("res://scripts/aim_hub_ui.gd")
@@ -38,7 +39,7 @@ class Trend extends Control:
 			queue_redraw()
 		)
 	func _plot() -> Rect2:
-		return Rect2(51,11,maxf(40,size.x-72),maxf(40,size.y-41))
+		return Rect2(57,15,maxf(40,size.x-89),maxf(40,size.y-46))
 	func _gui_input(event: InputEvent) -> void:
 		if event is InputEventMouseMotion:
 			var area:=_plot()
@@ -50,7 +51,7 @@ class Trend extends Control:
 		var f:=get_theme_default_font()
 		var plot:=_plot()
 		if points.is_empty():
-			draw_string(f,Vector2(12,40),"Нет сохранённых значений за период",HORIZONTAL_ALIGNMENT_LEFT,-1,13,DIM)
+			draw_string(f,Vector2(12,40),"Нет сохранённых значений за период",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,DIM)
 			return
 		var low: float=points[0].y
 		var high: float=low
@@ -60,10 +61,12 @@ class Trend extends Control:
 		var step:=maxf(0.1,ceilf((high-low)/3.0*10.0)/10.0)
 		low=floorf(low/step)*step
 		high=maxf(low+step*4,ceilf(high/step)*step)
-		for i in range(5):
-			var y:=plot.position.y+plot.size.y*float(i)/4.0
+		var divisions:=4 if plot.size.y>=96 else 2
+		for i in range(divisions+1):
+			var fraction:=float(i)/divisions
+			var y:=plot.position.y+plot.size.y*fraction
 			draw_line(Vector2(plot.position.x,y),Vector2(plot.end.x,y),Hub.LINE,1.0)
-			draw_string(f,Vector2(0,y+4),"%.1f"%lerpf(high,low,float(i)/4.0),HORIZONTAL_ALIGNMENT_LEFT,-1,13,DIM)
+			draw_string(f,Vector2(0,y+5),"%.1f"%lerpf(high,low,fraction),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,DIM)
 		var line:=PackedVector2Array()
 		var prev_day: int=-999
 		for p in points:
@@ -81,7 +84,7 @@ class Trend extends Control:
 			var d:=roundi(lerpf(start_day,end_day,float(i)/2.0))
 			var x:=plot.position.x+plot.size.x*float(i)/2.0
 			var label:=Cal.date_text(d).left(5) if d>=1 else "—"
-			draw_string(f,Vector2(x-24,plot.end.y+21),label,HORIZONTAL_ALIGNMENT_CENTER,48,13,DIM)
+			draw_string(f,Vector2(x-32,plot.end.y+23),label,HORIZONTAL_ALIGNMENT_CENTER,64,CHART_FONT_SIZE,DIM)
 		if hover_day>=1:
 			var x:=plot.position.x+plot.size.x*float(hover_day-start_day)/maxf(1,end_day-start_day)
 			var reading: String="Нет записи"
@@ -92,14 +95,13 @@ class Trend extends Control:
 					draw_circle(line[i],5,HOT,true,-1,true)
 					break
 			var caption:=Cal.date_text(hover_day)+"   ·   "+reading
-			var w:=Hub.BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+22
+			var w:=Hub.BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x+22
 			var px:=x+9 if x+w+9<plot.end.x else x-w-9
 			draw_style_box(Hub._flat(Hub.INPUT,5),Rect2(px,plot.position.y,w,31))
-			draw_string(Hub.BOLD,Vector2(px+11,plot.position.y+21),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,15,INK)
+			draw_string(Hub.BOLD,Vector2(px+11,plot.position.y+21),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,INK)
 
 func text(p: Control,s: String,n: int=13,tint: Color=INK,strong: bool=false,wrap: bool=false) -> Label:
 	var l: Label=Hub.strong_label(s,n,tint,wrap) if strong else Hub.label(s,n,tint,wrap)
-	l.add_theme_font_size_override("font_size",maxi(n,14))
 	if not wrap: l.clip_text=false; l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	p.add_child(l)
 	return l
@@ -279,7 +281,7 @@ func _update() -> void:
 	text(caption,"%d / %d сохранённых срезов"%[chart.points.size(),period+1],11,DIM,false,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var reset:=Hub.action(caption,"Общий OVR",_metric.bind("ovr"),false,metric=="ovr",28)
 	reset.name="TrainingMetric_ovr"
-	reset.custom_minimum_size.x=125
+	reset.custom_minimum_size.x=158
 	reset.size_flags_horizontal=Control.SIZE_SHRINK_END
 	if past_value(metric,today-period)==null and not compact: text(caption,"Прирост пока недоступен",14,DIM,true)
 	var flow:=HFlowContainer.new()

@@ -274,7 +274,12 @@ static func build(ui,sync_roster: bool = true) -> void:
 	Studio.copy(brand,"CYBER",20,WHITE,true)
 	Studio.copy(brand,"SHOKE",20,GREEN,true)
 	brand.custom_minimum_size.x=178
-	var items := [["SERVERS","Серверы"],["RECORDS","Рекорды"],["PERSONAL","Моя статистика"],["ANALYTICS","Аналитика"],["PROFILES","Профили DM"],["SEASON","Рейтинг"],["COACH","COACH"],["SUBSCRIPTIONS","Подписки"]]
+	var items := [
+		["SERVERS","Серверы"],
+		["RECORDS","Рекорды"],["SEASON","Рейтинг"],["PROFILES","Профили DM"],
+		["PERSONAL","Моя статистика"],["ANALYTICS","Аналитика"],["COACH","COACH"],
+		["SUBSCRIPTIONS","Подписки"],
+	]
 	for info in items:
 		var b := _nav_button(ui,top,info)
 		b.disabled=ui.activity_busy or ui.match_busy
@@ -543,8 +548,8 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 		refresh(ui))
 	# Stable column IDs: rank, player, weapon, ELO, level, live metrics, membership.
 	var tree := _table(roster,["#","Игрок","Оружие","ELO","Ур."]+(["K","D","K/D","HS%"] if connected else [])+["Статус"],"DMScoreboard",0)
-	tree.add_theme_font_size_override("font_size",16)
-	tree.add_theme_font_size_override("title_button_font_size",15)
+	tree.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT)
+	tree.add_theme_font_size_override("title_button_font_size",UISizes.FONT_SECONDARY)
 	tree.add_theme_font_override("title_button_font",UISizes.strong_font(UISizes.make_theme().default_font))
 	tree.add_theme_constant_override("v_separation",5)
 	tree.add_theme_constant_override("h_separation",5)
@@ -3144,8 +3149,8 @@ static func _studio_seal(parent: Control,tint: Color,height: int) -> void:
 	parent.add_child(seal)
 
 static func studio_tree(tree: Tree) -> void:
-	tree.add_theme_font_size_override("font_size",16)
-	tree.add_theme_font_size_override("title_button_font_size",15)
+	tree.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT)
+	tree.add_theme_font_size_override("title_button_font_size",UISizes.FONT_SECONDARY)
 	tree.add_theme_constant_override("v_separation",4)
 	tree.add_theme_constant_override("h_separation",8)
 	tree.add_theme_stylebox_override("panel",style(BG,EDGE,6))
@@ -3763,6 +3768,51 @@ static func _build_platform_profile(ui,root: Control,s: Dictionary) -> void:
 const SeasonIdentity = preload("res://scripts/dm_season_identity.gd")
 const SeasonReceipt = preload("res://scripts/dm_season_receipt.gd")
 
+# Tree paints a cell style above the podium/own-row background and below the
+# club logo. Keep the native status string for accessibility and tooltips.
+class SeasonStatus extends StyleBox:
+	var prefix := TextLine.new()
+	var plan := TextLine.new()
+	var career_ink: Color
+	var plan_ink: Color
+	var inset: float
+	var prefix_width: float
+	var plan_width: float
+
+	func _draw(canvas: RID,rect: Rect2) -> void:
+		var available := rect.size.x-inset
+		if available<=0: return
+		# Keep the plan visible when the status column is narrow.
+		plan.width=minf(available,plan_width)
+		prefix.width=minf(maxf(0,available-plan.width),prefix_width)
+		var padding := Vector2(available-prefix.width-plan.width,rect.size.y-plan.get_size().y)*0.5
+		var pos := rect.position+Vector2(inset,0)+padding.floor()
+		if prefix.width>0: prefix.draw(canvas,pos,career_ink)
+		plan.draw(canvas,pos+Vector2(prefix.width,0),plan_ink)
+
+static func _season_status(item: TreeItem,col: int) -> void:
+	var status := item.get_text(col).split(" · ",true,1)
+	if status.size()!=2:
+		item.set_custom_color(col,display_status_color(status[0]))
+		return
+	var tree := item.get_tree()
+	var font := tree.get_theme_font("font")
+	var size := tree.get_theme_font_size("font_size")
+	var skin := SeasonStatus.new()
+	skin.prefix.add_string(status[0]+" · ",font,size)
+	skin.prefix.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	skin.plan.add_string(status[1],font,size)
+	skin.prefix_width=skin.prefix.get_line_width()
+	skin.plan_width=skin.plan.get_line_width()
+	skin.career_ink=career_status_color(status[0])
+	skin.plan_ink=membership_color(status[1])
+	skin.inset=tree.get_theme_constant("h_separation")
+	var logo := item.get_icon(col)
+	if logo!=null:
+		skin.inset+=mini(logo.get_width(),item.get_icon_max_width(col))+tree.get_theme_constant("icon_h_separation")
+	item.set_custom_stylebox(col,skin)
+	item.set_custom_color(col,Color.TRANSPARENT)
+
 static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	var day := int(ui.career.get("day",1))
 	var first := Dates.month_bounds(day).x
@@ -3930,8 +3980,6 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 	tree.select_mode=Tree.SELECT_ROW
 	ProfileHover.attach_tree(tree,1,STUDIO_MINT,true)
 	if table_width<1000:
-		tree.add_theme_font_size_override("font_size",15)
-		tree.add_theme_font_size_override("title_button_font_size",14)
 		tree.add_theme_constant_override("h_separation",4)
 	for col in range(widths.size()):
 		tree.set_column_expand(col,col!=0)
@@ -4085,8 +4133,8 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 				values=[i+1,nickname,"" if identity["logo"]!=null else "—",identity["elo"],k,d,score,reward_text]
 			else:
 				values=[i+1,nickname,member,identity["elo"],minutes,k,d,kd,hs,score,reward_text]
+			var tint := ICE if id=="you" else WHITE
 			for j in range(values.size()):
-				var tint := display_status_color(member) if not compact_board and j==2 else (ICE if id=="you" else WHITE)
 				_cell(item,j,str(values[j]),tint)
 			item.set_metadata(0,id if accessible else "")
 			for col in range(tree.columns): item.set_selectable(col,accessible)
@@ -4096,6 +4144,7 @@ static func _build_season(ui,root: Control,s: Dictionary) -> void:
 			if identity["logo"]!=null:
 				item.set_icon(2,identity["logo"])
 				item.set_icon_max_width(2,22)
+			if not compact_board: _season_status(item,2)
 			if identity["badge"]!=null:
 				item.set_icon(3,identity["badge"])
 				item.set_icon_max_width(3,LevelBadge.DM_SIZE)

@@ -11,7 +11,7 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-const COLORS := {"twitch":"#bb91ff","home":"#64d9e3","faceit":"#ff6a24","aim":"#df6cff","cybershoke":"#12d9b6","cs-updates":"#ffb43b","messages":"#b58cff","mail":"#25d9f2","team":"#ffd073","market":"#51d9a5","skins":"#b8ef38","darknet":"#ff779c","scene":"#55a9ff","settings":"#a5b8ce"}
+const COLORS := {"twitch":"#bb91ff","home":"#64d9e3","faceit":"#ff6a24","aim":"#df6cff","cybershoke":"#12d9b6","cs-updates":"#ffb43b","messages":"#b58cff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","skins":"#b8ef38","darknet":"#ff779c","scene":"#55a9ff","settings":"#a5b8ce"}
 const SHAPES := {
 	"twitch":"<path d='M4.6 3.8h15.2v11l-5.3 5.2h-4.1l-4.2 3v-3H4.6z'/><path d='M11 7.5v5.5m4-5.5v5.5'/>",
 	"home":"<path d='M4.6 11.2 12 4.8l7.4 6.4v7.5h-5V13h-4.8v5.7h-5z' fill='currentColor' stroke='none'/><path d='M3.3 12.3 12 4.5l8.7 7.8' stroke-width='1.5'/>",
@@ -20,7 +20,7 @@ const SHAPES := {
 	"cybershoke":"<path d='m13.4 3.8-8.2 9.1h6.3l-1 7.3 8.3-10.4h-6.1z' fill='currentColor' stroke='none'/><path d='M4.3 6.3h3.4m8.6 11.4h3.4' stroke-width='1.2' opacity='.55'/>",
 	"cs-updates":"<path d='M5.2 4.5h9.6l4 4.1v10.9H5.2z' fill='currentColor' fill-opacity='.16'/><path d='M14.8 4.5v4.1h4M8 11.7h7.8M8 15.4h5.5'/><circle cx='18.2' cy='5.3' r='1.7' fill='currentColor' stroke='none'/>",
 	"messages":"<path d='M4.4 5.3h15.2v10.5h-7.3l-4.4 4.1v-4.1H4.4z' fill='currentColor' fill-opacity='.16'/><circle cx='8' cy='10.6' r='1.15' fill='currentColor' stroke='none'/><circle cx='12' cy='10.6' r='1.15' fill='currentColor' stroke='none'/><circle cx='16' cy='10.6' r='1.15' fill='currentColor' stroke='none'/>",
-	"mail":"<rect x='4' y='6' width='16' height='12' rx='2' fill='currentColor' fill-opacity='.16'/><path d='m5 7.6 7 5.2 7-5.2M5.5 16.4l3.9-3.1m9.1 3.1-3.9-3.1' stroke-width='1.4'/>",
+	"mail":preload("res://scripts/mail_art.gd").BRAND_SHAPE,
 	"team":"<circle cx='12' cy='7.7' r='3.1' fill='currentColor' stroke='none'/><circle cx='5.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><circle cx='18.5' cy='9.5' r='2.2' fill='currentColor' stroke='none' opacity='.62'/><path d='M7 19v-2.6a5 5 0 0 1 10 0V19z' fill='currentColor' stroke='none'/><path d='M3.4 17.9v-2.1a3 3 0 0 1 3-3m14.2 5.1v-2.1a3 3 0 0 0-3-3' opacity='.75'/>",
 	"market":"<path d='M4.8 8h13.8l-3.7-3.4M19.2 16H5.4l3.7 3.4' stroke-width='2.2'/><path d='m14.9 11.4 3.7-3.4M9.1 12.6 5.4 16' stroke-width='1.5'/>",
 	"skins":"<path d='m12 4 7.2 4v8L12 20l-7.2-4V8z' fill='currentColor' fill-opacity='.14'/><path d='m4.8 8 7.2 4 7.2-4M12 12v8'/><path d='m8 6.3 7.3 4.1' opacity='.7'/>",
@@ -30,11 +30,11 @@ const SHAPES := {
 
 const SECONDARY_COLORS := {
 	"messages":"#f06ed4","faceit":"#ffc05b","scene":"#7de0ff","aim":"#ff83cb",
-	"cybershoke":"#8cff65","mail":"#4f8dff","cs-updates":"#ff633f","skins":"#2fd6a2","darknet":"#9d6bff"
+	"cybershoke":"#8cff65","mail":"#ffac83","cs-updates":"#ff633f","skins":"#2fd6a2","darknet":"#9d6bff"
 }
 const SURFACE_COLORS := {
 	"messages":"#251936","faceit":"#2d1b14","scene":"#14243a","aim":"#27162f",
-	"cybershoke":"#102c29","mail":"#112b36","cs-updates":"#302014","skins":"#202b14","darknet":"#301629"
+	"cybershoke":"#102c29","mail":"#51332a","cs-updates":"#302014","skins":"#202b14","darknet":"#301629"
 }
 
 static func accent(site: String) -> Color:
@@ -50,6 +50,8 @@ static func badge_svg(site: String) -> String:
 	if not SHAPES.has(site): site="home"
 	var hex := accent(site).to_html(false)
 	var shape: String = SHAPES[site].replace("currentColor","#"+hex)
+	if site=="mail":
+		return "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'>%s</svg>" % shape
 	# Render at 2x then downsample: the texture still occupies exactly 24 px.
 	return "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'><rect x='.5' y='.5' width='23' height='23' rx='5.2' fill='#172330' stroke='#%s' stroke-opacity='.38'/><rect x='1.1' y='1.1' width='21.8' height='21.8' rx='4.6' fill='#%s' fill-opacity='.10'/><path d='M5 2.2h14' stroke='#%s' stroke-opacity='.31' stroke-width='.7' stroke-linecap='round'/><g stroke='#%s' stroke-width='1.75' fill='none' stroke-linejoin='round' stroke-linecap='round'>%s</g></svg>" % [hex,hex,hex,hex,shape]
 

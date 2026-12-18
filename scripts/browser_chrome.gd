@@ -104,6 +104,7 @@ func _buttons(kind: StringName, current: bool = false, tab: bool = false, close:
 	var primary := kind == &"BrowserToggle"
 	var clock := primary or kind == &"BrowserClock"
 	var x := (0 if site == "faceit" else 5) if clock else 8
+	if tab: x = 2 if close else 6
 	var y := 0 if clock and site == "faceit" else 3
 	var base := panel if tab else raised
 	var cue := WARNING if close else accent

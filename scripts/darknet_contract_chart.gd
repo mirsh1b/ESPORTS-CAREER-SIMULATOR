@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 # Newest-first settlement feed becomes an oldest-first Elo series.
 # No fabricated starting point or interpolation across missing records.
 const GRID := Color("#353b49")
@@ -41,13 +42,13 @@ func _y(value: int,axis: Vector2i,plot: Rect2) -> float:
 func _draw() -> void:
 	if series.is_empty() or size.x<160: return
 	var font:=get_theme_default_font()
-	var plot:=Rect2(Vector2(50,12),Vector2(size.x-66,size.y-38))
+	var plot:=Rect2(Vector2(70,16),Vector2(size.x-86,size.y-48))
 	var axis:=bounds(series,target_elo)
 	for i in range(3):
 		var value:=roundi(lerpf(float(axis.x),float(axis.y),float(i)/2.0))
 		var y:=_y(value,axis,plot)
 		draw_line(Vector2(plot.position.x,y),Vector2(plot.end.x,y),GRID,1)
-		draw_string(font,Vector2(3,y+4),str(value),HORIZONTAL_ALIGNMENT_LEFT,-1,11,MUTED)
+		draw_string(font,Vector2(3,y+4),str(value),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	var goal_y:=_y(target_elo,axis,plot)
 	for x in range(int(plot.position.x),int(plot.end.x),12):
 		draw_line(Vector2(x,goal_y),Vector2(minf(x+6,plot.end.x),goal_y),GREEN,1)
@@ -61,7 +62,7 @@ func _draw() -> void:
 		draw_circle(points[i],4.0,GREEN if delta>0 else (RED if delta<0 else MUTED),true,-1,true)
 	var first:=str(series[0]["day"])
 	var last:=str(series[-1]["day"])
-	draw_string(font,Vector2(plot.position.x,size.y-5),first,HORIZONTAL_ALIGNMENT_LEFT,-1,11,MUTED)
+	draw_string(font,Vector2(plot.position.x,size.y-5),first,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if series.size()>1:
-		var width:=font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x
-		draw_string(font,Vector2(plot.end.x-width,size.y-5),last,HORIZONTAL_ALIGNMENT_LEFT,-1,11,MUTED)
+		var width:=font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x
+		draw_string(font,Vector2(plot.end.x-width,size.y-5),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)

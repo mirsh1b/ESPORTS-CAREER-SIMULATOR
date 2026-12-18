@@ -1,4 +1,5 @@
 extends Control
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 
 signal round_selected(number: int)
 const ORANGE := Color("#ff8b45")
@@ -48,7 +49,7 @@ func configure(rounds: Array, metric: String, chosen: int, russian: bool, team_z
 	queue_redraw()
 
 func plot_rect() -> Rect2:
-	return Rect2(45,16,maxf(1.0,size.x-59),maxf(1.0,size.y-43))
+	return Rect2(56,16,maxf(1.0,size.x-70),maxf(1.0,size.y-46))
 
 func point_position(index: int, value: float) -> Vector2:
 	var area:=plot_rect()
@@ -70,9 +71,9 @@ func _draw() -> void:
 		var value:=upper*float(tick)/float(divisions)
 		draw_line(Vector2(area.position.x,y),Vector2(area.end.x,y),GRID,1.0)
 		var tick_label: String = "%dk"%roundi(value/1000.0) if mode=="CASH" else str(roundi(value))
-		draw_string(font,Vector2(1,y+4),tick_label,HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+		draw_string(font,Vector2(1,y+4),tick_label,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if samples.is_empty():
-		draw_string(font,Vector2(area.position.x+8,area.get_center().y),"Нет раундов" if ru else "No rounds",HORIZONTAL_ALIGNMENT_LEFT,-1,14,MUTED)
+		draw_string(font,Vector2(area.position.x+8,area.get_center().y),"Нет раундов" if ru else "No rounds",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		return
 	for i in range(samples.size()):
 		if int(samples[i]["number"])==selected:
@@ -114,12 +115,12 @@ func _draw() -> void:
 			prev=pos
 			connected=true
 	if not has_data:
-		draw_string(font,Vector2(area.position.x+8,area.get_center().y),"Нет данных экономики" if ru else "No economy data",HORIZONTAL_ALIGNMENT_LEFT,-1,14,MUTED)
+		draw_string(font,Vector2(area.position.x+8,area.get_center().y),"Нет данных экономики" if ru else "No economy data",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	var first: String="R%d"%int(samples.front()["number"])
 	var last: String="R%d"%int(samples.back()["number"])
-	draw_string(font,Vector2(area.position.x,area.end.y+19),first,HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+	draw_string(font,Vector2(area.position.x,area.end.y+19),first,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if samples.size()>1:
-		draw_string(font,Vector2(area.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,area.end.y+19),last,HORIZONTAL_ALIGNMENT_LEFT,-1,13,MUTED)
+		draw_string(font,Vector2(area.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,area.end.y+19),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	var i:=index_at(at_position.x)

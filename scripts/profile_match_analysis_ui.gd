@@ -1,4 +1,5 @@
 extends RefCounted
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const RoleDisplay = preload("res://scripts/role_choice.gd")
 const Editorial = preload("res://scripts/profile_editorial.gd")
 
@@ -221,11 +222,11 @@ class EloGraph extends Control:
 			queue_redraw()
 
 	func _point(i: int,v: float) -> Vector2:
-		return Vector2(48.0+(size.x-66.0)*float(i)/maxf(1.0,samples.size()-1),12.0+(size.y-36.0)*(high-v)/maxf(1.0,high-low))
+		return Vector2(64.0+(size.x-82.0)*float(i)/maxf(1.0,samples.size()-1),16.0+(size.y-46.0)*(high-v)/maxf(1.0,high-low))
 
 	func _get_tooltip(at_position: Vector2) -> String:
 		if samples.is_empty(): return ""
-		var i:=clampi(roundi((at_position.x-48.0)/maxf(1.0,size.x-66.0)*maxf(1.0,samples.size()-1)),0,samples.size()-1)
+		var i:=clampi(roundi((at_position.x-64.0)/maxf(1.0,size.x-82.0)*maxf(1.0,samples.size()-1)),0,samples.size()-1)
 		var v: Variant=samples[i]
 		return "#%d  ·  %d ELO"%[i+1,int(v)] if (v is int or v is float) and is_finite(float(v)) else ""
 
@@ -235,8 +236,8 @@ class EloGraph extends Control:
 		for i in range(3):
 			var value:=lerpf(high,low,float(i)/2.0)
 			var y:=_point(0,value).y
-			draw_dashed_line(Vector2(48,y),Vector2(size.x-18,y),Color("#2e4862"),1.0,4.0)
-			draw_string(font,Vector2(4,y+4),str(roundi(value)),HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#9da5b0"))
+			draw_dashed_line(Vector2(64,y),Vector2(size.x-18,y),Color("#2e4862"),1.0,4.0)
+			draw_string(font,Vector2(4,y+4),str(roundi(value)),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#9da5b0"))
 		for i in range(samples.size()):
 			var v: Variant=samples[i]
 			if not ((v is int or v is float) and is_finite(float(v))): continue
@@ -260,8 +261,8 @@ class EloGraph extends Control:
 				var pt:=_point(hovered,float(v))
 				draw_dashed_line(Vector2(pt.x,8),Vector2(pt.x,size.y-24),Color("#b9a59a"),1.0,4.0)
 				draw_circle(pt,4.0,Color.WHITE,true,-1.0,true)
-		draw_string(font,Vector2(48,size.y-5),"#1",HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#9da5b0"))
-		if samples.size()>1: draw_string(font,Vector2(size.x-40,size.y-5),"#%d"%samples.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#9da5b0"))
+		draw_string(font,Vector2(64,size.y-5),"#1",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#9da5b0"))
+		if samples.size()>1: draw_string(font,Vector2(size.x-60,size.y-5),"#%d"%samples.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,Color("#9da5b0"))
 
 static func _elo_panel(parent: Control,fill: Color=Color("#191c21"),edge: Color=Color("#343942")) -> VBoxContainer:
 	var panel:=PanelContainer.new()

@@ -43,7 +43,7 @@ static func loc(ui,ru: String,en: String) -> String:
 static func label(parent: Control,caption: String,px: int=13,ink: Color=WHITE) -> Label:
 	var l := Label.new()
 	l.text=caption
-	l.add_theme_font_size_override("font_size",px)
+	l.add_theme_font_size_override("font_size",UI.compact_font(px))
 	if px>=14: l.add_theme_font_override("font",bold())
 	l.add_theme_color_override("font_color",ink)
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -132,7 +132,8 @@ static func header(ui,parent: Control,teams: Array,a: int,b: int,status: String)
 	sa.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	sa.add_theme_stylebox_override("normal",Broadcast.skin(Color("#25334a"),Broadcast.HOME,1,true))
 	var mid := column(row,false)
-	mid.custom_minimum_size.x=158
+	mid.custom_minimum_size.x=300 if ui.get_viewport_rect().size.x>=1200 else 210
+	mid.add_theme_constant_override("separation",2)
 	for text in ["5v5 · EU",status,loc(ui,"BO1 · одна карта","BO1 · best of 1 map")]:
 		var l := label(mid,text,13 if mid.get_child_count()==1 else 11,WHITE if mid.get_child_count()==1 else MUTED)
 		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -256,9 +257,10 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 		MatchParties.decorate(nick,party,ui.ui_language=="ru")
 	var assigned := RoleDisplay.recorded(p)
 	var displayed := assigned if assigned!="—" else RoleDisplay.preferred(p)
-	var role := label(names,displayed,11,RoleDisplay.ink(displayed))
+	var inline_role: bool = live_roster and ui.get_viewport_rect().size.x>=1560
+	var role := label(row if inline_role else names,displayed,11,RoleDisplay.ink(displayed))
 	role.tooltip_text=RoleDisplay.hint(displayed,ui.ui_language=="ru",assigned!="—")
-	role.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	if not inline_role: role.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	role.mouse_filter=Control.MOUSE_FILTER_PASS
 	var mark:=RankedGrief.label(p,ui.ui_language=="ru")
 	if not mark.is_empty():

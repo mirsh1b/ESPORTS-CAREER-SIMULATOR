@@ -14,7 +14,7 @@ const PRIMARY := [
 	["cybershoke", "CYBERSHOKE", "Тренировки", "Серверы и аналитика"]
 ]
 const SECONDARY := [
-	["mail","MAIL","Письма и уведомления"],
+	["mail","ПОЧТА","Письма и уведомления"],
 	["cs-updates","CS 2","Обновления игры"],
 	["skins","SKIN MARKET","Скины и инвентарь"],
 	["darknet","AnyELO","Аккаунты и буст"],
@@ -165,8 +165,8 @@ func _build_card(item: Array, large: bool) -> void:
 			_rank = K.texture(b,null)
 			_rank.name = "StartFaceitLevel"
 	if id == "mail":
-		f.badge = K.panel(b,Color("#164153"),Color("#235668"),7)
-		f.unread = K.label(f.badge,"",16,Color("#89ecff"),true,HORIZONTAL_ALIGNMENT_CENTER)
+		f.badge = K.panel(b,Art.surface_color(id),accent.darkened(0.45),7)
+		f.unread = K.label(f.badge,"",16,Art.secondary(id),true,HORIZONTAL_ALIGNMENT_CENTER)
 		f.unread.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	f.mark = K.texture(b,Art.icon(id,64))
 	f.mark.name = "TextureRect"

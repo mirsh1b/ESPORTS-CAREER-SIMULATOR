@@ -231,7 +231,7 @@ func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool
 	if not key.is_empty():
 		n.name = key.validate_node_name()
 	n.text = caption
-	n.custom_minimum_size = Vector2(clampf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+30.0,45.0,418.0),height)
+	n.custom_minimum_size = Vector2(clampf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(20,px)).x+46.0,45.0,418.0),height)
 	n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	n.add_theme_font_override("font",BOLD)

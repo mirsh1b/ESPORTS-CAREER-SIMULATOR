@@ -106,11 +106,11 @@ func _layout()->void:
 	K.icon(self,"clock",23,(heading-24)/2,24,K.SKY)
 	K.txt(self,"Последние матчи",60,0,w-260,heading,29 if h>=270 else 20,K.WHITE,true)
 	if open_all.is_valid():
-		var more:=K.btn(self,"Открыть все встречи",w-196,(heading-40)/2,177,40,open_all,K.CLEAR,K.CLEAR,7,K.SELECTED)
+		var more:=K.btn(self,"Открыть все встречи",w-243,(heading-40)/2,222,40,open_all,K.CLEAR,K.CLEAR,7,K.SELECTED)
 		more.name="HLTVAllMeetings"
 		more.accessibility_name=more.tooltip_text
-		K.txt(more,"Все результаты",0,0,150,40,17,K.SKY,true,K.MID)
-		K.icon(more,"arrow",151,10,20,K.SKY)
+		K.txt(more,"Все результаты",0,0,191,40,21,K.SKY,true,K.MID)
+		K.icon(more,"arrow",193,10,20,K.SKY)
 	if items.is_empty():
 		K.txt(self,"Пока нет завершённых встреч",18,49,w-36,h-58,17,K.MUTED,false,K.MID)
 		return
@@ -152,8 +152,8 @@ func _layout()->void:
 			var result_mark:=K.block(summary,row_w-42,(height-34)/2,34,34,Color(tint,0.12),K.CLEAR,6)
 			K.txt(result_mark,"В" if m.won else "П",0,0,34,34,18,tint,true,K.MID)
 		else:
-			var score_x:=row_w-(70.0 if tight else 151.0)
-			K.txt(summary,Dates.date_text(m.day),5,0,96,height,14,K.MUTED)
+			var score_x:=row_w-(70.0 if tight else 194.0)
+			K.txt(summary,Dates.date_text(m.day).left(5),5,0,96,height,19,K.MUTED)
 			K.txt(summary,Meta.tier(m),101,0,35,height,15,Meta.tint(m),true,K.MID)
 			var icon_size:=minf(29,height-5)
 			K.pic(summary,K.crest(m.opponent,Art.logo(m.opponent)),142,(height-icon_size)*0.5,icon_size,icon_size)
@@ -162,7 +162,7 @@ func _layout()->void:
 			if tight:
 				K.txt(self,result,19,y+step-25,96,23,14,tint,true)
 			else:
-				K.txt(summary,result,score_x+69,0,82,height,14,tint,true)
+				K.txt(summary,result,score_x+69,0,124,height,18,tint,true)
 		var arrow:=K.btn(self,tip+("\nОткрыть статистику серии" if series_known else "\nОткрыть последний протокол"),w-49,y+(step-35)*0.5,34,35,action,K.HIGH,K.LINE,6,K.SELECTED)
 		arrow.name=arrow_name
 		arrow.accessibility_name=("Статистика серии: " if series_known else "Последняя карта: ")+opponent

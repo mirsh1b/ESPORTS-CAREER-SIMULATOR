@@ -190,7 +190,7 @@ func _heading() -> void:
 	var edge:=pad+width
 	if board:
 		K.icon(self,"cup",edge-415,134,25,K.GOLD)
-		K.txt(self,"Очки за период до 112 игровых дней",edge-380,116,380,34,19,K.INK,true,K.END)
+		K.txt(self,"Очки за 112 игровых дней",edge-380,116,380,34,19,K.INK,true,K.END)
 		K.txt(self,"По сохранённому архиву турниров",edge-380,148,380,24,16,K.MUTED,false,K.END)
 		return
 	if tier=="MIXES":
@@ -321,7 +321,8 @@ func _table_header() -> void:
 	K.block(left,0,LEFT_TOP-1,leftw,1,K.LINE)
 
 func _cols() -> Array:
-	if board: return [66,136,leftw-604,leftw-488,leftw-363,leftw-252,leftw-123]
+	if board and leftw<1290: return [66,136,leftw-604,leftw-488,leftw-363,leftw-252,leftw-123]
+	if board: return [66,136,leftw-720,leftw-612,leftw-504,leftw-383,leftw-175]
 	return [55,125,leftw*0.61,leftw*0.743,leftw*0.868]
 
 func _value(a: Dictionary,k: String) -> int:
@@ -496,17 +497,19 @@ func _row(club: Dictionary,h: float) -> void:
 		var counts:Dictionary=club.get("trophy_counts",{})
 		var caption:="Трофеи: "+str(club.name)+" · "+K.number(club,"titles")
 		var focus:="HLTVRankingTrophies_"+str(club.tag)
-		var trophy:=K.btn(b,caption+"\n"+Titles.caption_count(counts,trophies)+"\nОткрыть список турниров",at.call(6)-56,(h-43)*0.5,112,43,
+		var compact:=leftw<1290
+		var extent:=124 if compact else 260
+		var trophy:=K.btn(b,caption+"\n"+Titles.caption_count(counts,trophies)+"\nОткрыть список турниров",at.call(6)-extent/2.0,(h-56)*0.5,extent,56,
 			_send.bind("TITLES",{"tag":club.tag,"count":trophies,"focus":focus}),Color("#132435"),K.LINE,6,K.SELECTED)
 		trophy.name=focus
 		trophy.accessibility_name=trophy.tooltip_text
 		trophy.set_meta("trophy_counts",counts)
-		K.icon(trophy,"cup",13,5,16,K.MUTED if trophies>0 else K.DIM)
+		K.icon(trophy,"cup",12 if compact else 69,19 if compact else 6,19,K.MUTED if trophies>0 else K.DIM)
 		var unknown:=int(counts.get("?",0))+maxi(0,trophies-int(counts.get("archive",0)))
 		var total:=K.number(club,"titles")+("  ·  ?%d"%unknown if unknown>0 else "")
-		K.txt(trophy,total,31,1,65,21,15,K.INK,true,K.MID)
-		K.icon(trophy,"chev",96,7,10,K.SKY)
-		Titles.tier_counts(trophy,counts,1,22,111,19,11)
+		K.txt(trophy,K.number(club,"titles") if compact else total,31 if compact else 91,0,62 if compact else 100,56 if compact else 28,19,K.INK,true,K.MID)
+		K.icon(trophy,"chev",97 if compact else 193,21 if compact else 7,14,K.SKY)
+		if not compact: Titles.tier_counts(trophy,counts,8,27,246,27,19)
 	else:
 		K.txt(b,K.number(club,"points"),at.call(2)-50,0,100,h,25,K.WHITE,true,K.MID)
 		var mid:float=at.call(3)
@@ -521,7 +524,7 @@ func _card(club: Dictionary) -> void:
 	var b:=_base_row(club,floorf((height-LEFT_TOP-FOOT-22)/3.0))
 	var w:=leftw-30
 	var spare:=maxf(0,b.custom_minimum_size.y-184)
-	var offset:=floorf(spare*0.25)
+	var offset:=floorf(spare*0.19)
 	var mark:=K.block(b,0,10,5,b.custom_minimum_size.y-20,K.BLUE,K.CLEAR,3)
 	var score:=K.number(club,"rank")
 	var rank:=K.txt(b,"#"+score if score!="—" else "—",14,4,66,54,22,K.SKY,true,K.MID)
@@ -537,8 +540,9 @@ func _card(club: Dictionary) -> void:
 		K.txt(b,p.name,x+8,56+offset,span-22,27,16,K.INK,true,K.MID)
 		if p.get("photo")!=null: K.pic(b,p.photo,x+23,84+offset,30,30)
 		K.txt(b,K.role(int(p.elo)) if p.elo>=100 else "—",x+66,83+offset,span-76,32,15,K.MUTED)
-		var metrics: String="K/D %s   ·   RTG %s"%[Detail.metric(p,"kd"),Detail.metric(p,"rating")]
-		K.txt(b,metrics,x+4,114+offset,span-14,30,15,K.WHITE,true,K.MID)
+		var metrics: String="K/D %s  ·  RTG %s"%[Detail.metric(p,"kd"),Detail.metric(p,"rating")]
+		if spare>95: metrics=metrics.replace("  ·  ","\n")
+		K.txt(b,metrics,x+4,114+offset,span-14,56 if spare>95 else 30,19,K.WHITE,true,K.MID)
 		var payload:={"id":p.id}
 		K.hit(b,"Профиль: "+str(p.name),x,56,span-8,27+offset,_send.bind("PROFILE",payload))
 		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+55,83+offset,span-63,31,_send.bind("FACEIT",payload))

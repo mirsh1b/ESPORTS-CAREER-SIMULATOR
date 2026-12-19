@@ -401,6 +401,11 @@ func _sync_chrome(site: String, page: String) -> void:
 		return
 	_chrome.paint_clock(_clock_strip)
 
+# The persistent clock can replace only its contextual speed buttons.
+# Retheme those newly mounted controls without rebuilding browser chrome.
+func repaint_clock_controls() -> void:
+	if is_instance_valid(_clock_strip): _chrome.paint_clock(_clock_strip)
+
 func _watch_practice(status_row: HFlowContainer) -> void:
 	var permit = get_node_or_null("/root/PracticePermit")
 	if not is_instance_valid(permit): return

@@ -6,9 +6,8 @@ const K = preload("res://scripts/career_home_kit.gd")
 const WIDE_SKIN_META := &"career_wide_clock_skin"
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
 const WIDTHS := {
-	"GlobalTimeToggle":195, "GlobalTimeSpeed1":57, "GlobalTimeSpeed2":53,
-	"GlobalTimeSpeed4":53, "GlobalTimeSpeed8":53, "GlobalTimeSpeed16":61,
-	"GlobalTimeSpeed32":61, "GlobalTimeSpeedMax":69,
+	"GlobalTimeToggle":195, "GlobalTimeSpeed1":57,
+	"GlobalTimeSpeed5":57, "GlobalTimeSpeedMax":69,
 	"GlobalNextMorning":236, "GlobalMorningSpeed1":55,
 	"GlobalMorningSpeed3":51, "GlobalMorningSpeedMax":82,
 	"GlobalCalendar":172, "GlobalRadio":54
@@ -172,7 +171,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 		if first:
 			var track := K.panel(b,K.BG,K.EDGE,9)
 			track.show_behind_parent = true
-			K.place(track,0,0,407 if key == "GlobalTimeSpeed1" else 188,48)
+			K.place(track,0,0,WIDTHS["GlobalTimeSpeed1"]+WIDTHS["GlobalTimeSpeed5"]+WIDTHS["GlobalTimeSpeedMax"] if key == "GlobalTimeSpeed1" else 188,48)
 			_added.append(track)
 		for box in [pressed,hover]:
 			box.expand_margin_top = -4

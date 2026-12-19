@@ -215,9 +215,12 @@ var activity_return_page := ""
 var pro_live_session: Dictionary = {}
 var pro_live_stage := ""
 var pro_live_skip_requested := false
-const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
+# Ordinary career time, not the independent DM/ROOM/Next Morning clocks.
+const CLOCK_SPEEDS := [1.0, 5.0]
+const DM_WATCH_SPEEDS := [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0]
 const DM_EXTRA_SPEED := 3.0
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
+const CLOCK_FALLBACK_SPEED := 1.0
 const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
@@ -254,6 +257,9 @@ var clock_input_frame := -1
 var global_clock_status: Label
 var global_calendar_button: Button
 var clock_toggle_buttons: Array[Button] = []
+enum ClockSpeedScope { ORDINARY, DM, ROOM }
+# Embedded arena buttons and the active DM top row share a keyboard-focus
+# registry. Ordinary and room top rows are managed independently.
 var clock_speed_buttons: Array[Button] = []
 var clock_sleep_buttons: Array[Button] = []
 var morning_speed_buttons: Array[Button] = []
@@ -1561,6 +1567,12 @@ func _cyber_dashboard():
 	return cyber_dashboard_script
 
 func _build_overview() -> void:
+	# A live room can leave its contextual strip mounted up to navigation.
+	# Restore the current family before the wide home skin binds the buttons.
+	var current_scope := _clock_speed_scope()
+	for toggle in clock_toggle_buttons:
+		if is_instance_valid(toggle) and toggle.is_inside_tree() and not toggle.is_queued_for_deletion():
+			_mount_clock_speed_scope(toggle,current_scope)
 	overview_complete=false
 	preload("res://scripts/browser_start_page.gd").build(self,page_container)
 	overview_complete=page_container.get_child_count()>0
@@ -2690,7 +2702,8 @@ func _run_match(npc_started: bool=false) -> void:
 		# simulation work toward pacing rather than sleeping on top of it.
 		var step := mini(SEARCH_STEP_MINUTES,SEARCH_LIMIT_MINUTES-waited_minutes)
 		if step<=0: break
-		var interval: float = 0.0 if is_equal_approx(clock_speed,CLOCK_MAX_SPEED) else float(step)/CLOCK_MINUTES_PER_SECOND/maxf(1.0,clock_speed)*maxf(0.05,match_pacing_scale)
+		var rate:=_normalize_ordinary_clock()
+		var interval: float = 0.0 if rate==CLOCK_MAX_SPEED else _ordinary_step_interval(step,rate)*maxf(0.05,match_pacing_scale)
 		var delay := maxf(0.0,interval-float(last_step_us)/1000000.0)
 		if delay>0.0:
 			await get_tree().create_timer(delay).timeout
@@ -2810,7 +2823,7 @@ func _refresh_search_console() -> void:
 	view["limit"]=SEARCH_LIMIT_MINUTES
 	view["needed"]=maxi(0,9-party_ids.size())
 	view["arrival"]=SharedQueue.STEP-posmod(int(view["stamp"]),SharedQueue.STEP)
-	view["speed"]=clock_speed
+	view["speed"]=_ordinary_clock_rate(clock_speed)
 	if int(view["queued"])==0: view["compatible"]=0
 	if not queue_cancel_pending:
 		var radius := int(view["radius"])
@@ -5625,12 +5638,12 @@ func _build_menu() -> void:
 func _add_ordinary_clock_option(content: Container) -> void:
 	var option := CheckButton.new()
 	option.name = "CareerOrdinaryFastPaint"
-	option.text = "Эксперимент: быстрые часы ×32 / MAX"
+	option.text = "Эксперимент: быстрые часы MAX"
 	option.accessibility_name = option.text
 	option.focus_mode = Control.FOCUS_ALL
 	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	option.custom_minimum_size.y = 42
-	var explanation := "На обычных ×32 и MAX показывает подтверждённые минуты сразу, иногда по несколько за раз. Расчёт игры не ускоряется."
+	var explanation := "На обычной скорости MAX показывает подтверждённые минуты сразу, иногда по несколько за раз. Расчёт игры не ускоряется."
 	option.tooltip_text = explanation
 	option.accessibility_description = explanation
 	option.set_pressed_no_signal(_ordinary_eager_paint_opt_in)
@@ -6078,22 +6091,8 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 	toggle.clip_text = false
 	clock_toggle_buttons.append(toggle)
 	parent.add_child(toggle)
-	var speeds := _dm_watch_speeds()
-	speeds.append(CLOCK_MAX_SPEED)
-	for speed in speeds:
-		var caption := "MAX" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed)
-		var button := _button(caption, Callable(self, "_clock_speed_pressed").bind(float(speed)), false)
-		button.name = ("GlobalTimeSpeed" if global else "LocalTimeSpeed") + ("Max" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else str(int(speed)))
-		button.toggle_mode = true
-		button.custom_minimum_size = Vector2(42, 36)
-		if global:
-			CyberDesign.action(button,false,Color("#8cb3d7"))
-			button.add_theme_font_size_override("font_size",16)
-		button.tooltip_text = _t("TIME SPEED") + " " + ("MAX · no artificial delay" if is_equal_approx(float(speed),CLOCK_MAX_SPEED) else "%dx" % int(speed))
-		button.set_meta("clock_speed", speed)
-		if speed==DM_EXTRA_SPEED: button.visible = _dm_clock_active()
-		clock_speed_buttons.append(button)
-		parent.add_child(button)
+	toggle.set_meta("clock_speed_global",global)
+	_mount_clock_speed_scope(toggle,_clock_speed_scope())
 	if global:
 		# Keep the independent skip controls together when the top bar wraps.
 		var morning_controls := HBoxContainer.new()
@@ -6133,6 +6132,95 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 		global_calendar_button.clip_text = false
 		parent.add_child(global_calendar_button)
 	_refresh_time_controls()
+
+
+func _clock_speed_scope() -> int:
+	if _dm_clock_active(): return ClockSpeedScope.DM
+	if _playing_room(): return ClockSpeedScope.ROOM
+	return ClockSpeedScope.ORDINARY
+
+
+func _clock_speed_rates(scope: int) -> Array:
+	# The existing room-only 0.5 choice stays in RoomTimeSpeed.
+	if scope==ClockSpeedScope.ROOM: return ROOM_CLOCK_SPEEDS.filter(func(rate): return rate>=1.0)
+	var rates := _dm_watch_speeds() if scope==ClockSpeedScope.DM else CLOCK_SPEEDS.duplicate()
+	rates.append(CLOCK_MAX_SPEED)
+	return rates
+
+
+func _mount_clock_speed_scope(toggle: Button, scope: int) -> void:
+	if int(toggle.get_meta("clock_speed_scope",-1))==scope: return
+	var parent := toggle.get_parent() as Control
+	if not is_instance_valid(parent): return
+	var global := bool(toggle.get_meta("clock_speed_global",false))
+	var generation := int(toggle.get_meta("clock_speed_generation",0))+1
+	toggle.set_meta("clock_speed_generation",generation)
+	toggle.set_meta("clock_speed_scope",scope)
+	# Only the active clock family has controls in the tree. Revoke any
+	# delayed click before detaching its Button or changing keyboard focus.
+	var viewport := toggle.get_viewport() if toggle.is_inside_tree() else null
+	var previous_focus := viewport.gui_get_focus_owner() if viewport!=null else null
+	var restore_focus := false
+	for old in toggle.get_meta("clock_speed_nodes",[]):
+		if not is_instance_valid(old): continue
+		if old==previous_focus: restore_focus=true
+		clock_speed_buttons.erase(old)
+		if old.get_parent()==parent: parent.remove_child(old)
+		old.queue_free()
+	var rows: Array[Button]=[]
+	var at := toggle.get_index()+1
+	for rate in _clock_speed_rates(scope):
+		var speed: float=float(rate)
+		var maximum := speed==CLOCK_MAX_SPEED
+		var suffix := "Max" if maximum else str(int(speed))
+		var caption := "MAX" if maximum else "×%d"%int(speed)
+		var button := _button(caption,Callable(self,"_scoped_clock_speed_pressed").bind(speed,scope,toggle,generation),false)
+		button.name=("GlobalTimeSpeed" if global else "LocalTimeSpeed")+suffix
+		button.toggle_mode=true
+		button.focus_mode=Control.FOCUS_ALL
+		button.custom_minimum_size=Vector2(42,36)
+		if global:
+			CyberDesign.action(button,false,Color("#8cb3d7"))
+			button.add_theme_font_size_override("font_size",16)
+		button.accessibility_name=_t("TIME SPEED")+" "+caption
+		button.tooltip_text=button.accessibility_name+(" · без дополнительного ожидания" if maximum else "")
+		button.set_meta("clock_speed",speed)
+		button.set_meta("clock_speed_top_scope",scope)
+		parent.add_child(button)
+		parent.move_child(button,at)
+		at+=1
+		rows.append(button)
+		if scope==ClockSpeedScope.DM: clock_speed_buttons.append(button)
+	toggle.set_meta("clock_speed_nodes",rows)
+	toggle.set_meta("clock_speed_restore_focus",restore_focus)
+	if global and is_instance_valid(browser_shell): browser_shell.call("repaint_clock_controls")
+
+
+func _scoped_clock_speed_pressed(speed: float, scope: int, owner: Button, generation: int) -> void:
+	if not is_instance_valid(owner) or not owner.is_inside_tree() or owner.is_queued_for_deletion(): return
+	if scope!=_clock_speed_scope() or int(owner.get_meta("clock_speed_generation",-1))!=generation: return
+	_clock_speed_pressed(speed,scope==ClockSpeedScope.DM)
+
+
+func _sync_clock_speed_row(toggle: Button, scope: int, selected_speed: float, unavailable: bool) -> void:
+	_mount_clock_speed_scope(toggle,scope)
+	var first: Button
+	var selected: Button
+	for button: Button in toggle.get_meta("clock_speed_nodes",[]):
+		if not is_instance_valid(button) or button.is_queued_for_deletion(): continue
+		var speed := float(button.get_meta("clock_speed"))
+		var disabled := unavailable or (scope==ClockSpeedScope.DM and not _dm_speed_supported(speed))
+		if button.disabled!=disabled: button.disabled=disabled
+		var pressed := speed==selected_speed
+		if button.button_pressed!=pressed: button.set_pressed_no_signal(pressed)
+		if not disabled:
+			if first==null: first=button
+			if pressed: selected=button
+	if not bool(toggle.get_meta("clock_speed_restore_focus",false)): return
+	toggle.set_meta("clock_speed_restore_focus",false)
+	var focus := selected if selected!=null else first
+	if is_instance_valid(focus) and focus.is_visible_in_tree(): focus.grab_focus()
+	elif toggle.is_visible_in_tree() and not toggle.disabled: toggle.grab_focus()
 
 
 func _playing_room() -> bool:
@@ -6184,16 +6272,13 @@ func _clock_speed_pressed(speed: float,dm_only: bool = false) -> void:
 		return
 	_set_clock_speed(speed,dm_only)
 
-# Both toolbars use the same ordered rates. Each gets its own copy;
-# only the global bar appends MAX, which belongs to the roster in DM.
+# DM keeps its existing ordered rates and its separate roster-only MAX.
 func _dm_watch_speeds() -> Array:
-	var speeds := CLOCK_SPEEDS.duplicate()
-	speeds.insert(speeds.find(4.0),DM_EXTRA_SPEED)
-	return speeds
+	return DM_WATCH_SPEEDS.duplicate()
 
 func _dm_speed_supported(speed: float) -> bool:
 	if speed==CLOCK_MAX_SPEED: return not dm_waiting and _dm_roster_mode
-	return speed in CLOCK_SPEEDS or speed==DM_EXTRA_SPEED
+	return speed in DM_WATCH_SPEEDS
 
 func _time_activity_caption() -> String:
 	if _morning_requested:
@@ -6285,7 +6370,8 @@ func _refresh_time_controls() -> void:
 	var dm_clock := _dm_clock_active()
 	var dm_control := _dm_clock_available()
 	var running := not dm_paused if dm_clock else (not room_paused if room_clock else clock_running)
-	var shown_speed := dm_speed if dm_clock else (room_speed if room_clock else clock_speed)
+	var shown_speed := dm_speed if dm_clock else (room_speed if room_clock else _ordinary_clock_rate(clock_speed))
+	var speed_scope := ClockSpeedScope.DM if dm_clock else (ClockSpeedScope.ROOM if room_clock else ClockSpeedScope.ORDINARY)
 	var night := minute >= Calendar.NIGHT or minute < Calendar.MORNING
 	if _minute_shown>=0 and not _idle_minutes_active():
 		_minute_shown=-1
@@ -6310,18 +6396,19 @@ func _refresh_time_controls() -> void:
 		if button.text!=toggle_caption: button.text=toggle_caption
 		if button.tooltip_text!=toggle_hint: button.tooltip_text=toggle_hint
 		if button.disabled!=toggle_disabled: button.disabled=toggle_disabled
+		_sync_clock_speed_row(button,speed_scope,shown_speed,speed_disabled)
 	for index in range(clock_speed_buttons.size()-1,-1,-1):
 		var button := clock_speed_buttons[index]
 		if not is_instance_valid(button) or button.is_queued_for_deletion():
 			clock_speed_buttons.remove_at(index)
 			continue
-		var button_speed: float = float(button.get_meta("clock_speed"))
-		if button_speed==DM_EXTRA_SPEED and button.visible!=dm_clock:
-			button.visible = dm_clock
-		var unsupported_mode_speed: bool = (room_clock and not button_speed in ROOM_CLOCK_SPEEDS) or (dm_clock and not _dm_speed_supported(button_speed))
-		var button_disabled: bool = speed_disabled or unsupported_mode_speed
-		if button.disabled!=button_disabled: button.disabled=button_disabled
-		var selected:=is_equal_approx(button_speed,shown_speed)
+		# Top DM controls are already updated as a family above. Keep the
+		# embedded arena's own rate and focus behavior on its existing list.
+		if button.has_meta("clock_speed_top_scope"): continue
+		var rate := float(button.get_meta("clock_speed"))
+		var disabled := not dm_clock or not dm_control or not _dm_speed_supported(rate)
+		if button.disabled!=disabled: button.disabled=disabled
+		var selected := dm_clock and rate==dm_speed
 		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
 	for index in range(clock_sleep_buttons.size()-1,-1,-1):
 		var button := clock_sleep_buttons[index]
@@ -6356,6 +6443,29 @@ func _set_morning_speed(speed: float) -> void:
 	_clock_control_feedback()
 
 
+# This is an in-memory choice, not a save-schema field. Missing/invalid
+# inputs and stale values use the normal ×1 route, never implicit MAX.
+static func _ordinary_clock_rate(value: Variant) -> float:
+	if value is int or value is float:
+		var candidate:=float(value)
+		if is_finite(candidate) and (candidate==CLOCK_MAX_SPEED or candidate in CLOCK_SPEEDS):
+			return candidate
+	return CLOCK_FALLBACK_SPEED
+
+
+static func _ordinary_step_interval(minutes: int,rate: float) -> float:
+	var selected:=_ordinary_clock_rate(rate)
+	return 0.0 if selected==CLOCK_MAX_SPEED else float(minutes)/CLOCK_MINUTES_PER_SECOND/selected
+
+
+func _normalize_ordinary_clock() -> float:
+	var speed:=_ordinary_clock_rate(clock_speed)
+	if speed!=clock_speed:
+		clock_speed=speed
+		clock_accumulator=0.0
+	return speed
+
+
 func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
 	# A stale arena input must never change non-DM clock settings.
 	if dm_only and not _dm_clock_active():
@@ -6371,16 +6481,24 @@ func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
 		else:
 			_refresh_time_controls()
 		return
-	if not startup_complete or closing_career or close_requested or activity_busy or planner_running or (speed != CLOCK_MAX_SPEED and not speed in CLOCK_SPEEDS):
+	if not startup_complete or closing_career or close_requested or activity_busy or planner_running:
 		_refresh_time_controls()
 		return
 	if _playing_room():
-		_set_room_speed(speed)
+		# The top clock historically exposed only 1/2/4/8 here. The
+		# room's own half-speed control still goes directly to its setter.
+		if speed==0.5: _refresh_time_controls()
+		else: _set_room_speed(speed)
 		return
 	if match_busy and (not pending_lobby.is_empty() or room_open or queue_cancel_pending):
 		_refresh_time_controls()
 		return
-	if not is_equal_approx(clock_speed,speed):
+	var current:=_normalize_ordinary_clock()
+	if speed!=_ordinary_clock_rate(speed):
+		# A removed/stale button cannot override a valid current choice.
+		_refresh_time_controls()
+		return
+	if current!=speed:
 		clock_speed = speed
 		clock_accumulator = 0.0
 	_clock_control_feedback()
@@ -6730,10 +6848,11 @@ func _process(delta: float) -> void:
 	# MAX removes the real-time wait, not simulation boundaries: it advances
 	# one exact 3-minute step per frame and never runs overlapping mutations.
 	if _flush_live_page_refresh(): return
-	if is_equal_approx(clock_speed,CLOCK_MAX_SPEED):
+	var rate:=_normalize_ordinary_clock()
+	if rate==CLOCK_MAX_SPEED:
 		_run_clock_step(quantum,true)
 		return
-	var interval := float(quantum) / CLOCK_MINUTES_PER_SECOND / maxf(0.01,clock_speed)
+	var interval := _ordinary_step_interval(quantum,rate)
 	clock_accumulator = minf(clock_accumulator + delta, interval * 2.0)
 	if clock_accumulator < interval:
 		return
@@ -6875,7 +6994,7 @@ func _draw_idle_minute() -> void:
 	var pending := _minute_committed-_minute_shown
 	if pending<=0: return
 	var now := Time.get_ticks_usec()
-	var eager := _ordinary_eager_paint_opt_in and (clock_speed==CLOCK_MAX_SPEED or clock_speed==32.0)
+	var eager := _ordinary_eager_paint_opt_in and clock_speed==CLOCK_MAX_SPEED
 	if not eager and pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
 	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
 	# it must not produce a burst of overdue numbers on successive frames.
@@ -6896,8 +7015,8 @@ func _draw_idle_minute() -> void:
 func _run_clock_step(minutes: int,smooth: bool=false) -> void:
 	if clock_step_active or _player_boundary_pending or closing_career or career.is_empty(): return
 	clock_step_active=true
+	var idle_max := _normalize_ordinary_clock()==CLOCK_MAX_SPEED
 	_begin_idle_minutes()
-	var idle_max := is_equal_approx(clock_speed,CLOCK_MAX_SPEED)
 	await _advance_clock(minutes,false,[],smooth,true,Callable(self,"_idle_segment_committed"),Callable(),idle_max)
 	clock_step_active=false
 	_npc_party_tick()

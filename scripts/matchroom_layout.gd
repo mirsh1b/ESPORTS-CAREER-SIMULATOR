@@ -106,7 +106,7 @@ static func highest_elo_player(team: Array) -> Dictionary:
 			leader_key=key
 	return leader
 
-static func header(ui,parent: Control,teams: Array,a: int,b: int,status: String) -> Dictionary:
+static func header(ui,parent: Control,teams: Array,a: int,b: int,status: String,compact: bool=false) -> Dictionary:
 	var box := panel(parent)
 	box.name="MatchroomHeader"
 	var frame := box.get_parent() as PanelContainer
@@ -134,7 +134,12 @@ static func header(ui,parent: Control,teams: Array,a: int,b: int,status: String)
 	var mid := column(row,false)
 	mid.custom_minimum_size.x=300 if ui.get_viewport_rect().size.x>=1200 else 210
 	mid.add_theme_constant_override("separation",2)
-	for text in ["5v5 · EU",status,loc(ui,"BO1 · одна карта","BO1 · best of 1 map")]:
+	var format_text := loc(ui,"BO1 · одна карта","BO1 · best of 1 map")
+	var lines := ["5v5 · EU   /   "+format_text,status] if compact else ["5v5 · EU",status,format_text]
+	if compact:
+		box.add_theme_constant_override("separation",2)
+		mid.custom_minimum_size.x=320
+	for text in lines:
 		var l := label(mid,text,13 if mid.get_child_count()==1 else 11,WHITE if mid.get_child_count()==1 else MUTED)
 		l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -232,10 +237,11 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 		# Keep the original full roster labels while avoiding excess padding.
 		frame.name="MatchroomCompactPlayer"
 		frame.set_meta("broadcast_team",side)
-		box.add_theme_constant_override("separation",2)
+		box.add_theme_constant_override("separation",1)
 	var row := horizontal(box,6)
 	var id := str(p.get("id",""))
-	row.add_child(avatar(ui,p,Vector2(36,36) if live_roster or compact_archive else Vector2(40,40)))
+	var avatar_size := 32 if live_roster else (36 if compact_archive else 40)
+	row.add_child(avatar(ui,p,Vector2(avatar_size,avatar_size)))
 	var names := column(row)
 	names.add_theme_constant_override("separation",0)
 	var nick := action(names,str(p.get("name",id))+(" ♛" if bool(p.get("captain",false)) else ""),open)
@@ -351,6 +357,27 @@ static func _archive_form(ui,parent: Control,p: Dictionary,stats: Dictionary) ->
 # Reuse the same source of statistics and profile actions as archive cards.
 static func compact_player(ui,parent: Control,p: Dictionary,stats: Dictionary,open: Callable,extra: Callable,side: int) -> void:
 	player(ui,parent,p,stats,false,open,extra,side,false,true)
+
+# Size against the room itself so resizing a live match never rebuilds the chat.
+static func room_columns(parent: Control) -> Array:
+	var frame := BoxContainer.new()
+	frame.name="MatchroomColumns"
+	frame.add_theme_constant_override("separation",10)
+	parent.add_child(frame)
+	var teams := BoxContainer.new()
+	teams.add_theme_constant_override("separation",10)
+	teams.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	teams.size_flags_stretch_ratio=2.2
+	frame.add_child(teams)
+	var ours := column(teams)
+	var theirs := column(teams)
+	var sidebar := column(frame)
+	var arrange := func():
+		frame.vertical=parent.size.x<1420
+		teams.vertical=parent.size.x<940
+	parent.resized.connect(arrange)
+	arrange.call()
+	return [ours,sidebar,theirs]
 
 static func layout(parent: Control,wide: bool) -> Array:
 	var frame: BoxContainer=HBoxContainer.new() if wide else VBoxContainer.new()

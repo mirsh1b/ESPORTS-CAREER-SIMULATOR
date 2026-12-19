@@ -88,7 +88,7 @@ static func update(panel: PanelContainer,score: int,other: int,finished: bool=tr
 	icon.texture=_icon(state)
 	icon.modulate=ink
 	var title:=panel.get_meta("title") as Label
-	title.text=state
 	title.add_theme_color_override("font_color",ink)
 	var ru:=bool(panel.get_meta("ru",true))
 	panel.tooltip_text=("Победа" if state=="WON" else "Поражение" if state=="LOSE" else "Ничья") if ru else ("Victory" if state=="WON" else "Defeat" if state=="LOSE" else "Draw")
+	title.text=panel.tooltip_text.to_upper() if ru else state

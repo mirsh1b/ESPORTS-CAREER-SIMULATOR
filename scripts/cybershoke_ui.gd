@@ -598,10 +598,15 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 			sorting.select(mode)
 			refresh(ui))
 	var wide: bool = available_width>=1450.0
+	# Reserve four digits for live K and D so the columns stay stable as scores grow.
+	var score_font := tree.get_theme_font("font")
+	var score_size := tree.get_theme_font_size("font_size")
+	var digits := score_font.get_string_size("8888",HORIZONTAL_ALIGNMENT_LEFT,-1,score_size)
+	var score_width := ceili(digits.x)+2*tree.get_theme_constant("h_separation")
 	for i in range(tree.columns):
 		tree.set_column_expand(i,i==1)
-		var width := 36
-		if i==0: width=78 if wide else 62
+		var width := score_width
+		if i==0: width=78 # Level badge and a two-digit rank, even in compact mode.
 		elif i==1: width=152 if wide else 106
 		elif i==2: width=184 if wide else 130
 		elif i==3: width=64 if wide else 56

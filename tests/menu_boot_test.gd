@@ -34,8 +34,10 @@ func _run() -> void:
 	root.content_scale_factor = 1.0
 	root.add_child(menu)
 	assert(root.content_scale_size == InterfaceUI.LOGICAL_VIEWPORT)
-	assert(InterfaceUI.LOGICAL_VIEWPORT * 3 == Vector2i(2133,1200) * 4)
-	assert(is_equal_approx(root.content_scale_factor,InterfaceUI.SCALE_DEFAULT),"The 75% UI scale must be active synchronously in _ready, before the first boot-notice frame.")
+	assert(InterfaceUI.LOGICAL_VIEWPORT == Vector2i(2133,1200))
+	assert(InterfaceUI.SCALE_LABELS == ["100%"])
+	assert(is_equal_approx(InterfaceUI.SCALE_DEFAULT,1.0))
+	assert(is_equal_approx(root.content_scale_factor,InterfaceUI.SCALE_DEFAULT),"Масштаб 100% должен применяться в _ready до первого кадра меню.")
 	assert(menu.find_child("MenuBootNotice",true,false)!=null)
 	var deadline := Time.get_ticks_msec()+15000
 	while not bool(menu.get("menu_boot_complete")) and Time.get_ticks_msec()<deadline:

@@ -302,7 +302,7 @@ func _table_header() -> void:
 	var cols:=_cols()
 	K.block(left,1,86,leftw-2,49,K.HIGH)
 	if _cards():
-		K.txt(left,"Составы клубов   ·   # место в мире",30,86,leftw-60,48,17,K.MUTED,true)
+		K.txt(left,"Составы клубов   ·   # место в мире   ·   ELO   /   K/D   /   RTG",30,86,leftw-60,48,17,K.MUTED,true)
 	else:
 		var labels:Array=["В мире","Команда","Очки","OVR","Ср. ELO"] if not board else ["В мире","Клуб","Тир","Очки","OVR","В / Серии","Трофеи"]
 		var keys:Array=METRICS if not board else ["rank","name","","points","rating","wins","titles"]
@@ -538,15 +538,16 @@ func _card(club: Dictionary) -> void:
 		var x:=16+span*i
 		K.block(b,x,56,span-6,89+spare-2*offset,K.DARK,K.CLEAR,10)
 		K.txt(b,p.name,x+8,56+offset,span-22,27,16,K.INK,true,K.MID)
-		if p.get("photo")!=null: K.pic(b,p.photo,x+23,84+offset,30,30)
-		K.txt(b,K.role(int(p.elo)) if p.elo>=100 else "—",x+66,83+offset,span-76,32,15,K.MUTED)
-		var metrics: String="K/D %s  ·  RTG %s"%[Detail.metric(p,"kd"),Detail.metric(p,"rating")]
-		if spare>95: metrics=metrics.replace("  ·  ","\n")
+		if p.get("photo")!=null: K.pic(b,p.photo,x+14,84+offset,30,30)
+		K.txt(b,K.grouped(int(p.elo)) if p.elo>=100 else "—",x+48,83+offset,span-58,32,19,K.MUTED,false,K.MID)
+		var kd:=Detail.metric(p,"kd")
+		var rtg:=Detail.metric(p,"rating")
+		var metrics:="K/D %s\nRTG %s"%[kd,rtg] if spare>95 else "%s · %s"%[kd,rtg]
 		K.txt(b,metrics,x+4,114+offset,span-14,56 if spare>95 else 30,19,K.WHITE,true,K.MID)
 		var payload:={"id":p.id}
 		K.hit(b,"Профиль: "+str(p.name),x,56,span-8,27+offset,_send.bind("PROFILE",payload))
-		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+55,83+offset,span-63,31,_send.bind("FACEIT",payload))
-		K.hit(b,"Официальная статистика · "+str(p.name),x,114+offset,span-8,31+offset,_send.bind("METRICS",payload))
+		if p.elo>=100: K.hit(b,K.role(int(p.elo)),x+46,83+offset,span-54,31,_send.bind("FACEIT",payload))
+		K.hit(b,"Официальная статистика · %s\nK/D %s · RTG %s"%[p.name,kd,rtg],x,114+offset,span-8,31+offset,_send.bind("METRICS",payload))
 	if club.lineup.is_empty(): K.txt(b,"Состав пока не опубликован",25,64,w-50,76,19,K.MUTED)
 	K.place(preload("res://scripts/club_staff_ui.gd").bar(b,str(club.tag),true),16,150+spare-2*offset,w-38,29+offset)
 	K.block(b,16,b.custom_minimum_size.y-1,w-32,1,K.LINE)
@@ -562,9 +563,9 @@ func _pager(first: int,per: int,pages: int) -> void:
 	K.txt(foot,range_text,30,1,285,FOOT,17,K.INK,true)
 	var note:="По %d на странице"%per
 	if not scope.is_empty() or _filtered_count<data.teams.size():
-		note="Места указаны среди всех тиров"
+		note="Места по всем тирам"
 	if data.has("cycle"):
-		note="№ в мире   ·   Цикл тиров: %d/%d"%[data.cycle,data.cycle_length]
+		note="Цикл тиров %d/%d"%[data.cycle,data.cycle_length]
 	var info := K.txt(foot,note,315,1,leftw-515,FOOT,17,K.MUTED)
 	info.mouse_filter = Control.MOUSE_FILTER_PASS
 	info.tooltip_text = RANK_HELP

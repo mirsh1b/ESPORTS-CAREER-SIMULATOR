@@ -3570,7 +3570,7 @@ func _toggle_room_pause() -> void:
 
 
 func _room_option(parent: Control, heading: String, choices: Array, current: int, callback: Callable) -> OptionButton:
-	var group: BoxContainer = HBoxContainer.new() if get_viewport_rect().size.x>=1560 else VBoxContainer.new()
+	var group: BoxContainer = HBoxContainer.new() if InterfaceUI.workspace_size(self).x>=1560 else VBoxContainer.new()
 	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	group.add_theme_constant_override("separation",8)
 	parent.add_child(group)
@@ -3606,12 +3606,17 @@ func _build_match_controls(parent: Control) -> void:
 		_refresh_economy_preview())
 	room_pause_button = _button("RESUME" if room_paused else "PAUSE", Callable(self, "_toggle_room_pause"), false)
 	room_pause_button.name = "RoomPause"
+	room_pause_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	room_pause_button.custom_minimum_size.x = 112
 	room_pause_button.disabled = room_quick_sim
 	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation",8)
 	controls.add_child(actions)
 	actions.add_child(room_pause_button)
 	var simulate := _button("SIMULATE REMAINING", Callable(self, "_simulate_remaining"), false)
 	simulate.name = "RoomSimulateRemaining"
+	simulate.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	simulate.custom_minimum_size.x = 340
 	simulate.disabled = room_quick_sim
 	actions.add_child(simulate)
 	room_economy_label = _label("", 12, TEXT, false)
@@ -3675,6 +3680,7 @@ func _match_team_name(side: int) -> String:
 func _match_metric(value: String, width: float, color: Color, font: Font) -> Label:
 	var cell := _label(value, ROOM_TABLE_SIZE, color, false)
 	cell.add_theme_font_override("font", font)
+	cell.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
 	cell.custom_minimum_size.x = width
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -3723,12 +3729,17 @@ func _build_live_board(parent: Control) -> void:
 	var board: Array = room_result.get("scoreboard", [])
 	var lobby: Dictionary = room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	# Split K and HS% inside the old 412 px budget, including column gaps.
-	var widths := [74.0, 26.0, 26.0, 26.0, 36.0, 42.0, 42.0, 100.0]
 	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","GEAR / CASH"]
 	var row_font := parent.get_theme_font("font", "Label")
 	var header_font := InterfaceUI.strong_font(row_font)
-	var compact := get_viewport_rect().size.y<=800.0
+	# Reserve the same space on both teams, including during live updates.
+	var samples := ["SUPPORT", "99", "99", "99", "999.9", "100%", "9.99", "M4A1-S · $16000 · S"]
+	var widths: Array[float] = []
+	for j in range(headings.size()):
+		var title_width := header_font.get_string_size(_t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+		var value_width := row_font.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+		widths.append(ceilf(maxf(title_width, value_width)) + 8.0)
+	var compact := InterfaceUI.workspace_size(self).y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
 	# Keep the marker legible while allowing all ten players to remain visible.
 	var badge_size := LevelBadge.COMPACT_MATCH_SIZE if compact else LevelBadge.MIN_DISPLAY_SIZE

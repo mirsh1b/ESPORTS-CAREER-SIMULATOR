@@ -325,14 +325,14 @@ static func _nav_button(ui,parent: Control,info: Array) -> Button:
 	var b := action(parent,str(info[1]),Callable(ui,"_dm_tab").bind(str(info[0])),"DMTab_"+str(info[0]))
 	b.size_flags_horizontal=Control.SIZE_FILL
 	b.custom_minimum_size.y=38
-	b.add_theme_font_size_override("font_size",16)
+	b.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT)
 	b.add_theme_font_override("font",UISizes.strong_font(UISizes.make_theme().default_font))
 	var key: String={"SERVERS":"AIM","RECORDS":"LADDER","PERSONAL":"STATS","ANALYTICS":"STATS","PROFILES":"ROSTER","SEASON":"LADDER","COACH":"TRAINING","SUBSCRIPTIONS":"CAREER"}.get(str(info[0]),"AIM")
 	b.icon=Art.nav_icon(key)
 	b.add_theme_constant_override("icon_max_width",18)
 	b.add_theme_constant_override("h_separation",6)
 	var font := b.get_theme_font("font")
-	b.custom_minimum_size.x=ceili(font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+43)
+	b.custom_minimum_size.x=ceili(font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x+43)
 	var skin := style(Color("#12332f") if selected else BG,GREEN,6)
 	skin.set_border_width_all(0)
 	skin.border_width_bottom=2 if selected else 0

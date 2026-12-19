@@ -28,8 +28,9 @@ static func draw(u) -> void:
 	chooser.accessibility_name="Месяц рейтинга AnyELO"
 	var remaining := maxi(0,int(info["end"])-day+1)
 	var status := "Месяц закрыт" if closed else "Идёт зачёт · %d дн. до закрытия"%remaining
-	K.chip(p,status,31,107,278,K.DIM if closed else K.TEAL,16,36)
-	K.txt(p,"В зачёте: %d"%rows.size(),325,106,w-362,39,19,K.MUTED)
+	var status_width:=180 if closed else 344
+	K.chip(p,status,31,107,status_width,K.DIM if closed else K.TEAL,19,36)
+	K.txt(p,"В зачёте: %d"%rows.size(),47+status_width,106,w-status_width-84,39,19,K.MUTED)
 	var since := int(info["since"])
 	var since_text := "Учитываются договоры, завершённые в этом месяце."
 	if Rank.revision(s)[0]==0: since_text="Учёт начнётся после первого обновления рынка."

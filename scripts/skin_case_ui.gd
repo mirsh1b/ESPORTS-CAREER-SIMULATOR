@@ -4,7 +4,8 @@ const Cases = preload("res://scripts/skin_cases.gd")
 const Market = preload("res://scripts/skin_market.gd")
 const Catalog = preload("res://scripts/skin_catalog.gd")
 const CATALOG_PAGE_SIZE := 24
-const CATALOG_MIN_WIDTH := 178
+const CATALOG_MIN_WIDTH := 250
+const REEL_HEIGHT := 150
 const SharedUI = preload("res://scripts/interface_ui.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const ACCENT := Color("#82e9bc")
@@ -151,7 +152,7 @@ func setup(ui: Control,page: Control) -> void:
 	opening_area.add_child(reels_box)
 	reel=Control.new()
 	reel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	reel.custom_minimum_size=Vector2(0,112)
+	reel.custom_minimum_size=Vector2(0,REEL_HEIGHT)
 	reel.clip_contents=true
 	reel.resized.connect(_center_last)
 	reels_box.add_child(reel)
@@ -433,7 +434,7 @@ func _update() -> void:
 func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContainer:
 	var row := Market.item(id)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size=Vector2(CATALOG_MIN_WIDTH,158) if catalogue else Vector2(130 if wide else 110,109)
+	panel.custom_minimum_size=Vector2(CATALOG_MIN_WIDTH,158) if catalogue else Vector2(232 if wide else 192,REEL_HEIGHT)
 	var tint := Color(str(row.get("color","#64748b")))
 	var surface := page_ui._surface(CASE_BG.lerp(tint,0.07),tint,6,6) as StyleBoxFlat
 	surface.set_border_width_all(0)
@@ -454,6 +455,11 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	image.custom_minimum_size=Vector2(0,55 if catalogue else 49)
 	col.add_child(image)
 	var caption: Label=page_ui._tile_text(title,16 if catalogue else 13,INK)
+	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	caption.max_lines_visible=2
+	caption.tooltip_text=title
+	if not catalogue:
+		caption.text=title.replace(" | ","\n")
 	col.add_child(caption)
 	if catalogue:
 		panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -942,7 +948,7 @@ func _build_cases() -> void:
 func _new_lane(case_index: int) -> Dictionary:
 	var lane := Control.new()
 	lane.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	lane.custom_minimum_size=Vector2(0,112)
+	lane.custom_minimum_size=Vector2(0,REEL_HEIGHT)
 	lane.clip_contents=true
 	extra_box.add_child(lane)
 	var bg := ColorRect.new()

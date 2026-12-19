@@ -50,7 +50,7 @@ static func label(value: String, font_size: int, tint: Color) -> Label:
 	var l := Label.new()
 	l.text=value
 	l.add_theme_font_override("font",C.FONT)
-	l.add_theme_font_size_override("font_size",maxi(13,font_size))
+	l.add_theme_font_size_override("font_size",maxi(SharedUI.FONT_SECONDARY,font_size))
 	l.add_theme_color_override("font_color",tint)
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	return l

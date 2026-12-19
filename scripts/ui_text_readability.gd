@@ -30,13 +30,21 @@ static func _floor(control: Control,key: String,minimum: int) -> void:
 # Native controls in a flow need a useful minimum width even if ellipsis
 # removes their natural text minimum. Never force dense HBox/table columns.
 static func fit_flow_button(button: Button) -> void:
-	if not button.get_parent() is FlowContainer or button.text.is_empty(): return
+	if not button.get_parent() is FlowContainer: return
+	fit_caption(button)
+
+# Also used by explicit sizing requests before a button joins the tree.
+static func fit_caption(button: Button) -> void:
+	if button.text.is_empty(): return
 	if button is CheckBox or button is CheckButton: return
 	var font: Font=button.get_theme_font("font")
-	var font_size := button.get_theme_font_size("font_size")
+	var font_size := maxi(CONTROL_TEXT,button.get_theme_font_size("font_size"))
 	var width := 0.0
 	for line in button.text.split("\n"):
 		width=maxf(width,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
+	if button is OptionButton and button.fit_to_longest_item:
+		for i in button.item_count:
+			width=maxf(width,font.get_string_size(button.get_item_text(i),HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
 	var padding := button.get_theme_stylebox("normal").get_minimum_size().x
 	var extra := 24.0 if button is OptionButton else 8.0
 	# Branded text+icon actions need room for both, not just the caption.
@@ -46,8 +54,9 @@ static func fit_flow_button(button: Button) -> void:
 		if icon_limit>0: icon_width=minf(icon_width,float(icon_limit))
 		if button.expand_icon: icon_width=minf(icon_width,float(font_size)*1.5)
 		extra+=icon_width+float(button.get_theme_constant("h_separation"))
-	button.custom_minimum_size.x=maxf(button.custom_minimum_size.x,ceilf(minf(260.0,width+padding+extra)))
-	if width+padding+extra>260.0:
+	var limit := 400.0 if button.get_parent() is FlowContainer else 260.0
+	button.custom_minimum_size.x=maxf(button.custom_minimum_size.x,ceilf(minf(limit,width+padding+extra)))
+	if width+padding+extra>limit:
 		button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		if button.tooltip_text.is_empty(): button.tooltip_text=button.text
 
@@ -67,6 +76,13 @@ static func fit_wrapped_label(label: Label) -> void:
 
 static func supported(node: Node) -> bool:
 	return node is Label or node is Button or node is LineEdit or node is TextEdit or node is Tree or node is ItemList or node is RichTextLabel or node is TabBar or node is TabContainer or node is ProgressBar
+
+static func polish_popup(popup: PopupMenu) -> void:
+	for key in ["font_size","separator_font_size"]:
+		if popup.get_theme_font_size(key)<CONTROL_TEXT:
+			popup.add_theme_font_size_override(key,CONTROL_TEXT)
+	if popup.get_theme_constant("v_separation")<8:
+		popup.add_theme_constant_override("v_separation",8)
 
 static func polish(node: Node) -> void:
 	# Very dense painted graphs and logos are intentionally not native labels.
@@ -101,10 +117,14 @@ static func polish(node: Node) -> void:
 		for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
 			_floor(rich,key,BODY)
 	elif node is PopupMenu:
-		var popup := node as PopupMenu
-		if popup.get_theme_font_size("font_size")<CONTROL_TEXT:
-			popup.add_theme_font_size_override("font_size",CONTROL_TEXT)
-	elif node is LineEdit or node is TextEdit or node is ItemList or node is TabBar or node is TabContainer:
+		polish_popup(node)
+	elif node is Window:
+		if node.get_theme_font_size("title_font_size")<BODY:
+			node.add_theme_font_size_override("title_font_size",BODY)
+	elif node is TabContainer:
+		_floor(node,"font_size",CONTROL_TEXT)
+		_floor(node.get_tab_bar(),"font_size",CONTROL_TEXT)
+	elif node is LineEdit or node is TextEdit or node is ItemList or node is TabBar:
 		_floor(node as Control,"font_size",CONTROL_TEXT)
 	elif node is ProgressBar:
 		if node.show_percentage: _floor(node as Control,"font_size",CAPTION)
@@ -115,6 +135,8 @@ static func apply_theme(theme: Theme) -> void:
 		var authored := theme.get_font_size("font_size",kind) if theme.has_font_size("font_size",kind) else CONTROL_TEXT
 		theme.set_font_size("font_size",kind,maxi(authored,CONTROL_TEXT))
 	theme.set_font_size("title_button_font_size","Tree",CAPTION)
+	theme.set_font_size("separator_font_size","PopupMenu",CONTROL_TEXT)
+	theme.set_constant("v_separation","PopupMenu",8)
 	for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
 		theme.set_font_size(key,"RichTextLabel",BODY)
 	theme.set_font_size("font_size","TooltipLabel",TOOLTIP)

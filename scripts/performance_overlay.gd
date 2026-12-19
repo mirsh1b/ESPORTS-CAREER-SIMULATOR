@@ -1,4 +1,5 @@
 extends CanvasLayer
+const TextReadability = preload("res://scripts/ui_text_readability.gd")
 ## Optional diagnostics. Hardware counters are never replaced with estimated FPS-based load.
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const MUTED := Color("91a0b7")
@@ -63,7 +64,7 @@ func _style(bg: Color, radius: int, border: Color = Color.TRANSPARENT) -> StyleB
 func _label(text: String, size: int, color: Color) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_font_size_override("font_size", maxi(TextReadability.CAPTION, size))
 	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return l
@@ -72,7 +73,7 @@ func _build() -> void:
 	panel = PanelContainer.new()
 	add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	panel.offset_left = -278
+	panel.offset_left = -388
 	panel.offset_right = -18
 	panel.offset_top = 18
 	panel.offset_bottom = 18

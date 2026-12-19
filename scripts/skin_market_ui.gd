@@ -626,7 +626,7 @@ func _style_tab(mode: String,button: Button) -> void:
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size.y=37 if embedded else 34
 	button.add_theme_constant_override("h_separation",7)
-	button.add_theme_font_size_override("font_size",16 if wide_layout else 14)
+	button.add_theme_font_size_override("font_size",SharedUI.TextReadability.CONTROL_TEXT)
 	var tab := _surface(Color("#263c51") if active else Color("#182636"),tint if active else EDGE,6,6)
 	tab.content_margin_left=10 if wide_layout else 6
 	tab.content_margin_right=tab.content_margin_left
@@ -1056,7 +1056,7 @@ func _show_item(ids: Array) -> void:
 		_style_market_action(action,true,3,7)
 		action.add_theme_stylebox_override("normal",_surface(MONEY,MONEY,6,6))
 		action.add_theme_stylebox_override("hover",_surface(MONEY.lightened(0.13),MONEY,6,6))
-		action.add_theme_font_size_override("font_size",18 if wide_layout else 15)
+		action.add_theme_font_size_override("font_size",SharedUI.TextReadability.CONTROL_TEXT)
 		for state in ["font_color","font_hover_color","font_focus_color"]:
 			action.add_theme_color_override(state,Color("#0d2b24"))
 		action.disabled=market_view=="market" and (ids.has(id) or ids.size()>=Market.MAX_ITEMS or Market.wallet(ui.career)<price or stock<=0)
@@ -2076,7 +2076,7 @@ func _add_registry_owner(owner: Dictionary) -> void:
 	var button: Button=ui._profile_button(str(owner["id"]),nickname,32,104,"FACEIT")
 	button.custom_minimum_size.y=36
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	button.add_theme_font_size_override("font_size",16 if wide_layout else 14)
+	button.add_theme_font_size_override("font_size",SharedUI.TextReadability.CONTROL_TEXT)
 	column.add_child(button)
 	var status := "На продаже · "+_cash(ask) if ask>0 else ("Старый предмет · не для торговли" if legacy else ("Архивная коллекция" if archived else "В личной коллекции"))
 	if personal: status="Мой скин · "+status
@@ -2191,7 +2191,7 @@ func _empty_action(parent: Container,caption: String,callback: Callable) -> void
 	var button := Button.new()
 	button.text=caption
 	button.custom_minimum_size.y=37
-	button.add_theme_font_size_override("font_size",17 if wide_layout else 15)
+	button.add_theme_font_size_override("font_size",SharedUI.TextReadability.CONTROL_TEXT)
 	_style_market_action(button,parent.get_child_count()==0,3,12)
 	button.pressed.connect(callback)
 	parent.add_child(button)

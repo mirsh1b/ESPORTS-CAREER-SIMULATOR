@@ -24,9 +24,9 @@ PlaytimeTracker="*res://scripts/playtime_tracker.gd"
 PerformanceOverlay="*res://scripts/performance_overlay.gd"
 
 [display]
-; 75% of the 2133x1200 UI. Keep the engine scale at 1.0.
-window/size/viewport_width=2844
-window/size/viewport_height=1600
+; Shared 100% baseline for the title screen, career and embedded modes.
+window/size/viewport_width=2133
+window/size/viewport_height=1200
 window/size/window_width_override=1280
 window/size/window_height_override=720
 window/size/mode=2

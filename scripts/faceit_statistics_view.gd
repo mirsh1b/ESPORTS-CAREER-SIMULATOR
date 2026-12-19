@@ -1,5 +1,6 @@
 extends MarginContainer
-const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
+const TextReadability = preload("res://scripts/ui_text_readability.gd")
+const CHART_FONT_SIZE := TextReadability.CHART_TEXT
 signal section_requested(section: String)
 signal match_requested(index: int)
 const BG := Color("#121212")
@@ -51,7 +52,7 @@ func _ready() -> void:
 	bold_font.font_weight=700
 	for edge in ["left","right","top","bottom"]: add_theme_constant_override("margin_"+edge,0 if embedded else 18)
 	var t := Theme.new()
-	t.default_font_size=15
+	TextReadability.apply_theme(t)
 	t.default_font=get_theme_default_font()
 	for state in ["normal","hover","pressed","focus","disabled"]:
 		t.set_stylebox(state,"Button",skin(RAISED if state=="normal" else Color("#38302a"),EDGE if state=="normal" else ORANGE,8))

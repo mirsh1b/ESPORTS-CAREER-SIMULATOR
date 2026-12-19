@@ -68,7 +68,7 @@ func build(ui, page: Control, state: Dictionary) -> void:
 	]
 	for i in headings.size():
 		var caption: String = headings[i]
-		if i == 3 and widths[5] < 180:
+		if i == 3 and widths[5] < 224:
 			caption = "В / П"
 		var cell := _cell(head, caption, widths[i + 2], AMBER if i == 0 else DIM, 15, i == 0)
 		cell.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -93,7 +93,7 @@ func _widths(width: float) -> Array:
 	return [
 		maxi(62, roundi(86 * factor)), roundi(172 * factor) if width >= 1120 else 0,
 		maxi(94, roundi(136 * factor)), roundi(107 * factor), roundi(111 * factor),
-		maxi(132, roundi(198 * factor)), maxi(94, roundi(166 * factor)), roundi(108 * factor)
+		maxi(132, roundi(232 * factor)), maxi(94, roundi(166 * factor)), roundi(108 * factor)
 	]
 
 func _player_row(ui, table: Control, entry: Dictionary, rank: int, state: Dictionary, widths: Array, height: int, context: Dictionary) -> void:

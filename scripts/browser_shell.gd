@@ -634,17 +634,18 @@ func _show_tab_manager() -> void:
 		_manager.visibility_changed.connect(_manager_visibility_changed)
 		add_child(_manager)
 		var scroll := ScrollContainer.new()
-		scroll.custom_minimum_size = Vector2(700,360)
+		scroll.custom_minimum_size = Vector2(780,400)
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		_manager.add_child(scroll)
 		_manager_rows = VBoxContainer.new()
 		_manager_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		scroll.add_child(_manager_rows)
 		_manager_help = Label.new()
+		_manager_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_manager_rows.add_child(_manager_help)
 	if _manager.theme != theme: _manager.theme = theme
 	_refresh_manager()
-	_manager.popup_centered(Vector2i(760,560))
+	_manager.popup_centered_clamped(Vector2i(1040,680))
 
 func _refresh_manager() -> void:
 	if not is_instance_valid(_manager_rows): return

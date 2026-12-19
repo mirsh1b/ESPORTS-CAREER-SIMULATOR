@@ -246,7 +246,7 @@ static func style_subtabs(tabs: TabContainer) -> void:
 	tabs.add_theme_color_override("font_selected_color",WHITE)
 	tabs.add_theme_color_override("font_unselected_color",Color("#aab8c6"))
 	tabs.add_theme_color_override("font_hovered_color",WHITE)
-	tabs.add_theme_font_size_override("font_size",14)
+	tabs.add_theme_font_size_override("font_size",UISizes.TextReadability.CONTROL_TEXT)
 
 static func tab_bar(ui,verification: Variant=null) -> void:
 	var row := HFlowContainer.new()

@@ -722,7 +722,8 @@ static func build(ui) -> void:
 	profile.add_child(elo_label)
 	_divider(browser,true)
 	var energy := label("Энергия %d/100"%int(cal["energy"]),15,WHITE)
-	energy.custom_minimum_size.x = 150
+	energy.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	energy.clip_text = false
 	energy.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	energy.name = "AimEnergy"
 	browser.add_child(energy)
@@ -917,7 +918,7 @@ static func _profile_history(ui,parent: Control,report: Dictionary) -> void:
 			elif str(ui.get_meta("aim_platform_profile","you"))=="you":
 				var start:=action(empty,"Перейти к дуэлям  →",Callable(ui,"_aim_switch_tab").bind("DUELS"),true,false,40)
 				start.name="AimProfileOpenDuels"
-				start.custom_minimum_size.x=222
+				UISizes.fit_flow_button(start)
 				start.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 			return
 		var headings := row(body,6)
@@ -1311,7 +1312,7 @@ static func _platform_profile(ui, page: Control) -> void:
 	var mine := action(bar,"Мой профиль",Callable(ui,"_aim_open_platform_profile").bind("you"),false,id=="you",38)
 	mine.name="AimProfileMine"
 	mine.size_flags_horizontal=Control.SIZE_SHRINK_END
-	mine.custom_minimum_size.x=150
+	UISizes.fit_flow_button(mine)
 	if person.is_empty() or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)):
 		page.add_child(label("Этот профиль недоступен.",14,MUTED,true))
 		return

@@ -131,7 +131,7 @@ static func paint(fill: Color,radius: int=0,x: int=0,y: int=0,edge: Color=Color.
 static func platform_theme() -> Theme:
 	var skin:=Theme.new()
 	skin.default_font=REGULAR
-	skin.default_font_size=16
+	UISizes.TextReadability.apply_theme(skin)
 	skin.set_stylebox("panel","PopupMenu",paint(RAISED,12,10,9,EDGE))
 	skin.set_stylebox("hover","PopupMenu",paint(BRICK_SOFT,7,10,6))
 	skin.set_constant("v_separation","PopupMenu",12)
@@ -934,7 +934,7 @@ static func _letter_row(ui,rows: Control,m: Dictionary,open: Callable,width: flo
 	_fit(label,0 if small else 214 if medium else 255,small)
 	var item:=_row(words,12)
 	var title:=subject(ui,m).replace("\n"," ").replace("\r"," ")
-	var topic:=_fit(_text(item,title,18 if fresh else 17,ink,fresh))
+	var topic:=_fit(_text(item,title,UISizes.FONT_BODY,ink,fresh))
 	var hint:=preview(ui,m)
 	if not small and not hint.is_empty() and hint!=title:
 		var natural:=topic.get_theme_font("font").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,topic.get_theme_font_size("font_size")).x

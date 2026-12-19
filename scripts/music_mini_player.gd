@@ -5,7 +5,8 @@ const MUTED := Color("#9697a5")
 const ACCENT := Color("#ff8154")
 const SURFACE := Color("#142033")
 const BORDER := Color("#344b67")
-const WIDTH := 350.0
+const TextReadability = preload("res://scripts/ui_text_readability.gd")
+const WIDTH := 480.0
 
 class Cover extends Control:
 	var track := 0
@@ -71,7 +72,7 @@ func _make_theme() -> Theme:
 	_mode_active_skin = _style(Color("#493129"),ACCENT,7,5)
 	_mode_idle_skin = _style(Color("#1a2b41"),BORDER,7,5)
 	var t:=Theme.new()
-	t.default_font_size=14
+	TextReadability.apply_theme(t)
 	for type in ["Button","OptionButton"]:
 		t.set_stylebox("normal",type,_style(Color("#1a2b41"),BORDER,7,5))
 		t.set_stylebox("hover",type,_style(Color("#273f5b"),ACCENT,7,5))
@@ -115,7 +116,7 @@ func _icon(key: String) -> Texture2D:
 func _label(parent: Control, caption: String, pixels: int, tint: Color=INK) -> Label:
 	var l:=Label.new()
 	l.text=caption
-	l.add_theme_font_size_override("font_size",pixels)
+	l.add_theme_font_size_override("font_size",maxi(TextReadability.CAPTION,pixels))
 	l.add_theme_color_override("font_color",tint)
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
@@ -237,7 +238,7 @@ func setup(service: Node) -> void:
 	volume_row.add_child(volume)
 	volume.value_changed.connect(func(v:float): music.set_music_volume(roundi(v)))
 	volume_label=_label(volume_row,"30%",12,MUTED)
-	volume_label.custom_minimum_size.x=38
+	volume_label.custom_minimum_size.x=58
 	volume_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	var playlist:=_row(body)
 	playlist_label=_label(playlist,"ПЛЕЙЛИСТ",11,MUTED)

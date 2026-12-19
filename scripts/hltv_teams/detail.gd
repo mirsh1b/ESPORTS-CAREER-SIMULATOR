@@ -70,7 +70,8 @@ static func _hero(parent: Control, club: Dictionary, w: float, h: float, send: C
 	K.txt(flag,club.tier,0,0,53,36,label_size,tint,true,K.MID)
 	var rank:=K.number(club,"rank")
 	var span:=minf(325.0,maxf(180.0,right-start-215))
-	K.txt(frame,("№ "+rank+" в мире" if rank!="—" else "Без места")+"   /   "+K.number(club,"points")+" очк.",start+68,y,span,36,label_size,K.WHITE,true)
+	var rank_label:="№ "+rank+(" в мире" if span>=260 else "") if rank!="—" else "Без места"
+	K.txt(frame,rank_label+" / "+K.number(club,"points")+" очк.",start+68,y,span,36,label_size,K.WHITE,true)
 	var focus:="HLTVPreviewTrophies_"+str(club.tag)
 	var count:=int(club.get("titles",-1))
 	var tallies:Dictionary=club.get("trophy_counts",{})
@@ -152,7 +153,8 @@ static func _roster(panel: Control,club: Dictionary,w: float,h: float,send: Call
 		var e:=K.hit(tile,K.role(elo)+"\nОткрыть FACEIT",0,ph,span*0.6,foot,send.bind("FACEIT",payload))
 		e.name="HLTVFaceitRank_"+str(p.id)
 		e.disabled=elo<100
-		K.txt(e,K.role(elo) if elo>=100 else "—",12,0,span*0.6-12,foot,19 if roomy else (14 if compact else 16),K.MUTED)
+		var elo_text:=K.grouped(elo) if span*0.6<120 else K.role(elo)
+		K.txt(e,elo_text if elo>=100 else "—",12,0,span*0.6-12,foot,19,K.MUTED)
 		var tip:=nickname+" · Официальная статистика"
 		for d in DATA: tip+="\n"+str(d[0])+": "+metric(p,d[1])
 		tip+="\n"+MATCH_HELP

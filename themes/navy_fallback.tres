@@ -134,6 +134,12 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [resource]
+default_font_size = 20
+TooltipLabel/font_sizes/font_size = 22
+PopupMenu/font_sizes/font_size = 20
+PopupMenu/font_sizes/separator_font_size = 20
+PopupMenu/constants/v_separation = 8
+Window/font_sizes/title_font_size = 21
 Button/styles/normal = SubResource("raised")
 Button/styles/hover = SubResource("hover")
 Button/styles/pressed = SubResource("hover")

@@ -70,7 +70,7 @@ static func build_tabs(parent: Control,navigate: Callable,selected: String="SESS
 	var buttons: Dictionary={}
 	for tab in [["SESSIONS","Тренировки","TRAINING"],["CONDITION","Состояние","STATS"],["SKILLS","Навыки","LADDER"],["ROLES","Роли","ROSTER"]]:
 		var button:=Hub.action(tabs,tab[1],navigate.bind(tab[0]),false,false,38)
-		button.custom_minimum_size.x=ceilf(Hub.BOLD.get_string_size(tab[1],HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)+68.0
+		button.custom_minimum_size.x=ceilf(Hub.BOLD.get_string_size(tab[1],HORIZONTAL_ALIGNMENT_LEFT,-1,Hub.UISizes.TextReadability.CONTROL_TEXT).x)+68.0
 		button.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		button.icon=Assets.nav_icon(tab[2])
 		style_tab(button,tab[0]==selected)

@@ -10,14 +10,14 @@ const ANCHORED_FIT_META := "_nr_anchored_button_fit_driver"
 
 # Shared presentation tokens, original identity marks and interface preferences.
 const PREFS_PATH := "user://next_round_ui.cfg"
-# The viewport supplies the displayed 75% scale. Never apply it twice.
+# Shared native 100% density, with no second multiplier for saved settings.
 const SCALE_MIN := 1.0
 const SCALE_MAX := 1.0
 const SCALE_DEFAULT := 1.0
-const SCALE_LABELS := ["75%"]
+const SCALE_LABELS := ["100%"]
 const DENSITY_VERSION := 3
 const DESIGN_RESOLUTION := Vector2i(1920,1080)
-const LOGICAL_VIEWPORT := Vector2i(2844,1600)
+const LOGICAL_VIEWPORT := Vector2i(2133,1200)
 const FONT_BODY := TextReadability.BODY
 const FONT_SECONDARY := TextReadability.CAPTION
 const FONT_HEADING := TextReadability.HEADING
@@ -1639,17 +1639,7 @@ static func widest_line(value: String, font: Font, font_size: int) -> float:
 	return width
 
 static func fit_flow_button(button: Button) -> void:
-	if button.text.is_empty() or button.icon != null:
-		return
-	var font: Font = button.get_theme_font("font")
-	var font_size: int = button.get_theme_font_size("font_size")
-	var width: float = font.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
-	var padding: float = button.get_theme_stylebox("normal").get_minimum_size().x
-	button.custom_minimum_size.x = maxf(button.custom_minimum_size.x,ceilf(minf(260.0,width+padding+8.0)))
-	if width+padding>260.0:
-		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		if button.tooltip_text.is_empty():
-			button.tooltip_text = button.text
+	TextReadability.fit_caption(button)
 
 # Godot Button is not a Container: manually anchored content does not
 # contribute to its minimum size. A retained driver owns the signal callbacks;
@@ -1680,10 +1670,6 @@ static func stabilize_layout(node: Node) -> void:
 	TextReadability.polish(node)
 	if node is Label:
 		readable_label(node)
-	elif node is Button:
-		if node.get_parent() is FlowContainer:
-			fit_flow_button(node)
-		ensure_button_caption(node)
 	for child in node.get_children():
 		stabilize_layout(child)
 

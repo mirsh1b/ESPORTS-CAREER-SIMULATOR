@@ -1,8 +1,9 @@
 extends BaseButton
 
 const Result = preload("res://scripts/match_round_outcome.gd")
+const CHART_FONT_SIZE := preload("res://scripts/ui_text_readability.gd").CHART_TEXT
 const NUMBER = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
-const AXIS := 20
+const AXIS := 24
 const ROW := 26
 const HEIGHT := AXIS + ROW * 2
 const ORANGE := Color("#ff792d")
@@ -76,7 +77,7 @@ func _draw() -> void:
 		draw_circle(Vector2(w*0.5,AXIS+ROW),4,ORANGE,not upcoming,1.8 if upcoming else -1.0,true)
 	elif highlight:
 		draw_rect(Rect2(1,1,w-2,HEIGHT-2),ORANGE if pinned else Color("#b3b3b3"),false,2)
-	draw_string(NUMBER,Vector2(0,AXIS*0.5+6),str(number),HORIZONTAL_ALIGNMENT_CENTER,w,16,ink)
+	draw_string(NUMBER,Vector2(0,AXIS*0.5+6),str(number),HORIZONTAL_ALIGNMENT_CENTER,w,CHART_FONT_SIZE,ink)
 	if result.is_empty():
 		for y in [AXIS+ROW*0.5,AXIS+ROW*1.5]:
 			draw_circle(Vector2(w*0.5,y),2.2,Color("#555555") if not current else ORANGE,true,-1,true)

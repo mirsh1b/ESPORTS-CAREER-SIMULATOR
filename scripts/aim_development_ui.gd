@@ -274,12 +274,12 @@ static func condition(ui,parent: Control,dev: Dictionary,ledger: Dictionary,reas
 		var bad:=reading>55 if pair[0]=="fatigue" else reading<40
 		var row:=Hub.row(right,8)
 		var caption:=Hub.label(pair[1],16)
-		caption.custom_minimum_size.x=124
+		caption.custom_minimum_size.x=154
 		row.add_child(caption)
 		var bar:=Hub.column(row)
 		bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		_bar(bar,reading,Hub.RED if bad else Hub.GREEN)
-		row.add_child(Hub.fixed_label("%.1f / 100"%reading,15,Hub.WHITE,103))
+		row.add_child(Hub.fixed_label("%.1f / 100"%reading,15,Hub.WHITE,124))
 	_recent(right,state["history"],tight)
 	right.add_child(Hub.label("Форма временно влияет на готовность. Базовый OVR не меняется.",15,Hub.MUTED,true))
 	var recovery:=Hub.column(left,10)

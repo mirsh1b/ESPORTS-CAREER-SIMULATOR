@@ -183,6 +183,10 @@ func _draw() -> void:
 	var font:=get_theme_default_font()
 	# Quiet plotting surface, reference line at 1.00 and readable half-point ticks.
 	draw_rect(rect,Color("#191919"))
+	var empty_caption:="Нет данных рейтинга" if russian else "No rating data"
+	if samples.is_empty():
+		draw_string(font,Vector2(rect.position.x,rect.get_center().y+6),empty_caption,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,CHART_FONT_SIZE,MUTED)
+		return
 	for i in range(samples.size()):
 		if i%5!=0 and i!=samples.size()-1: continue
 		var x:=position_for(i,0.0).x
@@ -253,7 +257,7 @@ func _draw() -> void:
 		draw_style_box(skin,tag)
 		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,INK)
 	if not found:
-		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),"Нет данных рейтинга" if russian else "No rating data",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),empty_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 	if not samples.is_empty():
 		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
 		var last: String="Последний матч" if russian else "Latest match"

@@ -77,7 +77,7 @@ static func _current(ui,page: Control,skin: Script,active: Dictionary,s: Diction
 		metric.add_child(skin.strong_label(entry[1],24,entry[2]))
 	var archive_button: Button=skin.action(summary,"Прошлые месяцы  →",_navigate.bind(ui,"aim_monthly_view",2),false,false,39)
 	archive_button.name="AimMonthlyOpenArchive"
-	archive_button.custom_minimum_size.x=204
+	Workspace.fit_flow_button(archive_button)
 	archive_button.size_flags_horizontal=Control.SIZE_SHRINK_END
 	archive_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if int(active["tracked_from"])>int(active["start"]):

@@ -16,6 +16,7 @@ const CLEAR := Color.TRANSPARENT
 
 # 24 × 24 strokes, rendered once per color/shape in this screen.
 const ICONS := {
+	"moon": "<path d='M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z'/>",
 	"crest": "<path d='M8 4h13l-3 3H7ZM6 10h11l-3 3H5ZM4 16h13l-3 3H3Z' fill='currentColor' stroke='none'/>",
 	"home": "<path d='M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'/>",
 	"reload": "<path d='M20 5v6h-6M20 10a8 8 0 1 0-1 6'/>",

@@ -727,6 +727,14 @@ static func progress_state(data: Dictionary, activity_day: int = -2147483648) ->
 static func _finite_number(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value))
 
+# Reading the clock must not reset the player's ledger during a day transition.
+static func practice_used_on(profile: Dictionary, day: int) -> float:
+	var data: Variant = profile.get("development")
+	var ledger: Variant = data.get("practice_v2") if data is Dictionary else null
+	if ledger is Dictionary and ledger.get("day")==day and _finite_number(ledger.get("used")):
+		return clampf(float(ledger["used"]),0.0,DAILY_PRACTICE_LIMIT)
+	return 0.0
+
 static func remaining_practice(profile: Dictionary) -> float:
 	return maxf(0.0, DAILY_PRACTICE_LIMIT - float(progress_state(ensure(profile))["used"]))
 

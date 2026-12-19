@@ -9,9 +9,12 @@ const DM = preload("res://scripts/cybershoke.gd")
 const DMUI = preload("res://scripts/cybershoke_ui.gd")
 const TEXT := InterfaceUI.TEXT
 const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
+const PracticeMeter = preload("res://scripts/clock/practice_meter.gd")
 enum ClockSpeedScope { ORDINARY, DM, ROOM }
 
 var ui: Control
+var _rest: Button
+var _practice: PracticeMeter
 # A localized date only changes when the displayed day or language changes;
 # the digit path and both real clock labels share this presentation cache.
 var _clock_date_day := -1
@@ -67,6 +70,12 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 			button.set_meta("morning_speed", speed)
 			ui.morning_speed_buttons.append(button)
 			morning_controls.add_child(button)
+		_rest = ui._button("ОТДЫХ", Callable(ui,"_calendar_rest"), false)
+		_rest.name = "GlobalRest"
+		_rest.custom_minimum_size = Vector2(94,36)
+		_rest.tooltip_text = "Выбрать длительность и скорость отдыха"
+		_rest.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		parent.add_child(_rest)
 		ui.global_calendar_button = ui._button("OPEN CALENDAR", Callable(ui, "_open_career_page").bind("CALENDAR"), false)
 		ui.global_calendar_button.name = "GlobalCalendar"
 		ui.global_calendar_button.custom_minimum_size = Vector2(126, 36)
@@ -74,6 +83,8 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 		ui.global_calendar_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		ui.global_calendar_button.clip_text = false
 		parent.add_child(ui.global_calendar_button)
+		_practice = PracticeMeter.new()
+		parent.add_child(_practice)
 	refresh_time_controls()
 
 
@@ -306,6 +317,7 @@ func refresh_global_time_status(minute: int, room_clock: bool, night: bool, disp
 		if ui.global_clock_status.tooltip_text!=save_hint: ui.global_clock_status.tooltip_text=save_hint
 		# Use the same one-based day as the visible date, including an interpolated midnight.
 		var day := maxi(1,int(ui.career["day"]) if display_day<1 else display_day)
+		if is_instance_valid(_practice): _practice.sync(ui.career,day)
 		var caption := "%s  %s · День карьеры %d  ·  %s" % [clock_display_date(day), Calendar.clock_text(minute), day, status]
 		if ui.global_clock_status.text!=caption: ui.global_clock_status.text=caption
 
@@ -379,3 +391,6 @@ func refresh_time_controls() -> void:
 		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
 	if is_instance_valid(ui.global_calendar_button) and ui.global_calendar_button.disabled!=sleep_disabled:
 		ui.global_calendar_button.disabled=sleep_disabled
+	if is_instance_valid(_rest):
+		var unavailable: bool = sleep_disabled or not ui._can_start_rest() or not Calendar.reason(ui.career,"REST").is_empty()
+		if _rest.disabled!=unavailable: _rest.disabled=unavailable

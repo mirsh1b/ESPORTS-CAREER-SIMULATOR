@@ -10,11 +10,11 @@ const WIDTHS := {
 	"GlobalTimeSpeed5":57, "GlobalTimeSpeedMax":69,
 	"GlobalNextMorning":236, "GlobalMorningSpeed1":55,
 	"GlobalMorningSpeed3":51, "GlobalMorningSpeedMax":82,
-	"GlobalCalendar":172, "GlobalRadio":54
+	"GlobalRest":128, "GlobalCalendar":172, "GlobalRadio":54
 }
 const GAPS := {
-	"GlobalTimeSpeed1":15, "GlobalNextMorning":82, "GlobalMorningSpeed1":14,
-	"GlobalCalendar":40,"GlobalRadio":14
+	"GlobalTimeSpeed1":12, "GlobalNextMorning":20, "GlobalMorningSpeed1":10,
+	"GlobalRest":18, "GlobalCalendar":10,"GlobalRadio":14
 }
 const COLORS := ["font_color","font_pressed_color","font_hover_color","font_hover_pressed_color","font_disabled_color","font_focus_color","font_outline_color"]
 var _restore: Array = []
@@ -80,10 +80,12 @@ func attach(ui) -> void:
 	panel.set_meta(WIDE_SKIN_META,self)
 	_override(panel,"theme_override_styles/panel",K.skin(K.PANEL,K.EDGE,0))
 	for edge in ["left","right","top","bottom"]:
-		_override(margins,"theme_override_constants/margin_"+edge,49 if edge in ["left","right"] else 17)
+		_override(margins,"theme_override_constants/margin_"+edge,24 if edge in ["left","right"] else 17)
 	_override(flow,"theme_override_constants/h_separation",0)
 	_override(group,"theme_override_constants/separation",0)
 	_style_stamp()
+	var meter := flow.get_node_or_null("GlobalPracticeMeter") as Control
+	if meter: _space(meter,18)
 	for key in WIDTHS:
 		if not controls.has(key): continue
 		var b: Button = controls[key]
@@ -210,6 +212,9 @@ func _sync_button(b: Button, key: String, copy: Control, mark: TextureRect, capt
 		"GlobalNextMorning":
 			text = "Следующее утро"
 			glyph = "sunrise"
+		"GlobalRest":
+			text = "Отдых"
+			glyph = "moon"
 		"GlobalCalendar":
 			text = "Календарь"
 			glyph = "calendar"

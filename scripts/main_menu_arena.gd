@@ -104,8 +104,12 @@ func _build_settings() -> void:
 	volume_slider=arena_options.volume_slider
 	animation_toggle=arena_options.animation_toggle
 
-func _commit_arena(_values:Dictionary) -> void:
-	_apply_settings()
+func _commit_arena(values:Dictionary) -> void:
+	# The title keeps the selection staged until its existing Apply button.
+	if settings_values.has("autosave_interval_minutes"):
+		call("_apply_settings",int(values.get("autosave_interval_minutes",10)))
+	else:
+		_apply_settings()
 
 func _music_state(radio:Node) -> Dictionary:
 	if not is_instance_valid(radio): return {}

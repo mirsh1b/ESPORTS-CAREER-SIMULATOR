@@ -24,7 +24,7 @@ static func handles(ui,page_id: String) -> bool:
 	if page_id=="CLUBS": return str(ui.get_meta("club_focus_tag","")).is_empty()
 	if page_id!="SCENE": return false
 	var section:=str(ui.section_preferences.get("PRO_SCENE","T3"))
-	return section in TIERS or section in Page.COMMUNITY
+	return section in TIERS or section==Page.ALL_TEAMS or section in Page.COMMUNITY
 
 # Preserve native tabs, address/status and global time controls. The directory and
 # pro statistics routes own full-width local navigation. Restore the normal gutters
@@ -64,13 +64,13 @@ static func build(ui) -> void:
 		_mount_view(ui,tier,false,{"teams":[],"source":source,"career":ui.career if tier=="NEWS" else {},"official_maps":Scene.archive_cache(ui).valid if tier=="NEWS" else [],"person":_person.bind(ui),"hint":_profile_hint.bind(ui)})
 		return
 	World.ensure_world(ui.career)
-	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking else tier,ranking)
+	var divisions:=Life.scene(ui.career,Life.UI_ALL_TIERS if ranking or tier==Page.ALL_TEAMS else tier,ranking)
 	mount(ui,divisions,Cups.rankings(ui.career,divisions))
 
 static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var ranking:bool=ui.active_page=="CLUBS"
 	var tier:=str(ui.section_preferences.get("PRO_SCENE","T3"))
-	if tier not in TIERS: tier=str(ui.get_meta("hltv_last_tier","T3"))
+	if tier not in TIERS and tier!=Page.ALL_TEAMS: tier=str(ui.get_meta("hltv_last_tier","T3"))
 	if not ranking: ui.set_meta("hltv_last_tier",tier)
 	# Read recorded dates before any legacy contract defaults are applied.
 	var periods := RosterMatches.new(ui.career)
@@ -81,11 +81,17 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 	var cycle := Cups.Data.tier_cycle(ui.career)
 	var teams:Array=[]
 	var thresholds:Dictionary={}
+	var all_teams:=not ranking and tier==Page.ALL_TEAMS
+	var included_tags:Dictionary={}
 	for division in divisions:
 		var t:=str(division.tier)
+		if all_teams and t not in TIERS: continue
 		thresholds[t]=int(division.threshold)
 		for club in division.teams:
 			var tag:=str(club.tag)
+			if all_teams:
+				if tag.is_empty() or included_tags.has(tag): continue
+				included_tags[tag]=true
 			var rank:Dictionary=index.get(tag,{})
 			# Source fields are only a short-lived view; never decorate a save.
 			var item:Dictionary={"tag":tag,"name":str(club.name),"tier":t,"rating":club.get("rating"),"own":tag==own,"lineup":[],"source":club,"human":tag==own and int(pro["bench_since"])==0}
@@ -98,7 +104,9 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 			var recorded:Array=titles.get(tag,[])
 			item["recent_titles"]=recorded.slice(0,2)
 			item["trophy_counts"]=Titles.tally(recorded)
-			if not ranking and tier==t: _lineup(ui,item)
+			# As in a single tier, only resolve the light searchable roster
+			# projection here; portraits, details and widgets stay page-budgeted.
+			if not ranking and (tier==t or all_teams): _lineup(ui,item)
 			teams.append(item)
 	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"cycle":int(cycle.get("played",0)),"cycle_length":Cups.Divisions.ROUNDS,"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
 
@@ -178,13 +186,13 @@ static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
 
 static func _route(key: String,payload: Dictionary,ui) -> void:
 	if ui.match_busy or ui.activity_busy or ui.role_selecting or ui.room_open or ui.dm_waiting: return
-	if key in ["T3","T2","T1","MIXES","NEWS","GENERATIONS","SCENE"]:
+	if key in ["T3","T2","T1",Page.ALL_TEAMS,"MIXES","NEWS","GENERATIONS","SCENE"]:
 		var target:=key
 		if key=="SCENE":
 			target=str(ui.get_meta("hltv_last_tier","T3"))
 			if ui.section_preferences.get("PRO_SCENE","") in ["GENERATIONS","NEWS"]:
 				target=str(ui.get_meta("hltv_last_team_tab",target))
-			if target not in TIERS and target!="MIXES": target="T3"
+			if target not in TIERS and target!="MIXES" and target!=Page.ALL_TEAMS: target="T3"
 		ui.section_preferences["PRO_SCENE"]=target
 		ui._open_career_page("SCENE")
 		return

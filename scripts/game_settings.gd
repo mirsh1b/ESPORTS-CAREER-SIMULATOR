@@ -4,12 +4,26 @@ const PATH := "user://next_round_settings.cfg"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
 const FPS_LIMITS := [60, 120, 144, 240, 0]
 const UNCONFIRMED_DISPLAY := Vector2i(-1, -1)
+const AUTOSAVE_INTERVAL_KEY := "autosave_interval_minutes"
+const AUTOSAVE_INTERVAL_MINUTES := [5,10,15]
+const DEFAULT_AUTOSAVE_INTERVAL_MINUTES := 10
+
+# Option IDs are real minutes, never gameplay minutes or dropdown indices.
+static func valid_autosave_interval(value: Variant) -> bool:
+	return value is int and value in AUTOSAVE_INTERVAL_MINUTES
+
+static func normalize_autosave_interval(value: Variant) -> int:
+	return int(value) if valid_autosave_interval(value) else DEFAULT_AUTOSAVE_INTERVAL_MINUTES
+
+static func autosave_next_after(now_ms: int,value: Variant) -> int:
+	return now_ms+normalize_autosave_interval(value)*60*1000
 # A process-local preference signature, not the current window geometry.
 static var _confirmed_display := UNCONFIRMED_DISPLAY
 static var _display_generation := 0
 
 static func defaults() -> Dictionary:
-	return {"mode": 1, "resolution": 2, "vsync": true, "fps": 1, "volume": 100}
+	return {"mode": 1, "resolution": 2, "vsync": true, "fps": 1, "volume": 100,
+		AUTOSAVE_INTERVAL_KEY:DEFAULT_AUTOSAVE_INTERVAL_MINUTES}
 
 static func load_settings(path: String = PATH) -> Dictionary:
 	var values := defaults()
@@ -27,13 +41,43 @@ static func load_settings(path: String = PATH) -> Dictionary:
 	values["fps"] = clampi(int(values["fps"]), 0, FPS_LIMITS.size() - 1)
 	values["volume"] = clampi(int(values["volume"]), 0, 100)
 	values["vsync"] = bool(values["vsync"])
+	values[AUTOSAVE_INTERVAL_KEY]=normalize_autosave_interval(values[AUTOSAVE_INTERVAL_KEY])
 	return values
 
 static func save_settings(values: Dictionary, path: String = PATH) -> bool:
 	var config := ConfigFile.new()
-	for key in defaults():
-		config.set_value("settings", key, values.get(key, defaults()[key]))
+	var fallback:=defaults()
+	for key in fallback:
+		var value: Variant=values.get(key,fallback[key])
+		if key==AUTOSAVE_INTERVAL_KEY:
+			# An older graphics-only caller must not reset a chosen interval.
+			if not values.has(key): value=load_settings(path)[AUTOSAVE_INTERVAL_KEY]
+			value=normalize_autosave_interval(value)
+		config.set_value("settings", key, value)
 	return config.save(path) == OK
+
+# In-career selection writes only one preference, not the career or the
+# other options. A failed stage/replacement leaves the old config intact.
+static func save_autosave_interval_minutes(minutes: int,path: String=PATH) -> Error:
+	if not valid_autosave_interval(minutes): return ERR_INVALID_PARAMETER
+	var config:=ConfigFile.new()
+	if FileAccess.file_exists(path):
+		var old_error:=config.load(path)
+		if old_error!=OK: return old_error
+		var prior: Variant=config.get_value("settings",AUTOSAVE_INTERVAL_KEY,DEFAULT_AUTOSAVE_INTERVAL_MINUTES)
+		if valid_autosave_interval(prior) and int(prior)==minutes: return OK
+	config.set_value("settings",AUTOSAVE_INTERVAL_KEY,minutes)
+	var stage:=path+".autosave-setting.tmp"
+	var result:=config.save(stage)
+	if result==OK:
+		var verify:=ConfigFile.new()
+		result=verify.load(stage)
+		if result==OK and (not valid_autosave_interval(verify.get_value("settings",AUTOSAVE_INTERVAL_KEY,null)) or verify.get_value("settings",AUTOSAVE_INTERVAL_KEY)!=minutes):
+			result=ERR_FILE_CORRUPT
+	if result==OK:
+		result=DirAccess.rename_absolute(ProjectSettings.globalize_path(stage),ProjectSettings.globalize_path(path))
+	if result!=OK and FileAccess.file_exists(stage): DirAccess.remove_absolute(ProjectSettings.globalize_path(stage))
+	return result
 
 static func apply(values: Dictionary) -> void:
 	Engine.max_fps = FPS_LIMITS[int(values["fps"])]

@@ -85,6 +85,8 @@ const BoostEvidence = preload("res://scripts/identity_boost_evidence.gd")
 const FaceitPortal = preload("res://scripts/faceit_portal.gd")
 const FaceitPalette = preload("res://scripts/ui_neutral_palette.gd")
 const MusicUI = preload("res://scripts/music_settings_ui.gd")
+const AutosavePreferencesUI = preload("res://scripts/autosave_preferences_ui.gd")
+const OrdinaryClockPrefs = preload("res://scripts/ordinary_clock_prefs.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
 var role_choice_window: Window
@@ -95,6 +97,7 @@ const ProCareer = preload("res://scripts/pro_career.gd")
 const ClubMarket = preload("res://scripts/club_market.gd")
 const ClubMarketUI = preload("res://scripts/club_market_ui.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
+const GameSettings = preload("res://scripts/game_settings.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
 const PlayerProfile = preload("res://scripts/player_profile.gd")
 const CareerProgress = preload("res://scripts/career_progress.gd")
@@ -266,8 +269,9 @@ var _minute_nominal_us := -1
 var _minute_sample_frame := 0
 var _minute_regular_us := 0
 var _minute_window_us := 0
+var _ordinary_eager_paint_opt_in := false
 const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
-const AUTOSAVE_INTERVAL_MS := 10 * 60 * 1000
+var autosave_interval_minutes:=GameSettings.DEFAULT_AUTOSAVE_INTERVAL_MINUTES
 var next_autosave_ms := 0
 var _autosave_after_frame := -1
 var close_requested := false
@@ -385,6 +389,7 @@ var ui_language := "ru"
 var ui_scale := InterfaceUI.SCALE_DEFAULT
 var animate_pages := true
 var preferences_path := InterfaceUI.PREFS_PATH
+var settings_path := GameSettings.PATH
 var scoreboard_sort := "KILLS"
 var scoreboard_ascending := false
 var queue_generation := 0
@@ -443,6 +448,7 @@ var startup_finished := false
 var startup_progress := 0
 
 func _ready() -> void:
+	_ordinary_eager_paint_opt_in=OrdinaryClockPrefs.enabled()
 	ComputeScheduler.start_dispatcher()
 	# Set the shared interface density before startup yields or creates the career HUD.
 	get_window().content_scale_factor = ui_scale
@@ -556,7 +562,8 @@ func _initialize_startup() -> void:
 	memory_watch=MemoryWatch.new()
 	memory_watch.name="RuntimeMemoryWatch"
 	add_child(memory_watch)
-	next_autosave_ms = Time.get_ticks_msec() + AUTOSAVE_INTERVAL_MS
+	autosave_interval_minutes=GameSettings.load_settings(settings_path)[GameSettings.AUTOSAVE_INTERVAL_KEY]
+	next_autosave_ms=GameSettings.autosave_next_after(Time.get_ticks_msec(),autosave_interval_minutes)
 	SaveManager.save_finished.connect(_on_save_finished)
 	_refresh_clock()
 	print("Career ready: ", career.get("player_name", ""), " day ", career.get("day", 1))
@@ -3762,6 +3769,19 @@ func _build_live_board(parent: Control) -> void:
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
 	# Keep the marker legible while allowing all ten players to remain visible.
 	var badge_size := LevelBadge.COMPACT_MATCH_SIZE if compact else LevelBadge.MIN_DISPLAY_SIZE
+	# Both teams share a rating slot measured from the recorded lobby, not
+	# the nickname. Even a long party-prefixed name can only trim itself.
+	var elo_width := ROOM_TABLE_FONT.get_string_size("0000", HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+	for team_key in ["ours", "theirs"]:
+		var roster: Array = lobby.get(team_key, [])
+		for snapshot in roster:
+			if snapshot is Dictionary:
+				elo_width = maxf(elo_width, ROOM_TABLE_FONT.get_string_size(str(int(snapshot.get("elo", 0))), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x)
+	elo_width = ceilf(elo_width) + 6.0
+	# Keep the former nickname allocation even in a one-column viewport.
+	# The extra rating space must not leave only an avatar and party prefix.
+	var name_width := roundi(140.0 - badge_size - 3.0)
+	var identity_width := 140.0 + 3.0 + elo_width
 	var boards := HFlowContainer.new()
 	boards.name = "FaceitLiveBoard"
 	boards.add_theme_constant_override("h_separation",6)
@@ -3796,7 +3816,7 @@ func _build_live_board(parent: Control) -> void:
 		var columns := HBoxContainer.new()
 		columns.add_theme_constant_override("separation", ROOM_COLUMN_GAP)
 		box.add_child(columns)
-		var player_heading := _match_metric("PLAYER / ELO", 140, Color("#a8a8a8"))
+		var player_heading := _match_metric("PLAYER / ELO", identity_width, Color("#a8a8a8"))
 		player_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		player_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		columns.add_child(player_heading)
@@ -3827,7 +3847,8 @@ func _build_live_board(parent: Control) -> void:
 			var snapshot: Dictionary = team[i%5] if team.size() == 5 else {}
 			var identity := str(p["id"])
 			var party: Dictionary=parties.get(identity,{})
-			var player := _profile_button(identity, Matchroom.MatchParties.prefix(party)+str(p["name"]), 24, 140)
+			var elo := int(snapshot.get("elo", 0))
+			var player := _profile_button(identity, Matchroom.MatchParties.prefix(party)+str(p["name"]), 24, name_width)
 			ClubBadge.attach_recorded(self,player,p,lobby)
 			player.custom_minimum_size.y = 24 if compact else 30
 			player.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
@@ -3842,19 +3863,34 @@ func _build_live_board(parent: Control) -> void:
 			player.add_theme_color_override("font_disabled_color", FACEIT_ORANGE if own else TEXT)
 			player.add_theme_color_override("font_color", NPCParties.tint(lobby,identity,FACEIT_ORANGE if own else TEXT))
 			player.add_theme_color_override("font_disabled_color", NPCParties.tint(lobby,identity,FACEIT_ORANGE if own else TEXT))
-			player.tooltip_text = "%s · %d ELO" % [p["name"], int(snapshot.get("elo", 0))]
+			player.tooltip_text = "%s · %d ELO" % [p["name"], elo]
 			Matchroom.MatchParties.decorate(player,party,ui_language=="ru")
 			var prospect := Attributes.prospect_kind(snapshot) if load("res://scripts/link_faceit_connections.gd").person_fields_visible(career,snapshot) else ""
+			var identity_parent: Control = row
 			if not prospect.is_empty():
 				var identity_stack := VBoxContainer.new()
 				identity_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				identity_stack.custom_minimum_size.x = 140
+				identity_stack.custom_minimum_size.x = identity_width
 				identity_stack.add_theme_constant_override("separation",0)
 				row.add_child(identity_stack)
-				LevelBadge.attach(identity_stack,player,int(snapshot.get("elo",-1)),ui_language=="ru",140.0,badge_size,int(snapshot.get("rank",0)),badge_size)
-				_add_prospect_badge(identity_stack,prospect)
-			else:
-				LevelBadge.attach(row,player,int(snapshot.get("elo",-1)),ui_language=="ru",140.0,badge_size,int(snapshot.get("rank",0)),badge_size)
+				identity_parent = identity_stack
+			var name_row := HBoxContainer.new()
+			name_row.name = "FaceitLevelName"
+			name_row.custom_minimum_size.x = identity_width
+			name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_row.add_theme_constant_override("separation", 3)
+			identity_parent.add_child(name_row)
+			if elo >= 100:
+				name_row.add_child(LevelBadge.make(elo, ui_language=="ru", badge_size, int(snapshot.get("rank", 0)), badge_size))
+			name_row.add_child(player)
+			var rating := _match_metric(str(elo), elo_width, Color("#eeeeee"))
+			rating.name = "FaceitScoreboardElo"
+			rating.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			rating.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+			rating.accessibility_name = "%d ELO" % elo
+			name_row.add_child(rating)
+			if not prospect.is_empty():
+				_add_prospect_badge(identity_parent,prospect)
 			var cells: Array[Control] = [player]
 			for j in range(widths.size()):
 				var muted := (j + 1) in [RoomColumn.ROLE, RoomColumn.GEAR]
@@ -3939,10 +3975,7 @@ func _refresh_live_details() -> void:
 		if i < purchases.size():
 			var buy: Dictionary = purchases[i]
 			gear = "%s · $%d%s" % [buy.get("weapon","—"), int(buy.get("cash_end",0)), " · S" if bool(buy.get("saved", false)) else ""]
-		var lobby: Dictionary = room_result.get("lobby", {})
-		var team: Array = lobby.get("ours" if i < 5 else "theirs", [])
-		var snapshot: Dictionary = team[i%5] if team.size() == 5 else {}
-		var nickname := Matchroom.MatchParties.prefix(parties.get(str(p["id"]),{})) + ("%s  ·  %d" % [p.get("name","Player"), int(snapshot.get("elo", 0))])
+		var nickname := Matchroom.MatchParties.prefix(parties.get(str(p["id"]),{})) + str(p.get("name","Player"))
 		if not match_busy and int(room_result.get("mvp_index",-1)) == i:
 			nickname += " ★"
 		# Use the recorded counters; no kills or an absent counter means no percentage.
@@ -5549,6 +5582,19 @@ func _build_menu() -> void:
 	animations.button_pressed = animate_pages
 	animations.toggled.connect(func(enabled: bool): _set_ui_preferences(ui_language, ui_scale, enabled))
 	settings.add_child(animations)
+	var autosave := HFlowContainer.new()
+	autosave.add_theme_constant_override("h_separation",12)
+	autosave.add_theme_constant_override("v_separation",5)
+	settings.add_child(autosave)
+	var autosave_caption := _label(AutosavePreferencesUI.TITLE,16,TEXT,true)
+	autosave_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	autosave.add_child(autosave_caption)
+	autosave.add_child(AutosavePreferencesUI.career_option(
+		Callable(self,"get_autosave_interval_minutes"),Callable(self,"set_autosave_interval_minutes")))
+	var autosave_hint := _label(AutosavePreferencesUI.HINT,13,MUTED,false)
+	autosave_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	settings.add_child(autosave_hint)
+	_add_ordinary_clock_option(settings)
 	var music_panel := _card(views[1],"","",0)
 	var music_ui := MusicUI.new()
 	music_ui.language = ui_language
@@ -5574,6 +5620,33 @@ func _build_menu() -> void:
 	quit_button.disabled=closing_career or close_requested or _close_save_failed
 	quit_button.tooltip_text="Безопасное завершение сессии с сохранением"
 	session_actions.add_child(quit_button)
+
+
+func _add_ordinary_clock_option(content: Container) -> void:
+	var option := CheckButton.new()
+	option.name = "CareerOrdinaryFastPaint"
+	option.text = "Эксперимент: быстрые часы ×32 / MAX"
+	option.accessibility_name = option.text
+	option.focus_mode = Control.FOCUS_ALL
+	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	option.custom_minimum_size.y = 42
+	var explanation := "На обычных ×32 и MAX показывает подтверждённые минуты сразу, иногда по несколько за раз. Расчёт игры не ускоряется."
+	option.tooltip_text = explanation
+	option.accessibility_description = explanation
+	option.set_pressed_no_signal(_ordinary_eager_paint_opt_in)
+	content.add_child(option)
+	var hint := _label(explanation,13,MUTED,false)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(hint)
+	option.toggled.connect(func(enabled: bool) -> void:
+		if enabled==_ordinary_eager_paint_opt_in: return
+		if closing_career or close_requested or OrdinaryClockPrefs.store(enabled)!=OK:
+			option.set_pressed_no_signal(_ordinary_eager_paint_opt_in)
+			hint.text="Не удалось сохранить настройку. "+explanation
+			return
+		_ordinary_eager_paint_opt_in=enabled
+		hint.text=explanation
+	)
 
 
 func _set_ui_preferences(_language: String, _scale: float, animations: bool, persist: bool = true) -> void:
@@ -6349,10 +6422,24 @@ func _sample_runtime_memory() -> bool:
 	_note_ui_stall("memory_probe",started)
 	return true
 
+func get_autosave_interval_minutes() -> int:
+	return autosave_interval_minutes
+
+func set_autosave_interval_minutes(minutes: int) -> void:
+	if not GameSettings.valid_autosave_interval(minutes) or minutes==autosave_interval_minutes or closing_career or close_requested: return
+	if GameSettings.save_autosave_interval_minutes(minutes,settings_path)!=OK:
+		push_warning("Не удалось сохранить интервал автосохранения.")
+		return
+	autosave_interval_minutes=minutes
+	# A preference change starts one fresh wall-clock window, never a save
+	# or backlog replay. Already owned writes/explicit exits keep their path.
+	if startup_complete and next_autosave_ms>0:
+		next_autosave_ms=GameSettings.autosave_next_after(Time.get_ticks_msec(),autosave_interval_minutes)
+
 # Only this path admits gameplay checkpoints. Its callers are settled
 # boundaries: the idle main loop and completed planner/DM steps.
 func _periodic_checkpoint(before_capture: Callable = Callable()) -> bool:
-	if not startup_complete or career.is_empty() or closing_career or close_requested or _close_save_failed or get_tree().paused:
+	if not startup_complete or career.is_empty() or closing_career or close_requested or _close_save_failed or get_tree().paused or clock_step_active or _player_boundary_pending:
 		return false
 	if Engine.get_process_frames() <= _autosave_after_frame: return false
 	# Never combine diagnostic sampling and a save snapshot in the same frame.
@@ -6363,7 +6450,7 @@ func _periodic_checkpoint(before_capture: Callable = Callable()) -> bool:
 	# The deadline is absolute real time. Defer without copying while unsafe;
 	# once admitted, even a failed attempt consumes this interval.
 	if SaveManager.autosave_deferred(career): return false
-	next_autosave_ms = now + AUTOSAVE_INTERVAL_MS
+	next_autosave_ms=GameSettings.autosave_next_after(now,autosave_interval_minutes)
 	if before_capture.is_valid(): before_capture.call()
 	var started:=Time.get_ticks_usec()
 	var queued:=SaveManager.queue_autosave(career)
@@ -6788,7 +6875,8 @@ func _draw_idle_minute() -> void:
 	var pending := _minute_committed-_minute_shown
 	if pending<=0: return
 	var now := Time.get_ticks_usec()
-	if pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
+	var eager := _ordinary_eager_paint_opt_in and (clock_speed==CLOCK_MAX_SPEED or clock_speed==32.0)
+	if not eager and pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
 	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
 	# it must not produce a burst of overdue numbers on successive frames.
 	var late := now-_minute_next_us
@@ -6797,7 +6885,7 @@ func _draw_idle_minute() -> void:
 	_minute_next_us=now+spacing-carry
 	# This is a bounded presentation step, not a limit on the next
 	# authority transaction or on the exact position shown after Pause.
-	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,IDLE_DISPLAY_BATCH)
+	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,IDLE_DISPLAY_BATCH,eager)
 
 	var day := floori(float(_minute_shown)/1440.0)+1
 	var minute := posmod(_minute_shown,1440)

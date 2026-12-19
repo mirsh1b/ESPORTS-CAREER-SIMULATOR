@@ -16,6 +16,21 @@ const GREEN := Color("#87d3ac")
 const CLEAR := Color.TRANSPARENT
 var board:Control
 
+func request_initial_focus(target: Control) -> void:
+	# Navigation can replace this whole title view before the next layout.
+	# Do not call grab_focus on a detached widget or steal a user's choice.
+	if is_instance_valid(target): _focus_if_current.call_deferred(weakref(target))
+
+func _focus_if_current(target: WeakRef) -> void:
+	if not is_inside_tree() or not is_visible_in_tree() or is_queued_for_deletion(): return
+	var control := target.get_ref() as Control
+	if not is_instance_valid(control) or not control.is_inside_tree() or not control.is_visible_in_tree(): return
+	if not is_ancestor_of(control) or control.is_queued_for_deletion() or control.focus_mode==FOCUS_NONE: return
+	if control is BaseButton and control.disabled: return
+	var current := get_viewport().gui_get_focus_owner()
+	if is_instance_valid(current) and is_ancestor_of(current): return
+	control.grab_focus()
+
 func begin(settings:bool) -> void:
 	var local_theme := Theme.new()
 	local_theme.default_font = REG

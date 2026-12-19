@@ -11,13 +11,15 @@ const Stats=preload("res://scripts/pro_stats.gd")
 const Index=preload("res://scripts/hltv_statistics/series_index.gd")
 const UI=preload("res://scripts/interface_ui.gd")
 const PER_PAGE:=10
+const STAT_FONT:=20
+const STAT_GAP:=4
+const NAME_MIN:=112.0
 const CELLS:=[
-	["Карт",40,34,"Сыгранные карты"],
-	["K / D / A",85,74,"Убийства / смерти / ассисты"],
-	["HS%",56,45,"Доля убийств в голову"],
-	["ADR",52,43,"Урон за раунд"],
-	["KAST",61,51,"Доля раундов с убийством, ассистом, выживанием или разменом"],
-	["RTG",54,44,"Средний рейтинг по картам игрока"],
+	["K","Убийства"], ["D","Смерти"], ["A","Ассисты"],
+	["ADR","Урон за раунд"],
+	["KAST","Доля раундов с убийством, ассистом, выживанием или разменом"],
+	["RTG","Средний рейтинг по картам игрока"],
+	["HS%","Доля убийств в голову"],
 ]
 
 static func _flow(parent:Control)->HFlowContainer:
@@ -66,33 +68,15 @@ static func _plate(parent:Control,color:Color,edge:Color,padding:int,gap:int)->V
 	parent.add_child(panel)
 	return Sheet.row(panel,gap,false) as VBoxContainer
 
-static func _team_side(parent:Control,tag:String,won:bool,send:Callable,narrow:bool)->void:
-	var stack:=Sheet.row(parent,6,false)
-	stack.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var size:=Vector2(43,43) if narrow else Vector2(62,62)
-	var crest:=Art.view(Art.logo(tag),size)
-	crest.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-	stack.add_child(crest)
-	var name:=Names.club_display_name(tag)
-	var b:=Sheet.button(stack,name,send.bind("group",{"key":"team","name":tag}),"Статистика команды: "+name,16 if narrow else 18)
-	b.clip_text=true
-	b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	b.custom_minimum_size.y=30
-	b.add_theme_color_override("font_color",K.WHITE if won else K.INK)
-	if won:
-		Sheet.text(stack,"ПОБЕДА",12,K.GREEN,true,-1,K.MID)
-	else:
-		# Equal heights keep crests and club buttons aligned across the score.
-		Sheet.text(stack," ",12,K.MUTED,false,-1,K.MID)
-
-static func _hero(parent:Control,entry:Dictionary,send:Callable,can_open_event:bool,narrow:bool)->void:
-	var maps:Array=entry.get("games",[])
-	var hero:=preload("res://scripts/hltv_design.gd").hero_body(parent,str(maps.front().get("map","Nuke")) if not maps.is_empty() else "Nuke",16)
-	hero.add_theme_constant_override("separation",8)
+static func _summary(parent:Control,entry:Dictionary,send:Callable,can_open_event:bool)->void:
+	var hero:=_plate(parent,K.BG,K.LINE,7,3)
+	hero.name="HLTVSeriesSummary"
 	var event:=str(entry.event)
 	var context:="%s · %s · %s"%[Meta.tier(entry),Meta.Calendar.date_text(int(entry.day)),
 		"Финал" if entry.final else "Официальная встреча"]
-	Sheet.text(hero,context,13,K.MUTED,true,-1,K.MID).tooltip_text=context
+	var caption:=Sheet.text(hero,context,16,K.MUTED,true,-1,K.MID)
+	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	caption.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	if can_open_event and not str(entry.cup_key).is_empty():
 		var event_link:=Sheet.button(hero,event+"  ↗",send.bind("group",{"key":"event","name":event,"cup_key":entry.cup_key}),"Открыть розыгрыш: "+event,16)
 		event_link.name="HLTVSeriesCupLink"
@@ -101,22 +85,28 @@ static func _hero(parent:Control,entry:Dictionary,send:Callable,can_open_event:b
 		event_link.custom_minimum_size.y=31
 	else:
 		Sheet.text(hero,event,16,K.WHITE,true,-1,K.MID)
-	var row:=Sheet.row(hero,8)
+	var row:=Sheet.row(hero,5)
 	var a:=str(entry.a)
 	var b:=str(entry.b)
 	var winner:=str(entry.winner)
-	_team_side(row,a,a==winner,send,narrow)
+	var left:=_club(row,a,send)
+	left.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	left.alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	left.add_theme_color_override("font_color",K.GREEN if winner==a else K.INK)
 	var score:=VBoxContainer.new()
-	score.custom_minimum_size.x=96.0 if narrow else 144.0
+	score.custom_minimum_size.x=110.0
 	score.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	score.add_theme_constant_override("separation",1)
+	score.add_theme_constant_override("separation",0)
 	row.add_child(score)
 	var result:=Sheet.row(score,2)
-	Sheet.text(result,str(entry.a_maps),34 if narrow else 56,K.GREEN if winner==a else K.WHITE,true,-1,K.MID)
-	Sheet.text(result,":",22,K.MUTED,true)
-	Sheet.text(result,str(entry.b_maps),34 if narrow else 56,K.GREEN if winner==b else K.WHITE,true,-1,K.MID)
-	Sheet.text(score,"BO%d · ЗАВЕРШЕНА"%entry.length,12,K.MUTED,true,-1,K.MID)
-	_team_side(row,b,b==winner,send,narrow)
+	Sheet.text(result,str(entry.a_maps),26,K.GREEN if winner==a else K.WHITE,true,-1,K.MID)
+	Sheet.text(result,":",20,K.MUTED,true)
+	Sheet.text(result,str(entry.b_maps),26,K.GREEN if winner==b else K.WHITE,true,-1,K.MID)
+	Sheet.text(score,"BO%d"%entry.length,16,K.MUTED,true,-1,K.MID)
+	var right:=_club(row,b,send)
+	right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	right.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	right.add_theme_color_override("font_color",K.GREEN if winner==b else K.INK)
 
 static func _tab(parent:Control,title:String,tip:String,action:Callable,selected:bool,available:bool=true)->Button:
 	var b:=Sheet.button(parent,title,action,tip,14)
@@ -156,7 +146,7 @@ static func build_tabs(parent:Control,entry:Dictionary,send:Callable,current:int
 		link.set_meta("map_winner",winner)
 
 static func build_report(ui,parent:Control,entry:Dictionary,records:Array,send:Callable,can_open_event:bool)->void:
-	var top:=_plate(parent,K.CARD,K.LINE,14,9)
+	var top:=_plate(parent,K.CARD,K.LINE,9,5)
 	top.name="HLTVSeriesReport"
 	if entry.is_empty():
 		Sheet.title(top,"Отчёт серии недоступен","info")
@@ -168,29 +158,64 @@ static func build_report(ui,parent:Control,entry:Dictionary,records:Array,send:C
 	for m:Dictionary in records:rounds+=int(m.rounds)
 	top.set_meta("series_rounds",rounds)
 	Sheet.title(top,"Статистика серии","cup")
-	var width:=UI.workspace_size(ui).x-48.0
-	_hero(top,entry,send,can_open_event,width<590.0)
+	_summary(top,entry,send,can_open_event)
 	build_tabs(top,entry,send)
 	if records.is_empty():
 		var expected:=int(entry.a_maps)+int(entry.b_maps)
 		_body(top,"Сохранилось протоколов: %d из %d. Общая таблица не показывается, пока нет всех карт серии."%[int(entry.present),expected])
 		return
 	_body(top,"Карт: %d  ·  Раундов: %d. ADR и KAST по сыгранным раундам каждого игрока, RTG — среднее по его картам."%[records.size(),rounds])
-	var columns:=Sheet.row(parent,10,width>=1140.0)
-	for tag in [str(entry.a),str(entry.b)]:
-		_team_table(columns,records,tag,tag==str(entry.winner),send,width<550.0)
+	var teams:=[str(entry.a),str(entry.b)]
+	var tables: Array = []
+	var widths: Array[float] = []
+	for i in CELLS.size():
+		widths.append(_stat_width(str(CELLS[i][0]),true))
+	for tag in teams:
+		var rows:=Stats.rankings(records,1,"","rating",tag)
+		tables.append(rows)
+		for p in rows:
+			var values:=_values(p)
+			for i in CELLS.size():
+				widths[i]=maxf(widths[i],_stat_width(values[i],i==5))
+	# Preserve one native row per player. Stack the two teams when necessary;
+	# below a single table's natural width, scroll the table, not its digits.
+	var table_width:=NAME_MIN + STAT_GAP*CELLS.size() + 20.0
+	for w in widths: table_width+=w
+	var scroll:=ScrollContainer.new()
+	scroll.name="HLTVSeriesScoreScroll"
+	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO
+	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	parent.add_child(scroll)
+	var columns:=Sheet.row(scroll,8,UI.workspace_size(ui).x>=2.0*table_width+8.0)
+	columns.name="HLTVSeriesScoreboards"
+	for i in teams.size():
+		var tag:String=teams[i]
+		_team_table(columns,tables[i],Index.optional_counts(records,tag),tag,tag==str(entry.winner),send,widths)
 
-static func _stat_cells(row:Control,values:Array,compact:bool,rating:float=-1.0)->void:
+static func _stat_width(value:String,strong:bool)->float:
+	var font: Font = K.BOLD if strong else K.REG
+	return ceilf(font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,STAT_FONT).x)+6.0
+
+static func _values(p:Dictionary)->Array[String]:
+	return [str(p.kills),str(p.deaths),str(p.assists),"%.1f"%p.adr,"%.1f%%"%p.kast,"%.2f"%p.rating,
+		"%.1f%%"%p.hs_pct if int(p.kills)>0 else "—"]
+
+static func _stat_cells(row:Control,values:Array,widths:Array[float],rating:float=-1.0)->void:
+	var header:=values.is_empty()
 	for i in CELLS.size():
 		var col:Array=CELLS[i]
-		var hue:=K.MUTED if rating<0.0 else (Sheet.rating_ink(rating) if i==5 else K.INK)
-		var cell:=Sheet.text(row,str(col[0]) if values.is_empty() else str(values[i]),13 if values.is_empty() else 14,hue,
-			values.is_empty() or i==5,int(col[2] if compact else col[1]),K.MID)
-		cell.tooltip_text=str(col[3])
+		var hue:=K.MUTED if header else (Sheet.rating_ink(rating) if i==5 else K.INK)
+		var value:=str(col[0]) if header else str(values[i])
+		var cell:=Sheet.text(row,value,STAT_FONT,hue,header or i==5,int(widths[i]),K.MID)
+		cell.name="HLTVSeriesStat"+str(i)
+		cell.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		cell.tooltip_text=str(col[1]) if header else "%s: %s"%[col[1],value]
 		cell.mouse_filter=Control.MOUSE_FILTER_PASS
 
-static func _team_table(parent:Control,records:Array,tag:String,won:bool,send:Callable,compact:bool)->void:
-	var panel:=_plate(parent,K.CARD,K.LINE,9,4)
+static func _team_table(parent:Control,all:Array,extra:Dictionary,tag:String,won:bool,send:Callable,widths:Array[float])->void:
+	var panel:=_plate(parent,K.CARD,K.LINE,6,2)
 	panel.name="HLTVSeriesTeam_"+tag
 	var title:=Sheet.row(panel,8)
 	title.custom_minimum_size.y=34
@@ -199,34 +224,30 @@ static func _team_table(parent:Control,records:Array,tag:String,won:bool,send:Ca
 	club_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	club_link.custom_minimum_size.y=32
 	if won:Sheet.text(title,"ПОБЕДА",12,K.GREEN,true,74,K.MID)
-	var header:=Sheet.row(panel,3)
-	header.custom_minimum_size.y=23
-	if not compact:Sheet.text(header,"  Игрок",13,K.MUTED,true,-1)
-	_stat_cells(header,[],compact)
-	var all:=Stats.rankings(records,1,"","rating",tag)
-	var extra:=Index.optional_counts(records,tag)
+	# Header and body share their horizontal insets so the values sit under
+	# precisely the same columns at either width.
+	var header:=Sheet.row(_plate(panel,K.CARD,K.CLEAR,4,0),STAT_GAP)
+	header.custom_minimum_size.y=24
+	var heading:=Sheet.text(header,"Игрок",STAT_FONT,K.MUTED,true,-1)
+	heading.custom_minimum_size.x=NAME_MIN
+	_stat_cells(header,[],widths)
 	for i in all.size():
 		var p:Dictionary=all[i]
 		var line:=_plate(panel,K.BG if i%2==0 else K.HIGH,K.CLEAR,4,0)
-		var row:=Sheet.row(line,3)
-		var profile:=Sheet.button(row,str(p.name),send.bind("player",{"id":p.id,"name":p.name}),"Профиль HLTV: "+str(p.name),15)
+		var row:=Sheet.row(line,STAT_GAP)
+		var counts:Dictionary=extra.get(p.id,{})
+		var details:="Карт: %d · Дуэли %s:%s · 2+ %s · Клатчи %s · Флеш-ассисты %s"%[
+			p.maps,_count(counts,Stats.OPENING_WINS),_count(counts,Stats.OPENING_LOSSES),_count(counts,Stats.MULTI),
+			_count(counts,Stats.CLUTCH_WINS),_count(counts,Stats.FLASH_ASSISTS)]
+		var profile:=Sheet.button(row,str(p.name),send.bind("player",{"id":p.id,"name":p.name}),"Профиль HLTV: "+str(p.name)+"\n"+details,17)
 		profile.name="HLTVSeriesPlayer_"+str(p.id)
 		profile.clip_text=true
 		profile.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		profile.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		profile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		profile.custom_minimum_size.y=29
+		profile.custom_minimum_size=Vector2(NAME_MIN,28)
 		profile.set_meta("series_stat",{"kills":p.kills,"rounds":p.rounds,"deaths":p.deaths,"assists":p.assists,"adr":p.adr,"kast":p.kast})
-		var kda:="%d / %d / %d"%[p.kills,p.deaths,p.assists]
-		var values:=[str(p.maps),kda,"%.1f%%"%p.hs_pct if int(p.kills)>0 else "—","%.1f"%p.adr,"%.1f%%"%p.kast,"%.2f"%p.rating]
-		_stat_cells(Sheet.row(line,3) if compact else row,values,compact,float(p.rating))
-		var counts:Dictionary=extra.get(p.id,{})
-		var extra_line:=Sheet.text(line,"Дуэли %s:%s  ·  2+ %s  ·  Клатчи %s  ·  Флеш-ассисты %s"%
-			[_count(counts,Stats.OPENING_WINS),_count(counts,Stats.OPENING_LOSSES),_count(counts,Stats.MULTI),
-				_count(counts,Stats.CLUTCH_WINS),_count(counts,Stats.FLASH_ASSISTS)],13,K.MUTED,false,-1)
-		extra_line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		extra_line.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-		extra_line.custom_minimum_size.y=21
+		_stat_cells(row,_values(p),widths,float(p.rating))
 
 static func _count(counts:Dictionary,key:int)->String:
 	var value:Variant=counts.get(key)

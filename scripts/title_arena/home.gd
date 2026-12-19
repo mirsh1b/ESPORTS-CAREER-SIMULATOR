@@ -74,7 +74,11 @@ func build(slots:Array,latest:int,pending:bool=false) -> void:
 	local_status=label("Локальная карьера",19,SUB,BOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	local.add_child(local_status)
 	_chain()
-	if not pending and not nav.is_empty(): nav[0].grab_focus.call_deferred()
+	if not pending:
+		for control in nav:
+			if control is BaseButton and control.disabled: continue
+			request_initial_focus(control)
+			break
 
 func _chain() -> void:
 	for i in nav.size():

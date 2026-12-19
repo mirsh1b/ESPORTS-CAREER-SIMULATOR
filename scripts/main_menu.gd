@@ -1247,6 +1247,7 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 	var previous_scale := get_window().content_scale_factor
 	candidate.hide()
 	candidate.set("preferences_path", preferences_path)
+	candidate.set("settings_path",settings_path)
 	_loading_phase("startup_0","Чтение и восстановление сохранения…","Декодирование данных, проверка и необходимые миграции.","Этап 1 / 11")
 	tree.root.add_child(candidate)
 	# _ready now yields during the staged career initialization. A single
@@ -1549,8 +1550,10 @@ func _build_settings() -> void:
 	music_panel.add_child(music_ui)
 
 
-func _apply_settings() -> void:
-	var values := {"mode": display_options.selected, "resolution": resolution_options.selected, "fps": fps_options.selected, "vsync": vsync_toggle.button_pressed, "volume": roundi(volume_slider.value)}
+func _apply_settings(autosave_minutes: int=-1) -> void:
+	var chosen: Variant=autosave_minutes if Settings.valid_autosave_interval(autosave_minutes) else settings_values.get(Settings.AUTOSAVE_INTERVAL_KEY)
+	var values := {"mode": display_options.selected, "resolution": resolution_options.selected, "fps": fps_options.selected, "vsync": vsync_toggle.button_pressed, "volume": roundi(volume_slider.value),
+		Settings.AUTOSAVE_INTERVAL_KEY:Settings.normalize_autosave_interval(chosen)}
 	if not Settings.save_settings(values, settings_path):
 		status = "Не удалось сохранить настройки."
 		_show_view("SETTINGS")

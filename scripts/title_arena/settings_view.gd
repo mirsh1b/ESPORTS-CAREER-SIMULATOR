@@ -4,6 +4,7 @@ const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Toggle = preload("res://scripts/title_arena/switch.gd")
 const Volume = preload("res://scripts/title_arena/slider.gd")
 const Cover = preload("res://scripts/title_arena/artwork.gd")
+const AutosavePreferencesUI = preload("res://scripts/autosave_preferences_ui.gd")
 const LEFT:=134
 const RIGHT:=1132
 const W:=867
@@ -15,6 +16,7 @@ signal radio_requested(kind:String,value:int)
 var display_options:OptionButton
 var resolution_options:OptionButton
 var fps_options:OptionButton
+var autosave_options:OptionButton
 var vsync_toggle:CheckButton
 var animation_toggle:CheckButton
 var volume_slider:HSlider
@@ -54,7 +56,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	var center := ColorRect.new()
 	center.color=Color("#354560aa")
 	center.mouse_filter=MOUSE_FILTER_IGNORE
-	pos(center,1066,266,1,692)
+	pos(center,1066,266,1,716)
 	_heading(LEFT,260,"Экран","monitor")
 	_text(LEFT,331,"Режим окна")
 	display_options = _choice("MenuDisplayMode","Режим окна",["Оконный","Развёрнутый","Полноэкранный"],values.mode,LEFT+W-OPTIONS_W,331)
@@ -71,12 +73,20 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	rule(609,LEFT,W)
 	_text(LEFT,627,"Вертикальная синхронизация")
 	vsync_toggle=_toggle("MenuVSync","Вертикальная синхронизация",values.vsync,LEFT+W-72,627)
-	_heading(LEFT,740,"Интерфейс","layers")
-	_text(LEFT,810,"Анимации страниц")
-	animation_toggle=_toggle("MenuAnimations","Анимации страниц",values.animations,LEFT+W-72,810)
-	rule(887,LEFT,W)
-	_text(LEFT,905,"Масштаб интерфейса")
-	pos(label(InterfaceUI.SCALE_LABELS[0],22,SUB,BOLD,HORIZONTAL_ALIGNMENT_RIGHT),LEFT+W-240,905,237,59)
+	_heading(LEFT,704,"Интерфейс","layers")
+	_text(LEFT,762,"Анимации страниц")
+	animation_toggle=_toggle("MenuAnimations","Анимации страниц",values.animations,LEFT+W-72,762)
+	rule(829,LEFT,W)
+	_text(LEFT,835,"Масштаб интерфейса")
+	pos(label(InterfaceUI.SCALE_LABELS[0],22,SUB,BOLD,HORIZONTAL_ALIGNMENT_RIGHT),LEFT+W-240,835,237,59)
+	rule(901,LEFT,W)
+	_text(LEFT,909,AutosavePreferencesUI.TITLE)
+	pos(label(AutosavePreferencesUI.SHORT_HINT,17,SUB),LEFT,953,480,28)
+	var selected := AutosavePreferencesUI.index_for(int(values.get(AutosavePreferencesUI.KEY,AutosavePreferencesUI.DEFAULT_MINUTES)))
+	autosave_options=_choice("MenuAutosaveInterval",AutosavePreferencesUI.TITLE,AutosavePreferencesUI.labels(),selected,LEFT+W-OPTIONS_W,914)
+	AutosavePreferencesUI.prepare(autosave_options)
+	AutosavePreferencesUI.title_tooltip(autosave_options)
+	autosave_options.disabled=not values.has(AutosavePreferencesUI.KEY)
 	_heading(RIGHT,260,"Звук","sound")
 	volume_slider=_volume("MenuMasterVolume","Общая громкость",RIGHT,336,values.volume)
 	_heading(RIGHT,457,"Саундтрек","music")
@@ -101,7 +111,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 		nav[i].focus_next=nav[i].get_path_to(next)
 		nav[i].focus_previous=nav[i].get_path_to(nav[posmod(i-1,nav.size())])
 	_refresh_tab_order()
-	display_options.grab_focus.call_deferred()
+	request_initial_focus(display_options)
 
 func _heading(x:int,y:int,text:String,kind:String) -> void:
 	var r := hbox(18)
@@ -194,7 +204,9 @@ func _refresh_tab_order() -> void:
 	fps_options.focus_previous=fps_options.get_path_to(display_options if resolution_options.disabled else resolution_options)
 
 func _commit() -> void:
-	commit_requested.emit({"mode":display_options.selected,"resolution":resolution_options.selected,"fps":fps_options.selected,"vsync":vsync_toggle.button_pressed,"animations":animation_toggle.button_pressed,"volume":roundi(volume_slider.value)})
+	commit_requested.emit({"mode":display_options.selected,"resolution":resolution_options.selected,"fps":fps_options.selected,
+		"vsync":vsync_toggle.button_pressed,"animations":animation_toggle.button_pressed,"volume":roundi(volume_slider.value),
+		AutosavePreferencesUI.KEY:AutosavePreferencesUI.selected_minutes(autosave_options)})
 
 func _music(music:Dictionary) -> void:
 	var art_frame:=Panel.new()

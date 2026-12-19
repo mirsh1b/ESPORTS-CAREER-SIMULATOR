@@ -11,13 +11,15 @@ const COMMUNITY := ["MIXES","GENERATIONS","NEWS"]
 const Nav = preload("res://scripts/hltv_teams/navigation.gd")
 const MapMeta = preload("res://scripts/hltv_statistics/map_meta.gd")
 const News = preload("res://scripts/hltv_teams/news_live.gd")
-const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],["MIXES","Миксы",109]]
+const ALL_TEAMS := "ALL_TEAMS"
+const TIER_NAV := [["T3","Регион",145],["T2","Претенденты",202],["T1","Элита",138],[ALL_TEAMS,"Все команды",176],["MIXES","Миксы",109]]
 const SORT := [["rank","По месту в мире"],["rating","По силе состава"],["wins","По победам"],["titles","По трофеям"],["name","По названию"],["points","По очкам"],["elo","По ср. ELO"]]
 const CYCLE_HELP := "После 16 выпусков кубков две лучшие команды T3 и T2 поднимаются, две худшие из T1 и T2 вылетают.\nПо три участия на клуб: 100 / 60 / 25 очков за место, без множителя тира.\nПри равенстве: победы в сериях, разница карт, разница раундов, жеребьёвка."
 const POINTS_HELP := "Очки: до 112 игровых дней по сохранённому архиву.\nЧемпион: T1 — 300, T2 — 100, T3 — 50. Суммарный вклад T2 и T3 — не более 240.\nТрофеи указаны за всю карьеру."
 const RANK_HELP := "Место среди клубов всех тиров. Фильтры и поиск не меняют места.\nПри равенстве очков учитываются трофеи, затем сила состава и тег.\n"+POINTS_HELP
 const LEFT_TOP := 136.0
 const FOOT := 63.0
+const BASE_MIN_HEIGHT := 730.0
 const METRICS := ["rank","name","points","rating","elo"]
 var data: Dictionary
 var view_state: Dictionary
@@ -95,9 +97,16 @@ func _rebuild() -> void:
 	# canvas_items + expand: size comes from the scroll container, including the browser inset.
 	width=K.content_width(size.x)
 	pad=(size.x-width)/2.0
-	height=clampf(size.y-244+trim,775,1360)
-	leftw=roundf(width*(0.596 if board else 0.373))
-	rightw=width-leftw-26
+	var compact_all:=not board and tier==ALL_TEAMS and width<1240
+	# Keep the team's search/sort and the linked club action wide enough on
+	# the compact aggregate. The existing outer browser scroll owns access
+	# to the one selected detail below; individual tier screens stay intact.
+	var visual_height:=minf(size.y,get_viewport_rect().size.y) if compact_all else size.y
+	height=clampf(visual_height-244+trim,775,1360)
+	leftw=width if compact_all else roundf(width*(0.596 if board else 0.373))
+	rightw=width if compact_all else width-leftw-26
+	var minimum:=211+2*height+24 if compact_all else BASE_MIN_HEIGHT
+	if custom_minimum_size.y!=minimum: custom_minimum_size.y=minimum
 	_navigation()
 	if tier!="NEWS": _heading()
 	if tier in COMMUNITY:
@@ -111,7 +120,7 @@ func _rebuild() -> void:
 	left=K.block(self,pad,211,leftw,height,K.CARD,K.LINE,16)
 	right=Control.new()
 	add_child(right)
-	K.place(right,pad+leftw+26,211,rightw,height)
+	K.place(right,pad if compact_all else pad+leftw+26,211+height+14 if compact_all else 211,rightw,height)
 	_filters()
 	_table_header()
 	list=ScrollContainer.new()
@@ -167,25 +176,32 @@ func _heading() -> void:
 		return
 	var title:="Рейтинг клубов" if board else "Команды"
 	var start:=530 if board else 310
-	K.txt(self,title,pad,103,start-7,83,53,K.WHITE,true)
-	var x:=pad+start
+	# Keep every tier and Mixes reachable when the new fourth tab cannot
+	# fit beside the admission panel. The directory body need not move.
+	var stacked:=not board and width<1740
+	var small:=stacked and width<850
+	K.txt(self,title,pad,92 if stacked else 103,start-7,58 if stacked else 83,40 if stacked else 53,K.WHITE,true)
+	var tabs_y:=149 if stacked else 116
+	var x:=pad if stacked else pad+start
 	var opts: Array=[["","Все тиры",135]]+TIER_NAV.slice(0,3) if board else TIER_NAV
 	var current:=str(_state().get("tier","")) if board else tier
-	var total:=0
-	for entry in opts: total+=int(entry[2])+4+(37 if width>2300 else 0)
-	K.block(self,x,116,total+8,58,Color("#101b29"),K.LINE,11)
+	var nominal:=0.0
+	for entry in opts: nominal+=float(entry[2])+(37 if width>2300 else 0)
+	var factor:=minf(1.0,(width-8-4*opts.size())/nominal) if stacked else 1.0
+	K.block(self,x,tabs_y,nominal*factor+4*opts.size()+8,58,Color("#101b29"),K.LINE,11)
 	x+=6
 	for entry in opts:
 		var k:=str(entry[0])
-		var w:=float(entry[2])+(37 if width>2300 else 0)
+		var w:=(float(entry[2])+(37 if width>2300 else 0))*factor
 		var active:=current==k
-		var b:=K.btn(self,entry[1],x,122,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
+		var b:=K.btn(self,entry[1],x,tabs_y+6,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
 		b.name="PageSection_"+k
+		b.set_meta("hltv_tier_active",active)
 		if k in ["T1","T2","T3"]:
 			b.tooltip_text += "\n"+CYCLE_HELP
-			K.txt(b,k,16,0,34,46,22 if width>2300 else 19,K.SKY if active else K.MUTED,true)
-			K.txt(b,entry[1],53,0,w-58,46,22 if width>2300 else 18,K.WHITE if active else K.MUTED,active)
-		else: K.txt(b,entry[1],0,0,w,46,22 if width>2300 else 18,K.WHITE if active else K.MUTED,active,K.MID)
+			K.txt(b,k,9 if small else 16,0,29 if small else 34,46,15 if small else (22 if width>2300 else 19),K.SKY if active else K.MUTED,true)
+			K.txt(b,entry[1],35 if small else 53,0,w-(39 if small else 58),46,14 if small else (22 if width>2300 else 18),K.WHITE if active else K.MUTED,active)
+		else: K.txt(b,entry[1],0,0,w,46,16 if small else (22 if width>2300 else 18),K.WHITE if active else K.MUTED,active,K.MID)
 		x+=w+4
 	var edge:=pad+width
 	if board:
@@ -193,20 +209,27 @@ func _heading() -> void:
 		K.txt(self,"Очки за 112 игровых дней",edge-380,116,380,34,19,K.INK,true,K.END)
 		K.txt(self,"По сохранённому архиву турниров",edge-380,148,380,24,16,K.MUTED,false,K.END)
 		return
-	if tier=="MIXES":
-		K.txt(self,"Любительские команды    /    %d"%data.source.size(),edge-580,116,580,58,19,K.MUTED,false,K.END)
+	var shift:= -22.0 if stacked else 0.0
+	if tier==ALL_TEAMS or tier=="MIXES":
+		var caption:="%d клубов · T1–T3"%data.teams.size() if tier==ALL_TEAMS else "Миксы · %d"%data.source.size()
+		var count:=K.txt(self,caption,edge-276,116+shift,276,54,18,K.MUTED,false,K.END)
+		count.name="HLTVTeamsScopeCount"
 		return
 	var elo:=int(data.elo)
 	var gate:=int(data.tiers[tier])
 	var need:=maxi(0,gate-elo)
 	var accent:=K.GREEN if need==0 else K.GOLD
 	x=edge-594
-	K.icon(self,"shield" if need==0 else "lock",x,128,24,accent)
-	K.txt(self,"Допуск открыт" if need==0 else "До допуска: %d ELO"%need,x+36,114,221,42,18,K.INK,true)
-	K.txt(self,"%d / %d"%[elo,gate],x+245,114,117,42,17,K.MUTED,false,K.END)
-	K.block(self,x+36,161,326,5,K.LINE,K.CLEAR,3)
-	K.block(self,x+36,161,326*clampf(float(elo)/maxi(1,gate),0,1),5,accent,K.CLEAR,3)
-	var cup:=K.btn(self,"Открыть кубок "+tier,edge-191,117,191,56,_send.bind("CUP",{"tier":tier,"label":tier}),K.SELECTED,Color("#2b527b"),10,Color("#21496f"))
+	if not small:
+		K.icon(self,"shield" if need==0 else "lock",x,128+shift,24,accent)
+		K.txt(self,"Допуск открыт" if need==0 else "До допуска: %d ELO"%need,x+36,114+shift,221,42,18,K.INK,true)
+		K.txt(self,"%d / %d"%[elo,gate],x+245,114+shift,117,42,17,K.MUTED,false,K.END)
+		K.block(self,x+36,161+shift,326,5,K.LINE,K.CLEAR,3)
+		K.block(self,x+36,161+shift,326*clampf(float(elo)/maxi(1,gate),0,1),5,accent,K.CLEAR,3)
+	var tip:="Открыть кубок "+tier
+	if small: tip+="\n"+("Допуск открыт" if need==0 else "До допуска: %d ELO"%need)
+	var cup:=K.btn(self,tip,edge-191,117+shift,191,56,_send.bind("CUP",{"tier":tier,"label":tier}),K.SELECTED,Color("#2b527b"),10,Color("#21496f"))
+	cup.name="HLTVTierCup"
 	K.icon(cup,"cup",18,15,25,K.SKY)
 	K.txt(cup,"Кубок "+tier,55,0,106,56,19,K.WHITE,true)
 	K.icon(cup,"open",154,18,19,K.SKY)
@@ -357,7 +380,7 @@ func _refresh(reset: bool=true) -> void:
 	var tag:=str(state.get("tier","")) if board else tier
 	var pool:Array=[]
 	for club in data.teams:
-		if not tag.is_empty() and club.tier!=tag: continue
+		if not tag.is_empty() and tag!=ALL_TEAMS and club.tier!=tag: continue
 		if not query.is_empty() and not (str(club.name).to_lower().contains(query) or str(club.tag).to_lower().contains(query)):
 			if board or not club.lineup.any(func(player: Dictionary): return str(player.name).to_lower().contains(query)): continue
 		pool.append(club)
@@ -558,9 +581,11 @@ func _pager(first: int,per: int,pages: int) -> void:
 	K.block(foot,0,0,leftw,1,K.LINE)
 	var page:=int(_state().page)
 	var scope:=str(_state().get("tier","")) if board else tier
-	var label:="Все тиры" if scope.is_empty() else scope
+	var label:="Все команды" if scope==ALL_TEAMS else ("Все тиры" if scope.is_empty() else scope)
 	var range_text:="%s   ·   Клубы %d–%d из %d"%[label,first+1 if _filtered_count else 0,first+rows.size(),_filtered_count]
-	K.txt(foot,range_text,30,1,285,FOOT,17,K.INK,true)
+	if scope==ALL_TEAMS: range_text="%s · %d–%d из %d"%[label,first+1 if _filtered_count else 0,first+rows.size(),_filtered_count]
+	var count:=K.txt(foot,range_text,30,1,285,FOOT,17,K.INK,true)
+	count.name="HLTVSceneCount"
 	var note:="По %d на странице"%per
 	if not scope.is_empty() or _filtered_count<data.teams.size():
 		note="Места по всем тирам"
@@ -578,6 +603,7 @@ func _pager(first: int,per: int,pages: int) -> void:
 	for i in 2:
 		var disabled:=page==0 if i==0 else page+1>=pages
 		var b:=K.btn(foot,"Назад" if i==0 else "Далее",leftw-110+i*46,11,39,39,_turn.bind(-1 if i==0 else 1),K.DARK,K.LINE)
+		b.name="HLTVScenePrevious" if i==0 else "HLTVSceneNext"
 		b.disabled=disabled
 		K.icon(b,"prev" if i==0 else "chev",10,10,19,K.DIM if disabled else K.WHITE)
 

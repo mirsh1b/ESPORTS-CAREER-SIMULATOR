@@ -58,6 +58,7 @@ const _COMBAT_COUNTERS := ["k","d","hs"]
 const _SAMPLE_COUNTERS := ["sample_k","sample_d","sample_hs","sample_minutes","sample_density","sample_opposition"]
 const COMPARISON_WINDOWS := 24
 const PLAYER_COMPARISON_WINDOWS := 96
+const RECORD_SCOPE_CAP := 8000
 # Contact tempo changes encounter frequency, not the underlying skill score.
 const CAREER_TEMPO := {"AGGRESSIVE":1.30,"PRECISION_AWP":0.87,"COMPLETE":1.0,"RIFLE_PRECISION":1.04,"POSITIONAL":0.90,"TEAM_SUPPORT":0.93,"TACTICIAN":0.96}
 # Effective encounter cadence includes repositioning and time between shots.
@@ -1482,8 +1483,58 @@ static func _migrate_combat_records(s: Dictionary) -> void:
 			if participant is Dictionary: _reset_sample(participant)
 	s["combat_records_version"] = 2
 
+static func _scope_prune_reference(scopes: Dictionary,keys: Array) -> Array:
+	keys.sort_custom(func(a,b): return _better(scopes[b],scopes[a]))
+	return keys
+
+# Scopes keep exactly the original weakest-first ordering. Project the
+# integer fields once when mature saves cross the cap, rather than decode
+# dictionary records at every comparison. The index sort starts in the
+# very same insertion order and evaluates the same comparator, including
+# ties; do not replace this with a new alphabetical tie-breaker.
+static func _scope_prune_order(scopes: Dictionary,remove_count: int) -> Array:
+	var keys:=scopes.keys()
+	var n:=keys.size()
+	var kills:=PackedInt64Array()
+	var deaths:=PackedInt64Array()
+	if kills.resize(n)!=OK or deaths.resize(n)!=OK:
+		return _scope_prune_reference(scopes,keys)
+	var weakest: int=-1
+	var tied:=false
+	for i in range(n):
+		var raw: Variant=scopes[keys[i]]
+		if not raw is Dictionary:
+			return _scope_prune_reference(scopes,keys)
+		var k: Variant=raw.get("k",0)
+		var d: Variant=raw.get("d",0)
+		if not _scope_order_number(k) or not _scope_order_number(d):
+			return _scope_prune_reference(scopes,keys)
+		kills[i]=int(k)
+		deaths[i]=int(d)
+		if remove_count!=1 or str(raw.get("id",""))=="you": continue
+		if weakest<0 or kills[i]<kills[weakest] or (kills[i]==kills[weakest] and deaths[i]>deaths[weakest]):
+			weakest=i
+			tied=false
+		elif kills[i]==kills[weakest] and deaths[i]==deaths[weakest]:
+			tied=true
+	# A unique non-player minimum is independent of every tie, even if a
+	# protected player's record sorts before it.
+	if weakest>=0 and not tied:
+		return [keys[weakest]]
+	var slots: Array=range(n)
+	slots.sort_custom(func(a: int,b: int): return kills[a]<kills[b] if kills[a]!=kills[b] else deaths[a]>deaths[b])
+	var ordered:= []
+	ordered.resize(n)
+	for i in range(n): ordered[i]=keys[int(slots[i])]
+	return ordered
+
+static func _scope_order_number(value: Variant) -> bool:
+	# Leave unexpected imports and unusual conversions to the reference
+	# comparator. Ordinary save int and finite float counters are exact.
+	return value is int or (value is float and is_finite(value) and absf(value)<9.22e18)
+
 static func _prune_records(s: Dictionary,day: int) -> void:
-	if int(s.get("records_pruned_day",-1))==day and s["record_scopes"].size()<=8000:
+	if int(s.get("records_pruned_day",-1))==day and s["record_scopes"].size()<=RECORD_SCOPE_CAP:
 		return
 	s["records_pruned_day"] = day
 	for key in s["record_days"].keys():
@@ -1491,11 +1542,9 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 			s["record_days"].erase(key)
 	# Bound long generational saves while keeping the player's own PBs.
 	var scopes: Dictionary = s["record_scopes"]
-	if scopes.size()>8000:
-		var keys := scopes.keys()
-		keys.sort_custom(func(a,b): return _better(scopes[b],scopes[a]))
-		for key in keys:
-			if scopes.size()<=8000:
+	if scopes.size()>RECORD_SCOPE_CAP:
+		for key in _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP):
+			if scopes.size()<=RECORD_SCOPE_CAP:
 				break
 			if str(scopes[key].get("id",""))!="you":
 				RecordPodium.removing(s,scopes[key],WEAPONS)

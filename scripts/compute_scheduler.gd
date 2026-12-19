@@ -232,13 +232,26 @@ static func begin_cooperative(work: Callable,count: int,requested: int,priority:
 	if count<=0 or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return {}
 	return {"ticket":_submit(work,count,requested,priority,label),"work":work,"joined":false}
 
+# One extra chance to collect short jobs in the current idle flush. Never
+# enqueue a deferred polling loop: slow jobs still give the renderer a frame.
+class _IdleProbe:
+	signal reached
+	func wake() -> void:
+		reached.emit()
+
 static func finish_cooperative(handle: Dictionary,tree: SceneTree) -> void:
 	if handle.is_empty() or bool(handle.get("joined",false)): return
 	var ticket: Dictionary=handle["ticket"]
 	var work: Callable=handle["work"]
 	# The owner must join even when a pause/close was requested mid-step.
+	var probe_idle:=tree!=null and int(ticket["priority"])==WORLD
 	while not _done(ticket):
-		if tree!=null: await tree.process_frame
+		if probe_idle:
+			probe_idle=false
+			var probe:=_IdleProbe.new()
+			probe.wake.call_deferred()
+			await probe.reached
+		elif tree!=null: await tree.process_frame
 		else: OS.delay_usec(500)
 	for index in range(_fallback_start(ticket),int(ticket["count"])):
 		work.call(index)

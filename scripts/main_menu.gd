@@ -1517,7 +1517,7 @@ func _build_settings() -> void:
 	resolution_options.disabled = int(settings_values["mode"]) != 0
 	display_options.item_selected.connect(func(index: int) -> void: resolution_options.disabled = index != 0)
 	right.add_child(_label("PERFORMANCE / AUDIO", 18, LIME))
-	fps_options = _option(right, "FPS limit", ["60", "120", "144", "240", "Unlimited"], int(settings_values["fps"]))
+	fps_options = _option(right, "FPS limit", Settings.fps_labels(), int(settings_values["fps"]))
 	vsync_toggle = CheckButton.new()
 	vsync_toggle.text = _t("Vertical sync")
 	vsync_toggle.button_pressed = bool(settings_values["vsync"])

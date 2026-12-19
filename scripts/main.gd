@@ -219,7 +219,8 @@ var pro_live_skip_requested := false
 const CLOCK_SPEEDS := [1.0, 5.0]
 const DM_WATCH_SPEEDS := [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0]
 const DM_EXTRA_SPEED := 3.0
-const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
+const CLOCK_MAX_SPEED := 0.0 # No artificial delay; each transaction still advances three minutes.
+var _max_pacing := preload("res://scripts/calendar/max_clock_pacing.gd").new()
 const CLOCK_FALLBACK_SPEED := 1.0
 const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
@@ -6578,7 +6579,12 @@ func _periodic_checkpoint(before_capture: Callable = Callable()) -> bool:
 	return true
 
 
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_PAUSED or what==NOTIFICATION_DISABLED:
+		_max_pacing.stop()
+
 func _exit_tree() -> void:
+	_max_pacing.stop()
 	ComputeScheduler.stop_dispatcher()
 	if is_instance_valid(Soundtrack): Soundtrack.set_radio_embedded(false)
 	Chronicle.clear_index()
@@ -6798,6 +6804,7 @@ func _clock_control_feedback() -> void:
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 
 func _pause_clock(_save: bool = true, user_input: bool = false) -> void:
+	_max_pacing.stop()
 	if has_meta("party_waiting"): remove_meta("party_waiting")
 	clock_running = false
 	clock_accumulator = 0.0
@@ -6807,7 +6814,16 @@ func _pause_clock(_save: bool = true, user_input: bool = false) -> void:
 		_refresh_clock()
 
 
+func _max_clock_running() -> bool:
+	if not startup_complete or career.is_empty() or closing_career or close_requested or _close_save_failed: return false
+	if _player_boundary_pending or _clock_input_recent() or match_busy or planner_running: return false
+	if activity_busy:
+		if activity_name=="REST": return rest_speed==0
+		return activity_name=="END DAY / SLEEP" and morning_speed==MorningSkipSpeed.MAXIMUM and not _morning_cancel
+	return clock_running and clock_speed==CLOCK_MAX_SPEED and not is_instance_valid(role_choice_window) and not has_node("RestOptions")
+
 func _process(delta: float) -> void:
+	_max_pacing.update(_max_clock_running())
 	if not startup_complete or career.is_empty():
 		return
 	if closing_career or _close_save_failed:
@@ -6845,8 +6861,8 @@ func _process(delta: float) -> void:
 	# All screens advance one full round-sized step. Same game-time rate,
 	# no five-round bursts on ordinary career pages.
 	var quantum := 3
-	# MAX removes the real-time wait, not simulation boundaries: it advances
-	# one exact 3-minute step per frame and never runs overlapping mutations.
+	# MAX may run several iterations between draws. Each transaction still
+	# settles before the next one and checks for input and saves above.
 	if _flush_live_page_refresh(): return
 	var rate:=_normalize_ordinary_clock()
 	if rate==CLOCK_MAX_SPEED:

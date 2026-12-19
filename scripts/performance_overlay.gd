@@ -16,7 +16,8 @@ var values: Dictionary = {}
 var meters: Dictionary = {}
 var cpu_previous := PackedInt64Array()
 var sample_due := 0.0
-var fps_due := 0.0
+var fps_sample_us := 0
+var fps_draws := 0
 var probe: Dictionary = {}
 var probe_kind := ""
 var probe_age := 0.0
@@ -31,6 +32,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build()
 	panel.hide()
+	RenderingServer.frame_post_draw.connect(_on_frame_drawn)
 	set_process(false)
 
 func _input(event: InputEvent) -> void:
@@ -46,7 +48,10 @@ func _input(event: InputEvent) -> void:
 		if panel.visible:
 			cpu_previous.clear()
 			sample_due = 0.0
-			fps_due = 0.0
+			fps_sample_us = Time.get_ticks_usec()
+			fps_draws = 0
+			fps_value.text = "—"
+			fps_detail.text = "FPS"
 			_set_metric("CPU", -1.0)
 			_set_metric("GPU", -1.0)
 			values["ОЗУ"].text = "—"
@@ -157,10 +162,13 @@ func _set_ram(bytes: int) -> void:
 	if bytes>=0: peak_observed_ram=maxi(peak_observed_ram,bytes)
 	values["ПИК ОЗУ"].text="%.2f ГиБ"%(float(peak_observed_ram)/1073741824.0) if peak_observed_ram>0 else "—"
 
-func _process(delta: float) -> void:
+func _on_frame_drawn() -> void:
+	# MAX may service several worker completions between two actual draws.
+	if not panel.visible: return
+	fps_draws+=1
 	var now := Time.get_ticks_usec()
 	if frame_last_us < 0:
-		# Anchor at the first process callback, not halfway through input.
+		# Anchor at the first draw, not halfway through input.
 		frame_peak_due = now + FRAME_WINDOW_US
 	else:
 		frame_peak_ms = maxf(frame_peak_ms,float(now-frame_last_us)/1000.0)
@@ -169,10 +177,13 @@ func _process(delta: float) -> void:
 			frame_peak_ms = 0.0
 			frame_peak_due = now + FRAME_WINDOW_US
 	frame_last_us = now
-	fps_due -= delta
-	if fps_due <= 0.0:
-		fps_due = 0.4
-		var fps := roundi(Engine.get_frames_per_second())
+
+func _process(delta: float) -> void:
+	var now:=Time.get_ticks_usec()
+	if now-fps_sample_us>=400000:
+		var fps := roundi(fps_draws*1000000.0/(now-fps_sample_us))
+		fps_draws=0
+		fps_sample_us=now
 		fps_value.text = str(fps)
 		fps_value.add_theme_color_override("font_color", GREEN if fps >= 60 else (AMBER if fps >= 30 else RED))
 		fps_detail.text = "FPS  /  ≈%.1f мс" % (1000.0 / fps) if fps > 0 else "FPS"

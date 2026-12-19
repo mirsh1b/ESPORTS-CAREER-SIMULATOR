@@ -71,7 +71,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	_display_changed(values.mode)
 	rule(514,LEFT,W)
 	_text(LEFT,531,"Ограничение FPS")
-	fps_options=_choice("MenuFpsLimit","Ограничение FPS",["60","120","144","240","Без ограничений"],values.fps,LEFT+W-OPTIONS_W,531)
+	fps_options=_choice("MenuFpsLimit","Ограничение FPS",preload("res://scripts/game_settings.gd").fps_labels(),values.fps,LEFT+W-OPTIONS_W,531)
 	rule(609,LEFT,W)
 	_text(LEFT,627,"Вертикальная синхронизация")
 	vsync_toggle=_toggle("MenuVSync","Вертикальная синхронизация",values.vsync,LEFT+W-72,627)

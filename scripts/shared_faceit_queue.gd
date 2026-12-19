@@ -215,7 +215,8 @@ static func _scan_banned(c: Dictionary,id: String,day: int,inputs: _ScanInputs) 
 	# positive. Keep account aliases resolved on every actual lookup.
 	return int(inputs.bans.get(Moderation.identity(id),0))>inputs.bans_after
 
-static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null) -> void:
+static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null, checked: Variant = null) -> void:
+	if checked!=null: checked.clear()
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
 	# The smooth caller owns the simulation; a conflicting queue mutation
@@ -274,6 +275,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
 		for id in entries.keys():
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
+				if checked!=null: checked.clear()
 				inputs=null
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
@@ -284,9 +286,12 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			var person := _indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
 			if _scan_banned(c,owner_key,day,inputs) or not Activity.can_play(c,person,day,minute,false,inputs.fixtures):
 				_leave_owner(s,owner_key,now)
+			elif checked!=null and indexed:
+				checked[owner_key]=person
 		if staged:
 			var current := state(c)
 			if current!=original:
+				if checked!=null: checked.clear()
 				if int(current["tick"])<=tick:
 					refresh(c,day,minute,busy_ids,excluded,null,profile,null,live_owners)
 				return

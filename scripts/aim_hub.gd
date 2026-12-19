@@ -1525,7 +1525,17 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 			lock.lock()
 			results[index]=result
 			lock.unlock()
-		await Scheduler.run_cooperative(execute,sessions.size(),Scheduler.capacity(),tree,Scheduler.WORLD,"Independent NPC AIM duels")
+		# Use the remaining MAX slice for one bounded duel (at most 25
+		# rounds) while the pool computes its peers. Only private sessions
+		# are touched; the coordinator still publishes in pairing order.
+		var capacity:=Scheduler.capacity()
+		if dispatch!=null and capacity>=2 and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
+			var last:=sessions.size()-1
+			var handle:=Scheduler.begin_cooperative(execute,last,capacity-1,Scheduler.WORLD,"Independent NPC AIM duels")
+			execute.call(last)
+			await Scheduler.finish_cooperative(handle,tree)
+		else:
+			await Scheduler.run_cooperative(execute,sessions.size(),capacity,tree,Scheduler.WORLD,"Independent NPC AIM duels")
 		# Publish each duel exactly once, in the original pairing order.
 		var frame:=Time.get_ticks_usec()
 		for index in range(jobs.size()):

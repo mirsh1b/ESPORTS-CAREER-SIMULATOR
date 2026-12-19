@@ -47,7 +47,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var settings: Dictionary = menu.get("settings_values")
-	if settings != {"mode": 1, "resolution": 1, "vsync": true, "fps": 1, "volume": 35, "autosave_interval_minutes": 10}:
+	if settings != {"mode": 1, "resolution": 1, "vsync": false, "fps": 4, "volume": 35, "autosave_interval_minutes": 10}:
 		push_error("Malformed settings were not recovered: " + str(settings))
 		quit(1)
 		return

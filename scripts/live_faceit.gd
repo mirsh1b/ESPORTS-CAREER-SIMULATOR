@@ -469,8 +469,11 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	if not _ensure_runtime_population(career): return
 	var live_owners: Dictionary={}
 	var busy:=World.live_busy_ids(career,live_owners)
+	# Only reuse same-poll cleanup results until the next yield. New arrivals,
+	# pending offers, replaced owners and retry scans need the full check.
+	var checked: Dictionary={}
 	if tree != null:
-		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners)
+		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners,checked if dispatch!=null else null)
 	else:
 		Queue.refresh(career,day,at,[],excluded,null,{},null,live_owners)
 	var clock_driven := bool(career.get("clock_faceit_v2",false))
@@ -500,11 +503,13 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		for p in career["faceit_players"]: by_id[str(p["id"])] = p
 	for owner in Queue.entries_of(career).keys():
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			checked.clear()
 			await tree.process_frame
 			slice_started=Time.get_ticks_usec()
 		if busy.has(owner) or excluded_owners.has(owner): continue
 		var p: Dictionary = by_id.get(owner,{})
-		if p.is_empty() or Moderation.banned(career,str(owner),day) or not Activity.can_play(career,p,day,at): continue
+		if p.is_empty() or Moderation.banned(career,str(owner),day): continue
+		if not is_same(checked.get(owner),p) and not Activity.can_play(career,p,day,at): continue
 		var profile := Accounts.background_profile(career,p,day,aliases,at) if clock_driven or contracts.has(owner) or career.get("darknet_service",{}).get("npc_helpers",{}).has(owner) else Accounts.primary_profile(p)
 		if profile.is_empty() or Moderation.banned(career,str(profile["id"]),day): continue
 		if DarknetDuo.loan(profile):

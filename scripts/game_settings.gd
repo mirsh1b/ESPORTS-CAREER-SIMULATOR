@@ -2,7 +2,12 @@ extends RefCounted
 
 const PATH := "user://next_round_settings.cfg"
 const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
-const FPS_LIMITS := [60, 120, 144, 240, 0]
+const FPS_LIMITS := [60, 144, 240, 300, 500]
+const DEFAULT_FPS_INDEX := 4
+const FPS_SCHEMA := 2
+
+static func fps_labels() -> Array:
+	return FPS_LIMITS.map(func(limit): return str(limit))
 const UNCONFIRMED_DISPLAY := Vector2i(-1, -1)
 const AUTOSAVE_INTERVAL_KEY := "autosave_interval_minutes"
 const AUTOSAVE_INTERVAL_MINUTES := [5,10,15]
@@ -22,7 +27,7 @@ static var _confirmed_display := UNCONFIRMED_DISPLAY
 static var _display_generation := 0
 
 static func defaults() -> Dictionary:
-	return {"mode": 1, "resolution": 2, "vsync": true, "fps": 1, "volume": 100,
+	return {"mode": 1, "resolution": 2, "vsync": false, "fps": DEFAULT_FPS_INDEX, "volume": 100,
 		AUTOSAVE_INTERVAL_KEY:DEFAULT_AUTOSAVE_INTERVAL_MINUTES}
 
 static func load_settings(path: String = PATH) -> Dictionary:
@@ -38,7 +43,13 @@ static func load_settings(path: String = PATH) -> Dictionary:
 			values[key] = stored
 	values["mode"] = clampi(int(values["mode"]), 0, 2)
 	values["resolution"] = clampi(int(values["resolution"]), 0, RESOLUTIONS.size() - 1)
-	values["fps"] = clampi(int(values["fps"]), 0, FPS_LIMITS.size() - 1)
+	# Legacy indices referred to a different list. Switch every old profile
+	# to the new default once; subsequent saved selections take precedence.
+	if config.get_value("settings","fps_schema",0)!=FPS_SCHEMA:
+		values["fps"]=DEFAULT_FPS_INDEX
+		values["vsync"]=false
+	elif int(values["fps"])<0 or int(values["fps"])>=FPS_LIMITS.size():
+		values["fps"]=DEFAULT_FPS_INDEX
 	values["volume"] = clampi(int(values["volume"]), 0, 100)
 	values["vsync"] = bool(values["vsync"])
 	values[AUTOSAVE_INTERVAL_KEY]=normalize_autosave_interval(values[AUTOSAVE_INTERVAL_KEY])
@@ -46,6 +57,7 @@ static func load_settings(path: String = PATH) -> Dictionary:
 
 static func save_settings(values: Dictionary, path: String = PATH) -> bool:
 	var config := ConfigFile.new()
+	config.set_value("settings","fps_schema",FPS_SCHEMA)
 	var fallback:=defaults()
 	for key in fallback:
 		var value: Variant=values.get(key,fallback[key])

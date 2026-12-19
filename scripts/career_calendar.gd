@@ -297,9 +297,22 @@ class _ClockFrame:
 	func scan_deadline() -> int:
 		return started_us+SCAN_US if started_us>0 else Time.get_ticks_usec()+4000
 
-# Only identity-derived arrival minutes may span MAX transactions. No NPC
-# dictionaries, waiting list, eligibility or simulation results live here.
+# The MAX clock owns this cache. Reuse only roster layout and deterministic
+# arrival slots. Never retain availability, waiting lists or decisions.
 class AimSchedule:
+	var roster: Array = []
+	var positions: Dictionary = {}
+	var profiles: Dictionary = {}
+	var roster_day := -1
+	var roster_births := -1
+
+	func matches(people: Array,day: int,births: int) -> bool:
+		if day!=roster_day or births!=roster_births or people.size()!=ids.size() or roster.size()!=ids.size(): return false
+		# Validate replacements and in-place reorders, even at equal size.
+		for i in range(people.size()):
+			if not is_same(people[i],roster[i]) or people[i].get("id")!=ids[i]: return false
+		return true
+
 	var ids: Array = []
 	var hour := -1
 	var due: Dictionary = {}
@@ -402,6 +415,11 @@ class DispatchIndex:
 		_valid=false
 		revision+=1
 		dm_routes=[]
+		if aim.matches(people,day,births):
+			by_id=aim.profiles
+			slot_of=aim.positions
+			_valid=true
+			return true
 		by_id={}
 		slot_of={}
 		for slot in range(_count):
@@ -414,6 +432,11 @@ class DispatchIndex:
 		# Dictionary keys preserve insertion order. Compare all IDs, even
 		# for a reordered or replaced roster with exactly the same size.
 		aim.bind_roster(slot_of.keys())
+		aim.roster=people.duplicate()
+		aim.roster_day=day
+		aim.roster_births=births
+		aim.positions=slot_of
+		aim.profiles=by_id
 		_valid=true
 		return true
 

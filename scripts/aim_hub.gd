@@ -455,24 +455,31 @@ static func _ambition_weight(c: Dictionary,p: Dictionary,day: int,cup: bool = fa
 	var stats: Dictionary=c.get("aim_hub",{}).get("npc_stats",{}).get(str(p.get("id","")),{})
 	return Activity.ambition_interest(p,day,"AIM_CUP" if cup else "AIM",int(stats.get(key,0)))
 
+const _DUEL_INTEREST_WEIGHTS := {"GRINDER":1.0,"FREE":0.30,"SEMI_PRO":0.28,"T3":0.265,"T2":0.125,"T1":0.060}
+const _CUP_INTEREST_WEIGHTS := {"GRINDER":1.0,"FREE":0.22,"SEMI_PRO":0.15,"T3":0.095,"T2":0.040,"T1":0.022}
+
 static func activity_weight(c: Dictionary, p: Dictionary, cup: bool = false, day: int = -2147483648, first_prize: int = 200) -> float:
 	var activity_day := int(c.get("day",1)) if day==-2147483648 else day
 	if p.has("retired_day") or Injuries.blocked(p,activity_day):
 		return 0.0
 	var group := activity_group(c,p)
-	var weights := {"GRINDER":1.0,"FREE":0.30,"SEMI_PRO":0.28,"T3":0.265,"T2":0.125,"T1":0.060} if not cup else {"GRINDER":1.0,"FREE":0.22,"SEMI_PRO":0.15,"T3":0.095,"T2":0.040,"T1":0.022}
+	var weights := _CUP_INTEREST_WEIGHTS if cup else _DUEL_INTEREST_WEIGHTS
 	var weight := float(weights[group])
 	# Stable individual interests, so not every free agent is an AIM grinder.
 	weight *= 0.75+float(posmod(str(p.get("id","")).hash(),51))/100.0
 	if group in ["T1","T2","T3"]:
 		var tag := str(p["career_life"]["club"])
 		var club: Dictionary = c.get("club_market",{}).get("clubs",{}).get(tag,{})
-		for deal in club.get("roster",[]):
-			if deal is Dictionary and str(deal.get("id",""))==str(p.get("id","")):
-				# Compare the actual winner prize with a week of salary.
-				if cup:
-					weight *= 0.15+0.85*clampf(float(first_prize)/maxf(float(first_prize),float(deal.get("daily",0))*7.0),0.0,1.0)
-				break
+		var roster: Variant=club.get("roster",[])
+		# Ordinary duels never read the matched salary. Keep the legacy
+		# iteration for unusual non-array data, and the original cup math.
+		if cup or not roster is Array:
+			for deal in roster:
+				if deal is Dictionary and str(deal.get("id",""))==str(p.get("id","")):
+					# Compare the actual winner prize with a week of salary.
+					if cup:
+						weight *= 0.15+0.85*clampf(float(first_prize)/maxf(float(first_prize),float(deal.get("daily",0))*7.0),0.0,1.0)
+					break
 	if cup:
 		weight *= clampf((60.0-float(Form.ensure(p)["fatigue"]))/30.0,0.0,1.0)
 	else:
@@ -809,7 +816,7 @@ static func _wants_evening_cup(c: Dictionary,p: Dictionary,reg: Dictionary,day: 
 	var roll := float(Activity.life_roll(p,day,"cup-choice/"+str(reg.get("id","")),10000))/10000.0
 	return roll<cup_willingness(c,p,reg,day,at,ceiling,field)
 
-static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: int, excluded: Array = [], first_prize: int = 200, max_elo: int = 0, prefer_special: bool = false, evening: Dictionary = {}) -> Array:
+static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: int, excluded: Array = [], first_prize: int = 200, max_elo: int = 0, prefer_special: bool = false, evening: Dictionary = {}, order_at_registration: bool = false) -> Array:
 	var candidates: Array = []
 	# One snapshot for this synchronous selection: no match can begin/end
 	# while the candidates are being collected. Preserve the same owner IDs,
@@ -821,7 +828,13 @@ static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: in
 	# the cap. No state changes for uncapped or empty candidate selections.
 	var aim_state: Dictionary = {}
 	var public_field := _cup_public_field(c,evening) if not evening.is_empty() else -1.0
-	for p in c.get("faceit_players",[]):
+	var roster: Variant=c.get("faceit_players",[])
+	# Only the evening opening asks for the entire filtered roster and then
+	# sorts it by actual signup minute and ID. A bounded selection must keep
+	# the random priority order, including its original tie behavior.
+	var all_arrivals: bool=order_at_registration and not evening.is_empty() and roster is Array and count>=roster.size()
+	var result: Array = []
+	for p in roster:
 		var id := str(p["id"])
 		if id in excluded or Moderation.banned(c,id) or Injuries.blocked(p,day):
 			continue
@@ -841,13 +854,19 @@ static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: in
 			# Once interested, all candidates compete for an arrival slot on
 			# equal terms; don't apply the old pro penalty a second time.
 			weight=1.0
-		var priority := -log(maxf(0.0000001,rng.randf()))/weight
+		var draw := rng.randf()
+		if all_arrivals:
+			# Retain the exact old RNG consumption and all eligibility work.
+			# The floating priority cannot affect the canonical signup order.
+			result.append(id)
+			continue
+		var priority := -log(maxf(0.0000001,draw))/weight
 		if evening.is_empty() and prefer_special and Special.is_identity(id) and Special.wants_cup(day):
 			if not id in World.live_ids(c) and not Activity.dm_busy(c,id,day,minute):
 				priority=-1.0
 		candidates.append({"id":id,"priority":priority})
+	if all_arrivals: return result
 	candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(a["priority"])<float(b["priority"]))
-	var result: Array = []
 	for i in range(mini(count,candidates.size())):
 		result.append(candidates[i]["id"])
 	return result
@@ -966,16 +985,23 @@ static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset:
 	var distance := 999999
 	var id := str(anchor.get("id","you"))
 	var target := _rating_from_state(s,anchor)
-	for j in range(pool.size()):
-		var i := posmod(offset+j,pool.size())
+	var human_rating: Variant=s.get("elo")
+	var current_rating: bool=int(s.get("rating_version",0))>=RATING_VERSION and s.get("npc_delta") is Dictionary and human_rating is int and human_rating>=0 and human_rating<=4000
+	var count:=pool.size()
+	for j in range(count):
+		var i := posmod(offset+j,count)
 		var peer: Dictionary=pool[i]
 		var peer_id:=str(peer.get("id",""))
-		if peer_id in ["",id]: continue
+		if peer_id.is_empty() or peer_id==id: continue
 		if (id=="you" and unavailable_to_human.has(peer_id)) or (peer_id=="you" and unavailable_to_human.has(id)): continue
 		var gap := absi(_rating_from_state(s,peer)-target)
 		if gap<distance:
 			index=i
 			distance=gap
+			# Zero cannot be beaten, and the original comparison retains
+			# the first tie in this exact wrapped order. Legacy ratings can
+			# normalize later profiles via Attributes.ensure: keep all of them.
+			if current_rating and gap==0: break
 	return index
 
 # One saved offer per career, shared by every browser tab and the coach.
@@ -1521,9 +1547,13 @@ static func _settle_npc_duel(c: Dictionary,s: Dictionary,a: Dictionary,b: Dictio
 	if not historical and money_wants(a,day,floori(float(duel_minute)/60.0)) and money_wants(b,day,floori(float(duel_minute)/60.0)) and _money_settle(c,str(a["id"]),str(b["id"]),5,won):
 		result["money_stake"] = 5
 		result["ranked"] = false
-	var expected := 1.0/(1.0+pow(10.0,float(rating(c,b)-a_rating)/400.0))
-	var delta := roundi(32.0*(float(int(won))-expected)) if bool(result["ranked"]) else 0
 	var b_rating := rating(c,b)
+	var expected := 1.0/(1.0+pow(10.0,float(b_rating-a_rating)/400.0))
+	var delta := roundi(32.0*(float(int(won))-expected)) if bool(result["ranked"]) else 0
+	# The current rating lookup is read-only after normalizing the ledger.
+	# No receipt or Elo depends on a second normalization before either
+	# profile is settled. Preserve the legacy Attributes.ensure path.
+	if int(s.get("rating_version",0))<RATING_VERSION: b_rating=rating(c,b)
 	result["day"] = day
 	result["a_name"] = str(a["name"])
 	_record_npc(c,a,won,delta,result,true)
@@ -1752,14 +1782,17 @@ static func _recruit_evening(c: Dictionary,reg: Dictionary) -> void:
 	reg["interest_version"]=6
 	# More people may consider registering than there are seats. They are
 	# private intentions, not entrants; a full cup closes their attempts.
-	var queue := _cup_candidates(c,rng,c.get("faceit_players",[]).size(),[],recruitment_prize(reg),int(reg.get("max_elo",0)),capacity==64,reg)
+	var queue := _cup_candidates(c,rng,c.get("faceit_players",[]).size(),[],recruitment_prize(reg),int(reg.get("max_elo",0)),capacity==64,reg,true)
 	var slots: Array=[]
 	var arrivals: Array=[]
-	var window := maxi(1,int(reg["close"])-int(reg["open"]))
+	var opens := int(reg["open"])
+	var day := int(reg.get("day",1))
+	var salt := "cup-arrival/"+str(reg["id"]) if not queue.is_empty() else ""
+	var window := maxi(1,int(reg["close"])-opens)
 	for raw in queue:
 		var id := str(raw)
-		var offset := Activity.life_roll({"id":id},int(reg.get("day",1)),"cup-arrival/"+str(reg["id"]),window)
-		arrivals.append({"id":id,"at":int(reg["open"])+offset})
+		var offset := Activity.life_roll({"id":id},day,salt,window)
+		arrivals.append({"id":id,"at":opens+offset})
 	arrivals.sort_custom(func(x:Dictionary,y:Dictionary)->bool: return int(x["at"])<int(y["at"]) if x["at"]!=y["at"] else str(x["id"])<str(y["id"]))
 	queue.clear()
 	for arrival in arrivals:
@@ -3180,7 +3213,38 @@ static func ladder(c: Dictionary) -> Array:
 	for p in c.get("faceit_players", []):
 		var stats: Dictionary = s["npc_stats"].get(p["id"],{})
 		rows.append({"id":p["id"],"name":p["name"],"elo":_rating_from_state(s,p),"ranked":legacy or int(stats.get("ranked_played",0))>0})
+	return _ordered_ladder(rows)
+
+static func _reference_ladder_order(rows: Array) -> Array:
 	rows.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if bool(a["ranked"])!=bool(b["ranked"]): return bool(a["ranked"])
 		return int(a["elo"])>int(b["elo"]) if int(a["elo"])!=int(b["elo"]) else str(a["id"])<str(b["id"]))
+	return rows
+
+# The visible ladder order is ranked first, Elo high to low, then literal
+# string ID (not localized display name). Give each exact unique ID a
+# lexical ordinal, and sort integers without Dictionary lookups in each
+# comparator. Old ambiguous rows keep the original engine tie behavior.
+static func _ordered_ladder(rows: Array) -> Array:
+	var n := rows.size()
+	if n<128 or n>65536: return _reference_ladder_order(rows)
+	var by_id := {}
+	for row in rows:
+		var id: Variant=row["id"]
+		if not id is String or by_id.has(id): return _reference_ladder_order(rows)
+		by_id[id]=row
+	var ids:=by_id.keys()
+	ids.sort()
+	var order:=PackedInt64Array()
+	if order.resize(n)!=OK: return _reference_ladder_order(rows)
+	for i in range(n):
+		var row: Dictionary=by_id[ids[i]]
+		var elo: Variant=row["elo"]
+		if not elo is int or elo<0 or elo>4000 or not row["ranked"] is bool:
+			return _reference_ladder_order(rows)
+		if i>0 and not ids[i-1]<ids[i]: return _reference_ladder_order(rows)
+		var band:=4000-int(elo)+(0 if row["ranked"] else 4001)
+		order[i]=band*n+i
+	order.sort()
+	for i in range(n): rows[i]=by_id[ids[order[i]%n]]
 	return rows

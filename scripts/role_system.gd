@@ -573,6 +573,33 @@ static func team_power(team: Array, plan: Dictionary, ct: bool) -> float:
 			total += 3.0
 	return total*0.9-float(plan.get("friction",0.0))*1.6
 
+# The prepared autonomous match needs both independent display advantages.
+# No shared profiles or interactive role edits occur between the two views.
+# Keep double precision and the original left-to-right order within each sum.
+static func live_team_powers(team: Array,plan: Dictionary) -> Array[float]:
+	if team.size()!=5: return [0.0,0.0]
+	for member in team:
+		var data: Dictionary=member.get("development",{}) if member.get("development",{}) is Dictionary else {}
+		var potential: Variant=data.get("potential",70.0)
+		if not _number(potential) or float(potential)<1.0 or not member.get("role","") in ROLES:
+			return [team_power(team,plan,true),team_power(team,plan,false)]
+	var ct_total := 0.0
+	var t_total := 0.0
+	var map_name := str(plan.get("map","MIRAGE"))
+	for p in team:
+		var role: String=p["role"]
+		# Recompute the now-current cap once: combat setup may have finished
+		# refreshing an aged profile after the original role negotiation.
+		var aptitude:=skill(p,role)
+		var difference:=aptitude-float(p.get("skill",34.0))
+		var ct_weight: float={"ENTRY":0.95,"AWP":1.4,"SUPPORT":1.15,"RIFLER":1.2,"IGL":1.3}.get(role,1.0)
+		var t_weight: float={"ENTRY":1.3,"AWP":1.15,"SUPPORT":1.2,"RIFLER":1.0,"IGL":1.35}.get(role,1.0)
+		ct_total+=difference*ct_weight
+		if p.get("ct_position","")==preferred_ct(map_name,role): ct_total+=3.0
+		t_total+=difference*t_weight
+	var friction:=float(plan.get("friction",0.0))
+	return [ct_total*0.9-friction*1.6,t_total*0.9-friction*1.6]
+
 static func event_weight(p: Dictionary, event: String) -> float:
 	var role := str(p.get("role","ENTRY"))
 	var aptitude := float(p.get("role_skill",p.get("skill",34.0)))

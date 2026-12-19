@@ -63,6 +63,7 @@ var round_terms_enabled := true
 # The autonomous LIVE engine owns its roster through the whole match. Leave
 # general-purpose/raw engine callers on the original round-local path.
 var owned_live_context := false
+var fast_live_incident_ranks := false
 var reuse_owned_live_factors := false
 var compact_owned_live_start := false
 var used_compact_live_start := false
@@ -330,8 +331,14 @@ func _start_match(career: Dictionary,map_name: String,seed: int,lobby: Dictionar
 	_reset_match_constants()
 	if int(meta_snapshot["serial"])>0: result["cs_meta_version"]=int(meta_snapshot["serial"])
 	if lobby.has("role_plan_ours"):
-		result["role_advantage_ct"] = RoleSystem.team_power(lobby["ours"],lobby["role_plan_ours"],true)-RoleSystem.team_power(lobby["theirs"],lobby["role_plan_theirs"],false)
-		result["role_advantage_t"] = RoleSystem.team_power(lobby["ours"],lobby["role_plan_ours"],false)-RoleSystem.team_power(lobby["theirs"],lobby["role_plan_theirs"],true)
+		if compact_start and compact_live_role_search:
+			var ours:=RoleSystem.live_team_powers(lobby["ours"],lobby["role_plan_ours"])
+			var theirs:=RoleSystem.live_team_powers(lobby["theirs"],lobby["role_plan_theirs"])
+			result["role_advantage_ct"]=ours[0]-theirs[1]
+			result["role_advantage_t"]=ours[1]-theirs[0]
+		else:
+			result["role_advantage_ct"] = RoleSystem.team_power(lobby["ours"],lobby["role_plan_ours"],true)-RoleSystem.team_power(lobby["theirs"],lobby["role_plan_theirs"],false)
+			result["role_advantage_t"] = RoleSystem.team_power(lobby["ours"],lobby["role_plan_ours"],false)-RoleSystem.team_power(lobby["theirs"],lobby["role_plan_theirs"],true)
 	return result
 
 func _reset_economy(amount: int) -> void:
@@ -1174,7 +1181,7 @@ func _check_incident() -> void:
 	if not incident_pending.is_empty(): return
 	var events: Array = result.get("incidents",[])
 	var board: Array = result.get("scoreboard",[])
-	var found := Incidents.candidate(board,[score[0],score[1]],result["rounds"].size(),incident_seed,events,interactive_incidents)
+	var found := Incidents.candidate(board,[score[0],score[1]],result["rounds"].size(),incident_seed,events,interactive_incidents,[],owned_live_context and fast_live_incident_ranks)
 	if found.is_empty(): return
 	var speaker := str(found["speaker"])
 	var target := str(found["target"])

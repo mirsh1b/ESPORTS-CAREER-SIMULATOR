@@ -53,17 +53,52 @@ static func _rank(board: Array,side: int) -> Array:
 		return a<b)
 	return indices
 
+# LIVE needs only the speaker and target, not a fully sorted team. Read the
+# same kills/damage order, retaining the lowest index for a best tie and
+# greatest index for a worst tie, exactly as _rank would.
+static func _rank_extremes(board: Array,side: int) -> Vector2i:
+	var first := -1
+	var last := -1
+	var first_kills := 0
+	var last_kills := 0
+	var first_damage := 0
+	var last_damage := 0
+	var count := 0
+	for i in range(board.size()):
+		var row: Dictionary=board[i]
+		if int(row.get("team",-1))!=side: continue
+		var kills:=int(row["kills"])
+		var damage:=int(row.get("damage",0))
+		if first<0 or kills>first_kills or (kills==first_kills and damage>first_damage):
+			first=i
+			first_kills=kills
+			first_damage=damage
+		if last<0 or kills<last_kills or (kills==last_kills and damage<=last_damage):
+			last=i
+			last_kills=kills
+			last_damage=damage
+		count+=1
+	return Vector2i(first,last) if count==5 else Vector2i(-1,-1)
+
 # Only compare same-team players and actual recorded performance.
 # "human" is excluded until the approved manual dialog is integrated.
-static func candidate(board: Array,score: Array,round_no: int,seed: int,history: Array,allow_human: bool = false,muted: Array = []) -> Dictionary:
+static func candidate(board: Array,score: Array,round_no: int,seed: int,history: Array,allow_human: bool = false,muted: Array = [],extremes_only: bool=false) -> Dictionary:
 	if board.size()!=10 or round_no<MIN_ROUNDS or history.size()>=MAX_EVENTS: return {}
 	if not history.is_empty() and round_no-int(history.back().get("round",0))<COOLDOWN_ROUNDS: return {}
 	for offset in range(2):
 		var side := (_roll(seed,round_no,"side")+offset)%2
-		var ranked := _rank(board,side)
-		if ranked.size()!=5: continue
-		var speaker_index := int(ranked[0])
-		var target_index := int(ranked[-1])
+		var speaker_index: int
+		var target_index: int
+		if extremes_only:
+			var pair:=_rank_extremes(board,side)
+			if pair.x<0: continue
+			speaker_index=pair.x
+			target_index=pair.y
+		else:
+			var ranked := _rank(board,side)
+			if ranked.size()!=5: continue
+			speaker_index=int(ranked[0])
+			target_index=int(ranked[-1])
 		var speaker: Dictionary = board[speaker_index]
 		var target: Dictionary = board[target_index]
 		var sid := str(speaker["id"])

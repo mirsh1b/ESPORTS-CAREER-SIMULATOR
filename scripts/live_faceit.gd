@@ -796,6 +796,7 @@ static func _start_engine(game: Dictionary, owns_inputs: bool=false) -> Simulato
 	# Only the modern autonomous LIVE engine borrows factors between rounds.
 	# Legacy replays and interactive/general-purpose engines remain unchanged.
 	match_engine.owned_live_context=_has_owned_live_context(frozen)
+	match_engine.fast_live_incident_ranks=match_engine.owned_live_context and OS.get_environment("NR_LIVE_INCIDENT_RANKS")!="0"
 	match_engine.reuse_owned_live_factors=match_engine.owned_live_context and OS.get_environment("NR_LIVE_CPU_FACTORS")!="0"
 	match_engine.compact_owned_live_start=match_engine.owned_live_context and OS.get_environment("NR_LIVE_NPC_START")!="0"
 	match_engine.compact_live_role_search=match_engine.owned_live_context and OS.get_environment("NR_LIVE_ROLE_SEARCH")!="0"

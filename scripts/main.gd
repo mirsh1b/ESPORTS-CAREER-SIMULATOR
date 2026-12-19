@@ -215,6 +215,7 @@ var pro_live_skip_requested := false
 const CLOCK_SPEEDS := [1.0, 2.0, 4.0, 8.0, 16.0, 32.0]
 const DM_EXTRA_SPEED := 3.0
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; one exact 3-minute simulation step per rendered frame.
+const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
 const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
@@ -6700,7 +6701,7 @@ func _begin_idle_minutes() -> void:
 	var start := _live_page_stamp()
 	var fresh := _minute_shown<0 or _minute_committed!=start
 	if fresh:
-		_minute_shown=start
+		_minute_shown=IdleDisplayEnvelope.accept_commit(_minute_shown,start)
 		_minute_committed=start
 		_minute_next_us=0
 	var nominal := 0 if is_zero_approx(clock_speed) else roundi(1000000.0/CLOCK_MINUTES_PER_SECOND/clock_speed)
@@ -6727,10 +6728,14 @@ func _idle_segment_committed(stamp: int) -> void:
 	_minute_committed=stamp
 	if not _idle_minutes_active(): return
 	if advanced<0 or advanced>IDLE_DISPLAY_BATCH:
-		# A forced jump is not a sample of the manual clock's speed.
-		_minute_shown=stamp
+		# A forced forward settlement is neither a visible jump nor a
+		# sample of this clock's regular speed (including finite ×32).
+		_minute_shown=IdleDisplayEnvelope.accept_commit(_minute_shown,stamp)
 		_minute_next_us=0
-		_minute_nominal_us=-1
+		if advanced<0: _minute_nominal_us=-1
+		_minute_sample_stamp=stamp
+		_minute_sample_frame=Engine.get_frames_drawn()
+		_minute_start_us=Time.get_ticks_usec()
 		return
 	# An event can split a transaction into 1+2 or 2+1. Make each confirmed
 	# minute available immediately, but measure only a whole batch.
@@ -6790,9 +6795,9 @@ func _draw_idle_minute() -> void:
 	var carry := late if late>0 and late<0.5*_minute_spacing_us else 0
 	var spacing := _minute_spacing_us if pending<=IDLE_DISPLAY_BATCH else roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/pending)
 	_minute_next_us=now+spacing-carry
-	# Never block the simulation. Coalesce only when the screen cannot keep
-	# up; at most one batch may remain behind the confirmed calendar.
-	_minute_shown+=maxi(1,pending-IDLE_DISPLAY_BATCH)
+	# This is a bounded presentation step, not a limit on the next
+	# authority transaction or on the exact position shown after Pause.
+	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,IDLE_DISPLAY_BATCH)
 
 	var day := floori(float(_minute_shown)/1440.0)+1
 	var minute := posmod(_minute_shown,1440)

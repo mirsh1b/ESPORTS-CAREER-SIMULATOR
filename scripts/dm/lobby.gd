@@ -71,7 +71,7 @@ func open_platform_profile(id: String) -> void:
 	ui.faceit_login_required=false
 	ui.set_meta("dm_platform_profile",id)
 	ui.set_meta("platform_transition","CYBERSHOKE")
-	tab("PROFILES")
+	switch_tab("PROFILES")
 	if is_instance_valid(ui.page_scroll): ui.page_scroll.set_deferred("scroll_vertical",0)
 
 
@@ -82,7 +82,7 @@ func back_from_platform_profile() -> void:
 	var scroll: int = int(ui.get_meta("dm_profile_return_scroll",0))
 	if ui.has_meta("dm_profile_return"): ui.remove_meta("dm_profile_return")
 	if ui.has_meta("dm_profile_return_scroll"): ui.remove_meta("dm_profile_return_scroll")
-	tab(target)
+	switch_tab(target)
 	if is_instance_valid(ui.page_scroll): ui.page_scroll.set_deferred("scroll_vertical",scroll)
 
 

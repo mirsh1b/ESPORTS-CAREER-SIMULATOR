@@ -186,7 +186,8 @@ func _title()->void:
 	var rail_y:=93.0 if cup_mode else 108.0
 	var rail_h:=48.0 if cup_mode else 58.0
 	var btn_h:=38.0 if cup_mode else 46.0
-	K.txt(self,"Результаты" if active=="results" else "Статистика",pad,rail_y if cup_mode else 94,310,rail_h if cup_mode else 83,34 if cup_mode else 44,K.WHITE,true)
+	var heading := K.txt(self,"Результаты" if active=="results" else "Статистика",pad,rail_y if cup_mode else 94,310,rail_h if cup_mode else 83,34 if cup_mode else 44,K.WHITE,true)
+	K.SiteArt.heading(heading,K.BLUE)
 	var x:=pad+314
 	var rail:=K.block(self,x,rail_y,943,rail_h,Color("#101b29"),K.LINE,11)
 	rail.name="HLTVOverviewMetrics"
@@ -195,7 +196,7 @@ func _title()->void:
 		var key:=str(item[0])
 		var w:=float(item[2])
 		var on:=key==active
-		var b:=K.btn(rail,item[1],x,(rail_h-btn_h)/2,w,btn_h,emit_action.bind("tab",{"key":key}),Color("#1c3c5d") if on else K.CLEAR,Color("#355f85") if on else K.CLEAR,8,Color("#203e5c"))
+		var b:=K.btn(rail,item[1],x,(rail_h-btn_h)/2,w,btn_h,emit_action.bind("tab",{"key":key}),K.SELECTED if on else K.CLEAR,K.BLUE if on else K.CLEAR,6,K.HIGH)
 		b.name="ProStatsTab_"+key
 		b.accessibility_name=str(item[1])
 		if key=="roster":

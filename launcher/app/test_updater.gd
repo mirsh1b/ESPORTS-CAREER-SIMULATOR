@@ -1,5 +1,6 @@
 extends SceneTree
 const U = preload("res://updater.gd")
+const SelfUpdater = preload("res://self_update.gd")
 const BuildInfo = preload("res://build_info.gd")
 const Maintenance = preload("res://maintenance.gd")
 func fixture(ch: String, data: String) -> Dictionary:
@@ -18,6 +19,38 @@ func put(path: String, data: PackedByteArray) -> void:
 	assert(f!=null)
 	f.store_buffer(data)
 	f.close()
+
+func test_brand_compatibility() -> void:
+	var parent := ProjectSettings.globalize_path("user://brand-"+str(Time.get_ticks_usec()))
+	var fresh := parent.path_join("ESPORTS CAREER SIMULATOR")
+	var previous := parent.path_join("From FACEIT to Legend")
+	var legacy := parent.path_join("NextRound")
+	var release := {"brand_assets":true,"ecs_assets":true}
+	var sha := "f".repeat(40)
+	assert(U.portable_root(parent,"demon2")==fresh)
+	assert(U.asset_name(release,"NextRound.exe")=="ESPORTS-CAREER-SIMULATOR.exe")
+	assert(U.asset_name({"brand_assets":true},"NextRound.pck")=="From-FACEIT-to-Legend.pck")
+	assert(U.asset_name({},"NextRound.pck")=="NextRound.pck")
+	assert(SelfUpdater.asset(U.BASE,{"tag":"x","ecs_asset":true,"brand_asset":true}).ends_with("/ESPORTS-CAREER-SIMULATOR-Launcher.exe"))
+	assert(SelfUpdater.asset(U.BASE,{"tag":"x","brand_asset":true}).ends_with("/From-FACEIT-to-Legend-Launcher.exe"))
+	assert(SelfUpdater.asset(U.BASE,{"tag":"x"}).ends_with("/NextRoundLauncher.exe"))
+	assert(DirAccess.make_dir_recursive_absolute(fresh.path_join(sha))==OK)
+	assert(DirAccess.make_dir_recursive_absolute(legacy)==OK)
+	assert(U.portable_root(parent,"demon2")==legacy)
+	assert(DirAccess.make_dir_recursive_absolute(previous)==OK)
+	put(previous.path_join("current.json"),"{}".to_utf8_buffer())
+	assert(U.portable_root(parent,"demon2")==previous)
+	assert(U.portable_root(parent,"soul")==fresh+" - soul")
+	assert(DirAccess.make_dir_recursive_absolute(previous+" - soul")==OK)
+	assert(U.portable_root(parent,"soul")==previous+" - soul")
+	assert(U.file_path(previous.path_join(sha),release,"NextRound.exe").ends_with("/From-FACEIT-to-Legend.exe"))
+	assert(U.file_path(legacy.path_join(sha),release,"NextRound.exe").ends_with("/NextRound.exe"))
+	var folder := fresh.path_join(sha)
+	assert(U.file_path(folder,release,"NextRound.exe").ends_with("/ESPORTS-CAREER-SIMULATOR.exe"))
+	put(folder.path_join("From-FACEIT-to-Legend.exe.part"),"paused".to_utf8_buffer())
+	assert(U.file_path(folder,release,"NextRound.exe").ends_with("/From-FACEIT-to-Legend.exe"))
+	put(fresh.path_join("pending-update.json"),"{}".to_utf8_buffer())
+	assert(U.portable_root(parent,"demon2")==fresh)
 
 func test_maintenance() -> void:
 	var source := "user://qa-career"
@@ -63,6 +96,7 @@ func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
 	assert(OS.has_environment("NR_LAUNCHER_TEST"),"Use an isolated user data directory")
+	test_brand_compatibility()
 	assert(BuildInfo.caption({"build_number":463,"stable_number":520,"built_at":"2026-12-10T05:20:02Z"})=="Версия №520\n10.12.2026 08:20:02 UTC+3")
 	assert(BuildInfo.caption({"commit":"f1065afa00d45fb6c677eecfdefa6715b4fd5278"})=="Архивная версия · f1065af\n09.12.2026 19:12:48 UTC+3")
 	assert(BuildInfo.caption({"commit":"unknown"})=="Версия неизвестна\nВремя сборки неизвестно")

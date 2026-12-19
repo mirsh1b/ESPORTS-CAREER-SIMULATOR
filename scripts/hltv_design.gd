@@ -17,13 +17,15 @@ static func surface(fill: Color, edge: Color=EDGE, pad: int=0) -> StyleBoxFlat:
 	s.bg_color=fill
 	s.border_color=edge
 	s.set_border_width_all(1)
-	s.set_corner_radius_all(10 if pad>3 else 6)
+	s.set_corner_radius_all(8 if pad>3 else 5)
 	s.set_content_margin_all(pad)
 	return s
 
 static func tab_skin(active: bool, hover: bool=false) -> StyleBoxFlat:
-	var s:=surface(Kit.SELECTED if active else (Kit.HIGH if hover else Kit.DARK), Color("#315e8b") if active else Kit.LINE,9)
-	s.set_corner_radius_all(9)
+	var fill := Kit.SELECTED if active else Kit.DARK
+	var s:=surface(fill.lightened(0.06) if hover else fill, Kit.SKY if active else Kit.LINE,9)
+	s.set_corner_radius_all(6)
+	if active: s.border_width_bottom=3
 	s.content_margin_left=19
 	s.content_margin_right=19
 	return s
@@ -39,6 +41,7 @@ static func tab(b: Button, active: bool) -> void:
 	b.add_theme_color_override("font_color",INK if active else MUTED)
 	b.add_theme_color_override("font_hover_color",INK)
 	b.add_theme_color_override("font_pressed_color",INK)
+	b.add_theme_stylebox_override("focus",Kit.skin(Kit.CLEAR,Kit.SKY,6,2))
 
 static func theme_tabs(t: Theme) -> void:
 	t.default_font=Kit.REG
@@ -68,6 +71,7 @@ static func photo(frame: Control, map_name: String) -> void:
 		image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		image.stretch_mode=TextureRect.STRETCH_SCALE if tex==shade else TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		frame.add_child(image)
+	Kit.SiteArt.band(frame,Kit.BLUE)
 
 static func banner(ui,parent: Control,title: String,detail: String,page: String) -> PanelContainer:
 	var frame:=PanelContainer.new()
@@ -82,7 +86,9 @@ static func banner(ui,parent: Control,title: String,detail: String,page: String)
 	var col:=VBoxContainer.new()
 	col.add_theme_constant_override("separation",3)
 	inset.add_child(col)
-	col.add_child(ui._label("HLTV    /    COUNTER-STRIKE 2",12,ORANGE,true))
+	var kicker: Label=ui._label("HLTV    /    COUNTER-STRIKE 2",12,SKY,true)
+	Kit.SiteArt.heading(kicker,Kit.BLUE)
+	col.add_child(kicker)
 	for spec in [[title,38,INK],[detail,18,MUTED]]:
 		if str(spec[0]).is_empty(): continue
 		var l: Label=ui._label(spec[0],spec[1],spec[2],spec[1]>20)
@@ -120,11 +126,13 @@ static func section(ui,parent: Control,title: String,accent: Color=SKY) -> VBoxC
 	panel.add_child(stack)
 	if not title.is_empty():
 		var head:=PanelContainer.new()
-		var skin:=surface(Color("#263c54"),accent,13)
+		var skin:=surface(Kit.HIGH,accent,13)
 		skin.set_border_width_all(0)
-		skin.border_width_left=4
+		skin.border_width_bottom=1
 		head.add_theme_stylebox_override("panel",skin)
-		head.add_child(ui._label(title,21,INK,true))
+		var caption: Label=ui._label(title,21,INK,true)
+		Kit.SiteArt.heading(caption,accent)
+		head.add_child(caption)
 		stack.add_child(head)
 	var inset:=MarginContainer.new()
 	for side in ["top","bottom","left","right"]: inset.add_theme_constant_override("margin_"+side,14)
@@ -171,6 +179,7 @@ static func heading(parent: Control, title: String, compact: bool=false) -> Labe
 	label.add_theme_color_override("font_color",Kit.WHITE)
 	label.custom_minimum_size.y=58 if compact else 81
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	Kit.SiteArt.heading(label,Kit.BLUE)
 	parent.add_child(label)
 	return label
 

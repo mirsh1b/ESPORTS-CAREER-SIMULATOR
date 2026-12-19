@@ -267,7 +267,7 @@ jobs:
               raise SystemExit("Invalid launcher product version")
           if m.get("product_edition", "") not in ("", "CUDA Edition", "ACCS Edition", "Final Beta"):
               raise SystemExit("Unknown launcher edition")
-          for name in ("NextRoundLauncher.exe", "From-FACEIT-to-Legend-Launcher.exe", "From-FACEIT-to-Legends.exe"):
+          for name in ("NextRoundLauncher.exe", "From-FACEIT-to-Legend-Launcher.exe", "From-FACEIT-to-Legends.exe", "ESPORTS-CAREER-SIMULATOR-Launcher.exe"):
               path = root / name
               with path.open("rb") as stream:
                   if path.stat().st_size != m["size"] or hashlib.file_digest(stream, "sha256").hexdigest() != m["sha256"]:
@@ -275,10 +275,10 @@ jobs:
           PY
           immutable=$(python -c 'import json; print(json.load(open("dist/launcher-manifest.json"))["tag"])')
           product=$(python -c 'import json; m=json.load(open("dist/launcher-manifest.json")); print(("v%d" % m["product_major"] if m["product_minor"]==0 else "v%d.%d" % (m["product_major"],m["product_minor"])) + " - " + m["product_edition"] if m.get("product_edition") in ("ACCS Edition","Final Beta") else "v%d.%d" % (m["product_major"],m["product_minor"]) + (" (CUDA Edition)" if m.get("product_edition")=="CUDA Edition" else ""))')
-          title="From FACEIT to Legend Launcher $product"
+          title="ESPORTS CAREER SIMULATOR Launcher $product"
           notes="Windows x64 launcher $product. Build: $GITHUB_SHA. Unsigned executable; game updates come from tested Stable releases."
           if ! gh release view "$immutable" >/dev/null 2>&1; then
-            gh release create "$immutable" dist/NextRoundLauncher.exe dist/NextRoundLauncher.exe.gz dist/From-FACEIT-to-Legend-Launcher.exe dist/From-FACEIT-to-Legend-Launcher.exe.gz --target main --prerelease --latest=false --title "$title · build $GITHUB_RUN_NUMBER"
+            gh release create "$immutable" dist/NextRoundLauncher.exe dist/NextRoundLauncher.exe.gz dist/From-FACEIT-to-Legend-Launcher.exe dist/From-FACEIT-to-Legend-Launcher.exe.gz dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe.gz --target main --prerelease --latest=false --title "$title · build $GITHUB_RUN_NUMBER"
           fi
           # Never move the update pointer to an incomplete immutable download.
           # Compare the uploaded bytes' metadata with the exact tested files.
@@ -302,7 +302,7 @@ jobs:
               print(f"Verified published asset {path.name}: {path.stat().st_size} bytes")
           PY
           }
-          verify_assets "$immutable" dist/NextRoundLauncher.exe dist/NextRoundLauncher.exe.gz dist/From-FACEIT-to-Legend-Launcher.exe dist/From-FACEIT-to-Legend-Launcher.exe.gz
+          verify_assets "$immutable" dist/NextRoundLauncher.exe dist/NextRoundLauncher.exe.gz dist/From-FACEIT-to-Legend-Launcher.exe dist/From-FACEIT-to-Legend-Launcher.exe.gz dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe.gz
           # Preserve the endpoint already embedded in every v1 installation.
           tag=nr-launcher-v1
           mkdir -p "$RUNNER_TEMP/previous-launcher"
@@ -311,15 +311,15 @@ jobs:
             if [ "$previous" -gt "$GITHUB_RUN_NUMBER" ]; then echo "Newer launcher already published"; exit 0; fi
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/launcher-preview.png --clobber
+            gh release upload "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe dist/launcher-preview.png --clobber
             gh release edit "$tag" --title "$title" --notes "$notes"
           else
-            gh release create "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/launcher-preview.png --target main --prerelease --latest=false --title "$title" --notes "$notes"
+            gh release create "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe dist/launcher-preview.png --target main --prerelease --latest=false --title "$title" --notes "$notes"
           fi
           # Confirm the EXE before advertising its manifest to installed launchers.
-          verify_assets "$tag" dist/NextRoundLauncher.exe
+          verify_assets "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe
           gh release upload "$tag" dist/launcher-manifest.json --clobber
-          verify_assets "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/launcher-manifest.json
+          verify_assets "$tag" dist/NextRoundLauncher.exe dist/From-FACEIT-to-Legends.exe dist/From-FACEIT-to-Legend-Launcher.exe dist/ESPORTS-CAREER-SIMULATOR-Launcher.exe dist/launcher-manifest.json
           # Verify the actual published pointer, not just a successful upload.
           mkdir -p "$RUNNER_TEMP/published-launcher"
           gh release download "$tag" --pattern launcher-manifest.json --dir "$RUNNER_TEMP/published-launcher" --clobber
@@ -329,5 +329,5 @@ jobs:
           {
             echo "## Verified launcher $product publication"
             echo "Build: $GITHUB_RUN_NUMBER ($GITHUB_SHA)"
-            echo "Download: https://github.com/$GH_REPO/releases/download/$tag/From-FACEIT-to-Legend-Launcher.exe"
+            echo "Download: https://github.com/$GH_REPO/releases/download/$tag/ESPORTS-CAREER-SIMULATOR-Launcher.exe"
           } >> "$GITHUB_STEP_SUMMARY"

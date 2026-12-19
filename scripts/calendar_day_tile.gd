@@ -9,7 +9,7 @@ const GREEN := C.TEAL
 const GOLD := C.GOLD
 const VIOLET := C.LILAC
 const LINE := C.EDGE
-const SELECT := C.ORANGE
+const SELECT := C.ACCENT
 static var _shared_skins: Dictionary[int, StyleBoxFlat] = {}
 static var _shared_focus: StyleBoxFlat
 
@@ -17,8 +17,8 @@ static var _shared_focus: StyleBoxFlat
 # Explicit content margins keep the hit area and anchored content unchanged.
 static func skin(past: bool, weekend: bool, current: bool, selected: bool, hover: bool = false, disabled: bool = false) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
-	var bg := Color("#111924") if past else (Color("#16282c") if weekend else C.PAPER)
-	if current: bg=Color("#312828")
+	var bg := Color("#0d1523") if past else (Color("#132535") if weekend else C.PAPER)
+	if current: bg=Color("#123733")
 	if selected and not past: bg=bg.lerp(SELECT,0.12)
 	if hover and not disabled: bg=bg.lerp(SELECT,0.09)
 	s.bg_color=bg
@@ -28,7 +28,7 @@ static func skin(past: bool, weekend: bool, current: bool, selected: bool, hover
 	s.set_border_width_all(2 if selected and not past else 1)
 	if current: s.border_width_top=3
 	elif weekend and not past: s.border_width_left=2
-	s.set_corner_radius_all(12)
+	s.set_corner_radius_all(8)
 	s.set_content_margin_all(0)
 	return s
 
@@ -37,7 +37,7 @@ static func focus_skin() -> StyleBoxFlat:
 	s.bg_color=Color.TRANSPARENT
 	s.border_color=SELECT.lightened(0.15)
 	s.set_border_width_all(2)
-	s.set_corner_radius_all(12)
+	s.set_corner_radius_all(8)
 	s.set_content_margin_all(0)
 	s.draw_center=false
 	return s

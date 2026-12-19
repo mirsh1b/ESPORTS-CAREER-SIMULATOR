@@ -361,7 +361,7 @@ func run() -> void:
 	assert_release(app.installed_label,app.installed_date_label,520,259)
 	assert_release(app.available_label,app.available_date_label,521,260)
 	assert(app.available_label.tooltip_text.contains("Коммит: "+"b".repeat(40)))
-	assert(app.available_label.get_theme_color("font_color")==Color("ff812a"))
+	assert(app.available_label.get_theme_color("font_color")==Color("56f5c5"))
 	# Check is in the header now. Check all three rows and both date columns.
 	for resolution in [Vector2i(1648,928),Vector2i(1280,721),Vector2i(960,540)]:
 		root.size=resolution
@@ -456,7 +456,7 @@ func run() -> void:
 	await click("CheckUpdates")
 	await idle()
 	assert(not app.online and app.remote.is_empty() and not app.update_available())
-	assert(app.available_label.text=="—" and app.available_label.get_theme_color("font_color")==Color("a4acba"))
+	assert(app.available_label.text=="—" and app.available_label.get_theme_color("font_color")==Color("abbed5"))
 	assert(app.last_download_error=="HTTP 404")
 	assert(FileAccess.get_file_as_string(app.DOWNLOAD_LOG).contains("manifest.json: HTTP 404"))
 	var launches: int = app.launched.size()

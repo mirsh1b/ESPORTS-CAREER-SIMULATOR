@@ -1,25 +1,23 @@
 extends Control
-## From FACEIT to Legend • launcher presentation. All coordinates refer to the
+## ESPORTS CAREER SIMULATOR • launcher presentation. All coordinates refer to the
 ## original 1648 × 928 canvas. This component never reads a save or a credential.
 ## Launcher owns all actions, game state, permissions and network traffic.
 
 const Glyph = preload("res://ui/launcher_home/glyphs.gd")
-const REG = preload("res://ui/launcher_home/fonts/Inter_400Regular.ttf")
-const BOLD = preload("res://ui/launcher_home/fonts/Inter_700Bold.ttf")
-const DISPLAY = preload("res://ui/launcher_home/fonts/BarlowCondensed_700Bold_Italic.ttf")
-const ART = preload("res://ui/launcher_home/arena.svg")
-const GRADE = preload("res://ui/launcher_home/grade.gdshader")
-const CREST = preload("res://ftl-icon.svg")
-const INK := Color("0d0f14")
-const SHEET := Color("16191f")
-const EDGE := Color("2c3039")
-const WHITE := Color("f6f7fa")
-const MUTED := Color("a4acba")
-const DIM := Color("858e9f")
-const GOLD := Color("ff922f")
-const AMBER := Color("ff812a")
-const GREEN := Color("6bdf9f")
-const BLUE := Color("97baff")
+const Style = preload("res://ui/launcher_style.gd")
+const STAGE = preload("res://ui/launcher_home/stage.png")
+const REG = Style.REG
+const BOLD = Style.BOLD
+const DISPLAY = Style.DISPLAY
+const INK := Style.INK
+const SHEET := Style.SHEET
+const EDGE := Style.EDGE
+const WHITE := Style.WHITE
+const MUTED := Style.MUTED
+const DIM := Style.DIM
+const ACCENT := Style.ACCENT
+const BLUE := Style.BLUE
+const GREEN := Style.GREEN
 const CLEAR := Color.TRANSPARENT
 const NAV_NAMES := ["Главная","Новости","Сервисы","Скриншоты","Настройки","Аккаунты"]
 const NAV_GLYPHS := ["home","news","services","screens","settings","users"]
@@ -133,15 +131,15 @@ func _btn(parent: Control, key: String, text: String, glyph: String, r: Rect2, p
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var quiet := mode in ["nav","text","link"]
-	var bg := CLEAR if quiet else Color("20232b")
-	var br := CLEAR if quiet else Color("393e48")
+	var bg := CLEAR if quiet else Color("19273b")
+	var br := CLEAR if quiet else Color("354c66")
 	b.add_theme_stylebox_override("normal",_skin(bg,br,8))
-	b.add_theme_stylebox_override("hover",_skin(Color("22262d") if quiet else Color("31353e"),CLEAR if quiet else Color("626875"),8))
-	b.add_theme_stylebox_override("pressed",_skin(Color("35251d"),Color("9b5022"),8))
-	b.add_theme_stylebox_override("disabled",_skin(CLEAR if quiet else Color("191c23"),CLEAR if quiet else EDGE,8))
-	b.add_theme_stylebox_override("focus",_skin(CLEAR,Color("ffd6a2"),8,2))
-	var fg := GOLD if mode == "link" else (Color("b8bfcc") if quiet else WHITE)
-	_tint(b,fg,WHITE,Color("9199a7"))
+	b.add_theme_stylebox_override("hover",_skin(Color("17283b") if quiet else Color("253d58"),CLEAR if quiet else Color("597da5"),8))
+	b.add_theme_stylebox_override("pressed",_skin(Color("113832"),Color("47bda5"),8))
+	b.add_theme_stylebox_override("disabled",_skin(CLEAR if quiet else Color("111b2b"),CLEAR if quiet else EDGE,8))
+	b.add_theme_stylebox_override("focus",_skin(CLEAR,Color("92baff"),8,2))
+	var fg := ACCENT if mode == "link" else (Color("c2d3e6") if quiet else WHITE)
+	_tint(b,fg,WHITE,Color("859bb6"))
 	_at(parent,b,r,key)
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -166,9 +164,9 @@ func _align_button(b: Button) -> void:
 	if b == refs.ComputeMode: b.get_child(0).position.x = b.size.x - inset - 16
 
 func _header() -> void:
-	_fill(self,Rect2(0,0,1648,84),Color("101217"))
-	_pic(self,CREST,Rect2(42,14,55,55))
-	_label(self,"FTL",Rect2(103,9,83,60),43,WHITE,DISPLAY)
+	_fill(self,Rect2(0,0,1648,84),Color("0c1422"))
+	_pic(self,Style.CREST,Rect2(42,12,60,60))
+	_label(self,"ECS",Rect2(110,9,78,60),42,WHITE,DISPLAY)
 	_fill(self,Rect2(189,23,1,38),EDGE)
 	var xs := [207,361,510,674,861,1041]
 	var widths := [132,129,137,171,170,152]
@@ -176,10 +174,10 @@ func _header() -> void:
 		var b := _btn(self,"Nav"+str(i),NAV_NAMES[i],NAV_GLYPHS[i],Rect2(xs[i],15,widths[i],54),18,"nav",22)
 		nav.append(b)
 	_fill(self,Rect2(0,83,1648,1),EDGE)
-	_underline = _fill(self,Rect2(215,80,120,4),AMBER)
+	_underline = _fill(self,Rect2(215,81,120,3),ACCENT)
 	_fill(self,Rect2(1279,23,1,38),EDGE)
-	var avatar := _panel(self,Rect2(1309,19,46,46),Color("32251d"),Color("83512e"),23)
-	_label(avatar,"",Rect2(0,0,46,46),20,Color("ffb365"),BOLD,"Avatar",HORIZONTAL_ALIGNMENT_CENTER)
+	var avatar := _panel(self,Rect2(1309,19,46,46),Color("113832"),Color("266358"),23)
+	_label(avatar,"",Rect2(0,0,46,46),20,Color("56f5c5"),BOLD,"Avatar",HORIZONTAL_ALIGNMENT_CENTER)
 	_label(self,"",Rect2(1370,20,109,44),19,WHITE,BOLD,"ActiveAccount")
 	var sw := _btn(self,"SwitchAccount","Сменить","switch",Rect2(1482,18,134,48),16,"text",19)
 	sw.tooltip_text = "Выйти из аккаунта, удалить сохранённый вход и выбрать другой аккаунт."
@@ -187,7 +185,8 @@ func _header() -> void:
 func set_active_tab(idx: int) -> void:
 	if idx < 0 or idx >= nav.size(): return
 	for i in range(nav.size()):
-		_tint(nav[i],GOLD if i==idx else MUTED,WHITE,DIM)
+		_tint(nav[i],ACCENT if i==idx else MUTED,WHITE,DIM)
+		nav[i].get_theme_stylebox("normal").bg_color = Color("10302e") if i==idx else CLEAR
 	_underline.position.x = nav[idx].position.x + 8
 	_underline.size.x = nav[idx].size.x - 16
 	home.visible = idx == 0
@@ -197,38 +196,33 @@ func _hero() -> void:
 	var hero := Control.new()
 	hero.clip_contents = true
 	_at(home,hero,Rect2(0,84,1648,428),"LauncherHeroCard")
-	var img := _pic(hero,ART,Rect2(0,0,1648,428),Color.WHITE,"LauncherBrandHero")
-	img.stretch_mode = TextureRect.STRETCH_SCALE
-	var grade := ShaderMaterial.new()
-	grade.shader = GRADE
-	img.material = grade
-	_fill(hero,Rect2(63,43,39,3),AMBER)
+	# Keep the portrait undistorted and the player's eyes above the midline.
+	var img := _pic(hero,STAGE,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
+	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	Style.slashes(hero,Vector2(61,35),19)
 	var spaced := FontVariation.new()
 	spaced.base_font = BOLD
 	spaced.spacing_glyph = 4
-	_label(hero,"",Rect2(116,28,511,32),15,Color("ffaf64"),spaced,"LauncherEdition")
-	_label(hero,"FROM FACEIT",Rect2(57,50,720,122),111,WHITE,DISPLAY)
-	_label(hero,"TO LEGEND",Rect2(57,139,710,127),111,AMBER,DISPLAY)
-	_label(hero,"Твой путь от первого матча до мировой сцены.",Rect2(61,262,730,40),22,Color("c0c5d0"))
-	var play := _btn(hero,"Play","Играть","play",Rect2(61,326,258,68),24,"default",24)
-	play.add_theme_stylebox_override("normal",_skin(AMBER,Color("ffa661"),9))
-	play.add_theme_stylebox_override("pressed",_skin(Color("e36c19"),Color("ffa661"),9))
-	play.add_theme_stylebox_override("hover",_skin(Color("ffaa56"),Color("ffd19b"),9))
-	_btn(hero,"UpdateGame","Обновить","refresh",Rect2(334,326,180,68),18,"default",22)
-	var repair := _btn(hero,"Repair","Проверить файлы","shield",Rect2(529,326,238,68),18,"default",22)
+	_label(hero,"",Rect2(107,28,511,32),15,ACCENT,spaced,"LauncherEdition")
+	_label(hero,"ESPORTS CAREER",Rect2(56,48,746,123),105,WHITE,DISPLAY)
+	_label(hero,"SIMULATOR",Rect2(56,134,700,124),105,ACCENT,DISPLAY)
+	_label(hero,"От первой игры на FACEIT до мировой сцены",Rect2(61,257,730,40),22,Color("c2d3e6"))
+	_btn(hero,"Play","Играть","play",Rect2(61,322,245,68),24,"default",24)
+	_btn(hero,"UpdateGame","Обновить","refresh",Rect2(320,322,195,68),18,"default",22)
+	var repair := _btn(hero,"Repair","Проверить файлы","shield",Rect2(529,322,238,68),18,"default",22)
 	repair.tooltip_text = "Проверка целостности файлов игры."
 
 func _transfer() -> void:
-	_fill(home,Rect2(0,512,1648,91),Color("14171d"))
-	_fill(home,Rect2(0,512,1648,1),Color("34333a"))
+	_fill(home,Rect2(0,512,1648,91),Color("101c2d"))
+	_fill(home,Rect2(0,512,1648,1),Color("2b4460"))
 	_fill(home,Rect2(0,602,1648,1),EDGE)
 	_status_icon = _pic(home,Glyph.get_icon("check"),Rect2(55,540,36,36),GREEN)
 	_label(home,"",Rect2(106,527,486,31),19,WHITE,BOLD,"Status")
 	_label(home,"",Rect2(106,557,478,28),16,MUTED,REG,"Details")
 	var bar := ProgressBar.new()
 	bar.show_percentage = false
-	bar.add_theme_stylebox_override("background",_skin(Color("343842"),CLEAR,4))
-	bar.add_theme_stylebox_override("fill",_skin(AMBER,CLEAR,4))
+	bar.add_theme_stylebox_override("background",_skin(Color("2b405b"),CLEAR,4))
+	bar.add_theme_stylebox_override("fill",_skin(ACCENT,CLEAR,4))
 	_at(home,bar,Rect2(610,554,242,8),"Progress")
 	_label(home,"",Rect2(865,538,73,38),18,WHITE,BOLD,"Percent",HORIZONTAL_ALIGNMENT_CENTER)
 	_label(home,"",Rect2(580,565,325,27),15,MUTED,REG,"TransferEta",HORIZONTAL_ALIGNMENT_CENTER)
@@ -243,22 +237,24 @@ func _transfer() -> void:
 	_btn(home,"DownloadLogs","Логи","logs",Rect2(1474,533,136,49),17,"text",21).tooltip_text="Причины ошибок загрузки и копирование диагностики."
 
 func _heading(parent: Control, glyph: String, text: String) -> void:
-	_pic(parent,Glyph.get_icon(glyph),Rect2(24,22,25,25),GOLD)
+	_pic(parent,Glyph.get_icon(glyph),Rect2(24,22,25,25),ACCENT)
 	_label(parent,text,Rect2(61,15,268,38),22,WHITE,BOLD)
 
 func _career() -> void:
-	var card := _panel(home,Rect2(48,628,476,235),SHEET,EDGE,13,"CareerCard")
+	var card := _panel(home,Rect2(48,624,476,239),SHEET,EDGE,10,"CareerCard")
 	_heading(card,"cup","Карьера")
+	Style.slashes(card,Vector2(419,26),16)
+	_fill(card,Rect2(24,63,428,1),EDGE)
 	_pic(card,null,Rect2(23,78,73,73),Color.WHITE,"CareerFaceitLevelBadge")
 	_label(card,"",Rect2(105,74,175,46),28,WHITE,BOLD,"CareerElo")
 	_label(card,"",Rect2(105,116,169,32),17,MUTED,REG,"CareerRankDetails")
 	_fill(card,Rect2(274,80,1,69),EDGE)
-	_label(card,"Время в игре",Rect2(302,77,164,28),16,MUTED)
-	_label(card,"",Rect2(302,108,159,40),23,WHITE,BOLD,"TotalPlaytime")
+	_label(card,"Время в игре",Rect2(292,77,173,28),16,MUTED)
+	_label(card,"",Rect2(292,108,171,40),22,WHITE,BOLD,"TotalPlaytime")
 	_btn(card,"OpenSavesHome","Сохранения на этом ПК","save",Rect2(23,170,430,45),16,"default",19)
 
 func _versions() -> void:
-	var card := _panel(home,Rect2(544,628,522,235),SHEET,EDGE,13,"LauncherVersionCard")
+	var card := _panel(home,Rect2(544,624,522,239),SHEET,EDGE,10,"LauncherVersionCard")
 	_heading(card,"box","Версии игры")
 	_btn(card,"CheckUpdates","Проверить","refresh",Rect2(350,12,153,44),16,"link",18)
 	_btn(home,"DiscardPatch","Выбрать новый патч","refresh",Rect2(630,876,302,43),16,"link",18).hide()
@@ -273,17 +269,17 @@ func _versions() -> void:
 		if i<2: _label(card,"",Rect2(365,top+7,132,28),15,MUTED,REG,"InstalledReleaseDate" if i==0 else "AvailableReleaseDate",HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _news() -> void:
-	var card := _panel(home,Rect2(1086,628,514,235),SHEET,EDGE,13,"LauncherFeaturedNews")
+	var card := _panel(home,Rect2(1086,624,514,239),SHEET,EDGE,10,"LauncherFeaturedNews")
 	var history := _btn(card,"PatchHistory","Новости и патчи","news",Rect2(24,15,285,38),22,"text",25)
 	history.add_theme_constant_override("h_separation",12)
-	_tint(history,WHITE,GOLD,DIM)
-	history.add_theme_color_override("icon_normal_color",GOLD)
+	_tint(history,WHITE,ACCENT,DIM)
+	history.add_theme_color_override("icon_normal_color",ACCENT)
 	history.tooltip_text = "Открыть историю патчей"
 	var news := _btn(card,"AllNews","Все новости","right",Rect2(337,12,163,44),16,"link",21)
 	news.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_label(card,"",Rect2(24,62,467,27),14,GOLD,BOLD,"LauncherNewsMeta")
-	_label(card,"",Rect2(24,92,466,33),22,WHITE,BOLD,"NewsTitle")
-	_label(card,"",Rect2(24,129,466,52),18,Color("eff0f3"),BOLD,"NewsBody",HORIZONTAL_ALIGNMENT_LEFT,2)
+	_label(card,"",Rect2(24,64,467,27),14,ACCENT,BOLD,"LauncherNewsMeta")
+	_label(card,"",Rect2(24,94,466,33),22,WHITE,BOLD,"NewsTitle")
+	_label(card,"",Rect2(24,128,466,50),18,Color("e8f2ff"),BOLD,"NewsBody",HORIZONTAL_ALIGNMENT_LEFT,2)
 	_label(card,"",Rect2(24,178,466,45),16,MUTED,REG,"LauncherNewsExcerpt",HORIZONTAL_ALIGNMENT_LEFT,2)
 
 func _footer() -> void:
@@ -331,6 +327,16 @@ func set_recovery_glyph(glyph: String) -> void:
 	recovery.icon = Glyph.get_icon(glyph)
 	_align_button(recovery)
 
+func _action_skin(button: Button, primary: bool, running: bool = false) -> void:
+	var idle := ACCENT if primary else Color("19273b")
+	var edge := Color("85ffe1") if primary else Color("354c66")
+	var ink := INK if primary else WHITE
+	button.add_theme_stylebox_override("normal",_skin(idle,edge,8))
+	button.add_theme_stylebox_override("hover",_skin(Color("8cffe1") if primary else Color("253d58"),Color("b2ffec") if primary else BLUE,8))
+	button.add_theme_stylebox_override("pressed",_skin(Color("3fc49e") if primary else Color("113832"),ACCENT,8))
+	button.add_theme_stylebox_override("disabled",_skin(Color("113832") if running else SHEET,Color("33635d") if running else EDGE,8))
+	_tint(button,ink,ink,GREEN if running else DIM)
+
 func layout_actions(running: bool, primary_update: bool, update_glyph: String, launcher_available: bool) -> void:
 	var play: Button = refs.Play
 	var update: Button = refs.UpdateGame
@@ -340,13 +346,9 @@ func layout_actions(running: bool, primary_update: bool, update_glyph: String, l
 		_last_action_skin = skin_key
 		play.icon = Glyph.get_icon("check" if running else "play")
 		play.add_theme_font_size_override("font_size",19 if running else 23)
-		play.add_theme_stylebox_override("disabled",_skin(Color("14251f") if running else Color("20232b"),Color("306449") if running else EDGE,9))
-		_tint(play,Color("1c120d"),Color("1c120d"),GREEN if running else DIM)
-		update.add_theme_stylebox_override("normal",_skin(AMBER if promote else Color("20232b"),Color("ffa661") if promote else Color("393e48"),8))
-		update.add_theme_stylebox_override("hover",_skin(Color("ffaa56") if promote else Color("31353e"),Color("ffd19b") if promote else Color("626875"),8))
-		update.add_theme_stylebox_override("pressed",_skin(Color("e36c19") if promote else Color("35251d"),Color("9b5022"),8))
-		_tint(update,Color("1c120d") if promote else WHITE,Color("1c120d") if promote else WHITE,Color("9199a7"))
-		_tint(refs.UpdateLauncher,GOLD if launcher_available else MUTED,WHITE,Color("9199a7"))
+		_action_skin(play,not promote,running)
+		_action_skin(update,promote)
+		_tint(refs.UpdateLauncher,ACCENT if launcher_available else MUTED,WHITE,Color("859bb6"))
 	update.icon = Glyph.get_icon(update_glyph)
 	var long_caption := update.text.length() > 13
 	# Clear previous insets before narrowing a button, otherwise the previous
@@ -354,10 +356,10 @@ func layout_actions(running: bool, primary_update: bool, update_glyph: String, l
 	for b in [play,update]:
 		for state in ["normal","hover","pressed","disabled","focus"]:
 			b.get_theme_stylebox(state).content_margin_left = 0
-	update.position.x = 282 if long_caption else 334
-	update.size.x = 236 if long_caption else 180
+	update.position.x = 282 if long_caption else 320
+	update.size.x = 233 if long_caption else 195
 	update.add_theme_font_size_override("font_size",16 if long_caption else 18)
-	play.size.x = 206 if long_caption else 258
+	play.size.x = 207 if long_caption else 245
 	refs.UpdateLauncher.add_theme_font_size_override("font_size",14 if refs.UpdateLauncher.text.length()>22 else 16)
 	for b in [play,update,refs.Repair,refs.CheckUpdates,refs.DiscardPatch,refs.UpdateLauncher,refs.SwitchAccount]:
 		_align_button(b)

@@ -1,10 +1,10 @@
 extends Control
 const ReleaseInfo = preload("res://account_release_info.gd")
 const BuildInfo = preload("res://build_info.gd")
-const INK := Color("f6f6f7")
-const MUTED := Color("a5a6ad")
-const ORANGE := Color("ff8b4c")
-const BLUE := Color("87b6f9")
+const Style = preload("res://ui/launcher_style.gd")
+const U = preload("res://updater.gd")
+const INK := Style.WHITE
+const MUTED := Style.MUTED
 var versions: Dictionary={}
 var tints: Dictionary={}
 var release_info: ReleaseInfo
@@ -41,10 +41,7 @@ func _label(parent: Control, value: String, rect: Rect2, font_size: int, color: 
 	l.add_theme_font_size_override("font_size",font_size)
 	l.add_theme_color_override("font_color",color)
 	if bold:
-		var font:=SystemFont.new()
-		font.font_names=PackedStringArray(["Segoe UI","DejaVu Sans"])
-		font.font_weight=700
-		l.add_theme_font_override("font",font)
+		l.add_theme_font_override("font",Style.BOLD)
 	parent.add_child(l)
 	return l
 
@@ -56,18 +53,18 @@ func _ready() -> void:
 	_label(self,"Доступные версии по аккаунтам",Rect2(0,0,1000,42),22,INK)
 	refresh_button=Button.new()
 	refresh_button.name="RefreshAccountVersions"
-	refresh_button.text="↻  Обновить"
+	refresh_button.text="Обновить версии"
 	refresh_button.position=Vector2(1240,0)
 	refresh_button.size=Vector2(258,44)
 	refresh_button.add_theme_font_size_override("font_size",18)
-	refresh_button.add_theme_stylebox_override("normal",_skin("191c23","3e444f",8))
-	refresh_button.add_theme_stylebox_override("hover",_skin("30251e","d87b43",8))
+	refresh_button.add_theme_stylebox_override("normal",_skin("19273b","354c66",8))
+	refresh_button.add_theme_stylebox_override("hover",_skin("113832","56f5c5",8))
 	refresh_button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	refresh_button.pressed.connect(refresh_versions)
 	add_child(refresh_button)
-	_row("demon2",115,ORANGE,"2a201b","644127")
-	_row("artem666",249,BLUE,"182333","3c5371")
-	_row("soul",383,Color("74dbbd"),"142924","305d50")
+	_row("demon2",115,Style.ACCENT,"10332e","215950")
+	_row("artem666",249,Style.BLUE,"182333","3c5371")
+	_row("soul",383,Style.VIOLET,"24243f","474278")
 	status_label=_label(self,"Автопроверка каждые 5 сек.",Rect2(24,510,1450,42),17,MUTED)
 	if not is_instance_valid(release_info):
 		release_info=ReleaseInfo.new()
@@ -88,13 +85,16 @@ func _ready() -> void:
 		for account in versions: set_version(account,{},"Не проверена")
 
 func _row(account: String, y: float, tint: Color, fill: String, border: String) -> void:
-	var row:=_panel(self,Rect2(0,y,1498,122),"15191f",border,12)
+	var row:=_panel(self,Rect2(0,y,1498,122),"111b2b",border,12)
 	_panel(row,Rect2(0,14,5,94),tint.to_html(false),tint.to_html(false),3)
 	var avatar:=_panel(row,Rect2(28,20,82,82),fill,border,16)
 	var initial:=_label(avatar,account.left(1).to_upper(),Rect2(0,0,82,82),37,tint,true)
 	initial.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	_label(row,account,Rect2(139,0,585,122),32,INK,true)
-	_panel(row,Rect2(750,20,1,82),"30343d","30343d",0)
+	_label(row,account,Rect2(139,0,350,122),32,INK,true)
+	if account==U.active_account:
+		var active:=_panel(row,Rect2(490,39,232,44),fill,border,8)
+		_label(active,"Текущий аккаунт",Rect2(0,0,232,44),17,tint,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	_panel(row,Rect2(750,20,1,82),"283a51","283a51",0)
 	var version_box:=_panel(row,Rect2(780,20,686,82),fill,border,10)
 	var value:=_label(version_box,"Проверка…",Rect2(22,0,642,82),30,tint,true)
 	value.name="AvailableVersion_"+account

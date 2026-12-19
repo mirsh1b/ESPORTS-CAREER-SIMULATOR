@@ -1,4 +1,5 @@
 extends RefCounted
+const Style = preload("res://ui/launcher_style.gd")
 const BuildInfo = preload("res://build_info.gd")
 const U = preload("res://updater.gd")
 const MAX_ENTRIES := 100
@@ -49,11 +50,13 @@ static func render(ui, parent: Control, manifest: Dictionary, page: int, offline
 	var items := entries(manifest.get("news",[]))
 	var count := page_count(items)
 	page=clampi(page,0,count-1)
-	var header: Label=ui.label(("Последняя известная · " if offline else "Новости игры · ")+(BuildInfo.title(manifest) if not manifest.is_empty() else "нет данных"),Rect2(35,82,1450,35),20,ui.ORANGE,true,parent)
+	var caption := ("Последняя известная · " if offline else "Новости игры · ")+BuildInfo.title(manifest) if not manifest.is_empty() else "История версий"
+	var header: Label=ui.label(caption,Rect2(35,82,1450,35),20,ui.ACCENT,true,parent)
 	header.name="NewsBuild"
 	header.mouse_filter=Control.MOUSE_FILTER_PASS
 	header.tooltip_text=BuildInfo.tooltip(manifest) if not manifest.is_empty() else ""
-	ui.label("Важные изменения для игроков  ·  "+("Сохранённая лента" if offline else "История обновлений"),Rect2(35,120,1450,30),16,ui.MUTED,false,parent)
+	if not items.is_empty():
+		ui.label("Важные изменения для игроков  ·  "+("Сохранённая лента" if offline else "История обновлений"),Rect2(35,120,1450,30),16,ui.MUTED,false,parent)
 	var scroll := ScrollContainer.new()
 	scroll.name="NewsScroll"
 	scroll.position=Vector2(35,160)
@@ -66,20 +69,23 @@ static func render(ui, parent: Control, manifest: Dictionary, page: int, offline
 	list.add_theme_constant_override("separation",10)
 	scroll.add_child(list)
 	if items.is_empty():
-		var empty := Label.new()
+		var empty := Panel.new()
 		empty.name="NewsEmpty"
-		empty.text="Подробности этой сборки ещё не опубликованы.\nЗдесь будут только важные изменения на русском языке."
-		empty.add_theme_font_size_override("font_size",22)
-		empty.add_theme_color_override("font_color",ui.MUTED)
-		empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		empty.custom_minimum_size.y=380
+		empty.add_theme_stylebox_override("panel",ui.style(Style.SHEET,Style.EDGE,10))
 		list.add_child(empty)
+		Style.icon(empty,"news",Rect2(710,78,78,78),Style.BLUE)
+		var heading: Label=ui.label("Новостей пока нет",Rect2(50,181,1398,48),30,Style.WHITE,true,empty)
+		heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		var hint: Label=ui.label("Здесь появятся описания новых версий игры.",Rect2(50,241,1398,42),20,Style.MUTED,false,empty)
+		hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for item in items.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE):
 		var card := PanelContainer.new()
 		card.name="NewsCard"
 		card.custom_minimum_size.y=132
-		var skin: StyleBoxFlat=ui.style(Color("171a20"),Color("343943"),10)
-		skin.border_width_left=3
-		skin.border_color=Color("805037")
+		var skin: StyleBoxFlat=ui.style(Style.SHEET,Style.EDGE,10)
+		skin.border_width_left=4
+		skin.border_color=Color("295972")
 		card.add_theme_stylebox_override("panel",skin)
 		list.add_child(card)
 		var margin := MarginContainer.new()
@@ -90,18 +96,16 @@ static func render(ui, parent: Control, manifest: Dictionary, page: int, offline
 		margin.add_child(stack)
 		var meta := Label.new()
 		meta.text=str(item["category"]).to_upper()+"  ·  "+date_caption(str(item["date"]))
+		meta.add_theme_font_override("font",Style.BOLD)
 		meta.add_theme_font_size_override("font_size",15)
-		meta.add_theme_color_override("font_color",ui.ORANGE)
+		meta.add_theme_color_override("font_color",ui.ACCENT)
 		stack.add_child(meta)
 		var title := Label.new()
 		title.name="NewsHeadline"
 		title.text=item["title"]
 		title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		title.add_theme_font_size_override("font_size",23)
-		var font := SystemFont.new()
-		font.font_names=PackedStringArray(["Segoe UI","DejaVu Sans"])
-		font.font_weight=700
-		title.add_theme_font_override("font",font)
+		title.add_theme_font_override("font",Style.BOLD)
 		title.add_theme_color_override("font_color",ui.WHITE)
 		stack.add_child(title)
 		var body := Label.new()

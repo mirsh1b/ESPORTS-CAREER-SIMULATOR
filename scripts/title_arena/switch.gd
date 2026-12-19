@@ -18,7 +18,7 @@ func _draw() -> void:
 	var h:=34.
 	var rect:=Rect2((size.x-w)*.5,(size.y-h)*.5,w,h)
 	var track:=StyleBoxFlat.new()
-	track.bg_color=Color("#ff823d") if button_pressed else Color("#405169")
+	track.bg_color=Color("#56f5c5") if button_pressed else Color("#405169")
 	if is_hovered(): track.bg_color=track.bg_color.lightened(.14)
 	if disabled: track.bg_color=Color("#2e3545")
 	track.set_corner_radius_all(20)
@@ -27,5 +27,5 @@ func _draw() -> void:
 	if has_focus():
 		track.bg_color=Color.TRANSPARENT
 		track.set_border_width_all(2)
-		track.border_color=Color("#ffd098")
+		track.border_color=Color("#99ffdf")
 		draw_style_box(track,rect.grow(5))

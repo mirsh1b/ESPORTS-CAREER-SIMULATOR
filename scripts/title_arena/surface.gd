@@ -8,11 +8,11 @@ const BOLD = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.
 const PAPER := Color("#f4f7fc")
 const SUB := Color("#a5b3c9")
 const HINT := Color("#889aae")
-const EDGE := Color("#2d4056")
-const FILL := Color("#151f2f")
-const ORANGE := Color("#ff823d")
-const INK := Color("#121314")
-const GREEN := Color("#87d3ac")
+const EDGE := Color("#30435e")
+const FILL := Color("#111c2c")
+const ACCENT := Color("#56f5c5")
+const INK := Color("#061d20")
+const GREEN := Color("#56f5c5")
 const CLEAR := Color.TRANSPARENT
 var board:Control
 
@@ -64,7 +64,7 @@ func gap(parent:Control,w:int=0,h:int=0,expand:bool=false) -> Control:
 	parent.add_child(c)
 	return c
 
-func box(bg:Color, edge:Color=CLEAR, rounding:int=8,border:int=1, pad:int=0) -> StyleBoxFlat:
+func box(bg:Color, edge:Color=CLEAR, rounding:int=6,border:int=1, pad:int=0) -> StyleBoxFlat:
 	var st := StyleBoxFlat.new()
 	st.bg_color = bg
 	st.border_color = edge
@@ -78,7 +78,7 @@ func box(bg:Color, edge:Color=CLEAR, rounding:int=8,border:int=1, pad:int=0) -> 
 	return st
 
 func outline() -> StyleBoxFlat:
-	var st := box(CLEAR,Color("#ffc796"),9,2)
+	var st := box(CLEAR,Color("#b4ffef"),7,2)
 	st.set_expand_margin_all(4)
 	return st
 
@@ -132,9 +132,9 @@ func button(id:String,action:Callable,alt:String,primary:bool=false,flat:bool=fa
 	c.accessibility_name = alt
 	c.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	c.focus_mode = FOCUS_ALL
-	c.add_theme_stylebox_override("normal",box(ORANGE if primary else CLEAR if flat else FILL,CLEAR if primary or flat else EDGE))
-	c.add_theme_stylebox_override("hover",box(Color("#ff9d59") if primary else Color("#223049"),CLEAR if primary else Color("#486079")))
-	c.add_theme_stylebox_override("pressed",box(Color("#e3692a") if primary else Color("#283b50"),CLEAR if primary else ORANGE))
+	c.add_theme_stylebox_override("normal",box(ACCENT if primary else CLEAR if flat else FILL,CLEAR if primary or flat else EDGE))
+	c.add_theme_stylebox_override("hover",box(Color("#91ffdb") if primary else Color("#1d3046"),CLEAR if primary else Color("#74a8ff")))
+	c.add_theme_stylebox_override("pressed",box(Color("#31caa4") if primary else Color("#18364a"),CLEAR if primary else ACCENT))
 	c.add_theme_stylebox_override("disabled",box(Color("#151f2d"),Color("#243349")))
 	c.add_theme_stylebox_override("focus",outline())
 	if action.is_valid(): c.pressed.connect(action)

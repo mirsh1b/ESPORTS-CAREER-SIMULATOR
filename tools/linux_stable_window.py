@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 from published_queue_policy import published_sha
 
-REPO = "mirsh1b/From-FACEIT-to-Legend"
+REPO = "mirsh1b/ESPORTS-CAREER-SIMULATOR"
 LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 DOWNLOAD = f"https://github.com/{REPO}/releases/download"
 ENGINE = "4.8.stable.official.6b1d9928d"

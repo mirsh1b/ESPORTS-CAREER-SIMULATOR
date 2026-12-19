@@ -1,6 +1,7 @@
 extends RefCounted
 ## The approved artwork is shared by every game-owned brand surface.
 ## Never use it for an NPC avatar, team logo, or FACEIT platform badge.
+const TITLE := "ESPORTS CAREER SIMULATOR"
 const FULL_PATH := "res://assets/brand/ftl-brand.webp"
 const COMPACT_PATH := "res://assets/brand/ftl-brand-compact.webp"
 
@@ -22,7 +23,7 @@ static func view(bounds: Vector2, full: bool = false, node_name: String = "GameB
 		image.texture = _texture(COMPACT_PATH if full else FULL_PATH)
 	if image.texture == null:
 		var fallback := Label.new()
-		fallback.text = "FROM FACEIT TO LEGEND" if full else "FTL"
+		fallback.text = TITLE if full else "ECS"
 		fallback.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		fallback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -32,6 +33,6 @@ static func view(bounds: Vector2, full: bool = false, node_name: String = "GameB
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.custom_minimum_size = bounds
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	image.tooltip_text = "From FACEIT to Legend"
+	image.tooltip_text = TITLE
 	image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	return image

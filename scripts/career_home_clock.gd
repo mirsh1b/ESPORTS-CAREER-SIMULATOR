@@ -79,9 +79,9 @@ func attach(ui) -> void:
 		if key != "GlobalRadio" and not controls.has(key): return
 	_panel = panel
 	panel.set_meta(WIDE_SKIN_META,self)
-	_override(panel,"theme_override_styles/panel",K.skin(Color("#121a26"),K.EDGE,0))
+	_override(panel,"theme_override_styles/panel",K.skin(K.PANEL,K.EDGE,0))
 	for edge in ["left","right","top","bottom"]:
-		_override(margins,"theme_override_constants/margin_"+edge,49 if edge in ["left","right"] else 20)
+		_override(margins,"theme_override_constants/margin_"+edge,49 if edge in ["left","right"] else 17)
 	_override(flow,"theme_override_constants/h_separation",0)
 	_override(group,"theme_override_constants/separation",0)
 	_style_stamp()
@@ -109,8 +109,8 @@ func _style_stamp() -> void:
 	_date = K.label(_stamp_line,"",19,K.INK,true)
 	_career_day = K.label(_stamp_line,"",15,K.MUTED,true)
 	_time = K.label(_stamp_line,"",24,K.INK,true)
-	_state = K.label(_stamp_line,"",18,Color("#ffac7c"),true)
-	_state_icon = K.texture(_stamp_line,K.icon("pause",Color("#ffac7c")))
+	_state = K.label(_stamp_line,"",18,K.BLUE,true)
+	_state_icon = K.texture(_stamp_line,K.icon("pause",K.BLUE))
 	K.place(_date,68,0,222,25)
 	K.place(_career_day,68,25,222,21)
 	K.place(_time,300,-3,82,54)
@@ -144,7 +144,7 @@ func _sync_stamp() -> void:
 	_time.text = time_parts[0]
 	_career_day.text = time_parts[1] if time_parts.size()>1 else ""
 	var paused := status == "ВРЕМЯ НА ПАУЗЕ"
-	var hue := Color("#ffac7c") if paused else Color("#a5e282")
+	var hue := K.BLUE if paused else K.ACCENT
 	_state.text = "Пауза" if paused else "Идёт"
 	if _state.get_theme_color("font_color") != hue: _state.add_theme_color_override("font_color",hue)
 	_state_icon.texture = K.icon("pause" if paused else "play",hue)
@@ -158,15 +158,19 @@ func _style_button(b: Button, key: String, width: int) -> void:
 		_override(b,"theme_override_colors/"+color,K.CLEAR)
 	# Suppress only the base glyphs. The actual Button draws all interaction
 	# states natively and receives pointer, keyboard, and gamepad events.
-	var normal := K.skin(Color("#202c3c"),Color("#334154"),8)
+	var normal := K.skin(K.RAISED,Color("#354a69"),8)
 	if speed: normal = K.skin(K.CLEAR,K.CLEAR,5)
-	var pressed := K.skin(Color("#39485f"),Color("#4c607a"),7)
-	var hover := K.skin(Color("#2e3b50"),K.FAINT,7)
+	var pressed := K.skin(Color("#173b42"),Color("#278674"),7)
+	var hover := K.skin(Color("#233856"),K.BLUE,7)
+	if key=="GlobalTimeToggle":
+		normal = K.skin(K.ACCENT,K.ACCENT,8)
+		hover = K.skin(K.ACCENT.lightened(0.20),K.INK,8)
+		pressed = K.skin(K.ACCENT.darkened(0.12),K.ACCENT,8)
 	if speed:
 		var first := key in ["GlobalTimeSpeed1","GlobalMorningSpeed1"]
 		var last := key in ["GlobalTimeSpeedMax","GlobalMorningSpeedMax"]
 		if first:
-			var track := K.panel(b,Color("#0c131d"),K.EDGE,9)
+			var track := K.panel(b,K.BG,K.EDGE,9)
 			track.show_behind_parent = true
 			K.place(track,0,0,407 if key == "GlobalTimeSpeed1" else 188,48)
 			_added.append(track)
@@ -177,7 +181,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 			if last: box.expand_margin_right = -4
 	var styles := {"normal":normal,"hover":hover,"pressed":pressed,
 		"hover_pressed":pressed,"disabled":K.skin(Color("#151e2b"),K.EDGE,7),
-		"focus":K.skin(K.CLEAR,Color("#ffe3c3"),7,3)}
+		"focus":K.skin(K.CLEAR,Color("#e2fff7"),7,3)}
 	for state in styles: _override(b,"theme_override_styles/"+state,styles[state])
 	var copy := Control.new()
 	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -215,12 +219,14 @@ func _sync_button(b: Button, key: String, copy: Control, mark: TextureRect, capt
 			glyph = "music"
 		_:
 			text = text.replace("x","×")
-	var tint := K.MUTED if speed and not b.button_pressed else K.INK
+	var tint := K.INK
+	if speed: tint = K.ACCENT if b.button_pressed else K.MUTED
+	if key=="GlobalTimeToggle" and not b.disabled: tint = K.BG
 	if caption.get_theme_color("font_color") != tint: caption.add_theme_color_override("font_color",tint)
 	if caption.text != text:
 		caption.text = text
 		K.fit(caption,caption.size.x,20,19)
-	if not glyph.is_empty(): mark.texture = K.icon(glyph,K.INK)
+	if not glyph.is_empty(): mark.texture = K.icon(glyph,tint)
 
 func _exit_tree() -> void:
 	# Page removal precedes main.gd's incoming theme pass. Restore overrides

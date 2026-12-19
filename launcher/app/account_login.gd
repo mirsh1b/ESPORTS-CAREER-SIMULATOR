@@ -7,9 +7,10 @@ const U = preload("res://updater.gd")
 const BuildInfo = preload("res://build_info.gd")
 const ReleaseInfo = preload("res://account_release_info.gd")
 const Build = preload("res://build_version.gd")
-const INK := Color("f6f7fa")
-const MUTED := Color("9da6b6")
-const ORANGE := Color("ff6527")
+const Style = preload("res://ui/launcher_style.gd")
+const INK := Style.WHITE
+const MUTED := Style.MUTED
+const ACCENT := Style.ACCENT
 var login: LineEdit
 var password: LineEdit
 var submit: Button
@@ -55,6 +56,8 @@ func text(parent: Control, value: String, rect: Rect2, px: int, color: Color=INK
 	l.size=rect.size
 	l.add_theme_font_size_override("font_size",px)
 	l.add_theme_color_override("font_color",color)
+	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	if px>=21: l.add_theme_font_override("font",Style.BOLD)
 	l.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	l.clip_text=true
 	parent.add_child(l)
@@ -69,7 +72,7 @@ func field(parent: Control, rect: Rect2, hint: String, secret: bool=false) -> Li
 	e.max_length=128 if secret else 32
 	e.add_theme_font_size_override("font_size",22)
 	for state in ["normal","read_only","focus"]:
-		var box := skin("151b25" if state=="focus" else "10151e","ff6527" if state=="focus" else "394353",9)
+		var box := skin("102437" if state=="focus" else "090e19","56f5c5" if state=="focus" else "354c66",8)
 		box.content_margin_left=16
 		box.content_margin_right=16
 		e.add_theme_stylebox_override(state,box)
@@ -79,50 +82,62 @@ func field(parent: Control, rect: Rect2, hint: String, secret: bool=false) -> Li
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
-	bg.color=Color("090c12")
+	bg.color=Style.INK
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
-	var left := card(self,Rect2(44,44,890,840),"101722","263344",22)
-	card(left,Rect2(36,38,10,46),"ff6527","ff6527",4)
-	text(left,"FTL  /  PRIVATE ACCESS",Rect2(60,40,710,42),23,ORANGE)
-	text(left,"FROM FACEIT",Rect2(54,130,770,90),66)
-	text(left,"TO LEGEND",Rect2(54,212,770,90),66)
-	text(left,"ТВОЯ КАРЬЕРА. ТВОЙ ТЕМП.",Rect2(59,323,770,40),25,MUTED)
-	card(left,Rect2(58,385,774,2),"354152","354152",0)
-	text(left,"ДОСТУПНЫЕ АККАУНТЫ",Rect2(58,405,540,36),23)
+	var left := card(self,Rect2(44,40,890,848),"111b2b","283a51",14)
+	var banner := Control.new()
+	banner.position=Vector2(1,1)
+	banner.size=Vector2(888,345)
+	banner.clip_contents=true
+	banner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	left.add_child(banner)
+	Style.arena(banner,Rect2(-244,0,1328,345))
+	Style.slashes(banner,Vector2(46,45),18)
+	text(banner,"ЛАУНЧЕР",Rect2(90,36,310,36),17,ACCENT)
+	text(banner,"ESPORTS CAREER",Rect2(42,82,475,88),69).add_theme_font_override("font",Style.DISPLAY)
+	text(banner,"SIMULATOR",Rect2(42,140,450,86),69,ACCENT).add_theme_font_override("font",Style.DISPLAY)
+	text(banner,"От первого матча до мировой сцены",Rect2(46,240,480,34),18)
+	text(left,"Выбери аккаунт",Rect2(46,373,540,42),27)
 	refresh_versions=Button.new()
-	refresh_versions.text="↻  Версии"
-	refresh_versions.position=Vector2(669,402)
-	refresh_versions.size=Vector2(163,42)
+	refresh_versions.text="Обновить версии"
+	refresh_versions.position=Vector2(630,373)
+	refresh_versions.size=Vector2(214,44)
 	refresh_versions.add_theme_font_size_override("font_size",17)
-	refresh_versions.add_theme_stylebox_override("normal",skin("182130","354152",8))
-	refresh_versions.add_theme_stylebox_override("hover",skin("263344","65778d",8))
+	refresh_versions.add_theme_stylebox_override("normal",skin("19273b","354c66",8))
+	refresh_versions.add_theme_stylebox_override("hover",skin("253d58","74a8ff",8))
 	refresh_versions.pressed.connect(_refresh_versions)
 	refresh_versions.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	left.add_child(refresh_versions)
-	_account_row(left,"demon2","MAIN  /  Автообновления",Rect2(58,456,774,88),ORANGE)
-	_account_row(left,"artem666","STABLE  /  Автообновления",Rect2(58,552,774,88),Color("87b6f9"))
-	_account_row(left,"soul","STABLE  /  Автообновления",Rect2(58,648,774,88),Color("74dbbd"))
-	text(left,"Выберите аккаунт, затем введите пароль.",Rect2(58,749,774,32),18,MUTED)
-	text(left,"Игровые файлы загружаются только после входа.",Rect2(58,782,774,30),16,MUTED)
-	var right := card(self,Rect2(960,44,644,840),"121822","303b4b",22)
-	text(right,"ВХОД В ЛАУНЧЕР",Rect2(46,57,552,44),30)
-	text(right,"Авторизуйтесь, чтобы открыть свой канал.",Rect2(46,110,552,38),20,MUTED)
-	text(right,"ЛОГИН",Rect2(46,211,552,32),17,MUTED)
-	login=field(right,Rect2(46,250,552,64),"Имя аккаунта")
-	text(right,"ПАРОЛЬ",Rect2(46,339,552,32),17,MUTED)
-	password=field(right,Rect2(46,378,552,64),"Введите пароль",true)
+	_account_row(left,"demon2","Основной канал",Rect2(46,441,798,100),ACCENT)
+	_account_row(left,"artem666","Стабильная версия",Rect2(46,555,798,100),Style.BLUE)
+	_account_row(left,"soul","Стабильная версия",Rect2(46,669,798,100),Style.VIOLET)
+	text(left,"Лаунчер проверяет обновления автоматически каждые 5 секунд.",Rect2(46,783,798,42),17,MUTED)
+	var right := card(self,Rect2(960,40,644,848),"111b2b","283a51",14)
+	var crest := TextureRect.new()
+	crest.texture=Style.CREST
+	crest.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	crest.position=Vector2(46,49)
+	crest.size=Vector2(72,72)
+	crest.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	right.add_child(crest)
+	text(right,"Вход в игру",Rect2(137,44,460,49),35)
+	text(right,"Выбери аккаунт или введи логин",Rect2(137,96,460,30),18,MUTED)
+	text(right,"Логин",Rect2(46,171,552,32),19)
+	login=field(right,Rect2(46,213,552,64),"Имя аккаунта")
+	text(right,"Пароль",Rect2(46,304,552,32),19)
+	password=field(right,Rect2(46,346,552,64),"Введи пароль",true)
 	var reveal := CheckButton.new()
 	reveal.text="Показать пароль"
-	reveal.position=Vector2(46,458)
+	reveal.position=Vector2(46,431)
 	reveal.size=Vector2(290,38)
 	reveal.toggled.connect(func(on: bool): password.secret=not on)
 	right.add_child(reveal)
 	remember_login=CheckButton.new()
 	remember_login.name="RememberAccount"
 	remember_login.text="Запомнить вход"
-	remember_login.position=Vector2(322,458)
-	remember_login.size=Vector2(276,38)
+	remember_login.position=Vector2(329,431)
+	remember_login.size=Vector2(269,38)
 	remember_login.add_theme_font_size_override("font_size",17)
 	remember_login.button_pressed=Remember.supported()
 	remember_login.disabled=not Remember.supported()
@@ -130,38 +145,40 @@ func _ready() -> void:
 	if not Remember.supported(): remember_login.tooltip_text="Автовход доступен в Windows. Логин сохраняется отдельно."
 	right.add_child(remember_login)
 	submit=Button.new()
-	submit.text="ВОЙТИ  →"
-	submit.position=Vector2(46,527)
+	submit.text="Войти  →"
+	submit.position=Vector2(46,496)
 	submit.size=Vector2(552,72)
-	submit.add_theme_font_size_override("font_size",26)
-	submit.add_theme_stylebox_override("normal",skin("e95018","ff895c",10))
-	submit.add_theme_stylebox_override("hover",skin("ff6527","ffae8b",10))
-	submit.add_theme_stylebox_override("pressed",skin("a53810","ff6527",10))
-	submit.add_theme_stylebox_override("disabled",skin("343b47","454e60",10))
+	submit.add_theme_font_size_override("font_size",24)
+	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		submit.add_theme_color_override(key,Style.INK)
+	submit.add_theme_stylebox_override("normal",skin("56f5c5","85ffe1",10))
+	submit.add_theme_stylebox_override("hover",skin("8cffe1","b2ffec",10))
+	submit.add_theme_stylebox_override("pressed",skin("3fc49e","8cffe1",10))
+	submit.add_theme_stylebox_override("disabled",skin("19273b","354c66",10))
 	submit.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	submit.pressed.connect(_submit)
 	right.add_child(submit)
-	message=text(right,"Обновление игры начнётся только после входа.",Rect2(46,610,552,62),18,MUTED)
+	message=text(right,"Обновление игры начнётся только после входа.",Rect2(46,578,552,62),18,MUTED)
 	message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	card(right,Rect2(46,678,552,1),"303b4b","303b4b",0)
+	card(right,Rect2(46,656,552,1),"283a51","283a51",0)
 	var product:=str(ProjectSettings.get_setting("application/config/version","1.0")).trim_suffix(".0")
 	var edition:=str(ProjectSettings.get_setting("launcher/product_edition","Final Beta"))
-	var version_label:=text(right,"ЛАУНЧЕР v"+product+" - "+edition,Rect2(46,688,552,34),22,INK)
+	var version_label:=text(right,"ЛАУНЧЕР v"+product+" - "+edition,Rect2(46,680,552,34),22,INK)
 	version_label.name="LoginLauncherVersion"
 	var build_text: String="№%d"%Build.NUMBER if Build.NUMBER>0 else "DEV"
-	text(right,"Сборка "+build_text+"  ·  Автопроверка каждые 5 сек.",Rect2(46,723,552,25),16,MUTED)
-	launcher_status=text(right,"Ожидание проверки лаунчера…",Rect2(46,750,552,27),15,MUTED)
+	text(right,"Сборка "+build_text+"",Rect2(46,716,552,25),16,MUTED)
+	launcher_status=text(right,"Ожидание проверки лаунчера…",Rect2(46,743,552,27),15,MUTED)
 	launcher_status.name="LoginLauncherUpdateStatus"
 	manual_update=Button.new()
 	manual_update.name="ManualLauncherUpdate"
-	manual_update.text="↻  Обновить лаунчер вручную"
+	manual_update.text="Обновить лаунчер вручную"
 	manual_update.position=Vector2(46,783)
 	manual_update.size=Vector2(552,42)
 	manual_update.add_theme_font_size_override("font_size",18)
-	manual_update.add_theme_stylebox_override("normal",skin("182130","46566a",8))
-	manual_update.add_theme_stylebox_override("hover",skin("253448","ff895c",8))
-	manual_update.add_theme_stylebox_override("pressed",skin("32271e","ff6527",8))
-	manual_update.add_theme_stylebox_override("disabled",skin("171c24","303b4b",8))
+	manual_update.add_theme_stylebox_override("normal",skin("19273b","354c66",8))
+	manual_update.add_theme_stylebox_override("hover",skin("253d58","85ffe1",8))
+	manual_update.add_theme_stylebox_override("pressed",skin("113832","8cffe1",8))
+	manual_update.add_theme_stylebox_override("disabled",skin("0e1625","283a51",8))
 	manual_update.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	manual_update.disabled=true
 	manual_update.pressed.connect(func(): manual_update_requested.emit())
@@ -239,25 +256,25 @@ func _account_row(parent: Control, account: String, channel: String, rect: Rect2
 	b.position=rect.position
 	b.size=rect.size
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal",skin("141e2b","36475b",12))
-	b.add_theme_stylebox_override("hover",skin("202e40",tint.to_html(false),12))
-	b.add_theme_stylebox_override("pressed",skin("273345",tint.to_html(false),12))
-	var focus := skin("202e40",tint.to_html(false),12)
+	b.add_theme_stylebox_override("normal",skin("0d1626","2c415b",12))
+	b.add_theme_stylebox_override("hover",skin("1c3048",tint.to_html(false),12))
+	b.add_theme_stylebox_override("pressed",skin("243d55",tint.to_html(false),12))
+	var focus := skin("1c3048",tint.to_html(false),12)
 	focus.bg_color=Color.TRANSPARENT
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
 	parent.add_child(b)
 	account_buttons[account]=b
-	var mark := card(b,Rect2(18,12,6,64),tint.to_html(false),tint.to_html(false),3)
+	var mark := card(b,Rect2(0,22,4,56),tint.to_html(false),tint.to_html(false),3)
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	text(b,account,Rect2(39,7,205,36),25)
-	text(b,channel,Rect2(39,43,345,31),17,tint)
-	var line := card(b,Rect2(385,11,1,66),"354152","354152",0)
+	text(b,account,Rect2(26,17,210,36),25)
+	text(b,channel,Rect2(26,52,345,31),17,tint)
+	var line := card(b,Rect2(366,18,1,64),"354c66","354c66",0)
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	text(b,"ДОСТУПНАЯ ВЕРСИЯ",Rect2(405,4,345,21),13,MUTED)
-	account_versions[account]=text(b,"Проверка…",Rect2(405,23,345,34),22,tint)
-	account_details[account]=text(b,"—",Rect2(405,56,345,25),15,MUTED)
-	var selection := text(b,"ВЫБРАТЬ  →",Rect2(252,12,125,25),13,MUTED)
+	text(b,"ДОСТУПНАЯ ВЕРСИЯ",Rect2(392,10,380,21),13,MUTED)
+	account_versions[account]=text(b,"Проверка…",Rect2(392,31,380,34),22,tint)
+	account_details[account]=text(b,"—",Rect2(392,65,380,25),15,MUTED)
+	var selection := text(b,"ВЫБРАТЬ  →",Rect2(246,21,116,25),13,MUTED)
 	account_selected[account]=selection
 	b.pressed.connect(_choose_account.bind(account))
 
@@ -273,12 +290,12 @@ func _sync_selection() -> void:
 	for account in account_buttons:
 		var b: Button=account_buttons[account]
 		var selected: bool=login.text.strip_edges().to_lower()==account
-		var tint := ORANGE if account=="demon2" else (Color("74dbbd") if account=="soul" else Color("87b6f9"))
-		var normal := skin("29251f" if selected and account=="demon2" else ("1c2b40" if selected else "141e2b"),tint.to_html(false) if selected else "36475b",12)
+		var tint := ACCENT if account=="demon2" else (Style.VIOLET if account=="soul" else Style.BLUE)
+		var normal := skin("10332e" if selected and account=="demon2" else ("192a45" if selected else "0d1626"),tint.to_html(false) if selected else "2c415b",12)
 		if selected: normal.set_border_width_all(2)
 		b.add_theme_stylebox_override("normal",normal)
 		var choice: Label=account_selected[account]
-		choice.text="✓  ВЫБРАН" if selected else "ВЫБРАТЬ  →"
+		choice.text="ВЫБРАН" if selected else "ВЫБРАТЬ  →"
 		choice.add_theme_color_override("font_color",tint if selected else MUTED)
 
 func _set_version(account: String, manifest: Dictionary, unavailable: String="Недоступна") -> void:

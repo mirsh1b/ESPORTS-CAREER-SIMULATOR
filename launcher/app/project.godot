@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="From FACEIT to Legend Launcher"
+config/name="ESPORTS CAREER SIMULATOR Launcher"
 config/version="1.0"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="godot/app_userdata/NEXT ROUND Launcher"
@@ -8,7 +8,7 @@ config/custom_user_dir_name.windows="Godot/app_userdata/NEXT ROUND Launcher"
 run/main_scene="res://launcher.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/show_image=false
-boot_splash/bg_color=Color(0.055, 0.055, 0.065, 1)
+boot_splash/bg_color=Color(0.035, 0.055, 0.098, 1)
 config/icon="res://ftl-icon.svg"
 config/windows_native_icon="res://ftl-icon.ico"
 [launcher]
@@ -23,4 +23,4 @@ window/stretch/aspect="keep"
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
-environment/defaults/default_clear_color=Color(0.055,0.055,0.065,1)
+environment/defaults/default_clear_color=Color(0.035,0.055,0.098,1)

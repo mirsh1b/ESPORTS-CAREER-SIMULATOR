@@ -2,18 +2,18 @@ extends "res://scripts/main_menu_polish.gd"
 ## Native Godot implementation of approved launch-menu designs 01–05.
 ## Presentation only: existing save, settings and world task callbacks remain authoritative.
 
-const MENU_ACCENT := Color("#ff9563")
-const MENU_BG := Color("#10151f")
-const MENU_CARD := Color("#191e28")
-const MENU_EDGE := Color("#354153")
+const MENU_ACCENT := Color("#56f5c5")
+const MENU_BG := Color("#090e19")
+const MENU_CARD := Color("#111b2b")
+const MENU_EDGE := Color("#2c405c")
 const MENU_MUTED := Color("#aebacc")
 const MENU_INK := Color("#eef2f8")
-const HOME_BG := Color("#0a111a")
+const HOME_BG := Color("#090e19")
 const HOME_PANEL := Color("#152230")
 const HOME_LINE := Color("#2d4357")
 const HOME_TEXT := Color("#f0f4f8")
 const HOME_MUTED := Color("#9dafc0")
-const HOME_ACCENT := Color("#ff824d")
+const HOME_ACCENT := Color("#56f5c5")
 const LoadingArt = preload("res://scripts/career_loading_art.gd")
 const RestoreView = preload("res://scripts/career_restore_view.gd")
 var restore_view: RestoreView
@@ -43,7 +43,7 @@ func _build_shell() -> void:
 	var mark := top.get_child(0) as Control
 	mark.custom_minimum_size = Vector2(90, 45)
 	var title := top.get_child(1) as Label
-	title.text = "FROM FACEIT TO LEGEND"
+	title.text = GameBrand.TITLE
 	title.add_theme_color_override("font_color", MENU_INK)
 	var badge := top.get_child(top.get_child_count()-1) as Label
 	badge.text = _local("●  ОФЛАЙН-КАРЬЕРА", "●  OFFLINE CAREER")
@@ -65,7 +65,7 @@ func _show_view(view: String) -> void:
 	for key in nav:
 		var item: Button = nav[key]
 		var active: bool = key == current_view or (key == "SLOTS" and current_view == "CREATE")
-		item.add_theme_stylebox_override("normal", _editorial_box(Color("#352a29") if active else MENU_CARD, MENU_ACCENT if active else MENU_EDGE, 10))
+		item.add_theme_stylebox_override("normal", _editorial_box(Color("#143839") if active else MENU_CARD, MENU_ACCENT if active else MENU_EDGE, 10))
 		item.add_theme_color_override("font_color", MENU_ACCENT if active else MENU_INK)
 	if is_instance_valid(menu_shell):
 		menu_shell.scroll_vertical = 0
@@ -118,7 +118,7 @@ func _home_badge(parent: Control) -> void:
 	badge.custom_minimum_size = Vector2(160, 50)
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	badge.add_theme_stylebox_override("panel", _home_box(HOME_ACCENT, HOME_ACCENT, 10, 0, 0))
-	var caption := _home_label("FTL", 22, HOME_BG, true, false, HORIZONTAL_ALIGNMENT_CENTER)
+	var caption := _home_label("ECS", 22, HOME_BG, true, false, HORIZONTAL_ALIGNMENT_CENTER)
 	caption.custom_minimum_size.y = 50
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	badge.add_child(caption)
@@ -138,7 +138,7 @@ func _home_button(value: String, action: Callable, primary: bool, height: float 
 	var normal_fill := HOME_ACCENT if primary else Color("#1b2b3b")
 	var normal_edge := HOME_ACCENT if primary else HOME_LINE
 	item.add_theme_stylebox_override("normal", _home_box(normal_fill, normal_edge, 10, 12))
-	item.add_theme_stylebox_override("hover", _home_box(Color("#ff9a6d") if primary else Color("#26394a"), HOME_ACCENT, 10, 12))
+	item.add_theme_stylebox_override("hover", _home_box(Color("#97ffdf") if primary else Color("#26394a"), HOME_ACCENT, 10, 12))
 	item.add_theme_stylebox_override("pressed", _home_box(Color("#e36f3e") if primary else Color("#203143"), HOME_ACCENT, 10, 12))
 	item.add_theme_stylebox_override("disabled", _home_box(Color("#26313d"), Color("#354556"), 10, 12))
 	item.add_theme_stylebox_override("focus", _home_box(Color.TRANSPARENT, HOME_ACCENT, 10, 12, 2))
@@ -199,8 +199,8 @@ func _button(value: String, action: Callable, primary: bool = false) -> Button:
 	var item := super._button(value, action, primary)
 	item.custom_minimum_size.y = 44
 	item.add_theme_stylebox_override("normal", _editorial_box(MENU_ACCENT if primary else MENU_CARD, MENU_ACCENT if primary else MENU_EDGE, 10))
-	item.add_theme_stylebox_override("hover", _editorial_box(Color("#ffb18b") if primary else Color("#283344"), MENU_ACCENT, 10))
-	item.add_theme_stylebox_override("pressed", _editorial_box(Color("#e77b4c") if primary else Color("#352a29"), MENU_ACCENT, 10))
+	item.add_theme_stylebox_override("hover", _editorial_box(Color("#97ffdf") if primary else Color("#283344"), MENU_ACCENT, 10))
+	item.add_theme_stylebox_override("pressed", _editorial_box(Color("#3bc9a7") if primary else Color("#143839"), MENU_ACCENT, 10))
 	item.add_theme_stylebox_override("focus", _editorial_box(Color.TRANSPARENT, MENU_ACCENT, 0))
 	item.add_theme_stylebox_override("disabled", _editorial_box(Color("#242a34"), MENU_EDGE, 10))
 	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
@@ -247,7 +247,7 @@ func _gap(parent: Control, height: float = 8) -> void:
 	parent.add_child(gap)
 
 func _build_about() -> void:
-	_page_heading("04 / FROM FACEIT TO LEGEND",_local("От новичка до легенды","From rookie to legend"),_local("Одиночный симулятор карьеры киберспортсмена.","A single-player esports career simulator."))
+	_page_heading("04 / ESPORTS CAREER SIMULATOR",_local("От новичка до легенды","From rookie to legend"),_local("Одиночный симулятор карьеры киберспортсмена.","A single-player esports career simulator."))
 	var path := _panel(content)
 	path.add_child(_label(_local("КАРЬЕРНЫЙ ПУТЬ","CAREER PATH"),14,MENU_ACCENT))
 	var stages := _flow(path)
@@ -317,8 +317,8 @@ func _build_home() -> void:
 
 	_home_badge(left)
 	_home_gap(left, 55)
-	left.add_child(_home_label("FROM FACEIT", 20, HOME_MUTED, true))
-	left.add_child(_home_label("TO LEGEND", 62, HOME_TEXT, true))
+	left.add_child(_home_label("ESPORTS", 20, HOME_MUTED, true))
+	left.add_child(_home_label("CAREER SIMULATOR", 62, HOME_TEXT, true))
 	_home_gap(left, 12)
 	var intro := _home_label("Начни с нуля. Построй карьеру. Пройди путь от неизвестного игрока до профессиональной сцены.", 20, HOME_MUTED, false, true)
 	intro.custom_minimum_size.x = 420
@@ -381,7 +381,7 @@ func _build_home() -> void:
 	exit_button.name = "HomeExitGame"
 	left.add_child(exit_button)
 
-	var footer := _home_label("FROM FACEIT TO LEGEND  ·  ЛОКАЛЬНАЯ КАРЬЕРА", 12, Color("#71869a"), true)
+	var footer := _home_label("ESPORTS CAREER SIMULATOR  ·  ЛОКАЛЬНАЯ КАРЬЕРА", 12, Color("#71869a"), true)
 	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.add_child(footer)
 
@@ -549,7 +549,7 @@ func _build_create() -> void:
 		caption.add_theme_color_override("font_color", MENU_ACCENT)
 	var scroll := gallery.find_child("PlayerPortraitScroll", true, false) as ScrollContainer
 	if scroll != null:
-		scroll.custom_minimum_size.y = 350
+		scroll.custom_minimum_size.y = 604
 	var portrait_grid := gallery.find_child("PlayerPortraitGrid", true, false) as GridContainer
 	if portrait_grid != null:
 		for tile in portrait_grid.get_children():
@@ -560,14 +560,11 @@ func _build_create() -> void:
 		if tab != null:
 			Portraits.style_button(tab, MENU_ACCENT)
 	var journey_surface := content.get_child(content.get_child_count()-1) as PanelContainer
-	var actions := _panel(content)
-	var action_row := HBoxContainer.new()
-	action_row.add_theme_constant_override("separation", 12)
-	actions.add_child(action_row)
-	var path := _column(action_row, 0)
-	path.add_child(_label(_local("ТВОЙ ПУТЬ", "YOUR JOURNEY"), 13, MENU_ACCENT))
-	path.add_child(_label("650 ELO  →  FACEIT  →  PRO", 19, MENU_INK, true))
-	nodes[11].reparent(action_row)
+	var actions := _panel(right)
+	nodes[11].reparent(actions)
+	for action in nodes[11].get_children():
+		action.custom_minimum_size.y = 62
+		action.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	content.remove_child(old_surface)
 	old_surface.queue_free()
 	if journey_surface != null:
@@ -616,7 +613,7 @@ func _build_world_history_picker(parent: Control, ru: bool) -> void:
 		item.add_theme_font_size_override("font_size", 14)
 		item.add_theme_stylebox_override("normal", _editorial_box(MENU_BG, MENU_EDGE, 6))
 		item.add_theme_stylebox_override("hover", _editorial_box(MENU_CARD, MENU_ACCENT, 6))
-		var selected := _editorial_box(Color("#352a29"), MENU_ACCENT, 6)
+		var selected := _editorial_box(Color("#143839"), MENU_ACCENT, 6)
 		selected.set_border_width_all(2)
 		item.add_theme_stylebox_override("pressed", selected)
 		item.add_theme_stylebox_override("hover_pressed", selected)

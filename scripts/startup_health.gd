@@ -65,7 +65,7 @@ func flush_report() -> void:
 	var lines := PackedStringArray()
 	for entry in entries:
 		lines.append(entry)
-	var report: String = "From FACEIT to Legend startup health\nEngine: "+str(Engine.get_version_info().get("string","?"))+"\nStage: "+stage+"\n"+ "\n".join(lines)+"\n"
+	var report: String = "ESPORTS CAREER SIMULATOR startup health\nEngine: "+str(Engine.get_version_info().get("string","?"))+"\nStage: "+stage+"\n"+ "\n".join(lines)+"\n"
 	if report!=last_report:
 		var file: FileAccess = FileAccess.open(REPORT_PATH,FileAccess.WRITE)
 		if file!=null:

@@ -6,12 +6,13 @@ const Icons = preload("res://scripts/link_visuals.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
+const SiteArt = preload("res://scripts/esports_site_art.gd")
 const INK := Color("#f4f3f1")
-const MUTED := Color("#ababab")
+const MUTED := Color("#b4bcc9")
 const ORANGE := Color("#ff661f")
 const ONLINE := Color("#63d6a1")
-const SURFACE := Color("#1b1b1b")
-const EDGE := Color("#373737")
+const SURFACE := Color("#191c22")
+const EDGE := Color("#343944")
 
 static func skin(bg: Color, edge: Color, x: float = 12.0, y: float = 9.0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -44,7 +45,7 @@ static func caption(ui, value: String, size: int, tint: Color = INK, strong: boo
 	return l
 
 static func action(button: Button, primary: bool = false, glyph: String = "") -> void:
-	var normal := skin(Color("#ff661f") if primary else Color("#252525"),Color("#ff661f") if primary else EDGE,10,5)
+	var normal := skin(Color("#ff712e") if primary else Color("#242831"),Color("#ff915a") if primary else EDGE,10,5)
 	button.add_theme_stylebox_override("normal",normal)
 	button.add_theme_stylebox_override("hover",skin(Color("#ff8246") if primary else Color("#303030"),ORANGE,10,5))
 	var pressed := skin(Color("#d75122") if primary else Color("#38271e"),ORANGE,10,5)
@@ -117,16 +118,13 @@ static func header(ui, contacts: Array) -> void:
 	var ru: bool=ui.ui_language=="ru"
 	var titles := {"FRIENDS":"Друзья","MESSAGES":"Диалоги FACEIT","INCOMING":"Входящие заявки","OUTGOING":"Исходящие заявки","INVITES":"Приглашения","COMMUNITY":"Сообщества","FILTERS":"Фильтры общения"}
 	var english := {"FRIENDS":"Friends","MESSAGES":"FACEIT messages","INCOMING":"Incoming requests","OUTGOING":"Sent requests","INVITES":"Invitations","COMMUNITY":"Communities","FILTERS":"Communication filters"}
-	var hero := surface(ui.page_container,Color("#1d1d1d"),EDGE,14,9)
-	var hero_skin := skin(Color("#1d1d1d"),EDGE,14,9)
-	hero_skin.border_width_left=3
-	hero_skin.border_color=ORANGE
-	(hero.get_parent() as PanelContainer).add_theme_stylebox_override("panel",hero_skin)
+	var hero := surface(ui.page_container,SURFACE,EDGE,14,9)
 	hero.name="SocialCommandCenter"
 	hero.add_theme_constant_override("separation",7)
 	var commands := flow(hero)
 	var in_dialogues: bool=ui.social_tab in ["MESSAGES","FRIENDS"]
 	var heading := caption(ui,str((titles if ru else english).get(ui.social_tab,"FACEIT")),23 if in_dialogues else 27,INK,true)
+	SiteArt.heading(heading,ORANGE)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	commands.add_child(heading)
@@ -304,12 +302,12 @@ static func contact_card(ui, parent: Control, texture: Texture2D, nick: String, 
 	return button
 
 static func contact_style(button: Button, selected: bool) -> void:
-	var normal := skin(Color("#31241c") if selected else Color("#202020"),Color("#75401f") if selected else Color("#292929"),0,0)
+	var normal := skin(Color("#38251f") if selected else SURFACE,ORANGE if selected else EDGE,0,0)
 	if selected:
 		normal.border_width_left=3
 		normal.border_color=ORANGE
 	button.add_theme_stylebox_override("normal",normal)
-	button.add_theme_stylebox_override("hover",skin(Color("#303030"),ORANGE,0,0))
+	button.add_theme_stylebox_override("hover",skin(Color("#462b20") if selected else Color("#242831"),ORANGE,0,0))
 	var pressed := skin(Color("#3c3028"),ORANGE,0,0)
 	button.add_theme_stylebox_override("pressed",pressed)
 	button.add_theme_stylebox_override("hover_pressed",pressed)

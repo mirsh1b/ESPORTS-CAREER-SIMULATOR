@@ -5,6 +5,7 @@ const ProfileFinish = preload("res://scripts/faceit_profile_finish.gd")
 const ProfileHUD = preload("res://scripts/faceit_profile_hud.gd")
 const LinkRequest = preload("res://scripts/faceit_link_request_ui.gd")
 const MatchmakingDesign = preload("res://scripts/faceit_matchmaking_design.gd")
+const SiteArt = preload("res://scripts/esports_site_art.gd")
 const AgeUI = preload("res://scripts/player_age_ui.gd")
 const UISizes = preload("res://scripts/interface_ui.gd")
 const GameBrand = preload("res://scripts/game_brand.gd")
@@ -23,7 +24,6 @@ const Rules = preload("res://scripts/faceit_rules.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const Charts = preload("res://scripts/profile_charts.gd")
 const Roles = preload("res://scripts/role_system.gd")
-const SurfacePolish = preload("res://scripts/ui_surface_polish.gd")
 const Palette = preload("res://scripts/ui_neutral_palette.gd")
 const ORANGE := Palette.FACEIT_ORANGE
 const WHITE := Palette.FACEIT_TEXT
@@ -43,9 +43,10 @@ static func panel(ui, parent: Control, heading: String = "", minimum: float = 0.
 	var box := PanelContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.custom_minimum_size.x = minimum
-	var surface: StyleBoxFlat = ui._make_style(Color("#172539"),Color("#345071"),7)
-	if not heading.is_empty(): surface.border_width_left=2
-	box.add_theme_stylebox_override("panel",SurfacePolish.card(surface,ORANGE,not heading.is_empty()))
+	var surface := _native_surface(Color("#191c22"),Color("#343944"))
+	surface.set_content_margin_all(0)
+	surface.set_corner_radius_all(8)
+	box.add_theme_stylebox_override("panel",surface)
 	parent.add_child(box)
 	var margin := MarginContainer.new()
 	for edge in ["left","right","top","bottom"]:
@@ -55,23 +56,22 @@ static func panel(ui, parent: Control, heading: String = "", minimum: float = 0.
 	content.add_theme_constant_override("separation",8)
 	margin.add_child(content)
 	if not heading.is_empty():
-		line(ui,content,heading,13,MUTED,true)
+		SiteArt.heading(line(ui,content,heading,13,WHITE,true),ORANGE)
 	return content
 
-static func decorate_button(ui, button: Button, selected: bool) -> void:
-	var normal: StyleBoxFlat = ui._make_style(ORANGE if selected else Palette.FACEIT_RAISED,ORANGE if selected else Palette.FACEIT_LINE,4)
-	if selected: normal.border_width_bottom = 2
+static func decorate_button(_ui, button: Button, selected: bool) -> void:
+	var normal := _native_surface(Color("#ff712e") if selected else Color("#242831"),Color("#ff915a") if selected else Color("#393f4a"))
 	button.add_theme_stylebox_override("normal",normal)
-	button.add_theme_stylebox_override("hover",ui._make_style(Color("#ff7433") if selected else Color("#303030"),ORANGE,6))
-	var pressed: StyleBoxFlat = ui._make_style(Color("#d74600") if selected else Color("#38271e"),ORANGE,5)
+	button.add_theme_stylebox_override("hover",_native_surface(Color("#ff905a") if selected else Color("#30333b"),ORANGE))
+	var pressed := _native_surface(Color("#ff621f") if selected else Color("#38271e"),ORANGE)
 	button.add_theme_stylebox_override("pressed",pressed)
 	button.add_theme_stylebox_override("hover_pressed",pressed)
 	var ink := Color("#18100b") if selected else WHITE
 	for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
 		button.add_theme_color_override(state,ink)
 	button.custom_minimum_size.y = UISizes.BUTTON_HEIGHT
-	button.add_theme_stylebox_override("disabled",ui._make_style(Color("#202020"),Color("#303030"),4))
-	button.add_theme_color_override("font_disabled_color",Color("#808080"))
+	button.add_theme_stylebox_override("disabled",_native_surface(Color("#1b1e24"),Color("#30343e")))
+	button.add_theme_color_override("font_disabled_color",Color("#949ba7"))
 	SharedSkin.SurfaceDetails.action(button,ORANGE)
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
@@ -87,7 +87,8 @@ static func header(ui) -> void:
 	banner.name = "FaceitPortalBanner"
 	var logged_in: bool=Accounts.signed_in(c) and not ui.faceit_login_required
 	var frame := banner.get_parent().get_parent() as PanelContainer
-	frame.add_theme_stylebox_override("panel",SurfacePolish.card(ui._make_style(Color("#192a40"),Color("#46362e"),6),ORANGE,true))
+	frame.add_theme_stylebox_override("panel",_native_surface(Color("#191c22"),Color("#493b35")))
+	frame.move_child(SiteArt.band(frame,ORANGE),0)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",12)
 	banner.add_child(row)
@@ -95,7 +96,7 @@ static func header(ui) -> void:
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(text)
-	line(ui,text,"FACEIT  /  CS2",12,ORANGE,true)
+	SiteArt.heading(line(ui,text,"FACEIT  /  CS2",12,ORANGE,true),ORANGE)
 	if (Accounts.signed_in(c) and not ui.faceit_login_required):
 		var name_row:=HBoxContainer.new()
 		name_row.add_theme_constant_override("separation",5)
@@ -139,10 +140,12 @@ static func _picker_panel(parent: Control, featured: bool, padding: int) -> Pane
 	var frame := PanelContainer.new()
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var skin := StyleBoxFlat.new()
-	skin.bg_color = Color("#191b21")
-	skin.border_color = Color("#99502c") if featured else Color("#393c46")
+	skin.set_meta("lobby_surface",true)
+	skin.bg_color = Color("#191c22") if featured else Color("#15181f")
+	skin.border_color = Color("#bc5e30") if featured else Color("#343944")
 	skin.set_border_width_all(1)
-	skin.set_corner_radius_all(16)
+	skin.set_corner_radius_all(9)
+	skin.corner_radius_top_right=3
 	skin.set_content_margin_all(padding)
 	frame.add_theme_stylebox_override("panel",skin)
 	parent.add_child(frame)
@@ -159,7 +162,7 @@ static func _picker_art(parent: Control, texture: Texture2D, hero: bool) -> void
 	fade.gradient = Gradient.new()
 	if hero:
 		fade.gradient.offsets = PackedFloat32Array([0.0,0.42,0.76,1.0])
-		fade.gradient.colors = PackedColorArray([Color("#0e1014"),Color("#0e1014f4"),Color("#0e1014ad"),Color("#0e1014e0")])
+		fade.gradient.colors = PackedColorArray([Color("#101116"),Color("#101116ed"),Color("#1011169e"),Color("#101116c0")])
 	else:
 		fade.gradient.offsets = PackedFloat32Array([0.0,0.65,1.0])
 		fade.gradient.colors = PackedColorArray([Color("#191b2100"),Color("#191b2100"),Color("#191b21")])
@@ -168,6 +171,7 @@ static func _picker_art(parent: Control, texture: Texture2D, hero: bool) -> void
 	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(shade)
+	if hero: SiteArt.band(parent,ORANGE)
 
 static func _picker_rating(ui, parent: Control, elo: int, large: bool) -> void:
 	var level := LevelBadge.level(elo)
@@ -181,7 +185,7 @@ static func _picker_rating(ui, parent: Control, elo: int, large: bool) -> void:
 		return
 	var target := int(limits[level-1])+1
 	var start := int(limits[level-2])+1 if level > 1 else 0
-	line(ui,text,"Уровень %d   ·   До %d-го ещё %d ELO" % [level,level+1,target-elo],17,Color("#d8c38b"))
+	line(ui,text,"Ур. %d  ·  До %d-го ещё %d ELO" % [level,level+1,target-elo],17,Color("#ffbc91"))
 	var bar := ProgressBar.new()
 	bar.name = "FaceitLevelProgress"
 	bar.min_value = start
@@ -300,7 +304,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 		var photo := PanelContainer.new()
 		photo.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 		photo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		photo.size_flags_stretch_ratio = 0.94
+		photo.size_flags_stretch_ratio = 0.78
 		body.add_child(photo)
 		_picker_art(photo,portrait,false)
 	var margin := MarginContainer.new()
@@ -310,7 +314,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 		for edge in ["top","bottom","left","right"]:
 			margin.add_theme_constant_override("margin_"+edge,22)
 	body.add_child(margin)
-	var entry := _picker_box(margin,16 if large else 12)
+	var entry := _picker_box(margin,11)
 	var head := _picker_box(entry,10,true)
 	if not large: head.add_child(Art.view(portrait,Vector2(76,76)))
 	var identity := _picker_box(head,4)
@@ -341,11 +345,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	var totals: Dictionary = Accounts.value(c,key,"stats_totals",{})
 	var deaths := int(totals.get("deaths",0))
 	var kd := ("%.2f" % (float(totals.get("kills",0))/deaths)).replace(".",",") if deaths>0 else "—"
-	line(ui,entry,"Всего матчей · %d     /     K/D за всё время · %s" % [int(Accounts.value(c,key,"matches",0)),kd],16,MUTED)
-	_picker_recent(ui,entry,key)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	entry.add_child(spacer)
+	line(ui,entry,"Матчей за всё время · %d    /    K/D · %s" % [int(Accounts.value(c,key,"matches",0)),kd],16,MUTED)
 	var pin: LineEdit
 	var has_pin := not str(account.get("pin_digest","")).is_empty()
 	if has_pin and not active:
@@ -361,6 +361,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	login.custom_minimum_size.y = 58
 	login.add_theme_font_size_override("font_size",22)
 	entry.add_child(login)
+	_picker_recent(ui,entry,key)
 	picker.availability_changed.connect(func(busy: bool):
 		login.disabled = active or busy
 		SharedSkin.set_button_hint(login,"Вход уже выполнен." if active else "Сначала заверши текущую активность.")
@@ -383,7 +384,9 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	var frame := _picker_panel(parent,false,32)
 	frame.name = "FaceitRegistrationPanel"
 	var box := _picker_box(frame,16)
-	line(ui,box,"Новый аккаунт",30,WHITE,true).name = "FaceitRegisterTitle"
+	var title := line(ui,box,"Новый аккаунт",30,WHITE,true)
+	title.name = "FaceitRegisterTitle"
+	SiteArt.heading(title,ORANGE)
 	var slot_count := line(ui,box,"",19,MUTED)
 	if working: line(ui,box,notice,17,Color("#ebbf61"))
 	var reserved_note := line(ui,box,"Один слот зарезервирован для возврата аккаунта с бустинга.",17,Color("#ebbf61"))
@@ -399,9 +402,6 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	warning.bg_color = Color("#282327")
 	warning.border_color = Color("#4c3730")
 	var explanation := line(ui,note,"",18,Color("#ffac79"),true)
-	var space := Control.new()
-	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(space)
 	var nick := LineEdit.new()
 	nick.name = "FaceitRegistrationName"
 	nick.placeholder_text = "Новый ник FACEIT"
@@ -419,6 +419,10 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	if rename_allowed:
 		rename = orange_button(ui,"Изменить основной ник",Callable(ui,"_faceit_rename_input").bind(nick),false)
 		box.add_child(rename)
+	var space := Control.new()
+	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(space)
+	line(ui,box,"Аккаунты действуют только в этой карьере. Пароль от настоящего FACEIT не нужен.",17,MUTED)
 	picker.availability_changed.connect(func(busy: bool):
 		var free := Accounts.free_slots(c)
 		var balance := int(c.get("pro_career",{}).get("balance",0))
@@ -437,11 +441,12 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 		if is_instance_valid(rename): rename.disabled = busy
 	)
 
-static func _picker_tab(ui, button: Button, selected: bool) -> void:
-	var style: StyleBoxFlat = ui._make_style(Color("#35231c") if selected else Palette.FACEIT_RAISED,ORANGE if selected else Palette.FACEIT_LINE,8)
+static func _picker_tab(_ui, button: Button, selected: bool) -> void:
+	var style := _native_surface(Color("#3a251f") if selected else Color("#1b1e24"),ORANGE if selected else Color("#373d47"))
 	if selected: style.border_width_bottom = 3
 	button.add_theme_stylebox_override("normal",style)
-	button.add_theme_color_override("font_color",Color("#ff945b") if selected else WHITE)
+	button.add_theme_color_override("font_color",Color("#ffab7b") if selected else WHITE)
+	button.add_theme_stylebox_override("hover",_native_surface(Color("#462b20") if selected else Color("#282d36"),ORANGE))
 
 static func accounts(ui) -> void:
 	var c: Dictionary = ui.career
@@ -471,8 +476,8 @@ static func accounts(ui) -> void:
 	card.alignment = BoxContainer.ALIGNMENT_CENTER
 	var title := _picker_box(card,8)
 	title.name = "FaceitPortalBanner" if not confirmed else "FaceitPickerTitle"
-	line(ui,title,"СОРЕВНОВАТЕЛЬНЫЙ РЕЖИМ   /   5 × 5",17,ORANGE,true)
-	line(ui,title,"Мои аккаунты" if confirmed else "Выбери аккаунт",38 if compact else 48,WHITE,true)
+	SiteArt.heading(line(ui,title,"СОРЕВНОВАТЕЛЬНЫЙ РЕЖИМ   /   5 × 5",17,Color("#ff9256"),true),ORANGE)
+	line(ui,title,"Мои аккаунты" if confirmed else "Выбери аккаунт",38 if compact else 48,WHITE,true).add_theme_font_override("font",SiteArt.HEADING)
 	if not confirmed:
 		line(ui,title,"Войди в существующий аккаунт или создай новый для этой карьеры." if not state.own.is_empty() else "Создай аккаунт или приобрети его на игровой площадке.",22,Color("#c1c5ce"))
 	if not ui.social_notice.is_empty(): line(ui,card,str(ui.social_notice),18,ORANGE,true)
@@ -546,7 +551,8 @@ static func accounts(ui) -> void:
 			elif cards.has(key):
 				for id in cards: cards[id].visible = id==key
 		)
-	line(ui,card,"Игровые аккаунты действуют только в этой карьере. Пароль от настоящего FACEIT не нужен.",17,MUTED)
+	if full and not is_instance_valid(entry):
+		line(ui,card,"Аккаунты действуют только в этой карьере. Пароль от настоящего FACEIT не нужен.",17,MUTED)
 	if confirmed:
 		var security := panel(ui,card,"ЛОКАЛЬНЫЙ PIN")
 		line(ui,security,"Необязательная локальная блокировка, не интернет-авторизация. Пустой новый PIN удаляет блокировку.",11,MUTED)
@@ -827,6 +833,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 		# These controls live outside stabilize_layout(page_container).
 		# Explicit widths prevent zero-width buttons and one-letter wrapping.
 		var brand:=line(ui,top,"FACEIT  /  CS2",19,ORANGE,true)
+		SiteArt.heading(brand,ORANGE)
 		brand.autowrap_mode=TextServer.AUTOWRAP_OFF
 		brand.custom_minimum_size.x=135
 		brand.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -848,7 +855,9 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var nav := VBoxContainer.new()
 	nav.add_theme_constant_override("separation",5)
 	margin.add_child(nav)
-	line(ui,nav,"FACEIT",27,WHITE,true)
+	var wordmark := line(ui,nav,"FACEIT",36,WHITE,true)
+	SiteArt.heading(wordmark,ORANGE)
+	wordmark.add_theme_font_override("font",SiteArt.DISPLAY)
 	line(ui,nav,"CS2  ·  EU CENTRAL",11,MUTED,true)
 	
 	var items := [
@@ -866,21 +875,28 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	]
 	for item in items:
 		var key := str(item[0])
+		if key in ["LADDER","SOCIAL","FACEIT_SEASON"]:
+			nav.add_child(HSeparator.new())
 		var selected: bool = ui.active_page==key or (ui.active_page=="FACEIT" and ui.faceit_tab==key)
 		var button := orange_button(ui,str(item[1]),item[2],false)
 		button.name = "FaceitNav" + key
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.custom_minimum_size.y = 40
+		button.custom_minimum_size.y = 46
 		button.clip_text = true
 		button.icon = Art.nav_icon("FACEIT" if key in ["HOME","PLAY"] else ("PROFILE" if key in ["ACCOUNTS","AVATARS"] else ("SOCIAL" if key in ["REPORTS","LFG"] else "CALENDAR" if key=="MATCHES" else key)),false)
 		button.add_theme_color_override("icon_normal_color",ORANGE if selected else WHITE)
 		button.add_theme_constant_override("icon_max_width",17)
-		var nav_style: StyleBoxFlat=ui._make_style(Color("#322119") if selected else Color("#191919"),Color("#8f421f") if selected else Color("#262626"),5)
+		var nav_style := _native_surface(Color("#38251f") if selected else Color.TRANSPARENT,Color.TRANSPARENT)
+		nav_style.set_border_width_all(0)
+		nav_style.content_margin_left=8
 		if selected:
-			nav_style.border_width_left=3
+			nav_style.border_width_left=4
 			nav_style.border_color=ORANGE
 		button.add_theme_stylebox_override("normal",nav_style)
-		button.add_theme_color_override("font_color",ORANGE if selected else WHITE)
+		var highlighted := nav_style.duplicate() as StyleBoxFlat
+		highlighted.bg_color=Color("#492c1f") if selected else Color("#242831")
+		button.add_theme_stylebox_override("hover",highlighted)
+		button.add_theme_color_override("font_color",Color("#ff9a61") if selected else Color("#dae0ea"))
 		button.disabled = busy or (not logged_in and key!="PLAY")
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		SharedSkin.set_button_hint(button,ui._t("Finish the current activity first.") if busy else ui._t("Sign in to FACEIT first."))
@@ -898,6 +914,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 
 	var search := LineEdit.new()
 	search.name = "FaceitSearch"
+	search.clear_button_enabled=true
 	search.placeholder_text = "Поиск в FACEIT · Enter"
 	if ui.active_page == "LADDER":
 		search.text = ui.ladder_search
@@ -911,10 +928,12 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	account.name = "FaceitTopAccount"
 	account.icon = account_icon
 	account.add_theme_constant_override("icon_max_width",26)
-	account.custom_minimum_size.x = 100
+	account.custom_minimum_size.x = 130
+	account.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	account.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	account.disabled = busy or ui.room_open
 	top.add_child(account)
+	UISizes.TextReadability.fit_caption(account)
 	if logged_in:
 		var elo_label := line(ui,top,"%d ELO" % int(c["elo"]),13,ORANGE,true)
 		elo_label.name = "FaceitTopElo"
@@ -1182,6 +1201,7 @@ static func dashboard(ui) -> void:
 	intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(intro)
 	var title := line(ui,intro,"Соревновательный матчмейкинг",40 if spacious else 23,WHITE,true)
+	SiteArt.heading(title,ORANGE)
 	title.name = "FaceitPlayTitle"
 	line(ui,intro,"CS2     /     EU CENTRAL     /     5 × 5     /     РЕЙТИНГ",18 if spacious else 13,Color("#c7ced9"),true)
 	var rating_row := HBoxContainer.new()
@@ -1218,7 +1238,7 @@ static func dashboard(ui) -> void:
 	ui._build_map_cards(maps_col)
 	var queue:=panel(ui,queue_col)
 	queue.name="FaceitMatchSettings"
-	line(ui,queue,"Готовность к матчу",24 if spacious else 17,WHITE,true)
+	SiteArt.heading(line(ui,queue,"Готовность к матчу",24 if spacious else 17,WHITE,true),ORANGE)
 	MatchmakingDesign.lobby_surface(queue,spacious)
 	ui._build_faceit_queue(queue)
 	var status: Label=ui.match_status_label
@@ -1240,7 +1260,9 @@ static func dashboard(ui) -> void:
 	market.name="FaceitQueueMarket"
 	var market_heading := HBoxContainer.new()
 	market.add_child(market_heading)
-	line(ui,market_heading,"Очередь",24 if spacious else 17,WHITE,true).autowrap_mode=TextServer.AUTOWRAP_OFF
+	var caption := line(ui,market_heading,"Очередь",24 if spacious else 17,WHITE,true)
+	SiteArt.heading(caption,ORANGE)
+	caption.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var live := line(ui,market_heading,"   ●  LIVE",15 if spacious else 12,Color("#61dfad"),true)
 	live.autowrap_mode = TextServer.AUTOWRAP_OFF
 	live.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1277,7 +1299,7 @@ static func dashboard(ui) -> void:
 	line(ui,season_info,"Сезон %d"%int(season["number"]),17 if spacious else 13,MUTED,true)
 	var change:=elo-int(season["own_start"])
 	line(ui,season_info,"%+d ELO"%change,22,Color("#91e6ad") if change>0 else Color("#f39aa5") if change<0 else WHITE,true)
-	line(ui,season_info,"Осталось дней: %d"%Rules.season_days_left(c),15 if spacious else 12,MUTED)
+	line(ui,season_info,"Осталось %d дн."%Rules.season_days_left(c),15 if spacious else 12,MUTED)
 	var last: Dictionary=c.get("last_match",{})
 	if not last.get("lobby",{}).is_empty():
 		var recent_match:=orange_button(ui,"ПОСЛЕДНИЙ МАТЧ"+"  ·  %d:%d"%[int(last.get("our_score",0)),int(last.get("enemy_score",0))],Callable(ui,"_open_previous_room"),false)
@@ -1360,6 +1382,7 @@ static func profile_sidebar(ui, parent: Control) -> void:
 static var _platform_theme: Theme
 static func _native_surface(fill: Color,edge: Color) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
+	style.set_meta("lobby_surface",true)
 	style.bg_color=fill
 	style.border_color=edge
 	style.set_border_width_all(1)

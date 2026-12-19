@@ -1,10 +1,10 @@
 extends "res://scripts/main_menu_brand.gd"
 ## All changes are scoped to the launch menu, not the career workspace.
 
-const SURFACE := Color("#191d25")
-const EDGE := Color("#343b46")
+const SURFACE := Color("#111b2b")
+const EDGE := Color("#2c405c")
 const FAINT := Color("#aeb6c4")
-const HOT := Color("#e48b7d")
+const HOT := Color("#56f5c5")
 
 func _skin_box(fill: Color, outline: Color, width: int = 1) -> StyleBoxFlat:
 	var s := _style(fill, outline, 7)
@@ -23,19 +23,19 @@ func _build_shell() -> void:
 		skin.set_color("font_hover_color",kind,BRAND_WHITE)
 		skin.set_color("font_pressed_color",kind,BRAND_WHITE)
 		skin.set_color("font_disabled_color",kind,FAINT.darkened(0.3))
-		skin.set_stylebox("normal",kind,_skin_box(Color("#10141b"),EDGE))
-		skin.set_stylebox("hover",kind,_skin_box(Color("#282c36"),HOT))
-		skin.set_stylebox("pressed",kind,_skin_box(Color("#452a30"),HOT))
-		skin.set_stylebox("disabled",kind,_skin_box(Color("#171a20"),Color("#303641")))
+		skin.set_stylebox("normal",kind,_skin_box(Color("#0b1220"),EDGE))
+		skin.set_stylebox("hover",kind,_skin_box(Color("#192b41"),HOT))
+		skin.set_stylebox("pressed",kind,_skin_box(Color("#163e3e"),HOT))
+		skin.set_stylebox("disabled",kind,_skin_box(Color("#0c1524"),Color("#2a3b54")))
 		skin.set_stylebox("focus",kind,_skin_box(Color.TRANSPARENT,HOT,2))
-	skin.set_stylebox("panel","PopupMenu",_skin_box(Color("#191d25"),EDGE))
+	skin.set_stylebox("panel","PopupMenu",_skin_box(Color("#111b2b"),EDGE))
 	skin.set_stylebox("panel","AcceptDialog",_skin_box(SURFACE,HOT))
 	skin.set_stylebox("embedded_border","Window",_skin_box(SURFACE,EDGE,2))
 	skin.set_stylebox("embedded_unfocused_border","Window",_skin_box(SURFACE,EDGE))
-	skin.set_stylebox("slider","HSlider",_skin_box(Color("#343b46"),Color("#343b46")))
-	skin.set_stylebox("grabber_area","HSlider",_skin_box(Color("#b72830"),HOT))
+	skin.set_stylebox("slider","HSlider",_skin_box(Color("#2c405c"),Color("#2c405c")))
+	skin.set_stylebox("grabber_area","HSlider",_skin_box(Color("#13675b"),HOT))
 	skin.set_stylebox("grabber_area_highlight","HSlider",_skin_box(HOT,HOT))
-	InterfaceUI.apply_control_skin(skin,Color("#10141b"),SURFACE,EDGE,HOT,BRAND_WHITE,FAINT)
+	InterfaceUI.apply_control_skin(skin,Color("#0b1220"),SURFACE,EDGE,HOT,BRAND_WHITE,FAINT)
 	theme = skin
 	super._build_shell()
 	for key in nav:
@@ -53,8 +53,8 @@ func _show_view(view: String) -> void:
 	for key in nav:
 		var item: Button=nav[key]
 		var active: bool=key==current_view or (key=="SLOTS" and current_view=="CREATE")
-		item.add_theme_stylebox_override("normal",_skin_box(Color("#35252a") if active else Color("#1c222c"),HOT if active else EDGE))
-		item.add_theme_color_override("font_color",Color("#f4b4a6") if active else BRAND_WHITE)
+		item.add_theme_stylebox_override("normal",_skin_box(Color("#143839") if active else Color("#111b2b"),HOT if active else EDGE))
+		item.add_theme_color_override("font_color",Color("#91ffdb") if active else BRAND_WHITE)
 
 func _button(value: String, action: Callable, primary: bool = false) -> Button:
 	var button := super._button(value,action,primary)
@@ -66,11 +66,11 @@ func _button(value: String, action: Callable, primary: bool = false) -> Button:
 	button.add_theme_color_override("font_color",BRAND_WHITE)
 	button.add_theme_color_override("font_hover_color",BRAND_WHITE)
 	button.add_theme_color_override("font_pressed_color",BRAND_WHITE)
-	var normal := _skin_box(Color("#b72830") if primary else Color("#1c222c"),HOT if primary else EDGE)
+	var normal := _skin_box(Color("#13675b") if primary else Color("#111b2b"),HOT if primary else EDGE)
 	if primary: normal.border_width_bottom=2
 	button.add_theme_stylebox_override("normal",normal)
-	button.add_theme_stylebox_override("hover",_skin_box(Color("#d03940") if primary else Color("#282c36"),HOT))
-	button.add_theme_stylebox_override("pressed",_skin_box(Color("#92232b"),HOT))
+	button.add_theme_stylebox_override("hover",_skin_box(Color("#217b70") if primary else Color("#192b41"),HOT))
+	button.add_theme_stylebox_override("pressed",_skin_box(Color("#164c48"),HOT))
 	InterfaceUI.SurfaceDetails.action(button,HOT)
 	return button
 
@@ -267,7 +267,7 @@ func _build_create() -> void:
 		creation_role = str(RoleChoice.ROLES[index])
 		role_description.text = RoleChoice.description(creation_role,ru))
 	form.add_child(_label("ПОРТРЕТ ПЕРСОНАЖА",15,HOT,true))
-	Portraits.picker(form, creation_portrait, ru, func(index: int): creation_portrait = index, 100, Color("#ff605c"))
+	Portraits.picker(form, creation_portrait, ru, func(index: int): creation_portrait = index, 100, Color("#56f5c5"))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",12)
 	form.add_child(row)
@@ -287,7 +287,7 @@ func _build_create() -> void:
 	journey.add_child(_brand_title("650 ELO   /   FACEIT   /   PRO",34,HOT))
 
 func _build_about() -> void:
-	_page_heading("04 / FROM FACEIT TO LEGEND","От новичка до легенды","Одиночный симулятор карьеры киберспортсмена.")
+	_page_heading("04 / ESPORTS CAREER SIMULATOR","От новичка до легенды","Одиночный симулятор карьеры киберспортсмена.")
 	var card := _panel(content)
 	_section(card,"КАРЬЕРА","Развивай навыки, поднимай рейтинг и находи команду.")
 	card.add_child(_brand_title("FACEIT    /    T3    /    T2    /    T1",34,HOT))

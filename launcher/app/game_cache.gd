@@ -175,6 +175,7 @@ public static class FtlCache {
             if (names.Length != 2) return false;
             string stem = Path.Combine(folder, "NextRound");
             if (!File.Exists(stem + ".exe")) stem = Path.Combine(folder, "From-FACEIT-to-Legend");
+            if (!File.Exists(stem + ".exe")) stem = Path.Combine(folder, "ESPORTS-CAREER-SIMULATOR");
             if (Array.IndexOf(names,stem + ".exe") < 0 ||
                 Array.IndexOf(names,stem + ".pck") < 0 || IsRunning(stem)) return false;
             using (var exe = Read(stem + ".exe", true))
@@ -211,7 +212,8 @@ public static class FtlCache {
             string pending = Path.Combine(root, "pending-update.json");
             string game = Path.Combine(root, active);
             using (var dir = Open(game, true, false)) {
-                string exe = Path.Combine(game, "From-FACEIT-to-Legend.exe");
+                string exe = Path.Combine(game, "ESPORTS-CAREER-SIMULATOR.exe");
+                if (!File.Exists(exe)) exe = Path.Combine(game, "From-FACEIT-to-Legend.exe");
                 if (!File.Exists(exe)) exe = Path.Combine(game, "NextRound.exe");
                 using (var current = Read(exe, false)) {
                     if (Hash(current) != currentHashes.Substring(0,64)) return;

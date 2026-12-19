@@ -410,6 +410,7 @@ static func party(ui, card: Control) -> void:
 	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"TRIO","ТРИО") if amount==Rules.MAX_PARTY_SIZE else Portal.words(ui,"PARTY","ГРУППА")
 	var total:=mini(Rules.MAX_PARTY_SIZE,int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)))
 	var title: Label=ui._label("Группа    ·    %d / %d"%[amount,total],28 if spacious else 18,WHITE,true)
+	MatchmakingDesign.SiteArt.heading(title,Portal.ORANGE)
 	title.tooltip_text=mode
 	intro.add_child(title)
 	var npc_led: bool=not ui.npc_party_host.is_empty()
@@ -500,7 +501,7 @@ static func party(ui, card: Control) -> void:
 		roster.add_child(tile)
 		var surface := tile.get_theme_stylebox("panel") as StyleBoxFlat
 		surface.set_meta("lobby_surface",true)
-		surface.bg_color = Color("#27211f") if id=="you" else Color("#12151a")
+		surface.bg_color = Color("#30211c") if id=="you" else Color("#11141b")
 		surface.border_color = Portal.ORANGE if id=="you" else Color("#343944")
 		var content:=VBoxContainer.new()
 		content.add_theme_constant_override("separation",2)

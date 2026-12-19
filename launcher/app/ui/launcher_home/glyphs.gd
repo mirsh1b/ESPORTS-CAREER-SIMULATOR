@@ -3,6 +3,7 @@ extends RefCounted
 # Editable source for the launcher's monochrome glyphs. Rasterize each used
 # symbol once at 4x resolution; do not generate or poll anything per frame.
 const PATHS := {
+	"copy": "M9 8H21V21H9ZM15 5V3H3V16H6",
 	"home": "M3 11L12 3 21 11V21H15V14H9V21H3Z",
 	"news": "M5 4H20V18C20 20 19 21 17 21H5C3 21 2 20 2 18V8H5ZM5 8V17M9 8H16M9 12H16M9 16H13",
 	"services": "M2 13H7L10 4 14 20 17 11 19 13H22",

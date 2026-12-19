@@ -141,7 +141,10 @@ func _run() -> void:
 	browser.call("_address_entered","next-round.local/link")
 	assert(game.get("active_page")=="SOCIAL" and mem["active"]=="messages")
 	assert(not game.get("faceit_workspace"))
-	assert((browser.get("address") as LineEdit).text=="from-faceit-to-legend.local/link")
+	assert((browser.get("address") as LineEdit).text=="esports-career-simulator.local/link")
+	browser.call("_address_entered","https://esports-career-simulator.local/link")
+	assert(game.get("active_page")=="SOCIAL" and mem["active"]=="messages")
+	assert(not browser.get("hint").visible)
 	assert(game.find_child("LinkNavigation",true,false)!=null)
 	var link_dm := game.find_child("LinkPrivateNav",true,false) as Button
 	assert(link_dm!=null and link_dm.is_visible_in_tree() and not link_dm.disabled)

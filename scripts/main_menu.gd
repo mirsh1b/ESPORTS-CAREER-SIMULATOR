@@ -15,13 +15,13 @@ const BirthPicker = preload("res://scripts/career_birth_picker.gd")
 const StartupErrorCapture = preload("res://scripts/startup_error_capture.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
-const BG := Color("#100b0d")
-const PANEL := Color("#1b1114")
-const LINE := Color("#603038")
+const BG := Color("#090e19")
+const PANEL := Color("#111b2b")
+const LINE := Color("#30435e")
 const TEXT := Color("#edf3fa")
-const MUTED := Color("#b5a2a3")
-const LIME := Color("#ff605c")
-const ORANGE := Color("#ff904d")
+const MUTED := Color("#aabbd3")
+const LIME := Color("#56f5c5")
+const ORANGE := Color("#74a8ff")
 const RED := Color("#ff7781")
 
 var current_view := "HOME"
@@ -131,7 +131,7 @@ func _build_boot_notice() -> void:
 	menu_boot_notice.offset_bottom = 130
 	var box := VBoxContainer.new()
 	menu_boot_notice.add_child(box)
-	var boot_brand := GameBrand.view(Vector2(230,110),false,"BootBrand")
+	var boot_brand := GameBrand.view(Vector2(338,110),true,"BootBrand")
 	boot_brand.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(boot_brand)
 	menu_boot_label = Label.new()
@@ -352,11 +352,11 @@ func _build_shell() -> void:
 	var top := HBoxContainer.new()
 	frame.add_child(top)
 	top.add_child(GameBrand.view(Vector2(116,58),false,"MenuHeaderBrand"))
-	top.add_child(_label("From FACEIT to Legend", 20, TEXT))
+	top.add_child(_label(GameBrand.TITLE, 20, TEXT))
 	var space := Control.new()
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(space)
-	top.add_child(_label("CAREER SIMULATOR    /    SEASON 01", 14, MUTED))
+	top.add_child(_label("ЛОКАЛЬНАЯ КАРЬЕРА", 14, MUTED))
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
@@ -386,7 +386,7 @@ func _build_shell() -> void:
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 8)
 	body.add_child(content)
-	var build_label := _label("FROM FACEIT TO LEGEND  /  ЛОКАЛЬНАЯ КАРЬЕРА", 12, MUTED, true)
+	var build_label := _label("ESPORTS CAREER SIMULATOR  /  ЛОКАЛЬНАЯ КАРЬЕРА", 12, MUTED, true)
 	build_label.tooltip_text = ProjectSettings.globalize_path("res://")
 	frame.add_child(build_label)
 	print("FTL BUILD: ", BuildInfo.diagnostic(), " | project: ", ProjectSettings.globalize_path("res://"))
@@ -667,7 +667,7 @@ func _build_create() -> void:
 		creation_role = str(RoleChoice.ROLES[index])
 		role_description.text = RoleChoice.description(creation_role,ru))
 	form.add_child(_label("ПОРТРЕТ ПЕРСОНАЖА" if ru else "CHARACTER PORTRAIT",15,LIME))
-	Portraits.picker(form, creation_portrait, ru, func(index: int): creation_portrait = index, 100, Color("#ff605c"))
+	Portraits.picker(form, creation_portrait, ru, func(index: int): creation_portrait = index, 100, Color("#56f5c5"))
 	var start := _button("START CAREER   →", _create_from_input, true)
 	start.name = "MenuCreateConfirm"
 	start.disabled = true
@@ -712,7 +712,7 @@ func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void
 func _build_world_history_picker(parent: Control, ru: bool) -> void:
 	var panel := _panel(parent)
 	panel.add_theme_constant_override("separation", 10)
-	panel.add_child(_label("FROM FACEIT TO LEGEND    /    СИМУЛЯЦИЯ МИРА    /    03", 12, LIME))
+	panel.add_child(_label("ESPORTS CAREER SIMULATOR    /    СИМУЛЯЦИЯ МИРА    /    03", 12, LIME))
 	panel.add_child(_label("Сколько дней симулировать?" if ru else "How many days to simulate?", 26, TEXT, true))
 	panel.add_child(_label("1 день — быстрый старт. Выбери больше дней для глубокой истории мира." if ru else "1 day is the quick start. Choose more days for deeper world history.", 14, MUTED, true))
 	var group := ButtonGroup.new()

@@ -17,25 +17,43 @@ func set_percentage(percent: float) -> void:
 	progress = percent
 	queue_redraw()
 
-func _bar() -> void:
-	var count := clampi(roundi(size.x/16.0),12,36)
-	var unit := (size.x+3.0)/count
-	for i in range(count):
-		var x := roundf(i*unit)
-		var width := roundf((i+1)*unit)-x-3.0
-		draw_rect(Rect2(x,0,width,size.y),Color("#354052"))
-		var part := clampf(progress*0.01*count-i,0.0,1.0)
-		if part > 0.0: draw_rect(Rect2(x,0,roundf(width*part),size.y),hue)
+# Empty data stays distinct from a measured zero. The open arc leaves space
+# for a matching symbol, with a white endpoint for the actual percentage.
+func _gauge() -> void:
+	var center := size*0.5
+	var radius := minf(center.x,center.y)*0.90
+	if radius < 4: return
+	var start := PI*0.74
+	var span := PI*1.52
+	var stroke := maxf(radius*0.103,4)
+	draw_arc(center,radius,start,start+span,92,Color("#283954"),stroke,true)
+	if progress < 0: return
+	var end := start+span*progress/100
+	draw_arc(center,radius-stroke,start,start+span,92,Color(hue,0.12),1.25,true)
+	if progress > 0:
+		draw_arc(center,radius,start,end,92,hue,stroke,true)
+		draw_arc(center,radius,start,end,92,Color(hue,0.11),stroke*1.9,true)
+	var point := center+Vector2.from_angle(end)*radius
+	draw_circle(point,stroke*0.74,hue,true,-1,true)
+	draw_circle(point,stroke*0.4,Color.WHITE,true,-1,true)
 
 func _stroke(a: Vector2, b: Vector2, opacity: float, width: float = 1.5) -> void:
 	draw_line(a,b,Color(hue,opacity),width,true)
 
 func _draw() -> void:
 	if size.x < 5 or size.y < 2: return
-	if kind == "bar":
-		_bar()
+	if kind == "gauge":
+		_gauge()
 		return
-	var o := Vector2(size.x-33.0,108.0)
+	# Continuous tint across the header with an inset segmented edge.
+	var divider := size.y*0.47
+	draw_polygon(PackedVector2Array([Vector2(27,1),Vector2(size.x-13,1),Vector2(size.x-47,divider),Vector2(2,divider)]),
+		PackedColorArray([Color(hue,0.09),Color(hue,0.025),Color(hue,0),Color(hue,0)]))
+	draw_line(Vector2(24,1),Vector2(84,1),hue,2.0,true)
+	for j in range(3):
+		draw_line(Vector2(89+j*6,1),Vector2(92+j*6,1),Color(hue,0.8-j*0.2),2,true)
+	draw_line(Vector2(25,divider),Vector2(size.x-25,divider),Color(hue,0.17),1.0,true)
+	var o := Vector2(size.x-30.0,divider)
 	var s := minf(0.82,size.x/465.0)
 	# Top-right light wash constrained to this card, no animation/processing.
 	draw_set_transform(o,0,Vector2(s,s))

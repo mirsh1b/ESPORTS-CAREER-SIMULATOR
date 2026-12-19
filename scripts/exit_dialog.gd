@@ -27,7 +27,7 @@ var _started_ms := 0
 
 func _init() -> void:
 	heading_text="Завершение сессии"
-	eyebrow_text="FTL  /  КАРЬЕРА"
+	eyebrow_text="ECS  /  КАРЬЕРА"
 	desired_size=Vector2(780,480)
 
 func _build_content() -> void:

@@ -24,9 +24,9 @@ func _draw() -> void:
 	base.set_corner_radius_all(9)
 	draw_style_box(base,Rect2(4,thumb.y-5,size.x-8,10))
 	if value>0:
-		base.bg_color=Color("#ff823d")
+		base.bg_color=Color("#56f5c5")
 		draw_style_box(base,Rect2(4,thumb.y-5,thumb.x-4,10))
-	if has_focus() or get_viewport().gui_get_hovered_control()==self: draw_circle(thumb,18,Color("#ffbb8a4c"),true,-1,true)
-	draw_circle(thumb,12,Color("#ff8b45"),true,-1,true)
+	if has_focus() or get_viewport().gui_get_hovered_control()==self: draw_circle(thumb,18,Color("#56f5c54c"),true,-1,true)
+	draw_circle(thumb,12,Color("#56f5c5"),true,-1,true)
 	draw_circle(thumb,8.5,Color("#fdfcf8"),true,-1,true)
-	if has_focus(): draw_circle(thumb,18,Color("#ffe4bb"),false,1.8,true)
+	if has_focus(): draw_circle(thumb,18,Color("#a0ffdf"),false,1.8,true)

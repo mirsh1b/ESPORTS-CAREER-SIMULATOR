@@ -2,13 +2,13 @@ extends Control
 # The DM workspace has its own palette, rhythm and mark. No global Theme
 # mutations, background animation, imported fonts or generated image files.
 const Fonts = preload("res://scripts/interface_ui.gd")
-const BG := Color("#0a1014")
-const SURFACE := Color("#131d23")
-const TILE := Color("#19272e")
-const EDGE := Color("#2a3a43")
-const INK := Color("#f0f7f9")
-const MUTE := Color("#a6bac4")
-const MINT := Color("#47e7c7")
+const BG := Color("#090e19")
+const SURFACE := Color("#111b2b")
+const TILE := Color("#1b2a40")
+const EDGE := Color("#30435e")
+const INK := Color("#f3f8ff")
+const MUTE := Color("#b1c2db")
+const MINT := Color("#56f5c5")
 const ICE := Color("#69cdf5")
 const GOLD := Color("#f4c27d")
 
@@ -43,7 +43,8 @@ static func slab(fill: Color,border: Color=EDGE,pad: int=10) -> StyleBoxFlat:
 	bg.bg_color=fill
 	bg.border_color=border
 	bg.set_border_width_all(1)
-	bg.set_corner_radius_all(7)
+	bg.set_corner_radius_all(6)
+	if border!=EDGE and border!=fill: bg.border_width_left=3
 	bg.set_content_margin_all(pad)
 	return bg
 
@@ -86,7 +87,7 @@ static func title(parent: Control,heading: String,subheading: String) -> VBoxCon
 	return col
 
 static func metric(parent: Control,name_text: String,value: String,tint: Color=INK,points: int=27) -> Label:
-	var col := tile(parent,TILE,11)
+	var col := tile(parent,TILE,11,ICE if tint==INK else tint)
 	col.add_theme_constant_override("separation",3)
 	copy(col,name_text,15,MUTE,false,true)
 	var stat := copy(col,value,points,tint,true)

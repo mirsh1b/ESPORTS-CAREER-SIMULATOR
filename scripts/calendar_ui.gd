@@ -7,17 +7,18 @@ const Art = preload("res://scripts/calendar_banner.gd")
 const FONT = K.FONT
 const BOLD = K.BOLD
 const BG := K.BG
-const PAPER := Color("#161f2c")
-const FIELD := Color("#101823")
-const RAISED := Color("#202c3c")
-const EDGE := Color("#2c394b")
-const LINE := Color("#2b3747")
+const PAPER := K.PANEL
+const FIELD := Color("#0c1421")
+const RAISED := K.RAISED
+const EDGE := K.EDGE
+const LINE := K.EDGE
 const INK := K.INK
 const MUTED := K.MUTED
-const SUB := Color("#90a2ba")
-const ORANGE := K.ORANGE
-const BLUE := Color("#84bbff")
-const TEAL := Color("#58d5b1")
+const SUB := K.FAINT
+const ACCENT := K.ACCENT
+const WARM := K.WARM
+const BLUE := K.BLUE
+const TEAL := Color("#5bd3e7")
 const LILAC := Color("#bb9aff")
 const GOLD := Color("#ffcd84")
 const RED := Color("#ff969c")
@@ -120,7 +121,7 @@ static func body(parent: Control, width: float) -> VBoxContainer:
 static func card(parent: Control, inset: int = 24, gap: int = 14, fill: Color = PAPER) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal=EXPAND
-	panel.add_theme_stylebox_override("panel",skin(fill,EDGE,16,inset,inset))
+	panel.add_theme_stylebox_override("panel",skin(fill,EDGE,12,inset,inset))
 	parent.add_child(panel)
 	return col(panel,gap)
 
@@ -176,29 +177,29 @@ static func style(b: Button, variant: String = "", symbol: String = "", height: 
 	b.add_theme_font_size_override("font_size",px)
 	var primary := variant=="primary"
 	var quiet := variant in ["quiet","tab"]
-	var accent := RED if variant=="danger" else ORANGE
+	var accent := RED if variant=="danger" else ACCENT
 	var bg := accent if primary else (CLEAR if quiet else RAISED)
 	var edge := CLEAR if quiet or primary else Color("#344358")
 	var fg := BG if primary else (MUTED if quiet else INK)
-	var down := ORANGE.lightened(0.06) if primary else Color("#324155")
-	var hover := ORANGE.lightened(0.18) if primary else Color("#293748")
-	if variant in ["tab","chosen"]: down=Color("#3a2a27")
+	var down := ACCENT.lightened(0.06) if primary else Color("#324155")
+	var hover := ACCENT.lightened(0.18) if primary else Color("#293748")
+	if variant in ["tab","chosen"]: down=Color("#163d40")
 	if variant=="danger":
 		bg=Color("#412529")
 		fg=RED
 		edge=Color("#814149")
 	b.add_theme_stylebox_override("normal",skin(bg,edge,10,side,0))
 	b.add_theme_stylebox_override("hover",skin(hover,CLEAR if primary else EDGE,10,side,0))
-	b.add_theme_stylebox_override("pressed",skin(down,ORANGE if variant=="chosen" else CLEAR,10,side,0))
+	b.add_theme_stylebox_override("pressed",skin(down,ACCENT if variant=="chosen" else CLEAR,10,side,0))
 	b.add_theme_stylebox_override("hover_pressed",b.get_theme_stylebox("pressed"))
 	b.add_theme_stylebox_override("disabled",skin(Color("#1b2635"),EDGE,10,side,0))
-	var focus := K.skin(CLEAR,Color("#ffe3c3"),10,2)
+	var focus := K.skin(CLEAR,Color("#e2fff7"),10,2)
 	focus.draw_center=false
 	b.add_theme_stylebox_override("focus",focus)
 	for state in ["font_color","font_focus_color","icon_normal_color","icon_focus_color"]:
 		b.add_theme_color_override(state,fg)
 	for state in ["font_pressed_color","font_hover_pressed_color","icon_pressed_color","icon_hover_pressed_color"]:
-		b.add_theme_color_override(state,ORANGE if variant in ["tab","chosen"] else fg)
+		b.add_theme_color_override(state,ACCENT if variant in ["tab","chosen"] else fg)
 	b.add_theme_color_override("font_hover_color",BG if primary else INK)
 	b.add_theme_color_override("font_disabled_color",Color("#8594aa"))
 	b.add_theme_color_override("icon_disabled_color",Color("#8594aa"))
@@ -245,7 +246,7 @@ static func mount(ui, tabs: HFlowContainer, width: float) -> void:
 	var header := box(frame,wide,24 if wide else 10)
 	var title := row(header,12)
 	title.size_flags_horizontal=Control.SIZE_FILL
-	glyph(title,"calendar",ORANGE,32)
+	glyph(title,"calendar",ACCENT,32)
 	text(title,"Календарь",29,INK,true)
 	header.add_child(tabs)
 	tabs.size_flags_horizontal=EXPAND

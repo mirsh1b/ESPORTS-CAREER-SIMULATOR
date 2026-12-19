@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Compact, original site marks for the 18 px tab and 24 px menu slots.
-# Retain the public accent palette and one cached texture per known site.
+# Use a distinct accent per service and one cached texture per known site.
 const TextureCache=preload("res://scripts/texture_cache.gd")
 static var _cache:=TextureCache.new(96,2*1024*1024)
 
@@ -11,7 +11,7 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-const COLORS := {"twitch":"#bb91ff","home":"#64d9e3","faceit":"#ff6a24","aim":"#df6cff","cybershoke":"#12d9b6","cs-updates":"#ffb43b","messages":"#b58cff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","skins":"#b8ef38","darknet":"#ff779c","scene":"#55a9ff","settings":"#a5b8ce"}
+const COLORS := {"twitch":"#bb91ff","home":"#56f5c5","faceit":"#ff792f","aim":"#d390ff","cybershoke":"#39e3c2","cs-updates":"#ffc05b","messages":"#b897ff","mail":"#ff926d","team":"#ffd073","market":"#51d9a5","skins":"#bbeb56","darknet":"#ff82a4","scene":"#74a8ff","settings":"#a5b8ce"}
 const SHAPES := {
 	"twitch":"<path d='M4.6 3.8h15.2v11l-5.3 5.2h-4.1l-4.2 3v-3H4.6z'/><path d='M11 7.5v5.5m4-5.5v5.5'/>",
 	"home":"<path d='M4.6 11.2 12 4.8l7.4 6.4v7.5h-5V13h-4.8v5.7h-5z' fill='currentColor' stroke='none'/><path d='M3.3 12.3 12 4.5l8.7 7.8' stroke-width='1.5'/>",
@@ -38,10 +38,10 @@ const SURFACE_COLORS := {
 }
 
 static func accent(site: String) -> Color:
-	return Color(str(COLORS.get(site,"#64d9e3")))
+	return Color(str(COLORS.get(site,"#56f5c5")))
 
 static func secondary(site: String) -> Color:
-	return Color(str(SECONDARY_COLORS.get(site, COLORS.get(site, "#64d9e3"))))
+	return Color(str(SECONDARY_COLORS.get(site, COLORS.get(site, "#56f5c5"))))
 
 static func surface_color(site: String) -> Color:
 	return Color(str(SURFACE_COLORS.get(site, "#142234")))
@@ -53,7 +53,7 @@ static func badge_svg(site: String) -> String:
 	if site=="mail":
 		return "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'>%s</svg>" % shape
 	# Render at 2x then downsample: the texture still occupies exactly 24 px.
-	return "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'><rect x='.5' y='.5' width='23' height='23' rx='5.2' fill='#172330' stroke='#%s' stroke-opacity='.38'/><rect x='1.1' y='1.1' width='21.8' height='21.8' rx='4.6' fill='#%s' fill-opacity='.10'/><path d='M5 2.2h14' stroke='#%s' stroke-opacity='.31' stroke-width='.7' stroke-linecap='round'/><g stroke='#%s' stroke-width='1.75' fill='none' stroke-linejoin='round' stroke-linecap='round'>%s</g></svg>" % [hex,hex,hex,hex,shape]
+	return "<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 24 24'><path d='M4 .6H23.4V20L20 23.4H.6V4Z' fill='#0b1527' stroke='#%s' stroke-opacity='.45' stroke-linejoin='round'/><path d='M4.5 1h18V20L19.5 23H1.5V4Z' fill='#%s' fill-opacity='.13'/><path d='M1.3 4.1 4.2 1.2M19.8 22.8l2.9-2.9' stroke='#%s' stroke-width='1.1'/><g stroke='#%s' stroke-width='1.75' fill='none' stroke-linejoin='round' stroke-linecap='round'>%s</g></svg>" % [hex,hex,hex,hex,shape]
 
 static func icon(site: String, extent: int=24) -> Texture2D:
 	if not SHAPES.has(site): site="home"

@@ -110,8 +110,11 @@ try {
     if ($bridge.Path -ine [IO.Path]::Combine([Environment]::SystemDirectory,'WindowsPowerShell\\v1.0\\powershell.exe')) { exit 1 }
     if ($launcher.SessionId -ne $bridge.SessionId -or $game.SessionId -ne $bridge.SessionId) { exit 1 }
     if ($launcher.StartTime -gt $bridge.StartTime -or $bridge.StartTime -gt $game.StartTime) { exit 1 }
-    if ($launcher.MainModule.FileVersionInfo.ProductName -cne 'From FACEIT to Legend Launcher') { exit 1 }
-    if (-not $launcher.MainWindowTitle.StartsWith('From FACEIT to Legend — demon2 · ',[StringComparison]::Ordinal)) { exit 1 }
+    $product=$launcher.MainModule.FileVersionInfo.ProductName
+    if ($product -ceq 'ESPORTS CAREER SIMULATOR Launcher') { $prefix='ESPORTS CAREER SIMULATOR — demon2 · ' }
+    elseif ($product -ceq 'From FACEIT to Legend Launcher') { $prefix='From FACEIT to Legend — demon2 · ' }
+    else { exit 1 }
+    if (-not $launcher.MainWindowTitle.StartsWith($prefix,[StringComparison]::Ordinal)) { exit 1 }
     $scope='ftl:dm:1|{0}|{1}|{2}|{3}|{4}|{5}' -f $launcher.Id,$launcher.StartTime.ToUniversalTime().Ticks,$bridge.Id,$bridge.StartTime.ToUniversalTime().Ticks,$game.Id,$game.StartTime.ToUniversalTime().Ticks
     Add-Type -AssemblyName System.Security
     $bytes=[Security.Cryptography.ProtectedData]::Unprotect($cipher,[Text.Encoding]::UTF8.GetBytes($scope),[Security.Cryptography.DataProtectionScope]::CurrentUser)

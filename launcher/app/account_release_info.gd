@@ -6,7 +6,7 @@ const MIN_REFRESH_MS := 4000
 # The shared Stable lookup is also used before login. No account-specific
 # pointer or stored grant revision can delay a published release.
 const API_FAILURE_MS := 300000
-const MAIN_API := "https://api.github.com/repos/mirsh1b/From-FACEIT-to-Legend/releases/latest"
+const MAIN_API := "https://api.github.com/repos/"+U.REPOSITORY+"/releases/latest"
 const MAIN_API_INTERVAL_MS := 180000
 const MAIN_API_MANUAL_MIN_MS := 20000
 signal main_changed(manifest: Dictionary)
@@ -112,7 +112,7 @@ func _json(url: String, limit: int, accept: String="application/json") -> Dictio
 	add_child(request)
 	var body:=PackedByteArray()
 	var code:=0
-	if request.request(url,PackedStringArray(["Accept: "+accept,"User-Agent: FTL-Launcher/1.0","Cache-Control: no-cache, no-store, max-age=0","Pragma: no-cache"]))==OK:
+	if request.request(url,PackedStringArray(["Accept: "+accept,"User-Agent: ECS-Launcher/1.0","Cache-Control: no-cache, no-store, max-age=0","Pragma: no-cache"]))==OK:
 		var response: Array=await request.request_completed
 		code=int(response[1])
 		if int(response[0])==HTTPRequest.RESULT_SUCCESS and code==200:

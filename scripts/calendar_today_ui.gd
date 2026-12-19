@@ -23,14 +23,14 @@ static func _header(ui, root: Control, width: float) -> void:
 	var header := C.banner(root,width,154)
 	var date := C.col(header,6)
 	date.size_flags_vertical=C.CENTER
-	C.text(date,"СЕГОДНЯ",14,C.ORANGE,true)
+	C.text(date,"СЕГОДНЯ",14,C.ACCENT,true)
 	ui.calendar_status_label=C.text(date,"",36 if width>=1180 else (28 if width>=600 else 21),C.INK,true)
 	ui.calendar_progress_label=C.text(date,"",15,C.MUTED,true,true)
 	var clock := C.col(header,13)
 	clock.size_flags_vertical=C.CENTER
 	clock.size_flags_stretch_ratio=0.76
 	C.text(clock,"ХОД ИГРОВОГО ДНЯ",14,C.MUTED,true)
-	ui.calendar_dashboard["day_bar"]=_bar(clock,C.ORANGE,1440.0)
+	ui.calendar_dashboard["day_bar"]=_bar(clock,C.ACCENT,1440.0)
 	var marks := Control.new()
 	marks.custom_minimum_size.y=22
 	marks.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -61,7 +61,7 @@ static func _energy(ui, parent: Control) -> void:
 	ring.max_value=100
 	ring.fill_mode=TextureProgressBar.FILL_CLOCKWISE
 	ring.texture_under=_texture(C.EDGE)
-	ring.texture_progress=_texture(C.TEAL)
+	ring.texture_progress=_texture(C.ACCENT)
 	ring.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	parent.add_child(ring)
 	ui.calendar_energy_bar=ring
@@ -70,7 +70,7 @@ static func _energy(ui, parent: Control) -> void:
 	center.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	ring.add_child(center)
 	var stack := C.col(center,1)
-	var caption := C.text(stack,"ЭНЕРГИЯ",14,C.TEAL,true)
+	var caption := C.text(stack,"ЭНЕРГИЯ",14,C.ACCENT,true)
 	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	var value := C.text(stack,"—",50,C.INK,true)
 	value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -107,7 +107,7 @@ static func _state(ui, parent: Control, width: float) -> void:
 	var bars := C.col(body,10)
 	bars.size_flags_vertical=C.CENTER
 	_condition(ui,bars,"form","Форма",C.BLUE)
-	ui.calendar_fatigue_bar=_condition(ui,bars,"fatigue","Усталость",C.ORANGE)
+	ui.calendar_fatigue_bar=_condition(ui,bars,"fatigue","Усталость",C.WARM)
 	_condition(ui,bars,"confidence","Уверенность",C.LILAC)
 	ui.calendar_dashboard["readiness_note"]=C.text(physical,"",15,C.SUB,false,true)
 
@@ -116,7 +116,7 @@ static func _recovery(ui, parent: Control, width: float) -> void:
 	ui.calendar_dashboard["strain_panel"]=stack.get_parent()
 	C.text(stack,"Восстановление",26,C.INK,true)
 	var medical:=Calendar.Injuries.describe(ui.career,int(ui.career.get("day",1)),true)
-	if not medical.is_empty(): C.text(stack,medical,15,C.ORANGE,false,true).name="CalendarRecoveryEpisode"
+	if not medical.is_empty(): C.text(stack,medical,15,C.WARM,false,true).name="CalendarRecoveryEpisode"
 	C.line(stack)
 	var meter := Recovery.build(ui,stack,Form.ensure(ui.career),true)
 	ui.calendar_strain_meter=meter
@@ -143,7 +143,7 @@ static func _activity(ui, parent: Control, width: float) -> void:
 	var columns := 4 if width>=1150 else (2 if width>=620 else 1)
 	var metrics := C.grid(stack,columns,14)
 	_metric(ui,metrics,"training","Тренировки",C.BLUE,"train")
-	_metric(ui,metrics,"matches","Сыграно матчей",C.ORANGE,"faceit")
+	_metric(ui,metrics,"matches","Сыграно матчей",C.WARM,"faceit")
 	_metric(ui,metrics,"streak","Матчи без перерыва",C.TEAL,"fatigue")
 	_metric(ui,metrics,"sleep","Последний сон",C.LILAC,"moon")
 	C.line(stack)

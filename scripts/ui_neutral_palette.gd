@@ -6,7 +6,7 @@ static func surface(value: Color) -> Color:
 	var high := maxf(value.r,maxf(value.g,value.b))
 	var low := minf(value.r,minf(value.g,value.b))
 	if high>0.38 or high-low>0.028: return value
-	var navy := Color("#090e17").lerp(Color("#304b68"),clampf(high/0.38,0.0,1.0))
+	var navy := Color("#090e19").lerp(Color("#2f4461"),clampf(high/0.38,0.0,1.0))
 	navy.a=value.a
 	return navy
 

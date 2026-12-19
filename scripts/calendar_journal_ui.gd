@@ -13,7 +13,7 @@ const BLUE := C.BLUE
 const CYAN := C.BLUE
 const GREEN := C.TEAL
 const RED := C.RED
-const GOLD := C.ORANGE
+const GOLD := C.WARM
 const VIOLET := C.LILAC
 const FILTERS := ["ALL","MATCH","TRAIN","REST","OTHER"]
 const TITLES := ["Все","Матчи","Тренировки","Восстановление","Другое"]
@@ -104,7 +104,7 @@ func setup(host: Control, history: Array, width: float = 900.0) -> void:
 	var header := C.banner(body,width,140)
 	var title := C.col(header,6)
 	title.size_flags_vertical=C.CENTER
-	C.text(title,"ИСТОРИЯ КАРЬЕРЫ",14,C.ORANGE,true)
+	C.text(title,"ИСТОРИЯ КАРЬЕРЫ",14,C.ACCENT,true)
 	C.text(title,"Журнал занятий",38 if width>=740 else 26,C.INK,true)
 	if period.x>0:
 		C.text(title,"Матчи: %s — %s"%[Cal.date_text(period.x),Cal.date_text(period.y)],15,C.MUTED)

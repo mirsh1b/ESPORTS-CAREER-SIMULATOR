@@ -5723,10 +5723,10 @@
 <path d="M70 77L0 87 0 193 53 152Z" fill="#141218" opacity="1"/>
 <path d="M70 77L0 87 53 152Z" fill="#21171a" opacity="1"/>
 <path d="M-59 83L0 91 59 83 52 95 0 99 -52 95Z" fill="#6f3811" opacity="0.58"/>
-<path d="M-16 108H43L30 123H-2L-10 134H20L9 148H-20L-33 164 -45 156Z" fill="#110d0f" opacity="1"/>
-<path d="M-17 104H44L31 119H-2L-10 130H21L9 144H-20L-32 160 -45 151Z" fill="url(#rim)" opacity="1"/>
-<path d="M-17 104H44L31 116H-5L-28 136Z" fill="#fff8db" opacity="0.93"/>
-<path d="M-10 130H21L15 136H-14Z" fill="#fff7b2" opacity="1"/>
+<g transform="translate(-39 94) scale(.8)">
+<path d="M24 13H96L78 32H17ZM15 40H76L59 58H9ZM7 66H79L60 86H0Z" fill="url(#rim)"/>
+<path d="M72 86L96 59L86 86Z M24 13H96L91 18H22Z M15 40H76L71 45H13Z M7 66H79L74 71H5Z" fill="#fff8db"/>
+</g>
 <path d="M-48 161L0 190 48 161 0 197Z" fill="#ee8d16" opacity="0.63"/>
 <path d="M-137 17L0 29 137 17 130 41 0 58 -130 41Z" fill="url(#gold)" opacity="1"/>
 <path d="M-130 41L0 58 130 41 127 49 0 65 -127 49Z" fill="url(#belt)" opacity="1"/>

@@ -1,5 +1,6 @@
 extends RefCounted
 const NeutralPalette = preload("res://scripts/ui_neutral_palette.gd")
+const SiteArt = preload("res://scripts/esports_site_art.gd")
 
 # FACEIT matchmaking visual components. All actions and validation stay in
 # their existing gameplay controllers; no timers or simulation work here.
@@ -37,7 +38,8 @@ static func roomy(ui) -> bool:
 static func lobby_surface(body: VBoxContainer, spacious: bool) -> void:
 	var margin := body.get_parent() as MarginContainer
 	var frame := margin.get_parent() as PanelContainer
-	var style := skin(Color("#191c22"),Color("#343944"),14,0)
+	var style := skin(Color("#191c22"),Color("#343944"),9,0)
+	style.corner_radius_top_right=3
 	style.set_meta("lobby_surface",true)
 	style.bg_color = Color("#191c22")
 	style.border_color = Color("#343944")
@@ -59,16 +61,18 @@ static func lobby_banner(body: VBoxContainer, photo: Texture2D) -> void:
 	var mask := GradientTexture2D.new()
 	mask.gradient = Gradient.new()
 	mask.gradient.offsets = PackedFloat32Array([0.0,0.28,0.49,0.68,1.0])
-	mask.gradient.colors = PackedColorArray([Color("#101318"),Color("#101318ee"),Color("#10131894"),Color("#101318fa"),Color("#101318")])
+	mask.gradient.colors = PackedColorArray([Color("#11131a"),Color("#11131ae8"),Color("#11131a79"),Color("#11131ae1"),Color("#261c1a")])
 	var wash := TextureRect.new()
 	wash.texture = mask
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	frame.add_child(wash)
 	frame.move_child(wash,1)
+	frame.move_child(SiteArt.band(frame,ORANGE),2)
 
 static func cta(button: Button,searching: bool) -> void:
-	var fill:=Color("#402139") if searching else Color("#f15c20")
+	var fill:=Color("#402139") if searching else Color("#ff712e")
+	button.add_theme_font_override("font",SiteArt.BOLD)
 	var edge:=Color("#ce6b85") if searching else Color("#ff9a66")
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		var s:=skin(fill,edge,7,8)
@@ -82,9 +86,8 @@ static func cta(button: Button,searching: bool) -> void:
 			s.border_color=Color("#ffca9e")
 			s.set_border_width_all(2)
 		button.add_theme_stylebox_override(state,s)
-	button.add_theme_color_override("font_color",INK)
-	button.add_theme_color_override("font_hover_color",Color.WHITE)
-	button.add_theme_color_override("font_pressed_color",Color.WHITE)
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color"]:
+		button.add_theme_color_override(state,INK if searching else Color("#17100a"))
 	button.add_theme_color_override("font_disabled_color",Color("#929292"))
 
 # Search telemetry is presentation only. Values are supplied by the
@@ -570,6 +573,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	button.set_meta("frame",frame)
 	var name_label:=Label.new()
 	name_label.text=map_name
+	name_label.add_theme_font_override("font",SiteArt.BOLD)
 	name_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	name_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -601,7 +605,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	check.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	check.add_theme_color_override("font_color",Color("#111215"))
 	check.add_theme_font_size_override("font_size",19)
-	check.add_theme_stylebox_override("normal",skin(ORANGE,ORANGE,16,0))
+	check.add_theme_stylebox_override("normal",skin(Color("#ff8549"),ORANGE,6,0))
 	button.add_child(check)
 	check.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	check.offset_left=-43

@@ -10,7 +10,7 @@ const C = preload("res://scripts/calendar_ui.gd")
 const MONTHS := ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"]
 const DAYS := ["Понедельник","Вторник","Среда","Четверг","Пятница","Суббота","Воскресенье"]
 const REPEAT := ["по понедельникам","по вторникам","по средам","по четвергам","по пятницам","по субботам","по воскресеньям"]
-const COLORS := [C.BLUE,C.LILAC,C.TEAL,C.ORANGE]
+const COLORS := [C.BLUE,C.LILAC,C.TEAL,C.WARM]
 const TITLES := ["Тренировки","DM","AIM 1×1","FACEIT"]
 
 # The ring shows shares of planned time, never an invented progress percentage.
@@ -76,7 +76,7 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 	var header := C.banner(parent,width,160)
 	var date := C.col(header,6)
 	date.size_flags_vertical=C.CENTER
-	C.text(date,"%s   /   ДЕНЬ %d"%[str(DAYS[Calendar.Dates.weekday(day)]).to_upper(),day],15,C.ORANGE,true)
+	C.text(date,"%s   /   ДЕНЬ %d"%[str(DAYS[Calendar.Dates.weekday(day)]).to_upper(),day],15,C.ACCENT,true)
 	C.text(date,_date_title(day),46 if width>=1400 else (36 if width>=540 else 26),C.INK,true)
 	var controls := C.box(header,width>=760,12)
 	controls.size_flags_vertical=C.CENTER
@@ -101,7 +101,7 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 		if not selected:
 			b.add_theme_stylebox_override("normal",C.skin(Color("#101a28eb"),Color("#3a485b"),11))
 		elif busy:
-			b.add_theme_stylebox_override("disabled",C.skin(C.ORANGE,C.CLEAR,11))
+			b.add_theme_stylebox_override("disabled",C.skin(C.ACCENT,C.CLEAR,11))
 		var content := C.col(b,2)
 		content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		content.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -172,7 +172,7 @@ static func _spin(parent: Control, code: String, value: int, limit: int, step_va
 	edit.add_theme_color_override("font_color",C.INK)
 	edit.add_theme_stylebox_override("normal",C.skin(C.FIELD,C.EDGE,9,6,0))
 	edit.add_theme_stylebox_override("read_only",C.skin(C.FIELD,C.EDGE,9,6,0))
-	edit.add_theme_stylebox_override("focus",C.skin(C.CLEAR,C.ORANGE,9))
+	edit.add_theme_stylebox_override("focus",C.skin(C.CLEAR,C.ACCENT,9))
 	var minus := C.action(line,code+"Minus","",func(): spin.value-=spin.step,busy,"","minus","Уменьшить на %d"%step_value)
 	line.add_child(spin)
 	var plus := C.action(line,code+"Plus","",func(): spin.value+=spin.step,busy,"","plus","Увеличить на %d"%step_value)

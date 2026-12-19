@@ -631,7 +631,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var age := int(Attributes.ensure(c)["age"])
 			if not npc_only and age > previous_age:
 				record(c, "BIRTHDAY", stamp(c), "%d" % age)
-				Mail.send(c,"birthday:%d"%age,"INFO","From FACEIT to Legend","BIRTHDAY",str(age))
+				Mail.send(c,"birthday:%d"%age,"INFO","ESPORTS CAREER SIMULATOR","BIRTHDAY",str(age))
 			# Archive the old season before any NPC plays on the new day.
 			var season := Rules.sync_season(c)
 			if int(season["number"]) != previous_season:

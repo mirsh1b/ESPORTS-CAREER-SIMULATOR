@@ -6,9 +6,9 @@ const CANVAS := Vector2(2133,1200)
 const INK := Color("#f3f6fe")
 const SOFT := Color("#acbbd0")
 const EDGE := Color("#30415a")
-const HOT := Color("#ff8444")
-const MINT := Color("#7ee1b3")
-const GOLD := Color("#ffcf85")
+const HOT := Color("#56f5c5")
+const MINT := Color("#8dc0ff")
+const GOLD := Color("#74a8ff")
 var route: Array = []
 var completed := -1
 var transfer: ProgressBar
@@ -25,9 +25,12 @@ func mount(menu, rows: Array) -> void:
 	var old: Control=menu.loading_bar.get_parent()
 	while old.get_parent()!=overlay: old=old.get_parent()
 	old.hide()
-	overlay.color=Color("#090f1a")
+	overlay.color=Color("#090e19")
 	overlay.add_child(self)
 	size=CANVAS
+	var mark := preload("res://scripts/game_brand.gd").view(Vector2(248,248))
+	add_child(mark)
+	mark.position=Vector2(864,218)
 	overlay.resized.connect(_fit)
 	_fit()
 	face=get_theme_default_font()
@@ -130,39 +133,10 @@ func _emblem() -> void:
 	for j in range(25):
 		var axis:=Vector2.from_angle(-2.70+float(j)*0.175)
 		_line(center+axis*184,center+axis*(197 if j%4==0 else 189),Color("#657f9d",0.6),1.6)
-	for s in [-1,1]:
-		var side:=float(s)
-		var upper:=center+Vector2(0,-153)
-		var shoulder:=center+Vector2(135*side,-98)
-		var hip:=center+Vector2(106*side,52)
-		var base:=center+Vector2(0,151)
-		var a:=Color("#fff2bd") if s<0 else Color("#ffbe6e")
-		var b:=Color("#ed8742") if s<0 else Color("#b95826")
-		for i in range(3):
-			var wing:=center+Vector2((140-i*7)*side,-59+i*39)
-			_quad(wing,wing+Vector2((76-i*14)*side,-27),wing+Vector2((58-i*14)*side,1),wing+Vector2(-4*side,23),b,Color(HOT,0.07))
-		_quad(upper,shoulder,hip,base,Color("#2b3c57"),Color("#0d1728"))
-		var border:=PackedVector2Array([upper,shoulder,hip,base])
-		for j in range(3):
-			var p:=border[j]
-			var q:=border[j+1]
-			_quad(p,q,center.lerp(q,0.93),center.lerp(p,0.93),a if j%2==0 else b,b if j%2==0 else a)
-			_line(center.lerp(p,0.84),center.lerp(q,0.84),Color(a,0.55),1.5)
-		var top:=center+Vector2(0,-96)
-		var valley:=center+Vector2(23*side,-62)
-		var peak:=center+Vector2(56*side,-76)
-		var rim:=center+Vector2(40*side,-37)
-		draw_colored_polygon(PackedVector2Array([center+Vector2(0,-37),top,valley,peak,rim]),a)
-		draw_colored_polygon(PackedVector2Array([center+Vector2(0,-37),valley,peak,rim]),b)
-		_line(center+Vector2(0,-29),center+Vector2(40*side,-29),GOLD,4.0)
-		_line(center+Vector2(0,80),center+Vector2(41*side,47),HOT,5.0)
-		_line(center+Vector2(0,97),center+Vector2(32*side,70),Color("#ab6731"),3.0)
-	var monogram:="FTL"
-	_label_at(monogram,center+Vector2(-display.get_string_size(monogram,HORIZONTAL_ALIGNMENT_LEFT,-1,68).x*0.5,35),68,INK,display)
 
 func _draw() -> void:
 	if completed<0: return
-	_quad(Vector2.ZERO,Vector2(2133,0),CANVAS,Vector2(0,1200),Color("#090f1a"),Color("#142237"))
+	_quad(Vector2.ZERO,Vector2(2133,0),CANVAS,Vector2(0,1200),Color("#090e19"),Color("#132039"))
 	for i in range(8):
 		var x:=830.0+float(i)*119.0
 		_quad(Vector2(x,0),Vector2(x+83,0),Vector2(x-212,574),Vector2(x-303,574),Color("#3a577b",0.01),Color("#45688a",0.055))
@@ -174,8 +148,8 @@ func _draw() -> void:
 		_line(Vector2(560,550+i*7),corner,Color("#43627f",0.13))
 		_line(corner,Vector2(1320,295+i*17),Color("#5a7790",0.13))
 	_stripes(154,90,HOT)
-	_label_at("FROM FACEIT TO LEGEND",Vector2(215,109),23,INK,strong)
-	_line(Vector2(560,101),Vector2(1192,101),EDGE)
+	_label_at("ESPORTS CAREER SIMULATOR",Vector2(215,109),23,INK,strong)
+	_line(Vector2(610,101),Vector2(1192,101),EDGE)
 	_label_at("ЗАГРУЗКА",Vector2(136,324),115,INK,display)
 	_label_at("КАРЬЕРЫ",Vector2(136,440),115,HOT,display)
 	_emblem()
@@ -199,7 +173,7 @@ func _draw() -> void:
 		var active:=i==completed
 		var col:=MINT if i<completed else (HOT if active else SOFT)
 		if active:
-			_quad(Vector2(1310,y-26),Vector2(1976,y-26),Vector2(1976,y+26),Vector2(1310,y+26),Color("#4b3027"),Color("#251f24"))
+			_quad(Vector2(1310,y-26),Vector2(1976,y-26),Vector2(1976,y+26),Vector2(1310,y+26),Color("#12463f"),Color("#102638"))
 			draw_rect(Rect2(1310,y-26,5,52),HOT)
 			draw_colored_polygon(PackedVector2Array([Vector2(1930,y-7),Vector2(1940,y),Vector2(1930,y+7)]),HOT)
 		if i<completed:

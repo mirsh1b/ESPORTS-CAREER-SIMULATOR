@@ -3,18 +3,19 @@ extends RefCounted
 const REG = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const DISPLAY = preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
-const BG := Color("#0b111a")
-const CARD := Color("#131e2c")
-const HIGH := Color("#1b2a3c")
-const DARK := Color("#101a27")
-const LINE := Color("#293a50")
+const SiteArt = preload("res://scripts/esports_site_art.gd")
+const BG := Color("#090e19")
+const CARD := Color("#111b2b")
+const HIGH := Color("#1b2a42")
+const DARK := Color("#0e1524")
+const LINE := Color("#2a3b56")
 const WHITE := Color("#f4f8ff")
 const INK := Color("#d5e0ee")
-const MUTED := Color("#9eafc5")
-const DIM := Color("#7e94af")
-const SKY := Color("#6dbbff")
-const BLUE := Color("#399fff")
-const SELECTED := Color("#1a3959")
+const MUTED := Color("#afbed5")
+const DIM := Color("#8da3c1")
+const SKY := Color("#84c4ff")
+const BLUE := Color("#539dff")
+const SELECTED := Color("#18395f")
 const GREEN := Color("#62deb0")
 const RED := Color("#fa8b90")
 const GOLD := Color("#ffce76")
@@ -59,7 +60,8 @@ static func skin(bg: Color,stroke: Color=CLEAR,r: int=0,st: int=1) -> StyleBoxFl
 	s.bg_color=bg
 	s.border_color=stroke
 	s.set_border_width_all(st if stroke.a>0 else 0)
-	s.set_corner_radius_all(r)
+	s.set_corner_radius_all(mini(r,9))
+	if r>=10: s.corner_radius_top_right=3
 	s.corner_detail=10
 	s.anti_aliasing=r>0
 	return s
@@ -115,8 +117,8 @@ static func btn(p: Control,tip: String,x: float,y: float,w: float,h: float,cb: C
 	c.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	c.clip_text=true
 	c.add_theme_stylebox_override("normal",skin(bg,stroke,r))
-	c.add_theme_stylebox_override("hover",skin(hover,stroke,r))
-	c.add_theme_stylebox_override("pressed",skin(SELECTED,SKY,r))
+	c.add_theme_stylebox_override("hover",skin(hover,LINE.lerp(SKY,0.6) if stroke.a>0 else CLEAR,r))
+	c.add_theme_stylebox_override("pressed",skin(SELECTED if bg.get_luminance()<0.65 else SKY,SKY,r))
 	c.add_theme_stylebox_override("focus",skin(CLEAR,SKY,r,2))
 	c.add_theme_stylebox_override("disabled",skin(bg,stroke,r))
 	if cb.is_valid(): c.pressed.connect(cb)
@@ -154,9 +156,9 @@ static func veil(p: Control, vertical: bool = false) -> TextureRect:
 	if not _veils.has(vertical):
 		var ramp := Gradient.new()
 		ramp.offsets = PackedFloat32Array([0.0, 0.32, 0.62, 1.0])
-		ramp.colors = PackedColorArray([Color("#0c192c"), Color("#0d213af7"), Color("#102b4c9e"), Color("#10233a65")])
+		ramp.colors = PackedColorArray([Color("#0c182d"), Color("#101f38f7"), Color("#142846b9"), Color("#10274180")])
 		if vertical:
-			ramp.colors = PackedColorArray([Color("#0a142100"), Color("#0a142100"), Color("#0b152248"), Color("#0b1522ff")])
+			ramp.colors = PackedColorArray([Color("#090e1900"), Color("#090e1900"), Color("#090e1973"), Color("#090e19ff")])
 		var layer := GradientTexture2D.new()
 		layer.gradient = ramp
 		layer.fill_to = Vector2.DOWN if vertical else Vector2.RIGHT
@@ -172,21 +174,7 @@ static func backdrop(p: Control, art: Texture2D) -> void:
 		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		photo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	veil(p)
-	var marks := Control.new()
-	marks.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(marks)
-	marks.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	marks.draw.connect(_stripes.bind(marks))
-	marks.resized.connect(marks.queue_redraw)
-
-static func _stripes(canvas: Control) -> void:
-	var w := canvas.size.x
-	var h := canvas.size.y
-	for stripe in [[0.67,0.79,0.15],[0.81,0.86,0.15],[0.87,0.872,0.43],[0.993,1.3,0.61]]:
-		var x := w * float(stripe[0])
-		var end := w * float(stripe[1])
-		var slant := h * 0.54
-		canvas.draw_colored_polygon(PackedVector2Array([Vector2(x,0), Vector2(end,0), Vector2(end-slant,h), Vector2(x-slant,h)]),Color(BLUE,float(stripe[2])))
+	SiteArt.band(p,BLUE)
 
 static func cover(p: Control, texture: Texture2D, fallback: String) -> void:
 	if texture != null:

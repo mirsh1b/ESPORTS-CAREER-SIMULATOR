@@ -150,8 +150,12 @@ def published_launcher():
     if not asset_matches(payload.get("NextRoundLauncher.exe", {}), size, digest):
         note(f"Launcher: immutable payload {tag} is incomplete or inconsistent.")
         return ""
+    aliases = []
     if manifest.get("brand_asset") is True:
-        canonical = "From-FACEIT-to-Legend-Launcher.exe"
+        aliases.append("From-FACEIT-to-Legend-Launcher.exe")
+    if manifest.get("ecs_asset") is True:
+        aliases.append("ESPORTS-CAREER-SIMULATOR-Launcher.exe")
+    for canonical in aliases:
         if not asset_matches(assets.get(canonical, {}), size, digest) or not asset_matches(payload.get(canonical, {}), size, digest):
             note(f"Launcher: branded payload {tag} is incomplete or inconsistent.")
             return ""
@@ -160,7 +164,8 @@ def published_launcher():
         if not asset_matches(payload.get("NextRoundLauncher.exe.gz", {}), packed_size, manifest.get("compressed_sha256")) or packed_size > size:
             note(f"Launcher: compressed payload {tag} is missing or inconsistent.")
             return ""
-        if manifest.get("brand_asset") is True and not asset_matches(payload.get("From-FACEIT-to-Legend-Launcher.exe.gz", {}), packed_size, manifest.get("compressed_sha256")):
+        if any(not asset_matches(payload.get(name + ".gz", {}), packed_size, manifest.get("compressed_sha256"))
+               for name in aliases):
             note(f"Launcher: branded compressed payload {tag} is missing or inconsistent.")
             return ""
     return sha

@@ -1,6 +1,6 @@
 extends RefCounted
 
-const ID := "NR-2026.12.09-STARTUP-HF4"
+const ID := "ECS-2026.12.19"
 
 static func diagnostic() -> String:
 	var engine := Engine.get_version_info()

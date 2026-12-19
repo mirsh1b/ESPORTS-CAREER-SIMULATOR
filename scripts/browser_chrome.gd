@@ -2,6 +2,7 @@ extends RefCounted
 
 # A private skin for the browser, never installed on the site or the game.
 # Use the actual workspace colors, not the favicon swatches (e.g. AIM is orange).
+const Kit = preload("res://scripts/career_home_kit.gd")
 const Career = preload("res://scripts/cyber_design.gd")
 const Faceit = preload("res://scripts/ui_neutral_palette.gd")
 const DM = preload("res://scripts/dm_studio.gd")
@@ -12,6 +13,8 @@ const WideClock = preload("res://scripts/career_home_clock.gd")
 # [canvas, panel, raised, accent]. Keep the full page controllers out of the
 # shell's preload graph: opening Home must not load the markets or the inbox.
 const PALETTES := {
+	"home": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
+	"calendar": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
 	"faceit": [Faceit.FACEIT_BG, Faceit.FACEIT_PANEL, Faceit.FACEIT_RAISED, Faceit.FACEIT_ORANGE],
 	"aim": [Color("#0c131f"), Color("#141f2f"), Color("#19283b"), Color("#ff993d")],
 	"cybershoke": [DM.BG, DM.SURFACE, DM.TILE, DM.MINT],
@@ -21,11 +24,11 @@ const PALETTES := {
 	"darknet": [Color("#0e0e14"), Color("#191922"), Color("#22222e"), Color("#ff799c")],
 	"cs-updates": [Updates.BG, Updates.PANEL, Updates.RAISED, Updates.GOLD],
 }
-const CAREER_PAGES := {"home":"OVERVIEW", "calendar":"CALENDAR", "scene":"SCENE", "settings":"MENU"}
+const CAREER_PAGES := {"scene":"SCENE", "settings":"MENU"}
 const BUTTON_BOXES := ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]
 const BUTTON_INKS := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color", "font_disabled_color"]
-const INK := Color("#f5f7fc")
-const DARK := Color("#101116")
+const INK := Kit.INK
+const DARK := Kit.BG
 const WARNING := Color("#ff9d98")
 
 var site: String
@@ -53,12 +56,14 @@ func _init(key: String, base: Theme) -> void:
 		panel = Career.page_panel(page)
 		raised = Career.page_raised(page)
 		accent = Career.page_accent(page)
-	rule = raised.lerp(accent,0.22)
-	muted = INK.lerp(raised,0.22)
+	rule = raised.lerp(accent,0.14)
+	muted = INK.lerp(raised,0.20)
 	disabled_ink = INK.lerp(raised,0.44)
 	# Replace items on the copy, never edit shared styles or cached fonts.
 	skin = base.duplicate() as Theme
-	var frame := _box(canvas.lerp(panel,0.48),rule,8,3,0)
+	for kind in ["Button","MenuButton","Label","LineEdit","PopupMenu"]:
+		skin.set_font("font",kind,Kit.FONT)
+	var frame := _box(canvas.lerp(panel,0.37),rule,16,6,0)
 	frame.set_border_width_all(0)
 	frame.border_width_bottom = 1
 	skin.set_type_variation("BrowserFrame","PanelContainer")
@@ -71,6 +76,8 @@ func _init(key: String, base: Theme) -> void:
 	_buttons("Button")
 	_buttons("MenuButton")
 	_buttons("BrowserCurrent",true)
+	_buttons("BrowserTool")
+	_buttons("BrowserActiveTool",true)
 	_buttons("BrowserTab",false,true)
 	_buttons("BrowserCurrentTab",true,true)
 	_buttons("BrowserClose",false,true,true)
@@ -80,7 +87,7 @@ func _init(key: String, base: Theme) -> void:
 	_address()
 	_menus()
 
-static func _box(fill: Color, edge: Color, x: int = 8, y: int = 3, radius: int = 5) -> StyleBoxFlat:
+static func _box(fill: Color, edge: Color, x: int = 8, y: int = 3, radius: int = 7) -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
 	box.bg_color = fill
 	box.border_color = edge
@@ -102,13 +109,15 @@ func _buttons(kind: StringName, current: bool = false, tab: bool = false, close:
 	if kind != &"Button" and kind != &"MenuButton":
 		skin.set_type_variation(kind,"Button")
 	var primary := kind == &"BrowserToggle"
+	var tool := kind in [&"BrowserTool",&"BrowserActiveTool"]
 	var clock := primary or kind == &"BrowserClock"
 	var x := (0 if site == "faceit" else 5) if clock else 8
 	if tab: x = 2 if close else 6
+	if tool: x = 6
 	var y := 0 if clock and site == "faceit" else 3
-	var base := panel if tab else raised
+	var base := panel if tab or tool else raised
 	var cue := WARNING if close else accent
-	var normal := _box(base.lerp(accent,0.19) if current else base,accent if current else rule,x,y)
+	var normal := _box(base.lerp(accent,0.14) if current else base,accent if current else rule,x,y)
 	var hover := _box(base.lerp(cue,0.23 if current else 0.13),cue,x,y)
 	var pressed := _box(panel.lerp(cue,0.26),cue,x,y)
 	var blocked := _box(panel.lerp(accent,0.08) if current else canvas,rule.lerp(canvas,0.36),x,y)
@@ -116,10 +125,23 @@ func _buttons(kind: StringName, current: bool = false, tab: bool = false, close:
 		normal = _box(accent,accent,x,y)
 		hover = _box(accent.lightened(0.19),accent.lightened(0.35),x,y)
 		pressed = _box(accent,accent.lightened(0.42),x,y)
-	if tab:
+	if tool:
+		if not current: normal.bg_color = Color.TRANSPARENT
+		blocked.bg_color = Color.TRANSPARENT
 		for box in [normal,hover,pressed,blocked]:
 			box.set_border_width_all(0)
-			box.border_width_bottom = 3 if current else 1
+		for state in ["icon_normal_color","icon_hover_color","icon_pressed_color","icon_focus_color"]:
+			skin.set_color(state,kind,accent if current or state!="icon_normal_color" else muted)
+		skin.set_color("icon_disabled_color",kind,muted.darkened(0.43))
+	elif tab:
+		# The close control and its tab form a single continuous surface.
+		for box in [normal,hover,pressed,blocked]:
+			box.set_border_width_all(0)
+			box.border_width_bottom = 3 if current else 0
+			box.corner_radius_bottom_left = 0
+			box.corner_radius_bottom_right = 0
+			if close: box.corner_radius_top_left = 0
+			else: box.corner_radius_top_right = 0
 		if current: blocked.border_color = accent.lerp(panel,0.32)
 	elif not primary:
 		pressed.border_width_bottom = 2
@@ -132,13 +154,13 @@ func _buttons(kind: StringName, current: bool = false, tab: bool = false, close:
 	for state in BUTTON_INKS:
 		skin.set_color(state,kind,DARK if primary else INK)
 	skin.set_color("font_disabled_color",kind,disabled_ink)
+	if current and not close: skin.set_color("font_color",kind,accent)
 	if tab and not current: skin.set_color("font_color",kind,muted)
 	if close: skin.set_color("font_hover_color",kind,WARNING)
 
 func _address() -> void:
-	var field := _box(canvas.darkened(0.19),rule)
-	field.border_width_left = 3
-	field.border_color = rule.lerp(accent,0.32)
+	var field := _box(canvas.darkened(0.19),rule,14,3,9)
+	field.border_color = rule.lerp(raised,0.25)
 	skin.set_stylebox("normal","LineEdit",field)
 	skin.set_stylebox("read_only","LineEdit",_box(canvas,rule))
 	skin.set_stylebox("focus","LineEdit",_focus())
@@ -150,8 +172,8 @@ func _address() -> void:
 	skin.set_color("font_selected_color","LineEdit",DARK)
 
 func _menus() -> void:
-	skin.set_stylebox("panel","PopupMenu",_box(panel,rule,5))
-	skin.set_stylebox("hover","PopupMenu",_box(raised.lerp(accent,0.15),rule,5))
+	skin.set_stylebox("panel","PopupMenu",_box(panel,rule,9,7,9))
+	skin.set_stylebox("hover","PopupMenu",_box(raised.lerp(accent,0.15),rule,8,4,6))
 	skin.set_color("font_color","PopupMenu",INK)
 	skin.set_color("font_hover_color","PopupMenu",Color.WHITE)
 	skin.set_color("font_disabled_color","PopupMenu",disabled_ink)

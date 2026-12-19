@@ -82,13 +82,13 @@ jobs:
           & $env:NR_GODOT --headless --path . --script res://tests/compile_all.gd -- --scripts-only 2>&1 | Tee-Object "$dest/compile.log"
           $compileExit = $LASTEXITCODE
           if ($compileExit -ne 0 -or !(Select-String -Quiet -Path "$dest/compile.log" -SimpleMatch 'PASS: all production scripts loaded') -or !(Select-String -Quiet -Path "$dest/compile.log" -Pattern '^COMPILE REPORT: [1-9][0-9]* scripts; 0 failed$') -or (Select-String -Quiet -Path "$dest/compile.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script')) { throw 'CPU script compilation failed' }
-          & $env:NR_GODOT --headless --path . --export-release 'Windows Desktop' "$dest/From-FACEIT-to-Legend.exe" 2>&1 | Tee-Object "$dest/export.log"
+          & $env:NR_GODOT --headless --path . --export-release 'Windows Desktop' "$dest/ESPORTS-CAREER-SIMULATOR.exe" 2>&1 | Tee-Object "$dest/export.log"
           if ($LASTEXITCODE -ne 0 -or (Select-String -Quiet -Path "$dest/export.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Export failed')) { throw 'CPU export failed' }
-          if (!(Test-Path "$dest/From-FACEIT-to-Legend.exe")) { throw 'Missing CPU EXE' }
+          if (!(Test-Path "$dest/ESPORTS-CAREER-SIMULATOR.exe")) { throw 'Missing CPU EXE' }
           $env:GITHUB_SHA | Set-Content "$dest/commit.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-Windows-CPU-compile-only-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-Windows-CPU-compile-only-${{ github.sha }}
           path: ${{ runner.temp }}/nr-cpu-export/
           if-no-files-found: error
           retention-days: 7
@@ -129,7 +129,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'CUDA compilation failed' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-CUDA-payload-unified-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-CUDA-payload-unified-${{ github.sha }}
           path: ${{ runner.temp }}/nr-cuda-payload/
           if-no-files-found: error
           retention-days: 7
@@ -153,15 +153,15 @@ jobs:
           & $env:NR_GODOT --headless --path . --script res://tests/compile_all.gd -- --scripts-only 2>&1 | Tee-Object "$dest/compile.log"
           $compileExit = $LASTEXITCODE
           if ($compileExit -ne 0 -or !(Select-String -Quiet -Path "$dest/compile.log" -SimpleMatch 'PASS: all production scripts loaded') -or !(Select-String -Quiet -Path "$dest/compile.log" -Pattern '^COMPILE REPORT: [1-9][0-9]* scripts; 0 failed$') -or (Select-String -Quiet -Path "$dest/compile.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script')) { throw 'CUDA script compilation failed' }
-          & $env:NR_GODOT --headless --path . --export-release 'Windows Desktop' "$dest/From-FACEIT-to-Legend.exe" 2>&1 | Tee-Object "$dest/export.log"
+          & $env:NR_GODOT --headless --path . --export-release 'Windows Desktop' "$dest/ESPORTS-CAREER-SIMULATOR.exe" 2>&1 | Tee-Object "$dest/export.log"
           if ($LASTEXITCODE -ne 0 -or (Select-String -Quiet -Path "$dest/export.log" -Pattern 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Export failed')) { throw 'CUDA export failed' }
-          if (!(Test-Path "$dest/From-FACEIT-to-Legend.exe")) { throw 'Missing CUDA EXE' }
+          if (!(Test-Path "$dest/ESPORTS-CAREER-SIMULATOR.exe")) { throw 'Missing CUDA EXE' }
           $env:GITHUB_SHA | Set-Content "$dest/commit.txt"
           Copy-Item "$payload/manifest.json" "$dest/cuda-manifest.json"
           'Experimental compilation only. No gameplay, parity, or performance validation.' | Set-Content "$dest/README.txt"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-Windows-CUDA-experimental-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-Windows-CUDA-experimental-${{ github.sha }}
           path: ${{ runner.temp }}/nr-cuda-export/
           if-no-files-found: error
           retention-days: 7
@@ -190,14 +190,14 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: From-FACEIT-to-Legend-Windows-CUDA-experimental-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-Windows-CUDA-experimental-${{ github.sha }}
           path: ${{ runner.temp }}/package
       - name: Verify the exact package on Windows
         working-directory: ${{ runner.temp }}/package
         run: |
           $ErrorActionPreference = 'Stop'
           if ((Get-Content commit.txt -Raw).Trim() -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
-          $exe = Get-Item From-FACEIT-to-Legend.exe
+          $exe = Get-Item ESPORTS-CAREER-SIMULATOR.exe
           $manifest = Get-Content cuda-manifest.json -Raw | ConvertFrom-Json
           if (!$manifest -or $exe.Length -lt 1024) { throw 'Incomplete CUDA export' }
           $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($exe.FullName))

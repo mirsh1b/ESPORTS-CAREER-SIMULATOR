@@ -7,7 +7,7 @@ func _run() -> void:
 	var Art: Variant=load("res://scripts/browser_site_art.gd")
 	assert(Art!=null and Art.can_instantiate())
 	var keys := ["home","faceit","aim","cybershoke","cs-updates","messages","mail","team","market","skins","darknet","scene","settings"]
-	var expected := ["64d9e3","ff782f","ac97ff","52cdb0","ffb16d","a994f5","ff926d","ffd073","51d9a5","b9f447","f08db6","91bfff","a5b8ce"]
+	var expected := ["56f5c5","ff792f","d390ff","39e3c2","ffc05b","b897ff","ff926d","ffd073","51d9a5","bbeb56","ff82a4","74a8ff","a5b8ce"]
 	var hashes: Dictionary={}
 	var bar := HBoxContainer.new()
 	root.add_child(bar)

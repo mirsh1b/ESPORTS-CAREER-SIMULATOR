@@ -185,7 +185,7 @@ const VERIFIED = {
   },
   "npc_0011": {
     "name": "neo",
-    "ru": "Филип Кубский — польский ветеран Counter-Strike. В составе Virtus.pro выиграл EMS One Katowice 2014, а в 2020 году вместе с TaZ создал команду HONORIS. В NEXT ROUND тренирует FaZe.",
+    "ru": "Филип Кубский — польский ветеран Counter-Strike. В составе Virtus.pro выиграл EMS One Katowice 2014, а в 2020 году вместе с TaZ создал команду HONORIS. В ESPORTS CAREER SIMULATOR тренирует FaZe.",
     "en": "Filip Kubski is a Polish Counter-Strike veteran. He won EMS One Katowice 2014 with Virtus.pro and co-founded HONORIS with TaZ in 2020.",
     "source": "https://www.hltv.org/news/29658/neo-taz-reunite-in-honoris"
   },
@@ -485,8 +485,8 @@ const VERIFIED = {
   },
   "npc_0319": {
     "name": "ScreaM",
-    "ru": "Адиль «ScreaM» Бенрильтом — бельгийский рифлер, известный исключительной точностью стрельбы и фирменными хедшотами. В 2013 году занял 7-е место, а в 2016-м — 9-е место в рейтинге HLTV Top 20. Стал MVP ECS Season 1 Finals 2016; на турнире показал рейтинг 1.34, а за весь 2016 год делал 0.50 хедшота за раунд и завершал хедшотом 65% убийств. В NEXT ROUND его альтернативная игровая версия возвращается молодым игроком в прайме.",
-    "en": "Adil “ScreaM” Benrlitom is a Belgian rifler renowned for exceptional precision and signature headshots. He placed 7th in the 2013 and 9th in the 2016 HLTV Top 20. He was MVP of ECS Season 1 Finals 2016 with a 1.35 rating and 69.8% headshots at the event. NEXT ROUND presents an alternate, young prime-era version of the player.",
+    "ru": "Адиль «ScreaM» Бенрильтом — бельгийский рифлер, известный исключительной точностью стрельбы и фирменными хедшотами. В 2013 году занял 7-е место, а в 2016-м — 9-е место в рейтинге HLTV Top 20. Стал MVP ECS Season 1 Finals 2016; на турнире показал рейтинг 1.34, а за весь 2016 год делал 0.50 хедшота за раунд и завершал хедшотом 65% убийств. В ESPORTS CAREER SIMULATOR его альтернативная игровая версия возвращается молодым игроком в прайме.",
+    "en": "Adil “ScreaM” Benrlitom is a Belgian rifler renowned for exceptional precision and signature headshots. He placed 7th in the 2013 and 9th in the 2016 HLTV Top 20. He was MVP of ECS Season 1 Finals 2016 with a 1.35 rating and 69.8% headshots at the event. ESPORTS CAREER SIMULATOR presents an alternate, young prime-era version of the player.",
     "source": "https://www.hltv.org/news/19610/top-20-players-of-2016-scream-9"
   },
   "npc_0320": {

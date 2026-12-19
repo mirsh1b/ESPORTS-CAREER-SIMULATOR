@@ -180,7 +180,8 @@ func _heading() -> void:
 	# fit beside the admission panel. The directory body need not move.
 	var stacked:=not board and width<1740
 	var small:=stacked and width<850
-	K.txt(self,title,pad,92 if stacked else 103,start-7,58 if stacked else 83,40 if stacked else 53,K.WHITE,true)
+	var heading := K.txt(self,title,pad,92 if stacked else 103,start-7,58 if stacked else 83,40 if stacked else 53,K.WHITE,true)
+	K.SiteArt.heading(heading,K.BLUE)
 	var tabs_y:=149 if stacked else 116
 	var x:=pad if stacked else pad+start
 	var opts: Array=[["","Все тиры",135]]+TIER_NAV.slice(0,3) if board else TIER_NAV
@@ -194,7 +195,7 @@ func _heading() -> void:
 		var k:=str(entry[0])
 		var w:=(float(entry[2])+(37 if width>2300 else 0))*factor
 		var active:=current==k
-		var b:=K.btn(self,entry[1],x,tabs_y+6,w,46,_tier.bind(k),Color("#1c3c5d") if active else K.CLEAR,Color("#355f85") if active else K.CLEAR,8,Color("#203e5c"))
+		var b:=K.btn(self,entry[1],x,tabs_y+6,w,46,_tier.bind(k),K.SELECTED if active else K.CLEAR,K.BLUE if active else K.CLEAR,6,K.HIGH)
 		b.name="PageSection_"+k
 		b.set_meta("hltv_tier_active",active)
 		if k in ["T1","T2","T3"]:

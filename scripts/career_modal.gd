@@ -2,12 +2,12 @@ extends CanvasLayer
 ## Scene-owned, viewport-relative modal. No embedded Window coordinates or
 ## OS popup size. Only presentation/input here; callbacks own game rules.
 const Motion = preload("res://scripts/ui_motion.gd")
-const BG := Color("#101925")
-const EDGE := Color("#34485f")
+const BG := Color("#101a2a")
+const EDGE := Color("#30435e")
 const INK := Color("#eef4fa")
 const MUTED := Color("#a8b8cb")
-const BLUE := Color("#77b9f4")
-const GREEN := Color("#80d9b2")
+const BLUE := Color("#74a8ff")
+const GREEN := Color("#56f5c5")
 const AMBER := Color("#ffc18c")
 const RED := Color("#ff9a9d")
 
@@ -222,12 +222,12 @@ func action(value: String,kind: String,callback: Callable) -> Button:
 	button.clip_text=true
 	button.tooltip_text=value
 	button.add_theme_font_size_override("font_size",21)
-	var fill := Color("#223246")
+	var fill := Color("#19273e")
 	var edge := Color("#405773")
 	var foreground := INK
 	if kind=="primary":
-		fill=Color("#225b8c")
-		edge=Color("#69a6dc")
+		fill=Color("#13584f")
+		edge=Color("#56f5c5")
 	elif kind=="danger":
 		fill=Color("#41252f")
 		edge=Color("#98535e")

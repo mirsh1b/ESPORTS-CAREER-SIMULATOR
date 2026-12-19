@@ -613,7 +613,7 @@ func _build_shell() -> void:
 	var sidebar := PanelContainer.new()
 	shell_sidebar = sidebar
 	sidebar.custom_minimum_size = Vector2(184, 0)
-	sidebar.add_theme_stylebox_override("panel", _make_style(Color("#151f2b"), Color("#303e4d"), 0))
+	sidebar.add_theme_stylebox_override("panel", _make_style(Color("#0d1626"), Color("#2a394f"), 0))
 	shell.add_child(sidebar)
 
 	var side_margin := MarginContainer.new()
@@ -644,7 +644,7 @@ func _build_shell() -> void:
 	site_brand.hide()
 	side_column.add_child(site_brand)
 	var brand_rule := HSeparator.new()
-	brand_rule.add_theme_stylebox_override("separator", InterfaceUI.surface(Color("#303e4d"), Color("#303e4d"), 0))
+	brand_rule.add_theme_stylebox_override("separator", InterfaceUI.surface(Color("#2a394f"), Color("#2a394f"), 0))
 	side_column.add_child(brand_rule)
 
 	var nav_items := InterfaceUI.NAV_ITEMS
@@ -719,7 +719,7 @@ func _build_shell() -> void:
 	var topbar := PanelContainer.new()
 	shell_topbar = topbar
 	topbar.custom_minimum_size = Vector2(0, 34)
-	topbar.add_theme_stylebox_override("panel", _make_style(Color("#182431"), Color("#303e4d"), 0))
+	topbar.add_theme_stylebox_override("panel", _make_style(Color("#111b2b"), Color("#2a394f"), 0))
 	main_column.add_child(topbar)
 
 	var top_margin := MarginContainer.new()
@@ -750,7 +750,7 @@ func _build_shell() -> void:
 	# One persistent clock, outside both workspace headers and page contents.
 	var time_panel := PanelContainer.new()
 	time_panel.name = "GlobalTimeControls"
-	time_panel.add_theme_stylebox_override("panel", _make_style(Color("#101923"), Color("#303e4d"), 0))
+	time_panel.add_theme_stylebox_override("panel", _make_style(Color("#090e19"), Color("#2a394f"), 0))
 	workspace.add_child(time_panel)
 	workspace.move_child(time_panel, 1)
 	var time_margin := MarginContainer.new()
@@ -1049,7 +1049,7 @@ func _show_page(page_id: String) -> void:
 				FaceitUI.social(self)
 				# FACEIT friends stay inside the competitive workspace.
 			else:
-				_add_page_header("FTL / ОБЩЕНИЕ","FRIENDS" if faceit_workspace else "LINK","")
+				_add_page_header("ECS / ОБЩЕНИЕ","FRIENDS" if faceit_workspace else "LINK","")
 				var login := _card(page_container,"FRIENDS" if faceit_workspace else "LINK","",0)
 				login.add_child(_label("Войди в FACEIT, чтобы пользоваться друзьями и сообщениями.",14,TEXT,false))
 				login.add_child(_button("FACEIT",Callable(self,"_set_faceit_tab").bind("ACCOUNTS"),true))
@@ -1201,8 +1201,8 @@ func _sync_faceit_shell() -> void:
 		time_panel.theme = FaceitPortal.platform_theme() if faceit_workspace else CyberDesign.page_theme()
 	shell_sidebar.custom_minimum_size.x = 222 if faceit_workspace else (220 if hltv else 210)
 	shell_background.color = FaceitPalette.FACEIT_BG if faceit_workspace else CyberDesign.BG
-	shell_sidebar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_BG,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#202b35") if hltv else Color("#151f2b"),Color("#394957") if hltv else Color("#303e4d"),0))
-	shell_topbar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_PANEL,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#34485b") if hltv else Color("#182431"),Color("#394957") if hltv else Color("#303e4d"),0))
+	shell_sidebar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_BG,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#202b35") if hltv else Color("#0d1626"),Color("#394957") if hltv else Color("#2a394f"),0))
+	shell_topbar.add_theme_stylebox_override("panel",_make_style(FaceitPalette.FACEIT_PANEL,FaceitPalette.FACEIT_LINE,0) if faceit_workspace else _make_style(Color("#34485b") if hltv else Color("#111b2b"),Color("#394957") if hltv else Color("#2a394f"),0))
 
 
 func _open_career_page(page_id: String) -> void:

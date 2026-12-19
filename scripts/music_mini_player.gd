@@ -1,17 +1,17 @@
 extends CanvasLayer
 # Persistent radio overlay. Only the dock and open panel receive pointer input.
 const INK := Color("#f4f3f6")
-const MUTED := Color("#9697a5")
-const ACCENT := Color("#ff8154")
-const SURFACE := Color("#142033")
-const BORDER := Color("#344b67")
+const MUTED := Color("#a4b4cd")
+const ACCENT := Color("#56f5c5")
+const SURFACE := Color("#111b2b")
+const BORDER := Color("#30435e")
 const TextReadability = preload("res://scripts/ui_text_readability.gd")
 const WIDTH := 480.0
 
 class Cover extends Control:
 	var track := 0
 	func _draw() -> void:
-		var palette := [Color("#ff8154"),Color("#65b9d1"),Color("#a59aef"),Color("#8fb99d")]
+		var palette := [Color("#56f5c5"),Color("#65b9d1"),Color("#a59aef"),Color("#8fb99d")]
 		var tint: Color=palette[track%palette.size()]
 		var r:=Rect2(Vector2.ZERO,size)
 		draw_rect(r,Color("#24232e"))
@@ -87,7 +87,7 @@ func _make_theme() -> Theme:
 	t.set_color("font_color","PopupMenu",INK)
 	t.set_color("font_hover_color","PopupMenu",INK)
 	t.set_constant("v_separation","PopupMenu",7)
-	t.set_stylebox("slider","HSlider",_style(Color("#344b67"),Color("#344b67"),3,3))
+	t.set_stylebox("slider","HSlider",_style(Color("#30435e"),Color("#30435e"),3,3))
 	t.set_stylebox("grabber_area","HSlider",_style(ACCENT,ACCENT,3,3))
 	t.set_stylebox("grabber_area_highlight","HSlider",_style(Color("#ffad85"),ACCENT,3,3))
 	return t
@@ -179,7 +179,7 @@ func setup(service: Node) -> void:
 	popup.add_child(body)
 	var header:=_row(body,5)
 	_grip(header,"MiniMusicPanelGrip",28)
-	_label(header,"FTL  /  РАДИО",14,ACCENT)
+	_label(header,"ECS  /  РАДИО",14,ACCENT)
 	_spacer(header)
 	_label(header,"F8",11,MUTED)
 	_button(header,"close","Свернуть",_flip,28,28)

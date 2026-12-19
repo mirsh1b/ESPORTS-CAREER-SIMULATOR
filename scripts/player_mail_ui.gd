@@ -39,6 +39,7 @@ static func subject(ui,m: Dictionary) -> String:
 
 static func sender(ui,m: Dictionary) -> String:
 	var name := str(m.get("sender",""))
+	if m.get("kind")=="INFO" and name in ["From FACEIT to Legend","NEXT ROUND"]: return "ESPORTS CAREER SIMULATOR"
 	if name=="Career office": return "Карьерный центр"
 	if str(m.get("kind","")) in ["OFFER","TRIAL"] or str(m.get("subject","")) in ["EXPIRY_REMINDER","CUP_LINEUP","TRIAL_CALENDAR","SALARY"]:
 		return preload("res://scripts/game_data.gd").club_display_name(name)
@@ -70,17 +71,17 @@ static func letter_category(m: Dictionary) -> String:
 const Art := preload("res://scripts/mail_art.gd")
 const REGULAR := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD := preload("res://assets/career_home/inter/Inter_700Bold.ttf")
-const BG := Color("#181716")
-const PAPER := Color("#242220")
-const RAISED := Color("#302d2a")
-const EDGE := Color("#413c38")
-const INK := Color("#f9f2e7")
-const MUTED := Color("#c0b5aa")
-const DIM := Color("#a99e94")
-const BRICK := Color("#ff926d")
-const BRICK_SOFT := Color("#51332a")
+const BG := Color("#090e19")
+const PAPER := Color("#111b2b")
+const RAISED := Color("#1b2a40")
+const EDGE := Color("#30435e")
+const INK := Color("#f3f8ff")
+const MUTED := Color("#b1c2db")
+const DIM := Color("#95a9c5")
+const BRICK := Color("#8ec1ff")
+const BRICK_SOFT := Color("#203957")
 const AMBER := Color("#f2c583")
-const MINT := Color("#93dbb8")
+const MINT := Color("#56f5c5")
 const ROSE := Color("#f69697")
 const PAGE_SIZE := 12
 const FOLDERS := [["ALL","Входящие","inbox"],["UNREAD","Непрочитанные","unread"],["OFFERS","Предложения","contract"],["NETWORK","Связи","network"],["ARCHIVE","Архив","archive"]]
@@ -103,7 +104,7 @@ static func sender_tint(m: Dictionary) -> Color:
 			"FACEIT": return Color("#ff904f")
 			"AIM HUB": return Color("#ed9af8")
 			"CYBERSHOKE": return Color("#63dfc4")
-			"From FACEIT to Legend": return Color("#ffbf9b")
+			"From FACEIT to Legend", "NEXT ROUND", "ESPORTS CAREER SIMULATOR": return Color("#56f5c5")
 	match m.get("subject"):
 		"EXPIRY_REMINDER", "TRIAL_CALENDAR", "CUP_LINEUP", "TEAM OFFER": return AMBER
 	return letter_tint(letter_category(m))

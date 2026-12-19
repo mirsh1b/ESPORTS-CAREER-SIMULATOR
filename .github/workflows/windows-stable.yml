@@ -183,6 +183,7 @@ jobs:
           if original.get("save_data_dir") == "ftl-v1":
               manifest["save_data_dir"] = "ftl-v1"
           manifest["brand_assets"] = True
+          manifest["ecs_assets"] = True
           manifest["compute_benchmark_v1"] = original.get("compute_benchmark_v1") is True
           manifest["native_cuda"] = original.get("native_cuda") is True
           if manifest["native_cuda"]:
@@ -215,6 +216,8 @@ jobs:
           print("PASS: verified exact Windows-tested EXE and extracted matching PCK", sha)
           PY
           python launcher/patch_index.py "$RUNNER_TEMP/nr-publish"
+          cp "$RUNNER_TEMP/nr-publish/NextRound.exe" "$RUNNER_TEMP/nr-publish/ESPORTS-CAREER-SIMULATOR.exe"
+          cp "$RUNNER_TEMP/nr-publish/NextRound.pck" "$RUNNER_TEMP/nr-publish/ESPORTS-CAREER-SIMULATOR.pck"
           cp "$RUNNER_TEMP/nr-publish/NextRound.exe" "$RUNNER_TEMP/nr-publish/From-FACEIT-to-Legend.exe"
           cp "$RUNNER_TEMP/nr-publish/NextRound.pck" "$RUNNER_TEMP/nr-publish/From-FACEIT-to-Legend.pck"
       - name: Publish immutable game release and advance launcher pointer
@@ -238,7 +241,7 @@ jobs:
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
             if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true ]; then
-              gh release upload "$tag" NextRound.exe NextRound.pck From-FACEIT-to-Legend.exe From-FACEIT-to-Legend.pck manifest.json --clobber
+              gh release upload "$tag" NextRound.exe NextRound.pck From-FACEIT-to-Legend.exe From-FACEIT-to-Legend.pck ESPORTS-CAREER-SIMULATOR.exe ESPORTS-CAREER-SIMULATOR.pck manifest.json --clobber
             else
               # Never replace the payload of an already published version.
               for name in NextRound.exe NextRound.pck manifest.json; do
@@ -255,7 +258,7 @@ jobs:
               exit 0
             fi
           else
-            gh release create "$tag" NextRound.exe NextRound.pck From-FACEIT-to-Legend.exe From-FACEIT-to-Legend.pck manifest.json --draft --target main --title "From FACEIT to Legend ${SOURCE_SHA:0:7}" --notes "Automatically published from successful Windows export and Windows startup smoke test (Actions run $SOURCE_RUN). Full gameplay validation is independent; this is not a claim that every gameplay test passed. Game source commit: $SOURCE_SHA. The release tag is a distribution identifier; its Git target is main at publication, because the Actions token cannot tag historical commits with changed workflows."
+            gh release create "$tag" NextRound.exe NextRound.pck From-FACEIT-to-Legend.exe From-FACEIT-to-Legend.pck ESPORTS-CAREER-SIMULATOR.exe ESPORTS-CAREER-SIMULATOR.pck manifest.json --draft --target main --title "ESPORTS CAREER SIMULATOR ${SOURCE_SHA:0:7}" --notes "Automatically published from successful Windows export and Windows startup smoke test (Actions run $SOURCE_RUN). Full gameplay validation is independent; this is not a claim that every gameplay test passed. Game source commit: $SOURCE_SHA. The release tag is a distribution identifier; its Git target is main at publication, because the Actions token cannot tag historical commits with changed workflows."
           fi
           # Resolve the draft by database ID: the tag endpoint only serves published releases.
           draft_id=$(gh release view "$tag" --json databaseId --jq .databaseId)

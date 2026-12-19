@@ -21,15 +21,16 @@ const SECONDARY := [
 	["twitch","Twitch","Стриминг · Скоро"]
 ]
 const VITALS := [
-	["energy", "Энергия", Color("#a5e282")],
-	["form", "Форма", Color("#75b5ff")],
-	["fatigue", "Усталость", Color("#ff9661")]
+	["energy", "Энергия", K.ACCENT],
+	["form", "Форма", K.BLUE],
+	["fatigue", "Усталость", K.WARM]
 ]
 var letter_id := 0
 var _hero: Panel
 var _sky: Control
 var _artwork: SubViewport
 var _painting: TextureRect
+var _day_mark: TextureRect
 var _day: Label
 var _heading: Label
 var _detail: Label
@@ -64,18 +65,19 @@ func _activation(b: Button, id: String) -> void:
 	b.pressed.connect(func(): route_requested.emit(id))
 	_actions.append(b)
 
-func _cta(parent: Node, title: String, id: String, glyph: String, primary: bool) -> Button:
-	var bg := K.ORANGE if primary else Color("#253244")
-	var fg := K.BG if primary else K.INK
-	var b := K.button(parent,title,bg,bg,bg if primary else K.MUTED,10,true)
+func _cta(parent: Node, title: String, id: String, glyph: String) -> Button:
+	var fg := K.BG
+	var b := K.button(parent,title,K.ACCENT,K.ACCENT,K.ACCENT,8,true)
 	b.name = "StartCalendar" if id == "calendar" else "StartOpenLetter"
-	var mark := K.texture(b,K.icon(glyph,fg))
+	var mark := K.texture(b,K.icon(glyph,Color.WHITE))
+	mark.self_modulate = fg
 	var caption := K.label(b,title,21,fg,true)
-	var arrow := K.texture(b,K.icon("arrow",fg))
+	var arrow := K.texture(b,K.icon("arrow",Color.WHITE))
+	arrow.self_modulate = fg
 	b.resized.connect(func():
 		var w := b.size.x
 		var h := b.size.y
-		var small := w < 250
+		var small := w < 317
 		mark.visible = not small
 		arrow.visible = not small
 		K.place(mark,21,(h-25)/2,25,25)
@@ -84,11 +86,25 @@ func _cta(parent: Node, title: String, id: String, glyph: String, primary: bool)
 		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		K.fit(caption,caption.size.x,21,13)
 	)
+	# A live offer takes precedence, while the calendar remains accessible.
+	if id == "calendar":
+		_letter.visibility_changed.connect(func():
+			var secondary := _letter.visible
+			var fill := K.RAISED if secondary else K.ACCENT
+			var ink := K.INK if secondary else K.BG
+			b.add_theme_stylebox_override("normal",K.skin(fill,K.EDGE if secondary else fill,8))
+			b.add_theme_stylebox_override("hover",K.skin(fill.lightened(0.13),K.ACCENT,8))
+			b.add_theme_stylebox_override("pressed",K.skin(fill.darkened(0.12),K.ACCENT,8))
+			b.add_theme_stylebox_override("disabled",K.skin(fill.darkened(0.06),K.EDGE,8))
+			caption.add_theme_color_override("font_color",ink)
+			mark.self_modulate = ink
+			arrow.self_modulate = ink
+		)
 	_activation(b,id)
 	return b
 
 func _build_hero() -> void:
-	_hero = K.panel(self, Color("#161e2a"), K.CLEAR,18)
+	_hero = K.panel(self,Arena.BASE,K.EDGE,13)
 	_hero.name = "StartPageHero"
 	# One rounded mask for all artwork. The buttons sit above the drawing.
 	_hero.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
@@ -105,43 +121,44 @@ func _build_hero() -> void:
 	_painting = K.texture(_hero,_artwork.get_texture())
 	_painting.stretch_mode = TextureRect.STRETCH_SCALE
 	_painting.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_day = K.label(_hero,"",19,Color("#ffaa73"),true)
+	_day_mark = K.texture(_hero,K.icon("slashes",K.ACCENT))
+	_day = K.label(_hero,"",20,K.ACCENT,true)
 	_heading = K.label(_hero,"",56,K.INK,true)
-	_detail = K.label(_hero,"",25,Color("#c1ccdc"))
+	_detail = K.label(_hero,"",25,Color("#ccdbf1"))
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.max_lines_visible = 2
-	_letter = _cta(_hero,"Открыть письмо","letter","letter",true)
-	_calendar = _cta(_hero,"Открыть календарь","calendar","calendar",true)
+	_letter = _cta(_hero,"Открыть письмо","letter","letter")
+	_calendar = _cta(_hero,"Открыть календарь","calendar","calendar")
 	_letter.visible = false
 
 func _build_condition() -> void:
-	_condition = K.panel(self,K.PANEL,K.EDGE,18)
+	_condition = K.panel(self,K.PANEL,K.EDGE,13)
 	_condition.name = "StartCondition"
 	_condition_title = K.label(_condition,"Состояние игрока",30,K.INK,true)
 	_condition_rule = K.panel(_condition,K.EDGE,K.CLEAR,0)
 	for v in VITALS:
 		var color: Color = v[2]
-		var track := Ornament.new("bar",color)
+		var track := Ornament.new("gauge",color)
 		_condition.add_child(track)
 		_vital[v[0]] = {
 			"mark": K.texture(_condition,K.icon(v[0],color)),
-			"caption": K.label(_condition,v[1],22,K.INK),
-			"value": K.label(_condition,"—",25,color,true,HORIZONTAL_ALIGNMENT_RIGHT),
+			"caption": K.label(_condition,v[1],21,K.INK,true,HORIZONTAL_ALIGNMENT_CENTER),
+			"value": K.label(_condition,"—",33,color,true,HORIZONTAL_ALIGNMENT_CENTER),
 			"bar": track
 		}
 
 func _section(caption: String) -> void:
-	var title := K.label(self,caption,33,K.INK,true)
+	var title := K.label(self,caption,30,K.INK,true)
 	var rule := K.panel(self,K.EDGE,K.CLEAR,0)
-	_sections.append([title,rule])
+	_sections.append([title,rule,K.texture(self,K.icon("slashes",K.ACCENT))])
 
 func _build_card(item: Array, large: bool) -> void:
 	var id: String = item[0]
 	var locked := id == "twitch"
 	var accent := Art.accent(id)
 	var caption: String = item[2]
-	var bg := K.PANEL if large else Color("#151d28")
-	var b := K.button(self,item[1]+" · "+caption,bg,K.EDGE,accent,15)
+	var bg := K.PANEL if large else Color("#101928")
+	var b := K.button(self,item[1]+" · "+caption,bg,K.EDGE,accent,11)
 	b.name = "StartSite_"+id
 	b.custom_minimum_size = Vector2(180,180 if large else 96)
 	if locked:
@@ -156,9 +173,9 @@ func _build_card(item: Array, large: bool) -> void:
 		var art := Ornament.new(id,accent)
 		b.add_child(art)
 		f.art = art
-		art.modulate.a = 0.75
+		art.modulate.a = 0.88
 		f.value = K.label(b,"",34,K.INK,true)
-		if id == "faceit": f.delta = K.label(b,"",20,Color("#a5e282"),true)
+		if id == "faceit": f.delta = K.label(b,"",20,K.ACCENT,true)
 		f.description = K.label(b,"",20,K.MUTED)
 		f.fallback = item[3]
 		if id == "faceit":
@@ -166,13 +183,13 @@ func _build_card(item: Array, large: bool) -> void:
 			_rank.name = "StartFaceitLevel"
 	if id == "mail":
 		f.badge = K.panel(b,Art.surface_color(id),accent.darkened(0.45),7)
-		f.unread = K.label(f.badge,"",16,Art.secondary(id),true,HORIZONTAL_ALIGNMENT_CENTER)
+		f.unread = K.label(f.badge,"",19,Art.secondary(id),true,HORIZONTAL_ALIGNMENT_CENTER)
 		f.unread.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	f.mark = K.texture(b,Art.icon(id,64))
 	f.mark.name = "TextureRect"
 	f.title = K.label(b,item[1],24,K.INK if not locked else K.MUTED,true)
 	f.subtitle = K.label(b,caption,19,K.MUTED)
-	f.arrow = K.texture(b,K.icon("lock" if locked else "open",K.FAINT))
+	f.arrow = K.texture(b,K.icon("lock" if locked else "open",K.FAINT if locked else accent))
 	if locked:
 		f.arrow.name = "TwitchLocked"
 		f.mark.modulate = Color(1,1,1,0.64)
@@ -185,6 +202,8 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 		_busy = busy
 		for b in _actions:
 			b.disabled = busy
+			b.modulate = Color(1,1,1,0.64 if busy else 1.0)
+			b.tooltip_text = "Сначала заверши текущую активность." if busy else b.accessibility_name
 			b.mouse_default_cursor_shape = Control.CURSOR_ARROW if busy else Control.CURSOR_POINTING_HAND
 	if _last == data and _rank.texture == level_art: return
 	_last = data.duplicate(true)
@@ -194,8 +213,8 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 	letter_id = int(data.get("letter",0))
 	_letter.visible = letter_id > 0
 	_letter.set_meta("letter",letter_id)
-	_calendar.modulate = Color("#d0d6df") if letter_id>0 else Color.WHITE
-	_calendar.tooltip_text = ("Открыть календарь") + "\n" + _detail.text
+	_calendar.accessibility_name = "Открыть календарь\n" + _detail.text
+	if not busy: _calendar.tooltip_text = _calendar.accessibility_name
 	var metrics: Dictionary = data.get("metrics",{})
 	var tiles: Dictionary = data.get("tiles",{})
 	for v in VITALS:
@@ -203,7 +222,6 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 		var value := str(data.get(v[0],"—"))
 		f.value.text = value
 		var num := value.trim_suffix("%")
-		f.bar.visible = num.is_valid_float()
 		f.bar.set_percentage(num.to_float() if num.is_valid_float() else -1.0)
 	for item in PRIMARY:
 		var id: String = item[0]
@@ -211,21 +229,21 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 		var pair: Array = metrics.get(id,[])
 		f.value.text = str(pair[0]) if pair.size()>0 else "—"
 		f.description.text = str(pair[1]) if pair.size()>1 else str(tiles.get(id,f.fallback))
-		f.button.tooltip_text = item[1] + " · " + f.value.text + "\n" + f.description.text
-		f.button.accessibility_name = f.button.tooltip_text
+		f.button.accessibility_name = item[1] + " · " + f.value.text + "\n" + f.description.text
+		if not busy: f.button.tooltip_text = f.button.accessibility_name
 		if id == "faceit":
 			var parts: PackedStringArray = f.description.text.rsplit(": ",true,1)
 			f.delta.text = ""
 			if parts.size()==2 and parts[1].is_valid_int():
 				f.description.text = parts[0]
 				f.delta.text = parts[1]
-				f.delta.add_theme_color_override("font_color",Color("#a5e282") if parts[1].to_int()>0 else Color("#ff9661") if parts[1].to_int()<0 else K.MUTED)
+				f.delta.add_theme_color_override("font_color",K.ACCENT if parts[1].to_int()>0 else K.WARM if parts[1].to_int()<0 else K.MUTED)
 	for item in SECONDARY:
 		var id: String = item[0]
 		var f: Dictionary = _cards[id]
 		f.subtitle.text = str(tiles.get(id,f.fallback))
-		f.button.tooltip_text = item[1] + "\n" + f.subtitle.text
-		f.button.accessibility_name = f.button.tooltip_text
+		f.button.accessibility_name = item[1] + "\n" + f.subtitle.text
+		if not busy or id=="twitch": f.button.tooltip_text = f.button.accessibility_name
 		if id == "mail":
 			var count: String = f.subtitle.text.get_slice(" · ",1)
 			f.badge.visible = count.is_valid_int() and count.to_int()>0
@@ -263,11 +281,12 @@ func _position_hero(w: float, h: float) -> void:
 	_rasterize_arena()
 	var pad := clampf(w*0.04,18,53)
 	var wide := w > 970
-	var content_width := minf(w-pad*2, maxf(640,w*0.60))
-	K.place(_day,pad,h*0.113,content_width,30)
-	K.fit(_day,content_width,19,14)
+	var content_width := minf(w-pad*2,maxf(560,w*0.54))
+	K.place(_day_mark,pad,h*0.104+2,26,26)
+	K.place(_day,pad+39,h*0.104,content_width-39,30)
+	K.fit(_day,content_width-39,20,16)
 	K.place(_heading,pad,h*0.218,content_width,76)
-	K.fit(_heading,content_width,58 if wide else 46,24)
+	K.fit(_heading,content_width,58 if wide else 46,18)
 	K.place(_detail,pad,h*0.425,content_width,72)
 	_detail.add_theme_font_size_override("font_size",25 if w > 840 else 21)
 	var action_width := minf(w-pad*2,328)
@@ -280,38 +299,44 @@ func _position_hero(w: float, h: float) -> void:
 		K.place(_calendar,pad,y,action_width,62)
 
 func _position_condition(w: float, h: float) -> void:
-	var pad := clampf(w*0.063,18,38)
-	K.place(_condition_title,pad,22,w-pad*2,50)
-	K.fit(_condition_title,w-pad*2,30,22)
-	K.place(_condition_rule,pad,87,w-pad*2,1)
-	var step := (h-106)/3.0
+	var pad := clampf(w*0.053,16,34)
+	K.place(_condition_title,pad,20,w-pad*2,50)
+	K.fit(_condition_title,w-pad*2,30,19)
+	K.place(_condition_rule,pad,85,w-pad*2,1)
+	var step := (w-2*pad)/VITALS.size()
+	var diameter := minf(170.0,step*0.9)
+	var center_y := (h+45.0)/2.0
 	for i in range(VITALS.size()):
 		var f: Dictionary = _vital[VITALS[i][0]]
-		var y := 100.0+step*i
-		K.place(f.mark,pad,y+8,26,26)
-		K.place(f.caption,pad+38,y,w-pad*2-115,42)
-		K.fit(f.caption,f.caption.size.x,22,15)
-		K.place(f.value,w-pad-86,y,86,42)
-		K.place(f.bar,pad,y+step*0.58,w-pad*2,9)
+		var center_x := pad+step*(i+0.5)
+		var glyph := clampf(diameter*0.18,17,30)
+		K.place(f.bar,center_x-diameter/2,center_y-diameter/2,diameter,diameter)
+		K.place(f.mark,center_x-glyph/2,center_y+diameter*0.31,glyph,glyph)
+		var value_width := diameter*0.78
+		K.place(f.value,center_x-value_width/2,center_y-25,value_width,48)
+		K.fit(f.value,value_width,mini(39,roundi(diameter*0.26)),14)
+		K.place(f.caption,center_x-step/2,center_y+diameter/2+6,step,37)
+		K.fit(f.caption,step,22,14)
 
 func _position_section(index: int, x: float, y: float, width: float, height: float) -> void:
 	var title: Label = _sections[index][0]
-	var extent := K.BOLD.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,33).x
-	var offset := (height-48.0)/2.0 + 5.0
-	K.place(title,x,y+offset,extent+6,48)
-	K.place(_sections[index][1],x+extent+29,y+offset+26,width-extent-29,1)
+	var extent := K.BOLD.get_string_size(title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,30).x
+	var center_y := y+height*0.53
+	K.place(_sections[index][2],x,center_y-13,27,27)
+	K.place(title,x+40,center_y-24,extent+6,48)
+	K.place(_sections[index][1],x+extent+66,center_y,width-extent-66,1)
 
 func _position_card(id: String, w: float, h: float, large: bool) -> void:
 	var f: Dictionary = _cards[id]
 	var edge := clampf(w*0.075,17,29)
-	var glyph := 62 if large else 51
-	var top := 30.0 if large else (h-glyph)/2.0
+	var glyph := 62 if large else 52
+	var top := 27.0 if large else (h-glyph)/2.0
 	var text_x := edge+glyph+16
 	var text_w := w-text_x-47
 	K.place(f.mark,edge,top,glyph,glyph)
 	K.place(f.title,text_x,top-3,text_w,34)
 	K.fit(f.title,text_w,26 if large else 22,16)
-	K.place(f.arrow,w-44,26 if large else top+2,22,22)
+	K.place(f.arrow,w-43,27 if large else top+2,22,22)
 	if large:
 		K.place(f.art,1,1,w-2,h-2)
 		K.place(f.subtitle,text_x,top+32,w-text_x-10,27)
@@ -319,7 +344,7 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 		var offset := 52 if id == "faceit" and _rank.visible else 0
 		if id == "faceit": K.place(_rank,edge-2,h-108,45,45)
 		K.place(f.value,edge+offset,h-111,w-edge*2-offset,50)
-		K.fit(f.value,w-edge*2-offset,36,21)
+		K.fit(f.value,w-edge*2-offset,38,19)
 		K.place(f.description,edge,h-58,w-edge*2,31)
 		K.fit(f.description,w-edge*2,20,16)
 		if id == "faceit":
@@ -327,10 +352,11 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 			K.place(f.delta,x,h-58,w-x-edge,31)
 	else:
 		K.place(f.subtitle,text_x,top+29,w-text_x-12,32)
-		K.fit(f.subtitle,w-text_x-12,18,13)
+		K.fit(f.subtitle,w-text_x-12,19,15)
 		if id == "mail":
-			var x := text_x + K.BOLD.get_string_size(f.title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,f.title.get_theme_font_size("font_size")).x+10
 			var bw := 28 if f.unread.text.length()<2 else (39 if f.unread.text.length()<3 else 61)
+			if f.badge.visible: K.fit(f.title,text_w-bw-10,22,15)
+			var x := text_x + K.BOLD.get_string_size(f.title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,f.title.get_theme_font_size("font_size")).x+10
 			K.place(f.badge,x,top+1,bw,26)
 
 static func spec_for_width(available: float) -> Dictionary:
@@ -350,7 +376,7 @@ func _layout() -> void:
 	var split: bool = spec.split
 	var extra := clampf(size.y-996,0,140)
 	var y := 28.0+extra*0.06
-	var hero_h := 358.0+extra*0.22
+	var hero_h := 366.0+extra*0.22
 	var status_w := clampf(width*0.303,420,770) if split else width
 	var hero_w := width-status_w-gap if split else width
 	K.place(_hero,margin,y,hero_w,hero_h)
@@ -361,10 +387,10 @@ func _layout() -> void:
 	y += hero_h
 	for section_index in range(2):
 		var main := section_index == 0
-		var heading_h := 90.0+extra*0.085
+		var heading_h := 82.0+extra*0.085
 		_position_section(section_index,margin,y,width,heading_h)
 		y += heading_h
-		var card_h := (256.0+extra*0.22) if main else (133.0+extra*0.105)
+		var card_h := (250.0+extra*0.22) if main else (127.0+extra*0.105)
 		var specs := PRIMARY if main else SECONDARY
 		var index := 0
 		while index < specs.size():

@@ -37,10 +37,8 @@ $portableLauncher = Join-Path $fixture 'NextRoundLauncher.exe'
 Copy-Item $source $portableLauncher -Force
 # This integration script receives a separate non-published fixture export
 # with a synthetic embedded verifier. No external credential file is used.
-$portableRoot = Join-Path $fixture 'From FACEIT to Legend'
-$oldPortableRoot = Join-Path $fixture 'NextRound'
-if ((Test-Path $oldPortableRoot) -and !(Test-Path (Join-Path $portableRoot 'current.json'))) { $portableRoot = $oldPortableRoot }
-$installedName = if ($m.brand_assets -eq $true -and $portableRoot -ne $oldPortableRoot) { 'From-FACEIT-to-Legend.exe' } else { 'NextRound.exe' }
+$portableRoot = Join-Path $fixture 'ESPORTS CAREER SIMULATOR'
+$installedName = if ($m.ecs_assets -eq $true) { 'ESPORTS-CAREER-SIMULATOR.exe' } elseif ($m.brand_assets -eq $true) { 'From-FACEIT-to-Legend.exe' } else { 'NextRound.exe' }
 $installedExe = Join-Path $portableRoot "$($m.commit)/$installedName"
 $legacyInstalledExe = Join-Path $portableRoot "$($m.commit)/NextRound.exe"
 if (!(Test-Path $installedExe) -and (Test-Path $legacyInstalledExe)) { $installedExe = $legacyInstalledExe }
@@ -84,6 +82,7 @@ Move-Item -LiteralPath $outside -Destination (Join-Path $fixture 'outside')
 New-Item -ItemType Junction -Path $junction -Target (Join-Path $fixture 'outside') | Out-Null
 $cacheProofs[('3' * 40)] = $cacheProofs[('2' * 40)]
 $oldBranded = Make-CachePair 'f' 'From-FACEIT-to-Legend'
+$oldEcs = Make-CachePair '4' 'ESPORTS-CAREER-SIMULATOR'
 [IO.File]::WriteAllText((Join-Path $data 'settings.json'),(@{verified_game_pairs_v1=$cacheProofs} | ConvertTo-Json -Depth 5 -Compress),$utf8)
 $launcherLog = Join-Path $fixture "launcher-start.log"
 $diagnostic = Join-Path $data 'downloads.log'
@@ -188,10 +187,10 @@ try {
     if (!(Test-Path (Join-Path $portableRoot 'current.json'))) { throw 'Portable manifest absent' }
     if (!(Test-Path (Join-Path $version 'NextRound.exe'))) { throw 'Legacy install unexpectedly deleted' }
     if ((Get-FileHash $installedExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $m.files.'NextRound.exe'.sha256) { throw 'Portable EXE hash mismatch' }
-    for ($i=0; $i -lt 80 -and ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded)); $i++) {
+    for ($i=0; $i -lt 80 -and ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded) -or (Test-Path -LiteralPath $oldEcs)); $i++) {
         Start-Sleep -Milliseconds 250
     }
-    if ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded)) { throw 'Authenticated launcher did not retire both obsolete verified pairs' }
+    if ((Test-Path -LiteralPath $old) -or (Test-Path -LiteralPath $oldBranded) -or (Test-Path -LiteralPath $oldEcs)) { throw 'Authenticated launcher did not retire all obsolete verified pairs' }
     foreach ($kept in $custom,$different,$unowned,$linked,$busyDir,$junction) {
         foreach ($ext in 'exe','pck') {
             if (!(Test-Path -LiteralPath (Join-Path $kept "NextRound.$ext"))) { throw "Cache sweep changed protected entry: $kept" }

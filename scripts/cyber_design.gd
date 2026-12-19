@@ -5,42 +5,42 @@ const Portal = preload("res://scripts/hltv_design.gd")
 const BaseUI = preload("res://scripts/interface_ui.gd")
 const SurfacePolish = preload("res://scripts/ui_surface_polish.gd")
 const VisualKit = preload("res://scripts/ui_visuals.gd")
-const BG := Color("#141c26")
-const PANEL := Color("#202b38")
-const ALT := Color("#2a3949")
-const CYAN := Color("#8cb3d7")
-const PINK := Color("#bb9abb")
-const VIOLET := Color("#a69ac5")
-const GREEN := Color("#82bf92")
-const RED := Color("#e18486")
-const GOLD := Color("#d7b87a")
-const WHITE := Color("#f0f4f9")
-const MUTED := Color("#afbecd")
-const LINE := Color("#3b4858")
+const BG := Color("#090e19")
+const PANEL := Color("#111b2b")
+const ALT := Color("#1b2a40")
+const CYAN := Color("#56f5c5")
+const PINK := Color("#f898b8")
+const VIOLET := Color("#b9a6ff")
+const GREEN := Color("#78e5ae")
+const RED := Color("#ff8e96")
+const GOLD := Color("#f1c175")
+const WHITE := Color("#f3f8ff")
+const MUTED := Color("#b1c2db")
+const LINE := Color("#2a394f")
 const NAV := ["OVERVIEW","NEWS","PROFILE","TRAINING","CALENDAR","FACEIT","AIM","SOCIAL","LIVE","LADDER","STATS","FACEIT_SEASON","SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET","AWARDS","INBOX","MENU"]
 const EXTERNAL_PAGES := ["FACEIT","AIM"]
 # Fixed route palettes: [canvas, panel, raised, accent]. The semantic
 # green/red, team colors and third-party site branding remain independent.
 const WORKSPACES := {
-	"OVERVIEW":["#101722","#182635","#23384a","#79dce9"],
-	"NEWS":["#171420","#272034","#382941","#d2adf6"],
-	"TRAINING":["#19151e","#27202b","#352a36","#ff922f"],
-	"CALENDAR":["#0b1422","#142338","#1e334b","#89c5ff"],
+	"OVERVIEW":["#090e19","#111b2b","#1b2a40","#56f5c5"],
+	"NEWS":["#0a1020","#131e34","#1e2d46","#8cbcfe"],
+	"TRAINING":["#0d1220","#151f30","#1b2a40","#ffa158"],
+	"CALENDAR":["#090e19","#111b2b","#1b2a40","#56f5c5"],
 	"CAREER":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"ROSTER":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"MARKET":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"SCENE":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"CLUBS":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"TOURNAMENTS":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
-	"AWARDS":["#211b13","#32291c","#463926","#f5cc75"],
+	"AWARDS":["#121528","#1c2236","#2b3348","#f5cc75"],
 	"PRO_STATS":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
 	"PRO_LIVE":["#0b111a","#131e2c","#1b2a3c","#6dbbff"],
-	"INBOX":["#1a1729","#29233c","#3a3150","#bca9ff"],
-	"SOCIAL":["#1b1628","#30233d","#433052","#d0a6ff"],
-	"MENU":["#171d26","#242d3b","#354252","#a8c1de"],
-	"CS_UPDATES":["#202019","#323127","#444436","#d7dd92"],
-	"ACADEMY":["#11251f","#19382d","#284e3e","#8ce5b0"],
-	"SCOUTING":["#101d2d","#192f47","#24425e","#91d5ff"]
+	"INBOX":["#090f1d","#121d30","#1a2a43","#8ec1ff"],
+	"SOCIAL":["#0f1221","#191e32","#232b45","#bdaaff"],
+	"MENU":["#090e19","#111b2b","#1b2a40","#56f5c5"],
+	"CS_UPDATES":["#10161d","#17212c","#23303e","#ffc265"],
+	"ACADEMY":["#09171d","#102631","#1c3542","#56f5c5"],
+	"SCOUTING":["#0b1424","#111f36","#1b2e49","#74a8ff"]
 }
 
 const HLTV_PAGES := ["SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET","PRO_LIVE"]
@@ -65,14 +65,14 @@ static func page_raised(page: String) -> Color:
 	return Color(colors[2]) if not colors.is_empty() else ALT
 
 static func page_edge(page: String) -> Color:
-	return page_raised(page).lerp(page_accent(page),0.22) if WORKSPACES.has(page) else LINE
+	return page_raised(page).lerp(page_accent(page),0.16) if WORKSPACES.has(page) else LINE
 
 # A distinct frame treatment for each workspace, with preserved margins.
 static func workspace_card(page: String,accent: Color,featured: bool=false) -> StyleBoxFlat:
 	if not WORKSPACES.has(page): return panel(accent,featured)
 	var skin:=BaseUI.surface(page_panel(page).lerp(accent,0.07 if featured else 0.02),page_edge(page),9)
 	skin=SurfacePolish.card(skin,accent,featured)
-	if page in ["NEWS","INBOX","SOCIAL"]: skin.set_corner_radius_all(12)
+	if page in ["NEWS","INBOX","SOCIAL"]: skin.set_corner_radius_all(8)
 	elif page=="TRAINING":
 		# AIM HUB chrome throughout; discipline colors are confined to a slim edge.
 		skin.bg_color=page_panel(page).lerp(page_accent(page),0.035 if featured else 0.0)
@@ -118,7 +118,7 @@ static func surface_color(color: Color,page: String="") -> Color:
 	if color == BaseUI.ACCENT:
 		return page_accent(page) if not page.is_empty() else CYAN
 	if color == BaseUI.ACCENT_DARK:
-		return page_raised(page).lerp(page_accent(page),0.12) if WORKSPACES.has(page) else Color("#2e465d")
+		return page_raised(page).lerp(page_accent(page),0.12) if WORKSPACES.has(page) else Color("#183947")
 	return color
 
 static func panel(color: Color = CYAN, strong: bool = false) -> StyleBoxFlat:
@@ -136,9 +136,11 @@ static func panel(color: Color = CYAN, strong: bool = false) -> StyleBoxFlat:
 	return SurfacePolish.card(style,color,strong)
 
 static func navigation(selected: bool, hover: bool, accent: Color=CYAN) -> StyleBoxFlat:
-	var style := BaseUI.surface(Color("#182532").lerp(accent,0.12) if selected else (Color("#202e3c") if hover else Color.TRANSPARENT), accent if selected else Color.TRANSPARENT, 5)
+	var style := BaseUI.surface(Color("#101b2c").lerp(accent,0.12) if selected else (Color("#1b2a40") if hover else Color.TRANSPARENT), accent if selected else Color.TRANSPARENT, 5)
 	style.set_border_width_all(0)
-	style.border_width_left = 3 if selected else 0
+	style.border_width_left = 4 if selected else 0
+	style.corner_radius_top_left = 0
+	style.corner_radius_bottom_left = 0
 	style.content_margin_left = 10
 	style.content_margin_right = 6
 	if selected:
@@ -348,7 +350,7 @@ static func page_theme(page: String="") -> Theme:
 	for kind in ["Button","OptionButton"]:
 		skin.set_stylebox("normal",kind,BaseUI.surface(ALT,LINE,2))
 		skin.set_stylebox("hover",kind,BaseUI.surface(ALT.lightened(0.05),CYAN,2))
-		skin.set_stylebox("pressed",kind,BaseUI.surface(Color("#2e465d"),CYAN,2))
+		skin.set_stylebox("pressed",kind,BaseUI.surface(Color("#183947"),CYAN,2))
 		skin.set_stylebox("focus",kind,BaseUI.surface(Color.TRANSPARENT,VIOLET,2))
 	for kind in ["Button","OptionButton"]:
 		skin.set_stylebox("disabled",kind,BaseUI.surface(PANEL,LINE.darkened(0.35),2))
@@ -357,7 +359,7 @@ static func page_theme(page: String="") -> Theme:
 	skin.set_stylebox("background","ProgressBar",BaseUI.surface(ALT,LINE,2))
 	skin.set_stylebox("fill","ProgressBar",BaseUI.surface(CYAN,CYAN,2))
 	skin.set_stylebox("panel","TabContainer",panel())
-	skin.set_stylebox("tab_selected","TabContainer",BaseUI.surface(Color("#2e465d"),CYAN,2))
+	skin.set_stylebox("tab_selected","TabContainer",BaseUI.surface(Color("#183947"),CYAN,2))
 	skin.set_stylebox("tab_unselected","TabContainer",BaseUI.surface(ALT,LINE,2))
 	skin.set_stylebox("tab_hovered","TabContainer",BaseUI.surface(ALT,VIOLET,2))
 	skin.set_stylebox("separator","HSeparator",BaseUI.surface(LINE,LINE,0))
@@ -365,10 +367,10 @@ static func page_theme(page: String="") -> Theme:
 	skin.set_stylebox("normal","LineEdit",BaseUI.surface(BG,LINE,2))
 	skin.set_stylebox("focus","LineEdit",BaseUI.surface(BG,CYAN,2))
 	skin.set_stylebox("panel","ItemList",BaseUI.surface(BG,LINE,2))
-	skin.set_stylebox("selected","ItemList",BaseUI.surface(Color("#2e465d"),CYAN.darkened(0.25),2))
-	skin.set_stylebox("selected_focus","ItemList",BaseUI.surface(Color("#2e465d"),CYAN,2))
+	skin.set_stylebox("selected","ItemList",BaseUI.surface(Color("#183947"),CYAN.darkened(0.25),2))
+	skin.set_stylebox("selected_focus","ItemList",BaseUI.surface(Color("#183947"),CYAN,2))
 	skin.set_stylebox("panel","PopupMenu",panel(VIOLET))
-	skin.set_stylebox("hover","PopupMenu",BaseUI.surface(Color("#2e465d"),CYAN,2))
+	skin.set_stylebox("hover","PopupMenu",BaseUI.surface(Color("#183947"),CYAN,2))
 	for kind in ["HScrollBar","VScrollBar"]:
 		skin.set_stylebox("scroll",kind,BaseUI.surface(BG,LINE.darkened(0.4),2))
 		skin.set_stylebox("grabber",kind,BaseUI.surface(LINE,LINE,2))

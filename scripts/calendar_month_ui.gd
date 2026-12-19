@@ -16,7 +16,7 @@ static func _summary(parent: Control, title: String, today: int, rows: Array, wi
 	var header := C.banner(parent,width,144)
 	var labels := C.col(header,6)
 	labels.size_flags_vertical=C.CENTER
-	C.text(labels,"РАСПИСАНИЕ НА МЕСЯЦ",14,C.ORANGE,true)
+	C.text(labels,"РАСПИСАНИЕ НА МЕСЯЦ",14,C.ACCENT,true)
 	C.text(labels,title,41 if width>=740 else 30,C.INK,true)
 	var elapsed := rows.size()-remaining
 	var period := C.row(labels,10)
@@ -30,13 +30,13 @@ static func _summary(parent: Control, title: String, today: int, rows: Array, wi
 	bar.value=elapsed
 	bar.size_flags_vertical=C.CENTER
 	bar.add_theme_stylebox_override("background",C.skin(C.EDGE,C.CLEAR,4))
-	bar.add_theme_stylebox_override("fill",C.skin(C.ORANGE,C.CLEAR,4))
+	bar.add_theme_stylebox_override("fill",C.skin(C.ACCENT,C.CLEAR,4))
 	period.add_child(bar)
 	var right := C.box(header,width>=760,28)
 	right.size_flags_vertical=C.CENTER
 	if width>=1180: right.size_flags_horizontal=Control.SIZE_SHRINK_END
 	var stats := C.grid(right,3 if width>=470 else 2,30 if width>=1180 else 14)
-	for spec in [["Дней осталось",remaining,C.INK],["Тренировок",training,C.BLUE],["Матчей FACEIT",matches,C.ORANGE]]:
+	for spec in [["Дней осталось",remaining,C.INK],["Тренировок",training,C.BLUE],["Матчей FACEIT",matches,C.WARM]]:
 		var item := C.col(stats,4)
 		C.text(item,str(spec[1]),30,spec[2],true)
 		C.text(item,spec[0],14,C.MUTED)
@@ -48,8 +48,8 @@ static func _preview(parent: VBoxContainer, data: Dictionary, busy: bool, callba
 		parent.remove_child(child)
 		child.queue_free()
 	var caption := C.row(parent,8)
-	C.glyph(caption,"calendar",C.ORANGE,18)
-	C.text(caption,"ВЫБРАННАЯ ДАТА",14,C.ORANGE,true)
+	C.glyph(caption,"calendar",C.ACCENT,18)
+	C.text(caption,"ВЫБРАННАЯ ДАТА",14,C.ACCENT,true)
 	var date := C.text(parent,str(data["date"]),26,C.INK,true,true)
 	date.name="CalendarPreviewDate"
 	var label := "Выходной" if int(data["weekday"])>=5 else "Будний день"
@@ -57,7 +57,7 @@ static func _preview(parent: VBoxContainer, data: Dictionary, busy: bool, callba
 	C.text(parent,label+("   /   Несохранённый план" if draft else ""),15,C.GOLD if draft else C.MUTED,false,true)
 	var stats := C.grid(parent,2,12)
 	stats.add_theme_constant_override("h_separation",30)
-	for spec in [["Тренировки","training",C.BLUE],["DM · мин","dm",C.LILAC],["AIM 1×1","aim",C.TEAL],["FACEIT","matches",C.ORANGE]]:
+	for spec in [["Тренировки","training",C.BLUE],["DM · мин","dm",C.LILAC],["AIM 1×1","aim",C.TEAL],["FACEIT","matches",C.WARM]]:
 		var pair := C.row(stats,5)
 		var title := C.text(pair,spec[0],15,C.MUTED,false,true)
 		title.size_flags_vertical=C.CENTER
@@ -139,7 +139,7 @@ static func build(parent: Control, title: String, ru: bool, today: int, selected
 		for i in range(6-int(rows[-1]["weekday"])): grid.add_child(Control.new())
 	_agenda(sidebar,rows,today,busy,select_day)
 	var legend := C.flow(calendar,18)
-	for spec in [["Выбранная дата",C.ORANGE],["Выходные",C.TEAL],["Прошедшие даты",C.SUB],["Матчи и кубки",C.GOLD],["AIM и DM",C.LILAC]]:
+	for spec in [["Выбранная дата",C.ACCENT],["Выходные",C.TEAL],["Прошедшие даты",C.SUB],["Матчи и кубки",C.GOLD],["AIM и DM",C.LILAC]]:
 		var pair := C.row(legend,6)
 		pair.size_flags_horizontal=Control.SIZE_FILL
 		var dot := ColorRect.new()

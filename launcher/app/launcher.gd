@@ -20,11 +20,13 @@ const NativeHTTP = preload("res://native_http.gd")
 const GPUProbe = preload("res://gpu_probe.gd")
 const ComputeBenchmarkResult = preload("res://compute_benchmark_result.gd")
 const LauncherHome = preload("res://ui/launcher_home/launcher_home.gd")
+const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const HomeScene = preload("res://ui/launcher_home/launcher_home.tscn")
-const ORANGE := Color("ff5700")
-const WHITE := Color("f6f6f7")
-const MUTED := Color("a5a6ad")
-const GREEN := Color("55d578")
+const Style = preload("res://ui/launcher_style.gd")
+const ACCENT := Style.ACCENT
+const WHITE := Style.WHITE
+const MUTED := Style.MUTED
+const GREEN := Style.GREEN
 var local: Dictionary = {}
 var remote: Dictionary = {}
 var account_release_info: ReleaseInfo
@@ -131,7 +133,6 @@ var last_download_error := ""
 var curl_download_path := ""
 var native_http: NativeHTTP
 var prefer_native := false
-var bold_font: SystemFont
 var compute_mode := "cpu"
 var launch_cuda := false
 var compute_mode_button: Button
@@ -167,8 +168,9 @@ func _ready() -> void:
 		var result := SelfUpdate.apply(args[helper_index+1]) if args.size()>helper_index+1 else 1
 		get_tree().quit(result)
 		return
+	theme=Style.make_theme()
 	get_window().min_size = Vector2i(960,540)
-	get_window().title="From FACEIT to Legend — Вход в лаунчер · "+_self_product_version()
+	get_window().title=U.PRODUCT_NAME+" — Вход в лаунчер · "+_self_product_version()
 	account_release_info=ReleaseInfo.new()
 	add_child(account_release_info)
 	account_release_info.main_checked.connect(_refresh_stable_available)
@@ -242,7 +244,7 @@ func _ready() -> void:
 	remove_child(login_screen)
 	login_screen.queue_free()
 	U.active_account=account
-	get_window().title="From FACEIT to Legend — "+account+" · "+_self_product_version()
+	get_window().title=U.PRODUCT_NAME+" — "+account+" · "+_self_product_version()
 	if account in ["artem666","soul"]:
 		if DirAccess.make_dir_recursive_absolute(U.root())!=OK or DirAccess.make_dir_recursive_absolute(U.account_path(""))!=OK:
 			OS.alert("Не удалось создать каталог аккаунта.","Ошибка доступа")
@@ -391,7 +393,7 @@ func _preauth_install(screen: Login, manifest: Dictionary) -> bool:
 	var size:=int(manifest["size"])
 	var digest:=str(manifest["sha256"])
 	var url:=SelfUpdate.asset(_release_base(),manifest)
-	screen.set_launcher_status("Загрузка лаунчера · сборка №%d"%int(manifest["number"]),ORANGE)
+	screen.set_launcher_status("Загрузка лаунчера · сборка №%d"%int(manifest["number"]),ACCENT)
 	# Use the raw immutable EXE and verify the full manifest checksum. The
 	# pre-login path deliberately avoids the game progress and patch machinery.
 	http.download_file=part
@@ -408,7 +410,7 @@ func _preauth_install(screen: Login, manifest: Dictionary) -> bool:
 	if requested==OK:
 		while not state["done"]:
 			var received:=http.get_downloaded_bytes()
-			screen.set_launcher_status("Загрузка лаунчера · %d%%"%clampi(int(float(received)*100.0/maxi(1,size)),0,99),ORANGE)
+			screen.set_launcher_status("Загрузка лаунчера · %d%%"%clampi(int(float(received)*100.0/maxi(1,size)),0,99),ACCENT)
 			await get_tree().create_timer(0.25).timeout
 		good=int(state["result"])==HTTPRequest.RESULT_SUCCESS and int(state["code"])==200
 	elif http.request_completed.is_connected(completed):
@@ -417,11 +419,11 @@ func _preauth_install(screen: Login, manifest: Dictionary) -> bool:
 	http.timeout=20.0
 	http.body_size_limit=1048576
 	if good:
-		screen.set_launcher_status("Проверка SHA-256…",ORANGE)
+		screen.set_launcher_status("Проверка SHA-256…",ACCENT)
 		good=(await run_disk(Callable(SelfUpdate,"verified").bind(part,manifest)))==true
 	if not good and native_http.available():
 		DirAccess.remove_absolute(part)
-		screen.set_launcher_status("Резервная загрузка лаунчера…",ORANGE)
+		screen.set_launcher_status("Резервная загрузка лаунчера…",ACCENT)
 		var fallback: Dictionary=await native_http.fetch(url,part,size,"",1800,30000)
 		if fallback.get("ok",false) and int(fallback.get("code",0))==200:
 			good=(await run_disk(Callable(SelfUpdate,"verified").bind(part,manifest)))==true
@@ -507,7 +509,7 @@ func _refresh_stable_available() -> void:
 	_refresh_artem_available(manifest)
 	if not manifest.is_empty():
 		soul_available_label.text="Stable №%d"%int(manifest["stable_number"])
-		soul_available_label.add_theme_color_override("font_color",Color("74dbbd"))
+		soul_available_label.add_theme_color_override("font_color",Style.VIOLET)
 		soul_available_label.tooltip_text="Последний опубликованный Stable для soul. Не подтверждает установку.\n"+BuildInfo.tooltip(manifest)
 	else:
 		var waiting:=account_release_info.main_polling or account_release_info.main_last_poll_ms<0
@@ -694,7 +696,7 @@ func style(bg: Color, border: Color, radius: int = 10) -> StyleBoxFlat:
 	s.set_corner_radius_all(radius)
 	return s
 
-func panel(r: Rect2, bg: String = "111114", border: String = "29292d", parent: Node = self) -> Panel:
+func panel(r: Rect2, bg: String = "111b2b", border: String = "283a51", parent: Node = self) -> Panel:
 	var p := Panel.new()
 	p.position = r.position
 	p.size = r.size
@@ -711,11 +713,7 @@ func label(text: String, r: Rect2, size_px: int = 18, color: Color = WHITE, bold
 	l.add_theme_font_size_override("font_size",size_px)
 	l.add_theme_color_override("font_color",color)
 	if bold:
-		if bold_font==null:
-			bold_font=SystemFont.new()
-			bold_font.font_names=PackedStringArray(["Segoe UI","DejaVu Sans"])
-			bold_font.font_weight=700
-		l.add_theme_font_override("font",bold_font)
+		l.add_theme_font_override("font",Style.BOLD)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
@@ -728,15 +726,16 @@ func button(text: String, r: Rect2, action: Callable, accent: bool = false, pare
 	b.position = r.position
 	b.size = r.size
 	b.add_theme_font_size_override("font_size",25 if accent else 17)
-	b.add_theme_stylebox_override("normal",style(ORANGE if accent else Color("191b20"),Color("ff863e") if accent else Color("343740")))
-	b.add_theme_stylebox_override("hover",style(Color("ff7529") if accent else Color("27262a"),Color("ff9b59")))
-	b.add_theme_stylebox_override("pressed",style(Color("b9420b") if accent else Color("34251d"),ORANGE))
-	b.add_theme_stylebox_override("disabled",style(Color("181a1e"),Color("2a2d33")))
-	var focus := style(Color.TRANSPARENT,Color("ffd0a5"))
+	b.add_theme_stylebox_override("normal",style(ACCENT if accent else Color("19273b"),Color("85ffe1") if accent else Color("354c66")))
+	b.add_theme_stylebox_override("hover",style(Color("8cffe1") if accent else Color("253d58"),Color("74a8ff")))
+	b.add_theme_stylebox_override("pressed",style(Color("3fc49e") if accent else Color("113832"),ACCENT))
+	b.add_theme_stylebox_override("disabled",style(Color("101a29"),Color("283a51")))
+	var focus := style(Color.TRANSPARENT,Color("92baff"))
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
-	b.add_theme_color_override("font_color",WHITE)
-	b.add_theme_color_override("font_disabled_color",Color("777b84"))
+	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(key,Style.INK if accent else WHITE)
+	b.add_theme_color_override("font_disabled_color",Color("859bb6"))
 	b.pressed.connect(action)
 	parent.add_child(b)
 	# Animate tint only: the hitbox and keyboard focus never move.
@@ -746,18 +745,19 @@ func button(text: String, r: Rect2, action: Callable, accent: bool = false, pare
 
 # Shared visual treatment for the two real career-folder shortcuts.
 func save_shortcut(r: Rect2, node_name: String, parent: Node = self) -> Button:
-	var b := button("Переход к папке с сейвами",r,open_save_folder,false,parent)
+	var b := button("Открыть папку сохранений",r,open_save_folder,false,parent)
 	b.name = node_name
-	b.icon = preload("res://save_folder.svg")
+	b.icon = Glyph.get_icon("folder")
+	b.add_theme_color_override("icon_normal_color",ACCENT)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_constant_override("icon_max_width",20)
 	b.add_theme_constant_override("h_separation",10)
 	b.add_theme_font_size_override("font_size",15)
-	b.add_theme_color_override("font_color",Color("ffe7d4"))
+	b.add_theme_color_override("font_color",Color("c2ffed"))
 	b.add_theme_color_override("font_hover_color",WHITE)
 	b.add_theme_color_override("font_pressed_color",WHITE)
-	var states := {"normal":["211a16","74401f"],"hover":["382318","ff8a43"],"pressed":["502819","ff5700"]}
+	var states := {"normal":["10332e","266358"],"hover":["175143","56f5c5"],"pressed":["246253","56f5c5"]}
 	for state in states:
 		var colors: Array = states[state]
 		var skin := style(Color(colors[0]),Color(colors[1]),7)
@@ -766,7 +766,7 @@ func save_shortcut(r: Rect2, node_name: String, parent: Node = self) -> Button:
 		skin.content_margin_top = 4
 		skin.content_margin_bottom = 4
 		b.add_theme_stylebox_override(state,skin)
-	var focus := style(Color.TRANSPARENT,Color("ffd0a5"),7)
+	var focus := style(Color.TRANSPARENT,Color("92baff"),7)
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
 	b.tooltip_text = game_data_path().path_join("careers")
@@ -776,21 +776,22 @@ func save_secondary(text: String, r: Rect2, node_name: String, glyph: Texture2D,
 	var b := button(text,r,action,false,parent)
 	b.name=node_name
 	b.icon=glyph
+	b.add_theme_color_override("icon_normal_color",ACCENT)
 	b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_constant_override("icon_max_width",20)
 	b.add_theme_constant_override("h_separation",10)
 	b.add_theme_font_size_override("font_size",16)
 	for state in ["normal","hover","pressed","disabled"]:
-		var bg := Color("242220") if state=="normal" else (Color("33291f") if state=="hover" else (Color("3d2c20") if state=="pressed" else Color("222226")))
-		var edge := Color("4a4037") if state=="normal" else (Color("cc8752") if state!="disabled" else Color("333338"))
+		var bg := Color("19273b") if state=="normal" else (Color("253d58") if state=="hover" else (Color("113832") if state=="pressed" else Color("101a29")))
+		var edge := Color("354c66") if state=="normal" else (Color("56f5c5") if state!="disabled" else Color("283a51"))
 		var skin := style(bg,edge,7)
 		skin.content_margin_left=12
 		skin.content_margin_right=12
 		skin.content_margin_top=4
 		skin.content_margin_bottom=4
 		b.add_theme_stylebox_override(state,skin)
-	var focus := style(Color.TRANSPARENT,Color("ffd0a5"),7)
+	var focus := style(Color.TRANSPARENT,Color("92baff"),7)
 	focus.set_border_width_all(2)
 	b.add_theme_stylebox_override("focus",focus)
 	return b
@@ -822,6 +823,7 @@ func animate_page(page: Control) -> void:
 
 func set_button_icon(b: Button, glyph: Texture2D, width_px: int=20) -> void:
 	b.icon=glyph
+	b.add_theme_color_override("icon_normal_color",ACCENT)
 	b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.add_theme_font_size_override("font_size",16)
@@ -945,12 +947,13 @@ func show_tab(tab: int) -> void:
 		transfer_hint.visible=downloading
 		nav[0].grab_focus()
 		return
-	overlay = panel(Rect2(40,118,1568,750),"101217","343943")
+	overlay = panel(Rect2(40,118,1568,750),"0c1422","283a51")
 	animate_page(overlay)
-	panel(Rect2(15,10,1538,65),"171a20","30343d",overlay)
+	panel(Rect2(15,10,1538,65),"111b2b","283a51",overlay)
 	button("×  Закрыть",Rect2(1400,20,145,45),show_tab.bind(0),false,overlay).name = "CloseTab"
-	var titles := ["","НОВОСТИ И ОБНОВЛЕНИЯ","СЕРВИСЫ","СКРИНШОТЫ","НАСТРОЙКИ","АККАУНТЫ"]
-	label(titles[tab],Rect2(30,20,850,55),30,WHITE,true,overlay)
+	Style.slashes(overlay,Vector2(35,36),22)
+	var titles := ["","Новости и обновления","Сервисы","Скриншоты","Настройки","Аккаунты"]
+	label(titles[tab],Rect2(92,18,990,56),30,WHITE,true,overlay)
 	tab_status = label("",Rect2(35,700,1450,35),17,MUTED,false,overlay)
 	match tab:
 		1:
@@ -960,39 +963,50 @@ func show_tab(tab: int) -> void:
 			render_news()
 			button("Открыть все релизы",Rect2(35,640,290,50),func(): open_link(U.BASE),false,overlay).name = "OpenReleases"
 		2:
-			var service_card := panel(Rect2(35,100,1498,245),"15191e","343b45",overlay)
-			label("01 / СЕРВИС РЕЛИЗОВ",Rect2(24,18,1400,26),14,ORANGE,true,service_card)
-			label("GitHub Releases: " + ("доступен" if online else "не проверен / недоступен"),Rect2(24,54,1400,45),26,GREEN if online else WHITE,true,service_card)
-			label("Проверка опубликованных версий игры и контроль целостности файлов.",Rect2(24,110,1400,42),18,MUTED,false,service_card)
-			button("Проверить обновления",Rect2(24,169,340,52),func(): show_tab(0); check_remote(true),true,service_card).name = "ServicesCheck"
-			var offline_card := panel(Rect2(35,362,1498,145),"15191e","343b45",overlay)
-			label("02 / ОФЛАЙН-КАРЬЕРА",Rect2(24,18,1400,26),14,ORANGE,true,offline_card)
-			label("Игра работает офлайн. Реальных серверов FACEIT лаунчер не использует.",Rect2(24,57,1400,52),21,WHITE,false,offline_card)
+			var service_card := panel(Rect2(35,108,739,491),"111b2b","283a51",overlay)
+			Style.icon(service_card,"cloud",Rect2(33,38,78,78),ACCENT)
+			label("Сервис обновлений",Rect2(34,146,666,46),32,WHITE,true,service_card)
+			var release_state := label("",Rect2(34,212,666,38),22,MUTED,true,service_card)
+			release_state.name="ReleaseState"
+			_refresh_service_state()
+			label("Лаунчер проверяет новые версии на GitHub Releases.\nПосле загрузки он сверяет контрольные суммы файлов.",Rect2(34,279,666,76),20,MUTED,false,service_card)
+			button("Проверить обновления",Rect2(34,393,438,60),func(): show_tab(0); check_remote(true),true,service_card).name = "ServicesCheck"
+			var offline_card := panel(Rect2(794,108,739,491),"111b2b","283a51",overlay)
+			Style.icon(offline_card,"save",Rect2(33,38,78,78),Style.BLUE)
+			label("Карьера",Rect2(34,146,666,46),32,WHITE,true,offline_card)
+			label("Сохранения на этом ПК",Rect2(34,212,666,38),22,Style.BLUE,true,offline_card)
+			label("Карьера работает без интернета. Матчи FACEIT проходят\nв игре без подключения к реальным серверам.",Rect2(34,279,666,76),20,MUTED,false,offline_card)
+			button("Открыть настройки сохранений",Rect2(34,393,438,60),show_tab.bind(4),false,offline_card).name="ServicesSaves"
 		3:
-			var shots := panel(Rect2(35,100,1498,230),"15191e","343b45",overlay)
-			label("МЕДИАТЕКА / ЛОКАЛЬНЫЕ ФАЙЛЫ",Rect2(24,18,1400,26),14,ORANGE,true,shots)
-			label("Скриншоты From FACEIT to Legend",Rect2(24,52,1400,45),27,WHITE,true,shots)
-			label("Сохраняй моменты своей карьеры на этом ПК.",Rect2(24,104,1400,35),18,MUTED,false,shots)
-			var open_shots := button("Открыть папку",Rect2(24,155,260,52),open_screenshots,false,shots)
+			var shots := panel(Rect2(35,108,1498,390),"111b2b","283a51",overlay)
+			Style.arena(shots,Rect2(0,0,1498,390))
+			Style.slashes(shots,Vector2(42,64),18)
+			label("МЕДИАТЕКА",Rect2(86,54,580,36),17,ACCENT,true,shots)
+			label(U.PRODUCT_NAME,Rect2(42,108,720,54),35,WHITE,true,shots)
+			label("Сохрани снимок главного экрана лаунчера\nили открой папку с изображениями.",Rect2(42,175,640,72),21,MUTED,false,shots)
+			var open_shots := button("Открыть папку",Rect2(42,281,254,60),open_screenshots,false,shots)
 			open_shots.name="OpenScreenshots"
-			set_button_icon(open_shots,preload("res://save_folder.svg"))
-			var capture := button("Снимок лаунчера",Rect2(300,155,280,52),capture_launcher,false,shots)
+			set_button_icon(open_shots,Glyph.get_icon("folder"))
+			var capture := button("Снимок лаунчера",Rect2(314,281,270,60),capture_launcher,false,shots)
 			capture.name="CaptureLauncher"
-			set_button_icon(capture,preload("res://nav_photo.svg"))
-			var shot_path := label(game_data_path().path_join("screenshots"),Rect2(35,348,1498,40),16,MUTED,false,overlay)
+			set_button_icon(capture,Glyph.get_icon("screens"))
+			var location := panel(Rect2(35,516,1498,102),"111b2b","283a51",overlay)
+			label("ПАПКА СКРИНШОТОВ",Rect2(26,12,1440,32),15,Style.BLUE,true,location)
+			var shot_path := label(game_data_path().path_join("screenshots"),Rect2(26,44,1440,40),19,WHITE,false,location)
 			shot_path.tooltip_text=shot_path.text
 			shot_path.mouse_filter=Control.MOUSE_FILTER_PASS
+			shot_path.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		4:
-			panel(Rect2(35,91,1498,229),"15191e","343b45",overlay)
-			label("ОБНОВЛЕНИЯ И УСТАНОВКА",Rect2(53,99,780,23),13,ORANGE,true,overlay)
-			var update_info := panel(Rect2(845,109,669,193),"101217","30343d",overlay)
-			label("ПОЛИТИКА ОБНОВЛЕНИЙ",Rect2(16,10,635,28),14,Color("f3ab7d"),true,update_info)
+			panel(Rect2(35,91,1498,229),"111b2b","283a51",overlay)
+			label("ОБНОВЛЕНИЯ И УСТАНОВКА",Rect2(53,99,780,23),13,ACCENT,true,overlay)
+			var update_info := panel(Rect2(845,109,669,193),"0c1422","283a51",overlay)
+			label("ПОЛИТИКА ОБНОВЛЕНИЙ",Rect2(16,10,635,28),14,Style.BLUE,true,update_info)
 			var auto_game_state := label("",Rect2(16,48,635,29),18,WHITE,true,update_info)
 			auto_game_state.name="SettingsAutoGameState"
 			var auto_launcher_state := label("",Rect2(16,80,635,29),18,WHITE,true,update_info)
 			auto_launcher_state.name="SettingsAutoLauncherState"
 			label("Обновления не запускаются во время игры.",Rect2(16,119,635,26),16,MUTED,false,update_info)
-			label("Предыдущая версия и сохранения остаются на диске.",Rect2(16,149,635,26),16,MUTED,false,update_info)
+			label("Сохранения хранятся отдельно от файлов игры.",Rect2(16,149,635,26),16,MUTED,false,update_info)
 			var toggle := CheckButton.new()
 			toggle.name = "AutoCheck"
 			toggle.text = "Автоматически проверять и устанавливать обновления игры"
@@ -1017,7 +1031,7 @@ func show_tab(tab: int) -> void:
 			self_toggle.disabled=true
 			self_toggle.tooltip_text="Обязательная проверка даже до авторизации"
 			overlay.add_child(self_toggle)
-			save_secondary("Открыть папку игры",Rect2(53,215,345,40),"OpenGameFolder",preload("res://save_folder.svg"),func(): open_folder(U.directory(local) if U.valid(local) else U.root()),overlay)
+			save_secondary("Открыть папку игры",Rect2(53,215,345,40),"OpenGameFolder",Glyph.get_icon("folder"),func(): open_folder(U.directory(local) if U.valid(local) else U.root()),overlay)
 			var graphics := CheckButton.new()
 			graphics.name = "GameCompatibility"
 			graphics.text = "Совместимость (OpenGL)"
@@ -1044,37 +1058,37 @@ func show_tab(tab: int) -> void:
 			resume_button.name="ResumeUpdates"
 			resume_button.disabled=U.active_account in U.STABLE_ACCOUNTS
 			refresh_settings_summary()
-			var save_card := panel(Rect2(35,330,1498,196),"181615","513829",overlay)
+			var save_card := panel(Rect2(35,330,1498,196),"10212e","265361",overlay)
 			save_card.name = "SaveManagementCard"
 			label("СОХРАНЕНИЯ И РЕЗЕРВНЫЕ КОПИИ",Rect2(18,10,800,29),20,WHITE,true,save_card)
-			var local_badge := panel(Rect2(1230,12,250,26),"15271e","2e593b",save_card)
+			var local_badge := panel(Rect2(1230,12,250,26),"113832","33635d",save_card)
 			label("●  ДАННЫЕ НА ЭТОМ ПК",Rect2(12,1,226,24),13,GREEN,true,local_badge)
 			label("Карьеры хранятся отдельно от установки игры.",Rect2(18,42,1440,25),16,MUTED,false,save_card)
 			save_shortcut(Rect2(18,76,365,48),"OpenSaves",save_card)
-			save_secondary("Создать резервную копию",Rect2(397,76,350,48),"BackupCareer",preload("res://save_backup.svg"),manual_backup,save_card)
-			save_secondary("Резервные копии",Rect2(761,76,300,48),"OpenBackups",preload("res://save_archive.svg"),func(): open_folder(backup_path()),save_card)
+			save_secondary("Создать резервную копию",Rect2(397,76,350,48),"BackupCareer",Glyph.get_icon("shield"),manual_backup,save_card)
+			save_secondary("Резервные копии",Rect2(761,76,300,48),"OpenBackups",Glyph.get_icon("box"),func(): open_folder(backup_path()),save_card)
 			label("Копии проверяются по SHA-256",Rect2(1080,76,395,48),15,MUTED,false,save_card)
-			var path_panel := panel(Rect2(18,139,1462,40),"101012","39332f",save_card)
-			label("ПУТЬ",Rect2(12,5,55,30),12,ORANGE,true,path_panel)
+			var path_panel := panel(Rect2(18,139,1462,40),"090e19","283a51",save_card)
+			label("ПУТЬ",Rect2(12,5,55,30),12,ACCENT,true,path_panel)
 			var save_path_label := label(game_data_path().path_join("careers"),Rect2(78,5,1130,30),15,WHITE,false,path_panel)
 			save_path_label.name="SaveFolderPath"
 			save_path_label.mouse_filter=Control.MOUSE_FILTER_PASS
 			save_path_label.tooltip_text=save_path_label.text
 			save_path_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			var copy := save_secondary("Копировать путь",Rect2(1220,4,236,32),"CopySavePath",preload("res://save_copy.svg"),copy_save_path,path_panel)
+			var copy := save_secondary("Копировать путь",Rect2(1220,4,236,32),"CopySavePath",Glyph.get_icon("copy"),copy_save_path,path_panel)
 			copy.tooltip_text="Скопировать полный путь к папке сохранений"
 			refresh_save_controls()
 			var location := label("Игра: "+ProjectSettings.globalize_path(U.root()),Rect2(35,534,790,35),16,WHITE,false,overlay)
 			location.tooltip_text=ProjectSettings.globalize_path(U.root())
 			location.mouse_filter=Control.MOUSE_FILTER_PASS
 			location.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			label("Фиксация: " + (pinned_commit.left(12) if not pinned_commit.is_empty() else "отключена"),Rect2(35,572,790,35),18,ORANGE,false,overlay)
+			label("Фиксация: " + (pinned_commit.left(12) if not pinned_commit.is_empty() else "отключена"),Rect2(35,572,790,35),18,ACCENT,false,overlay)
 			var storage_label := label("Проверка диска…",Rect2(35,610,790,35),16,WHITE,false,overlay)
 			storage_label.name="StorageInfo"
 			show_storage.call_deferred(storage_label)
-			label("Копии создаются перед сменой версии; оригиналы не изменяются.",Rect2(35,650,790,35),14,MUTED,false,overlay)
-			var compute_card := panel(Rect2(845,534,688,153),"111a19","344a40",overlay)
-			label("ПРОИЗВОДИТЕЛЬНОСТЬ  /  ВЫЧИСЛЕНИЯ",Rect2(16,8,650,24),13,Color("9fc9ad"),true,compute_card)
+			label("Перед сменой версии лаунчер создаёт копии и сохраняет оригиналы.",Rect2(35,650,790,35),14,MUTED,false,overlay)
+			var compute_card := panel(Rect2(845,534,688,153),"111b2b","283a51",overlay)
+			label("ПРОИЗВОДИТЕЛЬНОСТЬ  /  ВЫЧИСЛЕНИЯ",Rect2(16,8,650,24),13,Color("74a8ff"),true,compute_card)
 			var mode_summary := label("",Rect2(16,34,650,30),20,WHITE,true,compute_card)
 			mode_summary.name="SettingsComputeState"
 			var mode_detail := label("",Rect2(16,65,650,24),14,MUTED,false,compute_card)
@@ -1088,6 +1102,13 @@ func show_tab(tab: int) -> void:
 			accounts_page.release_info=account_release_info
 			accounts_page.position=Vector2(35,100)
 			overlay.add_child(accounts_page)
+
+func _refresh_service_state() -> void:
+	if selected_tab!=2 or not is_instance_valid(overlay): return
+	var release_state := overlay.find_child("ReleaseState",true,false) as Label
+	if not is_instance_valid(release_state): return
+	release_state.text="Сервис доступен" if online else "Нет подтверждения связи"
+	release_state.add_theme_color_override("font_color",GREEN if online else MUTED)
 
 func news_source() -> Dictionary:
 	if U.valid(remote): return News.snapshot(remote)
@@ -1130,11 +1151,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 # Old installed revisions still use NEXT ROUND. The new release carries
 # an explicit fixed directory identifier, never an arbitrary path.
 func game_data_path() -> String:
-	var name := "From FACEIT to Legend" if local.get("save_data_dir")=="ftl-v1" else "NEXT ROUND"
-	return OS.get_user_data_dir().get_base_dir().path_join(name)
+	var parent := OS.get_user_data_dir().get_base_dir()
+	# Reinstalling just the launcher must not hide an existing ftl-v1 career.
+	if local.get("save_data_dir")=="ftl-v1" or (local.is_empty() and DirAccess.dir_exists_absolute(parent.path_join(U.PREVIOUS_NAME))):
+		return parent.path_join(U.PREVIOUS_NAME)
+	return parent.path_join("NEXT ROUND")
 
 func _other_game_data_path() -> String:
-	var name := "NEXT ROUND" if game_data_path().get_file()=="From FACEIT to Legend" else "From FACEIT to Legend"
+	var name := "NEXT ROUND" if game_data_path().get_file()==U.PREVIOUS_NAME else U.PREVIOUS_NAME
 	return OS.get_user_data_dir().get_base_dir().path_join(name)
 
 func backup_path() -> String:
@@ -1453,11 +1477,11 @@ func show_cuda_mode() -> void:
 		return
 	var dialog := AcceptDialog.new()
 	dialog.name="CudaComputeMode"
-	dialog.title="Performance Lab"
+	dialog.title="Производительность"
 	dialog.borderless=true
 	dialog.unresizable=true
 	dialog.theme=dialog_theme()
-	var shell := style(Color("0b1321"),Color("e27b45"),14)
+	var shell := style(Color("0b1321"),Color("56f5c5"),14)
 	shell.set_border_width_all(2)
 	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]: shell.set_content_margin(side,14.0)
 	dialog.add_theme_stylebox_override("panel",shell)
@@ -1479,7 +1503,7 @@ func show_cuda_mode() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation",10)
 	head.add_child(header)
-	_lab_text(header,"FTL  /  PERFORMANCE LAB",14,Color("f6ac75"),true)
+	_lab_text(header,"ECS  /  ПРОИЗВОДИТЕЛЬНОСТЬ",14,Color("56f5c5"),true)
 	var close := _lab_action(header,"×",func(): bench_cancel=true; dialog.queue_free(),"20344b","49647f",32)
 	close.size_flags_horizontal=Control.SIZE_SHRINK_END
 	close.custom_minimum_size.x=38
@@ -1494,38 +1518,38 @@ func show_cuda_mode() -> void:
 	var cpu_chosen := compute_mode=="cpu"
 	var cuda_available := _cuda_selectable()
 	var cpu_card := _lab_surface(cards,"10263b","62b5f6" if cpu_chosen else "294e70",6)
-	var gpu_card := _lab_surface(cards,"172b22","94df66" if not cpu_chosen else "426848",6)
-	_lab_text(cpu_card,"01 / STABLE",12,Color("79c9ff"),true)
+	var gpu_card := _lab_surface(cards,"10302e","56f5c5" if not cpu_chosen else "266358",6)
+	_lab_text(cpu_card,"01 / СТАБИЛЬНАЯ ВЕРСИЯ",12,Color("79c9ff"),true)
 	_lab_text(cpu_card,"CPU · Стабильный",21,WHITE,true)
 	_lab_text(cpu_card,"Расчёты на процессоре · AMD / Intel",14,Color("b8d7f0"))
 	_lab_text(cpu_card,"Рекомендуемый режим по умолчанию",13,Color("83b4df"))
 	var cpu_action := _lab_action(cpu_card,"●  Выбран" if cpu_chosen else "Выбрать CPU",func(): dialog.queue_free(); select_cpu_mode(),"1c4568","4f9bd9")
 	cpu_action.name="ChooseComputeCPU"
 	cpu_action.disabled=cpu_chosen
-	_lab_text(gpu_card,"02 / BETA",12,Color("b7ed83"),true)
+	_lab_text(gpu_card,"02 / БЕТА-ВЕРСИЯ",12,Color("56f5c5"),true)
 	_lab_text(gpu_card,"CUDA · CPU/GPU",21,WHITE,true)
-	_lab_text(gpu_card,"Подходящие пакеты FACEIT / DM — на GPU",14,Color("c4e7b5"))
+	_lab_text(gpu_card,"Подходящие пакеты FACEIT / DM — на GPU",14,Color("c2ffed"))
 	var gpu_badge := _lab_text(gpu_card,"",13,GREEN,true)
 	gpu_badge.name="GPUCompatibility"
-	var gpu_action := _lab_action(gpu_card,"●  Выбран" if not cpu_chosen else ("Выбрать CUDA" if cuda_available else "CUDA недоступна"),func(): dialog.queue_free(); enable_cuda_mode(),"345326","8cca60")
+	var gpu_action := _lab_action(gpu_card,"●  Выбран" if not cpu_chosen else ("Выбрать CUDA" if cuda_available else "CUDA недоступна"),func(): dialog.queue_free(); enable_cuda_mode(),"175143","47bda5")
 	gpu_action.name="ChooseComputeCUDA"
 	gpu_action.disabled=not cpu_chosen or not cuda_available
 
 	var lab := _lab_surface(content,"111e32","39577a",8)
-	_lab_text(lab,"03 / BENCHMARK",12,Color("ffb77d"),true)
+	_lab_text(lab,"03 / ПРОВЕРКА",12,Color("56f5c5"),true)
 	_lab_text(lab,"Сравнение вычислений",23,WHITE,true)
-	var run := _lab_action(lab,"▶  ЗАПУСТИТЬ БЕНЧМАРК",_start_benchmark,"9e461e","ff9d59",40)
+	var run := _lab_action(lab,"▶  ЗАПУСТИТЬ БЕНЧМАРК",_start_benchmark,"175143","56f5c5",40)
 	run.name="RunComputeBenchmark"
-	_lab_meter(lab,"BenchmarkProgress","f3a15f",9)
+	_lab_meter(lab,"BenchmarkProgress","56f5c5",9)
 	var stage := _lab_text(lab,"",14,Color("bbd5ed"),true)
 	stage.name="BenchmarkStage"
 	var cpu_line := _lab_text(lab,"",14,Color("87caff"),true)
 	cpu_line.name="BenchmarkCPU"
 	_lab_meter(lab,"BenchmarkCPUBar","65b9f4",6)
-	var gpu_line := _lab_text(lab,"",14,Color("b7ed83"),true)
+	var gpu_line := _lab_text(lab,"",14,Color("56f5c5"),true)
 	gpu_line.name="BenchmarkCUDA"
-	_lab_meter(lab,"BenchmarkCUDABar","a9df75",6)
-	var advice := _lab_text(lab,"",14,Color("ffd098"),true)
+	_lab_meter(lab,"BenchmarkCUDABar","56f5c5",6)
+	var advice := _lab_text(lab,"",14,Color("92baff"),true)
 	advice.name="BenchmarkAdvice"
 	_lab_text(lab,"Одинаковые входные данные · реальные ядра · задержка p95 · без загрузки карьеры",12,Color("8da9c9"))
 	var logs := _lab_action(lab,"Открыть папку отчётов",func(): open_folder(ProjectSettings.globalize_path("user://benchmarks")),"1c3046","426383",32)
@@ -1538,7 +1562,7 @@ func show_cuda_mode() -> void:
 	requirements.tooltip_text=requirements.text
 	var retry:=_lab_action(footer,"↻ Проверить GPU",func(): gpu_probe_finished=-1; _start_gpu_probe(),"1c3046","426383",32)
 	retry.name="RetryGPUProbe"
-	_lab_text(footer,"Toolkit не нужен · fallback CPU · копия карьеры перед включением CUDA",12,Color("a3b8d0"))
+	_lab_text(footer,"Можно без CUDA Toolkit · есть резервный режим CPU · карьера копируется до перехода на CUDA",12,Color("a3b8d0"))
 	dialog.confirmed.connect(func(): bench_cancel=true; dialog.queue_free())
 	dialog.canceled.connect(func(): bench_cancel=true; dialog.queue_free())
 	add_child(dialog)
@@ -1612,7 +1636,7 @@ func _bench_render() -> void:
 	run.disabled=not bench_active and (not _bench_capable() or busy or _game_running() or checking_remote)
 	run.text=("ОТМЕНА…" if bench_cancel else "■ ОСТАНОВИТЬ ТЕСТ") if bench_active else "▶  ЗАПУСТИТЬ БЕНЧМАРК"
 	if bench_active and bench_cancel: run.disabled=true
-	run.tooltip_text="CPU + CUDA: по 28 с нагрузки + запуск и проверка файлов" if _bench_capable() else "Обнови игру до версии с Performance Lab"
+	run.tooltip_text="CPU + CUDA: по 28 с нагрузки + запуск и проверка файлов" if _bench_capable() else "Обнови игру до версии с проверкой производительности"
 	bar.value=bench_progress*100.0
 	if bench_active:
 		var elapsed := maxi(0,(Time.get_ticks_msec()-bench_started_ms)/1000)
@@ -1847,33 +1871,33 @@ func refresh_hero_state(installed_ok: bool, remote_ok: bool, same_build: bool) -
 	var glyph := "check"
 	if launching or (game_pid>0 and not game_ready):
 		caption="Запуск игры"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="clock"
 	elif _game_running():
 		caption="Игра запущена"
 		tint=LauncherHome.GREEN
 	elif busy:
 		caption="Идёт операция"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="download" if patch_active else "clock"
 	elif not pinned_commit.is_empty() and installed_ok:
 		caption="Версия зафиксирована"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="shield"
 	elif not pending_patch.is_empty():
 		caption="Незавершённый патч"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="pause"
 	elif not installed_ok:
 		caption="Не установлена"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="download"
 	elif same_build:
 		caption="Актуальная версия"
 		tint=LauncherHome.GREEN
 	elif remote_ok and update_available():
 		caption="Доступно обновление"
-		tint=LauncherHome.GOLD
+		tint=LauncherHome.BLUE
 		glyph="download"
 	launcher_home.set_indicator(caption,tint,glyph)
 
@@ -1886,8 +1910,9 @@ func refresh() -> void:
 	_release_row(installed_label,installed_date_label,installed_display,installed_ok,"Не установлена")
 	_release_row(available_label,available_date_label,remote,remote_ok,"—")
 	if not remote_ok: available_label.tooltip_text = "Проверка релиза недоступна"
-	available_label.add_theme_color_override("font_color",LauncherHome.GREEN if same_build else (LauncherHome.AMBER if update_available() else LauncherHome.MUTED))
+	available_label.add_theme_color_override("font_color",LauncherHome.GREEN if same_build else (LauncherHome.ACCENT if update_available() else LauncherHome.MUTED))
 	launcher_home.refs.VersionLabel0.tooltip_text = installed_label.tooltip_text
+	launcher_home.refs.OpenSavesHome.tooltip_text = game_data_path().path_join("careers")
 	launcher_home.refs.VersionLabel1.tooltip_text = available_label.tooltip_text
 	refresh_hero_state(installed_ok,remote_ok,same_build)
 	var locked := busy or _game_running()
@@ -1903,6 +1928,9 @@ func refresh() -> void:
 	var starting := launching or (game_pid>0 and not game_ready)
 	play.text = "ЗАПУСК…" if starting else ("Игра запущена" if _game_running() else "ИГРАТЬ")
 	play.tooltip_text = "Запустить установленную версию без скачивания обновлений"
+	if not installed_ok: play.tooltip_text="Сначала установи игру"
+	elif _game_running(): play.tooltip_text="Игра запускается" if starting else "Игра уже запущена"
+	elif play.disabled: play.tooltip_text="Дождись завершения текущей операции"
 	_refresh_launch_recovery()
 	var pending_number := int(BuildInfo.metadata(pending_patch).get("stable_number",0)) if not pending_patch.is_empty() else 0
 	var remote_number := int(BuildInfo.metadata(remote).get("stable_number",0)) if remote_ok else 0
@@ -1934,6 +1962,7 @@ func refresh() -> void:
 		update_button.tooltip_text = "Приостановить загрузку. Проверенные части останутся на диске."
 		self_button.tooltip_text = "Приостановить игровой патч и проверить обновление лаунчера."
 	launcher_home.set_online(online)
+	_refresh_service_state()
 	var feed := news_source()
 	var items: Array=feed.get("news",[])
 	news_title.text=BuildInfo.title(feed) if not feed.is_empty() else "Последняя версия игры"
@@ -2064,8 +2093,9 @@ func log_download(message: String) -> void:
 
 func dialog_theme() -> Theme:
 	var skin := Theme.new()
+	skin.default_font=Style.REG
 	skin.default_font_size=17
-	var surface := style(Color("15191f"),Color("414650"),12)
+	var surface := style(Color("111b2b"),Color("354c66"),12)
 	surface.content_margin_left=16
 	surface.content_margin_right=16
 	surface.content_margin_top=14
@@ -2075,13 +2105,13 @@ func dialog_theme() -> Theme:
 	skin.set_color("font_color","Button",WHITE)
 	skin.set_constant("buttons_separation","AcceptDialog",10)
 	for state in ["normal","hover","pressed","disabled"]:
-		var button_skin := style(Color("20242b") if state=="normal" else Color("32271f"),Color("424751") if state=="normal" else Color("a95c32"),8)
+		var button_skin := style(Color("19273b") if state=="normal" else Color("113832"),Color("354c66") if state=="normal" else Color("47bda5"),8)
 		button_skin.content_margin_left=14
 		button_skin.content_margin_right=14
 		button_skin.content_margin_top=8
 		button_skin.content_margin_bottom=8
 		skin.set_stylebox(state,"Button",button_skin)
-	var focus := style(Color.TRANSPARENT,Color("ffd0a5"),8)
+	var focus := style(Color.TRANSPARENT,Color("92baff"),8)
 	focus.set_border_width_all(2)
 	skin.set_stylebox("focus","Button",focus)
 	return skin
@@ -2100,7 +2130,7 @@ func show_download_log() -> void:
 		return
 	var dialog := AcceptDialog.new()
 	dialog.name = "LaunchDiagnostics"
-	dialog.title = "From FACEIT to Legend · Диагностика загрузки и запуска"
+	dialog.title = U.PRODUCT_NAME+" · Диагностика загрузки и запуска"
 	dialog.theme=dialog_theme()
 	dialog.ok_button_text="Закрыть"
 	var viewer := TextEdit.new()
@@ -2108,9 +2138,9 @@ func show_download_log() -> void:
 	viewer.editable = false
 	viewer.custom_minimum_size = Vector2(780,350)
 	viewer.add_theme_font_size_override("font_size",14)
-	viewer.add_theme_color_override("font_color",Color("d9dce3"))
-	viewer.add_theme_color_override("font_readonly_color",Color("d9dce3"))
-	var log_skin := style(Color("0b0d11"),Color("343943"),8)
+	viewer.add_theme_color_override("font_color",Color("e8f2ff"))
+	viewer.add_theme_color_override("font_readonly_color",Color("e8f2ff"))
+	var log_skin := style(Color("090e19"),Color("283a51"),8)
 	log_skin.content_margin_left=12
 	log_skin.content_margin_right=12
 	log_skin.content_margin_top=10
@@ -2598,8 +2628,10 @@ func cleanup_abandoned_patch(manifest: Dictionary) -> void:
 	if not U.valid(manifest) or manifest.get("commit")==local.get("commit"): return
 	var folder := U.directory(manifest)
 	for name in DirAccess.get_files_at(folder):
-		if name in ["NextRound.exe.part","NextRound.pck.part","From-FACEIT-to-Legend.exe.part","From-FACEIT-to-Legend.pck.part"] or name.begins_with("NextRound.exe.part.delta-") or name.begins_with("From-FACEIT-to-Legend.exe.part.delta-"):
-			DirAccess.remove_absolute(folder.path_join(name))
+		for stem in ["NextRound","From-FACEIT-to-Legend","ESPORTS-CAREER-SIMULATOR"]:
+			if name in [stem+".exe.part",stem+".pck.part"] or name.begins_with(stem+".exe.part.delta-"):
+				DirAccess.remove_absolute(folder.path_join(name))
+				break
 
 # Never terminate a game automatically because its log is slow or missing.
 # The explicit recovery action targets only a child PID created by this launcher.
@@ -3315,6 +3347,7 @@ func _process(_delta: float) -> void:
 	var show_eta := selected_tab==0 and downloading
 	if transfer_hint.visible!=show_eta: transfer_hint.visible=show_eta
 	if status.tooltip_text!=status.text: status.tooltip_text=status.text
+	if not downloading and details.tooltip_text!=details.text: details.tooltip_text=details.text
 	if downloading:
 		var received := 0
 		if not curl_download_path.is_empty():

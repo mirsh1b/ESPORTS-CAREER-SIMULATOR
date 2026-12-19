@@ -41,7 +41,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	tracks=track_list
 	var tag := hbox(14)
 	pos(tag,LEFT+4,62,860,36)
-	tag.add_child(Glyph.new("flag",ORANGE,28))
+	tag.add_child(preload("res://scripts/game_brand.gd").view(Vector2(40,40)))
 	tag.add_child(label("ДЛЯ ВСЕХ КАРЬЕР",18,SUB,BOLD,HORIZONTAL_ALIGNMENT_LEFT,3))
 	pos(label("Настройки",65,PAPER,BOLD),LEFT,95,740,96)
 	var go_home:=small_action("MenuBack","В главное меню","back",action_requested.emit.bind("HOME",0))
@@ -52,11 +52,13 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	pos(about,RIGHT+517,100,169,64)
 	var quit:=small_action("MenuQuit","Выйти","exit",action_requested.emit.bind("QUIT",0),false,true)
 	pos(quit,RIGHT+712,100,155,64)
-	rule(222)
-	var center := ColorRect.new()
-	center.color=Color("#354560aa")
-	center.mouse_filter=MOUSE_FILTER_IGNORE
-	pos(center,1066,266,1,716)
+	rule(205)
+	for x in [LEFT,RIGHT]:
+		var card := Panel.new()
+		card.mouse_filter=MOUSE_FILTER_IGNORE
+		card.add_theme_stylebox_override("panel",box(Color("#111b2bec"),EDGE,12))
+		pos(card,x-34,226,W+68,766)
+		rule(226,x,96,ACCENT)
 	_heading(LEFT,260,"Экран","monitor")
 	_text(LEFT,331,"Режим окна")
 	display_options = _choice("MenuDisplayMode","Режим окна",["Оконный","Развёрнутый","Полноэкранный"],values.mode,LEFT+W-OPTIONS_W,331)
@@ -116,7 +118,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 func _heading(x:int,y:int,text:String,kind:String) -> void:
 	var r := hbox(18)
 	pos(r,x,y,W,51)
-	r.add_child(Glyph.new(kind,ORANGE,34))
+	r.add_child(Glyph.new(kind,ACCENT,34))
 	r.add_child(label(text,32,PAPER,BOLD))
 	if kind=="music" and not tracks.is_empty():
 		gap(r,0,0,true)
@@ -148,9 +150,9 @@ func _choice(id:String,title:String,options:Array,initial:int,x:int,y:int,w:int=
 	arrow.load_svg_from_string("<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'><path d='M4 7l5 5 5-5' fill='none' stroke='#afc2d6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>")
 	op.add_theme_icon_override("arrow",ImageTexture.create_from_image(arrow))
 	op.add_theme_color_override("font_disabled_color",Color("#94a6bb"))
-	op.add_theme_stylebox_override("normal",box(Color("#142035"),Color("#3a4b64"),8,1,19))
+	op.add_theme_stylebox_override("normal",box(Color("#0d1626"),Color("#3a4b64"),8,1,19))
 	op.add_theme_stylebox_override("hover",box(Color("#1e3048"),Color("#5c7696"),8,1,19))
-	op.add_theme_stylebox_override("pressed",box(Color("#202d3f"),ORANGE,8,1,19))
+	op.add_theme_stylebox_override("pressed",box(Color("#202d3f"),ACCENT,8,1,19))
 	op.add_theme_stylebox_override("focus",outline())
 	op.add_theme_stylebox_override("disabled",box(Color("#101924"),Color("#253349"),8,1,19))
 	var opts:=op.get_popup()
@@ -179,7 +181,7 @@ func _toggle(id:String,title:String,value:bool,x:int,y:int) -> CheckButton:
 
 func _volume(id:String,title:String,x:int,y:int,amount:int) -> HSlider:
 	pos(label(title,23),x,y,W-120,39)
-	var pct:=label("%d%%"%amount,22,ORANGE,BOLD,HORIZONTAL_ALIGNMENT_RIGHT)
+	var pct:=label("%d%%"%amount,22,ACCENT,BOLD,HORIZONTAL_ALIGNMENT_RIGHT)
 	pos(pct,x+W-112,y,112,39)
 	var slider:=Volume.new()
 	slider.name=id
@@ -213,7 +215,7 @@ func _music(music:Dictionary) -> void:
 	art_frame.add_theme_stylebox_override("panel",box(Color("#111c2dea"),Color("#354760"),12))
 	pos(art_frame,RIGHT,531,W,210)
 	pos(Cover.new(),RIGHT+18,549,174,174)
-	music_status=label("",17,ORANGE,BOLD)
+	music_status=label("",17,ACCENT,BOLD)
 	pos(music_status,RIGHT+215,542,631,34)
 	var track_choices:=[]
 	for i in tracks.size():

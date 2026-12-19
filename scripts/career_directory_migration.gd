@@ -3,7 +3,9 @@ extends RefCounted
 # First-run directory migration only. Copy opaque bytes, never deserialize,
 # modify or remove a source career. A source receipt prevents deleted slots
 # from resurrecting on later launches.
-const NEW_NAME := "From FACEIT to Legend"
+# Storage identity is independent of the window title. Existing ftl-v1
+# installations keep their careers and receipts in place across rebrands.
+const STORAGE_NAME := "From FACEIT to Legend"
 const OLD_NAMES := ["NEXT ROUND","NextRound","From faceit to legend"]
 const RECEIPTS := ".directory-migration-v1"
 const RECOVERED := "recovered-careers"
@@ -194,10 +196,12 @@ static func migrate(destination: String, sources: Array[String]) -> Dictionary:
 	return {"ok":true,"copied":copied,"conflicts":conflicts,"recovery":destination.path_join(RECOVERED)}
 
 static func migrate_current() -> Dictionary:
-	var destination := ProjectSettings.globalize_path("user://").trim_suffix("/")
+	return _migrate_storage(ProjectSettings.globalize_path("user://").trim_suffix("/"))
+
+static func _migrate_storage(destination: String) -> Dictionary:
 	# CI and custom --user-data-dir must stay isolated. No host paths are
-	# searched unless this is the explicitly configured branded directory.
-	if destination.get_file()!=NEW_NAME or destination.get_base_dir().get_file().to_lower()!="app_userdata":
+	# searched unless this is the explicitly configured storage directory.
+	if destination.get_file()!=STORAGE_NAME or destination.get_base_dir().get_file().to_lower()!="app_userdata":
 		return {"ok":true,"copied":0,"conflicts":0}
 	var parent := destination.get_base_dir()
 	var sources: Array[String]=[]
@@ -206,7 +210,7 @@ static func migrate_current() -> Dictionary:
 		if not _same_path(sibling,destination): sources.append(sibling)
 	# Support historical custom paths directly below the platform data root.
 	var data_root := parent.get_base_dir().get_base_dir()
-	for name in [ "NEXT ROUND","NextRound","From faceit to legend",NEW_NAME ]:
+	for name in OLD_NAMES + [STORAGE_NAME]:
 		var alternate := data_root.path_join(name)
 		if not _same_path(alternate,destination) and not sources.has(alternate): sources.append(alternate)
 	return migrate(destination,sources)

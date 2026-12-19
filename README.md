@@ -1,4 +1,4 @@
-# From FACEIT to Legend
+# ESPORTS CAREER SIMULATOR
 
 **Хардкорный симулятор киберспортивной карьеры в CS2 — от неизвестного игрока до легенды мировой сцены.**
 
@@ -8,9 +8,11 @@
 
 > Одиночная игра · Живой симулируемый мир · Русский интерфейс · Локальные сохранения
 
-**[Скачать From FACEIT to Legend Launcher для Windows](https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/tag/nr-launcher-v1)**
+**[Скачать ESPORTS CAREER SIMULATOR Launcher для Windows](https://github.com/mirsh1b/ESPORTS-CAREER-SIMULATOR/releases/tag/nr-launcher-v1)**
 
-Основные имена файлов новых выпусков: `From-FACEIT-to-Legend-Launcher.exe` и `From-FACEIT-to-Legend.exe`. Игровой браузер использует адрес `from-faceit-to-legend.local` (внутриигровой адрес, не публичный домен).
+Основные имена файлов новых выпусков: `ESPORTS-CAREER-SIMULATOR-Launcher.exe` и `ESPORTS-CAREER-SIMULATOR.exe`. Игровой браузер использует адрес `esports-career-simulator.local` (внутриигровой адрес, не публичный домен).
+
+Старые карьеры остаются в `%APPDATA%\Godot\app_userdata\From FACEIT to Legend\careers`. Переименовывать папку не нужно. Если при переносе из NEXT ROUND слот занят, копия старой карьеры сохраняется отдельно в `recovered-careers`.
 
 ## 🌍 Мир, который живёт без тебя
 
@@ -79,7 +81,7 @@ NPC помнят совместные игры, дружбу, конфликты
 
 ## 🚀 Как начать
 
-Скачай [лаунчер](https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/tag/nr-launcher-v1), установи игру и создай карьеру. Лаунчер проверяет обновления; сохранения хранятся локально.
+Скачай [лаунчер](https://github.com/mirsh1b/ESPORTS-CAREER-SIMULATOR/releases/tag/nr-launcher-v1), установи игру и создай карьеру. Лаунчер проверяет обновления; сохранения хранятся локально.
 
 Для запуска из исходников открой проект в **Godot 4.8 Stable** и нажми F5.
 

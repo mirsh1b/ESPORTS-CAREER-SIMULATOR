@@ -71,7 +71,7 @@ static func paint(g) -> void:
 	plate(g,[-122,823,122,823,125,869,-125,869],["1b2029","131924","0b1321","1c2330"])
 	for x in [-111,111]:
 		g.draw_circle(v(x,846),2.45,Color("#f9c978"))
-	g.draw_string(FACE,v(-110,855),"FROM FACEIT TO LEGEND",HORIZONTAL_ALIGNMENT_CENTER,220,23,Color("#f5d490"))
+	g.draw_string(FACE,v(-110,855),"ESPORTS CAREER SIMULATOR",HORIZONTAL_ALIGNMENT_CENTER,220,18,Color("#f5d490"))
 	# Ribbed stem.
 	ring(g,727,762,90,156,9,10,GOLD,1.,.51)
 	ring(g,692,727,63,90,5,9,GOLD,.51,1.4)
@@ -109,7 +109,7 @@ static func paint(g) -> void:
 	plate(g,[-68,343,-31,360,0,315,31,360,68,343,51,385,-51,385],["f28a2f","ffc774","fff8c6","f19a2c","ffe69c","d5811f","ffd969"])
 	plate(g,[-56,353,-16,372,0,344,16,372,56,353,49,379,-49,379],["ffed9e","fbb437","f07617","db7518","fdb54e","d08a27","e5811a"])
 	edge(g,[-46,392,46,392],"ffe3a3",3.9)
-	g.draw_string(FACE,v(-85,471),"FTL",HORIZONTAL_ALIGNMENT_CENTER,170,95,Color("#ffdd93"))
+	g.draw_string(FACE,v(-85,471),"ECS",HORIZONTAL_ALIGNMENT_CENTER,170,95,Color("#ffdd93"))
 	# Crown lip.
 	ring(g,173,188,270,270,25,27,GOLD,1.45,.95)
 	ring(g,188,199,270,258,27,27,GOLD,.74,.34)

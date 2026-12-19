@@ -3,15 +3,15 @@ extends RefCounted
 # Views in the LINK site only. FACEIT social and party search also use
 # LinkSections, so the shared primitives there deliberately stay untouched.
 const Icons = preload("res://scripts/link_visuals.gd")
-const BG := Color("#121118")
-const SURFACE := Color("#1c1b27")
-const WELL := Color("#17161f")
-const LIFT := Color("#262433")
-const LINE := Color("#383644")
+const BG := Color("#090e19")
+const SURFACE := Color("#111b2b")
+const WELL := Color("#12182a")
+const LIFT := Color("#232b45")
+const LINE := Color("#30435e")
 const ACCENT := Color("#c1abff")
-const MINT := Color("#7de1ba")
+const MINT := Color("#56f5c5")
 const TEXT := Color("#f4f1fb")
-const DIM := Color("#b0aabe")
+const DIM := Color("#95a9c5")
 
 static func box(fill: Color, stroke: Color=LINE, x: int=12, y: int=8, radius: int=10) -> StyleBoxFlat:
 	var skin:=Icons.flat(fill,stroke)
@@ -39,7 +39,7 @@ static func card(parent: Control, ratio: float=1.0, bg: Color=SURFACE, padding: 
 	var surface:=PanelContainer.new()
 	surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	surface.size_flags_stretch_ratio=ratio
-	surface.add_theme_stylebox_override("panel",box(bg,LINE,padding,padding,13))
+	surface.add_theme_stylebox_override("panel",box(bg,LINE,padding,padding,8))
 	parent.add_child(surface)
 	return v(surface,12)
 
@@ -121,6 +121,8 @@ static func tabs(parent: Control, prefix: String, choices: Array, current: Strin
 		b.add_theme_stylebox_override("normal",box(WELL,Color.TRANSPARENT,4,4,8))
 		b.add_theme_stylebox_override("hover",box(LIFT,LINE,4,4,8))
 		var active:=box(Color("#3a304f"),Color("#5e4d7b"),4,4,8)
+		active.border_color=ACCENT
+		active.border_width_bottom=3
 		b.add_theme_stylebox_override("pressed",active)
 		b.add_theme_stylebox_override("hover_pressed",active)
 		b.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,ACCENT,4,4,8))

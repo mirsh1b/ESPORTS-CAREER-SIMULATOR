@@ -61,7 +61,7 @@ func _initialize() -> void:
 				min_real_length=mini(min_real_length,str(ru["text"]).length())
 				factual_count += 1
 			else:
-				assert(str(ru["text"]).contains("NEXT ROUND") or str(ru["text"]).contains("From faceit to legend"))
+				assert(str(ru["text"]).contains("ESPORTS CAREER SIMULATOR"))
 				reference_count += 1
 		else:
 			assert(ru["kind"]=="FICTION")

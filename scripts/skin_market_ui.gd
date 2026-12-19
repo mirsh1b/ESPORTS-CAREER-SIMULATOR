@@ -17,11 +17,11 @@ const History = preload("res://scripts/skin_market_history.gd")
 const PriceChart = preload("res://scripts/skin_price_chart.gd")
 const CasePanel = preload("res://scripts/skin_case_ui.gd")
 const ACCENT := Color("#76cfff")
-const INK := Color("#f0f4f8")
-const MUTED := Color("#aabed2")
-const BG := Color("#101822")
-const PANEL := Color("#1b2838")
-const EDGE := Color("#304459")
+const INK := Color("#f3f8ff")
+const MUTED := Color("#b1c2db")
+const BG := Color("#090e19")
+const PANEL := Color("#111b2b")
+const EDGE := Color("#30435e")
 static var _market_theme: Theme
 # Current catalog owns naming and order. The fallback reads older catalogs
 # so the presentation can also be installed before a data update.

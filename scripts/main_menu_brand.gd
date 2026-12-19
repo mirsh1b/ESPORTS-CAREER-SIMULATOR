@@ -1,8 +1,8 @@
 extends "res://scripts/main_menu.gd"
 ## Launch screen only; the established career, settings and recovery pages stay intact.
 
-const BRAND_NAME := "From FACEIT to Legend"
-const BRAND_RED := Color("#ff3038")
+const BRAND_NAME := GameBrand.TITLE
+const BRAND_RED := Color("#56f5c5")
 const BRAND_WHITE := Color("#f5f2f1")
 var brand_top: Control
 var brand_sidebar: Control
@@ -73,15 +73,15 @@ func _home_action(ru: String, en: String, action: Callable, primary: bool=false)
 		var fill := Color("#191c23")
 		var edge := Color("#333943")
 		if primary:
-			fill=Color("#b72830")
-			edge=Color("#e4605c")
+			fill=Color("#13675b")
+			edge=Color("#56f5c5")
 		if state=="hover":
-			fill=Color("#d03940") if primary else Color("#272c35")
-			edge=Color("#ff8b79")
+			fill=Color("#217b70") if primary else Color("#272c35")
+			edge=Color("#91ffdb")
 		elif state=="pressed":
-			fill=Color("#92232b") if primary else Color("#20242b")
+			fill=Color("#164c48") if primary else Color("#20242b")
 		elif state=="disabled":
-			fill=Color("#171a20")
+			fill=Color("#0c1524")
 			edge=Color("#292e36")
 		var box := _style(fill,edge,8)
 		box.content_margin_left=18
@@ -111,12 +111,12 @@ func _build_home() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation",12)
 	frame.add_child(header)
-	var identity := _home_text("FROM FACEIT TO LEGEND  /  CAREER SIMULATOR","FROM FACEIT TO LEGEND  /  CAREER SIMULATOR",15,Color("#dfe3eb"))
+	var identity := _home_text("ESPORTS CAREER SIMULATOR","ESPORTS CAREER SIMULATOR",15,Color("#dfe3eb"))
 	identity.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	header.add_child(identity)
 	header.add_child(_home_text("●  ОФЛАЙН-КАРЬЕРА","●  OFFLINE CAREER",13,Color("#a3b3a8")))
 	var line := HSeparator.new()
-	line.add_theme_stylebox_override("separator",_style(Color("#303641"),Color("#303641"),0))
+	line.add_theme_stylebox_override("separator",_style(Color("#2a3b54"),Color("#2a3b54"),0))
 	frame.add_child(line)
 	var split := HBoxContainer.new()
 	split.add_theme_constant_override("separation",24)
@@ -134,7 +134,7 @@ func _build_home() -> void:
 	right.size_flags_stretch_ratio=1.18
 	right.add_theme_constant_override("separation",14)
 	split.add_child(right)
-	left.add_child(_home_text("01  /  ТВОЯ ИСТОРИЯ","01  /  YOUR STORY",14,Color("#e48b7d")))
+	left.add_child(_home_text("01  /  ТВОЯ ИСТОРИЯ","01  /  YOUR STORY",14,Color("#56f5c5")))
 	var title := _home_text("Путь к вершине","The road to pro",42,BRAND_WHITE,true)
 	title.add_theme_font_size_override("font_size",40)
 	left.add_child(title)
@@ -173,11 +173,11 @@ func _build_home() -> void:
 	var local_note := _home_text("СОХРАНЕНИЯ НА ЭТОМ ПК","SAVES ON THIS PC",13,Color("#a3b3a8"))
 	left.add_child(local_note)
 	left.add_child(_home_text("Интернет и реальный аккаунт FACEIT не нужны.","No internet or real FACEIT account required.",14,Color("#929aa8"),true))
-	var hero := _home_surface(right,Color("#14171e"),Color("#303641"),18)
+	var hero := _home_surface(right,Color("#14171e"),Color("#2a3b54"),18)
 	hero.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var hero_card := hero.get_parent() as PanelContainer
 	hero_card.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	hero.add_child(_home_text("FROM FACEIT TO LEGEND","FROM FACEIT TO LEGEND",13,Color("#e48b7d")))
+	hero.add_child(_home_text("ESPORTS CAREER SIMULATOR","ESPORTS CAREER SIMULATOR",13,Color("#56f5c5")))
 	var artwork := GameBrand.view(Vector2(280,185),true,"HomeBrand")
 	artwork.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	artwork.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -185,8 +185,8 @@ func _build_home() -> void:
 	var journey := _home_text("FACEIT  /  КОМАНДА  /  PRO","FACEIT  /  TEAM  /  PRO",16,Color("#c1c8d3"))
 	journey.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	hero.add_child(journey)
-	var recent := _home_surface(right,Color("#191d25"),Color("#39404b"),16)
-	var caption := _home_text("ПОСЛЕДНЯЯ КАРЬЕРА","LAST PLAYED",13,Color("#e48b7d"))
+	var recent := _home_surface(right,Color("#111b2b"),Color("#39404b"),16)
+	var caption := _home_text("ПОСЛЕДНЯЯ КАРЬЕРА","LAST PLAYED",13,Color("#56f5c5"))
 	recent.add_child(caption)
 	if menu_boot_pending:
 		recent.add_child(_home_text("Читаем сохранения…","Reading saves…",19,BRAND_WHITE,true))
@@ -233,8 +233,8 @@ func _draw() -> void:
 	var focus := Vector2(size.x*0.78,size.y*0.27)
 	var radius := maxf(size.x,size.y)*0.55
 	for i in range(16,0,-1):
-		draw_circle(focus,radius*float(i)/16.0,Color(0.25,0.07,0.09,0.018))
+		draw_circle(focus,radius*float(i)/16.0,Color(0.08,0.23,0.32,0.018))
 	for i in range(6):
 		var x := size.x*0.69+float(i)*90.0
-		draw_line(Vector2(x,0),Vector2(x-size.y*0.18,size.y),Color(0.44,0.29,0.30,0.055),1.0,true)
-	draw_line(Vector2(0,0),Vector2(size.x,0),Color("#9c3d42"),2.0)
+		draw_line(Vector2(x,0),Vector2(x-size.y*0.18,size.y),Color(0.35,0.75,0.87,0.055),1.0,true)
+	draw_line(Vector2(0,0),Vector2(size.x,0),Color("#56f5c5"),2.0)

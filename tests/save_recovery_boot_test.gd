@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Migration = preload("res://scripts/career_directory_migration.gd")
+
 func _initialize() -> void:
 	call_deferred("_run")
 
@@ -25,6 +27,7 @@ func _run() -> void:
 	saves.set("legacy_path",folder.path_join("legacy.json"))
 	if not require(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))==OK,"Fixture directory"):
 		return
+	if not _storage_regression(ProjectSettings.globalize_path(folder),saves): return
 	for slot in range(1,4):
 		var path: String = str(saves.call("slot_path",slot))
 		var file: FileAccess = FileAccess.open(path,FileAccess.WRITE)
@@ -98,6 +101,62 @@ func _run() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))
 	print("PASS: independent save autoload, diagnostic logger and recovery for three slots")
 	quit(0)
+
+func _storage_regression(sandbox: String, saves: Node) -> bool:
+	# Test the actual storage layout entirely inside this run's fixture.
+	var relative := str(ProjectSettings.get_setting_with_override("application/config/custom_user_dir_name"))
+	var engine_dir := "Godot" if OS.get_name()=="Windows" else "godot"
+	var custom: bool = ProjectSettings.get_setting("application/config/use_custom_user_dir")==true
+	if not require(custom and relative==engine_dir+"/app_userdata/From FACEIT to Legend",
+			"Existing ftl-v1 location must survive the title change"): return false
+	var current := sandbox.path_join(relative)
+	var old := current.get_base_dir().path_join("NEXT ROUND")
+	var occupied := "careers/career_1.json"
+	var vacant := "careers/career_2.json"
+	var profile := vacant+".browser.json"
+	var previous := JSON.stringify({"player_name":"Старая карьера","elo":1550,"future_field":"keep"})
+	var active := JSON.stringify({"player_name":"Действующая карьера","elo":1850})
+	var fixtures := {
+		current.path_join(occupied):active,
+		old.path_join(occupied):previous,
+		old.path_join(vacant):previous,
+		old.path_join(vacant+".bak"):JSON.stringify({"player_name":"Старая карьера","elo":1500}),
+		old.path_join(profile):"{}"
+	}
+	for path: String in fixtures:
+		if not require(DirAccess.make_dir_recursive_absolute(path.get_base_dir())==OK,"Storage fixture directory"): return false
+		var file := FileAccess.open(path,FileAccess.WRITE)
+		if not require(file!=null,"Storage fixture write"): return false
+		file.store_string(fixtures[path])
+		file.close()
+	var result := Migration._migrate_storage(current)
+	if not require(result.get("ok",false) and result.get("conflicts")==1,"Keep conflicting slots separate"): return false
+	for path: String in fixtures:
+		if not require(FileAccess.get_file_as_string(path)==fixtures[path],"Existing saves changed during import"): return false
+	var recovery := DirAccess.open(current.path_join(Migration.RECOVERED))
+	if not require(recovery!=null and recovery.get_directories().size()==1,"Conflicting career missing"): return false
+	var conflict := recovery.get_current_dir().path_join(recovery.get_directories()[0])
+	if not require(FileAccess.get_file_as_string(conflict.path_join(occupied))==previous,"Conflicting career changed"): return false
+	var restored: Dictionary = saves.call("_read_recoverable",current.path_join(vacant))
+	if not require(restored.get("elo")==1550 and restored.get("future_field")=="keep","Imported career unreadable"): return false
+	for name: String in [vacant,vacant+".bak",profile]:
+		var path := current.path_join(name)
+		if not require(FileAccess.get_sha256(path)==FileAccess.get_sha256(old.path_join(name)),"Imported save or sidecar changed"): return false
+		if not require(DirAccess.remove_absolute(path)==OK,"Delete synthetic imported slot"): return false
+	var again := Migration._migrate_storage(current)
+	if not require(again.get("ok",false) and again.get("copied")==0 and not FileAccess.file_exists(current.path_join(vacant)),
+			"Deleted slot resurrected on restart"): return false
+	for path: String in fixtures: DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(conflict.path_join(occupied))
+	var receipts := DirAccess.open(current.path_join(Migration.RECEIPTS))
+	for name in receipts.get_files(): receipts.remove(name)
+	for path: String in [
+		conflict.path_join("careers"),conflict,conflict.get_base_dir(),receipts.get_current_dir(),
+		old.path_join("careers"),old,current.path_join("careers"),current,current.get_base_dir(),sandbox.path_join(engine_dir)
+	]:
+		DirAccess.remove_absolute(path)
+	print("PASS: existing ftl-v1 careers, conflicting slots, NEXT ROUND import and migration receipts")
+	return true
 
 func _legacy_schema_regression() -> bool:
 	var schema := load("res://scripts/save_schema.gd") as Script

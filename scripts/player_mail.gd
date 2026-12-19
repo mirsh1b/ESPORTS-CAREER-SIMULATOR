@@ -94,7 +94,7 @@ static func sync(c: Dictionary) -> void:
 	var initializing:=not bool(s.get("introduced",false))
 	if initializing:
 		s["introduced"]=true
-		send(c,"welcome","INFO","From FACEIT to Legend","WELCOME_MAIL")
+		send(c,"welcome","INFO","ESPORTS CAREER SIMULATOR","WELCOME_MAIL")
 		# Existing saves keep their current invitations; past log entries are imported once.
 		var old: Array = p.get("events",[]).duplicate()
 		old.reverse()

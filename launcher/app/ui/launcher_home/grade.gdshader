@@ -8,12 +8,20 @@ float grain(vec2 xy) {
 }
 
 void fragment() {
-	vec3 art = texture(TEXTURE, UV).rgb;
-	vec3 ink = vec3(.0431,.051,.071);
-	float fade = smoothstep(.29,.49,UV.x);
-	float lights = smoothstep(.075,.35,art.r);
-	art += grain(FRAGCOORD.xy) * (.009 + .058 * lights);
+	// Remap the original warm vector art to cobalt shadows, mint floodlights
+	// and almost-white highlights. Keep the text column free of bright details.
+	vec3 source = texture(TEXTURE, UV).rgb;
+	float light = dot(source, vec3(.51,.36,.13));
+	vec3 ink = vec3(.035,.055,.098);
+	vec3 art = mix(vec3(.016,.03,.063),vec3(.16,.38,.84),smoothstep(.045,.6,light));
+	art = mix(art,vec3(.23,.96,.8),smoothstep(.55,.78,light));
+	art = mix(art,vec3(.94,1.,1.),smoothstep(.77,1.,light));
+	float slope = UV.x + UV.y*.095;
+	float fade = smoothstep(.346,.60,slope);
+	float band = step(.485,slope) - step(.506,slope);
+	ink += vec3(.013,.029,.048) * smoothstep(.1,.45,UV.x);
+	art += grain(FRAGCOORD.xy) * (.012 + .05 * light);
 	art *= (1.0 - .28 * smoothstep(.8,1.08,UV.x));
-	COLOR = vec4(mix(ink, art, fade), 1.0);
+	COLOR = vec4(mix(ink, art, fade) + band*vec3(.006,.026,.045), 1.0);
 }
 

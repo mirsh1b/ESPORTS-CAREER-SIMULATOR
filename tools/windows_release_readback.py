@@ -9,6 +9,7 @@ from pathlib import Path
 
 
 LEGACY = ("NextRound.exe", "NextRound.pck")
+CURRENT = ("ESPORTS-CAREER-SIMULATOR.exe", "ESPORTS-CAREER-SIMULATOR.pck")
 ALIASES = ("From-FACEIT-to-Legend.exe", "From-FACEIT-to-Legend.pck")
 
 
@@ -35,6 +36,7 @@ def verify(release, raw, sha, draft=False, number=None, run=None):
         require(manifest["stable_number"] == number, "Stable number mismatch")
         require(valid_number(manifest.get("build_number")), "Missing/invalid EXE build number")
         require(manifest.get("brand_assets") is True, "Missing current brand assets")
+        require(manifest.get("ecs_assets") is True, "Missing ECS assets")
     if run is not None:
         require(manifest["build_run_id"] == run, "Manifest source run mismatch")
     files = manifest.get("files")
@@ -53,10 +55,12 @@ def verify(release, raw, sha, draft=False, number=None, run=None):
         require(asset.get("state") == "uploaded" and asset.get("size") == size, f"Upload/size mismatch: {name}")
         require(asset.get("digest") == "sha256:" + digest, f"GitHub asset digest missing or different: {name}")
 
-    for primary, branded in zip(LEGACY, ALIASES):
+    for primary, branded, current in zip(LEGACY, ALIASES, CURRENT):
         check(primary, files.get(primary))
         if manifest.get("brand_assets") is True or branded in by_name:
             check(branded, files.get(primary))
+        if manifest.get("ecs_assets") is True or current in by_name:
+            check(current, files.get(primary))
     check("manifest.json", {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
     return manifest
 

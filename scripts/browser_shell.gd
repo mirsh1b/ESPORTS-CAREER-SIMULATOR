@@ -2,6 +2,8 @@ extends VBoxContainer
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const AgeUI = preload("res://scripts/player_age_ui.gd")
 const GameBrand = preload("res://scripts/game_brand.gd")
+const Kit = preload("res://scripts/career_home_kit.gd")
+const LOCAL_HOST := "esports-career-simulator.local"
 
 # A local browser shell: no external web requests, no duplicate simulations.
 const SharedUI = preload("res://scripts/interface_ui.gd")
@@ -11,9 +13,9 @@ const LinkVisuals = preload("res://scripts/link_visuals.gd")
 const SITES := {
 	"home": ["OVERVIEW", "Новая вкладка", "New tab"],
 	"faceit": ["FACEIT", "FACEIT", "FACEIT"],
-	"aim": ["AIM", "AIM Hub", "AIM Hub"],
+	"aim": ["AIM", "AIM HUB", "AIM Hub"],
 	"cybershoke": ["CYBERSHOKE", "CYBERSHOKE", "CYBERSHOKE"],
-	"cs-updates": ["CS_UPDATES", "CS 2 Updates", "CS 2 Updates"],
+	"cs-updates": ["CS_UPDATES", "Обновления CS 2", "CS 2 Updates"],
 	"messages": ["SOCIAL", "LINK", "LINK"],
 	"mail": ["INBOX", "Почта", "Mail"],
 	"skins": ["SKIN_MARKET", "Торговая площадка", "Skin Market"],
@@ -208,10 +210,10 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	frame.theme_type_variation = &"BrowserFrame"
 	add_child(frame)
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",3)
+	stack.add_theme_constant_override("separation",5)
 	frame.add_child(stack)
 	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation",5)
+	top.add_theme_constant_override("separation",8)
 	stack.add_child(top)
 	tab_scroll = ScrollContainer.new()
 	tab_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -237,7 +239,9 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	_tab_context.name = "BrowserTabContext"
 	add_child(_tab_context)
 	_tab_context.id_pressed.connect(func(i: int): _tab_action(i,_context_site))
-	_home_button = _button("⌂","Стартовая страница",func(): game.call("_open_career_page","OVERVIEW"))
+	_home_button = _tool("home","Стартовая страница",func(): game.call("_open_career_page","OVERVIEW"))
+	_home_button.text = "Обзор"
+	_home_button.custom_minimum_size.x = 116
 	_home_button.name="BrowserHome"
 	top.add_child(_home_button)
 	top.move_child(_home_button,0)
@@ -245,7 +249,8 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	add.name = "BrowserNewTab"
 	add.text = "+ Сайты"
 	add.tooltip_text = "Открыть сайт или восстановить все вкладки"
-	add.custom_minimum_size = Vector2(96,34)
+	add.custom_minimum_size = Vector2(108,38)
+	add.add_theme_font_override("font",Kit.BOLD)
 	add.add_theme_font_size_override("font_size",17)
 	add.flat = false
 	top.add_child(add)
@@ -263,18 +268,11 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	utility_actions.name = "BrowserUtilityShortcuts"
 	utility_actions.add_theme_constant_override("separation",4)
 	top.add_child(utility_actions)
-	var ru := str(game.get("ui_language")) == "ru"
-	calendar_shortcut = _button("▦","Календарь карьеры" if ru else "Career calendar",Callable(game,"_open_career_page").bind("CALENDAR"))
+	calendar_shortcut = _tool("calendar","Календарь карьеры",Callable(game,"_open_career_page").bind("CALENDAR"))
 	calendar_shortcut.name = "BrowserCalendarShortcut"
-	calendar_shortcut.custom_minimum_size = Vector2(30,30)
-	calendar_shortcut.add_theme_font_size_override("font_size",14)
-	calendar_shortcut.focus_mode = Control.FOCUS_NONE
 	utility_actions.add_child(calendar_shortcut)
-	settings_shortcut = _button("⚙","Настройки интерфейса" if ru else "Interface settings",Callable(game,"_open_career_page").bind("MENU"))
+	settings_shortcut = _tool("settings","Настройки интерфейса",Callable(game,"_open_career_page").bind("MENU"))
 	settings_shortcut.name = "BrowserSettingsShortcut"
-	settings_shortcut.custom_minimum_size = Vector2(30,30)
-	settings_shortcut.add_theme_font_size_override("font_size",14)
-	settings_shortcut.focus_mode = Control.FOCUS_NONE
 	utility_actions.add_child(settings_shortcut)
 
 	var popup := add.get_popup()
@@ -313,9 +311,15 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	row.size_flags_stretch_ratio=1.15
 	row.add_theme_constant_override("separation",3)
 	tools_row.add_child(row)
-	back = _button("←","Назад",go.bind(-1)); back.name = "BrowserBack"; row.add_child(back)
-	forward = _button("→","Вперёд",go.bind(1)); forward.name = "BrowserForward"; row.add_child(forward)
-	reload = _button("↻","Обновить страницу",refresh); reload.name = "BrowserReload"; row.add_child(reload)
+	back = _tool("back","Назад",go.bind(-1))
+	back.name = "BrowserBack"
+	row.add_child(back)
+	forward = _tool("arrow","Вперёд",go.bind(1))
+	forward.name = "BrowserForward"
+	row.add_child(forward)
+	reload = _tool("reload","Обновить страницу",refresh)
+	reload.name = "BrowserReload"
+	row.add_child(reload)
 	address = LineEdit.new()
 	address.name = "BrowserAddress"
 	address.custom_minimum_size.y = 34
@@ -324,7 +328,7 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	address.placeholder_text = "Введите адрес площадки"
 	address.text_submitted.connect(_address_entered)
 	row.add_child(address)
-	go_button = _button("↗","Перейти",func(): _address_entered(address.text))
+	go_button = _tool("open","Перейти",func(): _address_entered(address.text))
 	go_button.name = "BrowserGo"
 	row.add_child(go_button)
 	address.text_changed.connect(func(_value: String): _hint_error=false; hint.hide())
@@ -384,9 +388,9 @@ func _sync_chrome(site: String, page: String) -> void:
 		overflow.get_popup().theme = theme
 		_tab_context.theme = theme
 		if is_instance_valid(_manager) and _manager.visible: _manager.theme = theme
-		_home_button.theme_type_variation = &"BrowserCurrent" if key == "home" else &""
-		calendar_shortcut.theme_type_variation = &"BrowserCurrent" if key == "calendar" else &""
-		settings_shortcut.theme_type_variation = &"BrowserCurrent" if key == "settings" else &""
+		_home_button.theme_type_variation = &"BrowserActiveTool" if key == "home" else &"BrowserTool"
+		calendar_shortcut.theme_type_variation = &"BrowserActiveTool" if key == "calendar" else &"BrowserTool"
+		settings_shortcut.theme_type_variation = &"BrowserActiveTool" if key == "settings" else &"BrowserTool"
 		notification_button.theme_type_variation = &"BrowserCurrent" if key == "mail" else &""
 	# setup() runs before the persistent clock is added. Bind on the first
 	# observed route too, even if it is the very same Home page.
@@ -445,6 +449,19 @@ func _open_practice() -> void:
 	add_child(message)
 	message.popup_centered()
 
+func _tool(glyph: String, tip: String, action: Callable) -> Button:
+	var button := _button("",tip,action)
+	button.accessibility_name = tip
+	button.theme_type_variation = &"BrowserTool"
+	button.icon = Kit.icon(glyph,Color.WHITE)
+	button.expand_icon = true
+	button.add_theme_constant_override("icon_max_width",21)
+	button.add_theme_constant_override("h_separation",8)
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	button.custom_minimum_size = Vector2(38,36)
+	button.focus_mode = Control.FOCUS_ALL
+	return button
+
 func _button(value: String, tip: String, action: Callable, button: Button = null) -> Button:
 	if button==null:
 		button = Button.new()
@@ -466,7 +483,7 @@ static func local_pages(page: String) -> Array:
 		_: return []
 
 func _title(site: String) -> String:
-	return str(SITES[site][1 if game.get("ui_language")=="ru" else 2])
+	return str(SITES[site][1])
 
 func _default(site: String) -> Dictionary:
 	var page := str(SITES[site][0])
@@ -937,7 +954,7 @@ func _address_entered(raw: String) -> void:
 		return
 	var value := raw.strip_edges().to_lower().trim_suffix("/")
 	# Only the explicit local host or a short local route is accepted.
-	for host in ["from-faceit-to-legend.local","next-round.local"]:
+	for host in [LOCAL_HOST,"from-faceit-to-legend.local","next-round.local"]:
 		if value.begins_with("https://"+host+"/") or value.begins_with("http://"+host+"/"):
 			value=value.split("://",false,1)[1]
 		if value.begins_with(host+"/"):
@@ -958,7 +975,7 @@ func _address_entered(raw: String) -> void:
 		value="darknet"+value.substr(6)
 	var parts := value.split("/",false)
 	if value.contains(":") or parts.is_empty() or not SITES.has(parts[0]) or parts.size()>2:
-		_show_error("Это игровой браузер. Выбери вкладку или нажми +.")
+		_show_error("Это игровой браузер. Выбери вкладку или нажми «+ Сайты».")
 		return
 	var site := str(parts[0])
 	var page := str(SITES[site][0]) if parts.size()==1 else str(parts[1]).to_upper()
@@ -1226,7 +1243,7 @@ func _update(force: bool = false) -> void:
 				var retained_close := retained.get_node_or_null("BrowserClose_"+str(id)) as Button
 				if is_instance_valid(retained_button):
 					retained_button.text=("★ " if state["pinned"].has(id) else "")+_title(id)
-					retained_button.tooltip_text=_title(id)+" — перетащи; ПКМ — управление"
+					retained_button.tooltip_text=_title(id)+" · Перетащи вкладку или нажми ПКМ для управления"
 					retained_button.theme_type_variation = &"BrowserCurrentTab" if site==id else &"BrowserTab"
 				if is_instance_valid(retained_close):
 					retained_close.visible = _can_close(id)
@@ -1245,7 +1262,7 @@ func _update(force: bool = false) -> void:
 			var draggable := TabButton.new()
 			draggable.browser = self
 			draggable.site_id = str(id)
-			var button := _button(("★ " if state["pinned"].has(id) else "")+_title(id),_title(id)+" — "+"перетащи; ПКМ — управление",open_site.bind(id),draggable)
+			var button := _button(("★ " if state["pinned"].has(id) else "")+_title(id),_title(id)+" · Перетащи вкладку или нажми ПКМ для управления",open_site.bind(id),draggable)
 			button.custom_minimum_size = Vector2(0,38)
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1272,10 +1289,10 @@ func _update(force: bool = false) -> void:
 			tab_row.add_child(resize_handle)
 		_reveal_active_tab.call_deferred()
 	if not address.has_focus() and not _hint_error:
-		var target_address := "from-faceit-to-legend.local/"+("link" if site=="messages" else "hltv" if site=="scene" else "anyelo" if site=="darknet" else site)
+		var target_address := LOCAL_HOST+"/"+("link" if site=="messages" else "hltv" if site=="scene" else "anyelo" if site=="darknet" else site)
 		if site=="home" and route["page"]=="OVERVIEW":
 			target_address=""
-			if address.placeholder_text!="Выберите сайт": address.placeholder_text="Выберите сайт"
+			if address.placeholder_text!="Выбери сайт или введи его адрес": address.placeholder_text="Выбери сайт или введи его адрес"
 		elif route["page"]!=SITES[site][0]:
 			target_address += "/"+str(route["page"]).to_lower()
 		if address.text!=target_address: address.text=target_address
@@ -1310,7 +1327,7 @@ func _set_enabled() -> void:
 	overflow.disabled = busy
 	SharedUI.set_button_hint(overflow,busy_hint,"Остальные открытые вкладки")
 	address.editable = not busy
-	address.tooltip_text = busy_hint if busy else "Внутренний адрес сайта From FACEIT to Legend"
+	address.tooltip_text = busy_hint if busy else "Внутренний адрес сайта в " + GameBrand.TITLE
 	go_button.disabled = busy
 	SharedUI.set_button_hint(go_button,busy_hint,"Перейти")
 	skin_shortcut.disabled = busy

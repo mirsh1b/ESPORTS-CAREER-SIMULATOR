@@ -25,16 +25,16 @@ const BUTTON_HEIGHT := 38
 const PLAYER_CARD_HEIGHT := 58
 const LIST_AVATAR := 40
 const PROFILE_AVATAR := 88
-const BG := Color("#090e17")
-const SIDEBAR := Color("#0e1928")
-const PANEL := Color("#132133")
-const PANEL_ALT := Color("#1a2b40")
-const LINE := Color("#2a4057")
-const TEXT := Color("#edf3fa")
-const MUTED := Color("#b1c0d0")
+const BG := Color("#090e19")
+const SIDEBAR := Color("#0d1626")
+const PANEL := Color("#111b2b")
+const PANEL_ALT := Color("#1b2a40")
+const LINE := Color("#2a394f")
+const TEXT := Color("#f3f8ff")
+const MUTED := Color("#b1c2db")
 const FAINT := Color("#a1b1c3")
-const ACCENT := Color("#c4f447")
-const ACCENT_DARK := Color("#303e22")
+const ACCENT := Color("#56f5c5")
+const ACCENT_DARK := Color("#143839")
 const MAPS := ["MIRAGE", "INFERNO", "ANCIENT", "NUKE", "ANUBIS"]
 const MAP_COLORS := [Color("#d4a36f"), Color("#c66e50"), Color("#73a585"), Color("#73a1c8"), Color("#bfa769")]
 const NAV_ITEMS := [["OVERVIEW","OVERVIEW","ОБЗОР"],["FACEIT","FACEIT","FACEIT"],["AIM","AIM 1V1","АИМ 1 НА 1"],["ROSTER","SQUAD","СОСТАВ"],["SCENE","PRO SCENE","ПРО-СЦЕНА"],["PRO_STATS","PRO STATS","ПРО-СТАТИСТИКА"],["TRAINING","TRAINING","ТРЕНИРОВКИ"],["LADDER","RANKING","РЕЙТИНГ"],["STATS","STATISTICS","СТАТИСТИКА"],["CAREER","TRANSFERS","ТРАНСФЕРЫ"],["TOURNAMENTS","TOURNAMENTS","ТУРНИРЫ"],["SOCIAL","FRIENDS","ДРУЗЬЯ"],["LIVE","LIVE MATCHES","ТЕКУЩИЕ МАТЧИ"],["INBOX","MAIL","ПОЧТА"],["MENU","INTERFACE","ИНТЕРФЕЙС"],["CALENDAR","CALENDAR","КАЛЕНДАРЬ"],["AWARDS","AWARDS","НАГРАДЫ"],["FACEIT_SEASON","FACEIT TOP 20","ТОП-20 FACEIT"]]
@@ -452,7 +452,7 @@ const RU := {
 	"Highest recorded": "Лучшее сохранённое значение",
 	"%dW / %dL": "%d побед / %d поражений",
 	"All career matches": "Все матчи карьеры",
-	"From FACEIT to Legend rating": "Рейтинг From FACEIT to Legend",
+	"From FACEIT to Legend rating": "Рейтинг ESPORTS CAREER SIMULATOR",
 	"Kills per death": "Убийств на смерть",
 	"Simulated damage / round": "Урон за раунд",
 	"Share of kills": "Доля убийств",
@@ -477,7 +477,7 @@ const RU := {
 	"LAST 200 DETAILED MATCHES / NEWEST FIRST": "ПОСЛЕДНИЕ 200 МАТЧЕЙ / СНАЧАЛА НОВЫЕ",
 	"Play a match to unlock detailed statistics.": "Сыграй матч, чтобы открыть подробную статистику.",
 	"PAGE %d / %d": "СТР. %d / %d",
-	"%s  ·  %d ROUNDS  ·  From FACEIT to Legend RATING": "%s · %d РАУНДОВ · РЕЙТИНГ From FACEIT to Legend",
+	"%s  ·  %d ROUNDS  ·  From FACEIT to Legend RATING": "%s · %d РАУНДОВ · РЕЙТИНГ ESPORTS CAREER SIMULATOR",
 	"YOUR PERFORMANCE  ·  %d / %d / %d  K/D/A  ·  ADR %.1f  ·  RATING %.2f": "ТВОЯ СТАТИСТИКА · %d / %d / %d K/D/A · ADR %.1f · РЕЙТИНГ %.2f",
 	"%s  ·  %d ROUNDS WON": "%s · ВЫИГРАНО РАУНДОВ: %d",
 	"★ MVP · KAS: kill, assist or survival · 2K+: multi-kill rounds · —: no denominator": "★ MVP · KAS: убийство, помощь или выживание · 2K+: мультикиллы · —: нет данных",
@@ -787,7 +787,7 @@ const RU := {
 	"Develop your skills, climb the simulated FACEIT leaderboard, earn trials and join professional teams.": "Развивайте навыки, поднимайтесь в рейтинге и получайте контракты.",
 	"All opponents and teams are simulated. No live FACEIT account, server or internet connection is required.": "Все игроки и команды симулируются. Аккаунт FACEIT и интернет не нужны.",
 	"Your saves are stored locally in the Godot user data folder.": "Сохранения находятся в локальной папке данных игры.",
-	"From FACEIT to Legend     //     THE ROAD TO PRO STARTS HERE": "From FACEIT to Legend // ПУТЬ В ПРОФИ НАЧИНАЕТСЯ ЗДЕСЬ",
+	"From FACEIT to Legend     //     THE ROAD TO PRO STARTS HERE": "ESPORTS CAREER SIMULATOR // ПУТЬ В ПРОФИ НАЧИНАЕТСЯ ЗДЕСЬ",
 	"Master volume": "Общая громкость",
 	"Insist on my requested role": "Настоять на выбранной роли",
 	"ENTRY": "ЭНТРИ",
@@ -1025,7 +1025,7 @@ const RU := {
 	"MAP": "КАРТА",
 	"DAY": "ДЕНЬ",
 	"Unknown player": "Игрок не найден",
-	"Quit From FACEIT to Legend?": "Выйти из From FACEIT to Legend?",
+	"Quit From FACEIT to Legend?": "Выйти из ESPORTS CAREER SIMULATOR?",
 	"Cancel": "Отмена",
 	"MAIN MENU": "ГЛАВНОЕ МЕНЮ",
 	"09   SOCIAL": "09   ДРУЗЬЯ",
@@ -1097,7 +1097,7 @@ const RU := {
 	"CONFIRM": "ПОДТВЕРДИТЬ",
 	"CANCEL": "ОТМЕНА",
 	"DELETE CAREER?": "УДАЛИТЬ КАРЬЕРУ?",
-	"EXIT From FACEIT to Legend?": "ВЫЙТИ ИЗ From FACEIT to Legend?",
+	"EXIT From FACEIT to Legend?": "ВЫЙТИ ИЗ ESPORTS CAREER SIMULATOR?",
 	"Quit the game? Career progress is saved locally.": "Выйти из игры? Прогресс сохраняется локально.",
 	"Your setup.": "Ваши настройки.",
 	"DISPLAY": "ЭКРАН",

@@ -14,8 +14,9 @@ static func command(path: String,log_path: String,standalone: bool,headless: boo
 	if not standalone:
 		var pack := path.get_basename()+".pck"
 		if not FileAccess.file_exists(pack):
-			var branded_pack := path.get_base_dir().path_join("From-FACEIT-to-Legend.pck")
-			pack = branded_pack if FileAccess.file_exists(branded_pack) else path.get_base_dir().path_join("NextRound.pck")
+			for filename in ["ESPORTS-CAREER-SIMULATOR.pck","From-FACEIT-to-Legend.pck","NextRound.pck"]:
+				pack=path.get_base_dir().path_join(filename)
+				if FileAccess.file_exists(pack): break
 		args+=' --main-pack "'+pack.replace("/", "\\")+'"'
 	if headless: args+=" --headless --max-fps 60"
 	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"

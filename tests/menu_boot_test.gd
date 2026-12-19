@@ -47,7 +47,7 @@ func _run() -> void:
 		quit(1)
 		return
 	var settings: Dictionary = menu.get("settings_values")
-	if settings != {"mode": 1, "resolution": 1, "vsync": true, "fps": 1, "volume": 35}:
+	if settings != {"mode": 1, "resolution": 1, "vsync": true, "fps": 1, "volume": 35, "autosave_interval_minutes": 10}:
 		push_error("Malformed settings were not recovered: " + str(settings))
 		quit(1)
 		return
@@ -57,7 +57,8 @@ func _run() -> void:
 	var action := menu.find_child("PrimaryCareerAction",true,false) as Button
 	assert(shell!=null and shell.is_visible_in_tree() and shell.size.x>0.0 and shell.size.y>0.0)
 	assert(action!=null and action.is_visible_in_tree() and not action.disabled)
-	assert(root.title == "From faceit to legend")
+	assert(root.title == "ESPORTS CAREER SIMULATOR")
+	assert(ProjectSettings.get_setting("application/config/name") == root.title)
 	assert(menu.find_child("HomeSettings",true,false)!=null)
 	assert(menu.find_child("HomeAbout",true,false)!=null)
 	assert(menu.find_child("HomeNewCareer",true,false)!=null)

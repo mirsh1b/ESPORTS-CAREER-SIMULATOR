@@ -2,18 +2,26 @@ extends RefCounted
 ## Pure UI helpers; no singleton or world dependencies.
 const FONT = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
-const BG := Color("#0d121b")
-const PANEL := Color("#171f2b")
-const EDGE := Color("#2a3545")
-const INK := Color("#f1f5fb")
-const MUTED := Color("#a9b6c8")
-const ORANGE := Color("#ff884e")
-const FAINT := Color("#8495ae")
+const BG := Color("#090e19")
+const PANEL := Color("#111b2b")
+const EDGE := Color("#2a394f")
+const INK := Color("#f3f8ff")
+const MUTED := Color("#b1c2db")
+const ACCENT := Color("#56f5c5")
+const BLUE := Color("#74a8ff")
+const RAISED := Color("#1b2a40")
+const WARM := Color("#ffae76")
+const FAINT := Color("#90a5c4")
 const CLEAR := Color.TRANSPARENT
 
 # 24 × 24 strokes, rendered once per color/shape in this screen.
 const ICONS := {
-	"crown": "<path d='M3 6l5 4 4-6 4 6 5-4-3 11H6zM7 20h10'/>",
+	"crest": "<path d='M8 4h13l-3 3H7ZM6 10h11l-3 3H5ZM4 16h13l-3 3H3Z' fill='currentColor' stroke='none'/>",
+	"home": "<path d='M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10'/>",
+	"reload": "<path d='M20 5v6h-6M20 10a8 8 0 1 0-1 6'/>",
+	"back": "<path d='M20 12H4M11 5l-7 7 7 7'/>",
+	"settings": "<path d='M3 7h3m5 0h10M3 17h10m5 0h3'/><circle cx='8' cy='7' r='2.5'/><circle cx='16' cy='17' r='2.5'/>",
+	"slashes": "<path d='M1 20 7 4h4L5 20zm7 0 6-16h4l-6 16zm7 0 6-16h3l-6 16z' stroke='none' fill='currentColor'/>",
 	"calendar": "<rect x='3' y='5' width='18' height='16' rx='2.5'/><path d='M7 3v4M17 3v4M3 10h18M7 14h2M12 14h2M7 17h2'/>",
 	"play": "<path d='M6 4l13 8-13 8z' fill='currentColor' stroke-width='1.5'/>",
 	"pause": "<path d='M8 5v14M16 5v14' stroke-width='4'/>",
@@ -41,7 +49,7 @@ static func crest() -> Texture2D:
 		var raw := Image.new()
 		if raw.load_svg_from_string(FileAccess.get_file_as_string(CREST_PATH)) == OK and not raw.is_empty():
 			_crest = ImageTexture.create_from_image(raw)
-	if _crest == null: _crest = icon("crown",ORANGE)
+	if _crest == null: _crest = icon("crest",ACCENT)
 	return _crest
 
 static func icon(key: String, tint: Color) -> Texture2D:
@@ -123,6 +131,6 @@ static func button(parent: Node, tip: String, fill: Color, edge: Color, accent: 
 	c.add_theme_stylebox_override("hover",skin(hover,accent,radius))
 	c.add_theme_stylebox_override("pressed",skin(fill.darkened(0.12),accent,radius))
 	c.add_theme_stylebox_override("disabled",skin(fill.darkened(0.06),edge,radius))
-	c.add_theme_stylebox_override("focus",skin(CLEAR,Color("#ffe3c3"),radius,3))
+	c.add_theme_stylebox_override("focus",skin(CLEAR,Color("#e2fff7"),radius,3))
 	parent.add_child(c)
 	return c

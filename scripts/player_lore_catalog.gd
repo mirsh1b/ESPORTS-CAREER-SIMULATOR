@@ -304,5 +304,5 @@ static func describe_reference(id: String, ru: bool) -> Dictionary:
 		first = "%s — публичный игровой ник; в исходной подборке данных FACEIT указан рейтинг %d Elo (не текущий рейтинг)." % [nickname,int(row[6])] if ru else "%s is a public gaming handle; the reference FACEIT dataset lists %d Elo (not a current rating)." % [nickname,int(row[6])]
 	else:
 		first = "В основе персонажа — публичный игровой ник %s." % nickname if ru else "This character is based on the public gaming handle %s." % nickname
-	var second := "В NEXT ROUND его образ — %s, ориентированный на %s." % [category_text,role_text] if ru else "In NEXT ROUND his simulated profile is a %s focused on %s." % [category_text,role_text]
+	var second := "В ESPORTS CAREER SIMULATOR его образ — %s, ориентированный на %s." % [category_text,role_text] if ru else "In ESPORTS CAREER SIMULATOR his simulated profile is a %s focused on %s." % [category_text,role_text]
 	return {"kind":"REFERENCE","text":first+" "+second,"source":source}

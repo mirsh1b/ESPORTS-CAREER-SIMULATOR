@@ -71,21 +71,21 @@ jobs:
           "$engine" --headless --path . --editor --import --quit 2>&1 | tee "$RUNNER_TEMP/import.log"
           "$engine" --headless --path . --script res://tests/athlete_portrait_test.gd 2>&1 | tee "$RUNNER_TEMP/athlete-portraits.log"
           grep -F "PASS: four imported athlete photographs" "$RUNNER_TEMP/athlete-portraits.log"
-          "$engine" --headless --path . --export-pack "Windows Desktop" "$dest/From-FACEIT-to-Legend.pck" 2>&1 | tee "$RUNNER_TEMP/export.log"
+          "$engine" --headless --path . --export-pack "Windows Desktop" "$dest/ESPORTS-CAREER-SIMULATOR.pck" 2>&1 | tee "$RUNNER_TEMP/export.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Export failed' "$RUNNER_TEMP/import.log" "$RUNNER_TEMP/export.log"; then exit 1; fi
-          test -s "$dest/From-FACEIT-to-Legend.pck"
+          test -s "$dest/ESPORTS-CAREER-SIMULATOR.pck"
           mkdir -p "$RUNNER_TEMP/playtest-home"
-          (cd "$RUNNER_TEMP/playtest-home" && XDG_DATA_HOME="$RUNNER_TEMP/playtest-home" timeout 90s "$engine" --headless --main-pack "$dest/From-FACEIT-to-Legend.pck" --max-fps 60 --quit-after 300 2>&1 | tee "$dest/startup.log")
+          (cd "$RUNNER_TEMP/playtest-home" && XDG_DATA_HOME="$RUNNER_TEMP/playtest-home" timeout 90s "$engine" --headless --main-pack "$dest/ESPORTS-CAREER-SIMULATOR.pck" --max-fps 60 --quit-after 300 2>&1 | tee "$dest/startup.log")
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script' "$dest/startup.log"; then exit 1; fi
           # Branding changed to FTL; a build banner alone is not proof of readiness.
           grep -E '^(FTL|NEXT ROUND) BUILD:' "$dest/startup.log"
           grep -F 'MENU READY:' "$dest/startup.log"
           printf '%s\n' "$GITHUB_SHA" > "$dest/commit.txt"
           git archive --format=zip --output="$dest/source.zip" "$GITHUB_SHA"
-          (cd "$dest" && sha256sum Godot_v4.8-stable_linux.x86_64 From-FACEIT-to-Legend.pck source.zip > SHA256SUMS)
+          (cd "$dest" && sha256sum Godot_v4.8-stable_linux.x86_64 ESPORTS-CAREER-SIMULATOR.pck source.zip > SHA256SUMS)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-Linux-playtest-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-Linux-playtest-${{ github.sha }}
           path: ${{ runner.temp }}/linux-playtest/
           if-no-files-found: error
           retention-days: 7
@@ -103,7 +103,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: From-FACEIT-to-Legend-Linux-playtest-${{ github.sha }}
+          name: ESPORTS-CAREER-SIMULATOR-Linux-playtest-${{ github.sha }}
           path: ${{ runner.temp }}/package
       - name: Verify the exact package on Windows
         working-directory: ${{ runner.temp }}/package
@@ -111,7 +111,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           if ((Get-Content commit.txt -Raw).Trim() -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
           $checks = Get-Content SHA256SUMS
-          foreach ($file in 'Godot_v4.8-stable_linux.x86_64','From-FACEIT-to-Legend.pck','source.zip') {
+          foreach ($file in 'Godot_v4.8-stable_linux.x86_64','ESPORTS-CAREER-SIMULATOR.pck','source.zip') {
             $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
             if ($checks -notcontains "$hash  $file") { throw "Checksum mismatch for $file" }
           }

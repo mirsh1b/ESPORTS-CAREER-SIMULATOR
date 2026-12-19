@@ -24,7 +24,7 @@ func _layout() -> void:
 	draw_nav(self,(size.x-width)/2.0,width,selected,route)
 
 static func draw_nav(parent: Control,pad: float,width: float,current: String,callback: Callable) -> void:
-	K.block(parent,0,0,parent.size.x,85,Color("#101925"))
+	K.block(parent,0,0,parent.size.x,85,K.CARD)
 	K.block(parent,0,84,parent.size.x,1,K.LINE)
 	var x:=pad
 	var large:=width>2340
@@ -39,7 +39,7 @@ static func draw_nav(parent: Control,pad: float,width: float,current: String,cal
 		var w:=float(tab[2])-(14.0 if compact else 0.0)+room
 		var on:bool=tab[0]==current
 		var b:=_item(parent,tab,x,w,on,callback)
-		K.txt(b,str(tab[1]),0,0,w,58,18 if compact else (27 if large else 20),K.WHITE if on else K.MUTED,true,K.MID)
+		K.txt(b,str(tab[1]),0,0,w,58,18 if compact else (27 if large else 20),K.BG if on else K.INK,true,K.MID)
 		x+=w+5
 	x=pad+width-537-3*room
 	K.block(parent,x-18,23,1,39,K.LINE)
@@ -47,15 +47,18 @@ static func draw_nav(parent: Control,pad: float,width: float,current: String,cal
 		var w:=float(item[3])+room
 		var on:bool=item[0]==current
 		var b:=_item(parent,item,x,w,on,callback)
-		K.icon(b,item[2],13,18,22,K.SKY if on else K.MUTED)
-		K.txt(b,item[1],46,0,w-48,58,24 if large else 18,K.WHITE if on else K.INK,on)
+		K.icon(b,item[2],13,18,22,K.BG if on else K.SKY)
+		K.txt(b,item[1],46,0,w-48,58,24 if large else 18,K.BG if on else K.INK,on)
 		x+=w+6
 
 static func _item(parent: Control,item: Array,x: float,w: float,on: bool,callback: Callable) -> Button:
-	var b:=K.btn(parent,item[1],x,13,w,58,callback.bind(item[0]))
+	var b:=K.btn(parent,item[1],x,13,w,58,callback.bind(item[0]),K.SKY if on else K.CLEAR,K.CLEAR,7,Color("#a1d6ff") if on else K.HIGH)
 	b.name="PageSection_GENERATIONS" if item[0]=="GENERATIONS" else "HLTVNav_"+str(item[0])
 	b.accessibility_name=item[1]
 	b.set_meta("hltv_nav_key",item[0])
 	b.set_meta("hltv_nav_active",on)
-	if on: K.block(parent,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
+	if on:
+		b.add_theme_stylebox_override("pressed",K.skin(K.BLUE,K.SKY,7))
+		b.add_theme_stylebox_override("focus",K.skin(K.CLEAR,K.WHITE,7,2))
+		K.block(parent,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
 	return b

@@ -10,7 +10,7 @@ from windows_release_readback import verify
 SHA = "a" * 40
 
 
-def fixture(draft=False, brand=True):
+def fixture(draft=False, brand=True, current=True):
     exe = {"size": 20, "sha256": "b" * 64}
     pck = {"size": 30, "sha256": "c" * 64}
     manifest = {"commit": SHA, "channel": "windows-smoke-tested", "stable_number": 12,
@@ -20,6 +20,9 @@ def fixture(draft=False, brand=True):
     if brand:
         manifest["brand_assets"] = True
         raw_assets.extend([("From-FACEIT-to-Legend.exe", exe), ("From-FACEIT-to-Legend.pck", pck)])
+    if brand and current:
+        manifest["ecs_assets"] = True
+        raw_assets.extend([("ESPORTS-CAREER-SIMULATOR.exe", exe), ("ESPORTS-CAREER-SIMULATOR.pck", pck)])
     raw = json.dumps(manifest).encode()
     raw_assets.append(("manifest.json", {"size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}))
     release = {"tag_name": "nr-game-" + SHA, "draft": draft, "prerelease": False,
@@ -33,13 +36,18 @@ class StableReadback(unittest.TestCase):
         for draft in (False, True):
             release, raw = fixture(draft)
             self.assertEqual(verify(release, raw, SHA, draft, 12, 321)["stable_number"], 12)
+        release, raw = fixture(current=False)
+        self.assertEqual(verify(release, raw, SHA)["stable_number"], 12)
+        with self.assertRaisesRegex(ValueError, "Missing ECS assets"):
+            verify(release, raw, SHA, number=12)
         release, raw = fixture(brand=False)
         self.assertEqual(verify(release, raw, SHA)["stable_number"], 12)
         with self.assertRaisesRegex(ValueError, "current brand assets"):
             verify(release, raw, SHA, number=12)
 
     def test_damaged_uploads_never_advance(self):
-        for name in ("NextRound.exe", "NextRound.pck", "From-FACEIT-to-Legend.pck", "manifest.json"):
+        for name in ("NextRound.exe", "NextRound.pck", "From-FACEIT-to-Legend.pck",
+                     "ESPORTS-CAREER-SIMULATOR.exe", "ESPORTS-CAREER-SIMULATOR.pck", "manifest.json"):
             for key, value in (("digest", None), ("size", -1), ("state", "new")):
                 with self.subTest(asset=name, field=key):
                     release, raw = fixture()

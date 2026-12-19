@@ -93,18 +93,18 @@ jobs:
           mkdir -p "$dest"
           logs="$RUNNER_TEMP/nr-build-only-logs"
           mkdir -p "$logs"
-          godot --headless --path . --export-pack "Windows Desktop" "$dest/From-FACEIT-to-Legend.pck" 2>&1 | tee "$logs/export.log"
+          godot --headless --path . --export-pack "Windows Desktop" "$dest/ESPORTS-CAREER-SIMULATOR.pck" 2>&1 | tee "$logs/export.log"
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Failed to load script|Export failed' "$logs/export.log"; then
             echo "::error::Godot pack export reported errors"
             exit 1
           fi
-          test -s "$dest/From-FACEIT-to-Legend.pck"
+          test -s "$dest/ESPORTS-CAREER-SIMULATOR.pck"
           zip -qr "$dest/source.zip" . -x ".git/*" ".godot/*" ".import/*" "build/*"
-          sha256sum "$dest/From-FACEIT-to-Legend.pck" "$dest/source.zip" > "$dest/SHA256SUMS"
+          sha256sum "$dest/ESPORTS-CAREER-SIMULATOR.pck" "$dest/source.zip" > "$dest/SHA256SUMS"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: From-FACEIT-to-Legend-Godot-4.8-build-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
+          name: ESPORTS-CAREER-SIMULATOR-Godot-4.8-build-${{ github.sha }}${{ matrix.target == 'windows' && '-local' || '' }}
           path: ${{ runner.temp }}/godot-build-only/
           if-no-files-found: error
           retention-days: 7

@@ -1,30 +1,36 @@
 extends RefCounted
-const BASE := "https://github.com/mirsh1b/From-FACEIT-to-Legend/releases/"
+const REPOSITORY := "mirsh1b/ESPORTS-CAREER-SIMULATOR"
+const BASE := "https://github.com/"+REPOSITORY+"/releases/"
 # Distribution policy only. Login, installation roots and account rights are separate.
 const STABLE_ACCOUNTS := ["artem666","soul"]
 const LEGACY_ROOT := "user://versions"
 static var active_account := ""
 # Wire identifiers are immutable for old launchers and signed-off release manifests.
 const FILES := ["NextRound.exe", "NextRound.pck"]
-const PRODUCT_NAME := "From FACEIT to Legend"
+const PRODUCT_NAME := "ESPORTS CAREER SIMULATOR"
+const PREVIOUS_NAME := "From FACEIT to Legend"
+const ECS_FILES := {"NextRound.exe":"ESPORTS-CAREER-SIMULATOR.exe","NextRound.pck":"ESPORTS-CAREER-SIMULATOR.pck"}
 const BRAND_FILES := {"NextRound.exe":"From-FACEIT-to-Legend.exe","NextRound.pck":"From-FACEIT-to-Legend.pck"}
 const PatchData = preload("res://patch_data.gd")
 
 static func asset_name(m: Dictionary, name: String) -> String:
+	if m.get("ecs_assets")==true: return str(ECS_FILES.get(name,name))
 	return str(BRAND_FILES.get(name,name)) if m.get("brand_assets")==true else name
 
 # Previously downloaded or paused legacy files remain usable. Never rename
 # a live executable or duplicate a career merely to change a display name.
 static func file_path(folder: String, m: Dictionary, name: String) -> String:
-	var branded := folder.path_join(asset_name(m,name))
-	var legacy := folder.path_join(name)
-	# Rollback to an older launcher must still find files in its original
-	# portable installation. Fresh branded installations use the new names.
-	if OS.get_name()=="Windows" and not OS.has_feature("editor") and folder.get_base_dir().get_file()=="NextRound" and not FileAccess.file_exists(branded) and not FileAccess.file_exists(branded+".part"):
-		return legacy
-	if branded!=legacy and not FileAccess.file_exists(branded) and not FileAccess.file_exists(branded+".part") and (FileAccess.file_exists(legacy) or FileAccess.file_exists(legacy+".part")):
-		return legacy
-	return branded
+	var preferred := asset_name(m,name)
+	var install := folder.get_base_dir().get_file()
+	if install=="NextRound":
+		preferred=name
+	elif install==PREVIOUS_NAME or install.begins_with(PREVIOUS_NAME+" - "):
+		# Keep the previous launcher able to start this installation.
+		preferred=str(BRAND_FILES.get(name,name)) if m.get("brand_assets")==true else name
+	for file: String in [preferred,BRAND_FILES.get(name,name),name,ECS_FILES.get(name,name)]:
+		var path := folder.path_join(file)
+		if FileAccess.file_exists(path) or FileAccess.file_exists(path+".part"): return path
+	return folder.path_join(preferred)
 
 static func hex(value: String, length: int) -> bool:
 	if value.length() != length: return false
@@ -59,21 +65,31 @@ static func account_path(name: String) -> String:
 	if active_account in ["artem666","soul"]: return ("user://accounts/"+active_account).path_join(name)
 	return "user://".path_join(name)
 
+static func portable_root(parent: String, account: String) -> String:
+	# Never merge the private per-account roots with the shared installation.
+	var suffix := " - "+account if account in STABLE_ACCOUNTS else ""
+	var current := parent.path_join(PRODUCT_NAME+suffix)
+	var previous := parent.path_join(PREVIOUS_NAME+suffix)
+	# A player may have created an empty folder under the new name. Prefer
+	# actual receipts (including a paused install) over an empty directory.
+	for marker in ["current.json","current.bak","pending-update.json","legacy-migrated.json"]:
+		if FileAccess.file_exists(current.path_join(marker)): return current
+	if suffix.is_empty():
+		var legacy := parent.path_join("NextRound")
+		# Preserve the previous launcher's precedence if both roots exist.
+		if DirAccess.dir_exists_absolute(legacy) and not FileAccess.file_exists(previous.path_join("current.json")):
+			return legacy
+	return previous if DirAccess.dir_exists_absolute(previous) else current
+
 static func root() -> String:
 	if active_account in ["artem666","soul"]:
 		if OS.get_name()=="Windows" and not OS.has_feature("editor"):
-			return OS.get_executable_path().get_base_dir().path_join("From FACEIT to Legend - "+active_account)
+			return portable_root(OS.get_executable_path().get_base_dir(),active_account)
 		return account_path("versions")
 	if OS.has_environment("NR_LAUNCHER_TEST") and not OS.get_environment("NR_TEST_INSTALL_ROOT").is_empty():
 		return OS.get_environment("NR_TEST_INSTALL_ROOT")
 	if OS.get_name()=="Windows" and not OS.has_feature("editor"):
-		var parent := OS.get_executable_path().get_base_dir()
-		var branded := parent.path_join(PRODUCT_NAME)
-		var legacy := parent.path_join("NextRound")
-		# Existing portable installations keep their single authoritative root.
-		if DirAccess.dir_exists_absolute(legacy) and not FileAccess.file_exists(branded.path_join("current.json")):
-			return legacy
-		return branded
+		return portable_root(OS.get_executable_path().get_base_dir(),active_account)
 	return LEGACY_ROOT
 
 static func state_path(name: String) -> String:
@@ -139,9 +155,10 @@ static func migrate_legacy() -> Dictionary:
 		if DirAccess.make_dir_recursive_absolute(folder)!=OK:
 			return {"ok":false,"error":"Не удалось перенести незавершённый патч"}
 		for name: String in ["NextRound.exe","NextRound.pck","NextRound.exe.part","NextRound.pck.part"]:
-			var source := legacy_directory(pending).path_join(name)
 			var base_name: String = name.trim_suffix(".part")
-			var target := file_path(folder,pending,base_name)+(".part" if name.ends_with(".part") else "")
+			var suffix := ".part" if name.ends_with(".part") else ""
+			var source := file_path(legacy_directory(pending),pending,base_name)+suffix
+			var target := file_path(folder,pending,base_name)+suffix
 			if not FileAccess.file_exists(source) or FileAccess.file_exists(target): continue
 			var temp := target+".migration"
 			if DirAccess.copy_absolute(source,temp)!=OK or DirAccess.rename_absolute(temp,target)!=OK:

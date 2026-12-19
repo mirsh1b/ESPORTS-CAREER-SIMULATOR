@@ -406,6 +406,8 @@ var room_buy := "AUTO"
 var room_pause_button: Button
 var room_economy_label: Label
 const ROOM_TABLE_SIZE := InterfaceUI.TextReadability.CONTROL_TEXT
+const ROOM_TABLE_FONT := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
+const ROOM_COLUMN_GAP := 11
 enum RoomColumn { PLAYER, ROLE, KILLS, DEATHS, ASSISTS, ADR, HS_PERCENT, RATING, GEAR }
 var room_cells: Array = []
 var room_rows: Array[Control] = []
@@ -3677,9 +3679,9 @@ func _match_team_name(side: int) -> String:
 	return FaceitTeamName.label(team,"Твоя команда" if side==0 else "Соперники")
 
 
-func _match_metric(value: String, width: float, color: Color, font: Font) -> Label:
+func _match_metric(value: String, width: float, color: Color) -> Label:
 	var cell := _label(value, ROOM_TABLE_SIZE, color, false)
-	cell.add_theme_font_override("font", font)
+	cell.add_theme_font_override("font", ROOM_TABLE_FONT)
 	cell.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
 	cell.custom_minimum_size.x = width
 	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3730,14 +3732,12 @@ func _build_live_board(parent: Control) -> void:
 	var lobby: Dictionary = room_result.get("lobby", {})
 	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
 	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","GEAR / CASH"]
-	var row_font := parent.get_theme_font("font", "Label")
-	var header_font := InterfaceUI.strong_font(row_font)
 	# Reserve the same space on both teams, including during live updates.
 	var samples := ["SUPPORT", "99", "99", "99", "999.9", "100%", "9.99", "M4A1-S · $16000 · S"]
 	var widths: Array[float] = []
 	for j in range(headings.size()):
-		var title_width := header_font.get_string_size(_t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
-		var value_width := row_font.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+		var title_width := ROOM_TABLE_FONT.get_string_size(_t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
+		var value_width := ROOM_TABLE_FONT.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
 		widths.append(ceilf(maxf(title_width, value_width)) + 8.0)
 	var compact := InterfaceUI.workspace_size(self).y<=800.0
 	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
@@ -3750,7 +3750,7 @@ func _build_live_board(parent: Control) -> void:
 	parent.add_child(boards)
 	for side in range(2):
 		var box := _match_panel(boards)
-		box.add_theme_constant_override("separation",1 if compact else 3)
+		box.add_theme_constant_override("separation",4 if compact else 7)
 		var margin := box.get_parent() as MarginContainer
 		var frame := margin.get_parent() as PanelContainer
 		var frame_skin := _room_table_skin(Color("#161616"),Color("#353535"))
@@ -3762,12 +3762,12 @@ func _build_live_board(parent: Control) -> void:
 		box.add_child(heading)
 		heading.add_child(VisualAssets.view(VisualAssets.logo(_match_team_name(side)), Vector2(26,26)))
 		var name := _label(_match_team_name(side), ROOM_TABLE_SIZE, Color("#f0f0f0"), false)
-		name.add_theme_font_override("font", header_font)
+		name.add_theme_font_override("font", ROOM_TABLE_FONT)
 		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		heading.add_child(name)
 		var side_label:=_label("ВАША КОМАНДА" if side == 0 else "СОПЕРНИКИ", ROOM_TABLE_SIZE, Broadcast.team_tint(side,_room_our_ct()), false)
-		side_label.add_theme_font_override("font", header_font)
+		side_label.add_theme_font_override("font", ROOM_TABLE_FONT)
 		side_label.name="RoomBoardSide%d"%side
 		heading.add_child(side_label)
 		if not match_busy:
@@ -3775,15 +3775,15 @@ func _build_live_board(parent: Control) -> void:
 			var enemy_score:=int(room_result.get("enemy_score",-1))
 			Matchroom.ResultBadge.make(heading,own_score if side==0 else enemy_score,enemy_score if side==0 else own_score,ui_language=="ru")
 		var columns := HBoxContainer.new()
-		columns.add_theme_constant_override("separation", 5)
+		columns.add_theme_constant_override("separation", ROOM_COLUMN_GAP)
 		box.add_child(columns)
-		var player_heading := _match_metric("PLAYER / ELO", 140, Color("#a8a8a8"), header_font)
+		var player_heading := _match_metric("PLAYER / ELO", 140, Color("#a8a8a8"))
 		player_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		player_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		columns.add_child(player_heading)
 		for j in range(headings.size()):
 			var stat: int = j + 1 # Player identity occupies the first column.
-			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if stat == RoomColumn.KILLS else Color("#a8a8a8"), header_font)
+			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if stat == RoomColumn.KILLS else Color("#a8a8a8"))
 			if stat in [RoomColumn.KILLS, RoomColumn.HS_PERCENT]:
 				column.tooltip_text = "По убыванию убийств, затем ADR" if stat == RoomColumn.KILLS else "Доля убийств в голову"
 				column.accessibility_name = column.tooltip_text
@@ -3793,7 +3793,7 @@ func _build_live_board(parent: Control) -> void:
 			var p: Dictionary = board[i]
 			var own := str(p["id"]) == "you"
 			var row_panel := PanelContainer.new()
-			var row_skin := _room_table_skin(Color("#302117") if own else (Color("#202020") if i%2==0 else Color("#1a1a1a")),Color("#353535"),1 if compact else 2)
+			var row_skin := _room_table_skin(Color("#302117") if own else (Color("#202020") if i%2==0 else Color("#1a1a1a")),Color("#353535"),4 if compact else 7)
 			row_skin.border_width_bottom=1
 			if own:
 				row_skin.border_width_left=3
@@ -3802,7 +3802,7 @@ func _build_live_board(parent: Control) -> void:
 			row_panel.set_meta("faceit_flat_score_row",true)
 			box.add_child(row_panel)
 			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 5)
+			row.add_theme_constant_override("separation", ROOM_COLUMN_GAP)
 			row_panel.add_child(row)
 			var team: Array = lobby.get("ours" if side == 0 else "theirs", [])
 			var snapshot: Dictionary = team[i%5] if team.size() == 5 else {}
@@ -3810,11 +3810,9 @@ func _build_live_board(parent: Control) -> void:
 			var party: Dictionary=parties.get(identity,{})
 			var player := _profile_button(identity, Matchroom.MatchParties.prefix(party)+str(p["name"]), 24, 140)
 			ClubBadge.attach_recorded(self,player,p,lobby)
-			# Ten compact roster rows must fit above the fold at 1280x720.
-			# Two pixels per row recover 20px without hiding player statistics.
 			player.custom_minimum_size.y = 24 if compact else 30
 			player.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
-			player.add_theme_font_override("font", row_font)
+			player.add_theme_font_override("font", ROOM_TABLE_FONT)
 			player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			player.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
 			player.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
@@ -3841,7 +3839,7 @@ func _build_live_board(parent: Control) -> void:
 			var cells: Array[Control] = [player]
 			for j in range(widths.size()):
 				var muted := (j + 1) in [RoomColumn.ROLE, RoomColumn.GEAR]
-				var cell := _match_metric("—", widths[j], Color("#a8a8a8") if muted else Color("#eeeeee"), row_font)
+				var cell := _match_metric("—", widths[j], Color("#a8a8a8") if muted else Color("#eeeeee"))
 				row.add_child(cell)
 				cells.append(cell)
 			room_cells.append(cells)

@@ -1,20 +1,24 @@
 extends Control
+
+const CareerColors = preload("res://scripts/career_ui/colors.gd")
+const CareerShell = preload("res://scripts/career_ui/shell.gd")
+const RestDialog = preload("res://scripts/calendar/rest_dialog.gd")
+const MonthView = preload("res://scripts/calendar/month_view.gd")
+const RoleDialog = preload("res://scripts/faceit/role_dialog.gd")
+const IncidentDialog = preload("res://scripts/faceit/incident_dialog.gd")
+const QueueView = preload("res://scripts/faceit/queue_view.gd")
+const MatchBoard = preload("res://scripts/faceit/match_board.gd")
+const MatchRoomView = preload("res://scripts/faceit/match_room.gd")
+const TrainingView = preload("res://scripts/training/training_view.gd")
+const PageRouter = preload("res://scripts/career_ui/page_router.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
 const DMProgress = preload("res://scripts/dm_progress.gd")
 const MorningSkipSpeed = preload("res://scripts/morning_skip_speed.gd")
 const LiveCenter = preload("res://scripts/faceit_live_center.gd")
-const FaceitTeamName = preload("res://scripts/faceit_team_name.gd")
 const ProfileLiveMatch = preload("res://scripts/profile_live_match.gd")
 const AgeUI = preload("res://scripts/player_age_ui.gd")
-const GameBrand = preload("res://scripts/game_brand.gd")
-const Matchroom = preload("res://scripts/matchroom_layout.gd")
-const MatchChatUI = preload("res://scripts/faceit_match_chat_ui.gd")
 const Broadcast = preload("res://scripts/matchroom_broadcast.gd")
-const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
-const Chemistry = preload("res://scripts/team_chemistry.gd")
-const CTPositions = preload("res://scripts/ct_positions.gd")
-const PersonalNews = preload("res://scripts/personal_news.gd")
 const MatchAnalysis = preload("res://scripts/match_analysis.gd")
 const Memories = preload("res://scripts/career_memories.gd")
 const PlayerMail = preload("res://scripts/player_mail.gd")
@@ -32,7 +36,6 @@ const CaptainLFG = preload("res://scripts/faceit_party_recruitment.gd")
 const NPCActivity = preload("res://scripts/npc_activity.gd")
 const SharedQueue = preload("res://scripts/shared_faceit_queue.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
-const VirtualHistory=preload("res://scripts/virtual_history_page.gd")
 const MemoryWatch=preload("res://scripts/runtime_memory_watch.gd")
 const MemoryNativeIcons=preload("res://scripts/ui_native_icons.gd")
 const MemoryBrowserArt=preload("res://scripts/browser_site_art.gd")
@@ -41,9 +44,6 @@ const MemoryDMArt=preload("res://scripts/dm_loadout_art.gd")
 var memory_watch: MemoryWatch
 const Respect = preload("res://scripts/player_respect.gd")
 
-const ProStatsUI = preload("res://scripts/pro_stats_ui.gd")
-const HLTVScene = preload("res://scripts/hltv_scene_ui.gd")
-const HLTVTeams = preload("res://scripts/hltv_teams/controller.gd")
 const ProLiveUI = preload("res://scripts/pro_live_match_ui.gd")
 
 const CyberDesign = preload("res://scripts/cyber_design.gd")
@@ -55,7 +55,6 @@ var browser_shell: VBoxContainer
 var browser_state := {}
 var cyber_dashboard_script
 var cyber_dashboard_checked := false
-const AmateurCircuit = preload("res://scripts/amateur_circuit.gd")
 const ContractsWorkspace = preload("res://scripts/contracts_workspace.gd")
 const CyberCareer = preload("res://scripts/cyber_career_ui.gd")
 
@@ -70,15 +69,12 @@ const Form = preload("res://scripts/player_form.gd")
 const RecoveryMeter = preload("res://scripts/recovery_meter.gd")
 
 const GameData = preload("res://scripts/game_data.gd")
-const LivingWorld = preload("res://scripts/living_world.gd")
 const Generations = preload("res://scripts/npc_generations.gd")
 const MatchSimulator = preload("res://scripts/match_simulator.gd")
 const ComputeScheduler = preload("res://scripts/compute_scheduler.gd")
 const MatchFormat = preload("res://scripts/match_score_rules.gd")
-const RoundTimeline = preload("res://scripts/match_round_timeline.gd")
 const MatchIncidents = preload("res://scripts/match_incidents.gd")
 const FaceitWorld = preload("res://scripts/faceit_world.gd")
-const NPCParties = preload("res://scripts/npc_parties.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const LinkConnections = preload("res://scripts/link_faceit_connections.gd")
 const BoostEvidence = preload("res://scripts/identity_boost_evidence.gd")
@@ -90,12 +86,9 @@ const OrdinaryClockPrefs = preload("res://scripts/ordinary_clock_prefs.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
 var role_choice_window: Window
-const CareerStats = preload("res://scripts/career_stats.gd")
-const StatsUI = preload("res://scripts/stats_ui.gd")
 const MatchmakingDesign = preload("res://scripts/faceit_matchmaking_design.gd")
 const ProCareer = preload("res://scripts/pro_career.gd")
 const ClubMarket = preload("res://scripts/club_market.gd")
-const ClubMarketUI = preload("res://scripts/club_market_ui.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const GameSettings = preload("res://scripts/game_settings.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
@@ -112,7 +105,6 @@ const Aim = preload("res://scripts/aim_hub.gd")
 const AimUI = preload("res://scripts/aim_hub_ui.gd")
 const AimDevelopmentUI = preload("res://scripts/aim_development_ui.gd")
 const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
-const AimSkillsBoard = preload("res://scripts/aim_skills_board.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const DMUI = preload("res://scripts/cybershoke_ui.gd")
 const DMLive = preload("res://scripts/dm_live.gd")
@@ -160,8 +152,6 @@ const Roles = preload("res://scripts/role_system.gd")
 const Tournaments = preload("res://scripts/tournaments.gd")
 const TournamentUI = preload("res://scripts/tournament_ui.gd")
 const Awards = preload("res://scripts/annual_awards.gd")
-const AwardsUI = preload("res://scripts/awards_ui.gd")
-const FaceitSeasonUI = preload("res://scripts/faceit_season_ui.gd")
 var faceit_award_season := 0
 var awards_year := 0
 const LiveFaceit = preload("res://scripts/live_faceit.gd")
@@ -176,8 +166,8 @@ const MUTED := InterfaceUI.MUTED
 const FAINT := InterfaceUI.FAINT
 const ACCENT := InterfaceUI.ACCENT
 const ACCENT_DARK := InterfaceUI.ACCENT_DARK
-const RED := Color(0.96, 0.31, 0.34, 1.0)
-const BLUE := Color(0.30, 0.70, 0.96, 1.0)
+const RED := CareerColors.RED
+const BLUE := CareerColors.BLUE
 
 var career: Dictionary = {}
 var live_world := LiveFaceit.new()
@@ -218,13 +208,11 @@ var pro_live_skip_requested := false
 # Ordinary career time, not the independent DM/ROOM/Next Morning clocks.
 const CLOCK_SPEEDS := [1.0, 5.0]
 const DM_WATCH_SPEEDS := [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0]
-const DM_EXTRA_SPEED := 3.0
 const CLOCK_MAX_SPEED := 0.0 # No artificial delay; each transaction still advances three minutes.
 var _max_pacing := preload("res://scripts/calendar/max_clock_pacing.gd").new()
 const CLOCK_FALLBACK_SPEED := 1.0
 const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
 const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
-const MORNING_STEP_INTERVAL := MorningSkipSpeed.STEP_INTERVAL
 const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
 const MORNING_CANCEL_WINDOW_MS := 250
 var morning_stop_button: MorningStopButton
@@ -246,7 +234,7 @@ var _morning_ui_trace: Dictionary = {}
 var _clock_date_day := -1
 var _clock_date_language := ""
 var _clock_date_caption := ""
-const ROOM_CLOCK_SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
+const ROOM_CLOCK_SPEEDS := MatchRoomView.ROOM_CLOCK_SPEEDS
 const CLOCK_MINUTES_PER_SECOND := 5.0
 var clock_running := false
 var clock_speed := 1.0
@@ -347,6 +335,7 @@ var party_idle: Dictionary = {}
 # Transient like the existing lobby membership; never resurrect a stale party on reload.
 var npc_party_host: Dictionary = {}
 const NpcPartyDecisions = preload("res://scripts/npc_party_decisions.gd")
+const NpcPartySession = preload("res://scripts/faceit/npc_party_session.gd")
 var social_contact_id := ""
 var social_notice := ""
 var match_friend_notice := ""
@@ -406,7 +395,7 @@ var queue_cancel_refresh := true
 var queue_search_info: Dictionary = {}
 var queue_decline_note := ""
 var match_pacing_scale := 1.0 # Regression tests can accelerate waits without changing the state machine.
-const REST_SPEEDS := [0, 1, 2, 4]
+const REST_SPEEDS := RestDialog.REST_SPEEDS
 var rest_speed := 0 # No artificial timer at maximum speed.
 var room_stage := "WARMUP"
 var role_selecting := false
@@ -425,10 +414,6 @@ var room_tactic := "AUTO_META"
 var room_buy := "AUTO"
 var room_pause_button: Button
 var room_economy_label: Label
-const ROOM_TABLE_SIZE := InterfaceUI.TextReadability.CONTROL_TEXT
-const ROOM_TABLE_FONT := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
-const ROOM_COLUMN_GAP := 11
-enum RoomColumn { PLAYER, ROLE, KILLS, DEATHS, ASSISTS, ADR, HS_PERCENT, RATING, GEAR }
 var room_cells: Array = []
 var room_rows: Array[Control] = []
 var room_journal: TextEdit
@@ -438,7 +423,8 @@ var room_timeline_round := -1
 var room_details_open := false
 const SEARCH_STEP_MINUTES := SharedQueue.POLL_MINUTES
 const SEARCH_LIMIT_MINUTES := SharedQueue.MAX_WAIT_MINUTES
-const ACCEPT_SECONDS := 15
+const MatchOffer = preload("res://scripts/faceit/match_offer.gd")
+const ACCEPT_SECONDS := MatchOffer.ACCEPT_SECONDS
 const WARMUP_SECONDS := 4.0
 const ROUND_SECONDS := 1.0
 const BREAK_SECONDS := 3.0
@@ -446,9 +432,7 @@ const AIM_WARMUP_SECONDS := 3.2
 const AIM_ROUND_SECONDS := 0.86
 const AIM_BREAK_SECONDS := 2.4
 const AIM_RESULT_SECONDS := 0.75
-const FACEIT_ORANGE := Color(1.0, 0.43, 0.14)
-
-
+const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
 
 var startup_finished := false
@@ -600,233 +584,8 @@ func _initialize_career_market() -> void:
 
 
 func _build_shell() -> void:
-	var background := ColorRect.new()
-	shell_background = background
-	background.color = CyberDesign.BG
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(background)
+	CareerShell.build(self)
 
-	var workspace := VBoxContainer.new()
-	workspace.name = "CareerWorkspace"
-	workspace.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	workspace.add_theme_constant_override("separation", 0)
-	add_child(workspace)
-	var shell := HBoxContainer.new()
-	shell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	shell.add_theme_constant_override("separation", 0)
-	workspace.add_child(shell)
-
-	var sidebar := PanelContainer.new()
-	shell_sidebar = sidebar
-	sidebar.custom_minimum_size = Vector2(184, 0)
-	sidebar.add_theme_stylebox_override("panel", _make_style(Color("#0d1626"), Color("#2a394f"), 0))
-	shell.add_child(sidebar)
-
-	var side_margin := MarginContainer.new()
-	side_margin.add_theme_constant_override("margin_left", 10)
-	side_margin.add_theme_constant_override("margin_right", 10)
-	side_margin.add_theme_constant_override("margin_top", 12)
-	side_margin.add_theme_constant_override("margin_bottom", 10)
-	var side_scroll := ScrollContainer.new()
-	career_sidebar = side_scroll
-	side_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	side_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sidebar.add_child(side_scroll)
-	side_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side_margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side_scroll.add_child(side_margin)
-
-	var side_column := VBoxContainer.new()
-	side_column.add_theme_constant_override("separation", 4)
-	side_margin.add_child(side_column)
-
-	var brand := GameBrand.view(Vector2(0,64),false,"CareerBrand")
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	side_column.add_child(brand)
-
-	var site_brand := _label("HLTV",30,Color("#91bfff"),true)
-	site_brand.name="PlatformSidebarBrand"
-	site_brand.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	site_brand.hide()
-	side_column.add_child(site_brand)
-	var brand_rule := HSeparator.new()
-	brand_rule.add_theme_stylebox_override("separator", InterfaceUI.surface(Color("#2a394f"), Color("#2a394f"), 0))
-	side_column.add_child(brand_rule)
-
-	var nav_items := InterfaceUI.NAV_ITEMS
-	for page in CyberDesign.NAV:
-		var page_id := str(page)
-		var caption := _t("MY PROFILE") if page_id == "PROFILE" else _t(page_id)
-		for item in nav_items:
-			if item[0] == page_id:
-				caption = str(item[2] if ui_language == "ru" else item[1])
-				break
-		if page_id == "PROFILE":
-			caption = "МОЙ LINK"
-		elif page_id == "MARKET":
-			caption = "РЫНОК КЛУБОВ"
-		elif page_id == "NEWS":
-			caption = "ЛИЧНЫЕ СОБЫТИЯ"
-		elif page_id == "CAREER":
-			caption = "КОНТРАКТЫ"
-		elif page_id == "SCENE":
-			caption = "КОМАНДЫ"
-		elif page_id == "CLUBS":
-			caption = "РЕЙТИНГ КЛУБОВ"
-		elif page_id == "PRO_STATS":
-			caption = "СТАТИСТИКА"
-		elif page_id == "LIVE":
-			caption = "LIVE"
-		elif page_id == "MENU":
-			caption = _t("SETTINGS")
-		var callback := Callable(self,"_open_link_identity").bind("you") if page_id=="PROFILE" else Callable(self,"_open_career_page").bind(page_id)
-		var nav_button := _button("", callback, false)
-		nav_button.name = "CareerNav" + page_id
-		nav_button.text = caption
-		nav_button.tooltip_text = nav_button.text
-		nav_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		nav_button.custom_minimum_size = Vector2(0, 35)
-		nav_button.clip_text = true
-		nav_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		nav_button.add_theme_font_size_override("font_size", InterfaceUI.TextReadability.CONTROL_TEXT)
-		nav_button.add_theme_constant_override("h_separation", 7)
-		nav_button.add_theme_constant_override("icon_max_width", 18)
-		nav_buttons[page_id] = nav_button
-		side_column.add_child(nav_button)
-		nav_button.visible = page_id in BrowserShell.local_pages(active_page)
-		_style_nav(nav_button, page_id, page_id == active_page)
-
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	side_column.add_child(spacer)
-
-	var footer_card := _card(side_column, "PLAYER STATUS", "", 84)
-	# The global browser status line is now the sole persistent status strip.
-	(footer_card.get_parent().get_parent() as Control).hide()
-	career_status_label = _label(InterfaceUI.career_status(ContractData.status(career),ui_language), 13, ACCENT, true)
-	footer_card.add_child(career_status_label)
-
-	faceit_sidebar = ScrollContainer.new()
-	faceit_sidebar.name = "FaceitSidebar"
-	faceit_sidebar.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	faceit_sidebar.hide()
-	sidebar.add_child(faceit_sidebar)
-
-	var main_column := VBoxContainer.new()
-	main_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	main_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_column.add_theme_constant_override("separation", 0)
-	shell.add_child(main_column)
-	browser_shell = BrowserShell.new()
-	workspace.add_child(browser_shell)
-	workspace.move_child(browser_shell, 0)
-	browser_shell.setup(self,browser_state)
-
-	var topbar := PanelContainer.new()
-	shell_topbar = topbar
-	topbar.custom_minimum_size = Vector2(0, 34)
-	topbar.add_theme_stylebox_override("panel", _make_style(Color("#111b2b"), Color("#2a394f"), 0))
-	main_column.add_child(topbar)
-
-	var top_margin := MarginContainer.new()
-	top_margin.add_theme_constant_override("margin_left", 14)
-	top_margin.add_theme_constant_override("margin_right", 14)
-	top_margin.add_theme_constant_override("margin_top", 5)
-	top_margin.add_theme_constant_override("margin_bottom", 5)
-	topbar.add_child(top_margin)
-
-	var top_row := HBoxContainer.new()
-	career_top = top_row
-	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_row.add_theme_constant_override("separation", 8)
-	top_margin.add_child(top_row)
-
-	top_title = _label("CAREER HUB", 17, TEXT, true)
-	top_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_row.add_child(top_title)
-
-	top_title.clip_text = true
-	faceit_top = HBoxContainer.new()
-	faceit_top.name = "FaceitTopbar"
-	faceit_top.add_theme_constant_override("separation",8)
-	faceit_top.hide()
-	top_margin.add_child(faceit_top)
-	faceit_top.alignment = BoxContainer.ALIGNMENT_END
-
-	# One persistent clock, outside both workspace headers and page contents.
-	var time_panel := PanelContainer.new()
-	time_panel.name = "GlobalTimeControls"
-	time_panel.add_theme_stylebox_override("panel", _make_style(Color("#090e19"), Color("#2a394f"), 0))
-	workspace.add_child(time_panel)
-	workspace.move_child(time_panel, 1)
-	var time_margin := MarginContainer.new()
-	time_margin.add_theme_constant_override("margin_left", 12)
-	time_margin.add_theme_constant_override("margin_right", 12)
-	time_margin.add_theme_constant_override("margin_top", 3)
-	time_margin.add_theme_constant_override("margin_bottom", 3)
-	time_panel.add_child(time_margin)
-	var time_row := HFlowContainer.new()
-	time_row.add_theme_constant_override("h_separation", 6)
-	time_row.add_theme_constant_override("v_separation", 4)
-	time_margin.add_child(time_row)
-	global_clock_status = _label("", 17, Color("#c7d7e5"), true)
-	global_clock_status.name = "GlobalTimeStatus"
-	global_clock_status.custom_minimum_size.x = 150
-	time_row.add_child(global_clock_status)
-	_build_clock_controls(time_row, true)
-	if is_instance_valid(Soundtrack.mini_player):
-		var radio := _button("♫",Callable(Soundtrack,"toggle_radio"),false)
-		radio.tooltip_text = "Радио · F8"
-		radio.custom_minimum_size.x = 36.0
-		radio.name="GlobalRadio"
-		time_row.add_child(radio)
-		Soundtrack.set_radio_embedded(true)
-
-	fixed_page_bar = VBoxContainer.new()
-	fixed_page_bar.name = "FixedPageBar"
-	fixed_page_bar.add_theme_constant_override("separation",4)
-	fixed_page_bar.hide()
-	main_column.add_child(fixed_page_bar)
-	var scroll := ScrollContainer.new()
-	page_scroll = scroll
-	scroll.name = "PageScroll"
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	main_column.add_child(scroll)
-
-	var content_margin := MarginContainer.new()
-	content_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content_margin.add_theme_constant_override("margin_left", 14)
-	content_margin.add_theme_constant_override("margin_right", 14)
-	content_margin.add_theme_constant_override("margin_top", 12)
-	content_margin.add_theme_constant_override("margin_bottom", 8)
-	scroll.add_child(content_margin)
-
-	page_container = VBoxContainer.new()
-	page_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page_container.add_theme_constant_override("separation", 6)
-	content_margin.add_child(page_container)
-	page_scroll.resized.connect(_cyber_resize)
-
-
-func _style_nav(button: Button, page_id: String, selected: bool) -> void:
-	# Each button owns its overrides; unchanged selection does not need new StyleBoxes.
-	var accent := CyberDesign.page_accent(page_id)
-	var signature := "%s:%s:%s" % [page_id,str(selected),accent.to_html()]
-	if str(button.get_meta("career_nav_style",""))==signature: return
-	button.set_meta("career_nav_style",signature)
-	button.icon = CyberDesign.profile_icon() if page_id=="PROFILE" else VisualAssets.nav_icon("STATS" if page_id=="PRO_STATS" else page_id, false)
-	button.add_theme_stylebox_override("normal", CyberDesign.navigation(selected, false,accent))
-	button.add_theme_stylebox_override("hover", CyberDesign.navigation(selected, true,accent))
-	button.add_theme_stylebox_override("pressed", CyberDesign.navigation(true, true,accent))
-	button.add_theme_color_override("font_color", accent if selected else TEXT)
-	button.add_theme_color_override("font_hover_color", accent)
-	button.add_theme_color_override("font_pressed_color", accent)
-	button.add_theme_color_override("icon_normal_color", accent if selected else Color.WHITE)
-	button.add_theme_color_override("icon_hover_color", Color.WHITE)
-	button.add_theme_color_override("icon_pressed_color", Color.WHITE)
 
 # Only actual navigation changes get a transition. A clock refresh, search
 # filter, or match tick must not repeatedly dim the live workspace.
@@ -925,208 +684,8 @@ func _show_page(page_id: String) -> void:
 		Motion.reset(page_container)
 	_clear_orphan_chat_navigation()
 	_clear_fixed_page_bar()
-	# Drop dashboard references before detaching outgoing page controls.
-	calendar_dashboard.clear()
-	calendar_status_label=null
-	calendar_progress_label=null
-	calendar_energy_bar=null
-	calendar_condition_label=null
-	calendar_fatigue_bar=null
-	calendar_strain_meter=null
-	map_cards.clear()
-	map_picker_ref = null
-	find_match_button = null
-	match_status_label = null
-	queue_count_label = null
-	queue_console.clear()
-	room_score_label = null
-	room_phase_label = null
-	room_note_label = null
-	room_position_label = null
-	room_pause_button = null
-	room_economy_label = null
-	room_cells.clear()
-	room_rows.clear()
-	room_journal = null
-	room_journal_round = -1
-	room_timeline = null
-	room_timeline_round = -1
-	for child in page_container.get_children():
-		page_container.remove_child(child)
-		child.queue_free()
-	# Keep page chrome compact on every workspace; preserve native font sizes.
-	# Long data is paginated by its own controls, never clipped here.
-	var compact_margin:=page_container.get_parent() as MarginContainer
-	var short_screen:=get_viewport_rect().size.y<820.0
-	compact_margin.add_theme_constant_override("margin_top",4 if short_screen or room_open else 8)
-	compact_margin.add_theme_constant_override("margin_bottom",4 if short_screen or room_open else 6)
-	page_container.add_theme_constant_override("separation",5 if short_screen or room_open else 7)
-	fixed_page_bar.add_theme_constant_override("separation",3 if short_screen or room_open else 5)
-	# Fill the available height only for the records workspace. Reset when
-	# leaving it so other pages keep their established scrolling layout.
-	var fill_records := page_id=="CYBERSHOKE" and dm_tab=="RECORDS"
-	page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL if fill_records else Control.SIZE_FILL
-	var content_margin := page_container.get_parent() as MarginContainer
-	content_margin.size_flags_vertical=Control.SIZE_EXPAND_FILL if fill_records else Control.SIZE_FILL
-	# Detach the outgoing controls before propagating the incoming site theme.
-	_apply_page_theme(page_id)
-	# Standalone sites do not need an empty or unrelated career sidebar.
-	var local_pages: Array = BrowserShell.local_pages(page_id)
-	var site_brand := career_sidebar.find_child("PlatformSidebarBrand",true,false) as Label
-	var old_brand := career_sidebar.find_child("CareerBrand",true,false) as Control
-	if is_instance_valid(site_brand):
-		site_brand.text="HLTV"
-		site_brand.add_theme_color_override("font_color",CyberDesign.page_accent(page_id))
-		site_brand.visible=not faceit_workspace and not local_pages.is_empty()
-	if is_instance_valid(old_brand): old_brand.hide()
-	shell_sidebar.visible = (FaceitAccounts.signed_in(career) and not faceit_login_required) if faceit_workspace else not local_pages.is_empty()
-	shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET"]
-	if page_id=="OVERVIEW":
-		shell_background.color=Color("#101722")
-		page_scroll.add_theme_stylebox_override("panel",_make_style(Color("#101722"),Color("#101722"),0))
-	if page_id in ["AIM","TRAINING"]:
-		shell_background.color = AimUI.BG
-		page_container.theme = AimUI.platform_theme()
-		page_scroll.theme = AimUI.platform_theme()
-		page_scroll.add_theme_stylebox_override("panel",_make_style(AimUI.BG,AimUI.BG,0))
-
-	if page_id == "CYBERSHOKE":
-		shell_background.color = DMUI.BG
-		page_container.theme = DMUI.platform_theme()
-		page_scroll.theme = DMUI.platform_theme()
-		page_scroll.add_theme_stylebox_override("panel",_make_style(DMUI.BG,DMUI.BG,0))
-
-	if page_id == "DARKNET":
-		var site = load("res://scripts/darknet_ui.gd")
-		shell_background.color = site.BG
-		page_container.theme = site.platform_theme()
-		page_scroll.theme = page_container.theme
-		page_scroll.add_theme_stylebox_override("panel",_make_style(site.BG,site.BG,0))
-
-	if page_id == "SKIN_MARKET":
-		var skins_site=load("res://scripts/skin_market_ui.gd")
-		shell_background.color=skins_site.BG
-		page_container.theme=skins_site.platform_theme()
-		page_scroll.theme=page_container.theme
-		page_scroll.add_theme_stylebox_override("panel",_make_style(skins_site.BG,skins_site.BG,0))
-
-	if changed_page:
-		page_scroll.set_deferred("scroll_vertical", 0)
-		page_scroll.set_deferred("scroll_horizontal", 0)
-
-	var nav_page := page_id
-	if page_id == "PROFILE" and profile_id != "you":
-		nav_page = profile_return
-	if not nav_page in local_pages and page_id in local_pages:
-		nav_page = page_id
-	for key in nav_buttons.keys():
-		var button: Button = nav_buttons[key]
-		button.visible = str(key) in local_pages
-		var is_active: bool = str(key) == nav_page
-		_style_nav(button, str(key), is_active)
-
-	var team_directory:=HLTVTeams.handles(self,page_id)
-	HLTVTeams.shell(self,team_directory)
-	if not team_directory and CyberDesign.is_hltv(page_id) and page_id!="PRO_LIVE":
-		HLTVTeams.secondary(self,page_id)
-	match page_id:
-		"FACEIT":
-			top_title.text = "FACEIT MATCHMAKING"
-			_build_faceit()
-		"CS_UPDATES":
-			top_title.text = "CS 2 UPDATES"
-			load("res://scripts/cs_updates_ui.gd").build(self)
-		"CYBERSHOKE":
-			top_title.text = "CYBERSHOKE"
-			DMUI.build(self,not live_page_refreshing)
-		"AIM":
-			top_title.text = "AIM HUB"
-			AimUI.build(self)
-		"PROFILE":
-			top_title.text = "FACEIT PROFILE"
-			FaceitUI.profile(self)
-		"LIVE":
-			top_title.text = "LIVE MATCHES"
-			_build_live_matches()
-		"SOCIAL":
-			top_title.text = "FRIENDS" if faceit_workspace else "LINK"
-			if not faceit_workspace:
-				FaceitUI.link_guest(self)
-			elif FaceitAccounts.signed_in(career):
-				FaceitUI.social(self)
-				# FACEIT friends stay inside the competitive workspace.
-			else:
-				_add_page_header("ECS / ОБЩЕНИЕ","FRIENDS" if faceit_workspace else "LINK","")
-				var login := _card(page_container,"FRIENDS" if faceit_workspace else "LINK","",0)
-				login.add_child(_label("Войди в FACEIT, чтобы пользоваться друзьями и сообщениями.",14,TEXT,false))
-				login.add_child(_button("FACEIT",Callable(self,"_set_faceit_tab").bind("ACCOUNTS"),true))
-		"LADDER":
-			top_title.text = "FACEIT LADDER"
-			StatsUI.build_ladder(self)
-		"STATS":
-			top_title.text = "FACEIT · СТАТИСТИКА"
-			StatsUI.build_stats(self)
-		"TOURNAMENTS":
-			top_title.text = "TOURNAMENT CENTRE"
-			TournamentUI.build(self)
-		"AWARDS":
-			top_title.text = "LINK · НАГРАДЫ"
-			AwardsUI.build(self,FaceitUI.link_page(self,"AWARDS"))
-		"FACEIT_MONTHLY":
-			top_title.text = "FACEIT · РЕЙТИНГ МЕСЯЦА"
-			load("res://scripts/faceit_monthly_ladder_ui.gd").build(self)
-		"FACEIT_SEASON":
-			top_title.text = "FACEIT SEASON TOP 20"
-			FaceitSeasonUI.build(self)
-		"DARKNET":
-			top_title.text = "ДАРКНЕТ"
-			load("res://scripts/darknet_ui.gd").open_site(self)
-		"SKIN_MARKET":
-			top_title.text = "ТОРГОВАЯ ПЛОЩАДКА"
-			load("res://scripts/skin_market_ui.gd").open_site(self)
-		"MARKET":
-			top_title.text = "CLUB MARKET"
-			ClubMarketUI.build(self)
-		"CLUBS":
-			top_title.text = "CLUB RANKINGS"
-			if team_directory: HLTVTeams.build(self)
-			else: TournamentUI.clubs(self)
-		"CAREER":
-			top_title.text = "HLTV · КОНТРАКТЫ"
-			_build_career()
-		"CALENDAR":
-			top_title.text = "CALENDAR"
-			_build_calendar()
-		"NEWS":
-			top_title.text = "LINK · ЛИЧНЫЕ СОБЫТИЯ"
-			PersonalNews.build(self,FaceitUI.link_page(self,"NEWS"))
-		"INBOX":
-			top_title.text = "ПОЧТА"
-			_build_inbox()
-		"MENU":
-			top_title.text = "INTERFACE SETTINGS"
-			_build_menu()
-		"ROSTER":
-			top_title.text = "YOUR SQUAD"
-			_build_roster()
-		"PRO_STATS":
-			top_title.text = "PRO STATS"
-			ProStatsUI.build(self)
-		"PRO_LIVE":
-			top_title.text = "HLTV · LIVE MATCH"
-			ProLiveUI.build(self,page_container,pro_live_session,pro_live_stage)
-		"SCENE":
-			top_title.text = "HLTV · ПРО-СЦЕНА"
-			if team_directory: HLTVTeams.build(self)
-			else: _build_pro_scene()
-		"TRAINING":
-			top_title.text = "AIM HUB · РАЗВИТИЕ"
-			_build_training()
-		_:
-			active_page = "OVERVIEW"
-			_apply_page_theme(active_page)
-			top_title.text = "НОВАЯ ВКЛАДКА"
-			_build_overview()
+	CareerShell.prepare_page(self, page_id, changed_page)
+	PageRouter.render(self, page_id)
 
 	top_title.text = _t(top_title.text)
 	if faceit_workspace:
@@ -1360,7 +919,7 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 	var next_section: Control = page_sections[id]
 	if section_key=="CALENDAR" and id=="WEEK":
 		if not match_busy and not activity_busy and not planner_running and (bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"])):
-			_build_calendar_month(next_section)
+			MonthView.build(self, next_section)
 		elif next_section.has_meta("calendar_month_view_seed"):
 			# Use the view captured when the page opened, not live career
 			# state from the middle of a running calendar transaction.
@@ -1377,13 +936,13 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 			return
 		if next_section.get_child_count()==0:
 			var started:=Time.get_ticks_usec()
-			_build_training_section(id,next_section)
+			TrainingView.build_section(self, id,next_section)
 			# Initial display is already polished by _show_page.
 			if reset_scroll: InterfaceUI.stabilize_layout(next_section)
 			_note_ui_stall("training_section:"+id,started)
 	if section_key=="MATCH" and next_section.has_meta("pending_match_report"):
 		next_section.remove_meta("pending_match_report")
-		_build_match_report(id,next_section)
+		MatchRoomView.build_report(self, id,next_section)
 		InterfaceUI.stabilize_layout(next_section)
 		if faceit_workspace:
 			FaceitPalette.faceit_controls(next_section)
@@ -1411,7 +970,7 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		var button: Button = page_section_buttons[key]
 		button.set_pressed_no_signal(key==id)
 		if section_key=="MATCH":
-			_room_tab_style(button,key==id)
+			MatchBoard.style_tab(button,key==id)
 		elif faceit_workspace:
 			FaceitPortal.decorate_button(self,button,key==id)
 		elif section_key=="CALENDAR":
@@ -1589,12 +1148,12 @@ func _build_faceit() -> void:
 	if role_selecting:
 		_section_bar("NEGOTIATION",[["ROLES","Роли и позиции","Roles & positions"],["TEAMS","Составы","Teams"]],"ROLES")
 		var roles_section := _section_content("ROLES")
-		_build_role_negotiation(roles_section)
+		RoleDialog.build(self, roles_section)
 		FaceitPortal.room_overview(self,pending_lobby,true,_section_content("TEAMS"))
 		_finish_sections("ROLES")
 		return
 	if room_open:
-		_build_match_room()
+		MatchRoomView.build(self)
 		return
 	if faceit_login_required or not FaceitAccounts.signed_in(career) or faceit_tab=="ACCOUNTS":
 		if not faceit_login_required and FaceitAccounts.signed_in(career): FaceitPortal.header(self)
@@ -1625,81 +1184,7 @@ func _build_faceit_activity(parent: Control) -> void:
 
 
 func _build_faceit_queue(parent: Control) -> void:
-	var spacious := MatchmakingDesign.roomy(self)
-	var map_row:=HBoxContainer.new()
-	parent.add_child(map_row)
-	var mode:=_label("ЦЕНТРАЛЬНАЯ ЕВРОПА  ·  "+MatchFormat.label()+"  ·  5V5",17 if spacious else 12,MUTED,true)
-	mode.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	map_row.add_child(mode)
-	var preferred:=_label(selected_map,17 if spacious else 13,FACEIT_ORANGE,true)
-	preferred.name="FaceitPreferredMap"
-	preferred.tooltip_text=FaceitPortal.words(self,"Preferred map; final vote is after match acceptance.","Предпочтительная карта; окончательное голосование после поиска.")
-	preferred.mouse_filter=Control.MOUSE_FILTER_PASS
-	map_row.add_child(preferred)
-	var searching := match_busy and pending_lobby.is_empty()
-	find_match_button = FaceitPortal.orange_button(self,"CANCEL SEARCH" if searching else ("AWAITING ACCEPTANCE" if match_busy else "FIND MATCH   →"),Callable(self,"_player_cancel_search") if searching else Callable(self,"_run_match"),not searching)
-	find_match_button.name = "FindMatch"
-	find_match_button.custom_minimum_size.y = 58
-	find_match_button.add_theme_font_size_override("font_size",19)
-	MatchmakingDesign.cta(find_match_button,searching)
-	var reason := Calendar.reason(career,"FACEIT",false,-1,true)
-	var condition := Form.ensure(career)
-	var day_state := Calendar.state(career)
-	var readiness:=PanelContainer.new()
-	readiness.name="FaceitReadiness"
-	readiness.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-	parent.add_child(readiness)
-	var gauges:=HBoxContainer.new()
-	gauges.add_theme_constant_override("separation",10)
-	readiness.add_child(gauges)
-	var fatigue: float=clampf(float(condition["fatigue"]),0.0,100.0)
-	var fatigue_tint:=RED if fatigue>=40.0 else Color("#91e6ad")
-	var energy:=VBoxContainer.new()
-	energy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	energy.add_theme_constant_override("separation",3)
-	gauges.add_child(energy)
-	var fatigue_line:=_label("%s %.0f/100"%[_t("FATIGUE"),fatigue],17 if spacious else 12,fatigue_tint,true)
-	fatigue_line.name="FaceitFatigue"
-	fatigue_line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	energy.add_child(fatigue_line)
-	var meter:=_progress(fatigue,fatigue_tint)
-	meter.custom_minimum_size.y=5
-	energy.add_child(meter)
-	fatigue_line.tooltip_text=_t(Calendar.fatigue_label(career))
-	fatigue_line.mouse_filter=Control.MOUSE_FILTER_PASS
-	faceit_strain_meter=RecoveryMeter.build(self,energy,condition,true)
-	faceit_strain_meter.name="FaceitStrain"
-	var streak:=VBoxContainer.new()
-	streak.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	streak.add_theme_constant_override("separation",3)
-	gauges.add_child(streak)
-	var used:=int(day_state["matches_since_break"])
-	var games_label:=_label(FaceitPortal.words(self,"MATCHES WITHOUT BREAK","МАТЧИ БЕЗ ПЕРЕРЫВА"),16 if spacious else 10,MUTED,true)
-	games_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	games_label.text += "  %d"%used
-	streak.add_child(games_label)
-	if not match_busy and (not reason.is_empty() or Form.strain(condition)>=30.0):
-		var recovery := HFlowContainer.new()
-		parent.add_child(recovery)
-		var rest := _button("REST",Callable(self,"_calendar_rest"),false)
-		rest.disabled = activity_busy or not Calendar.reason(career,"REST").is_empty()
-		InterfaceUI.set_button_hint(rest,_t("Finish the current activity first.") if activity_busy else _t(Calendar.reason(career,"REST")))
-		recovery.add_child(rest)
-		var sleep := _button("END DAY / SLEEP",Callable(self,"_calendar_sleep"),false)
-		sleep.disabled = activity_busy
-		InterfaceUI.set_button_hint(sleep,_t("Finish the current activity first."))
-		recovery.add_child(sleep)
-	match_status_label = _label("",13,TEXT,true)
-	match_status_label.name = "FaceitQueueStatus"
-	match_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(match_status_label)
-	queue_count_label = _label("",12,FACEIT_ORANGE,true)
-	queue_count_label.name = "FaceitSharedQueueCount"
-	parent.add_child(queue_count_label)
-	parent.add_child(find_match_button)
-	_refresh_queue_action(true)
-	# Activity summary has already been initialized in the new lobby layout.
-	_refresh_queue_count(false)
+	QueueView.build(self, parent)
 
 
 # Re-evaluate the ordinary restrictions at first paint and upon unlock.
@@ -1758,139 +1243,11 @@ func _refresh_queue_action(initial: bool = false) -> void:
 func _roster_club_schedule(tag: String,compact: bool) -> void:
 	TournamentUI.Hub.overview_life(self,page_container,tag,true,compact)
 
-func _build_roster() -> void:
-	var state:=ContractData.state(career)
-	if not state["contract"].is_empty():
-		var tag:=str(state["contract"]["tag"])
-		# The roster table needs the coach's actual five and assigned roles,
-		# not deep copies of all their development and match archives.
-		var lookup:=ClubMarket.lineup_context(career,true)
-		var lineup:=ClubMarket.lineup(career,tag,int(state["bench_since"])==0,Callable(),lookup,true)
-		HLTVScene.roster_page(self,true,[],{},tag,lineup)
-		return
-	HLTVScene.roster_page(self,ProCareer.AmateurRoster.active(career),ProCareer.AmateurRoster.members(career),ProCareer.assessment(career,0))
-
-
-func _fill_retired_archive(query: String, archive: ItemList, open_button: Button, page: int = 0) -> void:
-	archive.clear()
-	var needle := query.strip_edges().to_lower()
-	var rows: Array = Generations.state(career)["retired"].values()
-	rows = rows.filter(func(p): return needle.is_empty() or str(p.get("name","")).to_lower().contains(needle))
-	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return int(a.get("retired_day",0)) > int(b.get("retired_day",0)) if int(a.get("retired_day",0)) != int(b.get("retired_day",0)) else str(a["id"]) < str(b["id"]))
-	const PAGE_SIZE := 4
-	var pages := maxi(1,ceili(float(rows.size())/PAGE_SIZE))
-	page = clampi(page,0,pages-1)
-	archive.set_meta("archive_page",page)
-	archive.set_meta("archive_pages",pages)
-	for p in rows.slice(page*PAGE_SIZE,mini(rows.size(),(page+1)*PAGE_SIZE)):
-		var index := archive.item_count
-		archive.add_item("%s · %d ELO · %s %d" % [p["name"],int(p["elo"]),_t("DAY"),int(p["retired_day"])])
-		archive.set_item_metadata(index,p["id"])
-	if archive.item_count>0: archive.select(0)
-	open_button.disabled = archive.item_count==0 or match_busy or activity_busy
-	var parent := archive.get_parent()
-	var prev := parent.find_child("RetiredPrevious",true,false) as Button
-	var next := parent.find_child("RetiredNext",true,false) as Button
-	var count := parent.find_child("RetiredPageCounter",true,false) as Label
-	if prev!=null: prev.disabled=page==0
-	if next!=null: next.disabled=page>=pages-1
-	if count!=null: count.text="%d / %d · %d" % [page+1,pages,rows.size()]
-
 
 func _open_retired_archive(archive: ItemList) -> void:
 	var selected := archive.get_selected_items()
 	if not selected.is_empty():
 		_open_profile(str(archive.get_item_metadata(selected[0])))
-
-
-func _build_pro_scene() -> void:
-	_add_page_header("HLTV / COUNTER-STRIKE 2", "Профессиональная сцена", "Каталог команд · рейтинги · турниры · новости игрового мира")
-	_section_bar("PRO_SCENE",[["T3","T3 · Регион","Tier 3"],["T2","T2 · Претенденты","Tier 2"],["T1","T1 · Элита","Tier 1"],["MIXES","Миксы","Mixes"],["NEWS","Новости","News"],["GENERATIONS","Поколения","Generations"]],"T3")
-	var tier_pages := {"T3":_section_content("T3"),"T2":_section_content("T2"),"T1":_section_content("T1")}
-	var mix_page := _section_content("MIXES")
-	var news_page := _section_content("NEWS")
-	var generations_page := _section_content("GENERATIONS")
-	var selected:=str(section_preferences.get("PRO_SCENE","T3"))
-	if not page_sections.has(selected): selected="T3"
-	page_sections[selected].set_meta("hltv_built",true)
-	if selected=="GENERATIONS":
-		var generations := Generations.state(career)
-		HLTVScene.heading(self,generations_page,"Поколения игроков","Дебюты и завершение карьеры")
-		var generations_card := HLTVScene.block(generations_page,HLTVScene.DARK)
-		_career_line(generations_card,"%s: %d · %s: %d" % [_t("RETIRED"),int(generations["retired_count"]),_t("NEW PLAYERS"),int(generations["newcomers"])],true)
-		var generation_news := InterfaceUI.bounded_list(generations_card,130,"GenerationNewsList")
-		for event in generations["news"].slice(0,10):
-			var row := HFlowContainer.new()
-			generation_news.add_child(row)
-			row.add_child(_label("%s %d · %s" % [_t("DAY"),int(event["day"]),_t(str(event["kind"]))],12,MUTED,false))
-			row.add_child(_profile_button(str(event["id"]),str(event["name"]),24,0))
-		if not generations["retired"].is_empty():
-			var search := LineEdit.new()
-			search.placeholder_text = _t("SEARCH RETIRED PLAYERS")
-			generations_card.add_child(search)
-			var archive := ItemList.new()
-			archive.name = "RetiredPlayerArchive"
-			archive.auto_height = true
-			archive.max_columns = 1
-			archive.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			generations_card.add_child(archive)
-			var open_archive := _button("OPEN PROFILE", Callable(self,"_open_retired_archive").bind(archive), false)
-			open_archive.name = "RetiredOpenProfile"
-			generations_card.add_child(open_archive)
-			archive.item_activated.connect(func(index: int): _open_profile(str(archive.get_item_metadata(index))))
-			var archive_nav := HBoxContainer.new()
-			generations_card.add_child(archive_nav)
-			var prev := _button("‹",func(): _fill_retired_archive(search.text,archive,open_archive,int(archive.get_meta("archive_page",0))-1),false)
-			prev.name="RetiredPrevious"
-			archive_nav.add_child(prev)
-			var count := _label("",12,MUTED,true)
-			count.name="RetiredPageCounter"
-			archive_nav.add_child(count)
-			var next := _button("›",func(): _fill_retired_archive(search.text,archive,open_archive,int(archive.get_meta("archive_page",0))+1),false)
-			next.name="RetiredNext"
-			archive_nav.add_child(next)
-			search.text_changed.connect(_fill_retired_archive.bind(archive,open_archive))
-			_fill_retired_archive("", archive,open_archive)
-	elif selected in ["T1","T2","T3"]:
-		var current_elo := int(career.get("elo",650))
-		FaceitWorld.ensure_world(career)
-		var scene_data: Array[Dictionary] = LivingWorld.scene(career,selected)
-		var rankings: Array = Tournaments.rankings(career,scene_data)
-		var ranks: Dictionary = HLTVScene.rank_index(rankings)
-		var life := LivingWorld.ensure(career)
-		for tier_data in scene_data:
-			var tier_name := str(tier_data["tier"])
-			if tier_name==selected and tier_pages.has(tier_name):
-				HLTVScene.tier_page(self,tier_pages[tier_name],tier_data,current_elo,rankings,ranks,life)
-	elif selected=="NEWS":
-		var life:=LivingWorld.ensure(career)
-		HLTVScene.heading(self,news_page,"Новости Counter-Strike")
-		var feed := HLTVScene.block(news_page,HLTVScene.DARK)
-		_career_line(feed, _t("%d amateur teams  ·  %d signings  ·  %d teams formed  ·  %d disbanded") % [life["mixes"].size(), int(life["transfers"]), int(life["created"]), int(life["disbanded"])], true)
-		var news_rows := InterfaceUI.bounded_list(feed,235,"SceneNewsList")
-		for event in life["events"].slice(0, 12):
-			_career_line(news_rows, _t("DAY %d  ·  %s") % [int(event["day"]), InterfaceUI.event_text(str(event["text"]),ui_language)])
-		if life["events"].is_empty():
-			_career_line(feed, "World events will appear as the career calendar advances.")
-	elif selected=="MIXES":
-		var life:=LivingWorld.ensure(career)
-		HLTVScene.heading(self,mix_page,"Любительские команды")
-		var mixes := HLTVScene.block(mix_page,HLTVScene.DARK)
-		var mix_rows := InterfaceUI.bounded_list(mixes,280,"SceneMixList")
-		for id in life["mixes"]:
-			var mix: Dictionary = life["mixes"][id]
-			var group := VBoxContainer.new()
-			mix_rows.add_child(group)
-			_career_line(group, _t("%s  ·  %d maps / %d wins") % [mix["name"], int(mix["maps"]), int(mix["wins"])], true)
-			var flow := HFlowContainer.new()
-			group.add_child(flow)
-			for member in mix["roster"]:
-				var p := FaceitWorld.profile(career, str(member))
-				flow.add_child(_profile_button(str(member), AgeUI.append_caption(str(p["name"]),p,int(career.get("day",1)),ui_language), 24, 0))
-		if life["mixes"].is_empty():
-			_career_line(mixes, "No amateur teams yet. NPCs form lineups during weekly reviews.")
-	_finish_sections("T3")
 
 
 func _living_day() -> void:
@@ -1925,237 +1282,16 @@ func _training_board_navigate(target: String) -> void:
 func _training_board_selected(kind: String) -> void:
 	set_meta("training_selected_kind",kind)
 
-# Read the existing bounded journal once. Earlier days can be incomplete in
-# legacy saves or when the 100-entry retention limit has been reached.
-func _training_week_snapshot(cal: Dictionary,day: int,titles: Dictionary) -> Dictionary:
-	var history: Array=cal.get("history",[])
-	var counts: Dictionary={}
-	var oldest:=day
-	var last_session: String="Нет записей о тренировках"
-	var found_last:=false
-	for entry in history:
-		if not entry is Dictionary: continue
-		var d:=int(entry.get("day",0))
-		if d<1 or d>day: continue
-		oldest=mini(oldest,d)
-		if entry.get("activity","")!="TRAINING": continue
-		if not found_last:
-			var kind:=str(entry.get("detail",""))
-			last_session="Последняя: %s · %s"%[str(titles.get(kind,_t(kind))),Calendar.date_text(d)]
-			found_last=true
-		if d>=day-6: counts[d]=int(counts.get(d,0))+1
-	var week: Array=[]
-	var total:=0
-	var peak:=1
-	var partial:=false
-	for d in range(day-6,day+1):
-		var count:=int(counts.get(d,0))
-		# A full buffer may have dropped the beginning of its oldest day.
-		var known:=d>=1 and (history.size()<100 or d>oldest)
-		if d==day and history.size()>=100 and oldest==day: known=false
-		partial=partial or (d>=1 and not known)
-		total+=count
-		peak=maxi(peak,count)
-		week.append({"date":Calendar.date_text(d).left(5) if d>=1 else "—","count":count,"today":d==day,"known":known})
-	return {"week":week,"week_total":total,"week_max":peak,"week_partial":partial,"last_session":last_session}
-
 func _training_skill_view_changed(days: int,key: String) -> void:
 	set_meta("training_skill_period",days)
 	set_meta("training_skill_metric",key)
 
 func _training_skill_details(details: VBoxContainer) -> void:
-	if not is_instance_valid(details): return
-	var summary:=details.get_parent().get_node("AimSkillsAnalytics") as Control
-	var toggle:=details.get_parent().get_node("TrainingDetailsToggle") as Button
-	var opening:=not details.visible
-	if opening and details.get_child_count()==0:
-		AimSkillsBoard.details(self,details,Attributes.ensure(career))
-	summary.visible=not opening
-	details.visible=opening
-	toggle.text="←  К динамике навыков" if opening else "Расширенные характеристики  →"
-	toggle.tooltip_text=toggle.text
-	page_scroll.set_deferred("scroll_vertical",0)
-
-func _build_training_analytics(skills: Control,development: Dictionary,rows: Array,reason: String) -> void:
-	var analytics:=AimSkillsBoard.new()
-	analytics.name="AimSkillsAnalytics"
-	analytics.compact=InterfaceUI.workspace_size(self).y<928.0
-	skills.add_child(analytics)
-	analytics.view_changed.connect(_training_skill_view_changed)
-	analytics.configure(development,int(career.get("day",1)),rows,reason,Callable(self,"_open_analysis_training"),int(get_meta("training_skill_period",7)),str(get_meta("training_skill_metric","ovr")))
-	var details:=VBoxContainer.new()
-	details.name="TrainingLegacyDetails"
-	details.add_theme_constant_override("separation",12)
-	var toggle:=AimUI.action(skills,"Расширенные характеристики  →",Callable(self,"_training_skill_details").bind(details),false,false,39)
-	toggle.name="TrainingDetailsToggle"
-	skills.add_child(details)
-	details.hide()
-
-func _build_training() -> void:
-	section_key="TRAINING"
-	AimTrainingBoard.build_header(page_container,Callable(self,"_training_board_navigate"))
-	var tabs:=AimTrainingBoard.build_tabs(page_container,Callable(self,"_training_board_navigate"),str(section_preferences.get("TRAINING","SESSIONS")))
-	for key in tabs:
-		page_section_buttons[key]=tabs[key]
-		(tabs[key] as Button).toggle_mode=true
-	for key in ["SESSIONS","CONDITION","SKILLS","ROLES"]:
-		_section_content(key)
-	page_sections["SESSIONS"].set_meta("training_scope",_training_scope())
-	_finish_sections("SESSIONS")
-	set_meta("training_clock_revision",_training_clock_revision())
-
-func _build_training_section(id: String,section: Control) -> void:
-	var development := Attributes.ensure(career)
-	if id=="ROLES":
-		AimDevelopmentUI.roles(self,section,Roles.player_data(career))
-		return
-	if id=="CONDITION":
-		AimDevelopmentUI.condition(self,section,development,Attributes.progress_state(development),Calendar.reason(career,"TRAINING",false,-1,true))
-		return
-	# The two consumers share one projection for this page only. Neither
-	# Roles nor Condition needs the six detached training previews or art.
-	var sessions:=page_sections["SESSIONS"] as Control
-	var forecast: Dictionary=sessions.get_meta("training_forecast",{})
-	if forecast.is_empty():
-		forecast=_training_forecast(development)
-		sessions.set_meta("training_forecast",forecast)
-	if id=="SKILLS":
-		_build_training_analytics(section,development,forecast["drills"],"" if forecast["ready"] else str(forecast["reason"]))
-		return
-	var board:=AimTrainingBoard.new()
-	board.name="AimTrainingBoard"
-	board.compact=InterfaceUI.workspace_size(self).y<928.0
-	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	sessions.add_child(board)
-	board.drill_selected.connect(_training_board_selected)
-	board.configure(forecast,Callable(self,"_train"),Callable(self,"_training_board_navigate"))
-
-func _training_forecast(development: Dictionary) -> Dictionary:
-	var ledger := Attributes.progress_state(development)
-	var training_reason := Calendar.reason(career,"TRAINING",false,-1,true)
-	# Render the approved native board with the actual calendar and attributes.
-	var status_text:=_t(training_reason)
-	if status_text.is_empty() and (match_busy or activity_busy or planner_running):
-		status_text="Текущая активность ещё не завершена."
-	var exhausted:=float(ledger["used"])>=Attributes.DAILY_PRACTICE_LIMIT-0.00001
-	if status_text.is_empty() and exhausted:
-		status_text=_t("Daily learning budget exhausted.")
-	var ready:=status_text.is_empty()
-	if ready: status_text="Тренировка доступна"
-	var training_factor:=DynamicCareer.training_factor(career)
-	var drills: Array=[
-		["Тренировка AIM","AIM","Точность первого выстрела, контроль спрея и постановка прицела."],
-		["Тренировка гранат","UTILITY","Дымовые и световые гранаты, контроль карты и командные заготовки."],
-		["Тренировка движения","MOVEMENT","Движение, положение прицела и реакция."],
-		["Воч дэмо","GAME SENSE","Решения, перемещения, размены и игра в клатче."],
-		["Тренировка клатчей","CLUTCH","Ретейки, дуэли и решения в концовке раунда."],
-		["Командная тренировка","TEAM PLAY","Размены, коммуникация, дистанция и совместная раскидка."]]
-	var cal:=Calendar.state(career)
-	var rows: Array=[]
-	var titles: Dictionary={}
-	for drill in drills:
-		var category:=str(drill[1])
-		titles[category]=drill[0]
-		var estimate: Dictionary=Attributes.preview_training(career,category,training_factor) if ready else {"gain":0.0,"units":0.0}
-		var available:=ready and float(estimate.get("units",0.0))>0.00001
-		var targets: Array=[]
-		for key in Attributes.FOCUS[category]:
-			targets.append({"name":_t(str(Attributes.LABELS[key])),"current":float(development["attributes"].get(key,0.0)),"delta":float(estimate.get("attributes",{}).get(key,0.0)) if available else null})
-		rows.append({"kind":category,"title":drill[0],"description":drill[2],"skill_rows":targets,"attribute_gains":estimate.get("attributes",{}) if available else {},"ovr":"+%.3f"%float(estimate.get("gain",0.0)) if available else "—","xp":"%.2f"%float(estimate.get("units",0.0)) if available else "—","after_energy":"%d / 100"%maxi(0,int(cal["energy"])-Calendar.TRAIN_ENERGY) if available else "—","after_budget":"%.2f"%maxf(0.0,Attributes.DAILY_PRACTICE_LIMIT-float(ledger["used"])-float(estimate.get("units",0.0))) if available else "—","available":available,"reason":status_text if not ready else _t("Daily learning budget exhausted.") if not available else ""})
-	var history_snapshot:=_training_week_snapshot(cal,int(career.get("day",1)),titles)
-	var board_data: Dictionary={"embedded":true,"selected_kind":str(get_meta("training_selected_kind","AIM")),"ready":ready,"reason":status_text,"load":"%.2f / %.1f"%[float(ledger["used"]),Attributes.DAILY_PRACTICE_LIMIT],"load_ratio":clampf(float(ledger["used"])/Attributes.DAILY_PRACTICE_LIMIT,0.0,1.0),"efficiency":"%.0f%%"%(Attributes.practice_quality(career)*100.0),"duration":"%d мин"%Calendar.TRAIN_MINUTES,"energy_cost":"−%d"%Calendar.TRAIN_ENERGY,"drills":rows}
-	board_data.merge(history_snapshot,true)
-	return board_data
+	TrainingView.skill_details(self, details)
 
 
 func _toggle_training_history(bar: Control,current_roots: Array,historical_roots: Array,historical_day: int) -> void:
-	if not is_instance_valid(bar) or historical_roots.is_empty():
-		return
-	var showing_history := not bool(bar.get_meta("showing_history",false))
-	bar.set_meta("showing_history",showing_history)
-	for root in current_roots:
-		if is_instance_valid(root):
-			root.visible=not showing_history
-	for root in historical_roots:
-		if is_instance_valid(root):
-			root.visible=showing_history
-	var button := bar.get_node_or_null("TrainingHistoryToggle") as Button
-	var hint := bar.get_node_or_null("TrainingHistoryHint") as Label
-	if is_instance_valid(button):
-		button.text=("ПОКАЗАТЬ СЕЙЧАС" if ui_language=="ru" else "SHOW CURRENT") if showing_history else ("30 ДНЕЙ НАЗАД" if ui_language=="ru" else "30 DAYS AGO")
-		button.tooltip_text=("Вернуться к текущим характеристикам." if ui_language=="ru" else "Return to current player attributes.") if showing_history else ("Показать точные характеристики на 30 игровых дней раньше." if ui_language=="ru" else "Show the exact player attributes from 30 in-game days earlier.")
-	if is_instance_valid(hint):
-		if showing_history:
-			hint.text=("Исторический срез · игровой день %d · 30 дней назад" if ui_language=="ru" else "Historical snapshot · game day %d · 30 days ago")%historical_day
-		else:
-			hint.text=("Текущие значения · игровой день %d" if ui_language=="ru" else "Current values · game day %d")%int(career.get("day",1))
-
-
-func _add_training_card(parent: Control, title: String, category: String, description: String, factor: float, reason: String) -> void:
-	var drill_tint := VisualKit.tint(category)
-	var card := CyberDesign.accent_card(self,parent,"","",CyberDesign.page_accent("TRAINING"))
-	card.name = "TrainingCard_"+category.replace(" ","_")
-	var margin := card.get_parent() as MarginContainer
-	var compact_layout := CyberDesign.width(self)<1050.0 or get_viewport_rect().size.y<820.0
-	var grid_columns := (parent as GridContainer).columns if parent is GridContainer else 1
-	var tiled: bool=grid_columns>1
-	var tile_width := CyberDesign.width(self)/float(maxi(1,grid_columns))
-	# Two columns at 1280x720 are wide enough for a horizontal card; three
-	# columns on large displays keep the original vertical editorial tile.
-	var wide := tile_width>=470.0
-	var dense_tile := tiled and wide and compact_layout
-	margin.add_theme_constant_override("margin_top",4 if dense_tile else (10 if tiled else (0 if compact_layout else 4)))
-	margin.add_theme_constant_override("margin_bottom",4 if dense_tile else (10 if tiled else (0 if compact_layout else 4)))
-	card.add_theme_constant_override("separation",4 if dense_tile else (8 if tiled else (1 if compact_layout else 3)))
-	var line := CyberDesign.row(card,wide,10)
-	var details := CyberDesign.column(line,3.0)
-	details.add_theme_constant_override("separation",2)
-	var heading := HBoxContainer.new()
-	heading.add_theme_constant_override("separation",8)
-	details.add_child(heading)
-	var art := VisualKit.banner(heading,category,25)
-	art.custom_minimum_size.x = 36
-	art.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	art.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var title_label := _label(title,20 if tiled and not wide else 17,CyberDesign.WHITE,true)
-	title_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	title_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	title_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	heading.add_child(title_label)
-	var keys := PackedStringArray()
-	for key in Attributes.FOCUS[category]:
-		keys.append(_t(str(Attributes.LABELS[key])))
-	var target := _label(", ".join(keys),12,drill_tint,false)
-	target.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	details.add_child(target)
-	if tiled and not wide:
-		var artwork:=VisualKit.banner(details,category,64)
-		artwork.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	var description_label := _label(description,13 if tiled else 12,MUTED,false)
-	description_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	details.add_child(description_label)
-	var button := _button("START SESSION",Callable(self,"_train").bind(category),false)
-	button.name = "TrainingStart_"+category.replace(" ","_")
-	# Avoid six deep-copy forecasts while the calendar blocks training.
-	var forecast := Attributes.preview_training(career,category,factor) if reason.is_empty() else {"gain":0.0,"units":0.0}
-	button.disabled = match_busy or activity_busy or not reason.is_empty() or float(forecast.get("units",0.0))<=0.00001
-	var blocked_reason := _t("Finish the current activity first.") if match_busy or activity_busy else (_t(reason) if not reason.is_empty() else _t("Daily learning budget exhausted."))
-	InterfaceUI.set_button_hint(button,blocked_reason,button.text+"\n"+_t(description))
-	button.custom_minimum_size = Vector2(96 if wide else 0,32 if compact_layout else (42 if tiled else 32))
-	button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	if tiled and not wide: button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	CyberDesign.action(button,true,drill_tint,"TRAINING")
-	var estimates := HBoxContainer.new()
-	estimates.add_theme_constant_override("separation",7)
-	estimates.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	estimates.size_flags_stretch_ratio=1.0
-	estimates.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	line.add_child(estimates)
-	var unavailable := button.disabled
-	VisualKit.metric(self,estimates,"≈ OVR","—" if unavailable else "+%.3f"%float(forecast.get("gain",0.0)),CyberDesign.MUTED if unavailable else drill_tint)
-	VisualKit.metric(self,estimates,"≈ XP","—" if unavailable else "%.2f"%float(forecast.get("units",0.0)),CyberDesign.MUTED if unavailable else CyberDesign.WHITE)
-	line.add_child(button)
+	TrainingView.toggle_training_history(self, bar, current_roots, historical_roots, historical_day)
 
 
 func _tournament_day() -> void:
@@ -2296,7 +1432,7 @@ func _request_join_npc_party(id: String,_public_lfg: bool = true,expected_member
 				inherited.erase("you")
 				npc_party_host={"leader":leader,"members":members.duplicate(),"ready_account":"","ready_at":ready,"played":int(advert.get("matches",0)),"retry":0,"pressure":inherited,"events":[],"target":target,"wait_until":ready+NpcPartyDecisions.waiting_budget(leader),"excluded":advert.get("excluded",[]).duplicate()}
 				if target>members.size()+1:
-					_npc_party_plan_recruit(ready)
+					NpcPartySession.plan_recruit(npc_party_host, ready)
 					_npc_party_event(leader,"Ты с нами. Теперь найдём третьего.")
 				for member in party_ids: SharedQueue.leave(career,str(member),now)
 				faceit_tab="PLAY"
@@ -2334,7 +1470,7 @@ func _paint_npc_party_ready(button: Button) -> void:
 	button.text="Снять готовность" if confirmed else "Готов"
 	button.tooltip_text="Снять готовность до начала поиска. Капитан может не дождаться." if confirmed else "Капитан начнёт поиск, когда группа будет готова и игровое время идёт."
 	button.disabled=npc_party_host.is_empty() or match_busy or role_selecting or not pending_lobby.is_empty() or activity_busy or dm_waiting or planner_running or queue_cancel_pending
-	_room_tab_style(button,not confirmed,true)
+	MatchBoard.style_tab(button,not confirmed,true)
 
 func _toggle_npc_party_ready(button: Button,host: Dictionary,leader: String,generation: int) -> void:
 	if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled or button.is_queued_for_deletion(): return
@@ -2373,17 +1509,20 @@ func _npc_party_caption() -> String:
 			status+=" · При старте спишется остаток энергии. Усталость сохранится."
 	return "Капитан: %s · %s · %s · сыграно %d"%[nick,"Дуо" if int(npc_party_host.get("target",party_ids.size()+1))==2 else "Трио",status,int(npc_party_host.get("played",0))]
 
+func _npc_session() -> NpcPartySession:
+	return NpcPartySession.new(career, npc_party_host, party_ids, party_idle)
+
 func _npc_party_end(message: String) -> void:
 	if npc_party_host.is_empty(): return
-	var original: Array=npc_party_host.get("members",[]).duplicate()
-	for id in party_ids:
-		if not id in original: original.append(id)
-	PartySessions.clear_departed(career,original)
-	party_ids.clear()
-	npc_party_host.clear()
-	party_idle.clear()
-	if has_meta("party_waiting"): remove_meta("party_waiting")
-	social_notice=message
+	var session := _npc_session()
+	session.finish(message)
+	_apply_party_session(session)
+
+func _apply_party_session(session: NpcPartySession) -> void:
+	party_ids = session.members
+	if not session.notice.is_empty(): social_notice = session.notice
+	if npc_party_host.is_empty() and has_meta("party_waiting"):
+		remove_meta("party_waiting")
 
 func _npc_party_depart(message: String) -> void:
 	if npc_party_host.is_empty(): return
@@ -2417,173 +1556,27 @@ func _leave_npc_host_party() -> void:
 		clock_running=was_running
 	_save_faceit_social()
 
-func _npc_party_plan_recruit(now: int) -> void:
-	var leader := str(npc_party_host["leader"])
-	npc_party_host["target"]=3
-	npc_party_host["recruit_at"]=now
-	npc_party_host["recruit_until"]=now+NpcPartyDecisions.recruitment_budget(leader)
-	npc_party_host["recruit_tried"]=[]
-	npc_party_host["wait_until"]=maxi(int(npc_party_host.get("wait_until",0)),int(npc_party_host["recruit_until"])+NpcPartyDecisions.waiting_budget(leader))
-
-func _npc_party_schedule(ready: int) -> void:
-	npc_party_host["ready_at"]=ready
-	npc_party_host["wait_until"]=ready+NpcPartyDecisions.waiting_budget(str(npc_party_host["leader"]))
-
 func _npc_party_record_rejection(leader: String,action: String) -> void:
 	var old:=FaceitRules.npc_party_review(career,leader)
 	FaceitRules.record_npc_party_review(career,leader,maxf(2.0,float(old.get("pressure",0.0))),action,_npc_party_now()+180)
 
-func _npc_party_event(speaker: String,message: String,result: Dictionary={}) -> void:
-	if message.is_empty(): return
-	var nick := str(FaceitWorld.profile(career,speaker).get("name",speaker))
-	var line := "%s: %s"%[nick,message]
-	if not npc_party_host.is_empty():
-		var events: Array=npc_party_host.get("events",[])
-		events.append(line)
-		while events.size()>6: events.pop_front()
-		npc_party_host["events"]=events
-	var reviewed: Dictionary=result
-	if reviewed.is_empty() and room_open and not match_busy and not room_result.get("npc_party_notes",[]).is_empty(): reviewed=room_result
-	if not reviewed.is_empty():
-		var notes: Array=reviewed.get("npc_party_notes",[])
-		notes.append(line)
-		reviewed["npc_party_notes"]=notes
-	var msg := SocialDialogue.emit(career,FaceitRules.social(career),speaker,"CHECKIN","PARTY")
-	if not msg.is_empty(): msg["text"]=message
-	social_notice=line
+func _npc_reviewed_room() -> Dictionary:
+	if room_open and not match_busy and not room_result.get("npc_party_notes", []).is_empty():
+		return room_result
+	return {}
+
+func _npc_party_event(speaker: String, message: String) -> void:
+	var session := _npc_session()
+	session.record_event(speaker, message, _npc_reviewed_room())
+	_apply_party_session(session)
 
 func _npc_party_after_match(result: Dictionary) -> void:
-	if npc_party_host.is_empty(): return
-	var now := _npc_party_now()
-	var played := int(npc_party_host["played"])+1
-	var won := bool(result.get("won",false))
-	npc_party_host["played"]=played
-	npc_party_host["retry"]=0
-	npc_party_host["declines"]=0
-	npc_party_host.erase("recruit_until")
-	var leader := str(npc_party_host["leader"])
-	var captain := FaceitWorld.profile(career,leader)
-	var board: Array=result.get("scoreboard",[])
-	var key := str(result.get("profile_match_id",""))+"/"+str(now)
-	var pressure: Dictionary=npc_party_host.get("pressure",{})
-	var social := FaceitRules.social(career)
-	var old := FaceitRules.npc_party_review(career,leader)
-	# Account-local disciplinary memory decays on each reviewed match and
-	# between sessions. It never grants access or modifies the rating.
-	var previous := maxf(float(pressure.get("you",0.0)),maxf(0.0,float(old.get("pressure",0.0))-float(maxi(0,now-int(old.get("at",now))))/720.0))
-	var bond := SocialDialogue.bond(social,leader)
-	var decision := NpcPartyDecisions.review(leader,"you",board,float(bond["trust"]),float(bond["tension"]),previous,key)
-	pressure["you"]=decision["pressure"]
-	FaceitRules.record_npc_party_review(career,leader,float(decision["pressure"]),str(decision["action"]),now+180+int(float(NpcPartyDecisions.Personality.traits(leader)["ambition"])*2.0) if decision["action"]=="KICK" else 0)
-	npc_party_host["pressure"]=pressure
-	var nickname := FaceitAccounts.nickname(career)
-	if decision["action"]!="KEEP": _npc_party_event(leader,NpcPartyDecisions.phrase(leader,nickname,decision),result)
-	var captain_stays := SharedQueue.LFG.wants_next(captain,now,played,won)
-	var dissent: Dictionary=npc_party_host.get("captain_pressure",{})
-	var survivors: Array=[]
-	if captain_stays: survivors.append(leader)
-	for raw in party_ids:
-		var id:=str(raw)
-		if id==leader: continue
-		var p:=FaceitWorld.profile(career,id)
-		if p.is_empty(): continue
-		var relation := NpcPartyDecisions.Parties.bond(captain,p)
-		var review := NpcPartyDecisions.review(leader,id,board,float(relation["trust"]),float(relation["tension"]),float(pressure.get(id,0.0)),key)
-		pressure[id]=review["pressure"]
-		var action := str(review["action"])
-		var reverse := NpcPartyDecisions.Parties.bond(p,captain)
-		var response := NpcPartyDecisions.captain_review(id,leader,board,float(reverse["trust"]),float(reverse["tension"]),float(dissent.get(id,0.0)),key)
-		dissent[id]=response["pressure"]
-		if action!="KEEP": _npc_party_event(leader,NpcPartyDecisions.phrase(leader,str(p.get("name",id)),review),result)
-		if action!="KICK" and bool(response["leave"]):
-			_npc_party_event(id,NpcPartyDecisions.departure_phrase(id,str(captain.get("name",leader)),response),result)
-		elif action!="KICK" and SharedQueue.LFG.wants_next(p,now,played,won): survivors.append(id)
-		elif action=="KICK":
-			var excluded: Array=npc_party_host.get("excluded",[])
-			if not id in excluded: excluded.append(id)
-			npc_party_host["excluded"]=excluded
-		elif action!="KICK": _npc_party_event(id,"Я на сегодня всё, удачи дальше.",result)
-	npc_party_host["captain_pressure"]=dissent
-	if decision["action"]=="KICK":
-		var excluded: Array=npc_party_host.get("excluded",[]).duplicate()
-		# The remaining NPCs may continue together; never reset them into a
-		# player-led lobby or manufacture a new queue arrival.
-		_npc_party_end("Капитан исключил тебя из пати: "+str(decision["reason"])+".")
-		result["npc_party_outcome"]="Тебя исключили из пати."
-		if survivors.size()==2:
-			var remaining_pressure := pressure.duplicate()
-			remaining_pressure.erase("you")
-			SharedQueue.LFG.resume_npc_duo(career,survivors,played,remaining_pressure,excluded,true)
-		return
-	if not captain_stays: _npc_party_event(leader,"Я заканчиваю серию, дальше без меня.",result)
-	if survivors.is_empty():
-		_npc_party_end("NPC завершили серию игр.")
-		result["npc_party_outcome"]="Пати распалась."
-		return
-	for id in party_ids.duplicate():
-		if not id in survivors:
-			party_ids.erase(id)
-			PartySessions.clear_departed(career,[id])
-	party_ids=survivors.duplicate()
-	PartySessions.sync_idle(career,party_ids,party_idle,true)
-	npc_party_host["members"]=survivors.duplicate()
-	npc_party_host["leader"]=str(survivors[0])
-	leader=str(survivors[0])
-	captain=FaceitWorld.profile(career,leader)
-	if not captain_stays:
-		npc_party_host["pressure"]={}
-		npc_party_host["captain_pressure"]={}
-		_npc_party_event(leader,"Я возьму капитанство. Можем продолжить.",result)
-	for id in party_ids:
-		if not FaceitRules.is_friend(career,str(id)): social["requeue_until"][id]=now+180
-	var ready_at := now+SharedQueue.LFG.captain_delay(leader,now,true)
-	for id in party_ids:
-		var owner := FaceitAccounts.owner(career,str(id))
-		if owner.is_empty():
-			_npc_party_end("Напарник больше недоступен.")
-			return
-		ready_at=maxi(ready_at,int(NPCActivity.ledger(owner).get("until",now)))
-	_npc_party_schedule(ready_at)
-	npc_party_host["target"]=party_ids.size()+1
-	if party_ids.size()==1 and NpcPartyDecisions.wants_expansion(captain,won,played,key):
-		_npc_party_plan_recruit(ready_at)
-		_npc_party_event(leader,"Попробую найти третьего. Если никого не будет, сыграем дуо.",result)
-	else: _npc_party_event(leader,"Передохнём и продолжим, когда все будут готовы.",result)
-	result["npc_party_outcome"]="Капитан планирует следующую игру."
-	clock_running=true
-	clock_accumulator=0.0
-
-func _npc_party_recruit(now: int) -> bool:
-	if int(npc_party_host.get("target",2))!=3 or party_ids.size()!=1: return false
-	if now>=int(npc_party_host.get("recruit_until",0)):
-		npc_party_host["target"]=2
-		npc_party_host.erase("recruit_until")
-		_npc_party_event(str(npc_party_host["leader"]),"Не нашёл третьего. Играем дуо.")
-		return false
-	if now<int(npc_party_host.get("recruit_at",0)): return true
-	npc_party_host["recruit_at"]=now+15
-	var tried: Array=npc_party_host.get("recruit_tried",[])
-	var excluded: Array=npc_party_host.get("excluded",[])
-	var live := FaceitWorld.live_ids(career)
-	for row in SharedQueue.LFG.recruitment_candidates(career,party_ids):
-		var id:=str(row["id"])
-		if id in tried or id in excluded or SharedQueue.cooldown_remaining(career,id,now)>0 or live.has(FaceitAccounts.owner_id(id)): continue
-		if now<int(FaceitRules.npc_party_review(career,id).get("until",0)): continue
-		tried.append(id)
-		npc_party_host["recruit_tried"]=tried
-		var accepted := FaceitRules.request_npc_led_recruit(career,id,party_ids)
-		if accepted!="PARTY INVITATION ACCEPTED":
-			break
-		SharedQueue.leave(career,id,now)
-		party_ids.append(id)
-		PartySessions.sync_idle(career,party_ids,party_idle)
-		npc_party_host["members"]=party_ids.duplicate()
-		npc_party_host.erase("recruit_until")
-		_npc_party_schedule(now+SharedQueue.LFG.captain_delay(str(npc_party_host["leader"]),now))
-		_npc_party_event(str(npc_party_host["leader"]),"Третий нашёлся: %s. Теперь играем трио."%str(FaceitWorld.profile(career,id).get("name",id)))
-		_save_faceit_social()
-		return true
-	return true
+	var session := _npc_session()
+	session.after_match(result, _npc_party_now())
+	_apply_party_session(session)
+	if not npc_party_host.is_empty():
+		clock_running = true
+		clock_accumulator = 0.0
 
 func _npc_party_tick() -> void:
 	if npc_party_host.is_empty() or match_busy or activity_busy or planner_running or close_requested or closing_career or _player_boundary_pending: return
@@ -2608,7 +1601,13 @@ func _npc_party_tick() -> void:
 	var live := FaceitWorld.live_ids(career)
 	for id in party_ids:
 		if live.has(FaceitAccounts.owner_id(str(id))) or Moderation.banned(career,str(id)) or SharedQueue.cooldown_remaining(career,str(id),now)>0 or not FaceitRules.available(career,str(id),int(career["day"]),int(Calendar.state(career)["minute"])): return
-	if _npc_party_recruit(now): return
+	if recruiting:
+		var session := _npc_session()
+		var outcome := session.recruit(now, _npc_reviewed_room())
+		_apply_party_session(session)
+		if outcome == NpcPartySession.Recruitment.JOINED:
+			_save_faceit_social()
+		if outcome != NpcPartySession.Recruitment.INACTIVE: return
 	if not guest_ready:
 		# A timed-out trio can fall back to a duo, but not start without us.
 		if recruiting: PartySessions.refresh_wait_ui(self)
@@ -2774,7 +1773,7 @@ func _run_match(npc_started: bool=false) -> void:
 		var now := _npc_party_now()
 		if failure_reason.is_empty() and int(npc_party_host.get("retry",0))<1 and SharedQueue.LFG.wants_next(p,now,1,false):
 			npc_party_host["retry"]=1
-			_npc_party_schedule(now+SharedQueue.LFG.captain_delay(leader,now,true))
+			NpcPartySession.schedule(npc_party_host, now+SharedQueue.LFG.captain_delay(leader,now,true))
 			clock_running=true
 			clock_accumulator=0.0
 		else:
@@ -2837,212 +1836,6 @@ func _refresh_search_console() -> void:
 
 # Match-found overlay uses its own graphite/orange chrome. Do not recolor the
 # rest of FACEIT or replace the actual map vote with a decorative image.
-func _offer_skin(fill: Color, edge: Color, padding: int=0, radius: int=5) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color=fill
-	style.border_color=edge
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(radius)
-	style.set_content_margin_all(padding)
-	return style
-
-func _offer_divider(parent: Control) -> void:
-	var line := ColorRect.new()
-	line.color=Color("#57301f")
-	line.custom_minimum_size.y=1
-	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	parent.add_child(line)
-
-func _offer_action(button: Button,primary: bool) -> void:
-	var fill := Color("#ff5500") if primary else Color("#171311")
-	var edge := Color("#ff803d") if primary else Color("#67432f")
-	for state in ["normal","hover","pressed","disabled","focus","hover_pressed"]:
-		var style := _offer_skin(fill,edge,10,5)
-		style.content_margin_left=18
-		style.content_margin_right=18
-		if state=="hover": style.bg_color=fill.lightened(0.13)
-		elif state in ["pressed","hover_pressed"]: style.bg_color=fill.darkened(0.16)
-		elif state=="disabled":
-			style.bg_color=Color("#1a1512")
-			style.border_color=Color("#423228")
-		elif state=="focus":
-			style.draw_center=false
-			style.border_color=Color("#ffd0b3")
-			style.set_border_width_all(2)
-		button.add_theme_stylebox_override(state,style)
-	button.add_theme_font_size_override("font_size",15)
-	button.add_theme_color_override("font_color",Color.WHITE if primary else Color("#e7c9b8"))
-	button.add_theme_color_override("font_hover_color",Color.WHITE)
-	button.add_theme_color_override("font_pressed_color",Color.WHITE)
-	button.add_theme_color_override("font_focus_color",Color.WHITE)
-	button.custom_minimum_size.y=46
-	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-
-func _build_match_offer_dialog(dialog: ConfirmationDialog,width: int) -> Dictionary:
-	dialog.name="FaceitMatchOffer"
-	var short_screen := get_viewport_rect().size.y<760.0
-	dialog.borderless=true
-	dialog.unresizable=true
-	dialog.title=_t("FACEIT · MATCH FOUND")
-	var local_theme := FaceitPortal.platform_theme().duplicate() as Theme
-	var shell := _offer_skin(Color("#111113"),Color("#e35b20"),12,8)
-	shell.border_width_top=3
-	local_theme.set_stylebox("panel","AcceptDialog",shell)
-	local_theme.set_stylebox("panel","ConfirmationDialog",shell)
-	dialog.theme=local_theme
-	dialog.ok_button_text="ГОЛОСОВАТЬ И ПРИНЯТЬ"
-	dialog.cancel_button_text="ОТКЛОНИТЬ"
-	var frame := PanelContainer.new()
-	frame.name="FaceitMatchOfferBody"
-	frame.custom_minimum_size.x=maxi(300,width-26)
-	var body_style := _offer_skin(Color("#111113"),Color("#111113"),10,0)
-	body_style.set_border_width_all(0)
-	frame.add_theme_stylebox_override("panel",body_style)
-	dialog.add_child(frame)
-	var layout := VBoxContainer.new()
-	layout.add_theme_constant_override("separation",8 if short_screen else 12)
-	frame.add_child(layout)
-
-	var brand_row := HBoxContainer.new()
-	brand_row.add_theme_constant_override("separation",8)
-	layout.add_child(brand_row)
-	var brand := _label("FACEIT",19,Color("#ffffff"),true)
-	brand_row.add_child(brand)
-	var brand_context := _label(" / CS2 / МАТЧМЕЙКИНГ",12,Color("#ff8b50"),true)
-	brand_context.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	brand_row.add_child(brand_context)
-	var close := Button.new()
-	close.name="FaceitOfferClose"
-	close.text="×"
-	close.tooltip_text="Отклонить матч"
-	_offer_action(close,false)
-	close.custom_minimum_size=Vector2(36,32)
-	close.add_theme_font_size_override("font_size",20)
-	brand_row.add_child(close)
-	close.pressed.connect(func(): dialog.canceled.emit())
-	_offer_divider(layout)
-
-	var hero := HBoxContainer.new()
-	hero.add_theme_constant_override("separation",12)
-	layout.add_child(hero)
-	var intro := VBoxContainer.new()
-	intro.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	intro.add_theme_constant_override("separation",4)
-	hero.add_child(intro)
-	intro.add_child(_label("ЦЕНТРАЛЬНАЯ ЕВРОПА",12,Color("#ff7733"),true))
-	var headline := _label("МАТЧ НАЙДЕН",34 if width>=660 else 25,TEXT,true)
-	headline.add_theme_font_size_override("font_size",34 if width>=660 else 25)
-	intro.add_child(headline)
-	intro.add_child(_label("5V5  ·  "+MatchFormat.label(),14,MUTED,true))
-	var timer_card := PanelContainer.new()
-	timer_card.custom_minimum_size=Vector2(100 if width>=660 else 72,78)
-	var timer_skin := _offer_skin(Color("#21150f"),Color("#a94a22"),7,5)
-	timer_skin.border_width_left=3
-	timer_card.add_theme_stylebox_override("panel",timer_skin)
-	hero.add_child(timer_card)
-	var timer_text := VBoxContainer.new()
-	timer_text.alignment=BoxContainer.ALIGNMENT_CENTER
-	timer_text.add_theme_constant_override("separation",0)
-	timer_card.add_child(timer_text)
-	var countdown := _label("%02d"%ACCEPT_SECONDS,42,FACEIT_ORANGE,true)
-	countdown.name="FaceitAcceptCountdown"
-	countdown.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	timer_text.add_child(countdown)
-	var seconds := _label("СЕКУНД",11,Color("#ffb187"),true)
-	seconds.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	timer_text.add_child(seconds)
-	var timer_bar := ProgressBar.new()
-	timer_bar.name="FaceitAcceptProgress"
-	timer_bar.max_value=ACCEPT_SECONDS
-	timer_bar.value=ACCEPT_SECONDS
-	timer_bar.show_percentage=false
-	timer_bar.custom_minimum_size.y=6
-	timer_bar.add_theme_stylebox_override("background",_offer_skin(Color("#2a211d"),Color("#2a211d"),0,3))
-	timer_bar.add_theme_stylebox_override("fill",_offer_skin(Color("#ff5500"),Color("#ff5500"),0,3))
-	layout.add_child(timer_bar)
-	layout.add_child(_label("Выбери карту, затем прими матч.",14,MUTED,false))
-
-	if pending_lobby.has("queue_accepted"):
-		var accepted := clampi(int(pending_lobby["queue_accepted"]),0,10)
-		var status := HBoxContainer.new()
-		status.add_theme_constant_override("separation",8)
-		layout.add_child(status)
-		var status_text := _label("ПОДТВЕРДИЛИ",12,MUTED,true)
-		status_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		status.add_child(status_text)
-		status.add_child(_label("%d / 10"%accepted,17,Color("#90e5a5"),true))
-		var cells := HBoxContainer.new()
-		cells.add_theme_constant_override("separation",6)
-		layout.add_child(cells)
-		for index in range(10):
-			var ready := index<accepted
-			var cell := PanelContainer.new()
-			cell.custom_minimum_size.y=26
-			cell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			var cell_skin := _offer_skin(Color("#13241a") if ready else Color("#28190f"),Color("#36784b") if ready else Color("#c26026"),0,4)
-			cell_skin.border_width_bottom=2
-			cell.add_theme_stylebox_override("panel",cell_skin)
-			cells.add_child(cell)
-			var mark := _label("✓" if ready else "…",15,Color("#8ee7a2") if ready else Color("#ff8c43"),true)
-			mark.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			mark.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-			cell.add_child(mark)
-
-	_offer_divider(layout)
-	var voting_head := HBoxContainer.new()
-	layout.add_child(voting_head)
-	var voting_title := _label("ГОЛОСОВАНИЕ ЗА КАРТУ",17,TEXT,true)
-	voting_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	voting_head.add_child(voting_title)
-	var selected := _label("",13,Color("#ff9a66"),true)
-	selected.name="FaceitOfferSelectedMap"
-	voting_head.add_child(selected)
-	# Keep the original hidden OptionButton as the authoritative vote value.
-	vote_map=OptionButton.new()
-	for option in FaceitRules.MAPS: vote_map.add_item(option)
-	vote_map.select(maxi(0,FaceitRules.MAPS.find(selected_map)))
-	layout.add_child(vote_map)
-	vote_map.hide()
-	# A fixed-column grid has a deterministic minimum size. HFlow previously
-	# expanded the dialog vertically before it knew the final window width.
-	var voting := GridContainer.new()
-	voting.name="FaceitOfferMaps"
-	voting.columns=mini(FaceitRules.MAPS.size(),5 if width>=660 else 3)
-	voting.add_theme_constant_override("h_separation",8)
-	voting.add_theme_constant_override("v_separation",8)
-	layout.add_child(voting)
-	var vote_cards: Array[Button]=[]
-	var choose := func(index: int):
-		if not is_instance_valid(vote_map): return
-		vote_map.select(index)
-		selected.text=vote_map.get_item_text(index)
-		for k in range(vote_cards.size()):
-			vote_cards[k].set_pressed_no_signal(k==index)
-			MatchmakingDesign.paint_map(vote_cards[k],k==index)
-	for index in range(FaceitRules.MAPS.size()):
-		var map_name: String=FaceitRules.MAPS[index]
-		var vote_card := MatchmakingDesign.map_card(voting,map_name,VisualAssets.map_art(map_name),choose.bind(index),true)
-		vote_card.custom_minimum_size=Vector2(92,128 if short_screen else (176 if width>=800 else 138))
-		vote_cards.append(vote_card)
-	choose.call(vote_map.selected)
-	_offer_divider(layout)
-	return {"frame":frame,"countdown":countdown,"timer_bar":timer_bar}
-
-# ConfirmationDialog expands to its real minimum after layout. Recenter
-# after that expansion, rather than centering the temporary 1px height.
-func _show_match_offer_dialog(dialog: ConfirmationDialog,width: int) -> void:
-	var yes := dialog.get_ok_button()
-	var no := dialog.get_cancel_button()
-	_offer_action(yes,true)
-	_offer_action(no,false)
-	yes.custom_minimum_size.x=240
-	no.custom_minimum_size.x=136
-	dialog.popup_centered(Vector2i(width,1))
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if not is_instance_valid(dialog) or not dialog.visible: return
-	dialog.move_to_center()
-
 func _offer_match(token: int) -> void:
 	SharedQueue.reserve_human(career,pending_lobby,false)
 	_refresh_queue_count()
@@ -3051,25 +1844,24 @@ func _offer_match(token: int) -> void:
 		match_status_label.text = InterfaceUI.event_text(match_status,ui_language)
 	accept_dialog=ConfirmationDialog.new()
 	var width := mini(900,maxi(480,int(get_viewport_rect().size.x)-36))
-	var offer := _build_match_offer_dialog(accept_dialog,width)
-	var frame: PanelContainer=offer["frame"]
-	var countdown: Label=offer["countdown"]
-	var timer_bar: ProgressBar=offer["timer_bar"]
+	var offer := MatchOffer.new()
+	offer.build(accept_dialog, get_viewport_rect().size, width, _t("FACEIT · MATCH FOUND"), _label, pending_lobby, selected_map)
+	vote_map = offer.vote_map
 	accept_dialog.confirmed.connect(func():
 		if token==queue_generation: _accept_match())
 	accept_dialog.canceled.connect(func():
 		if token==queue_generation: _decline_match())
 	add_child(accept_dialog)
-	_show_match_offer_dialog(accept_dialog,width)
+	MatchOffer.present(accept_dialog,width)
 	MatchmakingDesign.play_match_found(self)
-	if animate_pages: MatchmakingDesign.animate_match_offer(frame)
+	if animate_pages: MatchmakingDesign.animate_match_offer(offer.frame)
 	for remaining in range(ACCEPT_SECONDS, 0, -1):
 		if token != queue_generation or not match_busy or room_open:
 			return
-		if is_instance_valid(countdown):
-			countdown.text="%02d"%remaining
-			if remaining<=5: countdown.add_theme_color_override("font_color",RED)
-		if is_instance_valid(timer_bar): timer_bar.value=remaining
+		if is_instance_valid(offer.countdown):
+			offer.countdown.text="%02d"%remaining
+			if remaining<=5: offer.countdown.add_theme_color_override("font_color",RED)
+		if is_instance_valid(offer.timer_bar): offer.timer_bar.value=remaining
 		await get_tree().create_timer(1.0 * match_pacing_scale).timeout
 	if token == queue_generation and not room_open:
 		_decline_match(true)
@@ -3138,7 +1930,7 @@ func _decline_match(expired: bool = false) -> void:
 			_npc_party_record_rejection(leader,"DECLINE")
 			_npc_party_depart("Капитан исключил тебя после отклонения матча.")
 		else:
-			_npc_party_schedule(now+SharedQueue.DECLINE_COOLDOWN+SharedQueue.LFG.captain_delay(leader,now))
+			NpcPartySession.schedule(npc_party_host, now+SharedQueue.DECLINE_COOLDOWN+SharedQueue.LFG.captain_delay(leader,now))
 			_npc_party_event(leader,"Не приняли матч. Подождём окончания блокировки.")
 			clock_running=true
 			clock_accumulator=0.0
@@ -3203,155 +1995,6 @@ func _set_insist(value: bool) -> void:
 	insist_role = value
 	_refresh_role_preview()
 	_show_page("FACEIT")
-
-
-func _build_role_negotiation(parent: Control) -> void:
-	var ru := ui_language == "ru"
-	var map_name: String = pending_lobby["map"]
-	var hero := _card(parent, "", "", 0)
-	var headline := HBoxContainer.new()
-	hero.add_child(headline)
-	headline.add_child(VisualAssets.view(VisualAssets.map_art(map_name), Vector2(92, 48)))
-	var title := VBoxContainer.new()
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	headline.add_child(title)
-	title.add_child(_label("РАСПРЕДЕЛЕНИЕ РОЛЕЙ" if ru else "ROLE SELECTION", 21, TEXT, true))
-	title.add_child(_label(map_name + " · " + ("Согласуй позиции до разминки" if ru else "Agree positions before warmup"), 13, MUTED, false))
-	var assigned := _label(("Тебе назначено: %s / %s" if ru else "Assigned to you: %s / %s") % [_t(str(role_preview["roles"]["you"])), _t(str(role_preview["ct"]["you"]))], 19, ACCENT, true)
-	assigned.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hero.add_child(assigned)
-	var position_hint := _label("CT · "+CTPositions.short_hint(map_name,str(role_preview["ct"]["you"]),ru)+" | T · "+CTPositions.role_hint(str(role_preview["roles"]["you"]),ru),13,TEXT,false)
-	position_hint.name = "AssignedPositionHint"
-	position_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hero.add_child(position_hint)
-	var chemistry_snapshot: Dictionary = pending_lobby.duplicate()
-	Chemistry.freeze(career,chemistry_snapshot)
-	var chemistry_scores: Array=chemistry_snapshot.get("chemistry",{}).get("scores",[])
-	var chemistry_hint := _label(("Сыгранность команды: %.0f/100" if ru else "Team chemistry: %.0f/100")%Chemistry.team_mean(chemistry_scores,0),12,MUTED,false)
-	chemistry_hint.name="RoleTeamChemistry"
-	chemistry_hint.tooltip_text="50 — нейтрально. Основано на совместных матчах." if ru else "50 is neutral. Based on shared matches."
-	chemistry_hint.mouse_filter=Control.MOUSE_FILTER_PASS
-	hero.add_child(chemistry_hint)
-	var row := HFlowContainer.new()
-	row.add_theme_constant_override("h_separation", 10)
-	row.add_theme_constant_override("v_separation", 8)
-	parent.add_child(row)
-	var choices := _card(row, "ТВОЙ ВЫБОР" if ru else "YOUR CHOICE", "", 0)
-	(choices.get_parent().get_parent() as Control).custom_minimum_size.x = 320
-	choices.add_child(_label("T · Роль / навык" if ru else "T · Role / skill", 13, MUTED, true))
-	var personal: Dictionary = Roles.player_data(career)
-	var buttons := HFlowContainer.new()
-	buttons.add_theme_constant_override("h_separation", 5)
-	buttons.add_theme_constant_override("v_separation", 5)
-	choices.add_child(buttons)
-	for role in Roles.ROLES:
-		var button := _button("%s\n%.1f" % [_t(role), Roles.skill(personal, role)], _choose_match_role.bind(role), role == requested_role)
-		button.name = "RoleChoice_" + str(role)
-		button.custom_minimum_size = Vector2(100, 54)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.tooltip_text = _t(role) + " · " + CTPositions.role_hint(role,ru)
-		buttons.add_child(button)
-	choices.add_child(_label("CT · Позиция" if ru else "CT · Position", 13, MUTED, true))
-	var pos := OptionButton.new()
-	pos.name = "RoleCTPosition"
-	pos.custom_minimum_size.y = 34
-	var options: Array = ["AUTO"] + Roles.positions(map_name)
-	pos.fit_to_longest_item = false
-	pos.clip_text = true
-	pos.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for option in options:
-		var hint := CTPositions.short_hint(map_name,str(option),ru)
-		pos.add_item(_t(option) + (" · "+hint if not hint.is_empty() else ""))
-		pos.get_popup().set_item_tooltip(pos.item_count-1,CTPositions.hint(map_name,str(option),ru))
-	pos.select(maxi(0, options.find(requested_ct)))
-	pos.item_selected.connect(func(i: int): _choose_ct("" if i == 0 else str(options[i])))
-	choices.add_child(pos)
-	var selection_hint := _label("T · "+CTPositions.role_hint(requested_role,ru)+(" | CT · "+CTPositions.hint(map_name,requested_ct,ru) if requested_ct in Roles.positions(map_name) else ""),13,TEXT,false)
-	selection_hint.name = "RequestedPositionHint"
-	selection_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	choices.add_child(selection_hint)
-	var insist := CheckButton.new()
-	insist.name = "RoleInsist"
-	insist.text = "Настоять на своём" if ru else "Firmly defend my request"
-	insist.tooltip_text = "Не гарантирует роль или CT-позицию. Мастерство и общий план одинаково важны для всех; давление влияет на отношения." if ru else "Does not guarantee a role or CT position. Equal skill-based rules apply to everyone; pressure affects relationships."
-	insist.button_pressed = insist_role
-	insist.toggled.connect(_set_insist)
-	choices.add_child(insist)
-	choices.add_child(_label("Подход к переговорам" if ru else "Negotiation approach", 13, MUTED, true))
-	var style_picker := OptionButton.new()
-	style_picker.name = "RoleApproach"
-	for style in Negotiation.STYLES:
-		style_picker.add_item(_t(style))
-	style_picker.select(maxi(0, Negotiation.STYLES.find(negotiation_context.get("style", "BALANCED"))))
-	style_picker.item_selected.connect(_choose_negotiation_style)
-	choices.add_child(style_picker)
-	choices.add_child(_label("Кого поддержать" if ru else "Back a teammate", 13, MUTED, true))
-	var support_picker := OptionButton.new()
-	support_picker.name = "RoleSupport"
-	var support_ids: Array = [""]
-	support_picker.add_item(_t("NO SPECIFIC ALLY"))
-	for p in pending_lobby["ours"]:
-		if p["id"] == "you":
-			continue
-		support_ids.append(str(p["id"]))
-		support_picker.add_item(str(p["name"]))
-	support_picker.select(maxi(0, support_ids.find(negotiation_context.get("backed_id", ""))))
-	support_picker.item_selected.connect(func(i: int): _back_teammate(str(support_ids[i])))
-	choices.add_child(support_picker)
-	var lineup := _card(row, "ПЛАН КОМАНДЫ" if ru else "TEAM PLAN", "", 0)
-	(lineup.get_parent().get_parent() as Control).custom_minimum_size.x = 340
-	var mood := _label(("Напряжение %.1f  ·  Настрой %+.2f" if ru else "Friction %.1f  ·  Commitment %+.2f") % [float(role_preview["friction"]), float(role_preview.get("commitment", 0.0))], 13, MUTED, false)
-	mood.tooltip_text = _t("Friction: %.1f · disputes reduce team coordination.") % float(role_preview["friction"])
-	mood.mouse_filter = Control.MOUSE_FILTER_PASS
-	lineup.add_child(mood)
-	for dispute in role_preview.get("disputes",[]):
-		var wanted := _t(str(dispute["role"]))
-		var names := PackedStringArray()
-		for claimant in dispute["claimants"]:
-			for candidate in pending_lobby["ours"]:
-				if candidate["id"]==claimant:
-					names.append(("Ты" if ru else "You") if claimant=="you" else str(candidate["name"]))
-					break
-		var warning := _label(("%s · претендуют: %s" if ru else "%s · claimants: %s") % [wanted,", ".join(names)],12,Color("#f0bf72"),true)
-		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lineup.add_child(warning)
-	for p in pending_lobby["ours"]:
-		var id: String = p["id"]
-		var role: String = role_preview["roles"][id]
-		var member := HBoxContainer.new()
-		member.name = "RoleMember_" + id
-		member.add_theme_constant_override("separation", 8)
-		lineup.add_child(member)
-		member.add_child(VisualAssets.view(VisualAssets.portrait(id), Vector2(34, 34)))
-		var info := VBoxContainer.new()
-		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info.add_theme_constant_override("separation", 2)
-		member.add_child(info)
-		var nick := _nickname_button(id,str(p["name"]) + (" · " + ("ТЫ" if ru else "YOU") if id == "you" else ""),14,ACCENT if id=="you" else TEXT)
-		info.add_child(nick)
-		var actual_request := str(role_preview.get("role_requests",{}).get(id,p["preferred_role"]))
-		var preference := _t(actual_request)
-		var role_name := _t(role)
-		var assignment := _label("%s  ·  CT %s  ·  %.1f" % [role_name if actual_request == role else preference + " → " + role_name, _t(str(role_preview["ct"][id])), Roles.skill(p, role)], 12, MUTED, false)
-		assignment.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		assignment.tooltip_text = (("Уважение %.0f" if ru else "Respect %.0f") % float(p.get("respect", 0.0)))+" · "+CTPositions.hint(map_name,str(role_preview["ct"][id]),ru)
-		assignment.mouse_filter = Control.MOUSE_FILTER_PASS
-		info.add_child(assignment)
-		var reaction: Dictionary = role_preview.get("reactions", {}).get(id, {})
-		if not reaction.is_empty() and not FaceitRules.is_muted(career, id):
-			var state := str(reaction["state"])
-			var color := Color("#78d7a2") if state in ["LEADS", "SUPPORTS", "ACCEPTS"] else (Color("#f0bf72") if state in ["NEGOTIATES", "RELUCTANT"] else Color("#f18181"))
-			var reaction_label := _label(_t(state), 12, color, true)
-			reaction_label.tooltip_text = _t("%s · commitment %+.2f") % [_t(state), float(reaction["commitment"])]
-			reaction_label.mouse_filter = Control.MOUSE_FILTER_PASS
-			member.add_child(reaction_label)
-	var confirm := _button("LOCK ROLES & START WARMUP", Callable(self, "_confirm_roles"), true)
-	confirm.name = "ConfirmMatchRoles"
-	fixed_page_bar.add_child(confirm)
-	var chat := _card(parent, "ОБЩЕНИЕ КОМАНДЫ" if ru else "TEAM CHAT", "", 0)
-	for line in role_preview["chat"]:
-		if FaceitRules.visible_chat(career, pending_lobby["ours"], str(line)):
-			chat.add_child(_label(InterfaceUI.event_text(str(line), ui_language), 13, MUTED, false))
 
 
 func _confirm_roles() -> void:
@@ -3452,7 +2095,7 @@ func _resolve_live_incident() -> void:
 	incident_event = room_simulator.incident_pending.duplicate(true)
 	incident_waiting = true
 	incident_answer = ""
-	_show_incident_dialog()
+	IncidentDialog.open(self)
 	while incident_waiting and is_inside_tree():
 		await get_tree().process_frame
 	if room_simulator!=null and not incident_answer.is_empty():
@@ -3490,103 +2133,7 @@ func _choose_incident(action: String) -> void:
 		incident_window.queue_free()
 		incident_window = null
 
-func _show_incident_dialog() -> void:
-	if not incident_waiting or incident_event.is_empty(): return
-	if is_instance_valid(incident_window):
-		incident_window.queue_free()
-	var shade := ColorRect.new()
-	shade.name = "MatchConflictOverlay"
-	shade.color = Color(0.025,0.030,0.042,0.90)
-	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	shade.z_index = 100
-	incident_window = shade
-	add_child(shade)
-	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.add_child(center)
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(620,0)
-	frame.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	frame.add_theme_stylebox_override("panel",_make_style(Color("#161b26"),Color("#e47143"),14))
-	center.add_child(frame)
-	var pad := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]: pad.add_theme_constant_override("margin_"+edge,18)
-	frame.add_child(pad)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(610, minf(610.0,maxf(240.0,get_viewport_rect().size.y-90.0)))
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	pad.add_child(scroll)
-	var body := VBoxContainer.new()
-	body.custom_minimum_size.x = 570
-	body.add_theme_constant_override("separation",10)
-	scroll.add_child(body)
-	var ru := ui_language=="ru"
-	var map_name := str(room_result.get("map","MIRAGE"))
-	body.add_child(_label("FACEIT  /  "+map_name.to_upper()+"  /  "+(("РАУНД %d" if ru else "ROUND %d")%int(incident_event["round"])),13,FACEIT_ORANGE,true))
-	var score_line := HBoxContainer.new()
-	body.add_child(score_line)
-	score_line.add_child(_label("%d" % int(room_result.get("our_score",0)),35,FACEIT_ORANGE,true))
-	score_line.add_child(_label("  :  ",31,MUTED,true))
-	score_line.add_child(_label("%d" % int(room_result.get("enemy_score",0)),35,BLUE,true))
-	var board: Array = room_result.get("scoreboard",[])
-	var speaker_index := int(incident_event.get("speaker_index",-1))
-	var target_index := int(incident_event.get("target_index",-1))
-	if speaker_index<0 or speaker_index>=board.size() or target_index<0 or target_index>=board.size():
-		_choose_incident("CALM")
-		return
-	var npc: Dictionary = board[speaker_index]
-	var victim: Dictionary = board[target_index]
-	var speaker_row := HBoxContainer.new()
-	speaker_row.add_theme_constant_override("separation",12)
-	body.add_child(speaker_row)
-	speaker_row.add_child(VisualAssets.view(VisualAssets.portrait(str(npc["id"])),Vector2(62,62)))
-	var identity := VBoxContainer.new()
-	speaker_row.add_child(identity)
-	identity.add_child(_label(str(npc["name"]),19,TEXT,true))
-	identity.add_child(_label(("%s · %s" if ru else "%s · %s")%[str(incident_event["speaker_kd"]),("Тиммейт" if ru else "Teammate")],12,MUTED,false))
-	var title := _label("КОНФЛИКТ В МАТЧЕ" if ru else "MATCH CONFLICT",22,TEXT,true)
-	body.add_child(title)
-	var quote := _label("«"+MatchIncidents.accusation(int(incident_event["variant"]),victim,npc,ui_language)+"»",17,TEXT,false)
-	quote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.add_child(quote)
-	body.add_child(_label("Твой ответ" if ru else "Your response",12,FACEIT_ORANGE,true))
-	var actions: Array = MatchIncidents.choices(incident_event,int(room_result.get("our_score",0))*353+int(room_result.get("enemy_score",0))*17)
-	for needed in ["FOCUS","RUDE","DUEL","GRIEF","CALM"]:
-		if needed=="GRIEF" and bool(incident_event.get("grief_forbidden",false)): continue
-		if not actions.has(needed): actions.append(needed)
-	var descriptors := {
-		"FOCUS":["Собраться","Временный бонус к форме"],
-		"RUDE":["Ответить грубо","Падает сыгранность и доверие"],
-		"DUEL":["Вызвать на 1×1","Ответ и запуск дуэли — после матча"],
-		"GRIEF":["Руинить","Серьёзный штраф к эффективности"],
-		"CALM":["Успокоить","Снижает напряжение"]
-	}
-	var english := {
-		"FOCUS":["Focus","Temporary form improvement"],
-		"RUDE":["Respond rudely","Less cohesion and trust"],
-		"DUEL":["Challenge to 1v1","Answer and duel launch after the match"],
-		"GRIEF":["Stop cooperating","Major performance penalty"],
-		"CALM":["Defuse","Reduces tension"]
-	}
-	for i in range(actions.size()):
-		var key := str(actions[i])
-		var details: Array = descriptors[key] if ru else english[key]
-		var choice := Button.new()
-		choice.custom_minimum_size = Vector2(550,64)
-		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		choice.clip_text = true
-		choice.text = "%d   %s\n%s" % [i+1,MatchIncidents.answer(key,int(incident_event["variant"])+i*31,ui_language),str(details[1])]
-		choice.tooltip_text = str(details[0])+" · "+str(details[1])
-		choice.add_theme_font_size_override("font_size",13)
-		choice.add_theme_color_override("font_color",TEXT)
-		choice.add_theme_color_override("font_hover_color",FACEIT_ORANGE)
-		choice.add_theme_stylebox_override("normal",_make_style(Color("#222937"),Color("#343e50"),9))
-		choice.add_theme_stylebox_override("hover",_make_style(Color("#303849"),FACEIT_ORANGE,9))
-		choice.pressed.connect(Callable(self,"_choose_incident").bind(key))
-		body.add_child(choice)
-	body.add_child(_label("Матч остановлен до выбора ответа." if ru else "Match paused until you choose.",12,MUTED,false))
+
 func _wait_room(seconds: float) -> void:
 	var remaining := seconds * match_pacing_scale
 	while remaining > 0.0:
@@ -3609,63 +2156,6 @@ func _toggle_room_pause() -> void:
 		room_phase_label.text = prefix+caption if room_paused else caption
 	# Pausing does not change score, economy, journal or match chat.
 	_clock_control_feedback()
-
-
-func _room_option(parent: Control, heading: String, choices: Array, current: int, callback: Callable) -> OptionButton:
-	var group: BoxContainer = HBoxContainer.new() if InterfaceUI.workspace_size(self).x>=1560 else VBoxContainer.new()
-	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	group.add_theme_constant_override("separation",8)
-	parent.add_child(group)
-	group.add_child(_label(heading, 10, MUTED, true))
-	var option := OptionButton.new()
-	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	option.custom_minimum_size.y = 30
-	for value in choices:
-		option.add_item(_t(str(value)))
-	option.select(maxi(0, current))
-	option.item_selected.connect(callback)
-	group.add_child(option)
-	return option
-
-
-func _build_match_controls(parent: Control) -> void:
-	var box := _match_panel(parent)
-	(box.get_parent() as MarginContainer).add_theme_constant_override("margin_top",2)
-	(box.get_parent() as MarginContainer).add_theme_constant_override("margin_bottom",2)
-	box.add_theme_constant_override("separation",3)
-	var controls := HFlowContainer.new()
-	controls.name = "RoomRoundControls"
-	controls.add_theme_constant_override("h_separation",6)
-	controls.add_theme_constant_override("v_separation",3)
-	box.add_child(controls)
-	var speed_option := _room_option(controls, "Скорость", ["0.5x", "1x", "2x", "4x", "8x"], ROOM_CLOCK_SPEEDS.find(room_speed), func(i: int) -> void: _set_room_speed(float(ROOM_CLOCK_SPEEDS[i])))
-	speed_option.name = "RoomTimeSpeed"
-	speed_option.disabled = room_quick_sim
-	var tactic_options: Array = ["AUTO_META"]+MatchSimulator.TACTICS
-	_room_option(controls, "Тактика", ["AUTO / IGL"]+MatchSimulator.TACTICS, tactic_options.find(room_tactic), func(i: int) -> void: room_tactic = tactic_options[i])
-	_room_option(controls, "Закупка", MatchSimulator.BUY_MODES, MatchSimulator.BUY_MODES.find(room_buy), func(i: int) -> void:
-		room_buy = MatchSimulator.BUY_MODES[i]
-		_refresh_economy_preview())
-	room_pause_button = _button("RESUME" if room_paused else "PAUSE", Callable(self, "_toggle_room_pause"), false)
-	room_pause_button.name = "RoomPause"
-	room_pause_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	room_pause_button.custom_minimum_size.x = 112
-	room_pause_button.disabled = room_quick_sim
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation",8)
-	controls.add_child(actions)
-	actions.add_child(room_pause_button)
-	var simulate := _button("SIMULATE REMAINING", Callable(self, "_simulate_remaining"), false)
-	simulate.name = "RoomSimulateRemaining"
-	simulate.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	simulate.custom_minimum_size.x = 340
-	simulate.disabled = room_quick_sim
-	actions.add_child(simulate)
-	room_economy_label = _label("", 12, TEXT, false)
-	room_economy_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(room_economy_label)
-	room_economy_label.set_meta("broadcast",Broadcast.economy(box,ui_language=="ru"))
-	_refresh_economy_preview()
 
 
 # Live views follow the upcoming round; final and archived views use the last played side.
@@ -3695,335 +2185,8 @@ func _refresh_economy_preview() -> void:
 	room_economy_label.text = _t("NEXT ROUND · TEAM BANK $%d · %d/5 rifle-ready · %s\nOPPONENT · $%d · %d/5 rifle-ready · %s%s") % [int(ours["cash"]), int(ours["ready"]), _t(str(ours["plan"])), int(theirs["cash"]), int(theirs["ready"]), _t(str(theirs["plan"])), _t(" · ECONOMY RESET") if bool(ours["reset"]) else ""]
 
 
-# Graphite matchroom styling is isolated from the career hub.
-func _match_panel(parent: Control, heading: String = "") -> VBoxContainer:
-	var panel := PanelContainer.new()
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_theme_stylebox_override("panel", Broadcast.skin(Color("#18212b"),Broadcast.MUTED,1))
-	parent.add_child(panel)
-	var margin := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_" + edge, 10)
-	panel.add_child(margin)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 6)
-	margin.add_child(content)
-	if not heading.is_empty():
-		content.add_child(_label(heading, 11, Color("#b5b6ba"), true))
-	return content
-
-
 func _match_team_name(side: int) -> String:
-	var lobby: Dictionary = room_result.get("lobby", {})
-	var team: Array = lobby.get("ours" if side == 0 else "theirs", [])
-	return FaceitTeamName.label(team,"Твоя команда" if side==0 else "Соперники")
-
-
-func _match_metric(value: String, width: float, color: Color) -> Label:
-	var cell := _label(value, ROOM_TABLE_SIZE, color, false)
-	cell.add_theme_font_override("font", ROOM_TABLE_FONT)
-	cell.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
-	cell.custom_minimum_size.x = width
-	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cell.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	cell.autowrap_mode = TextServer.AUTOWRAP_OFF
-	cell.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	return cell
-
-
-# FACEIT match table: keep the original two-team layout and canonical row
-# indices, but use the site's flat graphite surfaces and orange navigation.
-func _room_table_skin(fill: Color,edge: Color,padding: int=0) -> StyleBoxFlat:
-	var st := StyleBoxFlat.new()
-	st.bg_color=fill
-	st.border_color=edge
-	st.set_corner_radius_all(3)
-	st.set_content_margin_all(padding)
-	# Preserve explicit FACEIT colors through the generic UI palette pass.
-	st.set_meta("lobby_surface",true)
-	return st
-
-func _room_tab_style(button: Button,selected: bool,action: bool=false) -> void:
-	var orange := Color("#ff5500")
-	var active_fill := orange if action and selected else Color("#242424")
-	var base := _room_table_skin(active_fill if selected else Color("#161616"),orange if selected else Color("#333333"),7)
-	base.border_width_bottom=3 if selected and not action else 1
-	var hover := _room_table_skin(Color("#ff762e") if action and selected else Color("#2a2a2a"),orange,7)
-	hover.border_width_bottom=3 if selected and not action else 1
-	var pressed := _room_table_skin(Color("#e64b00") if action and selected else Color("#282828"),orange,7)
-	pressed.border_width_bottom=3 if not action else 1
-	var focus := _room_table_skin(Color.TRANSPARENT,orange,7)
-	focus.set_border_width_all(1)
-	var disabled := _room_table_skin(Color("#171717"),Color("#292929"),7)
-	button.add_theme_stylebox_override("normal",base)
-	button.add_theme_stylebox_override("hover",hover)
-	button.add_theme_stylebox_override("pressed",pressed)
-	button.add_theme_stylebox_override("hover_pressed",hover)
-	button.add_theme_stylebox_override("focus",focus)
-	button.add_theme_stylebox_override("disabled",disabled)
-	var ink := Color("#101010") if action and selected else (orange if selected else Color("#d0d0d0"))
-	for key in ["font_color","font_pressed_color","font_hover_pressed_color","font_hover_color"]:
-		button.add_theme_color_override(key,ink)
-	button.add_theme_color_override("font_disabled_color",Color("#777777"))
-	button.custom_minimum_size.y=34
-
-func _build_live_board(parent: Control) -> void:
-	var board: Array = room_result.get("scoreboard", [])
-	var lobby: Dictionary = room_result.get("lobby", {})
-	var parties:=Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	var headings := ["ROLE","K","D","A","ADR","HS%","RTG","GEAR / CASH"]
-	# Reserve the same space on both teams, including during live updates.
-	var samples := ["SUPPORT", "99", "99", "99", "999.9", "100%", "9.99", "M4A1-S · $16000 · S"]
-	var widths: Array[float] = []
-	for j in range(headings.size()):
-		var title_width := ROOM_TABLE_FONT.get_string_size(_t(headings[j]), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
-		var value_width := ROOM_TABLE_FONT.get_string_size(samples[j], HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
-		widths.append(ceilf(maxf(title_width, value_width)) + 8.0)
-	var compact := InterfaceUI.workspace_size(self).y<=800.0
-	# The standard 31px rank badge forced compact 5v5 rows below the 720p fold.
-	# Keep the marker legible while allowing all ten players to remain visible.
-	var badge_size := LevelBadge.COMPACT_MATCH_SIZE if compact else LevelBadge.MIN_DISPLAY_SIZE
-	# Both teams share a rating slot measured from the recorded lobby, not
-	# the nickname. Even a long party-prefixed name can only trim itself.
-	var elo_width := ROOM_TABLE_FONT.get_string_size("0000", HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x
-	for team_key in ["ours", "theirs"]:
-		var roster: Array = lobby.get(team_key, [])
-		for snapshot in roster:
-			if snapshot is Dictionary:
-				elo_width = maxf(elo_width, ROOM_TABLE_FONT.get_string_size(str(int(snapshot.get("elo", 0))), HORIZONTAL_ALIGNMENT_LEFT, -1, ROOM_TABLE_SIZE).x)
-	elo_width = ceilf(elo_width) + 6.0
-	# Keep the former nickname allocation even in a one-column viewport.
-	# The extra rating space must not leave only an avatar and party prefix.
-	var name_width := roundi(140.0 - badge_size - 3.0)
-	var identity_width := 140.0 + 3.0 + elo_width
-	var boards := HFlowContainer.new()
-	boards.name = "FaceitLiveBoard"
-	boards.add_theme_constant_override("h_separation",6)
-	boards.add_theme_constant_override("v_separation",4 if compact else 6)
-	parent.add_child(boards)
-	for side in range(2):
-		var box := _match_panel(boards)
-		box.add_theme_constant_override("separation",4 if compact else 7)
-		var margin := box.get_parent() as MarginContainer
-		var frame := margin.get_parent() as PanelContainer
-		var frame_skin := _room_table_skin(Color("#161616"),Color("#353535"))
-		frame_skin.set_border_width_all(1)
-		frame.add_theme_stylebox_override("panel",frame_skin)
-		for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,8)
-		for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,4 if compact else 7)
-		var heading := HBoxContainer.new()
-		box.add_child(heading)
-		heading.add_child(VisualAssets.view(VisualAssets.logo(_match_team_name(side)), Vector2(26,26)))
-		var name := _label(_match_team_name(side), ROOM_TABLE_SIZE, Color("#f0f0f0"), false)
-		name.add_theme_font_override("font", ROOM_TABLE_FONT)
-		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		heading.add_child(name)
-		var side_label:=_label("ВАША КОМАНДА" if side == 0 else "СОПЕРНИКИ", ROOM_TABLE_SIZE, Broadcast.team_tint(side,_room_our_ct()), false)
-		side_label.add_theme_font_override("font", ROOM_TABLE_FONT)
-		side_label.name="RoomBoardSide%d"%side
-		heading.add_child(side_label)
-		if not match_busy:
-			var own_score:=int(room_result.get("our_score",-1))
-			var enemy_score:=int(room_result.get("enemy_score",-1))
-			Matchroom.ResultBadge.make(heading,own_score if side==0 else enemy_score,enemy_score if side==0 else own_score,ui_language=="ru")
-		var columns := HBoxContainer.new()
-		columns.add_theme_constant_override("separation", ROOM_COLUMN_GAP)
-		box.add_child(columns)
-		var player_heading := _match_metric("PLAYER / ELO", identity_width, Color("#a8a8a8"))
-		player_heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		player_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		columns.add_child(player_heading)
-		for j in range(headings.size()):
-			var stat: int = j + 1 # Player identity occupies the first column.
-			var column := _match_metric(headings[j], widths[j], FACEIT_ORANGE if stat == RoomColumn.KILLS else Color("#a8a8a8"))
-			if stat in [RoomColumn.KILLS, RoomColumn.HS_PERCENT]:
-				column.tooltip_text = "По убыванию убийств, затем ADR" if stat == RoomColumn.KILLS else "Доля убийств в голову"
-				column.accessibility_name = column.tooltip_text
-				column.mouse_filter = Control.MOUSE_FILTER_PASS
-			columns.add_child(column)
-		for i in range(side*5, mini(side*5+5, board.size())):
-			var p: Dictionary = board[i]
-			var own := str(p["id"]) == "you"
-			var row_panel := PanelContainer.new()
-			var row_skin := _room_table_skin(Color("#302117") if own else (Color("#202020") if i%2==0 else Color("#1a1a1a")),Color("#353535"),4 if compact else 7)
-			row_skin.border_width_bottom=1
-			if own:
-				row_skin.border_width_left=3
-				row_skin.border_color=FACEIT_ORANGE
-			row_panel.add_theme_stylebox_override("panel",row_skin)
-			row_panel.set_meta("faceit_flat_score_row",true)
-			box.add_child(row_panel)
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", ROOM_COLUMN_GAP)
-			row_panel.add_child(row)
-			var team: Array = lobby.get("ours" if side == 0 else "theirs", [])
-			var snapshot: Dictionary = team[i%5] if team.size() == 5 else {}
-			var identity := str(p["id"])
-			var party: Dictionary=parties.get(identity,{})
-			var elo := int(snapshot.get("elo", 0))
-			var player := _profile_button(identity, Matchroom.MatchParties.prefix(party)+str(p["name"]), 24, name_width)
-			ClubBadge.attach_recorded(self,player,p,lobby)
-			player.custom_minimum_size.y = 24 if compact else 30
-			player.add_theme_font_size_override("font_size", ROOM_TABLE_SIZE)
-			player.add_theme_font_override("font", ROOM_TABLE_FONT)
-			player.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			player.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-			player.add_theme_stylebox_override("disabled", StyleBoxEmpty.new())
-			var link_hover := _room_table_skin(Color("#303030"),FACEIT_ORANGE,0)
-			player.add_theme_stylebox_override("hover",link_hover)
-			player.add_theme_stylebox_override("pressed",link_hover)
-			player.add_theme_color_override("font_hover_color",FACEIT_ORANGE)
-			player.add_theme_color_override("font_disabled_color", FACEIT_ORANGE if own else TEXT)
-			player.add_theme_color_override("font_color", NPCParties.tint(lobby,identity,FACEIT_ORANGE if own else TEXT))
-			player.add_theme_color_override("font_disabled_color", NPCParties.tint(lobby,identity,FACEIT_ORANGE if own else TEXT))
-			player.tooltip_text = "%s · %d ELO" % [p["name"], elo]
-			Matchroom.MatchParties.decorate(player,party,ui_language=="ru")
-			var prospect := Attributes.prospect_kind(snapshot) if load("res://scripts/link_faceit_connections.gd").person_fields_visible(career,snapshot) else ""
-			var identity_parent: Control = row
-			if not prospect.is_empty():
-				var identity_stack := VBoxContainer.new()
-				identity_stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				identity_stack.custom_minimum_size.x = identity_width
-				identity_stack.add_theme_constant_override("separation",0)
-				row.add_child(identity_stack)
-				identity_parent = identity_stack
-			var name_row := HBoxContainer.new()
-			name_row.name = "FaceitLevelName"
-			name_row.custom_minimum_size.x = identity_width
-			name_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			name_row.add_theme_constant_override("separation", 3)
-			identity_parent.add_child(name_row)
-			if elo >= 100:
-				name_row.add_child(LevelBadge.make(elo, ui_language=="ru", badge_size, int(snapshot.get("rank", 0)), badge_size))
-			name_row.add_child(player)
-			var rating := _match_metric(str(elo), elo_width, Color("#eeeeee"))
-			rating.name = "FaceitScoreboardElo"
-			rating.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			rating.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			rating.accessibility_name = "%d ELO" % elo
-			name_row.add_child(rating)
-			if not prospect.is_empty():
-				_add_prospect_badge(identity_parent,prospect)
-			var cells: Array[Control] = [player]
-			for j in range(widths.size()):
-				var muted := (j + 1) in [RoomColumn.ROLE, RoomColumn.GEAR]
-				var cell := _match_metric("—", widths[j], Color("#a8a8a8") if muted else Color("#eeeeee"))
-				row.add_child(cell)
-				cells.append(cell)
-			room_cells.append(cells)
-			room_rows.append(row_panel)
-
-
-func _build_round_timeline(parent: Control) -> void:
-	var history := RoundTimeline.new()
-	room_timeline = history
-	var box := _match_panel(parent)
-	box.add_theme_constant_override("separation",0)
-	var margin := box.get_parent() as MarginContainer
-	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,2)
-	history.mount(self,box,MatchFormat.version_of(room_result))
-	# _update_room_score populates the new timeline once all controls exist.
-	room_journal = history.attach_journal(_match_panel(parent))
-
-
-func _refresh_round_timeline() -> void:
-	if not is_instance_valid(room_timeline) or not is_instance_valid(room_journal):
-		return
-	var history := room_timeline as RoundTimeline
-	history.refresh(room_result,room_round,_playing_room(),room_stage)
-	room_timeline_round = room_round
-	room_journal_round = room_round
-
-
-# Presentation only: canonical scoreboard/purchases/event indices stay unchanged.
-func _sort_live_board(board: Array) -> void:
-	if room_round <= 0 or room_rows.size() != board.size():
-		return
-	var slots := {}
-	for i in range(board.size()):
-		slots[str(board[i]["id"])] = i
-	for side in range(2):
-		var ordered := StatsUI.sorted_team(board, side, "KILLS", false, room_round)
-		for rank in range(ordered.size()):
-			var slot := int(slots[str(ordered[rank]["id"])])
-			var row := room_rows[slot]
-			if is_instance_valid(row):
-				# Header and column labels occupy the first two children.
-				var position := rank + 2
-				if row.get_index() != position:
-					row.get_parent().move_child(row, position)
-
-
-func _refresh_room_side_colors(our_ct: bool) -> void:
-	if not is_instance_valid(page_container): return
-	if room_score_label.has_meta("room_side_revision") and bool(room_score_label.get_meta("room_side_revision"))==our_ct: return
-	room_score_label.set_meta("room_side_revision",our_ct)
-	var board: Array=room_result.get("scoreboard",[])
-	for i in range(mini(board.size(),room_rows.size())):
-		if is_instance_valid(room_rows[i]) and not room_rows[i].has_meta("faceit_flat_score_row"):
-			Broadcast.refresh_panel(room_rows[i],0 if i<5 else 1,our_ct)
-	for side in range(2):
-		var heading:=page_container.find_child("RoomBoardSide%d"%side,true,false) as Label
-		if is_instance_valid(heading):
-			heading.text=("ВАША КОМАНДА" if side==0 else "СОПЕРНИКИ") if ui_language=="ru" else ("YOUR TEAM" if side==0 else "OPPONENTS")
-			heading.text+=" · "+Broadcast.side_caption(side,our_ct)
-			heading.add_theme_color_override("font_color",Broadcast.team_tint(side,our_ct))
-	var overview:=page_container.find_child("FaceitRoomOverview",true,false) as Control
-	if is_instance_valid(overview):
-		for panel in overview.find_children("MatchroomCompactPlayer*","PanelContainer",true,false):
-			if panel.has_meta("broadcast_team"):
-				Broadcast.refresh_panel(panel,int(panel.get_meta("broadcast_team")),our_ct)
-
-
-func _refresh_live_details() -> void:
-	var board: Array = room_result.get("scoreboard", [])
-	var parties := Matchroom.MatchParties.index(room_result,board,ui_language=="ru")
-	var rounds: Array = room_result.get("rounds", [])
-	var purchases: Array = []
-	if room_round > 0 and room_round <= rounds.size():
-		purchases = rounds[room_round - 1].get("purchases", [])
-	for i in range(mini(board.size(), room_cells.size())):
-		var p: Dictionary = board[i]
-		var gear := "—"
-		if i < purchases.size():
-			var buy: Dictionary = purchases[i]
-			gear = "%s · $%d%s" % [buy.get("weapon","—"), int(buy.get("cash_end",0)), " · S" if bool(buy.get("saved", false)) else ""]
-		var nickname := Matchroom.MatchParties.prefix(parties.get(str(p["id"]),{})) + str(p.get("name","Player"))
-		if not match_busy and int(room_result.get("mvp_index",-1)) == i:
-			nickname += " ★"
-		# Use the recorded counters; no kills or an absent counter means no percentage.
-		var kills := int(p.get("kills",0))
-		var raw_hs: Variant = p.get("headshots")
-		var hs_percent := "—"
-		if kills > 0 and (raw_hs is int or raw_hs is float) and raw_hs >= 0 and raw_hs <= kills and raw_hs == int(raw_hs):
-			hs_percent = "%.0f%%" % (100.0 * float(raw_hs) / float(kills))
-		var values := [nickname, str(p.get("role","—")), str(kills), str(p.get("deaths",0)), str(p.get("assists",0)),
-			"%.0f" % (float(p.get("damage",0)) / maxf(1.0, float(room_round))), hs_percent, "%.2f" % float(p.get("rating",0)), gear]
-		for j in range(values.size()):
-			var cell: Control = room_cells[i][j]
-			if is_instance_valid(cell):
-				cell.set("text", values[j])
-				if j == RoomColumn.ROLE and int(room_result.get("position_model",0))==CTPositions.VERSION:
-					var map_name := str(room_result.get("map",""))
-					var pos := str(p.get("ct_position",""))
-					cell.tooltip_text = "CT "+_t(pos)+" · "+CTPositions.hint(map_name,pos,ui_language=="ru")+"\nT · "+CTPositions.role_hint(str(p.get("role","")),ui_language=="ru")
-					cell.mouse_filter = Control.MOUSE_FILTER_PASS
-				if j == RoomColumn.KILLS or j == RoomColumn.HS_PERCENT:
-					if j == RoomColumn.KILLS:
-						cell.tooltip_text = "Убийства: %d" % kills
-					elif hs_percent != "—":
-						cell.tooltip_text = "В голову: %d из %d · %s" % [int(raw_hs), kills, hs_percent]
-					else:
-						cell.tooltip_text = "Пока нет убийств" if kills == 0 else "Нет данных о попаданиях в голову"
-					cell.accessibility_name = cell.tooltip_text
-					cell.mouse_filter = Control.MOUSE_FILTER_PASS
-				if j == RoomColumn.RATING and cell is Label:
-					cell.add_theme_color_override("font_color", Color("#65d69a") if float(p.get("rating",0)) >= 1.15 else (Color("#ff767c") if room_round > 0 and float(p.get("rating",0)) < 0.85 else Color("#eeeeee")))
-				if j == RoomColumn.GEAR:
-					cell.tooltip_text=gear
-					cell.mouse_filter=Control.MOUSE_FILTER_PASS
-	_sort_live_board(board)
+	return MatchBoard.match_team_name(self, side)
 
 
 func _request_rematch() -> void:
@@ -4593,126 +2756,6 @@ func _close_room() -> void:
 	_show_page("FACEIT")
 
 
-func _build_unsettled_match_room() -> void:
-	var card := _card(page_container,"МАТЧ ЗАВЕРШЁН","РЕЗУЛЬТАТ НЕ ЗАСЧИТАН",0)
-	card.add_child(_label("%s  :  %s" % [str(room_result.get("our_score","—")),str(room_result.get("enemy_score","—"))],36,TEXT,true))
-	var detail := _label(match_status + " ELO и статистика не начислены повторно или другому аккаунту.",14,MUTED,false)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	card.add_child(detail)
-	var code := _label("Код: " + str(room_result.get("_settlement_error","UNKNOWN")).get_slice(":",0),13,RED,true)
-	code.name = "FaceitSettlementError"
-	card.add_child(code)
-	var back := _button("ВЕРНУТЬСЯ В МАТЧМЕЙКИНГ",Callable(self,"_close_room"),false)
-	card.add_child(back)
-
-func _build_match_report(id: String, section: Control) -> void:
-	if id=="STATS":
-		var lobby: Dictionary = room_result.get("lobby",{})
-		StatsUI.build_scoreboard(self,section,room_result)
-		if lobby.has("role_plan_ours"):
-			var plan := _match_panel(section,"ROLE REVIEW")
-			plan.add_child(_label(_t("CT fit %.1f · T fit %.1f · team friction %.1f") % [float(room_result.get("role_advantage_ct",0.0)),float(room_result.get("role_advantage_t",0.0)),float(lobby["role_plan_ours"].get("friction",0.0))],12,MUTED,false))
-	elif id=="ANALYSIS":
-		MatchAnalysis.build(self,section,room_result)
-
-func _build_match_room() -> void:
-	if room_result.has("_settlement_error"):
-		_build_unsettled_match_room()
-		return
-	var lobby: Dictionary = room_result.get("lobby",{})
-	if lobby.is_empty():
-		room_open = false
-		_build_faceit()
-		return
-	var top := Matchroom.header(self,fixed_page_bar,[lobby.get("ours",[]),lobby.get("theirs",[])],0,0,"МАТЧ НАЙДЕН")
-	room_score_label=top["score"]
-	room_phase_label=top["phase"]
-	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["EVENTS","Раунды","Rounds"],["CHAT","Чат","Chat"]]
-	if not match_busy:
-		options.append(["STATS","Статистика","Advanced stats"])
-		options.append(["ANALYSIS","Разбор матча","Match review"])
-		options.append(["SOCIAL","После матча","Post-match"])
-	var tabs := _section_bar("MATCH",options,"OVERVIEW")
-	if not match_busy:
-		var back := _button("BACK TO MATCHMAKING",Callable(self,"_close_room"),false)
-		back.name = "RoomBack"
-		_room_tab_style(back,false,true)
-		tabs.add_child(back)
-		if npc_party_host.is_empty():
-			# The old match report stays historical. Show the later departure
-			# separately, in the same strip that previously showed the captain.
-			var loss: Dictionary=get_meta("npc_party_room_loss",{})
-			if loss.get("queue",-1)==queue_generation and loss.get("notice","")==social_notice and not social_notice.is_empty():
-				var departure := _label(social_notice,13,FACEIT_ORANGE,true)
-				departure.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-				fixed_page_bar.add_child(departure)
-			var rematch := _button("REMATCH",Callable(self,"_request_rematch"),true)
-			rematch.name = "RoomRematch"
-			_room_tab_style(rematch,true,true)
-			rematch.disabled = activity_busy or not Calendar.reason(career,"FACEIT").is_empty()
-			tabs.add_child(rematch)
-		else:
-			tabs.add_child(_npc_party_ready_button())
-			var captain_status := _label(_npc_party_caption(),13,FACEIT_ORANGE,true)
-			captain_status.name="NpcPartyCaptainStatus"
-			captain_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			fixed_page_bar.add_child(captain_status)
-		if not npc_party_host.is_empty() or not party_ids.is_empty():
-			var leave_party := _button("Покинуть пати",Callable(self,"_leave_own_party" if npc_party_host.is_empty() else "_leave_npc_host_party"),false)
-			leave_party.disabled=activity_busy or planner_running or dm_waiting
-			fixed_page_bar.add_child(leave_party)
-	if match_busy:
-		_build_match_controls(fixed_page_bar)
-	var board := _section_content("BOARD")
-	room_position_label = _label("",13,FACEIT_ORANGE,true)
-	room_position_label.name = "RoomPositionHint"
-	room_position_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	room_position_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	board.add_child(room_position_label)
-	_build_live_board(board)
-	_add_match_friend_notice(board)
-	var events := _section_content("EVENTS")
-	_build_round_timeline(events)
-	room_note_label = _label("",11,MUTED,false)
-	room_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	events.add_child(room_note_label)
-	var overview := _section_content("OVERVIEW")
-	if not match_busy and not room_result.get("npc_party_notes",[]).is_empty():
-		var discussion := _match_panel(overview,"РЕШЕНИЕ ПАТИ")
-		var outcome := _label(str(room_result.get("npc_party_outcome","")),15,FACEIT_ORANGE,true)
-		outcome.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		discussion.add_child(outcome)
-		for line in room_result["npc_party_notes"]:
-			var message := _label(str(line),13,TEXT,false)
-			message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-			discussion.add_child(message)
-	var chat_in_middle := match_busy and get_viewport_rect().size.x>=1560
-	if not chat_in_middle: MatchChatUI.build(self,overview,room_result,match_busy,false,true)
-	var chat := _section_content("CHAT")
-	MatchChatUI.build(self,chat,room_result,match_busy)
-	if not match_busy: FaceitUI.duel_challenges(self,overview,room_result)
-	var middle := FaceitPortal.room_overview(self,lobby,match_busy,overview)
-	if chat_in_middle: MatchChatUI.build(self,middle,room_result,match_busy,false,true)
-	var chemistry_scores: Array=lobby.get("chemistry",{}).get("scores",[])
-	if chemistry_scores.size()==100:
-		var chemistry_summary := _label(("Сыгранность: %.0f / %.0f · 50 — нейтрально")%[Chemistry.team_mean(chemistry_scores,0),Chemistry.team_mean(chemistry_scores,1)],13,MUTED,false)
-		chemistry_summary.name="MatchTeamChemistry"
-		chemistry_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		overview.add_child(chemistry_summary)
-	if not match_busy:
-		# Presentation only. Settlement, coaching and archives are already final.
-		# Keep restored reports eager so the page's normal layout pass covers them.
-		for id in ["STATS","ANALYSIS"]:
-			var section := _section_content(id)
-			if section_preferences.get("MATCH")==id:
-				_build_match_report(id,section)
-			else:
-				section.set_meta("pending_match_report",true)
-		var social := _section_content("SOCIAL")
-		FaceitUI.post_match(self,social,room_result)
-	_finish_sections("OVERVIEW")
-	_update_room_score(true)
-
 func _toggle_match_details() -> void:
 	if match_busy:
 		return
@@ -4765,79 +2808,11 @@ func _add_faceit_player(parent: Control, p: Dictionary) -> void:
 			card.add_child(_label(_t("THIS MATCH  ·  %d K / %d D  ·  %d HS") % [int(detail["kills"]), int(detail["deaths"]), int(detail["headshots"])], 10, TEXT, false))
 
 
-# Old saved results predate position bonuses; do not imply they used this model.
-func _room_position_hint(round_side: String) -> String:
-	if int(room_result.get("position_model",0))!=CTPositions.VERSION: return ""
-	var ru := ui_language=="ru"
-	for p in room_result.get("scoreboard",[]):
-		if str(p.get("id",""))!="you": continue
-		var map_name := str(room_result.get("map",""))
-		var pos := str(p.get("ct_position",""))
-		var role := str(p.get("role",""))
-		var ct_hint := CTPositions.short_hint(map_name,pos,ru)
-		if round_side=="CT" and not ct_hint.is_empty():
-			return ("Твоя позиция: " if ru else "Your position: ")+_t(pos)+" · "+CTPositions.hint(map_name,pos,ru)
-		if round_side=="T":
-			return ("Твоя роль: " if ru else "Your role: ")+_t(role)+" · "+CTPositions.role_hint(role,ru)
-		if not ct_hint.is_empty():
-			return "CT "+_t(pos)+" · "+ct_hint+" | T "+_t(role)+" · "+CTPositions.role_hint(role,ru)
-	return ""
-
 func _refresh_match_chat() -> void:
-	if not is_instance_valid(page_container): return
-	for key in ["FaceitChatPreview","FaceitMatchChat"]:
-		var view := page_container.find_child(key,true,false) as Control
-		if is_instance_valid(view): MatchChatUI.refresh(self,view,room_result,match_busy,false,key=="FaceitChatPreview")
+	MatchRoomView.refresh_match_chat(self)
 
 func _update_room_score(room_just_built: bool = false) -> void:
-	if not is_instance_valid(room_score_label) or not is_instance_valid(room_phase_label):
-		return
-	var rounds: Array = room_result.get("rounds", [])
-	var our_ct:=_room_our_ct()
-	_refresh_room_side_colors(our_ct)
-	if is_instance_valid(room_position_label):
-		var hint_side := Broadcast.side_caption(0,our_ct) if match_busy else ""
-		var upcoming := match_busy and room_simulator!=null and (room_stage.begins_with("HALFTIME") or room_stage.begins_with("OVERTIME"))
-		if upcoming:
-			var next_ct := MatchFormat.ct_side(room_simulator.starts_ct,room_round,room_simulator.overtime_rules_version)
-			hint_side = "CT" if next_ct else "T"
-		var hint := _room_position_hint(hint_side)
-		if upcoming and not hint.is_empty(): hint = ("Следующий раунд · ")+hint
-		room_position_label.text = hint
-		var compact_room := get_viewport_rect().size.y <= 800.0
-		# The round-side hint is already represented by the pinned phase label.
-		# On short screens keep it as a tooltip instead of spending a whole row.
-		room_phase_label.tooltip_text = hint if compact_room else ""
-		room_position_label.visible = not hint.is_empty() and not compact_room
-	var remaining_note := ""
-	if room_round > 0 and room_round <= rounds.size():
-		var entry: Dictionary = rounds[room_round - 1]
-		room_score_label.text = "%d : %d" % [int(entry["our_score"]), int(entry["enemy_score"])]
-		room_phase_label.text = _t("ROUND %d / %s") % [room_round+1 if match_busy and room_simulator!=null and not room_simulator.finished else room_round, Broadcast.side_caption(0,our_ct)]
-		var remaining: Array = entry.get("alive_counts", [])
-		if remaining.size() == 2:
-			remaining_note = "После раунда %d в живых: %d против %d" % [room_round, int(remaining[0]), int(remaining[1])]
-	if is_instance_valid(room_note_label):
-		room_note_label.text = remaining_note
-		room_note_label.visible = not remaining_note.is_empty()
-	if match_busy and (room_stage != "LIVE" or room_round == 0):
-		room_phase_label.text = InterfaceUI.event_text(room_stage if room_stage != "LIVE" else "ROUND 1 · LIVE",ui_language)+" · "+Broadcast.side_caption(0,our_ct)
-	if match_busy and room_paused:
-		room_phase_label.text = _t("PAUSED · ") + room_phase_label.text.trim_prefix(_t("PAUSED · "))
-	_refresh_live_details()
-	_refresh_round_timeline()
-	_refresh_economy_preview()
-	# MatchChatUI.build populates both chat views itself.
-	if not room_just_built:
-		_refresh_match_chat()
-	if not match_busy:
-		room_phase_label.text = "%s  ·  %s ELO" % [_t("VICTORY" if bool(room_result["won"]) else "DEFEAT"), _signed(int(room_result["elo_delta"]))]
-		room_phase_label.add_theme_color_override("font_color", ACCENT if bool(room_result["won"]) else RED)
-	if room_score_label.has_meta("left"):
-		var scores := room_score_label.text.split(":")
-		var a := int(room_result.get("our_score",0)) if not match_busy else int(scores[0])
-		var b := int(room_result.get("enemy_score",0)) if not match_busy else int(scores[1])
-		Matchroom.set_score(room_score_label,a,b,not match_busy,our_ct)
+	MatchRoomView.update_room_score(self, room_just_built)
 
 
 func _on_map_selected(index: int) -> void:
@@ -4850,40 +2825,11 @@ func _on_map_selected(index: int) -> void:
 	if is_instance_valid(preferred): preferred.text=selected_map
 	var artwork := fixed_page_bar.find_child("FaceitLobbyArtwork",true,false) as TextureRect
 	if is_instance_valid(artwork): artwork.texture=VisualAssets.map_art(selected_map)
-	_refresh_map_cards()
+	QueueView.refresh_map_cards(self)
 
-
-func _refresh_map_cards() -> void:
-	for i in range(map_cards.size()):
-		var button:=map_cards[i]
-		var chosen: bool=VisualAssets.MAPS[i]==selected_map
-		button.set_pressed_no_signal(chosen)
-		button.disabled=match_busy or activity_busy
-		MatchmakingDesign.paint_map(button,chosen)
 
 func _build_map_cards(parent: Control = null) -> void:
-	var target: Control=page_container if parent==null else parent
-	var card:=FaceitPortal.panel(self,target,FaceitPortal.words(self,"MAP PREFERENCE","ПРЕДПОЧТИТЕЛЬНАЯ КАРТА"),0)
-	card.name="FaceitMapPool"
-	var spacious := MatchmakingDesign.roomy(self)
-	MatchmakingDesign.lobby_surface(card,spacious)
-	var heading:=card.get_child(0) as Label
-	if is_instance_valid(heading):
-		heading.text="Предпочтительная карта"
-		heading.add_theme_color_override("font_color",FaceitPortal.WHITE)
-		heading.add_theme_font_size_override("font_size",26 if spacious else 16)
-		heading.tooltip_text=FaceitPortal.words(self,"Choose your preference. The final map is decided by the match vote.","Выбери предпочтение. Итоговая карта определяется голосованием участников.")
-		heading.mouse_filter=Control.MOUSE_FILTER_PASS
-	var row:=HFlowContainer.new()
-	row.add_theme_constant_override("h_separation",12 if spacious else 5)
-	row.add_theme_constant_override("v_separation",5)
-	card.add_child(row)
-	for i in range(VisualAssets.MAPS.size()):
-		var map_name: String=VisualAssets.MAPS[i]
-		var button:=MatchmakingDesign.map_card(row,map_name,VisualAssets.map_art(map_name),Callable(self,"_on_map_selected").bind(i),ui_language=="ru",true)
-		if spacious: button.custom_minimum_size.y=112 if match_busy else 184
-		map_cards.append(button)
-	_refresh_map_cards()
+	QueueView.build_map_cards(self, parent)
 
 
 func _profile_button(id: String, title: String, icon_size: int = 32, min_width: int = 120, requested_tab: String = "", show_club: bool=false, context: Dictionary={}) -> Button:
@@ -4922,7 +2868,6 @@ func _profile_button(id: String, title: String, icon_size: int = 32, min_width: 
 	ProfileHover.button(button,_profile_hover_color())
 	if show_club: ClubBadge.attach_current(self,button,identity,false,ClubBadge.INLINE_SIZE,context)
 	return button
-
 
 
 func _hltv_profile_hint(button: Button,id: String,title: String) -> void:
@@ -5692,7 +3637,6 @@ func _set_ui_preferences(_language: String, _scale: float, animations: bool, per
 	_show_page(old_page)
 
 
-
 func _set_queue_hour(hour: int) -> void:
 	if match_busy:
 		return
@@ -5936,7 +3880,7 @@ func _prune_guest_party() -> void:
 				npc_party_host["ready_account"]=""
 				npc_party_host["pressure"]={}
 				npc_party_host["captain_pressure"]={}
-			_npc_party_schedule(maxi(_npc_party_now()+3,int(npc_party_host["ready_at"])))
+			NpcPartySession.schedule(npc_party_host, maxi(_npc_party_now()+3,int(npc_party_host["ready_at"])))
 			npc_party_host["target"]=party_ids.size()+1
 			npc_party_host.erase("recruit_until")
 			_npc_party_event(str(npc_party_host["leader"]),"Состав изменился. Продолжим оставшейся группой.")
@@ -6030,7 +3974,6 @@ func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array 
 		DMUI.refresh(self)
 	# Schedule only after the actual calendar/queue/match state has settled.
 	_mark_live_page_refresh()
-
 
 
 # Cooperative planner-only advancement. Do not yield halfway through the
@@ -7256,303 +5199,8 @@ func _can_start_rest() -> bool:
 	return startup_complete and not career.is_empty() and not match_busy and not activity_busy and not planner_running and not room_open and not close_requested and not closing_career and not is_instance_valid(role_choice_window) and not RoleChoice.needs_choice(career)
 
 
-# Dialog-local vector art, generated only on opening the rest planner.
-func _rest_icon(kind: String) -> Texture2D:
-	var svg := ""
-	if kind=="moon":
-		svg='<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44"><rect x="1" y="1" width="42" height="42" rx="11" fill="#14333b" stroke="#39656b"/><path d="M25 10a13 13 0 1 0 9 20A13 13 0 0 1 25 10Z" fill="#79cfc4"/><path d="M32 10v8M28 14h8" stroke="#d4e9e3" stroke-width="1.5" stroke-linecap="round"/></svg>'
-	else:
-		var color := "#b4e8df" if kind=="knob_hover" else "#78cfc3"
-		svg='<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#10232d" stroke="#467a7b"/><circle cx="12" cy="12" r="8" fill="%s"/><circle cx="12" cy="12" r="3" fill="#1e5358"/></svg>'%color
-	var img := Image.new()
-	if img.load_svg_from_string(svg)!=OK: return null
-	return ImageTexture.create_from_image(img)
-
-
 func _calendar_rest() -> void:
-	if not _can_start_rest() or is_instance_valid(get_node_or_null("RestOptions")) or not Calendar.reason(career,"REST").is_empty():
-		return
-	# Rest is available at night and may cross midnight, without sleep credit.
-	var dialog := Window.new()
-	dialog.name = "RestOptions"
-	dialog.title = "Отдых"
-	dialog.transient = true
-	dialog.exclusive = true
-	dialog.unresizable = true
-	dialog.visible = false
-	add_child(dialog)
-	var surface := PanelContainer.new()
-	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shell := _make_style(Color("#0b1722"),Color("#294c56"),12)
-	shell.bg_color=Color("#0b1722")
-	shell.border_color=Color("#294c56")
-	shell.border_width_left=2
-	shell.border_width_right=2
-	shell.set_content_margin_all(0)
-	surface.add_theme_stylebox_override("panel",shell)
-	dialog.add_child(surface)
-	var margin := MarginContainer.new()
-	for edge in ["left","right","top","bottom"]:
-		margin.add_theme_constant_override("margin_"+edge,24 if edge in ["left","right"] else 18)
-	surface.add_child(margin)
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation",10)
-	margin.add_child(outer)
-	var scroll := ScrollContainer.new()
-	scroll.name="RestOptionsScroll"
-	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(scroll)
-	var layout := VBoxContainer.new()
-	layout.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	layout.add_theme_constant_override("separation",10)
-	scroll.add_child(layout)
-	var accent := Color("#6ed5cc")
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation",10)
-	layout.add_child(header)
-	var emblem := TextureRect.new()
-	emblem.texture=_rest_icon("moon")
-	emblem.custom_minimum_size=Vector2(44,44)
-	emblem.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	emblem.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	emblem.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	header.add_child(emblem)
-	var headings := VBoxContainer.new()
-	headings.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	headings.add_theme_constant_override("separation",1)
-	header.add_child(headings)
-	headings.add_child(_label("ЛИЧНОЕ ВРЕМЯ",11,accent,true))
-	headings.add_child(_label("Восстановление",23,Color("#edf5f5"),true))
-	var clock_box := VBoxContainer.new()
-	clock_box.add_theme_constant_override("separation",1)
-	header.add_child(clock_box)
-	var clock_caption := _label("СЕЙЧАС",11,Color("#99b1be"),false)
-	clock_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	clock_box.add_child(clock_caption)
-	var clock := _label(Calendar.clock_text(int(Calendar.state(career)["minute"])),22,Color("#edf5f5"),true)
-	clock.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	clock_box.add_child(clock)
-	var tile := PanelContainer.new()
-	var tile_skin := _make_style(Color("#102433"),Color("#2b4858"),10)
-	tile_skin.bg_color=Color("#102433")
-	tile_skin.border_color=Color("#2b4858")
-	tile_skin.set_content_margin_all(14)
-	tile.add_theme_stylebox_override("panel",tile_skin)
-	layout.add_child(tile)
-	var controls := VBoxContainer.new()
-	controls.add_theme_constant_override("separation",6)
-	tile.add_child(controls)
-	controls.add_child(_label("ДЛИТЕЛЬНОСТЬ ПЕРЕРЫВА",11,Color("#a3b9c5"),true))
-	var duration_row := HBoxContainer.new()
-	duration_row.add_theme_constant_override("separation",8)
-	controls.add_child(duration_row)
-	var duration := _label("",34,accent,true)
-	duration.name="RestDurationLabel"
-	duration.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	duration_row.add_child(duration)
-	var exact := SpinBox.new()
-	exact.name="RestExactMinutes"
-	exact.min_value=15
-	exact.max_value=240
-	exact.step=1
-	exact.value=60
-	exact.custom_minimum_size=Vector2(116,38)
-	exact.tooltip_text="Введи точное количество минут (15–240)"
-	exact.suffix="мин"
-	exact.get_line_edit().add_theme_stylebox_override("normal",_make_style(Color("#0e1c2a"),Color("#3a6074"),5))
-	duration_row.add_child(exact)
-	var slider := HSlider.new()
-	slider.name = "RestDuration"
-	slider.min_value=15
-	slider.max_value=240
-	slider.step=1
-	slider.value=60
-	slider.custom_minimum_size=Vector2(0,38)
-	slider.tooltip_text="Стрелки клавиатуры — шаг 1 минута"
-	var track := _make_style(Color("#08141f"),Color("#304c5d"),7)
-	track.bg_color=Color("#08141f")
-	track.border_color=Color("#304c5d")
-	track.content_margin_top=7
-	track.content_margin_bottom=7
-	var fill := _make_style(Color("#3b9691"),Color("#68c3b9"),7)
-	fill.bg_color=Color("#3b9691")
-	fill.border_color=Color("#68c3b9")
-	fill.content_margin_top=7
-	fill.content_margin_bottom=7
-	slider.add_theme_icon_override("grabber",_rest_icon("knob"))
-	slider.add_theme_icon_override("grabber_highlight",_rest_icon("knob_hover"))
-	slider.add_theme_stylebox_override("slider",track)
-	slider.add_theme_stylebox_override("grabber_area",fill)
-	slider.add_theme_stylebox_override("grabber_area_highlight",fill)
-	controls.add_child(slider)
-	var bounds := HBoxContainer.new()
-	controls.add_child(bounds)
-	var lower := _label("15 мин",11,MUTED,false)
-	lower.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	bounds.add_child(lower)
-	bounds.add_child(_label("4 ч",11,MUTED,false))
-	var presets := HBoxContainer.new()
-	presets.add_theme_constant_override("separation",5)
-	controls.add_child(presets)
-	var preset_buttons: Dictionary={}
-	for amount in [15,30,60,120,240]:
-		var title := str(amount)+("м")
-		if amount>=60: title=str(int(amount/60.0))+("ч")
-		var preset := _button(title,func(): slider.value=amount,false)
-		preset.toggle_mode=true
-		preset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		preset.custom_minimum_size.y=34
-		preset.add_theme_stylebox_override("normal",_make_style(Color("#102030"),Color("#315568"),6))
-		preset.add_theme_stylebox_override("hover",_make_style(Color("#193848"),accent,6))
-		preset.add_theme_stylebox_override("pressed",_make_style(Color("#23575c"),accent,6))
-		preset.add_theme_stylebox_override("hover_pressed",_make_style(Color("#23575c"),accent,6))
-		for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]: preset.add_theme_color_override(state,Color("#edfafa"))
-		preset_buttons[amount]=preset
-		presets.add_child(preset)
-		preset.pressed.connect(func(): preset.set_pressed_no_signal(int(slider.value)==amount))
-	var finish := _label("",13,TEXT,true)
-	finish.name="RestEndTime"
-	finish.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	controls.add_child(finish)
-	var recovery_tile := PanelContainer.new()
-	var recovery_skin := _make_style(Color("#10232d"),Color("#294b50"),10)
-	recovery_skin.bg_color=Color("#10232d")
-	recovery_skin.border_color=Color("#294b50")
-	recovery_skin.set_content_margin_all(12)
-	recovery_tile.add_theme_stylebox_override("panel",recovery_skin)
-	layout.add_child(recovery_tile)
-	var recovery_layout := VBoxContainer.new()
-	recovery_layout.add_theme_constant_override("separation",5)
-	recovery_tile.add_child(recovery_layout)
-	recovery_layout.add_child(_label("ПРОГНОЗ ВОССТАНОВЛЕНИЯ",12,accent,true))
-	var recovery := _label("",14,accent,true)
-	recovery.name="RestEnergyForecast"
-	recovery_layout.add_child(recovery)
-	var energy_bar := ProgressBar.new()
-	energy_bar.name="RestEnergyPreview"
-	energy_bar.max_value=100
-	energy_bar.show_percentage=false
-	energy_bar.custom_minimum_size.y=9
-	energy_bar.add_theme_stylebox_override("background",_make_style(Color("#0b1725"),Color("#294b5a"),4))
-	energy_bar.add_theme_stylebox_override("fill",_make_style(Color("#4baa91"),Color("#64c8ad"),4))
-	recovery_layout.add_child(energy_bar)
-	var freshness := _label("",13,TEXT,false)
-	freshness.name="RestFreshnessForecast"
-	recovery_layout.add_child(freshness)
-	var fresh_bar := ProgressBar.new()
-	fresh_bar.name="RestFreshnessPreview"
-	fresh_bar.max_value=100
-	fresh_bar.show_percentage=false
-	fresh_bar.custom_minimum_size.y=8
-	fresh_bar.add_theme_stylebox_override("background",_make_style(Color("#0b1725"),Color("#294b5a"),4))
-	fresh_bar.add_theme_stylebox_override("fill",_make_style(Color("#578dbe"),Color("#79b5d8"),4))
-	recovery_layout.add_child(fresh_bar)
-	var strain_forecast := _label("",13,TEXT,true)
-	strain_forecast.name="RestStrainForecast"
-	strain_forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	recovery_layout.add_child(strain_forecast)
-	var strain_bar := RecoveryMeter.make_bar()
-	strain_bar.name="RestStrainPreview"
-	recovery_layout.add_child(strain_bar)
-	var break_note := _label("",12,MUTED,false)
-	break_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	recovery_layout.add_child(break_note)
-	var update_duration := func(value: float):
-		var minutes := int(value)
-		var hours := floori(float(minutes)/60.0)
-		var rem := minutes%60
-		duration.text=("%d ч")%hours if hours>0 else ""
-		if rem>0: duration.text+=(" " if hours>0 else "")+(("%d мин")%rem)
-		# Use the ordinary setters so the SpinBox text stays synchronized.
-		if exact.value!=value: exact.value=value
-		if slider.value!=value: slider.value=value
-		for amount in preset_buttons: preset_buttons[amount].set_pressed_no_signal(int(amount)==minutes)
-		var target := int(Calendar.state(career)["minute"])+minutes
-		var finish_day := int(career.get("day",1))+floori(float(target)/1440.0)
-		finish.text=("Окончание: %s · %s")%[Calendar.clock_text(posmod(target,1440)),Calendar.display_date(finish_day,ui_language)]
-		var energy := floori(float(Calendar.REST_ENERGY)*minutes/60.0)
-		var current := int(Calendar.state(career)["energy"])
-		var projected := mini(100,current+energy)
-		recovery.text=("Энергия: %d → %d  (+%d)")%[current,projected,projected-current]
-		energy_bar.value=projected
-		var condition := Form.ensure(career)
-		var after_strain := Form.rest_strain(condition,minutes)
-		var after_fatigue := Form.rest_fatigue(condition,minutes)
-		var predicted_freshness := 100.0-clampf(after_fatigue,0.0,100.0)
-		freshness.text=("Свежесть: %.0f%% → ≈%.0f%%")%[Form.freshness(condition),predicted_freshness]
-		fresh_bar.value=predicted_freshness
-		strain_forecast.text=("Переутомление: %.1f → %.1f / 60  (−%.1f)" if ui_language=="ru" else "Overload: %.1f → %.1f / 60  (−%.1f)")%[Form.strain(condition),after_strain,maxf(0.0,Form.strain(condition)-after_strain)]
-		RecoveryMeter.paint_bar(strain_bar,after_strain)
-		break_note.text=("Перерыв сбросит серию матчей.") if minutes>=Calendar.REST_MINUTES else ("Короткая пауза не сбрасывает серию матчей.")
-	slider.value_changed.connect(update_duration)
-	exact.value_changed.connect(update_duration)
-	update_duration.call(60.0)
-	layout.add_child(_label("Скорость пропуска времени", 14, TEXT, true))
-	var speed_choice := HBoxContainer.new()
-	speed_choice.name="RestSpeed"
-	speed_choice.add_theme_constant_override("separation",5)
-	speed_choice.set_meta("selected_speed",rest_speed if rest_speed in REST_SPEEDS else 0)
-	layout.add_child(speed_choice)
-	var speed_group := ButtonGroup.new()
-	for speed in [1,2,4,0]:
-		var speed_button := _button(("Макс.") if speed==0 else "×%d"%speed,func(): speed_choice.set_meta("selected_speed",speed),false)
-		speed_button.name="RestSpeed_%d"%speed
-		speed_button.toggle_mode=true
-		speed_button.button_group=speed_group
-		speed_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		speed_button.custom_minimum_size.y=38
-		speed_button.add_theme_stylebox_override("normal",_make_style(Color("#112433"),Color("#2e4c5c"),7))
-		speed_button.add_theme_stylebox_override("hover",_make_style(Color("#1a3545"),accent,7))
-		speed_button.add_theme_stylebox_override("pressed",_make_style(Color("#214d52"),accent,7))
-		speed_button.add_theme_stylebox_override("hover_pressed",_make_style(Color("#214d52"),accent,7))
-		for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]: speed_button.add_theme_color_override(state,Color("#dceeed"))
-		speed_button.tooltip_text=("Без искусственной задержки") if speed==0 else "×%d"%speed
-		speed_choice.add_child(speed_button)
-		speed_button.set_pressed_no_signal(speed==int(speed_choice.get_meta("selected_speed")))
-	var info := _label("Мир продолжает жить во время отдыха. Короткий отдых не заменяет сон.",12,MUTED,false)
-	info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	layout.add_child(info)
-	var actions := HBoxContainer.new()
-	actions.add_theme_constant_override("separation",8)
-	outer.add_child(actions)
-	var cancel := func():
-		dialog.hide()
-		dialog.queue_free()
-	var confirm := _button("Отдохнуть",func():
-		if dialog.is_queued_for_deletion(): return
-		exact.apply()
-		var minutes := int(slider.value)
-		var speed := int(speed_choice.get_meta("selected_speed",0))
-		dialog.hide()
-		dialog.queue_free()
-		_calendar_rest_for(minutes, speed),true)
-	confirm.name = "RestConfirm"
-	confirm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	confirm.custom_minimum_size.y = 44
-	confirm.size_flags_stretch_ratio=1.8
-	confirm.add_theme_stylebox_override("normal",_make_style(Color("#246e70"),accent,7))
-	confirm.add_theme_stylebox_override("hover",_make_style(Color("#32878a"),accent,7))
-	confirm.add_theme_stylebox_override("pressed",_make_style(Color("#1c555a"),accent,7))
-	for state in ["font_color","font_hover_color","font_pressed_color"]: confirm.add_theme_color_override(state,Color("#edfafa"))
-	actions.add_child(confirm)
-	var refresh_confirm := func(value: float):
-		confirm.text=("Отдохнуть · %d мин")%int(value)
-	slider.value_changed.connect(refresh_confirm)
-	exact.value_changed.connect(refresh_confirm)
-	refresh_confirm.call(slider.value)
-	var cancel_button := _button("Отмена",cancel,false)
-	cancel_button.name = "RestCancel"
-	cancel_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cancel_button.custom_minimum_size.y = 44
-	cancel_button.add_theme_stylebox_override("normal",_make_style(Color("#142534"),Color("#2d4a5b"),7))
-	cancel_button.add_theme_stylebox_override("hover",_make_style(Color("#1c3444"),Color("#6b9aa9"),7))
-	actions.add_child(cancel_button)
-	dialog.close_requested.connect(cancel)
-	dialog.window_input.connect(func(event: InputEvent):
-		if event.is_action_pressed("ui_cancel"): cancel.call())
-	var viewport_size: Vector2=get_viewport_rect().size
-	dialog.popup_centered(Vector2i(mini(540, int(viewport_size.x*0.92)),mini(590,int(viewport_size.y*0.90))))
+	RestDialog.open(self)
 
 
 func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
@@ -8124,92 +5772,6 @@ func _calendar_clock_revision() -> int:
 	# Rebuild only when a schedule, fixture, activity or action eligibility changes.
 	return hash([career.get("day"),Calendar.state(career).get("history",[]),Planner.state(career),planner_drafts,planner_day,calendar_week_offset,Planner.coach_tier(career),ContractData.state(career),Tournaments.state(career),Attributes.ensure(career).get("age"),Calendar.reason(career,"REST")])
 
-# Recreate only the month panel when a plan changes. The live editor and
-# its spin boxes remain mounted, preserving focus and unsaved draft values.
-func _build_calendar_month(week_page: Control, defer_controls: bool = false) -> void:
-	for child in week_page.get_children():
-		week_page.remove_child(child)
-		child.queue_free()
-	if week_page.has_meta("calendar_month_view_seed"): week_page.remove_meta("calendar_month_view_seed")
-	set_meta("calendar_month_dirty",false)
-	set_meta("calendar_month_rendered_day",int(career["day"]))
-	var s := Calendar.state(career)
-	var today := int(career["day"])
-	var month_bounds := Calendar.Dates.month_bounds(today)
-	var licensed := Planner.has_coach(career)
-	var development := Attributes.ensure(career)
-	var rows: Array = []
-	var ps := ContractData.state(career)
-	Tournaments.state(career)
-	var activity_counts := {}
-	for entry in s["history"]:
-		if entry is Dictionary:
-			var key := int(entry.get("day",0))
-			activity_counts[key] = int(activity_counts.get(key,0))+1
-	for day in range(month_bounds.x,month_bounds.y+1):
-		var events := PackedStringArray()
-		var scheduled: Dictionary = {}
-		if day>=today:
-			scheduled = Planner.clean_plan(planner_drafts[str(day)]) if licensed and planner_drafts.has(str(day)) else Planner.plan(career,day)
-			var training_count: int = scheduled["training"].size()
-			var match_count := int(scheduled["matches"])
-			if training_count>0 or match_count>0:
-				events.append(("%s %d · FACEIT %d") % ["Трен.",training_count,match_count])
-			if int(scheduled.get("dm_minutes",0))>0 or int(scheduled.get("aim_duels",0))>0:
-				events.append("DM %d мин · AIM %d"%[int(scheduled.get("dm_minutes",0)),int(scheduled.get("aim_duels",0))])
-		if AmateurCircuit.player_reserve(career,day)>0:
-			events.append("18:00 · "+("Любительский кубок"))
-		if day > 1 and Attributes.is_birthday(development, day):
-			events.append(_t("BIRTHDAY"))
-		var scheduled_cups := Tournaments.calendar_entries(career,day)
-		for index in range(scheduled_cups.size()-1,-1,-1):
-			events.insert(0,scheduled_cups[index])
-		if day>=int(career["day"]) and not Tournaments.Activity.regular_fixture(career,day).is_empty():
-			events.insert(0,"18:00 "+("Матч клуба"))
-		if not ps["contract"].is_empty() and day == int(ps["contract"]["end"]):
-			events.append(_t("CONTRACT END"))
-		var trial: Dictionary=ps["trial"]
-		if not trial.is_empty() and not bool(trial.get("offer",false)):
-			var last:=int(trial.get("expires",0))-1
-			if day>=today and day<=last and (day==today or day==last):
-				var club:=GameData.club_display_name(str(trial.get("tag","")))
-				var window:="Последний день" if day==last else "до %s включительно"%Calendar.date_text(last)
-				events.append("Просмотр: %s · %d/3 · %s"%[club,int(trial.get("games",0)),window])
-		for invite in ps["invitations"]:
-			if day==int(invite["expires"])-1:
-				events.append("Последний день ответа на приглашение")
-				break
-		if day % FaceitRules.SEASON_DAYS == 0:
-			events.append(_t("SEASON END"))
-		var count := int(activity_counts.get(day,0))
-		if count > 0:
-			events.append("Записей: %d"%count)
-		if events.is_empty():
-			events.append(("Свободно") if day>=today else "—")
-		var details := events.duplicate()
-		var estimate := ""
-		if not scheduled.is_empty():
-			estimate = PlannerUI.workload(self,scheduled)
-			for focus in scheduled["training"]:
-				details.append("Тренировка: "+CalendarUI.caption(_t(str(focus))))
-			if int(scheduled["matches"])>0:
-				details.append("FACEIT · Карта: "+CalendarUI.caption(_t(str(scheduled["map"]))))
-			if int(scheduled["dm_minutes"])>0:
-				details.append("DM · "+str(scheduled["dm_weapon"]))
-			if int(scheduled["aim_duels"])>0:
-				details.append("AIM · случайный режим")
-		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and planner_drafts.has(str(day))})
-	var preview_day:=int(get_meta("calendar_mail_preview",planner_day))
-	if has_meta("calendar_mail_preview"): remove_meta("calendar_mail_preview")
-	var view := {"title":Calendar.Dates.month_title(today,ui_language),"ru":ui_language=="ru","today":today,
-		"preview_day":preview_day,"rows":rows,"busy":match_busy or activity_busy or planner_running,"width":CyberDesign.width(self)}
-	if defer_controls:
-		week_page.set_meta("calendar_month_view_seed",view)
-		if not _morning_ui_trace.is_empty():
-			_morning_ui_trace["deferred_month_mounts"]=int(_morning_ui_trace["deferred_month_mounts"])+1
-	else:
-		_mount_calendar_month_view(week_page,view)
-
 
 func _mount_calendar_month_view(week_page: Control, view: Dictionary) -> void:
 	MonthUI.build(week_page,view["title"],view["ru"],view["today"],view["preview_day"],view["rows"],view["busy"],view["width"],Callable(self,"_select_planner_day"))
@@ -8281,13 +5843,12 @@ func _build_calendar() -> void:
 	# _show_page always calls _refresh_topbar after this synchronous build.
 	# Avoid updating the same toolbar, recovery and planner controls twice.
 	var month_visible := str(section_preferences.get("CALENDAR","PLAN"))=="WEEK"
-	_build_calendar_month(week_page,morning_start_stamp>=0 and not month_visible)
+	MonthView.build(self, week_page,morning_start_stamp>=0 and not month_visible)
 	var journal := CalendarJournal.new()
 	history_page.add_child(journal)
 	journal.setup(self,s["history"],width)
 	_finish_sections("PLAN")
 	set_meta("calendar_clock_revision",_calendar_clock_revision())
-
 
 
 func _open_live_list() -> void:
@@ -9319,7 +6880,6 @@ func _career_transfer(transfer_parent: Control) -> void:
 		_career_line(transfer,"No active transfer request.")
 	if not ps["contract"].is_empty() and ps["loan"].is_empty() and int(career["day"])>=int(d["request_cooldown"]) and not request.get("status","") in ["PENDING","APPROVED"]:
 		_career_button(transfer,"REQUEST TRANSFER","transfer_request")
-
 
 
 func _cyber_band() -> int:

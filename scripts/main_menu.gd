@@ -1,11 +1,21 @@
 extends Control
+
+signal page_requested(view: String)
+
 const Motion = preload("res://scripts/ui_motion.gd")
 
 const Portraits = preload("res://scripts/player_portraits.gd")
 const GameBrand = preload("res://scripts/game_brand.gd")
 
 const Settings = preload("res://scripts/game_settings.gd")
-const MusicUI = preload("res://scripts/music_settings_ui.gd")
+const MENU_ACCENT := Color("#56f5c5")
+const MENU_BG := Color("#090e19")
+const MENU_CARD := Color("#111b2b")
+const MENU_EDGE := Color("#2c405c")
+const MENU_MUTED := Color("#aebacc")
+const MENU_INK := Color("#eef2f8")
+const BRAND_WHITE := Color("#f5f2f1")
+const FAINT := Color("#aeb6c4")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const MainScene = "res://scenes/main.tscn"
 const WorldTask = preload("res://scripts/world_generation_task.gd")
@@ -15,12 +25,9 @@ const BirthPicker = preload("res://scripts/career_birth_picker.gd")
 const StartupErrorCapture = preload("res://scripts/startup_error_capture.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
-const BG := Color("#090e19")
-const PANEL := Color("#111b2b")
 const LINE := Color("#30435e")
 const TEXT := Color("#edf3fa")
 const MUTED := Color("#aabbd3")
-const LIME := Color("#56f5c5")
 const ORANGE := Color("#74a8ff")
 const RED := Color("#ff7781")
 
@@ -79,6 +86,10 @@ var menu_boot_complete := false
 var menu_boot_notice: PanelContainer
 var menu_boot_label: Label
 var menu_shell: ScrollContainer
+var shell_margin: MarginContainer
+var brand_top: HBoxContainer
+var brand_sidebar: PanelContainer
+var brand_footer: Label
 const CareerDirectoryMigration = preload("res://scripts/career_directory_migration.gd")
 var directory_migration_worker: Thread
 var menu_boot_pending := true
@@ -259,18 +270,6 @@ func _apply_boot_display() -> void:
 		menu_shell.scroll_vertical = 0
 
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), BG)
-	var center := Vector2(size.x * 0.79, size.y * 0.42)
-	var radius := maxf(size.x, size.y) * 0.5
-	for i in range(12, 0, -1):
-		draw_circle(center, radius * float(i) / 12.0, Color(0.22, 0.04, 0.06, 0.10))
-	for i in range(-3, 10):
-		var x := size.x * 0.56 + float(i) * 75.0
-		draw_line(Vector2(x, 0), Vector2(x - size.y * 0.40, size.y), Color(0.43, 0.13, 0.15, 0.12), 1.0)
-	draw_line(Vector2(size.x * 0.59, 0), Vector2(size.x * 0.35, size.y), Color(0.93, 0.10, 0.13, 0.27), 3.0)
-
-
 func _style(fill: Color, outline: Color, radius: int = 12) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = InterfaceUI.surface_tint(fill)
@@ -295,25 +294,40 @@ func _label(value: String, font_size: int, color: Color = TEXT, wrap: bool = fal
 	return label
 
 
+func _editorial_box(fill: Color, edge: Color, padding: int = 12) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = edge
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(8)
+	for side in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		box.set_content_margin(side, padding)
+	return box
+
+
 func _button(value: String, action: Callable, primary: bool = false) -> Button:
 	var button := Button.new()
 	button.text = _t(value)
-	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	button.clip_text = true
+	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	button.clip_text = false
 	button.custom_minimum_size.x = 84
 	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	button.custom_minimum_size.y = 38
-	button.add_theme_font_size_override("font_size", InterfaceUI.TextReadability.CONTROL_TEXT)
+	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	button.add_theme_font_size_override("font_size", 16)
 	button.tooltip_text = button.text
-	button.add_theme_color_override("font_color", BG if primary else TEXT)
-	button.add_theme_color_override("font_hover_color", BG if primary else LIME)
-	button.add_theme_color_override("font_pressed_color", BG if primary else TEXT)
-	button.add_theme_color_override("font_disabled_color", MUTED)
-	button.add_theme_stylebox_override("normal", _style(LIME if primary else PANEL, LIME if primary else LINE, 8))
-	button.add_theme_stylebox_override("hover", _style(Color("#ff9b72") if primary else Color("#39171b"), LIME, 8))
-	button.add_theme_stylebox_override("pressed", _style(LIME if primary else PANEL, LIME, 8))
-	button.add_theme_stylebox_override("disabled", _style(Color("#24191c"), LINE, 8))
 	button.pressed.connect(action)
+	# SurfaceDetails derives hover_pressed from the pressed style.
+	button.add_theme_stylebox_override("pressed", _skin_box(Color("#164c48"), MENU_ACCENT))
+	InterfaceUI.SurfaceDetails.action(button, MENU_ACCENT)
+	button.custom_minimum_size.y = 44
+	button.add_theme_stylebox_override("normal", _editorial_box(MENU_ACCENT if primary else MENU_CARD, MENU_ACCENT if primary else MENU_EDGE, 10))
+	button.add_theme_stylebox_override("hover", _editorial_box(Color("#97ffdf") if primary else Color("#283344"), MENU_ACCENT, 10))
+	button.add_theme_stylebox_override("pressed", _editorial_box(Color("#3bc9a7") if primary else Color("#143839"), MENU_ACCENT, 10))
+	button.add_theme_stylebox_override("focus", _editorial_box(Color.TRANSPARENT, MENU_ACCENT, 0))
+	button.add_theme_stylebox_override("disabled", _editorial_box(Color("#242a34"), MENU_EDGE, 10))
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, MENU_BG if primary else MENU_INK)
+	button.add_theme_color_override("font_disabled_color", MENU_MUTED)
 	return button
 
 
@@ -321,19 +335,54 @@ func _panel(parent: Control, min_height: float = 0) -> VBoxContainer:
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.custom_minimum_size.y = InterfaceUI.compact_card_height(min_height)
-	panel.add_theme_stylebox_override("panel", _style(PANEL, LINE))
+	panel.add_theme_stylebox_override("panel", _editorial_box(MENU_CARD, MENU_EDGE, 2))
 	parent.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 12)
 	panel.add_child(margin)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 6)
+	column.add_theme_constant_override("separation", 9)
 	margin.add_child(column)
 	return column
 
 
+func _skin_box(fill: Color, outline: Color, width: int = 1) -> StyleBoxFlat:
+	var s := _style(fill, outline, 7)
+	s.set_border_width_all(width)
+	s.content_margin_left = 12
+	s.content_margin_right = 12
+	s.content_margin_top = 7
+	s.content_margin_bottom = 7
+	return s
+
+func _apply_menu_theme() -> void:
+	var skin := Theme.new()
+	skin.default_font_size = 16
+	for kind in ["Button", "OptionButton", "CheckButton", "LineEdit", "PopupMenu"]:
+		skin.set_color("font_color",kind,BRAND_WHITE)
+		skin.set_color("font_hover_color",kind,BRAND_WHITE)
+		skin.set_color("font_pressed_color",kind,BRAND_WHITE)
+		skin.set_color("font_disabled_color",kind,FAINT.darkened(0.3))
+		skin.set_stylebox("normal",kind,_skin_box(Color("#0b1220"),MENU_EDGE))
+		skin.set_stylebox("hover",kind,_skin_box(Color("#192b41"),MENU_ACCENT))
+		skin.set_stylebox("pressed",kind,_skin_box(Color("#163e3e"),MENU_ACCENT))
+		skin.set_stylebox("disabled",kind,_skin_box(Color("#0c1524"),Color("#2a3b54")))
+		skin.set_stylebox("focus",kind,_skin_box(Color.TRANSPARENT,MENU_ACCENT,2))
+	skin.set_stylebox("panel","PopupMenu",_skin_box(Color("#111b2b"),MENU_EDGE))
+	skin.set_stylebox("panel","AcceptDialog",_skin_box(MENU_CARD,MENU_ACCENT))
+	skin.set_stylebox("embedded_border","Window",_skin_box(MENU_CARD,MENU_EDGE,2))
+	skin.set_stylebox("embedded_unfocused_border","Window",_skin_box(MENU_CARD,MENU_EDGE))
+	skin.set_stylebox("slider","HSlider",_skin_box(Color("#2c405c"),Color("#2c405c")))
+	skin.set_stylebox("grabber_area","HSlider",_skin_box(Color("#13675b"),MENU_ACCENT))
+	skin.set_stylebox("grabber_area_highlight","HSlider",_skin_box(MENU_ACCENT,MENU_ACCENT))
+	InterfaceUI.apply_control_skin(skin, MENU_BG, MENU_CARD, MENU_EDGE, MENU_ACCENT, MENU_INK, MENU_MUTED)
+	theme = skin
+
+
 func _build_shell() -> void:
+	_apply_menu_theme()
+	get_window().title = GameBrand.TITLE
 	var scroll := ScrollContainer.new()
 	menu_shell = scroll
 	scroll.name = "MainMenuShell"
@@ -346,17 +395,19 @@ func _build_shell() -> void:
 	for side in ["left", "right", "top", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 15)
 	scroll.add_child(margin)
+	shell_margin = margin
 	var frame := VBoxContainer.new()
-	frame.add_theme_constant_override("separation", 12)
+	frame.add_theme_constant_override("separation", 14)
 	margin.add_child(frame)
 	var top := HBoxContainer.new()
 	frame.add_child(top)
-	top.add_child(GameBrand.view(Vector2(116,58),false,"MenuHeaderBrand"))
-	top.add_child(_label(GameBrand.TITLE, 20, TEXT))
+	brand_top = top
+	top.add_child(GameBrand.view(Vector2(90,45),false,"MenuHeaderBrand"))
+	top.add_child(_label(GameBrand.TITLE, 20, MENU_INK))
 	var space := Control.new()
 	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(space)
-	top.add_child(_label("ЛОКАЛЬНАЯ КАРЬЕРА", 14, MUTED))
+	top.add_child(_label("●  ОФЛАЙН-КАРЬЕРА", 14, Color("#85c9a7")))
 	var body := HBoxContainer.new()
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 12)
@@ -364,19 +415,22 @@ func _build_shell() -> void:
 	var sidebar := _panel(body)
 	var sidebar_panel := sidebar.get_parent().get_parent() as PanelContainer
 	sidebar_panel.size_flags_horizontal = Control.SIZE_FILL
-	sidebar_panel.custom_minimum_size.x = 190
+	brand_sidebar = sidebar_panel
+	sidebar_panel.custom_minimum_size.x = 205
 	sidebar.add_child(_label("MAIN MENU", 13, MUTED))
 	for entry in [["HOME", "01   HOME"], ["SLOTS", "02   CAREERS"], ["SETTINGS", "03   SETTINGS"], ["ABOUT", "04   ABOUT"]]:
 		var id: String = entry[0]
 		var item := _button(entry[1], _navigate_view.bind(id))
 		item.name = "MenuNav" + id
 		item.disabled = menu_boot_pending and id!="HOME"
+		item.custom_minimum_size.y = 49
+		item.add_theme_font_size_override("font_size", 17)
 		sidebar.add_child(item)
 		nav[id] = item
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sidebar.add_child(spacer)
-	sidebar.add_child(_label("OFFLINE CAREER", 13, LIME))
+	sidebar.add_child(_label("OFFLINE CAREER", 13, MENU_ACCENT))
 	sidebar.add_child(_label("Progress saved locally", 14, MUTED))
 	var exit := _button("EXIT GAME", _quit_prompt)
 	exit.name = "MenuExit"
@@ -384,10 +438,11 @@ func _build_shell() -> void:
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 8)
+	content.add_theme_constant_override("separation", 12)
 	body.add_child(content)
 	var build_label := _label("ESPORTS CAREER SIMULATOR  /  ЛОКАЛЬНАЯ КАРЬЕРА", 12, MUTED, true)
 	build_label.tooltip_text = ProjectSettings.globalize_path("res://")
+	brand_footer = build_label
 	frame.add_child(build_label)
 	print("FTL BUILD: ", BuildInfo.diagnostic(), " | project: ", ProjectSettings.globalize_path("res://"))
 
@@ -413,20 +468,11 @@ func _show_view(view: String) -> void:
 		var item: Button = nav[key]
 		var active: bool = key == view or (key == "SLOTS" and view == "CREATE")
 		item.disabled = menu_boot_pending and key!="HOME"
-		item.add_theme_color_override("font_color", LIME if active else TEXT)
-		item.add_theme_stylebox_override("normal", _style(Color("#3c151c") if active else PANEL, LIME if active else LINE, 8))
-	match view:
-		"SLOTS":
-			_build_slots()
-			if changed and not _slot_preview_running: _refresh_slot_previews.call_deferred()
-		"CREATE":
-			_build_create()
-		"SETTINGS":
-			_build_settings()
-		"ABOUT":
-			_build_about()
-		_:
-			_build_home()
+		item.add_theme_stylebox_override("normal", _editorial_box(Color("#143839") if active else MENU_CARD, MENU_ACCENT if active else MENU_EDGE, 10))
+		item.add_theme_color_override("font_color", MENU_ACCENT if active else MENU_INK)
+	page_requested.emit(view)
+	if view == "SLOTS" and changed and not _slot_preview_running:
+		_refresh_slot_previews.call_deferred()
 	if not status.is_empty():
 		var notice := _panel(content)
 		var message := _label(status, 15, ORANGE, true)
@@ -463,141 +509,6 @@ func _refresh_slot_previews() -> void:
 func _await_slot_preview() -> void:
 	while _slot_preview_running:
 		await get_tree().process_frame
-
-func _header(kicker: String, heading: String, description: String) -> void:
-	content.add_child(_label(kicker, 14, LIME))
-	content.add_child(_label(heading, 42, TEXT, true))
-	content.add_child(_label(description, 19, MUTED, true))
-
-
-func _build_home() -> void:
-	_header("01 / НУЛЕВОЙ СЕЗОН", "ТВОЙ ПУТЬ К ЛЕГЕНДЕ", "От неизвестного новичка до профессиональной сцены. Заработай себе имя.")
-	var hero := _panel(content, 330)
-	var split := HBoxContainer.new()
-	split.add_theme_constant_override("separation", 24)
-	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hero.add_child(split)
-	var copy := VBoxContainer.new()
-	copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	copy.add_theme_constant_override("separation", 12)
-	split.add_child(copy)
-	copy.add_child(_label("THE CAREER  /  5V5", 14, LIME))
-	copy.add_child(_label("MAKE IT TO THE TOP.", 39, TEXT, true))
-	copy.add_child(_label("Тренируйся, играй на FACEIT, получай контракты и соревнуйся с живым игровым миром.", 17, MUTED, true))
-	var latest := 0
-	var vacant := 0
-	if not menu_boot_pending:
-		latest = SaveManager.browser_latest_slot()
-		for slot in range(1, SaveManager.SLOT_COUNT + 1):
-			if not bool(SaveManager.browser_slot_info(slot).get("occupied", false)):
-				vacant = slot
-				break
-	var gap := Control.new()
-	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	copy.add_child(gap)
-	if menu_boot_pending:
-		copy.add_child(_label("Загрузка списка сохранений… / Reading save slots…",15,MUTED,true))
-	elif latest > 0:
-		var info := SaveManager.browser_slot_info(latest)
-		copy.add_child(_label("LAST PLAYED", 12, LIME))
-		copy.add_child(_label("%s  /  %d ELO  /  %s %d" % [info["name"], info["elo"], _t("DAY"), info["day"]], 16, TEXT, true))
-		var resume := _button("CONTINUE CAREER   →", _open_slot.bind(latest), true)
-		resume.name = "PrimaryCareerAction"
-		copy.add_child(resume)
-	elif vacant > 0:
-		copy.add_child(_label("No career yet. Choose a slot to get started.", 15, MUTED, true))
-		var start := _button("START CAREER   →", _start_create.bind(vacant), true)
-		start.name = "PrimaryCareerAction"
-		copy.add_child(start)
-	else:
-		var recover := _button("MANAGE CAREERS", _show_view.bind("SLOTS"), true)
-		recover.name = "PrimaryCareerAction"
-		copy.add_child(recover)
-	var manage := _button("NEW CAREER / LOAD GAME", _show_view.bind("SLOTS"))
-	manage.disabled = menu_boot_pending
-	copy.add_child(manage)
-	var art := GameBrand.view(Vector2(180,175),true,"BaseHomeBrand")
-	art.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	art.size_flags_stretch_ratio = 0.8
-	split.add_child(art)
-	var features := HFlowContainer.new()
-	features.add_theme_constant_override("h_separation",14)
-	features.add_theme_constant_override("v_separation",8)
-	content.add_child(features)
-	for data in [["1,000", "FACEIT COMPETITORS", "01"], [str(SaveManager.SLOT_COUNT), "CAREER SLOTS", "02"], ["T3 → T1", "PROGRESSION", "03"]]:
-		var feature := _panel(features, 112)
-		(feature.get_parent().get_parent() as Control).custom_minimum_size.x = 150
-		feature.add_child(_label(data[2] + "  /  " + _t(data[1]), 12, MUTED, true))
-		feature.add_child(_label(data[0], 32, LIME))
-	var journey := _panel(content)
-	journey.add_child(_label("THE ROAD TO PRO", 13, LIME))
-	var stages := HBoxContainer.new()
-	stages.add_theme_constant_override("separation", 12)
-	journey.add_child(stages)
-	for stage in ["ROOKIE", "FACEIT", "T3", "T2", "T1"]:
-		var chip := _label(stage, 17, TEXT if stage != "T1" else LIME)
-		chip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		chip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		stages.add_child(chip)
-
-func _build_slots() -> void:
-	_header("02 / СОХРАНЕНИЯ", "Выбери карьеру.", "Три независимые карьеры. У каждого слота свой прогресс, статистика и мир FACEIT.")
-	for slot in range(1, SaveManager.SLOT_COUNT + 1):
-		var info := SaveManager.browser_slot_info(slot)
-		var card := _panel(content, 110)
-		var row := HFlowContainer.new()
-		row.add_theme_constant_override("h_separation", 14)
-		row.add_theme_constant_override("v_separation", 8)
-		card.add_child(row)
-		var number := _label("%02d" % slot, 34, LIME)
-		number.custom_minimum_size.x = 57
-		row.add_child(number)
-		if bool(info.get("occupied", false)) and not bool(info.get("damaged", false)):
-			var portrait := _button("", _pick_slot_portrait.bind(slot, int(info.get("player_portrait", 0))))
-			portrait.name = "MenuSlotPortrait%d" % slot
-			portrait.icon = Portraits.texture(int(info.get("player_portrait", 0)))
-			portrait.expand_icon = true
-			portrait.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			portrait.custom_minimum_size = Vector2(76,76)
-			portrait.add_theme_constant_override("icon_max_width", 68)
-			portrait.tooltip_text = "Изменить портрет"
-			row.add_child(portrait)
-		var details := VBoxContainer.new()
-		details.custom_minimum_size.x = 170
-		details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(details)
-		if bool(info.get("damaged", false)):
-			details.add_child(_label("SAVE UNREADABLE", 22, RED))
-			details.add_child(_label("No valid backup found.", 15, MUTED, true))
-		elif bool(info.get("occupied", false)):
-			details.add_child(_label(str(info["name"]), 24, TEXT, true))
-			if bool(info.get("unverified",false)):
-				details.add_child(_label("Данные карьеры уточнятся при загрузке",15,MUTED,true))
-			else:
-				details.add_child(_label(_t("%d ELO  /  DAY %d  /  %d MATCHES") % [info["elo"], info["day"], info["matches"]], 15, MUTED, true))
-		else:
-			details.add_child(_label("EMPTY SLOT", 22, TEXT))
-			details.add_child(_label("Start a new career at 650 Elo.", 15, MUTED, true))
-		var actions := HBoxContainer.new()
-		row.add_child(actions)
-		if bool(info.get("occupied", false)):
-			if not bool(info.get("damaged", false)):
-				var load_button := _button("LOAD   →", _open_slot.bind(slot), true)
-				load_button.name = "MenuLoadSlot" + str(slot)
-				load_button.clip_text = false
-				load_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-				actions.add_child(load_button)
-			var delete_button := _button("DELETE", _delete_prompt.bind(slot))
-			delete_button.name = "MenuDeleteSlot" + str(slot)
-			delete_button.clip_text = false
-			delete_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			actions.add_child(delete_button)
-		else:
-			var create_button := _button("CREATE   +", _start_create.bind(slot), true)
-			create_button.name = "MenuCreateSlot" + str(slot)
-			create_button.clip_text = false
-			create_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			actions.add_child(create_button)
 
 
 func _pick_slot_portrait(slot: int, selected: int) -> void:
@@ -637,49 +548,6 @@ func _start_create(slot: int) -> void:
 	_show_view("CREATE")
 
 
-func _build_create() -> void:
-	_header("02 / СЛОТ %02d" % selected_slot, "Создай игрока.", "Этот никнейм будет отображаться в рейтинге, комнатах матчей и профиле карьеры.")
-	var form := _panel(content, 230)
-	form.add_child(_label("PLAYER NICKNAME", 15, LIME))
-	name_input = LineEdit.new()
-	name_input.placeholder_text = _t("e.g. rook1e")
-	name_input.max_length = 20
-	name_input.custom_minimum_size.y = 38
-	name_input.add_theme_font_size_override("font_size", 18)
-	name_input.add_theme_stylebox_override("normal", _style(BG, LINE, 8))
-	name_input.add_theme_stylebox_override("focus", _style(BG, LIME, 8))
-	form.add_child(name_input)
-	var error_label := _label("2–20 characters. Your career starts at 650 Elo.", 15, MUTED, true)
-	form.add_child(error_label)
-	_build_birth_picker(form,LIME,TEXT,MUTED,RED)
-	var ru := ui_language=="ru"
-	# History length is a primary creation choice, not hidden below portraits.
-	_build_world_history_picker(form, ru)
-	form.add_child(_label("ИГРОВАЯ РОЛЬ" if ru else "PLAYING ROLE",15,LIME))
-	creation_role_picker = RoleChoice.picker(creation_role,ru)
-	creation_role_picker.name = "MenuRolePicker"
-	form.add_child(creation_role_picker)
-	var role_description := _label(RoleChoice.description(creation_role,ru),15,TEXT,true)
-	role_description.name = "MenuRoleDescription"
-	form.add_child(role_description)
-	form.add_child(_label("Роль можно изменить в профиле персонажа. Прокачка сохраняется." if ru else "You can change your role in your character profile. Mastery is retained.",14,MUTED,true))
-	creation_role_picker.item_selected.connect(func(index: int):
-		creation_role = str(RoleChoice.ROLES[index])
-		role_description.text = RoleChoice.description(creation_role,ru))
-	form.add_child(_label("ПОРТРЕТ ПЕРСОНАЖА" if ru else "CHARACTER PORTRAIT",15,LIME))
-	Portraits.picker(form, creation_portrait, ru, func(index: int): creation_portrait = index, 100, Color("#56f5c5"))
-	var start := _button("START CAREER   →", _create_from_input, true)
-	start.name = "MenuCreateConfirm"
-	start.disabled = true
-	form.add_child(start)
-	_wire_create_validation(start)
-	var back := _button("BACK TO SLOTS", _show_view.bind("SLOTS"))
-	back.name = "MenuCreateBack"
-	form.add_child(back)
-	name_input.call_deferred("grab_focus")
-
-
-
 func _build_birth_picker(parent: Control, accent: Color, ink: Color, muted: Color, error: Color) -> void:
 	creation_birth_picker = BirthPicker.new()
 	creation_birth_picker.name = "MenuBirthDate"
@@ -709,84 +577,6 @@ func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void
 		refresh.call())
 	refresh.call()
 
-func _build_world_history_picker(parent: Control, ru: bool) -> void:
-	var panel := _panel(parent)
-	panel.add_theme_constant_override("separation", 10)
-	panel.add_child(_label("ESPORTS CAREER SIMULATOR    /    СИМУЛЯЦИЯ МИРА    /    03", 12, LIME))
-	panel.add_child(_label("Сколько дней симулировать?" if ru else "How many days to simulate?", 26, TEXT, true))
-	panel.add_child(_label("1 день — быстрый старт. Выбери больше дней для глубокой истории мира." if ru else "1 day is the quick start. Choose more days for deeper world history.", 14, MUTED, true))
-	var group := ButtonGroup.new()
-	var options := HFlowContainer.new()
-	options.name = "MenuWorldDays"
-	options.add_theme_constant_override("h_separation", 8)
-	options.add_theme_constant_override("v_separation", 8)
-	panel.add_child(options)
-	var preview := _panel(panel)
-	preview.add_child(_label("КАРЬЕРА    /    ТОЧКА СТАРТА", 12, LIME))
-	var day_label := _label("", 24, TEXT, true)
-	day_label.name = "MenuWorldStartDay"
-	preview.add_child(day_label)
-	var detail := _label("", 15, MUTED, true)
-	preview.add_child(detail)
-	var timeline := ProgressBar.new()
-	timeline.max_value = 360
-	timeline.show_percentage = false
-	timeline.custom_minimum_size.y = 7
-	timeline.add_theme_stylebox_override("background", _style(BG, LINE, 4))
-	timeline.add_theme_stylebox_override("fill", _style(LIME, LIME, 4))
-	preview.add_child(timeline)
-	var names_ru := ["Минимальная история", "Быстрый старт", "Стандарт", "Месяц", "Сезон", "Полный год"]
-	var names_en := ["Minimal history", "Quick start", "Standard", "Month", "Season", "Full year"]
-	var refresh := func():
-		day_label.text = ("Начало карьеры: день %d" if ru else "Career begins: day %d") % Dates.career_start_day(creation_world_days)
-		timeline.value = creation_world_days
-		var duration := ("1 день" if ru else "1 day") if creation_world_days == 1 else (("%d дней" if ru else "%d days") % creation_world_days)
-		detail.text = ("До твоего появления NPC проживут %s. Твой стартовый рейтинг — 650 ELO." if ru else "NPCs will live through %s before you enter. Your starting rating is 650 ELO.") % duration
-	for i in range(WorldTask.DAY_OPTIONS.size()):
-		var days: int = WorldTask.DAY_OPTIONS[i]
-		var button := Button.new()
-		button.name = "WorldDays%d" % days
-		button.custom_minimum_size = Vector2(120, 84)
-		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.toggle_mode = true
-		button.button_group = group
-		button.tooltip_text = ("1 день реальной симуляции" if ru else "1 day of real simulation") if days == 1 else (("%d дней реальной симуляции" if ru else "%d days of real simulation") % days)
-		button.add_theme_stylebox_override("normal", _style(BG, LINE, 10))
-		button.add_theme_stylebox_override("hover", _style(Color("#39171b"), LIME, 10))
-		var selected_style := _style(Color("#39171b"), LIME, 10)
-		selected_style.set_border_width_all(2)
-		button.add_theme_stylebox_override("pressed", selected_style)
-		button.add_theme_stylebox_override("hover_pressed", selected_style)
-		options.add_child(button)
-		var stack := VBoxContainer.new()
-		button.add_child(stack)
-		stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		stack.offset_left = 10
-		stack.offset_right = -10
-		stack.offset_top = 8
-		stack.offset_bottom = -8
-		stack.alignment = BoxContainer.ALIGNMENT_CENTER
-		stack.add_theme_constant_override("separation", 3)
-		stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Keep the entire tile clickable; the labels are decorative.
-		var number := _label(("1 день" if ru else "1 day") if days == 1 else (("%d дней" if ru else "%d days") % days), 24, TEXT)
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		stack.add_child(number)
-		var name_label := _label(names_ru[i] if ru else names_en[i], 13, MUTED, true)
-		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		stack.add_child(name_label)
-		InterfaceUI.fit_anchored_button(button,stack,Vector2(20,16),true)
-		button.set_pressed_no_signal(days == creation_world_days)
-		number.add_theme_color_override("font_color", LIME if button.button_pressed else TEXT)
-		button.toggled.connect(func(active: bool):
-			number.add_theme_color_override("font_color", LIME if active else TEXT))
-		button.pressed.connect(func():
-			_update_creation_history(days)
-			refresh.call())
-	refresh.call()
-	panel.add_child(_label("90 и 360 дней требуют больше времени и места на диске." if ru else "90 and 360 days require more time and disk space.", 14, MUTED, true))
-
 
 func _loading_text(ru: String, _en: String) -> String:
 	return ru
@@ -813,7 +603,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	loading_steps.clear()
 	var overlay := ColorRect.new()
 	overlay.name = "WorldLoadingOverlay"
-	overlay.color = BG
+	overlay.color = MENU_BG
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	overlay.z_index = 100
@@ -838,7 +628,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	var loading_brand := GameBrand.view(Vector2(0,104),false,"LoadingBrand")
 	loading_brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(loading_brand)
-	column.add_child(_label("СИМУЛЯЦИЯ МИРА" if new_world else "ВОССТАНОВЛЕНИЕ СОХРАНЕНИЯ",16,LIME))
+	column.add_child(_label("СИМУЛЯЦИЯ МИРА" if new_world else "ВОССТАНОВЛЕНИЕ СОХРАНЕНИЯ",16,MENU_ACCENT))
 	column.add_child(_label("СОЗДАНИЕ МИРА" if new_world else "ЗАГРУЗКА КАРЬЕРЫ", 36, TEXT, true))
 	if not nickname.is_empty():
 		column.add_child(_label("Карьера" + " / " + nickname, 17, MUTED, true))
@@ -847,7 +637,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	loading_stage = _label("", 19, TEXT, true)
 	loading_stage.name = "GenerationStage"
 	panel.add_child(loading_stage)
-	loading_percent = _label("0%", 32, LIME)
+	loading_percent = _label("0%", 32, MENU_ACCENT)
 	loading_percent.name = "GenerationPercent"
 	loading_percent.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(loading_percent)
@@ -859,7 +649,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	loading_bar.show_percentage = false
 	loading_bar.custom_minimum_size.y = 14
 	loading_bar.add_theme_stylebox_override("background", _style(Color("#281316"), LINE, 5))
-	loading_bar.add_theme_stylebox_override("fill", _style(LIME, LIME, 5))
+	loading_bar.add_theme_stylebox_override("fill", _style(MENU_ACCENT, MENU_ACCENT, 5))
 	panel.add_child(loading_bar)
 	loading_counts = _label("", 15, MUTED, true)
 	loading_counts.name = "GenerationCounts"
@@ -996,7 +786,7 @@ func _update_loading(data: Dictionary) -> void:
 	else:
 		loading_counts.text = "Матчи: %d / %d    •    Раунды: %d" % [done, total, rounds] if total > 0 else "Подготовка данных…"
 	for i in range(loading_steps.size()):
-		loading_steps[i].add_theme_color_override("font_color", LIME if i <= active else MUTED)
+		loading_steps[i].add_theme_color_override("font_color", MENU_ACCENT if i <= active else MUTED)
 
 
 func _process(delta: float) -> void:
@@ -1479,77 +1269,6 @@ func _quit_prompt() -> void:
 	_confirm("ВЫЙТИ ИЗ ИГРЫ?", "Выйти из игры? Прогресс карьеры хранится на этом компьютере.", _quit_safely)
 
 
-func _option(parent: Control, title: String, choices: Array, selected: int) -> OptionButton:
-	parent.add_child(_label(title, 15, MUTED))
-	var option := OptionButton.new()
-	option.custom_minimum_size.y = 31
-	option.add_theme_font_size_override("font_size", 14)
-	for choice in choices:
-		option.add_item(_t(str(choice)))
-	option.select(selected)
-	parent.add_child(option)
-	return option
-
-
-func _build_settings() -> void:
-	_header("03 / НАСТРОЙКИ", "Настройки игры", "Экран, частота кадров и громкость. Настройки общие для всех трёх карьер.")
-	var panel := _panel(content)
-	var columns := HFlowContainer.new()
-	columns.add_theme_constant_override("h_separation",16)
-	columns.add_theme_constant_override("v_separation",12)
-	panel.add_child(columns)
-	var left := VBoxContainer.new()
-	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.custom_minimum_size.x = 230
-	left.add_theme_constant_override("separation", 12)
-	columns.add_child(left)
-	var right := VBoxContainer.new()
-	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.custom_minimum_size.x = 230
-	right.add_theme_constant_override("separation", 12)
-	columns.add_child(right)
-	left.add_child(_label("DISPLAY", 18, LIME))
-	display_options = _option(left, "Window mode", ["Windowed", "Maximized", "Fullscreen"], int(settings_values["mode"]))
-	var resolutions: Array = []
-	for resolution in Settings.RESOLUTIONS:
-		resolutions.append("%d × %d" % [resolution.x, resolution.y])
-	resolution_options = _option(left, "Windowed resolution", resolutions, int(settings_values["resolution"]))
-	resolution_options.disabled = int(settings_values["mode"]) != 0
-	display_options.item_selected.connect(func(index: int) -> void: resolution_options.disabled = index != 0)
-	right.add_child(_label("PERFORMANCE / AUDIO", 18, LIME))
-	fps_options = _option(right, "FPS limit", Settings.fps_labels(), int(settings_values["fps"]))
-	vsync_toggle = CheckButton.new()
-	vsync_toggle.text = _t("Vertical sync")
-	vsync_toggle.button_pressed = bool(settings_values["vsync"])
-	right.add_child(vsync_toggle)
-	var volume_label := _label(_t("Master volume · %d%%") % int(settings_values["volume"]), 15, MUTED)
-	right.add_child(volume_label)
-	volume_slider = HSlider.new()
-	volume_slider.max_value = 100
-	volume_slider.step = 1
-	volume_slider.value = float(settings_values["volume"])
-	volume_slider.custom_minimum_size.y = 26
-	volume_slider.value_changed.connect(func(value: float) -> void: volume_label.text = _t("Master volume · %d%%") % roundi(value))
-	right.add_child(volume_slider)
-	panel.add_child(_label("Resolution applies in windowed mode. Fullscreen uses the desktop resolution. VSync may cap FPS to your display refresh rate.", 14, MUTED, true))
-	panel.add_child(_label("ИНТЕРФЕЙС", 18, LIME))
-	panel.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0], 16, MUTED))
-	animation_toggle = CheckButton.new()
-	animation_toggle.text = _t("PAGE ANIMATIONS")
-	animation_toggle.button_pressed = animate_pages
-	panel.add_child(animation_toggle)
-	var apply := _button("APPLY & SAVE", _apply_settings, true)
-	apply.name = "MenuApplySettings"
-	panel.add_child(apply)
-	var defaults := _button("RESTORE DEFAULTS", _restore_defaults)
-	defaults.name = "MenuRestoreDefaults"
-	panel.add_child(defaults)
-	var music_panel := _panel(content)
-	var music_ui := MusicUI.new()
-	music_ui.language = ui_language
-	music_panel.add_child(music_ui)
-
-
 func _apply_settings(autosave_minutes: int=-1) -> void:
 	var chosen: Variant=autosave_minutes if Settings.valid_autosave_interval(autosave_minutes) else settings_values.get(Settings.AUTOSAVE_INTERVAL_KEY)
 	var values := {"mode": display_options.selected, "resolution": resolution_options.selected, "fps": fps_options.selected, "vsync": vsync_toggle.button_pressed, "volume": roundi(volume_slider.value),
@@ -1588,45 +1307,5 @@ func _restore_defaults() -> void:
 	animation_toggle.set_pressed_no_signal(true)
 
 
-func _build_about() -> void:
-	_header("04 / ОБ ИГРЕ", "Путь в профессиональный киберспорт", "Одиночный симулятор карьеры киберспортсмена.")
-	var panel := _panel(content)
-	panel.add_child(_label("CAREER LOOP", 18, LIME))
-	panel.add_child(_label("Develop your skills, climb the simulated FACEIT leaderboard, earn trials and join professional teams.", 19, TEXT, true))
-	panel.add_child(_label("All opponents and teams are simulated. No live FACEIT account, server or internet connection is required.", 16, MUTED, true))
-	panel.add_child(_label("Your saves are stored locally in the Godot user data folder.", 16, MUTED, true))
-
-
 func _t(value: String) -> String:
 	return InterfaceUI.translate(value, ui_language)
-
-
-# Resolution-independent, original vector art. No external asset or runtime download.
-class HeroArt extends Control:
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-
-	func _draw() -> void:
-		var w := size.x
-		var h := size.y
-		var accent := Color("#c4f447")
-		draw_rect(Rect2(Vector2.ZERO, size), Color("#0b1420"))
-		for j in range(1, 10):
-			var x := w * float(j) / 10.0
-			draw_line(Vector2(x, 0), Vector2(x, h), Color("#182838"), 1.0)
-		for j in range(1, 7):
-			var y := h * float(j) / 7.0
-			draw_line(Vector2(0, y), Vector2(w, y), Color("#182838"), 1.0)
-		var center := Vector2(w * 0.53, h * 0.46)
-		var r := minf(w, h) * 0.32
-		draw_circle(center, r * 1.20, Color(0.42, 0.62, 0.25, 0.06))
-		draw_arc(center, r * 1.12, 0.0, TAU, 72, Color("#304154"), 1.0, true)
-		draw_arc(center, r * 0.87, -PI * 0.88, PI * 0.35, 48, accent, 3.0, true)
-		draw_arc(center, r * 0.68, PI * 0.15, PI * 1.50, 48, Color("#426754"), 2.0, true)
-		var shape := PackedVector2Array([center + Vector2(-0.49, 0.53) * r, center + Vector2(-0.49, -0.53) * r, center + Vector2(-0.18, -0.53) * r, center + Vector2(0.28, 0.09) * r, center + Vector2(0.28, -0.53) * r, center + Vector2(0.53, -0.53) * r, center + Vector2(0.53, 0.53) * r, center + Vector2(0.23, 0.53) * r, center + Vector2(-0.22, -0.09) * r, center + Vector2(-0.22, 0.53) * r])
-		draw_colored_polygon(shape, accent)
-		var font := ThemeDB.fallback_font
-		draw_string(font, Vector2(16, 27), "FL / СОРЕВНОВАНИЯ", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#a5b5c5"))
-		draw_string(font, Vector2(16, h - 17), "MR12   //   5V5   //   EU", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, accent)
-		draw_line(Vector2(12, h - 42), Vector2(w - 12, h - 42), Color("#304154"), 1.0)

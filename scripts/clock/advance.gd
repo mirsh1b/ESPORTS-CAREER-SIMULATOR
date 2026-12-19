@@ -1,0 +1,134 @@
+extends Node
+
+const PartySessions = preload("res://scripts/party_sessions.gd")
+const CaptainLFG = preload("res://scripts/faceit_party_recruitment.gd")
+const SharedQueue = preload("res://scripts/shared_faceit_queue.gd")
+const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
+const Calendar = preload("res://scripts/career_calendar.gd")
+const Planner = preload("res://scripts/career_planner.gd")
+const Aim = preload("res://scripts/aim_hub.gd")
+const DM = preload("res://scripts/cybershoke.gd")
+const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const FaceitRules = preload("res://scripts/faceit_rules.gd")
+const LinkGroups = preload("res://scripts/link_group_store.gd")
+const FaceitUI = preload("res://scripts/faceit_ui.gd")
+
+var ui: Control
+var _max_aim_schedule := Calendar.AimSchedule.new()
+
+
+func _init(scene: Control) -> void:
+	ui = scene
+
+
+func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
+	# Initialise the patience clock at the committed start, not after a skip.
+	if not ui.match_busy and not ui.party_ids.is_empty():
+		PartySessions.sync_idle(ui.career,ui.party_ids,ui.party_idle)
+	var excluded: Array = ui.aim_busy_ids.duplicate()
+	excluded.append_array(extra_excluded)
+	if ui.match_busy:
+		for side in ["ours", "theirs"]:
+			for player in ui.pending_lobby.get(side, []):
+				excluded.append(str(player["id"]))
+		excluded.append_array(SharedQueue.reserved(ui.career))
+	excluded.append_array(ui.party_ids)
+	# Life schedulers use physical owners while FACEIT can use alias slots.
+	for id in excluded.duplicate():
+		var owner_id := FaceitAccounts.owner_id(str(id))
+		if not excluded.has(owner_id): excluded.append(owner_id)
+	# Always use the cooperative calendar path. Its 8 ms world slices keep the
+	# UI responsive while preserving every 3-minute boundary and event order.
+	var dispatch: Variant = null
+	if idle_max:
+		dispatch=Calendar.DispatchIndex.new()
+		dispatch.aim=_max_aim_schedule
+	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,{},settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch)
+	# If pause/speed changed while the cooperative step was yielding, let the
+	# new controls paint before the synchronous social and UI settlement.
+	if smooth and ui.clock_playback.clock_input_recent():
+		await ui.get_tree().process_frame
+	var social_started := Time.get_ticks_usec()
+	var post_slice:=Time.get_ticks_usec()
+	Aim.expire(ui.career)
+	# Search publishes elapsed time and the pool together, after dispatch.
+	if not ui.queue_clock_advancing:
+		ui._refresh_queue_count(false)
+	FaceitRules.process_dm_offer(ui.career)
+	if not occupied and not ui.match_busy and not ui.activity_busy and not ui.planner_running and not ui.room_open and ui.npc_party_host.is_empty():
+		FaceitRules.process_reciprocal_invite(ui.career,ui.party_ids)
+	FaceitRules.tick_dialogue(ui.career,ui.party_ids)
+	ui._note_ui_stall("clock_social",post_slice)
+	post_slice=Time.get_ticks_usec()
+	var private_link=load("res://scripts/link_private_inbox.gd")
+	private_link.tick(ui.career)
+	load("res://scripts/darknet_contract_room.gd").tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
+	LinkGroups.tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
+	ui._note_ui_stall("clock_link",post_slice)
+	if not ui.match_busy:
+		ui._prune_guest_party()
+		if ui.has_meta(CaptainLFG.LiveKey): CaptainLFG.tick(ui,occupied)
+		ui._refresh_queue_action()
+	# The social transaction is complete. Let the renderer catch up before
+	# optional presentation work, never between dependent social mutations.
+	if smooth and Time.get_ticks_usec()-social_started>=4000:
+		await ui.get_tree().process_frame
+	if ui.active_page=="FACEIT":
+		await FaceitUI.refresh_online(ui,true)
+	if refresh_clock:
+		ui._refresh_clock(false)
+	if ui.active_page=="CYBERSHOKE" and ui.activity_name!="END DAY / SLEEP":
+		DMUI.refresh(ui)
+	# Schedule only after the actual calendar/queue/match state has settled.
+	ui._mark_live_page_refresh()
+
+
+# Cooperative planner-only advancement. Do not yield halfway through the
+# calendar mutation itself; finish all LIVE rounds before settling the activity.
+func planner_stop_requested() -> bool:
+	return ui.planner_cancel or ui.close_requested or not Planner.has_coach(ui.career)
+
+
+func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], interrupt_sleep: bool=false) -> void:
+	if interrupt_sleep and occupied and minutes>0 and not planner_stop_requested():
+		ui._leave_party_for_sleep()
+	var excluded: Array = ui.aim_busy_ids.duplicate()
+	excluded.append_array(extra_excluded)
+	excluded.append_array(ui.party_ids)
+	excluded.append_array(SharedQueue.reserved(ui.career))
+	for id in excluded.duplicate():
+		var owner_id := FaceitAccounts.owner_id(str(id))
+		if not excluded.has(owner_id): excluded.append(owner_id)
+	var started := Time.get_ticks_usec()
+	var interrupt := Callable(ui,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"))
+	ui.planner_profile["calendar_us"] = int(ui.planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
+	started = Time.get_ticks_usec()
+	Aim.expire(ui.career)
+	FaceitRules.process_dm_offer(ui.career)
+	FaceitRules.tick_dialogue(ui.career,ui.party_ids)
+	var private_link=load("res://scripts/link_private_inbox.gd")
+	private_link.tick(ui.career)
+	load("res://scripts/darknet_contract_room.gd").tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
+	LinkGroups.tick(ui.career,func(id: String) -> String: return str(load("res://scripts/link_private_inbox.gd").presence(ui.career,id)))
+	ui._prune_guest_party()
+	ui.planner_profile["social_us"] = int(ui.planner_profile.get("social_us",0))+Time.get_ticks_usec()-started
+	if ui.active_page=="FACEIT":
+		await FaceitUI.refresh_online(ui,true)
+
+
+func prepare_live_segment(start: int,minutes: int) -> void:
+	ui.live_world.begin_segment_round(ui.career,start,minutes)
+
+
+func advance_live_segment(start: int, minutes: int, excluded: Array, tree: SceneTree = null, dispatch: Variant = null) -> void:
+	# Calendar.advance already advanced DM and appended its occupied NPC IDs
+	# to this segment's exclusions before dispatching the LIVE world callback.
+	var started := Time.get_ticks_usec()
+	if tree != null:
+		await ui.live_world.advance(ui.career,start,minutes,excluded,tree,dispatch)
+	else:
+		ui.live_world.advance(ui.career,start,minutes,excluded)
+	if ui.planner_running:
+		ui.planner_profile["live_us"] = int(ui.planner_profile.get("live_us",0))+Time.get_ticks_usec()-started

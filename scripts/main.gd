@@ -1,5 +1,7 @@
 extends Control
 
+const ClockRates = preload("res://scripts/clock/rates.gd")
+
 const CareerColors = preload("res://scripts/career_ui/colors.gd")
 const CareerShell = preload("res://scripts/career_ui/shell.gd")
 const RestDialog = preload("res://scripts/calendar/rest_dialog.gd")
@@ -69,7 +71,6 @@ const Form = preload("res://scripts/player_form.gd")
 const RecoveryMeter = preload("res://scripts/recovery_meter.gd")
 
 const GameData = preload("res://scripts/game_data.gd")
-const Generations = preload("res://scripts/npc_generations.gd")
 const MatchSimulator = preload("res://scripts/match_simulator.gd")
 const ComputeScheduler = preload("res://scripts/compute_scheduler.gd")
 const MatchFormat = preload("res://scripts/match_score_rules.gd")
@@ -101,17 +102,11 @@ const CalendarUI = preload("res://scripts/calendar_ui.gd")
 const CalendarToday = preload("res://scripts/calendar_today_ui.gd")
 const MonthUI = preload("res://scripts/calendar_month_ui.gd")
 const CalendarJournal = preload("res://scripts/calendar_journal_ui.gd")
-const Aim = preload("res://scripts/aim_hub.gd")
 const AimUI = preload("res://scripts/aim_hub_ui.gd")
 const AimDevelopmentUI = preload("res://scripts/aim_development_ui.gd")
 const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const DMUI = preload("res://scripts/cybershoke_ui.gd")
-const DMLive = preload("res://scripts/dm_live.gd")
-const DMTrail = preload("res://scripts/dm_view/trail.gd")
-const DM_MINUTE_TICKS := DMTrail.TICKS_PER_MINUTE
-const DM_PACKET_TICKS := DMTrail.WINDOW
-const DM_TICK_USEC := 1000000.0/DMTrail.HZ
 const ProfileHover = preload("res://scripts/profile_hover.gd")
 var dm_tab := "SERVERS"
 var dm_server := 0
@@ -123,12 +118,6 @@ var dm_stop := false
 var dm_paused := true
 var dm_speed := 1.0
 var dm_lag_seconds := 0.0
-var _dm_mark_usec := -1
-var _dm_due_usec := 0.0
-const DM_COMPRESSED_STEP_SECONDS := 1.2
-var _dm_roster_mode := false
-var _dm_roster_speed := 1.0
-var _dm_fast_credit_usec := 0.0
 
 var aim_mode := "RIFLE"
 var aim_tab := "DUELS"
@@ -146,7 +135,6 @@ var aim_busy_ids: Array = []
 var aim_live_session: Dictionary = {}
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
 const SocialDialogue = preload("res://scripts/social_dialogue.gd")
-const LinkGroups = preload("res://scripts/link_group_store.gd")
 const FaceitUI = preload("res://scripts/faceit_ui.gd")
 const Roles = preload("res://scripts/role_system.gd")
 const Tournaments = preload("res://scripts/tournaments.gd")
@@ -206,15 +194,8 @@ var pro_live_session: Dictionary = {}
 var pro_live_stage := ""
 var pro_live_skip_requested := false
 # Ordinary career time, not the independent DM/ROOM/Next Morning clocks.
-const CLOCK_SPEEDS := [1.0, 5.0]
-const DM_WATCH_SPEEDS := [1.0, 2.0, 3.0, 4.0, 8.0, 16.0, 32.0]
-const CLOCK_MAX_SPEED := 0.0 # No artificial delay; each transaction still advances three minutes.
 var _max_pacing := preload("res://scripts/calendar/max_clock_pacing.gd").new()
-const CLOCK_FALLBACK_SPEED := 1.0
-const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
-const MORNING_SPEEDS := MorningSkipSpeed.SPEEDS
 const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
-const MORNING_CANCEL_WINDOW_MS := 250
 var morning_stop_button: MorningStopButton
 var _morning_requested := false
 var _morning_cancel := false
@@ -229,43 +210,22 @@ var morning_motion := MorningSkipSpeed.new()
 var morning_last_drawn := -1
 # Optional wall-time diagnostics. No probe writes or timers when disabled.
 var _morning_ui_trace: Dictionary = {}
-# A localized date only changes when the displayed day or language changes;
-# the digit path and both real clock labels share this presentation cache.
-var _clock_date_day := -1
-var _clock_date_language := ""
-var _clock_date_caption := ""
-const ROOM_CLOCK_SPEEDS := MatchRoomView.ROOM_CLOCK_SPEEDS
-const CLOCK_MINUTES_PER_SECOND := 5.0
 var clock_running := false
 var clock_speed := 1.0
 var clock_step_active := false
-var _max_aim_schedule := Calendar.AimSchedule.new()
 var _player_boundary_pending := false
 # A user action gets a rendered frame before any new world step or full redraw.
 var clock_input_frame := -1
 var global_clock_status: Label
 var global_calendar_button: Button
 var clock_toggle_buttons: Array[Button] = []
-enum ClockSpeedScope { ORDINARY, DM, ROOM }
 # Embedded arena buttons and the active DM top row share a keyboard-focus
 # registry. Ordinary and room top rows are managed independently.
 var clock_speed_buttons: Array[Button] = []
 var clock_sleep_buttons: Array[Button] = []
 var morning_speed_buttons: Array[Button] = []
 var clock_accumulator := 0.0
-# Read-only display cursor for committed idle time. Never saved or fed into game logic.
-var _minute_shown := -1
-var _minute_committed := -1
-var _minute_start_us := 0
-var _minute_next_us := 0
-var _minute_spacing_us := 0
-var _minute_sample_stamp := -1
-var _minute_nominal_us := -1
-var _minute_sample_frame := 0
-var _minute_regular_us := 0
-var _minute_window_us := 0
 var _ordinary_eager_paint_opt_in := false
-const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
 var autosave_interval_minutes:=GameSettings.DEFAULT_AUTOSAVE_INTERVAL_MINUTES
 var next_autosave_ms := 0
 var _autosave_after_frame := -1
@@ -428,15 +388,35 @@ const ACCEPT_SECONDS := MatchOffer.ACCEPT_SECONDS
 const WARMUP_SECONDS := 4.0
 const ROUND_SECONDS := 1.0
 const BREAK_SECONDS := 3.0
-const AIM_WARMUP_SECONDS := 3.2
-const AIM_ROUND_SECONDS := 0.86
-const AIM_BREAK_SECONDS := 2.4
-const AIM_RESULT_SECONDS := 0.75
 const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
 
 var startup_finished := false
 var startup_progress := 0
+
+var aim_navigation := preload("res://scripts/aim/navigation.gd").new(self)
+var aim_duels := preload("res://scripts/aim/duels.gd").new(self)
+var aim_cups := preload("res://scripts/aim/cups.gd").new(self)
+var dm_lobby := preload("res://scripts/dm/lobby.gd").new(self)
+var dm_coaching := preload("res://scripts/dm/coaching.gd").new(self)
+var dm_session := preload("res://scripts/dm/session.gd").new(self)
+var clock_controls := preload("res://scripts/clock/controls.gd").new(self)
+var clock_advance := preload("res://scripts/clock/advance.gd").new(self)
+var clock_idle := preload("res://scripts/clock/idle.gd").new(self)
+var clock_playback := preload("res://scripts/clock/playback.gd").new(self)
+var clock_display := preload("res://scripts/clock/display.gd").new(self)
+var clock_morning := preload("res://scripts/clock/morning.gd").new(self)
+
+
+func _init() -> void:
+	# Tie suspended timers and calendar steps to this scene, outside its visible controls.
+	add_child(aim_duels, false, Node.INTERNAL_MODE_BACK)
+	add_child(aim_cups, false, Node.INTERNAL_MODE_BACK)
+	add_child(dm_session, false, Node.INTERNAL_MODE_BACK)
+	add_child(clock_advance, false, Node.INTERNAL_MODE_BACK)
+	add_child(clock_idle, false, Node.INTERNAL_MODE_BACK)
+	add_child(clock_morning, false, Node.INTERNAL_MODE_BACK)
+
 
 func _ready() -> void:
 	_ordinary_eager_paint_opt_in=OrdinaryClockPrefs.enabled()
@@ -482,7 +462,7 @@ func _initialize_startup() -> void:
 	live_world.reconcile_restored_rooms(career)
 	SharedQueue.release_human(career)
 	DM.recover(career)
-	_restore_dm_setup()
+	dm_lobby.restore_dm_setup()
 	startup_stage = "Restoring social and season data"
 	startup_progress = 4
 	await get_tree().process_frame
@@ -965,7 +945,7 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 	if section_key=="CALENDAR" and id=="TODAY" and morning_start_stamp>=0 and (section_changed or not reset_scroll):
 		# The hidden clock does not need continuous writes. Project the same
 		# settled presentation cursor before a newly revealed tab can paint.
-		_draw_morning_today_clock(_morning_visible_stamp())
+		clock_morning.draw_morning_today_clock(clock_morning.morning_visible_stamp())
 	for key in page_section_buttons:
 		var button: Button = page_section_buttons[key]
 		button.set_pressed_no_signal(key==id)
@@ -1129,10 +1109,10 @@ func _cyber_dashboard():
 func _build_overview() -> void:
 	# A live room can leave its contextual strip mounted up to navigation.
 	# Restore the current family before the wide home skin binds the buttons.
-	var current_scope := _clock_speed_scope()
+	var current_scope := clock_controls.clock_speed_scope()
 	for toggle in clock_toggle_buttons:
 		if is_instance_valid(toggle) and toggle.is_inside_tree() and not toggle.is_queued_for_deletion():
-			_mount_clock_speed_scope(toggle,current_scope)
+			clock_controls.mount_clock_speed_scope(toggle,current_scope)
 	overview_complete=false
 	preload("res://scripts/browser_start_page.gd").build(self,page_container)
 	overview_complete=page_container.get_child_count()>0
@@ -1310,7 +1290,7 @@ func _open_analysis_training(focus: String) -> void:
 
 func _open_analysis_dm(report: Dictionary) -> void:
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	if match_busy or activity_busy or planner_running:
 		return
 	if not DM.start_program(career,report):
@@ -1343,8 +1323,8 @@ func _focus_analysis_training(focus: String) -> void:
 func _train(category: String) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if _aim_booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train").bind(category)): return
+		if not await clock_idle.await_idle_clock_boundary(): return
+	if aim_cups.booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train").bind(category)): return
 	if match_busy or activity_busy or not Attributes.FOCUS.has(category) or float(Attributes.progress_state(Attributes.ensure(career))["used"]) >= Attributes.DAILY_PRACTICE_LIMIT - 0.00001 or not Calendar.begin(career, "TRAINING"):
 		return
 	var start := Calendar.stamp(career)
@@ -1358,7 +1338,7 @@ func _toggle_party(enabled: bool, id: String) -> void:
 	if not npc_party_host.is_empty(): return
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	if not FaceitAccounts.signed_in(career):
 		return
 	if match_busy or activity_busy:
@@ -1400,7 +1380,7 @@ func _request_join_npc_party(id: String,_public_lfg: bool = true,expected_member
 	var was_guest := not npc_party_host.is_empty()
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	if was_guest and npc_party_host.is_empty(): return
 	if match_busy or room_open or activity_busy or planner_running or dm_waiting or role_selecting or not FaceitAccounts.signed_in(career):
 		clock_running=was_running
@@ -1620,13 +1600,13 @@ func _run_match(npc_started: bool=false) -> void:
 	if not npc_party_host.is_empty() and not npc_started: return
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	section_preferences["FACEIT_HOME"]="QUEUE"
 	if faceit_login_required or not FaceitAccounts.signed_in(career):
 		faceit_tab = "ACCOUNTS"
 		_show_page("FACEIT")
 		return
-	if not npc_started and _aim_booking_prompt(Calendar.MATCH_RESERVE,Callable(self,"_run_match")): return
+	if not npc_started and aim_cups.booking_prompt(Calendar.MATCH_RESERVE,Callable(self,"_run_match")): return
 	var guest_ready := npc_started and _npc_party_ready()
 	if npc_started and not guest_ready: return
 	if not startup_complete or match_busy or room_open or activity_busy or planner_running or close_requested or closing_career or not Calendar.reason(career,"FACEIT",false,-1,false,guest_ready).is_empty():
@@ -1702,8 +1682,8 @@ func _run_match(npc_started: bool=false) -> void:
 		# simulation work toward pacing rather than sleeping on top of it.
 		var step := mini(SEARCH_STEP_MINUTES,SEARCH_LIMIT_MINUTES-waited_minutes)
 		if step<=0: break
-		var rate:=_normalize_ordinary_clock()
-		var interval: float = 0.0 if rate==CLOCK_MAX_SPEED else _ordinary_step_interval(step,rate)*maxf(0.05,match_pacing_scale)
+		var rate:=clock_playback.normalize_ordinary_clock()
+		var interval: float = 0.0 if rate==ClockRates.CLOCK_MAX_SPEED else ClockRates.step_interval(step,rate)*maxf(0.05,match_pacing_scale)
 		var delay := maxf(0.0,interval-float(last_step_us)/1000000.0)
 		if delay>0.0:
 			await get_tree().create_timer(delay).timeout
@@ -1823,7 +1803,7 @@ func _refresh_search_console() -> void:
 	view["limit"]=SEARCH_LIMIT_MINUTES
 	view["needed"]=maxi(0,9-party_ids.size())
 	view["arrival"]=SharedQueue.STEP-posmod(int(view["stamp"]),SharedQueue.STEP)
-	view["speed"]=_ordinary_clock_rate(clock_speed)
+	view["speed"]=ClockRates.ordinary(clock_speed)
 	if int(view["queued"])==0: view["compatible"]=0
 	if not queue_cancel_pending:
 		var radius := int(view["radius"])
@@ -2155,7 +2135,7 @@ func _toggle_room_pause() -> void:
 		var caption := room_phase_label.text.trim_prefix(prefix)
 		room_phase_label.text = prefix+caption if room_paused else caption
 	# Pausing does not change score, economy, journal or match chat.
-	_clock_control_feedback()
+	clock_playback.clock_control_feedback()
 
 
 # Live views follow the upcoming round; final and archived views use the last played side.
@@ -3082,7 +3062,7 @@ func _open_pro_link_setup() -> void:
 func _career_action(action: String, tag: String = "") -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	if match_busy or activity_busy:
 		return
 	if action in ["sign","official","renew","loan"] and not ProCareer.profile_link_ready(career):
@@ -3341,8 +3321,8 @@ func _set_preferred_role(role: String) -> void:
 func _train_role(role: String) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if _aim_booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train_role").bind(role)): return
+		if not await clock_idle.await_idle_clock_boundary(): return
+	if aim_cups.booking_prompt(Calendar.TRAIN_MINUTES,Callable(self,"_train_role").bind(role)): return
 	if match_busy or activity_busy or not role in Roles.ROLES or float(Attributes.progress_state(Attributes.ensure(career))["used"]) >= Attributes.DAILY_PRACTICE_LIMIT - 0.00001 or not Calendar.begin(career, "TRAINING"):
 		return
 	var start := Calendar.stamp(career)
@@ -3708,81 +3688,11 @@ func _refresh_strain_meters() -> void:
 		RecoveryMeter.refresh(self,faceit_strain_meter,condition)
 
 func _refresh_clock(refresh_faceit_population: bool=true) -> void:
-	# An incompletely initialized career is not a running clock.
-	if career.is_empty() or not career.has("day"):
-		return
-	var s := Calendar.state(career)
-	var navigation_locked := match_busy or activity_busy or planner_running
-	for node in nav_buttons.values():
-		var nav_button := node as Button
-		if is_instance_valid(nav_button):
-			var disabled := navigation_locked and not planner_running
-			if nav_button.disabled!=disabled: nav_button.disabled=disabled
-	if active_page=="MENU" and is_instance_valid(page_container):
-		var return_button := page_container.find_child("SettingsReturnToMenu",true,false) as Button
-		var exit_locked := navigation_locked or clock_step_active or closing_career
-		if is_instance_valid(return_button) and return_button.disabled!=exit_locked:
-			return_button.disabled=exit_locked
-	_refresh_calendar_dashboard(s,morning_start_stamp<0)
-	_refresh_strain_meters()
-	if active_page=="CS_UPDATES" and int(get_meta("cs_updates_day",-1))!=int(career.get("day",1)):
-		set_meta("cs_updates_day",int(career.get("day",1)))
-		_refresh_cs_updates.call_deferred()
-	_refresh_time_controls()
-	_refresh_planner_controls()
-	_refresh_match_friend_buttons()
-	if active_page=="FACEIT" and refresh_faceit_population:
-		FaceitUI.refresh_online(self)
-	if active_page in ["FACEIT","SOCIAL","AIM"]:
-		FaceitUI.refresh_duel_challenges(self)
-	# Share a fresh count immediately before both badges are drawn.
-	var unread := PlayerMail.unread(career)
-	var mail_nav := nav_buttons.get("INBOX") as Button
-	if is_instance_valid(mail_nav):
-		var mail_caption := ("ПОЧТА") + (" · %d" % unread if unread>0 else "")
-		if mail_nav.text!=mail_caption: mail_nav.text=mail_caption
-	if is_instance_valid(browser_shell):
-		browser_shell.refresh_status(unread)
-
-	if active_page == "AIM" and is_instance_valid(page_container):
-		var aim_energy := page_container.find_child("AimEnergy",true,false) as Label
-		if is_instance_valid(aim_energy):
-			var aim_energy_caption: String = ("Энергия %d/100") % int(s["energy"])
-			if aim_energy.text!=aim_energy_caption: aim_energy.text=aim_energy_caption
-		# The live HUD paints its progress from the same committed round.
-		# Its 3D subtree contains neither an idle queue nor a cash countdown.
-		if aim_live_session.is_empty(): AimUI.refresh_duel_queue(self)
-		AimUI.refresh_cups(self)
+	clock_display.refresh_clock(refresh_faceit_population)
 
 
 func _refresh_sleep_progress_ui() -> void:
-	# The continuous minute presenter already owns both real clock labels.
-	# Don't repeat its paint at the boundary of each outer slice.
-	if career.is_empty() or not career.has("day"):
-		return
-	var s := Calendar.state(career)
-	if morning_start_stamp<0:
-		# A standalone status refresh has no animated owner to paint it.
-		var minute := int(s["minute"])
-		_refresh_global_time_status(minute,_playing_room(),minute>=Calendar.NIGHT or minute<Calendar.MORNING)
-	_refresh_calendar_dashboard(s,morning_start_stamp<0)
-	_refresh_strain_meters()
-	if active_page=="CS_UPDATES" and int(get_meta("cs_updates_day",-1))!=int(career.get("day",1)):
-		set_meta("cs_updates_day",int(career.get("day",1)))
-		_refresh_cs_updates.call_deferred()
-	if is_instance_valid(browser_shell):
-		browser_shell.refresh_status()
-	if active_page=="AIM" and is_instance_valid(page_container):
-		var aim_energy := page_container.find_child("AimEnergy",true,false) as Label
-		if is_instance_valid(aim_energy):
-			var aim_energy_caption: String = ("Энергия %d/100") % int(s["energy"])
-			if aim_energy.text!=aim_energy_caption: aim_energy.text=aim_energy_caption
-		var aim_progress := page_container.find_child("AimLiveProgress",true,false) as ProgressBar
-		if is_instance_valid(aim_progress):
-			var aim_progress_value: float = float(activity_progress)
-			if aim_progress.value!=aim_progress_value: aim_progress.value=aim_progress_value
-		AimUI.refresh_duel_queue(self)
-		AimUI.refresh_cups(self)
+	clock_display.refresh_sleep_progress_ui()
 
 
 # Release the live roster before any independent activity advances the world.
@@ -3914,540 +3824,64 @@ func _prune_guest_party() -> void:
 
 
 func _advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
-	# Initialise the patience clock at the committed start, not after a skip.
-	if not match_busy and not party_ids.is_empty():
-		PartySessions.sync_idle(career,party_ids,party_idle)
-	var excluded: Array = aim_busy_ids.duplicate()
-	excluded.append_array(extra_excluded)
-	if match_busy:
-		for side in ["ours", "theirs"]:
-			for player in pending_lobby.get(side, []):
-				excluded.append(str(player["id"]))
-		excluded.append_array(SharedQueue.reserved(career))
-	excluded.append_array(party_ids)
-	# Life schedulers use physical owners while FACEIT can use alias slots.
-	for id in excluded.duplicate():
-		var owner := FaceitAccounts.owner_id(str(id))
-		if not excluded.has(owner): excluded.append(owner)
-	# Always use the cooperative calendar path. Its 8 ms world slices keep the
-	# UI responsive while preserving every 3-minute boundary and event order.
-	var dispatch: Variant = null
-	if idle_max:
-		dispatch=Calendar.DispatchIndex.new()
-		dispatch.aim=_max_aim_schedule
-	var live_progress := Callable(self,"_advance_live_segment").bind(get_tree(),dispatch)
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),live_progress,{},settled_progress,stop_requested,Callable(self,"_prepare_live_segment"),aim_search_intent,idle_max,dispatch)
-	# If pause/speed changed while the cooperative step was yielding, let the
-	# new controls paint before the synchronous social and UI settlement.
-	if smooth and _clock_input_recent():
-		await get_tree().process_frame
-	var social_started := Time.get_ticks_usec()
-	var post_slice:=Time.get_ticks_usec()
-	Aim.expire(career)
-	# Search publishes elapsed time and the pool together, after dispatch.
-	if not queue_clock_advancing:
-		_refresh_queue_count(false)
-	FaceitRules.process_dm_offer(career)
-	if not occupied and not match_busy and not activity_busy and not planner_running and not room_open and npc_party_host.is_empty():
-		FaceitRules.process_reciprocal_invite(career,party_ids)
-	FaceitRules.tick_dialogue(career,party_ids)
-	_note_ui_stall("clock_social",post_slice)
-	post_slice=Time.get_ticks_usec()
-	var private_link=load("res://scripts/link_private_inbox.gd")
-	private_link.tick(career)
-	load("res://scripts/darknet_contract_room.gd").tick(career,func(id: String) -> String: return str(private_link.presence(career,id)))
-	LinkGroups.tick(career,func(id: String) -> String: return str(private_link.presence(career,id)))
-	_note_ui_stall("clock_link",post_slice)
-	if not match_busy:
-		_prune_guest_party()
-		if has_meta(CaptainLFG.LiveKey): CaptainLFG.tick(self,occupied)
-		_refresh_queue_action()
-	# The social transaction is complete. Let the renderer catch up before
-	# optional presentation work, never between dependent social mutations.
-	if smooth and Time.get_ticks_usec()-social_started>=4000:
-		await get_tree().process_frame
-	if active_page=="FACEIT":
-		await FaceitUI.refresh_online(self,true)
-	if refresh_clock:
-		_refresh_clock(false)
-	if active_page=="CYBERSHOKE" and activity_name!="END DAY / SLEEP":
-		DMUI.refresh(self)
-	# Schedule only after the actual calendar/queue/match state has settled.
-	_mark_live_page_refresh()
+	await clock_advance.advance_clock(minutes, occupied, extra_excluded, smooth, refresh_clock, settled_progress, stop_requested, idle_max)
 
 
-# Cooperative planner-only advancement. Do not yield halfway through the
-# calendar mutation itself; finish all LIVE rounds before settling the activity.
 func _planner_stop_requested() -> bool:
-	return planner_cancel or close_requested or not Planner.has_coach(career)
+	return clock_advance.planner_stop_requested()
 
 func _advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], interrupt_sleep: bool=false) -> void:
-	if interrupt_sleep and occupied and minutes>0 and not _planner_stop_requested():
-		_leave_party_for_sleep()
-	var excluded: Array = aim_busy_ids.duplicate()
-	excluded.append_array(extra_excluded)
-	excluded.append_array(party_ids)
-	excluded.append_array(SharedQueue.reserved(career))
-	for id in excluded.duplicate():
-		var owner := FaceitAccounts.owner_id(str(id))
-		if not excluded.has(owner): excluded.append(owner)
-	var started := Time.get_ticks_usec()
-	var interrupt := Callable(self,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
-	await Calendar.advance(career,minutes,occupied,excluded,get_tree(),Callable(self,"_advance_live_segment").bind(get_tree()),planner_profile,_planner_settled_observer(),interrupt,Callable(self,"_prepare_live_segment"))
-	planner_profile["calendar_us"] = int(planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
-	started = Time.get_ticks_usec()
-	Aim.expire(career)
-	FaceitRules.process_dm_offer(career)
-	FaceitRules.tick_dialogue(career,party_ids)
-	var private_link=load("res://scripts/link_private_inbox.gd")
-	private_link.tick(career)
-	load("res://scripts/darknet_contract_room.gd").tick(career,func(id: String) -> String: return str(private_link.presence(career,id)))
-	LinkGroups.tick(career,func(id: String) -> String: return str(load("res://scripts/link_private_inbox.gd").presence(career,id)))
-	_prune_guest_party()
-	planner_profile["social_us"] = int(planner_profile.get("social_us",0))+Time.get_ticks_usec()-started
-	if active_page=="FACEIT":
-		await FaceitUI.refresh_online(self,true)
+	await clock_advance.advance_planner_clock(minutes, occupied, extra_excluded, interrupt_sleep)
 
 
 func _prepare_live_segment(start: int,minutes: int) -> void:
-	live_world.begin_segment_round(career,start,minutes)
+	clock_advance.prepare_live_segment(start, minutes)
 
 func _advance_live_segment(start: int, minutes: int, excluded: Array, tree: SceneTree = null, dispatch: Variant = null) -> void:
-	# Calendar.advance already advanced DM and appended its occupied NPC IDs
-	# to this segment's exclusions before dispatching the LIVE world callback.
-	var started := Time.get_ticks_usec()
-	if tree != null:
-		await live_world.advance(career,start,minutes,excluded,tree,dispatch)
-	else:
-		live_world.advance(career,start,minutes,excluded)
-	if planner_running:
-		planner_profile["live_us"] = int(planner_profile.get("live_us",0))+Time.get_ticks_usec()-started
+	await clock_advance.advance_live_segment(start, minutes, excluded, tree, dispatch)
 
 
 func _build_clock_controls(parent: Control, global: bool = false) -> void:
-	var toggle := _button("CONTINUE TIME", Callable(self, "_clock_toggle_pressed"), true)
-	toggle.name = "GlobalTimeToggle" if global else "LocalTimeToggle"
-	toggle.custom_minimum_size = Vector2(108, 36)
-	if global:
-		CyberDesign.action(toggle,true,Color("#8cb3d7"))
-		toggle.add_theme_font_size_override("font_size",17)
-	toggle.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-	toggle.clip_text = false
-	clock_toggle_buttons.append(toggle)
-	parent.add_child(toggle)
-	toggle.set_meta("clock_speed_global",global)
-	_mount_clock_speed_scope(toggle,_clock_speed_scope())
-	if global:
-		# Keep the independent skip controls together when the top bar wraps.
-		var morning_controls := HBoxContainer.new()
-		morning_controls.name = "MorningSpeedControls"
-		morning_controls.add_theme_constant_override("separation", 3)
-		parent.add_child(morning_controls)
-		var sleep := _button("NEXT MORNING", Callable(self, "_calendar_sleep"), false)
-		sleep.name = "GlobalNextMorning"
-		sleep.custom_minimum_size = Vector2(126, 36)
-		CyberDesign.action(sleep,false,Color("#8cb3d7"))
-		sleep.add_theme_font_size_override("font_size",17)
-		sleep.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		sleep.clip_text = false
-		clock_sleep_buttons.append(sleep)
-		morning_controls.add_child(sleep)
-		morning_stop_button = MorningStopButton.new()
-		morning_stop_button.pressed.connect(_cancel_morning_skip)
-		morning_controls.add_child(morning_stop_button)
-		for speed in MORNING_SPEEDS:
-			var maximum: bool = speed==MorningSkipSpeed.MAXIMUM
-			var speed_caption := MorningSkipSpeed.caption(float(speed))
-			var button := _button(speed_caption, Callable(self, "_set_morning_speed").bind(float(speed)), false)
-			button.name = "GlobalMorningSpeed" + ("Max" if maximum else str(int(speed)))
-			button.toggle_mode = true
-			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-			button.clip_text = false
-			button.custom_minimum_size = Vector2(52 if maximum else 32, 36)
-			button.tooltip_text = ("Без искусственных задержек и пропуска событий. При смене дня часы могут ненадолго остановиться.") if maximum else (("Скорость перехода к утру ")+speed_caption)
-			button.set_meta("morning_speed", speed)
-			morning_speed_buttons.append(button)
-			morning_controls.add_child(button)
-		global_calendar_button = _button("OPEN CALENDAR", Callable(self, "_open_career_page").bind("CALENDAR"), false)
-		global_calendar_button.name = "GlobalCalendar"
-		global_calendar_button.custom_minimum_size = Vector2(126, 36)
-		global_calendar_button.add_theme_font_size_override("font_size",16)
-		global_calendar_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
-		global_calendar_button.clip_text = false
-		parent.add_child(global_calendar_button)
-	_refresh_time_controls()
-
-
-func _clock_speed_scope() -> int:
-	if _dm_clock_active(): return ClockSpeedScope.DM
-	if _playing_room(): return ClockSpeedScope.ROOM
-	return ClockSpeedScope.ORDINARY
-
-
-func _clock_speed_rates(scope: int) -> Array:
-	# The existing room-only 0.5 choice stays in RoomTimeSpeed.
-	if scope==ClockSpeedScope.ROOM: return ROOM_CLOCK_SPEEDS.filter(func(rate): return rate>=1.0)
-	var rates := _dm_watch_speeds() if scope==ClockSpeedScope.DM else CLOCK_SPEEDS.duplicate()
-	rates.append(CLOCK_MAX_SPEED)
-	return rates
-
-
-func _mount_clock_speed_scope(toggle: Button, scope: int) -> void:
-	if int(toggle.get_meta("clock_speed_scope",-1))==scope: return
-	var parent := toggle.get_parent() as Control
-	if not is_instance_valid(parent): return
-	var global := bool(toggle.get_meta("clock_speed_global",false))
-	var generation := int(toggle.get_meta("clock_speed_generation",0))+1
-	toggle.set_meta("clock_speed_generation",generation)
-	toggle.set_meta("clock_speed_scope",scope)
-	# Only the active clock family has controls in the tree. Revoke any
-	# delayed click before detaching its Button or changing keyboard focus.
-	var viewport := toggle.get_viewport() if toggle.is_inside_tree() else null
-	var previous_focus := viewport.gui_get_focus_owner() if viewport!=null else null
-	var restore_focus := false
-	for old in toggle.get_meta("clock_speed_nodes",[]):
-		if not is_instance_valid(old): continue
-		if old==previous_focus: restore_focus=true
-		clock_speed_buttons.erase(old)
-		if old.get_parent()==parent: parent.remove_child(old)
-		old.queue_free()
-	var rows: Array[Button]=[]
-	var at := toggle.get_index()+1
-	for rate in _clock_speed_rates(scope):
-		var speed: float=float(rate)
-		var maximum := speed==CLOCK_MAX_SPEED
-		var suffix := "Max" if maximum else str(int(speed))
-		var caption := "MAX" if maximum else "×%d"%int(speed)
-		var button := _button(caption,Callable(self,"_scoped_clock_speed_pressed").bind(speed,scope,toggle,generation),false)
-		button.name=("GlobalTimeSpeed" if global else "LocalTimeSpeed")+suffix
-		button.toggle_mode=true
-		button.focus_mode=Control.FOCUS_ALL
-		button.custom_minimum_size=Vector2(42,36)
-		if global:
-			CyberDesign.action(button,false,Color("#8cb3d7"))
-			button.add_theme_font_size_override("font_size",16)
-		button.accessibility_name=_t("TIME SPEED")+" "+caption
-		button.tooltip_text=button.accessibility_name+(" · без дополнительного ожидания" if maximum else "")
-		button.set_meta("clock_speed",speed)
-		button.set_meta("clock_speed_top_scope",scope)
-		parent.add_child(button)
-		parent.move_child(button,at)
-		at+=1
-		rows.append(button)
-		if scope==ClockSpeedScope.DM: clock_speed_buttons.append(button)
-	toggle.set_meta("clock_speed_nodes",rows)
-	toggle.set_meta("clock_speed_restore_focus",restore_focus)
-	if global and is_instance_valid(browser_shell): browser_shell.call("repaint_clock_controls")
+	clock_controls.build_clock_controls(parent, global)
 
 
 func _scoped_clock_speed_pressed(speed: float, scope: int, owner: Button, generation: int) -> void:
-	if not is_instance_valid(owner) or not owner.is_inside_tree() or owner.is_queued_for_deletion(): return
-	if scope!=_clock_speed_scope() or int(owner.get_meta("clock_speed_generation",-1))!=generation: return
-	_clock_speed_pressed(speed,scope==ClockSpeedScope.DM)
-
-
-func _sync_clock_speed_row(toggle: Button, scope: int, selected_speed: float, unavailable: bool) -> void:
-	_mount_clock_speed_scope(toggle,scope)
-	var first: Button
-	var selected: Button
-	for button: Button in toggle.get_meta("clock_speed_nodes",[]):
-		if not is_instance_valid(button) or button.is_queued_for_deletion(): continue
-		var speed := float(button.get_meta("clock_speed"))
-		var disabled := unavailable or (scope==ClockSpeedScope.DM and not _dm_speed_supported(speed))
-		if button.disabled!=disabled: button.disabled=disabled
-		var pressed := speed==selected_speed
-		if button.button_pressed!=pressed: button.set_pressed_no_signal(pressed)
-		if not disabled:
-			if first==null: first=button
-			if pressed: selected=button
-	if not bool(toggle.get_meta("clock_speed_restore_focus",false)): return
-	toggle.set_meta("clock_speed_restore_focus",false)
-	var focus := selected if selected!=null else first
-	if is_instance_valid(focus) and focus.is_visible_in_tree(): focus.grab_focus()
-	elif toggle.is_visible_in_tree() and not toggle.disabled: toggle.grab_focus()
+	clock_controls.scoped_clock_speed_pressed(speed, scope, owner, generation)
 
 
 func _playing_room() -> bool:
-	return match_busy and room_open and room_simulator != null and not room_simulator.finished
+	return clock_controls.playing_room()
 
 func _set_room_speed(speed: float) -> void:
-	if not _playing_room() or room_quick_sim or not speed in ROOM_CLOCK_SPEEDS:
-		_refresh_time_controls()
-		return
-	room_speed = speed
-	_clock_control_feedback()
-	var option := page_container.find_child("RoomTimeSpeed",true,false) as OptionButton
-	if is_instance_valid(option) and option.selected!=ROOM_CLOCK_SPEEDS.find(speed):
-		option.select(ROOM_CLOCK_SPEEDS.find(speed))
+	clock_controls.set_room_speed(speed)
 
-func _faceit_busy_status() -> String:
-	if room_open:
-		if room_simulator != null and room_simulator.finished:
-			return "ПОДВЕДЕНИЕ ИТОГОВ"
-		return _t("MATCH IN PROGRESS")
-	if not pending_lobby.is_empty():
-		return "ПОДТВЕРЖДЕНИЕ МАТЧА"
-	if queue_cancel_pending:
-		return "ОТМЕНА ПОИСКА"
-	return "ПОИСК МАТЧА · ВРЕМЯ ИДЁТ"
-
-func _dm_clock_active() -> bool:
-	return activity_busy and activity_name=="DEATHMATCH"
 
 func _dm_clock_available() -> bool:
-	return startup_complete and _dm_clock_active() and not dm_stop and not close_requested and not closing_career and not planner_running
+	return clock_controls.dm_clock_available()
 
 func _dm_clock_button_defocused() -> bool:
-	# Windows focus loss gives a captured native Button a cleanup mouse-up
-	# after the root loses focus. It must not click a live match's clock.
-	if not _dm_clock_active() or dm_waiting or DisplayServer.get_name()!="Windows": return false
-	var window := get_window()
-	if not is_instance_valid(window) or window.has_focus(): return false
-	var active: Dictionary = career.get("cybershoke",{}).get("session",{})
-	return active.has("live_ticks")
+	return clock_controls.dm_clock_button_defocused()
 
 func _clock_toggle_pressed() -> void:
-	if not _dm_clock_button_defocused(): _toggle_clock()
+	clock_controls.clock_toggle_pressed()
 
 func _clock_speed_pressed(speed: float,dm_only: bool = false) -> void:
-	if _dm_clock_button_defocused():
-		# Toggle buttons already changed their visual mark in BaseButton.
-		_refresh_time_controls()
-		return
-	_set_clock_speed(speed,dm_only)
+	clock_controls.clock_speed_pressed(speed, dm_only)
 
-# DM keeps its existing ordered rates and its separate roster-only MAX.
 func _dm_watch_speeds() -> Array:
-	return DM_WATCH_SPEEDS.duplicate()
-
-func _dm_speed_supported(speed: float) -> bool:
-	if speed==CLOCK_MAX_SPEED: return not dm_waiting and _dm_roster_mode
-	return speed in DM_WATCH_SPEEDS
-
-func _time_activity_caption() -> String:
-	if _morning_requested:
-		if _morning_stop_requested(): return "ЗАВЕРШЕНИЕ ШАГА"
-		if morning_target_stamp>=0 and morning_committed_stamp>=morning_target_stamp:
-			return "ПОДВОДИМ ИТОГИ"
-		return "ПЕРЕМОТКА ДО 08:00"
-	return _t(activity_name)
-
-func _clock_display_date(day: int) -> String:
-	if day!=_clock_date_day or ui_language!=_clock_date_language:
-		_clock_date_day=day
-		_clock_date_language=ui_language
-		_clock_date_caption=Calendar.display_date(day,ui_language)
-	return _clock_date_caption
-
-
-func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, display_day: int = -1) -> void:
-	if not career.has("day"): return
-	# Ordinary repaints and save notifications must not flash the raw time
-	# during a minute transition. Pause always shows the actual calendar.
-	var idle_stamp := _visible_idle_stamp() if display_day<1 else -1
-	if idle_stamp>=0:
-		display_day=floori(float(idle_stamp)/1440.0)+1
-		minute=posmod(idle_stamp,1440)
-		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
-	# A save notification or a Stop click may occur while the next planner step is staged.
-	if display_day<1 and planner_running and planner_committed_stamp>=0:
-		display_day=floori(float(planner_committed_stamp)/1440.0)+1
-		minute=posmod(planner_committed_stamp,1440)
-		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
-	# A speed change or save notification must not jump the visual clock ahead.
-	if display_day<1 and activity_busy and activity_name=="END DAY / SLEEP" and morning_start_stamp>=0:
-		var shown := _morning_visible_stamp()
-		display_day=floori(float(shown)/1440.0)+1
-		minute=posmod(shown,1440)
-		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
-	if is_instance_valid(global_clock_status):
-		var status := _faceit_busy_status() if match_busy else (_time_activity_caption() if activity_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
-		if night and not match_busy and not activity_busy:
-			status = ("НОЧЬ")+" · "+status
-		if room_clock:
-			status += " · " + _t("TIME PAUSED" if room_paused else "TIME RUNNING")
-		elif not match_busy and not activity_busy and not planner_running and not clock_running and clock_step_active:
-			status += " · ЗАВЕРШЕНИЕ ШАГА"
-		if activity_busy and activity_name=="DEATHMATCH":
-			if dm_waiting:
-				status += " · В очереди"
-			else:
-				# Same visit and paid ticks as the arena and roster, never the
-				# last result or the minute-only training credit.
-				var active: Dictionary = career.get("cybershoke",{}).get("session",{})
-				if not active.is_empty():
-					var seconds := DMUI.DMScores.session_seconds(active)
-					status += (" · %d с"%seconds) if seconds<60 else (" · %d мин %02d с"%[floori(seconds/60.0),seconds%60])
-			if _dm_roster_mode: status += " · Тренировка"
-			var dm_rate := "MAX" if dm_speed==CLOCK_MAX_SPEED else "%dx"%int(dm_speed)
-			status += " · " + (_t("TIME PAUSED") if dm_paused else dm_rate)
-		elif activity_busy:
-			status += " · %d%%" % activity_progress
-			if activity_name == "END DAY / SLEEP":
-				status += " · " + MorningSkipSpeed.caption(morning_speed)
-		var failed := SaveManager.has_save_failure()
-		if failed:
-			status += " · " + ("СБОЙ СОХР.")
-		var paused := (room_clock and room_paused) or (_dm_clock_active() and dm_paused) or (not match_busy and not activity_busy and not clock_running)
-		var status_color := Color("#ff646c") if failed else (Color("#ffda92") if paused else TEXT)
-		if not global_clock_status.has_theme_color_override("font_color") or global_clock_status.get_theme_color("font_color")!=status_color:
-			global_clock_status.add_theme_color_override("font_color",status_color)
-		var save_hint := ("Не удалось сохранить карьеру. Следующая попытка по расписанию или при обычном выходе.") if failed else ""
-		if global_clock_status.tooltip_text!=save_hint: global_clock_status.tooltip_text=save_hint
-		# Use the same one-based day as the visible date, including an interpolated midnight.
-		var day := maxi(1,int(career["day"]) if display_day<1 else display_day)
-		var caption := "%s  %s · День карьеры %d  ·  %s" % [_clock_display_date(day), Calendar.clock_text(minute), day, status]
-		if global_clock_status.text!=caption: global_clock_status.text=caption
+	return clock_controls.dm_watch_speeds()
 
 
 func _refresh_time_controls() -> void:
-	# An incompletely initialized career is not a running clock.
-	if career.is_empty() or not career.has("day"):
-		return
-	if active_page=="CAREER" and is_instance_valid(page_container):
-		var contracts:=page_container.get_node_or_null("CareerContractsDesk")
-		if is_instance_valid(contracts): contracts.call("clock_controls")
-	var minute := int(Calendar.state(career)["minute"])
-	var room_clock := _playing_room()
-	var searching := match_busy and pending_lobby.is_empty() and not room_open and not queue_cancel_pending
-	var busy := not startup_complete or activity_busy or _morning_requested or planner_running or (match_busy and not room_clock) or (room_clock and room_quick_sim)
-	var dm_clock := _dm_clock_active()
-	var dm_control := _dm_clock_available()
-	var running := not dm_paused if dm_clock else (not room_paused if room_clock else clock_running)
-	var shown_speed := dm_speed if dm_clock else (room_speed if room_clock else _ordinary_clock_rate(clock_speed))
-	var speed_scope := ClockSpeedScope.DM if dm_clock else (ClockSpeedScope.ROOM if room_clock else ClockSpeedScope.ORDINARY)
-	var night := minute >= Calendar.NIGHT or minute < Calendar.MORNING
-	if _minute_shown>=0 and not _idle_minutes_active():
-		_minute_shown=-1
-		if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
-			var snap := _visible_idle_stamp()
-			_display_calendar_minute(snap if snap>=0 else _live_page_stamp())
-	_refresh_global_time_status(minute,room_clock,night)
-	# Derive common state once; unchanged setters can invalidate layout or
-	# redraw controls even though the game state has not changed.
-	var search_clock := match_busy and pending_lobby.is_empty() and not room_open
-	var toggle_caption := (("ОСТАНОВКА" if planner_cancel else "СТОП") if ui_language=="ru" else ("STOPPING" if planner_cancel else "STOP")) if planner_running else (("ВРЕМЯ ИДЁТ") if search_clock else _t("PAUSE TIME" if running else "CONTINUE TIME"))
-	var toggle_hint := ("Остановить на безопасном шаге; сохранение в фоне") if planner_running else (("Во время поиска мир продолжает жить. Отменить поиск можно в FACEIT.") if search_clock else toggle_caption)
-	var toggle_disabled := planner_cancel if planner_running else (not dm_control if dm_clock else busy)
-	var speed_disabled := not dm_control if dm_clock else (busy and not (searching and startup_complete and not activity_busy and not planner_running and not close_requested))
-	var sleep_disabled := busy or match_busy
-	var morning_disabled := not _can_set_morning_speed()
-	for index in range(clock_toggle_buttons.size()-1,-1,-1):
-		var button := clock_toggle_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
-			clock_toggle_buttons.remove_at(index)
-			continue
-		if button.text!=toggle_caption: button.text=toggle_caption
-		if button.tooltip_text!=toggle_hint: button.tooltip_text=toggle_hint
-		if button.disabled!=toggle_disabled: button.disabled=toggle_disabled
-		_sync_clock_speed_row(button,speed_scope,shown_speed,speed_disabled)
-	for index in range(clock_speed_buttons.size()-1,-1,-1):
-		var button := clock_speed_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
-			clock_speed_buttons.remove_at(index)
-			continue
-		# Top DM controls are already updated as a family above. Keep the
-		# embedded arena's own rate and focus behavior on its existing list.
-		if button.has_meta("clock_speed_top_scope"): continue
-		var rate := float(button.get_meta("clock_speed"))
-		var disabled := not dm_clock or not dm_control or not _dm_speed_supported(rate)
-		if button.disabled!=disabled: button.disabled=disabled
-		var selected := dm_clock and rate==dm_speed
-		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
-	for index in range(clock_sleep_buttons.size()-1,-1,-1):
-		var button := clock_sleep_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
-			clock_sleep_buttons.remove_at(index)
-			continue
-		if button.disabled!=sleep_disabled: button.disabled=sleep_disabled
-		if button.visible != (not _morning_requested): button.visible=not _morning_requested
-	if is_instance_valid(morning_stop_button):
-		morning_stop_button.sync(_morning_requested,_morning_stop_requested())
-	for index in range(morning_speed_buttons.size()-1,-1,-1):
-		var button := morning_speed_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
-			morning_speed_buttons.remove_at(index)
-			continue
-		if button.disabled!=morning_disabled: button.disabled=morning_disabled
-		var selected:=is_equal_approx(float(button.get_meta("morning_speed")),morning_speed)
-		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
-	if is_instance_valid(global_calendar_button) and global_calendar_button.disabled!=sleep_disabled:
-		global_calendar_button.disabled=sleep_disabled
-
-
-func _can_set_morning_speed() -> bool:
-	return startup_complete and not match_busy and not planner_running and not _morning_stop_requested() and (not activity_busy or activity_name == "END DAY / SLEEP")
+	clock_controls.refresh_time_controls()
 
 
 func _set_morning_speed(speed: float) -> void:
-	if not _can_set_morning_speed() or not speed in MORNING_SPEEDS:
-		_refresh_time_controls()
-		return
-	morning_speed = speed
-	_clock_control_feedback()
-
-
-# This is an in-memory choice, not a save-schema field. Missing/invalid
-# inputs and stale values use the normal ×1 route, never implicit MAX.
-static func _ordinary_clock_rate(value: Variant) -> float:
-	if value is int or value is float:
-		var candidate:=float(value)
-		if is_finite(candidate) and (candidate==CLOCK_MAX_SPEED or candidate in CLOCK_SPEEDS):
-			return candidate
-	return CLOCK_FALLBACK_SPEED
-
-
-static func _ordinary_step_interval(minutes: int,rate: float) -> float:
-	var selected:=_ordinary_clock_rate(rate)
-	return 0.0 if selected==CLOCK_MAX_SPEED else float(minutes)/CLOCK_MINUTES_PER_SECOND/selected
-
-
-func _normalize_ordinary_clock() -> float:
-	var speed:=_ordinary_clock_rate(clock_speed)
-	if speed!=clock_speed:
-		clock_speed=speed
-		clock_accumulator=0.0
-	return speed
+	clock_playback.set_morning_speed(speed)
 
 
 func _set_clock_speed(speed: float,dm_only: bool = false) -> void:
-	# A stale arena input must never change non-DM clock settings.
-	if dm_only and not _dm_clock_active():
-		_refresh_time_controls()
-		return
-	if _dm_clock_active():
-		if _dm_clock_available() and _dm_speed_supported(speed):
-			_dm_capture_elapsed()
-			if speed!=dm_speed: _dm_fast_credit_usec = 0.0
-			dm_speed = speed
-			if _dm_roster_mode and not dm_waiting: _dm_roster_speed = speed
-			_clock_control_feedback()
-		else:
-			_refresh_time_controls()
-		return
-	if not startup_complete or closing_career or close_requested or activity_busy or planner_running:
-		_refresh_time_controls()
-		return
-	if _playing_room():
-		# The top clock historically exposed only 1/2/4/8 here. The
-		# room's own half-speed control still goes directly to its setter.
-		if speed==0.5: _refresh_time_controls()
-		else: _set_room_speed(speed)
-		return
-	if match_busy and (not pending_lobby.is_empty() or room_open or queue_cancel_pending):
-		_refresh_time_controls()
-		return
-	var current:=_normalize_ordinary_clock()
-	if speed!=_ordinary_clock_rate(speed):
-		# A removed/stale button cannot override a valid current choice.
-		_refresh_time_controls()
-		return
-	if current!=speed:
-		clock_speed = speed
-		clock_accumulator = 0.0
-	_clock_control_feedback()
-	if match_busy:
-		_refresh_search_console()
+	clock_playback.set_clock_speed(speed, dm_only)
 
 
 func _on_save_finished(path: String, _success: bool) -> void:
@@ -4462,7 +3896,7 @@ func _note_ui_stall(stage: String, started: int) -> void:
 	if now-int(_ui_stall_last_log.get(stage,-5000))<5000: return
 	_ui_stall_last_log[stage]=now
 	var paused := not clock_running
-	if _dm_clock_active() and not dm_waiting:
+	if clock_controls.dm_clock_active() and not dm_waiting:
 		var state: Variant = career.get("cybershoke")
 		var visit: Variant = state.get("session") if state is Dictionary else null
 		# A confirmed visit owns its pause separately from the world clock.
@@ -4575,7 +4009,7 @@ func _wait_for_close() -> void:
 func _cancel_pending_close() -> void:
 	if closing_career or (not close_requested and not _close_save_failed):
 		return
-	_dm_capture_elapsed()
+	dm_session.capture_elapsed()
 	close_requested = false
 	_close_save_failed = false
 	planner_cancel = false
@@ -4630,7 +4064,7 @@ func prepare_close() -> bool:
 			close_restore_valid = true
 		clock_running = false
 		clock_accumulator = 0.0
-		_dm_capture_elapsed()
+		dm_session.capture_elapsed()
 		close_requested = true
 		if planner_running:
 			planner_cancel = true
@@ -4730,258 +4164,31 @@ func finish_emergency_close() -> void:
 	await SaveManager.flush_queued_saves()
 
 
-func _clock_input_recent() -> bool:
-	return Engine.get_process_frames()<=clock_input_frame
-
-# Input path: only update small controls. No population scans, page rebuild,
-# save snapshots or world mutation from a pause/speed click.
-func _clock_control_feedback() -> void:
-	clock_input_frame=Engine.get_process_frames()+1
-	_refresh_time_controls()
-	if _dm_clock_active() and active_page=="CYBERSHOKE" and is_instance_valid(page_container):
-		var dm_view := page_container.get_node_or_null("DMObservation")
-		if is_instance_valid(dm_view) and dm_view.has_method("refresh_roster_speed"):
-			dm_view.call("refresh_roster_speed")
-	if is_instance_valid(calendar_progress_label):
-		var caption := _time_activity_caption() + "  ·  %d%%" % activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
-		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
-
 func _pause_clock(_save: bool = true, user_input: bool = false) -> void:
 	_max_pacing.stop()
-	if has_meta("party_waiting"): remove_meta("party_waiting")
-	clock_running = false
-	clock_accumulator = 0.0
-	if user_input:
-		_clock_control_feedback()
-	else:
-		_refresh_clock()
+	clock_playback.pause_clock(_save, user_input)
 
 
 func _max_clock_running() -> bool:
 	if not startup_complete or career.is_empty() or closing_career or close_requested or _close_save_failed: return false
-	if _player_boundary_pending or _clock_input_recent() or match_busy or planner_running: return false
+	if _player_boundary_pending or clock_playback.clock_input_recent() or match_busy or planner_running: return false
 	if activity_busy:
 		if activity_name=="REST": return rest_speed==0
 		return activity_name=="END DAY / SLEEP" and morning_speed==MorningSkipSpeed.MAXIMUM and not _morning_cancel
-	return clock_running and clock_speed==CLOCK_MAX_SPEED and not is_instance_valid(role_choice_window) and not has_node("RestOptions")
+	return clock_running and clock_speed==ClockRates.CLOCK_MAX_SPEED and not is_instance_valid(role_choice_window) and not has_node("RestOptions")
 
 func _process(delta: float) -> void:
 	_max_pacing.update(_max_clock_running())
-	if not startup_complete or career.is_empty():
-		return
-	if closing_career or _close_save_failed:
-		return
-	if _minute_shown>=0:
-		_draw_idle_minute()
-	if _player_boundary_pending and not close_requested: return
-	if activity_busy and activity_name=="END DAY / SLEEP":
-		_animate_morning_clock(delta)
-	# Let the input state paint before starting a new step, autosave snapshot
-	# or live-page rebuild. No simulation event is skipped; the accumulator
-	# still belongs to the selected speed.
-	if _clock_input_recent() and not close_requested:
-		return
-	# Do not checkpoint or exit while a cooperative calendar mutation is in flight.
-	if not match_busy and not activity_busy and not planner_running and not clock_step_active:
-		if close_requested:
-			# Re-enter the shared OS-close path only once the active work settled.
-			get_node("/root/Soundtrack").call("request_quit")
-			return
-		# Snapshot creation and a full page rebuild must not share a frame.
-		if _periodic_checkpoint(): return
-	if match_busy or activity_busy or planner_running or clock_step_active or is_instance_valid(role_choice_window):
-		return
-	# Freeze the game clock while selecting rest; cancel leaves its prior running state intact.
-	if is_instance_valid(get_node_or_null("RestOptions")):
-		return
-	# A pending refresh must also drain when time is paused immediately after
-	# a settlement, or after the player closes a filter/input popup.
-	if not clock_running:
-		_flush_live_page_refresh()
-		return
-	# Night is a time of day, not a forced pause. The calendar owns midnight
-	# rollover and awake-time penalties; manual time runs around the clock.
-	# All screens advance one full round-sized step. Same game-time rate,
-	# no five-round bursts on ordinary career pages.
-	var quantum := 3
-	# MAX may run several iterations between draws. Each transaction still
-	# settles before the next one and checks for input and saves above.
-	if _flush_live_page_refresh(): return
-	var rate:=_normalize_ordinary_clock()
-	if rate==CLOCK_MAX_SPEED:
-		_run_clock_step(quantum,true)
-		return
-	var interval := _ordinary_step_interval(quantum,rate)
-	clock_accumulator = minf(clock_accumulator + delta, interval * 2.0)
-	if clock_accumulator < interval:
-		return
-	clock_accumulator -= interval
-	_run_clock_step(quantum,true)
+	clock_idle.tick(delta)
 
-# Player requests stop the idle clock at its next committed boundary.
-# Never begin another reservation or charge energy while an older step owns
-# the calendar. No busy waiting or cancellation of a partly settled match.
-func _await_idle_clock_boundary() -> bool:
-	clock_running=false
-	while clock_step_active and not close_requested and not closing_career:
-		await get_tree().process_frame
-	return not close_requested and not closing_career and not career.is_empty()
 
-# Player activity waits for the current ordered calendar transaction only.
-# Stop future background steps before granting an action its admission turn.
 func _await_player_boundary() -> bool:
-	if not startup_complete or closing_career or close_requested or _close_save_failed or _player_boundary_pending:
-		return false
-	if match_busy or activity_busy or planner_running: return false
-	if not clock_step_active: return true
-	_player_boundary_pending = true
-	clock_running = false
-	clock_accumulator = 0.0
-	while clock_step_active and not closing_career and not close_requested:
-		await get_tree().process_frame
-	_player_boundary_pending = false
-	return is_inside_tree() and not closing_career and not close_requested and not _close_save_failed and not match_busy and not activity_busy and not planner_running
+	return await clock_idle.await_player_boundary()
 
-# Only presentation consumes this cursor. The calendar is the sole time owner.
-# Segment callbacks never cause another transaction, save, timer or UI rebuild.
-func _idle_minutes_active() -> bool:
-	return _minute_shown>=0 and clock_running and not (match_busy or activity_busy or planner_running or close_requested or _player_boundary_pending or is_instance_valid(role_choice_window) or is_instance_valid(get_node_or_null("RestOptions")))
-
-# While an atomic step is settling the calendar may already contain the
-# next minute (or 23:59 during rollover). Neither that provisional value
-# nor the interpolated minute is a valid pause position.
-func _visible_idle_stamp() -> int:
-	if _idle_minutes_active(): return _minute_shown
-	if clock_step_active: return _minute_committed
-	return -1
-
-func _display_calendar_minute(stamp: int) -> void:
-	var day := floori(float(stamp)/1440.0)+1
-	var minute := posmod(stamp,1440)
-	var caption := _clock_display_date(day)+"  "+Calendar.clock_text(minute)
-	if calendar_status_label.text!=caption: calendar_status_label.text=caption
-	_calendar_dashboard_time_rail(minute)
-
-func _begin_idle_minutes() -> void:
-	var start := _live_page_stamp()
-	var fresh := _minute_shown<0 or _minute_committed!=start
-	if fresh:
-		_minute_shown=IdleDisplayEnvelope.accept_commit(_minute_shown,start)
-		_minute_committed=start
-		_minute_next_us=0
-	var nominal := 0 if is_zero_approx(clock_speed) else roundi(1000000.0/CLOCK_MINUTES_PER_SECOND/clock_speed)
-	if not fresh and _minute_nominal_us==nominal: return
-	# A speed switch changes the pacing wait, not the cost of the same work.
-	# Retain the measured work and the minutes already earned on this run.
-	if fresh or _minute_nominal_us<0:
-		_minute_regular_us=0
-		_minute_window_us=0
-		_minute_spacing_us=nominal
-	else:
-		if _minute_regular_us>0: _minute_regular_us=nominal+maxi(0,_minute_regular_us-_minute_nominal_us)
-		if _minute_window_us>0: _minute_window_us=nominal+maxi(0,_minute_window_us-_minute_nominal_us)
-		_minute_spacing_us=nominal+maxi(0,_minute_spacing_us-_minute_nominal_us)
-	var now := Time.get_ticks_usec()
-	_minute_nominal_us=nominal
-	_minute_sample_stamp=start
-	_minute_sample_frame=Engine.get_frames_drawn()
-	_minute_start_us=now-IDLE_DISPLAY_BATCH*nominal
-	_minute_next_us=mini(_minute_next_us,now+_minute_spacing_us)
 
 func _idle_segment_committed(stamp: int) -> void:
-	var advanced := stamp-_minute_committed
-	_minute_committed=stamp
-	if not _idle_minutes_active(): return
-	if advanced<0 or advanced>IDLE_DISPLAY_BATCH:
-		# A forced forward settlement is neither a visible jump nor a
-		# sample of this clock's regular speed (including finite ×32).
-		_minute_shown=IdleDisplayEnvelope.accept_commit(_minute_shown,stamp)
-		_minute_next_us=0
-		if advanced<0: _minute_nominal_us=-1
-		_minute_sample_stamp=stamp
-		_minute_sample_frame=Engine.get_frames_drawn()
-		_minute_start_us=Time.get_ticks_usec()
-		return
-	# An event can split a transaction into 1+2 or 2+1. Make each confirmed
-	# minute available immediately, but measure only a whole batch.
-	var minutes := stamp-_minute_sample_stamp
-	if minutes<IDLE_DISPLAY_BATCH: return
-	var now := Time.get_ticks_usec()
-	var drawn := Engine.get_frames_drawn()
-	var frames := drawn-_minute_sample_frame
-	var cold := _minute_regular_us==0
-	var observed := maxi(1,roundi(float(now-_minute_start_us)/minutes))
-	_minute_start_us=now
-	_minute_sample_stamp=stamp
-	_minute_sample_frame=drawn
-	# Roster windows regularly take longer. Spread the *previously settled*
-	# minutes over that work instead of replaying the stall on the next step.
-	var position := posmod(stamp,DM.WINDOW)
-	var before_window := position+IDLE_DISPLAY_BATCH>=DM.WINDOW
-	var nominal := _minute_nominal_us
-	if position<minutes:
-		_minute_window_us=observed if _minute_window_us==0 else roundi(0.5*(_minute_window_us+observed))
-		if _minute_regular_us==0:
-			_minute_regular_us=nominal+roundi(0.4*maxi(0,observed-nominal))
-	elif _minute_regular_us==0:
-		_minute_regular_us=observed
-	else:
-		var sample := clampf(observed,0.5*_minute_regular_us,3.0*_minute_regular_us)
-		_minute_regular_us=roundi(lerpf(_minute_regular_us,sample,0.6))
-	_minute_spacing_us=_minute_regular_us
-	if before_window:
-		var estimate := _minute_window_us if _minute_window_us>0 else _minute_regular_us+2*maxi(0,_minute_regular_us-nominal)
-		_minute_spacing_us=clampi(estimate,_minute_regular_us,3*_minute_regular_us)
-	# If frames themselves are scarce, spend each one on a visible minute.
-	# On the first sample, frames do not include the wait before this step.
-	if not before_window and frames<=minutes and (not cold or nominal==0):
-		_minute_spacing_us=0
-	_minute_spacing_us=mini(_minute_spacing_us,1000000)
-	var pending := stamp-_minute_shown
-	if pending>=IDLE_DISPLAY_BATCH:
-		_minute_next_us=mini(_minute_next_us,now+roundi(0.25*_minute_spacing_us))
-	elif before_window and pending>0:
-		# An event already revealed part of this batch. Centre the remainder
-		# inside the expected wait rather than exhausting it on the first frame.
-		var remaining := roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/(pending+1))
-		_minute_next_us=now+mini(remaining,1000000)
+	clock_idle.idle_segment_committed(stamp)
 
-func _draw_idle_minute() -> void:
-	if not _idle_minutes_active():
-		_minute_shown=-1
-		return
-	var pending := _minute_committed-_minute_shown
-	if pending<=0: return
-	var now := Time.get_ticks_usec()
-	var eager := _ordinary_eager_paint_opt_in and clock_speed==CLOCK_MAX_SPEED
-	if not eager and pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
-	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
-	# it must not produce a burst of overdue numbers on successive frames.
-	var late := now-_minute_next_us
-	var carry := late if late>0 and late<0.5*_minute_spacing_us else 0
-	var spacing := _minute_spacing_us if pending<=IDLE_DISPLAY_BATCH else roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/pending)
-	_minute_next_us=now+spacing-carry
-	# This is a bounded presentation step, not a limit on the next
-	# authority transaction or on the exact position shown after Pause.
-	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,IDLE_DISPLAY_BATCH,eager)
-
-	var day := floori(float(_minute_shown)/1440.0)+1
-	var minute := posmod(_minute_shown,1440)
-	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
-	if active_page=="CALENDAR" and is_instance_valid(calendar_status_label):
-		_display_calendar_minute(_minute_shown)
-
-func _run_clock_step(minutes: int,smooth: bool=false) -> void:
-	if clock_step_active or _player_boundary_pending or closing_career or career.is_empty(): return
-	clock_step_active=true
-	var idle_max := _normalize_ordinary_clock()==CLOCK_MAX_SPEED
-	_begin_idle_minutes()
-	await _advance_clock(minutes,false,[],smooth,true,Callable(self,"_idle_segment_committed"),Callable(),idle_max)
-	clock_step_active=false
-	_npc_party_tick()
-	# The pending-step caption must clear even if no further tick is scheduled.
-	if not clock_running:
-		_refresh_time_controls()
 
 # Expensive ranking and history views update at real simulation boundaries,
 # not each rendered frame. Small live controls use their existing fast paths.
@@ -5123,29 +4330,7 @@ func _flush_live_page_refresh() -> bool:
 
 
 func _toggle_clock() -> void:
-	if _dm_clock_active():
-		if _dm_clock_available():
-			_dm_capture_elapsed()
-			dm_paused = not dm_paused
-			_clock_control_feedback()
-		return
-	if planner_running:
-		_cancel_calendar_simulation()
-		return
-	if not startup_complete or activity_busy or closing_career or close_requested:
-		return
-	if _playing_room():
-		if not room_quick_sim:
-			_toggle_room_pause()
-		return
-	if match_busy:
-		return
-	if clock_running:
-		_pause_clock(true,true)
-		return
-	clock_running = true
-	clock_accumulator = 0.0
-	_clock_control_feedback()
+	clock_playback.toggle_clock()
 
 
 func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
@@ -5206,8 +4391,8 @@ func _calendar_rest() -> void:
 func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if _aim_booking_prompt(minutes,Callable(self,"_calendar_rest_for").bind(minutes,speed)): return
+		if not await clock_idle.await_idle_clock_boundary(): return
+	if aim_cups.booking_prompt(minutes,Callable(self,"_calendar_rest_for").bind(minutes,speed)): return
 	if not _can_start_rest() or not speed in REST_SPEEDS or minutes<15 or minutes>240 or not Calendar.begin(career, "REST"):
 		return
 	var start := Calendar.stamp(career)
@@ -5222,231 +4407,16 @@ func _calendar_rest_for(minutes: int, speed: int = 0) -> void:
 	_finish_activity()
 
 
-func _morning_wait_seconds(speed: float, elapsed_usec: int) -> float:
-	return MorningSkipSpeed.wait_seconds(speed,match_pacing_scale,elapsed_usec)
-
-
-func _morning_trace_mark() -> int:
-	return Time.get_ticks_usec() if not _morning_ui_trace.is_empty() else 0
-
-
-func _morning_trace_phase(phase: String, started: int) -> void:
-	if started==0: return
-	var parts: Dictionary = _morning_ui_trace["phase_us"]
-	parts[phase]=int(parts.get(phase,0))+Time.get_ticks_usec()-started
-
-
-func _morning_trace_finish(outcome: String) -> void:
-	if _morning_ui_trace.is_empty(): return
-	_morning_ui_trace["outcome"]=outcome
-	# The existing "speed" field is the entry selection; controls can change
-	# it in flight. Record the terminal selection without mislabeling a run.
-	_morning_ui_trace["end_speed"]=MorningSkipSpeed.caption(morning_speed)
-	_morning_ui_trace["elapsed_us"]=Time.get_ticks_usec()-int(_morning_ui_trace["started_us"])
-	_morning_ui_trace["ready"]=not _morning_requested and not activity_busy
-	if _morning_ui_trace.has("from_stamp"):
-		_morning_ui_trace["end_stamp"]=_live_page_stamp()
-	_morning_ui_trace.erase("started_us")
-	print("MORNING_UI_TRACE "+JSON.stringify(_morning_ui_trace))
-	_morning_ui_trace.clear()
-
-
 func _morning_segment_committed(stamp: int) -> void:
-	# Called after a settled segment; the enclosing slice can return the
-	# same absolute stamp again. Keep the final clock strictly monotonic.
-	if morning_start_stamp<0 or stamp<=morning_committed_stamp: return
-	morning_committed_stamp=stamp
-	morning_motion.observe(stamp,Time.get_ticks_usec())
-	if not _morning_ui_trace.is_empty():
-		_morning_ui_trace["commits"]=int(_morning_ui_trace["commits"])+1
-
-
-func _animate_morning_clock(delta: float) -> void:
-	if morning_start_stamp<0 or _morning_stop_requested(): return
-	morning_display_stamp=morning_motion.toward_arrival(morning_display_stamp,morning_committed_stamp,delta,morning_speed,morning_target_stamp)
-	_draw_morning_clock()
-
-
-func _morning_visible_stamp() -> int:
-	return clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
-
-
-func _draw_morning_clock(force: bool = false, terminal: bool = false) -> void:
-	if morning_start_stamp<0: return
-	var shown := _morning_visible_stamp()
-	if not force and shown==morning_last_drawn: return
-	if not _morning_ui_trace.is_empty() and shown!=morning_last_drawn:
-		var jump := shown-maxi(morning_start_stamp,morning_last_drawn)
-		_morning_ui_trace["paints"]=int(_morning_ui_trace["paints"])+1
-		var field := "terminal_snap_minutes" if terminal else "max_running_jump"
-		_morning_ui_trace[field]=maxi(int(_morning_ui_trace[field]),jump)
-		if not terminal and jump>MorningSkipSpeed.MAX_VISIBLE_STEP:
-			_morning_ui_trace["saturated_paints"]=int(_morning_ui_trace["saturated_paints"])+1
-		if posmod(shown,1440)==0:
-			_morning_ui_trace["midnights_drawn"]=int(_morning_ui_trace["midnights_drawn"])+1
-		if is_instance_valid(calendar_status_label) and not calendar_status_label.is_visible_in_tree():
-			_morning_ui_trace["hidden_today_draws_avoided"]=int(_morning_ui_trace["hidden_today_draws_avoided"])+1
-		if shown==morning_target_stamp and int(_morning_ui_trace["exact_target_us"])<0:
-			_morning_ui_trace["exact_target_us"]=Time.get_ticks_usec()-int(_morning_ui_trace["started_us"])
-	morning_last_drawn=shown
-	# A committed clock reading is not yet a ready UI: social settlement,
-	# sleep credit and profile validation still have to complete. Keep the
-	# percentage below 100 until the existing ready path clears the status.
-	activity_progress=clampi(roundi(100.0*(shown-morning_start_stamp)/maxi(1,morning_target_stamp-morning_start_stamp)),0,99)
-	var day := floori(float(shown)/1440.0)+1
-	var minute := posmod(shown,1440)
-	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
-	_draw_morning_today_clock(shown)
-
-
-func _draw_morning_today_clock(shown: int) -> void:
-	if not is_instance_valid(calendar_status_label) or not calendar_status_label.is_visible_in_tree():
-		return
-	var day := floori(float(shown)/1440.0)+1
-	var minute := posmod(shown,1440)
-	var caption := _clock_display_date(day)+"  ·  "+Calendar.clock_text(minute)
-	if calendar_status_label.text!=caption: calendar_status_label.text=caption
-	_calendar_dashboard_time_rail(minute)
-	if is_instance_valid(calendar_progress_label):
-		var progress := _time_activity_caption()+"  ·  %d%%"%activity_progress
-		if calendar_progress_label.text!=progress: calendar_progress_label.text=progress
+	clock_morning.morning_segment_committed(stamp)
 
 
 func _morning_stop_requested() -> bool:
-	return _morning_cancel or close_requested or closing_career
+	return clock_morning.morning_stop_requested()
 
-func _cancel_morning_skip() -> void:
-	if not _morning_requested or _morning_stop_requested(): return
-	_morning_cancel=true
-	# Freeze the current visible minute while the real step safely finishes.
-	# The existing terminal write presents the final actually settled time.
-	_clock_control_feedback()
-
-func _release_morning_skip() -> void:
-	_morning_requested=false
-	_morning_cancel=false
-	morning_start_stamp=-1
-	# Ignore a queued double click as the original button reappears.
-	_morning_rearm_at=Time.get_ticks_msec()+350
 
 func _calendar_sleep() -> void:
-	if _morning_requested or _player_boundary_pending or Time.get_ticks_msec()<_morning_rearm_at: return
-	if not startup_complete or match_busy or activity_busy or planner_running or _morning_stop_requested() or _close_save_failed or career.is_empty(): return
-	if OS.get_environment("NR_MORNING_UI_TRACE")=="1":
-		_morning_ui_trace={"started_us":Time.get_ticks_usec(),"phase_us":{},"speed":MorningSkipSpeed.caption(morning_speed),
-			"commits":0,"paints":0,"max_running_jump":0,"saturated_paints":0,"terminal_snap_minutes":0,"midnights_drawn":0,
-			"hidden_today_draws_avoided":0,"deferred_month_mounts":0,"exact_target_us":-1}
-	var trace_at := _morning_trace_mark()
-	_morning_requested=true
-	clock_running=false
-	clock_accumulator=0.0
-	_refresh_time_controls()
-	if not await _await_player_boundary() or _morning_stop_requested():
-		_release_morning_skip()
-		_refresh_time_controls()
-		_morning_trace_finish("before_arm")
-		return
-	if _aim_booking_prompt(Calendar.minutes_to_morning(career),Callable(self,"_calendar_sleep")):
-		_release_morning_skip()
-		_refresh_time_controls()
-		_morning_trace_finish("booking_prompt")
-		return
-	_morning_trace_phase("admission",trace_at)
-	activity_return_page = active_page
-	var minutes := Calendar.minutes_to_morning(career)
-	activity_busy = true
-	activity_name = "END DAY / SLEEP"
-	activity_progress = 0
-	morning_start_stamp=_live_page_stamp()
-	morning_target_stamp=morning_start_stamp+minutes
-	if not _morning_ui_trace.is_empty():
-		_morning_ui_trace["from_stamp"]=morning_start_stamp
-		_morning_ui_trace["target_stamp"]=morning_target_stamp
-	morning_committed_stamp=morning_start_stamp
-	morning_display_stamp=float(morning_start_stamp)
-	morning_motion=MorningSkipSpeed.new()
-	morning_last_drawn=-1
-	_refresh_time_controls()
-	# A brief, cancellable window before leaving the party or changing pages.
-	# MAX still adds no per-step pacing delay.
-	var arm_at := Time.get_ticks_msec()+MORNING_CANCEL_WINDOW_MS
-	trace_at=_morning_trace_mark()
-	while not _morning_stop_requested() and Time.get_ticks_msec()<arm_at:
-		await get_tree().process_frame
-	_morning_trace_phase("cancel_window",trace_at)
-	if _morning_stop_requested():
-		_release_morning_skip()
-		activity_busy=false
-		activity_name=""
-		activity_return_page=""
-		_refresh_clock(false)
-		_morning_trace_finish("cancel_before_advance")
-		return
-	trace_at=_morning_trace_mark()
-	_leave_party_for_sleep()
-	_show_page(active_page if faceit_workspace else "CALENDAR")
-	_morning_trace_phase("open_view",trace_at)
-	var remaining := minutes
-	var sleep_start := ""
-	var slept_minutes := 0
-	var stop := Callable(self,"_morning_stop_requested")
-	while remaining > 0 and not _morning_stop_requested():
-		var step_started := Time.get_ticks_usec()
-		var frame_started := Engine.get_process_frames()
-		var minute := int(Calendar.state(career)["minute"])
-		var sleeping := minute >= Calendar.NIGHT or minute < Calendar.MORNING
-		if sleeping and sleep_start.is_empty():
-			sleep_start = Calendar.stamp(career)
-		var step := mini(60, remaining)
-		if not sleeping:
-			step = mini(step, Calendar.NIGHT - minute)
-		var before := _live_page_stamp()
-		# Keep every NPC, match, training and event tick; only avoid rebuilding
-		# unrelated UI panels while the player is waiting for the next morning.
-		# At MAX, share the live frame budget with nested calendar jobs. A
-		# round that already yielded must not pay for the previous frame again.
-		var skip_max := morning_speed==MorningSkipSpeed.MAXIMUM
-		trace_at=_morning_trace_mark()
-		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"),stop,skip_max)
-		_morning_trace_phase("calendar_and_social_wait",trace_at)
-		var after := _live_page_stamp()
-		var elapsed := after - before
-		if elapsed<=0: break
-		if sleeping:
-			slept_minutes += elapsed
-		remaining -= elapsed
-		_morning_segment_committed(after)
-		# Refresh other panels after settlement, not another clock frame
-		# that repeats the same visible minute.
-		trace_at=_morning_trace_mark()
-		_refresh_sleep_progress_ui()
-		_morning_trace_phase("refresh_view",trace_at)
-		if remaining > 0 and not _morning_stop_requested():
-			# Simulation work counts toward pacing instead of paying a fixed
-			# delay on top of it. Never skip or enlarge a simulation step.
-			trace_at=_morning_trace_mark()
-			var wait_seconds := _morning_wait_seconds(morning_speed,Time.get_ticks_usec()-step_started)
-			if wait_seconds > 0.0:
-				await get_tree().create_timer(wait_seconds).timeout
-			elif Engine.get_process_frames()==frame_started:
-				# Fast slices still yield once; expensive slices already yielded.
-				await get_tree().process_frame
-			_morning_trace_phase("pacing_wait",trace_at)
-	trace_at=_morning_trace_mark()
-	var outcome := "cancel_after_advance" if _morning_stop_requested() else ("complete" if remaining<=0 else "no_progress")
-	# Snap only the presentation to the final, actually committed timestamp.
-	morning_display_stamp=float(morning_committed_stamp)
-	_draw_morning_clock(true,true)
-	_release_morning_skip()
-	# A daytime stop is not a nap. Award only the fully settled night minutes.
-	if slept_minutes > 0:
-		Calendar.complete_sleep(career, slept_minutes)
-		if slept_minutes >= Calendar.MIN_SLEEP_MINUTES:
-			DynamicCareer.activity(career, "SLEEP")
-		Calendar.record(career, "SLEEP", sleep_start, "%d min" % slept_minutes)
-	_finish_activity()
-	_morning_trace_phase("finalize_and_restore_view",trace_at)
-	_morning_trace_finish(outcome)
+	await clock_morning.sleep_until_morning()
 
 
 # Old button callbacks must not edit a date that has elapsed or a date
@@ -5559,12 +4529,12 @@ func _planner_show_committed_step(stamp: int, epoch: int) -> void:
 	_refresh_planner_estimate()
 	_refresh_planner_running_status(page_container.find_child("CalendarSimulationStatus",true,false) as Label)
 	if is_instance_valid(calendar_status_label) and not calendar_status_label.is_queued_for_deletion():
-		_display_calendar_minute(stamp)
+		clock_idle.display_calendar_minute(stamp)
 	if is_instance_valid(calendar_progress_label) and not calendar_progress_label.is_queued_for_deletion():
-		calendar_progress_label.text=_time_activity_caption()+"  ·  %d%%"%activity_progress
+		calendar_progress_label.text=clock_controls.time_activity_caption()+"  ·  %d%%"%activity_progress
 	if is_instance_valid(global_clock_status) and not global_clock_status.is_queued_for_deletion():
 		var minute := posmod(stamp,1440)
-		_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,floori(float(stamp)/1440.0)+1)
+		clock_controls.refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,floori(float(stamp)/1440.0)+1)
 
 
 func _refresh_planner_running_status(status: Label) -> void:
@@ -5679,7 +4649,7 @@ func _simulate_calendar_days() -> void:
 	if not Planner.has_coach(career): return
 	if not await _await_player_boundary(): return
 	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
+		if not await clock_idle.await_idle_clock_boundary(): return
 	if active_page != "CALENDAR" or not startup_complete or match_busy or activity_busy or room_open or planner_running or planner_days<=0 or not Planner.has_coach(career):
 		return
 	_pause_clock(false)
@@ -5689,7 +4659,7 @@ func _simulate_calendar_days() -> void:
 	if not planner_drafts.is_empty():
 		CareerModal.notice(self,"Расписание изменено","Сначала сохрани или сбрось изменения расписания.")
 		return
-	if _aim_booking_prompt(1440,Callable(self,"_simulate_calendar_days")): return
+	if aim_cups.booking_prompt(1440,Callable(self,"_simulate_calendar_days")): return
 	# The planner runs its own matchmaking/activities, never a hidden manual lobby.
 	_leave_party_for_activity()
 	planner_running = true
@@ -5784,13 +4754,13 @@ func _refresh_calendar_dashboard(s: Dictionary, settled_date: bool = true) -> vo
 	if active_page!="CALENDAR" or not is_instance_valid(calendar_dashboard.get("root")): return
 	var root := calendar_dashboard.get("root") as Control
 	if not is_instance_valid(root) or root.is_queued_for_deletion(): return
-	var shown_stamp := (planner_committed_stamp if planner_running else _visible_idle_stamp()) if settled_date else -1
+	var shown_stamp := (planner_committed_stamp if planner_running else clock_idle.visible_idle_stamp()) if settled_date else -1
 	var shown_minute := posmod(shown_stamp,1440) if shown_stamp>=0 else int(s["minute"])
 	if settled_date and is_instance_valid(calendar_status_label):
-		var stamp := _clock_display_date(floori(float(shown_stamp)/1440.0)+1)+"  "+Calendar.clock_text(shown_minute) if shown_stamp>=0 else Calendar.display_stamp(career,ui_language)
+		var stamp := clock_controls.clock_display_date(floori(float(shown_stamp)/1440.0)+1)+"  "+Calendar.clock_text(shown_minute) if shown_stamp>=0 else Calendar.display_stamp(career,ui_language)
 		if calendar_status_label.text!=stamp: calendar_status_label.text=stamp
 	if is_instance_valid(calendar_progress_label):
-		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
+		var caption := clock_controls.time_activity_caption()+"  ·  %d%%"%activity_progress if activity_busy else (clock_controls.faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
 		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
 	_calendar_dashboard_value("energy",str(int(s["energy"])))
 	if settled_date: _calendar_dashboard_time_rail(shown_minute)
@@ -6338,469 +5308,67 @@ func _faceit_open_platform_profile(id: String,expected_uid: String="") -> void:
 	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",0)
 
 func _aim_open_platform_profile(id: String) -> void:
-	if career.is_empty() or id.is_empty() or id.begins_with("npc_alt_"): return
-	var p := FaceitWorld.profile(career,id)
-	if p.is_empty() or bool(p.get("is_alias",false)): return
-	if match_busy or activity_busy or planner_running or dm_waiting or room_open or role_selecting:
-		_preview_profile(id)
-		return
-	if active_page=="AIM" and aim_tab=="PROFILES" and str(get_meta("aim_platform_profile","you"))==id: return
-	if active_page=="AIM" and aim_tab!="PROFILES":
-		if has_meta("character_platform_return_AIM"): remove_meta("character_platform_return_AIM")
-		set_meta("aim_profile_return",aim_tab)
-		set_meta("aim_profile_return_scroll",page_scroll.scroll_vertical if is_instance_valid(page_scroll) else 0)
-	_remember_character_platform("AIM",id)
-	faceit_workspace=false
-	faceit_login_required=false
-	set_meta("aim_platform_profile",id)
-	set_meta("platform_transition","AIM")
-	aim_tab="PROFILES"
-	_show_page("AIM")
-	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",0)
+	aim_navigation.open_platform_profile(id)
 
 func _aim_back_from_platform_profile() -> void:
-	if active_page!="AIM" or aim_tab!="PROFILES" or match_busy or activity_busy or planner_running: return
-	var id := str(get_meta("aim_platform_profile","you"))
-	if _return_from_character_platform("AIM",id): return
-	var tab := str(get_meta("aim_profile_return","LADDER"))
-	var scroll := int(get_meta("aim_profile_return_scroll",0))
-	if has_meta("aim_profile_return"): remove_meta("aim_profile_return")
-	if has_meta("aim_profile_return_scroll"): remove_meta("aim_profile_return_scroll")
-	_aim_switch_tab(tab if tab!="PROFILES" else "LADDER")
-	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",scroll)
+	aim_navigation.back_from_platform_profile()
 
 func _aim_switch_tab(tab: String) -> void:
-	if match_busy or activity_busy or not tab in ["DUELS","CUPS","HISTORY","LADDER","MONTHLY","PROFILES"]:
-		return
-	if tab=="PROFILES" and aim_tab!="PROFILES":
-		_aim_open_platform_profile("you")
-		return
-	aim_tab = tab
-	page_scroll.set_deferred("scroll_vertical",0)
-	_show_page("AIM")
+	aim_navigation.switch_tab(tab)
 
 func _aim_close() -> void:
-	if match_busy or activity_busy:
-		return
-	if is_instance_valid(browser_shell):
-		browser_shell.leave_aim()
-	else:
-		_show_page(aim_return_page if aim_return_page != "AIM" else "OVERVIEW")
+	aim_navigation.close()
 
-func _aim_refresh_history() -> void:
-	var started := Time.get_ticks_usec()
-	if not AimUI.refresh_history(self):
-		_show_page("AIM")
-		return
-	if is_instance_valid(browser_shell): browser_shell.observe()
-	_note_ui_stall("aim_history_navigation",started)
 
 func _aim_filter_history(index: int) -> void:
-	var filters := ["ALL","RIFLE","PISTOL","AWP"]
-	if index < 0 or index >= filters.size():
-		return
-	aim_history_filter = filters[index]
-	aim_history_index = -1
-	aim_history_page = 0
-	_aim_refresh_history()
+	aim_navigation.filter_history(index)
 
 func _aim_pick_history(index: int) -> void:
-	aim_history_index = index
-	_aim_refresh_history()
+	aim_navigation.pick_history(index)
 
 func _aim_history_turn(delta: int) -> void:
-	aim_history_page = maxi(0,aim_history_page+delta)
-	aim_history_index = -1
-	_aim_refresh_history()
+	aim_navigation.history_turn(delta)
 
 func _aim_select_mode(index: int) -> void:
-	if match_busy or activity_busy or index < 0 or index >= Aim.MODES.size():
-		return
-	# Only the skill preview and cash duels use a manual mode.
-	aim_mode = Aim.MODES[index]
-	aim_notice = ""
-	_show_page("AIM")
+	aim_navigation.select_mode(index)
 
 func _aim_find_money(stake: int) -> void:
-	if not await _await_player_boundary(): return
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy or not party_ids.is_empty(): return
-	if _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_find_money").bind(stake)): return
-	if int(Aim._cup_wallet(career,"you").get("balance",0))<stake:
-		aim_notice = "Недостаточно денег"
-		_show_page("AIM")
-		return
-	activity_busy = true
-	var mode := aim_mode
-	var waited := 0
-	var found := false
-	while waited<=30:
-		if active_page!="AIM" or aim_mode!=mode or not Calendar.reason(career,"AIM_DUEL").is_empty(): break
-		aim_notice = ("Поиск денежной дуэли · %d мин")%waited
-		_show_page("AIM")
-		await get_tree().create_timer(0.7).timeout
-		if active_page!="AIM" or aim_mode!=mode: break
-		if not Aim.money_search(career,mode,stake).is_empty():
-			found = true
-			break
-		if waited==30: break
-		await _advance_clock(3,true)
-		waited += 3
-	activity_busy = false
-	aim_notice = ("Соперник найден") if found else ("Никто сейчас не ищет денежную дуэль")
-	_save_faceit_social()
-	if active_page=="AIM": _show_page("AIM")
+	await aim_duels.find_money(stake)
 
 func _aim_cancel_search() -> void:
-	if aim_ranked_searching:
-		aim_cancel_requested=true
+	aim_duels.cancel_search()
 
 func _aim_find() -> void:
-	if not await _await_player_boundary(): return
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy or planner_running or career.is_empty(): return
-	if _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_find")): return
-	if Aim.ranked_wait(career)>0 or not Aim.ranked_offer(career).is_empty():
-		# A second click or an old browser tab is never a paid decline.
-		if active_page=="AIM": _show_page("AIM")
-		return
-	aim_opponent=""
-	aim_ranked_searching=true
-	aim_cancel_requested=false
-	# Ephemeral only: an outstanding search participates at the same tick
-	# as the NPCs. Never serialize a request or a callback in the career.
-	aim_search_intent={"since":Aim._stamp(career),"seed":0,"active":func():
-		return aim_ranked_searching and not aim_cancel_requested and active_page=="AIM" and Calendar.reason(career,"AIM_DUEL").is_empty()}
-	activity_busy=true
-	var waited := 0
-	var found := false
-	while waited<=30 and not aim_cancel_requested:
-		if active_page!="AIM" or not Calendar.reason(career,"AIM_DUEL").is_empty(): break
-		aim_notice="Поиск соперника · %d мин"%waited
-		_show_page("AIM")
-		# MAX removes only wall-clock pacing. Keep the same 0..30-minute
-		# checks, one cancellation opportunity and the full calendar step.
-		if is_equal_approx(clock_speed,CLOCK_MAX_SPEED):
-			await get_tree().process_frame
-		else:
-			await get_tree().create_timer(0.7).timeout
-		if aim_cancel_requested or active_page!="AIM": break
-		aim_search_intent.seed=randi()
-		var offer := Aim.find_ranked(career,int(aim_search_intent.seed))
-		if not offer.is_empty():
-			aim_opponent=str(offer.id)
-			found=true
-			break
-		if waited==30: break
-		await _advance_clock(Aim.RANKED_POLL_MINUTES,true,[],false,true,Callable(),func():
-			return aim_cancel_requested or active_page!="AIM" or not Aim.ranked_offer(career).is_empty())
-		offer=Aim.ranked_offer(career)
-		if not offer.is_empty():
-			aim_opponent=str(offer.id)
-			found=true
-			break
-		waited+=Aim.RANKED_POLL_MINUTES
-	aim_search_intent={}
-	activity_busy=false
-	aim_ranked_searching=false
-	aim_notice="" if found else ("Поиск отменён. Штрафа нет." if aim_cancel_requested else "Соперники сейчас недоступны.")
-	aim_cancel_requested=false
-	_save_faceit_social()
+	await aim_duels.find()
 
 func _aim_decline(ticket: int) -> void:
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy or planner_running or career.is_empty(): return
-	var outcome := Aim.decline_ranked(career,ticket)
-	if outcome.is_empty():
-		if active_page=="AIM": _show_page("AIM")
-		return
-	aim_opponent=""
-	aim_notice=""
-	_save_faceit_social()
+	await aim_duels.decline(ticket)
 
 func _refresh_aim_pairing() -> void:
-	if active_page=="AIM" and aim_tab=="DUELS" and not match_busy and not activity_busy and not planner_running:
-		_show_page("AIM")
+	aim_duels.refresh_aim_pairing()
 
 func _open_duel_offers() -> void:
-	set_meta("SocialOffer",1)
-	_set_social_tab("INVITES")
+	aim_duels.open_duel_offers()
 
 func _build_duel_challenges(parent: Control) -> void:
-	FaceitUI.duel_challenges(self,parent)
+	aim_duels.build_duel_challenges(parent)
 
 func _respond_duel_offer(id: String,accept: bool) -> void:
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy or planner_running: return
-	if not accept:
-		if FaceitRules.decline_duel_offer(career,id): _save_faceit_social()
-		return
-	var reason := FaceitUI.duel_block_reason(self,id)
-	if not reason.is_empty():
-		aim_notice=reason
-		_show_page(active_page)
-		return
-	aim_notice=""
-	room_open=false
-	faceit_workspace=false
-	aim_tab="DUELS"
-	aim_opponent=""
-	_show_page("AIM")
-	_aim_play(false,id)
+	await aim_duels.respond_duel_offer(id, accept)
 
-func _wait_aim_live(seconds: float) -> void:
-	await get_tree().create_timer(maxf(0.05,seconds*match_pacing_scale)).timeout
 
 func _aim_play(cup: bool = false,challenge_id: String = "",money: bool = false,ranked_ticket: int=0) -> void:
-	if not await _await_player_boundary(): return
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy or career.is_empty(): return
-	if not cup and _aim_booking_prompt(Calendar.AIM_MAX_MINUTES,Callable(self,"_aim_play").bind(false,challenge_id,money,ranked_ticket)): return
-	aim_notice = ""
-	Aim.expire(career)
-	var session: Dictionary = {}
-	if cup:
-		session = Aim.prepare_cup_session(career)
-		var cup_kind := str(session.get("session_kind",""))
-		if session.is_empty() or cup_kind in ["CUP_AUTO","CUP_BYE"]:
-			Aim.cup_match(career)
-			_show_page("AIM")
-			return
-	elif money:
-		if not party_ids.is_empty(): return
-		session = Aim.prepare_money_session(career,randi())
-	elif not challenge_id.is_empty():
-		if not party_ids.is_empty(): return
-		session = Aim.prepare_challenge_session(career,challenge_id,randi())
-	else:
-		var ranked_offer := Aim.ranked_offer(career)
-		if ranked_offer.is_empty() or int(ranked_offer.ticket)!=ranked_ticket or Generations.retired(career,str(ranked_offer.id)):
-			aim_opponent=""
-			_show_page("AIM")
-			return
-		session=Aim.prepare_ranked_session(career,str(ranked_offer.id),str(ranked_offer.mode),randi())
-	if session.is_empty():
-		if not challenge_id.is_empty():
-			aim_notice = "Не удалось начать дуэль. Вызов сохранён, попробуй позже."
-		elif money:
-			aim_notice = "Предложение или соперник больше недоступны."
-		else:
-			aim_opponent = ""
-		_show_page("AIM")
-		return
-	var session_kind := str(session.get("session_kind",""))
-	session["visual_events_enabled"] = true
-	var reserve_duration := Calendar.AIM_MAX_MINUTES
-	var start_day := int(career.get("day",1))
-	var start_minute := int(Calendar.state(career)["minute"])
-	if cup:
-		var event: Dictionary = Aim.state(career)["cup"]
-		var block:=Aim.cup_start_block(career,event)
-		if not block.is_empty():
-			aim_notice = block
-			_show_page("AIM")
-			return
-	var reason := Calendar.reason(career,"AIM_DUEL",cup,reserve_duration)
-	if not reason.is_empty():
-		aim_notice = reason
-		_show_page("AIM")
-		return
-	if not Calendar.begin(career,"AIM_DUEL",cup,reserve_duration):
-		aim_notice = Calendar.reason(career,"AIM_DUEL",cup,reserve_duration)
-		_show_page("AIM")
-		return
-	if session_kind=="RANKED":
-		if not Aim.take_ranked(career,ranked_ticket):
-			Calendar.cancel_aim_start(career)
-			_show_page("AIM")
-			return
-		aim_opponent=""
-	var start := Calendar.stamp(career)
-	var raw_a := str(session.get("a","you"))
-	var opponent_id := str(session.get("b","")) if raw_a=="you" else raw_a
-	var reserve_ids: Array = []
-	if cup and not Aim.state(career)["cup"].get("clocked",false):
-		for raw_id in Aim.state(career)["cup"].get("remaining",[]):
-			var id := str(raw_id)
-			if not id.is_empty() and id!="you" and not id in reserve_ids:
-				reserve_ids.append(id)
-	elif not opponent_id.is_empty():
-		reserve_ids.append(opponent_id)
-	aim_busy_ids = reserve_ids.duplicate()
-	for id in reserve_ids:
-		var person: Dictionary = FaceitAccounts.owner(career,id)
-		if not person.is_empty():
-			NPCActivity.reserve_aim(person,start_day,start_minute,reserve_duration)
-	if cup:
-		Aim.begin_cup_map(career)
-		set_meta("aim_display_cup",Aim.state(career)["cup"].duplicate(true))
-	var opponent: Dictionary = FaceitWorld.profile(career,opponent_id)
-	var opponent_name := str(opponent.get("name",opponent_id))
-	activity_return_page = active_page
-	clock_running = false
-	clock_accumulator = 0.0
-	activity_busy = true
-	activity_name = "AIM_DUEL"
-	activity_progress = 0
-	_leave_party_for_activity()
-	var player_name := str(career.get("player_name","Игрок"))
-	aim_live_session = {"type":session_kind,"mode":str(session.get("mode","RIFLE")),"map":str(session.get("map","AIM ARENA")),"player_name":player_name,"opponent_name":opponent_name,"score":[0,0],"rounds":[],"current_round":0,"elapsed_minutes":0,"duration_minutes":reserve_duration,"phase":"WARMUP"}
-	_show_page("AIM")
-	await _wait_aim_live(AIM_WARMUP_SECONDS)
-	# Publish each clock boundary once, after its progress is up to date.
-	await _advance_clock(Calendar.AIM_WARMUP_MINUTES,true,[],true,false)
-	var elapsed_minutes := Calendar.AIM_WARMUP_MINUTES
-	aim_live_session["elapsed_minutes"] = elapsed_minutes
-	aim_live_session["phase"] = "LIVE"
-	activity_progress = roundi(100.0*float(elapsed_minutes)/float(reserve_duration))
-	AimUI.refresh_live_duel(self)
-	_refresh_clock()
-	for round_index in range(25):
-		if round_index==12:
-			aim_live_session["phase"] = "HALFTIME"
-			AimUI.refresh_live_duel(self)
-			await _wait_aim_live(AIM_BREAK_SECONDS)
-			aim_live_session["phase"] = "LIVE"
-		aim_live_session["current_round"] = round_index+1
-		AimUI.refresh_live_duel(self)
-		var winner := Aim.play_duel_round(session)
-		if winner<0: break
-		var player_winner := winner if raw_a=="you" else 1-winner
-		var rounds: Array = aim_live_session["rounds"]
-		rounds.append(player_winner)
-		var score: Array = aim_live_session["score"]
-		score[player_winner] = int(score[player_winner])+1
-		aim_live_session["rounds"] = rounds
-		aim_live_session["score"] = score
-		var visual_event: Dictionary = session.get("last_event",{}).duplicate(true)
-		if not visual_event.is_empty():
-			visual_event["winner"] = player_winner
-			visual_event["loser"] = 1-player_winner
-			visual_event["killer"] = player_name if player_winner==0 else opponent_name
-			visual_event["victim"] = opponent_name if player_winner==0 else player_name
-			aim_live_session["last_event"] = visual_event
-		AimUI.refresh_live_duel(self)
-		await _wait_aim_live(AIM_ROUND_SECONDS)
-		await _advance_clock(Calendar.AIM_ROUND_MINUTES,true,[],true,false)
-		elapsed_minutes = Calendar.aim_duration(rounds.size())
-		aim_live_session["elapsed_minutes"] = elapsed_minutes
-		activity_progress = roundi(100.0*float(elapsed_minutes)/float(reserve_duration))
-		if Aim.duel_finished(session): break
-		AimUI.refresh_live_duel(self)
-		_refresh_clock()
-	var raw_result: Dictionary = Aim.duel_result(session)
-	var actual_rounds: Array = session.get("rounds",[])
-	var actual_duration := Calendar.aim_duration(actual_rounds.size())
-	if raw_result.is_empty():
-		AimUI.refresh_live_duel(self)
-		_refresh_clock()
-		aim_notice = "Матч не удалось завершить корректно. Рейтинг и статистика не изменены."
-	else:
-		aim_live_session["phase"] = "FINISHED"
-		aim_live_session["current_round"] = actual_rounds.size()
-		aim_live_session["elapsed_minutes"] = actual_duration
-		aim_live_session["duration_minutes"] = actual_duration
-		activity_progress = 100
-		AimUI.refresh_live_duel(self)
-		_refresh_clock()
-		if not cup and active_page=="AIM": AimUI.warm_history_portraits(self,opponent_id)
-		await _wait_aim_live(AIM_RESULT_SECONDS)
-	var settlement_started := Time.get_ticks_usec()
-	for id in reserve_ids:
-		var person: Dictionary = FaceitAccounts.owner(career,id)
-		if not person.is_empty():
-			NPCActivity.finish_aim(person,start_day,start_minute,reserve_duration,actual_duration)
-	var result: Dictionary = {}
-	if not raw_result.is_empty():
-		match session_kind:
-			"RANKED": result = Aim.settle_ranked_session(career,session)
-			"CHALLENGE": result = Aim.settle_challenge_session(career,session)
-			"MONEY": result = Aim.settle_money_session(career,session)
-			"CUP": result = Aim.cup_match(career,raw_result)
-	if cup:
-		Aim.set_cup_match_in_progress(false)
-		Aim.expire(career)
-	aim_busy_ids.clear()
-	if has_meta("aim_display_cup"): remove_meta("aim_display_cup")
-	if result.is_empty():
-		if raw_result.is_empty():
-			Calendar.record(career,"AIM_DUEL",start,"MATCH ERROR · "+session_kind)
-		else:
-			var rejected: Array = career.get("recovery_aim_results",[]) if career.get("recovery_aim_results",[]) is Array else []
-			rejected.append({"day":int(career.get("day",1)),"kind":session_kind,"result":raw_result.duplicate(true),"reason":"AIM_SETTLEMENT_REJECTED"})
-			career["recovery_aim_results"]=rejected
-			aim_notice = "Матч завершён, но не засчитан. Результат оставлен в памяти для диагностики."
-	else:
-		Calendar.record(career, "AIM_DUEL", start, "%s %d:%d" % [result["mode"], result["our_score"], result["enemy_score"]])
-		aim_tab = "CUPS" if cup else "HISTORY"
-		aim_history_filter = "ALL"
-		aim_history_page = 0
-		aim_history_index = 0
-	_note_ui_stall("aim_settlement",settlement_started)
-	_finish_activity()
+	await aim_duels.play(cup, challenge_id, money, ranked_ticket)
 
-# Opening this dialog never releases a seat. The confirmed callback
-# rechecks that exact event, refunds it once and retries normal admission.
-func _aim_booking_prompt(duration: int,retry: Callable) -> bool:
-	var warning:=Aim.booking_reason(career,duration)
-	if warning.is_empty(): return false
-	if is_instance_valid(get_node_or_null("AimBookingConflict")): return true
-	clock_running=false
-	clock_accumulator=0.0
-	for reg in career.get("aim_hub",{}).get("daily_cups",[]):
-		if reg.get("status","")!="OPEN" or not "you" in reg.get("roster",[]): continue
-		var id:=str(reg["id"])
-		var dialog:=CareerModal.new()
-		dialog.name="AimBookingConflict"
-		dialog.eyebrow_text="AIM HUB / КУБКИ"
-		dialog.heading_text="Снять заявку на кубок?"
-		dialog.message_text="Старт в %s. Если продолжишь, можешь пропустить жеребьёвку. До старта можно отменить заявку и вернуть взнос."%Calendar.clock_text(posmod(int(reg["close"]),1440))
-		dialog.accept_text="Снять заявку и продолжить"
-		dialog.cancel_text="Оставить заявку"
-		dialog.destructive=true
-		dialog.confirmed.connect(func():
-			dialog.queue_free()
-			if match_busy or activity_busy or planner_running or closing_career or close_requested: return
-			if not Aim.leave_cup(career,id): return
-			_save_faceit_social()
-			retry.call_deferred())
-		dialog.canceled.connect(dialog.queue_free)
-		add_child(dialog)
-		dialog.popup_centered()
-		return true
-	CareerModal.notice(self,"Кубок AIM",warning)
-	return true
 
 func _aim_pick_cup(id: String) -> void:
-	if match_busy or activity_busy or Aim.sync_cups(career,id).is_empty():
-		return
-	aim_cup_id = id
-	if not AimUI.refresh_cups(self): _show_page("AIM")
+	aim_cups.pick_cup(id)
 
 func _aim_enter_cup() -> void:
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy:
-		return
-	var registration := Aim.sync_cups(career,aim_cup_id)
-	if not registration.is_empty() and Aim.enter_cup(career,str(registration["mode"]),randi(),str(registration["id"])):
-		aim_notice = ""
-		_save_faceit_social()
-	else:
-		_show_page("AIM")
+	await aim_cups.enter_cup()
 
 func _aim_leave_cup() -> void:
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if match_busy or activity_busy:
-		return
-	if Aim.leave_cup(career,aim_cup_id):
-		_save_faceit_social()
+	await aim_cups.leave_cup()
 
 
 func _career_condition(parent: Control) -> void:
@@ -6943,499 +5511,71 @@ func _cyber_reflow() -> void:
 		_show_page(active_page)
 
 
-# Restore once per career, not during page rebuilds: coach drills and unsaved
-# choices must keep working. Planner sessions never set target_minutes.
-func _restore_dm_setup() -> void:
-	var state: Dictionary = career["cybershoke"]
-	var candidates: Array = [state.get("last_manual_setup"), state.get("last_session")]
-	candidates.append_array(state["history"])
-	for entry in candidates:
-		if not entry is Dictionary or not entry.has("target_minutes"):
-			continue
-		var weapon := str(entry.get("weapon",""))
-		if weapon not in DM.WEAPONS:
-			continue
-		var style := str(entry.get("style",""))
-		var limit: Variant = entry.get("target_minutes")
-		dm_weapon = weapon
-		dm_style = style if style in DM.styles(weapon) else "BALANCED"
-		var duration := 0
-		for allowed in DMProgress.DURATIONS:
-			if (limit is int or limit is float) and limit == allowed:
-				duration = int(allowed)
-				break
-		set_meta("dm_target_minutes",duration)
-		return
-
-# Remember only a completed step, not a cancelled queue or a zero-minute visit.
-# Keep the three fields independent of the capped history and the calendar.
-func _remember_dm_setup(active: Dictionary) -> void:
-	var state: Dictionary = career["cybershoke"]
-	var previous: Variant = state.get("last_manual_setup")
-	if previous is Dictionary and previous.get("weapon")==active["weapon"] and previous.get("style")==active["style"] and previous.get("target_minutes")==active["target_minutes"]:
-		return
-	state["last_manual_setup"] = {"weapon":active["weapon"],"style":active["style"],"target_minutes":active["target_minutes"]}
-
 func _dm_tab(tab: String) -> void:
-	if activity_busy or match_busy or not tab in ["SERVERS","RECORDS","PERSONAL","ANALYTICS","SUBSCRIPTIONS","PROFILES","SEASON","COACH"]:
-		return
-	dm_tab = tab
-	dm_notice = ""
-	_show_page("CYBERSHOKE")
+	dm_lobby.switch_tab(tab)
 
 func _dm_open_platform_profile(id: String) -> void:
-	if preload("res://scripts/dm_profile_preview.gd").resolve(self,id).is_empty(): return
-	if is_instance_valid(role_choice_window) and role_choice_window.visible: return
-	if activity_busy or match_busy or planner_running or dm_waiting or room_open or role_selecting:
-		_preview_dm_profile(id)
-		return
-	if active_page=="CYBERSHOKE" and dm_tab=="PROFILES" and str(get_meta("dm_platform_profile",""))==id: return
-	if active_page=="CYBERSHOKE" and dm_tab!="PROFILES":
-		if has_meta("character_platform_return_CYBERSHOKE"): remove_meta("character_platform_return_CYBERSHOKE")
-		set_meta("dm_profile_return",dm_tab)
-		set_meta("dm_profile_return_scroll",page_scroll.scroll_vertical if is_instance_valid(page_scroll) else 0)
-	_remember_character_platform("CYBERSHOKE",id)
-	faceit_workspace=false
-	faceit_login_required=false
-	set_meta("dm_platform_profile",id)
-	set_meta("platform_transition","CYBERSHOKE")
-	_dm_tab("PROFILES")
-	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",0)
+	dm_lobby.open_platform_profile(id)
 
 func _dm_back_from_platform_profile() -> void:
-	if active_page!="CYBERSHOKE" or dm_tab!="PROFILES" or activity_busy or match_busy or planner_running or dm_waiting: return
-	if _return_from_character_platform("CYBERSHOKE",str(get_meta("dm_platform_profile","you"))): return
-	var target := str(get_meta("dm_profile_return","SERVERS"))
-	var scroll := int(get_meta("dm_profile_return_scroll",0))
-	if has_meta("dm_profile_return"): remove_meta("dm_profile_return")
-	if has_meta("dm_profile_return_scroll"): remove_meta("dm_profile_return_scroll")
-	_dm_tab(target)
-	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",scroll)
+	dm_lobby.back_from_platform_profile()
 
-# Live DM must not be left just to inspect another participant.
-func _preview_dm_profile(id: String) -> void:
-	preload("res://scripts/dm_profile_preview.gd").open(self,id)
-
-func _dm_coach_idle() -> bool:
-	return active_page=="CYBERSHOKE" and dm_tab=="COACH" and not career.is_empty() and not activity_busy and not match_busy and not planner_running and not dm_waiting
 
 func _dm_refresh_coach() -> void:
-	if not _dm_coach_idle(): return
-	if page_container.get_meta("dm_coach_revision",[])==DMUI.coach_revision(career): return
-	if bool(page_container.get_meta("dm_coach_rendered",false)) and not Planner.has_coach(career):
-		dm_notice="Лицензия закончилась. Планы сохранены, авторежим остановлен."
-	var scroll := page_scroll.scroll_vertical if is_instance_valid(page_scroll) else 0
-	_show_page("CYBERSHOKE")
-	if is_instance_valid(page_scroll): page_scroll.set_deferred("scroll_vertical",scroll)
+	dm_coaching.refresh_coach()
 
 func _dm_coach_buy(plan: int = 1,shown_cost: int = -1,shown_tier: int = -1) -> void:
-	if not _dm_coach_idle(): return
-	var coach := preload("res://scripts/dm_career.gd")
-	var wallet := ContractData.state(career)
-	var now := DM.stamp(career)
-	var cost: int=coach.quote(wallet,now,plan)
-	# Expiry between rendering and a click must not turn a discounted
-	# upgrade into a full-price purchase. No charge on a stale offer.
-	if shown_cost>=0 and (cost!=shown_cost or coach.tier(wallet,now)!=shown_tier):
-		dm_notice="Условия изменились. Проверь цену ещё раз. Деньги не списаны."
-	elif not SaveManager.stage_career(career):
-		# stage_career validates the live career without writing a snapshot.
-		dm_notice="Не удалось проверить сохранение. Деньги не списаны."
-	elif coach.buy(wallet,now,0,plan):
-		dm_notice="%s активирован · списано $%d"%[coach.PLAN_NAMES[plan],cost]
-	else:
-		dm_notice="Недостаточно средств или тариф недоступен"
-	_show_page("CYBERSHOKE")
+	dm_coaching.coach_buy(plan, shown_cost, shown_tier)
 
-func _dm_coach_drill() -> Dictionary:
-	if not _dm_coach_idle() or not Planner.has_coach(career): return {}
-	var drill := Planner.Coach.player_report(career,DM.state(career),DM.stamp(career),DM.WEAPONS)
-	if drill.is_empty() or drill["reason"]=="INSUFFICIENT": return {}
-	if drill["weapon"] not in DM.WEAPONS or drill["style"] not in DM.styles(str(drill["weapon"])): return {}
-	if int(drill["duration"])<=0 or int(drill["duration"]) not in DMProgress.DURATIONS: return {}
-	return drill
 
 func _dm_coach_prepare() -> void:
-	var drill := _dm_coach_drill()
-	if drill.is_empty(): return
-	dm_weapon = str(drill["weapon"])
-	dm_style = str(drill["style"])
-	set_meta("dm_target_minutes",int(drill["duration"]))
-	_dm_tab("SERVERS")
+	dm_coaching.coach_prepare()
 
 func _dm_coach_draft(displayed_day: int) -> void:
-	var drill := _dm_coach_drill()
-	if drill.is_empty() or int(career["day"])!=displayed_day or planner_drafts.has(str(displayed_day)): return
-	var draft := Planner.with_coach_dm(Planner.plan(career,displayed_day),drill,int(drill["duration"]))
-	_remember_planner_draft(displayed_day,draft)
-	_select_planner_day(displayed_day)
+	dm_coaching.coach_draft(displayed_day)
 
-# Called only from the explicit ELITE confirmation dialog. Check every
-# date before writing any; never discard an editor draft or launch the clock.
 func _dm_coach_week(first: int,shown: Array,weapon: String,style: String) -> void:
-	var drill := _dm_coach_drill()
-	if drill.is_empty() or Planner.coach_tier(career)!=3: return
-	var week: Array=drill["programme"]
-	if first!=int(career["day"]) or shown!=week or week.size()!=7 or weapon!=drill["weapon"] or style!=drill["style"]:
-		dm_notice="Рекомендации изменились. Проверь план ещё раз."
-		_show_page("CYBERSHOKE")
-		return
-	var updates: Array[Dictionary]=[]
-	for index in range(7):
-		var day := first+index
-		if planner_drafts.has(str(day)):
-			dm_notice="Сначала сохрани или сбрось черновик за "+Calendar.date_text(day)+"."
-			_show_page("CYBERSHOKE")
-			return
-		updates.append(Planner.with_coach_dm(Planner.plan(career,day),drill,int(week[index])))
-	if not SaveManager.stage_career(career):
-		dm_notice="Не удалось проверить сохранение. План не изменён."
-		_show_page("CYBERSHOKE")
-		return
-	_pause_clock(false)
-	for index in range(7):
-		Planner.set_plan(career,first+index,updates[index],false)
-	_select_planner_day(first)
+	dm_coaching.coach_week(first, shown, weapon, style)
 
 func _dm_can_browse_servers() -> bool:
-	if match_busy or close_requested or closing_career: return false
-	if not activity_busy: return true
-	# The queue uses dm_server as its destination. Only a settled live
-	# visit in the roster view may use that control to browse other maps.
-	if not _dm_roster_mode or dm_waiting or not _dm_clock_available(): return false
-	var active: Dictionary = career.get("cybershoke",{}).get("session",{})
-	return active.has("live_ticks") and not bool(active.get("spent",false)) and not DMProgress.target_reached(active)
+	return dm_lobby.can_browse_servers()
 
 func _dm_select(index: int) -> void:
-	if index<0 or index>=DM.MAPS.size() or index==dm_server or not _dm_can_browse_servers(): return
-	if activity_busy:
-		DMUI.preview_server(self,index)
-		return
-	dm_server = index
-	dm_notice = ""
-	_show_page("CYBERSHOKE")
+	dm_lobby.select(index)
 
 func _dm_weapon_changed(index: int) -> void:
-	if dm_waiting or index<0 or index>=DM.WEAPONS.size():
-		return
-	dm_weapon = str(DM.WEAPONS[index])
-	if not dm_style in DM.styles(dm_weapon):
-		dm_style = "BALANCED"
-	DM.change_loadout(career,dm_weapon,dm_style)
-	var picker := page_container.find_child("DMStyle",true,false) as OptionButton
-	if is_instance_valid(picker):
-		picker.clear()
-		var styles := DM.styles(dm_weapon)
-		for option in styles:
-			picker.add_item(DMUI.style_name(self,str(option)))
-		picker.select(styles.find(dm_style))
-	DMUI.refresh(self)
+	dm_lobby.weapon_changed(index)
 
 func _dm_style_changed(index: int) -> void:
-	var styles := DM.styles(dm_weapon)
-	if dm_waiting or index<0 or index>=styles.size():
-		return
-	dm_style = str(styles[index])
-	DM.change_loadout(career,dm_weapon,dm_style)
-	DMUI.refresh(self)
+	dm_lobby.style_changed(index)
 
 func _dm_buy(plan: String) -> void:
-	if match_busy or activity_busy or planner_running:
-		return
-	if DM.buy(career,plan):
-		dm_notice = "Подписка активирована"
-		if not SaveManager.stage_career(career):
-			dm_notice = "Ошибка сохранения"
-	else:
-		dm_notice = "Недостаточно средств или тариф недоступен"
-	_show_page("CYBERSHOKE")
+	dm_lobby.buy(plan)
 
 func _dm_alerts(enabled: bool) -> void:
-	if activity_busy or match_busy or DM.tier(career)!="ELITE":
-		return
-	DM.state(career)["pro_alerts"] = enabled
-	if not SaveManager.stage_career(career):
-		dm_notice = "Ошибка сохранения"
+	dm_lobby.alerts(enabled)
 
 func _dm_leave_pressed() -> void:
-	if not _dm_clock_button_defocused(): _dm_leave()
+	dm_session.leave_pressed()
 
 func _dm_leave() -> void:
-	_dm_capture_elapsed()
-	dm_stop = true
-	if dm_waiting and _dm_clock_active():
-		DM.release_queued_seat(career,dm_server)
-	_refresh_time_controls()
+	dm_session.leave()
 
-# The host owns the mode for this visit, not a particular viewport instance.
 func _dm_roster_selected(active: Dictionary) -> bool:
-	# A stale/restored observer never counts as a request to watch in 3D.
-	if not _dm_clock_active() or not active.has("live_ticks"): return true
-	return _dm_roster_mode or not is_same(active,career.get("cybershoke",{}).get("session",{}))
+	return dm_session.roster_selected(active)
 
 func _dm_switch_view(active: Dictionary,roster: bool) -> bool:
-	if not _dm_clock_available() or dm_waiting or not active.has("live_ticks"): return false
-	if not is_same(active,career.get("cybershoke",{}).get("session",{})): return false
-	if roster==_dm_roster_mode: return true
-	_dm_capture_elapsed()
-	_dm_roster_mode = roster
-	_dm_fast_credit_usec = 0.0
-	# A visible arena always starts at ×1. Do not silently resume an old
-	# fast-forward when reopening the roster with the clock still running.
-	dm_speed = _dm_roster_speed if roster and dm_paused and _dm_speed_supported(_dm_roster_speed) else 1.0
-	_clock_control_feedback()
-	return true
+	return dm_session.switch_view(active, roster)
 
 func _dm_saved_roster_speed(active: Dictionary) -> float:
-	if not _dm_roster_mode or dm_waiting or not _dm_clock_available(): return -1.0
-	if not active.has("live_ticks") or not is_same(active,career.get("cybershoke",{}).get("session",{})): return -1.0
-	return _dm_roster_speed if _dm_roster_speed!=dm_speed and _dm_speed_supported(_dm_roster_speed) else -1.0
+	return dm_session.saved_roster_speed(active)
 
 func _dm_restore_roster_speed(active: Dictionary) -> void:
-	var preferred := _dm_saved_roster_speed(active)
-	if preferred>=0.0: _clock_speed_pressed(preferred,true)
+	dm_session.restore_roster_speed(active)
 
-# Queue only: keep the ordinary compressed calendar until we actually join.
-func _dm_wait_step(server: int) -> bool:
-	var remaining := DM_COMPRESSED_STEP_SECONDS*maxf(0.05,match_pacing_scale)
-	while remaining>0.0 or dm_paused:
-		await get_tree().process_frame
-		if dm_stop or close_requested or closing_career or not _dm_clock_active() or not DM.owns_queued_seat(career,server):
-			return false
-		if not dm_paused:
-			remaining -= get_process_delta_time()*dm_speed
-	return not dm_stop and not close_requested
 
-# Sample at the old rate BEFORE every speed, pause or exit edge. Monotonic
-# time also accounts for cooperative world/checkpoint work between frames;
-# engine frame delta can be capped on a stall. No tab or renderer owns time.
-func _dm_capture_elapsed() -> void:
-	if _dm_mark_usec<0: return
-	var now := Time.get_ticks_usec()
-	var elapsed := now-_dm_mark_usec
-	_dm_mark_usec = now
-	if dm_paused or dm_stop or close_requested or closing_career: return
-	var scaled := elapsed*dm_speed/maxf(0.05,match_pacing_scale)
-	if not _dm_roster_mode:
-		_dm_due_usec += scaled
-	elif dm_speed!=CLOCK_MAX_SPEED:
-		# Compressed time is a work allowance, not a second clock or a debt
-		# to replay after returning to 3D. Preserve sub-pulse credit only.
-		var rate := DM.STEP*60.0/DM_COMPRESSED_STEP_SECONDS
-		_dm_fast_credit_usec = minf(_dm_fast_credit_usec,2.0*DM_TICK_USEC)+scaled*rate
-
-# All viewing rates spend the same elapsed-time debt in 100 ms tick
-# pairs. Finish each 12-tick packet before starting the next one.
-# Neither a slow frame nor a page change can replace overdue simulation.
-func _dm_live_loop(active: Dictionary) -> bool:
-	_dm_due_usec = 0.0
-	_dm_mark_usec = Time.get_ticks_usec()
-	var ok := true
-	var ended := DMProgress.target_reached(active)
-	while ok and not ended:
-		await get_tree().process_frame
-		if closing_career or not _dm_clock_active(): break
-		_dm_capture_elapsed()
-		var draining := dm_stop or close_requested
-		if dm_paused and not draining: continue
-		if draining and _dm_due_usec<DM_TICK_USEC: break
-		# Leave drains earned real time only. Fast-forward offers several
-		# receipts per frame, still through the identical fixed-tick writer.
-		var fast := _dm_roster_mode and not draining
-		var unlimited := fast and dm_speed==CLOCK_MAX_SPEED
-		# ×32 needs 320 ticks/s. A single packet per frame would cap
-		# playback below ×32 even at 25 FPS. Allow up to two packets'
-		# worth of pairs, still bounded by real debt and the frame budget.
-		var quick_watch := not _dm_roster_mode and dm_speed>4.0
-		var deadline := Time.get_ticks_usec()+(8000 if fast or quick_watch else 2000)
-		var budget := DM_PACKET_TICKS if quick_watch else (3 if dm_speed<=4.0 else 6)
-		var panels_dirty := false
-		var pending_receipts := 0
-		while true:
-			var available := _dm_due_usec+(_dm_fast_credit_usec if fast else 0.0)
-			if not unlimited and available<DM_TICK_USEC: break
-			var cursor := int(active.get("live_ticks",0))
-			var ticks := mini(2,DM_PACKET_TICKS-cursor%DM_PACKET_TICKS)
-			if not unlimited and available<DM_TICK_USEC*ticks:
-				if not draining: break
-				ticks = 1 # flush the last elapsed tenth on an explicit exit
-			ok = DMLive.live_pulse(career,ticks)
-			if not ok: break
-			var played := int(active["live_ticks"])
-			# Final energy can leave exactly one affordable tick.
-			var consumed := played-cursor
-			if consumed<=0 or consumed>ticks:
-				ok = false
-				break
-			var cost := DM_TICK_USEC*consumed
-			if fast and not unlimited:
-				_dm_fast_credit_usec = maxf(0.0,_dm_fast_credit_usec-maxf(0.0,cost-_dm_due_usec))
-			_dm_due_usec = maxf(0.0,_dm_due_usec-cost)
-			dm_lag_seconds = maxf(0.0,(_dm_due_usec-2.0*DM_TICK_USEC)/1000000.0)
-			ended = bool(active.get("spent",false))
-			# Crossing a whole session second is independent of 1.2 s score
-			# packets, minute settlement and whether the 3D viewport is visible.
-			if int(active.elapsed_ticks)%DMTrail.HZ<consumed:
-				panels_dirty = true
-			if played%DM_PACKET_TICKS==0:
-				pending_receipts += 1
-				# Deliver well before Ledger.MAX_SLICES; patch the Tree only once
-				# per frame. Never carry a pending receipt across a world yield.
-				if pending_receipts>=4 or played==DM_MINUTE_TICKS:
-					DMUI.sync_arena(self,played==DM_MINUTE_TICKS)
-					pending_receipts = 0
-			if played==DM_MINUTE_TICKS:
-				panels_dirty = false
-				ok = DMLive.live_minute(career)
-				if not ok: break
-				_remember_dm_setup(active)
-				# Exactly one session minute is complete. This cooperative
-				# path also refreshes CYBERSHOKE once if it is visible.
-				await _advance_clock(1,true,[],true)
-				if closing_career: break
-				# Check the next minute once, never on a frame or HUD refresh.
-				ended = ended or DMProgress.target_reached(active) or not DMLive.live_reason(career).is_empty()
-				await get_tree().process_frame
-				if not closing_career: _periodic_checkpoint()
-				break
-			if ended or (not fast and not quick_watch and played%DM_PACKET_TICKS==0): break
-			budget -= 1
-			if (not fast and budget<=0) or Time.get_ticks_usec()>=deadline: break
-		if panels_dirty:
-			var minute := int(career["calendar"]["minute"])
-			_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING)
-		if pending_receipts>0 or (fast and panels_dirty):
-			DMUI.sync_arena(self)
-		if closing_career or not _dm_clock_active(): break
-	_dm_mark_usec = -1
-	_dm_due_usec = 0.0
-	dm_lag_seconds = 0.0
-	if closing_career or not _dm_clock_active(): return false
-	var flushed := DMLive.live_flush(career)
-	if flushed: DMUI.sync_arena(self,true,ok and not close_requested)
-	return ok and flushed
-
-# An earned final callout may finish on the immediate DM results page, but
-# never follows the user into another server, page, activity or visit.
 func _dm_voice_tail_visible(source: Dictionary,visit: int) -> bool:
-	if visit<=0 or not startup_complete or close_requested or closing_career or not is_same(career,source): return false
-	if active_page!="CYBERSHOKE" or dm_tab!="SERVERS" or dm_waiting: return false
-	var window: Window = get_window()
-	if not is_instance_valid(window) or not window.has_focus() or window.mode==Window.MODE_MINIMIZED: return false
-	if activity_busy and activity_name!="DEATHMATCH": return false
-	var state: Dictionary = career.get("cybershoke",{})
-	var active: Dictionary = state.get("session",{})
-	if not active.is_empty():
-		# dm_server is only the selected scoreboard. The visible arena
-		# owns the live visit even if another server was last browsed there.
-		return _dm_clock_active() and not _dm_roster_mode and not dm_paused and int(active.get("live_visit",0))==visit
-	var shown: Dictionary = state.get("last_session",{})
-	return int(shown.get("live_visit",0))==visit and int(shown.get("server",-1))==dm_server
+	return dm_session.voice_tail_visible(source, visit)
 
 func _dm_enter(pro: bool = false) -> void:
-	if not await _await_player_boundary(): return
-	if clock_step_active:
-		if not await _await_idle_clock_boundary(): return
-	if _aim_booking_prompt(DM.STEP,Callable(self,"_dm_enter").bind(pro)): return
-	if not startup_complete or match_busy or activity_busy or planner_running or not DM.reason(career).is_empty():
-		return
-	DM.sync(career,DM.stamp(career),party_ids)
-	if pro:
-		if DM.tier(career)!="ELITE":
-			return
-		var candidate := -1
-		for i in range(DM.MAPS.size()):
-			if DM.has_pro(career,i) and (candidate<0 or DM.can_join(career,i)):
-				candidate = i
-				if DM.can_join(career,i):
-					break
-		if candidate<0:
-			dm_notice = "Про-игроков сейчас нет онлайн"
-			DMUI.refresh(self)
-			return
-		dm_server = candidate
-	clock_running = false
-	clock_accumulator = 0.0
-	activity_busy = true
-	activity_name = "DEATHMATCH"
-	activity_progress = 0
-	_leave_party_for_activity()
-	dm_stop = false
-	# Queueing is an active wait, not a paused session. The normal DM
-	# pacing and calendar still own every elapsed minute.
-	dm_paused = false
-	dm_speed = 1.0
-	_dm_roster_mode = false
-	_dm_roster_speed = 1.0
-	_dm_fast_credit_usec = 0.0
-	dm_notice = ""
-	dm_tab = "SERVERS"
-	dm_waiting = not DM.can_join(career,dm_server)
-	# activity_busy is acquired before queuing and held through finalization.
-	# No other _dm_enter can mint a new request while this one is still alive.
-	var waited_for_seat := dm_waiting
-	var waiting_server := dm_server
-	if waited_for_seat:
-		if not DM.queue(career,waiting_server): dm_stop = true
-	_show_page("CYBERSHOKE")
-	var wait_minutes := 0
-	while dm_waiting and not dm_stop and not close_requested and not closing_career and DM.owns_queued_seat(career,waiting_server):
-		if (pro and (DM.tier(career)!="ELITE" or not DM.has_pro(career,dm_server))) or not DM.reason(career).is_empty():
-			break
-		# No artificial timeout: wait for an actual slot, player cancellation
-		# or a real activity restriction. Manual pause/speed remain available.
-		if DM.can_join(career,dm_server):
-			dm_waiting = false
-			break
-		if not await _dm_wait_step(waiting_server):
-			break
-		if not DM.owns_queued_seat(career,waiting_server): break
-		await _advance_clock(DM.STEP,false,[],true)
-		wait_minutes += DM.STEP
-		_periodic_checkpoint()
-		dm_notice = ("В очереди %d мин. · %s")%[wait_minutes,DM.tier(career)]
-		DMUI.refresh(self)
-		if DM.can_join(career,dm_server):
-			dm_waiting = false
-	# Canceling the close dialog may clear dm_stop, but must not restore a
-	# seat explicitly canceled in this visit. Check before releasing it.
-	var ticket_valid: bool = not waited_for_seat or (dm_server==waiting_server and DM.owns_queued_seat(career,waiting_server))
-	if waited_for_seat: DM.release_queued_seat(career,waiting_server)
-	var joined := ticket_valid and not dm_stop and not close_requested and not closing_career and (not pro or (DM.tier(career)=="ELITE" and DM.has_pro(career,dm_server))) and DM.join(career,dm_server,dm_weapon,dm_style)
-	dm_waiting = false
-	if joined:
-		# Start every real visit on the live roster, including queued and PRO
-		# joins. Only a deliberate view switch changes this during the visit.
-		_dm_roster_mode = true
-		_dm_roster_speed = dm_speed
-		var active: Dictionary = DM.state(career)["session"]
-		var target := int(get_meta("dm_target_minutes",0))
-		active["target_minutes"] = target if target in DMProgress.DURATIONS else 0
-		dm_notice = ""
-		var opened := DMLive.open_live(career)
-		_show_page("CYBERSHOKE")
-		if opened:
-			opened = await _dm_live_loop(active)
-		if closing_career: return # emergency snapshot owns the career now
-		var why := DMLive.live_reason(career)
-		var reached := DMProgress.target_reached(active)
-		DM.SessionReport.mark_end(active,opened,why,reached,close_requested,dm_stop)
-		var finished := DM.finish(career)
-		var home := int(finished.get("server",-1))
-		if home>=0 and home<DM.MAPS.size(): dm_server = home
-		dm_notice = DMUI._why(self,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
-		if not opened and why.is_empty(): dm_notice = "Сессия прервана: не удалось подтвердить шаг сервера"
-	else:
-		dm_notice = "Подключение отменено или нет места"
-	dm_stop = false
-	dm_paused = true
-	dm_speed = 1.0
-	_dm_roster_mode = false
-	_dm_roster_speed = 1.0
-	_dm_fast_credit_usec = 0.0
-	activity_busy = false
-	activity_name = ""
-	activity_progress = 0
-	if not SaveManager.stage_career(career):
-		dm_notice += " · " + ("Ошибка сохранения")
-	_show_page("CYBERSHOKE")
+	await dm_session.enter(pro)

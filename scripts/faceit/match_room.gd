@@ -113,7 +113,7 @@ static func build(ui: Control) -> void:
 		ui.room_open = false
 		ui._build_faceit()
 		return
-	var top := Matchroom.header(ui,ui.fixed_page_bar,[lobby.get("ours",[]),lobby.get("theirs",[])],0,0,"МАТЧ НАЙДЕН")
+	var top := Matchroom.header(ui,ui.fixed_page_bar,[lobby.get("ours",[]),lobby.get("theirs",[])],0,0,"МАТЧ НАЙДЕН",true)
 	ui.room_score_label=top["score"]
 	ui.room_phase_label=top["phase"]
 	var options := [["OVERVIEW","Матч","Match room"],["BOARD","Счёт","Scoreboard"],["EVENTS","Раунды","Rounds"],["CHAT","Чат","Chat"]]
@@ -175,13 +175,11 @@ static func build(ui: Control) -> void:
 			var message: Label = ui._label(str(line),13,TEXT,false)
 			message.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			discussion.add_child(message)
-	var chat_in_middle: bool = ui.match_busy and ui.get_viewport_rect().size.x>=1560
-	if not chat_in_middle: MatchChatUI.build(ui,overview,ui.room_result,ui.match_busy,false,true)
 	var chat: VBoxContainer = ui._section_content("CHAT")
 	MatchChatUI.build(ui,chat,ui.room_result,ui.match_busy)
 	if not ui.match_busy: FaceitUI.duel_challenges(ui,overview,ui.room_result)
-	var middle := FaceitPortal.room_overview(ui,lobby,ui.match_busy,overview)
-	if chat_in_middle: MatchChatUI.build(ui,middle,ui.room_result,ui.match_busy,false,true)
+	var sidebar := FaceitPortal.room_overview(ui,lobby,ui.match_busy,overview,true)
+	MatchChatUI.build(ui,sidebar,ui.room_result,ui.match_busy,false,true)
 	var chemistry_scores: Array=lobby.get("chemistry",{}).get("scores",[])
 	if chemistry_scores.size()==100:
 		var chemistry_summary: Label = ui._label(("Сыгранность: %.0f / %.0f · 50 — нейтрально")%[Chemistry.team_mean(chemistry_scores,0),Chemistry.team_mean(chemistry_scores,1)],13,MUTED,false)

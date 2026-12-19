@@ -3,6 +3,8 @@ extends RefCounted
 const Chat = preload("res://scripts/faceit_match_chat.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
 const Broadcast = preload("res://scripts/matchroom_broadcast.gd")
+const InterfaceUI = preload("res://scripts/interface_ui.gd")
+const Palette = preload("res://scripts/ui_neutral_palette.gd")
 const INK := Color("#edf3fc")
 const MUTED := Color("#a6b1c1")
 const ORANGE := Color("#ff9a59")
@@ -28,7 +30,7 @@ static func build(ui,parent: Control,result: Dictionary,live: bool,spectator: bo
 	parent.add_child(panel)
 	var root := VBoxContainer.new()
 	root.name="FaceitChatPreview" if compact else ("FaceitSpectatorChat" if spectator else "FaceitMatchChat")
-	root.add_theme_constant_override("separation",7)
+	root.add_theme_constant_override("separation",5 if compact else 7)
 	panel.add_child(root)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation",8)
@@ -41,7 +43,8 @@ static func build(ui,parent: Control,result: Dictionary,live: bool,spectator: bo
 	if compact:
 		var button := Button.new()
 		button.text="Открыть чат"
-		button.custom_minimum_size.y=30
+		button.custom_minimum_size.y=34
+		button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 		button.pressed.connect(Callable(ui,"_select_page_section").bind("CHAT"))
 		header.add_child(button)
 	var hint := _label(root,"Публичные сообщения игроков • только зритель" if spectator else "Общий чат и сообщения своей команды • локальная симуляция",11,MUTED)
@@ -58,7 +61,7 @@ static func build(ui,parent: Control,result: Dictionary,live: bool,spectator: bo
 			refresh(ui,root,result,live,spectator,compact))
 	var messages := VBoxContainer.new()
 	messages.name="ChatMessages"
-	messages.add_theme_constant_override("separation",5)
+	messages.add_theme_constant_override("separation",4 if compact else 5)
 	root.add_child(messages)
 	if live and not spectator and not compact and int(result.get("match_chat_version",0))==Chat.VERSION:
 		var composer := HBoxContainer.new()
@@ -131,6 +134,7 @@ static func refresh(ui,root: Control,result: Dictionary,live: bool,spectator: bo
 	if filter_id==2: visible=visible.filter(func(row): return row.get("channel")=="TEAM")
 	var revision := str([visible,full_count,filter_id,ui.ui_language,live,compact])
 	if root.get_meta("chat_revision","")==revision: return
+	var updating := root.has_meta("chat_revision")
 	root.set_meta("chat_revision",revision)
 	var count := root.find_child("ChatCount",true,false) as Label
 	if count!=null:
@@ -147,7 +151,15 @@ static func refresh(ui,root: Control,result: Dictionary,live: bool,spectator: bo
 	for message in visible:
 		var tint := Broadcast.team_tint(int(message.get("side",0)))
 		var card := PanelContainer.new()
-		card.add_theme_stylebox_override("panel",Broadcast.skin(Color("#202a36"),tint,7,true))
+		var skin := Broadcast.skin(Color("#202a36"),tint,7,true)
+		if compact:
+			skin.set_border_width_all(0)
+			skin.border_width_left=3
+			skin.set_corner_radius_all(3)
+			skin.content_margin_left=11
+			skin.content_margin_top=5
+			skin.content_margin_bottom=5
+		card.add_theme_stylebox_override("panel",skin)
 		messages.add_child(card)
 		var body := VBoxContainer.new()
 		body.add_theme_constant_override("separation",2)
@@ -163,8 +175,6 @@ static func refresh(ui,root: Control,result: Dictionary,live: bool,spectator: bo
 		tag.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		tag.autowrap_mode=TextServer.AUTOWRAP_OFF
 		var name := _label(meta,str(message.get("name","")),12,tint,true)
-		name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		name.autowrap_mode=TextServer.AUTOWRAP_OFF
 		if message.get("speaker_id")=="you": name.text+=" · "+"ВЫ"
 		var lang := "ru"
 		var prior: Dictionary=by_serial.get(int(message.get("reply_to",0)),{})
@@ -179,6 +189,10 @@ static func refresh(ui,root: Control,result: Dictionary,live: bool,spectator: bo
 			reply.add_theme_font_size_override("font_size",11)
 			reply.pressed.connect(_prepare_reply.bind(root,str(message.get("name","")),str(message.get("channel","ALL"))))
 			meta.add_child(reply)
+	# New rounds and filter changes replace the rows after the page-wide styling pass.
+	if updating and not spectator:
+		InterfaceUI.stabilize_layout(messages)
+		Palette.faceit_controls(messages)
 
 static func _prepare_reply(root: Control,nickname: String,channel: String) -> void:
 	var input := root.find_child("ChatInput",true,false) as LineEdit

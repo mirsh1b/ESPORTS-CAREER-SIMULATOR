@@ -738,30 +738,28 @@ static func _room_extras(ui,box: Control,p: Dictionary) -> void:
 		tilt.name="TiltBadge"
 		tilt.tooltip_text="Три недавних поражения: возможный тильт, не подтверждённое состояние."
 
-static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = null) -> VBoxContainer:
+static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = null, with_sidebar: bool = false) -> VBoxContainer:
 	var root := Matchroom.column(ui.page_container if parent==null else parent)
 	root.name="FaceitRoomOverview"
-	var wide: bool=ui.get_viewport_rect().size.x>=1000
-	var cols := Matchroom.layout(root,wide)
-	var frame:=cols[0].get_parent() as BoxContainer
-	# Restore the original symmetric team / map / team columns.
-	frame.add_theme_constant_override("separation",12 if wide else 8)
+	var wide := UISizes.workspace_size(ui).x>=1000
+	var cols := Matchroom.room_columns(root) if with_sidebar else Matchroom.layout(root,wide)
+	if not with_sidebar:
+		cols[0].get_parent().add_theme_constant_override("separation",12 if wide else 8)
 	for index in [0,2]:
-		cols[index].add_theme_constant_override("separation",5)
-	for col in cols:
-		col.size_flags_stretch_ratio=1.0
+		cols[index].add_theme_constant_override("separation",4)
 	cols[0].name="FaceitTeam0"
 	cols[2].name="FaceitTeam1"
 	var party_board:=Matchroom.MatchParties.roster_board(lobby)
 	var parties:=Matchroom.MatchParties.index(lobby,party_board,ui.ui_language=="ru")
 	for side in range(2):
-		if not live:
+		if not live or with_sidebar:
 			var a:=int(ui.room_result.get("our_score",-1))
 			var b:=int(ui.room_result.get("enemy_score",-1))
 			var result_row:=Matchroom.horizontal(cols[side*2],6)
 			var team_label:=Matchroom.label(result_row,"ВАША КОМАНДА" if side==0 else "СОПЕРНИКИ",12,Matchroom.MUTED)
 			team_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			Matchroom.ResultBadge.make(result_row,a if side==0 else b,b if side==0 else a,ui.ui_language=="ru")
+			if not live:
+				Matchroom.ResultBadge.make(result_row,a if side==0 else b,b if side==0 else a,ui.ui_language=="ru")
 		var roster: Array=lobby.get("ours" if side==0 else "theirs",[])
 		var captain: Dictionary=Matchroom.highest_elo_player(roster)
 		var captain_key := str(captain.get("id",captain.get("name","")))
@@ -774,6 +772,9 @@ static func room_overview(ui, lobby: Dictionary, live: bool, parent: Control = n
 			player["club_at_match"]=ClubBadge.recorded(p,lobby)
 			Matchroom.compact_player(ui,cols[side*2],player,p.get("stats",{}),Callable(ui,"_open_profile").bind(str(p["id"])),func(box,payload): _room_extras(ui,box,payload),side)
 	var middle: VBoxContainer=cols[1]
+	if with_sidebar:
+		middle.name="MatchroomSidebar"
+		middle.add_theme_constant_override("separation",5)
 	Matchroom.map_panel(ui,middle,str(lobby.get("map","MIRAGE")),lobby.get("map_votes",{}))
 	Matchroom.label(middle,"EU CENTRAL  ·  ELO %+d / %+d"%[int(lobby.get("gain",0)),int(lobby.get("loss",0))],12,Matchroom.MUTED)
 	if not live:

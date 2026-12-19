@@ -2246,9 +2246,13 @@ func native_patch_range(job: Dictionary, url: String, total: int) -> bool:
 	log_download("Резервный Range %d-%d · %d байт" % [first,last,job["size"]])
 	var response: Dictionary = await native_http.fetch(url,path,int(job["size"]),"%d-%d" % [first,last],45,12000,func(): return patch_pause_requested)
 	curl_download_path=""
-	var good := bool(response["ok"]) and int(response["code"])==206 and range_header_ok(response["headers"],first,last,total) and disk_bytes(path)==int(job["size"])
+	var code := int(response["code"])
+	var exact_range := code==206 and range_header_ok(response["headers"],first,last,total)
+	var good := bool(response["ok"]) and exact_range and disk_bytes(path)==int(job["size"])
 	log_download("Windows curl range %d-%d: HTTP %d, exit %d, %d/%d байт, %s" % [first,last,response["code"],response["exit"],disk_bytes(path),job["size"],str(response.get("error",""))])
-	job["range_timeout"]=not good and int(response["code"])==0 and (int(response["exit"])==28 or bool(response.get("idle_timeout",false)))
+	# Both curl exit 28 and our idle watchdog can fire after valid headers.
+	# A stalled partial body is retryable; an unverified range never is.
+	job["range_timeout"]=not patch_pause_requested and not bool(response["ok"]) and (code==0 or exact_range) and (int(response["exit"])==28 or bool(response.get("idle_timeout",false)))
 	if not good: job["error"]="curl: HTTP %d / код %d · %s" % [response["code"],response["exit"],str(response.get("error","неполный или неверный ответ"))]
 	return good
 
@@ -3139,8 +3143,8 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 					if job.get("applied",false): continue
 					status.text="Резервное соединение Windows…"
 					job["ok"]=await native_patch_range(job,_asset_url(m,"NextRound.exe"),size)
-					# At most one delayed retry per batch, only for a connection
-					# timeout with no HTTP response, never for a bad payload.
+					# At most one delayed retry per batch for a transport
+					# timeout, never for a bad payload.
 					if retry_timeout and consecutive_failures==0 and job.get("range_timeout",false) and not patch_pause_requested:
 						retry_timeout=false
 						status.text="Повтор недостающей части…"
@@ -3171,7 +3175,9 @@ func install_incremental(m: Dictionary, folder: String) -> bool:
 			if patch_pause_requested: return pause_patch()
 			# A timed-out singleton hint has committed no bytes. Retry it
 			# via the standard path, with the hint already consumed.
-			if failed and first_hint and missing[0].get("range_timeout",false): continue
+			if failed and first_hint and missing[0].get("range_timeout",false):
+				log_download("Начальный Windows Range не передал данные · пробую другое соединение")
+				continue
 			if failed:
 				return patch_failed("Патч приостановлен: "+(failure_reason if not failure_reason.is_empty() else "сервер не передал данные")+". Проверенные части сохранены. Нажми «Продолжить».")
 			offset=stop

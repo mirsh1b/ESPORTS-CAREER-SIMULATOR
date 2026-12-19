@@ -66,9 +66,15 @@ static func archive_unreferenced(archive: Dictionary,used: Dictionary) -> void:
 	if archive.has(FIELD) and s.is_empty(): return
 	var evidence := _dict(archive.get("identity_by_match"))
 	var dialogue := _dict(archive.get("dialogue_by_match"))
+	# Keep the original iteration order, but snapshot only the candidates
+	# that can leave the hot archive. Sealing mutates maps, never this list.
+	var index := _dict(s.get("index"))
+	var candidates: Array[String] = []
+	for raw_id in maps:
+		if raw_id is String and not raw_id.is_empty() and not used.has(raw_id) and not index.has(raw_id):
+			candidates.append(raw_id)
 	var records: Dictionary={}
-	for raw_id in maps.keys():
-		if not raw_id is String or raw_id.is_empty() or used.has(raw_id) or has_id(archive,raw_id): continue
+	for raw_id in candidates:
 		var raw: Variant=maps[raw_id]
 		if not raw is Dictionary: continue
 		var entry: Dictionary={"card":raw}

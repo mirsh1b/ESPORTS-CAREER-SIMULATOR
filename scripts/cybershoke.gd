@@ -1038,11 +1038,19 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	var live_owners := Rules.live_owners(c)
 	# No aliasing write on the common empty-exclusions path. Every boundary
 	# still re-reads current owners before touching or publishing a roster.
-	var forbidden := live_owners if excluded.is_empty() else live_owners.duplicate()
+	# Build the busy index before extending this fresh local owner set. An
+	# exclusion is not necessarily a FACEIT reservation.
+	var same_bucket := int(s["bucket"]) == bucket
+	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index and not same_bucket else null
+	var forbidden := live_owners
 	for id in excluded:
 		forbidden[str(id)] = true
 	var active: Dictionary = s["session"]
-	if int(s["bucket"])==bucket:
+	if same_bucket:
+		if forbidden.is_empty():
+			_reindex(s)
+			_notify_pro(c,s,at)
+			return
 		# Party membership or another activity may change without advancing time.
 		var server_id := int(active.get("server",-1))
 		var changed := false
@@ -1082,10 +1090,10 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	for server in s["servers"]:
 		for old in server["rows"]: already_here[str(old.get("id",""))]=true
 	# Legacy duplicate IDs retain the original last-match lookup rule.
-	var by_id: Dictionary = dispatch.by_id if indexed else already_here.duplicate()
+	# The fallback uses this table both for membership and for the last
+	# matching profile. Replacing a value never changes key membership.
+	var by_id: Dictionary = dispatch.by_id if indexed else already_here
 	var used := forbidden.duplicate()
-	# FACEIT membership cannot change during this synchronous roster fill.
-	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index else null
 	var indexed_busy: bool=busy_index is Dictionary
 	var try_prefilter: bool=indexed and indexed_busy and OS.get_thread_caller_id()==OS.get_main_thread_id() and OS.get_environment("NR_ENABLE_DM_INTENT_PREFILTER")=="1"
 	# Borrow same-day team schedules only for this synchronous roster fill.

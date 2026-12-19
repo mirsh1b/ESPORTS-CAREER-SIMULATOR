@@ -306,6 +306,9 @@ class AimSchedule:
 	var profiles: Dictionary = {}
 	var roster_day := -1
 	var roster_births := -1
+	# Only default DM destinations depend exclusively on ordered owner IDs.
+	# Camp routes and every admission decision stay local to the current fill.
+	var dm_routes: Array = []
 
 	func matches(people: Array,day: int,births: int) -> bool:
 		if day!=roster_day or births!=roster_births or people.size()!=ids.size() or roster.size()!=ids.size(): return false
@@ -326,6 +329,7 @@ class AimSchedule:
 	func bind_roster(ordered_ids: Array) -> void:
 		if ids==ordered_ids: return
 		ids=ordered_ids
+		dm_routes=[]
 		hour=-1
 		due={}
 		minute_rolls={}
@@ -351,7 +355,9 @@ class DispatchIndex:
 	var revision := 0
 	var by_id: Dictionary = {}
 	var slot_of: Dictionary = {}
-	var dm_routes: Array = []
+	var dm_routes: Array:
+		get: return aim.dm_routes
+		set(value): aim.dm_routes = value
 	var _slot_day := -1
 	var _slots: Array = []
 	var _canonical := false
@@ -415,7 +421,6 @@ class DispatchIndex:
 		_births=births
 		_valid=false
 		revision+=1
-		dm_routes=[]
 		if aim.matches(people,day,births):
 			by_id=aim.profiles
 			slot_of=aim.positions

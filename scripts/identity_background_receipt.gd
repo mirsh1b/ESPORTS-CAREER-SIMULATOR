@@ -166,6 +166,18 @@ static func audit_recovery(c: Dictionary) -> Dictionary:
 static func prune(archive: Dictionary, prehistory: Variant) -> void:
 	var rows: Variant=archive.get(FIELD)
 	if not rows is Dictionary: return
-	for key in rows.keys():
+	# A retained match can never trigger deletion. Avoid revalidating two
+	# digests for every historical receipt on each archive sweep. Only
+	# orphan candidates go through the full validity and prehistory checks.
+	var cold := Guard._dict(ColdArchive._state(archive).get("index"))
+	var hot := Guard._dict(archive.get("maps"))
+	var stale := []
+	for key in rows:
 		var row: Variant=rows[key]
-		if _valid(row) and not ColdArchive.has_id(archive,row["match_id"]) and _card(archive,prehistory,row["match_id"]).is_empty(): rows.erase(key)
+		if not row is Dictionary or not row.get("match_id") is String: continue
+		var id: String = row["match_id"]
+		if cold.has(id): continue
+		var card: Variant = hot.get(id)
+		if card is Dictionary and not card.is_empty(): continue
+		if _valid(row) and _card(archive,prehistory,id).is_empty(): stale.append(key)
+	for key in stale: rows.erase(key)

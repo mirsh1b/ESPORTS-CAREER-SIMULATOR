@@ -39,8 +39,9 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		excluded.append_array(SharedQueue.reserved(ui.career))
 	excluded.append_array(ui.party_ids)
 	# Life schedulers use physical owners while FACEIT can use alias slots.
-	for id in excluded.duplicate():
-		var owner_id := FaceitAccounts.owner_id(str(id))
+	# Iterate the original slots only, even when aliases append their owners.
+	for slot in range(excluded.size()):
+		var owner_id := FaceitAccounts.owner_id(str(excluded[slot]))
 		if not excluded.has(owner_id): excluded.append(owner_id)
 	# Always use the cooperative calendar path. Its 8 ms world slices keep the
 	# UI responsive while preserving every 3-minute boundary and event order.
@@ -107,8 +108,9 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 	excluded.append_array(extra_excluded)
 	excluded.append_array(ui.party_ids)
 	excluded.append_array(SharedQueue.reserved(ui.career))
-	for id in excluded.duplicate():
-		var owner_id := FaceitAccounts.owner_id(str(id))
+	# Iterate the original slots only, even when aliases append their owners.
+	for slot in range(excluded.size()):
+		var owner_id := FaceitAccounts.owner_id(str(excluded[slot]))
 		if not excluded.has(owner_id): excluded.append(owner_id)
 	var started := Time.get_ticks_usec()
 	var interrupt := Callable(ui,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()

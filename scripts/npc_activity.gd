@@ -1653,11 +1653,13 @@ static func recover_break(p: Dictionary, day: int, minute: int) -> void:
 static func record(p: Dictionary, day: int, minute: int, background: bool = false) -> void:
 	var s := ledger(p)
 	var key := str(day)
-	var wk := str(week(day))
-	s["days"][key] = int(s["days"].get(key,0))+1
+	var week_number := week(day)
+	var wk := str(week_number)
+	var today := int(s["days"].get(key,0))+1
+	s["days"][key] = today
 	s["weeks"][wk] = int(s["weeks"].get(wk,0))+1
 	if not background:
-		var rest := 15+_roll(p,day+count(p,day),"break")%(16 if marathon(p,day) else 76)
+		var rest := 15+_roll(p,day+today,"break")%(16 if marathon(p,day) else 76)
 		if day>1: rest=roundi(float(rest)*LifePhase.discipline(p)*LifePhase.interest_trait(p,"REST"))
 		var ended := (day-1)*1440+minute
 		s["last_end"] = ended
@@ -1666,7 +1668,7 @@ static func record(p: Dictionary, day: int, minute: int, background: bool = fals
 		if int(old)<day-14:
 			s["days"].erase(old)
 	for old in s["weeks"].keys():
-		if int(old)<week(day)-2:
+		if int(old)<week_number-2:
 			s["weeks"].erase(old)
 
 

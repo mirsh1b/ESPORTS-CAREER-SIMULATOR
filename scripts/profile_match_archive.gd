@@ -53,18 +53,19 @@ static func prune(c: Dictionary) -> void:
 	for p in c.get("faceit_players",[]):
 		_keep_account(p,used)
 	var accounts: Dictionary = c.get("faceit_accounts",{})
-	for p in accounts.get("npc",{}).values():
-		_keep_account(p,used)
-	for p in accounts.get("own",{}).values():
-		if p is Dictionary: _keep_history(p.get("data",{}),used)
 	var generations: Dictionary = c.get("npc_generations",{})
-	for key in ["retired","retired_aliases"]:
-		for p in generations.get(key,{}).values():
-			_keep_account(p,used)
+	for roster in [accounts.get("npc",{}),generations.get("retired",{}),generations.get("retired_aliases",{})]:
+		for id in roster:
+			_keep_account(roster[id],used)
+	var own: Dictionary = accounts.get("own",{})
+	for id in own:
+		var p: Variant = own[id]
+		if p is Dictionary: _keep_history(p.get("data",{}),used)
 	# Visible LINK posts are references just like player match histories.
 	for channels in [c.get("link_channels",{}).get("channels",{}),c.get("link_groups",{}).get("history",{})]:
 		if not channels is Dictionary: continue
-		for messages in channels.values():
+		for channel in channels:
+			var messages: Variant = channels[channel]
 			if not messages is Array: continue
 			for msg in messages:
 				if msg is Dictionary:
@@ -77,14 +78,20 @@ static func prune(c: Dictionary) -> void:
 	if s.get("identity_by_match") is Dictionary:
 		var archive: Variant = c.get("world_prehistory",{})
 		var maps: Array = archive["maps"] if archive is Dictionary and int(archive.get("version",0))==2 and archive.get("maps") is Array else []
-		for id in s["identity_by_match"].keys():
+		var evidence: Dictionary = s["identity_by_match"]
+		var expired := []
+		for id in evidence:
 			if not s["maps"].has(id) and not _prehistory_card_exists(maps,id):
-				s["identity_by_match"].erase(id)
+				expired.append(id)
+		for id in expired: evidence.erase(id)
 	# Resolved team dialogue is observer-private, and only useful while the
 	# corresponding settled encounter remains available.
 	if s.get("dialogue_by_match") is Dictionary:
-		for id in s["dialogue_by_match"].keys():
-			if not s["maps"].has(id): s["dialogue_by_match"].erase(id)
+		var dialogue: Dictionary = s["dialogue_by_match"]
+		var expired := []
+		for id in dialogue:
+			if not s["maps"].has(id): expired.append(id)
+		for id in expired: dialogue.erase(id)
 	BackgroundReceipt.prune(s,c.get("world_prehistory"))
 
 static func record(c: Dictionary,result: Dictionary,day: int,end_minute: int=-1) -> String:
@@ -162,8 +169,9 @@ static func record_elo(c: Dictionary,match_id: String,entry: Dictionary) -> void
 	if match_id.is_empty(): return
 	var card: Dictionary=c.get("profile_match_archive",{}).get("maps",{}).get(match_id,{})
 	var board: Array=card.get("scoreboard",[])
+	var account := str(entry.get("id",""))
 	for row in board:
-		if str(row["id"])!=str(entry.get("id","")): continue
+		if str(row["id"])!=account: continue
 		for key in SETTLED_ELO_FIELDS:
 			if entry.has(key): row[key]=entry[key]
 		# A missing Elo field is enough to reject an unfinished settlement.
@@ -171,7 +179,11 @@ static func record_elo(c: Dictionary,match_id: String,entry: Dictionary) -> void
 		# the first nine callbacks. The final helper still validates every
 		# value, UID, operator and score (including malformed old saves).
 		if bool(c.get("_world_generation_active",false)) or board.size()!=10: return
-		for candidate in board:
+		# Live settlements normally arrive in board order. Probe the tail
+		# first, but still check every participant for out-of-order results.
+		if not board[9] is Dictionary or not board[9].has_all(SETTLED_ELO_FIELDS): return
+		for i in range(9):
+			var candidate: Variant = board[i]
 			if not candidate is Dictionary or not candidate.has_all(SETTLED_ELO_FIELDS): return
 		EncounterMemory.remember_settled(c,match_id)
 		return

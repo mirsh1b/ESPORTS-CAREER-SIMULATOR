@@ -381,7 +381,7 @@ static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 				recent.append(previous.duplicate(true))
 	diary.append(row)
 	if not match_id.is_empty() and match_id!="0": seen[match_id]=true
-	recent.append(row.duplicate(true))
+	recent.append(row.duplicate()) # New coach rows contain only scalars.
 	for i in range(recent.size()-1,-1,-1):
 		var recorded := _whole(recent[i].get("day")) if recent[i] is Dictionary else -1
 		if recorded<maxi(1,day-29) or recorded>day:

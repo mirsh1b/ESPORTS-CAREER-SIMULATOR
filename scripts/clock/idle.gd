@@ -18,13 +18,31 @@ var _minute_nominal_us := -1
 var _minute_sample_frame := 0
 var _minute_regular_us := 0
 var _minute_window_us := 0
+var _last_us := 0
 
 
 func _init(scene: Control) -> void:
 	ui = scene
 
 
-func tick(delta: float) -> void:
+func _ready() -> void:
+	process_priority=-1
+	_last_us=Time.get_ticks_usec()
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_PAUSED,NOTIFICATION_DISABLED,NOTIFICATION_EXIT_TREE]:
+		_last_us=0
+
+# Independent of the HUD process. Keep the FPS cap between finite deadlines,
+# but service active worker joins and MAX steps between actual draws.
+func _process(_delta: float) -> void:
+	var now:=Time.get_ticks_usec()
+	var elapsed:=float(now-_last_us)/1000000.0 if _last_us>0 else 0.0
+	_last_us=now
+	ui._max_pacing.update(ui._max_clock_running() or ui.clock_step_active)
+	tick(elapsed)
+
+func paint(delta: float) -> void:
 	if not ui.startup_complete or ui.career.is_empty():
 		return
 	if ui.closing_career or ui._close_save_failed:
@@ -34,42 +52,41 @@ func tick(delta: float) -> void:
 	if ui._player_boundary_pending and not ui.close_requested: return
 	if ui.activity_busy and ui.activity_name=="END DAY / SLEEP":
 		ui.clock_morning.animate_morning_clock(delta)
+
+func tick(delta: float) -> void:
+	if not ui.startup_complete or ui.career.is_empty() or ui.closing_career or ui._close_save_failed: return
+	if ui._player_boundary_pending and not ui.close_requested: return
 	# Let the input state paint before starting a new step, autosave snapshot
 	# or live-page rebuild. No simulation event is skipped; the accumulator
 	# still belongs to the selected speed.
 	if ui.clock_playback.clock_input_recent() and not ui.close_requested:
 		return
+	# Count elapsed time before any return for a busy step, checkpoint or page.
+	var quantum := 3
+	var other_activity: bool=ui.match_busy or ui.activity_busy or ui.planner_running
+	var available:=not (other_activity or is_instance_valid(ui.role_choice_window) or ui.has_node("RestOptions"))
+	var interval:=0.0
+	if ui.clock_running and available and not ui.close_requested:
+		interval=ClockRates.step_interval(quantum,ui.clock_playback.normalize_ordinary_clock())
+		if interval>0.0:
+			ui.clock_accumulator=minf(ui.clock_accumulator+delta,interval*2.0)
 	# Do not checkpoint or exit while a cooperative calendar mutation is in flight.
-	if not ui.match_busy and not ui.activity_busy and not ui.planner_running and not ui.clock_step_active:
+	if not other_activity and not ui.clock_step_active:
 		if ui.close_requested:
 			# Re-enter the shared OS-close path only once the active work settled.
 			ui.get_node("/root/Soundtrack").call("request_quit")
 			return
 		# Snapshot creation and a full page rebuild must not share a frame.
 		if ui._periodic_checkpoint(): return
-	if ui.match_busy or ui.activity_busy or ui.planner_running or ui.clock_step_active or is_instance_valid(ui.role_choice_window):
-		return
-	# Freeze the game clock while selecting rest; cancel leaves its prior running state intact.
-	if is_instance_valid(ui.get_node_or_null("RestOptions")):
+	if not available or ui.clock_step_active:
 		return
 	# A pending refresh must also drain when time is paused immediately after
 	# a settlement, or after the player closes a filter/input popup.
 	if not ui.clock_running:
 		ui._flush_live_page_refresh()
 		return
-	# Night is a time of day, not a forced pause. The calendar owns midnight
-	# rollover and awake-time penalties; manual time runs around the clock.
-	# All screens advance one full round-sized step. Same game-time rate,
-	# no five-round bursts on ordinary career pages.
-	var quantum := 3
-	# MAX waits for the current three-minute transaction to settle before starting another.
+	# MAX has a zero interval. Each iteration admits one ordered transaction.
 	if ui._flush_live_page_refresh(): return
-	var rate: float = ui.clock_playback.normalize_ordinary_clock()
-	if rate==ClockRates.CLOCK_MAX_SPEED:
-		run_clock_step(quantum,true)
-		return
-	var interval := ClockRates.step_interval(quantum,rate)
-	ui.clock_accumulator = minf(ui.clock_accumulator + delta, interval * 2.0)
 	if ui.clock_accumulator < interval:
 		return
 	ui.clock_accumulator -= interval
@@ -166,8 +183,7 @@ func idle_segment_committed(stamp: int) -> void:
 		_minute_sample_frame=Engine.get_frames_drawn()
 		_minute_start_us=Time.get_ticks_usec()
 		return
-	# An event can split a transaction into 1+2 or 2+1. Make each confirmed
-	# minute available immediately, but measure only a whole batch.
+	# A split transaction presents its minutes as one settled batch.
 	var minutes := stamp-_minute_sample_stamp
 	if minutes<IDLE_DISPLAY_BATCH: return
 	var now := Time.get_ticks_usec()
@@ -240,9 +256,9 @@ func draw_idle_minute() -> void:
 func run_clock_step(minutes: int,smooth: bool=false) -> void:
 	if ui.clock_step_active or ui._player_boundary_pending or ui.closing_career or ui.career.is_empty(): return
 	ui.clock_step_active=true
-	var idle_max: bool = ui.clock_playback.normalize_ordinary_clock()==ClockRates.CLOCK_MAX_SPEED
+	ui.clock_playback.normalize_ordinary_clock()
 	begin_idle_minutes()
-	await ui._advance_clock(minutes,false,[],smooth,true,Callable(ui,"_idle_segment_committed"),Callable(),idle_max)
+	await ui._advance_clock(minutes,false,[],smooth,true,Callable(),Callable(),true)
 	ui.clock_step_active=false
 	ui._npc_party_tick()
 	# The pending-step caption must clear even if no further tick is scheduled.

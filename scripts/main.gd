@@ -4178,8 +4178,7 @@ func _max_clock_running() -> bool:
 	return clock_running and clock_speed==ClockRates.CLOCK_MAX_SPEED and not is_instance_valid(role_choice_window) and not has_node("RestOptions")
 
 func _process(delta: float) -> void:
-	_max_pacing.update(_max_clock_running())
-	clock_idle.tick(delta)
+	clock_idle.paint(delta)
 
 
 func _await_player_boundary() -> bool:

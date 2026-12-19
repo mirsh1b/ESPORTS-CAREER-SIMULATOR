@@ -312,6 +312,9 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if busy.has(worker): observations[worker]="RESERVED_OR_PLAYING"
 	# Minute is fixed throughout this arrival tick; NPC state is still live.
 	var window:=Activity.ranked_window(day,minute)
+	if dispatch!=null and dispatch.aim.rolls!=null:
+		var prepared: Array=dispatch.aim.rolls.at(day,minute).get("ranked",[])
+		if not prepared.is_empty(): window.arrivals=prepared[(minute%60)/STEP]
 	var inputs:=_scan_inputs(c,day,minute,true)
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	for person in c.get("faceit_players",[]):

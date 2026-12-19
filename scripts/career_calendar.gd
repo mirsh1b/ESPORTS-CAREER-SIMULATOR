@@ -300,6 +300,7 @@ class _ClockFrame:
 # The MAX clock owns this cache. Reuse only roster layout and deterministic
 # arrival slots. Never retain availability, waiting lists or decisions.
 class AimSchedule:
+	var rolls: RefCounted
 	var roster: Array = []
 	var positions: Dictionary = {}
 	var profiles: Dictionary = {}
@@ -465,6 +466,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		max_frame = dispatch.frame if dispatch!=null else _ClockFrame.new()
 		max_frame.begin()
 		tree.process_frame.connect(max_frame.begin)
+		if dispatch!=null and dispatch.aim.rolls!=null and dispatch.prepare(c):
+			dispatch.aim.rolls.request(int(c["day"]),int(s["minute"]),dispatch.aim.ids)
 	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.
 	# Mutable team and personal schedules must still be read at every step.

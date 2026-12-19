@@ -1303,6 +1303,9 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	# Manual MAX advances by just one poll. Build on that first scan too,
 	# then reuse only the ordered slot numbers for the same absolute hour.
 	var building: bool=adjacent and not grouped
+	var prepared_minutes: Dictionary={}
+	if building and dispatch.aim.rolls!=null:
+		prepared_minutes=dispatch.aim.rolls.at(day,minute).get("aim",{})
 	var wrapped: bool=adjacent and now==hour_start and dispatch.aim.hour==hour_start-60
 	var tail: Dictionary={}
 	if wrapped:
@@ -1323,7 +1326,8 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 			# Learn the deterministic due slot on the first normal scan.
 			# Include waiters too: they can leave before their own arrival.
 			slot+=1
-			arrival=Activity.life_roll(p,day,salt,60)
+			arrival=int(prepared_minutes.get(id,-1))
+			if arrival<0: arrival=Activity.life_roll(p,day,salt,60)
 			minute_rolls[id]=arrival
 			var poll:=arrival+posmod(-arrival,RANKED_POLL_MINUTES)
 			if not buckets.has(poll): buckets[poll]=[]

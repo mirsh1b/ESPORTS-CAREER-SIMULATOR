@@ -14,11 +14,16 @@ const LinkGroups = preload("res://scripts/link_group_store.gd")
 const FaceitUI = preload("res://scripts/faceit_ui.gd")
 
 var ui: Control
-var _max_aim_schedule := Calendar.AimSchedule.new()
+var _clock_schedule := Calendar.AimSchedule.new()
+var _next_online_sample_ms := 0
+
+func _exit_tree() -> void:
+	if _clock_schedule.rolls!=null: _clock_schedule.rolls.close()
 
 
 func _init(scene: Control) -> void:
 	ui = scene
+	_clock_schedule.rolls=preload("res://scripts/calendar/arrival_rolls.gd").new()
 
 
 func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
@@ -42,7 +47,7 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	var dispatch: Variant = null
 	if idle_max:
 		dispatch=Calendar.DispatchIndex.new()
-		dispatch.aim=_max_aim_schedule
+		dispatch.aim=_clock_schedule
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
 	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,{},settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch)
 	# If pause/speed changed while the cooperative step was yielding, let the
@@ -52,9 +57,6 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	var social_started := Time.get_ticks_usec()
 	var post_slice:=Time.get_ticks_usec()
 	Aim.expire(ui.career)
-	# Search publishes elapsed time and the pool together, after dispatch.
-	if not ui.queue_clock_advancing:
-		ui._refresh_queue_count(false)
 	FaceitRules.process_dm_offer(ui.career)
 	if not occupied and not ui.match_busy and not ui.activity_busy and not ui.planner_running and not ui.room_open and ui.npc_party_host.is_empty():
 		FaceitRules.process_reciprocal_invite(ui.career,ui.party_ids)
@@ -69,13 +71,21 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if not ui.match_busy:
 		ui._prune_guest_party()
 		if ui.has_meta(CaptainLFG.LiveKey): CaptainLFG.tick(ui,occupied)
-		ui._refresh_queue_action()
+	# Publish the final stamp only after the calendar and social changes agree.
+	if ui.clock_step_active: ui._idle_segment_committed(ui._live_page_stamp())
+	# An active search publishes elapsed time and queue size together.
+	if not ui.queue_clock_advancing: ui._refresh_queue_count(false)
+	if not ui.match_busy: ui._refresh_queue_action()
 	# The social transaction is complete. Let the renderer catch up before
 	# optional presentation work, never between dependent social mutations.
 	if smooth and Time.get_ticks_usec()-social_started>=4000:
 		await ui.get_tree().process_frame
+	# Keep the last complete projection between MAX samples.
 	if ui.active_page=="FACEIT":
-		await FaceitUI.refresh_online(ui,true)
+		var fast: bool=ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0
+		if not fast or Time.get_ticks_msec()>=_next_online_sample_ms:
+			await FaceitUI.refresh_online(ui,true)
+			_next_online_sample_ms=Time.get_ticks_msec()+250
 	if refresh_clock:
 		ui._refresh_clock(false)
 	if ui.active_page=="CYBERSHOKE" and ui.activity_name!="END DAY / SLEEP":

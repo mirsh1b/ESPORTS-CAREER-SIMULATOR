@@ -489,6 +489,7 @@ static func ranked_time_factor(minute: int) -> float:
 # Per-scan values depend only on this timestamp. Never hold a reference
 # to a live player across queue yields or cache a decision to join.
 class RankedWindow:
+	var arrivals: Dictionary = {}
 	var day: int
 	var minute: int
 	var time_factor: float
@@ -661,7 +662,8 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if reaction=="CHASE": chance *= 1.35
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,window.arrival,100,prefix)<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.
-	var roll:=life_roll(p,day,window.arrival,10000,prefix)
+	var roll:=int(window.arrivals.get(id,-1))
+	if roll<0: roll=life_roll(p,day,window.arrival,10000,prefix)
 	# Defer the window lookup until the original roll could actually win.
 	var threshold:=clampf(chance*100.0*preference,0.0,8500.0)
 	if roll>=roundi(threshold): return false

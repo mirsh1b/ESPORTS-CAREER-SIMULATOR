@@ -5,6 +5,7 @@ const RatingV2 = preload("res://scripts/match_rating_v2.gd")
 # No fabricated starting followers; real settled matches earn recognition.
 const TOP_LIMIT := 300
 const MAX_RESPECT := 8.0
+static var live_preflight_enabled := OS.get_environment("NR_LIVE_FOLLOW_PREFLIGHT")!="0"
 
 static func key(c: Dictionary,id: String) -> String:
 	return "you:"+str(c.get("faceit_accounts",{}).get("active","main")) if id=="you" else id
@@ -105,6 +106,9 @@ static func match_ranks(c: Dictionary,result: Dictionary,reward_only: bool = fal
 		var minimum := minimum_rating(RatingV2.version_of(row)) if reward_only else 1.30
 		if not float(row.get("rating",0.0))<minimum:
 			wanted[str(row.get("id",""))]=true
+	return _match_ranks_for(c,wanted)
+
+static func _match_ranks_for(c: Dictionary,wanted: Dictionary) -> Dictionary:
 	if wanted.is_empty(): return {}
 	var scan:=_RankScan.new()
 	scan.wanted=wanted
@@ -164,6 +168,9 @@ static func _owner(id: String) -> String:
 			return "npc_"+parts[2]
 	return "you" if id.begins_with("you:") else id
 
+static func _follow_roll(day: int,seed: int,target: String,source: String) -> float:
+	return float(posmod(("%d/%d/%s/%s/follow" % [day,seed,target,source]).hash(),100000))/100000.0
+
 static func follows(c: Dictionary,target: String,source: String) -> bool:
 	return graph(c).get(target,{}).has(source)
 
@@ -218,8 +225,65 @@ static func observe(c: Dictionary,result: Dictionary,eligible: Dictionary,day: i
 				continue
 			if follows(c,target,source_id):
 				continue
-			var roll := float(posmod(("%d/%d/%s/%s/follow" % [day,seed,target,source_id]).hash(),100000))/100000.0
+			var roll := _follow_roll(day,seed,target,source_id)
 			var adjusted := probability*(1.0 if int(other.get("team",0))==int(row.get("team",0)) else 0.65)
 			if roll<adjusted and set_follow(c,target,source_id,true,day) and id=="you":
 				gained.append(source_id)
+	return gained
+
+# Only post-settlement LIVE uses this preflight. Rank 1 is the most visible
+# rank under chance(); a deterministic pair whose existing draw cannot win
+# there cannot earn a follow at any actual rank. No draw or outcome changes.
+# Carry surviving pair draws into publication instead of hashing them twice.
+static func observe_live(c: Dictionary,result: Dictionary,day: int) -> Array:
+	if not live_preflight_enabled: return observe(c,result,match_ranks(c,result,true),day)
+	var board: Array=result.get("scoreboard",[])
+	var rounds:=int(result.get("round_count",result.get("rounds",[]).size()))
+	if board.size()!=10 or rounds<12: return []
+	var best: float=-1.0
+	for row in board:
+		var rating:=float(row.get("rating",0.0))
+		if not is_finite(rating): return observe(c,result,match_ranks(c,result,true),day)
+		best=maxf(best,rating)
+	var seed:=int(result.get("seed",0))
+	var social: Dictionary=c.get("faceit_social",{})
+	var current_edges:=graph(c)
+	var wanted: Dictionary={}
+	var contenders: Array=[]
+	for row in board:
+		var id:=str(row.get("id",""))
+		var rating:=float(row.get("rating",0.0))
+		var version:=RatingV2.version_of(row)
+		var side:=int(row.get("team",0))
+		var won:=bool(result.get("won",false))==(side==0)
+		var mvp:=is_equal_approx(rating,best)
+		var ceiling:=chance(1,rating,won,mvp,rounds,version)
+		if ceiling<=0.0: continue
+		var target:=key(c,id)
+		var physical:=_owner(target)
+		var existing: Variant=current_edges.get(target,{})
+		if not existing is Dictionary: return observe(c,result,match_ranks(c,result,true),day)
+		var pairs: Array=[]
+		for other in board:
+			var source:=str(other.get("id",""))
+			if source=="you" or _owner(source)==physical or existing.has(source): continue
+			if id=="you" and (source in social.get("blocked",[]) or source in social.get("muted",[])): continue
+			var scale:=1.0 if int(other.get("team",0))==side else 0.65
+			var roll:=_follow_roll(day,seed,target,source)
+			if roll<ceiling*scale: pairs.append([source,roll,scale])
+		if pairs.is_empty(): continue
+		wanted[id]=true
+		contenders.append([id,target,rating,version,won,mvp,pairs])
+	if wanted.is_empty(): return []
+	var ranks_now:=_match_ranks_for(c,wanted)
+	var gained: Array=[]
+	# Preserve the original scoreboard traversal order at both sides of
+	# each edge. The rank probe does not mutate career state or following.
+	for contender in contenders:
+		var id: String=contender[0]
+		var probability:=chance(int(ranks_now.get(id,0)),contender[2],contender[4],contender[5],rounds,contender[3])
+		if probability<=0.0: continue
+		for pair in contender[6]:
+			if float(pair[1])<probability*float(pair[2]) and set_follow(c,contender[1],pair[0],true,day) and id=="you":
+				gained.append(pair[0])
 	return gained

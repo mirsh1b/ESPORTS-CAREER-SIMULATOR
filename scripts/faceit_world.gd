@@ -2419,7 +2419,7 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		Attributes.practice(person, str(result["map"]), str(row["role"]), float(row["rating"]), true,"FACEIT",result["rounds"].size(),day)
 		Form.update(person,"MATCH",day,float(row["rating"]),bool(entry["won"]),result["rounds"].size(),true)
 		NPCParties.record_ranked(person,1 if bool(entry["won"]) else -1,day)
-	Followers.observe(career,result,Followers.match_ranks(career,result,true),day)
+	Followers.observe_live(career,result,day)
 	var social_rng := RandomNumberGenerator.new()
 	social_rng.seed = int(result.get("seed",day*739391))
 	Chemistry.record(career,result,day)

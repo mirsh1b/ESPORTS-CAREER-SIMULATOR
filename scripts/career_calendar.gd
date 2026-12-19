@@ -303,12 +303,22 @@ class AimSchedule:
 	var ids: Array = []
 	var hour := -1
 	var due: Dictionary = {}
+	var minute_rolls: Dictionary = {}
+	var roll_day := -1
+	var roll_salt := ""
+	var roll_seed := ""
+	var roll_poll := -1
 
 	func bind_roster(ordered_ids: Array) -> void:
 		if ids==ordered_ids: return
 		ids=ordered_ids
 		hour=-1
 		due={}
+		minute_rolls={}
+		roll_day=-1
+		roll_salt=""
+		roll_seed=""
+		roll_poll=-1
 
 # Single-writer, one advance only. Keep the physical roster and positions,
 # never a decision, selected FACEIT account, availability or saved field.

@@ -17,6 +17,7 @@ const MAX_WAIT_MINUTES := Policy.MAX_WAIT_MINUTES
 const STATUS := "QUEUED FOR FACEIT"
 const DECLINE_COOLDOWN := 30
 const _EMPTY_ENTRY := {} # Read-only fallback, never inserted into the registry.
+static var _probe_booked_before_intent := OS.get_environment("NR_QUEUE_BOOKED_BEFORE_INTENT")=="1"
 
 const _STATE_TEMPLATE := {"entries":{},"cooldown":{},"tick":-1,"serial":0,"joined":0,"withdrawn":0,"offers":0,"declined":0,"matched":0,"human":{},"last_player_declines":0}
 
@@ -179,6 +180,41 @@ static func _indexed_owner(c: Dictionary,id: String,dispatch: Variant) -> Dictio
 		return players[slot]
 	return Accounts.owner(c,id)
 
+# These lookups describe the current read-only inputs, not candidate
+# eligibility. The authoritative queue still validates every existing entry.
+# Neither this view nor its party/fixture sources may survive a frame yield.
+class _ScanInputs:
+	var bans: Variant
+	var bans_after: int
+	var no_worker_jobs := false
+	var probe_booked := false
+	var sleep_guard: Variant
+	var fixtures: Activity.FixtureView
+
+static func _scan_inputs(c: Dictionary,day: int,minute: int,arrivals: bool) -> _ScanInputs:
+	var result:=_ScanInputs.new()
+	var moderation: Variant=c.get("faceit_moderation",_EMPTY_ENTRY)
+	if moderation is Dictionary:
+		var rows: Variant=moderation.get("bans")
+		result.bans=rows if rows is Dictionary else _EMPTY_ENTRY
+	result.bans_after=maxi(0,int(c.get("day",1)) if day<0 else day)
+	result.fixtures=Activity.fixture_view(minute)
+	if arrivals:
+		var service: Variant=c.get("darknet_service",_EMPTY_ENTRY)
+		var jobs: Variant=service.get("npc_active",_EMPTY_ENTRY) if service is Dictionary else null
+		result.no_worker_jobs=jobs is Dictionary and jobs.is_empty()
+		result.sleep_guard=Activity.sleep_guard(c,day)
+		# Historical/unclocked callers retain their established probe order.
+		result.probe_booked=_probe_booked_before_intent and day>=1 and bool(c.get("clock_faceit_v2",false)) and Activity.commitment_probe_readonly(c,day)
+	return result
+
+static func _scan_banned(c: Dictionary,id: String,day: int,inputs: _ScanInputs) -> bool:
+	if not inputs.bans is Dictionary: return Moderation.banned(c,id,day)
+	if inputs.bans.is_empty(): return false
+	# ban_until returns 0 unless the expiry is both in the future and
+	# positive. Keep account aliases resolved on every actual lookup.
+	return int(inputs.bans.get(Moderation.identity(id),0))>inputs.bans_after
+
 static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null) -> void:
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
@@ -235,15 +271,19 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		# are intentionally evaluated only once per fifteen minutes.
 		var cleanup_started := Time.get_ticks_usec()
 		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
+		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
 		for id in entries.keys():
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
+				inputs=null
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
 				if indexed: indexed=dispatch.prepare(c)
+				inputs=_scan_inputs(c,day,minute,false)
 			if id in pending: continue
-			var person := _indexed_owner(c,str(id),dispatch) if indexed else Accounts.owner(c,str(id))
-			if Moderation.banned(c,str(id),day) or not Activity.can_play(c,person,day,minute):
-				_leave_owner(s,str(id),now)
+			var owner_key:=str(id)
+			var person := _indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
+			if _scan_banned(c,owner_key,day,inputs) or not Activity.can_play(c,person,day,minute,false,inputs.fixtures):
+				_leave_owner(s,owner_key,now)
 		if staged:
 			var current := state(c)
 			if current!=original:
@@ -267,13 +307,14 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if busy.has(worker): observations[worker]="RESERVED_OR_PLAYING"
 	# Minute is fixed throughout this arrival tick; NPC state is still live.
 	var window:=Activity.ranked_window(day,minute)
-	var pending_sleep: Variant=Activity.sleep_guard(c,day)
+	var inputs:=_scan_inputs(c,day,minute,true)
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	for person in c.get("faceit_players",[]):
 		if tree != null and Time.get_ticks_usec()>=deadline:
+			inputs=null
 			await tree.process_frame
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
-			pending_sleep=Activity.sleep_guard(c,day)
+			inputs=_scan_inputs(c,day,minute,true)
 		var id := str(person.get("id",""))
 		if id.is_empty() or busy.has(id) or preparing.has(id): continue
 		if profile_enabled:
@@ -283,17 +324,17 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if existing: seen[id]=true
 		var tracked:=contracts.has(id)
 		var known:=existing or cooldown.has(id)
-		# A fresh sleeper cannot join. Skip the read-only ban lookup too,
-		# but keep diagnostics, existing entries and work observations exact.
-		if not known and not tracked and not profile_enabled and Activity.sleep_blocks_arrival(c,person,day,minute,pending_sleep): continue
-		var banned := Moderation.banned(c,id,day)
+		# Fresh sleepers and people without FACEIT accounts cannot join.
+		# Preserve existing entries, tracked/diagnostic reason priorities.
+		if not known and not tracked and not profile_enabled and (bool(person.get("faceit_no_account",false)) or Activity.sleep_blocks_arrival(c,person,day,minute,inputs.sleep_guard)): continue
+		var banned := _scan_banned(c,id,day,inputs)
 		if known:
 			var availability: String=""
 			if banned:
 				if existing: _leave_owner(s,id,now)
 				if tracked: observations[id]="BANNED"
 			else:
-				availability=Activity.ranked_status(c,person,day,minute) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute) else "BLOCKED")
+				availability=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute,false,inputs.fixtures) else "BLOCKED")
 				if availability!="ONLINE":
 					if existing: _leave_owner(s,id,now)
 					if tracked: observations[id]=availability
@@ -305,14 +346,22 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if banned or bool(person.get("faceit_no_account",false)):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
 			continue
+		var commitment_clear:=false
+		if inputs.probe_booked and not tracked and not profile_enabled:
+			# Real commitments take precedence over voluntary ranked intent.
+			# This query cannot initialize a team plan in this slice. A
+			# nonstandard "ONLINE" reservation still uses the original path.
+			var booked:=Activity.commitment(c,person,day,minute,false,false,inputs.fixtures)
+			if not booked.is_empty() and booked!="ONLINE": continue
+			commitment_clear=booked.is_empty()
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
-		if not Activity._wants_ranked_in_window(person,window) and not DarknetWork.wants_work(c,id,day,minute):
+		if not Activity._wants_ranked_in_window(person,window,id) and (inputs.no_worker_jobs or not DarknetWork.wants_work(c,id,day,minute)):
 			if tracked: observations[id]="NO_INTENT"
 			continue
 		if profile_enabled:
 			profile["availability_checks"] = int(profile.get("availability_checks",0))+1
-		var status:=Activity.ranked_status(c,person,day,minute) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute) else "BLOCKED")
+		var status:=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute,false,inputs.fixtures,commitment_clear) else "BLOCKED")
 		if status!="ONLINE":
 			if tracked: observations[id]=status
 			continue

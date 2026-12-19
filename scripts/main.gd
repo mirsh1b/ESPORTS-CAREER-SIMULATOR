@@ -231,6 +231,13 @@ var morning_committed_stamp := -1
 var morning_display_stamp := -1.0
 var morning_motion := MorningSkipSpeed.new()
 var morning_last_drawn := -1
+# Optional wall-time diagnostics. No probe writes or timers when disabled.
+var _morning_ui_trace: Dictionary = {}
+# A localized date only changes when the displayed day or language changes;
+# the digit path and both real clock labels share this presentation cache.
+var _clock_date_day := -1
+var _clock_date_language := ""
+var _clock_date_caption := ""
 const ROOM_CLOCK_SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
 const CLOCK_MINUTES_PER_SECOND := 5.0
 var clock_running := false
@@ -1335,10 +1342,17 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		return
 	if section_key=="CALENDAR" and planner_running and id!="PLAN":
 		return
-	if section_key=="CALENDAR" and id=="WEEK" and not match_busy and not activity_busy and not planner_running:
-		if bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"]):
-			_build_calendar_month(page_sections[id])
 	var next_section: Control = page_sections[id]
+	if section_key=="CALENDAR" and id=="WEEK":
+		if not match_busy and not activity_busy and not planner_running and (bool(get_meta("calendar_month_dirty",false)) or int(get_meta("calendar_month_rendered_day",-1))!=int(career["day"])):
+			_build_calendar_month(next_section)
+		elif next_section.has_meta("calendar_month_view_seed"):
+			# Use the view captured when the page opened, not live career
+			# state from the middle of a running calendar transaction.
+			var view: Dictionary = next_section.get_meta("calendar_month_view_seed")
+			next_section.remove_meta("calendar_month_view_seed")
+			_mount_calendar_month_view(next_section,view)
+			InterfaceUI.stabilize_layout(next_section)
 	if section_key=="TRAINING":
 		# A day/identity change may arrive just before a deferred clock refresh.
 		if reset_scroll and not _training_page_current():
@@ -1374,6 +1388,10 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		var section: Control = page_sections[key]
 		if key!=id and section.visible: Motion.reset(section)
 		section.visible = key==id
+	if section_key=="CALENDAR" and id=="TODAY" and morning_start_stamp>=0 and (section_changed or not reset_scroll):
+		# The hidden clock does not need continuous writes. Project the same
+		# settled presentation cursor before a newly revealed tab can paint.
+		_draw_morning_today_clock(_morning_visible_stamp())
 	for key in page_section_buttons:
 		var button: Button = page_section_buttons[key]
 		button.set_pressed_no_signal(key==id)
@@ -5705,20 +5723,16 @@ func _refresh_clock(refresh_faceit_population: bool=true) -> void:
 		AimUI.refresh_cups(self)
 
 
-func _refresh_sleep_progress_ui(draw_clock: bool) -> void:
-	# An incompletely initialized career is not a running clock.
+func _refresh_sleep_progress_ui() -> void:
+	# The continuous minute presenter already owns both real clock labels.
+	# Don't repeat its paint at the boundary of each outer slice.
 	if career.is_empty() or not career.has("day"):
 		return
 	var s := Calendar.state(career)
-	# Clock labels are driven by the lightweight display path every frame.
-	# If no animated timestamp is active, refresh the settled clock directly;
-	# activity progress still has to be visible without rebuilding the page.
-	if draw_clock:
-		if morning_start_stamp>=0:
-			_draw_morning_clock(true)
-		else:
-			var minute := int(s["minute"])
-			_refresh_global_time_status(minute,_playing_room(),minute>=Calendar.NIGHT or minute<Calendar.MORNING)
+	if morning_start_stamp<0:
+		# A standalone status refresh has no animated owner to paint it.
+		var minute := int(s["minute"])
+		_refresh_global_time_status(minute,_playing_room(),minute>=Calendar.NIGHT or minute<Calendar.MORNING)
 	_refresh_calendar_dashboard(s,morning_start_stamp<0)
 	_refresh_strain_meters()
 	if active_page=="CS_UPDATES" and int(get_meta("cs_updates_day",-1))!=int(career.get("day",1)):
@@ -6033,7 +6047,7 @@ func _build_clock_controls(parent: Control, global: bool = false) -> void:
 			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 			button.clip_text = false
 			button.custom_minimum_size = Vector2(52 if maximum else 32, 36)
-			button.tooltip_text = ("Максимальная скорость компьютера: без искусственных задержек, все события сохраняются.") if maximum else (("Скорость перехода к утру ")+speed_caption)
+			button.tooltip_text = ("Без искусственных задержек и пропуска событий. При смене дня часы могут ненадолго остановиться.") if maximum else (("Скорость перехода к утру ")+speed_caption)
 			button.set_meta("morning_speed", speed)
 			morning_speed_buttons.append(button)
 			morning_controls.add_child(button)
@@ -6109,8 +6123,19 @@ func _dm_speed_supported(speed: float) -> bool:
 
 func _time_activity_caption() -> String:
 	if _morning_requested:
-		return "ЗАВЕРШЕНИЕ ШАГА" if _morning_stop_requested() else "ПЕРЕМОТКА ДО 08:00"
+		if _morning_stop_requested(): return "ЗАВЕРШЕНИЕ ШАГА"
+		if morning_target_stamp>=0 and morning_committed_stamp>=morning_target_stamp:
+			return "ПОДВОДИМ ИТОГИ"
+		return "ПЕРЕМОТКА ДО 08:00"
 	return _t(activity_name)
+
+func _clock_display_date(day: int) -> String:
+	if day!=_clock_date_day or ui_language!=_clock_date_language:
+		_clock_date_day=day
+		_clock_date_language=ui_language
+		_clock_date_caption=Calendar.display_date(day,ui_language)
+	return _clock_date_caption
+
 
 func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, display_day: int = -1) -> void:
 	if not career.has("day"): return
@@ -6128,7 +6153,7 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
 	# A speed change or save notification must not jump the visual clock ahead.
 	if display_day<1 and activity_busy and activity_name=="END DAY / SLEEP" and morning_start_stamp>=0:
-		var shown := clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
+		var shown := _morning_visible_stamp()
 		display_day=floori(float(shown)/1440.0)+1
 		minute=posmod(shown,1440)
 		night=minute>=Calendar.NIGHT or minute<Calendar.MORNING
@@ -6168,7 +6193,7 @@ func _refresh_global_time_status(minute: int, room_clock: bool, night: bool, dis
 		if global_clock_status.tooltip_text!=save_hint: global_clock_status.tooltip_text=save_hint
 		# Use the same one-based day as the visible date, including an interpolated midnight.
 		var day := maxi(1,int(career["day"]) if display_day<1 else display_day)
-		var caption := "%s  %s · День карьеры %d  ·  %s" % [Calendar.display_date(day,ui_language), Calendar.clock_text(minute), day, status]
+		var caption := "%s  %s · День карьеры %d  ·  %s" % [_clock_display_date(day), Calendar.clock_text(minute), day, status]
 		if global_clock_status.text!=caption: global_clock_status.text=caption
 
 
@@ -6667,7 +6692,8 @@ func _visible_idle_stamp() -> int:
 func _display_calendar_minute(stamp: int) -> void:
 	var day := floori(float(stamp)/1440.0)+1
 	var minute := posmod(stamp,1440)
-	calendar_status_label.text=Calendar.display_date(day,ui_language)+"  "+Calendar.clock_text(minute)
+	var caption := _clock_display_date(day)+"  "+Calendar.clock_text(minute)
+	if calendar_status_label.text!=caption: calendar_status_label.text=caption
 	_calendar_dashboard_time_rail(minute)
 
 func _begin_idle_minutes() -> void:
@@ -7324,42 +7350,90 @@ func _morning_wait_seconds(speed: float, elapsed_usec: int) -> float:
 	return MorningSkipSpeed.wait_seconds(speed,match_pacing_scale,elapsed_usec)
 
 
+func _morning_trace_mark() -> int:
+	return Time.get_ticks_usec() if not _morning_ui_trace.is_empty() else 0
+
+
+func _morning_trace_phase(phase: String, started: int) -> void:
+	if started==0: return
+	var parts: Dictionary = _morning_ui_trace["phase_us"]
+	parts[phase]=int(parts.get(phase,0))+Time.get_ticks_usec()-started
+
+
+func _morning_trace_finish(outcome: String) -> void:
+	if _morning_ui_trace.is_empty(): return
+	_morning_ui_trace["outcome"]=outcome
+	# The existing "speed" field is the entry selection; controls can change
+	# it in flight. Record the terminal selection without mislabeling a run.
+	_morning_ui_trace["end_speed"]=MorningSkipSpeed.caption(morning_speed)
+	_morning_ui_trace["elapsed_us"]=Time.get_ticks_usec()-int(_morning_ui_trace["started_us"])
+	_morning_ui_trace["ready"]=not _morning_requested and not activity_busy
+	if _morning_ui_trace.has("from_stamp"):
+		_morning_ui_trace["end_stamp"]=_live_page_stamp()
+	_morning_ui_trace.erase("started_us")
+	print("MORNING_UI_TRACE "+JSON.stringify(_morning_ui_trace))
+	_morning_ui_trace.clear()
+
+
 func _morning_segment_committed(stamp: int) -> void:
 	# Called after a settled segment; the enclosing slice can return the
 	# same absolute stamp again. Keep the final clock strictly monotonic.
 	if morning_start_stamp<0 or stamp<=morning_committed_stamp: return
 	morning_committed_stamp=stamp
 	morning_motion.observe(stamp,Time.get_ticks_usec())
+	if not _morning_ui_trace.is_empty():
+		_morning_ui_trace["commits"]=int(_morning_ui_trace["commits"])+1
 
 
 func _animate_morning_clock(delta: float) -> void:
-	if morning_start_stamp<0: return
-	if _morning_stop_requested():
-		morning_display_stamp=float(morning_committed_stamp)
-	else:
-		var finishing := morning_committed_stamp>=morning_target_stamp
-		morning_display_stamp=morning_motion.frame_step(morning_display_stamp,morning_committed_stamp,delta,morning_speed,finishing)
+	if morning_start_stamp<0 or _morning_stop_requested(): return
+	morning_display_stamp=morning_motion.toward_arrival(morning_display_stamp,morning_committed_stamp,delta,morning_speed,morning_target_stamp)
 	_draw_morning_clock()
 
 
-func _draw_morning_clock(force: bool = false) -> void:
+func _morning_visible_stamp() -> int:
+	return clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
+
+
+func _draw_morning_clock(force: bool = false, terminal: bool = false) -> void:
 	if morning_start_stamp<0: return
-	var shown := clampi(floori(morning_display_stamp),morning_start_stamp,morning_committed_stamp)
+	var shown := _morning_visible_stamp()
 	if not force and shown==morning_last_drawn: return
+	if not _morning_ui_trace.is_empty() and shown!=morning_last_drawn:
+		var jump := shown-maxi(morning_start_stamp,morning_last_drawn)
+		_morning_ui_trace["paints"]=int(_morning_ui_trace["paints"])+1
+		var field := "terminal_snap_minutes" if terminal else "max_running_jump"
+		_morning_ui_trace[field]=maxi(int(_morning_ui_trace[field]),jump)
+		if not terminal and jump>MorningSkipSpeed.MAX_VISIBLE_STEP:
+			_morning_ui_trace["saturated_paints"]=int(_morning_ui_trace["saturated_paints"])+1
+		if posmod(shown,1440)==0:
+			_morning_ui_trace["midnights_drawn"]=int(_morning_ui_trace["midnights_drawn"])+1
+		if is_instance_valid(calendar_status_label) and not calendar_status_label.is_visible_in_tree():
+			_morning_ui_trace["hidden_today_draws_avoided"]=int(_morning_ui_trace["hidden_today_draws_avoided"])+1
+		if shown==morning_target_stamp and int(_morning_ui_trace["exact_target_us"])<0:
+			_morning_ui_trace["exact_target_us"]=Time.get_ticks_usec()-int(_morning_ui_trace["started_us"])
 	morning_last_drawn=shown
-	# The percentage, date and time must describe the same settled minute.
-	var limit := 100 if shown>=morning_target_stamp else 99
-	activity_progress=clampi(roundi(100.0*(shown-morning_start_stamp)/maxi(1,morning_target_stamp-morning_start_stamp)),0,limit)
+	# A committed clock reading is not yet a ready UI: social settlement,
+	# sleep credit and profile validation still have to complete. Keep the
+	# percentage below 100 until the existing ready path clears the status.
+	activity_progress=clampi(roundi(100.0*(shown-morning_start_stamp)/maxi(1,morning_target_stamp-morning_start_stamp)),0,99)
 	var day := floori(float(shown)/1440.0)+1
 	var minute := posmod(shown,1440)
 	_refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING,day)
-	if is_instance_valid(calendar_status_label):
-		var caption := Calendar.display_date(day,ui_language)+"  ·  "+Calendar.clock_text(minute)
-		if calendar_status_label.text!=caption: calendar_status_label.text=caption
-		_calendar_dashboard_time_rail(minute)
+	_draw_morning_today_clock(shown)
+
+
+func _draw_morning_today_clock(shown: int) -> void:
+	if not is_instance_valid(calendar_status_label) or not calendar_status_label.is_visible_in_tree():
+		return
+	var day := floori(float(shown)/1440.0)+1
+	var minute := posmod(shown,1440)
+	var caption := _clock_display_date(day)+"  ·  "+Calendar.clock_text(minute)
+	if calendar_status_label.text!=caption: calendar_status_label.text=caption
+	_calendar_dashboard_time_rail(minute)
 	if is_instance_valid(calendar_progress_label):
-		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress
-		if calendar_progress_label.text!=caption: calendar_progress_label.text=caption
+		var progress := _time_activity_caption()+"  ·  %d%%"%activity_progress
+		if calendar_progress_label.text!=progress: calendar_progress_label.text=progress
 
 
 func _morning_stop_requested() -> bool:
@@ -7368,10 +7442,8 @@ func _morning_stop_requested() -> bool:
 func _cancel_morning_skip() -> void:
 	if not _morning_requested or _morning_stop_requested(): return
 	_morning_cancel=true
-	# Stop animating immediately. Do not cut a scheduled match or a midnight
-	# settlement in half; the calendar acknowledges cancellation at its boundary.
-	morning_display_stamp=float(morning_committed_stamp)
-	_draw_morning_clock(true)
+	# Freeze the current visible minute while the real step safely finishes.
+	# The existing terminal write presents the final actually settled time.
 	_clock_control_feedback()
 
 func _release_morning_skip() -> void:
@@ -7384,6 +7456,11 @@ func _release_morning_skip() -> void:
 func _calendar_sleep() -> void:
 	if _morning_requested or _player_boundary_pending or Time.get_ticks_msec()<_morning_rearm_at: return
 	if not startup_complete or match_busy or activity_busy or planner_running or _morning_stop_requested() or _close_save_failed or career.is_empty(): return
+	if OS.get_environment("NR_MORNING_UI_TRACE")=="1":
+		_morning_ui_trace={"started_us":Time.get_ticks_usec(),"phase_us":{},"speed":MorningSkipSpeed.caption(morning_speed),
+			"commits":0,"paints":0,"max_running_jump":0,"saturated_paints":0,"terminal_snap_minutes":0,"midnights_drawn":0,
+			"hidden_today_draws_avoided":0,"deferred_month_mounts":0,"exact_target_us":-1}
+	var trace_at := _morning_trace_mark()
 	_morning_requested=true
 	clock_running=false
 	clock_accumulator=0.0
@@ -7391,11 +7468,14 @@ func _calendar_sleep() -> void:
 	if not await _await_player_boundary() or _morning_stop_requested():
 		_release_morning_skip()
 		_refresh_time_controls()
+		_morning_trace_finish("before_arm")
 		return
 	if _aim_booking_prompt(Calendar.minutes_to_morning(career),Callable(self,"_calendar_sleep")):
 		_release_morning_skip()
 		_refresh_time_controls()
+		_morning_trace_finish("booking_prompt")
 		return
+	_morning_trace_phase("admission",trace_at)
 	activity_return_page = active_page
 	var minutes := Calendar.minutes_to_morning(career)
 	activity_busy = true
@@ -7403,6 +7483,9 @@ func _calendar_sleep() -> void:
 	activity_progress = 0
 	morning_start_stamp=_live_page_stamp()
 	morning_target_stamp=morning_start_stamp+minutes
+	if not _morning_ui_trace.is_empty():
+		_morning_ui_trace["from_stamp"]=morning_start_stamp
+		_morning_ui_trace["target_stamp"]=morning_target_stamp
 	morning_committed_stamp=morning_start_stamp
 	morning_display_stamp=float(morning_start_stamp)
 	morning_motion=MorningSkipSpeed.new()
@@ -7411,17 +7494,22 @@ func _calendar_sleep() -> void:
 	# A brief, cancellable window before leaving the party or changing pages.
 	# MAX still adds no per-step pacing delay.
 	var arm_at := Time.get_ticks_msec()+MORNING_CANCEL_WINDOW_MS
+	trace_at=_morning_trace_mark()
 	while not _morning_stop_requested() and Time.get_ticks_msec()<arm_at:
 		await get_tree().process_frame
+	_morning_trace_phase("cancel_window",trace_at)
 	if _morning_stop_requested():
 		_release_morning_skip()
 		activity_busy=false
 		activity_name=""
 		activity_return_page=""
 		_refresh_clock(false)
+		_morning_trace_finish("cancel_before_advance")
 		return
+	trace_at=_morning_trace_mark()
 	_leave_party_for_sleep()
 	_show_page(active_page if faceit_workspace else "CALENDAR")
+	_morning_trace_phase("open_view",trace_at)
 	var remaining := minutes
 	var sleep_start := ""
 	var slept_minutes := 0
@@ -7442,7 +7530,9 @@ func _calendar_sleep() -> void:
 		# At MAX, share the live frame budget with nested calendar jobs. A
 		# round that already yielded must not pay for the previous frame again.
 		var skip_max := morning_speed==MorningSkipSpeed.MAXIMUM
+		trace_at=_morning_trace_mark()
 		await _advance_clock(step,sleeping,[],true,false,Callable(self,"_morning_segment_committed"),stop,skip_max)
+		_morning_trace_phase("calendar_and_social_wait",trace_at)
 		var after := _live_page_stamp()
 		var elapsed := after - before
 		if elapsed<=0: break
@@ -7450,21 +7540,27 @@ func _calendar_sleep() -> void:
 			slept_minutes += elapsed
 		remaining -= elapsed
 		_morning_segment_committed(after)
-		# The finishing slice snaps and draws once below without yielding.
-		# Refresh other panels here, not an intermediate clock frame.
-		_refresh_sleep_progress_ui(remaining > 0 and not _morning_stop_requested())
+		# Refresh other panels after settlement, not another clock frame
+		# that repeats the same visible minute.
+		trace_at=_morning_trace_mark()
+		_refresh_sleep_progress_ui()
+		_morning_trace_phase("refresh_view",trace_at)
 		if remaining > 0 and not _morning_stop_requested():
 			# Simulation work counts toward pacing instead of paying a fixed
 			# delay on top of it. Never skip or enlarge a simulation step.
+			trace_at=_morning_trace_mark()
 			var wait_seconds := _morning_wait_seconds(morning_speed,Time.get_ticks_usec()-step_started)
 			if wait_seconds > 0.0:
 				await get_tree().create_timer(wait_seconds).timeout
 			elif Engine.get_process_frames()==frame_started:
 				# Fast slices still yield once; expensive slices already yielded.
 				await get_tree().process_frame
+			_morning_trace_phase("pacing_wait",trace_at)
+	trace_at=_morning_trace_mark()
+	var outcome := "cancel_after_advance" if _morning_stop_requested() else ("complete" if remaining<=0 else "no_progress")
 	# Snap only the presentation to the final, actually committed timestamp.
 	morning_display_stamp=float(morning_committed_stamp)
-	_draw_morning_clock(true)
+	_draw_morning_clock(true,true)
 	_release_morning_skip()
 	# A daytime stop is not a nap. Award only the fully settled night minutes.
 	if slept_minutes > 0:
@@ -7473,6 +7569,8 @@ func _calendar_sleep() -> void:
 			DynamicCareer.activity(career, "SLEEP")
 		Calendar.record(career, "SLEEP", sleep_start, "%d min" % slept_minutes)
 	_finish_activity()
+	_morning_trace_phase("finalize_and_restore_view",trace_at)
+	_morning_trace_finish(outcome)
 
 
 # Old button callbacks must not edit a date that has elapsed or a date
@@ -7800,10 +7898,11 @@ func _calendar_clock_revision() -> int:
 
 # Recreate only the month panel when a plan changes. The live editor and
 # its spin boxes remain mounted, preserving focus and unsaved draft values.
-func _build_calendar_month(week_page: Control) -> void:
+func _build_calendar_month(week_page: Control, defer_controls: bool = false) -> void:
 	for child in week_page.get_children():
 		week_page.remove_child(child)
 		child.queue_free()
+	if week_page.has_meta("calendar_month_view_seed"): week_page.remove_meta("calendar_month_view_seed")
 	set_meta("calendar_month_dirty",false)
 	set_meta("calendar_month_rendered_day",int(career["day"]))
 	var s := Calendar.state(career)
@@ -7874,13 +7973,18 @@ func _build_calendar_month(week_page: Control) -> void:
 		rows.append({"day":day,"number":int(Calendar.Dates.date(day)["day"]),"weekday":Calendar.Dates.weekday(day),"short":Calendar.weekday_text(day,ui_language),"date":Calendar.display_date(day,ui_language),"events":events,"details":details,"matches":int(scheduled.get("matches",0)),"training":scheduled.get("training",[]).size(),"dm":int(scheduled.get("dm_minutes",0)),"aim":int(scheduled.get("aim_duels",0)),"workload":estimate,"can_edit":licensed,"draft":licensed and day>=today and planner_drafts.has(str(day))})
 	var preview_day:=int(get_meta("calendar_mail_preview",planner_day))
 	if has_meta("calendar_mail_preview"): remove_meta("calendar_mail_preview")
-	MonthUI.build(week_page,Calendar.Dates.month_title(today,ui_language),ui_language=="ru",today,preview_day,rows,match_busy or activity_busy or planner_running,CyberDesign.width(self),Callable(self,"_select_planner_day"))
+	var view := {"title":Calendar.Dates.month_title(today,ui_language),"ru":ui_language=="ru","today":today,
+		"preview_day":preview_day,"rows":rows,"busy":match_busy or activity_busy or planner_running,"width":CyberDesign.width(self)}
+	if defer_controls:
+		week_page.set_meta("calendar_month_view_seed",view)
+		if not _morning_ui_trace.is_empty():
+			_morning_ui_trace["deferred_month_mounts"]=int(_morning_ui_trace["deferred_month_mounts"])+1
+	else:
+		_mount_calendar_month_view(week_page,view)
 
-# Today dashboard. Pure presentation; calendar and Form remain authoritative.
-func _build_calendar_dashboard(parent: Control, s: Dictionary) -> void:
-	CalendarToday.build(self,parent,CyberDesign.width(self))
-	_refresh_calendar_dashboard(s,morning_start_stamp<0)
-	if morning_start_stamp>=0: _draw_morning_clock(true)
+
+func _mount_calendar_month_view(week_page: Control, view: Dictionary) -> void:
+	MonthUI.build(week_page,view["title"],view["ru"],view["today"],view["preview_day"],view["rows"],view["busy"],view["width"],Callable(self,"_select_planner_day"))
 
 func _calendar_dashboard_value(key: String, caption: String) -> void:
 	var label := calendar_dashboard.get(key) as Label
@@ -7893,7 +7997,7 @@ func _refresh_calendar_dashboard(s: Dictionary, settled_date: bool = true) -> vo
 	var shown_stamp := (planner_committed_stamp if planner_running else _visible_idle_stamp()) if settled_date else -1
 	var shown_minute := posmod(shown_stamp,1440) if shown_stamp>=0 else int(s["minute"])
 	if settled_date and is_instance_valid(calendar_status_label):
-		var stamp := Calendar.display_date(floori(float(shown_stamp)/1440.0)+1,ui_language)+"  "+Calendar.clock_text(shown_minute) if shown_stamp>=0 else Calendar.display_stamp(career,ui_language)
+		var stamp := _clock_display_date(floori(float(shown_stamp)/1440.0)+1)+"  "+Calendar.clock_text(shown_minute) if shown_stamp>=0 else Calendar.display_stamp(career,ui_language)
 		if calendar_status_label.text!=stamp: calendar_status_label.text=stamp
 	if is_instance_valid(calendar_progress_label):
 		var caption := _time_activity_caption()+"  ·  %d%%"%activity_progress if activity_busy else (_faceit_busy_status() if match_busy else _t("TIME RUNNING" if clock_running else "TIME PAUSED"))
@@ -7943,9 +8047,13 @@ func _build_calendar() -> void:
 	var history_page := _section_content("HISTORY")
 	PlannerUI.build(self,plan_page,width)
 	var s := Calendar.state(career)
-	_build_calendar_dashboard(today_page,s)
-	_refresh_clock()
-	_build_calendar_month(week_page)
+	# Seed the mounted Today clock on reveal during a transition, or from
+	# the regular topbar refresh afterward. Never paint a hidden minute.
+	CalendarToday.build(self,today_page,width)
+	# _show_page always calls _refresh_topbar after this synchronous build.
+	# Avoid updating the same toolbar, recovery and planner controls twice.
+	var month_visible := str(section_preferences.get("CALENDAR","PLAN"))=="WEEK"
+	_build_calendar_month(week_page,morning_start_stamp>=0 and not month_visible)
 	var journal := CalendarJournal.new()
 	history_page.add_child(journal)
 	journal.setup(self,s["history"],width)

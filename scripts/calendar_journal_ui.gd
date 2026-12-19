@@ -175,8 +175,9 @@ func _rebuild(page: int, animate: bool) -> void:
 	var pager := Pager.new()
 	pager.name="CalendarActivityHistory"
 	_results.add_child(pager)
-	pager.setup(selected.size(),8,_render.bind(selected))
-	if page>0: pager.select_page(page)
+	# Restore directly: opening another page must not build and discard the
+	# first eight history cards (and their art) in the same frame.
+	pager.setup(selected.size(),8,_render.bind(selected),page)
 	pager.add_theme_constant_override("separation",10)
 	pager.body.add_theme_constant_override("separation",6)
 	pager.nav.add_theme_constant_override("separation",16)

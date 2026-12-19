@@ -86,6 +86,18 @@ static func read_dictionary_with_file_digest(path: String,progress: Callable=Cal
 	var data:=_read_dictionary_fallback(path,false,progress,rehydrate) if can_capture else read_dictionary(path,false,progress,rehydrate)
 	return {"data":data,"digest":before}
 
+# SaveManager can remember an existing migration backup only if its identity
+# and physical digest were both checked against this same open framed file.
+# Legacy fallback retains the old identity result but gives no reusable proof.
+static func read_identity_receipt(path: String) -> Dictionary:
+	var physical:=HashingContext.new()
+	if physical.start(HashingContext.HASH_SHA256)!=OK:
+		return {"data":read_dictionary(path,true)}
+	var streamed:=_read_sectioned_dictionary(path,true,Callable(),Callable(),physical)
+	if not streamed.is_empty():
+		return {"data":streamed,"digest":physical.finish().hex_encode()}
+	return {"data":_read_dictionary_fallback(path,true,Callable(),Callable())}
+
 
 static func _read_dictionary_fallback(path: String,identity_only: bool,progress: Callable,rehydrate: Callable) -> Dictionary:
 	# A broken table must never be treated as an ordinary array of players.
@@ -131,8 +143,10 @@ static func _frame_field(block: PackedByteArray,quote: int) -> String:
 # only contain escaped LF. Decode complete batches, retaining at most one
 # partial row, instead of allocating a UTF-32 string for a lifetime roster.
 static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool) -> bool:
-	if section.size()!=1 or not section.has(key) or not Rows.restore(key,section[key]): return false
-	if identity_only: return true
+	if section.size()!=1 or not section.has(key): return false
+	if identity_only:
+		return Rows.validate_players(section[key]) if key==Rows.PLAYERS else Rows.validate_observers(section[key])
+	if not Rows.restore(key,section[key]): return false
 	if not batches.has(key):
 		batches[key]=section[key]
 	elif key==Rows.PLAYERS:

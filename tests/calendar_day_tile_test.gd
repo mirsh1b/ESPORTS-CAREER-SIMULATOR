@@ -56,6 +56,34 @@ func _run() -> void:
 	assert(DayTile.event_color("18:00 · Club")==DayTile.GOLD)
 	assert(DayTile.event_color("AIM × 2")==DayTile.VIOLET)
 	assert(DayTile.event_color("FACEIT × 3")==DayTile.CYAN)
+	# A full month has a bounded shared theme, while all buttons remain
+	# distinct and each keeps its correct hover, pressed and disabled styles.
+	var ids := {}
+	var month_group := ButtonGroup.new()
+	for day: int in range(1,32):
+		var model := {"day":day,"number":day,"weekday":posmod(day-1,7),"date":str(day),"short":"Пт","events":PackedStringArray()}
+		var tile: Button=DayTile.build(grid,model,5,5,true,false,true,callback,month_group)
+		for state: String in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+			var style := tile.get_theme_stylebox(state) as StyleBoxFlat
+			ids[style.get_instance_id()]=true
+			var selected: bool = state in ["pressed","hover_pressed"] or (state=="disabled" and day==5)
+			var hovered: bool = state in ["hover","hover_pressed"]
+			var fresh: StyleBoxFlat = DayTile.focus_skin() if state=="focus" else DayTile.skin(day<5,int(model["weekday"])>=5,day==5,selected,hovered,state=="disabled")
+			if _skin_reading(style)!=_skin_reading(fresh):
+				printerr("FAIL: resource reuse altered the date ",day," style ",state)
+				quit(1)
+				return
+	if ids.size()!=21:
+		printerr("FAIL: full month should use 20 immutable state skins plus one focus style, found ",ids.size())
+		quit(1)
+		return
 	grid.queue_free()
 	print("PASS: calendar today, selected, focused, busy, past, weekend, event overflow, bilingual labels and callback")
+	print("PASS: 31 buttons use 21 style resources instead of 186 with equivalent appearance and hit areas")
 	quit()
+
+
+func _skin_reading(skin: StyleBoxFlat) -> Array:
+	return [skin.bg_color,skin.border_color,skin.draw_center,skin.border_width_left,skin.border_width_top,
+		skin.border_width_right,skin.border_width_bottom,skin.corner_radius_bottom_left,
+		skin.corner_radius_bottom_right,skin.corner_radius_top_left,skin.corner_radius_top_right,skin.get_minimum_size()]

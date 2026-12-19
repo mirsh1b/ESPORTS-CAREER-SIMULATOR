@@ -5,6 +5,13 @@ const Injuries = preload("res://scripts/player_injuries.gd")
 
 const _CONDITION_FIELDS := ["form", "fatigue", "confidence", "trend", "steps"]
 
+# Assignment is unnecessary only when the old path would store the exact
+# same float back into the same writable dictionary. Leave migration and
+# the read-only/error path untouched. Bounds are inclusive (including -0).
+static func _canonical_strain_write_is_noop(p: Dictionary,state: Dictionary) -> bool:
+	var raw: Variant=state.get("strain")
+	return raw is float and is_finite(raw) and raw>=0.0 and raw<=STRAIN_MAX and not p.is_read_only() and not state.is_read_only()
+
 # Form is temporary and independent of permanent attributes and role mastery.
 static func ensure(p: Dictionary, identity: String = "") -> Dictionary:
 	var raw: Variant=p.get("condition")
@@ -32,6 +39,7 @@ static func ensure(p: Dictionary, identity: String = "") -> Dictionary:
 			complete = false
 			break
 	if complete:
+		if _canonical_strain_write_is_noop(p,state): return state
 		state["strain"] = strain(state)
 		p["condition"]=state
 		return state
@@ -263,9 +271,11 @@ static func record_dm_warmup(p: Dictionary,minutes: int,combat_minutes: int) -> 
 	record_dm_warmup_at(p,dm_clock(p),minutes,combat_minutes)
 
 # NPC combat slices and player sessions use the identical absolute clock.
-static func record_dm_warmup_at(p: Dictionary,end: int,minutes: int,combat_minutes: int) -> void:
+# The optional form is only the one just normalized by synchronous NPC
+# practice. If its owner changed, retain the ordinary normalization path.
+static func record_dm_warmup_at(p: Dictionary,end: int,minutes: int,combat_minutes: int,normalized_form: Variant = null) -> void:
 	if minutes<=0: return
-	var f := ensure(p)
+	var f: Dictionary = normalized_form if normalized_form is Dictionary and not normalized_form.is_empty() and is_same(p.get("condition"),normalized_form) else ensure(p)
 	var previous: Dictionary=f.get("dm_warmup",{}) if f.get("dm_warmup",{}) is Dictionary else {}
 	f["dm_warmup"]=RoundV4.warmup_record(previous,end,minutes,combat_minutes)
 

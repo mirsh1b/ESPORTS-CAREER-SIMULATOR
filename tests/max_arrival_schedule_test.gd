@@ -6,11 +6,59 @@ const Aim = preload("res://scripts/aim_hub.gd")
 func _initialize() -> void:
 	call_deferred("_run")
 
+func _same_poll(career: Dictionary,day: int,minute: int,previous: int,schedule: Clock.AimSchedule,waiting: Dictionary) -> bool:
+	var baseline:=career.duplicate(true)
+	var pending: Dictionary={"npc_waiting":waiting}
+	var serial: Array=[]
+	var expected: Dictionary={}
+	Aim._scan_arrivals(baseline,pending,day,minute,previous,[],serial,expected,true)
+	var parallel: Array=[]
+	var actual: Dictionary={}
+	var dispatch:=Clock.DispatchIndex.new()
+	dispatch.aim=schedule
+	await Aim._scan_arrivals(career,pending,day,minute,previous,[],parallel,actual,true,self,null,dispatch)
+	return serial==parallel and expected==actual and baseline==career
+
+func _roll_keys(schedule: Clock.AimSchedule,career: Dictionary,day: int,minute: int) -> bool:
+	var salt:="aim-minute/%d"%floori(float(minute)/60.0)
+	if schedule.roll_day!=day or schedule.roll_salt!=salt or schedule.roll_seed!=str(career.get("world_seed","")): return false
+	if schedule.minute_rolls.size()!=career["faceit_players"].size(): return false
+	for p in career["faceit_players"]:
+		if int(schedule.minute_rolls.get(p["id"],-1))!=Aim.Activity.life_roll(p,day,salt,60): return false
+	return true
+
+func _clock_edges(career: Dictionary,schedule: Clock.AimSchedule,waiting: Dictionary) -> bool:
+	var day:=int(career["day"])
+	var stamp:=(day-1)*1440
+	var correct:=schedule.minute_rolls
+	var poisoned: Dictionary={}
+	for key in correct: poisoned[key]=(int(correct[key])+19)%60
+	schedule.minute_rolls=poisoned
+	# Detect accidental reuse with an intentionally impossible cached minute.
+	# The real source only writes the immutable formula result above.
+	var separate:=career.duplicate(true)
+	separate["world_seed"]="other-seed"
+	separate["faceit_players"][1]["npc_activity"]={"until":stamp+1200}
+	if not await _same_poll(separate,day,1155,stamp+1152,schedule,waiting): return false
+	if not await _same_poll(career,day,1146,stamp+1143,schedule,waiting): return false
+	if not await _same_poll(career,day,1149,stamp+1122,schedule,waiting): return false
+	schedule.minute_rolls=correct
+	# Rejoin an adjacent sequence, then cross the absolute date boundary.
+	if not await _same_poll(career,day,1149,stamp+1146,schedule,waiting): return false
+	if not await _same_poll(career,day,1437,stamp+1434,schedule,waiting): return false
+	if not _roll_keys(schedule,career,day,1437): return false
+	career["day"]=day+1
+	career["living_world"]["personal_clock_day"]=day+1
+	if not await _same_poll(career,day+1,0,stamp+1437,schedule,waiting): return false
+	if not _roll_keys(schedule,career,day+1,0): return false
+	if not await _same_poll(career,day+1,3,stamp+1440,schedule,waiting): return false
+	return _roll_keys(schedule,career,day+1,3)
+
 func _run() -> void:
 	var people: Array = []
 	for i in range(160):
 		people.append({"id":"npc_%04d"%i,"skill":55.0,"elo":1300,"npc_category":"GRINDER"})
-	var career := {"faceit_players":people,"day":12,"population_schema_v4":true,
+	var career := {"faceit_players":people,"day":12,"world_seed":"seed-A","population_schema_v4":true,
 		"catalog_media_removed_v1":true,"npc_generations":{"newcomers":0},
 		"_calendar_checkpoint_inflight":true,"living_world":{"personal_clock_day":12}}
 	var schedule := Clock.AimSchedule.new()
@@ -46,11 +94,15 @@ func _run() -> void:
 		waiting={}
 		for person in actual: waiting[person.id]=true
 		if minute%30==0: print("MAX poll ",minute," arrivals=",arrivals)
+	if not _roll_keys(schedule,career,12,1152) or not await _clock_edges(career,schedule,waiting):
+		printerr("AIM arrival roll cache did not match a clock/reset control")
+		quit(1)
+		return
 	var invalid := Clock.DispatchIndex.new()
 	people.append(people[0].duplicate(true))
 	if arrivals==0 or invalid.prepare(career):
 		printerr("Missing arrival coverage or duplicate roster admitted")
 		quit(1)
 		return
-	print("PASS MAX AIM arrival order, carry-over, hour transitions and roster changes")
+	print("PASS MAX AIM arrival order, carry-over, midnight, resets and independent career seed")
 	quit()

@@ -13,6 +13,7 @@ const MatchPerf = preload("res://scripts/match_performance.gd")
 const TrainingPlan = preload("res://scripts/npc_training_plan.gd")
 const RankedModel = preload("res://scripts/ranked_match_model.gd")
 const ClubMarket = preload("res://scripts/club_market.gd")
+var _morning_errors := 0
 
 
 func _initialize() -> void:
@@ -22,7 +23,16 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_morning_speed()
 	_test_morning_clock_frames()
+	var integer_bound := _test_morning_integer_bound()
+	if not integer_bound or _morning_errors>0:
+		quit(1)
+		return
 	print("PASS: morning clock interpolation, midnight, stalls and catch-up")
+	# Presentation-only audit remains available when unrelated simulation
+	# fixtures are evaluated separately. The default still runs them all.
+	if "--morning-only" in OS.get_cmdline_user_args():
+		quit()
+		return
 	_test_exact_hot_paths()
 	await _test_ranked_queue_gate()
 	await _test_same_tick_cleanup()
@@ -32,26 +42,34 @@ func _run() -> void:
 	quit()
 
 
+func _clock_check(condition: bool, message: String) -> void:
+	# GDScript assert can log and return only from the helper, leaving a
+	# false green headline and a zero exit status in the encompassing test.
+	if not condition:
+		_morning_errors+=1
+		if _morning_errors<=6: printerr("FAIL morning clock: ",message)
+
+
 func _test_morning_speed() -> void:
-	assert(MorningSkipSpeed.SPEEDS==[1.0,3.0,MorningSkipSpeed.MAXIMUM],"Next-morning options must be ×1/×3/×MAX")
+	_clock_check(MorningSkipSpeed.SPEEDS==[1.0,3.0,MorningSkipSpeed.MAXIMUM],"Next-morning options must be ×1/×3/×MAX")
 	var x1 := MorningSkipSpeed.wait_seconds(1.0,1.0,0)
 	var x3 := MorningSkipSpeed.wait_seconds(3.0,1.0,0)
-	assert(x1>0.0 and is_equal_approx(x3,x1/3.0),"×1/×3 must change only the pacing delay")
-	assert(MorningSkipSpeed.caption(MorningSkipSpeed.MAXIMUM)=="×MAX")
+	_clock_check(x1>0.0 and is_equal_approx(x3,x1/3.0),"×1/×3 must change only the pacing delay")
+	_clock_check(MorningSkipSpeed.caption(MorningSkipSpeed.MAXIMUM)=="×MAX","Wrong ×MAX caption")
 	for scale in [0.05,1.0,10.0]:
-		assert(MorningSkipSpeed.wait_seconds(MorningSkipSpeed.MAXIMUM,scale,0)==0.0)
-		assert(MorningSkipSpeed.wait_seconds(MorningSkipSpeed.MAXIMUM,scale,100000)==0.0)
-	assert(is_equal_approx(MorningSkipSpeed.wait_seconds(2.0,1.0,0),x1),"Removed ×2 must fall back safely")
-	assert(is_equal_approx(MorningSkipSpeed.wait_seconds(3.0,1.0,100000),0.0),"Completed simulation work must not receive an extra wait")
+		_clock_check(MorningSkipSpeed.wait_seconds(MorningSkipSpeed.MAXIMUM,scale,0)==0.0,"MAX introduced pacing")
+		_clock_check(MorningSkipSpeed.wait_seconds(MorningSkipSpeed.MAXIMUM,scale,100000)==0.0,"MAX introduced pacing after heavy work")
+	_clock_check(is_equal_approx(MorningSkipSpeed.wait_seconds(2.0,1.0,0),x1),"Removed ×2 must fall back safely")
+	_clock_check(is_equal_approx(MorningSkipSpeed.wait_seconds(3.0,1.0,100000),0.0),"Completed simulation work must not receive an extra wait")
 	# Presentation advances only toward settled minutes, across midnight too.
 	var a := MorningSkipSpeed.display_step(1438.0,1453,1.0/60.0,1.0)
 	var b := MorningSkipSpeed.display_step(1438.0,1453,1.0/60.0,3.0)
-	assert(a>1438.0 and b>a and b<=1453.0)
+	_clock_check(a>1438.0 and b>a and b<=1453.0,"Paced presentation skipped the settled boundary")
 	var fastest := MorningSkipSpeed.display_step(1438.0,1453,1.0/60.0,MorningSkipSpeed.MAXIMUM)
-	assert(fastest>b and fastest<=1453.0)
-	assert(MorningSkipSpeed.display_step(1438.0,1453,0.0,1.0)==1438.0)
-	assert(MorningSkipSpeed.display_step(1438.0,1453,2.0,3.0)==1453.0)
-	assert(MorningSkipSpeed.display_step(1453.0,1453,1.0,1.0)==1453.0)
+	_clock_check(fastest>b and fastest<=1453.0,"MAX pacing reached a future minute")
+	_clock_check(MorningSkipSpeed.display_step(1438.0,1453,0.0,1.0)==1438.0,"No frame must not change the cursor")
+	_clock_check(MorningSkipSpeed.display_step(1438.0,1453,2.0,3.0)==1453.0,"Raw pacing must stop at the committed minute")
+	_clock_check(MorningSkipSpeed.display_step(1453.0,1453,1.0,1.0)==1453.0,"A caught-up cursor advanced without a commit")
 
 
 func _test_morning_clock_frames() -> void:
@@ -64,9 +82,9 @@ func _test_morning_clock_frames() -> void:
 			for frame in range(2*fps):
 				var delta := 0.2 if frame==0 else 1.0/fps
 				var next := motion.frame_step(shown,1453,delta,speed)
-				assert(next>=shown and next<=1453.0 and floori(next)-floori(shown)<=1)
+				_clock_check(next>=shown and next<=1453.0 and floori(next)-floori(shown)<=1,"Single-window dial skipped a minute")
 				shown=next
-			assert(shown==1453.0)
+			_clock_check(shown==1453.0,"Single-window dial never caught up")
 
 	# Five three-minute commits that take 750 ms should pace the next
 	# window over 45 frames at 60 Hz. The duplicate slice callback is inert.
@@ -77,19 +95,87 @@ func _test_morning_clock_frames() -> void:
 	var shown := 402.0
 	for frame in range(45):
 		shown=clock.frame_step(shown,417,1.0/60.0,MorningSkipSpeed.MAXIMUM)
-		assert(is_equal_approx(shown,402.0+(frame+1)/3.0))
-	assert(clock.frame_step(shown,417,0.2,1.0)<=417.0)
-	assert(clock.frame_step(459.9,477,0.2,MorningSkipSpeed.MAXIMUM)==460.9)
+		_clock_check(is_equal_approx(shown,402.0+(frame+1)/3.0),"Duplicate or subwindow callback reset measured pacing")
+	_clock_check(clock.frame_step(shown,417,0.2,1.0)<=417.0,"×1 painted past authority")
+	_clock_check(clock.frame_step(459.9,477,0.2,MorningSkipSpeed.MAXIMUM)==460.9,"Ordinary backlog jumped instead of flowing")
 	# When 08:00 commits, use the frames left before the page refresh.
 	var final_stamp := 471.0
 	for minute in range(472,481):
 		final_stamp=clock.frame_step(final_stamp,480,1.0/120.0,MorningSkipSpeed.MAXIMUM,true)
-		assert(final_stamp==float(minute))
-	# A slow renderer must never build up minutes for the entire night.
+		_clock_check(final_stamp==float(minute),"Final approach skipped an available minute")
+	# A real 15-minute publisher under sustained overload must no longer
+	# teletransport the read-only clock by 15 on every frame. Showing all
+	# minutes is impossible for this artificial rate (450/min-sec at 30Hz).
+	# The production owner snaps to the final committed time on ready/stop.
 	for i in range(1,21):
 		var committed := 417+15*i
+		var previous := shown
 		shown=clock.frame_step(shown,committed,1.0/30.0,MorningSkipSpeed.MAXIMUM)
-		assert(shown<=committed and committed-shown<=2*MorningSkipSpeed.DISPLAY_WINDOW)
+		_clock_check(previous<shown and shown<=committed and floori(shown)-floori(previous)<=MorningSkipSpeed.MAX_SATURATED_STEP,"Severe MAX exceeded its running stride/boundary")
+	# When the producer pauses, pay down the honest presentation backlog;
+	# never jump because an engine frame or the next window was late.
+	var reached := 417+15*20
+	for frame in range(1200):
+		var previous := shown
+		shown=clock.frame_step(shown,reached,1.0/120.0,MorningSkipSpeed.MAXIMUM)
+		_clock_check(previous<=shown and shown<=reached and floori(shown)-floori(previous)<=MorningSkipSpeed.MAX_SATURATED_STEP,"Recovery after backlog exceeded its running cap")
+		if shown==float(reached): break
+	_clock_check(shown==float(reached),"Backed-up dial never caught up")
+	# At 30 Hz a fast CPU can settle more than four game minutes per paint
+	# for an entire skip. Permit gradual coalescing below one 15-minute batch
+	# instead of forcing the last label to absorb several hours.
+	var normal_tail := 480.0
+	for i in range(1,270):
+		var committed := 480+5*i
+		var previous := normal_tail
+		normal_tail=clock.frame_step(normal_tail,committed,1.0/30.0,0.0,true)
+		_clock_check(previous<normal_tail and normal_tail<=committed and floori(normal_tail)-floori(previous)<=MorningSkipSpeed.MAX_SATURATED_STEP,"30 Hz catch-up exceeded the cap")
+	_clock_check(480+5*269-normal_tail<=3*MorningSkipSpeed.DISPLAY_WINDOW,"Fast producer accumulated too much old display debt")
+	# Even when an eased frame could otherwise cross the clock boundary, the
+	# previous date never prints 24:00 and the new date gets an exact 00:00.
+	_clock_check(clock.frame_step(1439.2,1490,0.2,MorningSkipSpeed.MAXIMUM)==1440.0,"Did not paint midnight on the real day boundary")
+	_clock_check(clock.frame_step(1440.0,1490,0.0,MorningSkipSpeed.MAXIMUM)==1440.0,"Midnight advanced without a frame")
+
+	# MAX may have only a few rendered frames before the final 15-minute
+	# world window. Use them to remove old visual debt, not to predict 08:00.
+	var target := 1920
+	var last_before_arrival := target-15
+	var late_cursor := float(target-38)
+	var old_pace := late_cursor
+	for frame in range(24):
+		var previous := late_cursor
+		old_pace=clock.frame_step(old_pace,last_before_arrival,1.0/120.0,0.0)
+		late_cursor=clock.toward_arrival(late_cursor,last_before_arrival,1.0/120.0,0.0,target)
+		_clock_check(previous<=late_cursor and late_cursor<=last_before_arrival and floori(late_cursor)-floori(previous)<=MorningSkipSpeed.MAX_VISIBLE_STEP,"Fast final approach exceeded the committed limit")
+	_clock_check(late_cursor==last_before_arrival and old_pace<late_cursor,"Final approach failed to spend existing settled minutes")
+	_clock_check(clock.toward_arrival(late_cursor,last_before_arrival,0.5,0.0,target)==last_before_arrival,"Final approach predicted 08:00")
+	# If no paint is available after the true final commit, the real Ready
+	# UI must still snap to it immediately. With three ordinary frames left
+	# the remaining snapped tail is 12, never old debt plus 15 again.
+	for frame in range(3):
+		late_cursor=clock.toward_arrival(late_cursor,target,1.0/120.0,0.0,target)
+	_clock_check(late_cursor==1908.0 and target-late_cursor==12.0,"Three render frames failed to reduce the last honest snap")
+	_clock_check(clock.toward_arrival(1870.0,last_before_arrival,1.0/120.0,3.0,target)==clock.frame_step(1870.0,last_before_arrival,1.0/120.0,3.0),"×3 inherited eager MAX final-approach pacing")
+
+
+func _test_morning_integer_bound() -> bool:
+	# Construct the binary predecessor; a rounded decimal literal can be
+	# parsed as 2048 itself before this case ever reaches the clock.
+	var before_2048 := 2048.0-1.0/float(1<<42)
+	if floori(before_2048)!=2047 or before_2048+1.0!=2049.0:
+		printerr("FAIL: clock fixture did not construct the exact binary rounding boundary: %.20f"%before_2048)
+		return false
+	var clock := MorningSkipSpeed.new()
+	# Math in the cursor may round to the next integer; the 1/4/8 caps apply
+	# to the visible minute, not just the requested floating stride.
+	var actual := [
+		floori(clock.frame_step(before_2048,2058,0.2,MorningSkipSpeed.MAXIMUM,true)),
+		floori(clock.frame_step(before_2048,2080,0.2,MorningSkipSpeed.MAXIMUM,true)),
+		floori(clock.frame_step(before_2048,2200,0.2,MorningSkipSpeed.MAXIMUM,true))]
+	if actual!=[2048,2051,2055]:
+		printerr("FAIL: painted clock exceeded the 1/4/8 caps at the binary edge: ",actual)
+		return false
+	return true
 
 
 func _test_exact_hot_paths() -> void:
@@ -114,7 +200,7 @@ func _test_exact_hot_paths() -> void:
 
 func _test_ranked_queue_gate() -> void:
 	var base: Dictionary = Data.fresh_career()
-	World.ensure_world(base)
+	World.ensure_world(base,Callable(),false)
 	var expected_career: Dictionary = base.duplicate(true)
 	var actual_career: Dictionary = base.duplicate(true)
 	var day := 1
@@ -139,7 +225,7 @@ func _test_ranked_queue_gate() -> void:
 	Queue.refresh(serial_career,day,minute,busy_ids,excluded)
 	await Queue.refresh(actual_career,day,minute,busy_ids,excluded,self,profile)
 	assert(Queue.state(actual_career)==Queue.state(serial_career),"Cooperative and synchronous arrival ticks must publish the same queue")
-	assert(int(profile.get("queue_snapshot_copies",0))==2,"New cooperative ticks still protect the published queue")
+	assert(int(profile.get("queue_snapshot_copies",0))==1,"Published-queue isolation uses one deep baseline, not a second full copy")
 	var actual: Array = Queue.entries_of(actual_career).keys()
 	actual.sort()
 	assert(actual==expected,"Intent-first queue gate must preserve the exact FACEIT candidate set")
@@ -147,9 +233,19 @@ func _test_ranked_queue_gate() -> void:
 
 
 func _test_same_tick_cleanup() -> void:
-	var minute := 19*60+5
+	# Same-tick eligibility now checks the actual owner. An absent NPC
+	# cannot be the healthy "keep" control. Find a legal ordinary five-past
+	# minute for this specific physical NPC, without creating a result.
+	var idle := {"id":"npc_0005","skill":52.0,"elo":1300,"npc_category":"GRINDER"}
+	var base: Dictionary = {"faceit_players":[idle]}
+	var minute := -1
+	for tick in range(24*60/Queue.STEP):
+		var inspect := tick*Queue.STEP+5
+		if Activity.can_play(base,idle,1,inspect):
+			minute=inspect
+			break
+	assert(minute>=0,"Same-tick positive control must be a real eligible owner")
 	var now := Queue.stamp(1,minute)
-	var base: Dictionary = {}
 	var queue := Queue.state(base)
 	queue["tick"] = floori(float(now)/Queue.STEP)
 	queue["human"] = {"phase":"OFFER","ids":["npc_0001"]}
@@ -175,7 +271,7 @@ func _test_same_tick_cleanup() -> void:
 
 func _test_deathmatch_gate() -> void:
 	var base: Dictionary = Data.fresh_career()
-	World.ensure_world(base)
+	World.ensure_world(base,Callable(),false)
 	var day := 1
 	var minute := 19*60
 	var bucket := floori(float((day-1)*1440+minute)/15.0)
@@ -238,7 +334,7 @@ func _legacy_dm_wants(c: Dictionary,p: Dictionary,day: int,minute: int,bucket: i
 	if bucket<int(p.get("dm_rest_until",-1)) or DM.NPC_DM_LIMIT-DM.npc_minutes(p,day)<15 or not DM.dm_available(c,p,day,minute,busy_index):
 		return false
 	var category := Activity.category(p)
-	if DM.camp_target(c,p,day,minute)>=0 and Activity.routine_status(c,p,day,minute) in ["ONLINE","FACEIT LIMIT REACHED","WEEKLY FACEIT LIMIT"]:
+	if DM.camp_target(c,p,day,minute)>=0 and Activity.routine_status(c,p,day,minute)=="ONLINE":
 		return true
 	if not DM.daily_dm_intent(p,day,category):
 		return false
@@ -259,9 +355,11 @@ func _legacy_dm_wants(c: Dictionary,p: Dictionary,day: int,minute: int,bucket: i
 	if Activity.chronotype(p)=="NIGHT" and (hour>=23.0 or hour<6.0):
 		chance *= 1.30
 	chance *= lerpf(1.0,0.43,float(DM.npc_minutes(p,day))/DM.NPC_DM_LIMIT)
-	chance *= Activity.daily_mode_interest(p,day,"DM")*DM.TrainingPlan.motivation(p,day)*DM.Habits.interest(DM.npc_habit(p,day))
+	chance *= Activity.daily_mode_interest(p,day,"DM")*DM.TrainingPlan.motivation(p,day)*DM.Habits.interest(DM.npc_habit(p,day))*Activity.weekend_interest(p,day)
 	if Activity.count(p,day)>0:
 		chance *= 1.12
+	if Activity.casual_age_factor(p,"DM")<1.0:
+		return DM._personal_choice(p,"dm-arrival/%d"%bucket,10000)<clampi(roundi(chance*100.0),0,9000)
 	return DM._personal_choice(p,"dm-arrival/%d"%bucket,100)<clampi(roundi(chance),2,90)
 
 func _test_offer_across_tick() -> void:

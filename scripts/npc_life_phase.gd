@@ -16,13 +16,20 @@ static func _roll_key(key: String,modulo: int=101) -> int:
 
 # Independent fictional preferences: competitive strength is not ranked appetite.
 # Optional designer-authored preferences are game data, not inferred biography.
-static func interest_trait(p: Dictionary,mode: String) -> float:
-	return _interest_trait(p.get("life_preferences",null),str(p.get("id","you"))+HASH_NAMESPACE,mode)
+static func interest_trait(p: Dictionary,mode: String,seeded_fallback: float=-1.0) -> float:
+	var preferences: Variant=p.get("life_preferences",null)
+	if seeded_fallback>=0.0:
+		return _interest_trait(preferences,"",mode,seeded_fallback)
+	return _interest_trait(preferences,str(p.get("id","you"))+HASH_NAMESPACE,mode)
 
-static func _interest_trait(preferences: Variant,prefix: String,mode: String) -> float:
+static func seeded_faceit_trait(id: String) -> float:
+	return _interest_trait(null,id+HASH_NAMESPACE,"FACEIT")
+
+static func _interest_trait(preferences: Variant,prefix: String,mode: String,seeded_fallback: float=-1.0) -> float:
 	var configured: Variant=preferences.get(mode,null) if preferences is Dictionary else null
 	if (configured is int or configured is float) and is_finite(float(configured)):
 		return clampf(float(configured),0.02,2.50)
+	if seeded_fallback>=0.0: return seeded_fallback
 	var u:=float(_roll_key(prefix+"interest-v2/"+mode,1001))/1000.0
 	if mode=="FACEIT":
 		# Low interest is genuinely low; high interest is not a map quota.
@@ -134,9 +141,9 @@ static func mode(p: Dictionary,day: int) -> String:
 	if int(data.get("day",0))!=day: return "NORMAL"
 	return str(data.get("mode","NORMAL"))
 
-static func factor(p: Dictionary,day: int,activity: String) -> float:
+static func factor(p: Dictionary,day: int,activity: String,seeded_fallback: float=-1.0) -> float:
 	if day<=1: return 1.0
-	var base:=interest_trait(p,activity)*float(rhythm(p,day).get("factors",{}).get(activity,1.0))
+	var base:=interest_trait(p,activity,seeded_fallback)*float(rhythm(p,day).get("factors",{}).get(activity,1.0))
 	if activity=="TRAIN": base*=discipline(p)
 	match mode(p,day):
 		"RECOVERY": return base*(0.35 if activity=="FACEIT" else 0.50)

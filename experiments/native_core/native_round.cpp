@@ -189,6 +189,8 @@ void simulate(const double*p,const RoundRng&r,RoundTrace&out){
     out.data[0]=winner;out.data[1]=reason;out.data[2]=planted;out.data[3]=clutch[0];out.data[4]=clutch[1];out.data[5]=plant_step;
 }
 #include "trace_validation.inc"
+#include "terminal_trace.inc"
+int terminal_contract_marker;
 void call_round(void* checked,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -197,7 +199,11 @@ void call_round(void* checked,GDExtensionClassInstancePtr,const GDExtensionConst
     if(!rng||!cast(rng,rng_tag)||n!=HEADER+10*STRIDE){finish();return;}
     const double*p=f_index(data.ptr(),0);if(!p||!round_input(p,n)){finish();return;}
     RoundTrace out;simulate(p,RoundRng{rng},out);
-    if(out.complete&&(!checked||trace_valid(out.data.data(),int64_t(out.length)))&&resize(result.ptr(),int64_t(out.length))){
+    const auto length=int64_t(out.length);
+    const bool valid=out.complete&&(checked==&terminal_contract_marker
+        ?terminal_trace_valid(out.data.data(),length,int(p[1]),int(p[0]),p[4]!=0,int(p[5]))
+        :(!checked||trace_valid(out.data.data(),length)));
+    if(valid&&resize(result.ptr(),length)){
         if(auto* dest=f_write(result.ptr(),0)){std::copy_n(out.data.data(),out.length,dest);finish();return;}
     }
     // Never return a partially allocated trace after a failed resize/write.
@@ -246,14 +252,19 @@ void init(void*,GDExtensionInitializationLevel level){
     register_method(library,class_name.ptr(),&mi);
     // New capability: validation occurs before the trace crosses into GDScript.
     // Keep the original entry point for existing payload consumers.
-    Name checked_method("combat_checked"),v2_method("combat_v2"),validate_method("validate_trace");
+    Name checked_method("combat_checked"),v2_method("combat_v2"),validate_method("validate_trace"),
+        terminal_method("combat_terminal_v1"),validate_terminal_method("validate_terminal_v1");
     mi.name=checked_method.ptr();mi.method_userdata=&registered;
     register_method(library,class_name.ptr(),&mi);
     mi.name=v2_method.ptr();mi.method_userdata=&registered;mi.call_func=call_round;
     register_method(library,class_name.ptr(),&mi);
+    mi.name=terminal_method.ptr();mi.method_userdata=&terminal_contract_marker;
+    register_method(library,class_name.ptr(),&mi);
     GDExtensionPropertyInfo validation_result=prop(INT,out);
     mi.name=validate_method.ptr();mi.method_userdata=nullptr;mi.call_func=call_validate;
     mi.return_value_info=&validation_result;mi.argument_count=1;
+    register_method(library,class_name.ptr(),&mi);
+    mi.name=validate_terminal_method.ptr();mi.call_func=call_validate_terminal;
     register_method(library,class_name.ptr(),&mi);
     Name dm_method("dm_slice_v1");
     mi.name=dm_method.ptr();mi.method_userdata=nullptr;mi.call_func=call_dm_slice;

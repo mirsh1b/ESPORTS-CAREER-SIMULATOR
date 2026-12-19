@@ -55,9 +55,56 @@ func _matches(p: Dictionary,window: A.RankedWindow,factor: float=-1.0) -> bool:
 	var before := p.duplicate(true)
 	var expected := _reference(p,window.day,window.minute,factor)
 	if A._wants_ranked_in_window(p,window)!=expected: return false
+	if A._wants_ranked_in_window(p,window,str(p.get("id","")))!=expected: return false
 	if A._wants_ranked(p,window.day,window.minute,factor)!=expected: return false
 	if factor<0.0 and A.wants_ranked(p,window.day,window.minute)!=expected: return false
 	return p==before
+
+func _roll_prefixes() -> bool:
+	for id in ["","npc_0001","%n/%04d","CAFÉ/玩家","+١/🐾","npc_900151"]:
+		var p := {"id":id}
+		for day in [-65535,-1,0,1,365,3649999]:
+			for minute in [-31,0,3,14,15,1440,65535]:
+				var w:=A.ranked_window(day,minute)
+				for salt in [w.monthly,w.ladder,w.arrival]:
+					var key:="%s/%d/%s"%[id,day,salt]
+					if id+w.day_suffix+salt!=key: return false
+					var x:=key.hash() & 0xffffffff
+					x=((x^(x>>16))*0x45d9f3b)&0xffffffff
+					x=((x^(x>>16))*0x45d9f3b)&0xffffffff
+					for modulo in [0,1,100,10000,2147483647]:
+						var expected:=posmod(x^(x>>16),maxi(1,modulo))
+						if A.life_roll(p,day,salt,modulo,id+w.day_suffix)!=expected: return false
+						if A.life_roll(p,day,salt,modulo)!=expected: return false
+	return true
+
+func _live_interest_overrides() -> bool:
+	var day:=8
+	var p: Dictionary={"id":"ranked_trait_fixture/玩家","npc_category":"GRINDER","development":{"age":24},"life_rhythm_v2":{"day":day,"factors":{"FACEIT":1.0}}}
+	var seed:=A.LifePhase.seeded_faceit_trait(p["id"])
+	var changed:=0
+	for at in range(480,1440,15):
+		var window:=A.ranked_window(day,at)
+		p["life_preferences"]={"FACEIT":0.02}
+		p["life_rhythm_v2"]["factors"]["FACEIT"]=0.95
+		p["life_phase_v1"]={"day":day,"mode":"RECOVERY"}
+		var low:=_reference(p,day,at)
+		if not _matches(p,window): return false
+		p["life_preferences"]["FACEIT"]=2.50
+		p["life_rhythm_v2"]["factors"]["FACEIT"]=2.25
+		p["life_phase_v1"]["mode"]="FREE_AGENT"
+		var high:=_reference(p,day,at)
+		if not _matches(p,window): return false
+		if low!=high: changed+=1
+		for override in [null,"legacy",INF,NAN,0.0,2.50,3.0]:
+			p["life_preferences"]["FACEIT"]=override
+			if A.LifePhase.factor(p,day,"FACEIT",seed)!=A.LifePhase.factor(p,day,"FACEIT"): return false
+		p.erase("life_preferences")
+		if not _matches(p,window): return false
+	var missing:=p.duplicate(true)
+	missing.erase("id")
+	p["id"]=""
+	return changed>0 and _matches(p,A.ranked_window(day,1215)) and _matches(missing,A.ranked_window(day,1215))
 
 # Arrival order and patience must match the original loop. This is a single
 # in-memory admission scan, not matchmaking. No parties or contracts.
@@ -122,6 +169,14 @@ func _initialize() -> void:
 		quit(1)
 		return
 	print("PASS: ",2*choices," exact DM choices")
+	if not _roll_prefixes():
+		printerr("Changed deterministic ranked roll key")
+		quit(1)
+		return
+	if not _live_interest_overrides():
+		printerr("Changed live ranked preference, daily rhythm or career-phase override")
+		quit(1)
+		return
 	if not _edge_cases():
 		printerr("Explicit factor, fatigue or overnight mismatch")
 		quit(1)

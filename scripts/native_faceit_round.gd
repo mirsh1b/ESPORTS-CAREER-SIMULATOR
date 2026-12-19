@@ -6,6 +6,7 @@ const REASONS := ["ELIMINATION","DEFUSE","BOMB EXPLODED","TIME EXPIRED"]
 const WEAPONS := {"PISTOL":0,"SMG":1,"RIFLE":2,"AWP":3}
 const MAX_PLANT_STEP := 9
 const MAX_TRACE_VALUES := 384
+const INPUT_WORDS := 114+10*82
 const Perf = preload("res://scripts/match_performance.gd")
 const Cuda = preload("res://scripts/cuda_hybrid.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -21,11 +22,18 @@ var headshot_cache: Array[Dictionary] = []
 # rows per player (3 site classes x 2 weapon classes x 2 kit states).
 const ROW_CACHE_LIMIT := 12
 var row_cache: Array[Dictionary] = []
+# Only autonomous LIVE enables row-tail reuse. These packed suffixes are
+# never returned to callers, mutated, or shared across independent engines.
+const LIVE_TAIL_LIMIT := 4
+var live_tail_rows: Array[Dictionary] = []
+var compact_live_rows := OS.get_environment("NR_LIVE_NATIVE_ROWS")!="0"
 var _cuda_npc_only := false
 static var enabled := available()
 # Payload capability is immutable after native bootstrap. Older payloads
 # still use the original combat entry point and script-side validator.
 var _checked_combat := ClassDB.class_exists(&"NRNativeRoundV1") and ClassDB.class_has_method(&"NRNativeRoundV1",&"combat_checked")
+var _terminal_combat := ClassDB.class_exists(&"NRNativeRoundV1") and ClassDB.class_has_method(&"NRNativeRoundV1",&"combat_terminal_v1")
+var use_live_native_terminal := OS.get_environment("NR_LIVE_NATIVE_TERMINAL")!="0"
 
 static func available() -> bool:
 	return ClassDB.class_exists(&"NRNativeRoundV1") and ClassDB.class_has_method(&"NRNativeRoundV1",&"combat")
@@ -36,6 +44,7 @@ func reset() -> void:
 	static_rows.clear()
 	headshot_cache.clear()
 	row_cache.clear()
+	live_tail_rows.clear()
 	_cuda_npc_only=false
 
 func _prepare(sim) -> void:
@@ -71,7 +80,13 @@ func _phase_data(sim,i:int,weapon:String,ct:bool,tactic:String,code:int) -> Pack
 
 func _input(sim,ct:int,tactic:String,enemy:String,emergency:bool,captain:Array,site:String) -> PackedFloat64Array:
 	_prepare(sim)
-	var data := PackedFloat64Array([sim.round_balance_model,ct,TACTICS.find(tactic),TACTICS.find(enemy),int(emergency),sim.decider_team,sim.cohesion[0],sim.cohesion[1],sim.morale[0],sim.morale[1],int(int(sim.meta_snapshot.get("serial",0))>0),int(sim.chemistry_active)])
+	var tactic_code:=TACTICS.find(tactic)
+	var enemy_code:=TACTICS.find(enemy)
+	var site_code:=0 if site=="A" else (1 if site=="B" else -1)
+	var compact: bool=compact_live_rows and sim.owned_live_context and site_code>=0 and tactic_code>=0 and enemy_code>=0
+	if compact and live_tail_rows.is_empty():
+		for i in range(10): live_tail_rows.append({})
+	var data := PackedFloat64Array([sim.round_balance_model,ct,tactic_code,enemy_code,int(emergency),sim.decider_team,sim.cohesion[0],sim.cohesion[1],sim.morale[0],sim.morale[1],int(int(sim.meta_snapshot.get("serial",0))>0),int(sim.chemistry_active)])
 	data.append_array(pair_factors)
 	data.append_array(PackedFloat64Array(captain))
 	var anchors: Array = RoundV4.ANCHORS.get(str(sim.result["map"]).to_upper(),{}).get(site,[])
@@ -80,17 +95,37 @@ func _input(sim,ct:int,tactic:String,enemy:String,emergency:bool,captain:Array,s
 		var weapon: String = p["weapon"]
 		var code := int(WEAPONS.get(weapon,-1))
 		if code<0: return PackedFloat64Array()
-		data.append_array(PackedFloat64Array([code,int(p["kit"]),int(p["armor"]),int(p["utility"]),float(p["form"]),float(p["match_variation"]),float(p["condition_power"])]))
-		data.append_array(static_rows[i])
 		var condition := float(p["condition_power"])
+		var kit:=int(p["kit"])
+		data.append_array(PackedFloat64Array([code,kit,int(p["armor"]),int(p["utility"]),float(p["form"]),float(p["match_variation"]),condition]))
 		var hs: Dictionary = headshot_cache[i]
 		if hs.get("condition",INF)!=condition:
 			hs.clear()
 			hs["condition"]=condition
+			if not live_tail_rows.is_empty(): live_tail_rows[i].clear()
 		if not hs.has(code): hs[code]=sim._cheat_headshot(i,weapon,condition)
-		data.append(float(hs[code]))
-		data.append_array(_geometry(sim,i,weapon,site,anchors))
-		data.append_array(_phase_data(sim,i,weapon,int(i>=5)==ct,tactic if i<5 else enemy,code))
+		var headshot:=float(hs[code])
+		var is_ct:=int(i>=5)==ct
+		var team_tactic:=tactic if i<5 else enemy
+		if compact and kit in [0,1]:
+			var team_tactic_code:=tactic_code if i<5 else enemy_code
+			var key:=code*24+int(is_ct)*12+team_tactic_code*4+site_code*2+kit
+			var tails: Dictionary=live_tail_rows[i]
+			if not tails.has(key):
+				if tails.size()>=LIVE_TAIL_LIMIT: tails.erase(tails.keys()[0])
+				# Exactly the existing ABI order: ten immutable stats, one
+				# headshot term, four geometry terms, three 20-word phases.
+				var tail:=static_rows[i].duplicate()
+				tail.append(headshot)
+				tail.append_array(_geometry(sim,i,weapon,site,anchors))
+				tail.append_array(_phase_data(sim,i,weapon,is_ct,team_tactic,code))
+				tails[key]=tail
+			data.append_array(tails[key])
+		else:
+			data.append_array(static_rows[i])
+			data.append(headshot)
+			data.append_array(_geometry(sim,i,weapon,site,anchors))
+			data.append_array(_phase_data(sim,i,weapon,is_ct,team_tactic,code))
 	return data
 
 func _geometry(sim,i:int,weapon:String,site:String,anchors:Array) -> PackedFloat64Array:
@@ -236,11 +271,17 @@ func run_prepared(sim,data: PackedFloat64Array,ct: int,emergency: bool,allow_cud
 			Cuda.reject(Cuda.FACEIT)
 	var started: int=Time.get_ticks_usec() if observe_cuda else 0
 	var trace: Variant
-	if _checked_combat:
+	# Only the new verified CPU capability may return an already terminal-
+	# checked result. Mismatching callers, old payloads and all GPU traces
+	# still use the original script verifier and exact RNG rollback.
+	var terminal_checked: bool=use_live_native_terminal and _terminal_combat and sim.owned_live_context and data.size()==INPUT_WORDS and data[0]==float(sim.round_balance_model) and data[1]==float(ct) and data[4]==float(int(emergency)) and data[5]==float(sim.decider_team)
+	if terminal_checked:
+		trace=ClassDB.class_call_static(&"NRNativeRoundV1",&"combat_terminal_v1",data,sim.rng)
+	elif _checked_combat:
 		trace=ClassDB.class_call_static(&"NRNativeRoundV1",&"combat_checked",data,sim.rng)
 	else:
 		trace=ClassDB.class_call_static(&"NRNativeRoundV1",&"combat",data,sim.rng)
-	if not trace is PackedFloat64Array or trace.is_empty() or not _current_round_valid(trace,ct,int(sim.round_balance_model),emergency,int(sim.decider_team)):
+	if not trace is PackedFloat64Array or trace.is_empty() or (not terminal_checked and not _current_round_valid(trace,ct,int(sim.round_balance_model),emergency,int(sim.decider_team))):
 		sim.rng.state=saved_rng
 		return PackedFloat64Array()
 	if observe_cuda: Cuda.observe(Cuda.FACEIT,data,saved_rng,trace,sim.rng.state,Time.get_ticks_usec()-started)

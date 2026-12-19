@@ -10,7 +10,7 @@ static func requires_backup(c: Dictionary) -> bool:
 	# Pre-v5 careers already have their own exact pre-migration backup.
 	if not accounts is Dictionary or not bool(accounts.get("account_schema_v5",false)):
 		return false
-	return not bool(Audit.inspect(c)["ready"])
+	return not Audit.ready_for_normalization(c)
 
 static func protect(c: Dictionary, backup: Callable) -> bool:
 	if not requires_backup(c): return true

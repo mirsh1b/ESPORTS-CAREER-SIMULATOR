@@ -340,13 +340,44 @@ static func party_match(c: Dictionary, lobby: Dictionary, won: bool, rng: Random
 				var delta := 1 if victory else (-2 if rng.randf()<chance else 0)
 				_social_link(c,person,mate,delta,day if day>=0 else int(c.get("day",1)),true,victory)
 
+# Legacy ordering remains authoritative when aliases/keys or Elo values are
+# ambiguous. Only ordinary well-formed rosters use the primitive sort.
+static func _social_order_legacy(by_id: Dictionary) -> Array:
+	var ordered := by_id.values()
+	ordered.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["elo"]) < int(b["elo"]) if int(a["elo"])!=int(b["elo"]) else str(a["id"])<str(b["id"]))
+	return ordered
+
+static func _social_order(by_id: Dictionary) -> Array:
+	var size:=by_id.size()
+	if size<2: return by_id.values()
+	if size>8192: return _social_order_legacy(by_id)
+	var ids:=by_id.keys()
+	for id in ids:
+		if not id is String: return _social_order_legacy(by_id)
+	ids.sort()
+	var keys: Array[int]=[]
+	keys.resize(size)
+	for slot in range(size):
+		var id: String=ids[slot]
+		var row: Variant=by_id[id]
+		if not row is Dictionary or not row.get("id") is String or row["id"]!=id: return _social_order_legacy(by_id)
+		var elo: Variant=row.get("elo")
+		if not (elo is int or elo is float) or not is_finite(float(elo)) or absf(float(elo))>1000000000.0: return _social_order_legacy(by_id)
+		# A lexical ID rank breaks ties identically to the original
+		# comparator. The bounded product fits exactly in a signed int.
+		keys[slot]=int(elo)*size+slot
+	keys.sort()
+	var ordered: Array=[]
+	ordered.resize(size)
+	for slot in range(size): ordered[slot]=by_id[ids[posmod(keys[slot],size)]]
+	return ordered
+
 # Sparse, deterministic social activity. Preserve close friendships and let
 # acquaintances slowly grow or former friends reconcile after cooling down.
 static func social_day(c: Dictionary, day: int, known_players: Dictionary = {}, tree: SceneTree = null) -> void:
 	var rng := _rng("npc-friendships-v2-%d" % day)
 	var by_id := index(c) if known_players.is_empty() else known_players
-	var ordered := by_id.values()
-	ordered.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return int(a["elo"]) < int(b["elo"]) if int(a["elo"])!=int(b["elo"]) else str(a["id"])<str(b["id"]))
+	var ordered:=_social_order(by_id)
 	var slice_started := Time.get_ticks_usec()
 	for i in range(ordered.size()):
 		if tree != null and Time.get_ticks_usec()-slice_started >= 4000:

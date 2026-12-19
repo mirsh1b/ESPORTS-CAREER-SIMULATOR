@@ -60,6 +60,59 @@ static func round_contributions(events: Array, purchases: Array, winner: int) ->
 				if side==winner: rows[i]["impact_points"]+=0.35
 	return rows
 
+# Private round scratch for the same three ordered contribution columns.
+# No row Dictionary, gameplay decisions, float rounding or RNG change.
+# Compare this result to round_contributions whenever the scoring rules move.
+static func round_contributions_flat(events: Array,purchases: Array,winner: int,rows: PackedFloat64Array) -> PackedFloat64Array:
+	if rows.size()!=30: rows.resize(30)
+	rows.fill(0.0)
+	var weapons:=PackedInt32Array([0,0,0,0,0,0,0,0,0,0])
+	for buy in purchases:
+		var i:=int(buy.get("player",-1))
+		if i>=0 and i<10: weapons[i]=int(WEAPON_VALUE.get(str(buy.get("weapon","PISTOL")),0))
+	var alive: Array[int]=[5,5]
+	var dead:=0
+	var opening:=true
+	var planted:=false
+	for e in events:
+		var i:=int(e.get("actor",-1))
+		var j:=int(e.get("target",-1))
+		if i<0 or i>=10 or (dead&(1<<i))!=0: continue
+		var side:=int(i>=5)
+		var rival:=1-side
+		var kind:=str(e.get("type",""))
+		match kind:
+			"kill":
+				if j<0 or j>=10 or (dead&(1<<j))!=0 or int(j>=5)==side: continue
+				var weight:=1.0
+				if opening: weight+=0.30
+				if bool(e.get("trade",false)):
+					weight+=0.15
+					rows[10+i]+=0.60
+				if alive[side]==1 and alive[rival]>=2: weight+=0.30
+				elif alive[side]>=alive[rival]+3: weight*=0.85
+				if alive[side]+2<=alive[rival] and not planted and not opening: weight*=0.90
+				var weapon:=int(WEAPON_VALUE.get(str(e["weapon"]),0)) if e.has("weapon") else weapons[i]
+				var gap:=weapon-weapons[j]
+				if gap>0: weight*=1.0-0.125*gap
+				elif gap<0: weight*=1.0+0.075*(-gap)
+				rows[i]+=weight
+				alive[rival]-=1
+				dead|=1<<j
+				opening=false
+			"assist","grenade","flash":
+				if j>=0 and j<10 and (dead&(1<<j))==0 and int(j>=5)!=side:
+					rows[10+i]+=1.0 if e.get("type")=="flash" else clampf(float(e.get("damage",0))/55.0,0.0,1.0)
+			"plant":
+				if not planted:
+					rows[20+i]+=0.50 if side==winner else 0.35
+					planted=true
+			"defuse":
+				if planted and side==winner: rows[20+i]+=1.0
+			"clutch":
+				if side==winner: rows[i]+=0.35
+	return rows
+
 # Fixed calibration anchors from V4 neutral/ordinary matches; no lobby-based
 # normalization, no rating ceiling. Objective credit has diminishing returns
 # because the same designated planter can act in every T-side round.

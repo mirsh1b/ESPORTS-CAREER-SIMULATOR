@@ -1268,6 +1268,12 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var adjacent: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
 	var regular: bool=adjacent and previous>=hour_start
 	var grouped: bool=regular and dispatch.aim.hour==hour_start
+	var world_seed:=str(c.get("world_seed","")) if adjacent else ""
+	# The ordered group only knows when to check each slot. Reuse its
+	# exact arrival-minute roll only for the same identity/date/salt.
+	# A rewind or detached career goes through the original formula.
+	var same_roll_source: bool=grouped and dispatch.aim.roll_day==day and dispatch.aim.roll_salt==salt and dispatch.aim.roll_seed==world_seed
+	var available_rolls: Dictionary=dispatch.aim.minute_rolls if same_roll_source and dispatch.aim.roll_poll==previous else {}
 	# Manual MAX advances by just one poll. Build on that first scan too,
 	# then reuse only the ordered slot numbers for the same absolute hour.
 	var building: bool=adjacent and not grouped
@@ -1277,6 +1283,7 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		for position in dispatch.aim.due.get(60,[]): tail[roster[position]["id"]]=true
 	var version: int=int(dispatch.revision) if building else -1
 	var buckets: Dictionary={}
+	var minute_rolls: Dictionary={}
 	var slot: int=-1
 	if grouped: roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
 	for p in roster:
@@ -1285,12 +1292,13 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 		var id := str(p.get("id",""))
 		var carry:=waiting.has(id)
-		var arrival: int=-1
+		var arrival:=int(available_rolls.get(id,-1)) if grouped else -1
 		if building:
 			# Learn the deterministic due slot on the first normal scan.
 			# Include waiters too: they can leave before their own arrival.
 			slot+=1
 			arrival=Activity.life_roll(p,day,salt,60)
+			minute_rolls[id]=arrival
 			var poll:=arrival+posmod(-arrival,RANKED_POLL_MINUTES)
 			if not buckets.has(poll): buckets[poll]=[]
 			buckets[poll].append(slot)
@@ -1314,6 +1322,13 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	if building and dispatch.prepare(c) and version==dispatch.revision:
 		dispatch.aim.due=buckets
 		dispatch.aim.hour=hour_start
+		dispatch.aim.minute_rolls=minute_rolls
+		dispatch.aim.roll_day=day
+		dispatch.aim.roll_salt=salt
+		dispatch.aim.roll_seed=world_seed
+		dispatch.aim.roll_poll=now
+	elif same_roll_source and dispatch.aim.hour==hour_start and dispatch.aim.roll_day==day and dispatch.aim.roll_salt==salt and dispatch.aim.roll_seed==world_seed:
+		dispatch.aim.roll_poll=now
 
 static func _ordinary_pool(c: Dictionary,s: Dictionary,day: int,minute: int,excluded: Array) -> Array:
 	var pool: Array=[]

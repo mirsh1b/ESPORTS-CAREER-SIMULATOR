@@ -152,8 +152,11 @@ static func personal_roll(p: Dictionary, salt: String, modulo: int) -> int:
 
 # New daily life decisions use mixed identity/date/salt bits; sequential NPC
 # names and consecutive days must not produce correlated arrival waves.
-static func life_roll(p: Dictionary,day: int,salt: String,modulo: int = 100) -> int:
-	var x := ("%s/%d/%s"%[str(p.get("id","")),day,salt]).hash() & 0xffffffff
+static func life_roll(p: Dictionary,day: int,salt: String,modulo: int = 100,prepared_prefix: String = "") -> int:
+	# Ranked admission can reuse the exact same identity/date bytes for
+	# three salts. Unprepared callers still build their original key.
+	var key := ("%s/%d/%s"%[str(p.get("id","")),day,salt]) if prepared_prefix.is_empty() else prepared_prefix+salt
+	var x := key.hash() & 0xffffffff
 	x = ((x ^ (x >> 16))*0x45d9f3b) & 0xffffffff
 	x = ((x ^ (x >> 16))*0x45d9f3b) & 0xffffffff
 	x = x ^ (x >> 16)
@@ -242,14 +245,16 @@ static func work_window(p: Dictionary,day: int) -> Vector2i:
 		return _performer_work_window(p,day)
 	if str(p.get("npc_occupation",""))=="PERFORMER": return _performer_work_window(p,day)
 	if weekend(day): return Vector2i.ZERO
-	var kind:=category(p,true)
+	return _ordinary_work_span(p,day,category(p,true))
+
+static func _ordinary_work_span(p: Dictionary,day: int,kind: String) -> Vector2i:
+	if kind!="STUDENT" and kind!="CASUAL": return Vector2i.ZERO
 	if day==1 and str(p.get("id","")) in STARTER_IDS: return Vector2i.ZERO
+	if kind=="CASUAL" and day_type(p,day)=="DAY LEAVE": return Vector2i.ZERO
 	var travel:=15+15*personal_roll(p,"commute-minutes",2)
 	if kind=="STUDENT": return Vector2i(480-travel,900+travel)
-	if kind=="CASUAL" and day_type(p,day)!="DAY LEAVE":
-		var start:=((12 if chronotype(p)=="MORNING" else 8)+personal_roll(p,"work-shift",3))*60
-		return Vector2i(start-travel,mini(1440,start+480+travel))
-	return Vector2i.ZERO
+	var start:=((12 if chronotype(p)=="MORNING" else 8)+personal_roll(p,"work-shift",3))*60
+	return Vector2i(start-travel,mini(1440,start+480+travel))
 
 static func work_status(p: Dictionary,day: int,minute: int) -> String:
 	var span:=work_window(p,day)
@@ -292,6 +297,8 @@ class _PresenceDay:
 	var prior_window: Vector2i
 	var lunch_base: Vector2i
 	var dinner_base: Vector2i
+	var ordinary_work_ready := false
+	var ordinary_work: Vector2i
 
 static func _presence_day(p: Dictionary,day: int,kind: String,reaction: String) -> _PresenceDay:
 	if day<1: return null
@@ -316,6 +323,20 @@ static func _presence_day(p: Dictionary,day: int,kind: String,reaction: String) 
 	cache[id]=plan
 	return plan
 
+# Within an already-verified daily plan the normal commute depends only on
+# its stable seed/category/reaction. Mix membership can hide a different
+# category for work; Dota and performers have their own live profession.
+static func _presence_work_status(p: Dictionary,day: int,minute: int,plan: _PresenceDay) -> String:
+	if plan==null or plan.kind=="SEMI_PRO": return work_status(p,day,minute)
+	var occupation:=str(p.get("npc_occupation",""))
+	if occupation=="PERFORMER" or occupation=="DOTA_PRO" or occupation=="DOTA_STREAMER": return work_status(p,day,minute)
+	if not plan.ordinary_work_ready:
+		plan.ordinary_work=Vector2i.ZERO if weekend(day) else _ordinary_work_span(p,day,plan.kind)
+		plan.ordinary_work_ready=true
+	var span:=plan.ordinary_work
+	if minute<span.x or minute>=span.y: return ""
+	return "AT SCHOOL" if plan.kind=="STUDENT" else "AT WORK"
+
 static func _personal_errand(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
 	if plan!=null and not plan.errands_ready:
 		plan.errand=errand_window(p,day)
@@ -327,13 +348,7 @@ static func _personal_errand(p: Dictionary,day: int,minute: int,plan: _PresenceD
 	var previous:=plan.prior_errand if plan!=null else errand_window(p,day-1)
 	return previous.y>1440 and minute>=maxi(0,previous.x-1440) and minute<previous.y-1440
 
-# Meals are flexible: a real ongoing activity takes priority. If a scheduled
-# meal overlaps a recorded competitive/practice interval, move it after it.
-# No fabricated recovery or skill is credited for meals.
-static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=null) -> Vector2i:
-	if day==1 or Athlete.is_athlete(p): return Vector2i.ZERO
-	# Only the unshifted time and duration are deterministic. Reservations
-	# can move a meal on the very next call, even at the same game minute.
+static func _meal_base(p: Dictionary,day: int,evening: bool,plan: _PresenceDay) -> Vector2i:
 	var base:=Vector2i.ZERO
 	if plan!=null: base=plan.dinner_base if evening else plan.lunch_base
 	if base.y==0:
@@ -343,8 +358,14 @@ static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=
 		if plan!=null:
 			if evening: plan.dinner_base=base
 			else: plan.lunch_base=base
+	return base
+
+# Meals are flexible: a real ongoing activity takes priority. Reservations
+# can move a meal on the very next call, even at the same game minute.
+static func _shift_meal(p: Dictionary,day: int,base: Vector2i,latest_start: int=1440) -> Vector2i:
 	var start:=base.x
 	var duration:=base.y
+	if start>latest_start: return Vector2i.ZERO
 	var origin:=LifeTime.stamp(day,0)
 	# At most a few recent intervals; walk until the meal no longer overlaps.
 	var intervals := LifeTime.entries(p)
@@ -356,17 +377,22 @@ static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=
 			var right:=int(row.get("end",LifeTime.NONE))-origin
 			if start<right and left<start+duration: shifted=maxi(shifted,right)
 		if shifted==start: break
+		if shifted>latest_start: return Vector2i.ZERO
 		start=shifted
 	return Vector2i(start,mini(1440,start+duration)) if start<1440 else Vector2i.ZERO
+
+static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=null) -> Vector2i:
+	if day==1 or Athlete.is_athlete(p): return Vector2i.ZERO
+	return _shift_meal(p,day,_meal_base(p,day,evening,plan))
 
 static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
 	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute,plan): return true
 	# Meals can shift later, never earlier than noon / 18:00.
-	if minute>=720:
-		var midday := meal_window(p,day,false,plan)
-		if minute>=midday.x and minute<midday.y: return true
+	if minute<720 or day==1 or Athlete.is_athlete(p): return false
+	var midday := _shift_meal(p,day,_meal_base(p,day,false,plan),minute)
+	if minute>=midday.x and minute<midday.y: return true
 	if minute>=1080:
-		var dinner := meal_window(p,day,true,plan)
+		var dinner := _shift_meal(p,day,_meal_base(p,day,true,plan),minute)
 		if minute>=dinner.x and minute<dinner.y: return true
 	return false
 
@@ -374,7 +400,7 @@ static func personal_busy(p: Dictionary,day: int,minute: int) -> bool:
 	if Athlete.is_athlete(p): return not Athlete.duty(p,day,minute).is_empty()
 	var plan:=_presence_day(p,day,category(p),rating_reaction(p,day))
 	var off:=plan.day_off if plan!=null else personal_day_off(p,day)
-	return off or not work_status(p,day,minute).is_empty() or flexible_busy(p,day,minute,plan)
+	return off or not _presence_work_status(p,day,minute,plan).is_empty() or flexible_busy(p,day,minute,plan)
 
 # Individual preferences move day to day. A ranked enthusiast might choose
 # mechanical practice today and return to FACEIT tomorrow.
@@ -425,9 +451,9 @@ static func _mode_roll(p: Dictionary,day: int,mode: String) -> float:
 
 # Only the identity/date roll may be reused. Life phase, ambition progress
 # and age are mutable and must be applied in the original multiplication order.
-static func _apply_interest(p: Dictionary,day: int,mode: String,roll: float) -> float:
+static func _apply_interest(p: Dictionary,day: int,mode: String,roll: float,seeded_fallback: float=-1.0) -> float:
 	var goal_factor := ambition_interest(p,day,mode)*casual_age_factor(p,mode) if mode in ["FACEIT","DM"] else 1.0
-	return roll*LifePhase.factor(p,day,mode)*goal_factor
+	return roll*LifePhase.factor(p,day,mode,seeded_fallback)*goal_factor
 
 static func daily_mode_interest(p: Dictionary,day: int,mode: String) -> float:
 	if native_daily_enabled and mode in ["FACEIT","DM"]:
@@ -445,10 +471,10 @@ static func rating_reaction(p: Dictionary, day: int) -> String:
 static func monthly_ladder_interest(p: Dictionary,kind: String,day: int,minute: int) -> bool:
 	return _ladder_interest(p,kind,day,"monthly-ladder/%d"%floori(float(minute)/15.0))
 
-static func _ladder_interest(p: Dictionary,kind: String,day: int,salt: String) -> bool:
-	if day<1 or kind in PRO_KINDS or Athlete.is_athlete(p) or bool(p.get("faceit_no_account",false)) or p.has("retired_day") or bool(p.get("retired",false)): return false
+static func _ladder_interest(p: Dictionary,kind: String,day: int,salt: String,athlete: Variant=null,prefix: String="") -> bool:
+	if day<1 or kind in PRO_KINDS or (Athlete.is_athlete(p) if athlete==null else bool(athlete)) or bool(p.get("faceit_no_account",false)) or p.has("retired_day") or bool(p.get("retired",false)): return false
 	if personal_roll(p,"ladder-interest",100)>=65: return false
-	var roll:=life_roll(p,day,salt)
+	var roll:=life_roll(p,day,salt,100,prefix)
 	if roll>=12: return false
 	return roll<6 or Dates.month_bounds(day).y-day<7
 
@@ -469,6 +495,7 @@ class RankedWindow:
 	var monthly: String
 	var ladder: String
 	var arrival: String
+	var day_suffix: String
 	var habits: Dictionary
 	var memoized := false
 
@@ -481,6 +508,9 @@ class _RankedHabit:
 	var mode: float
 	var weekend: float
 	var marathon: bool
+	# Only the authored-preference fallback, seeded solely by identity.
+	# Actual preferences, rhythm and phase are still read each time.
+	var seeded_faceit_trait := -1.0
 
 static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> RankedWindow:
 	var window := RankedWindow.new()
@@ -491,6 +521,7 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 	window.monthly="monthly-ladder/"+tick
 	window.ladder="ladder-life/"+tick
 	window.arrival="ranked-arrival/"+tick
+	window.day_suffix="/%d/"%day
 	if day>1:
 		var cache: Variant=_memo_cache("ranked")
 		if cache is Dictionary:
@@ -498,14 +529,14 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 			window.habits=_memo_day(cache,day)
 	return window
 
-static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,habits: Dictionary) -> _RankedHabit:
-	var id := str(p.get("id",""))
+static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,habits: Dictionary,id: String) -> _RankedHabit:
 	var prior: _RankedHabit=habits.get(id)
 	if prior!=null and prior.kind==kind and prior.reaction==reaction and prior.native_daily==native_daily_enabled: return prior
 	var habit := _RankedHabit.new()
 	habit.kind=kind
 	habit.reaction=reaction
 	habit.native_daily=native_daily_enabled
+	if not id.is_empty(): habit.seeded_faceit_trait=LifePhase.seeded_faceit_trait(id)
 	# Native daily data already contains all three deterministic terms.
 	# Keep the original operation order when applying live modifiers below.
 	var native := _native_day(p,day,kind) if native_daily_enabled else PackedFloat64Array()
@@ -525,8 +556,8 @@ static func wants_ranked(p: Dictionary,day: int,minute: int) -> bool:
 
 # A preference for using free time on CS, not a matchmaker weight. A CS
 # contract supersedes the former occupation, as it does in work_window().
-static func ranked_preference(p: Dictionary,kind: String) -> float:
-	if kind in PRO_KINDS or Athlete.is_athlete(p): return 1.0
+static func ranked_preference(p: Dictionary,kind: String,athlete: Variant=null) -> float:
+	if kind in PRO_KINDS or (Athlete.is_athlete(p) if athlete==null else bool(athlete)): return 1.0
 	match dota_occupation(p):
 		"DOTA_PRO": return 0.55
 		"DOTA_STREAMER": return 0.65
@@ -553,7 +584,8 @@ static func ranked_free_minutes(p: Dictionary,day: int,minute: int) -> int:
 		var event:=LifePhase.event(p,day)
 		var start:=int(event.get("start",-1))
 		if start>minute: remaining=mini(remaining,start-minute)
-	var state: Dictionary=p.get("npc_activity",{}) if p.get("npc_activity") is Dictionary else {}
+	var raw_state: Variant=p.get("npc_activity")
+	var state: Dictionary=raw_state if raw_state is Dictionary else _EMPTY_READ
 	if int(state.get("training_plan_day",-1))==day:
 		var training:=int(state.get("training_plan_minute",-1))
 		if training>minute: remaining=mini(remaining,training-minute)
@@ -576,7 +608,8 @@ static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=
 	if party:
 		var interest:=lerpf(1.0,clampf(daily_mode_interest(p,day,"FACEIT"),0.0,1.5),0.4)
 		return room*ranked_preference(p,category(p))*interest
-	var condition: Dictionary=p.get("condition",{}) if p.get("condition") is Dictionary else {}
+	var raw_condition: Variant=p.get("condition")
+	var condition: Dictionary=raw_condition if raw_condition is Dictionary else _EMPTY_READ
 	var fatigue:=float(condition.get("fatigue",0.0))
 	if fatigue<=25.0: return room
 	var rest:=_break_minutes(p,day,minute,condition)
@@ -587,45 +620,48 @@ static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=
 static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float) -> bool:
 	return _wants_ranked_in_window(p,ranked_window(day,minute,time_factor))
 
-static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow) -> bool:
+static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="") -> bool:
 	var day := window.day
 	var minute := window.minute
+	if id.is_empty(): id=str(p.get("id",""))
+	var prefix:=id+window.day_suffix
 	var kind := category(p)
-	var preference:=ranked_preference(p,kind) if day>1 else 1.0
+	var athlete:=Athlete.DATA.has(id)
+	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
-	if _ladder_interest(p,kind,day,window.monthly):
-		var ladder_roll:=life_roll(p,day,window.ladder)
+	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix):
+		var ladder_roll:=life_roll(p,day,window.ladder,100,prefix)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
 		session=ranked_session_scale(p,day,minute)
 		if ladder_roll<roundi(100.0*interest*session): return true
 	# Read all mutable inputs at the exact decision point, never before a yield.
 	# Only the pure intent formula is native; all actual availability stays here.
-	if day<=1 and native_ranked_enabled and _memo_allowed() and not Athlete.is_athlete(p) and casual_age_factor(p,"FACEIT")==1.0:
+	if day<=1 and native_ranked_enabled and _memo_allowed() and not athlete and casual_age_factor(p,"FACEIT")==1.0:
 		var code := NATIVE_RANK_KINDS.find(kind)
 		if code>=0:
-			var input := PackedFloat64Array([day,minute,str(p.get("id","")).hash(),code,int(marathon(p,day)),int(rating_reaction(p,day)=="CHASE")])
+			var input := PackedFloat64Array([day,minute,id.hash(),code,int(marathon(p,day)),int(rating_reaction(p,day)=="CHASE")])
 			var result = ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",1,input)
 			if result is PackedFloat64Array and result.size()==1 and (result[0]==0.0 or result[0]==1.0):
 				return result[0]==1.0
 	var base := float(RANKED_ARRIVAL_BASE.get(kind,22))
 	var reaction := rating_reaction(p,day)
-	var habit := _ranked_habit(p,day,kind,reaction,window.habits) if window.memoized and not Athlete.is_athlete(p) else null
+	var habit := _ranked_habit(p,day,kind,reaction,window.habits,id) if window.memoized and not athlete else null
 	var chance := base*window.time_factor
 	if habit!=null:
-		chance *= _apply_interest(p,day,"FACEIT",habit.mode)
+		chance *= _apply_interest(p,day,"FACEIT",habit.mode,habit.seeded_faceit_trait)
 		chance *= habit.weekend
 	else:
 		chance *= daily_mode_interest(p,day,"FACEIT")
 		chance *= weekend_interest(p,day)
-	if Athlete.is_athlete(p):
-		chance *= float(Athlete.config(p).get("chance",38))/100.0
+	if athlete:
+		chance *= float(Athlete.DATA[id].get("chance",38))/100.0
 	var marathon_today := habit.marathon if habit!=null else marathon(p,day)
 	if marathon_today:
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
-	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,window.arrival)<clampi(roundi(chance),3,85)
+	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,window.arrival,100,prefix)<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.
-	var roll:=life_roll(p,day,window.arrival,10000)
+	var roll:=life_roll(p,day,window.arrival,10000,prefix)
 	# Defer the window lookup until the original roll could actually win.
 	var threshold:=clampf(chance*100.0*preference,0.0,8500.0)
 	if roll>=roundi(threshold): return false
@@ -745,7 +781,10 @@ static func ledger(p: Dictionary) -> Dictionary:
 		s["calendar_dec_2026"] = true
 	if not (s.get("until") is int or s.get("until") is float):
 		s["until"] = 0
-	p["npc_activity"] = s
+	# All migration above already touched the actual dictionary when it
+	# existed. Replacing the same writable key with the same object is a
+	# no-op; new/invalid ledgers and read-only input retain the old write.
+	if not raw is Dictionary or p.is_read_only(): p["npc_activity"] = s
 	return s
 
 # Record only completed professional work. Scheduled or cancelled activities
@@ -973,6 +1012,49 @@ static func pending_mix_fixture(c: Dictionary,p: Dictionary,day: int) -> bool:
 	var index:=keys.find(tag)
 	return index>=0 and (index%2==1 or index+1<keys.size())
 
+# Only for one read-only fixture scan between yields. These keys describe
+# team-wide bookings, not eligibility. Callers must still read each person's
+# current club/mix, bench flag, reservations and condition before deciding.
+class FixtureView:
+	var clubs: Dictionary = {}
+	var paired_mixes: Dictionary = {}
+	var mixes_ready := false
+	var mixes_canonical := true
+
+static func fixture_view(minute: int) -> FixtureView:
+	return FixtureView.new() if minute>=LifeTime.PREP_START and minute<1440 else null
+
+static func _projected_club(c: Dictionary,p: Dictionary,day: int,view: FixtureView) -> Dictionary:
+	var club:=str(p.get("career_life",_EMPTY_READ).get("club",""))
+	if club.is_empty(): return _EMPTY_READ
+	if not view.clubs.has(club): view.clubs[club]=pending_club_fixture(c,p,day)
+	return view.clubs[club]
+
+static func _projected_mix(c: Dictionary,p: Dictionary,day: int,view: FixtureView) -> bool:
+	if not amateur_day(p,day): return false
+	var world: Dictionary=c.get("living_world",_EMPTY_READ)
+	if day<=int(c.get("day",day)) and int(world.get("mix_fixture_pending_day",LifeTime.NONE))!=day: return false
+	if not view.mixes_ready:
+		view.mixes_ready=true
+		var event: Dictionary=c.get("pro_career",_EMPTY_READ).get("amateur_circuit",_EMPTY_READ).get("event",_EMPTY_READ)
+		var reserved: Array=event.get("reserved",_EMPTY_READ).values() if int(event.get("day",LifeTime.NONE))==day else []
+		var count:=0
+		var last: String=""
+		for key in world.get("mixes",_EMPTY_READ):
+			# Retain Variant comparison semantics for noncanonical saves.
+			if not key is String:
+				view.mixes_canonical=false
+				view.paired_mixes.clear()
+				break
+			if key in reserved: continue
+			view.paired_mixes[key]=true
+			last=key
+			count+=1
+		# The original even/odd test excludes only the final unpaired team.
+		if count%2==1: view.paired_mixes.erase(last)
+	if not view.mixes_canonical: return pending_mix_fixture(c,p,day)
+	return view.paired_mixes.has(str(p.get("career_life",_EMPTY_READ).get("mix","")))
+
 static func _pending_blocks(c: Dictionary,p: Dictionary,day: int,ignore_team_reservation: bool=false) -> Array:
 	var blocks: Array=[]
 	var fixture:=pending_club_fixture(c,p,day)
@@ -1020,6 +1102,37 @@ static func sleep_guard(c: Dictionary,day: int) -> Variant:
 	var pending: Variant=cups.get("pending_people",_EMPTY_READ)
 	return pending if pending is Dictionary else null
 
+# The only migration in a commitment query is TeamLife's absent member
+# index. Scoped callers may move that query only when this guard holds.
+static func commitment_probe_readonly(c: Dictionary,day: int) -> bool:
+	var teams: Variant=c.get("team_life",_EMPTY_READ)
+	if not teams is Dictionary: return false
+	var plan: Variant=teams.get("plan",_EMPTY_READ)
+	if not plan is Dictionary: return false
+	return int(plan.get("day",0))!=day or bool(plan.get("settled",false)) or plan.get("by_person") is Dictionary
+
+# An independent, synchronous rejection may avoid a presence probe only
+# when that probe cannot migrate anything. This checks the actual ledger,
+# form and team plan every time; no saved flag or eligibility is inferred.
+const _PROBE_NUMERIC_CONDITION := ["form","fatigue","confidence","trend","steps","sleep_debt","sleep_debt_minutes"]
+
+static func presence_probe_idempotent(c: Dictionary,p: Dictionary,day: int) -> bool:
+	if day<1 or p.is_empty() or p.is_read_only(): return false
+	var personal: Variant=p.get("npc_activity")
+	if not personal is Dictionary or personal.is_read_only(): return false
+	if not personal.get("days") is Dictionary or not personal.get("weeks") is Dictionary or not bool(personal.get("calendar_dec_2026",false)): return false
+	var until_value: Variant=personal.get("until")
+	if not (until_value is int or until_value is float): return false
+	var condition: Variant=p.get("condition")
+	if not condition is Dictionary or condition.is_read_only(): return false
+	if int(condition.get("history_schema_version",0))!=1 or not condition.get("history") is Array: return false
+	var strain: Variant=condition.get("strain")
+	if not strain is float or not is_finite(strain) or strain<0.0 or strain>Form.STRAIN_MAX: return false
+	for field in _PROBE_NUMERIC_CONDITION:
+		var number: Variant=condition.get(field)
+		if not (number is int or number is float): return false
+	return commitment_probe_readonly(c,day)
+
 # Admission only, never for a status label or an existing queue/room.
 # A booked sleeper cannot pass commitment(). Preserve the original path
 # for legacy ledgers/plan indexes that could still need migration, and for
@@ -1037,21 +1150,21 @@ static func sleep_blocks_arrival(c: Dictionary,p: Dictionary,day: int,minute: in
 # Hot-path equivalent of _pending_blocks, in the same priority order.
 # Do not allocate a list of dictionaries just to answer an availability
 # query. Full block lists remain available for calendar/planner displays.
-static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,background: bool,ignore_team_reservation: bool) -> String:
+static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,background: bool,ignore_team_reservation: bool,fixtures: FixtureView = null) -> String:
 	if background or (minute>=LifeTime.PREP_START and minute<1440):
-		var phase: Dictionary=p.get("life_phase_v1",{})
+		var phase: Dictionary=p.get("life_phase_v1",_EMPTY_READ)
 		var bench:=int(phase.get("day",0))==day and bool(phase.get("bench",false))
 		if not bench:
-			var fixture:=pending_club_fixture(c,p,day)
+			var fixture:=pending_club_fixture(c,p,day) if fixtures==null else _projected_club(c,p,day,fixtures)
 			var maps:=int(fixture.get("maps",0))
 			if maps>0 and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maps*100)):
 				return str(fixture["kind"])
 		var amateur:=pending_amateur_maps(c,p,day)
-		if (amateur>0 or pending_mix_fixture(c,p,day)) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):
+		if (amateur>0 or (pending_mix_fixture(c,p,day) if fixtures==null else _projected_mix(c,p,day,fixtures))) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):
 			return "TEAM MATCH DAY"
 	if not ignore_team_reservation:
 		if TeamLife.reserved(c,str(p.get("id","")),day,minute,background): return "TEAM PRACTICE"
-	var personal: Dictionary=p.get("npc_activity",{})
+	var personal: Dictionary=p.get("npc_activity",_EMPTY_READ)
 	if int(personal.get("training_plan_day",LifeTime.NONE))==day:
 		var start:=int(personal.get("training_plan_minute",0))
 		if background or (minute>=start and minute<start+LifeTime.TRAIN_MINUTES): return "TRAINING"
@@ -1097,7 +1210,7 @@ static func reserve_roster(c: Dictionary,board: Array,day: int,minute: int,durat
 			if include_human: LifeTime.reserve(c,day,minute,duration,kind)
 		else: reserve_activity(Accounts.owner(c,id),day,minute,duration,kind)
 
-static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, background: bool = false, ignore_team_reservation: bool = false) -> String:
+static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, background: bool = false, ignore_team_reservation: bool = false, fixtures: FixtureView = null) -> String:
 	if Injuries.blocked(p,day): return "INJURED"
 	var actual:=LifeTime.status(p,day,minute)
 	if not actual.is_empty(): return actual
@@ -1117,7 +1230,7 @@ static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, 
 		if club_day(c,p,day): return "IN TOURNAMENT"
 		if not str(p.get("career_life",{}).get("club","")).is_empty() and not regular_fixture(c,day,str(p["career_life"]["club"])).is_empty(): return "TEAM MATCH DAY"
 		if pending_amateur_maps(c,p,day)>0 or amateur_day(p,day): return "TEAM MATCH DAY"
-	var planned:=_pending_status(c,p,day,minute,background,ignore_team_reservation)
+	var planned:=_pending_status(c,p,day,minute,background,ignore_team_reservation,fixtures)
 	if not planned.is_empty(): return planned
 	# Work must also constrain background/unrestricted ranked searches.
 	# Already committed real sessions above retain their original priority.
@@ -1309,11 +1422,11 @@ static func forecast_ranked_minutes(p: Dictionary,day: int,from_minute: int=0) -
 
 # Expose the exact existing gate for contract telemetry; do not make a
 # second availability decision or change any player's eligibility.
-static func ranked_status(c: Dictionary,p: Dictionary,day: int,minute: int) -> String:
+static func ranked_status(c: Dictionary,p: Dictionary,day: int,minute: int,fixtures: FixtureView = null) -> String:
 	if bool(p.get("faceit_no_account",false)): return "NO_ACCOUNT"
 	if dm_busy(c,str(p.get("id","")),day,minute): return "DEATHMATCH"
 	if cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE): return "AIM DUEL"
-	return routine_status(c,p,day,minute)
+	return routine_status(c,p,day,minute,false,false,false,false,fixtures)
 
 static func scheduled_at(p: Dictionary, day: int, minute: int) -> bool:
 	var window := schedule(p,day)
@@ -1331,15 +1444,18 @@ static func _scheduled_at_windows(day: int, minute: int, window: Vector2i, previ
 # personal_busy() and aim_busy() at this exact day/minute. Never cache status.
 # commitment_clear is restricted to a synchronous caller that just checked
 # commitment() with identical arguments, before any mutation or yield.
-static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false) -> String:
+# Only can_train_aim may supply aim_ledger: it has already checked that
+# the shared physical ledger contains no active duel at this minute. An
+# actual commitment still prohibits AIM even if its label is "TRAINING".
+static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false, fixtures: FixtureView = null, aim_ledger: Variant = null) -> String:
 	if p.is_empty():
 		return "OFFLINE"
-	if p.has("retired_day") or bool(p.get("retired",false)) or c.get("npc_generations",{}).get("retired",{}).has(str(p.get("id",""))):
+	if p.has("retired_day") or bool(p.get("retired",false)) or c.get("npc_generations",_EMPTY_READ).get("retired",_EMPTY_READ).has(str(p.get("id",""))):
 		return "RETIRED"
 	if not commitment_clear:
-		var reserved := commitment(c,p,day,minute,background,ignore_team_reservation)
+		var reserved := commitment(c,p,day,minute,background,ignore_team_reservation,fixtures)
 		if not reserved.is_empty():
-			return reserved
+			return reserved if aim_ledger==null else ""
 	var kind := category(p)
 	var reaction:=rating_reaction(p,day)
 	if reaction=="REST": return "RECOVERING"
@@ -1349,9 +1465,11 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 		if not background: plan=_presence_day(p,day,kind,reaction)
 		if (plan.day_off if plan!=null else personal_day_off(p,day)): return "OFFLINE"
 		if not background and flexible_busy(p,day,minute,plan): return "OFFLINE"
-	if not personal_checks_done and aim_busy(p,day,minute):
-		return "AIM DUEL"
-	if (float(Form.ensure(p)["fatigue"]) if background else available_fatigue(p,day,minute))>=60.0:
+	var personal: Variant=aim_ledger
+	if not personal_checks_done and personal==null:
+		personal=ledger(p)
+		if _aim_active(personal,LifeTime.stamp(day,minute)): return "AIM DUEL"
+	if _fatigue_blocks(p,day,minute,background):
 		return "RECOVERING"
 	if not background and not athlete:
 		var hour := float(minute)/60.0
@@ -1371,15 +1489,15 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 				plan.prior_window=previous_window
 				plan.windows_ready=true
 		var scheduled := _scheduled_at_windows(day,minute,window,previous_window)
-		var activity: Dictionary=p.get("npc_activity",{})
-		var clocked_day:=int(c.get("living_world",{}).get("personal_clock_day",LifeTime.NONE))==day
+		var activity: Dictionary=p.get("npc_activity",_EMPTY_READ) if personal==null else personal
+		var clocked_day:=int(c.get("living_world",_EMPTY_READ).get("personal_clock_day",LifeTime.NONE))==day
 		# Morning players have a later work shift; night players can queue
 		# across midnight. Do not overwrite the stable personal chronotype.
 		if not starter:
 			# DM calls this immediately after personal_busy and commitment,
 			# both false. Other callers keep their full work/school check.
 			if not (personal_checks_done and commitment_clear):
-				var work:=work_status(p,day,minute)
+				var work:=_presence_work_status(p,day,minute,plan)
 				if not work.is_empty(): return work
 			if int(activity.get("sleep_plan_day",LifeTime.NONE))!=day and not clocked_day:
 				var mode := chronotype(p)
@@ -1390,7 +1508,8 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 				return "TEAM PRACTICE" if kind in ["T1","T2","T3","SEMI_PRO"] else "TRAINING"
 		if not scheduled:
 			return "STREAMING" if kind=="STREAMER" and hour>=14 and hour<22 else "OFFLINE"
-	var until := int(ledger(p)["until"])
+	if personal==null: personal=ledger(p)
+	var until := int(personal["until"])
 	if (not background or athlete) and (day>=1 or until!=0) and (day-1)*1440+minute<until:
 		return "ON BREAK"
 	# Match counts are statistics, never eligibility gates.
@@ -1411,12 +1530,13 @@ static func cup_overlaps(p: Dictionary,day: int,minute: int,duration: int) -> bo
 	if now<=booked and now+duration>=booked: return true
 	return now<int(data.get("aim_cup_until",LifeTime.NONE)) and now+duration>int(data.get("aim_cup_start",LifeTime.NONE))
 
-static func can_play(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false) -> bool:
-	return not bool(p.get("faceit_no_account",false)) and not cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE) and not dm_busy(c,str(p.get("id","")),day,minute) and routine_status(c,p,day,minute,background)=="ONLINE"
+static func can_play(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, fixtures: FixtureView = null, commitment_clear: bool = false) -> bool:
+	return not bool(p.get("faceit_no_account",false)) and not cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE) and not dm_busy(c,str(p.get("id","")),day,minute) and routine_status(c,p,day,minute,background,false,false,commitment_clear,fixtures)=="ONLINE"
 
 static func aim_busy(p: Dictionary,day: int,minute: int) -> bool:
-	var at := (day-1)*1440+minute
-	var s := ledger(p)
+	return _aim_active(ledger(p),LifeTime.stamp(day,minute))
+
+static func _aim_active(s: Dictionary,at: int) -> bool:
 	return (at>=int(s.get("aim_start",-1)) and at<int(s.get("aim_until",-1))) or (at>=int(s.get("aim_cup_start",-1)) and at<int(s.get("aim_cup_until",-1)))
 
 static func reserve_aim(p: Dictionary,day: int,minute: int,duration: int) -> void:
@@ -1454,13 +1574,16 @@ static func finish_aim(p: Dictionary,day: int,minute: int,reserved_duration: int
 
 static func can_train_aim(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,duration: int=AIM_RESERVE) -> bool:
 	if cup_overlaps(p,day,minute,duration): return false
-	if faceit_busy(c,str(p.get("id","")),busy_index) or aim_busy(p,day,minute): return false
-	if dm_busy(c,str(p.get("id","")),day,minute):
-		return false
+	var id:=str(p.get("id",""))
+	if faceit_busy(c,id,busy_index): return false
 	var s := ledger(p)
+	if _aim_active(s,LifeTime.stamp(day,minute)) or dm_busy(c,id,day,minute): return false
 	if int(s.get("aim_day",0))==day and int(s.get("aim_count",0))>=6: return false
-	var status := routine_status(c,p,day,minute)
-	return status in ["ONLINE","TRAINING"] and commitment(c,p,day,minute).is_empty()
+	# routine_status evaluates (and rejects) the live commitment itself.
+	# No roster/cup state is written on its uncommitted path. The old
+	# final commitment probe therefore only repeated the same decision.
+	var status := routine_status(c,p,day,minute,false,false,false,false,null,s)
+	return status=="ONLINE" or status=="TRAINING"
 
 static func can_account(c: Dictionary, id: String, day: int, minute: int) -> bool:
 	return can_play(c,Accounts.owner(c,id),day,minute)
@@ -1506,6 +1629,17 @@ static func available_fatigue(p: Dictionary, day: int, minute: int) -> float:
 	var condition := Form.ensure(p)
 	var duration := _break_minutes(p,day,minute,condition)
 	return Form.rest_fatigue(condition,duration) if duration>0 else float(condition["fatigue"])
+
+static func _fatigue_blocks(p: Dictionary,day: int,minute: int,background: bool) -> bool:
+	var condition:=Form.ensure(p)
+	var fatigue:=float(condition["fatigue"])
+	if background: return fatigue>=60.0
+	# At least one whole rest minute lowers fatigue by >=0.133; rounding
+	# to tenths and the <=12 strain floor cannot lift it from below 60.
+	# Keep initialization/repair above and exact recovery for high fatigue.
+	if fatigue<60.0: return false
+	var duration:=_break_minutes(p,day,minute,condition)
+	return (Form.rest_fatigue(condition,duration) if duration>0 else fatigue)>=60.0
 
 static func recover_break(p: Dictionary, day: int, minute: int) -> void:
 	Form.sync_npc_awake(p,(day-1)*1440+minute)

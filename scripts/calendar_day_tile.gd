@@ -10,6 +10,8 @@ const GOLD := C.GOLD
 const VIOLET := C.LILAC
 const LINE := C.EDGE
 const SELECT := C.ORANGE
+static var _shared_skins: Dictionary[int, StyleBoxFlat] = {}
+static var _shared_focus: StyleBoxFlat
 
 # Date identity survives selection, pointer hover, focus and a busy calendar.
 # Explicit content margins keep the hit area and anchored content unchanged.
@@ -39,6 +41,14 @@ static func focus_skin() -> StyleBoxFlat:
 	s.set_content_margin_all(0)
 	s.draw_center=false
 	return s
+
+static func _tile_skin(past: bool, weekend: bool, current: bool, selected: bool, hover: bool = false, disabled: bool = false) -> StyleBoxFlat:
+	# These resources are immutable after construction. Their colours and
+	# dimensions depend only on the six flags, not any day, theme or player.
+	var key := int(past) | (int(weekend)<<1) | (int(current)<<2) | (int(selected)<<3) | (int(hover)<<4) | (int(disabled)<<5)
+	if not _shared_skins.has(key):
+		_shared_skins[key]=skin(past,weekend,current,selected,hover,disabled)
+	return _shared_skins[key]
 
 static func event_color(value: String) -> Color:
 	if value.begins_with("18:00"): return GOLD
@@ -71,12 +81,13 @@ static func build(grid: GridContainer, row: Dictionary, today: int, selected: in
 	button.set_pressed_no_signal(chosen)
 	button.disabled=busy or past
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND if not button.disabled else Control.CURSOR_ARROW
-	button.add_theme_stylebox_override("normal",skin(past,weekend,current,false))
-	button.add_theme_stylebox_override("hover",skin(past,weekend,current,false,true))
-	button.add_theme_stylebox_override("pressed",skin(past,weekend,current,true))
-	button.add_theme_stylebox_override("hover_pressed",skin(past,weekend,current,true,true))
-	button.add_theme_stylebox_override("disabled",skin(past,weekend,current,chosen,false,true))
-	button.add_theme_stylebox_override("focus",focus_skin())
+	button.add_theme_stylebox_override("normal",_tile_skin(past,weekend,current,false))
+	button.add_theme_stylebox_override("hover",_tile_skin(past,weekend,current,false,true))
+	button.add_theme_stylebox_override("pressed",_tile_skin(past,weekend,current,true))
+	button.add_theme_stylebox_override("hover_pressed",_tile_skin(past,weekend,current,true,true))
+	button.add_theme_stylebox_override("disabled",_tile_skin(past,weekend,current,chosen,false,true))
+	if _shared_focus==null: _shared_focus=focus_skin()
+	button.add_theme_stylebox_override("focus",_shared_focus)
 	button.pressed.connect(callback.bind(day))
 	grid.add_child(button)
 	var events: PackedStringArray=row["events"]

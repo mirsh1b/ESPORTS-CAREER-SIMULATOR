@@ -109,11 +109,18 @@ func _run() -> void:
 	for site in ["scene","messages","mail","darknet","skins","settings"]:
 		browser.call("open_site",site)
 		_assert_single_header(game)
-		match site:
-			"scene": _assert_local_nav(game,["SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"])
-			_: _assert_local_nav(game,[])
-		if site in ["messages","mail","darknet","skins","settings"]:
-			assert(not game.get("shell_sidebar").visible)
+		_assert_local_nav(game,[])
+		assert(not game.get("shell_sidebar").visible)
+		if site=="scene":
+			# The full-width HLTV directory replaced the old shared rail.
+			await process_frame
+			await process_frame
+			var hltv := game.find_child("HLTVTeamsDirectory",true,false) as Control
+			assert(hltv!=null and hltv.is_visible_in_tree(),"Native HLTV directory missing")
+			for route in ["SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"]:
+				var local_button := hltv.find_child("HLTVNav_"+route,true,false) as Button
+				assert(local_button!=null and local_button.is_visible_in_tree() and not local_button.disabled,"Missing native HLTV destination: "+route)
+				assert(local_button.get_meta("hltv_nav_active",false)==(route=="SCENE"))
 	browser.call("open_site","home")
 	_assert_local_nav(game,[])
 	var day := int(game.get("career")["day"])
@@ -136,12 +143,12 @@ func _run() -> void:
 	assert(not game.get("faceit_workspace"))
 	assert((browser.get("address") as LineEdit).text=="from-faceit-to-legend.local/link")
 	assert(game.find_child("LinkNavigation",true,false)!=null)
-	var link_dm := game.find_child("LinkSection_SOCIAL",true,false) as Button
-	assert(link_dm!=null and not link_dm.disabled)
+	var link_dm := game.find_child("LinkPrivateNav",true,false) as Button
+	assert(link_dm!=null and link_dm.is_visible_in_tree() and not link_dm.disabled)
 	link_dm.pressed.emit()
-	assert(game.get("social_tab")=="MESSAGES")
-	assert(game.find_child("SocialContactList",true,false)!=null)
-	assert(game.find_child("LinkSection_LFG",true,false)!=null)
+	assert(game.get("social_tab")=="LINK_DM" and not game.get("faceit_workspace"))
+	assert(game.find_child("LinkPrivateWorkspace",true,false)!=null and game.find_child("LinkPrivateContacts",true,false)!=null)
+	assert(game.find_child("LinkPeopleNav",true,false)!=null)
 	assert(game.find_child("LinkWorkspace",true,false)!=null)
 	assert(game.find_child("SocialTabs",true,false)==null,"LINK must not duplicate FACEIT navigation")
 	var link_day := int(game.get("career")["day"])
@@ -165,20 +172,45 @@ func _run() -> void:
 	assert(channel_state.posts(game.get("career"),joined_group).back()["name"]=="IndependentLink")
 	(game.find_child("LinkChannel1",true,false) as Button).pressed.emit()
 	assert(int(game.get_meta("LinkClassicChannel"))==1)
-	(game.find_child("LinkSection_HQ",true,false) as Button).pressed.emit()
-	assert(game.get("social_tab")=="PARTNERS" and game.find_child("LinkHQWorkspace",true,false)!=null)
-	(game.find_child("LinkHQPlanning",true,false) as Button).pressed.emit()
-	assert(game.find_child("PartySeriesAmount",true,false)!=null)
-	(game.find_child("LinkSection_LFG",true,false) as Button).pressed.emit()
-	assert(game.get("social_tab")=="LFG" and game.find_child("LinkLFGWorkspace",true,false)!=null)
+	var people_nav := game.find_child("LinkPeopleNav",true,false) as Button
+	assert(people_nav!=null and people_nav.is_visible_in_tree() and not people_nav.disabled)
+	people_nav.pressed.emit()
+	assert(game.get("social_tab")=="LINK_PEOPLE" and not game.get("faceit_workspace"))
+	var people_search := game.find_child("LinkPeopleSearch",true,false) as LineEdit
+	assert(people_search!=null and people_search.editable)
+	people_search.text="not_a_real_player_9823"
+	people_search.text_submitted.emit(people_search.text)
+	assert((game.find_child("LinkPeopleCount",true,false) as Label).text=="Нет результатов")
+	var hq_nav := game.find_child("LinkSection_HQ",true,false) as Button
+	assert(hq_nav!=null and hq_nav.is_visible_in_tree() and not hq_nav.disabled)
+	hq_nav.pressed.emit()
+	var hq := game.find_child("LinkHQWorkspace",true,false) as Control
+	assert(game.get("social_tab")=="LINK_HQ" and hq!=null and not game.get("faceit_workspace"))
+	var partners := _visible_button_with_caption(hq,"Напарники FACEIT")
+	assert(partners!=null and not partners.disabled)
+	partners.pressed.emit()
+	assert(game.get("active_page")=="SOCIAL" and game.get("social_tab")=="PARTNERS" and game.get("faceit_workspace"))
+	var plans := game.find_child("PartySeriesAmount",true,false) as OptionButton
+	assert(plans!=null and plans.is_visible_in_tree() and not plans.disabled)
+	browser.call("open_site","messages")
+	hq=game.find_child("LinkHQWorkspace",true,false) as Control
+	assert(hq!=null and game.get("social_tab")=="LINK_HQ" and not game.get("faceit_workspace"),"Going to FACEIT must retain LINK's team page")
+	var finder := _visible_button_with_caption(hq,"Найти тиммейтов")
+	assert(finder!=null and not finder.disabled)
+	finder.pressed.emit()
+	assert(game.get("active_page")=="FACEIT" and game.get("faceit_tab")=="LFG" and game.get("faceit_workspace"))
+	assert(game.find_child("LinkLFGWorkspace",true,false)!=null)
 	var lfg_search := game.find_child("LinkLFGSearch",true,false) as LineEdit
 	assert(lfg_search!=null and game.get_node_or_null("NpcPartyBrowser")==null)
 	lfg_search.text="not_a_real_player_9823"
 	lfg_search.text_changed.emit(lfg_search.text)
 	assert(game.find_child("LinkLFGJoin",true,false)==null)
 	await process_frame
-	(game.find_child("LinkSection_SOCIAL",true,false) as Button).pressed.emit()
-	assert(game.get("social_tab")=="MESSAGES" and int(game.get("career")["day"])==link_day)
+	browser.call("open_site","messages")
+	link_dm=game.find_child("LinkPrivateNav",true,false) as Button
+	assert(link_dm!=null and link_dm.is_visible_in_tree() and not link_dm.disabled)
+	link_dm.pressed.emit()
+	assert(game.get("social_tab")=="LINK_DM" and not game.get("faceit_workspace") and int(game.get("career")["day"])==link_day)
 	browser.call("open_site","faceit")
 	assert(not game.get("faceit_login_required"))
 	assert(accounts.signed_in(game.get("career")))
@@ -281,6 +313,8 @@ func _run() -> void:
 	game.set("match_busy",false)
 	# Sleep speed remains independently clickable while ordinary time is locked.
 	var saved_clock_speed: float = game.get("clock_speed")
+	var view := game.get("page_container") as Control
+	var mounted_view := view.get_child(0)
 	game.set("activity_busy",true)
 	game.set("activity_name","END DAY / SLEEP")
 	game.set("activity_progress",12)
@@ -305,6 +339,7 @@ func _run() -> void:
 	game.call("_refresh_sleep_progress_ui")
 	var time_status := game.get("global_clock_status") as Label
 	assert(time_status.text.contains("37%") and time_status.text.contains("×3"),"Global sleep progress must update without a page rebuild")
+	assert(view.get_child(0)==mounted_view and game.get("active_page")=="TRAINING","Status refresh replaced the active view")
 	game.set("activity_busy",false)
 	game.set("activity_name","")
 	game.set("activity_progress",0)
@@ -332,11 +367,20 @@ func _run() -> void:
 	game.set("activity_busy",false)
 	browser.call("_set_enabled")
 	game.call("_refresh_time_controls")
+	# Training belongs to AIM, while the legacy Market address routes into
+	# HLTV. Arrange the remaining site order so closing active HLTV has an
+	# exact, deterministic target: the previously open AIM training page.
+	assert(mem["active"]=="aim" and game.get("active_page")=="TRAINING")
+	var last_site := str(mem["order"].back())
+	if last_site!="aim": assert(browser.call("move_tab","aim",last_site,true))
+	assert(mem["order"].back()=="aim" and not mem["pinned"].has("scene"))
 	browser.call("open_site","market")
-	assert(game.get("active_page")=="MARKET")
+	assert(game.get("active_page")=="MARKET" and mem["active"]=="scene" and not mem["tabs"].has("market"))
+	var before_alias_close: Array = mem["order"].duplicate()
 	browser.call("close_site","market")
-	assert(not mem["tabs"].has("market") and mem["active"]=="home")
-	assert(game.get("active_page")=="TRAINING")
+	assert(mem["order"]==before_alias_close and mem["active"]=="scene" and game.get("active_page")=="MARKET")
+	browser.call("close_site","scene")
+	assert(not mem["tabs"].has("scene") and mem["active"]=="aim" and game.get("active_page")=="TRAINING")
 	var custom_order: Array = mem["order"].duplicate()
 	game.call("_set_ui_preferences","en",1.0,false,false)
 	await process_frame
@@ -346,10 +390,10 @@ func _run() -> void:
 	assert(mem["tabs"].has("faceit") and game.get("active_page")=="TRAINING")
 	_assert_single_header(game)
 	assert(int(game.get("career")["day"])==day)
-	var retained: Dictionary=mem["tabs"]["home"].duplicate(true)
 	for site in mem["order"].duplicate():
 		if site!="home": browser.call("close_site",site)
-	assert(mem["order"]==["home"])
+	assert(mem["order"]==["home"] and mem["active"]=="home" and game.get("active_page")=="OVERVIEW")
+	var retained: Dictionary=mem["tabs"]["home"].duplicate(true)
 	var restored_catalog := browser.find_child("BrowserNewTab",true,false) as MenuButton
 	assert(restored_catalog.is_visible_in_tree() and restored_catalog.get_index()==0 and restored_catalog.text=="+ Сайты")
 	var popup := restored_catalog.get_popup()
@@ -360,7 +404,7 @@ func _run() -> void:
 	game.set("activity_busy",false)
 	popup.id_pressed.emit(restore_id)
 	assert(mem["tabs"].size()==preload("res://scripts/browser_shell.gd").SITES.size())
-	assert(mem["tabs"]["home"]==retained and game.get("active_page")=="TRAINING")
+	assert(mem["tabs"]["home"]==retained and game.get("active_page")=="OVERVIEW")
 	assert(not browser.call("restore_all_sites"))
 	assert(int(game.get("career")["day"])==day)
 	print("PASS: browser tabs, history, reload, local address, busy guard, closing, preference rebuild, unchanged day")
@@ -381,6 +425,12 @@ func _assert_local_nav(game: Control, expected: Array) -> void:
 	assert(actual.size()==expected.size(),"Unexpected visible sidebar pages: "+str(actual))
 	for key in expected:
 		assert(key in actual,"Missing local sidebar page: "+str(key))
+
+func _visible_button_with_caption(parent: Control, caption: String) -> Button:
+	for node in parent.find_children("*","Button",true,false):
+		var button := node as Button
+		if button.text==caption and button.is_visible_in_tree(): return button
+	return null
 
 func _assert_single_header(game: Control) -> void:
 	var browser := game.get("browser_shell") as Control

@@ -12,7 +12,7 @@ var _count:=0
 var _per_page:=8
 var _renderer:=Callable()
 
-func setup(count: int,per_page: int,renderer: Callable) -> void:
+func setup(count: int,per_page: int,renderer: Callable,initial_page: int = 0) -> void:
 	_count=maxi(0,count)
 	_per_page=maxi(1,per_page)
 	_renderer=renderer
@@ -44,7 +44,7 @@ func setup(count: int,per_page: int,renderer: Callable) -> void:
 	Hints.decorate_arrow(next)
 	next.pressed.connect(_turn.bind(1))
 	nav.add_child(next)
-	select_page(0)
+	select_page(initial_page)
 
 func _turn(delta: int) -> void:
 	select_page(page+delta)

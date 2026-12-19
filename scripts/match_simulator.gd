@@ -60,6 +60,19 @@ var power_cache_enabled := true
 var match_constants_enabled := true
 # Independent switch for deterministic comparison with the previous engine.
 var round_terms_enabled := true
+# The autonomous LIVE engine owns its roster through the whole match. Leave
+# general-purpose/raw engine callers on the original round-local path.
+var owned_live_context := false
+var reuse_owned_live_factors := false
+var compact_owned_live_start := false
+var used_compact_live_start := false
+var compact_live_role_search := false
+var flat_live_rating := false
+var _live_round_contributions := PackedFloat64Array()
+var _live_contacts: Array[Dictionary] = []
+var _live_headshots: Array[Dictionary] = []
+var _live_support: Array[float] = []
+var _live_captains: Array[float] = []
 const NativeRound = preload("res://scripts/native_faceit_round.gd")
 var native_round_enabled := NativeRound.enabled
 var native_round_count := 0
@@ -102,6 +115,14 @@ func simulate_match(career: Dictionary, map_name: String, seed: int = -1, lobby:
 const ProGame = preload("res://scripts/pro_game_skill.gd")
 
 func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Dictionary = {}) -> Dictionary:
+	return _start_match(career,map_name,seed,lobby,false)
+
+# Only a detached, single-use worker input may use this constructor. Ownership
+# of the lobby transfers to the engine; never pass a saved room or UI data.
+func start_owned_match(career: Dictionary,map_name: String,seed: int,lobby: Dictionary) -> Dictionary:
+	return _start_match(career,map_name,seed,lobby,true)
+
+func _start_match(career: Dictionary,map_name: String,seed: int,lobby: Dictionary,owns_lobby: bool) -> Dictionary:
 	if seed >= 0:
 		rng.seed = seed
 	else:
@@ -111,7 +132,7 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 	incident_pending = {}
 	grief_plan={}
 	interactive_incidents = false
-	lobby = lobby.duplicate(true)
+	if not owns_lobby: lobby=lobby.duplicate(true)
 	# Roll from the immutable lobby before attribute/role migration touches it.
 	grief_plan=RankedGrief.plan(lobby.get("ours",[])+lobby.get("theirs",[]),lobby,int(lobby.get("grief_day",career.get("day",1))),incident_seed)
 	# Older frozen LIVE/replay rooms retain their original warm-up policy.
@@ -130,16 +151,22 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 	for counter in [pair_opportunities,pair_trades,pair_assists]:
 		counter.resize(100)
 		counter.fill(0)
-	var career_motivation: float = DynamicCareer.modifier(career)
-	var warmup_bonus := RoundV4.warmup_bonus(Form.ensure(career),Form.dm_clock(career),warmup_policy)
+	# A validated private modern NPC lobby has no controller or fallback
+	# fighters. Keep its explicit per-seat form, age, tilt, motivation and
+	# warmup; skip building a human career profile that nobody reads.
+	var compact_start:=owned_live_context and compact_owned_live_start and round_balance_model>=ControllerRules.VERSION and not lobby.has("role_plan_ours")
+	used_compact_live_start=compact_start
+	var career_motivation: float = DynamicCareer.modifier(career) if not compact_start else 0.0
+	var warmup_bonus := RoundV4.warmup_bonus(Form.ensure(career),Form.dm_clock(career),warmup_policy) if not compact_start else 0.0
 	var match_stamp := int(lobby.get("match_start",-1))
 	if round_balance_model>=RoundV4.VERSION and match_stamp<0 and (lobby.is_empty() or (lobby.get("ours",[])+lobby.get("theirs",[])).any(func(p): return str(p.get("id",""))=="you")):
 		match_stamp=Form.dm_clock(career)
 		if not lobby.is_empty(): lobby["match_start"]=match_stamp
-	var controller_input := {"dynamic_career":career.get("dynamic_career",{}),"ranked_psychology":career.get("ranked_psychology",{}),"matches":career.get("matches",0)}
+	var controller_input: Dictionary = {} if compact_start else {"dynamic_career":career.get("dynamic_career",{}),"ranked_psychology":career.get("ranked_psychology",{}),"matches":career.get("matches",0)}
 	var has_career_input := career.has("development") or career.has("condition") or career.has("skill")
 	# Freeze the match inputs, not the entire career world.
-	career = {"player_name":career.get("player_name","ROOKIE"),"elo":career.get("elo",650),"skill":career.get("skill",34.0),"day":career.get("day",1),"development":CombatInputSnapshot.field("development",career.get("development",{})),"condition":CombatInputSnapshot.field("condition",career.get("condition",{})),"preferred_role":career.get("preferred_role","ENTRY"),"role_skills":career.get("role_skills",{}).duplicate(true),"role_matches":career.get("role_matches",{}).duplicate(true)}
+	if not compact_start:
+		career = {"player_name":career.get("player_name","ROOKIE"),"elo":career.get("elo",650),"skill":career.get("skill",34.0),"day":career.get("day",1),"development":CombatInputSnapshot.field("development",career.get("development",{})),"condition":CombatInputSnapshot.field("condition",career.get("condition",{})),"preferred_role":career.get("preferred_role","ENTRY"),"role_skills":career.get("role_skills",{}).duplicate(true),"role_matches":career.get("role_matches",{}).duplicate(true)}
 	var pro_tier := str(lobby.get("pro_tier",""))
 	var pro_trial := bool(lobby.get("pro_trial",false))
 	score = [0, 0]
@@ -161,7 +188,7 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 				if p["id"] == "you" and (round_balance_model<ControllerRules.VERSION or has_career_input):
 					p.merge(RoleSystem.player_data(career), true)
 			var requested := str(career.get("preferred_role","ENTRY")) if round_balance_model<ControllerRules.VERSION or has_career_input else ""
-			RoleSystem.prepare(lobby,requested,false,"",map_name)
+			RoleSystem.prepare(lobby,requested,false,"",map_name,{},owned_live_context and compact_live_role_search)
 		profiles = lobby["ours"] + lobby["theirs"]
 	var tier := GameData.tier_for_elo(enemy_elo)
 	var opponent := _opponent_name(tier)
@@ -175,15 +202,21 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 				if team["name"] == opponent:
 					for j in range(5):
 						names[5 + j] = team["players"][j]
-	var player_development := Attributes.ensure(career, "you")
-	var fallback_roles: Array = ROLES.duplicate()
-	var personal_roles := RoleSystem.player_data(career)
-	var preferred: String = personal_roles["preferred_role"]
-	var preferred_index := fallback_roles.find(preferred)
-	if preferred_index > 0:
-		fallback_roles[preferred_index] = fallback_roles[0]
-		fallback_roles[0] = preferred
+	var player_development: Dictionary={}
+	var fallback_roles: Array=ROLES
+	var personal_roles: Dictionary={}
+	var preferred: String="ENTRY"
+	if not compact_start:
+		player_development=Attributes.ensure(career, "you")
+		fallback_roles=ROLES.duplicate()
+		personal_roles=RoleSystem.player_data(career)
+		preferred=personal_roles["preferred_role"]
+		var preferred_index:=fallback_roles.find(preferred)
+		if preferred_index>0:
+			fallback_roles[preferred_index]=fallback_roles[0]
+			fallback_roles[0]=preferred
 	var board: Array[Dictionary] = []
+	var sim_day := int(lobby.get("simulation_day",career.get("day",1)))
 	human_board_index=0
 	for i in range(10):
 		var profile: Dictionary = profiles[i] if profiles.size() == 10 else {}
@@ -206,17 +239,29 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 		var condition: Dictionary = Form.ensure(career,"you") if current_human else Form.ensure(attribute_profile)
 		var participant_warmup := warmup_bonus if human else 0.0
 		if round_balance_model>=RoundV4.VERSION: participant_warmup=RoundV4.warmup_bonus(condition,match_stamp,warmup_policy)
-		var condition_power: float = Form.combat_modifier(condition,round_balance_model) + (career_motivation+warmup_bonus if human else 0.0)
-		if round_balance_model>=RoundV4.VERSION: condition_power=Form.combat_modifier(condition,round_balance_model)+(career_motivation if human else 0.0)+participant_warmup
-		var tilt := 0.0 if human or not pro_tier.is_empty() else Form.tilt_strength(profile,int(lobby.get("simulation_day",career.get("day",1))))
-		if round_balance_model>=ControllerRules.VERSION:
-			var participant := profile.duplicate()
-			if current_human: participant.merge(controller_input,true)
-			participant["development"]=development
-			participant["condition"]=condition
-			participant["id"]=profile.get("id","you" if human else "local_%d"%i)
-			condition_power=Form.combat_modifier(condition,round_balance_model)+ControllerRules.motivation_modifier(participant)+participant_warmup
-			tilt=0.0 if not pro_tier.is_empty() else Form.tilt_strength(participant,int(lobby.get("simulation_day",career.get("day",1))),true)
+		var condition_power: float
+		var effective_ovr: float
+		var tilt: float
+		if compact_start:
+			# Both ensure() calls above normalized the exact same profile
+			# fields the controller adapter would have copied back into it.
+			var modifier:=Form.combat_modifier(condition,round_balance_model)
+			condition_power=modifier+ControllerRules.motivation_modifier(profile)+participant_warmup
+			effective_ovr=clampf(skill+modifier,1.0,100.0)
+			tilt=0.0 if not pro_tier.is_empty() else Form.tilt_strength(profile,sim_day,true)
+		else:
+			condition_power=Form.combat_modifier(condition,round_balance_model) + (career_motivation+warmup_bonus if human else 0.0)
+			if round_balance_model>=RoundV4.VERSION: condition_power=Form.combat_modifier(condition,round_balance_model)+(career_motivation if human else 0.0)+participant_warmup
+			tilt=0.0 if human or not pro_tier.is_empty() else Form.tilt_strength(profile,sim_day)
+			if round_balance_model>=ControllerRules.VERSION:
+				var participant := profile.duplicate()
+				if current_human: participant.merge(controller_input,true)
+				participant["development"]=development
+				participant["condition"]=condition
+				participant["id"]=profile.get("id","you" if human else "local_%d"%i)
+				condition_power=Form.combat_modifier(condition,round_balance_model)+ControllerRules.motivation_modifier(participant)+participant_warmup
+				tilt=0.0 if not pro_tier.is_empty() else Form.tilt_strength(participant,sim_day,true)
+			effective_ovr=Form.effective_ovr(skill,condition,round_balance_model)
 		if tilt>0.0:
 			development=development.duplicate(true)
 			var temporary: Dictionary = development["attributes"]
@@ -228,7 +273,7 @@ func start_match(career: Dictionary, map_name: String, seed: int = -1, lobby: Di
 		var preferred_style_role := str(profile.get("preferred_role",preferred if human else role))
 		var style := RankedModel.style(development,preferred_style_role) if round_balance_model>=RankedModel.VERSION else MatchPerformanceModel.playing_style(development,preferred_style_role)
 		var match_variation := MatchPerformanceModel.map_variation(rng,float(development["consistency"]),style,round_balance_model)
-		var row := {"dm_warmup":participant_warmup,"playing_style":style,"match_variation":match_variation,"potential_smurf": bool(profile.get("potential_smurf", false)), "potential_account_buyer": bool(profile.get("potential_account_buyer", false)), "form": float(condition["form"]), "fatigue": float(condition["fatigue"]), "confidence": float(condition["confidence"]), "effective_ovr": Form.effective_ovr(skill,condition,round_balance_model), "role_skill": mastery, "ovr": skill, "ct_position": profile.get("ct_position",""), "id": profile.get("id", "you" if i == 0 else "local_%d" % i), "name": profile.get("name", names[i]), "team": team_index, "role": role, "rounds": 0, "rating": 0.0}
+		var row := {"dm_warmup":participant_warmup,"playing_style":style,"match_variation":match_variation,"potential_smurf": bool(profile.get("potential_smurf", false)), "potential_account_buyer": bool(profile.get("potential_account_buyer", false)), "form": float(condition["form"]), "fatigue": float(condition["fatigue"]), "confidence": float(condition["confidence"]), "effective_ovr": effective_ovr, "role_skill": mastery, "ovr": skill, "ct_position": profile.get("ct_position",""), "id": profile.get("id", "you" if i == 0 else "local_%d" % i), "name": profile.get("name", names[i]), "team": team_index, "role": role, "rounds": 0, "rating": 0.0}
 		row["tilt_strength"]=tilt
 		row["opening_win"]=0
 		row["opening_loss"]=0
@@ -384,6 +429,10 @@ func _reset_match_constants() -> void:
 	native_round_count=0
 	_round_power_terms.clear()
 	_power_prefixes.clear()
+	_live_contacts.clear()
+	_live_headshots.clear()
+	_live_support.clear()
+	_live_captains.clear()
 	_leader_bonuses = [0.0,0.0]
 	_ct_familiarity.clear()
 	for i in range(10):
@@ -555,6 +604,39 @@ func _cheat_contact(i: int, step: int, ct: bool) -> float:
 	var p: Dictionary = players[i]
 	return AntiCheat.contact_multiplier(str(p.get("ac_mode","")),step,ct,int(p.get("ac_effects_version",1)))
 
+# Preserve the original order of multiplications. Step dependencies in each
+# factor are limited to the opening/middle/late position buckets. Condition,
+# fatigue, spent utility and pair relationships are not contact inputs.
+func _round_contact(i: int, step: int, ct: bool, tactic: String, weapon: String) -> float:
+	var p: Dictionary=players[i]
+	var contact:=MatchPerformanceModel.contact_weight(str(result["scoreboard"][i]["role"]),step,ct,tactic) * MatchPerformanceModel.match_contact_multiplier(float(p["match_variation"])) * MatchPerformanceModel.style_contacts(str(p["playing_style"]),step,weapon) * CTPositions.contact(str(p["ct_type"]),step,ct)
+	if round_balance_model>=RankedModel.VERSION: contact*=RankedModel.initiative(p["development"]["attributes"],weapon)
+	return contact*_cheat_contact(i,step,ct)
+
+func _owned_live_contact(i: int, step: int, ct: bool, tactic: String, phase: int)->float:
+	var weapon:=str(players[i]["weapon"])
+	var code:=int(WEAPON_KEYS.get(weapon,-1))
+	# FAST is the only distinct contact tactic; other supported tactics
+	# differ only in power, plant, and economy, which still run as usual.
+	if code<0: return _round_contact(i,step,ct,tactic,weapon)
+	var key:=code*12+phase*4+int(ct)*2+int(tactic=="FAST")
+	var row: Dictionary=_live_contacts[i]
+	if not row.has(key): row[key]=_round_contact(i,step,ct,tactic,weapon)
+	return float(row[key])
+
+func _owned_live_headshot(i: int, weapon: String, condition: float)->float:
+	var row: Dictionary=_live_headshots[i]
+	# An incident can change this condition mid-match. Never reuse a
+	# previous round's headshot probability when its input changed.
+	if row.get("condition",INF)!=condition:
+		row.clear()
+		row["condition"]=condition
+	if not row.has(weapon): row[weapon]=_cheat_headshot(i,weapon,condition)
+	return float(row[weapon])
+
+func _use_owned_live_factors() -> bool:
+	return reuse_owned_live_factors and match_constants_enabled and round_terms_enabled and power_cache_enabled
+
 func _pick(alive: Array, powers: Array[float]) -> int:
 	var total := 0.0
 	for index in alive:
@@ -647,8 +729,11 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 		deltas.append({"kills": 0, "deaths": 0, "assists": 0, "damage": 0, "headshots": 0, "multi": 0, "kas": 0, "traded": false})
 	var captain: Array[float]=[0.0,0.0]
 	if round_balance_model>=RoundV4.VERSION:
+		var reuse_captains:=_use_owned_live_factors()
+		if reuse_captains and _live_captains.is_empty():
+			for side in range(2): _live_captains.append(RoundV4.captain_quality(players,result["scoreboard"],side))
 		for side in range(2):
-			captain[side]=RoundV4.captain_quality(players,result["scoreboard"],side)
+			captain[side]=_live_captains[side] if reuse_captains else RoundV4.captain_quality(players,result["scoreboard"],side)
 			var utility_count:=0
 			for i in range(side*5,side*5+5): utility_count+=int(players[i]["utility"])
 			if side==0 and automatic: tactic=RoundV4.choose_tactic(captain[side],side==ct_team,team_rifles[side],team_rifles[1-side],utility_count,rng.randf(),CSMeta.pick_tactic(meta_snapshot,rng))
@@ -673,6 +758,9 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 		clutch.assign([int(trace[3]),int(trace[4])])
 		plant_step=int(trace[5])
 	else:
+		# The optional GPU wave generator splits phase preparation from
+		# completion. No round-local cache flag may cross that cut.
+		var live_factors:=_use_owned_live_factors()
 		var last_killer := -1
 		var last_loser := -1
 		var last_victim := -1
@@ -692,9 +780,18 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 		contacts.resize(10)
 		# Attributes do not change during a round; only alive lists, equipment,
 		# utility and counters do. Lazily cache the pure support calculation.
+		if live_factors and _live_contacts.is_empty():
+			for i in range(10):
+				_live_contacts.append({})
+				_live_headshots.append({})
+			_live_support.resize(10)
+			_live_support.fill(-1.0)
 		var support_quality: Array[float] = []
-		support_quality.resize(10)
-		support_quality.fill(-1.0)
+		if live_factors:
+			support_quality=_live_support
+		else:
+			support_quality.resize(10)
+			support_quality.fill(-1.0)
 		var assist_candidates: Array = []
 		var assist_weights: Array[float] = []
 		assist_weights.resize(10)
@@ -771,12 +868,11 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 				for member in alive[side]:
 					var i := int(member)
 					var key := phase * 8 + int(players[i]["utility"])
+					var team_tactic: String=tactic if side==0 else enemy_tactic
 					if not power_cache_enabled or power_keys[i] != key:
 						power_keys[i] = key
-						cached_powers[i] = _round_power(i, step, side == ct_team, tactic if side == 0 else enemy_tactic)
-						contacts[i] = MatchPerformanceModel.contact_weight(str(result["scoreboard"][i]["role"]),step,side==ct_team,tactic if side==0 else enemy_tactic) * MatchPerformanceModel.match_contact_multiplier(float(players[i]["match_variation"])) * MatchPerformanceModel.style_contacts(str(players[i]["playing_style"]),step,str(players[i]["weapon"])) * CTPositions.contact(str(players[i]["ct_type"]),step,side==ct_team)
-						if round_balance_model>=RankedModel.VERSION: contacts[i]*=RankedModel.initiative(players[i]["development"]["attributes"],str(players[i]["weapon"]))
-						contacts[i]*=_cheat_contact(i,step,side==ct_team)
+						cached_powers[i] = _round_power(i, step, side == ct_team, team_tactic)
+						contacts[i] = _owned_live_contact(i,step,side==ct_team,team_tactic,phase) if live_factors else _round_contact(i,step,side==ct_team,team_tactic,str(players[i]["weapon"]))
 					var power := cached_powers[i]
 					if alive[side].size() == 1:
 						power += float(players[i]["development"]["attributes"]["clutch"]) * 0.12
@@ -856,7 +952,8 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 							weighted=weighted or not is_equal_approx(legacy_assist_weights[int(member)],1.0)
 					helper = _pick(candidates,legacy_assist_weights) if weighted else int(candidates[rng.randi_range(0,candidates.size()-1)])
 			var weapon := str(players[killer]["weapon"])
-			var headshot_chance := _cheat_headshot(killer,weapon,float(players[killer]["condition_power"]))
+			var condition := float(players[killer]["condition_power"])
+			var headshot_chance := _owned_live_headshot(killer,weapon,condition) if live_factors else _cheat_headshot(killer,weapon,condition)
 			# Restore the proven lethal-duel cadence: one selected contact resolves a kill.
 			var damage := 0 if helper < 0 or flash else rng.randi_range(22 if round_balance_model < 3 else 41,38 if round_balance_model < 3 else 65)
 			var hs := rng.randf() < headshot_chance
@@ -901,8 +998,14 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 	var round_kills: Array[int] = [0, 0]
 	var board: Array = result["scoreboard"]
 	# Both native and fallback paths have produced the same ordered ledger here.
-	var rating_contributions:=RatingV2.round_contributions(events,buys,winner) if rating_model_version==RatingV2.CURRENT else []
-	var batch_rating:=rating_model_version==RatingV2.CURRENT and OS.get_environment("NR_ENABLE_NATIVE_BATCH_RATING")=="1"
+	var rating_v2:=rating_model_version==RatingV2.CURRENT
+	var flat_rating:=rating_v2 and owned_live_context and flat_live_rating
+	var rating_contributions: Array=[]
+	if flat_rating:
+		_live_round_contributions=RatingV2.round_contributions_flat(events,buys,winner,_live_round_contributions)
+	elif rating_v2:
+		rating_contributions=RatingV2.round_contributions(events,buys,winner)
+	var batch_rating:=rating_v2 and OS.get_environment("NR_ENABLE_NATIVE_BATCH_RATING")=="1"
 	for side in range(2):
 		if side == winner:
 			loss_streak[side] = maxi(0, loss_streak[side] - 1)
@@ -921,7 +1024,11 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 			for key in COUNTERS:
 				board[i][key] += int(d[key])
 			board[i]["rounds"] = index + 1
-			if rating_model_version==RatingV2.CURRENT:
+			if flat_rating:
+				board[i]["impact_points"]+=_live_round_contributions[i]
+				board[i]["team_points"]+=_live_round_contributions[10+i]
+				board[i]["objective_points"]+=_live_round_contributions[20+i]
+			elif rating_v2:
 				for field in RatingV2.FIELDS: board[i][field]+=rating_contributions[i][field]
 			if not batch_rating: board[i]["rating"] = _rating(board[i], index + 1)
 			var p: Dictionary = players[i]
@@ -949,6 +1056,8 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 		entry["enemy_tactic"]=enemy_tactic
 		entry["captain_quality"]=captain
 		entry["plant_step"]=plant_step
+	# LIVE snapshots borrow completed rows while an independent worker appends
+	# the next one. Never mutate an earlier row or the owned lobby here.
 	result["rounds"].append(entry)
 	_check_incident()
 	result["our_score"] = score[0]

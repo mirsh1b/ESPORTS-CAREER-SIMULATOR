@@ -23,8 +23,10 @@ static func habit(p: Dictionary,day: int,pro: bool = false) -> String:
 	if base<86: return "TILT"
 	return "RECORD_HUNTER"
 
+const _INTEREST := {"HARDWORKER":1.20,"SNIPER":1.05,"PERFECTIONIST":1.12,"TILT":0.92,"RECORD_HUNTER":1.10,"PRO_WARMUP":0.90}
+
 static func interest(kind: String) -> float:
-	return float({"HARDWORKER":1.20,"SNIPER":1.05,"PERFECTIONIST":1.12,"TILT":0.92,"RECORD_HUNTER":1.10,"PRO_WARMUP":0.90}.get(kind,1.0))
+	return float(_INTEREST.get(kind,1.0))
 
 # Streak is consecutive deaths in the actual event ledger, not inferred
 # from aggregate K/D. Decisions are made at simulation boundaries.

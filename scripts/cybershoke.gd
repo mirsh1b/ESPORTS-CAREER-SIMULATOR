@@ -52,6 +52,10 @@ const TIERS := ["FREE","PREMIUM","ELITE"]
 const Mail = preload("res://scripts/player_mail.gd")
 const Drops = preload("res://scripts/cybershoke_drops.gd")
 const MatchPerf = preload("res://scripts/match_performance.gd")
+const _EMPTY_ROWS := []
+const _RANK_NO_CONTACTS := [0.0,0.0]
+const _COMBAT_COUNTERS := ["k","d","hs"]
+const _SAMPLE_COUNTERS := ["sample_k","sample_d","sample_hs","sample_minutes","sample_density","sample_opposition"]
 const COMPARISON_WINDOWS := 24
 const PLAYER_COMPARISON_WINDOWS := 96
 # Contact tempo changes encounter frequency, not the underlying skill score.
@@ -183,7 +187,7 @@ static func recover(c: Dictionary) -> void:
 			if weapon not in WEAPONS:
 				weapon = "AK-47"
 			var style := str(old.get("style","BALANCED"))
-			if style not in styles(weapon):
+			if style not in _styles_read(weapon):
 				style = "BALANCED"
 			var clean := row(p,weapon,style)
 			if old.has("departure_bucket"):
@@ -322,20 +326,35 @@ static func buy(c: Dictionary, plan: String) -> bool:
 	s["expires"] = until
 	return true
 
+# Read-only lists are reused during admission/commit. The public helpers
+# still hand callers their own writable list (including legacy fallback).
+const _RIFLE_WEAPONS := ["AK-47","M4A1-S","M4A4"]
+const _STYLES_NO_SPRAY := ["BALANCED","TAP","FLICK","MOVEMENT"]
+const _TAP_FOCUS := ["aim","crosshair"]
+const _SPRAY_FOCUS := ["spray","aim"]
+const _FLICK_FOCUS := ["reaction","aim"]
+const _MOVE_FOCUS := ["movement","crosshair"]
+const _BALANCED_FOCUS := {"AK-47":["aim","spray","crosshair"],"M4A1-S":["aim","spray","crosshair"],"M4A4":["aim","spray","movement"],"AWP":["reaction","aim","crosshair"],"Desert Eagle":["aim","crosshair","reaction"],"USP-S":["aim","crosshair","movement"],"Glock-18":["reaction","movement","aim"]}
+
 static func weapon_mode(weapon: String) -> String:
-	return "AWP" if weapon=="AWP" else ("RIFLE" if weapon in ["AK-47","M4A1-S","M4A4"] else "PISTOL")
+	return "AWP" if weapon=="AWP" else ("RIFLE" if weapon in _RIFLE_WEAPONS else "PISTOL")
 
 static func styles(weapon: String) -> Array:
-	return STYLES.duplicate() if weapon_mode(weapon)=="RIFLE" else ["BALANCED","TAP","FLICK","MOVEMENT"]
+	return _styles_read(weapon).duplicate()
+
+static func _styles_read(weapon: String) -> Array:
+	return STYLES if weapon_mode(weapon)=="RIFLE" else _STYLES_NO_SPRAY
 
 static func focus(weapon: String, style: String) -> Array:
+	return _focus_read(weapon,style).duplicate()
+
+static func _focus_read(weapon: String, style: String) -> Array:
 	match style:
-		"TAP": return ["aim","crosshair"]
-		"SPRAY": return ["spray","aim"] if weapon_mode(weapon)=="RIFLE" else ["aim","crosshair"]
-		"FLICK": return ["reaction","aim"]
-		"MOVEMENT": return ["movement","crosshair"]
-		_:
-			return {"AK-47":["aim","spray","crosshair"],"M4A1-S":["aim","spray","crosshair"],"M4A4":["aim","spray","movement"],"AWP":["reaction","aim","crosshair"],"Desert Eagle":["aim","crosshair","reaction"],"USP-S":["aim","crosshair","movement"],"Glock-18":["reaction","movement","aim"]}.get(weapon,["aim","crosshair"])
+		"TAP": return _TAP_FOCUS
+		"SPRAY": return _SPRAY_FOCUS if weapon_mode(weapon)=="RIFLE" else _TAP_FOCUS
+		"FLICK": return _FLICK_FOCUS
+		"MOVEMENT": return _MOVE_FOCUS
+		_: return _BALANCED_FOCUS.get(weapon,_TAP_FOCUS)
 
 static func skill_weights(weapon: String,style: String) -> Dictionary:
 	var weapon_mod: Array = WEAPON_WEIGHTS.get(weapon,[1,1,1,1,1,1])
@@ -355,8 +374,14 @@ static func skill_weights(weapon: String,style: String) -> Dictionary:
 # Build once at script initialization, before any worker can read them.
 # Public skill_weights still returns a fresh, independently mutable dictionary.
 static var _mechanics_weights: Dictionary = {}
+# Preferred starts have an integer circular distance of at most 720 min.
+# Build once on this engine/CPU, using exactly the original float expression.
+static var _preferred_distance := PackedFloat64Array()
 
 static func _static_init() -> void:
+	_preferred_distance.resize(721)
+	for minutes in range(_preferred_distance.size()):
+		_preferred_distance[minutes]=_preferred_distance_factor(minutes)
 	for weapon in WEAPONS:
 		var by_style := {}
 		for style in STYLES:
@@ -429,6 +454,53 @@ static func _personal_choice(p: Dictionary,salt: String,count: int) -> int:
 	rng.seed = (str(p.get("id",""))+"/"+salt).hash()
 	return rng.randi_range(0,maxi(0,count-1))
 
+# DM availability can poll the same named daily rolls for almost every
+# roster window. Memoize only the RNG draw, never the intention, admission,
+# training plan, role, category or any other mutable career observation.
+# One day, four fixed salt/count pairs, bounded by the current world scale.
+enum DailyDmChoice { INTENT, PRO_INTENT, SPECIAL_INTENT, PREFERRED_TIME }
+const _DAILY_CHOICE_STEMS := ["dm-day","dm-pro-public-day-v2","dm-rare-special","dm-preferred-time"]
+const _DAILY_CHOICE_COUNTS := [100,100,100,101]
+const _DAILY_CHOICE_LIMIT := 4096
+static var _daily_choice_day := 0
+static var _daily_choice_memos: Array[Dictionary] = [{},{},{},{}]
+
+# Fixed identity/configuration draws (distinct from the daily draws).
+# Only the rolled values live here; the actual current role is never cached.
+enum StableDmChoice { TIME_OFFSET, PRO_HABIT, EARLY, LATE, PRO_AFFINITY, ARRIVAL_AFFINITY, SESSION_HABIT }
+const _STABLE_CHOICE_STEMS := ["dm-time-offset","dm-pro-habit","dm-early","dm-late","dm-pro-affinity-v2","dm-affinity-v3","dm-session-habit-v4"]
+const _STABLE_CHOICE_COUNTS := [31,3,61,61,17,41,21]
+static var _stable_choice_memos: Array[Dictionary] = [{},{},{},{},{},{},{}]
+
+static func _stable_choice(p: Dictionary,kind: int) -> int:
+	if OS.get_thread_caller_id()!=OS.get_main_thread_id():
+		return _personal_choice(p,_STABLE_CHOICE_STEMS[kind],_STABLE_CHOICE_COUNTS[kind])
+	var bucket: Dictionary=_stable_choice_memos[kind]
+	var id:=str(p.get("id",""))
+	var cached:=int(bucket.get(id,-1))
+	if cached>=0: return cached
+	if bucket.size()>=_DAILY_CHOICE_LIMIT: bucket.clear()
+	_main_choice_rng.seed=(id+"/"+str(_STABLE_CHOICE_STEMS[kind])).hash()
+	var draw:=_main_choice_rng.randi_range(0,int(_STABLE_CHOICE_COUNTS[kind])-1)
+	bucket[id]=draw
+	return draw
+
+static func _daily_choice(p: Dictionary,day: int,kind: int) -> int:
+	if OS.get_thread_caller_id()!=OS.get_main_thread_id():
+		return _personal_choice(p,"%s/%d"%[_DAILY_CHOICE_STEMS[kind],day],_DAILY_CHOICE_COUNTS[kind])
+	if _daily_choice_day!=day:
+		_daily_choice_day=day
+		for memo in _daily_choice_memos: memo.clear()
+	var bucket: Dictionary=_daily_choice_memos[kind]
+	var id:=str(p.get("id",""))
+	var cached:=int(bucket.get(id,-1))
+	if cached>=0: return cached
+	if bucket.size()>=_DAILY_CHOICE_LIMIT: bucket.clear()
+	_main_choice_rng.seed=(id+("/%s/%d"%[_DAILY_CHOICE_STEMS[kind],day])).hash()
+	var draw:=_main_choice_rng.randi_range(0,int(_DAILY_CHOICE_COUNTS[kind])-1)
+	bucket[id]=draw
+	return draw
+
 static func tempo(p: Dictionary,weapon: String) -> float:
 	var data: Dictionary = p.get("development",{})
 	var style := MatchPerf.playing_style(data,str(p.get("preferred_role","RIFLER")))
@@ -460,8 +532,29 @@ static func hit_chance(p: float, other: float, population: int = CAPACITY) -> fl
 	# Even 1v1 DM has uneven spawns. More opponents increase uncertainty.
 	return CombatKernel.hit_chance(p,other,population)
 
+# Personality is pure identity/date/pro-kind data. Recheck the actual
+# category every time someone may have trained, joined a club or switched
+# roles; never store the mutable category along with this stable draw.
+static var _habit_day := 0
+static var _habit_memos: Array[Dictionary] = [{},{}]
+
 static func npc_habit(p: Dictionary,day: int) -> String:
-	return Habits.habit(p,day,Activity.category(p) in Activity.PRO_KINDS)
+	return _habit_for(p,day,Activity.category(p) in Activity.PRO_KINDS)
+
+static func _habit_for(p: Dictionary,day: int,is_pro: bool) -> String:
+	if OS.get_thread_caller_id()!=OS.get_main_thread_id():
+		return Habits.habit(p,day,is_pro)
+	if _habit_day!=day:
+		_habit_day=day
+		for memo in _habit_memos: memo.clear()
+	var bucket: Dictionary=_habit_memos[int(is_pro)]
+	var id:=str(p.get("id",""))
+	var cached: Variant=bucket.get(id)
+	if cached is String: return cached
+	if bucket.size()>=_DAILY_CHOICE_LIMIT: bucket.clear()
+	var chosen:=Habits.habit(p,day,is_pro)
+	bucket[id]=chosen
+	return chosen
 
 static func npc_weapon(p: Dictionary,day: int = -1,visit_start: int = -1) -> String:
 	var training := TrainingPlan.current(p,day)
@@ -517,24 +610,24 @@ static func _npc_visit_weapon(p: Dictionary,day: int,visit_start: int,training_f
 
 static func npc_style(p: Dictionary, weapon: String,day: int = -1) -> String:
 	var training := TrainingPlan.current(p,day)
-	if training.get("focus","")=="OPENING" and "TAP" in styles(weapon): return "TAP"
+	if training.get("focus","")=="OPENING" and "TAP" in _styles_read(weapon): return "TAP"
 	if training.get("focus","")=="MECHANICS" or (day>=1 and npc_habit(p,day)=="PERFECTIONIST"):
 		var weak: Dictionary = Attributes.ensure(p)["attributes"]
 		var choice := "BALANCED"
 		var least := 999.0
-		for candidate in styles(weapon):
-			var value := Attributes.average(weak,focus(weapon,str(candidate)))
+		for candidate in _styles_read(weapon):
+			var value := Attributes.average(weak,_focus_read(weapon,str(candidate)))
 			if value<least:
 				least=value
 				choice=str(candidate)
 		return choice
 	# A stable personal preference, biased toward the player's strongest skill.
 	var a: Dictionary = Attributes.ensure(p)["attributes"]
-	var options := styles(weapon)
+	var options := _styles_read(weapon)
 	var best := "BALANCED"
 	var best_value := -1.0
 	for candidate in options:
-		var value := Attributes.average(a,focus(weapon,str(candidate)))+float(posmod((str(p["id"])+"/dm/"+str(candidate)).hash(),15))-7.0
+		var value := Attributes.average(a,_focus_read(weapon,str(candidate)))+float(posmod((str(p["id"])+"/dm/"+str(candidate)).hash(),15))-7.0
 		if value>best_value:
 			best_value = value
 			best = str(candidate)
@@ -551,15 +644,15 @@ static func _dm_condition_load(form: Dictionary,minutes: int) -> void:
 	form["fatigue"] = minf(100.0,float(form["fatigue"])+0.8*units)
 	form["strain"] = minf(60.0,Form.strain(form)+0.08*units)
 
-static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minutes: int,opponents: int) -> void:
+static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minutes: int,opponents: int) -> Dictionary:
 	if minutes<=0 or opponents<1:
-		return
+		return {}
 	var before := npc_minutes(p,day)
 	var credit := mini(minutes,maxi(0,NPC_DM_LIMIT-before))
 	p["dm_practice"] = {"day":day,"minutes":mini(NPC_DM_LIMIT,before+minutes)}
 	var form := Form.ensure(p)
 	var data: Dictionary = Attributes.ensure(p) if credit>0 and opponents>=2 else {}
-	var keys := focus(weapon,style)
+	var keys := _focus_read(weapon,style)
 	var quality := clampf(float(opponents)/10.0,0.65,1.0)
 	var remaining := minutes
 	var practice_remaining := credit
@@ -578,17 +671,18 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	if history_due: Attributes.record_history(p)
 	if credit>0 and opponents>=2:
 		TrainingPlan.practice(p,day,credit,true)
+	return form
 
 static func _row_profile(c: Dictionary,r: Dictionary) -> Dictionary:
 	if str(r["id"])=="you":
 		return c
 	var slot := int(r.get("slot",-1))
-	var players: Array = c.get("faceit_players",[])
+	var players: Array = c.get("faceit_players",_EMPTY_ROWS)
 	if slot>=0 and slot<players.size() and str(players[slot].get("id",""))==str(r["id"]):
 		return players[slot]
 	return World.profile(c,str(r["id"]))
 
-static func _refresh_power(p: Dictionary,r: Dictionary) -> void:
+static func _refresh_power(p: Dictionary,r: Dictionary,normalized_form: Variant = null) -> float:
 	# All values belong to the same synchronous combat slice. Normalize once,
 	# reuse the live attributes only until this function returns (never cache
 	# across combat, practice, recovery or a career-day boundary).
@@ -597,12 +691,13 @@ static func _refresh_power(p: Dictionary,r: Dictionary) -> void:
 	var data := Attributes.ensure(p)
 	var attrs: Dictionary = data["attributes"]
 	var mechanics := _mechanics_from_attributes(attrs,weapon,style)
-	var form := Form.ensure(p)
+	var form: Dictionary = normalized_form if normalized_form is Dictionary and not normalized_form.is_empty() and is_same(p.get("condition"),normalized_form) else Form.ensure(p)
+	var fatigue:=float(form["fatigue"])
 	var playing_style := MatchPerf.playing_style(data,str(p.get("preferred_role","RIFLER")))
 	r["power"] = _power_from_form(weapon,mechanics,form)
 	r["mechanics"] = mechanics
 	r["club"] = TrainingPlan.club(p) if str(r["id"])!="you" else ""
-	r["hs_rate"] = _headshot_from_attributes(attrs,weapon,style,float(form["fatigue"]))
+	r["hs_rate"] = _headshot_from_attributes(attrs,weapon,style,fatigue)
 	r["consistency"] = clampf(float(data.get("consistency",60.0)),0.0,100.0)
 	r["tempo"] = _tempo_from_style(playing_style,weapon)
 	r["playing_style"] = playing_style
@@ -611,13 +706,14 @@ static func _refresh_power(p: Dictionary,r: Dictionary) -> void:
 	r["slot"] = int(p.get("population_slot",-1))
 	if str(r["id"])!="you":
 		r["pro"] = Activity.category(p) in Activity.PRO_KINDS
+	return fatigue
 
 static func mechanical_strength(p: Dictionary,weapon: String,style: String) -> float:
 	return _mechanics_from_attributes(Attributes.ensure(p)["attributes"],weapon,style)
 
 static func _mechanics_from_attributes(attrs: Dictionary,weapon: String,style: String) -> float:
-	var by_style: Dictionary = _mechanics_weights.get(weapon,{})
-	var weights: Dictionary = by_style.get(style,{})
+	var by_style: Dictionary = _mechanics_weights.get(weapon,EMPTY_RECORD)
+	var weights: Dictionary = by_style.get(style,EMPTY_RECORD)
 	# Unknown legacy loadouts retain the original fallback normalization.
 	if weights.is_empty(): weights=skill_weights(weapon,style)
 	var total := 0.0
@@ -626,8 +722,12 @@ static func _mechanics_from_attributes(attrs: Dictionary,weapon: String,style: S
 
 static func row(p: Dictionary, weapon: String, style: String = "BALANCED") -> Dictionary:
 	var mechanics := mechanical_strength(p,weapon,style)
-	var strength := _effective_power(p,weapon,mechanics)
-	var hs_rate := headshot_rate(p,weapon,style)
+	# Keep Attributes.ensure in its historical order, including for a
+	# freshly restored profile. It never mutates this normalized Form.
+	var form := Form.ensure(p)
+	var strength := _power_from_form(weapon,mechanics,form)
+	var attrs: Dictionary=Attributes.ensure(p)["attributes"]
+	var hs_rate := _headshot_from_attributes(attrs,weapon,style,float(form["fatigue"]))
 	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":consistency(p),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(Attributes.ensure(p),str(p.get("preferred_role","RIFLER"))),"specialist":false,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}
 
 static func target_load(server: int, at: int) -> int:
@@ -644,8 +744,8 @@ static func target_load(server: int, at: int) -> int:
 # the evening before a tournament can be used for a short warm-up.
 static func pro_window(c: Dictionary,p: Dictionary,day: int) -> Vector2i:
 	if camp_for(c,p,day): return Vector2i(19*60,21*60)
-	var offset := _personal_choice(p,"dm-time-offset",31)+Activity.life_roll(p,day,"pro-dm-jitter",61)-30
-	var habit := _personal_choice(p,"dm-pro-habit",3)
+	var offset := _stable_choice(p,StableDmChoice.TIME_OFFSET)+Activity.life_roll(p,day,"pro-dm-jitter",61)-30
+	var habit := _stable_choice(p,StableDmChoice.PRO_HABIT)
 	if Activity.life_roll(p,day,"pro-dm-change")<14:
 		habit = Activity.life_roll(p,day,"pro-dm-alternate",3)
 	match habit:
@@ -656,15 +756,17 @@ static func pro_window(c: Dictionary,p: Dictionary,day: int) -> Vector2i:
 static func in_window(minute: int,window: Vector2i) -> bool:
 	return (minute>=window.x or minute<window.y) if window.x>window.y else (minute>=window.x and minute<window.y)
 
-static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null) -> bool:
+# faceit_clear is only the immediately preceding negative check in the
+# same synchronous admission scan. Retention/forecast callers recheck.
+static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,faceit_clear: bool = false,fixtures: Activity.FixtureView = null) -> bool:
 	if Activity.cup_overlaps(p,day,minute,WINDOW): return false
-	if Activity.faceit_busy(c,str(p.get("id","")),busy_index): return false
+	if not faceit_clear and Activity.faceit_busy(c,str(p.get("id","")),busy_index): return false
 	if npc_minutes(p,day)>=NPC_DM_LIMIT or Injuries.blocked(p,day) or Activity.personal_busy(p,day,minute) or Activity.aim_busy(p,day,minute):
 		return false
-	if not Activity.commitment(c,p,day,minute).is_empty(): return false
+	if not Activity.commitment(c,p,day,minute,false,false,fixtures).is_empty(): return false
 	# Reuse this exact negative reservation check. Retired/empty profiles
 	# and all subsequent availability checks still run in routine_status.
-	var status := Activity.routine_status(c,p,day,minute,false,true,false,true)
+	var status := Activity.routine_status(c,p,day,minute,false,true,false,true,fixtures)
 	if minute>=19*60 and minute<21*60 and status not in ["ONLINE"] and camp_for(c,p,day):
 		return false
 	if Activity.category(p) not in Activity.PRO_KINDS:
@@ -678,12 +780,15 @@ static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_i
 			var window := Activity.schedule(p,day)
 			var before := posmod(window.x-minute,1440)
 			var after := posmod(minute-window.y,1440)
-			var early := 30+_personal_choice(p,"dm-early",61)
-			var late := 30+_personal_choice(p,"dm-late",61)
+			var early := 30+_stable_choice(p,StableDmChoice.EARLY)
+			var late := 30+_stable_choice(p,StableDmChoice.LATE)
 			return before<=early or after<=late
 		return false
-	# The identical commitment was checked above, without a yield.
-	if Activity.available_fatigue(p,day,minute)>=60.0:
+	# With commitment/personal checks already done, routine_status has
+	# applied this exact fatigue threshold before its normal labels. REST
+	# and retirement can return earlier: retain the original Form read
+	# for both, and preserve the old low-fatigue REST decision.
+	if (status=="RECOVERING" or status=="RETIRED") and Activity.available_fatigue(p,day,minute)>=60.0:
 		return false
 	if status in ["TEAM PRACTICE","TRAINING","ON BREAK","RETIRED","INJURED"]:
 		return false
@@ -692,7 +797,7 @@ static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_i
 # Stable differences between professional players who prefer public DM
 # and those who primarily train privately or play matches.
 static func pro_dm_chance(p: Dictionary,category: String) -> int:
-	return int(PRO_DAILY_DM_CHANCE.get(category,16))+_personal_choice(p,"dm-pro-affinity-v2",17)-8
+	return int(PRO_DAILY_DM_CHANCE.get(category,16))+_stable_choice(p,StableDmChoice.PRO_AFFINITY)-8
 
 # Personal daily training intentions; not a fill-to-target population rule.
 # The same career/day/player always makes the same decisions.
@@ -713,13 +818,24 @@ static func daily_dm_intent(p: Dictionary,day: int,category: String) -> bool:
 	if Activity.Athlete.is_athlete(p):
 		return Activity.Athlete.window(p,day)!=Vector2i.ZERO and Activity.Athlete.roll(p,day,"dm")<(48 if str(p["id"])=="npc_900153" else 18)
 	if Special.is_identity(str(p.get("id",""))):
-		return _personal_choice(p,"dm-rare-special/%d"%day,100)<Special.DM_DAY_CHANCE
+		return _daily_choice(p,day,DailyDmChoice.SPECIAL_INTENT)<Special.DM_DAY_CHANCE
+	var weekend: bool=Activity.weekend(day)
 	if category in Activity.PRO_KINDS:
-		return _personal_choice(p,"dm-pro-public-day-v2/%d"%day,100)<clampi(roundi(float(pro_dm_chance(p,category))*TrainingPlan.motivation(p,day)*Activity.weekend_interest(p,day)),2,60 if Activity.weekend(day) else 40)
+		var pro_draw:=_daily_choice(p,day,DailyDmChoice.PRO_INTENT)
+		var upper:=60 if weekend else 40
+		# These are the existing final clamp bounds: no possible motivation,
+		# weekend boost or personal affinity can change these two decisions.
+		if pro_draw<2 or pro_draw>=upper: return pro_draw<2
+		return pro_draw<clampi(roundi(float(pro_dm_chance(p,category))*TrainingPlan.motivation(p,day)*Activity.weekend_interest(p,day)),2,upper)
+	var draw:=_daily_choice(p,day,DailyDmChoice.INTENT)
+	if draw<5 or draw>=98: return draw<5
 	var chance := int(DAILY_DM_CHANCE.get(category,60))
-	if Activity.weekend(day):
+	if weekend:
 		chance = mini(98,roundi(float(chance)*Activity.weekend_interest(p,day)))
-	return _personal_choice(p,"dm-day/%d"%day,100)<clampi(roundi(float(chance)*TrainingPlan.motivation(p,day)),5,98)
+	return draw<clampi(roundi(float(chance)*TrainingPlan.motivation(p,day)),5,98)
+
+static func _preferred_distance_factor(minutes: int) -> float:
+	return 0.38+1.35*exp(-pow(float(minutes)/145.0,2.0))
 
 static func _arrival_time_factor(minute: int) -> float:
 	var hour := float(minute)/60.0
@@ -727,7 +843,7 @@ static func _arrival_time_factor(minute: int) -> float:
 	var daytime := exp(-pow((hour-13.0)/6.0,2.0))
 	return 0.52+0.54*daytime+0.68*evening
 
-static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null) -> bool:
+static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null) -> bool:
 	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-npc_minutes(p,day)<15:
 		return false
 	var profile_enabled := not profile.is_empty()
@@ -744,19 +860,71 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category):
 			return false
+	var prequalified:=false
+	# A voluntary bad draw cannot become an arrival. Ordinary queries and
+	# legacy/mutable probes keep the reference order; a forced Camp seat
+	# never takes this shortcut. Even a good draw still checks real duties.
+	if try_prefilter and not profile_enabled and not camp:
+		var measure:=_dm_measure_on_coordinator()
+		if _can_quote_arrival_before_presence(c,p,day):
+			prequalified=_arrival_wins(p,day,minute,bucket,category,time_factor)
+			if not prequalified:
+				if measure: _dm_route_totals["roster_prefilter_rejected"]=int(_dm_route_totals.get("roster_prefilter_rejected",0))+1
+				return false
+			if measure: _dm_route_totals["roster_prefilter_qualified"]=int(_dm_route_totals.get("roster_prefilter_qualified",0))+1
+		elif measure:
+			_dm_route_totals["roster_prefilter_legacy"]=int(_dm_route_totals.get("roster_prefilter_legacy",0))+1
 	if profile_enabled:
 		profile["availability_checks"] = int(profile.get("availability_checks",0))+1
-	if not dm_available(c,p,day,minute,busy_index):
+	if not dm_available(c,p,day,minute,busy_index,faceit_clear,fixtures):
 		return false
-	if camp and Activity.routine_status(c,p,day,minute) in ["ONLINE"]:
+	if camp and Activity.routine_status(c,p,day,minute,false,false,false,false,fixtures) in ["ONLINE"]:
 		return true
 	if camp:
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category):
 			return false
+	return prequalified or _arrival_wins(p,day,minute,bucket,category,time_factor)
+
+# Extra validation for the *pretended arrival*, separately from proving
+# no availability migration. Preserve the order of legacy reads when an
+# unavailable person could still lack their saved daily rhythm/ledger.
+const _ARRIVAL_GOAL_FIELDS := ["started","target","base","completed","last_progress","progress_day"]
+
+static func _quote_number(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value))
+
+static func _can_quote_arrival_before_presence(c: Dictionary,p: Dictionary,day: int) -> bool:
+	var rhythm: Variant=p.get("life_rhythm_v2")
+	if not rhythm is Dictionary or rhythm.get("day")!=day or not rhythm.get("factors") is Dictionary:
+		return false
+	if not _quote_number(rhythm["factors"].get("DM",1.0)):
+		return false
+	var id: Variant=p.get("id")
+	if not id is String or id=="you" or id.is_empty() or id.begins_with("npc_alt_") or Special.is_identity(id) or Activity.Athlete.is_athlete(p):
+		return false
+	var phase: Variant=p.get("life_phase_v1",EMPTY_RECORD)
+	if not phase is Dictionary or not _quote_number(phase.get("day",0)):
+		return false
+	var development: Variant=p.get("development")
+	if not development is Dictionary or not _quote_number(development.get("age",23)):
+		return false
+	if not Activity.presence_probe_idempotent(c,p,day):
+		return false
+	var own_activity: Dictionary=p["npc_activity"]
+	if not _quote_number(own_activity["days"].get(str(day),0)) or not _quote_number(own_activity["until"]):
+		return false
+	var identity: Variant=p.get("link_identity")
+	var goal: Variant=identity.get("profile_ambition") if identity is Dictionary else null
+	if goal is Dictionary and goal.get("version")==1:
+		for field: String in _ARRIVAL_GOAL_FIELDS:
+			if not _quote_number(goal.get(field,0)): return false
+	return true
+
+static func _arrival_wins(p: Dictionary,day: int,minute: int,bucket: int,category: String,time_factor: float) -> bool:
 	var baseline := int(DM_ARRIVAL_BASE.get(category,28))
-	var affinity := _personal_choice(p,"dm-affinity-v3",41)-20
+	var affinity := _stable_choice(p,StableDmChoice.ARRIVAL_AFFINITY)-20
 	# The evening preference raises actual willingness to start; night owls
 	# can still train during their own waking hours. No hard occupancy floor.
 	var hour := float(minute)/60.0
@@ -767,20 +935,38 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 		# exhausting everybody's budget at the beginning of their FACEIT window.
 		var window := Activity.schedule(p,day)
 		var duration := posmod(window.y-window.x,1440)
-		var preferred := posmod(window.x+roundi(float(duration)*(0.16+0.80*float(_personal_choice(p,"dm-preferred-time/%d"%day,101))/100.0)),1440)
-		var distance := absf(float(posmod(minute-preferred+720,1440)-720))
-		chance *= 0.38+1.35*exp(-pow(distance/145.0,2.0))
+		var preferred := posmod(window.x+roundi(float(duration)*(0.16+0.80*float(_daily_choice(p,day,DailyDmChoice.PREFERRED_TIME))/100.0)),1440)
+		var distance := absi(posmod(minute-preferred+720,1440)-720)
+		chance *= _preferred_distance[distance]
 	if Activity.chronotype(p)=="NIGHT" and (hour>=23.0 or hour<6.0):
 		chance *= 1.30
 	# Players who have already done a meaningful warm-up are less likely
 	# to begin a second one. The daily 90-minute safety limit is unchanged.
 	chance *= lerpf(1.0,0.43,float(npc_minutes(p,day))/NPC_DM_LIMIT)
-	chance *= Activity.daily_mode_interest(p,day,"DM")*TrainingPlan.motivation(p,day)*Habits.interest(npc_habit(p,day))*Activity.weekend_interest(p,day)
+	# Availability may update activity/Form schema, but not category or club.
+	chance *= Activity.daily_mode_interest(p,day,"DM")*TrainingPlan.motivation(p,day)*Habits.interest(_habit_for(p,day,category in Activity.PRO_KINDS))*Activity.weekend_interest(p,day)
 	if Activity.count(p,day)>0:
 		chance *= 1.12
 	if Activity.casual_age_factor(p,"DM")<1.0:
 		return _personal_choice(p,"dm-arrival/%d"%bucket,10000)<clampi(roundi(chance*100.0),0,9000)
 	return _personal_choice(p,"dm-arrival/%d"%bucket,100)<clampi(roundi(chance),2,90)
+
+# A modern explicit paid drill does not need the discarded automatic
+# weapon selection. Legacy stamps still let the old fallback normalize
+# attributes as before, and weapon/style keys are resolved independently.
+static func _admission_weapon(p: Dictionary,day: int,at: int,drill: Dictionary) -> String:
+	if day>=1 and at>=0 and drill.has("weapon"): return str(drill["weapon"])
+	return str(drill.get("weapon",npc_weapon(p,day,at)))
+
+static func _admission_style(p: Dictionary,weapon: String,day: int,drill: Dictionary) -> String:
+	if not drill.has("style"): return npc_style(p,weapon,day)
+	# Dictionary.get's old eager npc_style() had a real migration side
+	# effect, except when an opening plan selected TAP before looking up
+	# mechanics. Preserve exactly that normalization; only omit the
+	# automatic scoring of options discarded by this explicit drill.
+	if TrainingPlan.current(p,day).get("focus","")!="OPENING" or not "TAP" in _styles_read(weapon):
+		Attributes.ensure(p)
+	return str(drill["style"])
 
 static func npc_pass(c: Dictionary,p: Dictionary,at: int) -> bool:
 	return npc_status(c,p,at)!="FREE"
@@ -790,7 +976,7 @@ static func npc_pass(c: Dictionary,p: Dictionary,at: int) -> bool:
 static func session_duration(p: Dictionary,at: int) -> int:
 	var bucket := floori(float(at)/WINDOW)
 	var salt := "dm-session-v4/%d"%bucket
-	var habit := _personal_choice(p,"dm-session-habit-v4",21)-10
+	var habit := _stable_choice(p,StableDmChoice.SESSION_HABIT)-10
 	var roll := _personal_choice(p,salt,101)
 	var day := floori(float(at)/1440.0)+1
 	var personality := npc_habit(p,day)
@@ -806,7 +992,7 @@ static func session_duration(p: Dictionary,at: int) -> int:
 # rather than from the start of the current 15-minute roster bucket. Do not
 # admit someone whose remaining daily budget / timetable permits only a few
 # minutes. Inspect future boundaries before joining, not on every UI refresh.
-static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null) -> int:
+static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null,fixtures: Activity.FixtureView = null,faceit_clear: bool=false) -> int:
 	var day := floori(float(at)/1440.0)+1
 	var minute := posmod(at,1440)
 	var desired := session_duration(p,at)
@@ -820,7 +1006,11 @@ static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Va
 	var first := floori(float(at)/WINDOW)+1
 	for boundary in range(first,end_bucket):
 		var next_at := boundary*WINDOW
-		if not dm_available(c,p,floori(float(next_at)/1440.0)+1,posmod(next_at,1440),busy_index):
+		var next_day:=floori(float(next_at)/1440.0)+1
+		# The original forecast reused this same current FACEIT snapshot
+		# even for another day. Borrow only that negative owner lookup,
+		# never a booking, minute eligibility or future fatigue decision.
+		if not dm_available(c,p,next_day,posmod(next_at,1440),busy_index,faceit_clear,fixtures if next_day==day else null):
 			end_bucket=boundary
 			break
 	return end_bucket if end_bucket*WINDOW-at>=minimum else -1
@@ -845,7 +1035,9 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	CareerDM.sync_awards(c,s,day)
 	var minute := posmod(at,1440)
 	var live_owners := Rules.live_owners(c)
-	var forbidden := live_owners.duplicate()
+	# No aliasing write on the common empty-exclusions path. Every boundary
+	# still re-reads current owners before touching or publishing a roster.
+	var forbidden := live_owners if excluded.is_empty() else live_owners.duplicate()
 	for id in excluded:
 		forbidden[str(id)] = true
 	var active: Dictionary = s["session"]
@@ -893,6 +1085,11 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	var used := forbidden.duplicate()
 	# FACEIT membership cannot change during this synchronous roster fill.
 	var busy_index: Variant = Activity.faceit_busy_index(c,live_owners) if use_busy_index else null
+	var indexed_busy: bool=busy_index is Dictionary
+	var try_prefilter: bool=indexed and indexed_busy and OS.get_thread_caller_id()==OS.get_main_thread_id() and OS.get_environment("NR_ENABLE_DM_INTENT_PREFILTER")=="1"
+	# Borrow same-day team schedules only for this synchronous roster fill.
+	# Personal commitments, queue owners and changing session flags stay live.
+	var fixtures:=Activity.fixture_view(minute)
 	var camp_candidates := [[],[],[]]
 	var camp_maps := {}
 	# Camp membership is stable during synchronous server filling. Cache only
@@ -946,13 +1143,13 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 			if used.has(id) or rows.size()>=target:
 				if forbidden.has(id) or rows.size()>=target: _rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 				continue
-			if not dm_available(c,p,day,minute,busy_index) or Moderation.banned(c,id,day):
+			if not dm_available(c,p,day,minute,busy_index,false,fixtures) or Moderation.banned(c,id,day):
 				_rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 				continue
 			# Legacy rows have no actual start timestamp. Give them one valid
 			# remaining session without clearing existing kills/deaths.
 			if not old.has("joined_at") or not old.has("departure_bucket"):
-				var departure := _departure_bucket(c,p,at,busy_index)
+				var departure := _departure_bucket(c,p,at,busy_index,fixtures,indexed_busy)
 				if departure<0:
 					_rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 					continue
@@ -967,7 +1164,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				# measured pace is close to a real personal record.
 				var probe := {"id":id,"map":MAPS[index],"weapon":old["weapon"],"elo":old["elo"]}
 				var best: Dictionary = scopes.get(_record_key(probe),{})
-				if (Habits.wants_record(old,best) or int(old.get("record_pressure_until",0))>=at) and not bool(old.get("record_extension",false)) and NPC_DM_LIMIT-npc_minutes(p,day)>=WINDOW and Activity.available_fatigue(p,day,minute)<55.0 and dm_available(c,p,day,minute+WINDOW-1,busy_index):
+				if (Habits.wants_record(old,best) or int(old.get("record_pressure_until",0))>=at) and not bool(old.get("record_extension",false)) and NPC_DM_LIMIT-npc_minutes(p,day)>=WINDOW and Activity.available_fatigue(p,day,minute)<55.0 and dm_available(c,p,day,minute+WINDOW-1,busy_index,false,fixtures):
 					old["departure_bucket"]=bucket+1
 					old["record_extension"]=true
 				else:
@@ -978,6 +1175,7 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 			rows.append(old)
 			used[id] = true
 		var fill_target := target
+		var public_limit:=PUBLIC_CAPACITY-int(player_here and not own_reserve)
 		if queued:
 			fill_target = mini(target,queue_limit)
 		if population>0:
@@ -1002,18 +1200,24 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
 				if used.has(id) or already_here.has(id): continue
-				var camp_map := int(camp_maps.get(id,-1))
+				var camp_map := int(camp_maps.get(id,-1)) if camp_hour else -1
 				if slot<0 and camp_map!=index: continue
-				if rows.size()>=PUBLIC_CAPACITY-int(player_here and not own_reserve) and not npc_pass(c,p,at):
+				# This is the same owner check dm_available would make from
+				# this exact synchronous snapshot. All gates in front of it
+				# are read-only (including cup bookings and daily intent).
+				# Don't move this to retention or cache it between boundaries.
+				if indexed_busy and Activity.faceit_busy(c,id,busy_index):
 					continue
-				if not wants(c,p,day,minute,bucket,busy_index,{},camp_map,time_factor,pending_sleep) or Moderation.banned(c,id,day):
+				if rows.size()>=public_limit and not npc_pass(c,p,at):
 					continue
-				var departure := _departure_bucket(c,p,at,busy_index)
+				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures) or Moderation.banned(c,id,day):
+					continue
+				var departure := _departure_bucket(c,p,at,busy_index,fixtures,indexed_busy)
 				if departure<0: continue
 				var drill := CareerDM.npc_drill(c,p,at)
-				var w := str(drill.get("weapon",npc_weapon(p,day,at)))
-				var selected_style := str(drill.get("style",npc_style(p,w,day)))
-				if not selected_style in styles(w): selected_style="BALANCED"
+				var w := _admission_weapon(p,day,at,drill)
+				var selected_style := _admission_style(p,w,day,drill)
+				if not selected_style in _styles_read(w): selected_style="BALANCED"
 				Activity.recover_break(p,day,minute)
 				var entry := row(p,w,selected_style)
 				entry["joined_at"] = at
@@ -1173,7 +1377,7 @@ static func _training_reason(c: Dictionary,horizon: int) -> String:
 	return ""
 
 static func join(c: Dictionary, index: int, weapon: String, style: String) -> bool:
-	if not can_join(c,index) or not reason(c).is_empty() or not weapon in WEAPONS or not style in styles(weapon):
+	if not can_join(c,index) or not reason(c).is_empty() or not weapon in WEAPONS or not style in _styles_read(weapon):
 		return false
 	var s := state(c)
 	# Settle elapsed NPC time before joining; no backdated kills for the user.
@@ -1192,7 +1396,7 @@ static func join(c: Dictionary, index: int, weapon: String, style: String) -> bo
 static func change_loadout(c: Dictionary, weapon: String, style: String) -> bool:
 	var s := state(c)
 	var active: Dictionary = s["session"]
-	if active.is_empty() or not weapon in WEAPONS or not style in styles(weapon):
+	if active.is_empty() or not weapon in WEAPONS or not style in _styles_read(weapon):
 		return false
 	if _live and _live.matches(active):
 		active.erase("queued_setup")
@@ -1426,10 +1630,12 @@ static func rhythm_traits(p: Dictionary) -> Dictionary:
 
 static func rhythm_preview(p: Dictionary,exposure: float) -> Dictionary:
 	var traits := rhythm_traits(p)
+	return _rhythm_from_traits(traits,exposure,float(Form.ensure(p)["fatigue"]))
+
+static func _rhythm_from_traits(traits: Dictionary,exposure: float,fatigue: float) -> Dictionary:
 	var warm := float(traits["warm"])
 	var peak_end := float(traits["peak_end"])
 	var stable := float(traits["stability"])
-	var fatigue := float(Form.ensure(p)["fatigue"])
 	var heat := clampf(exposure/warm,0.0,1.0)
 	var decline := clampf((exposure-peak_end)/(32.0+20.0*stable),0.0,1.0)
 	var focus := clampf(76.0+heat*20.0-decline*(35.0-12.0*stable)-fatigue*0.26,30.0,100.0)
@@ -1439,7 +1645,7 @@ static func rhythm_preview(p: Dictionary,exposure: float) -> Dictionary:
 	var modifier := lerpf(-5.0,3.8,smoothstep(0.0,1.0,heat))-decline*(10.0-2.0*stable)
 	return {"phase":phase,"focus":focus,"modifier":modifier,"exposure":exposure,"warm":warm,"peak_end":peak_end}
 
-static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit: bool=true) -> Dictionary:
+static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit: bool=true,normalized_fatigue: Variant = null) -> Dictionary:
 	var saved: Dictionary = p.get("dm_rhythm",{}) if p.get("dm_rhythm",{}) is Dictionary else {}
 	var start := end-minutes
 	var last := int(saved.get("at",-1))
@@ -1447,7 +1653,7 @@ static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit
 	if last>=0 and last<=start:
 		prior = clampf(float(saved.get("exposure",0.0))-float(start-last)*0.55,0.0,RHYTHM_MAX)
 	var after := clampf(prior+(float(minutes) if combat else -float(minutes)*0.55),0.0,RHYTHM_MAX)
-	var snapshot := rhythm_preview(p,(prior+after)*0.5)
+	var snapshot := _rhythm_from_traits(rhythm_traits(p),(prior+after)*0.5,float(normalized_fatigue)) if normalized_fatigue is float else rhythm_preview(p,(prior+after)*0.5)
 	if commit: p["dm_rhythm"] = {"at":end,"exposure":after}
 	if not combat:
 		snapshot["phase"] = "IDLE"
@@ -1523,6 +1729,35 @@ static func _simulate(c: Dictionary,index: int,minutes: int,end: int,s: Dictiona
 		_simulate_slice(c,index,step,cursor+step,s)
 		cursor += step
 
+# Optional runtime diagnostics for the private QA driver. Not a save field
+# or an admission policy. Only the main coordinator owns and aggregates it;
+# each worker writes its own tiny context, read only after the join.
+static var _measure_dm_route := false
+static var _dm_route_totals: Dictionary = {}
+
+static func set_dm_route_measurement(enabled: bool) -> void:
+	if OS.get_thread_caller_id()!=OS.get_main_thread_id(): return
+	_measure_dm_route=enabled
+	_dm_route_totals={}
+
+static func dm_route_metrics() -> Dictionary:
+	return _dm_route_totals.duplicate() if OS.get_thread_caller_id()==OS.get_main_thread_id() else {}
+
+static func _dm_measure_on_coordinator() -> bool:
+	return _measure_dm_route and OS.get_thread_caller_id()==OS.get_main_thread_id()
+
+static func _count_dm_route(context: Dictionary,events: int,pooled: bool) -> void:
+	var backend := str(context.get("backend",""))
+	if backend.is_empty() or events<=0: return
+	var label := backend+("_pool" if pooled else "_serial")
+	_dm_route_totals[label+"_jobs"]=int(_dm_route_totals.get(label+"_jobs",0))+1
+	_dm_route_totals[label+"_events"]=int(_dm_route_totals.get(label+"_events",0))+events
+	if bool(context.get("worker",false)):
+		_dm_route_totals[label+"_worker_jobs"]=int(_dm_route_totals.get(label+"_worker_jobs",0))+1
+	_dm_route_totals["max_events_per_job"]=maxi(int(_dm_route_totals.get("max_events_per_job",0)),events)
+	for flag: String in ["native_rejected","cuda_rejected"]:
+		if bool(context.get(flag,false)): _dm_route_totals[flag]=int(_dm_route_totals.get(flag,0))+1
+
 static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary = {}) -> void:
 	if minutes<=0:
 		return
@@ -1545,8 +1780,15 @@ static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Di
 					_track_rhythm(s["session"],snapshot,prior,minutes,0)
 		return
 	var prepared := _prepare_slice_combat(c,index,minutes,end,s)
-	_roll_slice_packet(prepared["packet"])
-	_commit_slice_combat(c,index,minutes,end,s,prepared)
+	var packet: Dictionary=prepared["packet"]
+	if _dm_measure_on_coordinator():
+		var context := {"measure_route":true}
+		_roll_slice_packet(packet,context)
+		_commit_slice_combat(c,index,minutes,end,s,prepared)
+		_count_dm_route(context,int(packet["events"]),false)
+	else:
+		_roll_slice_packet(packet)
+		_commit_slice_combat(c,index,minutes,end,s,prepared)
 
 # Coordinator owns all normalization and personal rhythm updates. Workers
 # receive only the independent contact calculation, never a career/profile.
@@ -1574,8 +1816,10 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 		var profile := _row_profile(c,p)
 		if not profile.is_empty():
 			profiles[p["id"]] = profile
-			_refresh_power(profile,p)
-			p["rhythm"] = _rhythm_step(profile,minutes,end,n>=2,live_ticks==0)
+			# One synchronous normalization feeds both readers; retain the
+			# separate Attributes migration/read inside the rhythm model.
+			var fatigue:=_refresh_power(profile,p)
+			p["rhythm"] = _rhythm_step(profile,minutes,end,n>=2,live_ticks==0,fatigue)
 	var total_base_power := 0.0
 	for member in rows:
 		total_base_power += float(member["power"])
@@ -1608,13 +1852,15 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 	# same original budget, weights and combat seed as before.
 	var budget := BackgroundCadence.budget(s["servers"][index],n,total_weight,minutes)
 	var ranking := {}
-	var packet := {"rows":rows.duplicate(true) if detached else rows,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight,"events":budget.x,"rng":rng,"counts":counts,"connected":connected,"encounters":encounters,"slice_pairs":slice_pairs,"ranking":ranking}
+	var packet := {"rows":CombatKernel.detached_wave_rows(rows) if detached else rows,"fluctuating":fluctuating,"prefix":prefix,"weights":weights,"total_weight":total_weight,"events":budget.x,"rng":rng,"counts":counts,"connected":connected,"encounters":encounters,"slice_pairs":slice_pairs,"ranking":ranking}
 	packet[BackgroundCadence.FRACTION] = budget.y
 	if defer_contacts: packet["defer_contacts"] = true
 	return {"packet":packet,"profiles":profiles,"base_power":total_base_power}
 
 static func _roll_slice_packet(packet: Dictionary,wave_context: Dictionary={}) -> void:
 	if int(packet["events"])<=0: return
+	if bool(wave_context.get("measure_route",false)):
+		wave_context["worker"]=OS.get_thread_caller_id()!=OS.get_main_thread_id()
 	var prefix: Array[float]=packet["prefix"]
 	var weights: Array[float]=packet["weights"]
 	CombatKernel.roll(packet["rows"],packet["fluctuating"],prefix,weights,float(packet["total_weight"]),int(packet["events"]),packet.get("rng"),packet["counts"],bool(packet["connected"]),packet["encounters"],packet["slice_pairs"],packet["ranking"],WEAPON_POWER,wave_context,packet.get("journey"))
@@ -1667,7 +1913,6 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 	var encounters: Dictionary=packet["encounters"]
 	var slice_pairs: Dictionary=packet["slice_pairs"]
 	var combat_day := floori(float(maxi(0,end-1))/1440.0)+1
-	var counter_keys := ["k","d","hs"]
 	var arena := connected and not detached
 	var posted := bool(packet.get("posted",false))
 	var credit_starts := {}
@@ -1706,12 +1951,12 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		_record_npc_combat(s,record,fresh,minutes,combat_day)
 		DailyProfile.dm(s,str(p["id"]),combat_day,str(record["weapon"]),fresh,minutes)
 		if p["id"]!="you" or connected:
-			var rank_sample: Array=ranking.get(p["id"],[0.0,0.0] if int(count[0])+int(count[1])==0 else [])
+			var rank_sample: Array=ranking.get(p["id"],_RANK_NO_CONTACTS if int(count[0])+int(count[1])==0 else _EMPTY_ROWS)
 			var eligible: bool = (not posted or _live.occupancy>=6) and not Moderation.banned(c,str(p["id"]),combat_day)
 			CareerDM.record(s,record,str(MAPS[index]),combat_day,minutes,count,n,opposing,rank_sample,eligible,posted)
 		if not posted:
 			for i in range(3):
-				var key: String = counter_keys[i]
+				var key: String = _COMBAT_COUNTERS[i]
 				p[key] = int(p[key])+int(count[i])
 		if connected or bool(p.get("sample_arena",false)): _set_record_pace(p,arena) # Includes new arrivals after a roster change.
 		var comparable: bool = not posted or (_live.occupancy>=6 and (p.id!="you" or _live.practiced.size()==1))
@@ -1733,7 +1978,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 			var weapon := str(p["weapon"])
 			var weapon_stat: Dictionary = by_weapon.get(weapon,{"k":0,"d":0,"hs":0,"minutes":0})
 			for i in range(3):
-				var key: String = counter_keys[i]
+				var key: String = _COMBAT_COUNTERS[i]
 				weapon_stat[key] = int(weapon_stat[key])+int(fresh[i])
 			by_weapon[weapon] = weapon_stat
 			active["weapon_stats"] = by_weapon
@@ -1746,9 +1991,9 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 				Drops.credit(c,s,int(credit_starts["you"]),credit_until,str(MAPS[index]))
 		elif profiles.has(p["id"]):
 			var profile: Dictionary = profiles[p["id"]]
-			_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1)
+			var condition:=_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1)
 			# Same requirement as train_step: two or more opponents for effective warm-up.
-			Form.record_dm_warmup_at(profile,end,minutes,minutes if n>=3 else 0)
+			Form.record_dm_warmup_at(profile,end,minutes,minutes if n>=3 else 0,condition)
 			if not connected and n>=3:
 				var touched := int(count[0])+int(count[1])>0
 				var owner_id := str(p["id"])
@@ -1758,7 +2003,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 					Drops.credit_npc(c,profile,maxi(npc_start,int(p.get("joined_at",npc_start))),end)
 			elif arena and credit_starts.has(p["id"]):
 				Drops.credit_npc(c,profile,int(credit_starts[p["id"]]),credit_until)
-			_refresh_power(profile,p)
+			_refresh_power(profile,p,condition)
 	if connected:
 		active["encounters"] = encounters
 
@@ -1772,9 +2017,8 @@ static func _record_npc_combat(s: Dictionary,p: Dictionary,count: Array,minutes:
 	var weapon := str(p["weapon"])
 	var weapons: Dictionary = total["weapons"]
 	var weapon_totals: Dictionary = weapons[weapon] if weapons.has(weapon) else {"minutes":0,"k":0,"d":0,"hs":0}
-	var counter_keys := ["k","d","hs"]
 	for i in range(3):
-		var key: String = counter_keys[i]
+		var key: String = _COMBAT_COUNTERS[i]
 		total[key] = int(total[key])+int(count[i])
 		weapon_totals[key] = int(weapon_totals[key])+int(count[i])
 	total["minutes"] = int(total["minutes"])+minutes
@@ -1783,17 +2027,15 @@ static func _record_npc_combat(s: Dictionary,p: Dictionary,count: Array,minutes:
 	totals[id] = total
 
 static func _reset_sample(p: Dictionary) -> void:
-	for key in ["sample_k","sample_d","sample_hs","sample_minutes","sample_density","sample_opposition"]:
+	for key in _SAMPLE_COUNTERS:
 		p[key] = 0
 
 # During a live session, other servers publish actual results alongside
 # each completed calendar minute. Outside live play retain fast 15-minute
 # batching. Foreground membership, not rendering or TAB, selects the path.
-# Private generation only. Every server must fit one original slice, and
-# no physical person can be shared. Legacy, human, partial and experimental
-# native paths retain their existing sequential execution.
-# Freeze only independent full original slices. No connected human,
-# aliases, overlapping physical owners or partial sample boundaries.
+# Private generation and bounded cooperative waves. Every eligible server
+# fits one original slice. No connected human, aliases, overlapping owners
+# or partial sample boundaries may enter those worker packets.
 static func _prepare_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,flexible: bool=false) -> Dictionary:
 	var seen: Dictionary={}
 	var durations: Array[int]=[]
@@ -1803,7 +2045,10 @@ static func _prepare_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,f
 		var server: Dictionary=s["servers"][index]
 		var duration := clampi(stop-int(server["last"]),0,WINDOW)
 		var rows: Array=server["rows"]
-		if not flexible and (duration<=0 or rows.size()<6): return {}
+		# At most three normal server packets, each bounded by the existing
+		# 20-seat/15-minute model. Legacy oversized rosters are not cropped;
+		# they keep the original ordered serial fallback.
+		if rows.size()>CAPACITY or (not flexible and (duration<=0 or rows.size()<6)): return {}
 		var single_slice:=duration>0 and rows.size()>=2
 		for row in rows:
 			if not row is Dictionary: return {}
@@ -1887,7 +2132,11 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) 
 # Independent script-combat waves use the common CPU pool during gameplay.
 # Native/CUDA remains opt-in; callers without a calendar boundary stay synchronous.
 static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree) -> bool:
-	if Scheduler.capacity()<2 or not s["session"].is_empty() or (CombatKernel.native_dm_enabled and not CombatKernel.cuda_wave_enabled()): return false
+	# Native CPU and CUDA are independent routes. advance_cooperative has
+	# already required explicit opt-in for native DM pools; unavailable
+	# CUDA must not disable that CPU experiment. Both use the same frozen
+	# full-slice admission checks and original ordered commit.
+	if Scheduler.capacity()<2 or not s["session"].is_empty(): return false
 	var wave:=_prepare_independent_dm_wave(c,s,stop,not CombatKernel.native_dm_enabled)
 	if wave.is_empty(): return false
 	var packets: Array=wave["packets"]
@@ -1895,11 +2144,22 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 	if CombatKernel.cuda_wave_enabled():
 		var prepare:=func(_i: int): contexts.append_array(CombatKernel.prepare_cuda_wave(packets))
 		await Scheduler.run_cooperative(prepare,1,1,tree,Scheduler.WORLD,"DM CUDA packet preparation")
+	var cuda_contexts := not contexts.is_empty()
+	var measure := _dm_measure_on_coordinator()
+	if measure:
+		if contexts.is_empty():
+			for _i in range(packets.size()): contexts.append({})
+		for context: Dictionary in contexts: context["measure_route"]=true
 	var execute:=func(i: int): _roll_slice_packet(packets[i],contexts[i] if contexts.size()==packets.size() else {})
-	await Scheduler.run_cooperative(execute,packets.size(),Scheduler.capacity(),tree,Scheduler.WORLD,"Independent NPC DM combat")
-	if not contexts.is_empty():
+	await Scheduler.run_cooperative(execute,packets.size(),mini(packets.size(),Scheduler.capacity()),tree,Scheduler.WORLD,"Independent NPC DM combat")
+	if cuda_contexts:
 		await Scheduler.run_cooperative(func(_i: int): CombatKernel.observe_cuda_wave(contexts),1,1,tree,Scheduler.BACKGROUND,"DM reference wave")
 	_publish_independent_dm_wave(c,s,stop,wave)
+	if measure:
+		_dm_route_totals["pool_waves"]=int(_dm_route_totals.get("pool_waves",0))+1
+		_dm_route_totals["max_jobs_per_wave"]=maxi(int(_dm_route_totals.get("max_jobs_per_wave",0)),packets.size())
+		for i in range(packets.size()):
+			_count_dm_route(contexts[i],int(packets[i]["events"]),true)
 	return true
 
 static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: Array,tree: SceneTree,dispatch: Variant = null) -> Array:
@@ -1965,7 +2225,7 @@ static func train_step(c: Dictionary) -> bool:
 	var form := Form.ensure(c)
 	_dm_condition_load(form,STEP)
 	if opponents>=2:
-		var gains := Attributes.practice_dm(c,focus(str(active["weapon"]),str(active["style"])),clampf(float(opponents)/10.0,0.65,1.0))
+		var gains := Attributes.practice_dm(c,_focus_read(str(active["weapon"]),str(active["style"])),clampf(float(opponents)/10.0,0.65,1.0))
 		for key in gains:
 			active["gain"][key] = float(active["gain"].get(key,0.0))+float(gains[key])
 	for p in server["rows"]:

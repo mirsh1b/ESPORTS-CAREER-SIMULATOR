@@ -6,10 +6,15 @@ const Trail = preload("res://scripts/dm_view/trail.gd")
 # Exact encounter sampler. The slice freezes each participant's mechanics,
 # rhythm and contact weights before any combat event; only counts change.
 static func hit_chance(p: float, other: float, population: int) -> float:
+	return _hit_chance(p,other,_contest_mix(population))
+
+static func _contest_mix(population: int) -> float:
+	return lerpf(0.45,0.55,clampf(float(population-2)/18.0,0.0,1.0))
+
+static func _hit_chance(p: float,other: float,contested: float) -> float:
 	var gap := p-other
 	var clear := 1.0/(1.0+exp(-gap/25.0))
 	var messy := 1.0/(1.0+exp(-gap/110.0))
-	var contested := lerpf(0.45,0.55,clampf(float(population-2)/18.0,0.0,1.0))
 	return lerpf(clear,messy,contested)
 
 # Relative stopping power in mixed-loadout encounters. Apply to odds, not
@@ -27,15 +32,34 @@ const LOADOUT_ODDS := {
 }
 const CONTEXT_WEIGHTS := [0.30,0.50,0.20]
 
+# Native / CUDA DM v1 put weapon ordinals on the wire. Keep the explicit
+# ABI order instead of allocating and scanning a dictionary key array per row.
+const NATIVE_WEAPON_SLOTS := {"AK-47":0,"M4A1-S":1,"M4A4":2,"AWP":3,"Desert Eagle":4,"USP-S":5,"Glock-18":6}
+const NATIVE_INPUT_HEADER := 4
+const NATIVE_INPUT_ROW := 8
+const NATIVE_MAX_ROWS := 64
+const NATIVE_MAX_EVENTS := 1_000_000
+const _WAVE_ROW_FIELDS := ["id","weapon","hs_rate","habit","death_streak","worst_streak"]
+
+
 static func weapon_hit_chance(p: float,other: float,population: int,weapon: String,enemy_weapon: String) -> float:
-	var base := hit_chance(p,other,population)
+	return _weapon_chance(p,other,_contest_mix(population),weapon,enemy_weapon)
+
+static func _weapon_chance(p: float,other: float,contested: float,weapon: String,enemy_weapon: String) -> float:
+	var base := _hit_chance(p,other,contested)
 	if weapon==enemy_weapon: return base
 	var own: Array = LOADOUT_ODDS.get(weapon,LOADOUT_ODDS["AK-47"])
 	var enemy: Array = LOADOUT_ODDS.get(enemy_weapon,LOADOUT_ODDS["AK-47"])
+	var remaining_odds := 1.0-base
 	var result := 0.0
-	for i in range(CONTEXT_WEIGHTS.size()):
-		var adjusted := base*float(own[i])
-		result += float(CONTEXT_WEIGHTS[i])*adjusted/(adjusted+(1.0-base)*float(enemy[i]))
+	# Exactly three engagement contexts, retaining each division, the
+	# original left-to-right accumulation and all double precision.
+	var adjusted := base*float(own[0])
+	result += float(CONTEXT_WEIGHTS[0])*adjusted/(adjusted+remaining_odds*float(enemy[0]))
+	adjusted = base*float(own[1])
+	result += float(CONTEXT_WEIGHTS[1])*adjusted/(adjusted+remaining_odds*float(enemy[1]))
+	adjusted = base*float(own[2])
+	result += float(CONTEXT_WEIGHTS[2])*adjusted/(adjusted+remaining_odds*float(enemy[2]))
 	return result
 
 # Fixed reference mechanics, with the same weapon power and actual opponent
@@ -52,20 +76,58 @@ static func native_available() -> bool:
 static func _integer(value: Variant,lo: int,hi: int) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)>=float(lo) and float(value)<=float(hi) and floorf(float(value))==float(value)
 
+# Workers get owned combat fields, not copies of UI, membership, sample
+# histories, or personal state. The coordinator still publishes only streaks.
+# Keep missing fields missing, including the rest of a valid rhythm sample.
+static func detached_wave_rows(rows: Array) -> Array:
+	var detached: Array = []
+	detached.resize(rows.size())
+	for i in range(rows.size()):
+		var source: Dictionary = rows[i]
+		var copy: Dictionary = {}
+		var malformed := false
+		for field: String in _WAVE_ROW_FIELDS:
+			if not source.has(field): continue
+			var value: Variant = source[field]
+			if value is Dictionary or value is Array or value is Object:
+				malformed=true
+				break
+			copy[field]=value
+		if source.has("rhythm"):
+			var rhythm: Variant=source["rhythm"]
+			if not rhythm is Dictionary:
+				malformed=true
+			elif rhythm.has("modifier"):
+				var modifier: Variant=rhythm["modifier"]
+				if modifier is Dictionary or modifier is Array or modifier is Object:
+					malformed=true
+				else:
+					copy["rhythm"]={"modifier":modifier}
+		# Legacy malformed rows keep the previous full-copy path.
+		detached[i]=source.duplicate(true) if malformed else copy
+	return detached
+
 # A private NPC-only slice has no human encounter dictionaries to publish.
 # Prepare typed data without changing rows or counters; validate the entire
 # result before committing any changes. On rejection restore the RNG state.
 # The same reference expectation helper consumes the native contact ledger.
 static func _prepare_native(rows: Array,fluctuating: Dictionary,prefix: Array[float],weights: Array[float],total_weight: float,events: int,rng: RandomNumberGenerator,counts: Dictionary,ranking: Variant) -> Dictionary:
 	var n:=rows.size()
-	if n<2 or n>64 or events<1 or events>1000000 or prefix.size()!=n or weights.size()!=n or not native_available(): return {}
+	if n<2 or n>NATIVE_MAX_ROWS or events<1 or events>NATIVE_MAX_EVENTS or prefix.size()!=n or weights.size()!=n or not native_available(): return {}
 	var rank_enabled: bool=ranking is Dictionary and n>=6
 	var ids: Array=[]
 	var seen: Dictionary={}
 	var powers:=PackedFloat64Array()
 	var weapons:=PackedStringArray()
-	var types:=LOADOUT_ODDS.keys()
-	var input:=PackedFloat64Array([n,events,total_weight,int(rank_enabled)])
+	ids.resize(n)
+	powers.resize(n)
+	weapons.resize(n)
+	var input := PackedFloat64Array()
+	input.resize(NATIVE_INPUT_HEADER+n*NATIVE_INPUT_ROW)
+	input[0]=n
+	input[1]=events
+	input[2]=total_weight
+	input[3]=int(rank_enabled)
 	for i in range(n):
 		var raw: Variant=rows[i]
 		if not raw is Dictionary: return {}
@@ -77,21 +139,26 @@ static func _prepare_native(rows: Array,fluctuating: Dictionary,prefix: Array[fl
 		var power: Variant=fluctuating.get(id)
 		if not (power is int or power is float): return {}
 		var weapon:=str(row.get("weapon","AK-47"))
-		var slot:=types.find(weapon)
+		var slot:=int(NATIVE_WEAPON_SLOTS.get(weapon,-1))
 		if slot<0: return {}
 		var tilted: bool=row.get("habit","")=="TILT"
 		var streak: Variant=row.get("death_streak",0) if tilted else 0
 		var worst: Variant=row.get("worst_streak",0) if tilted else 0
 		if not _integer(streak,0,1000000000) or not _integer(worst,0,1000000000): return {}
-		var sniper:=str(row.get("weapon",""))=="AWP"
-		var rhythm_scale:=0.0005 if sniper else 0.002
-		var hs_max:=0.25 if sniper else 0.90
-		var hs:=clampf(float(row["hs_rate"])+float(row.get("rhythm",{}).get("modifier",0.0))*rhythm_scale,0.03,hs_max)
+		var hs:=_head_rate(row)
 		seen[id]=true
-		ids.append(id)
-		powers.append(float(power))
-		weapons.append(weapon)
-		input.append_array(PackedFloat64Array([prefix[i],weights[i],float(power),slot,hs,int(tilted),int(streak),int(worst)]))
+		ids[i]=id
+		powers[i]=float(power)
+		weapons[i]=weapon
+		var offset:=NATIVE_INPUT_HEADER+i*NATIVE_INPUT_ROW
+		input[offset]=prefix[i]
+		input[offset+1]=weights[i]
+		input[offset+2]=float(power)
+		input[offset+3]=slot
+		input[offset+4]=hs
+		input[offset+5]=int(tilted)
+		input[offset+6]=int(streak)
+		input[offset+7]=int(worst)
 	return {"input":input,"ids":ids,"powers":powers,"weapons":weapons,"rank_enabled":rank_enabled,"state":rng.state}
 
 static func _validate_native_result(raw_result: Variant,n: int,events: int,rank_enabled: bool) -> Dictionary:
@@ -111,15 +178,33 @@ static func _validate_native_result(raw_result: Variant,n: int,events: int,rank_
 	var contact_counts:=PackedInt32Array()
 	if rank_enabled:
 		contact_counts.resize(n*n)
+		var incident:=PackedInt32Array()
+		incident.resize(n)
 		var total_contacts:=0
-		for i in range(n*n):
-			var value:=result[n*5+i]
-			if not _integer(value,0,events) or (i%(n+1)==0 and value!=0):
-				return {}
-			contact_counts[i]=int(value)
-			total_contacts+=int(value)
+		# Each contact produces one kill and one death, and belongs to both
+		# of the same participants. Validate this per person, not only the
+		# matrix total, before either backend can publish ranking or RNG.
+		var block:=n*5
+		for a in range(n):
+			if result[block+a*n+a]!=0.0: return {}
+			for b in range(a+1,n):
+				var ab:=a*n+b
+				var ba:=b*n+a
+				var first:=result[block+ab]
+				var reverse:=result[block+ba]
+				if not _integer(first,0,events) or not _integer(reverse,0,events): return {}
+				contact_counts[ab]=int(first)
+				contact_counts[ba]=int(reverse)
+				var touches:=int(first)+int(reverse)
+				if touches>0:
+					incident[a]+=touches
+					incident[b]+=touches
+					total_contacts+=touches
 		if total_contacts!=events:
 			return {}
+		for i in range(n):
+			if incident[i]!=int(result[i*5])+int(result[i*5+1]):
+				return {}
 	return {"result":result,"contacts":contact_counts}
 
 static func _try_native(rows: Array,fluctuating: Dictionary,prefix: Array[float],weights: Array[float],total_weight: float,events: int,rng: RandomNumberGenerator,counts: Dictionary,ranking: Variant,weapon_power: Dictionary,wave_context: Dictionary={}) -> bool:
@@ -147,6 +232,7 @@ static func _try_native(rows: Array,fluctuating: Dictionary,prefix: Array[float]
 		raw_result=candidate["trace"]
 	var checked:=_validate_native_result(raw_result,n,events,rank_enabled)
 	if checked.is_empty() and not candidate.is_empty():
+		if bool(wave_context.get("measure_route",false)): wave_context["cuda_rejected"]=true
 		# Retry the exact CPU native implementation before the script fallback.
 		# No game counters or RNG state were committed by the rejected result.
 		Cuda.reject(Cuda.DM)
@@ -181,6 +267,8 @@ static func _try_native(rows: Array,fluctuating: Dictionary,prefix: Array[float]
 			if result[off]+result[off+1]>0: row["death_streak"]=int(result[off+3])
 			if result[off+1]>0: row["worst_streak"]=int(result[off+4])
 	if rank_enabled: _rank_samples(ids,powers,weapons,contact_counts,ranking,weapon_power)
+	if bool(wave_context.get("measure_route",false)):
+		wave_context["backend"]="native" if candidate.is_empty() else "cuda"
 	return true
 
 
@@ -218,7 +306,10 @@ static func observe_cuda_wave(contexts: Array) -> void:
 	if not observations.is_empty(): Cuda.observe_wave(Cuda.DM,observations)
 
 static func ranking_expectation(weapon: String,enemy_weapon: String,enemy_power: float,population: int,weapon_power: Dictionary) -> float:
-	return weapon_hit_chance(RANK_REFERENCE_POWER+float(weapon_power.get(weapon,0.0)),enemy_power,population,weapon,enemy_weapon)
+	return _ranking_expectation(weapon,enemy_weapon,enemy_power,_contest_mix(population),weapon_power)
+
+static func _ranking_expectation(weapon: String,enemy_weapon: String,enemy_power: float,contested: float,weapon_power: Dictionary) -> float:
+	return _weapon_chance(RANK_REFERENCE_POWER+float(weapon_power.get(weapon,0.0)),enemy_power,contested,weapon,enemy_weapon)
 
 # Same odds/HS arithmetic for the foreground and for the batch sampler.
 # The foreground freezes inputs and consumes the original packet RNG only at
@@ -274,7 +365,10 @@ static func _one_contact_per_member(pairs: PackedInt32Array,n: int) -> bool:
 static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], weights: Array[float], total_weight: float, events: int, rng: RandomNumberGenerator, counts: Dictionary, connected: bool, encounters: Dictionary, slice_pairs: Dictionary, ranking: Variant = null, weapon_power: Dictionary = {}, wave_context: Dictionary={}, journey: Variant=null) -> void:
 	var n := rows.size()
 	if n<2 or events<=0: return
-	if native_dm_enabled and not connected and _try_native(rows,fluctuating,prefix,weights,total_weight,events,rng,counts,ranking,weapon_power,wave_context): return
+	if native_dm_enabled and not connected:
+		if _try_native(rows,fluctuating,prefix,weights,total_weight,events,rng,counts,ranking,weapon_power,wave_context): return
+		if bool(wave_context.get("measure_route",false)): wave_context["native_rejected"]=true
+	if bool(wave_context.get("measure_route",false)): wave_context["backend"]="script"
 	var ids: Array = []
 	var powers := PackedFloat64Array()
 	var weapons := PackedStringArray()
@@ -298,7 +392,7 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 	for row in rows:
 		var id: Variant = row["id"]
 		ids.append(id)
-		humans.append(id=="you")
+		if connected: humans.append(id=="you")
 		powers.append(float(fluctuating[id]))
 		weapons.append(str(row.get("weapon","AK-47")))
 		if not pre_scored: headshots.append(_head_rate(row))
@@ -325,6 +419,7 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 			opponents.fill(-1)
 		else:
 			contact_counts.resize(n*n)
+	var contested := _contest_mix(n)
 	for i in range(events):
 		var a: int
 		var b: int
@@ -358,11 +453,11 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 		else:
 			var chance: float
 			if single_contact:
-				chance = weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+				chance = _weapon_chance(powers[a],powers[b],contested,weapons[a],weapons[b])
 			else:
 				chance = chances[pair]
 				if chance<0.0:
-					chance=weapon_hit_chance(powers[a],powers[b],n,weapons[a],weapons[b])
+					chance=_weapon_chance(powers[a],powers[b],contested,weapons[a],weapons[b])
 					chances[pair]=chance
 					chances[b*n+a]=1.0-chance
 			winner = a if rng.randf()<chance else b
@@ -405,6 +500,7 @@ static func roll(rows: Array, fluctuating: Dictionary, prefix: Array[float], wei
 
 static func _rank_single_contacts(ids: Array,powers: PackedFloat64Array,weapons: PackedStringArray,opponents: PackedInt32Array,ranking: Dictionary,weapon_power: Dictionary) -> void:
 	var n := ids.size()
+	var contested := _contest_mix(n)
 	for i in range(n):
 		var enemy := opponents[i]
 		var expected := 0.0
@@ -412,20 +508,21 @@ static func _rank_single_contacts(ids: Array,powers: PackedFloat64Array,weapons:
 		if enemy>=0:
 			# The dense accumulator has exactly one count-1 term per
 			# person, so the summation order cannot affect either value.
-			var chance := ranking_expectation(weapons[i],weapons[enemy],powers[enemy],n,weapon_power)
+			var chance := _ranking_expectation(weapons[i],weapons[enemy],powers[enemy],contested,weapon_power)
 			expected += chance
 			exposure += 4.0*chance*(1.0-chance)
 		ranking[ids[i]] = [expected,exposure]
 
 static func _rank_samples(ids: Array,powers: PackedFloat64Array,weapons: PackedStringArray,contacts: PackedInt32Array,ranking: Dictionary,weapon_power: Dictionary) -> void:
 	var n := ids.size()
-	var types := LOADOUT_ODDS.keys()
+	var contested := _contest_mix(n)
 	var slots := PackedInt32Array()
-	for weapon in weapons: slots.append(maxi(0,types.find(weapon)))
+	slots.resize(n)
+	for i in range(n): slots[i]=int(NATIVE_WEAPON_SLOTS.get(weapons[i],0))
 	# Reference expectation depends on own weapon type and the actual enemy.
 	# Cache at most seven probabilities per enemy, not one per encounter.
 	var cache := PackedFloat64Array()
-	cache.resize(types.size()*n)
+	cache.resize(NATIVE_WEAPON_SLOTS.size()*n)
 	cache.fill(-1.0)
 	var expected := PackedFloat64Array()
 	var exposure := PackedFloat64Array()
@@ -437,8 +534,8 @@ static func _rank_samples(ids: Array,powers: PackedFloat64Array,weapons: PackedS
 			if count<=0: continue
 			var ab := slots[a]*n+b
 			var ba := slots[b]*n+a
-			if cache[ab]<0.0: cache[ab]=ranking_expectation(weapons[a],weapons[b],powers[b],n,weapon_power)
-			if cache[ba]<0.0: cache[ba]=ranking_expectation(weapons[b],weapons[a],powers[a],n,weapon_power)
+			if cache[ab]<0.0: cache[ab]=_ranking_expectation(weapons[a],weapons[b],powers[b],contested,weapon_power)
+			if cache[ba]<0.0: cache[ba]=_ranking_expectation(weapons[b],weapons[a],powers[a],contested,weapon_power)
 			var pa := cache[ab]
 			var pb := cache[ba]
 			expected[a]+=float(count)*pa

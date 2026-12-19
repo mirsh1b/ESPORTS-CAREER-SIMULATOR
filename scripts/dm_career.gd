@@ -18,6 +18,8 @@ const PRIZES := [200,120,80,60,40]
 const PRIZE_FUND := 500
 # Read-only numeric fallback only. Writers still call blank() for owned data.
 const EMPTY_TOTAL := [0,0,0,0]
+const _EMPTY_READ := {}
+const _ALREADY_POSTED_COUNTS := [0,0,0]
 
 static func blank() -> Array:
 	return [0,0,0,0]
@@ -52,16 +54,14 @@ static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,
 	if id.is_empty() or minutes<0: return
 	if not s.get("career_profiles") is Dictionary: s["career_profiles"]={}
 	var profiles: Dictionary=s["career_profiles"]
-	var profile: Dictionary=profiles.get(id,{})
+	var profile: Dictionary=profiles.get(id,_EMPTY_READ)
 	if profile.is_empty(): profile={"since":day,"total":blank(),"maps":{},"weapons":{},"sessions":0,"last_visit":"","last_day":day}
 	add(profile["total"],count,minutes)
-	for pair in [["maps",map_name],["weapons",str(p["weapon"])]]:
-		var group: Dictionary=profile[pair[0]]
-		# get() evaluates its default even for existing entries. Allocate
-		# a new aggregate only on the first visit to this map/weapon.
-		var value: Array=group[pair[1]] if group.has(pair[1]) else blank()
-		add(value,count,minutes)
-		group[pair[1]]=value
+	var weapon:=str(p["weapon"])
+	# Same publication order and independently owned rows; avoid the two
+	# descriptor arrays and wrapper allocation on every settled sample.
+	_add_group(profile["maps"],map_name,count,minutes)
+	_add_group(profile["weapons"],weapon,count,minutes)
 	# Existing live NPC rows have joined_at; unknown legacy visits are not guessed.
 	if p.has("joined_at"):
 		var visit := map_name+"/"+str(p["joined_at"])
@@ -74,11 +74,16 @@ static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,
 	profile["name"]=str(p.get("name",id))
 	profiles[id]=profile
 
+static func _add_group(group: Dictionary,key: String,count: Array,minutes: int) -> void:
+	var value: Array=group[key] if group.has(key) else blank()
+	add(value,count,minutes)
+	group[key]=value
+
 static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,n: int,_opposition: float,rank_sample: Array = [],rank_eligible: bool = true,counts_posted: bool = false) -> void:
 	if minutes<=0 or n<2: return
 	var id := str(p.get("id",""))
 	if id.is_empty(): return
-	record_totals(s,p,map_name,day,minutes,[0,0,0] if counts_posted else count)
+	record_totals(s,p,map_name,day,minutes,_ALREADY_POSTED_COUNTS if counts_posted else count)
 	# Career totals are unconditional. Cash-ranked samples need authentic
 	# contact expectations from the exact combat slice, and a valid account.
 	if n<6 or not rank_eligible or rank_sample.size()!=2: return
@@ -96,7 +101,7 @@ static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes
 	if not seasons.has(key):
 		seasons[key]={}
 	var season: Dictionary=seasons[key]
-	var r: Dictionary=season.get(id,{})
+	var r: Dictionary=season.get(id,_EMPTY_READ)
 	if r.is_empty():
 		r={"name":str(p.get("name",id)),"total":blank(),"expected":0.0,"exposure":0.0,"rank_days":0}
 	if day<int(r.get("rate_day",-1)): return
@@ -474,6 +479,11 @@ static func report(p: Dictionary,s: Dictionary,id: String,day: int,plan: int = 1
 		if id=="you": out["warmup"]=Progress.faceit_period(s,day,30)
 	return out
 
+# Merge only the four validated cumulative columns; imported rows may
+# retain extra metadata. Keep the same ordered whole-number additions.
+static func _merge_total(target: Array,source: Array) -> void:
+	for i in range(4): target[i]=int(target[i])+int(source[i])
+
 # Read-only aggregation. Missing days are not fabricated as zero-performance days.
 static func dm_window(s: Dictionary,id: String,day: int,length: int) -> Dictionary:
 	var total := blank()
@@ -495,9 +505,9 @@ static func dm_window(s: Dictionary,id: String,day: int,length: int) -> Dictiona
 			# Live receipts can carry real K/D before the minute is settled.
 			if int(a[0])==0 and int(a[1])==0 and int(a[2])==0: continue
 			minutes+=int(a[0])
-			add(total,[a[1],a[2],a[3]],int(a[0]))
-			var v: Array=weapons.get(w,blank())
-			add(v,[a[1],a[2],a[3]],int(a[0]))
+			_merge_total(total,a)
+			var v: Array=weapons[w] if weapons.has(w) else blank()
+			_merge_total(v,a)
 			weapons[w]=v
 		if minutes>0: active_days+=1
 	return {"total":total,"weapons":weapons,"active_days":active_days}

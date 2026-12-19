@@ -197,7 +197,69 @@ static func _pick(scores: Array[Dictionary], permutations: Array, seed_value: in
 	rng.seed=seed_value
 	return tied[rng.randi_range(0,tied.size()-1)]
 
-static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, seed_value: int, ranked: bool = true) -> Dictionary:
+# The prepared LIVE path passes the canonical RoleSystem permutation order.
+# A -INF assignment cannot enter the existing tie list; enumerate the same
+# feasible options in that order, packing 25 exact double scores once.
+const LAST_ROLE_INDEX := {1:0,2:1,4:2,8:3,16:4}
+
+static func _pick_live_roles(scores: Array[Dictionary], permutations: Array, seed_value: int) -> Array:
+	var values:=PackedFloat64Array()
+	values.resize(25)
+	var allowed:=PackedInt32Array([0,0,0,0,0])
+	var restricted:=false
+	for i in range(5):
+		for role_index in range(5):
+			var score:=float(scores[i][ROLES[role_index]])
+			if score==-INF:
+				restricted=true
+				continue
+			# An unusual corrupt/legacy input retains the existing AI path.
+			if not is_finite(score) or absf(score)>1.0e12: return _pick(scores,permutations,seed_value)
+			values[i*5+role_index]=score
+			allowed[i]=allowed[i]|(1<<role_index)
+		if allowed[i]==0: return _pick(scores,permutations,seed_value)
+	if not restricted: return _pick(scores,permutations,seed_value)
+	var best_score: float=-INF
+	var tied:=PackedInt32Array()
+	for a in range(5):
+		var first:=1<<a
+		if (allowed[0]&first)==0: continue
+		var prefix_a:=0.0+values[a]
+		var choices_b:=allowed[1]&~first
+		for b in range(5):
+			var bit_b:=1<<b
+			if (choices_b&bit_b)==0: continue
+			var used_b:=first|bit_b
+			var prefix_b:=prefix_a+values[5+b]
+			var choices_c:=allowed[2]&~used_b
+			for c in range(5):
+				var bit_c:=1<<c
+				if (choices_c&bit_c)==0: continue
+				var used_c:=used_b|bit_c
+				var prefix_c:=prefix_b+values[10+c]
+				var choices_d:=allowed[3]&~used_c
+				for d in range(5):
+					var bit_d:=1<<d
+					if (choices_d&bit_d)==0: continue
+					var last_mask:=allowed[4]&~(used_c|bit_d)
+					if last_mask==0: continue
+					var e: int=LAST_ROLE_INDEX[last_mask]
+					# Match the five left-associated adds and epsilon comparison.
+					var total: float=prefix_c+values[15+d]+values[20+e]
+					var code: int=(a<<12)|(b<<9)|(c<<6)|(d<<3)|e
+					if total>best_score+0.00000001:
+						best_score=total
+						tied.resize(1)
+						tied[0]=code
+					elif absf(total-best_score)<=0.00000001:
+						tied.append(code)
+	if tied.is_empty(): return _pick(scores,permutations,seed_value)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=seed_value
+	var selected: int=tied[rng.randi_range(0,tied.size()-1)]
+	return [ROLES[(selected>>12)&7],ROLES[(selected>>9)&7],ROLES[(selected>>6)&7],ROLES[(selected>>3)&7],ROLES[selected&7]]
+
+static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, seed_value: int, ranked: bool = true, live_canonical: bool=false) -> Dictionary:
 	var claimants := claims(wanted)
 	var highest := {}
 	# Keep only the requested score. Other claimed roles are impossible, so
@@ -243,7 +305,7 @@ static func assign_roles(team: Array, wanted: Dictionary, permutations: Array, s
 						value+=1.0+minf(3.0,log(1.0+matches)*0.7)
 			by_role[role]=value
 		scores.append(by_role)
-	var selected := _pick(scores,permutations,seed_value)
+	var selected := _pick_live_roles(scores,permutations,seed_value) if live_canonical else _pick(scores,permutations,seed_value)
 	var out := {}
 	for i in range(5): out[str(team[i]["id"])]=selected[i]
 	return out

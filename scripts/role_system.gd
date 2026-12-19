@@ -263,6 +263,17 @@ static func skill(p: Dictionary, role: String) -> float:
 	init_profile(p)
 	return float(p["role_skills"].get(role,p.get("skill",34.0)))
 
+# assign() already initializes, bounds and (where needed) repairs every
+# seat. Its remaining negotiation and position logic only reads that state.
+# Refuse a noncanonical row rather than skipping a legacy repair.
+static func _prepared_live_skill(p: Dictionary,role: String) -> float:
+	var scores: Variant=p.get("role_skills")
+	if not scores is Dictionary or scores.has("LURK") or not p.get("preferred_role","") in ROLES: return skill(p,role)
+	for key in ROLES:
+		var value: Variant=scores.get(key)
+		if not _number(value) or float(value)<1.0 or float(value)>100.0: return skill(p,role)
+	return float(scores.get(role,p.get("skill",34.0)))
+
 static func train(p: Dictionary, role: String, amount: float) -> void:
 	if not role in ROLES:
 		return
@@ -326,7 +337,7 @@ static func warm_cache() -> void:
 	if _cached_permutations.is_empty():
 		_permutations(ROLES, [], _cached_permutations)
 
-static func assign(team: Array, requested: String = "", insist: bool = false, ct_choice: String = "", map_name: String = "MIRAGE", context: Dictionary = {}, model_version: int = RankedModel.VERSION) -> Dictionary:
+static func assign(team: Array, requested: String = "", insist: bool = false, ct_choice: String = "", map_name: String = "MIRAGE", context: Dictionary = {}, model_version: int = RankedModel.VERSION, compact_live: bool=false) -> Dictionary:
 	if team.size()!=5: return {}
 	warm_cache()
 	for p in team:
@@ -339,7 +350,7 @@ static func assign(team: Array, requested: String = "", insist: bool = false, ct
 	var seed_value := int(evaluation_context.get("seed",0))
 	var ranked := model_version>=RankedModel.VERSION
 	var wanted := Allocation.requests(team,requested,actor)
-	var assignments := Allocation.assign_roles(team,wanted,_cached_permutations,seed_value,ranked)
+	var assignments := Allocation.assign_roles(team,wanted,_cached_permutations,seed_value,ranked,compact_live)
 	var defaults := {}
 	var requested_positions := {}
 	var map_positions := positions(map_name)
@@ -372,7 +383,7 @@ static func auto_context(team: Array, seed_value: int) -> Dictionary:
 	var style := "TEAM FIRST" if roll<0.20 else ("SHOW SKILL" if roll<0.35 else ("FIRM" if roll<0.45 else "BALANCED"))
 	return {"style":style,"seed":seed,"actor_id":actor,"insist":style=="FIRM"}
 
-static func prepare(lobby: Dictionary, requested: String = "", insist: bool = false, ct_choice: String = "", map_name: String = "MIRAGE", context: Dictionary = {}) -> void:
+static func prepare(lobby: Dictionary, requested: String = "", insist: bool = false, ct_choice: String = "", map_name: String = "MIRAGE", context: Dictionary = {}, compact_live: bool=false) -> void:
 	if lobby.get("ours",[]).size()!=5 or lobby.get("theirs",[]).size()!=5:
 		return
 	if lobby.has("round_balance_model") and int(lobby["round_balance_model"])<CONTROLLER_POLICY_VERSION and int(lobby.get("role_policy",1))<2:
@@ -392,15 +403,15 @@ static func prepare(lobby: Dictionary, requested: String = "", insist: bool = fa
 		ours_context["actor_id"]="you"
 	var theirs_context := auto_context(lobby["theirs"],seed_value ^ 0x7f4a7c15)
 	var model_version := clampi(int(lobby.get("round_balance_model",RankedModel.VERSION)),1,RankedModel.VERSION)
-	lobby["role_plan_ours"] = assign(lobby["ours"],request_for_ours,insist if has_human or explicit_npc else false,ct_for_ours,map_name,ours_context,model_version)
-	lobby["role_plan_theirs"] = assign(lobby["theirs"],"",false,"",map_name,theirs_context,model_version)
+	lobby["role_plan_ours"] = assign(lobby["ours"],request_for_ours,insist if has_human or explicit_npc else false,ct_for_ours,map_name,ours_context,model_version,compact_live)
+	lobby["role_plan_theirs"] = assign(lobby["theirs"],"",false,"",map_name,theirs_context,model_version,compact_live)
 	for side in ["ours","theirs"]:
 		var plan: Dictionary = lobby["role_plan_"+side]
 		for p in lobby[side]:
 			var id: String = p["id"]
 			p["role"] = plan["roles"][id]
 			p["ct_position"] = plan["ct"][id]
-			p["role_skill"] = skill(p,p["role"])
+			p["role_skill"] = _prepared_live_skill(p,p["role"]) if compact_live else skill(p,p["role"])
 
 # Historical snapshots only: retain pre-policy allocation to replay their rounds.
 static func legacy_assign(team: Array, requested: String = "", insist: bool = false, ct_choice: String = "", map_name: String = "MIRAGE", context: Dictionary = {}, model_version: int = RankedModel.VERSION) -> Dictionary:

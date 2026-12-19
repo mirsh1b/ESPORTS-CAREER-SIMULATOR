@@ -62,10 +62,10 @@ static func fit_caption(button: Button) -> void:
 
 # Controls reused by paginated lists may be created after the initial layout.
 # Give ordinary wrapped prose a readable column without expanding tiny cells.
-static func fit_wrapped_label(label: Label) -> void:
-	if label.text.is_empty() or label.autowrap_mode==TextServer.AUTOWRAP_OFF or label.clip_text or label.text_overrun_behavior!=TextServer.OVERRUN_NO_TRIMMING: return
-	if not label.get_parent() is VBoxContainer: return
-	if label.max_lines_visible>0: return
+static func fit_wrapped_label(label: Label) -> float:
+	if label.text.is_empty() or label.autowrap_mode==TextServer.AUTOWRAP_OFF or label.clip_text or label.text_overrun_behavior!=TextServer.OVERRUN_NO_TRIMMING: return -1.0
+	if not label.get_parent() is VBoxContainer: return -1.0
+	if label.max_lines_visible>0: return -1.0
 	var font: Font=label.get_theme_font("font")
 	var font_size := label.get_theme_font_size("font_size")
 	var natural := 0.0
@@ -73,6 +73,7 @@ static func fit_wrapped_label(label: Label) -> void:
 		natural=maxf(natural,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x)
 	if natural>0.0:
 		label.custom_minimum_size.x=maxf(label.custom_minimum_size.x,ceilf(minf(96.0,natural)))
+	return natural
 
 static func supported(node: Node) -> bool:
 	return node is Label or node is Button or node is LineEdit or node is TextEdit or node is Tree or node is ItemList or node is RichTextLabel or node is TabBar or node is TabContainer or node is ProgressBar
@@ -84,7 +85,7 @@ static func polish_popup(popup: PopupMenu) -> void:
 	if popup.get_theme_constant("v_separation")<8:
 		popup.add_theme_constant_override("v_separation",8)
 
-static func polish(node: Node) -> void:
+static func polish(node: Node) -> float:
 	# Very dense painted graphs and logos are intentionally not native labels.
 	# Preserve larger authored sizes; never shrink text to squeeze a column.
 	if node is Label:
@@ -95,10 +96,11 @@ static func polish(node: Node) -> void:
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		if prose and label.autowrap_mode!=TextServer.AUTOWRAP_OFF and label.get_theme_constant("line_spacing")<3:
 			label.add_theme_constant_override("line_spacing",3)
-		fit_wrapped_label(label)
+		var natural := fit_wrapped_label(label)
 		if (label.clip_text or label.text_overrun_behavior!=TextServer.OVERRUN_NO_TRIMMING) and label.tooltip_text.is_empty() and not label.text.is_empty():
 			label.tooltip_text=label.text
 			if label.mouse_filter==Control.MOUSE_FILTER_IGNORE: label.mouse_filter=Control.MOUSE_FILTER_PASS
+		return natural
 	elif node is Button:
 		var button := node as Button
 		_floor(button,"font_size",CONTROL_TEXT)
@@ -128,6 +130,7 @@ static func polish(node: Node) -> void:
 		_floor(node as Control,"font_size",CONTROL_TEXT)
 	elif node is ProgressBar:
 		if node.show_percentage: _floor(node as Control,"font_size",CAPTION)
+	return -1.0
 
 static func apply_theme(theme: Theme) -> void:
 	theme.default_font_size=maxi(theme.default_font_size,BODY)

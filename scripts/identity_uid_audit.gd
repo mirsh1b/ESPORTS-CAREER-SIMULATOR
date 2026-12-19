@@ -33,42 +33,43 @@ static func _entries(c: Dictionary) -> Array:
 			_entry(entries,rows[slot],"account_uid",fallback,"faceit_accounts/%s/%s"%[key,str(slot)])
 	return entries
 
-static func _reference(refs: Dictionary, value: Variant, source: String) -> void:
+static func _reference(refs: Dictionary, value: Variant, source: String,wanted: Dictionary) -> void:
 	var uid := _uid(value)
-	if uid.is_empty(): return
+	if uid.is_empty() or not wanted.has(uid): return
 	if not refs.has(uid): refs[uid]=[]
 	if not source in refs[uid]: refs[uid].append(source)
 
-static func _history(refs: Dictionary, value: Variant, source: String) -> void:
+static func _history(refs: Dictionary, value: Variant, source: String,wanted: Dictionary) -> void:
 	var rows: Array=value.values() if value is Dictionary else (value if value is Array else [])
 	for raw in rows:
 		var row := _dict(raw)
-		_reference(refs,row.get("uid"),source)
-		_reference(refs,row.get("account_uid"),source)
+		_reference(refs,row.get("uid"),source,wanted)
+		_reference(refs,row.get("account_uid"),source,wanted)
 
-static func _references(c: Dictionary) -> Dictionary:
+static func _references(c: Dictionary,wanted: Dictionary) -> Dictionary:
 	var refs := {}
+	if wanted.is_empty(): return refs
 	var generations := _dict(c.get("npc_generations"))
 	var retired := _dict(generations.get("retired"))
 	for id in retired:
 		var p := _dict(retired[id])
 		if retired[id] is Dictionary and not bool(p.get("faceit_no_account",false)):
-			_reference(refs,p.get("faceit_account_uid","faceit_primary_"+str(id)),"retired")
+			_reference(refs,p.get("faceit_account_uid","faceit_primary_"+str(id)),"retired",wanted)
 	var aliases := _dict(generations.get("retired_aliases"))
 	for slot in aliases:
-		if aliases[slot] is Dictionary: _reference(refs,aliases[slot].get("account_uid",slot),"retired_aliases")
+		if aliases[slot] is Dictionary: _reference(refs,aliases[slot].get("account_uid",slot),"retired_aliases",wanted)
 	var trade := _dict(c.get("darknet_market"))
 	for key in ["listings","cost_basis"]:
-		for uid in _dict(trade.get(key)): _reference(refs,uid,"darknet_market/"+key)
-	_history(refs,trade.get("history"),"darknet_market/history")
+		for uid in _dict(trade.get(key)): _reference(refs,uid,"darknet_market/"+key,wanted)
+	_history(refs,trade.get("history"),"darknet_market/history",wanted)
 	var service := _dict(c.get("darknet_service"))
-	_history(refs,[service.get("active")],"darknet_service/active")
+	_history(refs,[service.get("active")],"darknet_service/active",wanted)
 	for key in ["npc_active","history","npc_history","posted"]:
-		_history(refs,service.get(key),"darknet_service/"+key)
-	for uid in _dict(service.get("posted_uids")): _reference(refs,uid,"darknet_service/posted_uids")
+		_history(refs,service.get(key),"darknet_service/"+key,wanted)
+	for uid in _dict(service.get("posted_uids")): _reference(refs,uid,"darknet_service/posted_uids",wanted)
 	var moderation := _dict(c.get("faceit_moderation"))
 	for key in ["cases","log","personal_log"]:
-		_history(refs,moderation.get(key),"faceit_moderation/"+key)
+		_history(refs,moderation.get(key),"faceit_moderation/"+key,wanted)
 	return refs
 
 # Missing optional ledgers are normal; malformed present ledgers are not
@@ -146,16 +147,25 @@ static func _shape_issues(c: Dictionary) -> Array:
 		_check_rows(moderation.get(key),"faceit_moderation/"+key,issues)
 	return issues
 
+static func _fallback_candidates(entries: Array) -> Dictionary:
+	var wanted := {}
+	for entry in entries:
+		var candidate: String=entry["uid"]
+		if entry["missing"] and not candidate.is_empty(): wanted[candidate]=true
+	return wanted
+
 # A missing field and an explicitly damaged field are different. Only the
 # established legacy fallback is ever proposed, and only for missing fields.
-static func _report(c: Dictionary, entries: Array) -> Dictionary:
-	var snapshot := Identity.snapshot(c)
-	var refs := _references(c)
-	var historical := MatchEvidence.scan(c)
-	for uid in historical["refs"]:
-		for source in historical["refs"][uid]: _reference(refs,uid,source)
+static func _report(c: Dictionary, entries: Array,wanted: Dictionary) -> Dictionary:
+	# The save guard needs ownership issues/conflicts, not a second roster of
+	# generated LINK/DARKNET person descriptors. Both views use the same rules.
+	var snapshot := Identity.ownership_snapshot(c)
+	# Only missing UID rows can receive a review source. Keep all evidence
+	# validation but merge those sources once instead of rebuilding each list.
+	var refs := _references(c,wanted)
+	var historical_issues := MatchEvidence.audit_issues(c,wanted,refs)
 	var locations := {}
-	var report := {"missing":[],"invalid":[],"duplicates":{},"review":[],"issues":snapshot["issues"]+_shape_issues(c)+historical["issues"],"conflicts":snapshot["conflicts"],"ready":false}
+	var report := {"missing":[],"invalid":[],"duplicates":{},"review":[],"issues":snapshot["issues"]+_shape_issues(c)+historical_issues,"conflicts":snapshot["conflicts"],"ready":false}
 	for entry in entries:
 		var uid: String=entry["uid"]
 		var path: String=entry["path"]
@@ -174,13 +184,22 @@ static func _report(c: Dictionary, entries: Array) -> Dictionary:
 	return report
 
 static func inspect(c: Dictionary) -> Dictionary:
-	return _report(c,_entries(c))
+	var entries:=_entries(c)
+	return _report(c,entries,_fallback_candidates(entries))
+
+# Only the old-checkpoint protection gate uses the boolean shortcut. The
+# full diagnostic and opt-in repair still inspect/order every source.
+static func ready_for_normalization(c: Dictionary) -> bool:
+	var entries:=_entries(c)
+	var wanted:=_fallback_candidates(entries)
+	if MatchEvidence.has_early_archive_ref(c,wanted): return false
+	return bool(_report(c,entries,wanted)["ready"])
 
 # Opt-in only. Recompute the entire gate immediately; never apply stale plans.
 # If any candidate is ambiguous, write nothing, including otherwise safe rows.
 static func materialize(c: Dictionary) -> Dictionary:
 	var entries := _entries(c)
-	var report := _report(c,entries)
+	var report := _report(c,entries,_fallback_candidates(entries))
 	var written := 0
 	if report["ready"]:
 		for entry in entries:

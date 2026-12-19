@@ -1617,14 +1617,14 @@ static func career_status(value: String, _language: String = "ru") -> String:
 # Small labels must retain their natural width. Wrapping a number or a
 # short title gives Label a near-zero minimum width in Godot containers.
 # Measure in the actual inherited font, including Cyrillic and UI scaling.
-static func readable_label(label: Label) -> void:
+static func readable_label(label: Label, known_width: float = -1.0) -> void:
 	if label.text.is_empty() or label.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING:
 		return
 	if label.autowrap_mode == TextServer.AUTOWRAP_OFF:
 		return
-	var font: Font = label.get_theme_font("font")
-	var font_size: int = label.get_theme_font_size("font_size")
-	var natural: float = widest_line(label.text,font,font_size)
+	var natural := known_width
+	if natural<0.0:
+		natural = widest_line(label.text,label.get_theme_font("font"),label.get_theme_font_size("font_size"))
 	if not label.text.contains("\n") and natural <= 136.0:
 		label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		return
@@ -1667,9 +1667,11 @@ static func ensure_button_caption(button: Button) -> void:
 		button.tooltip_text = button.text
 
 static func stabilize_layout(node: Node) -> void:
-	TextReadability.polish(node)
+	# The same synchronous pass can share its label measurement. Standalone
+	# and deferred callers still measure with the actual current theme.
+	var natural := TextReadability.polish(node)
 	if node is Label:
-		readable_label(node)
+		readable_label(node,natural)
 	for child in node.get_children():
 		stabilize_layout(child)
 

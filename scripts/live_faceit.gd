@@ -26,6 +26,7 @@ const SPAWN_INTERVAL := Queue.POLL_MINUTES
 const ROUND_MINUTES := Simulator.ScoreRules.ROUND_MINUTES
 const RoundBatch = preload("res://scripts/npc_match_batch.gd")
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
+const Cuda = preload("res://scripts/cuda_hybrid.gd")
 const ROUND_GROUP_SIZE := 12
 const MIN_PARALLEL_ROOMS := 8
 const GENERATION_PARALLEL_ROOMS := 2
@@ -35,17 +36,24 @@ var parallel_rounds := true
 # Never enable this for an arbitrary pool worker (nested waits may deadlock).
 var dedicated_coordinator := false
 var round_worker_limit := 0
+# Diagnostic A/B switch; affects dispatch only, not the clock or a match.
+var coalesce_cpu_rounds := OS.get_environment("NR_LIVE_CPU_SHARDS")!="0"
+var transfer_owned_offers := OS.get_environment("NR_LIVE_OWNED_OFFERS")!="0"
+var fuse_zero_round_boot := OS.get_environment("NR_LIVE_FUSE_BOOT")!="0"
+var _cpu_shard_groups := 0
+var _cpu_shard_rounds := 0
+var _cpu_shard_slots := 0
+var _fused_boot_rounds := 0
+
 var simulators: Dictionary = {}
 # Detached, last-settled views used by UI while a private engine is in flight.
 var _round_views: Dictionary = {}
 var _restoring_ids: Dictionary = {}
 # Runtime only: one speculative, already-reserved LIVE round per calendar segment.
 var _early_round: Dictionary = {}
-# Detached UI rows and lobbies only. Bounded by room count and round count;
-# never persisted. Eviction cannot affect simulation or history.
-const VIEW_CACHE_ROOMS := 24
+# Bound the cheap view path; a malformed or unusually long ledger still
+# takes the conservative detached snapshot used before.
 const VIEW_CACHE_ROUNDS := 64
-var _round_history_views: Dictionary = {}
 
 # Only independent, already initialized engines enter the worker pool. No
 # scene, career, shared queue or persisted room is touched by these tasks.
@@ -127,77 +135,126 @@ class RoundView:
 		_lock.unlock()
 		return snapshot
 
-func _stage_view(id: String,sim: Simulator) -> RoundView:
+static func _capture_view(sim: Simulator) -> RoundView:
 	var view := RoundView.new()
 	view.starts_ct=sim.starts_ct
 	view.summary=_score_summary(sim.result,sim.starts_ct)
-	view._copy=_snapshot_result.bind(sim.result,_round_history_views.get(id,{}))
+	view._copy=_snapshot_result.bind(sim.result)
+	return view
+
+func _stage_view(id: String,sim: Simulator) -> RoundView:
+	var view:=_capture_view(sim)
 	_round_views[id]=view
 	return view
 
-# Only the coordinator admits/evicts history, in room order after the join.
-func _release_view(id: String) -> void:
-	var view: RoundView=_round_views.get(id)
-	if view==null: return
-	_round_views.erase(id)
-	var snapshot:=view.seal()
-	var rounds: Variant=snapshot.get("rounds")
-	if not rounds is Array or rounds.size()>VIEW_CACHE_ROUNDS:
-		_round_history_views.erase(id)
-	elif _round_history_views.has(id) or _round_history_views.size()<VIEW_CACHE_ROOMS:
-		_round_history_views[id]={"rounds":rounds,"lobby":snapshot.get("lobby")}
+# Headless and graphical CPU both benefit from not feeding a queued
+# one-room suffix back through another rendered-frame poll. Only a group
+# already reserved for this exact boundary can share worker *slots*. Require
+# separate engine objects, unique room IDs and disjoint physical owners;
+# any ambiguous, human, legacy or CUDA job gets the ordinary scheduler path.
+static func _cpu_shard_count(rooms: Array,engines: Array,workers: int) -> int:
+	var count:=engines.size()
+	if workers<2 or count<=workers or count>workers*3 or rooms.size()!=count:
+		return count
+	var room_ids: Dictionary={}
+	var engine_ids: Dictionary={}
+	var owners: Dictionary={}
+	for index in range(count):
+		var room: Dictionary=rooms[index]
+		var sim: Simulator=engines[index]
+		var id:=str(room.get("id",""))
+		if id.is_empty() or room_ids.has(id) or sim==null or engine_ids.has(sim.get_instance_id()):
+			return count
+		if sim.round_balance_model<Simulator.MatchPerformanceModel.LOW_VARIANCE_VERSION:
+			return count
+		room_ids[id]=true
+		engine_ids[sim.get_instance_id()]=true
+		var lobby: Variant=room.get("lobby")
+		var board: Variant=sim.result.get("scoreboard")
+		if not lobby is Dictionary or not board is Array or board.size()!=10:
+			return count
+		for side in range(2):
+			var team: Variant=lobby.get("ours" if side==0 else "theirs")
+			if not team is Array or team.size()!=5: return count
+			for member in range(5):
+				var player: Variant=team[member]
+				if not player is Dictionary or not player.get("id") is String: return count
+				var account: String=player["id"]
+				var row: Variant=board[side*5+member]
+				var owner:=Accounts.owner_id(account)
+				if owner.is_empty() or owner=="you" or owners.has(owner) or not row is Dictionary or row.get("id")!=account:
+					return count
+				owners[owner]=true
+	return workers
 
-# Build the same deep UI snapshot without reallocating the entire historical
-# combat ledger on every round. Compare every reused row against the current
-# source, so corrections to an older round are reflected as well as appends.
-# No live engine container is retained in this cache.
-static func _snapshot_result(result: Dictionary,cached: Dictionary) -> Dictionary:
+static func _cpu_shard_span(index: int,rounds: int,slots: int) -> Vector2i:
+	@warning_ignore("integer_division")
+	var base: int=rounds/slots
+	var spare:=rounds%slots
+	return Vector2i(index*base+mini(index,spare),base+int(index<spare))
+
+func _round_jobs(rooms: Array,engines: Array,workers: int,play: Callable) -> Dictionary:
+	var count:=engines.size()
+	var slots:=count
+	# GPU admission uses per-round workers to make packets discoverable and
+	# must not be changed by this CPU optimization.
+	if coalesce_cpu_rounds and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT)):
+		slots=_cpu_shard_count(rooms,engines,workers)
+	if slots==count: return {"count":count,"play":play}
+	_cpu_shard_groups+=1
+	_cpu_shard_rounds+=count
+	_cpu_shard_slots+=slots
+	var shard:=func(index: int):
+		var span:=_cpu_shard_span(index,count,slots)
+		for room_index in range(span.x,span.x+span.y): play.call(room_index)
+	return {"count":slots,"play":shard}
+
+func cpu_round_dispatch_counts() -> Dictionary:
+	return {"groups":_cpu_shard_groups,"round_calls":_cpu_shard_rounds,"worker_slots":_cpu_shard_slots}
+
+# Dropping a view after the join cannot publish a round early. The
+# getters always duplicate before returning; the private seal never escapes.
+func _release_view(id: String) -> void:
+	_round_views.erase(id)
+
+# Only LIVE's private Simulator-owned result is eligible here. play_round()
+# appends a new row and never rewrites an earlier one or the frozen lobby.
+# Detach the ledger ARRAY (the worker appends to it), but borrow the sealed
+# rows and lobby for reading only. Mutable result fields (board, chat,
+# incidents and any future auxiliary containers) are deeply detached.
+# A caller asking for the detailed view still receives a full deep copy.
+static func _snapshot_result(result: Dictionary) -> Dictionary:
 	var source: Variant=result.get("rounds")
 	if not source is Array or source.size()>VIEW_CACHE_ROUNDS:
 		return result.duplicate(true)
 	var rounds: Array=source
-	var previous: Array=cached.get("rounds",[])
-	# Never mutate a previous snapshot's top-level ledger.
-	var ledger: Array=[]
-	ledger.resize(rounds.size())
-	for i in range(rounds.size()):
-		var entry: Variant=rounds[i]
-		if i<previous.size() and previous[i]==entry:
-			ledger[i]=previous[i]
-		elif entry is Dictionary or entry is Array:
-			ledger[i]=entry.duplicate(true)
-		else:
-			ledger[i]=entry
-	# The ten start-of-match profiles, role plans and frozen chemistry
-	# normally never change. Reuse only a matching, already detached lobby.
-	# A placeholder preserves field order while copying live fields (score,
-	# chat, incidents). Public result accessors still return deep copies.
-	var lobby: Variant=result.get("lobby")
-	var prior_lobby: Variant=cached.get("lobby")
-	var reuse_lobby: bool=lobby is Dictionary and prior_lobby is Dictionary and prior_lobby==lobby
+	var frozen: Variant=result.get("lobby")
 	var snapshot:=result.duplicate()
+	# Match the previous in-flight field order.
 	snapshot.erase("rounds")
-	if reuse_lobby: snapshot["lobby"]=null
+	if frozen is Dictionary: snapshot["lobby"]=null
 	snapshot=snapshot.duplicate(true)
-	if reuse_lobby: snapshot["lobby"]=prior_lobby
-	snapshot["rounds"]=ledger
+	if frozen is Dictionary: snapshot["lobby"]=frozen
+	snapshot["rounds"]=rounds.duplicate()
 	return snapshot
 
 func _forget_engine(id: String) -> void:
 	simulators.erase(id)
-	_round_history_views.erase(id)
 
 # These copies are UI-only; worker RNG, equipment and round state remain
 # inside the original engine. UI cannot accidentally mutate worker results.
 func _play_round_group_cooperative(games: Array,offset: int,engines: Array,workers: int,tree: SceneTree,already_played: Dictionary={}) -> void:
 	var pending: Array=[]
+	var pending_rooms: Array=[]
 	var views: Array[RoundView]=[]
 	for i in range(engines.size()):
 		var sim: Simulator=engines[i]
-		var id:=str(games[offset+i]["id"])
+		var room: Dictionary=games[offset+i]
+		var id:=str(room["id"])
 		if already_played.has(id): continue
 		views.append(_stage_view(id,sim))
 		pending.append(sim)
+		pending_rooms.append(room)
 	var play:=func(i: int):
 		views[i].seal()
 		var sim: Simulator=pending[i]
@@ -205,7 +262,8 @@ func _play_round_group_cooperative(games: Array,offset: int,engines: Array,worke
 		if not sim.finished: sim.play_round()
 		sim.cuda_batch_scope=0
 	if not pending.is_empty():
-		await Scheduler.run_cooperative(play,pending.size(),workers,tree,Scheduler.WORLD,"LIVE independent rounds")
+		var jobs:=_round_jobs(pending_rooms,pending,workers,play)
+		await Scheduler.run_cooperative(jobs["play"],jobs["count"],workers,tree,Scheduler.WORLD,"LIVE independent rounds")
 	# Preserve any detached views for early rooms in later groups.
 	for i in range(engines.size()): _release_view(str(games[offset+i]["id"]))
 
@@ -226,6 +284,7 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		seen[id]=true
 	var selected: Dictionary={}
 	var engines: Array=[]
+	var selected_rooms: Array=[]
 	var views: Array[RoundView]=[]
 	var capture_started:=Time.get_ticks_usec()
 	for room in rooms:
@@ -237,6 +296,7 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		views.append(_stage_view(id,sim))
 		selected[id]={"room":room,"engine":sim,"rounds":before}
 		engines.append(sim)
+		selected_rooms.append(room)
 		# Do not move an unbounded UI snapshot allocation to the beginning
 		# of the frame. Remaining rooms follow ordinary cooperative dispatch.
 		if Time.get_ticks_usec()-capture_started>=4000: break
@@ -248,7 +308,8 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		sim.cuda_batch_scope=2
 		if not sim.finished: sim.play_round()
 		sim.cuda_batch_scope=0
-	var handle:=Scheduler.begin_cooperative(play,engines.size(),workers,Scheduler.WORLD,"LIVE precompute / DM overlap")
+	var jobs:=_round_jobs(selected_rooms,engines,workers,play)
+	var handle:=Scheduler.begin_cooperative(jobs["play"],jobs["count"],workers,Scheduler.WORLD,"LIVE precompute / DM overlap")
 	_early_round={"handle":handle,"rooms":selected,"start":start,"carry":int(s["carry"])}
 
 # The cache is disposable; a rejected early result is replayed from the
@@ -336,9 +397,6 @@ func reconcile_restored_rooms(career: Dictionary) -> void:
 			abandoned.append(game)
 			if not claimed_rooms.has(room_id): _forget_engine(room_id)
 	s["active"] = valid
-	# Leave no cache admission occupied by a room missing after repair.
-	for id in _round_history_views.keys():
-		if not claimed_rooms.has(id): _round_history_views.erase(id)
 	# Recovery evidence is not a recent-match UI list. Never discard it.
 	s["recovery_rooms"] = abandoned
 	var daily: Dictionary = s["daily_completed"]
@@ -381,6 +439,24 @@ func _ensure_runtime_population(career: Dictionary) -> bool:
 	_validated_extended_roster=people if people.size()>World.POPULATION else []
 	_validated_extended_size=people.size() if people.size()>World.POPULATION else -1
 	return true
+
+# Called only with two newly constructed World.live_snapshot teams. Most
+# fields already pass through CombatSnapshot.field. The three scalar career
+# labels and motivation are the only projected values read by reference;
+# malformed container-valued legacy data keeps the old conservative copy.
+static func _take_owned_offer(lobby: Dictionary) -> Dictionary:
+	for side in ["ours","theirs"]:
+		for p in lobby[side]:
+			var motivation: Variant=p["dynamic_career"]["motivation"]
+			if motivation is Array or motivation is Dictionary: return lobby.duplicate(true)
+			var life: Dictionary=p["career_life"]
+			for key in ["club","mix","club_tier"]:
+				var value: Variant=life.get(key)
+				if value is Array or value is Dictionary: return lobby.duplicate(true)
+	# Party groups come from ranked assembly. The queue reads their members
+	# during invitation/claim, but the persisted lobby owns its own marks.
+	lobby["party_groups"]=lobby["party_groups"].duplicate(true)
+	return lobby
 
 func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minute: int = -1, tree: SceneTree = null, dispatch: Variant = null) -> void:
 	var s := state(career)
@@ -602,10 +678,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		var map_name: String = Rules.MAPS[(int(s["serial"]) - 1) % Rules.MAPS.size()]
 		var lobby := {"ours": ours, "theirs": theirs, "our_avg": World.average(ours), "enemy_avg": World.average(theirs), "map": map_name, "party_groups": assembled["party_groups"], "search_range": radius, "search_center": center, "search_wait_minutes":absolute-int(search["since"]), "wide": radius>=400}
 		var seed_value := absi(("%s:%s" % [career.get("world_seed",career.get("player_name", "")), id]).hash()) % 2147483647
-		# Freeze the start-of-match roster. The assembled player arrays can
-		# otherwise alias live career profiles and drift while the world advances,
-		# causing a saved room to replay from different inputs.
-		var frozen_lobby: Dictionary = lobby.duplicate(true)
+		# These arrays were built above from detached combat snapshots, not
+		# from assembled career profiles. There is no yield after the offer.
+		var frozen_lobby: Dictionary = _take_owned_offer(lobby) if transfer_owned_offers else lobby.duplicate(true)
 		if clock_driven:
 			frozen_lobby["auto_role_seed"] = seed_value
 		frozen_lobby["match_start"] = absolute
@@ -671,28 +746,72 @@ static func _career_input_snapshot(career: Dictionary, fallback_day: int) -> Dic
 			snapshot[key]=CombatSnapshot.field(key,value)
 	return snapshot
 
-static func _start_engine(game: Dictionary) -> Simulator:
+# Snapshot only the immutable handoff payload before any yield. The engine
+# takes ownership of these two detached inputs; the coordinator keeps only
+# the identities and 'supplied history' bits used by finish_lobby_history.
+# Do not deep copy the entire room and then each constructor input again.
+static func _restore_ticket(game: Dictionary) -> Dictionary:
+	var source: Dictionary=game["lobby"]
+	var history: Dictionary={}
+	for side: String in ["ours","theirs"]:
+		var team: Array=[]
+		for person: Dictionary in source.get(side,[]):
+			var prior: Variant=person.get("development")
+			var member: Dictionary={"id":person.get("id")}
+			if prior is Dictionary and prior.has("history_v1"):
+				member["development"]={"history_v1":true}
+			team.append(member)
+		history[side]=team
+	var career_input: Variant=game.get("career_input",{})
+	return {"id":game["id"],"seed":game["seed"],"rounds":game["rounds"],
+		"lobby":source.duplicate(true),"career_input":career_input.duplicate(true) if career_input is Dictionary else {},
+		"history_source":history}
+
+static func _has_owned_live_context(lobby: Dictionary) -> bool:
+	var model:=int(lobby["round_balance_model"])
+	if model<Simulator.MatchPerformanceModel.LOW_VARIANCE_VERSION or model>Simulator.ROUND_BALANCE_VERSION: return false
+	var ids: Dictionary={}
+	for side in ["ours","theirs"]:
+		var team: Variant=lobby.get(side)
+		if not team is Array or team.size()!=5: return false
+		for p in team:
+			if not p is Dictionary or not p.get("id") is String or p["id"] in ["","you"]: return false
+			if ids.has(p["id"]): return false
+			ids[p["id"]]=true
+	return true
+
+static func _start_engine(game: Dictionary, owns_inputs: bool=false) -> Simulator:
 	var match_engine := Simulator.new()
 	var frozen: Dictionary = game["lobby"]
 	# Missing versions belong to rooms saved before those rule changes.
 	# Never mutate the persisted lobby during deterministic replay.
 	if not frozen.has("round_balance_model") or not frozen.has("overtime_rules_version") or not frozen.has("rating_model_version"):
-		frozen = frozen.duplicate()
+		if not owns_inputs: frozen=frozen.duplicate()
 		if not frozen.has("rating_model_version"):
 			frozen["rating_model_version"] = Simulator.RatingV2.LEGACY
 		if not frozen.has("round_balance_model"):
 			frozen["round_balance_model"] = 1
 		if not frozen.has("overtime_rules_version"):
 			frozen["overtime_rules_version"] = Simulator.ScoreRules.LEGACY
+	# Only the modern autonomous LIVE engine borrows factors between rounds.
+	# Legacy replays and interactive/general-purpose engines remain unchanged.
+	match_engine.owned_live_context=_has_owned_live_context(frozen)
+	match_engine.reuse_owned_live_factors=match_engine.owned_live_context and OS.get_environment("NR_LIVE_CPU_FACTORS")!="0"
+	match_engine.compact_owned_live_start=match_engine.owned_live_context and OS.get_environment("NR_LIVE_NPC_START")!="0"
+	match_engine.compact_live_role_search=match_engine.owned_live_context and OS.get_environment("NR_LIVE_ROLE_SEARCH")!="0"
+	match_engine.flat_live_rating=match_engine.owned_live_context and OS.get_environment("NR_LIVE_FLAT_RATING")!="0"
 	var career_input: Dictionary = {}
 	var saved_career_input: Variant = game.get("career_input", {})
 	if saved_career_input is Dictionary:
-		career_input = saved_career_input.duplicate(true)
-	match_engine.start_match(career_input, str(frozen["map"]), int(game["seed"]), frozen)
+		career_input = saved_career_input if owns_inputs else saved_career_input.duplicate(true)
+	if owns_inputs:
+		match_engine.start_owned_match(career_input,str(frozen["map"]),int(game["seed"]),frozen)
+	else:
+		match_engine.start_match(career_input,str(frozen["map"]),int(game["seed"]),frozen)
 	return match_engine
 
-static func _restore_engine(game: Dictionary,started: Simulator=null) -> Simulator:
-	var match_engine := started if started!=null else _start_engine(game)
+static func _restore_engine(game: Dictionary,started: Simulator=null,owns_inputs: bool=false) -> Simulator:
+	var match_engine := started if started!=null else _start_engine(game,owns_inputs)
 	for i in range(int(game["rounds"])):
 		if match_engine.finished:
 			break
@@ -702,15 +821,14 @@ static func _restore_engine(game: Dictionary,started: Simulator=null) -> Simulat
 # Models 1..5 use pow() for the initial variation draw. On Windows its
 # last bit can differ on pool threads. Start these legacy engines on the
 # same thread as a serial restore, then replay every round in the pool.
-static func _legacy_start(room: Dictionary) -> Simulator:
+static func _legacy_start(room: Dictionary,owns_inputs: bool=false) -> Simulator:
 	if int(room["lobby"].get("round_balance_model",1))>=Simulator.MatchPerformanceModel.LOW_VARIANCE_VERSION:
 		return null
-	return _start_engine(room)
+	return _start_engine(room,owns_inputs)
 
 func engine(game: Dictionary) -> Simulator:
 	var id:=str(game["id"])
 	if not simulators.has(id):
-		_round_history_views.erase(id)
 		simulators[id]=_restore_engine(game)
 	return simulators[id]
 
@@ -742,7 +860,6 @@ func _prepare_round_group(games: Array,offset: int,last: int,workers: int) -> Ar
 		for i in range(missing.size()):
 			if restored[i] is Simulator:
 				var id:=str(missing[i]["id"])
-				_round_history_views.erase(id)
 				CombatSnapshot.finish_lobby_history(missing[i]["lobby"],restored[i].result["lobby"])
 				simulators[id]=restored[i]
 	var engines: Array=[]
@@ -796,20 +913,53 @@ func match_starts_ct(game: Dictionary) -> bool:
 	if _restoring_ids.has(id): return false
 	return engine(game).starts_ct
 
+# Includes existing and newly admitted reservations, not just the missing
+# subset. Never fuse if a repeated ID or physical operator could share work.
+static func _unique_cold_boot_reservations(games: Array) -> bool:
+	var ids: Dictionary={}
+	var owners: Dictionary={}
+	for game in games:
+		var id:=str(game.get("id",""))
+		if id.is_empty() or ids.has(id): return false
+		ids[id]=true
+		var lobby: Variant=game.get("lobby")
+		if not lobby is Dictionary: return false
+		for side in ["ours","theirs"]:
+			var team: Variant=lobby.get(side)
+			if not team is Array or team.size()!=5: return false
+			for member in team:
+				if not member is Dictionary or not member.get("id") is String: return false
+				var owner:=Accounts.owner_id(member["id"])
+				if owner.is_empty() or owner=="you" or owners.has(owner): return false
+				owners[owner]=true
+	return true
+
+func fused_boot_round_count() -> int:
+	return _fused_boot_rounds
+
 # Restore private engines without publishing or replaying the same room from UI.
-func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers: int,tree: SceneTree) -> Array:
+func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers: int,tree: SceneTree,ready: Variant=null) -> Array:
 	var missing: Array=[]
+	var zero_rounds: Array[bool]=[]
 	var seen: Dictionary={}
 	for i in range(offset,last):
 		var game: Dictionary=games[i]
 		var id:=str(game["id"])
 		if seen.has(id): return []
 		seen[id]=true
-		if not simulators.has(id): missing.append(game.duplicate(true))
+		if not simulators.has(id):
+			missing.append(_restore_ticket(game))
+			zero_rounds.append(int(game["rounds"])==0 and not bool(game.get("finished",false)) and (not ready is Dictionary or not ready.has(id)))
 	if not missing.is_empty():
+		# advance has reserved the ordinary next round for this exact boundary.
+		# Only first-ever rounds may ride the restore worker; legacy or nonzero
+		# replay and CUDA queue/packet discovery retain the existing transport.
+		var may_fuse:=fuse_zero_round_boot and ready is Dictionary and workers>1 and (true in zero_rounds) and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT)) and _unique_cold_boot_reservations(games)
 		Simulator.RoleSystem.warm_cache()
 		var restored: Array=[]
 		restored.resize(missing.size())
+		var views: Array[RoundView]=[]
+		if may_fuse: views.resize(missing.size())
 		for game in missing: _restoring_ids[str(game["id"])]=true
 		var starts: Array[Simulator]=[]
 		var started:=Time.get_ticks_usec()
@@ -817,19 +967,37 @@ func _prepare_round_group_cooperative(games: Array,offset: int,last: int,workers
 			if Time.get_ticks_usec()-started>=4000:
 				await tree.process_frame
 				started=Time.get_ticks_usec()
-			starts.append(_legacy_start(room))
+			starts.append(_legacy_start(room,true))
 		var lock:=Mutex.new()
 		var replay:=func(i: int):
-			var sim:=_restore_engine(missing[i],starts[i])
+			var sim:=_restore_engine(missing[i],starts[i],true)
+			var view: RoundView
+			if may_fuse and zero_rounds[i] and sim.owned_live_context and sim.rating_model_version==Simulator.RatingV2.CURRENT and sim.overtime_rules_version==Simulator.ScoreRules.CURRENT and not sim.finished and sim.result["rounds"].is_empty():
+				# Keep the zero-round screen readable until the usual group join.
+				# Playing does not mutate the frozen lobby or start-time diary.
+				view=_capture_view(sim)
+				view.seal()
+				sim.cuda_batch_scope=2
+				sim.play_round()
+				sim.cuda_batch_scope=0
+				if sim.result["rounds"].size()!=1:
+					# An incomplete worker result is never reusable. The normal
+					# coordinator fallback below rebuilds from the actual room.
+					view=null
+					sim=null
 			lock.lock()
 			restored[i]=sim
+			if may_fuse: views[i]=view
 			lock.unlock()
 		await Scheduler.run_cooperative(replay,missing.size(),workers,tree,Scheduler.WORLD,"Restore independent LIVE matches")
 		for i in range(missing.size()):
 			var id:=str(missing[i]["id"])
 			if restored[i] is Simulator:
-				_round_history_views.erase(id)
-				CombatSnapshot.finish_lobby_history(missing[i]["lobby"],restored[i].result["lobby"])
+				CombatSnapshot.finish_lobby_history(missing[i]["history_source"],restored[i].result["lobby"])
+				if may_fuse and views[i]!=null:
+					_round_views[id]=views[i]
+					ready[id]=true
+					_fused_boot_rounds+=1
 				simulators[id]=restored[i]
 			_restoring_ids.erase(id)
 	var engines: Array=[]
@@ -920,7 +1088,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 			if tree!=null and (parallel_rounds or last-offset==1):
 				# Small groups retain their original ordering but replay may still
 				# be expensive. Join worker completion cooperatively.
-				engines=await _prepare_round_group_cooperative(round_games,offset,last,workers,tree)
+				engines=await _prepare_round_group_cooperative(round_games,offset,last,workers,tree,already_played)
 				if not engines.is_empty():
 					# Even a single private round must not block rendering. The
 					# same detached view protects UI reads while it computes.
@@ -960,7 +1128,6 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 					_record_completion(s,floori(float(ended)/1440.0)+1,int(game["rounds"]))
 					game["ended_at"] = ended
 					game["finished"] = true
-					_round_history_views.erase(str(game["id"]))
 					active.erase(game)
 					recent.push_front(game)
 					while recent.size() > RECENT_LIMIT:

@@ -1,0 +1,62 @@
+extends SceneTree
+
+const Save=preload("res://scripts/save_manager.gd")
+const Daily=preload("res://scripts/mode_daily_stats.gd")
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var save:=Save.new()
+	root.add_child(save)
+	var c:={"player_name":"QA","elo":650,"day":365,"cybershoke":{},"aim_hub":{},"other":[{"a":1}]}
+	var dm: Dictionary=c.cybershoke
+	var aim: Dictionary=c.aim_hub
+	Daily.dm(dm,"p",1,"AK-47",[5,4,3],15)
+	Daily.dm(dm,"p",365,"AK-47",[9,8,7],15)
+	Daily.dm_best(dm,"p",365,{"k":9})
+	Daily.duel(aim,"p",365,"AWP",true,1500)
+	var original:=c.duplicate(true)
+	var a:=save._autosave_snapshot(c)
+	var b:=save._autosave_snapshot(c)
+	assert(is_same(a.cybershoke.profile_days.p.days,b.cybershoke.profile_days.p.days))
+	assert(a.cybershoke.profile_days.p.days["365"].weapons["AK-47"].is_read_only())
+	var path:="user://qa_daily_%d.json"%Time.get_ticks_usec()
+	save.save_path=path
+	assert(save.queue_autosave(c))
+	Daily.dm(dm,"p",365,"AK-47",[2,0,1],10)
+	Daily.dm_best(dm,"p",365,{"k":11})
+	Daily.duel(aim,"p",365,"AWP",false,1550)
+	Daily.cup(aim,"p",365,true,12)
+	c.other[0].a=2
+	var updated:=save._autosave_snapshot(c)
+	assert(updated==c and a==original and b==original)
+	assert(is_same(a.cybershoke.profile_days.p.days["1"],updated.cybershoke.profile_days.p.days["1"]))
+	assert(updated.cybershoke.profile_days.p.days["365"].weapons["AK-47"]==[25,11,8,8])
+	assert(updated.aim_hub.profile_days.p.days["365"].modes.AWP==[2,1])
+	Daily.dm(dm,"p",366,"AK-47",[4,1,1],15)
+	Daily.dm(dm,"p",365,"AK-47",[1,0,1],5)
+	assert(not dm.profile_days.p.days.has("1") and updated.cybershoke.profile_days.p.days.has("1"))
+	assert(updated.cybershoke.profile_days.p.days["365"].weapons["AK-47"][0]==25)
+	assert(await save.flush_queued_saves())
+	assert(Save.Codec.read_text(path)==JSON.stringify(original))
+	assert(save.queue_autosave(c))
+	assert(await save.flush_queued_saves())
+	assert(Save.Codec.read_text(path)==JSON.stringify(c))
+	assert(Save.Codec.read_text(path+".bak")==JSON.stringify(original))
+	for suffix in ["",".bak",".archive-index.json",".size-report.json"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+	print("DAILY_SNAPSHOT writer, history and backup verified")
+	var bad:={"days":{"1":{"data":[7]},"2":{"legacy":Vector2.ONE}}}
+	dm.profile_days.p=bad
+	var fallback:=save._autosave_snapshot(c)
+	assert(not bad.days.is_read_only() and not bad.days["1"].data.is_read_only())
+	assert(not is_same(bad.days,fallback.cybershoke.profile_days.p.days))
+	var replacement:={"days":{"1":{"data":[1]}}}
+	replacement.days.make_read_only()
+	dm.profile_days.p=replacement
+	var isolated:=save._autosave_snapshot(c)
+	assert(isolated.cybershoke.profile_days.p.days["1"].data.is_read_only())
+	save.free()
+	print("PASS daily history snapshot, nested writes, expiry, out-of-order results, replacement and fallback")
+	quit()

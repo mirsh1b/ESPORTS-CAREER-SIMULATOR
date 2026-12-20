@@ -21,7 +21,7 @@ const LOGICAL_VIEWPORT := Vector2i(2133,1200)
 const FONT_BODY := TextReadability.BODY
 const FONT_SECONDARY := TextReadability.CAPTION
 const FONT_HEADING := TextReadability.HEADING
-const BUTTON_HEIGHT := 38
+const BUTTON_HEIGHT := 34
 const PLAYER_CARD_HEIGHT := 58
 const LIST_AVATAR := 40
 const PROFILE_AVATAR := 88
@@ -1482,7 +1482,7 @@ static var _strong_fonts: Dictionary = {}
 
 # Reuse one weighted variation per base font; no per-label font resources.
 static func strong_font(base: Font) -> Font:
-	if base == null: base = ThemeDB.fallback_font
+	if base == null or base == TextReadability.REGULAR: return TextReadability.BOLD
 	var key := base.get_instance_id()
 	if not _strong_fonts.has(key):
 		var variant := FontVariation.new()
@@ -1495,10 +1495,7 @@ static func make_theme() -> Theme:
 	if _shared_theme != null:
 		return _shared_theme
 	var theme := Theme.new()
-	var font := SystemFont.new()
-	font.font_names = PackedStringArray(["Segoe UI", "Noto Sans", "DejaVu Sans"])
-	if font.has_char(0x0416) and font.has_char(0x0449):
-		theme.default_font = font
+	theme.default_font = TextReadability.REGULAR
 	theme.default_font_size = FONT_BODY
 	for type in ["HBoxContainer", "VBoxContainer"]:
 		theme.set_constant("separation", type, 6)

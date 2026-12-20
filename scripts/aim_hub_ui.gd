@@ -1565,6 +1565,9 @@ static func _duels(ui, page: Control, s: Dictionary, cal: Dictionary) -> void:
 	var arena: Control = views[0]
 	arena.add_theme_constant_override("separation",10)
 	var content: Control = row(arena,10) if wide else column(arena)
+	if wide and not compact:
+		ViewportFit.attach(ui,duel_tabs)
+		content.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var selection := panel(content,"",LINE,PANEL,12)
 	selection.get_parent().size_flags_stretch_ratio = 2.0
 	selection.add_theme_constant_override("separation",10)

@@ -1346,6 +1346,18 @@ static func build(ui,parent: Control) -> void:
 		elif filter=="SAVED": hint=_t(ui,"Открой событие и нажми «Сохранить». Оно появится здесь.","Select a story and use Save. It will appear here.")
 		elif filter=="UNREAD": hint=_t(ui,"Выбери другую рубрику, чтобы вернуться к прочитанным событиям.","Choose another section to revisit read stories.")
 		_type(ui,state,hint,15,Desk.DIM,false,true)
+		body.custom_minimum_size.y=126
+		state.alignment=BoxContainer.ALIGNMENT_CENTER
+		if filter=="FRONT" and query.is_empty() and period==0 and author_id.is_empty():
+			var topics:=_flow(root,"NewsEmptyTopics",12,12)
+			for key in ["PERSONAL","FACEIT_RECORDS","PRO_RECORDS","DM_RECORDS","AIM_NEWS","UPDATES"]:
+				var topic:=_surface(topics,"NewsTopic_"+key,Desk.WELL,Desk.LINE,18,12)
+				topic.get_parent().custom_minimum_size=Vector2(maxf(270.0,floorf((width-108.0)/3.0)),158)
+				_type(ui,topic,_short_filter(ui,key),18,Desk.TEXT,true)
+				_type(ui,topic,_section_note(ui,key),15,Desk.DIM,false,true).size_flags_vertical=Control.SIZE_EXPAND_FILL
+				var open: Button=ui._button("Открыть рубрику",_choose_filter.bind(ui,key),false)
+				_compact_action(open)
+				topic.add_child(open)
 		return
 
 	var layout := BoxContainer.new()

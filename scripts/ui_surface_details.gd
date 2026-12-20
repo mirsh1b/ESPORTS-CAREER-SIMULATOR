@@ -109,7 +109,11 @@ static func action(button: Button, accent: Color) -> void:
 		box.border_color=NeutralPalette.surface(source.border_color)
 		for side in [SIDE_LEFT,SIDE_TOP,SIDE_RIGHT,SIDE_BOTTOM]:
 			box.set_content_margin(side,source.get_margin(side))
-		box.border_width_bottom = 2 if key in ["normal","hover"] else 1
+		box.set_corner_radius_all(4)
+		box.border_width_bottom = 1
+		if not button.text.is_empty() and button.icon == null:
+			box.content_margin_left=maxf(7.0,box.content_margin_left)
+			box.content_margin_right=maxf(7.0,box.content_margin_right)
 		if key == "hover_pressed": box.border_color = box.border_color.lerp(accent,0.30)
 		button.add_theme_stylebox_override(key,box)
 	var normal := button.get_theme_stylebox("normal") as StyleBoxFlat

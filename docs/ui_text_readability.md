@@ -1,18 +1,25 @@
-# Native UI readability
+# Типографика игрового интерфейса
 
-Shared typography now keeps authored headline sizes and uses 13 px captions,
-14 px controls and descriptive labels, 15 px base text, 16 px native tooltips
-(logical pixels before the user's existing UI scale). Main menu, career,
-FACEIT, AIM, CYBERSHOKE, LINK, DARKNET and other native-control pages share
-the same policy through InterfaceUI and the scene-local incremental text pass.
+Общая тема и резервная тема используют Inter из проекта. Фирменные шрифты
+сервисов и логотипы сохраняют собственное оформление. Базовая область
+Godot остаётся 2133×1200 при 100% с режимом canvas_items / expand.
 
-Newly attached text nodes are batched after construction; no recurring frame
-scan, simulation, or timer is added. Existing explicit larger text remains
-unchanged. Tooltips use the platform accent and more padding. Compact layout
-rules still measure the current font. Custom-painted charts, badge art,
-per-cell custom fonts, and embedded BBCode font sizes are not automatically
-resized; they need individual visual inspection.
+В scripts/ui_text_readability.gd заданы логические размеры подписей (15),
+кнопок (16), текста (17), подсказок (18) и осей графиков (16).
+Для обычных контролов с локальными размерами 18–21, 22–25 и 26–31
+используются соответственно 17, 20 и 24. Крупные заголовки от 32 сохраняют размер.
+При высоте окна меньше 900 физических пикселей минимумы для коротких подписей
+и кнопок повышаются до 18 и 19. Метаданные контрола хранят исходный размер
+и последнее применённое значение, чтобы при возврате к большому окну
+не уменьшать текст повторно.
 
-Manual verification pending: 70–120% UI scale, 720p/1080p/1440p, Russian and
-English; check long labels, dense match tables, fixed-height rows and dialogs.
-No tests, builds or simulation triggered for this patch.
+Новые элементы обрабатываются группами после создания. Повторный обход
+при изменении размера окна происходит только при переходе границы 900.
+Для компоновки страниц используйте фактическую область InterfaceUI.workspace_size.
+Рисованный текст, вручную оформленные ячейки и размеры внутри BBCode
+проверяйте отдельно.
+
+В графическом Godot 4.8 с демонстрационными данными просмотрены профиль
+FACEIT в 1280×720, 1680×1050, 1920×1080 и 2560×1440, тренировки и серверы
+CYBERSHOKE в 1280×720 и 1920×1080. Проверка не охватывает все возможные
+состояния карьеры, live-матчи и каждое модальное окно.

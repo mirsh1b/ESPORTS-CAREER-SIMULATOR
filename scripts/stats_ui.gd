@@ -135,6 +135,15 @@ static func _cells(ui, table: GridContainer, values: Array, color: Color = WHITE
 				label.tooltip_text = label.text
 				label.mouse_filter = Control.MOUSE_FILTER_PASS
 		label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		if table.has_meta("map_breakdown"):
+			var index:=table.get_child_count()
+			var band:=StyleBoxFlat.new()
+			band.bg_color=Color("#282a2e") if heading else (Color("#191b20") if (index/table.columns)%2 else Color("#202227"))
+			band.content_margin_left=12
+			band.content_margin_right=12
+			label.custom_minimum_size.y=34 if heading else 42
+			label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if index%table.columns==0 else HORIZONTAL_ALIGNMENT_RIGHT
+			label.add_theme_stylebox_override("normal",band)
 		if table.has_meta("ladder"):
 			var col := table.get_child_count()%table.columns
 			# Distribute remaining space across metrics rather than the nickname.
@@ -166,7 +175,12 @@ static func _metric(ui, parent: Control, name: String, value: String, note: Stri
 	var card: VBoxContainer=ui._card(parent,name,"",0)
 	var accent:=Color("#ff9251") if name in ["ELO","YOUR ELO","PEAK ELO","GLOBAL RANK","LEADER ELO"] else Color("#8bc9ec")
 	var frame:=card.get_parent().get_parent() as PanelContainer
-	frame.add_theme_stylebox_override("panel",ui._make_style(Color("#19232f"),Color("#344354"),7))
+	if parent.has_meta("record_grid"):
+		var padding:=card.get_parent() as MarginContainer
+		padding.add_theme_constant_override("margin_top",4)
+		padding.add_theme_constant_override("margin_bottom",4)
+		card.add_theme_constant_override("separation",3)
+	frame.add_theme_stylebox_override("panel",ui._make_style(Color("#19232f"),Color("#344354"),4))
 	var bar:=ColorRect.new()
 	bar.color=accent.darkened(0.2)
 	bar.custom_minimum_size.y=2
@@ -609,6 +623,7 @@ static func build_stats(ui) -> void:
 		graph.language = ui.ui_language
 		trend.add_child(graph)
 		graph.set_values(career.get("match_archive", []))
+		graph.custom_minimum_size.y=258 if graph.values.size()>=2 else 90
 	if ui.faceit_workspace:
 		_faceit_stats_overview(ui,summary,career,totals)
 	else:
@@ -618,7 +633,7 @@ static func build_stats(ui) -> void:
 		_metric(ui, overview, "MATCHES", str(played), "%dW / %dL" % [wins, int(career["losses"])])
 		var known_results:=wins+int(career["losses"])
 		_metric(ui, overview, "WIN RATE", Stats.percent(wins, known_results), "Known results: %d / %d" % [known_results,played])
-		_metric(ui, overview, "CAREER RATING", Stats.ratio(float(totals["rating_sum"]), n), "All recorded versions")
+		_metric(ui, overview, "CAREER RATING", Stats.ratio(float(totals["rating_sum"]), n), "Все версии рейтинга")
 		_metric(ui, overview, "K/D", Stats.ratio(kills, deaths), "Kills per death")
 		_metric(ui, overview, "ADR", Stats.ratio(float(totals["damage"]), rounds), "Simulated damage / round")
 		_metric(ui, overview, "HEADSHOTS", Stats.percent(float(totals["headshots"]), kills), "Share of kills")
@@ -632,28 +647,32 @@ static func build_stats(ui) -> void:
 	_metric(ui, cards, "APR", Stats.ratio(assists, rounds), "Assists per round")
 	_metric(ui, cards, "MULTI-KILLS", str(int(totals["multi"])), "2+ kills in a round")
 	cards = _grid(records, 4 if Design.width(ui)>=740.0 else 2)
+	cards.set_meta("record_grid",true)
 	_metric(ui, cards, "CT WIN RATE", Stats.side_percent(totals,"ct"), "Round wins on CT")
 	_metric(ui, cards, "T WIN RATE", Stats.side_percent(totals,"t"), "Round wins on T")
-	_metric(ui, cards, "ROUND WIN RATE", Stats.percent(float(totals["round_wins"]), rounds), "%d rounds tracked" % rounds)
+	_metric(ui, cards, "ROUND WIN RATE", Stats.percent(float(totals["round_wins"]), rounds), "Учтено раундов · %d" % rounds)
 	_metric(ui, cards, "MVP AWARDS", str(int(totals["mvps"])), "Top match rating")
 	_metric(ui, cards, "BEST KILLS", str(int(totals["best_kills"])), "Single match record")
-	_metric(ui, cards, "BEST RATING", "%.2f" % float(totals["best_rating"]) if n > 0 else "—", "All recorded versions")
-	_metric(ui, cards, "OVERTIMES", str(int(totals["overtimes"])), "Matches beyond their regulation limit")
+	_metric(ui, cards, "BEST RATING", "%.2f" % float(totals["best_rating"]) if n > 0 else "—", "Все версии рейтинга")
+	_metric(ui, cards, "OVERTIMES", str(int(totals["overtimes"])), "Матчи с дополнительными раундами")
 	_metric(ui, cards, "CURRENT STREAK", "%+d" % int(career["streak"]), "Consecutive wins / losses")
 	var by_rating := Stats.RatingV2.rating_records(totals)
 	for version in ["1","2"]:
 		var r: Dictionary=by_rating.get(version,{})
 		var samples:=int(r.get("matches",0))
-		_metric(ui,cards,"RATING "+version+".0 · AVG",Stats.ratio(float(r.get("rating_sum",0.0)),samples),"%d tracked maps"%samples)
-		_metric(ui,cards,"RATING "+version+".0 · BEST","%.2f"%float(r.get("best_rating",0.0)) if samples>0 else "—","Single map record")
+		_metric(ui,cards,"RATING "+version+".0 · СРЕДНИЙ",Stats.ratio(float(r.get("rating_sum",0.0)),samples),"Учтено карт · %d"%samples)
+		_metric(ui,cards,"RATING "+version+".0 · ЛУЧШИЙ","%.2f"%float(r.get("best_rating",0.0)) if samples>0 else "—","Рекорд на одной карте")
 	var by_format := Stats.format_records(totals)
 	for format in ["MR12","MR15"]:
 		var record: Dictionary = by_format.get(format,{})
 		var played_format := int(record.get("matches",0))
-		_metric(ui,cards,format+" · BEST KILLS",str(int(record.get("best_kills",0))) if played_format>0 else "—","%d tracked maps" % played_format)
-		_metric(ui,cards,format+" · BEST RATING","%.2f" % float(record.get("best_rating",0.0)) if played_format>0 else "—","%d tracked maps" % played_format)
+		_metric(ui,cards,format+" · РЕКОРД УБИЙСТВ",str(int(record.get("best_kills",0))) if played_format>0 else "—","Учтено карт · %d" % played_format)
+		_metric(ui,cards,format+" · ЛУЧШИЙ РЕЙТИНГ","%.2f" % float(record.get("best_rating",0.0)) if played_format>0 else "—","Учтено карт · %d" % played_format)
 	var map_card: VBoxContainer = ui._card(map_page, "MAP PERFORMANCE", "TRACKED MATCHES BY MAP", 0)
 	var map_table := _grid(map_card, 9)
+	map_table.set_meta("map_breakdown",true)
+	map_table.add_theme_constant_override("h_separation",0)
+	map_table.add_theme_constant_override("v_separation",2)
 	_cells(ui, map_table, ["MAP", "PLAYED", "W", "WIN %", "K/D", "ADR", "RATING", "CT %", "T %"], MUTED, true)
 	var maps: Dictionary = career.get("map_stats", {})
 	for map_name in Stats.MAPS:
@@ -661,7 +680,45 @@ static func build_stats(ui) -> void:
 		_cells(ui, map_table, [map_name, str(int(d["matches"])), str(int(d["wins"])), Stats.percent(d["wins"], d["matches"]), Stats.ratio(d["kills"], d["deaths"]), Stats.ratio(d["damage"], d["rounds"]), Stats.ratio(d["rating_sum"], d["matches"]), Stats.side_percent(d,"ct"), Stats.side_percent(d,"t")])
 	if archive_page!=null: build_match_archive(ui,archive_page)
 	build_scoreboard(ui, last_page, career.get("last_match", {}))
+	var missing_board:=last_page.get_child_count()==0
+	if missing_board:
+		ui._card(last_page,"Нет полной таблицы последнего матча","Здесь появится статистика всех десяти игроков после матча с сохранённым отчётом.",0)
 	ui._finish_sections("SUMMARY")
+	if ui.faceit_workspace:
+		var sections: Array[Control]=[detail,records,map_page,ui.page_sections["ELO_TREND"]]
+		if missing_board: sections.append(last_page)
+		_recent_context(ui,sections)
+
+# One shared set of real match links for the shorter statistics tabs. Avoid
+# rebuilding the archive on each switch or adding anything to a full report.
+static func _recent_context(ui,sections: Array[Control]) -> void:
+	var context:=HFlowContainer.new()
+	context.name="StatsRecentContext"
+	context.add_theme_constant_override("h_separation",10)
+	context.add_theme_constant_override("v_separation",10)
+	ui.page_container.add_child(context)
+	var refresh:=func():
+		if not is_instance_valid(context) or not context.is_inside_tree(): return
+		context.visible=sections.any(func(section: Control): return is_instance_valid(section) and section.visible)
+		if not context.visible or context.get_child_count()>0: return
+		var history: Variant=ui.career.get("faceit_history",[])
+		if not history is Array or history.is_empty():
+			preload("res://scripts/faceit_profile_hud.gd").first_match(ui,context,false)
+			return
+		var profile:={"id":"you","name":StatisticsAccounts.nickname(ui.career),"history":history,"matches":ui.career.get("matches",0)}
+		var left:=VBoxContainer.new()
+		var right:=VBoxContainer.new()
+		for col in [left,right]:
+			col.custom_minimum_size.x=600
+			col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			context.add_child(col)
+		var resolved: Dictionary={}
+		const Portal=preload("res://scripts/faceit_portal.gd")
+		var chart:=Portal.ProfileHUD.performance(ui,left,profile,resolved)
+		Portal._history_list(ui,right,profile,true,chart,resolved)
+		Layout.stabilize_layout(context)
+	for section in sections: section.visibility_changed.connect(refresh)
+	refresh.call()
 
 # FACEIT has an independent, data-first archive. The career stats route retains
 # its existing table and pagination. All values and detail links are saved evidence.

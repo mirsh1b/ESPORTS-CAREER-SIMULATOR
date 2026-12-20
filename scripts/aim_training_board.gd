@@ -274,7 +274,7 @@ func _render_choice() -> void:
 	var copy:=Hub.column(layout,2 if compact else 6)
 	copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	if not compact: _text(copy,"Упражнение %d из %d"%[chosen+1,drills.size()],15,HOT,true)
-	_text(copy,str(active["title"]),19 if compact else 32,INK,true,true)
+	_text(copy,str(active["title"]),19 if compact else 28,INK,true,true)
 	_text(copy,str(active["description"]),14 if compact else 17,INK,false,true)
 	var fit:=func():
 		var wide:=not compact and hero.size.x>=820.0
@@ -293,11 +293,11 @@ func _render_choice() -> void:
 	var ovr:=Hub.column(values,2)
 	ovr.custom_minimum_size.x=96
 	_text(ovr,"Прирост OVR",11,DIM,true)
-	_text(ovr,str(active.get("ovr","—")),18 if compact else 27,HOT,true)
+	_text(ovr,str(active.get("ovr","—")),18 if compact else 23,HOT,true)
 	var xp:=Hub.column(values,2)
 	xp.custom_minimum_size.x=80
 	_text(xp,"Опыт, XP",11,DIM,true)
-	_text(xp,str(active.get("xp","—")),18 if compact else 27,INK,true)
+	_text(xp,str(active.get("xp","—")),18 if compact else 23,INK,true)
 	var energy:=Hub.column(values,2)
 	energy.custom_minimum_size.x=115
 	_text(energy,"Энергия после",11,DIM,true)
@@ -319,6 +319,7 @@ func _history_panel(history: Control) -> void:
 	if bool(snapshot.get("week_partial",false)): total="≥ "+total
 	_text(hist_head,"Занятий: "+total if not week.is_empty() else "—",13,INK,true)
 	var days:=Hub.row(history,6)
+	days.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	for item in week:
 		var col:=Hub.column(days,3)
 		var count:=int(item.get("count",0))
@@ -331,6 +332,7 @@ func _history_panel(history: Control) -> void:
 		graph.fill_mode=ProgressBar.FILL_BOTTOM_TO_TOP
 		graph.show_percentage=false
 		graph.custom_minimum_size.y=62
+		graph.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		graph.add_theme_stylebox_override("background",Hub._flat(Hub.INPUT,5))
 		var tint:=HOT if bool(item.get("today",false)) else Color(Hub.SKY,0.68)
 		graph.add_theme_stylebox_override("fill",Hub._flat(tint,5))

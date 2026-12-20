@@ -2629,7 +2629,9 @@ static func profile(ui) -> void:
 	# Flow layout responds to the actual page width (not the whole window).
 	# Two columns on desktop, stacked when the sidebar or UI scaling leaves less space.
 	var hud_overview: bool=ui.faceit_workspace and str(ui.profile_tab)=="FACEIT" and not compact_history
-	if hud_overview: ProfileHUD.summary(ui,overview,recent)
+	if hud_overview:
+		ProfileHUD.summary(ui,overview,recent)
+		if id=="you" and p.get("history",[]).is_empty(): ProfileHUD.first_match(ui,overview,true)
 	var columns := HFlowContainer.new()
 	columns.name = "ProfileColumns"
 	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2655,12 +2657,13 @@ static func profile(ui) -> void:
 	if hud_overview:
 		var trend_chart:=ProfileHUD.performance(ui,left,p,recorded_entries)
 		Portal._history_list(ui,right,p,true,trend_chart,recorded_entries)
+		ProfileHUD.account_status(ui,right,p)
 	elif ui.faceit_workspace:
 		Portal.profile_metrics(ui,left,p,recent,rank)
 	else:
 		ProfileLayout.hero(ui,left,p,recent,development,rank,recorded_maps)
 	if id=="you":
-		var role_panel: VBoxContainer = ui._card(left,"ИГРОВАЯ РОЛЬ" if ui.ui_language=="ru" else "PLAYING ROLE","",0)
+		var role_panel: VBoxContainer = ui._card(right if hud_overview else left,"ИГРОВАЯ РОЛЬ" if ui.ui_language=="ru" else "PLAYING ROLE","",0)
 		var role_row := HBoxContainer.new()
 		role_panel.add_child(role_row)
 		var role_name: Label=ui._label(Roles.Choice.title(str(ui.career["preferred_role"]),ui.ui_language=="ru")+" · "+str(ui.career["preferred_role"]),16,WHITE,true)
@@ -2670,7 +2673,8 @@ static func profile(ui) -> void:
 		var role_change: Button = ui._button("Сменить роль" if ui.ui_language=="ru" else "Change role",Callable(ui,"_open_role_choice").bind(false),false)
 		role_change.name = "CharacterChangeRole"
 		role_change.disabled = ui.match_busy or ui.activity_busy or ui.planner_running
-		RuntimeUI.fit_flow_button(role_change)
+		role_change.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		role_change.clip_text=false
 		role_change.custom_minimum_size.y=30
 		role_row.add_child(role_change)
 	if not ui.faceit_workspace and str(ui.profile_tab)=="CAREER":

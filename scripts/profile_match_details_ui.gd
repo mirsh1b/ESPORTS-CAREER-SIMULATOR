@@ -132,7 +132,7 @@ static func timed_entry(c: Dictionary,id: String,entry: Dictionary) -> Dictionar
 	return detail
 
 # Full-width hit target with the existing thumbnail, result and metrics.
-static func wrap(ui,parent: Control,row: HBoxContainer,profile: Dictionary,entry: Dictionary,index: int,minimum_height: float=32.0) -> void:
+static func wrap(ui,parent: Control,row: HBoxContainer,profile: Dictionary,entry: Dictionary,index: int,minimum_height: float=32.0,party_before_stats: bool=false) -> void:
 	var b: Button = ui._button("",func(): open(ui,profile,entry),false)
 	b.name = "ProfileMatchRow%d"%index
 	b.custom_minimum_size = Vector2(0,minimum_height)
@@ -152,6 +152,7 @@ static func wrap(ui,parent: Control,row: HBoxContainer,profile: Dictionary,entry
 	var party: Dictionary=entry.get("_history_party",{})
 	if not party.is_empty():
 		var mark:=_label(ui,row,MatchParties.short_label(party,ui.ui_language=="ru"),11,party["color"],true)
+		if party_before_stats: row.move_child(mark,2)
 		mark.tooltip_text=MatchParties.tooltip(party,ui.ui_language=="ru")
 		b.tooltip_text+="\n"+mark.tooltip_text
 	var arrow:=_label(ui,row,"›",18,ORANGE,true)

@@ -4,28 +4,57 @@ const Motion = preload("res://scripts/ui_motion.gd")
 ## Apply once to new text controls after construction, including controls
 ## created by a local tab, dialog, paginated list or live widget.
 
-# At 720p each logical unit is 0.6 px. Keep regular controls at 12 px
-# or more without changing the project's canvas or the user's window.
-const CAPTION := 19
-const BODY := 21
-const CONTROL_TEXT := 20
-const HEADING := 26
-const TOOLTIP := 22
+# Logical sizes at the native 2133 x 1200 canvas. Keep digits and short
+# captions distinct from prose, navigation and display headings.
+const REGULAR = preload("res://assets/career_home/inter/Inter_400Regular.ttf")
+const BOLD = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+const CAPTION := 15
+const BODY := 17
+const CONTROL_TEXT := 16
+const HEADING := 22
+const TOOLTIP := 18
 # Painted axes cannot inherit font sizes from the native theme.
-const CHART_TEXT := 18
+const CHART_TEXT := 16
 var _pending: Array[WeakRef] = []
 var _scheduled := false
 var _hover_button: Button
 var _hover_down := false
 
 static func label_size(requested: int) -> int:
-	# Translate the original type scale at construction only. Repeated
-	# layout passes below enforce minimums without scaling a second time.
-	return maxi(requested,clampi(requested+6,CAPTION,HEADING))
+	# Give shared labels semantic minimums before they enter the tree.
+	if requested <= 12: return CAPTION
+	if requested <= 14: return CONTROL_TEXT
+	if requested <= 16: return BODY
+	if requested <= 19: return 19
+	return maxi(requested,HEADING)
 
-static func _floor(control: Control,key: String,minimum: int) -> void:
-	if control.get_theme_font_size(key)<minimum:
-		control.add_theme_font_size_override(key,minimum)
+# Local skins also author sizes directly. Remember the original only when
+# changing it so repeated layout, reparenting and resize remain reversible.
+const SMALL_HEIGHT := 900
+const SMALL_CONTROL_TEXT := 19
+const SIZE_META := &"_nr_type_size"
+var _small := false
+
+static func _apply_size(control: Control,key: String,minimum: int) -> void:
+	var current:=control.get_theme_font_size(key)
+	if key!="font_size":
+		if current<minimum: control.add_theme_font_size_override(key,minimum)
+		return
+	var original:=current
+	if control.has_meta(SIZE_META):
+		var previous: Vector2i=control.get_meta(SIZE_META)
+		if current==previous.y: original=previous.x
+	var target:=original
+	if original>=18 and original<=21: target=17
+	elif original>=22 and original<=25: target=20
+	elif original>=26 and original<=31: target=24
+	var window:=control.get_tree().root if control.is_inside_tree() else null
+	if window!=null and window.size.y<SMALL_HEIGHT:
+		minimum=maxi(minimum,18 if minimum==CAPTION else SMALL_CONTROL_TEXT)
+	target=maxi(target,minimum)
+	if current!=target:
+		control.set_meta(SIZE_META,Vector2i(original,target))
+		control.add_theme_font_size_override(key,target)
 
 # Native controls in a flow need a useful minimum width even if ellipsis
 # removes their natural text minimum. Never force dense HBox/table columns.
@@ -86,16 +115,15 @@ static func polish_popup(popup: PopupMenu) -> void:
 		popup.add_theme_constant_override("v_separation",8)
 
 static func polish(node: Node) -> float:
-	# Very dense painted graphs and logos are intentionally not native labels.
-	# Preserve larger authored sizes; never shrink text to squeeze a column.
+	# Display titles, painted logos and custom charts retain their own sizing.
 	if node is Label:
 		var label := node as Label
 		var prose := label.text.length()>32 or label.text.contains("\n")
-		_floor(label,"font_size",BODY if prose else CAPTION)
+		_apply_size(label,"font_size",BODY if prose else CAPTION)
 		if prose and label.get_parent() is VBoxContainer and not label.clip_text and label.text_overrun_behavior==TextServer.OVERRUN_NO_TRIMMING and label.max_lines_visible<=0:
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		if prose and label.autowrap_mode!=TextServer.AUTOWRAP_OFF and label.get_theme_constant("line_spacing")<3:
-			label.add_theme_constant_override("line_spacing",3)
+		if prose and label.autowrap_mode!=TextServer.AUTOWRAP_OFF and label.get_theme_constant("line_spacing")<2:
+			label.add_theme_constant_override("line_spacing",2)
 		var natural := fit_wrapped_label(label)
 		if (label.clip_text or label.text_overrun_behavior!=TextServer.OVERRUN_NO_TRIMMING) and label.tooltip_text.is_empty() and not label.text.is_empty():
 			label.tooltip_text=label.text
@@ -103,40 +131,45 @@ static func polish(node: Node) -> float:
 		return natural
 	elif node is Button:
 		var button := node as Button
-		_floor(button,"font_size",CONTROL_TEXT)
+		_apply_size(button,"font_size",CONTROL_TEXT)
 		if not button.text.is_empty():
 			if button.tooltip_text.is_empty():
 				button.tooltip_text=button.text
 			fit_flow_button(button)
 	elif node is Tree:
 		var tree := node as Tree
-		_floor(tree,"font_size",CONTROL_TEXT)
-		_floor(tree,"title_button_font_size",CAPTION)
+		_apply_size(tree,"font_size",CONTROL_TEXT)
+		_apply_size(tree,"title_button_font_size",CAPTION)
 		if tree.get_theme_constant("v_separation")<5:
 			tree.add_theme_constant_override("v_separation",5)
 	elif node is RichTextLabel:
 		var rich := node as RichTextLabel
 		for key in ["normal_font_size","bold_font_size","italics_font_size","bold_italics_font_size","mono_font_size"]:
-			_floor(rich,key,BODY)
+			_apply_size(rich,key,BODY)
 	elif node is PopupMenu:
 		polish_popup(node)
 	elif node is Window:
 		if node.get_theme_font_size("title_font_size")<BODY:
 			node.add_theme_font_size_override("title_font_size",BODY)
 	elif node is TabContainer:
-		_floor(node,"font_size",CONTROL_TEXT)
-		_floor(node.get_tab_bar(),"font_size",CONTROL_TEXT)
+		_apply_size(node,"font_size",CONTROL_TEXT)
+		_apply_size(node.get_tab_bar(),"font_size",CONTROL_TEXT)
 	elif node is LineEdit or node is TextEdit or node is ItemList or node is TabBar:
-		_floor(node as Control,"font_size",CONTROL_TEXT)
+		_apply_size(node as Control,"font_size",CONTROL_TEXT)
 	elif node is ProgressBar:
-		if node.show_percentage: _floor(node as Control,"font_size",CAPTION)
+		if node.show_percentage: _apply_size(node as Control,"font_size",CAPTION)
 	return -1.0
 
 static func apply_theme(theme: Theme) -> void:
-	theme.default_font_size=maxi(theme.default_font_size,BODY)
+	if theme.default_font == null:
+		theme.default_font = REGULAR
+	theme.default_font_size=BODY
+	for kind in ["TabBar","TabContainer"]:
+		theme.set_font("font",kind,BOLD)
+	for kind in ["Tree","ItemList"]:
+		theme.set_constant("v_separation",kind,6)
 	for kind in ["Button","OptionButton","CheckButton","CheckBox","LineEdit","TextEdit","Tree","ItemList","PopupMenu","TabBar","TabContainer"]:
-		var authored := theme.get_font_size("font_size",kind) if theme.has_font_size("font_size",kind) else CONTROL_TEXT
-		theme.set_font_size("font_size",kind,maxi(authored,CONTROL_TEXT))
+		theme.set_font_size("font_size",kind,CONTROL_TEXT)
 	theme.set_font_size("title_button_font_size","Tree",CAPTION)
 	theme.set_font_size("separator_font_size","PopupMenu",CONTROL_TEXT)
 	theme.set_constant("v_separation","PopupMenu",8)
@@ -147,7 +180,16 @@ static func apply_theme(theme: Theme) -> void:
 	theme.set_font_size("title_font_size","Window",BODY)
 
 func _ready() -> void:
+	_small=get_window().size.y<SMALL_HEIGHT
+	get_window().size_changed.connect(_resize_type)
 	get_tree().node_added.connect(_on_node_added)
+
+func _resize_type() -> void:
+	var small:=get_window().size.y<SMALL_HEIGHT
+	if small==_small: return
+	_small=small
+	for node in get_parent().find_children("*","Control",true,false):
+		if supported(node): polish(node)
 
 func _on_node_added(node: Node) -> void:
 	var root := get_parent()

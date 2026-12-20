@@ -6,6 +6,7 @@ class Budget extends Node:
 	var target: Control
 	var viewport_scroll: ScrollContainer
 	var pending := false
+	var footer_height := 0.0
 
 	func _ready() -> void:
 		viewport_scroll.resized.connect(_schedule)
@@ -24,15 +25,16 @@ class Budget extends Node:
 		var top := target.get_global_rect().position.y-viewport_scroll.get_global_rect().position.y+float(viewport_scroll.scroll_vertical)
 		var horizontal := viewport_scroll.get_h_scroll_bar()
 		var reserve := horizontal.size.y if horizontal.visible else 0.0
-		var height := maxf(168.0,floorf(viewport_scroll.size.y-top-reserve-10.0))
+		var height := maxf(168.0,floorf(viewport_scroll.size.y-top-reserve-footer_height-10.0))
 		if absf(target.custom_minimum_size.y-height)>0.5:
 			target.custom_minimum_size.y=height
 
-static func attach(ui,body: Control) -> void:
+static func attach(ui,body: Control,footer_height: float=0.0) -> void:
 	if not is_instance_valid(ui.page_scroll): return
 	var fit := Budget.new()
 	fit.name="ViewportHeightBudget"
 	fit.target=body
+	fit.footer_height=footer_height
 	fit.viewport_scroll=ui.page_scroll
 	body.add_child(fit)
 

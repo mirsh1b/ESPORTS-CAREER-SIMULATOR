@@ -505,6 +505,8 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	columns.add_theme_constant_override("separation",10)
 	columns.name = "DMMainColumns"
 	root.add_child(columns)
+	if not connected and columns is HBoxContainer:
+		ViewportFit.attach(ui,columns)
 	var roster := panel(columns)
 	(roster.get_parent() as Control).size_flags_stretch_ratio = 1.73
 	var roster_skin := style(PANEL,EDGE,10)
@@ -565,7 +567,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	tree.add_theme_constant_override("draw_guides",0)
 	# Keep all 20 slots in sight at the standard viewport. In a short
 	# workspace let the roster scroll internally rather than moving actions.
-	var row_height := maxi(24,ceili(tree.get_theme_font("font").get_height(16)))+2*tree.get_theme_constant("v_separation")
+	var row_height := maxi(24,ceili(tree.get_theme_font("font").get_height(tree.get_theme_font_size("font_size"))))+2*tree.get_theme_constant("v_separation")
 	var full_height := DM.CAPACITY*row_height+44
 	tree.custom_minimum_size.y = minf(full_height,maxf(230,UISizes.workspace_size(ui).y-322))
 	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL

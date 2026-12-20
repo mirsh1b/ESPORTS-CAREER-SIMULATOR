@@ -211,6 +211,20 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 			else: ui._career_button(club,"RENEW CONTRACT","renew")
 		C.contract(ui,club,deal,s,day)
 	ui._career_condition(D.column(group))
+	if deal.is_empty():
+		# Use the same primary account as the contract summary, even on an alt.
+		if Accounts.has_account(c):
+			var profile:={"history":Accounts.primary(c,"faceit_history",[])}
+			var recent:=preload("res://scripts/faceit_recent_stats.gd").stats(profile)
+			if int(recent["count"])>0:
+				var form:=K.block(detail,K.SKY,12)
+				K.line(ui,form,"Основной FACEIT  ·  последние %d матчей"%int(recent["count"]),K.INK,17,true)
+				preload("res://scripts/faceit_profile_insights.gd").map_cards(form,profile,true)
+		var development: Variant=c.get("development")
+		if development is Dictionary and development.get("attributes") is Dictionary and development.get("maps") is Dictionary:
+			const Attr=preload("res://scripts/player_attributes.gd")
+			if development.attributes.has_all(Attr.MECHANICS+Attr.MENTAL) and development.maps.has_all(Attr.MAPS):
+				preload("res://scripts/aim_skills_board.gd").skill_groups(ui,detail,development,true,true)
 
 func _all_offers() -> void:
 	ui.set_meta("career_offer_filter","ALL")

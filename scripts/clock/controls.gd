@@ -29,10 +29,10 @@ func _init(scene: Control) -> void:
 func build_clock_controls(parent: Control, global: bool = false) -> void:
 	var toggle: Button = ui._button("CONTINUE TIME", Callable(ui, "_clock_toggle_pressed"), true)
 	toggle.name = "GlobalTimeToggle" if global else "LocalTimeToggle"
-	toggle.custom_minimum_size = Vector2(108, 36)
+	toggle.custom_minimum_size = Vector2(108, 32)
 	if global:
 		CyberDesign.action(toggle,true,Color("#8cb3d7"))
-		toggle.add_theme_font_size_override("font_size",17)
+		toggle.add_theme_font_size_override("font_size",16)
 	toggle.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	toggle.clip_text = false
 	ui.clock_toggle_buttons.append(toggle)
@@ -47,9 +47,9 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 		parent.add_child(morning_controls)
 		var sleep: Button = ui._button("NEXT MORNING", Callable(ui, "_calendar_sleep"), false)
 		sleep.name = "GlobalNextMorning"
-		sleep.custom_minimum_size = Vector2(126, 36)
+		sleep.custom_minimum_size = Vector2(126, 32)
 		CyberDesign.action(sleep,false,Color("#8cb3d7"))
-		sleep.add_theme_font_size_override("font_size",17)
+		sleep.add_theme_font_size_override("font_size",16)
 		sleep.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		sleep.clip_text = false
 		ui.clock_sleep_buttons.append(sleep)
@@ -65,20 +65,20 @@ func build_clock_controls(parent: Control, global: bool = false) -> void:
 			button.toggle_mode = true
 			button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 			button.clip_text = false
-			button.custom_minimum_size = Vector2(52 if maximum else 32, 36)
+			button.custom_minimum_size = Vector2(52 if maximum else 32, 32)
 			button.tooltip_text = ("Без искусственных задержек и пропуска событий. При смене дня часы могут ненадолго остановиться.") if maximum else (("Скорость перехода к утру ")+speed_caption)
 			button.set_meta("morning_speed", speed)
 			ui.morning_speed_buttons.append(button)
 			morning_controls.add_child(button)
 		_rest = ui._button("ОТДЫХ", Callable(ui,"_calendar_rest"), false)
 		_rest.name = "GlobalRest"
-		_rest.custom_minimum_size = Vector2(94,36)
+		_rest.custom_minimum_size = Vector2(84,32)
 		_rest.tooltip_text = "Выбрать длительность и скорость отдыха"
 		_rest.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		parent.add_child(_rest)
 		ui.global_calendar_button = ui._button("OPEN CALENDAR", Callable(ui, "_open_career_page").bind("CALENDAR"), false)
 		ui.global_calendar_button.name = "GlobalCalendar"
-		ui.global_calendar_button.custom_minimum_size = Vector2(126, 36)
+		ui.global_calendar_button.custom_minimum_size = Vector2(126, 32)
 		ui.global_calendar_button.add_theme_font_size_override("font_size",16)
 		ui.global_calendar_button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		ui.global_calendar_button.clip_text = false
@@ -132,7 +132,7 @@ func mount_clock_speed_scope(toggle: Button, scope: int) -> void:
 		button.name=("GlobalTimeSpeed" if global else "LocalTimeSpeed")+suffix
 		button.toggle_mode=true
 		button.focus_mode=Control.FOCUS_ALL
-		button.custom_minimum_size=Vector2(42,36)
+		button.custom_minimum_size=Vector2(42,32)
 		if global:
 			CyberDesign.action(button,false,Color("#8cb3d7"))
 			button.add_theme_font_size_override("font_size",16)

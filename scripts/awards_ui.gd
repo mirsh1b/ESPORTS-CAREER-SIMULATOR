@@ -258,6 +258,7 @@ static func _rank_empty(parent: Control, c: Dictionary, state: Dictionary, year:
 	_empty(parent, "В рейтинге пока нет игроков" if live else "В этом году никто не прошёл отбор",
 			"Зачтено турниров: %d. Для топ-20 учитываются только завершённые официальные кубки; T1 весит больше." % cups)
 	var progress := _grid(parent, 2, 1, 635.0)
+	parent.add_theme_constant_override("separation",16)
 	# Archived boards contain only qualified players; unknown past progress
 	# must not be presented as zero or reconstructed from recent matches.
 	var your_year: Dictionary = state["active"].get(str(year), {}).get("players", {}).get("you", {}) if live else {}
@@ -267,12 +268,16 @@ static func _rank_empty(parent: Control, c: Dictionary, state: Dictionary, year:
 		_text(parent, "Показан твой прогресс по уже зачтённым кубкам. Итоги подводятся 1 января.", 14, Desk.DIM, false, true)
 
 static func _eligibility(parent: Control, title: String, threshold: int, actual: int, live: bool) -> void:
-	var card := _card(parent, Desk.WELL)
+	var card := _card(parent, Desk.WELL, Desk.LINE, 14)
+	card.get_parent().custom_minimum_size.y=210
+	card.alignment=BoxContainer.ALIGNMENT_CENTER
+	Desk.glyph(card,"AWARDS",42,GOLD if live and actual>=threshold else Desk.ACCENT)
 	_text(card, "%d / %d" % [actual, threshold] if live else "Минимум %d" % threshold, 25, Desk.ACCENT, true)
 	_text(card, title, 15, Desk.DIM, false, true)
 	if not live:
 		return
 	var bar := ProgressBar.new()
+	_text(card, "Условие выполнено" if actual>=threshold else "Осталось до отбора  ·  %d"%(threshold-actual), 15, Desk.DIM)
 	bar.name = "AnnualEligibility"
 	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.custom_minimum_size.y = 5.0

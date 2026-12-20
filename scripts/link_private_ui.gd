@@ -243,8 +243,11 @@ static func build(ui,parent: Control) -> void:
 		var intro:=Desk.card(parent,1.0,Desk.WELL,26)
 		Sections._profile_cover(intro,Sections._identity_banner(0,1,1))
 		var hero:=Desk.h(intro,18)
+		hero.custom_minimum_size.y=154
+		hero.alignment=BoxContainer.ALIGNMENT_CENTER
 		Desk.glyph(hero,"MESSAGES",58)
 		var headline:=Desk.v(hero)
+		headline.alignment=BoxContainer.ALIGNMENT_CENTER
 		Desk.line(headline,"ЛИЧНЫЕ СООБЩЕНИЯ",15,Desk.ACCENT)
 		Sections.label(headline,"Общайся в LINK",30,Desk.TEXT,true)
 		Sections.label(headline,"Войди или создай профиль, чтобы начать диалог.",18,Desk.DIM)
@@ -258,12 +261,22 @@ static func build(ui,parent: Control) -> void:
 		grid.add_theme_constant_override("h_separation",10)
 		grid.add_theme_constant_override("v_separation",10)
 		parent.add_child(grid)
-		for tile in [["COMMUNITY","Сообщества","Найди своё сообщество в LINK Classic. У каждого есть общий чат, правила и поиск пати.","COMMUNITY"],["GROUPS","Чаты групп","Собирай знакомых в одной переписке и договаривайся о встречах.","GROUPS"],["GUIDE","Справочник общения","Подбери тему разговора или найди подходящий вопрос для будущих напарников.","LINK_GUIDE"]]:
-			var box:=Desk.card(grid,1.0,Desk.SURFACE,20)
-			Desk.glyph(box,tile[0],32)
-			Sections.label(box,tile[1],20,Desk.TEXT,true)
+		var destinations: Array=[
+			["LFG","Поиск людей","Найди игрока и открой его профиль.","LINK_PEOPLE"],
+			["GROUPS","Чаты групп","Собирай знакомых в одной переписке и договаривайся о встречах.","GROUPS"],
+			["COMMUNITY","Сообщества","Найди своё сообщество в LINK Classic. У каждого есть общий чат, правила и поиск пати.","COMMUNITY"],
+			["PARTNERS","Штаб команды","Открой раздел своей команды в LINK.","LINK_HQ"],
+			["GUIDE","Справочник общения","Подбери тему разговора или найди подходящий вопрос для будущих напарников.","LINK_GUIDE"],
+			["AWARDS","Награды","Посмотри награды своей карьеры.","AWARDS"]
+		]
+		for tile in destinations:
+			var box:=Desk.card(grid,1.0,Desk.SURFACE,24)
+			if grid.columns==3: box.get_parent().custom_minimum_size.y=280
+			Desk.glyph(box,tile[0],42)
+			Sections.label(box,tile[1],22,Desk.TEXT,true)
 			Sections.label(box,tile[2],16,Desk.DIM).size_flags_vertical=Control.SIZE_EXPAND_FILL
-			var open:=_button(ui,box,"Перейти",Callable(ui,"_set_social_tab").bind(tile[3]))
+			var route:=Callable(ui,"_open_career_page" if tile[3]=="AWARDS" else "_set_social_tab")
+			var open:=_button(ui,box,"Перейти",route.bind(tile[3]))
 			Desk.action(open,false,"ARROW")
 		Sections.label(parent,"Контакты LINK не зависят от игрового аккаунта. Друзья и заявки FACEIT доступны отдельно.",16,Desk.DIM)
 		return

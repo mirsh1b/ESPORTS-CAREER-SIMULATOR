@@ -100,7 +100,7 @@ static func build(ui: Control) -> void:
 		nav_button.text = caption
 		nav_button.tooltip_text = nav_button.text
 		nav_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		nav_button.custom_minimum_size = Vector2(0, 35)
+		nav_button.custom_minimum_size = Vector2(0, 33)
 		nav_button.clip_text = true
 		nav_button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		nav_button.add_theme_font_size_override("font_size", InterfaceUI.TextReadability.CONTROL_TEXT)
@@ -181,10 +181,10 @@ static func build(ui: Control) -> void:
 	time_margin.add_theme_constant_override("margin_bottom", 3)
 	time_panel.add_child(time_margin)
 	var time_row := HFlowContainer.new()
-	time_row.add_theme_constant_override("h_separation", 6)
+	time_row.add_theme_constant_override("h_separation", 9)
 	time_row.add_theme_constant_override("v_separation", 4)
 	time_margin.add_child(time_row)
-	ui.global_clock_status = ui._label("", 17, Color("#c7d7e5"), true)
+	ui.global_clock_status = ui._label("", 15, Color("#c7d7e5"), true)
 	ui.global_clock_status.name = "GlobalTimeStatus"
 	ui.global_clock_status.custom_minimum_size.x = 150
 	time_row.add_child(ui.global_clock_status)

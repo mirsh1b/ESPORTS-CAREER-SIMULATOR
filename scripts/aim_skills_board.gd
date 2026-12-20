@@ -425,14 +425,17 @@ static func _details_snapshot(ui,body: Control,state: Dictionary) -> void:
 	for tier in ["T3","T2","T1"]:
 		var penalty:=roundi((1.0-ProGame.multiplier(score,tier))*100.0)
 		factors.add_child(Hub.fixed_label("%s: −%d%%"%[tier,penalty] if penalty>0 else "%s: 0%%"%tier,16,Hub.RED if penalty>0 else GREEN))
+	skill_groups(ui,body,state,tight)
+
+static func skill_groups(ui,body: Control,state: Dictionary,tight: bool,summary: bool=false) -> void:
 	var grid:=HFlowContainer.new()
 	grid.add_theme_constant_override("h_separation",12)
 	grid.add_theme_constant_override("v_separation",12)
 	body.add_child(grid)
 	for group in [["Механика",Attr.MECHANICS,HOT],["Игровой интеллект",Attr.MENTAL,SKY],["Знание карт",Attr.MAPS,GREEN]]:
-		var panel:=Hub.panel(grid,group[0],Hub.LINE,Hub.PANEL,6 if tight else 18)
+		var panel:=Hub.panel(grid,group[0],Hub.LINE,Hub.PANEL,16 if summary else (6 if tight else 18))
 		panel.get_parent().custom_minimum_size.x=357
-		panel.add_theme_constant_override("separation",2 if tight else 19)
+		panel.add_theme_constant_override("separation",12 if summary else (2 if tight else 19))
 		var values: Dictionary=state["maps"] if group[1]==Attr.MAPS else state["attributes"]
 		for key in group[1]:
 			var entry:=Hub.column(panel,1 if tight else 7)

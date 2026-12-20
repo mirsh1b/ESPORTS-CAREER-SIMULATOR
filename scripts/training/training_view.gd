@@ -6,6 +6,7 @@ const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const AimUI = preload("res://scripts/aim_hub_ui.gd")
 const AimDevelopmentUI = preload("res://scripts/aim_development_ui.gd")
+const ViewportFit = preload("res://scripts/ui_viewport_fit.gd")
 const AimTrainingBoard = preload("res://scripts/aim_training_board.gd")
 const AimSkillsBoard = preload("res://scripts/aim_skills_board.gd")
 const Roles = preload("res://scripts/role_system.gd")
@@ -62,6 +63,9 @@ static func build_section(ui: Control, id: String,section: Control) -> void:
 		return
 	if id=="CONDITION":
 		AimDevelopmentUI.condition(ui,section,development,Attributes.progress_state(development),Calendar.reason(ui.career,"TRAINING",false,-1,true))
+		# Compare readiness with the actual base skills without opening history.
+		if InterfaceUI.workspace_size(ui).y>=928:
+			AimSkillsBoard.skill_groups(ui,section,development,true,true)
 		return
 	# The two consumers share one projection for this page only. Neither
 	# Roles nor Condition needs the six detached training previews or art.
@@ -81,6 +85,10 @@ static func build_section(ui: Control, id: String,section: Control) -> void:
 	sessions.add_child(board)
 	board.drill_selected.connect(Callable(ui, "_training_board_selected"))
 	board.configure(forecast,Callable(ui,"_train"),Callable(ui,"_training_board_navigate"))
+	# The two panels share a flow line. Grow the weekly graph and forecast
+	# together, reserving the footer and leaving narrow layouts free to wrap.
+	if not board.compact and InterfaceUI.workspace_size(ui).x>=1200:
+		ViewportFit.attach(ui,board.list.get_parent(),52.0)
 
 
 static func toggle_training_history(ui: Control, bar: Control,current_roots: Array,historical_roots: Array,historical_day: int) -> void:

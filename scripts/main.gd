@@ -2933,7 +2933,8 @@ func _badge(text_value: String, background: Color, foreground: Color) -> PanelCo
 func _button(text_value: String, callback: Callable, accent: bool) -> Button:
 	var button := Button.new()
 	button.text = _t(text_value)
-	button.custom_minimum_size = Vector2(0, 34)
+	if accent: button.add_theme_font_override("font",InterfaceUI.TextReadability.BOLD)
+	button.custom_minimum_size = Vector2(0, 31)
 	if not CyberDesign.is_hltv(active_page) or button.text.length()>32:
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.focus_mode = Control.FOCUS_ALL
@@ -3515,6 +3516,7 @@ func _build_menu() -> void:
 	menu.add_child(_button("Новая вкладка",Callable(self,"_show_page").bind("OVERVIEW"),true))
 	var views := InterfaceUI.workspace_tabs(self,page_container,"CareerSettings",["Интерфейс","Музыка"])
 	var settings := _card(views[0],"ИНТЕРФЕЙС","",0)
+	settings.add_theme_constant_override("separation",16)
 	settings.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0],16,TEXT,true))
 	var animations := CheckButton.new()
 	animations.text = _t("PAGE ANIMATIONS")
@@ -3538,6 +3540,21 @@ func _build_menu() -> void:
 	var music_ui := MusicUI.new()
 	music_ui.language = ui_language
 	music_panel.add_child(music_ui)
+	var shortcuts := _card(views[0],"БЫСТРЫЙ ДОСТУП","",0)
+	for shortcut in [["F3","Показать или скрыть показатели производительности"],["F8","Открыть или закрыть радио"]]:
+		var row:=HBoxContainer.new()
+		row.add_theme_constant_override("separation",14)
+		shortcuts.add_child(row)
+		var key:=_label(shortcut[0],14,ACCENT,true)
+		key.custom_minimum_size=Vector2(58,36)
+		key.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		key.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		key.add_theme_stylebox_override("normal",InterfaceUI.surface(PANEL_ALT,LINE,4))
+		row.add_child(key)
+		var hint:=_label(shortcut[1],15,TEXT,false)
+		hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		row.add_child(hint)
 	var exit_panel := _card(views[0],"ЗАВЕРШЕНИЕ СЕССИИ","",0)
 	exit_panel.name="CareerSessionActions"
 	var description := _label("Карьера сохранится перед выходом. Можно вернуться к выбору слота или закрыть игру.",16,MUTED,false)

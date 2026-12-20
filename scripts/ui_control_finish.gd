@@ -87,12 +87,12 @@ static func polish(theme: Theme, bg: Color, raised: Color, edge: Color, accent: 
 		input_focus.draw_center=false
 		input_focus.set_border_width_all(2)
 	for kind in ["TabBar","TabContainer"]:
-		var tab := paint(theme,kind,"tab_selected",raised.lerp(accent,0.10),accent,5)
+		var tab := paint(theme,kind,"tab_selected",raised.lerp(accent,0.10),accent,2)
 		tab.set_border_width_all(0)
-		tab.border_width_bottom=2
-		var idle := paint(theme,kind,"tab_unselected",bg.lerp(raised,0.25),edge,5)
+		tab.border_width_bottom=3
+		var idle := paint(theme,kind,"tab_unselected",bg,edge,2)
 		idle.set_border_width_all(0)
-		idle.border_width_bottom=1
+		idle.border_width_bottom=0
 		var over := paint(theme,kind,"tab_hovered",raised.lerp(accent,0.06),edge.lerp(accent,0.55),5)
 		over.set_border_width_all(0)
 		over.border_width_bottom=2

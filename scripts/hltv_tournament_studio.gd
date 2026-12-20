@@ -67,7 +67,7 @@ func setup(owner_ui: Control, data: Array[Dictionary], day: int, mode: int, navi
 	query = str(ui.get_meta("hltv_tours_query",""))
 	var th := Theme.new()
 	th.default_font = REG
-	th.default_font_size = 23
+	th.default_font_size = 17
 	theme = th
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_theme_constant_override("separation",0)
@@ -329,7 +329,7 @@ func _surface() -> VBoxContainer:
 	var stage := PanelContainer.new()
 	stage.add_theme_stylebox_override("panel",Kit.skin(BG))
 	add_child(stage)
-	return _v(_m(stage,44,12),21)
+	return _v(_m(stage,28,10),14)
 
 func _render() -> void:
 	for n in get_children():
@@ -363,16 +363,16 @@ func build_navigation(parent: Control, index: int, switch_page: Callable) -> voi
 	item.add_theme_constant_override("h_separation",10)
 	item.add_theme_constant_override("v_separation",8)
 	_m(nav,28,10).add_child(item)
-	_lbl(_m(item,0,0),"Турниры",47,INK,true)
+	_lbl(_m(item,0,0),"Турниры",32,INK,true)
 	for j in range(5):
-		_btn(item,MODES[j],_set_mode.bind(j+1),"TournamentMode%d"%(j+1),variant==j+1,BLUE,59,23)
+		_btn(item,MODES[j],_set_mode.bind(j+1),"TournamentMode%d"%(j+1),variant==j+1,BLUE,43,17)
 	_fill(item)
 	for j in range(PAGES.size()):
-		_btn(item,PAGES[j],switch_page.bind(j),"TournamentPage%d"%j,index==j,BLUE,59,22)
+		_btn(item,PAGES[j],switch_page.bind(j),"TournamentPage%d"%j,index==j,BLUE,43,17)
 
 func _footer() -> void:
 	var strip := _panel(self,Color("#111d2a"),Color("#27394d"),0)
-	var r := _h(_m(strip,44,10),13)
+	var r := _h(_m(strip,28,8),13)
 	_lbl(r,"HLTV  /  CS2",17,SKY,true)
 	_lbl(r,"·  "+Dates.display_date(today),18,MUTED)
 	_fill(r)
@@ -383,7 +383,7 @@ func _page_title(p: Node, label: String, summary: String, eyebrow: String = "HLT
 	_lbl(r,eyebrow,17,accent,true)
 	_fill(r)
 	_icon(r,_optional_icon(CUP_PATH),29)
-	_lbl(p,label,51,INK,true)
+	_lbl(p,label,34,INK,true)
 	_para(p,summary,22,MUTED)
 
 func _prize(p: Node,e: Dictionary, compact: bool = false) -> VBoxContainer:
@@ -476,7 +476,7 @@ func _cover(p: Node,map_name: String, height: int = 230, opacity: float = 1.0) -
 	return tex
 
 func _catalog() -> void:
-	_page_title(body,"Турниры","Календарь, сетки и результаты официальных кубков и Open Circuit.")
+	_para(body,"Календарь, сетки и результаты официальных кубков и Open Circuit.",17,MUTED)
 	var row := _h(body,18)
 	var main := _block(row,Color("#142132"),EDGE,20,19,13)
 	_wide(main.get_parent().get_parent(),1.46)

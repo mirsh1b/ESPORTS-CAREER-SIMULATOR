@@ -69,9 +69,9 @@ static func row(p: Control, gap: int=8) -> HBoxContainer:
 static func panel(p: Control, bg: Color=PANEL, edge: Color=EDGE, x: int=12, y: int=10) -> VBoxContainer:
 	var frame:=PanelContainer.new()
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	frame.add_theme_stylebox_override("panel",skin(bg,edge,10,x,y))
+	frame.add_theme_stylebox_override("panel",skin(bg,edge,6,x,mini(y,7)))
 	p.add_child(frame)
-	return column(frame,8)
+	return column(frame,6)
 
 static func label(ui,p: Control,t: String,n: int=14,c: Color=TEXT,strong: bool=false) -> Label:
 	var l: Label=ui._label(t,n,c,strong)
@@ -190,7 +190,7 @@ static func mode_tab(ui,p: Control,worldwide: bool,active: bool,compact: bool) -
 	title+="     "+cash(L.prize_pool(worldwide))
 	var tab: Button=ui._button(title,func(): _change_mode(ui,worldwide),false)
 	tab.name="MonthlyGlobalLadder" if worldwide else "MonthlyOpenLadder"
-	tab.custom_minimum_size.y=41
+	tab.custom_minimum_size.y=36
 	tab.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	tab.add_theme_font_size_override("font_size",14 if compact else 15)
 	action_skin(tab,mode_ink(worldwide),active)
@@ -199,10 +199,10 @@ static func mode_tab(ui,p: Control,worldwide: bool,active: bool,compact: bool) -
 static func masthead(ui,width: float,key: int,day: int,live: bool,worldwide: bool,eligible: int,pool: int,snapshot: Dictionary) -> void:
 	var accent:=mode_ink(worldwide)
 	var small:=width<650.0
-	var hero:=panel(ui.page_container,PANEL.lerp(accent,0.038),EDGE.lerp(accent,0.27),10 if small else 16,10)
+	var hero:=panel(ui.page_container,PANEL.lerp(accent,0.038),EDGE.lerp(accent,0.27),10 if small else 16,6)
 	hero.name="MonthlyLadderOverview"
 	var head:=row(hero,14)
-	if not small: Art.make(head,Art.Mark.CUP,accent,88)
+	if not small: Art.make(head,Art.Mark.CUP,accent,70)
 	var intro:=column(head,2)
 	intro.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var mode: String="GLOBAL" if worldwide else "OPEN"
@@ -234,14 +234,14 @@ static func masthead(ui,width: float,key: int,day: int,live: bool,worldwide: boo
 # the match record on a second line rather than dropping the level badge.
 static func board_band(p: Control,bg: Color,stripe: Color,compact: bool,header: bool=false) -> VBoxContainer:
 	var frame:=PanelContainer.new()
-	var surface:=skin(bg,Color.TRANSPARENT,5,4 if compact else 8,4)
+	var surface:=skin(bg,Color.TRANSPARENT,2,4 if compact else 8,2)
 	if stripe.a>0:
 		surface.border_color=stripe
 		surface.border_width_left=3
 	frame.add_theme_stylebox_override("panel",surface)
 	p.add_child(frame)
 	var body:=column(frame,0)
-	body.custom_minimum_size.y=22 if header else 38
+	body.custom_minimum_size.y=22 if header else 35
 	return body
 
 static func record_cells(ui,p: Control,entry: Dictionary,width: int,separate: bool) -> void:
@@ -281,7 +281,7 @@ static func board(ui,p: Control,rows: Array,eligible: int,picker: OptionButton,l
 	var gap_column: bool=separate and not legacy
 	var rank_width: int=dimensions["rank_width"]
 	var elo_width: int=maxi(82,dimensions["elo_width"])
-	var games_width: int=112 if separate else dimensions["games_width"]
+	var games_width: int=132 if separate else dimensions["games_width"]
 	var prize_width: int=dimensions["prize_width"]
 	var name_width: int=dimensions["name_width"]
 	var spacing:=4 if compact else 6
@@ -324,13 +324,13 @@ static func board(ui,p: Control,rows: Array,eligible: int,picker: OptionButton,l
 		var card:=board_band(list,bg,stripe,compact)
 		card.name="MonthlyRank%d"%(i+1)
 		h=row(card,spacing)
-		h.custom_minimum_size.y=38
+		h.custom_minimum_size.y=35
 		rank_chip(ui,h,i,rank_width,own,accent)
 		if entry.is_empty():
 			var vacant:=cell(ui,h,"Свободно" if compact else "Свободное место",name_width,14,MUTED,HORIZONTAL_ALIGNMENT_LEFT)
 			vacant.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		else:
-			var b:=player(ui,h,entry,28 if compact else 38,name_width,accent,own)
+			var b:=player(ui,h,entry,28 if compact else 32,name_width,accent,own)
 			b.name="MonthlyProfile"+str(i+1)
 		if show_role:
 			var preferred:=_shown_role(ui,entry,live)
@@ -644,6 +644,7 @@ static func mode_note(ui,p: Control,worldwide: bool) -> void:
 
 static func rules_section(ui,p: Control,width: float,accent: Color) -> void:
 	var rules:=panel(p)
+	rules.add_theme_constant_override("separation",4)
 	rules.name="MonthlyLadderRules"
 	var rules_frame:=rules.get_parent() as PanelContainer
 	rules_frame.size_flags_stretch_ratio=2.0

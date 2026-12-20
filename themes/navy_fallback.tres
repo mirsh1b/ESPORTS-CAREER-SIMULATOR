@@ -1,4 +1,6 @@
-[gd_resource type="Theme" load_steps=9 format=3]
+[gd_resource type="Theme" load_steps=10 format=3]
+
+[ext_resource type="FontFile" path="res://assets/career_home/inter/Inter_400Regular.ttf" id="inter"]
 
 [sub_resource type="StyleBoxFlat" id="base"]
 content_margin_left = 5.0
@@ -134,12 +136,13 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [resource]
-default_font_size = 20
-TooltipLabel/font_sizes/font_size = 22
-PopupMenu/font_sizes/font_size = 20
-PopupMenu/font_sizes/separator_font_size = 20
+default_font = ExtResource("inter")
+default_font_size = 17
+TooltipLabel/font_sizes/font_size = 18
+PopupMenu/font_sizes/font_size = 16
+PopupMenu/font_sizes/separator_font_size = 16
 PopupMenu/constants/v_separation = 8
-Window/font_sizes/title_font_size = 21
+Window/font_sizes/title_font_size = 17
 Button/styles/normal = SubResource("raised")
 Button/styles/hover = SubResource("hover")
 Button/styles/pressed = SubResource("hover")

@@ -104,7 +104,7 @@ static func roles(ui,parent: Control,profile: Dictionary) -> void:
 		var skill:=float(profile["role_skills"][role])
 		var card:=Hub.panel(rows,"",Hub.ORANGE if primary else Hub.LINE,Hub.ACTIVE if primary else Hub.PANEL,6 if tight else 16)
 		var body:=Hub.row(card,12 if tight else 22)
-		body.custom_minimum_size.y=51 if tight else 93
+		body.custom_minimum_size.y=51 if tight else clampf((size.y-405.0)/5.0,88.0,130.0)
 		if size.x>1000: body.add_child(RoleMark.new(role,48 if tight else 64))
 		var who:=Hub.column(body,4)
 		who.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -273,6 +273,7 @@ static func condition(ui,parent: Control,dev: Dictionary,ledger: Dictionary,reas
 		var reading:=float(state[pair[0]])
 		var bad:=reading>55 if pair[0]=="fatigue" else reading<40
 		var row:=Hub.row(right,8)
+		row.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		var caption:=Hub.label(pair[1],16)
 		caption.custom_minimum_size.x=154
 		row.add_child(caption)

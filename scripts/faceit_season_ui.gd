@@ -150,8 +150,8 @@ static func build(ui) -> void:
 	var board:=Board.new()
 	board.name="FaceitSeasonBoard"
 	board.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	board.custom_minimum_size.y=maxf(894.0 if ui.get_viewport_rect().size.y>=1000.0 else 578.0, ui.page_scroll.size.y-82.0)
 	top_page.add_child(board)
+	preload("res://scripts/ui_viewport_fit.gd").attach(ui,board)
 	var avatar_factory:=func(p: Dictionary) -> Texture2D:
 		var id:=str(p.get("id",""))
 		if id.is_empty(): return null

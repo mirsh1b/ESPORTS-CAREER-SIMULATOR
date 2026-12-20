@@ -733,6 +733,7 @@ func refresh() -> void:
 		activity_value.mouse_filter=Control.MOUSE_FILTER_PASS
 		finance_label.hide()
 	page_grid=null
+	list.size_flags_vertical=Control.SIZE_FILL
 	for child in list.get_children():
 		list.remove_child(child)
 		child.queue_free()
@@ -2136,8 +2137,10 @@ func _market_row(tile: Button,id: String,item: Dictionary,price: int,tint: Color
 
 func _empty_catalogue(no_supply: bool,invalid_range: bool) -> void:
 	var panel := _panel(list,Color("#162639"),EDGE,16 if wide_layout else 10)
+	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation",26)
+	row.add_theme_constant_override("separation",36)
 	panel.add_child(row)
 	if wide_layout:
 		var art := TextureRect.new()
@@ -2145,7 +2148,7 @@ func _empty_catalogue(no_supply: bool,invalid_range: bool) -> void:
 		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		if no_supply and not invalid_range and ResourceLoader.exists(CasePanel.ART_PATH):
 			art.texture=load(CasePanel.ART_PATH) as Texture2D
-			art.custom_minimum_size=Vector2(clampf(layout_width*0.22,230,390),132)
+			art.custom_minimum_size=Vector2(clampf(layout_width*0.34,230,640),150)
 			art.tooltip_text="Кейсы в игре. Это не выставленные на продажу лоты."
 		else:
 			art.texture=InventoryArt.icon("search",44)

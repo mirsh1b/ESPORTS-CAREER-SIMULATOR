@@ -210,7 +210,7 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	frame.theme_type_variation = &"BrowserFrame"
 	add_child(frame)
 	var stack := VBoxContainer.new()
-	stack.add_theme_constant_override("separation",5)
+	stack.add_theme_constant_override("separation",3)
 	frame.add_child(stack)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation",8)
@@ -249,7 +249,7 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	add.name = "BrowserNewTab"
 	add.text = "+ Сайты"
 	add.tooltip_text = "Открыть сайт или восстановить все вкладки"
-	add.custom_minimum_size = Vector2(108,38)
+	add.custom_minimum_size = Vector2(102,34)
 	add.add_theme_font_override("font",Kit.BOLD)
 	add.add_theme_font_size_override("font_size",17)
 	add.flat = false
@@ -322,8 +322,8 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	row.add_child(reload)
 	address = LineEdit.new()
 	address.name = "BrowserAddress"
-	address.custom_minimum_size.y = 34
-	address.add_theme_font_size_override("font_size",17)
+	address.custom_minimum_size.y = 31
+	address.add_theme_font_size_override("font_size",16)
 	address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	address.placeholder_text = "Введите адрес площадки"
 	address.text_submitted.connect(_address_entered)
@@ -544,7 +544,8 @@ static func _clean_tab_widths(raw: Variant, opened: Dictionary, pins: Array=[]) 
 func _default_tab_width(site: String) -> int:
 	if not SITES.has(site) or not is_instance_valid(game): return TAB_WIDTH_DEFAULT
 	var font := get_theme_font("font","Button")
-	var width := font.get_string_size(_title(site),HORIZONTAL_ALIGNMENT_LEFT,-1,SharedUI.TextReadability.CONTROL_TEXT).x
+	# Keep auto-sized tabs readable across window resizes. Manual widths win.
+	var width := font.get_string_size(_title(site),HORIZONTAL_ALIGNMENT_LEFT,-1,SharedUI.TextReadability.SMALL_CONTROL_TEXT).x
 	# Room for the icon, gap, close button (or pin), drag handle and margins.
 	return clampi(ceili(width)+84,TAB_WIDTH_DEFAULT,TAB_WIDTH_MAX)
 

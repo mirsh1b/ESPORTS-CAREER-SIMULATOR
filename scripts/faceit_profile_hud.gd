@@ -59,13 +59,13 @@ static func label(ui,parent: Control,value: String,px: int=13,color: Color=WHITE
 	parent.add_child(l)
 	return l
 
-static func shell(ui,body: VBoxContainer,accent: Color=Color("#393939"),fill: Color=Color("#1a1a1a"),padding: int=10) -> void:
+static func shell(ui,body: VBoxContainer,accent: Color=Color("#393939"),fill: Color=Color("#1a1a1a"),padding: int=8) -> void:
 	var margin:=body.get_parent() as MarginContainer
 	var box:=margin.get_parent() as PanelContainer
 	var surface: StyleBoxFlat=ui._make_style(fill,accent,9)
 	box.add_theme_stylebox_override("panel",SurfacePolish.card(surface,accent))
 	for edge in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+edge,padding)
-	body.add_theme_constant_override("separation",6)
+	body.add_theme_constant_override("separation",5)
 
 static func button(ui,b: Button,primary: bool=false) -> void:
 	var ink:=Color("#ff711f") if primary else Color("#404040")
@@ -96,20 +96,51 @@ static func panel(ui,parent: Control,title: String="",accent: Color=Color("#3939
 	return body
 
 static func metric(ui,parent: Control,title: String,value: String,tint: Color=WHITE,percentage: float=-1.0) -> void:
-	var tile:=panel(ui,parent,"",Color("#464646") if tint==CYAN else Color("#363636"))
-	shell(ui,tile,Color("#464646") if tint==CYAN else Color("#363636"),Color("#1a1a1a"),8)
+	var tile:=panel(ui,parent)
 	tile.add_theme_constant_override("separation",4)
 	var surface := tile.get_parent().get_parent() as PanelContainer
 	surface.custom_minimum_size=Vector2(125,70)
 	var style := surface.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-	style.border_width_left=3
-	style.border_color=Color("#404040").lerp(tint,0.38)
 	style.bg_color=Color("#222222").lerp(tint,0.055)
-	surface.add_theme_stylebox_override("panel",SurfacePolish.metric(style,tint if tint!=WHITE else CYAN))
+	style.set_border_width_all(0)
+	style.set_corner_radius_all(3)
+	surface.add_theme_stylebox_override("panel",style)
 	label(ui,tile,title,11,MUTED,true)
-	var number:=label(ui,tile,value,28,tint,true)
+	var number:=label(ui,tile,value,24,tint,true)
 	number.name="ProfileHudMetricValue"
 	Finish.percent_meter(tile,percentage,tint if tint!=WHITE else CYAN)
+
+static func first_match(ui,parent: Control,compact: bool) -> void:
+	const Art=preload("res://scripts/visual_assets.gd")
+	var body:=panel(ui,parent)
+	body.name="FaceitFirstMatch"
+	shell(ui,body,Color("#54382c"),Color("#1b1b1c"),16)
+	var intro:=HFlowContainer.new()
+	intro.add_theme_constant_override("h_separation",16)
+	body.add_child(intro)
+	var copy:=VBoxContainer.new()
+	copy.custom_minimum_size.x=340
+	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	intro.add_child(copy)
+	label(ui,copy,"Первый матч FACEIT",24,WHITE,true)
+	var hint:=label(ui,copy,"После игры здесь появятся результаты, рейтинг и статистика по картам.",15,MUTED)
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var play: Button=ui._button("Перейти к игре  ›",Callable(ui,"_faceit_open_play"),true)
+	play.custom_minimum_size=Vector2(212,42)
+	play.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	play.disabled=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
+	intro.add_child(play)
+	var maps:=HFlowContainer.new()
+	maps.add_theme_constant_override("h_separation",10)
+	body.add_child(maps)
+	for key in Art.MAPS:
+		var tile:=VBoxContainer.new()
+		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		maps.add_child(tile)
+		var art:=Art.view(Art.map_art(key),Vector2(156,188 if compact else 270))
+		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tile.add_child(art)
+		label(ui,tile,key,14,WHITE,true)
 
 static func summary(ui,parent: Control,stats: Dictionary) -> void:
 	var bar:=panel(ui,parent)
@@ -117,7 +148,7 @@ static func summary(ui,parent: Control,stats: Dictionary) -> void:
 	var section:=HBoxContainer.new()
 	bar.add_child(section)
 	label(ui,section,words(ui,"PERFORMANCE","РЕЗУЛЬТАТИВНОСТЬ"),13,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	label(ui,section,words(ui,"LAST %d MATCHES","ПОСЛЕДНИЕ %d МАТЧЕЙ")%int(stats["count"]),11,MUTED)
+	if int(stats["count"])>0: label(ui,section,"Матчей в выборке · %d"%int(stats["count"]),11,MUTED)
 	var flow:=HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation",6)
 	flow.add_theme_constant_override("v_separation",6)
@@ -137,7 +168,7 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 	body.add_child(heading)
 	label(ui,heading,words(ui,"RATING TREND","ДИНАМИКА РЕЙТИНГА"),13,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var history:=Insights.sample_history(p)
-	label(ui,heading,words(ui,"LAST %d MATCHES","ПОСЛЕДНИЕ %d МАТЧЕЙ")%history.size(),11,MUTED)
+	if not history.is_empty(): label(ui,heading,"Матчей в выборке · %d"%history.size(),11,MUTED)
 	body.name="ProfileHudTrend"
 	var values: Array=[]
 	for item in history:
@@ -212,7 +243,6 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 	var map_panel:=panel(ui,parent,words(ui,"MAP POOL · LAST 20 MATCHES","КАРТЫ · ПОСЛЕДНИЕ 20 МАТЧЕЙ"))
 	map_panel.name="ProfileHudMapPool"
 	Insights.map_cards(map_panel,p,ui.ui_language=="ru")
-	account_status(ui,parent,p)
 	return chart
 
 # Fixed-size inline preview: hover never moves surrounding cards or obscures the curve.
@@ -279,7 +309,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 		var outcome:=words(ui,"WIN","ПОБЕДА") if e.get("won")==true else (words(ui,"LOSS","ПОРАЖЕНИЕ") if e.get("won")==false else "—")
 		var kd: String="%d/%d"%[int(e["kills"]),int(e["deaths"])] if e.has("kills") and e.has("deaths") else "—"
 		subtitle.text=outcome+"  ·  K/D "+kd
-		Finish.update_match_time(timing,e,ui.ui_language=="ru")
+		Finish.update_match_time(timing,e,ui.ui_language=="ru",true)
 		action.tooltip_text=words(ui,"Open match details","Открыть статистику матча")+"\n"+timing.tooltip_text
 		subtitle.add_theme_color_override("font_color",GREEN if e.get("won")==true else RED if e.get("won")==false else MUTED)
 		var rating:=Insights.rating_of(e)
@@ -306,7 +336,7 @@ static func account_status(ui,parent: Control,p: Dictionary) -> void:
 	var active := not sanction.is_empty()
 	var account := panel(ui,parent)
 	account.name="ProfileHudAccountStatus"
-	shell(ui,account,Color("#63323e") if active else Color("#29463d"),Color("#21191f") if active else Color("#202020"),14)
+	shell(ui,account,Color("#63323e") if active else Color("#29463d"),Color("#21191f") if active else Color("#202020"),10)
 	account.add_theme_constant_override("separation",10)
 	var surface := account.get_parent().get_parent() as PanelContainer
 	var skin := surface.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
@@ -388,8 +418,11 @@ static func tabs(ui,t: TabContainer) -> void:
 		var style: StyleBoxFlat=ui._make_style(spec[1],spec[2],5)
 		style.content_margin_left=12
 		style.content_margin_right=12
-		style.content_margin_top=7
-		style.content_margin_bottom=7
+		style.set_border_width_all(0)
+		style.border_width_bottom=3 if spec[0]=="tab_selected" else 0
+		style.set_corner_radius_all(2)
+		style.content_margin_top=6
+		style.content_margin_bottom=6
 		t.add_theme_stylebox_override(spec[0],style)
 	t.add_theme_color_override("font_selected_color",WHITE)
 	t.add_theme_color_override("font_unselected_color",MUTED)

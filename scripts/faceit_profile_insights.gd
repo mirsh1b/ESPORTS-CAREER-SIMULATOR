@@ -60,7 +60,7 @@ func configure(profile: Dictionary,ru: bool,on_match: Callable=Callable(),record
 	for entry in samples:
 		var rating:=rating_of(entry)
 		if rating>=0: high=maxf(high,ceilf(rating*2.0)/2.0)
-	custom_minimum_size.y=194
+	custom_minimum_size.y=176
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	mouse_filter=Control.MOUSE_FILTER_PASS
 	tooltip_text=" "

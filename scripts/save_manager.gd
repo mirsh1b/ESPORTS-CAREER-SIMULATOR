@@ -1,5 +1,6 @@
 extends Node
 
+const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const Portraits = preload("res://scripts/player_portraits.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
@@ -167,6 +168,7 @@ func _with_defaults(parsed: Dictionary) -> Dictionary:
 	var schema: Script = _dependency(SCHEMA_PATH)
 	if schema == null:
 		return {}
+	HistorySnapshot.Restore.new().finish(parsed)
 	var restored: Variant = schema.call("normalize",parsed,true)
 	return restored if restored is Dictionary and _readable(restored) else {}
 
@@ -199,6 +201,7 @@ func load_career() -> Dictionary:
 func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool) -> Dictionary:
 	# SaveSchema normalization is pure detached-data work. No scene nodes,
 	# live career, UI, simulation or disk writes enter this worker.
+	if not linked: HistorySnapshot.Restore.new().finish(parsed)
 	var restored: Variant=schema.call("normalize",parsed,true,linked)
 	return restored if restored is Dictionary and _readable(restored) else {}
 
@@ -974,7 +977,7 @@ func _prepare_prehistory(career: Dictionary) -> void:
 func _career_snapshot(career: Dictionary) -> Dictionary:
 	_prepare_prehistory(career)
 	var cold := ColdArchive.snapshot(career)
-	if _frozen_prehistory.is_empty() and cold.is_empty(): return career.duplicate(true)
+	if _frozen_prehistory.is_empty() and cold.is_empty(): return HistorySnapshot.career(career)
 	# Detach both immutable archives BEFORE copying the mutable world.
 	var snapshot := career.duplicate()
 	if not _frozen_prehistory.is_empty(): snapshot["world_prehistory"]={}
@@ -982,7 +985,7 @@ func _career_snapshot(career: Dictionary) -> Dictionary:
 		var profile: Dictionary=snapshot["profile_match_archive"].duplicate()
 		profile.erase(ColdArchive.FIELD)
 		snapshot["profile_match_archive"]=profile
-	snapshot=snapshot.duplicate(true)
+	snapshot=HistorySnapshot.career(snapshot)
 	if not _frozen_prehistory.is_empty(): snapshot["world_prehistory"]=_frozen_prehistory
 	if not cold.is_empty(): snapshot["profile_match_archive"][ColdArchive.FIELD]=cold
 	return snapshot
@@ -1101,7 +1104,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	var next_memory_check:=Time.get_ticks_msec()+1000
 	guard["next_note"]=0
 	_capture_status(guard,0,count)
-	out.append("[" if keys.is_empty() else "{")
+	out.append("[" if rows is Array else "{")
 	for i in range(count):
 		var row: Variant=_exit_row(rows,keys,i,roster)
 		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
@@ -1148,7 +1151,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			if helpers>0 and Time.get_ticks_msec()>=next_memory_check:
 				helpers=mini(helpers,_exit_helpers())
 				next_memory_check=Time.get_ticks_msec()+1000
-	out.append("]" if keys.is_empty() else "}")
+	out.append("]" if rows is Array else "}")
 	if not out.finish(): return false
 	guard["capture_json_wait_usec"]=int(guard.get("capture_json_wait_usec",0))+waited_usec
 	if archive_maps:
@@ -1340,7 +1343,8 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 				if not rows is Dictionary: continue
 			elif not rows is Array: continue
 			var count:int=rows.size()
-			if count<StreamCheckpoint.LARGE_ROWS: continue
+			# Compact NRZ3 needs both tables, including an empty observer book.
+			if count<StreamCheckpoint.LARGE_ROWS and not (guard["compact"] and key==Rows.KNOWLEDGE): continue
 			var keys: Array=[]
 			if rows is Dictionary:
 				keys=rows.keys()
@@ -1794,7 +1798,9 @@ func _prepare_primary_load(path: String) -> Dictionary:
 		var absolute:=ProjectSettings.globalize_path(candidate)
 		# Hash the physical NRZ2 frames as they are read, without a separate
 		# walk of an unchanged large file before the decode.
-		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge)
+		var histories:=HistorySnapshot.Restore.new()
+		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit)
+		histories.finish(opened.get("data",{}))
 		var digest: String=opened.get("digest","")
 		var parsed: Dictionary=opened.get("data",{})
 		if digest.length()!=64 or not _readable(parsed): continue

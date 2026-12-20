@@ -224,7 +224,9 @@ static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: in
 	if npc and action=="TRAIN": ControllerRules.record_training(p,day,fatigue,units)
 	# Every persistent profile keeps its own complete form/fatigue/recovery timeline.
 	var history: Array = s["history"]
-	history.append({"day":day,"action":action,"form":s["form"],"fatigue":fatigue,"strain":overload,"confidence":s["confidence"]})
+	var event: Dictionary[String,Variant]={"day":day,"action":action,"form":s["form"],"fatigue":fatigue,"strain":overload,"confidence":s["confidence"]}
+	if str(p.get("id","")).begins_with("npc_"): event.make_read_only()
+	history.append(event)
 
 # NPCs sleep overnight independently of FACEIT availability or club schedule.
 # The stamp prevents loading a save, an extra world refresh, or catch-up

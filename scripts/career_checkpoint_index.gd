@@ -67,7 +67,7 @@ static func publish(path: String, career: Dictionary, checkpoint: Dictionary) ->
 	var metadata := {"version":VERSION,"digest":checkpoint["digest"],"raw_bytes":checkpoint["raw_bytes"],"file_bytes":physical_size,"pages":pages,"matches":cold["index"]}
 	var raw := JSON.stringify(metadata,"",true,true).to_utf8_buffer()
 	if raw.is_empty() or raw.size()>MAX_INDEX_BYTES: return false
-	if OS.has_feature("compact_careers") or OS.get_environment(PACKED_INDEX_ENV)=="1": raw=_pack_index(raw)
+	if OS.get_environment(PACKED_INDEX_ENV)!="0": raw=_pack_index(raw)
 	var stage := path+SUFFIX+".tmp"
 	var output := FileAccess.open(stage,FileAccess.WRITE)
 	if output==null: return false

@@ -1,14 +1,23 @@
-# Compact checkpoint candidate
+# Compact career checkpoints
 
-The optional `compact_careers` export feature selects wider, independent NRZ3
-Zstandard frames for ordinary mature-career sections and engine compression level
-8 instead of 6. No new file format or native module is required. The ordinary
-build is unchanged; opening a career never rewrites it. A save is still staged,
-verified and atomically published; its prior backup remains a standalone file.
-Archives keep their existing page boundaries and index. No number, row, ID,
-field, order, date, detail or logical digest is removed or changed by framing.
-The setting changes how much unchanged input can be reused between checkpoints;
-it must not be enabled by default without measured load, exit and autosave costs.
+Desktop builds use independent 1.5 Mi-character Zstandard frames for NRZ3
+player rows. Other sections retain 512 Ki-character frames by default.
+The optional `compact_careers` export also widens ordinary sections and
+selects compression level 8 instead of 6. Indexed match pages retain their
+original boundaries. NRZ3 requires a large roster and a valid observer
+dictionary, which can be empty. Older plain JSON and NRZ1/2/3 saves remain
+readable. The primary and backup are each self-contained.
+
+NPC development and form producers seal individual history samples. Always
+replace the full row to correct a day. Active stats and the timeline arrays
+are still editable. Only the private loader converts validated JSON samples
+into sealed, string-keyed dictionaries. Unknown nested data stays on the
+deep-copy path. The reader joins preparation jobs even on a failed checksum.
+
+Run `tests/career_history_storage_test.gd` for a file-only measurement with
+128 profiles and 35 or 525 samples each. Snapshot bytes report the delta in
+Godot static memory while the snapshot is held. Load time includes preparing
+history for future saves. This fixture does not measure a calendar day.
 
 For a **disposable** editor QA project only, its `override.cfg` can emulate the
 export feature at engine startup (do not overwrite an existing user override):

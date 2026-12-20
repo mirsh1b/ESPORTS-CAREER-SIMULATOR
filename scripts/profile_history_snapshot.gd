@@ -1,0 +1,125 @@
+extends RefCounted
+
+# Development replaces a whole daily sample, including for late settlements.
+# Form only appends events. Keep both arrays mutable and private to each owner.
+const DIARIES := {"development":"history_v1","condition":"history"}
+
+# Only the disk owner submits freshly decoded, independent JSON profiles.
+# Always join even on a failed digest or a truncated later section. Workers
+# own detached batches; none can see the live roster or the growing array.
+class Restore:
+	# Only ordinary JSON leaves can be shared. A read-only parent alone says
+	# nothing about a nested dictionary, array or an imported custom field.
+	static func _scalar_fields(data: Dictionary) -> bool:
+		for key in data:
+			if not key is String or typeof(data[key])>TYPE_STRING: return false
+		return true
+
+	# Production samples have string-typed keys and are sealed by their
+	# producers. JSON cannot carry either property. Validate imported rows
+	# once before giving them that same in-memory representation.
+	static func _loaded_sample(row: Dictionary,previous: Variant) -> Dictionary:
+		for key in row:
+			if not key is String: return row
+			var cell: Variant=row[key]
+			if typeof(cell)<=TYPE_STRING: continue
+			if key not in ["attributes","maps"] or not cell is Dictionary or not _scalar_fields(cell): return row
+		var sample: Dictionary[String,Variant]={}
+		sample.assign(row)
+		for key in ["attributes","maps"]:
+			var value: Variant=sample.get(key)
+			if not value is Dictionary: continue
+			if previous is Dictionary and previous.is_read_only() and previous.get(key)==value:
+				sample[key]=previous[key]
+			else:
+				value.make_read_only()
+		sample.make_read_only()
+		return sample
+
+	# Only on the detached, parsed roster. Never freeze live caller-owned
+	# imports during a save, or affect the standalone JSON/NRZ readers.
+	static func seal_loaded(person: Dictionary) -> void:
+		for key in DIARIES:
+			var parent: Variant=person.get(key)
+			if not parent is Dictionary: continue
+			var rows: Variant=parent.get(DIARIES[key])
+			if not rows is Array or rows.is_read_only(): continue
+			var previous: Variant=null
+			for i in rows.size():
+				var row: Variant=rows[i]
+				if not row is Dictionary or row.is_read_only(): continue
+				previous=_loaded_sample(row,previous)
+				rows[i]=previous
+
+	var pending: Array[int]=[]
+	var received:=false
+
+	func submit(players: Array) -> void:
+		received=true
+		var prepare:=func(i: int):
+			if players[i] is Dictionary: seal_loaded(players[i])
+		if players.size()>=2 and OS.get_processor_count()>=4 and not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1:
+			if pending.size()>=3: WorkerThreadPool.wait_for_group_task_completion(pending.pop_front())
+			var group:=WorkerThreadPool.add_group_task(prepare,players.size(),mini(4,players.size()),false,"Career history")
+			if group>=0:
+				pending.append(group)
+				return
+		for i in players.size(): prepare.call(i)
+
+	func finish(parsed: Dictionary) -> void:
+		if not received and parsed.get("faceit_players") is Array: submit(parsed.faceit_players)
+		var generations: Variant=parsed.get("npc_generations")
+		if generations is Dictionary and generations.get("retired") is Dictionary:
+			submit(generations.retired.values())
+		for group in pending: WorkerThreadPool.wait_for_group_task_completion(group)
+		pending.clear()
+
+static func _copy_rows(rows: Array) -> Array:
+	var copy:=rows.duplicate()
+	for i in rows.size():
+		var row: Variant=rows[i]
+		if row is Dictionary and row.is_read_only() and row.get_typed_key_builtin()==TYPE_STRING: continue
+		if row is Dictionary or row is Array: copy[i]=row.duplicate(true)
+	return copy
+
+static func profile(person: Dictionary) -> Dictionary:
+	var source:=person.duplicate()
+	var histories: Dictionary={}
+	for key in DIARIES:
+		var parent: Variant=person.get(key)
+		if not parent is Dictionary: continue
+		var field: String=DIARIES[key]
+		var rows: Variant=parent.get(field)
+		if not rows is Array or rows.is_empty(): continue
+		histories[key]=rows
+		source[key]=parent.duplicate()
+		source[key][field]=[]
+	var owned:=source.duplicate(true)
+	for key in histories:
+		owned[key][DIARIES[key]]=_copy_rows(histories[key])
+	return owned
+
+static func career(source: Dictionary) -> Dictionary:
+	var players: Variant=source.get("faceit_players")
+	var generations: Variant=source.get("npc_generations")
+	var retired: Variant=generations.get("retired") if generations is Dictionary else null
+	var detached:=source.duplicate()
+	if players is Array: detached["faceit_players"]=[]
+	if retired is Dictionary:
+		detached["npc_generations"]=generations.duplicate()
+		detached["npc_generations"]["retired"]={}
+	var owned:=detached.duplicate(true)
+	if players is Array:
+		var roster: Array=players.duplicate()
+		for i in players.size(): roster[i]=_copy_person(players[i])
+		owned["faceit_players"]=roster
+	if retired is Dictionary:
+		var archive: Dictionary=retired.duplicate()
+		for id in retired: archive[id]=_copy_person(retired[id])
+		owned["npc_generations"]["retired"]=archive
+	return owned
+
+static func _copy_person(person: Variant) -> Variant:
+	if person is Dictionary: return profile(person)
+	if person is Array: return person.duplicate(true)
+	return person

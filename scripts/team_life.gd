@@ -1,4 +1,5 @@
 extends RefCounted
+const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const CombatInputSnapshot = preload("res://scripts/match_input_snapshot.gd")
 const AccountSuspicion=preload("res://scripts/identity_account_suspicion.gd")
 # Sessions use the common calendar and real match engine, never ranked Elo or official results.
@@ -494,7 +495,7 @@ static func _prepare_training_batch(c: Dictionary,t: Dictionary,day: int,duratio
 	for i in range(jobs.size()):
 		var job: Dictionary=jobs[i]
 		var person: Dictionary=job["person"]
-		job["before"]=person.duplicate(true)
+		job["before"]=HistorySnapshot.profile(person)
 		job.erase("person")
 	var results: Array=[]
 	results.resize(jobs.size())
@@ -652,6 +653,9 @@ static func _flush_scrims(c: Dictionary,p: Dictionary,pending: Array,queued: Arr
 static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=null,defer_settlement: bool=false,minute: int=TIME) -> Dictionary:
 	var p: Dictionary=state(c)["plan"]
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return {}
+	# Older saved plans predate the per-person end times. Only actual
+	# reservations below populate them, without replaying settled sessions.
+	if not p.has("ends"): p["ends"]={}
 	var world=load("res://scripts/faceit_world.gd")
 	var activity=load("res://scripts/npc_activity.gd")
 	var live: Array=world.live_ids(c)

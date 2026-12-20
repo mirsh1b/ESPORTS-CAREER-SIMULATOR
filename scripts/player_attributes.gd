@@ -1228,7 +1228,7 @@ static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
 			return {}
 		map_values[key] = clampf(float(map_value),0.0,100.0)
 	var current_ovr := snappedf(total / maxf(1.0,keys.size()),0.1)
-	return {
+	var sample: Dictionary[String,Variant] = {
 		"day":maxi(1,day),
 		"ovr":current_ovr,
 		"age":maxi(0,int(data.get("age",0))),
@@ -1243,6 +1243,7 @@ static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
 		"attributes":attribute_values,
 		"maps":map_values
 	}
+	return sample
 
 
 static func _normalize_history(data: Dictionary) -> Array:
@@ -1341,6 +1342,7 @@ static func record_history(profile: Dictionary, day: int = -1) -> void:
 				snapshot[field]=old
 			else:
 				block.make_read_only()
+		snapshot.make_read_only()
 	# Normal simulation advances chronologically: append in O(1). Only late
 	# settlements need a backwards insertion search to preserve sorted history.
 	if history.is_empty():

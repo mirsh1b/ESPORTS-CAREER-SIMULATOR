@@ -8,9 +8,9 @@ v1 JSON bytes with a pre-write round trip and a read-time length and digest chec
 Small or incompressible directories retain the old format. Corrupt or out-of-date
 indexes remain non-authoritative; the career is loadable without them.
 
-This path defaults off. To exercise it on an isolated test career, enable
-`NR_EXPERIMENT_COMPACT_INDEX=1` in its process or export the `compact_careers`
-feature. The new reader accepts both directory representations. Old binaries
+The writer tries compression by default from 64 KiB and requires at least
+12.5% savings after encoding. Set `NR_EXPERIMENT_COMPACT_INDEX=0` for
+an uncompressed control run. The new reader accepts both directory representations. Old binaries
 can still load the independent primary and `.bak`; they ignore the new optional
 v2 directory and use the normal fallback rather than indexed cold history reads.
 Report any reduction in **index / folder** bytes separately from primary save size.

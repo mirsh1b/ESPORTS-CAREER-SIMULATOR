@@ -1,4 +1,5 @@
 extends RefCounted
+const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const LinkConnections = preload("res://scripts/link_faceit_connections.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
@@ -203,7 +204,7 @@ static func replace(c: Dictionary, slot: int, day: int, reason: String = "") -> 
 	p["retirement_reason"]="CATALOG_REMOVED" if reason=="CATALOG_REMOVED" else ("INJURY" if medical else "CAREER_END")
 	if reason!="CATALOG_REMOVED": _news(c,p,day,("%s завершил карьеру после тяжёлой травмы." if medical else "%s завершил карьеру.") % p["name"],"RETIREMENT")
 	LinkConnections.cancel_pending(c,id)
-	var archived_person := p.duplicate(true)
+	var archived_person := HistorySnapshot.profile(p)
 	LinkConnections.strip_account_consent(archived_person)
 	s["retired"][id] = archived_person
 	s["pending_retirements_v2"].erase(id)

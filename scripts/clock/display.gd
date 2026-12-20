@@ -25,7 +25,7 @@ func refresh_clock(refresh_faceit_population: bool=true) -> void:
 			if nav_button.disabled!=disabled: nav_button.disabled=disabled
 	if ui.active_page=="MENU" and is_instance_valid(ui.page_container):
 		var return_button := ui.page_container.find_child("SettingsReturnToMenu",true,false) as Button
-		var exit_locked: bool = navigation_locked or ui.clock_step_active or ui.closing_career
+		var exit_locked: bool = navigation_locked or ui.clock_step_active or ui.closing_career or ui.close_requested or ui._close_save_failed
 		if is_instance_valid(return_button) and return_button.disabled!=exit_locked:
 			return_button.disabled=exit_locked
 	ui._refresh_calendar_dashboard(s,ui.morning_start_stamp<0)

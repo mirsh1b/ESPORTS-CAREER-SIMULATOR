@@ -170,8 +170,13 @@ func _run() -> void:
 					await press("PageSection_"+section)
 					await measure("stats-"+section.to_lower())
 				await press("PageSection_SUMMARY")
-			if page in ["TOURNAMENTS","MENU","AWARDS"]:
-				var key: String = {"TOURNAMENTS":"TournamentWorkspaceTabs","MENU":"CareerSettingsTabs","AWARDS":"AnnualAwardsTabs"}[page]
+			if page=="MENU":
+				for id in ["MenuDisplayMode","MenuAutosaveInterval","MenuAnimations","MenuMasterVolume","TrackPicker","MenuApplySettings","SettingsReturnToMenu","SettingsQuitGame"]:
+					var control := game.page_container.find_child(id,true,false) as Control
+					assert(is_instance_valid(control) and control.is_visible_in_tree(),id)
+					assert(game.page_scroll.get_global_rect().encloses(control.get_global_rect()),id)
+			if page in ["TOURNAMENTS","AWARDS"]:
+				var key: String = {"TOURNAMENTS":"TournamentWorkspaceTabs","AWARDS":"AnnualAwardsTabs"}[page]
 				var tabs := game.find_child(key,true,false) as TabContainer
 				assert(tabs!=null)
 				for index in range(tabs.get_tab_count()):

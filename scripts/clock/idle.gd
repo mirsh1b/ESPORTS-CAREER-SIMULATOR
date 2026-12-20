@@ -284,9 +284,8 @@ func draw_idle_minute() -> void:
 	var pending := _minute_committed-_minute_shown
 	if pending<=0: return
 	var now := Time.get_ticks_usec()
-	var eager: bool = ui._ordinary_eager_paint_opt_in and ui.clock_speed==ClockRates.CLOCK_MAX_SPEED
 	var limit:=IdleDisplayEnvelope.MAX_QUEUE if ui.clock_speed==ClockRates.CLOCK_MAX_SPEED else IDLE_DISPLAY_BATCH
-	if not eager and pending<=limit and now<_minute_next_us: return
+	if pending<=limit and now<_minute_next_us: return
 	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
 	# it must not produce a burst of overdue numbers on successive frames.
 	var late := now-_minute_next_us
@@ -295,7 +294,7 @@ func draw_idle_minute() -> void:
 	_minute_next_us=now+spacing-carry
 	# This is a bounded presentation step, not a limit on the next
 	# authority transaction or on the exact position shown after Pause.
-	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,limit,eager)
+	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,limit)
 
 	var day := floori(float(_minute_shown)/1440.0)+1
 	var minute := posmod(_minute_shown,1440)

@@ -112,7 +112,6 @@ class ClockUI extends Control:
 	var close_requested := false
 	var _player_boundary_pending := false
 	var role_choice_window: Control
-	var _ordinary_eager_paint_opt_in := false
 	var clock_controls = self
 	var active_page := ""
 	var last := -1

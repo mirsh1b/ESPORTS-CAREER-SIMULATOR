@@ -2,6 +2,7 @@ extends RefCounted
 const MatchIdentity = preload("res://scripts/identity_match_session.gd")
 const CombatSnapshot = preload("res://scripts/match_input_snapshot.gd")
 const RankedPolicy = preload("res://scripts/ranked_search_policy.gd")
+const LiveBand = preload("res://scripts/ranked_live_band.gd")
 const CSMeta = preload("res://scripts/cs_meta.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
 const NPCParties = preload("res://scripts/npc_parties.gd")
@@ -39,6 +40,7 @@ var round_worker_limit := 0
 # Diagnostic A/B switch; affects dispatch only, not the clock or a match.
 var coalesce_cpu_rounds := OS.get_environment("NR_LIVE_CPU_SHARDS")!="0"
 var transfer_owned_offers := OS.get_environment("NR_LIVE_OWNED_OFFERS")!="0"
+var index_ordinary_anchors := OS.get_environment("NR_LIVE_ELO_BAND_INDEX")=="1"
 var fuse_zero_round_boot := OS.get_environment("NR_LIVE_FUSE_BOOT")!="0"
 var _cpu_shard_groups := 0
 var _cpu_shard_rounds := 0
@@ -587,11 +589,15 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var attempted: Dictionary = {}
 	var anchors := World.ranked_anchors(career,candidates,duo_loans,absolute,explicit_groups,entry_view)
 	var cursor := 0
+	var failed_reads:=0
+	var band: LiveBand.AnchorIndex=null
 	# A successful invitation only removes complete groups. Unaffected
 	# anchors retain their exact age and tie order for this poll. Rebuild
 	# only after a refusal, when LFG.prune can dissolve a queued party.
 	while ready.size()>=10 and cursor<anchors.size():
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			band=null
+			failed_reads=0
 			# Calendar.advance awaits this entire continuation before committing
 			# its next minute. No yield between invitation and publication.
 			await tree.process_frame
@@ -605,8 +611,17 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		attempts+=1
 		var rng := RandomNumberGenerator.new()
 		rng.seed = ("%d/%d/%d/%s" % [absolute,int(s["serial"]),attempts,str(search["key"])]).hash()
-		var assembled := World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view)
-		if assembled.is_empty(): continue
+		# A sparse poll can reject dozens of single anchors before the next
+		# invitation. Build once on the second attempt, never for a one-off
+		# success. All timestamps, mutations and controller routes stay live.
+		if index_ordinary_anchors and failed_reads==1 and explicit_groups.is_empty() and duo_loans.is_empty():
+			band=LiveBand.prepare(candidates,entry_view,absolute,Accounts.owner_id)
+		var assembled := World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view,true,{},band)
+		if assembled.is_empty():
+			failed_reads+=1
+			continue
+		band=null
+		failed_reads=0
 		var selected: Array=assembled["ours"]+assembled["theirs"]
 		var controller_match := selected.any(func(person): return str(person["id"])=="you")
 		var owners: Dictionary={}

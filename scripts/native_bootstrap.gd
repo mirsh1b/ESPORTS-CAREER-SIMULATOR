@@ -70,6 +70,8 @@ func _init() -> void:
 		attributes.native_growth_enabled=ClassDB.class_has_method(&"NRNativeCoreV1",&"grow_attributes")
 		var training = load("res://scripts/npc_training_plan.gd")
 		training.native_motivation_enabled=true
+		var calendar_time=load("res://scripts/life_activity_time.gd")
+		calendar_time.native_queries_enabled=calendar_time.native_available()
 		var rounds = load("res://scripts/native_faceit_round.gd")
 		rounds.enabled=true
 		# Experimental DM remains off in ordinary releases until parity and

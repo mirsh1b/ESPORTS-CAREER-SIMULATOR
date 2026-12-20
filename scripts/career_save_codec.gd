@@ -11,6 +11,12 @@ const TABLE_MAGIC := "NRZ3"
 # and neither can occur unescaped inside a compact JSON string.
 const FIELD_SEPARATOR := ",\t"
 const Rows = preload("res://scripts/career_row_codec.gd")
+const VerifiedReadPipe = preload("res://scripts/career_verified_read_pipe.gd")
+const NativeArchiveRead = preload("res://scripts/career_native_archive_read.gd")
+const ArchiveLiterals = preload("res://scripts/career_archive_literal_read.gd")
+const READ_PIPE_ENV := "NR_EXPERIMENT_LOAD_FRAME_PIPE"
+const READ_PIPE_MIN_BYTES := 16 * 1024 * 1024
+const SHORT_ROW_TAIL := 32 * 1024
 
 const CHUNK_BYTES := 8 * 1024 * 1024
 # Format selection threshold, not a save limit. Avoid a giant monolithic
@@ -193,7 +199,6 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var magic:=header.slice(0,4).get_string_from_ascii()
 	if not chunked(magic): return {}
 	var tables:=magic==TABLE_MAGIC
-	var batches: Dictionary={}
 	# FileAccess writes this format little-endian; hash the original header,
 	# not an encoding reconstructed from interpreted values.
 	var total:=header.decode_u64(4)
@@ -202,6 +207,28 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if physical!=null and physical.update(header)!=OK: return {}
 	var ctx:=HashingContext.new()
 	if not start_digest(ctx,tables): return {}
+	# Keep inexpensive/identity-only reads and the serial reference available.
+	# Starting a helper never transfers ownership unless Thread.start succeeds.
+	var pipe: VerifiedReadPipe
+	if not identity_only and total>=READ_PIPE_MIN_BYTES and OS.get_environment(READ_PIPE_ENV)=="1" and not OS.has_feature("web") and OS.get_processor_count()>=2:
+		var candidate:=VerifiedReadPipe.new()
+		if candidate.start_read(file,file_bytes-HEADER_BYTES,total,CHUNK_BYTES,physical,ctx): pipe=candidate
+	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe)
+	# Parser returns on *every* malformed shape; don't leave a bounded worker
+	# waiting on backpressure or using a file/digest that fallback might reuse.
+	if pipe!=null:
+		var verified_end:=pipe.stop_and_join()
+		if OS.get_environment("NR_TRACE_LOAD_FRAME_PIPE")=="1":
+			print("VERIFIED RESTORE PIPE | frames=",pipe.decoded_frames," bytes=",pipe.decoded_bytes," largest_packet=",pipe.largest_packet," complete=",verified_end)
+		if not verified_end: return {}
+	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
+	return result
+
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe) -> Dictionary:
+	var literals: ArchiveLiterals
+	var native_archive:=not identity_only and NativeArchiveRead.enabled()
+	var use_literals:=not native_archive and tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
+	var batches: Dictionary={}
 	var remaining:=total
 	var physical_left:=file_bytes-HEADER_BYTES
 	var result: Dictionary={}
@@ -213,20 +240,27 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var previous_size:=0
 	var failed_boundaries:=0
 	while remaining>0:
-		if physical_left<8: return {}
-		var frame_header:=file.get_buffer(8)
-		if frame_header.size()!=8: return {}
-		var count:=frame_header.decode_u32(0)
-		var stored:=frame_header.decode_u32(4)
-		if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
-		var payload_size:=count if stored==0 else stored
-		if payload_size>physical_left-8: return {}
-		physical_left-=8+payload_size
-		var block:=file.get_buffer(payload_size)
-		if block.size()!=payload_size: return {}
-		if physical!=null and (physical.update(frame_header)!=OK or physical.update(block)!=OK): return {}
-		if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
-		if block.size()!=count or ctx.update(block)!=OK: return {}
+		var count: int
+		var block: PackedByteArray
+		if pipe!=null:
+			block=pipe.next_block()
+			count=block.size()
+			if count==0: return {}
+		else:
+			if physical_left<8: return {}
+			var frame_header:=file.get_buffer(8)
+			if frame_header.size()!=8: return {}
+			count=frame_header.decode_u32(0)
+			var stored:=frame_header.decode_u32(4)
+			if count<=0 or count>CHUNK_BYTES or count>remaining or stored<0 or stored>=count: return {}
+			var payload_size:=count if stored==0 else stored
+			if payload_size>physical_left-8: return {}
+			physical_left-=8+payload_size
+			block=file.get_buffer(payload_size)
+			if block.size()!=payload_size: return {}
+			if physical!=null and (physical.update(frame_header)!=OK or physical.update(block)!=OK): return {}
+			if stored>0: block=block.decompress(count,FileAccess.COMPRESSION_ZSTD)
+			if block.size()!=count or ctx.update(block)!=OK: return {}
 		remaining-=count
 		if progress.is_valid(): progress.call("sections",total-remaining,total)
 		if first:
@@ -242,16 +276,31 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 			if split>=0:
 				if split==0 or part[split-1]!=44: return {}
 				var prefix:=('{"'+current_key+'":'+("[" if current_key==Rows.PLAYERS else "{")).to_ascii_buffer()
-				var batch:=part.slice(0,split-1)
-				batch.append(93 if current_key==Rows.PLAYERS else 125)
-				batch.append(125)
+				var batch: PackedByteArray
+				var close:=93 if current_key==Rows.PLAYERS else 125
+				if pipe!=null and part.size()-split-1<=SHORT_ROW_TAIL:
+					# Both hashes have already consumed these exact bytes. Copy
+					# the short incomplete suffix, not a ~0.5 MiB completed head.
+					prefix.append_array(part.slice(split+1))
+					if part.resize(split+1)!=OK: return {}
+					part[split-1]=close
+					part[split]=125
+					batch=part
+				else:
+					batch=part.slice(0,split-1)
+					batch.append(close)
+					batch.append(125)
+					prefix.append_array(part.slice(split+1))
 				if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only): return {}
-				prefix.append_array(part.slice(split+1))
 				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
 			part.append(125)
-			var tail:=_parse_fragment(part)
+			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
+			if tail.is_empty() and literals!=null and literals.leaf_count()>0:
+				part=literals.original_bytes(part,true)
+				literals=null
+				tail=_parse_fragment(part)
 			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches): return {}
 			part=PackedByteArray()
 			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
@@ -260,6 +309,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		if part.size()==1:
 			current_key=_frame_field(block,0)
 			if current_key.is_empty(): return {}
+			if use_literals and current_key==ArchiveLiterals.FIELD: literals=ArchiveLiterals.new()
 		# NRZ3 has unambiguous seams, even when archived page IDs sort
 		# after the parent field. Only NRZ2 needs the short-frame heuristic.
 		var quote:=2 if tables else 1
@@ -267,7 +317,13 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 			var next_key:=_frame_field(block,quote)
 			if not next_key.is_empty() and next_key>current_key and (tables or _short_section_frame(part,previous_size)):
 				part.append(125)
-				var section:=_parse_fragment(part)
+				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
+				if section.is_empty() and literals!=null and literals.leaf_count()>0:
+					# Even when an unusual nested frame looked like a field seam,
+					# continue with ORIGINAL unsplit bytes after the stock retry.
+					part=literals.original_bytes(part,true)
+					literals=null
+					section=_parse_fragment(part)
 				if not section.is_empty():
 					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches): return {}
 					# Release the raw bytes before restoring shared references.
@@ -278,7 +334,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 					# owned frame starts with the comma at the verified seam,
 					# so replace it with a fragment brace without two copies.
 					block[0]=123
-					part=block
+					literals=ArchiveLiterals.new() if use_literals and next_key==ArchiveLiterals.FIELD else null
+					part=literals.compact_block(block,0) if literals!=null else block
 					current_key=next_key
 					previous_size=count
 					failed_boundaries=0
@@ -286,11 +343,30 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 				part.resize(part.size()-1)
 				failed_boundaries+=1
 				if failed_boundaries>8: return {}
-		part.append_array(block)
+		part.append_array(literals.compact_block(block,part.size()) if literals!=null else block)
+		if literals!=null and literals.must_replay():
+			# Includes original marker text/Unicode escapes first encountered
+			# in a later frame: release speculative strings immediately.
+			part=literals.original_bytes(part,true)
+			literals=null
 		previous_size=count
 	if tables and (not batches.is_empty() or not seen.has_all(Rows.FIELDS)): return {}
-	if not closed or physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
+	if not closed or (pipe==null and physical_left!=0): return {}
 	return result
+
+# Original bytes are retained through a native decline: legacy/unusual JSON
+# still goes through exactly the same decoder, never a partial new result.
+static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool) -> Dictionary:
+	if native_archive and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.MIN_BYTES:
+		var parsed:=NativeArchiveRead.try_parse(part)
+		if not parsed.is_empty(): return parsed
+	return _parse_fragment(part)
+
+static func _try_archive_literals(literals: ArchiveLiterals,part: PackedByteArray) -> Dictionary:
+	var data:=literals.try_parse(part,_parse_fragment)
+	if OS.get_environment("NR_TRACE_LOAD_FRAME_PIPE")=="1" and literals.leaf_count()>0:
+		print("ARCHIVE LITERAL RESTORE | leaves=",literals.leaf_count()," bytes=",literals.captured_bytes," projected=",literals.projected)
+	return data
 
 # Verify disk contents without decoding a second giant JSON string or parsing
 # a second career dictionary. Plain JSON and NRZ1 use identical UTF-8 digests.

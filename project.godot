@@ -47,9 +47,18 @@ rendering_device/fallback_to_d3d12=true
 rendering_device/fallback_to_opengl3=true
 environment/defaults/default_clear_color=Color(0.035, 0.055, 0.098, 1)
 
+[career_storage]
+; Opt-in compact checkpoint profile. Old releases can still read the resulting
+; independent NRZ3 primary and backup; no save is rewritten on Continue.
+dense_frames=false
+dense_frames.compact_careers=true
+
 [compression]
 ; Stronger lossless Zstandard compression for background checkpoints.
 formats/zstd/compression_level=6
+; Godot reads this when the engine starts, not each time a frame is encoded.
+; Only a build explicitly exported with the compact_careers feature opts in.
+formats/zstd/compression_level.compact_careers=8
 
 [debug]
 file_logging/enable_file_logging=true

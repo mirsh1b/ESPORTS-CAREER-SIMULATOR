@@ -1107,7 +1107,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
 			var job:=StreamCheckpoint.RowJob.new()
 			job.field=field
-			job.borrowed=row
+			job.borrowed.append(row)
 			job.task=WorkerThreadPool.add_task(job.run,true,"Career JSON row")
 			if job.task>=0:
 				jobs.append(job)
@@ -1122,9 +1122,11 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			var wait_started:=Time.get_ticks_usec()
 			var joined:=WorkerThreadPool.wait_for_task_completion(pending.task)
 			waited_usec+=Time.get_ticks_usec()-wait_started
-			if joined==OK:
-				part=pending.json
-				completed+=1
+			# RowJob also handles row batches in the detached writer. This
+			# paused helper owns exactly one input and must return one result.
+			if joined==OK and pending.encoded.size()==1:
+				part=pending.encoded[0]
+				if not part.is_empty(): completed+=1
 			if part.is_empty():
 				# No await since dispatch: the original paused row is still current.
 				helpers=0

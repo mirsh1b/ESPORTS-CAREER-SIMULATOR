@@ -379,12 +379,13 @@ bool arrival_hour(const double* p,int64_t n,PackedOutput& out){
     return true;
 }
 
+#include "live_phase_bank.inc"
 void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
     if(argc!=2||type(args[0])!=INT||type(args[1])!=F64){finish();return;}
     int64_t op=0;to_type(INT)(&op,const_cast<void*>(args[0]));Value data(F64,args[1]);auto n=size(data.ptr());
-    if(n<=0||n>1000000||op<0||op>8){finish();return;}
+    if(n<=0||n>1000000||op<0||(op>8&&op!=nr_live_phase::op)){finish();return;}
     // Validate shape before allocating. Every valid operation has an exact
     // result length; allocate once and write the final packed array in place.
     int64_t capacity=0;
@@ -398,6 +399,7 @@ void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVarian
         case 6: if(n>=8&&(n-1)%7==0)capacity=(n-1)/7;break;
         case 7: if(n>=28&&n%28==0)capacity=(n/28)*20;break;
         case 8: if(n>=3&&n<=65538)capacity=(n-2)*9;break;
+        case nr_live_phase::op: if(n==nr_live_phase::input_words)capacity=nr_live_phase::output_words;break;
         default: break;
     }
     if(capacity<=0){finish();return;}
@@ -407,7 +409,7 @@ void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVarian
     double* dest=f_write(result.ptr(),0);
     if(!p||!dest){reject();return;}
     PackedOutput out{dest,static_cast<size_t>(capacity)};
-    bool ok=op==0?balance(p,n,out):op==1?ranked(p,n,out):op==2?motivation(p,n,out):op==3?powers(p,n,out):op==4?daily_profile(p,n,out):op==5?growth(p,n,out):op==6?rating_batch(p,n,out):op==7?growth_batch(p,n,out):arrival_hour(p,n,out);
+    bool ok=op==nr_live_phase::op?nr_live_phase::compute(p,n,out):op==0?balance(p,n,out):op==1?ranked(p,n,out):op==2?motivation(p,n,out):op==3?powers(p,n,out):op==4?daily_profile(p,n,out):op==5?growth(p,n,out):op==6?rating_batch(p,n,out):op==7?growth_batch(p,n,out):arrival_hour(p,n,out);
     if(!ok||!out.complete()){reject();return;}
     finish();
 }
@@ -426,6 +428,7 @@ bool get_number(GDExtensionConstVariantPtr v,double &number){
     return false;
 }
 bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr args[]={key};dict_has(dict,args,&found,1);return found!=0;}
+#include "calendar_intervals.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -453,6 +456,9 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
     }
     Value empty(F64);destroy(ret);from_type(F64)(ret,empty.ptr());
 }
+#include "dm_scope_frontier.inc"
+#include "official_maps.inc"
+#include "archive_cold_section.inc"
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     if(argc==0){
@@ -498,16 +504,36 @@ void init(void*,GDExtensionInitializationLevel level){
     GDExtensionClassMethodArgumentMetadata meta[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE};
     GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call_compute;mi.method_flags=GDEXTENSION_METHOD_FLAG_NORMAL|GDEXTENSION_METHOD_FLAG_STATIC;mi.has_return_value=true;mi.return_value_info=&r;mi.argument_count=2;mi.arguments_info=args;mi.arguments_metadata=meta;
     register_method(library,class_name.ptr(),&mi);
+    if(nr_calendar::init(builtin)){
+        Name name("calendar_interval_query"),rows("rows"),kind("query"),at("at"),arg("argument"),limit("limit");
+        GDExtensionPropertyInfo rr=prop(INT,out),params[]={prop(nr_calendar::ARR,rows),prop(INT,kind),prop(INT,at),prop(INT,arg),prop(INT,limit)};
+        constexpr auto int64=GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64;
+        GDExtensionClassMethodArgumentMetadata args_meta[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,int64,int64,int64,int64};
+        auto q=mi;q.name=name.ptr();q.call_func=nr_calendar::call;q.return_value_info=&rr;q.return_value_metadata=int64;
+        q.argument_count=5;q.arguments_info=params;q.arguments_metadata=args_meta;
+        register_method(library,class_name.ptr(),&q);
+    }
     Name grow("grow_attributes"),attr_name("attributes"),caps_name("caps"),param_name("params");
     GDExtensionPropertyInfo growth_args[]={prop(DICT,attr_name),prop(DICT,caps_name),prop(F64,param_name)};
     GDExtensionClassMethodArgumentMetadata growth_meta[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE};
     mi.name=grow.ptr();mi.call_func=call_growth_dict;mi.argument_count=3;mi.arguments_info=growth_args;mi.arguments_metadata=growth_meta;
     register_method(library,class_name.ptr(),&mi);
+    nr_dm_frontier::register_frontier(register_method,hint.ptr());
+    if(official_maps::setup(builtin)){
+        Name check("official_maps_all_valid_v1"),maps_name("maps"),today_name("today");
+        auto result=prop(official_maps::BOOL_T,out);
+        GDExtensionPropertyInfo params[]={prop(official_maps::ARR,maps_name),prop(INT,today_name)};
+        GDExtensionClassMethodArgumentMetadata kinds[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64};
+        auto record=mi;record.name=check.ptr();record.call_func=official_maps::call;
+        record.return_value_info=&result;record.argument_count=2;record.arguments_info=params;record.arguments_metadata=kinds;
+        register_method(library,class_name.ptr(),&record);
+    }
+    archive_cold_v1::register_method(register_method,builtin,empty,hint);
     Name probe("cuda_driver_probe");
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
     register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
 }
-void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
+void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)

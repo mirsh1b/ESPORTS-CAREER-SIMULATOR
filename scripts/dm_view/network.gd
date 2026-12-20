@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 
 # Public paths on the connected server. Built only for the occupied server,
 # never in background combat or in the viewport. No simulation RNG.
@@ -548,7 +549,35 @@ func _rejoin(actor,link: Vector2,step: float) -> Vector2:
 const ROOM := 0.79
 const CLEARANCE := 0.57
 
+var _traffic:=PackedFloat64Array()
+
+func begin_walk(peers: Array) -> void:
+	_traffic.resize(6+peers.size()*8)
+	_traffic[5]=ROOM*ROOM
+	for actor in peers: update_walk(actor)
+
+func update_walk(actor) -> void:
+	var at:=6+int(actor.slot)*8
+	var forward:=Vector2.from_angle(actor.course)
+	_traffic[at]=actor.pos.x
+	_traffic[at+1]=actor.pos.y
+	_traffic[at+2]=actor.before.x
+	_traffic[at+3]=actor.before.y
+	_traffic[at+4]=int(actor.life!=0 and actor.down<=0)
+	_traffic[at+5]=actor.salt
+	_traffic[at+6]=forward.x
+	_traffic[at+7]=forward.y
+
+func end_walk() -> void:
+	_traffic.clear()
+
 func _permitted(actor,point: Vector2,peers: Array) -> bool:
+	if not _traffic.is_empty():
+		_traffic[0]=actor.slot
+		_traffic[1]=point.x
+		_traffic[2]=point.y
+		var check:=SimBatch.run([_traffic],[SimBatch.COLLISION])
+		if check.size()==1: return check[0]==1
 	for other in peers:
 		if actor==other or other.life==0 or other.down>0: continue
 		var start: Vector2 = actor.before-other.before
@@ -595,18 +624,30 @@ func walk(actor, peers: Array, dt: float) -> void:
 	var perpendicular := direction.orthogonal()
 	var bias := 0.0
 	var separation := 1.0
-	for other in peers:
-		if actor==other or other.life==0 or other.down>0.0: continue
-		var difference: Vector2 = actor.pos-other.pos
-		var d := difference.length_squared()
-		if d>=4.0 or not plan.clear(actor.pos,other.pos): continue
-		var side := difference.dot(perpendicular)
-		var behind := difference.dot(direction)<0.0
-		if behind and absf(side)<0.68: separation = minf(separation,0.42+0.14*d)
-		if absf(side)<0.04:
-			var opposite := direction.dot(Vector2.from_angle(other.course))<0.0
-			side = 0.04 if opposite or actor.salt>other.salt else -0.04
-		bias += signf(side)*(4.0-d)*(0.32 if behind else 0.09)
+	var steering:=PackedFloat64Array()
+	if not _traffic.is_empty():
+		_traffic[0]=actor.slot
+		_traffic[1]=direction.x
+		_traffic[2]=direction.y
+		_traffic[3]=perpendicular.x
+		_traffic[4]=perpendicular.y
+		steering=SimBatch.run([_traffic,plan.ray_packet()],[SimBatch.STEER])
+	if steering.size()==2:
+		bias=steering[0]
+		separation=steering[1]
+	else:
+		for other in peers:
+			if actor==other or other.life==0 or other.down>0.0: continue
+			var difference: Vector2 = actor.pos-other.pos
+			var d := difference.length_squared()
+			if d>=4.0 or not plan.clear(actor.pos,other.pos): continue
+			var side := difference.dot(perpendicular)
+			var behind := difference.dot(direction)<0.0
+			if behind and absf(side)<0.68: separation = minf(separation,0.42+0.14*d)
+			if absf(side)<0.04:
+				var opposite := direction.dot(Vector2.from_angle(other.course))<0.0
+				side = 0.04 if opposite or actor.salt>other.salt else -0.04
+			bias += signf(side)*(4.0-d)*(0.32 if behind else 0.09)
 	var steer := (direction+perpendicular*clampf(bias,-1.2,1.2)).normalized()
 	var pace: float = actor.speed*(1.07 if actor.profile==PRESS else (0.90 if actor.profile==WAIT else 1.0))
 	pace *= separation*lerpf(1.0,0.31,smoothstep(0.49,2.01,absf(turn)))

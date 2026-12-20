@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 const Special = preload("res://scripts/special_npc.gd")
 
 const Activity = preload("res://scripts/npc_activity.gd")
@@ -763,18 +764,22 @@ static func in_window(minute: int,window: Vector2i) -> bool:
 
 # faceit_clear is only the immediately preceding negative check in the
 # same synchronous admission scan. Retention/forecast callers recheck.
-static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,faceit_clear: bool = false,fixtures: Activity.FixtureView = null) -> bool:
+static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,faceit_clear: bool = false,fixtures: Activity.FixtureView = null,known_kind: String = "") -> bool:
 	if Activity.cup_overlaps(p,day,minute,WINDOW): return false
 	if not faceit_clear and Activity.faceit_busy(c,str(p.get("id","")),busy_index): return false
-	if npc_minutes(p,day)>=NPC_DM_LIMIT or Injuries.blocked(p,day) or Activity.personal_busy(p,day,minute) or Activity.aim_busy(p,day,minute):
+	if npc_minutes(p,day)>=NPC_DM_LIMIT or Injuries.blocked(p,day): return false
+	# These checks update the activity ledger, never the NPC's age, team,
+	# development or career direction. Do not retain the category after return.
+	if SimBatch.enabled and known_kind.is_empty(): known_kind=Activity.category(p)
+	if Activity.personal_busy(p,day,minute,known_kind) or Activity.aim_busy(p,day,minute):
 		return false
 	if not Activity.commitment(c,p,day,minute,false,false,fixtures).is_empty(): return false
 	# Reuse this exact negative reservation check. Retired/empty profiles
 	# and all subsequent availability checks still run in routine_status.
-	var status := Activity.routine_status(c,p,day,minute,false,true,false,true,fixtures)
+	var status := Activity.routine_status(c,p,day,minute,false,true,false,true,fixtures,null,false,known_kind)
 	if minute>=19*60 and minute<21*60 and status not in ["ONLINE"] and camp_for(c,p,day):
 		return false
-	if Activity.category(p) not in Activity.PRO_KINDS:
+	if (Activity.category(p) if known_kind.is_empty() else known_kind) not in Activity.PRO_KINDS:
 		if status in ["ONLINE","TRAINING"]:
 			# DM is one kind of individual mechanical practice, not a second
 			# simultaneous FACEIT match. Team practice and real duties still win.
@@ -881,7 +886,7 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			_dm_route_totals["roster_prefilter_legacy"]=int(_dm_route_totals.get("roster_prefilter_legacy",0))+1
 	if profile_enabled:
 		profile["availability_checks"] = int(profile.get("availability_checks",0))+1
-	if not dm_available(c,p,day,minute,busy_index,faceit_clear,fixtures):
+	if not dm_available(c,p,day,minute,busy_index,faceit_clear,fixtures,category if SimBatch.enabled else ""):
 		return false
 	if camp and Activity.routine_status(c,p,day,minute,false,false,false,false,fixtures) in ["ONLINE"]:
 		return true
@@ -1149,9 +1154,21 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	var population := players.size()
 	if routes.is_empty():
 		routes=[[],[],[]]
-		for slot in range(population):
-			if tree!=null and slot%32==0 and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+		var next_slot:=0
+		var use_batch:=SimBatch.enabled and population>=32
+		var skip: Dictionary={} if indexed else forbidden
+		var current: Dictionary={} if indexed else by_id
+		while next_slot<population:
+			if tree!=null and next_slot%32==0 and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
 				slice_start=await _roster_checkpoint(tree,slice_start)
+			if use_batch:
+				var stop:=mini(population,next_slot+256)
+				if SimBatch.route_span(players,camp_maps,skip,current,routes,next_slot,stop):
+					next_slot=stop
+					continue
+				use_batch=false
+			var slot:=next_slot
+			next_slot+=1
 			var p: Dictionary = players[slot]
 			var id := str(p["id"])
 			if not indexed:
@@ -1231,18 +1248,35 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			# the first matching slot at/after it, then wrap in the same order.
 			var route: Array=routes[index]
 			var route_cursor := route.bsearch(offset)
+			var filter_route:=SimBatch.enabled and indexed_busy and route.size()>=32
+			var paid_accounts: Variant=c.get("skin_market",EMPTY_RECORD).get("npc",EMPTY_RECORD)
+			var accepted:=PackedFloat64Array()
+			var first:=-1
+			var next:=1
+			var last:=0
 			for j in range(route.size()+camp_count):
 				if rows.size()>=fill_target:
 					break
 				if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
 					slice_start=await _roster_checkpoint(tree,slice_start)
+					last=0 # discard speculative decisions on every yield
+					paid_accounts=c.get("skin_market",EMPTY_RECORD).get("npc",EMPTY_RECORD)
 				# Camp priority is a separate pass. Keep its ordinary second
 				# chance at the same wrapped slot and re-read mutable state.
 				var slot := -1
 				if j>=camp_count:
 					if route_cursor==route.size(): route_cursor=0
+					if filter_route and j>=last:
+						first=j
+						last=mini(j+64,route.size()+camp_count)
+						next=1
+						accepted=SimBatch.run(players,[SimBatch.ADMISSION,route,route_cursor,last-j,day,bucket,NPC_DM_LIMIT,int(rows.size()>=public_limit),used,already_here,busy_index,paid_accounts])
+						if accepted.is_empty(): filter_route=false
 					slot=int(route[route_cursor])
 					route_cursor+=1
+					if filter_route:
+						if next>=accepted.size() or int(accepted[next])!=j-first: continue
+						next+=1
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
 				if used.has(id) or already_here.has(id): continue

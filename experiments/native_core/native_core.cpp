@@ -1,3 +1,7 @@
+#include <vector>
+#include <string>
+#include <unordered_set>
+#include <bit>
 #include "gdextension_interface.h"
 #include <algorithm>
 #include <array>
@@ -429,6 +433,7 @@ bool get_number(GDExtensionConstVariantPtr v,double &number){
 }
 bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr args[]={key};dict_has(dict,args,&found,1);return found!=0;}
 #include "calendar_intervals.inc"
+#include "simulation_batches.inc"
 #include "faceit_presence.inc"
 #include "faceit_growth.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
@@ -507,6 +512,13 @@ void init(void*,GDExtensionInitializationLevel level){
     GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call_compute;mi.method_flags=GDEXTENSION_METHOD_FLAG_NORMAL|GDEXTENSION_METHOD_FLAG_STATIC;mi.has_return_value=true;mi.return_value_info=&r;mi.argument_count=2;mi.arguments_info=args;mi.arguments_metadata=meta;
     register_method(library,class_name.ptr(),&mi);
     if(nr_calendar::init(builtin)){
+        if(nr_batch::init()){
+            Name batch("simulation_batch_v1"),data("rows"),settings("settings");
+            GDExtensionPropertyInfo params[]={prop(nr_calendar::ARR,data),prop(nr_calendar::ARR,settings)};
+            GDExtensionClassMethodArgumentMetadata metadata[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE};
+            auto q=mi;q.name=batch.ptr();q.call_func=nr_batch::call;q.arguments_info=params;q.arguments_metadata=metadata;
+            register_method(library,class_name.ptr(),&q);
+        }
         Name name("calendar_interval_query"),rows("rows"),kind("query"),at("at"),arg("argument"),limit("limit");
         GDExtensionPropertyInfo rr=prop(INT,out),params[]={prop(nr_calendar::ARR,rows),prop(INT,kind),prop(INT,at),prop(INT,arg),prop(INT,limit)};
         constexpr auto int64=GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64;

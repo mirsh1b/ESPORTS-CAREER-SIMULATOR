@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 const CombatInputSnapshot = preload("res://scripts/match_input_snapshot.gd")
 const LinkConnections = preload("res://scripts/link_faceit_connections.gd")
 const LinkIdentity = preload("res://scripts/identity_link.gd")
@@ -1059,6 +1060,11 @@ static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loa
 	# canonical sort (including tied Elo) before any party or seeded pick.
 	var has_protected:=not protected.is_empty()
 	var pool: Array=[]
+	if SimBatch.enabled and not has_protected and candidates.size()>=10:
+		var slots:=SimBatch.run(candidates,[SimBatch.MATCH,entries,fixed,center,radius,now,minimum_slots])
+		if not slots.is_empty() and slots[0]==slots.size()-1:
+			for i in range(1,slots.size()): pool.append(candidates[int(slots[i])])
+			return pool
 	for p in candidates:
 		# Reject out-of-range candidates before account resolution and deep
 		# profile equality. Keep the two-sided policy and original tie order.

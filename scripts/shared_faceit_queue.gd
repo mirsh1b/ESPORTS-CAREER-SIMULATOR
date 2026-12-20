@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 
 # A single owner-level registry shared by manual, planned and LIVE ranked
 # matchmaking. No per-frame NPC timers or separate queue for the human.
@@ -440,8 +441,15 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		batch=ArrivalBatch.new()
 		batch.packet=PackedFloat64Array([day,minute])
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
-	for person in c.get("faceit_players",[]):
+	var population: Array=c.get("faceit_players",[])
+	var cursor:=0
+	var selection:=PackedFloat64Array()
+	var index:=1
+	var scan:=SimBatch.enabled and not profile_enabled and population.size()>=32
+	while cursor<population.size():
 		if tree != null and Time.get_ticks_usec()>=deadline:
+			# The unconsumed suffix may have changed during the frame.
+			selection.clear()
 			if batch!=null: _flush_batch(batch,c,s,seen,window,inputs,checked)
 			if checked!=null: checked.clear()
 			if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
@@ -450,18 +458,36 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 			inputs=_scan_inputs(c,day,minute,true)
 			if batch!=null and (not inputs.no_worker_jobs or not dispatch.prepare(c)): batch=null
+		if scan and selection.is_empty():
+			selection=SimBatch.run(population,[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts])
+			index=1
+			if selection.is_empty(): scan=false
+		var fresh:=false
+		var rolls:=-1
+		if scan:
+			if index>=selection.size():
+				cursor=int(selection[0])
+				selection.clear()
+				continue
+			var code:=int(selection[index])
+			rolls=int(selection[index+1])
+			index+=2
+			fresh=code<0
+			cursor=-1-code if fresh else code
+		var person: Dictionary=population[cursor]
+		cursor+=1
 		var id := str(person.get("id",""))
-		if id.is_empty() or busy.has(id) or preparing.has(id): continue
+		if not scan and (id.is_empty() or busy.has(id) or preparing.has(id)): continue
 		if profile_enabled:
 			profile["population_checks"] = int(profile.get("population_checks",0))+1
-		var existing := entries.has(id)
+		var existing := not fresh and entries.has(id)
 		# Only surviving/new queue entries can need the final stale-ID check.
 		if existing: seen[id]=true
-		var tracked:=contracts.has(id)
-		var known:=existing or cooldown.has(id)
+		var tracked:=not fresh and contracts.has(id)
+		var known:=not fresh and (existing or cooldown.has(id))
 		# Fresh sleepers and people without FACEIT accounts cannot join.
 		# Preserve existing entries, tracked/diagnostic reason priorities.
-		if not known and not tracked and not profile_enabled and (bool(person.get("faceit_no_account",false)) or Activity.sleep_blocks_arrival(c,person,day,minute,inputs.sleep_guard)): continue
+		if not fresh and not known and not tracked and not profile_enabled and (bool(person.get("faceit_no_account",false)) or Activity.sleep_blocks_arrival(c,person,day,minute,inputs.sleep_guard)): continue
 		var banned := _scan_banned(c,id,day,inputs)
 		if known:
 			var availability: String=""
@@ -484,7 +510,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			continue
 		if batch!=null:
 			var before:=batch.packet.size()
-			if Activity._wants_ranked_in_window(person,window,id,batch.packet):
+			if Activity._wants_ranked_in_window(person,window,id,batch.packet,rolls):
 				batch.people.append(person)
 				batch.slots.append((before-2)>>2 if batch.packet.size()>before else -1)
 				if batch.people.size()>=64: _flush_batch(batch,c,s,seen,window,inputs,checked)
@@ -499,7 +525,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			commitment_clear=booked.is_empty()
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
-		if not Activity._wants_ranked_in_window(person,window,id) and (inputs.no_worker_jobs or not DarknetWork.wants_work(c,id,day,minute)):
+		if not Activity._wants_ranked_in_window(person,window,id,null,rolls) and (inputs.no_worker_jobs or not DarknetWork.wants_work(c,id,day,minute)):
 			if tracked: observations[id]="NO_INTENT"
 			continue
 		if profile_enabled:

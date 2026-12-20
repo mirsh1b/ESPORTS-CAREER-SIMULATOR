@@ -90,6 +90,7 @@ func _touching(bounds: Rect2, reach: float, short_range := false) -> Array[Geome
 	return result
 
 func _index_geometry() -> void:
+	_ray_packet.clear()
 	_cells.clear()
 	_short_cells.clear()
 	_whole = null
@@ -151,6 +152,18 @@ func _index_geometry() -> void:
 			bucket.high_blocks.append(box)
 		for bucket in _touching(box, SHORT_REACH, true):
 			bucket.high_blocks.append(box)
+
+var _ray_packet:=PackedFloat64Array()
+func ray_packet() -> PackedFloat64Array:
+	if _ray_packet.is_empty():
+		var packet:=PackedFloat64Array([_vertical.size(),_horizontal.size(),high_cover.size(),VISIBLE_AT])
+		for walls in [_vertical,_horizontal]:
+			for v: Vector4 in walls:
+				packet.append_array(PackedFloat64Array([v.x,v.y,v.z,v.w]))
+		for box: Rect2 in high_cover:
+			packet.append_array(PackedFloat64Array([box.position.x,box.position.y,box.end.x,box.end.y]))
+		_ray_packet=packet
+	return _ray_packet
 
 func _init(id: String = Maps.DUST) -> void:
 	map_id = id

@@ -47,7 +47,9 @@ func paint(delta: float) -> void:
 		return
 	if ui.closing_career or ui._close_save_failed:
 		return
-	if _minute_shown>=0:
+	# MAX can pump several worker completions between visible frames.
+	# Do not consume confirmed minutes on iterations that cannot draw.
+	if _minute_shown>=0 and (ui.clock_speed!=ClockRates.CLOCK_MAX_SPEED or RenderingServer.render_loop_enabled):
 		draw_idle_minute()
 	if ui._player_boundary_pending and not ui.close_requested: return
 	if ui.activity_busy and ui.activity_name=="END DAY / SLEEP":
@@ -211,14 +213,19 @@ func idle_segment_committed(stamp: int) -> void:
 	_minute_spacing_us=_minute_regular_us
 	if before_window:
 		var estimate := _minute_window_us if _minute_window_us>0 else _minute_regular_us+2*maxi(0,_minute_regular_us-nominal)
-		_minute_spacing_us=clampi(estimate,_minute_regular_us,3*_minute_regular_us)
+		# On MAX a slow roster fill can exceed three ordinary steps.
+		# Spread only the last confirmed batch, bounded to 100 ms/minute.
+		var ceiling:=maxi(_minute_regular_us,100000) if nominal==0 else 3*_minute_regular_us
+		_minute_spacing_us=clampi(estimate,_minute_regular_us,ceiling)
 	# If frames themselves are scarce, spend each one on a visible minute.
 	# On the first sample, frames do not include the wait before this step.
 	if not before_window and frames<=minutes and (not cold or nominal==0):
 		_minute_spacing_us=0
 	_minute_spacing_us=mini(_minute_spacing_us,1000000)
 	var pending := stamp-_minute_shown
-	if pending>=IDLE_DISPLAY_BATCH:
+	if before_window and nominal==0 and pending>0 and pending<=IDLE_DISPLAY_BATCH:
+		_minute_next_us=now+roundi(float(_minute_spacing_us)*pending/(pending+1))
+	elif pending>=IDLE_DISPLAY_BATCH:
 		_minute_next_us=mini(_minute_next_us,now+roundi(0.25*_minute_spacing_us))
 	elif before_window and pending>0:
 		# An event already revealed part of this batch. Centre the remainder

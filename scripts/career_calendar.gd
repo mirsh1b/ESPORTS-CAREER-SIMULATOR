@@ -309,6 +309,9 @@ class AimSchedule:
 	# Only default DM destinations depend exclusively on ordered owner IDs.
 	# Camp routes and every admission decision stay local to the current fill.
 	var dm_routes: Array = []
+	var dm_sample_end := -1
+	var dm_sample_index := 0
+	var dm_samples: Dictionary = {}
 
 	func matches(people: Array,day: int,births: int) -> bool:
 		if day!=roster_day or births!=roster_births or people.size()!=ids.size() or roster.size()!=ids.size(): return false
@@ -345,6 +348,7 @@ class AimSchedule:
 # Rebuild on every day change too. Unmigrated or ambiguous layouts use the
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
+	var idle_dm := false
 	var frame := _ClockFrame.new()
 	var aim := AimSchedule.new()
 	var _people: Array = []

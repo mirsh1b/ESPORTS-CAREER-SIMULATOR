@@ -251,9 +251,11 @@ static func status(c: Dictionary) -> String:
 
 static func npc_status(c: Dictionary,p: Dictionary,at: int) -> String:
 	if p.is_empty() or p.has("retired_day"): return "FREE"
-	if Activity.category(p)=="T1": return "PRO"
-	var f: Dictionary = c.get("skin_market",{}).get("npc",{}).get(str(p.get("id","")),{})
-	return Membership.paid(f,at)
+	# Only a club can confer T1. Avoid classifying every free candidate
+	# while the remaining seats require a pass.
+	if not str(p.get("career_life",EMPTY_RECORD).get("club","")).is_empty() and Activity.category(p)=="T1": return "PRO"
+	var f: Dictionary = c.get("skin_market",EMPTY_RECORD).get("npc",EMPTY_RECORD).get(str(p.get("id","")),EMPTY_RECORD)
+	return "FREE" if f.is_empty() else Membership.paid(f,at)
 
 # Career standing and paid membership are independent CYBERSHOKE labels.
 static func career_status(c: Dictionary,p: Dictionary,at: int) -> String:
@@ -512,7 +514,7 @@ static func _tempo_from_style(style: String,weapon: String) -> float:
 	return clampf(float(CAREER_TEMPO.get(style,1.0))*float(WEAPON_TEMPO.get(weapon,1.0)),minimum,1.40)
 
 static func _window_variation(id: String,stability: float,end: int,samples: Variant=null) -> float:
-	# Only the live visit supplies a memo for this exact seed window.
+	# Memos are scoped to this exact seed window (live or idle).
 	if samples!=null:
 		var cached: Variant = samples.get(id)
 		if cached!=null and float(cached[0])==stability: return float(cached[1])
@@ -727,9 +729,10 @@ static func row(p: Dictionary, weapon: String, style: String = "BALANCED") -> Di
 	# freshly restored profile. It never mutates this normalized Form.
 	var form := Form.ensure(p)
 	var strength := _power_from_form(weapon,mechanics,form)
-	var attrs: Dictionary=Attributes.ensure(p)["attributes"]
+	var data := Attributes.ensure(p)
+	var attrs: Dictionary=data["attributes"]
 	var hs_rate := _headshot_from_attributes(attrs,weapon,style,float(form["fatigue"]))
-	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":consistency(p),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(Attributes.ensure(p),str(p.get("preferred_role","RIFLER"))),"specialist":false,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}
+	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":clampf(float(data.get("consistency",60.0)),0.0,100.0),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(data,str(p.get("preferred_role","RIFLER"))),"specialist":false,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}
 
 static func target_load(server: int, at: int) -> int:
 	var hour := posmod(at,1440)/60.0
@@ -1679,8 +1682,11 @@ const RHYTHM_WINDOW := 6
 const RHYTHM_MAX := 180.0
 
 static func rhythm_traits(p: Dictionary) -> Dictionary:
+	return _traits_for(p,consistency(p))
+
+static func _traits_for(p: Dictionary,stability: float) -> Dictionary:
 	var identity := {"id":str(p.get("id",p.get("player_name","you")))}
-	var stable := consistency(p)/100.0
+	var stable := stability/100.0
 	var warm := 6.0+float(Activity.life_roll(identity,0,"dm-warmup",11))+3.0*(1.0-stable)
 	var sustain := 18.0+float(Activity.life_roll(identity,0,"dm-sustain",17))+20.0*stable
 	return {"warm":warm,"peak_end":warm+sustain,"stability":stable}
@@ -1702,7 +1708,7 @@ static func _rhythm_from_traits(traits: Dictionary,exposure: float,fatigue: floa
 	var modifier := lerpf(-5.0,3.8,smoothstep(0.0,1.0,heat))-decline*(10.0-2.0*stable)
 	return {"phase":phase,"focus":focus,"modifier":modifier,"exposure":exposure,"warm":warm,"peak_end":peak_end}
 
-static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit: bool=true,normalized_fatigue: Variant = null) -> Dictionary:
+static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit: bool=true,normalized_fatigue: Variant = null,stability: float=-1.0) -> Dictionary:
 	var saved: Dictionary = p.get("dm_rhythm",{}) if p.get("dm_rhythm",{}) is Dictionary else {}
 	var start := end-minutes
 	var last := int(saved.get("at",-1))
@@ -1710,7 +1716,7 @@ static func _rhythm_step(p: Dictionary,minutes: int,end: int,combat: bool,commit
 	if last>=0 and last<=start:
 		prior = clampf(float(saved.get("exposure",0.0))-float(start-last)*0.55,0.0,RHYTHM_MAX)
 	var after := clampf(prior+(float(minutes) if combat else -float(minutes)*0.55),0.0,RHYTHM_MAX)
-	var snapshot := _rhythm_from_traits(rhythm_traits(p),(prior+after)*0.5,float(normalized_fatigue)) if normalized_fatigue is float else rhythm_preview(p,(prior+after)*0.5)
+	var snapshot := _rhythm_from_traits(_traits_for(p,stability) if stability>=0 else rhythm_traits(p),(prior+after)*0.5,float(normalized_fatigue)) if normalized_fatigue is float else rhythm_preview(p,(prior+after)*0.5)
 	if commit: p["dm_rhythm"] = {"at":end,"exposure":after}
 	if not combat:
 		snapshot["phase"] = "IDLE"
@@ -1803,6 +1809,10 @@ static func dm_route_metrics() -> Dictionary:
 static func _dm_measure_on_coordinator() -> bool:
 	return _measure_dm_route and OS.get_thread_caller_id()==OS.get_main_thread_id()
 
+static func _record_time(label: String,started: int) -> void:
+	if started>0:
+		_dm_route_totals[label]=int(_dm_route_totals.get(label,0))+Time.get_ticks_usec()-started
+
 static func _count_dm_route(context: Dictionary,events: int,pooled: bool) -> void:
 	var backend := str(context.get("backend",""))
 	if backend.is_empty() or events<=0: return
@@ -1849,7 +1859,7 @@ static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Di
 
 # Coordinator owns all normalization and personal rhythm updates. Workers
 # receive only the independent contact calculation, never a career/profile.
-static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary,detached: bool=false,live_ticks: int=0) -> Dictionary:
+static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary,detached: bool=false,live_ticks: int=0,samples: Variant=null) -> Dictionary:
 	var rows: Array=s["servers"][index]["rows"]
 	var n := rows.size()
 	var rng: RandomNumberGenerator
@@ -1873,10 +1883,9 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 		var profile := _row_profile(c,p)
 		if not profile.is_empty():
 			profiles[p["id"]] = profile
-			# One synchronous normalization feeds both readers; retain the
-			# separate Attributes migration/read inside the rhythm model.
+			# The detached packet can reuse the consistency just normalized here.
 			var fatigue:=_refresh_power(profile,p)
-			p["rhythm"] = _rhythm_step(profile,minutes,end,n>=2,live_ticks==0,fatigue)
+			p["rhythm"] = _rhythm_step(profile,minutes,end,n>=2,live_ticks==0,fatigue,float(p["consistency"]) if detached else -1.0)
 	var total_base_power := 0.0
 	for member in rows:
 		total_base_power += float(member["power"])
@@ -1884,7 +1893,7 @@ static func _prepare_slice_combat(c: Dictionary,index: int,minutes: int,end: int
 	var prefix: Array[float] = []
 	var weights: Array[float] = []
 	var total_weight := 0.0
-	var form_samples: Variant = null
+	var form_samples: Variant = samples
 	if not detached and _live and _live.matches(active):
 		form_samples = _live.window_samples(floori(float(maxi(0,end-1))/WINDOW))
 	for p in rows:
@@ -2093,7 +2102,7 @@ static func _reset_sample(p: Dictionary) -> void:
 # Private generation and bounded cooperative waves. Every eligible server
 # fits one original slice. No connected human, aliases, overlapping owners
 # or partial sample boundaries may enter those worker packets.
-static func _prepare_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,flexible: bool=false) -> Dictionary:
+static func _prepare_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,flexible: bool=false,samples: Variant=null,pipeline: bool=false) -> Dictionary:
 	var seen: Dictionary={}
 	var durations: Array[int]=[]
 	var eligible: Array[bool]=[]
@@ -2127,9 +2136,16 @@ static func _prepare_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,f
 		if not eligible[index]:
 			prepared.append({})
 			continue
-		var job := _prepare_slice_combat(c,index,durations[index],stop,s,true)
+		var job := _prepare_slice_combat(c,index,durations[index],stop,s,true,0,samples)
 		prepared.append(job)
 		packets.append(job["packet"])
+		if pipeline:
+			# Capture only the detached packet, never the job's live profiles.
+			var packet: Dictionary=job["packet"]
+			var context: Dictionary={"measure_route":true} if _dm_measure_on_coordinator() else {}
+			var roll:=func(_i: int): _roll_slice_packet(packet,context)
+			job["context"]=context
+			job["handle"]=Scheduler.begin_cooperative(roll,1,1,Scheduler.WORLD,"Independent NPC DM combat")
 	return {"durations":durations,"prepared":prepared,"packets":packets}
 
 static func _publish_independent_dm_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary) -> void:
@@ -2186,17 +2202,60 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) 
 	return occupied.keys()
 
 
+# Server N rolls while the coordinator prepares N+1. Commit in map order,
+# overlapping later rolls with earlier publication. Even on pause or close
+# every submitted handle must be joined before the calendar can resume.
+static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary,tree: SceneTree) -> void:
+	var measure:=_dm_measure_on_coordinator()
+	if measure:
+		_dm_route_totals["pool_waves"]=int(_dm_route_totals.get("pool_waves",0))+1
+		_dm_route_totals["max_jobs_per_wave"]=maxi(int(_dm_route_totals.get("max_jobs_per_wave",0)),wave["packets"].size())
+	var slice_start:=Time.get_ticks_usec()
+	for index in range(MAPS.size()):
+		var duration: int=wave["durations"][index]
+		if duration<=0: continue
+		var job: Dictionary=wave["prepared"][index]
+		if not job.is_empty():
+			var wait_start:=Time.get_ticks_usec() if measure else 0
+			await Scheduler.finish_cooperative(job["handle"],tree)
+			_record_time("join_us",wait_start)
+			if measure: _count_dm_route(job["context"],int(job["packet"]["events"]),true)
+		var publish_start:=Time.get_ticks_usec() if measure else 0
+		if job.is_empty():
+			_simulate(c,index,duration,stop,s)
+		else:
+			_commit_slice_combat(c,index,duration,stop,s,job,true)
+		_record_time("serial_us" if job.is_empty() else "publish_us",publish_start)
+		s["servers"][index]["last"]=stop
+		# As in the serial path, yield only between complete servers.
+		if Time.get_ticks_usec()-slice_start>=8000:
+			await tree.process_frame
+			slice_start=Time.get_ticks_usec()
+
 # Independent script-combat waves use the common CPU pool during gameplay.
 # Native/CUDA remains opt-in; callers without a calendar boundary stay synchronous.
-static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree) -> bool:
+static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree,samples: Variant=null) -> bool:
 	# Native CPU and CUDA are independent routes. advance_cooperative has
 	# already required explicit opt-in for native DM pools; unavailable
 	# CUDA must not disable that CPU experiment. Both use the same frozen
 	# full-slice admission checks and original ordered commit.
-	if Scheduler.capacity()<2 or not s["session"].is_empty(): return false
-	var wave:=_prepare_independent_dm_wave(c,s,stop,not CombatKernel.native_dm_enabled)
-	if wave.is_empty(): return false
+	if Scheduler.capacity()<2 or not s["session"].is_empty():
+		if _dm_measure_on_coordinator():
+			_dm_route_totals["fallback"]="capacity" if Scheduler.capacity()<2 else "session"
+		return false
+	var prepare_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
+	var pipeline:=samples!=null and not CombatKernel.native_dm_enabled
+	var wave:=_prepare_independent_dm_wave(c,s,stop,not CombatKernel.native_dm_enabled,samples,pipeline)
+	_record_time("prepare_us",prepare_us)
+	if wave.is_empty():
+		if _dm_measure_on_coordinator(): _dm_route_totals["fallback"]="roster"
+		return false
 	var packets: Array=wave["packets"]
+	if pipeline:
+		if _dm_measure_on_coordinator():
+			_dm_route_totals["idle_waves"]=int(_dm_route_totals.get("idle_waves",0))+1
+		await _finish_idle_wave(c,s,stop,wave,tree)
+		return true
 	var contexts: Array=[]
 	if CombatKernel.cuda_wave_enabled():
 		var prepare:=func(_i: int): contexts.append_array(CombatKernel.prepare_cuda_wave(packets))
@@ -2208,10 +2267,14 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 			for _i in range(packets.size()): contexts.append({})
 		for context: Dictionary in contexts: context["measure_route"]=true
 	var execute:=func(i: int): _roll_slice_packet(packets[i],contexts[i] if contexts.size()==packets.size() else {})
+	var join_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 	await Scheduler.run_cooperative(execute,packets.size(),mini(packets.size(),Scheduler.capacity()),tree,Scheduler.WORLD,"Independent NPC DM combat")
+	_record_time("join_us",join_us)
 	if cuda_contexts:
 		await Scheduler.run_cooperative(func(_i: int): CombatKernel.observe_cuda_wave(contexts),1,1,tree,Scheduler.BACKGROUND,"DM reference wave")
+	var publish_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 	_publish_independent_dm_wave(c,s,stop,wave)
+	_record_time("publish_us",publish_us)
 	if measure:
 		_dm_route_totals["pool_waves"]=int(_dm_route_totals.get("pool_waves",0))+1
 		_dm_route_totals["max_jobs_per_wave"]=maxi(int(_dm_route_totals.get("max_jobs_per_wave",0)),packets.size())
@@ -2232,12 +2295,37 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 	var budget_started:=Time.get_ticks_usec()
 	var end := start+maxi(0,minutes)
 	while cursor<end:
+		var sync_start_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 		sync(c,cursor,excluded,true,dispatch)
+		_record_time("sync_start_us",sync_start_us)
 		occupied.merge(s["ids"])
 		var boundary := (floori(float(cursor)/WINDOW)+1)*WINDOW
 		var stop := mini(end,boundary)
+		# Prepare one server per earlier clock tick. Only the identity-seeded
+		# draw is reusable. The actual slice rechecks consistency and roster.
+		if stop<boundary and allow_parallel and dispatch!=null and dispatch.idle_dm and s["session"].is_empty():
+			var schedule = dispatch.aim
+			if schedule.dm_sample_end!=boundary:
+				schedule.dm_sample_end=boundary
+				schedule.dm_sample_index=0
+				schedule.dm_samples.clear()
+			if schedule.dm_sample_index<MAPS.size():
+				var rows: Array=s["servers"][schedule.dm_sample_index]["rows"]
+				schedule.dm_sample_index+=1
+				if rows.size()<=CAPACITY:
+					for member in rows:
+						_window_variation(str(member["id"]),float(member.get("consistency",60.0)),boundary,schedule.dm_samples)
+		if stop==boundary and not allow_parallel and _dm_measure_on_coordinator():
+			_dm_route_totals["fallback"]="disabled" if parallel_setting=="0" else "native"
 		if stop==boundary and allow_parallel:
-			if await _cooperative_dm_wave(c,s,stop,tree):
+			var started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
+			var samples: Variant=null
+			if dispatch!=null and dispatch.idle_dm:
+				# Resume directly on a boundary even without earlier warm-up ticks.
+				samples=dispatch.aim.dm_samples if dispatch.aim.dm_sample_end==stop else {}
+			var pooled:=await _cooperative_dm_wave(c,s,stop,tree,samples)
+			_record_time("wave_us",started)
+			if pooled:
 				cursor=stop
 				continue
 		for index in range(MAPS.size()):
@@ -2246,7 +2334,9 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 			if stop==boundary or playing or s["session"].has("live_ticks"):
 				var duration := clampi(stop-int(server["last"]),0,WINDOW)
 				if duration<=0: continue
+				var serial_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 				_simulate(c,index,duration,stop,s)
+				_record_time("serial_us",serial_us)
 				server["last"] = stop
 				# Default/native/connected paths retain exact combat and settlement.
 				# Do not leave a half-settled server or drop any combat window.
@@ -2255,7 +2345,9 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 					budget_started=Time.get_ticks_usec()
 		cursor = stop
 	if end%WINDOW==0:
+		var sync_end_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 		sync(c,end,excluded,true,dispatch)
+		_record_time("sync_end_us",sync_end_us)
 	occupied.merge(s["ids"])
 	return occupied.keys()
 

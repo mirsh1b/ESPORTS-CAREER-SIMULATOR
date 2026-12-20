@@ -57,6 +57,17 @@ static func membership(c: Dictionary,id: String) -> Dictionary:
 # Ambiguous serials are excluded in their entirety, never rewritten.
 static func valid_maps(c: Dictionary,inventory: Variant=null) -> Array:
 	var maps := _array(_dict(c.get("pro_stats")).get("maps"))
+	# A success proves the entire batch meets the same evidence rules. Native
+	# never filters a row by itself: reordered or unusual saves get the full
+	# validator below. Do not copy the career, including on the fallback.
+	if maps.size()>=24 and OS.get_environment("NR_ENABLE_NATIVE_OFFICIAL_MAPS")=="1":
+		if ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"official_maps_all_valid_v1"):
+			if ClassDB.class_call_static(&"NRNativeCoreV1",&"official_maps_all_valid_v1",maps,int(c.get("day",1)))==true:
+				# The original returns a new untyped list of the same dictionaries.
+				var accepted: Array=[]
+				accepted.append_array(maps)
+				if inventory is Dictionary: _proven_inventory(accepted,inventory)
+				return accepted
 	var serials := {}
 	var count_lists:=inventory is Dictionary
 	var people: Dictionary={}
@@ -133,13 +144,31 @@ static func valid_maps(c: Dictionary,inventory: Variant=null) -> Array:
 			club_days[home]=maxi(int(club_days.get(home,0)),day)
 			club_days[away]=maxi(int(club_days.get(away,0)),day)
 	if count_lists:
-		var clubs:=club_days.keys()
-		# Identical to the team's archive grouping: last day, then tag.
-		clubs.sort_custom(func(a:String,b:String)->bool:
-			return int(club_days[a])>int(club_days[b]) if club_days[a]!=club_days[b] else a<b)
-		inventory["players"]=people.size()
-		inventory["teams"]=clubs
+		_publish_inventory(inventory,people.size(),club_days)
 	return out
+
+# Only reached after proving every row valid. Gather real, unique IDs and
+# last home/away appearances from the same records, not the current roster.
+static func _proven_inventory(maps: Array,inventory: Dictionary) -> void:
+	var people: Dictionary={}
+	var club_days: Dictionary={}
+	for m: Dictionary in maps:
+		for row: Array in m["rows"]:
+			people[row[0]]=true
+		var day:=int(m["day"])
+		var home: String=m["a"]
+		var away: String=m["b"]
+		club_days[home]=maxi(int(club_days.get(home,0)),day)
+		club_days[away]=maxi(int(club_days.get(away,0)),day)
+	_publish_inventory(inventory,people.size(),club_days)
+
+static func _publish_inventory(inventory: Dictionary,people: int,club_days: Dictionary) -> void:
+	var clubs:=club_days.keys()
+	# Identical to the team's archive grouping: last day, then tag.
+	clubs.sort_custom(func(a:String,b:String)->bool:
+		return int(club_days[a])>int(club_days[b]) if club_days[a]!=club_days[b] else a<b)
+	inventory["players"]=people
+	inventory["teams"]=clubs
 
 # Membership and honours are career-wide, even when a profile shows a
 # filtered subset of the validated archive. This step does not walk any maps.

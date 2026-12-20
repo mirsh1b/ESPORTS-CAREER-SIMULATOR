@@ -369,6 +369,12 @@ static func _shift_meal(p: Dictionary,day: int,base: Vector2i,latest_start: int=
 	var origin:=LifeTime.stamp(day,0)
 	# At most a few recent intervals; walk until the meal no longer overlaps.
 	var intervals := LifeTime.entries(p)
+	if LifeTime.native_queries_enabled and intervals.size()>=LifeTime.NATIVE_MIN_ROWS:
+		var shifted:=LifeTime.query_native(intervals,LifeTime.IntervalQuery.MEAL,origin+start,duration,origin+latest_start)
+		if shifted==LifeTime.NATIVE_BLOCKED: return Vector2i.ZERO
+		if shifted!=LifeTime.NATIVE_REFUSED:
+			start=shifted-origin
+			return Vector2i(start,mini(1440,start+duration)) if start<1440 else Vector2i.ZERO
 	for pass_index in range(intervals.size()+1):
 		var shifted:=start
 		for row in intervals:
@@ -597,11 +603,7 @@ static func ranked_free_minutes(p: Dictionary,day: int,minute: int) -> int:
 	for key in ["sleep_plan_start","aim_start","aim_cup_start"]:
 		var at:=int(state.get(key,LifeTime.NONE))
 		if at>now: remaining=mini(remaining,at-now)
-	for row in LifeTime.entries(p):
-		if not row is Dictionary: continue
-		var at:=int(row.get("start",LifeTime.NONE))
-		if at>now: remaining=mini(remaining,at-now)
-	return remaining
+	return LifeTime.minutes_before_next(LifeTime.entries(p),now,remaining)
 
 # One soft opportunity cost per decision. Solo and ladder already use
 # LifePhase interest; rematches already account for fatigue and streak length.

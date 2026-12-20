@@ -7,12 +7,15 @@ const WEAPONS := {"PISTOL":0,"SMG":1,"RIFLE":2,"AWP":3}
 const MAX_PLANT_STEP := 9
 const MAX_TRACE_VALUES := 384
 const INPUT_WORDS := 114+10*82
+const PhaseBank = preload("res://scripts/native_live_phase_bank.gd")
 const Perf = preload("res://scripts/match_performance.gd")
 const Cuda = preload("res://scripts/cuda_hybrid.gd")
 const Form = preload("res://scripts/player_form.gd")
 const Ranked = preload("res://scripts/ranked_match_model.gd")
 const RoundV4 = preload("res://scripts/faceit_round_model.gd")
 const Positions = preload("res://scripts/ct_positions.gd")
+var use_live_cpp_phases := OS.get_environment("NR_LIVE_CPP_PHASE_BANK")=="1"
+var _phase_bank := PackedFloat64Array()
 var pair_factors := PackedFloat64Array()
 var phase_cache: Array[Dictionary] = []
 var static_rows: Array[PackedFloat64Array] = []
@@ -39,6 +42,7 @@ static func available() -> bool:
 	return ClassDB.class_exists(&"NRNativeRoundV1") and ClassDB.class_has_method(&"NRNativeRoundV1",&"combat")
 
 func reset() -> void:
+	_phase_bank=PackedFloat64Array()
 	pair_factors.clear()
 	phase_cache.clear()
 	static_rows.clear()
@@ -49,6 +53,8 @@ func reset() -> void:
 
 func _prepare(sim) -> void:
 	if not static_rows.is_empty(): return
+	if use_live_cpp_phases and Cuda.mode==0 and sim.owned_live_context:
+		_phase_bank=PhaseBank.build(sim)
 	if Cuda.mode!=0: _cuda_npc_only=Cuda.npc_only(sim.result.get("scoreboard",[]))
 	for i in range(10):
 		var p: Dictionary = sim.players[i]
@@ -66,6 +72,13 @@ func _phase_data(sim,i:int,weapon:String,ct:bool,tactic:String,code:int) -> Pack
 	var cache: Dictionary = phase_cache[i]
 	var key := code*6+int(ct)*3+TACTICS.find(tactic)
 	if cache.has(key): return cache[key]
+	if not _phase_bank.is_empty() and code>=0:
+		var start:=((i*4+code)*2+int(ct))*63
+		var phases:=_phase_bank.slice(start,start+60)
+		if tactic=="FAST":
+			for j in range(3): phases[j*20+19]=_phase_bank[start+60+j]
+		cache[key]=phases
+		return phases
 	var data := PackedFloat64Array()
 	var p: Dictionary = sim.players[i]
 	var role: String = sim.result["scoreboard"][i]["role"]

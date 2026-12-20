@@ -1603,12 +1603,34 @@ class ScopePruneFrontier:
 	var omitted_floor := ABOVE
 	var watched: Dictionary = {}
 	var owner: Dictionary
+	var cpp_rows := 0 # transient: positive only for an accepted native batch
+
+	func _try_cpp(scopes: Dictionary,keys: Array) -> bool:
+		if not ClassDB.class_exists(&"NRNativeCoreV1") or not ClassDB.class_has_method(&"NRNativeCoreV1",&"dm_scope_frontier_v1"): return false
+		# Same synchronous, single-writer point as capture. Dictionary keys and values
+		# have matching insertion order; a maximum of 22 small numbers come back.
+		var raw: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"dm_scope_frontier_v1",keys,scopes.values())
+		if not raw is PackedFloat64Array or raw.is_empty() or raw.size()>KEEP+1: return false
+		var floor_value: float=raw[0]
+		if not is_finite(floor_value) or floor_value<0.0 or floor_value>ABOVE or floorf(floor_value)!=floor_value: return false
+		var candidates: Dictionary={}
+		for j in range(1,raw.size()):
+			var slot: float=raw[j]
+			if not is_finite(slot) or slot<0.0 or slot>=keys.size() or floorf(slot)!=slot: return false
+			candidates[keys[int(slot)]]=true
+		if candidates.size()!=raw.size()-1: return false
+		watched=candidates
+		omitted_floor=int(floor_value)
+		cpp_rows=keys.size()
+		usable=true
+		return true
 
 	func capture(scopes: Dictionary) -> void:
 		captured = true
 		owner = scopes
 		var keys := scopes.keys()
 		if keys.size()>MASK: return
+		if OS.get_environment("NR_CPP_DM_FRONTIER")=="1" and _try_cpp(scopes,keys): return
 		var ranks := PackedInt64Array()
 		if ranks.resize(keys.size())!=OK: return
 		var n := 0
@@ -1674,6 +1696,7 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 	var scopes: Dictionary = s["record_scopes"]
 	if scopes.size()>RECORD_SCOPE_CAP:
 		var prune_started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
+		var first_capture := prune_started>0 and frontier!=null and not frontier.captured
 		var exact_key := frontier.unique_key(scopes) if frontier!=null and scopes.size()==RECORD_SCOPE_CAP+1 else ""
 		var order := [exact_key] if not exact_key.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
 		for key in order:
@@ -1686,6 +1709,9 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 		if prune_started>0:
 			_record_time("scope_prune_us",prune_started)
 			if frontier!=null:
+				if first_capture and frontier.cpp_rows>0:
+					_dm_route_totals["scope_cpp_captures"]=int(_dm_route_totals.get("scope_cpp_captures",0))+1
+					_dm_route_totals["scope_cpp_rows"]=int(_dm_route_totals.get("scope_cpp_rows",0))+frontier.cpp_rows
 				var metric := "scope_frontier_selected" if not exact_key.is_empty() else "scope_frontier_fallback"
 				_dm_route_totals[metric]=int(_dm_route_totals.get(metric,0))+1
 			_dm_route_totals["scope_prunes"]=int(_dm_route_totals.get("scope_prunes",0))+1

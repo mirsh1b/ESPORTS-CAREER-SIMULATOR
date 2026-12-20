@@ -12,6 +12,7 @@ const TABLE_MAGIC := "NRZ3"
 const FIELD_SEPARATOR := ",\t"
 const Rows = preload("res://scripts/career_row_codec.gd")
 const VerifiedReadPipe = preload("res://scripts/career_verified_read_pipe.gd")
+const NativeArchiveRead = preload("res://scripts/career_native_archive_read.gd")
 const ArchiveLiterals = preload("res://scripts/career_archive_literal_read.gd")
 const READ_PIPE_ENV := "NR_EXPERIMENT_LOAD_FRAME_PIPE"
 const READ_PIPE_MIN_BYTES := 16 * 1024 * 1024
@@ -225,7 +226,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 
 static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe) -> Dictionary:
 	var literals: ArchiveLiterals
-	var use_literals:=tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
+	var native_archive:=not identity_only and NativeArchiveRead.enabled()
+	var use_literals:=not native_archive and tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
 	var batches: Dictionary={}
 	var remaining:=total
 	var physical_left:=file_bytes-HEADER_BYTES
@@ -294,7 +296,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
 			part.append(125)
-			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_fragment(part)
+			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
 			if tail.is_empty() and literals!=null and literals.leaf_count()>0:
 				part=literals.original_bytes(part,true)
 				literals=null
@@ -315,7 +317,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 			var next_key:=_frame_field(block,quote)
 			if not next_key.is_empty() and next_key>current_key and (tables or _short_section_frame(part,previous_size)):
 				part.append(125)
-				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_fragment(part)
+				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
 				if section.is_empty() and literals!=null and literals.leaf_count()>0:
 					# Even when an unusual nested frame looked like a field seam,
 					# continue with ORIGINAL unsplit bytes after the stock retry.
@@ -351,6 +353,14 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 	if tables and (not batches.is_empty() or not seen.has_all(Rows.FIELDS)): return {}
 	if not closed or (pipe==null and physical_left!=0): return {}
 	return result
+
+# Original bytes are retained through a native decline: legacy/unusual JSON
+# still goes through exactly the same decoder, never a partial new result.
+static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool) -> Dictionary:
+	if native_archive and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.MIN_BYTES:
+		var parsed:=NativeArchiveRead.try_parse(part)
+		if not parsed.is_empty(): return parsed
+	return _parse_fragment(part)
 
 static func _try_archive_literals(literals: ArchiveLiterals,part: PackedByteArray) -> Dictionary:
 	var data:=literals.try_parse(part,_parse_fragment)

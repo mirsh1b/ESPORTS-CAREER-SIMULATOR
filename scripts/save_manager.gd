@@ -214,6 +214,7 @@ func load_career_cooperative() -> Dictionary:
 	var original_slot:=active_slot
 	await flush_queued_saves()
 	ColdArchive.clear_cache()
+	_sealed_days={}
 	_frozen_prehistory={}
 	var selected:=_prepared_load
 	_prepared_load={}
@@ -250,6 +251,7 @@ func _restore_owned(path: String,slot: int,selected: Dictionary) -> Dictionary:
 func _prepare_career_restore() -> Dictionary:
 	_finish_autosave(true)
 	ColdArchive.clear_cache()
+	_sealed_days={}
 	_frozen_prehistory={}
 	var selected:=_prepared_load
 	_prepared_load={}
@@ -950,6 +952,7 @@ func _freeze_prehistory_tree(value: Variant) -> void:
 # A worker owns its own immutable reference until the write joins.
 func release_runtime_prehistory(career: Dictionary) -> void:
 	ColdArchive.clear_cache()
+	_sealed_days={}
 	if is_same(career.get("world_prehistory",{}),_frozen_prehistory):
 		_frozen_prehistory={}
 
@@ -988,6 +991,59 @@ func _career_snapshot(career: Dictionary) -> Dictionary:
 	snapshot=HistorySnapshot.career(snapshot)
 	if not _frozen_prehistory.is_empty(): snapshot["world_prehistory"]=_frozen_prehistory
 	if not cold.is_empty(): snapshot["profile_match_archive"][ColdArchive.FIELD]=cold
+	return snapshot
+
+# Only periodic saves share daily ledgers. Every gameplay write enters
+# ModeDailyStats.bucket(), which detaches the date table and touched row.
+# A read-only parent alone is not proof that its children are immutable.
+var _sealed_days: Dictionary = {}
+
+func _seal_days(days: Dictionary,previous: Dictionary) -> bool:
+	if is_same(days,previous): return true
+	var plan:=PrehistoryFreezePlan.new()
+	for date in days:
+		if not date is String and not date is int: return false
+		var row: Variant=days[date]
+		if not row is Dictionary: return false
+		if is_same(row,previous.get(date)): continue
+		if not _prehistory_shape(row,0,plan) or plan.exceeded: return false
+	for container in plan.containers: container.make_read_only()
+	days.make_read_only()
+	return true
+
+func _autosave_snapshot(career: Dictionary) -> Dictionary:
+	var source:=career.duplicate()
+	var shared: Dictionary={}
+	var certified: Dictionary={}
+	for mode in ["cybershoke","aim_hub"]:
+		var state: Variant=career.get(mode)
+		if not state is Dictionary or not state.get("profile_days") is Dictionary: continue
+		var ledger: Dictionary=state["profile_days"]
+		if ledger.is_empty(): continue
+		var past: Dictionary=_sealed_days.get(mode,{})
+		var current: Dictionary={}
+		var owned:=ledger.duplicate()
+		for id in ledger:
+			var book: Variant=ledger[id]
+			if not book is Dictionary or not book.get("days") is Dictionary:
+				if book is Dictionary or book is Array: owned[id]=book.duplicate(true)
+				continue
+			var days: Dictionary=book["days"]
+			if not _seal_days(days,past.get(id,{})):
+				owned[id]=book.duplicate(true)
+				continue
+			current[id]=days
+			var meta: Dictionary=book.duplicate()
+			meta["days"]={}
+			owned[id]=meta.duplicate(true)
+			owned[id]["days"]=days
+		certified[mode]=current
+		shared[mode]=owned
+		source[mode]=state.duplicate()
+		source[mode]["profile_days"]={}
+	_sealed_days=certified
+	var snapshot:=_career_snapshot(source)
+	for mode in shared: snapshot[mode]["profile_days"]=shared[mode]
 	return snapshot
 
 func _snapshot_archive(career: Dictionary) -> Dictionary:
@@ -1029,7 +1085,7 @@ func queue_autosave(career: Dictionary) -> bool:
 		return false
 	var trace:=OS.get_environment("NR_PROFILE_MAX")=="1"
 	var started:=Time.get_ticks_usec() if trace else 0
-	var snapshot:=_career_snapshot(career)
+	var snapshot:=_autosave_snapshot(career)
 	var captured_at:=Time.get_ticks_usec() if trace else 0
 	var queued:=_start_autosave(save_path,snapshot,ColdArchive.live_state(career))
 	if trace:
@@ -1829,6 +1885,7 @@ func open_slot_for_load(slot: int) -> bool:
 	if not result is Dictionary or result.is_empty(): return false
 	var prepared: Dictionary=result
 	if prepared.get("signature","")!=_slot_signature(path): return false
+	_sealed_days={}
 	_frozen_prehistory={}
 	_stream_checkpoint_cache={}
 	active_slot=slot
@@ -1890,6 +1947,7 @@ func open_slot(slot: int) -> bool:
 	var selected: Dictionary=_slot_summary_cache.get(path,{})
 	if (_temp_is_newer(path) or str(selected.get("source",""))!=path) and not repair_slot(slot):
 		push_warning("Save recovery could not write primary; using recovery source.")
+	_sealed_days={}
 	_frozen_prehistory = {}
 	_stream_checkpoint_cache = {}
 	active_slot = slot
@@ -1971,6 +2029,7 @@ func commit_new_slot_cooperative(slot: int, fresh: Dictionary) -> bool:
 	if _failed_saves.has(path): return false
 	# _write_disk already verified the full serialized save before its atomic
 	# replacement. No need to parse the same large archive twice on the UI.
+	_sealed_days={}
 	_frozen_prehistory = {}
 	active_slot = slot
 	save_path = path
@@ -2022,6 +2081,7 @@ func leave_slot() -> void:
 	_prepared_load={}
 	_finish_autosave(true)
 	ColdArchive.clear_cache()
+	_sealed_days={}
 	_frozen_prehistory = {}
 	_stream_checkpoint_cache = {}
 	active_slot = 0

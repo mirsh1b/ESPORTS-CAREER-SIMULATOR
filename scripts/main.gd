@@ -3920,6 +3920,7 @@ func _exit_tree() -> void:
 	if is_instance_valid(Soundtrack): Soundtrack.set_radio_embedded(false)
 	Chronicle.clear_index()
 	NPCActivity.clear_runtime_memos()
+	DM.ScopeIndex.clear()
 	VisualAssets.clear_cache()
 	VisualKit.clear_cache()
 	MemoryNativeIcons.clear_cache()

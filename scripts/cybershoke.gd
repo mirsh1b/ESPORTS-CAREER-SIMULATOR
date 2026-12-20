@@ -59,6 +59,7 @@ const _SAMPLE_COUNTERS := ["sample_k","sample_d","sample_hs","sample_minutes","s
 const COMPARISON_WINDOWS := 24
 const PLAYER_COMPARISON_WINDOWS := 96
 const RECORD_SCOPE_CAP := 8000
+const ScopeIndex = preload("res://scripts/dm_scope_index.gd")
 # Contact tempo changes encounter frequency, not the underlying skill score.
 const CAREER_TEMPO := {"AGGRESSIVE":1.30,"PRECISION_AWP":0.87,"COMPLETE":1.0,"RIFLE_PRECISION":1.04,"POSITIONAL":0.90,"TEAM_SUPPORT":0.93,"TACTICIAN":0.96}
 # Effective encounter cadence includes repositioning and time between shots.
@@ -1605,6 +1606,9 @@ class ScopePruneFrontier:
 	const MASK := (1 << BITS)-1
 	const ABOVE := 1 << (BITS*2)
 	const KEEP := CAPACITY+1
+	# Keep the opt-in native window experiment independent of the runtime
+	# index. A window never owns or serializes the persistent cache.
+	var reuse_index := OS.get_environment("NR_CPP_DM_FRONTIER")!="1"
 	var captured := false
 	var usable := false
 	var omitted_floor := ABOVE
@@ -1704,7 +1708,12 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 	if scopes.size()>RECORD_SCOPE_CAP:
 		var prune_started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 		var first_capture := prune_started>0 and frontier!=null and not frontier.captured
-		var exact_key := frontier.unique_key(scopes) if frontier!=null and scopes.size()==RECORD_SCOPE_CAP+1 else ""
+		var indexed:=frontier==null or frontier.reuse_index
+		var exact_key := ""
+		if scopes.size()==RECORD_SCOPE_CAP+1:
+			exact_key=ScopeIndex.weakest(s) if indexed else frontier.unique_key(scopes)
+		else:
+			ScopeIndex.invalidate(s)
 		var order := [exact_key] if not exact_key.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
 		for key in order:
 			if scopes.size()<=RECORD_SCOPE_CAP:
@@ -1712,9 +1721,13 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 			if str(scopes[key].get("id",""))!="you":
 				RecordPodium.removing(s,scopes[key],WEAPONS)
 				scopes.erase(key)
+				if key is String: ScopeIndex.changed(s,key)
 		RecordPodium.after_pruning(s,WEAPONS)
 		if prune_started>0:
 			_record_time("scope_prune_us",prune_started)
+			if indexed:
+				var label := "scope_index_selected" if not exact_key.is_empty() else "scope_index_fallback"
+				_dm_route_totals[label]=int(_dm_route_totals.get(label,0))+1
 			if frontier!=null:
 				if first_capture and frontier.cpp_rows>0:
 					_dm_route_totals["scope_cpp_captures"]=int(_dm_route_totals.get("scope_cpp_captures",0))+1
@@ -1751,6 +1764,8 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if p.get("habit","")=="RECORD_HUNTER" and int(previous.get("k",0))>0 and int(r["k"])<int(previous["k"]) and int(r["k"])*10>=int(previous["k"])*9:
 		p["record_pressure_until"]=end+WINDOW
 	_store_best(s["record_scopes"],scope,r)
+	if is_same(s["record_scopes"][scope],r) and s["record_scopes"].size()>=RECORD_SCOPE_CAP:
+		ScopeIndex.changed(s,scope)
 	if frontier!=null: frontier.note_write(scope,kills,deaths)
 	var day_key := str(day)
 	if not s["record_days"].has(day_key):

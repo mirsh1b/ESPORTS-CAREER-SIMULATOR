@@ -2355,7 +2355,15 @@ static func _record_party_social(career: Dictionary, lobby: Dictionary, won: boo
 	Life.party_match(career,lobby,won,rng,by_id)
 	LFG.finish(career,lobby,won,by_id,board,at)
 
-static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -1, end_minute: int = -1, roster_index: Dictionary = {},started_at: int=Activity.LifeTime.NONE) -> bool:
+static func _finish_live_player(person: Dictionary,row: Dictionary,day: int,won: bool,rounds: int) -> void:
+	Form.update(person,"MATCH",day,float(row["rating"]),won,rounds,true)
+	NPCParties.record_ranked(person,1 if won else -1,day)
+
+static var live_batch_growth:=OS.get_environment("NR_FACEIT_BATCH_GROWTH")!="0"
+
+static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -1, end_minute: int = -1, roster_index: Dictionary = {},started_at: int=Activity.LifeTime.NONE,metrics: Dictionary={}) -> bool:
+	var trace:=not metrics.is_empty()
+	var phase:=Time.get_ticks_usec() if trace else 0
 	var day := int(career["day"]) if end_day < 0 else end_day
 	var minute := int(career.get("calendar",{}).get("minute",0)) if end_minute < 0 else end_minute
 	var by_id := roster_index
@@ -2368,6 +2376,8 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 	var teams := [[], []]
 	var records := {}
 	var lobby: Dictionary = result.get("lobby",{})
+	var growth_profiles: Array=[]
+	var batch_growth:=live_batch_growth and day>=1 and not bool(career.get("_world_generation_active",false))
 	var actual_started_at:=started_at
 	if actual_started_at<0: actual_started_at=int(lobby.get("match_start",Activity.LifeTime.NONE))
 	if not result.get("scoreboard") is Array or result["scoreboard"].size()!=10: return false
@@ -2379,6 +2389,10 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		var record: Dictionary = Accounts.alias_record(career,id) if id!=owner else by_id[owner]
 		if record.is_empty() or records.has(owner): return false
 		records[owner] = record
+		# Paid work and alternate-account disclosure may affect other owners
+		# mid-settlement. Preserve their original fully interleaved path.
+		if id!=owner or record.get("darknet_contract",false) or record.get("id")!=id: batch_growth=false
+		if batch_growth: growth_profiles.append(record)
 		teams[int(row["team"])].append(record)
 	if teams[0].size()!=5 or teams[1].size()!=5: return false
 	if actual_started_at>=0 and result.get("lobby") is Dictionary and not result["lobby"].has("match_start"): result["lobby"]["match_start"]=actual_started_at
@@ -2391,6 +2405,9 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 	var news_card := NewsSnapshot.match_card(result) if result["scoreboard"].any(func(p): return int(p.get("kills",0))>=35) else {}
 	var recorded_times:=MatchDate.stamps(career.get("profile_match_archive",{}).get("maps",{}).get(match_id,{}))
 	if not news_card.is_empty(): news_card.merge(recorded_times,true)
+	if trace:
+		metrics["settle_archive_us"]=int(metrics.get("settle_archive_us",0))+Time.get_ticks_usec()-phase
+		phase=Time.get_ticks_usec()
 	for row in result["scoreboard"]:
 		var id := str(row["id"])
 		var owner := Accounts.owner_id(id)
@@ -2425,10 +2442,27 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		Activity.LifeTime.record_elapsed(person,started_at,Activity.LifeTime.stamp(day,minute),"IN MATCH")
 		Activity.record(person,day,minute)
 		Roles.experience(person, str(row["role"]), 0.45 if bool(entry["won"]) else 0.30)
-		Attributes.practice(person, str(result["map"]), str(row["role"]), float(row["rating"]), true,"FACEIT",result["rounds"].size(),day)
-		Form.update(person,"MATCH",day,float(row["rating"]),bool(entry["won"]),result["rounds"].size(),true)
-		NPCParties.record_ranked(person,1 if bool(entry["won"]) else -1,day)
+		if not batch_growth:
+			Attributes.practice(person, str(result["map"]), str(row["role"]), float(row["rating"]), true,"FACEIT",result["rounds"].size(),day)
+			_finish_live_player(person,row,day,bool(entry["won"]),result["rounds"].size())
+	if batch_growth:
+		var board: Array=result["scoreboard"]
+		var growth_start:=Time.get_ticks_usec() if trace else 0
+		var direct:=Attributes.practice_live_batch(growth_profiles,board,str(result["map"]),result["rounds"].size(),day)
+		if trace:
+			metrics["settle_growth_us"]=int(metrics.get("settle_growth_us",0))+Time.get_ticks_usec()-growth_start
+			if direct: metrics["settle_direct"]=int(metrics.get("settle_direct",0))+1
+		for index in board.size():
+			var row: Dictionary=board[index]
+			_finish_live_player(growth_profiles[index],row,day,bool(result["won"])==(int(row["team"])==0),result["rounds"].size())
+		if trace: metrics["settle_batches"]=int(metrics.get("settle_batches",0))+1
+	if trace:
+		metrics["settle_players_us"]=int(metrics.get("settle_players_us",0))+Time.get_ticks_usec()-phase
+		phase=Time.get_ticks_usec()
 	Followers.observe_live(career,result,day)
+	if trace:
+		metrics["settle_followers_us"]=int(metrics.get("settle_followers_us",0))+Time.get_ticks_usec()-phase
+		phase=Time.get_ticks_usec()
 	var social_rng := RandomNumberGenerator.new()
 	social_rng.seed = int(result.get("seed",day*739391))
 	Chemistry.record(career,result,day)
@@ -2436,4 +2470,5 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 	_record_party_social(career,result.get("lobby",{}),bool(result["won"]),social_rng,by_id,result.get("scoreboard",[]),Queue.stamp(day,minute))
 	Moderation.observe_result(career, result, false, day)
 	LinkChannels.observe(career,str(match_id),result,by_id,day,minute)
+	if trace: metrics["settle_social_us"]=int(metrics.get("settle_social_us",0))+Time.get_ticks_usec()-phase
 	return true

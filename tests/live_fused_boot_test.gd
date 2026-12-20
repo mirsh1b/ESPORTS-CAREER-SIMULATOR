@@ -93,6 +93,81 @@ func _run() -> void:
 	var overlap_ready: Dictionary={}
 	await Live.new()._prepare_round_group_cooperative(overlap,0,2,4,self,overlap_ready)
 	_check(overlap_ready.is_empty(),"actual restore path did not preplay overlapping reservations")
+	await _early()
+	_check_band()
+	_check_growth()
 	Live.Cuda.mode=mode
 	print("LIVE FUSED BOOT ",checks," checks; ",failures," failures")
 	quit(0 if failures==0 else 1)
+
+func _early() -> void:
+	if Live.Scheduler.capacity()<2: return
+	var rooms: Array=[_room(10,0,Match.ROUND_BALANCE_VERSION),_room(11,0,Match.ROUND_BALANCE_VERSION)]
+	var career:={"live_faceit":{"active":rooms},"_calendar_checkpoint_inflight":true}
+	var live:=Live.new()
+	live.early_boot=true
+	live.fuse_zero_round_boot=true
+	var before:=var_to_bytes(rooms)
+	live.begin_segment_round(career,12,3)
+	var early:=live._early_round
+	_check(not early.is_empty(),"zero-round reservations were submitted")
+	if early.is_empty(): return
+	await Live.Scheduler.finish_cooperative(early.handle,self)
+	_check(var_to_bytes(rooms)==before and live.simulators.is_empty(),"no early publication")
+	for room in rooms:
+		if live._restoring_ids.has(room.id):
+			_check(live.cached_match_result(room).is_empty(),"no in-flight private data")
+	var accepted:=live._validate_early_round(early,career.live_faceit,12,3,true)
+	live._early_round={}
+	_check(not accepted.is_empty() and live._restoring_ids.is_empty(),"joined first rounds")
+	for room in rooms:
+		if not accepted.has(room.id): continue
+		var reference:=Live.new().engine(room)
+		reference.play_round()
+		_check(var_to_bytes(_state(reference))==var_to_bytes(_state(live.engine(room))),"first round and RNG")
+		_check(live.cached_score_summary(room).round_count==0,"hidden until publish")
+		live._release_view(room.id)
+	var stale:=Live.new()
+	stale.early_boot=true
+	stale.fuse_zero_round_boot=true
+	stale.begin_segment_round(career,12,3)
+	early=stale._early_round
+	if early.is_empty():
+		_check(false,"stale run submitted")
+		return
+	await Live.Scheduler.finish_cooperative(early.handle,self)
+	for room in rooms: room.seed+=1
+	_check(stale._validate_early_round(early,career.live_faceit,12,3,true).is_empty(),"changed seeds invalidate work")
+	_check(stale.simulators.is_empty() and stale._restoring_ids.is_empty() and stale._round_views.is_empty(),"rejected jobs leave no views")
+
+func _check_band() -> void:
+	var rows: Array=[]
+	var entries:={}
+	for i in 49:
+		var id:="npc_%04d"%(100-i)
+		rows.append({"id":id,"elo":1500+(i%9-4)*50})
+		entries[id]={"since":1100+(i%5)*5,"until":1150 if i%7 else 1130}
+	var band:=Live.LiveBand.prepare(rows,entries,1140,Live.Accounts.owner_id)
+	_check(band!=null,"canonical queue uses index")
+	if band==null: return
+	for row in rows:
+		for radius in [100,200,400,999999]:
+			var expected:=Live.World.ranked_candidate_pool({},rows,[],[row],row.elo,radius,1140,[],[],entries)
+			_check(band.pool(row,radius,0)==expected,"two-sided radius and tied Elo order")
+	rows[1].elo=1400.5
+	_check(Live.LiveBand.prepare(rows,entries,1140,Live.Accounts.owner_id)==null,"fractional Elo falls back")
+
+func _check_growth() -> void:
+	var room:=_room(22,0,Match.ROUND_BALANCE_VERSION)
+	var scalar: Array=room.lobby.ours+room.lobby.theirs
+	var grouped:=scalar.duplicate(true)
+	var board: Array=[]
+	for i in 10:
+		board.append({"role":scalar[i].preferred_role,"rating":0.32+i*0.17})
+	# Include exhausted daily budgets, overflow, the following day and an
+	# earlier settlement. No invented outcomes are submitted to a career.
+	for day in [DAY,DAY,DAY,DAY,DAY,DAY,DAY,DAY,DAY,DAY,DAY,DAY+1,DAY]:
+		for i in 10:
+			Attributes.practice(scalar[i],"MIRAGE",board[i].role,board[i].rating,true,"FACEIT",31,day)
+		Attributes.practice_live_batch(grouped,board,"MIRAGE",31,day)
+		_check(var_to_bytes(scalar)==var_to_bytes(grouped),"ordered growth, caps, diary and budget on day %d"%day)

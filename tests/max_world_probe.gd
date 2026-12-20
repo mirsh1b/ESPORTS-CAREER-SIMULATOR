@@ -2,6 +2,17 @@ extends "res://scripts/main.gd"
 # Synthetic, isolated MAX workload. No loading, saves or calendar shortcuts.
 const ProbeLife=preload("res://scripts/living_world.gd")
 
+# Optional correctness run. Account for engines evicted from recent before
+# the end of the interval. Hashing during eviction excludes this run from timing.
+class AuditLive extends "res://scripts/live_faceit.gd":
+	var evicted: Dictionary={}
+
+	func _forget_engine(id: String) -> void:
+		if simulators.has(id) and simulators[id].finished:
+			var sim: Variant=simulators[id]
+			evicted[id]=[str(sim.rng.state),JSON.stringify(sim.result,"",true,true).sha256_text()]
+		super._forget_engine(id)
+
 var target_stamp := -1
 
 func _npc_party_tick() -> void:
@@ -14,6 +25,8 @@ func _ready() -> void:
 		get_tree().quit(2)
 		return
 	await get_tree().process_frame
+	var audit:="--audit-rooms" in OS.get_cmdline_user_args()
+	if audit: live_world=AuditLive.new()
 	seed(123456)
 	ComputeScheduler.start_dispatcher()
 	career=GameData.fresh_career()
@@ -64,5 +77,30 @@ func _ready() -> void:
 		push_error("Unexpected MAX settlement")
 		get_tree().quit(1)
 		return
+	if audit or "--digest" in OS.get_cmdline_user_args():
+		# Outside elapsed time. Include every retained engine, even finished maps.
+		var engines: Dictionary=live_world.get("evicted") if audit else {}
+		for key in live_world.simulators:
+			var sim: Variant=live_world.simulators[key]
+			engines[key]=[str(sim.rng.state),JSON.stringify(sim.result,"",true,true).sha256_text()]
+		if audit:
+			# Rooms admitted at the final poll have a seed and frozen inputs
+			# but no engine yet. Never start or replay them for a comparison.
+			var pending_boot:=0
+			for room in live.active:
+				var key:=str(room.id)
+				if engines.has(key): continue
+				if int(room.rounds)!=0 or room.finished or int(room.started_at)!=target_stamp:
+					push_error("Missing engine before the last poll")
+					get_tree().quit(1)
+					return
+				engines[key]=["pending",JSON.stringify(room,"",true,true).sha256_text()]
+				pending_boot+=1
+			print("WORLD_AUDIT rooms=",engines.size()," pending_boot=",pending_boot)
+			if engines.size()!=int(live.completed_maps)+live.active.size():
+				push_error("Missing engine in full LIVE audit")
+				get_tree().quit(1)
+				return
+		print("WORLD_DIGEST career=",JSON.stringify(career,"",true,true).sha256_text()," engines=",JSON.stringify(engines,"",true,true).sha256_text())
 	print("WORLD_PASS")
 	get_tree().quit()

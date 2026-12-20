@@ -87,6 +87,16 @@ func _run()->void:
 			"all calls ran while separately counting submitted slots")
 	_check(reference.cpu_round_dispatch_counts()=={"groups":0,"round_calls":0,"worker_slots":0},"ordinary per-room baseline chosen")
 	_check(candidate._round_views.is_empty() and reference._round_views.is_empty() and var_to_bytes(rooms)==prior_roster,"no unpublished view or saved slot changed")
+	# 13 rooms exceed the former 3 x 4 ceiling. Force the shared cursor
+	# even on a larger machine and compare every engine after publication.
+	candidate.wide_cpu_shards=true
+	candidate.balance_cpu_jobs=true
+	await reference._play_round_group_cooperative(rooms,0,left,4,self)
+	await candidate._play_round_group_cooperative(rooms,0,right,4,self)
+	_check(candidate.cpu_round_dispatch_counts()=={"groups":4,"round_calls":52,"worker_slots":19},"wide dispatch occupied four slots")
+	for index in ROOMS:
+		_check(var_to_bytes(_state(left[index]))==var_to_bytes(_state(right[index])),"exact wide round %d"%index)
+	_check(candidate._round_views.is_empty() and var_to_bytes(rooms)==prior_roster,"wide dispatch cleaned up")
 	Live.Cuda.mode=old_mode
-	print("LIVE CPU SHARDS ",JSON.stringify({"layouts":tasks,"rooms":ROOMS,"rounds":39,"submitted_slots":15,"checks":checks,"failures":failures}))
+	print("LIVE CPU SHARDS ",JSON.stringify({"layouts":tasks,"rooms":ROOMS,"rounds":52,"submitted_slots":19,"checks":checks,"failures":failures}))
 	quit(0 if failures==0 else 1)

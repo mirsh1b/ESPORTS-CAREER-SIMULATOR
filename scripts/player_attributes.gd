@@ -547,7 +547,7 @@ static func peak_capacity(data: Dictionary) -> float:
 	return snappedf(sum/10.0,0.1)
 
 # Lazy migration keeps old save files, old tests and standalone lineups compatible.
-static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true) -> Dictionary:
+static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true, defer_sample: bool = false) -> Dictionary:
 	var raw: Variant=profile.get("development")
 	var existing: Dictionary=raw if raw is Dictionary else {}
 	if not existing.is_empty():
@@ -575,7 +575,11 @@ static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool
 		_migrate_signature_progress(profile,existing,identity)
 		ProGame.ensure(profile,existing,identity)
 		profile["skill"] = overall(existing)
-		record_history(profile,int(profile.get("day",existing.get("age_day",1))))
+		# A synchronous LIVE practice writes this exact date after the gain.
+		# Missing/legacy diaries must still be inserted before the practice
+		# ledger, preserving dictionary order as well as serialized values.
+		if not defer_sample or int(existing.get("history_version",0))!=1 or not existing.get("history_v1") is Array:
+			record_history(profile,int(profile.get("day",existing.get("age_day",1))))
 		return existing
 	var base := clampf(float(profile.get("skill", 34.0)), 0.0, 100.0)
 	var id := identity if not identity.is_empty() else str(profile.get("id", "you"))
@@ -875,9 +879,24 @@ static func train_npc_batch(profiles: Array,roles: Array,intensities: Array,day:
 		if not job.is_empty():
 			jobs.append(job)
 			slots.append(i)
+	var n:=jobs.size()
+	var values:=_growth_packet(jobs) if OS.get_environment("NR_ENABLE_NATIVE_BATCH_TRAINING")=="1" else PackedFloat64Array()
+	for i in range(n):
+		var slot:=slots[i]
+		var profile: Dictionary=profiles[slot]
+		var job: Dictionary=jobs[i]
+		var data: Dictionary=job["data"]
+		var native:=values.slice(i*20,i*20+20) if not values.is_empty() else _native_growth_values(data,job["keys"],float(job["broad"]),float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"]))
+		credits[slot]=_finish_growth(profile,job,native)
+		if credits[slot]>0.0 and data.has("prospect_rust"): _recover_prospect_rust(profile,data,practice_quality(profile))
+	for i in range(profiles.size()): profiles[i]["skill"]=overall(datas[i])
+	return credits
+
+# Shared CPU packet. Validate the entire reply before any attribute is applied.
+static func _growth_packet(jobs: Array) -> PackedFloat64Array:
 	var values:=PackedFloat64Array()
 	var n:=jobs.size()
-	if n>0 and native_growth_enabled and OS.get_environment("NR_ENABLE_NATIVE_BATCH_TRAINING")=="1":
+	if n>0 and native_growth_enabled:
 		var ordered:=MECHANICS+MENTAL
 		var packet:=PackedFloat64Array()
 		packet.resize(n*28)
@@ -911,16 +930,7 @@ static func train_npc_batch(profiles: Array,roles: Array,intensities: Array,day:
 					elif from_value!=old or to_value<old or to_value>maxf(old,ceiling):
 						valid=false
 			if valid: values=raw
-	for i in range(n):
-		var slot:=slots[i]
-		var profile: Dictionary=profiles[slot]
-		var job: Dictionary=jobs[i]
-		var data: Dictionary=job["data"]
-		var native:=values.slice(i*20,i*20+20) if not values.is_empty() else _native_growth_values(data,job["keys"],float(job["broad"]),float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"]))
-		credits[slot]=_finish_growth(profile,job,native)
-		if credits[slot]>0.0 and data.has("prospect_rust"): _recover_prospect_rust(profile,data,practice_quality(profile))
-	for i in range(profiles.size()): profiles[i]["skill"]=overall(datas[i])
-	return credits
+	return values
 
 static func train(profile: Dictionary, focus: String, intensity: float = 1.0) -> bool:
 	if not FOCUS.has(focus):
@@ -951,6 +961,9 @@ static func practice(profile: Dictionary, map_name: String, role: String, rating
 	var quality := clampf(0.94 + (gain - 1.0) * 0.20 + (float(rounds) - 24.0) * 0.003, 0.78, 1.12)
 	var broad := 0.45 if kind == "FACEIT" else 0.70
 	var credit := _player_growth(profile, data, kind, ROLE_KEYS.get(role, MENTAL), broad, quality, activity_day) / float(SOURCE_UNITS[kind])
+	_finish_map_practice(profile,data,map_name,gain,credit)
+
+static func _finish_map_practice(profile: Dictionary,data: Dictionary,map_name: String,gain: float,credit: float) -> void:
 	if map_name in MAPS:
 		var old_map := float(data["maps"][map_name])
 		var cap := map_limit(data)
@@ -959,6 +972,73 @@ static func practice(profile: Dictionary, map_name: String, role: String, rating
 	profile["skill"] = overall(data)
 	record_history(profile)
 
+
+static var direct_live_growth:=OS.get_environment("NR_FACEIT_NATIVE_GROWTH")!="0"
+
+static func _live_growth_packet(jobs: Array) -> PackedFloat64Array:
+	var n:=jobs.size()
+	# The native bootstrap can run after this script was preloaded.
+	if not direct_live_growth or not native_growth_enabled or n<1 or n>10: return PackedFloat64Array()
+	if not ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_growth_v1"): return PackedFloat64Array()
+	var ordered:=MECHANICS+MENTAL
+	var attrs: Array=[]
+	var caps: Array=[]
+	var packet:=PackedFloat64Array()
+	packet.resize(8*n)
+	for i in n:
+		var job: Dictionary=jobs[i]
+		var data: Dictionary=job["data"]
+		var mask:=0
+		for key in job["keys"]:
+			var index:=ordered.find(key)
+			if index>=0: mask|=1<<index
+		attrs.append(data["attributes"])
+		caps.append(data.get("attribute_caps"))
+		packet[i]=MAX_OVR
+		packet[n+i]=job["learning"]
+		packet[2*n+i]=job["credit"]
+		packet[3*n+i]=job["quality"]
+		packet[4*n+i]=PLAYER_GROWTH_MULTIPLIER
+		packet[5*n+i]=job["cap"]
+		packet[6*n+i]=job["broad"]
+		packet[7*n+i]=mask
+	var raw: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_growth_v1",attrs,caps,packet)
+	if raw is PackedFloat64Array and raw.size()==20*n: return raw
+	return PackedFloat64Array()
+
+# Only distinct validated physical players of one NPC map. Empty jobs
+# still update map knowledge/history exactly like a saturated scalar ledger.
+# The return value reports actual use of the direct dictionary packet.
+static func practice_live_batch(profiles: Array,board: Array,map_name: String,rounds: int,day: int) -> bool:
+	var jobs: Array=[]
+	var data_rows: Array=[]
+	var gains:=PackedFloat64Array()
+	var slots:=PackedInt32Array()
+	for i in profiles.size():
+		var person: Dictionary=profiles[i]
+		var row: Dictionary=board[i]
+		var data:=ensure(person,"",true,true)
+		var gain:=clampf(float(row["rating"]),0.5,1.5)
+		var quality:=clampf(0.94+(gain-1.0)*0.20+(float(rounds)-24.0)*0.003,0.78,1.12)
+		var job:=_begin_growth(person,data,"FACEIT",ROLE_KEYS.get(str(row["role"]),MENTAL),0.45,quality,day)
+		data_rows.append(data)
+		gains.append(gain)
+		slots.append(-1 if job.is_empty() else jobs.size())
+		if not job.is_empty(): jobs.append(job)
+	var values:=_live_growth_packet(jobs)
+	var direct:=not values.is_empty()
+	if not direct: values=_growth_packet(jobs)
+	for i in profiles.size():
+		var person: Dictionary=profiles[i]
+		var data: Dictionary=data_rows[i]
+		var slot:=slots[i]
+		var credit:=0.0
+		if slot>=0:
+			var job: Dictionary=jobs[slot]
+			var native:=values.slice(slot*20,slot*20+20) if not values.is_empty() else _native_growth_values(data,job["keys"],float(job["broad"]),float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"]))
+			credit=_finish_growth(person,job,native)/float(SOURCE_UNITS["FACEIT"])
+		_finish_map_practice(person,data,map_name,gains[i],credit)
+	return direct
 
 # The calendar is authoritative. Migrate the former static age without resetting skills.
 static func _age_schema(data: Dictionary, profile: Dictionary, identity: String) -> void:

@@ -190,6 +190,70 @@ class _ScanInputs:
 	var probe_booked := false
 	var sleep_guard: Variant
 	var fixtures: Activity.FixtureView
+	var native_clear:=false
+	var team_pending: Dictionary
+	var team_plan: Dictionary
+	var cup_pending: Dictionary
+	var amateur: Dictionary
+	var now:=0
+	var dm: Dictionary
+	var resolved:=0
+
+static var native_presence:=OS.get_environment("NR_FACEIT_NATIVE_PRESENCE")!="0"
+
+# Borrow global bookings only for this synchronous scan. Local health,
+# reservations, profession and team membership are reread on every visit.
+static func _prepare_presence(c: Dictionary,day: int,minute: int,inputs: _ScanInputs) -> void:
+	if not native_presence or day<1 or minute<0 or minute>=1440: return
+	# v1 implements these constants in the compiled guard. If the rules
+	# change independently, continue with the normal availability query.
+	if Activity.CUP_FACEIT_RESERVE!=90 or Activity.LifeTime.TRAIN_MINUTES!=30 or Activity.Form.STRAIN_MAX!=60.0: return
+	if not ClassDB.class_exists(&"NRNativeCoreV1") or not ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_clear_v1"): return
+	var pending: Variant=Activity.sleep_guard(c,day)
+	if not pending is Dictionary: return
+	inputs.cup_pending=pending
+	var teams: Dictionary=c.get("team_life",_EMPTY_ENTRY)
+	var people: Variant=teams.get("pending_people",_EMPTY_ENTRY)
+	if not people is Dictionary: return
+	inputs.team_pending=people
+	var plan: Dictionary=teams.get("plan",_EMPTY_ENTRY)
+	if int(plan.get("day",0))==day and not bool(plan.get("settled",false)):
+		if not plan.get("by_person") is Dictionary: return
+		inputs.team_plan=plan["by_person"]
+	var event: Variant=c
+	for key in ["pro_career","amateur_circuit","event"]:
+		event=event.get(key,_EMPTY_ENTRY)
+		if not event is Dictionary: return
+	if int(event.get("day",-1))==day:
+		var reserved: Variant=event.get("reserved",_EMPTY_ENTRY)
+		if not reserved is Dictionary: return
+		inputs.amateur=reserved
+	inputs.now=stamp(day,minute)
+	var dm: Variant=c.get("cybershoke")
+	if dm is Dictionary and dm.get("ids") is Dictionary:
+		var until:=int(dm.get("roster_until",-1))
+		if inputs.now>=until-15 and inputs.now<until: inputs.dm=dm["ids"]
+	inputs.native_clear=true
+
+static func _simple_presence(p: Dictionary,id: String,day: int,minute: int,inputs: _ScanInputs) -> bool:
+	if inputs.cup_pending.has(id) or inputs.team_pending.has(id) or inputs.team_plan.has(id) or inputs.amateur.has(id): return false
+	if inputs.dm.has(Accounts.owner_id(id)) or Activity.Athlete.DATA.has(id): return false
+	var life: Variant=p.get("career_life",_EMPTY_ENTRY)
+	if not life is Dictionary or not str(life.get("club","")).is_empty() or not str(life.get("mix","")).is_empty(): return false
+	if not Activity.dota_occupation(p).is_empty() or (p.has("life_intervals") and not Activity.LifeTime.status(p,day,minute).is_empty()): return false
+	var personal: Variant=p.get("npc_activity")
+	var condition: Variant=p.get("condition")
+	if not personal is Dictionary or not condition is Dictionary or p.is_read_only() or condition.is_read_only(): return false
+	return ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_clear_v1",personal,condition,day,inputs.now)==true
+
+static func _can_play(c: Dictionary,p: Dictionary,day: int,minute: int,inputs: _ScanInputs,commitment_clear: bool=false) -> bool:
+	if commitment_clear: return Activity.can_play(c,p,day,minute,false,inputs.fixtures,true)
+	if not inputs.native_clear: return Activity.can_play(c,p,day,minute,false,inputs.fixtures)
+	if p.is_empty() or bool(p.get("faceit_no_account",false)): return false
+	if not _simple_presence(p,str(p.get("id","")),day,minute,inputs):
+		return Activity.can_play(c,p,day,minute,false,inputs.fixtures)
+	inputs.resolved+=1
+	return Activity.routine_status(c,p,day,minute,false,false,false,true,inputs.fixtures,p["npc_activity"],true)=="ONLINE"
 
 static func _scan_inputs(c: Dictionary,day: int,minute: int,arrivals: bool) -> _ScanInputs:
 	var result:=_ScanInputs.new()
@@ -199,6 +263,7 @@ static func _scan_inputs(c: Dictionary,day: int,minute: int,arrivals: bool) -> _
 		result.bans=rows if rows is Dictionary else _EMPTY_ENTRY
 	result.bans_after=maxi(0,int(c.get("day",1)) if day<0 else day)
 	result.fixtures=Activity.fixture_view(minute)
+	_prepare_presence(c,day,minute,result)
 	if arrivals:
 		var service: Variant=c.get("darknet_service",_EMPTY_ENTRY)
 		var jobs: Variant=service.get("npc_active",_EMPTY_ENTRY) if service is Dictionary else null
@@ -215,8 +280,52 @@ static func _scan_banned(c: Dictionary,id: String,day: int,inputs: _ScanInputs) 
 	# positive. Keep account aliases resolved on every actual lookup.
 	return int(inputs.bans.get(Moderation.identity(id),0))>inputs.bans_after
 
+static var batch_intent:=OS.get_environment("NR_FACEIT_BATCH_INTENT")!="0"
+static var reuse_arrivals:=OS.get_environment("NR_FACEIT_REUSE_ARRIVALS")!="0"
+
+static func _join(s: Dictionary,seen: Dictionary,id: String,tick: int,now: int) -> void:
+	var patience:=mini(MAX_WAIT_MINUTES,18+posmod(("%s/%d/patience" % [id,tick]).hash(),43))
+	s["entries"][id]={"since":now,"until":now+patience}
+	seen[id]=true
+	s["joined"]=int(s["joined"])+1
+
+# Pure native decisions are batched only during the introductory day.
+# Script-only positive decisions stay interleaved in the original order.
+# Never retain a profile, decision or fixture view across a frame boundary.
+class ArrivalBatch:
+	var packet:=PackedFloat64Array()
+	var people: Array[Dictionary]=[]
+	var slots:=PackedInt32Array()
+	var calls:=0
+	var rows:=0
+
+static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: Dictionary,window: Activity.RankedWindow,inputs: _ScanInputs,checked: Variant) -> void:
+	if batch.people.is_empty(): return
+	var results: Variant=null
+	if batch.packet.size()>2:
+		results=ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",1,batch.packet)
+		batch.calls+=1
+		batch.rows+=(batch.packet.size()-2)>>2
+		if not results is PackedFloat64Array or results.size()*4+2!=batch.packet.size(): results=null
+	var at:=stamp(window.day,window.minute)
+	for index in batch.people.size():
+		var person:=batch.people[index]
+		var id:=str(person["id"])
+		var slot:=batch.slots[index]
+		if slot>=0:
+			if results==null or (results[slot]!=0.0 and results[slot]!=1.0):
+				if not Activity._wants_ranked_in_window(person,window,id): continue
+			elif results[slot]==0.0: continue
+		if not _can_play(c,person,window.day,window.minute,inputs): continue
+		_join(s,seen,id,int(s["tick"]),at)
+		if checked!=null and reuse_arrivals: checked[id]=person
+	batch.people.clear()
+	batch.slots.clear()
+	batch.packet.resize(2)
+
 static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null, checked: Variant = null) -> void:
 	if checked!=null: checked.clear()
+	var timings: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else {}
 	var published := state(c)
 	# Keep readers on the last complete queue during a cooperative refresh.
 	# The smooth caller owns the simulation; a conflicting queue mutation
@@ -272,12 +381,14 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		# ticks. Do not retain an unavailable player just because arrivals
 		# are intentionally evaluated only once per fifteen minutes.
 		var cleanup_started := Time.get_ticks_usec()
+		var scan_start:=cleanup_started
 		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
 		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
 		for id in entry_ids:
 			if not entries.has(id): continue
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
 				if checked!=null: checked.clear()
+				if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
 				inputs=null
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
@@ -286,10 +397,13 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if id in pending: continue
 			var owner_key:=str(id)
 			var person := _indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
-			if _scan_banned(c,owner_key,day,inputs) or not Activity.can_play(c,person,day,minute,false,inputs.fixtures):
+			if _scan_banned(c,owner_key,day,inputs) or not _can_play(c,person,day,minute,inputs):
 				_leave_owner(s,owner_key,now)
 			elif checked!=null and indexed:
 				checked[owner_key]=person
+		if not timings.is_empty():
+			if inputs!=null: timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
+			timings["queue_recheck_us"]=int(timings.get("queue_recheck_us",0))+Time.get_ticks_usec()-scan_start
 		if staged:
 			var current := state(c)
 			if current!=original:
@@ -320,13 +434,22 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if hour.get("ranked",[]).size()>quarter: window.arrivals=hour["ranked"][quarter]
 		if hour.get("monthly",[]).size()>quarter: window.monthly_rolls=hour["monthly"][quarter]
 	var inputs:=_scan_inputs(c,day,minute,true)
+	var scan_started:=Time.get_ticks_usec() if not timings.is_empty() else 0
+	var batch: ArrivalBatch=null
+	if batch_intent and day==1 and Activity.native_ranked_enabled and staged and dispatch!=null and not profile_enabled and not _probe_booked_before_intent and contracts.is_empty() and inputs.no_worker_jobs and dispatch.prepare(c):
+		batch=ArrivalBatch.new()
+		batch.packet=PackedFloat64Array([day,minute])
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	for person in c.get("faceit_players",[]):
 		if tree != null and Time.get_ticks_usec()>=deadline:
+			if batch!=null: _flush_batch(batch,c,s,seen,window,inputs,checked)
+			if checked!=null: checked.clear()
+			if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
 			inputs=null
 			await tree.process_frame
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 			inputs=_scan_inputs(c,day,minute,true)
+			if batch!=null and (not inputs.no_worker_jobs or not dispatch.prepare(c)): batch=null
 		var id := str(person.get("id",""))
 		if id.is_empty() or busy.has(id) or preparing.has(id): continue
 		if profile_enabled:
@@ -346,7 +469,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				if existing: _leave_owner(s,id,now)
 				if tracked: observations[id]="BANNED"
 			else:
-				availability=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute,false,inputs.fixtures) else "BLOCKED")
+				availability=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if _can_play(c,person,day,minute,inputs) else "BLOCKED")
 				if availability!="ONLINE":
 					if existing: _leave_owner(s,id,now)
 					if tracked: observations[id]=availability
@@ -354,9 +477,17 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					if profile_enabled:
 						profile["availability_checks"] = int(profile.get("availability_checks",0))+1
 					if tracked: observations[id]="QUEUE_WAIT" if existing else "COOLDOWN"
+					elif existing and checked!=null and reuse_arrivals: checked[id]=person
 			continue
 		if banned or bool(person.get("faceit_no_account",false)):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
+			continue
+		if batch!=null:
+			var before:=batch.packet.size()
+			if Activity._wants_ranked_in_window(person,window,id,batch.packet):
+				batch.people.append(person)
+				batch.slots.append((before-2)>>2 if batch.packet.size()>before else -1)
+				if batch.people.size()>=64: _flush_batch(batch,c,s,seen,window,inputs,checked)
 			continue
 		var commitment_clear:=false
 		if inputs.probe_booked and not tracked and not profile_enabled:
@@ -373,20 +504,27 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			continue
 		if profile_enabled:
 			profile["availability_checks"] = int(profile.get("availability_checks",0))+1
-		var status:=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if Activity.can_play(c,person,day,minute,false,inputs.fixtures,commitment_clear) else "BLOCKED")
+		var status:=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if _can_play(c,person,day,minute,inputs,commitment_clear) else "BLOCKED")
 		if status!="ONLINE":
 			if tracked: observations[id]=status
 			continue
 		if tracked: observations[id]="QUEUE_JOIN"
-		var patience := mini(MAX_WAIT_MINUTES,18+posmod(("%s/%d/patience" % [id,tick]).hash(),43))
-		entries[id] = {"since":now,"until":now+patience}
-		seen[id]=true
-		s["joined"] = int(s["joined"])+1
+		_join(s,seen,id,tick,now)
+		if checked!=null and reuse_arrivals and not tracked: checked[id]=person
+	if batch!=null:
+		_flush_batch(batch,c,s,seen,window,inputs,checked)
+		if not timings.is_empty():
+			timings["queue_batches"]=int(timings.get("queue_batches",0))+batch.calls
+			timings["queue_batched_rows"]=int(timings.get("queue_batched_rows",0))+batch.rows
+	if not timings.is_empty():
+		timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
+		timings["queue_scan_us"]=int(timings.get("queue_scan_us",0))+Time.get_ticks_usec()-scan_started
 	for id in entries.keys():
 		if not seen.has(id) and not id in pending: entries.erase(id)
 	if tree != null:
 		var latest := state(c)
 		if latest != original:
+			if checked!=null: checked.clear()
 			# Another cooperative refresh may already have published this or
 			# a newer tick. Never rewind it using the older busy-ID snapshot.
 			if int(latest["tick"])>=tick and int(latest["tick"])!=int(original.get("tick",-1)): return

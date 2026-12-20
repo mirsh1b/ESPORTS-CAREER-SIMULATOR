@@ -15,6 +15,7 @@ TESTS = (
     ("native_round_exact_test", "PASS exact native complete combat"),
     ("native_trace_validator_test", "PASS exact native trace validation"),
     ("native_daily_exact_test", "PASS exact daily routine"),
+    ("faceit_presence_exact_test", "PASS FACEIT presence and growth native=true"),
     ("native_growth_exact_test", "PASS exact integrated training 24000 sessions"),
 )
 
@@ -53,6 +54,7 @@ def main():
         run("native_runtime_flags_test", "PASS native runtime flags false", True)
         run("npc_party_balance_exact_test", "native=false", True)
         run("native_ranked_exact_test", "PASS native module absent", True)
+        run("faceit_presence_exact_test", "PASS FACEIT presence and growth native=false", True)
         run("late_career_cost_probe", "PASS late career fixed inputs native=false", True)
         run("max_arrival_schedule_test", "PASS MAX AIM arrival order", True)
         for test, marker in TESTS:

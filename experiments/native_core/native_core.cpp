@@ -429,6 +429,8 @@ bool get_number(GDExtensionConstVariantPtr v,double &number){
 }
 bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr args[]={key};dict_has(dict,args,&found,1);return found!=0;}
 #include "calendar_intervals.inc"
+#include "faceit_presence.inc"
+#include "faceit_growth.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -518,6 +520,13 @@ void init(void*,GDExtensionInitializationLevel level){
     GDExtensionClassMethodArgumentMetadata growth_meta[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE};
     mi.name=grow.ptr();mi.call_func=call_growth_dict;mi.argument_count=3;mi.arguments_info=growth_args;mi.arguments_metadata=growth_meta;
     register_method(library,class_name.ptr(),&mi);
+    if(faceit_growth::init(builtin)){
+        Name batch("faceit_growth_v1");
+        GDExtensionPropertyInfo params[]={prop(faceit_growth::ARR,attr_name),prop(faceit_growth::ARR,caps_name),prop(F64,param_name)};
+        auto record=mi;
+        record.name=batch.ptr();record.call_func=faceit_growth::call;record.arguments_info=params;
+        register_method(library,class_name.ptr(),&record);
+    }
     nr_dm_frontier::register_frontier(register_method,hint.ptr());
     if(official_maps::setup(builtin)){
         Name check("official_maps_all_valid_v1"),maps_name("maps"),today_name("today");
@@ -529,11 +538,19 @@ void init(void*,GDExtensionInitializationLevel level){
         register_method(library,class_name.ptr(),&record);
     }
     archive_cold_v1::register_method(register_method,builtin,empty,hint);
+    presence::initialize();
+    Name clear("faceit_clear_v1"),activity("activity"),condition("condition"),at("at"),day("day");
+    GDExtensionPropertyInfo checks[]={prop(DICT,activity),prop(DICT,condition),prop(INT,day),prop(INT,at)};
+    GDExtensionClassMethodArgumentMetadata check_meta[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64,GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64};
+    auto clear_result=prop(GDEXTENSION_VARIANT_TYPE_BOOL,out);
+    mi.name=clear.ptr();mi.call_func=presence::call;mi.argument_count=4;mi.arguments_info=checks;mi.arguments_metadata=check_meta;mi.return_value_info=&clear_result;
+    register_method(library,class_name.ptr(),&mi);
+    mi.return_value_info=&r;
     Name probe("cuda_driver_probe");
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
     register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
 }
-void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
+void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)

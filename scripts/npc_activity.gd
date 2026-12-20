@@ -626,7 +626,9 @@ static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=
 static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float) -> bool:
 	return _wants_ranked_in_window(p,ranked_window(day,minute,time_factor))
 
-static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="") -> bool:
+# A staged caller owns the packet until the next yield. If four words
+# were appended, true means "pending", never permission to join.
+static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="",packet: Variant=null) -> bool:
 	var day := window.day
 	var minute := window.minute
 	if id.is_empty(): id=str(p.get("id",""))
@@ -645,6 +647,14 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if day<=1 and native_ranked_enabled and _memo_allowed() and not athlete and casual_age_factor(p,"FACEIT")==1.0:
 		var code := NATIVE_RANK_KINDS.find(kind)
 		if code>=0:
+			if packet!=null:
+				packet.append(id.hash())
+				packet.append(code)
+				var current:=rating_reaction(p,day)
+				var long_session:=_ranked_habit(p,day,kind,current,window.habits,id).marathon if window.memoized else marathon(p,day)
+				packet.append(int(long_session))
+				packet.append(int(current=="CHASE"))
+				return true
 			var input := PackedFloat64Array([day,minute,id.hash(),code,int(marathon(p,day)),int(rating_reaction(p,day)=="CHASE")])
 			var result = ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",1,input)
 			if result is PackedFloat64Array and result.size()==1 and (result[0]==0.0 or result[0]==1.0):
@@ -1452,10 +1462,10 @@ static func _scheduled_at_windows(day: int, minute: int, window: Vector2i, previ
 # personal_busy() and aim_busy() at this exact day/minute. Never cache status.
 # commitment_clear is restricted to a synchronous caller that just checked
 # commitment() with identical arguments, before any mutation or yield.
-# Only can_train_aim may supply aim_ledger: it has already checked that
-# the shared physical ledger contains no active duel at this minute. An
+# Only AIM or the verified queue probe may supply aim_ledger: both
+# checked the shared ledger for an active duel at this minute. An
 # actual commitment still prohibits AIM even if its label is "TRAINING".
-static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false, fixtures: FixtureView = null, aim_ledger: Variant = null) -> String:
+static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false, fixtures: FixtureView = null, aim_ledger: Variant = null, queue_clear: bool = false) -> String:
 	if p.is_empty():
 		return "OFFLINE"
 	if p.has("retired_day") or bool(p.get("retired",false)) or c.get("npc_generations",_EMPTY_READ).get("retired",_EMPTY_READ).has(str(p.get("id",""))):
@@ -1480,7 +1490,7 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 	if not personal_checks_done and personal==null:
 		personal=ledger(p)
 		if _aim_active(personal,LifeTime.stamp(day,minute)): return "AIM DUEL"
-	if _fatigue_blocks(p,day,minute,background):
+	if not queue_clear and _fatigue_blocks(p,day,minute,background):
 		return "RECOVERING"
 	if not background and not athlete:
 		var hour := float(minute)/60.0

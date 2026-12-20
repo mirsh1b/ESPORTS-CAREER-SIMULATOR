@@ -1462,9 +1462,12 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 	var reaction:=rating_reaction(p,day)
 	if reaction=="REST": return "RECOVERING"
 	var athlete:=Athlete.is_athlete(p)
+	# DM already checked personal_busy. Reuse its identity/day windows,
+	# still reading live fatigue, duties and reservations on every query.
 	var plan: _PresenceDay=null
+	if not background and not athlete and (not personal_checks_done or commitment_clear):
+		plan=_presence_day(p,day,kind,reaction)
 	if not personal_checks_done and not athlete:
-		if not background: plan=_presence_day(p,day,kind,reaction)
 		if (plan.day_off if plan!=null else personal_day_off(p,day)): return "OFFLINE"
 		if not background and flexible_busy(p,day,minute,plan): return "OFFLINE"
 	var personal: Variant=aim_ledger

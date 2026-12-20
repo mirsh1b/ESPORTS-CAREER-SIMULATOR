@@ -16,6 +16,7 @@ const FaceitUI = preload("res://scripts/faceit_ui.gd")
 var ui: Control
 var _clock_schedule := Calendar.AimSchedule.new()
 var _next_online_sample_ms := 0
+var _profile_max := OS.get_environment("NR_PROFILE_MAX")=="1"
 
 func _exit_tree() -> void:
 	if _clock_schedule.rolls!=null: _clock_schedule.rolls.close()
@@ -49,8 +50,21 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if idle_max:
 		dispatch=Calendar.DispatchIndex.new()
 		dispatch.aim=_clock_schedule
+		dispatch.idle_dm=ui.clock_speed==0.0
+	var trace: bool=_profile_max and idle_max and dispatch.idle_dm
+	var profile: Dictionary={}
+	var started:=0
+	if trace:
+		profile["dm_us"]=0
+		DM.set_dm_route_measurement(true)
+		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,{},settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch)
+	if trace:
+		profile["calendar_us"]=Time.get_ticks_usec()-started
+		profile["other_calendar_us"]=int(profile["calendar_us"])-int(profile["dm_us"])
+		profile["dm"]=DM.dm_route_metrics()
+		DM.set_dm_route_measurement(false)
 	# If pause/speed changed while the cooperative step was yielding, let the
 	# new controls paint before the synchronous social and UI settlement.
 	if smooth and ui.clock_playback.clock_input_recent():
@@ -93,6 +107,10 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		DMUI.refresh(ui)
 	# Schedule only after the actual calendar/queue/match state has settled.
 	ui._mark_live_page_refresh()
+	if trace:
+		profile["total_us"]=Time.get_ticks_usec()-started
+		profile["stamp"]=ui._live_page_stamp()
+		print("MAX_PROFILE ",JSON.stringify(profile))
 
 
 # Cooperative planner-only advancement. Do not yield halfway through the

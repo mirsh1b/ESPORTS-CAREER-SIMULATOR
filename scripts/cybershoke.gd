@@ -1599,6 +1599,7 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 	# Bound long generational saves while keeping the player's own PBs.
 	var scopes: Dictionary = s["record_scopes"]
 	if scopes.size()>RECORD_SCOPE_CAP:
+		var prune_started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 		for key in _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP):
 			if scopes.size()<=RECORD_SCOPE_CAP:
 				break
@@ -1606,6 +1607,9 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 				RecordPodium.removing(s,scopes[key],WEAPONS)
 				scopes.erase(key)
 		RecordPodium.after_pruning(s,WEAPONS)
+		if prune_started>0:
+			_record_time("scope_prune_us",prune_started)
+			_dm_route_totals["scope_prunes"]=int(_dm_route_totals.get("scope_prunes",0))+1
 
 static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {}) -> void:
 	if s.is_empty(): s=state(c)

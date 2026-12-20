@@ -1024,7 +1024,14 @@ func queue_autosave(career: Dictionary) -> bool:
 	_finish_autosave(false)
 	if _autosave_thread.is_started() or (has_save_failure() and not retry_due()):
 		return false
-	return _start_autosave(save_path,_career_snapshot(career),ColdArchive.live_state(career))
+	var trace:=OS.get_environment("NR_PROFILE_MAX")=="1"
+	var started:=Time.get_ticks_usec() if trace else 0
+	var snapshot:=_career_snapshot(career)
+	var captured_at:=Time.get_ticks_usec() if trace else 0
+	var queued:=_start_autosave(save_path,snapshot,ColdArchive.live_state(career))
+	if trace:
+		print("AUTOSAVE_PROFILE ",JSON.stringify({"day":career.get("day",1),"snapshot_us":captured_at-started,"queued":queued}))
+	return queued
 
 # Coalesced writer primitive retained for storage compatibility and tests.
 # Live-career actions only stage state; they must never call this method.
@@ -1385,7 +1392,13 @@ func _record_save_result(path: String, success: bool) -> void:
 # does not synchronously destroy thousands of nested rows on the UI thread.
 func _write_owned(absolute: String, handoff: Array, frozen_archive: Dictionary) -> bool:
 	var owned: Dictionary=handoff.pop_back()
-	if not StreamCheckpoint.captured(owned): return _write_disk(absolute,owned,frozen_archive)
+	if not StreamCheckpoint.captured(owned):
+		if OS.get_environment("NR_PROFILE_MAX")!="1": return _write_disk(absolute,owned,frozen_archive)
+		var write_start:=Time.get_ticks_usec()
+		var day: int=int(owned.get("day",1))
+		var ok:=_write_disk(absolute,owned,frozen_archive)
+		print("AUTOSAVE_PROFILE ",JSON.stringify({"day":day,"writer_us":Time.get_ticks_usec()-write_start,"ok":ok}))
+		return ok
 	var started:=Time.get_ticks_msec()
 	var saved:=_write_disk(absolute,owned,frozen_archive)
 	print("SAVE EXIT | writer | ",Time.get_ticks_msec()-started," ms | ok=",saved)

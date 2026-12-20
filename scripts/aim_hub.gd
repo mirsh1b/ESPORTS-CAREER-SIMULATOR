@@ -989,7 +989,7 @@ static func _ranked_partner(s: Dictionary,anchor: Dictionary,pool: Array,offset:
 	var current_rating: bool=int(s.get("rating_version",0))>=RATING_VERSION and s.get("npc_delta") is Dictionary and human_rating is int and human_rating>=0 and human_rating<=4000
 	var count:=pool.size()
 	for j in range(count):
-		var i := posmod(offset+j,count)
+		var i := j if offset==0 else posmod(offset+j,count)
 		var peer: Dictionary=pool[i]
 		var peer_id:=str(peer.get("id",""))
 		if peer_id.is_empty() or peer_id==id: continue
@@ -1276,9 +1276,6 @@ static func _poll_rows(roster: Array,dispatch: Variant,waiting: Dictionary,offse
 # Busy people never join retroactively merely because they became free.
 static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,previous: int,excluded: Array,pool: Array,entered: Dictionary,autonomous: bool,tree: SceneTree=null,candidates: Variant=null, dispatch: Variant = null) -> void:
 	var now := (day-1)*1440+minute
-	var busy := Activity.faceit_busy_index(c)
-	for id in excluded: busy[Accounts.owner_id(str(id))]=true
-	busy["you"]=true
 	var waiting: Dictionary=s.npc_waiting if previous>=0 else {}
 	# Fast path for a regular poll: the clock and salt are common to the
 	# whole cohort. Only newly due IDs and carry-overs need full life checks.
@@ -1314,7 +1311,14 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var buckets: Dictionary={}
 	var minute_rolls: Dictionary={}
 	var slot: int=-1
-	if grouped: roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
+	if grouped:
+		roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
+		if roster.is_empty():
+			if same_roll_source: dispatch.aim.roll_poll=now
+			return
+	var busy := Activity.faceit_busy_index(c)
+	for id in excluded: busy[Accounts.owner_id(str(id))]=true
+	busy["you"]=true
 	for p in roster:
 		if tree!=null and Time.get_ticks_usec()>=deadline:
 			await tree.process_frame
@@ -1458,21 +1462,29 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 			if p.id!="you": waiting[p.id]=true
 		s["npc_waiting"]=waiting
 		# Oldest initiates. Ties rotate deterministically; nearest Elo wins.
-		var priority: Dictionary={}
-		for p in pool: priority[p.id]=Activity.life_roll(p,day,"ranked-order/%d"%duel_minute,2147483647)
-		pool.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
-			if entered[a.id]!=entered[b.id]: return entered[a.id]>entered[b.id]
-			return priority[a.id]>priority[b.id])
+		if pool.size()>=2:
+			var priority: Dictionary={}
+			var order_salt:="ranked-order/%d"%duel_minute
+			for p in pool: priority[p.id]=Activity.life_roll(p,day,order_salt,2147483647)
+			pool.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
+				if entered[a.id]!=entered[b.id]: return entered[a.id]>entered[b.id]
+				return priority[a.id]>priority[b.id])
 	var completed := 0
 	# Only the calendar owner can suspend settlement. Historical generation
 	# and callers without that checkpoint keep the original synchronous route.
 	var cooperative:=tree!=null and pool.size()>=4 and Scheduler.capacity()>=2
+	# A regular NPC poll admits each physical ID once. Until publication
+	# v2 ratings are read-only. Keep them aligned with the sorted pool.
+	var ratings: Array[int]=[]
+	if cooperative and not historical and not seeking and pool.size()>=8 and int(s["rating_version"])>=RATING_VERSION:
+		for peer in pool: ratings.append(_rating_from_state(s,peer))
 	var jobs: Array[Dictionary]=[]
 	var frame:=Time.get_ticks_usec()
 	while pool.size()>=2:
 		if tree!=null and Time.get_ticks_usec()-frame>=4000:
 			await tree.process_frame
 			frame=Time.get_ticks_usec()
+			ratings.clear()
 		var a: Dictionary = pool.pop_back()
 		if seeking and not bool(search.active.call()):
 			seeking=false
@@ -1481,14 +1493,27 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 				if pool[i].id=="you":
 					pool.remove_at(i)
 					break
-		var best := _ranked_partner(s,a,pool,0,denied)
+		var best:=-1
+		var cached_rating:=-1
+		if ratings.is_empty():
+			best=_ranked_partner(s,a,pool,0,denied)
+		else:
+			cached_rating=ratings.pop_back()
+			var distance:=4001
+			for i in range(ratings.size()):
+				var gap:=absi(ratings[i]-cached_rating)
+				if gap<distance:
+					best=i
+					distance=gap
+					if gap==0: break
+			ratings.remove_at(best)
 		if best<0: continue
 		var b: Dictionary = pool.pop_at(best)
 		if a.id=="you" or b.id=="you":
 			seeking=false
 			_issue_ranked(c,s,b if a.id=="you" else a,int(search.seed))
 			continue
-		var a_rating:=_rating_from_state(s,a)
+		var a_rating:=cached_rating if cached_rating>=0 else _rating_from_state(s,a)
 		waiting.erase(a.id)
 		waiting.erase(b.id)
 		var mode := draw_ranked_mode(rng)
@@ -1518,7 +1543,13 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 	if jobs.is_empty(): return completed
 	var s:=state(c)
 	var parallel_completed:=0
-	if not jobs.is_empty():
+	if jobs.size()==1 and dispatch!=null and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
+		var only: Dictionary=jobs[0]
+		var single:=_play_session_to_end(only["session"])
+		if single.is_empty(): single=simulate(only["a"],only["b"],only["mode"],only["seed"])
+		_settle_npc_duel(c,s,only["a"],only["b"],only["a_rating"],only["mode"],only["seed"],single,day,duel_minute,false,{})
+		parallel_completed=1
+	else:
 		var sessions: Array=[]
 		for job in jobs: sessions.append(job["session"])
 		var results: Array=[]

@@ -4,6 +4,8 @@ const ClockRates = preload("res://scripts/clock/rates.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const IdleDisplayEnvelope = preload("res://scripts/idle_display_envelope.gd")
+const MAX_BATCH_STEPS := 4
+const MAX_BATCH_US := 4000
 const IDLE_DISPLAY_BATCH := 3 # Display budget, never used to advance the career.
 
 var ui: Control
@@ -56,15 +58,37 @@ func paint(delta: float) -> void:
 		ui.clock_morning.animate_morning_clock(delta)
 
 func tick(delta: float) -> void:
-	if not ui.startup_complete or ui.career.is_empty() or ui.closing_career or ui._close_save_failed: return
-	if ui._player_boundary_pending and not ui.close_requested: return
+	var quantum := 3
+	if not _admit_step(delta,quantum): return
+	if ui.clock_speed!=ClockRates.CLOCK_MAX_SPEED:
+		run_clock_step(quantum,true)
+		return
+	# Share only spare time in this frame. A yielded step already hands
+	# control back to the pump, which will admit the next transaction.
+	var frame:=Engine.get_process_frames()
+	var deadline:=Time.get_ticks_usec()+MAX_BATCH_US
+	var career: Dictionary=ui.career
+	for index in range(MAX_BATCH_STEPS):
+		if index>0:
+			if not is_inside_tree() or not can_process() or Engine.get_process_frames()!=frame: return
+			if Time.get_ticks_usec()>=deadline or not is_same(career,ui.career): return
+			if not ui.clock_running or ui.activity_busy or not ui._max_clock_running(): return
+			if not _admit_step(0.0,quantum): return
+		var stamp: int=ui._live_page_stamp()
+		await run_clock_step(quantum,true)
+		if not is_instance_valid(ui) or ui._live_page_stamp()!=stamp+quantum: return
+		if posmod(stamp,1440)+quantum>=1440: return
+
+
+func _admit_step(delta: float,quantum: int) -> bool:
+	if not ui.startup_complete or ui.career.is_empty() or ui.closing_career or ui._close_save_failed: return false
+	if ui._player_boundary_pending and not ui.close_requested: return false
 	# Let the input state paint before starting a new step, autosave snapshot
 	# or live-page rebuild. No simulation event is skipped; the accumulator
 	# still belongs to the selected speed.
 	if ui.clock_playback.clock_input_recent() and not ui.close_requested:
-		return
+		return false
 	# Count elapsed time before any return for a busy step, checkpoint or page.
-	var quantum := 3
 	var other_activity: bool=ui.match_busy or ui.activity_busy or ui.planner_running
 	var available:=not (other_activity or is_instance_valid(ui.role_choice_window) or ui.has_node("RestOptions"))
 	var interval:=0.0
@@ -77,22 +101,22 @@ func tick(delta: float) -> void:
 		if ui.close_requested:
 			# Re-enter the shared OS-close path only once the active work settled.
 			ui.get_node("/root/Soundtrack").call("request_quit")
-			return
+			return false
 		# Snapshot creation and a full page rebuild must not share a frame.
-		if ui._periodic_checkpoint(): return
+		if ui._periodic_checkpoint(): return false
 	if not available or ui.clock_step_active:
-		return
+		return false
 	# A pending refresh must also drain when time is paused immediately after
 	# a settlement, or after the player closes a filter/input popup.
 	if not ui.clock_running:
 		ui._flush_live_page_refresh()
-		return
+		return false
 	# MAX has a zero interval. Each iteration admits one ordered transaction.
-	if ui._flush_live_page_refresh(): return
+	if ui._flush_live_page_refresh(): return false
 	if ui.clock_accumulator < interval:
-		return
+		return false
 	ui.clock_accumulator -= interval
-	run_clock_step(quantum,true)
+	return true
 
 
 # Player requests stop the idle clock at its next committed boundary.

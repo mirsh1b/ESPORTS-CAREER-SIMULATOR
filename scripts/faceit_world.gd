@@ -1933,7 +1933,7 @@ static func apply_match(career: Dictionary, lobby: Dictionary, result: Dictionar
 		advance_world(career, details.keys(), int(career.get("day", 1)) + 1)
 	return true
 
-static func advance_world(career: Dictionary, excluded: Array = [], target_day: int = -1, tree: SceneTree = null, clock_driven: bool = false) -> void:
+static func advance_world(career: Dictionary, excluded: Array = [], target_day: int = -1, tree: SceneTree = null, clock_driven: bool = false, profile: Dictionary = {}) -> void:
 	# Daily life, transfers, ranked settlement and chronicle all belong to
 	# one world-advance checkpoint. A nested pass cannot publish half a day.
 	if not IdentityCheckpoint.begin(career): return
@@ -1951,9 +1951,9 @@ static func advance_world(career: Dictionary, excluded: Array = [], target_day: 
 				var owner := Accounts.owner_id(str(id))
 				if not reserved.has(owner): reserved.append(owner)
 		if tree!=null:
-			await Life.daily(career,day,reserved,tree,clock_driven and day==today)
+			await Life.daily(career,day,reserved,tree,clock_driven and day==today,profile)
 		else:
-			Life.daily(career,day,reserved,null,clock_driven and day==today)
+			Life.daily(career,day,reserved,null,clock_driven and day==today,profile)
 		if tree!=null: await tree.process_frame
 		Accounts.daily(career, day)
 		if tree!=null: await tree.process_frame

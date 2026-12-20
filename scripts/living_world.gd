@@ -401,13 +401,12 @@ static func social_day(c: Dictionary, day: int, known_players: Dictionary = {}, 
 					_note(state,mate,day,"%s drifted apart from %s."%[mate["name"],a["name"]])
 		if rng.randf()>=0.045:
 			continue
-		var contacts: Array = life["relations"].keys()
-		var contact_index: Dictionary={}
-		for id in contacts: contact_index[id]=true
+		# Both sources already have unique keys. Preserve the union's order
+		# without rebuilding a third hash table for each social visit.
+		var relations: Dictionary=life["relations"]
+		var contacts: Array=relations.keys()
 		for id in records:
-			if not contact_index.has(id):
-				contacts.append(id)
-				contact_index[id]=true
+			if not relations.has(id): contacts.append(id)
 		contacts.sort()
 		var candidates: Array = contacts.filter(func(id: Variant) -> bool: return by_id.has(str(id)))
 		if not candidates.is_empty() and rng.randf()<0.8:
@@ -1007,7 +1006,7 @@ static func advance_mix_fixtures(c: Dictionary,day: int,excluded: Array=[],tree:
 	if tree!=null: await _mix_fixtures(s,index(c),day,_rng("mix-fixtures/%d"%day),c,tree,true,excluded)
 	else: _mix_fixtures(s,index(c),day,_rng("mix-fixtures/%d"%day),c,null,true,excluded)
 
-static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree = null, clocked: bool=false) -> void:
+static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree = null, clocked: bool=false, profile: Dictionary={}) -> void:
 	var s := ensure(c)
 	Market.state(c)
 	if day <= int(s["last_day"]):
@@ -1124,6 +1123,8 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		await SkinFinance.advance(c,day,tree)
 	else:
 		SkinFinance.advance(c,day)
+	var trace_max:=profile.has("trace_max")
+	var review_started:=Time.get_ticks_usec() if trace_max else 0
 	if Generations.review(c, day, excluded) > 0:
 		SkinFinance.bootstrap(c,day)
 		var previous_ids:=by_id
@@ -1140,11 +1141,13 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 				_plan_personal_sleep(s,fresh,day,true)
 				AdaptiveTraining.daily(fresh,day)
 				_plan_personal_training(s,fresh,day)
+	if trace_max: profile["review_us"]=int(profile.get("review_us",0))+Time.get_ticks_usec()-review_started
 	var generation_state: Dictionary=Generations.state(c)
 	var retired_profiles: Dictionary=generation_state.get("retired",{})
 	var retired_ids: Array=retired_profiles.keys()
 	retired_ids.sort()
 	var retired_slice_started:=Time.get_ticks_usec()
+	var retired_started:=retired_slice_started
 	for retired_id in retired_ids:
 		var retired_person: Variant=retired_profiles[retired_id]
 		if not retired_person is Dictionary: continue
@@ -1152,6 +1155,9 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		if tree!=null and Time.get_ticks_usec()-retired_slice_started>=4000:
 			await tree.process_frame
 			retired_slice_started=Time.get_ticks_usec()
+	if trace_max:
+		profile["retired_us"]=int(profile.get("retired_us",0))+Time.get_ticks_usec()-retired_started
+		profile["retired_count"]=retired_ids.size()
 	if Activity.weekday(day)==6:
 		_review_mixes(s, by_id, day, rng, c)
 	if Activity.weekend(day) and not clocked:
@@ -1161,7 +1167,8 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 			_mix_fixtures(s,by_id,day,rng,c)
 	# Retired people leave competition, not the world. They keep aging and
 	# remain part of the social graph, while the active roster stays unchanged.
-	var social_by_id: Dictionary=by_id.duplicate()
+	var social_started:=Time.get_ticks_usec() if trace_max else 0
+	var social_by_id: Dictionary=by_id.duplicate() if not retired_profiles.is_empty() else by_id
 	for retired_id in retired_profiles:
 		var retired_person: Variant=retired_profiles[retired_id]
 		if retired_person is Dictionary: social_by_id[str(retired_id)]=retired_person
@@ -1169,6 +1176,7 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 		await social_day(c,day,social_by_id,tree)
 	else:
 		social_day(c,day,social_by_id)
+	if trace_max: profile["social_day_us"]=int(profile.get("social_day_us",0))+Time.get_ticks_usec()-social_started
 	s["last_day"] = day
 	s["days"] = int(s["days"]) + 1
 

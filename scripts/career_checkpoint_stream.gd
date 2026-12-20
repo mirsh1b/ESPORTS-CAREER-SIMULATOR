@@ -292,8 +292,11 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		_previous_page_sources=previous.get("page_sources",{})
 		_source_path=source_path
 		_previous_checkpoint=previous
+	var trace:=OS.get_environment("NR_PROFILE_MAX")=="1" and not captured(career)
+	var timings: Dictionary={}
 	for key in keys:
 		if not _ok: break
+		var section_start:=Time.get_ticks_usec() if trace else 0
 		var raw_start:=_total
 		var disk_start:=_out_offset
 		var prefix := ("" if first else (Codec.FIELD_SEPARATOR if _tables else ","))+JSON.stringify(key,"",true,true)+":"
@@ -321,11 +324,18 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			else:
 				_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0)
 			_flush(true)
+		if trace and key in [Rows.PLAYERS,Rows.KNOWLEDGE,"profile_match_archive","cybershoke","live_faceit"]:
+			timings[key+"_us"]=Time.get_ticks_usec()-section_start
 		_sections[key]={"prefix":prefix,"frames":_section,"raw_bytes":_total-raw_start,"stored_bytes":_out_offset-disk_start}
 		_previous=[]
 		_previous_by_digest={}
 		_section=[]
 		_frame_index=0
+	if trace and _ok:
+		timings["day"]=career.get("day",1)
+		timings["reused_frames"]=_reused_frames
+		timings["encoded_frames"]=_encoded_frames
+		print("CHECKPOINT_PROFILE ",JSON.stringify(timings))
 	if _ok:
 		_edge=true
 		_append("}")
@@ -357,53 +367,76 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	if not _ok or digest.length()!=64: return {}
 	return {"digest":digest,"sections":_sections,"frozen_archive":frozen_archive,"reused_frames":_reused_frames,"encoded_frames":_encoded_frames,"frozen_reused":_frozen_reused,"raw_bytes":_total,"page_frames":_page_frames,"page_sources":_page_sources,"reused_pages":_reused_pages}
 
-# Shared by the joined, paused capture and the writer's owned snapshot.
+# Only detached snapshot rows enter a worker. A small contiguous range
+# amortizes scheduling and joins without buffering the entire table.
 class RowJob:
 	var field: String
-	var borrowed: Dictionary
-	var json := ""
+	var borrowed: Array[Dictionary]=[]
+	var encoded: Array[String]=[]
 	var task := -1
 
 	func run() -> void:
-		json=Rows.encode(field,borrowed)
-		borrowed={}
+		for row in borrowed:
+			encoded.append(Rows.encode(field,row))
+		borrowed.clear()
+
+func _append_row(ids: Array,index: int,text: String) -> void:
+	if not _ok: return
+	if text.is_empty():
+		_ok=false
+		return
+	if index>0: _append(",\n")
+	if not ids.is_empty(): _append(JSON.stringify(ids[index],"",true,true)+":")
+	_append(text)
 
 func _emit_table(key: String,rows: Variant) -> void:
 	var players:=key==Rows.PLAYERS
 	var ids: Array=[] if players else rows.keys()
 	ids.sort()
 	_append("[" if players else "{")
-	# Ordinary autosaves already own a detached snapshot. Bound the group
-	# to two helpers and this writer, preserving order and joining on error.
-	var helpers:=0
-	if not OS.has_feature("web") and OS.get_processor_count()>=6 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024:
-		helpers=2
-	var pending: Array[RowJob]=[]
-	for i in rows.size():
-		if not _ok: return
-		var row: Variant=rows[i] if players else rows[ids[i]]
-		if pending.size()<helpers and i+1<rows.size() and row is Dictionary:
+	var parallel:=not OS.has_feature("web") and OS.get_processor_count()>=6 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024
+	var width:=8 if players else 3
+	var count: int=rows.size()
+	var cursor:=0
+	while _ok and cursor<count:
+		var first: Variant=rows[cursor] if players else rows[ids[cursor]]
+		if not parallel or count-cursor<3 or not first is Dictionary:
+			_append_row(ids,cursor,Rows.encode(key,first))
+			cursor+=1
+			continue
+		# Two helpers and the writer. Gather before starting any thread,
+		# leaving malformed legacy rows to the serial path.
+		var jobs: Array[RowJob]=[]
+		var group_size:=mini(width,ceili(float(count-cursor)/3.0))
+		var end:=cursor
+		for lane in range(3):
 			var job:=RowJob.new()
-			job.borrowed=row
 			job.field=key
-			job.task=WorkerThreadPool.add_task(job.run,false,"Career archive row")
+			while end<count and job.borrowed.size()<group_size:
+				var row: Variant=rows[end] if players else rows[ids[end]]
+				if not row is Dictionary: break
+				job.borrowed.append(row)
+				end+=1
+			if job.borrowed.is_empty(): break
+			jobs.append(job)
+			if end==count or job.borrowed.size()<group_size: break
+		for lane in range(jobs.size()-1):
+			jobs[lane].task=WorkerThreadPool.add_task(jobs[lane].run,false,"Career archive rows")
+		jobs.back().run()
+		# Join even after a failed append. Only this writer owns punctuation,
+		# frame boundaries, digests and the ordered output cursor.
+		for lane in range(jobs.size()):
+			var job:=jobs[lane]
 			if job.task>=0:
-				pending.append(job)
-				continue
-		var last:=Rows.encode(key,row)
-		for j in range(pending.size()+1):
-			var index: int=i-pending.size()+j
-			var text:=last
-			if j<pending.size():
-				var job:=pending[j]
-				if WorkerThreadPool.wait_for_task_completion(job.task)!=OK or job.json.is_empty():
+				if WorkerThreadPool.wait_for_task_completion(job.task)!=OK:
 					_ok=false
 					continue
-				text=job.json
-			if index>0: _append(",\n")
-			if not players: _append(JSON.stringify(ids[index],"",true,true)+":")
-			_append(text)
-		pending.clear()
+			elif lane<jobs.size()-1:
+				job.run()
+			for text in job.encoded:
+				_append_row(ids,cursor,text)
+				cursor+=1
+		if cursor!=end: _ok=false
 	_append("]" if players else "}")
 
 # Split large containers only at safe JSON boundaries. Unknown dictionary

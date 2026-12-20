@@ -466,6 +466,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	Aim.Monthly.sync(c)
 	var remaining := maxi(0, minutes)
 	var clock_driven := live_progress.is_valid()
+	var trace_max:=profile.has("trace_max")
 	if clock_driven: c["clock_faceit_v2"] = true
 	Aim.sync_cups(c)
 	# Accumulate work across small steps; resetting on every step can starve rendering.
@@ -521,8 +522,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
 			var offset:=minute%Aim.RANKED_POLL_MINUTES
 			if first_step and offset==0:
-				if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search,dispatch)
-				else: Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search)
+				var aim_started:=Time.get_ticks_usec() if trace_max else 0
+				var duels: int
+				if tree!=null: duels=await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search,dispatch)
+				else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search)
+				if trace_max:
+					profile["aim_us"]+=Time.get_ticks_usec()-aim_started
+					profile["aim_duels"]+=duels
 			step=mini(step,Aim.RANKED_POLL_MINUTES-offset)
 		first_step=false
 		if clock_driven:
@@ -545,10 +551,12 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		var segment_excluded:=excluded.duplicate()
 		segment_excluded.append_array(dm_occupied)
 		if live_progress.is_valid():
+			var faceit_started:=Time.get_ticks_usec() if trace_max else 0
 			if tree != null:
 				await live_progress.call(at,step,segment_excluded)
 			else:
 				live_progress.call(at,step,segment_excluded)
+			if trace_max: profile["faceit_us"]+=Time.get_ticks_usec()-faceit_started
 		# Keep the boundary separate: state() normalizes the public clock to 0..1439.
 		var next_minute := minute + step
 		s["minute"] = mini(next_minute, 1439)
@@ -567,8 +575,10 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if next_minute in cup_boundaries or aim_event_boundary==at+step:
 				Aim.sync_cups(c)
 		if clock_driven:
+			var personal_started:=Time.get_ticks_usec() if trace_max else 0
 			if tree!=null: await World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [],tree,dispatch)
 			else: World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [])
+			if trace_max: profile["personal_us"]+=Time.get_ticks_usec()-personal_started
 		if int(s["minute"]) == CUP_TIME:
 			var evening_started := Time.get_ticks_usec()
 			var start := stamp(c)
@@ -671,10 +681,12 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var season := Rules.sync_season(c)
 			if int(season["number"]) != previous_season:
 				record(c, "SEASON RESET", stamp(c), "%d · -%d ELO" % [int(season["number"]), int(season.get("last_reset", 0))])
+			var world_started:=Time.get_ticks_usec() if trace_max else 0
 			if tree!=null:
-				await World.advance_world(c,excluded,-1,tree,clock_driven)
+				await World.advance_world(c,excluded,-1,tree,clock_driven,profile)
 			else:
-				World.advance_world(c,excluded,-1,null,clock_driven)
+				World.advance_world(c,excluded,-1,null,clock_driven,profile)
+			if trace_max: profile["world_us"]+=Time.get_ticks_usec()-world_started
 			if not npc_only: Pro.tick(c)
 			AmateurCircuit.auto_schedule(c)
 			# World.advance_world already prepares the current day team plan.
@@ -692,8 +704,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		# commitments, including midnight rollover and saved cup events.
 		var arrived:=int(s["minute"])
 		if arrived%Aim.RANKED_POLL_MINUTES==0 and c.get("faceit_players",[]).size()>=(2 if aim_search.is_empty() else 1):
-			if tree!=null: await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search,dispatch)
-			else: Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
+			var aim_started:=Time.get_ticks_usec() if trace_max else 0
+			var duels: int
+			if tree!=null: duels=await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search,dispatch)
+			else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
+			if trace_max:
+				profile["aim_us"]+=Time.get_ticks_usec()-aim_started
+				profile["aim_duels"]+=duels
 		if settled_progress.is_valid():
 			settled_progress.call((int(c["day"])-1)*1440+int(s["minute"]))
 		var deadline := max_frame.scan_deadline() if max_frame!=null else frame_started+4000

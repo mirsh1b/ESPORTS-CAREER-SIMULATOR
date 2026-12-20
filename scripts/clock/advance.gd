@@ -16,6 +16,8 @@ const FaceitUI = preload("res://scripts/faceit_ui.gd")
 var ui: Control
 var _clock_schedule := Calendar.AimSchedule.new()
 var _next_online_sample_ms := 0
+var _private_link
+var _contract_room
 var _profile_max := OS.get_environment("NR_PROFILE_MAX")=="1"
 
 func _exit_tree() -> void:
@@ -55,7 +57,12 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	var profile: Dictionary={}
 	var started:=0
 	if trace:
-		profile["dm_us"]=0
+		profile={
+			"trace_max":true,"day":int(ui.career["day"]),"start_stamp":ui._live_page_stamp(),
+			"dm_us":0,"aim_us":0,"aim_duels":0,"faceit_us":0,"personal_us":0,
+			"midnight_us":0,"world_us":0,"review_us":0,"social_day_us":0,"retired_us":0
+		}
+		profile["rounds_before"]=int(ui.career.get("live_faceit",{}).get("completed_rounds",0))
 		DM.set_dm_route_measurement(true)
 		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
@@ -78,10 +85,8 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	FaceitRules.tick_dialogue(ui.career,ui.party_ids)
 	ui._note_ui_stall("clock_social",post_slice)
 	post_slice=Time.get_ticks_usec()
-	var private_link=load("res://scripts/link_private_inbox.gd")
-	private_link.tick(ui.career)
-	load("res://scripts/darknet_contract_room.gd").tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
-	LinkGroups.tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
+	if trace: profile["social_us"]=post_slice-social_started
+	_tick_link(profile)
 	ui._note_ui_stall("clock_link",post_slice)
 	if not ui.match_busy:
 		ui._prune_guest_party()
@@ -110,7 +115,37 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if trace:
 		profile["total_us"]=Time.get_ticks_usec()-started
 		profile["stamp"]=ui._live_page_stamp()
+		profile["minutes"]=int(profile["stamp"])-int(profile["start_stamp"])
+		profile["population"]=ui.career.get("faceit_players",[]).size()
+		profile["newcomers"]=ui.career.get("npc_generations",{}).get("newcomers",0)
+		profile["rounds"]=int(ui.career.get("live_faceit",{}).get("completed_rounds",0))-int(profile["rounds_before"])
+		profile.erase("rounds_before")
+		profile["memory_bytes"]=OS.get_static_memory_usage()
 		print("MAX_PROFILE ",JSON.stringify(profile))
+
+
+# Resolve lazily to keep the inbox dependency out of the preload graph.
+# Presence must still see mutations from earlier deliveries in this tick.
+func _link_presence(id: String) -> String:
+	return str(_private_link.presence(ui.career,id))
+
+
+func _tick_link(profile: Dictionary={}) -> void:
+	var trace:=not profile.is_empty()
+	var started:=Time.get_ticks_usec() if trace else 0
+	if _private_link==null: _private_link=load("res://scripts/link_private_inbox.gd")
+	_private_link.tick(ui.career)
+	var after_private:=Time.get_ticks_usec() if trace else 0
+	if _contract_room==null: _contract_room=load("res://scripts/darknet_contract_room.gd")
+	_contract_room.tick(ui.career,_link_presence)
+	var after_contract:=Time.get_ticks_usec() if trace else 0
+	LinkGroups.tick(ui.career,_link_presence)
+	if trace:
+		var end:=Time.get_ticks_usec()
+		profile["link_private_us"]=after_private-started
+		profile["link_contract_us"]=after_contract-after_private
+		profile["link_groups_us"]=end-after_contract
+		profile["link_us"]=end-started
 
 
 # Cooperative planner-only advancement. Do not yield halfway through the
@@ -138,10 +173,7 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 	Aim.expire(ui.career)
 	FaceitRules.process_dm_offer(ui.career)
 	FaceitRules.tick_dialogue(ui.career,ui.party_ids)
-	var private_link=load("res://scripts/link_private_inbox.gd")
-	private_link.tick(ui.career)
-	load("res://scripts/darknet_contract_room.gd").tick(ui.career,func(id: String) -> String: return str(private_link.presence(ui.career,id)))
-	LinkGroups.tick(ui.career,func(id: String) -> String: return str(load("res://scripts/link_private_inbox.gd").presence(ui.career,id)))
+	_tick_link()
 	ui._prune_guest_party()
 	ui.planner_profile["social_us"] = int(ui.planner_profile.get("social_us",0))+Time.get_ticks_usec()-started
 	if ui.active_page=="FACEIT":

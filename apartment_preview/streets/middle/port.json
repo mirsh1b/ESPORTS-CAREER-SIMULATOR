@@ -1,0 +1,13 @@
+{
+  "source_sha256": "5c75450872aef0902f71354c960782155b36d60de3d877fe014391b6c85389b6",
+  "authoring_glb_sha256": "47d2ea4316d73115f454170ab727cd543a3d7b422aaefe768732b82c3c51b5b4",
+  "runtime_sha256": "806e53c0392120733c43046d6abd3975b246db794164d684c59bfb850a17b301",
+  "runtime_bytes": 5553439,
+  "runtime_external_dependencies": 0,
+  "mesh_instances": 96,
+  "triangles": 364727,
+  "source_triangles": 364727,
+  "mapped_pbr_materials": 21,
+  "source_transform": "(-[Bx-2.260],Bz,By-.094)",
+  "lod_policy": "Godot native material-preserving geometry compression; verified <=1.473mm worst vertex delta without changed triangles or indices; no exterior collision"
+}

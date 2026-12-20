@@ -17,8 +17,6 @@ const Build = preload("res://build_version.gd")
 const PatchData = preload("res://patch_data.gd")
 const WindowsGameProcess = preload("res://windows_game_process.gd")
 const NativeHTTP = preload("res://native_http.gd")
-const GPUProbe = preload("res://gpu_probe.gd")
-const ComputeBenchmarkResult = preload("res://compute_benchmark_result.gd")
 const LauncherHome = preload("res://ui/launcher_home/launcher_home.gd")
 const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const HomeScene = preload("res://ui/launcher_home/launcher_home.tscn")
@@ -104,6 +102,8 @@ var self_retry_at_ms := 0
 var range_jobs: Array[Dictionary] = []
 var range_successes := 0
 var settings: Dictionary = {}
+var apartment_button: Button
+var apartment_menu: PopupMenu
 var pinned_commit := ""
 var selected_tab := 0
 var check_button: Button
@@ -133,35 +133,10 @@ var last_download_error := ""
 var curl_download_path := ""
 var native_http: NativeHTTP
 var prefer_native := false
-var compute_mode := "cpu"
-var launch_cuda := false
-var compute_mode_button: Button
-var last_compute_result := ""
-var last_compute_commit := ""
-var gpu_probe_pid := -1
-var gpu_probe_path := ""
-var gpu_probe_started := 0
-var gpu_probe_finished := -1
-var gpu_probe_raw: Dictionary={}
-var bench_active := false
-var bench_cancel := false
-var bench_pid := -1
-var bench_stage := ""
-var bench_phase := ""
-var bench_started_ms := 0
-var bench_report: Dictionary = {}
-var bench_cpu: Dictionary = {}
-var bench_cuda: Dictionary = {}
-var bench_message := ""
-var bench_progress := 0.0
-var bench_base := ""
-var bench_commit := ""
-var bench_gpu := ""
-const GPU_RED := Color("ff737d")
-const GPU_AMBER := Color("f3ab7d")
 
 
 func _ready() -> void:
+	OS.set_environment("NR_CUDA_MODE", "off")
 	var args := OS.get_cmdline_user_args()
 	var helper_index := args.find("--apply-launcher-update")
 	if helper_index>=0:
@@ -256,17 +231,17 @@ func _ready() -> void:
 	var saved_patch := U.read(U.state_path("pending-update.json"))
 	if U.valid(saved_patch) and saved_patch.has("patch_chunks") and saved_patch.get("commit")!=local.get("commit"): pending_patch=saved_patch
 	settings = U.read(U.account_path("settings.json"))
-	compute_mode = "cuda" if settings.get("compute_mode")=="cuda" else "cpu"
+	var legacy_mode := settings.erase("compute_mode")
 	auto_update = account in U.STABLE_ACCOUNTS or bool(settings.get("auto_check",true))
 	auto_self = true # Launcher security/compatibility updates are mandatory.
 	pinned_commit = str(settings.get("pinned_commit",""))
 	# Ignore old local pins without touching another account’s settings.
 	if U.active_account in ["artem666","soul"]: pinned_commit=""
 	build()
+	if legacy_mode: _save_settings()
 	refresh()
 	if remember_failed:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
-	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in args: _start_gpu_probe()
 	if U.migration_needed():
 		await migrate_installation()
 	var confirm_index := args.find("--confirm-launcher-update")
@@ -285,14 +260,6 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("user://launcher-preview.png")
-		# A second real rendered preview of the chooser, without starting a
-		# benchmark or fabricating a compatible adapter/result.
-		show_cuda_mode()
-		await get_tree().process_frame
-		await RenderingServer.frame_post_draw
-		var lab := get_node_or_null("CudaComputeMode") as AcceptDialog
-		if is_instance_valid(lab):
-			lab.get_texture().get_image().save_png("user://performance-lab-preview.png")
 		get_tree().quit()
 	else:
 		var timer := Timer.new()
@@ -636,7 +603,7 @@ func _start_game(path: String) -> int:
 	var practice_pid: int = OS.get_process_id() if _practice_login and U.active_account=="demon2" else 0
 	var compatibility := _use_opengl()
 	log_download("Графика игры: "+("OpenGL" if compatibility else "по умолчанию"))
-	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,"hybrid-experimental" if launch_cuda else "off",practice_pid,compatibility)
+	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility)
 	launch_worker=Thread.new()
 	var pid := -1
 	if launch_worker.start(task)==OK:
@@ -663,7 +630,6 @@ func _read_native_start() -> void:
 		if not reply.is_empty():
 			launch_cancelled=false
 			if bool(reply.get("ready",false)):
-				# The same readiness handler must also resolve CPU/CUDA mode.
 				# The supervisor has independently confirmed the exact child.
 				_mark_game_ready("supervisor-cancel-reply")
 			else:
@@ -675,6 +641,27 @@ func _read_native_start() -> void:
 func _game_running() -> bool:
 	return launching or direct_game_open or game_pid>0
 
+func _sync_apartments() -> void:
+	var enabled:bool = settings.get("apartments",false)==true
+	apartment_button.text="С квартирами · Эксп.  ▾" if enabled else "Без квартир  ▾"
+	apartment_button.tooltip_text="Экспериментальный режим · компьютер и сон в квартире" if enabled else "Режим игры · выбрать с квартирами или без"
+	apartment_menu.set_item_checked(0,not enabled)
+	apartment_menu.set_item_checked(1,enabled)
+	launcher_home._align_button(apartment_button)
+
+func _open_apartment_menu() -> void:
+	var origin := apartment_button.get_screen_position()
+	apartment_menu.reset_size()
+	apartment_menu.position=Vector2i(origin+Vector2(0,apartment_button.size.y*apartment_button.get_screen_transform().get_scale().y+5))
+	apartment_menu.popup()
+
+func _choose_apartments(id:int) -> void:
+	if _game_running() or id not in [0,1]:return
+	var old:bool=settings.get("apartments",false)==true
+	settings["apartments"]=id==1
+	if not _save_settings():settings["apartments"]=old
+	_sync_apartments()
+
 func _use_opengl() -> bool:
 	return settings.get("game_renderer")=="gl_compatibility"
 
@@ -682,7 +669,7 @@ func _save_settings() -> bool:
 	settings["auto_check"] = auto_update
 	settings["auto_self"] = auto_self
 	settings["pinned_commit"] = pinned_commit
-	settings["compute_mode"] = compute_mode
+	settings.erase("compute_mode")
 	if not U.atomic_write(U.account_path("settings.json"),settings):
 		status.text = "Настройки не сохранены на диск"
 		return false
@@ -836,7 +823,7 @@ func set_button_icon(b: Button, glyph: Texture2D, width_px: int=20) -> void:
 		b.add_theme_stylebox_override(state,skin)
 
 func switch_account() -> void:
-	if busy or _game_running() or manual_self_pending or patch_self_probe_running or bench_active: return
+	if busy or _game_running() or manual_self_pending or patch_self_probe_running: return
 	if not Remember.clear():
 		status.text="Не удалось удалить сохранённый вход · повторите попытку"
 		return
@@ -882,13 +869,25 @@ func build() -> void:
 	check_button.tooltip_text = "Проверить обновления игры"
 	discard_patch = ui.DiscardPatch
 	discard_patch.pressed.connect(discard_pending)
+	apartment_button = ui.ApartmentMode
+	apartment_menu = PopupMenu.new()
+	apartment_menu.name = "ApartmentChoices"
+	apartment_menu.add_theme_stylebox_override("panel",style("111e30","36516d",10))
+	apartment_menu.add_theme_stylebox_override("hover",style("183b46","276059",6))
+	apartment_menu.add_theme_font_size_override("font_size",17)
+	apartment_menu.add_theme_constant_override("v_separation",18)
+	apartment_menu.add_radio_check_item("Без квартир",0)
+	apartment_menu.add_radio_check_item("С квартирами  ·  Экспериментальный",1)
+	apartment_menu.set_item_tooltip(1,"Вход в карьеру через компьютер, сон до утра и три квартиры.")
+	apartment_button.add_child(apartment_menu)
+	apartment_menu.id_pressed.connect(_choose_apartments)
+	apartment_button.pressed.connect(_open_apartment_menu)
+	_sync_apartments()
 	recovery_button = ui.LaunchRecovery
 	recovery_button.pressed.connect(launch_recovery)
 	ui.DownloadLogs.pressed.connect(show_download_log)
 	ui.OpenSavesHome.pressed.connect(open_save_folder)
 	ui.OpenSavesHome.tooltip_text = game_data_path().path_join("careers")
-	compute_mode_button = ui.ComputeMode
-	compute_mode_button.pressed.connect(show_cuda_mode)
 	ui.PatchHistory.pressed.connect(show_tab.bind(1))
 	ui.AllNews.pressed.connect(show_tab.bind(1))
 
@@ -1087,16 +1086,6 @@ func show_tab(tab: int) -> void:
 			storage_label.name="StorageInfo"
 			show_storage.call_deferred(storage_label)
 			label("Перед сменой версии лаунчер создаёт копии и сохраняет оригиналы.",Rect2(35,650,790,35),14,MUTED,false,overlay)
-			var compute_card := panel(Rect2(845,534,688,153),"111b2b","283a51",overlay)
-			label("ПРОИЗВОДИТЕЛЬНОСТЬ  /  ВЫЧИСЛЕНИЯ",Rect2(16,8,650,24),13,Color("74a8ff"),true,compute_card)
-			var mode_summary := label("",Rect2(16,34,650,30),20,WHITE,true,compute_card)
-			mode_summary.name="SettingsComputeState"
-			var mode_detail := label("",Rect2(16,65,650,24),14,MUTED,false,compute_card)
-			mode_detail.name="SettingsComputeDetail"
-			var mode_action := button("Выбрать режим · требования",Rect2(16,99,656,40),show_cuda_mode,false,compute_card)
-			mode_action.name="SettingsComputeMode"
-			mode_action.add_theme_font_size_override("font_size",16)
-			refresh_compute_mode()
 		5:
 			var accounts_page := AccountsPage.new()
 			accounts_page.release_info=account_release_info
@@ -1260,596 +1249,13 @@ func capture_launcher() -> void:
 
 # Stable metadata describes the exact installed EXE. An older local manifest
 # may borrow metadata only when the remote commit AND both hashes match.
-func _compute_manifest() -> Dictionary:
-	if local.get("native_cuda")==true and local.get("compute_benchmark_v1")==true: return local
-	if not U.valid(local) or not U.valid(remote) or local.get("commit")!=remote.get("commit"): return local
-	for name in U.FILES:
-		if local["files"][name].get("sha256")!=remote["files"][name].get("sha256") or int(local["files"][name].get("size",0))!=int(remote["files"][name].get("size",0)): return local
-	# Only merge metadata from byte-identical releases, never replace known flags
-	# with absent fields from an older remote schema.
-	var merged := local.duplicate(true)
-	for key in ["native_cuda","native_cuda_arch","native_cuda_min_driver","compute_benchmark_v1"]:
-		if remote.has(key): merged[key]=remote[key]
-	return merged
-
 func _has_cuda_payload() -> bool:
-	return _compute_manifest().get("native_cuda")==true
-
-# Show preference separately from availability. A CUDA-containing package
-# does not establish that the current hardware can run its kernels.
-func _start_gpu_probe(force: bool=false) -> void:
-	if OS.get_name()!="Windows" or gpu_probe_pid>0: return
-	if not force and gpu_probe_finished>=0 and Time.get_ticks_msec()-gpu_probe_finished<60000: return
-	# Never trust an old successful probe if the new query cannot start.
-	gpu_probe_raw={}
-	gpu_probe_finished=-1
-	gpu_probe_path=ProjectSettings.globalize_path("user://gpu-probe-%d-%d.json"%[OS.get_process_id(),Time.get_ticks_usec()])
-	gpu_probe_started=Time.get_ticks_msec()
-	gpu_probe_pid=GPUProbe.start(gpu_probe_path)
-	if gpu_probe_pid<=0: gpu_probe_finished=Time.get_ticks_msec()
-	refresh_compute_mode()
-
-func _poll_gpu_probe() -> void:
-	if gpu_probe_pid<=0: return
-	if OS.is_process_running(gpu_probe_pid):
-		if Time.get_ticks_msec()-gpu_probe_started<15000: return
-		OS.kill(gpu_probe_pid)
-		gpu_probe_pid=-1
-		gpu_probe_finished=Time.get_ticks_msec()
-		gpu_probe_raw={"state":"timeout"}
-		DirAccess.remove_absolute(gpu_probe_path)
-		refresh_compute_mode()
-		return
-	gpu_probe_pid=-1
-	gpu_probe_finished=Time.get_ticks_msec()
-	gpu_probe_raw={}
-	if FileAccess.file_exists(gpu_probe_path):
-		var file:=FileAccess.open(gpu_probe_path,FileAccess.READ)
-		if file!=null:
-			if file.get_length()<=65536:
-				var parsed: Variant=JSON.parse_string(file.get_as_text())
-				if parsed is Dictionary: gpu_probe_raw=parsed
-			file.close()
-		DirAccess.remove_absolute(gpu_probe_path)
-	refresh_compute_mode()
-
-func _gpu_state() -> Dictionary:
-	if OS.get_name()!="Windows": return {"state":"unsupported","name":_compute_adapter(),"reason":"CUDA доступна только на Windows x64"}
-	if gpu_probe_pid>0: return {"state":"pending","name":_compute_adapter(),"reason":"Проверяем видеокарты и драйвер…"}
-	var info:=GPUProbe.evaluate(gpu_probe_raw,_compute_manifest())
-	if str(info.get("name","")).is_empty(): info["name"]=_compute_adapter()
-	return info
-
-func _cuda_selectable() -> bool:
-	return U.valid(local) and _has_cuda_payload() and _gpu_state().get("state")=="supported"
-
-func _await_gpu_probe(force: bool=false) -> void:
-	_start_gpu_probe(force)
-	while gpu_probe_pid>0:
-		await get_tree().process_frame
-		_poll_gpu_probe()
-
-func _compute_availability() -> String:
-	var info:=_gpu_state()
-	if not U.valid(local): return "Игра ещё не установлена"
-	if not _has_cuda_payload(): return "В установленной версии нет CUDA-модуля · "+str(info["reason"])
-	return str(info["reason"])
-
-func _gpu_color() -> Color:
-	var state:=str(_gpu_state().get("state","unknown"))
-	if state=="unsupported": return GPU_RED
-	if state=="supported" and _has_cuda_payload(): return GREEN
-	return GPU_AMBER
-
-func _compute_result_text() -> String:
-	if last_compute_commit!=str(local.get("commit","")) or last_compute_result.is_empty(): return "Проверка совместимости при запуске"
-	return last_compute_result
-
-func _compute_requirements() -> String:
-	var info := _compute_manifest()
-	var arch := str(info.get("native_cuda_arch",""))
-	var targets: Array[String]=[]
-	for raw in arch.split(";",false):
-		var sm := raw.get_slice("-",0)
-		if not sm.is_valid_int() or sm.length()<2 or sm.length()>3: continue
-		var text := sm.left(-1)+"."+sm.right(1)
-		if text not in targets: targets.append(text)
-	var architectures := "SM "+", ".join(targets) if not targets.is_empty() else "SM 7.5 / 8.0 / 8.6 / 8.9 / 9.0"
-	var minimum: Variant=info.get("native_cuda_min_driver",0)
-	var driver := "Актуальный драйвер NVIDIA"
-	if (minimum is int or minimum is float) and is_finite(float(minimum)) and minimum>=1000 and minimum<=99999:
-		var api := int(minimum)
-		driver="Драйвер с CUDA API %d.%d+"%[floori(float(api)/1000.0),floori(float(api%1000)/10.0)]
-	return architectures+" · "+driver
-
-func _compute_adapter() -> String:
-	if DisplayServer.get_name()=="headless": return "Адаптер отрисовки не определён"
-	var adapter := RenderingServer.get_video_adapter_name().strip_edges()
-	return adapter if not adapter.is_empty() else "Адаптер отрисовки не определён"
-
-func refresh_compute_mode() -> void:
-	if not is_instance_valid(compute_mode_button): return
-	var locked := busy or _game_running()
-	var cuda_available := _cuda_selectable()
-	var cuda_chosen := compute_mode=="cuda" and cuda_available
-	var checking := compute_mode=="cuda" and gpu_probe_pid>0
-	compute_mode_button.disabled=locked
-	var mode_text := "Проверка GPU…" if checking else ("CUDA Beta" if cuda_chosen else "CPU Stable")
-	launcher_home.set_compute_caption(mode_text)
-	_refresh_gpu_dialog()
-	compute_mode_button.tooltip_text="Текущий режим: "+mode_text+" · Нажми, чтобы выбрать режим\n"+_compute_availability()
-	if selected_tab==4 and is_instance_valid(overlay):
-		var summary := overlay.find_child("SettingsComputeState",true,false) as Label
-		var detail := overlay.find_child("SettingsComputeDetail",true,false) as Label
-		var action := overlay.find_child("SettingsComputeMode",true,false) as Button
-		if is_instance_valid(summary): summary.text="CUDA Beta · выбрана" if cuda_chosen else "CPU Stable · выбран"
-		if is_instance_valid(detail):
-			detail.text=_compute_result_text() if cuda_available and not last_compute_result.is_empty() else _compute_availability()
-			detail.add_theme_color_override("font_color",_gpu_color())
-			detail.tooltip_text=detail.text
-			detail.mouse_filter=Control.MOUSE_FILTER_PASS
-		if is_instance_valid(action): action.disabled=locked
-
-# Failed settings writes leave the previous preference intact. A hardware
-# fallback remains CPU-safe in memory even if its own disk write fails.
-func _commit_compute_mode(value: String) -> bool:
-	var previous := compute_mode
-	compute_mode=value
-	if not _save_settings():
-		compute_mode=previous
-		settings["compute_mode"]=previous
-		details.text="Режим не изменён · проверь доступ к настройкам"
-		refresh()
-		return false
-	last_compute_result=""
-	last_compute_commit=""
-	return true
-
-func select_cpu_mode() -> void:
-	if busy or _game_running(): return
-	if not _commit_compute_mode("cpu"): return
-	status.text="Выбран CPU · Stable"
-	details.text="Вычисления симуляции на процессоре; CUDA отключена"
-	refresh()
-
-func _lab_button(b: Button, fill: String, edge: String) -> void:
-	var bg := Color(fill)
-	var border := Color(edge)
-	for key in ["normal","hover","pressed"]:
-		var color := bg if key=="normal" else (bg.lightened(0.13) if key=="hover" else bg.darkened(0.13))
-		b.add_theme_stylebox_override(key,style(color,border,7))
-	b.add_theme_stylebox_override("disabled",style(bg.darkened(0.22),border.darkened(0.4),7))
-	b.add_theme_color_override("font_disabled_color",Color("a3b1c8"))
-	b.add_theme_font_size_override("font_size",15)
-
-# Container-owned sizes: theme minimums and DPI can never move a control over
-# its neighbour. Only the scroll viewport is explicitly sized.
-func _lab_surface(parent: Control, fill: String, edge: String, spacing: int = 8) -> VBoxContainer:
-	var surface := PanelContainer.new()
-	surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin := style(Color(fill),Color(edge),10)
-	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]:
-		skin.set_content_margin(side,12.0)
-	surface.add_theme_stylebox_override("panel",skin)
-	parent.add_child(surface)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",spacing)
-	surface.add_child(body)
-	return body
-
-func _lab_text(parent: Control, value: String, px: int, tint: Color, bold: bool=false) -> Label:
-	var item := label(value,Rect2(),px,tint,bold,parent)
-	item.clip_text=false
-	item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	return item
-
-func _lab_action(parent: Control, value: String, action: Callable, fill: String, edge: String, minimum: int=36) -> Button:
-	var item := button(value,Rect2(),action,false,parent)
-	_lab_button(item,fill,edge)
-	item.custom_minimum_size.y=minimum
-	item.clip_text=true
-	item.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	return item
-
-func _lab_meter(parent: Control, node_name: String, tint: String, minimum: int) -> ProgressBar:
-	var meter := ProgressBar.new()
-	meter.name=node_name
-	meter.show_percentage=false
-	meter.custom_minimum_size.y=minimum
-	meter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	for key in ["background","fill"]:
-		var color := Color("1d3049") if key=="background" else Color(tint)
-		var skin := style(color,color,4)
-		for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]: skin.set_content_margin(side,0.0)
-		meter.add_theme_stylebox_override(key,skin)
-	parent.add_child(meter)
-	return meter
-
-func show_cuda_mode() -> void:
-	if busy or _game_running(): return
-	_start_gpu_probe()
-	_bench_restore()
-	var existing := get_node_or_null("CudaComputeMode") as AcceptDialog
-	if is_instance_valid(existing):
-		existing.popup_centered()
-		return
-	var dialog := AcceptDialog.new()
-	dialog.name="CudaComputeMode"
-	dialog.title="Производительность"
-	dialog.borderless=true
-	dialog.unresizable=true
-	dialog.theme=dialog_theme()
-	var shell := style(Color("0b1321"),Color("56f5c5"),14)
-	shell.set_border_width_all(2)
-	for side in [SIDE_LEFT,SIDE_RIGHT,SIDE_TOP,SIDE_BOTTOM]: shell.set_content_margin(side,14.0)
-	dialog.add_theme_stylebox_override("panel",shell)
-	dialog.get_ok_button().hide()
-	var view_size := get_viewport_rect().size
-	var screen_size := Vector2(DisplayServer.screen_get_usable_rect(DisplayServer.window_get_current_screen()).size)
-	var width := clampf(minf(view_size.x,screen_size.x)-72.0,320.0,820.0)
-	var height := clampf(minf(view_size.y,screen_size.y)-100.0,260.0,680.0)
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size=Vector2(width,height)
-	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	dialog.add_child(scroll)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation",10)
-	scroll.add_child(content)
-
-	var head := _lab_surface(content,"14233b","355071",4)
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation",10)
-	head.add_child(header)
-	_lab_text(header,"ECS  /  ПРОИЗВОДИТЕЛЬНОСТЬ",14,Color("56f5c5"),true)
-	var close := _lab_action(header,"×",func(): bench_cancel=true; dialog.queue_free(),"20344b","49647f",32)
-	close.size_flags_horizontal=Control.SIZE_SHRINK_END
-	close.custom_minimum_size.x=38
-	close.tooltip_text="Закрыть · активный тест будет отменён"
-	_lab_text(head,"Выбери вычислительный режим",24,WHITE,true)
-	var hardware := _lab_text(head,"Видеокарта: "+str(_gpu_state()["name"]),14,WHITE,true)
-	hardware.name="DetectedGPU"
-	hardware.mouse_filter=Control.MOUSE_FILTER_PASS
-	var cards: BoxContainer = HBoxContainer.new() if width>=690.0 else VBoxContainer.new()
-	cards.add_theme_constant_override("separation",10)
-	content.add_child(cards)
-	var cpu_chosen := compute_mode=="cpu"
-	var cuda_available := _cuda_selectable()
-	var cpu_card := _lab_surface(cards,"10263b","62b5f6" if cpu_chosen else "294e70",6)
-	var gpu_card := _lab_surface(cards,"10302e","56f5c5" if not cpu_chosen else "266358",6)
-	_lab_text(cpu_card,"01 / СТАБИЛЬНАЯ ВЕРСИЯ",12,Color("79c9ff"),true)
-	_lab_text(cpu_card,"CPU · Стабильный",21,WHITE,true)
-	_lab_text(cpu_card,"Расчёты на процессоре · AMD / Intel",14,Color("b8d7f0"))
-	_lab_text(cpu_card,"Рекомендуемый режим по умолчанию",13,Color("83b4df"))
-	var cpu_action := _lab_action(cpu_card,"●  Выбран" if cpu_chosen else "Выбрать CPU",func(): dialog.queue_free(); select_cpu_mode(),"1c4568","4f9bd9")
-	cpu_action.name="ChooseComputeCPU"
-	cpu_action.disabled=cpu_chosen
-	_lab_text(gpu_card,"02 / БЕТА-ВЕРСИЯ",12,Color("56f5c5"),true)
-	_lab_text(gpu_card,"CUDA · CPU/GPU",21,WHITE,true)
-	_lab_text(gpu_card,"Подходящие пакеты FACEIT / DM — на GPU",14,Color("c2ffed"))
-	var gpu_badge := _lab_text(gpu_card,"",13,GREEN,true)
-	gpu_badge.name="GPUCompatibility"
-	var gpu_action := _lab_action(gpu_card,"●  Выбран" if not cpu_chosen else ("Выбрать CUDA" if cuda_available else "CUDA недоступна"),func(): dialog.queue_free(); enable_cuda_mode(),"175143","47bda5")
-	gpu_action.name="ChooseComputeCUDA"
-	gpu_action.disabled=not cpu_chosen or not cuda_available
-
-	var lab := _lab_surface(content,"111e32","39577a",8)
-	_lab_text(lab,"03 / ПРОВЕРКА",12,Color("56f5c5"),true)
-	_lab_text(lab,"Сравнение вычислений",23,WHITE,true)
-	var run := _lab_action(lab,"▶  ЗАПУСТИТЬ БЕНЧМАРК",_start_benchmark,"175143","56f5c5",40)
-	run.name="RunComputeBenchmark"
-	_lab_meter(lab,"BenchmarkProgress","56f5c5",9)
-	var stage := _lab_text(lab,"",14,Color("bbd5ed"),true)
-	stage.name="BenchmarkStage"
-	var cpu_line := _lab_text(lab,"",14,Color("87caff"),true)
-	cpu_line.name="BenchmarkCPU"
-	_lab_meter(lab,"BenchmarkCPUBar","65b9f4",6)
-	var gpu_line := _lab_text(lab,"",14,Color("56f5c5"),true)
-	gpu_line.name="BenchmarkCUDA"
-	_lab_meter(lab,"BenchmarkCUDABar","56f5c5",6)
-	var advice := _lab_text(lab,"",14,Color("92baff"),true)
-	advice.name="BenchmarkAdvice"
-	_lab_text(lab,"Одинаковые входные данные · реальные ядра · задержка p95 · без загрузки карьеры",12,Color("8da9c9"))
-	var logs := _lab_action(lab,"Открыть папку отчётов",func(): open_folder(ProjectSettings.globalize_path("user://benchmarks")),"1c3046","426383",32)
-	logs.name="BenchmarkLogs"
-
-	var footer := _lab_surface(content,"101a2a","29415a",5)
-	var available := _lab_text(footer,_compute_availability(),14,_gpu_color(),true)
-	available.name="ComputePackageStatus"
-	var requirements := _lab_text(footer,_compute_requirements(),12,Color("a3b8d0"))
-	requirements.tooltip_text=requirements.text
-	var retry:=_lab_action(footer,"↻ Проверить GPU",func(): gpu_probe_finished=-1; _start_gpu_probe(),"1c3046","426383",32)
-	retry.name="RetryGPUProbe"
-	_lab_text(footer,"Можно без CUDA Toolkit · есть резервный режим CPU · карьера копируется до перехода на CUDA",12,Color("a3b8d0"))
-	dialog.confirmed.connect(func(): bench_cancel=true; dialog.queue_free())
-	dialog.canceled.connect(func(): bench_cancel=true; dialog.queue_free())
-	add_child(dialog)
-	dialog.popup_centered(Vector2i(int(width+32),int(height+38)))
-	_refresh_gpu_dialog()
-	_bench_render()
-
-func _bench_capable() -> bool:
-	return OS.get_name()=="Windows" and U.valid(local) and U.standalone(local) and _compute_manifest().get("compute_benchmark_v1")==true
-
-func _bench_report_valid(report: Variant) -> bool:
-	if not report is Dictionary or report.get("state")!="done" or not report.get("results") is Dictionary: return false
-	var results: Dictionary=report["results"]
-	for key in ["faceit","dm"]:
-		var row: Variant=results.get(key)
-		if not row is Dictionary or not U.hex(str(row.get("reference_sha256","")),64): return false
-		for field in ["per_second","events_per_second","p95_ms","gpu_jobs","jobs","mismatch"]:
-			var v: Variant=row.get(field)
-			if not (v is int or v is float) or not is_finite(float(v)) or float(v)<0.0: return false
-		if float(row["per_second"])<=0.0 or float(row["jobs"])<=0.0 or float(row["gpu_jobs"])>float(row["jobs"]): return false
-	return true
-
-func _bench_adapter_key() -> String:
-	var info := _gpu_state()
-	return str(info.get("name",""))+" | "+str(info.get("reason",""))+" | "+OS.get_processor_name()+" | "+str(OS.get_processor_count())
-
-func _bench_restore() -> void:
-	if bench_active: return
-	var commit := str(local.get("commit",""))
-	var adapter := _bench_adapter_key()
-	if bench_commit==commit and bench_gpu==adapter: return
-	bench_cpu={}
-	bench_cuda={}
-	bench_progress=0.0
-	bench_message=""
-	bench_commit=commit
-	bench_gpu=adapter
-	var cached := U.read("user://benchmarks/last-result.json")
-	if cached.get("commit")==commit and cached.get("gpu")==adapter and _bench_report_valid(cached.get("cpu")):
-		bench_cpu=cached["cpu"]
-		if _bench_report_valid(cached.get("cuda")): bench_cuda=cached["cuda"]
-		else: bench_message="Сохранённый CPU-результат · CUDA не измерена"
-		bench_progress=1.0
-
-func _bench_line(report: Dictionary) -> String:
-	if not _bench_report_valid(report): return "—"
-	var r: Dictionary=report.get("results",{})
-	var f: Dictionary=r.get("faceit",{})
-	var d: Dictionary=r.get("dm",{})
-	return "FACEIT %.0f раунд/с  ·  DM %.0f событий/с  ·  p95 %.1f / %.1f мс" % [float(f.get("per_second",0)),float(d.get("events_per_second",0)),float(f.get("p95_ms",0)),float(d.get("p95_ms",0))]
-
-func _bench_comparison() -> Dictionary:
-	if not _bench_report_valid(bench_cpu) or not _bench_report_valid(bench_cuda): return {}
-	return ComputeBenchmarkResult.compare(bench_cpu,bench_cuda)
-
-func _bench_advice(comparison: Variant = null) -> String:
-	if not bench_message.is_empty(): return bench_message
-	var result: Dictionary = _bench_comparison() if comparison==null else comparison
-	return str(result.get("advice",""))
-
-func _bench_render() -> void:
-	var dialog:=get_node_or_null("CudaComputeMode") as AcceptDialog
-	if not is_instance_valid(dialog): return
-	var run:=dialog.find_child("RunComputeBenchmark",true,false) as Button
-	var bar:=dialog.find_child("BenchmarkProgress",true,false) as ProgressBar
-	var stage:=dialog.find_child("BenchmarkStage",true,false) as Label
-	var cpu_line:=dialog.find_child("BenchmarkCPU",true,false) as Label
-	var gpu_line:=dialog.find_child("BenchmarkCUDA",true,false) as Label
-	var advice:=dialog.find_child("BenchmarkAdvice",true,false) as Label
-	if not is_instance_valid(run): return
-	run.disabled=not bench_active and (not _bench_capable() or busy or _game_running() or checking_remote)
-	run.text=("ОТМЕНА…" if bench_cancel else "■ ОСТАНОВИТЬ ТЕСТ") if bench_active else "▶  ЗАПУСТИТЬ БЕНЧМАРК"
-	if bench_active and bench_cancel: run.disabled=true
-	run.tooltip_text="CPU + CUDA: по 28 с нагрузки + запуск и проверка файлов" if _bench_capable() else "Обнови игру до версии с проверкой производительности"
-	bar.value=bench_progress*100.0
-	if bench_active:
-		var elapsed := maxi(0,(Time.get_ticks_msec()-bench_started_ms)/1000)
-		var mode_text := "CPU" if bench_stage=="cpu" else "CUDA"
-		var phase_text: String = {"faceit":"FACEIT","dm":"DM"}.get(str(bench_report.get("phase","")),"")
-		var activity_text: String = {"startup":"запуск ядра","reference":"подготовка эталона","warmup":"прогрев","sample":"измерение"}.get(str(bench_report.get("step","")),bench_phase)
-		stage.text=("%s · %s %s · %d с · %d задач" % [mode_text,phase_text,activity_text,elapsed,int(bench_report.get("jobs",0))]).strip_edges()
-		if bench_report.has("progress"): stage.text+=" · %d%%"%int(float(bench_report["progress"])*100.0)
-	else:
-		stage.text=bench_message if not bench_message.is_empty() else ("Тест готов · 28 с нагрузки на режим" if _bench_capable() else "Для бенчмарка нужна новая установленная сборка")
-	if not bench_active and bench_progress>=1.0: stage.text="Результат · %d CPU-потоков · производительность ядер, не FPS"%int(bench_cpu.get("workers",0))
-	if _bench_report_valid(bench_cpu): stage.tooltip_text=str(bench_cpu.get("cpu",""))+" · SHA "+bench_commit.left(12)
-	stage.mouse_filter=Control.MOUSE_FILTER_PASS
-	cpu_line.text="CPU    "+_bench_line(bench_cpu)
-	var comparison := _bench_comparison()
-	var detail := str(comparison.get("detail",""))
-	gpu_line.text=detail if not detail.is_empty() else "CPU + CUDA  "+_bench_line(bench_cuda)
-	var cpu_bar:=dialog.find_child("BenchmarkCPUBar",true,false) as ProgressBar
-	var cuda_bar:=dialog.find_child("BenchmarkCUDABar",true,false) as ProgressBar
-	var cpu_score:=1.0 if _bench_report_valid(bench_cpu) else 0.0
-	var cuda_score:=float(comparison.get("score",0.0))
-	var max_score:=maxf(1.0,cuda_score)
-	if is_instance_valid(cpu_bar): cpu_bar.value=100.0*cpu_score/max_score
-	if is_instance_valid(cuda_bar): cuda_bar.value=100.0*cuda_score/max_score
-	advice.text=_bench_advice(comparison)
-	advice.visible=not advice.text.is_empty() and (bench_active or advice.text!=stage.text)
-	advice.tooltip_text=advice.text
-	advice.mouse_filter=Control.MOUSE_FILTER_PASS
-	var cpu_action:=dialog.find_child("ChooseComputeCPU",true,false) as Button
-	var gpu_action:=dialog.find_child("ChooseComputeCUDA",true,false) as Button
-	if is_instance_valid(cpu_action): cpu_action.disabled=bench_active or compute_mode=="cpu"
-	if is_instance_valid(gpu_action) and bench_active: gpu_action.disabled=true
-
-func _bench_latest_report(path: String,mode: String) -> Dictionary:
-	var latest := {}
-	for candidate in [path,path+".next.json"]:
-		var data := U.read(candidate)
-		if int(data.get("protocol",0))!=1 or data.get("mode")!=mode: continue
-		if latest.is_empty() or int(data.get("sequence",0))>int(latest.get("sequence",0)):
-			latest=data
-	return latest
-
-func _bench_error(message: String, log_path: String) -> Dictionary:
-	var detail := ""
-	var file := FileAccess.open(log_path,FileAccess.READ)
-	if file!=null:
-		file.seek(maxi(0,file.get_length()-8192))
-		var tail := file.get_as_text()
-		file.close()
-		for line in tail.split("\n"):
-			var clean := line.strip_edges()
-			if clean.begins_with("SCRIPT ERROR") or clean.begins_with("ERROR:") or clean.contains("Parse Error"):
-				detail=clean.left(220)
-	if not detail.is_empty(): message+=" · "+detail
-	return {"state":"error","error":message,"log":log_path}
-
-func _bench_run_mode(mode: String,path: String,base: float,span: float) -> Dictionary:
-	bench_stage=mode
-	bench_phase="запуск игрового процесса"
-	bench_report={}
-	bench_started_ms=Time.get_ticks_msec()
-	_bench_render()
-	var report:=bench_base+"-"+mode+".json"
-	var log_path:=bench_base+"-"+mode+".log"
-	# Release templates reject --scene before any GDScript runs. Use the
-	# packaged main scene's early headless benchmark dispatch instead.
-	var args:=PackedStringArray(["--headless","--max-fps","60","--log-file",log_path,"--","--ftl-benchmark",mode,report])
-	bench_pid=OS.create_process(path,args)
-	if bench_pid<=0: return _bench_error("Не удалось создать процесс",log_path)
-	var started:=Time.get_ticks_msec()
-	var last_seen:=started
-	var signature := ""
-	var terminal_since := -1
-	while true:
-		var now:=Time.get_ticks_msec()
-		var data:=_bench_latest_report(report,mode)
-		if not data.is_empty():
-			var next_signature := JSON.stringify(data)
-			if next_signature!=signature:
-				last_seen=now
-				signature=next_signature
-			bench_report=data
-			bench_progress=base+span*clampf(float(data.get("progress",0)),0.0,1.0)
-			if data.get("state") in ["done","error","unavailable"] and terminal_since<0: terminal_since=now
-		_bench_render()
-		var running:=OS.is_process_running(bench_pid)
-		if bench_cancel:
-			if running: OS.kill(bench_pid)
-			bench_pid=-1
-			return {"state":"cancelled","error":"Отмена"}
-		if not running:
-			bench_pid=-1
-			if data.is_empty(): return _bench_error("Игра завершилась без отчёта",log_path)
-			if data.get("state")=="done" and not _bench_report_valid(data): return _bench_error("Некорректный отчёт измерения",log_path)
-			if data.get("state") not in ["done","error","unavailable"]: return _bench_error("Процесс завершился до конца измерения",log_path)
-			return data
-		var stalled := now-last_seen>(30000 if data.is_empty() else 18000)
-		if now-started>90000 or (terminal_since>=0 and now-terminal_since>8000) or (terminal_since<0 and stalled):
-			OS.kill(bench_pid)
-			bench_pid=-1
-			return _bench_error("Нет ответа при запуске" if data.is_empty() else "Процесс перестал обновлять отчёт ("+str(data.get("step","измерение"))+")",log_path)
-		await get_tree().create_timer(0.25).timeout
-	return {}
-
-func _start_benchmark() -> void:
-	if bench_active:
-		bench_cancel=true
-		return
-	if not _bench_capable() or busy or _game_running() or checking_remote or manual_self_pending: return
-	busy=true
-	bench_active=true
-	bench_cancel=false
-	bench_progress=0.0
-	bench_message=""
-	bench_stage="cpu"
-	bench_phase="проверка целостности установленной игры"
-	bench_started_ms=Time.get_ticks_msec()
-	bench_report={}
-	bench_cpu={}
-	bench_cuda={}
-	refresh()
-	_bench_render()
-	var manifest:=local.duplicate(true)
-	var verified: Variant=await run_disk(Callable(U,"verify_launch").bind(manifest))
-	if verified!=true or bench_cancel:
-		bench_message="Тест отменён" if bench_cancel else "Файлы игры повреждены · проверь установку"
-	else:
-		bench_phase="проверка совместимости CUDA"
-		_bench_render()
-		if _has_cuda_payload(): await _await_gpu_probe()
-		var use_cuda:=_cuda_selectable()
-		bench_commit=str(manifest["commit"])
-		bench_gpu=_bench_adapter_key()
-		var root:=ProjectSettings.globalize_path("user://benchmarks")
-		if DirAccess.make_dir_recursive_absolute(root)!=OK:
-			bench_message="Нет доступа к папке результатов"
-		elif not bench_cancel:
-			bench_base=root.path_join("run-%d-%d"%[OS.get_process_id(),Time.get_ticks_usec()])
-			var path:=ProjectSettings.globalize_path(U.file_path(U.directory(manifest),manifest,"NextRound.exe"))
-			bench_cpu=await _bench_run_mode("cpu",path,0.0,0.5 if use_cuda else 1.0)
-			if bench_cpu.get("state")=="done" and not bench_cancel and use_cuda:
-				bench_cuda=await _bench_run_mode("cuda",path,0.5,0.5)
-			if bench_cancel: bench_message="Тест отменён · режим не изменён"
-			elif bench_cpu.get("state")!="done": bench_message="CPU: "+str(bench_cpu.get("error","тест не завершён"))
-			elif not use_cuda: bench_message="CPU измерен · CUDA недоступна на этой системе"
-			elif bench_cuda.get("state")!="done": bench_message="CUDA: "+str(bench_cuda.get("error","тест не завершён"))
-			else: bench_progress=1.0
-			if _bench_report_valid(bench_cpu) and not bench_cancel:
-				U.atomic_write(root.path_join("last-result.json"),{"commit":manifest["commit"],"gpu":bench_gpu,"timestamp":Time.get_datetime_string_from_system(),"cpu":bench_cpu,"cuda":bench_cuda,"summary":_bench_advice()})
-		else: bench_message="Тест отменён"
-	bench_active=false
-	busy=false
-	bench_cancel=false
-	bench_phase=""
-	refresh()
-	_bench_render()
-	log_download("Performance Lab: "+_bench_advice())
-
-func _refresh_gpu_dialog() -> void:
-	var dialog:=get_node_or_null("CudaComputeMode") as AcceptDialog
-	if not is_instance_valid(dialog): return
-	var info:=_gpu_state()
-	var state:=str(info["state"])
-	var color:=_gpu_color()
-	var hardware:=dialog.find_child("DetectedGPU",true,false) as Label
-	var badge_label:=dialog.find_child("GPUCompatibility",true,false) as Label
-	var available:=dialog.find_child("ComputePackageStatus",true,false) as Label
-	var action:=dialog.find_child("ChooseComputeCUDA",true,false) as Button
-	var retry:=dialog.find_child("RetryGPUProbe",true,false) as Button
-	if is_instance_valid(hardware):
-		hardware.text="Видеокарта: "+str(info["name"])
-		hardware.tooltip_text=hardware.text+" · "+str(info["reason"])
-		hardware.add_theme_color_override("font_color",color)
-	if is_instance_valid(badge_label):
-		badge_label.text="● Поддерживается" if state=="supported" else ("● Не поддерживается" if state=="unsupported" else ("● Проверяем…" if state=="pending" else "● Не подтверждено"))
-		badge_label.add_theme_color_override("font_color",color)
-	if is_instance_valid(available):
-		available.text=_compute_availability()
-		available.add_theme_color_override("font_color",color)
-		available.tooltip_text=available.text
-		available.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-		available.mouse_filter=Control.MOUSE_FILTER_PASS
-	if is_instance_valid(action):
-		var selectable := _cuda_selectable()
-		action.disabled=compute_mode=="cuda" or not selectable or busy or _game_running()
-		action.text="● Выбран" if compute_mode=="cuda" and selectable else ("Выбрать CUDA" if selectable else ("Проверяем…" if state=="pending" else "CUDA недоступна"))
-	if is_instance_valid(retry): retry.disabled=bench_active or gpu_probe_pid>0 or OS.get_name()!="Windows"
-	if not bench_active: _bench_restore()
-	_bench_render()
-
-func enable_cuda_mode() -> void:
-	if busy or _game_running() or compute_mode=="cuda": return
-	busy=true
-	await _await_gpu_probe()
-	busy=false
-	if not _cuda_selectable():
-		status.text="CUDA недоступна · режим не изменён"
-		details.text=_compute_availability()
-		refresh()
-		return
-	# Keep the existing verified snapshot before opting into experimental
-	# gameplay. Merely opening the chooser never copies careers.
-	busy=true
-	refresh()
-	if not await backup_career("cuda-mode"):
-		busy=false
-		refresh()
-		return
-	busy=false
-	if not _commit_compute_mode("cuda"): return
-	status.text="Выбран CUDA · Beta"
-	details.text="GPU и драйвер совместимы · повторная проверка перед запуском"
-	refresh()
+	# Shell launch cannot guarantee a CPU-only environment for native CUDA builds.
+	if local.get("native_cuda")==true: return true
+	if not U.valid(local) or not U.valid(remote) or local.get("commit")!=remote.get("commit"): return false
+	for name in U.FILES:
+		if local["files"][name].get("sha256")!=remote["files"][name].get("sha256") or int(local["files"][name].get("size",0))!=int(remote["files"][name].get("size",0)): return false
+	return remote.get("native_cuda")==true
 
 func update_available() -> bool:
 	return online and U.valid(remote) and remote.get("commit")!=local.get("commit") and pinned_commit.is_empty()
@@ -1916,7 +1322,8 @@ func refresh() -> void:
 	launcher_home.refs.VersionLabel1.tooltip_text = available_label.tooltip_text
 	refresh_hero_state(installed_ok,remote_ok,same_build)
 	var locked := busy or _game_running()
-	if is_instance_valid(switch_button): switch_button.disabled=locked or manual_self_pending or patch_self_probe_running or bench_active
+	apartment_button.disabled=_game_running()
+	if is_instance_valid(switch_button): switch_button.disabled=locked or manual_self_pending or patch_self_probe_running
 	self_button.disabled = (locked and not patch_active) or patch_pause_requested or manual_self_pending or not _self_supported()
 	var target_version := SelfUpdate.product_label(self_remote)
 	self_button.text = ("Обновить до "+target_version if not target_version.is_empty() and target_version!=_self_product_version() else "Обновить лаунчер") if self_available() else "Проверить лаунчер"
@@ -1976,7 +1383,6 @@ func refresh() -> void:
 	if selected_tab==1: render_news()
 	refresh_save_controls()
 	refresh_settings_summary()
-	refresh_compute_mode()
 
 func self_available() -> bool:
 	return SelfUpdate.valid(self_remote) and int(self_remote["number"])>_self_number()
@@ -2257,11 +1663,6 @@ func native_patch_range(job: Dictionary, url: String, total: int) -> bool:
 	return good
 
 func _exit_tree() -> void:
-	if bench_pid>0:
-		if OS.is_process_running(bench_pid): OS.kill(bench_pid)
-		bench_pid=-1
-	if gpu_probe_pid>0 and OS.is_process_running(gpu_probe_pid): OS.kill(gpu_probe_pid)
-	if not gpu_probe_path.is_empty(): DirAccess.remove_absolute(gpu_probe_path)
 	if launch_worker!=null and launch_worker.is_started(): launch_worker.wait_to_finish()
 	if migration_worker!=null and migration_worker.is_started(): migration_worker.wait_to_finish()
 	if disk_worker!=null and disk_worker.is_started(): disk_worker.wait_to_finish()
@@ -2703,25 +2104,6 @@ func _mark_game_ready(ready_source: String) -> void:
 	game_ready=true
 	status.text="Игра запущена · главное меню готово"
 	details.text="Установленная версия · CPU"
-	if last_compute_result.is_empty(): last_compute_result="Последний запуск · CPU Stable"
-	if launch_cuda:
-		# CUDA startup messages precede the menu. Read a bounded prefix,
-		# not the whole game log (which can grow during long sessions).
-		var launch_log := ""
-		var log_file := FileAccess.open(GAME_LOG,FileAccess.READ)
-		if log_file!=null:
-			launch_log=log_file.get_buffer(mini(log_file.get_length(),131072)).get_string_from_utf8()
-			log_file.close()
-		if launch_log.contains("CUDA AUTO: CPU fallback") or launch_log.contains("CUDA AUTO: runtime unavailable"):
-			details.text="CUDA недоступна · игра работает на CPU"
-			compute_mode="cpu"
-			launch_cuda=false
-			_save_settings()
-		elif launch_log.contains("CUDA AUTO: device"):
-			details.text="CUDA инициализирована · задачи выбирает планировщик"
-		else:
-			details.text="CUDA запрошена · фактический режим не подтверждён"
-		last_compute_result=details.text
 	log_download("Запуск: MENU READY · "+ready_source)
 	refresh()
 
@@ -2754,7 +2136,7 @@ func _direct_start_verified(path: String) -> bool:
 	# ShellExecute is the same open operation as double-clicking the verified
 	# standalone EXE. Never use it to start a separate-PCK build.
 	# shell_open cannot forward the selected rendering arguments.
-	if OS.get_name()!="Windows" or _use_opengl() or launch_cuda or _has_cuda_payload() or not U.standalone(local):
+	if OS.get_name()!="Windows" or _use_opengl() or _has_cuda_payload() or not U.standalone(local):
 		return false
 	launch_worker=Thread.new()
 	var err := launch_worker.start(Callable(OS,"shell_open").bind(path))
@@ -2775,6 +2157,7 @@ func _direct_start_verified(path: String) -> bool:
 
 func launch_installed(force_direct: bool=false) -> void:
 	if U.active_account.is_empty() or (busy and not checking_remote) or _game_running(): return
+	OS.set_environment("ECS_APARTMENTS","1" if settings.get("apartments",false)==true else "0")
 	launch_serial+=1
 	launch_cancelled=false
 	direct_launch_offered=false
@@ -2786,20 +2169,7 @@ func launch_installed(force_direct: bool=false) -> void:
 	# Give the pressed/disabled button a rendered frame before disk work.
 	await get_tree().process_frame
 	var manifest := local.duplicate(true)
-	last_compute_result=""
-	last_compute_commit=str(manifest.get("commit",""))
-	# Recheck even a saved CUDA preference: driver/GPU may have changed.
-	if compute_mode=="cuda" and _has_cuda_payload() and not force_direct:
-		details.text="Проверка видеокарты и драйвера NVIDIA…"
-		await _await_gpu_probe(true)
-	launch_cuda=compute_mode=="cuda" and _cuda_selectable() and not force_direct
-	if compute_mode=="cuda" and not launch_cuda:
-		var reason := "Прямой запуск без CUDA" if force_direct else _compute_availability()
-		compute_mode="cpu"
-		_save_settings()
-		last_compute_result=reason+" · запуск CPU"
-		log_download(last_compute_result)
-	log_download("Запуск установленной сборки "+str(manifest.get("commit",""))+" · "+("CUDA experimental" if launch_cuda else "CPU"))
+	log_download("Запуск установленной сборки "+str(manifest.get("commit",""))+" · CPU Stable")
 	launch_worker=Thread.new()
 	var err := launch_worker.start(Callable(U,"launch_verdict").bind(manifest))
 	if err!=OK:
@@ -2838,16 +2208,6 @@ func launch_installed(force_direct: bool=false) -> void:
 		refresh()
 		return
 	game_pid=await _start_game(path)
-	if game_pid<=0 and launch_cuda:
-		launch_cuda=false
-		compute_mode="cpu"
-		_save_settings()
-		launching=false
-		last_compute_result="CUDA не запустилась · следующий запуск CPU"
-		status.text="CUDA не запустилась · выбран CPU Stable"
-		details.text="Нажми «Играть» для безопасного запуска"
-		refresh()
-		return
 	if game_pid<=0:
 		var opened := await _direct_start_verified(path)
 		launching=false
@@ -3346,7 +2706,6 @@ func smooth_progress(target: float, delta: float) -> void:
 		if target-progress.value<0.05: progress.value=target
 
 func _process(_delta: float) -> void:
-	_poll_gpu_probe()
 	poll_playtime()
 	poll_career_rank()
 	if not is_instance_valid(transfer_hint): return
@@ -3435,19 +2794,10 @@ func _process(_delta: float) -> void:
 			native_game_pid=-1
 			game_ready=false
 			launch_cancelled=false
-			var cuda_failed := launch_cuda and not was_cancelled and (not was_ready or code!=0)
-			launch_cuda=false
-			if cuda_failed:
-				compute_mode="cpu"
-				_save_settings()
-			direct_launch_offered=not was_cancelled and not was_ready and not cuda_failed and not _has_cuda_payload()
+			direct_launch_offered=not was_cancelled and not was_ready and not _has_cuda_payload()
 			status.text="Запуск отменён · можно повторить" if was_cancelled else ("Игра закрыта · готов к запуску" if was_ready and code==0 else "Игра завершилась с ошибкой" if was_ready else "Игра закрылась до главного меню")
 			details.text="Можно играть без обновления" if was_cancelled or (was_ready and code==0) else (failure if not failure.is_empty() else "Код %d · нажми «Логи»"%code)
-			if cuda_failed:
-				last_compute_result="Запуск CUDA завершился ошибкой · выбран CPU"
-				status.text="CUDA завершилась с ошибкой · выбран CPU Stable"
-				details.text="Следующий запуск будет на CPU; причины в логах"
-			elif not was_cancelled and not was_ready and not _use_opengl():
+			if not was_cancelled and not was_ready and not _use_opengl():
 				details.text="Если игра не открывается, включи «Совместимость (OpenGL)» в настройках"
 			details.tooltip_text=details.text
 			refresh()

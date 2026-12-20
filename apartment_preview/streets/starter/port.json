@@ -1,0 +1,42 @@
+{
+  "source_sha256": "a172eefb6d3a7fd9e8af339bf1029baca2bbe4564aee5191920f6bc3b4df956a",
+  "sha256": "0f24d670d0d7942af04cc6e6bae88bcd664760d9de6b6bfd4618775ebf66bd96",
+  "size": 10394272,
+  "origin_m": [
+    -1.141,
+    1.573,
+    0.0
+  ],
+  "source_objects": 2248,
+  "source_triangles": 159601,
+  "triangles": 159120,
+  "only_zero_area_omitted": 481,
+  "vertices": 255291,
+  "buckets": 22,
+  "surfaces": 102,
+  "material_count": 13,
+  "material_triangles": {
+    "Snow crystals": 12946,
+    "Blacktop and rubber": 3872,
+    "Concrete and aggregate": 57744,
+    "Wet pavement": 12412,
+    "Thin water film": 2863,
+    "Open-air metal": 17254,
+    "Tinted exterior panes": 11388,
+    "Outdoor enamel": 2680,
+    "Glow soft panes": 733,
+    "Glow entry diffusor": 968,
+    "Glow cold panes": 576,
+    "Glow amber panes": 1104,
+    "Wood and soil": 34580
+  },
+  "rendered_images_of_street": false,
+  "port": "core glTF, standard PBR, regenerated local procedural maps, no scene photograph, lights, cameras or scripts",
+  "elapsed_s": 3.525,
+  "runtime_sha256": "fcdf8bd631a23a67b876c7e03c09dcebcb961e353e0137e17cc2f9624c8f3385",
+  "runtime_bytes": 2903505,
+  "runtime_relative_path": "street.scn",
+  "runtime_external_dependencies": 0,
+  "native_material_texture_resources": 26,
+  "packing_method": "direct Godot GLTFDocument generate_scene, uncompressed embedded textures, native PackedScene compression, Cold CACHE_MODE_IGNORE readback"
+}

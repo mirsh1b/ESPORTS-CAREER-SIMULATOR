@@ -1100,6 +1100,15 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 	if _menu_closing: return
 	candidate.show()
 	tree.current_scene = candidate
+	if OS.get_environment("ECS_APARTMENTS")=="1" or "--apartments" in OS.get_cmdline_user_args():
+		var room_script := load("res://apartment_preview/career_room.gd") as Script
+		if room_script and room_script.can_instantiate():
+			var layer := CanvasLayer.new()
+			layer.name="ApartmentLayer"
+			layer.layer=120
+			layer.process_mode=Node.PROCESS_MODE_PAUSABLE
+			candidate.add_child(layer)
+			layer.add_child(room_script.new())
 	hide()
 	queue_free()
 

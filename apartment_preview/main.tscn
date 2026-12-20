@@ -1,0 +1,28 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://apartment_preview/shell/shell.gd" id="1_shell"]
+[ext_resource type="Script" path="res://apartment_preview/room/room.gd" id="2_room"]
+[ext_resource type="Script" path="res://apartment_preview/kitchen/kitchen.gd" id="3_kitchen"]
+[ext_resource type="Script" path="res://apartment_preview/art/light.gd" id="4_light"]
+[ext_resource type="Script" path="res://apartment_preview/player/player.gd" id="5_player"]
+[ext_resource type="Script" path="res://apartment_preview/shell/work.gd" id="6_work"]
+
+[node name="Apartment" type="Node3D"]
+
+[node name="Shell" type="Node3D" parent="."]
+script = ExtResource("1_shell")
+
+[node name="Room" type="Node3D" parent="."]
+script = ExtResource("2_room")
+
+[node name="Kitchen" type="Node3D" parent="."]
+script = ExtResource("3_kitchen")
+
+[node name="Lighting" type="Node3D" parent="."]
+script = ExtResource("4_light")
+
+[node name="Player" type="CharacterBody3D" parent="."]
+script = ExtResource("5_player")
+
+[node name="Work" type="CanvasLayer" parent="."]
+script = ExtResource("6_work")

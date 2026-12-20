@@ -1,0 +1,38 @@
+extends "res://apartment_preview/room/bed.gd"
+## Same mattress and pressure rigs as E; bespoke upholstered joinery.
+func _frame():
+	var body:=Color("ad9f8c")
+	var welt:=Color("746655")
+	var face:=Color("c2b5a2")
+	for x in [-.545,.545]:
+		for z in [3.355,5.272]:
+			box(Vector3(x,.090,z),Vector3(.093,.179,.082),"walnut",Color("514333"),.008)
+	for x in [-.584,.584]:
+		box(Vector3(x,.239,4.317),Vector3(.041,.276,1.996),"linen",body,.015)
+		box(Vector3(x,.323,4.320),Vector3(.045,.009,1.951),"cotton",welt,.0025)
+	box(Vector3(0,.271,4.318),Vector3(1.122,.087,1.981),"walnut",welt,.009)
+	box(Vector3(0,.263,3.304),Vector3(1.207,.252,.049),"linen",face,.014)
+	box(Vector3(0,.600,5.321),Vector3(1.206,.730,.058),"linen",body,.018)
+	for lane in 8:
+		var x:=-.522+.1485*lane
+		box(Vector3(x,.660,5.283),Vector3(.147,.597,.049),"linen",face,.017)
+		tube([Vector3(x-.069,.387,5.255),Vector3(x-.070,.919,5.254)],.0024,"cotton",welt,6)
+	box(Vector3(0,.301,5.297),Vector3(1.208,.067,.067),"walnut",welt,.007)
+	box(Vector3(0,.973,5.320),Vector3(1.178,.019,.063),"cotton",welt,.005)
+	shade(Vector3(0,.0013,4.32),1.512,2.38,.54)
+	collider("Bed",Vector3(0,.246,4.321),Vector3(1.209,.492,2.083))
+	collider("Headboard",Vector3(0,.650,5.333),Vector3(1.21,.434,.062))
+	marker("Pillow",Vector3(0,.61,4.99))
+
+func _nightstand():
+	push(Vector3(1.578,0,5.112),Basis(UP,PI))
+	box(Vector3(0,.471,0),Vector3(.373,.156,.318),"walnut",Color("b19a79"),.016)
+	box(Vector3(0,.454,.166),Vector3(.333,.117,.016),"walnut",Color("d6c3a9"),.008)
+	box(Vector3(0,.482,.176),Vector3(.182,.007,.007),"metal",Color("a58661"),.002)
+	box(Vector3(0,.551,0),Vector3(.375,.024,.321),"walnut",Color("e0c3a0"),.008)
+	box(Vector3(-.061,.580,.073),Vector3(.134,.026,.097),"enamel",Color("5f6669"),.007)
+	box(Vector3(-.061,.579,.126),Vector3(.115,.014,.006),"black_glass",Color("5f6669"),.004)
+	for x in [-.087,-.055,-.023]:
+		box(Vector3(x,.579,.131),Vector3(.018,.004,.002),"metal",Color("dacebc"),.001)
+	collider("FloatingNightstand",Vector3(0,.47,0),Vector3(.368,.17,.323))
+	pop()

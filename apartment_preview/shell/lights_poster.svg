@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="432" height="576" viewBox="0 0 432 576">
+  <title>Уходя, гаси свет</title>
+  <rect width="432" height="576" fill="#eedab5"/>
+  <path fill="#d1bb94" d="M7 10h418v556H7z"/>
+  <path fill="#e8d4a9" d="M13 16h406v544H13z"/>
+  <path fill="#263e47" d="M22 25h388v102H22z"/>
+  <g transform="translate(5 4)" fill="none" stroke="#f1d8a8" stroke-width="12" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M41 43l18 37h10M84 43 61 98H48M111 43l38 55m0-55-38 55"/>
+    <rect x="176" y="43" width="36" height="55" rx="14"/>
+    <path d="M234 106v-9h57v9m-48-9 10-53h27v53M356 43h-25c-24 0-23 32 0 32h24m-22-1-18 24m41-55v55"/>
+  </g>
+  <path fill="#f1d8a8" d="M377 94h12v10l-8 9h-7l5-9h-2z"/>
+  <path fill="#c2583d" d="M22 134h388v263H22z"/>
+  <path fill="#263e47" d="M22 388 410 146v251H22z"/>
+  <path fill="#f3bd64" d="M305 280 350 211 317 182 216 395h174z"/>
+  <path fill="#e6d3ac" d="M356 200 393 244v136h-77V244z"/>
+  <path fill="#a14d37" d="M332 256h16v26h-16zm27 0h16v26h-16zm-27 40h16v26h-16zm27 0h16v26h-16z"/>
+  <path fill="#dd9c57" d="M332 338h16v27h-16zm27 0h16v27h-16z"/>
+  <path fill="#edd6a0" d="M145 133h25v42h-25z"/>
+  <path fill="#253b44" d="M124 170h66l8 35-11 20h-57l-14-20z"/>
+  <path fill="none" stroke="#f7e3ba" stroke-width="5" d="M124 187h68m-68 11h68m-68 11h68"/>
+  <path fill="#f4d67e" d="M124 218h64q4 22 17 35a62 62 0 1 1-99 4q16-14 18-39z"/>
+  <path fill="none" stroke="#a85641" stroke-width="5" d="m138 220 9 68-14 5 5 8 10-2 8-7 11 8 10-1 6-10-13-3 6-66"/>
+  <path fill="none" stroke="#f0d7a1" stroke-width="8" d="m91 241-36-26m28 66-40-4m46 44-34 25m60 5-11 28m55-19 4 25m40-40 21 24m-5-51 26 15m-18-51 46-5m-51-34 45-36"/>
+  <path fill="#f4deae" d="M22 405h388v144H22z"/>
+  <g fill="none" stroke="#283f46" stroke-width="13" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M106 461v-37h32m22 37 15-37h12l15 37m-34-12h25M267 430q-2-7-16-7h-5q-17 0-17 17v4q0 17 17 17h5q12 0 16-6M294 423v38l32-38v38"/>
+  </g>
+  <g fill="none" stroke="#b8513b" stroke-width="14" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M142 493q-5-8-16-8h-5q-17 0-17 17v6q0 17 17 17h5q12 0 16-8M171 485v41h22q25-1 12-19l-7-2q18-17-2-20zM172 505h25M268 485h-32v41h32m-32-21h27M294 485h38m-19 0v41"/>
+  </g>
+  <path fill="#c45940" d="M37 479h49v6H37zm308 0h49v6h-49z"/>
+  <path fill="#bba882" opacity=".5" d="m0 0 36 7L4 10l5 287-5 213 30 55-32 9zM429 2l-4 264 5 192-11 113h12zM53 571l287-5 31 7-308 1z"/>
+  <path fill="#f6e5bb" opacity=".18" d="M18 275l398 1v2L18 277zm196-254h3v530h-3z"/>
+</svg>

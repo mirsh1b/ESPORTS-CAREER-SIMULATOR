@@ -74,6 +74,7 @@ jobs:
           mkdir -p dist
           godot --headless --path launcher/app --editor --import --quit 2>&1 | tee dist/import.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load' dist/import.log; then exit 1; fi
+          XDG_DATA_HOME="$RUNNER_TEMP/launcher-cpu" NR_LAUNCHER_TEST=1 timeout 30s godot --headless --path launcher/app --script res://tests/cpu_only_test.gd
           XDG_DATA_HOME="$RUNNER_TEMP/launcher-test" NR_LAUNCHER_TEST=1 timeout 30s godot --headless --path launcher/app --script res://test_updater.gd 2>&1 | tee dist/updater.log
           grep -F 'PASS: manifest bounds' dist/updater.log
           grep -F 'PASS: opaque save snapshots' dist/updater.log
@@ -111,8 +112,6 @@ jobs:
           test -s dist/launcher-preview.png
           cp "$RUNNER_TEMP/launcher-preview/godot/app_userdata/NEXT ROUND Launcher/login-preview.png" dist/login-preview.png
           test -s dist/login-preview.png
-          cp "$RUNNER_TEMP/launcher-preview/godot/app_userdata/NEXT ROUND Launcher/performance-lab-preview.png" dist/performance-lab-preview.png
-          test -s dist/performance-lab-preview.png
       - name: Export Windows x64 standalone executable
         shell: bash
         run: |

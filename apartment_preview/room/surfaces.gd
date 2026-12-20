@@ -1,0 +1,309 @@
+extends RefCounted
+
+## Native Godot materials for the bedroom. No external shader/global resource changes.
+## Every texture here was generated for this room, including the keyboard and LCD artwork.
+
+const PATH := "res://apartment_preview/room/surface/"
+# Decode the largest paint/print sheets while the geometry is built.
+# This is only for a fresh source checkout. PCK files retain Godot's own
+# imported-resource path. Jobs own their Image; textures and materials are
+# still created, cached and used only on the main thread.
+const EARLY := ["print","kerman","factory","board","hardware","poster","worktop","books"]
+
+class Sheet:
+	var path: String
+	var pixels: Image
+	var task := -1
+
+	func _init(source: String) -> void:
+		path = source
+
+	func decode() -> void:
+		var img := Image.new()
+		if img.load_webp_from_buffer(FileAccess.get_file_as_bytes(path)) == OK:
+			img.generate_mipmaps(path.ends_with("_detail.webp") or path.ends_with("/weave.webp"))
+			pixels = img
+
+	func finish() -> Image:
+		if task>=0:
+			WorkerThreadPool.wait_for_task_completion(task)
+			task=-1
+		return pixels
+
+var _pool: Dictionary = {}
+var _textures: Dictionary = {}
+var _early: Dictionary = {}
+
+func prepare() -> void:
+	if not OS.has_feature("editor") or OS.get_processor_count()<2: return
+	for id: String in EARLY:
+		if _textures.has(id) or _early.has(id): continue
+		var path := PATH + id + ".webp"
+		if not FileAccess.file_exists(path): continue
+		var sheet := Sheet.new(path)
+		sheet.task = WorkerThreadPool.add_task(sheet.decode,false,"Bedroom "+id)
+		if sheet.task>=0: _early[id]=sheet
+
+func finish() -> void:
+	# A variant can omit a piece of decor. Still retire any unclaimed task,
+	# without keeping its decoded image alive for the life of the apartment.
+	for sheet: Sheet in _early.values():
+		sheet.finish()
+	_early.clear()
+
+func _image(id: String) -> Texture2D:
+	if _textures.has(id):
+		return _textures[id]
+	var path := PATH + id + ".webp"
+	var texture: Texture2D
+	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
+	# deterministic mipmaps before the editor first detects these as 3D assets.
+	# Exported builds use the engine's imported resource in the PCK.
+	if OS.has_feature("editor") and FileAccess.file_exists(path):
+		var sheet := _early.get(id) as Sheet
+		if sheet==null:
+			sheet = Sheet.new(path)
+			sheet.decode()
+		else:
+			_early.erase(id)
+		var pixels := sheet.finish()
+		if pixels!=null:
+			texture = ImageTexture.create_from_image(pixels)
+			texture.resource_name = "Bedroom_" + id
+	if texture == null and ResourceLoader.exists(path):
+		texture = load(path) as Texture2D
+	if texture == null:
+		push_error("Bedroom surface missing: " + id)
+		return null
+	_textures[id] = texture
+	return texture
+
+func get_surface(id: String) -> StandardMaterial3D:
+	if _pool.has(id):
+		return _pool[id]
+	var m := StandardMaterial3D.new()
+	m.resource_name = "Bedroom · " + id
+	m.vertex_color_use_as_albedo = true
+	m.vertex_color_is_srgb = true
+	m.roughness = 0.63
+	m.metallic_specular = 0.35
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var n := ""
+	var satin := ""
+	match id:
+		"rubber":
+			m.roughness = 0.85
+			m.metallic_specular = 0.21
+		"plastic":
+			m.albedo_texture = _image("abs")
+			m.metallic_specular = .277
+			n = "abs_detail"
+			satin = "abs_satin"
+			m.normal_scale = .361
+		"hardware":
+			m.albedo_texture = _image(id)
+			m.metallic_specular = .291
+			n = "hardware_detail"
+			satin = "hardware_satin"
+			m.normal_scale = .412
+			m.texture_repeat = false
+		"board", "factory":
+			m.albedo_texture = _image(id)
+			n = id + "_detail"
+			m.texture_repeat = id == "board"
+			m.roughness = .465 if id=="board" else .655
+			m.metallic = .16 if id=="board" else .0
+			m.metallic_specular = .365
+			m.normal_scale = .68 if id=="board" else .42
+		"zinc":
+			# Dull conversion coating over roll-formed sheet. Scratches and
+			# exposed flakes follow the same 192 mm tile in all three maps.
+			m.albedo_texture = _image("zinc")
+			n = "zinc_detail"
+			satin = "zinc_satin"
+			m.metallic = .49
+			m.metallic_specular = .486
+			m.normal_scale = .654
+		"case_powder":
+			# Polymer paint over stamped sheet. The cut edges use zinc.
+			m.albedo_texture = _image("case_powder")
+			m.metallic = .042
+			m.metallic_specular = .325
+			n = "case_powder_detail"
+			satin = "case_powder_satin"
+			m.normal_scale = .65
+		"chair_twill":
+			m.albedo_texture = _image("chair_twill")
+			m.metallic_specular = .140
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			n = "chair_twill_detail"
+			satin = "chair_twill_satin"
+			m.normal_scale = .50
+		"pc_cable":
+			# Worn, still flexible PVC; harder highlight than the front ABS,
+			# softer than exposed metal clips and the plated steel frame.
+			m.roughness = .522
+			m.metallic_specular = .369
+		"pc_fan":
+			m.albedo_texture = _image("abs")
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.roughness = .72
+			m.metallic_specular = .22
+			n = "abs_detail"
+			m.normal_scale = .14
+		"speaker_cone":
+			# Paper diaphragm / grey fabric guard on the analogue speakers.
+			# Subtle, diffuse response, separate from the hard ABS surround.
+			m.roughness = .936
+			m.metallic_specular = .119
+			n = "weave"
+			m.normal_scale = .235
+		"opal":
+			m.roughness = .387
+			m.metallic_specular = .322
+			m.emission_enabled = true
+			m.emission = Color("ffd099")
+			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			m.emission_texture = _image("opal_light")
+			m.texture_repeat = false
+			m.emission_energy_multiplier = .0
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"ceramic":
+			m.roughness = .36
+			m.metallic_specular = .387
+			n = "abs_detail"
+			m.normal_scale = .104
+		"tea":
+			m.roughness = .15
+			m.metallic_specular = .301
+		"enamel":
+			m.roughness = 0.25
+			m.metallic_specular = 0.46
+		"black_glass":
+			m.roughness = 0.13
+			m.metallic_specular = 0.50
+			m.metallic = 0.34
+		"metal":
+			m.roughness = 0.31
+			m.metallic_specular = 0.61
+			m.metallic = 0.72
+		"iron":
+			m.roughness = 0.53
+			m.metallic = 0.44
+		"paper":
+			m.roughness = 0.98
+			m.metallic_specular = 0.14
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"leaf":
+			m.roughness = 0.46
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"worktop", "walnut":
+			m.albedo_texture = _image(id)
+			m.metallic_specular = .298 if id == "walnut" else .287
+			n = id + "_detail"
+			satin = id + "_satin"
+			m.normal_scale = .71 if id == "worktop" else .65
+		"cotton", "linen", "plaid", "drape", "kerman":
+			m.albedo_texture = _image(id)
+			m.roughness = .959
+			m.metallic_specular = .135
+			n = "weave"
+			m.normal_scale = 0.57 if id == "kerman" else 0.39
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"gauze":
+			m.albedo_texture = _image(id)
+			m.cull_mode = BaseMaterial3D.CULL_DISABLED
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.roughness = 0.93
+		"ao", "ao_round":
+			m.albedo_texture = _image(id)
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.render_priority = -6
+			m.texture_repeat = false
+		"cursor":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		"keytops":
+			m.albedo_texture = _image(id)
+			m.metallic_specular = .267
+			m.texture_repeat = false
+			n = "key_detail"
+			satin = "key_satin"
+			m.normal_scale = .552
+		"print", "books", "poster", "landscape", "workshop":
+			m.albedo_texture = _image(id)
+			m.roughness = 0.72
+			m.metallic_specular = 0.22
+			m.texture_repeat = false
+		"workshop_ink":
+			m.albedo_texture = _image(id)
+			m.texture_repeat = false
+			m.roughness = .723
+			m.metallic_specular = .158
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = .34
+		"lcd_black":
+			m.albedo_texture = _image(id)
+			m.texture_repeat = false
+			n = "lcd_grain_detail"
+			satin = "lcd_satin"
+			m.normal_scale = .21
+			m.metallic_specular = .248
+		"meter_ink":
+			m.emission_enabled = true
+			m.emission = Color("7ca6c2")
+			m.emission_energy_multiplier = 0.
+			m.roughness = .44
+		"display","post","start":
+			# The actual lit LCD contributes its own light, not a fully white emissive card.
+			m.albedo_texture = _image(id)
+			m.albedo_color = Color(.22, .22, .22)
+			m.emission_enabled = true
+			m.emission_texture = m.albedo_texture
+			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			m.emission = Color.WHITE
+			m.emission_energy_multiplier = .0
+			m.texture_repeat = false
+			# Same physical anti-glare polarizer when transmitting the
+			# backlight, keeping the desktop artwork pixel-for-pixel intact.
+			n = "lcd_grain_detail"
+			satin = "lcd_satin"
+			m.normal_scale = .106
+			m.metallic_specular = .214
+		"case_led","keyboard_led","lcd_led","drive_led":
+			# Independent from the router and the power strip.
+			m.emission_enabled = true
+			m.emission = Color("9ccb7f") if id=="keyboard_led" else Color("73b889")
+			m.emission_energy_multiplier = .0
+			m.roughness = .32
+		"green", "amber", "hdd", "bulb", "lamp_lining":
+			m.emission_enabled = true
+			match id:
+				"green":
+					m.emission = Color("7fd48c")
+					m.emission_energy_multiplier = 1.28
+				"amber":
+					m.emission = Color("ffa949")
+					m.emission_energy_multiplier = 1.4
+				"hdd":
+					m.emission = Color("ff8245")
+					m.emission_energy_multiplier = 0.25
+				"bulb":
+					m.emission = Color("ffddaa")
+					m.emission_energy_multiplier = 2.4
+				"lamp_lining":
+					m.emission = Color("ffc876")
+					m.emission_energy_multiplier = 0.42
+		_:
+			push_warning("Unknown bedroom surface: " + id)
+	if not satin.is_empty():
+		# Independent micron-scale gloss. The shader multiplies the sampled
+		# linear channel by roughness rather than adding a second layer.
+		m.roughness = 1.
+		m.roughness_texture = _image(satin)
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	if not n.is_empty():
+		m.normal_enabled = true
+		m.normal_texture = _image(n)
+	_pool[id] = m
+	return m

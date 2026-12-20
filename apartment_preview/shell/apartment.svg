@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Первая квартира</title>
+  <defs>
+    <linearGradient id="glass" x1="0%" y1="0%" x2="95%" y2="100%">
+      <stop stop-color="#FFF1C9"/><stop offset="1" stop-color="#DB8552"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop stop-color="#BAE0DC"/><stop offset="1" stop-color="#4A8399"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="122" height="122" rx="26" fill="#192B3B"/>
+  <rect x="6" y="6" width="116" height="116" rx="23" fill="none" stroke="#698087" stroke-width="2"/>
+  <path d="M22 96V27q0-5 5-5h74q5 0 5 5v69" fill="#D9C6A0"/>
+  <rect x="28" y="28" width="72" height="68" rx="1" fill="url(#glass)"/>
+  <path d="M64 28v68M64 48h36" fill="none" stroke="#886455" stroke-width="5"/>
+  <path d="M28 28h17c0 11-2 22-10 37l4 31H28zM100 28H88c0 18 2 28 8 37l-4 31h8z" fill="#B56B50"/>
+  <path d="M28 28h10L32 62l1 34h-5zM100 28h-5l3 36-2 32h4z" fill="#865046"/>
+  <path d="M70 87q-2-12 8-20 1 11-5 20h-3M72 85q9-15 17-13-1 10-17 13" fill="#364E49"/>
+  <path d="M78 85h12l-2 11h-8z" fill="#6F4A38"/>
+  <path d="M40 95v-6h10v-4h-8q-4 0-4-4V61q0-4 4-4h27q4 0 4 4v20q0 4-4 4h-8v4h9v6z" fill="#213744"/>
+  <rect x="42" y="61" width="27" height="19" rx="1" fill="url(#screen)"/>
+  <circle cx="62" cy="82.5" r="1" fill="#FFDC85"/>
+  <path d="M18 96h92v6H18z" fill="#E5D6B6"/>
+  <path d="M28 102h72v5H28z" fill="#66818C"/>
+</svg>

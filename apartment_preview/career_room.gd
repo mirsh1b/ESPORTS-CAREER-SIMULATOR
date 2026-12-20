@@ -1,0 +1,305 @@
+extends Control
+const ApartmentAssembly := preload("res://apartment_preview/tiers/common/apartment_assembly.gd")
+const ApartmentSpec := preload("res://apartment_preview/tiers/spec.gd")
+const TierSheet := preload("res://apartment_preview/tiers/common/tier_sheet.gd")
+var work:CanvasLayer
+var room_panel:SubViewportContainer
+var room_view:SubViewport
+var apartment:Node3D
+var actor:CharacterBody3D
+var state:="boot"
+var _actor_unhandled:=false
+var _actor_input:=false
+var current_tier:=ApartmentSpec.STARTER
+var tier_saves:Dictionary={}
+var tier_sheet:TierSheet
+var _select_physics:=false
+var _tier_changed_at:=0
+
+var game
+var back:Button
+var prior_mode:int
+var clock:Label
+const Role = preload("res://scripts/role_choice.gd")
+
+func _ready() -> void:
+	game=get_parent().get_parent()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	prior_mode=game.process_mode
+	_room_setup()
+	_tier_controls()
+	clock=Label.new()
+	clock.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	clock.add_theme_font_size_override("font_size",19)
+	clock.add_theme_color_override("font_color",Color("d9fff3"))
+	var bg:=StyleBoxFlat.new()
+	bg.bg_color=Color("091523d9")
+	bg.set_corner_radius_all(9)
+	bg.content_margin_left=16
+	bg.content_margin_right=16
+	bg.content_margin_top=9
+	bg.content_margin_bottom=9
+	clock.add_theme_stylebox_override("normal",bg)
+	clock.position=Vector2(22,20)
+	add_child(clock)
+	back=Button.new()
+	back.text="  F6   ·   В квартиру  "
+	back.add_theme_font_size_override("font_size",17)
+	back.tooltip_text="Вернуться к креслу после завершения текущего действия"
+	back.pressed.connect(_return_to_room)
+	back.hide()
+	add_child(back)
+	back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	back.position.y-=12
+	_take_room()
+
+func _mark(value:String) -> void:
+	state=value
+
+func _take_room() -> void:
+	game._pause_clock(false)
+	game.process_mode=Node.PROCESS_MODE_DISABLED
+	back.hide()
+	room_panel.show()
+	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	_actor_input_owned(true)
+	room_panel.grab_focus()
+	state="room"
+	_sync_time()
+
+func _sync_time() -> void:
+	var stamp:int=game._live_page_stamp()
+	var minute:=posmod(stamp,1440)
+	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     У двери можно сменить квартиру" % [stamp/1440+1,minute/60,minute%60]
+	clock.show()
+	var street:=apartment.get_node_or_null("Lighting/Street")
+	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")
+
+func _show_career() -> void:
+	_actor_input_owned(false)
+	clock.hide()
+	room_panel.hide()
+	room_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	game.process_mode=prior_mode
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	back.show()
+
+func _open_genuine() -> void:
+	state="computer"
+	_show_career()
+
+func _return_to_room() -> void:
+	if state not in ["computer","awake"]:return
+	if not game._can_start_rest() or game.clock_step_active:
+		back.text="  Сначала выбери роль  " if Role.needs_choice(game.career) else "  Заверши текущее действие  "
+		await get_tree().create_timer(1.6).timeout
+		if is_instance_valid(back):back.text="  F6   ·   В квартиру  "
+		return
+	if state=="awake":
+		apartment.process_mode=Node.PROCESS_MODE_INHERIT
+		_take_room()
+	elif actor.call("perform","work"):
+		state="return_wait"
+		game._pause_clock(false)
+		game.process_mode=Node.PROCESS_MODE_DISABLED
+		back.hide()
+		room_panel.show()
+		room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+
+func _show_warm_room() -> void:
+	_actor_input_owned(true)
+
+func _complete_return() -> void:
+	_take_room()
+
+func _sleep() -> void:
+	if not game._can_start_rest():
+		actor.call("notice","Сначала выбери роль за компьютером" if Role.needs_choice(game.career) else "Сначала заверши дела за компьютером")
+		return
+	state="sleep"
+	apartment.process_mode=Node.PROCESS_MODE_DISABLED
+	_show_career()
+	back.hide()
+	var before:int=game._live_page_stamp()
+	await game._calendar_sleep()
+	if not is_inside_tree():return
+	state="awake"
+	back.show()
+	if game._live_page_stamp()!=before and game._can_start_rest() and not game.clock_step_active:
+		_return_to_room()
+
+func _input(event:InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:return
+	if event.keycode==KEY_F6 and state in ["computer","awake"]:
+		get_viewport().set_input_as_handled()
+		_return_to_room()
+	elif state=="room" and actor.get("mode")=="bed" and (event.physical_keycode==KEY_F or event.keycode==KEY_F):
+		get_viewport().set_input_as_handled()
+		_sleep()
+
+func _exit_tree() -> void:
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
+func _room_setup() -> void:
+	room_panel=SubViewportContainer.new()
+	room_panel.name="ApartmentOnlyView"
+	room_panel.stretch=true
+	room_panel.focus_mode=Control.FOCUS_ALL
+	add_child(room_panel)
+	room_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	room_view=SubViewport.new()
+	room_view.name="ApartmentWorld"
+	room_view.size=Vector2i(1280,720)
+	room_view.own_world_3d=true
+	room_view.msaa_3d=Viewport.MSAA_2X
+	room_view.use_occlusion_culling=bool(ProjectSettings.get_setting("rendering/occlusion_culling/use_occlusion_culling",true))
+	room_view.positional_shadow_atlas_size=int(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/atlas_size",4096))
+	room_view.positional_shadow_atlas_16_bits=bool(ProjectSettings.get_setting("rendering/lights_and_shadows/positional_shadow/atlas_16_bits",false))
+	for i in 4:
+		var key:="rendering/lights_and_shadows/positional_shadow/atlas_quadrant_%d_subdiv"%i
+		room_view.set("positional_shadow_atlas_quad_%d"%i,int(ProjectSettings.get_setting(key,2)))
+	room_view.audio_listener_enable_3d=true
+	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	room_panel.add_child(room_view)
+	resized.connect(_fit_room_pixels)
+	get_viewport().size_changed.connect(_fit_room_pixels)
+	_fit_room_pixels()
+	var initial:=ApartmentAssembly.create(ApartmentSpec.STARTER)
+	assert(is_instance_valid(initial),"The original first apartment is required")
+	_attach_apartment(initial,ApartmentSpec.STARTER,false)
+	room_panel.grab_focus.call_deferred()
+
+func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
+	apartment=next_room
+	work=apartment.get_node("Work")
+	work.set("hosted_mode",true)
+	work.connect("hosted_world_suspended",_open_genuine)
+	work.connect("hosted_room_frame_ready",_show_warm_room)
+	work.connect("hosted_room_revealed",_complete_return)
+	apartment.get_node("TierDoor").connect("choose_from_door",_tier_selector_requested)
+	var spawn:=apartment.get_node("Player")
+	spawn.set("stand_by_desk_on_start",true)
+	if arrive_at_door and spawn.has_method("set_tier_spawn"):
+		var rules:=ApartmentSpec.get_spec(id)
+		var feet:Vector3=rules.front_approach
+		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))
+	room_view.add_child(apartment)
+	actor=apartment.get_node("Player")
+	# Group order is not the authoring order of a packed scene. Register
+	# every live fitting once after the complete room has entered the tree.
+	actor.call("_collect_stations")
+	var camera:=actor.get("camera") as Camera3D
+	if camera and id!=ApartmentSpec.STARTER:camera.far=260. if id==ApartmentSpec.MIDDLE else 650.
+	_actor_input=actor.is_processing_input()
+	_actor_unhandled=actor.is_processing_unhandled_input()
+
+func _tier_controls() -> void:
+	tier_sheet=TierSheet.new()
+	tier_sheet.name="ApartmentTierSheet"
+	add_child(tier_sheet)
+	tier_sheet.selected.connect(_tier_chosen)
+	tier_sheet.backed_out.connect(_tier_back)
+
+func _tier_selector_requested(request_actor:CharacterBody3D) -> void:
+	if state!="room" or request_actor!=actor:return
+	if actor.get("mode")!="walk" or work.get("phase")!="room" or bool(work.get("suspended")):return
+	# Let the E action finish dispatching before taking input from the world.
+	_show_tiers.call_deferred(request_actor.get_instance_id())
+
+func _show_tiers(actor_id:int) -> void:
+	if state!="room" or not is_instance_valid(actor) or actor.get_instance_id()!=actor_id:return
+	if actor.get("mode")!="walk" or work.get("phase")!="room":return
+	_select_physics=actor.is_physics_processing()
+	_actor_input_owned(false)
+	actor.set_physics_process(false)
+	tier_sheet.open_here(current_tier)
+	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+	_mark("tier_choose")
+
+func _tier_back() -> void:
+	if state!="tier_choose":return
+	tier_sheet.close()
+	actor.set_physics_process(_select_physics)
+	_actor_input_owned(true)
+	room_panel.grab_focus()
+	_mark("room")
+
+func _tier_chosen(id:StringName) -> void:
+	if state!="tier_choose" or id==current_tier or not ApartmentSpec.valid(id):return
+	var next_room:=ApartmentAssembly.create(id)
+	if not is_instance_valid(next_room):
+		tier_sheet.status.text="Этот макет ещё не собран. Текущая квартира не изменена."
+		return
+	_mark("tier_moving")
+	tier_sheet.cover(id)
+	_tier_changed_at+=1
+	var ticket:=_tier_changed_at
+	# The black cover is set before this frame boundary. No synchronous
+	# swap under the user-controlled camera.
+	await get_tree().process_frame
+	if not is_inside_tree() or ticket!=_tier_changed_at:
+		next_room.free()
+		return
+	var prior:=current_tier
+	tier_saves[prior]=ApartmentAssembly.snapshot(apartment)
+	var retired:=apartment
+	room_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+	room_view.remove_child(retired)
+	retired.queue_free()
+	apartment=null
+	actor=null
+	work=null
+	# Only one Apartment can ever be in this one World3D. Dropped drawables,
+	# physics shapes and speakers are never kept with their lightweight state.
+	await get_tree().process_frame
+	if not is_inside_tree() or ticket!=_tier_changed_at:
+		next_room.free()
+		return
+	current_tier=id
+	_attach_apartment(next_room,id,true)
+	var incoming_physics:=actor.is_physics_processing()
+	_actor_input_owned(false)
+	actor.set_physics_process(false)
+	ApartmentAssembly.restore(apartment,tier_saves.get(id,{}))
+	room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	await get_tree().process_frame
+	if DisplayServer.get_name()=="headless":
+		await get_tree().process_frame
+	else:
+		await RenderingServer.frame_post_draw
+	if not is_inside_tree() or ticket!=_tier_changed_at:return
+	_mark("tier_ready")
+	var fade:=create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_ignore_time_scale(true)
+	fade.tween_method(tier_sheet.update_cover_alpha,1.,0.,.29).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await fade.finished
+	if not is_inside_tree() or ticket!=_tier_changed_at:return
+	tier_sheet.close()
+	actor.set_physics_process(incoming_physics)
+	_actor_input_owned(true)
+	room_panel.grab_focus()
+	_mark("room")
+	_sync_time()
+
+func _fit_room_pixels() -> void:
+	# FTL's native UI keeps its 2133×1200 logical design space. The 3D
+	# SubViewport instead allocates one sample footprint per *presented*
+	# window pixel (with its own 4× MSAA). This avoids silent 2.78× shading
+	# at 720p and upscaling blocks at 1440p. Mouse events still traverse
+	# a normal SubViewportContainer and its inverse canvas transform.
+	if not is_instance_valid(room_panel):return
+	var logical:=size
+	if logical.x<1. or logical.y<1.:logical=get_viewport().get_visible_rect().size
+	var sample_factor:=get_viewport().get_final_transform().get_scale().abs()
+	var physical:=(logical*sample_factor).round().max(Vector2.ONE)
+	room_panel.position=Vector2.ZERO
+	if room_panel.size!=physical:room_panel.size=physical
+	room_panel.scale=logical/physical
+func _actor_input_owned(active:bool) -> void:
+	if not is_instance_valid(actor):return
+	if actor.has_method("set_apartment_input_owner"):
+		actor.call("set_apartment_input_owner",active)
+	actor.set_process_input(active and _actor_input)
+	actor.set_process_unhandled_input(active and _actor_unhandled)
+	room_view.gui_disable_input=not active
+	if not active:room_panel.release_focus()

@@ -155,13 +155,11 @@ func _align_button(b: Button) -> void:
 	var icon := b.get_theme_constant("icon_max_width") if b.icon != null else 0
 	var gap := b.get_theme_constant("h_separation") if icon > 0 else 0
 	var txt_width := b.get_theme_font("font").get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x
-	var chevron := 22 if b == refs.ComputeMode else 0
-	var inset := maxf(5.0,floor((b.size.x - txt_width - icon - gap - chevron)*0.5))
+	var inset := maxf(5.0,floor((b.size.x - txt_width - icon - gap)*0.5))
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		var skin := b.get_theme_stylebox(state)
 		skin.content_margin_left = inset
-		skin.content_margin_right = inset-2 if b.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT else 4+chevron
-	if b == refs.ComputeMode: b.get_child(0).position.x = b.size.x - inset - 16
+		skin.content_margin_right = inset-2 if b.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT else 4
 
 func _header() -> void:
 	_fill(self,Rect2(0,0,1648,84),Color("0c1422"))
@@ -227,12 +225,8 @@ func _transfer() -> void:
 	_label(home,"",Rect2(865,538,73,38),18,WHITE,BOLD,"Percent",HORIZONTAL_ALIGNMENT_CENTER)
 	_label(home,"",Rect2(580,565,325,27),15,MUTED,REG,"TransferEta",HORIZONTAL_ALIGNMENT_CENTER)
 	_fill(home,Rect2(972,536,1,42),EDGE)
-	var mode := _btn(home,"ComputeMode","—","cpu",Rect2(1002,533,203,49),17,"default",21)
-	mode.add_theme_constant_override("h_separation",11)
-	for state in ["normal","hover","pressed","disabled"]:
-		mode.get_theme_stylebox(state).content_margin_right=26
-	_pic(mode,Glyph.get_icon("down"),Rect2(167,15,20,20),MUTED)
-	_btn(home,"LaunchRecovery","Папка игры","folder",Rect2(1227,533,221,49),17,"text",22)
+	_btn(home,"ApartmentMode","Без квартир  ▾","home",Rect2(990,533,251,49),17,"default",21)
+	_btn(home,"LaunchRecovery","Папка игры","folder",Rect2(1248,533,200,49),17,"text",22)
 	_fill(home,Rect2(1463,541,1,34),EDGE)
 	_btn(home,"DownloadLogs","Логи","logs",Rect2(1474,533,136,49),17,"text",21).tooltip_text="Причины ошибок загрузки и копирование диагностики."
 
@@ -314,13 +308,6 @@ func layout_news() -> void:
 	refs.LauncherNewsExcerpt.position.y = 161 if one_line else 180
 	refs.NewsTitle.tooltip_text = refs.NewsTitle.text
 	refs.LauncherNewsMeta.tooltip_text = refs.LauncherNewsMeta.text
-
-func set_compute_caption(caption: String) -> void:
-	var mode: Button = refs.ComputeMode
-	mode.text = caption
-	mode.add_theme_font_size_override("font_size",15 if caption.length()>12 else 17)
-	mode.get_child(0).modulate = DIM if mode.disabled else MUTED
-	_align_button(mode)
 
 func set_recovery_glyph(glyph: String) -> void:
 	var recovery: Button = refs.LaunchRecovery

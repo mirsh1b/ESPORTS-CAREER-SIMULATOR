@@ -7,10 +7,21 @@ const Rows = preload("res://scripts/career_row_codec.gd")
 const Codec = preload("res://scripts/career_save_codec.gd")
 const Cold = preload("res://scripts/cold_match_archive.gd")
 const FRAME_CHARS := 512 * 1024
+# Still NRZ3: independently decompressible Zstd frames, unchanged JSON and digests.
+# Limit the wider window to large ordinary sections; cold pages must retain their
+# original directly seekable boundaries. At most 6 MiB even for four-byte UTF-8.
+const DENSE_FRAME_CHARS := 3 * FRAME_CHARS
+const DENSE_SETTING := "career_storage/dense_frames"
 const LARGE_ROWS := 128
 # Bound the descriptor-only staging queue for unusually large careers.
 const MAX_DEFERRED_FRAMES := 8192
 
+class FrameLayout:
+	static func width(key: String,tables: bool) -> int:
+		if not tables or key=="profile_match_archive" or OS.has_feature("web"): return FRAME_CHARS
+		return DENSE_FRAME_CHARS if (ProjectSettings.has_setting(DENSE_SETTING) and ProjectSettings.get_setting_with_override(DENSE_SETTING)) else FRAME_CHARS
+
+var _frame_chars:=FRAME_CHARS
 var _tables:=false
 var _file: FileAccess
 var _source: FileAccess
@@ -75,6 +86,7 @@ class CapturedRows:
 	var compact:=false
 	var prefix: String
 	var frames: Array[PackedByteArray] = []
+	var _width:=FRAME_CHARS
 	var raw_bytes:=0
 	var buffer_bytes:=0
 	var _pending := PackedStringArray()
@@ -88,6 +100,7 @@ class CapturedRows:
 	var _staged: Dictionary={}
 
 	func _init(key: String,stage: bool=false,tables: bool=false) -> void:
+		_width=FrameLayout.width(key,tables)
 		_can_stage=stage and not OS.has_feature("web") and OS.get_processor_count()>2
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
@@ -97,11 +110,11 @@ class CapturedRows:
 	func append(text: String) -> void:
 		var cursor:=0
 		while _valid and cursor<text.length():
-			var take:=mini(FRAME_CHARS-_count,text.length()-cursor)
+			var take:=mini(_width-_count,text.length()-cursor)
 			_pending.append(text if take==text.length() else text.substr(cursor,take))
 			_count+=take
 			cursor+=take
-			if _count==FRAME_CHARS: _seal()
+			if _count==_width: _seal()
 
 	func _seal() -> void:
 		if _pending.is_empty(): return
@@ -264,6 +277,9 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			for key in container:
 				if not key is String: return {}
 	_tables=compact_tables(career)
+	# Three times the source per job: do not multiply peak Zstd scratch by all
+	# four exit lanes. Periodic saves remain serial; no job ever reads live state.
+	if FrameLayout.width(Rows.PLAYERS,_tables)>FRAME_CHARS: _exit_lanes=mini(_exit_lanes,2)
 	if not _tables and compact_capture(career): return {}
 	_hash = HashingContext.new()
 	if not Codec.start_digest(_hash,_tables): return {}
@@ -297,6 +313,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	for key in keys:
 		if not _ok: break
 		var section_start:=Time.get_ticks_usec() if trace else 0
+		_frame_chars=FrameLayout.width(key,_tables)
 		var raw_start:=_total
 		var disk_start:=_out_offset
 		var prefix := ("" if first else (Codec.FIELD_SEPARATOR if _tables else ","))+JSON.stringify(key,"",true,true)+":"
@@ -570,10 +587,10 @@ func _append(value: String) -> void:
 	while _ok and cursor<value.length():
 		# A final character can land exactly on the frame boundary. Only
 		# flush eagerly when we know another character follows.
-		if _chars==FRAME_CHARS:
+		if _chars==_frame_chars:
 			_flush()
 			if not _ok: return
-		var count := mini(FRAME_CHARS-_chars,value.length()-cursor)
+		var count := mini(_frame_chars-_chars,value.length()-cursor)
 		_parts.append(value.substr(cursor,count))
 		_chars+=count
 		cursor+=count

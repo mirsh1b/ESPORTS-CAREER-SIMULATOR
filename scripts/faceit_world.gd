@@ -9,6 +9,7 @@ const BackgroundContract = preload("res://scripts/identity_background_contract.g
 const BackgroundReceipt = preload("res://scripts/identity_background_receipt.gd")
 const IdentityCheckpoint = preload("res://scripts/identity_checkpoint.gd")
 const RankedPolicy = preload("res://scripts/ranked_search_policy.gd")
+const LiveBand = preload("res://scripts/ranked_live_band.gd")
 const RankedGrief = preload("res://scripts/ranked_grief.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const CSMeta = preload("res://scripts/cs_meta.gd")
@@ -1469,7 +1470,7 @@ static func ranked_assemble_viable(career: Dictionary, fixed: Array, pool: Array
 		assembled=ranked_pack_registered(career,fixed,pool,[],paid_groups,explicit_groups,entries,now,rng,wide)
 	return assembled
 
-static func ranked_attempt(career: Dictionary, search: Dictionary, candidates: Array, duo_loans: Array, rare: Array, day: int, minute: int, rng: RandomNumberGenerator, explicit_groups: Array = [], entry_view: Variant = null, allow_rare: bool = true, diagnostics: Dictionary = {}) -> Dictionary:
+static func ranked_attempt(career: Dictionary, search: Dictionary, candidates: Array, duo_loans: Array, rare: Array, day: int, minute: int, rng: RandomNumberGenerator, explicit_groups: Array = [], entry_view: Variant = null, allow_rare: bool = true, diagnostics: Dictionary = {}, live_band: LiveBand.AnchorIndex = null) -> Dictionary:
 	var now := Queue.stamp(day,minute)
 	var fixed: Array=search["fixed"]
 	var center := average(fixed)
@@ -1478,7 +1479,11 @@ static func ranked_attempt(career: Dictionary, search: Dictionary, candidates: A
 	var paid_groups: Array=[]
 	var blocked_by_anchor := fixed.any(func(person): return str(person["id"])=="you")
 	var minimum_slots := 0 if blocked_by_anchor else 10-fixed.size()
-	var pool := ranked_candidate_pool(career,candidates,duo_loans,fixed,center,radius,now,paid_groups,explicit_groups,entry_view,minimum_slots)
+	var pool: Array
+	if live_band!=null and fixed.size()==1 and not blocked_by_anchor and explicit_groups.is_empty() and duo_loans.is_empty() and entry_view is Dictionary and live_band.covers(candidates,entry_view,now,fixed[0]):
+		pool=live_band.pool(fixed[0],radius,minimum_slots)
+	else:
+		pool=ranked_candidate_pool(career,candidates,duo_loans,fixed,center,radius,now,paid_groups,explicit_groups,entry_view,minimum_slots)
 	# A block is a pre-existing incompatibility between two accounts, not a
 	# priority. Filter it before assembly whenever the anchor makes it known.
 	if blocked_by_anchor:

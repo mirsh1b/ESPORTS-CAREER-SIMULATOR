@@ -37,15 +37,16 @@ static func _change(state: Dictionary,group: String,rng: RandomNumberGenerator,a
 	state[group][key]=after
 	changes.append({"group":group,"key":key,"before":before,"after":after,"delta":after-before})
 
-static func _generate(day: int,include_history: bool) -> Dictionary:
-	var state := baseline()
-	var history: Array = []
-	var serial := 1
-	var released := 1
+# A release is seeded only by its serial. Given the exact preceding world
+# snapshot, advancing the suffix performs the original draws in their original
+# order. An absent history sink avoids building a second archive for match lobbies.
+static func _advance(state: Dictionary,day: int,history: Variant=null) -> int:
+	var serial := int(state["serial"])+1
+	var released := int(state["day"])
 	while true:
 		var rng := _rng(serial)
 		var next := released+_gap(serial,rng)
-		if next>day: break
+		if next>day: return next
 		var kind := release_kind(serial)
 		var changes: Array = []
 		if kind=="MAJOR":
@@ -55,16 +56,48 @@ static func _generate(day: int,include_history: bool) -> Dictionary:
 			_change(state,group,rng,1 if kind=="HOTFIX" else rng.randi_range(1,2),changes,kind=="HOTFIX")
 		state["serial"]=serial
 		state["day"]=next
-		if include_history: history.append({"serial":serial,"day":next,"kind":kind,"changes":changes})
+		if history!=null: history.append({"serial":serial,"day":next,"kind":kind,"changes":changes})
 		released=next
 		serial+=1
-	return {"snapshot":state,"history":history}
+	# Unreachable; GDScript requires a return outside the loop.
+	return released
+
+# Private, process-local checkpoints. A caller owns its returned dictionaries:
+# imported saves, workers and different lobbies never share a mutable snapshot.
+# Each checkpoint has only 12 offsets and two scalars, not a calendar history.
+const SNAPSHOT_LIMIT := 4
+static var _checkpoints: Array[Dictionary] = []
+static var _checkpoint_lock := Mutex.new()
 
 static func snapshot(day: int) -> Dictionary:
-	return _generate(day,false)["snapshot"]
+	if day<1: return baseline()
+	# Published checkpoints never change. Borrow one under the lock, then do
+	# any replay outside it (e.g. loading a much older career on a worker).
+	var head: Dictionary={}
+	_checkpoint_lock.lock()
+	for point in _checkpoints:
+		if int(point["state"]["day"])<=day and (head.is_empty() or int(point["state"]["day"])>int(head["state"]["day"])):
+			head=point
+	_checkpoint_lock.unlock()
+	var result: Dictionary=baseline() if head.is_empty() else head["state"].duplicate(true)
+	if not head.is_empty() and day<int(head["next"]): return result
+	var next:=_advance(result,day)
+	_checkpoint_lock.lock()
+	# Two workers can legitimately compute the same cold interval at once.
+	for point in _checkpoints:
+		if int(point["state"]["day"])==int(result["day"]):
+			_checkpoint_lock.unlock()
+			return result
+	if _checkpoints.size()>=SNAPSHOT_LIMIT: _checkpoints.pop_front()
+	_checkpoints.append({"state":result.duplicate(true),"next":next})
+	_checkpoint_lock.unlock()
+	return result
 
 static func timeline(day: int) -> Array:
-	return _generate(day,true)["history"]
+	# The journal always receives the entire real list, including old patches.
+	var history: Array=[]
+	_advance(baseline(),day,history)
+	return history
 
 # Snapshot only combat data in lobbies, including old-version matches that
 # run across midnight or are reconstructed after save/load.

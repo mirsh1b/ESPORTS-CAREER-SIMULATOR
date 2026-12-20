@@ -1589,7 +1589,81 @@ static func _scope_order_number(value: Variant) -> bool:
 	# comparator. Ordinary save int and finite float counters are exact.
 	return value is int or (value is float and is_finite(value) and absf(value)<9.22e18)
 
-static func _prune_records(s: Dictionary,day: int) -> void:
+# A detached server publishes at most CAPACITY scored rows without yielding.
+# Capture only the bottom of its mature scope book. Records which aren't in
+# that bottom may only improve (_store_best); all later scored keys are
+# watched explicitly. Never keep this across servers, yields or saves.
+class ScopePruneFrontier:
+	const BITS := 21
+	const MASK := (1 << BITS)-1
+	const ABOVE := 1 << (BITS*2)
+	const KEEP := CAPACITY+1
+	var captured := false
+	var usable := false
+	var omitted_floor := ABOVE
+	var watched: Dictionary = {}
+	var owner: Dictionary
+
+	func capture(scopes: Dictionary) -> void:
+		captured = true
+		owner = scopes
+		var keys := scopes.keys()
+		if keys.size()>MASK: return
+		var ranks := PackedInt64Array()
+		if ranks.resize(keys.size())!=OK: return
+		var n := 0
+		for i in keys.size():
+			var key: Variant = keys[i]
+			var row: Variant = scopes[key]
+			if not key is String or key.is_empty() or not row is Dictionary: return
+			var k: Variant = row.get("k",0)
+			var d: Variant = row.get("d",0)
+			if not (k is int and d is int):
+				if not (k is int or (k is float and is_finite(k) and k>=0.0 and k<=MASK)): return
+				if not (d is int or (d is float and is_finite(d) and d>=0.0 and d<=MASK)): return
+			var kills := int(k)
+			var deaths := int(d)
+			if kills<0 or kills>MASK or deaths<0 or deaths>MASK: return
+			if str(row.get("id",""))=="you": continue
+			# Packing is only for the candidate set, never a tie-breaking rule.
+			ranks[n] = (kills << (2*BITS)) | ((MASK-deaths) << BITS) | i
+			n += 1
+		ranks.resize(n)
+		ranks.sort()
+		for i in mini(KEEP,n):
+			watched[keys[ranks[i]&MASK]] = true
+		if n>KEEP: omitted_floor = ranks[KEEP] >> BITS
+		usable = true
+
+	func note_write(key: String,kills: int,deaths: int) -> void:
+		if not usable: return
+		if kills>MASK or deaths>MASK:
+			usable=false
+		else:
+			watched[key]=true
+
+	func unique_key(scopes: Dictionary) -> String:
+		if not captured: capture(scopes)
+		if not usable or not is_same(owner,scopes): return ""
+		var best := ABOVE
+		var selected := ""
+		var unique := false
+		for key: String in watched:
+			if not scopes.has(key): continue
+			var row: Dictionary = scopes[key]
+			if str(row.get("id",""))=="you": continue
+			var rank := (int(row.get("k",0)) << BITS) | (MASK-int(row.get("d",0)))
+			if rank<best:
+				best=rank
+				selected=key
+				unique=true
+			elif rank==best:
+				unique=false
+		# An omitted equal score could change Godot's unstable tie order.
+		# Let the original exact sort choose in both kinds of tie.
+		return selected if unique and best<omitted_floor else ""
+
+static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=null) -> void:
 	if int(s.get("records_pruned_day",-1))==day and s["record_scopes"].size()<=RECORD_SCOPE_CAP:
 		return
 	s["records_pruned_day"] = day
@@ -1600,7 +1674,9 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 	var scopes: Dictionary = s["record_scopes"]
 	if scopes.size()>RECORD_SCOPE_CAP:
 		var prune_started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
-		for key in _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP):
+		var exact_key := frontier.unique_key(scopes) if frontier!=null and scopes.size()==RECORD_SCOPE_CAP+1 else ""
+		var order := [exact_key] if not exact_key.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
+		for key in order:
 			if scopes.size()<=RECORD_SCOPE_CAP:
 				break
 			if str(scopes[key].get("id",""))!="you":
@@ -1609,9 +1685,12 @@ static func _prune_records(s: Dictionary,day: int) -> void:
 		RecordPodium.after_pruning(s,WEAPONS)
 		if prune_started>0:
 			_record_time("scope_prune_us",prune_started)
+			if frontier!=null:
+				var metric := "scope_frontier_selected" if not exact_key.is_empty() else "scope_frontier_fallback"
+				_dm_route_totals[metric]=int(_dm_route_totals.get(metric,0))+1
 			_dm_route_totals["scope_prunes"]=int(_dm_route_totals.get("scope_prunes",0))+1
 
-static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {}) -> void:
+static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictionary = {},frontier: ScopePruneFrontier=null) -> void:
 	if s.is_empty(): s=state(c)
 	# A record is an actual completed, sufficiently populated 15-minute window.
 	if int(p.get("sample_minutes",0))!=WINDOW or int(p.get("sample_density",0))<6*WINDOW: return
@@ -1625,7 +1704,7 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	var arena := bool(p.get("sample_arena",false))
 	var platform := s
 	s = record_book(platform,arena,true)
-	_prune_records(s,day)
+	_prune_records(s,day,frontier)
 	var r := {"id":key,"name":p["name"],"elo":p["elo"],"weapon":p["weapon"],"map":MAPS[index],"k":kills,"d":deaths,"hs":heads,"day":day,"combat_version":3 if arena else 2}
 	_observe_window(s,p,index,day)
 	if arena:
@@ -1639,6 +1718,7 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if p.get("habit","")=="RECORD_HUNTER" and int(previous.get("k",0))>0 and int(r["k"])<int(previous["k"]) and int(r["k"])*10>=int(previous["k"])*9:
 		p["record_pressure_until"]=end+WINDOW
 	_store_best(s["record_scopes"],scope,r)
+	if frontier!=null: frontier.note_write(scope,kills,deaths)
 	var day_key := str(day)
 	if not s["record_days"].has(day_key):
 		s["record_days"][day_key] = {}
@@ -2052,6 +2132,9 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		credit_until = end-minutes+charged
 		if not posted or _live.occupancy>=3:
 			credit_starts = _arena_credit_starts(rows,profiles,end-minutes,credit_until)
+	var frontier: ScopePruneFrontier
+	if detached and not connected and n>=6 and n<=CAPACITY and s["record_scopes"].size()+n>RECORD_SCOPE_CAP:
+		frontier = ScopePruneFrontier.new()
 	for p in rows:
 		if posted and not _live.full(p.id):
 			_reset_sample(p)
@@ -2084,7 +2167,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 			p["sample_d"] = int(p["sample_d"])+int(count[1])
 			p["sample_hs"] = int(p["sample_hs"])+int(count[2])
 			if int(p["sample_minutes"])==WINDOW:
-				_score(c,p,index,end,s)
+				_score(c,p,index,end,s,frontier)
 				_reset_sample(p)
 		else:
 			_reset_sample(p)

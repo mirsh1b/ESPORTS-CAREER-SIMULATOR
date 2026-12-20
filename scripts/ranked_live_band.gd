@@ -1,0 +1,113 @@
+extends RefCounted
+
+# A bounded, read-only view of the current non-controller LIVE queue. The
+# dispatcher discards it before a yield, invitation or roster change. It is
+# never a source of arrivals or teams and never enters a save or a worker.
+const Policy = preload("res://scripts/ranked_search_policy.gd")
+const MIN_QUEUE := 20
+const MAX_QUEUE := 512
+
+class AnchorIndex:
+	var source: Array
+	var entries: Dictionary
+	var stamp: int
+	var ids := PackedStringArray()
+	var by_id := {}
+	var bands := PackedInt32Array()
+	var by_rating := {}
+	var ratings := PackedInt32Array()
+	var prefix := PackedInt32Array()
+
+	func covers(rows: Array, current: Dictionary, now: int, anchor: Dictionary) -> bool:
+		if now!=stamp or not is_same(rows,source) or not is_same(current,entries): return false
+		var slot:=int(by_id.get(anchor.get("id"),-1))
+		return slot>=0 and is_same(source[slot],anchor)
+
+	func _append_band(out: Array, slots: Array, gap: int, skip: int) -> void:
+		for slot: int in slots:
+			if slot!=skip and bands[slot]>=gap: out.append(source[slot])
+
+	# Equal-distance ratings on either side of the anchor are ordered by
+	# the full account ID, not by Elo sign, insertion order or owner ID.
+	func _merge_bands(out: Array, a: Array, b: Array, gap: int, skip: int) -> void:
+		var i:=0
+		var j:=0
+		while i<a.size() or j<b.size():
+			var slot: int
+			if j==b.size() or (i<a.size() and ids[a[i]]<ids[b[j]]):
+				slot=a[i]
+				i+=1
+			else:
+				slot=b[j]
+				j+=1
+			if slot!=skip and bands[slot]>=gap: out.append(source[slot])
+
+	func pool(anchor: Dictionary, radius: int, need: int) -> Array:
+		var out: Array=[]
+		if radius<0 or ratings.is_empty(): return out
+		var center:=int(anchor["elo"])
+		var skip:=int(by_id[anchor["id"]])
+		var first:=ratings.bsearch(center-radius)
+		var stop:=ratings.bsearch(center+radius,false)
+		# Every viable member must lie inside the anchor's own band, even
+		# before intersecting with each entrant's private waiting radius.
+		if prefix[stop]-prefix[first]-int(bands[skip]>=0)<need: return out
+		var right:=ratings.bsearch(center)
+		var left:=right-1
+		while left>=first or right<stop:
+			var dl:=center-ratings[left] if left>=first else 2147483647
+			var dr:=ratings[right]-center if right<stop else 2147483647
+			if dl<dr:
+				_append_band(out,by_rating[ratings[left]],dl,skip)
+				left-=1
+			elif dr<dl:
+				_append_band(out,by_rating[ratings[right]],dr,skip)
+				right+=1
+			else:
+				_merge_bands(out,by_rating[ratings[left]],by_rating[ratings[right]],dl,skip)
+				left-=1
+				right+=1
+		return out
+
+# Canonical integral ratings and unique presented IDs make (distance, ID)
+# a total order. Anything outside that contract, including damaged imported
+# rows, stays on the original predicate and original sorting implementation.
+static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callable) -> AnchorIndex:
+	if rows.size()<MIN_QUEUE or rows.size()>MAX_QUEUE: return null
+	var index:=AnchorIndex.new()
+	index.source=rows
+	index.entries=entries
+	index.stamp=now
+	index.ids.resize(rows.size())
+	index.bands.resize(rows.size())
+	index.bands.fill(-1)
+	for i in range(rows.size()):
+		var p: Variant=rows[i]
+		if not p is Dictionary: return null
+		var id: Variant=p.get("id")
+		var elo: Variant=p.get("elo")
+		if not id is String or id.is_empty() or index.by_id.has(id): return null
+		if not (elo is int or elo is float) or not is_finite(float(elo)) or absf(float(elo))>10000000 or float(elo)!=floorf(float(elo)): return null
+		index.ids[i]=id
+		index.by_id[id]=i
+		var owner: String=owner_of.call(id) if id.begins_with("npc_alt_") else id
+		var ticket: Variant=entries.get(owner)
+		if ticket==null and not entries.has(owner): continue
+		if not ticket is Dictionary: return null
+		if ticket.is_empty() or now>=int(ticket.get("until",0)): continue
+		var band:=Policy.radius_at(float(elo),int(ticket.get("since",now)),now)
+		if band<0: continue
+		index.bands[i]=band
+		var rating:=int(elo)
+		if not index.by_rating.has(rating): index.by_rating[rating]=[]
+		index.by_rating[rating].append(i)
+	index.ratings=PackedInt32Array(index.by_rating.keys())
+	index.ratings.sort()
+	var total:=0
+	index.prefix.append(0)
+	for rating in index.ratings:
+		var slots: Array=index.by_rating[rating]
+		if slots.size()>1: slots.sort_custom(func(a: int,b: int) -> bool: return index.ids[a]<index.ids[b])
+		total+=slots.size()
+		index.prefix.append(total)
+	return index

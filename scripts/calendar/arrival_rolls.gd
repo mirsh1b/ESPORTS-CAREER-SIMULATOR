@@ -2,6 +2,8 @@ extends RefCounted
 ## Precompute only deterministic rolls, never eligibility, queue membership
 ## or a decision. Inputs are copied IDs, not career or SceneTree references.
 const Activity = preload("res://scripts/npc_activity.gd")
+# The consumer checks this interval before accepting a prepared index.
+const AIM_POLL_MINUTES:=3
 var _thread := Thread.new()
 var _requested := -1
 var _ready: Dictionary = {}
@@ -34,7 +36,19 @@ func close() -> void:
 	_ready={}
 	_requested=-1
 
-static func _build(first: int, end: int, ids: Array) -> Dictionary:
+# The optional core returns exactly nine rolls per owner. Older payloads
+# reject opcode 8 with an empty array, keeping the script implementation.
+static func _native_hour(day: int,hour: int,ids: Array) -> PackedFloat64Array:
+	if ids.is_empty() or ids.size()>65536 or not ClassDB.class_exists(&"NRNativeCoreV1") or not ClassDB.class_has_method(&"NRNativeCoreV1",&"compute"):
+		return PackedFloat64Array()
+	var input:=PackedFloat64Array([day,hour])
+	input.resize(ids.size()+2)
+	for i in ids.size(): input[i+2]=str(ids[i]).hash()
+	var values: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",8,input)
+	if values is PackedFloat64Array and values.size()==ids.size()*9: return values
+	return PackedFloat64Array()
+
+static func _build(first: int, end: int, ids: Array,allow_native: bool=true) -> Dictionary:
 	var result: Dictionary={}
 	for absolute in range(first,end):
 		var day:=absolute/24+1
@@ -48,7 +62,17 @@ static func _build(first: int, end: int, ids: Array) -> Dictionary:
 		for quarter in 4:
 			salts.append("ranked-arrival/%d"%(hour*4+quarter))
 			ladder_salts.append("monthly-ladder/%d"%(hour*4+quarter))
-		for id in ids:
+		var native:=_native_hour(day,hour,ids) if allow_native else PackedFloat64Array()
+		var due: Dictionary={}
+		for slot in ids.size():
+			var id: String=ids[slot]
+			if not native.is_empty():
+				var base:=slot*9
+				aim[id]=int(native[base])
+				for quarter in 4:
+					ranked[quarter][id]=int(native[base+1+quarter])
+					monthly[quarter][id]=int(native[base+5+quarter])
+				continue
 			var prefix:="%s/%d/"%[id,day]
 			aim[id]=Activity.life_roll({},day,salt,60,prefix)
 			var interested:=Activity.personal_roll({"id":id},"ladder-interest",100)<65
@@ -56,5 +80,12 @@ static func _build(first: int, end: int, ids: Array) -> Dictionary:
 				ranked[quarter][id]=Activity.life_roll({},day,salts[quarter],10000,prefix)
 				# 100 is outside the [0,99] roll range. Never cache eligibility.
 				monthly[quarter][id]=Activity.life_roll({},day,ladder_salts[quarter],100,prefix) if interested else 100
-		result[absolute]={"aim":aim,"ranked":ranked,"monthly":monthly}
+		# Ordered slots are only usable with this exact roster. A roll of
+		# 58 or 59 belongs to the next hour's first three-minute poll.
+		for slot in ids.size():
+			var roll:=int(aim[ids[slot]])
+			var poll:=roll+posmod(-roll,AIM_POLL_MINUTES)
+			if not due.has(poll): due[poll]=[]
+			due[poll].append(slot)
+		result[absolute]={"aim":aim,"ranked":ranked,"monthly":monthly,"due":due,"ids":ids,"poll_minutes":AIM_POLL_MINUTES}
 	return result

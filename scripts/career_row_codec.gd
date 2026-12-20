@@ -17,6 +17,25 @@ static func _table(rows: Array) -> Array:
 	if rows.size()<6 or not rows[0] is Dictionary: return []
 	var keys: Array=rows[0].keys()
 	if keys.is_empty() or not keys.all(func(k): return k is String): return []
+	# Growth diaries dominate mature profiles. Encode directly from their
+	# dictionaries instead of retaining a second rows × fields matrix.
+	# Each column still begins at zero and stores every change in full.
+	if keys.has("attributes") and keys.has("maps") and keys.has("day"):
+		for row in rows:
+			if not row is Dictionary or row.size()!=keys.size() or not row.has_all(keys): return []
+		var columns: Array=[]
+		for key in keys:
+			var column: Array=[0,rows[0][key]]
+			var last: Variant=column[1]
+			var every: bool=key=="day"
+			for i in range(1,rows.size()):
+				var cell: Variant=rows[i][key]
+				if every or typeof(cell)!=typeof(last) or cell!=last:
+					column.append(i)
+					column.append(cell)
+					last=cell
+			columns.append(column)
+		return [keys,rows.size(),columns]
 	var vectors: Array=[]
 	for row in rows:
 		if not row is Dictionary or row.size()!=keys.size(): return []
@@ -27,21 +46,6 @@ static func _table(rows: Array) -> Array:
 			var ordered: Array=[]
 			for key in keys: ordered.append(row[key])
 			vectors.append(ordered)
-	# For development snapshots a day often changes only a few values.
-	# Omit repeated cells by column, never by rounding floats or inventing days.
-	if keys.has("attributes") and keys.has("maps") and keys.has("day"):
-		var columns: Array=[]
-		for j in keys.size():
-			var column: Array=[]
-			var last: Variant=null
-			for i in vectors.size():
-				var cell: Variant=vectors[i][j]
-				if keys[j]=="day" or i==0 or typeof(cell)!=typeof(last) or cell!=last:
-					column.append(i)
-					column.append(cell)
-					last=cell
-			columns.append(column)
-		return [keys,vectors.size(),columns]
 	# Long homogeneous diaries compress better by column (e.g. action,
 	# day, fatigue). The lengths come from the payload, never a count.
 	if vectors.size()>=16 and keys.size()<=12:

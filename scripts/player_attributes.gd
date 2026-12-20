@@ -1249,6 +1249,18 @@ static func record_history(profile: Dictionary, day: int = -1) -> void:
 	if snapshot.is_empty():
 		return
 	var history: Array = data["history_v1"] if int(data.get("history_version",0))==1 and data.get("history_v1") is Array else _normalize_history(data)
+	# NPC growth is settled by replacing complete daily rows. Intern only
+	# identical, immutable numeric blocks in adjacent newly created snapshots.
+	# Never freeze caller-owned live stats or editable rows restored from disk.
+	if str(profile.get("id","")).begins_with("npc_"):
+		var prior: Variant=history.back() if not history.is_empty() else null
+		for field in ["attributes","maps"]:
+			var block: Dictionary=snapshot[field]
+			var old: Variant=prior.get(field) if prior is Dictionary else null
+			if old is Dictionary and old.is_read_only() and old==block:
+				snapshot[field]=old
+			else:
+				block.make_read_only()
 	# Normal simulation advances chronologically: append in O(1). Only late
 	# settlements need a backwards insertion search to preserve sorted history.
 	if history.is_empty():

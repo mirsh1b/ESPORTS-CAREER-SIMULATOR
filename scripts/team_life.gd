@@ -502,7 +502,7 @@ static func _prepare_training_batch(c: Dictionary,t: Dictionary,day: int,duratio
 	var execute:=func(i: int):
 		var item: Dictionary=jobs[i]
 		var before: Dictionary=item["before"]
-		var owned:=before.duplicate(true)
+		var owned:=TrainingDelta.working_copy(before)
 		_train_member_core(owned,str(item["role"]),day,duration,focus,false)
 		var delta:=TrainingDelta.build(before,owned)
 		lock.lock()

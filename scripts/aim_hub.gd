@@ -1256,8 +1256,8 @@ static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_
 # The bucket holds only immutable slot numbers from one physical roster.
 # Merge last poll's waiters at their original positions; a carried arrival
 # can also be due this minute. Do not iterate in hash or deadline order.
-static func _poll_rows(roster: Array,dispatch: Variant,waiting: Dictionary,offset: int) -> Array:
-	var slots: Array=dispatch.aim.due.get(offset,[])
+static func _poll_rows(roster: Array,dispatch: Variant,waiting: Dictionary,offset: int,prepared: Variant=null) -> Array:
+	var slots: Array=prepared if prepared is Array else dispatch.aim.due.get(offset,[])
 	if not waiting.is_empty():
 		slots=slots.duplicate()
 		for id in waiting:
@@ -1301,8 +1301,10 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	# then reuse only the ordered slot numbers for the same absolute hour.
 	var building: bool=adjacent and not grouped
 	var prepared_minutes: Dictionary={}
+	var prepared: Dictionary={}
 	if building and dispatch.aim.rolls!=null:
-		prepared_minutes=dispatch.aim.rolls.at(day,minute).get("aim",{})
+		prepared=dispatch.aim.rolls.at(day,minute)
+		prepared_minutes=prepared.get("aim",{})
 	var wrapped: bool=adjacent and now==hour_start and dispatch.aim.hour==hour_start-60
 	var tail: Dictionary={}
 	if wrapped:
@@ -1311,6 +1313,18 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var buckets: Dictionary={}
 	var minute_rolls: Dictionary={}
 	var slot: int=-1
+	# On a normal hour change, only :58/:59 from the previous hour,
+	# :00 now and current waiters can have a live invitation. Without
+	# the previous index keep the complete scan, including after a jump.
+	var indexed: bool=building and (regular or wrapped) and prepared.get("poll_minutes")==RANKED_POLL_MINUTES and prepared.get("ids")==dispatch.aim.ids and prepared_minutes.size()==roster.size()
+	if indexed:
+		buckets=prepared["due"]
+		minute_rolls=prepared_minutes
+		var carry_ids:=waiting
+		if wrapped and not tail.is_empty():
+			carry_ids=waiting.duplicate()
+			carry_ids.merge(tail)
+		roster=_poll_rows(roster,dispatch,carry_ids,0,buckets.get(now-hour_start,[]))
 	if grouped:
 		roster=_poll_rows(roster,dispatch,waiting,now-hour_start)
 		if roster.is_empty():
@@ -1326,7 +1340,9 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		var id := str(p.get("id",""))
 		var carry:=waiting.has(id)
 		var arrival:=int(available_rolls.get(id,-1)) if grouped else -1
-		if building:
+		if indexed:
+			arrival=int(prepared_minutes[id])
+		elif building:
 			# Learn the deterministic due slot on the first normal scan.
 			# Include waiters too: they can leave before their own arrival.
 			slot+=1

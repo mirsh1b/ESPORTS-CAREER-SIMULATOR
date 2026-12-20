@@ -7,7 +7,6 @@ const World = preload("res://scripts/faceit_world.gd")
 const Life = preload("res://scripts/living_world.gd")
 const Clock = preload("res://scripts/career_calendar.gd")
 const Live = preload("res://scripts/live_faceit.gd")
-const DM = preload("res://scripts/cybershoke.gd")
 const Planner = preload("res://scripts/career_planner.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Form = preload("res://scripts/player_form.gd")
@@ -37,21 +36,49 @@ var max_drift := 0
 var initial_ledger := 0
 var save: Node
 var file: FileAccess
+var trace:=OS.get_environment("NR_PROFILE_MAX")=="1"
+var profile: Dictionary={}
+var day_started:=0
+var rounds_before:=0
+
+func _start_profile() -> void:
+	if not trace: return
+	profile={"trace_max":true,"aim_us":0,"aim_duels":0,"faceit_us":0,"dm_us":0,"personal_us":0,"world_us":0,"midnight_us":0,"calendar_us":0,"room_rounds":0}
+	rounds_before=int(c.get("live_faceit",{}).get("completed_rounds",0))
+	day_started=Time.get_ticks_usec()
+
+func _finish_profile(elapsed: int) -> void:
+	if not trace: return
+	var total:=Time.get_ticks_usec()-day_started
+	var growth:=0
+	var form:=0
+	for person in c["faceit_players"]:
+		growth+=person.get("development",{}).get("history_v1",[]).size()
+		form+=person.get("condition",{}).get("history",[]).size()
+	var archive: Dictionary=c.get("profile_match_archive",{})
+	var cold: Dictionary=archive.get("cold_match_archive_v1",{})
+	profile.merge({"day":elapsed,"total_us":total,"growth_rows":growth,"form_rows":form,
+		"hot_maps":archive.get("maps",{}).size(),"cold_maps":cold.get("index",{}).size(),
+		"cold_pages":cold.get("pages",{}).size(),"population":c["faceit_players"].size(),
+		"rounds":int(c.get("live_faceit",{}).get("completed_rounds",0))-rounds_before,
+		"memory_bytes":OS.get_static_memory_usage()})
+	print("CAREER_DAY_PROFILE ",JSON.stringify(profile))
+	_start_profile()
 
 func _initialize() -> void:
 	call_deferred("_run")
 
 func advance(minutes: int, occupied: bool, excluded: Array) -> void:
 	var old_resets := int(c.get("faceit_season_clock",{}).get("resets",0))
-	Clock.advance(c,minutes,occupied,excluded,null,Callable(self,"_live_segment"))
+	var begin:=Time.get_ticks_usec() if trace else 0
+	Clock.advance(c,minutes,occupied,excluded,null,Callable(self,"_live_segment"),profile)
+	if not profile.is_empty(): profile["calendar_us"]+=Time.get_ticks_usec()-begin
 	if int(c.get("faceit_season_clock",{}).get("resets",0))>old_resets:
 		own_removed+=int(c.get("faceit_season",{}).get("last_reset",0))
 
 func _live_segment(start: int, minutes: int, excluded: Array) -> void:
-	var dm_occupied := DM.advance(c,start,minutes,excluded)
-	var reserved := excluded.duplicate()
-	reserved.append_array(dm_occupied)
-	live.advance(c,start,minutes,reserved)
+	# Clock.advance already settled DM and appended its reservations.
+	live.advance(c,start,minutes,excluded,null,null,profile)
 
 func ledger() -> int:
 	var total := 0
@@ -180,6 +207,7 @@ func _run() -> void:
 	var first_day := int(c["day"])
 	var last := first_day
 	var steps := 0
+	_start_profile()
 	while int(c["day"])<first_day+days:
 		var old_day := int(c["day"])
 		var old_minute := int(Clock.state(c)["minute"])
@@ -209,6 +237,7 @@ func _run() -> void:
 			var elapsed := last-first_day
 			max_drift=maxi(max_drift,absi(ledger()-initial_ledger))
 			Report.day(elapsed,days,{"elo":c["elo"],"matches":c["matches"],"rated_maps":rated,"population":c["faceit_players"].size(),"elapsed_ms":Time.get_ticks_msec()-started,"max_ledger_drift":max_drift})
+			var check_start:=Time.get_ticks_usec() if trace else 0
 			if elapsed%7==0 or elapsed==days:
 				checkpoint(elapsed)
 				var error := check_world()
@@ -216,12 +245,16 @@ func _run() -> void:
 					push_error(error)
 					quit(1)
 					return
+				if trace: profile["verify_us"]=Time.get_ticks_usec()-check_start
 			if elapsed%30==0 or elapsed==days:
+				var save_start:=Time.get_ticks_usec() if trace else 0
 				var before := Planner.snapshot(c)
 				if not save.call("save_career",c):
 					push_error("Career save failed")
 					quit(1)
 					return
+				var load_start:=Time.get_ticks_usec() if trace else 0
+				if trace: profile["save_us"]=load_start-save_start
 				var restored: Dictionary=save.call("load_career")
 				if restored.is_empty() or Planner.snapshot(restored)!=before:
 					push_error("Save/reload snapshot mismatch")
@@ -232,6 +265,8 @@ func _run() -> void:
 				live = Live.new()
 				live.reconcile_restored_rooms(c)
 				print("CAREER SAVE VERIFIED day=",elapsed," size=",FileAccess.open(str(save.get("save_path")),FileAccess.READ).get_length())
+				if trace: profile["reload_us"]=Time.get_ticks_usec()-load_start
+			_finish_profile(elapsed)
 		if steps%10==0: await process_frame
 	print("CAREER COMPLETE days=",days," policy=",policy," player maps=",rated," elapsed_ms=",Time.get_ticks_msec()-started," max_ledger_drift=",max_drift)
 	file.close()

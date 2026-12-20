@@ -60,6 +60,7 @@ jobs:
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
       - name: Play career using real planner and match engine
         env:
+          NR_PROFILE_MAX: "1"
           DAYS: ${{ matrix.scenario.days }}
           POLICY: ${{ matrix.scenario.policy }}
         run: |
@@ -67,6 +68,14 @@ jobs:
           timeout 20400s godot --headless --path . --script res://tests/active_career_audit.gd -- "$DAYS" "$POLICY" 2>&1 | tee test-output/career.log
           grep -F "CAREER COMPLETE days=$DAYS" test-output/career.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|Assertion failed|ERROR:' test-output/career.log; then exit 1; fi
+      - name: Summarize completed career days, including partial logs
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f test-output/career.log ]]; then
+            python tools/long_career_profile.py test-output/career.log | tee test-output/late-career.txt
+          fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:

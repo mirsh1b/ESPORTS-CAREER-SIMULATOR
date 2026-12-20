@@ -468,7 +468,7 @@ static func _take_owned_offer(lobby: Dictionary) -> Dictionary:
 	lobby["party_groups"]=lobby["party_groups"].duplicate(true)
 	return lobby
 
-func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minute: int = -1, tree: SceneTree = null, dispatch: Variant = null) -> void:
+func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minute: int = -1, tree: SceneTree = null, dispatch: Variant = null, audit: Dictionary = {}) -> void:
 	var s := state(career)
 	var active: Array = s["active"]
 	var at := hour*60 if minute < 0 else minute
@@ -486,7 +486,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# use a roster of prechecked candidates unless a new spawn is due.
 	var last_spawn:=int(s["last_spawn"])
 	var spawning:=last_spawn==-1 or last_spawn>absolute or absolute-last_spawn>=SPAWN_INTERVAL
-	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else {}
+	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
 	var queue_start:=Time.get_ticks_usec() if not metrics.is_empty() else 0
 	if tree != null:
 		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners,checked if dispatch!=null and spawning else null)
@@ -1049,9 +1049,9 @@ static func _confirmed_owner_index(career: Dictionary, result: Dictionary, dispa
 			return {}
 	return dispatch.by_id
 
-func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null, dispatch: Variant = null) -> void:
+func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null, dispatch: Variant = null, audit: Dictionary = {}) -> void:
 	# Elapsed wall times include cooperative waits. Queue is nested in ensure.
-	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else {}
+	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
 	var trace:=not metrics.is_empty()
 	var phase_us:=Time.get_ticks_usec() if trace else 0
 	var early:=_early_round
@@ -1063,7 +1063,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 	if tree != null:
 		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree,dispatch)
 	else:
-		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440)
+		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,null,null,metrics)
 	if trace:
 		metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
 		phase_us=Time.get_ticks_usec()
@@ -1188,7 +1188,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		if tree != null:
 			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)
 		else:
-			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440)
+			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,null,null,metrics)
 		if trace: metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
 	if mark_frame.is_valid() and is_instance_valid(tree) and tree.process_frame.is_connected(mark_frame):
 		tree.process_frame.disconnect(mark_frame)

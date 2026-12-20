@@ -352,12 +352,39 @@ bool growth_batch(const double*p,int64_t n,PackedOutput&out){
     }
     return true;
 }
+// 8: one hour of clock-only rolls for an ordered roster. No mutable
+// eligibility or RNG state crosses this boundary. Inputs: day, hour, ID hashes.
+// Each output row is AIM minute, four ranked rolls, four monthly rolls.
+bool arrival_hour(const double* p,int64_t n,PackedOutput& out){
+    if(!integer(p[0],1,10000000)||!integer(p[1],0,23))return false;
+    const auto day=static_cast<int>(p[0]);
+    const auto hour=static_cast<uint32_t>(p[1]);
+    const auto aim=suffix("aim-minute/").then(decimal_suffix(hour));
+    std::array<HashSuffix,4> ranked{},monthly{};
+    for(uint32_t q=0;q<4;++q){
+        const auto tick=decimal_suffix(hour*4+q);
+        ranked[q]=suffix("ranked-arrival/").then(tick);
+        monthly[q]=suffix("monthly-ladder/").then(tick);
+    }
+    for(int64_t i=2;i<n;++i){
+        if(!integer(p[i],0,4294967295.0))return false;
+        const auto id=static_cast<uint32_t>(p[i]);
+        const auto prefix=day_prefix(id,day);
+        const uint64_t interest=suffix("/ladder-interest").apply(id);
+        const bool eligible_roll=(interest*1103515245ULL+12345ULL)%100<65;
+        out.push_back(mix(aim.apply(prefix))%60);
+        for(auto salt:ranked)out.push_back(mix(salt.apply(prefix))%10000);
+        for(auto salt:monthly)out.push_back(eligible_roll?mix(salt.apply(prefix))%100:100);
+    }
+    return true;
+}
+
 void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
     if(argc!=2||type(args[0])!=INT||type(args[1])!=F64){finish();return;}
     int64_t op=0;to_type(INT)(&op,const_cast<void*>(args[0]));Value data(F64,args[1]);auto n=size(data.ptr());
-    if(n<=0||n>1000000||op<0||op>7){finish();return;}
+    if(n<=0||n>1000000||op<0||op>8){finish();return;}
     // Validate shape before allocating. Every valid operation has an exact
     // result length; allocate once and write the final packed array in place.
     int64_t capacity=0;
@@ -370,6 +397,7 @@ void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVarian
         case 5: if(n>=8&&(n-5)%3==0)capacity=(n-5)/3;break;
         case 6: if(n>=8&&(n-1)%7==0)capacity=(n-1)/7;break;
         case 7: if(n>=28&&n%28==0)capacity=(n/28)*20;break;
+        case 8: if(n>=3&&n<=65538)capacity=(n-2)*9;break;
         default: break;
     }
     if(capacity<=0){finish();return;}
@@ -379,7 +407,7 @@ void call_compute(void*,GDExtensionClassInstancePtr,const GDExtensionConstVarian
     double* dest=f_write(result.ptr(),0);
     if(!p||!dest){reject();return;}
     PackedOutput out{dest,static_cast<size_t>(capacity)};
-    bool ok=op==0?balance(p,n,out):op==1?ranked(p,n,out):op==2?motivation(p,n,out):op==3?powers(p,n,out):op==4?daily_profile(p,n,out):op==5?growth(p,n,out):op==6?rating_batch(p,n,out):growth_batch(p,n,out);
+    bool ok=op==0?balance(p,n,out):op==1?ranked(p,n,out):op==2?motivation(p,n,out):op==3?powers(p,n,out):op==4?daily_profile(p,n,out):op==5?growth(p,n,out):op==6?rating_batch(p,n,out):op==7?growth_batch(p,n,out):arrival_hour(p,n,out);
     if(!ok||!out.complete()){reject();return;}
     finish();
 }

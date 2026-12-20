@@ -2,6 +2,7 @@ extends SceneTree
 
 const Clock = preload("res://scripts/career_calendar.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
+const Rolls = preload("res://scripts/calendar/arrival_rolls.gd")
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -45,6 +46,7 @@ func _clock_edges(career: Dictionary,schedule: Clock.AimSchedule,waiting: Dictio
 	schedule.minute_rolls=correct
 	# Rejoin an adjacent sequence, then cross the absolute date boundary.
 	if not await _same_poll(career,day,1149,stamp+1146,schedule,waiting): return false
+	schedule.rolls._ready=Rolls._build(day*24-1,day*24+1,schedule.ids.duplicate())
 	if not await _same_poll(career,day,1437,stamp+1434,schedule,waiting): return false
 	if not _roll_keys(schedule,career,day,1437): return false
 	career["day"]=day+1
@@ -62,6 +64,7 @@ func _run() -> void:
 		"catalog_media_removed_v1":true,"npc_generations":{"newcomers":0},
 		"_calendar_checkpoint_inflight":true,"living_world":{"personal_clock_day":12}}
 	var schedule := Clock.AimSchedule.new()
+	schedule.rolls=Rolls.new()
 	var waiting := {}
 	var arrivals := 0
 	for minute in range(1044,1153,Aim.RANKED_POLL_MINUTES):
@@ -73,6 +76,11 @@ func _run() -> void:
 			1065: people[5]=people[5].duplicate(true)
 			1071: people.append({"id":"npc_7100","skill":62.0,"elo":1800})
 			1092: people.pop_back()
+		# Supply a fresh hourly index, then intentionally leave it stale
+		# over in-place identity changes to exercise the broad fallback.
+		if minute in [1044,1080,1140]:
+			var hour: int=11*24+minute/60
+			schedule.rolls._ready=Rolls._build(hour,hour+1,people.map(func(p):return p.id))
 		var reference := career.duplicate(true)
 		var pending := {"npc_waiting":waiting}
 		var now := (int(career.day)-1)*1440+minute
@@ -85,6 +93,10 @@ func _run() -> void:
 		var dispatch := Clock.DispatchIndex.new()
 		dispatch.aim=schedule
 		await Aim._scan_arrivals(career,pending,12,minute,now-3,excluded,actual,indexed,true,self,null,dispatch)
+		if minute in [1044,1080,1140] and not is_same(schedule.due,schedule.rolls.at(12,minute).due):
+			printerr("Prepared event index was not consumed at ",minute)
+			quit(1)
+			return
 		if expected!=actual or entered!=indexed or reference!=career or schedule.hour!=now-posmod(now,60):
 			printerr("AIM arrival mismatch at ",minute)
 			quit(1)

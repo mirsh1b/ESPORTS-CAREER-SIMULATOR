@@ -9,6 +9,8 @@ import tempfile
 TESTS = (
     ("native_runtime_flags_test", "PASS native runtime flags true"),
     ("npc_party_balance_exact_test", "PASS exact 2400 party balance cases"),
+    ("late_career_cost_probe", "PASS late career fixed inputs native=true"),
+    ("max_arrival_schedule_test", "PASS MAX AIM arrival order"),
     ("native_ranked_exact_test", "PASS 27000 exact native ranked decisions"),
     ("native_round_exact_test", "PASS exact native complete combat"),
     ("native_trace_validator_test", "PASS exact native trace validation"),
@@ -51,6 +53,8 @@ def main():
         run("native_runtime_flags_test", "PASS native runtime flags false", True)
         run("npc_party_balance_exact_test", "native=false", True)
         run("native_ranked_exact_test", "PASS native module absent", True)
+        run("late_career_cost_probe", "PASS late career fixed inputs native=false", True)
+        run("max_arrival_schedule_test", "PASS MAX AIM arrival order", True)
         for test, marker in TESTS:
             run(test, marker)
         run("npc_party_balance_exact_test", "PASS exact 2400 party balance cases", scalar=True)

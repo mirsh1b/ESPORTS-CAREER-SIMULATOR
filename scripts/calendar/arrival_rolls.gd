@@ -41,13 +41,20 @@ static func _build(first: int, end: int, ids: Array) -> Dictionary:
 		var hour:=absolute%24
 		var aim: Dictionary={}
 		var ranked: Array=[{},{},{},{}]
+		var monthly: Array=[{},{},{},{}]
+		var ladder_salts: Array[String]=[]
 		var salt:="aim-minute/%d"%hour
 		var salts: Array[String]=[]
-		for quarter in 4: salts.append("ranked-arrival/%d"%(hour*4+quarter))
+		for quarter in 4:
+			salts.append("ranked-arrival/%d"%(hour*4+quarter))
+			ladder_salts.append("monthly-ladder/%d"%(hour*4+quarter))
 		for id in ids:
 			var prefix:="%s/%d/"%[id,day]
 			aim[id]=Activity.life_roll({},day,salt,60,prefix)
+			var interested:=Activity.personal_roll({"id":id},"ladder-interest",100)<65
 			for quarter in 4:
 				ranked[quarter][id]=Activity.life_roll({},day,salts[quarter],10000,prefix)
-		result[absolute]={"aim":aim,"ranked":ranked}
+				# 100 is outside the [0,99] roll range. Never cache eligibility.
+				monthly[quarter][id]=Activity.life_roll({},day,ladder_salts[quarter],100,prefix) if interested else 100
+		result[absolute]={"aim":aim,"ranked":ranked,"monthly":monthly}
 	return result

@@ -1057,9 +1057,13 @@ static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loa
 	# One ordered filter, not an intermediate array per anchor. Keep the
 	# canonical sort (including tied Elo) before any party or seeded pick.
 	var has_protected:=not protected.is_empty()
-	var pool := candidates.filter(func(p: Dictionary) -> bool:
-		if p in fixed or (has_protected and protected.has(Accounts.owner_id(str(p["id"])))): return false
-		return Queue.compatible_candidate(entries,p,center,radius,now))
+	var pool: Array=[]
+	for p in candidates:
+		# Reject out-of-range candidates before account resolution and deep
+		# profile equality. Keep the two-sided policy and original tie order.
+		if absf(float(p["elo"])-center)>radius: continue
+		if p in fixed or (has_protected and protected.has(Accounts.owner_id(str(p["id"])))): continue
+		if Queue.compatible_candidate(entries,p,center,radius,now): pool.append(p)
 	# A failed attempt cannot use a rare substitution as the tenth player.
 	# Skip only the sort for a provably short pool. Keep full, ordered lists
 	# for diagnostics and controller block checks, including old-save repairs.

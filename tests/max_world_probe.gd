@@ -1,0 +1,68 @@
+extends "res://scripts/main.gd"
+# Synthetic, isolated MAX workload. No loading, saves or calendar shortcuts.
+const ProbeLife=preload("res://scripts/living_world.gd")
+
+var target_stamp := -1
+
+func _npc_party_tick() -> void:
+	super._npc_party_tick()
+	if target_stamp>=0 and _live_page_stamp()>=target_stamp:
+		clock_running=false
+
+func _ready() -> void:
+	if DisplayServer.get_name()!="headless":
+		get_tree().quit(2)
+		return
+	await get_tree().process_frame
+	seed(123456)
+	ComputeScheduler.start_dispatcher()
+	career=GameData.fresh_career()
+	career["injury_seed"]=123456
+	# Newcomers use a separate random seed in careers without prehistory.
+	career["npc_generations"]={"birth_seed_v2":"max-probe-v1"}
+	FaceitWorld.ensure_world(career,Callable(),false)
+	var evening:="--evening" in OS.get_cmdline_user_args()
+	Calendar.state(career)["minute"]=1020 if evening else 660
+	var life:=ProbeLife.ensure(career)
+	life.merge({"personal_clock_day":1,"sleep_slots":{},"training_slots":{},"training_finish_slots":{}},true)
+	for person in career.faceit_players:
+		ProbeLife._plan_personal_training(life,person,1)
+	FaceitRules.social(career)
+	FaceitRules.sync_season(career)
+	ContractData.state(career)
+	Moderation.state(career)
+	theme=InterfaceUI.make_theme()
+	_build_shell()
+	_show_page("OVERVIEW")
+	next_autosave_ms=Time.get_ticks_msec()+3600000
+	startup_complete=true
+	clock_speed=ClockRates.CLOCK_MAX_SPEED
+	var start:=_live_page_stamp()
+	var duration:=180
+	target_stamp=start+duration
+	var t:=Time.get_ticks_usec()
+	print("WORLD_BEGIN players=",career.faceit_players.size()," start=",start)
+	clock_running=true
+	while _live_page_stamp()<start+duration or clock_step_active:
+		await get_tree().process_frame
+		if (not clock_running and not clock_step_active and _live_page_stamp()<target_stamp) or Time.get_ticks_usec()-t>90000000:
+			push_error("MAX interrupted")
+			get_tree().quit(1)
+			return
+	clock_running=false
+	var elapsed:=Time.get_ticks_usec()-t
+	var live:=live_world.state(career)
+	var players: Array=[]
+	for person in career.faceit_players:
+		players.append([person.id,person.get("elo"),person.get("matches"),person.get("wins"),person.get("npc_activity"),person.get("skill")])
+	var details:=JSON.stringify(players,"",true,true)
+	print("WORLD_CHECK players=",hash(details)," aim=",hash(career.aim_hub)," live=",hash(live)," queue=",hash(career.shared_faceit_queue)," life=",hash(career.living_world)," dm=",hash(career.cybershoke))
+	print("WORLD_END us=",elapsed," minutes=",_live_page_stamp()-start," maps=",live.completed_maps," rounds=",live.completed_rounds," active=",live.active.size()," queue=",SharedQueue.count(career))
+	# Keep the fixture portable to the pre-HUD baseline for comparisons.
+	var pending: bool="_hud_pending" in clock_advance and clock_advance.get("_hud_pending")
+	if _live_page_stamp()!=target_stamp or live.completed_rounds<=0 or not live.get("recovery_rooms",[]).is_empty() or pending or not live_world._round_views.is_empty():
+		push_error("Unexpected MAX settlement")
+		get_tree().quit(1)
+		return
+	print("WORLD_PASS")
+	get_tree().quit()

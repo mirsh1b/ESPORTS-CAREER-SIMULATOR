@@ -57,9 +57,21 @@ func _run() -> void:
 			printerr("Missing joined rounds")
 			quit(1)
 			return
-		var engines: Array=[]
-		for room in rooms: engines.append(live.engine(room))
-		await live._play_round_group_cooperative(rooms,0,engines,4,self,done)
+		var partial:=done.duplicate()
+		partial.erase(rooms[0].id)
+		if live._release_joined_group(rooms,0,rooms.size(),partial) or live._round_views.size()!=submitted:
+			printerr("Mixed group released a pending view")
+			quit(1)
+			return
+		if step==1 and submitted==rooms.size():
+			if not live._release_joined_group(rooms,0,rooms.size(),done) or not live._round_views.is_empty():
+				printerr("Joined group did not release its views")
+				quit(1)
+				return
+		else:
+			var engines: Array=[]
+			for room in rooms: engines.append(live.engine(room))
+			await live._play_round_group_cooperative(rooms,0,engines,4,self,done)
 		for room in rooms:
 			room.rounds+=1
 			var sim := live.engine(room)

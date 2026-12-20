@@ -18,6 +18,13 @@ var _clock_schedule := Calendar.AimSchedule.new()
 var _next_online_sample_ms := 0
 var _private_link
 var _contract_room
+# Peripheral HUD samples may share a frame. Authoritative minutes, event
+# handling and player queue actions still run at every settled boundary.
+const MAX_HUD_INTERVAL_MS := 50
+var _next_hud_ms:=0
+var _hud_pending:=false
+var _hud_page: String=""
+var max_between_steps: Dictionary={}
 var _profile_max := OS.get_environment("NR_PROFILE_MAX")=="1"
 
 func _exit_tree() -> void:
@@ -27,6 +34,18 @@ func _exit_tree() -> void:
 func _init(scene: Control) -> void:
 	ui = scene
 	_clock_schedule.rolls=preload("res://scripts/calendar/arrival_rolls.gd").new()
+
+
+func flush_max_hud() -> void:
+	if not _hud_pending or ui.clock_step_active: return
+	if ui.clock_running and ui.clock_speed==0.0 and Time.get_ticks_msec()<_next_hud_ms: return
+	_hud_pending=false
+	var started:=Time.get_ticks_usec() if _profile_max else 0
+	ui._refresh_clock(false)
+	if ui.active_page=="CYBERSHOKE": DMUI.refresh(ui)
+	_next_hud_ms=Time.get_ticks_msec()+MAX_HUD_INTERVAL_MS
+	if _profile_max:
+		max_between_steps["hud_us"]=int(max_between_steps.get("hud_us",0))+Time.get_ticks_usec()-started
 
 
 func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], smooth: bool = false, refresh_clock: bool = true, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), idle_max: bool = false) -> void:
@@ -63,6 +82,11 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 			"midnight_us":0,"world_us":0,"review_us":0,"social_day_us":0,"retired_us":0
 		}
 		profile["rounds_before"]=int(ui.career.get("live_faceit",{}).get("completed_rounds",0))
+		# Work outside a calendar step belongs to the following sample,
+		# but must not be added to its total_us.
+		profile["between_steps"]=max_between_steps
+		max_between_steps={}
+		dispatch.max_profile=profile
 		DM.set_dm_route_measurement(true)
 		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
@@ -91,6 +115,9 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if not ui.match_busy:
 		ui._prune_guest_party()
 		if ui.has_meta(CaptainLFG.LiveKey): CaptainLFG.tick(ui,occupied)
+	if trace:
+		profile["party_us"]=Time.get_ticks_usec()-post_slice-int(profile["link_us"])
+		post_slice=Time.get_ticks_usec()
 	# Publish the final stamp only after the calendar and social changes agree.
 	if ui.clock_step_active: ui._idle_segment_committed(ui._live_page_stamp())
 	# An active search publishes elapsed time and queue size together.
@@ -106,13 +133,20 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		if not fast or Time.get_ticks_msec()>=_next_online_sample_ms:
 			await FaceitUI.refresh_online(ui,true)
 			_next_online_sample_ms=Time.get_ticks_msec()+250
-	if refresh_clock:
-		ui._refresh_clock(false)
-	if ui.active_page=="CYBERSHOKE" and ui.activity_name!="END DAY / SLEEP":
-		DMUI.refresh(ui)
+	var max_hud: bool=idle_max and refresh_clock and ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0 and not ui._player_boundary_pending and not ui.close_requested
+	_hud_pending=max_hud and ui.active_page==_hud_page and Time.get_ticks_msec()<_next_hud_ms
+	if not _hud_pending:
+		if refresh_clock: ui._refresh_clock(false)
+		if ui.active_page=="CYBERSHOKE" and ui.activity_name!="END DAY / SLEEP":
+			DMUI.refresh(ui)
+		_hud_page=ui.active_page
+		_next_hud_ms=Time.get_ticks_msec()+MAX_HUD_INTERVAL_MS if max_hud else 0
+	elif trace:
+		profile["hud_coalesced"]=1
 	# Schedule only after the actual calendar/queue/match state has settled.
 	ui._mark_live_page_refresh()
 	if trace:
+		profile["presentation_us"]=Time.get_ticks_usec()-post_slice
 		profile["total_us"]=Time.get_ticks_usec()-started
 		profile["stamp"]=ui._live_page_stamp()
 		profile["minutes"]=int(profile["stamp"])-int(profile["start_stamp"])

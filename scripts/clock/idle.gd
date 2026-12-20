@@ -103,7 +103,15 @@ func _admit_step(delta: float,quantum: int) -> bool:
 			ui.get_node("/root/Soundtrack").call("request_quit")
 			return false
 		# Snapshot creation and a full page rebuild must not share a frame.
-		if ui._periodic_checkpoint(): return false
+		var trace: bool=ui.clock_advance._profile_max and ui.clock_speed==ClockRates.CLOCK_MAX_SPEED and ui.clock_running
+		var started:=Time.get_ticks_usec() if trace else 0
+		var checkpoint: bool=ui._periodic_checkpoint()
+		if trace:
+			var metrics: Dictionary=ui.clock_advance.max_between_steps
+			metrics["checkpoint_poll_us"]=int(metrics.get("checkpoint_poll_us",0))+Time.get_ticks_usec()-started
+			if checkpoint: metrics["checkpoint_frames"]=int(metrics.get("checkpoint_frames",0))+1
+		if checkpoint: return false
+		ui.clock_advance.flush_max_hud()
 	if not available or ui.clock_step_active:
 		return false
 	# A pending refresh must also drain when time is paused immediately after
@@ -112,7 +120,14 @@ func _admit_step(delta: float,quantum: int) -> bool:
 		ui._flush_live_page_refresh()
 		return false
 	# MAX has a zero interval. Each iteration admits one ordered transaction.
-	if ui._flush_live_page_refresh(): return false
+	var trace_page: bool=ui.clock_advance._profile_max and ui.clock_speed==ClockRates.CLOCK_MAX_SPEED
+	var page_start:=Time.get_ticks_usec() if trace_page else 0
+	var refreshed: bool=ui._flush_live_page_refresh()
+	if trace_page:
+		var metrics: Dictionary=ui.clock_advance.max_between_steps
+		metrics["page_us"]=int(metrics.get("page_us",0))+Time.get_ticks_usec()-page_start
+		if refreshed: metrics["page_refreshes"]=int(metrics.get("page_refreshes",0))+1
+	if refreshed: return false
 	if ui.clock_accumulator < interval:
 		return false
 	ui.clock_accumulator -= interval
@@ -299,6 +314,7 @@ func run_clock_step(minutes: int,smooth: bool=false) -> void:
 	ui._npc_party_tick()
 	# The pending-step caption must clear even if no further tick is scheduled.
 	if not ui.clock_running:
+		ui.clock_advance.flush_max_hud()
 		ui._refresh_time_controls()
 
 

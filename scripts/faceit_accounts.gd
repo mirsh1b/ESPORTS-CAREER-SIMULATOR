@@ -737,7 +737,8 @@ static func background_profile(c: Dictionary, p: Dictionary, day: int, by_owner:
 	var alternatives: Array = by_owner.get(p["id"], [])
 	# Loan/locked accounts remain unavailable even if a stale save has lost
 	# the associated contract index.
-	alternatives=alternatives.filter(func(row):return not bool(row.get("darknet_contract",false)) and not bool(row.get("locked",false)) and not row.has("retired_day"))
+	if not alternatives.is_empty():
+		alternatives=alternatives.filter(func(row):return not bool(row.get("darknet_contract",false)) and not bool(row.get("locked",false)) and not row.has("retired_day"))
 	if alternatives.is_empty():
 		return primary_profile(p) if not bool(p.get("faceit_no_account",false)) else {}
 	var intent := daily_alt_intent(c,p,day,alternatives)

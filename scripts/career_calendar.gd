@@ -349,6 +349,7 @@ class AimSchedule:
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
 	var idle_dm := false
+	var max_profile: Dictionary={}
 	var frame := _ClockFrame.new()
 	var aim := AimSchedule.new()
 	var _people: Array = []
@@ -467,6 +468,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var remaining := maxi(0, minutes)
 	var clock_driven := live_progress.is_valid()
 	var trace_max:=profile.has("trace_max")
+	var phase_us:=0
 	if clock_driven: c["clock_faceit_v2"] = true
 	Aim.sync_cups(c)
 	# Accumulate work across small steps; resetting on every step can starve rendering.
@@ -484,11 +486,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var cup_boundaries := Aim.evening_boundaries()
 	var forced_until:=LifeTime.latest_end(c)
 	var initial_at:=LifeTime.stamp(int(c["day"]),int(s["minute"]))
+	if trace_max: phase_us=Time.get_ticks_usec()
 	if tree!=null: await Cups.finish_due(c,initial_at,tree)
 	else: Cups.finish_due(c,initial_at)
 	forced_until=maxi(forced_until,LifeTime.latest_end(c))
 	if tree!=null: await TeamLife.finish_due(c,initial_at,tree)
 	else: TeamLife.finish_due(c,initial_at)
+	if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 	while remaining>0 or forced_until>LifeTime.stamp(int(c["day"]),int(s["minute"])):
 		var minute := int(s["minute"])
 		var at:=LifeTime.stamp(int(c["day"]),minute)
@@ -531,8 +535,10 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					profile["aim_duels"]+=duels
 			step=mini(step,Aim.RANKED_POLL_MINUTES-offset)
 		first_step=false
+		if trace_max: phase_us=Time.get_ticks_usec()
 		if clock_driven:
 			step=World.Life.next_personal_boundary(c,int(c["day"]),minute,minute+step,dispatch)-minute
+		if trace_max: profile["schedule_us"]=int(profile.get("schedule_us",0))+Time.get_ticks_usec()-phase_us
 		if live_progress.is_valid():
 			step = mini(step,15)
 		# Deathmatch is a world service, not a side effect of the main-scene
@@ -541,7 +547,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		# Only already-reserved, private LIVE engines may compute ahead. DM
 		# still settles first and supplies the real exclusions for matchmaking.
 		if tree!=null and live_progress.is_valid() and live_prepare.is_valid():
+			if trace_max: phase_us=Time.get_ticks_usec()
 			live_prepare.call(at,step)
+			if trace_max: profile["live_prepare_us"]=int(profile.get("live_prepare_us",0))+Time.get_ticks_usec()-phase_us
 		var dm_started:=Time.get_ticks_usec()
 		var dm_occupied: Array=[]
 		if tree!=null: dm_occupied=await DM.advance_cooperative(c,at,step,excluded,tree,dispatch)
@@ -564,6 +572,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			s["awake_minutes"] = mini(4320,int(s["awake_minutes"])+step)
 			sync_sleep_debt(c)
 		remaining = maxi(0,remaining-step)
+		if trace_max: phase_us=Time.get_ticks_usec()
 		if tree!=null: await TeamLife.finish_due(c,at+step,tree)
 		else: TeamLife.finish_due(c,at+step)
 		if next_minute<1440:
@@ -574,6 +583,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			# are processed exactly when the calendar reaches their saved boundary.
 			if next_minute in cup_boundaries or aim_event_boundary==at+step:
 				Aim.sync_cups(c)
+		if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 		if clock_driven:
 			var personal_started:=Time.get_ticks_usec() if trace_max else 0
 			if tree!=null: await World.Life.advance_personal(c,int(c["day"]),int(s["minute"]),excluded if occupied else [],tree,dispatch)
@@ -617,6 +627,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				record(c,"AMATEUR CUP" if amateur_played>0 else ("OFFICIAL" if regular else "CLUB TOURNAMENT"),start,"%d maps"%played,forced_until)
 			elif reserve > 0 and (not allowed or amateur_reserve>0):
 				record(c, "MISSED AMATEUR CUP" if amateur_reserve>0 else "MISSED CLUB MATCH", start, "Forfeit" if amateur_reserve>0 else "Substitute played")
+		if trace_max: phase_us=Time.get_ticks_usec()
 		var team_due: bool=dispatch==null or dispatch.team_slot_between(c,int(c["day"]),int(s["minute"]),int(s["minute"]))
 		if team_due and TeamLife.has_boundary(c,int(c["day"]),int(s["minute"])):
 			var team_minute:=int(s["minute"])
@@ -641,6 +652,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					mark_activity(c,"MATCH")
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))
 				record(c,"TEAM PRACTICE" if training else "TEAM SCRIM",start,"%d min"%duration if training else str(team_result.get("map",""))+" · "+str(team_result.get("score","")),forced_until)
+		if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 		if next_minute >= 1440:
 			var midnight_started := Time.get_ticks_usec()
 			# Recover a missed legacy fixture before advancing the date.

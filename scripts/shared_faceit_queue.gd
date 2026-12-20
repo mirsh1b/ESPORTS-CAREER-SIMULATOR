@@ -261,8 +261,9 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	for group in [busy,preparing]:
 		for id in group:
 			if not id in pending: entries.erase(id)
-	# Expired or malformed entries cannot survive reload / time jumps.
-	for id in entries.keys():
+	# Expiry can only delete rows. Reuse this ordered snapshot for cleanup.
+	var entry_ids:=entries.keys()
+	for id in entry_ids:
 		var row = entries[id]
 		if not row is Dictionary or now<int(row.get("since",now+1)) or (now>=int(row.get("until",0)) and not id in pending):
 			_leave_owner(s,str(id),now,STEP)
@@ -273,7 +274,8 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		var cleanup_started := Time.get_ticks_usec()
 		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
 		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
-		for id in entries.keys():
+		for id in entry_ids:
+			if not entries.has(id): continue
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
 				if checked!=null: checked.clear()
 				inputs=null
@@ -312,9 +314,11 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if busy.has(worker): observations[worker]="RESERVED_OR_PLAYING"
 	# Minute is fixed throughout this arrival tick; NPC state is still live.
 	var window:=Activity.ranked_window(day,minute)
-	if dispatch!=null and dispatch.aim.rolls!=null:
-		var prepared: Array=dispatch.aim.rolls.at(day,minute).get("ranked",[])
-		if not prepared.is_empty(): window.arrivals=prepared[(minute%60)/STEP]
+	if dispatch!=null and "aim" in dispatch and dispatch.aim.rolls!=null:
+		var hour: Dictionary=dispatch.aim.rolls.at(day,minute)
+		var quarter: int=(minute%60)/STEP
+		if hour.get("ranked",[]).size()>quarter: window.arrivals=hour["ranked"][quarter]
+		if hour.get("monthly",[]).size()>quarter: window.monthly_rolls=hour["monthly"][quarter]
 	var inputs:=_scan_inputs(c,day,minute,true)
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	for person in c.get("faceit_players",[]):

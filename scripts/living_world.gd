@@ -932,7 +932,7 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	var by_id: Dictionary=_appointment_index(c,sleepers,dispatch) if not sleepers.is_empty() else {}
 	# Completion alone never consults the FACEIT/party exclusion snapshot.
 	var busy := {}
-	if not sleepers.is_empty() or training.has(key):
+	if not sleepers.is_empty() or not training.get(key,[]).is_empty():
 		busy=Activity.faceit_busy_index(c)
 		for id in excluded: busy[str(id)]=true
 	var at:=Activity.LifeTime.stamp(day,minute)
@@ -958,15 +958,25 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 	sleeping.erase(key)
 	# Progress is credited only when the reserved 30 minutes have elapsed.
 	var finished: Array=finishing.get(key,[])
-	if tree!=null: await _complete_person_training(c,finished,day,minute,tree,dispatch)
-	else: _complete_person_training(c,finished,day,minute,null)
+	if not finished.is_empty():
+		if tree!=null: await _complete_person_training(c,finished,day,minute,tree,dispatch)
+		else: _complete_person_training(c,finished,day,minute,null)
 	# Settlement can yield. Resolve trainees against the current roster,
 	# never a stale index captured before the wake-up/settlement phase.
 	finishing.erase(key)
 	var trainees: Array=training.get(key,[])
 	if not trainees.is_empty(): by_id=_appointment_index(c,trainees,dispatch)
 	started=Time.get_ticks_usec()
+	# Club fixtures and mix membership are shared within a synchronous slice.
+	# Each probe still checks its own timestamp, reservations and live ledger.
+	var fixtures:=Activity.fixture_view(minute+29) if not trainees.is_empty() else null
 	while not trainees.is_empty():
+		# Failed starts and retries also consume the frame budget.
+		if tree!=null and Time.get_ticks_usec()-started>=4000:
+			await tree.process_frame
+			started=Time.get_ticks_usec()
+			by_id=_appointment_index(c,trainees,dispatch)
+			fixtures=Activity.fixture_view(minute+29)
 		var id:=str(trainees.pop_back())
 		var p: Dictionary=by_id.get(id,{})
 		if p.is_empty(): continue
@@ -974,10 +984,13 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 		ledger.erase("training_plan_day")
 		ledger.erase("training_plan_minute")
 		if int(ledger.get("training_started_day",Activity.LifeTime.NONE))==day or int(ledger.get("training_completed_day",Activity.LifeTime.NONE))==day: continue
-		var status:=Activity.routine_status(c,p,day,minute)
+		var status:=Activity.routine_status(c,p,day,minute,false,false,false,false,fixtures)
 		var unavailable:=busy.has(id) or Activity.dm_busy(c,id,day,minute) or Activity.aim_busy(p,day,minute) or Activity.cup_overlaps(p,day,minute,Activity.LifeTime.TRAIN_MINUTES) or Activity.personal_busy(p,day,minute) or not status in ["ONLINE","OFFLINE","TRAINING"]
-		for probe in [minute+15,minute+29]:
-			if not Activity.commitment(c,p,day,probe).is_empty() or Activity.personal_busy(p,day,probe): unavailable=true
+		for offset in [15,29]:
+			# Old saves can lazily build a team plan in commitment().
+			if unavailable and Activity.commitment_probe_readonly(c,day): break
+			var probe:=minute+int(offset)
+			if not Activity.commitment(c,p,day,probe,false,false,fixtures).is_empty() or Activity.personal_busy(p,day,probe): unavailable=true
 		if unavailable:
 			var retry:=minute+60
 			var attempts:=int(ledger.get("training_retries",0))
@@ -992,9 +1005,6 @@ static func advance_personal(c: Dictionary,day: int,minute: int,excluded: Array=
 		ledger["training_started_day"]=day
 		_add_slot(finishing,minute+Activity.LifeTime.TRAIN_MINUTES,id)
 		s["training_finish_slots"]=finishing
-		if tree!=null and Time.get_ticks_usec()-started>=4000:
-			await tree.process_frame
-			started=Time.get_ticks_usec()
 	training.erase(key)
 
 static func advance_mix_fixtures(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null) -> void:

@@ -241,6 +241,16 @@ static func _snapshot_result(result: Dictionary) -> Dictionary:
 func _forget_engine(id: String) -> void:
 	simulators.erase(id)
 
+func _release_joined_group(games: Array,offset: int,last: int,played: Dictionary) -> bool:
+	# Validation rejected duplicate IDs and checked engine identity after join.
+	# Mixed and cold groups still need the regular restore/dispatch path.
+	if played.size()<last-offset: return false
+	for i in range(offset,last):
+		var id:=str(games[i]["id"])
+		if not played.has(id) or not simulators.has(id): return false
+	for i in range(offset,last): _release_view(str(games[i]["id"]))
+	return true
+
 # These copies are UI-only; worker RNG, equipment and round state remain
 # inside the original engine. UI cannot accidentally mutate worker results.
 func _play_round_group_cooperative(games: Array,offset: int,engines: Array,workers: int,tree: SceneTree,already_played: Dictionary={}) -> void:
@@ -472,10 +482,19 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# Only reuse same-poll cleanup results until the next yield. New arrivals,
 	# pending offers, replaced owners and retry scans need the full check.
 	var checked: Dictionary={}
+	# A second poll at the same timestamp still cleans the queue. It won't
+	# use a roster of prechecked candidates unless a new spawn is due.
+	var last_spawn:=int(s["last_spawn"])
+	var spawning:=last_spawn==-1 or last_spawn>absolute or absolute-last_spawn>=SPAWN_INTERVAL
+	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else {}
+	var queue_start:=Time.get_ticks_usec() if not metrics.is_empty() else 0
 	if tree != null:
-		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners,checked if dispatch!=null else null)
+		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners,checked if dispatch!=null and spawning else null)
 	else:
 		Queue.refresh(career,day,at,[],excluded,null,{},null,live_owners)
+	if not metrics.is_empty():
+		metrics["queue_us"]=int(metrics.get("queue_us",0))+Time.get_ticks_usec()-queue_start
+		metrics["queue_polls"]=int(metrics.get("queue_polls",0))+1
 	var clock_driven := bool(career.get("clock_faceit_v2",false))
 	# A poll has one immutable game timestamp. There is no room/start budget;
 	# legacy spawn_window counters may be present in saves but are not gates.
@@ -511,7 +530,8 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if p.is_empty() or Moderation.banned(career,str(owner),day): continue
 		if not is_same(checked.get(owner),p) and not Activity.can_play(career,p,day,at): continue
 		var profile := Accounts.background_profile(career,p,day,aliases,at) if clock_driven or contracts.has(owner) or career.get("darknet_service",{}).get("npc_helpers",{}).has(owner) else Accounts.primary_profile(p)
-		if profile.is_empty() or Moderation.banned(career,str(profile["id"]),day): continue
+		# Only another account needs its own ban lookup.
+		if profile.is_empty() or (profile["id"]!=owner and Moderation.banned(career,str(profile["id"]),day)): continue
 		if DarknetDuo.loan(profile):
 			duo_loans.append(profile)
 			continue
@@ -555,11 +575,13 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# seat. A fresh entry cannot participate until its first real poll.
 	if candidates.size()+duo_loans.size()<10: return
 	var ready := {}
-	for row in candidates+duo_loans:
-		var entry: Dictionary=entry_view.get(Accounts.owner_id(str(row.id)),{})
-		var age:=absolute-int(entry.get("since",absolute))
-		if age>=SPAWN_INTERVAL and age<Queue.MAX_WAIT_MINUTES and int(entry.get("until",0))>absolute:
-			ready[Accounts.owner_id(str(row.id))]=true
+	for pool in [candidates,duo_loans]:
+		for row in pool:
+			var owner:=Accounts.owner_id(str(row.id))
+			var entry: Dictionary=entry_view.get(owner,{})
+			var age:=absolute-int(entry.get("since",absolute))
+			if age>=SPAWN_INTERVAL and age<Queue.MAX_WAIT_MINUTES and int(entry.get("until",0))>absolute:
+				ready[owner]=true
 	if ready.size()<10: return
 	var attempts := 0
 	var attempted: Dictionary = {}
@@ -1028,6 +1050,10 @@ static func _confirmed_owner_index(career: Dictionary, result: Dictionary, dispa
 	return dispatch.by_id
 
 func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [], tree: SceneTree = null, dispatch: Variant = null) -> void:
+	# Elapsed wall times include cooperative waits. Queue is nested in ensure.
+	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else {}
+	var trace:=not metrics.is_empty()
+	var phase_us:=Time.get_ticks_usec() if trace else 0
 	var early:=_early_round
 	# Matchmaking at the start boundary uses only persisted rooms and
 	# career data. It never consults a running engine. Let the independent
@@ -1038,6 +1064,9 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree,dispatch)
 	else:
 		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440)
+	if trace:
+		metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
+		phase_us=Time.get_ticks_usec()
 	# Always join (also on pause or close) before validation, engine
 	# access or publication. Preserve the original order of settlements.
 	if not early.is_empty():
@@ -1045,6 +1074,9 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		_early_round={}
 	var already_played:=_validate_early_round(early,s,start,minutes,tree!=null and parallel_rounds)
 	var slice_started := Time.get_ticks_usec()
+	if trace:
+		metrics["join_validate_us"]=int(metrics.get("join_validate_us",0))+slice_started-phase_us
+		metrics["early_rooms"]=int(metrics.get("early_rooms",0))+already_played.size()
 	# Short clock steps need no roster DispatchIndex, but worker waits
 	# still pump actual frames. Observe them without changing any budget.
 	var fallback_frame_us: Array[int] = [0]
@@ -1061,6 +1093,9 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		s["carry"] = 0
 		var active: Array = s["active"]
 		var recent: Array = s["recent"]
+		if trace:
+			phase_us=Time.get_ticks_usec()
+			metrics["room_rounds"]=int(metrics.get("room_rounds",0))+active.size()
 		var round_games := active.duplicate()
 		var generation := dedicated_coordinator and Scheduler.generation_coordinator()
 		var workers := Scheduler.worker_budget(OS.get_processor_count(),round_games.size(),int(ProjectSettings.get_setting("threading/worker_pool/max_threads",-1)),round_worker_limit,generation) if parallel_rounds and (dedicated_coordinator or OS.get_thread_caller_id()==OS.get_main_thread_id()) else 1
@@ -1091,7 +1126,10 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 				slice_started = Time.get_ticks_usec()
 			var last := cursor
 			var engines: Array = []
-			if tree!=null and (parallel_rounds or last-offset==1):
+			if tree!=null and _release_joined_group(round_games,offset,last,already_played):
+				# Publication below still visits every engine in the original order.
+				settlement_index.clear()
+			elif tree!=null and (parallel_rounds or last-offset==1):
 				# Small groups retain their original ordering but replay may still
 				# be expensive. Join worker completion cooperatively.
 				engines=await _prepare_round_group_cooperative(round_games,offset,last,workers,tree,already_played)
@@ -1110,6 +1148,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 				if engines.is_empty() and not already_played.has(str(game["id"])) and not match_engine.finished: match_engine.play_round()
 				game["rounds"] = match_engine.result["rounds"].size()
 				if match_engine.finished:
+					var settlement_start:=Time.get_ticks_usec() if trace else 0
 					var ended := start+elapsed
 					var began := int(game.get("started_at",ended-1))
 					var played_day := floori(float(began)/1440.0)+1
@@ -1120,7 +1159,9 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 							for person in career["faceit_players"]:
 								settlement_index[person["id"]]=person
 						owners=settlement_index
-					if not World.settle_live(career,match_engine.result,played_day,end_minute,owners,int(game.get("started_at",Activity.LifeTime.NONE))):
+					var accepted:=World.settle_live(career,match_engine.result,played_day,end_minute,owners,int(game.get("started_at",Activity.LifeTime.NONE)))
+					if trace: metrics["settle_us"]=int(metrics.get("settle_us",0))+Time.get_ticks_usec()-settlement_start
+					if not accepted:
 						# Preserve the room for diagnosis rather than count an unapplied result.
 						var recovery: Array = Schema.dictionary_rows(s.get("recovery_rooms",[]))
 						var rejected:=game.duplicate(true)
@@ -1139,12 +1180,16 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 					while recent.size() > RECENT_LIMIT:
 						var old: Dictionary = recent.pop_back()
 						_forget_engine(str(old["id"]))
+		if trace:
+			metrics["rounds_us"]=int(metrics.get("rounds_us",0))+Time.get_ticks_usec()-phase_us
+			phase_us=Time.get_ticks_usec()
 		already_played.clear()
 		var now := start + elapsed
 		if tree != null:
 			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)
 		else:
 			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440)
+		if trace: metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
 	if mark_frame.is_valid() and is_instance_valid(tree) and tree.process_frame.is_connected(mark_frame):
 		tree.process_frame.disconnect(mark_frame)
 

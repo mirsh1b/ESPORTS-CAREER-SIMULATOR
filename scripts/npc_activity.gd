@@ -471,10 +471,12 @@ static func rating_reaction(p: Dictionary, day: int) -> String:
 static func monthly_ladder_interest(p: Dictionary,kind: String,day: int,minute: int) -> bool:
 	return _ladder_interest(p,kind,day,"monthly-ladder/%d"%floori(float(minute)/15.0))
 
-static func _ladder_interest(p: Dictionary,kind: String,day: int,salt: String,athlete: Variant=null,prefix: String="") -> bool:
+static func _ladder_interest(p: Dictionary,kind: String,day: int,salt: String,athlete: Variant=null,prefix: String="",prepared_roll: int=-1) -> bool:
 	if day<1 or kind in PRO_KINDS or (Athlete.is_athlete(p) if athlete==null else bool(athlete)) or bool(p.get("faceit_no_account",false)) or p.has("retired_day") or bool(p.get("retired",false)): return false
-	if personal_roll(p,"ladder-interest",100)>=65: return false
-	var roll:=life_roll(p,day,salt,100,prefix)
+	var roll:=prepared_roll
+	if roll<0:
+		if personal_roll(p,"ladder-interest",100)>=65: return false
+		roll=life_roll(p,day,salt,100,prefix)
 	if roll>=12: return false
 	return roll<6 or Dates.month_bounds(day).y-day<7
 
@@ -490,6 +492,7 @@ static func ranked_time_factor(minute: int) -> float:
 # to a live player across queue yields or cache a decision to join.
 class RankedWindow:
 	var arrivals: Dictionary = {}
+	var monthly_rolls: Dictionary = {}
 	var day: int
 	var minute: int
 	var time_factor: float
@@ -523,7 +526,7 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 	window.ladder="ladder-life/"+tick
 	window.arrival="ranked-arrival/"+tick
 	window.day_suffix="/%d/"%day
-	if day>1:
+	if day>=1:
 		var cache: Variant=_memo_cache("ranked")
 		if cache is Dictionary:
 			window.memoized=true
@@ -537,7 +540,7 @@ static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,h
 	habit.kind=kind
 	habit.reaction=reaction
 	habit.native_daily=native_daily_enabled
-	if not id.is_empty(): habit.seeded_faceit_trait=LifePhase.seeded_faceit_trait(id)
+	if day>1 and not id.is_empty(): habit.seeded_faceit_trait=LifePhase.seeded_faceit_trait(id)
 	# Native daily data already contains all three deterministic terms.
 	# Keep the original operation order when applying live modifiers below.
 	var native := _native_day(p,day,kind) if native_daily_enabled else PackedFloat64Array()
@@ -630,7 +633,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var athlete:=Athlete.DATA.has(id)
 	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
-	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix):
+	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix,int(window.monthly_rolls.get(id,-1))):
 		var ladder_roll:=life_roll(p,day,window.ladder,100,prefix)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
 		session=ranked_session_scale(p,day,minute)
@@ -660,10 +663,11 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if marathon_today:
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
-	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return life_roll(p,day,window.arrival,100,prefix)<clampi(roundi(chance),3,85)
-	# No artificial minimum probability: a person can genuinely lose interest.
 	var roll:=int(window.arrivals.get(id,-1))
 	if roll<0: roll=life_roll(p,day,window.arrival,10000,prefix)
+	# The introductory rule uses the same mixed bits modulo 100.
+	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return roll%100<clampi(roundi(chance),3,85)
+	# No artificial minimum probability: a person can genuinely lose interest.
 	# Defer the window lookup until the original roll could actually win.
 	var threshold:=clampf(chance*100.0*preference,0.0,8500.0)
 	if roll>=roundi(threshold): return false

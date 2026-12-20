@@ -46,6 +46,7 @@ const MemoryDMArt=preload("res://scripts/dm_loadout_art.gd")
 var memory_watch: MemoryWatch
 const Respect = preload("res://scripts/player_respect.gd")
 
+const CareerAction = preload("res://scripts/career/match_action.gd")
 const ProLiveUI = preload("res://scripts/pro_live_match_ui.gd")
 
 const CyberDesign = preload("res://scripts/cyber_design.gd")
@@ -3066,139 +3067,75 @@ func _career_action(action: String, tag: String = "") -> void:
 		if not await clock_idle.await_idle_clock_boundary(): return
 	if match_busy or activity_busy:
 		return
-	if action in ["sign","official","renew","loan"] and not ProCareer.profile_link_ready(career):
-		_open_pro_link_setup()
-		return
-	if action == "amateur_map":
-		var amateur: Dictionary = ContractData.state(career)["amateur"]
-		if not ProCareer.AmateurRoster.match_reason(career).is_empty() or int(career["day"]) < int(amateur["next_day"]):
-			return
-	if action in ["trial_match","official"]:
-		var kind: String="TRIAL" if action=="trial_match" else "OFFICIAL"
-		var ps := ContractData.state(career)
-		var deal: Dictionary=ps["trial"] if action=="trial_match" else ps["contract"]
-		if deal.is_empty() or (action=="trial_match" and bool(deal.get("offer",false))) or (action=="official" and int(ps["bench_since"])>0):
-			return
-		if not Calendar.begin(career,kind):
-			return
-		var start := Calendar.stamp(career)
-		var session: Dictionary=ProCareer.prepare_live(career,action=="trial_match",-1,true)
-		if session.is_empty():
-			Calendar.cancel_match_start(career)
-			ProCareer.note(career,"No available lineup at this time. Try again later.")
+	var command := CareerAction.new()
+	match command.execute(career, action, tag):
+		CareerAction.Outcome.LINK_REQUIRED:
+			_open_pro_link_setup()
+		CareerAction.Outcome.TEAM_UNAVAILABLE:
+			CareerModal.notice(self,"Команда не создана","Нужно от 10 матчей на основном аккаунте, название из 2–24 символов и четыре доступных друга.")
+		CareerAction.Outcome.NO_LINEUP:
 			_finish_activity()
-			return
-		_leave_party_for_activity()
-		pro_live_session=session
-		pro_live_stage="PRE-MATCH"
-		pro_live_skip_requested=false
-		activity_return_page="CAREER"
-		activity_busy=true
-		activity_name=kind
-		activity_progress=0
-		_show_page("PRO_LIVE")
-		await get_tree().create_timer(0.65).timeout
-		var simulator: Variant=session["simulator"]
-		var format_version := MatchFormat.version_of(simulator.result)
-		var half_rounds := MatchFormat.half(format_version)
-		while not bool(simulator.finished):
-			var completed_rounds: int=simulator.result.get("rounds",[]).size()
-			if completed_rounds==half_rounds or MatchFormat.overtime_reset(completed_rounds,format_version):
-				pro_live_stage="HALFTIME · SIDE SWITCH" if completed_rounds==half_rounds else "OVERTIME · SIDE SWITCH"
-				ProLiveUI.refresh(self,page_container,pro_live_session,pro_live_stage)
-				if not pro_live_skip_requested:
-					await get_tree().create_timer(0.7).timeout
-			pro_live_stage="LIVE · ROUND %d" % (completed_rounds+1)
-			ProLiveUI.refresh(self,page_container,pro_live_session,pro_live_stage)
-			if not pro_live_skip_requested:
-				await get_tree().create_timer(0.24*maxf(0.1,match_pacing_scale)).timeout
-			if not is_inside_tree():
-				return
-			simulator.play_round()
-			var played_rounds: int=simulator.result.get("rounds",[]).size()
-			pro_live_stage="LIVE · ROUND %d" % played_rounds
-			ProLiveUI.refresh(self,page_container,pro_live_session,pro_live_stage)
-			if not pro_live_skip_requested:
-				await get_tree().create_timer(0.34*maxf(0.1,match_pacing_scale)).timeout
-		if not is_inside_tree():
-			return
-		pro_live_stage="FINAL"
-		ProLiveUI.refresh(self,page_container,pro_live_session,pro_live_stage)
-		if not ProCareer.finish_live(career,pro_live_session,false):
-			var rejected: Array = career.get("recovery_pro_results",[]) if career.get("recovery_pro_results",[]) is Array else []
-			rejected.append({"day":int(career.get("day",1)),"tag":str(pro_live_session.get("tag","")),"trial":bool(pro_live_session.get("trial_match",false)),"result":simulator.result.duplicate(true),"reason":"PRO_SETTLEMENT_REJECTED"})
-			career["recovery_pro_results"]=rejected
-			activity_busy=false
-			activity_name=""
-			pro_live_session={}
-			pro_live_stage=""
-			Calendar.cancel_match_start(career)
-			ProCareer.note(career,"Матч не засчитан. Результат оставлен в памяти для диагностики.")
+		CareerAction.Outcome.AMATEUR:
+			await _timed_activity(command.kind, command.duration)
+			command.record_elapsed()
+			_finish_activity()
+		CareerAction.Outcome.LIVE:
+			await _show_pro_match(command)
+		CareerAction.Outcome.SAVE:
+			var saved := SaveManager.stage_career(career)
 			_show_page("CAREER")
-			_finish_activity()
-			return
-		var duration:=int(ProCareer.state(career).get("last_manual_duration",60))
-		var participants: Array=session.get("participant_ids",[])
-		if duration>0:
-			await _advance_clock(duration,true,participants,true)
-		Calendar.record(career,kind,start,str(deal.get("tag","")))
+			if not saved:
+				page_container.add_child(_label("Не удалось сохранить прогресс. Он пока только в памяти.", 13, RED, true))
+
+
+func _show_pro_match(command: CareerAction) -> void:
+	_leave_party_for_activity()
+	pro_live_session = command.session
+	pro_live_stage = "PRE-MATCH"
+	pro_live_skip_requested = false
+	activity_return_page = "CAREER"
+	activity_busy = true
+	activity_name = command.kind
+	activity_progress = 0
+	_show_page("PRO_LIVE")
+	await get_tree().create_timer(0.65).timeout
+	while not command.finished():
+		var completed := command.completed_rounds()
+		var pause := command.intermission(completed)
+		if pause != CareerAction.Intermission.NONE:
+			_refresh_pro_stage("HALFTIME · SIDE SWITCH" if pause == CareerAction.Intermission.HALFTIME else "OVERTIME · SIDE SWITCH")
+			if not pro_live_skip_requested:
+				await get_tree().create_timer(0.7).timeout
+		_refresh_pro_stage("LIVE · ROUND %d" % (completed + 1))
+		if not pro_live_skip_requested:
+			await get_tree().create_timer(0.24 * maxf(0.1, match_pacing_scale)).timeout
+		if not is_inside_tree(): return
+		command.play_round()
+		_refresh_pro_stage("LIVE · ROUND %d" % command.completed_rounds())
+		if not pro_live_skip_requested:
+			await get_tree().create_timer(0.34 * maxf(0.1, match_pacing_scale)).timeout
+	if not is_inside_tree(): return
+	_refresh_pro_stage("FINAL")
+	if command.settle_live():
+		if command.duration > 0:
+			await _advance_clock(command.duration, true, command.participants, true)
+		command.record_elapsed()
 		if not pro_live_skip_requested:
 			await get_tree().create_timer(1.0).timeout
-		pro_live_session={}
-		pro_live_stage=""
-		pro_live_skip_requested=false
-		activity_busy=false
-		activity_name=""
-		activity_progress=0
-		activity_return_page=""
-		_show_page("CAREER")
-		_finish_activity()
-		return
-	match action:
-		"dynamic_goal":
-			DynamicCareer.choose_goal(career, tag)
-		"transfer_request":
-			DynamicCareer.request_transfer(career)
-		"transfer_withdraw":
-			DynamicCareer.withdraw_request(career)
-		"trial":
-			ProCareer.start_trial(career, tag)
-		"sign":
-			ProCareer.sign(career, tag)
-		"coach_support":
-			ProCareer.coach_talk(career,true)
-		"coach_conflict":
-			ProCareer.coach_talk(career,false)
-		"loan":
-			ProCareer.loan(career,tag)
-		"negotiate_salary":
-			ProCareer.negotiate(career,tag,115,100)
-		"negotiate_bonus":
-			ProCareer.negotiate(career,tag,100,125)
-		"amateur_create":
-			if not ProCareer.create_amateur(career,tag):
-				CareerModal.notice(self,"Команда не создана","Нужно от 10 матчей на основном аккаунте, название из 2–24 символов и четыре доступных друга.")
-				return
-		"amateur_map":
-			if not Calendar.begin(career,"OFFICIAL"):
-				return
-			var start := Calendar.stamp(career)
-			if ProCareer.amateur_match(career,-1,true):
-				await _timed_activity("AMATEUR CUP",int(ContractData.state(career).get("last_manual_duration",60)))
-				Calendar.record(career,"AMATEUR CUP",start)
-			else:
-				Calendar.cancel_match_start(career)
-				ProCareer.note(career,"No available lineup at this time. Try again later.")
-			_finish_activity()
-			return
-		"decline":
-			ProCareer.decline(career)
-		"renew":
-			ProCareer.renew(career)
-	var saved := SaveManager.stage_career(career)
+		pro_live_skip_requested = false
+		activity_progress = 0
+		activity_return_page = ""
+	pro_live_session = {}
+	pro_live_stage = ""
+	activity_busy = false
+	activity_name = ""
 	_show_page("CAREER")
-	if not saved:
-		page_container.add_child(_label("Не удалось сохранить прогресс. Он пока только в памяти.", 13, RED, true))
+	_finish_activity()
+
+
+func _refresh_pro_stage(stage: String) -> void:
+	pro_live_stage = stage
+	ProLiveUI.refresh(self, page_container, pro_live_session, stage)
 
 
 func _career_button(parent: Control, title: String, action: String, tag: String = "", accent: bool = false) -> void:

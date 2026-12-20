@@ -1,6 +1,4 @@
-[gd_resource type="Theme" load_steps=10 format=3]
-
-[ext_resource type="FontFile" path="res://assets/career_home/inter/Inter_400Regular.ttf" id="inter"]
+[gd_resource type="Theme" load_steps=9 format=3]
 
 [sub_resource type="StyleBoxFlat" id="base"]
 content_margin_left = 5.0
@@ -136,7 +134,6 @@ corner_radius_bottom_left = 5
 corner_radius_bottom_right = 5
 
 [resource]
-default_font = ExtResource("inter")
 default_font_size = 17
 TooltipLabel/font_sizes/font_size = 18
 PopupMenu/font_sizes/font_size = 16

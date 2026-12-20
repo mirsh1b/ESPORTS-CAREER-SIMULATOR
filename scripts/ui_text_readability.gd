@@ -180,6 +180,11 @@ static func apply_theme(theme: Theme) -> void:
 	theme.set_font_size("title_font_size","Window",BODY)
 
 func _ready() -> void:
+	# Godot opens the project theme before the first font import. Set Inter
+	# on that shared resource when the UI starts, before building controls.
+	var fallback := load("res://themes/navy_fallback.tres") as Theme
+	if fallback != null and fallback.default_font == null:
+		fallback.default_font = REGULAR
 	_small=get_window().size.y<SMALL_HEIGHT
 	get_window().size_changed.connect(_resize_type)
 	get_tree().node_added.connect(_on_node_added)

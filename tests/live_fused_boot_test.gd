@@ -94,6 +94,7 @@ func _run() -> void:
 	await Live.new()._prepare_round_group_cooperative(overlap,0,2,4,self,overlap_ready)
 	_check(overlap_ready.is_empty(),"actual restore path did not preplay overlapping reservations")
 	await _early()
+	await _mixed_early()
 	_check_band()
 	_check_growth()
 	Live.Cuda.mode=mode
@@ -139,6 +140,36 @@ func _early() -> void:
 	for room in rooms: room.seed+=1
 	_check(stale._validate_early_round(early,career.live_faceit,12,3,true).is_empty(),"changed seeds invalidate work")
 	_check(stale.simulators.is_empty() and stale._restoring_ids.is_empty() and stale._round_views.is_empty(),"rejected jobs leave no views")
+
+func _mixed_early() -> void:
+	if Live.Scheduler.capacity()<2: return
+	var live:=Live.new()
+	live.early_boot=true
+	live.fuse_zero_round_boot=true
+	live.balance_cpu_jobs=true
+	live.round_worker_limit=3
+	for warm in [1,5]:
+		var rooms: Array=[]
+		for i in warm+2:
+			var room:=_room(40+warm*10+i,3 if i<warm else 0,Match.ROUND_BALANCE_VERSION)
+			rooms.append(room)
+			if i<warm: live.engine(room)
+		var c:={"live_faceit":{"active":rooms},"_calendar_checkpoint_inflight":true}
+		var before:=var_to_bytes(rooms)
+		live.begin_segment_round(c,9,3)
+		var early:=live._early_round
+		_check(not early.is_empty(),"mixed submission")
+		if early.is_empty(): return
+		await Live.Scheduler.finish_cooperative(early.handle,self)
+		var accepted:=live._validate_early_round(early,c.live_faceit,9,3,true)
+		live._early_round={}
+		_check(accepted.size()==early.rooms.size() and var_to_bytes(rooms)==before,"every mixed slot joined without publication")
+		for room in rooms:
+			if not accepted.has(room.id): continue
+			var reference:=Live.new().engine(room)
+			reference.play_round()
+			_check(var_to_bytes(_state(reference))==var_to_bytes(_state(live.engine(room))),"mixed board and RNG")
+			live._release_view(room.id)
 
 func _check_band() -> void:
 	var rows: Array=[]

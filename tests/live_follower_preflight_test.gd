@@ -45,7 +45,24 @@ func _match(fixture: int) -> Dictionary:
 		board.append({"id":ids[i],"rating":rating,"team":int(i>=5),"rating_model_version":1+(i+fixture)%2})
 	return {"scoreboard":board,"round_count":11 if fixture%11==0 else 21+fixture%14,"won":fixture%2==0,"seed":32597+fixture*57351}
 
+func _check_positions() -> void:
+	if not ClassDB.class_exists(&"NRNativeCoreV1"): return
+	var c:=_career(false)
+	var wanted:={"you":true,"npc_0003":true,"npc_0021":true,"npc_alt_0004_1":true,
+		"npc_alt_0021_1":true,"npc_0009":true,"npc_1494":true,"missing":true}
+	for i in [0,1,299,300,301,1495]:
+		for j in 1495:
+			c.faceit_players[j].elo=2200.0 if j<i else 2000.0
+		c.elo=2000
+		var fast: Variant=Followers._live_ranks(c,wanted)
+		_check(fast is Dictionary and var_to_bytes(fast)==var_to_bytes(Followers._match_ranks_for(c,wanted)),"rank ties and cutoff %d"%i)
+	c.faceit_players[8].elo=2200.5
+	_check(Followers._live_ranks(c,wanted)==null,"fractional legacy rating falls back")
+	_check(Followers._live_ranks(_career(true),wanted)==null,"duplicate wanted ID falls back")
+	_check(Followers._live_ranks({"faceit_players":[]},{"absent":true})=={},"missing player")
+
 func _run() -> void:
+	_check_positions()
 	var previous:=Followers.live_preflight_enabled
 	Followers.live_preflight_enabled=true
 	var new_edges:=0

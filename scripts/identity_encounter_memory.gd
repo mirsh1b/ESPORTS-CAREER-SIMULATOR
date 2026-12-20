@@ -31,6 +31,19 @@ static func _settled(row: Dictionary) -> bool:
 static func _refs(raw: Variant) -> Array:
 	return Refs.normalize(raw)
 
+# Only used synchronously inside remember_settled. The two consumers
+# read teammate evidence, never opponents. Share the authenticated rows
+# for reading and copy each compact sample before storing it in a diary.
+static func _team_view(prepared: Dictionary,observer: String) -> Dictionary:
+	var own: String=prepared["operators"].get(observer,"")
+	if own.is_empty(): return {}
+	var source: Dictionary=prepared["accounts"]
+	var side: int=source[own]["team"]
+	var teammates: Dictionary={}
+	for uid in source:
+		if uid!=own and source[uid]["team"]==side: teammates[uid]=source[uid]
+	return {"accounts":teammates,"map":prepared["map"],"own_team":side}
+
 # Called after archive Elo recording, never on a reservation or preview. A
 # single match is authenticated once, then remembered by exactly its ten
 # physical participants. No roster scan, owner lookup or additional RNG.
@@ -68,6 +81,7 @@ static func remember_settled(c: Dictionary,event: String) -> bool:
 	var decoded: Dictionary={}
 	decoded[event]=prepared
 	var has_dialogue:=_dict(archive.get("dialogue_by_match")).has(event)
+	var compact_rows: Dictionary={}
 	var root: Variant=c.get(FIELD,{})
 	if not root is Dictionary or root.is_read_only(): return false
 	var changed:=false
@@ -82,8 +96,8 @@ static func remember_settled(c: Dictionary,event: String) -> bool:
 		if not event in old and event in next and (prior_refs.is_empty() or int(event)>int(prior_refs[-1])):
 			# The projection is private to this observer and is reused for
 			# both their familiar teammate and communication observations.
-			var view:=Encounters._observer_view(prepared,str(observer))
-			_compare_encounters(c,str(observer),event,prior_refs,int(day),archive,local,view,decoded)
+			var view:=_team_view(prepared,str(observer))
+			_compare_encounters(c,str(observer),event,prior_refs,int(day),archive,local,view,decoded,compact_rows)
 			if has_dialogue:
 				_remember_replies(c,local,str(observer),event,int(day),view)
 		local[BRANCH]=next
@@ -110,7 +124,7 @@ static func _sample_dates(days: Dictionary,first: int,past_end: int) -> Array:
 # Compare actual teammates against at least three earlier observations of
 # the same stable account. No operator comparison or hidden skill input.
 # A normal change of form or role can create the same weak clues.
-static func _compare_encounters(c: Dictionary,observer: String,event: String,old: Array,day: int,archive: Dictionary,local: Dictionary,current: Dictionary,decoded: Dictionary) -> void:
+static func _compare_encounters(c: Dictionary,observer: String,event: String,old: Array,day: int,archive: Dictionary,local: Dictionary,current: Dictionary,decoded: Dictionary,compact_rows: Dictionary={}) -> void:
 	if current.is_empty(): return
 	var targets: Dictionary={}
 	for uid in current["accounts"]:
@@ -172,7 +186,8 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		var retained_events: Dictionary=retained["events"]
 		var samples: Dictionary=targets[uid]
 		var now: Dictionary=current["accounts"][uid]
-		var compact:=_compact_sample(now,day)
+		if not compact_rows.has(uid): compact_rows[uid]=_compact_sample(now,day)
+		var compact: Dictionary=compact_rows[uid].duplicate()
 		if compact.is_empty(): continue
 		compact["map"]=current["map"]
 		compact["event"]=event

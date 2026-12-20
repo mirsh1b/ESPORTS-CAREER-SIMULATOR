@@ -157,7 +157,7 @@ func _stage_view(id: String,sim: Simulator) -> RoundView:
 # already reserved for this exact boundary can share worker *slots*. Require
 # separate engine objects, unique room IDs and disjoint physical owners;
 # any ambiguous, human, legacy or CUDA job gets the ordinary scheduler path.
-static func _cpu_shard_count(rooms: Array,engines: Array,workers: int) -> int:
+static func _cpu_shard_count(rooms: Array,engines: Array,workers: int,owners_checked: bool=false) -> int:
 	var count:=engines.size()
 	if workers<2 or count<=workers or count>workers*6 or rooms.size()!=count:
 		return count
@@ -186,10 +186,11 @@ static func _cpu_shard_count(rooms: Array,engines: Array,workers: int) -> int:
 				if not player is Dictionary or not player.get("id") is String: return count
 				var account: String=player["id"]
 				var row: Variant=board[side*5+member]
-				var owner:=Accounts.owner_id(account)
-				if owner.is_empty() or owner=="you" or owners.has(owner) or not row is Dictionary or row.get("id")!=account:
-					return count
-				owners[owner]=true
+				if not row is Dictionary or row.get("id")!=account: return count
+				if not owners_checked:
+					var owner:=Accounts.owner_id(account)
+					if owner.is_empty() or owner=="you" or owners.has(owner): return count
+					owners[owner]=true
 	return workers
 
 static func _cpu_shard_span(index: int,rounds: int,slots: int) -> Vector2i:
@@ -211,18 +212,20 @@ class JobCursor:
 		lock.unlock()
 		return value
 
-func _round_jobs(rooms: Array,engines: Array,workers: int,play: Callable) -> Dictionary:
+func _round_jobs(rooms: Array,engines: Array,workers: int,play: Callable,owners_checked: bool=false) -> Dictionary:
 	var count:=engines.size()
 	var slots:=count
 	# GPU admission uses per-round workers to make packets discoverable and
 	# must not be changed by this CPU optimization.
 	if coalesce_cpu_rounds and (wide_cpu_shards or count<=workers*3) and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT)):
-		slots=_cpu_shard_count(rooms,engines,workers)
+		slots=_cpu_shard_count(rooms,engines,workers,owners_checked)
 	if slots==count: return {"count":count,"play":play}
 	_cpu_shard_groups+=1
 	_cpu_shard_rounds+=count
 	_cpu_shard_slots+=slots
-	if balance_cpu_jobs and count>workers*3:
+	# A boot on a slot can outlast several ordinary rounds. Keep the
+	# same independent-room validation for small and large groups.
+	if balance_cpu_jobs:
 		var cursor:=JobCursor.new()
 		var balanced:=func(_slot: int):
 			var index:=cursor.take()
@@ -353,7 +356,11 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 	var tickets: Array=[]
 	var limit:=int(ProjectSettings.get_setting("threading/worker_pool/max_threads",-1))
 	var workers:=Scheduler.worker_budget(OS.get_processor_count(),engines.size()+cold.size(),limit,round_worker_limit)
-	if not cold.is_empty() and workers>1 and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT)) and _unique_cold_boot_reservations(rooms):
+	# A successful cold reservation check covered every warm room too.
+	# Until submission there is no yield or edit to any reserved roster.
+	# Still check engine identity and scoreboard alignment independently.
+	var owners_checked:=not cold.is_empty() and workers>1 and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT)) and _unique_cold_boot_reservations(rooms)
+	if owners_checked:
 		Simulator.RoleSystem.warm_cache()
 		for room in cold:
 			if Time.get_ticks_usec()-capture_started>=4000: break
@@ -371,14 +378,19 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		sim.cuda_batch_scope=2
 		if not sim.finished: sim.play_round()
 		sim.cuda_batch_scope=0
-	var jobs:=_round_jobs(selected_rooms,engines,workers,play)
+	var jobs:=_round_jobs(selected_rooms,engines,workers,play,owners_checked)
 	if not tickets.is_empty():
 		var warm: Callable=jobs["play"]
 		var warm_count:=int(jobs["count"])
 		# Do not wrap a rejected/legacy shard layout into larger jobs.
 		var slots:=maxi(warm_count,mini(workers,warm_count+tickets.size()))
+		# When the warm set does not occupy all workers, start new
+		# rooms on the unused slots first. Keep every accepted ticket
+		# and every independent warm job assigned exactly once.
+		var spare:=slots-warm_count if balance_cpu_jobs else 0
 		var combined:=func(slot: int):
-			for i in range(slot,tickets.size(),slots):
+			var first: int=posmod(slot+spare,slots)
+			for i in range(first,tickets.size(),slots):
 				var ticket: Dictionary=tickets[i]
 				var sim:=_start_engine(ticket,true)
 				if not sim.owned_live_context or sim.finished: continue
@@ -1195,9 +1207,11 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 	# Always join (also on pause or close) before validation, engine
 	# access or publication. Preserve the original order of settlements.
 	if not early.is_empty():
+		var first_frame:=Engine.get_process_frames() if trace else 0
 		await Scheduler.finish_cooperative(early["handle"],tree)
 		if trace:
 			var joined:=Time.get_ticks_usec()
+			metrics["wait_frames"]=int(metrics.get("wait_frames",0))+Engine.get_process_frames()-first_frame
 			var last_done:=phase_us
 			for clock in early.get("clocks",[]): last_done=maxi(last_done,clock.finished_us)
 			metrics["wait_early_us"]=int(metrics.get("wait_early_us",0))+joined-phase_us

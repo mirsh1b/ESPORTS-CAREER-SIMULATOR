@@ -14,20 +14,40 @@ static func _valid_row(row: Dictionary) -> bool:
 		if row.has(key) and not RatingV2.valid_count(row[key],limit): return false
 	return true
 
-static func _add(s: Dictionary,row: Dictionary) -> void:
+# One per accepted 5v5 board. Batch._valid_result verified the score,
+# rounds and rules. Historical rows still parse their own recorded scores.
+class LiveTotals:
+	var rounds_won: Array[int]
+	var scores: Array[String]
+	var overtime: int
+
+	func _init(result: Dictionary) -> void:
+		rounds_won=[int(result["our_score"]),int(result["enemy_score"])]
+		scores=["%d:%d"%[rounds_won[0],rounds_won[1]],"%d:%d"%[rounds_won[1],rounds_won[0]]]
+		overtime=int(result["rounds"].size()>MatchFormat.regulation(MatchFormat.version_of(result)))
+
+static func _add(s: Dictionary,row: Dictionary,live: LiveTotals=null) -> void:
 	if not _valid_row(row): return
 	var map_name:=str(row["map"])
 	if map_name.is_empty(): return
 	var bucket: Dictionary=s["map_stats"].get(map_name,{})
-	var scores:=str(row.get("score","")).split(":")
-	var won_rounds:=int(scores[0]) if scores.size()==2 and scores[0].is_valid_int() and scores[1].is_valid_int() and int(scores[0])>=0 and int(scores[1])>=0 and int(scores[0])+int(scores[1])==int(row["rounds"]) else 0
+	var won_rounds:=0
+	var overtime:=0
+	if live!=null:
+		won_rounds=live.rounds_won[int(row["team"])]
+		overtime=live.overtime
+	else:
+		var scores:=str(row.get("score","")).split(":")
+		if scores.size()==2 and scores[0].is_valid_int() and scores[1].is_valid_int() and int(scores[0])>=0 and int(scores[1])>=0 and int(scores[0])+int(scores[1])==int(row["rounds"]):
+			won_rounds=int(scores[0])
+		overtime=int(int(row["rounds"])>MatchFormat.regulation(MatchFormat.version_of(row)))
 	for b in [s["stats_totals"],bucket]:
 		RatingV2.record_rating(b,row)
 		b["matches"]=int(b.get("matches",0))+1
 		b["wins"]=int(b.get("wins",0))+int(bool(row["won"]))
 		b["rounds"]=int(b.get("rounds",0))+int(row["rounds"])
 		b["round_wins"]=int(b.get("round_wins",0))+won_rounds
-		b["overtimes"]=int(b.get("overtimes",0))+int(int(row["rounds"])>MatchFormat.regulation(MatchFormat.version_of(row)))
+		b["overtimes"]=int(b.get("overtimes",0))+overtime
 		for key in COUNTERS: b[key]=int(b.get(key,0))+int(row.get(key,0))
 		b["rating_sum"]=float(b.get("rating_sum",0.0))+float(row["rating"])
 		b["best_kills"]=maxi(int(b.get("best_kills",0)),int(row["kills"]))
@@ -46,9 +66,9 @@ static func snapshot(record: Dictionary) -> Dictionary:
 		if row.has("won"): s["streak"]=maxi(0,int(s["streak"]))+1 if bool(row["won"]) else mini(0,int(s["streak"]))-1
 	return s
 
-static func record_match(record: Dictionary,entry: Dictionary,delta: int) -> void:
+static func record_match(record: Dictionary,entry: Dictionary,delta: int,live: LiveTotals=null) -> void:
 	var s:=snapshot(record)
-	_add(s,entry)
+	_add(s,entry,live)
 	if entry.has("won"): s["streak"]=maxi(0,int(s["streak"]))+1 if bool(entry["won"]) else mini(0,int(s["streak"]))-1
 	if record.has("faceit_account_payload"):
 		var payload: Dictionary=record["faceit_account_payload"]

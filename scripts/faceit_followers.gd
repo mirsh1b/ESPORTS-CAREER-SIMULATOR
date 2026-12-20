@@ -231,6 +231,29 @@ static func observe(c: Dictionary,result: Dictionary,eligible: Dictionary,day: i
 				gained.append(source_id)
 	return gained
 
+static var native_live_ranks:=OS.get_environment("NR_LIVE_NATIVE_RANKS")!="0"
+
+# Keep the reference rank lookup for legacy accounts, duplicate target IDs
+# and old native modules. No rating or eligibility survives this call.
+static func _live_ranks(c: Dictionary,wanted: Dictionary) -> Variant:
+	if wanted.is_empty() or wanted.size()>10 or not ClassDB.class_exists(&"NRNativeCoreV1") or not ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_ranks_v1"): return null
+	var ids:=wanted.keys()
+	var slots: Dictionary={}
+	for i in ids.size(): slots[ids[i]]=i
+	var extra: Array=c.get("faceit_accounts",{}).get("npc",{}).values()
+	extra.append({"id":"you","elo":int(c.get("elo",650))})
+	var retired: Dictionary=c.get("npc_generations",{}).get("retired",{})
+	var raw: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_ranks_v1",c.get("faceit_players",[]),extra,retired,slots)
+	if not raw is PackedFloat64Array or raw.size()!=ids.size()*2: return null
+	var out: Dictionary={}
+	for i in ids.size():
+		var slot:=int(raw[2*i])
+		var rank:=int(raw[2*i+1])
+		if slot==-1 and rank==0: continue
+		if slot<0 or slot>=ids.size() or rank<1: return null
+		if rank<=TOP_LIMIT: out[ids[slot]]=rank
+	return out
+
 # Only post-settlement LIVE uses this preflight. Rank 1 is the most visible
 # rank under chance(); a deterministic pair whose existing draw cannot win
 # there cannot earn a follow at any actual rank. No draw or outcome changes.
@@ -275,7 +298,8 @@ static func observe_live(c: Dictionary,result: Dictionary,day: int) -> Array:
 		wanted[id]=true
 		contenders.append([id,target,rating,version,won,mvp,pairs])
 	if wanted.is_empty(): return []
-	var ranks_now:=_match_ranks_for(c,wanted)
+	var live_ranks: Variant=_live_ranks(c,wanted) if native_live_ranks else null
+	var ranks_now: Dictionary=live_ranks if live_ranks is Dictionary else _match_ranks_for(c,wanted)
 	var gained: Array=[]
 	# Preserve the original scoreboard traversal order at both sides of
 	# each edge. The rank probe does not mutate career state or following.

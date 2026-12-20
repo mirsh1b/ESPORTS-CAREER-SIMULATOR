@@ -137,15 +137,46 @@ static func record_player_loss(c: Dictionary, lobby: Dictionary, result: Diction
 
 # Both background and interactive settlements record the floor-adjusted delta
 # against the actual account UID. This is not a second result settlement.
-static func record_npc_loss(c: Dictionary,record: Dictionary,entry: Dictionary,result: Dictionary,day: int) -> void:
+# Constructed only after a validated, all-NPC main-account scoreboard
+# has been archived. These lists follow scoreboard order. Give every
+# ledger row its own arrays, even when two participants faced the same side.
+class LiveLossBatch:
+	var teams: Array=[[],[]]
+	var evidence: Array=[[],[]]
+	var assisted: Array=[[],[]]
+	var ledger: Variant=null
+
+	func _init(result: Dictionary) -> void:
+		var flags: Dictionary=result.get("anticheat_evidence",{})
+		for row in result["scoreboard"]:
+			var id: String=row["id"]
+			var side:=int(row["team"])
+			teams[side].append(id)
+			if not flags.has(id): continue
+			evidence[side].append(id)
+			if int(flags[id].get("assisted",0))>0: assisted[side].append(id)
+
+static func live_loss_batch(result: Dictionary) -> LiveLossBatch:
+	var flags: Variant=result.get("anticheat_evidence",{})
+	if not flags is Dictionary: return null
+	for id in flags:
+		if not flags[id] is Dictionary: return null
+	return LiveLossBatch.new(result)
+
+static func record_npc_loss(c: Dictionary,record: Dictionary,entry: Dictionary,result: Dictionary,day: int,batch: LiveLossBatch=null) -> void:
 	var gained := int(entry.get("elo_delta_actual",0))
 	if bool(entry.get("won",false)) and gained>0:
 		var participant := str(entry.get("id",""))
 		var cheaters := []
-		for mate in result.get("scoreboard",[]):
-			var other := str(mate.get("id",""))
-			if other!=participant and int(mate.get("team",-1))==int(entry.get("team",-2)) and int(result.get("anticheat_evidence",{}).get(other,{}).get("assisted",0))>0: cheaters.append(other)
-		RefundLedger.store_gain(state(c),{"uid":RefundLedger.record_uid(record,participant),"match_id":str(entry.get("profile_match_id","")),"participant":participant,"day":day,"gained":gained,"cheaters":cheaters})
+		if batch!=null:
+			if batch.ledger==null: batch.ledger=state(c)
+			cheaters=batch.assisted[int(entry["team"])].duplicate()
+			cheaters.erase(participant)
+		else:
+			for mate in result.get("scoreboard",[]):
+				var other := str(mate.get("id",""))
+				if other!=participant and int(mate.get("team",-1))==int(entry.get("team",-2)) and int(result.get("anticheat_evidence",{}).get(other,{}).get("assisted",0))>0: cheaters.append(other)
+		RefundLedger.store_gain(batch.ledger if batch!=null else state(c),{"uid":RefundLedger.record_uid(record,participant),"match_id":str(entry.get("profile_match_id","")),"participant":participant,"day":day,"gained":gained,"cheaters":cheaters})
 	var lost := -int(entry.get("elo_delta_actual",0))
 	var serial := str(entry.get("profile_match_id",""))
 	var id := str(entry.get("id",""))
@@ -155,15 +186,23 @@ static func record_npc_loss(c: Dictionary,record: Dictionary,entry: Dictionary,r
 	var opponents := []
 	var teammates := []
 	var cheating := []
-	for row in result.get("scoreboard",[]):
-		var other := str(row.get("id",""))
-		if other.is_empty() or other==id: continue
-		var key := account_key(c,other)
-		if int(row.get("team",-1))==int(entry.get("team",-2)): teammates.append(key)
-		else:
-			opponents.append(key)
-			if result.get("anticheat_evidence",{}).has(other): cheating.append(key)
-	RefundLedger.store(state(c),{"account":id,"uid":uid,"human":false,"participant":id,"match":int(record.get("matches",0)),"match_id":serial,"day":day,"lost":lost,"opponents":opponents,"teammates":teammates,"cheating_opponents":cheating,"refunded":false})
+	if batch!=null:
+		if batch.ledger==null: batch.ledger=state(c)
+		var side:=int(entry["team"])
+		teammates=batch.teams[side].duplicate()
+		teammates.erase(id)
+		opponents=batch.teams[1-side].duplicate()
+		cheating=batch.evidence[1-side].duplicate()
+	else:
+		for row in result.get("scoreboard",[]):
+			var other := str(row.get("id",""))
+			if other.is_empty() or other==id: continue
+			var key := account_key(c,other)
+			if int(row.get("team",-1))==int(entry.get("team",-2)): teammates.append(key)
+			else:
+				opponents.append(key)
+				if result.get("anticheat_evidence",{}).has(other): cheating.append(key)
+	RefundLedger.store(batch.ledger if batch!=null else state(c),{"account":id,"uid":uid,"human":false,"participant":id,"match":int(record.get("matches",0)),"match_id":serial,"day":day,"lost":lost,"opponents":opponents,"teammates":teammates,"cheating_opponents":cheating,"refunded":false})
 
 static func _eligible_losses(c: Dictionary,reporter: String,target: String,reason: String,day: int) -> Array:
 	return RefundLedger.eligible(c,state(c),reporter,target,reason,day,REPORT_COOLDOWN)

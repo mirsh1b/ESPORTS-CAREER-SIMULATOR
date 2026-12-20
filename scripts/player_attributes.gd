@@ -797,7 +797,7 @@ static func _begin_growth(profile: Dictionary, data: Dictionary, source: String,
 	var learning := prospect_growth(profile,int(ledger["day"]))
 	return {"data":data,"source":source,"keys":keys,"broad":broad,"cap":cap,"learning":learning,"credit":credit,"quality":quality,"ledger":ledger,"age_budget":age_budget}
 
-static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFloat64Array, defer_history: bool = false) -> float:
+static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFloat64Array, defer_history: bool = false, batch_offset: int = -1) -> float:
 	if job.is_empty(): return 0.0
 	var data: Dictionary=job["data"]
 	var ledger: Dictionary=job["ledger"]
@@ -814,11 +814,17 @@ static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFlo
 	var total:=0.0
 	if not native.is_empty():
 		var ordered := MECHANICS + MENTAL
+		var start:=maxi(0,batch_offset)
 		for i in range(ordered.size()):
-			if native[i*2]<0.0: continue
+			var offset:=start+i*2
+			if native[offset]<0.0: continue
 			var key: String = ordered[i]
 			var old := float(attrs[key])
-			var value := clampf(native[i*2+1],old,maxf(old,minf(attribute_limit(data,key),cap)))
+			# Both batch producers validate all pairs against the exact
+			# ceilings. Keep the scalar clamp for any changed input.
+			var value:=native[offset+1]
+			if batch_offset<0 or native[offset]!=old:
+				value=clampf(value,old,maxf(old,minf(attribute_limit(data,key),cap)))
 			attrs[key]=value
 			if value>old:
 				gains[key]=value-old
@@ -1035,8 +1041,12 @@ static func practice_live_batch(profiles: Array,board: Array,map_name: String,ro
 		var credit:=0.0
 		if slot>=0:
 			var job: Dictionary=jobs[slot]
-			var native:=values.slice(slot*20,slot*20+20) if not values.is_empty() else _native_growth_values(data,job["keys"],float(job["broad"]),float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"]))
-			credit=_finish_growth(person,job,native)/float(SOURCE_UNITS["FACEIT"])
+			if values.is_empty():
+				var native:=_native_growth_values(data,job["keys"],float(job["broad"]),float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"]))
+				credit=_finish_growth(person,job,native)
+			else:
+				credit=_finish_growth(person,job,values,false,slot*20)
+			credit/=float(SOURCE_UNITS["FACEIT"])
 		_finish_map_practice(person,data,map_name,gains[i],credit)
 	return direct
 

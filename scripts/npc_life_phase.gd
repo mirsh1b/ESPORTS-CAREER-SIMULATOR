@@ -96,13 +96,19 @@ static func rhythm(p: Dictionary,day: int) -> Dictionary:
 
 # A rare outside obligation or a voluntary evening doing something else.
 # These are fictional time windows, not results from an external game.
-static func _event(p: Dictionary,day: int,focus: String) -> Dictionary:
+static func _event(p: Dictionary,day: int,focus: String,resolve_focus: bool=false) -> Dictionary:
 	if day<=1: return {}
 	var chance:=roll(p,"unexpected/%d"%day,10000)
 	var kind: String=""
 	if chance<65: kind="URGENT"
 	elif chance<250: kind="SOCIAL"
-	elif chance< (1800 if focus=="OTHER" else 550): kind="OTHER_GAME"
+	elif chance<550:
+		kind="OTHER_GAME"
+	elif chance<1800:
+		# Legacy DM probes often have no saved rhythm. Only this narrow
+		# range needs the focus draw. Never rebuild all factors otherwise.
+		if resolve_focus: focus=str(rhythm(p,day).get("focus","BALANCED"))
+		if focus=="OTHER": kind="OTHER_GAME"
 	if kind.is_empty(): return {}
 	var start:= (600+15*roll(p,"event-start/%d"%day,53)) if kind=="URGENT" else (960+15*roll(p,"event-start/%d"%day,29))
 	var duration:= (60+15*roll(p,"event-duration/%d"%day,13)) if kind=="URGENT" else (45+15*roll(p,"event-duration/%d"%day,10))
@@ -112,7 +118,7 @@ static func event(p: Dictionary,day: int) -> Dictionary:
 	if day<=1: return {}
 	var saved: Dictionary=p.get("life_rhythm_v2",{})
 	if int(saved.get("day",0))==day and saved.get("event") is Dictionary: return saved["event"]
-	return _event(p,day,str(rhythm(p,day).get("focus","BALANCED")))
+	return _event(p,day,"",true)
 
 static func event_busy(p: Dictionary,day: int,minute: int,urgent_only: bool=false) -> bool:
 	var planned:=event(p,day)

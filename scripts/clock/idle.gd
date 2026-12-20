@@ -210,22 +210,26 @@ func idle_segment_committed(stamp: int) -> void:
 	else:
 		var sample := clampf(observed,0.5*_minute_regular_us,3.0*_minute_regular_us)
 		_minute_regular_us=roundi(lerpf(_minute_regular_us,sample,0.6))
+	var pending := stamp-_minute_shown
+	if nominal==0:
+		_minute_spacing_us=IdleDisplayEnvelope.max_spacing(_minute_regular_us,_minute_window_us,before_window,pending,IDLE_DISPLAY_BATCH,DM.WINDOW)
+		# Preserve the existing deadline during quick steps. Starting a new
+		# three-minute step must not postpone an already due minute.
+		if before_window and pending>0 and pending<=IdleDisplayEnvelope.MAX_QUEUE:
+			_minute_next_us=now+_minute_spacing_us
+		else:
+			_minute_next_us=mini(_minute_next_us,now+_minute_spacing_us)
+		return
 	_minute_spacing_us=_minute_regular_us
 	if before_window:
 		var estimate := _minute_window_us if _minute_window_us>0 else _minute_regular_us+2*maxi(0,_minute_regular_us-nominal)
-		# On MAX a slow roster fill can exceed three ordinary steps.
-		# Spread only the last confirmed batch, bounded to 100 ms/minute.
-		var ceiling:=maxi(_minute_regular_us,100000) if nominal==0 else 3*_minute_regular_us
-		_minute_spacing_us=clampi(estimate,_minute_regular_us,ceiling)
+		_minute_spacing_us=clampi(estimate,_minute_regular_us,3*_minute_regular_us)
 	# If frames themselves are scarce, spend each one on a visible minute.
 	# On the first sample, frames do not include the wait before this step.
-	if not before_window and frames<=minutes and (not cold or nominal==0):
+	if not before_window and frames<=minutes and not cold:
 		_minute_spacing_us=0
 	_minute_spacing_us=mini(_minute_spacing_us,1000000)
-	var pending := stamp-_minute_shown
-	if before_window and nominal==0 and pending>0 and pending<=IDLE_DISPLAY_BATCH:
-		_minute_next_us=now+roundi(float(_minute_spacing_us)*pending/(pending+1))
-	elif pending>=IDLE_DISPLAY_BATCH:
+	if pending>=IDLE_DISPLAY_BATCH:
 		_minute_next_us=mini(_minute_next_us,now+roundi(0.25*_minute_spacing_us))
 	elif before_window and pending>0:
 		# An event already revealed part of this batch. Centre the remainder
@@ -242,16 +246,17 @@ func draw_idle_minute() -> void:
 	if pending<=0: return
 	var now := Time.get_ticks_usec()
 	var eager: bool = ui._ordinary_eager_paint_opt_in and ui.clock_speed==ClockRates.CLOCK_MAX_SPEED
-	if not eager and pending<=IDLE_DISPLAY_BATCH and now<_minute_next_us: return
+	var limit:=IdleDisplayEnvelope.MAX_QUEUE if ui.clock_speed==ClockRates.CLOCK_MAX_SPEED else IDLE_DISPLAY_BATCH
+	if not eager and pending<=limit and now<_minute_next_us: return
 	# Carry sub-frame lateness. A genuinely late commit starts a new cadence;
 	# it must not produce a burst of overdue numbers on successive frames.
 	var late := now-_minute_next_us
 	var carry := late if late>0 and late<0.5*_minute_spacing_us else 0
-	var spacing := _minute_spacing_us if pending<=IDLE_DISPLAY_BATCH else roundi(float(_minute_spacing_us)*IDLE_DISPLAY_BATCH/pending)
+	var spacing := _minute_spacing_us if pending<=limit else roundi(float(_minute_spacing_us)*limit/pending)
 	_minute_next_us=now+spacing-carry
 	# This is a bounded presentation step, not a limit on the next
 	# authority transaction or on the exact position shown after Pause.
-	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,IDLE_DISPLAY_BATCH,eager)
+	_minute_shown=IdleDisplayEnvelope.next_paint(_minute_shown,_minute_committed,limit,eager)
 
 	var day := floori(float(_minute_shown)/1440.0)+1
 	var minute := posmod(_minute_shown,1440)

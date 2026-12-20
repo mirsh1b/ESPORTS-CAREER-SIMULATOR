@@ -757,8 +757,8 @@ static func _native_growth_values(data: Dictionary, keys: Array, broad: float, c
 	if not values is PackedFloat64Array or values.size()!=20: return PackedFloat64Array()
 	return values
 
-static func _begin_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0) -> Dictionary:
-	var ledger := progress_state(data,activity_day)
+static func _begin_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0,dm_ledger: Variant=null) -> Dictionary:
+	var ledger: Dictionary=dm_ledger if dm_ledger!=null else progress_state(data,activity_day)
 	var used := float(ledger["used"])
 	var raw := float(SOURCE_UNITS.get(source, 0.0))*maxf(0.0,unit_scale)
 	var accepted := minf(raw, maxf(0.0, DAILY_PRACTICE_LIMIT - used))
@@ -854,8 +854,8 @@ static func _finish_growth(profile: Dictionary,job: Dictionary,native: PackedFlo
 		record_history(profile)
 	return credit
 
-static func _player_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0, defer_history: bool = false) -> float:
-	var job:=_begin_growth(profile,data,source,keys,broad,intensity,activity_day,unit_scale)
+static func _player_growth(profile: Dictionary, data: Dictionary, source: String, keys: Array, broad: float, intensity: float = 1.0, activity_day: int = -2147483648, unit_scale: float = 1.0, defer_history: bool = false,dm_ledger: Variant=null) -> float:
+	var job:=_begin_growth(profile,data,source,keys,broad,intensity,activity_day,unit_scale,dm_ledger)
 	if job.is_empty(): return 0.0
 	return _finish_growth(profile,job,_native_growth_values(data,keys,broad,float(job["cap"]),float(job["learning"]),float(job["credit"]),float(job["quality"])),defer_history)
 
@@ -1385,8 +1385,13 @@ static func practice_dm_credit(profile: Dictionary,data: Dictionary,keys: Array,
 
 # The caller commits history before leaving the synchronous DM window.
 # Never defer the training ledger, fatigue-dependent learning or peak checks.
-static func practice_dm_credit_deferred(profile: Dictionary,data: Dictionary,keys: Array,quality: float,activity_day: int,unit_scale: float) -> bool:
-	return _player_growth(profile,data,"DEATHMATCH",keys,0.0,quality,activity_day,unit_scale,true)>0.0
+static func practice_dm_credit_deferred(profile: Dictionary,data: Dictionary,keys: Array,quality: float,activity_day: int,unit_scale: float,ledger: Variant=null) -> bool:
+	# A synchronous NPC slice validates its ledger once. Between steps only
+	# the DM count changes type. Preserve progress_state's int→float conversion
+	# even when the daily budget is exhausted on the next step.
+	if ledger!=null and ledger["counts"].has("DEATHMATCH"):
+		ledger["counts"]["DEATHMATCH"]=float(ledger["counts"]["DEATHMATCH"])
+	return _player_growth(profile,data,"DEATHMATCH",keys,0.0,quality,activity_day,unit_scale,true,ledger)>0.0
 
 static func practice_dm(profile: Dictionary, keys: Array, quality: float) -> Dictionary:
 	var data := ensure(profile)

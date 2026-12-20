@@ -660,12 +660,13 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	var remaining := minutes
 	var practice_remaining := credit
 	var history_due := false
+	var ledger: Variant=Attributes.progress_state(data,day) if not data.is_empty() else null
 	while remaining>0:
 		var step := mini(STEP,remaining)
 		_dm_condition_load(form,step)
 		if practice_remaining>0 and not data.is_empty():
 			var trained := mini(step,practice_remaining)
-			if Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP)):
+			if Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP),ledger):
 				history_due=true
 			practice_remaining-=trained
 		remaining-=step
@@ -685,13 +686,13 @@ static func _row_profile(c: Dictionary,r: Dictionary) -> Dictionary:
 		return players[slot]
 	return World.profile(c,str(r["id"]))
 
-static func _refresh_power(p: Dictionary,r: Dictionary,normalized_form: Variant = null) -> float:
+static func _refresh_power(p: Dictionary,r: Dictionary,normalized_form: Variant = null,normalized_data: Variant=null) -> float:
 	# All values belong to the same synchronous combat slice. Normalize once,
 	# reuse the live attributes only until this function returns (never cache
 	# across combat, practice, recovery or a career-day boundary).
 	var weapon := str(r["weapon"])
 	var style := str(r["style"])
-	var data := Attributes.ensure(p)
+	var data: Dictionary=normalized_data if normalized_data!=null and is_same(p.get("development"),normalized_data) else Attributes.ensure(p)
 	var attrs: Dictionary = data["attributes"]
 	var mechanics := _mechanics_from_attributes(attrs,weapon,style)
 	var form: Dictionary = normalized_form if normalized_form is Dictionary and not normalized_form.is_empty() and is_same(p.get("condition"),normalized_form) else Form.ensure(p)
@@ -1028,7 +1029,23 @@ static func _rest_after_dm(p: Dictionary,bucket: int,at: int,joined_at: int=Acti
 	Activity.LifeTime.record_elapsed(p,joined_at,at,"DEATHMATCH")
 	Activity.mark_activity_end(p,at)
 
+# Only an idle calendar transaction may suspend a roster scan. Direct
+# callers (including generation) always finish in the calling stack.
+const ROSTER_SLICE_US := 7000
+
 static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bool = true,dispatch: Variant = null) -> void:
+	_sync_roster(c,at,excluded,use_busy_index,dispatch,null)
+
+static func _roster_checkpoint(tree: SceneTree,started: int) -> int:
+	var elapsed:=Time.get_ticks_usec()-started
+	if _dm_measure_on_coordinator():
+		_dm_route_totals["roster_slice_peak_us"]=maxi(elapsed,int(_dm_route_totals.get("roster_slice_peak_us",0)))
+		_dm_route_totals["roster_yields"]=int(_dm_route_totals.get("roster_yields",0))+1
+	await tree.process_frame
+	return Time.get_ticks_usec()
+
+static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: bool,dispatch: Variant,tree: SceneTree,settled: Dictionary=EMPTY_RECORD) -> void:
+	var slice_start:=Time.get_ticks_usec() if tree!=null else 0
 	var s := state(c)
 	var bucket := floori(float(at)/WINDOW)
 	# A cooperative calendar step can publish the next roster before it
@@ -1081,6 +1098,10 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		_reindex(s)
 		_notify_pro(c,s,at)
 		return
+	# Keep all three old rosters readable until the new membership and
+	# ID index can be published together. A live session never yields here.
+	if not active.is_empty(): tree=null
+	var staged: Array[Array]=[]
 	var players: Array = c.get("faceit_players",[])
 	# Only default destinations are stable over multiple windows. Camp
 	# choices and every admission decision must still read the live world.
@@ -1099,15 +1120,17 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	var used := forbidden.duplicate()
 	var indexed_busy: bool=busy_index is Dictionary
 	var try_prefilter: bool=indexed and indexed_busy and OS.get_thread_caller_id()==OS.get_main_thread_id() and OS.get_environment("NR_ENABLE_DM_INTENT_PREFILTER")=="1"
-	# Borrow same-day team schedules only for this synchronous roster fill.
+	# The calendar checkpoint owns the same-day schedules during this fill.
 	# Personal commitments, queue owners and changing session flags stay live.
 	var fixtures:=Activity.fixture_view(minute)
 	var camp_candidates := [[],[],[]]
 	var camp_maps := {}
-	# Camp membership is stable during synchronous server filling. Cache only
+	# Camp membership is stable during this calendar transaction. Cache only
 	# this window's positive decisions; non-camp hours need no roster scan.
 	if camp_hour:
 		for p in players:
+			if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+				slice_start=await _roster_checkpoint(tree,slice_start)
 			var target := camp_target(c,p,day,minute)
 			if target>=0:
 				camp_candidates[target].append(p)
@@ -1127,6 +1150,8 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 	if routes.is_empty():
 		routes=[[],[],[]]
 		for slot in range(population):
+			if tree!=null and slot%32==0 and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+				slice_start=await _roster_checkpoint(tree,slice_start)
 			var p: Dictionary = players[slot]
 			var id := str(p["id"])
 			if not indexed:
@@ -1147,7 +1172,10 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 		# retained occupant just to admit a subscription holder.
 		var queued := int(s["queue_server"])==index and not player_here
 		var queue_limit := (PUBLIC_CAPACITY if not own_reserve else CAPACITY)-1
-		for old in server["rows"]:
+		for member in server["rows"]:
+			if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+				slice_start=await _roster_checkpoint(tree,slice_start)
+			var old: Dictionary=member.duplicate() if tree!=null else member
 			var id := str(old.get("id",""))
 			if id=="you" or not by_id.get(id) is Dictionary:
 				continue
@@ -1182,7 +1210,11 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				else:
 					_rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 					continue
-			_refresh_power(p,old)
+			# The just-settled window already normalized these profiles.
+			# Keep reading live attributes and form after admission checks.
+			# A replaced profile, a split slice or a new arrival normalizes
+			# through the usual path.
+			_refresh_power(p,old,null,settled.get(id))
 			# Existing occupants keep their seats; only new admissions check reserves.
 			rows.append(old)
 			used[id] = true
@@ -1202,6 +1234,8 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 			for j in range(route.size()+camp_count):
 				if rows.size()>=fill_target:
 					break
+				if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+					slice_start=await _roster_checkpoint(tree,slice_start)
 				# Camp priority is a separate pass. Keep its ordinary second
 				# chance at the same wrapped slot and re-read mutable state.
 				var slot := -1
@@ -1218,9 +1252,11 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 				# this exact synchronous snapshot. All gates in front of it
 				# are read-only (including cup bookings and daily intent).
 				# Don't move this to retention or cache it between boundaries.
-				if indexed_busy and Activity.faceit_busy(c,id,busy_index):
-					continue
+				# Once public seats are full, reject free accounts before
+				# looking up the physical owner. Both reads are side-effect free.
 				if rows.size()>=public_limit and not npc_pass(c,p,at):
+					continue
+				if indexed_busy and Activity.faceit_busy(c,id,busy_index):
 					continue
 				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures) or Moderation.banned(c,id,day):
 					continue
@@ -1246,9 +1282,18 @@ static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bo
 					own = old
 					break
 			rows.append(own)
-		server["rows"] = rows
-		if player_here: DMRoute.roster(active,rows)
-		server["last"] = at
+		if tree!=null:
+			staged.append(rows)
+		else:
+			server["rows"] = rows
+			if player_here: DMRoute.roster(active,rows)
+			server["last"] = at
+	if tree!=null:
+		if _dm_measure_on_coordinator():
+			_dm_route_totals["roster_slice_peak_us"]=maxi(Time.get_ticks_usec()-slice_start,int(_dm_route_totals.get("roster_slice_peak_us",0)))
+		for index in range(staged.size()):
+			s["servers"][index]["rows"]=staged[index]
+			s["servers"][index]["last"]=at
 	s["bucket"] = bucket
 	s["roster_until"] = (bucket+1)*WINDOW
 	_reindex(s)
@@ -2057,7 +2102,14 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 				Drops.credit(c,s,int(credit_starts["you"]),credit_until,str(MAPS[index]))
 		elif profiles.has(p["id"]):
 			var profile: Dictionary = profiles[p["id"]]
+			# _npc_load normalizes development before training and records
+			# the final skill/history. Reuse it only within this synchronous
+			# NPC publication. Legacy/special profiles keep their migrations.
+			var reuse: bool=(detached and n>=3 and npc_minutes(profile,combat_day)<NPC_DM_LIMIT
+				and not Special.is_identity(str(p["id"])) and not profile.has("day")
+				and not profile.has("pro_career") and not Activity.Athlete.is_athlete(profile))
 			var condition:=_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1)
+			var trained_data: Variant=profile.get("development") if reuse else null
 			# Same requirement as train_step: two or more opponents for effective warm-up.
 			Form.record_dm_warmup_at(profile,end,minutes,minutes if n>=3 else 0,condition)
 			if not connected and n>=3:
@@ -2069,7 +2121,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 					Drops.credit_npc(c,profile,maxi(npc_start,int(p.get("joined_at",npc_start))),end)
 			elif arena and credit_starts.has(p["id"]):
 				Drops.credit_npc(c,profile,int(credit_starts[p["id"]]),credit_until)
-			_refresh_power(profile,p,condition)
+			_refresh_power(profile,p,condition,trained_data)
 	if connected:
 		active["encounters"] = encounters
 
@@ -2205,12 +2257,13 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) 
 # Server N rolls while the coordinator prepares N+1. Commit in map order,
 # overlapping later rolls with earlier publication. Even on pause or close
 # every submitted handle must be joined before the calendar can resume.
-static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary,tree: SceneTree) -> void:
+static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictionary,tree: SceneTree,settled: Dictionary) -> void:
 	var measure:=_dm_measure_on_coordinator()
 	if measure:
 		_dm_route_totals["pool_waves"]=int(_dm_route_totals.get("pool_waves",0))+1
 		_dm_route_totals["max_jobs_per_wave"]=maxi(int(_dm_route_totals.get("max_jobs_per_wave",0)),wave["packets"].size())
-	var slice_start:=Time.get_ticks_usec()
+	# Leave room for one complete server. The renderer gets a turn
+	# after preparation and between expensive publications.
 	for index in range(MAPS.size()):
 		var duration: int=wave["durations"][index]
 		if duration<=0: continue
@@ -2220,21 +2273,22 @@ static func _finish_idle_wave(c: Dictionary,s: Dictionary,stop: int,wave: Dictio
 			await Scheduler.finish_cooperative(job["handle"],tree)
 			_record_time("join_us",wait_start)
 			if measure: _count_dm_route(job["context"],int(job["packet"]["events"]),true)
-		var publish_start:=Time.get_ticks_usec() if measure else 0
+		var publish_start:=Time.get_ticks_usec()
 		if job.is_empty():
 			_simulate(c,index,duration,stop,s)
 		else:
 			_commit_slice_combat(c,index,duration,stop,s,job,true)
-		_record_time("serial_us" if job.is_empty() else "publish_us",publish_start)
+			for id in job["profiles"]:
+				settled[id]=job["profiles"][id].get("development")
+		if measure: _record_time("serial_us" if job.is_empty() else "publish_us",publish_start)
 		s["servers"][index]["last"]=stop
 		# As in the serial path, yield only between complete servers.
-		if Time.get_ticks_usec()-slice_start>=8000:
+		if Time.get_ticks_usec()-publish_start>=4000:
 			await tree.process_frame
-			slice_start=Time.get_ticks_usec()
 
 # Independent script-combat waves use the common CPU pool during gameplay.
 # Native/CUDA remains opt-in; callers without a calendar boundary stay synchronous.
-static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree,samples: Variant=null) -> bool:
+static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: SceneTree,samples: Variant=null,settled: Dictionary={}) -> bool:
 	# Native CPU and CUDA are independent routes. advance_cooperative has
 	# already required explicit opt-in for native DM pools; unavailable
 	# CUDA must not disable that CPU experiment. Both use the same frozen
@@ -2243,10 +2297,10 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 		if _dm_measure_on_coordinator():
 			_dm_route_totals["fallback"]="capacity" if Scheduler.capacity()<2 else "session"
 		return false
-	var prepare_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
+	var prepare_us:=Time.get_ticks_usec()
 	var pipeline:=samples!=null and not CombatKernel.native_dm_enabled
 	var wave:=_prepare_independent_dm_wave(c,s,stop,not CombatKernel.native_dm_enabled,samples,pipeline)
-	_record_time("prepare_us",prepare_us)
+	if _dm_measure_on_coordinator(): _record_time("prepare_us",prepare_us)
 	if wave.is_empty():
 		if _dm_measure_on_coordinator(): _dm_route_totals["fallback"]="roster"
 		return false
@@ -2254,7 +2308,9 @@ static func _cooperative_dm_wave(c: Dictionary,s: Dictionary,stop: int,tree: Sce
 	if pipeline:
 		if _dm_measure_on_coordinator():
 			_dm_route_totals["idle_waves"]=int(_dm_route_totals.get("idle_waves",0))+1
-		await _finish_idle_wave(c,s,stop,wave,tree)
+		if Time.get_ticks_usec()-prepare_us>=4000:
+			await tree.process_frame
+		await _finish_idle_wave(c,s,stop,wave,tree,settled)
 		return true
 	var contexts: Array=[]
 	if CombatKernel.cuda_wave_enabled():
@@ -2293,10 +2349,15 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 	var parallel_setting:=OS.get_environment("NR_ENABLE_PARALLEL_DM")
 	var allow_parallel:=parallel_setting!="0" and (not CombatKernel.native_dm_enabled or parallel_setting=="1")
 	var budget_started:=Time.get_ticks_usec()
+	var roster_tree:=tree if dispatch!=null and dispatch.idle_dm else null
+	# Identity guards for the immediate roster refresh only. No cached
+	# attribute values or availability decisions survive a calendar step.
+	var settled: Dictionary={}
 	var end := start+maxi(0,minutes)
 	while cursor<end:
 		var sync_start_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
-		sync(c,cursor,excluded,true,dispatch)
+		await _sync_roster(c,cursor,excluded,true,dispatch,roster_tree,settled)
+		settled.clear()
 		_record_time("sync_start_us",sync_start_us)
 		occupied.merge(s["ids"])
 		var boundary := (floori(float(cursor)/WINDOW)+1)*WINDOW
@@ -2323,7 +2384,7 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 			if dispatch!=null and dispatch.idle_dm:
 				# Resume directly on a boundary even without earlier warm-up ticks.
 				samples=dispatch.aim.dm_samples if dispatch.aim.dm_sample_end==stop else {}
-			var pooled:=await _cooperative_dm_wave(c,s,stop,tree,samples)
+			var pooled:=await _cooperative_dm_wave(c,s,stop,tree,samples,settled)
 			_record_time("wave_us",started)
 			if pooled:
 				cursor=stop
@@ -2346,7 +2407,7 @@ static func advance_cooperative(c: Dictionary,start: int,minutes: int,excluded: 
 		cursor = stop
 	if end%WINDOW==0:
 		var sync_end_us:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
-		sync(c,end,excluded,true,dispatch)
+		await _sync_roster(c,end,excluded,true,dispatch,roster_tree,settled)
 		_record_time("sync_end_us",sync_end_us)
 	occupied.merge(s["ids"])
 	return occupied.keys()

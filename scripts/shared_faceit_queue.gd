@@ -436,7 +436,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	var inputs:=_scan_inputs(c,day,minute,true)
 	var scan_started:=Time.get_ticks_usec() if not timings.is_empty() else 0
 	var batch: ArrivalBatch=null
-	if batch_intent and day==1 and Activity.native_ranked_enabled and staged and dispatch!=null and not profile_enabled and not _probe_booked_before_intent and contracts.is_empty() and inputs.no_worker_jobs and dispatch.prepare(c):
+	if batch_intent and day==1 and Activity.native_ranked_enabled and dispatch!=null and (staged or (tree==null and bool(c.get("_world_generation_active",false)))) and not profile_enabled and not _probe_booked_before_intent and contracts.is_empty() and inputs.no_worker_jobs and dispatch.prepare(c):
 		batch=ArrivalBatch.new()
 		batch.packet=PackedFloat64Array([day,minute])
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()

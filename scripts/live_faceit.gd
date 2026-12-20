@@ -586,7 +586,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	if tree != null:
 		await Queue.refresh(career,day,at,[],excluded,tree,{},dispatch,live_owners,checked if dispatch!=null and spawning else null)
 	else:
-		Queue.refresh(career,day,at,[],excluded,null,{},null,live_owners)
+		Queue.refresh(career,day,at,[],excluded,null,{},dispatch,live_owners,checked if dispatch!=null and spawning else null)
 	if trace:
 		var duration:=Time.get_ticks_usec()-queue_start
 		var stage:="queue_arrivals_us" if arrival else "queue_cleanup_us"
@@ -1188,7 +1188,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 	if tree != null:
 		await ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,tree,dispatch)
 	else:
-		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,null,null,metrics)
+		ensure(career, floori(float(start) / 1440.0) + 1, floori(float(start % 1440) / 60.0), excluded,start%1440,null,dispatch,metrics)
 	if trace:
 		metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
 		phase_us=Time.get_ticks_usec()
@@ -1326,7 +1326,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 		if tree != null:
 			await ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,tree,dispatch)
 		else:
-			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,null,null,metrics)
+			ensure(career, floori(float(now) / 1440.0) + 1, floori(float(now % 1440) / 60.0), excluded,now%1440,null,dispatch,metrics)
 		if trace: metrics["ensure_us"]=int(metrics.get("ensure_us",0))+Time.get_ticks_usec()-phase_us
 	if mark_frame.is_valid() and is_instance_valid(tree) and tree.process_frame.is_connected(mark_frame):
 		tree.process_frame.disconnect(mark_frame)

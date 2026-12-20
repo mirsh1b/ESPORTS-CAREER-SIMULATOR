@@ -348,6 +348,7 @@ class AimSchedule:
 # Rebuild on every day change too. Unmigrated or ambiguous layouts use the
 # original ordered scans. Workers never receive this object.
 class DispatchIndex:
+	var generation := false
 	var idle_dm := false
 	var max_profile: Dictionary={}
 	var frame := _ClockFrame.new()
@@ -412,7 +413,9 @@ class DispatchIndex:
 		return true
 
 	func prepare(c: Dictionary) -> bool:
-		if not c.has("_calendar_checkpoint_inflight") or not bool(c.get("population_schema_v4",false)) or not bool(c.get("catalog_media_removed_v1",false)):
+		# The generation worker exclusively owns the unpublished career.
+		if not c.has("_calendar_checkpoint_inflight") and not (generation and bool(c.get("_world_generation_active",false))): return false
+		if not bool(c.get("population_schema_v4",false)) or not bool(c.get("catalog_media_removed_v1",false)):
 			return false
 		var people: Variant = c.get("faceit_players")
 		var generations: Variant = c.get("npc_generations")
@@ -529,7 +532,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				var aim_started:=Time.get_ticks_usec() if trace_max else 0
 				var duels: int
 				if tree!=null: duels=await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,minute,tree,aim_search,dispatch)
-				else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search)
+				else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,minute,{},aim_search,dispatch)
 				if trace_max:
 					profile["aim_us"]+=Time.get_ticks_usec()-aim_started
 					profile["aim_duels"]+=duels
@@ -553,7 +556,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		var dm_started:=Time.get_ticks_usec()
 		var dm_occupied: Array=[]
 		if tree!=null: dm_occupied=await DM.advance_cooperative(c,at,step,excluded,tree,dispatch)
-		else: dm_occupied=DM.advance(c,at,step,excluded)
+		else: dm_occupied=DM.advance(c,at,step,excluded,dispatch)
 		if profile.has("dm_us"):
 			profile["dm_us"]=int(profile.get("dm_us",0))+Time.get_ticks_usec()-dm_started
 		var segment_excluded:=excluded.duplicate()
@@ -719,7 +722,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			var aim_started:=Time.get_ticks_usec() if trace_max else 0
 			var duels: int
 			if tree!=null: duels=await Aim.advance_npc_duels_cooperative(c,int(c["day"]),excluded,arrived,tree,aim_search,dispatch)
-			else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search)
+			else: duels=Aim.advance_npc_duels(c,int(c["day"]),excluded,arrived,{},aim_search,dispatch)
 			if trace_max:
 				profile["aim_us"]+=Time.get_ticks_usec()-aim_started
 				profile["aim_duels"]+=duels

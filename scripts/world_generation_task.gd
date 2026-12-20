@@ -64,6 +64,8 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	var live=live_script.new()
 	# Only our dedicated Thread (not a pool job) may coordinate pool work.
 	live.dedicated_coordinator=dedicated_coordinator
+	var dispatch = clock.DispatchIndex.new() if dedicated_coordinator else null
+	if dispatch!=null: dispatch.generation=true
 	var calendar: Dictionary=clock.state(fresh)
 	var hero_calendar:=calendar.duplicate(true)
 	var hero_condition: Dictionary=fresh.get("condition",{}).duplicate(true)
@@ -74,7 +76,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	var profile: Dictionary={"dm_us":0,"live_us":0,"midnight_us":0}
 	var segment:=func(start: int, minutes: int, excluded: Array):
 		var live_started := Time.get_ticks_usec()
-		live.advance(fresh,start,minutes,excluded)
+		live.advance(fresh,start,minutes,excluded,null,dispatch)
 		profile["live_us"]=int(profile["live_us"])+Time.get_ticks_usec()-live_started
 	# Report only settled calendar segments, including the midnight systems.
 	# Observing the private worker state does not split a step, consume RNG,
@@ -94,7 +96,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 		profile["dm_us"]=0
 		profile["live_us"]=0
 		profile["midnight_us"]=0
-		clock.advance(fresh,1440,true,["you"],null,segment,profile,settled,stop_requested)
+		clock.advance(fresh,1440,true,["you"],null,segment,profile,settled,stop_requested,Callable(),{},false,dispatch)
 		if stop_requested.is_valid() and bool(stop_requested.call()): return {}
 		if int(fresh["day"])!=i+2 or int(calendar["minute"])!=start_minute: return {}
 		var daily: Dictionary=live.state(fresh)

@@ -695,6 +695,19 @@ func _seal_days(days: Dictionary,previous: Dictionary) -> bool:
 	days.make_read_only()
 	return true
 
+# Current daily books contain only scalar metadata and the certified days.
+# Detach the header once. Imported extensions can still own mutable data.
+static func _copy_daily_book(book: Dictionary) -> Dictionary:
+	for field in book:
+		if field=="days": continue
+		if typeof(field)>TYPE_STRING or typeof(book[field])>TYPE_STRING:
+			var meta:=book.duplicate()
+			meta["days"]={}
+			var detached:=meta.duplicate(true)
+			detached["days"]=book["days"]
+			return detached
+	return book.duplicate()
+
 func _autosave_snapshot(career: Dictionary) -> Dictionary:
 	var source:=career.duplicate()
 	var shared: Dictionary={}
@@ -717,10 +730,7 @@ func _autosave_snapshot(career: Dictionary) -> Dictionary:
 				owned[id]=book.duplicate(true)
 				continue
 			current[id]=days
-			var meta: Dictionary=book.duplicate()
-			meta["days"]={}
-			owned[id]=meta.duplicate(true)
-			owned[id]["days"]=days
+			owned[id]=_copy_daily_book(book)
 		certified[mode]=current
 		shared[mode]=owned
 		source[mode]=state.duplicate()

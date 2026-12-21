@@ -34,12 +34,21 @@ func _ready() -> void:
 	# Newcomers use a separate random seed in careers without prehistory.
 	career["npc_generations"]={"birth_seed_v2":"max-probe-v1"}
 	FaceitWorld.ensure_world(career,Callable(),false)
+	# Optional synthetic calendar date. No skipped days are counted as played.
+	var date:=1
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--fixture-day="):
+			date=clampi(int(arg.get_slice("=",1)),1,3650)
+	career["day"]=date
 	var evening:="--evening" in OS.get_cmdline_user_args()
 	Calendar.state(career)["minute"]=1020 if evening else 660
 	var life:=ProbeLife.ensure(career)
-	life.merge({"personal_clock_day":1,"sleep_slots":{},"training_slots":{},"training_finish_slots":{}},true)
+	life.merge({"personal_clock_day":date,"sleep_slots":{},"training_slots":{},"training_finish_slots":{}},true)
 	for person in career.faceit_players:
-		ProbeLife._plan_personal_training(life,person,1)
+		if date>1:
+			var club:=str(person.get("career_life",{}).get("club",""))
+			ProbeLife.Activity.LifePhase.update(person,date,club,false,not club.is_empty())
+		ProbeLife._plan_personal_training(life,person,date)
 	FaceitRules.social(career)
 	FaceitRules.sync_season(career)
 	ContractData.state(career)

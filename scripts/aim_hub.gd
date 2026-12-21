@@ -1330,7 +1330,8 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		if roster.is_empty():
 			if same_roll_source: dispatch.aim.roll_poll=now
 			return
-	var busy := Activity.faceit_busy_index(c)
+	var members: Variant=dispatch.room_members(c) if dispatch is Object and dispatch.has_method("room_members") else null
+	var busy := Activity.faceit_busy_index(c,members)
 	for id in excluded: busy[Accounts.owner_id(str(id))]=true
 	busy["you"]=true
 	for p in roster:

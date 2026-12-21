@@ -308,20 +308,30 @@ static func _join(s: Dictionary,seen: Dictionary,id: String,tick: int,now: int) 
 	seen[id]=true
 	s["joined"]=int(s["joined"])+1
 
-# Pure native decisions are batched only during the introductory day.
+# Introductory and later days have different packet formats and eligibility rules.
 # Script-only positive decisions stay interleaved in the original order.
 # Never retain a profile, decision or fixture view across a frame boundary.
 class ArrivalBatch:
 	var packet:=PackedFloat64Array()
 	var people: Array[Dictionary]=[]
 	var slots:=PackedInt32Array()
+	var later_rows: Array=[]
+	var accepted_native:=0
 	var calls:=0
 	var rows:=0
 
 static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: Dictionary,window: Activity.RankedWindow,inputs: _ScanInputs,checked: Variant) -> void:
 	if batch.people.is_empty(): return
 	var results: Variant=null
-	if batch.packet.size()>2:
+	var later:=window.day>1
+	if later and not batch.later_rows.is_empty():
+		results=SimBatch.run(batch.later_rows,[SimBatch.RANKED_CLOCK,window.day,batch.packet])
+		if results.size()!=batch.later_rows.size():
+			results=null
+		else:
+			batch.calls+=1
+			batch.rows+=batch.later_rows.size()
+	elif not later and batch.packet.size()>2:
 		results=ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",1,batch.packet)
 		batch.calls+=1
 		batch.rows+=(batch.packet.size()-2)>>2
@@ -332,7 +342,16 @@ static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: D
 		var person:=batch.people[index]
 		var id:=str(person["id"])
 		var slot:=batch.slots[index]
-		if slot>=0:
+		if slot>=0 and later:
+			var threshold:=float(results[slot]) if results!=null else -1.0
+			if not is_finite(threshold) or threshold<0.0 or threshold>8500.0:
+				if not Activity._wants_ranked_in_window(person,window,id): continue
+			else:
+				batch.accepted_native+=1
+				if threshold==0.0: continue
+				var roll:=int(batch.packet[slot*9+8])
+				if roll>=roundi(threshold*Activity.ranked_session_scale(person,window.day,window.minute)): continue
+		elif slot>=0:
 			if results==null or (results[slot]!=0.0 and results[slot]!=1.0):
 				if not Activity._wants_ranked_in_window(person,window,id): continue
 			elif results[slot]==0.0: continue
@@ -346,7 +365,8 @@ static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: D
 		if checked!=null and reuse_arrivals: checked[id]=person
 	batch.people.clear()
 	batch.slots.clear()
-	batch.packet.resize(2)
+	batch.later_rows.clear()
+	batch.packet.resize(0 if later else 2)
 
 static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], excluded: Array = [], tree: SceneTree = null, profile: Dictionary = {}, dispatch: Variant = null, live_owners: Variant = null, checked: Variant = null) -> void:
 	if checked!=null: checked.clear()
@@ -357,25 +377,28 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# invalidates the staged refresh rather than overwriting invitations.
 	var now := stamp(day,minute)
 	var tick := floori(float(now)/STEP)
-	# On crowded polls even the availability pass can span several frames.
-	# Stage those scans like arrivals. Smaller same-tick cleanups keep the
-	# synchronous, zero-copy path. Both process the full set of entries.
-	var staged: bool = tree != null and (int(published["tick"])!=tick or published["entries"].size()>32)
-	var original := published.duplicate(true) if staged else {}
+	# Cleanup only removes entries. Keep a journal until commit and
+	# allocate a conflict snapshot only if we actually yield to a reader.
+	# New waves still stage the full registry, including ordered additions.
+	var cleanup:=int(published["tick"])==tick
+	var staged: bool=tree!=null and (not cleanup or published["entries"].size()>32)
+	var journal:=staged and cleanup
+	var original:=published.duplicate(true) if staged and not journal else {}
+	var removals: Dictionary={}
 	# Keep one fully detached comparison snapshot. Refresh only replaces
 	# entry rows, erases keys and writes scalar counters/cooldowns; it never
 	# edits existing entry payloads or the human reservation dictionary.
 	# Copy the two writable dictionaries, sharing only untouched values with
 	# the private baseline (not with the published queue).
-	var s := original.duplicate() if staged else published
-	if staged:
+	var s := original.duplicate() if staged and not journal else published
+	if staged and not journal:
 		s["entries"]=original["entries"].duplicate()
 		s["cooldown"]=original["cooldown"].duplicate()
 	var entries: Dictionary = s["entries"]
 	var cooldown: Dictionary = s["cooldown"]
 	var profile_enabled := not profile.is_empty()
 	if profile_enabled:
-		profile["queue_snapshot_copies"] = int(profile.get("queue_snapshot_copies",0))+(1 if staged else 0)
+		profile["queue_snapshot_copies"] = int(profile.get("queue_snapshot_copies",0))+(1 if staged and not journal else 0)
 	var reservations := reserved(c)
 	# Borrow only the same captured LIVE owners. Retry reads fresh queue
 	# reservations without mutating that snapshot or the matchmaker's set.
@@ -399,25 +422,32 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	var entry_ids:=entries.keys()
 	for id in entry_ids:
 		if (busy.has(id) or preparing.has(id)) and not id in pending:
-			entries.erase(id)
+			if journal: removals[id]=-1
+			else: entries.erase(id)
 			continue
 		var row = entries[id]
 		if not row is Dictionary or now<int(row.get("since",now+1)) or (now>=int(row.get("until",0)) and not id in pending):
-			_leave_owner(s,str(id),now,STEP)
-	if int(s["tick"])==tick:
+			if journal: removals[id]=STEP
+			else: _leave_owner(s,str(id),now,STEP)
+	if cleanup:
 		# Work, school, practice and restrictions can change between arrival
 		# ticks. Do not retain an unavailable player just because arrivals
 		# are intentionally evaluated only once per fifteen minutes.
 		var cleanup_started := Time.get_ticks_usec()
 		var scan_start:=cleanup_started
-		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
-		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
+		var any_left:=entries.size()>removals.size()
+		var indexed: bool=dispatch!=null and any_left and dispatch.prepare(c)
+		var inputs:=_scan_inputs(c,day,minute,false) if any_left else null
 		var answers:=PackedFloat64Array()
 		var first:=0
 		for i in entry_ids.size():
 			var id: Variant=entry_ids[i]
-			if not entries.has(id): continue
-			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
+			if removals.has(id) or (not journal and not entries.has(id)): continue
+			if journal and Time.get_ticks_usec()-cleanup_started>=4000:
+				if original.is_empty():
+					original=published.duplicate(true)
+					if profile_enabled: profile["queue_snapshot_copies"]+=1
+					if not timings.is_empty(): timings["queue_cleanup_snapshots"]=int(timings.get("queue_cleanup_snapshots",0))+1
 				if checked!=null: checked.clear()
 				if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
 				answers.clear()
@@ -437,21 +467,31 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					if answers.is_empty(): inputs.guards.clear()
 				if i-first<answers.size() and is_same(person,dispatch.by_id.get(id)): answer=answers[i-first]
 			if _scan_banned(c,owner_key,day,inputs) or not _online(c,person,day,minute,inputs,answer):
-				_leave_owner(s,owner_key,now)
+				if journal: removals[id]=0
+				else: _leave_owner(s,owner_key,now)
 			elif checked!=null and indexed:
 				checked[owner_key]=person
 		if not timings.is_empty():
 			if inputs!=null: timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
 			timings["queue_recheck_us"]=int(timings.get("queue_recheck_us",0))+Time.get_ticks_usec()-scan_start
-		if staged:
-			var current := state(c)
-			if current!=original:
-				if checked!=null: checked.clear()
-				if int(current["tick"])<=tick:
-					refresh(c,day,minute,busy_ids,excluded,null,profile,null,live_owners)
-				return
-			current.assign(s)
-			s=current
+		if journal:
+			# No published entries were touched while scanning. Validate once
+			# at commit, even when a crowded queue needed several frames.
+			if not original.is_empty():
+				var current:=state(c)
+				if current!=original:
+					if checked!=null: checked.clear()
+					if int(current["tick"])<=tick:
+						refresh(c,day,minute,busy_ids,excluded,null,profile,null,live_owners)
+					return
+				s=current
+				entries=current["entries"]
+			for id in removals:
+				if removals[id]<0: entries.erase(id)
+				else: _leave_owner(s,str(id),now,removals[id])
+			if not timings.is_empty():
+				timings["queue_journal_polls"]=int(timings.get("queue_journal_polls",0))+1
+				timings["queue_journal_changes"]=int(timings.get("queue_journal_changes",0))+removals.size()
 		_admit_ready_parties(c,s,busy,day,minute)
 		return
 	if int(s["tick"])>tick:
@@ -474,9 +514,11 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	var inputs:=_scan_inputs(c,day,minute,true)
 	var scan_started:=Time.get_ticks_usec() if not timings.is_empty() else 0
 	var batch: ArrivalBatch=null
-	if batch_intent and day==1 and Activity.native_ranked_enabled and dispatch!=null and (staged or (tree==null and bool(c.get("_world_generation_active",false)))) and not profile_enabled and not _probe_booked_before_intent and contracts.is_empty() and inputs.no_worker_jobs and dispatch.prepare(c):
+	var later:=day>1 and SimBatch.world and window.memoized and OS.get_environment("NR_FACEIT_LATER_INTENT")!="0"
+	var eligible:=later or (day==1 and contracts.is_empty() and inputs.no_worker_jobs)
+	if batch_intent and eligible and Activity.native_ranked_enabled and dispatch!=null and (staged or (tree==null and bool(c.get("_world_generation_active",false)))) and not profile_enabled and not _probe_booked_before_intent and dispatch.prepare(c):
 		batch=ArrivalBatch.new()
-		batch.packet=PackedFloat64Array([day,minute])
+		if not later: batch.packet=PackedFloat64Array([day,minute])
 	var deadline: int = Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 	var population: Array=c.get("faceit_players",[])
 	var cursor:=0
@@ -494,12 +536,12 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			await tree.process_frame
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 			inputs=_scan_inputs(c,day,minute,true)
-			if batch!=null and (not inputs.no_worker_jobs or not dispatch.prepare(c)): batch=null
+			if batch!=null and ((not later and not inputs.no_worker_jobs) or not dispatch.prepare(c)): batch=null
 		if scan and selection.is_empty():
 			var request: Array=[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts]
 			var sleep_check:=SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary
 			if sleep_check: request.append(inputs.sleep_guard)
-			if batch!=null and not inputs.guards.is_empty():
+			if batch!=null and not later and not inputs.guards.is_empty():
 				request[0]=SimBatch.ARRIVALS
 				if not sleep_check: request.append(null)
 				request.append(Activity.Athlete.DATA)
@@ -560,11 +602,19 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		if banned or (not verified and bool(person.get("faceit_no_account",false))):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
 			continue
-		if batch!=null:
+		# Paid workers must keep their separate work decision and observations.
+		# Publish preceding volunteers first to preserve insertion order.
+		if batch!=null and later and (tracked or (not inputs.no_worker_jobs and DarknetWork.wants_work(c,id,day,minute))):
+			_flush_batch(batch,c,s,seen,window,inputs,checked)
+		elif batch!=null:
 			var before:=batch.packet.size()
 			if rolls==-2 or Activity._wants_ranked_in_window(person,window,id,batch.packet,rolls):
 				batch.people.append(person)
-				batch.slots.append((before-2)>>2 if batch.packet.size()>before else -1)
+				if later and batch.packet.size()>before:
+					batch.slots.append(batch.later_rows.size())
+					batch.later_rows.append(person)
+				else:
+					batch.slots.append((before-2)>>2 if batch.packet.size()>before else -1)
 				if batch.people.size()>=64: _flush_batch(batch,c,s,seen,window,inputs,checked)
 			continue
 		var commitment_clear:=false
@@ -592,6 +642,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	if batch!=null:
 		_flush_batch(batch,c,s,seen,window,inputs,checked)
 		if not timings.is_empty():
+			timings["queue_later_native"]=int(timings.get("queue_later_native",0))+batch.accepted_native
 			timings["queue_batches"]=int(timings.get("queue_batches",0))+batch.calls
 			timings["queue_batched_rows"]=int(timings.get("queue_batched_rows",0))+batch.rows
 	if not timings.is_empty():

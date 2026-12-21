@@ -147,29 +147,34 @@ bool draws(void* rows,int n,void* args,Result& out){
 // Numeric part of the final decision. Dynamic diary/health reads and any
 // legacy repairs stay on the original timeline. Use the engine's exact
 // precomputed distance table (exp/pow may vary between C runtimes).
-bool interest(void* rows,int n,Result& out){
+bool interest(void* rows,int n,Result& out,bool batch=false){
     if(n!=2||type(array_at(rows,0))!=F64||type(array_at(rows,1))!=F64)return false;
     Value packet(F64,array_at(rows,0)),distances(F64,array_at(rows,1));
-    if(size(packet.ptr())!=15||size(distances.ptr())!=721)return false;
-    auto p=f_index(packet.ptr(),0);
-    if(!nr_cpu::bounded(p,15,3e14)||!integer(p[0],0,281474976710655.)||
-       !integer(p[1],0,1439)||!integer(p[4],-1,1439)||!integer(p[5],0,1439)||
-       !flag(p[6])||!flag(p[12])||!flag(p[13])||p[14]!=90)return false;
-    auto bits=uint64_t(p[0]);
-    double chance=(p[2]+(int((bits>>21)&63)-20))*p[3];
-    if(p[4]>=0){
-        int preferred=(int(p[4])+int(std::round(p[5]*(.16+.80*double((bits>>14)&127)/100.))))%1440;
-        int distance=std::abs((int(p[1])-preferred+2160)%1440-720);
-        chance*=f_index(distances.ptr(),distance)[0];
+    auto words=size(packet.ptr());
+    if(size(distances.ptr())!=721||words<15||words%15||words>(batch?15*128:15))return false;
+    auto data=f_index(packet.ptr(),0);
+    if(!data)return false;
+    for(int offset=0;offset<words;offset+=15){
+        auto p=data+offset;
+        if(!nr_cpu::bounded(p,15,3e14)||!integer(p[0],0,281474976710655.)||
+           !integer(p[1],0,1439)||!integer(p[4],-1,1439)||!integer(p[5],0,1439)||
+           !flag(p[6])||!flag(p[12])||!flag(p[13])||p[14]!=90)return false;
+        auto bits=uint64_t(p[0]);
+        double chance=(p[2]+(int((bits>>21)&63)-20))*p[3];
+        if(p[4]>=0){
+            int preferred=(int(p[4])+int(std::round(p[5]*(.16+.80*double((bits>>14)&127)/100.))))%1440;
+            int distance=std::abs((int(p[1])-preferred+2160)%1440-720);
+            chance*=f_index(distances.ptr(),distance)[0];
+        }
+        if(p[6]&&(p[1]>=1380||p[1]<360))chance*=1.30;
+        chance*=1.+(.43-1.)*(p[7]/p[14]);
+        chance*=p[8]*p[9]*p[10]*p[11];
+        if(p[12])chance*=1.12;
+        if(!std::isfinite(chance))return false;
+        bool won=p[13]?double(bits>>34)<std::clamp(std::round(chance*100.),0.,9000.):
+                        double((bits>>27)&127)<std::clamp(std::round(chance),2.,90.);
+        out.push_back(won?1.:0.);
     }
-    if(p[6]&&(p[1]>=1380||p[1]<360))chance*=1.30;
-    chance*=1.+(.43-1.)*(p[7]/p[14]);
-    chance*=p[8]*p[9]*p[10]*p[11];
-    if(p[12])chance*=1.12;
-    if(!std::isfinite(chance))return false;
-    bool won=p[13]?double(bits>>34)<std::clamp(std::round(chance*100.),0.,9000.):
-                    double((bits>>27)&127)<std::clamp(std::round(chance),2.,90.);
-    out.push_back(won?1.:0.);
     return true;
 }
 }

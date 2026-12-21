@@ -47,6 +47,11 @@ func _run() -> void:
 	for suffix in ["",".bak",".archive-index.json",".size-report.json"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 	print("DAILY_SNAPSHOT writer, history and single checkpoint verified")
+	dm.profile_days.p["extra"]={"tags":["legacy"]}
+	var extended:=save._autosave_snapshot(c)
+	dm.profile_days.p.extra.tags.append("new")
+	assert(extended.cybershoke.profile_days.p.extra.tags==["legacy"])
+	assert(is_same(extended.cybershoke.profile_days.p.days,dm.profile_days.p.days))
 	var bad:={"days":{"1":{"data":[7]},"2":{"legacy":Vector2.ONE}}}
 	dm.profile_days.p=bad
 	var fallback:=save._autosave_snapshot(c)

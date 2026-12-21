@@ -299,6 +299,9 @@ class _PresenceDay:
 	var dinner_base: Vector2i
 	var ordinary_work_ready := false
 	var ordinary_work: Vector2i
+	# Only an exact schedule intersection (ordinary shift + ranked hours).
+	# Never store a successful availability decision.
+	var open_minute: int=-1
 
 static func _presence_day(p: Dictionary,day: int,kind: String,reaction: String) -> _PresenceDay:
 	if day<1: return null
@@ -678,7 +681,7 @@ static func ranked_session_scale(p: Dictionary,day: int,minute: int,party: bool=
 static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float) -> bool:
 	return _wants_ranked_in_window(p,ranked_window(day,minute,time_factor))
 
-# A staged caller owns the packet until the next yield. If four words
+# A staged caller owns the packet until the next yield. If any words
 # were appended, true means "pending", never permission to join.
 static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="",packet: Variant=null,batch_rolls: int=-1) -> bool:
 	var day := window.day
@@ -720,6 +723,21 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var base := float(RANKED_ARRIVAL_BASE.get(kind,22))
 	var reaction := rating_reaction(p,day)
 	var habit := _ranked_habit(p,day,kind,reaction,window.habits,id) if window.memoized and not athlete else null
+	var roll:=int(window.values[prepared]) if prepared>=0 else int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
+	if roll<0: roll=life_roll(p,day,window.arrival,10000,id+window.day_suffix)
+	# Later dates use a different probability scale. Ladder wins stay in
+	# their original position, along with exceptional and unmemoized rows.
+	if packet!=null and day>1 and habit!=null and session<0.0:
+		packet.append(base*window.time_factor)
+		packet.append(habit.mode)
+		packet.append(habit.weekend)
+		packet.append(habit.seeded_faceit_trait)
+		packet.append(ambition_interest(p,day,"FACEIT")*casual_age_factor(p,"FACEIT"))
+		packet.append(preference)
+		packet.append(int(habit.marathon))
+		packet.append(int(reaction=="CHASE"))
+		packet.append(roll)
+		return true
 	var chance := base*window.time_factor
 	if habit!=null:
 		chance *= _apply_interest(p,day,"FACEIT",habit.mode,habit.seeded_faceit_trait)
@@ -733,8 +751,6 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if marathon_today:
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
-	var roll:=int(window.values[prepared]) if prepared>=0 else int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
-	if roll<0: roll=life_roll(p,day,window.arrival,10000,id+window.day_suffix)
 	# The introductory rule uses the same mixed bits modulo 100.
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return roll%100<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.
@@ -1554,6 +1570,15 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 	if not queue_clear and _fatigue_blocks(p,day,minute,background):
 		return "RECOVERING"
 	if not background and not athlete:
+		# A poll after the previous round can revisit this minute. Both the
+		# native guard and the flexible event/meal checks above still run.
+		# The plan key includes occupation category and both rating reactions.
+		var clocked_day:=int(c.get("living_world",_EMPTY_READ).get("personal_clock_day",LifeTime.NONE))==day
+		var reuse_shift:=(queue_clear and commitment_clear and not personal_checks_done
+			and personal!=null and plan!=null and clocked_day and minute>=0 and minute<1440
+			and kind!="SEMI_PRO" and str(p.get("npc_occupation","")) not in ["PERFORMER","DOTA_PRO","DOTA_STREAMER"])
+		if reuse_shift and plan.open_minute==minute:
+			return "ON BREAK" if LifeTime.stamp(day,minute)<int(personal["until"]) else "ONLINE"
 		var hour := float(minute)/60.0
 		var starter := day==1 and str(p.get("id","")) in STARTER_IDS and not kind in PRO_KINDS
 		# Both windows describe this same owner. No yield or category
@@ -1572,7 +1597,6 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 				plan.windows_ready=true
 		var scheduled := _scheduled_at_windows(day,minute,window,previous_window)
 		var activity: Dictionary=p.get("npc_activity",_EMPTY_READ) if personal==null else personal
-		var clocked_day:=int(c.get("living_world",_EMPTY_READ).get("personal_clock_day",LifeTime.NONE))==day
 		# Morning players have a later work shift; night players can queue
 		# across midnight. Do not overwrite the stable personal chronotype.
 		if not starter:
@@ -1590,6 +1614,7 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 				return "TEAM PRACTICE" if kind in ["T1","T2","T3","SEMI_PRO"] else "TRAINING"
 		if not scheduled:
 			return "STREAMING" if kind=="STREAMER" and hour>=14 and hour<22 else "OFFLINE"
+		if reuse_shift: plan.open_minute=minute
 	if personal==null: personal=ledger(p)
 	var until := int(personal["until"])
 	if (not background or athlete) and (day>=1 or until!=0) and (day-1)*1440+minute<until:

@@ -860,7 +860,7 @@ static func _arrival_time_factor(minute: int) -> float:
 	var daytime := exp(-pow((hour-13.0)/6.0,2.0))
 	return 0.52+0.54*daytime+0.68*evening
 
-static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null,draws: int=-1,presence: Variant=null) -> bool:
+static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null,draws: int=-1,presence: Variant=null,arrival_packet: Variant=null) -> bool:
 	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-npc_minutes(p,day)<15:
 		return false
 	var profile_enabled := not profile.is_empty()
@@ -877,6 +877,16 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category,draws):
 			return false
+	# Both DM lotteries have a hard upper bound. Only skip the normal
+	# presence path if it cannot migrate any legacy activity data.
+	if arrival_packet!=null and draws>=0 and not camp:
+		var regular:=(draws>>27)&127
+		var reduced:=draws>>34
+		if (regular>=90 or reduced>=9000) and _can_quote_arrival_before_presence(c,p,day):
+			if (reduced>=9000 if Activity.casual_age_factor(p,"DM")<1.0 else regular>=90):
+				if _dm_measure_on_coordinator():
+					_dm_route_totals["interest_capped"]=int(_dm_route_totals.get("interest_capped",0))+1
+				return false
 	var prequalified:=false
 	# A voluntary bad draw cannot become an arrival. Ordinary queries and
 	# legacy/mutable probes keep the reference order; a forced Camp seat
@@ -902,7 +912,7 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category,draws):
 			return false
-	return prequalified or _arrival_wins(p,day,minute,bucket,category,time_factor,draws)
+	return prequalified or _arrival_wins(p,day,minute,bucket,category,time_factor,draws,arrival_packet)
 
 # Extra validation for the *pretended arrival*, separately from proving
 # no availability migration. Preserve the order of legacy reads when an
@@ -939,7 +949,7 @@ static func _can_quote_arrival_before_presence(c: Dictionary,p: Dictionary,day: 
 			if not _quote_number(goal.get(field,0)): return false
 	return true
 
-static func _arrival_wins(p: Dictionary,day: int,minute: int,bucket: int,category: String,time_factor: float,draws: int=-1) -> bool:
+static func _arrival_wins(p: Dictionary,day: int,minute: int,bucket: int,category: String,time_factor: float,draws: int=-1,packet: Variant=null) -> bool:
 	var baseline := int(DM_ARRIVAL_BASE.get(category,28))
 	var affinity := (((draws>>21)&63) if draws>=0 else _stable_choice(p,StableDmChoice.ARRIVAL_AFFINITY))-20
 	# The evening preference raises actual willingness to start; night owls
@@ -953,6 +963,9 @@ static func _arrival_wins(p: Dictionary,day: int,minute: int,bucket: int,categor
 			int(Activity.chronotype(p)=="NIGHT"),npc_minutes(p,day),Activity.daily_mode_interest(p,day,"DM"),
 			TrainingPlan.motivation(p,day),Habits.interest(_habit_for(p,day,pro)),Activity.weekend_interest(p,day),
 			int(Activity.count(p,day)>0),int(Activity.casual_age_factor(p,"DM")<1.0),NPC_DM_LIMIT])
+		if packet!=null:
+			packet.append_array(args)
+			return true # Pending, never a permission to enter the server.
 		var answer:=SimBatch.run([args,_preferred_distance],[SimBatch.INTEREST])
 		if answer.size()==1: return answer[0]==1
 	var chance := float(baseline+affinity)*factor
@@ -1065,6 +1078,69 @@ static func _roster_checkpoint(tree: SceneTree,started: int) -> int:
 	await tree.process_frame
 	return Time.get_ticks_usec()
 
+static func _admit_row(c: Dictionary,p: Dictionary,at: int,day: int,minute: int,busy_index: Variant,fixtures: Activity.FixtureView,indexed_busy: bool,rows: Array,used: Dictionary,camp: bool) -> void:
+	var departure := _departure_bucket(c,p,at,busy_index,fixtures,indexed_busy)
+	if departure<0: return
+	var drill := CareerDM.npc_drill(c,p,at)
+	var w := _admission_weapon(p,day,at,drill)
+	var selected_style := _admission_style(p,w,day,drill)
+	if not selected_style in _styles_read(w): selected_style="BALANCED"
+	Activity.recover_break(p,day,minute)
+	var entry := row(p,w,selected_style)
+	entry["joined_at"] = at
+	entry["departure_bucket"] = departure
+	entry["training_focus"] = str(TrainingPlan.current(p,day).get("focus",""))
+	entry["habit"] = npc_habit(p,day)
+	if camp: entry["camp"]=TrainingPlan.club(p)
+	rows.append(entry)
+	used[str(p["id"])] = true
+
+# All pending profiles have passed availability. Never look beyond the
+# remaining seats or across a reserve threshold, yield, camp or duplicate
+# owner. Commit in route order, with the original per-person fallback.
+static func _flush_interest(c: Dictionary,pending: Array,packet: PackedFloat64Array,at: int,day: int,minute: int,bucket: int,factor: float,busy: Dictionary,fixtures: Activity.FixtureView,rows: Array,used: Dictionary) -> void:
+	var result:=SimBatch.run([packet,_preferred_distance],[SimBatch.DM_INTEREST])
+	var valid:=result.size()==pending.size()
+	if valid and _dm_measure_on_coordinator():
+		_dm_route_totals["interest_batches"]=int(_dm_route_totals.get("interest_batches",0))+1
+		_dm_route_totals["interest_rows"]=int(_dm_route_totals.get("interest_rows",0))+pending.size()
+	for i in pending.size():
+		var person: Dictionary=pending[i]
+		if valid and result[i] in [0.0,1.0]:
+			if result[i]==0.0: continue
+		elif not _arrival_wins(person,day,minute,bucket,Activity.category(person),factor,int(packet[i*15])):
+			continue
+		if not Moderation.banned(c,str(person["id"]),day):
+			_admit_row(c,person,at,day,minute,busy,fixtures,true,rows,used,false)
+	packet.clear()
+	pending.clear()
+
+# camp_for requires a roster deal with the same ID. Inspect only clubs
+# scheduled today, then reconstruct exact physical slot order.
+static func _camp_slots(c: Dictionary,day: int,dispatch: Variant) -> Array:
+	var slots: Dictionary={}
+	for tag in c.get("club_market",{}).get("clubs",{}):
+		if not TrainingPlan.camp_day(str(tag),day): continue
+		var club: Dictionary=c["club_market"]["clubs"][tag]
+		for deal in club.get("roster",[]):
+			var slot:=int(dispatch.slot_of.get(str(deal.get("id","")),-1))
+			if slot>=0: slots[slot]=true
+	var ordered:=slots.keys()
+	ordered.sort()
+	return ordered
+
+static func _camp_routes(base: Array,camps: Dictionary,slots: Dictionary) -> Array:
+	if camps.is_empty(): return base
+	var routes:=base.duplicate(true)
+	for id in camps:
+		var old:=posmod((str(id)+"/dm-server").hash(),3)
+		var dest:=int(camps[id])
+		if dest==old: continue
+		var slot: int=slots[id]
+		routes[old].erase(slot)
+		routes[dest].insert(routes[dest].bsearch(slot),slot)
+	return routes
+
 static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: bool,dispatch: Variant,tree: SceneTree,settled: Dictionary=EMPTY_RECORD) -> void:
 	var slice_start:=Time.get_ticks_usec() if tree!=null else 0
 	var s := state(c)
@@ -1076,7 +1152,8 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	var day := floori(float(at)/1440.0)+1
 	CareerDM.sync_awards(c,s,day)
 	var minute := posmod(at,1440)
-	var live_owners := Rules.live_owners(c)
+	var shared: Variant=dispatch.room_members(c) if dispatch is Object and dispatch.has_method("room_members") else null
+	var live_owners: Dictionary=shared if shared!=null else Rules.live_owners(c)
 	# No aliasing write on the common empty-exclusions path. Every boundary
 	# still re-reads current owners before touching or publishing a roster.
 	# Build the busy index before extending this fresh local owner set. An
@@ -1127,7 +1204,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	# Only default destinations are stable over multiple windows. Camp
 	# choices and every admission decision must still read the live world.
 	var camp_hour := minute>=19*60 and minute<20*60
-	var indexed: bool = not camp_hour and dispatch!=null and dispatch.prepare(c)
+	var indexed: bool = dispatch!=null and (not camp_hour or dispatch.idle_dm) and dispatch.prepare(c)
 	# All existing visits get a retention check on their own server.
 	# In particular, a 19:00 camp cannot pull an occupant from a later
 	# server before that server has considered their normal departure.
@@ -1149,7 +1226,9 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	# Camp membership is stable during this calendar transaction. Cache only
 	# this window's positive decisions; non-camp hours need no roster scan.
 	if camp_hour:
-		for p in players:
+		var candidates:=_camp_slots(c,day,dispatch) if indexed else range(players.size())
+		for slot in candidates:
+			var p: Dictionary=players[slot]
 			if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
 				slice_start=await _roster_checkpoint(tree,slice_start)
 			var target := camp_target(c,p,day,minute)
@@ -1171,6 +1250,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 	if routes.is_empty():
 		routes=[[],[],[]]
 		var next_slot:=0
+		var route_overrides: Dictionary={} if indexed else camp_maps
 		var use_batch:=SimBatch.enabled and population>=32
 		var skip: Dictionary={} if indexed else forbidden
 		var current: Dictionary={} if indexed else by_id
@@ -1179,7 +1259,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				slice_start=await _roster_checkpoint(tree,slice_start)
 			if use_batch:
 				var stop:=mini(population,next_slot+256)
-				if SimBatch.route_span(players,camp_maps,skip,current,routes,next_slot,stop):
+				if SimBatch.route_span(players,route_overrides,skip,current,routes,next_slot,stop):
 					next_slot=stop
 					continue
 				use_batch=false
@@ -1190,10 +1270,11 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			if not indexed:
 				if by_id.has(id): by_id[id]=p
 				if forbidden.has(id): continue
-			var destination := int(camp_maps.get(id,-1))
+			var destination := int(route_overrides.get(id,-1))
 			if destination<0: destination=posmod((id+"/dm-server").hash(),3)
 			routes[destination].append(slot)
 		if indexed: dispatch.dm_routes=routes
+	if indexed and camp_hour: routes=_camp_routes(routes,camp_maps,dispatch.slot_of)
 	var scheduled:=PackedFloat64Array()
 	if indexed and SimBatch.world and dispatch.aim.rolls!=null:
 		var snapshot: Dictionary=dispatch.aim.rolls.at(day,minute)
@@ -1280,10 +1361,16 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			var first:=-1
 			var next:=1
 			var last:=0
+			var pending: Array=[]
+			var packet:=PackedFloat64Array()
+			var grouped: bool=indexed and indexed_busy and tree!=null and not camp_hour and not try_prefilter and SimBatch.world and (scheduled.size()==population or decisions.size()==route.size()) and OS.get_environment("NR_DM_BATCH_INTEREST")!="0"
 			for j in range(route.size()+camp_count):
 				if rows.size()>=fill_target:
 					break
 				if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+					if not pending.is_empty():
+						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
+						if rows.size()>=fill_target: break
 					slice_start=await _roster_checkpoint(tree,slice_start)
 					last=0 # discard speculative decisions on every yield
 					if presence!=null: presence=SharedQueue._scan_inputs(c,day,minute,false)
@@ -1327,23 +1414,18 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				if slot>=0:
 					if scheduled.size()==population: draws=int(scheduled[slot])
 					elif decisions.size()==route.size(): draws=int(decisions[route_cursor-1])
-				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures,draws,presence) or Moderation.banned(c,id,day):
+				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures,draws,presence,packet if grouped else null):
 					continue
-				var departure := _departure_bucket(c,p,at,busy_index,fixtures,indexed_busy)
-				if departure<0: continue
-				var drill := CareerDM.npc_drill(c,p,at)
-				var w := _admission_weapon(p,day,at,drill)
-				var selected_style := _admission_style(p,w,day,drill)
-				if not selected_style in _styles_read(w): selected_style="BALANCED"
-				Activity.recover_break(p,day,minute)
-				var entry := row(p,w,selected_style)
-				entry["joined_at"] = at
-				entry["departure_bucket"] = departure
-				entry["training_focus"] = str(TrainingPlan.current(p,day).get("focus",""))
-				entry["habit"] = npc_habit(p,day)
-				if camp_map==index: entry["camp"]=TrainingPlan.club(p)
-				rows.append(entry)
-				used[id] = true
+				if grouped:
+					pending.append(p)
+					var limit:=mini(fill_target,public_limit) if rows.size()<public_limit else fill_target
+					if rows.size()+pending.size()>=limit:
+						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
+					continue
+				if Moderation.banned(c,id,day): continue
+				_admit_row(c,p,at,day,minute,busy_index,fixtures,indexed_busy,rows,used,camp_map==index)
+			if not pending.is_empty():
+				_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
 		if player_here:
 			var own := row(World.player_profile(c),str(active["weapon"]),str(active["style"]))
 			for old in server["rows"]:

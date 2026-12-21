@@ -387,6 +387,7 @@ bool movement(int op,const double* p,int words,const double* g,int len,Result& o
 }
 #include "world_batches.inc"
 #include "faceit_dispatch.inc"
+#include "max_clock.inc"
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
@@ -399,6 +400,9 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==10)return world::settlement(rows,int(n),args,out);
     if(op==11)return world::draws(rows,int(n),args,out);
     if(op==12)return world::interest(rows,int(n),out);
+    if(op==17)return ranked_clock(rows,int(n),args,out);
+    if(op==18)return world::interest(rows,int(n),out,true);
+    if(op==19)return same_rooms(rows,int(n),args,out);
     if(op==0)return match(rows,int(n),args,out);
     if(op==1)return queue(rows,int(n),args,out);
     if(op==2)return routes(rows,int(n),args,out);

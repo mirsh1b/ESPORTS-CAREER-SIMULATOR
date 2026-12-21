@@ -98,7 +98,7 @@ static func _copy_rows(rows: Array) -> Array:
 	return copy
 
 static func profile(person: Dictionary) -> Dictionary:
-	var source:=person.duplicate()
+	var source:=person
 	var histories: Dictionary={}
 	for key in DIARIES:
 		var parent: Variant=person.get(key)
@@ -106,6 +106,7 @@ static func profile(person: Dictionary) -> Dictionary:
 		var field: String=DIARIES[key]
 		var rows: Variant=parent.get(field)
 		if not rows is Array or rows.is_empty(): continue
+		if histories.is_empty(): source=person.duplicate()
 		histories[key]=rows
 		source[key]=parent.duplicate()
 		source[key][field]=[]

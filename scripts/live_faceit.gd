@@ -584,8 +584,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
 	var trace:=not metrics.is_empty()
 	var busy_started:=Time.get_ticks_usec() if trace else 0
-	var live_owners: Dictionary={}
-	var busy:=World.live_busy_ids(career,live_owners)
+	var shared: Variant=dispatch.room_members(career) if dispatch is Object and dispatch.has_method("room_members") else null
+	var live_owners: Dictionary=shared if shared!=null else {}
+	var busy: Dictionary=live_owners if shared!=null else World.live_busy_ids(career,live_owners)
 	if trace: metrics["mm_busy_us"]=int(metrics.get("mm_busy_us",0))+Time.get_ticks_usec()-busy_started
 	# Reuse same-poll availability only until a yield. Pending offers,
 	# replacement owners and retries always need a live check.

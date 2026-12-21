@@ -302,6 +302,10 @@ class _ClockFrame:
 # The MAX clock owns this cache. Reuse only roster layout and deterministic
 # arrival slots. Never retain availability, waiting lists or decisions.
 class AimSchedule:
+	# Detached IDs only. Queue entries, exclusions and human parties remain
+	# live overlays. Alias rooms fall back to their own dual-view resolver.
+	var room_ids: Array=[]
+	var room_owners: Dictionary={}
 	var rolls: RefCounted
 	var roster: Array = []
 	var positions: Dictionary = {}
@@ -442,6 +446,30 @@ class DispatchIndex:
 				if not raw is String or str(int(raw))!=raw: return false
 		_canonical=true
 		return true
+
+	# Physical owners are common to DM, AIM and FACEIT. A native comparison
+	# catches even an in-place replacement between two reads of one minute.
+	# Each consumer gets its own dictionary for local mutations.
+	func room_members(c: Dictionary) -> Variant:
+		if not idle_dm or not SimBatch.world or not c.has("_calendar_checkpoint_inflight"): return null
+		var live: Variant=c.get("live_faceit")
+		if not live is Dictionary: return null
+		var active: Variant=live.get("active")
+		if not active is Array or active.is_empty(): return null
+		if aim.room_ids.size()==active.size()*10:
+			var same:=SimBatch.run(active,[SimBatch.SAME_ROOMS,aim.room_ids])
+			if same.size()==1 and same[0]==1.0:
+				if not max_profile.is_empty(): max_profile["live_index_hits"]=int(max_profile.get("live_index_hits",0))+1
+				return aim.room_owners.duplicate()
+		# Capture only unique ordinary slots. The dual-view scan also
+		# identifies aliases, which cannot share the physical-only view.
+		var physical: Dictionary={}
+		var busy:=World.live_busy_ids(c,physical)
+		if physical.size()!=active.size()*10 or busy.size()!=physical.size(): return null
+		aim.room_ids=physical.keys()
+		aim.room_owners=physical
+		if not max_profile.is_empty(): max_profile["live_index_builds"]=int(max_profile.get("live_index_builds",0))+1
+		return busy
 
 	func prepare(c: Dictionary) -> bool:
 		# The generation worker exclusively owns the unpublished career.

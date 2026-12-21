@@ -19,6 +19,7 @@ TESTS = (
     ("native_trace_validator_test", "PASS exact native trace validation"),
     ("native_daily_exact_test", "PASS exact daily routine"),
     ("faceit_dispatch_exact_test", "PASS FACEIT dispatch checks="),
+    ("max_clock_hotpaths_test", "PASS MAX clock decisions native=true"),
     ("faceit_presence_exact_test", "PASS FACEIT presence and growth native=true"),
     ("live_settlement_batch_test", "LIVE SETTLEMENT checks="),
     ("live_follower_preflight_test", "LIVE FOLLOW PREFLIGHT "),
@@ -66,6 +67,7 @@ def main():
         run("live_follower_preflight_test", "LIVE FOLLOW PREFLIGHT ", True)
         run("late_career_cost_probe", "PASS late career fixed inputs native=false", True)
         run("max_arrival_schedule_test", "PASS MAX AIM arrival order", True)
+        run("max_clock_hotpaths_test", "PASS MAX clock decisions native=false", True)
         for test, marker in TESTS:
             run(test, marker)
         run("npc_party_balance_exact_test", "PASS exact 2400 party balance cases", scalar=True)

@@ -391,24 +391,59 @@ static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=
 	if day==1 or Athlete.is_athlete(p): return Vector2i.ZERO
 	return _shift_meal(p,day,_meal_base(p,day,evening,plan))
 
-static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
+enum PersonalGate { FREE, BUSY, INTERVALS_CLEAR }
+
+# DM only, at the same clock instant as commitment(). A shifted meal starts
+# at its base or at a non-sleeping interval's end. If both bases plus their
+# real durations are past and every end is <= now - the longer duration,
+# neither meal can cover now. No interval can be active either. A failed
+# proof is never a busy decision; it executes the original queries below.
+static func _dm_past_intervals(p: Dictionary,day: int,minute: int,plan: _PresenceDay,lunch: Vector2i) -> bool:
+	if not LifeTime.native_dm_intervals_enabled or plan==null or day<=1 or day>10000000 or minute<1080 or minute>=1440 or minute<lunch.x+lunch.y or p.is_read_only(): return false
+	var id: Variant=p.get("id")
+	if not id is String or not id.begins_with("npc_") or id.length()<=4 or bool(p.get("is_alias",false)): return false
+	var suffix: String=id.substr(4)
+	if suffix.unicode_at(0)<48 or suffix.unicode_at(0)>57 or not suffix.is_valid_int(): return false
+	var state: Variant=p.get("npc_activity")
+	if not state is Dictionary or state.is_read_only() or state.get("calendar_dec_2026")!=true or not state.get("days") is Dictionary or not state.get("weeks") is Dictionary: return false
+	if not (state.get("until") is int or state.get("until") is float): return false
+	var rows: Variant=p.get("life_intervals")
+	if not rows is Array or rows.size()<LifeTime.NATIVE_MIN_ROWS or rows.size()>64: return false
+	# Do not advance the old lazily memoized dinner on a failed lunch proof.
+	var dinner:=plan.dinner_base if plan.dinner_base.y!=0 else _meal_base(p,day,true,null)
+	if lunch.y<=0 or dinner.y<=0 or minute<dinner.x+dinner.y: return false
+	var cutoff:=LifeTime.stamp(day,minute-maxi(lunch.y,dinner.y))
+	if ClassDB.class_call_static(&"NRNativeCoreV1",&"dm_past_intervals_v1",rows,cutoff)!=true: return false
+	plan.dinner_base=dinner # The original clear path reached dinner as well.
+	return true
+
+static func _flexible_gate(p: Dictionary,day: int,minute: int,plan: _PresenceDay,dm_intervals: bool) -> int:
 	# The introductory day has no life events, errands or meals.
-	if day==1: return false
-	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute,plan): return true
+	if day==1: return PersonalGate.FREE
+	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute,plan): return PersonalGate.BUSY
 	# Meals can shift later, never earlier than noon / 18:00.
-	if minute<720 or Athlete.is_athlete(p): return false
-	var midday := _shift_meal(p,day,_meal_base(p,day,false,plan),minute)
-	if minute>=midday.x and minute<midday.y: return true
+	if minute<720 or Athlete.is_athlete(p): return PersonalGate.FREE
+	var lunch:=_meal_base(p,day,false,plan)
+	if dm_intervals and _dm_past_intervals(p,day,minute,plan,lunch): return PersonalGate.INTERVALS_CLEAR
+	var midday := _shift_meal(p,day,lunch,minute)
+	if minute>=midday.x and minute<midday.y: return PersonalGate.BUSY
 	if minute>=1080:
 		var dinner := _shift_meal(p,day,_meal_base(p,day,true,plan),minute)
-		if minute>=dinner.x and minute<dinner.y: return true
-	return false
+		if minute>=dinner.x and minute<dinner.y: return PersonalGate.BUSY
+	return PersonalGate.FREE
 
-static func personal_busy(p: Dictionary,day: int,minute: int,known_kind: String="") -> bool:
-	if Athlete.is_athlete(p): return not Athlete.duty(p,day,minute).is_empty()
+static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
+	return _flexible_gate(p,day,minute,plan,false)==PersonalGate.BUSY
+
+static func personal_gate(p: Dictionary,day: int,minute: int,dm_intervals: bool,known_kind: String="") -> int:
+	if Athlete.is_athlete(p): return PersonalGate.BUSY if not Athlete.duty(p,day,minute).is_empty() else PersonalGate.FREE
 	var plan:=_presence_day(p,day,category(p) if known_kind.is_empty() else known_kind,rating_reaction(p,day))
 	var off:=plan.day_off if plan!=null else personal_day_off(p,day)
-	return off or not _presence_work_status(p,day,minute,plan).is_empty() or flexible_busy(p,day,minute,plan)
+	if off or not _presence_work_status(p,day,minute,plan).is_empty(): return PersonalGate.BUSY
+	return _flexible_gate(p,day,minute,plan,dm_intervals)
+
+static func personal_busy(p: Dictionary,day: int,minute: int,known_kind: String="") -> bool:
+	return personal_gate(p,day,minute,false,known_kind)==PersonalGate.BUSY
 
 # Individual preferences move day to day. A ranked enthusiast might choose
 # mechanical practice today and return to FACEIT tomorrow.
@@ -1249,10 +1284,13 @@ static func reserve_roster(c: Dictionary,board: Array,day: int,minute: int,durat
 			if include_human: LifeTime.reserve(c,day,minute,duration,kind)
 		else: reserve_activity(Accounts.owner(c,id),day,minute,duration,kind)
 
-static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, background: bool = false, ignore_team_reservation: bool = false, fixtures: FixtureView = null) -> String:
+static func commitment(c: Dictionary, p: Dictionary, day: int, minute: int = 0, background: bool = false, ignore_team_reservation: bool = false, fixtures: FixtureView = null, intervals_clear: bool = false) -> String:
 	if Injuries.blocked(p,day): return "INJURED"
-	var actual:=LifeTime.status(p,day,minute)
-	if not actual.is_empty(): return actual
+	# Only the synchronous DM caller supplies the interval proof, before
+	# any reservation edit or yield. All other duties still run unchanged.
+	if not intervals_clear:
+		var actual:=LifeTime.status(p,day,minute)
+		if not actual.is_empty(): return actual
 	var id:=str(p.get("id",""))
 	var pending: Dictionary=c.get("tournaments",_EMPTY_READ).get("pending_people",_EMPTY_READ).get(id,_EMPTY_READ)
 	var at:=LifeTime.stamp(day,minute)

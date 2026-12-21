@@ -470,6 +470,7 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
 #include "dm_scope_frontier.inc"
 #include "official_maps.inc"
 #include "archive_cold_section.inc"
+#include "age_noop.inc"
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     if(argc==0){
@@ -530,6 +531,14 @@ void init(void*,GDExtensionInitializationLevel level){
         auto q=mi;q.name=name.ptr();q.call_func=nr_calendar::call;q.return_value_info=&rr;q.return_value_metadata=int64;
         q.argument_count=5;q.arguments_info=params;q.arguments_metadata=args_meta;
         register_method(library,class_name.ptr(),&q);
+        if(nr_calendar::init_dm(builtin)){
+            Name settled("dm_past_intervals_v1"),cutoff("latest_end");
+            auto yes=prop(GDEXTENSION_VARIANT_TYPE_BOOL,out);
+            GDExtensionPropertyInfo pair[]={prop(nr_calendar::ARR,rows),prop(INT,cutoff)};
+            auto m=mi;m.name=settled.ptr();m.call_func=nr_calendar::dm_call;
+            m.return_value_info=&yes;m.argument_count=2;m.arguments_info=pair;m.arguments_metadata=args_meta;
+            register_method(library,class_name.ptr(),&m);
+        }
     }
     Name grow("grow_attributes"),attr_name("attributes"),caps_name("caps"),param_name("params");
     GDExtensionPropertyInfo growth_args[]={prop(DICT,attr_name),prop(DICT,caps_name),prop(F64,param_name)};
@@ -578,11 +587,20 @@ void init(void*,GDExtensionInitializationLevel level){
     mi.name=clear.ptr();mi.call_func=presence::call;mi.argument_count=4;mi.arguments_info=checks;mi.arguments_metadata=check_meta;mi.return_value_info=&clear_result;
     register_method(library,class_name.ptr(),&mi);
     mi.return_value_info=&r;
+    if(age_noop::setup(builtin)){
+        Name check("age_numeric_noop_v1"),profile("profile");
+        auto result=prop(age_noop::BOOL,out);
+        GDExtensionPropertyInfo params[]={prop(DICT,profile),prop(INT,day)};
+        GDExtensionClassMethodArgumentMetadata kinds[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_INT_IS_INT64};
+        auto record=mi;record.name=check.ptr();record.call_func=age_noop::call;record.return_value_info=&result;
+        record.argument_count=2;record.arguments_info=params;record.arguments_metadata=kinds;
+        register_method(library,class_name.ptr(),&record);
+    }
     Name probe("cuda_driver_probe");
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
     register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
 }
-void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
+void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();age_noop::release();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)

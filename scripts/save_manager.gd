@@ -1524,7 +1524,7 @@ func _prepare_primary_load(path: String) -> Dictionary:
 		# Hash the physical NRZ2 frames as they are read, without a separate
 		# walk of an unchanged large file before the decode.
 		var histories:=HistorySnapshot.Restore.new()
-		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit)
+		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
 		histories.finish(opened.get("data",{}))
 		var digest: String=opened.get("digest","")
 		var parsed: Dictionary=opened.get("data",{})

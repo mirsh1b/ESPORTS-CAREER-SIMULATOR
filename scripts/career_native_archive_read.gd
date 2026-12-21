@@ -7,6 +7,28 @@ const COLD := "cold_match_archive_v1"
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"archive_cold_section_v2"
 const MIN_BYTES := 256 * 1024
+const RESIDENT_METHOD := &"archive_cold_resident_v3"
+const RESIDENT_SECTION_MIN := 32 * 1024 * 1024
+const RESIDENT_BODY_MIN := 16 * 1024 * 1024
+const RESIDENT_DISABLE := "NR_DISABLE_ADAPTIVE_ARCHIVE"
+
+# Runtime-only, never a disk locator or a placeholder. This object owns the
+# exact original ASCII bytes including Base64 padding. No mutable buffer
+# escapes. The portable page, general codec API and history results are
+# still ordinary Dictionaries and Strings.
+class ResidentBody:
+	var _ascii: PackedByteArray
+	func _init(owned: PackedByteArray) -> void:
+		_ascii=owned
+	func text() -> String:
+		return _ascii.get_string_from_ascii()
+	func size() -> int:
+		return _ascii.size()
+
+static func resident_enabled() -> bool:
+	# Leave explicit older experiment/control modes alone. In particular a
+	# v2-only native payload must never turn on the old eager reader by itself.
+	return OS.get_environment(RESIDENT_DISABLE)!="1" and OS.get_environment("NR_DISABLE_NATIVE")!="1" and not OS.has_environment("NR_EXPERIMENT_NATIVE_ARCHIVE_PARSE") and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")!="1" and OS.get_environment("NR_ENABLE_DISK_COLD_PAGES")!="1" and ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,RESIDENT_METHOD)
 
 static func enabled() -> bool:
 	return OS.get_environment("NR_EXPERIMENT_NATIVE_ARCHIVE_PARSE")=="1" and ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
@@ -26,12 +48,42 @@ static func _ordinary_part(bytes: PackedByteArray,begin: int,end: int,opening: b
 	return stock.data
 
 static func try_parse(bytes: PackedByteArray) -> Dictionary:
-	var parsed: Variant=ClassDB.class_call_static(CORE,METHOD,bytes)
+	return _assemble(bytes,ClassDB.class_call_static(CORE,METHOD,bytes),false)
+
+static func try_resident(bytes: PackedByteArray) -> Dictionary:
+	if bytes.size()<RESIDENT_SECTION_MIN or not resident_enabled(): return {}
+	return _assemble(bytes,ClassDB.class_call_static(CORE,RESIDENT_METHOD,bytes),true)
+
+static func _assemble(bytes: PackedByteArray,parsed: Variant,resident: bool) -> Dictionary:
 	if not parsed is Dictionary or not parsed.get("cold") is Dictionary: return {}
+	if resident:
+		if not parsed.get("resident_bytes") is int or parsed["resident_bytes"]<RESIDENT_BODY_MIN: return {}
+		for key in ["begin","end","prefix_begin","prefix_end"]:
+			if not parsed.get(key) is int: return {}
 	var before: Variant=_ordinary_part(bytes,parsed["prefix_begin"],parsed["prefix_end"],false)
 	if not before is Dictionary or before.has(COLD): return {}
 	var after: Variant=_ordinary_part(bytes,parsed["begin"],parsed["end"],true)
 	if not after is Dictionary or after.has(COLD): return {}
+	if resident:
+		# An incomplete result, dangling reference or changed ABI is NEVER a
+		# partial success. On decline the caller still owns the original section.
+		var cold: Dictionary=parsed["cold"]
+		if cold.get("version")!=1 or not cold.get("pages") is Dictionary or not cold.get("index") is Dictionary: return {}
+		var pages: Dictionary=cold["pages"]
+		var index: Dictionary=cold["index"]
+		if index.is_empty() or index.size()>32*pages.size(): return {}
+		for id in index:
+			if not id is String or id.is_empty() or not pages.has(index[id]): return {}
+		var total:=0
+		for id in pages:
+			var page: Variant=pages[id]
+			if not page is Dictionary or not page.get("zstd") is PackedByteArray: return {}
+			var body: PackedByteArray=page["zstd"]
+			total+=body.size()
+			page["zstd"]=ResidentBody.new(body)
+		if total<RESIDENT_BODY_MIN or total!=parsed.get("resident_bytes"): return {}
+		if OS.get_environment("NR_TRACE_NATIVE_ARCHIVE_PARSE")=="1":
+			print("ADAPTIVE ARCHIVE RESIDENT | pages=",pages.size()," ascii_bytes=",total," section_bytes=",bytes.size())
 	# Reproduce insertion-order semantics, including duplicates of ordinary
 	# keys on opposite sides. A duplicate cold key always takes stock fallback.
 	before[COLD]=parsed["cold"]

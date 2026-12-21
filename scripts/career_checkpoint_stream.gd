@@ -208,6 +208,7 @@ static func captured(career: Dictionary) -> bool:
 # Only the root and the non-cold branches of the match archive can contain
 # capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
+	career=Cold.portable_for_fallback(career)
 	if not captured(career): return JSON.stringify(career,"",true,true)
 	if compact_capture(career): return "" # never downgrade captured tuples to plain JSON
 	return _captured_object(career,true)
@@ -251,7 +252,7 @@ static func compact_tables(career: Dictionary) -> bool:
 
 static func eligible(career: Dictionary) -> bool:
 	if captured(career): return true
-	if Cold.has_disk_pages(career): return true
+	if Cold.has_runtime_pages(career): return true
 	for key in career:
 		if not key is String: return false
 	var archive: Variant = career.get("world_prehistory",{})
@@ -275,7 +276,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		if available>=512*1024*1024: _exit_lanes=mini(OS.get_processor_count()-1,4)
 	# The generic JSON serializer must never see a disk locator via an
 	# unknown dictionary-key shape that bypasses the page emitter.
-	if Cold.has_disk_pages(career):
+	if Cold.has_runtime_pages(career):
 		for container in [career["profile_match_archive"],Cold.live_state(career),Cold.live_state(career)["pages"]]:
 			for key in container:
 				if not key is String: return {}
@@ -514,7 +515,8 @@ func _emit_cold_pages(pages: Dictionary) -> void:
 		var start := _section.size()
 		var page: Variant=pages[key]
 		var disk: bool=page is Dictionary and Cold.is_disk_page(page)
-		var sealed: bool=page is Dictionary and (Cold.is_sealed_packed(page) or disk)
+		var resident: bool=page is Dictionary and Cold.is_resident_page(page)
+		var sealed: bool=page is Dictionary and (Cold.is_sealed_packed(page) or disk or (resident and page.is_read_only() and Cold._resident_scalar_page(page)))
 		var prior: Variant=_previous_page_frames.get(key)
 		var can_reuse: bool=sealed and prior is Array and not prior.is_empty()
 		if can_reuse:
@@ -529,7 +531,7 @@ func _emit_cold_pages(pages: Dictionary) -> void:
 				_frame_index+=1
 			_reused_pages+=1
 		else:
-			var portable: Variant=Cold.materialize_page(page) if disk else page
+			var portable: Variant=Cold.materialize_page(page) if disk or resident else page
 			# Never serialize a runtime locator or publish a missing page.
 			if disk and (not portable is Dictionary or portable.is_empty()):
 				_ok=false

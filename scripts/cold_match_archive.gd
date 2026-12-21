@@ -5,6 +5,7 @@ extends RefCounted
 # encodes sealed pages; gameplay moves bounded, detached records.
 const Codec = preload("res://scripts/career_save_codec.gd")
 const DiskPage = preload("res://scripts/cold_checkpoint_page.gd")
+const NativeArchive = preload("res://scripts/career_native_archive_read.gd")
 const FIELD := "cold_match_archive_v1"
 const VERSION := 1
 const PAGE_ROWS := 32
@@ -143,7 +144,7 @@ static func snapshot(career: Dictionary) -> Dictionary:
 		var all_sealed := true
 		for id in pages:
 			var page: Variant=pages[id]
-			if page is Dictionary and (page.is_read_only() or _json_tree(page)):
+			if page is Dictionary and (page.is_read_only() or _resident_scalar_page(page) or _json_tree(page)):
 				_freeze(page)
 			else:
 				all_sealed=false
@@ -221,12 +222,26 @@ static func is_sealed_packed(page: Dictionary) -> bool:
 static func is_disk_page(page: Dictionary) -> bool:
 	return page.get("_runtime_disk_page") is DiskPage
 
+static func is_resident_page(page: Dictionary) -> bool:
+	return page.get("zstd") is NativeArchive.ResidentBody
+
+static func _resident_scalar_page(page: Dictionary) -> bool:
+	return is_resident_page(page) and page.size()==3 and (page.get("bytes") is float or page.get("bytes") is int) and page.get("digest") is String
+
+# Both private forms require the page-aware streaming writer; only a disk
+# locator needs the stronger existing fail-closed monolithic fallback guard.
+static func has_runtime_pages(career: Dictionary) -> bool:
+	return _has_runtime_pages(career,true)
+
 static func has_disk_pages(career: Dictionary) -> bool:
+	return _has_runtime_pages(career,false)
+
+static func _has_runtime_pages(career: Dictionary,resident_too: bool) -> bool:
 	var s:=live_state(career)
 	if s.is_empty(): return false
 	for id in s["pages"]:
 		var page: Variant=s["pages"][id]
-		if page is Dictionary and is_disk_page(page): return true
+		if page is Dictionary and (is_disk_page(page) or (resident_too and is_resident_page(page))): return true
 	return false
 
 # Readers and pending snapshots share the locator for each immutable page.
@@ -247,12 +262,40 @@ static func publish_checkpoint(temp: String,path: String,checkpoint: Dictionary,
 	return result
 
 static func materialize_page(page: Dictionary) -> Dictionary:
+	if is_resident_page(page):
+		# Only the private body changes representation. Keep every other field,
+		# original insertion order and JSON numeric type; never mutate the live page.
+		var portable:=page.duplicate()
+		var body: NativeArchive.ResidentBody=page["zstd"]
+		portable["zstd"]=body.text()
+		return portable
 	if not is_disk_page(page): return page
 	var backing: DiskPage=page["_runtime_disk_page"]
 	_publish_lock.lock()
 	var result:=backing.materialize()
 	_publish_lock.unlock()
 	return result
+
+# Exceptional old monolithic writer only: it needs the complete portable
+# object. The regular writer and gameplay materialize at most one page.
+static func portable_for_fallback(career: Dictionary) -> Dictionary:
+	var s:=live_state(career)
+	if s.is_empty(): return career
+	var pages: Dictionary=s["pages"]
+	var ordinary: Dictionary={}
+	for id in pages:
+		var page: Variant=pages[id]
+		if page is Dictionary and is_resident_page(page):
+			if ordinary.is_empty(): ordinary=pages.duplicate()
+			ordinary[id]=materialize_page(page)
+	if ordinary.is_empty(): return career
+	var root:=career.duplicate()
+	var archive: Dictionary=career["profile_match_archive"].duplicate()
+	var cold:=s.duplicate()
+	cold["pages"]=ordinary
+	archive[FIELD]=cold
+	root["profile_match_archive"]=archive
+	return root
 
 static func disk_matches(page: Dictionary,path: String,checkpoint: Dictionary,frames: Array) -> bool:
 	if not is_disk_page(page): return false
@@ -302,7 +345,7 @@ static func cache_metrics() -> Dictionary:
 	return result
 
 static func _decode_page(page: Dictionary) -> Dictionary:
-	if not is_sealed_packed(page) and not is_disk_page(page): return _decode_page_uncached(page)
+	if not is_sealed_packed(page) and not is_disk_page(page) and not (page.is_read_only() and _resident_scalar_page(page)): return _decode_page_uncached(page)
 	_cache_lock.lock()
 	for i in range(_cache.size()):
 		if is_same(_cache[i]["source"],page):
@@ -339,7 +382,7 @@ static func _decode_page(page: Dictionary) -> Dictionary:
 	return decoded
 
 static func _decode_page_uncached(page: Dictionary) -> Dictionary:
-	if is_disk_page(page):
+	if is_disk_page(page) or is_resident_page(page):
 		var materialized:=materialize_page(page)
 		if materialized.is_empty(): return {}
 		return _decode_page_uncached(materialized)

@@ -8,6 +8,9 @@ import tempfile
 
 TESTS = (
     ("native_runtime_flags_test", "PASS native runtime flags true"),
+    ("dm_past_intervals_native_test", "DM_PAST_INTERVALS "),
+    ("npc_age_numeric_noop_test", "AGE_NUMERIC_QA native=true"),
+    ("adaptive_archive_resident_test", "ADAPTIVE_ARCHIVE_RESULT checks="),
     ("npc_party_balance_exact_test", "PASS exact 2400 party balance cases"),
     ("late_career_cost_probe", "PASS late career fixed inputs native=true"),
     ("max_arrival_schedule_test", "PASS MAX AIM arrival order"),
@@ -54,6 +57,7 @@ def main():
             if not disabled and "NATIVE CORE READY" not in log:
                 raise SystemExit("Native payload did not load")
         run("native_runtime_flags_test", "PASS native runtime flags false", True)
+        run("npc_age_numeric_noop_test", "AGE_NUMERIC_QA native=false", True)
         run("npc_party_balance_exact_test", "native=false", True)
         run("native_ranked_exact_test", "PASS native module absent", True)
         run("faceit_presence_exact_test", "PASS FACEIT presence and growth native=false", True)

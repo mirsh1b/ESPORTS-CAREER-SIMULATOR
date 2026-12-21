@@ -546,27 +546,58 @@ static func peak_capacity(data: Dictionary) -> float:
 		sum+=minf(float(data["potential"]),attribute_limit(data,key))
 	return snappedf(sum/10.0,0.1)
 
+# Only the population's daily, physical, already-seen NPC path may omit the
+# numeric schema pass. Everything after that pass, including *both* diary
+# samples and every identity migration, keeps its original order.
+static var native_age_noop_enabled := true # Allows the QA baseline to force stock.
+static var _native_age_noop_capability := -1
+
+static func _native_age_noop_available() -> bool:
+	# PlayerAttributes can be preloaded before the extensions register. Only
+	# resolve and cache the capability at the first eligible daily sync.
+	if _native_age_noop_capability<0:
+		_native_age_noop_capability=int(ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"age_numeric_noop_v1"))
+	return _native_age_noop_capability==1
+
+static func _can_skip_age_numeric(profile: Dictionary, data: Dictionary, day: int) -> bool:
+	if not native_age_noop_enabled or day<1 or TALENT_VERSION!=4 or AgeModel.VERSION!=3 or ProGame.DISTRIBUTION_VERSION!=3:
+		return false
+	var id: Variant=profile.get("id")
+	var alias: Variant=profile.get("is_alias",false)
+	if not id is String or not alias is bool or alias or profile.has("generation_v2") or profile.has("debut_day"):
+		return false
+	if Streamers.seed_slot(id)<0 or Special.is_identity(id) or _scream_prime_identity(id):
+		return false
+	var kind: Variant=data.get("talent_class")
+	if not kind is String or not NPC_LIMITS.has(kind) or (AthleteLife.DATA.has(id) and kind!="TALENT"):
+		return false
+	# V1 proves types, bounds, writable containers and the input to the
+	# eager float(profile.skill). Unrecognized data must still run stock.
+	return _native_age_noop_available() and ClassDB.class_call_static(&"NRNativeCoreV1",&"age_numeric_noop_v1",profile,day)==true
+
 # Lazy migration keeps old save files, old tests and standalone lineups compatible.
-static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true, defer_sample: bool = false) -> Dictionary:
+static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true, defer_sample: bool = false, daily_age_day: int = 0) -> Dictionary:
 	var raw: Variant=profile.get("development")
 	var existing: Dictionary=raw if raw is Dictionary else {}
 	if not existing.is_empty():
-		var base := clampf(float(profile.get("skill",34.0)),0.0,100.0)
-		for group in ["attributes","maps"]:
-			var raw_values: Variant=existing.get(group)
-			var values: Dictionary=raw_values if raw_values is Dictionary else {}
-			var keys: Array = MECHANICS+MENTAL if group=="attributes" else MAPS
-			for key in keys:
-				if not _finite_number(values.get(key)):
-					values[key] = base
-				else:
-					values[key] = clampf(float(values[key]),0.0,100.0)
-			existing[group] = values
-		for key in ["potential","consistency","age"]:
-			if not _finite_number(existing.get(key)):
-				existing[key] = 60.0 if key=="consistency" else (20 if key=="age" else maxf(base,70.0))
-		_talent_schema(existing, profile, identity)
-		_age_schema(existing, profile, identity)
+		var numeric_complete := daily_age_day>0 and _can_skip_age_numeric(profile,existing,daily_age_day)
+		if not numeric_complete:
+			var base := clampf(float(profile.get("skill",34.0)),0.0,100.0)
+			for group in ["attributes","maps"]:
+				var raw_values: Variant=existing.get(group)
+				var values: Dictionary=raw_values if raw_values is Dictionary else {}
+				var keys: Array = MECHANICS+MENTAL if group=="attributes" else MAPS
+				for key in keys:
+					if not _finite_number(values.get(key)):
+						values[key] = base
+					else:
+						values[key] = clampf(float(values[key]),0.0,100.0)
+				existing[group] = values
+			for key in ["potential","consistency","age"]:
+				if not _finite_number(existing.get(key)):
+					existing[key] = 60.0 if key=="consistency" else (20 if key=="age" else maxf(base,70.0))
+			_talent_schema(existing, profile, identity)
+		_age_schema(existing, profile, identity, numeric_complete)
 		_apply_reference_birth(existing,profile,identity)
 		ElitePotential.apply(existing,identity if not identity.is_empty() else str(profile.get("id","you")),MECHANICS+MENTAL,false,profile.has("debut_day") and not profile.has("generation_v2"))
 		_apply_scream_prime(profile,existing,identity)
@@ -1051,12 +1082,13 @@ static func practice_live_batch(profiles: Array,board: Array,map_name: String,ro
 	return direct
 
 # The calendar is authoritative. Migrate the former static age without resetting skills.
-static func _age_schema(data: Dictionary, profile: Dictionary, identity: String) -> void:
+static func _age_schema(data: Dictionary, profile: Dictionary, identity: String, numeric_complete: bool = false) -> void:
 	if bool(data.get("age_model_v1", false)):
 		var complete := true
-		for key in ["birth_day", "age_day", "training_sessions", "training_units", "training_start_day", "peak_age", "peak_ovr", "peak_reached_age", "start_ceiling", "age_exact"]:
-			if not _finite_number(data.get(key)):
-				complete = false
+		if not numeric_complete:
+			for key in ["birth_day", "age_day", "training_sessions", "training_units", "training_start_day", "peak_age", "peak_ovr", "peak_reached_age", "start_ceiling", "age_exact"]:
+				if not _finite_number(data.get(key)):
+					complete = false
 		if complete and data.get("is_player") is bool:
 			# Retain the saved individual peak and exact last processed date.
 			data["age_model_version"]=AgeModel.VERSION
@@ -1186,7 +1218,8 @@ static func _refresh_age(data: Dictionary, day: int, decay: bool = true, force: 
 static func sync_age(profile: Dictionary, day: int, decay: bool = true, today_hint: AgeDate=null) -> Dictionary:
 	# Explicit synchronization owns the elapsed interval; ensure must not
 	# advance a profile with a day field before the requested decay flag.
-	var data := ensure(profile,"",false)
+	var daily_age_day := day if decay and today_hint!=null and today_hint.day==day else 0
+	var data := ensure(profile,"",false,false,daily_age_day)
 	var life: Dictionary = profile.get("career_life", {})
 	var refreshed_ovr: float
 	if life.has("birth_day") and int(life["birth_day"]) != int(data["birth_day"]):

@@ -18,6 +18,36 @@ static var native_queries_enabled := native_available()
 static func native_available() -> bool:
 	return OS.get_environment("NR_ENABLE_NATIVE_CALENDAR_INTERVALS")=="1" and OS.get_environment("NR_DISABLE_NATIVE_CALENDAR_INTERVALS")!="1" and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"calendar_interval_query")
 
+# Independent of the opt-in v1 calendar queries. NPC scripts may preload
+# this before the core is registered: do not pin class absence at preload
+# or on an early read. Cache only the capability of a registered core.
+enum _DmIntervalMode { UNCHECKED, NO_ABI, DISABLED, ENABLED }
+static var _dm_interval_mode := _DmIntervalMode.UNCHECKED
+static var _dm_interval_override: Variant = null
+static var native_dm_intervals_enabled: bool:
+	get:
+		if _dm_interval_override==false: return false
+		if _dm_interval_mode==_DmIntervalMode.UNCHECKED:
+			if not ClassDB.class_exists(&"NRNativeCoreV1"): return false
+			if not ClassDB.class_has_method(&"NRNativeCoreV1",&"dm_past_intervals_v1"):
+				_dm_interval_mode=_DmIntervalMode.NO_ABI
+			else:
+				_dm_interval_mode=_DmIntervalMode.DISABLED if _dm_intervals_disabled() else _DmIntervalMode.ENABLED
+		# QA can force either arm, but cannot call a missing ABI.
+		return _dm_interval_mode==_DmIntervalMode.ENABLED or (_dm_interval_override==true and _dm_interval_mode==_DmIntervalMode.DISABLED)
+	set(value):
+		_dm_interval_override=value
+
+static func _dm_intervals_disabled() -> bool:
+	for key in ["NR_DISABLE_NATIVE","NR_DISABLE_NATIVE_DM","NR_DISABLE_NATIVE_CALENDAR_INTERVALS","NR_DISABLE_NATIVE_DM_INTERVALS"]:
+		if OS.get_environment(key)=="1": return true
+	for key in ["NR_ENABLE_NATIVE_DM","NR_ENABLE_NATIVE_CALENDAR_INTERVALS","NR_ENABLE_NATIVE_DM_INTERVALS"]:
+		if OS.get_environment(key)=="0": return true
+	return false
+
+static func dm_intervals_available() -> bool:
+	return not _dm_intervals_disabled() and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"dm_past_intervals_v1")
+
 static func query_native(rows: Array,query: int,at: int,argument: int=0,limit: int=0) -> int:
 	return ClassDB.class_call_static(&"NRNativeCoreV1",&"calendar_interval_query",rows,query,at,argument,limit)
 

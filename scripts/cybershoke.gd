@@ -773,8 +773,15 @@ static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_i
 		if not faceit_clear and Activity.faceit_busy(c,str(p.get("id","")),busy_index): return false
 	if npc_minutes(p,day)>=NPC_DM_LIMIT or (not clear and Injuries.blocked(p,day)): return false
 	if SimBatch.enabled and known_kind.is_empty(): known_kind=Activity.category(p)
-	if Activity.personal_busy(p,day,minute,known_kind): return false
-	if not clear and (Activity.aim_busy(p,day,minute) or not Activity.commitment(c,p,day,minute,false,false,fixtures).is_empty()): return false
+	# The owner-level presence shortcut already handled the booking.
+	# Share the two meal reads and the reservation scan only on its fallback.
+	var intervals_clear:=false
+	if not clear and Activity.LifeTime.native_dm_intervals_enabled and minute>=1080 and minute<1440-WINDOW and c.get("day")==day:
+		var personal:=Activity.personal_gate(p,day,minute,true,known_kind)
+		if personal==Activity.PersonalGate.BUSY: return false
+		intervals_clear=personal==Activity.PersonalGate.INTERVALS_CLEAR
+	elif Activity.personal_busy(p,day,minute,known_kind): return false
+	if not clear and (Activity.aim_busy(p,day,minute) or not Activity.commitment(c,p,day,minute,false,false,fixtures,intervals_clear).is_empty()): return false
 	# Keep work, personal days off, recovery and actual team obligations live.
 	var status := Activity.routine_status(c,p,day,minute,false,true,false,true,fixtures,p["npc_activity"] if clear else null,clear,known_kind)
 	if minute>=19*60 and minute<21*60 and status not in ["ONLINE"] and camp_for(c,p,day):

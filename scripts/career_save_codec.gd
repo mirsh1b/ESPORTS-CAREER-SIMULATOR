@@ -78,11 +78,11 @@ static func read_dictionary(path: String,identity_only: bool=false,progress: Cal
 # open handle. The manager still independently rechecks the live file after
 # parsing and again at slot handover. Never substitute the logical JSON hash.
 # Legacy fallback still takes its independent before/after hashes.
-static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable()) -> Dictionary:
+static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
 	var physical:=HashingContext.new()
 	var can_capture:=physical.start(HashingContext.HASH_SHA256)==OK
 	if can_capture:
-		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players)
+		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident)
 		if not streamed.is_empty():
 			var digest:=physical.finish().hex_encode()
 			return {"data":streamed,"digest":digest} if digest.length()==64 else {}
@@ -190,7 +190,7 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable()) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
@@ -216,7 +216,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if not identity_only and total>=READ_PIPE_MIN_BYTES and OS.get_environment(READ_PIPE_ENV)=="1" and not OS.has_feature("web") and OS.get_processor_count()>=2:
 		var candidate:=VerifiedReadPipe.new()
 		if candidate.start_read(file,file_bytes-HEADER_BYTES,total,CHUNK_BYTES,physical,ctx): pipe=candidate
-	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players)
+	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident)
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
 	# waiting on backpressure or using a file/digest that fallback might reuse.
 	if pipe!=null:
@@ -227,9 +227,12 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
-static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable()) -> Dictionary:
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
 	var literals: ArchiveLiterals
 	var native_archive:=not identity_only and NativeArchiveRead.enabled()
+	# Only the explicit live-game restore call may hold resident ASCII. General
+	# reads, identity reads, NRZ1/plain and the portable JSON API remain stock.
+	var resident:=allow_resident and not identity_only and total>=NativeArchiveRead.RESIDENT_SECTION_MIN and NativeArchiveRead.resident_enabled()
 	var use_literals:=not native_archive and tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
 	var batches: Dictionary={}
 	var remaining:=total
@@ -299,7 +302,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
 			part.append(125)
-			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
+			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident)
 			if tail.is_empty() and literals!=null and literals.leaf_count()>0:
 				part=literals.original_bytes(part,true)
 				literals=null
@@ -320,7 +323,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 			var next_key:=_frame_field(block,quote)
 			if not next_key.is_empty() and next_key>current_key and (tables or _short_section_frame(part,previous_size)):
 				part.append(125)
-				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive)
+				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident)
 				if section.is_empty() and literals!=null and literals.leaf_count()>0:
 					# Even when an unusual nested frame looked like a field seam,
 					# continue with ORIGINAL unsplit bytes after the stock retry.
@@ -359,7 +362,10 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 
 # Original bytes are retained through a native decline: legacy/unusual JSON
 # still goes through exactly the same decoder, never a partial new result.
-static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool) -> Dictionary:
+static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool,resident: bool=false) -> Dictionary:
+	if resident and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.RESIDENT_SECTION_MIN:
+		var candidate:=NativeArchiveRead.try_resident(part)
+		if not candidate.is_empty(): return candidate
 	if native_archive and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.MIN_BYTES:
 		var parsed:=NativeArchiveRead.try_parse(part)
 		if not parsed.is_empty(): return parsed

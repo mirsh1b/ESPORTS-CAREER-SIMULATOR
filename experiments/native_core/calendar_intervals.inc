@@ -101,4 +101,61 @@ void call(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr* ar
     }
     destroy(ret);from_type(INT)(ret,&result);
 }
+// A false answer is not a booking: it means the DM caller must run both
+// original meal shifts and the ordinary first-row occupancy lookup. The only
+// new proof is a negative one. Nothing borrowed below survives this call.
+GDExtensionVariantGetInternalPtrFunc dm_dict_ptr,dm_string_ptr;
+GDExtensionInterfaceStringOperatorIndexConst dm_chars;
+GDExtensionPtrBuiltInMethod dm_string_length;
+bool init_dm(GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin){
+    auto internal=proc<GDExtensionInterfaceGetVariantGetInternalPtrFunc>("variant_get_ptr_internal_getter");
+    dm_dict_ptr=internal(DICT);dm_string_ptr=internal(STR);
+    dm_chars=proc<GDExtensionInterfaceStringOperatorIndexConst>("string_operator_index_const");
+    Name length("length");dm_string_length=builtin(STR,length.ptr(),3173160232);
+    return dm_dict_ptr&&dm_string_ptr&&dm_chars&&dm_string_length;
+}
+bool dm_clock(GDExtensionConstVariantPtr v,int64_t& out){
+    if(!v)return false;
+    if(type(v)==INT){
+        out=*static_cast<int64_t*>(integer_ptr(const_cast<void*>(v)));
+        return out>=0&&out<=BOUND;
+    }
+    if(type(v)!=FLOAT)return false;
+    const auto x=*static_cast<double*>(float_ptr(const_cast<void*>(v)));
+    if(!std::isfinite(x)||x<0||x>double(BOUND)||std::trunc(x)!=x)return false;
+    out=static_cast<int64_t>(x);return true; // integral JSON minute only
+}
+bool dm_kind(GDExtensionConstVariantPtr v){
+    if(!v||type(v)!=STR)return false;
+    auto s=dm_string_ptr(const_cast<void*>(v));int64_t n=0;
+    dm_string_length(s,nullptr,&n,0);
+    if(n<8||n>14)return false;
+    const auto* chars=dm_chars(s,0);if(!chars)return false;
+    const std::u32string_view k(chars,static_cast<size_t>(n));
+    return k==U"IN MATCH"||k==U"SLEEPING"||k==U"TRAINING"||k==U"DEATHMATCH"||
+           k==U"AIM DUEL"||k==U"TEAM PRACTICE"||k==U"TEAM MATCH DAY"||k==U"IN TOURNAMENT";
+}
+bool dm_settled(GDExtensionConstVariantPtr input,int64_t cutoff){
+    if(cutoff<0||cutoff>BOUND)return false;
+    void* rows=array_ptr(const_cast<void*>(input));int64_t n=0;
+    array_size(rows,nullptr,&n,0);
+    if(n<3||n>64)return false;
+    for(int64_t i=0;i<n;++i){
+        auto row=array_at(rows,i);if(!row||type(row)!=DICT)return false;
+        auto d=dm_dict_ptr(const_cast<void*>(row));
+        auto field=[&](int k)->GDExtensionConstVariantPtr{
+            return has(d,keys[k].ptr())?dict_index(d,keys[k].ptr()):nullptr;
+        };
+        int64_t start=0,end=0;
+        if(!dm_clock(field(1),end)||end>cutoff||!dm_clock(field(0),start)||
+           end<=start||start/1440!=(end-1)/1440||!dm_kind(field(2)))return false;
+    }
+    return true;
+}
+void dm_call(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr* args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError* error){
+    error->error=GDEXTENSION_CALL_OK;
+    GDExtensionBool clear=argc==2&&type(args[0])==ARR&&type(args[1])==INT&&
+        dm_settled(args[0],*static_cast<int64_t*>(integer_ptr(const_cast<void*>(args[1]))));
+    destroy(ret);from_type(GDEXTENSION_VARIANT_TYPE_BOOL)(ret,&clear);
+}
 } // namespace nr_calendar

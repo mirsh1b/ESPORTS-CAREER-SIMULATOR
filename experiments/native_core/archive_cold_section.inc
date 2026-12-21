@@ -7,7 +7,54 @@ GDExtensionInterfacePackedByteArrayOperatorIndexConst data_at;
 GDExtensionInterfaceDictionaryOperatorIndex put_at;
 GDExtensionInterfaceStringNewWithLatin1CharsAndLen latin1;
 GDExtensionInterfaceVariantNewCopy copy_variant;
-GDExtensionPtrBuiltInMethod bytes_size;
+GDExtensionPtrBuiltInMethod bytes_size,bytes_resize;
+GDExtensionInterfacePackedByteArrayOperatorIndex bytes_write;
+constexpr int64_t section_floor=32ll*1024*1024,body_floor=16ll*1024*1024;
+constexpr size_t max_page_raw=8u*1024*1024,max_pages=262144;
+// Cheap upper-bound hint only; no text outside the parsed cold page tree is
+// ever trusted or replaced. Ignore most large sections with little packed data
+// without constructing a speculative second archive/index.
+bool possible_body_budget(std::string_view input){
+    size_t pos=0,total=0;
+    while((pos=input.find("\"zstd\"",pos))!=input.npos){
+        pos+=6;
+        auto skip=[&]{while(pos<input.size()&&(input[pos]==' '||input[pos]=='\n'||input[pos]=='\r'||input[pos]=='\t'))++pos;};
+        skip();if(pos==input.size()||input[pos]!=':')continue;
+        ++pos;skip();if(pos==input.size()||input[pos]!='"')continue;
+        auto stop=input.find('"',++pos);if(stop==input.npos)return false;
+        total+=stop-pos;if(total>=static_cast<size_t>(body_floor))return true;
+        // Never skip candidate names inside unfamiliar ordinary strings.
+    }
+    return false;
+}
+int digit64(unsigned char c){
+    if(c>='A'&&c<='Z')return c-'A';
+    if(c>='a'&&c<='z')return c-'a'+26;
+    if(c>='0'&&c<='9')return c-'0'+52;
+    return c=='+'?62:(c=='/'?63:-1);
+}
+bool normal_digest(std::string_view v){
+    if(v.size()!=64)return false;
+    for(char c:v)if(!(c>='0'&&c<='9')&&!(c>='a'&&c<='f'))return false;
+    return true;
+}
+bool packed_literal(std::string_view v){
+    const size_t n=v.size();
+    if(n<8||n>max_page_raw*2||n%4||v.substr(0,5)!="KLUv/"||digit64(v[5])>>4!=1)return false;
+    const size_t padding=(v[n-1]=='=')+(v[n-2]=='=');
+    for(size_t i=0;i<n-padding;++i)if(digit64(v[i])<0)return false;
+    if(padding&&v[n-1]!='=')return false;
+    // Unused bits must be zero, just as Marshalls.raw_to_base64 writes them.
+    return padding==0||(padding==1?(digit64(v[n-2])&3)==0:(digit64(v[n-3])&15)==0);
+}
+bool store_body(void *slot,std::string_view source){
+    Value b(BYTES);int64_t n=static_cast<int64_t>(source.size()),err=-1,size=-1;
+    GDExtensionConstTypePtr a[]={&n};bytes_resize(b.ptr(),a,&err,1);
+    bytes_size(b.ptr(),nullptr,&size,0);if(err!=0||size!=n)return false;
+    auto *dest=bytes_write(b.ptr(),0);if(!dest)return false;
+    std::copy(source.begin(),source.end(),dest);
+    destroy(slot);from_type(BYTES)(slot,b.ptr());return true;
+}
 
 struct TextVariant {
     Storage raw;
@@ -34,6 +81,7 @@ void named(void *d,std::string_view k,V kind,void *v){
 
 struct Parser {
     const char *begin,*p,*end;
+    bool resident=false;int64_t eligible=0;size_t page_count=0;
     int64_t tail_begin=-1,tail_end=-1,prefix_begin=-1,prefix_end=-1;
     static bool space(char c){return c==' '||c=='\t'||c=='\n'||c=='\r';}
     void ws(){while(p!=end&&space(*p))++p;}
@@ -54,7 +102,7 @@ struct Parser {
     // Godot JSON represents all numbers as float. Accept only mathematically
     // exact nonnegative <= INT32_MAX, optionally followed by literal ".0".
     // Fractions, exponents, signs, oversize and unfamiliar spellings use stock.
-    bool number(void *slot){
+    bool number(void *slot,uint64_t *value=nullptr){
         ws(); if(p==end||*p<'0'||*p>'9')return false;
         const bool leading_zero=*p=='0'; const char* first=p;
         uint64_t n=0;
@@ -64,6 +112,7 @@ struct Parser {
         }while(p!=end&&*p>='0'&&*p<='9');
         if(leading_zero&&p-first!=1)return false;
         if(p!=end&&*p=='.'){++p;if(p==end||*p++!='0')return false;}
+        if(value)*value=n;
         double result=static_cast<double>(n);store_type(slot,FLOAT,&result);return true;
     }
     template<class Member> bool object(void *d,Member &&consume){
@@ -93,21 +142,31 @@ struct Parser {
         store_type(dest,DICT,d.ptr());return true;
     }
     bool page(void *dest){
-        Value d(DICT); unsigned fields=0;
+        Value d(DICT); unsigned fields=0;uint64_t raw_size=0;
         if(!object(d.ptr(),[&](std::string_view k,void*slot){
-            if(k=="bytes"){fields|=1;return number(slot);}
+            if(k=="bytes"){fields|=1;return number(slot,&raw_size);}
             if(k=="digest")fields|=2;
             else if(k=="zstd")fields|=4;
             else return false;
             std::string_view v;if(!text(v))return false;
-            // No base64 decoding, validating, changing or recomputing page data here.
+            if(resident){
+                if(k=="zstd"){
+                    if(!packed_literal(v)||!store_body(slot,v))return false;
+                    eligible+=static_cast<int64_t>(v.size());return true;
+                }
+                if(!normal_digest(v))return false;
+            }
+            // The original v2 parser preserves every supported ASCII String as before.
             store_text(slot,v);return true;
-        })||fields!=7)return false;
+        })||fields!=7||(resident&&(raw_size==0||raw_size>max_page_raw)))return false;
         store_type(dest,DICT,d.ptr());return true;
     }
     bool pages(void *dest){
         Value d(DICT);
-        if(!object(d.ptr(),[&](std::string_view,void*slot){return page(slot);}))return false;
+        if(!object(d.ptr(),[&](std::string_view id,void*slot){
+            if(resident&&(id.empty()||++page_count>max_pages))return false;
+            return page(slot);
+        }))return false;
         store_type(dest,DICT,d.ptr());return true;
     }
     bool cold(void *d){
@@ -115,7 +174,7 @@ struct Parser {
         if(!object(d,[&](std::string_view k,void*slot){
             if(k=="index"){fields|=1;return index(slot);}
             if(k=="pages"){fields|=2;return pages(slot);}
-            if(k=="version"){fields|=4;return number(slot);}
+            if(k=="version"){fields|=4;uint64_t version=0;return number(slot,&version)&&(!resident||version==1);}
             return false;
         }))return false;
         return fields==7;
@@ -188,15 +247,16 @@ struct Parser {
         }
     }
 };
-void call(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,
+template<bool Resident> void call(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,
           GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value out(DICT);
     if(argc==1&&type(args[0])==BYTES){
         Value source(BYTES,args[0]);int64_t n=0;bytes_size(source.ptr(),nullptr,&n,0);
         const auto *raw=(n>0)?reinterpret_cast<const char*>(data_at(source.ptr(),0)):nullptr;
-        if(raw){
-            Parser s{raw,raw,raw+n};Value cold(DICT);
-            if(s.run(cold.ptr())){
+        if(raw&&(!Resident||(n>=section_floor&&possible_body_budget(std::string_view(raw,static_cast<size_t>(n)))))){
+            Parser s{raw,raw,raw+n};s.resident=Resident;Value cold(DICT);
+            if(s.run(cold.ptr())&&(!Resident||s.eligible>=body_floor)){
+                if(Resident)named(out.ptr(),"resident_bytes",INT,&s.eligible);
                 named(out.ptr(),"cold",DICT,cold.ptr());
                 named(out.ptr(),"begin",INT,&s.tail_begin);named(out.ptr(),"end",INT,&s.tail_end);
                 named(out.ptr(),"prefix_begin",INT,&s.prefix_begin);named(out.ptr(),"prefix_end",INT,&s.prefix_end);
@@ -217,9 +277,14 @@ void register_method(GDExtensionInterfaceClassdbRegisterExtensionClassMethod reg
     GDExtensionPropertyInfo result{DICT,out.ptr(),empty.ptr(),0,hint.ptr(),6};
     GDExtensionPropertyInfo info{BYTES,arg.ptr(),empty.ptr(),0,hint.ptr(),6};
     GDExtensionClassMethodArgumentMetadata meta=GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE;
-    GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call;
+    GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call<false>;
     mi.method_flags=GDEXTENSION_METHOD_FLAG_NORMAL|GDEXTENSION_METHOD_FLAG_STATIC;
     mi.has_return_value=true;mi.return_value_info=&result;mi.argument_count=1;mi.arguments_info=&info;
     mi.arguments_metadata=&meta;reg(library,class_name.ptr(),&mi);
+    // Independent capability: older binaries can still serve v2 only.
+    Name resize_name("resize"),resident_method("archive_cold_resident_v3");
+    bytes_resize=builtin(BYTES,resize_name.ptr(),848867239);
+    bytes_write=proc<GDExtensionInterfacePackedByteArrayOperatorIndex>("packed_byte_array_operator_index");
+    if(bytes_resize&&bytes_write){mi.name=resident_method.ptr();mi.call_func=call<true>;reg(library,class_name.ptr(),&mi);}
 }
 } // namespace archive_cold_v1

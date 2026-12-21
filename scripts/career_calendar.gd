@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch=preload("res://scripts/simulation_batches.gd")
 const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const PersonalNewsData = preload("res://scripts/personal_news_data.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
@@ -313,6 +314,35 @@ class AimSchedule:
 	var dm_sample_index := 0
 	var dm_samples: Dictionary = {}
 
+	# Only the ordered ID and physical owner maps survive clock boundaries.
+	# Scan for in-place changes before reusing them. Never retain a decision.
+	func update_owners(people: Array,day: int,births: int) -> bool:
+		if not SimBatch.world or roster_day<0 or roster.size()!=ids.size() or people.size()<ids.size(): return false
+		var changes:=SimBatch.run(people,[SimBatch.OWNERS,roster,ids])
+		if changes.is_empty() or changes[0]!=ids.size(): return false
+		var extra: Dictionary={}
+		for i in range(ids.size(),people.size()):
+			if not people[i] is Dictionary: return false
+			var key: Variant=people[i].get("id")
+			if not key is String or key.is_empty() or positions.has(key) or extra.has(key): return false
+			extra[key]=i
+		for i in range(1,changes.size()):
+			var slot:=int(changes[i])
+			roster[slot]=people[slot]
+			profiles[ids[slot]]=people[slot]
+		if not extra.is_empty():
+			var ordered:=ids.duplicate()
+			for key in extra:
+				var slot: int=extra[key]
+				ordered.append(key)
+				positions[key]=slot
+				profiles[key]=people[slot]
+				roster.append(people[slot])
+			bind_roster(ordered)
+		roster_day=day
+		roster_births=births
+		return true
+
 	func matches(people: Array,day: int,births: int) -> bool:
 		if day!=roster_day or births!=roster_births or people.size()!=ids.size() or roster.size()!=ids.size(): return false
 		# Validate replacements and in-place reorders, even at equal size.
@@ -429,7 +459,7 @@ class DispatchIndex:
 		_births=births
 		_valid=false
 		revision+=1
-		if aim.matches(people,day,births):
+		if aim.update_owners(people,day,births) or aim.matches(people,day,births):
 			by_id=aim.profiles
 			slot_of=aim.positions
 			_valid=true

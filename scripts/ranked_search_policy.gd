@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 
 # Shared ranked policy: no human/NPC flag, no fabricated queue entrants.
 const POLL_MINUTES := 3
@@ -214,6 +215,15 @@ static func partition(fixed_allies: Array, fixed_enemies: Array, picked: Array, 
 	var best_b: Array = []
 	var best_cost := INF
 	var target_gap := rng.randf_range(-240.0,240.0) if wide else rng.randf_range(-95.0,95.0)
+	if SimBatch.enabled:
+		var order:=SimBatch.partition(ratings,roles,rival_pairs,allies.size(),enemies.size(),target_gap,role_weight,rng)
+		if order.size()==10:
+			var first: Array=[]
+			var second: Array=[]
+			for i in 5:
+				first.append(players[int(order[i])])
+				second.append(players[int(order[i+5])])
+			return [first,second]
 	# The fixed allies are the exact prefix of each team A. Fold just that
 	# prefix once, preserving floating-point addition order on both sides.
 	var prefix_rating:=0.0

@@ -102,12 +102,12 @@ func _ready() -> void:
 				var person:={"id":id}
 				_check(block.aim[id]==NPCActivity.life_roll(person,day,"aim-minute/%d"%hour,60),"AIM roll")
 				for q in 4:
-					_check(block.ranked[q][id]==NPCActivity.life_roll(person,day,"ranked-arrival/%d"%(hour*4+q),10000),"FACEIT roll")
-					var expected:=NPCActivity.life_roll(person,day,"monthly-ladder/%d"%(hour*4+q),100) if NPCActivity.personal_roll(person,"ladder-interest",100)<65 else 100
-					_check(block.monthly[q][id]==expected,"monthly roll")
 					var window:=NPCActivity.ranked_window(day,hour*60+q*15)
-					window.arrivals=block.ranked[q]
-					window.monthly_rolls=block.monthly[q]
+					window.use_hour(block,q)
+					var at:=window.prepared_index(id)
+					_check((window.values[at] if at>=0 else block.ranked[q][id])==NPCActivity.life_roll(person,day,"ranked-arrival/%d"%(hour*4+q),10000),"FACEIT roll")
+					var expected:=NPCActivity.life_roll(person,day,"monthly-ladder/%d"%(hour*4+q),100) if NPCActivity.personal_roll(person,"ladder-interest",100)<65 else 100
+					_check((window.values[at+4] if at>=0 else block.monthly[q][id])==expected,"monthly roll")
 					_check(NPCActivity._wants_ranked_in_window(person,window)==NPCActivity.wants_ranked(person,day,window.minute),"prepared intent")
 	rolls.close()
 	print("CLOCK_GUARDS failures=",failures)

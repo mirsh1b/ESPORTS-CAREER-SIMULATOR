@@ -70,6 +70,7 @@ func _ready() -> void:
 		players.append([person.id,person.get("elo"),person.get("matches"),person.get("wins"),person.get("npc_activity"),person.get("skill")])
 	var details:=JSON.stringify(players,"",true,true)
 	print("WORLD_CHECK players=",hash(details)," aim=",hash(career.aim_hub)," live=",hash(live)," queue=",hash(career.shared_faceit_queue)," life=",hash(career.living_world)," dm=",hash(career.cybershoke))
+	print("WORLD_MEMORY current=",OS.get_static_memory_usage()," peak=",OS.get_static_memory_peak_usage())
 	print("WORLD_END us=",elapsed," minutes=",_live_page_stamp()-start," maps=",live.completed_maps," rounds=",live.completed_rounds," active=",live.active.size()," queue=",SharedQueue.count(career))
 	# Keep the fixture portable to the pre-HUD baseline for comparisons.
 	var pending: bool="_hud_pending" in clock_advance and clock_advance.get("_hud_pending")

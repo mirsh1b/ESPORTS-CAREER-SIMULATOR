@@ -21,8 +21,33 @@ func _run() -> void:
 			quit(1)
 			return
 		start=Time.get_ticks_usec()
+		var baseline:=OS.get_static_memory_usage()
 		var actual:=Rolls._build(hour,hour+2,ids)
 		var elapsed:=Time.get_ticks_usec()-start
+		var previous:=OS.get_static_memory_usage()-baseline
+		if preload("res://scripts/simulation_batches.gd").world:
+			baseline=OS.get_static_memory_usage()
+			var compact:=Rolls._build(hour,hour+2,ids,true,true)
+			var current:=OS.get_static_memory_usage()-baseline
+			for absolute in compact:
+				var entry: Dictionary=compact[absolute]
+				if entry.aim!=reference[absolute].aim or entry.due!=reference[absolute].due or entry.dm.size()!=4:
+					printerr("Compact schedule mismatch")
+					quit(1)
+					return
+				for q in 4:
+					var window:=preload("res://scripts/npc_activity.gd").ranked_window(absolute/24+1,absolute%24*60+q*15)
+					window.use_hour(entry,q)
+					if window.prepared_index("newcomer")!=-1 or entry.dm[q].size()!=ids.size():
+						quit(1)
+						return
+					for id in ids:
+						var at:=window.prepared_index(id)
+						if at<0 or window.values[at]!=reference[absolute].ranked[q][id] or window.values[at+4]!=reference[absolute].monthly[q][id]:
+							printerr("Compact ranked roll mismatch")
+							quit(1)
+							return
+			print("HOUR_MEMORY day=",day," previous=",previous," compact_with_dm=",current)
 		var worker:=Thread.new()
 		if worker.start(Rolls._build.bind(hour,hour+2,ids.duplicate()))!=OK:
 			printerr("Arrival worker did not start")
@@ -34,6 +59,7 @@ func _run() -> void:
 			quit(1)
 			return
 		print("ARRIVAL_BATCH day=",day," native=",native," script_us=",script_us," selected_us=",elapsed)
+		actual.clear() # Release before measuring the next block.
 	var person:={"id":"npc_archive","skill":60.0,"day":1}
 	var data:=Growth.ensure(person,"npc_archive")
 	for count in [35,315,525]:

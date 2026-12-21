@@ -7,7 +7,6 @@ const Data = preload("res://scripts/game_data.gd")
 const World = preload("res://scripts/faceit_world.gd")
 const Clock = preload("res://scripts/career_calendar.gd")
 const Live = preload("res://scripts/live_faceit.gd")
-const DM = preload("res://scripts/cybershoke.gd")
 const Market = preload("res://scripts/club_market.gd")
 const Save = preload("res://scripts/save_manager.gd")
 const IdentityProfile = preload("res://tests/identity_profile_checkpoint.gd")
@@ -28,8 +27,10 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var c: Dictionary
 	if args.is_empty() or args[0].is_empty():
+		var generation_start:=Time.get_ticks_usec()
 		c = Data.fresh_career()
 		World.ensure_world(c)
+		print("GENERATION_DONE us=",Time.get_ticks_usec()-generation_start," population=",c.faceit_players.size()," memory_bytes=",OS.get_static_memory_usage()," world_batches=",preload("res://scripts/simulation_batches.gd").world)
 	else:
 		c = FileAccess.open(args[0],FileAccess.READ).get_var()
 	var days := maxi(1,int(args[1])) if args.size()>1 else 365
@@ -43,11 +44,10 @@ func _run() -> void:
 	var started := Time.get_ticks_usec()
 	var profile := {"dm_us":0,"live_us":0,"midnight_us":0}
 	var progress := func(start: int, minutes: int, excluded: Array):
-		var dm_start := Time.get_ticks_usec()
-		var dm_occupied := DM.advance(c,start,minutes,excluded)
-		profile["dm_us"] += Time.get_ticks_usec()-dm_start
+		# Clock.advance has already settled and timed DM and added its
+		# occupants to excluded. A second DM.advance replays the interval.
 		var live_start := Time.get_ticks_usec()
-		await live.advance(c,start,minutes,excluded+dm_occupied,self)
+		await live.advance(c,start,minutes,excluded,self)
 		profile["live_us"] += Time.get_ticks_usec()-live_start
 	var samples: Array[int] = []
 	var memory_start:=OS.get_static_memory_usage()

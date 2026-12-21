@@ -1,5 +1,5 @@
 name: Core simulation profiling
-run-name: Core simulation / ${{ inputs.profile_days }} days / identity=${{ inputs.identity_checks }}
+run-name: Core simulation / ${{ inputs.profile_days }} days / identity=${{ inputs.identity_checks }} / native=${{ inputs.native_world }}
 on:
   workflow_dispatch:
     inputs:
@@ -17,6 +17,10 @@ on:
         description: Audit private identity evidence at disk checkpoints
         type: boolean
         default: true
+      native_world:
+        description: Build the native CPU payload and verify DM/world parity before profiling (Linux)
+        type: boolean
+        default: false
       force_recheck:
         description: Repeat a successful identical request explicitly
         type: boolean
@@ -37,7 +41,7 @@ jobs:
     with:
       workflow_file: core-simulation-profile.yml
       artifact: core-calendar-profile${{ inputs.runner == 'windows' && '-local' || '' }}
-      title: Core simulation / ${{ inputs.profile_days }} days / identity=${{ inputs.identity_checks }}
+      title: Core simulation / ${{ inputs.profile_days }} days / identity=${{ inputs.identity_checks }} / native=${{ inputs.native_world }}
       require_local: ${{ inputs.runner == 'both' && github.ref == 'refs/heads/main' }}
       force_recheck: ${{ inputs.force_recheck }}
 
@@ -65,6 +69,9 @@ jobs:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
+      - name: Build exact Linux CPU payload
+        if: inputs.native_world && matrix.target == 'cloud'
+        run: python3 tools/build_native_payload.py --godot "$(command -v godot)" --platform Linux
       - name: Import project
         run: |
           set -o pipefail
@@ -72,6 +79,15 @@ jobs:
           godot --headless --path . --import > "test-output/import.log" 2>&1 || { code=$?; tail -n 40 "test-output/import.log"; exit "$code"; }
           echo "Godot import completed; full output saved in artifact."
           if grep -E 'SCRIPT ERROR:|Parse Error:|Failed to load script' test-output/import.log; then exit 1; fi
+      - name: Require exact NPC receipt, schedule and DM parity
+        if: inputs.native_world && matrix.target == 'cloud'
+        run: |
+          set -euo pipefail
+          for test in world_batches_test native_dm_exact_test max_arrival_schedule_test late_career_cost_probe generation_index_exact_test; do
+            timeout 240s godot --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "test-output/$test.log"
+            if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' "test-output/$test.log"; then exit 1; fi
+            grep -F 'PASS' "test-output/$test.log"
+          done
       - name: Compare exact NPC outcomes and save recovery
         run: |
           set -euo pipefail
@@ -90,7 +106,7 @@ jobs:
           grep -F 'IDENTITY RESERVATION: 17 checks; 0 failures' test-output/identity_reservation_perf_test.log
           grep -F 'IDENTITY PROFILE CHECKPOINT: 30 checks; 0 failures' test-output/identity_profile_checkpoint_test.log
           grep -F 'IDENTITY ENCOUNTER REFS: 16 checks; 0 failures' test-output/identity_encounter_refs_test.log
-          grep -F 'Identity encounter memory: 26 checks, 0 failures' test-output/identity_encounter_memory_test.log
+          grep -F 'Identity encounter memory: 43 checks, 0 failures' test-output/identity_encounter_memory_test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -121,6 +137,9 @@ jobs:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
+      - name: Build exact Linux CPU payload
+        if: inputs.native_world && matrix.target == 'cloud'
+        run: python3 tools/build_native_payload.py --godot "$(command -v godot)" --platform Linux
       - name: Import project
         run: |
           set -o pipefail
@@ -137,12 +156,15 @@ jobs:
           set +e
           mode=""
           if [ "$IDENTITY" = true ]; then mode=identity; fi
-          timeout 1650s godot --headless --path . --script res://tests/core_year_profile.gd -- "" "$DAYS" 1500 "$mode" 2>&1 | tee test-output/calendar.log | awk '/PROFILE_RESULT|PROFILE_BREAKDOWN|IDENTITY_CHECKPOINT|PARTIAL:|PASS|SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed/ {print; fflush()}'
+          timeout 1650s godot --headless --path . --script res://tests/core_year_profile.gd -- "" "$DAYS" 1500 "$mode" 2>&1 | tee test-output/calendar.log
           statuses=("${PIPESTATUS[@]}")
           status=${statuses[0]}
           set -e
-          if [[ "${statuses[1]}" != 0 || "${statuses[2]}" != 0 ]]; then exit 1; fi
+          if [[ "${statuses[1]}" != 0 ]]; then exit 1; fi
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/calendar.log; then exit 1; fi
+          if [[ "${{ inputs.native_world }}" == true && "${{ matrix.target }}" == cloud ]]; then
+            grep -F 'world_batches=true' test-output/calendar.log
+          fi
           grep -F 'PROFILE_RESULT' test-output/calendar.log
           grep -F 'PROFILE_BREAKDOWN' test-output/calendar.log
           if [ "$IDENTITY" = true ]; then

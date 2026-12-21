@@ -63,6 +63,10 @@ func _init() -> void:
 	if ready and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_exists(&"NRNativeRoundV1"):
 		# Static members may already have initialized while loading the main scene.
 		# Switch them only after both libraries are registered.
+		var batches=load("res://scripts/simulation_batches.gd")
+		batches.available=ClassDB.class_has_method(&"NRNativeCoreV1",&"simulation_batch_v1")
+		batches.enabled=batches.available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
+		batches.world=batches.world_supported()
 		var activity = load("res://scripts/npc_activity.gd")
 		activity.native_ranked_enabled=true
 		activity.native_daily_enabled=activity._native_daily_supported()

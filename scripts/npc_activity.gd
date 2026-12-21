@@ -402,9 +402,9 @@ static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=
 		if minute>=dinner.x and minute<dinner.y: return true
 	return false
 
-static func personal_busy(p: Dictionary,day: int,minute: int) -> bool:
+static func personal_busy(p: Dictionary,day: int,minute: int,known_kind: String="") -> bool:
 	if Athlete.is_athlete(p): return not Athlete.duty(p,day,minute).is_empty()
-	var plan:=_presence_day(p,day,category(p),rating_reaction(p,day))
+	var plan:=_presence_day(p,day,category(p) if known_kind.is_empty() else known_kind,rating_reaction(p,day))
 	var off:=plan.day_off if plan!=null else personal_day_off(p,day)
 	return off or not _presence_work_status(p,day,minute,plan).is_empty() or flexible_busy(p,day,minute,plan)
 
@@ -499,6 +499,21 @@ static func ranked_time_factor(minute: int) -> float:
 class RankedWindow:
 	var arrivals: Dictionary = {}
 	var monthly_rolls: Dictionary = {}
+	var by_id: Dictionary = {}
+	var values:=PackedFloat64Array()
+	var offset:=0
+
+	func use_hour(hour: Dictionary,quarter: int) -> void:
+		offset=quarter+1
+		by_id=hour.get("by_id",{})
+		values=hour.get("values",PackedFloat64Array())
+		arrivals=hour.ranked[quarter] if hour.get("ranked",[]).size()>quarter else {}
+		monthly_rolls=hour.monthly[quarter] if hour.get("monthly",[]).size()>quarter else {}
+
+	func prepared_index(id: String) -> int:
+		var slot:=int(by_id.get(id,-1))
+		return slot*9+offset if slot>=0 else -1
+
 	var day: int
 	var minute: int
 	var time_factor: float
@@ -628,7 +643,7 @@ static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float)
 
 # A staged caller owns the packet until the next yield. If four words
 # were appended, true means "pending", never permission to join.
-static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="",packet: Variant=null) -> bool:
+static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="",packet: Variant=null,batch_rolls: int=-1) -> bool:
 	var day := window.day
 	var minute := window.minute
 	if id.is_empty(): id=str(p.get("id",""))
@@ -637,8 +652,10 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var athlete:=Athlete.DATA.has(id)
 	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
-	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix,int(window.monthly_rolls.get(id,-1))):
-		var ladder_roll:=life_roll(p,day,window.ladder,100,prefix)
+	var prepared:=-1 if window.values.is_empty() else window.prepared_index(id)
+	var monthly:=int(window.values[prepared+4]) if prepared>=0 else int(window.monthly_rolls.get(id,(batch_rolls>>14)&127 if batch_rolls>=0 else -1))
+	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix,monthly):
+		var ladder_roll:=batch_rolls>>21 if batch_rolls>=0 else life_roll(p,day,window.ladder,100,prefix)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
 		session=ranked_session_scale(p,day,minute)
 		if ladder_roll<roundi(100.0*interest*session): return true
@@ -675,7 +692,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if marathon_today:
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
-	var roll:=int(window.arrivals.get(id,-1))
+	var roll:=int(window.values[prepared]) if prepared>=0 else int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
 	if roll<0: roll=life_roll(p,day,window.arrival,10000,prefix)
 	# The introductory rule uses the same mixed bits modulo 100.
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return roll%100<clampi(roundi(chance),3,85)
@@ -1465,7 +1482,7 @@ static func _scheduled_at_windows(day: int, minute: int, window: Vector2i, previ
 # Only AIM or the verified queue probe may supply aim_ledger: both
 # checked the shared ledger for an active duel at this minute. An
 # actual commitment still prohibits AIM even if its label is "TRAINING".
-static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false, fixtures: FixtureView = null, aim_ledger: Variant = null, queue_clear: bool = false) -> String:
+static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, personal_checks_done: bool = false, ignore_team_reservation: bool = false, commitment_clear: bool = false, fixtures: FixtureView = null, aim_ledger: Variant = null, queue_clear: bool = false, known_kind: String = "") -> String:
 	if p.is_empty():
 		return "OFFLINE"
 	if p.has("retired_day") or bool(p.get("retired",false)) or c.get("npc_generations",_EMPTY_READ).get("retired",_EMPTY_READ).has(str(p.get("id",""))):
@@ -1474,7 +1491,7 @@ static func routine_status(c: Dictionary, p: Dictionary, day: int, minute: int, 
 		var reserved := commitment(c,p,day,minute,background,ignore_team_reservation,fixtures)
 		if not reserved.is_empty():
 			return reserved if aim_ledger==null else ""
-	var kind := category(p)
+	var kind := category(p) if known_kind.is_empty() else known_kind
 	var reaction:=rating_reaction(p,day)
 	if reaction=="REST": return "RECOVERING"
 	var athlete:=Athlete.is_athlete(p)

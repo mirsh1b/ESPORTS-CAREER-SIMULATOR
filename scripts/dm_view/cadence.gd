@@ -1,4 +1,5 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 
 # Session-local movement, attention and contact schedule. DMCombatKernel
 # owns the result and samples once per accepted offer through its frozen
@@ -255,6 +256,8 @@ func _record(path: Trail,ticks: int) -> void:
 		_turn += 1
 		path.sequence = _turn
 		for actor: Member in walkers: actor.before = actor.pos
+		var traffic:=SimBatch.enabled and walkers.size()>=8 and walkers.size()<=20
+		if traffic: network.begin_walk(walkers)
 		for p: Member in walkers:
 			p.foot = false
 			if p.idle: continue
@@ -267,6 +270,8 @@ func _record(path: Trail,ticks: int) -> void:
 				if p.down<=0.0: network.place(p,walkers)
 			else:
 				network.walk(p,walkers,DT)
+			if traffic: network.update_walk(p)
+		if traffic: network.end_walk()
 		var audio := []
 		var rays := _attention(audio)
 		_choose(path,tick,rays)
@@ -289,7 +294,65 @@ func _clear_sighting(p: Member) -> void:
 	p.spacing = 1.0
 	p.shift = 0.0
 
+# Snapshot only inputs unchanged by another observer's _react(). Hearing
+# around corners still uses the real route graph in original observer order.
+func _perception() -> PackedFloat64Array:
+	var data:=PackedFloat64Array([SIGHT*SIGHT,RETAIN,AUDIBLE*AUDIBLE,AIM_SAMPLES,NEAR*NEAR,AWARE,FACE,BENT*BENT])
+	data.resize(8+10*walkers.size())
+	var at:=8
+	for p: Member in walkers:
+		var forward:=Vector2.from_angle(p.yaw)
+		var retained: Member=members.get(p.focus)
+		var held:=p.mask<=0.0 and retained!=null and retained.down<=0.0 and _same_sighting(p,retained)
+		data[at]=p.pos.x
+		data[at+1]=p.pos.y
+		data[at+2]=forward.x
+		data[at+3]=forward.y
+		data[at+4]=int(p.idle)+2*int(p.down>0.0)+4*int(p.foot)
+		data[at+5]=retained.slot if held else -1
+		data[at+6]=p.mask
+		data[at+7]=p.lock
+		data[at+8]=p.aim_ticks
+		at+=10
+	return SimBatch.run([data,network.plan.ray_packet()],[SimBatch.ATTENTION])
+
+func _apply_perception(result: PackedFloat64Array,audio: Array) -> Dictionary:
+	var n:=walkers.size()
+	var nearby: Dictionary={}
+	for k in range(2*n,result.size(),2):
+		nearby[int(result[k])]=int(result[k+1])
+	for i in n:
+		var p: Member=walkers[i]
+		if p.idle or p.down>0.0: continue
+		var seen: Member=walkers[int(result[i])] if result[i]>=0 else null
+		p.volume=maxf(0.0,p.volume-DT/LISTEN)
+		var local:=p.uid=="you"
+		if local and p.foot: audio.append([p.uid,p.pos,1.0])
+		var loudest:=0.0
+		var direction:=Vector2.ZERO
+		var heard:=int(result[n+i])
+		while heard:
+			var j:=0
+			while (heard & (1<<j))==0: j+=1
+			heard&=heard-1
+			var other: Member=walkers[j]
+			var point:=other.pos
+			var gain:=1.0-0.8*sqrt((other.pos-p.pos).length_squared())/AUDIBLE
+			if nearby[mini(i,j)*32+maxi(i,j)]<0:
+				point=network.audible_bend(p,other,BENT)
+				if not point.is_finite(): continue
+				gain*=0.37
+			if gain>loudest:
+				loudest=gain
+				direction=point
+			if local: audio.append([other.uid,point,gain])
+		_react(p,seen,loudest,direction)
+	return nearby
+
 func _attention(audio: Array) -> Dictionary:
+	if SimBatch.enabled and walkers.size()>=2:
+		var result:=_perception()
+		if result.size()>=2*walkers.size(): return _apply_perception(result,audio)
 	# A footfall is an actual stride sample. Direct, unmasked nearby steps
 	# are perceived without a coin flip. Occluded steps travel a short
 	# distance around a reachable bend and point to that bend only.
@@ -373,47 +436,51 @@ func _attention(audio: Array) -> Dictionary:
 				loudest = gain
 				direction = point
 			if local: audio.append([other.uid,point,gain])
-		if seen:
-			var same := _same_sighting(p,seen)
-			if not same:
-				p.lock = 0.0
-				p.aim_ticks = 0
-			p.sight_ticks = p.sight_ticks+1 if same else 1
-			p.sight_joined = seen.joined
-			p.sight_life = seen.life
-			p.focus = seen.uid
-			p.cue = seen.pos
-			p.alert = 0.41
-			p.volume = 0.0
-			var distance := p.pos.distance_to(seen.pos)
-			p.close_ticks = (p.close_ticks+1 if same else 1) if distance<=NEAR else 0
-			# Close the gap at an angle and meet the other character instead of
-			# running straight through them. This is a finite brake, not a stun:
-			# keep looking while moving, ease back onto the route if unpaired.
-			if p.sight_ticks==1:
-				p.lock = COMMITTED if distance>NEAR and distance<10.5 else 0.0
-			if p.close_ticks==1 and p.sight_ticks<17: p.lock = BRAKE
-			var approach := smoothstep(2.4,11.5,distance)
-			var release := smoothstep(11.0,23.0,p.sight_ticks)
-			p.spacing = lerpf(0.10+0.69*approach,0.82,release)
-			var side := 1.0 if (p.salt+p.life+p.meetings)%2==0 else -1.0
-			p.shift = side*(1.0-approach)*(1.0-release)*smoothstep(2.0,5.0,p.sight_ticks)
-		else:
-			# Alert can still turn toward the last point or a sound. Neither
-			# is evidence of current visibility or grounds for a contact.
-			_clear_sighting(p)
-			if loudest>0.0 and (p.alert<=0 or loudest>=p.volume*0.7):
-				p.cue = direction
-				p.alert = LISTEN
-				p.volume = loudest
-		var bearing := p.course
-		if p.alert>0.0 and p.pos.distance_squared_to(p.cue)>0.01:
-			bearing = (p.cue-p.pos).angle()
-		var turn_rate := 5.34 if p.alert>0.0 else 3.77
-		p.yaw = rotate_toward(p.yaw,bearing,DT*turn_rate)
-		var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=AIMED
-		p.aim_ticks = p.aim_ticks+1 if aligned else 0
+		_react(p,seen,loudest,direction)
 	return nearby
+
+func _react(p: Member,seen: Member,loudest: float,direction: Vector2) -> void:
+	if seen:
+		var same := _same_sighting(p,seen)
+		if not same:
+			p.lock = 0.0
+			p.aim_ticks = 0
+		p.sight_ticks = p.sight_ticks+1 if same else 1
+		p.sight_joined = seen.joined
+		p.sight_life = seen.life
+		p.focus = seen.uid
+		p.cue = seen.pos
+		p.alert = 0.41
+		p.volume = 0.0
+		var distance := p.pos.distance_to(seen.pos)
+		p.close_ticks = (p.close_ticks+1 if same else 1) if distance<=NEAR else 0
+		# Close the gap at an angle and meet the other character instead of
+		# running straight through them. This is a finite brake, not a stun:
+		# keep looking while moving, ease back onto the route if unpaired.
+		if p.sight_ticks==1:
+			p.lock = COMMITTED if distance>NEAR and distance<10.5 else 0.0
+		if p.close_ticks==1 and p.sight_ticks<17: p.lock = BRAKE
+		var approach := smoothstep(2.4,11.5,distance)
+		var release := smoothstep(11.0,23.0,p.sight_ticks)
+		p.spacing = lerpf(0.10+0.69*approach,0.82,release)
+		var side := 1.0 if (p.salt+p.life+p.meetings)%2==0 else -1.0
+		p.shift = side*(1.0-approach)*(1.0-release)*smoothstep(2.0,5.0,p.sight_ticks)
+	else:
+		# Alert can still turn toward the last point or a sound. Neither
+		# is evidence of current visibility or grounds for a contact.
+		_clear_sighting(p)
+		if loudest>0.0 and (p.alert<=0 or loudest>=p.volume*0.7):
+			p.cue = direction
+			p.alert = LISTEN
+			p.volume = loudest
+	var bearing := p.course
+	if p.alert>0.0 and p.pos.distance_squared_to(p.cue)>0.01:
+		bearing = (p.cue-p.pos).angle()
+	var turn_rate := 5.34 if p.alert>0.0 else 3.77
+	p.yaw = rotate_toward(p.yaw,bearing,DT*turn_rate)
+	var aligned := seen!=null and Vector2.from_angle(p.yaw).dot(p.pos.direction_to(seen.pos))>=AIMED
+	p.aim_ticks = p.aim_ticks+1 if aligned else 0
+
 
 func _available(p: Member) -> bool:
 	return not p.idle and p.down<=0.0 and p.mask<=0.0 and _turn>=p.ready_turn

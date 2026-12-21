@@ -440,6 +440,7 @@ bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr a
 #include "faceit_growth.inc"
 #include "faceit_ranks.inc"
 #include "faceit_queue.inc"
+#include "history_changes.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -561,6 +562,30 @@ void init(void*,GDExtensionInitializationLevel level){
         register_method(library,class_name.ptr(),&record);
     }
     if(faceit_ranks::init(builtin)){
+        Name ro("is_read_only"),typed("get_typed_key_builtin");
+        history_changes::readonly=builtin(DICT,ro.ptr(),3918633141);
+        history_changes::typed_key=builtin(DICT,typed.ptr(),3173160232);
+        if(history_changes::readonly && history_changes::typed_key){
+            Name check_name("frozen_history_v1"),rows("rows");
+            auto result=prop(GDEXTENSION_VARIANT_TYPE_BOOL,out);
+            GDExtensionPropertyInfo params[]={prop(faceit_ranks::ARR,rows)};
+            GDExtensionClassMethodArgumentMetadata kinds[1]{};
+            auto record=mi;
+            record.name=check_name.ptr();record.call_func=history_changes::check_frozen;
+            record.return_value_info=&result;record.argument_count=1;
+            record.arguments_info=params;record.arguments_metadata=kinds;
+            register_method(library,class_name.ptr(),&record);
+        }
+        history_changes::evaluate_op=proc<GDExtensionInterfaceVariantEvaluate>("variant_evaluate");
+        if(history_changes::evaluate_op){
+            Name method_name("history_changes_v1"),rows("rows"),keys("keys");
+            GDExtensionPropertyInfo params[]={prop(faceit_ranks::ARR,rows),prop(faceit_ranks::ARR,keys)};
+            GDExtensionClassMethodArgumentMetadata kinds[2]{};
+            auto record=mi;
+            record.name=method_name.ptr();record.call_func=history_changes::call;record.argument_count=2;
+            record.arguments_info=params;record.arguments_metadata=kinds;
+            register_method(library,class_name.ptr(),&record);
+        }
         Name ranks("faceit_ranks_v1"),players("players"),extra("extra"),retired("retired"),wanted("wanted");
         GDExtensionPropertyInfo params[]={prop(faceit_ranks::ARR,players),prop(faceit_ranks::ARR,extra),prop(DICT,retired),prop(DICT,wanted)};
         GDExtensionClassMethodArgumentMetadata kinds[4]{};

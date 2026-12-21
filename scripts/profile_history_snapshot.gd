@@ -76,6 +76,8 @@ class Restore:
 
 static func _copy_rows(rows: Array) -> Array:
 	var copy:=rows.duplicate()
+	if rows.size()>=64 and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"frozen_history_v1"):
+		if ClassDB.class_call_static(&"NRNativeCoreV1",&"frozen_history_v1",rows)==true: return copy
 	for i in rows.size():
 		var row: Variant=rows[i]
 		if row is Dictionary and row.is_read_only() and row.get_typed_key_builtin()==TYPE_STRING: continue

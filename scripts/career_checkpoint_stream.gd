@@ -55,6 +55,14 @@ var _previous_page_sources: Dictionary = {}
 var _source_path: String=""
 var _previous_checkpoint: Dictionary={}
 var _reused_pages := 0
+# Per verified file only. Never serialize this index or use it for recovery.
+var _growth: Array=[]
+var _old_growth: Array=[]
+var _certified_days: Dictionary={}
+var _daily: Dictionary={}
+var _old_daily: Dictionary={}
+var _daily_bytes:=0
+var _daily_mode:=""
 
 const CAPTURE_FIELDS:=["faceit_players","identity_knowledge_v1","match_archive"]
 
@@ -250,6 +258,19 @@ static func compact_tables(career: Dictionary) -> bool:
 		if not id is String: return false
 	return true
 
+static func string_root(career: Dictionary) -> Dictionary:
+	var convert:=false
+	for key in career:
+		if key is StringName: convert=true
+		elif not key is String: return career
+	if not convert: return career
+	var out: Dictionary={}
+	for key in career:
+		var name:=str(key)
+		if out.has(name): return career
+		out[name]=career[key]
+	return out
+
 static func eligible(career: Dictionary) -> bool:
 	if captured(career): return true
 	if Cold.has_runtime_pages(career): return true
@@ -266,7 +287,8 @@ static func eligible(career: Dictionary) -> bool:
 # Source must be a previously verified primary (the manager checks its exact
 # file digest). Every new checkpoint still receives an independent full
 # verification before atomic publication. No dependency on an older file.
-func write_checkpoint(path: String, career: Dictionary, source_path: String = "", previous: Dictionary = {}, frozen_archive: Dictionary = {}, allow_noop: bool = false) -> Dictionary:
+func write_checkpoint(path: String, career: Dictionary, source_path: String = "", previous: Dictionary = {}, frozen_archive: Dictionary = {}, allow_noop: bool = false, certified_days: Dictionary = {}) -> Dictionary:
+	_certified_days=certified_days
 	for key in career:
 		if not key is String: return {}
 	# Don't multiply Zstd scratch space on a machine already under pressure.
@@ -312,12 +334,15 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		_previous_page_sources=previous.get("page_sources",{})
 		_source_path=source_path
 		_previous_checkpoint=previous
+		_old_growth=previous.get("growth_index",[])
+		_old_daily=previous.get("daily_index",{})
 	var trace:=OS.get_environment("NR_PROFILE_MAX")=="1" and not captured(career)
 	var timings: Dictionary={}
 	for key in keys:
 		if not _ok: break
 		var section_start:=Time.get_ticks_usec() if trace else 0
 		_frame_chars=FrameLayout.width(key,_tables)
+		_daily_mode=key if key in ["cybershoke","aim_hub"] else ""
 		var raw_start:=_total
 		var disk_start:=_out_offset
 		var prefix := ("" if first else (Codec.FIELD_SEPARATOR if _tables else ","))+JSON.stringify(key,"",true,true)+":"
@@ -386,7 +411,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	if _file!=null: _file.close()
 	if _source!=null: _source.close()
 	if not _ok or digest.length()!=64: return {}
-	return {"digest":digest,"sections":_sections,"frozen_archive":frozen_archive,"reused_frames":_reused_frames,"encoded_frames":_encoded_frames,"frozen_reused":_frozen_reused,"raw_bytes":_total,"page_frames":_page_frames,"page_sources":_page_sources,"reused_pages":_reused_pages}
+	return {"digest":digest,"growth_index":_growth,"daily_index":_daily,"sections":_sections,"frozen_archive":frozen_archive,"reused_frames":_reused_frames,"encoded_frames":_encoded_frames,"frozen_reused":_frozen_reused,"raw_bytes":_total,"page_frames":_page_frames,"page_sources":_page_sources,"reused_pages":_reused_pages}
 
 # Only detached snapshot rows enter a worker. A small contiguous range
 # amortizes scheduling and joins without buffering the entire table.
@@ -394,11 +419,14 @@ class RowJob:
 	var field: String
 	var borrowed: Array[Dictionary]=[]
 	var encoded: Array[String]=[]
+	var before: Array=[]
+	var after: Array=[]
 	var task := -1
 
 	func run() -> void:
 		for row in borrowed:
-			encoded.append(Rows.encode(field,row))
+			var i:=encoded.size()
+			encoded.append(Rows.encode(field,row,before[i],after[i]) if i<before.size() else Rows.encode(field,row))
 		borrowed.clear()
 
 func _append_row(ids: Array,index: int,text: String) -> void:
@@ -415,28 +443,36 @@ func _emit_table(key: String,rows: Variant) -> void:
 	var ids: Array=[] if players else rows.keys()
 	ids.sort()
 	_append("[" if players else "{")
-	var parallel:=not OS.has_feature("web") and OS.get_processor_count()>=6 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024
-	var width:=8 if players else 3
+	var parallel:=not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1 and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024
+	var width:=16 if players else 3
+	var lanes:=mini(4,maxi(2,OS.get_processor_count()-1)) if players else 3
 	var count: int=rows.size()
 	var cursor:=0
+	if players:
+		_growth.resize(mini(count,2048))
+		for i in _growth.size(): _growth[i]=Rows.GrowthIndex.new()
 	while _ok and cursor<count:
 		var first: Variant=rows[cursor] if players else rows[ids[cursor]]
 		if not parallel or count-cursor<3 or not first is Dictionary:
-			_append_row(ids,cursor,Rows.encode(key,first))
+			var before: Variant=_old_growth[cursor] if players and cursor<_old_growth.size() else null
+			var after: Variant=_growth[cursor] if players and cursor<_growth.size() else null
+			_append_row(ids,cursor,Rows.encode(key,first,before,after))
 			cursor+=1
 			continue
-		# Two helpers and the writer. Gather before starting any thread,
+		# Bounded helpers and the writer. Gather before starting any thread,
 		# leaving malformed legacy rows to the serial path.
 		var jobs: Array[RowJob]=[]
-		var group_size:=mini(width,ceili(float(count-cursor)/3.0))
+		var group_size:=mini(width,ceili(float(count-cursor)/lanes))
 		var end:=cursor
-		for lane in range(3):
+		for lane in range(lanes):
 			var job:=RowJob.new()
 			job.field=key
 			while end<count and job.borrowed.size()<group_size:
 				var row: Variant=rows[end] if players else rows[ids[end]]
 				if not row is Dictionary: break
 				job.borrowed.append(row)
+				job.before.append(_old_growth[end] if players and end<_old_growth.size() else null)
+				job.after.append(_growth[end] if players and end<_growth.size() else null)
 				end+=1
 			if job.borrowed.is_empty(): break
 			jobs.append(job)
@@ -459,6 +495,34 @@ func _emit_table(key: String,rows: Variant) -> void:
 				cursor+=1
 		if cursor!=end: _ok=false
 	_append("]" if players else "}")
+
+# Snapshot creation proved recursive immutability. Metadata changes
+# independently, so cache only the date dictionary, never the book.
+const DAILY_CACHE_BYTES:=32*1024*1024
+func _daily_book(id: String,book: Dictionary) -> String:
+	var days: Variant=book.get("days")
+	if not days is Dictionary or not days.is_read_only() or _daily_bytes>=DAILY_CACHE_BYTES or not is_same(days,_certified_days.get(_daily_mode,{}).get(id)):
+		return JSON.stringify(book,"",true,true)
+	var keys:=book.keys()
+	for k in keys:
+		if not k is String: return JSON.stringify(book,"",true,true)
+	keys.sort()
+	var token:=_daily_mode+"/"+id
+	var old: Array=_old_daily.get(token,[])
+	var text: String
+	var bytes: PackedByteArray
+	if not old.is_empty() and is_same(days,old[0]):
+		bytes=old[1]
+		text=bytes.get_string_from_utf8()
+	else:
+		text=JSON.stringify(days,"",true,true)
+		bytes=text.to_utf8_buffer()
+	_daily_bytes+=bytes.size()
+	if _daily_bytes<=DAILY_CACHE_BYTES: _daily[token]=[days,bytes]
+	var parts:=PackedStringArray()
+	for k in keys:
+		parts.append(JSON.stringify(k)+":"+(text if k=="days" else JSON.stringify(book[k],"",true,true)))
+	return "{"+",".join(parts)+"}"
 
 # Split large containers only at safe JSON boundaries. Unknown dictionary
 # key types and packed arrays use Godot's own serializer without conversion.
@@ -490,7 +554,11 @@ func _emit_value(value: Variant, depth: int, route: int=0) -> void:
 			if i>0: _append(",")
 			var key: String=keys[i]
 			_append(JSON.stringify(key,"",true,true)+":")
+			if route==4 and value[key] is Dictionary:
+				_append(_daily_book(key,value[key]))
+				continue
 			var child_route := 2 if route==1 and key=="cold_match_archive_v1" else (3 if route==2 and key=="pages" else 0)
+			if depth==2 and not _daily_mode.is_empty() and key=="profile_days": child_route=4
 			_emit_value(value[key],depth-1,child_route)
 		_append("}")
 	else:

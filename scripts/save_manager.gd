@@ -448,6 +448,9 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 	_report_write("Упаковываем архивы и записываем изменения.")
 	var prepared := ColdArchive.prepare_for_write(career)
 	var disk_career: Dictionary=DerivedData.checkpoint(prepared.get("career",career))
+	# Dot assignment can introduce StringName root keys. JSON already
+	# writes them as strings. Convert only on the private disk projection.
+	disk_career=StreamCheckpoint.string_root(disk_career)
 	var streamed: Dictionary = {}
 	var expected_digest := ""
 	if StreamCheckpoint.eligible(disk_career):
@@ -456,7 +459,7 @@ func _write_disk(absolute: String, career: Dictionary, frozen_archive: Dictionar
 			previous=_stream_checkpoint_cache
 		# An identical verified primary is already a complete checkpoint.
 		var allow_noop:=not previous.is_empty() and not FileAccess.file_exists(temp)
-		streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute if not previous.is_empty() else "",previous,frozen_archive,allow_noop)
+		streamed=StreamCheckpoint.new().write_checkpoint(temp,disk_career,absolute if not previous.is_empty() else "",previous,frozen_archive,allow_noop,_writing_days)
 		if bool(streamed.get("unchanged",false)):
 			_report_write("Сверяем сохранение.")
 			if not allow_noop or streamed.get("digest","")!=previous.get("digest","") or FileAccess.get_sha256(absolute)!=primary_digest or FileAccess.file_exists(temp): return false
@@ -675,6 +678,9 @@ func _career_snapshot(career: Dictionary) -> Dictionary:
 # ModeDailyStats.bucket(), which detaches the date table and touched row.
 # A read-only parent alone is not proof that its children are immutable.
 var _sealed_days: Dictionary = {}
+# Published before starting the sole autosave writer and released after
+# joining it. Only contains recursively sealed date dictionaries.
+var _writing_days: Dictionary = {}
 
 func _seal_days(days: Dictionary,previous: Dictionary) -> bool:
 	if is_same(days,previous): return true
@@ -765,7 +771,9 @@ func queue_autosave(career: Dictionary) -> bool:
 	var started:=Time.get_ticks_usec() if trace else 0
 	var snapshot:=_autosave_snapshot(career)
 	var captured_at:=Time.get_ticks_usec() if trace else 0
+	_writing_days=_sealed_days
 	var queued:=_start_autosave(save_path,snapshot,ColdArchive.live_state(career))
+	if not queued: _writing_days={}
 	if trace:
 		print("AUTOSAVE_PROFILE ",JSON.stringify({"day":career.get("day",1),"snapshot_us":captured_at-started,"queued":queued}))
 	return queued
@@ -1165,6 +1173,7 @@ func _finish_autosave(wait: bool) -> bool:
 	var saved := true
 	if _autosave_thread.is_started():
 		saved = bool(_autosave_thread.wait_to_finish())
+		_writing_days={}
 		_slot_summary_cache.erase(_autosave_path)
 		if not saved:
 			push_warning("Background career save failed: "+_autosave_path)

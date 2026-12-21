@@ -10,6 +10,7 @@ const TABLE_MAGIC := "NRZ3"
 # Only top-level fields use a literal tab. Separators between rows use LF,
 # and neither can occur unescaped inside a compact JSON string.
 const FIELD_SEPARATOR := ",\t"
+const HistorySnapshot=preload("res://scripts/profile_history_snapshot.gd")
 const Rows = preload("res://scripts/career_row_codec.gd")
 const VerifiedReadPipe = preload("res://scripts/career_verified_read_pipe.gd")
 const NativeArchiveRead = preload("res://scripts/career_native_archive_read.gd")
@@ -152,7 +153,10 @@ static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,id
 	if section.size()!=1 or not section.has(key): return false
 	if identity_only:
 		return Rows.validate_players(section[key]) if key==Rows.PLAYERS else Rows.validate_observers(section[key])
-	if not Rows.restore(key,section[key]): return false
+	if key==Rows.PLAYERS:
+		var seal:=on_players.is_valid() and on_players.get_object() is HistorySnapshot.Restore and on_players.get_method()==&"submit"
+		if not Rows.restore_parsed(section[key],seal): return false
+	elif not Rows.restore(key,section[key]): return false
 	# A private restore may prepare these independent NPCs while the parser
 	# reads later frames. Give it its own array before growing the accumulator.
 	if key==Rows.PLAYERS and on_players.is_valid(): on_players.call(section[key].duplicate())

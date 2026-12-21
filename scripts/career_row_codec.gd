@@ -13,7 +13,94 @@ const LEDGERS := ["_ranked_familiar_baseline","_ranked_reply_baseline"]
 
 # Column names appear once. Keep unusual/new schemas intact, including
 # nonuniform records and keys the current game doesn't know about.
-static func _table(rows: Array) -> Array:
+static func _native_columns(rows: Array,keys: Array) -> Array:
+	if rows.size()<32 or not ClassDB.class_exists(&"NRNativeCoreV1") or not ClassDB.class_has_method(&"NRNativeCoreV1",&"history_changes_v1"): return []
+	var changes: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"history_changes_v1",rows,keys)
+	if not changes is PackedFloat64Array or changes.is_empty() or changes[0]!=rows.size(): return []
+	var width:=keys.size()
+	var day:=keys.find("day")
+	var columns: Array=[]
+	for key in keys: columns.append([0,rows[0][key]])
+	# Day is always dense, including late corrections with equal dates.
+	for i in range(1,rows.size()):
+		columns[day].append(i)
+		columns[day].append(rows[i]["day"])
+	var prior:=width-1
+	for pos in range(1,changes.size()):
+		var offset:=int(changes[pos])
+		if offset<=prior or offset>=rows.size()*width or offset!=changes[pos]: return []
+		prior=offset
+		var j:=offset%width
+		if j==day: continue
+		@warning_ignore("integer_division")
+		var index:=offset/width
+		columns[j].append(index)
+		columns[j].append(rows[index][keys[j]])
+	return [keys,rows.size(),columns]
+
+# Only production immutable samples may be retained by the last verified
+# checkpoint. A replaced or reordered row invalidates the suffix.
+class GrowthIndex:
+	var samples: Array=[]
+	var table: Array=[]
+
+	static func stable(row: Variant,previous: Variant) -> bool:
+		if not row is Dictionary or not row.is_read_only() or row.get_typed_key_builtin()!=TYPE_STRING: return false
+		for k in row:
+			var v: Variant=row[k]
+			if typeof(v)<=TYPE_STRING: continue
+			if not v is Dictionary or not v.is_read_only(): return false
+			if previous is Dictionary and is_same(previous.get(k),v): continue
+			for field in v:
+				if not field is String or typeof(v[field])>TYPE_STRING: return false
+		return true
+
+	func prepare(rows: Array,prior: GrowthIndex) -> Array:
+		var prefix:=0
+		if prior!=null:
+			while prefix<mini(rows.size(),prior.samples.size()) and is_same(rows[prefix],prior.samples[prefix]): prefix+=1
+			if prefix==rows.size() and prefix==prior.samples.size():
+				samples=prior.samples
+				table=prior.table
+				return table
+		if prefix>=6 and rows.size()-prefix<32:
+			var keys: Array=prior.table[0]
+			for i in range(prefix,rows.size()):
+				if not rows[i] is Dictionary or rows[i].size()!=keys.size() or not rows[i].has_all(keys): return []
+			var columns: Array=[]
+			for j in keys.size():
+				var col: Array=prior.table[2][j].duplicate()
+				while col[-2]>=prefix: col.resize(col.size()-2)
+				var key: String=keys[j]
+				for i in range(prefix,rows.size()):
+					var cell: Variant=rows[i][key]
+					if key=="day" or typeof(col[-1])!=typeof(cell) or col[-1]!=cell:
+						col.append(i)
+						col.append(cell)
+				columns.append(col)
+			table=[keys,rows.size(),columns]
+		if table.is_empty(): return []
+		return table
+
+	func remember(rows: Array,encoded: Array,prior: GrowthIndex) -> void:
+		if not samples.is_empty() or encoded.size()!=3 or not encoded[1] is int: return
+		var keys: Array=encoded[0]
+		if not keys.has("attributes") or not keys.has("maps") or not keys.has("day"): return
+		# Bound retained column storage for dense / imported diaries.
+		var cells:=rows.size()
+		for col in encoded[2]: cells+=col.size()
+		if cells>4096:
+			table=[]
+			return
+		for i in rows.size():
+			if prior!=null and i<prior.samples.size() and is_same(rows[i],prior.samples[i]): continue
+			if not stable(rows[i],rows[i-1] if i>0 else null):
+				table=[]
+				return
+		samples=rows.duplicate()
+		table=encoded
+
+static func _table(rows: Array,allow_native: bool=true) -> Array:
 	if rows.size()<6 or not rows[0] is Dictionary: return []
 	var keys: Array=rows[0].keys()
 	if keys.is_empty() or not keys.all(func(k): return k is String): return []
@@ -21,6 +108,9 @@ static func _table(rows: Array) -> Array:
 	# dictionaries instead of retaining a second rows × fields matrix.
 	# Each column still begins at zero and stores every change in full.
 	if keys.has("attributes") and keys.has("maps") and keys.has("day"):
+		if allow_native:
+			var fast:=_native_columns(rows,keys)
+			if not fast.is_empty(): return fast
 		for row in rows:
 			if not row is Dictionary or row.size()!=keys.size() or not row.has_all(keys): return []
 		var columns: Array=[]
@@ -60,7 +150,21 @@ static func _table(rows: Array) -> Array:
 # Read-only checkpoint validation uses the exact same table checks, but
 # deliberately does not materialize profile history the caller will discard.
 # Full restore still creates independent mutable rows and repeated cells.
-static func _decode_rows(table: Array, rows: Array, materialize: bool) -> bool:
+static func _can_seal(keys: Array,columns: Array) -> bool:
+	# The private slot reader normally freezes these blocks after expanding
+	# them. Validate before sharing to avoid a deep copy per day.
+	for j in keys.size():
+		var changes: Variant=columns[j]
+		if not changes is Array: return false
+		for i in range(1,changes.size(),2):
+			var value: Variant=changes[i]
+			if typeof(value)<=TYPE_STRING: continue
+			if keys[j] not in ["attributes","maps"] or not value is Dictionary: return false
+			for key in value:
+				if not key is String or typeof(value[key])>TYPE_STRING: return false
+	return true
+
+static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool=false) -> bool:
 	if table.size() not in [2,3] or not table[0] is Array: return false
 	var keys: Array=table[0]
 	var row: Dictionary={}
@@ -94,6 +198,11 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool) -> bool:
 	var days: Variant=columns[keys.find("day")]
 	if not days is Array or typeof(table[1]) not in [TYPE_INT,TYPE_FLOAT] or table[1]<1 or table[1]>days.size() or table[1]!=floorf(table[1]): return false
 	var count:=int(table[1])
+	seal=seal and materialize and _can_seal(keys,columns)
+	if seal:
+		var typed: Dictionary[String,Variant]={}
+		typed.assign(row)
+		row=typed
 	if materialize:
 		for i in count: rows.append(row.duplicate())
 	for j in keys.size():
@@ -105,14 +214,17 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool) -> bool:
 			if typeof(start) not in [TYPE_INT,TYPE_FLOAT] or start!=floorf(start) or start<0 or start>=end: return false
 			if materialize:
 				var cell: Variant=changes[i+1]
+				if seal and cell is Dictionary: cell.make_read_only()
+				var deep: bool=not seal and (cell is Array or cell is Dictionary)
 				for r in range(int(start),end):
-					# Snapshots must stay independently editable after loading.
-					rows[r][keys[j]]=cell.duplicate(true) if r!=int(start) and (cell is Array or cell is Dictionary) else cell
+					rows[r][keys[j]]=cell.duplicate(true) if deep and r!=int(start) else cell
 			end=int(start)
 		if end!=0: return false
+	if seal:
+		for sample in rows: sample.make_read_only()
 	return true
 
-static func _player(person: Dictionary) -> Array:
+static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex=null) -> Array:
 	var base:=person.duplicate()
 	var tables: Dictionary={}
 	for path in DIARIES:
@@ -120,7 +232,11 @@ static func _player(person: Dictionary) -> Array:
 		if not parent is Dictionary: continue
 		var rows: Variant=parent.get(path[1])
 		if not rows is Array: continue
-		var table:=_table(rows)
+		var table: Array=[]
+		var indexed: bool=next!=null and path[0]=="development" and rows.size()>=32 and rows.size()<=4096
+		if indexed: table=next.prepare(rows,prior)
+		if table.is_empty(): table=_table(rows)
+		if indexed: next.remember(rows,table,prior)
 		if table.is_empty(): continue
 		if path[0]!="":
 			parent=parent.duplicate()
@@ -129,7 +245,7 @@ static func _player(person: Dictionary) -> Array:
 		tables[path[1] if path[0]=="" else path[0]+"."+path[1]]=table
 	return [base,tables]
 
-static func _restore_player(base: Dictionary,tables: Dictionary,materialize: bool=true) -> bool:
+static func _restore_player(base: Dictionary,tables: Dictionary,materialize: bool=true,seal: bool=false) -> bool:
 	var remaining:=tables.size()
 	for path in DIARIES:
 		var k: String=path[1] if path[0]=="" else path[0]+"."+path[1]
@@ -137,7 +253,7 @@ static func _restore_player(base: Dictionary,tables: Dictionary,materialize: boo
 		var parent: Variant=base if path[0]=="" else base.get(path[0])
 		if not parent is Dictionary or parent.has(path[1]) or not tables[k] is Array: return false
 		var rows: Array=[]
-		if not _decode_rows(tables[k],rows,materialize): return false
+		if not _decode_rows(tables[k],rows,materialize,seal and k=="development.history_v1"): return false
 		if materialize:
 			parent[path[1]]=rows
 			tables.erase(k)
@@ -265,13 +381,41 @@ static func validate_observers(rows: Variant) -> bool:
 			if not wire[0] is Dictionary or not wire[1] is Dictionary or not _restore_observer(wire[0],wire[1],false): return false
 	return true
 
-static func encode(key: String,row: Variant) -> String:
+static func encode(key: String,row: Variant,prior: GrowthIndex=null,next: GrowthIndex=null) -> String:
 	if key not in FIELDS: return JSON.stringify(row,"",true,true)
 	var wire: Array=[row]
-	if row is Dictionary: wire=_player(row) if key==PLAYERS else _observer(row)
+	if row is Dictionary: wire=_player(row,prior,next) if key==PLAYERS else _observer(row)
 	return JSON.stringify(wire,"",true,true)
 
-static func restore(key: String,rows: Variant) -> bool:
+# JSON parsing allocated disjoint wire rows. Keep public restore() serial
+# for arbitrary caller-owned arrays which may contain aliased dictionaries.
+class RestoreBatch:
+	var rows: Array
+	var ok:=false
+
+static func restore_parsed(rows: Variant,seal: bool) -> bool:
+	if not rows is Array: return false
+	if rows.size()<24 or OS.has_feature("web") or OS.get_processor_count()<4 or WorkerThreadPool.get_caller_task_id()!=-1:
+		return restore(PLAYERS,rows,seal)
+	var jobs: Array[RestoreBatch]=[]
+	var stride:=ceili(float(rows.size())/4.0)
+	for start in range(0,rows.size(),stride):
+		var job:=RestoreBatch.new()
+		job.rows=rows.slice(start,start+stride)
+		jobs.append(job)
+	var execute:=func(i: int): jobs[i].ok=restore(PLAYERS,jobs[i].rows,seal)
+	var group:=WorkerThreadPool.add_group_task(execute,jobs.size(),mini(4,jobs.size()),false,"Decode roster")
+	if group<0: return restore(PLAYERS,rows,seal)
+	WorkerThreadPool.wait_for_group_task_completion(group)
+	var index:=0
+	for job in jobs:
+		if not job.ok: return false
+		for profile in job.rows:
+			rows[index]=profile
+			index+=1
+	return index==rows.size()
+
+static func restore(key: String,rows: Variant,seal: bool=false) -> bool:
 	var players:=key==PLAYERS
 	if (players and not rows is Array) or (not players and not rows is Dictionary): return false
 	for i in (range(rows.size()) if players else rows.keys()):
@@ -280,7 +424,7 @@ static func restore(key: String,rows: Variant) -> bool:
 		if wire.size()==2:
 			if not wire[0] is Dictionary or not wire[1] is Dictionary: return false
 			if players:
-				if not _restore_player(wire[0],wire[1]): return false
+				if not _restore_player(wire[0],wire[1],true,seal): return false
 			elif not _restore_observer(wire[0],wire[1]): return false
 		rows[i]=wire[0]
 	return true

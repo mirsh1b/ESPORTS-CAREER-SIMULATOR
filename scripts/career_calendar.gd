@@ -513,6 +513,13 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		tree.process_frame.connect(max_frame.begin)
 		if dispatch!=null and dispatch.aim.rolls!=null and dispatch.prepare(c):
 			dispatch.aim.rolls.request(int(c["day"]),int(s["minute"]),dispatch.aim.ids)
+	# Only the private generator owns this short-lived look-ahead. Its
+	# worker receives IDs only, and misses use the ordinary roll functions.
+	var generation_rolls: Variant=null
+	var requested_hour:=-1
+	if tree==null and npc_only and dispatch!=null and dispatch.generation and dispatch.aim.rolls==null and OS.get_processor_count()>=4 and ClassDB.class_exists(&"NRNativeCoreV1"):
+		generation_rolls=preload("res://scripts/calendar/arrival_rolls.gd").new()
+		dispatch.aim.rolls=generation_rolls
 	var first_step := true
 	# Fixed, ascending cup boundaries: reuse for this advancement only.
 	# Mutable team and personal schedules must still be read at every step.
@@ -530,6 +537,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		var minute := int(s["minute"])
 		var at:=LifeTime.stamp(int(c["day"]),minute)
 		var forced:=forced_until>at
+		if generation_rolls!=null and requested_hour!=at/60 and dispatch.prepare(c):
+			requested_hour=at/60
+			generation_rolls.request(int(c["day"]),minute,dispatch.aim.ids)
 		# A settled scheduled match cannot be cancelled halfway through its clock time.
 		if not forced and stop_requested.is_valid() and bool(stop_requested.call()): break
 		var step := mini(maxi(remaining,forced_until-at),1440-minute)
@@ -762,6 +772,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if tree != null and Time.get_ticks_usec()>=deadline:
 			await tree.process_frame
 			frame_started = Time.get_ticks_usec()
+	if generation_rolls!=null:
+		generation_rolls.close()
+		dispatch.aim.rolls=null
 	if max_frame != null:
 		tree.process_frame.disconnect(max_frame.begin)
 	if tree!=null: c.erase(Checkpoint.CALENDAR_KEY)

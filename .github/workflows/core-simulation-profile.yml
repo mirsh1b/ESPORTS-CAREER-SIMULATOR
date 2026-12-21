@@ -83,7 +83,7 @@ jobs:
         if: inputs.native_world && matrix.target == 'cloud'
         run: |
           set -euo pipefail
-          for test in world_batches_test native_dm_exact_test max_arrival_schedule_test; do
+          for test in world_batches_test native_dm_exact_test max_arrival_schedule_test late_career_cost_probe; do
             timeout 240s godot --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "test-output/$test.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' "test-output/$test.log"; then exit 1; fi
             grep -F 'PASS' "test-output/$test.log"
@@ -106,7 +106,7 @@ jobs:
           grep -F 'IDENTITY RESERVATION: 17 checks; 0 failures' test-output/identity_reservation_perf_test.log
           grep -F 'IDENTITY PROFILE CHECKPOINT: 30 checks; 0 failures' test-output/identity_profile_checkpoint_test.log
           grep -F 'IDENTITY ENCOUNTER REFS: 16 checks; 0 failures' test-output/identity_encounter_refs_test.log
-          grep -F 'Identity encounter memory: 26 checks, 0 failures' test-output/identity_encounter_memory_test.log
+          grep -F 'Identity encounter memory: 43 checks, 0 failures' test-output/identity_encounter_memory_test.log
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()
         with:
@@ -162,6 +162,9 @@ jobs:
           set -e
           if [[ "${statuses[1]}" != 0 ]]; then exit 1; fi
           if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/calendar.log; then exit 1; fi
+          if [[ "${{ inputs.native_world }}" == true && "${{ matrix.target }}" == cloud ]]; then
+            grep -F 'world_batches=true' test-output/calendar.log
+          fi
           grep -F 'PROFILE_RESULT' test-output/calendar.log
           grep -F 'PROFILE_BREAKDOWN' test-output/calendar.log
           if [ "$IDENTITY" = true ]; then

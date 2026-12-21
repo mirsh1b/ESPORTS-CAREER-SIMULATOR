@@ -499,6 +499,21 @@ static func ranked_time_factor(minute: int) -> float:
 class RankedWindow:
 	var arrivals: Dictionary = {}
 	var monthly_rolls: Dictionary = {}
+	var by_id: Dictionary = {}
+	var values:=PackedFloat64Array()
+	var offset:=0
+
+	func use_hour(hour: Dictionary,quarter: int) -> void:
+		offset=quarter+1
+		by_id=hour.get("by_id",{})
+		values=hour.get("values",PackedFloat64Array())
+		arrivals=hour.ranked[quarter] if hour.get("ranked",[]).size()>quarter else {}
+		monthly_rolls=hour.monthly[quarter] if hour.get("monthly",[]).size()>quarter else {}
+
+	func prepared_index(id: String) -> int:
+		var slot:=int(by_id.get(id,-1))
+		return slot*9+offset if slot>=0 else -1
+
 	var day: int
 	var minute: int
 	var time_factor: float
@@ -637,7 +652,8 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var athlete:=Athlete.DATA.has(id)
 	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
-	var monthly:=int(window.monthly_rolls.get(id,(batch_rolls>>14)&127 if batch_rolls>=0 else -1))
+	var prepared:=-1 if window.values.is_empty() else window.prepared_index(id)
+	var monthly:=int(window.values[prepared+4]) if prepared>=0 else int(window.monthly_rolls.get(id,(batch_rolls>>14)&127 if batch_rolls>=0 else -1))
 	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix,monthly):
 		var ladder_roll:=batch_rolls>>21 if batch_rolls>=0 else life_roll(p,day,window.ladder,100,prefix)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
@@ -676,7 +692,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	if marathon_today:
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
-	var roll:=int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
+	var roll:=int(window.values[prepared]) if prepared>=0 else int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
 	if roll<0: roll=life_roll(p,day,window.arrival,10000,prefix)
 	# The introductory rule uses the same mixed bits modulo 100.
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return roll%100<clampi(roundi(chance),3,85)

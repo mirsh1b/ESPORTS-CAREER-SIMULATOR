@@ -432,8 +432,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	if dispatch!=null and "aim" in dispatch and dispatch.aim.rolls!=null:
 		var hour: Dictionary=dispatch.aim.rolls.at(day,minute)
 		var quarter: int=(minute%60)/STEP
-		if hour.get("ranked",[]).size()>quarter: window.arrivals=hour["ranked"][quarter]
-		if hour.get("monthly",[]).size()>quarter: window.monthly_rolls=hour["monthly"][quarter]
+		window.use_hour(hour,quarter)
 	var inputs:=_scan_inputs(c,day,minute,true)
 	var scan_started:=Time.get_ticks_usec() if not timings.is_empty() else 0
 	var batch: ArrivalBatch=null

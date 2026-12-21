@@ -51,6 +51,7 @@ static func _native_hour(day: int,hour: int,ids: Array) -> PackedFloat64Array:
 
 static func _build(first: int, end: int, ids: Array,allow_native: bool=true,include_dm: bool=false) -> Dictionary:
 	var result: Dictionary={}
+	var by_id: Dictionary={}
 	for absolute in range(first,end):
 		var day:=absolute/24+1
 		var hour:=absolute%24
@@ -64,12 +65,18 @@ static func _build(first: int, end: int, ids: Array,allow_native: bool=true,incl
 			salts.append("ranked-arrival/%d"%(hour*4+quarter))
 			ladder_salts.append("monthly-ladder/%d"%(hour*4+quarter))
 		var native:=_native_hour(day,hour,ids) if allow_native else PackedFloat64Array()
+		# Retain the native nine-value block. A single ID index can serve
+		# both hours even if the live roster changes between polls.
+		var compact:=include_dm and not native.is_empty()
+		if compact and by_id.is_empty():
+			for slot in ids.size(): by_id[ids[slot]]=slot
 		var due: Dictionary={}
 		for slot in ids.size():
 			var id: String=ids[slot]
 			if not native.is_empty():
 				var base:=slot*9
 				aim[id]=int(native[base])
+				if compact: continue
 				for quarter in 4:
 					ranked[quarter][id]=int(native[base+1+quarter])
 					monthly[quarter][id]=int(native[base+5+quarter])
@@ -91,7 +98,11 @@ static func _build(first: int, end: int, ids: Array,allow_native: bool=true,incl
 		result[absolute]={"aim":aim,"ranked":ranked,"monthly":monthly,"due":due,"ids":ids,"poll_minutes":AIM_POLL_MINUTES}
 		# Only immutable ID draws are prepared. The active roster and
 		# reservations are checked at the actual admission minute.
-		if include_dm and allow_native and not native.is_empty():
+		if compact:
+			result[absolute]["ranked"]=[]
+			result[absolute]["monthly"]=[]
+			result[absolute]["by_id"]=by_id
+			result[absolute]["values"]=native
 			var slots:=range(ids.size())
 			var dm: Array=[]
 			for quarter in 4:

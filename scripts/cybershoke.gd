@@ -2458,7 +2458,7 @@ static func _generation_dm_wave(c: Dictionary,s: Dictionary,stop: int) -> bool:
 	var contexts: Array=[]
 	if CombatKernel.cuda_wave_enabled(): contexts=CombatKernel.prepare_cuda_wave(packets)
 	var execute := func(i: int): _roll_slice_packet(packets[i],contexts[i] if contexts.size()==packets.size() else {})
-	Scheduler.run_sync(execute,packets.size(),Scheduler.capacity(true),Scheduler.GENERATION,"Independent NPC DM combat")
+	Scheduler.run_sync(execute,packets.size(),Scheduler.capacity(true),Scheduler.GENERATION,"Independent NPC DM combat",SimBatch.world)
 	if not contexts.is_empty(): CombatKernel.observe_cuda_wave(contexts)
 	_publish_independent_dm_wave(c,s,stop,wave)
 	return true

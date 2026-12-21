@@ -216,12 +216,32 @@ static func _fallback_start(ticket: Dictionary) -> int:
 
 # Synchronous compatibility path for headless callers / dedicated coordinators.
 # Never wait recursively inside a pool worker.
-static func run_sync(work: Callable,count: int,requested: int,priority: int=WORLD,label: String="FTL compute") -> void:
+static func run_sync(work: Callable,count: int,requested: int,priority: int=WORLD,label: String="FTL compute",notify_wave: bool=false) -> void:
 	if count<=0: return
 	if not can_dispatch():
 		for i in range(count): work.call(i)
 		return
-	var ticket := _submit(work,count,requested,priority,label)
+	# A short independent wave often finishes before the OS can service
+	# one timer tick. Wait for callbacks only when ALL jobs have already
+	# been submitted. Partial waves need the usual pump to free slots.
+	var job:=work
+	var finished: Semaphore
+	if notify_wave and requested>=count:
+		finished=Semaphore.new()
+		job=func(i: int):
+			work.call(i)
+			finished.post()
+	var ticket := _submit(job,count,requested,priority,label)
+	if finished!=null:
+		_mutex.lock()
+		var submitted:=int(ticket["next"])==count
+		_mutex.unlock()
+		if submitted:
+			for i in count: finished.wait()
+			# The final callback posts just before the engine closes its
+			# group. Only the normal pump may join and release those slots.
+			for i in 4:
+				if _done(ticket): return
 	while not _done(ticket): OS.delay_usec(200 if priority==GENERATION else 500)
 	for i in range(_fallback_start(ticket),count): work.call(i)
 

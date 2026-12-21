@@ -51,7 +51,7 @@ func _draws() -> void:
 	print("WORLD_DRAWS checks=",checks," failures=",failures)
 
 func _case(mode: int,verify: bool) -> Array:
-	Batch.world=mode in [1,2]
+	Batch.world=mode in [1,2,4]
 	var c:=initial.duplicate(true)
 	var start:=Time.get_ticks_usec()
 	DM.sync(c,1080)
@@ -67,14 +67,16 @@ func _case(mode: int,verify: bool) -> Array:
 	var execute:=func(i: int): DM._roll_slice_packet(packets[i],contexts[i])
 	start=Time.get_ticks_usec()
 	if mode>=2:
-		Scheduler.run_sync(execute,packets.size(),packets.size(),Scheduler.WORLD,"DM parity")
+		var generation:=mode in [4,5]
+		var priority:=Scheduler.GENERATION if generation else Scheduler.WORLD
+		Scheduler.run_sync(execute,packets.size(),packets.size(),priority,"DM parity",generation and Batch.world)
 	else:
 		for i in packets.size(): execute.call(i)
 	var combat:=Time.get_ticks_usec()-start
 	var states: Array=[]
 	for i in packets.size():
 		if verify:
-			check(contexts[i].backend==("script" if mode in [0,3] else "native"),"unexpected backend")
+			check(contexts[i].backend==("script" if mode in [0,3,5] else "native"),"unexpected backend")
 			if mode>=2 and Scheduler.capacity()>1: check(contexts[i].worker,"missing worker")
 			states.append([packets[i].rng.state,packets[i].counts,packets[i].fluctuating,packets[i].prefix,packets[i].weights,packets[i].ranking])
 	start=Time.get_ticks_usec()
@@ -102,6 +104,16 @@ func _difference(a: Variant,b: Variant,path: String) -> void:
 	print("FIRST_DIFF ",path," types=",typeof(a),"/",typeof(b))
 	if typeof(a)<TYPE_DICTIONARY: print("VALUES ",a," ",b," bytes ",var_to_bytes(a).hex_encode()," ",var_to_bytes(b).hex_encode())
 
+func _completion() -> void:
+	for priority in [Scheduler.GENERATION,Scheduler.WORLD]:
+		for limit in [1,3]:
+			for trial in 20:
+				var calls: Array=[0,0,0]
+				var job:=func(i: int): calls[i]+=1
+				Scheduler.run_sync(job,3,limit,priority,"DM completion",true)
+				check(calls==[1,1,1],"completion missing or repeated")
+	check(Scheduler.metrics().running_groups==0,"unjoined group")
+
 func _run() -> void:
 	if not Batch.world:
 		push_error("Missing native world backend")
@@ -113,15 +125,17 @@ func _run() -> void:
 	initial["npc_generations"]={"birth_seed_v2":"max-probe-v1"}
 	World.ensure_world(initial,Callable(),false)
 	Scheduler.start_dispatcher()
+	_completion()
 	Batch.trace=true
 	_owners()
 	_draws()
 	var serial:=_case(0,true)
 	var threaded:=_case(3,true)
+	var generation:=_case(5,true)
 	# Godot's exp can differ at the last bit on a pool thread even
 	# without the extension. Compare every field on its original route.
-	for mode in [1,2]:
-		var reference:=serial if mode==1 else threaded
+	for mode in [1,2,4]:
+		var reference:=serial if mode==1 else (threaded if mode==2 else generation)
 		var receipt:=_case(mode,true)
 		if receipt[1]!=reference[1]: _difference(receipt[1],reference[1],"case")
 		check(receipt[1]==reference[1],"world parity %d"%mode)
@@ -133,13 +147,15 @@ func _run() -> void:
 	for i in range(8,13): check(Batch.receipts[i]>0,"missing operation %d"%i)
 	Batch.trace=false
 	if failures==0:
-		var results: Array=[[],[],[],[]]
+		# Script/native serial 0/1, pooled native/script 2/3,
+		# grouped world generation native/script 4/5.
+		var results: Array=[[],[],[],[],[],[]]
 		for trial in 9:
-			for offset in 4:
-				var mode: int=(trial+offset)%4
+			for offset in results.size():
+				var mode: int=(trial+offset)%results.size()
 				results[mode].append(_case(mode,false)[0])
 			print("WORLD_BENCH sample=",trial+1,"/9")
-		for mode in 4:
+		for mode in results.size():
 			var medians: Array=[]
 			for i in 4:
 				var times: Array=[]

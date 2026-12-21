@@ -18,6 +18,7 @@ TESTS = (
     ("native_round_exact_test", "PASS exact native complete combat"),
     ("native_trace_validator_test", "PASS exact native trace validation"),
     ("native_daily_exact_test", "PASS exact daily routine"),
+    ("faceit_dispatch_exact_test", "PASS FACEIT dispatch checks="),
     ("faceit_presence_exact_test", "PASS FACEIT presence and growth native=true"),
     ("live_settlement_batch_test", "LIVE SETTLEMENT checks="),
     ("live_follower_preflight_test", "LIVE FOLLOW PREFLIGHT "),

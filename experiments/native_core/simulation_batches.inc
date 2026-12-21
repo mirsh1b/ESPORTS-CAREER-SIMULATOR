@@ -89,9 +89,10 @@ bool match(void* rows,int n,void* args,Result& out){
 // order on the coordinator. A negative slot is a fresh ordinary arrival
 // with no reserved sleep, encoded as -slot-1.
 #include "npc_updates.inc"
-bool queue(void* rows,int n,void* args,Result& out){
-    if(length(args)!=10&&length(args)!=11)return false;
-    SleepGate sleep;auto pending=length(args)==11?dict(array_at(args,10)):nullptr;
+bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
+    auto argc=length(args);
+    if(intent?argc!=12:(argc!=10&&argc!=11))return false;
+    SleepGate sleep;auto pending=argc>=11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
        !number(array_at(args,3),day)||!number(array_at(args,4),minute))return false;
@@ -385,10 +386,14 @@ bool movement(int op,const double* p,int words,const double* g,int len,Result& o
     return true;
 }
 #include "world_batches.inc"
+#include "faceit_dispatch.inc"
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
     if(op==13)return ranked_totals(rows,args,out);
+    if(op==16)return faceit::arrivals(rows,int(n),args,out);
+    if(op==14)return faceit::online(rows,int(n),args,out);
+    if(op==15)return faceit::assemble(rows,int(n),args,out);
     if(op==8)return world::owners(rows,int(n),args,out);
     if(op==9)return world::prepare(rows,int(n),args,out);
     if(op==10)return world::settlement(rows,int(n),args,out);
@@ -416,7 +421,9 @@ void call(void*,GDExtensionClassInstancePtr,const Ptr* args,GDExtensionInt argc,
         std::copy(out.begin(),out.end(),f_write(result.ptr(),0));
     destroy(ret);from_type(F64)(ret,result.ptr());
 }
-bool init(){
+bool init(GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin){
+    Name size_name("size");
+    faceit::dictionary_size=builtin(DICT,size_name.ptr(),3173160232);
     auto get=proc<GDExtensionInterfaceGetVariantGetInternalPtrFunc>("variant_get_ptr_internal_getter");
     put=proc<GDExtensionInterfaceDictionaryOperatorIndex>("dictionary_operator_index");
     dict_ptr=get(DICT);string_ptr=get(STR);

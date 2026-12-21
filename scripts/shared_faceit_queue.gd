@@ -199,7 +199,9 @@ class _ScanInputs:
 	var now:=0
 	var dm: Dictionary
 	var resolved:=0
+	var guards: Array=[]
 
+static var native_online:=OS.get_environment("NR_FACEIT_NATIVE_ONLINE")!="0"
 static var native_presence:=OS.get_environment("NR_FACEIT_NATIVE_PRESENCE")!="0"
 
 # Borrow global bookings only for this synchronous scan. Local health,
@@ -235,6 +237,22 @@ static func _prepare_presence(c: Dictionary,day: int,minute: int,inputs: _ScanIn
 		var until:=int(dm.get("roster_until",-1))
 		if inputs.now>=until-15 and inputs.now<until: inputs.dm=dm["ids"]
 	inputs.native_clear=true
+	if native_online and SimBatch.enabled and Activity.native_daily_enabled and Activity._memo_allowed() and int(c.get("living_world",_EMPTY_ENTRY).get("personal_clock_day",0))==day:
+		inputs.guards=[inputs.cup_pending,inputs.team_pending,inputs.team_plan,inputs.amateur,inputs.dm,Activity.Athlete.DATA,c.get("npc_generations",_EMPTY_ENTRY).get("retired",_EMPTY_ENTRY)]
+
+# Consume only in the current synchronous slice. Active reservations,
+# incomplete ledgers and nonstandard profiles keep the point query.
+static func _online_batch(rows: Array,first: int,day: int,minute: int,inputs: _ScanInputs,lookup: Variant=null) -> PackedFloat64Array:
+	if inputs.guards.is_empty() or first>=rows.size(): return PackedFloat64Array()
+	var last:=mini(rows.size(),first+64)
+	var answers:=SimBatch.run(rows,[SimBatch.ONLINE,day,minute,inputs.guards,first,last,lookup])
+	return answers if answers.size()==last-first else PackedFloat64Array()
+
+static func _online(c: Dictionary,p: Dictionary,day: int,minute: int,inputs: _ScanInputs,answer: float) -> bool:
+	if (answer==0 or answer==1) and not p.is_read_only() and not p["condition"].is_read_only():
+		inputs.resolved+=1
+		return answer==1
+	return _can_play(c,p,day,minute,inputs)
 
 static func _simple_presence(p: Dictionary,id: String,day: int,minute: int,inputs: _ScanInputs) -> bool:
 	if inputs.cup_pending.has(id) or inputs.team_pending.has(id) or inputs.team_plan.has(id) or inputs.amateur.has(id): return false
@@ -309,6 +327,7 @@ static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: D
 		batch.rows+=(batch.packet.size()-2)>>2
 		if not results is PackedFloat64Array or results.size()*4+2!=batch.packet.size(): results=null
 	var at:=stamp(window.day,window.minute)
+	var willing: Array[Dictionary]=[]
 	for index in batch.people.size():
 		var person:=batch.people[index]
 		var id:=str(person["id"])
@@ -317,7 +336,12 @@ static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: D
 			if results==null or (results[slot]!=0.0 and results[slot]!=1.0):
 				if not Activity._wants_ranked_in_window(person,window,id): continue
 			elif results[slot]==0.0: continue
-		if not _can_play(c,person,window.day,window.minute,inputs): continue
+		willing.append(person)
+	var answers:=_online_batch(willing,0,window.day,window.minute,inputs)
+	for i in willing.size():
+		var person:=willing[i]
+		if not _online(c,person,window.day,window.minute,inputs,answers[i] if i<answers.size() else -1.0): continue
+		var id:=str(person["id"])
 		_join(s,seen,id,int(s["tick"]),at)
 		if checked!=null and reuse_arrivals: checked[id]=person
 	batch.people.clear()
@@ -388,11 +412,15 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		var scan_start:=cleanup_started
 		var indexed: bool=dispatch!=null and not entries.is_empty() and dispatch.prepare(c)
 		var inputs:=_scan_inputs(c,day,minute,false) if not entries.is_empty() else null
-		for id in entry_ids:
+		var answers:=PackedFloat64Array()
+		var first:=0
+		for i in entry_ids.size():
+			var id: Variant=entry_ids[i]
 			if not entries.has(id): continue
 			if staged and Time.get_ticks_usec()-cleanup_started>=4000:
 				if checked!=null: checked.clear()
 				if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
+				answers.clear()
 				inputs=null
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
@@ -401,7 +429,14 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if id in pending: continue
 			var owner_key:=str(id)
 			var person := _indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
-			if _scan_banned(c,owner_key,day,inputs) or not _can_play(c,person,day,minute,inputs):
+			var answer:=-1.0
+			if indexed and not inputs.guards.is_empty():
+				if i>=first+answers.size():
+					first=i
+					answers=_online_batch(entry_ids,i,day,minute,inputs,dispatch.by_id)
+					if answers.is_empty(): inputs.guards.clear()
+				if i-first<answers.size() and is_same(person,dispatch.by_id.get(id)): answer=answers[i-first]
+			if _scan_banned(c,owner_key,day,inputs) or not _online(c,person,day,minute,inputs,answer):
 				_leave_owner(s,owner_key,now)
 			elif checked!=null and indexed:
 				checked[owner_key]=person
@@ -462,8 +497,18 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if batch!=null and (not inputs.no_worker_jobs or not dispatch.prepare(c)): batch=null
 		if scan and selection.is_empty():
 			var request: Array=[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts]
-			if SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary: request.append(inputs.sleep_guard)
-			selection=SimBatch.run(population,request)
+			var sleep_check:=SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary
+			if sleep_check: request.append(inputs.sleep_guard)
+			if batch!=null and not inputs.guards.is_empty():
+				request[0]=SimBatch.ARRIVALS
+				if not sleep_check: request.append(null)
+				request.append(Activity.Athlete.DATA)
+				selection=SimBatch.run(population,request)
+				if selection.is_empty():
+					request.resize(11 if sleep_check else 10)
+					request[0]=SimBatch.QUEUE
+					inputs.guards.clear()
+			if request[0]==SimBatch.QUEUE: selection=SimBatch.run(population,request)
 			index=1
 			if selection.is_empty(): scan=false
 		var fresh:=false
@@ -517,7 +562,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			continue
 		if batch!=null:
 			var before:=batch.packet.size()
-			if Activity._wants_ranked_in_window(person,window,id,batch.packet,rolls):
+			if rolls==-2 or Activity._wants_ranked_in_window(person,window,id,batch.packet,rolls):
 				batch.people.append(person)
 				batch.slots.append((before-2)>>2 if batch.packet.size()>before else -1)
 				if batch.people.size()>=64: _flush_batch(batch,c,s,seen,window,inputs,checked)

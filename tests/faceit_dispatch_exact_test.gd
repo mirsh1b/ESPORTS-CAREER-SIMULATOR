@@ -1,0 +1,136 @@
+extends SceneTree
+
+const Queue=preload("res://scripts/shared_faceit_queue.gd")
+const Activity=preload("res://scripts/npc_activity.gd")
+const Batch=preload("res://scripts/simulation_batches.gd")
+const Policy=preload("res://scripts/ranked_search_policy.gd")
+
+var checked:=0
+var failed:=0
+var resolved:=0
+
+func check(ok: bool,label: String) -> void:
+	checked+=1
+	if not ok:
+		failed+=1
+		if failed<10: printerr("FAIL ",label)
+
+func presence() -> void:
+	for day in [1,2,5,6,7,8]:
+		var c:={"day":day,"clock_faceit_v2":true,"living_world":{"personal_clock_day":day}}
+		var rows: Array=[]
+		var people: Dictionary={}
+		for i in 48:
+			var id:="npc_%04d"%i if i!=47 else "npc_900130"
+			var p:={"id":id,"career_life":{},"development":{"age":16+i%20},"skill":float(30+i),"life_rhythm_v2":{"day":day,"event":{}}}
+			if i%7==0: p["npc_category"]="STREAMER"
+			if i%5==1: p["ranked_psychology"]={"reaction":"CHASE","until":day-i%2}
+			if i%5==2: p["generation_v2"]={"direction":"COMPETITIVE"}
+			if i%5==3: p.life_rhythm_v2.event={"start":1110,"end":1180}
+			if i%5==4: p["life_intervals"]=[{"kind":"TRAINING","start":Queue.stamp(day,1060),"end":Queue.stamp(day,1140)}]
+			Activity.Form.ensure(p)
+			Activity.ledger(p)
+			rows.append(p)
+			people[id]=p
+		for minute in [0,239,420,479,610,720,745,850,919,1030,1080,1109,1110,1139,1140,1155,1180,1240,1319,1320,1439]:
+			var inputs:=Queue._scan_inputs(c,day,minute,true)
+			var answers:=Queue._online_batch(rows,0,day,minute,inputs)
+			var ids:=people.keys()
+			check(answers.size()==rows.size() and answers.slice(3)==Queue._online_batch(ids,3,day,minute,inputs,people),"owner lookup")
+			if answers.size()!=rows.size(): return
+			for i in rows.size():
+				var p: Dictionary=rows[i]
+				var clone:=p.duplicate(true)
+				var expected:=Activity.can_play(c,clone,day,minute)
+				var actual:=Queue._online(c,p,day,minute,inputs,answers[i])
+				if answers[i]>=0: resolved+=1
+				check(expected==actual and clone==p,"%s day %d minute %d"%[p.id,day,minute])
+		var probe:=Queue._scan_inputs(c,day,1270,false)
+		for guard in probe.guards.size():
+			var original: Dictionary=probe.guards[guard]
+			probe.guards[guard]={rows[0].id:true}
+			check(Queue._online_batch(rows,0,day,1270,probe)[0]==-1,"reservation %d"%guard)
+			probe.guards[guard]=original
+		rows[0].condition.fatigue=60.0
+		rows[1].npc_activity.until=Queue.stamp(day,1271)
+		rows[2].erase("npc_activity")
+		rows[3].career_life.club="Club"
+		check(Queue._online_batch(rows,0,day,1270,probe).slice(0,4)==PackedFloat64Array([-1,-1,-1,-1]),"live restrictions")
+	check(resolved>5000,"coverage")
+
+func arrivals() -> void:
+	var rows: Array=[]
+	for i in 128:
+		var p:={"id":"npc_%04d"%i,"career_life":{},"development":{"age":16+i%28},"skill":float(30+i%60)}
+		if i%6==0: p["ranked_psychology"]={"reaction":"CHASE","until":1}
+		if i%6==1: p["npc_category"]="STREAMER"
+		if i%6==2: p["generation_v2"]={"direction":"CASUAL"}
+		if i%6==3: p["pro_retired_day_v1"]=1
+		if i%6==4: p.career_life.mix="team"
+		rows.append(p)
+	var busy:={rows[11].id:true}
+	var entries:={rows[13].id:{"since":0}}
+	for minute in [0,419,720,1035,1200,1439]:
+		var args:=[Batch.QUEUE,0,128,1,minute,busy,{},entries,{},{}]
+		var reference:=Batch.run(rows,args)
+		var window:=Activity.ranked_window(1,minute)
+		var expected: Array=[]
+		for i in range(1,reference.size(),2):
+			var code:=int(reference[i])
+			if code>=0 or Activity._wants_ranked_in_window(rows[-1-code],window,"",null,int(reference[i+1])):
+				expected.append(code)
+		args[0]=Batch.ARRIVALS
+		args.append({})
+		args.append(Activity.Athlete.DATA)
+		var fused:=Batch.run(rows,args)
+		var actual: Array=[]
+		var positives:=0
+		for i in range(1,fused.size(),2):
+			var code:=int(fused[i])
+			if fused[i+1]==-2: positives+=1
+			if code>=0 or fused[i+1]==-2 or Activity._wants_ranked_in_window(rows[-1-code],window,"",null,int(fused[i+1])):
+				actual.append(code)
+		check(positives>0 and actual==expected and fused[0]==128,"arrival order %d"%minute)
+
+func assembly() -> void:
+	var players: Array=[]
+	var entries: Dictionary={}
+	for i in 32:
+		var id:="npc_%04d"%i
+		players.append({"id":id,"elo":1300.0+i*27.5,"preferred_role":["ENTRY","AWP","SUPPORT"][i%3]})
+		entries[id]={"since":980+i%4}
+	var waiting:=func(id: String) -> int: return Queue.waiting_in(entries,id,1000)
+	var rng:=RandomNumberGenerator.new()
+	for seed_value in 180:
+		rng.seed=seed_value
+		var state:=rng.state
+		var a:=1+seed_value%5
+		var b:=(seed_value/5)%6
+		var wide:=bool(seed_value%2)
+		var allies:=players.slice(0,a)
+		var enemies:=players.slice(a,a+b)
+		var start:=mini(10,a+b+seed_value%3)
+		var picked:=players.slice(a+b,start)
+		var pool:=players.slice(start,10 if seed_value%4==0 else 32)
+		var reference:=picked.duplicate()
+		var left:=pool.duplicate()
+		while reference.size()<10-a-b:
+			reference.append(left.pop_at(Policy.pick_index(left,rng,waiting,allies+enemies+reference)))
+		var expected:=Policy.partition(allies,enemies,reference,rng,wide)
+		var end:=rng.state
+		rng.state=state
+		var actual:=Batch.assemble(pool,entries,1000,allies,enemies,picked,rng,wide)
+		check(rng.state==end and actual==expected and picked==reference,"roster %d"%seed_value)
+	players[9].rival_targets=["npc_0001"]
+	var before:=rng.state
+	var picked: Array=[]
+	check(Batch.assemble(players.slice(1),entries,1000,[players[0]],[],picked,rng,false).is_empty() and picked.is_empty() and rng.state==before,"rival replay")
+
+func _initialize() -> void:
+	Batch.trace=true
+	presence()
+	arrivals()
+	assembly()
+	check(Batch.receipts[Batch.ASSEMBLE]==180 and Batch.receipts[Batch.ONLINE]>0,"native receipts")
+	if failed==0: print("PASS FACEIT dispatch checks=",checked," resolved=",resolved)
+	quit(0 if failed==0 else 1)

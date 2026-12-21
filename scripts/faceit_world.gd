@@ -1078,6 +1078,8 @@ static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loa
 	RankedPolicy.order_candidates(pool,center)
 	return pool
 
+static var native_assembly:=OS.get_environment("NR_FACEIT_NATIVE_ASSEMBLY")!="0"
+
 static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picked: Array, candidates: Array, day: int, minute: int, rng: RandomNumberGenerator, wide: bool, queued_only: bool, paid_groups: Array=[], explicit_groups: Array=[], entry_view: Variant=null) -> Dictionary:
 	if fixed.is_empty() or fixed.size()>5 or pool.size()+picked.size()+paid_groups.size()*2<10-fixed.size(): return {}
 	# Use another whole paid pair only when ordinary candidates cannot fill
@@ -1147,6 +1149,10 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 	if queued_only:
 		var now := Queue.stamp(day,minute)
 		var waiting_entries: Dictionary=entry_view if entry_view is Dictionary else Queue.entries_of(career)
+		if SimBatch.enabled and native_assembly:
+			var assembled:=SimBatch.assemble(pool,waiting_entries,now,fixed+paid_allies+ally_group,paid_enemies+enemy_group,picked,rng,wide)
+			if not assembled.is_empty():
+				return {"ours":assembled[0],"theirs":assembled[1],"party_groups":party_groups}
 		waiting = func(id: String) -> int: return Queue.waiting_in(waiting_entries,id,now)
 	# pick_index reads but never mutates its selected list. Preserve the
 	# exact concatenation order without rebuilding the same prefix each draw.

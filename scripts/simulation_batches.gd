@@ -3,12 +3,12 @@ extends RefCounted
 # A missing or older payload always takes the reference path.
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"simulation_batch_v1"
-enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS }
+enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS, ONLINE, ASSEMBLE, ARRIVALS }
 static var available := ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
 static var enabled := available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 static var world := false
 static var trace := false
-static var receipts := [0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+static var receipts := [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
 static var updates:=false
 static var roster_calls:=0
 
@@ -21,6 +21,45 @@ static func run(rows: Array, params: Array) -> PackedFloat64Array:
 	if not result is PackedFloat64Array: return PackedFloat64Array()
 	if trace and OS.get_thread_caller_id()==OS.get_main_thread_id() and not result.is_empty(): receipts[params[0]]+=1
 	return result
+
+# Consume exactly the draws from the ordinary waiting lottery and 36
+# partitions. Any rejected packet replays the original search from state.
+static func assemble(pool: Array,entries: Dictionary,now: int,allies: Array,enemies: Array,picked: Array,rng: RandomNumberGenerator,wide: bool) -> Array:
+	var a:=allies.size()
+	var b:=enemies.size()
+	var need:=10-a-b-picked.size()
+	if a>5 or b>5 or need<0 or need>pool.size(): return []
+	var state:=rng.state
+	var draws:=PackedFloat64Array()
+	for i in need:
+		for sample in 3: draws.append(rng.randi_range(0,pool.size()-1-i))
+	draws.append(rng.randf_range(-240.0,240.0) if wide else rng.randf_range(-95.0,95.0))
+	for trial in 36:
+		for i in range(a,5): draws.append(rng.randi_range(0,9-b-i))
+	var order:=run(pool,[ASSEMBLE,entries,now,allies,enemies,picked,draws])
+	var teams:=_teams(order,need,pool,allies,enemies,picked)
+	if teams.is_empty(): rng.state=state
+	return teams
+
+static func _teams(order: PackedFloat64Array,need: int,pool: Array,allies: Array,enemies: Array,picked: Array) -> Array:
+	if order.size()!=need+10: return []
+	var added: Array=[]
+	var seen: Dictionary={}
+	for i in need:
+		var slot:=int(order[i])
+		if slot!=order[i] or slot<0 or slot>=pool.size() or seen.has(slot): return []
+		seen[slot]=true
+		added.append(pool[slot])
+	var roster:=allies+picked+added+enemies
+	var teams:=[[],[]]
+	var mask:=0
+	for i in 10:
+		var slot:=int(order[need+i])
+		if slot!=order[need+i] or slot<0 or slot>=10 or (mask & (1<<slot))!=0: return []
+		mask|=1<<slot
+		teams[0 if i<5 else 1].append(roster[slot])
+	picked.append_array(added)
+	return teams
 
 static func partition(ratings: PackedFloat64Array,roles: PackedInt32Array,pairs: Array,a: int,b: int,gap: float,weight: float,rng: RandomNumberGenerator) -> PackedFloat64Array:
 	var packet:=PackedFloat64Array([a,b,gap,weight])

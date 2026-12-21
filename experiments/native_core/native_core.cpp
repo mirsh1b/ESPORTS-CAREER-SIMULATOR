@@ -270,6 +270,13 @@ int personal(uint32_t h,std::string_view s,int mod){return int((uint64_t(append_
 int daily_roll(uint32_t prefix,std::string_view s){return int(append_hash(prefix,s)%100u);}
 int life(uint32_t prefix,std::string_view s,int mod=100){return roll(prefix,s,mod);}
 int nearest_half(int n){return int(std::round(double(n)/2.0));}
+int chronotype(uint32_t h,int kind,bool special){
+    if(special)return 1;
+    if(kind<3)return 0;
+    int r=int(append_hash(h,"/chronotype-v1")%100u);
+    int share=(kind==3||kind==6)?40:(kind==4?25:(kind==9?10:20));
+    return r<share?1:(r<share+25?2:3); // PRO=0,NIGHT=1,MORNING=2,DAY=3
+}
 bool daily_profile(const double*p,int64_t n,PackedOutput&out){
     if(n<6||n%6)return false;
     for(int64_t at=0;at<n;at+=6){auto q=p+at;
@@ -283,8 +290,7 @@ bool daily_profile(const double*p,int64_t n,PackedOutput&out){
         else if(type==3||type==4){start=420+personal(h,"marathon-start",61);stop=1410;}
         else if(type==1){start=1200+personal(h,"night-start",46);stop=270+personal(h,"night-end",61);}
         else{
-            int mode=3; // PRO=0,NIGHT=1,MORNING=2,DAY=3
-            if(q[5])mode=1;else if(pro)mode=0;else{int r=int(append_hash(h,"/chronotype-v1")%100u),share=(kind==3||kind==6)?40:(kind==4?25:(kind==9?10:20));if(r<share)mode=1;else if(r<share+25)mode=2;}
+            int mode=chronotype(h,kind,q[5]);
             int offset=personal(h,"queue-offset-v2",121)-60;
             int variation=day==1?daily_roll(today,"queue-jitter-v2")-50:life(today,"queue-jitter-v3",151)-75;
             int drift=offset+variation;if(type==2)drift+=(daily_roll(today,"flex-shift")-50)*3;
@@ -435,8 +441,8 @@ bool get_number(GDExtensionConstVariantPtr v,double &number){
 }
 bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr args[]={key};dict_has(dict,args,&found,1);return found!=0;}
 #include "calendar_intervals.inc"
-#include "simulation_batches.inc"
 #include "faceit_presence.inc"
+#include "simulation_batches.inc"
 #include "faceit_growth.inc"
 #include "faceit_ranks.inc"
 #include "faceit_queue.inc"
@@ -518,7 +524,7 @@ void init(void*,GDExtensionInitializationLevel level){
     GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call_compute;mi.method_flags=GDEXTENSION_METHOD_FLAG_NORMAL|GDEXTENSION_METHOD_FLAG_STATIC;mi.has_return_value=true;mi.return_value_info=&r;mi.argument_count=2;mi.arguments_info=args;mi.arguments_metadata=meta;
     register_method(library,class_name.ptr(),&mi);
     if(nr_calendar::init(builtin)){
-        if(nr_batch::init()){
+        if(nr_batch::init(builtin)){
             nr_batch::init_stats();
             Name batch("simulation_batch_v1"),data("rows"),settings("settings");
             GDExtensionPropertyInfo params[]={prop(nr_calendar::ARR,data),prop(nr_calendar::ARR,settings)};

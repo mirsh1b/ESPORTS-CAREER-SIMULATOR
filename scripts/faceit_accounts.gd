@@ -706,13 +706,19 @@ static func aliases_by_owner(c: Dictionary) -> Dictionary:
 		out[id].append(a)
 	return out
 
+const _EMPTY_JOBS: Dictionary={}
+
 static func background_profile(c: Dictionary, p: Dictionary, day: int, by_owner: Dictionary, minute: int=-1) -> Dictionary:
 	# Existing paid contracts finish through the existing settlement path; ordinary
 	# public identities never select an alternate account.
-	var services: Dictionary=c.get("darknet_service",{})
+	var services: Dictionary=c.get("darknet_service",_EMPTY_JOBS)
 	var id:=str(p["id"])
-	var contract: Dictionary=services.get("npc_active",{}).get(id,{})
-	var helper_lead:=str(services.get("npc_helpers",{}).get(id,""))
+	var contract: Dictionary=services.get("npc_active",_EMPTY_JOBS).get(id,_EMPTY_JOBS)
+	var helper_lead:=str(services.get("npc_helpers",_EMPTY_JOBS).get(id,""))
+	# No alternative or job can change the selected slot. Keep name
+	# projection and the account restriction identical for public profiles.
+	if contract.is_empty() and helper_lead.is_empty() and not by_owner.has(p["id"]):
+		return primary_profile(p) if not bool(p.get("faceit_no_account",false)) else {}
 	# Shared contract/day validation for both timed and abstract matchmaking.
 	var paid_work:=false
 	if not contract.is_empty() or not helper_lead.is_empty():

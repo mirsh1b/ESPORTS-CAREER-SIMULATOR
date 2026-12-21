@@ -474,6 +474,7 @@ static func transfer(c: Dictionary,id: String,now: int,expected: Array=[]) -> vo
 # Last-line offer guard shared by manual and autonomous rooms. Group marks
 # alone are insufficient: both actual IDs must be on the same recorded side.
 static func invalid_members(c: Dictionary,lobby: Dictionary,at: int=-2147483648) -> Array:
+	if c.get("underground_lfg",{}).get("groups",{}).is_empty(): return []
 	var now:=_now(c) if at==-2147483648 else at
 	var invalid: Array=[]
 	var ours:=Parties.ids(lobby.get("ours",[]))
@@ -502,9 +503,10 @@ static func invalid_members(c: Dictionary,lobby: Dictionary,at: int=-2147483648)
 
 static func claim(c: Dictionary,lobby: Dictionary,at: int=-2147483648) -> void:
 	var now:=_now(c) if at==-2147483648 else at
+	var s:=state(c)
+	if s["groups"].is_empty(): return
 	var ours:=Parties.ids(lobby.get("ours",[]))
 	var theirs:=Parties.ids(lobby.get("theirs",[]))
-	var s:=state(c)
 	for row in s["groups"].values():
 		if not _valid_row(row) or str(row["phase"])!="QUEUED" or now<int(row.get("ready_at",0)) or now>=int(row.get("until",0)): continue
 		var ids: Array=row["members"]

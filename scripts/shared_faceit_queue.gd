@@ -356,24 +356,27 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# Borrow only the same captured LIVE owners. Retry reads fresh queue
 	# reservations without mutating that snapshot or the matchmaker's set.
 	var supplied:=live_owners is Dictionary
-	var busy: Dictionary=live_owners.duplicate() if supplied else {}
-	var busy_sources: Array=[excluded,reservations] if supplied else [busy_ids,excluded,reservations]
-	for group in busy_sources:
-		for raw in group:
-			busy[Accounts.owner_id(str(raw))] = true
+	var human: Dictionary = s["human"]
+	var party: Array=human.get("party",[]) if human.get("phase","")=="SEARCHING" else []
+	# A poll normally adds no reservations. Borrow the read-only owner set
+	# in that case, and isolate it before adding any extra exclusions.
+	var busy: Dictionary=live_owners if supplied else {}
+	if not supplied or not (excluded.is_empty() and reservations.is_empty() and party.is_empty()):
+		if supplied: busy=busy.duplicate()
+		for group in [([] if supplied else busy_ids),excluded,reservations,party]:
+			for raw in group:
+				busy[Accounts.owner_id(str(raw))] = true
 	# Immediate exclusion even between arrival ticks. Pending invitations
 	# remain queued until claimed; in ordinary play the clock is paused.
-	var human: Dictionary = s["human"]
-	if human.get("phase","")=="SEARCHING":
-		for id in human.get("party",[]): busy[Accounts.owner_id(str(id))]=true
 	var pending: Array = reservations if human.get("phase","")=="OFFER" else []
 	var preparing := LFG.preparing(c,now)
-	for group in [busy,preparing]:
-		for id in group:
-			if not id in pending: entries.erase(id)
-	# Expiry can only delete rows. Reuse this ordered snapshot for cleanup.
+	# Walk the queue once, not every player already in a LIVE room.
+	# Capture survivors in insertion order, before the first possible yield.
 	var entry_ids:=entries.keys()
 	for id in entry_ids:
+		if (busy.has(id) or preparing.has(id)) and not id in pending:
+			entries.erase(id)
+			continue
 		var row = entries[id]
 		if not row is Dictionary or now<int(row.get("since",now+1)) or (now>=int(row.get("until",0)) and not id in pending):
 			_leave_owner(s,str(id),now,STEP)

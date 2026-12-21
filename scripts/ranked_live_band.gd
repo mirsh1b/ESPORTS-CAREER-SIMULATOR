@@ -1,7 +1,7 @@
 extends RefCounted
 
 # A bounded, read-only view of the current non-controller LIVE queue. The
-# dispatcher discards it before a yield, invitation or roster change. It is
+# dispatcher discards it on a yield, refusal or roster replacement. It is
 # never a source of arrivals or teams and never enters a save or a worker.
 const Policy = preload("res://scripts/ranked_search_policy.gd")
 const MIN_QUEUE := 20
@@ -9,6 +9,7 @@ const MAX_QUEUE := 512
 
 class AnchorIndex:
 	var source: Array
+	var remaining: Array
 	var entries: Dictionary
 	var stamp: int
 	var ids := PackedStringArray()
@@ -19,9 +20,28 @@ class AnchorIndex:
 	var prefix := PackedInt32Array()
 
 	func covers(rows: Array, current: Dictionary, now: int, anchor: Dictionary) -> bool:
-		if now!=stamp or not is_same(rows,source) or not is_same(current,entries): return false
+		if now!=stamp or not is_same(rows,remaining) or not is_same(current,entries): return false
 		var slot:=int(by_id.get(anchor.get("id"),-1))
 		return slot>=0 and is_same(source[slot],anchor)
+
+	# Only for the dispatcher's synchronous filter after Queue.consume.
+	# Every removed account must be explained by this invitation. A rare
+	# substitution can come from outside the index. Extra removed aliases
+	# invalidate the view. Prefix counts remain conservative upper bounds.
+	func consume(selected: Array, survivors: Array, current: Dictionary) -> bool:
+		if not is_same(current,entries): return false
+		var removed:=0
+		for row in selected:
+			var id: String=row["id"]
+			var slot:=int(by_id.get(id,-1))
+			if slot<0: continue
+			if not is_same(source[slot],row): return false
+			by_id.erase(id)
+			bands[slot]=-1
+			removed+=1
+		if remaining.size()-removed!=survivors.size(): return false
+		remaining=survivors
+		return true
 
 	func _append_band(out: Array, slots: Array, gap: int, skip: int) -> void:
 		for slot: int in slots:
@@ -76,6 +96,7 @@ static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callab
 	if rows.size()<MIN_QUEUE or rows.size()>MAX_QUEUE: return null
 	var index:=AnchorIndex.new()
 	index.source=rows
+	index.remaining=rows
 	index.entries=entries
 	index.stamp=now
 	index.ids.resize(rows.size())

@@ -392,9 +392,11 @@ static func meal_window(p: Dictionary,day: int,evening: bool,plan: _PresenceDay=
 	return _shift_meal(p,day,_meal_base(p,day,evening,plan))
 
 static func flexible_busy(p: Dictionary,day: int,minute: int,plan: _PresenceDay=null) -> bool:
+	# The introductory day has no life events, errands or meals.
+	if day==1: return false
 	if LifePhase.event_busy(p,day,minute) or _personal_errand(p,day,minute,plan): return true
 	# Meals can shift later, never earlier than noon / 18:00.
-	if minute<720 or day==1 or Athlete.is_athlete(p): return false
+	if minute<720 or Athlete.is_athlete(p): return false
 	var midday := _shift_meal(p,day,_meal_base(p,day,false,plan),minute)
 	if minute>=midday.x and minute<midday.y: return true
 	if minute>=1080:
@@ -647,28 +649,30 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var day := window.day
 	var minute := window.minute
 	if id.is_empty(): id=str(p.get("id",""))
-	var prefix:=id+window.day_suffix
 	var kind := category(p)
 	var athlete:=Athlete.DATA.has(id)
 	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
 	var prepared:=-1 if window.values.is_empty() else window.prepared_index(id)
 	var monthly:=int(window.values[prepared+4]) if prepared>=0 else int(window.monthly_rolls.get(id,(batch_rolls>>14)&127 if batch_rolls>=0 else -1))
-	if _ladder_interest(p,kind,day,window.monthly,athlete,prefix,monthly):
-		var ladder_roll:=batch_rolls>>21 if batch_rolls>=0 else life_roll(p,day,window.ladder,100,prefix)
+	# Defer the date prefix until a roll can actually qualify.
+	if monthly<12 and _ladder_interest(p,kind,day,window.monthly,athlete,id+window.day_suffix,monthly):
+		var ladder_roll:=batch_rolls>>21 if batch_rolls>=0 else life_roll(p,day,window.ladder,100,id+window.day_suffix)
 		var interest:=minf(1.0,LifePhase.factor(p,day,"FACEIT")*casual_age_factor(p,"FACEIT")*preference)
 		session=ranked_session_scale(p,day,minute)
 		if ladder_roll<roundi(100.0*interest*session): return true
 	# Read all mutable inputs at the exact decision point, never before a yield.
 	# Only the pure intent formula is native; all actual availability stays here.
-	if day<=1 and native_ranked_enabled and _memo_allowed() and not athlete and casual_age_factor(p,"FACEIT")==1.0:
+	if day<=1 and native_ranked_enabled and (window.memoized or _memo_allowed()) and not athlete and casual_age_factor(p,"FACEIT")==1.0:
 		var code := NATIVE_RANK_KINDS.find(kind)
 		if code>=0:
 			if packet!=null:
 				packet.append(id.hash())
 				packet.append(code)
 				var current:=rating_reaction(p,day)
-				var long_session:=_ranked_habit(p,day,kind,current,window.habits,id).marathon if window.memoized else marathon(p,day)
+				# On the introductory Tuesday only casual players can draw
+				# day leave. Reuse the normal day-type rules for that category.
+				var long_session:=marathon(p,day) if day!=1 or kind=="CASUAL" else false
 				packet.append(int(long_session))
 				packet.append(int(current=="CHASE"))
 				return true
@@ -693,7 +697,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 		chance *= 1.6
 	if reaction=="CHASE": chance *= 1.35
 	var roll:=int(window.values[prepared]) if prepared>=0 else int(window.arrivals.get(id,batch_rolls&16383 if batch_rolls>=0 else -1))
-	if roll<0: roll=life_roll(p,day,window.arrival,10000,prefix)
+	if roll<0: roll=life_roll(p,day,window.arrival,10000,id+window.day_suffix)
 	# The introductory rule uses the same mixed bits modulo 100.
 	if day<=1 and casual_age_factor(p,"FACEIT")==1.0: return roll%100<clampi(roundi(chance),3,85)
 	# No artificial minimum probability: a person can genuinely lose interest.

@@ -439,6 +439,7 @@ bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr a
 #include "faceit_presence.inc"
 #include "faceit_growth.inc"
 #include "faceit_ranks.inc"
+#include "faceit_queue.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -550,6 +551,13 @@ void init(void*,GDExtensionInitializationLevel level){
         record.name=ranks.ptr();record.call_func=faceit_ranks::call;record.argument_count=4;
         record.arguments_info=params;record.arguments_metadata=kinds;
         register_method(library,class_name.ptr(),&record);
+        if(faceit_queue::init()){
+            Name members("faceit_live_members_v1"),active("active");
+            auto games=prop(faceit_ranks::ARR,active),result=prop(DICT,out);
+            record.name=members.ptr();record.call_func=faceit_queue::members;record.argument_count=1;
+            record.arguments_info=&games;record.return_value_info=&result;
+            register_method(library,class_name.ptr(),&record);
+        }
     }
     nr_dm_frontier::register_frontier(register_method,hint.ptr());
     if(official_maps::setup(builtin)){

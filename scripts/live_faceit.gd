@@ -581,8 +581,12 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# identities are legitimate extra slots, not a missing catalog. A full
 	# startup migration here used to run twice per round for such careers.
 	if not _ensure_runtime_population(career): return
+	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
+	var trace:=not metrics.is_empty()
+	var busy_started:=Time.get_ticks_usec() if trace else 0
 	var live_owners: Dictionary={}
 	var busy:=World.live_busy_ids(career,live_owners)
+	if trace: metrics["mm_busy_us"]=int(metrics.get("mm_busy_us",0))+Time.get_ticks_usec()-busy_started
 	# Reuse same-poll availability only until a yield. Pending offers,
 	# replacement owners and retries always need a live check.
 	var checked: Dictionary={}
@@ -590,8 +594,6 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# use a roster of prechecked candidates unless a new spawn is due.
 	var last_spawn:=int(s["last_spawn"])
 	var spawning:=last_spawn==-1 or last_spawn>absolute or absolute-last_spawn>=SPAWN_INTERVAL
-	var metrics: Dictionary=dispatch.max_profile if dispatch!=null and "max_profile" in dispatch else audit
-	var trace:=not metrics.is_empty()
 	var published: Variant=career.get("shared_faceit_queue") if trace else null
 	var arrival:=trace and (not published is Dictionary or int(published.get("tick",-1))!=floori(float(absolute)/Queue.STEP))
 	var queue_start:=Time.get_ticks_usec() if trace else 0
@@ -631,16 +633,21 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		by_id=dispatch.by_id
 	else:
 		for p in career["faceit_players"]: by_id[str(p["id"])] = p
+	# After a queue yield an earlier check is stale. Use the same guarded
+	# availability path as cleanup, only for this uninterrupted slice.
+	var availability: Queue._ScanInputs=null
 	for owner in Queue.entries_of(career).keys():
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
 			checked.clear()
+			availability=null
 			await tree.process_frame
 			slice_started=Time.get_ticks_usec()
 		if busy.has(owner) or excluded_owners.has(owner): continue
 		var p: Dictionary = by_id.get(owner,{})
 		if p.is_empty(): continue
 		if not is_same(checked.get(owner),p):
-			if Moderation.banned(career,str(owner),day) or not Activity.can_play(career,p,day,at): continue
+			if availability==null: availability=Queue._scan_inputs(career,day,at,false)
+			if Queue._scan_banned(career,str(owner),day,availability) or not Queue._can_play(career,p,day,at,availability): continue
 		var profile := Accounts.background_profile(career,p,day,aliases,at) if clock_driven or contracts.has(owner) or contract_helpers.has(owner) else Accounts.primary_profile(p)
 		# Only another account needs its own ban lookup.
 		if profile.is_empty() or (profile["id"]!=owner and Moderation.banned(career,str(profile["id"]),day)): continue
@@ -661,6 +668,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			candidates.append(profile)
 	# Explicit controller intent is projected into the same group/owner view.
 	# Its members are neither held for a later poll nor admitted twice.
+	availability=null
 	if trace:
 		metrics["mm_profiles_us"]=int(metrics.get("mm_profiles_us",0))+Time.get_ticks_usec()-mm_start
 		metrics["mm_candidates"]=int(metrics.get("mm_candidates",0))+candidates.size()
@@ -700,7 +708,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	if ready.size()<10: return
 	var attempts := 0
 	var attempted: Dictionary = {}
+	var anchor_start:=Time.get_ticks_usec() if trace else 0
 	var anchors := World.ranked_anchors(career,candidates,duo_loans,absolute,explicit_groups,entry_view)
+	if trace: metrics["mm_anchors_us"]=int(metrics.get("mm_anchors_us",0))+Time.get_ticks_usec()-anchor_start
 	var cursor := 0
 	var failed_reads:=0
 	var band: LiveBand.AnchorIndex=null
@@ -724,10 +734,9 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		attempts+=1
 		var rng := RandomNumberGenerator.new()
 		rng.seed = ("%d/%d/%d/%s" % [absolute,int(s["serial"]),attempts,str(search["key"])]).hash()
-		# A sparse poll can reject dozens of single anchors before the next
-		# invitation. Build once on the second attempt, never for a one-off
-		# success. All timestamps, mutations and controller routes stay live.
-		if index_ordinary_anchors and failed_reads==1 and explicit_groups.is_empty() and duo_loans.is_empty():
+		# Large queues amortize the index over several accepted offers.
+		# Small queues still pay for it only after an unsuccessful attempt.
+		if index_ordinary_anchors and band==null and (failed_reads==1 or (failed_reads==0 and candidates.size()>=80)) and explicit_groups.is_empty() and duo_loans.is_empty():
 			var index_start:=Time.get_ticks_usec() if trace else 0
 			band=LiveBand.prepare(candidates,entry_view,absolute,Accounts.owner_id)
 			if trace: metrics["mm_index_us"]=int(metrics.get("mm_index_us",0))+Time.get_ticks_usec()-index_start
@@ -740,7 +749,6 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if assembled.is_empty():
 			failed_reads+=1
 			continue
-		band=null
 		failed_reads=0
 		var selected: Array=assembled["ours"]+assembled["theirs"]
 		var controller_match := selected.any(func(person): return str(person["id"])=="you")
@@ -751,6 +759,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			owners[owner]=true
 		if owners.size()!=10: continue
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			band=null
 			await tree.process_frame
 			slice_started=Time.get_ticks_usec()
 			entry_view=Queue.scheduling_entries(career,registered)
@@ -786,6 +795,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		var rejected := Queue.invite(career,invitation,day,at,true,entry_view)
 		if controller_match: Queue.state(career)["last_player_declines"]=rejected.size()
 		if not rejected.is_empty():
+			band=null
 			var rejected_owners := {}
 			for rejected_id in rejected:
 				var rejected_owner := Accounts.owner_id(str(rejected_id))
@@ -833,6 +843,11 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		duo_loans = duo_loans.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		rare = rare.filter(func(person: Dictionary) -> bool: return not owners.has(Accounts.owner_id(str(person["id"]))))
 		entry_view=Queue.scheduling_entries(career,registered)
+		if band!=null:
+			if controller_match or not band.consume(selected,candidates,entry_view):
+				band=null
+			elif trace:
+				metrics["mm_index_consumed"]=int(metrics.get("mm_index_consumed",0))+1
 		s["serial"] = int(s["serial"]) + 1
 		if controller_match: continue
 		var radius := int(assembled["radius"])

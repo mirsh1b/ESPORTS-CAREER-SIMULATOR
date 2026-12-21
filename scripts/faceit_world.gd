@@ -1110,9 +1110,13 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 	# Freeze the same candidate sequence before take() mutates pool.
 	# form() is a read-only deterministic proposal builder; only evaluate it
 	# if a party roll actually needs a non-LFG group. No RNG draw is moved.
-	var group_candidates := candidates.filter(func(p):
-		var owner := Accounts.owner_id(str(p["id"]))
-		return not locked.has(owner) and not explicit_owners.has(owner))
+	var group_candidates:=candidates
+	if not locked.is_empty() or not explicit_owners.is_empty():
+		group_candidates=candidates.filter(func(p):
+			var owner := Accounts.owner_id(str(p["id"]))
+			return not locked.has(owner) and not explicit_owners.has(owner))
+	elif is_same(pool,candidates):
+		group_candidates=candidates.duplicate()
 	var groups: Array = []
 	var groups_prepared := false
 	var enemy_group: Array = []
@@ -1130,7 +1134,7 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 		if ally_group.is_empty() and slots>=2:
 			if not groups_prepared: groups=NPCParties.form(group_candidates,day,minute,career)
 			ally_group=NPCParties.take(groups,pool,slots,rng)
-	pool=pool.filter(func(p): return not locked.has(Accounts.owner_id(str(p["id"]))))
+	pool=pool.duplicate() if locked.is_empty() else pool.filter(func(p): return not locked.has(Accounts.owner_id(str(p["id"]))))
 	if pool.size()+picked.size()+paid_count+ally_group.size()+enemy_group.size()<10-fixed.size(): return {}
 	var party_groups: Array = []
 	if fixed.size()>1:
@@ -2319,7 +2323,17 @@ static func live_ids(career: Dictionary) -> Array:
 
 # One dispatch snapshot, not an availability cache. Preserve both views:
 # match assembly checks the presented slots and the queue checks owners.
+static var native_live_members:=OS.get_environment("NR_FACEIT_NATIVE_MEMBERS")!="0"
+
 static func live_busy_ids(career: Dictionary,owners: Dictionary) -> Dictionary:
+	if native_live_members and ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_live_members_v1"):
+		var live: Variant=career.get("live_faceit")
+		var active: Variant=live.get("active") if live is Dictionary else null
+		if active is Array and not active.is_empty():
+			var sets: Variant=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_live_members_v1",active)
+			if sets is Dictionary and sets.get("busy") is Dictionary and sets.get("owners") is Dictionary:
+				owners.merge(sets["owners"],true)
+				return sets["busy"]
 	return _scan_live_members(career,null,owners)
 
 static func _scan_live_members(career: Dictionary,ordered: Variant,owners: Variant=null) -> Dictionary:

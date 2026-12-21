@@ -195,7 +195,7 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 	# Resolve each slot's immutable account once for this synchronous proposal.
 	# Empty is a permanent ambiguity marker, never a valid account UID.
 	var slots := {}
-	var first_rows: Array=[]
+	var first_rows: Dictionary={}
 	for raw in players:
 		if not raw is Dictionary: continue
 		var uid := RankedContacts.uid(raw)
@@ -206,17 +206,19 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 			slots[id]=""
 		else:
 			slots[id]=uid
-			first_rows.append(raw)
+			first_rows[id]=raw
+	# Slots are now unique strings. Godot can sort them directly without
+	# dispatching a GDScript comparison for every pair of full profiles.
 	var ordered: Array=[]
-	for p in first_rows:
-		var uid: String=slots[str(p["id"])]
-		if not uid.is_empty() and counts[uid]==1: ordered.append(p)
-	ordered.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return str(a["id"])<str(b["id"]))
+	for id in first_rows:
+		var uid: String=slots[id]
+		if not uid.is_empty() and counts[uid]==1: ordered.append(id)
+	ordered.sort()
 	var by_id := {}
 	var by_uid := {}
 	var clubs := {}
-	for p in ordered:
-		var id := str(p["id"])
+	for id in ordered:
+		var p: Dictionary=first_rows[id]
 		by_id[id] = p
 		by_uid[slots[id]]=p
 		var club := club_id(p)
@@ -226,16 +228,19 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 			clubs[club].append(id)
 	var planned := LinkPlans.partners(c,day,minute,by_id)
 	if not planned.is_empty():
-		ordered.sort_custom(func(a,b):
-			var x := str(a["id"])
-			var y := str(b["id"])
-			return planned.has(x) if planned.has(x)!=planned.has(y) else x<y)
+		# Stable partition of the already sorted IDs.
+		var priority: Array=[]
+		var ordinary: Array=[]
+		for id in ordered:
+			if planned.has(id): priority.append(id)
+			else: ordinary.append(id)
+		ordered=priority+ordinary
 	var taken := {}
 	var taken_owners := {}
 	var groups: Array = []
 	var session := floori(float(minute)/240.0)
-	for host in ordered:
-		var id := str(host["id"])
+	for id: String in ordered:
+		var host: Dictionary=by_id[id]
 		var host_owner := _social_id(host)
 		if taken.has(id) or taken_owners.has(host_owner):
 			continue

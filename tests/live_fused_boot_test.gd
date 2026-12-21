@@ -96,6 +96,7 @@ func _run() -> void:
 	await _early()
 	await _mixed_early()
 	_check_band()
+	_check_members()
 	_check_growth()
 	Live.Cuda.mode=mode
 	print("LIVE FUSED BOOT ",checks," checks; ",failures," failures")
@@ -185,8 +186,51 @@ func _check_band() -> void:
 		for radius in [100,200,400,999999]:
 			var expected:=Live.World.ranked_candidate_pool({},rows,[],[row],row.elo,radius,1140,[],[],entries)
 			_check(band.pool(row,radius,0)==expected,"two-sided radius and tied Elo order")
+	var survivors:=rows
+	for pass_index in 3:
+		var selected:=survivors.slice(0,10)
+		var left:=survivors.slice(10)
+		for p in selected: entries.erase(p.id)
+		_check(band.consume(selected,left,entries),"accepted room updates the index")
+		_check(not band.covers(survivors,entries,1140,selected[0]),"old list invalidated")
+		_check(not band.covers(left,entries,1140,selected[0]),"consumed anchor invalidated")
+		for row in left:
+			_check(band.covers(left,entries,1140,row),"surviving anchor is still indexed")
+			for radius in [100,200,400,999999]:
+				var expected:=Live.World.ranked_candidate_pool({},left,[],[row],row.elo,radius,1140,[],[],entries)
+				_check(band.pool(row,radius,0)==expected,"stable order after accepted invitation")
+				var narrow:=band.pool(row,radius,9)
+				_check(narrow==expected or (narrow.is_empty() and expected.size()<9),"prefix cannot reject a viable pool")
+		survivors=left
+	_check(not band.consume([],survivors,entries.duplicate()),"queue replacement invalidates the index")
+	_check(not band.consume([],survivors.slice(1),entries),"unexplained removal invalidates the index")
 	rows[1].elo=1400.5
 	_check(Live.LiveBand.prepare(rows,entries,1140,Live.Accounts.owner_id)==null,"fractional Elo falls back")
+
+func _check_members() -> void:
+	var active: Array=[_room(1,0,Match.ROUND_BALANCE_VERSION),_room(2,0,Match.ROUND_BALANCE_VERSION)]
+	var c:={"live_faceit":{"active":active}}
+	var native:=ClassDB.class_exists(&"NRNativeCoreV1")
+	if native and not ClassDB.class_has_method(&"NRNativeCoreV1",&"faceit_live_members_v1"):
+		_check(false,"native membership method is registered")
+		return
+	for id in ["npc_0000","npc_alt_0011_1","npc_alt_0028_4","npc_alt_ёж_2","npc_alt__1","npc_alt_1_2_3","you","a".repeat(300),null,42]:
+		active[0].lobby.ours[0].id=id
+		var expected_owners:={"other":true}
+		var expected:=Live.World._scan_live_members(c,null,expected_owners)
+		var owners:={"other":true}
+		var current:=Live.World.live_busy_ids(c,owners)
+		_check(var_to_bytes([current,owners])==var_to_bytes([expected,expected_owners]),"owner and account order %s"%str(id))
+		if native:
+			var sets: Dictionary=ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_live_members_v1",active)
+			_check(sets.is_empty()==(not id is String or len(str(id))>255),"native membership guard")
+	active[0].lobby.ours.pop_front()
+	var owners: Dictionary={}
+	var expected_owners: Dictionary={}
+	var expected:=Live.World._scan_live_members(c,null,expected_owners)
+	_check(Live.World.live_busy_ids(c,owners)==expected and owners==expected_owners,"partial restored room falls back")
+	if native:
+		_check(ClassDB.class_call_static(&"NRNativeCoreV1",&"faceit_live_members_v1",active).is_empty(),"partial native result discarded")
 
 func _check_growth() -> void:
 	var room:=_room(22,0,Match.ROUND_BALANCE_VERSION)

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Precompute only deterministic rolls, never eligibility, queue membership
 ## or a decision. Inputs are copied IDs, not career or SceneTree references.
+const SimBatch=preload("res://scripts/simulation_batches.gd")
 const Activity = preload("res://scripts/npc_activity.gd")
 # The consumer checks this interval before accepting a prepared index.
 const AIM_POLL_MINUTES:=3
@@ -17,7 +18,7 @@ func request(day: int, minute: int, ids: Array) -> void:
 	if _requested==hour: return
 	# Keep the previous look-ahead usable while the next block is computed.
 	var first:=hour+1 if _ready.has(hour) else hour
-	if _thread.start(_build.bind(first,hour+2,ids.duplicate()),Thread.PRIORITY_LOW)==OK:
+	if _thread.start(_build.bind(first,hour+2,ids.duplicate(),true,SimBatch.world),Thread.PRIORITY_LOW)==OK:
 		_requested=hour
 
 func _collect() -> void:
@@ -48,7 +49,7 @@ static func _native_hour(day: int,hour: int,ids: Array) -> PackedFloat64Array:
 	if values is PackedFloat64Array and values.size()==ids.size()*9: return values
 	return PackedFloat64Array()
 
-static func _build(first: int, end: int, ids: Array,allow_native: bool=true) -> Dictionary:
+static func _build(first: int, end: int, ids: Array,allow_native: bool=true,include_dm: bool=false) -> Dictionary:
 	var result: Dictionary={}
 	for absolute in range(first,end):
 		var day:=absolute/24+1
@@ -88,4 +89,12 @@ static func _build(first: int, end: int, ids: Array,allow_native: bool=true) -> 
 			if not due.has(poll): due[poll]=[]
 			due[poll].append(slot)
 		result[absolute]={"aim":aim,"ranked":ranked,"monthly":monthly,"due":due,"ids":ids,"poll_minutes":AIM_POLL_MINUTES}
+		# Only immutable ID draws are prepared. The active roster and
+		# reservations are checked at the actual admission minute.
+		if include_dm and allow_native and not native.is_empty():
+			var slots:=range(ids.size())
+			var dm: Array=[]
+			for quarter in 4:
+				dm.append(SimBatch.run(ids,[SimBatch.DRAWS,slots,day,absolute*4+quarter]))
+			result[absolute]["dm"]=dm
 	return result

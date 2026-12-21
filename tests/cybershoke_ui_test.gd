@@ -197,6 +197,12 @@ func _run() -> void:
 	assert(time_status.text.contains("%d мин"%elapsed) and not time_status.text.contains("%"))
 	var live_board := body.find_child("DMScoreboard",true,false) as Tree
 	assert(live_board.columns==10 and live_board.get_column_title(2)=="Оружие")
+	var score_font := live_board.get_theme_font("font")
+	var score_px := live_board.get_theme_font_size("font_size")
+	var samples := ["9999","9999","9999.00","100%"]
+	for i in samples.size():
+		var required := score_font.get_string_size(samples[i],HORIZONTAL_ALIGNMENT_LEFT,-1,score_px).x
+		assert(live_board.get_column_width(5+i)>=ceili(required)+2*live_board.get_theme_constant("h_separation"))
 	var live_weapons := {}
 	for participant in DM.state(c)["servers"][int(game.get("dm_server"))]["rows"]:
 		live_weapons[str(participant["id"])]=str(participant["weapon"])

@@ -1247,10 +1247,10 @@ static func _record_npc(c: Dictionary, p: Dictionary, won: bool, delta: int, due
 		stats["recent"] = recent
 	s["npc_stats"][id] = stats
 
-static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_minute: int = -1, archive: Dictionary = {}, search: Dictionary = {}) -> int:
+static func advance_npc_duels(c: Dictionary, day: int, excluded: Array = [], at_minute: int = -1, archive: Dictionary = {}, search: Dictionary = {}, dispatch: Variant = null) -> int:
 	var result: Dictionary={}
 	# With no tree there is no suspension point (including prehistory).
-	_begin_npc_duels(c,day,excluded,at_minute,archive,null,search,result)
+	_begin_npc_duels(c,day,excluded,at_minute,archive,null,search,result,dispatch)
 	return int(result.get("completed",0))
 
 # The bucket holds only immutable slot numbers from one physical roster.
@@ -1288,7 +1288,7 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	# Use the clock index only for adjacent polls. At :00, waiters and
 	# :58/:59 of the indexed previous hour retain their original windows.
 	# Jumps, date/roster changes and UI requests keep the broad lookup.
-	var adjacent: bool=dispatch!=null and tree!=null and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
+	var adjacent: bool=dispatch!=null and (tree!=null or pre_career) and autonomous and candidates==null and previous>=0 and now-previous==RANKED_POLL_MINUTES and minute%RANKED_POLL_MINUTES==0 and dispatch.prepare(c)
 	var regular: bool=adjacent and previous>=hour_start
 	var grouped: bool=regular and dispatch.aim.hour==hour_start
 	var world_seed:=str(c.get("world_seed","")) if adjacent else ""
@@ -1459,7 +1459,7 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 			excluded=excluded+[ticket.id]
 			waiting[ticket.id]=true
 		if tree!=null: await _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true,tree,null,dispatch)
-		else: _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true)
+		else: _scan_arrivals(c,s,day,duel_minute,previous,excluded,pool,entered,true,null,null,dispatch)
 		var now:=(day-1)*1440+duel_minute
 		# A live search is ephemeral. Only the resulting offer is persistent.
 		# A personal block affects the human pair, never two other people's game.

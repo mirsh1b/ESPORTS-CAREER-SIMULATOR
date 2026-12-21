@@ -32,6 +32,10 @@ func _initialize() -> void:
 		var observer: String="you" if i==0 else "npc_%d"%i
 		var view:=E._settlement_view(c,observer,"1",2,cache)
 		check(view==E.read_match(c,observer,"1",2),"cached projection equals ordinary reader "+observer)
+		var team:=M._team_view(prepared,observer)
+		check(team.accounts.size()==4 and not team.accounts.has("uid_%d"%i),"only four teammates")
+		for uid in team.accounts:
+			check(team.accounts[uid].team==view.own_team and team.accounts[uid]==view.accounts[uid],"same teammate evidence "+uid)
 		check(view["accounts"].size()==9 and not view["accounts"].has("uid_%d"%i),"observer excluded "+observer)
 		check(not JSON.stringify(view).contains("PRIVATE_OWNER") and not view.has("operators"),"private fields absent "+observer)
 	check(cache.size()==1,"one decoded board for all observers")

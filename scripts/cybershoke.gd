@@ -2463,13 +2463,13 @@ static func _generation_dm_wave(c: Dictionary,s: Dictionary,stop: int) -> bool:
 	_publish_independent_dm_wave(c,s,stop,wave)
 	return true
 
-static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) -> Array:
+static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = [],dispatch: Variant = null) -> Array:
 	var s := state(c)
 	var occupied := {}
 	var cursor := start
 	var end := start+maxi(0,minutes)
 	while cursor<end:
-		sync(c,cursor,excluded)
+		sync(c,cursor,excluded,true,dispatch)
 		occupied.merge(s["ids"])
 		var boundary := (floori(float(cursor)/WINDOW)+1)*WINDOW
 		var stop := mini(end,boundary)
@@ -2486,7 +2486,7 @@ static func advance(c: Dictionary,start: int,minutes: int,excluded: Array = []) 
 				server["last"]=stop
 		cursor=stop
 	if end%WINDOW==0:
-		sync(c,end,excluded)
+		sync(c,end,excluded,true,dispatch)
 	occupied.merge(s["ids"])
 	return occupied.keys()
 

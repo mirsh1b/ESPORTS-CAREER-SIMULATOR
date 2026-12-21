@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
+#include <new>
 #include <string_view>
 #include <initializer_list>
 #include "cpu_dispatch.inc"
@@ -436,6 +438,7 @@ bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr a
 #include "simulation_batches.inc"
 #include "faceit_presence.inc"
 #include "faceit_growth.inc"
+#include "faceit_ranks.inc"
 void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*args,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
     auto finish=[&](){destroy(ret);from_type(F64)(ret,result.ptr());};
@@ -537,6 +540,15 @@ void init(void*,GDExtensionInitializationLevel level){
         GDExtensionPropertyInfo params[]={prop(faceit_growth::ARR,attr_name),prop(faceit_growth::ARR,caps_name),prop(F64,param_name)};
         auto record=mi;
         record.name=batch.ptr();record.call_func=faceit_growth::call;record.arguments_info=params;
+        register_method(library,class_name.ptr(),&record);
+    }
+    if(faceit_ranks::init(builtin)){
+        Name ranks("faceit_ranks_v1"),players("players"),extra("extra"),retired("retired"),wanted("wanted");
+        GDExtensionPropertyInfo params[]={prop(faceit_ranks::ARR,players),prop(faceit_ranks::ARR,extra),prop(DICT,retired),prop(DICT,wanted)};
+        GDExtensionClassMethodArgumentMetadata kinds[4]{};
+        auto record=mi;
+        record.name=ranks.ptr();record.call_func=faceit_ranks::call;record.argument_count=4;
+        record.arguments_info=params;record.arguments_metadata=kinds;
         register_method(library,class_name.ptr(),&record);
     }
     nr_dm_frontier::register_frontier(register_method,hint.ptr());

@@ -33,12 +33,19 @@ DETAILS = {
     "mm_attempt_us": "Попытки подбора",
     "mm_offer_us": "Публикация новых NPC-комнат",
     "wait_early_us": "Ожидание ранних задач",
+    "wait_work_us": "  До завершения последней задачи",
     "wait_delivery_us": "  После завершения последней задачи",
     "cpu_restore_us": "Подготовка оставшихся групп",
     "cpu_play_us": "Расчёт оставшихся групп",
     "settle_archive_us": "Проверка и архив",
     "settle_players_us": "Запись прогресса",
+    "settle_entry_us": "  Подготовка строк истории",
+    "settle_stats_us": "  Статистика аккаунта и карты",
+    "settle_services_us": "  Архив Elo, компенсации и контракты",
+    "settle_ladder_us": "  План занятий и месячный рейтинг",
+    "settle_activity_us": "  Занятость и опыт ролей",
     "settle_growth_us": "  Пакетное развитие навыков",
+    "settle_form_us": "  Форма и партии после карты",
     "settle_followers_us": "Подписчики",
     "settle_social_us": "Социальные связи и модерация",
 }
@@ -101,10 +108,17 @@ def read(path):
     native = any("NATIVE CORE READY" in line for line in lines)
     if any("queue_arrivals_us" in r or "queue_cleanup_us" in r for r in steps):
         times.update({k: total(k) for k in DETAILS if any(k in r for r in steps)})
+    if "wait_early_us" in times and "wait_delivery_us" in times:
+        if times["wait_delivery_us"] > times["wait_early_us"]:
+            raise ValueError(f"{path} — неверное время ожидания LIVE")
+        times["wait_work_us"] = times["wait_early_us"] - times["wait_delivery_us"]
     signature = (start, {k: end[k] for k in ("minutes", "maps", "rounds", "active", "queue")},
                  check, trace, native, digests)
     print(f"{path} — шагов {len(steps)}, карт {end['maps']}, зачтённых раундов {end['rounds']}, "
           f"опросов очереди {total('queue_polls')}, ранних расчётов {total('early_rooms')}/{total('room_rounds')}")
+    if any("settle_stats_batches" in row for row in steps):
+        print(f"  Карт с пакетной статистикой {total('settle_stats_batches')}, "
+              f"с прямым расчётом развития {total('settle_direct')}")
     return times, signature
 
 

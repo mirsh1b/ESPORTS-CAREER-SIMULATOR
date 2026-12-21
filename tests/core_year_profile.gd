@@ -28,8 +28,10 @@ func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var c: Dictionary
 	if args.is_empty() or args[0].is_empty():
+		var generation_start:=Time.get_ticks_usec()
 		c = Data.fresh_career()
 		World.ensure_world(c)
+		print("GENERATION_DONE us=",Time.get_ticks_usec()-generation_start," population=",c.faceit_players.size()," memory_bytes=",OS.get_static_memory_usage()," world_batches=",preload("res://scripts/simulation_batches.gd").world)
 	else:
 		c = FileAccess.open(args[0],FileAccess.READ).get_var()
 	var days := maxi(1,int(args[1])) if args.size()>1 else 365

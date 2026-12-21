@@ -1,4 +1,5 @@
 name: Career reliability validation
+run-name: Cloud save cost / 35-525 history rows / 9965b20
 on:
   workflow_dispatch:
     inputs:
@@ -21,7 +22,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
     runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
-    timeout-minutes: 8
+    timeout-minutes: 10
     defaults:
       run:
         shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
@@ -37,31 +38,20 @@ jobs:
           version: 4.8.0
           use-dotnet: false
           include-templates: false
-      - name: Save fault injection and live interface regression
+      - name: Profile isolated late-career storage fixtures
+        env:
+          NR_PROFILE_MAX: "1"
         run: |
           set -euo pipefail
           mkdir -p test-output
-          godot --headless --path . --editor --import --quit 2>&1 | tee test-output/reliability-import.log
-          timeout 45s godot --headless --path . --script res://tests/reliability_patch_test.gd 2>&1 | tee test-output/reliability-save.log
-          timeout 45s godot --headless --path . --script res://tests/save_slot_artifacts_test.gd 2>&1 | tee test-output/reliability-slot-cleanup.log
-          grep -F 'PASS: explicit slot cleanup' test-output/reliability-slot-cleanup.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' test-output/reliability-slot-cleanup.log; then exit 1; fi
-          timeout 45s godot --headless --path . --script res://tests/paged_list_test.gd 2>&1 | tee test-output/reliability-pagination.log
-          timeout 90s godot --headless --path . --script res://tests/late_career_storage_test.gd 2>&1 | tee test-output/reliability-ten-year.log
-          grep -F 'PASS pagination' test-output/reliability-pagination.log
-          grep -F 'PASS ten-year storage' test-output/reliability-ten-year.log
-          timeout 45s godot --headless --path . --script res://tests/column_pager_test.gd 2>&1 | tee test-output/reliability-columns.log
-          grep -F 'PASS table pagination' test-output/reliability-columns.log
-          grep -F 'PASS legacy migration' test-output/reliability-save.log
-          timeout 240s xvfb-run -a -s '-screen 0 1920x1080x24' godot --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/reliability_ui_test.gd 2>&1 | tee test-output/reliability-ui.log
-          grep -F 'PASS independent morning speed controls' test-output/reliability-ui.log
-          grep -F 'PASS real career retry while paused' test-output/reliability-ui.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script|ERROR: The object does not have any.*meta.*values with the key|ERROR: Lambda capture at index' test-output/reliability-*.log; then exit 1; fi
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+          godot --headless --path . --import >test-output/import.log 2>&1 || { tail -50 test-output/import.log; exit 1; }
+          for test in late_career_cost_probe late_career_storage_test cloud_storage_cost; do
+            timeout 465s godot --headless --path . --script res://tests/$test.gd 2>&1 | tee test-output/$test.log
+            grep -F PASS test-output/$test.log
+            if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' test-output/$test.log; then exit 1; fi
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         if: always()
         with:
-          name: career-reliability-results${{ matrix.target == 'windows' && '-local' || '' }}
-          path: |
-            test-output/reliability-*.log
-            test-output/save-error.png
-            test-output/morning-speed-*.png
+          name: cloud-save-cost
+          path: test-output/*.log

@@ -83,7 +83,7 @@ jobs:
         if: inputs.native_world && matrix.target == 'cloud'
         run: |
           set -euo pipefail
-          for test in world_batches_test native_dm_exact_test max_arrival_schedule_test late_career_cost_probe generation_index_exact_test; do
+          for test in world_batches_test native_dm_exact_test max_arrival_schedule_test late_career_cost_probe generation_index_exact_test npc_priority_test incremental_history_test; do
             timeout 240s godot --headless --path . --script "res://tests/$test.gd" 2>&1 | tee "test-output/$test.log"
             if grep -E 'SCRIPT ERROR:|Parse Error:|Compile Error:|Assertion failed|Failed to load script' "test-output/$test.log"; then exit 1; fi
             grep -F 'PASS' "test-output/$test.log"

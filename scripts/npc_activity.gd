@@ -688,7 +688,9 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 	var athlete:=Athlete.DATA.has(id)
 	var preference:=ranked_preference(p,kind,athlete) if day>1 else 1.0
 	var session:=-1.0
-	var prepared:=-1 if window.values.is_empty() else window.prepared_index(id)
+	# Native scan receipts already contain the same two immutable
+	# quarter-hour draws. Avoid a second ID lookup for compact forecasts.
+	var prepared:=-1 if window.values.is_empty() or (batch_rolls>=0 and preload("res://scripts/simulation_batches.gd").updates) else window.prepared_index(id)
 	var monthly:=int(window.values[prepared+4]) if prepared>=0 else int(window.monthly_rolls.get(id,(batch_rolls>>14)&127 if batch_rolls>=0 else -1))
 	# Defer the date prefix until a roll can actually qualify.
 	if monthly<12 and _ladder_interest(p,kind,day,window.monthly,athlete,id+window.day_suffix,monthly):

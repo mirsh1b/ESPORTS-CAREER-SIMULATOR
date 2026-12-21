@@ -213,12 +213,21 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool
 		var changes: Variant=columns[j]
 		if not changes is Array or changes.is_empty() or changes.size()%2!=0: return false
 		var end:=count
+		var field_names: Array=[]
 		for i in range(changes.size()-2,-1,-2):
 			var start: Variant=changes[i]
 			if typeof(start) not in [TYPE_INT,TYPE_FLOAT] or start!=floorf(start) or start<0 or start>=end: return false
 			if materialize:
 				var cell: Variant=changes[i+1]
-				if seal and cell is Dictionary: cell.make_read_only()
+				if seal and cell is Dictionary:
+					# A private JSON load owns each change. Retain one set of
+					# field strings for identically ordered numeric blocks.
+					if field_names.is_empty(): field_names=cell.keys()
+					elif not cell.is_typed() and cell.keys()==field_names:
+						var compact: Dictionary={}
+						for field in field_names: compact[field]=cell[field]
+						cell=compact
+					cell.make_read_only()
 				var deep: bool=not seal and (cell is Array or cell is Dictionary)
 				for r in range(int(start),end):
 					rows[r][keys[j]]=cell.duplicate(true) if deep and r!=int(start) else cell

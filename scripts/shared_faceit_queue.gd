@@ -492,7 +492,10 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		# Fresh sleepers and people without FACEIT accounts cannot join.
 		# Preserve existing entries, tracked/diagnostic reason priorities.
 		if not fresh and not known and not tracked and not profile_enabled and (bool(person.get("faceit_no_account",false)) or Activity.sleep_blocks_arrival(c,person,day,minute,inputs.sleep_guard)): continue
-		var banned := _scan_banned(c,id,day,inputs)
+		# A fresh native candidate already passed the account gate. A
+		# missing or nonempty ban ledger still requires owner resolution.
+		var verified:=fresh and SimBatch.world and SimBatch.updates
+		var banned := false if verified and inputs.bans is Dictionary and inputs.bans.is_empty() else _scan_banned(c,id,day,inputs)
 		if known:
 			var availability: String=""
 			if banned:
@@ -509,7 +512,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					if tracked: observations[id]="QUEUE_WAIT" if existing else "COOLDOWN"
 					elif existing and checked!=null and reuse_arrivals: checked[id]=person
 			continue
-		if banned or bool(person.get("faceit_no_account",false)):
+		if banned or (not verified and bool(person.get("faceit_no_account",false))):
 			if tracked: observations[id]="BANNED" if banned else "NO_ACCOUNT"
 			continue
 		if batch!=null:

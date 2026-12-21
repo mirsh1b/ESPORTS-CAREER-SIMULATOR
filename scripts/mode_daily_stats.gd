@@ -37,9 +37,15 @@ static func bucket(state: Dictionary,id: String,day: int) -> Dictionary:
 	var ledger: Dictionary = state["profile_days"]
 	var book: Dictionary = ledger.get(id,{"since":day,"last":-1,"days":{}})
 	var days: Dictionary = book["days"]
+	# A periodic save can still be writing this table. Expiry mutates
+	# the directory, and late results may reopen any retained date.
+	if days.is_read_only():
+		days=days.duplicate()
+		book["days"]=days
 	_prune_days(book,days,day)
 	var key := str(day)
 	var entry: Dictionary = days.get(key,{})
+	if entry.is_read_only(): entry=entry.duplicate(true)
 	days[key] = entry
 	ledger[id] = book
 	return entry

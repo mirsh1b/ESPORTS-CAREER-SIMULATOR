@@ -82,9 +82,7 @@ const LinkConnections = preload("res://scripts/link_faceit_connections.gd")
 const BoostEvidence = preload("res://scripts/identity_boost_evidence.gd")
 const FaceitPortal = preload("res://scripts/faceit_portal.gd")
 const FaceitPalette = preload("res://scripts/ui_neutral_palette.gd")
-const MusicUI = preload("res://scripts/music_settings_ui.gd")
-const AutosavePreferencesUI = preload("res://scripts/autosave_preferences_ui.gd")
-const OrdinaryClockPrefs = preload("res://scripts/ordinary_clock_prefs.gd")
+const CareerSettings = preload("res://scripts/career_ui/settings.gd")
 const Moderation = preload("res://scripts/faceit_moderation.gd")
 const RoleChoice = preload("res://scripts/role_choice.gd")
 var role_choice_window: Window
@@ -226,7 +224,6 @@ var clock_speed_buttons: Array[Button] = []
 var clock_sleep_buttons: Array[Button] = []
 var morning_speed_buttons: Array[Button] = []
 var clock_accumulator := 0.0
-var _ordinary_eager_paint_opt_in := false
 var autosave_interval_minutes:=GameSettings.DEFAULT_AUTOSAVE_INTERVAL_MINUTES
 var next_autosave_ms := 0
 var _autosave_after_frame := -1
@@ -420,7 +417,6 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_ordinary_eager_paint_opt_in=OrdinaryClockPrefs.enabled()
 	ComputeScheduler.start_dispatcher()
 	# Set the shared interface density before startup yields or creates the career HUD.
 	get_window().content_scale_factor = ui_scale
@@ -671,7 +667,8 @@ func _show_page(page_id: String) -> void:
 	top_title.text = _t(top_title.text)
 	if faceit_workspace:
 		FaceitPortal.chrome(self,faceit_sidebar,faceit_top)
-	InterfaceUI.stabilize_layout(page_container)
+	# The shared title settings view owns its typography and control sizes.
+	if page_id!="MENU": InterfaceUI.stabilize_layout(page_container)
 	InterfaceUI.stabilize_layout(fixed_page_bar)
 	if faceit_workspace:
 		FaceitPalette.faceit_controls(page_container)
@@ -3447,99 +3444,13 @@ func _build_inbox() -> void:
 
 
 func _build_menu() -> void:
-	_add_page_header("БРАУЗЕР / НАСТРОЙКИ","Настройки","Настройки интерфейса хранятся отдельно от карьеры.")
-	var menu := HFlowContainer.new()
-	page_container.add_child(menu)
-	menu.add_child(_button("Новая вкладка",Callable(self,"_show_page").bind("OVERVIEW"),true))
-	var views := InterfaceUI.workspace_tabs(self,page_container,"CareerSettings",["Интерфейс","Музыка"])
-	var settings := _card(views[0],"ИНТЕРФЕЙС","",0)
-	settings.add_theme_constant_override("separation",16)
-	settings.add_child(_label("Масштаб интерфейса · " + InterfaceUI.SCALE_LABELS[0],16,TEXT,true))
-	var animations := CheckButton.new()
-	animations.text = _t("PAGE ANIMATIONS")
-	animations.button_pressed = animate_pages
-	animations.toggled.connect(func(enabled: bool): _set_ui_preferences(ui_language, ui_scale, enabled))
-	settings.add_child(animations)
-	var autosave := HFlowContainer.new()
-	autosave.add_theme_constant_override("h_separation",12)
-	autosave.add_theme_constant_override("v_separation",5)
-	settings.add_child(autosave)
-	var autosave_caption := _label(AutosavePreferencesUI.TITLE,16,TEXT,true)
-	autosave_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	autosave.add_child(autosave_caption)
-	autosave.add_child(AutosavePreferencesUI.career_option(
-		Callable(self,"get_autosave_interval_minutes"),Callable(self,"set_autosave_interval_minutes")))
-	var autosave_hint := _label(AutosavePreferencesUI.HINT,13,MUTED,false)
-	autosave_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	settings.add_child(autosave_hint)
-	_add_ordinary_clock_option(settings)
-	var music_panel := _card(views[1],"","",0)
-	var music_ui := MusicUI.new()
-	music_ui.language = ui_language
-	music_panel.add_child(music_ui)
-	var shortcuts := _card(views[0],"БЫСТРЫЙ ДОСТУП","",0)
-	for shortcut in [["F3","Показать или скрыть показатели производительности"],["F8","Открыть или закрыть радио"]]:
-		var row:=HBoxContainer.new()
-		row.add_theme_constant_override("separation",14)
-		shortcuts.add_child(row)
-		var key:=_label(shortcut[0],14,ACCENT,true)
-		key.custom_minimum_size=Vector2(58,36)
-		key.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		key.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		key.add_theme_stylebox_override("normal",InterfaceUI.surface(PANEL_ALT,LINE,4))
-		row.add_child(key)
-		var hint:=_label(shortcut[1],15,TEXT,false)
-		hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		row.add_child(hint)
-	var exit_panel := _card(views[0],"ЗАВЕРШЕНИЕ СЕССИИ","",0)
-	exit_panel.name="CareerSessionActions"
-	var description := _label("Карьера сохранится перед выходом. Можно вернуться к выбору слота или закрыть игру.",16,MUTED,false)
-	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	exit_panel.add_child(description)
-	var session_actions := HFlowContainer.new()
-	session_actions.add_theme_constant_override("h_separation",10)
-	session_actions.add_theme_constant_override("v_separation",8)
-	exit_panel.add_child(session_actions)
-	var return_button := _button("В главное меню",Callable(self,"_confirm_return_to_menu"),true)
-	return_button.name="SettingsReturnToMenu"
-	return_button.custom_minimum_size=Vector2(230,44)
-	return_button.disabled=match_busy or activity_busy or planner_running or clock_step_active or closing_career or close_requested or _close_save_failed
-	return_button.tooltip_text="Сначала заверши активность" if return_button.disabled else "Сохранить карьеру и вернуться к выбору слота"
-	session_actions.add_child(return_button)
-	var quit_button := _button("Закрыть игру",Callable(self,"_confirm_quit_game"),false)
-	quit_button.name="SettingsQuitGame"
-	quit_button.custom_minimum_size=Vector2(190,44)
-	quit_button.disabled=closing_career or close_requested or _close_save_failed
-	quit_button.tooltip_text="Безопасное завершение сессии с сохранением"
-	session_actions.add_child(quit_button)
-
-
-func _add_ordinary_clock_option(content: Container) -> void:
-	var option := CheckButton.new()
-	option.name = "CareerOrdinaryFastPaint"
-	option.text = "Эксперимент: быстрые часы MAX"
-	option.accessibility_name = option.text
-	option.focus_mode = Control.FOCUS_ALL
-	option.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	option.custom_minimum_size.y = 42
-	var explanation := "На обычной скорости MAX показывает подтверждённые минуты сразу, иногда по несколько за раз. Расчёт игры не ускоряется."
-	option.tooltip_text = explanation
-	option.accessibility_description = explanation
-	option.set_pressed_no_signal(_ordinary_eager_paint_opt_in)
-	content.add_child(option)
-	var hint := _label(explanation,13,MUTED,false)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	content.add_child(hint)
-	option.toggled.connect(func(enabled: bool) -> void:
-		if enabled==_ordinary_eager_paint_opt_in: return
-		if closing_career or close_requested or OrdinaryClockPrefs.store(enabled)!=OK:
-			option.set_pressed_no_signal(_ordinary_eager_paint_opt_in)
-			hint.text="Не удалось сохранить настройку. "+explanation
-			return
-		_ordinary_eager_paint_opt_in=enabled
-		hint.text=explanation
-	)
+	shell_topbar.hide()
+	page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	page_container.get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var view := CareerSettings.new()
+	view.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	page_container.add_child(view)
+	view.open(self)
 
 
 func _set_ui_preferences(_language: String, _scale: float, animations: bool, persist: bool = true) -> void:
@@ -3880,6 +3791,10 @@ func set_autosave_interval_minutes(minutes: int) -> void:
 	if GameSettings.save_autosave_interval_minutes(minutes,settings_path)!=OK:
 		push_warning("Не удалось сохранить интервал автосохранения.")
 		return
+	_update_autosave_deadline(minutes)
+
+func _update_autosave_deadline(minutes: int) -> void:
+	if minutes==autosave_interval_minutes: return
 	autosave_interval_minutes=minutes
 	# A preference change starts one fresh wall-clock window, never a save
 	# or backlog replay. Already owned writes/explicit exits keep their path.
@@ -3920,6 +3835,7 @@ func _exit_tree() -> void:
 	if is_instance_valid(Soundtrack): Soundtrack.set_radio_embedded(false)
 	Chronicle.clear_index()
 	NPCActivity.clear_runtime_memos()
+	DM.ScopeIndex.clear()
 	VisualAssets.clear_cache()
 	VisualKit.clear_cache()
 	MemoryNativeIcons.clear_cache()

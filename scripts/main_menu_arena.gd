@@ -9,7 +9,6 @@ var generation_progress := GenerationProgress.new()
 
 const ArenaHome = preload("res://scripts/title_arena/home.gd")
 const ArenaOptions = preload("res://scripts/title_arena/settings_view.gd")
-const ArenaMusic = preload("res://scripts/soundtrack.gd")
 var arena_home:ArenaHome
 var arena_options:ArenaOptions
 const LoadingArt = preload("res://scripts/career_loading_art.gd")
@@ -397,18 +396,10 @@ func _build_settings() -> void:
 	_mount(arena_options)
 	var values:=settings_values.duplicate()
 	values.animations=animate_pages
-	var options:=[]
-	for resolution in Settings.RESOLUTIONS:
-		options.append("%d × %d"%[resolution.x,resolution.y])
-	var radio:=get_node_or_null("/root/Soundtrack")
-	var state:=_music_state(radio)
 	arena_options.action_requested.connect(_route_arena)
 	arena_options.defaults_requested.connect(_restore_defaults)
 	arena_options.commit_requested.connect(_commit_arena)
-	arena_options.radio_requested.connect(_change_music)
-	arena_options.build(values,options,ArenaMusic.TRACKS,state)
-	if radio and not radio.changed.is_connected(_refresh_arena_music):
-		radio.changed.connect(_refresh_arena_music)
+	arena_options.build_live(values)
 	# Keep the original save/restore handlers, including their failure messages.
 	display_options=arena_options.display_options
 	fps_options=arena_options.fps_options
@@ -422,26 +413,6 @@ func _commit_arena(values:Dictionary) -> void:
 	if settings_values.has(Settings.AUTOSAVE_INTERVAL_KEY):
 		interval = int(values.get(Settings.AUTOSAVE_INTERVAL_KEY, 10))
 	_apply_settings(interval)
-
-func _music_state(radio:Node) -> Dictionary:
-	if not is_instance_valid(radio): return {}
-	return {"enabled":radio.enabled,"index":radio.track_index,"mode":radio.play_mode,"volume":radio.music_volume,"available":radio.audio_available,"playback_caption":radio.call("playback_caption")}
-
-func _refresh_arena_music() -> void:
-	if current_view!="SETTINGS" or not is_instance_valid(arena_options) or not arena_options.is_inside_tree(): return
-	var radio:=get_node_or_null("/root/Soundtrack")
-	if radio: arena_options.refresh_music(_music_state(radio))
-
-func _change_music(method:String,value:int) -> void:
-	var radio:=get_node_or_null("/root/Soundtrack")
-	if not radio: return
-	match method:
-		"select_track": radio.select_track(value)
-		"previous_track": radio.previous_track()
-		"next_track": radio.next_track()
-		"set_enabled": radio.set_enabled(bool(value))
-		"set_music_volume": radio.set_music_volume(value)
-		"set_play_mode": radio.set_play_mode(value)
 
 func _unhandled_key_input(event:InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo or event.keycode!=KEY_ESCAPE: return

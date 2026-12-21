@@ -77,11 +77,11 @@ static func read_dictionary(path: String,identity_only: bool=false,progress: Cal
 # open handle. The manager still independently rechecks the live file after
 # parsing and again at slot handover. Never substitute the logical JSON hash.
 # Legacy fallback still takes its independent before/after hashes.
-static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
+static func read_dictionary_with_file_digest(path: String,progress: Callable=Callable(),rehydrate: Callable=Callable(),on_players: Callable=Callable()) -> Dictionary:
 	var physical:=HashingContext.new()
 	var can_capture:=physical.start(HashingContext.HASH_SHA256)==OK
 	if can_capture:
-		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical)
+		var streamed:=_read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players)
 		if not streamed.is_empty():
 			var digest:=physical.finish().hex_encode()
 			return {"data":streamed,"digest":digest} if digest.length()==64 else {}
@@ -148,11 +148,14 @@ static func _frame_field(block: PackedByteArray,quote: int) -> String:
 # NRZ3 encodes whole rows separated by comma + LF. A JSON string can
 # only contain escaped LF. Decode complete batches, retaining at most one
 # partial row, instead of allocating a UTF-32 string for a lifetime roster.
-static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool) -> bool:
+static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool,on_players: Callable=Callable()) -> bool:
 	if section.size()!=1 or not section.has(key): return false
 	if identity_only:
 		return Rows.validate_players(section[key]) if key==Rows.PLAYERS else Rows.validate_observers(section[key])
 	if not Rows.restore(key,section[key]): return false
+	# A private restore may prepare these independent NPCs while the parser
+	# reads later frames. Give it its own array before growing the accumulator.
+	if key==Rows.PLAYERS and on_players.is_valid(): on_players.call(section[key].duplicate())
 	if not batches.has(key):
 		batches[key]=section[key]
 	elif key==Rows.PLAYERS:
@@ -163,12 +166,12 @@ static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,id
 			batches[key][id]=section[key][id]
 	return true
 
-static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary) -> bool:
+static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary,on_players: Callable=Callable()) -> bool:
 	# A split is accepted only if it yields precisely the intended field.
 	# Ambiguous or unexpected framing is parsed by the legacy reader instead.
 	if key.is_empty() or section.size()!=1 or not section.has(key) or seen.has(key): return false
 	if tables and key in Rows.FIELDS:
-		if not _collect_rows(section,key,batches,identity_only): return false
+		if not _collect_rows(section,key,batches,identity_only,on_players): return false
 		if not identity_only:
 			section[key]=batches[key]
 			batches.erase(key)
@@ -187,7 +190,7 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable()) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
@@ -213,7 +216,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if not identity_only and total>=READ_PIPE_MIN_BYTES and OS.get_environment(READ_PIPE_ENV)=="1" and not OS.has_feature("web") and OS.get_processor_count()>=2:
 		var candidate:=VerifiedReadPipe.new()
 		if candidate.start_read(file,file_bytes-HEADER_BYTES,total,CHUNK_BYTES,physical,ctx): pipe=candidate
-	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe)
+	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players)
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
 	# waiting on backpressure or using a file/digest that fallback might reuse.
 	if pipe!=null:
@@ -224,7 +227,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
-static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe) -> Dictionary:
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable()) -> Dictionary:
 	var literals: ArchiveLiterals
 	var native_archive:=not identity_only and NativeArchiveRead.enabled()
 	var use_literals:=not native_archive and tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
@@ -291,7 +294,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					batch.append(close)
 					batch.append(125)
 					prefix.append_array(part.slice(split+1))
-				if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only): return {}
+				if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players): return {}
 				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
@@ -301,7 +304,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				part=literals.original_bytes(part,true)
 				literals=null
 				tail=_parse_fragment(part)
-			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches): return {}
+			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players): return {}
 			part=PackedByteArray()
 			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
 			closed=true
@@ -325,7 +328,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					literals=null
 					section=_parse_fragment(part)
 				if not section.is_empty():
-					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches): return {}
+					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players): return {}
 					# Release the raw bytes before restoring shared references.
 					# The same worker can reuse freed storage for later fields.
 					part=PackedByteArray()

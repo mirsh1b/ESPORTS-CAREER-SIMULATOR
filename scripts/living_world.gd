@@ -1,4 +1,5 @@
 extends RefCounted
+const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const Staff = preload("res://scripts/club_staff.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
@@ -786,7 +787,7 @@ static func _complete_person_training(c: Dictionary,finished: Array,day: int,min
 			# No yield between selection and capture; workers see only snapshots.
 			for job in jobs:
 				var person: Dictionary=by_id[job["id"]]
-				job["before"]=person.duplicate(true)
+				job["before"]=HistorySnapshot.profile(person)
 			var results: Array=[]
 			results.resize(jobs.size())
 			var lock:=Mutex.new()

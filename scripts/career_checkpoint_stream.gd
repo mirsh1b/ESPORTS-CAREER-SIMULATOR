@@ -19,6 +19,9 @@ const MAX_DEFERRED_FRAMES := 8192
 class FrameLayout:
 	static func width(key: String,tables: bool) -> int:
 		if not tables or key=="profile_match_archive" or OS.has_feature("web"): return FRAME_CHARS
+		# Repeated column names and numbers benefit from a longer window.
+		# Preserve small frames for unrelated fields and indexed cold pages.
+		if key==Rows.PLAYERS: return DENSE_FRAME_CHARS
 		return DENSE_FRAME_CHARS if (ProjectSettings.has_setting(DENSE_SETTING) and ProjectSettings.get_setting_with_override(DENSE_SETTING)) else FRAME_CHARS
 
 var _frame_chars:=FRAME_CHARS
@@ -237,7 +240,7 @@ static func compact_tables(career: Dictionary) -> bool:
 	var observers: Variant=career.get(Rows.KNOWLEDGE)
 	if players is CapturedRows or observers is CapturedRows:
 		return players is CapturedRows and observers is CapturedRows and players.compact and observers.compact
-	if not players is Array or players.size()<LARGE_ROWS or not observers is Dictionary or observers.size()<LARGE_ROWS: return false
+	if not players is Array or players.size()<LARGE_ROWS or not observers is Dictionary: return false
 	# Restrict the new format to ordinary root keys accepted by the
 	# section reader. Other saves keep their original full JSON fallback.
 	for key in career:

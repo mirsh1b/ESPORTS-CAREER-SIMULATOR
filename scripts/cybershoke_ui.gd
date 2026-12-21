@@ -599,23 +599,13 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 			ui.set_meta("dm_roster_sort",mode)
 			sorting.select(mode)
 			refresh(ui))
-	var wide: bool = available_width>=1450.0
-	# Reserve four digits for live K and D so the columns stay stable as scores grow.
-	var score_font := tree.get_theme_font("font")
-	var score_size := tree.get_theme_font_size("font_size")
-	var digits := score_font.get_string_size("8888",HORIZONTAL_ALIGNMENT_LEFT,-1,score_size)
-	var score_width := ceili(digits.x)+2*tree.get_theme_constant("h_separation")
-	for i in range(tree.columns):
+	for i in tree.columns:
 		tree.set_column_expand(i,i==1)
-		var width := score_width
-		if i==0: width=78 # Level badge and a two-digit rank, even in compact mode.
-		elif i==1: width=152 if wide else 106
-		elif i==2: width=184 if wide else 130
-		elif i==3: width=64 if wide else 56
-		elif i==4: width=38 if wide else 34
-		elif i==tree.columns-1: width=223 if wide else 118
-		elif i==7 or i==8: width=55 if wide else 48
-		tree.set_column_custom_minimum_width(i,width)
+	# The readability pass may enlarge the font after the page is built.
+	var fit_columns := _fit_roster_columns.bind(tree)
+	tree.resized.connect(fit_columns)
+	tree.theme_changed.connect(fit_columns)
+	_fit_roster_columns(tree)
 	var map_name := str(DM.MAPS[ui.dm_server])
 	var standby := Studio.banner(roster,"DMRosterStandby",Art.map_art(map_name),"CYBERSHOKE    /    DM","На сервере пока никого","Состав обновится, когда подключатся игроки. Можно выбрать другую карту.")
 	standby.custom_minimum_size.y=tree.custom_minimum_size.y
@@ -656,7 +646,7 @@ static func _build_servers(ui,root: Control,s: Dictionary) -> void:
 	showcase.add_child(lighting)
 	var exhibit := row(showcase,6)
 	var identity := VBoxContainer.new()
-	identity.custom_minimum_size.x=172 if wide else 136
+	identity.custom_minimum_size.x=172 if available_width>=1450.0 else 136
 	identity.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	identity.add_theme_constant_override("separation",2)
 	exhibit.add_child(identity)
@@ -865,6 +855,29 @@ static func _arena_badges(display: Array, career: Dictionary) -> void:
 				row.elo = -1
 		if not profile.has("elo") or bool(profile.get("faceit_no_account",false)):
 			row.elo = -1
+
+static func _fit_roster_columns(tree: Tree) -> void:
+	if not tree.is_inside_tree(): return
+	var live := tree.columns==10
+	var font := tree.get_theme_font("font")
+	var px := tree.get_theme_font_size("font_size")
+	var padding := 2*tree.get_theme_constant("h_separation")+6
+	var digit := 0.0
+	for n in 10:
+		digit=maxf(digit,font.get_string_size(str(n),HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)
+	# Keep the counters stable through 9999 kills, including a one-death K/D.
+	var score := ceili(4*digit)+padding
+	var ratio := ceili(6*digit+font.get_string_size(".",HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)+padding
+	var heads := ceili(font.get_string_size("100%",HORIZONTAL_ALIGNMENT_LEFT,-1,px).x)+padding
+	var stats := 2*score+ratio+heads if live else 0
+	# Allow for the scrollbar and panel margins before widening optional text.
+	var space := tree.size.x-stats-32
+	var wide := space>=739
+	var widths := [78,152,184,64,38] if wide else [78,106,130,56,34]
+	if live: widths.append_array([score,score,ratio,heads])
+	widths.append(223 if wide else 118)
+	for col in tree.columns:
+		tree.set_column_custom_minimum_width(col,widths[col])
 
 static func _table(parent: Control,headers: Array,key: String,height: int) -> Tree:
 	var tree := Tree.new()

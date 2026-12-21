@@ -1,5 +1,5 @@
 extends "res://scripts/title_arena/surface.gd"
-## SETTINGS. All values are controlled by the parent; no filesystem or audio access.
+## Shared settings screen. Hosts own navigation and persistence.
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Toggle = preload("res://scripts/title_arena/switch.gd")
 const Volume = preload("res://scripts/title_arena/slider.gd")
@@ -35,6 +35,35 @@ var tracks:Array
 var current_music:Dictionary
 var nav:Array[Control]=[]
 
+func build_live(values:Dictionary) -> void:
+	var options:=[]
+	for resolution in preload("res://scripts/game_settings.gd").RESOLUTIONS:
+		options.append("%d × %d"%[resolution.x,resolution.y])
+	var radio:=get_node_or_null("/root/Soundtrack")
+	radio_requested.connect(_change_music)
+	build(values,options,preload("res://scripts/soundtrack.gd").TRACKS,_music_state(radio))
+	if radio: radio.changed.connect(_refresh_arena_music)
+
+func _music_state(radio:Node) -> Dictionary:
+	if not is_instance_valid(radio): return {}
+	return {"enabled":radio.enabled,"index":radio.track_index,"mode":radio.play_mode,"volume":radio.music_volume,"available":radio.audio_available,"playback_caption":radio.call("playback_caption")}
+
+func _refresh_arena_music() -> void:
+	if not is_inside_tree(): return
+	var radio:=get_node_or_null("/root/Soundtrack")
+	if radio: refresh_music(_music_state(radio))
+
+func _change_music(method:String,value:int) -> void:
+	var radio:=get_node_or_null("/root/Soundtrack")
+	if not radio: return
+	match method:
+		"select_track": radio.select_track(value)
+		"previous_track": radio.previous_track()
+		"next_track": radio.next_track()
+		"set_enabled": radio.set_enabled(bool(value))
+		"set_music_volume": radio.set_music_volume(value)
+		"set_play_mode": radio.set_play_mode(value)
+
 func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary) -> void:
 	begin(true)
 	choices=resolutions
@@ -44,14 +73,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	tag.add_child(preload("res://scripts/game_brand.gd").view(Vector2(40,40)))
 	tag.add_child(label("ДЛЯ ВСЕХ КАРЬЕР",18,SUB,BOLD,HORIZONTAL_ALIGNMENT_LEFT,3))
 	pos(label("Настройки",65,PAPER,BOLD),LEFT,95,740,96)
-	var go_home:=small_action("MenuBack","В главное меню","back",action_requested.emit.bind("HOME",0))
-	pos(go_home,RIGHT-45,100,258,64)
-	var saves:=small_action("MenuSaves","Сохранения","save",action_requested.emit.bind("SLOTS",0),false,true)
-	pos(saves,RIGHT+237,100,260,64)
-	var about:=small_action("MenuAbout","Об игре","info",action_requested.emit.bind("ABOUT",0),false,true)
-	pos(about,RIGHT+517,100,169,64)
-	var quit:=small_action("MenuQuit","Выйти","exit",action_requested.emit.bind("QUIT",0),false,true)
-	pos(quit,RIGHT+712,100,155,64)
+	var actions:=_header_actions()
 	rule(205)
 	for x in [LEFT,RIGHT]:
 		var card := Panel.new()
@@ -99,7 +121,7 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	var go_back:=hbox(11)
 	pos(go_back,LEFT,1052,269,64)
 	chip(go_back,"Esc")
-	go_back.add_child(label("В меню",20,SUB))
+	go_back.add_child(label(_back_caption(),20,SUB))
 	status=label("Музыка меняется сразу. Остальные параметры нужно сохранить.",19,SUB)
 	pos(status,LEFT+215,1043,808,82)
 	status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -107,13 +129,28 @@ func build(values:Dictionary,resolutions:Array,track_list:Array,music:Dictionary
 	pos(restore,RIGHT+111,1045,330,77)
 	var save:=small_action("MenuApplySettings","Применить и сохранить","check",_commit,true)
 	pos(save,RIGHT+462,1045,405,77)
-	nav.append_array([restore,save,go_home,saves,about,quit])
+	nav.append_array([restore,save])
+	nav.append_array(actions)
 	for i in nav.size():
 		var next:=nav[(i+1)%nav.size()]
 		nav[i].focus_next=nav[i].get_path_to(next)
 		nav[i].focus_previous=nav[i].get_path_to(nav[posmod(i-1,nav.size())])
 	_refresh_tab_order()
 	request_initial_focus(display_options)
+
+func _back_caption() -> String:
+	return "В меню"
+
+func _header_actions() -> Array[Control]:
+	var go_home:=small_action("MenuBack","В главное меню","back",action_requested.emit.bind("HOME",0))
+	pos(go_home,RIGHT-45,100,258,64)
+	var saves:=small_action("MenuSaves","Сохранения","save",action_requested.emit.bind("SLOTS",0),false,true)
+	pos(saves,RIGHT+237,100,260,64)
+	var about:=small_action("MenuAbout","Об игре","info",action_requested.emit.bind("ABOUT",0),false,true)
+	pos(about,RIGHT+517,100,169,64)
+	var quit:=small_action("MenuQuit","Выйти","exit",action_requested.emit.bind("QUIT",0),false,true)
+	pos(quit,RIGHT+712,100,155,64)
+	return [go_home,saves,about,quit]
 
 func _heading(x:int,y:int,text:String,kind:String) -> void:
 	var r := hbox(18)

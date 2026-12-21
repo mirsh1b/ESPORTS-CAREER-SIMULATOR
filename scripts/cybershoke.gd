@@ -61,6 +61,7 @@ const _SAMPLE_COUNTERS := ["sample_k","sample_d","sample_hs","sample_minutes","s
 const COMPARISON_WINDOWS := 24
 const PLAYER_COMPARISON_WINDOWS := 96
 const RECORD_SCOPE_CAP := 8000
+const ScopeIndex = preload("res://scripts/dm_scope_index.gd")
 # Contact tempo changes encounter frequency, not the underlying skill score.
 const CAREER_TEMPO := {"AGGRESSIVE":1.30,"PRECISION_AWP":0.87,"COMPLETE":1.0,"RIFLE_PRECISION":1.04,"POSITIONAL":0.90,"TEAM_SUPPORT":0.93,"TACTICIAN":0.96}
 # Effective encounter cadence includes repositioning and time between shots.
@@ -1636,6 +1637,13 @@ static func _scope_prune_order(scopes: Dictionary,remove_count: int) -> Array:
 		return [keys[weakest]]
 	var slots: Array=range(n)
 	slots.sort_custom(func(a: int,b: int): return kills[a]<kills[b] if kills[a]!=kills[b] else deaths[a]>deaths[b])
+	# A tied minimum still needs the exact old permutation, but a single
+	# eviction need not materialize thousands of unused ordered keys.
+	if remove_count==1:
+		for slot in slots:
+			var key: Variant=keys[slot]
+			if str(scopes[key].get("id",""))!="you": return [key]
+		return []
 	var ordered:= []
 	ordered.resize(n)
 	for i in range(n): ordered[i]=keys[int(slots[i])]
@@ -1646,7 +1654,7 @@ static func _scope_order_number(value: Variant) -> bool:
 	# comparator. Ordinary save int and finite float counters are exact.
 	return value is int or (value is float and is_finite(value) and absf(value)<9.22e18)
 
-# A detached server publishes at most CAPACITY scored rows without yielding.
+# A single server publishes at most CAPACITY scored rows per 15-minute window.
 # Capture only the bottom of its mature scope book. Records which aren't in
 # that bottom may only improve (_store_best); all later scored keys are
 # watched explicitly. Never keep this across servers, yields or saves.
@@ -1655,6 +1663,9 @@ class ScopePruneFrontier:
 	const MASK := (1 << BITS)-1
 	const ABOVE := 1 << (BITS*2)
 	const KEEP := CAPACITY+1
+	# Keep the opt-in native window experiment independent of the runtime
+	# index. A window never owns or serializes the persistent cache.
+	var reuse_index := OS.get_environment("NR_CPP_DM_FRONTIER")!="1"
 	var captured := false
 	var usable := false
 	var omitted_floor := ABOVE
@@ -1754,7 +1765,12 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 	if scopes.size()>RECORD_SCOPE_CAP:
 		var prune_started:=Time.get_ticks_usec() if _dm_measure_on_coordinator() else 0
 		var first_capture := prune_started>0 and frontier!=null and not frontier.captured
-		var exact_key := frontier.unique_key(scopes) if frontier!=null and scopes.size()==RECORD_SCOPE_CAP+1 else ""
+		var indexed:=frontier==null or frontier.reuse_index
+		var exact_key := ""
+		if scopes.size()==RECORD_SCOPE_CAP+1:
+			exact_key=ScopeIndex.weakest(s) if indexed else frontier.unique_key(scopes)
+		else:
+			ScopeIndex.invalidate(s)
 		var order := [exact_key] if not exact_key.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
 		for key in order:
 			if scopes.size()<=RECORD_SCOPE_CAP:
@@ -1762,9 +1778,13 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 			if str(scopes[key].get("id",""))!="you":
 				RecordPodium.removing(s,scopes[key],WEAPONS)
 				scopes.erase(key)
+				if key is String: ScopeIndex.changed(s,key)
 		RecordPodium.after_pruning(s,WEAPONS)
 		if prune_started>0:
 			_record_time("scope_prune_us",prune_started)
+			if indexed:
+				var label := "scope_index_selected" if not exact_key.is_empty() else "scope_index_fallback"
+				_dm_route_totals[label]=int(_dm_route_totals.get(label,0))+1
 			if frontier!=null:
 				if first_capture and frontier.cpp_rows>0:
 					_dm_route_totals["scope_cpp_captures"]=int(_dm_route_totals.get("scope_cpp_captures",0))+1
@@ -1801,6 +1821,8 @@ static func _score(c: Dictionary, p: Dictionary, index: int, end: int, s: Dictio
 	if p.get("habit","")=="RECORD_HUNTER" and int(previous.get("k",0))>0 and int(r["k"])<int(previous["k"]) and int(r["k"])*10>=int(previous["k"])*9:
 		p["record_pressure_until"]=end+WINDOW
 	_store_best(s["record_scopes"],scope,r)
+	if is_same(s["record_scopes"][scope],r) and s["record_scopes"].size()>=RECORD_SCOPE_CAP:
+		ScopeIndex.changed(s,scope)
 	if frontier!=null: frontier.note_write(scope,kills,deaths)
 	var day_key := str(day)
 	if not s["record_days"].has(day_key):
@@ -1990,6 +2012,12 @@ static func _simulate(c: Dictionary,index: int,minutes: int,end: int,s: Dictiona
 	# A foreground visit has a single writer even if the calendar is forced
 	# to a later boundary. Never feed this server to the aggregate sampler.
 	if _live and _live.index==index and _live.matches(s.session): return
+	# Split NPC windows have the same single writer as a detached packet.
+	# Every participant can finish at most one sample before this call returns.
+	var frontier: ScopePruneFrontier
+	var seats: int=s["servers"][index]["rows"].size()
+	if minutes<=WINDOW and seats>=6 and seats<=CAPACITY and s["session"].is_empty() and s["record_scopes"].size()+seats>RECORD_SCOPE_CAP:
+		frontier=ScopePruneFrontier.new()
 	var cursor := end-minutes
 	while cursor<end:
 		var step := end-cursor
@@ -2001,7 +2029,7 @@ static func _simulate(c: Dictionary,index: int,minutes: int,end: int,s: Dictiona
 		if rows.size()>=6:
 			for participant in rows:
 				step = mini(step,WINDOW-clampi(int(participant.get("sample_minutes",0)),0,WINDOW-1))
-		_simulate_slice(c,index,step,cursor+step,s)
+		_simulate_slice(c,index,step,cursor+step,s,frontier)
 		cursor += step
 
 # Optional runtime diagnostics for the private QA driver. Not a save field
@@ -2037,7 +2065,7 @@ static func _count_dm_route(context: Dictionary,events: int,pooled: bool) -> voi
 	for flag: String in ["native_rejected","cuda_rejected"]:
 		if bool(context.get(flag,false)): _dm_route_totals[flag]=int(_dm_route_totals.get(flag,0))+1
 
-static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary = {}) -> void:
+static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary = {},frontier: ScopePruneFrontier=null) -> void:
 	if minutes<=0:
 		return
 	if s.is_empty(): s=state(c)
@@ -2063,11 +2091,11 @@ static func _simulate_slice(c: Dictionary,index: int,minutes: int,end: int,s: Di
 	if _dm_measure_on_coordinator():
 		var context := {"measure_route":true}
 		_roll_slice_packet(packet,context)
-		_commit_slice_combat(c,index,minutes,end,s,prepared)
+		_commit_slice_combat(c,index,minutes,end,s,prepared,false,frontier)
 		_count_dm_route(context,int(packet["events"]),false)
 	else:
 		_roll_slice_packet(packet)
-		_commit_slice_combat(c,index,minutes,end,s,prepared)
+		_commit_slice_combat(c,index,minutes,end,s,prepared,false,frontier)
 
 # Coordinator owns all normalization and personal rhythm updates. Workers
 # receive only the independent contact calculation, never a career/profile.
@@ -2188,7 +2216,7 @@ static func _arena_credit_starts(rows: Array,profiles: Dictionary,start: int,unt
 
 # Publication retains server and participant order, including all ranking,
 # equipment, practice, condition, market drops and historical records.
-static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary,prepared: Dictionary,detached: bool=false) -> void:
+static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,s: Dictionary,prepared: Dictionary,detached: bool=false,frontier: ScopePruneFrontier=null) -> void:
 	var rows: Array=s["servers"][index]["rows"]
 	var n := rows.size()
 	var packet: Dictionary=prepared["packet"]
@@ -2232,7 +2260,6 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		credit_until = end-minutes+charged
 		if not posted or _live.occupancy>=3:
 			credit_starts = _arena_credit_starts(rows,profiles,end-minutes,credit_until)
-	var frontier: ScopePruneFrontier
 	if detached and not connected and n>=6 and n<=CAPACITY and s["record_scopes"].size()+n>RECORD_SCOPE_CAP:
 		frontier = ScopePruneFrontier.new()
 	var ledger:=PackedFloat64Array()

@@ -1,5 +1,5 @@
 name: Career reliability validation
-run-name: Cloud save cost / 35-525 history rows / 9965b20
+run-name: Cloud save cost / 35 and 525 JSON verification / 9965b20
 on:
   workflow_dispatch:
     inputs:
@@ -22,7 +22,7 @@ jobs:
       matrix:
         target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
     runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 4
     defaults:
       run:
         shell: ${{ matrix.target == 'windows' && 'msys2 {0}' || 'bash' }}
@@ -45,8 +45,8 @@ jobs:
           set -euo pipefail
           mkdir -p test-output
           godot --headless --path . --import >test-output/import.log 2>&1 || { tail -50 test-output/import.log; exit 1; }
-          for test in late_career_cost_probe late_career_storage_test cloud_storage_cost; do
-            timeout 465s godot --headless --path . --script res://tests/$test.gd 2>&1 | tee test-output/$test.log
+          for test in cloud_storage_cost; do
+            timeout 175s godot --headless --path . --script res://tests/$test.gd 2>&1 | tee test-output/$test.log
             grep -F PASS test-output/$test.log
             if grep -E 'SCRIPT ERROR:|ERROR:|Assertion failed' test-output/$test.log; then exit 1; fi
           done

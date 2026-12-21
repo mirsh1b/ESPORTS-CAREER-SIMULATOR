@@ -1297,7 +1297,11 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						first=j
 						last=mini(j+64,route.size()+camp_count)
 						next=1
-						accepted=SimBatch.run(players,[SimBatch.ADMISSION,route,route_cursor,last-j,day,bucket,NPC_DM_LIMIT,int(rows.size()>=public_limit),used,already_here,busy_index,paid_accounts])
+						var request: Array=[SimBatch.ADMISSION,route,route_cursor,last-j,day,bucket,NPC_DM_LIMIT,int(rows.size()>=public_limit),used,already_here,busy_index,paid_accounts]
+						if SimBatch.world and SimBatch.updates and pending_sleep is Dictionary:
+							request.append(pending_sleep)
+							request.append(at)
+						accepted=SimBatch.run(players,request)
 						if accepted.is_empty(): filter_route=false
 					slot=int(route[route_cursor])
 					route_cursor+=1
@@ -1383,6 +1387,11 @@ static func _notify_pro(c: Dictionary,s: Dictionary,at: int) -> void:
 			return
 
 static func _reindex(s: Dictionary) -> void:
+	if SimBatch.world and SimBatch.updates:
+		var result: Variant=SimBatch.roster_ids(s["servers"])
+		if result is Dictionary:
+			s["ids"]=result
+			return
 	var ids := {}
 	for server in s["servers"]:
 		for p in server["rows"]:
@@ -2271,11 +2280,14 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		frontier = ScopePruneFrontier.new()
 	var ledger:=PackedFloat64Array()
 	if SimBatch.world and not connected and not posted and n<=CAPACITY:
-		ledger=SimBatch.run(rows,[SimBatch.SETTLE,counts,minutes,WINDOW,total_base_power])
-	var compiled:=ledger.size()==10*n
-	var offset:=-10
+		var args: Array=[SimBatch.SETTLE,counts,minutes,WINDOW,total_base_power]
+		if SimBatch.updates and detached: args.append(s["npc_totals"])
+		ledger=SimBatch.run(rows,args)
+	var stride:=18 if ledger.size()==18*n else 10
+	var compiled:=ledger.size()==stride*n
+	var offset:=-stride
 	for p in rows:
-		offset+=10
+		offset+=stride
 		if posted and not _live.full(p.id):
 			_reset_sample(p)
 			continue
@@ -2286,7 +2298,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		if posted and p.id=="you" and _live.practiced.size()>1:
 			record = p.duplicate(false)
 			record.weapon = _live.setup().weapon
-		_record_npc_combat(s,record,fresh,minutes,combat_day)
+		_record_npc_combat(s,record,fresh,minutes,combat_day,ledger,offset+10 if stride==18 else -1)
 		DailyProfile.dm(s,str(p["id"]),combat_day,str(record["weapon"]),fresh,minutes)
 		if p["id"]!="you" or connected:
 			var rank_sample: Array=ranking.get(p["id"],_RANK_NO_CONTACTS if int(count[0])+int(count[1])==0 else _EMPTY_ROWS)
@@ -2371,10 +2383,22 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 
 # Exact cumulative combat totals, independent of the bounded comparison
 # windows. Track each simulated slice exactly once, never on a UI refresh.
-static func _record_npc_combat(s: Dictionary,p: Dictionary,count: Array,minutes: int,day: int) -> void:
+static func _record_npc_combat(s: Dictionary,p: Dictionary,count: Array,minutes: int,day: int,sums: PackedFloat64Array=PackedFloat64Array(),start: int=-1) -> void:
 	var id := str(p["id"])
 	if id=="you" or minutes<0 or (minutes==0 and int(count[0])+int(count[1])==0): return
 	var totals: Dictionary = s["npc_totals"]
+	if start>=0 and sums[start]>=0:
+		var existing: Dictionary=totals[id]
+		var gun: Dictionary=existing["weapons"][p["weapon"]]
+		existing["k"]=int(sums[start+2])
+		gun["k"]=int(sums[start+3])
+		existing["d"]=int(sums[start+4])
+		gun["d"]=int(sums[start+5])
+		existing["hs"]=int(sums[start+6])
+		gun["hs"]=int(sums[start+7])
+		existing["minutes"]=int(sums[start])
+		gun["minutes"]=int(sums[start+1])
+		return
 	var total: Dictionary = totals[id] if totals.has(id) else {"since":day,"minutes":0,"k":0,"d":0,"hs":0,"weapons":{}}
 	var weapon := str(p["weapon"])
 	var weapons: Dictionary = total["weapons"]

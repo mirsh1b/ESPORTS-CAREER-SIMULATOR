@@ -46,7 +46,10 @@ bool prepare(void* rows,int n,void* args,Result& out){
 // Pure batch, BEFORE any awards or history writes. Application remains
 // in roster order, after the career ledger consumes the old counters.
 bool settlement(void* rows,int n,void* args,Result& out){
-    if(n<2||n>20||length(args)!=5)return false;
+    if(n<2||n>20||(length(args)!=5&&length(args)!=6))return false;
+    auto accounts=length(args)==6?dict(array_at(args,5)):nullptr;
+    Key weapon("weapon"),weapons("weapons"),time("minutes");
+    Ptr seen[40];int used=0;
     auto counts=dict(array_at(args,1));int64_t minutes,width;double base;
     if(!counts||!number(array_at(args,2),minutes)||minutes<1||minutes>15||
        !number(array_at(args,3),width)||width!=15||!get_number(array_at(args,4),base))return false;
@@ -54,7 +57,7 @@ bool settlement(void* rows,int n,void* args,Result& out){
         opposition("sample_opposition");
     Key totals[]={Key("k"),Key("d"),Key("hs")};
     Key sample[]={Key("sample_k"),Key("sample_d"),Key("sample_hs")};
-    out.reserve(n*10);
+    out.reserve(n*(accounts?18:10));
     for(int i=0;i<n;++i){
         auto row=dict(array_at(rows,i));
         auto who=const_cast<void*>(id.get(row));
@@ -72,6 +75,31 @@ bool settlement(void* rows,int n,void* args,Result& out){
             int64_t change,old,part;
             if(!number(array_at(result,k),change)||!number(totals[k].get(row),old)||!number(sample[k].get(row),part))return false;
             out.push_back(double(old+change));out.push_back(double(part+change));
+        }
+        if(accounts){
+            // Only already-established counters on distinct NPC accounts.
+            // New weapons and legacy profiles use script initialization.
+            auto gun=const_cast<void*>(weapon.get(row));
+            auto account=has(accounts,who)?dict(dict_index(accounts,who)):nullptr;
+            auto list=dict(weapons.get(account));
+            auto detail=gun&&type(gun)==STR&&list&&has(list,gun)?dict(dict_index(list,gun)):nullptr;
+            double values[8]={};
+            bool ok=account&&detail;
+            for(int j=0;ok&&j<4;++j){
+                auto& key=j==0?time:totals[j-1];
+                int64_t a,b,increment=minutes;
+                auto left=key.get(account),right=key.get(detail);
+                ok=number(left,a)&&number(right,b)&&(!j||number(array_at(result,j-1),increment));
+                if(!ok)break;
+                if(j==0){
+                    for(int t=0;t<used;++t)if(seen[t]==left||seen[t]==right)return false;
+                    if(left==right)return false;
+                    seen[used++]=left;seen[used++]=right;
+                }
+                values[2*j]=double(a+increment);values[2*j+1]=double(b+increment);
+            }
+            if(!ok)values[0]=-1;
+            out.insert(out.end(),values,values+8);
         }
     }
     return true;

@@ -67,6 +67,7 @@ func _init() -> void:
 		batches.available=ClassDB.class_has_method(&"NRNativeCoreV1",&"simulation_batch_v1")
 		batches.enabled=batches.available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 		batches.world=batches.world_supported()
+		batches.updates=batches.world and ClassDB.class_has_method(&"NRNativeCoreV1",&"dm_roster_ids_v1") and OS.get_environment("NR_DISABLE_NPC_UPDATES")!="1"
 		var activity = load("res://scripts/npc_activity.gd")
 		activity.native_ranked_enabled=true
 		activity.native_daily_enabled=activity._native_daily_supported()

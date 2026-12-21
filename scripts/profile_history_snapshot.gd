@@ -18,20 +18,32 @@ class Restore:
 	# Production samples have string-typed keys and are sealed by their
 	# producers. JSON cannot carry either property. Validate imported rows
 	# once before giving them that same in-memory representation.
-	static func _loaded_sample(row: Dictionary,previous: Variant) -> Dictionary:
+	static func _loaded_sample(row: Dictionary,previous: Variant,schemas: Dictionary={}) -> Dictionary:
 		for key in row:
 			if not key is String: return row
 			var cell: Variant=row[key]
 			if typeof(cell)<=TYPE_STRING: continue
 			if key not in ["attributes","maps"] or not cell is Dictionary or not _scalar_fields(cell): return row
 		var sample: Dictionary[String,Variant]={}
-		sample.assign(row)
+		# Decoded JSON allocates repeated key strings. Reuse just the keys of
+		# matching schemas within this private diary, never mutable rows.
+		if schemas.is_empty(): schemas["row"]=row.keys()
+		if row.keys()==schemas.row:
+			for field in schemas.row: sample[field]=row[field]
+		else:
+			sample.assign(row)
 		for key in ["attributes","maps"]:
 			var value: Variant=sample.get(key)
 			if not value is Dictionary: continue
 			if previous is Dictionary and previous.is_read_only() and previous.get(key)==value:
 				sample[key]=previous[key]
 			else:
+				if not schemas.has(key): schemas[key]=value.keys()
+				elif not value.is_typed() and value.keys()==schemas[key]:
+					var block: Dictionary={}
+					for field in schemas[key]: block[field]=value[field]
+					value=block
+					sample[key]=block
 				value.make_read_only()
 		sample.make_read_only()
 		return sample
@@ -45,10 +57,11 @@ class Restore:
 			var rows: Variant=parent.get(DIARIES[key])
 			if not rows is Array or rows.is_read_only(): continue
 			var previous: Variant=null
+			var schemas: Dictionary={}
 			for i in rows.size():
 				var row: Variant=rows[i]
 				if not row is Dictionary or row.is_read_only(): continue
-				previous=_loaded_sample(row,previous)
+				previous=_loaded_sample(row,previous,schemas)
 				rows[i]=previous
 
 	var pending: Array[int]=[]

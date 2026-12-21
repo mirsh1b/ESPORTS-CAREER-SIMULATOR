@@ -36,6 +36,19 @@ static func _table(rows: Array) -> Array:
 					last=cell
 			columns.append(column)
 		return [keys,rows.size(),columns]
+	# Write dense columns directly. Never retain a second transposed
+	# matrix of per-row Arrays during a large checkpoint.
+	if rows.size()>=16 and keys.size()<=12:
+		var columns: Array=[]
+		for key in keys:
+			var column: Array=[]
+			column.resize(rows.size())
+			columns.append(column)
+		for i in rows.size():
+			var row: Variant=rows[i]
+			if not row is Dictionary or row.size()!=keys.size() or not row.has_all(keys): return []
+			for j in keys.size(): columns[j][i]=row[keys[j]]
+		return [keys,null,columns]
 	var vectors: Array=[]
 	for row in rows:
 		if not row is Dictionary or row.size()!=keys.size(): return []
@@ -46,15 +59,6 @@ static func _table(rows: Array) -> Array:
 			var ordered: Array=[]
 			for key in keys: ordered.append(row[key])
 			vectors.append(ordered)
-	# Long homogeneous diaries compress better by column (e.g. action,
-	# day, fatigue). The lengths come from the payload, never a count.
-	if vectors.size()>=16 and keys.size()<=12:
-		var columns: Array=[]
-		for j in keys.size():
-			var column: Array=[]
-			for vector in vectors: column.append(vector[j])
-			columns.append(column)
-		return [keys,null,columns]
 	return [keys,vectors]
 
 # Read-only checkpoint validation uses the exact same table checks, but

@@ -518,11 +518,19 @@ void init(void*,GDExtensionInitializationLevel level){
     register_method(library,class_name.ptr(),&mi);
     if(nr_calendar::init(builtin)){
         if(nr_batch::init()){
+            nr_batch::init_stats();
             Name batch("simulation_batch_v1"),data("rows"),settings("settings");
             GDExtensionPropertyInfo params[]={prop(nr_calendar::ARR,data),prop(nr_calendar::ARR,settings)};
             GDExtensionClassMethodArgumentMetadata metadata[]={GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE,GDEXTENSION_METHOD_ARGUMENT_METADATA_NONE};
             auto q=mi;q.name=batch.ptr();q.call_func=nr_batch::call;q.arguments_info=params;q.arguments_metadata=metadata;
             register_method(library,class_name.ptr(),&q);
+            if(nr_batch::put){
+                Name roster("dm_roster_ids_v1");
+                GDExtensionPropertyInfo result=prop(GDEXTENSION_VARIANT_TYPE_NIL,out);
+                result.usage|=1u<<17; // NIL_IS_VARIANT, nil requests script fallback
+                q.name=roster.ptr();q.call_func=nr_batch::roster_call;q.argument_count=1;q.return_value_info=&result;
+                register_method(library,class_name.ptr(),&q);
+            }
         }
         Name name("calendar_interval_query"),rows("rows"),kind("query"),at("at"),arg("argument"),limit("limit");
         GDExtensionPropertyInfo rr=prop(INT,out),params[]={prop(nr_calendar::ARR,rows),prop(INT,kind),prop(INT,at),prop(INT,arg),prop(INT,limit)};
@@ -600,7 +608,7 @@ void init(void*,GDExtensionInitializationLevel level){
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
     register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
 }
-void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_calendar::close();age_noop::release();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
+void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_batch::release_stats();nr_calendar::close();age_noop::release();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)

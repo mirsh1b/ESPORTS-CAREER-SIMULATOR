@@ -461,7 +461,9 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			inputs=_scan_inputs(c,day,minute,true)
 			if batch!=null and (not inputs.no_worker_jobs or not dispatch.prepare(c)): batch=null
 		if scan and selection.is_empty():
-			selection=SimBatch.run(population,[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts])
+			var request: Array=[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts]
+			if SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary: request.append(inputs.sleep_guard)
+			selection=SimBatch.run(population,request)
 			index=1
 			if selection.is_empty(): scan=false
 		var fresh:=false

@@ -88,8 +88,10 @@ bool match(void* rows,int n,void* args,Result& out){
 // Classify a short span. All mutable commitment/intent queries remain in
 // order on the coordinator. A negative slot is a fresh ordinary arrival
 // with no reserved sleep, encoded as -slot-1.
+#include "npc_updates.inc"
 bool queue(void* rows,int n,void* args,Result& out){
-    if(length(args)!=10)return false;
+    if(length(args)!=10&&length(args)!=11)return false;
+    SleepGate sleep;auto pending=length(args)==11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
        !number(array_at(args,3),day)||!number(array_at(args,4),minute))return false;
@@ -120,6 +122,7 @@ bool queue(void* rows,int n,void* args,Result& out){
             if(plan==day){
                 if(!number(start.get(personal),left)||!number(end.get(personal),right))return false;
                 const auto at=(day-1)*1440+minute;
+                if(left<=at&&at<right&&sleep.blocked(d,k,pending,day,at))continue;
                 if(minute>=0&&minute<1440&&left<=at&&at<right){out.push_back(i);out.push_back(-1);continue;}
             }
         }
@@ -162,7 +165,9 @@ bool routes(void* rows,int n,void* args,Result& out){
 // Within one uninterrupted scan, select the next admissible physical
 // slots in wrapped order. Never cache a future roster or a paid membership.
 bool admission(void* rows,int n,void* args,Result& out){
-    if(length(args)!=12)return false;
+    if(length(args)!=12&&length(args)!=14)return false;
+    SleepGate sleep;auto pending=length(args)==14?dict(array_at(args,12)):nullptr;
+    int64_t at=0;if(pending&&!number(array_at(args,13),at))return false;
     auto route=array(array_at(args,1));
     int64_t cursor,count,day,bucket,limit,paid;
     if(!route||!number(array_at(args,2),cursor)||!number(array_at(args,3),count)||
@@ -181,6 +186,7 @@ bool admission(void* rows,int n,void* args,Result& out){
         auto d=dict(array_at(rows,slot));auto k=const_cast<void*>(id.get(d));
         if(!k||type(k)!=STR)return false;
         if(has(sets[0],k)||has(sets[1],k))continue;
+        if(pending&&day>=1&&day<=10000000&&at>=(day-1)*1440&&at<day*1440&&sleep.blocked(d,k,pending,day,at))continue;
         if(paid&&!has(sets[3],k)){
             auto tag=club.get(dict(life.get(d)));
             if(!tag)continue;
@@ -382,6 +388,7 @@ bool movement(int op,const double* p,int words,const double* g,int len,Result& o
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
+    if(op==13)return ranked_totals(rows,args,out);
     if(op==8)return world::owners(rows,int(n),args,out);
     if(op==9)return world::prepare(rows,int(n),args,out);
     if(op==10)return world::settlement(rows,int(n),args,out);
@@ -411,6 +418,7 @@ void call(void*,GDExtensionClassInstancePtr,const Ptr* args,GDExtensionInt argc,
 }
 bool init(){
     auto get=proc<GDExtensionInterfaceGetVariantGetInternalPtrFunc>("variant_get_ptr_internal_getter");
+    put=proc<GDExtensionInterfaceDictionaryOperatorIndex>("dictionary_operator_index");
     dict_ptr=get(DICT);string_ptr=get(STR);
     utf32=proc<GDExtensionInterfaceStringToUtf32Chars>("string_to_utf32_chars");
     return dict_ptr&&string_ptr&&utf32;

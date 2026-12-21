@@ -3,12 +3,18 @@ extends RefCounted
 # A missing or older payload always takes the reference path.
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"simulation_batch_v1"
-enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST }
+enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS }
 static var available := ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
 static var enabled := available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 static var world := false
 static var trace := false
-static var receipts := [0,0,0,0,0,0,0,0,0,0,0,0,0]
+static var receipts := [0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+static var updates:=false
+static var roster_calls:=0
+
+static func roster_ids(servers: Array) -> Variant:
+	if trace: roster_calls+=1
+	return ClassDB.class_call_static(CORE,&"dm_roster_ids_v1",servers)
 
 static func run(rows: Array, params: Array) -> PackedFloat64Array:
 	var result: Variant=ClassDB.class_call_static(CORE,METHOD,rows,params)

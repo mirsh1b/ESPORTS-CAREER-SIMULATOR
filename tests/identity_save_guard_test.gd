@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Can also exercise the exact existing disk backup helper in published PCKs.
+# Audit legacy UID evidence and verify that restore no longer duplicates it.
 # Full-source mode additionally checks the new SaveManager load/delete hooks.
 var Guard: Script
 var Save: Script
@@ -88,26 +88,27 @@ func _run() -> void:
 	check(Codec.call("compressed",path),"compressed original")
 	var sha := FileAccess.get_sha256(path)
 	var parsed: Dictionary=save._read_recoverable(path)
-	var backup := Callable(save,"_backup_before_migration").bind(path,suffix)
-	check(Guard.call("protect",parsed,backup),"real SaveManager backup")
-	check(FileAccess.get_sha256(path+suffix)==sha and FileAccess.get_sha256(path)==sha,"byte-exact backup and unchanged source")
-	check(Codec.call("read_text",path+suffix)==raw,"compressed backup decodes exactly")
-	check(Guard.call("protect",parsed,backup) and FileAccess.get_sha256(path+suffix)==sha,"one-time backup reused without overwrite")
+	check(parsed.get("player_name")==c.player_name,"original can be reopened")
+	check(FileAccess.get_sha256(path)==sha,"source unchanged")
+	check(Codec.call("read_text",path)==raw,"compressed primary decodes exactly")
+	check(not FileAccess.file_exists(path+suffix),"no identity snapshot on read")
 	cleanup(path)
 	check(Codec.call("write_text",path+".bak",raw),"create recovery source")
 	var bad := FileAccess.open(path,FileAccess.WRITE)
 	bad.store_string("broken primary")
 	bad.close()
 	parsed=save._read_recoverable(path)
-	check(Guard.call("protect",parsed,backup),"protect recoverable backup source")
-	check(FileAccess.get_sha256(path+suffix)==FileAccess.get_sha256(path+".bak"),"recoverable bytes preserved")
+	save._cleanup_slot_backups(path)
+	check(parsed.get("player_name")==c.player_name,"recover from legacy backup")
+	check(FileAccess.get_sha256(path+".bak")==sha and not FileAccess.file_exists(path+suffix),"recovery source preserved without duplication")
 	cleanup(path)
 	check(Codec.call("write_text",path,raw),"restore original fixture")
 	bad=FileAccess.open(path+suffix,FileAccess.WRITE)
 	bad.store_string("invalid old backup")
 	bad.close()
-	check(not Guard.call("protect",save._read_recoverable(path),backup),"corrupt existing migration backup blocks load")
-	check(Codec.call("read_text",path)==raw,"original intact after backup failure")
+	save._cleanup_slot_backups(path)
+	check(not FileAccess.file_exists(path+suffix),"obsolete broken migration backup removed")
+	check(Codec.call("read_text",path)==raw,"original intact after cleanup")
 	cleanup(path)
 	if not overlay or not save_source.is_empty():
 		# Full checkout tests load_career; mixed-PCK tests only the exact new hook.
@@ -119,12 +120,11 @@ func _run() -> void:
 		path=save.slot_path(2)
 		save.save_path=path
 		check(Codec.call("write_text",path,JSON.stringify(c)),"write fixture in actual slot")
-		sha=FileAccess.get_sha256(path)
-		if overlay:
-			check(save._protect_identity_before_normalization(save._read_recoverable(path)),"exact production guard method")
-		else:
-			check(not save.load_career().is_empty(),"load through production guard")
-		check(FileAccess.get_sha256(path+suffix)==sha,"production hook preserves raw bytes")
+		check(not save.load_career().is_empty(),"load through production migration")
+		check(not FileAccess.file_exists(path+suffix),"normalization creates no UID snapshot")
+		var old:=FileAccess.open(path+suffix,FileAccess.WRITE)
+		old.store_string(raw)
+		old.close()
 		check(save.delete_slot(2),"delete actual slot")
 		check(not FileAccess.file_exists(path+suffix),"slot deletion removes identity backup")
 		cleanup(ProjectSettings.globalize_path(path))

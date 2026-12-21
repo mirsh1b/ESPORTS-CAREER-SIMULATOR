@@ -33,7 +33,8 @@ func _run() -> void:
 	assert(int(s._read(s.save_path)["day"])==2)
 	c["day"]=3
 	assert(s.save_career(c))
-	assert(int(s._read(s.save_path+".bak")["day"])==2)
+	assert(int(s._read(s.save_path)["day"])==3 and not FileAccess.file_exists(s.save_path+".bak"))
+	assert(Save.Codec.write_text(s.save_path+".bak",JSON.stringify({"player_name":"Probe","elo":1000,"day":2})))
 	assert(DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path))==OK)
 	assert(int(s._read_recoverable(s.save_path)["day"])==2)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(s.save_path+".bak"))

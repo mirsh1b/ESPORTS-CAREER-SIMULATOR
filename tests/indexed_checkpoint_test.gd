@@ -67,10 +67,10 @@ func _run() -> void:
 	career["day"]=2
 	assert(manager._write_disk(path,career))
 	var primary_hash := FileAccess.get_sha256(path)
-	var backup_hash := FileAccess.get_sha256(path+".bak")
+	assert(not FileAccess.file_exists(path+".bak"))
 	var primary_mtime := FileAccess.get_modified_time(path)
 	assert(manager._write_disk(path,career))
-	assert(FileAccess.get_sha256(path)==primary_hash and FileAccess.get_sha256(path+".bak")==backup_hash)
+	assert(FileAccess.get_sha256(path)==primary_hash and not FileAccess.file_exists(path+".bak"))
 	assert(FileAccess.get_modified_time(path)==primary_mtime and not FileAccess.file_exists(path+".tmp"))
 	assert(manager.read_archived_match_from_disk("2",path)==_card(2))
 	DirAccess.remove_absolute(path+Index.SUFFIX)

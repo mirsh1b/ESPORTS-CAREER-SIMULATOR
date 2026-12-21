@@ -14,7 +14,7 @@ class HeldFirstWriter:
 	var resume:=Semaphore.new()
 	func _write_disk(path: String,career: Dictionary,frozen_archive: Dictionary={}) -> bool:
 		# Suspend the first actual writer at its entry, before opening any
-		# file. The base writer still handles all compression/rotation.
+		# file. The base writer still handles all compression/replacement.
 		if first:
 			first=false
 			opened.post()
@@ -52,12 +52,12 @@ func _actual_snapshots(folder: String) -> void:
 	manager.save_path=other
 	_check(manager.save_career(_state(20)),"write other slot")
 	manager.save_path=main
-	_check(manager.save_career(_state(11)) and manager.save_career(_state(12)),"ordinary real primary and rotating backup")
+	_check(manager.save_career(_state(11)) and manager.save_career(_state(12)),"ordinary repeated primary writes")
 	var pending: Dictionary=_state(13,true)
 	var ticket: Dictionary=Stream.new().write_checkpoint(main+".tmp",pending)
 	var tmp_digest: String=FileAccess.get_sha256(main+".tmp")
 	var regular_digest: String=FileAccess.get_sha256(main)
-	var backup_digest: String=FileAccess.get_sha256(main+".bak")
+	_check(not FileAccess.file_exists(main+".bak"),"no rotating backup")
 	var other_digest: String=FileAccess.get_sha256(other)
 	_check(Codec.verify_digest(main+".tmp",str(ticket.get("digest",""))) and _exact(main+".tmp",pending),"interrupted old .tmp is a complete new checkpoint")
 	var stop: Dictionary={"attempt":0,"notified":false}
@@ -69,7 +69,7 @@ func _actual_snapshots(folder: String) -> void:
 		return int(stop.attempt)==1
 	var accepted: bool=await manager.queue_settled_save(before,next,cancel)
 	_check(not accepted and stop.notified and int(stop.attempt)>=2,"cancel after actual paused capture starts but before handoff")
-	_check(FileAccess.get_sha256(main)==regular_digest and FileAccess.get_sha256(main+".bak")==backup_digest,"cancel changes neither primary nor rotating backup")
+	_check(FileAccess.get_sha256(main)==regular_digest and not FileAccess.file_exists(main+".bak"),"cancel leaves only the unchanged primary")
 	_check(FileAccess.get_sha256(main+".tmp")==tmp_digest and not manager._autosave_thread.is_started(),"cancel keeps the prior interrupted checkpoint and launches no writer")
 	var did_switch: Dictionary={"actual":false}
 	var switch_slot:=func(label: String) -> void:
@@ -84,8 +84,8 @@ func _actual_snapshots(folder: String) -> void:
 	_check(await manager.queue_settled_save(before),"subsequent owned capture accepted through the same actual path")
 	_check(await manager.flush_queued_saves(),"real writer and independent verification complete")
 	_check(_exact(main,before),"final full roster, Unicode, future fields and history restored")
-	_check(_exact(main+".bak",pending) and FileAccess.get_sha256(main+".bak")==tmp_digest,"new successful commit retains the prior interrupted checkpoint byte-for-byte")
-	_check(not FileAccess.file_exists(main+".tmp") and FileAccess.get_sha256(other)==other_digest,"completed safe rotation leaves no stage or cross-slot change")
+	_check(not FileAccess.file_exists(main+".bak"),"successful commit leaves no previous checkpoint")
+	_check(not FileAccess.file_exists(main+".tmp") and FileAccess.get_sha256(other)==other_digest,"completed write leaves no stage or cross-slot change")
 	manager.free()
 
 func _pending_writer(folder: String) -> void:
@@ -114,7 +114,7 @@ func _pending_writer(folder: String) -> void:
 		_check(is_same(manager._pending_social_snapshot,pending) and int(manager._pending_social_snapshot.get("day",0))==32,"original pending snapshot still owns the queue")
 	manager.resume.post()
 	_check(await manager.flush_queued_saves(),"both older owned parts finish after cancellation")
-	_check(_exact(path,_state(32)) and _exact(path+".bak",_state(31)),"only previously authorized snapshots reach disk, in order")
+	_check(_exact(path,_state(32)) and not FileAccess.file_exists(path+".bak"),"only previously authorized snapshots reach disk, in order")
 	manager.free()
 
 func _run() -> void:
@@ -129,5 +129,5 @@ func _run() -> void:
 		for file: String in directory.get_files(): DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
 	for problem: String in failures: push_error(problem)
-	if failures.is_empty(): print("CANCELLED CAPTURE PASS: %d real writer, slot ownership, prior .tmp/.bak bytes and pending-save order checks."%checks)
+	if failures.is_empty(): print("CANCELLED CAPTURE PASS: %d real writer, slot ownership, prior .tmp bytes and pending-save order checks."%checks)
 	quit(int(not failures.is_empty()))

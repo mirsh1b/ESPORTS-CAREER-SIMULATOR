@@ -1,13 +1,13 @@
 extends RefCounted
 
-# Preserve the original v5 save before existing normalization can erase UID
-# evidence. This does not materialize UIDs or modify the loaded career.
+# Legacy UID diagnostics for compatibility checks. The save manager no
+# longer calls this policy or writes migration snapshots.
 const Audit = preload("res://scripts/identity_uid_audit.gd")
 const BACKUP_SUFFIX := ".pre_identity_uid_v1.bak"
 
 static func requires_backup(c: Dictionary) -> bool:
 	var accounts: Variant=c.get("faceit_accounts")
-	# Pre-v5 careers already have their own exact pre-migration backup.
+	# The old UID audit only applied to v5 accounts.
 	if not accounts is Dictionary or not bool(accounts.get("account_schema_v5",false)):
 		return false
 	return not Audit.ready_for_normalization(c)

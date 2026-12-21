@@ -43,10 +43,10 @@ func _run() -> void:
 	assert(save.queue_autosave(c))
 	assert(await save.flush_queued_saves())
 	assert(Save.Codec.read_text(path)==JSON.stringify(c))
-	assert(Save.Codec.read_text(path+".bak")==JSON.stringify(original))
+	assert(not FileAccess.file_exists(path+".bak"))
 	for suffix in ["",".bak",".archive-index.json",".size-report.json"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
-	print("DAILY_SNAPSHOT writer, history and backup verified")
+	print("DAILY_SNAPSHOT writer, history and single checkpoint verified")
 	var bad:={"days":{"1":{"data":[7]},"2":{"legacy":Vector2.ONE}}}
 	dm.profile_days.p=bad
 	var fallback:=save._autosave_snapshot(c)

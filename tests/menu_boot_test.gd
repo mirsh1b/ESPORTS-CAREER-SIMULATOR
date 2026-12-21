@@ -18,6 +18,13 @@ func _run() -> void:
 	assert(file!=null)
 	file.store_string(JSON.stringify({"player_name":"BootProbe","elo":1550,"day":12}))
 	file.close()
+	var original:=FileAccess.get_sha256(path)
+	var backups:=[".bak",".pre_combat_history_v1.bak",".pre_earned_world_v1.bak",".pre_identity_uid_v1.bak"]
+	for suffix: String in backups:
+		var old:=FileAccess.open(path+suffix,FileAccess.WRITE)
+		assert(old!=null)
+		old.store_string("legacy")
+		old.close()
 	var packed := load(MENU_PATH) as PackedScene
 	assert(packed!=null)
 	var menu := packed.instantiate() as Control
@@ -46,6 +53,9 @@ func _run() -> void:
 		push_error("Menu failed to recover malformed settings at: " + str(menu.get("menu_boot_stage")))
 		quit(1)
 		return
+	assert(FileAccess.get_sha256(path)==original)
+	for suffix: String in backups: assert(not FileAccess.file_exists(path+suffix))
+	print("PASS: menu removed four legacy backups before opening a career")
 	var settings: Dictionary = menu.get("settings_values")
 	if settings != {"mode": 1, "resolution": 1, "vsync": false, "fps": 4, "volume": 35, "autosave_interval_minutes": 10}:
 		push_error("Malformed settings were not recovered: " + str(settings))

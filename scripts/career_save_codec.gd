@@ -70,8 +70,9 @@ static func read_text(path: String) -> String:
 # the final digest can still reject the file, or framing can fall back.
 static func read_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable()) -> Dictionary:
 	var streamed:=_read_sectioned_dictionary(path,identity_only,progress,rehydrate)
-	if not streamed.is_empty(): return streamed
-	return _read_dictionary_fallback(path,identity_only,progress,rehydrate)
+	if streamed.is_empty(): streamed=_read_dictionary_fallback(path,identity_only,progress,rehydrate)
+	if identity_only: streamed.erase("earned_world_upgrade_v1")
+	return streamed
 
 # Capture the physical SHA-256 from the exact NRZ2 bytes parsed on this one
 # open handle. The manager still independently rechecks the live file after
@@ -92,17 +93,16 @@ static func read_dictionary_with_file_digest(path: String,progress: Callable=Cal
 	var data:=_read_dictionary_fallback(path,false,progress,rehydrate) if can_capture else read_dictionary(path,false,progress,rehydrate)
 	return {"data":data,"digest":before}
 
-# SaveManager can remember an existing migration backup only if its identity
-# and physical digest were both checked against this same open framed file.
-# Legacy fallback retains the old identity result but gives no reusable proof.
+# Verify every fragment before retiring old copies. Retain only the identity
+# and migration flag, and bind the result to the file still on disk.
 static func read_identity_receipt(path: String) -> Dictionary:
 	var physical:=HashingContext.new()
-	if physical.start(HashingContext.HASH_SHA256)!=OK:
-		return {"data":read_dictionary(path,true)}
+	if physical.start(HashingContext.HASH_SHA256)!=OK: return {}
 	var streamed:=_read_sectioned_dictionary(path,true,Callable(),Callable(),physical)
 	if not streamed.is_empty():
 		return {"data":streamed,"digest":physical.finish().hex_encode()}
-	return {"data":_read_dictionary_fallback(path,true,Callable(),Callable())}
+	var digest:=FileAccess.get_sha256(path)
+	return {"data":_read_dictionary_fallback(path,true,Callable(),Callable()),"digest":digest}
 
 
 static func _read_dictionary_fallback(path: String,identity_only: bool,progress: Callable,rehydrate: Callable) -> Dictionary:
@@ -120,7 +120,7 @@ static func _read_dictionary_fallback(path: String,identity_only: bool,progress:
 	var parser:=JSON.new()
 	if parser.parse(serialized)!=OK or not parser.data is Dictionary: return {}
 	var parsed: Dictionary=parser.data
-	if identity_only: return {"player_name":parsed.get("player_name"),"elo":parsed.get("elo")}
+	if identity_only: return {"player_name":parsed.get("player_name"),"elo":parsed.get("elo"),"earned_world_upgrade_v1":parsed.get("earned_world_upgrade_v1",0)}
 	if rehydrate.is_valid(): rehydrate.call(parsed)
 	return parsed
 
@@ -176,7 +176,7 @@ static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,resu
 			section[key]=batches[key]
 			batches.erase(key)
 	seen[key]=true
-	if not identity_only or key in ["player_name","elo"]: result[key]=section[key]
+	if not identity_only or key in ["player_name","elo","earned_world_upgrade_v1"]: result[key]=section[key]
 	return true
 
 # Legacy streams flushed at 512 Ki Unicode characters, not bytes.
@@ -568,52 +568,3 @@ static func _read_chunked(file: FileAccess, expected: String, collect: bool,prog
 		if progress.is_valid(): progress.call("decode",total-remaining,total)
 	if physical_left!=0 or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return {"bytes":raw}
-
-# Compress an existing plain migration checkpoint without parsing or changing
-# a single JSON byte. The caller retains the original until independent
-# verification and atomic replacement succeed. Never used on the downgrade
-# compatibility copy (.pre_compression.bak).
-static func compress_plain_backup(source: String,stage: String) -> bool:
-	if source==stage or compressed(source) or FileAccess.file_exists(stage): return false
-	var input:=FileAccess.open(source,FileAccess.READ)
-	if input==null: return false
-	var total:=input.get_length()
-	if total<MIN_COMPRESS_BYTES: return false
-	# Only ordinary JSON object checkpoints; unknown formats stay untouched.
-	if input.get_buffer(1).get_string_from_ascii()!="{": return false
-	input.seek(0)
-	var output:=FileAccess.open(stage,FileAccess.WRITE)
-	if output==null: return false
-	var ctx:=HashingContext.new()
-	var ok:=ctx.start(HashingContext.HASH_SHA256)==OK
-	output.store_buffer(CHUNK_MAGIC.to_ascii_buffer())
-	output.store_64(total)
-	output.store_buffer("0".repeat(64).to_ascii_buffer())
-	var remaining:=total
-	while ok and remaining>0:
-		var count:=mini(CHUNK_BYTES,remaining)
-		var raw:=input.get_buffer(count)
-		if raw.size()!=count or ctx.update(raw)!=OK:
-			ok=false
-			break
-		var packed:=raw.compress(FileAccess.COMPRESSION_ZSTD)
-		var stored:=packed.size() if not packed.is_empty() and packed.size()<count else 0
-		output.store_32(count)
-		output.store_32(stored)
-		output.store_buffer(packed if stored>0 else raw)
-		ok=output.get_error()==OK
-		remaining-=count
-	var digest: String=ctx.finish().hex_encode() if ok else ""
-	if ok and digest.length()==64 and input.get_length()==total:
-		output.seek(12)
-		output.store_buffer(digest.to_ascii_buffer())
-		output.flush()
-		ok=output.get_error()==OK and output.get_length()<total
-	else:
-		ok=false
-	output.close()
-	input.close()
-	# Exact logical SHA of the original raw file, not just parsed equality.
-	ok=ok and verify_digest(stage,digest) and FileAccess.get_sha256(source)==digest
-	if not ok: DirAccess.remove_absolute(stage)
-	return ok

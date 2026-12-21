@@ -285,7 +285,7 @@ func build_slots() -> void:
 				card.add_child(make_label("Читаем портрет, день и число матчей…",16,MENU_MUTED,true))
 			else:
 				card.add_child(make_label("ЧТЕНИЕ КАРЬЕРЫ…",23,MENU_INK,true))
-				card.add_child(make_label("Читаем данные игрока. Сохранение и резервные копии не изменяются. Можно выбрать загрузку.",16,MENU_MUTED,true))
+				card.add_child(make_label("Читаем данные игрока. Можно выбрать загрузку.",16,MENU_MUTED,true))
 		elif occupied and not damaged:
 			var portrait := _button("", Callable(menu, "_pick_slot_portrait").bind(slot, int(info.get("player_portrait", 0))))
 			portrait.name = "MenuSlotPortrait%d" % slot
@@ -304,7 +304,7 @@ func build_slots() -> void:
 			glyph.custom_minimum_size.y = 112
 			card.add_child(glyph)
 			card.add_child(make_label("SAVE UNREADABLE" if damaged else "EMPTY SLOT", 23, MENU_INK, true))
-			card.add_child(make_label("No valid backup found." if damaged else "Start a new career at 650 Elo.", 16, MENU_MUTED, true))
+			card.add_child(make_label("Не удалось прочитать сохранение." if damaged else "Start a new career at 650 Elo.", 16, MENU_MUTED, true))
 		var spacer := Control.new()
 		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		card.add_child(spacer)
@@ -323,7 +323,7 @@ func build_slots() -> void:
 	var local := make_panel(menu.content)
 	local.add_child(make_label("Локальные сохранения · %d / %d занято" % [used, SaveManager.SLOT_COUNT], 19, MENU_INK, true))
 	if unavailable == SaveManager.SLOT_COUNT:
-		local.add_child(make_label("Свободных слотов нет. Новую карьеру можно начать только в свободном слоте. Существующие файлы и резервные копии не будут автоматически удалены или перезаписаны.", 16, MENU_ACCENT, true))
+		local.add_child(make_label("Свободных слотов нет. Чтобы начать новую карьеру, освободите один из слотов.", 16, MENU_ACCENT, true))
 	local.add_child(make_label("Интернет и реальный аккаунт FACEIT не нужны.", 15, MENU_MUTED, true))
 
 

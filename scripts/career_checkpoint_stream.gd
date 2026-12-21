@@ -368,7 +368,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	if _ok and _total>0:
 		digest=_hash.finish().hex_encode()
 	# All data frames matched a verified source, and the complete logical
-	# JSON digest agrees. Leave the existing primary and backup untouched.
+	# JSON digest agrees. Leave the verified primary untouched.
 	if _ok and _file==null and _allow_noop and digest==previous.get("digest",""):
 		if _source!=null: _source.close()
 		_deferred.clear()

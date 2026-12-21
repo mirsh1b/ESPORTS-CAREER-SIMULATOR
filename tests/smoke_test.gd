@@ -123,10 +123,15 @@ func _initialize() -> void:
 	var loaded := save_manager.load_career()
 	assert(int(loaded["elo"]) == 777, "Career save must round-trip.")
 	assert(loaded["faceit_players"].size() == FaceitWorld.POPULATION and loaded["faceit_history"].size() == 1)
-	# Rotation, corrupted primary, old-schema fields and interrupted first save.
+	# Legacy recovery, corrupted primary, old-schema fields and interrupted first save.
+	var legacy_bytes:=FileAccess.get_file_as_bytes(save_manager.save_path)
 	save_probe["elo"] = 888
 	assert(save_manager.save_career(save_probe))
 	assert(int(save_manager.load_career()["elo"]) == 888)
+	assert(not FileAccess.file_exists(save_manager.save_path+".bak"))
+	var old_copy:=FileAccess.open(save_manager.save_path+".bak",FileAccess.WRITE)
+	old_copy.store_buffer(legacy_bytes)
+	old_copy.close()
 	var damaged := FileAccess.open(save_manager.save_path, FileAccess.WRITE)
 	assert(damaged != null)
 	damaged.store_string("{truncated")
@@ -135,7 +140,7 @@ func _initialize() -> void:
 	save_probe["elo"] = 999
 	assert(save_manager.save_career(save_probe))
 	assert(int(save_manager.load_career()["elo"]) == 999)
-	assert(int(save_manager._read(save_manager.save_path + ".bak")["elo"]) == 777)
+	assert(not FileAccess.file_exists(save_manager.save_path+".bak"))
 	var legacy := {"player_name": "legacy", "elo": 912, "day": 7, "future_field": "keep"}
 	assert(save_manager.save_career(legacy))
 	var migrated := save_manager.load_career()
@@ -155,7 +160,7 @@ func _initialize() -> void:
 	for suffix in ["", ".bak", ".tmp"]:
 		if FileAccess.file_exists(save_manager.save_path + suffix):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(save_manager.save_path + suffix))
-	print("PASS: save rotation, recovery, legacy migration and interrupted write.")
+	print("PASS: single checkpoint, recovery, legacy migration and interrupted write.")
 	save_manager.free()
 
 	print("PASS: 500 match simulations, %d overtimes, %d rounds, tier gates, training impact and save/load validated." % [overtime_count, checked_rounds])

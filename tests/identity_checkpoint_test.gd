@@ -90,8 +90,7 @@ func _run() -> void:
 	var before := c.duplicate(true)
 	World.call("_background_day",c,[],21)
 	check(c==before,"completed day remains no-op and marker released")
-	var previous: Dictionary=Save.call("_read_recoverable",Save.save_path+".bak")
-	check(int(previous.get("background_simulation",{}).get("maps",0))==initial_matches,"previous complete checkpoint retained as backup")
+	check(not FileAccess.file_exists(Save.save_path+".bak"),"only the complete current checkpoint remains")
 	var path: String=Save.save_path
 	Save.queue_free()
 	await process_frame

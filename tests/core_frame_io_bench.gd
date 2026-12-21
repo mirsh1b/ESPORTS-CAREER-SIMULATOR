@@ -62,7 +62,7 @@ func _run() -> void:
 		times.append(Time.get_ticks_usec()-t)
 	print("SAVE_TOTAL_US ",times)
 	print("SAVE_BYTES ",FileAccess.open(path,FileAccess.READ).get_length())
-	assert(int(save._read(path)["probe_revision"])==2 and int(save._read(path+".bak")["probe_revision"])==1)
+	assert(int(save._read(path)["probe_revision"])==2 and not FileAccess.file_exists(path+".bak"))
 	for suffix in ["",".bak",".tmp"]:
 		if FileAccess.file_exists(path+suffix): DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
 	save.free()

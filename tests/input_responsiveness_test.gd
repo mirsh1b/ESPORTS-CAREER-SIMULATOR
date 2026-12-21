@@ -62,7 +62,7 @@ func _run() -> void:
 	assert(int(game.get("next_autosave_ms"))>Time.get_ticks_msec()+590000)
 	assert(saves.call("_finish_autosave",true))
 	assert(int(saves.call("_read",path)["calendar"]["minute"])==606)
-	assert(not saves.call("_read",path+".bak").is_empty())
+	assert(not FileAccess.file_exists(path+".bak"))
 	assert(FileAccess.file_exists(path+".browser.json"))
 	var browser := game.get("browser_shell") as Control
 	var page := game.get("page_container") as Control
@@ -84,5 +84,5 @@ func _run() -> void:
 	game.queue_free()
 	await process_frame
 	assert(saves.call("_finish_autosave",true))
-	print("PASS: pause without writing, real-time autosave while paused, backup, repeated tab, explicit reload, immediate close")
+	print("PASS: pause without writing, real-time autosave while paused, single checkpoint, repeated tab, explicit reload, immediate close")
 	quit()

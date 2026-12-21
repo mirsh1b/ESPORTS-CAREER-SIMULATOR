@@ -75,6 +75,7 @@ func _measure() -> void:
 	manager.save_path=path
 	assert(manager._write_disk(path,c))
 	var initial_digest:=FileAccess.get_sha256(path)
+	var legacy_bytes:=FileAccess.get_file_as_bytes(path)
 	paused=true
 	assert(await manager.queue_settled_save(c))
 	assert(await manager.flush_queued_saves())
@@ -84,6 +85,10 @@ func _measure() -> void:
 	assert(await manager.flush_queued_saves())
 	paused=false
 	assert(Codec.read_dictionary(path)==JSON.parse_string(JSON.stringify(c,"",true,true)))
+	assert(not FileAccess.file_exists(path+".bak"))
+	var legacy_copy:=FileAccess.open(path+".bak",FileAccess.WRITE)
+	legacy_copy.store_buffer(legacy_bytes)
+	legacy_copy.close()
 	assert(FileAccess.get_sha256(path+".bak")==initial_digest)
 	var bytes:=FileAccess.get_file_as_bytes(path)
 	assert(bytes.slice(0,4).get_string_from_ascii()==Codec.TABLE_MAGIC)
@@ -95,7 +100,7 @@ func _measure() -> void:
 		target.close()
 		assert(Codec.read_dictionary(path).is_empty())
 		assert(manager._read_recoverable(path)==expected)
-	print("COMPACT STORAGE | days=",history.size()," events=",events.size()," raw=",first.raw_bytes," standard=",original.to_utf8_buffer().size()," backup and recovery OK")
+	print("COMPACT STORAGE | days=",history.size()," events=",events.size()," raw=",first.raw_bytes," standard=",original.to_utf8_buffer().size()," legacy recovery OK")
 	manager.free()
 	for filename in DirAccess.get_files_at(dir): DirAccess.remove_absolute(dir.path_join(filename))
 	DirAccess.remove_absolute(dir)

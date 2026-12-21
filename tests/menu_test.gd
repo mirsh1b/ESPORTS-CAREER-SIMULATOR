@@ -29,6 +29,7 @@ func _run() -> void:
 	assert(saves.call("create_slot", 2, "  alpha  "))
 	var first: Dictionary = saves.call("load_career")
 	assert(first["player_name"] == "alpha")
+	var legacy_bytes:=FileAccess.get_file_as_bytes(saves.call("slot_path",2))
 	first["elo"] = 1200
 	assert(saves.call("save_career", first))
 	assert(saves.call("create_slot", 3, "beta"))
@@ -36,6 +37,10 @@ func _run() -> void:
 	assert(saves.call("open_slot", 2))
 	assert(saves.call("load_career")["elo"] == 1200)
 	var slot2_path: String = saves.call("slot_path", 2)
+	assert(not FileAccess.file_exists(slot2_path+".bak"))
+	var old_copy:=FileAccess.open(slot2_path+".bak",FileAccess.WRITE)
+	old_copy.store_buffer(legacy_bytes)
+	old_copy.close()
 	var damaged := FileAccess.open(slot2_path, FileAccess.WRITE)
 	damaged.store_string("broken")
 	damaged.close()

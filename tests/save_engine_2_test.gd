@@ -60,15 +60,15 @@ func _run() -> void:
 	# A complete checkpoint is standalone; no frame-index/old-file dependency.
 	DirAccess.remove_absolute(base)
 	assert(Codec.verify_digest(base+".next",second["digest"]))
-	# Exercise the production atomic writer and verify the previous full backup.
+	# Exercise the production atomic writer and verify the standalone checkpoint.
 	assert(manager._write_disk(base,career,career["world_prehistory"]))
 	career["day"]=3
 	assert(manager._write_disk(base,career,career["world_prehistory"]))
-	assert(int(manager._read(base)["day"])==3 and int(manager._read(base+".bak")["day"])==2)
+	assert(int(manager._read(base)["day"])==3 and not FileAccess.file_exists(base+".bak"))
 	assert(manager._read(base)["unknown_future"]["text"]=="новые данные")
 	History.clear_index()
 	for suffix in ["",".next",".bak",".tmp",".bak.tmp",".pre_compression.bak"]:
 		DirAccess.remove_absolute(base+suffix)
 	manager.free()
-	print("PASS: standalone NRZ2, exact Unicode/float JSON, immutable history reuse, indexed v2 history and atomic backup")
+	print("PASS: standalone NRZ2, exact Unicode/float JSON, immutable history reuse, indexed v2 history and atomic replacement")
 	quit()

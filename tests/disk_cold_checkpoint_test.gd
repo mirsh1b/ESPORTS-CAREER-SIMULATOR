@@ -37,7 +37,7 @@ func _run() -> void:
 	assert(Cold.record_for(storage,"1")["identity"]["npc_0"]["account_uid"]=="original")
 	assert(Cold.record_for(storage,"1")["dialogue"]==[[0,1,1,"CALM"]])
 	# Multiple saves rebase the current locator; an older owned snapshot
-	# remains readable from the previous independent backup.
+	# remains readable through the shared locator in the current file.
 	var snap:=manager._career_snapshot(career)
 	career["day"]=2
 	assert(manager.save_career(career))
@@ -48,20 +48,20 @@ func _run() -> void:
 	career["day"]=3
 	assert(manager.save_career(career))
 	assert(Cold.card(manager._read(base)["profile_match_archive"],"1")==card)
-	assert(int(manager._read(base+".bak")["day"])==2)
+	assert(not FileAccess.file_exists(base+".bak"))
+	Cold.clear_cache()
+	assert(Cold.card(snap["profile_match_archive"],"1")==card)
 	# Bad shapes must not trigger the generic JSON Object fallback.
 	storage[123]="legacy"
 	assert(Stream.new().write_checkpoint(base+".bad",career).is_empty())
 	storage.erase(123)
-	# If both backing files disappear, the writer must refuse to commit a
+	# If the backing file disappears, the writer must refuse to commit a
 	# placeholder instead of history, even on the ordinary fallback path.
 	assert(DirAccess.rename_absolute(base,base+".hold")==OK)
-	assert(DirAccess.rename_absolute(base+".bak",base+".bak.hold")==OK)
 	Cold.clear_cache()
 	assert(not manager.save_career(career))
 	assert(not FileAccess.file_exists(base))
 	assert(DirAccess.rename_absolute(base+".hold",base)==OK)
-	assert(DirAccess.rename_absolute(base+".bak.hold",base+".bak")==OK)
 	assert(Cold.card(storage,"1")==card)
 	if had_env: OS.set_environment(env_key,prior_env)
 	else: OS.unset_environment(env_key)
@@ -69,5 +69,5 @@ func _run() -> void:
 	for suffix in ["",".bak",".tmp",".bak.tmp",".bad",".archive-index.json",".size-report.json",".launcher-profile.json",".pre_compression.bak"]:
 		DirAccess.remove_absolute(base+suffix)
 	manager.free()
-	print("PASS: disk cold locators, portable checkpoints, rebase, backup fallback, private evidence and failed-write safety")
+	print("PASS: disk cold locators, portable checkpoints, rebase, snapshot continuity, private evidence and failed-write safety")
 	quit()

@@ -39,8 +39,13 @@ func _run() -> void:
 			return
 		if not require(int(saves.call("slot_info",slot)["elo"])==1000+slot,"Slot isolation"):
 			return
-		if not require(bool(saves.call("save_career",{"player_name":"Probe%d"%slot,"elo":2000+slot,"day":13})),"Fixture backup"):
-			return
+		var legacy_bytes:=FileAccess.get_file_as_bytes(path)
+		if not require(bool(saves.call("save_career",{"player_name":"Probe%d"%slot,"elo":2000+slot,"day":13})),"New save"): return
+		if not require(not FileAccess.file_exists(path+".bak"),"New save created a backup"): return
+		var copy:=FileAccess.open(path+".bak",FileAccess.WRITE)
+		if not require(copy!=null,"Legacy backup fixture"): return
+		copy.store_buffer(legacy_bytes)
+		copy.close()
 		var broken: FileAccess = FileAccess.open(path,FileAccess.WRITE)
 		if not require(broken!=null,"Fixture corruption"):
 			return
@@ -55,10 +60,10 @@ func _run() -> void:
 		for filename in directory.get_files():
 			if filename.begins_with("career_%d.json.corrupt."%slot):
 				retained=true
-		if not require(retained and FileAccess.file_exists(path+".bak"),"Original damaged file or backup was removed"):
+		if not require(retained and not FileAccess.file_exists(path+".bak"),"Expected quarantine and a single restored primary"):
 			return
 	# A crash may leave a newer complete temporary file beside an older backup.
-	# Repair must keep that newer snapshot as the fallback for a second failure.
+	# Repair must promote only the newest complete snapshot.
 	var interrupted_path: String = str(saves.call("slot_path",1))
 	for fixture in [["", "invalid json"], [".bak", JSON.stringify({"player_name":"Probe1","elo":1100,"day":12})], [".tmp", JSON.stringify({"player_name":"Probe1","elo":1500,"day":13})]]:
 		var handle := FileAccess.open(interrupted_path+str(fixture[0]),FileAccess.WRITE)
@@ -75,12 +80,7 @@ func _run() -> void:
 		return
 	second_failure.store_string("second failure")
 	second_failure.close()
-	if not require(bool(saves.call("open_slot",1)),"Second recovery failed"):
-		return
-	var recovered_elo := int(saves.call("slot_info",1)["elo"])
-	print("Interrupted save after second recovery: Elo ",recovered_elo," (expected 1500)")
-	if not require(recovered_elo==1500,"Newer temporary snapshot lost from recovery backup"):
-		return
+	if not require(not bool(saves.call("open_slot",1)),"A second corruption must not resurrect stale data"): return
 	# A valid older primary must not mask a complete interrupted checkpoint.
 	var old_primary := FileAccess.open(interrupted_path,FileAccess.WRITE)
 	old_primary.store_string(JSON.stringify({"player_name":"Probe1","elo":1500,"day":13}))
@@ -93,7 +93,7 @@ func _run() -> void:
 	if not require(bool(saves.call("open_slot",1)),"Valid-primary recovery failed"): return
 	if not require(int(saves.call("_read",interrupted_path)["elo"])==1600,"Pending checkpoint was not promoted"): return
 	if not require(FileAccess.get_file_as_string(interrupted_path)==exact,"Recovery must preserve the exact source bytes"): return
-	if not require(FileAccess.get_file_as_string(interrupted_path+".bak")==exact,"Recovery fallback must preserve the newest bytes"): return
+	if not require(not FileAccess.file_exists(interrupted_path+".bak") and not FileAccess.file_exists(interrupted_path+".tmp"),"Repair left extra copies"): return
 	saves.call("leave_slot")
 	var cleanup: DirAccess = DirAccess.open(folder)
 	for filename in cleanup.get_files():

@@ -102,7 +102,6 @@ var shell_margin: MarginContainer
 var brand_top: HBoxContainer
 var brand_sidebar: PanelContainer
 var brand_footer: Label
-const CareerDirectoryMigration = preload("res://scripts/career_directory_migration.gd")
 var directory_migration_worker: Thread
 var menu_boot_pending := true
 var menu_boot_failed := false
@@ -192,9 +191,9 @@ func _finish_menu_boot() -> void:
 	if _menu_closing: return
 	_begin_startup_capture()
 	menu_boot_stage = "Перенос сохранений в новую папку"
-	menu_boot_label.text="Проверка старых карьер…\nПри первом запуске перенос может занять время. Исходные файлы сохраняются."
+	menu_boot_label.text="Проверка старых карьер…\nПри первом запуске перенос и очистка старых копий могут занять время."
 	directory_migration_worker=Thread.new()
-	if directory_migration_worker.start(Callable(CareerDirectoryMigration,"migrate_current"))!=OK:
+	if directory_migration_worker.start(Callable(SaveManager,"prepare_storage"))!=OK:
 		directory_migration_worker=null
 		_menu_boot_error("Не удалось начать перенос сохранений")
 		return
@@ -800,7 +799,7 @@ func _process(delta: float) -> void:
 		var phase:=str(progress.get("stage",""))
 		var done:=int(progress.get("done",0))
 		var total:=int(progress.get("total",0))
-		var phases: Dictionary={"verify":"Проверка контрольной суммы","recovery":"Чтение резервной копии","decode":"Распаковка данных","sections":"Распаковка и чтение разделов","json":"Разбор JSON","handover":"Передача проверенного сохранения","backups":"Защита резервных копий","migrate":"Миграция истории матчей","normalize":"Восстановление данных и NPC","repair":"Восстановление статистики и индексов","history":"Проверка архива истории","checkpoint":"Запись проверенного сохранения","retention":"Проверка резервных копий","legacy":"Импорт старого сохранения"}
+		var phases: Dictionary={"verify":"Проверка контрольной суммы","recovery":"Восстановление сохранения","decode":"Распаковка данных","sections":"Распаковка и чтение разделов","json":"Разбор JSON","handover":"Передача проверенного сохранения","migrate":"Миграция истории матчей","normalize":"Восстановление данных и NPC","repair":"Восстановление статистики и индексов","history":"Проверка архива истории","checkpoint":"Запись проверенного сохранения","legacy":"Импорт старого сохранения"}
 		restore_bytes_progress.emit(done,total)
 		var detail:=str(phases.get(phase,loading_route_detail))
 		if total>0:
@@ -1224,7 +1223,7 @@ func _confirm(title: String, message: String, action: Callable) -> void:
 func _delete_prompt(slot: int) -> void:
 	if transitioning:
 		return
-	_confirm("DELETE CAREER?", "Удалить слот %02d и его резервную копию? Это действие нельзя отменить." % slot, _delete_slot.bind(slot))
+	_confirm("DELETE CAREER?", "Удалить карьеру из слота %02d? Это действие нельзя отменить." % slot, _delete_slot.bind(slot))
 
 
 func _delete_slot(slot: int) -> void:

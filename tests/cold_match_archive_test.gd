@@ -70,10 +70,12 @@ func _run() -> void:
 	assert(not is_same(prior_pages,state["pages"]) and Cold.card(storage,"101")==card)
 	career["day"]=2
 	assert(manager.save_career(career))
-	assert(int(manager._read(path+".bak")["day"])==1)
-	assert(Cold.live_state(manager._read(path+".bak"))["index"].size()==99)
+	var latest:=manager._read(path)
+	assert(int(latest["day"])==2 and not FileAccess.file_exists(path+".bak"))
+	assert(Cold.live_state(latest)["index"].size()==state["index"].size())
+	assert(Cold.card(latest["profile_match_archive"],"101")==card)
 	for suffix in ["",".bak",".tmp",".bak.tmp",".pre_compression.bak"]:
 		DirAccess.remove_absolute(path+suffix)
 	manager.free()
-	print("PASS: cold-page retention, private evidence, lazy match lookup, worker acknowledgement, full backup")
+	print("PASS: cold-page retention, private evidence, lazy match lookup, worker acknowledgement, standalone history")
 	quit()

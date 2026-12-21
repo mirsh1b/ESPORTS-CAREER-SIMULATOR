@@ -1,6 +1,5 @@
 extends SceneTree
-## Existing migration backups only: exact bytes decide, never slot times,
-## file sizes, source claims or another role's successful verification.
+## Only a verified primary permits cleanup of a slot’s old copies.
 const Codec = preload("res://scripts/career_save_codec.gd")
 const Save = preload("res://scripts/save_manager.gd")
 const IDENTITY: String=".pre_identity_uid_v1.bak"
@@ -50,13 +49,6 @@ func _wire(path: String, elo: String, label: String) -> String:
 	file.close()
 	return digest if ok else ""
 
-func _bytes(path: String) -> int:
-	var f:=FileAccess.open(path,FileAccess.READ)
-	if f==null: return -1
-	var n: int=f.get_length()
-	f.close()
-	return n
-
 func _run() -> void:
 	var manager:=Save.new()
 	root.add_child(manager)
@@ -66,56 +58,53 @@ func _run() -> void:
 	manager.legacy_path=folder.path_join("isolated-legacy")
 	var primary: String=manager.slot_path(1)
 	var other: String=manager.slot_path(2)
-	var path: String=primary+IDENTITY
-	var distinct_role: String=primary+COMBAT
-	var distinct_slot: String=other+IDENTITY
-	var legacy: String=primary+EARNED
-	var logical: String=_wire(path,"650","Alpha")
-	var physical: String=FileAccess.get_sha256(path)
-	_check(not logical.is_empty() and Codec.verify_digest(path,logical) and physical!=logical,"control exact framed bytes and distinct logical/physical digests")
-	_check(manager._backup_before_migration(primary,IDENTITY),"first actual migration check accepts the verified framed backup")
-	_check(manager._migration_backup_proofs.get(path)==physical,"receipt follows physical input, not a header or caller-provided digest")
-	_check(manager._backup_before_migration(primary,IDENTITY,folder.path_join("not-used"),"c".repeat(64)),"existing backup policy is not replaced by caller claims")
-	_check(FileAccess.get_sha256(path)==physical and not FileAccess.file_exists(primary),"successful reuse never rewrites backup or creates a primary")
-	_check(DirAccess.copy_absolute(path,distinct_role)==OK and DirAccess.copy_absolute(path,distinct_slot)==OK,"same bytes under two different contexts")
-	_check(not manager._migration_backup_proofs.has(distinct_role) and not manager._migration_backup_proofs.has(distinct_slot),"proof not copied to different slot/role")
-	_check(manager._backup_before_migration(primary,COMBAT) and manager._backup_before_migration(other,IDENTITY),"each independently verified backup follows the same readability requirement")
-	_check(manager._migration_backup_proofs.get(distinct_role)==physical and manager._migration_backup_proofs.get(distinct_slot)==physical,"records bound to their actual independent paths")
-	var size: int=_bytes(path)
-	var invalid: String=_wire(path,'\"x\"',"Alpha")
-	var changed: String=FileAccess.get_sha256(path)
-	_check(size==_bytes(path) and changed!=physical and Codec.verify_digest(path,invalid),"same-size replacement with valid physical encoding but invalid rating")
-	_check(not manager._backup_before_migration(primary,IDENTITY),"replacement gets actual validation and is denied")
-	_check(not manager._migration_backup_proofs.has(path) and FileAccess.get_sha256(path)==changed,"damage evicts proof and existing evidence is not destroyed")
-	_check(manager._backup_before_migration(primary,COMBAT) and manager._backup_before_migration(other,IDENTITY),"changes in one context cannot invalidate distinct verified copies")
-	var changed_valid: String=_wire(path,"850","Bravo")
-	_check(size==_bytes(path) and Codec.verify_digest(path,changed_valid),"replacement can be a different valid career with the same extent")
-	_check(manager._backup_before_migration(primary,IDENTITY) and manager._migration_backup_proofs.get(path)==FileAccess.get_sha256(path),"established old policy accepts a readable prior backup without reassigning it or its career")
-	_check(Codec.read_dictionary(path,true)==JSON.parse_string('{"player_name":"Bravo","elo":850}'),"projection keeps replacement identity and rating")
-	_check(_plain(legacy,'{"player_name":"История 🎮","elo":1234}') and manager._backup_before_migration(primary,EARNED),"legacy readable exact fallback still allowed")
-	_check(not manager._migration_backup_proofs.has(legacy),"legacy fallback without a same-handle physical proof cannot seed the cache")
-	_check(_plain(legacy,'{"player_name":"История 🎮","elo":null}') and not manager._backup_before_migration(primary,EARNED),"legacy damage still independently denied")
-	_check(DirAccess.remove_absolute(path)==OK,"test deletion")
-	_check(not manager._backup_before_migration(primary,IDENTITY),"a missing backup cannot be validated by previously observed bytes")
-	_check(DirAccess.copy_absolute(distinct_role,primary)==OK,"valid independent source for ordinary migration copy")
-	_check(not manager._backup_before_migration(primary,IDENTITY,primary,"f".repeat(64)) and not FileAccess.file_exists(path+".tmp"),"ordinary staged copy rejects an incorrect source digest")
-	_check(manager._backup_before_migration(primary,IDENTITY,primary,physical) and FileAccess.get_sha256(path)==physical,"normal staging copies the exact original bytes without replacing source")
-	_check(FileAccess.get_sha256(primary)==physical,"original source remains intact")
-	for i: int in range(Save.MIGRATION_BACKUP_PROOFS+9):
-		var slot: String=folder.path_join("aux_%d"%i)
-		_check(DirAccess.copy_absolute(primary,slot+IDENTITY)==OK and manager._backup_before_migration(slot,IDENTITY),"bounded exact proof %d"%i)
-	_check(manager._migration_backup_proofs.size()==Save.MIGRATION_BACKUP_PROOFS,"proof cache is bounded across settings, paths and slots")
-	_check(manager._backup_before_migration(primary,IDENTITY) and FileAccess.get_sha256(path)==physical,"evicted data remains accepted after a fresh parse")
-	_check(manager.delete_slot(1),"normal isolated slot deletion")
-	_check(not manager._migration_backup_proofs.has(path) and not FileAccess.file_exists(path),"deleted slot cannot leave its old proof or archive behind")
-	_check(FileAccess.get_sha256(distinct_slot)==physical,"other slot's bytes unaffected by deletion")
-	_check(DirAccess.copy_absolute(distinct_slot,path)==OK and not manager._migration_backup_proofs.has(path),"identical bytes at a reused filename start a new role context")
-	_check(manager._backup_before_migration(primary,IDENTITY) and manager._migration_backup_proofs.get(path)==physical,"recreated file obtains a new actual read proof")
+	var missing:=manager.slot_path(3)
+	var logical:=_wire(primary,"650","Alpha")
+	var physical:=FileAccess.get_sha256(primary)
+	_check(not logical.is_empty() and Codec.verify_digest(primary,logical) and physical!=logical,"control exact framed bytes")
+	var receipt:=Codec.read_identity_receipt(primary)
+	_check(receipt.digest==physical and receipt.data.player_name=="Alpha","receipt binds parsed identity to physical bytes")
+	var fixture:='{"player_name":"Probe","elo":850,"day":7,"future_field":"keep"}'
+	var backups:=Save.SlotArtifacts.MIGRATION_BACKUPS+[".bak",".bak.tmp",IDENTITY+".tmp",EARNED+".compact.tmp",".pre_roster_1300.bak",".pre_roster_latest.bak",".pre_roster_previous.bak.tmp"]
+	var kept:=[".archive-index.json",".size-report.json",".browser.json",".launcher-profile.json",".tmp",".pre_roster_notes.bak",".pre_manual.bak",".corrupt.1",".recovered.2",".previous.3"]
+	for suffix: String in backups+kept:
+		_check(_plain(primary+suffix,fixture),"fixture "+suffix)
+	_check(_plain(other,"broken") and _plain(other+".bak",fixture) and _plain(other+COMBAT,fixture),"damaged slot")
+	_check(_plain(missing+".bak",fixture),"backup-only slot")
+	_check(_plain(manager.legacy_path,fixture) and _plain(manager.legacy_path+IDENTITY,fixture),"legacy career")
+	manager.cleanup_legacy_backups()
+	_check(FileAccess.get_sha256(primary)==physical,"primary unchanged")
+	for suffix: String in backups:
+		_check(not FileAccess.file_exists(primary+suffix),"removed "+suffix)
+	for suffix: String in kept:
+		_check(FileAccess.get_file_as_string(primary+suffix)==fixture,"preserved "+suffix)
+	_check(not FileAccess.file_exists(manager.legacy_path+IDENTITY) and FileAccess.get_file_as_string(manager.legacy_path)==fixture,"plain legacy cleanup")
+	_check(FileAccess.file_exists(other+".bak") and FileAccess.file_exists(other+COMBAT) and FileAccess.file_exists(missing+".bak"),"sole recovery sources retained")
+	_check(manager.repair_slot(2) and manager.repair_slot(3),"damaged and absent primaries recover")
+	manager.cleanup_legacy_backups()
+	for path: String in [other,missing]:
+		_check(FileAccess.get_file_as_string(path)==fixture and Save.SlotArtifacts.backup_paths(path).is_empty(),"exact recovery without extra copies")
+	# Same length and name, invalid Elo. A previous successful receipt cannot authorize deletion.
+	_check(not _wire(primary,"1e9","Alpha").is_empty(),"replace valid primary")
+	var size:=FileAccess.get_file_as_bytes(primary).size()
+	_check(not _wire(primary,"[0]","Alpha").is_empty() and FileAccess.get_file_as_bytes(primary).size()==size,"same-size malformed file")
+	_check(_plain(primary+".bak",fixture),"replacement recovery source")
+	manager.cleanup_legacy_backups()
+	_check(FileAccess.get_file_as_string(primary+".bak")==fixture,"bad replacement retains fallback")
+	_check(manager.delete_slot(1),"explicit deletion")
+	_check(not FileAccess.file_exists(primary+".bak") and FileAccess.file_exists(primary+".pre_manual.bak"),"strict deletion scope")
+	manager.save_path=other
+	manager.active_slot=2
+	var loaded:=await manager.load_career_cooperative()
+	_check(loaded.get("future_field")=="keep" and int(loaded.get("earned_world_upgrade_v1",0))==1,"full migration preserves unknown fields")
+	_check(Save.SlotArtifacts.backup_paths(other).is_empty() and not FileAccess.file_exists(other+".tmp"),"no migration snapshots")
+	_check(int(manager._read(other).get("combat_history_recovery_v1",0))==1,"combined migration persisted")
+	_check(bool(manager.save_career_emergency(loaded).get("saved",false)) and Save.SlotArtifacts.backup_paths(other).is_empty(),"emergency checkpoint")
 	var directory:=DirAccess.open(folder)
 	if directory!=null:
 		for file: String in directory.get_files(): DirAccess.remove_absolute(folder.path_join(file))
 	DirAccess.remove_absolute(folder)
 	manager.free()
 	for problem: String in failures: push_error(problem)
-	if failures.is_empty(): print("MIGRATION RECEIPT PASS: %d exact production checks on scope, same-size replacement, legacy fallback, source-copy integrity and bounded retry."%checks)
+	if failures.is_empty(): print("MIGRATION RECEIPT PASS: %d exact production checks on scope, same-size replacement, recovery and migration without backups."%checks)
 	quit(int(not failures.is_empty()))

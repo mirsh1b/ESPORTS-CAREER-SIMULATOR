@@ -19,7 +19,7 @@ func _initialize() -> void:
 	c["friend_requests"]["npc"]["status"] = "UNSAVED"
 	assert(save._finish_autosave(true))
 	assert(save._read(save.save_path)["friend_requests"]["npc"]["status"]=="CANCELLED")
-	assert(not save._read(save.save_path+".bak").is_empty())
+	assert(not FileAccess.file_exists(save.save_path+".bak"))
 	c["friend_requests"]["npc"]["status"] = "PENDING"
 	assert(save.queue_social_save(c))
 	c["friend_requests"]["npc"]["status"] = "ACCEPTED"
@@ -27,6 +27,6 @@ func _initialize() -> void:
 	var path := save.save_path
 	save.leave_slot()
 	assert(save._read(path)["friend_requests"]["npc"]["status"]=="ACCEPTED")
-	print("PASS: newest snapshot persisted, no mutation leak, backup valid and slot change drains pending saves")
+	print("PASS: newest snapshot persisted, no mutation leak, single checkpoint and slot change drains pending saves")
 	save.free()
 	quit()

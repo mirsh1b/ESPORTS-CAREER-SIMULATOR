@@ -229,19 +229,38 @@ static func has_disk_pages(career: Dictionary) -> bool:
 		if page is Dictionary and is_disk_page(page): return true
 	return false
 
+# Readers and pending snapshots share the locator for each immutable page.
+# Publish the new file and update its offsets as one operation for readers.
+static var _publish_lock:=Mutex.new()
+
+static func publish_checkpoint(temp: String,path: String,checkpoint: Dictionary,replacements: Dictionary) -> Dictionary:
+	if not checkpoint.is_empty():
+		var file:=FileAccess.open(temp,FileAccess.READ)
+		if file==null: return {}
+		checkpoint["file_bytes"]=file.get_length()
+		file.close()
+	_publish_lock.lock()
+	var result: Dictionary={}
+	if DirAccess.rename_absolute(temp,path)==OK:
+		result["replacements"]=disk_replacements(path,checkpoint,replacements)
+	_publish_lock.unlock()
+	return result
+
 static func materialize_page(page: Dictionary) -> Dictionary:
 	if not is_disk_page(page): return page
 	var backing: DiskPage=page["_runtime_disk_page"]
-	return backing.materialize()
+	_publish_lock.lock()
+	var result:=backing.materialize()
+	_publish_lock.unlock()
+	return result
 
 static func disk_matches(page: Dictionary,path: String,checkpoint: Dictionary,frames: Array) -> bool:
 	if not is_disk_page(page): return false
 	var backing: DiskPage=page["_runtime_disk_page"]
 	return backing.matches_checkpoint(path,checkpoint,frames)
 
-# Rebase every offloaded page to the newly published primary. The normal
-# acknowledgement replaces only identical live/snapshot pages. Old readers
-# can still use the independently rotated backup until acknowledgement.
+# Rebase the backing shared by earlier snapshots before acknowledging the
+# new locator. Failed writes never change a live page.
 static func disk_replacements(path: String,checkpoint: Dictionary,replacements: Dictionary) -> Dictionary:
 	if not checkpoint.has_all(["file_bytes","raw_bytes","digest","page_frames","page_sources"]): return replacements
 	var enabled:=OS.get_environment("NR_ENABLE_DISK_COLD_PAGES")=="1"
@@ -257,7 +276,7 @@ static func disk_replacements(path: String,checkpoint: Dictionary,replacements: 
 			if page["digest"].length()!=64 or not page["digest"].is_valid_hex_number(false) or page["zstd"].is_empty() or page["zstd"].length()>MAX_PAGE_RAW*2: continue
 		var frames: Variant=checkpoint["page_frames"].get(id)
 		if not frames is Array or frames.is_empty() or frames.size()>DiskPage.MAX_FRAMES: continue
-		var backing:=DiskPage.new()
+		var backing: DiskPage=page["_runtime_disk_page"] if already else DiskPage.new()
 		backing.configure(path,checkpoint,frames,page)
 		var locator: Dictionary={"bytes":page["bytes"],"digest":page["digest"],"_runtime_disk_page":backing}
 		locator.make_read_only()

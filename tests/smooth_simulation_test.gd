@@ -36,7 +36,7 @@ func _run() -> void:
 	career["probe"]["value"] = 3
 	assert(save.save_career(career),"Explicit save must serialize after pending autosave.")
 	assert(int(save._read(path)["probe"]["value"])==3)
-	assert(int(save._read(path+".bak")["probe"]["value"])==2)
+	assert(not FileAccess.file_exists(path+".bak"))
 	for suffix in ["",".bak",".tmp"]:
 		if FileAccess.file_exists(path+suffix):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))

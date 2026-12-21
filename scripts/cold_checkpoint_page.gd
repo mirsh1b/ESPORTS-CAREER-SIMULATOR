@@ -1,7 +1,6 @@
 extends RefCounted
 
 # A runtime-only locator into a verified portable NRZ2 checkpoint.
-# The primary and its independent previous backup remain the authority.
 # No Object or locator is ever written into a save.
 const Codec = preload("res://scripts/career_save_codec.gd")
 const MAX_FRAMES := 64
@@ -24,11 +23,7 @@ func matches_checkpoint(path: String,checkpoint: Dictionary,frames: Array) -> bo
 	return path==_path and checkpoint.get("digest")==_header["digest"] and checkpoint.get("raw_bytes")==_header["raw_bytes"] and checkpoint.get("file_bytes")==_header["file_bytes"] and frames==_frames
 
 func materialize() -> Dictionary:
-	var page:=_read(_path)
-	# Rotation can move the referenced checkpoint to its independent .bak.
-	# Always match the old exact header and all frame hashes, never just ID.
-	if page.is_empty(): page=_read(_path+".bak")
-	return page
+	return _read(_path)
 
 func _read(path: String) -> Dictionary:
 	var source:=FileAccess.open(path,FileAccess.READ)

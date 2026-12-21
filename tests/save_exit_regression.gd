@@ -33,7 +33,7 @@ func _check_failed_checkpoint() -> void:
 	assert(int(save._read(save.save_path)["day"])==2,"Retry must own a snapshot of the latest career")
 	assert(save.save_career(c))
 	assert(int(save._read(save.save_path)["day"])==3)
-	assert(int(save._read(save.save_path+".bak")["day"])==2)
+	assert(not FileAccess.file_exists(save.save_path+".bak"))
 	save.free()
 	print("PASS: failed checkpoint, retry backoff, snapshot isolation and newest final save")
 

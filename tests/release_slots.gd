@@ -26,6 +26,10 @@ func _initialize() -> void:
 			_fail(save, "Open failed")
 			return
 		var path := save.slot_path(slot)
+		var legacy_primary:=ProjectSettings.globalize_path(path)
+		if FileAccess.file_exists(legacy_primary+".bak") or DirAccess.copy_absolute(legacy_primary,legacy_primary+".bak")!=OK:
+			_fail(save,"Expected a single checkpoint before seeding the legacy backup")
+			return
 		var broken := FileAccess.open(path, FileAccess.WRITE)
 		if broken == null:
 			_fail(save, "Corruption fixture failed")

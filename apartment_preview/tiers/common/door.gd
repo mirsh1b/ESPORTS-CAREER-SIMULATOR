@@ -1,6 +1,5 @@
 extends Node3D
-## This is an explicitly marked private floor selector, not access to
-## the outside of the map and not an unlock in the FTL career.
+## Only owned homes are accessible directly from the entrance.
 signal choose_from_door(actor:CharacterBody3D)
 var rules:Dictionary
 
@@ -9,7 +8,7 @@ func _enter_tree() -> void:
 
 func get_apt_station() -> Dictionary:
 	return {"id":"tier_select","kind":"travel","target":rules.front,"approach":rules.front_approach,
-		"radius":1.18,"label":"Перейти в другую квартиру · тест"}
+		"radius":1.18,"label":"Мои квартиры"}
 
 func apt_interact(actor:Node3D) -> bool:
 	if not is_instance_valid(actor) or not actor is CharacterBody3D or actor.get("mode")!="walk":return false

@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Authored in Godot controls, not a menu overlay in the normal game.
 signal selected(id:StringName)
 signal backed_out
+const Housing:=preload("res://scripts/housing.gd")
 const Spec:=preload("res://apartment_preview/tiers/spec.gd")
 var sheet:Control
 var shade:ColorRect
@@ -41,7 +42,7 @@ func _ready() -> void:
 	stack.add_theme_constant_override("separation",10)
 	plate.add_child(stack)
 	title=Label.new()
-	title.text="Другие квартиры"
+	title.text="Мои квартиры"
 	title.add_theme_font_size_override("font_size",29)
 	stack.add_child(title)
 	status=Label.new()
@@ -67,25 +68,29 @@ func _ready() -> void:
 	hide()
 	set_process_unhandled_input(false)
 
-func open_here(id:StringName) -> void:
+func open_here(id:StringName,career:Dictionary) -> void:
 	moving=false
 	shade.color.a=.83
-	title.text="Другие квартиры"
-	status.text="Сейчас: "+Spec.get_spec(id).label+"   ·   экспериментальный режим"
+	title.text="Мои квартиры"
+	status.text="Снять или купить жильё можно в браузере ПК."
+	if not Housing.owns(career,id):
+		status.text+="\nПри переезде аренда закончится без возврата оплаты."
 	back.show()
 	sheet.show()
 	var first:Button
 	for key:StringName in Spec.ORDER:
 		var b:Button=choices[key]
-		b.visible=key!=id
+		b.visible=key!=id and Housing.owns(career,key)
 		b.disabled=false
 		if b.visible and first==null:first=b
 	show()
 	set_process_unhandled_input(true)
 	if first:first.grab_focus.call_deferred()
+	else:back.grab_focus.call_deferred()
 
 func cover(id:StringName) -> void:
 	moving=true
+	sheet.show()
 	shade.color.a=1.
 	title.text="Готовим квартиру"
 	status.text=Spec.get_spec(id).label

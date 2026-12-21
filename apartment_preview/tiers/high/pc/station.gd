@@ -80,6 +80,11 @@ func get_monitor_anchor() -> Dictionary:
 		"right":-global_basis.z,"up":global_basis.y
 	}
 
+func set_browser_texture(texture:Texture2D) -> void:
+	var lcd:StandardMaterial3D=_mats.get_surface("display")
+	lcd.albedo_texture=texture
+	lcd.emission_texture=texture
+
 func get_desktop_texture() -> Texture2D:
 	return _mats.get_surface("display").albedo_texture
 

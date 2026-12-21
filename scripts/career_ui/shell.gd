@@ -298,7 +298,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		site_brand.visible=not ui.faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
 	ui.shell_sidebar.visible = (FaceitAccounts.signed_in(ui.career) and not ui.faceit_login_required) if ui.faceit_workspace else not local_pages.is_empty()
-	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET"]
+	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING"]
 	match page_id:
 		"OVERVIEW":
 			_set_background(ui, Color("#101722"))
@@ -309,6 +309,8 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		"DARKNET":
 			var site = load("res://scripts/darknet_ui.gd")
 			_set_background(ui, site.BG, site.platform_theme())
+		"HOUSING":
+			_set_background(ui, Color("#101722"))
 		"SKIN_MARKET":
 			var market = load("res://scripts/skin_market_ui.gd")
 			_set_background(ui, market.BG, market.platform_theme())

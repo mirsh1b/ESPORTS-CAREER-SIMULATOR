@@ -20,7 +20,6 @@ const MENU := 21
 const CLOSE := 22
 const CLEAR := 23
 const FIRST_TASK := 30
-var hosted_message:="Открываем главное меню FTL…"
 var hosted_transition:=false
 var glass_aspect:=1.25
 var _screen: Texture2D
@@ -39,6 +38,10 @@ func attach(texture:Texture2D) -> void:
 	clip_contents=true
 	_font=get_theme_default_font()
 	mouse_exited.connect(_clear_hot)
+
+func set_browser_frame(texture:Texture2D) -> void:
+	_screen=texture
+	queue_redraw()
 
 func cover(amount:float) -> void:
 	_blend=clampf(amount,0.,1.)
@@ -154,10 +157,7 @@ func _draw() -> void:
 	var frame:=Rect2(.5*(size-glass)*(1.-p),glass.lerp(size,p))
 	if hosted_transition:
 		draw_rect(frame,Color("101c2a"))
-		if _blend>.8:
-			var px := maxf(24.,size.y*.042)
-			_text(Vector2(size.x*.10,size.y*.53),hosted_message,px,Color("e5f1fc"),size.x*.82)
-			_text(Vector2(size.x*.10,size.y*.61),"Локальный тест · отдельный профиль",px*.55,Color("a7c3d5"),size.x*.82)
+		if _screen: draw_texture_rect(_screen,frame,false)
 		return
 	var tl:=frame.position
 	var w:=frame.size.x

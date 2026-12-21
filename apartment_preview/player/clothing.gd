@@ -5,8 +5,8 @@ extends RefCounted
 const Art = preload("res://apartment_preview/art/materials.gd")
 const FIRST_PERSON_LAYER := 1 << 18
 const TONES := {
-	"pullover":Color("#3e4e63"), "arm":Color("#3e4e63"),
-	"thigh":Color("#5b6274"), "calf":Color("#5b6274"), "sock":Color("#505868")
+	"pullover":Color("#233048"), "arm":Color("#233048"),
+	"thigh":Color("#444f65"), "calf":Color("#444f65"), "sock":Color("#505868")
 }
 # Length fraction, half-width and depth (mm), lightness, crease intensity.
 # The knits have a folded hem, bunched material at the joints and gentle
@@ -20,7 +20,8 @@ const SHAPES := {
 		[.429,163,113,.85,1.],[.470,159,111,.95,.9],[.537,168,113,1.03,.54],
 		[.679,177,116,1.,.56],[.790,187,115,.96,.53],[.890,200,112,.98,.46],
 		[.967,203,104,1.,.48],[1.025,179,93,.93,.35],[1.071,118,77,.79,.19],
-		[1.074,105,73,1.,.1],[1.087,102,71,1.,.1],[1.087,88,67,.66,.08],
+		[1.074,105,78,1.,.1],[1.087,98,76,1.,.1],[1.097,94,75,.94,.13],
+		[1.131,88,72,1.,.12],[1.135,86,71,1.,.09],[1.138,80,68,.65,.08],
 		[1.046,74,56,.42,.04],[1.018,2,2,.36,0]],
 	"arm":[
 		[-.139,1,1,.75,0],[-.10,54,55,.86,.28],[-.024,66,66,.89,.45],
@@ -121,8 +122,20 @@ func _tailor(kind:String) -> ArrayMesh:
 				y += 10.*smoothstep(.15,.83,along)
 			points.append(Vector3(x*.001,y*.001,along+ripple))
 			var base_color := tint
-			if kind=="sock" and (j in [10,11,14,15]):
-				base_color = Color("#a5a297")
+			# Knit the contrasting collar, raglan panels and cuff bands into
+			# the mesh so they follow the same deformation as the cotton.
+			if kind=="pullover":
+				var shoulder:=smoothstep(.79,.98,along+.09*absf(cos(a)))
+				base_color=tint.lerp(Color("355b69"),shoulder)
+				if j in [17,18]: base_color=Color("69c7b5")
+				elif j in [23,24]: base_color=Color("4a8687")
+				elif j>18 or j<5: base_color=Color("192333")
+			elif kind=="arm":
+				base_color=tint.lerp(Color("355b69"),smoothstep(.7,.95,along))
+				if j in [4,5]: base_color=Color("60c6b7")
+				elif j==7: base_color=Color("abcac9")
+			elif kind=="sock" and j in [10,11,14,15]:
+				base_color=Color("abcac9")
 			var brightness := float(row[3])+.015*radial
 			var pants := kind=="thigh" or kind=="calf"
 			# Worn thread on either side loses relief over the rolling crease.

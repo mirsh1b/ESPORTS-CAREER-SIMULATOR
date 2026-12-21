@@ -91,6 +91,10 @@ func get_surface(id: String) -> StandardMaterial3D:
 	var n := ""
 	var satin := ""
 	match id:
+		"ice_strip":
+			m.emission_enabled=true
+			m.emission=Color("4fcffa")
+			m.emission_energy_multiplier=2.3
 		"rubber":
 			m.roughness = 0.85
 			m.metallic_specular = 0.21

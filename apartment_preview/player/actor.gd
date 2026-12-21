@@ -13,6 +13,7 @@ const Clearance = preload("res://apartment_preview/player/clearance.gd")
 const CaseAction = preload("res://apartment_preview/player/case_action.gd")
 const Reach = preload("res://apartment_preview/player/reach.gd")
 
+var portrait:=preload("res://apartment_preview/player/portrait.gd").new()
 var bed_motion := BedMotion.new()
 var desk_motion := DeskMotion.new()
 var _desk_transition := false
@@ -36,6 +37,7 @@ var _collar := Vector3.ZERO
 var _shoulder := Vector3.ZERO
 var _side := Vector3.ZERO
 var _forward := Vector3.ZERO
+var _hip_side:=Vector3.RIGHT
 var _walk_forward := Vector3.FORWARD
 var _walk_side := Vector3.RIGHT
 var _feet := Vector3.ZERO
@@ -60,6 +62,7 @@ func _ready() -> void:
 	global_transform = Transform3D.IDENTITY
 	_torso = _cloth.piece("pullover")
 	add_child(_torso)
+	add_child(portrait)
 	for n in [-1,1]:
 		var pieces := {}
 		var side := "Left" if n < 0 else "Right"
@@ -98,6 +101,7 @@ func apply_pose(kind:String,phase:String,progress:float,station:Dictionary,feet:
 	_space.gather(get_world_3d(),feet,freedom)
 	_stage_weights(kind,phase,progress)
 	_posture()
+	portrait.follow(_collar,eye_position,angles,elapsed,elapsed-_previous_time)
 	for i in 2:
 		var sign_side := 1. if i==1 else -1.
 		_leg(_sides[i],sign_side)
@@ -146,6 +150,12 @@ func _posture() -> void:
 	var stride := sin(_gait)*_speed_weight
 	var rise := sin(2.*_gait-.77)*_speed_weight
 	var breathing := .0027*sin(1.52*_elapsed)
+	# Opposing hip and shoulder rotations unwind when feet settle.
+	var free:=1.-maxf(_desk,_at_bed)
+	if reach_action or _desk_transition: free=0.
+	var swing:=cos(_gait)*_speed_weight*free
+	_side=Basis(Vector3.UP,-.094*swing)*_walk_side
+	_hip_side=Basis(Vector3.UP,.055*swing)*_walk_side
 	_waist = _feet- _walk_forward*.069 + Vector3.UP*(.846+.016*rise) + _walk_side*.019*stride
 	_collar = _feet- _walk_forward*.102 + Vector3.UP*(1.404+.011*rise+breathing) + _walk_side*.011*stride
 	if _desk>0.:
@@ -184,19 +194,20 @@ func _posture() -> void:
 	Cloth.attach(_torso,_waist,_collar,_side)
 
 func _leg(pieces:Dictionary,n:float) -> void:
-	var hip := _waist+_side*(.086*n)
+	var hip := _waist+(_hip_side if _at_bed==0. and not reach_action else _side)*(.086*n)
 	var sole_side := _side
 	var phase := fposmod(_gait+(PI if n < 0. else 0.),TAU)
 	var lift := sin(maxf(0.,phase-PI))*_speed_weight
+	var push := smoothstep(PI-.30,PI+.15,phase)*(1.-smoothstep(PI+.15,PI+.86,phase))*_speed_weight
 	var travel := cos(phase)*_speed_weight
 	var pace := movement.normalized()
 	var along := pace.dot(_walk_forward)
 	var cross := pace.dot(_walk_side)
 	var lateral := _walk_side*(.094*n + .084*travel*cross)
-	var ankle := _feet+lateral + _walk_forward*(.269*travel*along - .070) + Vector3.UP*(.076+.067*lift)
+	var ankle := _feet+lateral + _walk_forward*(.269*travel*along - .070) + Vector3.UP*(.076+.067*lift+.022*push)
 	var knee := hip.lerp(ankle,.5) + _walk_forward*(.082+.11*lift)
 	var toes := (_walk_forward+_walk_side*(.095*n)).normalized()
-	var heel := ankle-toes*.066-Vector3.UP*.021
+	var heel := ankle-toes*.066-Vector3.UP*(.021-.028*push)
 	var toe := ankle+toes*.191+Vector3.UP*(-.039-.016*lift)
 	if _desk>0.:
 		var eye:Vector3 = _station.eye
@@ -249,14 +260,14 @@ func _arm(pieces:Dictionary,n:float) -> void:
 	var forward := _walk_forward
 	var right := _walk_side
 	var hand_side := n*.277
-	var swing := -.155*cos(_gait)*_speed_weight*n
+	var swing := -.155*cos(_gait-.16)*_speed_weight*n
 	var arm_wave := sin(_elapsed*1.35+n)*.003
 	var wrist := _feet+right*(hand_side+arm_wave)+forward*(.015+swing)+Vector3.UP*(.829+.030*absf(swing))
 	var elbow := _feet+right*(n*.302)+forward*(-.125+swing*.54)+Vector3.UP*(1.119+.020*absf(swing))
 	var palm_z := (Vector3.UP-forward*(.095+swing)).normalized()
 	var dorsal := right*n
 	var angle := Basis(dorsal.cross(palm_z).normalized(),dorsal,palm_z)
-	var finger_curl := .325
+	var finger_curl := .325+.045*_speed_weight*sin(_gait*n-.55)
 	var plant := 0.
 	if _hand_desk>0. or _desk>0.:
 		var reach := _hand_desk

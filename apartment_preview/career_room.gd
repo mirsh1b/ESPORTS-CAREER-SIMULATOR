@@ -2,6 +2,8 @@ extends Control
 const ApartmentAssembly := preload("res://apartment_preview/tiers/common/apartment_assembly.gd")
 const ApartmentSpec := preload("res://apartment_preview/tiers/spec.gd")
 const TierSheet := preload("res://apartment_preview/tiers/common/tier_sheet.gd")
+const Housing = preload("res://scripts/housing.gd")
+var browser_frame:ImageTexture
 var work:CanvasLayer
 var room_panel:SubViewportContainer
 var room_view:SubViewport
@@ -52,7 +54,30 @@ func _ready() -> void:
 	add_child(back)
 	back.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	back.position.y-=12
-	_take_room()
+	# Take a single frame of the real career browser once the loading screen
+	# has retired. Never sample the viewport while it contains the LCD.
+	room_panel.hide()
+	game._pause_clock(false)
+	game.process_mode=Node.PROCESS_MODE_DISABLED
+	await _capture_browser()
+	if is_inside_tree(): _take_room()
+
+func _desktop() -> Node:
+	return actor.call("station","desk").get("_owner")
+
+func _capture_browser() -> void:
+	if DisplayServer.get_name()=="headless": return
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree(): return
+	var image:=get_viewport().get_texture().get_image()
+	if image==null or image.is_empty(): return
+	if image.get_width()>1600:
+		image.resize(1600,roundi(1600.0*image.get_height()/image.get_width()),Image.INTERPOLATE_LANCZOS)
+	image.generate_mipmaps()
+	browser_frame=ImageTexture.create_from_image(image)
+	_desktop().call("set_browser_texture",browser_frame)
+	work.desktop.set_browser_frame(browser_frame)
 
 func _mark(value:String) -> void:
 	state=value
@@ -71,7 +96,7 @@ func _take_room() -> void:
 func _sync_time() -> void:
 	var stamp:int=game._live_page_stamp()
 	var minute:=posmod(stamp,1440)
-	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     У двери можно сменить квартиру" % [stamp/1440+1,minute/60,minute%60]
+	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     Переезд — в браузере ПК" % [stamp/1440+1,minute/60,minute%60]
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
 	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")
@@ -96,16 +121,30 @@ func _return_to_room() -> void:
 		await get_tree().create_timer(1.6).timeout
 		if is_instance_valid(back):back.text="  F6   ·   В квартиру  "
 		return
-	if state=="awake":
+	var waking:=state=="awake"
+	state="return_wait"
+	game._pause_clock(false)
+	game.process_mode=Node.PROCESS_MODE_DISABLED
+	back.hide()
+	if not waking:
+		await _capture_browser()
+		if not is_inside_tree(): return
+	var destination:=StringName(Housing.current(game.career))
+	if destination!=current_tier:
+		var next_room:=ApartmentAssembly.create(destination)
+		if is_instance_valid(next_room):
+			room_panel.show()
+			_swap_room(next_room,destination)
+			return
+		actor.call("notice","Не удалось загрузить квартиру. Повтори вход в карьеру.")
+	if waking:
 		apartment.process_mode=Node.PROCESS_MODE_INHERIT
 		_take_room()
 	elif actor.call("perform","work"):
-		state="return_wait"
-		game._pause_clock(false)
-		game.process_mode=Node.PROCESS_MODE_DISABLED
-		back.hide()
 		room_panel.show()
 		room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	else:
+		_open_genuine()
 
 func _show_warm_room() -> void:
 	_actor_input_owned(true)
@@ -165,9 +204,13 @@ func _room_setup() -> void:
 	resized.connect(_fit_room_pixels)
 	get_viewport().size_changed.connect(_fit_room_pixels)
 	_fit_room_pixels()
-	var initial:=ApartmentAssembly.create(ApartmentSpec.STARTER)
+	current_tier=StringName(Housing.current(game.career))
+	var initial:=ApartmentAssembly.create(current_tier)
+	if not is_instance_valid(initial):
+		current_tier=ApartmentSpec.STARTER
+		initial=ApartmentAssembly.create(current_tier)
 	assert(is_instance_valid(initial),"The original first apartment is required")
-	_attach_apartment(initial,ApartmentSpec.STARTER,false)
+	_attach_apartment(initial,current_tier,false)
 	room_panel.grab_focus.call_deferred()
 
 func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
@@ -189,6 +232,12 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.
 	actor.call("_collect_stations")
+	var desktop:=_desktop()
+	if browser_frame:
+		desktop.call("set_browser_texture",browser_frame)
+		work.desktop.set_browser_frame(browser_frame)
+	desktop.call("set_pc_power",true)
+	desktop.call("advance_pc",3.)
 	var camera:=actor.get("camera") as Camera3D
 	if camera and id!=ApartmentSpec.STARTER:camera.far=260. if id==ApartmentSpec.MIDDLE else 650.
 	_actor_input=actor.is_processing_input()
@@ -213,7 +262,7 @@ func _show_tiers(actor_id:int) -> void:
 	_select_physics=actor.is_physics_processing()
 	_actor_input_owned(false)
 	actor.set_physics_process(false)
-	tier_sheet.open_here(current_tier)
+	tier_sheet.open_here(current_tier,game.career)
 	Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
 	_mark("tier_choose")
 
@@ -229,8 +278,15 @@ func _tier_chosen(id:StringName) -> void:
 	if state!="tier_choose" or id==current_tier or not ApartmentSpec.valid(id):return
 	var next_room:=ApartmentAssembly.create(id)
 	if not is_instance_valid(next_room):
-		tier_sheet.status.text="Этот макет ещё не собран. Текущая квартира не изменена."
+		tier_sheet.status.text="Не удалось загрузить квартиру."
 		return
+	if not Housing.move_in(game.career,id,"move",get_node("/root/SaveManager").stage_career):
+		next_room.free()
+		tier_sheet.status.text="Переезд недоступен. Проверь условия на сайте."
+		return
+	_swap_room(next_room,id)
+
+func _swap_room(next_room:Node3D,id:StringName) -> void:
 	_mark("tier_moving")
 	tier_sheet.cover(id)
 	_tier_changed_at+=1

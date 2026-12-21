@@ -8,6 +8,7 @@ var builder:Meshes=Meshes.new()
 
 func _ready() -> void:
 	builder.assemble(self,palette,"MiddleFurnishings",20170924)
+	preload("res://apartment_preview/shell/mirror.gd").mount(self,Vector3(4.939,1.544,2.605),Vector2(.556,.526))
 	set_sconce(false)
 
 func set_sconce(enabled:bool) -> void:

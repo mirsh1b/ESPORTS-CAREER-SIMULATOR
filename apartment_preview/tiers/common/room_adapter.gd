@@ -100,6 +100,7 @@ func _ready() -> void:
 			add_child(design)
 		elif design.has_method("build"):
 			design.call("build",self,_mats,_rules)
+	_finish_interior(tier_id)
 	_mats.finish()
 	add_to_group("apt_station")
 	set_physics_process(false)

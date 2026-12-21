@@ -1,4 +1,5 @@
 extends RefCounted
+const Housing = preload("res://scripts/housing.gd")
 const SimBatch=preload("res://scripts/simulation_batches.gd")
 const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const PersonalNewsData = preload("res://scripts/personal_news_data.gd")
@@ -742,7 +743,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			else:
 				World.advance_world(c,excluded,-1,null,clock_driven,profile)
 			if trace_max: profile["world_us"]+=Time.get_ticks_usec()-world_started
-			if not npc_only: Pro.tick(c)
+			if not npc_only:
+				Pro.tick(c)
+				Housing.renew(c)
 			AmateurCircuit.auto_schedule(c)
 			# World.advance_world already prepares the current day team plan.
 			# Keep the second call until its post-scheduling dependencies are audited.

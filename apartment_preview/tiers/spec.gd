@@ -1,7 +1,7 @@
 extends RefCounted
-## Physical contracts for the three private mock apartments. A tier's floor
+## Physical contracts for the three career apartments. A tier's floor
 ## is its local y=0; the exterior, not the player or motion data, shifts up
-## nine/fifteen storeys. Nothing here changes production career progression.
+## nine/fifteen storeys.
 const STARTER:=&"starter"
 const MIDDLE:=&"middle"
 const HIGH:=&"high"
@@ -17,7 +17,7 @@ static func valid(id:StringName) -> bool:
 
 static func _mid() -> Dictionary:
 	return {
-		"id":MIDDLE,"label":"Средняя · 9-й этаж","floor":9,
+		"id":MIDDLE,"label":"Сканди · 9-й этаж","floor":9,
 		"footprint":Vector2(5.72,4.30),"shape":"rectangle","ceiling":2.64,
 		"outside_ground":-24.0,"area_cap":25.,
 		"room":Rect2(.0,.0,3.03,4.30),"kitchen":Rect2(3.03,.0,2.69,2.45),
@@ -42,7 +42,7 @@ static func _mid() -> Dictionary:
 
 static func _high() -> Dictionary:
 	return {
-		"id":HIGH,"label":"Высокая · 15-й этаж","floor":15,
+		"id":HIGH,"label":"Панорама · 15-й этаж","floor":15,
 		"footprint":Vector2(6.00,4.10),"shape":"rectangle","ceiling":2.64,
 		"outside_ground":-42.0,"area_cap":25.,
 		"room":Rect2(.0,.0,3.19,4.10),"kitchen":Rect2(3.19,.0,2.81,2.45),
@@ -67,7 +67,7 @@ static func _high() -> Dictionary:
 
 static func _starter() -> Dictionary:
 	return {
-		"id":STARTER,"label":"Первая · хрущёвка","floor":3,
+		"id":STARTER,"label":"Хрущёвка · 3-й этаж","floor":3,
 		"footprint":Vector2(6.80,5.50),"shape":"starter_unchanged","ceiling":2.50,
 		"outside_ground":-6.05,"area_cap":INF,
 		"room":Rect2(.0,.0,3.90,5.50),"kitchen":Rect2(4.0,.0,2.80,2.45),

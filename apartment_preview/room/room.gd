@@ -25,6 +25,11 @@ var _seated := 0.0
 var _lamp_on := true
 const LAMP_BUTTON := Vector3(.254,.789,1.684)
 
+func _finish_interior(id:StringName) -> void:
+	var details:=preload("res://apartment_preview/room/interior_details.gd").new()
+	details.tier=id
+	details.assemble(self,_mats,"InteriorDetails",4251)
+
 func _ready() -> void:
 	_mats.prepare()
 	_desk.assemble(self,_mats,"WritingDesk",5014)
@@ -37,6 +42,7 @@ func _ready() -> void:
 	Storage.new().assemble(self,_mats,"WallUnit",1481)
 	Dressing.new().assemble(self,_mats,"WallDetails",9027)
 	Belongings.new().assemble(self,_mats,"Belongings",5143)
+	_finish_interior(&"starter")
 	_mats.finish()
 	add_to_group("apt_station")
 	set_physics_process(false)
@@ -62,6 +68,11 @@ func get_case_center() -> Vector3:
 
 func set_monitor_overlay(active: bool) -> void:
 	_pc.set_overlay(active)
+
+func set_browser_texture(texture:Texture2D) -> void:
+	var lcd:StandardMaterial3D=_mats.get_surface("display")
+	lcd.albedo_texture=texture
+	lcd.emission_texture=texture
 
 func get_desktop_texture() -> Texture2D:
 	return _mats.get_surface("display").albedo_texture

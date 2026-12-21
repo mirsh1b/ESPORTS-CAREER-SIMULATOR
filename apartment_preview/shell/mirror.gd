@@ -2,13 +2,21 @@ extends MeshInstance3D
 ## A small, single-bounce plane mirror. The virtual eye is reflected behind
 ## the medicine cabinet. Its offset frustum is the physical glass rectangle,
 ## not a centered second copy of the player's screen. Layer 20 excludes the
-## mirror from its own view. The extra pass is idle outside the sight lines
-## through the real doorways, even when the viewer is still close to the glass.
+## mirror from its own view. The extra pass is idle outside the viewing frustum.
 
 const CENTER := Vector3(5.788,1.523,3.376)
 const PANEL := Vector2(.42,.63)
 const MIRROR_LAYER := 1 << 19
-const TARGET_SIZE := Vector2i(320,480)
+var center:=CENTER
+var panel:=PANEL
+var portals:Array[Dictionary]=[]
+
+static func mount(host:Node3D, at:Vector3, size:Vector2, yaw:float=0.) -> void:
+	var glass:=new()
+	glass.center=at
+	glass.panel=size
+	glass.rotation.y=yaw
+	host.add_child(glass)
 
 var _view: SubViewport
 var _eye: Camera3D
@@ -16,9 +24,17 @@ var _surface: StandardMaterial3D
 
 func _ready() -> void:
 	name = "BathroomSilver"
-	position = CENTER
+	var apartment:=get_parent()
+	while apartment and not apartment.has_meta("tier_spec"):
+		apartment=apartment.get_parent()
+	if apartment:
+		var spec:Dictionary=apartment.get_meta("tier_spec")
+		if spec.bath.has_point(Vector2(center.x,center.z)):
+			portals.append(spec.links.hall_bath)
+			portals.append(spec.links.room_hall)
+	position = center
 	var plate := QuadMesh.new()
-	plate.size = PANEL
+	plate.size = panel
 	mesh = plate
 	layers = MIRROR_LAYER
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -32,11 +48,22 @@ func _ready() -> void:
 		set_process(false)
 	else:
 		_create_view()
+		# Soft fill from the vanity strip, confined to the face and clothing.
+		var fill:=OmniLight3D.new()
+		fill.name="VanityFill"
+		fill.position=Vector3(-panel.x*.29,panel.y*.29,.065)
+		fill.light_color=Color("ffe5d4")
+		fill.light_energy=.78
+		fill.light_specular=.18
+		fill.light_cull_mask=(1 << 17) | (1 << 18)
+		fill.omni_range=1.65
+		fill.omni_attenuation=.72
+		add_child(fill)
 
 func _create_view() -> void:
 	_view = SubViewport.new()
 	_view.name = "Reflection"
-	_view.size = TARGET_SIZE
+	_view.size = Vector2i(roundi(768.*panel.aspect()),768)
 	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_view.handle_input_locally = false
 	_view.gui_disable_input = true
@@ -45,44 +72,45 @@ func _create_view() -> void:
 	add_child(_view)
 	_eye = Camera3D.new()
 	_eye.name = "VirtualEye"
-	_eye.cull_mask = 1
+	_eye.cull_mask = 1 | (1 << 17) | (1 << 18)
 	_eye.keep_aspect = Camera3D.KEEP_HEIGHT
 	_view.add_child(_eye)
 	_eye.current = true
 	_surface.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_surface.albedo_color = Color(.89,.94,.92)
+	_surface.albedo_color = Color(.97,.99,.99)
+	_surface.metallic = 0.
 	_surface.albedo_texture = _view.get_texture()
 	_surface.uv1_scale = Vector3(-1,1,1)
 	_surface.uv1_offset = Vector3(1,0,0)
 
-func _seen_through(pupil: Vector3, split_x: float, z_min: float, z_max: float) -> bool:
-	if pupil.x >= split_x:
-		return true
-	var dx := split_x-pupil.x
-	var shallow := dx/(CENTER.x+.5*PANEL.x-pupil.x)
-	var deep := dx/(CENTER.x-.5*PANEL.x-pupil.x)
-	return lerpf(pupil.z,CENTER.z,shallow) >= z_min and lerpf(pupil.z,CENTER.z,deep) <= z_max
-
 func _visible_to(camera: Camera3D) -> bool:
-	var pupil := camera.global_position
-	if pupil.z < CENTER.z+.025 or not (camera.cull_mask & MIRROR_LAYER):
+	var pupil:=to_local(camera.global_position)
+	if pupil.z<.025 or pupil.length()>6. or not (camera.cull_mask & MIRROR_LAYER):
 		return false
-	if not _seen_through(pupil,5.23,3.48,4.30) or not _seen_through(pupil,3.95,3.35,4.30):
-		return false
-	# Frustum versus the whole rectangle, not merely its centre. Otherwise
-	# a thin visible sliver freezes while crossing the edge of the doorway.
-	for plane: Plane in camera.get_frustum():
-		var radius := (.5*PANEL).dot(Vector2(plane.normal.x,plane.normal.y).abs())
-		if plane.distance_to(CENTER) > radius+.002:
+	# Both bathroom portals are in constant-X walls. Reject the entire
+	# panel only when both of its edges miss a doorway on the same side.
+	var eye:=camera.global_position
+	for portal in portals:
+		if eye.x>=portal.at: continue
+		var distance:=global_position.x-eye.x
+		var fraction:float=portal.at-eye.x
+		var a:=lerpf(eye.z,global_position.z,fraction/(distance+.5*panel.x))
+		var b:=lerpf(eye.z,global_position.z,fraction/(distance-.5*panel.x))
+		if maxf(a,b)<portal.from or minf(a,b)>portal.to: return false
+	for plane:Plane in camera.get_frustum():
+		var normal:=global_basis.transposed()*plane.normal
+		var radius:=(.5*panel).dot(Vector2(normal.x,normal.y).abs())
+		if plane.distance_to(global_position)>radius+.002:
 			return false
 	return true
 
 func _project(pupil: Vector3) -> void:
-	var depth := pupil.z-CENTER.z
-	var reflected := pupil - Vector3.BACK*(2.*depth)
-	var offset := Vector2(pupil.x-CENTER.x,CENTER.y-pupil.y)
-	_eye.global_transform = Transform3D(Basis(Vector3.LEFT,Vector3.UP,Vector3.FORWARD),reflected)
-	_eye.set_frustum(PANEL.y,offset,depth,12.)
+	# Work in glass coordinates. The 15th-floor vanity faces south-to-north.
+	var local:=to_local(pupil)
+	var reflected:=to_global(Vector3(local.x,local.y,-local.z))
+	var offset:=Vector2(local.x,-local.y)
+	_eye.global_transform=Transform3D(global_basis*Basis(Vector3.UP,PI),reflected)
+	_eye.set_frustum(panel.y,offset,local.z,16.)
 
 func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()

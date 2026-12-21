@@ -49,6 +49,7 @@ func _vanity():
 	var m:=Vector3(4.799,1.481,4.072)
 	c.box(n,m,Vector3(.623,.814,.037),"hi_frame",.046,Basis.IDENTITY,4)
 	c.box(n,m-Vector3.BACK*.023,Vector3(.566,.755,.012),"hi_nickel",.039,Basis.IDENTITY,3)
+	preload("res://apartment_preview/shell/mirror.gd").mount(n,m-Vector3.BACK*.031,Vector2(.548,.723),PI)
 	for delta:float in [-.298,.298]:
 		c.box(n,m+Vector3(delta,.002,-.026),Vector3(.009,.710,.005),"hi_diffuser",.0022)
 

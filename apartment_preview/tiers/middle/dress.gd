@@ -237,7 +237,6 @@ func _vanity() -> void:
 		c+Vector3(0,.184,-.081),c+Vector3(0,.159,-.075)],.0103,"chrome",STEEL,13,5)
 	var m:=Vector3(a.x,1.544,2.590)
 	box(m,Vector3(.593,.568,.021),"oak",OAK,.009)
-	panel(m+FRONT*.012,RIGHT*.556,-UP*.526,"mirror_plain")
 	collider("Vanity",a,Vector3(.705,.421,.424))
 
 func _towels() -> void:

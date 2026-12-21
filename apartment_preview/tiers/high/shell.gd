@@ -206,4 +206,4 @@ func _architecture():
 	# Mirror lining ties the foyer to the room without a fake wide shot.
 	# Its separately placed bronze channels read correctly in all lighting.
 	c.box(fittings,Vector3(3.14,1.558,3.384),Vector3(.022,1.38,.67),"hi_frame",.012,Basis.IDENTITY,2)
-	c.box(fittings,Vector3(3.155,1.558,3.384),Vector3(.010,1.31,.602),"hi_nickel",.009,Basis.IDENTITY,2)
+	preload("res://apartment_preview/shell/mirror.gd").mount(self,Vector3(3.161,1.558,3.384),Vector2(.602,1.31),PI*.5)

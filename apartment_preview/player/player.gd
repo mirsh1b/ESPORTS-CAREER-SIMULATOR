@@ -188,6 +188,7 @@ func _ready() -> void:
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	# 19 is the first-person body; 20 is the bathroom silver. External
 	# composition cameras and the mirror can omit the former independently.
+	camera.set_cull_mask_value(18,false) # Reflected head and neck
 	camera.set_cull_mask_value(19,true)
 	camera.set_cull_mask_value(20,true)
 	add_child(camera)

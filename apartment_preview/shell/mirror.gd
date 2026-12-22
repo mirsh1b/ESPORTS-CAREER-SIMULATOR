@@ -51,9 +51,9 @@ func _ready() -> void:
 		# Soft fill from the vanity strip, confined to the face and clothing.
 		var fill:=OmniLight3D.new()
 		fill.name="VanityFill"
-		fill.position=Vector3(-panel.x*.29,panel.y*.29,.065)
+		fill.position=Vector3(-panel.x*.38,panel.y*.46,.055)
 		fill.light_color=Color("ffe5d4")
-		fill.light_energy=.78
+		fill.light_energy=.39
 		fill.light_specular=.18
 		fill.light_cull_mask=(1 << 17) | (1 << 18)
 		fill.omni_range=1.65
@@ -104,6 +104,17 @@ func _visible_to(camera: Camera3D) -> bool:
 			return false
 	return true
 
+# Select a render target near the projected height. Hysteresis prevents
+# repeated reallocations while idle breathing straddles a threshold.
+func _resolution(camera:Camera3D) -> void:
+	var edge:=global_basis.y*panel.y*.5
+	var height:=camera.unproject_position(global_position+edge).distance_to(
+		camera.unproject_position(global_position-edge))
+	var pixels:=_view.size.y
+	if height>pixels*.89 or height<pixels*.36:
+		var target:=768 if height>342. else (384 if height>171. else 192)
+		if target!=pixels: _view.size=Vector2i(roundi(target*panel.aspect()),target)
+
 func _project(pupil: Vector3) -> void:
 	# Work in glass coordinates. The 15th-floor vanity faces south-to-north.
 	var local:=to_local(pupil)
@@ -120,6 +131,7 @@ func _process(_delta: float) -> void:
 		return
 	if _view == null:
 		_create_view()
+	_resolution(camera)
 	_project(camera.global_position)
 	if _view.render_target_update_mode != SubViewport.UPDATE_WHEN_VISIBLE:
 		_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE

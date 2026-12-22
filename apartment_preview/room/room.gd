@@ -29,6 +29,12 @@ func _finish_interior(id:StringName) -> void:
 	var details:=preload("res://apartment_preview/room/interior_details.gd").new()
 	details.tier=id
 	details.assemble(self,_mats,"InteriorDetails",4251)
+	var vanity:=preload("res://apartment_preview/room/vanity.gd").new()
+	vanity.tier=id
+	vanity.assemble(self,_mats,"VanityDetails",4261)
+	var dining:=preload("res://apartment_preview/room/breakfast_details.gd").new()
+	dining.tier=id
+	dining.assemble(self,_mats,"BreakfastDetails",4271)
 
 func _ready() -> void:
 	_mats.prepare()

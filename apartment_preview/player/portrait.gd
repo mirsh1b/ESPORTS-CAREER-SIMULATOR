@@ -4,8 +4,9 @@ extends Node3D
 const MODEL = preload("res://apartment_preview/player/portrait.glb")
 const LAYER := 1 << 17
 var head:Node3D
-var neck:=MeshInstance3D.new()
+var neck:MeshInstance3D
 var eyes:Array[MeshInstance3D]=[]
+var irises:Array[MeshInstance3D]=[]
 var turn:=0.0
 var pitch:=0.0
 var first:=true
@@ -16,6 +17,9 @@ func _ready() -> void:
 	for part:MeshInstance3D in head.find_children("*","MeshInstance3D",true,false):
 		part.layers=LAYER
 		if part.name.begins_with("Eye"): eyes.append(part)
+		if part.name.begins_with("Iris"):
+			eyes.append(part)
+			irises.append(part)
 	var skin:=StandardMaterial3D.new()
 	skin.albedo_color=Color("c68a6e")
 	skin.roughness=.68
@@ -24,6 +28,7 @@ func _ready() -> void:
 	tube.bottom_radius=.064
 	tube.height=1.
 	tube.material=skin
+	neck=MeshInstance3D.new()
 	neck.mesh=tube
 	neck.layers=LAYER
 	add_child(neck)
@@ -46,5 +51,11 @@ func follow(collar:Vector3, eye:Vector3, angles:Vector3, time:float, delta:float
 		neck.transform=Transform3D(Basis(right,axis,right.cross(axis).normalized()),(top+base)*.5)
 	var phase:=fposmod(time,7.3)
 	var blink:=minf(absf(phase-3.1),absf(phase-6.94))
+	var openness:=smoothstep(.012,.098,blink)
+	var glance:=.0009*sin(time*1.72)+.00045*sin(time*3.13)
+	var dx:=clampf(.012*wrapf(angles.y-turn,-PI,PI)+glance,-.003,.003)
+	var dy:=clampf(.009*(angles.x-pitch),-.0017,.0017)
 	for part in eyes:
-		part.scale.y=lerpf(.04,1.,smoothstep(.012,.098,blink))
+		part.scale.y=lerpf(.04,1.,openness)
+	for iris in irises:
+		iris.position=Vector3(dx,dy*openness,.0)

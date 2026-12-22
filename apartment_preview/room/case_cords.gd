@@ -15,7 +15,7 @@ const SPAN := 8
 const SIDES := 7
 const CURVES := 5
 const BUDGET := [1.73,1.61,1.61]
-var rig:=Skeleton3D.new()
+var rig:Skeleton3D
 var _skin:=Skin.new()
 var _last:=Transform3D.IDENTITY
 var rest:=Transform3D.IDENTITY
@@ -25,6 +25,8 @@ var _body_fade:StandardMaterial3D
 var _plate_fade:StandardMaterial3D
 
 func populate() -> void:
+	# The premium desk has its own PC and never assembles this cable run.
+	rig=Skeleton3D.new()
 	rig.name="Slack"
 	root.add_child(rig)
 	# Installed cable guides on the reverse side of the overhead divider.

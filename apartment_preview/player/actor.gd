@@ -50,7 +50,6 @@ var _elapsed := 0.
 var _work := 0.
 var _work_t := 0.
 var _hand_desk := 0.
-var _arm_sweep := 0.
 var _tap := Vector4.ZERO
 var _mouse := 0.
 var _using_fridge := false
@@ -113,7 +112,6 @@ func _stage_weights(kind:String,phase:String,t:float) -> void:
 	_desk = 0.
 	_hand_desk = 0.
 	_at_bed = 0.
-	_arm_sweep = 0.
 	_desk_transition = phase in ["stand","sit"] and _station.get("id","")=="desk"
 	if kind=="desk":
 		_desk = 1.
@@ -123,7 +121,6 @@ func _stage_weights(kind:String,phase:String,t:float) -> void:
 	elif _desk_transition:
 		_desk = desk_motion.kin
 		_hand_desk = desk_motion.arm
-		_arm_sweep = sin(PI*_hand_desk)
 	elif phase=="stand" and _station.get("id","")=="bed":
 		_at_bed = bed_motion.amount
 	elif phase=="lie" and t>0.:
@@ -168,6 +165,10 @@ func _posture() -> void:
 		# The back of the trousers rests on the foam. Keep the hips over
 		# the front of the loaded seat; lean across the planted hand on
 		# departure so the sweater clears the rising backrest.
+		if _desk_transition:
+			hips.y-=desk_motion.compression
+			upper.y-=desk_motion.compression*.86
+			upper+=_fixture.basis*Vector3(-.011,0,.016)*desk_motion.brace
 		hips.y += .011
 		_waist = _waist.lerp(hips,_desk)
 		_collar = _collar.lerp(upper,_desk)
@@ -269,8 +270,9 @@ func _arm(pieces:Dictionary,n:float) -> void:
 	var angle := Basis(dorsal.cross(palm_z).normalized(),dorsal,palm_z)
 	var finger_curl := .325+.045*_speed_weight*sin(_gait*n-.55)
 	var plant := 0.
-	if _hand_desk>0. or _desk>0.:
-		var reach := _hand_desk
+	if _desk_transition or _hand_desk>0. or _desk>0.:
+		var reach := desk_motion.hand_progress(n>0.) if _desk_transition else _hand_desk
+		var sweep:=sin(PI*reach) if _desk_transition else 0.
 		var k:Vector3 = _station.get("keyboard",_station.target)
 		var m:Vector3 = _station.get("mouse",_station.target)
 		var typing := _work*reach
@@ -292,11 +294,11 @@ func _arm(pieces:Dictionary,n:float) -> void:
 		var strike := _mouse if n>0. else maxf(maxf(_tap.x,_tap.y),maxf(_tap.z,_tap.w))
 		var lift := .00027*typing*(1.+sin(_work_t*3.4+n))*(1.-smoothstep(0.,.47,strike))
 		desk_wrist.y += lift
-		wrist = wrist.lerp(desk_wrist,reach) + _fixture.basis*Vector3(.002,.134,.021*n)*_arm_sweep
+		wrist = wrist.lerp(desk_wrist,reach) + _fixture.basis*Vector3(.002,.134,.021*n)*sweep
 		if n>0.:
 			var inv:=_fixture.affine_inverse()
 			wrist += _fixture.basis*PcHands.clearance(inv*wrist,inv*desk_wrist,reach,typing)
-		elbow = elbow.lerp(desk_elbow,reach) + _fixture.basis*Vector3(.005,.102,-.019*n)*_arm_sweep
+		elbow = elbow.lerp(desk_elbow,reach) + _fixture.basis*Vector3(.005,.102,-.019*n)*sweep
 		var sit_orientation := _fixture.basis*desk_frame.basis*Basis(Vector3.BACK,desk_roll)
 		angle = angle.slerp(sit_orientation,reach)
 		finger_curl = lerpf(finger_curl,0.,reach)

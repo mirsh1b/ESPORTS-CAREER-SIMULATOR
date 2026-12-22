@@ -15,6 +15,7 @@ var kin := 0.
 var arm := 0.
 var chair := 0.
 var brace := 0.
+var compression:=0.
 var released := 0.
 var clock := 0.
 var departing := false
@@ -88,7 +89,24 @@ func sample(t:float,breath:float) -> void:
 		arm = Poses.span(.299,.985,t)
 		chair = Poses.span(.575,.945,t)
 		brace = Poses.span(.21,.435,t)-Poses.span(.673,.878,t)
+	# The moving column follows the seat, then the upper body catches up.
+	# Each pulse has zero velocity at both ends, including interrupted turns.
+	if departing:
+		compression=.006*pressure(.079,.184,.302,t)
+	else:
+		compression=.011*pressure(.634,.753,.864,t)-.003*pressure(.759,.846,.972,t)
+	eye.y-=compression*.71
+	angles.z+=compression*.26
 	released = end
+
+static func pressure(a:float,b:float,c:float,t:float) -> float:
+	return Poses.span(a,b,t)-Poses.span(b,c,t)
+
+func hand_progress(right:bool) -> float:
+	# Leave the support palm pinned while the mouse hand clears the edge.
+	if departing:
+		return 1.-Poses.span(.029 if right else .088,.681 if right else .765,clock)
+	return Poses.span(.285 if right else .351,.917 if right else .985,clock)
 
 func _tilt(p:float,y:float,r:float) -> Vector3:
 	return Vector3(deg_to_rad(p),deg_to_rad(y),deg_to_rad(r))
@@ -99,9 +117,11 @@ func _tilt(p:float,y:float,r:float) -> Vector3:
 func table_hand(h:Node3D,wrist:Vector3,elbow:Vector3,rotation:Basis) -> Array:
 	var load := Poses.span(.57,.975,brace)
 	var forearm_rise := sin(PI*brace)
+	var load_shift:=pressure(.108,.256,.474,clock) if departing else pressure(.423,.636,.758,clock)
 	var planted := _brace_wrist+Vector3.UP*(.0028*(1.-load))
 	var w := wrist.lerp(planted,brace)+_frame.basis*Vector3(-.009,.086,.013)*forearm_rise
 	var e := elbow.lerp(_brace_elbow,brace)+_frame.basis*Vector3(-.018,.060,.013)*forearm_rise
+	e+=_frame.basis*Vector3(.007,-.021,.014)*load_shift*load
 	h.table_press(Poses.span(.03,.944,brace))
 	return [w,e,rotation.slerp(_brace_frame,brace).orthonormalized()]
 

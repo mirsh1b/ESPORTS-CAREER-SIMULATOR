@@ -1,5 +1,6 @@
 """Run from the project root with blender -b -t 2 -P tools/build_apartment_portrait.py."""
 import math
+import random
 from pathlib import Path
 import bpy
 import bmesh
@@ -15,7 +16,7 @@ def material(rgb):
         m.use_nodes = True
         bsdf = m.node_tree.nodes.get('Principled BSDF')
         bsdf.inputs['Base Color'].default_value = [pow(v / 255, 2.2) for v in bytes.fromhex(rgb)] + [1]
-        bsdf.inputs['Roughness'].default_value = .58
+        bsdf.inputs['Roughness'].default_value = .82 if rgb in ('32262a','423032','38282c','483435') else .65
         materials[rgb] = m
     return materials[rgb]
 
@@ -54,6 +55,16 @@ def loft(name, color, levels, count=36):
                 return math.copysign(abs(v)**power, v)
             ring.append((x+w*signed(math.sin(angle)), y-d*signed(math.cos(angle)), z))
         rings.append(ring)
+    # Sculpt the eye sockets, cheekbones, smile plane and brow into the skin.
+    if name == 'Portrait' and color == 'd99d7b' and count == 80:
+        def relief(x,y,z):
+            def bell(cx,cz,w,h):
+                return math.exp(-((abs(x)-cx)/w)**2-((z-cz)/h)**2)
+            front=max(0,min(1,(-y-18)/30))
+            return (x,y+front*(4*bell(31,0,18,11)-2*bell(39,-24,18,14)
+                              -3*bell(27,16,19,10)-2.5*bell(0,-54,22,17)
+                              -3*bell(0,-15,10,26)),z)
+        rings = [[relief(*pt) for pt in ring] for ring in rings]
     surface(name, color, rings)
 
 
@@ -78,10 +89,11 @@ def strand(color, path, name="Portrait", n=10):
 skin, warm, hair, ink = 'd99d7b','bb785e','32262a','241e27'
 loft("Portrait", skin, [
     (-102,0,-41,12,17,.85),(-99,0,-36,27,34,.86),(-90,0,-23,41,48,.85),
-    (-74,0,-9,54,60,.78),(-54,0,0,61,72,.80),(-31,0,6,69,76,.78),
+    (-74,0,-9,54,60,.78),(-64,0,-4,58,66,.8),(-54,0,0,61,71,.80),
+    (-42,0,3,65,73,.8),(-31,0,6,69,76,.78),(-22,0,7,71,76,.78),
     (-16,0,7,72,76,.8),(-4,0,8,72,74,.81),(6,0,8,72,75,.82),
     (17,0,8,73,80,.82),(41,0,10,74,79,.87),(68,0,11,65,68,.95),
-    (88,0,11,43,48,1),(96,0,9,10,12,1)],64)
+    (88,0,11,43,48,1),(96,0,9,10,12,1)],80)
 loft("Portrait",skin,[(-41,0,-69,5,4,1),(-36,0,-73,11,11,.85),(-31,0,-76,10,14,.9),
     (-26,0,-76,8,13,1),(-8,0,-67,6,10,1),(14,0,-66,10,6,1)])
 for s in (-1,1):
@@ -95,14 +107,23 @@ for s in (-1,1):
     stroke(hair,[(13,-72,14,1,1),(17,-72,16,3,2),(34,-68,20,4.2,3),(44,-63,19,3,3),(54,-55,13,.4,.6)])
     name='Eye'+('Left' if s<0 else 'Right')
     oval('ecd9c9',(s*31,-63,-1),(15.8,5.1,6.6),name)
-    oval('3b2926',(s*30,-67,-1),(6.6,2,6.6),name)
+    # Independent iris assemblies follow gaze without moving the sclera.
+    name="Iris"+name[3:]
+    oval('3b2926' ,(s*30,-67,-1),(6.6,2,6.6),name)
     oval('97623d',(s*30,-68,-2),(5,1.5,4.8),name)
     oval('191925',(s*30,-69,-1),(3.8,1,4.5),name)
     oval('fff9ec',(s*30-1.6,-70,1.1),(1.4,.7,1.4),name,12)
+    # Fine brow hairs and lid creases break the solid eyebrow silhouette.
+    for i in range(8):
+        x=16+i*4.6
+        z=14+6*math.sin(math.pi*i/8)
+        y=-74+.005*x*x
+        stroke('423032',[(x,y,z-1,.55,.72),(x+3,y,z+2,.45,.6),(x+6,y+.5,z+3,.1,.1)])
+    stroke('a45d4e',[(16,-67,3,.2,.3),(26,-69,9,.7,.8),(37,-67,9,.7,.8),(46,-62,5,.3,.3)])
     stroke(ink,[(15,-67,-1,.3,1),(22,-68,4,1.3,1.3),(32,-68,5.4,1.6,1.6),(42,-66,4,1.6,1.6),(50,-60,1,.4,.6)])
     stroke(warm,[(17,-66,-3,.3,.5),(28,-67,-7,1,1.3),(40,-65,-6,.8,1),(47,-61,0,.4,.8)])
-    for x,z in [(41,-20),(48,-18),(47,-23),(51,-21)]:
-        oval('b4765d',(s*x,-70*pow(1-pow(x/72,2.5),.4)+1,z),(.85,1,.7),n=8)
+    for x,z in [(40,-20),(46,-17),(47,-23),(51,-21),(36,-19),(44,-25)]:
+        oval('b4765d',(s*x,5-76*pow(1-pow(x/72,2.5),.4),z),(.85,1,.7),n=8)
     # Padded headphones with concentric alloy shells and a slim signal strip.
     for x,r,d,h,col in [(79,12,36,45,'211f2a'),(91,9,34,41,'3d4452'),
                         (98,5,29,33,'171e29'),(102,3,22,25,'337578'),(104,3,19,22,'273342')]:
@@ -115,19 +136,34 @@ strand('c4786c',[(-18,-68,-56,.2,.4),(-9,-72,-59,2,2),(0,-73,-60,2.5,2),(10,-72,
 strand('673c3b',[(-21,-68,-54,.4,.7),(-10,-74,-56,.7,.9),(0,-75,-57,.9,1),(10,-74,-56,.8,1),(22,-68,-52,.6,.7)])
 loft("Portrait",hair,[(-59,0,47,38,31,1),(-34,0,37,66,59,1),(3,0,28,76,71,.84),
     (31,0,10,80,87,.9),(64,0,11,80,88,1),(87,0,12,67,70,1),(103,0,12,43,40,1),(110,0,8,9,10,1)])
+rng=random.Random(137)
 for i in range(14):
     x=-73+i*11
-    z=26+12*math.sin(i*1.35)+abs(x)*.13
+    z=30+13*math.sin(i*1.35)+abs(x)*.12
     y=-82+x*x*.0052
-    shift=24 if x<22 else -15
+    shift=(30 if x<22 else -18)+rng.uniform(-5,5)
     strand([hair,'423032','38282c','483435'][i%4],[
         (x*.47+shift,-5,89,9,11),(x*.72+shift,-39,94-abs(x)*.28,18,23),
         (x+shift*.5,y+5,67-abs(x)*.18,15,17),(x,y-2,z+14,10,10),
         (x-shift*.4,y+2,z,.4,.6)],n=14)
+    # Small tapered flyaways trace each swept lock, with varying lengths.
+    for j in range(3):
+        q=x+rng.uniform(-6,6)
+        tip=z+rng.uniform(-6,8)
+        strand(['423032','594038','32262a'][j],[
+            (q*.63+shift,-49,92-abs(q)*.21,.4,.4),
+            (q+shift*.52,y-12,65-abs(q)*.15,1.8,1.3),
+            (q,y-12,tip+13,1.1,.9),(q-shift*.45,y,tip,.08,.08)],n=6)
 for s in (-1,1):
+    for k in range(3):
+        stroke_x=s*(94+k*.45)
+        strand('64d5bf',[(stroke_x,-29,-24+k*8,1,1),(stroke_x,-31,-18+k*8,1,1)])
     strand(hair,[(s*57,-26,64,16,23),(s*67,-29,36,12,21),(s*69,-28,5,6,11),(s*66,-26,-16,1,3)])
 strand('2e3948',[(96,-19,-25,3,3),(94,-61,-50,2,2),(80,-92,-60,2,2),(51,-110,-59,2,2)])
 oval('202837',(47,-110,-59),(12,6,7))
+for j in range(4):
+    x=43+j*3
+    strand('3d4452',[(x,-115,-63,.6,.7),(x,-116,-59,.8,.8),(x,-115,-55,.6,.7)],n=6)
 for name, objects in parts.items():
     bpy.ops.object.select_all(action='DESELECT')
     for o in objects:

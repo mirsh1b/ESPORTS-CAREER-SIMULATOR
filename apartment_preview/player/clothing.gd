@@ -97,7 +97,7 @@ func _tailor(kind:String) -> ArrayMesh:
 	var texcoords := PackedVector2Array()
 	var indices := PackedInt32Array()
 	var loops:Array = SHAPES[kind]
-	var count := 36 if kind in ["thigh","calf"] else (40 if kind == "pullover" else 24)
+	var count := 36 if kind in ["thigh","calf"] else (72 if kind == "pullover" else 24)
 	var radius_uv := 2.45 if kind == "pullover" else 1.53
 	var rows := loops.size()
 	var tint:Color = TONES[kind]
@@ -127,8 +127,14 @@ func _tailor(kind:String) -> ArrayMesh:
 			if kind=="pullover":
 				var shoulder:=smoothstep(.79,.98,along+.09*absf(cos(a)))
 				base_color=tint.lerp(Color("355b69"),shoulder)
-				if j in [17,18]: base_color=Color("69c7b5")
-				elif j in [23,24]: base_color=Color("4a8687")
+				# Separate shoulder yoke, centre zip and two woven chevrons.
+				var front:=sin(a)>0.
+				if j in [17,18]: base_color=Color("43847e")
+				if front and j>=7 and j<=18 and k==count/4:
+					base_color=Color("111725")
+				elif front and j in [15,16,17] and k-(1 if j==16 else 0) in [22,24]:
+					base_color=Color("cbecdc")
+				if j in [23,24]: base_color=Color("4a8687")
 				elif j>18 or j<5: base_color=Color("192333")
 			elif kind=="arm":
 				base_color=tint.lerp(Color("355b69"),smoothstep(.7,.95,along))

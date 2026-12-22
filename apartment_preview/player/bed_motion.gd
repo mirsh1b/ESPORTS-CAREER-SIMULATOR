@@ -194,6 +194,17 @@ func update(progress:float,rising:bool,station:Dictionary,look_yaw:float) -> voi
 		attitude.y += 39.5*twist
 	else:
 		attitude.y += 11.*twist
+	# The pelvis loads the near edge before the shoulders settle.
+	# The opposite shoulder leads when pushing up from the pillow.
+	var contact:=Poses.span(1.05,1.255,t)-Poses.span(1.255,1.56,t)
+	var transfer:=Poses.span(1.53,2.1,t)-Poses.span(2.1,2.72,t)
+	if rising:
+		attitude.x-=4.2*contact
+		attitude.z-=2.2*transfer
+	else:
+		attitude.x-=1.9*contact
+		trunk[0].y-=.009*contact
+	attitude.z+=1.55*contact
 	var frame := Basis.from_euler(attitude*DEG)
 	waist = trunk[0]
 	waist.y += .015*(Poses.span(.75,1.227,t)-Poses.span(1.58,2.17,t))
@@ -297,7 +308,8 @@ func _load(room:Node,t:float,pillow_weight:float) -> void:
 	var shift := Poses.span(1.59,2.39,t)
 	var shoulders := waist.lerp(collar,.62)
 	loads.resize(8)
-	loads[0] = Vector3(waist.x,seated*(.053-.012*shift),waist.z)
+	var rebound:=Poses.span(1.05,1.255,t)-Poses.span(1.255,1.56,t)
+	loads[0] = Vector3(waist.x,seated*(.053-.012*shift+(.003 if _rising else .009)*rebound),waist.z)
 	loads[1] = Vector3(shoulders.x,.034*back,shoulders.z)
 	for i in 2:
 		var begin := 1.060 if i==0 else 1.216
@@ -393,6 +405,10 @@ func _arm(i:int,t:float) -> void:
 		elbow.y = maxf(elbow.y,.567)
 	var curl := lerpf(.32,.08,Poses.span(.12,.99,t))
 	curl += (.061 if i==0 else .017)*Poses.span(1.65,2.16,t)
+	# Relax fingers independently as each hand leaves the mattress.
+	var release:=1.52 if i==0 else 2.45
+	var flex:=Poses.span(release,release+.19,t)-Poses.span(release+.19,release+.50,t)
+	curl+=.13*flex*(1.-_plant[i])
 	arms[i] = [wrist,elbow,_basis[i],curl,_plant[i]]
 
 static func _joint(a:Vector3,b:Vector3,upper:float,lower:float,bend:Vector3,soft:bool=false) -> Vector3:

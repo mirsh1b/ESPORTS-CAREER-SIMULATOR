@@ -149,10 +149,84 @@ func payouts() -> void:
 	var flags:=Batch.run(owners.keys(),[Batch.PROFILES,owners,{rows[0].id:true},{rows[1].id:true},{rows[2].id:true},0,10])
 	check(flags==PackedFloat64Array([0,0,0,1,1,1,1,1,1,1]),"job and alias guard")
 
+func dm_publication() -> void:
+	for archived in [false,true]:
+		var expected:={"career_seasons":{"old":{"npc_a":{}}}}
+		if archived:
+			var awards:=DM.CareerDM.award_state(expected,5)
+			awards.archive[str(DM.CareerDM.month(expected,5))]={}
+		var actual:=expected.duplicate(true)
+		var publication:=DM.CareerDM.Publication.new()
+		for i in 12:
+			var p:={"id":"npc_%04d"%(i%6),"weapon":"AK","joined_at":120}
+			DM.CareerDM.record(expected,p,"map",5,15,[13,12,4],12,50.0,[12.0,12.5],i>0)
+			DM.CareerDM.record(actual,p,"map",5,15,[13,12,4],12,50.0,[12.0,12.5],i>0,false,publication)
+			check(var_to_bytes(expected)==var_to_bytes(actual),"ordered DM publication "+str([archived,i]))
+			if i==0: check(not publication.opened,"ineligible sample cannot open season")
+		check(actual.career_profiles.npc_0000.total==[30,26,24,8],"DM lifetime counters")
+		check(actual.career_seasons.is_empty()==archived,"archived DM season stays closed")
+
+func queue_and_retention() -> void:
+	var entries:={"a":{"since":15,"until":99},"b":{"since":14,"until":15},"c":{"since":16,"until":20},"d":{"since":0,"until":15},"e":{"since":12,"until":65}}
+	var params:=[Batch.QUEUE_PRUNE,entries,{"b":true},{"e":true},15]
+	check(Batch.run(entries.keys(),params)==PackedFloat64Array([5,-2,3,4,-5]),"ordered queue removals, busy before expiry")
+	entries.a.until="99"
+	check(Batch.run(entries.keys(),params).is_empty(),"malformed queue replay")
+	var rows:=people(5)
+	var members: Array=[]
+	var lookup: Dictionary={}
+	for p in rows:
+		members.append({"id":p.id})
+		lookup[p.id]=p
+	var c:={"day":5,"living_world":{"personal_clock_day":5},"clock_faceit_v2":true}
+	var dm_hits:=0
+	var queue_hits:=0
+	for minute in [15,480,750,1065,1110,1380]:
+		var inputs:=Queue._scan_inputs(c,5,minute,true)
+		var guards:=inputs.guards.duplicate()
+		var busy:={rows[1].id:true}
+		guards[4]=busy
+		var retained:=Batch.run(members,[Batch.DM_RETAIN,5,minute,guards,0,64,lookup])
+		var wave:=Activity.ranked_window(5,minute)
+		var known:=Batch.run(rows,[Batch.VOLUNTEERS,0,64,5,minute,{},{},lookup,{},{},{},Activity.Athlete.DATA,wave.time_factor,Activity.LifeTime.map_minutes(25),inputs.guards])
+		check(retained.size()==64 and known.size()==129,"complete packets")
+		if retained.size()!=64 or known.size()!=129: return
+		check(retained[1]==-1,"FACEIT owner stays guarded")
+		for i in rows.size():
+			var p: Dictionary=rows[i]
+			if retained[i]>=0:
+				dm_hits+=1
+				check((retained[i]==1)==DM.dm_available(c,p,5,minute,busy,false,inputs.fixtures),"DM retention "+str([p.id,minute]))
+			var marker:=int(known[2*i+2])
+			if marker in [-3,-4]:
+				queue_hits+=1
+				check((marker==-3)==Queue._can_play(c,p,5,minute,inputs),"known owner "+str([p.id,minute]))
+	check(dm_hits>0 and queue_hits>0,"native eligibility coverage")
+	print("MAX owner checks DM=",dm_hits," FACEIT=",queue_hits)
+
+func duel_tasks() -> void:
+	var rows:=people(5)
+	var tasks: Array=[]
+	var reference: Array=[]
+	for i in 32:
+		var mode: String=Aim.MODES[i%3]
+		var seed_value:=991*i-1000
+		var a: Dictionary=rows[i*2]
+		var b: Dictionary=rows[i*2+1]
+		tasks.append(Aim._prepare_duel(a,b,mode,seed_value))
+		reference.append(Aim.simulate(a,b,mode,seed_value))
+	var execute:=func(i: int): Aim._run_duel_task(tasks[i])
+	await Scheduler.run_cooperative(execute,tasks.size(),4,self,Scheduler.WORLD,"AIM parity")
+	for i in tasks.size():
+		check(not reference[i].is_empty() and var_to_bytes(tasks[i].result)==var_to_bytes(reference[i]),"AIM score and timeline "+str(i))
+
 func _run() -> void:
 	Batch.trace=true
 	for day in [1,2,5,7]: admissions(day)
 	payouts()
+	dm_publication()
+	queue_and_retention()
+	await duel_tasks()
 	var rows:=people(5)
 	var entries: Dictionary={}
 	for p in rows: entries[p.id]={"since":1110,"until":1160}
@@ -162,7 +236,7 @@ func _run() -> void:
 		for row in rows:
 			var expected:=Queue.compatible_pool(entries,rows.filter(func(p): return p.id!=row.id),row.elo,250,1140)
 			check(index.pool(row,250,0)==expected,"mutual radius")
-	for op in range(Batch.VOLUNTEERS,Batch.DM_LOAD+1):
+	for op in range(Batch.VOLUNTEERS,Batch.QUEUE_PRUNE+1):
 		check(Batch.receipts[op]>0,"missing native operation %d"%op)
 		check(Batch.run([],[op]).is_empty(),"malformed packet")
 	for limit in [1,4]:

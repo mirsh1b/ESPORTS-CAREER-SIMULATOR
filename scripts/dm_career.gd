@@ -26,7 +26,9 @@ static func blank() -> Array:
 
 static func add(a: Array,count: Array,minutes: int) -> void:
 	a[0]=int(a[0])+minutes
-	for i in range(3): a[i+1]=int(a[i+1])+int(count[i])
+	a[1]=int(a[1])+int(count[0])
+	a[2]=int(a[2])+int(count[1])
+	a[3]=int(a[3])+int(count[2])
 
 static func month(s: Dictionary,day: int) -> int:
 	if int(s.get("career_month_day",-1))!=day:
@@ -55,7 +57,8 @@ static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,
 	if not s.get("career_profiles") is Dictionary: s["career_profiles"]={}
 	var profiles: Dictionary=s["career_profiles"]
 	var profile: Dictionary=profiles.get(id,_EMPTY_READ)
-	if profile.is_empty(): profile={"since":day,"total":blank(),"maps":{},"weapons":{},"sessions":0,"last_visit":"","last_day":day}
+	var fresh:=profile.is_empty()
+	if fresh: profile={"since":day,"total":blank(),"maps":{},"weapons":{},"sessions":0,"last_visit":"","last_day":day}
 	add(profile["total"],count,minutes)
 	var weapon:=str(p["weapon"])
 	# Same publication order and independently owned rows; avoid the two
@@ -72,14 +75,30 @@ static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,
 			profile["last_visit"]=visit
 	profile["last_day"]=day
 	profile["name"]=str(p.get("name",id))
-	profiles[id]=profile
+	if fresh: profiles[id]=profile
 
 static func _add_group(group: Dictionary,key: String,count: Array,minutes: int) -> void:
-	var value: Array=group[key] if group.has(key) else blank()
-	add(value,count,minutes)
-	group[key]=value
+	if not group.has(key): group[key]=blank()
+	add(group[key],count,minutes)
 
-static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,n: int,_opposition: float,rank_sample: Array = [],rank_eligible: bool = true,counts_posted: bool = false) -> void:
+# Private to one synchronous server settlement. Resolve only on the first
+# eligible sample so empty and archived days retain their original state.
+class Publication:
+	var opened:=false
+	var season: Variant
+
+static func _open_season(s: Dictionary,day: int) -> Variant:
+	migrate_rankings(s,day)
+	if day<int(s.get("ranking_started_day",day)): return null
+	var key := str(month(s,day))
+	if s.get("season_awards",{}).get("archive",{}).has(key): return null
+	if not s.get("career_seasons") is Dictionary: s["career_seasons"]={}
+	var seasons: Dictionary=s["career_seasons"]
+	if not seasons.has(key):
+		seasons[key]={}
+	return seasons[key]
+
+static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,n: int,_opposition: float,rank_sample: Array = [],rank_eligible: bool = true,counts_posted: bool = false,publication: Publication=null) -> void:
 	if minutes<=0 or n<2: return
 	var id := str(p.get("id",""))
 	if id.is_empty(): return
@@ -92,15 +111,15 @@ static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes
 	var exposure := float(rank_sample[1])
 	if contacts<0 or int(count[0])<0 or int(count[1])<0 or not is_finite(expected) or not is_finite(exposure): return
 	if expected<0.0 or expected>float(contacts)+0.00001 or exposure<0.0 or exposure>float(contacts)+0.00001: return
-	migrate_rankings(s,day)
-	if day<int(s.get("ranking_started_day",day)): return
-	var key := str(month(s,day))
-	if s.get("season_awards",{}).get("archive",{}).has(key): return
-	if not s.get("career_seasons") is Dictionary: s["career_seasons"]={}
-	var seasons: Dictionary=s["career_seasons"]
-	if not seasons.has(key):
-		seasons[key]={}
-	var season: Dictionary=seasons[key]
+	var season: Variant
+	if publication==null:
+		season=_open_season(s,day)
+	else:
+		if not publication.opened:
+			publication.season=_open_season(s,day)
+			publication.opened=true
+		season=publication.season
+	if season==null: return
 	var r: Dictionary=season.get(id,_EMPTY_READ)
 	if r.is_empty():
 		r={"name":str(p.get("name",id)),"total":blank(),"expected":0.0,"exposure":0.0,"rank_days":0}

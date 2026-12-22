@@ -109,10 +109,36 @@ struct Activity : faceit::Eligibility {
     }
 };
 
+// Signed one-based removals in insertion order. Busy owners leave without
+// a cooldown. Expirations keep the script's normal cooldown and journal.
+bool prune(void* rows,int n,void* args,Result& out){
+    if(length(args)!=5)return false;
+    auto entries=dict(array_at(args,1)),busy=dict(array_at(args,2)),preparing=dict(array_at(args,3));
+    int64_t now;
+    if(!entries||!busy||!preparing||!number(array_at(args,4),now))return false;
+    Key since("since"),until("until");
+    out.push_back(n);
+    for(int i=0;i<n;++i){
+        auto key=const_cast<void*>(array_at(rows,i));
+        if(type(key)!=STR||!has(entries,key))return false;
+        if(has(busy,key)||has(preparing,key)){
+            out.push_back(-1-i);
+            continue;
+        }
+        auto row=dict(dict_index(entries,key));
+        int64_t start,end;
+        if(!number(since.get(row),start)||!number(until.get(row),end))return false;
+        if(now<start||now>=end)out.push_back(1+i);
+    }
+    return true;
+}
+
+bool guards(Activity& a,Ptr inputs);
+
 // The caller disables this path for paid jobs. Preserve the native scan's
 // original roll words for ladder entries and every exceptional profile.
 bool volunteers(void* rows,int n,void* args,Result& out){
-    if(length(args)!=14||!queue(rows,n,args,out,true))return false;
+    if((length(args)!=14&&length(args)!=15)||!queue(rows,n,args,out,true))return false;
     auto athletes=dict(array_at(args,11));
     int64_t day,minute,horizon;
     double factor;
@@ -121,6 +147,9 @@ bool volunteers(void* rows,int n,void* args,Result& out){
        !number(array_at(args,13),horizon)||horizon<1||horizon>1440||out.size()>257)return false;
     Activity a;
     a.day=int(day);a.minute=int(minute);
+    bool check_known=length(args)==15;
+    if(check_known&&!guards(a,array_at(args,14)))return false;
+    auto entries=dict(array_at(args,7)),cooldown=dict(array_at(args,8));
     size_t write=1;
     for(size_t i=1;i<out.size();i+=2){
         int rolls=int(out[i+1]);
@@ -129,6 +158,13 @@ bool volunteers(void* rows,int n,void* args,Result& out){
             int intent=a.intent(p,athletes,rolls,factor,int(horizon));
             if(intent==0)continue;
             if(intent==1)rolls=-2;
+        }else if(check_known && out[i]>=0){
+            auto p=dict(array_at(rows,int(out[i])));
+            auto key=const_cast<void*>(a.id.get(p));
+            if(key && (has(entries,key)||has(cooldown,key))){
+                int online=a.check(p);
+                if(online>=0)rolls=online?-3:-4;
+            }
         }
         out[write++]=out[i];out[write++]=rolls;
     }

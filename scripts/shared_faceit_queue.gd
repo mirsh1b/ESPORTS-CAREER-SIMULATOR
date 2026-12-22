@@ -420,15 +420,26 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 	# Walk the queue once, not every player already in a LIVE room.
 	# Capture survivors in insertion order, before the first possible yield.
 	var entry_ids:=entries.keys()
-	for id in entry_ids:
-		if (busy.has(id) or preparing.has(id)) and not id in pending:
-			if journal: removals[id]=-1
-			else: entries.erase(id)
-			continue
-		var row = entries[id]
-		if not row is Dictionary or now<int(row.get("since",now+1)) or (now>=int(row.get("until",0)) and not id in pending):
-			if journal: removals[id]=STEP
+	var pruned:=PackedFloat64Array()
+	if pending.is_empty() and entry_ids.size()>=16 and SimBatch.enabled and SimBatch.world and SimBatch.clock_batches:
+		pruned=SimBatch.run(entry_ids,[SimBatch.QUEUE_PRUNE,entries,busy,preparing,now])
+	if not pruned.is_empty():
+		for i in range(1,pruned.size()):
+			var removal:=int(pruned[i])
+			var id: Variant=entry_ids[absi(removal)-1]
+			if journal: removals[id]=-1 if removal<0 else STEP
+			elif removal<0: entries.erase(id)
 			else: _leave_owner(s,str(id),now,STEP)
+	else:
+		for id in entry_ids:
+			if (busy.has(id) or preparing.has(id)) and not id in pending:
+				if journal: removals[id]=-1
+				else: entries.erase(id)
+				continue
+			var row = entries[id]
+			if not row is Dictionary or now<int(row.get("since",now+1)) or (now>=int(row.get("until",0)) and not id in pending):
+				if journal: removals[id]=STEP
+				else: _leave_owner(s,str(id),now,STEP)
 	if cleanup:
 		# Work, school, practice and restrictions can change between arrival
 		# ticks. Do not retain an unavailable player just because arrivals
@@ -549,6 +560,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				if later:
 					request.append(window.time_factor)
 					request.append(Activity.LifeTime.map_minutes(25))
+					request.append(inputs.guards)
 				selection=SimBatch.run(population,request)
 				if selection.is_empty():
 					request.resize(11 if sleep_check else 10)
@@ -593,7 +605,12 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				if existing: _leave_owner(s,id,now)
 				if tracked: observations[id]="BANNED"
 			else:
-				availability=Activity.ranked_status(c,person,day,minute,inputs.fixtures) if tracked else ("ONLINE" if _can_play(c,person,day,minute,inputs) else "BLOCKED")
+				if tracked:
+					availability=Activity.ranked_status(c,person,day,minute,inputs.fixtures)
+				else:
+					# Only known owners carry native online/offline markers.
+					var answer:=1.0 if rolls==-3 else (0.0 if rolls==-4 else -1.0)
+					availability="ONLINE" if _online(c,person,day,minute,inputs,answer) else "BLOCKED"
 				if availability!="ONLINE":
 					if existing: _leave_owner(s,id,now)
 					if tracked: observations[id]=availability

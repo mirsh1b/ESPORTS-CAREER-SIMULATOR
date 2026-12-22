@@ -219,7 +219,7 @@ struct Eligibility {
     }
 };
 
-bool online(void* rows,int n,void* args,Result& out){
+bool online(void* rows,int n,void* args,Result& out,bool dm=false){
     if(length(args)!=7 || !dictionary_size || nr_calendar::key_count!=4)return false;
     int64_t day,minute,first,last;
     if(!number(array_at(args,1),day)||day<1||day>10000000||
@@ -238,7 +238,13 @@ bool online(void* rows,int n,void* args,Result& out){
     if(!lookup && type(array_at(args,6))!=GDEXTENSION_VARIANT_TYPE_NIL)return false;
     out.reserve(last-first);
     for(int i=int(first);i<last;++i){
-        auto row=array_at(rows,i);
+        Ptr row=array_at(rows,i);
+        // DM passes server rows, FACEIT passes owner IDs or profiles.
+        if(dm){
+            if(!lookup)return false;
+            row=gate.id.get(dict(row));
+            if(!row)return false;
+        }
         auto p=dict(row);
         if(lookup){
             auto key=const_cast<void*>(row);
@@ -246,7 +252,7 @@ bool online(void* rows,int n,void* args,Result& out){
             auto id=gate.id.get(p);
             if(!id||!nr_calendar::equal(id,row))p=nullptr;
         }
-        out.push_back(p?gate.check(p):-1);
+        out.push_back(p?gate.check(p,dm):-1);
     }
     return true;
 }

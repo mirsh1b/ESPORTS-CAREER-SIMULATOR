@@ -91,7 +91,7 @@ bool match(void* rows,int n,void* args,Result& out){
 #include "npc_updates.inc"
 bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
     auto argc=length(args);
-    if(intent?(argc!=12&&argc!=14):(argc!=10&&argc!=11))return false;
+    if(intent?(argc!=12&&argc!=14&&argc!=15):(argc!=10&&argc!=11))return false;
     SleepGate sleep;auto pending=argc>=11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
@@ -398,6 +398,8 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==24)return clock_batch::neighbours(rows,int(n),args,out);
     if(op==25)return clock_batch::profiles(rows,int(n),args,out);
     if(op==26)return clock_batch::progress(rows,int(n),args,out);
+    if(op==28)return faceit::online(rows,int(n),args,out,true);
+    if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);
     if(op==16)return faceit::arrivals(rows,int(n),args,out);

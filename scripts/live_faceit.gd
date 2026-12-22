@@ -213,6 +213,17 @@ class JobCursor:
 		lock.unlock()
 		return value
 
+static func _play_ticket(ticket: Dictionary) -> void:
+	var sim:=_start_engine(ticket,true)
+	if not sim.owned_live_context or sim.finished: return
+	var view:=_capture_view(sim)
+	view.seal()
+	sim.cuda_batch_scope=2
+	sim.play_round()
+	sim.cuda_batch_scope=0
+	ticket["completed"]=sim
+	ticket["view"]=view
+
 func _round_jobs(rooms: Array,engines: Array,workers: int,play: Callable,owners_checked: bool=false) -> Dictionary:
 	var count:=engines.size()
 	var slots:=count
@@ -385,24 +396,25 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		var warm_count:=int(jobs["count"])
 		# Do not wrap a rejected/legacy shard layout into larger jobs.
 		var slots:=maxi(warm_count,mini(workers,warm_count+tickets.size()))
-		# When the warm set does not occupy all workers, start new
-		# rooms on the unused slots first. Keep every accepted ticket
-		# and every independent warm job assigned exactly once.
-		var spare:=slots-warm_count if balance_cpu_jobs else 0
-		var combined:=func(slot: int):
-			var first: int=posmod(slot+spare,slots)
-			for i in range(first,tickets.size(),slots):
-				var ticket: Dictionary=tickets[i]
-				var sim:=_start_engine(ticket,true)
-				if not sim.owned_live_context or sim.finished: continue
-				var view:=_capture_view(sim)
-				view.seal()
-				sim.cuda_batch_scope=2
-				sim.play_round()
-				sim.cuda_batch_scope=0
-				ticket["completed"]=sim
-				ticket["view"]=view
-			for i in range(slot,warm_count,slots): warm.call(i)
+		var combined: Callable
+		if balance_cpu_jobs and warm_count<=workers and tickets.size()+warm_count>slots:
+			# One cursor for both kinds of CPU work. Flatten validated shards
+			# so a long boot cannot strand its share of the remaining rounds.
+			var cursor:=JobCursor.new()
+			var boots:=tickets.size()
+			var total:=boots+engines.size()
+			combined=func(_slot: int):
+				var i:=cursor.take()
+				while i<total:
+					if i<boots: _play_ticket(tickets[i])
+					else: play.call(i-boots)
+					i=cursor.take()
+		else:
+			var spare:=slots-warm_count if balance_cpu_jobs else 0
+			combined=func(slot: int):
+				var first: int=posmod(slot+spare,slots)
+				for i in range(first,tickets.size(),slots): _play_ticket(tickets[i])
+				for i in range(slot,warm_count,slots): warm.call(i)
 		jobs={"play":combined,"count":slots}
 	var clocks: Array[SlotClock]=[]
 	if _trace_slots:

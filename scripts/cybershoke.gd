@@ -1299,8 +1299,19 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 		# retained occupant just to admit a subscription holder.
 		var queued := int(s["queue_server"])==index and not player_here
 		var queue_limit := (PUBLIC_CAPACITY if not own_reserve else CAPACITY)-1
-		for member in server["rows"]:
+		var retained:=PackedFloat64Array()
+		var occupants: Array=server["rows"]
+		if indexed and indexed_busy and tree!=null and SimBatch.enabled and SimBatch.world and SimBatch.clock_batches and occupants.size()>=4 and minute>=0 and minute<1440 and (minute<1140 or minute>=1260):
+			var guards: Array=SharedQueue._scan_inputs(c,day,minute,false).guards
+			if not guards.is_empty():
+				# DM occupants block FACEIT. For retention the exclusion is reversed.
+				guards[4]=busy_index
+				retained=SimBatch.run(occupants,[SimBatch.DM_RETAIN,day,minute,guards,0,occupants.size(),by_id])
+		var member_slot:=-1
+		for member in occupants:
+			member_slot+=1
 			if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
+				retained.clear()
 				slice_start=await _roster_checkpoint(tree,slice_start)
 			var old: Dictionary=member.duplicate() if tree!=null else member
 			var id := str(old.get("id",""))
@@ -1310,7 +1321,10 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			if used.has(id) or rows.size()>=target:
 				if forbidden.has(id) or rows.size()>=target: _rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 				continue
-			if not dm_available(c,p,day,minute,busy_index,false,fixtures) or Moderation.banned(c,id,day):
+			var decision:=int(retained[member_slot]) if member_slot<retained.size() else -1
+			if decision>=0 and (p.is_read_only() or p.condition.is_read_only()): decision=-1
+			var available:=decision==1 and npc_minutes(p,day)<NPC_DM_LIMIT if decision>=0 else dm_available(c,p,day,minute,busy_index,false,fixtures)
+			if not available or Moderation.banned(c,id,day):
 				_rest_after_dm(p,bucket,at,int(old.get("joined_at",Activity.LifeTime.NONE)))
 				continue
 			# Legacy rows have no actual start timestamp. Give them one valid
@@ -2394,6 +2408,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 	if compiled and detached and SimBatch.clock_batches and n>=3 and minutes==15 and STEP==3 and Form.STRAIN_MAX==60.0:
 		loads=SimBatch.run(rows,[SimBatch.DM_LOAD,profiles,combat_day,minutes,NPC_DM_LIMIT])
 	var load_offset:=-14
+	var publication:=CareerDM.Publication.new() if detached and not connected else null
 	for p in rows:
 		load_offset+=14
 		offset+=stride
@@ -2417,7 +2432,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		if p["id"]!="you" or connected:
 			var rank_sample: Array=ranking.get(p["id"],_RANK_NO_CONTACTS if int(count[0])+int(count[1])==0 else _EMPTY_ROWS)
 			var eligible: bool = (not posted or _live.occupancy>=6) and not Moderation.banned(c,str(p["id"]),combat_day)
-			CareerDM.record(s,record,str(MAPS[index]),combat_day,minutes,count,n,opposing,rank_sample,eligible,posted)
+			CareerDM.record(s,record,str(MAPS[index]),combat_day,minutes,count,n,opposing,rank_sample,eligible,posted,publication)
 		if compiled:
 			p.k=int(ledger[offset+4])
 			p.d=int(ledger[offset+6])

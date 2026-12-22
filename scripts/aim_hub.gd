@@ -1117,17 +1117,69 @@ static func opponents(c: Dictionary, count: int, seed_value: int, mode: String =
 			break
 	return ids
 
+# A worker owns one task, including its RNG and result. Resolve attributes
+# and form on the coordinator in pairing order before releasing the profiles.
+class DuelTask:
+	var sa: float
+	var sb: float
+	var av: float
+	var bv: float
+	var seed_value: int
+	var a: String
+	var b: String
+	var name: String
+	var mode: String
+	var result: Dictionary={}
+
+static func _prepare_duel(a: Dictionary,b: Dictionary,mode: String,seed_value: int) -> DuelTask:
+	if a.is_empty() or b.is_empty() or not mode in MODES: return null
+	var task:=DuelTask.new()
+	task.sa=power(a,mode)+Form.modifier(Form.ensure(a))*0.65
+	task.sb=power(b,mode)+Form.modifier(Form.ensure(b))*0.65
+	task.av=float(Attributes.ensure(a).get("consistency",50.0))
+	task.bv=float(Attributes.ensure(b).get("consistency",50.0))
+	task.a=str(a.get("id","you"))
+	task.b=str(b.get("id","you"))
+	task.name=str(b.get("name",b.get("player_name","")))
+	task.mode=mode
+	task.seed_value=seed_value
+	return task
+
+static func _seed_duel(task: DuelTask) -> Dictionary:
+	if task==null: return {}
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=task.seed_value
+	var sa:=task.sa+rng.randfn(0.0,5.0-task.av*0.035)
+	var sb:=task.sb+rng.randfn(0.0,5.0-task.bv*0.035)
+	return {"rng":rng,"seed":task.seed_value,"sa":sa,"sb":sb,"score":[0,0],"rounds":[],"momentum":0.0,"a":task.a,"b":task.b,"name":task.name,"mode":task.mode,"map":map_for_mode(task.mode,task.seed_value)}
+
 static func create_duel_session(a: Dictionary,b: Dictionary,mode: String,seed_value: int) -> Dictionary:
-	if a.is_empty() or b.is_empty() or not mode in MODES: return {}
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var sa := power(a,mode)+Form.modifier(Form.ensure(a))*0.65
-	var sb := power(b,mode)+Form.modifier(Form.ensure(b))*0.65
-	var av := float(Attributes.ensure(a).get("consistency",50.0))
-	var bv := float(Attributes.ensure(b).get("consistency",50.0))
-	sa += rng.randfn(0.0,5.0-av*0.035)
-	sb += rng.randfn(0.0,5.0-bv*0.035)
-	return {"rng":rng,"seed":seed_value,"sa":sa,"sb":sb,"score":[0,0],"rounds":[],"momentum":0.0,"a":str(a.get("id","you")),"b":str(b.get("id","you")),"name":str(b.get("name",b.get("player_name",""))),"mode":mode,"map":map_for_mode(mode,seed_value)}
+	return _seed_duel(_prepare_duel(a,b,mode,seed_value))
+
+# Only for fresh NPC duels. Interactive rounds can be paused, restored
+# or request cosmetic events, and keep the full per-round validation.
+static func _run_duel_task(task: DuelTask) -> void:
+	if task==null: return
+	var session:=_seed_duel(task)
+	var rng: RandomNumberGenerator=session.rng
+	var difference:=float(session.sa)-float(session.sb)
+	var momentum:=0.0
+	var score: Array=session.score
+	var rounds: Array=session.rounds
+	while score[0]<13 and score[1]<13:
+		var winner:=_duel_winner(rng,difference,momentum)
+		score[winner]+=1
+		momentum=_duel_momentum(momentum,winner)
+		rounds.append(winner)
+	session.momentum=momentum
+	task.result=duel_result(session)
+
+static func _duel_winner(rng: RandomNumberGenerator,difference: float,momentum: float) -> int:
+	var chance:=1.0/(1.0+exp(-(difference+momentum)/22.0))
+	return 0 if rng.randf()<clampf(chance,0.08,0.92) else 1
+
+static func _duel_momentum(momentum: float,winner: int) -> float:
+	return clampf(momentum*0.6+(1.2 if winner==0 else -1.2),-3.0,3.0)
 
 # Cosmetic kill-cam details use an independent seed. They never consume the
 # match RNG, so scores, Elo and every existing duel outcome remain unchanged.
@@ -1172,10 +1224,9 @@ static func play_duel_round(session: Dictionary) -> int:
 	var sa := float(session.get("sa",0.0))
 	var sb := float(session.get("sb",0.0))
 	var momentum := float(session.get("momentum",0.0))
-	var chance := 1.0/(1.0+exp(-(sa-sb+momentum)/22.0))
-	var winner := 0 if rng.randf()<clampf(chance,0.08,0.92) else 1
+	var winner:=_duel_winner(rng,sa-sb,momentum)
 	score[winner] = int(score[winner])+1
-	momentum = clampf(momentum*0.6+(1.2 if winner==0 else -1.2),-3.0,3.0)
+	momentum=_duel_momentum(momentum,winner)
 	var timeline: Array = session.get("rounds",[])
 	timeline.append(winner)
 	session["score"] = score
@@ -1568,7 +1619,7 @@ static func _begin_npc_duels(c: Dictionary,day: int,excluded: Array,at_minute: i
 			# The pairing pool contains distinct physical NPCs. Session creation
 			# normalizes their attributes on the coordinator before workers run.
 			# The private RNG, rounds and scores are the only worker-owned data.
-			jobs.append({"a":a,"b":b,"a_rating":a_rating,"mode":mode,"seed":duel_seed,"session":create_duel_session(a,b,mode,duel_seed)})
+			jobs.append({"a":a,"b":b,"a_rating":a_rating,"mode":mode,"seed":duel_seed,"task":_prepare_duel(a,b,mode,duel_seed)})
 			continue
 		var result := simulate(a,b,mode,duel_seed)
 		_settle_npc_duel(c,s,a,b,a_rating,mode,duel_seed,result,day,duel_minute,historical,archive)
@@ -1589,32 +1640,28 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 	var parallel_completed:=0
 	if jobs.size()==1 and dispatch!=null and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
 		var only: Dictionary=jobs[0]
-		var single:=_play_session_to_end(only["session"])
+		var task: DuelTask=only["task"]
+		_run_duel_task(task)
+		var single:=task.result if task!=null else {}
 		if single.is_empty(): single=simulate(only["a"],only["b"],only["mode"],only["seed"])
 		_settle_npc_duel(c,s,only["a"],only["b"],only["a_rating"],only["mode"],only["seed"],single,day,duel_minute,false,{})
 		parallel_completed=1
 	else:
-		var sessions: Array=[]
-		for job in jobs: sessions.append(job["session"])
-		var results: Array=[]
-		results.resize(jobs.size())
-		var lock:=Mutex.new()
+		var tasks: Array[DuelTask]=[]
+		for job in jobs: tasks.append(job["task"])
 		var execute:=func(index: int):
-			var result:=_play_session_to_end(sessions[index])
-			lock.lock()
-			results[index]=result
-			lock.unlock()
+			_run_duel_task(tasks[index])
 		# Use the remaining MAX slice for one bounded duel (at most 25
 		# rounds) while the pool computes its peers. Only private sessions
 		# are touched; the coordinator still publishes in pairing order.
 		var capacity:=Scheduler.capacity()
 		if dispatch!=null and capacity>=2 and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
-			var last:=sessions.size()-1
+			var last:=tasks.size()-1
 			var handle:=Scheduler.begin_cooperative(execute,last,capacity-1,Scheduler.WORLD,"Independent NPC AIM duels")
 			execute.call(last)
 			await Scheduler.finish_cooperative(handle,tree)
 		else:
-			await Scheduler.run_cooperative(execute,sessions.size(),capacity,tree,Scheduler.WORLD,"Independent NPC AIM duels")
+			await Scheduler.run_cooperative(execute,tasks.size(),capacity,tree,Scheduler.WORLD,"Independent NPC AIM duels")
 		# Publish each duel exactly once, in the original pairing order.
 		var frame:=Time.get_ticks_usec()
 		for index in range(jobs.size()):
@@ -1622,7 +1669,7 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 				await tree.process_frame
 				frame=Time.get_ticks_usec()
 			var job: Dictionary=jobs[index]
-			var result: Dictionary=results[index] if results[index] is Dictionary else {}
+			var result: Dictionary=tasks[index].result if tasks[index]!=null else {}
 			if result.is_empty(): result=simulate(job["a"],job["b"],job["mode"],job["seed"])
 			_settle_npc_duel(c,s,job["a"],job["b"],job["a_rating"],job["mode"],job["seed"],result,day,duel_minute,false,{})
 			parallel_completed+=1

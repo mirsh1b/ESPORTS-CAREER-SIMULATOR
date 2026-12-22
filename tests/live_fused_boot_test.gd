@@ -149,9 +149,10 @@ func _mixed_early() -> void:
 	live.fuse_zero_round_boot=true
 	live.balance_cpu_jobs=true
 	live.round_worker_limit=3
-	for warm in [1,5]:
+	for warm in [0,1,5]:
 		var rooms: Array=[]
-		for i in warm+2:
+		var boots:=7 if warm==0 else 2
+		for i in warm+boots:
 			var room:=_room(40+warm*10+i,3 if i<warm else 0,Match.ROUND_BALANCE_VERSION)
 			rooms.append(room)
 			if i<warm: live.engine(room)

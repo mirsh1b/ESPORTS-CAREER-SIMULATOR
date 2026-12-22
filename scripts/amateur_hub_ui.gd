@@ -96,43 +96,45 @@ static func fixture(ui,parent: Control,e: Dictionary,stage: int,a: int,b: int) -
 			elif not str(played.get("map","")).is_empty(): label(ui,card,str(played["map"]),12,D.MUTED)
 			OpenStats.map_links(ui,card,e,played)
 		else: label(ui,card,"Технический результат",12,AMBER,true)
-	else: label(ui,card,Calendar.date_text(int(e["start"])+7*stage)+"  ·  18:00",12,D.MUTED)
+	else: label(ui,card,Calendar.date_text(Circuit.Format.final_day(e) if stage==1 else int(e["start"]))+"  ·  18:00",12,D.MUTED)
 
-static func _register(ui) -> void:
-	if K.busy(ui) or not R.can_recruit(ui.career): return
-	if Circuit.register(ui.career): refresh(ui,"Регистрация подтверждена.")
-	else: refresh(ui,"Условия изменились. Проверь состав и наличие соперников.")
+const MixUI=preload("res://scripts/link_mix_ui.gd")
 
-static func build_circuit(ui,parent: Control,locked: bool) -> void:
+static func _register(ui,day: int,room: String) -> void:
+	if K.busy(ui): return
+	if Circuit.Ballot.apply(ui.career,day,room): refresh(ui,"Заявка отправлена. Подтверждение придёт в чат микса.")
+	else: refresh(ui,"Условия изменились. Проверь состав и срок заявки.")
+
+static func build_circuit(ui,parent: Control,_locked: bool) -> void:
 	var c: Dictionary=ui.career
 	var panel:=K.block(parent,K.SKY)
 	var head:=D.row(panel,D.width(ui)>=710,6)
-	K.line(ui,head,"Open Circuit Cup",K.INK,17,true,true)
+	K.line(ui,head,"Турниры миксов",K.INK,17,true,true)
 	var s:=Circuit.state(c)
 	var e:=Circuit.current(c)
-	var final_bo:=3 if e.is_empty() else int(e.get("final_bo",1))
-	K.line(ui,head,"4 команды   ·   полуфиналы BO1   ·   финал BO%d   ·   $%d каждому победителю"%[final_bo,Circuit.PRIZE],K.DIM,14,false,true)
-	if e.is_empty():
-		var own_team:=R.active(c)
-		var reason:=""
-		var day:=int(c["day"])
-		if not own_team: reason="Для регистрации нужна своя команда или место в готовом миксе."
-		elif not R.match_reason(c).is_empty(): reason="Нужна полная пятёрка с действующим составом."
-		elif day<int(s["next_registration"]): reason="Регистрация с "+Calendar.date_text(int(s["next_registration"]))
-		elif not locked:
-			var own:={"key":"player","roster":["you"]+R.members(c)}
-			var lineup:=Circuit.lineup(c,own,day,false)
-			if lineup.size()!=5: reason="Не все участники доступны. Проверь состав, травмы и дисквалификации."
-			elif s["archive"].is_empty() and not Circuit.rookie_lineup(lineup): reason="Не все участники относятся к ROOKIE."
-			else:
-				var opponents:=Circuit.candidates(c)
-				if opponents.size()!=3: reason="Соперников: %d / 3. Ждём ещё команды."%opponents.size()
-		K.line(ui,panel,"Регистрация до формирования пар в пятницу. Матчи по субботам в 18:00. "+("Первый розыгрыш: только ROOKIE, каждый ниже 1000 ELO." if s["archive"].is_empty() else "Ограничения ROOKIE нет."),K.DIM,14,false,true)
-		if not reason.is_empty(): K.line(ui,panel,reason,K.GOLD,14,true,true)
-		if not locked and reason.is_empty():
-			var register:=K.button(ui,panel,"Зарегистрироваться",_register.bind(ui),true)
-			register.name="AmateurRegisterCup"
+	var room:=Circuit.Ballot.Groups.team_key(c)
+	if R.active(c):
+		K.button(ui,head,"Чат микса в LINK" if Circuit.Ballot.Groups.registered(c) else "Создать профиль LINK",MixUI.open.bind(ui),true)
+	else: K.line(ui,panel,"Для участия собери пятёрку или вступи в микс.",K.GOLD,14,true,true)
+	K.line(ui,panel,"Заявки до 22:00 накануне. Полуфиналы BO1 и финал BO3 в разные дни, начало в 18:00.",K.DIM,14,false,true)
+	if s.archive.is_empty(): K.line(ui,panel,"Первый розыгрыш только для ROOKIE.",K.GOLD,14,true,true)
+	for day in Circuit.Format.upcoming(c):
+		var row:=D.row(panel,D.width(ui)>=760,6)
+		var choice:=Circuit.Ballot.decision(c,day)
+		K.line(ui,row,Circuit.Ballot.description(day),K.INK,14,false,true)
+		var status:=str(choice.get("status",""))
+		if status.is_empty() and Circuit.Ballot.captain(c)=="you":
+			var reason:=Circuit.Ballot.entry_reason(c,day)
+			if not reason.is_empty():
+				K.line(ui,row,reason,K.GOLD,14,true,true)
+				continue
+			var register:=K.button(ui,row,"Подать заявку",_register.bind(ui,day,room),true)
+			register.name="AmateurRegisterCup_%d"%day
 			register.set_meta("amateur_action",true)
+		elif R.active(c):
+			var caption: String={"ENTER":"Заявка подана","VOTE":"Голосование в LINK","PASS":"Пропускаем"}.get(status,"Решение в чате микса")
+			K.line(ui,row,caption,K.SKY,14,true,true)
+	if e.is_empty():
 		if s["archive"].is_empty(): return
 		e=s["archive"][0]
 		K.line(ui,panel,"Прошлый розыгрыш   ·   чемпион: "+team_name(e,int(e.get("champion",-1))),K.GOLD,15,true,true)
@@ -143,6 +145,7 @@ static func build_circuit(ui,parent: Control,locked: bool) -> void:
 		if reserve>0: subtitle+="   ·   резерв %d карт / %d энергии"%[reserve,reserve*Calendar.MATCH_ENERGY]
 		K.line(ui,next,subtitle,K.SKY,14,true,true)
 		K.button(ui,next,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
+	K.line(ui,panel,"%s   ·   $%d каждому победителю"%[e.get("name","Open Circuit Cup"),e.get("prize",Circuit.PRIZE)],K.INK,16,true,true)
 	if e.get("teams",[]).size()<4: return
 	var bracket:=D.row(panel,D.width(ui)>=810,6)
 	fixture(ui,bracket,e,0,0,1)

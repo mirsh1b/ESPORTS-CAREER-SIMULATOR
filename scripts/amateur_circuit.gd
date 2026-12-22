@@ -1,6 +1,6 @@
 extends RefCounted
 const Staff = preload("res://scripts/club_staff.gd")
-# Persistent four-team weekend cup. Every played score comes from MatchSimulator.
+# Persistent four-team circuit. Every played score comes from MatchSimulator.
 const Data = preload("res://scripts/career_contract_data.gd")
 const R = preload("res://scripts/amateur_roster.gd")
 const A = preload("res://scripts/faceit_accounts.gd")
@@ -18,6 +18,7 @@ const Activity = preload("res://scripts/npc_activity.gd")
 const GameData = preload("res://scripts/game_data.gd")
 const Format = preload("res://scripts/amateur_format.gd")
 const MAPS := ["MIRAGE","INFERNO","ANCIENT","NUKE","ANUBIS"]
+const Ballot = preload("res://scripts/mix_ballot.gd")
 const PRIZE := 150
 const TIME := 1080
 
@@ -76,7 +77,7 @@ static func lineup(c: Dictionary,entry: Dictionary,day: int,check_busy: bool=tru
 			result.append(player)
 			continue
 		var p:=A.owner(c,id)
-		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Injuries.blocked(p,day) or Moderation.banned(c,id): return []
+		if p.is_empty() or p.has("retired_day") or bool(p.get("retired",false)) or Injuries.blocked(p,day) or Moderation.banned(c,id,day): return []
 		var life: Dictionary=p.get("career_life",{})
 		if not str(life.get("club","")).is_empty() or str(life.get("mix",""))!=("" if own else key): return []
 		if check_busy and Activity.fixture_unavailable(c,p,day,TIME,live): return []
@@ -102,83 +103,67 @@ static func _fixture_roles(c: Dictionary,entry: Dictionary,players: Array) -> Di
 	var human_role:=str(c.get("preferred_role","")) if key=="player" else ""
 	return ClubRoles.stable_plan(players,record,human_role)
 
-static func candidates(c: Dictionary) -> Array:
-	if not R.active(c) or not R.match_reason(c).is_empty(): return []
-	var a: Dictionary=Data.state(c)["amateur"]
-	var own: Array=lineup(c,{"key":"player","roster":["you"]+a["roster"]},int(c["day"]),false)
-	if own.size()!=5: return []
-	var elo:=average(own)
-	var rookie_only: bool = state(c)["archive"].is_empty()
-	var matches: Array=[]
+# Draw from real, distinct fives. Prioritize a similar rating for the
+# player's bracket and rotate NPC-only fields without consuming match RNG.
+static func field(c: Dictionary,start: int,with_player: bool) -> Array:
+	var rookie: bool=state(c)["archive"].is_empty()
+	var teams: Array=[]
+	var used: Dictionary={}
+	var target:=0.0
+	if with_player:
+		if not Ballot.entry_reason(c,start).is_empty(): return []
+		var a:=Ballot.team(c)
+		var own:={"key":"player","name":a.name,"roster":["you"]+a.roster}
+		var players:=lineup(c,own,start,false)
+		if players.size()!=5 or (rookie and not rookie_lineup(players)): return []
+		target=average(players)
+		teams.append(own)
+		for id in own.roster: used[id]=true
+	var pool: Array=[]
 	for key in c.get("living_world",{}).get("mixes",{}):
-		var mix: Dictionary=c["living_world"]["mixes"][key]
-		var entry: Dictionary={"key":str(key),"name":str(mix.get("name",key)),"roster":mix.get("roster",[]).duplicate()}
-		var players:=lineup(c,entry,int(c["day"]),false)
-		if players.size()!=5: continue
-		if rookie_only and not rookie_lineup(players): continue
-		entry["gap"]=absf(average(players)-elo)
-		matches.append(entry)
-	matches.sort_custom(func(x,y): return float(x["gap"])<float(y["gap"]) if x["gap"]!=y["gap"] else str(x["key"])<str(y["key"]))
-	var result: Array=[]
-	var used: Array=["you"]+a["roster"]
-	for entry in matches:
-		if entry["roster"].any(func(id): return id in used): continue
-		used.append_array(entry["roster"])
-		result.append(entry)
-		if result.size()==3: break
-	return result
-
-static func next_saturday(day: int) -> int:
-	return Format.next_saturday(day)
+		var mix: Dictionary=c.living_world.mixes[key]
+		var entry:={"key":str(key),"name":str(mix.get("name",key)),"roster":mix.get("roster",[]).duplicate()}
+		var players:=lineup(c,entry,start,false)
+		if players.size()!=5 or (rookie and not rookie_lineup(players)): continue
+		if players.any(func(p): return not Activity.work_status(p,start,TIME).is_empty()): continue
+		var draw:=posmod(("%s/cup/%d"%[key,start]).hash(),2147483647)
+		var gap:=floori(absf(average(players)-target)/100.0) if with_player else 0
+		pool.append({"team":entry,"gap":gap,"draw":draw})
+	pool.sort_custom(func(x,y):return x.gap<y.gap if x.gap!=y.gap else x.draw<y.draw)
+	for row in pool:
+		if row.team.roster.any(func(id):return used.has(id)): continue
+		for id in row.team.roster: used[id]=true
+		teams.append(row.team)
+		if teams.size()==4: break
+	return teams
 
 static func create_event(teams: Array,day: int) -> Dictionary:
-	var event: Dictionary={"name":"Open Circuit Cup","start":day,"day":day,"round":0,"teams":teams,"results":[],"finalists":[],"reserved":{},"champion":-1,"final_bo":3}
+	var event:=Format.edition(day)
+	event.merge({"day":day,"round":0,"teams":teams,"results":[],"finalists":[],"reserved":{},"champion":-1,"final_bo":3})
 	reserve(event,[0,1,2,3])
 	return event
 
-# Registration is open to the human until the Friday NPC field is finalized.
-# The same bracket and match settlement run with or without the human.
+# Close entries the evening before play, after the previous BO3. A future
+# application never blocks an earlier tournament or reserves NPCs twice.
 static func auto_schedule(c: Dictionary) -> bool:
-	var day:=int(c["day"])
-	if Activity.weekday(day)!=4: return false
+	var start:=int(c["day"])+1
+	if start%2!=1 or int(c.get("calendar",{}).get("minute",0))<Format.CLOSE: return false
 	var s:=state(c)
-	if not s["event"].is_empty() or day<int(s["next_registration"]): return false
-	var mixes: Dictionary=c.get("living_world",{}).get("mixes",{})
-	var rookie_only: bool = s["archive"].is_empty()
-	var keys: Array=mixes.keys()
-	keys.sort_custom(func(a,b):
-		var ha:=posmod((str(a)+"/cup/"+str(day)).hash(),2147483647)
-		var hb:=posmod((str(b)+"/cup/"+str(day)).hash(),2147483647)
-		return ha<hb if ha!=hb else str(a)<str(b))
-	var teams: Array=[]
-	var used := {}
-	for key in keys:
-		var mix: Dictionary=mixes[key]
-		var entry: Dictionary={"key":str(key),"name":str(mix.get("name",key)),"roster":mix.get("roster",[]).duplicate()}
-		if entry["roster"].any(func(id):return used.has(id)): continue
-		var players := lineup(c,entry,day+1,false)
-		if players.size()!=5: continue
-		if rookie_only and not rookie_lineup(players): continue
-		for id in entry["roster"]: used[id]=true
-		teams.append(entry)
-		if teams.size()==4: break
-	if teams.size()!=4: return false
-	s["event"]=create_event(teams,next_saturday(day))
-	return true
-
-static func register(c: Dictionary) -> bool:
-	var s:=state(c)
-	if not s["event"].is_empty() or int(c["day"])<int(s["next_registration"]) or not R.active(c): return false
-	if not Data.state(c)["trial"].is_empty(): return false
-	var opponents:=candidates(c)
-	if opponents.size()!=3: return false
-	var a: Dictionary=Data.state(c)["amateur"]
-	var own := {"key":"player","name":a["name"],"roster":["you"]+a["roster"]}
-	if s["archive"].is_empty() and not rookie_lineup(lineup(c,own,int(c["day"]),false)): return false
-	var day:=next_saturday(int(c["day"]))
-	s["event"]=create_event([own]+opponents,day)
-	a["recruitment_v1"]=true
-	return true
+	if not s.event.is_empty() or start<int(s.next_registration) or int(s.get("drawn",0))>=start: return false
+	s["drawn"]=start
+	var applied: bool=Ballot.decision(c,start).get("status","")=="ENTER"
+	var teams:=field(c,start,applied)
+	var eligible:=applied and not teams.is_empty()
+	if applied and not eligible: teams=field(c,start,false)
+	if teams.size()<4:
+		load("res://scripts/living_world.gd").recruit_for_cup(c,start,4-teams.size(),s.archive.is_empty())
+		teams=field(c,start,eligible)
+	var accepted:=eligible and teams.size()==4
+	if teams.size()==4:
+		s.event=create_event(teams,start)
+		if accepted: Ballot.team(c)["recruitment_v1"]=true
+	Ballot.close(c,start,accepted)
+	return teams.size()==4
 
 static func reserve(e: Dictionary,teams: Array) -> void:
 	var ids := {}
@@ -299,6 +284,7 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 				e["payout_settled"]=true
 				return
 	e["payout_settled"]=true
+	var prize:=int(e.get("prize",PRIZE))
 	var player_prize := 0
 	e["champion"]=champion
 	e["reserved"]={}
@@ -314,15 +300,15 @@ static func finish(c: Dictionary,e: Dictionary,champion: int) -> void:
 				var pro:=Data.state(c)
 				var before:=Memories.income(c)
 				pro["amateur"]["titles"]=int(pro["amateur"]["titles"])+1
-				pro["balance"]=int(pro["balance"])+PRIZE
-				player_prize=PRIZE
+				pro["balance"]=int(pro["balance"])+prize
+				player_prize=prize
 				var museum:=Memories.museum(c)
-				museum["amateur_income"]=int(museum.get("amateur_income",0))+PRIZE
-				Memories.unlock(c,"FIRST_TROPHY",int(c["day"]),str(team["name"])+" · Open Circuit Cup")
+				museum["amateur_income"]=int(museum.get("amateur_income",0))+prize
+				Memories.unlock(c,"FIRST_TROPHY",int(c["day"]),str(team["name"])+" · "+str(e.get("name","Open Circuit Cup")))
 				Memories.income_changed(c,before)
 			else:
 				var p:=A.owner(c,str(id))
-				if not p.is_empty(): Chronicle.prize(p,int(c["day"]),"amateur/%d/%s"%[int(e["start"]),team["key"]],PRIZE)
+				if not p.is_empty(): Chronicle.prize(p,int(c["day"]),"amateur/%d/%s"%[int(e["start"]),team["key"]],prize)
 		if team["key"]!="player" and not participants.is_empty() and c.get("living_world",{}).get("mixes",{}).has(team["key"]):
 			var mix: Dictionary=c["living_world"]["mixes"][team["key"]]
 			mix["titles"]=int(mix.get("titles",0))+1
@@ -343,9 +329,19 @@ static func advance(c: Dictionary,allow_player: bool) -> int:
 		var second:=_match(c,e,2,3,allow_player)
 		e["finalists"]=[first,second]
 		e["round"]=1
-		e["day"]=int(e["day"])+7
+		e["day"]=Format.final_day(e)
 		reserve(e,e["finalists"])
+		var human:=Format.human_index(e)
+		if human>=0 and R.active(c):
+			if human in e.finalists:
+				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)])
+			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))])
 	else:
 		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player)
+		var human:=Format.human_index(e)
 		finish(c,e,winner)
+		if human>=0 and human in e.finalists and R.active(c):
+			var result: String="Победа в %s!"%e.name if winner==human else "Финал %s завершён."%e.name
+			if int(e.player_prize)>0: result+=" Твои призовые — $%d."%int(e.player_prize)
+			Ballot.post(c,result)
 	return maxi(0,int(Data.state(c)["amateur"].get("matches",0))-before)

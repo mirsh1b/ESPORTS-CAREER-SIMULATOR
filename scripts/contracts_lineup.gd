@@ -348,4 +348,4 @@ static func fixtures(c: Dictionary) -> String:
 	if not e.is_empty(): return "Кубок без твоей команды  ·  "+Calendar.date_text(day)
 	var opens:=int(c.get("pro_career",{}).get("amateur_circuit",{}).get("next_registration",1))
 	if opens>int(c["day"]): return "Регистрация с "+Calendar.date_text(opens)
-	return "Open Circuit Cup  ·  сетка пока не составлена"
+	return "Турниры миксов  ·  расписание и заявки в LINK"

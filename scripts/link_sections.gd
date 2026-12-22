@@ -4175,7 +4175,7 @@ static func hq(ui, parent: Control) -> void:
 		Desk.action(button(ui,actions,"Открыть клуб",Callable(ui,"_open_club_page").bind(tag),Desk.ACCENT),false,"ARROW",193)
 	elif not amateur:
 		Desk.action(button(ui,actions,"Найти тиммейтов",Callable(ui,"_open_faceit_social").bind("LFG"),Desk.ACCENT),true,"LFG",224)
-	var team_chat:=button(ui,actions,"Чат команды" if not key.is_empty() else "Доступ к чату",func():
+	var team_chat:=button(ui,actions,"Чат микса" if amateur else ("Чат команды" if not key.is_empty() else "Доступ к чату"),func():
 		var current:=groups.team_key(ui.career)
 		ui.set_meta("LinkGroupRoom",current if not current.is_empty() else "team:none")
 		ui._set_social_tab("GROUPS"),Desk.ACCENT)
@@ -4184,6 +4184,7 @@ static func hq(ui, parent: Control) -> void:
 	var columns:=_profile_split(ui,workspace,1.13)
 	var center: Control=columns[0]
 	var roster: Control=columns[1]
+	if amateur: preload("res://scripts/link_mix_ui.gd").next_game(ui.career,center)
 	career_opportunities(ui,center)
 	var next:=Desk.card(center)
 	var title:=Desk.h(next)

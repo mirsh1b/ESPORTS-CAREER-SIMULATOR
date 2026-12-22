@@ -17,7 +17,7 @@ func _initialize()->void:
 		d["members"].append(id)
 		d["requests"][id]={"day":1,"status":"ACCEPTED"}
 	assert(Pro.create_amateur(c,"Five"))
-	assert(not C.register(c),"No fabricated opposition")
+	assert(C.field(c,5,true).size()==1,"No fabricated opposition")
 	var roster: Array=[]
 	for p in c["faceit_players"]:
 		if p["id"] in R.members(c) or not R.membership_reason(c,str(p["id"])).is_empty(): continue
@@ -31,8 +31,14 @@ func _initialize()->void:
 			p["career_life"]["mix"]=key
 			ids.append(p["id"])
 		c["living_world"]["mixes"][key]={"name":"QA Club %d"%i,"roster":ids,"created":1,"maps":0,"wins":0}
-	assert(C.register(c))
-	assert(not C.register(c))
+	var room:=C.Ballot.Groups.team_key(c)
+	assert(C.Ballot.apply(c,5,room))
+	assert(not C.Ballot.apply(c,5,room))
+	c.day=4
+	c.calendar={"minute":C.Format.CLOSE}
+	assert(C.auto_schedule(c))
+	assert(not C.auto_schedule(c))
+	print("PASS draw and duplicate guards")
 	var e:=C.current(c)
 	assert(e["day"]==5 and e["reserved"].size()==19)
 	c["day"]=5
@@ -47,10 +53,20 @@ func _initialize()->void:
 	var tournaments: Dictionary=load("res://scripts/tournaments.gd").state(c)
 	tournaments["last_day"]=4
 	tournaments["next_start"]=100
-	Calendar.advance(c,30,false,[])
-	assert(int(Calendar.state(c)["energy"])==80 and int(Calendar.state(c)["minute"])==1140)
+	var prompts: Array=[]
+	var join:=func(info: Dictionary,warning: bool,reason: String) -> bool:
+		assert(info.cup and info.cost==20 and reason.is_empty())
+		prompts.append([int(c.calendar.minute),warning])
+		return true
+	c.calendar.minute=1019
+	Calendar.advance(c,61,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,join)
+	assert(prompts==[[1020,true],[1080,false]])
+	var score:=str(e.results[0].score).split(":")
+	var expected_minutes:=Activity.LifeTime.map_minutes(int(score[0])+int(score[1]))
+	assert(expected_minutes>0 and expected_minutes==int(e.results[0].duration_minutes))
+	assert(int(Calendar.state(c)["energy"])==80 and int(Calendar.state(c)["minute"])==1080+expected_minutes)
 	assert(int(Pro.state(c)["amateur"]["matches"])==1)
-	assert(e["results"].size()==2 and e["round"]==1 and e["day"]==12)
+	assert(e["results"].size()==2 and e["round"]==1 and e["day"]==6)
 	assert(e["results"][0]["kind"]=="PLAYED" and e["results"][1]["kind"]=="PLAYED")
 	assert(e["results"][0]["participants"].size()==10)
 	assert(int(A.owner(c,own)["career_life"]["amateur_maps"])==1)
@@ -58,7 +74,7 @@ func _initialize()->void:
 	assert(C.advance(c,true)==0,"duplicate settlement")
 	var saved: Dictionary=JSON.parse_string(JSON.stringify(e))
 	assert(saved["results"].size()==2 and saved["finalists"].size()==2)
-	c["day"]=12
+	c["day"]=6
 	# The remaining NPC final resolves even when the player does not attend.
 	C.advance(c,false)
 	assert(C.current(c).is_empty())
@@ -66,7 +82,9 @@ func _initialize()->void:
 	assert(C.advance(c,true)==0)
 	assert(C.state(c)["archive"].size()==1)
 	var human_maps:=int(Pro.state(c)["amateur"]["matches"])
+	print("PASS player bracket, attendance and archive")
 	c["day"]=18
+	c.calendar.minute=C.Format.CLOSE
 	assert(C.auto_schedule(c))
 	assert(not C.auto_schedule(c))
 	e=C.current(c)
@@ -77,8 +95,8 @@ func _initialize()->void:
 	assert(C.advance(c,false)==0)
 	assert(e["results"].size()==2)
 	assert(e["results"][0]["kind"]=="PLAYED" and e["results"][1]["kind"]=="PLAYED","NPC index zero is not the human")
-	assert(e["day"]==26)
-	c["day"]=26
+	assert(e["day"]==20)
+	c["day"]=20
 	assert(C.advance(c,false)==0)
 	assert(C.current(c).is_empty())
 	var final: Dictionary=C.state(c)["archive"][0]["results"][2]

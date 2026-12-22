@@ -25,8 +25,7 @@ func populate() -> void:
 	# Contacts are inherited physically, not faked by re-targeting feet.
 	rng.state=INPUT_STATE
 	_fit_inputs()
-	_speakers()
-	_lamp()
+	_fit_accessories()
 	_notes()
 	_headset()
 	_wires()

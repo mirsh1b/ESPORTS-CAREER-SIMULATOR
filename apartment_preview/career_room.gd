@@ -99,6 +99,9 @@ func _sync_time() -> void:
 	var stamp:int=game._live_page_stamp()
 	var minute:=posmod(stamp,1440)
 	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60]
+	if installed.has("secondary"):
+		var side_clock:=apartment.find_child("SideClock",true,false) as Label3D
+		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
 	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")

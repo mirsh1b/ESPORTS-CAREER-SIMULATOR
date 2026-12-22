@@ -269,7 +269,7 @@ func box(c: Vector3, s: Vector3, id: String, tint := WHITE, bevel := 0.0, densit
 ## Smooth irregular rectangular grid, accounting for the changing local frame.
 ## If a row is repeated across a seam, close its normal with wrap_columns.
 func drape(points: PackedVector3Array, columns: int, id: String, tint := WHITE, uv := FULL,
-		wrap_columns := false, colors := PackedColorArray()) -> void:
+		wrap_columns := false, colors := PackedColorArray(), openings:Array[Rect2i]=[]) -> void:
 	var b := _batch(id)
 	var base := b.points.size()
 	@warning_ignore("integer_division")
@@ -294,6 +294,13 @@ func drape(points: PackedVector3Array, columns: int, id: String, tint := WHITE, 
 			var color := colors[idx] if painted else tint
 			b.add(p,_place.basis*n,_place.basis*tangent,st,color)
 			if i>0 and j>0:
+				if not openings.is_empty():
+					var cut:=false
+					for aperture in openings:
+						if aperture.has_point(Vector2i(i-1,j-1)):
+							cut=true
+							break
+					if cut:continue
 				var k := base+idx
 				b.face(k-columns-1,k-columns,k,k-1)
 

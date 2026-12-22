@@ -2,10 +2,11 @@ extends RefCounted
 ## Prices are cumulative. A direct jump costs the same as buying every step.
 const Checkpoint=preload("res://scripts/identity_checkpoint.gd")
 const PARTS:=["case","cpu","gpu","ram","ssd","board","power","cooling"]
-const DEVICES:=["monitor","mouse","keyboard","pc","chair","desk"]
+const DEVICES:=["monitor","secondary","mouse","keyboard","pc","chair","desk"]
 const TIERS:=["Базовый","Старт","Турнир","Профи"]
 const PRODUCTS:={
-	"monitor":["Монитор",[125,320,720],["23,8″ · 144 Гц","24,5″ · 240 Гц","27″ · 480 Гц"]],
+	"monitor":["Основной монитор",[125,320,720],["23,8″ · 144 Гц","24,5″ · 240 Гц","31,5″ · OLED · 480 Гц"]],
+	"secondary":["Второй монитор",[95,195,365],["21″ · вертикальный","23,8″ · вертикальный","27″ · вертикальный"]],
 	"mouse":["Мышь",[25,70,145],["76 г · 1 000 Гц","59 г · 4 000 Гц","47 г · 8 000 Гц"]],
 	"keyboard":["Клавиатура",[45,115,235],["Механика · 100%","Линейная · 80%","Магнитная · 65%"]],
 	"pc":["ПК в сборе",[],["Игровая сборка","Турнирная сборка","Флагманская сборка"]],

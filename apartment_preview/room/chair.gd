@@ -2,6 +2,8 @@ extends "res://apartment_preview/room/kit.gd"
 
 ## Separated from the desk batch so that guard, casters and collision travel
 ## together when sitting down. Local +Z points towards the backrest.
+const Setup=preload("res://apartment_preview/room/setup_art.gd")
+const SportSeat=preload("res://apartment_preview/room/sport_seat.gd")
 const DARK := Color("292b29")
 const SHELL := Color("353734")
 const CLOTH := Color("506475")
@@ -23,10 +25,12 @@ func populate() -> void:
 	root.add_child(_swivel)
 	var undercarriage := root
 	root = _swivel
-	_seat()
-	var chair_level:=int(preload("res://apartment_preview/room/setup_art.gd").read(root).get("chair",0))
-	if chair_level>0:preload("res://apartment_preview/room/setup_art.gd").chair(self,chair_level)
-	else:_back()
+	var level:=int(Setup.read(root).get("chair",0))
+	if level>0:
+		SportSeat.new().build(self,level)
+	else:
+		_seat()
+		_back()
 	collider("Seat", Vector3(0,.239,0), Vector3(.426,.45,.406))
 	collider("Backrest",Vector3(0,.644,.228),Vector3(.405,.473,.064))
 	marker("Seat_centre",Vector3(0,.463,0))

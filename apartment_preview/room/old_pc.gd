@@ -59,6 +59,8 @@ func _lighting(enabled:bool) -> void:
 	if _desk.mats.hardware_glow:
 		_desk.mats.hardware_glow.set_shader_parameter("circuit",1. if enabled else 0.)
 	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
+	if _parts.has("BiasLight"):_parts.BiasLight.visible=enabled
+	if _parts.has("Portrait"):_parts.Portrait.visible=false
 
 func _off() -> void:
 	_lighting(false)
@@ -121,6 +123,7 @@ func advance(delta: float) -> void:
 		_parts["Starting"].visible=false
 		_parts["Meter"].visible=false
 		_parts["Desktop"].visible=true
+		if _parts.has("Portrait"):_parts.Portrait.visible=true
 		_parts["Cursor"].visible=false
 		_screen("display",1.13,1.,Color.WHITE)
 		_screen("post",.0,.0,Color.WHITE)

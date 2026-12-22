@@ -143,6 +143,12 @@ func get_surface(id: String) -> StandardMaterial3D:
 			n = "case_powder_detail"
 			satin = "case_powder_satin"
 			m.normal_scale = .65
+		"seat_nappa":
+			m.roughness=.56
+			m.metallic_specular=.32
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			n="chair_twill_detail"
+			m.normal_scale=.18
 		"chair_twill":
 			m.albedo_texture = _image("chair_twill")
 			m.metallic_specular = .140

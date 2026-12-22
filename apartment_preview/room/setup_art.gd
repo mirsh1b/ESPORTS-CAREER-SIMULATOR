@@ -1,6 +1,7 @@
 extends RefCounted
 ## Physical equipment shares the existing contact frame. Changing the trim
 ## or removing the number pad must never shift the W/A/S/D switches.
+const Mount:=preload("res://apartment_preview/room/display_mount.gd")
 const U:=Vector3.UP
 const R:=Vector3.RIGHT
 const F:=Vector3.BACK
@@ -8,8 +9,8 @@ const BLACK:=Color("151929")
 const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
 const ACCENTS:=[Color.WHITE,Color("65b9c9"),Color("9e80fc"),Color("7dffea")]
-const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Vector2(.542,.305),Vector2(.598,.3364)]
-const CENTER:=Vector3(.302,1.072,1.075)
+const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Vector2(.542,.305),Vector2(.697,.3920625)]
+const CENTER:=Vector3(.302,1.094,1.075)
 
 static func read(n:Node) -> Dictionary:
 	while n:
@@ -29,14 +30,7 @@ static func screen(d,lv:int) -> void:
 	var p:=Vector3(0,CENTER.y,CENTER.x-.04)
 	var width:=size.x
 	var height:=size.y
-	var accent:Color=ACCENTS[lv]
-	var edge:=.011-.002*lv
-	d.box(Vector3(0,.762,.159),Vector3(.203,.013,.147),"metal",TITANIUM,.005)
-	d.cylinder(Vector3(0,.767,.137),Vector3(0,1.141,.137),.018,"metal",BLACK,24)
-	d.cylinder(Vector3(0,1.139,.137),Vector3(0,1.147,.137),.019,trim(lv),accent,24)
-	d.box(p-F*.065,Vector3(.093,.093,.122),"metal",TITANIUM,.008)
-	d.box(p-F*.016,Vector3(width+2.*edge,height+2.*edge,.031),"plastic",BLACK,.006)
-	d.panel(p-F*.0002,R*width,-U*height,"lcd_black",BLACK)
+	Mount.primary(d,p,size,lv)
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
 		d.panel(p,R*(width if layer[0]=="Desktop" else height*1.25),-U*height,layer[1])
@@ -50,12 +44,6 @@ static func screen(d,lv:int) -> void:
 		d.panel(p+Vector3(.00028*w,-i*.00055,.00045),R*.00055*w,-U*.00058,"cursor",ICE)
 	d._moving_end()
 	d.set_pointer_uv(Vector2(.65,.44))
-	for sign_x:float in [-1.,1.]:
-		d.box(p+Vector3(sign_x*width*.277,-height*.5-edge*.52,0),Vector3(width*.424,.002,.002),trim(lv),accent)
-		if lv==3:
-			d.box(p+Vector3(sign_x*(width*.5+.002),0,-.013),Vector3(.004,height*.96,.029),"metal",BLACK,.001)
-			d.box(p+Vector3(sign_x*.12,0,-.034),Vector3(.15,.012,.007),"setup_rgb",ICE)
-	d.collider("GamingMonitor",p-F*.016,Vector3(width+2.*edge,height+2.*edge,.032))
 
 static func desk(d,lv:int) -> void:
 	var accent:Color=ACCENTS[lv]
@@ -144,30 +132,3 @@ static func mouse(d,lv:int) -> void:
 	d.pop()
 	d._moving_end()
 	d.moving_parts.MouseTrim.reparent(d.moving_parts.Mouse,false)
-
-static func chair(d,lv:int) -> void:
-	var color:Color=ACCENTS[lv]
-	var y:=.935+.095*lv
-	var back:=Vector3(0,(y+.47)*.5,.249)
-	d.box(back,Vector3(.394,y-.47,.076),"chair_twill",BLACK,.032)
-	d.box(back-F*.038,Vector3(.301,y-.53,.041),"chair_twill",TITANIUM,.018)
-	d.box(Vector3(0,.638,.184),Vector3(.282,.125,.075),"chair_twill",BLACK,.029)
-	d.box(Vector3(0,.643,.144),Vector3(.169,.009,.006),"enamel",color,.002)
-	for s:float in [-1.,1.]:
-		d.cylinder(Vector3(s*.115,.369,.126),Vector3(s*.115,.549,.258),.017,"metal",TITANIUM)
-		var x:=s*.185
-		d.box(Vector3(x,.728,.196),Vector3(.066,.425,.115),"chair_twill",BLACK,.028)
-		d.box(Vector3(x,.719,.136),Vector3(.011,.377,.008),trim(lv),color,.003)
-		if lv>=2:
-			d.box(Vector3(s*.235,.525,0),Vector3(.03,.24,.055),"metal",TITANIUM,.009)
-			d.box(Vector3(s*.235,.647,0),Vector3(.07,.033,.216),"rubber",BLACK,.013)
-			d.box(Vector3(x,y-.165,.222),Vector3(.095,.219,.124),"chair_twill",BLACK,.038)
-			d.tube(PackedVector3Array([Vector3(x,.537,.29),Vector3(x,y-.19,.291),Vector3(s*.133,y-.039,.291)]),.006,trim(lv),color,8)
-		if lv==3:
-			d.box(Vector3(s*.072,y-.17,.29),Vector3(.081,.042,.013),"rubber",BLACK,.006)
-			d.box(Vector3(s*.072,y-.17,.298),Vector3(.065,.022,.003),"setup_rgb",ICE,.001)
-	if lv>=2:
-		d.box(Vector3(0,y-.07,.181),Vector3(.254,.111,.083),"chair_twill",BLACK,.03)
-		for s:float in [-1.,1.]:
-			d.tube(PackedVector3Array([Vector3(s*.035,y-.049,.138),Vector3(0,y-.085,.136),Vector3(-s*.035,y-.049,.138)]),.004,trim(lv),color)
-	d.collider("Headrest",back,Vector3(.394,y-.47,.075))

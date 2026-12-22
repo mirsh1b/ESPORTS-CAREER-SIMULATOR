@@ -176,6 +176,7 @@ func _refresh(message:="") -> void:
 		var current:=Store.level(gear,id)
 		_text(title,Store.PRODUCTS[id][0],20,Kit.INK,true)
 		var detail:String=Store.TIERS[current]
+		if id=="secondary" and current==0:detail="Нет"
 		if id=="pc" and Store.has_pc(gear) and current==0:detail="Своя сборка"
 		_text(title,detail,16,COLORS[current])
 		for t in range(1,4):_offer(line,gear,id,t,wallet)
@@ -189,7 +190,7 @@ func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:
 	var button:=Button.new()
 	button.name="Offer_%s_%d"%[id,t]
 	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	button.custom_minimum_size.y=83 if parts else 104
+	button.custom_minimum_size.y=83 if parts else 92
 	button.disabled=price<=0 or price>wallet
 	button.mouse_default_cursor_shape=Control.CURSOR_ARROW if button.disabled else Control.CURSOR_POINTING_HAND
 	button.add_theme_stylebox_override("normal",Kit.skin(FILLS[t],Kit.EDGE,12))
@@ -219,6 +220,7 @@ func _ask(id:String,t:int,quote:int) -> void:
 		return
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
 	confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
+	if id=="secondary":confirmation.dialog_text+="\nУстановим слева на кронштейне. Экран покажет игровое время."
 	if id=="pc":confirmation.dialog_text+="\nУлучшим все восемь компонентов до выбранного уровня.\nБолее мощные детали останутся на месте."
 	confirmation.popup_centered()
 

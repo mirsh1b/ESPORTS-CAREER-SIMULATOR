@@ -1,0 +1,127 @@
+extends RefCounted
+const R:=Vector3.RIGHT
+const U:=Vector3.UP
+const F:=Vector3.BACK
+const FRAME:=Color("171e2b")
+const ALLOY:=Color("616976")
+const RUBBER:=Color("222738")
+const SIDE_HEIGHT:=[0.,.464,.527,.598]
+
+static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
+	var edge:=.0075-.0015*lv
+	d.box(p-F*.009,Vector3(w+edge*2.,h+edge*2.,.017),"metal",FRAME,.003)
+	d.box(p-F*.026,Vector3(w*.67,h*.68,.024),"plastic",FRAME,.011)
+	d.box(p-F*.047,Vector3(.108,.108,.023),"metal",ALLOY,.005)
+	d.box(p-U*(h*.5+.0045),Vector3(w+edge*2.,.009,.008),"metal",RUBBER,.002)
+	for i in 3:
+		d.push(p-U*(h*.5+.0047)+R*(i-1)*.005+F*.0043,Basis(F,-.4))
+		d.box(Vector3.ZERO,Vector3(.0026,.004,.0006),"metal",Color("d8e1e9"))
+		d.pop()
+	d.box(p+Vector3(w*.46,-h*.5-.004,.0043),Vector3(.006,.0014,.0007),"lcd_led",Color("97ecff"))
+	d.panel(p-F*.0002,R*w,-U*h,"lcd_black",FRAME)
+	d.collider("Monitor",p-F*.010,Vector3(w+.008,h+.012,.021))
+	if lv==3:
+		for s:float in [-1.,1.]:
+			d.push(p+Vector3(s*w*.205,0,-.039),Basis(F,s*.23))
+			d.box(Vector3.ZERO,Vector3(.007,h*.41,.004),"setup_rgb",Color.WHITE,.001)
+			d.pop()
+
+static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
+	chassis(d,p,size.x,size.y,lv)
+	var foot:=Vector3(0,.762,.127)
+	if lv==1:
+		d.box(foot,Vector3(.218,.014,.15),"metal",ALLOY,.005)
+	else:
+		for s:float in [-1.,1.]:
+			var end:=foot+Vector3(.17*s,0,.139)
+			d.tube([foot,end],.008,"metal",ALLOY,8)
+			d.cylinder(end-U*.006,end+U*.005,.011,"rubber",RUBBER,12)
+			d.tube([foot,foot+Vector3(s*.078,0,-.092)],.008,"metal",ALLOY,8)
+	d.box(foot+U*.164,Vector3(.04,.332,.043),"metal",FRAME,.006)
+	d.box(foot+U*.21+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
+	d.cylinder(p-F*.143,p-F*.056,.026,"metal",FRAME,20)
+	d.tube([p-F*.033+R*.064,p-F*.11+R*.053,foot+U*.058+R*.02,foot-F*.081+U*.005],.003,"rubber",FRAME,7,5)
+	if lv>=2:
+		var light:=OmniLight3D.new()
+		light.position=d._place*(p-F*.16)
+		light.light_color=Color("50d3ff")
+		light.light_energy=1.5 if lv==3 else .65
+		light.omni_range=.94
+		light.light_specular=.05
+		d.root.add_child(light)
+		d.moving_parts["BiasLight"]=light
+
+static func secondary(d,lv:int,half_width:float) -> void:
+	var h:float=SIDE_HEIGHT[lv]
+	var w:=h*9./16.
+	var turn:=Basis(U,.48)
+	var center:=Vector3(-half_width-.018,1.104,.255)-turn.x*w*.5
+	var mount:=center-turn.z*.077
+	var base:=Vector3(-.368,.768,.047)
+	var elbow:=Vector3(-.539,1.043,.125)
+	d.box(base,Vector3(.076,.026,.097),"metal",FRAME,.006)
+	d.cylinder(base,base+U*.283,.016,"metal",ALLOY,24)
+	for pair in [[base+U*.244,elbow],[elbow,mount]]:
+		d.cylinder(pair[0],pair[1],.015,"metal",FRAME,10)
+		d.cylinder(pair[1]-U*.021,pair[1]+U*.021,.021,"metal",ALLOY,24)
+	d.tube([base,base+U*.234,elbow-U*.021,mount-U*.021,center],.0033,"rubber",RUBBER,7,4)
+	d.push(center,turn)
+	chassis(d,Vector3.ZERO,w,h,lv)
+	d.cylinder(-F*.08,-F*.056,.023,"metal",FRAME,20)
+	# A separate powered layer leaves the browser and its pointer on display one.
+	d._moving_begin("Portrait")
+	var panel:=MeshInstance3D.new()
+	var quad:=QuadMesh.new()
+	quad.size=Vector2(w,h)
+	panel.mesh=quad
+	var material:=ShaderMaterial.new()
+	material.shader=preload("res://apartment_preview/room/side_display.gdshader")
+	panel.material_override=material
+	panel.transform=d._place
+	panel.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	d.root.add_child(panel)
+	var clock:=Label3D.new()
+	clock.name="SideClock"
+	clock.font=preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+	clock.font_size=96
+	clock.pixel_size=h*.00093
+	clock.outline_size=0
+	clock.position=Vector3(0,h*.292,.001)
+	clock.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	panel.add_child(clock)
+	d._moving_end()
+	d.pop()
+
+# Replace the obstructing freestanding lamp and speakers with a bar light
+# and a low soundbar. The rocker remains at the fixed hand contact point.
+static func accessories(d) -> void:
+	var base:=Vector3(-.609,.766,.214)
+	d.box(base,Vector3(.106,.02,.08),"metal",ALLOY,.006)
+	d._moving_begin("Rocker")
+	d.cylinder(base+U*.01,base+U*.023,.011,"metal",FRAME,18)
+	d._moving_end()
+	var emitter:=Vector3(0,1.358,.289)
+	d.tube([base,Vector3(-.634,.786,.035),Vector3(-.634,1.352,.035),
+		Vector3(0,1.352,.035),emitter],.007,"metal",FRAME,12)
+	d.box(emitter,Vector3(.419,.018,.033),"metal",FRAME,.008)
+	d.panel(emitter-U*.0091,R*.39,-F*.016,"bulb",Color("dcf0ff"))
+	d.desk_light=SpotLight3D.new()
+	d.desk_light.light_color=Color("d4e5ff")
+	d.desk_light.light_energy=1.14
+	d.desk_light.spot_range=1.65
+	d.desk_light.spot_angle=58.
+	var pos:Vector3=d._place*(emitter-U*.013)
+	var target:Vector3=d._place*Vector3(0,.77,.535)
+	d.desk_light.transform=Transform3D(Basis.looking_at(target-pos,U),pos)
+	d.root.add_child(d.desk_light)
+	d.desk_bounce=OmniLight3D.new()
+	d.desk_bounce.position=d._place*Vector3(-.37,.93,.404)
+	d.desk_bounce.light_energy=.24
+	d.desk_bounce.light_color=Color("7eefff")
+	d.desk_bounce.omni_range=1.02
+	d.root.add_child(d.desk_bounce)
+	d.set_lamp(true)
+	d.box(Vector3(0,.785,.335),Vector3(.437,.058,.068),"plastic",FRAME,.015)
+	for x:float in [-.159,-.095,.095,.159]:
+		d.cylinder(Vector3(x,.785,.366),Vector3(x,.785,.37),.023,"speaker_cone",RUBBER,24)
+		d.ring(Vector3(x,.785,.371),F,.022,.001,"metal",ALLOY,24,5)

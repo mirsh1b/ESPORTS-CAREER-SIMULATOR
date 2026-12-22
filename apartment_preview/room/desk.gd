@@ -108,6 +108,17 @@ func _fit_display() -> void:
 		_lcd()
 		_cursor()
 
+func _fit_accessories() -> void:
+	if gear.has("secondary"):
+		var half_width:=.276
+		if gear.has("monitor"):half_width=monitor_size().x*.5
+		Upgrades.Mount.secondary(self,gear.secondary,half_width)
+	if gear.has("secondary") or gear.get("monitor",0)==3:
+		Upgrades.Mount.accessories(self)
+	else:
+		_speakers()
+		_lamp()
+
 func _fit_inputs() -> void:
 	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
 	else:_keyboard()
@@ -122,8 +133,7 @@ func populate() -> void:
 	_fit_tower()
 	_fit_display()
 	_fit_inputs()
-	_speakers()
-	_lamp()
+	_fit_accessories()
 	_notes()
 	_headset()
 	_wires()
@@ -793,7 +803,7 @@ func set_lamp(on: bool) -> void:
 func _notes() -> void:
 	# The school exercise book rests on the upper used textbook, freeing
 	# the front edge of the desk for the hand bracing the player's weight.
-	push(Vector3(-.438,TABLE+.03704,.318),Basis(UP,.082))
+	push(Vector3(-.438,TABLE+(.02104 if gear.has("secondary") else .03704),.318),Basis(UP,.082))
 	box(Vector3(0,.002,0),Vector3(.161,.003,.204),"paper",Color("526d6d"),.00065)
 	box(Vector3(.001,.005,0),Vector3(.157,.005,.201),"paper",PAPER,.00067)
 	panel(Vector3(.001,.00763,.0005),RIGHT*.156,FRONT*.199,"print",WHITE,_decal(803,3,584,746))
@@ -808,7 +818,7 @@ func _notes() -> void:
 	pop()
 	pop()
 	# Stained ceramic mug, with a physically modelled opening, tea and handle.
-	push(Vector3(-.589,TABLE,.402),Basis(UP,-.54))
+	push(Vector3(-.589,TABLE,.470 if gear.has("secondary") else .402),Basis(UP,-.54))
 	var enamel := Color("c2d0b8")
 	lathe(Vector3.ZERO,[Vector2(.031,.001),Vector2(.036,.004),Vector2(.039,.012),
 		Vector2(.042,.088),Vector2(.042,.092),Vector2(.040,.093),Vector2(.038,.092),
@@ -861,7 +871,7 @@ func _notes() -> void:
 	shade(Vector3(0,.00033,0),.092,.157,.18)
 	pop()
 	# A used radio-engineering text and street atlas under the bend of the lamp.
-	for k in 2:
+	for k in (1 if gear.has("secondary") else 2):
 		push(Vector3(-.438,TABLE+.019*k,.305),Basis(UP,.12 if k==1 else -.03))
 		var color := Color("596e6b") if k==1 else Color("994b34")
 		box(Vector3(0,.008,0),Vector3(.157,.016,.206),"paper",PAPER,.0014)
@@ -875,7 +885,14 @@ func _notes() -> void:
 
 func _headset() -> void:
 	# The inexpensive set has two bent headbands, foam, a hinge on each side and a mono boom.
-	push(Vector3(.543,TABLE,.475),Basis(UP,-.21))
+	if top_case:
+		# The new tower occupies the former headset space. Hang the band
+		# vertically on the left edge, clear of the screen and chair.
+		box(Vector3(-.692,.715,.295),Vector3(.028,.028,.05),"metal",WIRE,.005)
+		tube([Vector3(-.694,.711,.295),Vector3(-.728,.659,.295),Vector3(-.802,.659,.295)],.008,"metal",WIRE,10)
+		push(Vector3(-.736,.562,.295),Basis(UP,PI*.5)*Basis(RIGHT,PI*.5))
+	else:
+		push(Vector3(.543,TABLE,.475),Basis(UP,-.21))
 	var black := Color("2a2928")
 	var silver := Color("888782")
 	for side in [-1,1]:
@@ -911,7 +928,7 @@ func _headset() -> void:
 	tube([Vector3(-.097,.045,.043),Vector3(-.092,.048,.095),Vector3(-.046,.043,.132),
 		Vector3(-.007,.036,.133)],.0024,"plastic",Color("4c4c49"),7,4)
 	ellipsoid(Vector3(-.006,.036,.133),Vector3(.013,.007,.008),"rubber",black,12,7)
-	shade(Vector3(0,.00047,.007),.231,.245,.31,true)
+	if not top_case:shade(Vector3(0,.00047,.007),.231,.245,.31,true)
 	pop()
 
 func _wires() -> void:
@@ -929,22 +946,23 @@ func _wires() -> void:
 	tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
 		Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
 		Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
-	var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
-		Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
-		Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),
-		Vector3(.595,.758,.326),Vector3(.61,.758,.251),Vector3(.449,.758,.172),
-		Vector3(.422,.773,.087),grommet])
-	tube(headset_lead,.00147,"rubber",WIRE,6,6)
-	# A sleeve really wraps the lead centreline. Use the same sampled
-	# points as the rendered tubing; it cannot float beside the cable.
-	var lead_samples := smooth_path(headset_lead,6)
-	var wrap_a := lead_samples[21].lerp(lead_samples[22],.10)
-	var wrap_b := lead_samples[21].lerp(lead_samples[22],.76)
-	cylinder(wrap_a,wrap_b,.00205,"pc_cable",Color("383633"),12,.00186)
-	for i in 3:
-		var turn := float(i+1)/4.
-		var q := wrap_a.lerp(wrap_b,turn)
-		ring(q,wrap_a.direction_to(wrap_b),.00169,.00039,"rubber",Color("54504a"),10,5)
+	if not top_case:
+		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
+			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
+			Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),
+			Vector3(.595,.758,.326),Vector3(.61,.758,.251),Vector3(.449,.758,.172),
+			Vector3(.422,.773,.087),grommet])
+		tube(headset_lead,.00147,"rubber",WIRE,6,6)
+		# A sleeve really wraps the lead centreline. Use the same sampled
+		# points as the rendered tubing; it cannot float beside the cable.
+		var lead_samples := smooth_path(headset_lead,6)
+		var wrap_a := lead_samples[21].lerp(lead_samples[22],.10)
+		var wrap_b := lead_samples[21].lerp(lead_samples[22],.76)
+		cylinder(wrap_a,wrap_b,.00205,"pc_cable",Color("383633"),12,.00186)
+		for i in 3:
+			var turn := float(i+1)/4.
+			var q := wrap_a.lerp(wrap_b,turn)
+			ring(q,wrap_a.direction_to(wrap_b),.00169,.00039,"rubber",Color("54504a"),10,5)
 	for i in 2:
 		var x := .097*i-.053
 		var strain := Vector3(x,.922,.101 if i==0 else .094)

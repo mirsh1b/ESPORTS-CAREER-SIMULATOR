@@ -119,27 +119,37 @@ uint32_t draw(uint32_t seed,uint32_t bound){
 }
 // Integer draws for one selected roster span. Both age branches keep
 // their own rejection sampling, even though their seeds are identical.
-bool draws(void* rows,int n,void* args,Result& out){
-    if(length(args)!=4)return false;
-    auto slots=array(array_at(args,1));int64_t day,bucket;
-    if(!slots||length(slots)>65536||!number(array_at(args,2),day)||day<1||day>10000000||
-       !number(array_at(args,3),bucket)||bucket<0||bucket>1000000000)return false;
+bool draws(void* rows,int n,void* args,Result& out,bool hourly=false){
+    if(length(args)!=(hourly?3:4))return false;
+    auto slots=hourly?nullptr:array(array_at(args,1));
+    int64_t day,bucket;
+    if((!hourly && !slots)||!number(array_at(args,hourly?1:2),day)||day<1||day>10000000||
+       !number(array_at(args,hourly?2:3),bucket)||bucket<0||bucket>1000000000)return false;
+    const auto count=hourly?n:length(slots);
+    if(count<1||count>65536)return false;
     Key id("id");std::u32string name;
-    auto date=decimal_suffix(uint32_t(day)),period=decimal_suffix(uint32_t(bucket));
+    auto date=decimal_suffix(uint32_t(day));
     auto ordinary=suffix("/dm-day/").then(date),pro=suffix("/dm-pro-public-day-v2/").then(date);
-    auto preferred=suffix("/dm-preferred-time/").then(date),arrival=suffix("/dm-arrival/").then(period);
-    for(int i=0;i<length(slots);++i){
-        int64_t slot;if(!number(array_at(slots,i),slot)||slot<0||slot>=n)return false;
+    auto preferred=suffix("/dm-preferred-time/").then(date);
+    // Forecasts cover four periods of one date in physical roster order.
+    // Only the two arrival lotteries have a period-dependent seed.
+    const int periods=hourly?4:1;
+    HashSuffix arrival[4];
+    for(int q=0;q<periods;++q)arrival[q]=suffix("/dm-arrival/").then(decimal_suffix(uint32_t(bucket+q)));
+    out.resize(count*periods);
+    for(int i=0;i<count;++i){
+        int64_t slot=i;
+        if(!hourly && (!number(array_at(slots,i),slot)||slot<0||slot>=n))return false;
         auto item=array_at(rows,slot);
         if(!text(type(item)==STR?item:id.get(dict(item)),name))return false;
         uint32_t h=5381;for(auto ch:name)h=33*h+ch;
-        auto seed=arrival.apply(h);
         // All six fields fit in a double's exact integer range (48 bits).
-        uint64_t bits=draw(ordinary.apply(h),100)|(draw(pro.apply(h),100)<<7)|
+        const uint64_t bits=draw(ordinary.apply(h),100)|(draw(pro.apply(h),100)<<7)|
             (draw(preferred.apply(h),101)<<14)|(draw(suffix("/dm-affinity-v3").apply(h),41)<<21);
-        bits|=uint64_t(draw(seed,100))<<27;
-        bits|=uint64_t(draw(seed,10000))<<34;
-        out.push_back(double(bits));
+        for(int q=0;q<periods;++q){
+            auto seed=arrival[q].apply(h);
+            out[q*count+i]=double(bits|(uint64_t(draw(seed,100))<<27)|(uint64_t(draw(seed,10000))<<34));
+        }
     }
     return true;
 }

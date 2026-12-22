@@ -115,7 +115,79 @@ static func profile(person: Dictionary) -> Dictionary:
 		owned[key][DIARIES[key]]=_copy_rows(histories[key])
 	return owned
 
-static func career(source: Dictionary) -> Dictionary:
+# Used only by the periodic writer, after joining the preceding write.
+# No live player references or save metadata are retained. The comparison
+# includes nested values and their types, even for an in-place correction
+# under the same ID. Reordering the roster can only cause extra copies.
+class Roster:
+	const LIMIT:=2048
+	const CHUNK:=64
+	var previous: Array=[]
+	var reused:=0
+	var helpers:=0
+
+	func clear() -> void:
+		previous=[]
+		reused=0
+		helpers=0
+
+class Slice:
+	var live: Array
+	var prior: Array
+	var owned: Array
+	var reused:=0
+	var task:=-1
+
+# Only this task writes its slice. In particular, never populate a shared
+# Godot Array concurrently, even through disjoint indices.
+static func _capture_slice(job: Slice) -> void:
+	var owned:=job.live.slice(0,0)
+	var hits:=0
+	for i in job.live.size():
+		var person: Variant=job.live[i]
+		if i<job.prior.size() and person is Dictionary and job.prior[i] is Dictionary and person==job.prior[i]:
+			owned.append(job.prior[i])
+			hits+=1
+		else:
+			owned.append(_copy_person(person))
+	job.owned=owned
+	job.reused=hits
+
+# Synchronous fork/join at a settled save point. Do not yield or pass
+# live data to the asynchronous writer. Only the owner assembles output.
+static func capture(cache: Roster,players: Array,parallel: bool=true) -> Array:
+	var count:=players.size()
+	cache.reused=0
+	cache.helpers=0
+	var lanes:=1
+	if parallel and count>=4*Roster.CHUNK and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
+		lanes=4
+	var width:=maxi(1,ceili(float(count)/lanes))
+	var jobs: Array[Slice]=[]
+	for first in range(0,count,width):
+		var job:=Slice.new()
+		job.live=players.slice(first,first+width)
+		job.prior=cache.previous.slice(first,first+width)
+		jobs.append(job)
+	cache.previous=[]
+	for i in jobs.size():
+		var job:=jobs[i]
+		if i+1<jobs.size():
+			job.task=WorkerThreadPool.add_task(_capture_slice.bind(job),true,"Autosave NPC profiles")
+		if job.task<0: _capture_slice(job)
+		else: cache.helpers+=1
+	var result:=players.slice(0,0)
+	for job in jobs:
+		if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
+		if job.owned.size()!=job.live.size():
+			job.owned=job.live.duplicate(true)
+			job.reused=0
+		result.append_array(job.owned)
+		cache.reused+=job.reused
+	cache.previous=result.slice(0,mini(count,Roster.LIMIT))
+	return result
+
+static func career(source: Dictionary,cache: Roster=null) -> Dictionary:
 	var players: Variant=source.get("faceit_players")
 	var generations: Variant=source.get("npc_generations")
 	var retired: Variant=generations.get("retired") if generations is Dictionary else null
@@ -125,7 +197,12 @@ static func career(source: Dictionary) -> Dictionary:
 		detached["npc_generations"]=generations.duplicate()
 		detached["npc_generations"]["retired"]={}
 	var owned:=detached.duplicate(true)
-	if players is Array:
+	if players is Array and cache!=null:
+		# When the preceding capture hit most slots, joining workers can
+		# cost more than comparing those rows on the owner thread.
+		var parallel: bool=cache.reused*4<players.size()*3
+		owned["faceit_players"]=capture(cache,players,parallel)
+	elif players is Array:
 		var roster: Array=players.duplicate()
 		for i in players.size(): roster[i]=_copy_person(players[i])
 		owned["faceit_players"]=roster

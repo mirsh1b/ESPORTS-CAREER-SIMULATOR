@@ -3,12 +3,17 @@ extends RefCounted
 # A missing or older payload always takes the reference path.
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"simulation_batch_v1"
-enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS, ONLINE, ASSEMBLE, ARRIVALS, RANKED_CLOCK, DM_INTEREST, SAME_ROOMS }
+enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS, ONLINE, ASSEMBLE, ARRIVALS, RANKED_CLOCK, DM_INTEREST, SAME_ROOMS, DM_HOUR }
 static var available := ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
 static var enabled := available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 static var world := false
 static var trace := false
-static var receipts := [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+static var receipts := _empty_receipts()
+static func _empty_receipts() -> Array[int]:
+	var counters: Array[int]=[]
+	counters.resize(DM_HOUR+1)
+	return counters
+
 static var updates:=false
 static var roster_calls:=0
 

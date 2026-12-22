@@ -398,6 +398,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==8)return world::owners(rows,int(n),args,out);
     if(op==9)return world::prepare(rows,int(n),args,out);
     if(op==10)return world::settlement(rows,int(n),args,out);
+    if(op==20)return world::draws(rows,int(n),args,out,true);
     if(op==11)return world::draws(rows,int(n),args,out);
     if(op==12)return world::interest(rows,int(n),out);
     if(op==17)return ranked_clock(rows,int(n),args,out);

@@ -103,9 +103,15 @@ static func _build(first: int, end: int, ids: Array,allow_native: bool=true,incl
 			result[absolute]["monthly"]=[]
 			result[absolute]["by_id"]=by_id
 			result[absolute]["values"]=native
-			var slots:=range(ids.size())
 			var dm: Array=[]
-			for quarter in 4:
-				dm.append(SimBatch.run(ids,[SimBatch.DRAWS,slots,day,absolute*4+quarter]))
+			var hourly:=SimBatch.run(ids,[SimBatch.DM_HOUR,day,absolute*4])
+			if hourly.size()==ids.size()*4:
+				for quarter in 4:
+					dm.append(hourly.slice(quarter*ids.size(),(quarter+1)*ids.size()))
+			else:
+				# Older native payloads still support individual periods.
+				var slots:=range(ids.size())
+				for quarter in 4:
+					dm.append(SimBatch.run(ids,[SimBatch.DRAWS,slots,day,absolute*4+quarter]))
 			result[absolute]["dm"]=dm
 	return result

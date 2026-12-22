@@ -43,7 +43,7 @@ func _run() -> void:
 		prior=fresh
 	print("CHECK growth append, repeat and corrections native=",native)
 	var c:={"player_name":"QA","elo":650,"day":82,"faceit_players":[p],"identity_knowledge_v1":{},"cybershoke":{}}
-	for i in range(127): c.faceit_players.append({"id":"npc_%d"%i})
+	for i in range(255): c.faceit_players.append({"id":"npc_%d"%i})
 	c[&"world_seed"]="seed"
 	assert(not Writer.eligible(c) and Writer.compact_tables(Writer.string_root(c)))
 	var save:=Manager.new()
@@ -59,6 +59,9 @@ func _run() -> void:
 		var expected: Dictionary=JSON.parse_string(JSON.stringify(c,"",true,true))
 		assert(save.queue_autosave(c))
 		assert(save._finish_autosave(true))
+		if step>0 and not save._periodic_roster.previous.is_empty():
+			assert(save._periodic_roster.reused==(255 if step==2 else 256))
+			print("CHECK reused profiles ",save._periodic_roster.reused)
 		assert(FileAccess.open(path,FileAccess.READ).get_buffer(4).get_string_from_ascii()=="NRZ3")
 		assert(Codec.read_dictionary(path)==expected)
 		assert(not FileAccess.file_exists(path+".bak"))
@@ -69,6 +72,8 @@ func _run() -> void:
 		var h: Array=loaded.data.faceit_players[0].development.history_v1
 		assert(h[0].is_read_only() and h[0].maps.is_read_only() and is_same(h[0].maps,h[1].maps))
 		print("CHECK checkpoint ",step)
+	save.release_runtime_prehistory(c)
+	assert(save._periodic_roster.previous.is_empty())
 	save.free()
 	for suffix in ["",".bak",".archive-index.json",".size-report.json",".launcher-profile.json"]:
 		if FileAccess.file_exists(path+suffix): DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))

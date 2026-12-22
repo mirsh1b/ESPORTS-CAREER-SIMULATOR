@@ -19,6 +19,7 @@ TESTS = (
     ("native_trace_validator_test", "PASS exact native trace validation"),
     ("native_daily_exact_test", "PASS exact daily routine"),
     ("faceit_dispatch_exact_test", "PASS FACEIT dispatch checks="),
+    ("max_roster_snapshot_test", "PASS MAX roster snapshot"),
     ("max_clock_hotpaths_test", "PASS MAX clock decisions native=true"),
     ("faceit_presence_exact_test", "PASS FACEIT presence and growth native=true"),
     ("live_settlement_batch_test", "LIVE SETTLEMENT checks="),

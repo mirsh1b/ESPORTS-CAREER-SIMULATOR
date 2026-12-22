@@ -51,6 +51,18 @@ func presence() -> void:
 			probe.guards[guard]={rows[0].id:true}
 			check(Queue._online_batch(rows,0,day,1270,probe)[0]==-1,"reservation %d"%guard)
 			probe.guards[guard]=original
+		# Change the plan inputs without changing the owner or the date.
+		for phase in 3:
+			for p in rows:
+				p.development.age=[19,29,44][phase]
+				p.ranked_psychology={"reaction":"CHASE","until":day-phase}
+				p.life_rhythm_v2.event={"start":1200,"end":1300} if phase==1 else {}
+			for minute in [15,810,1270]:
+				var answers:=Queue._online_batch(rows,0,day,minute,Queue._scan_inputs(c,day,minute,true))
+				for i in rows.size():
+					var clone: Dictionary=rows[i].duplicate(true)
+					var expected:=Activity.can_play(c,clone,day,minute)
+					check(answers[i]<0 or (answers[i]==1)==expected,"updated schedule %d/%d/%d"%[day,phase,minute])
 		rows[0].condition.fatigue=60.0
 		rows[1].npc_activity.until=Queue.stamp(day,1271)
 		rows[2].erase("npc_activity")
@@ -126,9 +138,25 @@ func assembly() -> void:
 	var picked: Array=[]
 	check(Batch.assemble(players.slice(1),entries,1000,[players[0]],[],picked,rng,false).is_empty() and picked.is_empty() and rng.state==before,"rival replay")
 
+func dm_forecasts() -> void:
+	var ids: Array=["npc_изменённый"]
+	for i in 256: ids.append("npc_%04d"%i)
+	var slots:=range(ids.size())
+	var hours:=preload("res://scripts/calendar/arrival_rolls.gd")._build(23,25,ids,true,true)
+	for hour in [23,24]:
+		var day: int=hour/24+1
+		var fast:=Batch.run(ids,[Batch.DM_HOUR,day,hour*4])
+		check(fast.size()==4*ids.size(),"hour size")
+		for q in 4:
+			var oracle:=Batch.run(ids,[Batch.DRAWS,slots,day,hour*4+q])
+			check(oracle==fast.slice(q*ids.size(),(q+1)*ids.size()) and oracle==hours[hour].dm[q],"hour minute %d"%q)
+	check(Batch.run([{}],[Batch.DM_HOUR,1,0]).is_empty(),"malformed hour")
+	print("CHECK DM hour slots=",ids.size()*8)
+
 func _initialize() -> void:
 	Batch.trace=true
 	presence()
+	dm_forecasts()
 	arrivals()
 	assembly()
 	check(Batch.receipts[Batch.ASSEMBLE]==180 and Batch.receipts[Batch.ONLINE]>0,"native receipts")

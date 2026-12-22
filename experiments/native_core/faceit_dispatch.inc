@@ -28,6 +28,77 @@ bool starter_id(const std::u32string& name){
     return name==U"npc_0000"||name==U"npc_0001"||name==U"npc_0002"||name==U"npc_0003";
 }
 
+// These are the complete numeric inputs to daily_profile, not a player ID
+// lookup. Cache only the deterministic windows. A collision replaces one
+// slot, and no borrowed Godot data survives an online() call.
+struct Schedule {
+    uint32_t seed;
+    int day,category;
+    bool chase,prior_chase,starter,special,off;
+    int start,stop,overnight,lunch,dinner,duration;
+    struct Span {
+        int begin,end;
+        bool contains(int at) const {return begin<=at && at<end;}
+    } today,previous,work;
+
+    static Span errand(const double* d){
+        if(d[5]<0)return {};
+        int at=int(d[5]);
+        if(d[1]>d[2] && at<d[2])at+=1440;
+        return {at,at+int(d[6])};
+    }
+    bool open(int minute) const {
+        if(off || today.contains(minute) || previous.contains(minute+1440) || work.contains(minute))return false;
+        return minute<overnight || (minute>=start && (start>stop || minute<stop));
+    }
+};
+
+const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool starter,bool special){
+    static thread_local Schedule slots[1024]{};
+    auto& cached=slots[(h*2654435761u)>>22];
+    if(cached.day==day && cached.seed==h && cached.category==kind && cached.chase==chase &&
+       cached.prior_chase==prior && cached.starter==starter && cached.special==special)return &cached;
+
+    double request[]={double(h),double(day),double(kind),double(chase),double(starter),double(special),
+                      double(h),double(day-1),double(kind),double(prior),double(starter),double(special)};
+    double d[20]{};
+    PackedOutput pack{d,day==1?10u:20u};
+    if(!daily_profile(request,day==1?6:12,pack)||!pack.complete())return nullptr;
+    Schedule next{};
+    next.seed=h;
+    next.day=day;
+    next.category=kind;
+    next.chase=chase;
+    next.prior_chase=prior;
+    next.starter=starter;
+    next.special=special;
+    next.off=d[4]!=0;
+    next.start=int(d[1]);
+    next.stop=int(d[2]);
+    // Day one wraps its own window. Other dates inherit yesterday's end.
+    auto prev=day==1?d:d+10;
+    next.overnight=prev[1]>prev[2]?int(prev[2]):0;
+    next.today=Schedule::errand(d);
+    if(day>1)next.previous=Schedule::errand(prev);
+    int mode=chronotype(h,kind,special);
+    if(day%7<5 && !(day==1 && starter)){
+        int travel=15+15*personal(h,"commute-minutes",2);
+        if(kind==7)next.work={480-travel,900+travel};
+        if(kind==8 && d[0]!=3){
+            int start=((mode==2?12:8)+personal(h,"work-shift",3))*60;
+            next.work={start-travel,start+480+travel};
+        }
+    }
+    if(day>1){
+        auto prefix=day_prefix(h,day);
+        next.duration=15+15*personal(h,"meal-length",2);
+        next.lunch=720+15*life(prefix,"meal-midday",5)+(mode==1?120:0);
+        next.dinner=1080+15*life(prefix,"meal-evening",5);
+    }
+    cached=next;
+    return &cached;
+}
+
 struct Eligibility {
     int day,minute;
     void* guards[7]; // cups, team reservations, practice, amateur, DM, athletes, retired
@@ -68,12 +139,6 @@ struct Eligibility {
         return years<21?7:8;
     }
 
-    static bool errand(const double* d,int minute){
-        if(d[5]<0)return false;
-        int start=int(d[5]);
-        if(d[1]>d[2] && start<d[2])start+=1440;
-        return minute>=start && minute<start+int(d[6]);
-    }
     int meal(void* rows,int start,int duration){
         if(minute<start)return 0;
         int64_t origin=(day-1)*1440LL;
@@ -116,23 +181,9 @@ struct Eligibility {
         }
         bool starter=starter_id(name);
         bool special=name==U"npc_900130";
-        double request[]={double(h),double(day),double(category_code),double(chase),double(starter),double(special),
-                          double(h),double(day-1),double(category_code),double(prior_chase),double(starter),double(special)};
-        double d[20]{};
-        PackedOutput pack{d,day==1?10u:20u};
-        if(!daily_profile(request,day==1?6:12,pack)||!pack.complete())return -1;
-        if(d[4] || errand(d,minute) || (day>1 && errand(d+10,minute+1440)))return 0;
-        bool scheduled=d[1]>d[2] ? minute>=d[1] || (day==1 && minute<d[2]) : minute>=d[1] && minute<d[2];
-        if(!scheduled && !(day>1 && d[11]>d[12] && minute<d[12]))return 0;
-        int mode=chronotype(h,category_code,special);
-        if(day%7<5 && !(day==1 && starter)){
-            int travel=15+15*personal(h,"commute-minutes",2);
-            if(category_code==7 && minute>=480-travel && minute<900+travel)return 0;
-            if(category_code==8 && d[0]!=3){
-                int start=((mode==2?12:8)+personal(h,"work-shift",3))*60;
-                if(minute>=start-travel && minute<start+480+travel)return 0;
-            }
-        }
+        auto hours=schedule(h,day,category_code,chase,prior_chase,starter,special);
+        if(!hours)return -1;
+        if(!hours->open(minute))return 0;
         if(day>1){
             auto saved=dict(rhythm.get(p));
             int64_t when;
@@ -147,12 +198,11 @@ struct Eligibility {
                 if(minute>=l && minute<r)return 0;
             }
             if(minute>=720){
-                auto prefix=day_prefix(h,day);
-                int duration=15+15*personal(h,"meal-length",2);
-                int lunch=meal(rows,720+15*life(prefix,"meal-midday",5)+(mode==1?120:0),duration);
+                // Calendar intervals can move a meal even within a single poll.
+                int lunch=meal(rows,hours->lunch,hours->duration);
                 if(lunch)return lunch<0?-1:0;
                 if(minute>=1080){
-                    int dinner=meal(rows,1080+15*life(prefix,"meal-evening",5),duration);
+                    int dinner=meal(rows,hours->dinner,hours->duration);
                     if(dinner)return dinner<0?-1:0;
                 }
             }

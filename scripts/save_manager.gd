@@ -205,7 +205,7 @@ func load_career_cooperative() -> Dictionary:
 	var original_slot:=active_slot
 	await flush_queued_saves()
 	ColdArchive.clear_cache()
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory={}
 	var selected:=_prepared_load
 	_prepared_load={}
@@ -242,7 +242,7 @@ func _restore_owned(path: String,slot: int,selected: Dictionary) -> Dictionary:
 func _prepare_career_restore() -> Dictionary:
 	_finish_autosave(true)
 	ColdArchive.clear_cache()
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory={}
 	var selected:=_prepared_load
 	_prepared_load={}
@@ -633,7 +633,7 @@ func _freeze_prehistory_tree(value: Variant) -> void:
 # A worker owns its own immutable reference until the write joins.
 func release_runtime_prehistory(career: Dictionary) -> void:
 	ColdArchive.clear_cache()
-	_sealed_days={}
+	_clear_periodic_cache()
 	if is_same(career.get("world_prehistory",{}),_frozen_prehistory):
 		_frozen_prehistory={}
 
@@ -658,10 +658,10 @@ func _prepare_prehistory(career: Dictionary) -> void:
 		for container in plan.containers: container.make_read_only()
 	_frozen_prehistory = archive
 
-func _career_snapshot(career: Dictionary) -> Dictionary:
+func _career_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	_prepare_prehistory(career)
 	var cold := ColdArchive.snapshot(career)
-	if _frozen_prehistory.is_empty() and cold.is_empty(): return HistorySnapshot.career(career)
+	if _frozen_prehistory.is_empty() and cold.is_empty(): return HistorySnapshot.career(career,roster)
 	# Detach both immutable archives BEFORE copying the mutable world.
 	var snapshot := career.duplicate()
 	if not _frozen_prehistory.is_empty(): snapshot["world_prehistory"]={}
@@ -669,7 +669,7 @@ func _career_snapshot(career: Dictionary) -> Dictionary:
 		var profile: Dictionary=snapshot["profile_match_archive"].duplicate()
 		profile.erase(ColdArchive.FIELD)
 		snapshot["profile_match_archive"]=profile
-	snapshot=HistorySnapshot.career(snapshot)
+	snapshot=HistorySnapshot.career(snapshot,roster)
 	if not _frozen_prehistory.is_empty(): snapshot["world_prehistory"]=_frozen_prehistory
 	if not cold.is_empty(): snapshot["profile_match_archive"][ColdArchive.FIELD]=cold
 	return snapshot
@@ -708,7 +708,27 @@ static func _copy_daily_book(book: Dictionary) -> Dictionary:
 			return detached
 	return book.duplicate()
 
-func _autosave_snapshot(career: Dictionary) -> Dictionary:
+# Retain a single detached roster only when memory allows. Manual and
+# transactional snapshots must remain independently writable.
+var _periodic_roster:=HistorySnapshot.Roster.new()
+var _roster_path:=""
+
+func _clear_periodic_cache() -> void:
+	_sealed_days={}
+	_periodic_roster.clear()
+	_roster_path=""
+
+func _roster_cache(career: Dictionary) -> HistorySnapshot.Roster:
+	var players: Variant=career.get("faceit_players")
+	if not players is Array or players.size()<128 or OS.has_feature("web") or OS.get_environment("NR_DISABLE_ROSTER_CACHE")=="1" or int(OS.get_memory_info().get("available",-1))<EXIT_HELPER_RESERVE:
+		_periodic_roster.clear()
+		return null
+	if save_path!=_roster_path:
+		_periodic_roster.clear()
+		_roster_path=save_path
+	return _periodic_roster
+
+func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
 	var shared: Dictionary={}
 	var certified: Dictionary={}
@@ -736,7 +756,7 @@ func _autosave_snapshot(career: Dictionary) -> Dictionary:
 		source[mode]=state.duplicate()
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
-	var snapshot:=_career_snapshot(source)
+	var snapshot:=_career_snapshot(source,roster)
 	for mode in shared: snapshot[mode]["profile_days"]=shared[mode]
 	return snapshot
 
@@ -779,13 +799,13 @@ func queue_autosave(career: Dictionary) -> bool:
 		return false
 	var trace:=OS.get_environment("NR_PROFILE_MAX")=="1"
 	var started:=Time.get_ticks_usec() if trace else 0
-	var snapshot:=_autosave_snapshot(career)
+	var snapshot:=_autosave_snapshot(career,_roster_cache(career))
 	var captured_at:=Time.get_ticks_usec() if trace else 0
 	_writing_days=_sealed_days
 	var queued:=_start_autosave(save_path,snapshot,ColdArchive.live_state(career))
 	if not queued: _writing_days={}
 	if trace:
-		print("AUTOSAVE_PROFILE ",JSON.stringify({"day":career.get("day",1),"snapshot_us":captured_at-started,"queued":queued}))
+		print("AUTOSAVE_PROFILE ",JSON.stringify({"day":career.get("day",1),"snapshot_us":captured_at-started,"queued":queued,"roster_reused":_periodic_roster.reused,"roster_helpers":_periodic_roster.helpers}))
 	return queued
 
 # Coalesced writer primitive retained for storage compatibility and tests.
@@ -1573,7 +1593,7 @@ func open_slot_for_load(slot: int) -> bool:
 	if not result is Dictionary or result.is_empty(): return false
 	var prepared: Dictionary=result
 	if prepared.get("signature","")!=_slot_signature(path): return false
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory={}
 	_stream_checkpoint_cache={}
 	active_slot=slot
@@ -1634,7 +1654,7 @@ func open_slot(slot: int) -> bool:
 	var selected: Dictionary=_slot_summary_cache.get(path,{})
 	if (_temp_is_newer(path) or str(selected.get("source",""))!=path) and not repair_slot(slot):
 		push_warning("Save recovery could not write primary; using recovery source.")
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory = {}
 	_stream_checkpoint_cache = {}
 	active_slot = slot
@@ -1716,7 +1736,7 @@ func commit_new_slot_cooperative(slot: int, fresh: Dictionary) -> bool:
 	if _failed_saves.has(path): return false
 	# _write_disk already verified the full serialized save before its atomic
 	# replacement. No need to parse the same large archive twice on the UI.
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory = {}
 	active_slot = slot
 	save_path = path
@@ -1762,7 +1782,7 @@ func leave_slot() -> void:
 	_prepared_load={}
 	_finish_autosave(true)
 	ColdArchive.clear_cache()
-	_sealed_days={}
+	_clear_periodic_cache()
 	_frozen_prehistory = {}
 	_stream_checkpoint_cache = {}
 	active_slot = 0

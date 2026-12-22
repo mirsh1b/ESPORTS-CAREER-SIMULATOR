@@ -19,12 +19,13 @@ const SITES := {
 	"messages": ["SOCIAL", "LINK", "LINK"],
 	"mail": ["INBOX", "Почта", "Mail"],
 	"housing": ["HOUSING", "Переезд / апгрейд квартир"],
+	"pc-store": ["PC_STORE", "PC Store"],
 	"skins": ["SKIN_MARKET", "Торговая площадка", "Skin Market"],
 	"darknet": ["DARKNET", "AnyELO", "AnyELO"],
 	"scene": ["SCENE", "HLTV", "HLTV"],
 	"settings": ["MENU", "Настройки", "Settings"]
 }
-const ROUTES := {"OVERVIEW":"home","NEWS":"messages","TRAINING":"aim","CALENDAR":"home","AWARDS":"messages","INBOX":"mail","FACEIT":"faceit","LADDER":"faceit","STATS":"faceit","FACEIT_SEASON":"faceit","FACEIT_MONTHLY":"faceit","LIVE":"faceit","AIM":"aim","CYBERSHOKE":"cybershoke","CS_UPDATES":"cs-updates","SOCIAL":"messages","CAREER":"scene","ROSTER":"scene","MARKET":"scene","HOUSING":"housing","SKIN_MARKET":"skins","DARKNET":"darknet","SCENE":"scene","CLUBS":"scene","PRO_STATS":"scene","TOURNAMENTS":"scene","MENU":"settings","PROFILE":"faceit"}
+const ROUTES := {"OVERVIEW":"home","NEWS":"messages","TRAINING":"aim","CALENDAR":"home","AWARDS":"messages","INBOX":"mail","FACEIT":"faceit","LADDER":"faceit","STATS":"faceit","FACEIT_SEASON":"faceit","FACEIT_MONTHLY":"faceit","LIVE":"faceit","AIM":"aim","CYBERSHOKE":"cybershoke","CS_UPDATES":"cs-updates","SOCIAL":"messages","CAREER":"scene","ROSTER":"scene","MARKET":"scene","HOUSING":"housing","PC_STORE":"pc-store","SKIN_MARKET":"skins","DARKNET":"darknet","SCENE":"scene","CLUBS":"scene","PRO_STATS":"scene","TOURNAMENTS":"scene","MENU":"settings","PROFILE":"faceit"}
 const VIEW_DEFAULTS := {"scene_section":"T3","club_focus_tag":"","ClubHubView":0,"monthly_ladder_global":false,"monthly_ladder_month":0,"monthly_ladder_page":0,"monthly_ladder_search":"","ProfileFACEITView":0,"ProfileCAREERView":0,"ProfileSOCIALView":0,"ProfileModes":0,"ProfileMODESView":0,"ProfileCHEMISTRYView":0,"profile_return_scroll":0,"faceit_award_season":0,"season_top_page":0,"faceit_season_section":"TOP","faceit_tab":"PLAY","aim_tab":"DUELS","aim_platform_profile":"you","aim_cup_id":"","aim_opponent":"","aim_mode":"RIFLE","dm_tab":"SERVERS","dm_platform_profile":"you","dm_server":0,"aim_history_filter":"ALL","aim_history_index":-1,"aim_history_page":0,"social_tab":"FRIENDS","link_dm_peer":"","link_public_identity":"you","social_contact_id":"","social_filter":"","social_status_filter":0,"profile_id":"you","profile_tab":"FACEIT","profile_return":"LADDER","ladder_filter":"ALL","ladder_sort":"ELO","ladder_sort_ascending":false,"ladder_search":"","ladder_page":0,"stats_page":0,"cs_update_tab":"NOTES","cs_update_serial":-1,"live_filter":"ALL","live_watch":""}
 const VIEW_FIELDS := {"SCENE":["scene_section"],"CLUBS":["club_focus_tag","ClubHubView"],"FACEIT_MONTHLY":["monthly_ladder_global","monthly_ladder_month","monthly_ladder_page","monthly_ladder_search"],"FACEIT":["faceit_tab","stats_page"],"AIM":["aim_tab","aim_platform_profile","aim_cup_id","aim_opponent","aim_mode","aim_history_filter","aim_history_index","aim_history_page"],"CYBERSHOKE":["dm_tab","dm_platform_profile","dm_server"],"SOCIAL":["social_tab","link_dm_peer","link_public_identity","social_contact_id","social_filter","social_status_filter"],"PROFILE":["profile_id","profile_tab","profile_return","profile_return_scroll","ProfileFACEITView","ProfileCAREERView","ProfileSOCIALView","ProfileModes","ProfileMODESView","ProfileCHEMISTRYView"],"LADDER":["ladder_filter","ladder_sort","ladder_sort_ascending","ladder_search","ladder_page"],"STATS":["stats_page"],"CS_UPDATES":["cs_update_tab","cs_update_serial"],"LIVE":["live_filter","live_watch"],"FACEIT_SEASON":["faceit_award_season","season_top_page","faceit_season_section"]}
 const META_FIELDS := ["club_focus_tag","ClubHubView","monthly_ladder_global","monthly_ladder_month","monthly_ladder_page","monthly_ladder_search","link_public_identity","aim_platform_profile","dm_platform_profile","ProfileFACEITView","ProfileCAREERView","ProfileSOCIALView","ProfileModes","ProfileMODESView","ProfileCHEMISTRYView","season_top_page"]
@@ -44,7 +45,7 @@ const SITE_GROUPS := [
 	["Соревнования","Competition",["faceit","scene"]],
 	["Тренировки","Training",["aim","cybershoke"]],
 	["Общение","Social",["messages","mail"]],
-	["Торговля","Trading",["skins","darknet","housing"]],
+	["Торговля","Trading",["skins","darknet","housing","pc-store"]],
 	["Обновления","Updates",["cs-updates"]],
 	["Система","System",["settings"]]
 ]
@@ -197,11 +198,13 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	if saves!=null:
 		_memory_path = str(saves.get("save_path"))+MEMORY_SUFFIX
 	if state.is_empty():
-		# Start on Home with a clean strip. Restore only favorite site IDs
+		# Start on Home with both apartment services available. Restore only favorite site IDs
 		# and their widths, never previous pages, accounts or history.
 		var saved := read_memory(_memory_path)
 		state.merge({"tabs":{},"order":[],"active":"home","aim_return":"home","tab_widths":saved.get("tab_widths",{}),"catalog_version":CATALOG_VERSION,"pinned":saved.get("pinned",[])})
 		_ensure("home")
+		_ensure("housing")
+		_ensure("pc-store")
 
 	state["pinned"] = _clean_pins(state.get("pinned",[]))
 	state["tab_widths"] = _clean_tab_widths(state.get("tab_widths",{}),state["tabs"],state["pinned"])
@@ -491,6 +494,9 @@ static func local_pages(page: String) -> Array:
 func _title(site: String) -> String:
 	return str(SITES[site][1])
 
+func _tab_title(site: String) -> String:
+	return "Жильё" if site=="housing" else _title(site)
+
 func _default(site: String) -> Dictionary:
 	var page := str(SITES[site][0])
 	return {"page":page,"workspace":site=="faceit","fields":{"social_tab":"LINK_PROFILE","link_public_identity":"you"} if site=="messages" else {}}
@@ -546,7 +552,7 @@ func _default_tab_width(site: String) -> int:
 	if not SITES.has(site) or not is_instance_valid(game): return TAB_WIDTH_DEFAULT
 	var font := get_theme_font("font","Button")
 	# Keep auto-sized tabs readable across window resizes. Manual widths win.
-	var width := font.get_string_size(_title(site),HORIZONTAL_ALIGNMENT_LEFT,-1,SharedUI.TextReadability.SMALL_CONTROL_TEXT).x
+	var width := font.get_string_size(_tab_title(site),HORIZONTAL_ALIGNMENT_LEFT,-1,SharedUI.TextReadability.SMALL_CONTROL_TEXT).x
 	# Room for the icon, gap, close button (or pin), drag handle and margins.
 	return clampi(ceili(width)+84,TAB_WIDTH_DEFAULT,TAB_WIDTH_MAX)
 
@@ -1249,7 +1255,7 @@ func _update(force: bool = false) -> void:
 				var retained_button := retained.get_node_or_null("BrowserTab_"+str(id)) as Button
 				var retained_close := retained.get_node_or_null("BrowserClose_"+str(id)) as Button
 				if is_instance_valid(retained_button):
-					retained_button.text=("★ " if state["pinned"].has(id) else "")+_title(id)
+					retained_button.text=("★ " if state["pinned"].has(id) else "")+_tab_title(id)
 					retained_button.tooltip_text=_title(id)+" · Перетащи вкладку или нажми ПКМ для управления"
 					retained_button.theme_type_variation = &"BrowserCurrentTab" if site==id else &"BrowserTab"
 				if is_instance_valid(retained_close):
@@ -1269,7 +1275,7 @@ func _update(force: bool = false) -> void:
 			var draggable := TabButton.new()
 			draggable.browser = self
 			draggable.site_id = str(id)
-			var button := _button(("★ " if state["pinned"].has(id) else "")+_title(id),_title(id)+" · Перетащи вкладку или нажми ПКМ для управления",open_site.bind(id),draggable)
+			var button := _button(("★ " if state["pinned"].has(id) else "")+_tab_title(id),_title(id)+" · Перетащи вкладку или нажми ПКМ для управления",open_site.bind(id),draggable)
 			button.custom_minimum_size = Vector2(0,38)
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL

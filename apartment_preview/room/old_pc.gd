@@ -12,6 +12,7 @@ const RELEASE := .180
 const POWER_LEDS := ["case_led","lcd_led","keyboard_led","drive_led","hdd"]
 const INPUT_LAYERS := ["Firmware","Starting","Desktop","Meter","Cursor"]
 
+var boot_rate:=1.0
 var state := "off"
 var working := false
 var overlay := false
@@ -28,6 +29,7 @@ func fit(host: Node3D, desk: Desk) -> void:
 	_room = host
 	_desk = desk
 	_parts = desk.moving_parts
+	boot_rate=1.+.21*desk.gear.get("ssd",0)+.09*desk.gear.get("cpu",0)
 	for id in POWER_LEDS+["display","post","start","meter_ink"]:
 		_leds[id] = _desk.mats.get_surface(id)
 	_off()
@@ -53,7 +55,13 @@ func _led(id: String, strength: float) -> void:
 	if mat.emission_energy_multiplier!=strength:
 		mat.emission_energy_multiplier=strength
 
+func _lighting(enabled:bool) -> void:
+	if _desk.mats.hardware_glow:
+		_desk.mats.hardware_glow.set_shader_parameter("circuit",1. if enabled else 0.)
+	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
+
 func _off() -> void:
+	_lighting(false)
 	state = "off"
 	working = false
 	overlay = false
@@ -91,6 +99,7 @@ func power(enabled: bool) -> void:
 		lamp.call("set_pc_power",enabled)
 	if enabled:
 		state="boot"
+		_lighting(true)
 		_led("case_led",1.55)
 		_boot_frame(0.)
 	else:
@@ -105,7 +114,7 @@ func advance(delta: float) -> void:
 		var weight := smoothstep(.0,PUSH,_press)*(1.-smoothstep(HOLD,RELEASE,_press))
 		_parts["PowerSwitch"].position=Vector3.LEFT*(.003*weight)
 	if state!="boot": return
-	_age+=delta
+	_age+=delta*boot_rate
 	if _age+.00001>=BOOT_SECONDS:
 		state="on"
 		_parts["Firmware"].visible=false

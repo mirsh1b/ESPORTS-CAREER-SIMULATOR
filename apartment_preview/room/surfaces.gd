@@ -34,6 +34,13 @@ var _pool: Dictionary = {}
 var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
+var hardware_glow:ShaderMaterial
+func glow() -> ShaderMaterial:
+	if not hardware_glow:
+		hardware_glow=ShaderMaterial.new()
+		hardware_glow.shader=preload("res://apartment_preview/room/setup_light.gdshader")
+	return hardware_glow
+
 func prepare() -> void:
 	if not OS.has_feature("editor") or OS.get_processor_count()<2: return
 	for id: String in EARLY:

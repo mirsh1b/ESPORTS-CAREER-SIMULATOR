@@ -1,4 +1,4 @@
-extends "res://apartment_preview/room/surfaces.gd"
+extends "res://apartment_preview/tiers/high/pc/finish.gd"
 ## Only the Middle room uses these materials. Raw sources survive a clean
 ## project followed by the same import/export fallback as the starter room.
 const Middle:=preload("res://apartment_preview/tiers/middle/middle_palette.gd")

@@ -24,7 +24,9 @@ func populate() -> void:
 	var undercarriage := root
 	root = _swivel
 	_seat()
-	_back()
+	var chair_level:=int(preload("res://apartment_preview/room/setup_art.gd").read(root).get("chair",0))
+	if chair_level>0:preload("res://apartment_preview/room/setup_art.gd").chair(self,chair_level)
+	else:_back()
 	collider("Seat", Vector3(0,.239,0), Vector3(.426,.45,.406))
 	collider("Backrest",Vector3(0,.644,.228),Vector3(.405,.473,.064))
 	marker("Seat_centre",Vector3(0,.463,0))

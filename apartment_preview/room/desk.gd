@@ -2,6 +2,11 @@ extends "res://apartment_preview/room/kit.gd"
 
 ## Local X is the user's right; Z is the depth from the wall toward the chair.
 ## A 17-inch, 5:4 LCD, veneered chipboard, mismatched second-hand PC parts.
+const Upgrades=preload("res://apartment_preview/room/setup_art.gd")
+var gear:Dictionary={}
+const Tower:=preload("res://apartment_preview/tiers/high/pc/tower.gd")
+var tower:Tower
+var top_case:=false
 const Keymap := preload("res://apartment_preview/room/keymap.gd")
 const CHARCOAL := Color("292b2d")
 const WIRE := Color("272625")
@@ -75,19 +80,48 @@ func set_mouse_shift(offset: Vector3) -> void:
 	moving_parts["MouseCord"].transform = Transform3D(flex,LEAD_ANCHOR-flex*LEAD_ANCHOR)
 	set_pointer_uv(Vector2(.65-motion.z*21.6,.44+motion.x*17.9))
 
-func set_pointer_uv(uv: Vector2) -> void:
+func set_pointer_uv(uv:Vector2) -> void:
+	if gear.has("monitor") and moving_parts.has("Cursor"):
+		var extent:=monitor_size()
+		var cursor:=uv.clamp(Vector2(.03,.04),Vector2(.94,.94))
+		moving_parts.Cursor.position=Vector3(0,(.5-cursor.y)*extent.y,(.5-cursor.x)*extent.x)
+		return
 	if moving_parts.has("Cursor"):
 		var st := uv.clamp(Vector2(.04,.04),Vector2(.94,.94))
 		moving_parts["Cursor"].position = Vector3(0,(.5-st.y)*.2696,(.5-st.x)*.337)
 
-func populate() -> void:
-	push(DESK_POSE,Basis(UP,PI*.5))
-	_carcass()
-	_tower()
-	_lcd()
-	_cursor()
-	_keyboard()
+func monitor_size() -> Vector2:
+	return Upgrades.SIZES[gear.monitor]
+
+func _fit_tower() -> void:
+	if not top_case:
+		_tower()
+		return
+	tower=Tower.new()
+	tower.assemble(root,mats,"StudioTower",47803)
+	moving_parts["Tower"]=tower.root
+	moving_parts["PowerSwitch"]=tower.power_switch
+
+func _fit_display() -> void:
+	if gear.has("monitor"):Upgrades.screen(self,gear.monitor)
+	else:
+		_lcd()
+		_cursor()
+
+func _fit_inputs() -> void:
+	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
+	else:_keyboard()
 	_mouse()
+	if gear.has("mouse"):Upgrades.mouse(self,gear.mouse)
+
+func populate() -> void:
+	gear=Upgrades.read(root)
+	push(DESK_POSE,Basis(UP,PI*.5))
+	if gear.has("desk"):Upgrades.desk(self,gear.desk)
+	else:_carcass()
+	_fit_tower()
+	_fit_display()
+	_fit_inputs()
 	_speakers()
 	_lamp()
 	_notes()
@@ -583,6 +617,8 @@ func _mouse() -> void:
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("4a473f")
 	var shell := Color("d2c7af")
+	if gear.has("mouse"):
+		shell=[Color.WHITE,Color("3e4e6a"),Color("262637"),Color("e7ebff")][gear.mouse]
 	var mould := PackedVector3Array()
 	for j in 29:
 		var z := lerpf(-.0525,.053,.5-.5*cos(PI*j/28.))

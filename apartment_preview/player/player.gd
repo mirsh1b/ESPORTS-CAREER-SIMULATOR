@@ -32,6 +32,7 @@ const FOOT_STEP := .663
 const PRESS_ORDER := [0,1,0,3,2,0,0,1,3,1,0,3,2,3,0]
 const PRESS_FINGER := [1,2,1,0]
 const KEYCAPS := [KEY_W,KEY_A,KEY_S,KEY_D]
+const ARROWS := [KEY_UP,KEY_LEFT,KEY_DOWN,KEY_RIGHT]
 # Finger travel through air before this keycap moves. The S row needs a
 # slightly lower wrist than W although both use the same middle finger.
 const TOUCH_AT := Vector4(.511,.515,.511,.651)
@@ -116,6 +117,8 @@ var _return_capture_due := false
 var _mouse_return_guard := 0.
 var _wait_initial_click_release := false
 var _held_return_axes := 0
+var _resume_on_focus:=false
+var _focus_lost:=false
 var _world_ticks := 0
 var _after_withdraw := ""
 var _resume_after_lamp := false
@@ -249,9 +252,14 @@ func _exit_tree() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _notification(what:int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_restore_mouse = false
-		_return_capture_due = false
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focus_lost=false
+		if _resume_on_focus and _apartment_input_owned and not _overlay_active:
+			_capture_after_return()
+		_resume_on_focus=false
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focus_lost=true
+		_resume_on_focus=_mouse_lock and _apartment_input_owned
 		_held_return_axes = 0
 		if _mouse_lock:
 			_release_mouse()
@@ -259,7 +267,7 @@ func _notification(what:int) -> void:
 func _release_mouse() -> void:
 	_request = ""
 	_mouse_lock = false
-	_held_return_axes = 0
+	_guard_held_keys()
 	_wait_initial_click_release = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -267,6 +275,8 @@ func _release_mouse() -> void:
 ## A stand-alone apartment has no competing input owner and needs no call.
 func set_apartment_input_owner(receives:bool) -> void:
 	if _apartment_input_owned == receives:
+		if receives and not _mouse_lock and not _overlay_active and not _driven and DisplayServer.get_name()!="headless":
+			_capture_after_return()
 		return
 	_apartment_input_owned = receives
 	_request = ""
@@ -278,9 +288,9 @@ func set_apartment_input_owner(receives:bool) -> void:
 	elif _return_capture_due and not _overlay_active:
 		_capture_after_return()
 
-func _capture_after_return(by_pointer:bool=false) -> void:
+func _capture_after_return(by_pointer:bool=false,from_movement:bool=false) -> void:
 	_return_capture_due = false
-	if _driven:
+	if _driven or _focus_lost:
 		return
 	_mouse_lock = true
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -288,9 +298,12 @@ func _capture_after_return(by_pointer:bool=false) -> void:
 	# other Viewport is not a new mouse gesture or a first movement.
 	_mouse_return_guard = .082
 	_wait_initial_click_release = by_pointer or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	if not from_movement:_guard_held_keys()
+
+func _guard_held_keys() -> void:
 	_held_return_axes = 0
 	for i in KEYCAPS.size():
-		if Input.is_physical_key_pressed(KEYCAPS[i]):
+		if _held(i):
 			_held_return_axes |= 1<<i
 
 func _collect_stations() -> void:
@@ -1562,7 +1575,7 @@ func _show_controls() -> void:
 				else:
 					note = reason
 			elif _walk_help > 0. and note.is_empty():
-				note = "W A S D  ·  идти       Shift  ·  быстрее       Ctrl  ·  медленно       E  ·  действие"
+				note = "W A S D  /  стрелки  ·  идти       Shift  ·  быстрее       Ctrl  ·  медленно       E  ·  действие"
 	_hud.update(row,mode=="walk",not _hover.is_empty(),note,1 if _notice_time>0. else 0)
 
 func _clear_leg(from:Vector3,to:Vector3) -> bool:
@@ -1630,8 +1643,11 @@ func _around_corner(origin:Vector3,dest:Vector3) -> Array[Vector3]:
 				route.append(dest)
 	return route
 
+func _held(i:int) -> bool:
+	return Input.is_physical_key_pressed(KEYCAPS[i]) or Input.is_key_pressed(ARROWS[i])
+
 func _walk_axis(i:int) -> float:
-	var held := Input.is_physical_key_pressed(KEYCAPS[i])
+	var held := _held(i)
 	var mask := 1<<i
 	if (_held_return_axes & mask) != 0:
 		if not held:
@@ -1640,10 +1656,15 @@ func _walk_axis(i:int) -> float:
 	return float(held)
 
 func _movement_input() -> Vector3:
-	if _driven or not _apartment_input_owned or not _mouse_lock:
+	if _driven or not _apartment_input_owned or _overlay_active or _focus_lost:
 		return Vector3.ZERO
 	var x := _walk_axis(3)-_walk_axis(1)
 	var z := _walk_axis(2)-_walk_axis(0)
+	# A SubViewport may miss the first key event while the browser releases
+	# focus. Poll fresh axes here, keeping the held-key guard from the handoff.
+	if not _mouse_lock:
+		if mode!="walk" or (x==0. and z==0.):return Vector3.ZERO
+		_capture_after_return(false,true)
 	var speed := WALK_SPEED
 	if Input.is_key_pressed(KEY_SHIFT):
 		speed = 2.26
@@ -1793,7 +1814,7 @@ func _physics_process(delta:float) -> void:
 		_wait_initial_click_release = false
 	if _held_return_axes!=0:
 		for i in KEYCAPS.size():
-			if not Input.is_physical_key_pressed(KEYCAPS[i]):
+			if not _held(i):
 				_held_return_axes &= ~(1<<i)
 	_notice_time = maxf(0.,_notice_time-delta)
 	if _request != "":

@@ -15,9 +15,11 @@ const CASE_FOCUS := Vector3(.506,1.058,.529)
 
 @export var fixture_frame := Transform3D(Basis.IDENTITY,Vector3(.04,0.,-.10))
 var _mats := Finish.new()
-var _desk := Desk.new()
+const BaseDesk:=preload("res://apartment_preview/room/desk.gd")
+const BaseChair:=preload("res://apartment_preview/room/chair.gd")
+var _desk:BaseDesk=Desk.new()
 var _pc := Computer.new()
-var _chair := Chair.new()
+var _chair:BaseChair=Chair.new()
 var _lamp_on := true
 var _moving := false
 var _opened := false
@@ -25,6 +27,14 @@ var _open_clock := 0.
 var _spin := 0.
 var _seat := 0.
 var _angle := 0.
+
+# Retain the apartment's own furniture when upgrading only the PC.
+func fit_furniture(desk:BaseDesk,chair:BaseChair) -> void:
+	_desk=desk
+	_desk.top_case=true
+	_chair=chair
+	if _desk.has_method("monitor_anchor"):
+		_mats=preload("res://apartment_preview/tiers/middle/workstation_materials.gd").new()
 
 func _ready() -> void:
 	global_transform=fixture_frame
@@ -52,7 +62,7 @@ func get_apt_stations() -> Array:
 	return [
 		{
 			"id":"desk","radius":1.75,"fixture_frame":base,
-			"approach":_anchor(STAND),"eye":_anchor(SEAT),"focus":_anchor(Desk.LCD),
+			"approach":_anchor(STAND),"eye":_anchor(SEAT),"focus":get_monitor_anchor().center,
 			"target":_anchor(Vector3(.74,.79,1.08)),"mouse":_anchor(Vector3(.565,.789,.773)),
 			"keyboard":_anchor(Vector3(.573,.789,1.259)),"brace":_anchor(Vector3(.700,.75517,1.470))
 		},
@@ -75,6 +85,11 @@ func get_apt_stations() -> Array:
 	]
 
 func get_monitor_anchor() -> Dictionary:
+	if _desk.gear.has("monitor"):return Desk.Upgrades.anchor(self,_desk.gear.monitor)
+	if _desk.has_method("monitor_anchor"):return _desk.call("monitor_anchor")
+	if not _desk is Desk:
+		return {"center":_anchor(Vector3(.252,1.002,1.075)),"size":Vector2(.337,.2696),
+			"right":-global_basis.z,"up":global_basis.y,"normal":global_basis.x}
 	return {
 		"center":_anchor(Desk.LCD),"size":Desk.DISPLAY,"normal":global_basis.x,
 		"right":-global_basis.z,"up":global_basis.y

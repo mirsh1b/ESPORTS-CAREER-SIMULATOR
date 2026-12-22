@@ -9,7 +9,6 @@ var _rules:Dictionary
 var _desk_frame:Node3D
 var _bed_frame:Node3D
 var _window_frame:Node3D
-var _premium:Node3D
 var _medial:=false
 var _bed_mats:Palette
 
@@ -35,25 +34,18 @@ func _ready() -> void:
 			if palette is Palette:_mats=palette
 	_mats.prepare()
 	_style()
-	if not _medial:
-		var script:=_bring("res://apartment_preview/tiers/high/pc/station.gd")
-		if is_instance_valid(script) and script.can_instantiate():
-			var p:Variant=script.new()
-			if p is Node3D:
-				_premium=p
-				p.name="HighWorkstation"
-				add_child(p)
+	if _medial:
+		var design:=_bring("res://apartment_preview/tiers/middle/workstation.gd")
+		if is_instance_valid(design) and design.can_instantiate():
+			var candidate:Variant=design.new()
+			if candidate is Desk:_desk=candidate
+		var chair_style:=_bring("res://apartment_preview/tiers/middle/chair_style.gd")
+		if is_instance_valid(chair_style) and chair_style.can_instantiate():
+			var seat:Variant=chair_style.new()
+			if seat is Chair:_chair_art=seat
+	if not _medial or Store.has_pc(get_parent().get_meta("pc_setup",{})):
+		_mount_tower(_rules.frames.desk,_medial)
 	if _premium==null:
-		if _medial:
-			var design:=_bring("res://apartment_preview/tiers/middle/workstation.gd")
-			if is_instance_valid(design) and design.can_instantiate():
-				var candidate:Variant=design.new()
-				if candidate is Desk:_desk=candidate
-		if _medial:
-			var chair_style:=_bring("res://apartment_preview/tiers/middle/chair_style.gd")
-			if is_instance_valid(chair_style) and chair_style.can_instantiate():
-				var seat:Variant=chair_style.new()
-				if seat is Chair:_chair_art=seat
 		_desk_frame=_fixture("DeskFixture",_rules.frames.desk)
 		_desk.assemble(_desk_frame,_mats,"WritingDesk",5014)
 		_pc.fit(_desk_frame,_desk)

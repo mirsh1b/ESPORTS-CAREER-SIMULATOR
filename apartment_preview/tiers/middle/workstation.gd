@@ -15,16 +15,16 @@ const INK := Color("4a4b43")
 const LCD_FRAME := Color("343738")
 
 func populate() -> void:
+	gear=Upgrades.read(root)
 	push(DESK_POSE,Basis(UP,PI*.5))
-	_carcass()
-	_tower()
-	_lcd()
-	_cursor()
+	if gear.has("desk"):Upgrades.desk(self,gear.desk)
+	else:_carcass()
+	_fit_tower()
+	_fit_display()
 	# Pin canonical keycap die before independent furniture changes.
 	# Contacts are inherited physically, not faked by re-targeting feet.
 	rng.state=INPUT_STATE
-	_keyboard()
-	_mouse()
+	_fit_inputs()
 	_speakers()
 	_lamp()
 	_notes()
@@ -36,6 +36,7 @@ func populate() -> void:
 	pop()
 
 func monitor_anchor() -> Dictionary:
+	if gear.has("monitor"):return Upgrades.anchor(root,gear.monitor)
 	return {
 		"center":root.to_global(SCREEN_C),"size":Vector2(SCREEN_W,SCREEN_H),
 		"right":-root.global_basis.z,"up":root.global_basis.y,"normal":root.global_basis.x
@@ -202,6 +203,9 @@ func _cursor() -> void:
 	set_pointer_uv(Vector2(.65,.44))
 
 func set_pointer_uv(uv:Vector2) -> void:
+	if gear.has("monitor"):
+		super.set_pointer_uv(uv)
+		return
 	if not moving_parts.has("Cursor"):return
 	var p:=uv.clamp(Vector2(.03,.04),Vector2(.94,.94))
 	moving_parts.Cursor.position=Vector3(0,(.5-p.y)*SCREEN_H,(.5-p.x)*SCREEN_W)
@@ -351,6 +355,8 @@ func _mouse() -> void:
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("454a46")
 	var shell := Color("7b8379")
+	if gear.has("mouse"):
+		shell=[Color.WHITE,Color("3e4e6a"),Color("262637"),Color("e7ebff")][gear.mouse]
 	var mould := PackedVector3Array()
 	for j in 29:
 		var z := lerpf(-.0525,.053,.5-.5*cos(PI*j/28.))

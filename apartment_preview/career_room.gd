@@ -3,6 +3,8 @@ const ApartmentAssembly := preload("res://apartment_preview/tiers/common/apartme
 const ApartmentSpec := preload("res://apartment_preview/tiers/spec.gd")
 const TierSheet := preload("res://apartment_preview/tiers/common/tier_sheet.gd")
 const Housing = preload("res://scripts/housing.gd")
+const Store=preload("res://scripts/pc_store.gd")
+var installed:Dictionary={}
 var browser_frame:ImageTexture
 var work:CanvasLayer
 var room_panel:SubViewportContainer
@@ -48,7 +50,7 @@ func _ready() -> void:
 	back=Button.new()
 	back.text="  F6   ·   В квартиру  "
 	back.add_theme_font_size_override("font_size",17)
-	back.tooltip_text="Вернуться к креслу после завершения текущего действия"
+	back.tooltip_text="Встать из кресла и вернуться в квартиру"
 	back.pressed.connect(_return_to_room)
 	back.hide()
 	add_child(back)
@@ -96,7 +98,7 @@ func _take_room() -> void:
 func _sync_time() -> void:
 	var stamp:int=game._live_page_stamp()
 	var minute:=posmod(stamp,1440)
-	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     Переезд — в браузере ПК" % [stamp/1440+1,minute/60,minute%60]
+	clock.text="День %d   ·   %02d:%02d     |     E  Действие     ·     WASD / стрелки  ·  Идти" % [stamp/1440+1,minute/60,minute%60]
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
 	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")
@@ -130,7 +132,7 @@ func _return_to_room() -> void:
 		await _capture_browser()
 		if not is_inside_tree(): return
 	var destination:=StringName(Housing.current(game.career))
-	if destination!=current_tier:
+	if destination!=current_tier or installed!=Store.equipment(game.career):
 		var next_room:=ApartmentAssembly.create(destination)
 		if is_instance_valid(next_room):
 			room_panel.show()
@@ -140,7 +142,7 @@ func _return_to_room() -> void:
 	if waking:
 		apartment.process_mode=Node.PROCESS_MODE_INHERIT
 		_take_room()
-	elif actor.call("perform","work"):
+	elif actor.call("perform","stand"):
 		room_panel.show()
 		room_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 	else:
@@ -215,6 +217,8 @@ func _room_setup() -> void:
 
 func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
 	apartment=next_room
+	installed=Store.equipment(game.career)
+	apartment.set_meta("pc_setup",installed)
 	work=apartment.get_node("Work")
 	work.set("hosted_mode",true)
 	work.connect("hosted_world_suspended",_open_genuine)
@@ -313,7 +317,7 @@ func _swap_room(next_room:Node3D,id:StringName) -> void:
 		next_room.free()
 		return
 	current_tier=id
-	_attach_apartment(next_room,id,true)
+	_attach_apartment(next_room,id,id!=prior)
 	var incoming_physics:=actor.is_physics_processing()
 	_actor_input_owned(false)
 	actor.set_physics_process(false)

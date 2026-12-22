@@ -1,6 +1,5 @@
 extends "res://apartment_preview/room/desk.gd"
 
-const Tower := preload("res://apartment_preview/tiers/high/pc/tower.gd")
 const DISPLAY := Vector2(.490,.276)
 const LCD := Vector3(.272,1.055,1.075)
 const LAMP := Vector3(.254,.789,1.684)
@@ -9,7 +8,10 @@ const WARM_OAK := Color("c3a884")
 const COOL_GREY := Color("596263")
 const TRIM := Color("777b75")
 const CORD := Color("313838")
-var tower:Tower
+
+func populate() -> void:
+	top_case=true
+	super.populate()
 
 func _carcass() -> void:
 	# Quiet fit-out: oiled pale oak, actual endgrain, a rolled alloy cable
@@ -40,12 +42,6 @@ func _carcass() -> void:
 	# Keep exact calibrated per-key micron differences, independent of joinery.
 	for i in 192:
 		rng.randf()
-
-func _tower() -> void:
-	tower=Tower.new()
-	tower.assemble(root,mats,"StudioTower",47803)
-	moving_parts["Tower"]=tower.root
-	moving_parts["PowerSwitch"]=tower.power_switch
 
 func _lcd() -> void:
 	var y := LCD.y
@@ -95,6 +91,9 @@ func _cursor() -> void:
 	set_pointer_uv(Vector2(.65,.44))
 
 func set_pointer_uv(uv:Vector2) -> void:
+	if gear.has("monitor"):
+		super.set_pointer_uv(uv)
+		return
 	if moving_parts.has("Cursor"):
 		var st := uv.clamp(Vector2(.04,.04),Vector2(.94,.94))
 		moving_parts.Cursor.position=Vector3(0,(.5-st.y)*DISPLAY.y,(.5-st.x)*DISPLAY.x)
@@ -134,6 +133,7 @@ func _keyboard() -> void:
 func _mouse() -> void:
 	# Geometry, seam and moving click are byte-for-byte calibrated E.
 	super._mouse()
+	if gear.has("mouse"):return
 	for n in [moving_parts.Mouse,moving_parts.LeftClick]:
 		for child in n.get_children():
 			if child is MeshInstance3D:

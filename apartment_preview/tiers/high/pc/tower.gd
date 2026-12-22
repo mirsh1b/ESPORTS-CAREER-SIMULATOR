@@ -19,6 +19,8 @@ const FRAMES := "pc_powder"
 const EDGE := "pc_alloy"
 const RUBBER := "rubber"
 
+const Gear=preload("res://apartment_preview/room/setup_art.gd")
+var equipment:Dictionary
 var panel_hinge:Node3D
 var power_switch:Node3D
 var rotors:Array[Node3D]=[]
@@ -27,9 +29,11 @@ var helper:Marker3D
 var panel_collider:AnimatableBody3D
 
 func populate() -> void:
+	equipment=Gear.read(root)
 	_chassis()
 	_front()
 	_build_core()
+	_upgrades()
 	_moving_panel()
 	marker("TowerCentre",CENTRE)
 	marker("PowerContact",BUTTON)
@@ -171,7 +175,7 @@ func _build_core() -> void:
 		box(Vector3(.363+i*.0141,.989,.556),Vector3(.0087,.021,.0055),EDGE,STEEL,.0011)
 	var gpu_sign := Label3D.new()
 	gpu_sign.name="ColdplateEtch"
-	gpu_sign.text="A  •  17    |    STUDIO"
+	gpu_sign.text=["A  •  17    |    STUDIO","G8   •   8 ГБ","G16   •   16 ГБ","G24   •   24 ГБ"][equipment.get("gpu",0)]
 	gpu_sign.font_size=42
 	gpu_sign.pixel_size=.00021
 	gpu_sign.position=Vector3(.524,1.004,.558)
@@ -279,3 +283,57 @@ func animate_fans(speed:float,delta:float) -> void:
 	for i in rotors.size():
 		var rpm := (42.-float(i)*4.)*speed
 		rotors[i].rotate_object_local(Vector3.BACK,delta*rpm)
+
+# Upgrades follow the powered chassis, never the moving side window.
+func _upgrades() -> void:
+	for key:String in equipment:
+		var lv:=int(equipment[key])
+		var accent:Color=Gear.ACCENTS[lv]
+		var finish:=Gear.trim(lv)
+		match key:
+			"case":
+				for y:float in [.901,1.036]:
+					var center:=Vector3(.765,y,.476)
+					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)
+					_fan(center+RIGHT*.003,RIGHT,.059,false)
+					ring(center+RIGHT*.007,RIGHT,.058,.0045,finish,accent,44,7)
+					if lv>1:ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
+				for z:float in [.376,.584]:
+					box(Vector3(.76,1.004,z),Vector3(.005,.376,.006),finish,accent,.001)
+				if lv==3:
+					box(Vector3(.538,1.219,.614),Vector3(.393,.006,.003),finish,accent)
+					box(Vector3(.538,.81,.614),Vector3(.393,.006,.003),finish,accent)
+			"cpu":
+				cylinder(Vector3(.464,1.109,.518),Vector3(.464,1.109,.526),.018,EDGE,BLACK,20)
+				for i in lv:
+					box(Vector3(.458+i*.006,1.109,.527),Vector3(.003,.016,.002),finish,accent)
+			"cooling":
+				var origin:=Vector3(.464,1.109,.518)
+				ring(origin,FRONT,.048,.004,finish,accent,36,7)
+				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
+				if lv==3:
+					for side:float in [-1.,1.]:
+						var a:=origin+RIGHT*.058*side
+						tube([a,a+Vector3(.021*side,.0,.029),a+Vector3(.031*side,.06,.035),
+							a+Vector3(.021*side,.112,.003)],.007,RUBBER,BLACK,10,5)
+						ring(a,FRONT,.009,.002,finish,accent)
+			"gpu":
+				box(Vector3(.50,1.019,.557),Vector3(.292,.005,.006),finish,accent,.001)
+				for i in lv:
+					box(Vector3(.376+i*.018,1.001,.562),Vector3(.009,.021,.005),finish,accent)
+			"ram":
+				for i in (4 if lv==3 else 2):
+					var p:=Vector3(.559+i*.019,1.103,.46)
+					box(p,Vector3(.011,.131,.014),FRAMES,COAL,.002)
+					box(p+FRONT*.007,Vector3(.006,.128,.004),finish,accent,.001)
+			"board":
+				for i in lv:
+					box(Vector3(.367+i*.012,1.127,.423),Vector3(.008,.142,.03),finish,accent,.001)
+			"ssd":
+				var p:=Vector3(.56,1.046,.486)
+				box(p,Vector3(.097,.024,.016),FRAMES,RAIL,.002)
+				for i in lv*3:
+					box(p+Vector3(i*.01-.04,0,.009),Vector3(.004,.019,.003),finish,accent)
+			"power":
+				for i in lv:
+					box(Vector3(.403,.857+.016*i,.609),Vector3(.096,.006,.002),finish,accent)

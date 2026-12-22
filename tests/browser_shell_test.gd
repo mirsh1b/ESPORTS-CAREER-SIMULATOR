@@ -30,16 +30,21 @@ func _run() -> void:
 	var browser := game.get("browser_shell") as Control
 	assert(browser!=null)
 	var mem: Dictionary = game.get("browser_state")
-	assert(mem["active"]=="home" and mem["order"]==["home"])
+	assert(mem["active"]=="home" and mem["order"]==["home","housing","pc-store"])
 	var catalog := browser.find_child("BrowserNewTab",true,false) as MenuButton
 	var home_button := browser.find_child("BrowserHome",true,false) as Button
 	assert(catalog!=null and catalog.get_index()==0 and catalog.text=="+ Сайты")
 	assert(home_button!=null and home_button.get_index()==1)
 	assert(catalog.get_global_rect().position.x<browser.tab_scroll.get_global_rect().position.x)
+	assert(browser.call("visible_sites")==["housing","pc-store"])
+	for id in ["housing","pc-store"]:
+		assert(is_instance_valid(browser.find_child("BrowserTab_"+id,true,false)))
+		browser.close_site(id)
+	await process_frame
 	assert(browser.call("visible_sites").is_empty(),"Home is an internal anchor, not an opened site tab")
 	assert(browser.find_children("BrowserBookmark_*","Button",true,false).is_empty())
 	_assert_single_header(game)
-	# A new session starts clean; populate tabs for reordering and per-tab width controls.
+	# Populate tabs for reordering and per-tab width controls.
 	for site in ["faceit","skins","aim","cybershoke","cs-updates","messages","mail","darknet","scene","settings"]:
 		browser.call("_ensure",site)
 	browser.call("_update")

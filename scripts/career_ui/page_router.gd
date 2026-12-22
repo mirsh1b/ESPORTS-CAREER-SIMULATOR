@@ -77,6 +77,9 @@ static func render(ui: Control, page_id: String) -> void:
 		"DARKNET":
 			ui.top_title.text = "ДАРКНЕТ"
 			load("res://scripts/darknet_ui.gd").open_site(ui)
+		"PC_STORE":
+			ui.top_title.text = "PC Store"
+			load("res://scripts/pc_store_page.gd").build(ui)
 		"HOUSING":
 			ui.top_title.text = "Переезд / апгрейд квартир"
 			load("res://scripts/housing_page.gd").build(ui)

@@ -125,7 +125,7 @@ func _flush(family: String) -> void:
 		_ambient(family,id,data)
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data.arrays())
 		m.surface_set_name(i, id)
-		m.surface_set_material(i, mats.get_surface(id))
+		m.surface_set_material(i, mats.glow() if id=="setup_rgb" else mats.get_surface(id))
 	for m: ArrayMesh in [surface_mesh, soft_mesh]:
 		if m.get_surface_count() == 0:
 			continue

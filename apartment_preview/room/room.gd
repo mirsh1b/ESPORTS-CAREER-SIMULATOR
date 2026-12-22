@@ -13,6 +13,8 @@ const Bed := preload("res://apartment_preview/room/bed.gd")
 const Chair := preload("res://apartment_preview/room/chair.gd")
 const Belongings := preload("res://apartment_preview/room/belongings.gd")
 
+const Store=preload("res://scripts/pc_store.gd")
+var _premium:Node3D
 var _mats := Palette.new()
 var _desk := Desk.new()
 var _bed := Bed.new()
@@ -36,13 +38,29 @@ func _finish_interior(id:StringName) -> void:
 	dining.tier=id
 	dining.assemble(self,_mats,"BreakfastDetails",4271)
 
+func _mount_tower(frame:Transform3D,keep_furniture:bool) -> void:
+	var station:=preload("res://apartment_preview/tiers/high/pc/station.gd").new()
+	station.name="HighWorkstation"
+	station.fixture_frame=frame
+	if keep_furniture:station.fit_furniture(_desk,_chair_art)
+	_premium=station
+	add_child(station)
+
 func _ready() -> void:
 	_mats.prepare()
+	if Store.has_pc(get_parent().get_meta("pc_setup",{})):
+		_mount_tower(Transform3D.IDENTITY,true)
+	else:_starter_desk()
+	_furnish_room()
+
+func _starter_desk() -> void:
 	_desk.assemble(self,_mats,"WritingDesk",5014)
 	_pc.fit(self,_desk)
 	_case.fit(self,_desk)
 	_chair = _chair_art.assemble(self,_mats,"OfficeChair",9917)
 	set_seated_weight(_seated)
+
+func _furnish_room() -> void:
 	_bed.assemble(self,_mats,"Bedding",2716)
 	_window.assemble(self,_mats,"CurtainsAndCarpet",6173)
 	Storage.new().assemble(self,_mats,"WallUnit",1481)
@@ -84,6 +102,8 @@ func get_desktop_texture() -> Texture2D:
 	return _mats.get_surface("display").albedo_texture
 
 func get_monitor_anchor() -> Dictionary:
+	if is_instance_valid(_premium):return _premium.call("get_monitor_anchor")
+	if _desk.gear.has("monitor"):return Desk.Upgrades.anchor(self,_desk.gear.monitor)
 	return {
 		"center":to_global(Vector3(.252,1.002,1.075)), "size":Vector2(.337,.2696),
 		"right":-global_basis.z, "up":global_basis.y, "normal":global_basis.x
@@ -121,7 +141,7 @@ func get_apt_stations() -> Array:
 			"id":"desk", "radius":1.75,
 			"approach":to_global(Vector3(1.34,0,1.80)),
 			"eye":to_global(Vector3(.963,1.176,1.075)),
-			"focus":to_global(Vector3(.252,1.002,1.075)),
+			"focus":get_monitor_anchor().center,
 			"target":to_global(Vector3(.74,.79,1.08)),
 			"mouse":to_global(Vector3(.565,.789,.773)),
 			"keyboard":to_global(Vector3(.573,.789,1.259))
@@ -144,6 +164,8 @@ func get_apt_stations() -> Array:
 		}
 	]
 	if _window.level==2: units.insert(3,_window.station())
+	if is_instance_valid(_premium):
+		return units.filter(func(entry):return entry.id in ["bed","curtain_room"])
 	units.insert(units.size()-1,_case.station())
 	return units
 
@@ -215,6 +237,10 @@ func apt_interact(player: Node, station_id: String) -> bool:
 
 
 func get_tier_snapshot() -> Dictionary:
+	if is_instance_valid(_premium):
+		var snapshot:Dictionary=_premium.call("get_tier_snapshot")
+		snapshot.curtain=_window.closed
+		return snapshot
 	return {"curtain":_window.closed,"pc_on":_pc.state!="off","lamp":_lamp_on,"case":_case.opened}
 
 func restore_tier_snapshot(data:Dictionary) -> void:
@@ -223,6 +249,9 @@ func restore_tier_snapshot(data:Dictionary) -> void:
 		_window.closed=bool(data.get("curtain",false))
 		_window.moving=true
 		advance_curtain(20.)
+	if is_instance_valid(_premium):
+		_premium.call("restore_tier_snapshot",data)
+		return
 	_lamp_on=bool(data.get("lamp",true))
 	_desk.set_lamp(_lamp_on)
 	set_pc_power(bool(data.get("pc_on",false)))

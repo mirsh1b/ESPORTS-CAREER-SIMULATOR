@@ -46,8 +46,14 @@ bool prepare(void* rows,int n,void* args,Result& out){
 // Pure batch, BEFORE any awards or history writes. Application remains
 // in roster order, after the career ledger consumes the old counters.
 bool settlement(void* rows,int n,void* args,Result& out){
-    if(n<2||n>20||(length(args)!=5&&length(args)!=6))return false;
-    auto accounts=length(args)==6?dict(array_at(args,5)):nullptr;
+    bool daily=length(args)==8;
+    if(n<2||n>20||(!daily&&length(args)!=5&&length(args)!=6))return false;
+    auto accounts=length(args)>=6?dict(array_at(args,5)):nullptr;
+    auto books=daily?dict(array_at(args,6)):nullptr;
+    auto today=daily?const_cast<void*>(array_at(args,7)):nullptr;
+    if(daily&&(!accounts||!books||!today||type(today)!=STR))return false;
+    Key days("days");
+    Ptr prior_days[20];int day_count=0;
     Key weapon("weapon"),weapons("weapons"),time("minutes");
     Ptr seen[40];int used=0;
     auto counts=dict(array_at(args,1));int64_t minutes,width;double base;
@@ -57,7 +63,7 @@ bool settlement(void* rows,int n,void* args,Result& out){
         opposition("sample_opposition");
     Key totals[]={Key("k"),Key("d"),Key("hs")};
     Key sample[]={Key("sample_k"),Key("sample_d"),Key("sample_hs")};
-    out.reserve(n*(accounts?18:10));
+    out.reserve(n*(daily?22:(accounts?18:10)));
     for(int i=0;i<n;++i){
         auto row=dict(array_at(rows,i));
         auto who=const_cast<void*>(id.get(row));
@@ -100,6 +106,29 @@ bool settlement(void* rows,int n,void* args,Result& out){
             }
             if(!ok)values[0]=-1;
             out.insert(out.end(),values,values+8);
+            if(daily){
+                // Prepare existing daily weapon counters. Keep creation,
+                // pruning and copy-on-write in mode_daily_stats.gd.
+                auto book=has(books,who)?dict(dict_index(books,who)):nullptr;
+                auto calendar=dict(days.get(book));
+                auto entry=calendar&&has(calendar,today)?dict(dict_index(calendar,today)):nullptr;
+                auto guns=dict(weapons.get(entry));
+                auto v=guns&&gun&&type(gun)==STR&&has(guns,gun)?array(dict_index(guns,gun)):nullptr;
+                double next[4]={};
+                bool valid_day=v&&length(v)==4;
+                if(valid_day){
+                    for(int t=0;t<day_count;++t)if(prior_days[t]==array_at(v,0))return false;
+                    prior_days[day_count++]=array_at(v,0);
+                }
+                for(int j=0;valid_day&&j<4;++j){
+                    int64_t old,inc=minutes;
+                    valid_day=type(array_at(v,j))==INT&&number(array_at(v,j),old)&&old>=0&&
+                              (!j||number(array_at(result,j-1),inc));
+                    if(valid_day)next[j]=double(old+inc);
+                }
+                if(!valid_day)next[0]=-1;
+                out.insert(out.end(),next,next+4);
+            }
         }
     }
     return true;

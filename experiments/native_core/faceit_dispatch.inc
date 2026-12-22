@@ -146,7 +146,7 @@ struct Eligibility {
         if(at==nr_calendar::REJECT)return -1;
         return at!=nr_calendar::BLOCKED && at<=origin+minute && origin+minute<at+duration;
     }
-    int check(void* p){
+    int check(void* p,bool dm=false){
         auto key=id.get(p);
         if(!text(key,name)||name.find(U"npc_alt_")==0 || !flag_off(account.get(p)))return -1;
         for(auto g:guards)if(has(g,const_cast<void*>(key)))return -1;
@@ -183,7 +183,15 @@ struct Eligibility {
         bool special=name==U"npc_900130";
         auto hours=schedule(h,day,category_code,chase,prior_chase,starter,special);
         if(!hours)return -1;
-        if(!hours->open(minute))return 0;
+        if(!hours->open(minute)){
+            // Only DM allows a warm-up outside ranked hours. Personal
+            // errands, work, days off and streamer commitments still win.
+            if(!dm || hours->off || hours->today.contains(minute) || hours->previous.contains(minute+1440) ||
+               hours->work.contains(minute) || (category_code==6 && minute>=840 && minute<1320))return 0;
+            int early=30+int(world::draw(append_hash(h,"/dm-early"),61));
+            int late=30+int(world::draw(append_hash(h,"/dm-late"),61));
+            if(pos(hours->start-minute,1440)>early && pos(minute-hours->stop,1440)>late)return 0;
+        }
         if(day>1){
             auto saved=dict(rhythm.get(p));
             int64_t when;

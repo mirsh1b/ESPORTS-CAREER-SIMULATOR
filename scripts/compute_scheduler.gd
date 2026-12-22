@@ -250,7 +250,32 @@ static func run_sync(work: Callable,count: int,requested: int,priority: int=WORL
 # a job or inventing a result.
 static func begin_cooperative(work: Callable,count: int,requested: int,priority: int=WORLD,label: String="FTL compute") -> Dictionary:
 	if count<=0 or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return {}
+	if priority==WORLD and notify_world:
+		var pulse:=_WorldPulse.new()
+		pulse.remaining=count
+		var notify:=func(index: int):
+			work.call(index)
+			pulse.complete()
+		return {"ticket":_submit(notify,count,requested,priority,label),"work":work,"pulse":pulse,"joined":false}
 	return {"ticket":_submit(work,count,requested,priority,label),"work":work,"joined":false}
+
+static var notify_world:=OS.get_environment("NR_WORLD_WAKE")!="0"
+
+# The last worker posts a hint, never a join. It may finish before the
+# coordinator even starts waiting, or while the pool is closing its task.
+# In both cases _done remains authoritative. No worker touches the tree.
+class _WorldPulse:
+	signal reached
+	var remaining:=0
+	var lock:=Mutex.new()
+	func complete() -> void:
+		lock.lock()
+		remaining-=1
+		var last:=remaining==0
+		lock.unlock()
+		if last: wake.call_deferred()
+	func wake() -> void:
+		reached.emit()
 
 # One extra chance to collect short jobs in the current idle flush. Never
 # enqueue a deferred polling loop: slow jobs still give the renderer a frame.
@@ -271,6 +296,15 @@ static func finish_cooperative(handle: Dictionary,tree: SceneTree) -> void:
 			var probe:=_IdleProbe.new()
 			probe.wake.call_deferred()
 			await probe.reached
+		elif tree!=null and handle.has("pulse"):
+			var pulse: _WorldPulse=handle.pulse
+			# Retain a frame wake for partially dispatched waves, failed
+			# submissions and callbacks posted before the pool has closed.
+			tree.process_frame.connect(pulse.wake,CONNECT_ONE_SHOT)
+			await pulse.reached
+			if tree.process_frame.is_connected(pulse.wake):
+				tree.process_frame.disconnect(pulse.wake)
+			probe_idle=true
 		elif tree!=null: await tree.process_frame
 		else: OS.delay_usec(500)
 	for index in range(_fallback_start(ticket),int(ticket["count"])):

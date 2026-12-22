@@ -1777,9 +1777,9 @@ static func _background_entry(rng: RandomNumberGenerator, won: bool, kills: int,
 	var rating := RatingModel.calculate(kills,deaths,assists,kas,rounds)
 	return {"won": won, "kills": kills, "deaths": deaths, "headshots": Headshots.aggregate_headshots(profile,kills,rng), "rounds": rounds, "damage": damage, "rating": rating}
 
-static func _append(profile: Dictionary, entry: Dictionary, delta: int, totals: Accounts.DetailStats.LiveTotals=null) -> void:
+static func _append(profile: Dictionary, entry: Dictionary, delta: int, totals: Accounts.DetailStats.LiveTotals=null,prepared_elo: int=-1) -> void:
 	var old_elo := int(profile["elo"])
-	profile["elo"] = maxi(FLOOR, old_elo + delta)
+	profile["elo"] = prepared_elo if prepared_elo>=FLOOR else maxi(FLOOR, old_elo + delta)
 	if not entry.has("elo_before"): entry["elo_before"]=old_elo
 	entry["elo_after"]=int(profile["elo"])
 	entry["elo_delta_actual"]=int(profile["elo"])-old_elo
@@ -2381,8 +2381,11 @@ static func _record_party_social(career: Dictionary, lobby: Dictionary, won: boo
 	Life.party_match(career,lobby,won,rng,by_id)
 	LFG.finish(career,lobby,won,by_id,board,at)
 
-static func _finish_live_player(person: Dictionary,row: Dictionary,day: int,won: bool,rounds: int) -> void:
-	Form.update(person,"MATCH",day,float(row["rating"]),won,rounds,true)
+static func _finish_live_player(person: Dictionary,row: Dictionary,day: int,won: bool,rounds: int,progress: PackedFloat64Array=PackedFloat64Array(),offset: int=-1) -> void:
+	if offset>=0:
+		Form._update_condition(person,Form.ensure(person),"MATCH",day,float(row.rating),won,rounds,true,480,-1,progress,offset)
+	else:
+		Form.update(person,"MATCH",day,float(row["rating"]),won,rounds,true)
 	NPCParties.record_ranked(person,1 if won else -1,day)
 
 static var live_batch_stats:=OS.get_environment("NR_FACEIT_BATCH_STATS")!="0"
@@ -2436,7 +2439,15 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 	var losses:=Moderation.live_loss_batch(result) if batch_stats else null
 	var rounds: int=result["rounds"].size()
 	var totals:=Accounts.DetailStats.LiveTotals.new(result)
+	# Read-only preparation for ten distinct physical owners. Keep all
+	# eventful writes in the original order, including per-map history.
+	var progress:=PackedFloat64Array()
+	if batch_stats and SimBatch.enabled and SimBatch.clock_batches:
+		progress=SimBatch.run(growth_profiles,[SimBatch.PROGRESS,result.scoreboard,deltas,Roles.ROLES,int(result.won),rounds,FLOOR])
+	var prepared:=progress.size()==110
+	var offset:=-11
 	if trace:
+		if prepared: metrics["settle_progress_batches"]=int(metrics.get("settle_progress_batches",0))+1
 		if batch_stats: metrics["settle_stats_batches"]=int(metrics.get("settle_stats_batches",0))+1
 		metrics["settle_archive_us"]=int(metrics.get("settle_archive_us",0))+Time.get_ticks_usec()-phase
 		phase=Time.get_ticks_usec()
@@ -2464,7 +2475,8 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		if trace:
 			metrics["settle_entry_us"]=int(metrics.get("settle_entry_us",0))+Time.get_ticks_usec()-part
 			part=Time.get_ticks_usec()
-		_append(record, entry, int(deltas.get(id, 0)),totals if batch_stats else null)
+		offset+=11
+		_append(record, entry, int(deltas.get(id, 0)),totals if batch_stats else null,int(progress[offset+1]) if prepared and progress[offset]==before_elo else -1)
 		if trace:
 			metrics["settle_stats_us"]=int(metrics.get("settle_stats_us",0))+Time.get_ticks_usec()-part
 			part=Time.get_ticks_usec()
@@ -2486,7 +2498,13 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 			part=Time.get_ticks_usec()
 		Activity.LifeTime.record_elapsed(person,started_at,Activity.LifeTime.stamp(day,minute),"IN MATCH")
 		Activity.record(person,day,minute)
-		Roles.experience(person, str(row["role"]), 0.45 if bool(entry["won"]) else 0.30)
+		if prepared:
+			var scores: Dictionary=person.role_skills
+			for j in Roles.ROLES.size(): scores[Roles.ROLES[j]]=progress[offset+2+j]
+			scores[row.role]=snappedf(scores[row.role],0.001)
+			person.role_matches[row.role]=int(person.role_matches.get(row.role,0))+1
+		else:
+			Roles.experience(person, str(row["role"]), 0.45 if bool(entry["won"]) else 0.30)
 		if trace:
 			metrics["settle_activity_us"]=int(metrics.get("settle_activity_us",0))+Time.get_ticks_usec()-part
 		if not batch_growth:
@@ -2502,7 +2520,7 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		var form_start:=Time.get_ticks_usec() if trace else 0
 		for index in board.size():
 			var row: Dictionary=board[index]
-			_finish_live_player(growth_profiles[index],row,day,bool(result["won"])==(int(row["team"])==0),result["rounds"].size())
+			_finish_live_player(growth_profiles[index],row,day,bool(result["won"])==(int(row["team"])==0),rounds,progress,index*11+7 if prepared else -1)
 		if trace: metrics["settle_form_us"]=int(metrics.get("settle_form_us",0))+Time.get_ticks_usec()-form_start
 		if trace: metrics["settle_batches"]=int(metrics.get("settle_batches",0))+1
 	if trace:

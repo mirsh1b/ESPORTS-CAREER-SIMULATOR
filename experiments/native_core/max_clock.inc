@@ -1,3 +1,39 @@
+struct ClockFactors {
+    Key rhythm{"life_rhythm_v2"},date{"day"},factors{"factors"},preferences{"life_preferences"},
+        faceit{"FACEIT"},aim{"AIM"},phase{"life_phase_v1"},mode{"mode"},recovery{"RECOVERY"},
+        vacation{"VACATION"},offseason{"OFFSEASON"},agent{"FREE_AGENT"},bench{"BENCH"},cup{"COMPETITION"};
+    bool read(void* person,int64_t day,double seed,bool duel,double& factor){
+        auto& activity=duel?aim:faceit;
+        auto daily=dict(rhythm.get(person));
+        int64_t stamp;
+        if(!number(date.get(daily),stamp)||stamp!=day)return false;
+        auto table=dict(factors.get(daily));
+        if(!table)return false;
+        double mood=1.,trait=seed;
+        if(auto v=activity.get(table)){if(!get_number(v,mood))return false;}
+        if(auto v=activity.get(dict(preferences.get(person)))){
+            if(!get_number(v,trait))return false;
+            trait=std::clamp(trait,.02,2.50);
+        }
+        factor=trait*mood;
+        auto life=dict(phase.get(person));
+        if(auto v=date.get(life)){
+            if(!number(v,stamp))return false;
+            if(stamp==day){
+                if(auto m=mode.get(life)){
+                    if(type(m)!=STR)return false;
+                    auto is=[&](Key& k){return nr_calendar::equal(m,k.key.ptr());};
+                    if(is(recovery))factor*=duel?.50:.35;
+                    else if(is(vacation))factor*=.40;
+                    else if(is(offseason))factor*=duel?.85:1.15;
+                    else if(!duel&&(is(agent)||is(bench)))factor*=1.15;
+                    else if(is(cup))factor*=duel?1.10:.85;
+                }
+            }
+        }
+        return std::isfinite(factor);
+    }
+};
 // Inputs are borrowed for one uninterrupted coordinator slice.
 // Each later-day row has [base*time, mode, weekend, seeded trait, goal*age,
 // preference, marathon, chase, arrival]. Only the live session discount
@@ -10,9 +46,7 @@ bool ranked_clock(void* rows,int n,void* args,Result& out){
     if(size(packet.ptr())!=9*n)return false;
     auto data=f_index(packet.ptr(),0);
     if(!data||!nr_cpu::bounded(data,n*9,1000000.))return false;
-    Key rhythm("life_rhythm_v2"),date("day"),factors("factors"),preferences("life_preferences"),
-        faceit("FACEIT"),phase("life_phase_v1"),mode("mode"),recovery("RECOVERY"),
-        vacation("VACATION"),offseason("OFFSEASON"),agent("FREE_AGENT"),bench("BENCH"),cup("COMPETITION");
+    ClockFactors factors;
     for(int i=0;i<n;++i){
         auto p=data+i*9;
         if(!flag(p[6])||!flag(p[7])||!integer(p[8],0,9999))return false;
@@ -20,32 +54,8 @@ bool ranked_clock(void* rows,int n,void* args,Result& out){
         // Fall back per player, without rejecting their neighbours.
         out.push_back(-1.);
         auto person=dict(array_at(rows,i));
-        auto daily=dict(rhythm.get(person));
-        int64_t stamp;
-        if(!number(date.get(daily),stamp)||stamp!=day)continue;
-        auto table=dict(factors.get(daily));
-        if(!table)continue;
-        double mood=1.,trait=p[3];
-        if(auto v=faceit.get(table)){if(!get_number(v,mood))continue;}
-        if(auto v=faceit.get(dict(preferences.get(person)))){
-            if(!get_number(v,trait))continue;
-            trait=std::clamp(trait,.02,2.50);
-        }
-        double factor=trait*mood;
-        auto life=dict(phase.get(person));
-        if(auto v=date.get(life)){
-            if(!number(v,stamp))continue;
-            if(stamp==day){
-                if(auto m=mode.get(life)){
-                    if(type(m)!=STR)continue;
-                    auto is=[&](Key& k){return nr_calendar::equal(m,k.key.ptr());};
-                    if(is(recovery))factor*=.35;
-                    else if(is(vacation))factor*=.40;
-                    else if(is(offseason)||is(agent)||is(bench))factor*=1.15;
-                    else if(is(cup))factor*=.85;
-                }
-            }
-        }
+        double factor;
+        if(!factors.read(person,day,p[3],false,factor))continue;
         double chance=p[0]*(p[1]*factor*p[4]);
         chance*=p[2];
         if(p[6])chance*=1.6;

@@ -2,6 +2,7 @@ extends RefCounted
 const MatchIdentity = preload("res://scripts/identity_match_session.gd")
 const CombatSnapshot = preload("res://scripts/match_input_snapshot.gd")
 const RankedPolicy = preload("res://scripts/ranked_search_policy.gd")
+const SimBatch=preload("res://scripts/simulation_batches.gd")
 const LiveBand = preload("res://scripts/ranked_live_band.gd")
 const CSMeta = preload("res://scripts/cs_meta.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
@@ -637,8 +638,14 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# After a queue yield an earlier check is stale. Use the same guarded
 	# availability path as cleanup, only for this uninterrupted slice.
 	var availability: Queue._ScanInputs=null
-	for owner in Queue.entries_of(career).keys():
+	var owners_in_queue:=Queue.entries_of(career).keys()
+	var direct:=PackedFloat64Array()
+	var direct_start:=0
+	var plain:=SimBatch.enabled and SimBatch.clock_batches and owners_in_queue.size()>=16
+	for pos in owners_in_queue.size():
+		var owner: Variant=owners_in_queue[pos]
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
+			direct.clear()
 			checked.clear()
 			availability=null
 			await tree.process_frame
@@ -649,6 +656,15 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if not is_same(checked.get(owner),p):
 			if availability==null: availability=Queue._scan_inputs(career,day,at,false)
 			if Queue._scan_banned(career,str(owner),day,availability) or not Queue._can_play(career,p,day,at,availability): continue
+		if plain:
+			if pos>=direct_start+direct.size():
+				direct_start=pos
+				var stop:=mini(pos+128,owners_in_queue.size())
+				direct=SimBatch.run(owners_in_queue,[SimBatch.PROFILES,by_id,aliases,contracts,contract_helpers,pos,stop])
+				plain=direct.size()==stop-pos
+			if plain and direct[pos-direct_start]==1:
+				candidates.append(p)
+				continue
 		var profile := Accounts.background_profile(career,p,day,aliases,at) if clock_driven or contracts.has(owner) or contract_helpers.has(owner) else Accounts.primary_profile(p)
 		# Only another account needs its own ban lookup.
 		if profile.is_empty() or (profile["id"]!=owner and Moderation.banned(career,str(profile["id"]),day)): continue

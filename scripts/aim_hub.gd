@@ -1,4 +1,6 @@
 extends RefCounted
+const SimBatch = preload("res://scripts/simulation_batches.gd")
+const SharedQueue = preload("res://scripts/shared_faceit_queue.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
@@ -1334,8 +1336,16 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 	var busy := Activity.faceit_busy_index(c,members)
 	for id in excluded: busy[Accounts.owner_id(str(id))]=true
 	busy["you"]=true
-	for p in roster:
+	# Carry-overs and hour boundaries retain the original two-window path.
+	var native:=grouped and regular and SimBatch.enabled and SimBatch.clock_batches and reserve<=Activity.CUP_FACEIT_RESERVE and not pre_career
+	var answers:=PackedFloat64Array()
+	var first:=0
+	var inputs: SharedQueue._ScanInputs=null
+	for pos in roster.size():
+		var p: Variant=roster[pos]
 		if tree!=null and Time.get_ticks_usec()>=deadline:
+			answers.clear()
+			inputs=null
 			await tree.process_frame
 			deadline=Time.get_ticks_usec()+4000 if dispatch==null else dispatch.frame.scan_deadline()
 		var id := str(p.get("id",""))
@@ -1364,6 +1374,23 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 		if wrapped and not carry and not tail.has(id):
 			if arrival<0: arrival=Activity.life_roll(p,day,salt,60)
 			if arrival!=0: continue
+		if native and not carry:
+			if pos>=first+answers.size():
+				first=pos
+				if inputs==null: inputs=SharedQueue._scan_inputs(c,day,minute,false)
+				var last:=mini(first+64,roster.size())
+				if not inputs.guards.is_empty():
+					answers=SimBatch.run(roster,[SimBatch.DUELS,day,minute,inputs.guards,first,last,busy,waiting,previous])
+				if answers.size()!=last-first:
+					answers.clear()
+					native=false
+			if native and answers[pos-first]>=0 and not p.is_read_only() and p.get("condition") is Dictionary and not p.condition.is_read_only():
+				var encoded:=int(answers[pos-first])
+				if encoded>0 and _restricted_until(s,id)<=now and not Moderation.banned(c,id,day):
+					pool.append(p)
+					entered[id]=encoded-1
+					busy[id]=true
+				continue
 		var window:=_arrival(c,p,now,-1 if carry else previous,arrival)
 		if window.y<=now or _restricted_until(s,id)>now or int(p.get("npc_activity",{}).get("until",0))>now: continue
 		if Moderation.banned(c,id,day) or not Activity.can_train_aim(c,p,day,minute,busy,reserve): continue

@@ -4,6 +4,7 @@ extends RefCounted
 # dispatcher discards it on a yield, refusal or roster replacement. It is
 # never a source of arrivals or teams and never enters a save or a worker.
 const Policy = preload("res://scripts/ranked_search_policy.gd")
+const Batch=preload("res://scripts/simulation_batches.gd")
 const MIN_QUEUE := 20
 const MAX_QUEUE := 512
 
@@ -18,6 +19,7 @@ class AnchorIndex:
 	var by_rating := {}
 	var ratings := PackedInt32Array()
 	var prefix := PackedInt32Array()
+	var neighbours:=PackedFloat64Array()
 
 	func covers(rows: Array, current: Dictionary, now: int, anchor: Dictionary) -> bool:
 		if now!=stamp or not is_same(rows,remaining) or not is_same(current,entries): return false
@@ -64,9 +66,20 @@ class AnchorIndex:
 
 	func pool(anchor: Dictionary, radius: int, need: int) -> Array:
 		var out: Array=[]
-		if radius<0 or ratings.is_empty(): return out
+		if radius<0: return out
 		var center:=int(anchor["elo"])
 		var skip:=int(by_id[anchor["id"]])
+		if not neighbours.is_empty():
+			var base:=source.size()+skip
+			var first_slot:=int(neighbours[base])
+			var end_slot:=int(neighbours[base+1])
+			if end_slot-first_slot<need: return out
+			for i in range(first_slot,end_slot):
+				var slot:=int(neighbours[i])
+				if absi(int(source[slot].elo)-center)>radius: break
+				if bands[slot]>=0: out.append(source[slot])
+			return out
+		if ratings.is_empty(): return out
 		var first:=ratings.bsearch(center-radius)
 		var stop:=ratings.bsearch(center+radius,false)
 		# Every viable member must lie inside the anchor's own band, even
@@ -101,6 +114,14 @@ static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callab
 	index.stamp=now
 	index.ids.resize(rows.size())
 	index.bands.resize(rows.size())
+	if Batch.enabled and Batch.clock_batches and rows.size()<=160:
+		var order:=Batch.run(rows,[Batch.NEIGHBOURS,entries,now])
+		if order.size()>=2*rows.size()+1 and order[2*rows.size()]==order.size():
+			index.neighbours=order
+			for i in rows.size():
+				index.bands[i]=int(order[i])
+				index.by_id[rows[i].id]=i
+			return index
 	index.bands.fill(-1)
 	for i in range(rows.size()):
 		var p: Variant=rows[i]

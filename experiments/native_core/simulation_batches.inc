@@ -91,7 +91,7 @@ bool match(void* rows,int n,void* args,Result& out){
 #include "npc_updates.inc"
 bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
     auto argc=length(args);
-    if(intent?argc!=12:(argc!=10&&argc!=11))return false;
+    if(intent?(argc!=12&&argc!=14):(argc!=10&&argc!=11))return false;
     SleepGate sleep;auto pending=argc>=11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
@@ -165,9 +165,9 @@ bool routes(void* rows,int n,void* args,Result& out){
 }
 // Within one uninterrupted scan, select the next admissible physical
 // slots in wrapped order. Never cache a future roster or a paid membership.
-bool admission(void* rows,int n,void* args,Result& out){
-    if(length(args)!=12&&length(args)!=14)return false;
-    SleepGate sleep;auto pending=length(args)==14?dict(array_at(args,12)):nullptr;
+bool admission(void* rows,int n,void* args,Result& out,bool extended=false){
+    if(extended?length(args)!=15:(length(args)!=12&&length(args)!=14))return false;
+    SleepGate sleep;auto pending=length(args)>=14?dict(array_at(args,12)):nullptr;
     int64_t at=0;if(pending&&!number(array_at(args,13),at))return false;
     auto route=array(array_at(args,1));
     int64_t cursor,count,day,bucket,limit,paid;
@@ -388,9 +388,17 @@ bool movement(int op,const double* p,int words,const double* g,int len,Result& o
 #include "world_batches.inc"
 #include "faceit_dispatch.inc"
 #include "max_clock.inc"
+#include "max_dispatch.inc"
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
+    if(op==21)return clock_batch::volunteers(rows,int(n),args,out);
+    if(op==22)return clock_batch::dm_route(rows,int(n),args,out);
+    if(op==23)return clock_batch::duels(rows,int(n),args,out);
+    if(op==24)return clock_batch::neighbours(rows,int(n),args,out);
+    if(op==25)return clock_batch::profiles(rows,int(n),args,out);
+    if(op==26)return clock_batch::progress(rows,int(n),args,out);
+    if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);
     if(op==16)return faceit::arrivals(rows,int(n),args,out);
     if(op==14)return faceit::online(rows,int(n),args,out);

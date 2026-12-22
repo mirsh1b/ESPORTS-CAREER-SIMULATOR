@@ -541,10 +541,14 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			var request: Array=[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts]
 			var sleep_check:=SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary
 			if sleep_check: request.append(inputs.sleep_guard)
-			if batch!=null and not later and not inputs.guards.is_empty():
-				request[0]=SimBatch.ARRIVALS
+			var fused_later:=later and SimBatch.clock_batches and SimBatch.updates and contracts.is_empty() and inputs.no_worker_jobs
+			if batch!=null and (not later or fused_later) and not inputs.guards.is_empty():
+				request[0]=SimBatch.VOLUNTEERS if later else SimBatch.ARRIVALS
 				if not sleep_check: request.append(null)
 				request.append(Activity.Athlete.DATA)
+				if later:
+					request.append(window.time_factor)
+					request.append(Activity.LifeTime.map_minutes(25))
 				selection=SimBatch.run(population,request)
 				if selection.is_empty():
 					request.resize(11 if sleep_check else 10)
@@ -610,6 +614,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			var before:=batch.packet.size()
 			if rolls==-2 or Activity._wants_ranked_in_window(person,window,id,batch.packet,rolls):
 				batch.people.append(person)
+				if later and rolls==-2: batch.accepted_native+=1
 				if later and batch.packet.size()>before:
 					batch.slots.append(batch.later_rows.size())
 					batch.later_rows.append(person)

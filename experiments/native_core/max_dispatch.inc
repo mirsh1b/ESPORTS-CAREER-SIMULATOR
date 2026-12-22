@@ -1,0 +1,395 @@
+// Short-lived decisions for a single coordinator slice. No profile pointer
+// survives a call. -1 always means replay the original GDScript operation.
+namespace clock_batch {
+using faceit::optional_number;
+using faceit::empty_string;
+using faceit::flag_off;
+
+struct Activity : faceit::Eligibility {
+    Key identity{"link_identity"},ambition{"profile_ambition"},goal{"kind"},pro_retired{"pro_retired_day_v1"},
+        fatigue{"fatigue"},school{"training_plan_day"},training{"training_plan_minute"},
+        sleep{"sleep_plan_start"},aim{"aim_start"},cup{"aim_cup_start"},played{"aim_count"},aim_day{"aim_day"},
+        pro{"pro_career"},human{"player_name"},rating{"elo"},matches{"matches"};
+    ClockFactors factors;
+    bool ordinary(void* p){
+        auto career=dict(life_key.get(p));
+        return career && empty_string(club.get(career)) && empty_string(mix_key.get(career)) &&
+               empty_string(occupation.get(p)) && !retired_day.get(p) && flag_off(retired.get(p));
+    }
+    bool has_goal(void* p,bool duel){
+        auto current=dict(ambition.get(dict(identity.get(p))));
+        auto v=goal.get(current);
+        if(empty_string(v))return false;
+        std::u32string label;
+        if(!text(v,label))return true;
+        return duel?(label==U"AIM_DUELS"||label==U"AIM_WINS"):label==U"FACEIT_WINS";
+    }
+    static double trait(uint32_t h){
+        double u=double(mix(append_hash(h,"/life-v1/interest-v2/FACEIT"))%1001)/1000.;
+        if(u<.12)return .03+(.18-.03)*(u/.12);
+        if(u<.35)return .18+(.70-.18)*((u-.12)/.23);
+        if(u<.82)return .70+(1.30-.70)*((u-.35)/.47);
+        return 1.30+(2.40-1.30)*((u-.82)/.18);
+    }
+    // Compute the same horizon as ranked_free_minutes. A disputed
+    // rounding boundary or a fatigue recovery calculation stays in script.
+    int session(void* p,int kind,uint32_t h,const double* d,int horizon,double chance,int roll){
+        double tired;
+        if(!get_number(fatigue.get(dict(condition.get(p))),tired)||tired>25.)return -1;
+        int left=int(d[2])-minute;
+        if(minute>=d[1] && d[1]>d[2])left+=1440;
+        else if(minute<d[1])return -1; // yesterday's overnight session
+        left=std::clamp(left,0,horizon);
+        if(left>0){
+            if(day%7<5 && (kind==7||(kind==8 && d[0]!=3))){
+                int travel=15+15*personal(h,"commute-minutes",2);
+                int start=kind==7?480:((chronotype(h,kind,false)==2?12:8)+personal(h,"work-shift",3))*60;
+                if(start-travel>minute)left=std::min(left,start-travel-minute);
+            }
+            auto plan=dict(event.get(dict(rhythm.get(p))));
+            auto ledger=dict(activity.get(p));
+            int64_t at;
+            if(!plan||!ledger||!optional_number(first.get(plan),at,-1))return -1;
+            if(at>minute && at-minute<left)left=int(at-minute);
+            if(!optional_number(school.get(ledger),at,-1))return -1;
+            if(at==day){
+                if(!optional_number(training.get(ledger),at,-1))return -1;
+                if(at>minute && at-minute<left)left=int(at-minute);
+            }
+            int64_t now=(day-1)*1440LL+minute;
+            for(auto k:{&sleep,&aim,&cup}){
+                if(!optional_number(k->get(ledger),at,-1))return -1;
+                if(at>now && at-now<left)left=int(at-now);
+            }
+            auto spans=array(intervals.get(p));
+            auto free=nr_calendar::query(spans,length(spans),nr_calendar::NEXT,now,left,0);
+            if(free<0||free>left)return -1;
+            left=int(free);
+        }
+        double x=double(left)/horizon;
+        double scaled=chance*(.12+(1.-.12)*(x*x*(3.-2.*x)));
+        if(std::abs(scaled-std::floor(scaled)-.5)<.002)return -1;
+        return roll<std::round(scaled);
+    }
+    int intent(void* p,void* athletes,int rolls,double factor,int horizon){
+        auto key=id.get(p);
+        if(!text(key,name)||name==U"npc_900130"||has(athletes,const_cast<void*>(key))||
+           !ordinary(p)||pro_retired.get(p)||has_goal(p,false))return -1;
+        int64_t years;
+        if(!optional_number(age.get(dict(development.get(p))),years,23)||years>40)return -1;
+        auto h=faceit::hash_id(name);
+        int k=kind(p,h);
+        if(k<0)return -1;
+        bool chase=false;
+        if(auto raw=psychology.get(p)){
+            auto data=dict(raw);
+            int64_t expiry;
+            if(!data||!optional_number(until.get(data),expiry,0))return -1;
+            if(expiry>=day){
+                std::u32string mood;
+                if(auto v=reaction.get(data);v&&!empty_string(v)&&!text(v,mood))return -1;
+                chase=mood==U"CHASE";
+            }
+        }
+        double multiplier;
+        if(!factors.read(p,day,trait(h),false,multiplier))return -1;
+        double q[]={double(h),double(day),double(k),double(chase),0.,0.},d[10];
+        PackedOutput pack{d,10};
+        if(!daily_profile(q,6,pack)||!pack.complete())return -1;
+        constexpr double base[]={16,20,25,38,35,28,31,24,22,15};
+        double chance=base[k]*factor*(d[7]*multiplier);
+        chance*=d[9];
+        if(d[0]==3||d[0]==4)chance*=1.6;
+        if(chase)chance*=1.35;
+        double preference=k==3?1.38:(k==6?.88:1.);
+        double threshold=std::clamp(chance*100.*preference,0.,8500.);
+        int roll=rolls&16383;
+        if(!std::isfinite(threshold)||std::abs(threshold-std::floor(threshold)-.5)<.002)return -1;
+        return roll>=std::round(threshold)?0:session(p,k,h,d,horizon,threshold,roll);
+    }
+};
+
+// The caller disables this path for paid jobs. Preserve the native scan's
+// original roll words for ladder entries and every exceptional profile.
+bool volunteers(void* rows,int n,void* args,Result& out){
+    if(length(args)!=14||!queue(rows,n,args,out,true))return false;
+    auto athletes=dict(array_at(args,11));
+    int64_t day,minute,horizon;
+    double factor;
+    if(!athletes||!number(array_at(args,3),day)||day<2||day>10000000||
+       !number(array_at(args,4),minute)||!get_number(array_at(args,12),factor)||
+       !number(array_at(args,13),horizon)||horizon<1||horizon>1440||out.size()>257)return false;
+    Activity a;
+    a.day=int(day);a.minute=int(minute);
+    size_t write=1;
+    for(size_t i=1;i<out.size();i+=2){
+        int rolls=int(out[i+1]);
+        if(out[i]<0 && ((rolls>>14)&127)>=12){
+            auto p=dict(array_at(rows,-1-int(out[i])));
+            int intent=a.intent(p,athletes,rolls,factor,int(horizon));
+            if(intent==0)continue;
+            if(intent==1)rolls=-2;
+        }
+        out[write++]=out[i];out[write++]=rolls;
+    }
+    out.resize(write);
+    return true;
+}
+
+bool guards(Activity& a,Ptr inputs){
+    auto list=array(inputs);
+    if(!faceit::dictionary_size||nr_calendar::key_count!=4||length(list)!=7)return false;
+    for(int i=0;i<7;++i)if(!(a.guards[i]=dict(array_at(list,i))))return false;
+    return true;
+}
+
+// DM has separate pre- and post-session windows and permits warm-ups.
+bool dm_route(void* rows,int n,void* args,Result& out){
+    if(length(args)!=15||!admission(rows,n,args,out,true))return false;
+    Activity a;
+    int64_t day,at,pos;
+    if(!guards(a,array_at(args,14))||!number(array_at(args,4),day)||day<1||day>10000000||
+       !number(array_at(args,13),at)||at<(day-1)*1440||at>=day*1440||!number(array_at(args,2),pos))return false;
+    a.day=int(day);a.minute=int(at%1440);
+    auto route=array(array_at(args,1));
+    Key adaptive("adaptive_training"),plan("plan");
+    auto lottery=suffix("/dm-day/").then(decimal_suffix(uint32_t(day)));
+    for(size_t i=1;i<out.size();++i){
+        int64_t slot;
+        if(!number(array_at(route,(pos+int(out[i]))%length(route)),slot)||slot<0||slot>=n)return false;
+        auto p=dict(array_at(rows,slot));
+        int answer=a.check(p,true);
+        // 0 unavailable, 1 still needs script intent, 2 accepts, 3 declines.
+        // check() excluded clubs, mixes, athletes and reserved NPCs.
+        if(answer==1 && a.name!=U"npc_900130" && a.ordinary(p)){
+            auto h=faceit::hash_id(a.name);
+            int k=a.kind(p,h);
+            constexpr int rates[]={0,0,0,91,92,0,78,72,60,46};
+            auto current=dict(plan.get(dict(adaptive.get(p))));
+            int64_t start,end;
+            if(k>=3 && k<=9 && rates[k] && optional_number(a.first.get(current),start,999999) &&
+               optional_number(a.until.get(current),end,0)){
+                double args[]={double(day),double(h),double(start<=day && day<end)},factor;
+                PackedOutput result{&factor,1};
+                if(!motivation(args,3,result)||!result.complete())return false;
+                int chance=rates[k];
+                if(day%7>=5){
+                    double boost=(k==3||k==4||k==6?1.45:1.70)+double(personal(h,"weekend-interest",31))/100.;
+                    chance=std::min(98,int(std::round(chance*boost)));
+                }
+                int limit=std::clamp(int(std::round(chance*factor)),5,98);
+                answer=int(world::draw(lottery.apply(h),100))<limit?2:3;
+            }
+        }
+        out[i]+=128*(answer+1);
+    }
+    return true;
+}
+
+// Only the current hour of a regular poll. Carry-over, injury, paid and
+// noncanonical rows are still evaluated by the script in roster order.
+bool duels(void* rows,int n,void* args,Result& out){
+    if(length(args)!=9)return false;
+    Activity a;
+    int64_t day,minute,first,last,previous;
+    auto busy=dict(array_at(args,6)),waiting=dict(array_at(args,7));
+    if(!busy||!waiting||!guards(a,array_at(args,3))||
+       !number(array_at(args,1),day)||day<1||day>10000000||
+       !number(array_at(args,2),minute)||minute<0||minute>=1440||
+       !number(array_at(args,4),first)||!number(array_at(args,5),last)||first<0||last<=first||last>n||last-first>64||
+       !number(array_at(args,8),previous))return false;
+    int64_t now=(day-1)*1440+minute,start=now-minute%60;
+    if(previous<start||previous>=now)return false;
+    a.day=int(day);a.minute=int(minute);
+    auto hour=decimal_suffix(uint32_t(minute/60));
+    auto due=suffix("aim-minute/").then(hour),patience=suffix("aim-patience/").then(hour),lottery=suffix("aim-arrival/").then(hour);
+    for(int i=int(first);i<last;++i){
+        out.push_back(-1);
+        auto p=dict(array_at(rows,i));
+        auto key=const_cast<void*>(a.id.get(p));
+        if(!text(key,a.name)||has(busy,key)||has(waiting,key)||a.human.get(p)||a.pro.get(p))continue;
+        auto h=faceit::hash_id(a.name),prefix=day_prefix(h,int(day));
+        auto arrival=start+mix(due.apply(prefix))%60;
+        auto expiry=arrival+5+mix(patience.apply(prefix))%8;
+        if(arrival<=previous||arrival>now||now>=expiry){out.back()=0;continue;}
+        int clear=a.check(p);
+        if(clear<0)continue;
+        if(!clear){out.back()=0;continue;}
+        auto state=dict(a.activity.get(p));
+        int64_t date,count,elo,played;
+        double fatigue;
+        if(!optional_number(a.aim_day.get(state),date,0)||!optional_number(a.played.get(state),count,0)||
+           !optional_number(a.rating.get(p),elo,650)||!optional_number(a.matches.get(p),played,0)||
+           !get_number(a.fatigue.get(dict(a.condition.get(p))),fatigue)||a.has_goal(p,true))continue;
+        if(date==day&&count>=6){out.back()=0;continue;}
+        auto pack=a.streamer.get(p);
+        if(pack&&type(pack)!=BOOL)continue;
+        double weight=elo>=1800||played>=650||!flag_off(pack)?1.:.30;
+        weight*=.75+double(h%51)/100.;
+        weight*=std::clamp((70.-fatigue)/35.,0.,1.);
+        if(day>1){
+            double factor;
+            double u=double(mix(append_hash(h,"/life-v1/interest-v2/AIM"))%1001)/1000.;
+            if(!a.factors.read(p,day,.35+(1.65-.35)*u,true,factor))continue;
+            double mode=.60+.004*life(day_prefix(h,0),"mode/AIM",101)+.006*life(prefix,"mode/AIM",101);
+            weight*=mode*factor;
+        }
+        double roll=double(mix(lottery.apply(prefix))%10000)/10000.;
+        if(!std::isfinite(weight)||std::abs(weight-roll)<1e-6)continue;
+        out.back()=roll<weight?double(arrival+1):0.;
+    }
+    return true;
+}
+
+// Preserve input slots. Each anchor's list is in (distance, full ID)
+// order, with the other player's radius already applied. Consumed slots
+// are tombstoned in the script's live index, never reused on a new poll.
+bool neighbours(void* rows,int n,void* args,Result& out){
+    if(n<2||n>160||length(args)!=3)return false;
+    auto entries=dict(array_at(args,1));
+    int64_t now;
+    if(!entries||!number(array_at(args,2),now))return false;
+    Key id("id"),elo("elo"),since("since"),until("until");
+    std::vector<std::u32string> names(n);
+    std::unordered_set<std::u32string> unique;
+    int ratings[160],radii[160],indices[160];
+    for(int i=0;i<n;++i){
+        auto p=dict(array_at(rows,i));
+        auto k=const_cast<void*>(id.get(p));
+        int64_t rating,begin,end;
+        if(!text(k,names[i])||names[i].find(U"npc_alt_")==0||!unique.insert(names[i]).second||
+           !number(elo.get(p),rating)||std::abs(rating)>10000000)return false;
+        ratings[i]=int(rating);
+        radii[i]=-1;
+        if(!has(entries,k))continue;
+        auto ticket=dict(dict_index(entries,k));
+        if(!ticket||!number(until.get(ticket),end)||!number(since.get(ticket),begin))return false;
+        if(end>now)radii[i]=band(rating,begin,now);
+    }
+    out.resize(2*n+1);
+    for(int i=0;i<n;++i){
+        out[i]=radii[i];
+        out[n+i]=double(out.size());
+        auto gap=[&](int j){return std::abs(ratings[i]-ratings[j]);};
+        int count=0;
+        for(int j=0;j<n;++j)if(i!=j && gap(j)<=radii[j])indices[count++]=j;
+        std::sort(indices,indices+count,[&](int l,int r){
+            return gap(l)==gap(r)?names[l]<names[r]:gap(l)<gap(r);
+        });
+        for(int j=0;j<count;++j)out.push_back(indices[j]);
+    }
+    out[2*n]=double(out.size());
+    return true;
+}
+
+// Select plain primary profiles only. Never resolve a loan, paid helper,
+// renamed account, alternate slot or buyer through this shortcut.
+bool profiles(void* rows,int n,void* args,Result& out){
+    if(length(args)!=7)return false;
+    void* sets[4];
+    for(int j=0;j<4;++j)if(!(sets[j]=dict(array_at(args,j+1))))return false;
+    int64_t start,stop;
+    if(!number(array_at(args,5),start)||!number(array_at(args,6),stop)||
+       start<0||stop>n||stop<=start||stop-start>128)return false;
+    Key id("id"),no("faceit_no_account"),rename("faceit_name"),partner("darknet_duo_partner"),buyer("account_buyer");
+    for(int i=int(start);i<stop;++i){
+        auto k=const_cast<void*>(array_at(rows,i));
+        out.push_back(0);
+        if(type(k)!=STR||!has(sets[0],k)||has(sets[1],k)||has(sets[2],k)||has(sets[3],k))continue;
+        auto p=dict(dict_index(sets[0],k));
+        auto actual=id.get(p);
+        if(actual&&nr_calendar::equal(actual,k)&&flag_off(no.get(p))&&!rename.get(p)&&
+           empty_string(partner.get(p))&&flag_off(buyer.get(p)))out.back()=1;
+    }
+    return true;
+}
+
+// Prepare role caps, match-load deltas and Elo for ten independent owners.
+// The coordinator validates old values and commits in scoreboard order.
+// Keep snappedf, condition RNG and all archive/service writes in Godot.
+bool progress(void* rows,int n,void* args,Result& out){
+    if(n!=10||length(args)!=7)return false;
+    auto board=array(array_at(args,1)),deltas=dict(array_at(args,2)),roles=array(array_at(args,3));
+    int64_t won,rounds,floor;
+    if(length(board)!=10||!deltas||length(roles)!=5||!number(array_at(args,4),won)||won<0||won>1||
+       !number(array_at(args,5),rounds)||rounds<1||rounds>10000||!number(array_at(args,6),floor))return false;
+    Key id("id"),elo("elo"),team("team"),role("role"),rating("rating"),preferred("preferred_role"),
+        scores("role_skills"),counts("role_matches"),legacy("LURK"),dev("development"),skill("skill"),
+        talent("talent_class"),potential("potential"),aptitude("role_aptitude_v1"),primary("primary"),secondary("secondary");
+    auto index=[&](Ptr value){
+        if(value&&type(value)==STR)for(int j=0;j<5;++j)if(nr_calendar::equal(value,array_at(roles,j)))return j;
+        return -1;
+    };
+    for(int i=0;i<10;++i){
+        auto p=dict(array_at(rows,i)),row=dict(array_at(board,i)),data=dict(dev.get(p));
+        auto s=dict(scores.get(p)),c=dict(counts.get(p)),apt=dict(aptitude.get(data));
+        auto key=const_cast<void*>(id.get(p));
+        int chosen=index(role.get(row)),fav=index(preferred.get(p));
+        int64_t side,old,delta;
+        double base,pot,score;
+        if(chosen<0||fav<0||!s||!c||legacy.get(s)||legacy.get(c)||!key||type(key)!=STR||
+           !id.get(row)||!nr_calendar::equal(key,id.get(row))||!has(deltas,key)||
+           !number(elo.get(p),old)||!number(dict_index(deltas,key),delta)||
+           !number(team.get(row),side)||side<0||side>1||!get_number(rating.get(row),score)||
+           !get_number(skill.get(p),base)||!get_number(potential.get(data),pot))return false;
+        std::u32string kind;
+        if(!text(talent.get(data),kind)||kind==U"PLAYER")return false;
+        double maximum=kind==U"PRODIGY"?99:(kind==U"TALENT"?97:(kind==U"PROMISING"?93:89));
+        int first=index(primary.get(apt)),second=index(secondary.get(apt));
+        bool win=(side==0)==bool(won);
+        out.push_back(double(old));
+        out.push_back(double(std::max(floor,old+delta)));
+        for(int j=0;j<5;++j){
+            auto r=const_cast<void*>(array_at(roles,j));
+            double value;
+            if(type(r)!=STR||!has(s,r)||!get_number(dict_index(s,r),value)||value<1||value>100)return false;
+            if(has(c,r)){
+                auto v=dict_index(c,r);
+                int64_t count;
+                if(type(v)!=INT||!number(v,count)||count<0)return false;
+            }
+            bool main=first>=0&&second>=0?(j==first||j==second):j==fav;
+            double cap=std::min(maximum,pot+(main?6.:0.));
+            value=std::min(value,cap);
+            if(j==chosen){
+                cap=std::min({cap,pot+8.,base+(j==fav?22.:14.)});
+                value=std::min(std::max(value,cap),value+(win?.45:.30)*std::clamp((cap-value)/25.,0.,1.));
+            }
+            out.push_back(value);
+        }
+        out.push_back(12.+std::clamp((rounds-20)*.24,-2.,8.));
+        out.push_back(std::clamp(3.+(rounds-24)*.05,2.,4.5));
+        out.push_back(std::clamp((score-1.)*11.,-5.,5.));
+        out.push_back(std::clamp((score-1.)*9.,-4.,4.)+(win?1.:-1.));
+    }
+    return true;
+}
+
+// DM rows carry the prior counters as well as the next five 3-minute
+// states. Training still sees each intermediate fatigue before XP accrues.
+bool dm_load(void* rows,int n,void* args,Result& out){
+    if(n<3||n>20||length(args)!=5)return false;
+    auto people=dict(array_at(args,1));
+    int64_t day,minutes,limit;
+    if(!people||!number(array_at(args,2),day)||!number(array_at(args,3),minutes)||
+       !number(array_at(args,4),limit)||minutes!=15||limit<15||limit>1440)return false;
+    Key id("id"),condition("condition"),fatigue("fatigue"),strain("strain"),practice("dm_practice"),
+        date("day"),time("minutes");
+    for(int i=0;i<n;++i){
+        auto key=const_cast<void*>(id.get(dict(array_at(rows,i))));
+        if(!key||type(key)!=STR||!has(people,key))return false;
+        auto p=dict(dict_index(people,key)),health=dict(condition.get(p)),ledger=dict(practice.get(p));
+        double f,s;
+        int64_t when,before=0;
+        if(!get_number(fatigue.get(health),f)||!get_number(strain.get(health),s)||s<0||s>60||
+           !optional_number(date.get(ledger),when,-1)||(when==day&&!optional_number(time.get(ledger),before,0)))return false;
+        out.insert(out.end(),{f,s,double(before),double(std::min(limit,before+minutes))});
+        for(int j=0;j<5;++j){
+            f=std::min(100.,f+.8);
+            s=std::min(60.,s+.08);
+            out.push_back(f);out.push_back(s);
+        }
+    }
+    return true;
+}
+} // namespace clock_batch

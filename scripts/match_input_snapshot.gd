@@ -6,6 +6,7 @@ const Attributes = preload("res://scripts/player_attributes.gd")
 # Detach before copying, never erase anything from the persistent profile.
 static func field(key: String,value: Variant) -> Variant:
 	if value is Dictionary:
+		if key!="development" and key!="condition": return value.duplicate(true)
 		var shallow: Dictionary=value.duplicate()
 		if key=="development":
 			shallow.erase("history_v1")

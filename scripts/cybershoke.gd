@@ -650,13 +650,15 @@ static func _dm_condition_load(form: Dictionary,minutes: int) -> void:
 	form["fatigue"] = minf(100.0,float(form["fatigue"])+0.8*units)
 	form["strain"] = minf(60.0,Form.strain(form)+0.08*units)
 
-static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minutes: int,opponents: int) -> Dictionary:
+static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minutes: int,opponents: int,loads: PackedFloat64Array=PackedFloat64Array(),start: int=-1) -> Dictionary:
 	if minutes<=0 or opponents<1:
 		return {}
 	var before := npc_minutes(p,day)
 	var credit := mini(minutes,maxi(0,NPC_DM_LIMIT-before))
-	p["dm_practice"] = {"day":day,"minutes":mini(NPC_DM_LIMIT,before+minutes)}
+	if start>=0 and loads[start+2]!=before: start=-1
+	p["dm_practice"] = {"day":day,"minutes":int(loads[start+3]) if start>=0 else mini(NPC_DM_LIMIT,before+minutes)}
 	var form := Form.ensure(p)
+	if start>=0 and (loads[start]!=form.fatigue or loads[start+1]!=form.strain): start=-1
 	var data: Dictionary = Attributes.ensure(p) if credit>0 and opponents>=2 else {}
 	var keys := _focus_read(weapon,style)
 	var quality := clampf(float(opponents)/10.0,0.65,1.0)
@@ -666,7 +668,11 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	var ledger: Variant=Attributes.progress_state(data,day) if not data.is_empty() else null
 	while remaining>0:
 		var step := mini(STEP,remaining)
-		_dm_condition_load(form,step)
+		if start>=0:
+			form.fatigue=loads[start+4]
+			form.strain=loads[start+5]
+			start+=2
+		else: _dm_condition_load(form,step)
 		if practice_remaining>0 and not data.is_empty():
 			var trained := mini(step,practice_remaining)
 			if Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP),ledger):
@@ -860,7 +866,7 @@ static func _arrival_time_factor(minute: int) -> float:
 	var daytime := exp(-pow((hour-13.0)/6.0,2.0))
 	return 0.52+0.54*daytime+0.68*evening
 
-static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null,draws: int=-1,presence: Variant=null,arrival_packet: Variant=null) -> bool:
+static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null,draws: int=-1,presence: Variant=null,arrival_packet: Variant=null,admission: int=-1) -> bool:
 	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-npc_minutes(p,day)<15:
 		return false
 	var profile_enabled := not profile.is_empty()
@@ -872,7 +878,7 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 	var camp := (camp_target(c,p,day,minute) if camp_hint==-2 else camp_hint)>=0
 	# Most NPCs do not intend to warm up in this 15-minute window. Check that
 	# deterministic intent before the more expensive availability/routine scan.
-	if not camp:
+	if not camp and admission!=2:
 		if profile_enabled:
 			profile["intent_checks"] = int(profile.get("intent_checks",0))+1
 		if not daily_dm_intent(p,day,category,draws):
@@ -903,7 +909,8 @@ static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: i
 			_dm_route_totals["roster_prefilter_legacy"]=int(_dm_route_totals.get("roster_prefilter_legacy",0))+1
 	if profile_enabled:
 		profile["availability_checks"] = int(profile.get("availability_checks",0))+1
-	if not dm_available(c,p,day,minute,busy_index,faceit_clear,fixtures,category if SimBatch.enabled else "",presence):
+	if admission==0: return false
+	if admission<0 and not dm_available(c,p,day,minute,busy_index,faceit_clear,fixtures,category if SimBatch.enabled else "",presence):
 		return false
 	if camp and Activity.routine_status(c,p,day,minute,false,false,false,false,fixtures) in ["ONLINE"]:
 		return true
@@ -1378,6 +1385,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				# Camp priority is a separate pass. Keep its ordinary second
 				# chance at the same wrapped slot and re-read mutable state.
 				var slot := -1
+				var admission:=-1
 				if j>=camp_count:
 					if route_cursor==route.size(): route_cursor=0
 					if filter_route and j>=last:
@@ -1388,18 +1396,28 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						if SimBatch.world and SimBatch.updates and pending_sleep is Dictionary:
 							request.append(pending_sleep)
 							request.append(at)
+						if request.size()==14 and SimBatch.clock_batches and presence!=null and not presence.guards.is_empty():
+							request[0]=SimBatch.DM_ROUTE
+							request.append(presence.guards)
 						accepted=SimBatch.run(players,request)
+						if accepted.is_empty() and request[0]==SimBatch.DM_ROUTE:
+							request.pop_back()
+							request[0]=SimBatch.ADMISSION
+							accepted=SimBatch.run(players,request)
 						if accepted.is_empty(): filter_route=false
 					slot=int(route[route_cursor])
 					route_cursor+=1
 					if filter_route:
-						if next>=accepted.size() or int(accepted[next])!=j-first: continue
+						if next>=accepted.size() or (int(accepted[next])&127)!=j-first: continue
+						admission=(int(accepted[next])>>7)-1
 						next+=1
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
 				var id := str(p["id"])
 				if used.has(id) or already_here.has(id): continue
 				var camp_map := int(camp_maps.get(id,-1)) if camp_hour else -1
 				if slot<0 and camp_map!=index: continue
+				if admission>=0 and (p.is_read_only() or p.condition.is_read_only() or camp_map>=0): admission=-1
+				if admission==0 or admission==3: continue
 				# This is the same owner check dm_available would make from
 				# this exact synchronous snapshot. All gates in front of it
 				# are read-only (including cup bookings and daily intent).
@@ -1414,7 +1432,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				if slot>=0:
 					if scheduled.size()==population: draws=int(scheduled[slot])
 					elif decisions.size()==route.size(): draws=int(decisions[route_cursor-1])
-				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures,draws,presence,packet if grouped else null):
+				if not wants(c,p,day,minute,bucket,busy_index,EMPTY_RECORD,camp_map,time_factor,pending_sleep,indexed_busy,try_prefilter,fixtures,draws,presence,packet if grouped else null,admission):
 					continue
 				if grouped:
 					pending.append(p)
@@ -2363,12 +2381,21 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 	var ledger:=PackedFloat64Array()
 	if SimBatch.world and not connected and not posted and n<=CAPACITY:
 		var args: Array=[SimBatch.SETTLE,counts,minutes,WINDOW,total_base_power]
-		if SimBatch.updates and detached: args.append(s["npc_totals"])
+		if SimBatch.updates and detached:
+			args.append(s["npc_totals"])
+			if SimBatch.clock_batches and s.get("profile_days") is Dictionary:
+				args.append(s.profile_days)
+				args.append(str(combat_day))
 		ledger=SimBatch.run(rows,args)
-	var stride:=18 if ledger.size()==18*n else 10
+	var stride:=22 if ledger.size()==22*n else (18 if ledger.size()==18*n else 10)
 	var compiled:=ledger.size()==stride*n
 	var offset:=-stride
+	var loads:=PackedFloat64Array()
+	if compiled and detached and SimBatch.clock_batches and n>=3 and minutes==15 and STEP==3 and Form.STRAIN_MAX==60.0:
+		loads=SimBatch.run(rows,[SimBatch.DM_LOAD,profiles,combat_day,minutes,NPC_DM_LIMIT])
+	var load_offset:=-14
 	for p in rows:
+		load_offset+=14
 		offset+=stride
 		if posted and not _live.full(p.id):
 			_reset_sample(p)
@@ -2380,8 +2407,13 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		if posted and p.id=="you" and _live.practiced.size()>1:
 			record = p.duplicate(false)
 			record.weapon = _live.setup().weapon
-		_record_npc_combat(s,record,fresh,minutes,combat_day,ledger,offset+10 if stride==18 else -1)
-		DailyProfile.dm(s,str(p["id"]),combat_day,str(record["weapon"]),fresh,minutes)
+		_record_npc_combat(s,record,fresh,minutes,combat_day,ledger,offset+10 if stride>=18 else -1)
+		if stride==22 and ledger[offset+18]>=0:
+			var entry:=DailyProfile.bucket(s,p.id,combat_day)
+			var values: Array=entry.weapons[record.weapon]
+			for k in 4: values[k]=int(ledger[offset+18+k])
+		else:
+			DailyProfile.dm(s,str(p["id"]),combat_day,str(record["weapon"]),fresh,minutes)
 		if p["id"]!="you" or connected:
 			var rank_sample: Array=ranking.get(p["id"],_RANK_NO_CONTACTS if int(count[0])+int(count[1])==0 else _EMPTY_ROWS)
 			var eligible: bool = (not posted or _live.occupancy>=6) and not Moderation.banned(c,str(p["id"]),combat_day)
@@ -2446,7 +2478,7 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 			var reuse: bool=(detached and n>=3 and npc_minutes(profile,combat_day)<NPC_DM_LIMIT
 				and not Special.is_identity(str(p["id"])) and not profile.has("day")
 				and not profile.has("pro_career") and not Activity.Athlete.is_athlete(profile))
-			var condition:=_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1)
+			var condition:=_npc_load(profile,str(p["weapon"]),str(p["style"]),combat_day,minutes,n-1,loads,load_offset if loads.size()==14*n else -1)
 			var trained_data: Variant=profile.get("development") if reuse else null
 			# Same requirement as train_step: two or more opponents for effective warm-up.
 			Form.record_dm_warmup_at(profile,end,minutes,minutes if n>=3 else 0,condition)

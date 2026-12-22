@@ -155,7 +155,7 @@ static func update(p: Dictionary, action: String, day: int, rating: float = 1.0,
 	_update_condition(p,ensure(p),action,day,rating,won,rounds,npc,sleep_minutes,activity_minutes)
 
 # The caller owns a normalized condition. Never reuse it across a yield.
-static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: int,rating: float,won: bool,rounds: int,npc: bool,sleep_minutes: int,activity_minutes: int) -> void:
+static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: int,rating: float,won: bool,rounds: int,npc: bool,sleep_minutes: int,activity_minutes: int,progress: PackedFloat64Array=PackedFloat64Array(),offset: int=-1) -> void:
 	var rng := _rng(p,s,day)
 	var form := float(s["form"])
 	var fatigue := float(s["fatigue"])
@@ -176,10 +176,17 @@ static func _update_condition(p: Dictionary,s: Dictionary,action: String,day: in
 		"MATCH":
 			# One warm-up is spent by a completed match, regardless of controller.
 			s.erase("dm_warmup")
-			fatigue += (12.0 + clampf((rounds-20)*0.24,-2.0,8.0)) * (1.15 if tilt_strength(p,day,true)>0.0 else 1.0)
-			overload += clampf(3.0 + (rounds-24)*0.05,2.0,4.5)
-			performance = clampf((rating-1.0)*11.0,-5.0,5.0)
-			confidence += clampf((rating-1.0)*9.0,-4.0,4.0) + (1.0 if won else -1.0)
+			var tilt:=1.15 if tilt_strength(p,day,true)>0.0 else 1.0
+			if offset>=0:
+				fatigue+=progress[offset]*tilt
+				overload+=progress[offset+1]
+				performance=progress[offset+2]
+				confidence+=progress[offset+3]
+			else:
+				fatigue += (12.0 + clampf((rounds-20)*0.24,-2.0,8.0)) * tilt
+				overload += clampf(3.0 + (rounds-24)*0.05,2.0,4.5)
+				performance = clampf((rating-1.0)*11.0,-5.0,5.0)
+				confidence += clampf((rating-1.0)*9.0,-4.0,4.0) + (1.0 if won else -1.0)
 		"AIM_DUEL":
 			fatigue += 4.0
 			overload += 0.6

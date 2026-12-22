@@ -240,6 +240,7 @@ static func apply_to_mix(c: Dictionary,key: String) -> String:
 	life["mixes"].erase(key)
 	d["members"]=[]
 	d["name"]=""
+	load("res://scripts/mix_ballot.gd").propose(c)
 	return "ACCEPTED"
 
 # On a solo transfer or voluntary exit the four teammates remain a real squad.

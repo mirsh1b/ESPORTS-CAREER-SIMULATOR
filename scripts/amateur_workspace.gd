@@ -11,7 +11,7 @@ const R=preload("res://scripts/amateur_roster.gd")
 const P=preload("res://scripts/pro_career.gd")
 const A=preload("res://scripts/faceit_accounts.gd")
 const Dates=preload("res://scripts/career_calendar.gd")
-const SECTIONS:={"TEAM":"Пятёрка","INVITE":"Набор","MIX":"Вакансии","REPLIES":"Отклики","CUP":"Кубок","SCHEDULE":"Расписание","PROMOTION":"Путь в Т3"}
+const SECTIONS:={"TEAM":"Пятёрка","INVITE":"Набор","MIX":"Вакансии","REPLIES":"Отклики","CUP":"Турниры","SCHEDULE":"Расписание","PROMOTION":"Путь в Т3"}
 var ui
 var current: String
 var active: bool
@@ -178,7 +178,8 @@ func _team() -> void:
 	actions.size_flags_horizontal=Control.SIZE_SHRINK_END if width>=690 else Control.SIZE_EXPAND_FILL
 	if not active and lock!="CONTRACT":
 		K.button(ui,actions,"Подать заявку  →",_choose.bind("MIX"),true)
-	K.button(ui,actions,"Сетка" if not Hub.Circuit.current(c).is_empty() else "Регистрация",_choose.bind("CUP"),active)
+	K.button(ui,actions,"Турниры",_choose.bind("CUP"),active)
+	if active: K.button(ui,actions,"Чат в LINK",Hub.MixUI.open.bind(ui))
 	if active: K.button(ui,actions,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
 	if lock=="CONTRACT":
 		K.line(ui,contents,"Состав клуба и календарь доступны в разделе «Мой состав». Здесь можно изучать любительские команды и сетку.",K.DIM,14,false,true)

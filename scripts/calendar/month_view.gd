@@ -48,7 +48,12 @@ static func build(ui: Control, week_page: Control, defer_controls: bool = false)
 			if int(scheduled.get("dm_minutes",0))>0 or int(scheduled.get("aim_duels",0))>0:
 				events.append("DM %d мин · AIM %d"%[int(scheduled.get("dm_minutes",0)),int(scheduled.get("aim_duels",0))])
 		if AmateurCircuit.player_reserve(ui.career,day)>0:
-			events.append("18:00 · "+("Любительский кубок"))
+			var cup:=AmateurCircuit.current(ui.career)
+			events.append("18:00 · "+str(cup.name)+(" · Финал" if int(cup.round)==1 else " · Полуфинал"))
+		elif day>today and not ps.amateur.is_empty():
+			var entry:=AmateurCircuit.Ballot.decision(ui.career,day)
+			if entry.get("status","") in ["ENTER","VOTE"]:
+				events.append("18:00 · "+str(AmateurCircuit.Format.edition(day).name)+(" · Заявка" if entry.status=="ENTER" else " · Голосование"))
 		if day > 1 and Attributes.is_birthday(development, day):
 			events.append(ui._t("BIRTHDAY"))
 		var scheduled_cups := Tournaments.calendar_entries(ui.career,day)

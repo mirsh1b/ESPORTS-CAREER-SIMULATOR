@@ -491,9 +491,29 @@ static func _review_mixes(s: Dictionary, by_id: Dictionary, day: int, rng: Rando
 			_note(s,best,day,"Joined %s."%mix["name"])
 		elif day-int(mix.get("vacant_since",day))>=21:
 			_dissolve(s,by_id,str(key),day)
-	if free.size() < 5 or s["mixes"].size()>=MAX_MIXES:
-		return
-	for attempt in range(3):
+	_form_mixes(s,free,day,rng,c,3)
+
+# Use the same recruiting process as the weekly review. Never move a
+# contracted player, take a pending recruit or add synthetic opponents.
+static func recruit_for_cup(c: Dictionary,start: int,shortfall: int,rookie: bool) -> void:
+	var s: Dictionary=c.get("living_world",{})
+	if not s.has("next_mix") or s.mixes.size()>=MAX_MIXES or shortfall<=0: return
+	var roster=load("res://scripts/amateur_roster.gd")
+	var excluded: Array=roster.members(c).duplicate()
+	excluded.append_array(roster.draft(c).members)
+	var free: Array=[]
+	for p in c.get("faceit_players",[]):
+		var id:=str(p.get("id",""))
+		var life: Dictionary=p.get("career_life",{})
+		if life.is_empty() or id in excluded or not life.get("offer",{}).is_empty(): continue
+		if rookie and Data.tier_for_elo(int(p.get("elo",650)))!="ROOKIE": continue
+		if not roster.membership_reason(c,id).is_empty() or roster.Moderation.banned(c,id,start): continue
+		if Injuries.blocked(p,start) or not Activity.work_status(p,start,1080).is_empty(): continue
+		free.append(p)
+	_form_mixes(s,free,start-1,_rng("mix-cup/%d"%start),c,shortfall)
+
+static func _form_mixes(s: Dictionary,free: Array,day: int,rng: RandomNumberGenerator,c: Dictionary,attempts: int) -> void:
+	for attempt in range(attempts):
 		if s["mixes"].size() >= MAX_MIXES or free.size() < 5:
 			break
 		var captain: Dictionary = free[rng.randi_range(0, free.size() - 1)]

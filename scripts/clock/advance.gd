@@ -16,6 +16,7 @@ const FaceitUI = preload("res://scripts/faceit_ui.gd")
 var ui: Control
 var _clock_schedule := Calendar.AimSchedule.new()
 var _next_online_sample_ms := 0
+var _mix_room: String=""
 var _private_link
 var _contract_room
 # Peripheral HUD samples may share a frame. Authoritative minutes, event
@@ -90,7 +91,7 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		DM.set_dm_route_measurement(true)
 		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch,_mix_prompt)
 	if trace:
 		profile["calendar_us"]=Time.get_ticks_usec()-started
 		profile["other_calendar_us"]=int(profile["calendar_us"])-int(profile["dm_us"])
@@ -173,6 +174,10 @@ func _tick_link(profile: Dictionary={}) -> void:
 	if _contract_room==null: _contract_room=load("res://scripts/darknet_contract_room.gd")
 	_contract_room.tick(ui.career,_link_presence)
 	var after_contract:=Time.get_ticks_usec() if trace else 0
+	var room:=LinkGroups.team_key(ui.career)
+	if room!=_mix_room:
+		_mix_room=room
+		if room.begins_with("team:amateur:"): Calendar.Ballot.propose(ui.career)
 	LinkGroups.tick(ui.career,_link_presence)
 	if trace:
 		var end:=Time.get_ticks_usec()
@@ -201,7 +206,7 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 		if not excluded.has(owner_id): excluded.append(owner_id)
 	var started := Time.get_ticks_usec()
 	var interrupt := Callable(ui,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"))
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"),{},false,null,_mix_prompt)
 	ui.planner_profile["calendar_us"] = int(ui.planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
 	started = Time.get_ticks_usec()
 	Aim.expire(ui.career)
@@ -228,3 +233,6 @@ func advance_live_segment(start: int, minutes: int, excluded: Array, tree: Scene
 		ui.live_world.advance(ui.career,start,minutes,excluded)
 	if ui.planner_running:
 		ui.planner_profile["live_us"] = int(ui.planner_profile.get("live_us",0))+Time.get_ticks_usec()-started
+
+func _mix_prompt(info: Dictionary,warning: bool,reason: String) -> bool:
+	return await preload("res://scripts/mix_match_prompt.gd").ask(ui,info,warning,reason)

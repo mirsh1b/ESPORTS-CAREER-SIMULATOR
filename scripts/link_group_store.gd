@@ -40,7 +40,7 @@ static func team_key(c: Dictionary) -> String:
 	var tag := str(deal.get("tag",""))
 	if not tag.is_empty() and int(c.get("day",1))<int(deal.get("end",2147483647)): return "team:"+tag
 	var amateur: Dictionary=pro.get("amateur",{})
-	if not amateur.is_empty() and not str(amateur.get("name","")).is_empty():
+	if not amateur.is_empty() and not bool(amateur.get("archived",false)) and not str(amateur.get("name","")).is_empty():
 		var ids: Array=amateur.get("roster",[]).duplicate()
 		ids.sort()
 		return "team:amateur:"+str([amateur["name"],ids]).sha256_text().left(20)

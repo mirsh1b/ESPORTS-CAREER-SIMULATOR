@@ -955,7 +955,7 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 		if not active: Desk.button(ui,actions,"Подать заявку",_amateur.bind(ui,"MIX"))
 		if active: Desk.button(ui,actions,"Расписание",_amateur.bind(ui,"SCHEDULE"))
 		Desk.button(ui,actions,"Кубок и регистрация",_amateur.bind(ui,"CUP"))
-		Desk.button(ui,actions,"Open Circuit Cup  ›",_open_cup.bind(ui,"OPEN"))
+		Desk.button(ui,actions,"Турниры миксов  ›",_open_cup.bind(ui,"OPEN"))
 		if active: Desk.button(ui,actions,"Путь в Т3",_amateur.bind(ui,"PROMOTION"))
 	var can_invite:=not signed and Pro.AmateurRoster.can_recruit(c)
 	var joined:=active and not signed and not str(team.get("origin_mix","")).is_empty()

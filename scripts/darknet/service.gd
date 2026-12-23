@@ -28,7 +28,8 @@ static func _jobs(u)->void:
 	var claim:=Service.player_claimed_elo(u.c)
 	var registered:=Service.player_registered(u.c)
 	var alias:=D.alias("you",u.c)
-	u.jobs=u.ui._job_rows(u.service)
+	var personal:bool=u.route=="personal"
+	u.jobs=u.ui._job_rows(u.service).filter(func(j): return (Service.Business.reserved_for(j,u.day)=="you")==personal)
 	var items:Array=u.jobs.filter(func(j): return not st.eligible or claim>=int(j.target)+100)
 	match int(st.jsort):
 		0:pass
@@ -70,7 +71,11 @@ static func _jobs(u)->void:
 		_offer(u,sel)
 	else:
 		K.txt(p,"Открытых заказов пока нет" if u.jobs.is_empty() else "Нет подходящих заказов",28,394,w-56,60,29,K.WHITE,true,K.MID)
-		if u.jobs.is_empty():K.txt(p,"Заказы появятся, когда у клиентов есть свободный бюджет.",29,472,w-58,44,19,K.MUTED,false,K.MID)
+		if u.jobs.is_empty():
+			var hint:="Заказы появятся, когда у клиентов будет свободный бюджет."
+			if personal: hint="Создай профиль, чтобы получать заказы напрямую." if not registered else "Клиенты учитывают твой ELO, тариф и доступность."
+			K.txt(p,hint,29,472,w-58,44,19,K.MUTED,false,K.MID)
+			K.btn(p,"Биржа заказов" if personal else "Личные заказы",(w-245)/2.,543,245,58,u.go.bind("jobs" if personal else "personal"),"line")
 		else:K.btn(p,"Показать все",(w-245)/2.,498,245,58,u.change.bind("eligible",false),"line")
 		var empty:=K.block(u.body,u.right,0,u.rw,900,K.CARD,K.LINE,17)
 		K.txt(empty,"Допуск по ELO",33,30,u.rw-66,58,27,K.WHITE,true)
@@ -108,7 +113,9 @@ static func _offer(u,a:Dictionary)->void:
 	K.pair(p,"Твоя цена",K.usd(quote) if quote else "—",34,525,w-68)
 	K.pair(p,"Комиссия","−"+K.usd(fee),34,572,w-68,K.HOT2)
 	var prompt:="Заказчик может выбрать другого исполнителя. Число матчей указано для ориентира."
-	if priority.has("you"):prompt="Ты в доверенном круге. Заказчик всё равно сравнивает доступные отклики."
+	if Service.Business.reserved_for(a,u.day)=="you":
+		prompt="До начала дня %d заказ доступен %s."%[a.preferred_until,"только тебе" if priority.size()==1 else "тебе и доверенным исполнителям"]
+	elif priority.has("you"):prompt="Ты в доверенном круге. Заказчик всё равно сравнивает доступные отклики."
 	elif int(a.get("player_priority_until",0))>=u.day:prompt="Можно откликнуться до автоподбора. Другие заявки тоже участвуют."
 	if not cause.is_empty():prompt=cause
 	elif q.is_empty():prompt="Стандартные условия недоступны."
@@ -226,7 +233,7 @@ static func _pulse(u)->void:
 	var col := (w-124.)/4.
 	for i in 4:
 		var b:=K.block(p,38+i*(col+16),174,col,142,K.WELL)
-		K.stat(b,["В работе","На бирже","Личные заявки","Успешность"][i],[str(info.active),str(info.pending),str(info.priority),"%d%%"%info.percent if info.percent>=0 else "—"][i],25,25,col-51,K.TEAL if i==3 else K.WHITE,32)
+		K.stat(b,["В работе","На бирже","Личные заявки","Успешность"][i],[str(info.active),str(info.pending-info.priority),str(info.priority),"%d%%"%info.percent if info.percent>=0 else "—"][i],25,25,col-51,K.TEAL if i==3 else K.WHITE,32)
 	K.txt(p,"Закрытые сделки",38,356,w-76,50,27,K.WHITE,true)
 	K.txt(p,"%d выполнено   ·   %d сорвано   ·   %d снято до назначения"%[info.done,info.failed,cleared],39,418,w-78,54,25,K.INK,true)
 	K.bar(p,39,483,w-78,float(info.done)/maxi(1,int(info.closed)),K.TEAL,12)

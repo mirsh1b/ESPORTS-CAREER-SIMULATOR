@@ -15,17 +15,18 @@ const Contract=preload("res://scripts/darknet/contract.gd")
 const Duo=preload("res://scripts/darknet/duo.gd")
 const ServicePanel=preload("res://scripts/darknet/service.gd")
 const Motion=preload("res://scripts/ui_motion.gd")
-const SECTIONS:={"market":"market","tag":"sell","order":"boost","jobs":"boost","duo":"boost","crew":"boosters","ledger":"deals","chat":"messages","rules":"risks","profile":"boost","pulse":"boost","rates":"boost","sales":"deals","report":"boosters","ranking":"boosters"}
+const SECTIONS:={"market":"market","tag":"sell","order":"boost","jobs":"boost","personal":"boost","duo":"boost","crew":"boosters","ledger":"deals","chat":"messages","rules":"risks","profile":"boost","pulse":"boost","rates":"boost","sales":"deals","report":"boosters","ranking":"boosters"}
 const MAIN:={"market":"market","sell":"tag","boosters":"crew","deals":"ledger","messages":"chat","risks":"rules"}
 
 const NAV:=[
 	["","ТОРГОВЛЯ"],["market","Аккаунты"],["tag","Продажа"],
-	["","БУСТ"],["order","Заказать буст"],["jobs","Биржа заказов"],["duo","Парный буст"],["crew","Исполнители"],
+	["","БУСТ"],["order","Заказать буст"],["jobs","Биржа заказов"],["personal","Личные заказы"],["duo","Парный буст"],["crew","Исполнители"],
 	["","КАБИНЕТ"],["ledger","Мои сделки"],["chat","Сообщения"]]
 const TITLES:={
 	"market":["Рынок аккаунтов","Объявления FACEIT от 1 000 ELO","Выставить аккаунт","tag","plus"],
 	"tag":["Продажа аккаунта","Объявление действует 28 игровых дней","Мои объявления","sales","ledger"],
 	"order":["Заказать буст","Выбери цель и предел расходов","Тарифы","rates","chart"],
+	"personal":["Личные заказы","Покупатели выбрали твой профиль. После окончания приоритета заказ уйдёт на биржу.","Биржа заказов","jobs","jobs"],
 	"jobs":["Биржа заказов","Выбери заявку по рейтингу, сроку и оплате","Мой профиль","profile","person"],
 	"duo":["Парный буст","Работа с напарником по одному договору","Мои сделки","ledger","ledger"],
 	"crew":["Исполнители","Кто принимает заказы и кто уже в работе","Топ месяца","ranking","star"],
@@ -146,7 +147,7 @@ func refresh()->void:
 
 func go(key:String)->void:
 	if not SECTIONS.has(key):return
-	var mode: String={"order":"customer","rates":"customer","jobs":"work","duo":"duo","profile":"work"}.get(key,ui.boost_mode)
+	var mode: String={"order":"customer","rates":"customer","jobs":"work","personal":"work","duo":"duo","profile":"work"}.get(key,ui.boost_mode)
 	var different:=str(ui.section)!=str(SECTIONS[key]) or str(ui.boost_mode)!=mode
 	if different:
 		ui.form_account=""
@@ -157,7 +158,8 @@ func go(key:String)->void:
 		if mode=="work":state.jobpage=0
 	ui.section=SECTIONS[key]
 	ui.boost_mode=mode
-	subroute=key if key in ["rates","profile","sales","pulse","report","ranking"] else ""
+	if key in ["jobs","personal"] and key!=route: state.jobpage=0
+	subroute=key if key in ["personal","rates","profile","sales","pulse","report","ranking"] else ""
 	draw_more=""
 	ui.notice=""
 	ui.editing_profile=key=="profile"
@@ -222,6 +224,7 @@ func _resolve()->void:
 			"duo":route="duo"
 			"work":route="active" if not active.is_empty() else "jobs"
 			_:route="order" if customer.is_empty() else ("bids" if str(customer.get("executor","")).is_empty() else "client")
+	if subroute=="personal" and not active.is_empty(): subroute=""
 	if not subroute.is_empty() and SECTIONS.get(subroute,"")==key:
 		route=subroute
 	if prior!=route and prior!="": draw_more=""
@@ -270,7 +273,7 @@ func _rebuild()->void:
 		match route:
 			"market","tag":MarketPanel.draw(self)
 			"order","bids","rates":BoostPanel.draw(self)
-			"jobs","profile","pulse":ServicePanel.draw(self)
+			"jobs","personal","profile","pulse":ServicePanel.draw(self)
 			"active","client":Contract.draw(self)
 			"duo":Duo.draw(self)
 			_:Records.draw(self)
@@ -340,19 +343,25 @@ func _sidebar(rail:float,th:float)->void:
 		if key=="":
 			if wide: K.txt(p,entry[1],32,y+13,rail-55,41,16,K.DIM,true)
 			else: K.line(p,24,y+31,rail-48)
-			y+=60
+			y+=50
 			continue
 		if key=="rules": y=th-194
 		var sel:=key==focus
 		var tint:=K.HOT2 if sel else K.INK
 		var b:=K.hit(p,18,y,rail-36,59,entry[1],go.bind(key),K.PINK if sel else K.CLEAR,K.CLEAR,K.HOV,11)
 		b.name="DarknetBoostWork" if key=="jobs" else "DarknetBoostDuo" if key=="duo" else "DarknetBoostCustomer" if key=="order" and ui.section=="boost" else "DarknetNav_"+str(SECTIONS[key])
-		K.ico(b,key,18 if wide else 22,16,27,tint if sel else K.MUTED)
+		K.ico(b,"send" if key=="personal" else key,18 if wide else 22,16,27,tint if sel else K.MUTED)
 		if wide: K.txt(b,entry[1],61,0,rail-107,59,20,tint,sel)
+		if key=="personal":
+			b.name="DarknetBoostPersonal"
+			for job in service.posted.values():
+				if Service.Business.reserved_for(job,day)=="you":
+					K.block(b,rail-61 if wide else 47,10,9,9,K.HOT,K.CLEAR,5)
+					break
 		if key=="chat" and attention>0:
 			if wide: K.chip(b,str(mini(99,attention)),rail-85,14,36,K.HOT,17,31).name="AnyELOAttention"
 			else: K.block(b,47,10,9,9,K.HOT,K.CLEAR,5).name="AnyELOAttention"
-		y+=66
+		y+=62
 	K.line(p,24,th-115,rail-48)
 	var profile:=K.hit(p,18,th-98,rail-36,80,"Мой профиль",go.bind("profile"))
 	K.art(profile,"tile",14 if wide else 9,14,52,52,K.ICE,[D.alias("you",c).hash()])

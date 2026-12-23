@@ -1,5 +1,12 @@
 extends "res://scripts/darknet_service/common.gd"
 
+# Stable preference for side work. More outstanding orders draw casual
+# workers back, while repeat clients and proven workers retain priority.
+static func _seeks_work(s: Dictionary,id: String,available: int) -> bool:
+	var backlog:=maxi(0,int(s.get("posted",{}).size())-int(s.get("posted_clients",{}).has("you")))
+	var interest:=72+mini(6,backlog)*3-(3 if available>=250 else 0)
+	return posmod(hash(["anyelo",id]),100)<interest
+
 static func _worker_interest(c: Dictionary,p: Dictionary,day: int,referral: bool=false,professional: bool=false) -> bool:
 	var id := str(p.get("id",""))
 	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int() or Anti.protected_identity(p) or p.has("retired_day") or bool(p.get("retired",false)) or bool(p.get("faceit_no_account",false)) or Moderation.banned(c,id,day): return false
@@ -12,7 +19,9 @@ static func _worker_interest(c: Dictionary,p: Dictionary,day: int,referral: bool
 	var limit := Policy.threshold(int(p.get("elo",650)),available)
 	if tier=="T2": return available<100 and roll<mini(2,limit)
 	if tier=="T3": return available<200 and roll<mini(12,limit)
-	var reputation: Dictionary=c.get("darknet_service",{}).get("reputation",{}).get(id,{})
+	var s:Dictionary=c.get("darknet_service",{})
+	var reputation: Dictionary=s.get("reputation",{}).get(id,{})
+	if not referral and not professional and int(reputation.get("done",0))==0 and not _seeks_work(s,id,available): return false
 	if int(p.get("elo",650))>=2000 and int(reputation.get("done",0))>=2 and int(reputation.get("done",0))>int(reputation.get("failed",0)):
 		limit=mini(450,roundi(float(limit)*1.5))
 	# Established free agents may rely on this work, but the same real
@@ -132,6 +141,9 @@ static func refresh_professions(c: Dictionary,day: int) -> void:
 		var professional:=tier=="" and done>=3 and done>failed and not work.is_empty() and day-int(row.get("joined",day))>=56 and day-last_work<=84
 		row["professional"]=professional
 		var idle_days:=day-maxi(last_work,int(row.get("since",day)))
+		if tier=="" and done==0 and idle_days>=7 and not _seeks_work(s,id,available):
+			_profession_phase(row,"LEFT",day,day+14)
+			continue
 		if idle_days<42: continue
 		# Comfortable finances and prolonged inactivity make a voluntary
 		# exit more likely. Successful regulars have lower turnover.

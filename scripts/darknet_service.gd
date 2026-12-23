@@ -398,6 +398,7 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 		if Orders.post(c,proposal,day):
 			s["last_auto_post"]=day
 			post_budget-=1
+	_personal_request(c,day,occupied)
 	if s["npc_active"].size()>=NPC_CAP: return
 	var jobs: Array = []
 	for job in Orders.offers(c,MAX_OFFERS,day):
@@ -441,6 +442,27 @@ static func daily(c: Dictionary,day: int,excluded: Array=[],tree: SceneTree=null
 
 static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, demand_scale: int = 100) -> Array:
 	return Orders.proposals(c, limit, at_day, demand_scale)
+
+# A second customer search with its own daily interest roll. Leave room for
+# the public board and never divert a trusted customer's repeat request.
+static func _personal_request(c: Dictionary,day: int,occupied: Dictionary) -> void:
+	if not player_registered(c): return
+	var s:=state(c)
+	var pending:=int(s["posted"].size())-int(s["posted_clients"].has("you"))
+	if pending>=Policy.NPC_PENDING_LIMIT or pending+s["npc_active"].size()>=NPC_CAP+Policy.ACTIVE_PLUS_PENDING: return
+	if not player_can_work(c) or occupied.has("you"): return
+	var claim:=player_claimed_elo(c)
+	var tariff:=Helpers.player_tariff(c)
+	var suitable:=0
+	for job in s["posted"].values():
+		if Business.reserved_for(job,day)=="you": return
+		if Business.priority_allows(job,"you",day) and int(job["target"])+100<=claim and Policy.quote(order_base(job),tariff)<=int(job["price"]):
+			suitable+=1
+	if suitable>=2: return
+	for proposal in Orders.proposals(c,MAX_OFFERS,day,150 if suitable==0 else 100,tariff):
+		if occupied.has(proposal["client"]): continue
+		proposal["budget_percent"]=maxi(100,tariff)
+		if Orders.post(c,proposal,day,true): return
 
 static func post(c: Dictionary,offer: Dictionary,day: int) -> bool:
 	return Orders.post(c, offer, day)

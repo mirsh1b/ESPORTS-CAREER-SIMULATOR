@@ -1,6 +1,6 @@
 extends "res://scripts/darknet_service/common.gd"
 
-static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, demand_scale: int = 100) -> Array:
+static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, demand_scale: int = 100, direct_tariff: int = 0) -> Array:
 	var result: Array = []
 	var scale := clampi(demand_scale,100,150)
 	var ceiling := roundi(150.0*float(scale)/100.0)
@@ -8,13 +8,15 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, 
 	var day := int(c.get("day", 1)) if at_day<0 else at_day
 	var week := floori(float(day-1)/7.0)
 	var s := state(c)
+	var direct := direct_tariff>0
+	var current := player_claimed_elo(c)
 	var history: Array = s["history"] + s["npc_history"]
 	var recent := {}
 	for h in history:
 		if day-int(h.get("closed", 0)) < 28: recent[str(h.get("client", ""))] = true
 	for p in c.get("faceit_players", []):
 		var id := str(p.get("id", ""))
-		var roll := posmod(hash(id+"/service/"+str(week)), 1000)
+		var roll := posmod(hash([day,id,"direct"]),1000) if direct else posmod(hash(id+"/service/"+str(week)), 1000)
 		var memory:=Work.customer(s,id)
 		var retry_blocked:=day<int(memory.get("next_day",0)) if not memory.is_empty() else recent.has(id)
 		if roll>=ceiling or retry_blocked or s["posted_clients"].has(id) or s["npc_clients"].has(id) or s["npc_active"].has(id) or s["npc_helpers"].has(id) or bool(p.get("faceit_no_account", false)): continue
@@ -31,6 +33,7 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, 
 		var traits: Dictionary=dialogue.traits(id)
 		var ambition:=float(traits.get("ambition",50))
 		var repeat:=Business.repeat_priority(memory,day)
+		if direct and repeat>0: continue
 		var threshold:=Policy.customer_interest(ambition,losses,maxi(Work.repeat_interest(memory),repeat))
 		if roll>=mini(ceiling,roundi(float(threshold)*Work.demand(day)*float(scale)/10000.0)): continue
 		if not Trade.eligible(c,id,day) or Trade.busy(c,id) or not Accounts.aliases_for(c,id).is_empty(): continue
@@ -53,16 +56,18 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, 
 		# Real disposable cash determines how many points the NPC can buy.
 		# Keep a meaningful reserve, but let NPCs participate in the market.
 		# Expensive high-rating steps still require genuinely wealthy customers.
+		if direct:
+			target=mini(target,current-100)
+			if target-start<Terms.MIN_ORDER_ELO: continue
 		var cost := price(start,target)
-		while target-start>Terms.MIN_ORDER_ELO and cost>spending_limit:
+		while target-start>Terms.MIN_ORDER_ELO and Policy.quote(cost,maxi(100,direct_tariff))>spending_limit:
 			target=maxi(start+Terms.MIN_ORDER_ELO,target-25)
 			cost=price(start,target)
-		if cost<=0 or cost>spending_limit: continue
+		if cost<=0 or Policy.quote(cost,maxi(100,direct_tariff))>spending_limit: continue
 		var term := Policy.standard_days(target-start)
 		var token := ("service/%s/%s/%d/%d/%d/%d" % [id,uid,week,start,target,cost]).sha256_text().substr(0,20)
 		result.append({"id":token,"client":id,"uid":uid,"start":start,"target":target,"price":cost,"term":term,"reason":reason,"kind":"BOOST","preferred_worker":str(memory.get("preferred","")),"repeat_priority":repeat})
 	# Prefer jobs close to the player's current competitive ability, not just roster order.
-	var current := player_claimed_elo(c)
 	if at_day<0:
 		result.sort_custom(func(a,b): return absi(int(a["start"])-current)<absi(int(b["start"])-current) if absi(int(a["start"])-current)!=absi(int(b["start"])-current) else str(a["id"])<str(b["id"]))
 	else:
@@ -72,7 +77,7 @@ static func proposals(c: Dictionary, limit: int = MAX_OFFERS, at_day: int = -1, 
 
 # A posted order owns a single escrow; the two executor paths consume it.
 # All identifiers refer to actual career accounts and wallets.
-static func post(c: Dictionary,offer: Dictionary,day: int) -> bool:
+static func post(c: Dictionary,offer: Dictionary,day: int,direct: bool=false) -> bool:
 	var s:=state(c)
 	var client:=str(offer.get("client",""))
 	var uid:=str(offer.get("uid",""))
@@ -100,7 +105,12 @@ static func post(c: Dictionary,offer: Dictionary,day: int) -> bool:
 	row.erase("circle_workers")
 	var memory:=Work.customer(s,client)
 	var preferred:=str(memory.get("preferred",""))
-	if str(row.get("reason",""))=="REPEAT" and Business.repeat_priority(memory,day)>0 and not preferred.is_empty() and preferred!=client:
+	if direct:
+		row["preferred_worker"]="you"
+		row["preferred_until"]=day+2
+		row["player_priority_until"]=day+1
+		row.erase("circle_workers")
+	elif str(row.get("reason",""))=="REPEAT" and Business.repeat_priority(memory,day)>0 and not preferred.is_empty() and preferred!=client:
 		row["preferred_worker"]=preferred
 		row["preferred_until"]=day+1
 		row["circle_workers"]=Work.customer_network(s,client)["circle"]

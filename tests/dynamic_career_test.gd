@@ -35,6 +35,11 @@ func _initialize() -> void:
 	assert(D.transfer_fee(c)==650)
 	assert(D.withdraw_request(c))
 	assert(D.transfer_fee(c)==1000)
+	var late:=c.duplicate(true)
+	late.day=59
+	assert(D.transfer_fee(late)==700 and Ledger.state(late).contract.buyout==1000)
+	late.day=66
+	assert(D.transfer_fee(late)==0)
 	assert(not D.request_transfer(c))
 	D.released(c,"POL","test")
 	ps["contract"]={}

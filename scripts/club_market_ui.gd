@@ -630,6 +630,14 @@ static func _show_transfer(ui,detail: VBoxContainer,record: Dictionary,chosen: D
 	for entry in [["Прежний клуб","from"],["Новый клуб","to"]]:
 		Design.Portal.pair(ui,detail,entry[0],_club_name(ui,str(e.get(entry[1],""))))
 	Design.Portal.pair(ui,detail,"Дата перехода",preload("res://scripts/career_calendar.gd").date_text(int(e.get("day",1))))
+	var terms: Dictionary=e.get("agreement",{})
+	if not terms.is_empty():
+		var reasons:={"EXPIRING":"Заканчивался контракт","ROTATION":"Мало игровой практики","PROMOTION":"Переход в дивизион выше","UPGRADE":"Усиление состава"}
+		Design.Portal.pair(ui,detail,"Причина",str(reasons.get(terms.reason,"Переход")))
+		Design.Portal.pair(ui,detail,"Роль и срок","%s  ·  %d дн."%[terms.role,int(terms.duration)])
+		Design.Portal.pair(ui,detail,"В день","%s  →  %s"%[_money(int(terms.previous_daily)),_money(int(terms.daily))])
+		if terms.counter:
+			Design.Portal.pair(ui,detail,"После переговоров","Первое предложение "+_money(int(terms.initial_bid)))
 	if not id.is_empty():
 		detail.add_child(ui._profile_button(id,"Открыть профиль игрока   →",30,180))
 	if Design.Portal.Motion.enabled(ui): Design.Portal.Motion.reveal(detail)

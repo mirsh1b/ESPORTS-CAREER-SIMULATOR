@@ -52,6 +52,7 @@ func _run() -> void:
 	var data: Array=[]
 	for i in range(80):
 		data.append({"id":roster[i]["id"],"kind":(["SIGN","TRANSFER","TRANSFER","TRANSFER"][i%4]),"from":clubs[i%clubs.size()],"to":clubs[(i+1)%clubs.size()],"fee":i*100,"day":7})
+	data[79]["agreement"]={"reason":"ROTATION","role":"ENTRY","duration":56,"previous_daily":110,"daily":140,"initial_bid":6500,"counter":true}
 	world["news"]=data
 	var ledger:=JSON.stringify(world["news"])
 	var t:=Time.get_ticks_usec()
@@ -109,6 +110,9 @@ func _run() -> void:
 		if seen[i]!=i*100:
 			_failed("Transfer order changed at %d"%i)
 			return
+	if not _has_exact_text(game,"Мало игровой практики") or not _has_exact_text(game,"Первое предложение $6 500"):
+		_failed("Negotiation details missing")
+		return
 	if not pressed_last or not _has_exact_text(game,"$7 900"):
 		_failed("Last transfer details missing")
 		return

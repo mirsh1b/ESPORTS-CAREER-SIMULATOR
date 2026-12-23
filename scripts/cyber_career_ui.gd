@@ -295,7 +295,8 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 	if not s.contract.is_empty():
 		var delta:=weekly-int(s.contract.daily)*7
 		_value(ui,card,"К текущей ставке за неделю",("+" if delta>0 else "")+K.cash(delta),K.TEAL if delta>=0 else K.ROSE)
-	_value(ui,card,"Выкуп",K.cash(int(offer_data.get("buyout",0))),K.GOLD)
+		_value(ui,card,"За переход платит новый клуб",K.cash(Dynamic.transfer_fee(ui.career)),K.SKY)
+	_value(ui,card,"Выкуп по новому договору",K.cash(int(offer_data.get("buyout",0))),K.GOLD)
 	_value(ui,card,"Раунды переговоров","%d / 3"%int(offer_data.get("rounds",0)))
 	var actions := HFlowContainer.new()
 	card.add_child(actions)

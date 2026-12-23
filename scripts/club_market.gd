@@ -11,6 +11,43 @@ static func transfer_eligible(p: Dictionary, deal: Dictionary, day: int, tier: i
 	var joined := int(deal.get("signed_day",life.get("joined",day)))
 	return day-joined >= CONTRACT_DAYS[clampi(tier,0,2)]
 
+# An expiring first deal or a blocked path to the starting five can
+# open talks early. Protect the full settling period after a paid move.
+static func move_reason(p: Dictionary,d: Dictionary,day: int,source: int,target: int,other_maps: int) -> String:
+	if source>target or not pro_age_eligible(p,day) or day>=int(d.end): return ""
+	if day<int(p.get("paid_move_lock_until",0)): return ""
+	var joined:=int(d.get("signed_day",p.get("career_life",{}).get("joined",day)))
+	var short_term:=int(d.end)-day<=14
+	var reserve:=other_maps>=6 and int(d.get("maps",0))*2<other_maps
+	if not transfer_eligible(p,d,day,source):
+		if (day-joined)*2<int(CONTRACT_DAYS[source]): return ""
+		if not short_term and not (reserve and target>source): return ""
+	if short_term: return "EXPIRING"
+	if reserve: return "ROTATION"
+	return "PROMOTION" if target>source else "UPGRADE"
+
+# Resolve both sides in the weekly market pass. A bidder has a hard
+# 14-day payroll reserve. The player can refuse the new wage, and a
+# seller can reject the bid or counter up to the contractual buyout.
+static func negotiate_move(d: Dictionary,day: int,source: int,target: int,reason: String,quote: int,available: int,gain: float) -> Dictionary:
+	if reason.is_empty() or available<=0 or gain<=0.0: return {}
+	var wage:=int(d.daily)
+	var demand:=ceili(wage*(1.12 if source==target and reason!="ROTATION" else 1.03))
+	var daily:=maxi(quote,demand)
+	if daily>ceili(quote*1.25): return {}
+	var cap:=int(d.buyout)
+	if cap<=0: return {}
+	var remaining:=clampf(float(int(d.end)-day)/float(CONTRACT_DAYS[source]),0.0,1.0)
+	var floor_ratio:=0.40+0.60*remaining
+	if reason=="ROTATION": floor_ratio*=0.80
+	var minimum:=maxi(1,ceili(cap*floor_ratio))
+	var budget:=mini(available-14*daily,roundi(daily*clampf(24.0+gain*2.0,24.0,45.0)))
+	if budget<minimum: return {}
+	var bid:=mini(budget,roundi(cap*(0.33+0.45*remaining)))
+	var fee:=mini(cap,maxi(bid,minimum))
+	return {"daily":daily,"fee":fee,"initial_bid":bid,"previous_daily":wage,"reason":reason,"role":d.role,
+		"duration":CONTRACT_DAYS[target],"counter":fee>bid or daily>quote}
+
 # A club can name alternative roles for its last place, but can sign only
 # one person into that place. Compare the gain over the actual requirement
 # for each role before committing a wage or releasing a candidate.
@@ -224,6 +261,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 		var challenger:=_free_pick(c,b,openings,squad,pool,reports) if not added and roster.size()>=6 else {}
 		var best_deal: Dictionary = {}
 		var best_origin := ""
+		var agreed: Dictionary={}
+		var available:=int(b.cash)-14*(wage_bill(c,str(tag))+int(OPERATIONS[tier]))
 		var best_value := float(challenger.get("gain",0.0))
 		for other in s["clubs"]:
 			if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
@@ -238,14 +277,18 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var need:=Vacancy.position(openings,str(d["role"]))
 				if need.is_empty() or need["kind"]=="RENEW": continue
 				var same_role := 0
+				var other_maps := 0
 				for mate in seller["roster"]:
 					if mate["role"] == d["role"]:
 						same_role += 1
+						if mate.id!=d.id: other_maps=maxi(other_maps,int(mate.get("maps",0)))
 				if same_role < 2:
 					continue
 				var p: Dictionary = index.get(str(d["id"]),{})
-				if Special.is_identity(str(d.get("id",""))) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or c.get("tournaments",{}).get("pending_people",{}).has(str(d["id"])) or moved_today.has(str(d["id"])) or not transfer_eligible(p,d,day,int(seller["tier"])):
+				if Special.is_identity(str(d.get("id",""))) or (not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)) or c.get("tournaments",{}).get("pending_people",{}).has(str(d["id"])) or moved_today.has(str(d["id"])):
 					continue
+				var reason:=move_reason(p,d,day,int(seller.tier),tier,other_maps)
+				if reason.is_empty(): continue
 				var target_role:=str(d["role"])
 				if not ClubRoles.qualified(p,target_role) or Injuries.blocked(p,day) or Transfers._ac_excluded(p): continue
 				var value:=Review.grade(reports,p,target_role,tier,str(tag))
@@ -258,22 +301,32 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var local_best:=float(squad["best"].get(target_role,0.0))
 				var minimum:=maxf(Review.role_baseline(squad,target_role),local_best+5.0)
 				var gain:=value-minimum+Vacancy.priority(need)
-				if value>minimum and gain>best_value and affordable(c,tag,int(d["daily"]),int(d["buyout"])):
-					best_value = gain
-					best_deal = d
-					best_origin = other
+				if value<=minimum or gain<=best_value: continue
+				var quote:=salary_quote(p,tier,target_role,int(b.cash),float(d.form),int(d.maps))
+				var terms:=negotiate_move(d,day,int(seller.tier),tier,reason,quote,available,gain)
+				if terms.is_empty(): continue
+				best_value = gain
+				best_deal = d
+				best_origin = other
+				agreed=terms
 		if not best_deal.is_empty():
-			var fee := int(best_deal["buyout"])
+			var fee := int(agreed.fee)
 			s["clubs"][best_origin]["roster"].erase(best_deal)
 			outgoing[best_origin] = true
 			var bought := best_deal.duplicate(true)
 			bought["end"] = day+CONTRACT_DAYS[tier]
 			bought["signed_day"] = day
+			bought.daily=agreed.daily
+			bought.buyout=int(agreed.daily)*35
+			bought.maps=0
+			bought.form=1.0
+			index[bought.id]["paid_move_lock_until"]=bought.end
 			roster.append(bought)
 			Review.hired(reports,b,index[str(bought["id"])],str(bought["role"]),"TRANSFER")
 			moved_today[str(bought["id"])] = true
 			Transfers.transfer(c,best_origin,tag,fee)
 			_event(s,day,"TRANSFER",str(bought["id"]),best_origin,tag,fee)
+			s.news[0]["agreement"]=agreed
 		elif not challenger.is_empty():
 			_sign_pick(c,s,b,challenger,pool,reports)
 		Review.finish_club(reports,b)

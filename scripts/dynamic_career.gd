@@ -250,5 +250,13 @@ static func transfer_approved(c: Dictionary) -> bool:
 	return request.get("status","")=="APPROVED" and int(c.get("day",1))<=int(request.get("expires",0)) and not ps["contract"].is_empty() and ps["loan"].is_empty() and str(request.get("club",""))==str(ps["contract"].get("tag",""))
 
 static func transfer_fee(c: Dictionary) -> int:
-	var base := maxi(0,int(Ledger.state(c)["contract"].get("buyout",0)))
-	return roundi(float(base)*0.65) if transfer_approved(c) else base
+	var deal: Dictionary=Ledger.state(c)["contract"]
+	var base := maxi(0,int(deal.get("buyout",0)))
+	# Only club-to-club negotiations are discounted. Self-release still
+	# uses the written clause and cannot lock in an old market quote.
+	var factor:=0.65 if transfer_approved(c) else 1.0
+	if deal.has("end"):
+		var remaining:=int(deal.end)-int(c.get("day",1))
+		if remaining<=0: return 0
+		factor*=lerpf(0.40,1.0,minf(1.0,float(remaining)/14.0))
+	return roundi(float(base)*factor)

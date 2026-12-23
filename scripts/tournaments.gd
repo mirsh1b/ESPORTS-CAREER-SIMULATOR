@@ -27,7 +27,7 @@ const TITLES := ["Challenger Cup", "Masters Cup", "Premier Cup"]
 const PAIRS := [[0, 1], [1, 2], [0, 2]]
 const WORLD_RANK_DAYS := 112
 const WORLD_RANK_LOWER_CAP := 240
-const WORLD_RANK_POINTS_POLICY := 2
+const WORLD_RANK_POINTS_POLICY := 3
 
 static func state(c: Dictionary) -> Dictionary:
 	var s: Dictionary = c.get("tournaments", {}) if c.get("tournaments", {}) is Dictionary else {}
@@ -81,6 +81,22 @@ static func _rank_rows(s: Dictionary,divisions: Array,score: Dictionary) -> Arra
 		rows[i]["rank"] = i + 1
 	return rows
 
+# Use only information available at the draw. Later promotions and
+# changes to the leaderboard must never reprice an old win.
+static func _competitive_points(event: Dictionary,tag: String,base: int,age: int) -> int:
+	var quality := 0.0
+	for m in event.matches:
+		if m.winner!=tag or m.get("forfeit",false) or m.get("maps",[]).is_empty(): continue
+		var opponent: String = m.b if m.a==tag else m.a
+		var rank := int(event.invite_ranks.get(opponent,48))
+		quality += 2.0
+		if int(event.get("invite_points",{}).get(opponent,0))>0:
+			quality += 6.0*clampf((48.0-rank)/47.0,0.0,1.0)
+	if quality==0.0: return 0
+	var earnings := Schedule.share(event,tag)*float(event.get("prize",0))
+	var freshness := 1.0-0.75*clampf((age-28.0)/(WORLD_RANK_DAYS-28.0),0.0,1.0)
+	return roundi((base+quality+minf(12.0,sqrt(maxf(0.0,earnings)/500.0)))*freshness)
+
 # Only completed official archive entries can award rolling world points.
 # Count the historical tier even if the club has since been promoted.
 static func _world_points(archive: Array,review_day: int) -> Dictionary:
@@ -103,6 +119,8 @@ static func _world_points(archive: Array,review_day: int) -> Dictionary:
 		if day<first_day: continue
 		for tag: String in raw.teams:
 			var base := Divisions.cup_points(raw,tag)
+			if raw.has("invite_ranks") and Schedule.is_playoff(raw):
+				base = _competitive_points(raw,tag,base,review_day-day)
 			match tier:
 				"T1": t1[tag]=int(t1.get(tag,0))+3*base
 				"T2": lower[tag]=int(lower.get(tag,0))+base
@@ -701,7 +719,21 @@ static func _open_qualifiers(c: Dictionary,s: Dictionary,day: int) -> void:
 	if day!=int(s["next_start"])-1:
 		s["next_start"] = Schedule.anchor(day+2)
 		return
-	Schedule.create(s,day+1,Activity.regular_fixtures(c,day))
+	var fixtures := Activity.regular_fixtures(c,day)
+	var draw := _rank_rows(s,Life.scene(c,"",true),_world_points(s.archive,day-1))
+	Schedule.create(s,day+1,fixtures,draw)
+	_draw_mail(c,s.events,day)
+
+static func _draw_mail(c: Dictionary,events: Array,day: int) -> void:
+	var deal: Dictionary=c.get("pro_career",{}).get("contract",{})
+	var tag := str(deal.get("tag",""))
+	if tag.is_empty() or day<int(deal.get("start",0)) or day>=int(deal.get("end",0)): return
+	for e in events:
+		if not e.get("invite_ranks",{}).has(tag): continue
+		var terms := {"cup":e.name,"tier":e.tier,"start":e.start,"edition":e.edition,
+			"rank":e.invite_ranks[tag],"direct":tag in e.direct,"slots":8-e.direct.size()}
+		Mail.send(c,"draw:%s:%s"%[e.id,tag],"CAREER",tag,"CUP_DRAW","",tag,0,day,terms)
+		return
 
 static func advance(c: Dictionary, allow_player: bool = true, tree: SceneTree = null, clocked: bool=false) -> void:
 	var s := state(c)

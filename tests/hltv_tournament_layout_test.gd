@@ -77,6 +77,9 @@ func _run():
 	var event:={"id":"preview","tier":"T1","name":"Premier Cup","start":30,"edition":7,"prize":120000,"teams":["NVP","AUR","VRS001","VRS005","VRS006","VRX","VRS008","VRS007"],"matches":[],"table":{},"finished":false,"days":[30,31,33],"end":33,"format":"PLAYOFF_8"}
 	var previous:={"name":"Тестовый кубок с очень длинным названием","start":31,"final_offset":1,"final_bo":3,"champion":0,"teams":[{"name":"Север"},{"name":"Lime"},{"name":"Nord"},{"name":"East"}],"finalists":[0,3],"results":[{"round":0,"a":0,"b":1,"score":"13:9","kind":"PLAYED","maps":[{"map":"NUKE","score":"13:9","scoreboard":[{"team":0,"name":"Alpha"},{"team":1,"name":"Bravo"}]}]}]}
 	var amateur:={"event":{},"archive":[previous]}
+	event.invite_ranks={"NVP":1,"AUR":2,"VRS001":3,"VRS005":4}
+	event.direct=event.invite_ranks.keys()
+	event.qualifier_day=29
 	var s:={"player_titles":2,"player_prize":850,"next_start":38,"last_day":32,"events":[event],"archive":[]}
 	var outlook:={"tournaments":{"pro_calendar":{"version":1,"first_anchor":45},"next_start":45,"events":[]}}
 	s["ui_cup_calendar"]=Desk.Cups.calendar_preview(outlook,6)

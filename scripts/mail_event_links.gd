@@ -35,7 +35,7 @@ static func destination(ui,m: Dictionary) -> Dictionary:
 		"TRIAL_CALENDAR":
 			if _trial(c,m): return _link("trial","Показать в календаре")
 			return _link("history","История карьеры","Этот просмотр завершён.")
-		"CUP_LINEUP":
+		"CUP_LINEUP","CUP_DRAW":
 			var event:=_cup(c,terms)
 			if event.is_empty(): return _link("cups","Все турниры","Выпуск турнира уже не хранится в архиве.")
 			return _link("cup","Итоги турнира" if event.get("finished",false) else "Сетка турнира")

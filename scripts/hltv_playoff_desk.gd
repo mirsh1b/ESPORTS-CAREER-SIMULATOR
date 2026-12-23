@@ -107,8 +107,18 @@ static func _qualifiers(ui,parent: Control,event: Dictionary,open_team: Callable
 	var won:=0
 	for q in pairs:
 		if q is Dictionary and str(q.get("status","")) in ["PLAYED","WALKOVER"] and str(q.get("winner","")) in [str(q.get("a","")),str(q.get("b",""))] and not str(q.get("winner","")).is_empty(): won+=1
-	Desk.title(ui,body,"ОТБОР  /  BO1","Квалификация",Desk.date(day)+"  ·  Прошли в основную сетку: %d / %d"%[won,pairs.size()] if not pairs.is_empty() else Desk.date(day)+"  ·  Пары ещё не опубликованы.")
+	Desk.title(ui,body,"ОТБОР  /  BO1","Квалификация",Desk.date(day)+"  ·  Сыграно пар  %d / %d"%[won,pairs.size()] if not pairs.is_empty() else Desk.date(day)+"  ·  Пары ещё не опубликованы.")
 	if pairs.is_empty(): return
+	var direct: Array=event.get("direct",[])
+	var ranks: Dictionary=event.get("invite_ranks",{})
+	if not direct.is_empty():
+		var strip:=Sheet.flow(body,6)
+		Sheet.chip(ui,strip,"ПРЯМЫЕ ИНВАЙТЫ",Desk.LIVE)
+		for tag in direct:
+			Desk.action(ui,strip,"#%d  %s"%[ranks[tag],Names.club_display_name(tag)],open_team.bind(tag),Desk.BLUE).disabled=Sheet.locked(ui)
+		Desk.copy(ui,body,"Ещё %d мест получат победители BO1 без инвайта с лучшим рейтингом на %s. Поражение не отменяет инвайт."%[8-direct.size(),Desk.date(day-1)],15,Desk.SILVER)
+	elif not ranks.is_empty():
+		Desk.copy(ui,body,"Открытый отбор  ·  Все восемь победителей BO1 выходят в четвертьфинал.",15,Desk.SILVER)
 	var grid:=Sheet.grid(body,317,4,7)
 	for q in pairs:
 		if not q is Dictionary: continue
@@ -122,8 +132,14 @@ static func _qualifiers(ui,parent: Control,event: Dictionary,open_team: Callable
 		var labels: Dictionary={"PENDING":"По календарю","PLAYED":"Завершён","WALKOVER":"Технический итог","VOID":"Итог не подтверждён"}
 		var live: bool=status=="PENDING" and live_qualifiers.has(str(q.get("id","")))
 		Sheet.chip(ui,heading,"Идёт карта" if live else str(labels.get(status,"Статус недоступен")),Desk.LIVE if live or status=="PLAYED" else Desk.SILVER)
-		_club(ui,tile,a,"",winner==a,open_team)
-		_club(ui,tile,b,"",winner==b,open_team)
+		for tag in [a,b]:
+			var value: String="#%d"%ranks[tag] if ranks.has(tag) else "—"
+			_club(ui,tile,tag,"",winner==tag,open_team,value)
+		if not direct.is_empty() and not event.get("teams",[]).is_empty():
+			var passed := []
+			for tag in [a,b]:
+				if tag in event.teams: passed.append(Names.club_display_name(tag))
+			Desk.copy(ui,tile,"В сетке  ·  "+", ".join(passed) if not passed.is_empty() else "Обе команды вне сетки",14,Desk.SILVER)
 		var map_id:=int(q.get("map_id",0))
 		if status=="PLAYED" and map_id>0 and confirmed.has(map_id) and open_map.is_valid():
 			var name:=_control("PlayoffQualMap",str(q.get("id","")),str(map_id))

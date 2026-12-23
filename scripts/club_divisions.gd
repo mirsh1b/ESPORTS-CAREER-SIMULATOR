@@ -140,6 +140,7 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 		var matches: Variant = event.get("matches")
 		if not qualifiers is Array or qualifiers.size()!=8 or not matches is Array or matches.size()!=7: return {}
 		var winners: Array = []
+		var participants := {}
 		for q in qualifiers:
 			if not q is Dictionary or not q.has_all(["id","day","a","b","winner","status","map_id"]): return {}
 			var a := str(q.a)
@@ -155,6 +156,7 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 				if map_ids.has(map_id): return {}
 				map_ids[map_id] = true
 			for tag: String in [a,b]:
+				participants[tag] = true
 				admitted[tag] = true
 				var row := _playoff_row()
 				if real:
@@ -163,7 +165,8 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 					played[tag] = 1
 				board[tag] = row
 			winners.append(winner)
-		if event.get("teams")!=winners or str(event.get("champion","")) not in winners or str(event.get("runner_up","")) not in winners: return {}
+		winners = Schedule.seeded_field(event,winners,participants)
+		if winners.size()!=8 or event.get("teams")!=winners or str(event.get("champion","")) not in winners or str(event.get("runner_up","")) not in winners: return {}
 		if str(event.champion)==str(event.runner_up): return {}
 		for tag in winners:
 			board[tag].cups = 1

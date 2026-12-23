@@ -654,6 +654,14 @@ func _match_tile(p: Control,m: Dictionary) -> void:
 	pass_clicks(margin)
 
 func _bracket(p: Control,e: Dictionary) -> void:
+	if e.source.has("invite_ranks"):
+		var direct: Array=e.source.direct
+		var names := []
+		for tag in direct: names.append("#%d %s"%[e.source.invite_ranks[tag],F.team_name(tag)])
+		if names.is_empty():
+			_para(p,"Открытый отбор  ·  Все восемь победителей BO1 выходят в сетку.",15,SKY)
+		else:
+			_para(p,"Инвайты  ·  "+"   /   ".join(names)+"     •     Ещё %d мест — лучшим по рейтингу на %s среди победителей BO1 без инвайта."%[8-direct.size(),Dates.date_text(int(e.source.qualifier_day)-1)],15,SKY)
 	var stages: Array=[]
 	for stage in ["1/4 финала","Полуфинал","Финал"]:
 		var matches:=_filtered_stage(e,stage)

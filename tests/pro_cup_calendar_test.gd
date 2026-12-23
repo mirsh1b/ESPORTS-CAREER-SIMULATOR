@@ -425,7 +425,46 @@ func _test_world_policy_move() -> void:
 	_require(_rank_item(Cups.rankings(c,D.scene_rosters(c)),nip).get("points")==540,"New genuine T1 win adds 300 to capped historic lower points")
 	print("WORLD_RANK_MOVE PASS old_snapshot=ignored actual_checkpoints=2 adjacent=1 t1_win=+300")
 
+func _test_invites() -> void:
+	var c := _fresh()
+	var s := Cups.state(c)
+	s.next_start=FIRST
+	S.activate(s,30)
+	var rows := []
+	var slots := _slots(c)
+	for tier in ["T1","T2","T3"]:
+		for tag in slots[tier]:
+			rows.append({"tag":tag,"tier":tier,"points":100-rows.size(),"rank":1+rows.size()})
+	S.create(s,FIRST,A.regular_fixtures(c,FIRST-1),rows)
+	c.pro_career.contract={"tag":slots.T1[0],"start":1,"end":FIRST+20}
+	Cups._draw_mail(c,s.events,FIRST-1)
+	Cups._draw_mail(c,s.events,FIRST-1)
+	var inbox: Array=Cups.Mail.state(c).messages
+	_require(inbox.size()==1 and inbox[0].terms.direct and inbox[0].terms.rank==1)
+	var favored := []
+	for e in s.events:
+		_require(e.direct.size()=={"T1":4,"T2":2,"T3":0}[e.tier])
+		for q in e.qualifiers:
+			if q.a in e.direct: favored.append(q.b)
+		var empty: Dictionary=e.duplicate(true)
+		empty.invite_points.clear()
+		_require(S.invitations(empty).is_empty())
+	_qualify(c,s,favored)
+	for e in s.events:
+		_require(e.teams.size()==8 and e.teams.slice(0,e.direct.size())==e.direct)
+		for day in e.days: _stage(s,e,day)
+		var score := Cups._world_points([e],int(e.end))
+		_require(score.get(e.champion,0)>Cups._world_points([e],int(e.end)+90).get(e.champion,0))
+		_require(Cups._world_points([e],int(e.end)+112).is_empty())
+	_require(not V._collect_playoffs(s.events,s.edition,s.clubs,slots).is_empty(),"Verify frozen invitations at division review")
+	var forged: Array=s.events.duplicate(true)
+	for e in forged:
+		if e.tier=="T1": e.direct.clear()
+	_require(V._collect_playoffs(forged,s.edition,s.clubs,slots).is_empty())
+	print("INVITES PASS")
+
 func _initialize() -> void:
+	_test_invites()
 	_test_schedule()
 	_test_variants()
 	_test_outages()

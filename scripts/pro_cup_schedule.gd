@@ -145,7 +145,7 @@ static func draft(first: int,edition: int,tier: String) -> Dictionary:
 		"qualifier_day":first-1,"start":int(days[0]),"end":int(days[2]),"days":days,"prize":PURSES[tier],"status":"QUALIFYING",
 		"qualifiers":[],"teams":[],"table":{},"matches":[],"finalists":[],"champion":"","runner_up":"","finished":false}
 
-static func create(s: Dictionary,first: int,fixtures: Array) -> void:
+static func create(s: Dictionary,first: int,fixtures: Array,rankings: Array=[]) -> void:
 	var edition := int(s["edition"])+1
 	s["edition"] = edition
 	s["pro_calendar"]["anchor"] = first
@@ -159,7 +159,50 @@ static func create(s: Dictionary,first: int,fixtures: Array) -> void:
 			tags.sort()
 			e.qualifiers.append({"id":"%s/qualifier/%s/%s" % [e.id,tags[0],tags[1]],"day":first-1,
 				"a":tags[0],"b":tags[1],"status":"PENDING","winner":"","map_id":0})
+		if not rankings.is_empty():
+			e.invite_ranks = {}
+			e.invite_points = {}
+			for row in rankings:
+				if row.tier!=tier: continue
+				e.invite_ranks[row.tag] = int(row.rank)
+				e.invite_points[row.tag] = int(row.points)
+			e.direct = invitations(e)
 		s["events"].append(e)
+
+# The Wednesday league round stays intact. A direct entrant can lose
+# without losing its berth. Remaining berths go to the highest seeded
+# winners, so no additional matches or synthetic map receipts are needed.
+static func invitations(event: Dictionary) -> Array:
+	var limit := int({"T1":4,"T2":2}.get(event.tier,0))
+	var out := []
+	var ranks: Dictionary = event.invite_ranks
+	var order := ranks.keys()
+	order.sort_custom(func(a,b):return int(ranks[a])<int(ranks[b]))
+	for tag in order:
+		if out.size()>=limit: break
+		if int(event.invite_points.get(tag,0))<=0: continue
+		if event.tier=="T2" and int(ranks[tag])<13: continue
+		out.append(tag)
+	return out
+
+static func seeded_field(event: Dictionary,winners: Array,participants: Dictionary) -> Array:
+	if not event.has("invite_ranks"): return [] if event.has("direct") else winners
+	var ranks: Variant = event.invite_ranks
+	if not ranks is Dictionary or ranks.size()!=16 or not event.get("invite_points") is Dictionary: return []
+	var seen := {}
+	for tag in ranks:
+		var rank := int(ranks[tag])
+		if rank<1 or rank>48 or seen.has(rank) or not participants.has(tag): return []
+		seen[rank]=true
+	var field := invitations(event)
+	if event.get("direct")!=field: return []
+	var by_rank := func(a,b):return int(ranks[a])<int(ranks[b])
+	winners.sort_custom(by_rank)
+	for tag in winners:
+		if field.size()==8: break
+		if tag not in field: field.append(tag)
+	field.sort_custom(by_rank)
+	return field
 
 static func qualifier(s: Dictionary,tier: String,day: int,a: String,b: String) -> Dictionary:
 	for raw in s.get("events",[]):
@@ -201,6 +244,8 @@ static func seed(event: Dictionary) -> bool:
 		tags[q.a] = true
 		tags[q.b] = true
 		winners.append(str(q.winner))
+	winners = seeded_field(event,winners,tags)
+	if winners.size()!=8: return false
 	event.teams = winners
 	for tag in winners:
 		event.table[tag] = {"wins":0,"losses":0,"round_diff":0}
@@ -253,10 +298,10 @@ static func maps_on(event: Dictionary,tag: String,day: int) -> int:
 			if int(m.get("day",0))==day and tag in [m.get("a",""),m.get("b","")]: return 3 if phase==2 else 1
 		return 0
 	if phase==0:
-		if tag in event.get("teams",[]): return 1
+		if tag in event.get("teams",[]) or tag in event.get("direct",[]): return 1
 		if str(event.get("status",""))=="QUALIFYING":
 			for q in event.get("qualifiers",[]):
-				if q.get("winner","")==tag: return 1
+				if q.get("winner","")==tag and event.get("direct",[]).is_empty(): return 1
 		return 0
 	if tag not in event.get("teams",[]): return 0
 	var previous: String = PHASES[phase-1]

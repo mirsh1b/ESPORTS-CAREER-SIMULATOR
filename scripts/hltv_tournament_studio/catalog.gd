@@ -224,6 +224,12 @@ func _details(e: Dictionary) -> void:
 	var meta:=Sheet.flow(facts,30)
 	view._datum(meta,"ПОБЕДИТЕЛЮ" if e.tier=="AM" else "ПРИЗОВОЙ ФОНД",view.money(e)+(" на игрока" if e.tier=="AM" else ""),Kit.GOLD)
 	view._datum(meta,"СОСТАВЫ",view._n_team(e))
+	if e.source.has("invite_ranks"):
+		var direct: Array=e.source.direct
+		view._datum(meta,"ИНВАЙТЫ / ОТБОР","%d / %d"%[direct.size(),8-direct.size()])
+		var names := []
+		for tag in direct: names.append("#%d %s"%[e.source.invite_ranks[tag],F.team_name(tag)])
+		if not names.is_empty(): view._para(facts,"Напрямую  ·  "+"   /   ".join(names),15,Kit.SKY)
 	var m: Dictionary=view._preferred_match(e)
 	if not m.is_empty():
 		view._line(facts)

@@ -23,6 +23,7 @@ static func subject(ui,m: Dictionary) -> String:
 		"FACEIT: ELO correction", "FACEIT_ELO_REVOKED": return "FACEIT: корректировка ELO"
 		"CAREER_UPDATE": return "Новости карьеры"
 		"TRIAL_CALENDAR": return "Просмотр в календаре"
+		"CUP_DRAW": return "Прямой инвайт" if m.get("terms",{}).get("direct",false) else "Отбор на турнир"
 		"CUP_LINEUP": return "Состав на турнир"
 		"CALENDAR_WEEK": return "Матчи за неделю"
 		"DM_PRO_ONLINE": return "Профессионалы онлайн на DM"
@@ -40,7 +41,7 @@ static func sender(ui,m: Dictionary) -> String:
 	var name := str(m.get("sender",""))
 	if m.get("kind")=="INFO" and name in ["From FACEIT to Legend","NEXT ROUND"]: return "ESPORTS CAREER SIMULATOR"
 	if name=="Career office": return "Карьерный центр"
-	if str(m.get("kind","")) in ["OFFER","TRIAL"] or str(m.get("subject","")) in ["EXPIRY_REMINDER","CUP_LINEUP","TRIAL_CALENDAR","SALARY"]:
+	if str(m.get("kind","")) in ["OFFER","TRIAL"] or str(m.get("subject","")) in ["EXPIRY_REMINDER","CUP_LINEUP","CUP_DRAW","TRIAL_CALENDAR","SALARY"]:
 		return preload("res://scripts/game_data.gd").club_display_name(name)
 	return name
 
@@ -105,7 +106,7 @@ static func sender_tint(m: Dictionary) -> Color:
 			"CYBERSHOKE": return Color("#63dfc4")
 			"From FACEIT to Legend", "NEXT ROUND", "ESPORTS CAREER SIMULATOR": return Color("#56f5c5")
 	match m.get("subject"):
-		"EXPIRY_REMINDER", "TRIAL_CALENDAR", "CUP_LINEUP", "TEAM OFFER": return AMBER
+		"EXPIRY_REMINDER", "TRIAL_CALENDAR", "CUP_LINEUP","CUP_DRAW", "TEAM OFFER": return AMBER
 	return letter_tint(letter_category(m))
 
 static func status_tint(status: String) -> Color:
@@ -292,7 +293,7 @@ static func _sender_face(ui,parent: Control,message: Dictionary,pixels: int,tint
 	var tag := str(message.get("tag",""))
 	var icon := letter_icon(category,28,tint)
 	var pad := roundi(pixels*0.21)
-	var real_club: bool=(category=="contract" or message.get("subject","") in ["EXPIRY_REMINDER","CUP_LINEUP","TRIAL_CALENDAR","SALARY"]) and not ClubArt.ClubMarks.resolve(tag).is_empty()
+	var real_club: bool=(category=="contract" or message.get("subject","") in ["EXPIRY_REMINDER","CUP_LINEUP","CUP_DRAW","TRIAL_CALENDAR","SALARY"]) and not ClubArt.ClubMarks.resolve(tag).is_empty()
 	if real_club:
 		icon=ClubArt.logo(tag)
 		pad=roundi(pixels*0.1)

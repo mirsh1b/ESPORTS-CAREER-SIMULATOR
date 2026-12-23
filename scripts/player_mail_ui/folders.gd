@@ -120,6 +120,16 @@ static func _body(ui,selected: Dictionary) -> String:
 			var terms: Dictionary=selected.get("terms",{})
 			if int(terms.get("expires",0))<2: return "Просмотр принят. Дата окончания в письме не сохранена."
 			content="Просмотр в клубе %s: три карты по %s включительно. Время каждой карты выбираешь сам."%[sender(ui,selected),Cal.date_text(int(terms["expires"])-1)]
+		"CUP_DRAW":
+			var terms: Dictionary=selected.get("terms",{})
+			content="%s  ·  %s\n%s занимает #%d в мире на дату отбора.\n\n"%[terms.cup,terms.tier,sender(ui,selected),int(terms.rank)]
+			if terms.direct:
+				content+="Организаторы пригласили нас в четвертьфинал. Результат матча лиги не повлияет на участие."
+			elif int(terms.slots)==8:
+				content+="Нужна победа в отборочном BO1. Все восемь победителей проходят в сетку."
+			else:
+				content+="Нам нужно выиграть BO1. Среди победителей без инвайта пройдут %d лучших по рейтингу на дату отбора."%int(terms.slots)
+			content+="\nЧетвертьфиналы — "+Cal.date_text(int(terms.start))+"."
 		"CUP_LINEUP":
 			var terms: Dictionary=selected.get("terms",{})
 			if not terms.has_all(["opponent","cup","tier","edition","map","names","playing"]): return "Полные сведения о составе на эту карту не сохранились."

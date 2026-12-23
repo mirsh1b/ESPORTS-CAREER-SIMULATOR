@@ -7,6 +7,7 @@ const W=preload("res://apartment_preview/kitchen/wares.gd")
 var c:Craft
 var n:Node3D
 var cloth:Node3D
+var flush_left:=false
 
 func build(parent:Node3D,craft:Craft):
 	c=craft
@@ -60,12 +61,13 @@ func _surface():
 	c.materials["hem"]=border
 
 func _pole():
-	c.rod(n,Vector3(4.298,2.322,.191),Vector3(6.309,2.322,.191),.014,"oak",16)
+	c.rod(n,Vector3(4.378 if flush_left else 4.298,2.322,.191),Vector3(6.309,2.322,.191),.014,"oak",16)
 	for side in [-1,1]:
 		var x:float=5.30+side*.923
 		c.rod(n,Vector3(x,2.322,0),Vector3(x,2.322,.191),.012,"patina",10)
 		c.rod(n,Vector3(x,2.322,.0),Vector3(x,2.322,.019),.027,"brass",10)
-		c.egg(n,Vector3(x+side*.101,2.322,.191),Vector3(.034,.025,.025),"cherry",16,8)
+		if not flush_left or side>0:
+			c.egg(n,Vector3(x+side*.101,2.322,.191),Vector3(.034,.025,.025),"cherry",16,8)
 		for i in 11:
 			var px:float=5.30+side*(.936-.0432*i)
 			c.rod(n,Vector3(px-.003,2.322,.191),Vector3(px+.003,2.322,.191),.019,"brass",10)

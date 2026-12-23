@@ -24,6 +24,13 @@ func populate() -> void:
 			_tulle(bool(side))
 		_plant()
 
+func station() -> Dictionary:
+	var entry:=super.station()
+	if panoramic:
+		# Stand closer so both hands can reach the wider pair of curtain edges.
+		entry.approach=root.to_global(Vector3(1.96,0,.52))
+	return entry
+
 func restore_stop(value:bool) -> void:
 	if level!=2:return
 	closed=value

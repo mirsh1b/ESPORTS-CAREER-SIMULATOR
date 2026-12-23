@@ -7,6 +7,11 @@ func _ready()->void:
 	fridge=HighFridge.new()
 	super._ready()
 
+func _window_dressing() -> WindowDressing:
+	var dressing:=super._window_dressing()
+	dressing.flush_left=true
+	return dressing
+
 func _furnish(c:Craft)->void:
 	# The inherited Patina pass still shades the six calibrated drinks,
 	# the return crate and the existing cloth. Its keys also come from the

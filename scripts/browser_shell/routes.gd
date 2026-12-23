@@ -19,7 +19,7 @@ const SITES := {
 	"cs-updates": ["CS_UPDATES", "Обновления CS 2", "CS 2 Updates"],
 	"messages": ["SOCIAL", "LINK", "LINK"],
 	"mail": ["INBOX", "Почта", "Mail"],
-	"housing": ["HOUSING", "Переезд / апгрейд квартир"],
+	"housing": ["HOUSING", "Переезд и покупка квартир"],
 	"pc-store": ["PC_STORE", "PC Store"],
 	"skins": ["SKIN_MARKET", "Торговая площадка", "Skin Market"],
 	"darknet": ["DARKNET", "AnyELO", "AnyELO"],

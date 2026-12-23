@@ -20,6 +20,10 @@ const SECONDARY := [
 	["darknet","AnyELO","Аккаунты и буст"],
 	["twitch","Twitch","Стриминг · Скоро"]
 ]
+const SHOPPING := [
+	["housing","Переезд и покупка квартир","Выбор жилья и условия аренды","res://assets/housing/middle.webp"],
+	["pc-store","PC Store","Комплектующие и периферия","res://assets/pc_store/rig-3.webp"]
+]
 const VITALS := [
 	["energy", "Энергия", K.ACCENT],
 	["form", "Форма", K.BLUE],
@@ -58,6 +62,8 @@ func _init() -> void:
 	for item in PRIMARY: _build_card(item,true)
 	_section("Сервисы")
 	for item in SECONDARY: _build_card(item,false)
+	_section("Покупки")
+	for item in SHOPPING: _build_card(item,false)
 	resized.connect(_layout)
 	_layout()
 
@@ -158,6 +164,8 @@ func _build_card(item: Array, large: bool) -> void:
 	var accent := Art.accent(id)
 	var caption: String = item[2]
 	var bg := K.PANEL if large else Color("#101928")
+	var shop := id in ["housing","pc-store"]
+	if shop: bg = bg.lerp(accent,0.06)
 	var b := K.button(self,item[1]+" · "+caption,bg,K.EDGE,accent,11)
 	b.name = "StartSite_"+id
 	b.custom_minimum_size = Vector2(180,180 if large else 96)
@@ -169,6 +177,17 @@ func _build_card(item: Array, large: bool) -> void:
 	else:
 		_activation(b,id)
 	var f := {"button":b,"fallback":caption}
+	if shop:
+		var photo := K.texture(b,load(item[3]) if ResourceLoader.exists(item[3]) else null)
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		var fade := GradientTexture1D.new()
+		fade.gradient = Gradient.new()
+		fade.gradient.offsets = PackedFloat32Array([0.0,0.4,0.72,1.0])
+		fade.gradient.colors = PackedColorArray([bg,Color(bg,0.24),Color(bg,0.12),bg])
+		var veil := K.texture(photo,fade)
+		veil.stretch_mode = TextureRect.STRETCH_SCALE
+		veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		f.photo = photo
 	if large:
 		var art := Ornament.new(id,accent)
 		b.add_child(art)
@@ -238,7 +257,7 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 				f.description.text = parts[0]
 				f.delta.text = parts[1]
 				f.delta.add_theme_color_override("font_color",K.ACCENT if parts[1].to_int()>0 else K.WARM if parts[1].to_int()<0 else K.MUTED)
-	for item in SECONDARY:
+	for item in SECONDARY + SHOPPING:
 		var id: String = item[0]
 		var f: Dictionary = _cards[id]
 		f.subtitle.text = str(tiles.get(id,f.fallback))
@@ -282,30 +301,31 @@ func _position_hero(w: float, h: float) -> void:
 	var pad := clampf(w*0.04,18,53)
 	var wide := w > 970
 	var content_width := minf(w-pad*2,maxf(560,w*0.54))
-	K.place(_day_mark,pad,h*0.104+2,26,26)
-	K.place(_day,pad+39,h*0.104,content_width-39,30)
-	K.fit(_day,content_width-39,20,16)
-	K.place(_heading,pad,h*0.218,content_width,76)
-	K.fit(_heading,content_width,58 if wide else 46,18)
-	K.place(_detail,pad,h*0.425,content_width,72)
-	_detail.add_theme_font_size_override("font_size",25 if w > 840 else 21)
+	var pad_y := roundf(h*0.075)
+	K.place(_day_mark,pad,pad_y+2,23,23)
+	K.place(_day,pad+34,pad_y,content_width-34,27)
+	K.fit(_day,content_width-34,18,16)
+	K.place(_heading,pad,pad_y+28,content_width,58)
+	K.fit(_heading,content_width,46 if wide else 39,18)
 	var action_width := minf(w-pad*2,328)
-	var y := h-107
+	var y := h-pad_y-54
+	K.place(_detail,pad,pad_y+87,content_width,y-pad_y-95)
+	_detail.add_theme_font_size_override("font_size",22 if wide else 20)
 	if letter_id > 0:
 		action_width = minf(action_width,(w-pad*2-12)/2.0)
-		K.place(_letter,pad,y,action_width,62)
-		K.place(_calendar,pad+action_width+12,y,action_width,62)
+		K.place(_letter,pad,y,action_width,54)
+		K.place(_calendar,pad+action_width+12,y,action_width,54)
 	else:
-		K.place(_calendar,pad,y,action_width,62)
+		K.place(_calendar,pad,y,action_width,54)
 
 func _position_condition(w: float, h: float) -> void:
 	var pad := clampf(w*0.053,16,34)
-	K.place(_condition_title,pad,20,w-pad*2,50)
-	K.fit(_condition_title,w-pad*2,30,19)
-	K.place(_condition_rule,pad,85,w-pad*2,1)
+	K.place(_condition_title,pad,9,w-pad*2,39)
+	K.fit(_condition_title,w-pad*2,25,19)
+	K.place(_condition_rule,pad,56,w-pad*2,1)
 	var step := (w-2*pad)/VITALS.size()
-	var diameter := minf(170.0,step*0.9)
-	var center_y := (h+45.0)/2.0
+	var diameter := minf(h-116,step*0.88)
+	var center_y := (h+20.0)/2.0
 	for i in range(VITALS.size()):
 		var f: Dictionary = _vital[VITALS[i][0]]
 		var center_x := pad+step*(i+0.5)
@@ -315,8 +335,8 @@ func _position_condition(w: float, h: float) -> void:
 		var value_width := diameter*0.78
 		K.place(f.value,center_x-value_width/2,center_y-25,value_width,48)
 		K.fit(f.value,value_width,mini(39,roundi(diameter*0.26)),14)
-		K.place(f.caption,center_x-step/2,center_y+diameter/2+6,step,37)
-		K.fit(f.caption,step,22,14)
+		K.place(f.caption,center_x-step/2,center_y+diameter/2+1,step,32)
+		K.fit(f.caption,step,20,14)
 
 func _position_section(index: int, x: float, y: float, width: float, height: float) -> void:
 	var title: Label = _sections[index][0]
@@ -329,6 +349,9 @@ func _position_section(index: int, x: float, y: float, width: float, height: flo
 func _position_card(id: String, w: float, h: float, large: bool) -> void:
 	var f: Dictionary = _cards[id]
 	var edge := clampf(w*0.075,17,29)
+	if f.has("photo"):
+		_position_shop(f,w,h,edge)
+		return
 	var glyph := 62 if large else 52
 	var top := 27.0 if large else (h-glyph)/2.0
 	var text_x := edge+glyph+16
@@ -359,6 +382,21 @@ func _position_card(id: String, w: float, h: float, large: bool) -> void:
 			var x := text_x + K.BOLD.get_string_size(f.title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,f.title.get_theme_font_size("font_size")).x+10
 			K.place(f.badge,x,top+1,bw,26)
 
+func _position_shop(f: Dictionary, w: float, h: float, edge: float) -> void:
+	var glyph := 58 if w>=500 else 44
+	var text_x := edge+glyph+16
+	var photo_w := clampf(w-470,0,minf(w*0.4,h*2.7))
+	f.photo.visible = photo_w>=150 and f.photo.texture!=null
+	if f.photo.visible: K.place(f.photo,w-photo_w-5,4,photo_w,h-8)
+	var text_w: float = w-text_x-(photo_w+6 if f.photo.visible else 52)
+	var mid := h/2.0
+	K.place(f.mark,edge,mid-glyph/2.0,glyph,glyph)
+	K.place(f.title,text_x,mid-33,text_w,36)
+	K.fit(f.title,text_w,25,15)
+	K.place(f.subtitle,text_x,mid+3,text_w,30)
+	K.fit(f.subtitle,text_w,19,14)
+	K.place(f.arrow,w-44,mid-12,24,24)
+
 static func spec_for_width(available: float) -> Dictionary:
 	var margin := clampf(available*0.024,14,54)
 	var gap := 20.0 if available > 1650 else 16.0
@@ -374,9 +412,9 @@ func _layout() -> void:
 	var width: float = spec.width
 	var columns: int = spec.primary
 	var split: bool = spec.split
-	var extra := clampf(size.y-996,0,140)
-	var y := 28.0+extra*0.06
-	var hero_h := 366.0+extra*0.22
+	var extra := clampf(size.y-942,0,140) if columns==5 else 0.0
+	var y := 22.0
+	var hero_h := 254.0+extra*0.20
 	var status_w := clampf(width*0.303,420,770) if split else width
 	var hero_w := width-status_w-gap if split else width
 	K.place(_hero,margin,y,hero_w,hero_h)
@@ -385,16 +423,18 @@ func _layout() -> void:
 	K.place(_condition,margin+hero_w+gap if split else margin,y,status_w,hero_h)
 	_position_condition(status_w,hero_h)
 	y += hero_h
-	for section_index in range(2):
+	var sections := [PRIMARY,SECONDARY,SHOPPING]
+	for section_index in sections.size():
 		var main := section_index == 0
-		var heading_h := 82.0+extra*0.085
+		var heading_h := 60.0+extra*0.08
 		_position_section(section_index,margin,y,width,heading_h)
 		y += heading_h
-		var card_h := (250.0+extra*0.22) if main else (127.0+extra*0.105)
-		var specs := PRIMARY if main else SECONDARY
+		var card_h := (232.0+extra*0.20) if main else (114.0+extra*0.12)
+		var specs: Array = sections[section_index]
+		var count := (2 if width>=880 else 1) if section_index==2 else columns
 		var index := 0
 		while index < specs.size():
-			var n := mini(columns,specs.size()-index)
+			var n := mini(count,specs.size()-index)
 			var card_w := (width-gap*(n-1))/n
 			for c in range(n):
 				var id: String = specs[index][0]
@@ -403,4 +443,4 @@ func _layout() -> void:
 				index += 1
 			y += card_h
 			if index < specs.size(): y += gap
-	custom_minimum_size.y = ceilf(y+28)
+	custom_minimum_size.y = ceilf(y+22)

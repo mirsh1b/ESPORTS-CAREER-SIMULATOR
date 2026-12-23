@@ -81,7 +81,7 @@ static func render(ui: Control, page_id: String) -> void:
 			ui.top_title.text = "PC Store"
 			load("res://scripts/pc_store_page.gd").build(ui)
 		"HOUSING":
-			ui.top_title.text = "Переезд / апгрейд квартир"
+			ui.top_title.text = "Переезд и покупка квартир"
 			load("res://scripts/housing_page.gd").build(ui)
 		"SKIN_MARKET":
 			ui.top_title.text = "ТОРГОВАЯ ПЛОЩАДКА"

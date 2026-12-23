@@ -34,7 +34,7 @@ func _ready() -> void:
 	logo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	logo.custom_minimum_size.x=54
 	title.add_child(logo)
-	var heading:=Kit.label(title,"Переезд / апгрейд квартир",40,Kit.INK,true)
+	var heading:=Kit.label(title,"Переезд и покупка квартир",40,Kit.INK,true)
 	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	heading.clip_text=false
 	heading.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING

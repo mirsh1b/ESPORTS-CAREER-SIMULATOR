@@ -74,14 +74,20 @@ func _ready() -> void:
 				_bed_mats=finish
 				_bed_mats.prepare()
 	_bed.assemble(_bed_frame,_bed_mats,"Bedding",2716)
-	if _bed_mats!=_mats:_bed_mats.finish()
 	var aperture:Dictionary=_rules.windows.room
 	var scale_x:float=(float(aperture.to)-float(aperture.from))/1.70
 	_window_frame=_fixture("WindowFixture",Transform3D(Basis.from_scale(Vector3(scale_x,1,1)),
 		Vector3(float(aperture.from)-1.10*scale_x,0.,float(aperture.z))))
 	var window:=WindowFit.new()
+	if not _medial:
+		# The stock panel spans 1.086 m from centre to outer hem.
+		var width:float=(aperture.to-aperture.from)/(2.*1.086)
+		_window_frame.transform=Transform3D(Basis.from_scale(Vector3(width,1.064,1.)),
+			Vector3((aperture.from+aperture.to)*.5-1.96*width,0.,aperture.z))
+		window.panoramic=true
 	window.narrow_right=_medial
-	window.assemble(_window_frame,_mats,"Curtains",6173)
+	window.assemble(_window_frame,_mats if _medial else _bed_mats,"Curtains",6173)
+	if _bed_mats!=_mats:_bed_mats.finish()
 	_window=window
 	var script:=_bring("res://apartment_preview/tiers/%s/interior.gd"%tier_id)
 	if is_instance_valid(script) and script.can_instantiate():

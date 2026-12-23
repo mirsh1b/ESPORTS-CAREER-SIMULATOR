@@ -230,7 +230,10 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 	apartment.get_node("TierDoor").connect("choose_from_door",_tier_selector_requested)
 	var spawn:=apartment.get_node("Player")
 	spawn.set("stand_by_desk_on_start",true)
-	if arrive_at_door and spawn.has_method("set_tier_spawn"):
+	if id==ApartmentSpec.HIGH and not arrive_at_door:
+		# From the desk aisle, open on the view while leaving the player free to walk.
+		spawn.call("set_tier_spawn",Vector3(1.38,0.,3.825),Vector3(1.712,1.19,.25))
+	elif arrive_at_door and spawn.has_method("set_tier_spawn"):
 		var rules:=ApartmentSpec.get_spec(id)
 		var feet:Vector3=rules.front_approach
 		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))

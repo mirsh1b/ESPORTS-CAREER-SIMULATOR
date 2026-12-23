@@ -133,7 +133,7 @@ func _objects():
 	c.turned(n,cup,[Vector2(.026,.0),Vector2(.032,.005),Vector2(.036,.054),Vector2(.034,.064),Vector2(.030,.064),Vector2(.024,.008)],"hi_hard_white",21)
 
 func _bistro(parent:Node3D):
-	var bar:=c.part(parent,"Breakfast",Vector3(4.01,0,.917))
+	var bar:=c.part(parent,"Breakfast",Vector3(4.505,0,.917))
 	c.collider(bar,Vector3(.256,.366,.001),Vector3(.737,.736,.831),"BreakfastBench")
 	c.box(bar,Vector3(.248,.718,0),Vector3(.742,.042,.871),"hi_walnut",.085,Basis.IDENTITY,3)
 	c.box(bar,Vector3(.302,.350,0),Vector3(.086,.660,.621),"hi_frame",.031,Basis.IDENTITY,2)

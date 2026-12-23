@@ -38,6 +38,8 @@ var _shadow_triangles := 0
 var _bounded_shadows := false
 var _traffic: Node3D
 var _kit: Node3D
+var _district: Node3D
+var _sky_phase:=&""
 
 static func install(lighting:Node3D,id:StringName) -> Node3D:
 	if not MOUNTS.has(id):return null
@@ -82,12 +84,19 @@ static func install(lighting:Node3D,id:StringName) -> Node3D:
 func _ready() -> void:
 	# Every child starts in INHERIT so that inherited pause modes stay exact.
 	_prepare_surface(_geometry,true)
+	if tier_id==&"high":
+		_district=preload("res://apartment_preview/streets/high/business_district.gd").new()
+		_district.name="BusinessDistrict"
+		add_child(_district)
+		_prepare_surface(_district,false)
 	_day_rig()
 	_bind_near_shadows()
 	_kit=_mount_optional("kit_mount.gd","StreetKit")
 	_traffic=_mount_optional("traffic.gd","StreetTraffic")
 	if _kit:_prepare_surface(_kit,false)
-	if _traffic:_prepare_surface(_traffic,false)
+	if _traffic:
+		_prepare_surface(_traffic,false)
+		_traffic.call("set_evening",phase==&"evening")
 
 func _mount_optional(script_name:String, node_name:String) -> Node3D:
 	var p:=BASE+"common/"+script_name
@@ -188,15 +197,19 @@ func _day_rig() -> void:
 	else:
 		_street_key=inherited_key
 		_street_fill=inherited_fill
-		_bind_lamp(inherited_key,1.14,.94,"e5ebef","becce2")
-		_bind_lamp(inherited_fill,.232,.166,"cdd9e0","afc0d0")
-	# Only the exterior layers switch. Interior lights, sunlight direction,
-	# blackout attenuation and open-window acoustic mixes are untouched.
+		_bind_lamp(inherited_key,1.14,.19 if _district else .94,"e5ebef","92acd7" if _district else "becce2")
+		_bind_lamp(inherited_fill,.232,.052 if _district else .166,"cdd9e0","afc0d0")
+	# High also adjusts the sky and transmitted light at the glazing.
 	set_preview_phase(phase)
 
 func set_preview_phase(mode:StringName) -> bool:
 	if mode!=&"day" and mode!=&"evening":return false
 	if not is_inside_tree() or not can_process():return false
+	if _district and _sky_phase!=mode:
+		_sky_phase=mode
+		if _traffic:_traffic.call("set_evening",mode==&"evening")
+		_district.call("set_evening",mode==&"evening")
+		get_parent().call("set_sky_phase",mode==&"evening")
 	phase=mode
 	for item:Dictionary in _lights:
 		var light:=item.node as DirectionalLight3D

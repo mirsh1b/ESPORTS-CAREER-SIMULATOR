@@ -1,6 +1,6 @@
 extends Node3D
 ## Outdoor visual-only traffic. A verified Blender route, shared meshes, no NPCs/colliders.
-## Stops at the end of one take. Recycles only after the actual route leaves the view.
+## Starter and middle recycle offscreen. High has a continuous signal cycle.
 
 const CAR_SCENE: PackedScene = preload("res://apartment_preview/streets/common/car.glb")
 const CAR_CLIP := preload("res://apartment_preview/streets/common/car_clip.gd")
@@ -16,6 +16,11 @@ const SIGNAL_COLOURS := ["ff6550", "ffc16a", "7af2ad", "ff7862", "80ffc2"]
 const PAINT_NAME := "Bodywork | understated metallic teal-grey"
 const BRAKE_NAME := "Animated full-current brake array"
 
+const Avenue:=preload("res://apartment_preview/streets/high/avenue.gd")
+var _avenue:Avenue
+var _seconds:=0.
+var _return_crossing:=false
+var _walk_basis:Array[Basis]=[]
 var _tier: String = "starter"
 var _car: Node3D
 var _body: Node3D
@@ -96,6 +101,11 @@ func _ready() -> void:
 	_install_car_materials()
 	if _tier == "high":
 		_install_high()
+		_avenue=Avenue.new()
+		_avenue.name="Avenue"
+		add_child(_avenue)
+		for walker in _high_root_nodes.slice(1):
+			_walk_basis.append(walker.basis if walker else Basis.IDENTITY)
 	_install_gate()
 	visibility_changed.connect(_refresh)
 	_ready_done = true
@@ -186,7 +196,7 @@ func _install_gate() -> void:
 	_gate = VisibleOnScreenNotifier3D.new()
 	_gate.name = "WholeTrafficRouteVisibility"
 	if _tier == "high" and _high_extra != null:
-		_gate.aabb = AABB(Vector3(-62.0, -43.2, -74.0), Vector3(125.0, 6.0, 49.0))
+		_gate.aabb = AABB(Vector3(-107.0, -43.2, -74.0), Vector3(214.0, 6.0, 49.0))
 	else:
 		var left := _car_origin.min(_car_origin + _road_basis * Vector3(22.30, 0.0, 0.0))
 		_gate.aabb = AABB(left - Vector3(2.40, 0.20, 1.24), Vector3(27.1, 2.0, 2.65))
@@ -204,7 +214,7 @@ func _on_screen_exited() -> void:
 	_has_screen_signal = true
 	_gate_inside = false
 	# The whole route is hidden here. Never seek/reset as a consequence of Work suspension.
-	if _ready_done and _has_seen_take and _phase >= _phase_end and can_process() and is_visible_in_tree() and _explicitly_active:
+	if not _avenue and _ready_done and _has_seen_take and _phase >= _phase_end and can_process() and is_visible_in_tree() and _explicitly_active:
 		_phase = 0.0
 		_recycles += 1
 		_has_seen_take = false
@@ -213,7 +223,7 @@ func _on_screen_exited() -> void:
 
 func _refresh() -> void:
 	var screen_permitted := _gate_inside if _has_screen_signal else not _require_first_view
-	set_process(_ready_done and _explicitly_active and is_visible_in_tree() and screen_permitted and _phase < _phase_end)
+	set_process(_ready_done and _explicitly_active and is_visible_in_tree() and screen_permitted and (_avenue!=null or _phase < _phase_end))
 
 func set_traffic_active(enabled: bool) -> void:
 	_explicitly_active = enabled
@@ -223,6 +233,12 @@ func set_traffic_tick(tick: int) -> void:
 	# The editor/capture QA contract is zero-based: native F126 -> set_traffic_tick(125).
 	_phase = clampf(float(tick), 0.0, _phase_end)
 	if _ready_done:
+		if _avenue:
+			_car.visible=true
+			_last_high_frame=-1.
+			_seconds=_phase/TICK_RATE
+			_return_crossing=false
+			_avenue.update_positions(_seconds)
 		_apply_pose()
 	_refresh()
 
@@ -247,10 +263,41 @@ func _process(delta: float) -> void:
 		_refresh()
 		return
 	_ticks += 1
+	if _avenue:
+		_seconds+=delta
+		var cycle_time:=fposmod(_seconds,Avenue.CYCLE)
+		_return_crossing=floori(_seconds/Avenue.CYCLE)%2==1
+		_phase=minf(cycle_time*TICK_RATE,_phase_end)
+		_avenue.update_positions(cycle_time)
+		_apply_pose()
+		_continue_high(cycle_time)
+		return
 	_phase = minf(_phase + delta * TICK_RATE, _phase_end)
 	_apply_pose()
 	if _phase >= _phase_end:
 		_refresh()
+
+func set_evening(evening:bool) -> void:
+	if _avenue:_avenue.set_evening(evening)
+
+func _continue_high(t:float) -> void:
+	# Continue both eastbound vehicles after the last authored key, then
+	# bring the bus back under the opposite portal at its initial velocity.
+	_car.visible=_seconds<19.
+	if _car.visible and _seconds>8.:
+		var dt:=_seconds-8.
+		var travel:=1.5*dt*dt if dt<4. else 12.*(dt-2.)
+		_car.position.x+=travel
+		for wheel in _roll:wheel.rotation.z-=travel/.322
+		_car.visible=_car.position.x<98.
+	if _high_root_nodes.is_empty() or not _high_root_nodes[0]:return
+	var bus:=_high_root_nodes[0]
+	var elapsed:=t-_phase_end/TICK_RATE
+	if elapsed>0.:
+		var x:=-17.5514+elapsed*(5.16+.86*elapsed) if elapsed<4. else 16.8486+(elapsed-4.)*12.04
+		if x>99.:x=-35.255+(t-Avenue.CYCLE)*10.92
+		bus.position.x=x
+	bus.visible=bus.position.x>=-100.
 
 func _apply_pose() -> void:
 	var c := minf(_phase, float(CAR_CLIP.FRAME_COUNT - 1))
@@ -302,6 +349,13 @@ func _apply_exact_high_roots() -> void:
 		var start := Vector3(_high_root_positions[a],_high_root_positions[a+1],_high_root_positions[a+2])
 		var end := Vector3(_high_root_positions[b],_high_root_positions[b+1],_high_root_positions[b+2])
 		control.position=start.lerp(end,t)
+		if i>0 and _walk_basis.size()==2:
+			# Alternate the direction of each crossing, starting exactly where
+			# the same pedestrian reached the pavement on the previous cycle.
+			control.basis=_walk_basis[i-1]
+			if _return_crossing:
+				control.position.z=_high_root_positions[i*3+2]+_high_root_positions[417*9+i*3+2]-control.position.z
+				control.basis=Basis(Vector3.UP,PI)*control.basis
 
 func _apply_high_signal() -> void:
 	if _high_signal_values.is_empty():

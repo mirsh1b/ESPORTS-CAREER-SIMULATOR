@@ -18,7 +18,7 @@ func populate() -> void:
 			_bowl(Vector3(.269,.747,.311))
 			_pendant(Vector3(-.193,2.64,.346),Color("587c72"),.66)
 		&"high":
-			push(Vector3(3.21,0,.917),wall)
+			push(Vector3(3.58,0,.917),wall)
 			_coffee_bar()
 			_bowl(Vector3(.17,.739,.431))
 	pop()

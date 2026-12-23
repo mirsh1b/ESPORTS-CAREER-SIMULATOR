@@ -8,6 +8,7 @@ const Vent:=preload("res://apartment_preview/tiers/high/vent.gd")
 const HistoricPalette:=preload("res://apartment_preview/shell/palette.gd")
 const BathFold:=preload("res://apartment_preview/tiers/high/bath_fold.gd")
 const WetRoom:=preload("res://apartment_preview/tiers/high/wet_room.gd")
+const BAY:=Rect2(.14,.038,2.92,2.442)
 const SILL:=.820
 const HEAD:=2.230
 const H:=2.640
@@ -52,15 +53,15 @@ func _envelope():
 	_solid("SouthWall",Vector3(1.663,H*.5,DEPTH+.083),Vector3(3.326,H,.166))
 	_solid("SouthWall",Vector3(5.098,H*.5,DEPTH+.083),Vector3(1.804,H,.166))
 	_solid("EntranceLintel",Vector3(3.761,2.427,DEPTH+.083),Vector3(.866,.426,.166))
-	_north(0.,1.10)
-	_north(2.80,3.70)
+	_north(0.,BAY.position.x)
+	_north(BAY.end.x,3.70)
 	_north(5.30,WIDTH)
-	for limit:Vector2 in [Vector2(1.10,2.80),Vector2(3.70,5.30)]:
-		_north(limit.x,limit.y,0.,SILL)
-		_north(limit.x,limit.y,HEAD,H)
-	# A narrow load-bearing pier terminates the open-plan room; the
-	# switch sits on its actual x=3.19 face, not on an invisible surface.
-	_solid("RoomSwitchPier",Vector3(3.229,1.32,2.369),Vector3(.078,2.64,.268),"hi_concrete",.002)
+	_north(3.70,5.30,0.,SILL)
+	_north(3.70,5.30,HEAD,H)
+	_north(BAY.position.x,BAY.end.x,0.,BAY.position.y)
+	_north(BAY.position.x,BAY.end.x,BAY.end.y,H)
+	c.collider(masonry,Vector3(1.60,1.26,-.144),Vector3(BAY.size.x,BAY.size.y,.027),"WindowOutsideGuard")
+	_solid("RoomSwitchPier",Vector3(3.539,1.32,1.252),Vector3(.078,2.64,2.504),"hi_concrete",.002)
 	# Thin, acoustic wet-room partition with a real folded opening.
 	_solid("BathroomNorth",Vector3(5.18,1.32,2.468),Vector3(1.64,2.64,.064),"hi_concrete")
 	_solid("BathroomEnd",Vector3(4.402,1.32,2.668),Vector3(.084,2.64,.302),"hi_concrete")
@@ -68,36 +69,36 @@ func _envelope():
 	_solid("BathroomLintel",Vector3(4.402,2.365,3.186),Vector3(.084,.550,.732),"hi_concrete")
 	# Low matte reveals, doors may open but the physical room never loses
 	# its outside boundary. Window vents remain independently interactive.
-	for v:Vector2 in [Vector2(1.10,2.80),Vector2(3.70,5.30)]:
-		c.collider(masonry,Vector3((v.x+v.y)*.5,(HEAD+SILL)*.5,-.144),Vector3(v.y-v.x,HEAD-SILL,.027),"WindowOutsideGuard")
+	c.collider(masonry,Vector3(4.5,(HEAD+SILL)*.5,-.144),Vector3(1.60,HEAD-SILL,.027),"WindowOutsideGuard")
 
 func _flooring():
 	var rng:=RandomNumberGenerator.new()
 	rng.seed=18059
 	for i in 7:
 		var shade:=c.materials["hi_oak"].duplicate() as StandardMaterial3D
-		shade.albedo_color=Color.from_hsv(.082+rng.randf_range(-.012,.013),.065+rng.randf_range(-.015,.021),rng.randf_range(.85,1.))
+		shade.albedo_color=Color.from_hsv(.082+rng.randf_range(-.012,.013),.065+rng.randf_range(-.015,.021),rng.randf_range(.53,.65))
+		shade.roughness=.63
 		c.materials["oak_variant_%d"%i]=shade
 	for row in 15:
-		var x0:=row*3.19/15.
-		var x1:=(row+1)*3.19/15.
+		var x0:=row*3.50/15.
+		var x1:=(row+1)*3.50/15.
 		var shifts:Array[float]=[0.,.619+float(row%3)*.338,2.241+float(row%3)*.342,DEPTH]
 		for piece in range(1,shifts.size()):
 			var zz:=.5*(shifts[piece]+shifts[piece-1])
 			c.box(floor_detail,Vector3((x0+x1)*.5,.00035,zz),
 				Vector3(x1-x0-.00105,.001,shifts[piece]-shifts[piece-1]-.0011),"oak_variant_%d"%rng.randi_range(0,6))
 	# Lapped, large ceramic slabs meet timber in a recessed bronze seam.
-	_tile_region(3.19,WIDTH,0.,2.443,.72,.68,"hi_stone")
-	_tile_region(3.19,4.31,2.449,DEPTH,.583,.682,"hi_stone")
+	_tile_region(3.50,WIDTH,0.,2.443,.72,.68,"hi_stone")
+	_tile_region(3.50,4.31,2.449,DEPTH,.583,.682,"hi_stone")
 	_tile_region(4.41,WIDTH,2.502,DEPTH,.532,.411,"hi_quartz")
-	c.box(fittings,Vector3(3.187,.0013,2.05),Vector3(.008,.0029,4.1),"hi_bronze")
+	c.box(fittings,Vector3(3.497,.0013,2.05),Vector3(.008,.0029,4.1),"hi_bronze")
 	c.box(fittings,Vector3(4.378,.0034,3.189),Vector3(.050,.0065,.746),"hi_bronze",.001)
 	# Thin shadow-gap skirts, not white floating outlines.
 	for x in [.015,5.987]:
 		c.box(fittings,Vector3(x,.037,2.05),Vector3(.029,.074,4.10),"hi_jamb")
 	for part:Vector2 in [Vector2(0.,3.18),Vector2(4.19,6.)]:
 		c.box(fittings,Vector3((part.x+part.y)*.5,.037,4.086),Vector3(part.y-part.x,.074,.028),"hi_jamb")
-	for part:Vector2 in [Vector2(0.,1.10),Vector2(2.80,3.70),Vector2(5.30,6.)]:
+	for part:Vector2 in [Vector2(0.,.14),Vector2(3.06,3.70),Vector2(5.30,6.)]:
 		c.box(fittings,Vector3((part.x+part.y)*.5,.037,.015),Vector3(part.y-part.x,.074,.030),"hi_jamb")
 
 func _tile_region(x0:float,x1:float,z0:float,z1:float,ds:float,dt:float,tint:String):
@@ -117,8 +118,27 @@ func _windows():
 	palette["brass"]=c.materials.hi_bronze
 	palette["steel_old"]=c.materials.hi_nickel
 	palette["rubber"]=c.materials.hi_rubber
-	_glazed(1.10,2.80,.61,"room",palette)
+	_panorama(palette)
 	_glazed(3.70,5.30,.565,"kitchen",palette)
+
+func _panorama(palette:Dictionary):
+	var group:=c.part(fittings,"PanoramaRoom")
+	var edges:=[.163,1.117,2.079,3.037]
+	for x:float in edges:
+		c.box(group,Vector3(x,1.259,-.079),Vector3(.046,2.442,.148),"hi_frame",.002)
+		c.box(group,Vector3(x-.016,1.259,-.004),Vector3(.004,2.438,.005),"hi_bronze")
+	for y:float in [.061,2.457]:
+		c.box(group,Vector3(1.6,y,-.079),Vector3(2.92,.046,.15),"hi_frame",.002)
+	for i in 2:
+		_lite(group,edges[i]+.023,edges[i+1]-.023,.084,2.434)
+	# Keep the geared opening leaf in the right bay, with a fixed transom above.
+	for y:float in [1.827,2.195]:
+		c.box(group,Vector3(2.558,y,-.09),Vector3(.916,.044,.146),"hi_frame",.002)
+	_lite(group,2.102,3.014,.084,1.805)
+	_lite(group,2.102,3.014,2.217,2.434)
+	var sash:=Vent.new()
+	sash.configure("room",2.09,3.012,palette)
+	add_child(sash)
 
 func _glazed(a:float,b:float,divide:float,id:String,palette:Dictionary):
 	var group:=c.part(fittings,"Panorama"+id.capitalize())
@@ -190,7 +210,7 @@ func _architecture():
 	# lighting itself is set by the separate photographic light module.
 	for dims:Array in [
 		[Vector3(.21,2.604,2.07),Vector3(.410,.071,4.10),Vector3(.418,2.568,2.08),Vector3(.016,.017,3.72)],
-		[Vector3(4.595,2.597,.179),Vector3(2.81,.086,.371),Vector3(4.59,2.557,.366),Vector3(2.54,.013,.012)],
+		[Vector3(4.75,2.597,.179),Vector3(2.50,.086,.371),Vector3(4.75,2.557,.366),Vector3(2.29,.013,.012)],
 		[Vector3(5.828,2.59,1.310),Vector3(.344,.1,2.22),Vector3(5.646,2.545,1.310),Vector3(.014,.017,1.96)]
 	]:
 		c.box(fittings,dims[0],dims[1],"hi_ceiling",.006)
@@ -199,11 +219,11 @@ func _architecture():
 		c.box(fittings,dims[2]-Vector3.UP*.009,inner,"hi_diffuser",.0009)
 	# The slender bronze/leather-acoustic wall on the west is kept flush
 	# enough that the new workstation and bed preserve their rig anchors.
-	c.box(fittings,Vector3(.015,1.808,2.954),Vector3(.026,1.43,2.17),"hi_felt",.008)
+	c.box(fittings,Vector3(.015,1.808,1.07),Vector3(.026,1.43,2.17),"hi_felt",.008)
 	for col in 24:
-		var z:=1.921+.090*col
+		var z:=.060+.090*col
 		c.box(fittings,Vector3(.036,1.802,z),Vector3(.020,1.42,.046),"hi_walnut",.004)
 	# Mirror lining ties the foyer to the room without a fake wide shot.
 	# Its separately placed bronze channels read correctly in all lighting.
-	c.box(fittings,Vector3(3.14,1.558,3.384),Vector3(.022,1.38,.67),"hi_frame",.012,Basis.IDENTITY,2)
-	preload("res://apartment_preview/shell/mirror.gd").mount(self,Vector3(3.161,1.558,3.384),Vector2(.602,1.31),PI*.5)
+	c.box(fittings,Vector3(2.84,1.558,4.087),Vector3(.67,1.38,.022),"hi_frame",.012,Basis.IDENTITY,2)
+	preload("res://apartment_preview/shell/mirror.gd").mount(self,Vector3(2.84,1.558,4.074),Vector2(.602,1.31),PI)

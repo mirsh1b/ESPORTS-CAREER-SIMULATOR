@@ -1,12 +1,26 @@
 extends "res://apartment_preview/room/bed.gd"
 ## Same mattress and pressure rigs as E; bespoke upholstered joinery.
+# Dye the runner on the deformable duvet itself, including both hanging edges.
+func _sew(label:String,pillow:bool) -> void:
+	if not pillow and _batches.has("plaid"):
+		var cloth:Batch=_batches.plaid
+		for i in cloth.points.size():
+			var d:=absf(cloth.points[i].z-3.994)
+			if d<.335:
+				cloth.colors[i]*=Color("957852") if absf(d-.307)<.009 else Color("423432")
+	super._sew(label,pillow)
+
 func _frame():
 	var body:=Color("ad9f8c")
 	var welt:=Color("746655")
 	var face:=Color("c2b5a2")
-	for x in [-.545,.545]:
-		for z in [3.355,5.272]:
-			box(Vector3(x,.090,z),Vector3(.093,.179,.082),"walnut",Color("514333"),.008)
+	box(Vector3(0,.067,4.32),Vector3(1.055,.128,1.886),"walnut",Color("43352a"),.011)
+	box(Vector3(0,.16,4.32),Vector3(1.201,.111,2.046),"linen",body,.014)
+	for side:float in [-1.,1.]:
+		push(Vector3(.284*side,.666,5.146),Basis(RIGHT,-.23)*Basis(UP,.055*side))
+		box(Vector3.ZERO,Vector3(.533,.374,.134),"cotton",Color("fff5df"),.065)
+		box(Vector3(-.012*side,-.050,-.114),Vector3(.327,.23,.102),"linen",Color("342b27"),.049)
+		pop()
 	for x in [-.584,.584]:
 		box(Vector3(x,.239,4.317),Vector3(.041,.276,1.996),"linen",body,.015)
 		box(Vector3(x,.323,4.320),Vector3(.045,.009,1.951),"cotton",welt,.0025)

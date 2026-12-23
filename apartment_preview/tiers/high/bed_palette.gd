@@ -7,16 +7,17 @@ func get_surface(id:String)->StandardMaterial3D:
 	match id:
 		"plaid":
 			m.albedo_texture=null
-			m.vertex_color_use_as_albedo=false
-			m.albedo_color=Color("858c8b")
+			m.vertex_color_use_as_albedo=true
+			m.albedo_color=Color("dbcbb7")
 			m.roughness=.81
 		"linen":
-			m.albedo_color=Color("e5dfd1")
+			m.albedo_texture=null
+			m.albedo_color=Color("fff6e8")
 			m.roughness=.87
 		"walnut":
 			m.albedo_color=Color("9d8066")
 		"drape":
-			m.albedo_color=Color("aaa39b")
+			m.albedo_color=Color("694836")
 		"cotton":
 			m.albedo_color=Color("d4c8b3")
 	return m

@@ -45,21 +45,21 @@ static func _high() -> Dictionary:
 		"id":HIGH,"label":"Панорама · 15-й этаж","floor":15,
 		"footprint":Vector2(6.00,4.10),"shape":"rectangle","ceiling":2.64,
 		"outside_ground":-42.0,"area_cap":25.,
-		"room":Rect2(.0,.0,3.19,4.10),"kitchen":Rect2(3.19,.0,2.81,2.45),
-		"hall":Rect2(3.19,2.45,1.17,1.65),"bath":Rect2(4.36,2.50,1.64,1.60),
+		"room":Rect2(.0,.0,3.50,4.10),"kitchen":Rect2(3.50,.0,2.50,2.45),
+		"hall":Rect2(3.50,2.45,.86,1.65),"bath":Rect2(4.36,2.50,1.64,1.60),
 		"front":Vector3(3.76,1.12,4.074),"front_approach":Vector3(3.76,0,3.365),
 		"links":{
-			"room_hall":{"axis":"x","at":3.19,"from":2.52,"to":4.08},
-			"hall_kitchen":{"axis":"z","at":2.45,"from":3.24,"to":4.29},
+			"room_hall":{"axis":"x","at":3.50,"from":2.52,"to":4.08},
+			"hall_kitchen":{"axis":"z","at":2.45,"from":3.58,"to":4.29},
 			"hall_bath":{"axis":"x","at":4.36,"from":2.82,"to":3.68}
 		},
 		"windows":{
-			"room":{"from":1.10,"to":2.80,"sill":.82,"lintel":2.23,"z":0.},
+			"room":{"from":.14,"to":3.06,"sill":.038,"lintel":2.48,"z":0.},
 			"kitchen":{"from":3.70,"to":5.30,"sill":.82,"lintel":2.23,"z":0.}
 		},
 		"frames":{
-			"desk":Transform3D(Basis.IDENTITY,Vector3(.04,0,-.10)),
-			"bed":Transform3D(Basis.IDENTITY,Vector3(.14,0,-1.27)),
+			"desk":Transform3D(Basis.IDENTITY,Vector3(.065,0,2.045)),
+			"bed":Transform3D(Basis(Vector3.UP,PI*.5),Vector3(-1.895,0,2.37)),
 			"fridge":Transform3D(Basis.IDENTITY,Vector3(-.80,0,0))
 		},
 		"surfaces":["parquet","parquet","parquet","tiles"]

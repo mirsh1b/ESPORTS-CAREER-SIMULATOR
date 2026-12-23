@@ -82,7 +82,7 @@ func _arch() -> void:
 	pop()
 
 func _studio() -> void:
-	push(Vector3(.051,0,1.076),Basis(UP,PI*.5))
+	push(Vector3(.051,0,3.12),Basis(UP,PI*.5))
 	box(UP*1.618,Vector3(1.637,1.757,.014),"rubber",Color("172331"),.006)
 	# Staggered padded panels and a recessed double-chevron light.
 	for j in 4:
@@ -102,7 +102,7 @@ func _studio() -> void:
 	_wash(Vector3(-.34,1.85,.268),Color("50ddff"),.82,1.38)
 	_wash(Vector3(.28,1.87,.238),Color("ffac60"),.65,1.17)
 	pop()
-	push(Vector3(.056,0,2.978),Basis(UP,PI*.5))
+	push(Vector3(.056,0,1.11),Basis(UP,PI*.5))
 	# Triptych of shallow metallic sound-wave reliefs on the slatted wall.
 	for i in 3:
 		push(Vector3((i-1)*.541,1.75,0))

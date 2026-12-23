@@ -322,7 +322,7 @@ func _disc(parent:Node3D,n:String,p:Vector3,radius:float,height:float,tint:Mater
 	return _piece(parent,n,p,m,tint)
 
 func _panel() -> void:
-	var position:=Vector3(.408,1.036,.972) if night else Vector3(1.105,1.007,.461)
+	var position:Vector3=specification.frames.desk*Vector3(.368,1.036,1.072) if night else Vector3(1.105,1.007,.461)
 	var axis:=Vector3(1.,-.37,.0) if night else Vector3(.0,-.33,1.)
 	lcd=_spot(self,"LCD",position,axis,Color.html("a7c7f5"),.0,.925,68.,.0,false)
 	lcd.light_specular=.243
@@ -403,9 +403,9 @@ func _electric() -> void:
 			_disc(group,"WarmAlcoveDiffuser",p-Vector3.UP*.052,.091,.010,shade)
 			_disc(group,"OuterAlcoveTrim",p+Vector3(.81,-.026,-.76),.095,.043,trim)
 			_disc(group,"OuterAlcoveDiffuser",p+Vector3(.81,-.052,-.76),.072,.009,shade)
-			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*.094,Vector3(-.134,-1.,.15),colour,2.54,4.36,74.,.132,true)
+			lamp=_spot(group,"MainDiffuse",p-Vector3.UP*.51,Vector3(-.134,-1.,.15),colour,1.08,4.36,74.,.132,true)
 			list.append(_spot(group,"SecondRecess",p+Vector3(.81,-.094,-.76),Vector3(.086,-1.,.12),
-				Color.html("ffead5"),.98,3.9,69.,.095,true))
+				Color.html("ffdfb4"),.53,3.9,69.,.095,true))
 			# One cove diffuser and diffuse return; not a row of punctual bulbs.
 			var recess:=Vector3(.48,ceiling-.12,cell.end.y-.62)
 			_box(group,"SoftCove",recess,Vector3(.035,.023,.82),shade)
@@ -443,6 +443,8 @@ func _electric() -> void:
 		else:
 			a=Vector3(cell.position.x,1.45,cell.end.y-.151)
 		var state:=_rocker(zone,a,normal)
+		if zone=="room" and night:
+			state.approach.z=2.76
 		if zone=="room" and not night:
 			# Keeping the real fixed plate, route the body around the
 			# wardrobe edge to the clear side of the door opening.
@@ -465,7 +467,7 @@ func _electric() -> void:
 	var desk_applique:Transform3D=specification.frames.bed
 	var reading_point:=desk_applique*Vector3(1.545,1.312,5.279)
 	var lamp_point:=reading_point
-	var beam:=Vector3(-.205,-.826,-.51)
+	var beam:=desk_applique.basis*Vector3(-.205,-.826,-.51)
 	if profile==&"middle":
 		reading_point=Vector3(1.655,1.253,4.053)
 		lamp_point=Vector3(1.655,1.253,4.043)
@@ -475,7 +477,7 @@ func _electric() -> void:
 	var pull_mat:=_surface(Color.html("8d7359"),.56,.42 if night else .12)
 	bed_pull=Node3D.new()
 	bed_pull.name="ReadingPull"
-	bed_pull.position=reading_point+Vector3(0,-.315,.021)
+	bed_pull.position=reading_point+desk_applique.basis*Vector3(0,-.315,.021)
 	add_child(bed_pull)
 	_disc(bed_pull,"Cord",Vector3(.0,.062,.0),.003,.179,pull_mat)
 	_disc(bed_pull,"Stop",Vector3(.0,-.033,.0),.012,.025,pull_mat)

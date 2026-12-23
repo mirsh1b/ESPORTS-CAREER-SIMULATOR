@@ -29,6 +29,19 @@ func _run() -> void:
 	assert(G.state(c)["groups"].is_empty(),"No groups founded from strangers")
 	for n in range(6): P.interact(a,b,9,1,true,true)
 	assert(P.friends(a,b) and P.bond(a,b)["games"]==6)
+	# FACEIT friendship alone is not consent to create a private LINK chat.
+	L.observe(c,G.state(c),match_id,result,by_id,10,1100)
+	assert(G.state(c)["groups"].is_empty())
+	result.lobby._identity_at_start={}
+	for i in 2:
+		var owner: String=ids[i]
+		var peer: String=ids[1-i]
+		result.lobby._identity_at_start[owner]={"slot":owner,"operator_id":owner,"owner_id":owner,"account_uid":"faceit_primary_"+owner}
+		assert(Inbox.send(c,peer,"Привет из LINK",owner))
+		Inbox.mark_read(c,owner,peer)
+		Inbox.state(c,owner).bonds[peer]={"trust":70,"tension":0}
+	for i in 2:
+		assert(Inbox._save_known_npc_contact(c,Inbox.state(c,ids[i]),ids[i],ids[1-i],14060))
 	var original := P.bond(a,b).duplicate(true)
 	L.observe(c,G.state(c),match_id,result,by_id,10,1100)
 	assert(G.state(c)["groups"].has(key) and G.owned_count(c)==0)

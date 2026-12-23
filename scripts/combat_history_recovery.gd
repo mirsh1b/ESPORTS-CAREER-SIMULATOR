@@ -85,7 +85,7 @@ static func migrate(career: Dictionary) -> Dictionary:
 			if str(account_id) == active_id:
 				continue
 			var account: Variant = own[account_id]
-			if account is Dictionary and account.get("data", {}) is Dictionary:
+			if account is Dictionary and account.get("data") is Dictionary:
 				_accumulate(report, _rollback_record(account["data"], bad_ids, cards, "you", day, season_offset))
 
 		if npc_accounts is Dictionary:
@@ -505,7 +505,7 @@ static func _subtract_bucket(bucket: Dictionary, entry: Dictionary, card: Dictio
 		StatRepair.subtract_sides(bucket,entry["side_stats"])
 	if bucket.has("rating_sum") and _valid_number(entry.get("rating")):
 		bucket["rating_sum"] = maxf(0.0, float(bucket["rating_sum"]) - float(entry["rating"]))
-	if bucket.get("format_records", {}) is Dictionary:
+	if bucket.get("format_records") is Dictionary:
 		var formats: Dictionary = bucket["format_records"]
 		var label := MatchFormat.label(version)
 		if formats.get(label, {}) is Dictionary and formats.has(label):
@@ -554,19 +554,19 @@ static func _rollback_record(record: Dictionary, bad_ids: Dictionary, cards: Dic
 
 	var old_history: Array = record.get("history", []).duplicate(true) if record.get("history", []) is Array else []
 	var removed_history: Dictionary = {}
-	if record.get("history", []) is Array:
+	if record.get("history") is Array:
 		record["history"] = _filter_rows(record["history"], bad_ids, candidates.duplicate(true), participant_id == "you", removed_history)
 	for key in ["faceit_history", "match_archive"]:
-		if record.get(key, []) is Array:
+		if record.get(key) is Array:
 			record[key] = _filter_id_rows(record[key], bad_ids)
 
 	var payload: Dictionary = record.get("faceit_account_payload", {}) if record.get("faceit_account_payload", {}) is Dictionary else {}
 	var old_payload_history: Array = payload.get("history", []).duplicate(true) if payload.get("history", []) is Array else []
 	var removed_payload_history: Dictionary = {}
-	if payload.get("history", []) is Array:
+	if payload.get("history") is Array:
 		payload["history"] = _filter_rows(payload["history"], bad_ids, candidates.duplicate(true), participant_id == "you", removed_payload_history)
 	for key in ["faceit_history", "match_archive"]:
-		if payload.get(key, []) is Array:
+		if payload.get(key) is Array:
 			payload[key] = _filter_id_rows(payload[key], bad_ids)
 
 	var removed_wins := 0

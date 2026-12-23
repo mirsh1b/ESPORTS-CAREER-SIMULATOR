@@ -351,19 +351,21 @@ func refresh_time_controls() -> void:
 	var sleep_disabled: bool = busy or ui.match_busy
 	var morning_disabled: bool = not ui.clock_playback.can_set_morning_speed()
 	for index in range(ui.clock_toggle_buttons.size()-1,-1,-1):
-		var button: Button = ui.clock_toggle_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
+		var entry: Variant = ui.clock_toggle_buttons[index]
+		if not is_instance_valid(entry) or not entry is Button or entry.is_queued_for_deletion():
 			ui.clock_toggle_buttons.remove_at(index)
 			continue
+		var button: Button = entry
 		if button.text!=toggle_caption: button.text=toggle_caption
 		if button.tooltip_text!=toggle_hint: button.tooltip_text=toggle_hint
 		if button.disabled!=toggle_disabled: button.disabled=toggle_disabled
 		sync_clock_speed_row(button,speed_scope,shown_speed,speed_disabled)
 	for index in range(ui.clock_speed_buttons.size()-1,-1,-1):
-		var button: Button = ui.clock_speed_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
+		var entry: Variant = ui.clock_speed_buttons[index]
+		if not is_instance_valid(entry) or not entry is Button or entry.is_queued_for_deletion():
 			ui.clock_speed_buttons.remove_at(index)
 			continue
+		var button: Button = entry
 		# Top DM controls are already updated as a family above. Keep the
 		# embedded arena's own rate and focus behavior on its existing list.
 		if button.has_meta("clock_speed_top_scope"): continue
@@ -373,19 +375,21 @@ func refresh_time_controls() -> void:
 		var selected: bool = dm_clock and rate==ui.dm_speed
 		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)
 	for index in range(ui.clock_sleep_buttons.size()-1,-1,-1):
-		var button: Button = ui.clock_sleep_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
+		var entry: Variant = ui.clock_sleep_buttons[index]
+		if not is_instance_valid(entry) or not entry is Button or entry.is_queued_for_deletion():
 			ui.clock_sleep_buttons.remove_at(index)
 			continue
+		var button: Button = entry
 		if button.disabled!=sleep_disabled: button.disabled=sleep_disabled
 		if button.visible != (not ui._morning_requested): button.visible=not ui._morning_requested
 	if is_instance_valid(ui.morning_stop_button):
 		ui.morning_stop_button.sync(ui._morning_requested,ui._morning_stop_requested())
 	for index in range(ui.morning_speed_buttons.size()-1,-1,-1):
-		var button: Button = ui.morning_speed_buttons[index]
-		if not is_instance_valid(button) or button.is_queued_for_deletion():
+		var entry: Variant = ui.morning_speed_buttons[index]
+		if not is_instance_valid(entry) or not entry is Button or entry.is_queued_for_deletion():
 			ui.morning_speed_buttons.remove_at(index)
 			continue
+		var button: Button = entry
 		if button.disabled!=morning_disabled: button.disabled=morning_disabled
 		var selected: bool = is_equal_approx(float(button.get_meta("morning_speed")),ui.morning_speed)
 		if button.button_pressed!=selected: button.set_pressed_no_signal(selected)

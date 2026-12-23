@@ -264,6 +264,13 @@ func _run() -> void:
 	await press("MailArchive")
 	assert(not offer["archived"])
 	# Exercise the real contract action, not merely the presence of its button.
+	var accounts=preload("res://scripts/faceit_accounts.gd")
+	var channels=preload("res://scripts/link_channel_store.gd")
+	var consent=preload("res://scripts/link_faceit_connections.gd")
+	assert(accounts.sign_in(c,"main"))
+	if not channels.state(c).registered: assert(channels.register(c,"MailProbe"))
+	assert(consent.change_own(c,"main",accounts.state(c).own.main.account_uid,"CONNECT"))
+	assert(Pro.profile_link_ready(c))
 	var deal := Pro.terms("LBC")
 	deal["expires"]=111
 	deal["win_bonus"]=1
@@ -332,6 +339,8 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		assert(root.get_texture().get_image().save_png("res://test-output/mail-inbox-1280.png")==OK)
 	await _check_aim_monthly_mail(c)
+	var planner=preload("res://scripts/career_planner.gd")
+	planner.Contract.state(c)["dm_coach_until"]=planner.DM.stamp(c)+planner.Coach.TERM
 	# Exercise the new career scouting accordion and live planning preview
 	# within the same initialized real game, in both languages and sizes.
 	for resolution in [Vector2i(1280,720),Vector2i(1600,900)]:
@@ -342,10 +351,9 @@ func _run() -> void:
 		await process_frame
 		body=game.get("page_container")
 		await press("CareerTabDYNAMICS")
-		var career_views := body.find_child("CareerDynamicsViewsTabs",true,false) as TabContainer
-		assert(career_views!=null)
-		career_views.current_tab=2
-		await process_frame
+		assert(body.find_child("CareerDynamicsViewsTabs",true,false)!=null)
+		await press("CareerDynamicsViewsTab2")
+		if body.find_child("ScoutTierT3",true,false)!=null: await press("ScoutTierT3")
 		var factors := body.find_child("ScoutFactors_T3",true,false) as Control
 		assert(factors!=null and not factors.visible and factors.get_child_count()==9)
 		await press("ScoutToggle_T3")

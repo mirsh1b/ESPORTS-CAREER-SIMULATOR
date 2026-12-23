@@ -125,7 +125,7 @@ static func build_circuit(ui,parent: Control,_locked: bool) -> void:
 	else: K.line(ui,panel,"Для участия собери пятёрку или вступи в микс.",K.GOLD,14,true,true)
 	K.line(ui,panel,"Заявки до 22:00 накануне. Полуфиналы и финал в разные дни в 18:00. Формат финала зависит от кубка.",K.DIM,14,false,true)
 	if s.archive.is_empty(): K.line(ui,panel,"Первый розыгрыш только для ROOKIE.",K.GOLD,14,true,true)
-	var cups:=D.row(panel,D.width(ui)>=1050,9)
+	var cups:=D.row(panel,D.width(ui)>=860,9)
 	for day in Circuit.Format.upcoming(c):
 		var draw:=Circuit.Format.edition(day)
 		var row:=K.block(cups,K.TEAL if draw.final_bo==3 else K.GOLD,9,K.DEEP)

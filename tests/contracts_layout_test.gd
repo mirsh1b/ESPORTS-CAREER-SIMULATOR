@@ -41,11 +41,16 @@ func _run() -> void:
 	host.add_child(preload("res://scripts/ui_text_readability.gd").new())
 	var state:=preload("res://scripts/pro_career.gd").state(host.career)
 	for width in [1940,960]:
+		root.size=Vector2i(1920,1080) if width==1940 else Vector2i(1280,720)
 		host.page_scroll.size=Vector2(width,930)
 		host.set_meta("cyber_career_tab","DYNAMICS")
 		host.set_meta("CareerDynamicsViews",0)
 		host._build_career()
 		await _layout("Overview")
+		_check(host.page_container.size.y<=930,"Overview fits")
+		if host.find_child("ContractSkills",true,false)!=null:
+			await _click("ContractSkills")
+			await _click("ContractSkills")
 		for i in range(1,5):
 			await _click("CareerDynamicsViewsTab"+str(i))
 			if i==2 and width==960:
@@ -66,6 +71,7 @@ func _run() -> void:
 		state.offers=[{"tag":"ARCHIVE","tier":"T3","expires":37,"duration":60,"daily":25,"buyout":1400}]
 		state.invitations=[{"tag":"NAVI","expires":39}]
 		await _click("CareerDynamicsViewsTab0")
+		_check(host.page_container.size.y<=930,"Signed deal and LINK reminder fit in one view")
 		await _click("CareerDynamicsViewsTab1")
 		await _click("CareerFilterTRIALS")
 		await _click("CareerFilterCONTRACTS")

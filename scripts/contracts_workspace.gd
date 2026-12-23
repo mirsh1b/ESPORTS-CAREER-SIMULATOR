@@ -249,7 +249,15 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 		if development is Dictionary and development.get("attributes") is Dictionary and development.get("maps") is Dictionary:
 			const Attr=preload("res://scripts/player_attributes.gd")
 			if development.attributes.has_all(Attr.MECHANICS+Attr.MENTAL) and development.maps.has_all(Attr.MAPS):
-				preload("res://scripts/aim_skills_board.gd").skill_groups(ui,detail,development,true,true)
+				var skills:=D.column(detail)
+				skills.visible=bool(ui.get_meta("career_skills_open",false))
+				var expand:=K.button(ui,detail,"Скрыть навыки" if skills.visible else "Навыки и карты",func(): skills.visible=not skills.visible)
+				expand.name="ContractSkills"
+				detail.move_child(expand,skills.get_index())
+				expand.pressed.connect(func():
+					expand.text="Скрыть навыки" if skills.visible else "Навыки и карты"
+					ui.set_meta("career_skills_open",skills.visible))
+				preload("res://scripts/aim_skills_board.gd").skill_groups(ui,skills,development,true,true)
 
 func _all_offers() -> void:
 	ui.set_meta("career_offer_filter","ALL")
@@ -406,8 +414,7 @@ func clock_controls() -> void:
 
 func refresh_amateur() -> void:
 	if current!="AMATEUR" or not is_instance_valid(amateur): return
-	amateur.build()
-	revision=_revision()
+	_render()
 
 func refresh_from_clock() -> void:
 	# Respect a practice report the user is reading. Its snapshot must

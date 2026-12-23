@@ -113,9 +113,9 @@ func _render(s: Dictionary) -> void:
 	trial_map=null
 	trial_reason=null
 	var wide:=D.width(ui)>=1100.0
-	var split:=D.row(desk,wide,10)
-	var left:=K.block(split,K.EDGE,7)
-	var right:=K.block(split,K.SKY,7)
+	var split:=D.row(desk,wide,8)
+	var left:=K.block(split,K.EDGE,4)
+	var right:=K.block(split,K.SKY,4)
 	right.get_parent().size_flags_stretch_ratio=1.45
 	var current: Dictionary=rows[0]
 	var index:=0

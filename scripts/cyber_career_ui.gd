@@ -268,8 +268,11 @@ static func _value(ui,parent: Control,title: String,value: String,tint: Color = 
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(heading)
 	var number: Label = ui._label(value,15,tint,true)
-	number.size_flags_horizontal = Control.SIZE_FILL
-	number.autowrap_mode = TextServer.AUTOWRAP_OFF if value.length()<=18 else TextServer.AUTOWRAP_WORD_SMART
+	# Long terms must share the row width with the caption. A wrapping
+	# label with SIZE_FILL alone can be reduced to a single character.
+	number.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	number.size_flags_stretch_ratio=1.3
+	number.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(number)
 

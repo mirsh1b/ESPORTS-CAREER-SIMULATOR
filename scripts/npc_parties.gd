@@ -186,6 +186,15 @@ static func can_group(a: Dictionary,b: Dictionary,day: int,known_bond: Dictionar
 	var row := bond(a,b) if known_bond.is_empty() else known_bond
 	return int(row["tension"])<55 and day>=int(row["cooldown"])
 
+# After a good game an unfamiliar teammate can suggest a short run.
+# The same pair gets one decision per session, even on repeated UI reads.
+static func rematch_pair(row: Dictionary,day: int,session: int,a: String,b: String) -> bool:
+	var age:=day-int(row.get("last_day",-10))
+	if age<0 or age>2 or int(row.get("games",0))<1 or int(row.get("wins",0))<1: return false
+	if int(row.get("trust",0))<44 or int(row.get("tension",0))>=15 or row.get("status")!="CONTACT": return false
+	var key:="%s/%s/%d/%d/replay"%[a if a<b else b,b if a<b else a,day,session]
+	return posmod(key.hash(),100)<(12+mini(3,int(row.games))*4)/(age+1)
+
 # Stable daily friend preference, rotating session windows and mutual compatibility.
 # Groups are proposals from available players, not reservations until admitted.
 static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Array:
@@ -277,7 +286,8 @@ static func form(players: Array,day: int,minute: int,c: Dictionary = {}) -> Arra
 			var affinity := clampf(50.0+(float(row["trust"])-40.0)*0.45-float(row["tension"])*0.35,25.0,85.0)
 			var planned_pair: bool=member in planned.get(id,[])
 			if row["status"]=="FORMER" or int(row["tension"])>=55 or int(row["cooldown"])>day: continue
-			if row["status"]!="FRIEND" and not teammate and not planned_pair and not (int(row["games"])>=5 and affinity>=56.0): continue
+			if row["status"]!="FRIEND" and not teammate and not planned_pair and not (int(row["games"])>=5 and affinity>=56.0):
+				if day<=0 or c.get("_world_generation_active",false) or not rematch_pair(row,day,session,slots[id],slots[member]): continue
 			if not reputation_willing(host,person,day,session): continue
 			var score := float(row["trust"])*2.0-float(row["tension"])*2.0+minf(30.0,float(row["games"]))-gap/100.0+float(posmod((key+member).hash(),25))+(affinity-50.0)*1.25
 			score+=(reputation(person)-50.0)*0.6

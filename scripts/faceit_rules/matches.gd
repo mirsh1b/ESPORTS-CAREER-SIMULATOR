@@ -134,6 +134,7 @@ static func after_match(career: Dictionary, result: Dictionary) -> void:
 			if id in s["friends"] and not id in s["muted"]:
 				Reciprocity.record(s,id,"played",int(career["day"]))
 		else:
+			Invites.remember_teammate(career,s,id,lobby.get("_identity_at_start",{}).get(id,{}))
 			Invites.maybe_invite(career,id,bool(result["won"]),rng)
 		if not msg.is_empty():
 			chat.append("%s: %s" % [p["name"], Dialogue.message_text(msg,"en")])
@@ -202,6 +203,7 @@ static func set_restriction(career: Dictionary, id: String, kind: String, enable
 				Social._remove_reciprocal_team_friend(career,str(target))
 			s["friend_links"].erase(target)
 			s["party_reciprocity"].erase(target)
+			s.get(Invites.FOLLOW_UP,{}).erase(target)
 			s["reciprocal_offers"].erase(target)
 			s["invites"].erase(target)
 			s["invite_expiry"].erase(target)

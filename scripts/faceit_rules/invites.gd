@@ -44,6 +44,40 @@ static func maybe_invite(career: Dictionary, id: String, won: bool, rng: RandomN
 		s["social_offer_count"] = int(s["social_offer_count"])+1
 		s["last_invite_day"] = day
 
+# Only an actual teammate on the same personal account can follow up.
+# Keep a short list so clock ticks never walk the player's whole match history.
+const FOLLOW_UP := "recent_teammates_v1"
+
+static func remember_teammate(c: Dictionary,s: Dictionary,id: String,stamp: Dictionary) -> void:
+	var recent: Dictionary=s.get(FOLLOW_UP,{})
+	recent.erase(id)
+	if id in s.friends or id in s.muted or _blocked(s,id): return
+	if stamp.get("slot")!=id or stamp.get("operator_id")!=id or stamp.get("owner_id")!=id: return
+	var uid:=str(stamp.get("account_uid",""))
+	if uid.is_empty() or uid!=RankedContacts.uid(contact_profile(c,id)): return
+	if Social._party_memory(c,s,id)<0.14: return
+	recent[id]={"day":int(c.day),"uid":uid}
+	while recent.size()>12: recent.erase(recent.keys()[0])
+	s[FOLLOW_UP]=recent
+
+static func follow_up_chance(c: Dictionary,s: Dictionary,id: String,now: int) -> float:
+	var recent: Dictionary=s.get(FOLLOW_UP,{}).get(id,{})
+	var age:=int(c.day)-int(recent.get("day",-10))
+	if age<1 or age>3 or not s.shared_matches.has(id): return 0.0
+	if _blocked(s,id) or id in s.muted or id in s.friends or id in s.invites: return 0.0
+	if s.duel_offers.has(id) or int(s.opponent_contact_until.get(id,0))>int(c.day): return 0.0
+	if int(s.friend_cooldown.get(id,0))>int(c.day) or int(s.invite_cooldown.get(id,0))>int(c.day): return 0.0
+	var person:=contact_profile(c,id)
+	if person.is_empty() or RankedContacts.uid(person)!=recent.uid: return 0.0
+	var peer:=RankedContacts.social(person)
+	if "you" in peer.get("blocked",[]) or "you" in peer.get("muted",[]): return 0.0
+	var bond:=Dialogue.bond(s,id)
+	if int(bond.trust)<35 or int(bond.tension)>=30 or now<int(bond.get("silence_until",-1)): return 0.0
+	var impact:=Social._party_memory(c,s,id)
+	if impact<0.12: return 0.0
+	var outgoingness:=float(Dialogue.traits(id).sociability)/100.0
+	return (0.025+minf(impact,0.65)*0.12)*(0.6+outgoingness)/float(age)
+
 # A normal free-time invitation, not a post-match event. Use actual presence,
 # real party rules, a single weighted roll and saved cooldowns.
 static func process_reciprocal_invite(c: Dictionary,party: Array = []) -> bool:
@@ -58,6 +92,12 @@ static func process_reciprocal_invite(c: Dictionary,party: Array = []) -> bool:
 	var owners := {}
 	for member in party: owners[Accounts.owner_id(str(member))]=true
 	var candidates: Array = s["friends"].duplicate()
+	var recent: Dictionary=s.get(FOLLOW_UP,{})
+	for id in recent.keys():
+		if day-int(recent[id].day)>3 or id in s.friends:
+			recent.erase(id)
+		elif party.is_empty():
+			candidates.append(id)
 	candidates.sort()
 	var weighted: Array = []
 	var total := 0.0
@@ -66,13 +106,22 @@ static func process_reciprocal_invite(c: Dictionary,party: Array = []) -> bool:
 		var id := str(raw)
 		if _blocked(s,id) or id in s["muted"] or id in s["invites"] or owners.has(Accounts.owner_id(id)) or day<int(s["invite_cooldown"].get(id,0)):
 			continue
-		var chance := Reciprocity.chance(s,id,day,Dialogue.bond(s,id),float(Dialogue.traits(id)["sociability"]))
+		var guest:=recent.has(id)
+		var chance := follow_up_chance(c,s,id,now) if guest else Reciprocity.chance(s,id,day,Dialogue.bond(s,id),float(Dialogue.traits(id)["sociability"]))
 		if Special.is_identity(Accounts.owner_id(id)): chance*=0.12
 		if chance<=0.0: continue
 		if Presence.presence(c,id,party,live) not in ["ONLINE",SharedQueue.STATUS]: continue
-		var proposed := party.duplicate()
-		proposed.append(id)
-		if not Parties.validate_party(c,proposed).is_empty(): continue
+		if guest:
+			# Check the same rules as accepting a rematch without granting
+			# party access or changing the saved contact list.
+			var view:=s.duplicate()
+			view.requeue_until=s.requeue_until.duplicate()
+			view.requeue_until[id]=now+1
+			if not Parties.party_invite_reason(c,id,false,view,live).is_empty(): continue
+		else:
+			var proposed := party.duplicate()
+			proposed.append(id)
+			if not Parties.validate_party(c,proposed).is_empty(): continue
 		weighted.append([id,chance])
 		total+=chance
 	if weighted.is_empty(): return false
@@ -89,11 +138,15 @@ static func process_reciprocal_invite(c: Dictionary,party: Array = []) -> bool:
 	s["invites"].append(target)
 	s["invite_expiry"][target]=day+1
 	s["invite_cooldown"][target]=day+3
-	s["reciprocal_offers"][target]=now
+	if recent.has(target):
+		s.requeue_offers[target]=day
+		recent.erase(target)
+	else:
+		s["reciprocal_offers"][target]=now
 	s["reciprocal_day"]=day
 	s["social_offer_count"]=int(s["social_offer_count"])+1
 	s["last_invite_day"]=day
-	Reciprocity.record(s,target,"incoming",day)
+	if target in s.friends: Reciprocity.record(s,target,"incoming",day)
 	return true
 
 static func consume_invite(career: Dictionary, id: String, accept: bool, room_available: bool) -> bool:

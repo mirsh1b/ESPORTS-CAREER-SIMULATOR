@@ -28,10 +28,19 @@ func _initialize() -> void:
 	# A and C are both friends with B, but explicitly dislike each other.
 	# Also reject a third member outside the allowed party Elo spread.
 	var conflict_pool := [
-		{"id":"a","elo":1500,"career_life":{"relations":{"b":4,"c":-3}}},
-		{"id":"b","elo":2100,"career_life":{"relations":{"a":4,"c":4}}},
-		{"id":"c","elo":2700,"career_life":{"relations":{"a":-3,"b":4}}}
+		{"id":"npc_a","elo":1500,"faceit_social":{"friends":["npc_b"],"blocked":["npc_c"]},"career_life":{"relations":{"npc_b":4,"npc_c":-3}}},
+		{"id":"npc_b","elo":2100,"faceit_social":{"friends":["npc_a","npc_c"]},"career_life":{"relations":{"npc_a":4,"npc_c":4}}},
+		{"id":"npc_c","elo":2700,"faceit_social":{"friends":["npc_b"],"blocked":["npc_a"]},"career_life":{"relations":{"npc_a":-3,"npc_b":4}}}
 	]
+	var replay:={"status":"CONTACT","last_day":5,"games":1,"wins":1,"trust":44,"tension":0}
+	var chosen:=0
+	for i in 100:
+		var candidate:="npc_%d"%i
+		var ok:=Parties.rematch_pair(replay,6,3,"npc_a",candidate)
+		assert(ok==Parties.rematch_pair(replay,6,3,candidate,"npc_a"))
+		assert(not Parties.rematch_pair(replay,8,3,"npc_a",candidate))
+		chosen+=int(ok)
+	assert(chosen>0 and chosen<100)
 	var formed := 0
 	for day in range(1,101):
 		for group in Parties.form(conflict_pool,day,1080):
@@ -52,6 +61,8 @@ func _initialize() -> void:
 	for i in range(0,eligible.size()-1,2):
 		var a: Dictionary = eligible[i]
 		var b: Dictionary = eligible[i+1]
+		Parties.RankedContacts._store(Parties.RankedContacts.ensure(c),Parties.RankedContacts.uid(a),Parties.RankedContacts.uid(b),
+			{"status":"FRIEND","trust":75,"games":7,"last_day":1,"wins":5,"cooldown":0,"tension":0},1)
 		a["career_life"]["relations"] = {b["id"]:4}
 		b["career_life"]["relations"] = {a["id"]:4}
 	var marked := 0
@@ -68,9 +79,11 @@ func _initialize() -> void:
 		var bond := Dialogue.bond(s,id)
 		bond["trust"]=100
 		bond["tension"]=0
-	assert(Rules.queue_party_reason(c,members.slice(0,3))=="FOUR STACK NOT ALLOWED")
+	assert(Rules.queue_party_reason(c,members.slice(0,3))=="PARTY TOO LARGE")
 	assert(World.make_lobby(c,members.slice(0,3),"MIRAGE",42,100).is_empty())
-	assert(check_lobby(World.make_lobby(c,members,"MIRAGE",42,100))>0)
+	assert(World.make_lobby(c,members,"MIRAGE",42,100).is_empty())
+	assert(Rules.queue_party_reason(c,members.slice(0,2)).is_empty())
+	assert(check_lobby(World.make_lobby(c,members.slice(0,2),"MIRAGE",42,100))>0)
 	var joined := false
 	for minute in range(1080,1100):
 		Clock.state(c)["minute"]=minute
@@ -119,5 +132,5 @@ func _initialize() -> void:
 	a["career_life"]["relations"][b["id"]]=-2
 	b["career_life"]["relations"][a["id"]]=-2
 	assert(not Parties.friends(a,b))
-	print("PASS: solo lobbies with NPC parties=",marked,"/30, full five allowed, four rejected, group join and cooldown, live parties=",live_groups)
+	print("PASS: solo lobbies with NPC parties=",marked,"/30, trio allowed, four and five rejected, group join and cooldown, live parties=",live_groups)
 	quit()

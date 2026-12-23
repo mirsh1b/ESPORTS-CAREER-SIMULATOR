@@ -197,8 +197,8 @@ func _day_rig() -> void:
 	else:
 		_street_key=inherited_key
 		_street_fill=inherited_fill
-		_bind_lamp(inherited_key,1.14,.19 if _district else .94,"e5ebef","92acd7" if _district else "becce2")
-		_bind_lamp(inherited_fill,.232,.052 if _district else .166,"cdd9e0","afc0d0")
+		_bind_lamp(inherited_key,1.14,.37 if _district else .94,"e5ebef","b4c6e4" if _district else "becce2")
+		_bind_lamp(inherited_fill,.232,.098 if _district else .166,"cdd9e0","afc0d0")
 	# High also adjusts the sky and transmitted light at the glazing.
 	set_preview_phase(phase)
 

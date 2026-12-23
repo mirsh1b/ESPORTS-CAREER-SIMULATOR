@@ -7,12 +7,14 @@ var glazing:=ShaderMaterial.new()
 var craft:=Craft.new()
 var facade:=SurfaceTool.new()
 var signs:Array[Label3D]=[]
+var light_pools:Node3D
 
 func _ready() -> void:
 	glazing.shader=preload("res://apartment_preview/streets/high/glass.gdshader")
 	craft.swatch("basalt","192434",.42,.26)
 	craft.swatch("alloy","788792",.32,.56)
 	craft.swatch("oak","99724a")
+	craft.swatch("hedge","29483c")
 	craft.swatch("amber","ffb756",.4,0.,1.4)
 	craft.swatch("pearl","b9eaff",.4,0.,1.1)
 	craft.swatch("ruby","ff4838",.4,0.,1.9)
@@ -43,6 +45,7 @@ func _ready() -> void:
 			craft.box(self,portal+Vector3(0,2.38,z),Vector3(23.,4.77,.62),"basalt")
 		craft.box(self,portal+Vector3.UP*5.,Vector3(23.,.75,18.1),"alloy")
 		craft.box(self,portal+Vector3(-side*11.52,4.77,0),Vector3(.1,.14,18.),"amber")
+	_boulevard()
 	craft.bake()
 
 func _ring(x:float,z:float,width:float,height:float,count:int,angle:float,slope:float) -> PackedVector3Array:
@@ -114,7 +117,46 @@ func _shop(x:float,z:float,title:String,cafe:bool) -> void:
 	shop.add_child(sign)
 	signs.append(sign)
 
+func _boulevard() -> void:
+	# A single batch of soft footprints instead of one shadow pass per pole.
+	light_pools=craft.part(self,"StreetlightPools")
+	var falloff:=GradientTexture2D.new()
+	falloff.width=128
+	falloff.height=128
+	falloff.fill=GradientTexture2D.FILL_RADIAL
+	falloff.fill_from=Vector2(.5,.5)
+	falloff.fill_to=Vector2(1.,.5)
+	var ramp:=Gradient.new()
+	ramp.offsets=PackedFloat32Array([0.,.24,.68,1.])
+	ramp.colors=PackedColorArray([Color("ffca7668"),Color("ffcb7950"),Color("ffc37112"),Color("ffc37100")])
+	falloff.gradient=ramp
+	var glow:=craft.texture("pool",falloff)
+	glow.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	glow.blend_mode=BaseMaterial3D.BLEND_MODE_ADD
+	glow.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+	var flat:=Basis(Vector3.RIGHT,-PI*.5)
+	for side:float in [-1.,1.]:
+		for i in range(-4,5):
+			var x:=i*18.+(2. if side<0. else 5.)
+			if i==-1:x=-19.5 # Keep both zebra crossings clear.
+			var base:=Vector3(x,GROUND+.13,-59.08+side*9.34)
+			var tip:=base+Vector3(0,7.36,-side*2.35)
+			craft.rod(self,base,base+Vector3.UP*7.,.104,"basalt",8,.069)
+			craft.rod(self,base+Vector3.UP*7.,tip,.068,"alloy",8)
+			craft.box(self,tip,Vector3(.34,.17,1.17),"amber")
+			craft.card(light_pools,Vector3(x,GROUND+.045,-59.08+side*5.32),Vector2(19.,11.),"pool",flat)
+			craft.card(light_pools,base+Vector3.UP*.075,Vector2(12.,4.8),"pool",flat)
+		# Low promenade planters on the near side, clear of the junction.
+		for i in 6:
+			var center:=Vector3(-10.5+side*(12.+i*12.),GROUND,-46.8)
+			craft.box(self,center+Vector3.UP*.39,Vector3(8.7,.78,1.74),"basalt")
+			craft.box(self,center+Vector3.UP*.81,Vector3(8.84,.11,1.87),"alloy")
+			craft.box(self,center+Vector3(.0,.855,.888),Vector3(8.54,.088,.11),"amber")
+			for j in 8:
+				craft.egg(self,center+Vector3(j-3.5,.87,0),Vector3(.67,.54+.13*sin(j),.67),"hedge",8,5)
+
 func set_evening(evening:bool) -> void:
+	light_pools.visible=evening
 	glazing.set_shader_parameter("night",1. if evening else 0.)
 	for key in ["pearl","amber","shop","ruby"]:
 		craft.materials[key].emission_enabled=evening

@@ -580,9 +580,10 @@ func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) 
 	guard["next_note"]=now+150
 	notify.call("%s%s: %d / %d"%[guard["label"]," · записи" if nested else "",done,total])
 
-func _exit_row(rows: Variant,keys: Array,i: int,roster: bool) -> Variant:
+func _exit_row(rows: Variant,keys: Array,i: int,roster: bool,compact: bool) -> Variant:
 	var row: Variant=rows[i] if keys.is_empty() else rows[keys[i]]
-	return DerivedData._profile(row) if roster and row is Dictionary else row
+	if not roster or not row is Dictionary: return row
+	return DerivedData._profile(row if compact else Rows.NpcPages.portable_profile(row))
 
 func _append_exit_row(out: StreamCheckpoint.CapturedRows,keys: Array,i: int,encoded: String) -> void:
 	if i>0: out.append(",\n" if out.compact else ",")
@@ -610,7 +611,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 	_capture_status(guard,0,count)
 	out.append("[" if rows is Array else "{")
 	for i in range(count):
-		var row: Variant=_exit_row(rows,keys,i,roster)
+		var row: Variant=_exit_row(rows,keys,i,roster,out.compact)
 		if helpers>0 and probe and jobs.size()<helpers and i+1<count and row is Dictionary and row.size()<=2048 and Time.get_ticks_usec()<int(guard["deadline"]):
 			var job:=StreamCheckpoint.RowJob.new()
 			job.field=field
@@ -637,7 +638,7 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 			if part.is_empty():
 				# No await since dispatch: the original paused row is still current.
 				helpers=0
-				part=Rows.encode(field,_exit_row(rows,keys,index,roster))
+				part=Rows.encode(field,_exit_row(rows,keys,index,roster,out.compact))
 			_append_exit_row(out,keys,index,part)
 		jobs.clear()
 		_append_exit_row(out,keys,i,encoded)
@@ -748,7 +749,7 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 	var notify: Callable=guard["notify"]
 	if notify.is_valid(): notify.call("Проверяем архив предыстории.")
 	_prepare_prehistory(career)
-	var snapshot:=DerivedData.checkpoint(source).duplicate()
+	var snapshot:=DerivedData.checkpoint(Rows.NpcPages.portable(source,true)).duplicate()
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	guard["next_note"]=0
 	var field_number:=0

@@ -116,7 +116,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	else:
 		selected.clear()
 	if selected.is_empty():
-		selected=_prepare_primary_load(path) if disk_only else _recovery_source(path)
+		selected=_prepare_primary_load(path,true) if disk_only else _recovery_source(path)
 		if disk_only: source_digest=str(selected.get("digest",""))
 	# Migrate only the selected career below; unrelated slots stay untouched.
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
@@ -662,7 +662,7 @@ func slot_preview_is_expensive(slot: int) -> bool:
 # Normal primary loads do a single full JSON decode on the existing disk
 # worker. The original source is validated before/after reading. Recovery
 # paths retain their existing priority, verification and repair behavior.
-func _prepare_primary_load(path: String) -> Dictionary:
+func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictionary:
 	var started := Time.get_ticks_msec()
 	var signature:=_slot_signature(path)
 	var candidates: Array[String]=[]
@@ -678,6 +678,7 @@ func _prepare_primary_load(path: String) -> Dictionary:
 		# Hash the physical NRZ2 frames as they are read, without a separate
 		# walk of an unchanged large file before the decode.
 		var histories:=HistorySnapshot.Restore.new()
+		histories.compact=compact_history
 		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
 		histories.finish(opened.get("data",{}))
 		var digest: String=opened.get("digest","")
@@ -698,7 +699,7 @@ func open_slot_for_load(slot: int) -> bool:
 	var path:=slot_path(slot)
 	if path.is_empty() or _slot_scan_thread.is_started(): return false
 	_report_load("verify")
-	var error:=_slot_scan_thread.start(Callable(self,"_prepare_primary_load").bind(path),Thread.PRIORITY_LOW)
+	var error:=_slot_scan_thread.start(Callable(self,"_prepare_primary_load").bind(path,true),Thread.PRIORITY_LOW)
 	if error!=OK:
 		_report_load("failed")
 		return false

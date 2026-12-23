@@ -67,6 +67,7 @@ static func _payroll_profile(p: Dictionary) -> Dictionary:
 		var growth: Dictionary=p["development"].duplicate()
 		# History is output-only for skill normalization. Keep a scratch
 		# ledger without recursively copying prior days of this career.
+		growth.erase(Attributes.NpcPages.FIELD)
 		if growth.has("history_v1"): growth["history_v1"]=[]
 		fields["development"]=growth
 	if p.get("pro_career") is Dictionary:

@@ -96,6 +96,8 @@ static func evidence(development: Dictionary,count: float) -> Array:
 # Old saves already use history_v1 when available. Do not invent dates,
 # reconstruct individual attributes from OVR, or write new historical values.
 static func _earliest_day(development: Dictionary,today: int,minimum: int) -> int:
+	var archived:=Attributes.NpcPages.first_day(development,minimum,today)
+	if archived<today: return archived
 	var history: Variant=development.get("history_v1",[])
 	if not history is Array: return today
 	for row in history:

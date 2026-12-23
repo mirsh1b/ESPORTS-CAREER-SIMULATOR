@@ -2,6 +2,7 @@ extends RefCounted
 
 # Development replaces a whole daily sample, including for late settlements.
 # Form only appends events. Keep both arrays mutable and private to each owner.
+const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const DIARIES := {"development":"history_v1","condition":"history"}
 
 # Only the disk owner submits freshly decoded, independent JSON profiles.
@@ -66,11 +67,22 @@ class Restore:
 
 	var pending: Array[int]=[]
 	var received:=false
+	var compact:=false
 
 	func submit(players: Array) -> void:
 		received=true
 		var prepare:=func(i: int):
-			if players[i] is Dictionary: seal_loaded(players[i])
+			var person: Variant=players[i]
+			if not person is Dictionary: return
+			if compact:
+				# Older files contain complete rows. Move their eligible prefix
+				# into the same representation as a newly loaded page.
+				NpcPages.roll_profile(person)
+			else:
+				for branch in DIARIES:
+					var parent: Variant=person.get(branch)
+					if parent is Dictionary: NpcPages.expand(parent,DIARIES[branch])
+			seal_loaded(person)
 		if players.size()>=2 and OS.get_processor_count()>=4 and not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1:
 			if pending.size()>=3: WorkerThreadPool.wait_for_group_task_completion(pending.pop_front())
 			var group:=WorkerThreadPool.add_group_task(prepare,players.size(),mini(4,players.size()),false,"Career history")

@@ -217,6 +217,7 @@ static func captured(career: Dictionary) -> bool:
 # capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
 	career=Cold.portable_for_fallback(career)
+	career=Rows.NpcPages.portable(career,true)
 	if not captured(career): return JSON.stringify(career,"",true,true)
 	if compact_capture(career): return "" # never downgrade captured tuples to plain JSON
 	return _captured_object(career,true)
@@ -303,6 +304,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			for key in container:
 				if not key is String: return {}
 	_tables=compact_tables(career)
+	career=Rows.NpcPages.portable(career,not _tables)
 	# Three times the source per job: do not multiply peak Zstd scratch by all
 	# four exit lanes. Periodic saves remain serial; no job ever reads live state.
 	if FrameLayout.width(Rows.PLAYERS,_tables)>FRAME_CHARS: _exit_lanes=mini(_exit_lanes,2)

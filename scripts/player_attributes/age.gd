@@ -369,6 +369,7 @@ static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
 	return sample
 
 static func _normalize_history(data: Dictionary) -> Array:
+	NpcPages.expand(data,"history_v1")
 	var raw: Variant = data.get("history_v1",[])
 	var rows: Array = []
 	if raw is Array:
@@ -450,6 +451,10 @@ static func record_history(profile: Dictionary, day: int = -1) -> void:
 	var snapshot := history_snapshot(data,target_day)
 	if snapshot.is_empty():
 		return
+	# A late correction may replace an archived day or insert a missing
+	# one. Thaw only this profile, then use the usual ordered insertion.
+	if NpcPages.packed(data) and target_day<=data[NpcPages.FIELD][-1].day[-1]:
+		NpcPages.expand(data,"history_v1")
 	var history: Array = data["history_v1"] if int(data.get("history_version",0))==1 and data.get("history_v1") is Array else _normalize_history(data)
 	# NPC growth is settled by replacing complete daily rows. Intern only
 	# identical, immutable numeric blocks in adjacent newly created snapshots.
@@ -496,6 +501,9 @@ static func record_history(profile: Dictionary, day: int = -1) -> void:
 	data["history_version"]=1
 
 static func history_at(data: Dictionary, day: int) -> Dictionary:
+	if NpcPages.packed(data) and day<=data[NpcPages.FIELD][-1].day[-1]:
+		var archived:=NpcPages.growth_at(data,day)
+		return history_snapshot_from_entry(archived) if not archived.is_empty() else {}
 	var rows: Variant = data.get("history_v1",[])
 	if not rows is Array:
 		return {}

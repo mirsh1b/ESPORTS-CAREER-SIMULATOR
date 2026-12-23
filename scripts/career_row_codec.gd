@@ -1,6 +1,7 @@
 extends RefCounted
 # NRZ3 changes only these two tables. Each row has its own schema, so no
 # row depends on a previous checkpoint, an NPC ID or another observer.
+const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const PLAYERS := "faceit_players"
 const KNOWLEDGE := "identity_knowledge_v1"
 const FIELDS := [PLAYERS, KNOWLEDGE]
@@ -260,11 +261,24 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 		if not parent is Dictionary: continue
 		var rows: Variant=parent.get(path[1])
 		if not rows is Array: continue
+		var archive: Array=[]
+		if path[0] in NpcPages.DIARIES and (NpcPages.packed(parent) or str(person.get("id","")).begins_with("npc_")):
+			# The exit writer may be borrowing a live profile. Roll a shallow
+			# projection only, never the owner's arrays or snapshot.
+			parent=parent.duplicate()
+			if not NpcPages.packed(parent): NpcPages.roll(parent,path[1])
+			if NpcPages.packed(parent):
+				archive=parent[NpcPages.FIELD]
+				parent.erase(NpcPages.FIELD)
+				rows=parent[path[1]]
 		var table: Array=[]
 		var indexed: bool=next!=null and path[0]=="development" and rows.size()>=32 and rows.size()<=4096
 		if indexed: table=next.prepare(rows,prior)
 		if table.is_empty(): table=_table(rows)
 		if indexed: next.remember(rows,table,prior)
+		if not archive.is_empty():
+			# Older readers require an Array of keys and reject this tag.
+			table=[NpcPages.TAG,archive,[rows] if table.is_empty() else table]
 		if table.is_empty(): continue
 		if path[0]!="":
 			parent=parent.duplicate()
@@ -281,9 +295,23 @@ static func _restore_player(base: Dictionary,tables: Dictionary,materialize: boo
 		var parent: Variant=base if path[0]=="" else base.get(path[0])
 		if not parent is Dictionary or parent.has(path[1]) or not tables[k] is Array: return false
 		var rows: Array=[]
-		if not _decode_rows(tables[k],rows,materialize,seal and k in ["development.history_v1","condition.history"]): return false
+		var pages: Array=[]
+		var table: Array=tables[k]
+		var diary: bool=path[0] in NpcPages.DIARIES
+		if table.size()==3 and table[0] is String and table[0]==NpcPages.TAG:
+			if not diary or parent.has(NpcPages.FIELD) or not table[2] is Array: return false
+			pages=NpcPages.read_pages(table[1],path[0]=="development")
+			if pages.is_empty(): return false
+			table=table[2]
+		if not pages.is_empty() and table.size()==1:
+			if not table[0] is Array: return false
+			rows=table[0]
+		elif not _decode_rows(table,rows,materialize,seal and diary): return false
 		if materialize:
 			parent[path[1]]=rows
+			if not pages.is_empty():
+				parent[NpcPages.FIELD]=pages
+				if not seal: NpcPages.expand(parent,path[1])
 			tables.erase(k)
 		remaining-=1
 	return remaining==0

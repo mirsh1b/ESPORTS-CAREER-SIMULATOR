@@ -1,5 +1,6 @@
 extends RefCounted
 
+const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const Special = preload("res://scripts/special_npc.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
 const MECHANICS = ["aim", "reaction", "spray", "movement", "crosshair"]

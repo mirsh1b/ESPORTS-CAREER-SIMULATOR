@@ -255,6 +255,7 @@ static func preview_training(profile: Dictionary, focus: String, intensity: floa
 	# forecast. The detached calculation can still record its own scratch day.
 	var preview_data:=data.duplicate()
 	preview_data.erase("history_v1")
+	preview_data.erase(NpcPages.FIELD)
 	preview_data.erase("history_version")
 	var snapshot := {"day":int(profile.get("day",1)),"skill":overall(data),"development":preview_data.duplicate(true),"condition":condition.duplicate(true)}
 	train(snapshot, focus, intensity)

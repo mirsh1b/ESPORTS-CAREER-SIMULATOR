@@ -379,6 +379,7 @@ static func details(ui,parent: Control,development: Dictionary) -> void:
 		var first:=day
 		if entries is Array and not entries.is_empty() and entries[0] is Dictionary:
 			first=int(entries[0].get("day",day))
+		first=Attr.NpcPages.first_day(development,1,first)
 		var remaining:=maxi(0,first+30-day)
 		hint.text="История с игрового дня %d. До первого сравнения: %d дн."%[first,remaining] if remaining>0 else "Нет записи за игровой день %d."%(day-30)
 	else:

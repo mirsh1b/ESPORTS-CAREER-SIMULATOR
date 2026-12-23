@@ -51,6 +51,7 @@ static func attribute_panel(ui, parent: Control, development: Dictionary) -> voi
 		var first_day := current_day
 		if rows is Array and not rows.is_empty() and rows[0] is Dictionary:
 			first_day=int(rows[0].get("day",current_day))
+		first_day=Attributes.NpcPages.first_day(development,1,first_day)
 		var remaining := maxi(0,first_day+30-current_day)
 		history_hint.text=("История накапливается с игрового дня %d · первый точный срез будет доступен через %d дн." if ru else "History is collecting from game day %d · the first exact snapshot will be available in %d days.")%[first_day,remaining]
 	else:

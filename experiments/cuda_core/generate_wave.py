@@ -19,7 +19,11 @@ GPU = "\tvar data: PackedFloat64Array=prepared[\"input\"]\n\tvar state: int=prep
 def generate(source: str) -> str:
     # Normalize only parser input. The manifest still hashes original bytes.
     source = source.replace("\r\n", "\n")
-    if source.count(SIGNATURE) != 1 or not source.startswith("extends RefCounted\n") or "\nclass_name " in source:
+    # Preserve the shared combat base in the generated engine. Only these
+    # audited layouts expose the state expected by the wave adapter.
+    header = source.partition("\n")[0]
+    if (header not in ('extends RefCounted', 'extends "res://scripts/match_simulator/combat.gd"')
+            or source.count(SIGNATURE) != 1 or "\nclass_name " in source):
         raise ValueError("Unsupported match engine structure")
     start = source.index(SIGNATURE)
     cut = source.index(CUT, start)
@@ -36,7 +40,7 @@ def generate(source: str) -> str:
     body = body[:-len(END)] + '\treturn {"entry":entry,"observation":observation} if capture else entry\n'
     replacement = WRAPPERS + prefix + PREP_TAIL + COMPLETE + body
     result = source[:start] + replacement + source[end:]
-    return result.replace("extends RefCounted\n", 'extends RefCounted\nconst CudaWave = preload("res://scripts/cuda_hybrid.gd")\nvar _cuda_pending: Dictionary={}\n', 1)
+    return result.replace(header + "\n", header + '\nconst CudaWave = preload("res://scripts/cuda_hybrid.gd")\nvar _cuda_pending: Dictionary={}\n', 1)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

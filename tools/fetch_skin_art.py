@@ -8,8 +8,19 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets" / "skins"
 OUT.mkdir(parents=True, exist_ok=True)
-text = (ROOT / "scripts" / "skin_catalog.gd").read_text(encoding="utf-8")
-rows = json.loads(text.split("const SOURCE_ITEMS := ", 1)[1])
+
+def catalog_items():
+    # Read only files included in Godot, in the same order as SOURCE_ITEMS.
+    scripts = ROOT / "scripts"
+    catalog = (scripts / "skin_catalog.gd").read_text(encoding="utf-8")
+    parts = re.findall(r'preload\("res://scripts/(skins/catalog/[0-9_]+\.gd)"\)\.SOURCE_ITEMS', catalog)
+    if not parts or len(parts) != catalog.count('.SOURCE_ITEMS'):
+        raise ValueError("Missing or unrecognized skin catalog entry")
+    for path in parts:
+        text = (scripts / path).read_text(encoding="utf-8")
+        data = text.split("const SOURCE_ITEMS := ", 1)[1].strip()
+        yield from json.loads(re.sub(r",\s*\]$", "]", data))
+
 
 def fetch(row):
     key = row["id"]
@@ -37,6 +48,7 @@ def fetch(row):
         return False
 
 if __name__ == "__main__":
+    rows = list(catalog_items())
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:
         count = sum(pool.map(fetch, rows))
     print(f"Skin artwork available locally: {count}/{len(rows)}")

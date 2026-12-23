@@ -1,0 +1,255 @@
+extends VBoxContainer
+
+## Native tournament overview, backed by an immutable projection of career records.
+const F = preload("res://scripts/hltv_tournament_studio_model.gd")
+const Art = preload("res://scripts/visual_assets.gd")
+const Dates = preload("res://scripts/career_calendar.gd")
+const Interface = preload("res://scripts/interface_ui.gd")
+const Kit = preload("res://scripts/hltv_teams/kit.gd")
+const Portal = preload("res://scripts/hltv_design.gd")
+const REG = Kit.REG
+const BOLD = Kit.BOLD
+const TROPHY_PATH := "res://assets/aim/monthly_trophy.svg"
+const CUP_PATH := "res://assets/ui/workspaces/tournaments.svg"
+const BG := Kit.BG
+const BAR := Kit.DARK
+const SURFACE := Kit.CARD
+const SURFACE2 := Kit.HIGH
+const INSET := Kit.DARK
+const EDGE := Kit.LINE
+const INK := Kit.WHITE
+const SECOND := Kit.INK
+const MUTED := Kit.MUTED
+const BLUE := Kit.SKY
+const MINT := Kit.GREEN
+const GOLD := Kit.GOLD
+const LILAC := Color("#c6abfc")
+const SKY := Kit.SKY
+const MODES := ["Каталог","Витрина","Календарь","Сетка","Дивизионы"]
+const PAGES := ["Обзор","Расписание и сетка","Результаты"]
+const FILTER_KEYS := ["all","live","next","done"]
+const FILTER_LABELS := ["Все","Сейчас","Дальше","Архив"]
+
+var events: Array[Dictionary]
+var variant := 1
+var today := 1
+var route: Callable
+var mode_changed: Callable
+var ui: Control
+var week_offset := 0
+var current_id := ""
+var current_match := ""
+var selected_day := 1
+var status_filter := "all"
+var selected_tier := "all"
+var query := ""
+var catalog_limit := 12
+var body: VBoxContainer
+var catalog_results: VBoxContainer
+var restore_focus := ""
+
+func _color(s: String) -> Color:
+	return Color.html(s)
+
+func _tier(e: Dictionary) -> Color:
+	return _color(F.TIER_INFO[e.tier][2])
+
+func _n_team(e: Dictionary) -> String:
+	var n: int = e.teams.filter(func(tag: String) -> bool: return not tag.is_empty()).size()
+	if n==0: n=int(e.get("slots",8))
+	if n == 4:
+		return "4 состава"
+	return "%d команд" % n
+
+func _h(p: Node, gap: int = 12) -> HBoxContainer:
+	var n := HBoxContainer.new()
+	n.add_theme_constant_override("separation",gap)
+	p.add_child(n)
+	return n
+
+func _v(p: Node, gap: int = 12) -> VBoxContainer:
+	var n := VBoxContainer.new()
+	n.add_theme_constant_override("separation",gap)
+	p.add_child(n)
+	return n
+
+func _wide(n: Control, weight: float = 1.0) -> void:
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	n.size_flags_stretch_ratio = weight
+
+func _fill(p: Node) -> Control:
+	var n := Control.new()
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_child(n)
+	return n
+
+func _spacer(p: Node, height: int = 10) -> void:
+	var n := Control.new()
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	n.custom_minimum_size.y = height
+	p.add_child(n)
+
+func _m(p: Node, x: int = 28, y: int = 20) -> MarginContainer:
+	var n := MarginContainer.new()
+	for side in ["left","right"]:
+		n.add_theme_constant_override("margin_" + side,x)
+	for side in ["top","bottom"]:
+		n.add_theme_constant_override("margin_" + side,y)
+	p.add_child(n)
+	return n
+
+func _style(fill: Color, edge: Color = EDGE, radius: int = 14, inset: int = 12) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.border_color = edge
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(radius)
+	s.corner_detail = 8
+	for side in [SIDE_LEFT,SIDE_RIGHT]:
+		s.set_content_margin(side,inset)
+	for side in [SIDE_TOP,SIDE_BOTTOM]:
+		s.set_content_margin(side,maxi(0,inset/2))
+	return s
+
+func _panel(p: Node, fill: Color = SURFACE, edge: Color = EDGE, radius: int = 14) -> PanelContainer:
+	var n := PanelContainer.new()
+	n.add_theme_stylebox_override("panel",_style(fill,edge,radius,0))
+	p.add_child(n)
+	return n
+
+func _block(p: Node, fill: Color = SURFACE, edge: Color = EDGE, x: int = 22, y: int = 18, gap: int = 10) -> VBoxContainer:
+	var pn := _panel(p,fill,edge)
+	return _v(_m(pn,x,y),gap)
+
+func _lbl(p: Node, text: String, px: int = 23, color: Color = INK, is_bold: bool = false, clip: bool = false) -> Label:
+	var n := Label.new()
+	n.text = text
+	n.add_theme_font_override("font", BOLD if is_bold else REG)
+	n.add_theme_font_size_override("font_size",px)
+	n.add_theme_color_override("font_color",color)
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if clip:
+		n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		n.clip_text = true
+		n.tooltip_text = text
+	p.add_child(n)
+	return n
+
+func _para(p: Node, s: String, px: int = 22, color: Color = SECOND) -> Label:
+	var n := _lbl(p,s,px,color)
+	n.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return n
+
+func _line(p: Node, shade: Color = EDGE) -> void:
+	var r := ColorRect.new()
+	r.custom_minimum_size.y = 1
+	r.color = shade
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(r)
+
+func _chip(p: Node, s: String, color: Color, pixel: int = 18, filled: bool = false) -> PanelContainer:
+	var base := color.lerp(INSET,0.78 if filled else 0.9)
+	var edge := color.lerp(EDGE,0.38 if filled else 0.67)
+	var pn := _panel(p,base,edge,9)
+	var label := _lbl(_m(pn,11,3),s,pixel,color,true)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return pn
+
+func _status(p: Node, state: String) -> void:
+	var d: Array = F.STATUS[state]
+	_chip(p,("●  " if state == "live" else "") + str(d[0]),_color(str(d[1])),18,state == "live")
+
+func _tier_pill(p: Node,e: Dictionary) -> void:
+	_chip(p,str(F.TIER_INFO[e.tier][0]),_tier(e),18,true)
+
+func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool = false, accent: Color = BLUE, height: int = 48, px: int = 20) -> Button:
+	var n := Button.new()
+	if not key.is_empty():
+		n.name = key.validate_node_name()
+	n.text = caption
+	n.custom_minimum_size = Vector2(clampf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(20,px)).x+46.0,45.0,418.0),height)
+	n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	n.add_theme_font_override("font",BOLD)
+	n.add_theme_font_size_override("font_size",px)
+	n.add_theme_color_override("font_color",accent if on else SECOND)
+	n.add_theme_color_override("font_hover_color",INK)
+	n.add_theme_color_override("font_pressed_color",accent)
+	n.add_theme_color_override("font_focus_color",INK)
+	n.add_theme_color_override("font_disabled_color",MUTED)
+	n.add_theme_stylebox_override("normal",_style(accent.lerp(BAR,0.84) if on else BAR,accent.lerp(EDGE,0.35) if on else EDGE,10,14))
+	n.add_theme_stylebox_override("hover",_style(accent.lerp(BAR,0.75),accent,10,14))
+	n.add_theme_stylebox_override("pressed",_style(accent.lerp(INSET,0.69),accent,10,14))
+	n.add_theme_stylebox_override("disabled",_style(INSET,EDGE,10,14))
+	var foc := _style(Color(0,0,0,0),accent,10,14)
+	foc.set_border_width_all(2)
+	n.add_theme_stylebox_override("focus",foc)
+	n.pressed.connect(action)
+	p.add_child(n)
+	return n
+
+func _icon(p: Node, texture: Texture2D, extent: int = 28) -> TextureRect:
+	var n := TextureRect.new()
+	n.texture = texture
+	n.custom_minimum_size = Vector2(extent,extent)
+	n.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	n.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(n)
+	return n
+
+func _optional_icon(path: String) -> Texture2D:
+	if ResourceLoader.exists(path,"Texture2D"):
+		var texture := ResourceLoader.load(path,"Texture2D") as Texture2D
+		if texture != null: return texture
+	return Art.nav_icon("TOURNAMENTS")
+
+func _team_label(id: String) -> String:
+	return F.team_name(id)
+
+func _team_row(p: Node, id: String, large: bool = false, shortcut: bool = false) -> HBoxContainer:
+	var row := _h(p,11)
+	var badge := _panel(row,Color("#1b2b3c"),Color("#3b526e"),8)
+	badge.custom_minimum_size = Vector2(33,33) if not large else Vector2(44,44)
+	if id.is_empty() or id.begins_with("~"):
+		var marker := _lbl(badge,_team_label(id).left(2) if not id.is_empty() else "?",16,SKY,true)
+		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	else:
+		var i := _icon(_m(badge,4,4),Art.logo(id),24 if not large else 34)
+		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var label := _lbl(row,id if shortcut and not id.is_empty() else _team_label(id),25 if large else 20,INK,true,true)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_wide(label)
+	return row
+
+func _strip_title(p: Node, tag: String, heading: String, note: String = "", accent: Color = BLUE) -> void:
+	var r := _h(p,13)
+	_chip(r,tag,accent,16)
+	_lbl(r,heading,29,INK,true)
+	_fill(r)
+	if not note.is_empty():
+		_lbl(r,note,19,MUTED)
+
+class BracketLinks:
+	extends Control
+	var pairings: int = 2
+	var shade: Color = Color("#6284a9")
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size.x = 71
+		resized.connect(queue_redraw)
+	func _draw() -> void:
+		var sc := size.y / float(maxi(1,pairings*2))
+		var mid := size.x * 0.52
+		for i in range(pairings):
+			var top := (2.0*i+0.50)*sc
+			var bottom := (2.0*i+1.50)*sc
+			var center := (top+bottom)*0.5
+			draw_line(Vector2(0,top),Vector2(mid,top),shade,2.0,true)
+			draw_line(Vector2(0,bottom),Vector2(mid,bottom),shade,2.0,true)
+			draw_line(Vector2(mid,top),Vector2(mid,bottom),shade,2.0,true)
+			draw_line(Vector2(mid,center),Vector2(size.x,center),shade,2.0,true)
+			draw_circle(Vector2(mid,center),3.0,shade,true,-1.0,true)

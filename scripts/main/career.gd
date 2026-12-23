@@ -1,0 +1,304 @@
+extends Node
+
+const State = preload("res://scripts/main/state.gd")
+
+var scene: State
+
+
+func _init(parent_scene: State) -> void:
+	scene = parent_scene
+
+func _skip_pro_live() -> void:
+	if scene.activity_busy and scene.active_page=="PRO_LIVE":
+		scene.pro_live_skip_requested=true
+
+func _open_pro_link_setup() -> void:
+	scene.faceit_workspace=false
+	scene.faceit_login_required=false
+	scene.social_notice="Для профессионального контракта нужно создать профиль LINK и привязать к нему хотя бы один аккаунт FACEIT. Публиковать связь не обязательно."
+	scene._set_social_tab("LINK_PROFILE")
+
+func _career_action(action: String, tag: String = "") -> void:
+	if not await scene._await_player_boundary(): return
+	if scene.clock_step_active:
+		if not await scene.clock_idle.await_idle_clock_boundary(): return
+	if scene.match_busy or scene.activity_busy:
+		return
+	var command := State.CareerAction.new()
+	match command.execute(scene.career, action, tag):
+		State.CareerAction.Outcome.LINK_REQUIRED:
+			_open_pro_link_setup()
+		State.CareerAction.Outcome.TEAM_UNAVAILABLE:
+			State.CareerModal.notice(scene,"Команда не создана","Нужно от 10 матчей на основном аккаунте, название из 2–24 символов и четыре доступных друга.")
+		State.CareerAction.Outcome.NO_LINEUP:
+			scene._finish_activity()
+		State.CareerAction.Outcome.AMATEUR:
+			await scene._timed_activity(command.kind, command.duration)
+			command.record_elapsed()
+			scene._finish_activity()
+		State.CareerAction.Outcome.LIVE:
+			await _show_pro_match(command)
+		State.CareerAction.Outcome.SAVE:
+			var saved := SaveManager.stage_career(scene.career)
+			scene._show_page("CAREER")
+			if not saved:
+				scene.page_container.add_child(scene._label("Не удалось сохранить прогресс. Он пока только в памяти.", 13, State.RED, true))
+
+func _show_pro_match(command: State.CareerAction) -> void:
+	scene._leave_party_for_activity()
+	scene.pro_live_session = command.session
+	scene.pro_live_stage = "PRE-MATCH"
+	scene.pro_live_skip_requested = false
+	scene.activity_return_page = "CAREER"
+	scene.activity_busy = true
+	scene.activity_name = command.kind
+	scene.activity_progress = 0
+	scene._show_page("PRO_LIVE")
+	await scene.get_tree().create_timer(0.65).timeout
+	while not command.finished():
+		var completed := command.completed_rounds()
+		var pause := command.intermission(completed)
+		if pause != State.CareerAction.Intermission.NONE:
+			_refresh_pro_stage("HALFTIME · SIDE SWITCH" if pause == State.CareerAction.Intermission.HALFTIME else "OVERTIME · SIDE SWITCH")
+			if not scene.pro_live_skip_requested:
+				await scene.get_tree().create_timer(0.7).timeout
+		_refresh_pro_stage("LIVE · ROUND %d" % (completed + 1))
+		if not scene.pro_live_skip_requested:
+			await scene.get_tree().create_timer(0.24 * maxf(0.1, scene.match_pacing_scale)).timeout
+		if not scene.is_inside_tree(): return
+		command.play_round()
+		_refresh_pro_stage("LIVE · ROUND %d" % command.completed_rounds())
+		if not scene.pro_live_skip_requested:
+			await scene.get_tree().create_timer(0.34 * maxf(0.1, scene.match_pacing_scale)).timeout
+	if not scene.is_inside_tree(): return
+	_refresh_pro_stage("FINAL")
+	if command.settle_live():
+		if command.duration > 0:
+			await scene._advance_clock(command.duration, true, command.participants, true)
+		command.record_elapsed()
+		if not scene.pro_live_skip_requested:
+			await scene.get_tree().create_timer(1.0).timeout
+		scene.pro_live_skip_requested = false
+		scene.activity_progress = 0
+		scene.activity_return_page = ""
+	scene.pro_live_session = {}
+	scene.pro_live_stage = ""
+	scene.activity_busy = false
+	scene.activity_name = ""
+	scene._show_page("CAREER")
+	scene._finish_activity()
+
+func _refresh_pro_stage(stage: String) -> void:
+	scene.pro_live_stage = stage
+	State.ProLiveUI.refresh(scene, scene.page_container, scene.pro_live_session, stage)
+
+func _career_button(parent: Control, title: String, action: String, tag: String = "", accent: bool = false) -> void:
+	var b: Button = scene._button(title, Callable(scene, "_career_action").bind(action, tag), accent)
+	b.disabled = scene.match_busy or scene.activity_busy or (action in ["trial_match", "official"] and not State.Calendar.reason(scene.career, "TRIAL" if action == "trial_match" else "OFFICIAL").is_empty())
+	parent.add_child(b)
+
+func _career_line(parent: Control, value: String, strong: bool = false) -> void:
+	var l: Label = scene._label(value, 13, State.TEXT if strong else State.MUTED, strong)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(l)
+
+func _build_career() -> void:
+	var desk:=State.ContractsWorkspace.new()
+	desk.name="CareerContractsDesk"
+	scene.page_container.add_child(desk)
+	desk.setup(scene)
+
+# Build the financial report only when its tab is opened.
+func _career_progress(parent: Control) -> void:
+	var s:=State.ContractData.state(scene.career)
+	var stages := ["UNKNOWN PLAYER","FACEIT PROSPECT","SEMI-PRO","T3 PROFESSIONAL","T2 PROFESSIONAL","T1 STAR","SCENE LEGEND"]
+	var summary: VBoxContainer = scene._card(parent, "CAREER STATUS", stages[State.ProCareer.stage(scene.career)], 0)
+	summary.add_child(scene._button("CLUB MARKET & FINANCES",Callable(scene,"_show_page").bind("MARKET"),false))
+	var authority := State.Respect.breakdown(scene.career)
+	_career_line(summary,("УВАЖЕНИЕ %.0f / 100 · %s") % [authority["score"],State.Respect.tier(float(authority["score"]),scene.ui_language)],true)
+	_career_line(summary,scene._t("REPUTATION %.0f / 100  ·  PROFESSIONALISM %.0f / 100  ·  WIN BONUSES $%d") % [float(s["reputation"]),float(s["professionalism"]),int(s["win_bonuses"])],true)
+	var career_metrics := GridContainer.new()
+	career_metrics.name="CareerFinancialReadouts"
+	career_metrics.columns=4 if State.CyberDesign.width(scene)>=740.0 else 2
+	career_metrics.add_theme_constant_override("h_separation",6)
+	career_metrics.add_theme_constant_override("v_separation",5)
+	summary.add_child(career_metrics)
+	for item in [[ "Баланс","$%d"%int(s["balance"]),State.CyberDesign.GREEN],["Заработано","$%d"%int(s["earned"]),State.CyberDesign.GOLD],["Про-карты",str(int(s["matches"])),State.CyberDesign.CYAN],["Победы",str(int(s["wins"])),State.CyberDesign.WHITE]]:
+		State.CyberDesign.metric(scene,career_metrics,str(item[0]),str(item[1]),item[2])
+	var mean := 0.0 if int(s["matches"]) == 0 else float(s["rating_sum"]) / float(s["matches"])
+	_career_line(summary, scene._t("AVERAGE RATING  %.2f   ·   T3 %d / T2 %d / T1 %d appearances") % [mean, int(s["appearances"]["T3"]), int(s["appearances"]["T2"]), int(s["appearances"]["T1"])])
+	_career_line(summary,scene._t("BEST OFFICIAL RATING %.2f · T1 TITLES %d · TRANSFER FEES $%d") % [float(s["best_rating"]),int(s["t1_titles"]),int(s["transfer_fees"])])
+
+func _open_role_choice(required: bool = false) -> void:
+	if is_instance_valid(scene.role_choice_window) or scene.match_busy or scene.activity_busy or scene.planner_running:
+		return
+	scene.clock_running = false
+	scene.clock_accumulator = 0.0
+	var ru := scene.ui_language=="ru"
+	var dialog := Window.new()
+	scene.role_choice_window = dialog
+	dialog.name = "PlayerRoleChoice"
+	dialog.title = ("Выбери игровую роль" if ru else "Choose your playing role") if required else ("Сменить игровую роль" if ru else "Change playing role")
+	dialog.transient = true
+	dialog.exclusive = true
+	dialog.unresizable = true
+	dialog.visible = false
+	scene.add_child(dialog)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["top","bottom","left","right"]:
+		margin.add_theme_constant_override("margin_"+side,20)
+	dialog.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation",12)
+	margin.add_child(column)
+	column.add_child(scene._label("Твоя основная роль" if ru else "Your preferred role",23,State.TEXT,true))
+	column.add_child(scene._label("Выбери роль для карьеры. Все накопленные навыки, матчи и ELO сохраняются." if ru else "Choose your career role. All mastery, matches and Elo are preserved.",14,State.MUTED,false))
+	var picker := State.RoleChoice.picker(str(scene.career.get("preferred_role","ENTRY")),ru)
+	picker.name = "PlayerRolePicker"
+	column.add_child(picker)
+	var description: Label = scene._label(State.RoleChoice.description(State.RoleChoice.selected(picker),ru),15,State.TEXT,false)
+	description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	description.custom_minimum_size.y = 58
+	column.add_child(description)
+	picker.item_selected.connect(func(_index: int):
+		description.text = State.RoleChoice.description(State.RoleChoice.selected(picker),ru))
+	var notice: Label = scene._label("Роль можно менять в профиле между матчами." if ru else "Change your role in the profile between matches.",13,State.MUTED,false)
+	column.add_child(notice)
+	var confirm: Button = scene._button("ПОДТВЕРДИТЬ РОЛЬ" if ru else "CONFIRM ROLE",func():
+		var previous := str(scene.career.get("preferred_role","ENTRY"))
+		var confirmed: bool = not State.RoleChoice.needs_choice(scene.career)
+		if not State.RoleChoice.choose(scene.career,State.RoleChoice.selected(picker)): return
+		State.Roles.player_data(scene.career)
+		if not SaveManager.stage_career(scene.career):
+			scene.career["preferred_role"] = previous
+			scene.career["role_choice_confirmed"] = confirmed
+			notice.text = "Не удалось сохранить. Повтори попытку." if ru else "Save failed. Try again."
+			return
+		scene.role_choice_window = null
+		dialog.queue_free()
+		scene._show_page(scene.active_page),true)
+	confirm.name = "PlayerRoleConfirm"
+	column.add_child(confirm)
+	dialog.close_requested.connect(func():
+		if not required:
+			scene.role_choice_window = null
+			dialog.queue_free())
+	if not required:
+		var cancel: Button = scene._button("ОТМЕНА" if ru else "CANCEL",func():
+			scene.role_choice_window = null
+			dialog.queue_free(),false)
+		column.add_child(cancel)
+	dialog.popup_centered(Vector2i(530,365 if required else 410))
+
+func _set_preferred_role(role: String) -> void:
+	if scene.match_busy or scene.activity_busy or scene.planner_running or not State.RoleChoice.choose(scene.career,role):
+		return
+	var started:=Time.get_ticks_usec()
+	var profile:=State.Roles.player_data(scene.career)
+	var saved: bool = SaveManager.stage_career(scene.career)
+	if saved and scene.active_page=="TRAINING" and scene.section_key=="TRAINING" and not scene.clock_step_active and not scene.clock_refresh_due and scene._training_page_current():
+		var roles:=scene.page_sections.get("ROLES") as Control
+		if is_instance_valid(roles) and roles.is_visible_in_tree() and State.AimDevelopmentUI.refresh_role_choice(scene,roles,profile):
+			scene.set_meta("training_clock_revision",scene._training_clock_revision())
+			scene._note_ui_stall("training_role_choice",started)
+			return
+	scene._show_page(scene.active_page)
+	if not saved:
+		scene.page_container.add_child(scene._label("Не удалось сохранить выбранную роль. Изменение пока только в памяти.", 12, State.RED, true))
+
+func _train_role(role: String) -> void:
+	if not await scene._await_player_boundary(): return
+	if scene.clock_step_active:
+		if not await scene.clock_idle.await_idle_clock_boundary(): return
+	if scene.aim_cups.booking_prompt(State.Calendar.TRAIN_MINUTES,Callable(scene,"_train_role").bind(role)): return
+	if scene.match_busy or scene.activity_busy or not role in State.Roles.ROLES or float(State.Attributes.progress_state(State.Attributes.ensure(scene.career))["used"]) >= State.Attributes.DAILY_PRACTICE_LIMIT - 0.00001 or not State.Calendar.begin(scene.career, "TRAINING"):
+		return
+	var start := State.Calendar.stamp(scene.career)
+	await scene._timed_activity("TRAINING", State.Calendar.TRAIN_MINUTES)
+	var personal: Dictionary = State.Roles.player_data(scene.career)
+	State.Roles.train(personal,role,0.9 * State.Attributes.practice_quality(scene.career) * State.DynamicCareer.training_factor(scene.career))
+	State.Attributes.train_role(scene.career, role, State.DynamicCareer.training_factor(scene.career))
+	State.Form.update(scene.career,"TRAIN",int(scene.career["day"]))
+	State.ProCareer.tick(scene.career, 6)
+	State.DynamicCareer.activity(scene.career, "TRAINING")
+	State.Calendar.record(scene.career, "TRAINING", start, role)
+	scene._finish_activity()
+
+func _career_condition(parent: Control) -> void:
+	var d := State.DynamicCareer.state(scene.career)
+	var form := State.Form.ensure(scene.career)
+	var phase := str(d["phase"])
+	var tint := State.CyberDesign.RED if phase=="CAREER CRISIS" else (State.CyberDesign.GREEN if phase=="BREAKTHROUGH" else State.CyberDesign.PINK)
+	var card := State.CyberDesign.accent_card(scene,parent,"DYNAMIC CAREER","",tint)
+	card.name = "CyberDynamicCareer"
+	card.add_child(scene._badge(scene._t(phase),State.CyberDesign.ALT,tint))
+	State.CyberDesign.meter(scene,card,"MOTIVATION",float(d["motivation"]),State.CyberDesign.PINK)
+	State.CyberDesign.meter(scene,card,"CONFIDENCE",float(form["confidence"]),State.CyberDesign.CYAN)
+	State.CyberDesign.meter(scene,card,"FORM",float(form["form"]),State.CyberDesign.VIOLET)
+	var counts := State.CyberDesign.row(card,true,4)
+	State.CyberDesign.metric(scene,counts,"BREAKTHROUGHS",str(int(d["breakthroughs"])),State.CyberDesign.GREEN)
+	State.CyberDesign.metric(scene,counts,"CRISES",str(int(d["crises"])),State.CyberDesign.RED)
+	State.CyberDesign.metric(scene,counts,"COMEBACKS",str(int(d["comebacks"])),State.CyberDesign.VIOLET)
+	State.CyberDesign.separator(card)
+	card.add_child(scene._label("CAREER TIMELINE",13,State.CyberDesign.PINK,true))
+	var timeline := card
+	for index in range(mini(4,d["events"].size())):
+		var entry: Dictionary = d["events"][index]
+		_career_line(timeline,"%s %d · %s · %s" % [scene._t("DAY"),entry["day"],scene._t(str(entry["kind"])),State.InterfaceUI.event_text(str(entry.get("detail","")),scene.ui_language)])
+	if d["events"].is_empty():
+		_career_line(timeline,"No messages yet.")
+
+func _career_goals(goal_parent: Control) -> void:
+	var d:=State.DynamicCareer.state(scene.career)
+	var ps:=State.ContractData.state(scene.career)
+	var goals := State.CyberDesign.accent_card(scene,goal_parent,"PERSONAL GOAL","",State.CyberDesign.VIOLET)
+	goals.name = "CyberPersonalGoal"
+	var goal: Dictionary = d["goal"]
+	if goal.get("status","")=="ACTIVE":
+		_career_line(goals,scene._t(str(State.DynamicCareer.GOAL_DESCRIPTIONS.get(str(goal["kind"]), ""))),true)
+		var remaining_days := maxi(0,int(goal["deadline"])-int(scene.career["day"]))
+		var percent := clampf(100.0*float(goal["progress"])/maxf(1.0,float(goal["target"])),0.0,100.0)
+		goals.add_child(scene._badge(State.CyberCareer.loc(scene,"%d days left","Осталось %d дн.") % remaining_days,State.CyberDesign.ALT,State.CyberDesign.PINK))
+		_career_line(goals,"%d / %d · %d%%" % [goal["progress"],goal["target"],roundi(percent)],true)
+		goals.add_child(scene._progress(percent,State.CyberDesign.CYAN))
+		_career_line(goals,State.CyberCareer.loc(scene,"Deadline: day %d","Дедлайн: день %d") % int(goal["deadline"]))
+		goals.add_child(scene._label(State.CyberCareer.loc(scene,"Success: +9 motivation","Награда: +9 мотивации"),12,State.CyberDesign.GREEN,true))
+		goals.add_child(scene._label(State.CyberCareer.loc(scene,"Failure: −5 motivation","Штраф: −5 мотивации"),12,State.CyberDesign.RED,true))
+	else:
+		if not goal.is_empty():
+			_career_line(goals,"%s · %s" % [scene._t(str(goal.get("kind",""))),scene._t(str(goal.get("status","")))])
+		_career_line(goals,scene._t("CHOOSE A 14-DAY GOAL"))
+		var actions := HFlowContainer.new()
+		goals.add_child(actions)
+		for kind in State.DynamicCareer.GOALS:
+			if kind=="PRO FORM" and ps["contract"].is_empty() and ps["trial"].is_empty():
+				continue
+			if kind=="COMEBACK" and d["phase"]!="CAREER CRISIS" and int(ps["bench_since"])==0 and int(d["released_day"])==0:
+				continue
+			_career_button(actions,scene._t(str(State.DynamicCareer.GOAL_DESCRIPTIONS[kind])),"dynamic_goal",str(kind))
+	_career_line(goals,"%s: %d · %s: %d" % [scene._t("GOAL COMPLETED"),d["completed"],scene._t("GOAL MISSED"),d["failed"]])
+
+func _career_transfer(transfer_parent: Control) -> void:
+	var d:=State.DynamicCareer.state(scene.career)
+	var ps:=State.ContractData.state(scene.career)
+	var transfer := State.CyberDesign.accent_card(scene,transfer_parent,"TRANSFER REQUEST")
+	transfer.name = "CyberTransferRequest"
+	var request: Dictionary = d["request"]
+	if not request.is_empty():
+		transfer.add_child(scene._badge(scene._t(str(request.get("status",""))),State.CyberDesign.ALT,State.CyberDesign.GREEN if request.get("status","")=="APPROVED" else State.CyberDesign.VIOLET))
+		if request.get("status","")=="PENDING":
+			_career_line(transfer,"%s %d" % [scene._t("DECISION DAY"),request["decision_day"]])
+		elif request.get("status","")=="APPROVED":
+			var reduced := State.DynamicCareer.transfer_fee(scene.career)
+			var original := int(ps["contract"].get("buyout",0))
+			_career_line(transfer,State.CyberCareer.loc(scene,"Club is accepting offers.","Клуб готов рассматривать предложения."),true)
+			_career_line(transfer,"%s $%d · %s %d" % [scene._t("REDUCED BUYOUT"),reduced,scene._t("DAY"),request["expires"]])
+			if original>0:
+				transfer.add_child(scene._label("$%d → $%d · −%d%%" % [original,reduced,roundi(100.0*(1.0-float(reduced)/float(original)))],15,State.CyberDesign.GREEN,true))
+		if request.get("status","") in ["PENDING","APPROVED"]:
+			_career_button(transfer,"WITHDRAW TRANSFER REQUEST","transfer_withdraw")
+	else:
+		_career_line(transfer,"No active transfer request.")
+	if not ps["contract"].is_empty() and ps["loan"].is_empty() and int(scene.career["day"])>=int(d["request_cooldown"]) and not request.get("status","") in ["PENDING","APPROVED"]:
+		_career_button(transfer,"REQUEST TRANSFER","transfer_request")

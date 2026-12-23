@@ -20,7 +20,12 @@ static func build(ui) -> void:
 	var c: Dictionary = ui.career
 	var s := Cups.state(c).duplicate(false)
 	# Preview is a UI projection; never append these controls/fields to a save.
-	s["ui_cup_calendar"]=Cups.calendar_preview(c,6)
+	# Project the first registration in a private copy for new careers
+	# opened before the official clock has activated the calendar.
+	var forecast:=s.duplicate(false)
+	if not Cups.Schedule.enabled(forecast):
+		Cups.Schedule.activate(forecast,int(c.day)+int(int(c.get("calendar",{}).get("minute",0))>=Dates.CUP_TIME))
+	s["ui_cup_calendar"]=Cups.calendar_preview({"tournaments":forecast},6)
 	var amateur:=Circuit.state(c)
 	hub(ui,s,amateur)
 
@@ -88,7 +93,7 @@ static func _studio_events(ui,s: Dictionary,amateur: Dictionary) -> Array[Dictio
 	for i in range(TIERS.size()):
 		var tier: String=TIERS[i]
 		var live:=_event(s,amateur,i)
-		if not live.is_empty():
+		if not live.is_empty() and (i!=0 or int(live.get("start",0))>0):
 			var entry:=_studio_entry(live,tier,"active",s,today)
 			rows.append(entry)
 			seen[entry.id]=true
@@ -98,13 +103,16 @@ static func _studio_events(ui,s: Dictionary,amateur: Dictionary) -> Array[Dictio
 				rows.append(open)
 				seen[open.id]=true
 			continue
-		var preview:=_preview(s,tier,today,_event_key(live,i) if not live.is_empty() else "")
-		if not preview.is_empty():
+		var found:=false
+		for preview in s.get("ui_cup_calendar",[]):
+			if not preview is Dictionary or preview.get("tier","")!=tier or not _playoff(preview): continue
+			if bool(preview.get("finished",false)) or int(preview.get("end",0))<today: continue
+			if seen.has(_event_key(preview,i)): continue
 			var prospect:=_studio_entry(preview,tier,"preview",s,today)
-			if not seen.has(prospect.id):
-				rows.append(prospect)
-				seen[prospect.id]=true
-		elif live.is_empty():
+			rows.append(prospect)
+			seen[prospect.id]=true
+			found=true
+		if not found and live.is_empty():
 			var date:=int(s.get("next_start",0))
 			var horizon:=({"start":date,"edition":int(s.get("edition",0))+1} if date>0 else {})
 			rows.append(_studio_entry(horizon,tier,"placeholder",s,today))
@@ -184,7 +192,7 @@ static func _studio_route(kind: String,row: Dictionary,selection: Dictionary,foc
 	if kind=="registration":
 		registration(ui)
 		return
-	if kind=="schedule": ui.page_scroll.set_deferred("scroll_vertical",0)
+	if kind in ["schedule","series","results"]: ui.page_scroll.set_deferred("scroll_vertical",0)
 	var origin:=str(row.origin)
 	var tier:=str(row.source.get("tier","OPEN" if row.tier=="AM" else row.tier))
 	var index:=TIERS.find(tier)
@@ -282,7 +290,7 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 	var c: Dictionary=ui.career
 	var box:=Desk.card(parent,Desk.BLUE,Desk.PANEL,10,true)
 	box.name="CyberTournamentSummary"
-	var summary:=Sheet.flow(box,18)
+	var summary:=Sheet.flow(box,10)
 	Sheet.cell(ui,summary,"Моя карьера",0,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,19)
 	Sheet.cell(ui,summary,UIStrings.career_status(ContractData.status(c),ui.ui_language),0,Desk.SILVER)
 	Sheet.chip(ui,summary,"Трофеи  ·  %d"%int(s["player_titles"]),Desk.GOLD)
@@ -298,8 +306,7 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 			Sheet.cell(ui,next_match,"×",0,Desk.SILVER,true)
 			_club_link(ui,next_match,str(fixture["opponent"]),false)
 			break
-	Desk.rule(box)
-	var actions:=Sheet.flow(box,7)
+	var actions:=summary
 	var advance:=Desk.action(ui,actions,"Следующий день",Callable(ui,"_tournament_day"),Desk.BLUE,true)
 	advance.disabled=ui.match_busy or ui.activity_busy
 	Desk.action(ui,actions,"Награды",Callable(ui,"_show_page").bind("AWARDS"))

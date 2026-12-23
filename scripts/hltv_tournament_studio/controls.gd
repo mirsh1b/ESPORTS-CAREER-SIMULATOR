@@ -30,7 +30,6 @@ var today := 1
 var route: Callable
 var mode_changed: Callable
 var ui: Control
-var week_offset := 0
 var current_id := ""
 var current_match := ""
 var selected_day := 1
@@ -86,8 +85,8 @@ func poster(p: Control,e: Dictionary) -> VBoxContainer:
 	var cover:=preload("res://assets/ui/title_arena/stage.png") as Texture2D
 	if e.tier!="T1": cover=Art.map_art({"T2":"ANCIENT","T3":"NUKE","AM":"ANUBIS"}[e.tier])
 	Kit.backdrop(art,cover)
-	var box:=_v(_m(frame,22,20),10)
-	box.custom_minimum_size.y=190
+	var box:=_v(_m(frame,17,12),6)
+	box.custom_minimum_size.y=145
 	box.alignment=BoxContainer.ALIGNMENT_CENTER
 	return box
 
@@ -190,10 +189,10 @@ func _chip(p: Node, s: String, color: Color, pixel: int = 18, filled: bool = fal
 
 func _status(p: Node, state: String) -> void:
 	var d: Array = F.STATUS[state]
-	_chip(p,("●  " if state == "live" else "") + str(d[0]),_color(str(d[1])),18,state == "live")
+	_chip(p,("●  " if state == "live" else "") + str(d[0]),_color(str(d[1])),15,state == "live")
 
 func _tier_pill(p: Node,e: Dictionary) -> void:
-	_chip(p,str(F.TIER_INFO[e.tier][0]),_tier(e),18,true)
+	_chip(p,str(F.TIER_INFO[e.tier][0]),_tier(e),15,true)
 
 func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool = false, accent: Color = BLUE, height: int = 48, px: int = 20) -> Button:
 	var n := Button.new()
@@ -212,11 +211,11 @@ func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool
 	n.add_theme_color_override("font_pressed_color",accent)
 	n.add_theme_color_override("font_focus_color",INK)
 	n.add_theme_color_override("font_disabled_color",MUTED)
-	n.add_theme_stylebox_override("normal",_style(accent.lerp(BAR,0.84) if on else BAR,accent.lerp(EDGE,0.35) if on else EDGE,10,14))
-	n.add_theme_stylebox_override("hover",_style(accent.lerp(BAR,0.75),accent,10,14))
-	n.add_theme_stylebox_override("pressed",_style(accent.lerp(INSET,0.69),accent,10,14))
-	n.add_theme_stylebox_override("disabled",_style(INSET,EDGE,10,14))
-	var foc := _style(Color(0,0,0,0),accent,10,14)
+	n.add_theme_stylebox_override("normal",_style(accent.lerp(BAR,0.84) if on else BAR,accent.lerp(EDGE,0.35) if on else EDGE,8,10))
+	n.add_theme_stylebox_override("hover",_style(accent.lerp(BAR,0.75),accent,8,10))
+	n.add_theme_stylebox_override("pressed",_style(accent.lerp(INSET,0.69),accent,8,10))
+	n.add_theme_stylebox_override("disabled",_style(INSET,EDGE,8,10))
+	var foc := _style(Color(0,0,0,0),accent,8,10)
 	foc.set_border_width_all(2)
 	n.add_theme_stylebox_override("focus",foc)
 	n.pressed.connect(action)
@@ -245,15 +244,15 @@ func _team_label(id: String) -> String:
 func _team_row(p: Node, id: String, large: bool = false, shortcut: bool = false) -> HBoxContainer:
 	var row := _h(p,11)
 	var badge := _panel(row,Color("#1b2b3c"),Color("#3b526e"),8)
-	badge.custom_minimum_size = Vector2(33,33) if not large else Vector2(44,44)
+	badge.custom_minimum_size = Vector2(28,28) if not large else Vector2(44,44)
 	if id.is_empty() or id.begins_with("~"):
 		var marker := _lbl(badge,_team_label(id).left(2) if not id.is_empty() else "?",16,SKY,true)
 		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	else:
-		var i := _icon(_m(badge,4,4),Kit.crest(id,Art.logo(id)),24 if not large else 34)
+		var i := _icon(_m(badge,3,3),Kit.crest(id,Art.logo(id)),22 if not large else 34)
 		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var label := _lbl(row,id if shortcut and not id.is_empty() else _team_label(id),25 if large else 20,INK,true,true)
+	var label := _lbl(row,id if shortcut and not id.is_empty() else _team_label(id),21 if large else 17,INK,true,true)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_wide(label)
 	return row

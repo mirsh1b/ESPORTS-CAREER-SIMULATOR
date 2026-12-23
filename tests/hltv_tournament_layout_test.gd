@@ -64,7 +64,7 @@ func _layout(label: String):
 		if not child.is_visible_in_tree() or not (child.name.begins_with("Game_") or child.name.begins_with("Select_")): continue
 		var content: Control=child.get_child(0)
 		_require(child.size.x>=content.size.x and child.size.y>=content.size.y,label+" "+child.name+" "+str(content.size)+" / "+str(child.size))
-	print("HLTV ",label," width=",page.size.x," min=",page.get_combined_minimum_size().x)
+	print("HLTV ",label," size=",page.size," min=",page.get_combined_minimum_size().x)
 
 func _run():
 	root.add_child(host)
@@ -78,6 +78,8 @@ func _run():
 	var previous:={"name":"Тестовый кубок с очень длинным названием","start":31,"final_offset":1,"final_bo":3,"champion":0,"teams":[{"name":"Север"},{"name":"Lime"},{"name":"Nord"},{"name":"East"}],"finalists":[0,3],"results":[{"round":0,"a":0,"b":1,"score":"13:9","kind":"PLAYED","maps":[{"map":"NUKE","score":"13:9","scoreboard":[{"team":0,"name":"Alpha"},{"team":1,"name":"Bravo"}]}]}]}
 	var amateur:={"event":{},"archive":[previous]}
 	var s:={"player_titles":2,"player_prize":850,"next_start":38,"last_day":32,"events":[event],"archive":[]}
+	var outlook:={"tournaments":{"pro_calendar":{"version":1,"first_anchor":45},"next_start":45,"events":[]}}
+	s["ui_cup_calendar"]=Desk.Cups.calendar_preview(outlook,6)
 	var before:=s.duplicate(true)
 	host.career["link_channels"]={"registered":true}
 	host.career["tournaments"]=s
@@ -99,6 +101,8 @@ func _run():
 		var rows:=_node("TournamentCatalogList")
 		var detail:=_node("TournamentSelection")
 		_require((detail.position.x>rows.position.x)==(width>=1300),"Catalog layout")
+		_click("TournamentCatalogMore")
+		_click("CatalogPrevious")
 		var tier:=_node("TierFilter") as OptionButton
 		tier.item_selected.emit(1)
 		_require(_node("Select_T1:7:30")==null,"Only mix events")
@@ -159,6 +163,12 @@ func _run():
 		_click("FeatureBracket")
 		_require(_node("Playoff8Bracket")!=null,"Feature schedule")
 		_click("TournamentMode3")
+		_require(_node("TournamentMonth").columns==7,"Monday to Sunday")
+		_click("TournamentMonthNext")
+		_require(studio.selected_day==63,"February starts on day 63")
+		_click("TournamentDate_73")
+		_require(_node("DateMatch_pro-cup/v1/73/t3/qf/1")!=null,"Future playoff in next month")
+		_click("TournamentToday")
 		_click("TournamentDate_35")
 		await _layout("calendar")
 		_require(studio.selected_day==35,"Calendar selection")
@@ -170,6 +180,8 @@ func _run():
 		_click("TournamentMode5")
 		_click("TournamentDivision_AM")
 		await _layout("divisions")
+		if width==1940: _require(host.page_container.size.y<=930,"Divisions fit above the fold")
+		_require(_node("DivisionEditions")!=null,"Division has a draw picker")
 		_click("TierSchedule")
 		_require(_node("OpenCircuitEventDesk")!=null,"Division schedule")
 		_click("TournamentPage2")

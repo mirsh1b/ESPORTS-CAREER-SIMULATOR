@@ -30,7 +30,8 @@ static func stamp(event: Dictionary,stage: int,today: int) -> String:
 	var day:=int(dates.get(Stages[stage],0))
 	if day<=0: return StageTitles[stage]+"  ·  Дата не назначена"
 	var marker:=("Сегодня" if day==today else Calendar.weekday_text(day))+" "+Desk.date(day).left(5)
-	return "%s  ·  %s"%[marker,StageTitles[stage]]
+	var kickoff:=preload("res://scripts/pro_cup_schedule.gd").minute(event,day)
+	return "%s   %s  ·  %s"%[marker,Calendar.clock_text(kickoff),StageTitles[stage]]
 
 # The view indexes real match receipts only once for this edition. An
 # ambiguous duplicate disables score/navigation rather than picking a winner.
@@ -146,7 +147,7 @@ static func render(ui,parent: Control,event: Dictionary,slots: Array,selected: i
 			var index:=Stages.find(code)
 			if index>0:
 				labels[str(box.get("id",""))]="%s %d"%[StageTitles[index],int(box.get("slot",0))+1]
-	var grid: Control=Sheet.grid(parent,320,3,9) if selected<0 else Desk.stack(parent,8)
+	var grid: Control=Sheet.grid(parent,320,3,9) if selected<0 else Desk.stack(parent,6)
 	grid.name="Playoff8Bracket"
 	for index in range(1,Stages.size()):
 		if selected>=0 and selected!=index: continue
@@ -156,10 +157,11 @@ static func render(ui,parent: Control,event: Dictionary,slots: Array,selected: i
 		var count:=stage_slots(slots,stage)
 		col.name="CupPlayoffAnchor_"+stage
 		Desk.section(ui,col,"0%d"%index,StageTitles[index],Desk.date(int(published_dates(event).get(stage,0))),tint)
+		var tiles: Control=Sheet.grid(col,340,4,8) if selected>0 and count.size()>1 else col
 		for slot in count:
 			var match_data:=match_for(slot,usable)
 			var active: Dictionary=live.get("slots",{}).get(str(slot.get("id","")),{}) if match_data.is_empty() else {}
-			_tile(ui,col,slot,match_data if active.is_empty() else active,labels,open_team,go,not active.is_empty())
+			_tile(ui,tiles,slot,match_data if active.is_empty() else active,labels,open_team,go,not active.is_empty())
 		if count.is_empty(): Desk.copy(ui,col,"Пары ещё не опубликованы.",14,Desk.SILVER)
 
 static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dictionary,open_team: Callable,go: Callable,live: bool) -> void:

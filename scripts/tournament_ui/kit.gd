@@ -438,13 +438,15 @@ static func _ranked(e: Dictionary) -> Array:
 static func _professional(ui,body: Control,e: Dictionary,s: Dictionary,stage: int) -> void:
 	var tier:=str(e["tier"])
 	var tint:=_tier_color(tier)
-	var header:=Desk.card(body,tint,Desk.PANEL,12,true)
+	var header:=Desk.card(body,tint,Desk.PANEL,8,true)
 	header.name="TournamentEventDesk"
 	var start:=int(e.get("start",0))
-	Desk.title(ui,header,"%s  /  ВЫПУСК %d"%[tier,int(e.get("edition",0))],str(e.get("name","Турнир")),Playoffs.window(e) if _playoff(e) else Desk.span(start,start+3),tint)
-	var facts:=Sheet.flow(header,9)
+	var facts:=Sheet.flow(header,10)
+	Sheet.chip(ui,facts,"%s  ·  №%d"%[tier,int(e.get("edition",0))],tint)
+	Sheet.cell(ui,facts,str(e.get("name","Турнир")),0,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,20)
+	Sheet.cell(ui,facts,Playoffs.window(e) if _playoff(e) else Desk.span(start,start+3),0,Desk.SILVER)
 	Sheet.chip(ui,facts,"Фонд  ·  $"+Desk.Kit.grouped(int(e.get("prize",0))),tint)
-	Sheet.chip(ui,facts,"ПЛЕЙ-ОФФ" if _playoff(e) else "3 клуба   ·   BO1 → BO3",Desk.SILVER)
+	Sheet.chip(ui,facts,("Перекрёстная сетка" if e.get("cross_draw",false) else "Классическая сетка") if _playoff(e) else "3 клуба   ·   BO1 → BO3",Desk.SILVER)
 	if bool(e.get("recovery_blocked",false)):
 		Sheet.chip(ui,facts,"Итог не подтверждён",Desk.AMBER)
 	elif _map_in_progress(s,e):
@@ -623,10 +625,10 @@ static func _archive(ui,rail: Control,s: Dictionary,amateur: Dictionary,tier: St
 		return str(a.get("tier","OPEN"))<str(b.get("tier","OPEN")))
 	var history:=Desk.stack(rail,8)
 	history.name="CyberCupArchive"
-	Desk.section(ui,history,"АРХИВ","Результаты турниров","Завершённые выпуски: %d"%events.size(),Desk.GOLD)
+	Desk.section(ui,history,"АРХИВ","Итоги турниров   ·   %d"%events.size(),"",Desk.GOLD)
 	var pages:=maxi(1,ceili(float(events.size())/6.0))
 	page=clampi(page,0,pages-1)
-	var archive_rows:=Sheet.grid(history,620,2,12)
+	var archive_rows:=Sheet.grid(history,524,3,9)
 	archive_rows.name="TournamentArchiveRows"
 	for e in events.slice(page*6,page*6+6):
 		if e.has("tier"): _pro_archive(ui,archive_rows,e)

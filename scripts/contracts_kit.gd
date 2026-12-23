@@ -31,20 +31,21 @@ static func flow(parent: Control,gap: int=5) -> HFlowContainer:
 static func block(parent: Control,accent: Color=EDGE,padding: int=8,fill: Color=PAPER) -> VBoxContainer:
 	var panel:=PanelContainer.new()
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin:=Portal.surface(fill,EDGE,padding+6)
+	var skin:=Portal.surface(fill,EDGE,padding+3)
 	if accent!=EDGE:
-		skin.border_color=EDGE.lerp(accent,0.12)
+		skin.border_color=EDGE.lerp(accent,0.45)
+		skin.border_width_top=2
 	panel.add_theme_stylebox_override("panel",skin)
 	parent.add_child(panel)
 	var col:=D.column(panel)
-	col.add_theme_constant_override("separation",10)
+	col.add_theme_constant_override("separation",7)
 	return col
 
 static func line(ui,parent: Control,title: String,tint: Color=INK,px: int=14,strong: bool=false,flex: bool=false) -> Label:
 	var label: Label=ui._label("",px,tint,strong)
 	label.text=title
 	label.add_theme_font_override("font",Portal.Kit.BOLD if strong else Portal.Kit.REG)
-	if flex or px>=16: label.add_theme_font_size_override("font_size",px+4)
+	if flex or px>=16: label.add_theme_font_size_override("font_size",px+2)
 	label.add_theme_color_override("font_color",tint)
 	label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if flex:
@@ -69,9 +70,9 @@ static func button(ui,parent: Control,title: String,cb: Callable,primary: bool=f
 	var b: Button=ui._button("",cb,primary)
 	b.text=title
 	b.tooltip_text=title
-	b.add_theme_font_size_override("font_size",18)
+	b.add_theme_font_size_override("font_size",16)
 	b.add_theme_font_override("font",Portal.Kit.BOLD)
-	b.custom_minimum_size=Vector2(0,46)
+	b.custom_minimum_size=Vector2(0,38)
 	b.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var normal:=Portal.surface(Color("#72bcff") if primary else Color("#22384b"),SKY if primary else Color("#3d5870"),4)
@@ -108,13 +109,40 @@ static func tab_color(b: Button,selected: bool) -> void:
 	Portal.tab(b,selected)
 	for state in ["normal","pressed","hover","hover_pressed"]:
 		var skin:=Portal.tab_skin(selected or state in ["pressed","hover_pressed"],state in ["hover","hover_pressed"])
-		skin.content_margin_left=10
-		skin.content_margin_right=10
+		skin.content_margin_left=13
+		skin.content_margin_right=13
 		skin.content_margin_top=4
 		skin.content_margin_bottom=4
 		b.add_theme_stylebox_override(state,skin)
 	b.add_theme_color_override("font_hover_pressed_color",INK)
 	b.add_theme_color_override("font_pressed_color",INK)
+
+static func glyph(b: Button,key: String) -> void:
+	b.icon=Portal.Kit.symbol(key)
+	b.expand_icon=true
+	b.add_theme_constant_override("icon_max_width",18)
+	b.add_theme_constant_override("h_separation",7)
+	b.add_theme_color_override("icon_normal_color",DIM)
+	b.add_theme_color_override("icon_hover_color",INK)
+	b.add_theme_color_override("icon_pressed_color",SKY)
+
+static func heading(ui,parent: Control,title: String,key: String,tint: Color=SKY) -> BoxContainer:
+	var bar:=D.row(parent,true,9)
+	var icon:=Portal.Kit.icon(bar,key,0,0,21,tint)
+	icon.custom_minimum_size=Vector2(21,21)
+	icon.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	line(ui,bar,title,INK,17,true,true)
+	return bar
+
+static func figure(ui,parent: Control,title: String,value: String,tint: Color=SKY) -> VBoxContainer:
+	var box:=block(parent,EDGE,6,DEEP.lerp(tint,0.04))
+	box.add_theme_constant_override("separation",2)
+	line(ui,box,title,DIM,13,false,true)
+	line(ui,box,value,tint,19,true,true)
+	return box
+
+static func cash(amount: int) -> String:
+	return ("−" if amount<0 else "")+"$"+Portal.Kit.grouped(absi(amount))
 
 static func picker(parent: Control,titles: Array,selected: int,tip: String,cb: Callable) -> OptionButton:
 	var field:=OptionButton.new()

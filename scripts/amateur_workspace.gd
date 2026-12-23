@@ -59,7 +59,7 @@ func build() -> void:
 	ui.set_meta("contracts_amateur_section",current)
 	var promotion: Dictionary=Hub.Promotion.state(c)["offer"] if active else {}
 	var offered: bool=active and promotion.get("status","") in ["PENDING","ACCEPTED"]
-	var header:=K.block(self,K.SKY,5)
+	var header:=K.block(self,K.TEAL,5)
 	var top:=D.row(header,D.width(ui)>=580,7)
 	if D.width(ui)>=580:
 		var crest:=Hub.crest(str(club.get("name","Open Circuit Cup")))
@@ -70,7 +70,7 @@ func build() -> void:
 	var heading:=K.cell(ui,top,title,-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,17)
 	if active and club.has("origin_mix"):
 		heading.tooltip_text+="\nДо вступления: %d карт, %d побед, %d трофеев"%[int(club.get("prior_maps",0)),int(club.get("prior_wins",0)),int(club.get("prior_titles",0))]
-	if lock!="CONTRACT": K.line(ui,top,"%d / 5"%[1+members.size()],K.SKY,15,true)
+	if lock!="CONTRACT": K.line(ui,top,"Состав   %d / 5"%[1+members.size()],K.TEAL,15,true)
 	if active:
 		K.line(ui,top,"Карт: %d   ·   Побед: %d   ·   Трофеев: %d"%[int(club.get("matches",0)),int(club.get("wins",0)),int(club.get("titles",0))],K.DIM,14)
 	if offered and current!="PROMOTION": K.button(ui,top,"Предложение Т3",_choose.bind("PROMOTION"),true)
@@ -88,11 +88,12 @@ func build() -> void:
 		if not active and key in ["SCHEDULE","PROMOTION"]: continue
 		var b:=K.tab(ui,nav,str(SECTIONS[key]),_choose.bind(key),key==current)
 		b.name="AmateurView"+str(key)
+		K.glyph(b,{"TEAM":"team","INVITE":"search","MIX":"list","REPLIES":"note","CUP":"cup","SCHEDULE":"calendar","PROMOTION":"crown"}[key])
 	var notice:=str(ui.get_meta("amateur_notice",""))
 	if ui.has_meta("amateur_notice"): ui.remove_meta("amateur_notice")
 	notices=K.line(ui,self,notice,K.GOLD,14,true,true)
 	notices.visible=not notice.is_empty()
-	contents=D.column(self)
+	contents=K.block(self,K.EDGE,7) if current in ["TEAM","INVITE","MIX","REPLIES"] else D.column(self)
 	contents.add_theme_constant_override("separation",5)
 	match current:
 		"TEAM": _team()

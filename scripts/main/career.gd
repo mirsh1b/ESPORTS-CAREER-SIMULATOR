@@ -1,5 +1,7 @@
 extends Node
 
+const K=preload("res://scripts/contracts_kit.gd")
+
 const State = preload("res://scripts/main/state.gd")
 
 var scene: State
@@ -112,22 +114,36 @@ func _build_career() -> void:
 func _career_progress(parent: Control) -> void:
 	var s:=State.ContractData.state(scene.career)
 	var stages := ["UNKNOWN PLAYER","FACEIT PROSPECT","SEMI-PRO","T3 PROFESSIONAL","T2 PROFESSIONAL","T1 STAR","SCENE LEGEND"]
-	var summary: VBoxContainer = scene._card(parent, "CAREER STATUS", stages[State.ProCareer.stage(scene.career)], 0)
-	summary.add_child(scene._button("CLUB MARKET & FINANCES",Callable(scene,"_show_page").bind("MARKET"),false))
-	var authority := State.Respect.breakdown(scene.career)
-	_career_line(summary,("УВАЖЕНИЕ %.0f / 100 · %s") % [authority["score"],State.Respect.tier(float(authority["score"]),scene.ui_language)],true)
-	_career_line(summary,scene._t("REPUTATION %.0f / 100  ·  PROFESSIONALISM %.0f / 100  ·  WIN BONUSES $%d") % [float(s["reputation"]),float(s["professionalism"]),int(s["win_bonuses"])],true)
-	var career_metrics := GridContainer.new()
-	career_metrics.name="CareerFinancialReadouts"
-	career_metrics.columns=4 if State.CyberDesign.width(scene)>=740.0 else 2
-	career_metrics.add_theme_constant_override("h_separation",6)
-	career_metrics.add_theme_constant_override("v_separation",5)
-	summary.add_child(career_metrics)
-	for item in [[ "Баланс","$%d"%int(s["balance"]),State.CyberDesign.GREEN],["Заработано","$%d"%int(s["earned"]),State.CyberDesign.GOLD],["Про-карты",str(int(s["matches"])),State.CyberDesign.CYAN],["Победы",str(int(s["wins"])),State.CyberDesign.WHITE]]:
-		State.CyberDesign.metric(scene,career_metrics,str(item[0]),str(item[1]),item[2])
-	var mean := 0.0 if int(s["matches"]) == 0 else float(s["rating_sum"]) / float(s["matches"])
-	_career_line(summary, scene._t("AVERAGE RATING  %.2f   ·   T3 %d / T2 %d / T1 %d appearances") % [mean, int(s["appearances"]["T3"]), int(s["appearances"]["T2"]), int(s["appearances"]["T1"])])
-	_career_line(summary,scene._t("BEST OFFICIAL RATING %.2f · T1 TITLES %d · TRANSFER FEES $%d") % [float(s["best_rating"]),int(s["t1_titles"]),int(s["transfer_fees"])])
+	var authority:=State.Respect.breakdown(scene.career)
+	var hero:=K.block(parent,K.SKY,13)
+	var bar:=K.heading(scene,hero,scene._t(stages[State.ProCareer.stage(scene.career)]),"stats")
+	K.button(scene,bar,"Рынок клубов",Callable(scene,"_show_page").bind("MARKET"))
+	var metrics:=GridContainer.new()
+	metrics.name="CareerFinancialReadouts"
+	metrics.columns=4 if State.CyberDesign.width(scene)>=800 else 2
+	metrics.add_theme_constant_override("h_separation",8)
+	metrics.add_theme_constant_override("v_separation",8)
+	hero.add_child(metrics)
+	K.figure(scene,metrics,"Баланс",K.cash(int(s.balance)),K.TEAL)
+	K.figure(scene,metrics,"Доход за карьеру",K.cash(int(s.earned)),K.GOLD)
+	K.figure(scene,metrics,"Официальные карты",str(int(s.matches)),K.SKY)
+	K.figure(scene,metrics,"Победы",str(int(s.wins)),K.TEAL)
+	var layout:=State.CyberDesign.row(parent,State.CyberDesign.width(scene)>=890,10)
+	var standing:=K.block(layout,K.TEAL,12)
+	K.heading(scene,standing,"Репутация   ·   "+State.Respect.tier(float(authority.score),scene.ui_language),"shield",K.TEAL)
+	State.CyberDesign.meter(scene,standing,"Уважение",float(authority.score),K.TEAL)
+	State.CyberDesign.meter(scene,standing,"Репутация",float(s.reputation),K.SKY)
+	State.CyberDesign.meter(scene,standing,"Профессионализм",float(s.professionalism),K.GOLD)
+	State.CyberCareer._value(scene,standing,"Бонусы за победы",K.cash(int(s.win_bonuses)),K.TEAL)
+	State.CyberCareer._value(scene,standing,"Сумма трансферов",K.cash(int(s.transfer_fees)),K.GOLD)
+	var record:=K.block(layout,K.GOLD,12)
+	K.heading(scene,record,"Выступления за клуб","cup",K.GOLD)
+	var mean:="—" if int(s.matches)==0 else ("%.2f"%(float(s.rating_sum)/float(s.matches))).replace(".",",")
+	State.CyberCareer._value(scene,record,"Средний рейтинг",mean,K.SKY)
+	State.CyberCareer._value(scene,record,"Лучший рейтинг",("%.2f"%float(s.best_rating)).replace(".",",") if int(s.matches)>0 else "—",K.TEAL)
+	State.CyberCareer._value(scene,record,"Титулы T1",str(int(s.t1_titles)),K.GOLD)
+	var tiers:=State.CyberDesign.row(record,true,6)
+	for key in ["T3","T2","T1"]: K.figure(scene,tiers,"Карты "+key,str(int(s.appearances[key])))
 
 func _open_role_choice(required: bool = false) -> void:
 	if is_instance_valid(scene.role_choice_window) or scene.match_busy or scene.activity_busy or scene.planner_running:
@@ -230,7 +246,8 @@ func _career_condition(parent: Control) -> void:
 	var form := State.Form.ensure(scene.career)
 	var phase := str(d["phase"])
 	var tint := State.CyberDesign.RED if phase=="CAREER CRISIS" else (State.CyberDesign.GREEN if phase=="BREAKTHROUGH" else State.CyberDesign.PINK)
-	var card := State.CyberDesign.accent_card(scene,parent,"DYNAMIC CAREER","",tint)
+	var card:=K.block(parent,tint,12)
+	K.heading(scene,card,"Форма игрока","stats",tint)
 	card.name = "CyberDynamicCareer"
 	card.add_child(scene._badge(scene._t(phase),State.CyberDesign.ALT,tint))
 	State.CyberDesign.meter(scene,card,"MOTIVATION",float(d["motivation"]),State.CyberDesign.PINK)
@@ -241,7 +258,7 @@ func _career_condition(parent: Control) -> void:
 	State.CyberDesign.metric(scene,counts,"CRISES",str(int(d["crises"])),State.CyberDesign.RED)
 	State.CyberDesign.metric(scene,counts,"COMEBACKS",str(int(d["comebacks"])),State.CyberDesign.VIOLET)
 	State.CyberDesign.separator(card)
-	card.add_child(scene._label("CAREER TIMELINE",13,State.CyberDesign.PINK,true))
+	K.heading(scene,card,"Последние события","clock")
 	var timeline := card
 	for index in range(mini(4,d["events"].size())):
 		var entry: Dictionary = d["events"][index]
@@ -252,7 +269,11 @@ func _career_condition(parent: Control) -> void:
 func _career_goals(goal_parent: Control) -> void:
 	var d:=State.DynamicCareer.state(scene.career)
 	var ps:=State.ContractData.state(scene.career)
-	var goals := State.CyberDesign.accent_card(scene,goal_parent,"PERSONAL GOAL","",State.CyberDesign.VIOLET)
+	var goals:=K.block(goal_parent,State.CyberDesign.VIOLET,12)
+	K.heading(scene,goals,"Личная цель","crown",K.GOLD)
+	var summary:=State.CyberDesign.row(goals,true,8)
+	K.figure(scene,summary,"Выполнено",str(int(d.completed)),K.TEAL)
+	K.figure(scene,summary,"Пропущено",str(int(d.failed)),K.ROSE)
 	goals.name = "CyberPersonalGoal"
 	var goal: Dictionary = d["goal"]
 	if goal.get("status","")=="ACTIVE":
@@ -269,7 +290,10 @@ func _career_goals(goal_parent: Control) -> void:
 		if not goal.is_empty():
 			_career_line(goals,"%s · %s" % [scene._t(str(goal.get("kind",""))),scene._t(str(goal.get("status","")))])
 		_career_line(goals,scene._t("CHOOSE A 14-DAY GOAL"))
-		var actions := HFlowContainer.new()
+		var actions:=GridContainer.new()
+		actions.columns=2 if State.CyberDesign.width(scene)>=1020 else 1
+		actions.add_theme_constant_override("h_separation",9)
+		actions.add_theme_constant_override("v_separation",7)
 		goals.add_child(actions)
 		for kind in State.DynamicCareer.GOALS:
 			if kind=="PRO FORM" and ps["contract"].is_empty() and ps["trial"].is_empty():
@@ -277,23 +301,30 @@ func _career_goals(goal_parent: Control) -> void:
 			if kind=="COMEBACK" and d["phase"]!="CAREER CRISIS" and int(ps["bench_since"])==0 and int(d["released_day"])==0:
 				continue
 			_career_button(actions,scene._t(str(State.DynamicCareer.GOAL_DESCRIPTIONS[kind])),"dynamic_goal",str(kind))
-	_career_line(goals,"%s: %d · %s: %d" % [scene._t("GOAL COMPLETED"),d["completed"],scene._t("GOAL MISSED"),d["failed"]])
+			var choice:=actions.get_child(-1) as Button
+			choice.custom_minimum_size.y=50
+			choice.alignment=HORIZONTAL_ALIGNMENT_LEFT
+			choice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			choice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			K.glyph(choice,"chev")
 
 func _career_transfer(transfer_parent: Control) -> void:
 	var d:=State.DynamicCareer.state(scene.career)
 	var ps:=State.ContractData.state(scene.career)
-	var transfer := State.CyberDesign.accent_card(scene,transfer_parent,"TRANSFER REQUEST")
+	var transfer:=K.block(transfer_parent,K.GOLD,12)
+	K.heading(scene,transfer,"Запрос на переход","market",K.GOLD)
 	transfer.name = "CyberTransferRequest"
 	var request: Dictionary = d["request"]
 	if not request.is_empty():
 		transfer.add_child(scene._badge(scene._t(str(request.get("status",""))),State.CyberDesign.ALT,State.CyberDesign.GREEN if request.get("status","")=="APPROVED" else State.CyberDesign.VIOLET))
 		if request.get("status","")=="PENDING":
-			_career_line(transfer,"%s %d" % [scene._t("DECISION DAY"),request["decision_day"]])
+			State.CyberCareer._value(scene,transfer,"Решение клуба",State.Calendar.date_text(int(request.decision_day)),K.GOLD)
 		elif request.get("status","")=="APPROVED":
 			var reduced := State.DynamicCareer.transfer_fee(scene.career)
 			var original := int(ps["contract"].get("buyout",0))
 			_career_line(transfer,State.CyberCareer.loc(scene,"Club is accepting offers.","Клуб готов рассматривать предложения."),true)
-			_career_line(transfer,"%s $%d · %s %d" % [scene._t("REDUCED BUYOUT"),reduced,scene._t("DAY"),request["expires"]])
+			State.CyberCareer._value(scene,transfer,"Сниженный выкуп",K.cash(reduced),K.TEAL)
+			State.CyberCareer._value(scene,transfer,"Действует до",State.Calendar.date_text(int(request.expires)),K.GOLD)
 			if original>0:
 				transfer.add_child(scene._label("$%d → $%d · −%d%%" % [original,reduced,roundi(100.0*(1.0-float(reduced)/float(original)))],15,State.CyberDesign.GREEN,true))
 		if request.get("status","") in ["PENDING","APPROVED"]:

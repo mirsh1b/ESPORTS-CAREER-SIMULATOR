@@ -105,11 +105,18 @@ static func _register(ui,day: int,room: String) -> void:
 	if Circuit.Ballot.apply(ui.career,day,room): refresh(ui,"Заявка отправлена. Подтверждение придёт в чат микса.")
 	else: refresh(ui,"Условия изменились. Проверь состав и срок заявки.")
 
+static func _open_month(ui) -> void:
+	ui.set_meta("hltv_tours_calendar_day",int(ui.career.day))
+	ui.set_meta("hltv_tours_mode",3)
+	ui.set_meta("TournamentWorkspace",0)
+	ui._open_career_page("TOURNAMENTS")
+
 static func build_circuit(ui,parent: Control,_locked: bool) -> void:
 	var c: Dictionary=ui.career
 	var panel:=K.block(parent,K.SKY)
 	var head:=D.row(panel,D.width(ui)>=710,6)
-	K.line(ui,head,"Турниры миксов",K.INK,17,true,true)
+	K.heading(ui,head,"Турниры миксов","cup",K.TEAL)
+	K.button(ui,head,"Календарь турниров",_open_month.bind(ui))
 	var s:=Circuit.state(c)
 	var e:=Circuit.current(c)
 	var room:=Circuit.Ballot.Groups.team_key(c)
@@ -118,10 +125,15 @@ static func build_circuit(ui,parent: Control,_locked: bool) -> void:
 	else: K.line(ui,panel,"Для участия собери пятёрку или вступи в микс.",K.GOLD,14,true,true)
 	K.line(ui,panel,"Заявки до 22:00 накануне. Полуфиналы и финал в разные дни в 18:00. Формат финала зависит от кубка.",K.DIM,14,false,true)
 	if s.archive.is_empty(): K.line(ui,panel,"Первый розыгрыш только для ROOKIE.",K.GOLD,14,true,true)
+	var cups:=D.row(panel,D.width(ui)>=1050,9)
 	for day in Circuit.Format.upcoming(c):
-		var row:=D.row(panel,D.width(ui)>=760,6)
+		var draw:=Circuit.Format.edition(day)
+		var row:=K.block(cups,K.TEAL if draw.final_bo==3 else K.GOLD,9,K.DEEP)
 		var choice:=Circuit.Ballot.decision(c,day)
-		K.line(ui,row,Circuit.Ballot.description(day),K.INK,14,false,true)
+		K.line(ui,row,str(draw.name),K.INK,17,true,true)
+		K.line(ui,row,"%s   ·   18:00   ·   BO1"%Calendar.date_text(day),K.DIM,14,false,true)
+		K.line(ui,row,"Финал   ·   %s   ·   BO%d"%[Calendar.date_text(day+1),draw.final_bo],K.SKY,14,true,true)
+		K.line(ui,row,K.cash(int(draw.prize))+" каждому победителю",K.TEAL,14,true,true)
 		var status:=str(choice.get("status",""))
 		if status.is_empty() and Circuit.Ballot.captain(c)=="you":
 			var reason:=Circuit.Ballot.entry_reason(c,day)
@@ -459,7 +471,7 @@ static func build_team_life(ui,parent: Control,key: String,own: bool) -> void:
 	var stats:=TeamLife.summary(c,key)
 	var summary:="Тренировки: %d   ·   Праки: %d   ·   Пропуски: %d"%[int(stats.get("training",0)),int(stats.get("scrims",0)),int(stats.get("missed",0))]
 	var head:=D.row(panel,D.width(ui)>=610)
-	K.line(ui,head,"Сегодня",K.INK,16,true)
+	K.heading(ui,head,"Сегодня   ·   "+Calendar.date_text(int(c.day)),"calendar")
 	K.line(ui,head,summary,K.DIM,14,false,true)
 	K.button(ui,head,"Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"))
 	var appointments:=TeamLife.day_sessions(c,key,int(c["day"]))
@@ -504,6 +516,7 @@ static func build_promotion(ui,parent: Control,locked: bool) -> void:
 	var c: Dictionary=ui.career
 	var panel:=K.block(parent,K.SKY)
 	panel.name="TeamPromotionPanel"
+	K.heading(ui,panel,"Выход в Т3","crown",K.GOLD)
 	var offer: Dictionary=Promotion.state(c)["offer"]
 	var status:=str(offer.get("status",""))
 	var active_offer: bool=status in ["PENDING","ACCEPTED"]

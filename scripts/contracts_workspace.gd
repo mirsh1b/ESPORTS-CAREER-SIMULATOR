@@ -34,8 +34,10 @@ func setup(host) -> void:
 	add_theme_constant_override("separation",6)
 	current=str(ui.get_meta("cyber_career_tab","DYNAMICS"))
 	if not current in C.TABS: current="DYNAMICS"
-	var header:=D.row(self,D.width(ui)>=1980,24)
-	D.Portal.heading(header,"Контракты",D.width(ui)<1980)
+	var header:=D.row(self,D.width(ui)>=1260,14)
+	var label:=D.Portal.heading(header,"Контракты",true)
+	label.custom_minimum_size.y=44
+	label.add_theme_font_size_override("font_size",27)
 	bar=C.tabs(ui,header,current,_select)
 	bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	body=D.column(self)
@@ -78,6 +80,7 @@ func _render() -> void:
 	# Completing a successful trial may create the corresponding dated
 	# contract and sync mail. Preserve that boundary even on another tab.
 	var offers:=P.offers(c)
+	_identity(s,offers)
 	_link_requirement(c,offers)
 	match current:
 		"DYNAMICS": _contracts(s,offers)
@@ -89,11 +92,48 @@ func _render() -> void:
 			var progress:=D.column(body)
 			progress.name="CareerProgressGroup"
 			ui._career_progress(progress)
-			_scouts(progress)
+			K.button(ui,progress,"Проверить требования клубов  ›",_view.bind(2))
 		"HONORS": C.honors_panel(ui,body)
 		"HISTORY": _history(s)
 		"MUSEUM": C.museum_panel(ui,body)
 	revision=_revision()
+
+func _identity(s: Dictionary,offers: Array) -> void:
+	var c: Dictionary=ui.career
+	var deal: Dictionary=s.contract
+	var trial: Dictionary=s.trial
+	var pro:=not deal.is_empty()
+	var active_trial:=not trial.is_empty() and not bool(trial.get("offer",false))
+	var tag:=str(deal.get("tag",trial.get("tag","")))
+	var identity:=D.Portal.hero_body(body,["INFERNO","ANUBIS","NUKE","MIRAGE","ANCIENT","DUST2"][C.TABS.find(current)],12)
+	identity.name="ContractIdentity"
+	var bar:=D.row(identity,D.width(ui)>=820,14)
+	var badge:=D.row(bar,true,12)
+	badge.size_flags_stretch_ratio=1.6
+	if not tag.is_empty():
+		badge.add_child(C.Art.view(C.Art.logo(tag),Vector2(48,48)))
+	else:
+		var avatar:=D.Portal.Kit.icon(badge,"shield",0,0,39,K.SKY)
+		avatar.custom_minimum_size=Vector2(39,39)
+		avatar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var info:=D.column(badge)
+	info.add_theme_constant_override("separation",1)
+	var status:="Свободный агент"
+	if pro: status=Names.club_display_name(tag)+"   ·   "+str(deal.get("tier",""))+("   ·   Запас" if int(s.bench_since)>0 else "   ·   Основа")
+	elif active_trial: status="Просмотр   ·   "+Names.club_display_name(tag)
+	elif P.AmateurRoster.active(c): status="Микс   ·   "+str(s.amateur.get("name",""))
+	K.cell(ui,info,str(c.get("player_name","Игрок")),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,21)
+	K.cell(ui,info,status,-1,K.TEAL if pro else K.SKY,true,HORIZONTAL_ALIGNMENT_LEFT,15)
+	var stats:=D.row(bar,true,20)
+	stats.size_flags_stretch_ratio=2.5
+	var entries:=[["Дата",Dates.date_text(int(c.day)),K.INK],["Баланс",K.cash(int(s.balance)),K.TEAL]]
+	if pro: entries.append(["До конца договора","%d дн."%maxi(0,int(deal.end)-int(c.day)),K.GOLD])
+	else: entries.append(["Предложения",str(offers.size()+s.invitations.size()),K.GOLD])
+	for item in entries:
+		var col:=D.column(stats)
+		col.add_theme_constant_override("separation",1)
+		K.cell(ui,col,item[0],-1,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT,14)
+		K.cell(ui,col,item[1],-1,item[2],true,HORIZONTAL_ALIGNMENT_RIGHT,17)
 
 func _link_requirement(c: Dictionary,offers: Array) -> void:
 	var member:=Links.pro_member(c,"you")
@@ -120,32 +160,16 @@ func _contracts(s: Dictionary,offers: Array) -> void:
 	if index==5 and deal.is_empty():
 		index=0
 		ui.set_meta("CareerDynamicsViews",0)
-	var wide:=D.width(ui)>=1870
-	var layout:=D.row(body,wide,24)
-	var nav:BoxContainer=D.column(layout) if wide else D.row(layout,false,6)
-	nav.add_theme_constant_override("separation",8)
-	if wide:
-		nav.custom_minimum_size.x=clampf(D.width(ui)*0.20,328,520)
-		nav.size_flags_horizontal=Control.SIZE_FILL
-	var detail:=D.column(layout)
+	var nav:=K.flow(body,6)
 	nav.name="CareerDynamicsViewsTabs"
 	for i in range(VIEWS.size()):
 		if i==5 and deal.is_empty(): continue
 		var title:=str(VIEWS[i])+("   ·   "+str(count) if i==1 else "")
 		var b:=K.tab(ui,nav,title,_view.bind(i),i==index)
 		b.name="CareerDynamicsViewsTab"+str(i)
-		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		b.custom_minimum_size.y=66 if wide else 44
-		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size",22 if wide else 18)
-	if wide and not deal.is_empty():
-		var tag:=str(deal.tag)
-		var summary:=D.Portal.hero_body(nav,"INFERNO",18)
-		var club_line:=D.row(summary,true,15)
-		club_line.add_child(preload("res://scripts/visual_assets.gd").view(preload("res://scripts/visual_assets.gd").logo(tag),Vector2(78,78)))
-		K.cell(ui,club_line,Names.club_display_name(tag),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,23)
-		var jump:=K.button(ui,summary,"Мой состав",Callable(ui,"_show_page").bind("ROSTER"))
-		jump.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y=36
+		K.glyph(b,["paper","note","search","stats","market","coach"][i])
+	var detail:=D.column(body)
 	match index:
 		0: _overview(detail,s,count)
 		1:
@@ -168,15 +192,15 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 	var c: Dictionary=ui.career
 	var deal: Dictionary=s["contract"]
 	var wide:=D.width(ui)>=850
-	var group:=D.row(detail,wide,22)
+	var group:=D.row(detail,wide,12)
 	group.name="CareerDynamicsGroup"
-	var club:=K.block(group,K.SKY,20)
-	club.add_theme_constant_override("separation",15)
+	var club:=K.block(group,K.SKY,12)
+	club.add_theme_constant_override("separation",10)
 	club.name="CyberContract"
 	if deal.is_empty():
 		var own_team:=P.AmateurRoster.active(c)
 		var trial: Dictionary=s["trial"]
-		K.line(ui,club,"Без профессионального контракта",K.INK,17,true,true)
+		K.heading(ui,club,"Путь в клуб","shield")
 		var stats:="%d ELO    ·    %d матчей на основном FACEIT"%[int(Accounts.primary(c,"elo",0)),int(Accounts.primary(c,"matches",0))] if Accounts.has_account(c) else "Пока нет аккаунта FACEIT"
 		K.line(ui,club,stats,K.SKY,14,true,true)
 		if not trial.is_empty() and not bool(trial.get("offer",false)):
@@ -194,6 +218,7 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 		var benched:=int(s["bench_since"])>0
 		var nav:=K.flow(club)
 		K.button(ui,nav,"Клуб",Callable(ui,"_open_club_page").bind(tag))
+		K.button(ui,nav,"Мой состав",Callable(ui,"_show_page").bind("ROSTER"))
 		K.button(ui,nav,"Состав и штаб",_view.bind(5))
 		if benched:
 			K.button(ui,nav,"Тренировки",Callable(ui,"_show_page").bind("TRAINING"),true)
@@ -245,12 +270,15 @@ func _club(detail: Control,s: Dictionary,deal: Dictionary) -> void:
 	var lookup:=Market.lineup_context(c,true)
 	var starters:=Market.lineup(c,tag,int(s["bench_since"])==0,Callable(),lookup,true)
 	preload("res://scripts/club_staff_ui.gd").bar(parent,tag)
-	if D.width(ui)>=2200:
+	if D.width(ui)>=1720:
 		Five.cards(ui,parent,starters,true,false)
 	else:
-		Five.build(ui,parent,starters,D.width(ui)*0.75,Callable(),Callable(),true)
+		Five.build(ui,parent,starters,D.width(ui)-42,Callable(),Callable(),true)
 	var data: Dictionary=lookup["clubs"].get(tag,{})
-	K.line(ui,parent,"Бюджет: $%d   ·   Зарплаты: $%d / день"%[int(data.get("cash",0)),Market.wage_bill(c,tag)],K.DIM,14,false,true)
+	var totals:=D.row(parent,true,8)
+	K.figure(ui,totals,"Бюджет клуба",K.cash(int(data.get("cash",0))),K.TEAL)
+	K.figure(ui,totals,"Зарплаты за день",K.cash(Market.wage_bill(c,tag)),K.GOLD)
+	K.figure(ui,totals,"Отношения с тренером","%d%%"%int(s.coach_relation),K.SKY)
 	# Present the actual club roster, not the selector's private score or
 	# the order of its shortlist. Being on the same role is not a forecast.
 	var role:=Five.Role.preferred(c)
@@ -289,7 +317,10 @@ func _history(s: Dictionary) -> void:
 	pane.name="CareerHistoryGroup"
 	var history_nav:=K.flow(pane)
 	for index in range(HISTORY.size()):
-		K.tab(ui,history_nav,str(HISTORY[index]),_pick_history.bind(index,0),index==history_index)
+		var log: Array=s[["history","events","transfer_history"][index]]
+		var tab:=K.tab(ui,history_nav,"%s   ·   %d"%[HISTORY[index],log.size()],_pick_history.bind(index,0),index==history_index)
+		tab.name="CareerHistoryTab%d"%index
+		K.glyph(tab,["stats","clock","market"][index])
 	var rows:=K.block(pane)
 	rows.name=["CareerResultsGroup","CareerTimelineGroup","CareerTransferHistoryGroup"][history_index]
 	var chunk:=K.page_size(ui,D.width(ui)<670)
@@ -299,19 +330,20 @@ func _history(s: Dictionary) -> void:
 	var titles:=["Официальные карты и просмотры","Лента карьеры","Завершённые трансферы"]
 	K.line(ui,controls,"%s   ·   %d"%[titles[history_index],collection.size()],K.SKY,15,true,true)
 	if pages>1: K.pager(ui,controls,page,pages,_history_page)
-	if collection.is_empty(): K.line(ui,rows,"Пока нет записей.",K.DIM)
+	if collection.is_empty():
+		K.line(ui,rows,["Здесь появятся карты просмотров и официальных встреч.","Здесь сохраняются события карьеры.","После перехода здесь появятся оба клуба и сумма сделки."][history_index],K.DIM,15,false,true)
 	for i in range(page*chunk,mini(collection.size(),(page+1)*chunk)):
 		var entry: Variant=collection[i]
 		if history_index==1:
 			K.line(ui,Five.table_row(rows,i),K.UI.event_text(str(entry),ui.ui_language),K.INK,14,false,true)
 		elif entry is Dictionary:
-			if history_index==0: C.result_row(ui,rows,entry)
+			if history_index==0: C.result_row(ui,rows,entry,i)
 			else:
 				var item:=Five.table_row(rows,i)
 				var day:=int(entry.get("day",0))
 				K.cell(ui,item,Dates.date_text(day) if day>0 else "—",94,K.DIM)
 				K.line(ui,item,"%s   →   %s"%[Names.club_display_name(str(entry.get("from","—"))),Names.club_display_name(str(entry.get("to","—")))],K.INK,14,true,true)
-				K.cell(ui,item,"$%d"%int(entry.get("fee",0)),83,K.TEAL,true,HORIZONTAL_ALIGNMENT_RIGHT)
+				K.cell(ui,item,K.cash(int(entry.get("fee",0))),125,K.TEAL,true,HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _pick_history(index: int,page: int) -> void:
 	ui.set_meta("career_history_view",index)

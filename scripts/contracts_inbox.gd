@@ -82,7 +82,11 @@ func _build() -> void:
 		ui.set_meta("career_open_offer",mail_target)
 		mail_target=""
 	if rows.is_empty():
-		K.line(ui,desk,"Команды пока не прислали предложений." if all_count==0 else "В этом разделе нет предложений. Выбери «Все».",K.DIM,15,false,true)
+		var empty:=K.block(desk,K.SKY,15)
+		K.heading(ui,empty,"Предложений пока нет","paper")
+		K.line(ui,empty,"Здесь будут приглашения на просмотр и условия контрактов." if all_count==0 else "В этом разделе нет предложений.",K.DIM,15,false,true)
+		if all_count>0: K.button(ui,empty,"Все предложения",_filter.bind("ALL"))
+		else: K.button(ui,empty,"Агент и переход",manager)
 	else:
 		var found:=false
 		for row in rows:
@@ -108,10 +112,11 @@ func _render(s: Dictionary) -> void:
 	K.clear(desk)
 	trial_map=null
 	trial_reason=null
-	var wide:=D.width(ui)>=970.0
-	var split:=D.row(desk,wide,18)
+	var wide:=D.width(ui)>=1100.0
+	var split:=D.row(desk,wide,10)
 	var left:=K.block(split,K.EDGE,7)
 	var right:=K.block(split,K.SKY,7)
+	right.get_parent().size_flags_stretch_ratio=1.45
 	var current: Dictionary=rows[0]
 	var index:=0
 	for i in range(rows.size()):
@@ -123,16 +128,17 @@ func _render(s: Dictionary) -> void:
 	var page:=floori(float(index)/limit)
 	var pages:=ceili(float(rows.size())/limit)
 	var header:=D.row(left,true,6)
-	K.line(ui,header,"По сроку ответа",K.DIM,14,true,true)
+	K.heading(ui,header,"Ближайшие сроки ответа","clock",K.GOLD)
 	if pages>1: K.pager(ui,header,page,pages,_switch_page.bind(limit))
 	for i in range(page*limit,mini(rows.size(),(page+1)*limit)):
 		var slot_data: Dictionary=rows[i]["data"]
 		var slot_kind:=str(rows[i]["kind"])
 		var slot_tag:=str(slot_data["tag"])
 		var summary:="Идёт просмотр" if slot_kind=="ACTIVE" else "Просмотр"
-		if slot_kind=="OFFER": summary="$%d / нед."%(int(slot_data.get("daily",0))*7)
+		if slot_kind=="OFFER": summary=K.cash(int(slot_data.get("daily",0))*7)+" / нед."
 		var bar:=Five.table_row(left,i,i==index)
 		var b:=K.button(ui,bar,Names.club_display_name(slot_tag),_pick.bind(str(rows[i]["key"])))
+		b.name="CareerChoice%d"%i
 		b.icon=Art.logo(slot_tag)
 		b.expand_icon=true
 		b.add_theme_constant_override("icon_max_width",21)
@@ -141,7 +147,7 @@ func _render(s: Dictionary) -> void:
 		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		b.tooltip_text+=" · "+summary+" · срок "+Dates.date_text(int(slot_data.get("expires",0)))
-		if D.width(ui)>465: K.cell(ui,bar,summary,120,K.INK)
+		if D.width(ui)>465: K.cell(ui,bar,summary,137,K.INK)
 		var remaining:=int(slot_data.get("expires",0))-day
 		K.cell(ui,bar,"%d дн."%maxi(0,remaining),62,K.GOLD if remaining<=2 else K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	var data: Dictionary=current["data"]
@@ -164,7 +170,10 @@ func _render(s: Dictionary) -> void:
 		if kind=="ACTIVE":
 			var count:=int(data.get("games",0))
 			var rating:="%.2f"%(float(data.get("rating_sum",0.0))/count) if count>0 else "—"
-			K.line(ui,right,"Карты: %d / 3    ·    Средний рейтинг: %s"%[count,rating],K.SKY,15,true,true)
+			var stats:=D.row(right,true,8)
+			K.figure(ui,stats,"Сыграно карт","%d / 3"%count)
+			K.figure(ui,stats,"Средний рейтинг",rating,K.TEAL)
+			right.add_child(ui._progress(100.0*count/3.0,K.SKY))
 			ui._career_button(right,"PLAY TRIAL MAP","trial_match","",true)
 			trial_map=right.get_child(-1) as Button
 			trial_reason=K.line(ui,right,"",K.GOLD,14,false,true)

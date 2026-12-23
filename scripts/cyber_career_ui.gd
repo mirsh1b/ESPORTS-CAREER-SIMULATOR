@@ -25,11 +25,12 @@ const K=preload("res://scripts/contracts_kit.gd")
 static func tabs(ui,parent: Control,selected: String,cb: Callable) -> HFlowContainer:
 	var bar:=K.flow(parent,4)
 	bar.name="CyberCareerTabs"
-	var captions:=["Контракт и трансферы","Любительская сцена","Прогресс и репутация","Достижения","История карьеры","Музей"]
+	var captions:=["Договоры","Миксы","Прогресс","Достижения","История","Музей"]
 	for i in range(TABS.size()):
 		var key:=str(TABS[i])
 		var b:=K.tab(ui,bar,str(captions[i]),cb.bind(key),key==selected)
 		b.name="CareerTab"+key
+		K.glyph(b,["paper","team","stats","cup","clock","crown"][i])
 		b.set_meta("career_tab",key)
 	return bar
 
@@ -37,22 +38,25 @@ static func frame(body: Control) -> Control:
 	return body.get_parent().get_parent() as Control
 
 static func honors_panel(ui,parent: Control) -> void:
-	var honors := Design.accent_card(ui,parent,"ДОСТИЖЕНИЯ КАРЬЕРЫ","",Design.GOLD)
-	frame(honors).name = "CareerHonorsGroup"
+	var honors:=K.block(parent,K.GOLD,14)
+	honors.name="CareerHonorsGroup"
+	var bar:=K.heading(ui,honors,"Титулы и личные награды","cup",K.GOLD)
+	K.button(ui,bar,"Все награды  ›",Callable(ui,"_show_page").bind("AWARDS"),true)
 	var own := Awards.honors(ui.career,"you")
 	var metrics := GridContainer.new()
 	metrics.columns = 2 if Design.width(ui)<740.0 else 4
+	metrics.add_theme_constant_override("h_separation",10)
 	honors.add_child(metrics)
-	Design.metric(ui,metrics,"MVP",str(own.get("mvps",0)),Design.GOLD)
-	Design.metric(ui,metrics,"Титулы",str(own.get("titles",0)),Design.CYAN)
-	Design.metric(ui,metrics,"Топ-20",str(own.get("top20",0)),Design.PINK)
-	Design.metric(ui,metrics,"Игрок года",str(own.get("number_one",0)),Design.VIOLET)
+	K.figure(ui,metrics,"MVP",str(own.get("mvps",0)),Design.GOLD)
+	K.figure(ui,metrics,"Титулы",str(own.get("titles",0)),Design.CYAN)
+	K.figure(ui,metrics,"Топ-20",str(own.get("top20",0)),Design.PINK)
+	K.figure(ui,metrics,"Игрок года",str(own.get("number_one",0)),Design.VIOLET)
 	AwardsUI.profile(ui,honors,"you")
-	honors.add_child(ui._button("ОТКРЫТЬ НАГРАДЫ",Callable(ui,"_show_page").bind("AWARDS"),true))
 
 static func museum_panel(ui,parent: Control) -> void:
-	var museum := Design.accent_card(ui,parent,"МУЗЕЙ КАРЬЕРЫ","",Design.GOLD)
-	frame(museum).name = "CareerMuseumGroup"
+	var museum:=K.block(parent,K.GOLD,12)
+	museum.name="CareerMuseumGroup"
+	K.heading(ui,museum,"Памятные события","crown",K.GOLD)
 	_museum(ui,museum)
 
 static func referral(ui,parent: Control,entry: Dictionary) -> void:
@@ -161,17 +165,36 @@ static func scout_grid(ui,parent: Control,reports: Array) -> void:
 	cases.custom_minimum_size.y=36
 	cases.clip_text=true
 	parent.add_child(cases)
-	var layout:=Design.row(parent,Design.width(ui)>=1280,12)
+	var wide:=Design.width(ui)>=1260
+	var layout:=Design.row(parent,wide,10)
+	var picker:=K.flow(layout) if not wide else null
+	var cards: Array[Control]=[]
+	var tabs: Array[Button]=[]
+	var active:=clampi(int(ui.get_meta("scout_tier",0)),0,2)
 	for i in range(3):
-		scouting(ui,layout,"T%d"%(3-i),reports[i])
+		var tier:="T%d"%(3-i)
+		scouting(ui,layout,tier,reports[i])
+		if wide: continue
+		var panel:=layout.get_child(-1) as Control
+		panel.visible=i==active
+		cards.append(panel)
+		var select:=func():
+			ui.set_meta("scout_tier",i)
+			for j in cards.size():
+				cards[j].visible=i==j
+				K.tab_color(tabs[j],i==j)
+		var b:=K.tab(ui,picker,tier+("   ·   Допуск" if reports[i].eligible else "   ·   Требования"),select,i==active)
+		b.name="ScoutTier"+tier
+		tabs.append(b)
 
 static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void:
 	var eligible := bool(report["eligible"])
 	var score := float(report["score"])
 	var minimum := float(report["minimum"])
-	var card:=Design.Portal.section(ui,parent,"")
 	var idx:=["T3","T2","T1"].find(tier)
-	Design.Portal.banner(ui,card,tier+"   /   "+preload("res://scripts/tournaments.gd").TITLES[idx],"Условия допуска",["SCENE","CLUBS","ROSTER"][idx])
+	var tint: Color=[K.SKY,Design.VIOLET,K.GOLD][idx]
+	var card:=K.block(parent,tint,10)
+	K.heading(ui,card,tier+"   ·   "+["Клубный этап","Сильные составы","Высший дивизион"][idx],"shield",tint)
 	card.name="ScoutReport_"+tier
 	var header := Design.row(card,true,4)
 	var score_label: Label=ui._label("%.1f / %.1f"%[score,minimum],19,Design.WHITE,true)
@@ -203,6 +226,7 @@ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void
 	details.name="ScoutFactors_"+tier
 	details.visible=false
 	var toggle: Button=ui._button("Показать факторы",func(): details.visible=not details.visible,false)
+	toggle.pressed.connect(func(): toggle.text="Скрыть факторы" if details.visible else "Показать факторы")
 	toggle.name="ScoutToggle_"+tier
 	card.add_child(toggle)
 	card.add_child(details)
@@ -222,9 +246,10 @@ static func contract(ui, parent: Control, deal: Dictionary, s: Dictionary, day: 
 	referral(ui,parent,deal)
 	Design.separator(parent)
 	_value(ui,parent,"Контракт до","%s   ·   %d дн."%[preload("res://scripts/career_calendar.gd").date_text(int(deal["end"])),maxi(0,int(deal["end"])-day)])
-	_value(ui,parent,"Зарплата в неделю","$%d" % (int(deal["daily"])*7),Design.WHITE)
-	_value(ui,parent,"Бонус за выигранную карту","$%d" % int(deal.get("win_bonus",0)),Design.GREEN)
-	_value(ui,parent,"Выкуп","$%d" % int(deal["buyout"]),Design.GOLD)
+	var terms:=Design.row(parent,true,6)
+	K.figure(ui,terms,"В неделю",K.cash(int(deal.daily)*7),K.INK)
+	K.figure(ui,terms,"За победу",K.cash(int(deal.get("win_bonus",0))),K.TEAL)
+	K.figure(ui,terms,"Выкуп",K.cash(int(deal.buyout)),K.GOLD)
 	if int(deal.get("agent_fee",0))>0:
 		_value(ui,parent,"Комиссия агента","%s · %d%%" % [str(deal.get("agent_name","")),int(deal["agent_fee"])],Design.GOLD)
 		_value(ui,parent,"Зарплата на руки / нед. ≈","$%d" % floori(float(deal["daily"])*7.0*(1.0-float(deal["agent_fee"])/100.0)),Design.GREEN)
@@ -238,11 +263,11 @@ static func contract(ui, parent: Control, deal: Dictionary, s: Dictionary, day: 
 
 static func _value(ui,parent: Control,title: String,value: String,tint: Color = Design.WHITE) -> void:
 	var row := Design.row(parent,true,5)
-	var heading: Label = ui._label(title,12,Design.MUTED,false)
+	var heading: Label = ui._label(title,15,K.DIM,false)
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	row.add_child(heading)
-	var number: Label = ui._label(value,12,tint,true)
+	var number: Label = ui._label(value,15,tint,true)
 	number.size_flags_horizontal = Control.SIZE_FILL
 	number.autowrap_mode = TextServer.AUTOWRAP_OFF if value.length()<=18 else TextServer.AUTOWRAP_WORD_SMART
 	number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -259,10 +284,16 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 	info.add_child(title)
 	info.add_child(ui._badge("КОНТРАКТ"+" · "+str(offer_data["tier"]),Design.ALT,Design.PINK))
 	referral(ui,card,offer_data)
-	_value(ui,card,"Зарплата / нед.","$%d" % (int(offer_data["daily"])*7))
-	_value(ui,card,"Бонус / победа","$%d" % int(offer_data.get("win_bonus",0)),Design.GREEN)
-	_value(ui,card,"Срок контракта","%d дн."%int(offer_data["duration"]))
-	_value(ui,card,"Переговоры / выкуп","%d/3 · $%d" % [int(offer_data.get("rounds",0)),int(offer_data.get("buyout",0))])
+	var weekly:=int(offer_data.daily)*7
+	var pay:=Design.row(card,true,6)
+	K.figure(ui,pay,"В неделю",K.cash(weekly),K.INK)
+	K.figure(ui,pay,"За победу",K.cash(int(offer_data.get("win_bonus",0))),K.TEAL)
+	K.figure(ui,pay,"Срок","%d дн."%int(offer_data.duration),K.SKY)
+	if not s.contract.is_empty():
+		var delta:=weekly-int(s.contract.daily)*7
+		_value(ui,card,"К текущей ставке за неделю",("+" if delta>0 else "")+K.cash(delta),K.TEAL if delta>=0 else K.ROSE)
+	_value(ui,card,"Выкуп",K.cash(int(offer_data.get("buyout",0))),K.GOLD)
+	_value(ui,card,"Раунды переговоров","%d / 3"%int(offer_data.get("rounds",0)))
 	var actions := HFlowContainer.new()
 	card.add_child(actions)
 	var last := str(offer_data.get("negotiation_result",""))
@@ -286,22 +317,19 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 	if unavailable.is_empty(): ui._career_button(actions,"ПРИНЯТЬ","sign",tag,true)
 	else: ui._career_line(card,unavailable)
 
-static func result_row(ui,parent: Control,entry: Dictionary) -> void:
-	var row := Design.row(parent,true,6)
-	var won := bool(entry.get("won",false))
-	row.add_child(ui._badge("П" if won else "Пор.",Design.ALT,Design.GREEN if won else Design.RED))
-	row.add_child(ui._label(str(entry.get("day",0)),11,Design.MUTED,false))
-	row.add_child(Art.view(Art.logo(str(entry.get("tag",""))),Vector2(21,21)))
-	var names: Label = ui._label("%s — %s" % [ClubNames.club_display_name(str(entry.get("tag","—"))),ClubNames.club_display_name(str(entry.get("opponent","—")))],12,Design.WHITE,true)
-	names.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	names.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(names)
-	row.add_child(ui._label(str(entry.get("score","—")),14,Design.CYAN if won else Design.RED,true))
-	var detail: Label = ui._label("%s · %s · %.2f" % ["Просмотр" if bool(entry.get("trial",false)) else "Офиц.",str(entry.get("map","—")),float(entry.get("rating",0))],11,Design.MUTED,false)
-	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	row.add_child(detail)
-	Design.separator(parent)
-
+static func result_row(ui,parent: Control,entry: Dictionary,index: int=0) -> void:
+	var row:=preload("res://scripts/contracts_lineup.gd").table_row(parent,index)
+	var won:=bool(entry.get("won",false))
+	var day:=int(entry.get("day",0))
+	var tint:=K.TEAL if won else K.ROSE
+	K.cell(ui,row,preload("res://scripts/career_dates.gd").date_text(day) if day>0 else "—",105,K.DIM)
+	K.cell(ui,row,"Победа" if won else "Поражение",104,tint,true)
+	row.add_child(Art.view(Art.logo(str(entry.get("tag",""))),Vector2(23,23)))
+	K.cell(ui,row,"%s — %s"%[ClubNames.club_display_name(str(entry.get("tag","—"))),ClubNames.club_display_name(str(entry.get("opponent","—")))],-1,K.INK,true)
+	K.cell(ui,row,str(entry.get("score","—")),75,tint,true,HORIZONTAL_ALIGNMENT_CENTER,16)
+	K.cell(ui,row,str(entry.get("map","—")),105,K.DIM)
+	if Design.width(ui)>810: K.cell(ui,row,"Просмотр" if entry.get("trial",false) else "Офиц. матч",110,K.DIM)
+	K.cell(ui,row,("%.2f"%float(entry.rating)).replace(".",",") if entry.has("rating") else "—",59,K.SKY,true,HORIZONTAL_ALIGNMENT_RIGHT)
 
 static func _museum(ui,parent: Control) -> void:
 	var m := Memories.museum(ui.career)
@@ -314,7 +342,7 @@ static func _museum(ui,parent: Control) -> void:
 	summary.add_theme_constant_override("h_separation",16)
 	parent.add_child(summary)
 	summary.add_child(ui._label("КОЛЛЕКЦИЯ %d / %d" % [unlocked,Memories.MILESTONES.size()],16,Design.GOLD,true))
-	summary.add_child(ui._label("Доход за карьеру $%d" % Memories.income(ui.career),13,Design.WHITE,true))
+	summary.add_child(ui._label("Доход за карьеру   "+K.cash(Memories.income(ui.career)),16,K.TEAL,true))
 	var progress: ProgressBar = ui._progress(100.0*float(unlocked)/float(Memories.MILESTONES.size()),Design.GOLD)
 	parent.add_child(progress)
 	var grid := GridContainer.new()
@@ -332,32 +360,31 @@ static func _museum(ui,parent: Control) -> void:
 		var style := Design.BaseUI.surface(Color("#28271f") if earned else Design.ALT,Design.GOLD.darkened(0.35) if earned else Design.LINE,6)
 		style.content_margin_left = 9
 		style.content_margin_right = 9
-		style.content_margin_top = 5
-		style.content_margin_bottom = 5
+		style.content_margin_top = 13
+		style.content_margin_bottom = 13
 		style.border_width_left = 3
 		tile.add_theme_stylebox_override("panel",style)
 		grid.add_child(tile)
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation",2)
 		tile.add_child(box)
-		var title: Label = ui._label(("◆ " if earned else "◇ ")+str(labels[key]),13,Design.GOLD if earned else Design.WHITE,true)
-		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(title)
+		var icons:={"FIRST_CONTRACT":"paper","FIRST_TROPHY":"cup","FIRST_PRO_WIN":"shield","WORLD_TOP20":"stats","MILLION":"market","MAJOR":"crown"}
+		K.heading(ui,box,str(labels[key]),str(icons.get(key,"cup")) if earned else "lock",K.GOLD if earned else K.DIM)
 		var detail := "Не открыто"
 		if earned:
 			var day := int(entry.get("day",0))
-			detail = "День %d"%day if day>0 else "Дата неизвестна"
+			detail = preload("res://scripts/career_dates.gd").date_text(day) if day>0 else "Дата неизвестна"
 			if not str(entry.get("detail","")).is_empty(): detail += " · "+str(entry["detail"])
 		elif key=="MAJOR":
 			detail = "Требуется турнир Major"
-		var description: Label = ui._label(detail,12,Design.WHITE if earned else Design.MUTED,false)
+		var description: Label = ui._label(detail,15,K.GOLD if earned else K.DIM,false)
 		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(description)
 	var note: Label = ui._label("Только реальные результаты. В старых сохранениях дата может быть неизвестна.",12,Design.MUTED,false)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	parent.add_child(note)
 	var best: Dictionary = m["best"]
-	parent.add_child(ui._label("РЕКОРД КАРЬЕРЫ · ЛУЧШИЙ МАТЧ",15,Design.GOLD,true))
+	K.heading(ui,parent,"Лучший матч","stats",K.GOLD)
 	if best.is_empty():
 		parent.add_child(ui._label("Пока нет завершённых матчей.",13,Design.MUTED,false))
 		return
@@ -366,9 +393,9 @@ static func _museum(ui,parent: Control) -> void:
 	record.columns = 3 if Design.width(ui)>=650.0 else 1
 	record.add_theme_constant_override("h_separation",6)
 	parent.add_child(record)
-	Design.metric(ui,record,"RATING","%.2f"%float(best.get("rating",0.0)),Design.GOLD)
-	Design.metric(ui,record,"Счёт",str(best.get("score","—")),Design.CYAN)
-	Design.metric(ui,record,"K/D","%d / %d"%[int(best["kills"]),int(best.get("deaths",0))] if int(best.get("kills",-1))>=0 else "—",Design.WHITE)
+	K.figure(ui,record,"Рейтинг","%.2f"%float(best.get("rating",0.0)),Design.GOLD)
+	K.figure(ui,record,"Счёт",str(best.get("score","—")),Design.CYAN)
+	K.figure(ui,record,"K/D","%d / %d"%[int(best["kills"]),int(best.get("deaths",0))] if int(best.get("kills",-1))>=0 else "—",Design.WHITE)
 	var day := int(best.get("day",0))
 	var detail := str(best.get("source",""))+" · "+str(best.get("map","—"))+" · "+("День %d"%day if day>0 else "Дата неизвестна")
 	var context: Label = ui._label(detail,12,Design.MUTED,false)
@@ -387,9 +414,9 @@ static func _save_refresh(ui) -> void:
 static func agent_panel(ui,parent: Control) -> void:
 	var a := Agents.state(ui.career)
 	var active := Agents.active(ui.career)
-	var card := Design.accent_card(ui,parent,"КАРЬЕРНЫЙ АГЕНТ","",Design.VIOLET)
-	card.name = "CareerAgentPanel"
-	parent.move_child(frame(card),0)
+	var card:=K.block(parent,Design.VIOLET,12)
+	card.name="CareerAgentPanel"
+	K.heading(ui,card,"Агент и комиссия","paper",Design.VIOLET)
 	ui._career_line(card,"Без агента · без комиссии" if active.is_empty() else "%s · %d%%" % [str(active["name"]),int(active["fee"])],true)
 	ui._career_line(card,"Без аванса. Комиссия с зарплаты и бонусов по новым контрактам. Отказ от агента не отменяет согласованную комиссию.")
 	_value(ui,card,"Всего комиссий","$%d" % int(a["fees_paid"]))
@@ -406,11 +433,11 @@ static func agent_panel(ui,parent: Control) -> void:
 		if id==str(a["id"]): continue
 		var agent_id := str(id)
 		var entry: Dictionary = Agents.CATALOG[id]
-		var line := Design.row(card,true,4)
-		var description: Label = ui._label("%s · %d%% · +%d%% %s" % [str(entry["name"]),int(entry["fee"]),roundi(float(entry["leverage"])*100),"к торгу"],12,Design.WHITE,true)
-		description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(description)
+		var line:=Design.row(K.block(card,K.EDGE,6,K.DEEP),true,10)
+		var who:=Design.column(line)
+		who.add_theme_constant_override("separation",1)
+		K.line(ui,who,str(entry.name),K.INK,16,true,true)
+		K.line(ui,who,"Комиссия %d%%   ·   +%d%% к торгу"%[int(entry.fee),roundi(float(entry.leverage)*100)],K.TEAL,14,false,true)
 		var hire: Button = ui._button("Нанять",func():
 			if not _busy(ui) and Pro.hire_agent(ui.career,agent_id): _save_refresh(ui),false)
 		hire.name = "CareerAgentHire_"+agent_id

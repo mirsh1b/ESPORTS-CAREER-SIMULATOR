@@ -92,9 +92,12 @@ static func _studio_events(ui,s: Dictionary,amateur: Dictionary) -> Array[Dictio
 			var entry:=_studio_entry(live,tier,"active",s,today)
 			rows.append(entry)
 			seen[entry.id]=true
-		elif i==0:
-			rows.append(_studio_entry({},"OPEN","placeholder",s,today))
-		if i==0: continue
+		if i==0:
+			for cup in _mix_previews(ui,live):
+				var open:=_studio_entry(cup,tier,"preview",s,today)
+				rows.append(open)
+				seen[open.id]=true
+			continue
 		var preview:=_preview(s,tier,today,_event_key(live,i) if not live.is_empty() else "")
 		if not preview.is_empty():
 			var prospect:=_studio_entry(preview,tier,"preview",s,today)
@@ -175,12 +178,27 @@ static func _studio_entry(event: Dictionary,tier: String,origin: String,s: Dicti
 
 static func _studio_route(kind: String,row: Dictionary,selection: Dictionary,focus: String,ui,tabs: TabContainer,pages: Array[VBoxContainer],s: Dictionary,amateur: Dictionary) -> void:
 	if row.is_empty() or not is_instance_valid(ui) or ui.active_page!="TOURNAMENTS" or Sheet.locked(ui): return
+	if kind=="link":
+		Mix.open(ui)
+		return
+	if kind=="registration":
+		registration(ui)
+		return
+	if kind=="schedule": ui.page_scroll.set_deferred("scroll_vertical",0)
 	var origin:=str(row.origin)
 	var tier:=str(row.source.get("tier","OPEN" if row.tier=="AM" else row.tier))
 	var index:=TIERS.find(tier)
 	if index<0: return
 	var event: Dictionary=row.source
 	var match_row: Dictionary=selection.get("series",{}) if kind=="map" else selection
+	if kind=="map" and tier=="OPEN":
+		var idx:=int(match_row.index)
+		var pair: Array=event.get("finalists",[]) if idx==2 else [idx*2,idx*2+1]
+		var played:=_open_result(event,idx,pair)
+		var board:=int(selection.map.get("board_index",-1))
+		if board>=0 and board<played.get("maps",[]).size() and OpenStats._has_board(played.maps[board]):
+			OpenStats._open(ui,event,played,board)
+		return
 	if kind=="map" or (kind=="series" and match_row.get("status","") in ["done","technical"] and tier!="OPEN"):
 		var records:=_snapshot_records(event)
 		var facts:=ReportRoutes.facts(ui,event,records)
@@ -227,7 +245,9 @@ static func _studio_route(kind: String,row: Dictionary,selection: Dictionary,foc
 		return
 	ui.set_meta("cup_filter_1",index+1)
 	ui.set_meta("tournament_event_key",_event_key(event,index))
-	ui.set_meta("tournament_stage",int(match_row.get("index",-1)) if kind=="series" else -1)
+	var stage:=int(match_row.get("index",-1)) if kind=="series" else -1
+	if tier=="OPEN" and stage>=0: stage=3 if stage==2 else 0
+	ui.set_meta("tournament_stage",stage)
 	tabs.current_tab=1
 	_filtered(ui,pages[1],s,amateur,1)
 
@@ -262,11 +282,12 @@ static func _summary(ui,parent: Control,s: Dictionary) -> void:
 	var c: Dictionary=ui.career
 	var box:=Desk.card(parent,Desk.BLUE,Desk.PANEL,10,true)
 	box.name="CyberTournamentSummary"
-	Desk.title(ui,box,"МОЯ КАРЬЕРА","Участие в турнирах",UIStrings.career_status(ContractData.status(c),ui.ui_language))
-	Desk.pairs(ui,box,[
-		["ТРОФЕИ",str(int(s["player_titles"])),Desk.GOLD],
-		["ЛИЧНЫЕ ПРИЗОВЫЕ","$%d"%int(s["player_prize"]),Desk.LIVE],
-		["СЛЕДУЮЩИЙ ПРО-КУБОК",Desk.date(_next_pro_start(s,int(c["day"]))),Desk.BLUE]])
+	var summary:=Sheet.flow(box,18)
+	Sheet.cell(ui,summary,"Моя карьера",0,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,19)
+	Sheet.cell(ui,summary,UIStrings.career_status(ContractData.status(c),ui.ui_language),0,Desk.SILVER)
+	Sheet.chip(ui,summary,"Трофеи  ·  %d"%int(s["player_titles"]),Desk.GOLD)
+	Sheet.chip(ui,summary,"Личные призовые  ·  $"+Desk.Kit.grouped(int(s["player_prize"])),Desk.LIVE)
+	Sheet.cell(ui,summary,"Следующий про-кубок  ·  "+Desk.date(_next_pro_start(s,int(c["day"]))),0,Desk.BLUE,true)
 	var day:=int(c["day"])
 	for offset in range(15):
 		var fixture:=Cups.Activity.regular_fixture(c,day+offset)

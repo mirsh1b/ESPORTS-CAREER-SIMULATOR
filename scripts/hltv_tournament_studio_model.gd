@@ -4,19 +4,20 @@ const Dates = preload("res://scripts/career_calendar.gd")
 const Desk = preload("res://scripts/hltv_tournament_desk.gd")
 const Names = preload("res://scripts/game_data.gd")
 const Circuit = preload("res://scripts/amateur_circuit.gd")
+const OpenStats = preload("res://scripts/open_circuit_score_ui.gd")
 const Sheet = preload("res://scripts/hltv_fixture_view.gd")
 const TIER_INFO := {
-	"AM":["Любители","Открытая сцена","5AD5B5"],
+	"AM":["Миксы","Любительская сцена","5AD5B5"],
 	"T3":["T3","Клубный этап","6EAFFF"],
 	"T2":["T2","Сильные составы","C6ABFC"],
 	"T1":["T1","Высший дивизион","F3C078"],
 }
 const STATUS := {
 	"live":["Идёт матч","5AE3B5"],
-	"next":["По календарю","94B9F0"],
+	"next":["В расписании","94B9F0"],
 	"done":["Завершён","E9BF83"],
 	"tbd":["Даты не назначены","AEC1D6"],
-	"playing":["Розыгрыш","94B9F0"],
+	"playing":["Идёт турнир","94B9F0"],
 	"unconfirmed":["Итог не подтверждён","F3C078"],
 	"technical":["Технический итог","F3C078"],
 }
@@ -54,7 +55,7 @@ static func row(event: Dictionary, tier: String, origin: String, title: String, 
 		"source":event,"origin":origin,"name":title,"number":edition,
 		"edition":("Выпуск %d"%edition if edition>0 else ("Открытый кубок" if is_open else "Выпуск не назначен")),
 		"state":status,"start":start,"end":end_day,"dates":Desk.span(start,end_day) if start>0 else "Дата не назначена",
-		"prize":("$%d каждому победителю"%prize if is_open else "$%d"%prize) if prize>0 else "—",
+		"amount":prize,"prize":("$%d каждому победителю"%prize if is_open else "$%d"%prize) if prize>0 else "—",
 		"teams":teams,"slots":4 if is_open else (8 if is_playoff else 3),
 		"phase":str(STATUS[status][0]),
 		"notes":"Участники ещё не объявлены" if teams.is_empty() else "Состав опубликован",
@@ -85,6 +86,17 @@ static func match_row(key: String, stage: String, day: int, bu: int, a: String, 
 		"format":"BO%d"%bu,"a":str(report.get("a",a)),"b":str(report.get("b",b)),
 		"sa":score_a,"sb":score_b,"status":status,"maps":maps,"index":index,
 	}
+
+static func points(m: Dictionary,side: String) -> String:
+	if m.status=="done" and m.format=="BO1" and m.maps.size()==1: return str(m.maps[0][side])
+	return str(m["s"+side])
+
+static func score(m: Dictionary) -> String:
+	if m.status=="technical": return "Тех."
+	if m.status=="next": return str(m.time)
+	var a:=points(m,"a")
+	var b:=points(m,"b")
+	return "—" if a=="—" or b=="—" else a+" : "+b
 
 static func open_rows(event: Dictionary, row_data: Dictionary, archived: bool) -> Array:
 	var result: Array[Dictionary]=[]
@@ -118,5 +130,13 @@ static func open_rows(event: Dictionary, row_data: Dictionary, archived: bool) -
 		if stage==0 and score.size()==2 and status=="done":
 			series.sa=score[0]
 			series.sb=score[1]
+		if status=="done":
+			var maps: Array=candidate.get("maps",[])
+			for idx in maps.size():
+				var data: Variant=maps[idx]
+				if not data is Dictionary or str(data.get("map","")).is_empty(): continue
+				var rounds:=str(data.get("score","")).split(":")
+				if rounds.size()!=2 or not rounds[0].is_valid_int() or not rounds[1].is_valid_int(): continue
+				series.maps.append({"name":str(data.map),"a":rounds[0],"b":rounds[1],"board_index":idx,"available":OpenStats._has_board(data)})
 		result.append(series)
 	return result

@@ -1,20 +1,17 @@
 extends VBoxContainer
-
 ## Native tournament overview, backed by an immutable projection of career records.
+const Sheet = preload("res://scripts/hltv_fixture_view.gd")
 const F = preload("res://scripts/hltv_tournament_studio_model.gd")
 const Art = preload("res://scripts/visual_assets.gd")
 const Dates = preload("res://scripts/career_calendar.gd")
 const Interface = preload("res://scripts/interface_ui.gd")
 const Kit = preload("res://scripts/hltv_teams/kit.gd")
-const Portal = preload("res://scripts/hltv_design.gd")
 const REG = Kit.REG
 const BOLD = Kit.BOLD
 const TROPHY_PATH := "res://assets/aim/monthly_trophy.svg"
-const CUP_PATH := "res://assets/ui/workspaces/tournaments.svg"
 const BG := Kit.BG
 const BAR := Kit.DARK
 const SURFACE := Kit.CARD
-const SURFACE2 := Kit.HIGH
 const INSET := Kit.DARK
 const EDGE := Kit.LINE
 const INK := Kit.WHITE
@@ -25,11 +22,8 @@ const MINT := Kit.GREEN
 const GOLD := Kit.GOLD
 const LILAC := Color("#c6abfc")
 const SKY := Kit.SKY
-const MODES := ["Каталог","Витрина","Календарь","Сетка","Дивизионы"]
-const PAGES := ["Обзор","Расписание и сетка","Результаты"]
-const FILTER_KEYS := ["all","live","next","done"]
-const FILTER_LABELS := ["Все","Сейчас","Дальше","Архив"]
-
+const MODES := ["Каталог","Главное","Календарь","Сетка","Дивизионы"]
+const PAGES := ["Обзор","Расписание","Итоги"]
 var events: Array[Dictionary]
 var variant := 1
 var today := 1
@@ -43,9 +37,7 @@ var selected_day := 1
 var status_filter := "all"
 var selected_tier := "all"
 var query := ""
-var catalog_limit := 12
 var body: VBoxContainer
-var catalog_results: VBoxContainer
 var restore_focus := ""
 
 func _color(s: String) -> Color:
@@ -56,10 +48,48 @@ func _tier(e: Dictionary) -> Color:
 
 func _n_team(e: Dictionary) -> String:
 	var n: int = e.teams.filter(func(tag: String) -> bool: return not tag.is_empty()).size()
-	if n==0: n=int(e.get("slots",8))
-	if n == 4:
-		return "4 состава"
-	return "%d команд" % n
+	if n==0: return "Мест в сетке · %d"%int(e.get("slots",8))
+	return "%d команд%s"%[n,"а" if n==1 else ("ы" if n in [2,3,4] else "")]
+
+func money(e: Dictionary) -> String:
+	return "$"+Kit.grouped(int(e.amount)) if int(e.get("amount",0))>0 else "—"
+
+func split(p: Control,cutoff: int,gap: int=14) -> BoxContainer:
+	var node:=BoxContainer.new()
+	node.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	node.add_theme_constant_override("separation",gap)
+	node.vertical=Interface.workspace_size(ui).x<cutoff
+	p.add_child(node)
+	node.resized.connect(func():
+		if node.size.x>0: node.vertical=node.size.x<cutoff)
+	return node
+
+func pass_clicks(node: Control) -> void:
+	node.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for child in node.get_children():
+		if child is Control: pass_clicks(child)
+
+func primary(b: Button) -> void:
+	b.add_theme_stylebox_override("normal",_style(Kit.SKY,Kit.SKY,7,14))
+	b.add_theme_stylebox_override("hover",_style(Color("#b6deff"),Kit.SKY,7,14))
+	b.add_theme_stylebox_override("pressed",_style(Kit.BLUE,Kit.SKY,7,14))
+	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+		b.add_theme_color_override(state,BG)
+	b.add_theme_stylebox_override("focus",Kit.skin(Kit.CLEAR,Kit.WHITE,7,2))
+
+func poster(p: Control,e: Dictionary) -> VBoxContainer:
+	var frame:=_panel(p,SURFACE,EDGE,10)
+	frame.clip_contents=true
+	var art:=Control.new()
+	frame.add_child(art)
+	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var cover:=preload("res://assets/ui/title_arena/stage.png") as Texture2D
+	if e.tier!="T1": cover=Art.map_art({"T2":"ANCIENT","T3":"NUKE","AM":"ANUBIS"}[e.tier])
+	Kit.backdrop(art,cover)
+	var box:=_v(_m(frame,22,20),10)
+	box.custom_minimum_size.y=190
+	box.alignment=BoxContainer.ALIGNMENT_CENTER
+	return box
 
 func _h(p: Node, gap: int = 12) -> HBoxContainer:
 	var n := HBoxContainer.new()
@@ -104,7 +134,7 @@ func _style(fill: Color, edge: Color = EDGE, radius: int = 14, inset: int = 12) 
 	s.bg_color = fill
 	s.border_color = edge
 	s.set_border_width_all(1)
-	s.set_corner_radius_all(radius)
+	s.set_corner_radius_all(mini(radius,9))
 	s.corner_detail = 8
 	for side in [SIDE_LEFT,SIDE_RIGHT]:
 		s.set_content_margin(side,inset)
@@ -130,6 +160,7 @@ func _lbl(p: Node, text: String, px: int = 23, color: Color = INK, is_bold: bool
 	n.add_theme_color_override("font_color",color)
 	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if clip:
+		n.mouse_filter=Control.MOUSE_FILTER_PASS
 		n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		n.clip_text = true
 		n.tooltip_text = text
@@ -169,7 +200,9 @@ func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool
 	if not key.is_empty():
 		n.name = key.validate_node_name()
 	n.text = caption
-	n.custom_minimum_size = Vector2(clampf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,maxi(20,px)).x+46.0,45.0,418.0),height)
+	n.tooltip_text=caption
+	n.accessibility_name=caption
+	n.custom_minimum_size = Vector2(clampf(BOLD.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x+34.0,45.0,418.0),height)
 	n.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	n.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	n.add_theme_font_override("font",BOLD)
@@ -218,7 +251,7 @@ func _team_row(p: Node, id: String, large: bool = false, shortcut: bool = false)
 		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	else:
-		var i := _icon(_m(badge,4,4),Art.logo(id),24 if not large else 34)
+		var i := _icon(_m(badge,4,4),Kit.crest(id,Art.logo(id)),24 if not large else 34)
 		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var label := _lbl(row,id if shortcut and not id.is_empty() else _team_label(id),25 if large else 20,INK,true,true)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -226,10 +259,9 @@ func _team_row(p: Node, id: String, large: bool = false, shortcut: bool = false)
 	return row
 
 func _strip_title(p: Node, tag: String, heading: String, note: String = "", accent: Color = BLUE) -> void:
-	var r := _h(p,13)
-	_chip(r,tag,accent,16)
-	_lbl(r,heading,29,INK,true)
-	_fill(r)
+	var r := Sheet.flow(p,10)
+	_chip(r,tag,accent,14)
+	_lbl(r,heading,23,INK,true)
 	if not note.is_empty():
 		_lbl(r,note,19,MUTED)
 
@@ -239,7 +271,7 @@ class BracketLinks:
 	var shade: Color = Color("#6284a9")
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size.x = 71
+		custom_minimum_size.x = 44
 		resized.connect(queue_redraw)
 	func _draw() -> void:
 		var sc := size.y / float(maxi(1,pairings*2))

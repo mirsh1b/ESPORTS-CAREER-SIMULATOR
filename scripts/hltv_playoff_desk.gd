@@ -5,6 +5,7 @@ const Desk=preload("res://scripts/hltv_tournament_desk.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Art=preload("res://scripts/visual_assets.gd")
+const LifeTime=preload("res://scripts/life_activity_time.gd")
 const Stages:=["QUALIFIER","QF","SF","FINAL"]
 const StageTitles:=["Квалификация","Четвертьфиналы","Полуфиналы","Финал"]
 const Format:="PLAYOFF_8"
@@ -169,6 +170,7 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 	tile.name=_control("PlayoffSlot",id)
 	var info:=Sheet.flow(tile,6)
 	Sheet.chip(ui,info,"Матч %d  ·  BO%d"%[int(slot.get("slot",0))+1,int(slot.get("best_of",0))],tint)
+	if int(slot.get("day",0))>0: Sheet.cell(ui,info,Calendar.clock_text(LifeTime.FIXTURE_TIME),0,Desk.SILVER,true)
 	Sheet.chip(ui,info,"Идёт матч" if live else _status(slot,m),Desk.LIVE if not m.is_empty() else Desk.SILVER)
 	var sources: Array=slot.get("from",[])
 	var maps: Array=m.get("maps",[])

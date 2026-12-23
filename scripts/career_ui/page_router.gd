@@ -63,7 +63,7 @@ static func render(ui: Control, page_id: String) -> void:
 			ui.top_title.text = "FACEIT · СТАТИСТИКА"
 			StatsUI.build_stats(ui)
 		"TOURNAMENTS":
-			ui.top_title.text = "TOURNAMENT CENTRE"
+			ui.top_title.text = "HLTV · Турниры"
 			TournamentUI.build(ui)
 		"AWARDS":
 			ui.top_title.text = "LINK · НАГРАДЫ"

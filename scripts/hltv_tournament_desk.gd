@@ -3,15 +3,16 @@ extends RefCounted
 # Editorial palette for the HLTV event desk, independent of global UI scale.
 const Sheet = preload("res://scripts/hltv_fixture_view.gd")
 const Dates = preload("res://scripts/career_calendar.gd")
-const BOARD := Color("#121f2b")
-const PANEL := Color("#1b2d3d")
-const DARK := Color("#151f2a")
-const LINE := Color("#365166")
-const BLUE := Color("#8bccf1")
-const SILVER := Color("#acc0d3")
-const GOLD := Color("#ffd18b")
-const INK := Color("#f0f6fb")
-const LIVE := Color("#83e5bb")
+const Kit = preload("res://scripts/hltv_teams/kit.gd")
+const BOARD := Kit.BG
+const PANEL := Kit.CARD
+const DARK := Kit.DARK
+const LINE := Kit.LINE
+const BLUE := Kit.SKY
+const SILVER := Kit.MUTED
+const GOLD := Kit.GOLD
+const INK := Kit.WHITE
+const LIVE := Kit.GREEN
 const AMBER := Color("#f4b783")
 
 static func stack(parent: Control, gap: int=9) -> VBoxContainer:
@@ -21,7 +22,7 @@ static func card(parent: Control, tint: Color=LINE, fill: Color=PANEL, pad: int=
 	var node:=PanelContainer.new()
 	node.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var style:=Sheet.skin(fill,LINE.lerp(tint,0.42),pad,pad)
-	style.set_corner_radius_all(3)
+	style.set_corner_radius_all(8)
 	if ruler:
 		style.border_width_left=3
 		style.border_color=LINE.lerp(tint,0.75)
@@ -38,6 +39,7 @@ static func rule(parent: Control, tint: Color=LINE) -> void:
 
 static func copy(ui,parent: Control,title: String,px: int=15,tint: Color=INK,heavy: bool=false) -> Label:
 	var item: Label=ui._label(title,px,tint,heavy)
+	item.add_theme_font_override("font",Kit.BOLD if heavy else Kit.REG)
 	item.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	item.add_theme_font_size_override("font_size",px)
 	item.add_theme_color_override("font_color",tint)
@@ -63,7 +65,10 @@ static func section(ui,parent: Control,mark: String,value: String,detail: String
 
 static func action(ui,parent: Control,caption: String,go: Callable,tint: Color=BLUE,main: bool=false) -> Button:
 	var b:=Sheet.action(ui,parent,caption,go,tint,0,main)
-	b.custom_minimum_size.y=34
+	b.add_theme_font_override("font",Kit.BOLD)
+	b.custom_minimum_size.y=40
+	b.add_theme_stylebox_override("normal",Sheet.skin(Kit.SELECTED if main else DARK,tint if main else LINE,12,6))
+	b.add_theme_stylebox_override("hover",Sheet.skin(Kit.HIGH,tint,12,6))
 	b.tooltip_text=caption
 	return b
 

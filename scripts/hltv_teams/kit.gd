@@ -99,13 +99,16 @@ static func pic(p: Control,texture: Texture2D,x: float,y: float,w: float,h: floa
 	place(c,x,y,w,h)
 	return c
 
-static func icon(p: Control,key: String,x: float,y: float,extent: float,color: Color=INK) -> TextureRect:
+static func symbol(key: String) -> Texture2D:
 	if not _icons.has(key):
 		var svg: String="<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 24 24'><g stroke='white' stroke-width='1.85' stroke-linecap='round' stroke-linejoin='round' fill='none'>"+str(PATHS[key]).replace("currentColor","white")+"</g></svg>"
 		var image:=Image.new()
 		image.load_svg_from_string(svg)
 		_icons[key]=ImageTexture.create_from_image(image)
-	var c:=pic(p,_icons[key],x,y,extent,extent)
+	return _icons[key]
+
+static func icon(p: Control,key: String,x: float,y: float,extent: float,color: Color=INK) -> TextureRect:
+	var c:=pic(p,symbol(key),x,y,extent,extent)
 	c.modulate=color
 	return c
 

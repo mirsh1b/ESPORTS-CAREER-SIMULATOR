@@ -37,6 +37,9 @@ func _measure() -> void:
 	var memory:={"last_day":1201,"events":events,"days":days}
 	knowledge["npc_0000"]["_ranked_reply_baseline"]={"a":memory,"b":[{"legacy":true}]}
 	profiles[0]["condition"]={"history":history}
+	var imported: Array=[]
+	for i in 16: imported.append({"day":i,"custom":[i]})
+	profiles[2]["condition"]={"history":imported}
 	profiles[0]["development"]={"history_v1":development}
 	profiles[0]["history"]=[{"a":1},{"a":2},{"a":3},{"a":4},{"b":5},{"b":6}]
 	# Exercise multiple compression frames, escaped separators, Unicode,
@@ -72,6 +75,19 @@ func _measure() -> void:
 	assert(Codec.read_dictionary(path+".indexed")==JSON.parse_string(JSON.stringify(indexed,"",true,true)))
 	var manager:=Manager.new()
 	root.add_child(manager)
+	# Only the private loader may seal scalar form rows. Unknown nested
+	# values must remain mutable and isolated from subsequent snapshots.
+	var opened: Dictionary=manager._prepare_primary_load(path)
+	assert(opened.data==expected)
+	var form: Array=opened.data.faceit_players[0].condition.history
+	assert(not form.is_read_only() and form[0].is_read_only() and form[-1].is_read_only())
+	assert(form[0].get_typed_key_builtin()==TYPE_STRING)
+	assert(not decoded.data.faceit_players[0].condition.history[0].is_read_only())
+	var unknown: Array=opened.data.faceit_players[2].condition.history
+	assert(not unknown[0].is_read_only())
+	var snapshot:=manager._career_snapshot(opened.data)
+	unknown[0].custom[0]=-1
+	assert(snapshot.faceit_players[2].condition.history[0].custom[0]==0)
 	manager.save_path=path
 	assert(manager._write_disk(path,c))
 	var initial_digest:=FileAccess.get_sha256(path)

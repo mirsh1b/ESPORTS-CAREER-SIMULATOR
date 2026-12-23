@@ -190,13 +190,28 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool
 	if table[1]==null:
 		if not columns[0] is Array or columns[0].is_empty(): return false
 		var count: int=columns[0].size()
-		if materialize:
-			for i in count: rows.append(row.duplicate())
-		for j in keys.size():
-			var column: Variant=columns[j]
+		for column in columns:
 			if not column is Array or column.size()!=count: return false
-			if materialize:
-				for i in count: rows[i][keys[j]]=column[i]
+		if not materialize: return true
+		# Normal form events contain only scalars. Build the final typed
+		# records once; imported nested cells still need the legacy checks.
+		if seal:
+			for column in columns:
+				for value in column:
+					if typeof(value)>TYPE_STRING:
+						seal=false
+						break
+				if not seal: break
+		if seal:
+			var typed: Dictionary[String,Variant]={}
+			typed.assign(row)
+			row=typed
+		rows.resize(count)
+		for i in count:
+			var record:=row.duplicate()
+			for j in keys.size(): record[keys[j]]=columns[j][i]
+			if seal: record.make_read_only()
+			rows[i]=record
 		return true
 	if not keys.has("day"): return false
 	var days: Variant=columns[keys.find("day")]
@@ -266,7 +281,7 @@ static func _restore_player(base: Dictionary,tables: Dictionary,materialize: boo
 		var parent: Variant=base if path[0]=="" else base.get(path[0])
 		if not parent is Dictionary or parent.has(path[1]) or not tables[k] is Array: return false
 		var rows: Array=[]
-		if not _decode_rows(tables[k],rows,materialize,seal and k=="development.history_v1"): return false
+		if not _decode_rows(tables[k],rows,materialize,seal and k in ["development.history_v1","condition.history"]): return false
 		if materialize:
 			parent[path[1]]=rows
 			tables.erase(k)

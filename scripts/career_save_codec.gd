@@ -134,6 +134,55 @@ static func _parse_fragment(bytes: PackedByteArray) -> Dictionary:
 	if parser.parse(bytes.get_string_from_utf8())!=OK or not parser.data is Dictionary: return {}
 	return parser.data
 
+# Only the private slot loader owns the decoded histories. Parse independent
+# NRZ3 roster fragments on workers while the reader verifies later frames.
+# Each job owns its input, parser and output. Only the reader appends rows.
+class RosterBatch:
+	var task:=-1
+	var rows: Array=[]
+	var ok:=false
+
+	func decode(bytes: PackedByteArray,parse: Callable) -> void:
+		var section: Dictionary=parse.call(bytes)
+		if section.size()!=1 or not section.get(Rows.PLAYERS) is Array: return
+		rows=section[Rows.PLAYERS]
+		ok=Rows.restore(Rows.PLAYERS,rows,true)
+
+class RosterQueue:
+	const LIMIT:=3
+	const MAX_BYTES:=2*1024*1024
+	var pending: Array[RosterBatch]=[]
+
+	func consume(batches: Dictionary,on_players: Callable) -> bool:
+		var job: RosterBatch=pending.pop_front()
+		if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
+		if not job.ok: return false
+		on_players.call(job.rows.duplicate())
+		if batches.has(Rows.PLAYERS): batches[Rows.PLAYERS].append_array(job.rows)
+		else: batches[Rows.PLAYERS]=job.rows
+		return true
+
+	func push(bytes: PackedByteArray,batches: Dictionary,on_players: Callable,parse: Callable) -> bool:
+		if pending.size()>=LIMIT and not consume(batches,on_players): return false
+		var job:=RosterBatch.new()
+		job.task=WorkerThreadPool.add_task(job.decode.bind(bytes,parse),false,"Read NPC histories")
+		if job.task<0: job.decode(bytes,parse)
+		pending.append(job)
+		return true
+
+	func flush(batches: Dictionary,on_players: Callable) -> bool:
+		while not pending.is_empty():
+			if not consume(batches,on_players): return false
+		return true
+
+	func discard() -> void:
+		for job in pending:
+			if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
+		pending.clear()
+
+static func _private_roster(on_players: Callable) -> bool:
+	return on_players.is_valid() and on_players.get_object() is HistorySnapshot.Restore and on_players.get_method()==&"submit"
+
 # Writer sorts top-level ASCII keys. Cold-page boundaries also begin with
 # commas, but must not trigger repeated parses of the whole match archive.
 # Unknown keys/legacy framing retain the compatible full-reader fallback.
@@ -154,7 +203,7 @@ static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,id
 	if identity_only:
 		return Rows.validate_players(section[key]) if key==Rows.PLAYERS else Rows.validate_observers(section[key])
 	if key==Rows.PLAYERS:
-		var seal:=on_players.is_valid() and on_players.get_object() is HistorySnapshot.Restore and on_players.get_method()==&"submit"
+		var seal:=_private_roster(on_players)
 		if not Rows.restore_parsed(section[key],seal): return false
 	elif not Rows.restore(key,section[key]): return false
 	# A private restore may prepare these independent NPCs while the parser
@@ -220,7 +269,11 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if not identity_only and total>=READ_PIPE_MIN_BYTES and OS.get_environment(READ_PIPE_ENV)=="1" and not OS.has_feature("web") and OS.get_processor_count()>=2:
 		var candidate:=VerifiedReadPipe.new()
 		if candidate.start_read(file,file_bytes-HEADER_BYTES,total,CHUNK_BYTES,physical,ctx): pipe=candidate
-	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident)
+	var roster: RosterQueue
+	if tables and not identity_only and _private_roster(on_players) and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
+		roster=RosterQueue.new()
+	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,roster)
+	if roster!=null: roster.discard()
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
 	# waiting on backpressure or using a file/digest that fallback might reuse.
 	if pipe!=null:
@@ -231,7 +284,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
-static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
+static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: bool,identity_only: bool,progress: Callable,rehydrate: Callable,physical: HashingContext,ctx: HashingContext,pipe: VerifiedReadPipe,on_players: Callable=Callable(),allow_resident: bool=false,roster: RosterQueue=null) -> Dictionary:
 	var literals: ArchiveLiterals
 	var native_archive:=not identity_only and NativeArchiveRead.enabled()
 	# Only the explicit live-game restore call may hold resident ASCII. General
@@ -301,7 +354,12 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					batch.append(close)
 					batch.append(125)
 					prefix.append_array(part.slice(split+1))
-				if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players): return {}
+				# Keep oversized rows serial and preserve the original order at seams.
+				if roster!=null and current_key==Rows.PLAYERS and batch.size()<=RosterQueue.MAX_BYTES:
+					if not roster.push(batch,batches,on_players,_parse_fragment): return {}
+				else:
+					if roster!=null and not roster.flush(batches,on_players): return {}
+					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players): return {}
 				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
@@ -311,6 +369,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				part=literals.original_bytes(part,true)
 				literals=null
 				tail=_parse_fragment(part)
+			if roster!=null and not roster.flush(batches,on_players): return {}
 			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players): return {}
 			part=PackedByteArray()
 			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
@@ -335,6 +394,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					literals=null
 					section=_parse_fragment(part)
 				if not section.is_empty():
+					if roster!=null and not roster.flush(batches,on_players): return {}
 					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players): return {}
 					# Release the raw bytes before restoring shared references.
 					# The same worker can reuse freed storage for later fields.

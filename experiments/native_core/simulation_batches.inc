@@ -399,6 +399,8 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==25)return clock_batch::profiles(rows,int(n),args,out);
     if(op==26)return clock_batch::progress(rows,int(n),args,out);
     if(op==28)return faceit::online(rows,int(n),args,out,true);
+    if(op==30)return clock_batch::queue_slots(rows,int(n),args,out);
+    if(op==31)return clock_batch::dm_departure(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);

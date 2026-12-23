@@ -54,10 +54,17 @@ class DuelTask:
 static func _prepare_duel(a: Dictionary,b: Dictionary,mode: String,seed_value: int) -> DuelTask:
 	if a.is_empty() or b.is_empty() or not mode in MODES: return null
 	var task:=DuelTask.new()
+	var prior_a: Variant=a.get("development")
+	var prior_b: Variant=b.get("development")
+	var reuse_a: bool=not a.has("day") and prior_a is Dictionary and prior_a.get("history_version")==1
+	var reuse_b: bool=not b.has("day") and prior_b is Dictionary and prior_b.get("history_version")==1
 	task.sa=power(a,mode)+Form.modifier(Form.ensure(a))*0.65
 	task.sb=power(b,mode)+Form.modifier(Form.ensure(b))*0.65
-	task.av=float(Attributes.ensure(a).get("consistency",50.0))
-	task.bv=float(Attributes.ensure(b).get("consistency",50.0))
+	# power() has already normalized each development ledger. No yield,
+	# practice or roster publication can intervene before these reads.
+	# Fresh, legacy and player-owned profiles keep the second age/history pass.
+	task.av=float((a.development if reuse_a else Attributes.ensure(a)).get("consistency",50.0))
+	task.bv=float((b.development if reuse_b else Attributes.ensure(b)).get("consistency",50.0))
 	task.a=str(a.get("id","you"))
 	task.b=str(b.get("id","you"))
 	task.name=str(b.get("name",b.get("player_name","")))

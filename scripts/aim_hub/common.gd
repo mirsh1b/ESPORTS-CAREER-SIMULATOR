@@ -333,7 +333,9 @@ const DECLINE_ELO := 5
 # NPC rankings and player rankings share the same Elo offsets, but personal
 # career history, energy and FACEIT rating are never changed by NPC duels.
 static func _record_npc(c: Dictionary, p: Dictionary, won: bool, delta: int, duel: Dictionary = {}, side_a: bool = true) -> void:
-	var s := state(c)
+	_record_npc_in_state(c,state(c),p,won,delta,duel,side_a)
+
+static func _record_npc_in_state(c: Dictionary,s: Dictionary,p: Dictionary,won: bool,delta: int,duel: Dictionary,side_a: bool) -> void:
 	var id := str(p["id"])
 	var offsets: Dictionary = s["npc_delta"]
 	var old := _rating_from_state(s,p)

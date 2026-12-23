@@ -55,6 +55,16 @@ var _fused_boot_rounds := 0
 var simulators: Dictionary = {}
 # Detached, last-settled views used by UI while a private engine is in flight.
 var _round_views: Dictionary = {}
+# Ephemeral scheduling hints. Never part of the room, save or RNG.
+var _round_cost_us: Dictionary={}
+
+static func _heavy_first(rooms: Array,costs: Dictionary) -> Array:
+	var order:=range(rooms.size())
+	var weights:=PackedInt64Array()
+	for room in rooms: weights.append(int(costs.get(room.id,0)))
+	order.sort_custom(func(a: int,b: int):
+		return a<b if weights[a]==weights[b] else weights[a]>weights[b])
+	return order
 var _restoring_ids: Dictionary = {}
 # Runtime only: one speculative, already-reserved LIVE round per calendar segment.
 var _early_round: Dictionary = {}
@@ -131,6 +141,7 @@ class RoundView:
 	var _lock := Mutex.new()
 	var _copy: Callable
 	var _sealed: Dictionary
+	var elapsed_us:=0
 
 	func seal() -> Dictionary:
 		_lock.lock()
@@ -280,6 +291,7 @@ static func _snapshot_result(result: Dictionary) -> Dictionary:
 	return snapshot
 
 func _forget_engine(id: String) -> void:
+	_round_cost_us.erase(id)
 	simulators.erase(id)
 
 func _release_joined_group(games: Array,offset: int,last: int,played: Dictionary) -> bool:

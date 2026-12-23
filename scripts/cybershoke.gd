@@ -93,8 +93,8 @@ static func npc_pass(c: Dictionary,p: Dictionary,at: int) -> bool:
 static func session_duration(p: Dictionary,at: int) -> int:
 	return Arrivals.session_duration(p, at)
 
-static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null,fixtures: Activity.FixtureView = null,faceit_clear: bool=false) -> int:
-	return Arrivals._departure_bucket(c, p, at, busy_index, fixtures, faceit_clear)
+static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null,fixtures: Activity.FixtureView = null,faceit_clear: bool=false,presence: Variant=null) -> int:
+	return Arrivals._departure_bucket(c, p, at, busy_index, fixtures, faceit_clear, presence)
 
 static func sync(c: Dictionary, at: int, excluded: Array = [],use_busy_index: bool = true,dispatch: Variant = null) -> void:
 	Roster.sync(c, at, excluded, use_busy_index, dispatch)

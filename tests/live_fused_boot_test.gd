@@ -43,6 +43,8 @@ func _state(sim: Match) -> Array:
 		sim.pair_opportunities,sim.pair_trades,sim.pair_assists,sim.incident_history]
 
 func _run() -> void:
+	var order:=Live._heavy_first([{"id":"a"},{"id":"b"},{"id":"c"},{"id":"d"}],{"b":12,"a":2,"c":12})
+	_check(order==[1,2,0,3],"slow rooms first, stable ties, unknown rooms last")
 	var mode:int=Live.Cuda.mode
 	Live.Cuda.mode=0
 	var mixed_legacy:=_room(6,0,7)
@@ -155,7 +157,9 @@ func _mixed_early() -> void:
 		for i in warm+boots:
 			var room:=_room(40+warm*10+i,3 if i<warm else 0,Match.ROUND_BALANCE_VERSION)
 			rooms.append(room)
-			if i<warm: live.engine(room)
+			if i<warm:
+				live.engine(room)
+				live._round_cost_us[room.id]=100+i
 		var c:={"live_faceit":{"active":rooms},"_calendar_checkpoint_inflight":true}
 		var before:=var_to_bytes(rooms)
 		live.begin_segment_round(c,9,3)

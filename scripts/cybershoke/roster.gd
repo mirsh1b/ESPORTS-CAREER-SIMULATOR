@@ -16,8 +16,8 @@ static func _roster_checkpoint(tree: SceneTree,started: int) -> int:
 	await tree.process_frame
 	return Time.get_ticks_usec()
 
-static func _admit_row(c: Dictionary,p: Dictionary,at: int,day: int,minute: int,busy_index: Variant,fixtures: Activity.FixtureView,indexed_busy: bool,rows: Array,used: Dictionary,camp: bool) -> void:
-	var departure := Arrivals._departure_bucket(c,p,at,busy_index,fixtures,indexed_busy)
+static func _admit_row(c: Dictionary,p: Dictionary,at: int,day: int,minute: int,busy_index: Variant,fixtures: Activity.FixtureView,indexed_busy: bool,rows: Array,used: Dictionary,camp: bool,presence: Variant=null) -> void:
+	var departure := Arrivals._departure_bucket(c,p,at,busy_index,fixtures,indexed_busy,presence)
 	if departure<0: return
 	var drill := CareerDM.npc_drill(c,p,at)
 	var w := Arrivals._admission_weapon(p,day,at,drill)
@@ -36,7 +36,7 @@ static func _admit_row(c: Dictionary,p: Dictionary,at: int,day: int,minute: int,
 # All pending profiles have passed availability. Never look beyond the
 # remaining seats or across a reserve threshold, yield, camp or duplicate
 # owner. Commit in route order, with the original per-person fallback.
-static func _flush_interest(c: Dictionary,pending: Array,packet: PackedFloat64Array,at: int,day: int,minute: int,bucket: int,factor: float,busy: Dictionary,fixtures: Activity.FixtureView,rows: Array,used: Dictionary) -> void:
+static func _flush_interest(c: Dictionary,pending: Array,packet: PackedFloat64Array,at: int,day: int,minute: int,bucket: int,factor: float,busy: Dictionary,fixtures: Activity.FixtureView,rows: Array,used: Dictionary,presence: Variant=null) -> void:
 	var result:=SimBatch.run([packet,_preferred_distance],[SimBatch.DM_INTEREST])
 	var valid:=result.size()==pending.size()
 	if valid and _dm_measure_on_coordinator():
@@ -49,7 +49,7 @@ static func _flush_interest(c: Dictionary,pending: Array,packet: PackedFloat64Ar
 		elif not Arrivals._arrival_wins(person,day,minute,bucket,Activity.category(person),factor,int(packet[i*15])):
 			continue
 		if not Moderation.banned(c,str(person["id"]),day):
-			_admit_row(c,person,at,day,minute,busy,fixtures,true,rows,used,false)
+			_admit_row(c,person,at,day,minute,busy,fixtures,true,rows,used,false,presence)
 	packet.clear()
 	pending.clear()
 
@@ -321,7 +321,7 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 					break
 				if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
 					if not pending.is_empty():
-						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
+						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used,presence)
 						if rows.size()>=fill_target: break
 					slice_start=await _roster_checkpoint(tree,slice_start)
 					last=0 # discard speculative decisions on every yield
@@ -383,12 +383,12 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 					pending.append(p)
 					var limit:=mini(fill_target,public_limit) if rows.size()<public_limit else fill_target
 					if rows.size()+pending.size()>=limit:
-						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
+						_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used,presence)
 					continue
 				if Moderation.banned(c,id,day): continue
-				_admit_row(c,p,at,day,minute,busy_index,fixtures,indexed_busy,rows,used,camp_map==index)
+				_admit_row(c,p,at,day,minute,busy_index,fixtures,indexed_busy,rows,used,camp_map==index,presence if indexed and tree!=null else null)
 			if not pending.is_empty():
-				_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used)
+				_flush_interest(c,pending,packet,at,day,minute,bucket,time_factor,busy_index,fixtures,rows,used,presence)
 		if player_here:
 			var own := HabitsModule.row(World.player_profile(c),str(active["weapon"]),str(active["style"]))
 			for old in server["rows"]:

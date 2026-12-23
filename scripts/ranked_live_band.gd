@@ -114,7 +114,7 @@ static func prepare(rows: Array, entries: Dictionary, now: int, owner_of: Callab
 	index.stamp=now
 	index.ids.resize(rows.size())
 	index.bands.resize(rows.size())
-	if Batch.enabled and Batch.clock_batches and rows.size()<=160:
+	if Batch.enabled and Batch.clock_batches and rows.size()<=256:
 		var order:=Batch.run(rows,[Batch.NEIGHBOURS,entries,now])
 		if order.size()>=2*rows.size()+1 and order[2*rows.size()]==order.size():
 			index.neighbours=order

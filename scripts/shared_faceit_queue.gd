@@ -450,6 +450,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 		var indexed: bool=dispatch!=null and any_left and dispatch.prepare(c)
 		var inputs:=_scan_inputs(c,day,minute,false) if any_left else null
 		var answers:=PackedFloat64Array()
+		var slots:=PackedFloat64Array()
 		var first:=0
 		for i in entry_ids.size():
 			var id: Variant=entry_ids[i]
@@ -462,20 +463,35 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				if checked!=null: checked.clear()
 				if not timings.is_empty(): timings["queue_verified"]=int(timings.get("queue_verified",0))+inputs.resolved
 				answers.clear()
+				slots.clear()
 				inputs=null
 				await tree.process_frame
 				cleanup_started=Time.get_ticks_usec()
 				if indexed: indexed=dispatch.prepare(c)
 				inputs=_scan_inputs(c,day,minute,false)
 			if id in pending: continue
-			var owner_key:=str(id)
-			var person := _indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
-			var answer:=-1.0
-			if indexed and not inputs.guards.is_empty():
-				if i>=first+answers.size():
-					first=i
+			# One synchronous packet resolves the actual owner slot and its
+			# availability. No persisted lookup or verdict crosses an await.
+			if indexed and not inputs.guards.is_empty() and i>=first+maxi(answers.size(),slots.size()):
+				first=i
+				if SimBatch.clock_batches and SimBatch.world and entry_ids.size()>=16:
+					slots=SimBatch.run(entry_ids,[SimBatch.QUEUE_SLOTS,day,minute,inputs.guards,i,mini(i+64,entry_ids.size()),c.faceit_players,dispatch.slot_of])
+				if slots.is_empty():
 					answers=_online_batch(entry_ids,i,day,minute,inputs,dispatch.by_id)
 					if answers.is_empty(): inputs.guards.clear()
+			var code:=int(slots[i-first]) if i-first<slots.size() else 0
+			var owner_key:=str(id)
+			var person: Dictionary
+			var answer:=-1.0
+			if code!=0:
+				person=c.faceit_players[absi(code)-1]
+				answer=1.0 if code>0 else 0.0
+				if code>0 and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
+					inputs.resolved+=1
+					if checked!=null: checked[owner_key]=person
+					continue
+			else:
+				person=_indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
 				if i-first<answers.size() and is_same(person,dispatch.by_id.get(id)): answer=answers[i-first]
 			if _scan_banned(c,owner_key,day,inputs) or not _online(c,person,day,minute,inputs,answer):
 				if journal: removals[id]=0

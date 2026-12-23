@@ -166,6 +166,82 @@ func dm_publication() -> void:
 		check(actual.career_profiles.npc_0000.total==[30,26,24,8],"DM lifetime counters")
 		check(actual.career_seasons.is_empty()==archived,"archived DM season stays closed")
 
+func career_packets() -> void:
+	var actual: Dictionary={}
+	var rows: Array=[]
+	var counts: Dictionary={}
+	for i in 12:
+		var p:={"id":"npc_%04d"%i,"weapon":"AK","joined_at":120}
+		rows.append(p)
+		counts[p.id]=[i,12,4]
+		if i<11: DM.CareerDM.record_totals(actual,p,"arena",5,15,[2,3,1])
+	var expected:=actual.duplicate(true)
+	var publication:=DM.CareerDM.Publication.new()
+	publication.bind(actual,"arena")
+	check(publication.bound,"existing career directory")
+	for p in rows:
+		DM.CareerDM.record_totals(expected,p,"arena",5,15,counts[p.id])
+		DM.CareerDM.record_totals(actual,p,"arena",5,15,counts[p.id],publication)
+	check(var_to_bytes(expected)==var_to_bytes(actual),"DM career, map, weapon counters")
+	var fresh:=DM.CareerDM.Publication.new()
+	var empty: Dictionary={}
+	fresh.bind(empty,"arena")
+	check(not fresh.bound and empty.is_empty(),"lazy career creation")
+
+func forecast_and_slots() -> void:
+	var day:=5
+	var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+	var rows:=people(day)
+	var positions: Dictionary={}
+	for i in rows.size(): positions[rows[i].id]=i
+	var hits:=0
+	var slots_checked:=0
+	for minute in [15,480,750,1065,1110,1185,1380]:
+		var inputs:=Queue._scan_inputs(c,day,minute,false)
+		var at:=Queue.stamp(day,minute)
+		var args:=[Batch.QUEUE_SLOTS,day,minute,inputs.guards,0,64,rows,positions]
+		var slots:=Batch.run(positions.keys(),args)
+		check(slots.size()==64,"queue slot packet")
+		if slots.size()!=64: return
+		for i in rows.size():
+			var p: Dictionary=rows[i]
+			if slots[i]!=0:
+				slots_checked+=1
+				check(absi(int(slots[i]))==i+1 and (slots[i]>0)==Queue._can_play(c,p,day,minute,inputs),"physical slot and availability")
+			var stop:=floori(float(at)/15)+5
+			var answer:=Batch.run([p],[Batch.DM_DEPARTURE,at,stop,inputs.guards])
+			if minute==1380: check(answer.is_empty(),"midnight forecast replay")
+			if answer.is_empty(): continue
+			hits+=1
+			for b in range(stop-4,stop):
+				if not DM.dm_available(c,p,day,(b*15)%1440,{},true,inputs.fixtures):
+					stop=b
+					break
+			check(answer[0]==stop,"DM departure "+str([p.id,minute]))
+			var expected:=DM._departure_bucket(c,p,at,{},inputs.fixtures,true)
+			check(expected==DM._departure_bucket(c,p,at,{},inputs.fixtures,true,inputs),"DM budget "+str([p.id,minute]))
+		positions[rows[0].id]=1
+		check(Batch.run(positions.keys(),args)[0]==0,"stale roster slot replay")
+		positions[rows[0].id]=0
+	check(hits>0 and slots_checked>0,"native forecast and slot coverage")
+	print("MAX forecast checks=",hits," slot checks=",slots_checked)
+
+func large_band() -> void:
+	var rows: Array=[]
+	var entries: Dictionary={}
+	for i in 220:
+		var p:={"id":"npc_%04d"%(1000-i),"elo":1250+((i*17)%19)*50}
+		rows.append(p)
+		entries[p.id]={"since":1100+(i%6)*5,"until":1130 if i%7==0 else 1160}
+	var index:=Band.prepare(rows,entries,1140,World.Accounts.owner_id)
+	check(index!=null and not index.neighbours.is_empty(),"large native Elo index")
+	if index==null: return
+	for i in range(0,rows.size(),11):
+		var anchor: Dictionary=rows[i]
+		var remaining:=rows.filter(func(p): return p.id!=anchor.id)
+		for radius in [0,50,175,500,999999]:
+			check(index.pool(anchor,radius,0)==Queue.compatible_pool(entries,remaining,anchor.elo,radius,1140),"Elo and ID tie order "+str([i,radius]))
+
 func queue_and_retention() -> void:
 	var entries:={"a":{"since":15,"until":99},"b":{"since":14,"until":15},"c":{"since":16,"until":20},"d":{"since":0,"until":15},"e":{"since":12,"until":65}}
 	var params:=[Batch.QUEUE_PRUNE,entries,{"b":true},{"e":true},15]
@@ -225,6 +301,9 @@ func _run() -> void:
 	for day in [1,2,5,7]: admissions(day)
 	payouts()
 	dm_publication()
+	career_packets()
+	forecast_and_slots()
+	large_band()
 	queue_and_retention()
 	await duel_tasks()
 	var rows:=people(5)
@@ -236,7 +315,7 @@ func _run() -> void:
 		for row in rows:
 			var expected:=Queue.compatible_pool(entries,rows.filter(func(p): return p.id!=row.id),row.elo,250,1140)
 			check(index.pool(row,250,0)==expected,"mutual radius")
-	for op in range(Batch.VOLUNTEERS,Batch.QUEUE_PRUNE+1):
+	for op in range(Batch.VOLUNTEERS,Batch.DM_DEPARTURE+1):
 		check(Batch.receipts[op]>0,"missing native operation %d"%op)
 		check(Batch.run([],[op]).is_empty(),"malformed packet")
 	for limit in [1,4]:

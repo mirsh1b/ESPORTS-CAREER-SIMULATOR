@@ -179,6 +179,61 @@ bool guards(Activity& a,Ptr inputs){
     return true;
 }
 
+// Resolve the current physical slot AND the minute gate in one read.
+// Zero replays the authoritative lookup. Signed one-based slots encode
+// online/offline and never survive a frame boundary.
+bool queue_slots(void* rows,int n,void* args,Result& out){
+    if(length(args)!=8)return false;
+    int64_t day,minute,start,stop;
+    auto people=array(array_at(args,6)),positions=dict(array_at(args,7));
+    faceit::Eligibility gate;
+    if(!people||!positions||!faceit::dictionary_size||nr_calendar::key_count!=4||
+       !number(array_at(args,1),day)||day<1||day>10000000||
+       !number(array_at(args,2),minute)||minute<0||minute>=1440||
+       !number(array_at(args,4),start)||!number(array_at(args,5),stop)||
+       start<0||stop>n||stop<=start||stop-start>64)return false;
+    gate.day=int(day);gate.minute=int(minute);
+    auto sets=array(array_at(args,3));
+    if(length(sets)!=7)return false;
+    for(int k=0;k<7;++k)if(!(gate.guards[k]=dict(array_at(sets,k))))return false;
+    auto count=length(people);
+    for(int i=int(start);i<stop;++i){
+        out.push_back(0);
+        auto key=const_cast<void*>(array_at(rows,i));
+        int64_t slot;
+        if(type(key)!=STR||!has(positions,key)||!number(dict_index(positions,key),slot)||slot<0||slot>=count)continue;
+        auto p=dict(array_at(people,slot));
+        auto id=gate.id.get(p);
+        if(!id||!nr_calendar::equal(id,key))continue;
+        int available=gate.check(p);
+        if(available>=0)out.back()=double(available?slot+1:-slot-1);
+    }
+    return true;
+}
+
+// The caller has checked today's remaining minutes and fatigue budget.
+// Only inspect same-day 15-minute boundaries. A disputed boundary returns
+// no result so the original forecast can handle bookings or a date change.
+bool dm_departure(void* rows,int n,void* args,Result& out){
+    if(n!=1||length(args)!=4)return false;
+    int64_t at,end;
+    Activity a;
+    if(!number(array_at(args,1),at)||at<0||at>=14400000000LL||
+       !number(array_at(args,2),end)||end<=at/15+1||end>at/15+7||
+       (end-1)/96!=at/1440||!guards(a,array_at(args,3)))return false;
+    auto p=dict(array_at(rows,0));
+    if(!p||!a.ordinary(p))return false;
+    a.day=int(at/1440)+1;
+    for(auto b=at/15+1;b<end;++b){
+        a.minute=int(b%96)*15;
+        int answer=a.check(p,true);
+        if(answer<0)return false;
+        if(!answer){end=b;break;}
+    }
+    out.push_back(double(end));
+    return true;
+}
+
 // DM has separate pre- and post-session windows and permits warm-ups.
 bool dm_route(void* rows,int n,void* args,Result& out){
     if(length(args)!=15||!admission(rows,n,args,out,true))return false;
@@ -281,14 +336,14 @@ bool duels(void* rows,int n,void* args,Result& out){
 // order, with the other player's radius already applied. Consumed slots
 // are tombstoned in the script's live index, never reused on a new poll.
 bool neighbours(void* rows,int n,void* args,Result& out){
-    if(n<2||n>160||length(args)!=3)return false;
+    if(n<2||n>256||length(args)!=3)return false;
     auto entries=dict(array_at(args,1));
     int64_t now;
     if(!entries||!number(array_at(args,2),now))return false;
     Key id("id"),elo("elo"),since("since"),until("until");
     std::vector<std::u32string> names(n);
     std::unordered_set<std::u32string> unique;
-    int ratings[160],radii[160],indices[160];
+    int ratings[256],radii[256],order[256];
     for(int i=0;i<n;++i){
         auto p=dict(array_at(rows,i));
         auto k=const_cast<void*>(id.get(p));
@@ -302,17 +357,35 @@ bool neighbours(void* rows,int n,void* args,Result& out){
         if(!ticket||!number(until.get(ticket),end)||!number(since.get(ticket),begin))return false;
         if(end>now)radii[i]=band(rating,begin,now);
     }
+    // Sort once by Elo then ID. Each anchor merges equidistant Elo
+    // bands in lexical order instead of sorting its neighbours anew.
+    for(int i=0;i<n;++i)order[i]=i;
+    std::sort(order,order+n,[&](int l,int r){
+        return ratings[l]==ratings[r]?names[l]<names[r]:ratings[l]<ratings[r];
+    });
+    int starts[257],group[256],groups=0;
+    for(int j=0;j<n;++j){
+        if(!j||ratings[order[j]]!=ratings[order[j-1]])starts[groups++]=j;
+        group[order[j]]=groups-1;
+    }
+    starts[groups]=n;
     out.resize(2*n+1);
     for(int i=0;i<n;++i){
         out[i]=radii[i];
         out[n+i]=double(out.size());
-        auto gap=[&](int j){return std::abs(ratings[i]-ratings[j]);};
-        int count=0;
-        for(int j=0;j<n;++j)if(i!=j && gap(j)<=radii[j])indices[count++]=j;
-        std::sort(indices,indices+count,[&](int l,int r){
-            return gap(l)==gap(r)?names[l]<names[r]:gap(l)<gap(r);
-        });
-        for(int j=0;j<count;++j)out.push_back(indices[j]);
+        int lo=group[i]-1,hi=group[i];
+        while(lo>=0||hi<groups){
+            int left=lo>=0?ratings[i]-ratings[order[starts[lo]]]:30000000;
+            int right=hi<groups?ratings[order[starts[hi]]]-ratings[i]:30000000;
+            int gap=std::min(left,right);
+            int a=0,b=0,c=0,d=0;
+            if(left==gap){a=starts[lo];b=starts[lo+1];--lo;}
+            if(right==gap){c=starts[hi];d=starts[hi+1];++hi;}
+            while(a<b||c<d){
+                int j=(c==d||(a<b&&names[order[a]]<names[order[c]]))?order[a++]:order[c++];
+                if(j!=i&&gap<=radii[j])out.push_back(j);
+            }
+        }
     }
     out[2*n]=double(out.size());
     return true;

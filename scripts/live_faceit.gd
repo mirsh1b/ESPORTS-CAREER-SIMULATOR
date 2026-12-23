@@ -50,7 +50,10 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 	if owners_checked:
 		Simulator.RoleSystem.warm_cache()
 		for room in cold:
-			if Time.get_ticks_usec()-capture_started>=4000: break
+			# As with warm rooms, allow one bounded capture before applying
+			# the slice limit. A slow reservation scan alone must not leave
+			# every worker idle on a cold-only segment.
+			if (not tickets.is_empty() or not engines.is_empty()) and Time.get_ticks_usec()-capture_started>=4000: break
 			var lobby: Dictionary=room["lobby"]
 			if int(lobby.get("round_balance_model",-1))!=Simulator.ROUND_BALANCE_VERSION or int(lobby.get("rating_model_version",-1))!=Simulator.RatingV2.CURRENT or int(lobby.get("overtime_rules_version",-1))!=Simulator.ScoreRules.CURRENT: continue
 			var id:=str(room["id"])
@@ -59,13 +62,22 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 			selected[id]={"room":room,"ticket":ticket,"rounds":0,"seed":room["seed"],"lobby":lobby,"input":room.get("career_input")}
 			_restoring_ids[id]=true
 	if engines.is_empty() and tickets.is_empty(): return
-	var play:=func(index: int):
+	# A validated CPU wave can start the slowest rooms first. Apply the
+	# permutation only to worker reads, never to settlement or validation.
+	var order: Array=[]
+	var measure:=balance_cpu_jobs and workers>1 and (Cuda.mode==0 or not Cuda.available(Cuda.FACEIT))
+	var play:=func(slot: int):
+		var index:=slot if order.is_empty() else int(order[slot])
+		var started:=Time.get_ticks_usec() if measure else 0
 		views[index].seal()
 		var sim: Simulator=engines[index]
 		sim.cuda_batch_scope=2
 		if not sim.finished: sim.play_round()
 		sim.cuda_batch_scope=0
+		if measure: views[index].elapsed_us=Time.get_ticks_usec()-started
 	var jobs:=_round_jobs(selected_rooms,engines,workers,play,owners_checked)
+	if measure and int(jobs.count)<engines.size() and not _round_cost_us.is_empty():
+		order.assign(_heavy_first(selected_rooms,_round_cost_us))
 	if not tickets.is_empty():
 		var warm: Callable=jobs["play"]
 		var warm_count:=int(jobs["count"])
@@ -133,6 +145,10 @@ func _validate_early_round(early: Dictionary,s: Dictionary,start: int,minutes: i
 		var sim: Simulator=row["engine"]
 		if boundary_ok and not room.is_empty() and is_same(room,row["room"]) and int(room.get("rounds",0))==int(row["rounds"]) and is_same(simulators.get(id),sim) and sim.result["rounds"].size()==int(row["rounds"])+1:
 			valid[id]=true
+			var view: RoundView=_round_views.get(id)
+			if view!=null and view.elapsed_us>0:
+				var previous:=int(_round_cost_us.get(id,view.elapsed_us))
+				_round_cost_us[id]=(previous+view.elapsed_us)>>1
 		else:
 			if is_same(simulators.get(id),sim): _forget_engine(str(id))
 			_round_views.erase(id)
@@ -317,6 +333,8 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 	# After a queue yield an earlier check is stale. Use the same guarded
 	# availability path as cleanup, only for this uninterrupted slice.
 	var availability: Queue._ScanInputs=null
+	var recheck:=PackedFloat64Array()
+	var recheck_start:=0
 	var owners_in_queue:=Queue.entries_of(career).keys()
 	var direct:=PackedFloat64Array()
 	var direct_start:=0
@@ -325,6 +343,7 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		var owner: Variant=owners_in_queue[pos]
 		if tree!=null and Time.get_ticks_usec()-slice_started>=DISPATCH_SLICE_US:
 			direct.clear()
+			recheck.clear()
 			checked.clear()
 			availability=null
 			await tree.process_frame
@@ -334,7 +353,15 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if p.is_empty(): continue
 		if not is_same(checked.get(owner),p):
 			if availability==null: availability=Queue._scan_inputs(career,day,at,false)
-			if Queue._scan_banned(career,str(owner),day,availability) or not Queue._can_play(career,p,day,at,availability): continue
+			if Queue._scan_banned(career,str(owner),day,availability): continue
+			# Rebuild only the unchecked suffix when a frame invalidates
+			# the previous queue receipts. Helpers and aliases still resolve below.
+			if plain and checked.is_empty() and not availability.guards.is_empty() and pos>=recheck_start+recheck.size():
+				recheck_start=pos
+				recheck=Queue._online_batch(owners_in_queue,pos,day,at,availability,by_id)
+				if recheck.is_empty(): availability.guards.clear()
+			var answer:=recheck[pos-recheck_start] if pos-recheck_start<recheck.size() else -1.0
+			if not Queue._online(career,p,day,at,availability,answer): continue
 		if plain:
 			if pos>=direct_start+direct.size():
 				direct_start=pos

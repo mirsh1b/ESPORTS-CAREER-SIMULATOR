@@ -232,17 +232,20 @@ static func _settle_npc_duel(c: Dictionary,s: Dictionary,a: Dictionary,b: Dictio
 	if not historical and Money.money_wants(a,day,floori(float(duel_minute)/60.0)) and Money.money_wants(b,day,floori(float(duel_minute)/60.0)) and Money._money_settle(c,str(a["id"]),str(b["id"]),5,won):
 		result["money_stake"] = 5
 		result["ranked"] = false
-	var b_rating := rating(c,b)
+	# One normalized ledger per uninterrupted settlement, including after
+	# a cooperative yield. Keep the legacy rating reads in their old order.
+	var ledger:=state(c)
+	var b_rating := _rating_from_state(ledger,b)
 	var expected := 1.0/(1.0+pow(10.0,float(b_rating-a_rating)/400.0))
 	var delta := roundi(32.0*(float(int(won))-expected)) if bool(result["ranked"]) else 0
 	# The current rating lookup is read-only after normalizing the ledger.
 	# No receipt or Elo depends on a second normalization before either
 	# profile is settled. Preserve the legacy Attributes.ensure path.
-	if int(s.get("rating_version",0))<RATING_VERSION: b_rating=rating(c,b)
+	if int(s.get("rating_version",0))<RATING_VERSION: b_rating=_rating_from_state(ledger,b)
 	result["day"] = day
 	result["a_name"] = str(a["name"])
-	_record_npc(c,a,won,delta,result,true)
-	_record_npc(c,b,not won,-delta,result,false)
+	_record_npc_in_state(c,ledger,a,won,delta,result,true)
+	_record_npc_in_state(c,ledger,b,not won,-delta,result,false)
 	Monthly.record(c,result,str(a["id"]),str(a["name"]),str(b["id"]),str(b["name"]))
 	Attributes.practice_aim(a,mode,day)
 	Form.update(a,"AIM_DUEL",day,1.0+float(int(result["our_score"])-int(result["enemy_score"]))/26.0,won,result["rounds"].size(),true)
@@ -253,14 +256,14 @@ static func _settle_npc_duel(c: Dictionary,s: Dictionary,a: Dictionary,b: Dictio
 	result["a_group"] = Motivation.activity_group(c,a)
 	result["b_group"] = Motivation.activity_group(c,b)
 	result["a_name"] = str(a["name"])
-	result["a_delta"] = rating(c,a)-a_rating
-	result["b_delta"] = rating(c,b)-b_rating
+	result["a_delta"] = _rating_from_state(ledger,a)-a_rating
+	result["b_delta"] = _rating_from_state(ledger,b)-b_rating
 	if historical:
 		result["seed"] = duel_seed
 		result["a_before"] = a_rating
 		result["b_before"] = b_rating
-		result["a_after"] = rating(c,a)
-		result["b_after"] = rating(c,b)
+		result["a_after"] = _rating_from_state(ledger,a)
+		result["b_after"] = _rating_from_state(ledger,b)
 		archive["maps"].append(result.duplicate(true))
 		archive["rounds"] = int(archive["rounds"])+result["rounds"].size()
 	s["npc_history"].push_front(result)

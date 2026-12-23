@@ -289,6 +289,8 @@ static func _commit_slice_combat(c: Dictionary,index: int,minutes: int,end: int,
 		loads=SimBatch.run(rows,[SimBatch.DM_LOAD,profiles,combat_day,minutes,NPC_DM_LIMIT])
 	var load_offset:=-14
 	var publication:=CareerDM.Publication.new() if detached and not connected else null
+	if publication!=null and compiled and SimBatch.clock_batches and not posted:
+		publication.bind(s,str(MAPS[index]))
 	for p in rows:
 		load_offset+=14
 		offset+=stride

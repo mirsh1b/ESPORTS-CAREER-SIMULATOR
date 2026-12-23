@@ -51,23 +51,53 @@ static func migrate_rankings(s: Dictionary,day: int) -> void:
 
 # A confirmed sub-minute receipt updates lifetime counters immediately.
 # It cannot qualify for a cash-ranked sample or award a training minute.
-static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array) -> void:
+static func record_totals(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes: int,count: Array,publication: Publication=null) -> void:
 	var id := str(p.get("id",""))
 	if id.is_empty() or minutes<0: return
-	if not s.get("career_profiles") is Dictionary: s["career_profiles"]={}
-	var profiles: Dictionary=s["career_profiles"]
+	var profiles: Dictionary
+	var batch:=publication!=null and publication.bound
+	if batch:
+		profiles=publication.profiles
+	else:
+		if not s.get("career_profiles") is Dictionary: s["career_profiles"]={}
+		profiles=s["career_profiles"]
 	var profile: Dictionary=profiles.get(id,_EMPTY_READ)
 	var fresh:=profile.is_empty()
 	if fresh: profile={"since":day,"total":blank(),"maps":{},"weapons":{},"sessions":0,"last_visit":"","last_day":day}
-	add(profile["total"],count,minutes)
 	var weapon:=str(p["weapon"])
-	# Same publication order and independently owned rows; avoid the two
-	# descriptor arrays and wrapper allocation on every settled sample.
-	_add_group(profile["maps"],map_name,count,minutes)
-	_add_group(profile["weapons"],weapon,count,minutes)
+	if batch:
+		# A private server publication already has the profile directory.
+		# Update all three counters together, without packing or replacing
+		# any arrays held by the history or rankings UI.
+		var overall: Array=profile.total
+		var maps: Dictionary=profile.maps
+		var guns: Dictionary=profile.weapons
+		if not maps.has(map_name): maps[map_name]=blank()
+		if not guns.has(weapon): guns[weapon]=blank()
+		var arena: Array=maps[map_name]
+		var gun: Array=guns[weapon]
+		var kills:=int(count[0])
+		var deaths:=int(count[1])
+		var hs:=int(count[2])
+		overall[0]=int(overall[0])+minutes
+		overall[1]=int(overall[1])+kills
+		overall[2]=int(overall[2])+deaths
+		overall[3]=int(overall[3])+hs
+		arena[0]=int(arena[0])+minutes
+		arena[1]=int(arena[1])+kills
+		arena[2]=int(arena[2])+deaths
+		arena[3]=int(arena[3])+hs
+		gun[0]=int(gun[0])+minutes
+		gun[1]=int(gun[1])+kills
+		gun[2]=int(gun[2])+deaths
+		gun[3]=int(gun[3])+hs
+	else:
+		add(profile["total"],count,minutes)
+		_add_group(profile["maps"],map_name,count,minutes)
+		_add_group(profile["weapons"],weapon,count,minutes)
 	# Existing live NPC rows have joined_at; unknown legacy visits are not guessed.
 	if p.has("joined_at"):
-		var visit := map_name+"/"+str(p["joined_at"])
+		var visit := (publication.visit_prefix if batch else map_name+"/")+str(p["joined_at"])
 		if id=="you" and s.get("session",{}).has("live_ticks"):
 			visit += "/v"+str(s.get("live_serial",0))
 		if str(profile["last_visit"])!=visit:
@@ -86,6 +116,16 @@ static func _add_group(group: Dictionary,key: String,count: Array,minutes: int) 
 class Publication:
 	var opened:=false
 	var season: Variant
+	var bound:=false
+	var profiles: Dictionary
+	var visit_prefix: String
+
+	func bind(s: Dictionary,map_name: String) -> void:
+		# Initial creation must keep its position relative to daily ledgers.
+		if not s.get("career_profiles") is Dictionary: return
+		profiles=s.career_profiles
+		visit_prefix=map_name+"/"
+		bound=true
 
 static func _open_season(s: Dictionary,day: int) -> Variant:
 	migrate_rankings(s,day)
@@ -102,7 +142,7 @@ static func record(s: Dictionary,p: Dictionary,map_name: String,day: int,minutes
 	if minutes<=0 or n<2: return
 	var id := str(p.get("id",""))
 	if id.is_empty(): return
-	record_totals(s,p,map_name,day,minutes,_ALREADY_POSTED_COUNTS if counts_posted else count)
+	record_totals(s,p,map_name,day,minutes,_ALREADY_POSTED_COUNTS if counts_posted else count,publication)
 	# Career totals are unconditional. Cash-ranked samples need authentic
 	# contact expectations from the exact combat slice, and a valid account.
 	if n<6 or not rank_eligible or rank_sample.size()!=2: return

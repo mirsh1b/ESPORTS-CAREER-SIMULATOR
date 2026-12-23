@@ -288,7 +288,7 @@ static func session_duration(p: Dictionary,at: int) -> int:
 # rather than from the start of the current 15-minute roster bucket. Do not
 # admit someone whose remaining daily budget / timetable permits only a few
 # minutes. Inspect future boundaries before joining, not on every UI refresh.
-static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null,fixtures: Activity.FixtureView = null,faceit_clear: bool=false) -> int:
+static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Variant = null,fixtures: Activity.FixtureView = null,faceit_clear: bool=false,presence: Variant=null) -> int:
 	var day := floori(float(at)/1440.0)+1
 	var minute := posmod(at,1440)
 	var desired := session_duration(p,at)
@@ -300,6 +300,13 @@ static func _departure_bucket(c: Dictionary,p: Dictionary,at: int,busy_index: Va
 	if end_bucket*WINDOW-at<minimum:
 		return -1
 	var first := floori(float(at)/WINDOW)+1
+	# The owner was just cleared. Only a current, uninterrupted admission
+	# may borrow the guards. Cross-midnight and special profiles replay.
+	if first<end_bucket and faceit_clear and presence!=null and presence.now==at and not presence.guards.is_empty() and SimBatch.enabled and SimBatch.clock_batches and WINDOW==15 and not p.is_read_only() and p.get("condition") is Dictionary and not p.condition.is_read_only():
+		var forecast:=SimBatch.run([p],[SimBatch.DM_DEPARTURE,at,end_bucket,presence.guards])
+		if forecast.size()==1:
+			var stop:=int(forecast[0])
+			return stop if stop*WINDOW-at>=minimum else -1
 	for boundary in range(first,end_bucket):
 		var next_at := boundary*WINDOW
 		var next_day:=floori(float(next_at)/1440.0)+1

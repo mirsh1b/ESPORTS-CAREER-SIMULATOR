@@ -1098,7 +1098,7 @@ const RU := {
 	"A party member is in a live match. Advance time or watch them finish.": "Участник лобби сейчас играет. Продвиньте время или дождитесь конца матча.",
 	"CAREER / CALENDAR": "КАРЬЕРА / КАЛЕНДАРЬ",
 	"Your schedule": "Ваше расписание",
-	"One activity at a time. Training, matches and rest use game time. Club fixtures run at 18:00.": "Одно занятие за раз. Тренировки, матчи и отдых занимают игровое время. Клубные матчи проходят в 18:00.",
+	"One activity at a time. Training, matches and rest use game time. Club fixtures run at 18:00.": "Одно занятие за раз. Тренировки, матчи и отдых занимают игровое время. Время матчей клуба смотри в календаре.",
 	"DAILY PLAN": "ПЛАН НА ДЕНЬ",
 	"ENERGY": "ЭНЕРГИЯ",
 	"OPEN CALENDAR": "ОТКРЫТЬ КАЛЕНДАРЬ",

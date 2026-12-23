@@ -131,7 +131,10 @@ static func _collect_playoffs(events: Array,edition: int,known: Dictionary,slots
 		if str(event.get("status",""))!="COMPLETE" or bool(event.get("recovery_blocked",false)): return {}
 		var days: Variant = event.get("days")
 		if not days is Array or days.size()!=3: return {}
-		if int(days[0])<int(canonical_days[0]) or int(days[1])<int(days[0])+1 or int(days[2])<int(days[1])+2: return {}
+		# Delays may only extend each published interval. Earlier draws
+		# always reserved the rest day between the semi and final.
+		var gap:=int(canonical_days[1])-int(canonical_days[0]) if event.has("start_minutes") else 1
+		if int(days[0])<int(canonical_days[0]) or int(days[1])<int(days[0])+gap or int(days[2])<int(days[1])+3-gap: return {}
 		if int(event.get("end",0))!=int(days[2]): return {}
 		var qualifiers: Variant = event.get("qualifiers")
 		var matches: Variant = event.get("matches")

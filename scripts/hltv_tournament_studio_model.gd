@@ -59,7 +59,7 @@ static func row(event: Dictionary, tier: String, origin: String, title: String, 
 		"teams":teams,"slots":4 if is_open else (8 if is_playoff else 3),
 		"phase":str(STATUS[status][0]),
 		"notes":"Участники ещё не объявлены" if teams.is_empty() else "Состав опубликован",
-		"format":"4 пятёрки · плей-офф" if is_open else ("Квалификация BO1 · плей-офф BO1 / BO3" if is_playoff else "Группа BO1 · финал BO3"),
+		"format":("Блиц · все матчи BO1" if int(event.get("final_bo",1))==1 else "Миксы · полуфиналы BO1 · финал BO3") if is_open else (("Перекрёстная сетка" if event.get("cross_draw",false) else "Классическая сетка")+" · BO1 → BO3" if is_playoff else "Группа BO1 · финал BO3"),
 		"series":[],"qualifiers":[],"champion":"",
 	}
 	if origin=="archive" and not bool(event.get("recovery_blocked",false)):
@@ -126,7 +126,7 @@ static func open_rows(event: Dictionary, row_data: Dictionary, archived: bool) -
 			report["b_maps"]=int(score[1])
 		var status: String = "tbd" if start<=0 else ("unconfirmed" if archived and candidate.is_empty() else "next")
 		if not candidate.is_empty(): status="technical" if str(candidate.get("kind",""))=="FORFEIT" else "done"
-		var series:=match_row("%s-open-%d"%[row_data.id,i],"Финал" if stage==1 else "Полуфинал",int(candidate.get("day",Circuit.Format.final_day(event) if stage==1 and start>0 else start)),int(candidate.get("best_of",event.get("final_bo",3) if stage==1 else 1)),aa,bb,status,report,Dates.clock_text(Circuit.TIME),i)
+		var series:=match_row("%s-open-%d"%[row_data.id,i],"Финал" if stage==1 else "Полуфинал",int(candidate.get("day",Circuit.Format.final_day(event) if stage==1 and start>0 else start)),int(candidate.get("best_of",event.get("final_bo",1) if stage==1 else 1)),aa,bb,status,report,Dates.clock_text(Circuit.TIME),i)
 		if stage==0 and score.size()==2 and status=="done":
 			series.sa=score[0]
 			series.sb=score[1]

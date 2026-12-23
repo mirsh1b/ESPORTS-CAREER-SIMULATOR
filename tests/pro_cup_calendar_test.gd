@@ -135,8 +135,8 @@ func _test_schedule() -> void:
 	var forecast := Cups.calendar_preview(c)
 	_require(forecast.size()==3 and forecast[0].teams.is_empty() and forecast[2].status=="SCHEDULED")
 	_require(Cups.calendar_entries(c,FIRST-1)==["18:00 · Квалификация клубов"])
-	_require(Cups.calendar_entries(c,FIRST+4)==["18:00 · Masters Cup · 1/4"])
-	_require(Cups.calendar_entries(c,FIRST+11)==["18:00 · Premier Cup · Финал"])
+	_require(Cups.calendar_entries(c,FIRST+4)==["17:30 · ESL Challenger League · 1/4"])
+	_require(Cups.calendar_entries(c,FIRST+11)==["16:30 · IEM Kraków · Финал"])
 	_require(Cups.calendar_entries(c,FIRST+2).is_empty())
 	_require(state==initial,"Fetching a forecast cannot mutate a save")
 	state = _begin(c,FIRST)
@@ -151,9 +151,28 @@ func _test_schedule() -> void:
 	c = persisted
 	state = Cups.state(c)
 	_require(Cups.calendar_preview(c).size()==6)
-	_require(Cups.calendar_entries(c,FIRST+4)==["18:00 · Masters Cup · 1/4"])
+	_require(Cups.calendar_entries(c,FIRST+4)==["17:30 · ESL Challenger League · 1/4"])
 	_budget_check(c,state,FIRST)
 	_require(S.anchor(FIRST+S.DAYS_BETWEEN)==59)
+
+func _test_variants() -> void:
+	var times: Dictionary={}
+	for first in [45,59,73,87]:
+		for tier in S.TIERS:
+			var draft:=S.draft(first,1,tier)
+			var saved: Dictionary=JSON.parse_string(JSON.stringify(draft))
+			var c:={"tournaments":{"events":[saved]}}
+			for slot in S.bracket(saved):
+				_require(slot.minute==S.club_time(c,slot.day),"Preview agrees with the clock after reload")
+				times[slot.minute]=true
+			saved.erase("start_minutes")
+			_require(S.club_time(c,draft.start)==1080,"A saved legacy bracket retains the evening slot")
+	_require(times.size()==6 and S.days_for(73,"T3")==[73,75,76],"Rotating starts and rest days")
+	const Mix=preload("res://scripts/amateur_format.gd")
+	for day in [3,9]:
+		var event:=Mix.edition(day)
+		event.round=1
+		_require(Mix.best_of(event)==(3 if day==3 else 1),"Standard and blitz finals")
 
 func _test_outages() -> void:
 	var c := _fresh()
@@ -408,6 +427,7 @@ func _test_world_policy_move() -> void:
 
 func _initialize() -> void:
 	_test_schedule()
+	_test_variants()
 	_test_outages()
 	_test_manual()
 	_test_movement()

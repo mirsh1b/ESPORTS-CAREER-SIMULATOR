@@ -50,8 +50,11 @@ static func _tile_skin(past: bool, weekend: bool, current: bool, selected: bool,
 		_shared_skins[key]=skin(past,weekend,current,selected,hover,disabled)
 	return _shared_skins[key]
 
+static func timed(value: String) -> bool:
+	return value.length()>=5 and value[2]==":" and value.left(2).is_valid_int() and value.substr(3,2).is_valid_int()
+
 static func event_color(value: String) -> Color:
-	if value.begins_with("18:00"): return GOLD
+	if timed(value): return GOLD
 	if value.begins_with("DM") or value.begins_with("AIM"): return VIOLET
 	if value.contains("FACEIT"): return CYAN
 	return INK

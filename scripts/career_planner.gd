@@ -116,7 +116,7 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 	if minutes_left<DM.STEP: return ""
 	if not DM.reason(c).is_empty(): return ""
 	var minute := int(Calendar.state(c)["minute"])
-	if minute+DM.STEP>Calendar.NIGHT or (reserve>0 and minute+DM.STEP>=Calendar.CUP_TIME): return ""
+	if minute+DM.STEP>Calendar.NIGHT or (reserve>0 and minute+DM.STEP>=Calendar.booking_minute(c)): return ""
 	DM.sync(c,DM.stamp(c))
 	var server := -1
 	for index in range(DM.MAPS.size()):
@@ -133,7 +133,7 @@ static func _dm_session(c: Dictionary,p: Dictionary,advance: Callable,reserve: i
 	while played+DM.STEP<=minutes_left and DM.reason(c).is_empty():
 		if _stopping(c,stop_requested): break
 		var at := int(Calendar.state(c)["minute"])
-		if at+DM.STEP>Calendar.NIGHT or (reserve>0 and at+DM.STEP>=Calendar.CUP_TIME): break
+		if at+DM.STEP>Calendar.NIGHT or (reserve>0 and at+DM.STEP>=Calendar.booking_minute(c)): break
 		if int(Calendar.state(c)["energy"])<=reserve*Calendar.MATCH_ENERGY: break
 		if reserve>0 and float(Form.ensure(c)["fatigue"])+0.8+12.0*float(maxi(0,reserve-1))>=Calendar.FATIGUE_LIMIT: break
 		if not DM.train_step(c): break
@@ -279,7 +279,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 		kind = "TRAINING"
 	elif faceit_count < int(p["matches"]) and Accounts.signed_in(c):
 		kind = "FACEIT"
-	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)) if minute < Calendar.CUP_TIME else 0
+	var reserve := (Cups.player_reserve(c,day)+AmateurCircuit.player_reserve(c,day)) if minute < Calendar.booking_minute(c) else 0
 	if kind!="TRAINING":
 		var dm_pending := dm_today(c)+DM.STEP<=int(p["dm_minutes"])
 		var aim_pending := int(s["aim"])<int(p["aim_duels"])
@@ -294,7 +294,7 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 		if (dm_pending or aim_pending) and Calendar.reason(c,"REST").is_empty() and (int(s["energy"])<=Calendar.AIM_ENERGY+reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])>=Calendar.FATIGUE_LIMIT):
 			await _rest(c,advance)
 			return "REST"
-	if reserve>0 and kind.is_empty() and (int(s["energy"])<reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])+12.0*float(maxi(0,reserve-1))>=Calendar.FATIGUE_LIMIT) and minute+Calendar.REST_MINUTES<Calendar.CUP_TIME:
+	if reserve>0 and kind.is_empty() and (int(s["energy"])<reserve*Calendar.MATCH_ENERGY or float(Form.ensure(c)["fatigue"])+12.0*float(maxi(0,reserve-1))>=Calendar.FATIGUE_LIMIT) and minute+Calendar.REST_MINUTES<Calendar.booking_minute(c):
 		await _rest(c,advance)
 		return "REST"
 	if not kind.is_empty():
@@ -403,8 +403,8 @@ static func step(c: Dictionary, advance: Callable, stop_requested: Callable=Call
 			await _rest(c,advance)
 			return "REST"
 		# A scheduled club fixture wins over an optional activity.
-		if reserve>0 and minute<Calendar.CUP_TIME:
-			await _wait(c,advance,Calendar.CUP_TIME-minute)
+		if reserve>0 and minute<Calendar.booking_minute(c):
+			await _wait(c,advance,Calendar.booking_minute(c)-minute)
 			return "WAIT"
 	# Empty plan, unavailable account, suspension or exhausted day: idle until
 	# bedtime. The ordinary calendar still settles professional fixtures.

@@ -184,7 +184,7 @@ static func _training_reason(c: Dictionary,horizon: int) -> String:
 		return "FATIGUE"
 	var minute := int(Calendar.state(c)["minute"])
 	if not Calendar.Aim.booking_reason(c,horizon).is_empty(): return "AIM_CUP"
-	if minute<Calendar.CUP_TIME and minute+horizon>=Calendar.CUP_TIME:
+	if minute<Calendar.booking_minute(c) and minute+horizon>=Calendar.booking_minute(c):
 		var day := int(c["day"])
 		if Cups.player_reserve(c,day)>0: return "CLUB"
 		# An active DM minute is occupied to Calendar.advance. Keep the

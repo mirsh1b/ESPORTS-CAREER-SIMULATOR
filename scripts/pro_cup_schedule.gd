@@ -10,7 +10,16 @@ const TIERS := ["T3","T2","T1"]
 const OFFSETS := [0,4,8]
 const PHASES := ["QF","SF","FINAL"]
 const SEED_PAIRS := [[0,7],[3,4],[1,6],[2,5]]
-const LABELS := {"T3":"Challenger Cup","T2":"Masters Cup","T1":"Premier Cup"}
+# The brands rotate on the career calendar. Saved draws retain their
+# original names, dates, seeding and local start times.
+const CIRCUITS := {
+	"T3":["United21","European Pro League","CCT Europe Series","ESEA Advanced","YaLLa Compass"],
+	"T2":["ESL Challenger League","CCT Global Finals","Thunderpick World Championship","FiReLEAGUE","RES Regional Champions"],
+	"T1":["IEM Kraków","BLAST Bounty","ESL Pro League","BLAST Open Rotterdam","IEM Rio","BLAST Rivals","IEM Cologne","IEM Beijing"],
+}
+const DEFAULT_TIME := 18*60
+const KICKOFFS := [990,1020,1050,1080,1110,1140]
+const CROSS_PAIRS := [[0,4],[2,6],[1,5],[3,7]]
 const PURSES := {"T3":6000,"T2":30000,"T1":120000}
 
 # Start on Thursday. Never start a new block that would schedule an
@@ -59,7 +68,45 @@ static func days_for(first: int,tier: String) -> Array:
 	var index := TIERS.find(tier)
 	if index<0: return []
 	var start := first+int(OFFSETS[index])
-	return [start,start+1,start+3]
+	# Alternate the rest day without moving any division across its
+	# four-day window or creating an extra league round.
+	var late_semi := posmod(cycle(first)+index,3)==2 and cycle(first)>0
+	return [start,start+(2 if late_semi else 1),start+3]
+
+static func cycle(first: int) -> int:
+	return floori(float(first-45)/DAYS_BETWEEN)
+
+static func title(first: int,tier: String) -> String:
+	var series: Array=CIRCUITS[tier]
+	return str(series[posmod(cycle(first),series.size())])
+
+static func times_for(first: int,tier: String) -> Array:
+	var times: Array=[]
+	var days:=days_for(first,tier)
+	for i in days.size():
+		# Concurrent league fixtures share the existing official window.
+		var shared:=int(days[i])-first in [3,9,10]
+		var at:=posmod(cycle(first)+TIERS.find(tier)*2+i, KICKOFFS.size())
+		times.append(DEFAULT_TIME if shared else KICKOFFS[at])
+	return times
+
+static func minute(event: Dictionary,day: int) -> int:
+	var phase:=phase_on(event,day)
+	var starts: Variant=event.get("start_minutes",[])
+	if phase<0 or not starts is Array or phase>=starts.size(): return DEFAULT_TIME
+	var at:=int(starts[phase])
+	return at if at in KICKOFFS else DEFAULT_TIME
+
+# All clubs settle through a single daily cursor. Read the issued dates
+# even after settlement, so a long skip cannot dispatch the same day twice.
+static func club_time(c: Dictionary,day: int) -> int:
+	for e in c.get("tournaments",{}).get("events",[]):
+		if e is Dictionary and is_playoff(e) and phase_on(e,day)>=0:
+			return minute(e,day)
+	return DEFAULT_TIME
+
+static func clock(at: int) -> String:
+	return "%02d:%02d"%[at/60,at%60]
 
 # Max 99 official club maps in a valid cycle at 48 clubs: 24 shared
 # Wednesday qualifiers, three 16-map league rounds, 24–27 cup maps.
@@ -93,7 +140,8 @@ static func event_id(first: int,tier: String) -> String:
 
 static func draft(first: int,edition: int,tier: String) -> Dictionary:
 	var days := days_for(first,tier)
-	return {"id":event_id(first,tier),"calendar_cycle":first,"edition":edition,"tier":tier,"name":LABELS[tier],"format":FORMAT,
+	return {"id":event_id(first,tier),"calendar_cycle":first,"edition":edition,"tier":tier,"name":title(first,tier),"format":FORMAT,
+		"start_minutes":times_for(first,tier),"cross_draw":posmod(cycle(first)+TIERS.find(tier),2)==1,
 		"qualifier_day":first-1,"start":int(days[0]),"end":int(days[2]),"days":days,"prize":PURSES[tier],"status":"QUALIFYING",
 		"qualifiers":[],"teams":[],"table":{},"matches":[],"finalists":[],"champion":"","runner_up":"","finished":false}
 
@@ -169,6 +217,7 @@ static func bracket(event: Dictionary) -> Array:
 	var played := {}
 	for m in event.get("matches",[]):
 		if m is Dictionary and m.has("id"): played[m.id] = m
+	var pairs: Array=CROSS_PAIRS if event.get("cross_draw",false) else SEED_PAIRS
 	var boxes: Array = []
 	for i in PHASES.size():
 		var n: int = [4,2,1][i]
@@ -180,14 +229,14 @@ static func bracket(event: Dictionary) -> Array:
 			var b := ""
 			if i==0:
 				if event.teams.size()==8:
-					a = str(event.teams[SEED_PAIRS[index][0]])
-					b = str(event.teams[SEED_PAIRS[index][1]])
+					a = str(event.teams[pairs[index][0]])
+					b = str(event.teams[pairs[index][1]])
 			else:
 				var previous: String = PHASES[i-1]
 				sources = [slot_id(event,previous,index*2),slot_id(event,previous,index*2+1)]
 				a = str(played.get(sources[0],{}).get("winner",""))
 				b = str(played.get(sources[1],{}).get("winner",""))
-			boxes.append({"id":id,"stage":stage,"slot":index,"day":int(event.days[i]),"best_of":3 if i==2 else 1,"from":sources,
+			boxes.append({"id":id,"stage":stage,"slot":index,"day":int(event.days[i]),"minute":minute(event,int(event.days[i])),"best_of":3 if i==2 else 1,"from":sources,
 				"a":a,"b":b,"state":"DONE" if played.has(id) else ("VOID" if bool(event.get("finished",false)) else ("READY" if a!="" and b!="" else "WAITING")),
 				"winner":str(played.get(id,{}).get("winner",""))})
 	return boxes

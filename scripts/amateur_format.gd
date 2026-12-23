@@ -42,12 +42,12 @@ static func final_day(event: Dictionary) -> int:
 	return int(event.get("start",0))+int(event.get("final_offset",7))
 
 const CLOSE := 22*60
-const SERIES := ["Open Circuit Cup","Pulse Cup","Midnight Masters"]
-const AWARDS := [150,90,240]
+const SERIES := ["FACEIT Community Cup","ESEA Open","ESL Open Cup","FACEIT Fast Cup","FACEIT Community Clash","Challengermode Cup"]
+const AWARDS := [150,90,240,150,90,240]
 
 static func edition(start: int) -> Dictionary:
 	var index:=posmod(floori(float(start-3)/2.0),SERIES.size())
-	return {"name":SERIES[index],"start":start,"prize":AWARDS[index],"final_offset":1}
+	return {"name":SERIES[index],"start":start,"prize":AWARDS[index],"final_offset":1,"final_bo":1 if index in [3,4] else 3}
 
 static func upcoming(c: Dictionary) -> Array:
 	var day:=int(c["day"])

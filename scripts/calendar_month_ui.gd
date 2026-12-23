@@ -89,7 +89,7 @@ static func _agenda(parent: Control, rows: Array, today: int, busy: bool, select
 		var day := int(row["day"])
 		if day<today: continue
 		for event in row["events"]:
-			if not str(event).begins_with("18:00"): continue
+			if not DayTile.timed(str(event)): continue
 			var b := C.action(body,"CalendarAgenda%d_%d"%[day,shown],"%02d   /   %s"%[int(row["number"]),str(event)],select_day.bind(day),busy,"","",str(row["date"])+"\n"+str(event))
 			b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 			b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS

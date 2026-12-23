@@ -224,7 +224,7 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 	var target := 2 if is_final else 1
 	var human_played := false
 	while wins_a < target and wins_b < target:
-		var minute:=Activity.LifeTime.FIXTURE_TIME+elapsed
+		var minute:=Schedule.club_time(c,day)+elapsed
 		var unavailable:=func(p: Dictionary)->bool: return Activity.fixture_unavailable(c,p,day,minute,live)
 		ours=Market.lineup(c,a,not player_tag.is_empty(),unavailable)
 		var chosen: Array=ours.map(func(p):return str(p["id"]))
@@ -245,10 +245,10 @@ static func _series(c: Dictionary, event: Dictionary, a: String, b: String, day:
 		var result := Sim.new().simulate_match(c if human_map else {}, map_name, int(rng.randi()), lobby)
 		var duration:=Activity.LifeTime.map_minutes(result["rounds"].size())
 		var kind: String="TEAM MATCH DAY" if bool(event.get("regular",false)) else "IN TOURNAMENT"
-		Activity.reserve_roster(c,result["scoreboard"],day,Activity.LifeTime.FIXTURE_TIME+elapsed,duration,kind)
+		Activity.reserve_roster(c,result["scoreboard"],day,Schedule.club_time(c,day)+elapsed,duration,kind)
 		elapsed+=duration
 		# End of this map's actual reservation, not the end of the series.
-		var map_end:=Activity.LifeTime.stamp(day,Activity.LifeTime.FIXTURE_TIME+elapsed)
+		var map_end:=Activity.LifeTime.stamp(day,Schedule.club_time(c,day)+elapsed)
 		if not _settle_map(c,event,a,b,day,is_final,a if human_map else "",str(second["name"]),ours,theirs,result,rng,map_end):
 			event["recovery_blocked"]=true
 			_quarantine_series(state(c),{"day":day,"a":a,"b":b,"edition":event.get("edition",0),"tier":event["tier"],"result":result,"maps":maps,"reason":"MAP_SETTLEMENT_REJECTED"})
@@ -446,7 +446,7 @@ static func _clock_series(c: Dictionary,s: Dictionary,event: Dictionary,a: Strin
 		job["slot_id"] = box.id
 		job["stage"] = box.stage
 		job["slot"] = box.slot
-	if await _clock_map_start(c,s,job,event,Activity.LifeTime.stamp(day,Activity.LifeTime.FIXTURE_TIME),tree):
+	if await _clock_map_start(c,s,job,event,Activity.LifeTime.stamp(day,Schedule.club_time(c,day)),tree):
 		s["pending_series"].append(job)
 
 static func finish_due(c: Dictionary,at: int,tree: SceneTree=null) -> void:
@@ -772,16 +772,18 @@ static func upcoming(c: Dictionary) -> int:
 
 # Read-only contracts for HLTV and the wider calendar. Never fabricate
 # clubs, seed results, or reopen a settled event on page visit.
-static func calendar_preview(c: Dictionary) -> Array:
+static func calendar_preview(c: Dictionary,cycles: int=1) -> Array:
 	var s: Dictionary = c.get("tournaments",{})
 	var rows: Array = []
 	if not Schedule.enabled(s): return rows
 	for e in s.get("events",[]):
 		if Schedule.is_playoff(e): rows.append(e.duplicate(true))
 	var first := int(s.get("next_start",0))
-	if first>0:
+	if first<=0: return rows
+	for i in clampi(cycles,1,7):
+		if i>0: first=Schedule.anchor(first+Schedule.DAYS_BETWEEN)
 		for tier: String in Schedule.TIERS:
-			var row := Schedule.draft(first,int(s.get("edition",0))+1,tier)
+			var row := Schedule.draft(first,int(s.get("edition",0))+1+i,tier)
 			row.status = "SCHEDULED"
 			rows.append(row)
 	return rows
@@ -808,7 +810,7 @@ static func calendar_entries(c: Dictionary,day: int) -> Array:
 			var phase := Schedule.phase_on(event,day)
 			if phase<0: continue
 			if event.status=="CANCELLED" and not event.matches.any(func(m):return int(m.get("day",0))==day): continue
-			rows.append("18:00 · %s · %s" % [event.name,["1/4","1/2","Финал"][phase]])
+			rows.append("%s · %s · %s" % [Schedule.clock(Schedule.minute(event,day)),event.name,["1/4","1/2","Финал"][phase]])
 	if not saved_calendar:
 		var next := int(s.get("next_start",0))
 		if next>0 and day>=next and (day-next)%INTERVAL<4 and rows.is_empty(): rows.append("18:00 · Кубок")
@@ -818,7 +820,7 @@ static func calendar_entries(c: Dictionary,day: int) -> Array:
 	if day==first-1: return ["18:00 · Квалификация клубов"]
 	for tier: String in Schedule.TIERS:
 		var times := Schedule.days_for(first,tier)
-		if day in times: rows.append("18:00 · %s · %s" % [Schedule.LABELS[tier],["1/4","1/2","Финал"][times.find(day)]])
+		if day in times: rows.append("%s · %s · %s" % [Schedule.clock(Schedule.times_for(first,tier)[times.find(day)]),Schedule.title(first,tier),["1/4","1/2","Финал"][times.find(day)]])
 	return rows
 
 # A manual official map on this day fulfills the regular commitment.

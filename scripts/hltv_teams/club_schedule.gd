@@ -59,7 +59,7 @@ static func _agenda(ui,parent: Control,tag: String,signed: bool,detail: VBoxCont
 	if agenda.is_empty():
 		_no_session(parent,tag,life,today,slots,match_today)
 	if match_today:
-		agenda.append({"at":-1 if fixture.get("playing",false) else Clock.FIXTURE_TIME,"fixture":fixture})
+		agenda.append({"at":-1 if fixture.get("playing",false) else int(fixture.get("minute",Clock.FIXTURE_TIME)),"fixture":fixture})
 	agenda.sort_custom(func(a,b): return int(a.at)<int(b.at))
 	for item in agenda:
 		if item.has("fixture"):
@@ -96,7 +96,7 @@ static func _official(ui,parent: Control,fixture: Dictionary,wide: bool,today: b
 	info.size_flags_stretch_ratio=1.3
 	Section.badge(info,"Офиц. матч",K.GOLD)
 	var body:=Sheet.row(info,2,false)
-	var time:="Сейчас" if fixture.get("playing",false) else Calendar.clock_text(Clock.FIXTURE_TIME)
+	var time:="Сейчас" if fixture.get("playing",false) else Calendar.clock_text(int(fixture.get("minute",Clock.FIXTURE_TIME)))
 	Sheet.text(body,time if today else Fixtures.timing(fixture),17,K.WHITE,true,-1)
 	Sheet.text(body,str(fixture.title),15,K.MUTED,false,-1)
 	Fixtures.opponent_link(ui,row,str(fixture.opponent))

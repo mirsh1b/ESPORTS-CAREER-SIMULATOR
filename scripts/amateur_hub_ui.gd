@@ -116,7 +116,7 @@ static func build_circuit(ui,parent: Control,_locked: bool) -> void:
 	if R.active(c):
 		K.button(ui,head,"Чат микса в LINK" if Circuit.Ballot.Groups.registered(c) else "Создать профиль LINK",MixUI.open.bind(ui),true)
 	else: K.line(ui,panel,"Для участия собери пятёрку или вступи в микс.",K.GOLD,14,true,true)
-	K.line(ui,panel,"Заявки до 22:00 накануне. Полуфиналы BO1 и финал BO3 в разные дни, начало в 18:00.",K.DIM,14,false,true)
+	K.line(ui,panel,"Заявки до 22:00 накануне. Полуфиналы и финал в разные дни в 18:00. Формат финала зависит от кубка.",K.DIM,14,false,true)
 	if s.archive.is_empty(): K.line(ui,panel,"Первый розыгрыш только для ROOKIE.",K.GOLD,14,true,true)
 	for day in Circuit.Format.upcoming(c):
 		var row:=D.row(panel,D.width(ui)>=760,6)

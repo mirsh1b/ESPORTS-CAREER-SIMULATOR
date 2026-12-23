@@ -124,6 +124,11 @@ static func mark_activity(c: Dictionary, kind: String, count: int = 1) -> void:
 	for i in range(count):
 		s["activity_starts"].append({"at":now,"kind":kind})
 
+static func booking_minute(c: Dictionary) -> int:
+	var day:=int(c["day"])
+	if AmateurCircuit.player_reserve(c,day)>0: return CUP_TIME
+	return Cups.Schedule.club_time(c,day)
+
 static func reason(c: Dictionary, kind: String, cup: bool = false, duration_override: int = -1,allow_withdraw: bool=false,npc_guest_ready: bool=false) -> String:
 	# UI probes during scene handover must not initialize activities in a partial save.
 	if not c.has("day"):
@@ -172,8 +177,9 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 		return "Daily training limit reached."
 	if kind == "TRAINING" and Attributes.remaining_practice(c) <= 0.00001:
 		return "Daily learning budget exhausted."
-	if minute < CUP_TIME and minute + duration >= CUP_TIME and Cups.player_reserve(c, int(c["day"])) + AmateurCircuit.player_reserve(c,int(c["day"])) > 0:
-		return "В 18:00 матч микса. Оставь время на сбор команды." if AmateurCircuit.player_reserve(c,int(c["day"]))>0 else "В 18:00 матч клуба. Оставь время на сбор команды."
+	var kickoff:=booking_minute(c)
+	if minute < kickoff and minute + duration >= kickoff and Cups.player_reserve(c, int(c["day"])) + AmateurCircuit.player_reserve(c,int(c["day"])) > 0:
+		return "В 18:00 матч микса. Оставь время на сбор команды." if AmateurCircuit.player_reserve(c,int(c["day"]))>0 else "В %s матч клуба. Оставь время на сбор команды."%clock_text(kickoff)
 	var team_slot:=TeamLife.next_session(c,int(c["day"]),minute)
 	var team_kind:=str(team_slot.get("kind",""))
 	var team_start:=int(team_slot.get("start",CUP_TIME))
@@ -516,7 +522,7 @@ class DispatchIndex:
 		return true
 
 # Only midnight advances salary, season and the independent NPC ladder.
-# Scheduled club matches simulate at 18:00; a busy or tired player is replaced.
+# Scheduled club matches use their published start minute; a busy or tired player is replaced.
 static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable()) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
@@ -586,6 +592,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		var aim_event_boundary:=Aim.next_event_boundary(c,at)
 		if aim_event_boundary>at:
 			step=mini(step,aim_event_boundary-at)
+		var club_minute:=Cups.Schedule.club_time(c,int(c["day"]))
+		if minute<club_minute: step=mini(step,club_minute-minute)
 		if minute < CUP_TIME:
 			step = mini(step, CUP_TIME - minute)
 			if mix_prompt.is_valid() and minute<MIX_WARNING and not Ballot.team(c).is_empty():
@@ -684,34 +692,35 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details))
 				var choice: bool=await mix_prompt.call(info,next_minute==MIX_WARNING,reason_text)
 				if next_minute==CUP_TIME: attend_mix=choice and reason_text.is_empty()
-		if int(s["minute"]) == CUP_TIME:
+		var club_due:=next_minute==club_minute
+		var mix_due:=next_minute==CUP_TIME
+		if club_due or mix_due:
 			var evening_started := Time.get_ticks_usec()
 			var start := stamp(c)
 			var before := int(ContractData.state(c)["matches"])
-			var amateur_reserve := AmateurCircuit.player_reserve(c,int(c["day"]))
-			var reserve := Cups.player_reserve(c, int(c["day"])) + amateur_reserve
+			var amateur_reserve := AmateurCircuit.player_reserve(c,int(c["day"])) if mix_due else 0
+			var reserve := (Cups.player_reserve(c,int(c["day"])) if club_due else 0)+amateur_reserve
 			var regular := not Cups.Activity.regular_fixture(c,int(c["day"])).is_empty()
 			var initial_reserve:=1 if clock_driven and amateur_reserve==0 and reserve>0 else reserve
-			var allowed := not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),CUP_TIME) and not Injuries.blocked(c,int(c["day"])) and reserve > 0 and int(s["energy"]) >= MATCH_ENERGY * initial_reserve and float(Form.ensure(c)["fatigue"]) + 12.0 * float(maxi(0, initial_reserve - 1)) < FATIGUE_LIMIT
-			if tree!=null:
-				await Cups.advance(c,allowed,tree,clock_driven)
-			else:
-				Cups.advance(c,allowed,null,clock_driven)
+			var allowed := not npc_only and not occupied and forced_until<=LifeTime.stamp(int(c["day"]),next_minute) and not Injuries.blocked(c,int(c["day"])) and reserve > 0 and int(s["energy"]) >= MATCH_ENERGY * initial_reserve and float(Form.ensure(c)["fatigue"]) + 12.0 * float(maxi(0, initial_reserve - 1)) < FATIGUE_LIMIT
+			if club_due:
+				if tree!=null: await Cups.advance(c,allowed,tree,clock_driven)
+				else: Cups.advance(c,allowed,null,clock_driven)
 			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 			var club_us := Time.get_ticks_usec()-evening_started
 			var amateur_started := Time.get_ticks_usec()
 			# Resolve ordinary paired mixes before the cup changes its reserved roster.
-			if clock_driven:
+			if mix_due and clock_driven:
 				if tree!=null: await World.Life.advance_mix_fixtures(c,int(c["day"]),excluded if occupied else [],tree)
 				else: World.Life.advance_mix_fixtures(c,int(c["day"]),excluded if occupied else [])
-			var amateur_played := AmateurCircuit.advance(c,attend_mix and allowed and forced_until<=LifeTime.stamp(int(c["day"]),CUP_TIME))
+			var amateur_played := AmateurCircuit.advance(c,attend_mix and allowed and forced_until<=LifeTime.stamp(int(c["day"]),CUP_TIME)) if mix_due else 0
 			var amateur_us := Time.get_ticks_usec()-amateur_started
 			if not profile.is_empty():
 				profile["club_evening_us"]=int(profile.get("club_evening_us",0))+club_us
 				profile["amateur_evening_us"]=int(profile.get("amateur_evening_us",0))+amateur_us
 			# One diagnostic per slow evening, not per frame or match.
 			if club_us+amateur_us>=150000:
-				print("CLOCK_SLOW 18:00 day=%d club_ms=%.1f amateur_ms=%.1f"%[int(c["day"]),float(club_us)/1000.0,float(amateur_us)/1000.0])
+				print("CLOCK_SLOW %s day=%d club_ms=%.1f amateur_ms=%.1f"%[clock_text(next_minute),int(c["day"]),float(club_us)/1000.0,float(amateur_us)/1000.0])
 			var played := maxi(0, int(ContractData.state(c)["matches"]) - before) + amateur_played
 			if played > 0:
 				add_energy(c, -MATCH_ENERGY * played)

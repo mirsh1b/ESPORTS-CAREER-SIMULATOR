@@ -42,7 +42,7 @@ static func decision(c: Dictionary,start: int) -> Dictionary:
 
 static func description(start: int) -> String:
 	var cup:=Format.edition(start)
-	return "%s · %s в 18:00. Финал %s в 18:00. По $%d за победу."%[cup.name,Dates.date_text(start),Dates.date_text(start+1),cup.prize]
+	return "%s · %s в 18:00. Финал BO%d %s в 18:00. По $%d за победу."%[cup.name,Dates.date_text(start),cup.final_bo,Dates.date_text(start+1),cup.prize]
 
 static func _remember(c: Dictionary,start: int,status: String,votes: Dictionary={}) -> void:
 	var a:=team(c)

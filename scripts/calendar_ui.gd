@@ -264,7 +264,7 @@ static func mount(ui, tabs: HFlowContainer, width: float) -> void:
 		var note := row(header,9)
 		note.size_flags_horizontal=Control.SIZE_SHRINK_END
 		glyph(note,"cup",GOLD,20)
-		text(note,"Клубные матчи в 18:00",15,MUTED)
+		text(note,"Начало матчей указано в расписании",15,MUTED)
 
 static func caption(value: String) -> String:
 	if value==value.to_upper() and value.to_lower()!=value and not value.is_empty() and value.unicode_at(0)>=0x0400:

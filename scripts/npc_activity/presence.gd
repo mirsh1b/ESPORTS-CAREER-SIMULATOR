@@ -52,7 +52,7 @@ static func _pending_status(c: Dictionary,p: Dictionary,day: int,minute: int,bac
 		if not bench:
 			var fixture:=Fixtures.pending_club_fixture(c,p,day) if fixtures==null else Fixtures._projected_club(c,p,day,fixtures)
 			var maps:=int(fixture.get("maps",0))
-			if maps>0 and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maps*100)):
+			if maps>0 and (background or minute<mini(1440,CupSchedule.club_time(c,day)+maps*100)):
 				return str(fixture["kind"])
 		var amateur:=Fixtures.pending_amateur_maps(c,p,day)
 		if (amateur>0 or (Fixtures.pending_mix_fixture(c,p,day) if fixtures==null else Fixtures._projected_mix(c,p,day,fixtures))) and (background or minute<mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100)):

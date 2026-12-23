@@ -139,7 +139,7 @@ static func field(c: Dictionary,start: int,with_player: bool) -> Array:
 
 static func create_event(teams: Array,day: int) -> Dictionary:
 	var event:=Format.edition(day)
-	event.merge({"day":day,"round":0,"teams":teams,"results":[],"finalists":[],"reserved":{},"champion":-1,"final_bo":3})
+	event.merge({"day":day,"round":0,"teams":teams,"results":[],"finalists":[],"reserved":{},"champion":-1})
 	reserve(event,[0,1,2,3])
 	return event
 

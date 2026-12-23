@@ -160,7 +160,6 @@ static func _mix_previews(ui,live: Dictionary) -> Array[Dictionary]:
 	for start in Circuit.Format.upcoming(ui.career):
 		if start==int(live.get("start",0)): continue
 		var cup:=Circuit.Format.edition(start)
-		cup["final_bo"]=3
 		previews.append(cup)
 	return previews
 
@@ -409,7 +408,7 @@ static func _open_cup(ui,body: Control,e: Dictionary,archived: bool,stage: int=-
 			Desk.action(ui,team_nav,"Мой микс в LINK",Mix.open.bind(ui),Desk.LIVE).disabled=Sheet.locked(ui)
 		Desk.action(ui,team_nav,"Состав и регистрация  →",registration.bind(ui),Desk.LIVE,true)
 	if e.is_empty():
-		Desk.copy(ui,box,"Полуфиналы BO1 и финал BO3 на следующий вечер. Начало в 18:00. Выбор турниров и голосование — в чате микса в LINK.",15,Desk.SILVER)
+		Desk.copy(ui,box,"Полуфиналы и финал в разные дни в 18:00. Формат и голосование в чате микса в LINK.",15,Desk.SILVER)
 		return
 	var challenge: Control=Sheet.grid(box,443,2,9) if stage<0 else Desk.stack(box,8)
 	if stage!=3:

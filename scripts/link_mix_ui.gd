@@ -63,7 +63,7 @@ static func build(ui,body: Control,side: Control,room: String) -> void:
 	var header:=Desk.h(side)
 	Desk.glyph(header,"EVENTS",21)
 	_copy(header,"Турниры микса",20,Desk.TEXT)
-	_copy(side,"Полуфинал BO1 в 18:00. Финал BO3 на следующий день в 18:00. Заявки до 22:00 накануне.",14,Desk.DIM)
+	_copy(side,"Полуфинал BO1 в 18:00. Финал на следующий день в 18:00. Заявки до 22:00 накануне.",14,Desk.DIM)
 	if not ready: _copy(side,"Нужна полная пятёрка без активного просмотра в клубе.",15,GOLD)
 	if c.pro_career.get("amateur_circuit",{}).get("archive",[]).is_empty():
 		_copy(side,"Первый розыгрыш только для ROOKIE.",14,GOLD)
@@ -73,7 +73,7 @@ static func build(ui,body: Control,side: Control,room: String) -> void:
 		var tile:=Desk.card(side,1.0,Desk.LIFT,10)
 		tile.add_theme_constant_override("separation",5)
 		_copy(tile,event.name,17,Desk.TEXT)
-		_copy(tile,"%s   ·   18:00"%Dates.date_text(day),16,Desk.ACCENT)
+		_copy(tile,"%s   ·   18:00   ·   Финал BO%d"%[Dates.date_text(day),event.final_bo],16,Desk.ACCENT)
 		_copy(tile,"$%d каждому победителю"%event.prize,14,GOLD)
 		match str(choice.get("status","")):
 			"ENTER": _copy(tile,"✓ Заявка подана",15,Desk.MINT)

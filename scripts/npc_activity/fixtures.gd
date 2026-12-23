@@ -243,7 +243,7 @@ static func _pending_blocks(c: Dictionary,p: Dictionary,day: int,ignore_team_res
 	var bench:=int(phase.get("day",0))==day and bool(phase.get("bench",false))
 	var maps:=0 if bench else int(fixture.get("maps",0))
 	if maps>0:
-		blocks.append({"kind":str(fixture["kind"]),"span":Vector2i(LifeTime.PREP_START,mini(1440,LifeTime.FIXTURE_TIME+maps*100))})
+		blocks.append({"kind":str(fixture["kind"]),"span":Vector2i(LifeTime.PREP_START,mini(1440,CupSchedule.club_time(c,day)+maps*100))})
 	var amateur:=pending_amateur_maps(c,p,day)
 	if amateur>0 or pending_mix_fixture(c,p,day): blocks.append({"kind":"TEAM MATCH DAY","span":Vector2i(LifeTime.PREP_START,mini(1440,LifeTime.FIXTURE_TIME+maxi(1,amateur)*100))})
 	var id:=str(p.get("id",""))

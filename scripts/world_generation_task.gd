@@ -55,6 +55,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	fresh["world_seed"]=str(rng.seed)
 	fresh["_world_generation_active"]=true
 	world.ensure_world(fresh,report,false)
+	preload("res://scripts/faceit_world/staff.gd").ensure(fresh)
 	if stop_requested.is_valid() and bool(stop_requested.call()): return {}
 	var people: Variant=fresh.get("faceit_players",[])
 	if not people is Array or not world.roster_complete(people,fresh): return {}

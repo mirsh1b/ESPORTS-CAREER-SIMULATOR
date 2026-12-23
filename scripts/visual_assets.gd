@@ -50,13 +50,14 @@ static func _texture(key: String, source: String) -> Texture2D:
 # Optional offline facepack; never fetch images while drawing the interface.
 # Public NPC IDs are stable and alt accounts deliberately have no facepack lookup.
 static func facepack_texture(id: String) -> Texture2D:
-	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int():
+	if not id.begins_with("npc_") or (not id.trim_prefix("npc_").is_valid_int() and not preload("res://scripts/club_staff.gd").is_staff(id)):
 		return null
 	var key := "facepack:" + id
 	var cached := _texture_cache.lookup(key)
 	if cached != null:
 		return cached
-	for base in ["user://facepack/","res://assets/facepack/"]:
+	var bundled:="res://assets/staff/" if id.begins_with("npc_scout_") or id.begins_with("npc_coach_") else "res://assets/facepack/"
+	for base in ["user://facepack/",bundled]:
 		var path: String = base + id + ".webp"
 		var texture: Texture2D = null
 		# A private local override always wins. Only replace known ink art;

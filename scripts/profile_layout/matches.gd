@@ -231,7 +231,7 @@ static func _role_card(ui,meta: Control,p: Dictionary,ru: bool,coach: bool) -> v
 	var role_box:=_profile_meta_card(ui,meta,localized_text(ui,"ROLE","РОЛЬ"),role_tint)
 	(role_box.get_parent() as PanelContainer).name="ProfileRoleMeta"
 	if coach:
-		label(ui,role_box,"Тренер",18,CYAN,true)
+		label(ui,role_box,preload("res://scripts/club_staff.gd").job(p),18,CYAN,true)
 		return
 	var role_button:=Button.new()
 	role_button.name="ProfileRoleButton"
@@ -269,7 +269,7 @@ static func _role_card(ui,meta: Control,p: Dictionary,ru: bool,coach: bool) -> v
 
 static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, development: Dictionary, rank: int, recorded_maps: Variant=null) -> void:
 	var id := str(p["id"])
-	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(p)
+	var staff_tag:=preload("res://scripts/club_staff.gd").staff_tag(p)
 	var tag := club_tag(ui.career,p) if staff_tag.is_empty() else staff_tag
 	var condition := Form.ensure(p)
 	var pro: bool=not ui.faceit_workspace
@@ -312,7 +312,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 	identity_column.size_flags_stretch_ratio=1.2 if three else 0.95
 	identity_column.add_theme_constant_override("separation",6)
 	summary.add_child(identity_column)
-	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") if staff_tag.is_empty() else "ПРОФИЛЬ ТРЕНЕРА")
+	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") if staff_tag.is_empty() else ("ПРОФИЛЬ СКАУТА" if preload("res://scripts/club_staff.gd").Scouts.is_scout(id) else "ПРОФИЛЬ ТРЕНЕРА"))
 	profile_rule(summary,wide)
 	var performance := VBoxContainer.new()
 	performance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -356,7 +356,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 			var ambition := localized_text(ui,"PRO CAREER","ПРО-КАРЬЕРА") if direction=="COMPETITIVE" else (localized_text(ui,"HOBBY","ХОББИ") if direction=="CASUAL" else localized_text(ui,"BALANCED","БАЛАНС"))
 			label(ui,details,localized_text(ui,"GOAL","ЦЕЛЬ")+": "+ambition,12,MUTED)
 	var style := PerformanceModel.playing_style(development,str(p["preferred_role"]))
-	var style_text := label(ui,details,PerformanceModel.style_label(style,ui.ui_language=="ru") if staff_tag.is_empty() else "Тренер · "+club_name(tag),13,MUTED,true)
+	var style_text := label(ui,details,PerformanceModel.style_label(style,ui.ui_language=="ru") if staff_tag.is_empty() else preload("res://scripts/club_staff.gd").job(p)+" · "+club_name(tag),13,MUTED,true)
 	style_text.name = "ProfilePlayingStyle"
 	style_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -450,7 +450,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 		if staff_tag.is_empty():
 			CharacterLinks.empty_pro(ui,performance,tag,p.has("retired_day"))
 		else:
-			label(ui,performance,"Тренерский штаб · "+club_name(tag),17,CYAN,true)
+			label(ui,performance,"Штаб клуба · "+club_name(tag),17,CYAN,true)
 	else:
 		var rating_row := HBoxContainer.new()
 		rating_row.add_theme_constant_override("separation",8)

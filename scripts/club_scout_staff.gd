@@ -1,7 +1,7 @@
 extends RefCounted
 
 # Public, fictional club employees. A tag, not a division, roster position or
-# account alias, owns each identity. Never put staff into the ranked population.
+# account alias, owns each identity. The live FACEIT record uses this same ID.
 # LINK already persists their own mailbox, history, contacts and relationships
 # per career; the read-only directory itself needs no migration or daily job.
 const Data = preload("res://scripts/game_data.gd")
@@ -129,7 +129,7 @@ static func for_club(tag: String) -> Dictionary:
 		"interest":record[3],"work":style["work"],"tip":style["tip"],"npc_category":"CLUB_SCOUT",
 		"method":int(record[4]),"method_title":Method.METHODS[int(record[4])][0],
 		"method_note":Method.METHODS[int(record[4])][1],"method_tip":Method.METHODS[int(record[4])][2],
-		"faceit_no_account":true}
+		"faceit_no_account":false}
 
 static func person(id: String) -> Dictionary:
 	return for_club(id.trim_prefix(PREFIX)) if is_scout(id) else {}

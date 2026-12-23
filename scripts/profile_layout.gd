@@ -197,9 +197,9 @@ static func career(ui, parent: Control, p: Dictionary) -> void:
 				break
 	var panel:=ProfileHUD.panel(ui,parent,localized_text(ui,"CONTRACT STATUS","КОНТРАКТ"),Color("#a34c25"))
 	panel.name="ProfileContractHud"
-	var staff_tag:=preload("res://scripts/club_staff.gd").coach_tag(p)
+	var staff_tag:=preload("res://scripts/club_staff.gd").staff_tag(p)
 	if not staff_tag.is_empty():
-		label(ui,panel,"Тренер · "+club_name(staff_tag),17,CYAN,true)
+		label(ui,panel,preload("res://scripts/club_staff.gd").job(p)+" · "+club_name(staff_tag),17,CYAN,true)
 	elif tag.is_empty():
 		label(ui,panel,localized_text(ui,"No public club contract.","Нет публичного клубного контракта."),14,MUTED)
 	else:

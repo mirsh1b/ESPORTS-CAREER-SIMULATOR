@@ -234,6 +234,7 @@ static func _wants_ranked(p: Dictionary,day: int,minute: int,time_factor: float)
 static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: String="",packet: Variant=null,batch_rolls: int=-1) -> bool:
 	var day := window.day
 	var minute := window.minute
+	if p.has("staff_start") and staff_mode(p,day)!="FACEIT": return false
 	if id.is_empty(): id=str(p.get("id",""))
 	var kind := category(p)
 	var athlete:=Athlete.DATA.has(id)

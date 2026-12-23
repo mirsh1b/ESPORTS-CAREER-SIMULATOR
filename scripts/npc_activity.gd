@@ -18,6 +18,7 @@ static func forecast_ranked_minutes(p: Dictionary,day: int,from_minute: int=0) -
 # second availability decision or change any player's eligibility.
 static func ranked_status(c: Dictionary,p: Dictionary,day: int,minute: int,fixtures: Fixtures.FixtureView = null) -> String:
 	if bool(p.get("faceit_no_account",false)): return "NO_ACCOUNT"
+	if p.has("staff_start") and staff_mode(p,day)!="FACEIT": return "OFFLINE"
 	if Presence.dm_busy(c,str(p.get("id","")),day,minute): return "DEATHMATCH"
 	if cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE): return "AIM DUEL"
 	return routine_status(c,p,day,minute,false,false,false,false,fixtures)
@@ -130,6 +131,7 @@ static func cup_overlaps(p: Dictionary,day: int,minute: int,duration: int) -> bo
 	return now<int(data.get("aim_cup_until",LifeTime.NONE)) and now+duration>int(data.get("aim_cup_start",LifeTime.NONE))
 
 static func can_play(c: Dictionary, p: Dictionary, day: int, minute: int, background: bool = false, fixtures: Fixtures.FixtureView = null, commitment_clear: bool = false) -> bool:
+	if p.has("staff_start") and (staff_mode(p,day)!="FACEIT" or not scheduled_at(p,day,minute)): return false
 	return not bool(p.get("faceit_no_account",false)) and not cup_overlaps(p,day,minute,CUP_FACEIT_RESERVE) and not Presence.dm_busy(c,str(p.get("id","")),day,minute) and routine_status(c,p,day,minute,background,false,false,commitment_clear,fixtures)=="ONLINE"
 
 static func reserve_aim(p: Dictionary,day: int,minute: int,duration: int) -> void:
@@ -166,6 +168,7 @@ static func finish_aim(p: Dictionary,day: int,minute: int,reserved_duration: int
 		s["until"] = actual_end+15
 
 static func can_train_aim(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,duration: int=AIM_RESERVE) -> bool:
+	if p.has("staff_start") and (staff_mode(p,day)!="AIM" or not scheduled_at(p,day,minute)): return false
 	if cup_overlaps(p,day,minute,duration): return false
 	var id:=str(p.get("id",""))
 	if faceit_busy(c,id,busy_index): return false

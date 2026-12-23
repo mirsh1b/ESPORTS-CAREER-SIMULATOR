@@ -143,7 +143,7 @@ func _open(row: Dictionary) -> void:
 	var id := str(row["id"])
 	if row.get("group")=="COACHES":
 		if _blocked(c,id) or Connections._link_restricted(c,"you",id): return
-		_ui._open_club_page(str(row["tag"]))
+		_ui._open_profile(id,"FACEIT")
 		return
 	if row.get("group")=="SCOUTS":
 		if _blocked(c,id) or not ScoutStaff.is_scout(id): return

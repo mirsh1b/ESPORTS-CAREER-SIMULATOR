@@ -128,7 +128,7 @@ static func npc_pro_linkable(person: Dictionary) -> bool:
 static func public_identity(person: Dictionary) -> bool:
 	var id := str(person.get("id",""))
 	if id.is_empty() or id=="you" or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)): return false
-	return str(person.get("npc_category","")) in ["STREAMER","ATHLETE","PRO","VETERAN","COMPETITIVE"] or bool(person.get("streamer_pack",false))
+	return str(person.get("npc_category","")) in ["STREAMER","ATHLETE","PRO","VETERAN","COMPETITIVE","CLUB_COACH","CLUB_SCOUT"] or bool(person.get("streamer_pack",false))
 
 static func _publish_public_binding(person: Dictionary,uid: String) -> void:
 	person["link_faceit_private_uid"]=uid

@@ -31,6 +31,7 @@ static func in_window(minute: int,window: Vector2i) -> bool:
 # faceit_clear is only the immediately preceding negative check in the
 # same synchronous admission scan. Retention/forecast callers recheck.
 static func dm_available(c: Dictionary,p: Dictionary,day: int,minute: int,busy_index: Variant = null,faceit_clear: bool = false,fixtures: Activity.FixtureView = null,known_kind: String = "",presence: Variant=null) -> bool:
+	if p.has("staff_start") and (Activity.staff_mode(p,day)!="DM" or not Activity.scheduled_at(p,day,minute)): return false
 	var clear: bool=faceit_clear and presence!=null and presence.native_clear and presence.now==(day-1)*1440+minute and SharedQueue._simple_presence(p,str(p.id),day,minute,presence)
 	if not clear:
 		if Activity.cup_overlaps(p,day,minute,WINDOW): return false

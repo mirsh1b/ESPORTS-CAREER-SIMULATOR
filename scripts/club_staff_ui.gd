@@ -34,7 +34,16 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 		row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		row.add_theme_constant_override("separation",9)
 		cell.add_child(row)
-		if not compact:
+		if slot.has("id"):
+			var size:=24 if compact else 46
+			var portrait:=TextureRect.new()
+			portrait.texture=preload("res://scripts/visual_assets.gd").portrait(slot.id)
+			portrait.custom_minimum_size=Vector2(size,size)
+			portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			row.add_child(portrait)
+		elif not compact:
 			var symbol:=K.icon(row,"search" if scout else "coach",0,0,25,tint)
 			symbol.custom_minimum_size=Vector2(25,25)
 		for heading in [true,false]:
@@ -51,4 +60,20 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 				label.clip_text=true
 				label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 			row.add_child(label)
+		if slot.has("id"):
+			var button:=Button.new()
+			button.name="StaffProfile"
+			button.flat=true
+			button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+			button.tooltip_text=cell.tooltip_text+" · Открыть FACEIT"
+			button.accessibility_name=button.tooltip_text
+			button.add_theme_stylebox_override("hover",K.skin(Color(tint,0.12),tint,5))
+			button.pressed.connect(_open.bind(button,slot.id))
+			cell.add_child(button)
 	return strip
+
+static func _open(button:Button,id:String)->void:
+	var host:Node=button.get_parent()
+	while host!=null and not host.has_method("_open_profile"):
+		host=host.get_parent()
+	if host!=null: host.call("_open_profile",id,"FACEIT")

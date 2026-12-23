@@ -243,7 +243,26 @@ static func _performer_work_window(p: Dictionary,day: int) -> Vector2i:
 
 # Work and school are obligations, unlike a voluntary queue preference.
 # Commuting is included in the appointment, not treated as an all-day lock.
+# Club staff play in short evening windows. One stable choice per person
+# and date keeps polling, reloads and alternate accounts on the same plan.
+static func staff_mode(p:Dictionary,day:int)->String:
+	var id:=str(p.id)
+	var choice:=posmod(hash([id,day,"off-duty"]),1000)
+	if choice<25: return "DM"
+	if choice<50: return "AIM"
+	var interest:=(140 if id.begins_with("npc_scout_") else 190)+posmod(id.hash(),81)
+	return "FACEIT" if choice<50+interest else ""
+
+static func staff_window(p:Dictionary,day:int)->Vector2i:
+	if staff_mode(p,day).is_empty(): return Vector2i.ZERO
+	var seed:=posmod(hash([p.id,day,"evening"]),12)
+	var start:=maxi(18*60,(int(p.staff_start)+9)*60)+15+15*(seed%3)
+	return Vector2i(start,mini(1440,start+90+15*(seed%4)))
+
 static func work_window(p: Dictionary,day: int) -> Vector2i:
+	if p.has("staff_start"):
+		var start:=int(p.staff_start)*60
+		return Vector2i(start,start+540)
 	if Athlete.is_athlete(p): return Vector2i.ZERO
 	if not dota_occupation(p).is_empty():
 		# A legitimately earned CS club contract takes priority over the old
@@ -337,7 +356,7 @@ static func _presence_day(p: Dictionary,day: int,kind: String,reaction: String) 
 # its stable seed/category/reaction. Mix membership can hide a different
 # category for work; Dota and performers have their own live profession.
 static func _presence_work_status(p: Dictionary,day: int,minute: int,plan: _PresenceDay) -> String:
-	if plan==null or plan.kind=="SEMI_PRO": return work_status(p,day,minute)
+	if p.has("staff_start") or plan==null or plan.kind=="SEMI_PRO": return work_status(p,day,minute)
 	var occupation:=str(p.get("npc_occupation",""))
 	if occupation=="PERFORMER" or occupation=="DOTA_PRO" or occupation=="DOTA_STREAMER": return work_status(p,day,minute)
 	if not plan.ordinary_work_ready:
@@ -635,6 +654,7 @@ static func schedule(p: Dictionary, day: int) -> Vector2i:
 	return _schedule_for(p,day,category(p))
 
 static func _schedule_for(p: Dictionary,day: int,kind: String) -> Vector2i:
+	if p.has("staff_start"): return staff_window(p,day)
 	if native_daily_enabled:
 		var native := _native_day(p,day,kind)
 		if not native.is_empty(): return Vector2i(int(native[1]),int(native[2]))

@@ -267,7 +267,7 @@ static func _simple_presence(p: Dictionary,id: String,day: int,minute: int,input
 
 static func _can_play(c: Dictionary,p: Dictionary,day: int,minute: int,inputs: _ScanInputs,commitment_clear: bool=false) -> bool:
 	if commitment_clear: return Activity.can_play(c,p,day,minute,false,inputs.fixtures,true)
-	if not inputs.native_clear: return Activity.can_play(c,p,day,minute,false,inputs.fixtures)
+	if p.has("staff_start") or not inputs.native_clear: return Activity.can_play(c,p,day,minute,false,inputs.fixtures)
 	if p.is_empty() or bool(p.get("faceit_no_account",false)): return false
 	if not _simple_presence(p,str(p.get("id","")),day,minute,inputs):
 		return Activity.can_play(c,p,day,minute,false,inputs.fixtures)

@@ -7,8 +7,7 @@ const PREFIX := "npc_coach_"
 const COACH_CLUBS := {
 	"npc_0011":"VRS007", "npc_900073":"VRX", "npc_900077":"VRS005", "npc_900133":"VRS020"
 }
-# The four existing identities retain their save keys. Like the LINK scouts,
-# the other coaches are fictional club employees outside the player catalogue.
+# The four catalog coaches retain their original FACEIT and LINK keys.
 const COACHES := {
 	"POL":"Денис Климов", "LBC":"Адам Вольский", "NTH":"Йонас Берг",
 	"VRS036":"Магнус Лунд", "VRS037":"Максим Гайдук", "VRS038":"Бруно Матос",
@@ -36,6 +35,14 @@ static func coach_tag(person: Dictionary) -> String:
 	var id:=str(person.get("id",""))
 	if id.begins_with(PREFIX) and is_staff(id): return id.trim_prefix(PREFIX)
 	return str(COACH_CLUBS.get(id,""))
+
+static func staff_tag(person:Dictionary)->String:
+	var id:=str(person.get("id",""))
+	if Scouts.is_scout(id) and not person.get("is_alias",false): return id.trim_prefix(Scouts.PREFIX)
+	return coach_tag(person)
+
+static func job(person:Dictionary)->String:
+	return "Скаут" if Scouts.is_scout(str(person.get("id",""))) else "Тренер"
 
 static func coach_id(tag: String) -> String:
 	var existing: Variant=COACH_CLUBS.find_key(tag)

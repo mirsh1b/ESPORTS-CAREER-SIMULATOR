@@ -28,6 +28,7 @@ func _initialize_startup() -> void:
 	await scene.get_tree().process_frame
 	await scene.get_tree().process_frame
 	State.FaceitWorld.ensure_world(scene.career)
+	preload("res://scripts/faceit_world/staff.gd").ensure(scene.career)
 	# The catalog is the base population, not a cap: restored former pros
 	# and other returned identities occupy valid extra slots. Validate the
 	# complete ordered roster instead of rejecting a legitimate larger world.

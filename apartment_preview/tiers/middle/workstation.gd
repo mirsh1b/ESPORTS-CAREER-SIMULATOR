@@ -26,8 +26,6 @@ func populate() -> void:
 	rng.state=INPUT_STATE
 	_fit_inputs()
 	_fit_accessories()
-	_notes()
-	_headset()
 	_wires()
 	marker("LCD_center",Vector3(0,1.002,.212))
 	marker("Key_cluster",Vector3(-.144,.789,.53))
@@ -348,8 +346,9 @@ func _keyboard() -> void:
 
 
 func _mouse() -> void:
-	box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-	panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+	if gear.get("desk")!=2:
+		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
+		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("454a46")

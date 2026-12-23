@@ -238,7 +238,8 @@ func _wires() -> void:
 		Vector3(.222,.759,.204),Vector3(.239,.760,.142),landing],.0021,"pc_braid",CORD,7,5)
 	for i in 3:
 		var x := -.050+i*.038
-		tube([Vector3(x,.944,.186),Vector3(x,.934,.174),Vector3(x,.895,.151),Vector3(x,.832,.117),
+		var inset:=.038 if gear.get("monitor")==2 else 0.
+		tube([Vector3(x,.944,.186-inset),Vector3(x,.934,.174-inset),Vector3(x,.895,.151-inset*.5),Vector3(x,.832,.117),
 			Vector3(x+.067,.785,.089),Vector3(x+.134,.759,.071),landing],.0027,"pc_braid",CORD,8,6)
 	for i in 3:
 		var x := .553+i*.015

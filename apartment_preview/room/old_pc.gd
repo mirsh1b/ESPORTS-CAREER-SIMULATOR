@@ -56,8 +56,9 @@ func _led(id: String, strength: float) -> void:
 		mat.emission_energy_multiplier=strength
 
 func _lighting(enabled:bool) -> void:
-	if _desk.mats.hardware_glow:
-		_desk.mats.hardware_glow.set_shader_parameter("circuit",1. if enabled else 0.)
+	_desk.mats.power_lights(enabled)
+	if _parts.has("DeskWash"):_parts.DeskWash.visible=enabled
+	if _parts.has("Sunset"):_parts.Sunset.visible=false
 	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
 	if _parts.has("BiasLight"):_parts.BiasLight.visible=enabled
 	if _parts.has("Portrait"):_parts.Portrait.visible=false
@@ -73,8 +74,20 @@ func _off() -> void:
 		_led(id,0.)
 	_output_level(0.)
 
+var seated:=false
+
+func set_seated(weight:float) -> void:
+	seated=weight>.45
+	_refresh_desktop()
+
+func _refresh_desktop() -> void:
+	if not _parts.has("Sunset") or state!="on":return
+	_parts.Sunset.visible=not (seated or working or overlay)
+	_parts.Desktop.visible=not _parts.Sunset.visible
+
 func set_working(value: bool) -> void:
 	working = value and state=="on"
+	_refresh_desktop()
 	_parts["Cursor"].visible=working and not overlay
 	if not working and state=="on": _led("hdd",.0)
 
@@ -82,6 +95,7 @@ func set_overlay(active: bool) -> void:
 	# A work overlay owns its own pointer. Never leave a second arrow
 	# on the physical LCD beneath it or after an interrupted return.
 	overlay = active and state=="on"
+	_refresh_desktop()
 	_parts["Cursor"].visible = working and not overlay
 
 func activity(value: float) -> void:
@@ -123,6 +137,7 @@ func advance(delta: float) -> void:
 		_parts["Starting"].visible=false
 		_parts["Meter"].visible=false
 		_parts["Desktop"].visible=true
+		_refresh_desktop()
 		if _parts.has("Portrait"):_parts.Portrait.visible=true
 		_parts["Cursor"].visible=false
 		_screen("display",1.13,1.,Color.WHITE)

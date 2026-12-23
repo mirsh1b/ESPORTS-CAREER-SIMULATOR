@@ -1,7 +1,7 @@
 extends RefCounted
 
 ## Native Godot materials for the bedroom. No external shader/global resource changes.
-## Every texture here was generated for this room, including the keyboard and LCD artwork.
+## The tournament LCD uses the wallpaper from the supplied setup photograph.
 
 const PATH := "res://apartment_preview/room/surface/"
 # Decode the largest paint/print sheets while the geometry is built.
@@ -34,12 +34,24 @@ var _pool: Dictionary = {}
 var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
-var hardware_glow:ShaderMaterial
-func glow() -> ShaderMaterial:
-	if not hardware_glow:
-		hardware_glow=ShaderMaterial.new()
-		hardware_glow.shader=preload("res://apartment_preview/room/setup_light.gdshader")
-	return hardware_glow
+const LIGHT_SHADERS:={
+	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
+	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
+	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
+}
+var circuits:Dictionary={}
+
+func finish_material(id:String) -> Material:
+	if not LIGHT_SHADERS.has(id):return get_surface(id)
+	if not circuits.has(id):
+		var mat:=ShaderMaterial.new()
+		mat.shader=LIGHT_SHADERS[id]
+		circuits[id]=mat
+	return circuits[id]
+
+func power_lights(on:bool) -> void:
+	for mat:ShaderMaterial in circuits.values():
+		mat.set_shader_parameter("circuit",float(on))
 
 func prepare() -> void:
 	if not OS.has_feature("editor") or OS.get_processor_count()<2: return
@@ -259,6 +271,15 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
+		"tournament_sunset":
+			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_texture=_image(id)
+			m.texture_repeat=false
+		"lava_glass":
+			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color=Color(1.,.44,.08,.28)
+			m.roughness=.12
+			m.metallic_specular=.8
 		"lcd_black":
 			m.albedo_texture = _image(id)
 			m.texture_repeat = false

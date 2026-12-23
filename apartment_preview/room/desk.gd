@@ -81,6 +81,9 @@ func set_mouse_shift(offset: Vector3) -> void:
 	set_pointer_uv(Vector2(.65-motion.z*21.6,.44+motion.x*17.9))
 
 func set_pointer_uv(uv:Vector2) -> void:
+	if gear.get("monitor")==2 and moving_parts.has("Cursor"):
+		moving_parts.Cursor.position=Upgrades.Tournament.cursor(uv)
+		return
 	if gear.has("monitor") and moving_parts.has("Cursor"):
 		var extent:=monitor_size()
 		var cursor:=uv.clamp(Vector2(.03,.04),Vector2(.94,.94))
@@ -109,15 +112,21 @@ func _fit_display() -> void:
 		_cursor()
 
 func _fit_accessories() -> void:
+	var tournament:bool=gear.get("desk")==2
+	if tournament and not gear.has("secondary"):
+		Upgrades.Tournament.accessories(self)
+		return
 	if gear.has("secondary"):
 		var half_width:=.276
 		if gear.has("monitor"):half_width=monitor_size().x*.5
 		Upgrades.Mount.secondary(self,gear.secondary,half_width)
-	if gear.has("secondary") or gear.get("monitor",0)==3:
+	if gear.has("secondary") or gear.get("monitor",0)>=2:
 		Upgrades.Mount.accessories(self)
 	else:
 		_speakers()
 		_lamp()
+	_notes()
+	_headset()
 
 func _fit_inputs() -> void:
 	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
@@ -134,8 +143,6 @@ func populate() -> void:
 	_fit_display()
 	_fit_inputs()
 	_fit_accessories()
-	_notes()
-	_headset()
 	_wires()
 	marker("LCD_center",Vector3(0,1.002,.212))
 	marker("Key_cluster",Vector3(-.144,.789,.53))
@@ -621,8 +628,9 @@ func _mouse_skin(left: bool, shell: Color) -> void:
 	drape(edge_strip,13,"plastic",shell.darkened(.19))
 
 func _mouse() -> void:
-	box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-	panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+	if gear.get("desk")!=2:
+		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
+		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("4a473f")
@@ -946,7 +954,7 @@ func _wires() -> void:
 	tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
 		Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
 		Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
-	if not top_case:
+	if not top_case and gear.get("desk")!=2:
 		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
 			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
 			Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),

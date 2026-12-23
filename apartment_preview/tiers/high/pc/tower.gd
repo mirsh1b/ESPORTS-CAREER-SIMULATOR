@@ -31,7 +31,8 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
-	_front()
+	if equipment.get("case")==2:_tournament_front()
+	else:_front()
 	_build_core()
 	_upgrades()
 	_moving_panel()
@@ -77,6 +78,44 @@ func _screw(p:Vector3,n:Vector3,r:float) -> void:
 	panel(p+n*.0011,axis*r*1.12,-b*r*.244,RUBBER,BLACK)
 	panel(p+n*.00114,axis*r*.244,-b*r*1.05,RUBBER,BLACK)
 
+func _switch() -> void:
+	var back := root
+	var before := _batches
+	power_switch=Node3D.new()
+	power_switch.name="PowerSwitch"
+	root.add_child(power_switch)
+	root=power_switch
+	_batches={}
+	cylinder(BUTTON-RIGHT*.005,BUTTON-RIGHT*.001,.013,FRAMES,BLACK,24)
+	ring(BUTTON-RIGHT*.001,RIGHT,.0098,.00069,EDGE,STEEL,32,7)
+	cylinder(BUTTON-RIGHT*.001,BUTTON,.0089,FRAMES,Color("555e62"),24)
+	var line:=PackedVector3Array()
+	for i in 21:
+		var a:=lerpf(.72,TAU-.72,float(i)/20.)
+		line.append(BUTTON+Vector3(.00018,cos(a)*.00385,sin(a)*.00385))
+	tube(line,.00025,"case_led",WHITE_INK,5)
+	cylinder(BUTTON+Vector3(.00020,.00115,0),BUTTON+Vector3(.00020,.00516,0),.00027,"case_led",WHITE_INK,6)
+	_flush("Switch")
+	root=back
+	_batches=before
+
+func _tournament_front() -> void:
+	box(Vector3(.738,1.015,.48),Vector3(.017,.441,.251),FRAMES,BLACK,.005)
+	for y:float in [.859,.990,BUTTON.y]:
+		var p:=Vector3(.752,y,BUTTON.z)
+		_fan(p,RIGHT,.058,true)
+		ring(p+RIGHT*.005,RIGHT,.058,.0027,"tournament_light",Color("ff4bfb"),54,8)
+		ring(p+RIGHT*.005,RIGHT,.017,.0018,"tournament_light",Color("fc73ff"),32,7)
+		cylinder(p-RIGHT*.005,p-RIGHT*.004,.057,"tournament_light",Color("7604ac"),44)
+	for z:float in [.364,.598]:
+		box(Vector3(.752,1.018,z),Vector3(.022,.446,.016),FRAMES,BLACK,.003)
+	for y:float in [.803,1.231]:
+		box(Vector3(.752,y,.48),Vector3(.02,.016,.247),FRAMES,BLACK,.002)
+	panel(Vector3(.761,1.018,.480),-FRONT*.22,-UP*.42,"pc_glass")
+	ring(Vector3(.763,1.214,.496),RIGHT,.011,.0012,"lcd_led",WHITE_INK,26)
+	box(Vector3(.712,1.016,.613),Vector3(.003,.367,.002),"tournament_light",Color("40aaff"))
+	_switch()
+
 func _front() -> void:
 	var main := Vector3(.740,1.022,.480)
 	box(main,Vector3(.026,.429,.250),FRAMES,COAL,.008)
@@ -105,25 +144,7 @@ func _front() -> void:
 	var usb := Vector3(.762,1.117,.470)
 	box(usb,Vector3(.007,.007,.013),EDGE,STEEL,.0025)
 	box(usb+RIGHT*.0038,Vector3(.001,.0041,.0093),RUBBER,BLACK,.0013)
-	var back := root
-	var before := _batches
-	power_switch=Node3D.new()
-	power_switch.name="PowerSwitch"
-	root.add_child(power_switch)
-	root=power_switch
-	_batches={}
-	cylinder(BUTTON-RIGHT*.005,BUTTON-RIGHT*.001,.013,FRAMES,BLACK,24)
-	ring(BUTTON-RIGHT*.001,RIGHT,.0098,.00069,EDGE,STEEL,32,7)
-	cylinder(BUTTON-RIGHT*.001,BUTTON,.0089,FRAMES,Color("555e62"),24)
-	var line:=PackedVector3Array()
-	for i in 21:
-		var a:=lerpf(.72,TAU-.72,float(i)/20.)
-		line.append(BUTTON+Vector3(.00018,cos(a)*.00385,sin(a)*.00385))
-	tube(line,.00025,"case_led",WHITE_INK,5)
-	cylinder(BUTTON+Vector3(.00020,.00115,0),BUTTON+Vector3(.00020,.00516,0),.00027,"case_led",WHITE_INK,6)
-	_flush("Switch")
-	root=back
-	_batches=before
+	_switch()
 	box(Vector3(.762,.850,.555),Vector3(.002,.011,.029),EDGE,RAIL,.0018)
 	panel(Vector3(.7633,.850,.555),-FRONT*.024,-UP*.007,EDGE,Color("b8ad99"))
 	box(Vector3(.765,.814,.520),Vector3(.003,.002,.006),"hdd",Color("748a88"),.0005)
@@ -187,7 +208,9 @@ func _build_core() -> void:
 		_fan(Vector3(x,.951,.478),-UP,.048,false)
 	_fan(Vector3(.686,1.085,.468),-RIGHT,.065,false)
 	_fan(Vector3(.686,.948,.464),-RIGHT,.063,false)
-	_fan(Vector3(.345,1.145,.454),RIGHT,.054,false)
+	var lit:bool=equipment.get("case")==2
+	_fan(Vector3(.345,1.145,.454),RIGHT,.054,lit)
+	if lit:ring(Vector3(.352,1.145,.454),RIGHT,.054,.0027,"tournament_light",Color("ff48fa"),44,8)
 	for i in 9:
 		var p := float(i)*.00325
 		tube([Vector3(.605+p,1.150,.420),Vector3(.624+p,1.151,.447),Vector3(.654+p,1.142,.464),
@@ -229,7 +252,7 @@ func _fan(p:Vector3, axis:Vector3, span:float, warm:bool) -> void:
 				var a:=a0+.68*t+(.54-.23*t)*u
 				var r:=span*(.25+.68*t-.036*pow(u,2.)*pow(t,4.))
 				pts.append(Vector3(r*cos(a),r*sin(a),.0025*cos(u*PI)*sin(t*PI)+.0022*t))
-		drape(pts,4,"pc_powder",Color("525b60") if not warm else Color("767678"))
+		drape(pts,4,"tournament_light" if warm else "pc_powder",Color("d73aff") if warm else Color("525b60"))
 	ring(Vector3(0,0,.005),Vector3.BACK,span*.229,.00115,EDGE,RAIL,24,6)
 	_flush(fan.name)
 	root=parent
@@ -292,6 +315,7 @@ func _upgrades() -> void:
 		var finish:=Gear.trim(lv)
 		match key:
 			"case":
+				if lv==2:continue
 				for y:float in [.901,1.036]:
 					var center:=Vector3(.765,y,.476)
 					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)

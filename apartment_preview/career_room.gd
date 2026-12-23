@@ -135,7 +135,7 @@ func _return_to_room() -> void:
 		await _capture_browser()
 		if not is_inside_tree(): return
 	var destination:=StringName(Housing.current(game.career))
-	if destination!=current_tier or installed!=Store.equipment(game.career):
+	if destination!=current_tier or installed!=Store.installed(game.career):
 		var next_room:=ApartmentAssembly.create(destination)
 		if is_instance_valid(next_room):
 			room_panel.show()
@@ -220,7 +220,7 @@ func _room_setup() -> void:
 
 func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> void:
 	apartment=next_room
-	installed=Store.equipment(game.career)
+	installed=Store.installed(game.career)
 	apartment.set_meta("pc_setup",installed)
 	work=apartment.get_node("Work")
 	work.set("hosted_mode",true)

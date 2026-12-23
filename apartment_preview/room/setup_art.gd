@@ -1,6 +1,7 @@
 extends RefCounted
 ## Physical equipment shares the existing contact frame. Changing the trim
 ## or removing the number pad must never shift the W/A/S/D switches.
+const Tournament:=preload("res://apartment_preview/room/tournament_setup.gd")
 const Mount:=preload("res://apartment_preview/room/display_mount.gd")
 const U:=Vector3.UP
 const R:=Vector3.RIGHT
@@ -9,7 +10,7 @@ const BLACK:=Color("151929")
 const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
 const ACCENTS:=[Color.WHITE,Color("65b9c9"),Color("9e80fc"),Color("7dffea")]
-const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Vector2(.542,.305),Vector2(.697,.3920625)]
+const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Tournament.SIZE,Vector2(.697,.3920625)]
 const CENTER:=Vector3(.302,1.094,1.075)
 
 static func read(n:Node) -> Dictionary:
@@ -22,10 +23,19 @@ static func trim(level:int) -> String:
 	return "setup_rgb" if level==3 else "enamel"
 
 static func anchor(node:Node3D,lv:int) -> Dictionary:
-	return {"center":node.to_global(CENTER),"size":SIZES[lv],"normal":node.global_basis.x,
+	var center:=CENTER
+	var size:Vector2=SIZES[lv]
+	if lv==2:
+		var p:=Tournament.P
+		center=Vector3(p.z+.04,p.y,1.075-p.x)
+		size.x=Tournament.BROWSER_W
+	return {"center":node.to_global(center),"size":size,"normal":node.global_basis.x,
 		"right":-node.global_basis.z,"up":node.global_basis.y}
 
 static func screen(d,lv:int) -> void:
+	if lv==2:
+		Tournament.screen(d)
+		return
 	var size:Vector2=SIZES[lv]
 	var p:=Vector3(0,CENTER.y,CENTER.x-.04)
 	var width:=size.x
@@ -46,6 +56,9 @@ static func screen(d,lv:int) -> void:
 	d.set_pointer_uv(Vector2(.65,.44))
 
 static func desk(d,lv:int) -> void:
+	if lv==2:
+		Tournament.desk(d)
+		return
 	var accent:Color=ACCENTS[lv]
 	var top:=Vector3(0,.736,.3475)
 	var width:=1.42 if lv==1 else 1.50
@@ -84,13 +97,17 @@ static func desk(d,lv:int) -> void:
 	for i in 192:d.rng.randf()
 
 static func keyboard(d,lv:int,rows:Array) -> void:
-	var width:float=[0.,.449,.371,.305][lv]
+	var width:float=[0.,.449,.449,.305][lv]
 	var shift:=(width-.449)*.5
 	var accent:Color=ACCENTS[lv]
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
 	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),accent)
 	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),accent)
+	if lv==2:
+		d.box(Vector3(0,-.006,.113),Vector3(.456,.023,.076),"rubber",Color("292532"),.010)
+		d.box(Vector3(0,.009,.078),Vector3(.443,.002,.001),"tournament_light",Tournament.RED)
+		d.box(Vector3(.171,.012,-.066),Vector3(.053,.005,.009),"metal",TITANIUM,.002)
 	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
 	for row:Array in rows:
 		var x:=float(row[0])*.0187
@@ -105,12 +122,15 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 		d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",paint,.0016)
 		var region:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
 		d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),"keytops",Color.WHITE,region)
+		if lv==2:
+			var light:=Color("ff5487").lerp(Color("ac91ff"),clampf(.5+x*2.,0.,1.))
+			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.86,.001,.001),"tournament_light",light)
 		if not key.is_empty():d._moving_end()
 	d.pop()
 
 static func mouse(d,lv:int) -> void:
 	var col:Color=ACCENTS[lv]
-	for s:float in [-1.,1.]:
+	for s:float in ([] if d.gear.get("desk")==2 else [-1.,1.]):
 		d.box(Vector3(.308,.759,.529+s*.101),Vector3(.226,.002,.002),trim(lv),col)
 		d.box(Vector3(.308+s*.113,.759,.529),Vector3(.002,.002,.202),trim(lv),col)
 	d._moving_begin("MouseTrim")

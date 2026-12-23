@@ -125,6 +125,7 @@ func set_typing_weight(value:float) -> void:
 	_pc.activity(value)
 
 func set_seated_weight(value:float) -> void:
+	_pc.set_seated(value)
 	_seat=clampf(value,0.,1.)
 	if is_instance_valid(_chair.root):
 		_chair.pose(_seat)

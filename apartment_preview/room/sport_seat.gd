@@ -14,7 +14,7 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("586775"),Color("89919d"),Color("d4d8de")][lv]
+	tone=[Color.WHITE,Color("586775"),Color("292632"),Color("d4d8de")][lv]
 	height=[0.,.568,.728,.824][lv]
 	_cushion(d)
 	_back(d)

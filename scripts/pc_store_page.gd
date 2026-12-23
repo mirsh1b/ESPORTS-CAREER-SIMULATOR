@@ -14,6 +14,9 @@ var picture:=TextureRect.new()
 var balance:Label
 var status:Label
 var caption:Label
+var package_button:Button
+var secondary_button:Button
+var package_cost:=0
 var preview_tabs:=HBoxContainer.new()
 var categories:=HBoxContainer.new()
 var confirmation:=ConfirmationDialog.new()
@@ -54,6 +57,14 @@ func _ready() -> void:
 	for t in range(1,4):
 		_tab(preview_tabs,Store.TIERS[t],_preview.bind(t))
 	caption=_text(left,"",24,Kit.INK,true)
+	var actions:=_row(left)
+	_tab(actions,"Турнир",_buy_package)
+	package_button=actions.get_child(0)
+	package_button.add_theme_stylebox_override("normal",Kit.skin(FILLS[2],COLORS[2],10))
+	package_button.add_theme_color_override("font_color",COLORS[2])
+	_tab(actions,"Второй монитор",_toggle_screen)
+	secondary_button=actions.get_child(1)
+	secondary_button.add_theme_stylebox_override("normal",Kit.skin(Kit.RAISED,Kit.EDGE,10))
 	_note(left,"Улучшай поэтапно или сразу выбирай нужный уровень. Цена уже учитывает купленные детали.")
 	_note(left,"При переезде вся техника и мебель останутся с тобой.")
 	var right:=_panel(content,Kit.PANEL,20)
@@ -72,7 +83,7 @@ func _ready() -> void:
 	confirmation.canceled.connect(func():pending={})
 	resized.connect(_layout)
 	_layout()
-	_preview(3)
+	_preview(2)
 	_category(false)
 
 func _layout() -> void:
@@ -135,8 +146,33 @@ func _preview(t:int) -> void:
 
 func _update_caption(gear:Dictionary) -> void:
 	var total:=0
-	for id in Store.DEVICES:total+=Store.price(gear,id,preview)
-	caption.text="Весь сетап до ур. %d   ·   %s"%[preview,_money(total) if total>0 else "Уже собран"]
+	package_cost=Store.price(gear,"tournament",2)
+	package_button.visible=preview==2 and package_cost>0
+	package_button.text="Купить комплект Т2"
+	package_button.disabled=package_cost>Housing.balance(game.career)
+	package_button.tooltip_text="Не хватает "+_money(package_cost-Housing.balance(game.career)) if package_button.disabled else "Один монитор, ПК и всё рабочее место"
+	secondary_button.visible=gear.has("secondary")
+	secondary_button.text="Вернуть второй экран" if game.career.get("secondary_stored",false) else "Убрать второй экран"
+	package_button.get_parent().visible=package_button.visible or secondary_button.visible
+	if preview==2:
+		caption.text="Турнир  ·  1 монитор  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
+	else:
+		for id in Store.DEVICES:total+=Store.price(gear,id,preview)
+		caption.text="Весь сетап до ур. %d   ·   %s"%[preview,_money(total) if total>0 else "Уже собран"]
+
+func _buy_package() -> void:
+	_ask("tournament",2,package_cost)
+
+func _toggle_screen() -> void:
+	if game.browser_shell._busy():return
+	game._pause_clock(false)
+	if not await game._await_player_boundary():return
+	if not is_inside_tree() or game.active_page!="PC_STORE":return
+	if game.clock_step_active or game.closing_career or game.close_requested:return
+	if not Store.toggle_secondary(game.career,get_node("/root/SaveManager").stage_career):
+		_refresh("Не удалось сохранить изменения.")
+	else:
+		_refresh("Второй экран убран." if game.career.secondary_stored else "Второй экран установлен.")
 
 func _category(show_parts:bool) -> void:
 	parts=show_parts
@@ -155,7 +191,7 @@ func _process(delta:float) -> void:
 func _refresh(message:="") -> void:
 	var gear:=Store.equipment(game.career)
 	var wallet:=Housing.balance(game.career)
-	var values:=[gear,wallet,parts]
+	var values:=[gear,wallet,parts,game.career.get("secondary_stored",false)]
 	if values==signature and message.is_empty():return
 	signature=values
 	balance.text="Баланс   "+_money(wallet)
@@ -177,6 +213,7 @@ func _refresh(message:="") -> void:
 		_text(title,Store.PRODUCTS[id][0],20,Kit.INK,true)
 		var detail:String=Store.TIERS[current]
 		if id=="secondary" and current==0:detail="Нет"
+		elif id=="secondary" and game.career.get("secondary_stored",false):detail+=" · убран"
 		if id=="pc" and Store.has_pc(gear) and current==0:detail="Своя сборка"
 		_text(title,detail,16,COLORS[current])
 		for t in range(1,4):_offer(line,gear,id,t,wallet)
@@ -207,6 +244,7 @@ func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:
 	button.tooltip_text="Не хватает "+_money(price-wallet) if price>wallet else spec
 	_text(stack,spec,17,Kit.MUTED if button.disabled else Kit.INK,false,HORIZONTAL_ALIGNMENT_CENTER)
 	var tag:="Установлено" if installed else ("Пройдено" if t<current else _money(price))
+	if installed and id=="secondary" and game.career.get("secondary_stored",false):tag="Куплено"
 	_text(stack,tag,21,Kit.FAINT if button.disabled and not installed else COLORS[t],true,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _ask(id:String,t:int,quote:int) -> void:
@@ -219,7 +257,10 @@ func _ask(id:String,t:int,quote:int) -> void:
 		_refresh("Условия изменились. Проверь цену.")
 		return
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
-	confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
+	if id=="tournament":
+		confirmation.dialog_text="Собрать «Турнир» за %s? Останется %s.\nСтол с панелями, кресло, ПК, монитор, клавиатура и мышь.\nБолее мощные устройства останутся на месте. Второй экран покупается отдельно."%[_money(quote),_money(Housing.balance(c)-quote)]
+	else:
+		confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
 	if id=="secondary":confirmation.dialog_text+="\nУстановим слева на кронштейне. Экран покажет игровое время."
 	if id=="pc":confirmation.dialog_text+="\nУлучшим все восемь компонентов до выбранного уровня.\nБолее мощные детали останутся на месте."
 	confirmation.popup_centered()
@@ -236,4 +277,7 @@ func _confirm() -> void:
 		_refresh("Покупка не прошла. Деньги не списаны.")
 		return
 	game.browser_shell.refresh_status()
+	if deal.id=="tournament":
+		_refresh("Комплект «Турнир» собран.")
+		return
 	_refresh("Установлено · %s · %s."%[Store.PRODUCTS[deal.id][0],Store.TIERS[deal.tier]])

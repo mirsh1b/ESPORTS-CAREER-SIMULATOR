@@ -2,6 +2,7 @@ extends RefCounted
 const Desk = preload("res://scripts/link_workspace_ui.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
+const Mix = preload("res://scripts/link_mix_ui.gd")
 const G = preload("res://scripts/link_group_store.gd")
 const Living = preload("res://scripts/link_living_groups.gd")
 const S = preload("res://scripts/link_sections.gd")
@@ -23,7 +24,7 @@ static func title(ui, key: String) -> String:
 	if key.begins_with("tier:"): return key.trim_prefix("tier:")+" · PRO"
 	if key.begins_with("team:"):
 		var name := str(ui.career.get("pro_career",{}).get("amateur",{}).get("name","")) if key.begins_with("team:amateur:") else key.trim_prefix("team:")
-		return S.loc(ui,"Команда · ","Team · ")+name
+		return ("Микс · " if key.begins_with("team:amateur:") else "Команда · ")+name
 	return str(G.state(ui.career)["groups"].get(key,{}).get("name",S.loc(ui,"Чат команды","Team chat")))
 
 static func select_room(ui, key: String) -> void:
@@ -104,7 +105,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	var data := G.state(ui.career)
 	social=load("res://scripts/link_private_inbox.gd").existing_state(ui.career)
 	var team := G.team_key(ui.career)
-	var selected := str(ui.get_meta("LinkGroupRoom","elo:2000"))
+	var selected := str(ui.get_meta("LinkGroupRoom",team if team.begins_with("team:amateur:") else "elo:2000"))
 	var visible := G.visible_keys(ui.career)
 	var ranking := {}
 	for key in visible:
@@ -173,8 +174,9 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	refresh.alignment=HORIZONTAL_ALIGNMENT_CENTER
 	S.divider(body)
 	var open := G.allowed(ui.career,selected)
-	S.label(side,"О группе" if selected.begins_with("group:") else "О канале",22)
-	S.chip(side,"Доступ открыт" if open else ("Есть приглашение" if G.pending(ui.career,selected) else "Закрытый канал"),TEAL if open else GOLD)
+	var mix:=selected.begins_with("team:amateur:") and open
+	if not mix: S.label(side,"О группе" if selected.begins_with("group:") else "О канале",22)
+	if not mix: S.chip(side,"Доступ открыт" if open else ("Есть приглашение" if G.pending(ui.career,selected) else "Закрытый канал"),TEAL if open else GOLD)
 	if G.pending(ui.career,selected):
 		var invitation := S.panel(body,Color("#1b2b35"))
 		var group: Dictionary=data["groups"][selected]
@@ -197,6 +199,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	if not open:
 		_restricted(ui,body,side,selected)
 		return
+	if mix: Mix.build(ui,body,side,selected)
 	var search:=Desk.search(body,"LinkGroupHistorySearch","В этой группе")
 	var search_drafts: Dictionary=ui.get_meta("LinkGroupSearch",{})
 	search.text=str(search_drafts.get(selected,""))
@@ -257,6 +260,9 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		bubble_frame.add_theme_stylebox_override("panel",bubble_skin)
 		if id=="you": row.add_child(avatar)
 		bubble.add_theme_constant_override("separation",5)
+		if msg.get("event","")=="MIX_CUP":
+			bubble_skin.border_color=Desk.MINT
+			Desk.line(bubble,"КАПИТАН   /   РАСПИСАНИЕ",12,Desk.MINT)
 		var timestamp:=Desk.sent_at(msg.get("at"))
 		var heading := HBoxContainer.new()
 		bubble.add_child(heading)
@@ -359,7 +365,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	if selected.begins_with("group:"):
 		quick_actions(ui,body,selected)
 		S.label(body,"Вопрос уйдёт сразу. Договорённость о матче требует согласия собеседника.",14,MUTED)
-	members(ui,side,selected,social)
+	if not mix: members(ui,side,selected,social)
 
 static func create_dialog(ui, parent: Control) -> void:
 	if busy(ui) or not G.registered(ui.career): return

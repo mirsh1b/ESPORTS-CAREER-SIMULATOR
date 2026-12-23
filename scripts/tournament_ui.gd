@@ -124,7 +124,7 @@ static func _studio_events(ui,s: Dictionary,amateur: Dictionary) -> Array[Dictio
 static func _studio_entry(event: Dictionary,tier: String,origin: String,s: Dictionary,today: int) -> Dictionary:
 	var i:=TIERS.find(tier)
 	var title:=str(event.get("name","Open Circuit Cup" if i==0 else Cups.TITLES[i-1]))
-	var prize:=Circuit.PRIZE if i==0 else int(event.get("prize",Cups.PURSES[i-1]))
+	var prize:=int(event.get("prize",Circuit.PRIZE)) if i==0 else int(event.get("prize",Cups.PURSES[i-1]))
 	var e:=StudioData.row(event,tier,origin,title,prize,_end_day(event),today)
 	if tier=="OPEN":
 		e.series=StudioData.open_rows(event,e,origin=="archive")

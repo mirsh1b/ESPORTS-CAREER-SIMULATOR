@@ -384,6 +384,9 @@ static func _social_order(by_id: Dictionary) -> Array:
 static func social_day(c: Dictionary, day: int, known_players: Dictionary = {}, tree: SceneTree = null) -> void:
 	await Social.social_day(c, day, known_players, tree)
 
+static func recruit_for_cup(c: Dictionary, start: int, shortfall: int, rookie: bool) -> void:
+	Social.recruit_for_cup(c, start, shortfall, rookie)
+
 static func _review_mixes(s: Dictionary, by_id: Dictionary, day: int, rng: RandomNumberGenerator, c: Dictionary = {}) -> void:
 	Social._review_mixes(s, by_id, day, rng, c)
 

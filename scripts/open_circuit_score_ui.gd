@@ -52,7 +52,7 @@ static func _open(ui,event: Dictionary,played: Dictionary,index: int) -> void:
 	if Sheet.locked(ui) or ui.get_node_or_null("OpenCircuitScore")!=null: return
 	var dialog:=AcceptDialog.new()
 	dialog.name="OpenCircuitScore"
-	dialog.title="Open Circuit Cup  /  Статистика карт"
+	dialog.title=str(event.get("name","Open Circuit Cup"))+"  /  Статистика карт"
 	dialog.ok_button_text="Закрыть"
 	dialog.theme=Design.page_theme("TOURNAMENTS")
 	var size: Vector2=ui.get_viewport_rect().size

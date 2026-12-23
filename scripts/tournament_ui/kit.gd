@@ -71,7 +71,7 @@ static func _end_day(event: Dictionary) -> int:
 			final_day=maxi(final_day,int(rec.get("day",0)))
 	if final_day>0: return final_day
 	if _playoff(event): return int(event.get("end",0))
-	return start+(3 if event.has("tier") else 7)
+	return start+3 if event.has("tier") else Circuit.Format.final_day(event)
 
 static func _playoff(event: Dictionary) -> bool:
 	return str(event.get("format",""))=="PLAYOFF_8"
@@ -205,14 +205,14 @@ static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: S
 		_date_nav(ui,body,s,amateur,int(s["next_start"]),focus_stage,false)
 		_upcoming(ui,body,int(s["next_start"]),upcoming,focus_stage)
 	elif selected==0:
-		if not chosen.is_empty(): _date_nav(ui,body,s,amateur,int(chosen.get("start",0)),focus_stage,true)
+		if not chosen.is_empty(): _date_nav(ui,body,s,amateur,int(chosen.get("start",0)),focus_stage,true,Circuit.Format.final_day(chosen))
 		_open_cup(ui,body,chosen,false,focus_stage)
 	else:
 		if not _playoff(chosen): _date_nav(ui,body,s,amateur,int(chosen.get("start",0)),focus_stage,false)
 		else: _playoff_nav(ui,body,s,amateur,chosen,focus_stage)
 		_professional(ui,body,chosen,s,focus_stage)
 
-static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: int,stage: int,open: bool) -> void:
+static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: int,stage: int,open: bool,final_day: int=0) -> void:
 	if start<=0: return
 	var box:=Desk.card(body,Desk.LINE,Desk.DARK,7)
 	box.name="TournamentDateNavigation"
@@ -225,7 +225,7 @@ static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: 
 		var name: String="TournamentStage_%d"%(step+1)
 		var caption: String="Все этапы"
 		if step>=0:
-			var day: int=start+(7 if open and step==3 else step)
+			var day: int=final_day if open and step==3 else start+step
 			caption=("Сегодня" if day==today else Dates.weekday_text(day))+" "+Desk.date(day).left(5)
 			caption+="  ·  "+("Финал" if step==3 else ("Полуфиналы" if open else "Группа %d"%(step+1)))
 		var ctrl:=Desk.action(ui,rail,caption,_select_stage.bind(ui,body,s,amateur,step,name),Desk.GOLD if step==3 else Desk.BLUE,stage==step)
@@ -344,7 +344,7 @@ static func _open_tile(ui,parent: Control,e: Dictionary,index: int,pair: Array) 
 	var played:=_open_result(e,index,pair)
 	var final:=index==2
 	var tint:=Desk.GOLD if final else Desk.BLUE
-	var day:=int(played.get("day",int(e.get("start",0))+(7 if final else 0)))
+	var day:=int(played.get("day",Circuit.Format.final_day(e) if final else int(e.get("start",0))))
 	var bo:=int(played.get("best_of",e.get("final_bo",1) if final else 1))
 	var tile:=Desk.card(parent,tint if final else Desk.LINE,Desk.DARK,7)
 	var header:=Sheet.flow(tile,6)
@@ -380,12 +380,12 @@ static func _open_tile(ui,parent: Control,e: Dictionary,index: int,pair: Array) 
 static func _open_cup(ui,body: Control,e: Dictionary,archived: bool,stage: int=-1) -> void:
 	var box:=Desk.card(body,Desk.LIVE,Desk.PANEL,11,true)
 	box.name="OpenCircuitEventDesk"
-	Desk.title(ui,box,"ЛЮБИТЕЛЬСКИЙ ПЛЕЙ-ОФФ","Open Circuit Cup","$%d каждому победителю  ·  4 пятёрки"%Circuit.PRIZE,Desk.LIVE)
+	Desk.title(ui,box,"ЛЮБИТЕЛЬСКИЙ ПЛЕЙ-ОФФ",str(e.get("name","Турниры миксов")),"$%d каждому победителю  ·  4 пятёрки"%int(e.get("prize",Circuit.PRIZE)) if not e.is_empty() else "Новый розыгрыш каждые два дня",Desk.LIVE)
 	if not archived:
 		var team_nav:=Sheet.flow(box,7)
 		Desk.action(ui,team_nav,"Состав и регистрация  →" if e.is_empty() else "Любительская сцена  →",registration.bind(ui),Desk.LIVE,true)
 	if e.is_empty():
-		Desk.copy(ui,box,"Полуфиналы BO1 проходят в субботу, финал BO3 через неделю. Даты появятся после набора состава.",15,Desk.SILVER)
+		Desk.copy(ui,box,"Полуфиналы BO1 и финал BO3 на следующий вечер. Начало в 18:00. Выбор турниров и голосование — в чате микса в LINK.",15,Desk.SILVER)
 		return
 	var challenge: Control=Sheet.grid(box,443,2,9) if stage<0 else Desk.stack(box,8)
 	if stage!=3:
@@ -625,7 +625,7 @@ static func _open_archive_row(ui,parent: Control,e: Dictionary) -> void:
 	var header:=Desk.card(parent,Desk.LIVE,Desk.PANEL,9,true)
 	var day:=_end_day(e)
 	var winner:=int(e.get("champion",-1))
-	Desk.title(ui,header,"ЛЮБИТЕЛИ  /  "+Desk.date(day),"Open Circuit Cup","Чемпион  ·  "+_team(e,winner) if winner>=0 else "Победитель не сохранён",Desk.LIVE)
+	Desk.title(ui,header,"ЛЮБИТЕЛИ  /  "+Desk.date(day),str(e.get("name","Open Circuit Cup")),"Чемпион  ·  "+_team(e,winner) if winner>=0 else "Победитель не сохранён",Desk.LIVE)
 	var shown:=Desk.stack(header,5)
 	shown.hide()
 	var toggle:=Sheet.dress(Button.new(),Desk.LIVE,0,true)

@@ -53,7 +53,7 @@ static func _refresh(ui, home: Home) -> void:
 		if not next.is_empty():
 			var slot: Dictionary=next[0]
 			snapshot.tiles["scrims"]="%s   ·   %s"%[room.Calendar.date_text(slot.day).left(5),room.Calendar.clock_text(slot.start)]
-		elif not room.invitations(ui.career).is_empty():
+		elif not room.invitations(ui.career).is_empty() and load("res://scripts/scrim_captain.gd").identity(ui.career)=="you":
 			snapshot.tiles["scrims"]="Есть приглашение"
 		else: snapshot.tiles["scrims"]="Сыграно карт · %d"%int(log.get("scrims",0))
 	var elo := int(snapshot.get("elo",-1))

@@ -22,6 +22,7 @@ static func subject(ui,m: Dictionary) -> String:
 		"FACEIT_ELO_REFUND": return "FACEIT: возврат ELO"
 		"FACEIT: ELO correction", "FACEIT_ELO_REVOKED": return "FACEIT: корректировка ELO"
 		"CAREER_UPDATE": return "Новости карьеры"
+		"SCRIM_BOOKED": return "Капитан назначил прак"
 		"TRIAL_CALENDAR": return "Просмотр в календаре"
 		"CUP_DRAW": return "Прямой инвайт" if m.get("terms",{}).get("direct",false) else "Отбор на турнир"
 		"CUP_LINEUP": return "Состав на турнир"

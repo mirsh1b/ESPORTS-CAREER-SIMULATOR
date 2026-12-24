@@ -346,6 +346,10 @@ static func _actions(ui,actions: Control,selected: Dictionary,active: Dictionary
 			profile.disabled=busy
 			UISizes.set_button_hint(profile,busy_reason)
 		_rule(actions)
+	if selected.get("subject","")=="SCRIM_BOOKED":
+		var schedule:=_button(actions,"Расписание праков","MailScrim",Callable(ui,"_open_career_page").bind("SCRIMS"),"open",true)
+		schedule.disabled=busy
+		return
 	if selected.get("subject","")=="EXPIRY_REMINDER":
 		# Follow the exact opportunity only. A newer invitation from the same
 		# club must not become the action on an old reminder.

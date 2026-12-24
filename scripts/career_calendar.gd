@@ -539,6 +539,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		TeamLife.migrate_invitations(c)
 		if c.get("team_life",{}).has("scrim_slots"):
 			load("res://scripts/team_scrims.gd").reconcile(c)
+		if minutes>0 and not TeamLife.own_key(c).is_empty():
+			load("res://scripts/scrim_captain.gd").tick(c)
 	var remaining := maxi(0, minutes)
 	var clock_driven := live_progress.is_valid()
 	var trace_max:=profile.has("trace_max")
@@ -831,6 +833,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 			if not npc_only:
 				if tree!=null: await TeamLife.plan(c,int(c["day"]),clock_driven,tree)
 				else: TeamLife.plan(c,int(c["day"]),clock_driven)
+				load("res://scripts/scrim_captain.gd").tick(c)
 				Ballot.announce_scrim(c)
 			if tree!=null: await tree.process_frame
 			PersonalNewsData.capture(c)

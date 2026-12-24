@@ -144,7 +144,7 @@ static func match_info(c: Dictionary) -> Dictionary:
 		return {"team":a.name,"title":e.name,"details":Format.fixture(e),"maps":maps,"cup":true}
 	var life=load("res://scripts/team_life.gd")
 	var scrim: Dictionary=life.next_session(c,day,1080)
-	if scrim.get("kind","")!="SCRIM" or int(scrim.get("start",1080))!=1080: return {}
+	if scrim.get("booked",false) or scrim.get("kind","")!="SCRIM" or int(scrim.get("start",1080))!=1080: return {}
 	for side in scrim.teams:
 		if "you" in side.ids: continue
 		var rival:=str(life.team_snapshot(c,side).name)

@@ -3,7 +3,9 @@ extends VBoxContainer
 const K=preload("res://scripts/contracts_kit.gd")
 const U=preload("res://scripts/scrim_design.gd")
 const Room=preload("res://scripts/team_scrims.gd")
+const Captain=preload("res://scripts/scrim_captain.gd")
 const Team=Room.Team
+var leader:=""
 const Dates=Room.Calendar
 const Slots=Room.Slots
 const PAGE=5
@@ -51,7 +53,8 @@ func refresh_from_clock() -> void:
 	var life: Dictionary=c.get("team_life",{})
 	var current:=[tag,c.day,int(c.get("calendar",{}).get("minute",0))/15,life.get("scrim_log",[]).size(),
 		life.get("teams",{}).get(tag,{}).get("history",[]).size(),life.get("plan",{}).get("invites",[]).size(),
-		c.get("pro_career",{}).get("bench_since",0),Slots.on_day(c,c.day).size()]
+		c.get("pro_career",{}).get("bench_since",0),Slots.on_day(c,c.day).size(),c.get("preferred_role",""),
+		c.get("club_market",{}).get("clubs",{}).get(tag,{}).get("captain",""),Captain.Ballot.captain(c)]
 	if current==revision: return
 	revision=current
 	_render()
@@ -97,7 +100,7 @@ func _change(operation: String,data: Dictionary) -> void:
 	pending=false
 	if not is_inside_tree() or ui.match_busy or ui.activity_busy or ui.planner_running: return
 	var c: Dictionary=ui.career
-	if Room.key(c)!=club or data.club!=club:
+	if Room.key(c)!=club or data.club!=club or Captain.identity(c)!="you":
 		refresh_from_clock()
 		return
 	match operation:
@@ -130,6 +133,8 @@ func _render() -> void:
 		U.note(empty,"Собери любительскую пятёрку или подпиши контракт с клубом.")
 		U.button(U.row(empty),"Открыть составы и контракты",Callable(ui,"_open_career_page").bind("CAREER"),false,true)
 		return
+	leader=Captain.identity(c)
+	if leader!="you" and tab==1: tab=0
 	var head:=U.row(U.card(self,U.DARK,U.EDGE,10),14,wide)
 	var brand:=U.row(head,10)
 	U.logo(brand,club,38)
@@ -138,6 +143,7 @@ func _render() -> void:
 	U.label(caption,Team.team_snapshot(c,{"key":club}).name,14,U.DIM,true,true)
 	var tabs:=U.row(head,6)
 	for i in TABS.size():
+		if i==1 and leader!="you": continue
 		var b:=U.button(tabs,TABS[i],_open.bind(i),tab==i,false,true)
 		b.name="ScrimTab%d"%i
 		b.custom_minimum_size.x=125
@@ -167,9 +173,13 @@ func _schedule(c: Dictionary) -> void:
 	if featured.is_empty():
 		var hero:=U.cover(left,"MIRAGE",175)
 		U.label(hero,"ПЛАНИРОВАНИЕ    /    "+Dates.display_date(day),13,U.MINT,true)
-		U.label(hero,"Выбери спарринг-партнёра",23,U.INK,true,true)
-		U.note(hero,"Согласуй карту и время. За 30 минут до игры придёт напоминание.")
-		U.button(U.row(hero),"Найти прак   ↗",_open.bind(1),false,true).name="ScrimSearch"
+		if leader=="you":
+			U.label(hero,"Выбери спарринг-партнёра",23,U.INK,true,true)
+			U.note(hero,"Согласуй карту и время. За 30 минут до игры придёт напоминание.")
+			U.button(U.row(hero),"Найти прак   ↗",_open.bind(1),false,true).name="ScrimSearch"
+		else:
+			U.label(hero,"Ожидаем расписание",23,U.INK,true,true)
+			U.note(hero,"Когда капитан согласует игру, здесь появятся соперник, карта и время.")
 	else:
 		var hero:=U.cover(left,featured.map,175)
 		U.label(hero,"СОГЛАСОВАНО     /     "+Dates.display_date(featured.day),13,U.MINT,true)
@@ -182,7 +192,7 @@ func _schedule(c: Dictionary) -> void:
 	var timeline:=U.card(left)
 	var title:=U.row(timeline)
 	U.label(title,"План на "+Dates.date_text(day),16,U.INK,true,true)
-	U.button(title,"+  Прак",_open.bind(1))
+	if leader=="you": U.button(title,"+  Прак",_open.bind(1))
 	var any:=false
 	for entry in Team.day_sessions(c,club,day):
 		if entry.get("done",false) or (day==c.day and entry.start<c.calendar.minute): continue
@@ -195,21 +205,30 @@ func _schedule(c: Dictionary) -> void:
 			continue
 		U.logo(line,entry.rival,26)
 		U.label(line,entry.name+"   ·   "+entry.map,14,U.INK,true,true)
-		if confirm==entry.id:
+		if leader=="you" and confirm==entry.id:
 			U.button(line,"Да, отменить",_change.bind("cancel",entry),true)
 			U.button(line,"Нет",_ask_cancel.bind(""))
 			if entry.day==c.day and entry.start-c.calendar.minute<30:
 				U.note(timeline,"До начала меньше 30 минут. Отмена считается неявкой.",U.GOLD)
-		else: U.button(line,"Отменить",_ask_cancel.bind(entry.id))
+		elif leader=="you": U.button(line,"Отменить",_ask_cancel.bind(entry.id))
 		var roster:=PackedStringArray()
 		for member in Team.team_snapshot(c,entry.teams[0]).members:
 			roster.append("Ты" if member.id=="you" else member.name)
 		U.note(timeline,"  /  ".join(roster))
 	if not any: U.note(timeline,"Командных сборов на эту дату нет.")
 	var inbox:=U.card(right,U.ACTIVE,Color("#286054"))
-	var offers:=Room.invitations(c)
-	U.label(inbox,"Входящие   ·   %d"%offers.size(),16,U.MINT,true)
-	if offers.is_empty(): U.note(inbox,"Здесь появятся предложения других команд на сегодня.")
+	var offers:=Room.invitations(c) if leader=="you" else []
+	if leader=="you":
+		U.label(inbox,"Входящие   ·   %d"%offers.size(),16,U.MINT,true)
+		if offers.is_empty(): U.note(inbox,"Здесь появятся предложения других команд на сегодня.")
+	elif int(c.pro_career.get("bench_since",0))>0:
+		U.label(inbox,"Ты в запасе",16,U.GOLD,true)
+		U.note(inbox,"Праки доступны игрокам стартовой пятёрки.")
+	else:
+		U.label(inbox,"Капитан   /   "+Captain.nickname(c,leader),16,U.MINT,true,true)
+		U.note(inbox,"Капитан выбирает соперника и отвечает на приглашения. Следи за почтой и чатом команды в LINK.")
+		U.rule(inbox)
+		U.note(inbox,"За 30 минут до игры придёт напоминание. На старте подтверди участие.",U.INK)
 	for offer in offers:
 		var line:=U.row(inbox)
 		U.logo(line,offer.rival)
@@ -230,7 +249,7 @@ func _schedule(c: Dictionary) -> void:
 		U.note(feed,e.detail,U.MINT if e.state in ["BOOKED","PLAYED"] else U.GOLD)
 		n+=1
 		if n==3: break
-	if n==0: U.note(feed,"Отправь первое предложение. Соперник может отказаться из-за карты или времени.")
+	if n==0: U.note(feed,"Здесь появятся ответы команд и изменения расписания.")
 	var b: Dictionary=c.get("club_market",{}).get("clubs",{}).get(club,{})
 	var guest: Dictionary=b.get("tryout",b.get("last_tryout",{}))
 	if not guest.is_empty():
@@ -367,7 +386,7 @@ func _history(c: Dictionary) -> void:
 		var empty:=U.cover(self,"NUKE",159)
 		U.label(empty,"Нет карт по этим условиям",22,U.INK,true)
 		U.note(empty,"Результаты появятся после игры. Праки развивают форму и сыгранность без изменения FACEIT Elo.")
-		U.button(U.row(empty),"Найти прак   ↗",_open.bind(1),false,true)
+		if leader=="you": U.button(U.row(empty),"Найти прак   ↗",_open.bind(1),false,true)
 		return
 	selected=clampi(selected,0,games.size()-1)
 	var layout:=U.row(self,10,wide)

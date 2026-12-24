@@ -155,6 +155,11 @@ static func _reject(message: String) -> Dictionary:
 
 static func request(c: Dictionary,rival: String,day: int,start: int,map_name: String,invitation: bool=false) -> Dictionary:
 	reconcile(c)
+	if load("res://scripts/scrim_captain.gd").identity(c)!="you":
+		return _reject("Соперника и время выбирает капитан команды.")
+	return _request(c,rival,day,start,map_name,invitation,"you",{})
+
+static func _request(c: Dictionary,rival: String,day: int,start: int,map_name: String,invitation: bool,leader: String,context: Dictionary) -> Dictionary:
 	var tag:=key(c)
 	if tag.is_empty() or int(c.pro_career.get("bench_since",0))>0: return _reject("Нужно место в основной пятёрке.")
 	var offer: Dictionary={}
@@ -174,7 +179,7 @@ static func request(c: Dictionary,rival: String,day: int,start: int,map_name: St
 	if Slots.on_day(c,day).size()>=2: return _reject("Уже согласованы две карты на этот день.")
 	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH):
 		return _reject("Оставь время на отдых между праками.")
-	var context: Dictionary=load("res://scripts/club_market.gd").lineup_context(c) if pro else {}
+	if pro and context.is_empty(): context=load("res://scripts/club_market.gd").lineup_context(c,true)
 	var pool: Dictionary=context.clubs if pro else c.get("living_world",{}).get("mixes",{})
 	if rival==tag or not pool.has(rival) or (pro and (not pool.has(tag) or pool[rival].tier!=pool[tag].tier)):
 		return _reject("Соперник больше не доступен в твоём дивизионе.")
@@ -182,7 +187,7 @@ static func request(c: Dictionary,rival: String,day: int,start: int,map_name: St
 	var slot:={"id":"%s/%s/%d/%d/%s"%[tag,rival,day,start,map_name],"club":tag,"rival":rival,
 		"name":Data.club_display_name(rival) if pro else pool[rival].get("name",rival),
 		"day":day,"start":start,"duration":Slots.LENGTH,"kind":"SCRIM","focus":"SCRIM",
-		"booked":true,"map":map_name,"teams":[],"incoming":invitation}
+		"booked":true,"captain_id":leader,"map":map_name,"teams":[],"incoming":invitation}
 	for side in 2:
 		var t:=_entry(c,tag if side==0 else rival,tier,side==0,context,start,day)
 		if pro and not t.is_empty():
@@ -212,6 +217,7 @@ static func request(c: Dictionary,rival: String,day: int,start: int,map_name: St
 	return {"ok":true,"slot":slot,"message":"Прак согласован. В момент старта подтверди участие."}
 
 static func cancel(c: Dictionary,id: String) -> bool:
+	if load("res://scripts/scrim_captain.gd").identity(c)!="you": return false
 	for slot in upcoming(c):
 		if slot.id!=id: continue
 		var late: bool=slot.day==c.day and int(slot.start)-int(c.calendar.minute)<30

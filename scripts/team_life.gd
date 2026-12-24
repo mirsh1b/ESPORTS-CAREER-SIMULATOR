@@ -259,6 +259,16 @@ static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null
 					p["ends"][id]=TIME+(60 if pair.size()==2 else 90)
 			_book(p,kind,pair,TIME,100 if kind=="SCRIM" else 90,kind)
 
+# Both advance bookings and the daily plan must agree about days off.
+static func pro_schedule(c: Dictionary,tag: String,day: int) -> Dictionary:
+	var activity=load("res://scripts/npc_activity.gd")
+	var fixture: bool=not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var bootcamp: bool=posmod(activity.week(day)+posmod(tag.hash(),6),6)==0 and activity.weekday(day) in [0,1,2]
+	var style:=float(activity.LifePhase.roll({"id":tag},"club-intensity",101))/100.0
+	var today:=float(activity.LifePhase.roll({"id":tag},"club-day/%d"%day,101))/100.0
+	return {"fixture":fixture,"bootcamp":bootcamp,"style":style,"today":today,
+		"rest_day":not fixture and not bootcamp and today<lerpf(0.16,0.04,style)}
+
 # Professional calendar: discrete slots, not a weekly hard cap. Each scrim
 # is a real separate map; the later slot is revalidated against overtime.
 static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree: SceneTree=null) -> void:
@@ -281,18 +291,16 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,720)
 		if e.is_empty() or e["ids"].any(func(id):return seen.has(id)): continue
 		for id in e["ids"]: seen[id]=true
-		var proxy: Dictionary={"career_life":{"club":str(tag)}}
-		e["fixture"]=not activity.pending_club_fixture(c,proxy,day).is_empty()
-		e["bootcamp"]=posmod(activity.week(day)+posmod(str(tag).hash(),6),6)==0 and weekday in [0,1,2]
+		var schedule:=pro_schedule(c,tag,day)
+		e["fixture"]=schedule.fixture
+		e["bootcamp"]=schedule.bootcamp
 		var team_interest:=0.0
 		for id in e["ids"]:
 			var person: Dictionary=c if id=="you" else A.owner(c,str(id))
 			team_interest+=1.0 if id=="you" else float(activity.LifePhase.factor(person,day,"TEAM"))
-		var style:=float(activity.LifePhase.roll({"id":str(tag)},"club-intensity",101))/100.0
-		var today:=float(activity.LifePhase.roll({"id":str(tag)},"club-day/%d"%day,101))/100.0
 		var appetite:=team_interest/5.0
-		e["rest_day"]=not bool(e["fixture"]) and not bool(e["bootcamp"]) and today<lerpf(0.16,0.04,style)
-		e["second_scrim"]=bool(e["bootcamp"]) or appetite*0.60+style*0.25+today*0.15>=0.76
+		e["rest_day"]=schedule.rest_day
+		e["second_scrim"]=bool(e["bootcamp"]) or appetite*0.60+schedule.style*0.25+schedule.today*0.15>=0.76
 		e["training_start"]=675+15*activity.LifePhase.roll({"id":str(tag)},"club-training-start/%d"%day,5)
 		e["training_length"]=30+15*activity.LifePhase.roll({"id":str(tag)},"club-training-length/%d"%day,5)
 		e["prefer_demo"]=activity.LifePhase.roll({"id":str(tag)},"club-focus/%d"%day,100)<45

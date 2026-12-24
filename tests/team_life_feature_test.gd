@@ -121,14 +121,21 @@ func run() -> void:
 	var proposal: Dictionary={"club":"qa","day":scrim_day,"rival":"enemy","start":1080,"map":"NUKE","name":"enemy"}
 	TL.state(practice).plan={"day":scrim_day,"invites":[proposal],"sessions":[]}
 	assert(room.invitations(practice).size()==1)
-	var response:=room.request(practice,"enemy",scrim_day,1080,"NUKE",true)
-	print("Incoming ",response.message)
-	assert(response.ok and room.invitations(practice).is_empty())
+	var captain:=preload("res://scripts/scrim_captain.gd")
+	assert(captain.identity(practice) in ids)
+	assert(not room.request(practice,"enemy",scrim_day,1080,"NUKE",true).ok)
+	captain.tick(practice)
+	assert(room.upcoming(practice).size()==1 and room.invitations(practice).is_empty())
+	var booked: Dictionary=room.upcoming(practice)[0]
+	assert(booked.incoming and booked.captain_id==captain.identity(practice))
+	assert(captain.Ballot.match_info(practice).is_empty())
+	assert(not room.cancel(practice,booked.id))
+	print("PASS mix captain accepted offer, no duplicate prompt")
 	assert(TL.reserved(practice,enemies[2],scrim_day,1060))
 	assert(not room.request(practice,"enemy",scrim_day,1080,"NUKE",true).ok)
 	Calendar.state(practice)["minute"]=1080
 	var command:=preload("res://scripts/career/match_action.gd").new()
-	assert(command.execute(practice,"scrim",response.slot.id)==command.Outcome.LIVE)
+	assert(command.execute(practice,"scrim",booked.id)==command.Outcome.LIVE)
 	while not command.finished(): command.play_round()
 	assert(command.settle_live())
 	assert(TL.summary(practice,"qa").history[0].report.map=="NUKE")

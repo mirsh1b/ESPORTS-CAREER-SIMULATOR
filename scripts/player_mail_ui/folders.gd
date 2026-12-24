@@ -116,6 +116,7 @@ static func _body(ui,selected: Dictionary) -> String:
 			content="Хотим предложить тебе место в составе. Ознакомься с условиями ниже."
 			content+=preload("res://scripts/club_scout_vacancy.gd").letter(selected.get("terms"),false)
 		"EXPIRY_REMINDER": content="Крайний срок ответа: %s включительно."%_last_day(selected) if int(selected.get("expires",0))>1 else "В письме не указана дата. Проверь действующие предложения."
+		"SCRIM_BOOKED": content=str(selected.get("detail",""))
 		"TRIAL_CALENDAR":
 			var terms: Dictionary=selected.get("terms",{})
 			if int(terms.get("expires",0))<2: return "Просмотр принят. Дата окончания в письме не сохранена."

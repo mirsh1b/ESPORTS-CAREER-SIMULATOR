@@ -7,6 +7,7 @@ const Fixture = preload("res://tests/club_scout_fixture.gd")
 
 const Action = preload("res://scripts/career/match_action.gd")
 const Room = preload("res://scripts/team_scrims.gd")
+const Captain = preload("res://scripts/scrim_captain.gd")
 const Page = preload("res://scripts/scrims_ui.gd")
 const Team = preload("res://scripts/team_life.gd")
 
@@ -44,6 +45,38 @@ func _skip(_mode,_slot,_why,_command) -> bool:
 
 func _initialize() -> void:
 	call_deferred("_run")
+
+func _captain(original: Dictionary) -> void:
+	var c:=original.duplicate(true)
+	var leader:=Captain.identity(c)
+	assert(leader not in ["","you"])
+	await Room.Calendar.advance(c,1)
+	assert(Room.upcoming(c).size()==1)
+	var slot: Dictionary=Room.upcoming(c)[0]
+	assert(slot.day>c.day and slot.captain_id==leader and leader in slot.teams[0].ids)
+	assert(not Room.cancel(c,slot.id))
+	assert(not Room.request(c,slot.rival,slot.day,slot.start,"NUKE").ok)
+	var groups:=Captain.Ballot.Groups
+	var channel:=groups.team_key(c)
+	assert(groups.messages(c,channel).back().event=="SCRIM")
+	var seq: int=groups.state(c).message_seq
+	assert(c.player_mail.messages[0].subject=="SCRIM_BOOKED" and slot.name in c.player_mail.messages[0].detail)
+	c.team_life=JSON.parse_string(JSON.stringify(c.team_life))
+	Captain.tick(c)
+	assert(Room.upcoming(c).size()==1 and groups.state(c).message_seq==seq)
+	assert(not Captain._free(c,slot.club,24))
+	assert(Captain._free(c,slot.club,slot.day) and Captain._free(c,slot.rival,slot.day))
+	c.day=slot.day
+	c.calendar.minute=slot.start
+	Team.plan(c,c.day,true)
+	Captain.tick(c)
+	assert(Room.ready(c,slot).is_empty())
+	var action:=Action.new()
+	assert(action.execute(c,"scrim",slot.id)==Action.Outcome.LIVE)
+	while not action.finished(): action.play_round()
+	assert(action.settle_live())
+	assert(Team.summary(c,slot.club).history[0].report.opponent==slot.rival)
+	print("PASS autonomous IGL, mail, LINK, reload, member restrictions and booked map")
 
 func _future(original: Dictionary) -> void:
 	var c:=original.duplicate(true)
@@ -112,6 +145,10 @@ func _run() -> void:
 	var calendar:=Room.Calendar.state(c)
 	calendar.minute=480
 	calendar.energy=100
+	await _captain(c)
+	Market.state(c).clubs[tag]["captain"]="you"
+	Captain.tick(c)
+	assert(Room.upcoming(c).is_empty())
 	_future(c)
 	var before: Array=[c.elo,c.matches]
 	var slot: Dictionary={}
@@ -177,6 +214,10 @@ func _run() -> void:
 	assert(desk.find_children("*","OptionButton",true,false).size()==1)
 	assert(desk.get_combined_minimum_size().x<=1280)
 	print("PASS live view, practice desk and 1280px layout ",desk.get_combined_minimum_size())
+	Market.state(c).clubs[tag].erase("captain")
+	desk.call("_open",1)
+	assert(desk.get("tab")==0 and desk.find_child("ScrimTab1",true,false)==null)
+	assert(desk.find_child("ScrimTab2",true,false)!=null)
 	var deal: Dictionary=s.contract
 	s.contract={}
 	desk.refresh_from_clock()

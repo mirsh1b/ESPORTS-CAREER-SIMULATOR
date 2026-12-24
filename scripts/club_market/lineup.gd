@@ -99,6 +99,7 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 		for p in pool: _consider_candidate(w,p,role)
 	var list: Array=[]
 	var emergency: Array=[]
+	var referrals: Array=[]
 	var taken: Dictionary=w.get("taken",{})
 	var day:=int(w["day"])
 	var personal:=bool(w.get("personal",false))
@@ -107,6 +108,7 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 	var cutoff:=minf(entry_floor,minimum) if positioned and entry_floor>=0.0 else minimum
 	var style:=int(Review.Staff.STAFF[tag][1]) if positioned else 0
 	for p in Review.contenders(w,role,tier,tag,positioned):
+		if positioned and w.get("visiting",{}).has(p.id): continue
 		if taken.has(str(p["id"])) or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
 		if w.has("work"): Review.observe(w,p,role)
 		var evidence:=Review.report(w,p)
@@ -117,8 +119,13 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 		var value:=Review.grade(w,p,role,tier,tag)
 		if value>cutoff or (positioned and value==cutoff):
 			Review.nominate(list if fresh else emergency,p,value,tag)
+			# One independently recommended player can join the scout's top three.
+			if positioned and w.has("tryout_offers") and w.get("referrals",{}).has(p.id):
+				Review.nominate(referrals,p,value,tag)
 	# Only an actual vacancy below five may call for an unproven stand-in.
 	if list.is_empty() and urgent: list=emergency
+	if not referrals.is_empty() and not list.any(func(entry):return entry[1].id==referrals[0][1].id):
+		list.append(referrals[0])
 	w["shortlist"]=list
 	if not w.has("work"): return {} if list.is_empty() else list[0][1]
 	var b:=Vacancy.club(c,tag)
@@ -136,7 +143,12 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 			var sample:=Board.sample(report,role,day)
 			var depth:=Board.level(sample,day,tier,style)
 			var ready:=Board.direct(sample,opening,depth) and float(row[0])-minimum>=2.0
-			if not Board.consider(council,report,tag,id,ready,minimum-float(row[0])): continue
+			var gap:=minimum-float(row[0])
+			var approved:=Board.consider(council,report,tag,id,ready,gap)
+			if not ready and w.has("tryout_offers") and opening.kind!="RENEW":
+				preload("res://scripts/club_tryouts.gd").propose(c,b,w,candidate,role,gap)
+				continue
+			if not approved: continue
 		options.append(candidate)
 	if options.is_empty():
 		Board.stage(w,role,"FOLLOW")

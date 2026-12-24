@@ -6,7 +6,7 @@ const Summary = preload("res://scripts/start_page_summary.gd")
 const LevelBadge = preload("res://scripts/faceit_level_badge.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const SITES := [
-	"messages", "faceit", "scene", "aim", "cybershoke",
+	"messages", "faceit", "scene", "aim", "cybershoke", "scrims",
 	"mail", "cs-updates", "skins", "darknet", "housing", "pc-store"
 ]
 
@@ -45,6 +45,10 @@ static func _current(ui, home: Home) -> bool:
 static func _refresh(ui, home: Home) -> void:
 	if not _current(ui,home): return
 	var snapshot := Summary.snapshot(ui.career)
+	var tag: String=load("res://scripts/team_scrims.gd").key(ui.career)
+	if not tag.is_empty():
+		var log: Dictionary=ui.career.get("team_life",{}).get("teams",{}).get(tag,{})
+		snapshot.tiles["scrims"]="Сыграно карт · %d"%int(log.get("scrims",0))
 	var elo := int(snapshot.get("elo",-1))
 	var rank: Texture2D = LevelBadge.texture(elo) if elo >= 0 else null
 	home.present(snapshot,rank,ui.browser_shell._busy())

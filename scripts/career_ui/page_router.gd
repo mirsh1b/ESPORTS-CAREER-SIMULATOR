@@ -93,6 +93,9 @@ static func render(ui: Control, page_id: String) -> void:
 			ui.top_title.text = "CLUB RANKINGS"
 			if team_directory: HLTVTeams.build(ui)
 			else: TournamentUI.clubs(ui)
+		"SCRIMS":
+			ui.top_title.text = "Праки"
+			load("res://scripts/scrims_ui.gd").build(ui)
 		"CAREER":
 			ui.top_title.text = "HLTV · КОНТРАКТЫ"
 			ui._build_career()

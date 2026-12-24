@@ -1,5 +1,6 @@
 extends "res://scripts/club_market/common.gd"
 
+const Tryouts = preload("res://scripts/club_tryouts.gd")
 const Lineup = preload("res://scripts/club_market/lineup.gd")
 const Transfers = preload("res://scripts/club_market/transfers.gd")
 
@@ -121,6 +122,11 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 	# signed reserve can be bought repeatedly by subsequent clubs on the same day.
 	var moved_today := {}
 	reports["taken"]=moved_today
+	reports["tryout_offers"]=[]
+	reports["visiting"]={}
+	var by_uid:=Tryouts.Contacts.index(c)
+	for club_data in s.clubs.values():
+		if club_data.has("tryout"): reports.visiting[club_data.tryout.id]=true
 	# Routine departures are paced per club, including sales to other clubs.
 	# Emergency replacements (retirement, sanctions) are independent.
 	var outgoing := {}
@@ -218,9 +224,10 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				d["end"] = day+CONTRACT_DAYS[tier]
 				Board.stage(reports,str(d["role"]),"RENEWED")
 				_event(s,day,"RENEW",str(d["id"]),tag,tag)
+		reports["referrals"]=Tryouts.recommendations(c,b,by_uid,index,day)
+		var added:=Tryouts.review(c,s,b,reports,pool,index)
 		var squad:=Review.squad(reports,b,index)
 		var openings:=Vacancy.plan(c,b,day)
-		var added:=false
 		if roster.size()<5:
 			# Preserve the emergency path. Even a club with its human away
 			# must be able to field five and never wait a week for paperwork.
@@ -246,7 +253,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				_event(s,day,"SIGN",str(p["id"]),"FREE",tag)
 				added=true
 				break
-		elif roster.size()<6:
+		elif roster.size()<6 and not added:
 			added=_sign_pick(c,s,b,_free_pick(c,b,openings,squad,pool,reports),pool,reports)
 		if added:
 			squad=Review.squad(reports,b,index)
@@ -330,6 +337,8 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 		elif not challenger.is_empty():
 			_sign_pick(c,s,b,challenger,pool,reports)
 		Review.finish_club(reports,b)
+
+	Tryouts.invite(c,s,reports,pool)
 
 # Replace a retiring player before removing his identity from the active pool.
 # An emergency starter keeps every club playable even during a deficit.

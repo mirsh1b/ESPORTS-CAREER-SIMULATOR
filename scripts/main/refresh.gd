@@ -24,7 +24,7 @@ func _live_page_interval() -> int:
 		"PRO_STATS": return 1440
 		"SCENE","CLUBS": return 60
 		"LADDER","FACEIT_MONTHLY","FACEIT_SEASON","STATS": return 60
-		"TRAINING","CALENDAR","CAREER","MARKET","SKIN_MARKET","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
+		"TRAINING","CALENDAR","SCRIMS","CAREER","MARKET","SKIN_MARKET","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
 		_: return 0
 
 func _live_page_stamp() -> int:
@@ -114,6 +114,11 @@ func _flush_live_page_refresh() -> bool:
 		"OVERVIEW": handled=true
 		"TRAINING": handled=int(scene.get_meta("training_clock_revision",-1))==scene._training_clock_revision()
 		"CALENDAR": handled=int(scene.get_meta("calendar_clock_revision",-1))==scene._calendar_clock_revision()
+		"SCRIMS":
+			var room:=scene.page_container.get_node_or_null("PracticeRoom")
+			if is_instance_valid(room):
+				room.call("refresh_from_clock")
+				handled=true
 		"CAREER":
 			var contracts:=scene.page_container.get_node_or_null("CareerContractsDesk")
 			if is_instance_valid(contracts):

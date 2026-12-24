@@ -94,7 +94,7 @@ static func referral(ui,parent: Control,entry: Dictionary) -> void:
 		report.add_child(description)
 		if int(fit.get("amateur_maps",0))>0: report.add_child(ui._label("Опыт любительской сцены: %d карт"%int(fit["amateur_maps"]),12,Design.CYAN,true))
 		return
-	if entry.get("source","")!="NETWORK" or str(entry.get("recommended_name","")).is_empty():
+	if str(entry.get("recommended_name","")).is_empty():
 		return
 	var credit: Label=ui._label("По рекомендации: %s"%str(entry["recommended_name"]),12,Design.CYAN,true)
 	credit.name="CareerReferralCredit"

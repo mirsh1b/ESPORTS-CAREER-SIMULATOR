@@ -92,11 +92,14 @@ static func scout(c: Dictionary) -> void:
 			fit["source"]="T3_SCOUT" if i==0 else "CLUB_SCOUT"
 			Review.remember(s,tag,fit,ctx["window"])
 			if not bool(fit.get("approved",false)): continue
+			var referral:=preload("res://scripts/club_tryouts.gd").recommend_human(c,ctx.clubs[tag])
+			if not referral.is_empty():
+				fit["referral"]=referral
 			shortlist[tag]=fit
 			teams.append(tag)
 		teams.sort_custom(func(a,b):
-			var x:=float(shortlist[a]["need"])
-			var y:=float(shortlist[b]["need"])
+			var x:=float(shortlist[a]["need"])+int(shortlist[a].has("referral"))
+			var y:=float(shortlist[b]["need"])+int(shortlist[b].has("referral"))
 			return x>y if x!=y else str(a)<str(b))
 		for club_tag in teams:
 			var tag:=str(club_tag)
@@ -113,10 +116,12 @@ static func scout(c: Dictionary) -> void:
 				offer["scout_fit"]=fit.duplicate()
 				ScoutDesk.mark(s,tag,"OFFER",day)
 				offer["source"]=source
+				offer.merge(fit.get("referral",{}))
 				s["offers"].append(offer)
 				note(c, "Direct contract offer from %s." % tag)
 			else:
 				var invitation: Dictionary={"tag":tag,"expires":day+10,"source":source,"scout_fit":fit.duplicate()}
+				invitation.merge(fit.get("referral",{}))
 				s["invitations"].append(invitation)
 				ScoutDesk.mark(s,tag,"INVITE",day)
 				note(c, "Trial invitation from %s." % tag)

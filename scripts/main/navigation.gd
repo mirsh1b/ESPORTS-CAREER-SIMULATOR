@@ -42,7 +42,7 @@ func _show_page(page_id: String) -> void:
 	if not scene.faceit_workspace or page_id!="FACEIT":
 		if scene.has_meta("pending_faceit_profile"): scene.remove_meta("pending_faceit_profile")
 		if scene.has_meta("pending_faceit_social"): scene.remove_meta("pending_faceit_social")
-	if scene.activity_busy and scene.activity_name in ["OFFICIAL","TRIAL"] and page_id!="PRO_LIVE":
+	if scene.activity_busy and scene.activity_name in ["OFFICIAL","TRIAL","TEAM SCRIM"] and page_id!="PRO_LIVE":
 		return
 	if page_id!="PROFILE":
 		if scene.has_meta("profile_match_return"): scene.remove_meta("profile_match_return")
@@ -86,7 +86,7 @@ func _show_page(page_id: String) -> void:
 		return
 	if scene.room_open and not scene.match_busy and page_id!="FACEIT" and page_id!="PROFILE":
 		scene.room_open = false
-	if page_id in ["CAREER", "MARKET", "CLUBS", "SCENE", "TOURNAMENTS"] and scene.startup_complete:
+	if page_id in ["SCRIMS", "CAREER", "MARKET", "CLUBS", "SCENE", "TOURNAMENTS"] and scene.startup_complete:
 		scene._initialize_career_market()
 	var render_started:=Time.get_ticks_usec()
 	State.FaceitRules.sync_season(scene.career)
@@ -465,7 +465,7 @@ func _cyber_band() -> int:
 func _cyber_resize() -> void:
 	if not is_instance_valid(scene.page_scroll):
 		return
-	if not scene.startup_complete or scene.cyber_resize_queued or scene.active_page not in ["OVERVIEW","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"] or scene.match_busy or scene.activity_busy:
+	if not scene.startup_complete or scene.cyber_resize_queued or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"] or scene.match_busy or scene.activity_busy:
 		return
 	if _cyber_band() != scene.cyber_layout_band:
 		scene.cyber_resize_queued = true
@@ -482,7 +482,7 @@ func _can_refresh_page() -> bool:
 
 func _cyber_reflow() -> void:
 	scene.cyber_resize_queued = false
-	if not scene.startup_complete or scene.match_busy or scene.activity_busy or scene.active_page not in ["OVERVIEW","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"]:
+	if not scene.startup_complete or scene.match_busy or scene.activity_busy or scene.active_page not in ["OVERVIEW","SCRIMS","CAREER","SOCIAL","LIVE","PROFILE","STATS","TRAINING","AIM","CYBERSHOKE","CS_UPDATES","MARKET","SKIN_MARKET","DARKNET","TOURNAMENTS","AWARDS","CALENDAR","CLUBS","LADDER","SCENE","ROSTER","FACEIT_SEASON","FACEIT_MONTHLY","FACEIT","PRO_STATS","INBOX","NEWS"]:
 		return
 	if State.CyberDesign.enabled(scene.active_page) and not _can_refresh_page():
 		return

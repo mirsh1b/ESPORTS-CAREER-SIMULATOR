@@ -27,6 +27,19 @@ func execute(career: Dictionary, action: String, tag: String) -> Outcome:
 	if action in ["sign", "official", "renew", "loan"] and not ProCareer.profile_link_ready(career):
 		return Outcome.LINK_REQUIRED
 	match action:
+		"scrim":
+			kind = "TEAM SCRIM"
+			if not load("res://scripts/team_scrims.gd").reason(career).is_empty() or not Calendar.begin(career,kind):
+				return Outcome.BLOCKED
+			_start = Calendar.stamp(career)
+			session = load("res://scripts/team_scrims.gd").prepare(career,tag)
+			if session.is_empty():
+				Calendar.cancel_match_start(career)
+				return Outcome.NO_LINEUP
+			_deal = {"tag":session.tag}
+			_format = MatchFormat.version_of(session.simulator.result)
+			_half = MatchFormat.half(_format)
+			return Outcome.LIVE
 		"trial_match", "official":
 			return _begin_live(action == "trial_match")
 		"amateur_map":
@@ -117,6 +130,14 @@ func play_round() -> void:
 
 
 func settle_live() -> bool:
+	if kind=="TEAM SCRIM":
+		if session.get("_settled",false): return false
+		if not load("res://scripts/team_scrims.gd").finish(_career,session):
+			Calendar.cancel_match_start(_career)
+			return false
+		duration=session.duration
+		participants=session.participant_ids
+		return true
 	if ProCareer.finish_live(_career, session, false):
 		duration = int(ProCareer.state(_career).get("last_manual_duration", 60))
 		participants = session.get("participant_ids", [])

@@ -105,7 +105,7 @@ static func _body(ui,selected: Dictionary) -> String:
 		"TRIAL_INVITE":
 			content="Приглашаем тебя на просмотр из трёх карт. По результатам решим, предложить ли контракт."
 			content+=preload("res://scripts/club_scout_vacancy.gd").letter(selected.get("terms"),true)
-			if selected.get("terms",{}).get("source","")=="NETWORK":
+			if not str(selected.get("terms",{}).get("recommended_name","")).is_empty():
 				content="%s порекомендовал тебя нашему тренерскому штабу. "%str(selected["terms"].get("recommended_name",""))+content
 		"NETWORK_INTRO":
 			content="%s рассказал мне о тебе. Давай добавимся и будем на связи."%str(selected.get("terms",{}).get("recommended_name",""))

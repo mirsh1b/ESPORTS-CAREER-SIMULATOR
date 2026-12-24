@@ -133,7 +133,7 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 	# UI probes during scene handover must not initialize activities in a partial save.
 	if not c.has("day"):
 		return "Career is not loaded."
-	if not kind in ["FACEIT","OFFICIAL","TRIAL","TRAINING","REST","AIM_DUEL"]:
+	if not kind in ["FACEIT","OFFICIAL","TRIAL","TEAM SCRIM","TRAINING","REST","AIM_DUEL"]:
 		return "Unknown activity."
 	if kind != "REST" and Injuries.blocked(c,int(c.get("day",1))):
 		return "Injured. Rest or advance time to recover."
@@ -161,10 +161,10 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 			return "Daily aim duel limit reached."
 	if duration_override>0:
 		duration = duration_override
-	if not cup and kind in ["FACEIT","TRAINING","AIM_DUEL"]:
+	if not cup and kind in ["FACEIT","TRAINING","AIM_DUEL","TEAM SCRIM"]:
 		var clash:=Aim.booking_reason(c,duration,allow_withdraw)
 		if not clash.is_empty(): return clash
-	if kind in ["OFFICIAL","TRIAL"] and (minute < MORNING or minute + duration > NIGHT):
+	if kind in ["OFFICIAL","TRIAL","TEAM SCRIM"] and (minute < MORNING or minute + duration > NIGHT):
 		return "Not enough time today. Rest or advance to morning."
 	# Explicit readiness in a guest FACEIT party only waives the base cost
 	# floor. Fatigue, injuries, bookings and team reserves still apply.
@@ -202,7 +202,7 @@ static func begin(c: Dictionary, kind: String, cup: bool = false, duration_overr
 		s["energy"] = int(s["energy"]) - AIM_ENERGY
 		s["aim"] = int(s["aim"]) + 1
 		mark_activity(c,"AIM")
-	elif kind in ["FACEIT", "OFFICIAL", "TRIAL"]:
+	elif kind in ["FACEIT", "OFFICIAL", "TRIAL","TEAM SCRIM"]:
 		s["energy"] = maxi(0,int(s["energy"]) - MATCH_ENERGY)
 		s["matches"] = int(s["matches"]) + 1
 		mark_activity(c,"MATCH")

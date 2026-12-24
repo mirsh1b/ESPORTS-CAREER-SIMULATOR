@@ -17,6 +17,7 @@ const PALETTES := {
 	"calendar": [Kit.BG, Kit.PANEL, Kit.RAISED, Kit.ACCENT],
 	"faceit": [Faceit.FACEIT_BG, Faceit.FACEIT_PANEL, Faceit.FACEIT_RAISED, Faceit.FACEIT_ORANGE],
 	"aim": [Color("#0c131f"), Color("#141f2f"), Color("#19283b"), Color("#ff993d")],
+	"scrims": [Color("#0c1622"),Color("#102731"),Color("#203e51"),Color("#58edc5")],
 	"cybershoke": [DM.BG, DM.SURFACE, DM.TILE, DM.MINT],
 	"messages": [Link.BG, Link.SURFACE, Link.LIFT, Link.ACCENT],
 	"mail": [Color("#181716"), Color("#242220"), Color("#302d2a"), Color("#ff926d")],

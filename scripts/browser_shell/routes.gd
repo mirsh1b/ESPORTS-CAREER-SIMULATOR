@@ -15,6 +15,7 @@ const SITES := {
 	"home": ["OVERVIEW", "Новая вкладка", "New tab"],
 	"faceit": ["FACEIT", "FACEIT", "FACEIT"],
 	"aim": ["AIM", "AIM HUB", "AIM Hub"],
+	"scrims": ["SCRIMS", "Праки · Practice Room", "Праки"],
 	"cybershoke": ["CYBERSHOKE", "CYBERSHOKE", "CYBERSHOKE"],
 	"cs-updates": ["CS_UPDATES", "Обновления CS 2", "CS 2 Updates"],
 	"messages": ["SOCIAL", "LINK", "LINK"],
@@ -26,7 +27,7 @@ const SITES := {
 	"scene": ["SCENE", "HLTV", "HLTV"],
 	"settings": ["MENU", "Настройки", "Settings"]
 }
-const ROUTES := {"OVERVIEW":"home","NEWS":"messages","TRAINING":"aim","CALENDAR":"home","AWARDS":"messages","INBOX":"mail","FACEIT":"faceit","LADDER":"faceit","STATS":"faceit","FACEIT_SEASON":"faceit","FACEIT_MONTHLY":"faceit","LIVE":"faceit","AIM":"aim","CYBERSHOKE":"cybershoke","CS_UPDATES":"cs-updates","SOCIAL":"messages","CAREER":"scene","ROSTER":"scene","MARKET":"scene","HOUSING":"housing","PC_STORE":"pc-store","SKIN_MARKET":"skins","DARKNET":"darknet","SCENE":"scene","CLUBS":"scene","PRO_STATS":"scene","TOURNAMENTS":"scene","MENU":"settings","PROFILE":"faceit"}
+const ROUTES := {"OVERVIEW":"home","NEWS":"messages","TRAINING":"aim","CALENDAR":"home","AWARDS":"messages","INBOX":"mail","FACEIT":"faceit","LADDER":"faceit","STATS":"faceit","FACEIT_SEASON":"faceit","FACEIT_MONTHLY":"faceit","LIVE":"faceit","AIM":"aim","SCRIMS":"scrims","CYBERSHOKE":"cybershoke","CS_UPDATES":"cs-updates","SOCIAL":"messages","CAREER":"scene","ROSTER":"scene","MARKET":"scene","HOUSING":"housing","PC_STORE":"pc-store","SKIN_MARKET":"skins","DARKNET":"darknet","SCENE":"scene","CLUBS":"scene","PRO_STATS":"scene","TOURNAMENTS":"scene","MENU":"settings","PROFILE":"faceit"}
 const VIEW_DEFAULTS := {"scene_section":"T3","club_focus_tag":"","ClubHubView":0,"monthly_ladder_global":false,"monthly_ladder_month":0,"monthly_ladder_page":0,"monthly_ladder_search":"","ProfileFACEITView":0,"ProfileCAREERView":0,"ProfileSOCIALView":0,"ProfileModes":0,"ProfileMODESView":0,"ProfileCHEMISTRYView":0,"profile_return_scroll":0,"faceit_award_season":0,"season_top_page":0,"faceit_season_section":"TOP","faceit_tab":"PLAY","aim_tab":"DUELS","aim_platform_profile":"you","aim_cup_id":"","aim_opponent":"","aim_mode":"RIFLE","dm_tab":"SERVERS","dm_platform_profile":"you","dm_server":0,"aim_history_filter":"ALL","aim_history_index":-1,"aim_history_page":0,"social_tab":"FRIENDS","link_dm_peer":"","link_public_identity":"you","social_contact_id":"","social_filter":"","social_status_filter":0,"profile_id":"you","profile_tab":"FACEIT","profile_return":"LADDER","ladder_filter":"ALL","ladder_sort":"ELO","ladder_sort_ascending":false,"ladder_search":"","ladder_page":0,"stats_page":0,"cs_update_tab":"NOTES","cs_update_serial":-1,"live_filter":"ALL","live_watch":""}
 const VIEW_FIELDS := {"SCENE":["scene_section"],"CLUBS":["club_focus_tag","ClubHubView"],"FACEIT_MONTHLY":["monthly_ladder_global","monthly_ladder_month","monthly_ladder_page","monthly_ladder_search"],"FACEIT":["faceit_tab","stats_page"],"AIM":["aim_tab","aim_platform_profile","aim_cup_id","aim_opponent","aim_mode","aim_history_filter","aim_history_index","aim_history_page"],"CYBERSHOKE":["dm_tab","dm_platform_profile","dm_server"],"SOCIAL":["social_tab","link_dm_peer","link_public_identity","social_contact_id","social_filter","social_status_filter"],"PROFILE":["profile_id","profile_tab","profile_return","profile_return_scroll","ProfileFACEITView","ProfileCAREERView","ProfileSOCIALView","ProfileModes","ProfileMODESView","ProfileCHEMISTRYView"],"LADDER":["ladder_filter","ladder_sort","ladder_sort_ascending","ladder_search","ladder_page"],"STATS":["stats_page"],"CS_UPDATES":["cs_update_tab","cs_update_serial"],"LIVE":["live_filter","live_watch"],"FACEIT_SEASON":["faceit_award_season","season_top_page","faceit_season_section"]}
 const META_FIELDS := ["club_focus_tag","ClubHubView","monthly_ladder_global","monthly_ladder_month","monthly_ladder_page","monthly_ladder_search","link_public_identity","aim_platform_profile","dm_platform_profile","ProfileFACEITView","ProfileCAREERView","ProfileSOCIALView","ProfileModes","ProfileMODESView","ProfileCHEMISTRYView","season_top_page"]
@@ -44,7 +45,7 @@ const RESTORE_ALL_ID := 1000
 const CATALOG_VERSION := 3
 const SITE_GROUPS := [
 	["Соревнования","Competition",["faceit","scene"]],
-	["Тренировки","Training",["aim","cybershoke"]],
+	["Тренировки","Training",["aim","cybershoke","scrims"]],
 	["Общение","Social",["messages","mail"]],
 	["Торговля","Trading",["skins","darknet","housing","pc-store"]],
 	["Обновления","Updates",["cs-updates"]],

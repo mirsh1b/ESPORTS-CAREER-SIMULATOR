@@ -113,6 +113,19 @@ func run() -> void:
 	print("Scrim date: ",scrim_day)
 	Form.ensure(c)["fatigue"]=0.0
 	for id in ids: Form.ensure(A.owner(c,id))["fatigue"]=0.0
+	# The manual map uses the same five, with independent time and rewards.
+	var practice:=c.duplicate(true)
+	Calendar.state(practice)["minute"]=1080
+	Calendar.state(practice)["energy"]=100
+	var command:=preload("res://scripts/career/match_action.gd").new()
+	assert(command.execute(practice,"scrim","NUKE")==command.Outcome.LIVE)
+	while not command.finished(): command.play_round()
+	assert(command.settle_live())
+	assert(TL.summary(practice,"qa").history[0].report.map=="NUKE")
+	assert(TL.summary(practice,"enemy").history[0].report.rounds==command.completed_rounds())
+	assert(R.leave(practice))
+	assert(preload("res://scripts/team_scrims.gd").key(practice).is_empty())
+	print("PASS amateur manual practice and leave")
 	var enemy:=team("enemy",enemies)
 	plan(c,scrim_day,"SCRIM",[enemy,human])
 	var played: Dictionary=await TL.advance(c,scrim_day,true)

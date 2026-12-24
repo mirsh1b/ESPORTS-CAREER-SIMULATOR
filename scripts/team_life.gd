@@ -1,4 +1,5 @@
 extends RefCounted
+const Tryouts = preload("res://scripts/club_tryouts.gd")
 const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const CombatInputSnapshot = preload("res://scripts/match_input_snapshot.gd")
 const AccountSuspicion=preload("res://scripts/identity_account_suspicion.gd")
@@ -239,6 +240,8 @@ static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null
 		for i in range(0,teams.size(),step):
 			var pair: Array=teams.slice(i,mini(i+step,teams.size()))
 			if kind=="SCRIM" and pair.size()!=2: continue
+			if kind=="SCRIM" and tier!="AMATEUR":
+				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
 			var ids: Array=[]
 			for team in pair: ids.append_array(team["ids"])
 			if ids.any(func(id):return used.has(id)): continue
@@ -311,6 +314,7 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 				var pair:=rotated.slice(i,i+2)
 				var pair_id:=str(pair[0]["key"])+"/"+str(pair[1]["key"])
 				var jitter: int=15*(int(activity.LifePhase.roll({"id":pair_id},"scrim-time/%d/%d"%[day,at],3))-1)
+				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
 				_book(p,"SCRIM",pair,at+jitter,100,"BOOTCAMP" if bool(pair[0]["bootcamp"]) and bool(pair[1]["bootcamp"]) else "SCRIM")
 
 static func _book(p: Dictionary,kind: String,teams: Array,start: int,duration: int,focus: String) -> void:
@@ -348,6 +352,8 @@ static func lineup(c: Dictionary,t: Dictionary,day: int,live: Array,minute: int=
 				if "you" in t["ids"]:
 					if not id in c.get("pro_career",{}).get("amateur",{}).get("roster",[]): return []
 				elif str(life.get("mix",""))!=key: return []
+			elif id==t.get("trial_id"):
+				if not Tryouts.valid(c,t,day): return []
 			elif str(life.get("club",""))!=key: return []
 		var snapshot:=CombatInputSnapshot.profile(p)
 		if id=="you":
@@ -366,7 +372,7 @@ static func team_snapshot(c: Dictionary,t: Dictionary) -> Dictionary:
 	var mix: Dictionary=mixes.get(key,{})
 	if not str(mix.get("name","")).is_empty(): team_name=str(mix["name"])
 	var amateur: Dictionary=c.get("pro_career",{}).get("amateur",{})
-	if team_name.is_empty() and key==own_key(c) and not amateur.is_empty(): team_name=str(amateur.get("name",""))
+	if team_name.is_empty() and key==own_key(c) and not amateur.is_empty() and c.get("pro_career",{}).get("contract",{}).is_empty(): team_name=str(amateur.get("name",""))
 	if team_name.is_empty():
 		var club: Dictionary=load("res://scripts/pro_career.gd").team(key)
 		team_name=str(club.get("name",key))
@@ -445,6 +451,7 @@ static func scrim_report(result: Dictionary,side: int,opponent: String,own_team:
 		"map":str(result.get("map","")),
 		"opponent":opponent,
 		"opponent_key":opponent,
+		"start_minute":int(result.get("start_minute",-1)),
 		"won":bool(result.get("won",false))==(side==0),
 		"own":int(result.get("our_score",0) if side==0 else result.get("enemy_score",0)),
 		"enemy":int(result.get("enemy_score",0) if side==0 else result.get("our_score",0)),
@@ -563,6 +570,7 @@ static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_co
 		Form.update(person,"MATCH",day,float(row["rating"]),won,round_count,id!="you")
 		if professional: activity.record_calendar(person,day,"pro_scrims")
 	Chemistry.record(c,result,day)
+	for side in teams.size(): Tryouts.record(c,teams[side],side,result,day)
 	var first_snapshot:=team_snapshot(c,teams[0])
 	var second_snapshot:=team_snapshot(c,teams[1])
 	remember(c,teams[0],day,"SCRIM","%s · %d:%d"%[map_name,result["our_score"],result["enemy_score"]],scrim_report(result,0,str(teams[1]["key"]),first_snapshot,second_snapshot,round_count))
@@ -572,7 +580,13 @@ static func _settle_scrim(c: Dictionary,teams: Array,result: Dictionary,round_co
 
 static func _compact_scrim(result: Dictionary) -> Dictionary:
 	var compact: Dictionary={}
-	for key in ["map","scoreboard","won","our_score","enemy_score","chemistry_evidence","incidents","round_balance_model","chemistry_recorded"]:
+	compact["rounds"]=[]
+	for r in result.get("rounds",[]):
+		var summary_row: Dictionary={}
+		for field in ["number","winner","our_score","enemy_score","our_kills","enemy_kills","alive_counts","side","site","reason"]:
+			if r.has(field): summary_row[field]=r[field]
+		compact.rounds.append(summary_row)
+	for key in ["start_minute","map","scoreboard","won","our_score","enemy_score","chemistry_evidence","incidents","round_balance_model","chemistry_recorded"]:
 		if result.has(key): compact[key]=result[key]
 	compact["lobby"]={"chemistry":result.get("lobby",{}).get("chemistry",{})}
 	return compact.duplicate(true)
@@ -616,7 +630,7 @@ static func _parallel_scrim_ids(session: Dictionary) -> Array:
 	var ids: Array=[]
 	var keys: Dictionary={}
 	for team in teams:
-		if not team is Dictionary or not team.get("ids") is Array or team["ids"].size()!=5: return []
+		if not team is Dictionary or team.has("trial_id") or not team.get("ids") is Array or team["ids"].size()!=5: return []
 		var key: String=str(team.get("key",""))
 		if key.is_empty() or keys.has(key): return []
 		keys[key]=true
@@ -628,6 +642,7 @@ static func _parallel_scrim_ids(session: Dictionary) -> Array:
 static func _publish_scrim(c: Dictionary,p: Dictionary,pending: Array,teams: Array,result: Dictionary,day: int,minute: int,defer_settlement: bool) -> int:
 	var activity=load("res://scripts/npc_activity.gd")
 	var duration: int=activity.LifeTime.map_minutes(result["rounds"].size())
+	result["start_minute"]=minute
 	activity.reserve_roster(c,result["scoreboard"],day,minute,duration,"TEAM PRACTICE")
 	for row in result["scoreboard"]:
 		p["ends"][str(row["id"])]=minute+duration
@@ -699,6 +714,9 @@ static func advance(c: Dictionary,day: int,allow_human: bool,tree: SceneTree=nul
 			var includes: bool="you" in t["ids"]
 			human=human or includes
 			var members:=lineup(c,t,day,live,minute) if not includes or allow_human else []
+			if members.size()!=5 and t.has("fallback") and (not includes or allow_human):
+				teams[lineups.size()]=t.fallback
+				members=lineup(c,t.fallback,day,live,minute)
 			if members.size()!=5: blocked=true
 			lineups.append(members)
 		# A malformed roster or alias must not occupy two seats. Check actual

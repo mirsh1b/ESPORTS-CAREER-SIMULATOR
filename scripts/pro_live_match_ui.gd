@@ -265,7 +265,7 @@ static func _hero(ui,parent: Control,session: Dictionary,result: Dictionary,stag
 	masthead.add_child(brand)
 	var slash:=_label(null,masthead,"/  ПРО-СЦЕНА",10,MUTED,true)
 	masthead.add_child(slash)
-	var tier:=_label(null,masthead,str(session.get("tier","PRO"))+"  ·  "+("ПРОСМОТР" if bool(session.get("trial_match",false)) else "ОФИЦИАЛЬНЫЙ МАТЧ"),10,Color("#c1d0df"),true)
+	var tier:=_label(null,masthead,str(session.get("tier","PRO"))+"  ·  "+("ПРАК" if session.get("scrim",false) else "ПРОСМОТР" if bool(session.get("trial_match",false)) else "ОФИЦИАЛЬНЫЙ МАТЧ"),10,Color("#c1d0df"),true)
 	tier.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	masthead.add_child(tier)
 	var live_now:=stage!="FINAL" and stage!="PRE-MATCH"

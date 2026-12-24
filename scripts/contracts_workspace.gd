@@ -124,6 +124,8 @@ func _identity(s: Dictionary,offers: Array) -> void:
 	elif P.AmateurRoster.active(c): status="Микс   ·   "+str(s.amateur.get("name",""))
 	K.cell(ui,info,str(c.get("player_name","Игрок")),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,21)
 	K.cell(ui,info,status,-1,K.TEAL if pro else K.SKY,true,HORIZONTAL_ALIGNMENT_LEFT,15)
+	if not load("res://scripts/team_scrims.gd").key(ui.career).is_empty():
+		K.button(ui,bar,"Праки  ›",Callable(ui,"_open_career_page").bind("SCRIMS"))
 	var stats:=D.row(bar,true,20)
 	stats.size_flags_stretch_ratio=2.5
 	var entries:=[["Дата",Dates.date_text(int(c.day)),K.INK],["Баланс",K.cash(int(s.balance)),K.TEAL]]

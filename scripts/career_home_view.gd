@@ -14,6 +14,7 @@ const PRIMARY := [
 	["cybershoke", "CYBERSHOKE", "Тренировки", "Серверы и аналитика"]
 ]
 const SECONDARY := [
+	["scrims","ПРАКИ","Командные матчи"],
 	["mail","ПОЧТА","Письма и уведомления"],
 	["cs-updates","CS 2","Обновления игры"],
 	["skins","SKIN MARKET","Скины и инвентарь"],
@@ -62,6 +63,7 @@ func _init() -> void:
 	for item in PRIMARY: _build_card(item,true)
 	_section("Сервисы")
 	for item in SECONDARY: _build_card(item,false)
+	_cards.scrims.button.visible=false
 	_section("Покупки")
 	for item in SHOPPING: _build_card(item,false)
 	resized.connect(_layout)
@@ -257,6 +259,7 @@ func present(data: Dictionary, level_art: Texture2D = null, busy: bool = false) 
 				f.description.text = parts[0]
 				f.delta.text = parts[1]
 				f.delta.add_theme_color_override("font_color",K.ACCENT if parts[1].to_int()>0 else K.WARM if parts[1].to_int()<0 else K.MUTED)
+	_cards.scrims.button.visible=tiles.has("scrims")
 	for item in SECONDARY + SHOPPING:
 		var id: String = item[0]
 		var f: Dictionary = _cards[id]
@@ -423,7 +426,7 @@ func _layout() -> void:
 	K.place(_condition,margin+hero_w+gap if split else margin,y,status_w,hero_h)
 	_position_condition(status_w,hero_h)
 	y += hero_h
-	var sections := [PRIMARY,SECONDARY,SHOPPING]
+	var sections := [PRIMARY,SECONDARY if _cards.scrims.button.visible else SECONDARY.slice(1),SHOPPING]
 	for section_index in sections.size():
 		var main := section_index == 0
 		var heading_h := 60.0+extra*0.08
@@ -432,6 +435,7 @@ func _layout() -> void:
 		var card_h := (232.0+extra*0.20) if main else (114.0+extra*0.12)
 		var specs: Array = sections[section_index]
 		var count := (2 if width>=880 else 1) if section_index==2 else columns
+		if section_index==1 and columns==5 and specs.size()==6: count=6
 		var index := 0
 		while index < specs.size():
 			var n := mini(count,specs.size()-index)

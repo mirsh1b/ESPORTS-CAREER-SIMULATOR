@@ -14,7 +14,7 @@ const Cal = preload("res://scripts/career_calendar.gd")
 static func subject(ui,m: Dictionary) -> String:
 	match str(m.get("subject","")):
 		"WELCOME_MAIL": return "Добро пожаловать в карьерную почту"
-		"TRIAL_INVITE": return "Просмотр по рекомендации" if m.get("terms",{}).get("source","")=="NETWORK" else "Приглашение на просмотр"
+		"TRIAL_INVITE": return "Просмотр по рекомендации" if not str(m.get("terms",{}).get("recommended_name","")).is_empty() else "Приглашение на просмотр"
 		"NETWORK_INTRO": return "Знакомство через друга"
 		"NETWORK_MIX": return "FACEIT · приглашение в трио"
 		"CONTRACT_OFFER": return "Предложение контракта"
@@ -56,7 +56,7 @@ static func status_text(ui,m: Dictionary,active: Dictionary) -> String:
 	return ""
 
 static func is_connection(m: Dictionary) -> bool:
-	return str(m.get("kind","")) in ["INTRO","MIX"] or m.get("terms",{}).get("source","")=="NETWORK"
+	return str(m.get("kind","")) in ["INTRO","MIX"] or not str(m.get("terms",{}).get("recommended_name","")).is_empty()
 
 static func letter_category(m: Dictionary) -> String:
 	if str(m.get("kind","")) in ["OFFER","TRIAL"]: return "contract"

@@ -32,7 +32,12 @@ func _career_action(action: String, tag: String = "") -> void:
 			_open_pro_link_setup()
 		State.CareerAction.Outcome.TEAM_UNAVAILABLE:
 			State.CareerModal.notice(scene,"Команда не создана","Нужно от 10 матчей на основном аккаунте, название из 2–24 символов и четыре доступных друга.")
+		State.CareerAction.Outcome.BLOCKED:
+			if action=="scrim": State.CareerModal.notice(scene,"Прак недоступен",load("res://scripts/team_scrims.gd").reason(scene.career))
 		State.CareerAction.Outcome.NO_LINEUP:
+			if action=="scrim":
+				State.CareerModal.notice(scene,"Прак отложен","Не удалось собрать две свободные пятёрки одного уровня. Попробуй позже.")
+				return
 			scene._finish_activity()
 		State.CareerAction.Outcome.AMATEUR:
 			await scene._timed_activity(command.kind, command.duration)
@@ -51,7 +56,7 @@ func _show_pro_match(command: State.CareerAction) -> void:
 	scene.pro_live_session = command.session
 	scene.pro_live_stage = "PRE-MATCH"
 	scene.pro_live_skip_requested = false
-	scene.activity_return_page = "CAREER"
+	scene.activity_return_page = "SCRIMS" if command.kind=="TEAM SCRIM" else "CAREER"
 	scene.activity_busy = true
 	scene.activity_name = command.kind
 	scene.activity_progress = 0
@@ -87,7 +92,7 @@ func _show_pro_match(command: State.CareerAction) -> void:
 	scene.pro_live_stage = ""
 	scene.activity_busy = false
 	scene.activity_name = ""
-	scene._show_page("CAREER")
+	scene._show_page("SCRIMS" if command.kind=="TEAM SCRIM" else "CAREER")
 	scene._finish_activity()
 
 func _refresh_pro_stage(stage: String) -> void:

@@ -683,7 +683,7 @@ static func _scouting(ui,parent: Control,b: Dictionary,day: int) -> void:
 		person.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var id:=str(staff["id"])
 		if not preload("res://scripts/link_faceit_connections.gd")._link_restricted(c,"you",id):
-			var profile:=_button(ui,contact,"Профиль скаута в LINK",func(): load("res://scripts/club_scout_profile.gd").open(ui,id),Design.VIOLET)
+			var profile:=_button(ui,contact,"Скаутинг в LINK",func(): load("res://scripts/club_scout_profile.gd").open(ui,id),Design.VIOLET)
 			profile.name="ClubScoutContact"
 			profile.tooltip_text="Фокус: "+str(staff["focus"])+". Открыть профиль и написать скауту."
 			profile.disabled=profile.disabled or ui.faceit_workspace

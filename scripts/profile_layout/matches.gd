@@ -312,7 +312,7 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 	identity_column.size_flags_stretch_ratio=1.2 if three else 0.95
 	identity_column.add_theme_constant_override("separation",6)
 	summary.add_child(identity_column)
-	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") if staff_tag.is_empty() else ("ПРОФИЛЬ СКАУТА" if preload("res://scripts/club_staff.gd").Scouts.is_scout(id) else "ПРОФИЛЬ ТРЕНЕРА"))
+	section_heading(ui,identity_column,localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") if staff_tag.is_empty() else ("ПРОФИЛЬ СКАУТА" if preload("res://scripts/club_staff.gd").job(p)=="Скаут" else "ПРОФИЛЬ ТРЕНЕРА"))
 	profile_rule(summary,wide)
 	var performance := VBoxContainer.new()
 	performance.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -357,6 +357,13 @@ static func hero(ui, parent: Control, p: Dictionary, recent: Dictionary, develop
 			label(ui,details,localized_text(ui,"GOAL","ЦЕЛЬ")+": "+ambition,12,MUTED)
 	var style := PerformanceModel.playing_style(development,str(p["preferred_role"]))
 	var style_text := label(ui,details,PerformanceModel.style_label(style,ui.ui_language=="ru") if staff_tag.is_empty() else preload("res://scripts/club_staff.gd").job(p)+" · "+club_name(tag),13,MUTED,true)
+	if not staff_tag.is_empty():
+		var fact:Dictionary=preload("res://scripts/club_staff_catalog.gd").PEOPLE[id]
+		if id=="npc_staff_9349": style_text.text="Скаут · MOUZ NXT"
+		style_text.text=str(fact.full)+" · "+style_text.text
+		style_text.tooltip_text="ELO и статистика матчей относятся к карьере в игре."
+		if int(fact.get("maps",0))>0:
+			style_text.tooltip_text+="\nКарт в статистике HLTV: %d"%fact.maps
 	style_text.name = "ProfilePlayingStyle"
 	style_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 

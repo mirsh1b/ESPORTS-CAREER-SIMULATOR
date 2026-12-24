@@ -35,9 +35,10 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 		row.add_theme_constant_override("separation",9)
 		cell.add_child(row)
 		if slot.has("id"):
+			var profile_id:=str(slot.get("profile",slot.id))
 			var size:=24 if compact else 46
 			var portrait:=TextureRect.new()
-			portrait.texture=preload("res://scripts/visual_assets.gd").portrait(slot.id)
+			portrait.texture=preload("res://scripts/visual_assets.gd").portrait(slot.id if profile_id.is_empty() else profile_id)
 			portrait.custom_minimum_size=Vector2(size,size)
 			portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 			portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -68,12 +69,24 @@ static func bar(parent: Control,tag: String,compact: bool=false) -> HBoxContaine
 			button.tooltip_text=cell.tooltip_text+" · Открыть FACEIT"
 			button.accessibility_name=button.tooltip_text
 			button.add_theme_stylebox_override("hover",K.skin(Color(tint,0.12),tint,5))
-			button.pressed.connect(_open.bind(button,slot.id))
+			var target:=str(slot.get("profile",slot.id))
+			if target.is_empty():
+				button.tooltip_text="Открыть отдел скаутинга в LINK"
+				button.accessibility_name=button.tooltip_text
+			elif Staff.Catalog.PEOPLE.has(target):
+				button.tooltip_text+=" · "+str(Staff.Catalog.PEOPLE[target].full)
+				if target=="npc_staff_9349": button.tooltip_text+=" · MOUZ NXT"
+				button.accessibility_name=button.tooltip_text
+			button.pressed.connect(_open.bind(button,slot.id,target))
 			cell.add_child(button)
 	return strip
 
-static func _open(button:Button,id:String)->void:
+static func _open(button:Button,id:String,target:String)->void:
 	var host:Node=button.get_parent()
 	while host!=null and not host.has_method("_open_profile"):
 		host=host.get_parent()
-	if host!=null: host.call("_open_profile",id,"FACEIT")
+	if host==null: return
+	if target.is_empty():
+		load("res://scripts/club_scout_profile.gd").open(host,id)
+	else:
+		host.call("_open_profile",target,"FACEIT")

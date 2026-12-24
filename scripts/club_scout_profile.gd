@@ -20,7 +20,7 @@ static func open(ui,id: String) -> void:
 	modal.host=ui
 	modal.employee=Staff.person(id)
 	modal.in_thread=ui.active_page=="SOCIAL" and ui.social_tab=="LINK_DM" and ui.link_dm_peer==id
-	modal.eyebrow_text="LINK   /   КЛУБНЫЙ СКАУТ"
+	modal.eyebrow_text="LINK   /   СКАУТИНГ КЛУБА"
 	modal.heading_text=str(modal.employee["name"])
 	modal.desired_size=Vector2(760,780)
 	modal.canceled.connect(modal.queue_free)
@@ -52,14 +52,15 @@ func _build_content() -> void:
 	if registered:
 		bio.add_child(caption(str(progress["title"]),15,Desk.ACCENT,true))
 		bio.add_child(caption(str(progress["note"]),14,Desk.DIM))
-	var profile:=Button.new()
-	profile.text="FACEIT"
-	profile.tooltip_text="Открыть профиль скаута"
-	profile.pressed.connect(func():
-		hide()
-		host._open_profile(id,"FACEIT")
-		queue_free())
-	head.add_child(profile)
+	if not str(employee.profile_id).is_empty():
+		var profile:=Button.new()
+		profile.text="FACEIT"
+		profile.tooltip_text="Открыть профиль скаута"
+		profile.pressed.connect(func():
+			hide()
+			host._open_profile(str(employee.profile_id),"FACEIT")
+			queue_free())
+		head.add_child(profile)
 	head.add_child(Art.view(Art.logo(tag),Vector2(48,48)))
 	_body.add_child(caption("НА ЧТО СМОТРЮ   /   "+str(employee["focus"]).to_upper(),14,Desk.ACCENT,true))
 	_body.add_child(caption(str(employee["work"]),17,Desk.TEXT))

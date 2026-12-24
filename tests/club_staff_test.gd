@@ -78,17 +78,20 @@ func _initialize() -> void:
 		var pair:=Staff.slots(tag)
 		assert(pair.size()==2 and pair[0].job=="Тренер" and pair[1].job=="Скаут")
 		for slot in pair:
+			if not slot.has("id"):
+				assert(tag in ["VRS036","VRS011"] and slot.job=="Тренер")
+				continue
 			assert(Staff.is_staff(slot.id) and not ids.has(slot.id))
 			ids[slot.id]=true
 		assert(pair[1].id==Staff.Scouts.for_club(tag).id)
-		if Staff.COACH_CLUBS.has(pair[0].id):
+		if Staff.COACH_CLUBS.has(pair[0].get("id","")):
 			var id:String=pair[0].id
 			var nickname:String=Market.Nicknames.NAMES[11] if id=="npc_0011" else Lookup.roster_profile(id).name
 			assert(pair[0].name==nickname)
 			var p:=_person(id,"Другой ник","IGL")
 			p.career_life.merge({"club":"POL","club_role":"IGL","club_tier":"T3","mix":"mix_1","offer":{"tag":"LBC"}},true)
 			c.faceit_players.append(p)
-	print("STAFF directory ",ids.size()," unique staff")
+	print("STAFF directory ",ids.size()," unique club contacts")
 	var coach: String=Staff.coach_id("VRS005")
 	var scout: String=Staff.Scouts.for_club("VRX").id
 	var club: Dictionary=market.clubs.POL
@@ -144,7 +147,7 @@ func _initialize() -> void:
 	assert(lineup.size()==5 and Market.ClubRoles.unique(lineup))
 	for member in lineup: assert(team.has(member.id))
 	var people:=preload("res://scripts/link_people.gd")
-	assert(people._coaches(c).size()==48 and people._scouts(c).size()==48)
+	assert(people._coaches(c).size()==46 and Staff.Catalog.SCOUT_IDS.size()==2 and people._scouts(c).size()==48)
 	assert(people.Occupations.describe({"id":coach},true).kind=="COACH")
 	assert(Staff.coach_tag({"id":coach,"is_alias":true})=="")
 	var parent:=Control.new()

@@ -250,7 +250,7 @@ static func staff_mode(p:Dictionary,day:int)->String:
 	var choice:=posmod(hash([id,day,"off-duty"]),1000)
 	if choice<25: return "DM"
 	if choice<50: return "AIM"
-	var interest:=(140 if id.begins_with("npc_scout_") else 190)+posmod(id.hash(),81)
+	var interest:=(140 if preload("res://scripts/club_staff_catalog.gd").PEOPLE.get(id,{}).get("job","")=="Скаут" else 190)+posmod(id.hash(),81)
 	return "FACEIT" if choice<50+interest else ""
 
 static func staff_window(p:Dictionary,day:int)->Vector2i:

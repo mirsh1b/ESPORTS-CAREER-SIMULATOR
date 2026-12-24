@@ -210,7 +210,8 @@ func _check_scouting() -> void:
 	for tag in Data.club_tags():
 		var staff:=Scout.Review.Staff.for_club(tag)
 		assert(not staff.is_empty() and Scout.Review.Staff.person(staff["id"])==staff)
-		assert(not staff["faceit_no_account"] and staff["id"]=="npc_scout_"+str(tag))
+		assert(staff["faceit_no_account"] and staff["id"]=="npc_scout_"+str(tag))
+		assert(staff.profile_id==Scout.Review.Staff.Catalog.SCOUT_IDS.get(tag,""))
 	_check_scout_samples()
 	assert(Scout.evidence(p,200).is_empty())
 	assert(p==before)

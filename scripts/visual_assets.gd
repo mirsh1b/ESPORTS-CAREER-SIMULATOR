@@ -50,14 +50,13 @@ static func _texture(key: String, source: String) -> Texture2D:
 # Optional offline facepack; never fetch images while drawing the interface.
 # Public NPC IDs are stable and alt accounts deliberately have no facepack lookup.
 static func facepack_texture(id: String) -> Texture2D:
-	if not id.begins_with("npc_") or (not id.trim_prefix("npc_").is_valid_int() and not preload("res://scripts/club_staff.gd").is_staff(id)):
+	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int():
 		return null
 	var key := "facepack:" + id
 	var cached := _texture_cache.lookup(key)
 	if cached != null:
 		return cached
-	var bundled:="res://assets/staff/" if id.begins_with("npc_scout_") or id.begins_with("npc_coach_") else "res://assets/facepack/"
-	for base in ["user://facepack/",bundled]:
+	for base in ["user://facepack/","res://assets/facepack/"]:
 		var path: String = base + id + ".webp"
 		var texture: Texture2D = null
 		# A private local override always wins. Only replace known ink art;
@@ -116,6 +115,12 @@ static func portrait(id: String) -> Texture2D:
 	var photo := facepack_texture(id)
 	if photo != null:
 		return photo
+	# Never use an unrelated generated face for a staff member.
+	if id.begins_with("npc_scout_"):
+		return logo(id.trim_prefix("npc_scout_"))
+	if id.begins_with("npc_staff_"):
+		var member:Dictionary=preload("res://scripts/club_staff_catalog.gd").PEOPLE.get(id,{})
+		if not member.is_empty(): return logo(str(member.tag))
 	# Custom characters and scouts can supply their own named WebP. The
 	# legacy vector API is retained for explicit callers only, not automatic UI.
 	if id.begins_with("npc_") and id.trim_prefix("npc_").is_valid_int():

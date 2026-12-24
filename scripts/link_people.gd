@@ -439,7 +439,7 @@ func _contact(row: Dictionary) -> void:
 			detail=str(row["focus"])+("  ·  В сети" if online else "  ·  Не в сети")
 			tint=Desk.MINT if online else Desk.ACCENT
 		else:
-			detail=str(row["focus"])+"  ·  Открыть клуб"
+			detail=str(row["focus"])+"  ·  Открыть FACEIT"
 			tint=Desk.ACCENT
 		tip+="\n"+detail
 	Desk.line(tail,"›",21,Desk.DIM,false)

@@ -10,11 +10,11 @@ const TOPICS := [
 		{"title":"Представиться","text":"Привет! Можно познакомиться?"},
 		{"title":"Работа в клубе","text":"Чем ты занимаешься в клубе?"},
 		{"title":"На связи","text":"Когда тебе удобнее писать?"},
-		{"title":"Свободное время","text":"Чем увлекаешься вне игры?"},
+		{"title":"Критерии","text":"Что важнее всего при отборе?"},
 		{"title":"Подружиться","text":"Давай дружить здесь, в LINK?"},
 		{"title":"Знакомство в LINK","text":"Мы давно знакомы?"},
 		{"title":"Твой подход","text":"Что проверяешь во вторую очередь?"},
-		{"title":"Увлечение","text":"Расскажи ещё о своём хобби."},
+		{"title":"Практика","text":"Что посоветуете для тренировки?"},
 	]},
 	{"title":"Отбор в состав","icon":"LINK_PROFILE","rows":[
 		{"title":"Вакансии","text":"Кого вы ищете в состав сейчас?"},
@@ -288,8 +288,10 @@ static func reply(c: Dictionary,s: Dictionary,id: String,raw: String,topic: Stri
 		if friend: return _reply(str(progress["note"]))
 		return _reply("Общались в разные дни: %d. Приятно, что заглядываешь и без повода."%int(progress["days"]) if int(progress["days"])>0 else "Похоже, сейчас как раз знакомимся. Я из %s. Чем ты увлекаешься?"%club)
 	if _has(text,["проверяешь во вторую","твой подход","твоя методика","твой метод","что еще проверяешь"]): return _reply(str(p["method_note"]))
+	if _has(text,["что важнее всего при отборе"]): return _reply(str(p["work"]))
+	if _has(text,["что посоветуете для тренировки"]): return _reply(str(p["tip"]))
 	if _has(text,["еще о своем хобби","еще о хобби","еще про хобби","как там твое хобби"]):
-		return _reply(str(Staff.AFTER_HOURS.get(tag,p["interest"])))
+		return _reply("Здесь обсуждаем отбор в команду. Можем разобрать твои последние карты.")
 	if _has(text,["за какое место","моя вакансия","на какую роль меня","куда меня рассматрив"]): return _reply(_my_review(c,s,tag,"vacancy"))
 	if _has(text,["в тройку","я в списке","мое место в списке","меня сравнивали"]): return _reply(_my_review(c,s,tag,"field"))
 	if _has(text,["ждете еще карты","ждете еще матч","почему ждем","почему ждете"]): return _reply(_my_review(c,s,tag,"follow"))
@@ -309,7 +311,7 @@ static func reply(c: Dictionary,s: Dictionary,id: String,raw: String,topic: Stri
 	if _has(text,["оценка изменилась","изменилось с прошлого","мой прогресс","что с динамикой"]): return _reply(_my_review(c,s,tag,"previous"))
 	if _has(text,["снова рассмотрите","после отказа","когда еще позовете","новый отбор"]): return _reply(_my_review(c,s,tag,"retry"))
 	if _has(text,["моего просмотра","итог просмотра","результат просмотра","прошел просмотр"]): return _reply(_my_review(c,s,tag,"trial"))
-	if _has(text,["чем увлека","вне игры","выходн","вне работы","свободное время","хобби","как отдыха"]): return _reply(str(p["interest"]))
+	if _has(text,["чем увлека","вне игры","выходн","вне работы","свободное время","хобби","как отдыха"]): return _reply("Это рабочий чат клуба. Лучше расскажи, как тренируешься и на какой роли играешь.")
 	if _has(text,["когда тебе","в какое время","график","на связи","когда работаешь"]): return _reply("Мой обычный график: %s, с перерывом. Во время разбора могу ответить позже."%Staff.hours(p))
 	if _has(text,["чем занят","что делаешь","над чем работаешь"]): return _reply(str(p["work"])+" "+activity(c,tag))
 	if _has(text,["как проходит","как дела","как день","настроение"]):
@@ -347,7 +349,7 @@ static func opener(id: String,day: int=1,friendly: bool=false,c: Dictionary={}) 
 	if not hired.is_empty() and day-int(hired["day"])<7:
 		return "Привет! Из новостей клуба. "+Desk.signing_line(hired)+" Если интересно, спроси про последнее подписание."
 	var choice:=posmod(floori(float(day)/7.0)+int(p["method"]),4)
-	if choice==0 and friendly: return "Привет! Как жизнь вне игры? "+str(Staff.AFTER_HOURS.get(p["tag"],p["interest"]))
+	if choice==0 and friendly: return "Привет! Что изменилось в твоей игре после нашего последнего разговора?"
 	if choice==1: return "Если захочешь обсудить выбор карт для разбора, я на связи. "+str(p["method_note"])
 	if choice==2: return "Привет! Могу рассказать, какие позиции мы сейчас обсуждаем в %s. Как у тебя дела?"%str(p["club"])
 	return str(["Как прошли последние игры? Уже видно, где результат стал стабильнее?",

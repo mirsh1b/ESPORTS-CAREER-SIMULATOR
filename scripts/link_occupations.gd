@@ -179,7 +179,7 @@ static func describe(person: Dictionary, ru: bool, club: String = "") -> Diction
 	if id.is_empty() or id.begins_with("npc_alt_") or bool(person.get("is_alias",false)): return {}
 	var staff_tag:=preload("res://scripts/club_staff.gd").staff_tag(person)
 	if not staff_tag.is_empty():
-		var scout:=preload("res://scripts/club_scout_staff.gd").person(id)
+		var scout:=preload("res://scripts/club_scout_staff.gd").for_club(staff_tag) if preload("res://scripts/club_staff.gd").job(person)=="Скаут" else {}
 		return {"kind":"COACH" if scout.is_empty() else "SCOUT","title":preload("res://scripts/club_staff.gd").job(person)+" · "+preload("res://scripts/game_data.gd").club_display_name(staff_tag),
 			"description":scout.work if not scout.is_empty() else "Выбирает стартовую пятёрку, распределяет роли и готовит команду к матчам.",
 			"accent":Color(THEMES["CS_PRO"][0]),"variant":posmod(id.hash(),4)}

@@ -796,12 +796,11 @@ func _run() -> void:
 	assert(game.get("room_open"),"Returning from report form lost the matchroom")
 	assert(last_match["lobby"]["ours"][1]["id"] == "npc_0000" and last_match["lobby"]["ours"][2]["id"] == "npc_0001")
 	var staff_directory:=preload("res://scripts/club_staff.gd")
-	var employees:=staff_directory.COACHES.size()*2-staff_directory.COACH_CLUBS.size()
+	var employees:=staff_directory.Catalog.PEOPLE.keys().filter(func(key):return key.begins_with("npc_staff_")).size()
 	assert(career["faceit_players"].size() == World.POPULATION+employees)
 	assert(World.roster_complete(career["faceit_players"],career))
-	for club_tag in staff_directory.COACHES:
-		for employee in staff_directory.slots(club_tag):
-			assert(not World.profile(career,employee.id).is_empty())
+	for staff_id in staff_directory.Catalog.PEOPLE:
+		assert(not World.profile(career,staff_id).is_empty())
 	assert(career["faceit_history"].size() == 1)
 	assert(await saves.call("flush_queued_saves"))
 	var after_match_save := FileAccess.get_sha256(test_path) if FileAccess.file_exists(test_path) else ""

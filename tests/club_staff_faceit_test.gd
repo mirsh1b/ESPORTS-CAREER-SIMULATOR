@@ -38,6 +38,7 @@ func _check()->bool:
 	assert(Staff.profile(restored,"npc_coach_AUR").history.size()==1)
 	assert(Staff.profile(restored,"npc_staff_9086").history.is_empty())
 	var seen:={}
+	var photos:={}
 	var host:=Host.new()
 	root.add_child(host)
 	for tag in Staff.Directory.Scouts.STAFF:
@@ -55,7 +56,14 @@ func _check()->bool:
 			assert(not p.is_empty() and not p.get("faceit_no_account",false))
 			assert(not seen.has(p.name.to_lower()) and Staff.Directory.staff_tag(p)==tag)
 			seen[p.name.to_lower()]=true
-			assert(Art.portrait(p.id)!=null and Staff.Directory.job(p)==slot.job)
+			var photo:=Art.facepack_texture(p.id)
+			assert(photo!=null and photo.get_size()==Vector2(256,256))
+			assert(Art.portrait(p.id)==photo and Staff.Directory.job(p)==slot.job)
+			var digest:=photo.get_image().get_data().hex_encode().sha256_text()
+			assert(not photos.has(digest))
+			photos[digest]=true
+			if slot.job=="Скаут":
+				assert(Art.avatar("npc_scout_"+str(tag))==photo)
 			assert(p.name==Staff.Catalog.PEOPLE[target].name)
 			if not target.begins_with("npc_staff_"):
 				assert(p.elo==2850 and p.matches==25 and Art.facepack_texture(p.id)!=null)

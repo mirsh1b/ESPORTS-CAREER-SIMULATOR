@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Staff = preload("res://scripts/club_staff_catalog.gd")
+const StaffPhotos = preload("res://scripts/club_staff_photos.gd")
 const ClubMarks = preload("res://scripts/club_marks.gd")
 const Portraits = preload("res://scripts/player_portraits.gd")
 const CharacterArt = preload("res://scripts/npc_character_art.gd")
@@ -50,7 +52,7 @@ static func _texture(key: String, source: String) -> Texture2D:
 # Optional offline facepack; never fetch images while drawing the interface.
 # Public NPC IDs are stable and alt accounts deliberately have no facepack lookup.
 static func facepack_texture(id: String) -> Texture2D:
-	if not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int():
+	if not Staff.PEOPLE.has(id) and (not id.begins_with("npc_") or not id.trim_prefix("npc_").is_valid_int()):
 		return null
 	var key := "facepack:" + id
 	var cached := _texture_cache.lookup(key)
@@ -62,6 +64,10 @@ static func facepack_texture(id: String) -> Texture2D:
 		# A private local override always wins. Only replace known ink art;
 		# don't load the superseded WebP, or fall back to it if import failed.
 		if base.begins_with("res://"):
+			if Staff.PEOPLE.has(id):
+				texture = StaffPhotos.texture(id)
+				if texture != null:
+					return _texture_cache.store(key, texture)
 			if Special.is_identity(id) or AthleteLife.DATA.has(id):
 				return null
 			if PortraitPack.replaces_illustration(id):
@@ -108,6 +114,11 @@ static func character_texture(id: String) -> Texture2D:
 static func portrait(id: String) -> Texture2D:
 	# The supplied key is public identity *or* a public account seed. Never
 	# resolve an alias, purchased account or new registration back to its owner.
+	if id.begins_with("npc_scout_"):
+		var tag := id.trim_prefix("npc_scout_")
+		if Staff.SCOUT_IDS.has(tag):
+			return portrait(Staff.SCOUT_IDS[tag])
+		return logo(tag)
 	var fallback_key := "portrait_fallback:" + id
 	var cached := _texture_cache.lookup(fallback_key)
 	if cached != null:
@@ -116,10 +127,8 @@ static func portrait(id: String) -> Texture2D:
 	if photo != null:
 		return photo
 	# Never use an unrelated generated face for a staff member.
-	if id.begins_with("npc_scout_"):
-		return logo(id.trim_prefix("npc_scout_"))
 	if id.begins_with("npc_staff_"):
-		var member:Dictionary=preload("res://scripts/club_staff_catalog.gd").PEOPLE.get(id,{})
+		var member:Dictionary=Staff.PEOPLE.get(id,{})
 		if not member.is_empty(): return logo(str(member.tag))
 	# Custom characters and scouts can supply their own named WebP. The
 	# legacy vector API is retained for explicit callers only, not automatic UI.

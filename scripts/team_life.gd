@@ -1,4 +1,5 @@
 extends RefCounted
+const Slots = preload("res://scripts/scrim_slots.gd")
 const Tryouts = preload("res://scripts/club_tryouts.gd")
 const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
 const CombatInputSnapshot = preload("res://scripts/match_input_snapshot.gd")
@@ -39,8 +40,8 @@ static func summary(c: Dictionary,key: String) -> Dictionary:
 
 static func next_session(c: Dictionary,day: int,minute: int=0,team_key: String="") -> Dictionary:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
-	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return {}
-	var best: Dictionary={}
+	var best:=Slots.next(c,day,minute,team_key)
+	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return best
 	for session in p.get("sessions",[]):
 		var start:=int(session.get("start",TIME))
 		if bool(session.get("done",false)) or start<minute: continue
@@ -59,6 +60,8 @@ static func appointment(c: Dictionary,key: String,day: int) -> Dictionary:
 static func day_sessions(c: Dictionary,key: String,day: int) -> Array:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
 	var result: Array=[]
+	for slot in Slots.on_day(c,day):
+		if key==slot.club or key==slot.rival: result.append(slot)
 	if int(p.get("day",0))!=day: return result
 	for session in p.get("sessions",[]):
 		if session["teams"].any(func(team):return str(team["key"])==key):
@@ -76,8 +79,10 @@ static func focus_label(session: Dictionary,ru: bool=false) -> String:
 
 static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
-	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return []
 	var spans: Array=[]
+	for slot in Slots.on_day(c,day):
+		if Slots.has(slot,id): spans.append(Slots.span(slot))
+	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return spans
 	var sessions: Array=p.get("sessions",[])
 	var indices: Array=[]
 	if not p.get("by_person") is Dictionary:
@@ -106,6 +111,7 @@ static func session_spans(c: Dictionary,id: String,day: int) -> Array:
 	return spans
 
 static func reserved(c: Dictionary,id: String,day: int,minute: int,background: bool=false) -> bool:
+	if Slots.reserved(c,id,day,minute,background): return true
 	var p: Dictionary=c.get("team_life",{}).get("plan",{})
 	if int(p.get("day",0))!=day or bool(p.get("settled",false)): return false
 	if not p.has("by_person"):
@@ -192,7 +198,7 @@ static func completed_this_week(c: Dictionary,key: String,day: int,kind: String)
 static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null) -> void:
 	var s:=state(c)
 	if int(s["plan"].get("day",0))==day: return
-	var p: Dictionary={"day":day,"sessions":[],"by_person":{},"reserved":{},"ends":{},"settled":false}
+	var p: Dictionary={"day":day,"sessions":[],"by_person":{},"reserved":{},"ends":{},"settled":false,"invites_checked":true}
 	s["plan"]=p
 	var activity=load("res://scripts/npc_activity.gd")
 	var weekday: int=activity.weekday(day)
@@ -242,6 +248,7 @@ static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null
 			if kind=="SCRIM" and pair.size()!=2: continue
 			if kind=="SCRIM" and tier!="AMATEUR":
 				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
+			if _held(c,p,pair,kind,TIME,100): continue
 			var ids: Array=[]
 			for team in pair: ids.append_array(team["ids"])
 			if ids.any(func(id):return used.has(id)): continue
@@ -299,7 +306,8 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 				var focus: String="OPPONENT" if fixture else ("BOOTCAMP" if bool(team["bootcamp"]) else ("DEMO" if bool(team["prefer_demo"]) else "TACTICS"))
 				var duration:=int(team["training_length"])
 				if focus=="BOOTCAMP": duration=90
-				_book(p,"TRAIN",[team],int(team["training_start"]),duration,focus)
+				if not _held(c,p,[team],"TRAIN",team.training_start,duration):
+					_book(p,"TRAIN",[team],int(team["training_start"]),duration,focus)
 		# Midweek and weekend league matches take precedence. Pro teams have
 		# two practice maps on free Tuesday/Thursday/Friday, spaced 3.5h apart.
 		if not weekday in [1,3,4] and not teams.any(func(t):return bool(t["bootcamp"])): continue
@@ -315,7 +323,31 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 				var pair_id:=str(pair[0]["key"])+"/"+str(pair[1]["key"])
 				var jitter: int=15*(int(activity.LifePhase.roll({"id":pair_id},"scrim-time/%d/%d"%[day,at],3))-1)
 				for side in pair.size(): pair[side]=Tryouts.visiting(c,pair[side],day)
+				if _held(c,p,pair,"SCRIM",at+jitter,100): continue
 				_book(p,"SCRIM",pair,at+jitter,100,"BOOTCAMP" if bool(pair[0]["bootcamp"]) and bool(pair[1]["bootcamp"]) else "SCRIM")
+
+# A proposed human pairing is an invitation only. A confirmed booking
+# takes precedence over routine practice generated at midnight.
+static func _held(c: Dictionary,p: Dictionary,teams: Array,kind: String,start: int,length: int) -> bool:
+	if Slots.conflicts(c,p.day,teams,start,length): return true
+	if kind!="SCRIM" or not teams.any(func(t):return "you" in t.ids): return false
+	var ours: int=0 if "you" in teams[0].ids else 1
+	var opponent: Dictionary=teams[1-ours]
+	if not p.has("invites"): p["invites"]=[]
+	p.invites.append({"club":teams[ours].key,"rival":opponent.key,"day":p.day,
+		"name":team_snapshot(c,opponent).name,"start":start,
+		"map":Attr.MAPS[posmod(("%s/%d/%d"%[opponent.key,p.day,start]).hash(),Attr.MAPS.size())]})
+	return true
+
+static func migrate_invitations(c: Dictionary) -> void:
+	var p: Dictionary=c.get("team_life",{}).get("plan",{})
+	if p.get("day")!=c.day or p.get("invites_checked",false): return
+	for session in p.get("sessions",[]):
+		if session.kind!="SCRIM" or session.get("done",false) or session.teams.size()!=2: continue
+		if not session.teams.any(func(t):return "you" in t.ids): continue
+		_held(c,p,session.teams,"SCRIM",session.get("start",TIME),100)
+		session["done"]=true
+	p["invites_checked"]=true
 
 static func _book(p: Dictionary,kind: String,teams: Array,start: int,duration: int,focus: String) -> void:
 	var index: int=p["sessions"].size()

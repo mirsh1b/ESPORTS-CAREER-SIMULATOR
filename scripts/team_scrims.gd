@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Slots=preload("res://scripts/scrim_slots.gd")
+const Data=preload("res://scripts/game_data.gd")
 const Team = preload("res://scripts/team_life.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 
@@ -26,76 +28,277 @@ static func reason(c: Dictionary) -> String:
 		"Too tired to play or train. Rest or sleep.":"Слишком высокая усталость. Отдохни или поспи."
 	}.get(blocked,blocked))
 
-static func _entry(c: Dictionary,tag: String,tier: String,human: bool,context: Dictionary,minute: int) -> Dictionary:
+static func _entry(c: Dictionary,tag: String,tier: String,human: bool,context: Dictionary,minute: int,day: int=0) -> Dictionary:
+	if day<=0: day=int(c.day)
 	var lineup: Array
 	if tier=="AMATEUR":
 		var roster: Array=["you"]+c.pro_career.amateur.roster if human else c.living_world.mixes[tag].roster
-		lineup=load("res://scripts/amateur_circuit.gd").lineup(c,{"key":"player" if human else tag,"roster":roster},c.day,false)
+		lineup=load("res://scripts/amateur_circuit.gd").lineup(c,{"key":"player" if human else tag,"roster":roster},day,false)
 	else:
 		lineup=load("res://scripts/club_market.gd").lineup(c,tag,human,Callable(),context,true)
-	return Team.entry(c,tag,tier,lineup,c.day,minute)
+	return Team.entry(c,tag,tier,lineup,day,minute)
 
-static func prepare(c: Dictionary,map_name: String) -> Dictionary:
+static func reconcile(c: Dictionary) -> void:
+	Calendar.state(c)
+	Team.state(c)
+	Team.migrate_invitations(c)
+	Slots.reconcile(c,key(c))
+
+static func upcoming(c: Dictionary) -> Array:
+	var result: Array=[]
+	var club:=key(c)
+	for day in range(int(c.day),int(c.day)+Slots.DAYS):
+		for slot in Slots.on_day(c,day):
+			if slot.club==club: result.append(slot)
+	return result
+
+static func invitations(c: Dictionary) -> Array:
+	var result: Array=[]
+	var plan: Dictionary=c.get("team_life",{}).get("plan",{})
+	for offer in plan.get("invites",[]):
+		if offer.club!=key(c) or offer.day!=c.day or offer.start<int(c.calendar.minute)+15: continue
+		if not offer.get("answered",false) and not Slots.reserved(c,"you",offer.day,offer.start,false):
+			result.append(offer)
+	return result
+
+static func opponents(c: Dictionary,day: int) -> Array:
 	var tag:=key(c)
-	if tag.is_empty() or map_name not in Team.Attr.MAPS: return {}
+	if tag.is_empty(): return []
+	var pro: bool=not c.pro_career.contract.is_empty()
+	var pool: Dictionary=c.club_market.clubs if pro else c.get("living_world",{}).get("mixes",{})
+	if pro and not pool.has(tag): return []
+	var result: Array=[]
+	for id in pool:
+		var b: Dictionary=pool[id]
+		if id==tag or b.get("roster",[]).size()<5: continue
+		if pro and pool[tag].tier!=b.tier: continue
+		if not pro and b.roster.size()!=5: continue
+		result.append({"tag":id,"name":Data.club_display_name(id) if pro else b.get("name",id),
+			"tier":["T3","T2","T1"][int(b.tier)] if pro else "Любители",
+			"order":("%s/%s/%d"%[tag,id,day]).hash()})
+	result.sort_custom(func(a,b):return a.order<b.order)
+	return result
+
+static func _answer(slot: Dictionary,c: Dictionary) -> String:
+	# Stable decisions for the same proposal, even after reloading the career.
+	# Avoid repeating yesterday's matchup and respect the other captain's map pool.
+	var recent:=upcoming(c).any(func(other):return other.rival==slot.rival and absi(other.day-slot.day)<=1)
+	var missed:=0
+	for event in c.team_life.get("scrim_log",[]):
+		if event.club!=slot.club or event.day<slot.day-7: continue
+		if event.rival==slot.rival and event.state=="PLAYED" and absi(event.day-slot.day)<=1:
+			recent=true
+		if event.state=="MISSED": missed+=1
+	var veto:=posmod(("%s/%d"%[slot.rival,Team.Dates.week(slot.day)]).hash(),Team.Attr.MAPS.size())
+	if slot.map==Team.Attr.MAPS[veto]: return "Соперник не тренирует эту карту на этой неделе."
+	var roll:=posmod(("%s/%s/%d/%d"%[slot.club,slot.rival,slot.day,slot.start/120]).hash(),100)
+	if recent and roll<70: return "Соперник хочет сыграть с другой командой."
+	if missed>0 and roll<mini(65,20+15*missed): return "После прошлых неявок соперник выбрал другую команду."
+	if roll<20: return "Капитан отклонил время. Предложи другой тренировочный блок."
+	return ""
+
+# The time picker can explain known calendar conflicts before a request.
+# Captain preferences and individual calendars are evaluated on submission.
+static func time_options(c: Dictionary,day: int) -> Dictionary:
+	var tag:=key(c)
+	var sessions:=Team.day_sessions(c,tag,day)
+	var activity=load("res://scripts/npc_activity.gd")
+	var deal: Dictionary=c.pro_career.contract
+	var official: bool=not deal.is_empty() and not activity.pending_club_fixture(c,{"career_life":{"club":tag}},day).is_empty()
+	var options: Dictionary={}
+	for at in range(600,1261,30):
+		var why:=""
+		if day==c.day and at<int(c.calendar.minute)+Slots.LEAD: why="Нужно минимум 90 минут до старта."
+		elif not deal.is_empty() and day>=int(deal.end): why="Контракт заканчивается до этой даты."
+		elif int(c.pro_career.get("bench_since",0))>0: why="Сейчас ты в запасе."
+		elif Team.Injuries.blocked(c,day): why="Сначала восстановись после травмы."
+		elif Slots.on_day(c,day).size()>=2: why="Две карты уже согласованы."
+		elif official and at+Slots.LENGTH>Team.LifeTime.PREP_START: why="Время зарезервировано под официальный матч."
+		elif Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],at,Slots.LENGTH): why="Пересечение с другим праком."
+		else:
+			for session in sessions:
+				if session.get("done",false): continue
+				var minute:=int(session.get("start",Team.TIME))
+				if minute<at+Slots.LENGTH+30 and minute+int(session.get("duration",100))>at-30:
+					why="У команды уже назначен сбор."
+					break
+		options[at]=why
+	return options
+
+static func _conflict(c: Dictionary,team: Dictionary,day: int,start: int) -> String:
+	var activity=load("res://scripts/npc_activity.gd")
+	var end:=start+Slots.LENGTH
+	for session in Team.day_sessions(c,team.key,day):
+		if session.get("done",false): continue
+		var minute:=int(session.get("start",Team.TIME))
+		if minute<end+30 and minute+int(session.get("duration",100))>start-30: return "У команды уже назначен сбор."
+	for id in team.ids:
+		var person: Dictionary=c if id=="you" else Team.A.owner(c,id)
+		if person.is_empty(): return "Состав изменился."
+		for block in activity.Fixtures._pending_blocks(c,person,day):
+			if block.span.x>=end or block.span.y<=start: continue
+			if block.kind in ["TEAM MATCH DAY","IN TOURNAMENT"]: return "Время зарезервировано под официальный матч."
+			return "В расписании игрока уже есть занятие."
+		if activity.cup_overlaps(person,day,start,Slots.LENGTH): return "Игрок участвует в кубке AIM."
+		if id=="you": continue
+		if day>int(c.day) and activity.sleep_window(person,day).y>=start:
+			return "Не все игроки успеют к утреннему сбору."
+		if team.tier=="AMATEUR" and activity.personal_day_off(person,day):
+			return "У одного из игроков выходной."
+		for at in range(start,end,15):
+			if not activity.work_status(person,day,at).is_empty() or not Team.LifeTime.status(person,day,at).is_empty():
+				return "Игрок не может освободить весь блок."
+	return ""
+
+static func _reject(message: String) -> Dictionary:
+	return {"ok":false,"message":message}
+
+static func request(c: Dictionary,rival: String,day: int,start: int,map_name: String,invitation: bool=false) -> Dictionary:
+	reconcile(c)
+	var tag:=key(c)
+	if tag.is_empty() or int(c.pro_career.get("bench_since",0))>0: return _reject("Нужно место в основной пятёрке.")
+	var offer: Dictionary={}
+	if invitation:
+		for row in invitations(c):
+			if row.rival==rival and row.start==start and row.map==map_name and row.day==day: offer=row
+		if offer.is_empty(): return _reject("Приглашение уже недоступно.")
+	var lead:=15 if invitation else Slots.LEAD
+	if day<c.day or day>=c.day+Slots.DAYS or (day==c.day and start<int(c.calendar.minute)+lead):
+		return _reject("До начала нужно не менее %d мин."%lead)
+	if start<600 or start>1260 or start%15!=0 or map_name not in Team.Attr.MAPS:
+		return _reject("Выбери карту и время с 10:00 до 21:00.")
+	var deal: Dictionary=c.pro_career.contract
+	var pro:=not deal.is_empty()
+	if pro and day>=int(deal.end): return _reject("Контракт заканчивается до этого прака.")
+	if Team.Injuries.blocked(c,day): return _reject("Сначала восстановись после травмы.")
+	if Slots.on_day(c,day).size()>=2: return _reject("Уже согласованы две карты на этот день.")
+	if Slots.conflicts(c,day,[{"key":tag,"ids":["you"]}],start,Slots.LENGTH):
+		return _reject("Оставь время на отдых между праками.")
+	var context: Dictionary=load("res://scripts/club_market.gd").lineup_context(c) if pro else {}
+	var pool: Dictionary=context.clubs if pro else c.get("living_world",{}).get("mixes",{})
+	if rival==tag or not pool.has(rival) or (pro and (not pool.has(tag) or pool[rival].tier!=pool[tag].tier)):
+		return _reject("Соперник больше не доступен в твоём дивизионе.")
+	var tier: String=["T3","T2","T1"][int(pool[tag].tier)] if pro else "AMATEUR"
+	var slot:={"id":"%s/%s/%d/%d/%s"%[tag,rival,day,start,map_name],"club":tag,"rival":rival,
+		"name":Data.club_display_name(rival) if pro else pool[rival].get("name",rival),
+		"day":day,"start":start,"duration":Slots.LENGTH,"kind":"SCRIM","focus":"SCRIM",
+		"booked":true,"map":map_name,"teams":[],"incoming":invitation}
+	for side in 2:
+		var t:=_entry(c,tag if side==0 else rival,tier,side==0,context,start,day)
+		if pro and not t.is_empty():
+			var with_guest:=Team.Tryouts.visiting(c,t,day)
+			if with_guest.has("trial_id") and _conflict(c,with_guest,day,start).is_empty():
+				t=with_guest
+				t.erase("fallback")
+		var refusal:="Нет свободной пятёрки на это время." if t.is_empty() else _conflict(c,t,day,start)
+		if not refusal.is_empty():
+			if side==0: return _reject("Твоя команда · "+refusal)
+			return _reject(slot.name+" · "+refusal)
+		if side==0:
+			if "you" not in t.ids: return _reject("Ты не в стартовой пятёрке.")
+			t.ids.erase("you")
+			t.ids.push_front("you")
+		elif t.ids.any(func(id):return id in slot.teams[0].ids): return _reject("Составы пересекаются.")
+		slot.teams.append(t)
+	var answer:="" if invitation else _answer(slot,c)
+	if not answer.is_empty():
+		var log: Array=c.team_life.get("scrim_log",[])
+		if not log.any(func(e):return e.id==slot.id and e.state=="DECLINED"):
+			Slots.log_event(c,slot,"DECLINED",answer)
+		return _reject(slot.name+" · "+answer)
+	if invitation: offer["answered"]=true
+	Slots.add(c,slot)
+	Slots.log_event(c,slot,"BOOKED","Договорились о карте")
+	return {"ok":true,"slot":slot,"message":"Прак согласован. В момент старта подтверди участие."}
+
+static func cancel(c: Dictionary,id: String) -> bool:
+	for slot in upcoming(c):
+		if slot.id!=id: continue
+		var late: bool=slot.day==c.day and int(slot.start)-int(c.calendar.minute)<30
+		Slots.close(c,slot,"MISSED" if late else "CANCEL","Поздняя отмена" if late else "Отменено заранее")
+		return true
+	return false
+
+static func ready(c: Dictionary,slot: Dictionary) -> String:
+	if key(c)!=slot.club: return "Ты больше не в этой команде."
+	var blocked:=reason(c)
+	if not blocked.is_empty(): return blocked
+	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
+	for team in slot.teams:
+		if Team.lineup(c,team,c.day,live,slot.start).size()!=5:
+			return "Изменился состав или игрок недоступен. Прак отменён."
+	return ""
+
+static func prepare(c: Dictionary,id: String) -> Dictionary:
 	var day:=int(c.day)
-	var minute:=int(Calendar.state(c).minute)
+	var minute:=int(c.calendar.minute)
+	var slot:=Slots.next(c,day,minute)
+	if slot.is_empty() or slot.id!=id or slot.start!=minute or slot.club!=key(c): return {}
+	var home: Dictionary=slot.teams[0]
+	var away: Dictionary=slot.teams[1]
+	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
+	var ours:=Team.lineup(c,home,day,live,minute)
+	var theirs:=Team.lineup(c,away,day,live,minute)
+	if ours.size()!=5 or theirs.size()!=5: return {}
 	var market=load("res://scripts/club_market.gd")
 	var amateur=load("res://scripts/amateur_circuit.gd")
-	var pro: bool=not c.pro_career.contract.is_empty()
-	var context: Dictionary=market.lineup_context(c) if pro else {}
-	var pool: Dictionary=context.clubs if pro else c.get("living_world",{}).get("mixes",{})
-	if pro and not pool.has(tag): return {}
-	var tier: String=["T3","T2","T1"][int(pool[tag].tier)] if pro else "AMATEUR"
-	var live: Array=load("res://scripts/faceit_world.gd").live_ids(c)
-	var home:=_entry(c,tag,tier,true,context,minute)
-	if home.is_empty() or "you" not in home.ids: return {}
-	home.ids.erase("you")
-	home.ids.push_front("you")
-	if pro: home=Team.Tryouts.visiting(c,home,day)
-	var ours:=Team.lineup(c,home,day,live,minute)
-	if ours.size()!=5 and home.has("fallback"):
-		home=home.fallback
-		ours=Team.lineup(c,home,day,live,minute)
-	if ours.size()!=5: return {}
-	var keys:=pool.keys()
-	var offset:=posmod(("%s/%d/%d"%[tag,day,minute]).hash(),maxi(1,keys.size()))
-	for i in keys.size():
-		var rival:=str(keys[(offset+i)%keys.size()])
-		if rival==tag or (pro and pool[rival].tier!=pool[tag].tier): continue
-		var slot:=Team.next_session(c,day,minute,rival)
-		if not slot.is_empty() and int(slot.start)<=minute+Calendar.MATCH_RESERVE: continue
-		var away:=_entry(c,rival,tier,false,context,minute)
-		if away.is_empty() or away.ids.any(func(id):return id in home.ids): continue
-		if pro: away=Team.Tryouts.visiting(c,away,day)
-		var theirs:=Team.lineup(c,away,day,live,minute)
-		if theirs.size()!=5 and away.has("fallback"):
-			away=away.fallback
-			theirs=Team.lineup(c,away,day,live,minute)
-		if theirs.size()!=5: continue
-		var lobby:={"ours":ours,"theirs":theirs,"our_avg":amateur.average(ours),"enemy_avg":amateur.average(theirs),"chemistry_official":true}
-		if pro: lobby["pro_tier"]=tier
-		market.prepare_lobby(lobby,map_name)
-		Team.Chemistry.freeze(c,lobby,day)
-		var sim=load("res://scripts/match_simulator.gd").new()
-		var result: Dictionary=sim.start_match(c,map_name,-1,lobby)
-		var a:={"tag":tag,"name":Team.team_snapshot(c,home).name}
-		var b:={"tag":rival,"name":Team.team_snapshot(c,away).name}
-		result["team_meta"]={"0":a,"1":b}
-		return {"simulator":sim,"scrim":true,"teams":[home,away],"ours":a,"theirs":b,
-			"own_players":ours,"enemy_players":theirs,"trial_match":false,"tag":tag,"tier":tier,
-			"opponent":b.name,"map":map_name,"day":day,"minute":minute,"participant_ids":home.ids+away.ids}
-	return {}
+	var map_name:=str(slot.map)
+	var tag:=str(slot.club)
+	var rival:=str(slot.rival)
+	var tier:=str(home.tier)
+	var pro:=tier!="AMATEUR"
+	var lobby:={"ours":ours,"theirs":theirs,"our_avg":amateur.average(ours),"enemy_avg":amateur.average(theirs),"chemistry_official":true}
+	if pro: lobby["pro_tier"]=tier
+	market.prepare_lobby(lobby,map_name)
+	Team.Chemistry.freeze(c,lobby,day)
+	var sim=load("res://scripts/match_simulator.gd").new()
+	var result: Dictionary=sim.start_match(c,map_name,-1,lobby)
+	var a:={"tag":tag,"name":Team.team_snapshot(c,home).name}
+	var b:={"tag":rival,"name":Team.team_snapshot(c,away).name}
+	result["team_meta"]={"0":a,"1":b}
+	return {"simulator":sim,"scrim":true,"booking":slot.id,"teams":[home,away],"ours":a,"theirs":b,
+		"own_players":ours,"enemy_players":theirs,"trial_match":false,"tag":tag,"tier":tier,
+		"opponent":b.name,"map":map_name,"day":day,"minute":minute,"participant_ids":home.ids+away.ids}
 
 static func finish(c: Dictionary,session: Dictionary) -> bool:
 	if session.get("_settled",false) or not session.get("scrim",false) or not session.simulator.finished: return false
 	if key(c)!=session.tag or c.day!=session.day: return false
+	var slot:=Slots.next(c,c.day,session.minute)
+	if slot.get("id")!=session.get("booking") or slot.start!=session.minute: return false
 	var result: Dictionary=session.simulator.result
 	if result.scoreboard.size()!=10 or not result.scoreboard.any(func(row):return row.id=="you" and row.team==0): return false
 	var duration:=Team.LifeTime.map_minutes(result.rounds.size())
-	load("res://scripts/npc_activity.gd").reserve_roster(c,result.scoreboard,c.day,session.minute,duration,"TEAM PRACTICE",false)
+	load("res://scripts/npc_activity.gd").reserve_roster(c,result.scoreboard,c.day,session.minute,duration,"TEAM PRACTICE",true)
 	result["start_minute"]=session.minute
 	Team._settle_scrim(c,session.teams,result,result.rounds.size(),c.day)
 	session["duration"]=duration
 	session["_settled"]=true
+	Slots.close(c,slot,"PLAYED","%d : %d"%[result.our_score,result.enemy_score])
 	return true
+
+# The existing cooperative calendar owns time, including the live match.
+# Never enter a second clock step or save a half-settled match from the popup.
+static func arrive(c: Dictionary,slot: Dictionary,prompt: Callable,busy: bool) -> void:
+	if slot.club!=key(c):
+		Slots.close(c,slot,"CANCEL","Смена команды")
+		return
+	if c.calendar.minute<slot.start:
+		if prompt.is_valid() and not busy: await prompt.call("REMINDER",slot,"",null)
+		return
+	var why:="Ты занят другой активностью." if busy else ready(c,slot)
+	var joined:=false
+	if prompt.is_valid():
+		joined=await prompt.call("CHECKIN",slot,why,null)
+	if not why.is_empty() or not joined:
+		Slots.close(c,slot,"CANCEL" if not why.is_empty() and not busy else "MISSED",why if not why.is_empty() else "Участие не подтверждено")
+		return
+	var action=load("res://scripts/career/match_action.gd").new()
+	if action.execute(c,"scrim",slot.id)!=action.Outcome.LIVE:
+		Slots.close(c,slot,"CANCEL","Не удалось собрать обе пятёрки")
+		return
+	var start:=Calendar.stamp(c)
+	await prompt.call("LIVE",slot,"",action)
+	while not action.finished(): action.play_round()
+	if action.settle_live():
+		var r: Dictionary=action.session.simulator.result
+		Calendar.record(c,"TEAM SCRIM",start,"%s · %s · %d:%d"%[slot.name,slot.map,r.our_score,r.enemy_score],Team.LifeTime.latest_end(c))

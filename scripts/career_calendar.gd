@@ -180,7 +180,7 @@ static func reason(c: Dictionary, kind: String, cup: bool = false, duration_over
 	var kickoff:=booking_minute(c)
 	if minute < kickoff and minute + duration >= kickoff and Cups.player_reserve(c, int(c["day"])) + AmateurCircuit.player_reserve(c,int(c["day"])) > 0:
 		return "В 18:00 матч микса. Оставь время на сбор команды." if AmateurCircuit.player_reserve(c,int(c["day"]))>0 else "В %s матч клуба. Оставь время на сбор команды."%clock_text(kickoff)
-	var team_slot:=TeamLife.next_session(c,int(c["day"]),minute)
+	var team_slot:=TeamLife.next_session(c,int(c["day"]),minute+1 if kind=="TEAM SCRIM" else minute)
 	var team_kind:=str(team_slot.get("kind",""))
 	var team_start:=int(team_slot.get("start",CUP_TIME))
 	if not team_kind.is_empty() and kind!="REST":
@@ -523,7 +523,7 @@ class DispatchIndex:
 
 # Only midnight advances salary, season and the independent NPC ladder.
 # Scheduled club matches use their published start minute; a busy or tired player is replaced.
-static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable()) -> void:
+static func advance(c: Dictionary, minutes: int, occupied: bool = false, excluded: Array = [], tree: SceneTree = null, live_progress: Callable = Callable(), profile: Dictionary = {}, settled_progress: Callable = Callable(), stop_requested: Callable = Callable(), live_prepare: Callable = Callable(), aim_search: Dictionary = {}, idle_max: bool = false, dispatch: Variant = null, mix_prompt: Callable = Callable(), scrim_prompt: Callable = Callable()) -> void:
 	# One cooperative writer per career. SaveManager refuses intermediate
 	# snapshots; independent identity checkpoints can still nest inside.
 	if tree!=null:
@@ -535,6 +535,10 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	var s := state(c)
 	var npc_only:=bool(c.get("_world_generation_active",false))
 	Aim.Monthly.sync(c)
+	if not npc_only:
+		TeamLife.migrate_invitations(c)
+		if c.get("team_life",{}).has("scrim_slots"):
+			load("res://scripts/team_scrims.gd").reconcile(c)
 	var remaining := maxi(0, minutes)
 	var clock_driven := live_progress.is_valid()
 	var trace_max:=profile.has("trace_max")
@@ -569,6 +573,12 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	forced_until=maxi(forced_until,LifeTime.latest_end(c))
 	if tree!=null: await TeamLife.finish_due(c,initial_at,tree)
 	else: TeamLife.finish_due(c,initial_at)
+	# A resumed save may already be exactly on the check-in boundary.
+	if not npc_only and remaining>0 and c.get("team_life",{}).has("scrim_slots"):
+		var due:=TeamLife.Slots.next(c,c.day,s.minute)
+		if due.get("start")==s.minute:
+			await load("res://scripts/team_scrims.gd").arrive(c,due,scrim_prompt,occupied or forced_until>initial_at)
+			forced_until=maxi(forced_until,LifeTime.latest_end(c))
 	if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
 	while remaining>0 or forced_until>LifeTime.stamp(int(c["day"]),int(s["minute"])):
 		var minute := int(s["minute"])
@@ -581,6 +591,8 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 		if not forced and stop_requested.is_valid() and bool(stop_requested.call()): break
 		var step := mini(maxi(remaining,forced_until-at),1440-minute)
 		if forced: step=mini(step,forced_until-at)
+		if not npc_only and c.get("team_life",{}).has("scrim_slots"):
+			step=TeamLife.Slots.boundary(c,c.day,minute,minute+step)-minute
 		var club_finish:=Cups.next_finish(c,at)
 		if club_finish>at: step=mini(step,club_finish-at)
 		var team_finish:=TeamLife.next_finish(c,at)
@@ -757,6 +769,12 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				forced_until=maxi(forced_until,LifeTime.latest_end(c))
 				record(c,"TEAM PRACTICE" if training else "TEAM SCRIM",start,"%d min"%duration if training else str(team_result.get("map",""))+" · "+str(team_result.get("score","")),forced_until)
 		if trace_max: profile["teams_cups_us"]=int(profile.get("teams_cups_us",0))+Time.get_ticks_usec()-phase_us
+		if not npc_only and c.get("team_life",{}).has("scrim_slots"):
+			var booking:=TeamLife.Slots.next(c,c.day,next_minute)
+			if not booking.is_empty() and next_minute in [int(booking.start)-30,int(booking.start)]:
+				var busy:=occupied or forced_until>at+step
+				await load("res://scripts/team_scrims.gd").arrive(c,booking,scrim_prompt,busy)
+				forced_until=maxi(forced_until,LifeTime.latest_end(c))
 		if next_minute >= 1440:
 			var midnight_started := Time.get_ticks_usec()
 			# Recover a missed legacy fixture before advancing the date.

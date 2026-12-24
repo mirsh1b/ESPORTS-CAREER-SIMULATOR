@@ -45,10 +45,17 @@ static func _current(ui, home: Home) -> bool:
 static func _refresh(ui, home: Home) -> void:
 	if not _current(ui,home): return
 	var snapshot := Summary.snapshot(ui.career)
-	var tag: String=load("res://scripts/team_scrims.gd").key(ui.career)
+	var room=load("res://scripts/team_scrims.gd")
+	var tag: String=room.key(ui.career)
 	if not tag.is_empty():
 		var log: Dictionary=ui.career.get("team_life",{}).get("teams",{}).get(tag,{})
-		snapshot.tiles["scrims"]="Сыграно карт · %d"%int(log.get("scrims",0))
+		var next: Array=room.upcoming(ui.career)
+		if not next.is_empty():
+			var slot: Dictionary=next[0]
+			snapshot.tiles["scrims"]="%s   ·   %s"%[room.Calendar.date_text(slot.day).left(5),room.Calendar.clock_text(slot.start)]
+		elif not room.invitations(ui.career).is_empty():
+			snapshot.tiles["scrims"]="Есть приглашение"
+		else: snapshot.tiles["scrims"]="Сыграно карт · %d"%int(log.get("scrims",0))
 	var elo := int(snapshot.get("elo",-1))
 	var rank: Texture2D = LevelBadge.texture(elo) if elo >= 0 else null
 	home.present(snapshot,rank,ui.browser_shell._busy())

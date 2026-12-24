@@ -11,10 +11,65 @@ const Page = preload("res://scripts/scrims_ui.gd")
 const Team = preload("res://scripts/team_life.gd")
 
 const Tryouts=Market.Tryouts
-const Live=preload("res://scripts/pro_live_match_ui.gd")
+const Prompt=preload("res://scripts/scrim_prompt.gd")
+var game
+var cmd
+var events: Array=[]
+
+func _answer(mode: String) -> void:
+	await process_frame
+	await process_frame
+	var popup=game.get_node("ScrimCheckIn")
+	assert(popup.size.x>=500 and popup.size.y>=270)
+	if mode=="CHECKIN":
+		popup.find_child("ScrimConfirm",true,false).pressed.emit()
+	elif mode=="LIVE":
+		popup.fast=true
+		await create_timer(0.65).timeout
+		popup.close_requested.emit()
+	else: popup.close_requested.emit()
+
+func _prompt(mode: String,slot: Dictionary,why: String,command) -> bool:
+	events.append([mode,game.career.calendar.minute])
+	assert(why.is_empty(),why)
+	_answer(mode)
+	if mode=="LIVE":
+		cmd=command
+		await Prompt.broadcast(game,command)
+		return true
+	return await Prompt.ask(game,slot,mode=="REMINDER",why)
+
+func _skip(_mode,_slot,_why,_command) -> bool:
+	return false
 
 func _initialize() -> void:
 	call_deferred("_run")
+
+func _future(original: Dictionary) -> void:
+	var c:=original.duplicate(true)
+	var target_day:=int(c.day)+1
+	var booked: Dictionary={}
+	for opp in Room.opponents(c,target_day):
+		var response:=Room.request(c,opp.tag,target_day,810,"NUKE")
+		if response.ok:
+			booked=response.slot
+			break
+	assert(not booked.is_empty())
+	c.day=target_day
+	c.calendar.minute=520
+	Team.plan(c,target_day,true)
+	var activity=load("res://scripts/npc_activity.gd")
+	for t in booked.teams:
+		for id in t.ids:
+			if id=="you": continue
+			var person:=Team.A.owner(c,id)
+			assert(activity.commitment(c,person,target_day,780)=="TEAM PRACTICE")
+			assert(not activity.can_play(c,person,target_day,745))
+			assert(not activity.can_train_aim(c,person,target_day,760))
+	for session in c.team_life.plan.sessions:
+		assert(not Room.Slots.conflicts(c,target_day,session.teams,session.start,session.duration))
+	assert(Team.day_sessions(c,booked.club,target_day).has(booked))
+	print("PASS future date, nine NPC commitments and daily plan")
 
 func _run() -> void:
 	var c := GameData.fresh_career()
@@ -55,13 +110,41 @@ func _run() -> void:
 	print("TRIAL ",tag," ",Pro.ScoutDesk.note(s,tag).get("review_maps",[]).size()," offer ",s.trial.get("offer"))
 	assert(Pro.sign(c))
 	var calendar:=Room.Calendar.state(c)
-	calendar.minute=600
+	calendar.minute=480
 	calendar.energy=100
+	_future(c)
 	var before: Array=[c.elo,c.matches]
-	var cmd:=Action.new()
-	print("PRACTICE ",Room.key(c)," / ",Room.reason(c))
-	assert(cmd.execute(c,"scrim","MIRAGE")==Action.Outcome.LIVE)
-	var game=Control.new()
+	var slot: Dictionary={}
+	var refused:=false
+	for opp in Room.opponents(c,c.day):
+		var response:=Room.request(c,opp.tag,c.day,600,"MIRAGE")
+		if not response.ok:
+			refused=true
+			assert(not Room.request(c,opp.tag,c.day,600,"MIRAGE").ok)
+			continue
+		slot=response.slot
+		break
+	assert(refused and not slot.is_empty())
+	assert(Action.new().execute(c,"scrim",slot.id)!=Action.Outcome.LIVE and calendar.energy==100)
+	assert(not Room.request(c,slot.rival,c.day,630,"NUKE").ok)
+	for team in slot.teams:
+		for id in team.ids:
+			assert(Team.reserved(c,id,c.day,565))
+			assert(not Team.reserved(c,id,c.day,480))
+			assert(not Team.session_spans(c,id,c.day).is_empty())
+	var copy:=c.duplicate()
+	copy.team_life=JSON.parse_string(JSON.stringify(c.team_life))
+	copy.calendar=c.calendar.duplicate(true)
+	assert(Team.reserved(copy,slot.teams[1].ids[0],c.day,600))
+	assert(Room.cancel(copy,slot.id) and not Team.reserved(copy,slot.teams[1].ids[0],c.day,600))
+	copy.team_life=c.team_life.duplicate(true)
+	copy.calendar.minute=600
+	await Room.arrive(copy,Room.upcoming(copy)[0],_skip,false)
+	assert(copy.team_life.scrim_log[0].state=="MISSED" and copy.calendar.energy==100)
+	assert(Room.upcoming(copy).is_empty() and Team.summary(copy,slot.club).is_empty())
+	assert(not Team.summary(c,slot.club).has("scrims"))
+	print("PASS negotiation, saved reservations, cancellation, no-show and overlap")
+	game=Control.new()
 	root.content_scale_size=Vector2i.ZERO
 	root.size=Vector2i(1364,768)
 	root.add_child(game)
@@ -70,11 +153,11 @@ func _run() -> void:
 	game.page_container=VBoxContainer.new()
 	root.add_child(game.page_container)
 	game.page_container.size=Vector2(1280,640)
-	Live.build(game,game.page_container,cmd.session,"PRE-MATCH")
-	while not cmd.finished(): cmd.play_round()
-	Live.refresh(game,game.page_container,cmd.session,"FINAL")
-	Page.K.clear(game.page_container)
-	assert(cmd.settle_live())
+	calendar.minute=569
+	await Room.Calendar.advance(c,32,false,[],null,Callable(),{},Callable(),Callable(),Callable(),{},false,null,Callable(),_prompt)
+	assert(events==[["REMINDER",570],["CHECKIN",600],["LIVE",600]])
+	assert(Room.upcoming(c).is_empty() and calendar.minute==600+cmd.duration)
+	assert(calendar.energy==80)
 	assert(not cmd.settle_live())
 	assert(cmd.participants.size()==10 and cmd.duration>0)
 	var report: Dictionary=Team.summary(c,tag).history[0].report
@@ -86,6 +169,11 @@ func _run() -> void:
 	Page.build(game)
 	await process_frame
 	var desk: Control=game.page_container.get_node("PracticeRoom")
+	for i in 3:
+		desk.call("_open",i)
+		await process_frame
+		assert(desk.get_combined_minimum_size().x<=1280)
+		print("Tab ",i," ",desk.get_combined_minimum_size())
 	assert(desk.find_children("*","OptionButton",true,false).size()==1)
 	assert(desk.get_combined_minimum_size().x<=1280)
 	print("PASS live view, practice desk and 1280px layout ",desk.get_combined_minimum_size())

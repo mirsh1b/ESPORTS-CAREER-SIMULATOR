@@ -94,6 +94,8 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 		var past := id<today
 		var tint := C.BG if selected else (C.SUB if past else C.INK)
 		var tip := _date_title(id)
+		var practices:=Calendar.TeamLife.Slots.on_day(ui.career,id)
+		for slot in practices: tip+="\nПрак · %s · %s · %s"%[Calendar.clock_text(slot.start),slot.name,slot.map]
 		if licensed and ui.planner_drafts.has(str(id)): tip+=" · черновик"
 		var b := C.action(lane,"PlannerDay%d"%id,"",Callable(ui,"_select_planner_day").bind(id),busy or past,"primary" if selected else "","",tip,C.WAIT if busy else "Прошедшие даты недоступны.")
 		b.custom_minimum_size=Vector2(88 if width>=1800 else (68 if width>=1400 else 56),94)
@@ -110,6 +112,9 @@ static func _date_header(ui, parent: Control, day: int, width: float, busy: bool
 		week.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		var number := C.text(content,str(Calendar.Dates.date(id)["day"]),28,tint,true)
 		number.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+		if not practices.is_empty():
+			var mark:=C.text(content,"ПРАК",12,C.BG if selected else C.ACCENT,true)
+			mark.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		if licensed and not selected and not past and ui.planner_drafts.has(str(id)): number.add_theme_color_override("font_color",C.GOLD)
 	var next := C.action(nav,"PlannerNextDay","",Callable(ui,"_select_planner_day").bind(day+1),busy or day>=bounds.y,"","next","Следующий день",C.WAIT if busy else "Это последняя дата месяца.")
 	next.size_flags_vertical=C.CENTER
@@ -281,6 +286,11 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 	var p := Planner.clean_plan(ui.planner_drafts[str(day)]) if licensed and ui.planner_drafts.has(str(day)) else Planner.plan(c,day)
 	var body := C.body(parent,width)
 	_date_header(ui,body,day,width,busy)
+	for slot in Calendar.TeamLife.Slots.on_day(c,day):
+		var line:=C.box(body,width>=680,10)
+		var match_text:=C.text(line,"Прак   ·   %s   /   %s   ·   %s   ·   Подтверди участие при старте"%[Calendar.clock_text(slot.start),slot.name,slot.map],16,C.ACCENT,true)
+		match_text.size_flags_horizontal=C.EXPAND
+		C.action(line,"Practice%d"%slot.start,"Праки",Callable(ui,"_open_career_page").bind("SCRIMS"),busy,"","next","Открыть расписание праков")
 	var locked: bool=not licensed and not ui.planner_running
 	if locked: CoachGate.banner(ui,body,width,busy)
 	var split := width>=1300

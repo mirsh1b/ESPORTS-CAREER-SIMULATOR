@@ -91,7 +91,7 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 		DM.set_dm_route_measurement(true)
 		started=Time.get_ticks_usec()
 	var live_progress := Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch)
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch,_mix_prompt)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),live_progress,profile,settled_progress,stop_requested,Callable(ui,"_prepare_live_segment"),ui.aim_search_intent,idle_max,dispatch,_mix_prompt,_scrim_prompt)
 	if trace:
 		profile["calendar_us"]=Time.get_ticks_usec()-started
 		profile["other_calendar_us"]=int(profile["calendar_us"])-int(profile["dm_us"])
@@ -206,7 +206,7 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 		if not excluded.has(owner_id): excluded.append(owner_id)
 	var started := Time.get_ticks_usec()
 	var interrupt := Callable(ui,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"),{},false,null,_mix_prompt)
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"),{},false,null,_mix_prompt,_scrim_prompt)
 	ui.planner_profile["calendar_us"] = int(ui.planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
 	started = Time.get_ticks_usec()
 	Aim.expire(ui.career)
@@ -236,3 +236,11 @@ func advance_live_segment(start: int, minutes: int, excluded: Array, tree: Scene
 
 func _mix_prompt(info: Dictionary,warning: bool,reason: String) -> bool:
 	return await preload("res://scripts/mix_match_prompt.gd").ask(ui,info,warning,reason)
+
+func _scrim_prompt(stage: String,slot: Dictionary,why: String,action) -> bool:
+	var popup=load("res://scripts/scrim_prompt.gd")
+	if stage=="LIVE":
+		ui._leave_party_for_activity()
+		await popup.broadcast(ui,action)
+		return true
+	return await popup.ask(ui,slot,stage=="REMINDER",why)

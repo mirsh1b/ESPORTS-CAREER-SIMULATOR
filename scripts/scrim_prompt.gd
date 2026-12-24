@@ -1,0 +1,88 @@
+extends Window
+
+const U=preload("res://scripts/scrim_design.gd")
+const Live=preload("res://scripts/pro_live_match_ui.gd")
+const Cal=preload("res://scripts/career_calendar.gd")
+signal decided(join: bool)
+var fast:=false
+
+static func _window(ui: Control):
+	var popup:=new()
+	popup.visible=false
+	popup.name="ScrimCheckIn"
+	popup.title="Праки   /   Practice Room"
+	popup.transient=true
+	popup.exclusive=true
+	popup.unresizable=true
+	popup.borderless=true
+	ui.add_child(popup)
+	return popup
+
+static func ask(ui: Control,slot: Dictionary,reminder: bool,reason: String) -> bool:
+	var popup=_window(ui)
+	popup.min_size=Vector2i(mini(620,int(ui.get_viewport_rect().size.x)-30),350)
+	var body:=U.card(popup,U.DARK,U.MINT,18)
+	body.get_parent().set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bar:=U.row(body)
+	U.label(bar,"PRACTICE ROOM    /    ПРАКИ",14,U.MINT,true,true)
+	U.label(bar,"ЧЕРЕЗ 30 МИНУТ" if reminder else "СБОР КОМАНДЫ",14,U.GOLD,true)
+	var tile:=U.cover(body,slot.map,146)
+	U.label(tile,"%s   /   %s   ·   5 × 5"%[Cal.clock_text(slot.start),slot.map],15,U.MINT,true)
+	var rival:=U.row(tile,12)
+	U.logo(rival,slot.rival,38)
+	U.label(rival,slot.name,26,U.INK,true,true)
+	U.label(tile,"Энергия   %d / %d   ·   Стоимость карты   %d"%[ui.career.calendar.energy,100,Cal.MATCH_ENERGY],14,U.DIM)
+	var notice:=U.note(body,reason if not reason.is_empty() else ("Оставь время и энергию на матч. Участие нужно подтвердить при старте." if reminder else "Обе пятёрки на связи. Подтверди участие, чтобы начать карту."),U.RED if not reason.is_empty() else U.INK)
+	var actions:=U.row(body,10)
+	if reminder or not reason.is_empty():
+		U.button(actions,"Понятно",popup.decided.emit.bind(false),false,true,true)
+		popup.close_requested.connect(popup.decided.emit.bind(false))
+	else:
+		var decline:=U.button(actions,"Пропустить",func():pass,false,false,true)
+		var refuse:=func():
+			if decline.has_meta("sure"):
+				popup.decided.emit(false)
+				return
+			decline.set_meta("sure",true)
+			decline.text="Да, пропустить"
+			notice.text="Неявка снизит шансы договориться о следующем праке."
+		decline.pressed.connect(refuse)
+		popup.close_requested.connect(refuse)
+		U.button(actions,"Подтвердить и играть",popup.decided.emit.bind(true),false,true,true).name="ScrimConfirm"
+	popup.popup_centered(popup.min_size)
+	var choice: bool=await popup.decided
+	popup.hide()
+	popup.name="Finished%d"%popup.get_instance_id()
+	popup.queue_free()
+	return choice
+
+static func broadcast(ui: Control,cmd) -> void:
+	var popup=_window(ui)
+	var body:=U.card(popup,U.DARK,U.MINT,12)
+	body.get_parent().set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var bar:=U.row(body)
+	var title:=U.label(bar,"ПРАК   /   "+str(cmd.session.map),16,U.MINT,true,true)
+	var finish:=U.button(bar,"К результату",func():popup.fast=true)
+	popup.close_requested.connect(func():popup.fast=true)
+	var scroll:=ScrollContainer.new()
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	body.add_child(scroll)
+	var stage:=U.stack(scroll)
+	popup.min_size=Vector2i(ui.get_viewport_rect().size*0.94)
+	popup.popup_centered(popup.min_size)
+	Live.build(ui,stage,cmd.session,"PRE-MATCH")
+	await ui.get_tree().create_timer(0.45).timeout
+	while not cmd.finished():
+		cmd.play_round()
+		if popup.fast: continue
+		Live.refresh(ui,stage,cmd.session,"LIVE · ROUND %d"%cmd.completed_rounds())
+		await ui.get_tree().create_timer(0.52*maxf(0.1,ui.match_pacing_scale)).timeout
+	Live.refresh(ui,stage,cmd.session,"FINAL")
+	title.text="ИТОГ ПРАКА    /    "+str(cmd.session.map)
+	finish.text="Закрыть"
+	finish.pressed.connect(popup.decided.emit.bind(true))
+	popup.close_requested.connect(popup.decided.emit.bind(true))
+	await popup.decided
+	popup.hide()
+	popup.name="Finished%d"%popup.get_instance_id()
+	popup.queue_free()

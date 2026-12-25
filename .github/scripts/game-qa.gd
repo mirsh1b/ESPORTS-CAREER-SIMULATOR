@@ -5,6 +5,7 @@ extends SceneTree
 const Save = preload("res://scripts/save_manager.gd")
 const DM = preload("res://scripts/cybershoke.gd")
 const Dates=preload("res://scripts/career_dates.gd")
+const GameSettings=preload("res://scripts/game_settings.gd")
 const FOLDER := "user://nr_game_qa"
 const PLAYER := "AgentQA"
 
@@ -97,6 +98,24 @@ func _finish_video() -> bool:
 	_event("record_end_observed")
 	return true
 
+# X11 can deliver the restore-size event after switching out of maximized
+# mode. Set the test window only after that mode is observed, then verify both
+# Godot's Window and the native surface have the requested pixel geometry.
+func _qa_window(wanted: Vector2i) -> bool:
+	if not graphical: return true
+	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS,true)
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+	if not await _wait(func(): return DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_WINDOWED,5): return false
+	await process_frame
+	await process_frame
+	DisplayServer.window_set_size(wanted)
+	DisplayServer.window_set_position(Vector2i.ZERO)
+	var settled:=await _wait(func(): return DisplayServer.window_get_size()==wanted and root.size==wanted,8)
+	await process_frame
+	await process_frame
+	_event("window_geometry",{"requested":str(wanted),"native":str(DisplayServer.window_get_size()),"root":str(root.size),"logical":str(root.get_visible_rect().size)})
+	return settled and root.size==wanted and DisplayServer.window_get_size()==wanted
+
 func _boot() -> bool:
 	saves = root.get_node("SaveManager")
 	saves.set("slot_directory",FOLDER)
@@ -114,6 +133,13 @@ func _boot() -> bool:
 	file.close()
 	_event("new_test_slot",{"slot":1,"day":12})
 	var menu := (load("res://scenes/menu.tscn") as PackedScene).instantiate()
+	# Only the isolated visual fixture opts into an explicit windowed preset,
+	# rather than relying on a window manager to honor maximization in Xvfb.
+	if scenario=="history":
+		var display:=GameSettings.defaults()
+		display["mode"]=0
+		display["resolution"]=2
+		if not GameSettings.save_settings(display,FOLDER.path_join("settings.cfg")): return _fail("history test display preferences")
 	menu.set("settings_path",FOLDER.path_join("settings.cfg"))
 	menu.set("preferences_path",FOLDER.path_join("ui.cfg"))
 	root.add_child(menu)
@@ -130,9 +156,14 @@ func _boot() -> bool:
 	career = game.get("career")
 	if career.get("player_name") != PLAYER or int(career.get("elo",0)) != 1550:
 		return _fail("wrong career")
-	root.mode = Window.MODE_WINDOWED
-	root.size = Vector2i(1920,1080)
-	if graphical: root.position = Vector2i.ZERO
+	if scenario=="history":
+		# Even if X11 rejects the requested size, capture the real history
+		# below before reporting a geometry failure. Never label it Full HD.
+		await _qa_window(Vector2i(1920,1080))
+	else:
+		root.mode = Window.MODE_WINDOWED
+		root.size = Vector2i(1920,1080)
+		if graphical: root.position = Vector2i.ZERO
 	Engine.max_fps = 30
 	await process_frame
 	_event("career",{"renderer":RenderingServer.get_current_rendering_method(),"window":str(root.size),"logical":str(root.get_visible_rect().size)})
@@ -279,11 +310,13 @@ func _history() -> bool:
 	_history_fixture()
 	game.set("stats_page",0)
 	game.call("_set_faceit_tab","MATCHES")
-	if not await _wait(func(): return _history_counter("1 / 29"),12): return _fail("history page count")
-	for i in range(193,200):
-		if not _history_has(i): return _fail("first archive page missing row %d"%i)
+	if not await _wait(func(): return game.find_child("FaceitMatchArchive",true,false)!=null,12): return _fail("history archive unavailable")
 	_event("history_fixture",{"count":200,"synthetic":true,"simulated_matches":0})
 	if not await _shot("history",game.find_child("FaceitMatchArchive",true,false) as Control): return false
+	if root.size!=Vector2i(1920,1080): return _fail("Full HD window rejected: "+str(root.size))
+	if not _history_counter("1 / 29"): return _fail("history page count")
+	for i in range(193,200):
+		if not _history_has(i): return _fail("first archive page missing row %d"%i)
 	var search:=game.find_child("ArchiveSearch",true,false) as LineEdit
 	var reset:=game.find_child("ArchiveReset",true,false) as Button
 	var maps:=game.find_child("ArchiveMapFilter",true,false) as OptionButton
@@ -311,10 +344,10 @@ func _history() -> bool:
 	if not _history_counter("2 / 29") or not _history_has(192) or _history_has(199): return _fail("archive next")
 	(game.find_child("ListPrevious",true,false) as Button).pressed.emit()
 	if not _history_counter("1 / 29") or not _history_has(199): return _fail("archive previous")
-	root.size=Vector2i(1280,720)
+	if not await _qa_window(Vector2i(1280,720)): return _fail("compact window rejected")
 	if not await _wait(func(): return _history_counter("1 / 40"),12): return _fail("archive reflow")
 	if not await _shot("history-compact",game.find_child("FaceitMatchArchive",true,false) as Control): return false
-	root.size=Vector2i(1920,1080)
+	if not await _qa_window(Vector2i(1920,1080)): return _fail("restored Full HD window rejected")
 	if not await _wait(func(): return _history_counter("1 / 29"),12): return _fail("archive restore resolution")
 	(game.find_child("FaceitArchiveMatch199",true,false) as Button).pressed.emit()
 	if not await _wait(func(): return game.find_child("ArchiveMatchHeader",true,false)!=null,10): return _fail("archive detail")

@@ -112,6 +112,8 @@ def main():
         "xvfb-run", "-a", "-s", "-screen 0 1920x1080x24 -nolisten tcp", exe,
         "--display-driver", "x11", "--rendering-method", "gl_compatibility",
         "--rendering-driver", "opengl3", "--max-fps", "30"]
+    if case == "history":
+        command += ["--resolution", "1920x1080", "--position", "0,0", "--windowed"]
     command += ["--audio-driver", "Dummy", "--path", ".", "--script", "res://" + driver.as_posix()]
     text = run("play.log", command, 360, child)
     check(f"CHECKPOINT: QA {case}" in text, "Missing final success marker")
@@ -131,6 +133,10 @@ def main():
         frame = data["frames"][tag]
         check(list(struct.unpack(">II", header[16:])) == frame["size"] and
               digest(path) == frame["sha256"] and frame["colors"] >= 16, f"{tag}: invalid frame")
+    if case == "history":
+        for tag in expected:
+            wanted = [1280, 720] if tag == "history-compact" else [1920, 1080]
+            check(data["frames"][tag]["size"] == wanted, f"{tag}: wrong physical capture size")
     payload["result"] = data["state"]
 
 

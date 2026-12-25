@@ -5,7 +5,7 @@ on:
   # One-time approval capture. Routine gameplay commits never trigger this.
   push:
     branches: [main]
-    paths: [.github/game-qa-requests/faceit-history-b.txt]
+    paths: [.github/game-qa-requests/faceit-history-b.txt, .github/game-qa-requests/faceit-history-b-window-fix.txt]
   workflow_dispatch:
     inputs:
       scenario:

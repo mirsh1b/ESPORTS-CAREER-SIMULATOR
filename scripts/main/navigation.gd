@@ -110,6 +110,9 @@ func _show_page(page_id: String) -> void:
 	_clear_fixed_page_bar()
 	State.CareerShell.prepare_page(scene, page_id, changed_page)
 	State.PageRouter.render(scene, page_id)
+	if page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view"):
+		var reflow:=Callable(scene,"_cyber_resize")
+		if not scene.get_window().size_changed.is_connected(reflow): scene.get_window().size_changed.connect(reflow)
 
 	scene.top_title.text = scene._t(scene.top_title.text)
 	if scene.faceit_workspace:

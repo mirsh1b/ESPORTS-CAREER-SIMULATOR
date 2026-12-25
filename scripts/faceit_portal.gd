@@ -278,15 +278,8 @@ static func dashboard(ui) -> void:
 		recap.add_child(recent_match)
 
 static func match_history(ui) -> void:
-	var root:=VBoxContainer.new()
-	root.name="FaceitArchiveHeader"
-	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation",3)
-	ui.page_container.add_child(root)
-	var ru: bool=ui.ui_language=="ru"
-	line(ui,root,"FACEIT  /  CS2",11,ORANGE,true)
-	line(ui,root,"История матчей" if ru else "Match history",30,WHITE,true)
-	line(ui,root,"Архив результатов и личной статистики" if ru else "Match results and personal performance",13,MUTED)
+	var history=load("res://scripts/stats_ui/history_b.gd")
+	history.header(ui.page_container)
 	var archive_ui=load("res://scripts/stats_ui.gd")
 	if archive_ui.build_match_archive(ui,ui.page_container,"FACEIT")==0:
 		# Older saves can have recent personal records without a detailed archive.

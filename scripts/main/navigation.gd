@@ -110,6 +110,9 @@ func _show_page(page_id: String) -> void:
 	_clear_fixed_page_bar()
 	State.CareerShell.prepare_page(scene, page_id, changed_page)
 	State.PageRouter.render(scene, page_id)
+	if page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view"):
+		var reflow:=Callable(scene,"_cyber_resize")
+		if not scene.get_window().size_changed.is_connected(reflow): scene.get_window().size_changed.connect(reflow)
 
 	scene.top_title.text = scene._t(scene.top_title.text)
 	if scene.faceit_workspace:
@@ -155,8 +158,9 @@ func _apply_page_theme(page_id: String) -> void:
 		scene.page_scroll.theme = desired
 	if scene.faceit_workspace:
 		var panel_style: StyleBox = scene.page_scroll.get_theme_stylebox("panel")
-		if not panel_style is StyleBoxFlat or panel_style.bg_color != State.FaceitPortal.BG or not scene.page_scroll.has_theme_stylebox_override("panel"):
-			scene.page_scroll.add_theme_stylebox_override("panel",scene._make_style(State.FaceitPortal.BG,State.FaceitPortal.BG,0))
+		var bg:=Color("#111113") if page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view") else State.FaceitPortal.BG
+		if not panel_style is StyleBoxFlat or panel_style.bg_color != bg or not scene.page_scroll.has_theme_stylebox_override("panel"):
+			scene.page_scroll.add_theme_stylebox_override("panel",scene._make_style(bg,bg,0))
 	elif State.CyberDesign.WORKSPACES.has(page_id):
 		var bg:=State.CyberDesign.page_background(page_id)
 		scene.shell_background.color=bg
@@ -179,9 +183,11 @@ func _sync_faceit_shell() -> void:
 	if scene.faceit_workspace:
 		scene.faceit_sidebar.theme = State.FaceitPortal.platform_theme()
 		scene.faceit_top.theme = State.FaceitPortal.platform_theme()
-	var shell_skin_key := "faceit" if scene.faceit_workspace else ("hltv" if hltv else "career")
+	var history: bool=scene.faceit_workspace and scene.active_page=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")
+	var faceit_bg:=Color("#111113") if history else State.FaceitPalette.FACEIT_BG
+	var shell_skin_key := "faceit_history_b" if history else ("faceit" if scene.faceit_workspace else ("hltv" if hltv else "career"))
 	if str(scene.get_meta("applied_shell_skin",""))==shell_skin_key:
-		scene.shell_background.color = State.FaceitPalette.FACEIT_BG if scene.faceit_workspace else State.CyberDesign.BG
+		scene.shell_background.color = faceit_bg if scene.faceit_workspace else State.CyberDesign.BG
 		return
 	scene.set_meta("applied_shell_skin",shell_skin_key)
 	var time_panel := find_child("GlobalTimeControls",true,false) as PanelContainer
@@ -189,9 +195,14 @@ func _sync_faceit_shell() -> void:
 		# Keep workspace fonts; BrowserShell owns the colors of the persistent clock.
 		time_panel.theme = State.FaceitPortal.platform_theme() if scene.faceit_workspace else State.CyberDesign.page_theme()
 	scene.shell_sidebar.custom_minimum_size.x = 222 if scene.faceit_workspace else (220 if hltv else 210)
-	scene.shell_background.color = State.FaceitPalette.FACEIT_BG if scene.faceit_workspace else State.CyberDesign.BG
+	scene.shell_background.color = faceit_bg if scene.faceit_workspace else State.CyberDesign.BG
 	scene.shell_sidebar.add_theme_stylebox_override("panel",scene._make_style(State.FaceitPalette.FACEIT_BG,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#202b35") if hltv else Color("#0d1626"),Color("#394957") if hltv else Color("#2a394f"),0))
-	scene.shell_topbar.add_theme_stylebox_override("panel",scene._make_style(State.FaceitPalette.FACEIT_PANEL,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#34485b") if hltv else Color("#111b2b"),Color("#394957") if hltv else Color("#2a394f"),0))
+	scene.shell_topbar.custom_minimum_size.y=58 if history else 34
+	var margin:=scene.faceit_top.get_parent() as MarginContainer
+	if is_instance_valid(margin):
+		for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,28 if history else 14)
+		for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,10 if history else 5)
+	scene.shell_topbar.add_theme_stylebox_override("panel",scene._make_style(Color("#141416"),Color("#2d3036"),0) if history else (scene._make_style(State.FaceitPalette.FACEIT_PANEL,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#34485b") if hltv else Color("#111b2b"),Color("#394957") if hltv else Color("#2a394f"),0)))
 
 func _open_career_page(page_id: String) -> void:
 	if scene.planner_running:
@@ -460,6 +471,8 @@ func _cyber_band() -> int:
 	if scene.active_page=="AIM":
 		var monthly: Script=load("res://scripts/aim_monthly_ui.gd")
 		signature=signature*16+int(monthly.visible_rows(scene,false))+int(workspace.y>=850.0)*2
+	if scene.active_page=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view"):
+		signature=signature*2+int(scene.get_tree().root.size.y>=900)
 	return signature
 
 func _cyber_resize() -> void:

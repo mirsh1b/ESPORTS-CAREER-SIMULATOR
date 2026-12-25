@@ -1,4 +1,5 @@
 extends "res://scripts/stats_ui/kit.gd"
+const HistoryB=preload("res://scripts/stats_ui/history_b.gd")
 
 static func _archive_text(ui,parent: Control,value: String,px: int=13,tint: Color=ARCHIVE_INK,strong: bool=false,width: float=0.0,center: bool=false,wrap: bool=false) -> Label:
 	var label: Label=ui._label(value,px,tint,strong)
@@ -356,32 +357,16 @@ static func _archive_match_row(ui,parent: Control,item: Dictionary,index: int,wi
 
 static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	var ru: bool=ui.ui_language=="ru"
-	var wide:=Design.width(ui)>=1030.0
+	var wide:=HistoryB.roomy(ui)
 	var root:=VBoxContainer.new()
 	root.name="FaceitMatchArchive"
+	HistoryB.exact(root)
 	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation",5)
+	root.add_theme_constant_override("separation",8)
 	parent.add_child(root)
-	var wins:=0
-	var rating_sum:=0.0
-	for entry in archive:
-		wins+=int(bool(entry["won"]))
-		rating_sum+=float(entry["rating"])
-	var summary:=GridContainer.new()
-	summary.columns=4 if wide else 2
-	summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	summary.add_theme_constant_override("h_separation",8)
-	summary.add_theme_constant_override("v_separation",8)
-	root.add_child(summary)
 	var total:=archive.size()
-	var elo:=int(ui.career.get("elo",650))
-	_archive_metric(ui,summary,"МАТЧИ" if ru else "MATCHES",str(total),"В детальном архиве" if ru else "Detailed archive",ARCHIVE_INK)
-	_archive_metric(ui,summary,"ВИНРЕЙТ" if ru else "WIN RATE","%.0f%%"%(100.0*wins/total) if total>0 else "—","%d W / %d L"%[wins,total-wins],ARCHIVE_WIN)
-	_archive_metric(ui,summary,"СР. РЕЙТИНГ" if ru else "AVG RATING","%.2f"%(rating_sum/total) if total>0 else "—","По архиву" if ru else "Archive only",ARCHIVE_GOLD)
-	_archive_metric(ui,summary,"ТЕКУЩИЙ ELO" if ru else "CURRENT ELO",str(elo),"Уровень %d"%LevelBadge.level(elo) if ru else "Level %d"%LevelBadge.level(elo),ARCHIVE_ORANGE,elo)
-	if not archive.is_empty(): _archive_form(ui,root,archive,wide,ru)
-	var panel:=_archive_panel(root,Color("#1a1a1a"),8)
-	panel.add_theme_constant_override("separation",5)
+	HistoryB.summary(ui,root,archive,wide)
+	var panel:=root
 	if archive.is_empty():
 		var legacy: Array=ui.career.get("faceit_history",[])
 		_archive_text(ui,panel,("Детальные матчи пока недоступны" if ru else "No detailed matches yet") if not legacy.is_empty() else ("Сыграй первый матч" if ru else "Play your first match"),20,ARCHIVE_INK,true)
@@ -392,27 +377,33 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 			panel.add_child(play)
 		return 0
 	var title:=_row(panel,8)
-	_archive_text(ui,title,"Все матчи" if ru else "All matches",18,ARCHIVE_INK,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var status:=_archive_text(ui,title,"",12,ARCHIVE_MUTED,false,0.0,false)
+	title.custom_minimum_size.y=26
+	var heading:=HistoryB.label("Все матчи",22,HistoryB.INK,true)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	title.add_child(heading)
+	var status:=HistoryB.label("",13,HistoryB.MUTED,true)
+	status.name="ArchiveFoundCount"
+	title.add_child(status)
 	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var filters: BoxContainer=HBoxContainer.new() if wide else VBoxContainer.new()
-	filters.add_theme_constant_override("separation",6)
+	filters.add_theme_constant_override("separation",10)
 	panel.add_child(filters)
 	var search:=LineEdit.new()
 	search.name="ArchiveSearch"
 	search.placeholder_text="Поиск карты, соперника или #матча" if ru else "Search map, opponent or #match"
-	search.custom_minimum_size=Vector2(0,38)
-	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	search.clear_button_enabled=true
-	_archive_control(search)
-	filters.add_child(search)
-	var selectors:=GridContainer.new()
-	selectors.columns=4 if wide else 2
-	selectors.add_theme_constant_override("h_separation",6)
-	selectors.add_theme_constant_override("v_separation",6)
-	selectors.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	filters.add_child(selectors)
+	var search_panel:=HistoryB.search_box(filters,search)
+	search_panel.size_flags_stretch_ratio=700
+	var selectors: Control=filters
+	if not wide:
+		var grid:=GridContainer.new()
+		grid.columns=2
+		grid.add_theme_constant_override("h_separation",10)
+		grid.add_theme_constant_override("v_separation",8)
+		grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		filters.add_child(grid)
+		selectors=grid
 	var map_names: Array[String]=[]
 	for item in archive:
 		var map_name:=str(item["map"]).strip_edges().to_upper()
@@ -421,16 +412,23 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	var map_options: Array=["Все карты" if ru else "All maps"]
 	map_options.append_array(map_names)
 	var maps:=_archive_option(selectors,map_options)
+	HistoryB.field(maps)
+	maps.size_flags_stretch_ratio=290
 	maps.name="ArchiveMapFilter"
 	var result:=_archive_option(selectors,["Все исходы","Победы","Поражения"] if ru else ["All results","Wins","Losses"])
+	HistoryB.field(result)
+	result.size_flags_stretch_ratio=280
 	result.name="ArchiveResultFilter"
 	var sort:=_archive_option(selectors,["Сначала новые","Сначала старые","Рейтинг ↓","ADR ↓","Δ ELO ↓"] if ru else ["Newest first","Oldest first","Rating ↓","ADR ↓","ELO gain ↓"])
+	HistoryB.field(sort)
+	sort.size_flags_stretch_ratio=310
 	sort.name="ArchiveSort"
 	var reset_button:=Button.new()
 	reset_button.name="ArchiveReset"
 	reset_button.text="Сброс" if ru else "Reset"
-	reset_button.custom_minimum_size=Vector2(64,38)
-	_archive_control(reset_button)
+	HistoryB.field(reset_button)
+	reset_button.add_theme_font_override("font",HistoryB.BOLD)
+	reset_button.size_flags_stretch_ratio=244
 	selectors.add_child(reset_button)
 	var list:=VBoxContainer.new()
 	list.add_theme_constant_override("separation",5)
@@ -466,23 +464,22 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 		if matches.is_empty():
 			_archive_text(ui,list,"Нет матчей по выбранным фильтрам" if ru else "No matches for these filters",16,ARCHIVE_MUTED,true,0.0,false,true)
 			return
-		if wide: _archive_head(ui,list,ru)
 		var pager:=ArchivePages.new()
 		list.add_child(pager)
 		var page_size:=7 if wide else 5
 		pager.setup(matches.size(),page_size,func(body: VBoxContainer,first: int,last: int):
 			for position in range(first,last):
 				var i: int=matches[position]
-				_archive_match_row(ui,body,archive[i],i,wide,ru))
+				HistoryB.match_row(ui,body,archive[i],i,wide))
 		if int(state["page"])>0: pager.select_page(int(state["page"]))
-		for button in [pager.previous,pager.next]:
-			_archive_control(button)
-			button.custom_minimum_size=Vector2(42,34)
+		var shown:=HistoryB.pager(pager,matches.size(),page_size)
+		shown.text="Показано %d из %d"%[mini(page_size,matches.size()-pager.page*page_size),matches.size()]
 		state["page"]=pager.page
 		ui.stats_page=pager.page
 		var remember:=func():
 			state["page"]=pager.page
 			ui.stats_page=pager.page
+			shown.text="Показано %d из %d"%[mini(page_size,matches.size()-pager.page*page_size),matches.size()]
 		pager.previous.pressed.connect(remember)
 		pager.next.pressed.connect(remember)
 	search.text_changed.connect(func(_value: String): rebuild.call(true))

@@ -1,0 +1,1 @@
+History B visual acceptance correction: explicit X11 geometry confirmation after prior baseline reported 1280×720. Exactly one corrected run at this new SHA; never reuse marker.

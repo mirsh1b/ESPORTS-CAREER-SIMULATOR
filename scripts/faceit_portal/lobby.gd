@@ -225,10 +225,12 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var logged_in: bool = Accounts.signed_in(c) and not ui.faceit_login_required
 	var account_text := Accounts.nickname(c) if logged_in else "ВОЙТИ"
 	var account_icon := Art.account_avatar(c,"you")
+	var history: bool=ui.faceit_workspace and ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view") and logged_in
+	var design: Script=load("res://scripts/stats_ui/history_b.gd") if history else null
 	# Preserve existing controls, focus and search input when a data refresh
 	# leaves the surrounding FACEIT navigation unchanged.
 	var signature: Array = [ui.active_page,ui.faceit_tab,ui.ui_language,busy,logged_in,ui.room_open,ui.ladder_search if ui.active_page=="LADDER" else "",account_text,account_icon,int(c.get("elo",650)) if logged_in else 0,sidebar.get_instance_id()]
-	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==(3 if logged_in else 2):
+	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==(4 if history else (3 if logged_in else 2)):
 		return
 	_clear(sidebar)
 	_clear(top)
@@ -318,6 +320,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	nav.add_child(spacer)
 	nav.add_child(GameBrand.view(Vector2(0,54),false,"FaceitCareerBrand"))
 
+	if history: design.top_brand(top)
 	var search := LineEdit.new()
 	search.name = "FaceitSearch"
 	search.clear_button_enabled=true
@@ -329,7 +332,8 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.editable = not busy and logged_in
 	search.text_submitted.connect(_submit_search.bind(ui,search))
-	top.add_child(search)
+	if history: design.search_box(top,search,34)
+	else: top.add_child(search)
 	var account := orange_button(ui,account_text,Callable(ui,"_set_faceit_tab").bind("ACCOUNTS"),false)
 	account.name = "FaceitTopAccount"
 	account.icon = account_icon
@@ -338,9 +342,17 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	account.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	account.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	account.disabled = busy or ui.room_open
+	if history:
+		design.field(account)
+		account.custom_minimum_size=Vector2(242,34)
+		account.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+		account.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		account.add_theme_font_override("font",design.BOLD)
+		account.add_theme_constant_override("icon_max_width",27)
 	top.add_child(account)
 	UISizes.TextReadability.fit_caption(account)
-	if logged_in:
+	if history: design.top_elo(top,int(c["elo"]))
+	elif logged_in:
 		var elo_label := line(ui,top,"%d ELO" % int(c["elo"]),13,ORANGE,true)
 		elo_label.name = "FaceitTopElo"
 		elo_label.autowrap_mode = TextServer.AUTOWRAP_OFF

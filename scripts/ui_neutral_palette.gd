@@ -105,6 +105,8 @@ static func _faceit_override_keys(control: Control) -> Array:
 # FACEIT page construction or explicit dialog construction; no frame polling.
 # Duplicate changed resources to avoid leaking the theme to other workspaces.
 static func faceit_controls(node: Node) -> void:
+	# Exact approved native designs own their scoped geometry and palette.
+	if bool(node.get_meta(&"nr_exact_design",false)): return
 	if node is Control:
 		var control := node as Control
 		var names := _faceit_override_keys(control)

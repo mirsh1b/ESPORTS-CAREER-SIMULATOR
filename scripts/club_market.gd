@@ -270,6 +270,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 		var best_origin := ""
 		var agreed: Dictionary={}
 		var available:=int(b.cash)-14*(wage_bill(c,str(tag))+int(OPERATIONS[tier]))
+		var targets: Dictionary={}
 		var best_value := float(challenger.get("gain",0.0))
 		for other in s["clubs"]:
 			if tree != null and Time.get_ticks_usec()-slice_started >= 8000:
@@ -297,7 +298,7 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var reason:=move_reason(p,d,day,int(seller.tier),tier,other_maps)
 				if reason.is_empty(): continue
 				var target_role:=str(d["role"])
-				if not ClubRoles.qualified(p,target_role) or Injuries.blocked(p,day) or Transfers._ac_excluded(p): continue
+				if Injuries.blocked(p,day) or Transfers._ac_excluded(p): continue
 				var value:=Review.grade(reports,p,target_role,tier,str(tag))
 				Review.observe(reports,p,target_role)
 				var proof:=Review.report(reports,p)
@@ -309,12 +310,24 @@ static func _market_day(c: Dictionary, day: int, index: Dictionary, tree: SceneT
 				var minimum:=maxf(Review.role_baseline(squad,target_role),local_best+5.0)
 				var gain:=value-minimum+Vacancy.priority(need)
 				if value<=minimum or gain<=best_value: continue
-				var quote:=salary_quote(p,tier,target_role,int(b.cash),float(d.form),int(d.maps))
-				var terms:=negotiate_move(d,day,int(seller.tier),tier,reason,quote,available,gain)
+				if not targets.has(target_role): targets[target_role]=[]
+				Review.nominate(targets[target_role],{"id":p.id,"person":p,"deal":d,"origin":other,
+					"source":seller.tier,"reason":reason,"need":need},gain,str(tag))
+		for target_role in targets:
+			var picks: Array=targets[target_role]
+			var desk:=Board.transfer_round(reports,b,picks[0][1].need)
+			for pick in picks:
+				var entry: Dictionary=pick[1]
+				var gain:=float(pick[0])
+				if not Board.transfer_ready(desk,reports,str(tag),str(entry.id),tier): continue
+				if gain<=best_value: continue
+				var d: Dictionary=entry.deal
+				var quote:=salary_quote(entry.person,tier,target_role,int(b.cash),float(d.form),int(d.maps))
+				var terms:=negotiate_move(d,day,int(entry.source),tier,entry.reason,quote,available,gain)
 				if terms.is_empty(): continue
-				best_value = gain
-				best_deal = d
-				best_origin = other
+				best_value=gain
+				best_deal=d
+				best_origin=entry.origin
 				agreed=terms
 		if not best_deal.is_empty():
 			var fee := int(agreed.fee)
@@ -372,12 +385,11 @@ static func replace_retiree(c: Dictionary, id: String, day: int, reason: String 
 		# A future rookie cannot use an emergency vacancy to bypass the real
 		# amateur/ranked route. Established pros still qualify as emergency cover.
 		if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0:
-			var tier := int(b["tier"])
-			if int(p.get("matches",0))<8 or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
+			if int(p.get("matches",0))<8: continue
 		# Prefer a natural replacement; retain the emergency fallback if
 		# nobody qualified is available and the club would lose its five.
 		var score:=Review.grade(reports,p,role,int(b["tier"]),tag)
-		if ClubRoles.qualified(p,role): score+=20.0
+		if Review.role_seen(Review.report(reports,p),role): score+=20.0
 		if score > best:
 			best = score
 			candidate = p

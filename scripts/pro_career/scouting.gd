@@ -8,9 +8,9 @@ static func _scout_player(c: Dictionary) -> Dictionary:
 	p["history"]=Accounts.value(c,"main","faceit_history",[])
 	return p
 
-static func _scout_context(c: Dictionary,after_trial: bool=false,ensure_population: bool=false) -> Dictionary:
+static func _scout_context(c: Dictionary,after_trial: bool=false,ensure_population: bool=false,window: Dictionary={}) -> Dictionary:
 	var candidate:=_scout_player(c)
-	var w:=Review.window(c,int(c["day"]),true)
+	var w:=window if not window.is_empty() else Review.window(c,int(c["day"]),true)
 	var report:=Review.report(w,candidate)
 	# No world scan and no rewriting a real earlier decision with today's
 	# date when there is no evidence. Three new trial maps are evidence too.
@@ -65,16 +65,27 @@ static func scout(c: Dictionary) -> void:
 	var ctx: Dictionary={}
 	var market=_market_script()
 	if int(s.get("last_scout_pass_v1",-1))==day and day<int(s["next_scout"]): return
+	# Keep standard progression intact. A free agent can also earn a
+	# tryout on verified ranked evidence, never a contract from this shortcut.
+	var window: Dictionary={}
+	var ranked: Dictionary={}
+	var ranked_role:=""
+	if current.is_empty() and int(Accounts.value(c,"main","matches",0))>=8:
+		var candidate:=_scout_player(c)
+		ranked_role=str(candidate["preferred_role"])
+		window=Review.window(c,day,true)
+		ranked=Review.report(window,candidate)
 	for i in range(2, -1, -1):
 		if i < current_tier and not (i == current_tier - 1 and (DynamicCareer.transfer_approved(c) or int(s["bench_since"]) > 0)):
 			continue
 		var exposure: int = int(Accounts.value(c,"main","matches",0)) if i == 0 else int(s["appearances"].get(TIERS[i - 1], 0))
-		if exposure < (8 if i == 0 else 10): continue
-		var admission:=assessment(c,i)
-		if not bool(admission["eligible"]): continue
+		var prospect:=not ranked.is_empty() and Review.ranked_trial(ranked,ranked_role,i,day)
+		if not prospect and exposure < (8 if i == 0 else 10): continue
+		var admission: Dictionary={} if prospect else assessment(c,i)
+		if not prospect and not bool(admission["eligible"]): continue
 		var count_before: int = s["invitations"].size() + s["offers"].size()
 		if ctx.is_empty():
-			ctx=_scout_context(c,false,true)
+			ctx=_scout_context(c,false,true,window)
 			s["last_scout_pass_v1"]=day
 			if ctx.is_empty():
 				s["next_scout"]=day+7
@@ -89,6 +100,10 @@ static func scout(c: Dictionary) -> void:
 			if not Review.Staff.STAFF.has(tag) or not ScoutDesk.can_review(s,tag,day,int(ctx["last"])): continue
 			var fit:=_scout_decision(ctx,tag)
 			if fit.is_empty(): continue
+			if prospect:
+				fit["direct"]=false
+				if fit.get("approved",false) and not fit.get("needs_gain",false):
+					fit["reason"]="На FACEIT у тебя рейтинг %.2f за %d карт на позиции «%s». Хотим посмотреть, как ты сыграешь с командой на трёх картах."%[float(fit.role_rating),int(fit.on_role),Vacancy.ROLES[ranked_role]]
 			fit["source"]="T3_SCOUT" if i==0 else "CLUB_SCOUT"
 			Review.remember(s,tag,fit,ctx["window"])
 			if not bool(fit.get("approved",false)): continue
@@ -108,7 +123,7 @@ static func scout(c: Dictionary) -> void:
 				continue
 			var fit: Dictionary=shortlist[tag]
 			var source:=str(fit["source"])
-			if bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(admission["score"]) >= 70.0:
+			if not prospect and bool(fit["direct"]) and (current_tier >= 0 or (i>0 and Respect.score(c)>=65.0)) and float(admission["score"]) >= 70.0:
 				var offer:=_offer(c,tag,str(fit["role"]))
 				if not market.affordable(c,tag,int(offer["daily"]),DynamicCareer.transfer_fee(c),int(offer.get("win_bonus",0))):
 					ScoutDesk.mark(s,tag,"BUDGET",day)

@@ -1,0 +1,106 @@
+extends SceneTree
+## Isolated UI regression: no career, calendar advances, saves or matches.
+const Prompt=preload("res://scripts/mix_match_prompt.gd")
+var ui: Control
+var result: Dictionary={}
+var failures:=0
+
+func _check(condition: bool, message: String) -> void:
+	if condition: return
+	failures+=1
+	push_error(message)
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+func _frame_settle() -> void:
+	for frame in range(4): await process_frame
+
+func _request(fixture: Dictionary,warning: bool,reason: String) -> void:
+	result["choice"]=await Prompt.ask(ui,fixture,warning,reason)
+
+func _open(fixture: Dictionary,warning: bool=false,reason: String="") -> Window:
+	result.clear()
+	_request(fixture,warning,reason)
+	await _frame_settle()
+	var prompt:=ui.get_node_or_null("MixMatchPrompt") as Window
+	assert(is_instance_valid(prompt) and prompt.visible and prompt.exclusive)
+	assert(not prompt.wrap_controls)
+	_check_layout(prompt)
+	return prompt
+
+func _check_layout(prompt: Window) -> void:
+	var viewport:=root.get_visible_rect().size
+	_check(prompt.size.x==mini(640,maxi(1,int(viewport.x)-48)) and prompt.size.y==mini(410,maxi(1,int(viewport.y)-48)),"window must fill the bounded target")
+	_check(prompt.position.x>=0 and prompt.position.y>=0,"window position must be on screen")
+	_check(prompt.position.x+prompt.size.x<=viewport.x+1.0 and prompt.position.y+prompt.size.y<=viewport.y+1.0,"window must fit the viewport")
+	var scroll:=prompt.find_child("MixMatchPromptScroll",true,false) as ScrollContainer
+	var actions:=prompt.find_child("MixMatchPromptActions",true,false) as BoxContainer
+	_check(is_instance_valid(scroll) and scroll.size.y>0.0,"scroll body must be visible")
+	_check(is_instance_valid(actions) and not scroll.is_ancestor_of(actions),"actions must be outside scroll body")
+	for child in actions.get_children():
+		var button:=child as Button
+		_check(is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled,"decision button must be visible and enabled")
+		var rect:=button.get_global_rect()
+		_check(rect.position.x>=0 and rect.position.y>=0,"button starts inside the window")
+		_check(rect.end.x<=prompt.size.x+1.0 and rect.end.y<=prompt.size.y+1.0,"button ends inside the window")
+	print("LINK_PROMPT_LAYOUT viewport=",viewport," window=",prompt.size," position=",prompt.position," actions=",actions.get_child_count())
+
+func _closed(choice: bool) -> void:
+	await _frame_settle()
+	_check(result.has("choice") and result.get("choice") == choice,"decision must preserve result")
+	_check(not is_instance_valid(ui.get_node_or_null("MixMatchPrompt")),"completed dialog must be removed")
+
+func _run() -> void:
+	root.gui_embed_subwindows=true
+	root.content_scale_size=Vector2i(2133,1200)
+	root.content_scale_mode=Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	root.content_scale_aspect=Window.CONTENT_SCALE_ASPECT_EXPAND
+	root.size=Vector2i(1918,989)
+	ui=Control.new()
+	root.add_child(ui)
+	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await _frame_settle()
+	var fixture: Dictionary={"team":"Группа QA","title":"Скрим против тестовой команды","details":"BO1  ·  11.07.2027 18:00","maps":1,"cup":false,"cost":16,"energy":78}
+	var original:=fixture.duplicate(true)
+	var prompt:=await _open(fixture,true)
+	(prompt.find_child("MixMatchPromptAcknowledge",true,false) as Button).pressed.emit()
+	await _closed(true)
+	prompt=await _open(fixture,false,"Не хватает энергии на матч.")
+	(prompt.find_child("MixMatchPromptContinue",true,false) as Button).pressed.emit()
+	await _closed(false)
+	prompt=await _open(fixture)
+	root.size=Vector2i(1280,720)
+	await _frame_settle()
+	_check_layout(prompt)
+	root.size=Vector2i(2560,1440)
+	await _frame_settle()
+	_check_layout(prompt)
+	(prompt.find_child("MixMatchPromptJoin",true,false) as Button).pressed.emit()
+	await _closed(true)
+	# Long content must scroll without covering the only decision buttons.
+	var long_fixture:=fixture.duplicate(true)
+	long_fixture["title"]="Турнир с длинным названием ".repeat(75)
+	prompt=await _open(long_fixture)
+	var scroll:=prompt.find_child("MixMatchPromptScroll",true,false) as ScrollContainer
+	_check(scroll.get_v_scroll_bar().max_value>scroll.size.y,"long content must be scrollable")
+	prompt.close_requested.emit()
+	await _frame_settle()
+	_check(prompt.visible and result.is_empty(),"first decline must not finish the prompt")
+	var skip:=prompt.find_child("MixMatchPromptDecline",true,false) as Button
+	_check(skip.text=="Да, пропустить","second decline must ask for confirmation")
+	prompt.close_requested.emit()
+	await _closed(false)
+	# Explicitly pressing the decline button also needs two steps.
+	prompt=await _open(fixture)
+	skip=prompt.find_child("MixMatchPromptDecline",true,false) as Button
+	skip.pressed.emit()
+	_check(prompt.visible and result.is_empty(),"first decline must not finish the prompt")
+	skip.pressed.emit()
+	await _closed(false)
+	_check(fixture==original,"fixture must be unchanged")
+	if failures>0:
+		quit(1)
+		return
+	print("PASS LINK match prompt: bounded layout, resized viewport, scroll, join/skip/close and no fixture changes")
+	quit()

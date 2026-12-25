@@ -115,6 +115,8 @@ static func polish_popup(popup: PopupMenu) -> void:
 		popup.add_theme_constant_override("v_separation",8)
 
 static func polish(node: Node) -> float:
+	# Exact approved native designs own their scoped geometry and palette.
+	if bool(node.get_meta(&"nr_exact_design",false)): return -1.0
 	# Display titles, painted logos and custom charts retain their own sizing.
 	if node is Label:
 		var label := node as Label

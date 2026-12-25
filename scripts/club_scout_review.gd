@@ -194,6 +194,10 @@ static func report(w: Dictionary,p: Dictionary) -> Dictionary:
 			by_role[role]=int(by_role.get(role,0))+1
 			role_sum[role]=float(role_sum.get(role,0.0))+value
 			Board.record(performances,role,at,value,false,weekly)
+			if opp>0.0:
+				var lane: Dictionary=performances[role]
+				lane["opponents"]=int(lane.get("opponents",0))+1
+				lane["opponent_sum"]=float(lane.get("opponent_sum",0.0))+opp
 		sum+=value
 		sum_sq+=value*value
 		weight+=1.0
@@ -270,10 +274,8 @@ static func _base(r: Dictionary,p: Dictionary,role: String,tier: int,style: int)
 	var grades: Dictionary=r["grades"]
 	if not grades.has(role): grades[role]={}
 	if grades[role].has(tier): return float(grades[role][tier][style])
-	var skills: Dictionary=p["role_skills"] if p.get("role_skills") is Dictionary else {}
-	var mastery:=float(skills.get(role,p.get("skill",0.0)))
-	var skill:=float(p.get("skill",mastery))
-	var base:=mastery*0.52+skill*0.23
+	# Neutral prior for an unknown candidate. Only verified games can lift it.
+	var base:=63.0
 	var target:=float(TARGETS[tier])
 	var ladder:=tanh((float(p["elo"])-target)/850.0) if _number(p.get("elo")) and float(p["elo"])>0.0 else 0.0
 	var confidence:=float(r["confidence"])
@@ -287,14 +289,14 @@ static func _base(r: Dictionary,p: Dictionary,role: String,tier: int,style: int)
 	var practiced:=minf(1.0,float(played)/8.0)
 	var average:=float(r["role_sum"].get(role,0.0))/float(maxi(1,played))
 	var on_role:=clampf((average-float(r["mean"]))*16.0,-3.0,3.0)*practiced
-	var fit:=1.0 if r["preferred"]==role else (-1.0 if Plan.qualified(p,role) else -5.0)
+	var fit:=1.0 if r["preferred"]==role else (-1.0 if played>=4 else -5.0)
 	var proof:=confidence*(form+consistency+trend+pressure*5.0+practiced*2.0+on_role)
 	# Top teams take more convincing: an unverified skill estimate must
 	# not routinely displace a player with a long, strong match record.
 	var uncertainty:=(1.0-confidence)*(6.0+float(tier)*4.0)
 	var experience:=official*(2.0+level*3.0)-(1.0-official)*float(tier)*1.5
-	var estimate:=base+14.0+ladder*8.0+proof+experience+fit-uncertainty
-	var grades_for_tier:=[0.0,consistency*0.75,practiced*2.0+clampf((mastery-skill)*0.2,-2.0,2.0),
+	var estimate:=base+ladder*8.0+proof+experience+fit-uncertainty
+	var grades_for_tier:=[0.0,consistency*0.75,practiced*2.0+on_role*0.6,
 		trend*0.85,pressure*1.8+official*level]
 	for i in range(grades_for_tier.size()):
 		# Preserve separation for a genuinely exceptional field instead of
@@ -303,6 +305,28 @@ static func _base(r: Dictionary,p: Dictionary,role: String,tier: int,style: int)
 		grades_for_tier[i]=maxf(0.0,score if score<=90.0 else 90.0+9.0*tanh((score-90.0)/9.0))
 	grades[role][tier]=grades_for_tier
 	return float(grades_for_tier[style])
+
+# An alternative to the career ladder for unsigned ranked players.
+# Only validated cards belonging to the current player enter this report.
+static func ranked_trial(r: Dictionary,role: String,tier: int,day: int) -> bool:
+	if tier not in [0,1] or int(r["pro"])!=0: return false
+	var games:=int(r["by_role"].get(role,0))
+	var line: Dictionary=r["performances"].get(role,{})
+	if int(r["ranked"])<(8 if tier==0 else 15) or games<(5 if tier==0 else 10): return false
+	if day-int(line.get("last",0))>14: return false
+	var avg:=float(r["role_sum"].get(role,0.0))/float(games)
+	if tier==0: return avg+0.000001>=1.08
+	var known:=int(line.get("opponents",0))
+	return line["days"].size()>=5 and avg+0.000001>=1.20 and known>=10 and float(line["opponent_sum"])>=2000.0*known
+
+# Keep the existing entry-level search and referrals in T3. Both the
+# weekly market and personal comparisons use the same T2 prospect pool.
+static func in_field(r: Dictionary,role: String,day: int,tier: int,style: int) -> bool:
+	if tier>0 and int(r.pro)==0 and not ranked_trial(r,role,tier,day): return false
+	return Board.readiness(r,role,day,tier,style)!=Board.WAIT
+
+static func role_seen(r: Dictionary,role: String) -> bool:
+	return role==r["preferred"] or int(r["by_role"].get(role,0))>=4
 
 static func current(r: Dictionary,day: int) -> bool:
 	return int(r["samples"])>0 and day-int(r["signals"]["last"])<=Desk.MAX_AGE
@@ -321,10 +345,9 @@ static func contenders(w: Dictionary,role: String,tier: int,tag: String,position
 	var leaders: Array=[]
 	var candidates: Array=[]
 	for p in pool:
-		if float(p["skill"])<[45.0,60.0,72.0][tier]: continue
 		var r:=report(w,p)
 		if not current(r,int(w["day"])): continue
-		if positioned and Board.readiness(r,role,int(w["day"]),tier,style-1)==Board.WAIT: continue
+		if positioned and not in_field(r,role,int(w.day),tier,style-1): continue
 		var score:=_base(r,p,role,tier,style)
 		if leaders.size()==3 and score<float(leaders[0])-2.0*Method.MAX_SHIFT: continue
 		candidates.append([score,p])
@@ -478,9 +501,9 @@ static func decision(w: Dictionary,b: Dictionary,index: Dictionary,p: Dictionary
 		baseline=maxf(baseline,float(list[2][0])-(Vacancy.TRIAL_RANGE if trial_mean<0.0 else 0.0))
 	var margin:=own+delta-baseline
 	var proven:=current(confirmed,int(w["day"])) or trial_mean>=0.0
-	var approved:=Plan.qualified(p,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
+	var approved:=role_seen(confirmed,role) and proven and margin>=0.0 and (trial_mean<0.0 or place<=3)
 	var reason:="По нашей оценке, ты подходишь на эту роль."
-	if not Plan.qualified(p,role): reason="Роль изменилась, а опыта на прежней позиции пока не хватает."
+	if not role_seen(confirmed,role): reason="Роль изменилась, а опыта на прежней позиции пока не хватает."
 	elif not proven:
 		reason="Для решения нужны недавние подтверждённые матчи. Счётчик игр без протоколов не заменяет просмотр."
 	elif trial_mean>=0.0 and place>3:

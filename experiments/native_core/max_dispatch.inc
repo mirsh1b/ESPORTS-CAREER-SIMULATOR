@@ -6,7 +6,7 @@ using faceit::empty_string;
 using faceit::flag_off;
 
 struct Activity : faceit::Eligibility {
-    Key identity{"link_identity"},ambition{"profile_ambition"},goal{"kind"},pro_retired{"pro_retired_day_v1"},
+    Key reference_stats{"reference_stats"},identity{"link_identity"},ambition{"profile_ambition"},goal{"kind"},pro_retired{"pro_retired_day_v1"},
         fatigue{"fatigue"},school{"training_plan_day"},training{"training_plan_minute"},
         sleep{"sleep_plan_start"},aim{"aim_start"},cup{"aim_cup_start"},played{"aim_count"},aim_day{"aim_day"},
         pro{"pro_career"},human{"player_name"},rating{"elo"},matches{"matches"};
@@ -98,10 +98,12 @@ struct Activity : faceit::Eligibility {
         if(!daily_profile(q,6,pack)||!pack.complete())return -1;
         constexpr double base[]={16,20,25,38,35,28,31,24,22,15};
         double chance=base[k]*factor*(d[7]*multiplier);
-        chance*=d[9];
+        // Script owns authored media preferences. Replay only their intent.
+        if(k==6 && reference_stats.get(p))return -1;
+        chance*=((k==7||k==8)&&d[9]>1.)?d[9]-.30:d[9];
         if(d[0]==3||d[0]==4)chance*=1.6;
         if(chase)chance*=1.35;
-        double preference=k==3?1.38:(k==6?.88:1.);
+        double preference=k==3?1.65:(k==6?.88:(k==7?.78:(k==8?.62:1.)));
         double threshold=std::clamp(chance*100.*preference,0.,8500.);
         int roll=rolls&16383;
         if(!std::isfinite(threshold)||std::abs(threshold-std::floor(threshold)-.5)<.002)return -1;

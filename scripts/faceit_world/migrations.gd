@@ -251,7 +251,7 @@ static func _migrate_npc_sleep(c: Dictionary) -> void:
 static func _streamer(c: Dictionary, slot: int, recovery: Dictionary = {}) -> Dictionary:
 	var id := Streamers.identity(slot)
 	# Keep the permanent catalog slot but give it a new procedural identity.
-	if id==Streamers.REMOVED_MEDIA_ID: return Generations.newcomer(c,slot,int(c.get("day",1)),recovery)
+	if id in Streamers.REMOVED_MEDIA_IDS: return Generations.newcomer(c,slot,int(c.get("day",1)),recovery)
 	var source := Streamers.roster_profile(id)
 	var candidate := str(source["name"])
 	var display := candidate

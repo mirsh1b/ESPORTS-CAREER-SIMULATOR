@@ -672,6 +672,13 @@ static func _schedule_for(p: Dictionary,day: int,kind: String) -> Vector2i:
 	bucket[id] = [kind,reaction,result]
 	return result
 
+# Two different weekdays per grinder. Extend an ordinary free window,
+# never a booking, a day off or a promise to play a match.
+static func _grinder_minutes(p: Dictionary,day: int) -> int:
+	if day<=1 or weekend(day): return 0
+	var offset:=posmod(weekday(day)-life_roll(p,0,"grinder-weekdays",5),5)
+	return 90 if offset==0 or offset==2 else 0
+
 static func _schedule_uncached(p: Dictionary,day: int,kind: String) -> Vector2i:
 	if day==1 and str(p.get("id","")) in ["npc_0000","npc_0001","npc_0002","npc_0003"] and not kind in ["T1","T2","T3"]:
 		return Vector2i(8*60,22*60)
@@ -689,15 +696,16 @@ static func _schedule_uncached(p: Dictionary,day: int,kind: String) -> Vector2i:
 		# Even pros have occasional earlier free time; team practice still blocks.
 	var shift := personal_roll(p,"queue-shift-v1",3) if day==1 else life_roll(p,0,"queue-shift-v3",3)
 	var free_time := (60+personal_roll(p,"weekend-free-time",121)) if weekend(day) else 0
+	if kind=="GRINDER" and not weekend(day): free_time=_grinder_minutes(p,day)
 	# Keep overnight chronotypes and at least seven hours between possible
 	# night sessions. No automatic recovery or removal of fatigue limits.
 	match mode:
 		"PRO":
 			return Vector2i(clampi(17*60+drift-free_time,12*60 if weekend(day) else 15*60,19*60),clampi(22*60+roundi(float(offset)/2.0)+roundi(float(variation)/2.0),20*60,23*60+30))
 		"NIGHT":
-			return Vector2i(clampi((19+shift)*60+drift-free_time,15*60 if weekend(day) else 17*60,23*60),clampi((4+shift)*60+roundi(float(drift)/2.0),3*60,7*60))
+			return Vector2i(clampi((19+shift)*60+drift-free_time,15*60 if free_time>0 else 17*60,23*60),clampi((4+shift)*60+roundi(float(drift)/2.0),3*60,7*60))
 		"MORNING":
-			return Vector2i(clampi((5+shift)*60+drift,4*60,8*60),clampi((15+shift)*60+roundi(float(drift)/2.0)+free_time,13*60,21*60 if weekend(day) else 18*60))
+			return Vector2i(clampi((5+shift)*60+drift,4*60,8*60),clampi((15+shift)*60+roundi(float(drift)/2.0)+free_time,13*60,21*60 if free_time>0 else 18*60))
 		_:
 			return Vector2i(clampi((10+personal_roll(p,"day-start",7))*60+drift-free_time,8*60,18*60),clampi((22*60 if kind in ["CASUAL","VETERAN"] else 1350)+roundi(float(offset)/2.0)+roundi(float(variation)/2.0),20*60,23*60+30))
 

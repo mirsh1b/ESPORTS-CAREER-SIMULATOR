@@ -51,7 +51,7 @@ func _initialize() -> void:
 		assert(Engine.max_fps==[60,144,240,300,500][i])
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	var people:=[{"id":"a"},{"id":"b"}]
-	var c:={"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v1":true,"npc_generations":{"newcomers":0},"faceit_players":people}
+	var c:={"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v2":true,"npc_generations":{"newcomers":0},"faceit_players":people}
 	var schedule:=Clock.AimSchedule.new()
 	var old:Dictionary={}
 	for i in range(5):

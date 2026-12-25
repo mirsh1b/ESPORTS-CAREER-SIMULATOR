@@ -136,7 +136,7 @@ static func ensure_world(career: Dictionary, progress: Callable = Callable(), ge
 				var added := Generations.newcomer(career,slot,int(career.get("day",1))) if Generations.retired(career,Streamers.identity(slot)) else Migrations._streamer(career,slot)
 				LinkConnections.initialize_npc(added)
 				players.append(added)
-				if not bool(added.get("cs2_media_guest_v1",false)) and (Special.is_identity(str(added["id"])) or Streamers.roster_profile(str(added["id"])).has("legend_stats") or (slot>=PRE_EXPANSION_POPULATION and (str(added["id"])==Streamers.seed_identity(slot) or Streamers.seed_identity(slot)==Streamers.REMOVED_MEDIA_ID))):
+				if not bool(added.get("cs2_media_guest_v1",false)) and (Special.is_identity(str(added["id"])) or Streamers.roster_profile(str(added["id"])).has("legend_stats") or (slot>=PRE_EXPANSION_POPULATION and (str(added["id"])==Streamers.seed_identity(slot) or Streamers.seed_identity(slot) in Streamers.REMOVED_MEDIA_IDS))):
 					var account_state := Accounts.state(career)
 					account_state["minted_elo"]=int(account_state.get("minted_elo",0))+int(added["elo"])
 				Chronicle.observe(added,int(career.get("day",1)),true)

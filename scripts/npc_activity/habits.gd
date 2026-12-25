@@ -142,6 +142,11 @@ static func ranked_window(day: int,minute: int,time_factor: float = -1.0) -> Ran
 			window.habits=_memo_day(cache,day)
 	return window
 
+# FACEIT only. General weekend interest also drives DM.
+static func _ranked_weekend(kind: String,factor: float) -> float:
+	if kind in ["STUDENT","CASUAL"] and factor>1.0: return factor-0.30
+	return factor
+
 static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,habits: Dictionary,id: String) -> _RankedHabit:
 	var prior: _RankedHabit=habits.get(id)
 	if prior!=null and prior.kind==kind and prior.reaction==reaction and prior.native_daily==native_daily_enabled: return prior
@@ -161,6 +166,7 @@ static func _ranked_habit(p: Dictionary,day: int,kind: String,reaction: String,h
 		habit.mode=_mode_roll(p,day,"FACEIT")
 		habit.weekend=weekend_interest(p,day)
 		habit.marathon=marathon(p,day)
+	habit.weekend=_ranked_weekend(kind,habit.weekend)
 	if habits.size()<MEMO_PLAYERS: habits[id]=habit
 	return habit
 
@@ -174,8 +180,15 @@ static func ranked_preference(p: Dictionary,kind: String,athlete: Variant=null) 
 	match dota_occupation(p):
 		"DOTA_PRO": return 0.55
 		"DOTA_STREAMER": return 0.65
-	if kind=="GRINDER": return 1.38
-	if kind=="STREAMER" and p.get("npc_occupation","")!="PERFORMER": return 0.88
+	# Apply once across solo, ladder and party intent. Keep staff shifts
+	# and the separate Dota professions independent of entertainment cameos.
+	if p.has("staff_start"): return 0.88 if kind=="STREAMER" else 1.0
+	if kind=="GRINDER": return 1.65
+	if kind=="STUDENT": return 0.78
+	if kind=="CASUAL": return 0.62
+	if kind=="STREAMER":
+		if p.get("npc_occupation","")=="PERFORMER" or bool(p.get("reference_stats",_EMPTY_READ).get("media_pack_v1",false)): return 0.16
+		return 0.88
 	return 1.0
 
 # Only the horizon of one typical map matters. Read the person's existing
@@ -293,7 +306,7 @@ static func _wants_ranked_in_window(p: Dictionary,window: RankedWindow,id: Strin
 		chance *= habit.weekend
 	else:
 		chance *= daily_mode_interest(p,day,"FACEIT")
-		chance *= weekend_interest(p,day)
+		chance *= _ranked_weekend(kind,weekend_interest(p,day))
 	if athlete:
 		chance *= float(Athlete.DATA[id].get("chance",38))/100.0
 	var marathon_today := habit.marathon if habit!=null else marathon(p,day)

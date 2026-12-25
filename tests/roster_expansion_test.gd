@@ -25,8 +25,8 @@ func _initialize() -> void:
 		ids[p["id"]]=true
 		names[str(p["name"]).to_lower()]=true
 		if int(p.get("population_slot",0))<Streamers.LEGACY_TOTAL: continue
-		if Streamers.seed_identity(int(p["population_slot"]))==Streamers.REMOVED_MEDIA_ID:
-			assert(p["id"]!=Streamers.REMOVED_MEDIA_ID and p.has("generation_v2"))
+		if Streamers.seed_identity(int(p["population_slot"])) in Streamers.REMOVED_MEDIA_IDS:
+			assert(p["id"] not in Streamers.REMOVED_MEDIA_IDS and p.has("generation_v2"))
 			continue
 		var source := Streamers.roster_profile(str(p["id"]))
 		assert(p["npc_category"]==source["category"])
@@ -84,16 +84,18 @@ func _initialize() -> void:
 		var total := 0
 		for day in range(1,31):
 			var window: Vector2i=activity.schedule(star,day)
-			var quota: int=activity.daily_limit(star,day)
-			total+=quota
-			assert(quota<=3 and not activity.can_play(c,star,day,10*60))
+			# Physical windows replaced the old daily_limit() quota.
+			var minutes:=window.y-window.x
+			total+=minutes
+			assert(minutes>=0 and minutes<=3*Activity.LifeTime.map_minutes(25))
+			assert(not activity.can_play(c,star,day,10*60))
 			assert(not activity.can_play(c,star,day,10*60,true))
-			if window==Vector2i.ZERO: assert(quota==0)
+			if window==Vector2i.ZERO: assert(not activity.can_play(c,star,day,20*60))
 		assert(total>0)
-	print("PASS: four athlete identities, avatars, sports commitments and 30-day quota schedules")
+	print("PASS: four athlete identities, avatars, sports commitments and 30-day schedules")
 	var expected_categories := {}
 	for slot in range(Streamers.LEGACY_TOTAL,Streamers.TOTAL):
-		if Streamers.identity(slot)==Streamers.REMOVED_MEDIA_ID: continue
+		if Streamers.identity(slot) in Streamers.REMOVED_MEDIA_IDS: continue
 		var category := str(Streamers.roster_profile(Streamers.identity(slot))["category"])
 		expected_categories[category]=int(expected_categories.get(category,0))+1
 	assert(counts==expected_categories)
@@ -229,7 +231,7 @@ func _initialize() -> void:
 	for slot in range(1300,Streamers.TOTAL):
 		var p: Dictionary=media_legacy["faceit_players"][slot]
 		var id: String=Streamers.seed_identity(slot)
-		if id==Streamers.REMOVED_MEDIA_ID:
+		if id in Streamers.REMOVED_MEDIA_IDS:
 			assert(p["id"]!=id and p.has("generation_v2"))
 			minted+=int(p["elo"])
 			continue
@@ -265,7 +267,7 @@ func _initialize() -> void:
 		assert(Personas.phrase(p,"GENERAL",1,"ru").contains(goal[0]))
 		assert(Personality.media_goal("npc_alt_"+id.trim_prefix("npc_")+"_1").is_empty())
 		minted+=int(p["elo"])
-	assert(media_count==170,"Expected 170 fictional media-pack NPCs; the removed slot is now procedural")
+	assert(media_count==168,"Expected 168 fictional media-pack NPCs and three reserved slots")
 	# Dota professions are independent of the five ordinary CS roles.
 	var dota_pro:=0
 	var dota_streamer:=0
@@ -308,6 +310,9 @@ func _nickname_regression() -> void:
 	var keys := {}
 	for slot in range(Streamers.TOTAL):
 		var id := "npc_%04d"%slot if slot<Streamers.BASE_POPULATION else Streamers.identity(slot)
+		if id in Streamers.REMOVED_MEDIA_IDS:
+			assert(Streamers.roster_profile(id).is_empty())
+			continue
 		var nickname := Names.for_index(slot) if slot<Streamers.BASE_POPULATION else str(Streamers.roster_profile(id)["name"])
 		var key := Names.similarity_key(nickname)
 		assert(not key.is_empty())

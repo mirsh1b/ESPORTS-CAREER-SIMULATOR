@@ -295,9 +295,13 @@ bool daily_profile(const double*p,int64_t n,PackedOutput&out){
             int variation=day==1?daily_roll(today,"queue-jitter-v2")-50:life(today,"queue-jitter-v3",151)-75;
             int drift=offset+variation;if(type==2)drift+=(daily_roll(today,"flex-shift")-50)*3;
             int shift=day==1?personal(h,"queue-shift-v1",3):life(origin,"queue-shift-v3",3),free_time=weekend?60+personal(h,"weekend-free-time",121):0;
+            if(kind==3 && !weekend && day>1){
+                int offset_day=pos(day%7-life(origin,"grinder-weekdays",5),5);
+                if(offset_day==0||offset_day==2)free_time=90;
+            }
             if(mode==0){start=std::clamp(1020+drift-free_time,weekend?720:900,1140);stop=std::clamp(1320+nearest_half(offset)+nearest_half(variation),1200,1410);}
-            else if(mode==1){start=std::clamp((19+shift)*60+drift-free_time,weekend?900:1020,1380);stop=std::clamp((4+shift)*60+nearest_half(drift),180,420);}
-            else if(mode==2){start=std::clamp((5+shift)*60+drift,240,480);stop=std::clamp((15+shift)*60+nearest_half(drift)+free_time,780,weekend?1260:1080);}
+            else if(mode==1){start=std::clamp((19+shift)*60+drift-free_time,free_time?900:1020,1380);stop=std::clamp((4+shift)*60+nearest_half(drift),180,420);}
+            else if(mode==2){start=std::clamp((5+shift)*60+drift,240,480);stop=std::clamp((15+shift)*60+nearest_half(drift)+free_time,780,free_time?1260:1080);}
             else{start=std::clamp((10+personal(h,"day-start",7))*60+drift-free_time,480,1080);stop=std::clamp((kind==8||kind==9?1320:1350)+nearest_half(offset)+nearest_half(variation),1200,1410);}
         }
         const int caps[]={2,3,4,6,5,4,5,3,3,2},off_chance[]={3,3,4,4,4,5,5,8,12,14};

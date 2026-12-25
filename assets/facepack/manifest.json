@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1486,
+  "count": 1484,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -10552,16 +10552,6 @@
       ]
     },
     {
-      "id": "npc_900406",
-      "name": "Александр Пистолетов",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "55ba30a0cbf907aaed900c44fbe046a56d065e65",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
       "id": "npc_900407",
       "name": "Бэбэй",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
@@ -10636,16 +10626,6 @@
       "name": "Николай Должанский",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "2a47f05d5c80f00da05a9466a2f5eca5ca4ef57e",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
-      "id": "npc_900415",
-      "name": "Сергей Зверев",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "6a425505094d4d46d91d68fc249ea1d01ad34ad4",
       "size": [
         160,
         160
@@ -11535,5 +11515,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1492
+  "total_unique_portraits": 1489
 }

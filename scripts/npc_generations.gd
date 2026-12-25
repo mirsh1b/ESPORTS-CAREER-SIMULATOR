@@ -254,14 +254,21 @@ static func _remove_media_social(s: Dictionary,id: String) -> void:
 				if Accounts.owner_id(str(value))==id: stack["members"].erase(value)
 
 static func remove_catalog_media(c: Dictionary,day: int) -> void:
-	if bool(c.get("catalog_media_removed_v1",false)): return
-	var id := Streamers.REMOVED_MEDIA_ID
+	if bool(c.get("catalog_media_removed_v2",false)): return
+	# A v1 save still needs the two later removals. Each transaction is
+	# idempotent, including retries after a partially completed migration.
+	for id in Streamers.REMOVED_MEDIA_IDS:
+		if not _remove_catalog_identity(c,day,id): return
+	c["catalog_media_removed_v1"]=true
+	c["catalog_media_removed_v2"]=true
+
+static func _remove_catalog_identity(c: Dictionary,day: int,id: String) -> bool:
 	var players: Array=c.get("faceit_players",[])
 	for slot in range(players.size()):
 		if str(players[slot].get("id",""))!=id: continue
 		# Reuse the normal replacement transaction (contracts, mix, aliases,
 		# rating accounting, unique newcomer and inherited population slot).
-		if not replace(c,slot,day,"CATALOG_REMOVED"): return
+		if not replace(c,slot,day,"CATALOG_REMOVED"): return false
 		break
 	var s := state(c)
 	if s["retired"].has(id): s["retired"][id]["retirement_reason"]="CATALOG_REMOVED"
@@ -300,7 +307,7 @@ static func remove_catalog_media(c: Dictionary,day: int) -> void:
 		if id in lfg[key].get("members",[]): lfg.erase(key)
 	var amateur: Dictionary=c.get("pro_career",{}).get("amateur",{})
 	if amateur.get("roster") is Array: amateur["roster"].erase(id)
-	c["catalog_media_removed_v1"]=true
+	return true
 
 # News is based on actual earned peak/pro maps, not potential or talent labels.
 # Each milestone is emitted once, on a monthly review, never for a mere cap.
@@ -439,7 +446,7 @@ static func restore_public_careers(c: Dictionary,day: int) -> int:
 	var count := 0
 	for id in retired.keys():
 		var old: Variant=retired[id]
-		if str(id)==Streamers.REMOVED_MEDIA_ID or not old is Dictionary: continue
+		if str(id) in Streamers.REMOVED_MEDIA_IDS or not old is Dictionary: continue
 		# Legacy archives sometimes lack the explicit reason. Never restore an
 		# explicitly medical retirement or an unresolved career-ending injury.
 		var reason:=str(old.get("retirement_reason",""))

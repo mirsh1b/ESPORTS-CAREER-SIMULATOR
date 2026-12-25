@@ -4,7 +4,8 @@ extends RefCounted
 # These are fictional game profiles, not an actual January 2026 rating snapshot.
 const BASE_POPULATION := 1000
 const FIRST_ID := 900000
-const REMOVED_MEDIA_ID := "npc_900303"
+# Retired catalog slots are permanent. Each receives a distinct newcomer.
+const REMOVED_MEDIA_IDS := ["npc_900303","npc_900406","npc_900415"]
 const DATA = [
 	{"name":"StRoGo","base":68,"role":"RIFLER","rank":0,"role_known":false,"source":"https://faceittracker.net/players/StRoGo","source_elo":3102,"seed_elo":3100,"talent":"ORDINARY","reference_status":"PUBLIC_ELO"},
 	{"name":"m3wsu","base":82,"role":"RIFLER","rank":0,"role_known":false,"source":"https://faceitsync.com/en/ranking/faceit/ru","source_elo":4187,"seed_elo":4200,"talent":"PROMISING","reference_status":"PUBLIC_ELO","reference_kd":1.25,"reference_hs":52,"reference_adr":93.1},

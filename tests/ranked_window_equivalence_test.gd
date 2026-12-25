@@ -39,7 +39,9 @@ func _reference(p: Dictionary,day: int,minute: int,time_factor: float = -1.0) ->
 			if result is PackedFloat64Array and result.size()==1 and (result[0]==0.0 or result[0]==1.0):
 				return result[0]==1.0
 	var factor := A.ranked_time_factor(minute) if time_factor<0.0 else time_factor
-	var chance := float(A.RANKED_ARRIVAL_BASE.get(kind,22))*factor*_interest(p,day)*A.weekend_interest(p,day)
+	var weekend := A.weekend_interest(p,day)
+	if A.weekend(day) and kind in ["STUDENT","CASUAL"]: weekend-=0.30
+	var chance := float(A.RANKED_ARRIVAL_BASE.get(kind,22))*factor*_interest(p,day)*weekend
 	if A.Athlete.is_athlete(p): chance*=float(A.Athlete.config(p).get("chance",38))/100.0
 	if A.marathon(p,day): chance*=1.6
 	if A.rating_reaction(p,day)=="CHASE": chance*=1.35

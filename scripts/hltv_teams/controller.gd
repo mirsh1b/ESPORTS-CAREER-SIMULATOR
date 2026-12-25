@@ -122,7 +122,11 @@ static func _mount_view(ui,tier: String,ranking: bool,model: Dictionary) -> void
 	var state_key:="hltv_directory_ranking" if ranking else "hltv_directory_"+tier
 	var view:Dictionary=ui.get_meta(state_key,{})
 	ui.set_meta(state_key,view)
-	var page:=Page.new()
+	var page:Page
+	if ranking:
+		# Do not load the heritage art and fonts when opening the ordinary club directory.
+		page=(load("res://scripts/hltv_teams/heritage/ranking.gd") as Script).new()
+	else:page=Page.new()
 	page.name="HLTVTeamsDirectory"
 	page.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	page.size_flags_vertical=Control.SIZE_EXPAND_FILL

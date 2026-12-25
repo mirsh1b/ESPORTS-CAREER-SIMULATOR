@@ -138,58 +138,12 @@ static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	var counts:=tally(titles)
 	var name:=Clubs.club_display_name(tag)
 	var origin:={"page":str(ui.active_page),"tier":str(ui.section_preferences.get("PRO_SCENE","")),"focus":focus}
-	var dialog:=AcceptDialog.new()
+	var dialog = (load("res://scripts/hltv_teams/heritage/hall_window.gd") as Script).new()
 	dialog.name="HLTVClubTitlesDialog"
-	dialog.title="Трофеи · "+name
-	dialog.theme=Design.page_theme()
-	dialog.ok_button_text="Назад"
-	dialog.set_meta("team_tag",tag)
-	dialog.set_meta("title_keys",titles.map(func(row:Dictionary):return str(row.key)))
-	var layout:=VBoxContainer.new()
-	layout.add_theme_constant_override("separation",8)
-	var view:Vector2=ui.get_viewport_rect().size
-	layout.custom_minimum_size.x=minf(620.0,maxf(268.0,view.x-92.0))
-	dialog.add_child(layout)
-	var heading:=Sheet.row(layout,10)
-	heading.add_child(Art.view(Art.logo(tag),Vector2(39,39)))
-	Sheet.text(heading,name+" · Выигранные турниры",21,K.WHITE,true,-1)
-	var count:="В архиве: %d"%titles.size()
-	if rank_count>titles.size():count+=" из %d титулов рейтинга · старые выпуски не сохранились"%rank_count
-	var summary:=Sheet.text(layout,count,14,K.MUTED,false,-1)
-	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	summary.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	var legend:=Sheet.text(layout,caption_count(counts,rank_count),14,K.INK,true,-1)
-	legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	legend.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	var notice:=Sheet.text(layout,"",14,K.GOLD,true,-1)
-	notice.hide()
-	if titles.is_empty():
-		var empty:=Sheet.text(layout,"В доступном архиве нет выигранных выпусков этой команды.",15,K.MUTED,false,-1)
-		empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		empty.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	else:
-		var scroll:=ScrollContainer.new()
-		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.follow_focus=true
-		scroll.custom_minimum_size.y=minf(minf(380.0,maxf(110.0,view.y-240.0)),titles.size()*52.0+2.0)
-		layout.add_child(scroll)
-		var rail:=Sheet.row(scroll,6,false)
-		for i in titles.size():
-			var row:Dictionary=titles[i]
-			var label:=caption(row)
-			var focus_name:="HLTVClubTitle_"+str(i)
-			var choose:=func():_report.call_deferred(ui,dialog,origin,tag,row,focus_name,notice)
-			var item:=Sheet.button(rail,label+"  ↗",choose,"Сетка и итоги: "+label,16)
-			item.name=focus_name
-			item.set_meta("edition_key",row.key)
-			item.alignment=HORIZONTAL_ALIGNMENT_LEFT
-			item.clip_text=true
-			item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			item.custom_minimum_size.y=46
-			item.add_theme_color_override("font_color",TINTS[_tier(str(row.tier))])
-	var close:=_close.bind(ui,dialog,origin)
-	dialog.confirmed.connect(close)
-	dialog.canceled.connect(close)
-	dialog.close_requested.connect(close)
+	dialog.setup(tag,name,titles,counts,rank_count,caption_count(counts,rank_count))
+	dialog.leave.connect(_close.bind(ui,dialog,origin))
+	dialog.read_edition.connect(func(row:Dictionary,item:String,notice:Label):_report.call_deferred(ui,dialog,origin,tag,row,item,notice))
 	ui.add_child(dialog)
-	dialog.popup_centered()
+	dialog.fit_parent()
+	ui.get_viewport().size_changed.connect(dialog.fit_parent)
+	dialog.popup(Rect2i(Vector2i.ZERO,Vector2i(ui.get_viewport_rect().size)))

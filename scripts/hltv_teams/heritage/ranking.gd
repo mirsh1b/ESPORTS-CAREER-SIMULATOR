@@ -7,11 +7,18 @@ const REF:=Vector2(1246,1080)
 var table:H
 var view_h:=0.0
 var list_h:=0.0
+var pending_row_focus:=""
+var stacked_layout:=false
+func setup(model:Dictionary,selected_tier:String,is_ranking:bool,state:Dictionary)->void:
+	super.setup(model,selected_tier,is_ranking,state)
+	if is_inside_tree() and not get_tree().root.size_changed.is_connected(_queue_layout):
+		get_tree().root.size_changed.connect(_queue_layout)
+
 func _rebuild()->void:
 	pending=false
 	if not is_inside_tree() or size.x<100 or data.is_empty():return
 	var focused:=get_viewport().gui_get_focus_owner()
-	var restore:="" if not is_instance_valid(focused) or not is_ancestor_of(focused) else str(focused.name)
+	if is_instance_valid(focused) and is_ancestor_of(focused):pending_row_focus=str(focused.name)
 	_stop_batch()
 	debounce.stop()
 	for c in get_children():
@@ -20,7 +27,9 @@ func _rebuild()->void:
 			c.queue_free()
 	row_widgets.clear()
 	clip_contents=true
-	var stacked:=size.x<1180
+	var visible_h:=maxf(1,minf(size.y,get_viewport_rect().size.y))
+	var stacked:=size.x<1180 or size.x/visible_h<1.30
+	stacked_layout=stacked
 	var nav_h:=85.0
 	view_h=maxf(770,minf(size.y,get_viewport_rect().size.y)-nav_h) if stacked else maxf(730,size.y-nav_h)
 	var wanted:=nav_h+2*view_h if stacked else nav_h+730
@@ -71,9 +80,27 @@ func _rebuild()->void:
 	list.add_child(body)
 	foot=table.pane(26,951,1208,105)
 	_refresh(false)
-	if not restore.is_empty():
-		var next:=find_child(restore,true,false) as Control
-		if next!=null and next.is_visible_in_tree():next.grab_focus.call_deferred()
+	_restore_built_focus.call_deferred()
+
+func _append_rows()->void:
+	super._append_rows()
+	if not pending_row_focus.is_empty():_restore_built_focus.call_deferred()
+
+func _restore_built_focus()->void:
+	if pending_row_focus.is_empty() or not is_inside_tree():return
+	var focus_owner:=get_viewport().gui_get_focus_owner()
+	# Don't steal focus if the user already moved on while rows were being built.
+	if is_instance_valid(focus_owner) and focus_owner.is_visible_in_tree():
+		pending_row_focus=""
+		return
+	var next:=find_child(pending_row_focus,true,false) as Control
+	if is_instance_valid(next) and next.is_visible_in_tree():
+		pending_row_focus=""
+		next.grab_focus()
+	elif not is_in_group("hltv_building"):
+		pending_row_focus=""
+		var search:=find_child("HLTVSceneSearch",true,false) as LineEdit
+		if search:search.grab_focus()
 
 func _row_extent()->float:return maxf(45.0,floorf(list_h/10.0))
 func _draw_detail(selected:Dictionary)->void:
@@ -145,8 +172,16 @@ func _header()->void:
 	for j in 3:g.txt("T"+str(j+1),1090+34*j,263,35,34,13,H.MUTED)
 	g.line(42,303,1164)
 
+func _show_stacked_details()->void:
+	var parent:=get_parent()
+	while parent!=null and not parent is ScrollContainer:parent=parent.get_parent()
+	if parent is ScrollContainer:
+		var first:=right.find_child("HLTVSceneClub_*",true,false) as Control
+		if first:parent.ensure_control_visible(first)
+
 func _row(club:Dictionary,h:float)->void:
 	var b:=_base_row(club,h)
+	if stacked_layout:b.pressed.connect(_show_stacked_details,CONNECT_DEFERRED)
 	var w:=list.size.x-list.get_v_scroll_bar().get_combined_minimum_size().x
 	var g:=H.new(b,Vector2(1191,64.5),Vector2(w,h))
 	var score:=K.number(club,"rank")

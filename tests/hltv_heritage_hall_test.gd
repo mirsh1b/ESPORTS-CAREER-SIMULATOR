@@ -9,6 +9,8 @@ var game:Control
 var board:Ranking
 var failed:=false
 var out:=""
+var graphical:=false
+var render_smoke:=false
 func _initialize()->void:call_deferred("_run")
 func check(ok:bool,msg:String)->bool:
 	if not ok:
@@ -47,7 +49,9 @@ func _cup(edition:int,start:int)->Dictionary:
 	series.append(fin)
 	return {"name":"Premier Cup","tier":"T1","edition":edition,"start":start,"prize":120000,"finished":true,"champion":a,"runner_up":b,"finalists":[a,b],"teams":[a,b,c],"table":{a:{"wins":2,"losses":0},b:{"wins":1,"losses":1},c:{"wins":0,"losses":2}},"matches":series}
 func _run()->void:
+	graphical=DisplayServer.get_name()!="headless"
 	for arg in OS.get_cmdline_user_args():
+		if arg=="--heritage-render-smoke":render_smoke=true
 		if arg.begins_with("--heritage-frames="):out=arg.trim_prefix("--heritage-frames=")
 	if not out.is_empty():
 		if not check(out.is_absolute_path() and not out.begins_with("res:") and not out.begins_with("user:"),"Нужна отдельная абсолютная папка кадров"):return
@@ -82,6 +86,7 @@ func _run()->void:
 	var state:=Cups.state(career)
 	# Only this disposable QA slot contains these sample records.
 	state.archive=[_cup(2,28),_cup(5,70),_cup(7,92)]
+	state.archive[0].tier="t1" # Legacy text is normalized in counts AND rows.
 	state.clubs[TEAM].titles=3;state.clubs[TEAM].wins=12;state.clubs[TEAM].series=18;state.clubs[TEAM].prize=276000
 	var archival_before:PackedByteArray=var_to_bytes(state.archive)
 	var day_before:=int(career.day)
@@ -110,40 +115,84 @@ func _run()->void:
 	if not await click(board,"HLTVScenePrevious"):return
 	sort=board.find_child("HLTVSceneSort",true,false);sort.select(0);sort.item_selected.emit(0);await frames()
 	if not await click(board,"HLTVSceneTeam_"+TEAM):return
+	var later_id:="HLTVRankingTrophies_"+str(board.rows[8].tag)
+	var late:=await wait_node(board,later_id) as Button
+	late.grab_focus()
+	root.size=Vector2i(1600,1000);await frames(12)
+	late=await wait_node(board,later_id) as Button
+	if not check(late!=null and root.gui_get_focus_owner()==late,"Потерян фокус отложенной строки после resize"):return
+	root.size=Vector2i(1920,1080);await frames(12)
 	await snap("ranking-1920")
 	if not await click(board,"HLTVRankingTrophies_"+TEAM):return
 	var hall:=game.get_node_or_null("HLTVClubTitlesDialog") as Window
 	if not check(is_instance_valid(hall) and hall.visible and hall.get_meta("title_keys").size()==3,"Неверный архив"):return
+	if not check(hall.size==Vector2i(game.get_viewport_rect().size),"Зал не закрывает всю логическую область: %s / %s"%[hall.size,game.get_viewport_rect().size]):return
+	var oldest:=hall.find_child("HLTVClubTitle_2",true,false) as Button
+	if not check(oldest!=null and str(oldest.get_meta("display_tier",""))=="T1","Старый t1 отображён как неизвестный"):return
 	var orbit:=await wait_node(hall,"HLTVTrophyOrbit") as TrophyView
 	if not check(is_instance_valid(orbit) and orbit.get_node_or_null("AwardViewport/AwardTurntable")!=null,"Нет 3D-объекта"):return
 	await frames(12);await snap("trophies-1920")
-	var p:=orbit.get_global_rect().get_center()
-	var press:=InputEventMouseButton.new();press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=p
-	hall.push_input(press,true)
-	var motion:=InputEventMouseMotion.new();motion.position=p+Vector2(82,6);motion.relative=Vector2(82,6);motion.button_mask=MOUSE_BUTTON_MASK_LEFT
-	hall.push_input(motion,true)
-	press.pressed=false;press.position=motion.position;hall.push_input(press,true)
-	await frames()
-	if not check(absf(orbit.yaw)>.1 and absf(orbit.turntable.rotation.y)>.1,"Перетаскивание не повернуло реальную сетку"):return
+	var original_pixels:=0
+	if graphical:original_pixels=hash(orbit.stage.get_texture().get_image().get_data())
+	if graphical:
+		var p:=orbit.get_global_rect().get_center()
+		var press:=InputEventMouseButton.new();press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true;press.position=p
+		press.global_position=p;press.button_mask=MOUSE_BUTTON_MASK_LEFT
+		var hover:=InputEventMouseMotion.new();hover.position=p;hover.global_position=p
+		hall.push_input(hover,true);await frames(1)
+		hall.push_input(press,true);await frames(1)
+		var motion:=InputEventMouseMotion.new();motion.position=p+Vector2(82,6);motion.relative=Vector2(82,6);motion.button_mask=MOUSE_BUTTON_MASK_LEFT
+		motion.global_position=motion.position
+		hall.push_input(motion,true);await frames(1)
+		print("HERITAGE: native drag yaw = ",orbit.yaw)
+		press.button_mask=0;press.pressed=false;press.position=motion.position;hall.push_input(press,true)
+		await frames()
+		if not check(absf(orbit.yaw)>.1 and absf(orbit.turntable.rotation.y)>.1,"Перетаскивание не повернуло реальную сетку"):return
+		if not check(hash(orbit.stage.get_texture().get_image().get_data())!=original_pixels,"Пиксели 3D-вида не изменились после drag"):return
+	else:
+		# Dummy display has no pixels. Exercise the actual accessible control, never claim a screenshot.
+		if not await click(hall,"HLTVRotateRight"):return
+		if not check(absf(orbit.turntable.rotation.y)>.1,"Кнопка не повернула 3D-объект"):return
 	await snap("trophies-rotated")
 	if not await click(hall,"HLTVResetTrophy"):return
 	if not check(is_zero_approx(orbit.yaw),"Сброс ракурса"):return
+	if graphical:
+		orbit.grab_focus()
+		var key:=InputEventKey.new();key.keycode=KEY_RIGHT;key.pressed=true;hall.push_input(key,true)
+		key.pressed=false;hall.push_input(key,true);await frames()
+		if not check(orbit.yaw>.1,"Стрелка не повернула модель"):return
+		if not await click(hall,"HLTVResetTrophy"):return
 	if not await click(hall,"HLTVClubTitle_0"):return
 	var report:=game.get_node_or_null("TournamentResultDialog") as Window
 	if not check(is_instance_valid(report) and report.get_meta("hltv_title_edition")==hall.get_meta("title_keys")[0],"Открыт другой выпуск"):return
-	report.hide();report.queue_free();await frames()
+	root.size=Vector2i(1600,1000);await frames(8)
+	(report as AcceptDialog).get_ok_button().pressed.emit();await frames(6)
 	if not check(hall.visible,"Возврат из отчёта"):return
+	if not check(hall.gui_get_focus_owner()!=null and hall.gui_get_focus_owner().get_meta("edition_key","")==hall.get_meta("title_keys")[0],"После resize фокус у другого выпуска"):return
 	if not await click(hall,"HLTVHallBack"):return
 	if not check(game.get_node_or_null("HLTVClubTitlesDialog")==null,"Зал не освобождён"):return
-	for size_px:Vector2i in [Vector2i(1280,720),Vector2i(2560,1440)]:
+	var resolutions:Array=[] if render_smoke or not graphical else [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1050,900)]
+	for size_px:Vector2i in resolutions:
 		root.size=size_px;await frames(8)
+		if size_px==Vector2i(1050,900):
+			(game.get("page_scroll") as ScrollContainer).scroll_vertical=0;await frames(4)
+			await snap("ranking-1050-initial")
 		if not await click(board,"HLTVSceneTeam_"+TEAM):return
 		await snap("ranking-%d"%size_px.x)
+		if size_px==Vector2i(1050,900) and not check(board.stacked_layout,"Не проверена узкая раскладка"):return
 		if not await click(board,"HLTVPreviewTrophies_"+TEAM):return
 		hall=game.get_node_or_null("HLTVClubTitlesDialog")
 		await frames(5);await snap("trophies-%d"%size_px.x)
 		if not await click(hall,"HLTVCloseTitles"):return
+	var empty_tag:=""
+	for candidate:Dictionary in board.rows:
+		if int(candidate.get("titles",0))==0:empty_tag=str(candidate.tag);break
+	if not check(not empty_tag.is_empty(),"Нет пустого клуба в фикстуре"):return
+	if not await click(board,"HLTVRankingTrophies_"+empty_tag):return
+	hall=game.get_node_or_null("HLTVClubTitlesDialog");await frames()
+	if not check(hall.find_child("HLTVTrophyOrbit",true,false)==null and hall.get_meta("title_keys").is_empty(),"Пустой клуб получил вымышленную награду"):return
+	if not await click(hall,"HLTVCloseTitles"):return
 	if not check(var_to_bytes(state.archive)==archival_before and day_before==int(career.day),"Представление изменило архив или дату"):return
-	print("PASS: Heritage ranking, filters, paging, actual trophy drag, reset, exact report/back and read-only archive")
+	print("PASS: Heritage ranking, filters, paging, reset, exact report/back, late focus, archive tiers and read-only archive; ", "actual pointer/keyboard and rendered pixels" if graphical else "headless button/mesh checks only")
 	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit()
 

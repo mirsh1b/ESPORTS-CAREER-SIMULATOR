@@ -104,16 +104,19 @@ static func _close(ui,dialog:Window,origin:Dictionary)->void:
 	dialog.queue_free()
 	_restore_focus.call_deferred(ui,str(origin.focus))
 
-static func _return_to_titles(ui,dialog:Window,origin:Dictionary,selected:Button)->void:
+static func _return_to_titles(owner_ref:WeakRef,dialog_ref:WeakRef,origin:Dictionary,key:String)->void:
+	var ui=owner_ref.get_ref()
+	var dialog=dialog_ref.get_ref()
 	if not is_instance_valid(ui) or not is_instance_valid(dialog) or dialog.is_queued_for_deletion():return
 	var still_here:bool=ui.active_page==origin.page and str(ui.section_preferences.get("PRO_SCENE",""))==str(origin.tier)
 	if not still_here or not is_instance_valid(ui.page_container) or ui.page_container.find_child("HLTVTeamsDirectory",true,false)==null:
 		dialog.queue_free()
 		return
 	dialog.show()
-	if is_instance_valid(selected):selected.grab_focus.call_deferred()
+	# A resize can rebuild hidden rows. Resolve the immutable edition after the rebuild.
+	dialog.focus_edition.call_deferred(key)
 
-static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary,focus:String,notice:Label)->void:
+static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary,_focus:String,notice:Label)->void:
 	if not is_instance_valid(dialog) or not dialog.visible or dialog.is_queued_for_deletion() or Fixture.locked(ui) or ui.get_node_or_null("TournamentResultDialog")!=null:return
 	var event:=_edition(ui.career,str(row.key),tag)
 	if event.is_empty():
@@ -122,15 +125,17 @@ static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary
 		return
 	# This is the same result sheet as «Турниры → Архив», not a new
 	# standings calculation. Closing it restores this list and its focus.
-	var selected:=dialog.find_child(focus,true,false) as Button
+	var window_ref:WeakRef=weakref(dialog)
+	var owner_ref:WeakRef=weakref(ui)
+	var edition_key:=str(row.key)
 	dialog.hide()
 	ui.TournamentUI._results(ui,event)
 	var report:=ui.get_node_or_null("TournamentResultDialog") as Window
 	if report!=null:
 		report.set_meta("hltv_title_edition",row.key)
-		report.tree_exited.connect(func():_return_to_titles.call_deferred(ui,dialog,origin,selected),CONNECT_ONE_SHOT)
+		report.tree_exited.connect(_return_to_titles.bind(owner_ref,window_ref,origin,edition_key),CONNECT_ONE_SHOT|CONNECT_DEFERRED)
 	else:
-		_return_to_titles(ui,dialog,origin,selected)
+		_return_to_titles(owner_ref,window_ref,origin,edition_key)
 
 static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	if tag.is_empty() or Fixture.locked(ui) or ui.get_node_or_null("HLTVClubTitlesDialog")!=null or ui.get_node_or_null("TournamentResultDialog")!=null:return
@@ -146,4 +151,6 @@ static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	ui.add_child(dialog)
 	dialog.fit_parent()
 	ui.get_viewport().size_changed.connect(dialog.fit_parent)
-	dialog.popup(Rect2i(Vector2i.ZERO,Vector2i(ui.get_viewport_rect().size)))
+	# Passing a rectangle to popup() clamps logical canvas coordinates to physical monitor pixels.
+	dialog.popup()
+	dialog.fit_parent()

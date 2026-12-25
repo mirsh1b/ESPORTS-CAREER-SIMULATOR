@@ -20,17 +20,28 @@ var host:Control
 var design:Vector2
 var factor:Vector2
 var font_factor:float
+var raster_scale:=1.0
 func _init(parent:Control,reference:Vector2,actual:Vector2)->void:
 	host=parent
 	design=reference
 	factor=actual/reference
 	font_factor=clampf(minf(factor.x,factor.y),0.75,1.55)
+	if parent.is_inside_tree():
+		var ratio:=parent.get_screen_transform().get_scale().abs()
+		raster_scale=clampf(minf(ratio.x,ratio.y),.5,2.0)
 func pos(x:float,y:float)->Vector2:return (Vector2(x,y)*factor).round()
 func dims(w:float,h:float)->Vector2:return (Vector2(w,h)*factor).round().max(Vector2.ZERO)
 func set_rect(c:Control,x:float,y:float,w:float,h:float)->void:
 	c.position=pos(x,y)
 	c.size=dims(w,h)
-func px(value:float)->int:return maxi(11,roundi(value*font_factor))
+func px(value:float)->int:
+	var logical:=maxi(11,roundi(value*font_factor))
+	# At 720p the unchanged global 2133×1200 canvas gives tiny technical labels.
+	# Raise only the local reading floor, not the scale or the design layout.
+	if raster_scale<.73 and value<=25:
+		var floor_px:=9.8 if value<=14 else (11.1 if value<=18 else 12.1)
+		logical=maxi(logical,ceili(floor_px/raster_scale))
+	return logical
 func block(x:float,y:float,w:float,h:float,color:Color,border:Color=CLEAR,r:int=0)->Panel:
 	var b:=K.block(host,0,0,1,1,color,border,r)
 	set_rect(b,x,y,w,h)

@@ -34,8 +34,11 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 		g.txt("Измените запрос или выберите другой тир.",37,480,590,70,18,H.MUTED)
 		return
 	var is_furia:=Marks.resolve(str(club.tag))=="VRS001"
-	g.pic(FURIA if is_furia else JERSEY,0,0,674,319,true)
-	if not is_furia:
+	g.pic(JERSEY,0,0,674,319,true)
+	if is_furia:
+		# Independently composited transparent cast crest: no rectangular seam or distorted face.
+		g.pic(FURIA,285,-2,385,317)
+	else:
 		var crest:=g.pic(K.crest(club.tag,club.logo),325,18,304,252)
 		if _enamel==null:
 			_enamel=ShaderMaterial.new()
@@ -115,6 +118,9 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	g.set_rect(staff,36,760,601,43)
 	for cell in staff.get_children():
 		cell.add_theme_stylebox_override("panel",K.skin(H.CLEAR))
+		var staff_link:=cell.get_node_or_null("StaffProfile") as Button
+		if staff_link:
+			staff_link.name="HLTVStaff_%s_%s"%[str(cell.name),str(club.tag)]
 	g.line(38,811,598)
 	_meetings(g,club,route)
 	g.line(38,1001,598)
@@ -133,7 +139,9 @@ static func _meetings(g:H,club:Dictionary,route:Callable)->void:
 		var m:Dictionary=rows[i]
 		var y:=870+i*40
 		var other:=Names.club_display_name(str(m.opponent))
-		var tip:="%s · %s · %s\n%s: %s, %s по картам"%[Meta.Calendar.date_text(m.day),Meta.tier(m),m.event,other,"победа" if m.won else "поражение",m.score]
+		var time:=str(m.get("time","—"))
+		var recorded:=Meta.Calendar.date_text(m.day)+("  "+time if time not in ["","—"] else "")
+		var tip:="%s · %s · %s\n%s: %s, %s по картам"%[recorded,Meta.tier(m),m.event,other,"победа" if m.won else "поражение",m.score]
 		var serial:=int(m.get("id",0))
 		var token:=str(serial if serial>0 else i)
 		var arrow:="HLTVMeetingSeries_"+token
@@ -152,7 +160,8 @@ static func _meetings(g:H,club:Dictionary,route:Callable)->void:
 			var x:=445+54*j
 			var name:="MeetingMap_"+str(map_id) if map_id>0 else "MeetingMissing_%d_%d"%[i,j]
 			g.txt(str(game.score),x,y,48,37,14,H.SUB,H.BODY,K.MID)
-			g.hit(tip+"\n"+str(game.map)+" "+str(game.score),x,y,48,37,route.bind("MEETING",{"id":map_id}) if map_id>0 else Callable(),name)
+			var map_tip:=tip+"\n"+str(game.map)+" "+str(game.score)+("\nПротокол карты" if map_id>0 else "\nПротокол не сохранился")
+			g.hit(map_tip,x,y,48,37,route.bind("MEETING",{"id":map_id}) if map_id>0 else Callable(),name)
 		g.hit(tip+"\nОткрыть отчёт",607,y,32,38,action,arrow)
 		g.icon("chev",616,y+11,15,H.SUB)
 		g.line(38,y+38,598)

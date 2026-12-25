@@ -18,6 +18,7 @@ var viewer:Viewer
 var roll:ScrollContainer
 var pending:=false
 var first_layout:=true
+var by_key:Dictionary={}
 func setup(team_tag:String,label:String,rows:Array,tally:Dictionary,rank_count:int,caption:String)->void:
 	tag=team_tag;club=label;editions=rows;counts=tally;total=rank_count;legend=caption
 	borderless=true
@@ -54,6 +55,7 @@ func _layout()->void:
 	var scroll:=roll.scroll_vertical if is_instance_valid(roll) else 0
 	# Keep the same native mesh/viewport across a resize; layout is the only thing that changes.
 	if is_instance_valid(viewer) and viewer.get_parent()!=null:viewer.get_parent().remove_child(viewer)
+	by_key.clear()
 	K.wipe(canvas)
 	var actual:=Vector2(size)
 	var compact:=actual.x<960 or actual.x/actual.y<1.10
@@ -78,6 +80,7 @@ func _layout()->void:
 	gallery.block(0,0,799,1017,Color("#211d22"))
 	var has_trophy:=not editions.is_empty() or total>0
 	if has_trophy:
+		gallery.pic(preload("res://assets/hltv_heritage/gallery_studio.webp"),0,0,799,1017,true)
 		if not is_instance_valid(viewer):
 			viewer=Viewer.new()
 			viewer.name="HLTVTrophyOrbit"
@@ -91,7 +94,13 @@ func _layout()->void:
 		gallery.txt("КЛУБНЫЙ ЗАЛ",39,24,448,56,16,H.SUB,H.BOLD)
 		gallery.block(39,68,30,2,H.GOLD)
 		gallery.txt(club,36,855,710,109,72 if club.length()<14 else 49,H.INK,H.DISPLAY)
-		var tier_label:="Трофейная коллекция" if has_trophy else "Пока нет титулов"
+		var tier_label:="Пока нет титулов"
+		if has_trophy:
+			if int(counts.T1)>0:tier_label="Титулы элиты · T1"
+			elif int(counts.T2)>0:tier_label="Титулы претендентов · T2"
+			elif int(counts.T3)>0:tier_label="Региональные титулы · T3"
+			elif int(counts.get("OPEN",0))>0:tier_label="Титулы открытых турниров"
+			else:tier_label="Условная награда · тир не указан"
 		gallery.txt(tier_label,39,955,420,42,20,H.SUB)
 	if has_trophy:
 		var bx:=maxf(0,hero.size.x-151)
@@ -101,7 +110,7 @@ func _layout()->void:
 			var b:=K.btn(hero,["Повернуть влево","Исходный ракурс","Повернуть вправо"][i],bx+46*i,by,40,35,act,Color("#17171bd9"),H.LINE,4,H.HOVER)
 			b.name=["HLTVRotateLeft","HLTVResetTrophy","HLTVRotateRight"][i]
 			K.icon(b,["prev","refresh","chev"][i],10,7,20,H.GOLD)
-		if not compact:gallery.txt("Тяните, чтобы повернуть",39,90,520,38,16,H.MUTED)
+		bar.txt("Перетащите трофей, чтобы повернуть",800,8,802,45,16,H.MUTED,H.BODY,K.END)
 	var box:=Control.new();canvas.add_child(box)
 	K.place(box,0 if compact else hero_w,top+hero_h if compact else top,actual.x if compact else actual.x-hero_w,actual.y-top-hero_h if compact else actual.y-top)
 	var g:=H.new(box,Vector2(1121,1017),box.size)
@@ -142,12 +151,15 @@ func _layout()->void:
 		var id:="HLTVClubTitle_"+str(i)
 		var date:=Calendar.date_text(int(data.day) if int(data.day)>0 else int(data.start))
 		if int(data.day)<=0:date="Старт "+date
-		var tier_name:=str(data.tier) if str(data.tier) in ["T1","T2","T3"] else ("Любители" if str(data.tier).to_upper() in ["OPEN","AMATEUR"] else "Не указан")
+		var tier_key:=str(data.tier).to_upper()
+		var tier_name:=tier_key if tier_key in ["T1","T2","T3"] else ("Любители" if tier_key in ["OPEN","AMATEUR"] else "Не указан")
 		var tip:="%s · %s · %s №%d · Сетка и итоги"%[date,tier_name,data.name,data.edition]
 		var row:=K.btn(list_box,tip,0,0,1,1,func():read_edition.emit(data,id,notice),H.CLEAR,H.CLEAR,0,H.HOVER)
 		row.name=id
 		row.custom_minimum_size.y=maxf(58,g.dims(1,115).y)
 		row.set_meta("edition_key",data.key)
+		row.set_meta("display_tier",tier_name)
+		by_key[str(data.key)]=row
 		row.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.GOLD,2,2))
 		var z:=H.new(row,Vector2(1010,115),Vector2(roll.size.x-15,row.custom_minimum_size.y))
 		z.txt(date,0,12,185,84,25,H.SUB)
@@ -176,3 +188,8 @@ func _layout()->void:
 		if back:back.grab_focus.call_deferred()
 	first_layout=false
 
+
+func focus_edition(key:String)->void:
+	var b:=by_key.get(key) as Button
+	if not is_instance_valid(b):b=canvas.find_child("HLTVHallBack",true,false) as Button
+	if is_instance_valid(b) and visible:b.grab_focus()

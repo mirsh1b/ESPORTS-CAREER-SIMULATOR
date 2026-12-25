@@ -25,7 +25,7 @@ func setup(club:String,tier:String)->void:
 	stage=SubViewport.new()
 	stage.name="AwardViewport"
 	stage.own_world_3d=true
-	stage.transparent_bg=false
+	stage.transparent_bg=true
 	stage.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	stage.msaa_3d=Viewport.MSAA_2X
 	add_child(stage)
@@ -42,7 +42,8 @@ func setup(club:String,tier:String)->void:
 	env.background_color=Color("#241d23")
 	env.ambient_light_source=Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source=Environment.REFLECTION_SOURCE_SKY
-	env.ambient_light_energy=.8
+	env.ambient_light_energy=.68
+	env.tonemap_exposure=.86
 	env.tonemap_mode=Environment.TONE_MAPPER_FILMIC
 	we.environment=env
 	stage.add_child(we)
@@ -51,7 +52,7 @@ func setup(club:String,tier:String)->void:
 	stage.add_child(turntable)
 	var sculpture:Node=(load(MODEL_PATH) as PackedScene).instantiate()
 	turntable.add_child(sculpture)
-	if metal_tier in ["T2","T3"]:_tint(sculpture,metal_tier)
+	_finish_metals(sculpture,metal_tier)
 	var plate:=Label3D.new()
 	plate.name="ClubEngraving"
 	plate.text=team_name.left(22)
@@ -63,49 +64,51 @@ func setup(club:String,tier:String)->void:
 	plate.rotation.y=deg_to_rad(22.5)
 	turntable.add_child(plate)
 	camera=Camera3D.new()
-	camera.fov=28.5
+	camera.fov=35.0
 	stage.add_child(camera)
 	_camera_pose()
-	var floor_mesh:=MeshInstance3D.new()
-	var plane:=PlaneMesh.new()
-	plane.size=Vector2(90,90)
-	floor_mesh.mesh=plane
-	var floor_mat:=StandardMaterial3D.new()
-	floor_mat.albedo_color=Color("#30242b")
-	floor_mat.roughness=.82
-	floor_mesh.material_override=floor_mat
-	floor_mesh.position.y=-.008
-	stage.add_child(floor_mesh)
-	# A calm wall and actual soft shadow put the cast object on a studio surface.
-	var wall:=MeshInstance3D.new()
-	var wb:=BoxMesh.new()
-	wb.size=Vector3(28,14,.1)
-	wall.mesh=wb
-	var wm:=StandardMaterial3D.new()
-	wm.albedo_color=Color("#291d24")
-	wm.roughness=.95
-	wall.material_override=wm
-	wall.position=Vector3(0,5,-6.0)
-	stage.add_child(wall)
-	_light(Vector3(-3,6,4),Color("#ffe0bb"),1.6,true)
-	_light(Vector3(4,5,-2),Color("#caddea"),0.75,false)
+	# The photography behind the transparent viewport is the empty studio only.
+	# All visible trophy pixels, including the moving reflection and engraving, are rendered geometry.
+	var contact:=MeshInstance3D.new()
+	var floor_shadow:=PlaneMesh.new()
+	floor_shadow.size=Vector2(2.15,2.15)
+	contact.mesh=floor_shadow
+	contact.position=Vector3(-.02,-.006,.035)
+	var shadow:=ShaderMaterial.new()
+	shadow.shader=preload("res://assets/hltv_heritage/contact_shadow.gdshader")
+	shadow.render_priority=-5
+	contact.material_override=shadow
+	stage.add_child(contact)
+	_light(Vector3(-3,6,4),Color("#ffe0bb"),.58,false)
+	_light(Vector3(4,5,-2),Color("#caddea"),.32,false)
 	resized.connect(_redraw)
 	visibility_changed.connect(_redraw)
 	mouse_exited.connect(func():if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):dragging=false)
 	focus_exited.connect(func():dragging=false;finger=-1)
 	_redraw.call_deferred()
 
-func _tint(node:Node,tier:String)->void:
+func _finish_metals(node:Node,tier:String)->void:
 	if node is MeshInstance3D:
 		var mi:=node as MeshInstance3D
 		if mi.mesh!=null:
 			for i in mi.mesh.get_surface_count():
 				var source:=mi.get_active_material(i) as StandardMaterial3D
-				if source and ("Champagne" in source.resource_name or "silver-gold" in source.resource_name):
-					var clone:=source.duplicate() as StandardMaterial3D
-					clone.albedo_color=Color("#ccd0d5") if tier=="T2" else Color("#b38263")
-					mi.set_surface_override_material(i,clone)
-	for child in node.get_children():_tint(child,tier)
+				if not source or source.metallic<.5:continue
+				var clone:=source.duplicate() as StandardMaterial3D
+				clone.roughness=clampf(source.roughness+.10,.30,.60)
+				clone.normal_enabled=true
+				clone.normal_texture=preload("res://assets/hltv_heritage/brushed_normal.png")
+				clone.normal_scale=.14
+				clone.uv1_triplanar=true
+				clone.uv1_scale=Vector3(1.8,5.5,1.8)
+				if "titanium" in source.resource_name.to_lower():
+					clone.albedo_color=Color("#56606a")
+					clone.metallic=.86
+				if tier!="T1" and ("Champagne" in source.resource_name or "silver-gold" in source.resource_name):
+					# Unknown/missing historical tier is a neutral studio piece, never implied gold.
+					clone.albedo_color={"T2":Color("#ccd0d5"),"T3":Color("#b38263")}.get(tier,Color("#7e858b"))
+				mi.set_surface_override_material(i,clone)
+	for c in node.get_children():_finish_metals(c,tier)
 func _light(at:Vector3,tint:Color,power:float,shadow:bool)->void:
 	var lamp:=DirectionalLight3D.new()
 	stage.add_child(lamp)

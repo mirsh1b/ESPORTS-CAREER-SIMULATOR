@@ -10,6 +10,8 @@ static func _margins(n: MarginContainer,left: int,top: int,right: int,bottom: in
 
 static func mount(ui,totals: Dictionary) -> MarginContainer:
 	# The persistent shell is borrowed ONLY until this stats header exits.
+	# Native Full HD captures include the 115 px browser/time chrome above
+	# FACEIT; reclaim only local gutters so all game controls stay visible.
 	var content:=ui.page_container.get_parent() as MarginContainer
 	var top_margin:=ui.faceit_top.get_parent() as MarginContainer
 	var old_content: Array[int]=[]
@@ -41,20 +43,20 @@ static func mount(ui,totals: Dictionary) -> MarginContainer:
 			top_margin.add_theme_constant_override("margin_"+e,old_top[i])
 		ui.fixed_page_bar.add_theme_constant_override("separation",old_gap)
 		ui.faceit_top.add_theme_constant_override("separation",old_top_gap))
-	_margins(content,40,20,28,8)
-	_margins(top_margin,40,15,28,15)
-	ui.fixed_page_bar.add_theme_constant_override("separation",D.px(5))
+	_margins(content,40,10,28,8)
+	_margins(top_margin,40,9,28,9)
+	ui.fixed_page_bar.add_theme_constant_override("separation",D.px(3))
 	ui.shell_sidebar.custom_minimum_size.x=D.px(185)
-	ui.shell_topbar.custom_minimum_size.y=D.px(72)
+	ui.shell_topbar.custom_minimum_size.y=D.px(60)
 	ui.shell_sidebar.add_theme_stylebox_override("panel",D.skin(D.SIDE,D.LINE,0))
 	ui.shell_topbar.add_theme_stylebox_override("panel",D.skin(D.SIDE,D.LINE,0))
 	ui.shell_background.color=D.BG
-	_margins(header_margin,40,24,28,0)
+	_margins(header_margin,40,14,28,0)
 	var body:=Control.new()
-	body.custom_minimum_size.y=D.px(62)
+	body.custom_minimum_size.y=D.px(54)
 	header_margin.add_child(body); D.exact(body)
-	D.label(body,"Статистика",0,0,500,40,1667,31,D.TEXT,true)
-	var sub:=D.label(body,CAPTIONS.SUMMARY,0,37,1100,24,1667,13,D.MUTED)
+	D.label(body,"Статистика",0,0,500,37,1667,31,D.TEXT,true)
+	var sub:=D.label(body,CAPTIONS.SUMMARY,0,38,1100,16,1667,13,D.MUTED)
 	sub.name="FaceitStatsSubtitle"
 	D.label(body,Accounts.nickname(ui.career)+"  ·  CS2 / 5v5",1120,12,365,31,1667,14,D.SECOND,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	D.badge(body,"%d / %d матчей"%[int(totals.get("matches",0)),int(ui.career.get("matches",0))],1493,7,174,1667)
@@ -62,7 +64,7 @@ static func mount(ui,totals: Dictionary) -> MarginContainer:
 
 static func _tab(button: Button,selected: bool) -> void:
 	D.exact(button)
-	button.custom_minimum_size=Vector2(D.px(maxf(110.0,D.BOLD.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+42)),D.px(42))
+	button.custom_minimum_size=Vector2(D.px(maxf(110.0,D.BOLD.get_string_size(button.text,HORIZONTAL_ALIGNMENT_LEFT,-1,15).x+42)),D.px(36))
 	button.add_theme_font_override("font",D.BOLD if selected else D.REG)
 	button.add_theme_font_size_override("font_size",D.px(15))
 	for key in ["font_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:

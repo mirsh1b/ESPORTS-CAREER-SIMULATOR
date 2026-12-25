@@ -73,7 +73,7 @@ static func _coverage(p: Control,m: Dictionary) -> void:
 	l.add_theme_font_size_override("font_size",D.px(12))
 	l.add_theme_color_override("font_color",D.MUTED)
 	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.y=D.px(32)
+	l.custom_minimum_size.y=D.px(22)
 	p.add_child(l); D.exact(l)
 
 class Trend extends Control:
@@ -119,7 +119,7 @@ static func _trend(p: Control,values: Array) -> void:
 	D.box(p,LEFT-318,14,300,35,LEFT,Color("#14161a"))
 	var graph:=Trend.new(); graph.name="FaceitEloGraph"
 	graph.values=values
-	D.place(p,graph,18,73,LEFT-36,210,LEFT)
+	D.place(p,graph,18,65,LEFT-36,190,LEFT)
 	var controls: Array[Button]=[]
 	for i in 3:
 		var period: int=[10,30,0][i]
@@ -133,7 +133,7 @@ static func _trend(p: Control,values: Array) -> void:
 		b.add_theme_stylebox_override("hover_pressed",D.skin(D.INNER,D.LINE,3))
 		b.set_pressed_no_signal(period==0)
 		controls.append(b)
-	D.label(p,"Кривая строится по сохранённому архиву.",18,280,LEFT-36,17,LEFT,10,D.MUTED)
+	D.label(p,"Кривая строится по сохранённому архиву.",18,253,LEFT-36,17,LEFT,10,D.MUTED)
 
 static func _chips(ui,p: Control,m: Dictionary,x: float,y: float,w: float,ref: float) -> void:
 	var recent: Array=m.recent
@@ -214,14 +214,14 @@ static func _maps(ui,p: Control,m: Dictionary) -> void:
 	D.label(p,"K/D",w-96,49,78,22,w,11,D.MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	D.rule(p,18,72,w-36,1,w)
 	for i in m.maps.size():
-		var row: Dictionary=m.maps[i]; var y: float=77+float(i)*38.0
+		var row: Dictionary=m.maps[i]; var y: float=77+float(i)*35.0
 		D.image(p,Art.map_art(row.name),18,y+2,68,29,w,true)
 		D.label(p,str(row.name).capitalize(),98,y,360,32,w,14,D.TEXT,true)
 		D.label(p,str(row.matches),w-560,y,120,32,w,14,D.TEXT,true,HORIZONTAL_ALIGNMENT_RIGHT)
 		D.track(p,w-327,y+14,161,5,w,float(str(row.wr).trim_suffix("%")) if row.matches>0 else 0.0)
 		D.label(p,row.wr,w-159,y,57,32,w,14,D.GREEN if row.matches>0 and float(str(row.wr).trim_suffix("%"))>=50.0 else D.RED if row.matches>0 else D.MUTED,true,HORIZONTAL_ALIGNMENT_RIGHT)
 		D.label(p,row.kd,w-96,y,78,32,w,14,D.TEXT,true,HORIZONTAL_ALIGNMENT_RIGHT)
-		if i<4: D.rule(p,18,y+36,w-36,1,w,Color("#292c31"))
+		if i<4: D.rule(p,18,y+33,w-36,1,w,Color("#292c31"))
 
 static func _records_preview(ui,p: Control,m: Dictionary) -> void:
 	var w:=RIGHT
@@ -238,22 +238,22 @@ static func _records_preview(ui,p: Control,m: Dictionary) -> void:
 static func overview(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> void:
 	parent.name="PageContent_SUMMARY"
 	parent.set_meta("nr_exact_design",true)
-	parent.add_theme_constant_override("separation",D.px(16))
+	parent.add_theme_constant_override("separation",D.px(10))
 	var m:=model(c); var wide:=_wide(ui)
 	var row:=D.band(parent,wide)
 	_hero(D.panel(row,151,430),m)
 	_summary_metrics(D.panel(row,151 if wide else 227,1221),m,1221 if wide else 810,3 if wide else 2)
 	row=D.band(parent,wide)
-	_trend(D.panel(row,302,LEFT),m.elo_values)
-	_form(ui,D.panel(row,302,RIGHT),m,"Последние 10 матчей")
+	_trend(D.panel(row,274,LEFT),m.elo_values)
+	_form(ui,D.panel(row,274,RIGHT),m,"Последние 10 матчей")
 	row=D.band(parent,wide)
-	_maps(ui,D.panel(row,280,LEFT),m)
-	_records_preview(ui,D.panel(row,280,RIGHT),m)
+	_maps(ui,D.panel(row,264,LEFT),m)
+	_records_preview(ui,D.panel(row,264,RIGHT),m)
 	_coverage(parent,m)
 
 static func metrics(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> void:
 	parent.set_meta("nr_exact_design",true)
-	parent.add_theme_constant_override("separation",D.px(16))
+	parent.add_theme_constant_override("separation",D.px(10))
 	var m:=model(c); var t: Dictionary=m.t
 	var wide:=_wide(ui); var w:=FULL if wide else 825.0
 	var p:=D.panel(parent,136 if wide else 220)
@@ -266,7 +266,7 @@ static func metrics(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> voi
 		if i%cols: D.rule(p,x-12,y+4,1,66,w)
 		D.metric(p,x,y,cw-16,w,data[i][0],data[i][1],data[i][2],data[i][3],31)
 	var row:=D.band(parent,wide)
-	p=D.panel(row,284,LEFT); w=LEFT
+	p=D.panel(row,268,LEFT); w=LEFT
 	D.title(p,"Результативность",w)
 	D.badge(p,_count(t.rounds)+" раундов",w-164,12,146,w)
 	var cell:=(w-36-24)/3.0
@@ -281,8 +281,8 @@ static func metrics(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> voi
 	D.label(p,_counter(m,"kills")+" K",18,234,w/3,23,w,13,D.GREEN)
 	D.label(p,"K/D "+Stats.ratio(t.kills,t.deaths),w/3,234,w/3,23,w,13,D.TEXT,true,HORIZONTAL_ALIGNMENT_CENTER)
 	D.label(p,_counter(m,"deaths")+" D",w*2/3,234,w/3-18,23,w,13,D.RED,false,HORIZONTAL_ALIGNMENT_RIGHT)
-	_form(ui,D.panel(row,284,RIGHT),m,"Текущая форма")
-	row=D.band(parent,wide); p=D.panel(row,286,LEFT)
+	_form(ui,D.panel(row,268,RIGHT),m,"Текущая форма")
+	row=D.band(parent,wide); p=D.panel(row,280,LEFT)
 	D.title(p,"Эффективность за раунд",w)
 	D.label(p,"Средние значения из подробного архива",18,37,w-36,22,w,13,D.MUTED)
 	var eff: Array=[["KPR",Stats.ratio(t.kills,t.rounds),"Убийства за раунд",D.TEXT],["DPR",Stats.ratio(t.deaths,t.rounds),"Смерти за раунд",D.TEXT],["APR",Stats.ratio(t.assists,t.rounds) if m.raw.has("assists") else "—","Ассисты за раунд",D.TEXT]]
@@ -296,7 +296,7 @@ static func metrics(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> voi
 	D.label(p,Stats.percent(t.kas,t.rounds),w-145,169,127,29,w,17,D.GREEN,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	D.track(p,18,204,w-36,10,w,_pct(t.kas,t.rounds),D.GREEN)
 	D.note(p,"Доля раундов с убийством, помощью или выживанием.",236,w)
-	p=D.panel(row,286,RIGHT); w=RIGHT
+	p=D.panel(row,280,RIGHT); w=RIGHT
 	D.title(p,"Командный вклад",w)
 	var team: Array=[["MULTI-KILLS","Раунды с 2+ убийствами",_counter(m,"multi")],["ASSISTS","Поддержка союзников",_counter(m,"assists")],["HS%","Доля убийств в голову",Stats.percent(t.headshots,t.kills)]]
 	for i in 3:
@@ -346,10 +346,10 @@ static func _record_table(p: Control,m: Dictionary,w: float,ratings: bool) -> vo
 
 static func records(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> void:
 	parent.set_meta("nr_exact_design",true)
-	parent.add_theme_constant_override("separation",D.px(16))
+	parent.add_theme_constant_override("separation",D.px(10))
 	var m:=model(c); var t: Dictionary=m.t
 	var wide:=_wide(ui); var w:=FULL if wide else 825.0
-	var p:=D.panel(parent,156 if wide else 260)
+	var p:=D.panel(parent,150 if wide else 260)
 	D.title(p,"Личные достижения",w)
 	D.label(p,"За всю карьеру",w-200,12,182,26,w,13,D.MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT)
 	var cols:=4 if wide else 2
@@ -396,6 +396,6 @@ static func records(ui,parent: Control,c: Dictionary,_totals: Dictionary) -> voi
 	D.label(p,"Винрейт выборки "+Stats.percent(m.recent_wins,m.recent.size()),18,230,w/2,24,w,13,D.MUTED)
 	D.label(p,_sign(m.change)+" ELO" if not m.recent.is_empty() else "—",w/2,230,w/2-18,24,w,13,_ink(m.change),true,HORIZONTAL_ALIGNMENT_RIGHT)
 	row=D.band(parent,wide)
-	_record_table(D.panel(row,270,825),m,825,true)
-	_record_table(D.panel(row,270,826),m,826,false)
+	_record_table(D.panel(row,266,825),m,825,true)
+	_record_table(D.panel(row,266,826),m,826,false)
 	_coverage(parent,m)

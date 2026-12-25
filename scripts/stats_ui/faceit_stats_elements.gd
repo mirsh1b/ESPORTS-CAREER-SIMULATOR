@@ -28,7 +28,7 @@ static func mark(control: Control) -> void:
 
 static func prepare(parent: VBoxContainer) -> void:
 	mark(parent)
-	parent.add_theme_constant_override("separation",roundi(lp(16)))
+	parent.add_theme_constant_override("separation",roundi(lp(10)))
 
 static func skin(fill: Color, edge: Color=EDGE, radius: float=8, border: int=1) -> StyleBoxFlat:
 	var box:=StyleBoxFlat.new()

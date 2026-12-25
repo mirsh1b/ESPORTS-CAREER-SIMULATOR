@@ -84,7 +84,7 @@ static func _win_bar(parent: Control,r: Rect2,wr: Variant,reference: float) -> v
 	E.rect(base,Rect2(0,0,r.size.x*clampf(float(wr)/100.0,0.0,1.0),r.size.y),E.WIN,r.size.x,3)
 
 static func _table(parent: Control,data: Array,tracked: int,total: int,compact: bool=false) -> void:
-	var b:=E.band(parent,468)
+	var b:=E.band(parent,438)
 	b.name="FaceitStatsMapTable"
 	if parent is ScrollContainer:b.custom_minimum_size.x=E.lp(1050)
 	E.label(b,Rect2(18,8,TW-290,40),"Статистика по картам",18,E.TEXT,true,HORIZONTAL_ALIGNMENT_LEFT,TW)
@@ -98,8 +98,8 @@ static func _table(parent: Control,data: Array,tracked: int,total: int,compact: 
 	for col in range(headers.size()):
 		E.label(b,Rect2(xs[col],56,widths[col],38),headers[col],10,E.TEXT if col==1 else E.MUTED,true,HORIZONTAL_ALIGNMENT_LEFT if col==0 else HORIZONTAL_ALIGNMENT_CENTER,TW)
 	for i in range(data.size()):
-		var d: Dictionary=data[i];var y:=95.0+i*68.0
-		if i%2==0:E.rect(b,Rect2(1,y+1,TW-2,67),Color("#1b1d21"),TW)
+		var d: Dictionary=data[i];var y:=95.0+i*62.0
+		if i%2==0:E.rect(b,Rect2(1,y+1,TW-2,61),Color("#1b1d21"),TW)
 		var art_w:=70.0 if compact else 82.0
 		E.map_photo(b,Rect2(xs[0],y+11,art_w,46),d["map"],TW)
 		E.label(b,Rect2(xs[0]+art_w+13,y+8,widths[0]-art_w-17,28),E.title_case(d["map"]),15,E.TEXT,true,HORIZONTAL_ALIGNMENT_LEFT,TW)
@@ -115,11 +115,11 @@ static func _table(parent: Control,data: Array,tracked: int,total: int,compact: 
 		var values: Array=[E.number(d["kd"],2),d["adr"],d["rating"],d["ct"],d["t"]]
 		for j in values.size():
 			E.label(b,Rect2(xs[j+4],y+14,widths[j+4],40),str(values[j]),15 if j==0 else 13,E.TEXT if values[j]!="—" else E.FAINT,j==0,HORIZONTAL_ALIGNMENT_CENTER,TW)
-		E.rect(b,Rect2(0,y+67,TW,1),E.LINE,TW)
-	E.label(b,Rect2(18,437,TW-36,29),"— Нет сохранённых данных или знаменателя для расчёта.",11,E.MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,TW)
+		E.rect(b,Rect2(0,y+61,TW,1),E.LINE,TW)
+	E.label(b,Rect2(18,407,TW-36,29),"— Нет сохранённых данных или знаменателя для расчёта.",11,E.MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,TW)
 
 static func _comparison(parent: Control,data: Array,career_wr: Variant,wide: bool) -> void:
-	var b:=E.band(parent,468)
+	var b:=E.band(parent,438)
 	b.name="FaceitStatsMapComparison"
 	if wide:
 		b.custom_minimum_size.x=E.lp(CW)
@@ -153,9 +153,9 @@ static func _comparison(parent: Control,data: Array,career_wr: Variant,wide: boo
 			E.rect(b,Rect2(px+pw/2.0 if float(d)>=0.0 else px+pw/2.0-width,y+13,width,8),E.outcome_color(d),CW,3)
 		E.label(b,Rect2(315,y,67,32),E.signed(d,1)+(" п.п." if d!=null else ""),12,E.outcome_color(d),true,HORIZONTAL_ALIGNMENT_RIGHT,CW)
 	var top:=_top(data,"wr")
-	E.rect(b,Rect2(18,390,CW-36,59),E.INNER,CW,6)
-	E.label(b,Rect2(31,397,CW-62,24),E.title_case(str(top.get("map","—")))+" — лучший винрейт ("+E.number(top.get("wr"),1)+"%)." if not top.is_empty() else "Пока нет сравнимых результатов.",12,E.TEXT,true,HORIZONTAL_ALIGNMENT_LEFT,CW)
-	E.label(b,Rect2(31,419,CW-62,24),"У разных карт разный размер выборки.",11,E.MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,CW)
+	E.rect(b,Rect2(18,372,CW-36,59),E.INNER,CW,6)
+	E.label(b,Rect2(31,379,CW-62,24),E.title_case(str(top.get("map","—")))+" — лучший винрейт ("+E.number(top.get("wr"),1)+"%)." if not top.is_empty() else "Пока нет сравнимых результатов.",12,E.TEXT,true,HORIZONTAL_ALIGNMENT_LEFT,CW)
+	E.label(b,Rect2(31,401,CW-62,24),"У разных карт разный размер выборки.",11,E.MUTED,false,HORIZONTAL_ALIGNMENT_LEFT,CW)
 
 static func _recent(ui,parent: Control,career: Dictionary,compact: bool) -> void:
 	var archive:=Schema.detailed_archive(career.get("match_archive",[]))
@@ -163,7 +163,7 @@ static func _recent(ui,parent: Control,career: Dictionary,compact: bool) -> void
 	var recent:=archive.slice(archive.size()-count,archive.size())
 	for row: Dictionary in recent:
 		wins+=int(row["won"]);change+=int(row["delta"])
-	var b:=E.band(parent,168 if compact else 100)
+	var b:=E.band(parent,168 if compact else 88)
 	b.name="FaceitStatsMapRecent"
 	E.label(b,Rect2(18,13,220 if not compact else 400,29),"Последние %d матчей"%count if count>0 else "Последние матчи",16,E.TEXT,true)
 	E.label(b,Rect2(18,40,65 if not compact else 150,24),"%d побед"%wins,12,E.WIN,true)
@@ -204,7 +204,7 @@ static func build(ui,parent: VBoxContainer,career: Dictionary,_totals: Dictionar
 	split.add_theme_constant_override("separation",roundi(E.lp(16)));parent.add_child(split)
 	if width<1050.0:
 		var scroll:=ScrollContainer.new();scroll.name="StatsMapTableScroll";scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.custom_minimum_size.y=E.lp(483);scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;split.add_child(scroll);_table(scroll,data,tracked,played,true)
+		scroll.custom_minimum_size.y=E.lp(453);scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;split.add_child(scroll);_table(scroll,data,tracked,played,true)
 	else:_table(split,data,tracked,played,false)
 	_comparison(split,data,wr,wide)
 	_recent(ui,parent,career,width<1330.0)

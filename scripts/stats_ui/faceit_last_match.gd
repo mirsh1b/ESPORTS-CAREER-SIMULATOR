@@ -53,7 +53,7 @@ static func _when(data: Dictionary) -> String:
 	return "    ·    ".join(parts)
 
 static func _banner(parent: Control,data: Dictionary,compact: bool) -> void:
-	var height:=212.0 if compact else 166.0
+	var height:=212.0 if compact else 148.0
 	var b:=E.band(parent,height)
 	b.name="FaceitStatsLastMatchScore"
 	var score: Array=data["score"]
@@ -174,8 +174,8 @@ static func _team_title(data: Dictionary,own: bool) -> String:
 
 static func _player_cell(ui,b: Control,r: Rect2,p: Dictionary,data: Dictionary,is_own: bool) -> void:
 	if p.is_empty():
-		E.rect(b,Rect2(r.position.x+3,r.position.y+13,24,24),E.INNER,SW,4,E.EDGE,1)
-		E.label(b,Rect2(r.position.x+3,r.position.y+13,24,24),"—",10,E.FAINT,false,HORIZONTAL_ALIGNMENT_CENTER,SW)
+		E.rect(b,Rect2(r.position.x+3,r.position.y+(r.size.y-24)/2,24,24),E.INNER,SW,4,E.EDGE,1)
+		E.label(b,Rect2(r.position.x+3,r.position.y+(r.size.y-24)/2,24,24),"—",10,E.FAINT,false,HORIZONTAL_ALIGNMENT_CENTER,SW)
 		E.label(b,Rect2(r.position.x+38,r.position.y,r.size.x-38,r.size.y),"—",12,E.FAINT,false,HORIZONTAL_ALIGNMENT_LEFT,SW)
 		return
 	var party: Dictionary=data["party_info"].get(str(p.get("id","")),{})
@@ -210,12 +210,12 @@ static func _player_cell(ui,b: Control,r: Rect2,p: Dictionary,data: Dictionary,i
 	var tail:=0.0
 	if E.count(recorded_elo):
 		var rank:=Badge.make(int(recorded_elo),true,E.lp(19),int(snapshot.get("rank",0)),E.lp(19))
-		E.place(b,rank,Rect2(r.end.x-23,r.position.y+15,19,19),SW)
+		E.place(b,rank,Rect2(r.end.x-23,r.position.y+(r.size.y-19)/2,19,19),SW)
 		tail=24.0
 	E.place(b,button,Rect2(r.position.x+3,r.position.y+4,r.size.x-6-tail,r.size.y-8),SW)
 
 static func _table(ui,parent: Control,data: Dictionary,side: int) -> void:
-	var b:=E.band(parent,335)
+	var b:=E.band(parent,310)
 	b.name="FaceitStatsLastTeam%d"%side
 	if parent is ScrollContainer:b.custom_minimum_size.x=E.lp(740)
 	var own:=side==0;var score: Array=data["score"];var points: int=score[side];var other: int=score[1-side]
@@ -242,21 +242,21 @@ static func _table(ui,parent: Control,data: Dictionary,side: int) -> void:
 	for i in range(5):
 		var p: Dictionary=rows[i] if i<rows.size() else {}
 		var is_own:=not p.is_empty() and str(p.get("id",""))==str(data["own_id"])
-		var y:=88.0+i*49.0
-		E.rect(b,Rect2(1,y+1,SW-2,48),Color("#23282a") if is_own else Color("#1a1c20") if i%2==0 else E.PANEL,SW)
-		if is_own:E.rect(b,Rect2(1,y+1,3,48),E.ORANGE,SW)
-		_player_cell(ui,b,Rect2(xs[0],y,widths[0]*width_scale,49),p,data,is_own)
+		var y:=88.0+i*44.0
+		E.rect(b,Rect2(1,y+1,SW-2,43),Color("#23282a") if is_own else Color("#1a1c20") if i%2==0 else E.PANEL,SW)
+		if is_own:E.rect(b,Rect2(1,y+1,3,43),E.ORANGE,SW)
+		_player_cell(ui,b,Rect2(xs[0],y,widths[0]*width_scale,44),p,data,is_own)
 		var role:=Role.recorded(p)
 		var role_text: String="Энтри" if role=="ENTRY" else Role.title(role,true) if role!="—" else "—"
-		var lab:=E.label(b,Rect2(xs[1],y,widths[1]*width_scale,49),role_text,11,E.MUTED if role=="—" else Role.ink(role),false,HORIZONTAL_ALIGNMENT_CENTER,SW)
+		var lab:=E.label(b,Rect2(xs[1],y,widths[1]*width_scale,44),role_text,11,E.MUTED if role=="—" else Role.ink(role),false,HORIZONTAL_ALIGNMENT_CENTER,SW)
 		if role!="—":lab.tooltip_text=Role.hint(role,true)
 		var keys: Array=["KILLS","DEATHS","ASSISTS","K/D","ADR","HS %","KAS %","MULTI","RATING"]
 		for j in keys.size():
 			var value: Variant=Data.metric(p,keys[j],int(data["rounds"]))
 			var decimals:=2 if j in [3,8] else 1 if j in [4,5,6] else 0
 			var tint:=E.FAINT if value==null else E.LOSS if j==8 and float(value)<0.95 else E.WIN if j==8 and float(value)>=1.10 else E.TEXT
-			E.label(b,Rect2(xs[j+2],y,widths[j+2]*width_scale,49),E.number(value,decimals),12,tint,is_own or j==8,HORIZONTAL_ALIGNMENT_CENTER,SW)
-		if i<4:E.rect(b,Rect2(0,y+48,SW,1),E.LINE,SW)
+			E.label(b,Rect2(xs[j+2],y,widths[j+2]*width_scale,44),E.number(value,decimals),12,tint,is_own or j==8,HORIZONTAL_ALIGNMENT_CENTER,SW)
+		if i<4:E.rect(b,Rect2(0,y+43,SW,1),E.LINE,SW)
 
 static func build(ui,parent: VBoxContainer,career: Dictionary) -> void:
 	E.prepare(parent)
@@ -278,7 +278,7 @@ static func build(ui,parent: VBoxContainer,career: Dictionary) -> void:
 	for side in range(2):
 		if width<740.0:
 			var scroll:=ScrollContainer.new();scroll.name="StatsLastTeamScroll%d"%side;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-			scroll.custom_minimum_size.y=E.lp(350);scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;teams.add_child(scroll);_table(ui,scroll,data,side)
+			scroll.custom_minimum_size.y=E.lp(325);scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;teams.add_child(scroll);_table(ui,scroll,data,side)
 		else:_table(ui,teams,data,side)
 	var note:=E.band(parent,34,false)
 	var caption: String="— Нет сохранённых данных для расчёта показателя." if data["roster"].size()==10 else "— Полный протокол 10 игроков не сохранён; показаны только известные данные."

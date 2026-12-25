@@ -23,7 +23,8 @@ payload = {"sha": sha, "scenario": case, "os": env["RUNNER_OS"], "status": "fail
            "mode": "headless" if windows else "Xvfb / OpenGL", "durations_s": {}}
 started = time.monotonic()
 logs = ("engine.log", "import.log", "play.log")
-shots = {"faceit": ("roles", "live", "final"), "cybershoke": ("roster", "arena", "camera")}
+shots = {"faceit": ("roles", "live", "final"), "cybershoke": ("roster", "arena", "camera"),
+         "history": ("history", "history-filter", "history-compact", "history-detail")}
 
 
 def check(ok, text):
@@ -67,8 +68,10 @@ def run(name, args, limit, child_env):
 def main():
     allowed = ("both", "windows" if windows else "cloud")
     check(case in shots and target in allowed, "Unknown scenario or runner")
-    check(env["GITHUB_EVENT_NAME"] == "workflow_dispatch" and env["GITHUB_REF"] == "refs/heads/main",
-          "Only an explicit main run is allowed")
+    check(case != "history" or (not windows and target == "cloud"), "History requires graphical Linux")
+    check((env["GITHUB_EVENT_NAME"] == "workflow_dispatch" or
+           (env["GITHUB_EVENT_NAME"] == "push" and case == "history" and target == "cloud"))
+          and env["GITHUB_REF"] == "refs/heads/main", "Only a bounded main run is allowed")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     check(revision == sha, "Checkout does not match the requested SHA")
     exe = shutil.which("godot")
@@ -182,7 +185,7 @@ try:
             except Exception as partial:
                 payload["partial_video_error"] = str(partial)
         raise
-    if not windows:
+    if not windows and case != "history":
         video()
     payload["status"] = "passed"
     print(f"PASS: QA {case} {payload['mode']}")

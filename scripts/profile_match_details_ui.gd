@@ -237,13 +237,17 @@ static func build_archive(ui, parent: Control) -> void:
 	nav.add_theme_constant_override("v_separation",2)
 	line.add_child(nav)
 	var return_stats:=str(context.get("return_page","PROFILE"))=="STATS"
-	var back: Button=ui._button("← К статистике" if return_stats else "← Назад к профилю",func():
+	var return_history:=str(context.get("return_page","PROFILE"))=="MATCHES"
+	var back: Button=ui._button("← К истории матчей" if return_history else ("← К статистике" if return_stats else "← Назад к профилю"),func():
 		ui.remove_meta("faceit_archive_view")
-		if return_stats:
+		if return_history:
+			ui._set_faceit_tab("MATCHES")
+		elif return_stats:
 			ui._show_page("STATS")
 		else:
 			ui._open_profile(str(profile["id"]),str(context["tab"]),int(context["view"]))
 		ui.page_scroll.set_deferred("scroll_vertical",int(context["scroll"])),false)
+	back.name="ArchiveBack"
 	back.custom_minimum_size=Vector2(184,30 if tight else 34)
 	back.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	back.add_theme_font_size_override("font_size",14)

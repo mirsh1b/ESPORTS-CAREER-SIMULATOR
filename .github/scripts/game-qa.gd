@@ -1,9 +1,10 @@
 extends SceneTree
 
 # The same menu/slot and real actions as career_boot_fast_test, browser_live_test
-# and cybershoke_ui_test. No personal saves, no match injection, no world soak.
+# and cybershoke_ui_test. No personal saves or world soak. History uses a synthetic visual fixture.
 const Save = preload("res://scripts/save_manager.gd")
 const DM = preload("res://scripts/cybershoke.gd")
+const Dates=preload("res://scripts/career_dates.gd")
 const FOLDER := "user://nr_game_qa"
 const PLAYER := "AgentQA"
 
@@ -232,11 +233,107 @@ func _cybershoke() -> bool:
 	_event("settled",_state(career))
 	return true
 
+# All sample names and entries belong to this isolated test, never a player's career.
+func _history_fixture() -> void:
+	var rows: Array=[]
+	var elo_values: Array=[2526,2506,2465,2485,2475,2455,2445,2424,2424,2404,2424,2404,2363,2343,2373,2363,2383,2353,2322,2302,2322,2291,2250]
+	for i in 193:
+		var won:=i<98 or i==190
+		rows.append({"number":354+i,"map":"MIRAGE" if i%2==0 else "INFERNO","opponent":"team_qa_%d"%(354+i),"won":won,"score":"16:7" if won else "7:16","kills":15,"deaths":13,"assists":5,"adr":77.2,"rating":1.098,"elo":int(elo_values[i-170]) if i>=170 else 2500,"delta":23 if won else -23})
+	var records: Array=[
+		["MIRAGE","team_qa_swift",26,6,1034,69,16,7,23,10,5,95.2,1.42,2277,29,true],
+		["INFERNO","team_qa_jade",26,6,1125,78,10,16,17,22,6,65.7,0.87,2249,-28,false],
+		["MIRAGE","team_qa_rising",26,6,1289,87,13,16,13,22,5,42.2,0.65,2231,-18,false],
+		["MIRAGE","team_qa_sunset",27,6,869,63,5,16,10,19,0,40.8,0.55,2217,-14,true],
+		["INFERNO","team_qa_azur",27,6,960,75,9,16,15,16,9,73.6,1.0,2191,-26,true],
+		["INFERNO","team_qa_banana46",27,6,1320,57,3,16,13,18,4,65.6,0.88,2168,-23,true],
+		["MIRAGE","team_qa.longplayer",6,7,1003,66,6,16,11,19,5,52.9,0.72,2146,-22,false]
+	]
+	for i in records.size():
+		var m: Array=records[i]
+		var day:=Dates.day_from_date(Vector3i(2027,int(m[3]),int(m[2])))
+		var start: int=(day-1)*1440+int(m[4])
+		var board: Array=[]
+		for j in 10:
+			board.append({"id":"you" if j==0 else "qa_%d"%j,"name":"AgentQA" if j==0 else "QA player %d"%j,"role":"ENTRY","team":0 if j<5 else 1,"kills":int(m[8]) if j==0 else 13+j,"deaths":int(m[9]) if j==0 else 10+j,"assists":int(m[10]) if j==0 else 5,"damage":roundi(float(m[11])*(int(m[6])+int(m[7]))) if j==0 else 1200,"headshots":5,"multi":0,"kas":70,"rating":float(m[12]) if j==0 else 1.0})
+		var card: Dictionary={"map":m[0],"our_score":int(m[6]),"enemy_score":int(m[7]),"scoreboard":board,"started_at":start,"finished_at":start+int(m[5]),"party_groups":[["you","qa_1"]] if m[15] else [],"party_groups_complete":true}
+		rows.append({"number":547+i,"map":m[0],"opponent":m[1],"score":"%d:%d"%[m[6],m[7]],"won":int(m[6])>int(m[7]),"day":day,"started_at":start,"finished_at":start+int(m[5]),"kills":int(m[8]),"deaths":int(m[9]),"assists":int(m[10]),"adr":float(m[11]),"rating":float(m[12]),"elo":int(m[13]),"delta":int(m[14]),"profile_match_id":"qa_%d"%(547+i),"news_match":card})
+	career.merge({"elo":2146,"matches":200,"wins":100,"losses":100,"match_archive":rows},true)
+
+func _history_has(index: int) -> bool:
+	return game.find_child("FaceitArchiveMatch%d"%index,true,false)!=null
+
+func _history_counter(value: String) -> bool:
+	var counter:=game.find_child("ListPageCounter",true,false) as Label
+	return counter!=null and counter.text==value
+
+func _history() -> bool:
+	game.call("_open_career_page","FACEIT")
+	await process_frame
+	if game.get("faceit_login_required"):
+		var login:=game.find_child("FaceitLogin_main",true,false) as Button
+		if login==null or login.disabled: return _fail("history login unavailable")
+		login.pressed.emit()
+		await process_frame
+	if game.get("faceit_login_required"): return _fail("history local FACEIT session")
+	_history_fixture()
+	game.set("stats_page",0)
+	game.call("_set_faceit_tab","MATCHES")
+	if not await _wait(func(): return _history_counter("1 / 29"),12): return _fail("history page count")
+	for i in range(193,200):
+		if not _history_has(i): return _fail("first archive page missing row %d"%i)
+	_event("history_fixture",{"count":200,"synthetic":true,"simulated_matches":0})
+	if not await _shot("history",game.find_child("FaceitMatchArchive",true,false) as Control): return false
+	var search:=game.find_child("ArchiveSearch",true,false) as LineEdit
+	var reset:=game.find_child("ArchiveReset",true,false) as Button
+	var maps:=game.find_child("ArchiveMapFilter",true,false) as OptionButton
+	var outcome:=game.find_child("ArchiveResultFilter",true,false) as OptionButton
+	var order:=game.find_child("ArchiveSort",true,false) as OptionButton
+	if search==null or reset==null or maps==null or outcome==null or order==null: return _fail("archive filters missing")
+	search.text="#553"
+	search.text_changed.emit(search.text)
+	if not _history_counter("1 / 1") or not _history_has(199) or _history_has(198): return _fail("archive search")
+	if not await _shot("history-filter",game.find_child("FaceitMatchArchive",true,false) as Control): return false
+	reset.pressed.emit()
+	maps.select(1)
+	maps.item_selected.emit(1)
+	if _history_has(199) or not _history_has(198): return _fail("archive map filter")
+	reset.pressed.emit()
+	outcome.select(1)
+	outcome.item_selected.emit(1)
+	if _history_has(199) or not _history_has(193): return _fail("archive result filter")
+	reset.pressed.emit()
+	order.select(1)
+	order.item_selected.emit(1)
+	if not _history_has(0) or _history_has(199): return _fail("archive sort")
+	reset.pressed.emit()
+	(game.find_child("ListNext",true,false) as Button).pressed.emit()
+	if not _history_counter("2 / 29") or not _history_has(192) or _history_has(199): return _fail("archive next")
+	(game.find_child("ListPrevious",true,false) as Button).pressed.emit()
+	if not _history_counter("1 / 29") or not _history_has(199): return _fail("archive previous")
+	root.size=Vector2i(1280,720)
+	if not await _wait(func(): return _history_counter("1 / 40"),12): return _fail("archive reflow")
+	if not await _shot("history-compact",game.find_child("FaceitMatchArchive",true,false) as Control): return false
+	root.size=Vector2i(1920,1080)
+	if not await _wait(func(): return _history_counter("1 / 29"),12): return _fail("archive restore resolution")
+	(game.find_child("FaceitArchiveMatch199",true,false) as Button).pressed.emit()
+	if not await _wait(func(): return game.find_child("ArchiveMatchHeader",true,false)!=null,10): return _fail("archive detail")
+	var context: Dictionary=game.get_meta("faceit_archive_view",{})
+	if int(context.get("entry",{}).get("number",0))!=553: return _fail("wrong archive detail")
+	if not await _shot("history-detail",game.find_child("ArchiveMatchHeader",true,false) as Control): return false
+	(game.find_child("ArchiveBack",true,false) as Button).pressed.emit()
+	if not await _wait(func(): return _history_has(199),10): return _fail("archive detail back")
+	_event("history_interactions",{"search":true,"map":true,"result":true,"sort":true,"pagination":true,"resize":true,"detail":true,"back":true})
+	return true
+
 func _state(c: Dictionary) -> Dictionary:
 	var state := {"player":c.get("player_name"),"elo":int(c.get("elo",-1)),"matches":int(c.get("matches",-1)),"day":int(c.get("day",-1))}
 	if scenario == "faceit":
 		var last: Dictionary = c.get("last_match",{})
 		state.merge({"map":last.get("map"),"rounds":last.get("rounds",[]).size(),"ours":int(last.get("our_score",-1)),"theirs":int(last.get("enemy_score",-1))})
+	elif scenario=="history":
+		var rows: Array=c.get("match_archive",[])
+		state.merge({"fixture":true,"archive_count":rows.size(),"last_number":int(rows[-1].get("number",0)) if not rows.is_empty() else 0})
 	else:
 		var dm: Dictionary = c.get("cybershoke",{})
 		var session: Dictionary = dm.get("last_session",{})
@@ -247,7 +344,7 @@ func _checkpoint() -> bool:
 	if not await saves.call("flush_queued_saves"): return _fail("writer failed")
 	# FACEIT must have queued its own checkpoint. Do not mask a lost result
 	# with a second write. DM normally stages only, so request one explicit save.
-	if scenario == "cybershoke" and not saves.call("save_career",career):
+	if scenario in ["cybershoke","history"] and not saves.call("save_career",career):
 		return _fail("save failed")
 	var path := output.path_join("career_1.json")
 	var source := ProjectSettings.globalize_path(str(saves.call("slot_path",1)))
@@ -284,13 +381,13 @@ func _run() -> void:
 	var runner_os := OS.get_environment("RUNNER_OS")
 	var hosted := (OS.get_environment("GITHUB_ACTIONS") == "true"
 		and OS.get_environment("GITHUB_REPOSITORY_ID") == "1488523740"
-		and OS.get_environment("GITHUB_EVENT_NAME") == "workflow_dispatch"
+		and (OS.get_environment("GITHUB_EVENT_NAME") == "workflow_dispatch" or (OS.get_environment("GITHUB_EVENT_NAME")=="push" and scenario=="history" and runner_os=="Linux"))
 		and OS.get_environment("GITHUB_REF") == "refs/heads/main"
 		and OS.get_environment("RUNNER_ENVIRONMENT") == "github-hosted"
 		and OS.get_environment("QA_RUNNER") == "github-hosted"
 		and runner_os in ["Linux","Windows"] and runner_os == OS.get_name()
 		and OS.get_environment("RUNNER_ARCH") == "X64" and OS.has_feature("x86_64"))
-	if not hosted or output.is_empty() or not scenario in ["faceit","cybershoke"]:
+	if not hosted or output.is_empty() or not scenario in ["faceit","cybershoke","history"]:
 		quit(1)
 		return
 	events = FileAccess.open(output.path_join("events.jsonl"),FileAccess.WRITE)
@@ -306,6 +403,7 @@ func _run() -> void:
 	var ok := await _boot()
 	if ok:
 		if scenario == "faceit": ok = await _faceit()
+		elif scenario == "history": ok = await _history()
 		else: ok = await _cybershoke()
 	if ok: ok = await _checkpoint()
 	if ok: print("CHECKPOINT: QA ",scenario)

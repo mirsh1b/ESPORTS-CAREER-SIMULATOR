@@ -164,6 +164,7 @@ func _reset_faceit_account_view(logged_out: bool = false) -> void:
 	scene.ladder_search = ""
 	scene.ladder_page = 0
 	scene.stats_page = 0
+	if scene.has_meta("faceit_archive_filters"): scene.remove_meta("faceit_archive_filters")
 	scene.section_preferences["FACEIT_HOME"] = "QUEUE"
 	if State.FaceitAccounts.has_account(scene.career):
 		State.FaceitRules.social(scene.career)

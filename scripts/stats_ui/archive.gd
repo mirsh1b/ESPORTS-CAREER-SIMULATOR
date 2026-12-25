@@ -1,5 +1,6 @@
 extends "res://scripts/stats_ui/kit.gd"
 const HistoryB=preload("res://scripts/stats_ui/history_b.gd")
+const HISTORY_FILTER_STATE:=&"faceit_archive_filters"
 
 static func _archive_text(ui,parent: Control,value: String,px: int=13,tint: Color=ARCHIVE_INK,strong: bool=false,width: float=0.0,center: bool=false,wrap: bool=false) -> Label:
 	var label: Label=ui._label(value,px,tint,strong)
@@ -355,9 +356,25 @@ static func _archive_match_row(ui,parent: Control,item: Dictionary,index: int,wi
 	_archive_row_style(hit,index,ARCHIVE_WIN if bool(item["won"]) else ARCHIVE_LOSS)
 	hit.tooltip_text+= "\n"+map_name+" · "+str(item["opponent"])
 
+# History controls are ephemeral: live clock/settlement refreshes, resizing
+# and detail navigation rebuild them. Keep only UI choices on this scene,
+# never in career data. Stable account identity prevents cross-account reuse.
+static func _history_filter_state(ui) -> Dictionary:
+	var accounts: Dictionary=ui.career.get("faceit_accounts",{}) if ui.career.get("faceit_accounts") is Dictionary else {}
+	var active:=str(accounts.get("active",""))
+	var own: Dictionary=accounts.get("own",{}) if accounts.get("own") is Dictionary else {}
+	var record: Dictionary=own.get(active,{}) if own.get(active) is Dictionary else {}
+	var identity: Array=[active,str(record.get("account_uid",""))]
+	var state: Dictionary=ui.get_meta(HISTORY_FILTER_STATE,{})
+	if state.get("account",[])!=identity:
+		state={"account":identity,"query":"","map":"","outcome":0,"sort":0,"page":0}
+		ui.set_meta(HISTORY_FILTER_STATE,state)
+	return state
+
 static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	var ru: bool=ui.ui_language=="ru"
 	var wide:=HistoryB.roomy(ui)
+	var state:=_history_filter_state(ui)
 	var root:=VBoxContainer.new()
 	root.name="FaceitMatchArchive"
 	HistoryB.exact(root)
@@ -393,6 +410,7 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	search.name="ArchiveSearch"
 	search.placeholder_text="Поиск карты, соперника или #матча" if ru else "Search map, opponent or #match"
 	search.clear_button_enabled=true
+	search.text=str(state.get("query",""))
 	var search_panel:=HistoryB.search_box(filters,search)
 	search_panel.size_flags_stretch_ratio=700
 	var selectors: Control=filters
@@ -408,6 +426,11 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	for item in archive:
 		var map_name:=str(item["map"]).strip_edges().to_upper()
 		if not map_names.has(map_name): map_names.append(map_name)
+	# The archive can roll over while time runs; preserve a previously chosen
+	# map by name even if its final record aged out. The list then shows no
+	# results instead of silently broadening to all maps.
+	var previous_map:=str(state.get("map",""))
+	if not previous_map.is_empty() and not map_names.has(previous_map): map_names.append(previous_map)
 	map_names.sort()
 	var map_options: Array=["Все карты" if ru else "All maps"]
 	map_options.append_array(map_names)
@@ -415,14 +438,17 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	HistoryB.field(maps)
 	maps.size_flags_stretch_ratio=290
 	maps.name="ArchiveMapFilter"
+	maps.select(map_names.find(previous_map)+1 if not previous_map.is_empty() else 0)
 	var result:=_archive_option(selectors,["Все исходы","Победы","Поражения"] if ru else ["All results","Wins","Losses"])
 	HistoryB.field(result)
 	result.size_flags_stretch_ratio=280
 	result.name="ArchiveResultFilter"
+	result.select(clampi(int(state.get("outcome",0)),0,result.item_count-1))
 	var sort:=_archive_option(selectors,["Сначала новые","Сначала старые","Рейтинг ↓","ADR ↓","Δ ELO ↓"] if ru else ["Newest first","Oldest first","Rating ↓","ADR ↓","ELO gain ↓"])
 	HistoryB.field(sort)
 	sort.size_flags_stretch_ratio=310
 	sort.name="ArchiveSort"
+	sort.select(clampi(int(state.get("sort",0)),0,sort.item_count-1))
 	var reset_button:=Button.new()
 	reset_button.name="ArchiveReset"
 	reset_button.text="Сброс" if ru else "Reset"
@@ -433,12 +459,13 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	var list:=VBoxContainer.new()
 	list.add_theme_constant_override("separation",5)
 	panel.add_child(list)
-	var state: Dictionary={"page":maxi(0,int(ui.stats_page))}
 	var rebuild:=func(reset: bool):
 		if not is_instance_valid(list): return
-		if reset:
-			state["page"]=0
-			ui.stats_page=0
+		state["query"]=search.text
+		state["map"]=map_names[maps.selected-1] if maps.selected>0 else ""
+		state["outcome"]=result.selected
+		state["sort"]=sort.selected
+		if reset: state["page"]=0
 		for child in list.get_children():
 			list.remove_child(child)
 			child.queue_free()
@@ -462,6 +489,7 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 		status.text=("НАЙДЕНО %d ИЗ %d" if ru else "%d OF %d")%[matches.size(),total]
 		status.tooltip_text="Нажми на строку, чтобы открыть матч" if ru else "Select a row to open the match"
 		if matches.is_empty():
+			state["page"]=0
 			_archive_text(ui,list,"Нет матчей по выбранным фильтрам" if ru else "No matches for these filters",16,ARCHIVE_MUTED,true,0.0,false,true)
 			return
 		var pager:=ArchivePages.new()
@@ -475,10 +503,8 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 		var shown:=HistoryB.pager(pager,matches.size(),page_size)
 		shown.text="Показано %d из %d"%[mini(page_size,matches.size()-pager.page*page_size),matches.size()]
 		state["page"]=pager.page
-		ui.stats_page=pager.page
 		var remember:=func():
 			state["page"]=pager.page
-			ui.stats_page=pager.page
 			shown.text="Показано %d из %d"%[mini(page_size,matches.size()-pager.page*page_size),matches.size()]
 		pager.previous.pressed.connect(remember)
 		pager.next.pressed.connect(remember)

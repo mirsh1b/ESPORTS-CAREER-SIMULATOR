@@ -23,16 +23,18 @@ const RULE:=Color("#1c283a")
 const PANEL_RULE:=Color("#1f2e42")
 const POSITIVE:=Color("#76cea9")
 const CLEAR:=Color.TRANSPARENT
-static var _studio_grade:ShaderMaterial
+static var _studio_grades:Dictionary={}
 static var _selection_styles:Dictionary={}
 
 # Only original studio photography is graded: no roster portraits, team marks,
 # text, controls or actual 3D viewport are in the material's subtree.
-static func cool_art(photo:TextureRect)->void:
-	if _studio_grade==null:
-		_studio_grade=ShaderMaterial.new()
-		_studio_grade.shader=preload("res://assets/hltv_heritage/blue_studio.gdshader")
-	photo.material=_studio_grade
+static func cool_art(photo:TextureRect,gallery:bool=false)->void:
+	if not _studio_grades.has(gallery):
+		var material:=ShaderMaterial.new()
+		material.shader=preload("res://assets/hltv_heritage/blue_studio.gdshader")
+		material.set_shader_parameter("gallery",gallery)
+		_studio_grades[gallery]=material
+	photo.material=_studio_grades[gallery]
 
 # One shared, read-only style for each state. Keep the original row/control hierarchy.
 static func selection(hovered:bool=false)->StyleBoxTexture:

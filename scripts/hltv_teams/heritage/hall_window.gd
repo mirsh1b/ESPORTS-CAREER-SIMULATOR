@@ -80,7 +80,7 @@ func _layout()->void:
 	gallery.block(0,0,799,1017,H.BG)
 	var has_trophy:=not editions.is_empty() or total>0
 	if has_trophy:
-		H.cool_art(gallery.pic(preload("res://assets/hltv_heritage/gallery_studio.webp"),0,0,799,1017,true))
+		H.cool_art(gallery.pic(preload("res://assets/hltv_heritage/gallery_studio.webp"),0,0,799,1017,true),true)
 		if not is_instance_valid(viewer):
 			viewer=Viewer.new()
 			viewer.name="HLTVTrophyOrbit"

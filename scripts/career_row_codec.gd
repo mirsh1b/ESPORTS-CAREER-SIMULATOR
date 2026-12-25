@@ -10,6 +10,7 @@ const DIARIES := [
 	["adaptive_training","matches"], ["adaptive_training","recent_matches"],
 	["","community_reputation_history"], ["","history"], ["","dm_coach_matches"]
 ]
+const BONDS:="career_life.social_bonds"
 const LEDGERS := ["_ranked_familiar_baseline","_ranked_reply_baseline"]
 
 # Column names appear once. Keep unusual/new schemas intact, including
@@ -285,10 +286,41 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 			base[path[0]]=parent
 		parent.erase(path[1])
 		tables[path[1] if path[0]=="" else path[0]+"."+path[1]]=table
+	# Repeated relationship keys can cost more than the values themselves.
+	# Use the existing dense codec only for uniform, string-keyed records.
+	var life: Variant=base.get("career_life")
+	if life is Dictionary and life.get("social_bonds") is Dictionary and life.social_bonds.size()>=16:
+		var bonds: Dictionary=life.social_bonds
+		var ids:=bonds.keys()
+		if ids.all(func(id):return id is String):
+			ids.sort()
+			var records: Array=[]
+			for id in ids: records.append(bonds[id])
+			var dense:=_table(records,false)
+			if dense.size()==3 and dense[1]==null:
+				base["career_life"]=life.duplicate()
+				base.career_life.erase("social_bonds")
+				tables[BONDS]=[ids,dense]
 	return [base,tables]
 
 static func _restore_player(base: Dictionary,tables: Dictionary,materialize: bool=true,seal: bool=false) -> bool:
 	var remaining:=tables.size()
+	if tables.has(BONDS):
+		var life: Variant=base.get("career_life")
+		var packed: Variant=tables[BONDS]
+		if not life is Dictionary or life.has("social_bonds") or not packed is Array or packed.size()!=2: return false
+		if not packed[0] is Array or not packed[1] is Array or packed[1].size()!=3 or packed[1][1]!=null: return false
+		var ids: Array=packed[0]
+		var records: Array=[]
+		if not _decode_rows(packed[1],records,materialize) or ids.size()!=packed[1][2][0].size(): return false
+		var bonds: Dictionary={}
+		for i in ids.size():
+			if not ids[i] is String or (i>0 and ids[i]<=ids[i-1]): return false
+			if materialize: bonds[ids[i]]=records[i]
+		if materialize:
+			life["social_bonds"]=bonds
+			tables.erase(BONDS)
+		remaining-=1
 	for path in DIARIES:
 		var k: String=path[1] if path[0]=="" else path[0]+"."+path[1]
 		if not tables.has(k): continue
@@ -353,9 +385,29 @@ static func _sample(row: Variant) -> Array:
 			return sample
 	return [row]
 
+# The usual single encounter repeats the event ID three times and the date
+# three times. Elide only exact projections; divergent or unknown rows use
+# the original literal representation below.
+static func _event_tuple(row: Array) -> bool:
+	if row.size() not in [4,7,9] or typeof(row[0]) not in [TYPE_INT,TYPE_FLOAT]: return false
+	var kind:=int(row[0])
+	if kind<0 or kind>2 or row[0]!=kind or row.size()!=SCHEMAS[kind].size()+1: return false
+	return NpcPages._day(row[1]) and row[2] is String and not row[2].is_empty()
+
 static func _memory(value: Variant) -> Array:
 	if not value is Dictionary or value.size()!=3 or not value.has("last_day") or not value.get("days") is Dictionary or not value.get("events") is Dictionary: return [value]
 	var events: Dictionary=value.events
+	if events.size()==1 and value.days.size()==1:
+		var id: Variant=events.keys()[0]
+		var row: Variant=events[id]
+		if id is String and row is Dictionary and row.get("event")==id and NpcPages._day(row.get("day")) and NpcPages._day(value.last_day) and value.last_day==row.day:
+			var by_day: Variant=value.days.get(str(int(row.day)))
+			if by_day is Dictionary and (is_same(by_day,row) or by_day==row):
+				var single:=_sample(row)
+				if _event_tuple(single): return single
+	if events.size()>=2 and events.size()<=64:
+		var packed:=_indexed_memory(value)
+		if not packed.is_empty(): return packed
 	var history: Dictionary={}
 	var days: Dictionary={}
 	for id in events: history[id]=_sample(events[id])
@@ -368,6 +420,51 @@ static func _memory(value: Variant) -> Array:
 			days[date]=_sample(row)
 	return [value.last_day,history,days]
 
+# Multiple events can share a date. Keep the exact choice of day record
+# as an index, not a "latest" heuristic. Sort both maps just as JSON would.
+static func _indexed_memory(value: Dictionary) -> Array:
+	var events: Dictionary=value.events
+	var ids:=events.keys()
+	var dates: Array=value.days.keys()
+	if not ids.all(func(k):return k is String) or not dates.all(func(k):return k is String): return []
+	ids.sort()
+	dates.sort()
+	var records: Array=[]
+	for id in ids:
+		var sample:=_sample(events[id])
+		if not _event_tuple(sample) or sample[2]!=id: return []
+		records.append(sample)
+	var refs: Array=[]
+	for date in dates:
+		var row: Variant=value.days[date]
+		if not row is Dictionary or not row.get("event") is String: return []
+		var i:=ids.find(row.event)
+		if i<0 or date!=str(int(records[i][1])): return []
+		var original: Dictionary=events[row.event]
+		if not is_same(original,row) and original!=row: return []
+		refs.append(i)
+	return [value.last_day,records,refs]
+
+static func _read_indexed(entry: Array,materialize: bool) -> Dictionary:
+	var records: Array=entry[1]
+	if records.size()<2 or records.size()>64 or not entry[2] is Array or entry[2].size()>records.size(): return {}
+	var events: Dictionary={}
+	var days: Dictionary={}
+	var previous:=""
+	for sample in records:
+		if not sample is Array or not _event_tuple(sample) or sample[2]<=previous: return {}
+		previous=sample[2]
+		if materialize: events[previous]=_event_record(sample)
+	previous=""
+	for i in entry[2]:
+		if typeof(i) not in [TYPE_INT,TYPE_FLOAT] or i<0 or i>=records.size() or i!=floorf(i): return {}
+		var sample: Array=records[int(i)]
+		var date:=str(int(sample[1]))
+		if date<=previous: return {}
+		previous=date
+		if materialize: days[date]=events[sample[2]]
+	return {"last_day":entry[0],"events":events,"days":days}
+
 # Called only after validating the event wire for this entry. On the
 # identity-only path it has not been expanded into a Dictionary yet.
 static func _matches_event_wire(wire: Array,id: String) -> bool:
@@ -377,6 +474,17 @@ static func _matches_event_wire(wire: Array,id: String) -> bool:
 	var fields: Array=SCHEMAS[int(wire[0])]
 	var event_field:=fields.find("event")
 	return event_field>=0 and wire[event_field+1]==id
+
+# Keep the original key order, including for non-JSON metadata tests.
+static func _event_record(s: Array) -> Dictionary:
+	match int(s[0]):
+		0: return {"day":s[1],"event":s[2],"headshots":s[3],"kills":s[4],"map":s[5],"rating":s[6],"rating_model_version":s[7],"role":s[8]}
+		1: return {"day":s[1],"event":s[2],"map":s[3],"rating":s[4],"rating_model_version":s[5],"role":s[6]}
+		2: return {"day":s[1],"event":s[2],"kind":s[3]}
+	var keys: Array=SCHEMAS[int(s[0])]
+	var record: Dictionary={}
+	for i in keys.size(): record[keys[i]]=s[i+1]
+	return record
 
 static func _expand_samples(rows: Dictionary,events: Variant=null,materialize: bool=true) -> bool:
 	for id in rows:
@@ -397,10 +505,7 @@ static func _expand_samples(rows: Dictionary,events: Variant=null,materialize: b
 		if typeof(index) not in [TYPE_INT,TYPE_FLOAT] or index<0 or index>=SCHEMAS.size() or index!=floorf(index): return false
 		var keys: Array=SCHEMAS[int(index)]
 		if sample.size()!=keys.size()+1: return false
-		if materialize:
-			var record: Dictionary={}
-			for i in keys.size(): record[keys[i]]=sample[i+1]
-			rows[id]=record
+		if materialize: rows[id]=_event_record(sample)
 	return true
 
 static func _observer(local: Dictionary) -> Array:
@@ -425,7 +530,18 @@ static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: b
 			if entry.size()==1:
 				if materialize: ledger[uid]=entry[0]
 				continue
-			if entry.size()!=3 or not entry[1] is Dictionary or not entry[2] is Dictionary: return false
+			if entry.size()!=3:
+				if not _event_tuple(entry): return false
+				if materialize:
+					var item:=_event_record(entry)
+					ledger[uid]={"last_day":item.day,"events":{item.event:item},"days":{str(int(item.day)):item}}
+				continue
+			if entry[1] is Array:
+				var unpacked:=_read_indexed(entry,materialize)
+				if unpacked.is_empty(): return false
+				if materialize: ledger[uid]=unpacked
+				continue
+			if not entry[1] is Dictionary or not entry[2] is Dictionary: return false
 			if not _expand_samples(entry[1],null,materialize) or not _expand_samples(entry[2],entry[1],materialize): return false
 			if materialize: ledger[uid]={"last_day":entry[0],"events":entry[1],"days":entry[2]}
 		if materialize: base[branch]=ledger

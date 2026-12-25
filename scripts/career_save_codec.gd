@@ -10,6 +10,7 @@ const TABLE_MAGIC := "NRZ3"
 # Only top-level fields use a literal tab. Separators between rows use LF,
 # and neither can occur unescaped inside a compact JSON string.
 const FIELD_SEPARATOR := ",\t"
+const Derived=preload("res://scripts/save_derived_data.gd")
 const HistorySnapshot=preload("res://scripts/profile_history_snapshot.gd")
 const Rows = preload("res://scripts/career_row_codec.gd")
 const VerifiedReadPipe = preload("res://scripts/career_verified_read_pipe.gd")
@@ -142,15 +143,49 @@ class TableBatch:
 	var key: String
 	var rows: Variant
 	var ok:=false
+	var link:=false
 
 	func decode(bytes: PackedByteArray,parse: Callable) -> void:
 		var section: Dictionary=parse.call(bytes)
 		if section.size()!=1 or not section.has(key): return
 		rows=section[key]
 		ok=Rows.restore(key,rows,true)
+		if ok and link: Derived.relink_knowledge(section)
+
+# Only the private slot loader can defer independent, framed NRZ3 fields.
+# Reserve key order on the reader. A worker owns the fragment, never the
+# result dictionary, a file handle or a custom callback.
+class FieldJob:
+	var task:=-1
+	var key: String
+	var section: Dictionary={}
+
+	func run(bytes: PackedByteArray,parse: Callable) -> void:
+		section=parse.call(bytes)
+
+	func join() -> bool:
+		if task>=0 and WorkerThreadPool.wait_for_task_completion(task)!=OK: return false
+		return section.size()==1 and section.has(key)
 
 class TableQueue:
-	const LIMIT:=3
+	var limit:=4 if OS.get_processor_count()>=8 else 3
+	var link:=false
+	var background:=false
+	var fields: Array[FieldJob]=[]
+
+	func schedule(key: String,bytes: PackedByteArray,parse: Callable) -> void:
+		var job:=FieldJob.new()
+		job.key=key
+		job.task=WorkerThreadPool.add_task(job.run.bind(bytes,parse),false,"Read career field")
+		if job.task<0: job.run(bytes,parse)
+		fields.append(job)
+
+	func join_field(result: Dictionary) -> bool:
+		var job: FieldJob=fields.pop_front()
+		if not job.join(): return false
+		result[job.key]=job.section[job.key]
+		return true
+
 	const MAX_BYTES:=2*1024*1024
 	var pending: Array[TableBatch]=[]
 
@@ -172,9 +207,10 @@ class TableQueue:
 		return job.ok and merge(job.key,job.rows,batches,on_players)
 
 	func push(key: String,bytes: PackedByteArray,batches: Dictionary,on_players: Callable,parse: Callable) -> bool:
-		if pending.size()>=LIMIT and not consume(batches,on_players): return false
+		if pending.size()>=limit and not consume(batches,on_players): return false
 		var job:=TableBatch.new()
 		job.key=key
+		job.link=link and key==Rows.KNOWLEDGE
 		job.task=WorkerThreadPool.add_task(job.decode.bind(bytes,parse),false,"Read career rows")
 		if job.task<0: job.decode(bytes,parse)
 		pending.append(job)
@@ -186,6 +222,8 @@ class TableQueue:
 		return true
 
 	func discard() -> void:
+		for job in fields: job.join()
+		fields.clear()
 		for job in pending:
 			if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
 		pending.clear()
@@ -208,7 +246,7 @@ static func _frame_field(block: PackedByteArray,quote: int) -> String:
 # NRZ3 encodes whole rows separated by comma + LF. A JSON string can
 # only contain escaped LF. Decode complete batches, retaining at most one
 # partial row, instead of allocating a UTF-32 string for a lifetime roster.
-static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool,on_players: Callable=Callable()) -> bool:
+static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,identity_only: bool,on_players: Callable=Callable(),link: bool=false) -> bool:
 	if section.size()!=1 or not section.has(key): return false
 	if identity_only:
 		return Rows.validate_players(section[key]) if key==Rows.PLAYERS else Rows.validate_observers(section[key])
@@ -216,14 +254,15 @@ static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,id
 		var seal:=_private_roster(on_players)
 		if not Rows.restore_parsed(section[key],seal): return false
 	elif not Rows.restore(key,section[key]): return false
+	elif link: Derived.relink_knowledge(section)
 	return TableQueue.merge(key,section[key],batches,on_players)
 
-static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary,on_players: Callable=Callable()) -> bool:
+static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary,on_players: Callable=Callable(),link: bool=false) -> bool:
 	# A split is accepted only if it yields precisely the intended field.
 	# Ambiguous or unexpected framing is parsed by the legacy reader instead.
 	if key.is_empty() or section.size()!=1 or not section.has(key) or seen.has(key): return false
 	if tables and key in Rows.FIELDS:
-		if not _collect_rows(section,key,batches,identity_only,on_players): return false
+		if not _collect_rows(section,key,batches,identity_only,on_players,link): return false
 		if not identity_only:
 			section[key]=batches[key]
 			batches.erase(key)
@@ -275,6 +314,8 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 	var queue: TableQueue
 	if tables and not identity_only and _private_roster(on_players) and not OS.has_feature("web") and OS.get_processor_count()>=4 and WorkerThreadPool.get_caller_task_id()==-1:
 		queue=TableQueue.new()
+		queue.link=rehydrate==Derived.relink_knowledge
+		queue.background=(queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue)
 	if queue!=null: queue.discard()
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
@@ -294,6 +335,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 	# reads, identity reads, NRZ1/plain and the portable JSON API remain stock.
 	var resident:=allow_resident and not identity_only and total>=NativeArchiveRead.RESIDENT_SECTION_MIN and NativeArchiveRead.resident_enabled()
 	var use_literals:=not native_archive and tables and pipe!=null and OS.get_environment("NR_EXPERIMENT_LOAD_ARCHIVE_LITERALS")=="1"
+	var link:=queue!=null and queue.link
 	var batches: Dictionary={}
 	var remaining:=total
 	var physical_left:=file_bytes-HEADER_BYTES
@@ -362,7 +404,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					if not queue.push(current_key,batch,batches,on_players,_parse_fragment): return {}
 				else:
 					if queue!=null and not queue.flush(batches,on_players): return {}
-					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players): return {}
+					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players,link): return {}
 				part=prefix
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
@@ -373,9 +415,9 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				literals=null
 				tail=_parse_fragment(part)
 			if queue!=null and not queue.flush(batches,on_players): return {}
-			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players): return {}
+			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 			part=PackedByteArray()
-			if not identity_only and rehydrate.is_valid(): rehydrate.call(tail)
+			if not identity_only and not link and rehydrate.is_valid(): rehydrate.call(tail)
 			closed=true
 			break
 		if part.size()==1:
@@ -389,7 +431,20 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 			var next_key:=_frame_field(block,quote)
 			if not next_key.is_empty() and next_key>current_key and (tables or _short_section_frame(part,previous_size)):
 				part.append(125)
-				var section:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident)
+				# Overlap at most two ordinary JSON parses. Keep the native
+				# archive path, small devices, custom callbacks and tables serial
+				# here. Failed jobs invalidate the whole unpublished checkpoint.
+				var defer:=queue!=null and queue.background and current_key not in Rows.FIELDS and literals==null
+				defer=defer and part.size()>=1024*1024 and part.size()<=128*1024*1024
+				defer=defer and (current_key!=NativeArchiveRead.FIELD or not (native_archive or resident))
+				if defer and int(OS.get_memory_info().get("available",0))>=1536*1024*1024:
+					if queue.fields.size()>=2 and not queue.join_field(result): return {}
+					queue.schedule(current_key,part,_parse_fragment)
+					# _take_fragment reserves this position. join_field replaces
+					# the placeholder only after checking the exact single key.
+				else:
+					defer=false
+				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident))
 				if section.is_empty() and literals!=null and literals.leaf_count()>0:
 					# Even when an unusual nested frame looked like a field seam,
 					# continue with ORIGINAL unsplit bytes after the stock retry.
@@ -398,11 +453,11 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					section=_parse_fragment(part)
 				if not section.is_empty():
 					if queue!=null and not queue.flush(batches,on_players): return {}
-					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players): return {}
+					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 					# Release the raw bytes before restoring shared references.
 					# The same worker can reuse freed storage for later fields.
 					part=PackedByteArray()
-					if not identity_only and rehydrate.is_valid(): rehydrate.call(section)
+					if not identity_only and not link and rehydrate.is_valid(): rehydrate.call(section)
 					# Both digests already consumed the original bytes. This
 					# owned frame starts with the comma at the verified seam,
 					# so replace it with a fragment brace without two copies.
@@ -425,6 +480,9 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 		previous_size=count
 	if tables and (not batches.is_empty() or not seen.has_all(Rows.FIELDS)): return {}
 	if not closed or (pipe==null and physical_left!=0): return {}
+	if queue!=null:
+		while not queue.fields.is_empty():
+			if not queue.join_field(result): return {}
 	return result
 
 # Original bytes are retained through a native decline: legacy/unusual JSON

@@ -10,6 +10,10 @@ const KEEP_DAYS:=30
 const MIN_PREFIX:=64
 const GROWTH:=["day","ovr","age","potential","consistency","age_ceiling","peak_age","peak_ovr","training_sessions","training_pace","pro_game_xp","attributes","maps"]
 const FORM:=["day","action","form","fatigue","strain","confidence"]
+# First-generation form rows predate strain. The explicit marker distinguishes
+# them from a truncated modern page. Never synthesize a zero for a missing key.
+const EARLY_FORM:=["day","action","form","fatigue","confidence"]
+const EARLY_MARK:="_before_strain"
 const DIARIES:={"development":"history_v1","condition":"history"}
 
 static func _number(x: Variant) -> bool:
@@ -33,8 +37,10 @@ static func _changes(rows: Array,key: String,field: String,count: int) -> Packed
 	return changes
 
 static func _pack(rows: Array,count: int,growth: bool) -> Dictionary:
-	var keys: Array=GROWTH if growth else FORM
+	var early: bool=not growth and not rows[0].has("strain")
+	var keys: Array=GROWTH if growth else (EARLY_FORM if early else FORM)
 	var page: Dictionary={}
+	if early: page[EARLY_MARK]=true
 	for i in count:
 		var row: Variant=rows[i]
 		if not row is Dictionary or row.size()!=keys.size() or not row.has_all(keys): return {}
@@ -91,10 +97,20 @@ static func roll(parent: Dictionary,field: String) -> void:
 	var end:=0
 	while end<rows.size() and rows[end].day<=latest-KEEP_DAYS: end+=1
 	if end<MIN_PREFIX: return
-	var page:=_pack(rows,end,growth)
-	if page.is_empty(): return
 	var pages: Array=parent.get(FIELD,[]).duplicate()
-	pages.append(page)
+	# Build on a detached array. One unexpected row leaves the entire diary
+	# untouched. Only split at a real schema transition, never per action.
+	var begin:=0
+	if not growth:
+		while begin<end and not rows[begin].has("strain"): begin+=1
+		if begin>0:
+			var early:=_pack(rows,begin,false)
+			if early.is_empty(): return
+			pages.append(early)
+	if begin<end:
+		var page:=_pack(rows if begin==0 else rows.slice(begin,end),end-begin,growth)
+		if page.is_empty(): return
+		pages.append(page)
 	pages.make_read_only()
 	parent[FIELD]=pages
 	parent[field]=rows.slice(end)
@@ -120,12 +136,15 @@ static func read_pages(raw: Variant,growth: bool) -> Array:
 	if not raw is Array or raw.is_empty(): return []
 	var pages: Array=[]
 	var previous:=0
-	var keys: Array=GROWTH if growth else FORM
 	for source in raw:
-		if not source is Dictionary or source.size()!=keys.size() or not source.has_all(keys): return []
+		if not source is Dictionary: return []
+		var early: bool=not growth and source.get(EARLY_MARK) is bool and source[EARLY_MARK]
+		var keys: Array=GROWTH if growth else (EARLY_FORM if early else FORM)
+		if source.size()!=keys.size()+int(early) or not source.has_all(keys): return []
 		if not source.day is Array or source.day.is_empty(): return []
 		var count: int=source.day.size()
 		var page: Dictionary={}
+		if early: page[EARLY_MARK]=true
 		for key in keys:
 			var col: Variant=source[key]
 			if key in ["attributes","maps"]:
@@ -169,6 +188,7 @@ static func _value(changes: PackedFloat64Array,index: int) -> float:
 static func _row(page: Dictionary,index: int) -> Dictionary:
 	var row: Dictionary={}
 	for key in page:
+		if key==EARLY_MARK: continue
 		var col: Variant=page[key]
 		if col is Dictionary:
 			var block: Dictionary={}

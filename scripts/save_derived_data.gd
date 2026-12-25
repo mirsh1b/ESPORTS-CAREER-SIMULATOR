@@ -89,20 +89,24 @@ static func relink_knowledge(career: Dictionary) -> void:
 	var knowledge: Variant=career.get("identity_knowledge_v1")
 	if not knowledge is Dictionary: return
 	for local in knowledge.values():
-		if not local is Dictionary: continue
-		for branch in ["_ranked_familiar_baseline","_ranked_reply_baseline"]:
-			var histories: Variant=local.get(branch)
-			if not histories is Dictionary: continue
-			for memory in histories.values():
-				if not memory is Dictionary: continue
-				var days: Variant=memory.get("days")
-				var events: Variant=memory.get("events")
-				if not days is Dictionary or not events is Dictionary or days.is_read_only(): continue
-				for date in days:
-					var row: Variant=days[date]
-					if not row is Dictionary: continue
-					var event: Variant=row.get("event")
-					if not event is String or event.is_empty(): continue
-					var original: Variant=events.get(event)
-					if original is Dictionary and not is_same(original,row) and original==row:
-						days[date]=original
+		if local is Dictionary: relink_observer(local)
+
+static func relink_observer(local: Dictionary) -> void:
+	for branch in ["_ranked_familiar_baseline","_ranked_reply_baseline"]:
+		var histories: Variant=local.get(branch)
+		if not histories is Dictionary: continue
+		for memory in histories.values(): relink_memory(memory)
+
+static func relink_memory(memory: Variant) -> void:
+	if not memory is Dictionary: return
+	var days: Variant=memory.get("days")
+	var events: Variant=memory.get("events")
+	if not days is Dictionary or not events is Dictionary or days.is_read_only(): return
+	for date in days:
+		var row: Variant=days[date]
+		if not row is Dictionary: continue
+		var event: Variant=row.get("event")
+		if not event is String or event.is_empty(): continue
+		var original: Variant=events.get(event)
+		if original is Dictionary and not is_same(original,row) and original==row:
+			days[date]=original

@@ -1,6 +1,7 @@
 extends RefCounted
 # NRZ3 changes only these two tables. Each row has its own schema, so no
 # row depends on a previous checkpoint, an NPC ID or another observer.
+const Derived=preload("res://scripts/save_derived_data.gd")
 const NpcPages=preload("res://scripts/npc_history_pages.gd")
 const PLAYERS := "faceit_players"
 const KNOWLEDGE := "identity_knowledge_v1"
@@ -371,25 +372,27 @@ const SCHEMAS := [
 ]
 
 static func _sample(row: Variant) -> Array:
-	if row is Dictionary:
-		for i in SCHEMAS.size():
-			var keys: Array=SCHEMAS[i]
-			if row.size()!=keys.size() or not row.has_all(keys): continue
-			# The common encounter tuples have a fixed layout. Build them in
-			# one allocation instead of growing an array for every field.
-			if is_same(keys,FULL): return [i,row.day,row.event,row.headshots,row.kills,row.map,row.rating,row.rating_model_version,row.role]
-			if is_same(keys,SHORT): return [i,row.day,row.event,row.map,row.rating,row.rating_model_version,row.role]
-			if is_same(keys,REPLY): return [i,row.day,row.event,row.kind]
-			var sample: Array=[i]
-			for k in keys: sample.append(row[k])
-			return sample
+	if not row is Dictionary: return [row]
+	# Each known schema has a different width. Keep the existing wire tags
+	# and full key check, even for an imported row with the same field count.
+	match row.size():
+		8:
+			if row.has_all(FULL): return [0,row.day,row.event,row.headshots,row.kills,row.map,row.rating,row.rating_model_version,row.role]
+		6:
+			if row.has_all(SHORT): return [1,row.day,row.event,row.map,row.rating,row.rating_model_version,row.role]
+		3:
+			if row.has_all(REPLY): return [2,row.day,row.event,row.kind]
+		7:
+			if row.has_all(SCHEMAS[3]): return [3,row.day,row.headshots,row.kills,row.map,row.rating,row.rating_model_version,row.role]
+		5:
+			if row.has_all(SCHEMAS[4]): return [4,row.day,row.map,row.rating,row.rating_model_version,row.role]
 	return [row]
 
 # The usual single encounter repeats the event ID three times and the date
 # three times. Elide only exact projections; divergent or unknown rows use
 # the original literal representation below.
 static func _event_tuple(row: Array) -> bool:
-	if row.size() not in [4,7,9] or typeof(row[0]) not in [TYPE_INT,TYPE_FLOAT]: return false
+	if row.size()<4 or not (row[0] is int or row[0] is float): return false
 	var kind:=int(row[0])
 	if kind<0 or kind>2 or row[0]!=kind or row.size()!=SCHEMAS[kind].size()+1: return false
 	return NpcPages._day(row[1]) and row[2] is String and not row[2].is_empty()
@@ -401,7 +404,7 @@ static func _memory(value: Variant) -> Array:
 		var id: Variant=events.keys()[0]
 		var row: Variant=events[id]
 		if id is String and row is Dictionary and row.get("event")==id and NpcPages._day(row.get("day")) and NpcPages._day(value.last_day) and value.last_day==row.day:
-			var by_day: Variant=value.days.get(str(int(row.day)))
+			var by_day: Variant=value.days.get(String.num_int64(int(row.day)))
 			if by_day is Dictionary and (is_same(by_day,row) or by_day==row):
 				var single:=_sample(row)
 				if _event_tuple(single): return single
@@ -426,20 +429,27 @@ static func _indexed_memory(value: Dictionary) -> Array:
 	var events: Dictionary=value.events
 	var ids:=events.keys()
 	var dates: Array=value.days.keys()
-	if not ids.all(func(k):return k is String) or not dates.all(func(k):return k is String): return []
+	if dates.size()>ids.size(): return []
+	for id in ids:
+		if not id is String: return []
+	for date in dates:
+		if not date is String: return []
 	ids.sort()
 	dates.sort()
 	var records: Array=[]
 	for id in ids:
 		var sample:=_sample(events[id])
-		if not _event_tuple(sample) or sample[2]!=id: return []
+		# _sample owns the tag and width here. Imported tuples still pass
+		# the complete _event_tuple check on read.
+		if sample.size()==1 or sample[0]>2 or not NpcPages._day(sample[1]): return []
+		if not sample[2] is String or sample[2]!=id or id.is_empty(): return []
 		records.append(sample)
 	var refs: Array=[]
 	for date in dates:
 		var row: Variant=value.days[date]
 		if not row is Dictionary or not row.get("event") is String: return []
 		var i:=ids.find(row.event)
-		if i<0 or date!=str(int(records[i][1])): return []
+		if i<0 or date!=String.num_int64(int(records[i][1])): return []
 		var original: Dictionary=events[row.event]
 		if not is_same(original,row) and original!=row: return []
 		refs.append(i)
@@ -457,9 +467,9 @@ static func _read_indexed(entry: Array,materialize: bool) -> Dictionary:
 		if materialize: events[previous]=_event_record(sample)
 	previous=""
 	for i in entry[2]:
-		if typeof(i) not in [TYPE_INT,TYPE_FLOAT] or i<0 or i>=records.size() or i!=floorf(i): return {}
+		if not (i is int or i is float) or i<0 or i>=records.size() or i!=floorf(i): return {}
 		var sample: Array=records[int(i)]
-		var date:=str(int(sample[1]))
+		var date:=String.num_int64(int(sample[1]))
 		if date<=previous: return {}
 		previous=date
 		if materialize: days[date]=events[sample[2]]
@@ -520,7 +530,7 @@ static func _observer(local: Dictionary) -> Array:
 		tables[branch]=table
 	return [base,tables]
 
-static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true) -> bool:
+static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true,link: bool=false) -> bool:
 	for branch in tables:
 		var ledger: Variant=tables[branch]
 		if branch not in LEDGERS or base.has(branch) or not ledger is Dictionary: return false
@@ -528,13 +538,15 @@ static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: b
 			var entry: Variant=ledger[uid]
 			if not entry is Array: return false
 			if entry.size()==1:
-				if materialize: ledger[uid]=entry[0]
+				if materialize:
+					ledger[uid]=entry[0]
+					if link: Derived.relink_memory(entry[0])
 				continue
 			if entry.size()!=3:
 				if not _event_tuple(entry): return false
 				if materialize:
 					var item:=_event_record(entry)
-					ledger[uid]={"last_day":item.day,"events":{item.event:item},"days":{str(int(item.day)):item}}
+					ledger[uid]={"last_day":item.day,"events":{item.event:item},"days":{String.num_int64(int(item.day)):item}}
 				continue
 			if entry[1] is Array:
 				var unpacked:=_read_indexed(entry,materialize)
@@ -543,7 +555,9 @@ static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: b
 				continue
 			if not entry[1] is Dictionary or not entry[2] is Dictionary: return false
 			if not _expand_samples(entry[1],null,materialize) or not _expand_samples(entry[2],entry[1],materialize): return false
-			if materialize: ledger[uid]={"last_day":entry[0],"events":entry[1],"days":entry[2]}
+			if materialize:
+				ledger[uid]={"last_day":entry[0],"events":entry[1],"days":entry[2]}
+				if link: Derived.relink_memory(ledger[uid])
 		if materialize: base[branch]=ledger
 	return true
 
@@ -592,16 +606,19 @@ static func restore_parsed(rows: Variant,seal: bool) -> bool:
 			index+=1
 	return index==rows.size()
 
-static func restore(key: String,rows: Variant,seal: bool=false) -> bool:
+static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false) -> bool:
 	var players:=key==PLAYERS
 	if (players and not rows is Array) or (not players and not rows is Dictionary): return false
 	for i in (range(rows.size()) if players else rows.keys()):
 		var wire: Variant=rows[i]
 		if not wire is Array or wire.size() not in [1,2]: return false
+		# Compact single and indexed memories already share their exact
+		# event rows. Link the literal base before installing those tables.
+		if link and not players and wire[0] is Dictionary: Derived.relink_observer(wire[0])
 		if wire.size()==2:
 			if not wire[0] is Dictionary or not wire[1] is Dictionary: return false
 			if players:
 				if not _restore_player(wire[0],wire[1],true,seal): return false
-			elif not _restore_observer(wire[0],wire[1]): return false
+			elif not _restore_observer(wire[0],wire[1],true,link): return false
 		rows[i]=wire[0]
 	return true

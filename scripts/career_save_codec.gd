@@ -149,8 +149,7 @@ class TableBatch:
 		var section: Dictionary=parse.call(bytes)
 		if section.size()!=1 or not section.has(key): return
 		rows=section[key]
-		ok=Rows.restore(key,rows,true)
-		if ok and link: Derived.relink_knowledge(section)
+		ok=Rows.restore(key,rows,true,link)
 
 # Only the private slot loader can defer independent, framed NRZ3 fields.
 # Reserve key order on the reader. A worker owns the fragment, never the
@@ -253,8 +252,7 @@ static func _collect_rows(section: Dictionary,key: String,batches: Dictionary,id
 	if key==Rows.PLAYERS:
 		var seal:=_private_roster(on_players)
 		if not Rows.restore_parsed(section[key],seal): return false
-	elif not Rows.restore(key,section[key]): return false
-	elif link: Derived.relink_knowledge(section)
+	elif not Rows.restore(key,section[key],false,link): return false
 	return TableQueue.merge(key,section[key],batches,on_players)
 
 static func _take_fragment(section: Dictionary,key: String,seen: Dictionary,result: Dictionary,identity_only: bool,tables: bool,batches: Dictionary,on_players: Callable=Callable(),link: bool=false) -> bool:

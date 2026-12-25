@@ -357,7 +357,8 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		_frame_index=0
 		# Only a recursively frozen archive explicitly identified by the main
 		# thread can skip serialization. Reference identity alone is not safe.
-		var reuse_frozen: bool = key=="world_prehistory" and not frozen_archive.is_empty() and is_same(career[key],frozen_archive) and is_same(previous.get("frozen_archive"),frozen_archive) and old.get("prefix","")==prefix and not _previous.is_empty()
+		var frozen: bool=key=="world_prehistory" and not frozen_archive.is_empty() and is_same(career[key],frozen_archive)
+		var reuse_frozen: bool = frozen and is_same(previous.get("frozen_archive"),frozen_archive) and old.get("prefix","")==prefix and not _previous.is_empty()
 		if reuse_frozen:
 			for frame in _previous:
 				if not _reuse(frame):
@@ -370,7 +371,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			if _tables and key in Rows.FIELDS and not career[key] is CapturedRows:
 				_emit_table(key,career[key])
 			else:
-				_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0)
+				_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0,frozen)
 			_flush(true)
 		if trace and key in [Rows.PLAYERS,Rows.KNOWLEDGE,"profile_match_archive","cybershoke","live_faceit"]:
 			timings[key+"_us"]=Time.get_ticks_usec()-section_start
@@ -431,34 +432,38 @@ class RowJob:
 			encoded.append(Rows.encode(field,row,before[i],after[i]) if i<before.size() else Rows.encode(field,row))
 		borrowed.clear()
 
-func _append_row(ids: Array,index: int,text: String) -> void:
+func _append_row(ids: Array,index: int,text: String,separator: String) -> void:
 	if not _ok: return
 	if text.is_empty():
 		_ok=false
 		return
-	if index>0: _append(",\n")
+	if index>0: _append(separator)
 	if not ids.is_empty(): _append(JSON.stringify(ids[index],"",true,true)+":")
 	_append(text)
 
+# An empty codec key means ordinary JSON array elements. In particular,
+# prehistory maps keep their original comma separators, never NRZ3 seams.
 func _emit_table(key: String,rows: Variant) -> void:
 	var players:=key==Rows.PLAYERS
-	var ids: Array=[] if players else rows.keys()
+	var array:=rows is Array
+	var separator:="," if key.is_empty() else ",\n"
+	var ids: Array=[] if array else rows.keys()
 	ids.sort()
-	_append("[" if players else "{")
+	_append("[" if array else "{")
 	var parallel:=not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1 and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024
-	var width:=16 if players else 3
-	var lanes:=mini(4,maxi(2,OS.get_processor_count()-1)) if players else 3
+	var width:=16 if players else (8 if array else 3)
+	var lanes:=mini(4,maxi(2,OS.get_processor_count()-1)) if array else 3
 	var count: int=rows.size()
 	var cursor:=0
 	if players:
 		_growth.resize(mini(count,2048))
 		for i in _growth.size(): _growth[i]=Rows.GrowthIndex.new()
 	while _ok and cursor<count:
-		var first: Variant=rows[cursor] if players else rows[ids[cursor]]
+		var first: Variant=rows[cursor] if array else rows[ids[cursor]]
 		if not parallel or count-cursor<3 or not first is Dictionary:
 			var before: Variant=_old_growth[cursor] if players and cursor<_old_growth.size() else null
 			var after: Variant=_growth[cursor] if players and cursor<_growth.size() else null
-			_append_row(ids,cursor,Rows.encode(key,first,before,after))
+			_append_row(ids,cursor,Rows.encode(key,first,before,after),separator)
 			cursor+=1
 			continue
 		# Bounded helpers and the writer. Gather before starting any thread,
@@ -470,11 +475,12 @@ func _emit_table(key: String,rows: Variant) -> void:
 			var job:=RowJob.new()
 			job.field=key
 			while end<count and job.borrowed.size()<group_size:
-				var row: Variant=rows[end] if players else rows[ids[end]]
+				var row: Variant=rows[end] if array else rows[ids[end]]
 				if not row is Dictionary: break
 				job.borrowed.append(row)
-				job.before.append(_old_growth[end] if players and end<_old_growth.size() else null)
-				job.after.append(_growth[end] if players and end<_growth.size() else null)
+				if players:
+					job.before.append(_old_growth[end] if end<_old_growth.size() else null)
+					job.after.append(_growth[end] if end<_growth.size() else null)
 				end+=1
 			if job.borrowed.is_empty(): break
 			jobs.append(job)
@@ -493,10 +499,10 @@ func _emit_table(key: String,rows: Variant) -> void:
 			elif lane<jobs.size()-1:
 				job.run()
 			for text in job.encoded:
-				_append_row(ids,cursor,text)
+				_append_row(ids,cursor,text,separator)
 				cursor+=1
 		if cursor!=end: _ok=false
-	_append("]" if players else "}")
+	_append("]" if array else "}")
 
 # Snapshot creation proved recursive immutability. Metadata changes
 # independently, so cache only the date dictionary, never the book.
@@ -528,7 +534,7 @@ func _daily_book(id: String,book: Dictionary) -> String:
 
 # Split large containers only at safe JSON boundaries. Unknown dictionary
 # key types and packed arrays use Godot's own serializer without conversion.
-func _emit_value(value: Variant, depth: int, route: int=0) -> void:
+func _emit_value(value: Variant, depth: int, route: int=0, frozen: bool=false) -> void:
 	if not _ok: return
 	if value is CapturedRows:
 		_emit_captured(value)
@@ -556,6 +562,14 @@ func _emit_value(value: Variant, depth: int, route: int=0) -> void:
 			if i>0: _append(",")
 			var key: String=keys[i]
 			_append(JSON.stringify(key,"",true,true)+":")
+			# The first checkpoint after a load has no reusable frames yet.
+			# Only certified immutable maps enter the bounded row workers.
+			if frozen and key=="maps" and value[key] is Array and value[key].is_read_only() and value[key].size()>=LARGE_ROWS:
+				_lanes=_exit_lanes
+				_emit_table("",value[key])
+				_drain_packs()
+				_lanes=1
+				continue
 			if route==4 and value[key] is Dictionary:
 				_append(_daily_book(key,value[key]))
 				continue

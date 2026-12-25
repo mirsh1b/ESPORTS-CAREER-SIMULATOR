@@ -12,7 +12,7 @@
 
 Основные имена файлов новых выпусков: `ESPORTS-CAREER-SIMULATOR-Launcher.exe` и `ESPORTS-CAREER-SIMULATOR.exe`. Игровой браузер использует адрес `esports-career-simulator.local` (внутриигровой адрес, не публичный домен).
 
-Старые карьеры остаются в `%APPDATA%\Godot\app_userdata\From FACEIT to Legend\careers`. Переименовывать папку не нужно. Если при переносе из NEXT ROUND слот занят, копия старой карьеры сохраняется отдельно в `recovered-careers`.
+Старые карьеры остаются в `%APPDATA%\Godot\app_userdata\From FACEIT to Legend\careers`. Переименовывать папку не нужно. Если при переносе из прежнего каталога данных `NEXT ROUND` слот занят, копия старой карьеры сохраняется отдельно в `recovered-careers`.
 
 ## 🌍 Мир, который живёт без тебя
 

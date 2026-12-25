@@ -1,4 +1,4 @@
-# NEXT ROUND UI update 03 — approved concepts 09–12, 26–27, 30, 32
+# ESPORTS CAREER SIMULATOR UI update 03 — approved concepts 09–12, 26–27, 30, 32
 
 2026-12-11. The owner set these designs to highest priority. Changes are based on current main, retaining the native platform navigation and existing state/callbacks. The seven reapproved service designs (15, 17, 18, 20, 21, 22, 23) were already integrated in c1a1e774 and a2b07d9f; their UI blobs were present at the start of this pass. They are not duplicated.
 

@@ -1,4 +1,4 @@
-# NEXT ROUND — communication platform / identity & moderation
+# ESPORTS CAREER SIMULATOR — communication platform / identity & moderation
 
 Status: design proposal; no runtime changes. UI variant must be chosen before implementation. This document is a coordination contract, not an assertion that the feature is already implemented.
 

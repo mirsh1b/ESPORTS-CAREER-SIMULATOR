@@ -1,4 +1,4 @@
-# NEXT ROUND — обязательные правила для ИИ-разработчиков
+# ESPORTS CAREER SIMULATOR — обязательные правила для ИИ-разработчиков
 
 До любых правок прочитайте [AGENTS.md](../AGENTS.md), [DESIGN_SYSTEM.md](../DESIGN_SYSTEM.md) и [SIMULATION_RULES.md](../SIMULATION_RULES.md).
 

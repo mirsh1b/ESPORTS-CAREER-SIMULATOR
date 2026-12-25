@@ -1,4 +1,4 @@
-# NEXT ROUND
+# ESPORTS CAREER SIMULATOR
 
 Обязательные инструкции владельца: [AGENTS.md](AGENTS.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md), [SIMULATION_RULES.md](SIMULATION_RULES.md). Прочитайте их до изменений.
 

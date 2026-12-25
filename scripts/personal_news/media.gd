@@ -364,7 +364,7 @@ static func _thumb(ui,row: Dictionary,dimensions: Vector2) -> Control:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_theme_stylebox_override("panel",Desk.box(Desk.WELL,Desk.LINE,0,0,8))
 	var glyphs := {"MATCH":"CS","NPC_MATCH":"CS","RIVAL":"VS","MAIL":"@","DM":"DM","TRANSFER":"↔","CUP":"★","YEAR":"#","MUSEUM":"★","CS_UPDATE":"CS","PRO_RECORD":"PRO","DM_RECORD":"DM","AIM_RECORD":"AIM","AIM_MONTH":"★"}
-	var glyph: Label = ui._label(str(glyphs.get(row["source"],"NR")),18,_news_color(row),true)
+	var glyph: Label = ui._label(str(glyphs.get(row["source"],"ECS")),18,_news_color(row),true)
 	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	panel.add_child(glyph)

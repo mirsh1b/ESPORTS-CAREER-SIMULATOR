@@ -1,8 +1,8 @@
-# NEXT ROUND facepack
+# ESPORTS CAREER SIMULATOR facepack
 Optional portraits are read from `user://facepack/npc_ID.webp`, or bundled `res://assets/facepack/npc_ID.webp` when present. User files take priority. No online requests occur in the game. Restart after changing the pack. Existing SVG art remains the fallback; alternate accounts do not resolve to their owner's portrait.
 
-Windows: `%APPDATA%/Godot/app_userdata/NEXT ROUND/facepack`.
-Linux: `~/.local/share/godot/app_userdata/NEXT ROUND/facepack` (unless XDG_DATA_HOME overrides it).
+Windows: `%APPDATA%/Godot/app_userdata/From FACEIT to Legend/facepack`.
+Linux: `~/.local/share/godot/app_userdata/From FACEIT to Legend/facepack` (unless XDG_DATA_HOME overrides it). The existing storage-directory name is intentionally retained for save and facepack compatibility; do not rename it.
 
 Install Python Pillow, then run from the project root:
 ```

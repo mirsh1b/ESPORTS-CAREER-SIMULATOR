@@ -30,7 +30,7 @@ for i,(ident,url,box,author,license_name,license_url,page) in enumerate(SOURCES)
         except (OSError, ValueError):
             valid = False
     if not valid:
-        req=Request(url,headers={"User-Agent":"NextRoundGame/1.0 (licensed avatar asset import; github.com/mirsh1b/streamer)"})
+        req=Request(url,headers={"User-Agent":"EsportsCareerSimulator/1.0 (licensed avatar asset import; github.com/mirsh1b/ESPORTS-CAREER-SIMULATOR)"})
         for attempt in range(3):
             try:
                 with urlopen(req, timeout=60) as response:

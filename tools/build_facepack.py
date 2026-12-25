@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 ROOT = Path(__file__).resolve().parents[1]
-AGENT = "NextRoundPersonalFacepack/1.0 (Wikimedia Commons licensed portrait import)"
+AGENT = "EsportsCareerSimulatorPersonalFacepack/1.0 (Wikimedia Commons licensed portrait import)"
 
 def fetch(url, limit):
     request = urllib.request.Request(url, headers={"User-Agent": AGENT})

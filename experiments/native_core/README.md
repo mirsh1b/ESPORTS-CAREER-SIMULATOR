@@ -1,4 +1,4 @@
-# NEXT ROUND: native simulation kernels
+# ESPORTS CAREER SIMULATOR: native simulation kernels
 
 The two shipping GDExtensions use the official Godot 4.8 x86-64 ABI (`4.8.stable.official.6b1d9928d`), strict IEEE floating-point operations and the same Godot RandomNumberGenerator as the script engine.
 

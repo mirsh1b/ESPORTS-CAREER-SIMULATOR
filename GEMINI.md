@@ -1,4 +1,4 @@
-# NEXT ROUND
+# ESPORTS CAREER SIMULATOR
 
 Перед работой прочитайте AGENTS.md, DESIGN_SYSTEM.md и SIMULATION_RULES.md.
 

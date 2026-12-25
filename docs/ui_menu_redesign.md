@@ -1,4 +1,4 @@
-# From FACEIT to Legend — launch menu redesign 01–05
+# ESPORTS CAREER SIMULATOR — launch menu redesign 01–05
 
 Scope: approved main menu, career slots, settings, character creation, and world-creation overlay. The new scene script extends the previous menu presentation and preserves the existing boot safeguards, save-slot API, callbacks, localization, settings persistence, nickname validation, role choice, portrait gallery and generation task. The slot count is read from SaveManager and the history choices from WorldTask.DAY_OPTIONS. No economy, simulation, results, save format or progression changes.
 

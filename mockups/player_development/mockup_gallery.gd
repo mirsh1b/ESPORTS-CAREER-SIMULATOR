@@ -160,8 +160,8 @@ func _topbar(parent: Control) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	shell.add_child(row)
 
-	row.add_child(_label("NR", 22, LIME, true))
-	row.add_child(_label("NEXT ROUND", 14, INK, true))
+	row.add_child(_label("ECS", 22, LIME, true))
+	row.add_child(_label("ESPORTS CAREER SIMULATOR", 14, INK, true))
 	_vdivider(row, Color("#365163"), 27)
 
 	for item in ["ГЛАВНАЯ", "КАРЬЕРА", "ИГРОКИ", "КОМАНДА", "ТУРНИРЫ"]:

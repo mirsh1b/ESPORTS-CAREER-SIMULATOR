@@ -5,7 +5,7 @@ func player(n: String,e: int,l: int,role: String,age: int,kda: String,adr: int,r
 func _ready() -> void:
 	var bg := ColorRect.new(); bg.color=View.BG; add_child(bg); bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var root := VBoxContainer.new(); add_child(root); root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bar := Label.new(); bar.text="  From FACEIT to Legend   /   НАТИВНЫЙ МАКЕТ GODOT · ДЕМО-ДАННЫЕ"; bar.add_theme_font_size_override("font_size",14); bar.add_theme_color_override("font_color",View.MUTED); root.add_child(bar)
+	var bar := Label.new(); bar.text="  ESPORTS CAREER SIMULATOR   /   НАТИВНЫЙ МАКЕТ GODOT · ДЕМО-ДАННЫЕ"; bar.add_theme_font_size_override("font_size",14); bar.add_theme_color_override("font_color",View.MUTED); root.add_child(bar)
 	var view := View.new(); view.demo=true; view.size_flags_vertical=Control.SIZE_EXPAND_FILL; root.add_child(view)
 	var a := [player("XANTARES",3870,18,"RIFLER",31,"22/14/5",103,1.34,1),player("ultimate",3721,18,"AWP",23,"17/16/6",85,1.08,2),player("NertZ",3373,16,"SUPPORT",27,"15/17/5",67,0.96,3),player("siuhy",3705,17,"IGL",24,"11/15/8",61,1.04,4),player("HollowRelay",3182,15,"ENTRY",40,"8/20/2",30,0.43,5)]
 	var b := [player("Spinx",3790,18,"RIFLER",26,"18/11/7",91,1.39,6),player("torzsi",3745,18,"AWP",24,"21/12/10",110,1.52,7),player("NBK-",3381,16,"SUPPORT",32,"16/15/4",64,1.11,8),player("kisserek",2957,14,"ENTRY",23,"12/17/2",49,0.71,9),player("headtr1ck",3017,15,"IGL",22,"11/15/7",63,0.94,10)]

@@ -10,6 +10,12 @@ const BLUE := Color("#74a8ff")
 const GREEN := Color("#56f5c5")
 const AMBER := Color("#ffc18c")
 const RED := Color("#ff9a9d")
+const MODAL_GROUP := &"nr_career_modals"
+const MODAL_LAYER := 120
+# Only compare live modals in the same viewport. A new presentation, not node
+# creation order, owns the focus. The OS exit negotiation always stays above
+# an ordinary dialog without resolving or discarding its pending decision.
+static var _presentation_counter := 0
 
 signal confirmed
 signal canceled
@@ -34,11 +40,14 @@ var _safe_button: Button
 var _focus_buttons: Array[Button]=[]
 var _previous_focus: WeakRef
 var _layout_pending := false
+var _presentation_order := 0
+var _modal_input_owner := false
 
 func _ready() -> void:
-	layer=120
+	layer=MODAL_LAYER
 	process_mode=Node.PROCESS_MODE_ALWAYS
 	hide()
+	add_to_group(MODAL_GROUP)
 	_screen=Control.new()
 	_screen.name="ModalScreen"
 	add_child(_screen)
@@ -119,7 +128,7 @@ func popup_centered(_legacy_size: Vector2i=Vector2i.ZERO) -> void:
 	_previous_focus=weakref(old) if is_instance_valid(old) else null
 	show()
 	_layout()
-	_focus_safe.call_deferred()
+	_focus_if_owner.call_deferred()
 	if Motion.enabled_in_tree(get_parent()): Motion.reveal(_panel,0.12,0.86)
 
 func _schedule_layout() -> void:
@@ -141,10 +150,54 @@ func _center_panel() -> void:
 	if not is_instance_valid(_screen) or not is_instance_valid(_panel): return
 	_panel.position=Vector2(maxf(0,(_screen.size.x-_panel.size.x)*0.5),maxf(0,(_screen.size.y-_panel.size.y)*0.5))
 
+# Every visible CareerModal used to own input/focus independently. Two such
+# dialogs would keep grabbing each other's focus, and Escape could hit the one
+# behind the visible exit dialog. A shared, viewport-local stack is purely UI:
+# the lower dialog remains visible, and no confirm/cancel callback is invoked.
+func _ordered_modals(excluding: Node=null) -> Array[Node]:
+	var result: Array[Node]=[]
+	if not is_inside_tree(): return result
+	var viewport:=get_viewport()
+	for node in get_tree().get_nodes_in_group(MODAL_GROUP):
+		if node==excluding or not is_instance_valid(node) or not node.is_inside_tree() or node.is_queued_for_deletion(): continue
+		if node.get_viewport()!=viewport or not bool(node.get("visible")): continue
+		result.append(node)
+	result.sort_custom(func(a: Node,b: Node) -> bool:
+		var ap:=a.name==&"ExitDialog"
+		var bp:=b.name==&"ExitDialog"
+		if ap!=bp: return not ap
+		return int(a.get("_presentation_order"))<int(b.get("_presentation_order")))
+	return result
+
+func _owns_modal_input() -> bool:
+	return _modal_input_owner and visible and is_inside_tree() and not is_queued_for_deletion()
+
+func _set_modal_input_owner(value: bool) -> void:
+	var gained:=value and not _modal_input_owner
+	_modal_input_owner=value
+	set_process_input(value)
+	set_process_unhandled_input(value)
+	if gained: _focus_if_owner.call_deferred()
+
+func _refresh_modal_stack(excluding: Node=null) -> void:
+	if not is_inside_tree(): return
+	var stack:=_ordered_modals(excluding)
+	var top: Node=stack.back() if not stack.is_empty() else null
+	for i in range(stack.size()):
+		(stack[i] as CanvasLayer).layer=MODAL_LAYER+i
+	# Relinquish ownership before enabling the new top. This also handles a
+	# reused dialog, a dismissed dialog underneath one, and direct queue_free.
+	for node in get_tree().get_nodes_in_group(MODAL_GROUP):
+		if not is_instance_valid(node) or not node.is_inside_tree() or node.get_viewport()!=get_viewport(): continue
+		if node!=top: node.call("_set_modal_input_owner",false)
+	if top!=null: top.call("_set_modal_input_owner",true)
+
 func _on_visibility() -> void:
 	if is_instance_valid(_screen): _screen.visible=visible
-	set_process_input(visible)
-	set_process_unhandled_input(visible)
+	if visible:
+		_presentation_counter+=1
+		_presentation_order=_presentation_counter
+	_refresh_modal_stack()
 	if not visible:
 		if is_instance_valid(_panel): Motion.reset(_panel)
 		if _previous_focus!=null:
@@ -152,23 +205,43 @@ func _on_visibility() -> void:
 			_previous_focus=null
 			if is_instance_valid(old) and old is Control: _restore_focus.call_deferred(weakref(old))
 
+func _exit_tree() -> void:
+	# A modal can be freed by its owner while visible, without hide().
+	_set_modal_input_owner(false)
+	_refresh_modal_stack(self)
+
 func _restore_focus(previous: WeakRef) -> void:
 	var old := previous.get_ref() as Control
 	if not is_instance_valid(old) or not old.is_visible_in_tree() or not is_inside_tree(): return
+	var stack:=_ordered_modals()
+	if not stack.is_empty():
+		# Resume the exact focused control of the newly exposed modal only.
+		# Never restore background/lower focus through a different modal.
+		var top_screen:=stack.back().get("_screen") as Control
+		if is_instance_valid(top_screen) and top_screen.is_ancestor_of(old): old.grab_focus()
+		return
 	var focused := get_viewport().gui_get_focus_owner()
 	if focused==null or (_screen!=null and _screen.is_ancestor_of(focused)): old.grab_focus()
 
 func _on_focus_changed(control: Control) -> void:
-	if visible and is_instance_valid(control) and not _screen.is_ancestor_of(control):
-		_focus_safe.call_deferred()
+	if _owns_modal_input() and is_instance_valid(control) and not _screen.is_ancestor_of(control):
+		_focus_if_owner.call_deferred()
+
+func _focus_if_owner() -> void:
+	if _owns_modal_input(): _focus_safe()
 
 func _focus_safe() -> void:
-	if not visible or not close_allowed: return
-	if is_instance_valid(_safe_button) and _safe_button.is_visible_in_tree() and not _safe_button.disabled:
+	if not _owns_modal_input(): return
+	if close_allowed and is_instance_valid(_safe_button) and _safe_button.is_visible_in_tree() and not _safe_button.disabled:
 		_safe_button.grab_focus()
+	else:
+		# No eligible default (e.g. a protected operation) must not leave a
+		# hidden background decision reachable with Enter or Space.
+		var focus:=get_viewport().gui_get_focus_owner()
+		if is_instance_valid(focus) and not _screen.is_ancestor_of(focus): focus.release_focus()
 
 func _input(event: InputEvent) -> void:
-	if not visible: return
+	if not _owns_modal_input(): return
 	if event.is_action_pressed("ui_cancel"):
 		get_viewport().set_input_as_handled()
 		if close_allowed: _cancel()
@@ -186,7 +259,7 @@ func _input(event: InputEvent) -> void:
 		available[next].grab_focus()
 
 func _unhandled_input(_event: InputEvent) -> void:
-	if visible: get_viewport().set_input_as_handled()
+	if _owns_modal_input(): get_viewport().set_input_as_handled()
 
 func _confirm() -> void:
 	if not visible or not close_allowed: return

@@ -103,8 +103,20 @@ static func build(ui) -> void:
 	back.name = "FaceitSeasonBack"
 	back.disabled = ui.match_busy or ui.activity_busy
 	if back.disabled: back.tooltip_text = "Возврат доступен после завершения матча или занятия"
-	Design.heading(ui.page_container, back)
-	ui._section_bar("FACEIT_SEASON_VIEW",[["TOP","Топ-200","Топ-200"],["MINE","Мой результат","Мой результат"],["ARCHIVE","Архив","Архив"]],"TOP")
+	# The fixed section bar sits outside the page's scroll margin. Match the
+	# same logical-pixel inset so heading, tabs and board align exactly.
+	var header_margin:=MarginContainer.new()
+	header_margin.add_theme_constant_override("margin_left",44)
+	header_margin.add_theme_constant_override("margin_right",31)
+	header_margin.add_theme_constant_override("margin_top",10)
+	ui.fixed_page_bar.add_child(header_margin)
+	Design.heading(header_margin, back)
+	var tabs: HFlowContainer=ui._section_bar("FACEIT_SEASON_VIEW",[["TOP","Топ-200","Топ-200"],["MINE","Мой результат","Мой результат"],["ARCHIVE","Архив","Архив"]],"TOP")
+	var tab_margin:=MarginContainer.new()
+	tab_margin.add_theme_constant_override("margin_left",44)
+	tab_margin.add_theme_constant_override("margin_right",31)
+	ui.fixed_page_bar.add_child(tab_margin)
+	tabs.reparent(tab_margin)
 	var top_page: VBoxContainer=ui._section_content("TOP")
 	var own_page: VBoxContainer=ui._section_content("MINE")
 	var archive_page: VBoxContainer=ui._section_content("ARCHIVE")
@@ -190,6 +202,9 @@ static func build(ui) -> void:
 	_result(ui, own_page, personal, number, number == current)
 	_archive(ui, archive_page, Rules.sync_season(c)["archive"])
 	ui._finish_sections("TOP")
+	Design.tabs(tabs)
+	for tab in tabs.get_children():
+		if tab is Button: tab.pressed.connect(func(): Design.tabs(tabs))
 
 static func _result(ui, parent: Control, personal: Dictionary, number: int, live: bool) -> void:
 	var mine := Design.column(Design.frame(parent, Design.PANEL, 18, 14), 12)

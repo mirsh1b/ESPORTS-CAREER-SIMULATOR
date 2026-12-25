@@ -158,7 +158,7 @@ func _apply_page_theme(page_id: String) -> void:
 		scene.page_scroll.theme = desired
 	if scene.faceit_workspace:
 		var panel_style: StyleBox = scene.page_scroll.get_theme_stylebox("panel")
-		var bg:=Color("#111113") if page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view") else State.FaceitPortal.BG
+		var bg:=Color("#111113") if page_id in ["FACEIT_SEASON","LADDER"] or (page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")) else State.FaceitPortal.BG
 		if not panel_style is StyleBoxFlat or panel_style.bg_color != bg or not scene.page_scroll.has_theme_stylebox_override("panel"):
 			scene.page_scroll.add_theme_stylebox_override("panel",scene._make_style(bg,bg,0))
 	elif State.CyberDesign.WORKSPACES.has(page_id):
@@ -184,8 +184,9 @@ func _sync_faceit_shell() -> void:
 		scene.faceit_sidebar.theme = State.FaceitPortal.platform_theme()
 		scene.faceit_top.theme = State.FaceitPortal.platform_theme()
 	var history: bool=scene.faceit_workspace and scene.active_page=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")
-	var faceit_bg:=Color("#111113") if history else State.FaceitPalette.FACEIT_BG
-	var shell_skin_key := "faceit_history_b" if history else ("faceit" if scene.faceit_workspace else ("hltv" if hltv else "career"))
+	var leaderboard:bool=scene.faceit_workspace and scene.active_page in ["FACEIT_SEASON","LADDER"]
+	var faceit_bg:=Color("#111113") if history or leaderboard else State.FaceitPalette.FACEIT_BG
+	var shell_skin_key := "faceit_leaderboards" if leaderboard else ("faceit_history_b" if history else ("faceit" if scene.faceit_workspace else ("hltv" if hltv else "career")))
 	if str(scene.get_meta("applied_shell_skin",""))==shell_skin_key:
 		scene.shell_background.color = faceit_bg if scene.faceit_workspace else State.CyberDesign.BG
 		return
@@ -194,15 +195,16 @@ func _sync_faceit_shell() -> void:
 	if is_instance_valid(time_panel):
 		# Keep workspace fonts; BrowserShell owns the colors of the persistent clock.
 		time_panel.theme = State.FaceitPortal.platform_theme() if scene.faceit_workspace else State.CyberDesign.page_theme()
-	scene.shell_sidebar.custom_minimum_size.x = 222 if scene.faceit_workspace else (220 if hltv else 210)
+	scene.shell_sidebar.custom_minimum_size.x = 205 if leaderboard else (222 if scene.faceit_workspace else (220 if hltv else 210))
 	scene.shell_background.color = faceit_bg if scene.faceit_workspace else State.CyberDesign.BG
-	scene.shell_sidebar.add_theme_stylebox_override("panel",scene._make_style(State.FaceitPalette.FACEIT_BG,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#202b35") if hltv else Color("#0d1626"),Color("#394957") if hltv else Color("#2a394f"),0))
-	scene.shell_topbar.custom_minimum_size.y=58 if history else 34
+	scene.shell_sidebar.add_theme_stylebox_override("panel",scene._make_style(Color("#151517"),Color("#2d3036"),0) if leaderboard else (scene._make_style(State.FaceitPalette.FACEIT_BG,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#202b35") if hltv else Color("#0d1626"),Color("#394957") if hltv else Color("#2a394f"),0)))
+	scene.shell_topbar.custom_minimum_size.y=80 if leaderboard else (58 if history else 34)
 	var margin:=scene.faceit_top.get_parent() as MarginContainer
 	if is_instance_valid(margin):
-		for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,28 if history else 14)
-		for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,10 if history else 5)
-	scene.shell_topbar.add_theme_stylebox_override("panel",scene._make_style(Color("#141416"),Color("#2d3036"),0) if history else (scene._make_style(State.FaceitPalette.FACEIT_PANEL,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#34485b") if hltv else Color("#111b2b"),Color("#394957") if hltv else Color("#2a394f"),0)))
+		margin.add_theme_constant_override("margin_left",44 if leaderboard else (28 if history else 14))
+		margin.add_theme_constant_override("margin_right",31 if leaderboard else (28 if history else 14))
+		for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,15 if leaderboard else (10 if history else 5))
+	scene.shell_topbar.add_theme_stylebox_override("panel",scene._make_style(Color("#151517"),Color("#2d3036"),0) if leaderboard else (scene._make_style(Color("#141416"),Color("#2d3036"),0) if history else (scene._make_style(State.FaceitPalette.FACEIT_PANEL,State.FaceitPalette.FACEIT_LINE,0) if scene.faceit_workspace else scene._make_style(Color("#34485b") if hltv else Color("#111b2b"),Color("#394957") if hltv else Color("#2a394f"),0))))
 
 func _open_career_page(page_id: String) -> void:
 	if scene.planner_running:

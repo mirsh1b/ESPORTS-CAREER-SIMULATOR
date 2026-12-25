@@ -166,7 +166,13 @@ func _run() -> void:
 					await press("PageSection_"+section)
 					await measure("market-"+section.to_lower(),true)
 			if page=="STATS":
-				for section in ["ELO_TREND","DETAILS","RECORDS","MAPS","ARCHIVE","LAST"]:
+				var stats_sections: Array=["DETAILS","MAPS","RECORDS","LAST"] if game.faceit_workspace else ["DETAILS","RECORDS","MAPS","ARCHIVE","LAST"]
+				if game.faceit_workspace:
+					assert(not game.page_section_buttons.has("ELO_TREND"))
+					assert(game.page_container.find_child("FaceitEloGraph",true,false)!=null)
+					for period in [10,30,0]:
+						assert(game.page_container.find_child("FaceitEloPeriod%d"%period,true,false)!=null)
+				for section in stats_sections:
 					await press("PageSection_"+section)
 					await measure("stats-"+section.to_lower())
 				await press("PageSection_SUMMARY")

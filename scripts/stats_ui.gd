@@ -2,6 +2,8 @@ extends "res://scripts/stats_ui/kit.gd"
 
 const Archive = preload("res://scripts/stats_ui/archive.gd")
 const Ladder = preload("res://scripts/stats_ui/ladder.gd")
+const FaceitCore = preload("res://scripts/stats_ui/faceit_core.gd")
+const FaceitChrome = preload("res://scripts/stats_ui/faceit_stats_chrome.gd")
 
 const ArchiveTrend = Archive.ArchiveTrend
 const ArchiveColumns = Archive.ArchiveColumns
@@ -9,6 +11,9 @@ const ArchiveColumns = Archive.ArchiveColumns
 static func build_stats(ui) -> void:
 	var career: Dictionary = ui.career
 	var totals := Stats.safe_stats(career.get("stats_totals", {}))
+	if ui.faceit_workspace:
+		_build_faceit_stats(ui,career,totals)
+		return
 	var n := int(totals["matches"])
 	var rounds := int(totals["rounds"])
 	var kills := int(totals["kills"])
@@ -16,39 +21,27 @@ static func build_stats(ui) -> void:
 	var assists := int(totals["assists"])
 	var played := int(career["matches"])
 	var wins := int(career["wins"])
-	if not ui.faceit_workspace:
-		ui._add_page_header("CAREER / PERFORMANCE LAB","Know your game.",ui._t("Personal performance comes from simulated round events. Detailed data covers %d of %d career matches; legacy results are not invented.")%[n,played])
+	ui._add_page_header("CAREER / PERFORMANCE LAB","Know your game.",ui._t("Personal performance comes from simulated round events. Detailed data covers %d of %d career matches; legacy results are not invented.")%[n,played])
 	var tabs: Array=[["SUMMARY","Обзор","Overview"],["DETAILS","Показатели","Performance"],["RECORDS","Рекорды","Records"],["MAPS","Карты","Maps"]]
-	if ui.faceit_workspace: tabs.insert(1,["ELO_TREND","Динамика ELO","ELO trend"])
-	else: tabs.append(["ARCHIVE","Матчи","Matches"])
+	tabs.append(["ARCHIVE","Матчи","Matches"])
 	tabs.append(["LAST","Последний матч","Last match"])
 	ui._section_bar("PERSONAL_STATS",tabs,"SUMMARY")
 	var summary: VBoxContainer=ui._section_content("SUMMARY")
 	var detail: VBoxContainer=ui._section_content("DETAILS")
 	var records: VBoxContainer=ui._section_content("RECORDS")
 	var map_page: VBoxContainer=ui._section_content("MAPS")
-	var archive_page: VBoxContainer=ui._section_content("ARCHIVE") if not ui.faceit_workspace else null
+	var archive_page: VBoxContainer=ui._section_content("ARCHIVE")
 	var last_page: VBoxContainer=ui._section_content("LAST")
-	if ui.faceit_workspace:
-		var trend: VBoxContainer = ui._card(ui._section_content("ELO_TREND"), "ELO HISTORY", "LAST 50 TRACKED MATCHES", 0)
-		var graph := EloGraph.new()
-		graph.language = ui.ui_language
-		trend.add_child(graph)
-		graph.set_values(career.get("match_archive", []))
-		graph.custom_minimum_size.y=258 if graph.values.size()>=2 else 90
-	if ui.faceit_workspace:
-		Ladder._faceit_stats_overview(ui,summary,career,totals)
-	else:
-		var overview := _grid(summary, 4 if Design.width(ui)>=740.0 else 2)
-		_metric(ui, overview, "ELO", str(int(career["elo"])), "Current ladder rating")
-		_metric(ui, overview, "PEAK ELO", str(maxi(int(career["elo"]), int(career.get("peak_elo", 650)))), "Highest recorded")
-		_metric(ui, overview, "MATCHES", str(played), "%dW / %dL" % [wins, int(career["losses"])])
-		var known_results:=wins+int(career["losses"])
-		_metric(ui, overview, "WIN RATE", Stats.percent(wins, known_results), "Known results: %d / %d" % [known_results,played])
-		_metric(ui, overview, "CAREER RATING", Stats.ratio(float(totals["rating_sum"]), n), "Все версии рейтинга")
-		_metric(ui, overview, "K/D", Stats.ratio(kills, deaths), "Kills per death")
-		_metric(ui, overview, "ADR", Stats.ratio(float(totals["damage"]), rounds), "Simulated damage / round")
-		_metric(ui, overview, "HEADSHOTS", Stats.percent(float(totals["headshots"]), kills), "Share of kills")
+	var overview := _grid(summary, 4 if Design.width(ui)>=740.0 else 2)
+	_metric(ui, overview, "ELO", str(int(career["elo"])), "Current ladder rating")
+	_metric(ui, overview, "PEAK ELO", str(maxi(int(career["elo"]), int(career.get("peak_elo", 650)))), "Highest recorded")
+	_metric(ui, overview, "MATCHES", str(played), "%dW / %dL" % [wins, int(career["losses"])])
+	var known_results:=wins+int(career["losses"])
+	_metric(ui, overview, "WIN RATE", Stats.percent(wins, known_results), "Known results: %d / %d" % [known_results,played])
+	_metric(ui, overview, "CAREER RATING", Stats.ratio(float(totals["rating_sum"]), n), "Все версии рейтинга")
+	_metric(ui, overview, "K/D", Stats.ratio(kills, deaths), "Kills per death")
+	_metric(ui, overview, "ADR", Stats.ratio(float(totals["damage"]), rounds), "Simulated damage / round")
+	_metric(ui, overview, "HEADSHOTS", Stats.percent(float(totals["headshots"]), kills), "Share of kills")
 	var cards := _grid(detail, 4 if Design.width(ui)>=740.0 else 2)
 	_metric(ui, cards, "KILLS", str(kills), "Personal eliminations")
 	_metric(ui, cards, "DEATHS", str(deaths), "Personal deaths")
@@ -96,47 +89,30 @@ static func build_stats(ui) -> void:
 	if missing_board:
 		ui._card(last_page,"Нет полной таблицы последнего матча","Здесь появится статистика всех десяти игроков после матча с сохранённым отчётом.",0)
 	ui._finish_sections("SUMMARY")
-	if ui.faceit_workspace:
-		var sections: Array[Control]=[detail,records,map_page,ui.page_sections["ELO_TREND"]]
-		if missing_board: sections.append(last_page)
-		_recent_context(ui,sections)
 
-# One shared set of real match links for the shorter statistics tabs. Avoid
-# rebuilding the archive on each switch or adding anything to a full report.
-static func _recent_context(ui,sections: Array[Control]) -> void:
-	var context:=HFlowContainer.new()
-	context.name="StatsRecentContext"
-	context.add_theme_constant_override("h_separation",10)
-	context.add_theme_constant_override("v_separation",10)
-	ui.page_container.add_child(context)
-	var refresh:=func():
-		if not is_instance_valid(context) or not context.is_inside_tree(): return
-		context.visible=sections.any(func(section: Control): return is_instance_valid(section) and section.visible)
-		if not context.visible or context.get_child_count()>0: return
-		var history: Variant=ui.career.get("faceit_history",[])
-		if not history is Array or history.is_empty():
-			preload("res://scripts/faceit_profile_hud.gd").first_match(ui,context,false)
-			return
-		var profile:={"id":"you","name":StatisticsAccounts.nickname(ui.career),"history":history,"matches":ui.career.get("matches",0)}
-		var left:=VBoxContainer.new()
-		var right:=VBoxContainer.new()
-		for col in [left,right]:
-			col.custom_minimum_size.x=600
-			col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			context.add_child(col)
-		var resolved: Dictionary={}
-		const Portal=preload("res://scripts/faceit_portal.gd")
-		var chart:=Portal.ProfileHUD.performance(ui,left,profile,resolved)
-		Portal._history_list(ui,right,profile,true,chart,resolved)
-		Layout.stabilize_layout(context)
-	for section in sections: section.visibility_changed.connect(refresh)
-	refresh.call()
+static func _build_faceit_stats(ui,c: Dictionary,totals: Dictionary) -> void:
+	FaceitChrome.mount(ui,totals)
+	var tabs: Array=[["SUMMARY","Обзор","Overview"],["DETAILS","Показатели","Performance"],["MAPS","Карты","Maps"],["RECORDS","Рекорды","Records"],["LAST","Последний матч","Last match"]]
+	var bar: HFlowContainer=ui._section_bar("PERSONAL_STATS",tabs,"SUMMARY")
+	FaceitChrome.tabs(ui,bar)
+	var summary: VBoxContainer=ui._section_content("SUMMARY")
+	var detail: VBoxContainer=ui._section_content("DETAILS")
+	var map_page: VBoxContainer=ui._section_content("MAPS")
+	var records: VBoxContainer=ui._section_content("RECORDS")
+	var last_page: VBoxContainer=ui._section_content("LAST")
+	FaceitCore.overview(ui,summary,c,totals)
+	FaceitCore.metrics(ui,detail,c,totals)
+	FaceitCore.records(ui,records,c,totals)
+	load("res://scripts/stats_ui/faceit_maps.gd").build(ui,map_page,c,totals)
+	load("res://scripts/stats_ui/faceit_last_match.gd").build(ui,last_page,c)
+	ui._finish_sections("SUMMARY")
+	FaceitChrome.finish(ui)
 
 static func build_ladder(ui) -> void:
 	Ladder.build_ladder(ui)
 
 static func _faceit_stats_overview(ui,parent: Control,career: Dictionary,t: Dictionary) -> void:
-	Ladder._faceit_stats_overview(ui, parent, career, t)
+	FaceitCore.overview(ui, parent, career, t)
 
 static func build_match_archive(ui,parent: Control,return_page: String="STATS") -> int:
 	return Archive.build_match_archive(ui, parent, return_page)

@@ -343,6 +343,11 @@ static func _sample(row: Variant) -> Array:
 		for i in SCHEMAS.size():
 			var keys: Array=SCHEMAS[i]
 			if row.size()!=keys.size() or not row.has_all(keys): continue
+			# The common encounter tuples have a fixed layout. Build them in
+			# one allocation instead of growing an array for every field.
+			if is_same(keys,FULL): return [i,row.day,row.event,row.headshots,row.kills,row.map,row.rating,row.rating_model_version,row.role]
+			if is_same(keys,SHORT): return [i,row.day,row.event,row.map,row.rating,row.rating_model_version,row.role]
+			if is_same(keys,REPLY): return [i,row.day,row.event,row.kind]
 			var sample: Array=[i]
 			for k in keys: sample.append(row[k])
 			return sample
@@ -357,7 +362,7 @@ static func _memory(value: Variant) -> Array:
 	for date in value.days:
 		var row: Variant=value.days[date]
 		var event: Variant=row.get("event") if row is Dictionary else null
-		if event is String and not event.is_empty() and events.has(event) and events[event]==row:
+		if event is String and not event.is_empty() and events.has(event) and (is_same(events[event],row) or events[event]==row):
 			days[date]=event
 		else:
 			days[date]=_sample(row)

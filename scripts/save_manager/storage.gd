@@ -622,7 +622,9 @@ func _capture_exit_table(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: 
 				continue
 			helpers=0
 		var encoded:=Rows.encode(field,row)
-		probe=encoded.length()>=2048 and encoded.length()<=StreamCheckpoint.FRAME_CHARS*4
+		# Compact NPC rows often fall below 2 KiB even with dozens of
+		# history samples. Keep tiny rows and oversized outliers local.
+		probe=encoded.length()>=512 and encoded.length()<=StreamCheckpoint.FRAME_CHARS*4
 		for j in range(jobs.size()):
 			var pending: StreamCheckpoint.RowJob=jobs[j]
 			var index: int=i-jobs.size()+j

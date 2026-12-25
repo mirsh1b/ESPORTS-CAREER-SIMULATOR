@@ -282,7 +282,9 @@ func queue_settled_save(career: Dictionary,on_prepare: Callable=Callable(),can_c
 		await flush_queued_saves()
 		if not _capture_current(guard) or not _readable(career): return false
 	var pending_before:=_pending_social_snapshot
-	var source:=career.duplicate()
+	# Match the disk writer before checking eligibility. A StringName added
+	# during play must not force a full deep copy of a large career on exit.
+	var source:=StreamCheckpoint.string_root(career.duplicate())
 	guard["compact"]=StreamCheckpoint.compact_tables(source)
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	if StreamCheckpoint.eligible(source) and source.keys().all(func(k: Variant) -> bool: return k is String):

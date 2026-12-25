@@ -154,12 +154,19 @@ static func consider(round_data: Dictionary,report: Dictionary,tag: String,id: S
 	return mean>=1.0 and Vacancy.trial_shift(mean)>=shortfall
 
 static func stage(w: Dictionary,role: String,phase: String) -> void:
+	if phase=="SIGNED" and w.has("work"):
+		if not w.work.has("filled"): w.work["filled"]=[]
+		w.work.filled.append(role)
 	var line: Dictionary=w.get("work",{}).get("positions",{}).get(role,{})
 	if line.is_empty(): return
 	line["state"]=phase
 	if phase in ["SIGNED","RENEWED","RELEASED"]: line.erase("pending")
 
 static func publish(w: Dictionary,b: Dictionary) -> void:
+	var paid: Dictionary=w["work"].get("paid",{})
+	for role in w["work"].get("filled",[]): paid.erase(role)
+	if paid.is_empty(): b.erase(TRANSFERS)
+	else: b[TRANSFERS]=paid
 	var records: Dictionary=w["work"].get("positions",{})
 	if records.is_empty(): b.erase(Vacancy.SEARCH)
 	else: b[Vacancy.SEARCH]=records
@@ -178,3 +185,41 @@ static func public_round(b: Dictionary,row: Dictionary,day: int) -> Dictionary:
 	var repeated:=Vacancy._whole(data.get("repeat"))
 	if count<0 or count>3 or repeated<0 or repeated>count: return {}
 	return {"day":at,"count":count,"repeat":repeated,"state":str(data["state"])}
+
+# Paid transfers have a separate shortlist. A strong FACEIT streak can
+# attract attention but cannot confirm a move against professional opposition.
+const TRANSFERS:="club_transfer_watch_v1"
+
+static func transfer_round(w: Dictionary,b: Dictionary,position: Dictionary) -> Dictionary:
+	var work: Dictionary=w["work"]
+	if not work.has("paid"): work["paid"]={}
+	var desk:=begin({"day":w["day"],"work":{"positions":work["paid"]}},
+		{Vacancy.SEARCH:b.get(TRANSFERS,{})},position)
+	desk.line.state="FOLLOW"
+	return desk
+
+static func transfer_ready(desk: Dictionary,w: Dictionary,tag: String,id: String,tier: int) -> bool:
+	var work: Dictionary=w["work"]
+	if not work.has("shortlist"): work["shortlist"]={}
+	work["shortlist"][id]=true
+	var role:=str(desk.line.role)
+	var day:=int(w.day)
+	var key:=("scout/%s/%s/%d/%s"%[tag,role,int(desk.line.opened),id]).sha256_text()
+	var first:=Vacancy._whole(desk.older.get(key))
+	var known:=first>=int(desk.line.opened) and first<day and day-first<=21
+	desk.line.count+=1
+	desk.line.pending[key]=first if known else day
+	if not known: return false
+	desk.line.repeat+=1
+	if day-first<DAYS_BETWEEN: return false
+	var dates: Dictionary={}
+	var count:=0
+	var total:=0.0
+	for entry in w.official.get(id,[]):
+		var at:=int(entry[0])
+		if at<=first or at>day or entry[2]!=role or int(entry[4])<0: continue
+		dates[at]=true
+		count+=1
+		# A move up two divisions needs more than average performances.
+		total+=clampf(float(entry[1]),0.0,2.0)-0.07*maxi(0,tier-int(entry[4]))
+	return count>=3 and dates.size()>=2 and total/float(count)>=1.0

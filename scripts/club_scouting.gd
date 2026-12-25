@@ -79,7 +79,7 @@ static func observe(board: Dictionary,p: Dictionary,w: Dictionary) -> void:
 		row["confirmed_ranked"]=int(Review.report(w,p)["ranked"])
 	board["reports"][row["id"]]=row
 	for role in Roles.ROLES:
-		if not ClubRoles.qualified(p,role): continue
+		if not Review.role_seen(Review.report(w,p),role): continue
 		for tier in range(3):
 			var list: Array=board["boards"][str(tier)][role]
 			var item:=row.duplicate()

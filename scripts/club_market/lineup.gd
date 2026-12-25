@@ -1,5 +1,6 @@
 extends "res://scripts/club_market/common.gd"
 
+const Tryouts = preload("res://scripts/club_tryouts.gd")
 const Transfers = preload("res://scripts/club_market/transfers.gd")
 
 # Official club roles are selected by the coach, not renegotiated as in FACEIT.
@@ -73,20 +74,18 @@ static func free_agents(c: Dictionary,sort_by_skill: bool=true) -> Array:
 # One transient role index per market pass. Never store player objects
 # or the archive on a contract. The taken set follows signings within the pass.
 static func _consider_candidate(w: Dictionary,p: Dictionary,role: String="",from_pool: bool=false) -> void:
-	if float(p.get("skill",0.0))<45.0: return
 	var day:=int(w["day"])
 	if not from_pool and (Special.is_identity(str(p.get("id",""))) or Transfers._ac_excluded(p) or not pro_age_eligible(p,day) or not LinkConnections.npc_pro_linkable(p)): return
 	if Injuries.blocked(p,day): return
 	if p.has("debut_day") and int(p.get("career_life",{}).get("pro_maps",0))==0 and int(p.get("matches",0))<8: return
 	var keys: Array=Roles.ROLES if role.is_empty() else [role]
-	var evidence: Dictionary={}
+	var evidence:=Review.report(w,p)
 	for key in keys:
-		if not ClubRoles.qualified(p,key): continue
+		if not Review.role_seen(evidence,key): continue
 		# The full pool remains available to emergency cover. On a normal
 		# search, skip unconfirmed records once here, not for each club.
 		w["eligible"][key].append(p)
 		if not from_pool: continue
-		if evidence.is_empty(): evidence=Review.report(w,p)
 		if not w.has("observed") or int(evidence["samples"])<2: continue
 		var last:=int(evidence["performances"].get(key,{}).get("last",0))
 		if last>0 and day-last<=Vacancy.MAX_AGE: w["observed"][key].append(p)
@@ -107,15 +106,19 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 	var positioned:=not opening.is_empty() and not urgent and Review.Staff.STAFF.has(tag)
 	var cutoff:=minf(entry_floor,minimum) if positioned and entry_floor>=0.0 else minimum
 	var style:=int(Review.Staff.STAFF[tag][1]) if positioned else 0
+	var b:=Vacancy.club(c,tag)
+	var trials: bool=positioned and w.has("tryout_offers") and opening.kind!="RENEW"
 	for p in Review.contenders(w,role,tier,tag,positioned):
 		if positioned and w.get("visiting",{}).has(p.id): continue
-		if taken.has(str(p["id"])) or float(p["skill"])<[45.0,60.0,72.0][tier]: continue
+		if taken.has(str(p["id"])): continue
 		if w.has("work"): Review.observe(w,p,role)
 		var evidence:=Review.report(w,p)
 		var fresh:=Review.current(evidence,day)
 		if not fresh and not urgent: continue
+		# An unavailable trialist must not block a place in the top three.
+		if trials and int(evidence.pro)==0 and not Tryouts.available(b,p,day): continue
 		# The personal pass filters this in Review.contenders before truncation.
-		if positioned and not personal and Board.readiness(evidence,role,day,tier,style)==Board.WAIT: continue
+		if positioned and not personal and not Review.in_field(evidence,role,day,tier,style): continue
 		var value:=Review.grade(w,p,role,tier,tag)
 		if value>cutoff or (positioned and value==cutoff):
 			Review.nominate(list if fresh else emergency,p,value,tag)
@@ -128,7 +131,6 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 		list.append(referrals[0])
 	w["shortlist"]=list
 	if not w.has("work"): return {} if list.is_empty() else list[0][1]
-	var b:=Vacancy.club(c,tag)
 	var council:=Board.begin(w,b,opening) if positioned else {}
 	if list.is_empty(): return {}
 	var work: Dictionary=w["work"]
@@ -142,11 +144,14 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 			var report:=Review.report(w,candidate)
 			var sample:=Board.sample(report,role,day)
 			var depth:=Board.level(sample,day,tier,style)
-			var ready:=Board.direct(sample,opening,depth) and float(row[0])-minimum>=2.0
+			# Unsigned FACEIT prospects compete for a trial across clubs.
+			# A T3 club visited first must not pre-empt every T2 invitation.
+			var ranked_only:=trials and int(report.pro)==0
+			var ready:=not ranked_only and Board.direct(sample,opening,depth) and float(row[0])-minimum>=2.0
 			var gap:=minimum-float(row[0])
-			var approved:=Board.consider(council,report,tag,id,ready,gap)
-			if not ready and w.has("tryout_offers") and opening.kind!="RENEW":
-				preload("res://scripts/club_tryouts.gd").propose(c,b,w,candidate,role,gap)
+			var approved:=Board.consider(council,report,tag,id,ready and (tier==0 or opening.kind=="RENEW"),gap)
+			if not ready and trials:
+				Tryouts.propose(c,b,w,candidate,role,gap)
 				continue
 			if not approved: continue
 		options.append(candidate)

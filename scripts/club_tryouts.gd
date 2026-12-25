@@ -39,12 +39,15 @@ static func recommend_human(c: Dictionary,b: Dictionary) -> Dictionary:
 		return {"recommended_by":id,"recommended_name":person.name}
 	return {}
 
-static func propose(_c: Dictionary,b: Dictionary,w: Dictionary,p: Dictionary,role: String,gap: float) -> void:
-	if b.has("tryout") or gap>Vacancy.TRIAL_RANGE: return
+static func available(b: Dictionary,p: Dictionary,day: int) -> bool:
+	if b.has("tryout"): return false
 	var last: Dictionary=b.get("last_tryout",{})
-	if last.get("id")==p.id and int(w.day)-int(last.get("closed",0))<21: return
+	if last.get("id")==p.id and day-int(last.get("closed",0))<21: return false
 	var life: Dictionary=p.get("career_life",{})
-	if not str(life.get("mix","")).is_empty() or not str(life.get("club","")).is_empty(): return
+	return str(life.get("mix","")).is_empty() and str(life.get("club","")).is_empty()
+
+static func propose(_c: Dictionary,b: Dictionary,w: Dictionary,p: Dictionary,role: String,gap: float) -> void:
+	if gap>Vacancy.TRIAL_RANGE or not available(b,p,int(w.day)): return
 	var member: Dictionary=w.get("referrals",{}).get(p.id,{})
 	var scout:=Scouts.for_club(b.tag)
 	if scout.is_empty(): return
@@ -70,7 +73,13 @@ static func invite(c: Dictionary,s: Dictionary,w: Dictionary,pool: Array) -> voi
 		if not free.has(t.id) or not _vacant(c,b,t,w.day):
 			_close(b,"Вакансия закрыта",w.day)
 		else: booked[t.id]=true
-	w.tryout_offers.sort_custom(func(a,b):return a.priority>b.priority if a.priority!=b.priority else str(a.tag)<str(b.tag))
+	# A player can attend only one tryout. Resolve higher-division offers
+	# first, with the scout's ranking and affordability deciding each seat.
+	w.tryout_offers.sort_custom(func(a,b):
+		var first:=int(s.clubs[a.tag].tier)
+		var second:=int(s.clubs[b.tag].tier)
+		if first!=second: return first>second
+		return a.priority>b.priority if a.priority!=b.priority else str(a.tag)<str(b.tag))
 	for t in w.tryout_offers:
 		var b: Dictionary=s.clubs[t.tag]
 		if b.has("tryout") or booked.has(t.id) or not free.has(t.id) or w.taken.has(t.id): continue

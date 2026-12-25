@@ -24,5 +24,15 @@ mono_crash.*.json
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
 
-# Local generated CUDA wave engine and its source hashes
+# Local generated native payloads and CUDA wave engine/source hashes
+/generated/native_runtime/
 /generated/cuda_runtime/
+
+# Generated QA captures/logs and launcher build output
+/test-output/
+/dist/
+
+# Python tooling bytecode (not source scripts or fixtures)
+__pycache__/
+*.pyc
+*.pyo

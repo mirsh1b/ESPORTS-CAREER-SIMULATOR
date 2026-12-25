@@ -411,7 +411,7 @@ func _refresh(reset: bool=true) -> void:
 	_choose(current)
 	cursor=0
 	requested_scroll=int(prior)
-	row_height=floorf((height-LEFT_TOP-FOOT)/(10.0 if height>=825 else 9.0))
+	row_height=_row_extent()
 	var unit:=floorf((height-LEFT_TOP-FOOT-22)/3.0)+11 if _cards() else row_height
 	body.custom_minimum_size.y=rows.size()*unit-(11 if _cards() else 0)
 	add_to_group("hltv_building")
@@ -423,6 +423,9 @@ func _refresh(reset: bool=true) -> void:
 	batch.timeout.connect(_append_rows)
 	_append_rows()
 	list.set_deferred("scroll_vertical",requested_scroll)
+
+func _row_extent() -> float:
+	return floorf((height-LEFT_TOP-FOOT)/(10.0 if height>=825 else 9.0))
 
 func _stop_batch() -> void:
 	if is_in_group("hltv_building"): remove_from_group("hltv_building")
@@ -466,8 +469,11 @@ func _choose(selected: Dictionary) -> void:
 	data.prepare.call(selected,true)
 	if not tag.is_empty(): selected.meetings=data.meetings.call(tag)
 	K.wipe(right)
-	Detail.draw(right,selected,rightw,height,_send,board,data.hint)
+	_draw_detail(selected)
 	if not row_widgets.is_empty() and tag!=old and data.motion: Motion.reveal(right,0.11,0.88)
+
+func _draw_detail(selected: Dictionary) -> void:
+	Detail.draw(right,selected,rightw,height,_send,board,data.hint)
 
 func _club_caption(club: Dictionary) -> String:
 	var old := str(club.get("previous_tier",""))

@@ -1,0 +1,168 @@
+extends RefCounted
+const H=preload("res://scripts/hltv_teams/heritage/kit.gd")
+const K=preload("res://scripts/hltv_teams/kit.gd")
+const Detail=preload("res://scripts/hltv_teams/detail.gd")
+const Titles=preload("res://scripts/hltv_teams/titles.gd")
+const Names=preload("res://scripts/game_data.gd")
+const Marks=preload("res://scripts/club_marks.gd")
+const Art=preload("res://scripts/visual_assets.gd")
+const Meta=preload("res://scripts/hltv_statistics/map_meta.gd")
+const Staff=preload("res://scripts/club_staff_ui.gd")
+const Roles=preload("res://scripts/hltv_teams/role_labels.gd")
+const REF:=Vector2(674,1080)
+static var _veils:Dictionary={}
+static var _enamel:ShaderMaterial
+static func _veil(g:H,x:float,y:float,w:float,h:float,key:String,from:Color,to:Color)->void:
+	if not _veils.has(key):
+		var grad:=Gradient.new()
+		grad.colors=PackedColorArray([from,to])
+		var tex:=GradientTexture2D.new()
+		tex.gradient=grad
+		tex.fill_from=Vector2.ZERO
+		tex.fill_to=Vector2.DOWN if key=="foot" else Vector2.RIGHT
+		_veils[key]=tex
+	var pic:=g.pic(_veils[key],x,y,w,h)
+	pic.stretch_mode=TextureRect.STRETCH_SCALE
+
+const FURIA=preload("res://assets/hltv_heritage/furia_badge.webp")
+const JERSEY=preload("res://assets/hltv_heritage/jersey.webp")
+static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->void:
+	var g:=H.new(parent,REF,parent.size)
+	g.block(0,0,674,1080,H.SIDE)
+	if club.is_empty():
+		g.txt("Нет выбранного клуба",35,385,605,100,42,H.INK,H.DISPLAY)
+		g.txt("Измените запрос или выберите другой тир.",37,480,590,70,18,H.MUTED)
+		return
+	var is_furia:=Marks.resolve(str(club.tag))=="VRS001"
+	g.pic(JERSEY,0,0,674,319,true)
+	if is_furia:
+		# Independently composited transparent cast crest: no rectangular seam or distorted face.
+		g.pic(FURIA,285,-2,385,317)
+	else:
+		var crest:=g.pic(K.crest(club.tag,club.logo),325,18,304,252)
+		if _enamel==null:
+			_enamel=ShaderMaterial.new()
+			_enamel.shader=preload("res://assets/hltv_heritage/crest_enamel.gdshader")
+		crest.material=_enamel
+	_veil(g,0,0,674,319,"side",Color("#1712189c"),Color("#17121800"))
+	_veil(g,0,223,674,96,"foot",Color("#15161900"),H.SIDE)
+	g.txt("ВЫБРАННЫЙ КЛУБ",38,20,375,38,13,H.SUB,H.BOLD)
+	g.block(38,100,29,2,H.GOLD)
+	var rank:=K.number(club,"rank")
+	g.txt("№ "+rank+" в мире" if rank!="—" else "Без места в рейтинге",38,122,348,46,23,H.INK)
+	var n:=str(club.name)
+	var title:=g.txt(n,34,150,410,101,85 if n.length()<7 else (56 if n.length()<15 else 39),H.INK,H.DISPLAY)
+	title.tooltip_text=n
+	title.mouse_filter=Control.MOUSE_FILTER_PASS
+	var div:=str(club.tier)
+	g.txt(div+"  /  "+str({"T1":"ЭЛИТА","T2":"ПРЕТЕНДЕНТЫ","T3":"РЕГИОН"}.get(div,div)),38,242,168,39,15,H.GOLD,H.BOLD)
+	g.block(202,253,1,17,H.MUTED)
+	g.txt(K.number(club,"points")+" очк.",217,242,165,39,18,H.INK,H.BOLD)
+	var tip:="Открыть клуб "+n
+	g.txt("Открыть клуб",38,279,125,35,16,H.INK,H.BOLD)
+	g.icon("open",154,288,17,H.GOLD)
+	g.block(38,309,134,1,H.GOLD)
+	g.hit(tip,32,276,153,42,route.bind("CLUB",{"tag":club.tag,"label":n}),"HLTVSceneClub_"+str(club.tag))
+	var chance:="—"
+	if club.get("wins")!=null and int(club.get("series",0))>0:chance="%.0f%%"%(100.0*float(club.get("wins",0))/float(club.series))
+	var wins:="—" if club.get("wins")==null else K.number(club,"wins")+" / "+K.number(club,"series")
+	var vals:=[[38,"Победы",wins],[210,"Доля побед",chance],[367,"Сила состава",K.number(club,"rating")],[534,"Титулы",K.number(club,"titles")]]
+	for i in 4:
+		var a:Array=vals[i]
+		g.txt(a[1],a[0],326,155,34,15,H.MUTED)
+		g.txt(a[2],a[0],354,159,47,30,H.GOLD if i==3 else H.INK,H.BOLD)
+	g.icon("cup",595,366,21,H.GOLD)
+	var id:="HLTVPreviewTrophies_"+str(club.tag)
+	var count:=int(club.get("titles",-1))
+	var tc:Dictionary=club.get("trophy_counts",{})
+	tip="Выигранные турниры · "+Titles.caption_count(tc,count)
+	for item:Dictionary in club.get("recent_titles",[]):tip+="\n"+Titles.caption(item)
+	g.hit(tip,525,324,113,78,route.bind("TITLES",{"tag":club.tag,"count":count,"focus":id}),id).set_meta("trophy_counts",tc)
+	g.line(38,412,598)
+	g.txt("Основной состав",35,418,590,60,38,H.INK,H.DISPLAY)
+	g.txt("ИГРОК",38,468,227,26,12,H.SUB,H.BOLD)
+	g.txt("РОЛЬ",271,468,135,26,12,H.SUB,H.BOLD)
+	g.txt("FACEIT ELO",416,468,110,26,12,H.SUB,H.BOLD,K.END)
+	g.txt("RTG КЛУБА",530,468,105,26,12,H.SUB,H.BOLD,K.END)
+	g.hit(Detail.MATCH_HELP+"\nОткрыть статистику",410,461,226,37,route.bind("PRO_STATS",{}),"HLTVRankingStats")
+	g.line(38,496,598)
+	for i in 5:
+		var y:=500+i*51
+		g.line(38,y+50,598)
+		if i>=club.lineup.size():
+			g.txt("Нет данных",98,y+3,230,43,15,H.DIM)
+			continue
+		var p:Dictionary=club.lineup[i]
+		var nick:=str(p.name)
+		var payload:={"id":str(p.id),"label":nick}
+		if p.get("photo")!=null:g.pic(p.photo,39,y+3,45,43,true)
+		else:g.icon("team",47,y+11,26,H.DIM)
+		g.txt(nick,97,y+3,168,43,20,H.INK,H.BOLD)
+		var roles:Dictionary=p.get("roles",{})
+		if roles.is_empty():roles=Roles.describe({},str(p.id),p,true)
+		var assign:=str(roles.get("assignment","")).replace("Энтри-фраггер","Энтри")
+		g.txt(str(roles.get("heading","—")).replace("Энтри-фраггер","Энтри"),271,y+1,153,49 if assign.is_empty() else 28,16,H.SUB)
+		if not assign.is_empty():g.txt(assign,271,y+25,156,25,12,H.MUTED)
+		var profile:=g.hit("Профиль: "+nick+"\n"+str(roles.get("hint","")),36,y,374,50,route.bind("PROFILE",payload),"HLTVCompactPlayer_"+str(p.id))
+		hint.call(profile,p)
+		var elo:=int(p.get("elo",-1))
+		g.txt(K.grouped(elo) if elo>=100 else "—",416,y,111,50,19,H.SUB,H.BODY,K.END)
+		var e:=g.hit(K.role(elo)+"\nОткрыть FACEIT",410,y,124,50,route.bind("FACEIT",payload),"HLTVFaceitRank_"+str(p.id))
+		e.disabled=elo<100
+		tip=nick+" · Официальная статистика"
+		for spec in Detail.DATA:tip+="\n%s: %s"%[spec[0],Detail.metric(p,spec[1])]
+		g.txt(Detail.metric(p,"rating"),544,y,90,50,21,Color("#b9ceb5") if p.get("rating")!=null and float(p.rating)>=1.15 else H.SUB,H.BOLD,K.END)
+		g.hit(tip+"\n"+Detail.MATCH_HELP,538,y,100,50,route.bind("METRICS",payload),"HLTVPlayerMetrics_"+str(p.id))
+	# Preserve actual recruiter/coach profile controls, including the LINK scouting-office route.
+	var staff:=Staff.bar(parent,str(club.tag),true)
+	g.set_rect(staff,36,760,601,43)
+	for cell in staff.get_children():
+		cell.add_theme_stylebox_override("panel",K.skin(H.CLEAR))
+		var staff_link:=cell.get_node_or_null("StaffProfile") as Button
+		if staff_link:
+			staff_link.name="HLTVStaff_%s_%s"%[str(cell.name),str(club.tag)]
+	g.line(38,811,598)
+	_meetings(g,club,route)
+	g.line(38,1001,598)
+	g.txt("Призовые клуба",38,1006,310,64,17,H.MUTED)
+	var prize:="—" if club.get("prize")==null else "$"+K.grouped(int(club.prize))
+	g.txt(prize,349,1006,286,64,25,H.GOLD,H.BODY,K.END)
+
+static func _meetings(g:H,club:Dictionary,route:Callable)->void:
+	g.txt("Последние матчи",36,815,390,57,34,H.INK,H.DISPLAY)
+	g.txt("Все результаты",415,820,195,46,15,H.GOLD,H.BODY,K.END)
+	g.icon("arrow",617,837,18,H.GOLD)
+	g.hit("Открыть все встречи",406,818,232,51,route.bind("MEETING_ARCHIVE",{"tag":club.tag}),"HLTVAllMeetings")
+	var rows:Array=club.get("meetings",[])
+	if rows.is_empty():g.txt("Пока нет завершённых встреч",38,872,585,84,18,H.MUTED)
+	for i in mini(3,rows.size()):
+		var m:Dictionary=rows[i]
+		var y:=870+i*40
+		var other:=Names.club_display_name(str(m.opponent))
+		var time:=str(m.get("time","—"))
+		var recorded:=Meta.Calendar.date_text(m.day)+("  "+time if time not in ["","—"] else "")
+		var tip:="%s · %s · %s\n%s: %s, %s по картам"%[recorded,Meta.tier(m),m.event,other,"победа" if m.won else "поражение",m.score]
+		var serial:=int(m.get("id",0))
+		var token:=str(serial if serial>0 else i)
+		var arrow:="HLTVMeetingSeries_"+token
+		var action:Callable
+		if not str(m.get("key","")).is_empty():action=route.bind("MEETING_SERIES",{"key":m.key,"focus":arrow,"tag":club.tag})
+		elif serial>0:action=route.bind("MEETING",{"id":serial})
+		g.hit(tip,37,y,395,38,action,"HLTVMeeting_"+token)
+		g.txt(Meta.Calendar.date_text(m.day).left(5),39,y,80,37,16,H.MUTED)
+		g.txt(Meta.tier(m),122,y,38,37,14,H.GOLD,H.BOLD)
+		g.pic(K.crest(m.opponent,Art.logo(m.opponent)),163,y+4,31,29)
+		g.txt(other,206,y,179,37,17,H.INK,H.BOLD)
+		g.txt(str(m.score),379,y,58,37,16,Color("#a3c2a4") if m.won else Color("#d8a9a9"),H.BOLD)
+		for j in mini(3,m.games.size()):
+			var game:Dictionary=m.games[j]
+			var map_id:=int(game.id)
+			var x:=445+54*j
+			var name:="MeetingMap_"+str(map_id) if map_id>0 else "MeetingMissing_%d_%d"%[i,j]
+			g.txt(str(game.score),x,y,48,37,14,H.SUB,H.BODY,K.MID)
+			var map_tip:=tip+"\n"+str(game.map)+" "+str(game.score)+("\nПротокол карты" if map_id>0 else "\nПротокол не сохранился")
+			g.hit(map_tip,x,y,48,37,route.bind("MEETING",{"id":map_id}) if map_id>0 else Callable(),name)
+		g.hit(tip+"\nОткрыть отчёт",607,y,32,38,action,arrow)
+		g.icon("chev",616,y+11,15,H.SUB)
+		g.line(38,y+38,598)
+

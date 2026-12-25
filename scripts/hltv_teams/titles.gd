@@ -104,16 +104,19 @@ static func _close(ui,dialog:Window,origin:Dictionary)->void:
 	dialog.queue_free()
 	_restore_focus.call_deferred(ui,str(origin.focus))
 
-static func _return_to_titles(ui,dialog:Window,origin:Dictionary,selected:Button)->void:
+static func _return_to_titles(owner_ref:WeakRef,dialog_ref:WeakRef,origin:Dictionary,key:String)->void:
+	var ui=owner_ref.get_ref()
+	var dialog=dialog_ref.get_ref()
 	if not is_instance_valid(ui) or not is_instance_valid(dialog) or dialog.is_queued_for_deletion():return
 	var still_here:bool=ui.active_page==origin.page and str(ui.section_preferences.get("PRO_SCENE",""))==str(origin.tier)
 	if not still_here or not is_instance_valid(ui.page_container) or ui.page_container.find_child("HLTVTeamsDirectory",true,false)==null:
 		dialog.queue_free()
 		return
 	dialog.show()
-	if is_instance_valid(selected):selected.grab_focus.call_deferred()
+	# A resize can rebuild hidden rows. Resolve the immutable edition after the rebuild.
+	dialog.focus_edition.call_deferred(key)
 
-static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary,focus:String,notice:Label)->void:
+static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary,_focus:String,notice:Label)->void:
 	if not is_instance_valid(dialog) or not dialog.visible or dialog.is_queued_for_deletion() or Fixture.locked(ui) or ui.get_node_or_null("TournamentResultDialog")!=null:return
 	var event:=_edition(ui.career,str(row.key),tag)
 	if event.is_empty():
@@ -122,15 +125,17 @@ static func _report(ui,dialog:Window,origin:Dictionary,tag:String,row:Dictionary
 		return
 	# This is the same result sheet as «Турниры → Архив», not a new
 	# standings calculation. Closing it restores this list and its focus.
-	var selected:=dialog.find_child(focus,true,false) as Button
+	var window_ref:WeakRef=weakref(dialog)
+	var owner_ref:WeakRef=weakref(ui)
+	var edition_key:=str(row.key)
 	dialog.hide()
 	ui.TournamentUI._results(ui,event)
 	var report:=ui.get_node_or_null("TournamentResultDialog") as Window
 	if report!=null:
 		report.set_meta("hltv_title_edition",row.key)
-		report.tree_exited.connect(func():_return_to_titles.call_deferred(ui,dialog,origin,selected),CONNECT_ONE_SHOT)
+		report.tree_exited.connect(_return_to_titles.bind(owner_ref,window_ref,origin,edition_key),CONNECT_ONE_SHOT|CONNECT_DEFERRED)
 	else:
-		_return_to_titles(ui,dialog,origin,selected)
+		_return_to_titles(owner_ref,window_ref,origin,edition_key)
 
 static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	if tag.is_empty() or Fixture.locked(ui) or ui.get_node_or_null("HLTVClubTitlesDialog")!=null or ui.get_node_or_null("TournamentResultDialog")!=null:return
@@ -138,58 +143,14 @@ static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	var counts:=tally(titles)
 	var name:=Clubs.club_display_name(tag)
 	var origin:={"page":str(ui.active_page),"tier":str(ui.section_preferences.get("PRO_SCENE","")),"focus":focus}
-	var dialog:=AcceptDialog.new()
+	var dialog = (load("res://scripts/hltv_teams/heritage/hall_window.gd") as Script).new()
 	dialog.name="HLTVClubTitlesDialog"
-	dialog.title="Трофеи · "+name
-	dialog.theme=Design.page_theme()
-	dialog.ok_button_text="Назад"
-	dialog.set_meta("team_tag",tag)
-	dialog.set_meta("title_keys",titles.map(func(row:Dictionary):return str(row.key)))
-	var layout:=VBoxContainer.new()
-	layout.add_theme_constant_override("separation",8)
-	var view:Vector2=ui.get_viewport_rect().size
-	layout.custom_minimum_size.x=minf(620.0,maxf(268.0,view.x-92.0))
-	dialog.add_child(layout)
-	var heading:=Sheet.row(layout,10)
-	heading.add_child(Art.view(Art.logo(tag),Vector2(39,39)))
-	Sheet.text(heading,name+" · Выигранные турниры",21,K.WHITE,true,-1)
-	var count:="В архиве: %d"%titles.size()
-	if rank_count>titles.size():count+=" из %d титулов рейтинга · старые выпуски не сохранились"%rank_count
-	var summary:=Sheet.text(layout,count,14,K.MUTED,false,-1)
-	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	summary.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	var legend:=Sheet.text(layout,caption_count(counts,rank_count),14,K.INK,true,-1)
-	legend.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	legend.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	var notice:=Sheet.text(layout,"",14,K.GOLD,true,-1)
-	notice.hide()
-	if titles.is_empty():
-		var empty:=Sheet.text(layout,"В доступном архиве нет выигранных выпусков этой команды.",15,K.MUTED,false,-1)
-		empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		empty.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-	else:
-		var scroll:=ScrollContainer.new()
-		scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.follow_focus=true
-		scroll.custom_minimum_size.y=minf(minf(380.0,maxf(110.0,view.y-240.0)),titles.size()*52.0+2.0)
-		layout.add_child(scroll)
-		var rail:=Sheet.row(scroll,6,false)
-		for i in titles.size():
-			var row:Dictionary=titles[i]
-			var label:=caption(row)
-			var focus_name:="HLTVClubTitle_"+str(i)
-			var choose:=func():_report.call_deferred(ui,dialog,origin,tag,row,focus_name,notice)
-			var item:=Sheet.button(rail,label+"  ↗",choose,"Сетка и итоги: "+label,16)
-			item.name=focus_name
-			item.set_meta("edition_key",row.key)
-			item.alignment=HORIZONTAL_ALIGNMENT_LEFT
-			item.clip_text=true
-			item.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			item.custom_minimum_size.y=46
-			item.add_theme_color_override("font_color",TINTS[_tier(str(row.tier))])
-	var close:=_close.bind(ui,dialog,origin)
-	dialog.confirmed.connect(close)
-	dialog.canceled.connect(close)
-	dialog.close_requested.connect(close)
+	dialog.setup(tag,name,titles,counts,rank_count,caption_count(counts,rank_count))
+	dialog.leave.connect(_close.bind(ui,dialog,origin))
+	dialog.read_edition.connect(func(row:Dictionary,item:String,notice:Label):_report.call_deferred(ui,dialog,origin,tag,row,item,notice))
 	ui.add_child(dialog)
-	dialog.popup_centered()
+	dialog.fit_parent()
+	ui.get_viewport().size_changed.connect(dialog.fit_parent)
+	# Passing a rectangle to popup() clamps logical canvas coordinates to physical monitor pixels.
+	dialog.popup()
+	dialog.fit_parent()

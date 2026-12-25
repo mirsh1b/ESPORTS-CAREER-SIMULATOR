@@ -135,7 +135,7 @@ func _boot() -> bool:
 	var menu := (load("res://scenes/menu.tscn") as PackedScene).instantiate()
 	# Only the isolated visual fixture opts into an explicit windowed preset,
 	# rather than relying on a window manager to honor maximization in Xvfb.
-	if scenario in ["history","stats"]:
+	if scenario in ["history","stats","leaderboards"]:
 		var display:=GameSettings.defaults()
 		display["mode"]=0
 		display["resolution"]=2
@@ -156,7 +156,7 @@ func _boot() -> bool:
 	career = game.get("career")
 	if career.get("player_name") != PLAYER or int(career.get("elo",0)) != 1550:
 		return _fail("wrong career")
-	if scenario in ["history","stats"]:
+	if scenario in ["history","stats","leaderboards"]:
 		# Even if X11 rejects the requested size, capture the real workspace
 		# below before reporting a geometry failure. Never label it Full HD.
 		await _qa_window(Vector2i(1920,1080))
@@ -364,6 +364,8 @@ func _state(c: Dictionary) -> Dictionary:
 	if scenario == "faceit":
 		var last: Dictionary = c.get("last_match",{})
 		state.merge({"map":last.get("map"),"rounds":last.get("rounds",[]).size(),"ours":int(last.get("our_score",-1)),"theirs":int(last.get("enemy_score",-1))})
+	elif scenario=="leaderboards":
+		state.merge({"fixture":"leaderboards","season":int(c.get("faceit_season",{}).get("number",0))})
 	elif scenario in ["history","stats"]:
 		var rows: Array=c.get("match_archive",[])
 		state.merge({"fixture":true,"archive_count":rows.size(),"last_number":int(rows[-1].get("number",0)) if not rows.is_empty() else 0})
@@ -377,7 +379,7 @@ func _checkpoint() -> bool:
 	if not await saves.call("flush_queued_saves"): return _fail("writer failed")
 	# FACEIT must have queued its own checkpoint. Do not mask a lost result
 	# with a second write. DM normally stages only, so request one explicit save.
-	if scenario in ["cybershoke","history","stats"] and not saves.call("save_career",career):
+	if scenario in ["cybershoke","history","stats","leaderboards"] and not saves.call("save_career",career):
 		return _fail("save failed")
 	var path := output.path_join("career_1.json")
 	var source := ProjectSettings.globalize_path(str(saves.call("slot_path",1)))
@@ -414,13 +416,13 @@ func _run() -> void:
 	var runner_os := OS.get_environment("RUNNER_OS")
 	var hosted := (OS.get_environment("GITHUB_ACTIONS") == "true"
 		and OS.get_environment("GITHUB_REPOSITORY_ID") == "1488523740"
-		and (OS.get_environment("GITHUB_EVENT_NAME") == "workflow_dispatch" or (OS.get_environment("GITHUB_EVENT_NAME")=="push" and scenario in ["history","stats"] and runner_os=="Linux"))
+		and (OS.get_environment("GITHUB_EVENT_NAME") == "workflow_dispatch" or (OS.get_environment("GITHUB_EVENT_NAME")=="push" and scenario in ["history","stats","leaderboards"] and runner_os=="Linux"))
 		and OS.get_environment("GITHUB_REF") == "refs/heads/main"
 		and OS.get_environment("RUNNER_ENVIRONMENT") == "github-hosted"
 		and OS.get_environment("QA_RUNNER") == "github-hosted"
 		and runner_os in ["Linux","Windows"] and runner_os == OS.get_name()
 		and OS.get_environment("RUNNER_ARCH") == "X64" and OS.has_feature("x86_64"))
-	if not hosted or output.is_empty() or not scenario in ["faceit","cybershoke","history","stats"]:
+	if not hosted or output.is_empty() or not scenario in ["faceit","cybershoke","history","stats","leaderboards"]:
 		quit(1)
 		return
 	events = FileAccess.open(output.path_join("events.jsonl"),FileAccess.WRITE)
@@ -438,6 +440,16 @@ func _run() -> void:
 		if scenario == "faceit": ok = await _faceit()
 		elif scenario == "history": ok = await _history()
 		elif scenario == "stats": ok = await load("res://tests/nr_game_qa_stats.gd").run(self)
+		elif scenario == "leaderboards":
+			var season_fixture:Script=load("res://tests/nr_game_qa_season.gd")
+			var rating_fixture:Script=load("res://tests/nr_game_qa_rating.gd")
+			var season_ok:bool=await season_fixture.exercise(self,game,career)
+			# Preserve both routes' actual diagnostic pixels even if one of
+			# the two layout gates fails. The combined run still fails.
+			var full_hd:=await _qa_window(Vector2i(1920,1080))
+			var rating_ok:bool=await rating_fixture.exercise(self)
+			var compact_ok:bool=await season_fixture.compact(self,game) if season_ok else false
+			ok=season_ok and full_hd and rating_ok and compact_ok
 		else: ok = await _cybershoke()
 	if ok: ok = await _checkpoint()
 	if ok: print("CHECKPOINT: QA ",scenario)

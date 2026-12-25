@@ -132,6 +132,7 @@ static func exercise(driver, game: Node, c: Dictionary) -> bool:
 		login.pressed.emit()
 		await driver.process_frame
 	if game.get("faceit_login_required"): return driver._fail("leaderboards local profile")
+	var full_hd:bool=await driver._qa_window(Vector2i(1920,1080))
 	var fixture:=install(c)
 	if fixture.is_empty(): return driver._fail("Season B2 fixture rank/threshold mismatch")
 	driver._event("season_fixture",fixture)
@@ -154,6 +155,7 @@ static func exercise(driver, game: Node, c: Dictionary) -> bool:
 	var fully_visible:=last.get_global_rect().end.y<=scroll.get_global_rect().end.y+2.0
 	driver._event("season_layout",{"last_bottom":last.get_global_rect().end.y,"table_bottom":scroll.get_global_rect().end.y,"all20_visible":fully_visible})
 	if not await driver._shot("season-B2",board): return false
+	if not full_hd: return driver._fail("Season B2 real Full HD window unavailable")
 	if not fully_visible: return driver._fail("Season B2 20th row outside table viewport")
 	var search:=game.find_child("SeasonSearch",true,false) as LineEdit
 	var reset:=game.find_child("SeasonReset",true,false) as Button
@@ -218,15 +220,24 @@ static func exercise(driver, game: Node, c: Dictionary) -> bool:
 		return driver._fail("Season B2 archive")
 	top.pressed.emit()
 	await driver.process_frame
-	driver.root.size=Vector2i(1280,720)
-	await driver.process_frame
-	await driver.process_frame
-	board=game.find_child("FaceitSeasonBoard",true,false) as Control
-	if (game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible:
-		return driver._fail("Season B2 narrow outer overflow")
-	if not await driver._shot("season-compact",board): return false
-	driver.root.size=Vector2i(1920,1080)
-	await driver.process_frame
-	await driver.process_frame
-	driver._event("season_interactions",{"search":true,"sort":true,"limit":true,"pagination":true,"podium":true,"profile":true,"own":true,"archive":true,"resize":true})
+	driver._event("season_interactions",{"search":true,"sort":true,"limit":true,"pagination":true,"podium":true,"profile":true,"own":true,"archive":true})
 	return true
+
+
+# Run compact only after all desktop season and rating captures. A resize
+# failure cannot corrupt the preceding 1920×1080 evidence.
+static func compact(driver, game: Node) -> bool:
+	if str(game.get("active_page"))!="FACEIT_SEASON":
+		var nav:=game.find_child("FaceitNavFACEIT_SEASON",true,false) as Button
+		if nav==null or nav.disabled: return driver._fail("Season B2 compact navigation")
+		nav.pressed.emit()
+	if not await driver._wait(func():return game.find_child("FaceitSeasonBoard",true,false)!=null,10):
+		return driver._fail("Season B2 compact board unavailable")
+	var actual:bool=await driver._qa_window(Vector2i(1280,720))
+	var board:=game.find_child("FaceitSeasonBoard",true,false) as Control
+	var overflow:bool=(game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible
+	var captured:bool=await driver._shot("season-compact",board)
+	driver._event("season_compact",{"real_window":actual,"outer_overflow":overflow})
+	var restored:bool=await driver._qa_window(Vector2i(1920,1080))
+	if not actual or overflow or not restored: return driver._fail("Season B2 compact geometry/outer overflow")
+	return captured

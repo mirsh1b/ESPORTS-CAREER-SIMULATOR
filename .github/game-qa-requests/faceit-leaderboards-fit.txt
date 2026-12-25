@@ -1,0 +1,1 @@
+One corrected Linux visual run after the observed last-row/pager clipping and real window-size diagnostic.

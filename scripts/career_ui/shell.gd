@@ -282,7 +282,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 	var ladder_page:bool=ui.faceit_workspace and page_id=="LADDER"
 	compact_margin.add_theme_constant_override("margin_left",44 if season_page else (31 if ladder_page else (28 if history else 14)))
 	compact_margin.add_theme_constant_override("margin_right",31 if season_page else (18 if ladder_page else (28 if history else 14)))
-	compact_margin.add_theme_constant_override("margin_top",20 if season_page else (14 if history or ladder_page else (4 if short_screen or ui.room_open else 8)))
+	compact_margin.add_theme_constant_override("margin_top",12 if season_page else (14 if history or ladder_page else (4 if short_screen or ui.room_open else 8)))
 	compact_margin.add_theme_constant_override("margin_bottom",20 if history or season_page or ladder_page else (4 if short_screen or ui.room_open else 6))
 	ui.page_container.add_theme_constant_override("separation",12 if history else (5 if short_screen or ui.room_open else 7))
 	ui.fixed_page_bar.add_theme_constant_override("separation",3 if short_screen or ui.room_open else 5)

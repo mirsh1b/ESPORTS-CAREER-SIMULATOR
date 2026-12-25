@@ -73,7 +73,7 @@ var selected_row: Dictionary = {}
 var narrow_inspect := false
 var table_frame: Control
 var close_inspector: Button
-const COLUMN_FLEX := {"name":3.0,"role":1.0,"elo":0.9,"gap":0.9,"gain":0.8,"played":0.6,"wins":0.9,"winrate":0.7,"adr":0.7,"avg_kills":0.8,"kdr":0.7}
+const COLUMN_FLEX := {"name":0.9,"role":1.0,"elo":0.9,"gap":0.9,"gain":0.8,"played":0.6,"wins":0.9,"winrate":0.7,"adr":0.7,"avg_kills":0.8,"kdr":0.7}
 
 func skin(bg: Color, edge: Color = EDGE, radius: int = 8, pad: int = 10) -> StyleBoxFlat:
 	return D.skin(bg, edge, radius, pad)
@@ -128,7 +128,7 @@ func level(elo: int) -> int:
 	for i in range(bounds.size()):
 		if elo<=bounds[i]: return i+10
 	return 20
-func badge(parent: Control, elo: int, extent: int = 24) -> void:
+func badge(parent: Control, elo: int, extent: int = 22) -> void:
 	var factory: Callable=season.get("badge_factory",Callable())
 	if factory.is_valid():
 		var image: Control=factory.call(elo)
@@ -237,6 +237,7 @@ func summary(parent: Control) -> void:
 	strip.custom_minimum_size.y=54
 	var picker := season.get("season_picker") as OptionButton
 	var first := _summary_part(strip,262,"СЕЗОН")
+	(first.get_parent() as Control).size_flags_horizontal=Control.SIZE_FILL
 	if picker != null:
 		picker.custom_minimum_size=Vector2(258,30)
 		first.add_child(picker)
@@ -528,6 +529,7 @@ func update_inspector() -> void:
 		open_button.name="SeasonOpenProfile"
 		open_button.text="Открыть профиль  →"
 		open_button.icon=null
+		open_button.alignment=HORIZONTAL_ALIGNMENT_CENTER
 		open_button.custom_minimum_size.y=40
 		open_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		inspector.add_child(open_button)
@@ -563,7 +565,7 @@ func configure(data: Array, context: Dictionary) -> void:
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left","right","top","bottom"]: margin.add_theme_constant_override("margin_"+side,0 if bool(season.get("embedded",false)) else 18)
-	root=vbox(margin,12)
+	root=vbox(margin,9)
 	root.minimum_size_changed.connect(update_minimum_size)
 	if not bool(season.get("embedded",false)):
 		var nav:=hbox(root,8)
@@ -587,25 +589,40 @@ func configure(data: Array, context: Dictionary) -> void:
 	# Wrap whole control groups, not individual labels separated from their selectors.
 	var tools := D.flow(table, 10)
 	var lookup := hbox(tools, 8)
+	lookup.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	var search_box:=PanelContainer.new()
+	search_box.custom_minimum_size=Vector2(316,39)
+	search_box.add_theme_stylebox_override("panel",skin(Color("#131416"),EDGE,5,8))
+	lookup.add_child(search_box)
+	var search_line:=hbox(search_box,8)
+	var glass:=TextureRect.new()
+	glass.texture=preload("res://assets/faceit/ui/ladder_search.svg")
+	glass.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	glass.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	glass.custom_minimum_size=Vector2(19,19)
+	glass.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	glass.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	search_line.add_child(glass)
 	search = LineEdit.new()
 	search.set_meta(&"nr_exact_design",true)
 	search.name="SeasonSearch"
 	search.placeholder_text = "Поиск по нику / месту"
 	search.clear_button_enabled = true
 	search.tooltip_text = "Например, #87 — точное место в рейтинге"
-	search.custom_minimum_size = Vector2(305, 39)
+	search.custom_minimum_size = Vector2(260, 39)
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.add_theme_font_override("font", D.BODY)
 	search.add_theme_font_size_override("font_size", 14)
 	search.add_theme_color_override("font_color", INK)
 	search.add_theme_color_override("font_placeholder_color", MUTED)
-	search.add_theme_stylebox_override("normal", skin(BG, EDGE, 5, 10))
-	search.add_theme_stylebox_override("focus", skin(Color.TRANSPARENT, ORANGE, 5, 10))
+	search.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	search.add_theme_stylebox_override("focus", skin(Color.TRANSPARENT, ORANGE, 5, 0))
 	search.text = str(season.get("view_state", {}).get("query", ""))
 	search.text_changed.connect(func(_value: String): filter_rows())
-	lookup.add_child(search)
+	search_line.add_child(search)
 	jump_button = btn(lookup, "Моё место", func(): jump_to_me(),false,116)
 	jump_button.name="SeasonJump"
+	jump_button.custom_minimum_size.y=39
 	jump_button.disabled = int(season.get("personal", {}).get("rank", 0)) < 1 or int(season.get("personal", {}).get("rank", 0)) > rows.size()
 	jump_button.tooltip_text = "Нет позиции в доступной части рейтинга" if jump_button.disabled else "Перейти к своей строке в рейтинге"
 	var sorting := hbox(tools, 6)
@@ -614,6 +631,7 @@ func configure(data: Array, context: Dictionary) -> void:
 	sort_picker.name="SeasonSort"
 	sort_picker.custom_minimum_size = Vector2(126, 39)
 	D.option(sort_picker)
+	sort_picker.fit_to_longest_item=false
 	for caption in SORT_NAMES: sort_picker.add_item(caption)
 	var saved: Dictionary=season.get("view_state",{})
 	top_limit=int(saved.get("top_limit",200))
@@ -684,7 +702,7 @@ func configure(data: Array, context: Dictionary) -> void:
 		if key == "inspect":
 			txt(header, str(column[2]), 13, MUTED, width, true).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		else:
-			sort_header(header, str(column[2]), key, width, str(column[3]), key == "name")
+			sort_header(header, str(column[2]), key, width, str(column[3]), key in ["name","role"])
 	sync_sort_controls()
 	table_scroll = ScrollContainer.new()
 	table_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -707,8 +725,8 @@ func configure(data: Array, context: Dictionary) -> void:
 	rail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	split.add_child(rail_scroll)
 	var rail := vbox(rail_scroll,10)
-	var focus_card:=card(rail,8)
-	(focus_card.get_parent() as Control).custom_minimum_size.y=510
+	var focus_card:=card(rail,7)
+	(focus_card.get_parent() as Control).custom_minimum_size.y=474
 	var focus_head:=hbox(focus_card,4)
 	txt(focus_head,"ИГРОК СЕЗОНА",12,MUTED,0,true)
 	flex(focus_head)
@@ -717,7 +735,7 @@ func configure(data: Array, context: Dictionary) -> void:
 		narrow_inspect=false
 		adapt())
 	close_inspector.visible=false
-	inspector=vbox(focus_card,10)
+	inspector=vbox(focus_card,6)
 	if not rows.is_empty():
 		selected_row=rows[0]
 		var previous_id:=str(saved.get("selected_id",""))
@@ -864,7 +882,7 @@ func render_page() -> void:
 		var selected := str(p.id) == selected_id
 		frame.add_theme_stylebox_override("panel", _row_style(selected, own, i%2 == 0))
 		frame.name="SeasonRank_%d"%rank
-		frame.custom_minimum_size.y = 26
+		frame.custom_minimum_size.y = 24
 		body.add_child(frame)
 		var r := hbox(frame, CELL_GAP)
 		_rank(r, rank, int(COLUMNS[0][1]))
@@ -886,8 +904,8 @@ func render_page() -> void:
 		name.clip_text=true
 		name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		name.set_meta(&"nr_exact_design",true)
-		name.custom_minimum_size.y=25
-		name.add_theme_constant_override("icon_max_width",21)
+		name.custom_minimum_size.y=23
+		name.add_theme_constant_override("icon_max_width",20)
 		name.add_theme_constant_override("h_separation",9)
 		name.add_theme_color_override("icon_disabled_color",Color.WHITE)
 		name.add_theme_font_size_override("font_size",14)
@@ -931,7 +949,7 @@ func render_page() -> void:
 		kd.tooltip_text="Убийства / смерти. Доступно: %d / %d."%[sample,int(p.played)]
 		var inspect_button:=btn(r,"→",func(): select_preview(p),false,48)
 		inspect_button.name="SeasonInspect_%d"%rank
-		inspect_button.custom_minimum_size.y=24
+		inspect_button.custom_minimum_size.y=22
 		inspect_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 		inspect_button.add_theme_color_override("font_color",ORANGE if selected else MUTED)
 		inspect_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER

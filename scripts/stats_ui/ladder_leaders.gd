@@ -186,7 +186,7 @@ static func leaders(parent: Control,ui,rankings: Array,own_rank: int,width: floa
 			var own_elo:=int(ui.career.get("elo",0))
 			text_in(card,"#%d"%own_rank if own_rank>0 else "—",44,u(16),u(28),w*0.43,u(55),PAPER,true,HORIZONTAL_ALIGNMENT_LEFT,MANROPE)
 			text_in(card,"из %d · TOP %s"%[rankings.size(),Kit.Stats.percent(own_rank,rankings.size()).replace(".",",")] if own_rank>0 else "Нет позиции",14,u(16),u(76),w*0.48,u(19),MUTED)
-			var bx:=w*220.0/481.0;badge(card,own_elo,own_rank,bx,u(43),u(47))
+			var bx:=w*220.0/481.0;badge(card,own_elo,own_rank,bx,u(41),u(47))
 			text_in(card,"%d ELO"%own_elo,26,bx+u(59),u(44),maxf(1,w-bx-u(71)),u(44),ORANGE,true)
 			var b:=button(card,"Моё место →",func():my_position(ui,own_rank),"LadderOwnCardAction",1,31,"outline");b.disabled=own_rank<=0;place(b,card,u(16),u(103),w-u(32),u(31));return
 		text_in(card,"ЛИДЕР ОБЩЕГО РЕЙТИНГА" if i==0 else "МЕСТО #%d"%(i+1),13,u(15),u(13),w-u(30),u(20),AMBER if i==0 else MUTED,true)
@@ -271,18 +271,18 @@ static func values(e: Dictionary,rank: int) -> Array:
 static func table_row(parent: Control,ui,e: Dictionary,rank: int,i: int,context: Dictionary) -> Dictionary:
 	var own:=str(e["id"])=="you";var band:=panel(Color("#2b231e") if own else (Color("#191d22") if i%2==0 else Color("#1c2025")),Color("#9e5e37") if own else LINE,5)
 	band.name="LadderRow%d"%i;band.set_meta("profile_id",str(e["id"]));band.set_meta("global_rank",int(e["rank"]));parent.add_child(band)
-	if own:var rail:=ColorRect.new();rail.color=ORANGE;rail.mouse_filter=Control.MOUSE_FILTER_IGNORE;place(rail,band,0,0,u(3),u(43))
+	if own:var rail:=ColorRect.new();rail.color=ORANGE;rail.mouse_filter=Control.MOUSE_FILTER_IGNORE;place(rail,band,0,0,u(3),u(41))
 	var text:=values(e,rank);var cells:Array[Control]=[]
 	var tint:=AMBER if own else (GOLD if rank==1 else Color("#d7dbe0") if rank==2 else Color("#d9a780") if rank==3 else PAPER)
 	var rank_label:=label(str(text[0]),18 if rank<=3 else 15,tint,true,HORIZONTAL_ALIGNMENT_CENTER);band.add_child(rank_label);cells.append(rank_label)
 	var identity:=Control.new();exact(identity);identity.name="LadderPlayerIdentity";band.add_child(identity);cells.append(identity)
-	var id:=str(e["id"]);avatar(identity,ui,id,u(11),u(5),u(34))
+	var id:=str(e["id"]);avatar(identity,ui,id,u(11),u(4),u(34))
 	var b:=profile_name(identity,ui,id,str(e["name"])+(" · ВЫ" if own else ""),u(54),u(2),u(185),u(22),16,context,own)
 	var meta:=Control.new();exact(meta);meta.clip_contents=true;place(meta,identity,u(54),u(23),u(185),u(17));meta_in(meta,ui,id,0,0,u(185),u(17),11,true)
-	var arrow:=text_in(identity,"›",18,u(240),0,u(20),u(43),FAINT,false,HORIZONTAL_ALIGNMENT_CENTER)
+	var arrow:=text_in(identity,"›",18,u(240),0,u(20),u(41),FAINT,false,HORIZONTAL_ALIGNMENT_CENTER)
 	if bool(e.get("potential_account_buyer",false)) or bool(e.get("potential_smurf",false)):
 		var warning:=Kit.World.ACCOUNT_BUYER_LABEL if bool(e.get("potential_account_buyer",false)) else "Возможный смурф"
-		var flag:=text_in(identity,"⚠",13,u(218),0,u(22),u(43),GOLD,true,HORIZONTAL_ALIGNMENT_CENTER);flag.tooltip_text=warning+" · Не доказательство."
+		var flag:=text_in(identity,"⚠",13,u(218),0,u(22),u(41),GOLD,true,HORIZONTAL_ALIGNMENT_CENTER);flag.tooltip_text=warning+" · Не доказательство."
 		b.tooltip_text+="\n"+flag.tooltip_text
 	var lvl:=Kit.LevelBadge.make(int(e["elo"]),true,u(32),int(e["rank"]),u(32));band.add_child(lvl);cells.append(lvl)
 	for k in range(3,11):
@@ -294,8 +294,8 @@ static func table_row(parent: Control,ui,e: Dictionary,rank: int,i: int,context:
 	return {"band":band,"cells":cells,"identity":identity,"profile":b,"meta":meta,"arrow":arrow}
 
 static func table(parent: Control,ui,rows: Array,context: Dictionary) -> void:
-	var scroll:=ScrollContainer.new();exact(scroll);scroll.name="LadderTableScroll";scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.custom_minimum_size.y=u(500);parent.add_child(scroll)
-	var canvas:=Control.new();exact(canvas);canvas.name="LadderTable";canvas.size_flags_horizontal=Control.SIZE_EXPAND_FILL;canvas.custom_minimum_size=Vector2(u(1180),u(500));scroll.add_child(canvas)
+	var scroll:=ScrollContainer.new();exact(scroll);scroll.name="LadderTableScroll";scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_AUTO;scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL;scroll.custom_minimum_size.y=u(480);parent.add_child(scroll)
+	var canvas:=Control.new();exact(canvas);canvas.name="LadderTable";canvas.size_flags_horizontal=Control.SIZE_EXPAND_FILL;canvas.custom_minimum_size=Vector2(u(1180),u(480));scroll.add_child(canvas)
 	var head:=panel(HEAD,LINE,5);canvas.add_child(head);var heads:Array[Control]=[]
 	for i in range(FIELDS.size()):
 		var mode:=str(MODES[i]);var selected:bool=ui.ladder_sort==mode and i!=0
@@ -314,15 +314,15 @@ static func table(parent: Control,ui,rows: Array,context: Dictionary) -> void:
 		for j in range(11):
 			var cw:float=w*WEIGHTS[j]/sum;var inset:=u(12) if j==1 else u(2);place(heads[j],head,x+inset,u(2),cw-inset-u(2),u(32));x+=cw
 		for i in range(bands.size()):
-			var d:=bands[i];var p:Panel=d.band;place(p,canvas,0,u(40+46*i),w,u(43));x=0.0
+			var d:=bands[i];var p:Panel=d.band;place(p,canvas,0,u(40+44*i),w,u(41));x=0.0
 			for j in range(11):
 				var cw:float=w*WEIGHTS[j]/sum;var c:Control=d.cells[j]
-				if j==2:place(c,p,x+(cw-u(32))/2,u(5),u(32),u(32))
-				else:place(c,p,x,0,cw,u(43))
+				if j==2:place(c,p,x+(cw-u(32))/2,u(4),u(32),u(32))
+				else:place(c,p,x,0,cw,u(41))
 				if j==1:
 					var nw:=maxf(u(40),cw-u(96));d.profile.size.x=nw;d.meta.size.x=nw;d.arrow.position.x=cw-u(23)
 				x+=cw
-		var needs_scroll:=scroll.size.x+1.0<canvas.custom_minimum_size.x;scroll.custom_minimum_size.y=u(500)+(u(14) if needs_scroll else 0.0)
+		var needs_scroll:=scroll.size.x+1.0<canvas.custom_minimum_size.x;scroll.custom_minimum_size.y=u(480)+(u(14) if needs_scroll else 0.0)
 	canvas.resized.connect(adjust);scroll.resized.connect(adjust);adjust.call_deferred()
 
 static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionary,direct: bool,own_rank: int) -> void:
@@ -332,17 +332,17 @@ static func build(ui,rankings: Array,indices: Array[int],season_ranks: Dictionar
 	ui.ladder_page=clampi(int(ui.ladder_page),0,pages-1)
 	var outer:=MarginContainer.new();exact(outer);outer.name="FaceitLadderLeaders";outer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	outer.add_theme_constant_override("margin_left",roundi(u(12)));outer.add_theme_constant_override("margin_right",roundi(u(12)));ui.page_container.add_child(outer)
-	var body:=box(outer,true,11);var context:=Kit.ClubBadge.ui_context(ui.career)
+	var body:=box(outer,true,8);var context:=Kit.ClubBadge.ui_context(ui.career)
 	header(body,rankings.size(),width);leaders(body,ui,rankings,own_rank,width,context)
 	var shell:=PanelContainer.new();exact(shell);shell.add_theme_stylebox_override("panel",skin(PANEL,LINE,10));body.add_child(shell)
-	var margin:=MarginContainer.new();exact(margin);margin.add_theme_constant_override("margin_left",roundi(u(15)));margin.add_theme_constant_override("margin_right",roundi(u(15)));margin.add_theme_constant_override("margin_top",roundi(u(5)));margin.add_theme_constant_override("margin_bottom",roundi(u(16)));shell.add_child(margin)
+	var margin:=MarginContainer.new();exact(margin);margin.add_theme_constant_override("margin_left",roundi(u(15)));margin.add_theme_constant_override("margin_right",roundi(u(15)));margin.add_theme_constant_override("margin_top",roundi(u(5)));margin.add_theme_constant_override("margin_bottom",roundi(u(11)));shell.add_child(margin)
 	var content:=box(margin,true);var title_row:=box(content,not wide,4)
 	var title:=label("Все игроки",20,PAPER,true);title.custom_minimum_size.y=u(26);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;title_row.add_child(title)
 	var note:=label("Матчи — за карьеру · показатели — последние 20 матчей",12,MUTED,false,HORIZONTAL_ALIGNMENT_RIGHT if wide else HORIZONTAL_ALIGNMENT_LEFT);title_row.add_child(note)
-	spacer(content,5);controls(content,ui,wide);spacer(content,8);navigation(content,ui,pages,total,own_rank,"Top",wide);spacer(content,7)
+	spacer(content,3);controls(content,ui,wide);spacer(content,5);navigation(content,ui,pages,total,own_rank,"Top",wide);spacer(content,5)
 	var rows:Array=[];var offset:=int(ui.ladder_page)*Kit.LADDER_PAGE_SIZE
 	for i in range(offset,mini(offset+Kit.LADDER_PAGE_SIZE,total)):
 		var j:int=i if direct else indices[i];var e:=Kit.Stats.ranking_row(ui.career,rankings[j],j+1)
 		rows.append([e,int(season_ranks[e["id"]] if ui.ladder_sort=="SEASON ELO" else e["rank"])])
-	table(content,ui,rows,context);spacer(content,21);navigation(content,ui,pages,total,own_rank,"Bottom",wide)
-	var footer:=label("Данные текущей карьеры · Общий рейтинг аккаунтов",12,FAINT);footer.custom_minimum_size.y=u(28);body.add_child(footer)
+	table(content,ui,rows,context);spacer(content,9);navigation(content,ui,pages,total,own_rank,"Bottom",wide)
+	var footer:=label("Данные текущей карьеры · Общий рейтинг аккаунтов",12,FAINT);footer.custom_minimum_size.y=u(18);body.add_child(footer)

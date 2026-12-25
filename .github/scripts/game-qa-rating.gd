@@ -44,6 +44,11 @@ static func exercise(driver) -> bool:
 			if str(child.get_meta("profile_id",""))==str(ordered[i]["id"]):correct=true
 		if not correct:return driver._fail("rating leader card is not the true global leader")
 	if not await driver._shot("rating-B",root):return false
+	var bottom:=game.find_child("LadderNavigationBottom",true,false) as Control
+	var visible_bottom:=game.get_viewport().get_visible_rect().end.y
+	if bottom==null:return driver._fail("Rating B footer pager unavailable")
+	driver._event("rating_layout",{"pager_bottom":bottom.get_global_rect().end.y,"viewport_bottom":visible_bottom})
+	if bottom.get_global_rect().end.y>visible_bottom+2.0:return driver._fail("Rating B bottom pager outside viewport")
 	if not press(game,"LadderNextTop"):return driver._fail("rating next page missing")
 	await game.get_tree().process_frame
 	if int(game.get("ladder_page"))!=1 or not check_order(game,ordered,10):return driver._fail("rating second page mismatch")

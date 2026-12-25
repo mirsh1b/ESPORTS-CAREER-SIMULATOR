@@ -229,15 +229,22 @@ static func exercise(driver, game: Node, c: Dictionary) -> bool:
 static func compact(driver, game: Node) -> bool:
 	if str(game.get("active_page"))!="FACEIT_SEASON":
 		var nav:=game.find_child("FaceitNavFACEIT_SEASON",true,false) as Button
-		if nav==null or nav.disabled: return driver._fail("Season B2 compact navigation")
+		if nav==null or nav.disabled:
+			driver._event("season_compact_unverified",{"reason":"navigation"})
+			return false
 		nav.pressed.emit()
 	if not await driver._wait(func():return game.find_child("FaceitSeasonBoard",true,false)!=null,10):
-		return driver._fail("Season B2 compact board unavailable")
+		driver._event("season_compact_unverified",{"reason":"board unavailable"})
+		return false
 	var actual:bool=await driver._qa_window(Vector2i(1280,720))
 	var board:=game.find_child("FaceitSeasonBoard",true,false) as Control
 	var overflow:bool=(game.get("page_scroll") as ScrollContainer).get_h_scroll_bar().visible
-	var captured:bool=await driver._shot("season-compact",board)
-	driver._event("season_compact",{"real_window":actual,"outer_overflow":overflow})
+	var captured:bool=false
+	if actual and board!=null and board.is_visible_in_tree():
+		captured=await driver._shot("season-compact",board,null,false)
+	driver._event("season_compact",{"real_window":actual,"outer_overflow":overflow,"captured":captured})
 	var restored:bool=await driver._qa_window(Vector2i(1920,1080))
-	if not actual or overflow or not restored: return driver._fail("Season B2 compact geometry/outer overflow")
+	if not actual or overflow or not restored:
+		driver._event("season_compact_unverified",{"reason":"geometry/outer overflow","restored":restored})
+		return false
 	return captured

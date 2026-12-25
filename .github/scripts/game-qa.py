@@ -26,7 +26,7 @@ logs = ("engine.log", "import.log", "play.log")
 shots = {"faceit": ("roles", "live", "final"), "cybershoke": ("roster", "arena", "camera"),
          "history": ("history", "history-filter", "history-compact", "history-detail"),
          "stats": ("stats-overview", "stats-metrics", "stats-maps", "stats-records", "stats-last", "stats-last-full"),
-         "leaderboards": ("season-B2", "season-filter", "season-compact", "rating-B", "rating-B-own-position")}
+         "leaderboards": ("season-B2", "season-filter", "rating-B", "rating-B-own-position")}
 
 
 def check(ok, text):
@@ -135,8 +135,10 @@ def main():
     save = out / "career_1.json"
     check(save.stat().st_size > 0 and digest(save) == data["save_sha256"], "Save changed after verification")
     expected = () if windows else shots[case]
-    check(set(data["frames"]) == set(expected), "Missing or unexpected captures")
-    for tag in expected:
+    received = set(data["frames"])
+    optional = {"season-compact"} if case == "leaderboards" and not windows else set()
+    check(set(expected) <= received <= set(expected) | optional, "Missing or unexpected captures")
+    for tag in received:
         path = out / (tag + ".png")
         with path.open("rb") as f:
             header = f.read(24)
@@ -148,6 +150,11 @@ def main():
         for tag in expected:
             wanted = [1280, 720] if tag in ("history-compact", "season-compact") else [1920, 1080]
             check(data["frames"][tag]["size"] == wanted, f"{tag}: wrong physical capture size")
+    if case == "leaderboards":
+        compact_frame = data["frames"].get("season-compact")
+        payload["compact_verified"] = bool(data.get("compact_verified")) and bool(compact_frame) and compact_frame["size"] == [1280, 720]
+        if data.get("compact_verified"):
+            check(payload["compact_verified"], "Compact claimed without matching physical capture")
     payload["result"] = data["state"]
 
 

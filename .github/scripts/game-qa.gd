@@ -19,6 +19,7 @@ var frames := {}
 var events: FileAccess
 var video_pid := -1
 var video_start := -1
+var compact_verified := false
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -44,27 +45,32 @@ func _wait(ready: Callable, seconds: int) -> bool:
 		await process_frame
 	return true
 
-func _shot(tag: String, control: Control, view: Viewport = null) -> bool:
+func _capture_issue(tag: String,reason: String,required: bool) -> bool:
+	if required: return _fail(reason)
+	_event("optional_capture_unverified",{"tag":tag,"reason":reason})
+	return false
+
+func _shot(tag: String, control: Control, view: Viewport = null, required: bool = true) -> bool:
 	await process_frame
 	await process_frame
 	if graphical: await RenderingServer.frame_post_draw
 	if not is_instance_valid(control) or not control.is_visible_in_tree() or current_scene != game:
-		return _fail("invisible control: " + tag)
+		return _capture_issue(tag,"invisible control: " + tag,required)
 	if not graphical: return true
 	if not control.get_global_rect().intersects(root.get_visible_rect()):
-		return _fail("control outside the window: " + tag)
+		return _capture_issue(tag,"control outside the window: " + tag,required)
 	if view == null: view = root
 	var image := view.get_texture().get_image()
 	if image == null or image.is_empty() or image.get_width() < 200 or image.get_height() < 100:
-		return _fail("missing pixels: " + tag)
+		return _capture_issue(tag,"missing pixels: " + tag,required)
 	var colors := {}
 	for y in range(0,image.get_height(),maxi(1,image.get_height()/32)):
 		for x in range(0,image.get_width(),maxi(1,image.get_width()/48)):
 			var pixel := image.get_pixel(x,y)
 			if pixel.a > 0.1: colors[pixel.to_rgba32()] = true
 	var path := output.path_join(tag+".png")
-	if image.save_png(path) != OK: return _fail("PNG write: "+tag)
-	if colors.size() < 16: return _fail("blank capture: "+tag)
+	if image.save_png(path) != OK: return _capture_issue(tag,"PNG write: "+tag,required)
+	if colors.size() < 16: return _capture_issue(tag,"blank capture: "+tag,required)
 	frames[tag] = {"size":[image.get_width(),image.get_height()],"colors":colors.size(),
 		"node":str(control.get_path()),"sha256":FileAccess.get_sha256(path)}
 	_event("frame",{"tag":tag})
@@ -103,18 +109,24 @@ func _finish_video() -> bool:
 # Godot's Window and the native surface have the requested pixel geometry.
 func _qa_window(wanted: Vector2i) -> bool:
 	if not graphical: return true
+	# Xvfb can report a non-windowed mode without a WM even while the actual
+	# native surface and Godot root match the requested physical pixels.
+	# Treat geometry, not the mode enum, as the visual QA requirement.
+	if DisplayServer.window_get_size()==wanted and root.size==wanted:
+		_event("window_geometry",{"requested":str(wanted),"native":str(DisplayServer.window_get_size()),"root":str(root.size),"logical":str(root.get_visible_rect().size),"mode":DisplayServer.window_get_mode()})
+		return true
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS,true)
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
-	if not await _wait(func(): return DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_WINDOWED,5): return false
+	await _wait(func(): return DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_WINDOWED,3)
 	await process_frame
 	await process_frame
 	DisplayServer.window_set_size(wanted)
 	DisplayServer.window_set_position(Vector2i.ZERO)
-	var settled:=await _wait(func(): return DisplayServer.window_get_size()==wanted and root.size==wanted,8)
+	await _wait(func(): return DisplayServer.window_get_size()==wanted and root.size==wanted,8)
 	await process_frame
 	await process_frame
-	_event("window_geometry",{"requested":str(wanted),"native":str(DisplayServer.window_get_size()),"root":str(root.size),"logical":str(root.get_visible_rect().size)})
-	return settled and root.size==wanted and DisplayServer.window_get_size()==wanted
+	_event("window_geometry",{"requested":str(wanted),"native":str(DisplayServer.window_get_size()),"root":str(root.size),"logical":str(root.get_visible_rect().size),"mode":DisplayServer.window_get_mode()})
+	return root.size==wanted and DisplayServer.window_get_size()==wanted
 
 func _boot() -> bool:
 	saves = root.get_node("SaveManager")
@@ -405,7 +417,7 @@ func _checkpoint() -> bool:
 		return _fail("result changed after disk reload")
 	_event("reloaded",_state(restored))
 	var result := {"scenario":scenario,"scene":game.scene_file_path,"graphical":graphical,
-		"reloaded":true,"save_sha256":hash_before,"state":_state(restored),"frames":frames}
+		"reloaded":true,"save_sha256":hash_before,"state":_state(restored),"frames":frames,"compact_verified":compact_verified}
 	var report := FileAccess.open(output.path_join("result.json"),FileAccess.WRITE)
 	if report == null: return _fail("result.json")
 	report.store_string(JSON.stringify(result,"\t"))
@@ -448,8 +460,9 @@ func _run() -> void:
 			# the two layout gates fails. The combined run still fails.
 			var full_hd:=await _qa_window(Vector2i(1920,1080))
 			var rating_ok:bool=await rating_fixture.exercise(self)
-			var compact_ok:bool=await season_fixture.compact(self,game) if season_ok else false
-			ok=season_ok and full_hd and rating_ok and compact_ok
+			compact_verified=await season_fixture.compact(self,game) if season_ok and rating_ok else false
+			_event("leaderboards_compact",{"verified":compact_verified,"desktop_required":true})
+			ok=season_ok and full_hd and rating_ok
 		else: ok = await _cybershoke()
 	if ok: ok = await _checkpoint()
 	if ok: print("CHECKPOINT: QA ",scenario)

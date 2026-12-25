@@ -70,8 +70,8 @@ func _rebuild()->void:
 	table.set_rect(list,26,305,1210,646)
 	list_h=list.size.y
 	var sb:=list.get_v_scroll_bar()
-	sb.add_theme_stylebox_override("scroll",K.skin(Color("#25252c")))
-	sb.add_theme_stylebox_override("grabber",K.skin(Color("#66636c"),H.CLEAR,2))
+	sb.add_theme_stylebox_override("scroll",K.skin(Color("#192a3d")))
+	sb.add_theme_stylebox_override("grabber",K.skin(Color("#496783"),H.CLEAR,2))
 	sb.custom_minimum_size.x=7
 	sb.value_changed.connect(_save_scroll)
 	body=VBoxContainer.new()
@@ -107,7 +107,7 @@ func _draw_detail(selected:Dictionary)->void:
 	Dossier.draw(right,selected,_send,data.hint)
 func _header()->void:
 	var g:=table
-	g.icon("brand",43,28,21,H.GOLD)
+	g.icon("brand",43,28,21,H.ACTION)
 	g.txt("HLTV",70,13,75,47,24,H.INK,H.BOLD)
 	g.txt("/  ПРО-СЦЕНА",147,17,240,40,14,H.MUTED,H.BOLD)
 	g.txt("Рейтинг клубов",37,49,755,98,76,H.INK,H.DISPLAY)
@@ -121,8 +121,8 @@ func _header()->void:
 	for spec in tabs:
 		var id:=str(spec[1])
 		var on:=selected==id
-		g.txt(spec[2],spec[0],142,spec[3],40,19 if on else 17,H.INK if on else H.MUTED,H.BOLD if on else H.BODY)
-		if on:g.block(spec[0],184,spec[3]-16,3,H.GOLD)
+		g.txt(spec[2],spec[0],142,spec[3],40,19 if on else 17,H.ACTION if on else H.MUTED,H.BOLD if on else H.BODY)
+		if on:g.block(spec[0],184,spec[3]-16,3,H.ACTION)
 		var b:=g.hit(str(spec[2])+("\n"+CYCLE_HELP if id!="" else ""),spec[0]-2,139,spec[3],49,_tier.bind(id),"PageSection_"+id)
 		b.set_meta("hltv_tier_active",on)
 	var search:=LineEdit.new()
@@ -138,7 +138,7 @@ func _header()->void:
 	search.add_theme_color_override("font_color",H.INK)
 	search.add_theme_color_override("font_placeholder_color",H.MUTED)
 	for style in ["normal","focus"]:
-		var skin:=K.skin(Color("#181a20"),H.GOLD if style=="focus" else H.LINE,3)
+		var skin:=K.skin(Color("#111d2d"),H.ACTION if style=="focus" else H.LINE,3)
 		skin.content_margin_left=g.pos(47,0).x
 		skin.content_margin_right=12
 		search.add_theme_stylebox_override(style,skin)
@@ -158,7 +158,7 @@ func _header()->void:
 	sort_widget.add_theme_font_size_override("font_size",g.px(17))
 	sort_widget.add_theme_color_override("font_color",H.SUB)
 	for style in ["normal","hover","pressed","focus"]:
-		var skin:=K.skin(Color("#181a20") if style=="normal" else H.HOVER,H.GOLD if style=="focus" else H.LINE,3)
+		var skin:=K.skin(Color("#111d2d") if style=="normal" else H.HOVER,H.ACTION if style=="focus" else H.LINE,3)
 		skin.content_margin_left=g.pos(46,0).x
 		sort_widget.add_theme_stylebox_override(style,skin)
 	g.icon("sort",922,217,20,H.SUB)
@@ -185,17 +185,18 @@ func _row(club:Dictionary,h:float)->void:
 	var w:=list.size.x-list.get_v_scroll_bar().get_combined_minimum_size().x
 	var g:=H.new(b,Vector2(1191,64.5),Vector2(w,h))
 	var score:=K.number(club,"rank")
-	var medal:Color={"1":H.GOLD,"2":Color("#c2c6cb"),"3":Color("#b89c86")}.get(score,H.DIM)
-	var mark:=g.block(0,0,3,64.5,H.GOLD)
+	var medal:Color={"1":H.GOLD,"2":Color("#c0cbd8"),"3":Color("#b79c8b")}.get(score,H.DIM)
+	var mark:=g.block(0,0,3,64.5,H.ACTION)
 	var pos:=g.txt("%02d"%int(score) if score!="—" else score,18,0,85,64,36 if score in ["1","2","3"] else 29,medal,H.NUM)
 	g.pic(K.crest(club.tag,club.logo),116,12,44,42)
 	var name_label:=g.txt(_club_caption(club),175,0,292,64,23,K.GREEN if club.own else H.INK,H.BOLD)
 	if str(club.name).length()>21:name_label.add_theme_font_size_override("font_size",g.px(19))
-	g.txt(str(club.tier),482,0,61,64,16,H.GOLD if club.tier=="T1" else H.SUB,H.BOLD)
+	g.txt(str(club.tier),482,0,61,64,16,H.GOLD if club.tier=="T1" else (H.ACTION if club.tier=="T2" else H.SUB),H.BOLD)
 	g.txt(K.number(club,"points"),575,0,102,57,24,H.INK,H.BOLD)
+	var points_fill:Panel
 	if high_score>0 and club.get("points")!=null:
-		g.block(577,49,82,2.3,Color("#37363c"))
-		if float(club.points)>0:g.block(577,49,82*clampf(float(club.points)/high_score,0,1),2.3,medal)
+		g.block(577,49,82,2.3,Color("#2d4058"))
+		if float(club.points)>0:points_fill=g.block(577,49,82*clampf(float(club.points)/high_score,0,1),2.3,H.MUTED)
 	g.txt(K.number(club,"rating"),738,0,70,64,19,H.SUB)
 	g.txt((K.number(club,"wins")+" / "+K.number(club,"series")) if club.has("wins") else "—",830,0,130,64,19,H.SUB)
 	var counts:Dictionary=club.get("trophy_counts",{})
@@ -211,18 +212,19 @@ func _row(club:Dictionary,h:float)->void:
 	g.block(1045,21,1,23,H.LINE)
 	for j in 3:
 		var n:=int(counts.get("T"+str(j+1),0))
-		g.txt(str(n),1064+j*33,0,30,64,16,H.GOLD if n>0 else H.DIM)
+		g.txt(str(n),1064+j*33,0,30,64,16,[H.GOLD,H.SILVER,H.BRONZE][j] if n>0 else H.DIM)
 	var chev:=g.icon("chev",1161,25,16,H.MUTED)
 	g.line(12,63.5,1176)
-	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chev,"medal":medal}
+	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chev,"medal":medal,"points_fill":points_fill}
 func _paint(tag:String)->void:
 	var active:bool=tag==_state().get("selected","")
 	var w:Dictionary=row_widgets[tag]
-	w.btn.add_theme_stylebox_override("normal",K.skin(H.PICK if active else H.BG))
-	w.btn.add_theme_stylebox_override("hover",K.skin(H.PICK.lightened(0.05) if active else H.HOVER))
-	w.btn.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.GOLD,1,2))
+	w.btn.add_theme_stylebox_override("normal",H.selection() if active else K.skin(H.BG))
+	w.btn.add_theme_stylebox_override("hover",H.selection(true) if active else K.skin(H.HOVER))
+	w.btn.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.ACTION,1,2))
 	w.mark.visible=active
-	w.chev.modulate=H.GOLD if active else H.MUTED
+	w.chev.modulate=H.ACTION if active else H.MUTED
+	if is_instance_valid(w.points_fill):w.points_fill.add_theme_stylebox_override("panel",K.skin(H.ACTION if active else H.MUTED))
 func _pager(first:int,_per:int,pages:int)->void:
 	K.wipe(foot)
 	var g:=H.new(foot,Vector2(1208,105),foot.size)
@@ -240,5 +242,5 @@ func _pager(first:int,_per:int,pages:int)->void:
 	for i in 2:
 		var b:=g.hit("Назад" if i==0 else "Далее",1075+i*63,16,52,53,_turn.bind(-1 if i==0 else 1),"HLTVScenePrevious" if i==0 else "HLTVSceneNext")
 		b.disabled=page==0 if i==0 else page+1>=pages
-		g.icon("prev" if i==0 else "chev",1092+i*63,33,19,H.DIM if b.disabled else H.INK)
+		g.icon("prev" if i==0 else "chev",1092+i*63,33,19,H.DIM if b.disabled else H.ACTION)
 

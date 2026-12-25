@@ -34,34 +34,34 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 		g.txt("Измените запрос или выберите другой тир.",37,480,590,70,18,H.MUTED)
 		return
 	var is_furia:=Marks.resolve(str(club.tag))=="VRS001"
-	g.pic(JERSEY,0,0,674,319,true)
+	H.cool_art(g.pic(JERSEY,0,0,674,319,true))
 	if is_furia:
 		# Independently composited transparent cast crest: no rectangular seam or distorted face.
-		g.pic(FURIA,285,-2,385,317)
+		H.cool_art(g.pic(FURIA,285,-2,385,317))
 	else:
 		var crest:=g.pic(K.crest(club.tag,club.logo),325,18,304,252)
 		if _enamel==null:
 			_enamel=ShaderMaterial.new()
 			_enamel.shader=preload("res://assets/hltv_heritage/crest_enamel.gdshader")
 		crest.material=_enamel
-	_veil(g,0,0,674,319,"side",Color("#1712189c"),Color("#17121800"))
-	_veil(g,0,223,674,96,"foot",Color("#15161900"),H.SIDE)
+	_veil(g,0,0,674,319,"side",Color("#101c309c"),Color("#101c3000"))
+	_veil(g,0,223,674,96,"foot",Color("#111d2d00"),H.SIDE)
 	g.txt("ВЫБРАННЫЙ КЛУБ",38,20,375,38,13,H.SUB,H.BOLD)
-	g.block(38,100,29,2,H.GOLD)
+	g.block(38,100,29,2,H.ACTION)
 	var rank:=K.number(club,"rank")
-	g.txt("№ "+rank+" в мире" if rank!="—" else "Без места в рейтинге",38,122,348,46,23,H.INK)
+	g.txt("№ "+rank+" в мире" if rank!="—" else "Без места в рейтинге",38,122,348,46,23,Color("#baddff"))
 	var n:=str(club.name)
-	var title:=g.txt(n,34,150,410,101,85 if n.length()<7 else (56 if n.length()<15 else 39),H.INK,H.DISPLAY)
+	var title:=g.txt(n,34,150,410,101,85 if n.length()<7 else (56 if n.length()<15 else 39),Color("#cdf4ff"),H.DISPLAY)
 	title.tooltip_text=n
 	title.mouse_filter=Control.MOUSE_FILTER_PASS
 	var div:=str(club.tier)
-	g.txt(div+"  /  "+str({"T1":"ЭЛИТА","T2":"ПРЕТЕНДЕНТЫ","T3":"РЕГИОН"}.get(div,div)),38,242,168,39,15,H.GOLD,H.BOLD)
+	g.txt(div+"  /  "+str({"T1":"ЭЛИТА","T2":"ПРЕТЕНДЕНТЫ","T3":"РЕГИОН"}.get(div,div)),38,242,168,39,15,Color("#a2bfee"),H.BOLD)
 	g.block(202,253,1,17,H.MUTED)
-	g.txt(K.number(club,"points")+" очк.",217,242,165,39,18,H.INK,H.BOLD)
+	g.txt(K.number(club,"points")+" очк.",217,242,165,39,18,Color("#c5eaff"),H.BOLD)
 	var tip:="Открыть клуб "+n
-	g.txt("Открыть клуб",38,279,125,35,16,H.INK,H.BOLD)
-	g.icon("open",154,288,17,H.GOLD)
-	g.block(38,309,134,1,H.GOLD)
+	g.txt("Открыть клуб",38,279,125,35,16,H.ACTION,H.BOLD)
+	g.icon("open",154,288,17,H.ACTION)
+	g.block(38,309,134,1,H.ACTION)
 	g.hit(tip,32,276,153,42,route.bind("CLUB",{"tag":club.tag,"label":n}),"HLTVSceneClub_"+str(club.tag))
 	var chance:="—"
 	if club.get("wins")!=null and int(club.get("series",0))>0:chance="%.0f%%"%(100.0*float(club.get("wins",0))/float(club.series))
@@ -78,17 +78,17 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	tip="Выигранные турниры · "+Titles.caption_count(tc,count)
 	for item:Dictionary in club.get("recent_titles",[]):tip+="\n"+Titles.caption(item)
 	g.hit(tip,525,324,113,78,route.bind("TITLES",{"tag":club.tag,"count":count,"focus":id}),id).set_meta("trophy_counts",tc)
-	g.line(38,412,598)
+	g.line(38,412,598,H.PANEL_RULE)
 	g.txt("Основной состав",35,418,590,60,38,H.INK,H.DISPLAY)
 	g.txt("ИГРОК",38,468,227,26,12,H.SUB,H.BOLD)
 	g.txt("РОЛЬ",271,468,135,26,12,H.SUB,H.BOLD)
 	g.txt("FACEIT ELO",416,468,110,26,12,H.SUB,H.BOLD,K.END)
 	g.txt("RTG КЛУБА",530,468,105,26,12,H.SUB,H.BOLD,K.END)
 	g.hit(Detail.MATCH_HELP+"\nОткрыть статистику",410,461,226,37,route.bind("PRO_STATS",{}),"HLTVRankingStats")
-	g.line(38,496,598)
+	g.line(38,496,598,H.PANEL_RULE)
 	for i in 5:
 		var y:=500+i*51
-		g.line(38,y+50,598)
+		g.line(38,y+50,598,H.PANEL_RULE)
 		if i>=club.lineup.size():
 			g.txt("Нет данных",98,y+3,230,43,15,H.DIM)
 			continue
@@ -111,7 +111,7 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 		e.disabled=elo<100
 		tip=nick+" · Официальная статистика"
 		for spec in Detail.DATA:tip+="\n%s: %s"%[spec[0],Detail.metric(p,spec[1])]
-		g.txt(Detail.metric(p,"rating"),544,y,90,50,21,Color("#b9ceb5") if p.get("rating")!=null and float(p.rating)>=1.15 else H.SUB,H.BOLD,K.END)
+		g.txt(Detail.metric(p,"rating"),544,y,90,50,21,H.POSITIVE if p.get("rating")!=null and float(p.rating)>=1.15 else H.SUB,H.BOLD,K.END)
 		g.hit(tip+"\n"+Detail.MATCH_HELP,538,y,100,50,route.bind("METRICS",payload),"HLTVPlayerMetrics_"+str(p.id))
 	# Preserve actual recruiter/coach profile controls, including the LINK scouting-office route.
 	var staff:=Staff.bar(parent,str(club.tag),true)
@@ -121,17 +121,17 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 		var staff_link:=cell.get_node_or_null("StaffProfile") as Button
 		if staff_link:
 			staff_link.name="HLTVStaff_%s_%s"%[str(cell.name),str(club.tag)]
-	g.line(38,811,598)
+	g.line(38,811,598,H.PANEL_RULE)
 	_meetings(g,club,route)
-	g.line(38,1001,598)
+	g.line(38,1001,598,H.PANEL_RULE)
 	g.txt("Призовые клуба",38,1006,310,64,17,H.MUTED)
 	var prize:="—" if club.get("prize")==null else "$"+K.grouped(int(club.prize))
 	g.txt(prize,349,1006,286,64,25,H.GOLD,H.BODY,K.END)
 
 static func _meetings(g:H,club:Dictionary,route:Callable)->void:
 	g.txt("Последние матчи",36,815,390,57,34,H.INK,H.DISPLAY)
-	g.txt("Все результаты",415,820,195,46,15,H.GOLD,H.BODY,K.END)
-	g.icon("arrow",617,837,18,H.GOLD)
+	g.txt("Все результаты",415,820,195,46,15,H.ACTION,H.BODY,K.END)
+	g.icon("arrow",617,837,18,H.ACTION)
 	g.hit("Открыть все встречи",406,818,232,51,route.bind("MEETING_ARCHIVE",{"tag":club.tag}),"HLTVAllMeetings")
 	var rows:Array=club.get("meetings",[])
 	if rows.is_empty():g.txt("Пока нет завершённых встреч",38,872,585,84,18,H.MUTED)
@@ -153,7 +153,7 @@ static func _meetings(g:H,club:Dictionary,route:Callable)->void:
 		g.txt(Meta.tier(m),122,y,38,37,14,H.GOLD,H.BOLD)
 		g.pic(K.crest(m.opponent,Art.logo(m.opponent)),163,y+4,31,29)
 		g.txt(other,206,y,179,37,17,H.INK,H.BOLD)
-		g.txt(str(m.score),379,y,58,37,16,Color("#a3c2a4") if m.won else Color("#d8a9a9"),H.BOLD)
+		g.txt(str(m.score),379,y,58,37,16,H.POSITIVE if m.won else Color("#e3aab0"),H.BOLD)
 		for j in mini(3,m.games.size()):
 			var game:Dictionary=m.games[j]
 			var map_id:=int(game.id)
@@ -164,5 +164,5 @@ static func _meetings(g:H,club:Dictionary,route:Callable)->void:
 			g.hit(map_tip,x,y,48,37,route.bind("MEETING",{"id":map_id}) if map_id>0 else Callable(),name)
 		g.hit(tip+"\nОткрыть отчёт",607,y,32,38,action,arrow)
 		g.icon("chev",616,y+11,15,H.SUB)
-		g.line(38,y+38,598)
+		g.line(38,y+38,598,H.PANEL_RULE)
 

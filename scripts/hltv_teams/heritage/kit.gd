@@ -5,17 +5,52 @@ const BODY=preload("res://assets/ui/title_arena/fonts/manrope/Manrope_400Regular
 const BOLD=preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
 const DISPLAY=preload("res://assets/hltv_heritage/fonts/cormorant/CormorantGaramond_700Bold.ttf")
 const NUM=preload("res://assets/hltv_heritage/fonts/bodoni/BodoniModa_400Regular.ttf")
-const BG:=Color("#101216")
-const SIDE:=Color("#151619")
-const INK:=Color("#eeece5")
-const SUB:=Color("#c3c0be")
-const MUTED:=Color("#aaa6a5")
-const DIM:=Color("#929197")
-const GOLD:=Color("#d9bb84")
-const LINE:=Color("#35343a")
-const HOVER:=Color("#29262b")
-const PICK:=Color("#34262d")
+const BG:=Color("#0a111c")
+const SIDE:=Color("#111d2d")
+const INK:=Color("#e8eff8")
+const SUB:=Color("#becada")
+const MUTED:=Color("#9aabc0")
+const DIM:=Color("#8093aa")
+const GOLD:=Color("#ebc276")
+const LINE:=Color("#2d4058")
+const HOVER:=Color("#1d3147")
+const PICK:=Color("#214973")
+const ACTION:=Color("#85c2fb")
+const SILVER:=Color("#c5d0de")
+const BRONZE:=Color("#b99d8e")
+const PICK_END:=Color("#152b45")
+const RULE:=Color("#1c283a")
+const PANEL_RULE:=Color("#1f2e42")
+const POSITIVE:=Color("#76cea9")
 const CLEAR:=Color.TRANSPARENT
+static var _studio_grades:Dictionary={}
+static var _selection_styles:Dictionary={}
+
+# Only original studio photography is graded: no roster portraits, team marks,
+# text, controls or actual 3D viewport are in the material's subtree.
+static func cool_art(photo:TextureRect,gallery:bool=false)->void:
+	if not _studio_grades.has(gallery):
+		var material:=ShaderMaterial.new()
+		material.shader=preload("res://assets/hltv_heritage/blue_studio.gdshader")
+		material.set_shader_parameter("gallery",gallery)
+		_studio_grades[gallery]=material
+	photo.material=_studio_grades[gallery]
+
+# One shared, read-only style for each state. Keep the original row/control hierarchy.
+static func selection(hovered:bool=false)->StyleBoxTexture:
+	if not _selection_styles.has(hovered):
+		var ramp:=Gradient.new()
+		ramp.colors=PackedColorArray([PICK.lightened(.055) if hovered else PICK,PICK_END.lightened(.055) if hovered else PICK_END])
+		var fill:=GradientTexture2D.new()
+		fill.gradient=ramp
+		fill.width=256
+		fill.height=1
+		fill.fill_to=Vector2.RIGHT
+		var style:=StyleBoxTexture.new()
+		style.texture=fill
+		_selection_styles[hovered]=style
+	return _selection_styles[hovered]
+
 var host:Control
 var design:Vector2
 var factor:Vector2
@@ -46,7 +81,7 @@ func block(x:float,y:float,w:float,h:float,color:Color,border:Color=CLEAR,r:int=
 	var b:=K.block(host,0,0,1,1,color,border,r)
 	set_rect(b,x,y,w,h)
 	return b
-func line(x:float,y:float,w:float)->void:block(x,y,w,maxf(1.0,1.0/factor.y),LINE)
+func line(x:float,y:float,w:float,color:Color=RULE)->void:block(x,y,w,maxf(1.0,1.0/factor.y),color)
 func txt(v:String,x:float,y:float,w:float,h:float,f:float=17,color:Color=INK,font:Font=BODY,align:HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT)->Label:
 	var l:=K.txt(host,v,0,0,1,1,px(f),color,false,align)
 	l.add_theme_font_override("font",font)
@@ -64,9 +99,9 @@ func icon(key:String,x:float,y:float,s:float,c:Color)->TextureRect:
 	t.size=Vector2.ONE*z
 	return t
 func hit(tip:String,x:float,y:float,w:float,h:float,action:Callable,id:String="")->Button:
-	var b:=K.btn(host,tip,0,0,1,1,action,CLEAR,CLEAR,2,Color("#cfba9a18"))
-	b.add_theme_stylebox_override("focus",K.skin(CLEAR,GOLD,2,2))
-	b.add_theme_stylebox_override("pressed",K.skin(PICK,GOLD,2))
+	var b:=K.btn(host,tip,0,0,1,1,action,CLEAR,CLEAR,2,Color("#85c2fb18"))
+	b.add_theme_stylebox_override("focus",K.skin(CLEAR,ACTION,2,2))
+	b.add_theme_stylebox_override("pressed",K.skin(PICK,ACTION,2))
 	b.disabled=not action.is_valid()
 	if not id.is_empty():b.name=id
 	set_rect(b,x,y,w,h)

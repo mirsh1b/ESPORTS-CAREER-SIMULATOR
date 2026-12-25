@@ -64,8 +64,8 @@ func _layout()->void:
 	base.block(0,0,1920,1080,H.BG)
 	var header:=Control.new();canvas.add_child(header);K.place(header,0,0,actual.x,top)
 	var bar:=H.new(header,Vector2(1920,63),header.size)
-	bar.block(0,0,1920,63,Color("#131418"))
-	bar.icon("prev",28,21,23,H.GOLD)
+	bar.block(0,0,1920,63,H.SIDE)
+	bar.icon("prev",28,21,23,H.ACTION)
 	bar.txt("Назад",59,9,98,45,20,H.SUB,H.BOLD)
 	bar.hit("Назад к рейтингу",18,5,155,52,func():leave.emit(),"HLTVHallBack")
 	bar.pic(Art.logo(tag),184,11,42,41)
@@ -77,10 +77,10 @@ func _layout()->void:
 	var hero_h:=minf(actual.y*.26,205) if compact else actual.y-top
 	var hero:=Control.new();canvas.add_child(hero);K.place(hero,0,top,hero_w,hero_h)
 	var gallery:=H.new(hero,Vector2(799,1017),hero.size)
-	gallery.block(0,0,799,1017,Color("#211d22"))
+	gallery.block(0,0,799,1017,H.BG)
 	var has_trophy:=not editions.is_empty() or total>0
 	if has_trophy:
-		gallery.pic(preload("res://assets/hltv_heritage/gallery_studio.webp"),0,0,799,1017,true)
+		H.cool_art(gallery.pic(preload("res://assets/hltv_heritage/gallery_studio.webp"),0,0,799,1017,true),true)
 		if not is_instance_valid(viewer):
 			viewer=Viewer.new()
 			viewer.name="HLTVTrophyOrbit"
@@ -92,8 +92,8 @@ func _layout()->void:
 	else:gallery.pic(Art.logo(tag),275,270,249,251)
 	if not compact:
 		gallery.txt("КЛУБНЫЙ ЗАЛ",39,24,448,56,16,H.SUB,H.BOLD)
-		gallery.block(39,68,30,2,H.GOLD)
-		gallery.txt(club,36,855,710,109,72 if club.length()<14 else 49,H.INK,H.DISPLAY)
+		gallery.block(39,68,30,2,H.ACTION)
+		gallery.txt(club,36,855,710,109,72 if club.length()<14 else 49,Color("#cde9ff"),H.DISPLAY)
 		var tier_label:="Пока нет титулов"
 		if has_trophy:
 			if int(counts.T1)>0:tier_label="Титулы элиты · T1"
@@ -107,9 +107,9 @@ func _layout()->void:
 		var by:=hero.size.y-50
 		for i in 3:
 			var act:Callable=viewer.turn.bind(-.35) if i==0 else (viewer.reset_pose if i==1 else viewer.turn.bind(.35))
-			var b:=K.btn(hero,["Повернуть влево","Исходный ракурс","Повернуть вправо"][i],bx+46*i,by,40,35,act,Color("#17171bd9"),H.LINE,4,H.HOVER)
+			var b:=K.btn(hero,["Повернуть влево","Исходный ракурс","Повернуть вправо"][i],bx+46*i,by,40,35,act,Color("#112034e8"),H.LINE,4,H.HOVER)
 			b.name=["HLTVRotateLeft","HLTVResetTrophy","HLTVRotateRight"][i]
-			K.icon(b,["prev","refresh","chev"][i],10,7,20,H.GOLD)
+			K.icon(b,["prev","refresh","chev"][i],10,7,20,H.ACTION)
 		bar.txt("Перетащите трофей, чтобы повернуть",800,8,802,45,16,H.MUTED,H.BODY,K.END)
 	var box:=Control.new();canvas.add_child(box)
 	K.place(box,0 if compact else hero_w,top+hero_h if compact else top,actual.x if compact else actual.x-hero_w,actual.y-top-hero_h if compact else actual.y-top)
@@ -123,7 +123,7 @@ func _layout()->void:
 	for j in 3:
 		var x:=61+339*j
 		var key:="T"+str(j+1)
-		var tint:Color=[H.GOLD,Color("#c1c5cc"),Color("#b69d89")][j]
+		var tint:Color=[H.GOLD,H.SILVER,H.BRONZE][j]
 		g.txt("%02d"%int(counts.get(key,0)),x,241,115,102,70,tint if int(counts.get(key,0))>0 else H.DIM,H.NUM)
 		g.icon("cup",x+119,269,21,tint)
 		g.txt(key,x+147,255,110,43,20,tint,H.BOLD)
@@ -160,14 +160,14 @@ func _layout()->void:
 		row.set_meta("edition_key",data.key)
 		row.set_meta("display_tier",tier_name)
 		by_key[str(data.key)]=row
-		row.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.GOLD,2,2))
+		row.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.ACTION,2,2))
 		var z:=H.new(row,Vector2(1010,115),Vector2(roll.size.x-15,row.custom_minimum_size.y))
 		z.txt(date,0,12,185,84,25,H.SUB)
 		z.txt(str(data.name),193,4,406,69,33,H.INK,H.DISPLAY)
 		z.txt("Выпуск №"+str(data.edition),196,65,400,40,18,H.MUTED)
-		z.txt(tier_name,622,24,132,65,20,H.GOLD,H.BOLD)
-		z.txt("Сетка и итоги",762,24,198,65,18,H.GOLD,H.BOLD,K.END)
-		z.icon("open",980,44,21,H.GOLD)
+		z.txt(tier_name,622,24,132,65,20,{"T1":H.GOLD,"T2":H.SILVER,"T3":H.BRONZE}.get(tier_key,H.SUB),H.BOLD)
+		z.txt("Сетка и итоги",762,24,198,65,18,H.ACTION,H.BOLD,K.END)
+		z.icon("open",980,44,21,H.ACTION)
 		z.line(0,113,1010)
 	var missing:=maxi(0,total-editions.size())
 	var notes:=PackedStringArray()
@@ -176,8 +176,8 @@ func _layout()->void:
 	if int(counts.get("?",0))>0:notes.append("Тир не указан: %d"%counts["?"])
 	var note:=g.txt(" · ".join(notes),61,826,1000,46,18,H.SUB)
 	note.tooltip_text=legend
-	g.icon("prev",59,921,21,H.GOLD)
-	g.txt("Назад к рейтингу",94,894,453,75,20,H.GOLD,H.BOLD)
+	g.icon("prev",59,921,21,H.ACTION)
+	g.txt("Назад к рейтингу",94,894,453,75,20,H.ACTION,H.BOLD)
 	g.hit("Назад к рейтингу",42,894,420,77,func():leave.emit(),"HLTVReturnToRanking")
 	roll.set_deferred("scroll_vertical",scroll)
 	if not restore.is_empty():

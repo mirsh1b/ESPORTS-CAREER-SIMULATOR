@@ -1,11 +1,11 @@
 name: Game QA · карьера и запись
-run-name: QA / ${{ inputs.scenario || 'history' }} / ${{ inputs.target || 'cloud' }} / ${{ github.sha }}
+run-name: QA / ${{ inputs.scenario || (contains(github.event.head_commit.message, '[stats-visual-qa]') && 'stats' || 'history') }} / ${{ inputs.target || 'cloud' }} / ${{ github.sha }}
 
 on:
   # One-time approval capture. Routine gameplay commits never trigger this.
   push:
     branches: [main]
-    paths: [.github/game-qa-requests/faceit-history-b.txt, .github/game-qa-requests/faceit-history-b-window-fix.txt]
+    paths: [.github/game-qa-requests/faceit-history-b.txt, .github/game-qa-requests/faceit-history-b-window-fix.txt, .github/game-qa-requests/faceit-stats.txt]
   workflow_dispatch:
     inputs:
       scenario:
@@ -13,7 +13,7 @@ on:
         required: true
         type: choice
         default: faceit
-        options: [faceit, cybershoke, history]
+        options: [faceit, cybershoke, history, stats]
       target:
         description: Облачный Linux с кадрами, облачный Windows без графики или оба по очереди
         required: true
@@ -39,7 +39,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      QA_CASE: ${{ inputs.scenario || 'history' }}
+      QA_CASE: ${{ inputs.scenario || (contains(github.event.head_commit.message, '[stats-visual-qa]') && 'stats' || 'history') }}
       QA_TARGET: ${{ inputs.target || 'cloud' }}
       PYTHONUTF8: '1'
     steps:
@@ -118,6 +118,7 @@ jobs:
             ${{ runner.temp }}/nr-game-qa/arena.png
             ${{ runner.temp }}/nr-game-qa/camera.png
             ${{ runner.temp }}/nr-game-qa/history*.png
+            ${{ runner.temp }}/nr-game-qa/stats-*.png
             ${{ runner.temp }}/nr-game-qa/frame-*.png
           retention-days: 7
           if-no-files-found: error

@@ -362,7 +362,7 @@ static func _faceit_match_archive(ui,parent: Control,archive: Array) -> int:
 	root.name="FaceitMatchArchive"
 	HistoryB.exact(root)
 	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation",8)
+	root.add_theme_constant_override("separation",7)
 	parent.add_child(root)
 	var total:=archive.size()
 	HistoryB.summary(ui,root,archive,wide)

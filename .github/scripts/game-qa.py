@@ -24,7 +24,8 @@ payload = {"sha": sha, "scenario": case, "os": env["RUNNER_OS"], "status": "fail
 started = time.monotonic()
 logs = ("engine.log", "import.log", "play.log")
 shots = {"faceit": ("roles", "live", "final"), "cybershoke": ("roster", "arena", "camera"),
-         "history": ("history", "history-filter", "history-compact", "history-detail")}
+         "history": ("history", "history-filter", "history-compact", "history-detail"),
+         "stats": ("stats-overview", "stats-metrics", "stats-maps", "stats-records", "stats-last", "stats-last-full")}
 
 
 def check(ok, text):
@@ -68,9 +69,9 @@ def run(name, args, limit, child_env):
 def main():
     allowed = ("both", "windows" if windows else "cloud")
     check(case in shots and target in allowed, "Unknown scenario or runner")
-    check(case != "history" or (not windows and target == "cloud"), "History requires graphical Linux")
+    check(case not in ("history", "stats") or (not windows and target == "cloud"), "Visual fixture requires graphical Linux")
     check((env["GITHUB_EVENT_NAME"] == "workflow_dispatch" or
-           (env["GITHUB_EVENT_NAME"] == "push" and case == "history" and target == "cloud"))
+           (env["GITHUB_EVENT_NAME"] == "push" and case in ("history", "stats") and target == "cloud"))
           and env["GITHUB_REF"] == "refs/heads/main", "Only a bounded main run is allowed")
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     check(revision == sha, "Checkout does not match the requested SHA")
@@ -107,12 +108,16 @@ def main():
     driver = Path("tests/nr_game_qa.gd")
     check(not driver.exists(), "Refusing to overwrite an existing test")
     shutil.copyfile(".github/scripts/game-qa.gd", driver)
+    if case == "stats":
+        helper = Path("tests/nr_game_qa_stats.gd")
+        check(not helper.exists(), "Refusing to overwrite an existing stats test")
+        shutil.copyfile(".github/scripts/game-qa-stats.gd", helper)
     run("import.log", [exe, "--headless", "--path", ".", "--import"], 120, child)
     command = [exe, "--headless"] if windows else [
         "xvfb-run", "-a", "-s", "-screen 0 1920x1080x24 -nolisten tcp", exe,
         "--display-driver", "x11", "--rendering-method", "gl_compatibility",
         "--rendering-driver", "opengl3", "--max-fps", "30"]
-    if case == "history":
+    if case in ("history", "stats"):
         command += ["--resolution", "1920x1080", "--position", "0,0", "--windowed"]
     command += ["--audio-driver", "Dummy", "--path", ".", "--script", "res://" + driver.as_posix()]
     text = run("play.log", command, 360, child)
@@ -133,7 +138,7 @@ def main():
         frame = data["frames"][tag]
         check(list(struct.unpack(">II", header[16:])) == frame["size"] and
               digest(path) == frame["sha256"] and frame["colors"] >= 16, f"{tag}: invalid frame")
-    if case == "history":
+    if case in ("history", "stats"):
         for tag in expected:
             wanted = [1280, 720] if tag == "history-compact" else [1920, 1080]
             check(data["frames"][tag]["size"] == wanted, f"{tag}: wrong physical capture size")
@@ -191,7 +196,7 @@ try:
             except Exception as partial:
                 payload["partial_video_error"] = str(partial)
         raise
-    if not windows and case != "history":
+    if not windows and case not in ("history", "stats"):
         video()
     payload["status"] = "passed"
     print(f"PASS: QA {case} {payload['mode']}")

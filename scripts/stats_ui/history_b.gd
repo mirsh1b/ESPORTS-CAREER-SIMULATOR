@@ -72,15 +72,15 @@ static func field(c: Control) -> void:
 		c.add_theme_color_override("font_disabled_color",DIM)
 		c.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	if c is OptionButton:
-		if _arrow==null: _arrow=icon('<path d="M4 7L10 13L16 7" fill="none" stroke="#989ca6" stroke-width="1.7"/>')
+		if _arrow==null: _arrow=icon('<path d="M5 8L10 13L15 8" fill="none" stroke="#989ca6" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>',1.0)
 		c.add_theme_icon_override("arrow",_arrow)
 		c.add_theme_constant_override("arrow_margin",14)
 		c.fit_to_longest_item=false
 	if c is LineEdit: c.add_theme_constant_override("minimum_character_width",1)
 
-static func icon(shape: String) -> Texture2D:
+static func icon(shape: String,scale: float=2.0) -> Texture2D:
 	var i:=Image.new()
-	if i.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'+shape+'</svg>',2.0)!=OK: return null
+	if i.load_svg_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'+shape+'</svg>',scale)!=OK: return null
 	return ImageTexture.create_from_image(i)
 
 static func frame(height: float,fill: Color=PANEL,border: Color=EDGE,radius: int=7) -> Panel:
@@ -137,10 +137,11 @@ static func picture(texture: Texture2D,cover: bool=false) -> TextureRect:
 
 static func search_box(parent: Control,input: LineEdit,height: int=43) -> PanelContainer:
 	var outer:=PanelContainer.new()
+	var surface:=Color("#1b1c20") if height==34 else RAISED
 	exact(outer)
 	outer.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	outer.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	outer.add_theme_stylebox_override("panel",skin(RAISED,EDGE,5))
+	outer.add_theme_stylebox_override("panel",skin(surface,EDGE,5))
 	parent.add_child(outer)
 	var pad:=MarginContainer.new()
 	pad.add_theme_constant_override("margin_left",12)
@@ -158,31 +159,44 @@ static func search_box(parent: Control,input: LineEdit,height: int=43) -> PanelC
 	input.custom_minimum_size.y=height
 	input.add_theme_stylebox_override("normal",skin(Color.TRANSPARENT,Color.TRANSPARENT,0))
 	input.add_theme_stylebox_override("focus",skin(Color.TRANSPARENT,Color.TRANSPARENT,0))
-	input.focus_entered.connect(func(): outer.add_theme_stylebox_override("panel",skin(RAISED,ORANGE,5)))
-	input.focus_exited.connect(func(): outer.add_theme_stylebox_override("panel",skin(RAISED,EDGE,5)))
+	input.focus_entered.connect(func(): outer.add_theme_stylebox_override("panel",skin(surface,ORANGE,5)))
+	input.focus_exited.connect(func(): outer.add_theme_stylebox_override("panel",skin(surface,EDGE,5)))
 	row.add_child(input)
 	return outer
 
 static func header(parent: Control) -> void:
-	var h:=frame(85,Color.TRANSPARENT,Color.TRANSPARENT)
+	var h:=frame(74,Color.TRANSPARENT,Color.TRANSPARENT)
 	h.name="FaceitArchiveHeader"
 	parent.add_child(h)
-	text(h,0,1864,16,"FACEIT / CS2",13,ORANGE,true)
-	text(h,0,1864,54,"История матчей",35,INK,true)
-	text(h,0,1864,80,"Архив результатов и личной статистики",15,MUTED)
+	text(h,0,1864,13,"FACEIT / CS2",13,ORANGE,true)
+	text(h,0,1864,50,"История матчей",35,INK,true)
+	text(h,0,1864,72,"Архив результатов и личной статистики",15,MUTED)
 
 static func top_brand(parent: HBoxContainer) -> void:
 	var brand:=HBoxContainer.new()
 	exact(brand)
+	brand.add_theme_constant_override("separation",7)
+	brand.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	parent.add_child(brand)
-	var mark:=picture(icon('<path d="M0 19L7 1H20L14 8L10 19Z" fill="#ff5900"/>'))
-	mark.custom_minimum_size=Vector2(33,22)
+	# Exact vector polygon from the approved B page, normalized to the icon.
+	var mark:=picture(icon('<polygon points="0,20 7.27,0 20,0 12.73,7 9.70,20" fill="#ff5900"/>'))
+	mark.custom_minimum_size=Vector2(33,20)
+	mark.stretch_mode=TextureRect.STRETCH_SCALE
+	mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	brand.add_child(mark)
-	for pair in [["FACEIT",21,INK],["  CS2",15,MUTED]]:
-		var l:=label(str(pair[0]),int(pair[1]),pair[2],true)
-		l.clip_text=false
-		l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
-		brand.add_child(l)
+	var word:=label("FACEIT",21,INK,true)
+	word.clip_text=false
+	word.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	brand.add_child(word)
+	var divider:=frame(29,EDGE,Color.TRANSPARENT,0)
+	divider.custom_minimum_size.x=1
+	divider.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	divider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	brand.add_child(divider)
+	var mode:=label("CS2",15,MUTED,true)
+	mode.clip_text=false
+	mode.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	brand.add_child(mode)
 
 static func top_elo(parent: HBoxContainer,elo: int) -> void:
 	var row:=HBoxContainer.new()
@@ -208,13 +222,18 @@ class Trend extends Control:
 		var points:=PackedVector2Array()
 		for t in [0.0,0.5,1.0]:
 			var a:=Vector2(1,(size.y-2)*float(t)+1)
-			draw_line(a,a+Vector2(size.x-2,0),EDGE,1.0)
+			if t==0.5: draw_dashed_line(a,a+Vector2(size.x-2,0),Color("#35373c"),1.0,5.0)
+			else: draw_line(a,a+Vector2(size.x-2,0),Color("#35373c"),1.0)
 		for i in values.size(): points.append(Vector2(1+(size.x-2)*i/float(values.size()-1),1+(size.y-2)*clampf(0.5-(values[i]-(lo+hi)*0.5)/spread,0,1)))
 		for i in range(1,points.size()):
 			var a:=points[i-1]
 			var b:=points[i]
-			if a.y<size.y-1.1: draw_colored_polygon(PackedVector2Array([a,Vector2(b.x,size.y-1),Vector2(a.x,size.y-1)]),Color(1.0,0.35,0,0.085))
-			if b.y<size.y-1.1: draw_colored_polygon(PackedVector2Array([a,b,Vector2(b.x,size.y-1)]),Color(1.0,0.35,0,0.085))
+			# Per-vertex alpha reproduces the reference top-to-bottom fade.
+			var clear:=Color(1.0,0.35,0,0)
+			var ca:=Color(1.0,0.35,0,0.2*clampf(1.0-(a.y-1)/(size.y-2),0,1))
+			var cb:=Color(1.0,0.35,0,0.2*clampf(1.0-(b.y-1)/(size.y-2),0,1))
+			if a.y<size.y-1.1: draw_polygon(PackedVector2Array([a,Vector2(b.x,size.y-1),Vector2(a.x,size.y-1)]),PackedColorArray([ca,clear,clear]))
+			if b.y<size.y-1.1: draw_polygon(PackedVector2Array([a,b,Vector2(b.x,size.y-1)]),PackedColorArray([ca,cb,clear]))
 		draw_polyline(points,ORANGE,2.8,true)
 		draw_circle(points[-1],4.0,ORANGE,true)
 
@@ -263,7 +282,7 @@ static func summary(ui,parent: Control,archive: Array,wide: bool) -> void:
 		for i in last:
 			var won:=bool(archive[count-last+i]["won"])
 			var x:=292.0+i*(width+5)
-			var cell:=fill(overview,x,x+width,125,25,Color("#20352b") if won else Color("#38272c"),1036,4)
+			var cell:=fill(overview,x,x+width,125,25,Color("#20352b") if won else Color("#38272c"),1036,4,Color("#315343") if won else Color("#5a343b"))
 			var l:=label("W" if won else "L",12,GREEN if won else RED,true,HORIZONTAL_ALIGNMENT_CENTER)
 			cell.add_child(l)
 			l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -293,7 +312,8 @@ static func photo(parent: Control,x: float,right: float,mp: String,number: int) 
 	img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if _shade==null:
 		var g:=Gradient.new()
-		g.colors=PackedColorArray([Color("#101114c7"),Color("#10111414")])
+		g.offsets=PackedFloat32Array([0.0,0.66,1.0])
+		g.colors=PackedColorArray([Color("#101114c7"),Color("#10111442"),Color("#1011140f")])
 		_shade=GradientTexture2D.new()
 		_shade.gradient=g
 		_shade.width=256

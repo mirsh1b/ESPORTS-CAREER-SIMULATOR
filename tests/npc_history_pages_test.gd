@@ -37,6 +37,14 @@ func _run() -> void:
 	var wire: Array=JSON.parse_string(Rows.encode(Rows.PLAYERS,source.faceit_players[0]))
 	assert(Rows.validate_players([wire]))
 	var bad:=wire.duplicate(true)
+	var growth: Array=bad[1]["development.history_v1"][1][0]
+	assert(growth[0]==Pages.GROWTH_TAG)
+	growth[2][0]=0
+	assert(not Rows.validate_players([bad]) and not Rows.restore(Rows.PLAYERS,[bad]))
+	# Keep the invalid offset check for the original JSON column format too.
+	bad=wire.duplicate(true)
+	var legacy:=Pages.read_pages(bad[1]["development.history_v1"][1],true)
+	bad[1]["development.history_v1"][1]=JSON.parse_string(JSON.stringify(legacy,"",true,true))
 	bad[1]["development.history_v1"][1][0].attributes.aim[2]=0
 	assert(not Rows.validate_players([bad]) and not Rows.restore(Rows.PLAYERS,[bad]))
 	bad=wire.duplicate(true)

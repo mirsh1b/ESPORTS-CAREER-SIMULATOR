@@ -3,6 +3,8 @@ extends RefCounted
 # single world-sized JSON String. NRZ3 has distinct magic so an older reader
 # cannot mistake a packed table for a playable career. Frame indexes are disposable
 # process-local acceleration data, never required to load or repair a save.
+const Blocks=preload("res://scripts/career_field_blocks.gd")
+var _collect: CapturedRows
 const Rows = preload("res://scripts/career_row_codec.gd")
 const Codec = preload("res://scripts/career_save_codec.gd")
 const Cold = preload("res://scripts/cold_match_archive.gd")
@@ -217,7 +219,7 @@ static func captured(career: Dictionary) -> bool:
 # capture markers. Unknown key shapes keep the original serializer.
 static func fallback_json(career: Dictionary) -> String:
 	career=Cold.portable_for_fallback(career)
-	career=Rows.NpcPages.portable(career,true)
+	career=Rows.Encounters.portable(Rows.NpcPages.portable(career,true))
 	if not captured(career): return JSON.stringify(career,"",true,true)
 	if compact_capture(career): return "" # never downgrade captured tuples to plain JSON
 	return _captured_object(career,true)
@@ -305,6 +307,7 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 				if not key is String: return {}
 	_tables=compact_tables(career)
 	career=Rows.NpcPages.portable(career,not _tables)
+	if not _tables: career=Rows.Encounters.portable(career)
 	# Three times the source per job: do not multiply peak Zstd scratch by all
 	# four exit lanes. Periodic saves remain serial; no job ever reads live state.
 	if FrameLayout.width(Rows.PLAYERS,_tables)>FRAME_CHARS: _exit_lanes=mini(_exit_lanes,2)
@@ -329,6 +332,13 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 	_edge=false
 	var keys := career.keys()
 	keys.sort()
+	# Start the large independent JSON parses before the roster jobs.
+	# NRZ3 has explicit top-level separators; NRZ2 retains sorted fields.
+	if _tables and keys.size()>2:
+		for field in ["team_life","cybershoke","aim_hub","team_chemistry","profile_match_archive"]:
+			if keys.has(field):
+				keys.erase(field)
+				keys.push_front(field)
 	var first := true
 	var old_sections: Dictionary = previous.get("sections",{}) if _source!=null else {}
 	if _source!=null:
@@ -348,6 +358,8 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 		var raw_start:=_total
 		var disk_start:=_out_offset
 		var prefix := ("" if first else (Codec.FIELD_SEPARATOR if _tables else ","))+JSON.stringify(key,"",true,true)+":"
+		var blocks: bool=_tables and (key in Blocks.FIELDS or key==Blocks.ARCHIVE) and (career[key] is Dictionary or career[key] is CapturedRows)
+		if blocks: prefix+=Blocks.MARK
 		first=false
 		var old: Dictionary = old_sections.get(key,{})
 		_section=[]
@@ -370,6 +382,8 @@ func write_checkpoint(path: String, career: Dictionary, source_path: String = ""
 			var depth := 1 if key=="faceit_players" else (3 if key=="profile_match_archive" else 2)
 			if _tables and key in Rows.FIELDS and not career[key] is CapturedRows:
 				_emit_table(key,career[key])
+			elif blocks and key!=Blocks.ARCHIVE:
+				_emit_blocks(career[key],depth)
 			else:
 				_emit_value(career[key],depth,1 if key=="profile_match_archive" else 0,frozen)
 			_flush(true)
@@ -532,6 +546,46 @@ func _daily_book(id: String,book: Dictionary) -> String:
 		parts.append(JSON.stringify(k)+":"+(text if k=="days" else JSON.stringify(book[k],"",true,true)))
 	return "{"+",".join(parts)+"}"
 
+# Both a detached checkpoint and the sliced exit capture feed the same
+# bounded block writer. Retain the source byte stream for small dictionaries.
+func _emit_blocks(value: Variant,depth: int) -> void:
+	var capture: CapturedRows
+	if value is CapturedRows:
+		capture=value
+	elif value is Dictionary:
+		capture=CapturedRows.new("")
+		_collect=capture
+		_emit_value(value,depth)
+		_collect=null
+		if not capture.finish():
+			_ok=false
+			return
+	else:
+		_emit_value(value,depth)
+		return
+	if capture.frames.is_empty():
+		_ok=false
+		return
+	# Unicode-heavy dense captures can exceed the numeric block limit.
+	# Replay those frames directly through the normal stream instead.
+	var oversized:=capture.frames.any(func(frame): return frame.size()>Blocks.Block.LIMIT)
+	if oversized or capture.raw_bytes<2*1024*1024 or capture.raw_bytes>Blocks.MAX_BYTES or capture.frames.size()>1024 or capture.frames[0].is_empty() or capture.frames[0][0]!=123:
+		_emit_captured(capture)
+		return
+	_append("["+JSON.stringify(Blocks.TAG))
+	var bytes:=PackedByteArray()
+	for i in capture.frames.size():
+		var part:=capture.raw_frame(i)
+		if part.is_empty() or part.size()>Blocks.Block.LIMIT:
+			_ok=false
+			return
+		if bytes.size()+part.size()>Blocks.Block.LIMIT:
+			_append(","+JSON.stringify(Blocks.Block.encode(bytes)))
+			bytes=PackedByteArray()
+		bytes.append_array(part)
+	_append(","+JSON.stringify(Blocks.Block.encode(bytes))+"]")
+
+
 # Split large containers only at safe JSON boundaries. Unknown dictionary
 # key types and packed arrays use Godot's own serializer without conversion.
 func _emit_value(value: Variant, depth: int, route: int=0, frozen: bool=false) -> void:
@@ -572,6 +626,9 @@ func _emit_value(value: Variant, depth: int, route: int=0, frozen: bool=false) -
 				continue
 			if route==4 and value[key] is Dictionary:
 				_append(_daily_book(key,value[key]))
+				continue
+			if _tables and route==1 and key in Blocks.HOT:
+				_emit_blocks(value[key],depth-1)
 				continue
 			var child_route := 2 if route==1 and key=="cold_match_archive_v1" else (3 if route==2 and key=="pages" else 0)
 			if depth==2 and not _daily_mode.is_empty() and key=="profile_days": child_route=4
@@ -672,6 +729,9 @@ func _drain_packs() -> void:
 	_packs.clear()
 
 func _append(value: String) -> void:
+	if _collect!=null:
+		_collect.append(value)
+		return
 	var cursor := 0
 	while _ok and cursor<value.length():
 		# A final character can land exactly on the frame boundary. Only

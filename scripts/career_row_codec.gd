@@ -3,6 +3,7 @@ extends RefCounted
 # row depends on a previous checkpoint, an NPC ID or another observer.
 const Derived=preload("res://scripts/save_derived_data.gd")
 const NpcPages=preload("res://scripts/npc_history_pages.gd")
+const Encounters=preload("res://scripts/career_encounter_pages.gd")
 const PLAYERS := "faceit_players"
 const KNOWLEDGE := "identity_knowledge_v1"
 const FIELDS := [PLAYERS, KNOWLEDGE]
@@ -210,6 +211,22 @@ static func _decode_rows(table: Array, rows: Array, materialize: bool,seal: bool
 			typed.assign(row)
 			row=typed
 		rows.resize(count)
+		# Common, exactly ordered columns can build a row in one pass. Keep
+		# the generic decoder for custom column orders and immutable diaries.
+		if not seal and keys==["after","before","day","delta","reason"]:
+			for i in count:
+				rows[i]={"after":columns[0][i],"before":columns[1][i],"day":columns[2][i],"delta":columns[3][i],"reason":columns[4][i]}
+			return true
+		if not seal and keys==["d","day","id","k","ol","opening_known","ow","rating","won"]:
+			for i in count:
+				rows[i]={"d":columns[0][i],"day":columns[1][i],"id":columns[2][i],"k":columns[3][i],"ol":columns[4][i],
+					"opening_known":columns[5][i],"ow":columns[6][i],"rating":columns[7][i],"won":columns[8][i]}
+			return true
+		if not seal and keys==["conflicts","cooldown","games","last_day","since","status","tension","trust","wins"]:
+			for i in count:
+				rows[i]={"conflicts":columns[0][i],"cooldown":columns[1][i],"games":columns[2][i],"last_day":columns[3][i],
+					"since":columns[4][i],"status":columns[5][i],"tension":columns[6][i],"trust":columns[7][i],"wins":columns[8][i]}
+			return true
 		for i in count:
 			var record:=row.duplicate()
 			for j in keys.size(): record[keys[j]]=columns[j][i]
@@ -280,7 +297,7 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 		if indexed: next.remember(rows,table,prior)
 		if not archive.is_empty():
 			# Older readers require an Array of keys and reject this tag.
-			table=[NpcPages.TAG,archive,[rows] if table.is_empty() else table]
+			table=[NpcPages.TAG,NpcPages.wire_pages(archive,path[0]=="development"),[rows] if table.is_empty() else table]
 		if table.is_empty(): continue
 		if path[0]!="":
 			parent=parent.duplicate()
@@ -525,15 +542,24 @@ static func _observer(local: Dictionary) -> Array:
 		var ledger: Variant=local.get(branch)
 		if not ledger is Dictionary: continue
 		var table: Dictionary={}
-		for uid in ledger: table[uid]=_memory(ledger[uid])
 		base.erase(branch)
-		tables[branch]=table
+		if branch==Encounters.BRANCH and ledger.size()>=32 and ledger.keys().all(func(k): return k is String):
+			tables[branch]=Encounters.encode(ledger,table,_memory)
+		else:
+			for uid in ledger: table[uid]=_memory(Encounters.expand(ledger[uid]))
+			tables[branch]=table
 	return [base,tables]
 
-static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true,link: bool=false) -> bool:
+static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: bool=true,link: bool=false,lazy: bool=false) -> bool:
 	for branch in tables:
 		var ledger: Variant=tables[branch]
-		if branch not in LEDGERS or base.has(branch) or not ledger is Dictionary: return false
+		if branch not in LEDGERS or base.has(branch): return false
+		var packed: Variant=null
+		if branch==Encounters.BRANCH and ledger is Array:
+			packed=Encounters.decode(ledger,materialize,lazy)
+			if not packed is Dictionary: return false
+			ledger=ledger[3]
+		if not ledger is Dictionary: return false
 		for uid in ledger:
 			var entry: Variant=ledger[uid]
 			if not entry is Array: return false
@@ -558,7 +584,12 @@ static func _restore_observer(base: Dictionary,tables: Dictionary,materialize: b
 			if materialize:
 				ledger[uid]={"last_day":entry[0],"events":entry[1],"days":entry[2]}
 				if link: Derived.relink_memory(ledger[uid])
-		if materialize: base[branch]=ledger
+		if materialize:
+			if packed is Dictionary:
+				packed.merge(ledger)
+				packed.sort()
+				ledger=packed
+			base[branch]=ledger
 	return true
 
 # The metadata reader still checks every observer event and day reference on
@@ -619,6 +650,6 @@ static func restore(key: String,rows: Variant,seal: bool=false,link: bool=false)
 			if not wire[0] is Dictionary or not wire[1] is Dictionary: return false
 			if players:
 				if not _restore_player(wire[0],wire[1],true,seal): return false
-			elif not _restore_observer(wire[0],wire[1],true,link): return false
+			elif not _restore_observer(wire[0],wire[1],true,link,seal and link): return false
 		rows[i]=wire[0]
 	return true

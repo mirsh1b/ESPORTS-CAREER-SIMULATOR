@@ -132,11 +132,174 @@ static func _read_changes(raw: Variant,count: int) -> PackedFloat64Array:
 		last=int(pos)
 	return PackedFloat64Array(raw)
 
+# Store long form pages in exact tenths when possible. A high bit records
+# which floating-point operation reproduces the original value. Unsupported
+# precision and new action types are kept by the ordinary column writer.
+const Block=preload("res://scripts/career_numeric_block.gd")
+const FORM_TAG:="form16_v1"
+const GROWTH_TAG:="growth64_v1"
+
+static func _form_wire(page: Dictionary) -> Variant:
+	var count: int=page.day.size()
+	if count<96 or count>65535: return page
+	var early:=page.has(EARLY_MARK)
+	var keys:=EARLY_FORM if early else FORM
+	var actions: Dictionary={}
+	var bytes:=PackedByteArray()
+	bytes.resize(count*(keys.size()*2-1))
+	for i in count:
+		var action: String=page.action[i]
+		if not actions.has(action):
+			if actions.size()>=256: return page
+			actions[action]=actions.size()
+		bytes[i]=actions[action]
+	var pos:=count
+	for field in keys:
+		if field=="action": continue
+		var col: PackedFloat64Array=page[field]
+		if col.size()!=count: return page
+		for number in col:
+			if not (number>=0.0 and number<=3276.7): return page
+			var code:=roundi(number*10.0)
+			if code/10.0!=number:
+				if code*0.1!=number: return page
+				code|=32768
+			bytes.encode_u16(pos,code)
+			pos+=2
+	return [FORM_TAG,early,actions.keys(),Block.encode(bytes)]
+
+static func _read_form(raw: Array) -> Dictionary:
+	if raw.size()!=4 or raw[0]!=FORM_TAG or not raw[1] is bool or not raw[2] is Array: return {}
+	var actions: Array=raw[2]
+	if actions.is_empty() or actions.size()>256: return {}
+	for name in actions:
+		if not name is String: return {}
+	var bytes:=Block.decode(raw[3])
+	var keys:=EARLY_FORM if raw[1] else FORM
+	var width:=keys.size()*2-1
+	if bytes.is_empty() or bytes.size()%width!=0: return {}
+	@warning_ignore("integer_division")
+	var count:=bytes.size()/width
+	if count>65535: return {}
+	var page: Dictionary={}
+	if raw[1]: page[EARLY_MARK]=true
+	var pos:=count
+	for field in keys:
+		if field=="action":
+			var labels:=PackedStringArray()
+			labels.resize(count)
+			for i in count:
+				if bytes[i]>=actions.size(): return {}
+				labels[i]=actions[bytes[i]]
+			page[field]=labels
+			continue
+		var col:=PackedFloat64Array()
+		col.resize(count)
+		for i in count:
+			var code:=bytes.decode_u16(pos)
+			pos+=2
+			col[i]=(code&32767)*0.1 if code&32768 else code/10.0
+		page[field]=col
+	for day in page.day:
+		if not _day(day): return {}
+	page.make_read_only()
+	return page
+
+# Growth carries arbitrary precision doubles. Pack exact offsets separately
+# from numeric values so long stretches of consecutive offsets compress well.
+static func _growth_wire(page: Dictionary) -> Variant:
+	var count: int=page.day.size()
+	if count<64 or count>65535: return page
+	var layout: Array=[]
+	var offsets:=PackedByteArray()
+	var values: PackedFloat64Array=page.day.duplicate()
+	for field in GROWTH:
+		if field=="day": continue
+		var nested: bool=field in ["attributes","maps"]
+		var names: Array=page[field].keys() if nested else [""]
+		if nested: layout.append(names)
+		for name in names:
+			var col: PackedFloat64Array=page[field][name] if nested else page[field]
+			layout.append(col.size()>>1)
+			var pos:=offsets.size()
+			offsets.resize(pos+col.size())
+			for i in range(0,col.size(),2):
+				offsets.encode_u16(pos+i,int(col[i]))
+				values.append(col[i+1])
+	# Newly simulated doubles can differ by one ULP from Godot's JSON
+	# round trip. Match the old column reader for deterministic replays.
+	var canonical: Variant=JSON.parse_string(JSON.stringify(values,"",true,true))
+	if not canonical is Array or canonical.size()!=values.size(): return page
+	var bytes:=PackedFloat64Array(canonical).to_byte_array()
+	bytes.append_array(offsets)
+	var body:=Block.encode(bytes)
+	return page if body.is_empty() else [GROWTH_TAG,count,layout,body]
+
+static func _read_growth(raw: Array,previous: int) -> Dictionary:
+	if raw.size()!=4 or raw[0]!=GROWTH_TAG or not _day(raw[1]) or raw[1]>65535 or not raw[2] is Array: return {}
+	var count:=int(raw[1])
+	var layout: Array=raw[2]
+	var bytes:=Block.decode(raw[3])
+	var extra:=bytes.size()-count*8
+	if extra<=0 or extra%10!=0: return {}
+	@warning_ignore("integer_division")
+	var pos:=count*8+(extra/10)*8
+	var values:=bytes.slice(0,pos).to_float64_array()
+	var days:=values.slice(0,count)
+	for day in days:
+		if not _day(day) or day<=previous: return {}
+		previous=int(day)
+	var page: Dictionary={"day":days}
+	var cursor:=0
+	var value:=count
+	for field in GROWTH:
+		if field=="day": continue
+		if cursor>=layout.size(): return {}
+		var nested: bool=field in ["attributes","maps"]
+		var names: Variant=layout[cursor] if nested else [field]
+		if not names is Array or names.is_empty(): return {}
+		if nested: cursor+=1
+		var block: Dictionary={}
+		for name in names:
+			if not name is String or name.is_empty() or block.has(name) or cursor>=layout.size(): return {}
+			var size: Variant=layout[cursor]
+			cursor+=1
+			if not _day(size) or size>count or value+size>values.size(): return {}
+			var col:=PackedFloat64Array()
+			col.resize(int(size)*2)
+			var prior:=-1
+			for i in range(0,col.size(),2):
+				var index:=bytes.decode_u16(pos)
+				if index<=prior or index>=count or (i==0 and index!=0) or not is_finite(values[value]): return {}
+				col[i]=index
+				col[i+1]=values[value]
+				prior=index
+				pos+=2
+				value+=1
+			block[name]=col
+		block.make_read_only()
+		page[field]=block if nested else block[field]
+	if cursor!=layout.size() or pos!=bytes.size(): return {}
+	page.make_read_only()
+	return page
+
+static func wire_pages(pages: Array,growth: bool) -> Array:
+	var result: Array=[]
+	for page in pages:
+		result.append(_growth_wire(page) if growth else _form_wire(page))
+	return result
+
 static func read_pages(raw: Variant,growth: bool) -> Array:
 	if not raw is Array or raw.is_empty(): return []
 	var pages: Array=[]
 	var previous:=0
 	for source in raw:
+		if source is Array:
+			var decoded:=_read_growth(source,previous) if growth else _read_form(source)
+			if decoded.is_empty(): return []
+			if growth: previous=int(decoded.day[-1])
+			pages.append(decoded)
+			continue
 		if not source is Dictionary: return []
 		var early: bool=not growth and source.get(EARLY_MARK) is bool and source[EARLY_MARK]
 		var keys: Array=GROWTH if growth else (EARLY_FORM if early else FORM)

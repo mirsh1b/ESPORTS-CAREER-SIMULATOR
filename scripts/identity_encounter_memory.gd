@@ -2,6 +2,7 @@ extends RefCounted
 
 # Reserved observer-local branch in the stage-6 knowledge graph. Only archive
 # references are stored, not another copy of match or identity evidence.
+const DiaryPages=preload("res://scripts/career_encounter_pages.gd")
 const Encounters=preload("res://scripts/identity_encounters.gd")
 const Suspicion=preload("res://scripts/identity_account_suspicion.gd")
 const Refs=preload("res://scripts/identity_encounter_refs.gd")
@@ -143,7 +144,7 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		# A first meeting has no retained evidence, but can still overlap a
 		# prior archived board and must still create a diary below.
 		if not ledger.has(uid): continue
-		var retained: Dictionary=_memory_history(ledger[uid])
+		var retained: Dictionary=_memory_history(DiaryPages.expand(ledger[uid]))
 		histories[uid]=retained
 		if _newer_sample(retained,day): continue
 		var retained_days: Dictionary=retained["days"]

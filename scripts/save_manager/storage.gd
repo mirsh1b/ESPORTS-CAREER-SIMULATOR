@@ -582,6 +582,7 @@ func _capture_status(guard: Dictionary,done: int,total: int,nested: bool=false) 
 
 func _exit_row(rows: Variant,keys: Array,i: int,roster: bool,compact: bool) -> Variant:
 	var row: Variant=rows[i] if keys.is_empty() else rows[keys[i]]
+	if not compact and not roster and row is Dictionary and row.has(Rows.Encounters.BRANCH): return Rows.Encounters.portable_local(row)
 	if not roster or not row is Dictionary: return row
 	return DerivedData._profile(row if compact else Rows.NpcPages.portable_profile(row))
 
@@ -751,7 +752,7 @@ func _capture_exit_tail(career: Dictionary,source: Dictionary,guard: Dictionary)
 	var notify: Callable=guard["notify"]
 	if notify.is_valid(): notify.call("Проверяем архив предыстории.")
 	_prepare_prehistory(career)
-	var snapshot:=DerivedData.checkpoint(Rows.NpcPages.portable(source,true)).duplicate()
+	var snapshot:=DerivedData.checkpoint(Rows.Encounters.portable(Rows.NpcPages.portable(source,true))).duplicate()
 	guard["deadline"]=Time.get_ticks_usec()+EXIT_SLICE_USEC
 	guard["next_note"]=0
 	var field_number:=0

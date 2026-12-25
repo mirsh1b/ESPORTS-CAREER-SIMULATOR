@@ -226,7 +226,10 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var account_text := Accounts.nickname(c) if logged_in else "ВОЙТИ"
 	var account_icon := Art.account_avatar(c,"you")
 	var history: bool=ui.faceit_workspace and ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view") and logged_in
-	var design: Script=load("res://scripts/stats_ui/history_b.gd") if history else null
+	var leaderboard:bool=ui.faceit_workspace and logged_in and ui.active_page in ["FACEIT_SEASON","LADDER"]
+	var exact:bool=history or leaderboard
+	var design: Script=load("res://scripts/stats_ui/history_b.gd") if exact else null
+	top.add_theme_constant_override("separation",18 if leaderboard else 8)
 	# Preserve existing controls, focus and search input when a data refresh
 	# leaves the surrounding FACEIT navigation unchanged.
 	var signature: Array = [ui.active_page,ui.faceit_tab,ui.ui_language,busy,logged_in,ui.room_open,ui.ladder_search if ui.active_page=="LADDER" else "",account_text,account_icon,int(c.get("elo",650)) if logged_in else 0,sidebar.get_instance_id()]
@@ -332,7 +335,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.editable = not busy and logged_in
 	search.text_submitted.connect(_submit_search.bind(ui,search))
-	if history: design.search_box(top,search,34)
+	if exact: design.search_box(top,search,42 if leaderboard else 34)
 	else: top.add_child(search)
 	var account := orange_button(ui,account_text,Callable(ui,"_set_faceit_tab").bind("ACCOUNTS"),false)
 	account.name = "FaceitTopAccount"
@@ -342,9 +345,9 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	account.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	account.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	account.disabled = busy or ui.room_open
-	if history:
+	if exact:
 		design.field(account)
-		account.custom_minimum_size=Vector2(242,34)
+		account.custom_minimum_size=Vector2(180,46) if leaderboard else Vector2(242,34)
 		account.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 		account.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		account.add_theme_font_override("font",design.BOLD)
@@ -352,6 +355,13 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	top.add_child(account)
 	UISizes.TextReadability.fit_caption(account)
 	if history: design.top_elo(top,int(c["elo"]))
+	elif leaderboard:
+		var elo_label:Label=design.label("%d ELO"%int(c["elo"]),18,Color("#ff5900"),true,HORIZONTAL_ALIGNMENT_RIGHT)
+		elo_label.name="FaceitTopElo"
+		elo_label.custom_minimum_size.x=100
+		elo_label.clip_text=false
+		elo_label.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		top.add_child(elo_label)
 	elif logged_in:
 		var elo_label := line(ui,top,"%d ELO" % int(c["elo"]),13,ORANGE,true)
 		elo_label.name = "FaceitTopElo"

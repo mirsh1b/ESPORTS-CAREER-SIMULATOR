@@ -97,140 +97,18 @@ static func _ladder_indices(ui, rankings: Array, season_ranks: Dictionary) -> Ar
 	return indices
 
 static func build_ladder(ui) -> void:
-	var career: Dictionary = ui.career
-	var club_context:=ClubBadge.ui_context(career)
-	# Global order already resolves Elo ties. Build full display rows only
-	# for the visible page, including filtered and alternative orders.
-	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
-	var rankings: Array = Stats.ranking_profiles(career)
-	var own_rank := 0
+	# Preserve the original live global order, filter and stable sort semantics.
+	var rankings: Array=Stats.ranking_profiles(ui.career)
+	var own_rank:=0
 	for i in range(rankings.size()):
-		if rankings[i]["id"] == "you":
-			own_rank = i+1
+		if rankings[i]["id"]=="you":
+			own_rank=i+1
 			break
-	var title: Label=ui._label("EU  /  "+("ОБЩИЙ РЕЙТИНГ" if ui.ui_language=="ru" else "GLOBAL RANKINGS"),22,Color("#ff9251"),true)
-	ui.page_container.add_child(title)
-	var overview := _grid(ui.page_container, 4 if Design.width(ui)>=740.0 else 2)
-	_metric(ui, overview, "GLOBAL RANK", ("#%d" % own_rank if own_rank>0 else "—"), ui._t("of %d players") % rankings.size())
-	_metric(ui, overview, "YOUR ELO", str(int(career["elo"])), "Live rating")
-	_metric(ui, overview, "TOP %", Stats.percent(own_rank, rankings.size()) if own_rank>0 else "—", "ELO rank percentile")
-	_metric(ui, overview, "LEADER ELO", str(int(rankings[0]["elo"])) if not rankings.is_empty() else "—", str(rankings[0]["name"]) if not rankings.is_empty() else "—")
-	var card: VBoxContainer = ui._card(ui.page_container, "PLAYER RANKINGS", "EU · Матчи за карьеру · WR / K/D / HS / ADR / рейтинг за последние 20 матчей" if ui.ui_language=="ru" else "EU · Career matches · WR / K/D / HS / ADR / rating: last 20 matches", 0)
-	var controls := HFlowContainer.new()
-	controls.add_theme_constant_override("h_separation",8)
-	controls.add_theme_constant_override("v_separation",6)
-	card.add_child(controls)
-	controls.add_child(ui._label("ФИЛЬТР" if ui.ui_language=="ru" else "FILTER",11,MUTED,true))
-	_picker(ui, controls, ["ALL", "ROOKIE", "SEMI-PRO", "T3", "T2", "T1", "LVL 1", "LVL 2", "LVL 3", "LVL 4", "LVL 5", "LVL 6", "LVL 7", "LVL 8", "LVL 9", "LVL 10", "ELITE"], ui.ladder_filter, func(value: String):
-		ui.ladder_filter = value
-		ui.ladder_page = 0
-		ui._show_page("LADDER"))
-	controls.add_child(ui._label("СОРТИРОВКА" if ui.ui_language=="ru" else "SORT",11,MUTED,true))
-	_picker(ui,controls,["ELO","LEVEL","SEASON ELO","MATCHES","WIN RATE","K/D","HS %","ADR","RATING","AVG KILLS"],ui.ladder_sort,func(value: String): _ladder_sort(ui,value))
-	_ladder_button(ui,controls,("По возрастанию ↑" if ui.ladder_sort_ascending else "По убыванию ↓") if ui.ui_language=="ru" else ("Ascending ↑" if ui.ladder_sort_ascending else "Descending ↓"),func(): _ladder_sort(ui,ui.ladder_sort,true),"LadderSortDirection",160)
-	var search_controls := _row(card,8)
-	var search := LineEdit.new()
-	search.name = "FaceitLadderSearch"
-	search.placeholder_text = ui._t("Find player")
-	search.text = ui.ladder_search
-	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	search.custom_minimum_size = Vector2(145, 30)
-	search.add_theme_font_size_override("font_size", 14)
-	search_controls.add_child(search)
-	var apply := func():
-		ui.ladder_search = search.text.strip_edges()
-		ui.ladder_page = 0
-		ui._show_page("LADDER")
-	search.text_submitted.connect(func(_value: String): apply.call())
-	var search_button: Button = ui._button("SEARCH", apply, false)
-	search_button.name = "FaceitLadderApply"
-	search_button.custom_minimum_size.x=96
-	search_controls.add_child(search_button)
-	var reset_button: Button = ui._button("RESET", func():
-		ui.ladder_search = ""
-		ui.ladder_filter = "ALL"
-		ui.ladder_sort = "ELO"
-		ui.ladder_sort_ascending=false
-		ui.ladder_page = 0
-		ui._show_page("LADDER"), false)
-	reset_button.name = "FaceitLadderReset"
-	reset_button.custom_minimum_size.x=92
-	search_controls.add_child(reset_button)
-	_ladder_button(ui,controls,"FACEIT SEASON TOP 20",Callable(ui,"_show_page").bind("FACEIT_SEASON"),"LadderSeasonTop",155)
-	var season_ranks := {}
+	var direct: bool=ui.ladder_sort=="ELO" and not ui.ladder_sort_ascending and ui.ladder_filter=="ALL" and ui.ladder_search.is_empty()
+	var season_ranks: Dictionary={}
 	var indices: Array[int]=[]
 	if not direct: indices=_ladder_indices(ui,rankings,season_ranks)
-	var total := rankings.size() if direct else indices.size()
-	var page_size := LADDER_PAGE_SIZE
-	var pages := maxi(1, ceili(float(total) / float(page_size)))
-	ui.ladder_page = clampi(int(ui.ladder_page), 0, pages - 1)
-	_ladder_navigation(ui,card,pages,total,own_rank,"Top")
-	var table := _grid(card, 11)
-	table.set_meta("ladder", true)
-	table.add_theme_constant_override("h_separation", 2)
-	table.add_theme_constant_override("v_separation", 2)
-	_ladder_header(ui,table)
-	var offset := int(ui.ladder_page) * page_size
-	for i in range(offset, mini(offset + page_size, total)):
-		var source_index: int=i if direct else indices[i]
-		var entry: Dictionary=Stats.ranking_row(career,rankings[source_index],source_index+1)
-		var played := int(entry["matches"])
-		var has_stats := int(entry["count"]) > 0
-		var color := GREEN if entry["id"] == "you" else WHITE
-		_cells(ui, table, ["#%d" % int(season_ranks[entry["id"]] if ui.ladder_sort == "SEASON ELO" else entry["rank"])], color)
-		var player_button: Button = ui._profile_button(str(entry["id"]), str(entry["name"]) + (ui._t(" (YOU)") if entry["id"] == "you" else ""), 30,120,"",false,club_context)
-		ClubBadge.attach_current(ui,player_button,str(entry["id"]),false,ClubBadge.INLINE_SIZE,club_context)
-		player_button.custom_minimum_size = Vector2(190,32)
-		player_button.add_theme_font_size_override("font_size",16)
-		player_button.clip_text = true
-		var row_tint := Editorial.SELF if entry["id"]=="you" else Editorial.rank_tint(int(entry["rank"]))
-		player_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-		player_button.add_theme_color_override("font_color",row_tint if entry["id"]=="you" else WHITE)
-		player_button.add_theme_stylebox_override("hover",Editorial.row_skin(row_tint,i,true))
-		var person := World.profile(career,str(entry["id"]))
-		var age := AgeUI.caption(person,int(career.get("day",1)),ui.ui_language)
-		player_button.tooltip_text = AgeUI.append_caption(str(entry["name"]),person,int(career.get("day",1)),ui.ui_language)
-		_player_cell(ui, table, player_button, bool(entry.get("potential_account_buyer", false)), float(LADDER_WIDTHS[1]), bool(entry.get("potential_smurf", false)), "", int(entry["elo"]), int(entry["rank"]))
-		# Keep age and role on one baseline under the clickable nickname.
-		var preferred := RoleDisplay.preferred(career if entry["id"]=="you" else person)
-		var cell := table.get_child(table.get_child_count()-1) as Control
-		var wrapper := VBoxContainer.new()
-		wrapper.name="LadderPlayerIdentity"
-		wrapper.custom_minimum_size.x=float(LADDER_WIDTHS[1])
-		wrapper.size_flags_horizontal=Control.SIZE_FILL
-		wrapper.add_theme_constant_override("separation",2)
-		table.remove_child(cell)
-		table.add_child(wrapper)
-		wrapper.add_child(cell)
-		var meta := HBoxContainer.new()
-		meta.add_theme_constant_override("separation",8)
-		wrapper.add_child(meta)
-		if not age.is_empty():
-			var age_label: Label=ui._label(age,12,MUTED,false)
-			age_label.name="LadderPlayerAge"
-			age_label.autowrap_mode=TextServer.AUTOWRAP_OFF
-			age_label.tooltip_text=AgeUI.hint(person,int(career.get("day",1)),ui.ui_language)
-			meta.add_child(age_label)
-		if preferred!="—":
-			var role_label: Label=ui._label(preferred,12,RoleDisplay.ink(preferred),true)
-			role_label.name="LadderPlayerRole"
-			role_label.autowrap_mode=TextServer.AUTOWRAP_OFF
-			role_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-			role_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			role_label.tooltip_text=RoleDisplay.hint(preferred,ui.ui_language=="ru",false)
-			meta.add_child(role_label)
-		_cells(ui, table, [str(LevelBadge.level(int(entry["elo"]))), str(int(entry["elo"])), "%+d" % int(entry["season_gain"]), str(played), "%.0f%%" % float(entry["winrate"]) if has_stats else "—", ("%.2f" % float(entry["kd"])) if bool(entry.get("kd_available",false)) else "—", "%.0f%%" % float(entry["hs"]) if has_stats else "—", "%.1f" % float(entry["adr"]) if float(entry["adr"]) >= 0.0 else "—", "%.2f" % float(entry["rating"]) if float(entry["rating"]) >= 0.0 else "—"], color)
-		var kd_cell := table.get_child(table.get_child_count()-4) as Label
-		if kd_cell!=null:
-			kd_cell.tooltip_text=("Последние %d матчей: %d K / %d D" if ui.ui_language=="ru" else "Last %d matches: %d K / %d D")%[int(entry["count"]),int(entry["kills"]),int(entry["deaths"])]
-			if int(entry["count"])<int(entry["sample_size"]): kd_cell.tooltip_text+="\n"+("Пропущены неполные записи." if ui.ui_language=="ru" else "Incomplete records excluded.")
-			if int(entry["pre_count"])>0:
-				var live_kd := "%.2f"%float(entry["live_kd"]) if bool(entry["live_kd_available"]) else "—"
-				var pre_kd := "%.2f"%float(entry["pre_kd"]) if bool(entry["pre_kd_available"]) else "—"
-				kd_cell.tooltip_text+="\n"+(("После старта: %d матчей · K/D %s\nПредыстория: %d матчей · K/D %s" if ui.ui_language=="ru" else "Since career start: %d matches · K/D %s\nPrehistory: %d matches · K/D %s")%[int(entry["live_count"]),live_kd,int(entry["pre_count"]),pre_kd])
-	if total==0:
-		card.add_child(ui._label("No matching players.", 14, MUTED, false))
-	_ladder_navigation(ui,card,pages,total,own_rank,"Bottom")
+	preload("res://scripts/stats_ui/ladder_leaders.gd").build(ui,rankings,indices,season_ranks,direct,own_rank)
 
 static func _stat_label(ui,parent: Control,value: String,px: int=13,tint: Color=STAT_INK,strong: bool=false) -> Label:
 	var label:=StatDesign.caption(ui,value,px,tint,strong)

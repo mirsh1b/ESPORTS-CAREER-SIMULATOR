@@ -332,31 +332,12 @@ bool duels(void* rows,int n,void* args,Result& out){
     return true;
 }
 
-// Preserve input slots. Each anchor's list is in (distance, full ID)
-// order, with the other player's radius already applied. Consumed slots
-// are tombstoned in the script's live index, never reused on a new poll.
-bool neighbours(void* rows,int n,void* args,Result& out){
-    if(n<2||n>256||length(args)!=3)return false;
-    auto entries=dict(array_at(args,1));
-    int64_t now;
-    if(!entries||!number(array_at(args,2),now))return false;
-    Key id("id"),elo("elo"),since("since"),until("until");
-    std::vector<std::u32string> names(n);
-    std::unordered_set<std::u32string> unique;
-    int ratings[256],radii[256],order[256];
-    for(int i=0;i<n;++i){
-        auto p=dict(array_at(rows,i));
-        auto k=const_cast<void*>(id.get(p));
-        int64_t rating,begin,end;
-        if(!text(k,names[i])||names[i].find(U"npc_alt_")==0||!unique.insert(names[i]).second||
-           !number(elo.get(p),rating)||std::abs(rating)>10000000)return false;
-        ratings[i]=int(rating);
-        radii[i]=-1;
-        if(!has(entries,k))continue;
-        auto ticket=dict(dict_index(entries,k));
-        if(!ticket||!number(until.get(ticket),end)||!number(since.get(ticket),begin))return false;
-        if(end>now)radii[i]=band(rating,begin,now);
-    }
+// Preserve input slots and the existing full packet, including offsets for
+// empty anchors. Instantiate the unbounded path without an inner-loop check
+// for wide (including ordinary night) queues.
+template<bool bounded>
+void neighbours_body(int n,const std::vector<std::u32string>& names,const int* ratings,const int* radii,int max_radius,Result& out){
+    int order[256];
     // Sort once by Elo then ID. Each anchor merges equidistant Elo
     // bands in lexical order instead of sorting its neighbours anew.
     for(int i=0;i<n;++i)order[i]=i;
@@ -378,6 +359,9 @@ bool neighbours(void* rows,int n,void* args,Result& out){
             int left=lo>=0?ratings[i]-ratings[order[starts[lo]]]:30000000;
             int right=hi<groups?ratings[order[starts[hi]]]-ratings[i]:30000000;
             int gap=std::min(left,right);
+            // Every later gap is at least this large. No destination
+            // can pass the existing radius test beyond the maximum.
+            if constexpr(bounded){if(gap>max_radius)break;}
             int a=0,b=0,c=0,d=0;
             if(left==gap){a=starts[lo];b=starts[lo+1];--lo;}
             if(right==gap){c=starts[hi];d=starts[hi+1];++hi;}
@@ -388,6 +372,40 @@ bool neighbours(void* rows,int n,void* args,Result& out){
         }
     }
     out[2*n]=double(out.size());
+}
+
+// Each anchor's list is in (distance, full ID) order, with the other player's
+// radius already applied. Consumed slots are tombstoned in the script index.
+bool neighbours(void* rows,int n,void* args,Result& out){
+    if(n<2||n>256||length(args)!=3)return false;
+    auto entries=dict(array_at(args,1));
+    int64_t now;
+    if(!entries||!number(array_at(args,2),now))return false;
+    Key id("id"),elo("elo"),since("since"),until("until");
+    std::vector<std::u32string> names(n);
+    std::unordered_set<std::u32string> unique;
+    int ratings[256],radii[256];
+    for(int i=0;i<n;++i){
+        auto p=dict(array_at(rows,i));
+        auto k=const_cast<void*>(id.get(p));
+        int64_t rating,begin,end;
+        if(!text(k,names[i])||names[i].find(U"npc_alt_")==0||!unique.insert(names[i]).second||
+           !number(elo.get(p),rating)||std::abs(rating)>10000000)return false;
+        ratings[i]=int(rating);
+        radii[i]=-1;
+        if(!has(entries,k))continue;
+        auto ticket=dict(dict_index(entries,k));
+        if(!ticket||!number(until.get(ticket),end)||!number(since.get(ticket),begin))return false;
+        if(end>now)radii[i]=band(rating,begin,now);
+    }
+    const int max_radius=*std::max_element(radii,radii+n);
+    const auto ends=std::minmax_element(ratings,ratings+n);
+    // Night/late wide searches retain the original merge. Bounding is only
+    // useful when the observed Elo span actually exceeds the real radii.
+    if(max_radius<2000&&max_radius<*ends.second-*ends.first)
+        neighbours_body<true>(n,names,ratings,radii,max_radius,out);
+    else
+        neighbours_body<false>(n,names,ratings,radii,max_radius,out);
     return true;
 }
 

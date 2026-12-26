@@ -91,9 +91,10 @@ func _layout()->void:
 		viewer._redraw.call_deferred()
 	else:gallery.pic(Art.logo(tag),275,270,249,251)
 	if not compact:
-		gallery.txt("КЛУБНЫЙ ЗАЛ",39,24,448,56,16,H.SUB,H.BOLD)
+		gallery.txt("Клубный зал",39,24,448,56,16,H.SUB,H.BOLD)
 		gallery.block(39,68,30,2,H.ACTION)
-		gallery.txt(club,36,855,710,109,72 if club.length()<14 else 49,Color("#cde9ff"),H.DISPLAY)
+		var club_label:=gallery.txt(club,36,855,710,109,44,Color("#cde9ff"),H.BOLD)
+		gallery.fit_name(club_label,24)
 		var tier_label:="Пока нет титулов"
 		if has_trophy:
 			if int(counts.T1)>0:tier_label="Титулы элиты · T1"
@@ -114,8 +115,9 @@ func _layout()->void:
 	var box:=Control.new();canvas.add_child(box)
 	K.place(box,0 if compact else hero_w,top+hero_h if compact else top,actual.x if compact else actual.x-hero_w,actual.y-top-hero_h if compact else actual.y-top)
 	var g:=H.new(box,Vector2(1121,1017),box.size)
-	g.txt("ТРОФЕЙНАЯ КОЛЛЕКЦИЯ",59,39,900,41,15,H.SUB,H.BOLD)
-	g.txt("Трофеи "+club,54,73,1016,102,80 if club.length()<11 else 61,H.INK,H.DISPLAY)
+	g.txt("Трофейная коллекция",59,39,900,41,15,H.SUB,H.BOLD)
+	var title_label:=g.txt("Трофеи "+club,54,73,1016,102,32 if compact else 47,H.INK,H.BOLD)
+	g.fit_name(title_label,24)
 	var summary:="В архиве: %d"%editions.size()
 	if total>=0:summary="Титулы в рейтинге: %d  ·  Выпуски в архиве: %d"%[total,editions.size()]
 	g.txt(summary,61,171,1000,47,21,H.SUB)
@@ -124,16 +126,16 @@ func _layout()->void:
 		var x:=61+339*j
 		var key:="T"+str(j+1)
 		var tint:Color=[H.GOLD,H.SILVER,H.BRONZE][j]
-		g.txt("%02d"%int(counts.get(key,0)),x,241,115,102,70,tint if int(counts.get(key,0))>0 else H.DIM,H.NUM)
+		g.txt(str(int(counts.get(key,0))),x,241,115,102,34,tint if int(counts.get(key,0))>0 else H.DIM,H.BOLD)
 		g.icon("cup",x+119,269,21,tint)
 		g.txt(key,x+147,255,110,43,20,tint,H.BOLD)
-		g.txt(["Золото","Серебро","Бронза"][j],x+118,298,150,39,22,H.SUB)
+		g.txt(["Золото","Серебро","Бронза"][j],x+118,298,150,39,18,H.SUB)
 	g.line(61,350,1009)
-	g.txt("Выигранные турниры",57,368,760,75,45,H.INK,H.DISPLAY)
+	g.txt("Выигранные турниры",57,368,760,75,28,H.INK,H.BOLD)
 	g.txt("Сначала новые",807,383,263,42,17,H.MUTED,H.BODY,K.END)
-	g.txt("ДАТА",61,436,174,40,14,H.MUTED,H.BOLD)
-	g.txt("ТУРНИР И ВЫПУСК",253,436,390,40,14,H.MUTED,H.BOLD)
-	g.txt("ТИР",688,436,108,40,14,H.MUTED,H.BOLD)
+	g.txt("Дата",61,436,174,40,17,H.MUTED,H.BOLD)
+	g.txt("Турнир и выпуск",253,436,390,40,17,H.MUTED,H.BOLD)
+	g.txt("Тир",688,436,108,40,17,H.MUTED,H.BOLD)
 	g.line(61,476,1009)
 	var notice:=g.txt("",61,867,1000,46,18,H.GOLD)
 	notice.hide()
@@ -162,8 +164,9 @@ func _layout()->void:
 		by_key[str(data.key)]=row
 		row.add_theme_stylebox_override("focus",K.skin(H.CLEAR,H.ACTION,2,2))
 		var z:=H.new(row,Vector2(1010,115),Vector2(roll.size.x-15,row.custom_minimum_size.y))
-		z.txt(date,0,12,185,84,25,H.SUB)
-		z.txt(str(data.name),193,4,406,69,33,H.INK,H.DISPLAY)
+		z.txt(date,0,12,185,84,20,H.SUB)
+		var tournament:=z.txt(str(data.name),193,4,406,69,23,H.INK,H.BOLD)
+		z.fit_name(tournament,18)
 		z.txt("Выпуск №"+str(data.edition),196,65,400,40,18,H.MUTED)
 		z.txt(tier_name,622,24,132,65,20,{"T1":H.GOLD,"T2":H.SILVER,"T3":H.BRONZE}.get(tier_key,H.SUB),H.BOLD)
 		z.txt("Сетка и итоги",762,24,198,65,18,H.ACTION,H.BOLD,K.END)

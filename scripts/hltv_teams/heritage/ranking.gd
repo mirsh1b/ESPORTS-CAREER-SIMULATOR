@@ -53,11 +53,12 @@ func _rebuild()->void:
 		Nav.draw_nav(strip,12,1656,_current_nav(),_nav)
 	rightw=width if stacked else roundf(width*674.0/1920)
 	leftw=width if stacked else width-rightw
-	left=K.block(self,0 if stacked else rightw,nav_h,leftw,view_h,H.BG)
+	# Keep visual and scene-tree order aligned: filters/list/pager first, then the selected club.
+	left=K.block(self,0,nav_h,leftw,view_h,H.BG)
 	right=Control.new()
 	right.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(right)
-	K.place(right,0,nav_h+view_h if stacked else nav_h,rightw,view_h)
+	K.place(right,0 if stacked else leftw,nav_h+view_h if stacked else nav_h,rightw,view_h)
 	height=view_h
 	table=H.new(left,REF,Vector2(leftw,view_h))
 	_header()
@@ -109,9 +110,9 @@ func _header()->void:
 	var g:=table
 	g.icon("brand",43,28,21,H.ACTION)
 	g.txt("HLTV",70,13,75,47,24,H.INK,H.BOLD)
-	g.txt("/  ПРО-СЦЕНА",147,17,240,40,14,H.MUTED,H.BOLD)
-	g.txt("Рейтинг клубов",37,49,755,98,76,H.INK,H.DISPLAY)
-	g.txt("112",820,22,144,77,47,H.INK,H.NUM,K.END)
+	g.txt("/  Про-сцена",147,17,240,40,16,H.MUTED)
+	g.txt("Рейтинг клубов",37,49,755,98,40 if stacked_layout else 53,H.INK,H.BOLD)
+	g.txt("112",820,22,144,77,32,H.INK,H.BOLD,K.END)
 	g.txt("игровых дней",980,30,222,36,19,H.INK,H.BOLD)
 	g.txt("Период рейтинга",980,65,225,31,15,H.MUTED)
 	g.txt("Очки по сохранённому архиву турниров",764,94,442,32,15,H.MUTED,H.BODY,K.END)
@@ -121,7 +122,7 @@ func _header()->void:
 	for spec in tabs:
 		var id:=str(spec[1])
 		var on:=selected==id
-		g.txt(spec[2],spec[0],142,spec[3],40,19 if on else 17,H.ACTION if on else H.MUTED,H.BOLD if on else H.BODY)
+		g.txt(spec[2],spec[0],142,spec[3],40,18,H.ACTION if on else H.MUTED,H.BOLD if on else H.BODY)
 		if on:g.block(spec[0],184,spec[3]-16,3,H.ACTION)
 		var b:=g.hit(str(spec[2])+("\n"+CYCLE_HELP if id!="" else ""),spec[0]-2,139,spec[3],49,_tier.bind(id),"PageSection_"+id)
 		b.set_meta("hltv_tier_active",on)
@@ -134,7 +135,7 @@ func _header()->void:
 	left.add_child(search)
 	g.set_rect(search,42,203,850,49)
 	search.add_theme_font_override("font",H.BODY)
-	search.add_theme_font_size_override("font_size",g.px(17))
+	search.add_theme_font_size_override("font_size",g.px(21))
 	search.add_theme_color_override("font_color",H.INK)
 	search.add_theme_color_override("font_placeholder_color",H.MUTED)
 	for style in ["normal","focus"]:
@@ -155,7 +156,7 @@ func _header()->void:
 	left.add_child(sort_widget)
 	g.set_rect(sort_widget,906,203,300,49)
 	sort_widget.add_theme_font_override("font",H.BODY)
-	sort_widget.add_theme_font_size_override("font_size",g.px(17))
+	sort_widget.add_theme_font_size_override("font_size",g.px(21))
 	sort_widget.add_theme_color_override("font_color",H.SUB)
 	for style in ["normal","hover","pressed","focus"]:
 		var skin:=K.skin(Color("#111d2d") if style=="normal" else H.HOVER,H.ACTION if style=="focus" else H.LINE,3)
@@ -164,12 +165,12 @@ func _header()->void:
 	g.icon("sort",922,217,20,H.SUB)
 	sort_widget.select(_sort_index())
 	sort_widget.item_selected.connect(_sort)
-	var headers:=[[46,95,"МЕСТО","rank",RANK_HELP],[144,315,"КЛУБ","name","По названию"],[506,90,"ТИР","","Дивизион клуба"],[605,112,"ОЧКИ","points",POINTS_HELP],[763,90,"OVR","rating","Общая сила состава"],[861,118,"В / СЕРИИ","wins","Победы / сыгранные серии"],[1001,100,"ТРОФЕИ","titles","Выигранные турниры"]]
+	var headers:=[[46,95,"В мире","rank",RANK_HELP],[144,315,"Клуб","name","По названию"],[506,90,"Тир","","Дивизион клуба"],[605,112,"Очки","points",POINTS_HELP],[763,90,"OVR","rating","Общая сила состава"],[861,118,"В / Серии","wins","Победы / сыгранные серии"],[1001,100,"Трофеи","titles","Выигранные турниры"]]
 	for spec in headers:
-		g.txt(spec[2],spec[0],263,spec[1],34,13,H.SUB,H.BOLD)
+		g.txt(spec[2],spec[0],263,spec[1],34,17,H.SUB,H.BOLD)
 		for j in SORT.size():
 			if SORT[j][0]==spec[3]:g.hit(spec[4],spec[0],263,spec[1],39,_sort.bind(j))
-	for j in 3:g.txt("T"+str(j+1),1090+34*j,263,35,34,13,H.MUTED)
+	for j in 3:g.txt("T"+str(j+1),1090+34*j,263,35,34,15,H.MUTED)
 	g.line(42,303,1164)
 
 func _show_stacked_details()->void:
@@ -187,11 +188,11 @@ func _row(club:Dictionary,h:float)->void:
 	var score:=K.number(club,"rank")
 	var medal:Color={"1":H.GOLD,"2":Color("#c0cbd8"),"3":Color("#b79c8b")}.get(score,H.DIM)
 	var mark:=g.block(0,0,3,64.5,H.ACTION)
-	var pos:=g.txt("%02d"%int(score) if score!="—" else score,18,0,85,64,36 if score in ["1","2","3"] else 29,medal,H.NUM)
+	var pos:=g.txt("#"+score if score!="—" else score,18,0,85,64,22,medal,H.BOLD)
 	g.pic(K.crest(club.tag,club.logo),116,12,44,42)
-	var name_label:=g.txt(_club_caption(club),175,0,292,64,23,K.GREEN if club.own else H.INK,H.BOLD)
-	if str(club.name).length()>21:name_label.add_theme_font_size_override("font_size",g.px(19))
-	g.txt(str(club.tier),482,0,61,64,16,H.GOLD if club.tier=="T1" else (H.ACTION if club.tier=="T2" else H.SUB),H.BOLD)
+	var name_label:=g.txt(_club_caption(club),175,0,292,64,25,K.GREEN if club.own else H.INK,H.BOLD)
+	g.fit_name(name_label,19)
+	g.txt(str(club.tier),482,0,61,64,17,H.GOLD if club.tier=="T1" else (H.ACTION if club.tier=="T2" else H.SUB),H.BOLD)
 	g.txt(K.number(club,"points"),575,0,102,57,24,H.INK,H.BOLD)
 	var points_fill:Panel
 	if high_score>0 and club.get("points")!=null:

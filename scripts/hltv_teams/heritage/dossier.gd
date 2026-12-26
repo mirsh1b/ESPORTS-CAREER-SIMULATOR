@@ -30,7 +30,7 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	var g:=H.new(parent,REF,parent.size)
 	g.block(0,0,674,1080,H.SIDE)
 	if club.is_empty():
-		g.txt("Нет выбранного клуба",35,385,605,100,42,H.INK,H.DISPLAY)
+		g.txt("Нет выбранного клуба",35,385,605,100,28,H.INK,H.BOLD)
 		g.txt("Измените запрос или выберите другой тир.",37,480,590,70,18,H.MUTED)
 		return
 	var is_furia:=Marks.resolve(str(club.tag))=="VRS001"
@@ -46,23 +46,25 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 		crest.material=_enamel
 	_veil(g,0,0,674,319,"side",Color("#101c309c"),Color("#101c3000"))
 	_veil(g,0,223,674,96,"foot",Color("#111d2d00"),H.SIDE)
-	g.txt("ВЫБРАННЫЙ КЛУБ",38,20,375,38,13,H.SUB,H.BOLD)
+	g.txt("Выбранный клуб",38,20,375,38,16,H.SUB,H.BOLD)
 	g.block(38,100,29,2,H.ACTION)
 	var rank:=K.number(club,"rank")
-	g.txt("№ "+rank+" в мире" if rank!="—" else "Без места в рейтинге",38,122,348,46,23,Color("#baddff"))
+	g.txt("№ "+rank+" в мире" if rank!="—" else "Без места в рейтинге",38,122,348,46,19,Color("#baddff"))
 	var n:=str(club.name)
-	var title:=g.txt(n,34,150,410,101,85 if n.length()<7 else (56 if n.length()<15 else 39),Color("#cdf4ff"),H.DISPLAY)
+	var title:=g.txt(n,34,150,308,101,44,Color("#cdf4ff"),H.BOLD)
+	g.fit_name(title,22)
 	title.tooltip_text=n
 	title.mouse_filter=Control.MOUSE_FILTER_PASS
 	var div:=str(club.tier)
-	g.txt(div+"  /  "+str({"T1":"ЭЛИТА","T2":"ПРЕТЕНДЕНТЫ","T3":"РЕГИОН"}.get(div,div)),38,242,168,39,15,Color("#a2bfee"),H.BOLD)
+	g.txt(div+"  /  "+str({"T1":"Элита","T2":"Претенденты","T3":"Регион"}.get(div,div)),38,242,168,39,15,Color("#a2bfee"),H.BOLD)
 	g.block(202,253,1,17,H.MUTED)
 	g.txt(K.number(club,"points")+" очк.",217,242,165,39,18,Color("#c5eaff"),H.BOLD)
 	var tip:="Открыть клуб "+n
-	g.txt("Открыть клуб",38,279,125,35,16,H.ACTION,H.BOLD)
-	g.icon("open",154,288,17,H.ACTION)
-	g.block(38,309,134,1,H.ACTION)
-	g.hit(tip,32,276,153,42,route.bind("CLUB",{"tag":club.tag,"label":n}),"HLTVSceneClub_"+str(club.tag))
+	var link:=g.txt("Открыть клуб",38,279,190,35,16,H.ACTION,H.BOLD)
+	var ink_width:=link.get_theme_font("font").get_string_size(link.text,HORIZONTAL_ALIGNMENT_LEFT,-1,link.get_theme_font_size("font_size")).x/g.factor.x
+	g.icon("open",48+ink_width,288,17,H.ACTION)
+	g.block(38,309,ink_width+27,1,H.ACTION)
+	g.hit(tip,32,276,ink_width+40,42,route.bind("CLUB",{"tag":club.tag,"label":n}),"HLTVSceneClub_"+str(club.tag))
 	var chance:="—"
 	if club.get("wins")!=null and int(club.get("series",0))>0:chance="%.0f%%"%(100.0*float(club.get("wins",0))/float(club.series))
 	var wins:="—" if club.get("wins")==null else K.number(club,"wins")+" / "+K.number(club,"series")
@@ -79,11 +81,11 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	for item:Dictionary in club.get("recent_titles",[]):tip+="\n"+Titles.caption(item)
 	g.hit(tip,525,324,113,78,route.bind("TITLES",{"tag":club.tag,"count":count,"focus":id}),id).set_meta("trophy_counts",tc)
 	g.line(38,412,598,H.PANEL_RULE)
-	g.txt("Основной состав",35,418,590,60,38,H.INK,H.DISPLAY)
-	g.txt("ИГРОК",38,468,227,26,12,H.SUB,H.BOLD)
-	g.txt("РОЛЬ",271,468,135,26,12,H.SUB,H.BOLD)
-	g.txt("FACEIT ELO",416,468,110,26,12,H.SUB,H.BOLD,K.END)
-	g.txt("RTG КЛУБА",530,468,105,26,12,H.SUB,H.BOLD,K.END)
+	g.txt("Основной состав",35,418,590,60,26,H.INK,H.BOLD)
+	g.txt("Игрок",38,468,227,26,15,H.SUB,H.BOLD)
+	g.txt("Роль",271,468,135,26,15,H.SUB,H.BOLD)
+	g.txt("FACEIT ELO",416,468,110,26,15,H.SUB,H.BOLD,K.END)
+	g.txt("RTG клуба",530,468,105,26,15,H.SUB,H.BOLD,K.END)
 	g.hit(Detail.MATCH_HELP+"\nОткрыть статистику",410,461,226,37,route.bind("PRO_STATS",{}),"HLTVRankingStats")
 	g.line(38,496,598,H.PANEL_RULE)
 	for i in 5:
@@ -129,7 +131,7 @@ static func draw(parent:Control,club:Dictionary,route:Callable,hint:Callable)->v
 	g.txt(prize,349,1006,286,64,25,H.GOLD,H.BODY,K.END)
 
 static func _meetings(g:H,club:Dictionary,route:Callable)->void:
-	g.txt("Последние матчи",36,815,390,57,34,H.INK,H.DISPLAY)
+	g.txt("Последние матчи",36,815,390,57,24,H.INK,H.BOLD)
 	g.txt("Все результаты",415,820,195,46,15,H.ACTION,H.BODY,K.END)
 	g.icon("arrow",617,837,18,H.ACTION)
 	g.hit("Открыть все встречи",406,818,232,51,route.bind("MEETING_ARCHIVE",{"tag":club.tag}),"HLTVAllMeetings")

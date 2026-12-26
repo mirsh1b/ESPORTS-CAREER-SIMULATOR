@@ -171,7 +171,44 @@ static func available(c: Dictionary,p: Dictionary,day: int,planning: bool=false,
 	var status: String=activity.routine_status(c,p,day,minute,false,true,true)
 	return status in ["ONLINE","OFFLINE","ON BREAK"] and activity.available_fatigue(p,day,minute)<60.0
 
-static func entry(c: Dictionary,key: String,tier: String,lineup: Array,day: int,minute: int=TIME) -> Dictionary:
+# Resolve exactly as Accounts.owner, with a lazy first-slot index for the
+# noncanonical IDs that become common after generations replace the seed
+# roster. The caller owns a synchronous slice: after a frame handoff it must
+# clear this scope. Canonical slots have precedence over legacy duplicates.
+static func _planning_owner(c: Dictionary,id: String,scope: Variant=null) -> Dictionary:
+	if scope==null or A.owner_id(id)!=id: return A.owner(c,id)
+	var players: Array=c.get("faceit_players",[])
+	var number:=id.trim_prefix("npc_")
+	if id.begins_with("npc_") and number.is_valid_int():
+		var slot:=int(number)
+		if slot>=900000: slot=1000+slot-900000
+		if slot>=0 and slot<players.size() and players[slot]["id"]==id: return players[slot]
+	# Only the fallback needs a population scan. Borrow Market's first map
+	# when supplied, but keep physical slots to validate the actual live row.
+	if not is_same(scope.get("players"),players) or int(scope.get("size",-1))!=players.size():
+		scope.clear()
+		scope["players"]=players
+		scope["size"]=players.size()
+	if bool(scope.get("invalid",false)): return A.owner(c,id)
+	if not scope.has("slots"):
+		var slots: Dictionary={}
+		for i in players.size():
+			var row: Variant=players[i]
+			if not row is Dictionary or not row.get("id") is String:
+				scope["invalid"]=true
+				return A.owner(c,id)
+			if not slots.has(row["id"]): slots[row["id"]]=i
+		scope["slots"]=slots
+	var at:=int(scope["slots"].get(id,-1))
+	if at<0 or at>=players.size(): return A.owner(c,id)
+	var live: Dictionary=players[at]
+	if live.get("id")!=id: return A.owner(c,id)
+	if scope.has("first"):
+		var known: Dictionary=scope["first"].get(id,{})
+		if not is_same(live,known): return A.owner(c,id)
+	return live
+
+static func entry(c: Dictionary,key: String,tier: String,lineup: Array,day: int,minute: int=TIME,owner_scope: Variant=null) -> Dictionary:
 	if lineup.size()!=5: return {}
 	var ids: Array=[]
 	var roles: Dictionary={}
@@ -183,7 +220,7 @@ static func entry(c: Dictionary,key: String,tier: String,lineup: Array,day: int,
 		if id=="you":
 			if Injuries.blocked(c,day): return {}
 			continue
-		var p:=A.owner(c,id)
+		var p:=_planning_owner(c,id,owner_scope)
 		if not available(c,p,day,true,minute): return {}
 	return {"key":key,"tier":tier,"ids":ids,"roles":roles}
 
@@ -225,14 +262,19 @@ static func plan(c: Dictionary,day: int,clocked: bool=false,tree: SceneTree=null
 		var e:=entry(c,str(key),"AMATEUR",circuit.lineup(c,{"key":key,"roster":mix["roster"]},day,false),day)
 		if not e.is_empty(): buckets["AMATEUR"].append(e)
 	var lineup_context: Dictionary=market.lineup_context(c) if not clocked else {}
+	var owner_scope: Dictionary={}
+	if not clocked:
+		var players: Array=c.get("faceit_players",[])
+		owner_scope={"players":players,"size":players.size(),"first":lineup_context["first"]}
 	for tag in ([] if clocked else lineup_context["clubs"].keys()):
 		if tree!=null and Time.get_ticks_usec()-plan_budget>=4000:
 			await tree.process_frame
+			owner_scope.clear()
 			plan_budget=Time.get_ticks_usec()
 		var club: Dictionary=lineup_context["clubs"][tag]
 		var tier: String=["T3","T2","T1"][int(club["tier"])]
 		var human:=str(deal.get("tag",""))==str(tag) and int(pro.get("bench_since",0))==0
-		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day)
+		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,TIME,owner_scope)
 		if not e.is_empty(): buckets[tier].append(e)
 	var used: Dictionary={}
 	for tier in buckets:
@@ -280,15 +322,18 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 	var seen: Dictionary={}
 	# One roster/medical-cover context for the entire stable daily selection pass.
 	var lineup_context: Dictionary=market.lineup_context(c)
+	var players: Array=c.get("faceit_players",[])
+	var owner_scope: Dictionary={"players":players,"size":players.size(),"first":lineup_context["first"]}
 	var plan_budget:=Time.get_ticks_usec()
 	for tag in lineup_context["clubs"]:
 		if tree!=null and Time.get_ticks_usec()-plan_budget>=4000:
 			await tree.process_frame
+			owner_scope.clear()
 			plan_budget=Time.get_ticks_usec()
 		var club: Dictionary=lineup_context["clubs"][tag]
 		var tier: String=["T3","T2","T1"][int(club["tier"])]
 		var human:=str(deal.get("tag",""))==str(tag) and int(c.get("pro_career",{}).get("bench_since",0))==0
-		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,720)
+		var e:=entry(c,str(tag),tier,market.lineup(c,str(tag),human,Callable(),lineup_context,true),day,720,owner_scope)
 		if e.is_empty() or e["ids"].any(func(id):return seen.has(id)): continue
 		for id in e["ids"]: seen[id]=true
 		var schedule:=pro_schedule(c,tag,day)
@@ -296,7 +341,7 @@ static func _plan_pro_day(c: Dictionary,p: Dictionary,day: int,weekday: int,tree
 		e["bootcamp"]=schedule.bootcamp
 		var team_interest:=0.0
 		for id in e["ids"]:
-			var person: Dictionary=c if id=="you" else A.owner(c,str(id))
+			var person: Dictionary=c if id=="you" else _planning_owner(c,str(id),owner_scope)
 			team_interest+=1.0 if id=="you" else float(activity.LifePhase.factor(person,day,"TEAM"))
 		var appetite:=team_interest/5.0
 		e["rest_day"]=schedule.rest_day

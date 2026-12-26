@@ -325,6 +325,27 @@ static func in_field(r: Dictionary,role: String,day: int,tier: int,style: int) -
 	if tier>0 and int(r.pro)==0 and not ranked_trial(r,role,tier,day): return false
 	return Board.readiness(r,role,day,tier,style)!=Board.WAIT
 
+# The weekly market report is a fixed evidence window. Cache only its pure
+# position gate, not candidates' live visiting/availability/moved status or
+# scout observation counts. Each combination is populated lazily so unvisited
+# reports keep the same role_proof initialization order as before.
+static func market_field_cache(w: Dictionary,role: String,tier: int,style: int) -> Variant:
+	if not w.has("observed") or bool(w.get("personal",false)) or tier<0 or tier>2 or style<0 or style>3: return null
+	if not w.has("market_field_v1"): w["market_field_v1"]={}
+	var by_role: Dictionary=w["market_field_v1"]
+	if not by_role.has(role): by_role[role]={}
+	var by_level: Dictionary=by_role[role]
+	var key:=tier*4+style
+	if not by_level.has(key): by_level[key]={}
+	return by_level[key]
+
+static func market_in_field(cache: Variant,id: String,r: Dictionary,role: String,day: int,tier: int,style: int) -> bool:
+	if not cache is Dictionary: return in_field(r,role,day,tier,style)
+	if cache.has(id): return bool(cache[id])
+	var result:=in_field(r,role,day,tier,style)
+	cache[id]=result
+	return result
+
 static func role_seen(r: Dictionary,role: String) -> bool:
 	return role==r["preferred"] or int(r["by_role"].get(role,0))>=4
 

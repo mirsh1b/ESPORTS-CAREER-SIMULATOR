@@ -108,6 +108,7 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 	var style:=int(Review.Staff.STAFF[tag][1]) if positioned else 0
 	var b:=Vacancy.club(c,tag)
 	var trials: bool=positioned and w.has("tryout_offers") and opening.kind!="RENEW"
+	var field_cache: Variant=Review.market_field_cache(w,role,tier,style) if positioned and not personal else null
 	for p in Review.contenders(w,role,tier,tag,positioned):
 		if positioned and w.get("visiting",{}).has(p.id): continue
 		if taken.has(str(p["id"])): continue
@@ -118,7 +119,7 @@ static func _find_candidate(pool: Array,role: String,tier: int,minimum: float,c:
 		# An unavailable trialist must not block a place in the top three.
 		if trials and int(evidence.pro)==0 and not Tryouts.available(b,p,day): continue
 		# The personal pass filters this in Review.contenders before truncation.
-		if positioned and not personal and not Review.in_field(evidence,role,day,tier,style): continue
+		if positioned and not personal and not Review.market_in_field(field_cache,str(p["id"]),evidence,role,day,tier,style): continue
 		var value:=Review.grade(w,p,role,tier,tag)
 		if value>cutoff or (positioned and value==cutoff):
 			Review.nominate(list if fresh else emergency,p,value,tag)

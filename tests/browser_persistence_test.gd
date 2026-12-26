@@ -146,6 +146,9 @@ func _run() -> void:
 	var loaded := Browser.read_memory(path+Browser.MEMORY_SUFFIX)
 	assert(not loaded["tabs"].has("market"))
 	assert(loaded["order"]==custom_order)
+	assert(loaded["tabs"].has("skins"))
+	var aim_history: Dictionary = loaded["tabs"]["aim"]
+	assert(aim_history["history"][aim_history["index"]]["fields"]["aim_tab"]=="HISTORY")
 	assert(loaded["pinned"]==["faceit","cs-updates"])
 	assert(loaded["tab_widths"]["faceit"]==164)
 	var corrupted := {"version":1,"order":["aim","faceit","faceit","unknown"],"tabs":{"aim":{"history":[{"page":"AIM","workspace":false,"fields":{"aim_mode":"BOGUS","match_busy":true,"aim_history_page":-10}}],"index":9999},"faceit":{"history":[{"page":"TRAINING","workspace":true,"fields":{}}],"index":0}},"tab_widths":{"aim":999,"faceit":164,"unknown":180}}
@@ -169,15 +172,16 @@ func _run() -> void:
 	browser = game.get("browser_shell") as Control
 	mem = game.get("browser_state")
 	assert(game.get("active_page")=="OVERVIEW")
-	assert(mem["order"]==custom_order)
+	# A fresh session restores favorites and widths, not open pages or history.
+	assert(mem["order"]==["home"] and mem["tabs"].keys()==["home"])
+	assert(browser.call("visible_sites").is_empty())
 	assert(mem["pinned"]==["faceit","cs-updates"])
-	assert(not mem["tabs"].has("market"))
-	assert(mem["tabs"].has("skins"))
+	assert(mem["tab_widths"]["faceit"]==164)
 	browser.call("open_site","faceit")
 	assert(game.get("active_page")=="FACEIT" and game.get("faceit_workspace") and game.get("faceit_login_required"))
 	game.call("_faceit_transition","switch","main")
 	browser.call("open_site","aim")
-	assert(game.get("aim_tab")=="HISTORY")
+	assert(game.get("aim_tab")=="DUELS")
 	game.call("_set_ui_preferences","en",1.0,false,false)
 	await process_frame
 	assert(game.get("ui_language")=="ru","Legacy English request must not change language")
@@ -191,7 +195,8 @@ func _run() -> void:
 	if not is_instance_valid(game): return
 	await process_frame
 	mem = game.get("browser_state")
-	assert(mem["tabs"].has("market"))
+	assert(mem["order"]==["home"] and mem["tabs"].keys()==["home"])
+	game.get("browser_shell").call("open_site","faceit")
 	assert(mem["tabs"]["faceit"]["history"].size()==1)
 	assert(mem["pinned"].is_empty())
 	game.queue_free()

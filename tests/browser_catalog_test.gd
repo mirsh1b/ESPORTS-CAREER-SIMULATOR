@@ -11,6 +11,8 @@ class Fixture extends Control:
 	var career: Dictionary={"day":42,"elo":1700,"calendar":{"energy":67},"player_name":"CatalogQA"}
 	var faceit_tab: String="PLAY"
 	var shown: int=0
+	func _open_career_page(page: String) -> void:
+		_show_page(page)
 	func _show_page(page: String) -> void:
 		active_page=page
 		shown+=1

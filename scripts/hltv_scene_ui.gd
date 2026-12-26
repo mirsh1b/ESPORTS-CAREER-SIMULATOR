@@ -166,72 +166,18 @@ static func _leader(ui,parent: Control,rankings: Array) -> void:
 			btn.tooltip_text="%s  ·  %s  %d:%d  %s"%[m.map,m.a,m.score_a,m.score_b,m.b]
 
 static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: String="",lineup: Array=[]) -> void:
-	var c: Dictionary=ui.career
-	var s:=Contract.state(c)
-	var team: Dictionary=s["amateur"]
-	var signed:=not tag.is_empty()
-	var entries:=lineup if signed else ["you"]+members
-	var width:=D.width(ui)
-	var wide:=width>=1540
-	var title:=ClubNames.club_display_name(tag) if signed else (str(team.get("name","")) if active else "Сбор команды")
-	var title_row:=D.row(ui.page_container,width>=1020,24)
-	D.Portal.heading(title_row,"Мой состав",not wide)
-	var badge:="Запас" if signed and int(s["bench_since"])>0 else ("Основа" if signed else "Любители")
-	Desk.cell(ui,title_row,"%s   ·   %d / 5"%[badge,mini(5,entries.size())],-1,Desk.TEAL,true,HORIZONTAL_ALIGNMENT_LEFT,18)
-	var actions:=Desk.flow(title_row,10)
-	actions.alignment=FlowContainer.ALIGNMENT_END
-	var panel:=D.Portal.hero_body(ui.page_container,"INFERNO",26 if wide else 14)
-	var head:=D.row(panel,width>=900,18)
-	if signed: head.add_child(Art.view(Art.logo(tag),Vector2(105,105) if wide else Vector2(62,62)))
-	Desk.cell(ui,head,title,-1,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,39 if wide else 23)
-	var next:=D.column(head)
-	if signed:
-		var fixture:=Fixtures.nearest(c,tag)
-		if fixture.is_empty():
-			Desk.line(ui,next,"Ближайший официальный соперник пока не определён.",Desk.DIM,16,false,true)
-		else:
-			Desk.line(ui,next,"Ближайший матч   ·   "+Fixtures.timing(fixture),Desk.SKY,17,true,true)
-			Desk.line(ui,next,str(fixture["title"])+"   ·   "+ClubNames.club_display_name(str(fixture["opponent"])),Desk.INK,21,true,true)
-			head.add_child(Art.view(Art.logo(str(fixture["opponent"])),Vector2(80,80)))
-		Desk.button(ui,actions,"Мой контракт",_contract.bind(ui))
-		Desk.button(ui,actions,"Турниры",Callable(ui,"_open_career_page").bind("TOURNAMENTS"))
-		Desk.button(ui,actions,"Клуб и расписание",Callable(ui,"_open_club_page").bind(tag),true)
-	else:
-		Desk.line(ui,next,Five.fixtures(c),Desk.INK,16,false,true)
-		Desk.button(ui,actions,"Управлять составом",_amateur.bind(ui,"TEAM"),true)
-		if not active: Desk.button(ui,actions,"Подать заявку",_amateur.bind(ui,"MIX"))
-		if active: Desk.button(ui,actions,"Расписание",_amateur.bind(ui,"SCHEDULE"))
-		Desk.button(ui,actions,"Кубок и регистрация",_amateur.bind(ui,"CUP"))
-		Desk.button(ui,actions,"Турниры миксов  ›",_open_cup.bind(ui,"OPEN"))
-		if active: Desk.button(ui,actions,"Путь в Т3",_amateur.bind(ui,"PROMOTION"))
-	var can_invite:=not signed and Pro.AmateurRoster.can_recruit(c)
-	var joined:=active and not signed and not str(team.get("origin_mix","")).is_empty()
-	var players:=D.column(ui.page_container)
-	players.add_theme_constant_override("separation",16)
-	var intro:=D.row(players,width>=1080,18)
-	Desk.cell(ui,intro,"Игроки",160,Desk.INK,true,HORIZONTAL_ALIGNMENT_LEFT,23)
-	Desk.line(ui,intro,"FACEIT   ·   Последние 20 матчей без предыстории. Форма за 5 матчей, последний справа.",Desk.DIM,15,false,true)
-	preload("res://scripts/club_staff_ui.gd").bar(intro,tag,not wide)
-	var invite:=_amateur.bind(ui,"INVITE") if can_invite else Callable()
-	if wide:
-		Five.cards(ui,players,entries,signed,joined,invite)
-	else:
-		Five.build(ui,players,entries,width-20,Callable(),invite,signed,joined)
-	if signed:
-		ui._roster_club_schedule(tag,width<1050)
-		return
-	var goals:=Desk.block(ui.page_container,Desk.EDGE,7)
-	var scout_header:=D.row(goals,width>=730,6)
-	Desk.line(ui,scout_header,"Личный допуск в Т3",Desk.INK,15,true,true)
-	Desk.button(ui,scout_header,"Скаутинг",_scout_report.bind(ui))
-	Desk.button(ui,scout_header,"Рейтинг клубов",Callable(ui,"_open_career_page").bind("CLUBS"))
-	var facts:=Desk.flow(goals,16)
-	for item in [["Основной FACEIT","elo"],["Сыграно карт","maps"],["Мастерство","skill"]]:
-		var value:=float(report.get("actual_"+item[1],0))
-		var limit:=float(report.get("required_"+item[1],0))
-		var info:="%s   ·   %s"%[item[0],str(value).trim_suffix(".0")]
-		info+=" / "+str(limit).trim_suffix(".0") if limit>0 else " ELO, без порога"
-		Desk.line(ui,facts,info,Desk.GOLD if value<limit else Desk.SKY,14,true)
+	var entries:=lineup if not tag.is_empty() else ["you"]+members
+	var page:=preload("res://scripts/hltv_scene_ui/squad_room.gd").new()
+	ui.page_container.add_child(page)
+	page.setup(ui,active,entries,report,tag,{
+		"club":Callable(ui,"_open_club_page").bind(tag),"contract":_contract.bind(ui),
+		"cups":Callable(ui,"_open_career_page").bind("TOURNAMENTS"),
+		"manage":_amateur.bind(ui,"TEAM"),"apply":_amateur.bind(ui,"MIX"),
+		"schedule":_amateur.bind(ui,"SCHEDULE"),"register":_amateur.bind(ui,"CUP"),
+		"open_cups":_open_cup.bind(ui,"OPEN"),"promotion":_amateur.bind(ui,"PROMOTION"),
+		"invite":_amateur.bind(ui,"INVITE"),"scout":_scout_report.bind(ui),
+		"ranking":Callable(ui,"_open_career_page").bind("CLUBS")
+	})
 
 static func _scout_report(ui) -> void:
 	ui.set_meta("cyber_career_tab","DYNAMICS")

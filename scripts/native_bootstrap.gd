@@ -77,10 +77,10 @@ func _init() -> void:
 		var attributes = ResourceLoader.get_cached_ref("res://scripts/player_attributes/common.gd")
 		if attributes!=null:
 			attributes.native_growth_enabled=ClassDB.class_has_method(&"NRNativeCoreV1",&"grow_attributes")
-		var training = load("res://scripts/npc_training_plan.gd")
-		training.native_motivation_enabled=true
-		var calendar_time=load("res://scripts/life_activity_time.gd")
-		calendar_time.native_queries_enabled=calendar_time.native_available()
+		var training = ResourceLoader.get_cached_ref("res://scripts/npc_training_plan.gd")
+		if training!=null: training.native_motivation_enabled=true
+		var calendar_time=ResourceLoader.get_cached_ref("res://scripts/life_activity_time.gd")
+		if calendar_time!=null: calendar_time.native_queries_enabled=calendar_time.native_available()
 		var rounds = ResourceLoader.get_cached_ref("res://scripts/native_faceit_round.gd")
 		if rounds!=null: rounds.enabled=true
 		# Experimental DM remains off in ordinary releases until parity and

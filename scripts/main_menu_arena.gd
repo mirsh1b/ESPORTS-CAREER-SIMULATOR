@@ -293,7 +293,7 @@ func _route_arena(kind:String,slot:int) -> void:
 		"HOME","SETTINGS","ABOUT","SLOTS": _navigate_view(kind)
 
 func _build_settings() -> void:
-	arena_options=ArenaOptions.new()
+	arena_options=load("res://scripts/title_arena/settings_view.gd").new()
 	_mount(arena_options)
 	var values:=settings_values.duplicate()
 	values.animations=animate_pages

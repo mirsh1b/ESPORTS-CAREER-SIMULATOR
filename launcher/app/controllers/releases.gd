@@ -27,7 +27,7 @@ func _refresh_artem_available(manifest: Dictionary) -> void:
 # mutation. Triggered on build and after every completed MAIN check.
 func _refresh_stable_available() -> void:
 	if not is_instance_valid(scene.soul_available_label) or not is_instance_valid(scene.account_release_info): return
-	var manifest:=State.ReleaseInfo.stable_release(scene.account_release_info.main_manifest)
+	var manifest:=State.ReleaseInfo.stable_release(scene.account_release_info.display_snapshot())
 	_refresh_artem_available(manifest)
 	if not manifest.is_empty():
 		scene.soul_available_label.text="Stable №%d"%int(manifest["stable_number"])

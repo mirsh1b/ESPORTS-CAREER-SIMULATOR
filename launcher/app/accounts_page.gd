@@ -70,7 +70,8 @@ func _ready() -> void:
 		release_info=ReleaseInfo.new()
 		add_child(release_info)
 	release_info.main_changed.connect(_live_main)
-	if not release_info.main_snapshot().is_empty(): _live_main(release_info.main_snapshot())
+	var initial:=release_info.display_snapshot()
+	if not initial.is_empty(): _live_main(initial)
 	timer=Timer.new()
 	timer.wait_time=ReleaseInfo.LIVE_SECONDS
 	timer.timeout.connect(_refresh_snapshot)
@@ -79,7 +80,7 @@ func _ready() -> void:
 	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in OS.get_cmdline_user_args():
 		release_info.start_live()
 		timer.start()
-		refresh_versions.call_deferred()
+		refresh_versions.call_deferred(false)
 	else:
 		status_label.text="Версии не проверены"
 		for account in versions: set_version(account,{},"Не проверена")
@@ -124,19 +125,18 @@ func _live_main(manifest: Dictionary) -> void:
 
 func _refresh_snapshot() -> void:
 	if refreshing or not is_inside_tree(): return
-	var latest:=release_info.main_snapshot()
+	var latest:=release_info.display_snapshot()
 	_live_main(latest)
 	status_label.text=("Версии проверены" if not ReleaseInfo.stable_release(latest).is_empty() else "Не все версии доступны")+"  ·  Автопроверка каждые 5 сек."
 
-func refresh_versions() -> void:
+func refresh_versions(force: bool=true) -> void:
 	if refreshing or not is_inside_tree(): return
 	refreshing=true
 	refresh_button.disabled=true
 	status_label.text="Проверяем доступные версии…"
 	# Use one shared request for all visible rows.
-	await release_info.refresh_main(true)
+	var latest:=await release_info.refresh_display(force)
 	if not is_inside_tree(): return
-	var latest:=release_info.main_snapshot()
 	_live_main(latest)
 	var stamp:=Time.get_time_string_from_system()
 	status_label.text=("Проверено в "+stamp if not ReleaseInfo.stable_release(latest).is_empty() else "Не все версии доступны · "+stamp)+"  ·  Автопроверка каждые 5 сек."

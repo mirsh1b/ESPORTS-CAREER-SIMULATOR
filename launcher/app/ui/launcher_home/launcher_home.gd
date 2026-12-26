@@ -5,7 +5,7 @@ extends Control
 
 const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const Style = preload("res://ui/launcher_style.gd")
-const STAGE = preload("res://ui/launcher_home/stage.png")
+const STAGE_PATH := preload("res://launcher_boot.gd").STAGE_PATH
 const REG = Style.REG
 const BOLD = Style.BOLD
 const DISPLAY = Style.DISPLAY
@@ -229,7 +229,11 @@ func _hero() -> void:
 	hero.clip_contents = true
 	_at(home,hero,Rect2(0,84,1648,428),"LauncherHeroCard")
 	# Keep the portrait undistorted and the player's eyes above the midline.
-	var img := _pic(hero,STAGE,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
+	var stage: Texture2D
+	if ResourceLoader.load_threaded_get_status(STAGE_PATH) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]:
+		stage=ResourceLoader.load_threaded_get(STAGE_PATH) as Texture2D
+	if stage==null: stage=load(STAGE_PATH) as Texture2D
+	var img := _pic(hero,stage,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
 	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	Style.slashes(hero,Vector2(61,35),19)
 	var spaced := FontVariation.new()

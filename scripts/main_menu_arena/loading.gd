@@ -9,12 +9,9 @@ var generation_progress := GenerationProgress.new()
 
 
 const ArenaHome = preload("res://scripts/title_arena/home.gd")
-const ArenaOptions = preload("res://scripts/title_arena/settings_view.gd")
 var arena_home:ArenaHome
-var arena_options:ArenaOptions
-const LoadingArt = preload("res://scripts/career_loading_art.gd")
-const RestoreView = preload("res://scripts/career_restore_view.gd")
-var restore_view: RestoreView
+var arena_options:Control
+var restore_view: Control
 var restore_shell_hidden := false
 const LOAD_IDLE := Color("#8c9eb2")
 const LOAD_ROWS := ["Файл сохранения","Игровые модули","Сцена карьеры","Восстановление данных","Роли игроков","Мир FACEIT","Активные матчи","Социальные связи","Сезон FACEIT","Контракты","Финансы и почта","Турниры и история","Интерфейс","Главный экран"]
@@ -207,7 +204,7 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 func _present_loading(new_world: bool) -> void:
 	if not is_instance_valid(loading_overlay): return
 	if not new_world:
-		restore_view=RestoreView.new()
+		restore_view=load("res://scripts/career_restore_view.gd").new()
 		restore_view.mount(self,LOAD_ROWS)
 		# Do not draw the full animated title underneath an opaque overlay.
 		restore_shell_hidden=is_instance_valid(menu_shell) and menu_shell.visible
@@ -216,7 +213,7 @@ func _present_loading(new_world: bool) -> void:
 		_update_load_timeline(loading_phase_key)
 		return
 	(loading_overlay as ColorRect).color=MENU_BG
-	var art:=LoadingArt.new()
+	var art: Control=load("res://scripts/career_loading_art.gd").new()
 	loading_overlay.add_child(art)
 	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	loading_overlay.move_child(art,0)

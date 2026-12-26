@@ -3,6 +3,7 @@ extends Node
 # scene, fonts and dashboard. Only the authenticated launcher binds actions.
 const Remember=preload("res://remembered_account.gd")
 const Supervisor=preload("res://windows_game_process.gd")
+const STAGE_PATH := "res://ui/launcher_home/stage.png"
 
 var expected:=""
 var _restore: Thread
@@ -12,6 +13,9 @@ func _init() -> void:
 	if Engine.is_editor_hint() or OS.has_environment("NR_LAUNCHER_TEST") or DisplayServer.get_name()=="headless": return
 	var args:=OS.get_cmdline_user_args()
 	if "--preview" in args or "--apply-launcher-update" in args or "--confirm-launcher-update" in args: return
+	# Decode the home artwork in parallel with loading the scene and fonts.
+	if not ResourceLoader.has_cached(STAGE_PATH):
+		ResourceLoader.load_threaded_request(STAGE_PATH,"Texture2D")
 	if not Remember.supported(): return
 	var saved:=Remember.read_state()
 	if str(saved.get("protected","")).is_empty(): return

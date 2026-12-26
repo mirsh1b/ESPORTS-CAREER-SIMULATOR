@@ -198,7 +198,8 @@ func _ready() -> void:
 		release_info=ReleaseInfo.new()
 		add_child(release_info)
 	release_info.main_changed.connect(_live_main)
-	if U.valid(release_info.main_snapshot()): _live_main(release_info.main_snapshot())
+	var initial:=release_info.display_snapshot()
+	if not initial.is_empty(): _live_main(initial)
 	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
 		release_info.start_live()
 		_refresh_versions.call_deferred()
@@ -327,9 +328,9 @@ func _refresh_versions() -> void:
 	if loading_versions or not is_inside_tree(): return
 	loading_versions=true
 	refresh_versions.disabled=true
-	await release_info.refresh_main(true)
+	var latest:=await release_info.refresh_display(true)
 	if not is_inside_tree(): return
-	_live_main(release_info.main_snapshot())
+	_live_main(latest)
 	loading_versions=false
 	refresh_versions.disabled=false
 

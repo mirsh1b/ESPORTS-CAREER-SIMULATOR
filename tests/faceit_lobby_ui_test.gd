@@ -56,7 +56,7 @@ func _run() -> void:
 	assert(game.find_child("FaceitPartySlots",true,false).get_child_count()==5)
 	assert(game.find_children("FindMatch","Button",true,false).size()==1)
 	assert(game.fixed_page_bar.is_ancestor_of(game.find_match_button))
-	for target in ["FaceitEmptySlot0","FaceitPartyInvitations"]:
+	for target in ["FaceitEmptySlot1","FaceitEmptySlot3","FaceitPartyInvitations"]:
 		game.find_child(target,true,false).pressed.emit()
 		for i in 6: await process_frame
 		assert(game.active_page=="SOCIAL")

@@ -39,6 +39,8 @@ func person_row(parent:Control,own:bool,h:int)->HBoxContainer:
 	return row
 
 static func monthly_widths(width:float,closed:bool)->Dictionary:
+	if width<880:
+		return {"rank":48,"role":0,"elo":75,"played":63,"wins":38,"losses":38,"winrate":80,"prize":59}
 	var f:=clampf(width/1440.0,0.66,1.23)
 	return {"rank":maxi(48,roundi(86*f)),"role":roundi(171*f) if not closed and width>=1120 else 0,
 		"elo":maxi(80,roundi(140*f)),"played":maxi(62,roundi(125*f)),"wins":maxi(38,roundi(98*f)),

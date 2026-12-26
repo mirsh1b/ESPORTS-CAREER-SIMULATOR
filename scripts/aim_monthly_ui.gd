@@ -272,6 +272,8 @@ static func _jump(ui,m:Dictionary,id:String)->void:
 
 static func _search(ui,key:String,raw:String)->void:
 	if not is_instance_valid(ui) or ui.active_page!="AIM" or ui.aim_tab!="MONTHLY":return
+	var current_view:=int(ui.get_meta("aim_monthly_view",0))
+	if (key=="aim_monthly_page" and current_view!=0) or (key=="aim_monthly_archive_page" and current_view!=2):return
 	var query:=raw.strip_edges()
 	if query==str(ui.get_meta(key+"_query","")):return
 	ui.set_meta(key+"_query",query)

@@ -74,8 +74,6 @@ func _menu_boot_error(reason: String) -> void:
 	push_error("MENU STARTUP: "+reason)
 
 func _finish_menu_boot() -> void:
-	# Let the loading notice reach the renderer before any file access.
-	await get_tree().process_frame
 	if _menu_closing: return
 	_begin_startup_capture()
 	menu_boot_stage = "Перенос сохранений в новую папку"
@@ -85,6 +83,9 @@ func _finish_menu_boot() -> void:
 		directory_migration_worker=null
 		_menu_boot_error("Не удалось начать перенос сохранений")
 		return
+	# The first frame displays the notice while the worker checks storage.
+	await get_tree().process_frame
+	if _menu_closing or directory_migration_worker==null: return
 	while directory_migration_worker.is_alive(): await get_tree().process_frame
 	var migration: Dictionary=directory_migration_worker.wait_to_finish()
 	directory_migration_worker=null
@@ -111,15 +112,8 @@ func _finish_menu_boot() -> void:
 		return
 	if not resized.is_connected(queue_redraw):
 		resized.connect(queue_redraw)
-	# Paint the full menu before inspecting potentially large save files.
-	_show_view("HOME")
-	if not is_instance_valid(content) or content.get_child_count()==0:
-		_menu_boot_error("Создание главной страницы")
-		return
-	if is_instance_valid(menu_boot_notice):
-		menu_boot_notice.hide()
-	await get_tree().process_frame
-	if _menu_closing: return
+	# Keep the boot notice until the interactive home is built. Only slot
+	# summaries are needed, so avoid building and discarding a disabled home.
 	menu_boot_stage = "Чтение слотов сохранений"
 	var saves := get_node_or_null("/root/SaveManager")
 	if saves == null or not saves.has_method("slot_info") or not saves.has_method("migrate_legacy"):
@@ -144,6 +138,7 @@ func _finish_menu_boot() -> void:
 		health.call("mark","Menu ready")
 	_stop_startup_capture()
 	if is_instance_valid(menu_boot_notice):
+		menu_boot_notice.hide()
 		menu_boot_notice.queue_free()
 	print("MENU READY: ",BuildInfo.diagnostic())
 	# Compile only the immutable scene resource after the menu is usable.
@@ -263,9 +258,8 @@ func _build_home() -> void:
 	var snapshots:=[]
 	var latest:=0
 	if not menu_boot_pending:
-		latest=SaveManager.browser_latest_slot()
-		for slot in range(1,SaveManager.SLOT_COUNT+1):
-			snapshots.append(SaveManager.browser_slot_info(slot))
+		snapshots=SaveManager.browser_slots()
+		latest=SaveManager.browser_latest_slot(snapshots)
 	arena_home.action_requested.connect(_route_arena)
 	arena_home.build(snapshots,latest,menu_boot_pending)
 

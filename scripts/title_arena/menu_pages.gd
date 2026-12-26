@@ -259,12 +259,13 @@ func build_about() -> void:
 
 func build_slots() -> void:
 	_page_heading("02 / СОХРАНЕНИЯ", "Выбери свою карьеру", "Каждый слот — отдельный игрок, свой рейтинг и история матчей.")
-	var latest := SaveManager.browser_latest_slot()
+	var snapshots := SaveManager.browser_slots()
+	var latest := SaveManager.browser_latest_slot(snapshots)
 	var used := 0
 	var unavailable := 0
 	var cards := make_flow(menu.content)
 	for slot in range(1, SaveManager.SLOT_COUNT + 1):
-		var info := SaveManager.browser_slot_info(slot)
+		var info: Dictionary = snapshots[slot-1]
 		var occupied := bool(info.get("occupied", false))
 		var damaged := bool(info.get("damaged", false))
 		var unverified := bool(info.get("unverified",false))

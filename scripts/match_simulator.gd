@@ -550,9 +550,7 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 	var rating_v2:=rating_model_version==RatingV2.CURRENT
 	var flat_rating:=rating_v2 and owned_live_context and flat_live_rating
 	var rating_contributions: Array=[]
-	if flat_rating:
-		_live_round_contributions=RatingV2.round_contributions_flat(events,buys,winner,_live_round_contributions)
-	elif rating_v2:
+	if rating_v2 and not flat_rating:
 		rating_contributions=RatingV2.round_contributions(events,buys,winner)
 	var batch_rating:=rating_v2 and OS.get_environment("NR_ENABLE_NATIVE_BATCH_RATING")=="1"
 	for side in range(2):
@@ -573,13 +571,9 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 			for key in COUNTERS:
 				board[i][key] += int(d[key])
 			board[i]["rounds"] = index + 1
-			if flat_rating:
-				board[i]["impact_points"]+=_live_round_contributions[i]
-				board[i]["team_points"]+=_live_round_contributions[10+i]
-				board[i]["objective_points"]+=_live_round_contributions[20+i]
-			elif rating_v2:
+			if rating_v2 and not flat_rating:
 				for field in RatingV2.FIELDS: board[i][field]+=rating_contributions[i][field]
-			if not batch_rating: board[i]["rating"] = _rating(board[i], index + 1)
+			if not flat_rating and not batch_rating: board[i]["rating"] = _rating(board[i], index + 1)
 			var p: Dictionary = players[i]
 			p["saved"] = alive[side].has(i)
 			var payout: int = 0 if side == t_team and side != winner and reason == "TIME EXPIRED" and bool(p["saved"]) else reward
@@ -591,6 +585,16 @@ func play_round(tactic: String = "AUTO_META", buy_mode: String = "AUTO") -> Dict
 			buys[i]["reward"] = payout
 			buys[i]["saved"] = p["saved"]
 			buys[i]["cash_end"] = p["money"]
+	if flat_rating:
+		var values:=PackedFloat64Array() if batch_rating else RatingV2.live_board(board,events,buys,winner,index+1)
+		_live_round_contributions=RatingV2.round_contributions_flat(events,buys,winner,_live_round_contributions) if values.is_empty() else values.slice(0,30)
+		for i in range(board.size()):
+			var row: Dictionary=board[i]
+			row["impact_points"]+=_live_round_contributions[i]
+			row["team_points"]+=_live_round_contributions[10+i]
+			row["objective_points"]+=_live_round_contributions[20+i]
+			if not values.is_empty(): row["rating"]=values[30+i]
+			elif not batch_rating: row["rating"]=_rating(row,index+1)
 	if batch_rating:
 		var ratings:=RatingV2.calculate_board(board,index+1)
 		for i in range(board.size()): board[i]["rating"]=ratings[i]

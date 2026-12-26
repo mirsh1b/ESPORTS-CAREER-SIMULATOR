@@ -50,6 +50,11 @@ func _run() -> void:
 			events.append(event)
 		_check(_flat(events,purchases,n%2,scratch),"ordered mixed and stale actors, gear and objective bonuses")
 	var rounds:=0
+	var native:=Rating.Batch.enabled and Rating.Batch.clock_batches and OS.get_environment("NR_ENABLE_NATIVE_BATCH_RATING")!="1"
+	var prior_trace: bool=Rating.Batch.trace
+	Rating.Batch.trace=true
+	var runs_before: int=Rating.Batch.receipts[Rating.Batch.LIVE_BOARD]
+	var modern_rounds:=0
 	for n in range(12):
 		var version:=Rating.LEGACY if n%4==0 else Rating.CURRENT
 		var room:=_case(n,version)
@@ -68,8 +73,16 @@ func _run() -> void:
 			_check(var_to_bytes(expected)==var_to_bytes(actual),"same full ordinary combat and economy")
 			_check(a.rng.state==b.rng.state and var_to_bytes(a.result["scoreboard"])==var_to_bytes(b.result["scoreboard"]),"same cumulative rating and RNG")
 			_check(_flat(actual["events"],actual["purchases"],int(actual["winner"]!="YOU"),scratch),"same weighted contribution bits on real round")
+			if version==Rating.CURRENT:
+				modern_rounds+=1
+				var exact:=Rating.round_contributions_flat(actual.events,actual.purchases,int(actual.winner!="YOU"),scratch)
+				_check(b._live_round_contributions.to_byte_array()==exact.to_byte_array(),"actual reward columns match reference bit-for-bit")
 			rounds+=1
 		_check(var_to_bytes(a.result)==var_to_bytes(b.result) and a.finished==b.finished,"whole map retains exact final ratings, MVP and finish")
 		_check(b._live_round_contributions.size()==(30 if version==Rating.CURRENT else 0),"only modern rating uses the flat scratch")
+	var resolved:=int(Rating.Batch.receipts[Rating.Batch.LIVE_BOARD])-runs_before
+	Rating.Batch.trace=prior_trace
+	print("LIVE BOARD rounds=",modern_rounds," native=",resolved)
+	if native: _check(resolved==modern_rounds and resolved>0,"native rating covers ordinary modern rooms only")
 	print("LIVE FLAT RATING ",checks," checks; ",failures," failures; ",rounds," actual rounds; native=",Match.NativeRound.available())
 	quit(0 if failures==0 else 1)

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Batch=preload("res://scripts/simulation_batches.gd")
+
 const LEGACY := 1
 const CURRENT := 2
 const FIELDS := ["impact_points","team_points","objective_points"]
@@ -112,6 +114,14 @@ static func round_contributions_flat(events: Array,purchases: Array,winner: int,
 			"clutch":
 				if side==winner: rows[i]+=0.35
 	return rows
+
+# LIVE has ten private rows. Wait for the ordinary K/D, damage and KAS
+# counters, then score the completed round once, before chat and incidents.
+# An older payload or any unexpected input leaves the board untouched.
+static func live_board(board: Array,events: Array,buys: Array,winner: int,rounds: int) -> PackedFloat64Array:
+	if not Batch.enabled or not Batch.clock_batches or CURRENT!=2: return PackedFloat64Array()
+	var values:=Batch.run(board,[Batch.LIVE_BOARD,events,buys,winner,rounds])
+	return values if values.size()==40 else PackedFloat64Array()
 
 # Fixed calibration anchors from V4 neutral/ordinary matches; no lobby-based
 # normalization, no rating ceiling. Objective credit has diminishing returns

@@ -263,24 +263,3 @@ func _strip_title(p: Node, tag: String, heading: String, note: String = "", acce
 	_lbl(r,heading,23,INK,true)
 	if not note.is_empty():
 		_lbl(r,note,19,MUTED)
-
-class BracketLinks:
-	extends Control
-	var pairings: int = 2
-	var shade: Color = Color("#6284a9")
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size.x = 44
-		resized.connect(queue_redraw)
-	func _draw() -> void:
-		var sc := size.y / float(maxi(1,pairings*2))
-		var mid := size.x * 0.52
-		for i in range(pairings):
-			var top := (2.0*i+0.50)*sc
-			var bottom := (2.0*i+1.50)*sc
-			var center := (top+bottom)*0.5
-			draw_line(Vector2(0,top),Vector2(mid,top),shade,2.0,true)
-			draw_line(Vector2(0,bottom),Vector2(mid,bottom),shade,2.0,true)
-			draw_line(Vector2(mid,top),Vector2(mid,bottom),shade,2.0,true)
-			draw_line(Vector2(mid,center),Vector2(size.x,center),shade,2.0,true)
-			draw_circle(Vector2(mid,center),3.0,shade,true,-1.0,true)

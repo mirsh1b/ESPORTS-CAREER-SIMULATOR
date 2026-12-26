@@ -1,5 +1,7 @@
 extends RefCounted
 
+const U=preload("res://scripts/tournament_ui/compact/skin.gd")
+const Lanes=preload("res://scripts/tournament_ui/compact/bracket_lanes.gd")
 const Sheet=preload("res://scripts/hltv_fixture_view.gd")
 const Desk=preload("res://scripts/hltv_tournament_desk.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
@@ -163,28 +165,30 @@ static func render(ui,parent: Control,event: Dictionary,slots: Array,selected: i
 			var index:=Stages.find(code)
 			if index>0:
 				labels[str(box.get("id",""))]="%s %d"%[StageTitles[index],int(box.get("slot",0))+1]
-	var grid: Control=Sheet.grid(parent,320,3,9) if selected<0 else Desk.stack(parent,6)
+	var grid:=Lanes.new()
 	grid.name="Playoff8Bracket"
+	parent.add_child(grid)
 	for index in range(1,Stages.size()):
 		if selected>=0 and selected!=index: continue
 		var stage: String=Stages[index]
-		var col:=Desk.stack(grid,8)
 		var tint:=Desk.GOLD if index==3 else Desk.BLUE
 		var count:=stage_slots(slots,stage)
-		col.name="CupPlayoffAnchor_"+stage
-		Desk.section(ui,col,"0%d"%index,StageTitles[index],Desk.date(int(published_dates(event).get(stage,0))),tint)
-		var tiles: Control=Sheet.grid(col,340,4,8) if selected>0 and count.size()>1 else col
+		var heading:=U.round_title(parent,StageTitles[index],Desk.date(int(published_dates(event).get(stage,0))),tint)
+		heading.name="CupPlayoffAnchor_"+stage
+		var lane:=grid.stage(heading)
 		for slot in count:
 			var match_data:=match_for(slot,usable)
 			var active: Dictionary=live.get("slots",{}).get(str(slot.get("id","")),{}) if match_data.is_empty() else {}
-			_tile(ui,tiles,slot,match_data if active.is_empty() else active,labels,open_team,go,not active.is_empty())
-		if count.is_empty(): Desk.copy(ui,col,"Пары ещё не опубликованы.",14,Desk.SILVER)
+			var tile:=_tile(ui,parent,slot,match_data if active.is_empty() else active,labels,open_team,go,not active.is_empty())
+			grid.game(lane,tile,str(slot.id),slot.get("from",[]))
+		if count.is_empty():
+			grid.game(lane,U.label(parent,"Пары ещё не опубликованы.",17,U.MUTED,false,1),"empty_"+stage)
 
-static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dictionary,open_team: Callable,go: Callable,live: bool) -> void:
+static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dictionary,open_team: Callable,go: Callable,live: bool) -> Control:
 	var final: bool=slot.get("stage","")=="FINAL"
 	var id:=str(slot.get("id",""))
 	var tint:=Desk.GOLD if final else Desk.BLUE
-	var tile:=Desk.card(parent,tint if final else Desk.LINE,Desk.DARK,7,final)
+	var tile:=U.panel(parent,U.DEEP,10,6,4,U.EDGE.lerp(tint,.35) if final else U.EDGE)
 	tile.name=_control("PlayoffSlot",id)
 	var info:=Sheet.flow(tile,6)
 	Sheet.chip(ui,info,"Матч %d  ·  BO%d"%[int(slot.get("slot",0))+1,int(slot.get("best_of",0))],tint)
@@ -201,7 +205,7 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 		if singly and Sheet.recorded(maps[0].get(side)): value=str(int(maps[0][side]))
 		elif Sheet.recorded(m.get(side+"_maps")): value=str(int(m[side+"_maps"]))
 		_club(ui,tile,tag,name,not tag.is_empty() and tag==str(m.get("winner","")),open_team,value)
-	if m.is_empty(): return
+	if m.is_empty(): return tile.get_parent() as Control
 	var actions:=Sheet.flow(tile,6)
 	for i in range(maps.size()):
 		var raw: Variant=maps[i]
@@ -223,3 +227,4 @@ static func _tile(ui,parent: Control,slot: Dictionary,m: Dictionary,labels: Dict
 		var all:=Desk.action(ui,actions,"Статистика серии  ↗",go.bind(key,name),tint,true)
 		all.name=name
 		all.disabled=Sheet.locked(ui)
+	return tile.get_parent() as Control

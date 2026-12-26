@@ -267,7 +267,7 @@ func _initialize() -> void:
 		assert(Personas.phrase(p,"GENERAL",1,"ru").contains(goal[0]))
 		assert(Personality.media_goal("npc_alt_"+id.trim_prefix("npc_")+"_1").is_empty())
 		minted+=int(p["elo"])
-	assert(media_count==168,"Expected 168 fictional media-pack NPCs and three reserved slots")
+	assert(media_count==161,"Expected 161 media-pack NPCs and ten reserved slots")
 	# Dota professions are independent of the five ordinary CS roles.
 	var dota_pro:=0
 	var dota_streamer:=0

@@ -19,7 +19,7 @@ func check(ok: bool,msg: String) -> void:
 func _owners() -> void:
 	var schedule:=Calendar.AimSchedule.new()
 	var people: Array=[{"id":"npc_a"},{"id":"npc_b"}]
-	var c:={"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v2":true,"npc_generations":{"newcomers":0},"faceit_players":people}
+	var c:={"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v3":true,"npc_generations":{"newcomers":0},"faceit_players":people}
 	for step in 7:
 		var index:=Calendar.DispatchIndex.new()
 		index.aim=schedule

@@ -254,13 +254,14 @@ static func _remove_media_social(s: Dictionary,id: String) -> void:
 				if Accounts.owner_id(str(value))==id: stack["members"].erase(value)
 
 static func remove_catalog_media(c: Dictionary,day: int) -> void:
-	if bool(c.get("catalog_media_removed_v2",false)): return
-	# A v1 save still needs the two later removals. Each transaction is
+	if bool(c.get(Streamers.MEDIA_MIGRATION_KEY,false)): return
+	# Older saves may already have processed a subset. Each transaction is
 	# idempotent, including retries after a partially completed migration.
 	for id in Streamers.REMOVED_MEDIA_IDS:
 		if not _remove_catalog_identity(c,day,id): return
 	c["catalog_media_removed_v1"]=true
 	c["catalog_media_removed_v2"]=true
+	c[Streamers.MEDIA_MIGRATION_KEY]=true
 
 static func _remove_catalog_identity(c: Dictionary,day: int,id: String) -> bool:
 	var players: Array=c.get("faceit_players",[])

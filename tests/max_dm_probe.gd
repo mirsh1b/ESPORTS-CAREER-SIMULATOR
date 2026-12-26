@@ -16,7 +16,7 @@ func _run() -> void:
 	var dm = load("res://scripts/cybershoke.gd")
 	var calendar = load("res://scripts/career_calendar.gd")
 	var c: Dictionary = load("res://scripts/game_data.gd").fresh_career()
-	c.merge({"day":17,"calendar":{"minute":615},"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v2":true,"npc_generations":{"newcomers":0,"retired":{}},"skin_market":{"npc":{}}},true)
+	c.merge({"day":17,"calendar":{"minute":615},"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v3":true,"npc_generations":{"newcomers":0,"retired":{}},"skin_market":{"npc":{}}},true)
 	for i in range(1200):
 		var id := "npc_%04d"%i
 		c["faceit_players"].append({"id":id,"name":id,"population_slot":i,"elo":1600,"skill":65.0,"matches":10,"preferred_role":"RIFLER","npc_category":"GRINDER","development":{"age":23,"attributes":{"reaction":65.0,"spray":65.0}}})

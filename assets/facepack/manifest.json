@@ -5,7 +5,7 @@
     256,
     256
   ],
-  "count": 1484,
+  "count": 1477,
   "notes": "AI-generated portraits. Public-figure images are artistic interpretations, not verified photographic likenesses. Fictional NPCs are invented characters. The final 36 FACEIT NPC portraits use a photorealistic human style; previous artwork is preserved in the repository archive.",
   "portraits": [
     {
@@ -10022,16 +10022,6 @@
       "source_commit": "f625350c3a94ad4ac7f903d11893123f2ffa3854"
     },
     {
-      "id": "npc_900350",
-      "name": "Bryce Dallas Howard",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "2d0957596c93b1868a0163faf1b533da9384a6ac",
-      "size": [
-        128,
-        128
-      ]
-    },
-    {
       "id": "npc_900351",
       "name": "Дора",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
@@ -10092,16 +10082,6 @@
       ]
     },
     {
-      "id": "npc_900360",
-      "name": "Рома Жёлудь",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "41ccf3ed0669f9d48c1efb1baed89627bad6ada2",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
       "id": "npc_900361",
       "name": "Гуф",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
@@ -10116,16 +10096,6 @@
       "name": "Макс +100500",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "7c91cae5be394cc39296809d68bd33760974c806",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
-      "id": "npc_900363",
-      "name": "Катя Клэп",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "e06c0b7210ab7fba15ca72970981b73525132ea6",
       "size": [
         160,
         160
@@ -10156,16 +10126,6 @@
       "name": "Иван Золо",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "995deca09a65a0003be1e5cad7554747648495bd",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
-      "id": "npc_900367",
-      "name": "Зубарев",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "c1fdca2e73d5d147b3d58f53ce4a4493d875b235",
       "size": [
         160,
         160
@@ -10222,16 +10182,6 @@
       ]
     },
     {
-      "id": "npc_900373",
-      "name": "BadComedian",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "990b78638168146576c886793a05bf53f39f671f",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
       "id": "npc_900374",
       "name": "Стас Ай Как Просто",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
@@ -10246,16 +10196,6 @@
       "name": "Юлик",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "2a1888675fc60d89a8a5e30a89b2e2aa5af65a7e",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
-      "id": "npc_900376",
-      "name": "Руслан Усачев",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "05e20670091fb83fee578a87632e453c8c54ac35",
       "size": [
         160,
         160
@@ -10616,16 +10556,6 @@
       "name": "Сергей Симонов",
       "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
       "git_blob": "1eb32ab293c93d630f5c2329ec32bc914cbe9da4",
-      "size": [
-        160,
-        160
-      ]
-    },
-    {
-      "id": "npc_900414",
-      "name": "Николай Должанский",
-      "kind": "AI_PUBLIC_FIGURE_INTERPRETATION",
-      "git_blob": "2a47f05d5c80f00da05a9466a2f5eca5ca4ef57e",
       "size": [
         160,
         160
@@ -11515,5 +11445,5 @@
     }
   ],
   "special_portraits_count": 5,
-  "total_unique_portraits": 1489
+  "total_unique_portraits": 1482
 }

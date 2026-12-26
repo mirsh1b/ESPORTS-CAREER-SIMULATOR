@@ -5,7 +5,11 @@ extends RefCounted
 const BASE_POPULATION := 1000
 const FIRST_ID := 900000
 # Retired catalog slots are permanent. Each receives a distinct newcomer.
-const REMOVED_MEDIA_IDS := ["npc_900303","npc_900406","npc_900415"]
+const MEDIA_MIGRATION_KEY := "catalog_media_removed_v3"
+const REMOVED_MEDIA_IDS := [
+	"npc_900303","npc_900406","npc_900415",
+	"npc_900350","npc_900360","npc_900363","npc_900367","npc_900373","npc_900376","npc_900414",
+]
 const DATA = [
 	{"name":"StRoGo","base":68,"role":"RIFLER","rank":0,"role_known":false,"source":"https://faceittracker.net/players/StRoGo","source_elo":3102,"seed_elo":3100,"talent":"ORDINARY","reference_status":"PUBLIC_ELO"},
 	{"name":"m3wsu","base":82,"role":"RIFLER","rank":0,"role_known":false,"source":"https://faceitsync.com/en/ranking/faceit/ru","source_elo":4187,"seed_elo":4200,"talent":"PROMISING","reference_status":"PUBLIC_ELO","reference_kd":1.25,"reference_hs":52,"reference_adr":93.1},

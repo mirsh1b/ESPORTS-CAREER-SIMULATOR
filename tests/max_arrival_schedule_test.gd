@@ -61,7 +61,7 @@ func _run() -> void:
 	for i in range(160):
 		people.append({"id":"npc_%04d"%i,"skill":55.0,"elo":1300,"npc_category":"GRINDER"})
 	var career := {"faceit_players":people,"day":12,"world_seed":"seed-A","population_schema_v4":true,
-		"catalog_media_removed_v2":true,"npc_generations":{"newcomers":0},
+		"catalog_media_removed_v3":true,"npc_generations":{"newcomers":0},
 		"_calendar_checkpoint_inflight":true,"living_world":{"personal_clock_day":12}}
 	var schedule := Clock.AimSchedule.new()
 	schedule.rolls=Rolls.new()

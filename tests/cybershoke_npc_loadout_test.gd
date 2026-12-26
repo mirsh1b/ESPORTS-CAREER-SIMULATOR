@@ -140,7 +140,7 @@ func _arrivals() -> Dictionary:
 	# Exact real DispatchIndex admission gates; no test substitute for prepare().
 	c["_calendar_checkpoint_inflight"]=true
 	c["population_schema_v4"]=true
-	c["catalog_media_removed_v2"]=true
+	c["catalog_media_removed_v3"]=true
 	c["npc_generations"]={"newcomers":0,"retired":{}}
 	c["skin_market"]={"npc":{}}
 	_dm.state(c)

@@ -1,19 +1,20 @@
 extends SceneTree
 
-# No match simulation or disk saves. Install the two historical identities in
-# their original slots to exercise loading an already migrated v1 career.
+# No match simulation or disk saves. Install historical identities in
+# their original slots to exercise loading both v1 and v2 careers.
 const Data=preload("res://scripts/game_data.gd")
 const World=preload("res://scripts/faceit_world.gd")
 const Catalog=preload("res://scripts/russian_streamers.gd")
 const Generations=preload("res://scripts/npc_generations.gd")
 const A=preload("res://scripts/npc_activity.gd")
 const Habits=preload("res://scripts/npc_activity/habits.gd")
-const REMOVED:=["npc_900406","npc_900415"]
+const V2_REMOVALS:=["npc_900406","npc_900415"]
+const V3_REMOVALS:=["npc_900350","npc_900360","npc_900363","npc_900367","npc_900373","npc_900376","npc_900414"]
 
 func _initialize() -> void:
 	_balance()
 	_migration()
-	print("PASS: weekly choices, fresh slots, v1 migration, history and reload")
+	print("PASS: weekly choices, fresh slots, v1 and v2 migration, history and reload")
 	quit()
 
 func _balance() -> void:
@@ -53,11 +54,17 @@ func _migration() -> void:
 		assert(Catalog.roster_profile(id).is_empty())
 		assert(people[slot].has("generation_v2") and people[slot]["id"] not in Catalog.REMOVED_MEDIA_IDS)
 		original[people[slot]["id"]]=true
-	assert(original.size()==3)
-	print("PASS: three reserved slots, three unique procedural identities")
+	assert(original.size()==10)
+	print("PASS: ten reserved slots, ten unique procedural identities")
+	_upgrade(c.duplicate(true),V2_REMOVALS+V3_REMOVALS,false)
+	_upgrade(c,V3_REMOVALS,true)
+
+func _upgrade(c: Dictionary,removed: Array,from_v2: bool) -> void:
+	var people: Array=c["faceit_players"]
+	var prior:=str(people[1303]["id"])
 	var before:={}
 	for person in people: before[int(person["population_slot"])]=person["id"]
-	for id in REMOVED:
+	for id in removed:
 		var slot:=Catalog.seed_slot(id)
 		var legacy: Dictionary=people[slot]
 		legacy["id"]=id
@@ -66,25 +73,28 @@ func _migration() -> void:
 		legacy["history"]=[{"day":2,"id":id,"rating":1.1}]
 		legacy.erase("generation_v2")
 	c["day"]=5
-	c.erase("catalog_media_removed_v2")
+	c.erase(Catalog.MEDIA_MIGRATION_KEY)
+	if not from_v2: c.erase("catalog_media_removed_v2")
 	assert(c["catalog_media_removed_v1"])
-	c["shared_faceit_queue"]={"entries":{REMOVED[0]:{},REMOVED[1]:{}},"cooldown":{}}
-	c["link_groups"]={"groups":{"probe":{"members":[REMOVED[0],REMOVED[1],prior]}}}
+	var entries:={}
+	for id in removed: entries[id]={}
+	c["shared_faceit_queue"]={"entries":entries,"cooldown":{}}
+	c["link_groups"]={"groups":{"probe":{"members":removed+[prior]}}}
 	var state:=Generations.state(c)
 	var births:=int(state["newcomers"])
 	var retired:=int(state["retired_count"])
 	var added:=int(state["elo_added"])
 	World.ensure_world(c,Callable(),false)
-	assert(c.get("catalog_media_removed_v2",false))
+	assert(c.get(Catalog.MEDIA_MIGRATION_KEY,false))
 	assert(c["shared_faceit_queue"]["entries"].is_empty())
 	assert(c["link_groups"]["groups"]["probe"]["members"]==[prior])
 	assert(World.roster_complete(c["faceit_players"],c))
-	assert(int(state["newcomers"])==births+2 and int(state["retired_count"])==retired+2)
+	assert(int(state["newcomers"])==births+removed.size() and int(state["retired_count"])==retired+removed.size())
 	var minted:=0
 	for slot in before:
 		var person: Dictionary=c["faceit_players"][slot]
 		var id: String=before[slot]
-		if Catalog.seed_identity(slot) in REMOVED:
+		if Catalog.seed_identity(slot) in removed:
 			id=Catalog.seed_identity(slot)
 			assert(person["id"] not in Catalog.REMOVED_MEDIA_IDS and person["generation_v2"]!=null)
 			assert(person["history"].is_empty() and person["matches"]==0)

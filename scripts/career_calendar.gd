@@ -482,7 +482,7 @@ class DispatchIndex:
 	func prepare(c: Dictionary) -> bool:
 		# The generation worker exclusively owns the unpublished career.
 		if not c.has("_calendar_checkpoint_inflight") and not (generation and bool(c.get("_world_generation_active",false))): return false
-		if not bool(c.get("population_schema_v4",false)) or not bool(c.get("catalog_media_removed_v2",false)):
+		if not bool(c.get("population_schema_v4",false)) or not bool(c.get(World.Streamers.MEDIA_MIGRATION_KEY,false)):
 			return false
 		var people: Variant = c.get("faceit_players")
 		var generations: Variant = c.get("npc_generations")

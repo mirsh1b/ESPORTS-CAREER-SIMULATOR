@@ -1,6 +1,6 @@
 extends TextureRect
 ## The award is a real, isolated 3D scene. Render on demand, never an idle spinner.
-const MODEL_PATH:="res://assets/hltv_heritage/championship.glb"
+const Design=preload("res://scripts/hltv_teams/heritage/award_design.gd")
 const STUDIO_PATH:="res://assets/hltv_heritage/studio.hdr"
 const H=preload("res://scripts/hltv_teams/heritage/kit.gd")
 var stage:SubViewport
@@ -10,18 +10,17 @@ var yaw:=0.0
 var pitch:=0.0
 var dragging:=false
 var finger:=-1
-var team_name:=""
-var metal_tier:=""
-func setup(club:String,tier:String)->void:
-	team_name=club
-	metal_tier=tier
+var current_key:=""
+var shape:=""
+var artwork:Node3D
+var engraving:Label3D
+func setup(row:Dictionary)->void:
 	expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	stretch_mode=TextureRect.STRETCH_SCALE
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape=Control.CURSOR_DRAG
 	focus_mode=Control.FOCUS_ALL
-	accessibility_name="Трёхмерный трофей "+club+". Вращение: тянуть мышью или использовать стрелки. Клавиша Home возвращает исходный ракурс."
-	tooltip_text=accessibility_name
+	accessibility_name="Обзор турнирного трофея"
 	stage=SubViewport.new()
 	stage.name="AwardViewport"
 	stage.own_world_3d=true
@@ -50,19 +49,6 @@ func setup(club:String,tier:String)->void:
 	turntable=Node3D.new()
 	turntable.name="AwardTurntable"
 	stage.add_child(turntable)
-	var sculpture:Node=(load(MODEL_PATH) as PackedScene).instantiate()
-	turntable.add_child(sculpture)
-	_finish_metals(sculpture,metal_tier)
-	var plate:=Label3D.new()
-	plate.name="ClubEngraving"
-	plate.text=team_name.left(22)
-	plate.font=H.BOLD
-	plate.font_size=40
-	plate.pixel_size=.00087*minf(1.0,8.0/maxi(1,plate.text.length()))
-	plate.modulate=Color("#251e19")
-	plate.position=Vector3(.258,.361,.624)
-	plate.rotation.y=deg_to_rad(22.5)
-	turntable.add_child(plate)
 	camera=Camera3D.new()
 	camera.fov=35.0
 	stage.add_child(camera)
@@ -85,9 +71,38 @@ func setup(club:String,tier:String)->void:
 	visibility_changed.connect(_redraw)
 	mouse_exited.connect(func():if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):dragging=false)
 	focus_exited.connect(func():dragging=false;finger=-1)
-	_redraw.call_deferred()
+	show_edition(row)
 
-func _finish_metals(node:Node,tier:String)->void:
+func show_edition(row:Dictionary)->void:
+	if row.is_empty() or str(row.key)==current_key:return
+	var next_shape:=Design.family(str(row.name))
+	if shape!=next_shape or not is_instance_valid(artwork):
+		if is_instance_valid(artwork):turntable.remove_child(artwork);artwork.queue_free()
+		shape=next_shape
+		artwork=Design.sculpture(shape)
+		turntable.add_child(artwork)
+		if shape=="heritage":
+			_finish_metals(artwork)
+		else:
+			var plate:=BoxMesh.new();plate.size=Vector3(.79,.176,.025)
+			var plaque:=MeshInstance3D.new();plaque.mesh=plate
+			plaque.material_override=Design.metal(Color("#adaca1"),.34,.65)
+			plaque.position=Vector3(0,.252,.663);artwork.add_child(plaque)
+		engraving=Label3D.new();engraving.name="EditionEngraving"
+		engraving.font=H.BOLD;engraving.font_size=44;engraving.modulate=Color("#161e29")
+		if shape=="heritage":engraving.position=Vector3(.258,.361,.625);engraving.rotation.y=deg_to_rad(22.5)
+		else:engraving.position=Vector3(0,.251,.679)
+		artwork.add_child(engraving)
+	current_key=str(row.key)
+	set_meta("edition_key",current_key)
+	engraving.text="%s · №%s"%[str(row.name),str(row.edition)]
+	var ink:=H.BOLD.get_string_size(engraving.text,HORIZONTAL_ALIGNMENT_LEFT,-1,44).x
+	engraving.pixel_size=minf(.00130,(.47 if shape=="heritage" else .69)/maxf(1,ink))
+	accessibility_name="%s, выпуск №%s. 3D-трофей: потяните мышью или нажмите стрелки. Home — исходный ракурс."%[row.name,row.edition]
+	tooltip_text=accessibility_name
+	reset_pose()
+
+func _finish_metals(node:Node)->void:
 	if node is MeshInstance3D:
 		var mi:=node as MeshInstance3D
 		if mi.mesh!=null:
@@ -104,11 +119,8 @@ func _finish_metals(node:Node,tier:String)->void:
 				if "titanium" in source.resource_name.to_lower():
 					clone.albedo_color=Color("#56606a")
 					clone.metallic=.86
-				if tier!="T1" and ("Champagne" in source.resource_name or "silver-gold" in source.resource_name):
-					# Unknown/missing historical tier is a neutral studio piece, never implied gold.
-					clone.albedo_color={"T2":Color("#ccd0d5"),"T3":Color("#b38263")}.get(tier,Color("#7e858b"))
 				mi.set_surface_override_material(i,clone)
-	for c in node.get_children():_finish_metals(c,tier)
+	for c in node.get_children():_finish_metals(c)
 func _light(at:Vector3,tint:Color,power:float,shadow:bool)->void:
 	var lamp:=DirectionalLight3D.new()
 	stage.add_child(lamp)
@@ -119,8 +131,8 @@ func _light(at:Vector3,tint:Color,power:float,shadow:bool)->void:
 	lamp.shadow_enabled=shadow
 	lamp.directional_shadow_max_distance=16
 func _camera_pose()->void:
-	var target:=Vector3(0,1.78,0)
-	var base:=Vector3(4.8,3.47,7.2)-target
+	var target:=Vector3(0,1.87 if shape=="heritage" else 1.44,0)
+	var base:=(Vector3(1.25,1.60,7.75) if shape=="heritage" else Vector3(1.00,1.18,6.02))
 	var side:=base.normalized().cross(Vector3.UP).normalized()
 	camera.position=target+base.rotated(side,pitch)
 	camera.look_at(target)
@@ -141,7 +153,7 @@ func _redraw()->void:
 		dragging=false;finger=-1
 		return
 	var pixels:=size*get_global_transform_with_canvas().get_scale().abs()
-	var limit:=minf(1.0,1152/maxf(1,maxf(pixels.x,pixels.y)))
+	var limit:=minf(1.0,640/maxf(1,maxf(pixels.x,pixels.y)))
 	stage.size=Vector2i((pixels*limit).round().max(Vector2(2,2)))
 	stage.render_target_update_mode=SubViewport.UPDATE_ONCE
 func _gui_input(e:InputEvent)->void:

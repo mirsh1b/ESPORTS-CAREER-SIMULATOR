@@ -92,6 +92,7 @@ func _run()->void:
 	var state:=Cups.state(career)
 	# Only this disposable QA slot contains these sample records.
 	state.archive=[_cup(2,28),_cup(5,70),_cup(7,92)]
+	state.archive[0].name="IEM Cologne";state.archive[1].name="BLAST Rivals";state.archive[2].name="IEM Cologne"
 	state.archive[0].tier="t1" # Legacy text is normalized in counts AND rows.
 	state.clubs[TEAM].titles=3;state.clubs[TEAM].wins=12;state.clubs[TEAM].series=18;state.clubs[TEAM].prize=276000
 	var archival_before:PackedByteArray=var_to_bytes(state.archive)
@@ -139,12 +140,14 @@ func _run()->void:
 	if not await click(board,"HLTVRankingTrophies_"+TEAM):return
 	var hall:=game.get_node_or_null("HLTVClubTitlesDialog") as Window
 	if not check(is_instance_valid(hall) and hall.visible and hall.get_meta("title_keys").size()==3,"Неверный архив"):return
-	if not check(hall.size==Vector2i(game.get_viewport_rect().size),"Зал не закрывает всю логическую область: %s / %s"%[hall.size,game.get_viewport_rect().size]):return
+	if not check(hall.size.x<game.get_viewport_rect().size.x and hall.size.y<game.get_viewport_rect().size.y*.88,"Коллекция должна быть компактным окном поверх рейтинга"):return
 	if not check(_label_font(hall,"Выигранные турниры",K.BOLD),"У архива трофеев нештатный шрифт"):return
 	var oldest:=hall.find_child("HLTVClubTitle_2",true,false) as Button
 	if not check(oldest!=null and str(oldest.get_meta("display_tier",""))=="T1","Старый t1 отображён как неизвестный"):return
 	var orbit:=await wait_node(hall,"HLTVTrophyOrbit") as TrophyView
 	if not check(is_instance_valid(orbit) and orbit.get_node_or_null("AwardViewport/AwardTurntable")!=null,"Нет 3D-объекта"):return
+	if not check(orbit.current_key==hall.get_meta("title_keys")[0] and orbit.shape=="iem" and orbit.engraving.text=="IEM Cologne · №7","Не та выбранная награда"):return
+	if not check(orbit.size.x<hall.size.x*.40 and orbit.size.y<hall.size.y*.40,"3D-предмет занимает слишком много места"):return
 	await frames(12);await snap("trophies-1920")
 	var original_pixels:=0
 	if graphical:original_pixels=hash(orbit.stage.get_texture().get_image().get_data())
@@ -176,13 +179,18 @@ func _run()->void:
 		key.pressed=false;hall.push_input(key,true);await frames()
 		if not check(orbit.yaw>.1,"Стрелка не повернула модель"):return
 		if not await click(hall,"HLTVResetTrophy"):return
-	if not await click(hall,"HLTVClubTitle_0"):return
+	if not await click(hall,"HLTVClubTitle_2"):return
+	if not check(orbit.get_instance_id()==(hall.find_child("HLTVTrophyOrbit",true,false)).get_instance_id() and orbit.current_key==hall.get_meta("title_keys")[2] and orbit.engraving.text=="IEM Cologne · №2","Повторный титул потерял выпуск"):return
+	if not await click(hall,"HLTVClubTitle_1"):return
+	if not check(orbit.current_key==hall.get_meta("title_keys")[1] and orbit.shape=="blast" and orbit.engraving.text=="BLAST Rivals · №5","Не сменилась модель серии"):return
+	await snap("trophies-other-edition")
+	if not await click(hall,"HLTVClubTitleReport"):return
 	var report:=game.get_node_or_null("TournamentResultDialog") as Window
-	if not check(is_instance_valid(report) and report.get_meta("hltv_title_edition")==hall.get_meta("title_keys")[0],"Открыт другой выпуск"):return
+	if not check(is_instance_valid(report) and report.get_meta("hltv_title_edition")==hall.get_meta("title_keys")[1],"Открыт другой выпуск"):return
 	root.size=Vector2i(1600,1000);await frames(8)
 	(report as AcceptDialog).get_ok_button().pressed.emit();await frames(6)
 	if not check(hall.visible,"Возврат из отчёта"):return
-	if not check(hall.gui_get_focus_owner()!=null and hall.gui_get_focus_owner().get_meta("edition_key","")==hall.get_meta("title_keys")[0],"После resize фокус у другого выпуска"):return
+	if not check(hall.gui_get_focus_owner()!=null and hall.gui_get_focus_owner().get_meta("edition_key","")==hall.get_meta("title_keys")[1],"После resize фокус у другого выпуска"):return
 	if not await click(hall,"HLTVHallBack"):return
 	if not check(game.get_node_or_null("HLTVClubTitlesDialog")==null,"Зал не освобождён"):return
 	var resolutions:Array=[] if render_smoke or not graphical else [Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1050,900)]
@@ -207,6 +215,32 @@ func _run()->void:
 	if not check(hall.find_child("HLTVTrophyOrbit",true,false)==null and hall.get_meta("title_keys").is_empty(),"Пустой клуб получил вымышленную награду"):return
 	if not await click(hall,"HLTVCloseTitles"):return
 	if not check(var_to_bytes(state.archive)==archival_before and day_before==int(career.day),"Представление изменило архив или дату"):return
+	# Source the extra receipts from this disposable career, just like the real button.
+	var retained:Array=state.archive
+	state.archive=retained.duplicate(true)
+	for i in 9:
+		var extra:=_cup(20+i,4+i*4)
+		extra.name="Наследие";extra.tier="legacy"
+		extra.matches=[]
+		state.archive.append(extra)
+	var cancelled:=_cup(80,42);cancelled.status="CANCELLED";state.archive.append(cancelled)
+	var future:=_cup(81,45);future.matches.back().day=int(career.day)+1;state.archive.append(future)
+	if not await click(board,"HLTVRankingTrophies_"+TEAM):return
+	hall=game.get_node_or_null("HLTVClubTitlesDialog")
+	if not check(hall.get_meta("title_keys").size()==12 and hall.find_child("HLTVClubTitle_5",true,false)==null,"Коллекция должна строить только текущую страницу"):return
+	if not await click(hall,"HLTVHallNext"):return
+	if not await click(hall,"HLTVClubTitle_5"):return
+	var old_row:=hall.find_child("HLTVClubTitle_5",true,false) as Button
+	if not check(old_row.get_meta("display_tier")=="Не указан" and _label_font(hall,"Финал не сохранился",K.REG),"Старые данные дополнены выдуманными сведениями"):return
+	if not await click(hall,"HLTVCloseTitles"):return
+	state.archive=[]
+	if not await click(board,"HLTVRankingTrophies_"+TEAM):return
+	hall=game.get_node_or_null("HLTVClubTitlesDialog")
+	if not check(hall.get_meta("title_keys").is_empty() and hall.find_child("HLTVTrophyOrbit",true,false)==null and hall.find_child("HLTVClubTitleReport",true,false)==null,"Счётчик без выпуска породил награду"):return
+	await snap("trophies-missing")
+	if not await click(hall,"HLTVCloseTitles"):return
+	state.archive=retained
+	if not check(var_to_bytes(state.archive)==archival_before and int(career.day)==day_before,"Нарушена неизменность исходного тестового архива"):return
 	print("PASS: Heritage ranking, filters, paging, reset, exact report/back, late focus, archive tiers and read-only archive; ", "actual pointer/keyboard and rendered pixels" if graphical else "headless button/mesh checks only")
 	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit()
 

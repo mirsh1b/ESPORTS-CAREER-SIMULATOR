@@ -163,7 +163,12 @@ static func _capture_slice(job: Slice) -> void:
 			owned.append(job.prior[i])
 			hits+=1
 		else:
-			owned.append(_copy_person(person))
+			var copy: Variant=_copy_person(person)
+			# Deep-copy the packed columns first: read-only page dictionaries do
+			# not make their PackedArrays immutable. This snapshot belongs only
+			# to the periodic writer, and its encoder rechecks every byte.
+			if copy is Dictionary: NpcPages.seal_snapshot_pages(copy)
+			owned.append(copy)
 	job.owned=owned
 	job.reused=hits
 

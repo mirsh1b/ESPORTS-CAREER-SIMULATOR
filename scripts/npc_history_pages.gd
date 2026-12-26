@@ -283,10 +283,102 @@ static func _read_growth(raw: Array,previous: int) -> Dictionary:
 	page.make_read_only()
 	return page
 
-static func wire_pages(pages: Array,growth: bool) -> Array:
+# Certify the shape before sealing only a privately owned periodic snapshot.
+# Godot's packed arrays are mutable even behind a read-only Dictionary. The
+# writer MUST still compare their full serialized bytes; dictionary identity,
+# an object hash, the number of rows or a read-only flag is never enough.
+static func _page_shape(page: Variant,growth: bool) -> bool:
+	if not page is Dictionary: return false
+	var early: bool=not growth and page.get(EARLY_MARK)==true
+	var keys: Array=GROWTH if growth else (EARLY_FORM if early else FORM)
+	if page.size()!=keys.size()+int(early) or not page.has_all(keys): return false
+	if early and not page[EARLY_MARK] is bool: return false
+	for key in page:
+		if not key is String: return false
+	for field in keys:
+		var value: Variant=page[field]
+		if field=="attributes" or field=="maps":
+			if not value is Dictionary or value.is_empty(): return false
+			for name in value:
+				if not name is String or not value[name] is PackedFloat64Array: return false
+		elif field=="action":
+			if not value is PackedStringArray: return false
+		elif not value is PackedFloat64Array: return false
+	return true
+
+static func seal_snapshot_pages(person: Dictionary) -> void:
+	for branch in DIARIES:
+		var parent: Variant=person.get(branch)
+		if not parent is Dictionary: continue
+		var pages: Variant=parent.get(FIELD)
+		if not pages is Array or pages.is_empty() or pages.is_read_only(): continue
+		var growth: bool=branch=="development"
+		if not pages.all(func(page): return _page_shape(page,growth)): continue
+		for page in pages:
+			if growth:
+				page.attributes.make_read_only()
+				page.maps.make_read_only()
+			page.make_read_only()
+		pages.make_read_only()
+
+# One private writer cache per roster slot in the last verified checkpoint.
+# Two generations can coexist while writing. The 2048-slot cap in the
+# checkpoint writer and this 48 KiB per-slot cap bound retained proof/wire
+# payloads to 96 MiB per generation (plus small container overhead).
+# No live references, Dict equality, lossy hashes, or saving this cache to disk.
+class WireCache:
+	const LIMIT_BYTES:=48*1024
+	const FORM_LIMIT_BYTES:=16*1024 # reserve most of the budget for expensive growth pages
+	const LIMIT_PAGES:=32
+	var owner: String=""
+	var entries: Dictionary={}
+	var bytes:=0
+	var form_bytes:=0
+	var hits:=0
+
+	# _growth_wire/_form_wire return only arrays of scalar values and nested
+	# arrays on the compact route. Freeze that result before borrowing it.
+	static func _seal_wire(value: Array) -> void:
+		for item in value:
+			if item is Array: _seal_wire(item)
+		value.make_read_only()
+
+static func _cached_wire(page: Dictionary,growth: bool,slot: int,prior: WireCache,next: WireCache) -> Variant:
+	var remaining:=WireCache.LIMIT_BYTES-next.bytes
+	if not growth: remaining=mini(remaining,WireCache.FORM_LIMIT_BYTES-next.form_bytes)
+	if next.owner.is_empty() or next.entries.size()>=WireCache.LIMIT_PAGES or remaining<=0 or not page.is_read_only() or not _page_shape(page,growth) or (growth and (not page.attributes.is_read_only() or not page.maps.is_read_only())):
+		return _growth_wire(page) if growth else _form_wire(page)
+	var key:=Vector2i(int(growth),slot)
+	# Full variant bytes preserve nested field order, types, and every bit of
+	# every packed value (including signed zero). No mutable source retained.
+	var proof:=var_to_bytes(page)
+	if proof.is_empty() or proof.size()>remaining:
+		return _growth_wire(page) if growth else _form_wire(page)
+	var old: Variant=prior.entries.get(key) if prior!=null and prior.owner==next.owner else null
+	if old is Array and old[0]==proof and int(old[2])<=remaining:
+		next.entries[key]=old
+		next.bytes+=int(old[2])
+		if not growth: next.form_bytes+=int(old[2])
+		next.hits+=1
+		return old[1]
+	var wire: Variant=_growth_wire(page) if growth else _form_wire(page)
+	# A literal fallback may alias the source page. Never retain it.
+	if wire is Array and wire.size()==4 and wire[3] is Array and wire[3].size()==2:
+		var cost:=proof.size()+4*var_to_bytes(wire).size()+512
+		if cost<=remaining:
+			WireCache._seal_wire(wire)
+			var entry:Array=[proof,wire,cost]
+			entry.make_read_only()
+			next.entries[key]=entry
+			next.bytes+=cost
+			if not growth: next.form_bytes+=cost
+	return wire
+
+static func wire_pages(pages: Array,growth: bool,prior: WireCache=null,next: WireCache=null) -> Array:
 	var result: Array=[]
-	for page in pages:
-		result.append(_growth_wire(page) if growth else _form_wire(page))
+	for i in pages.size():
+		var page: Dictionary=pages[i]
+		result.append(_cached_wire(page,growth,i,prior,next) if next!=null and pages.is_read_only() else (_growth_wire(page) if growth else _form_wire(page)))
 	return result
 
 static func read_pages(raw: Variant,growth: bool) -> Array:

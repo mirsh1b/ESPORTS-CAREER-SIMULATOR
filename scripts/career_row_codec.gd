@@ -47,6 +47,7 @@ static func _native_columns(rows: Array,keys: Array) -> Array:
 class GrowthIndex:
 	var samples: Array=[]
 	var table: Array=[]
+	var page_cache: NpcPages.WireCache
 
 	static func stable(row: Variant,previous: Variant) -> bool:
 		if not row is Dictionary or not row.is_read_only() or row.get_typed_key_builtin()!=TYPE_STRING: return false
@@ -297,7 +298,15 @@ static func _player(person: Dictionary,prior: GrowthIndex=null,next: GrowthIndex
 		if indexed: next.remember(rows,table,prior)
 		if not archive.is_empty():
 			# Older readers require an Array of keys and reject this tag.
-			table=[NpcPages.TAG,NpcPages.wire_pages(archive,path[0]=="development"),[rows] if table.is_empty() else table]
+			# The writer only supplies prior/next for the current numbered slot
+			# of a verified checkpoint. A changed owner or any changed bytes
+			# invalidate that entry; the literal and uncached paths are intact.
+			if next!=null and next.page_cache==null and person.get("id") is String and person.id.begins_with("npc_"):
+				next.page_cache=NpcPages.WireCache.new()
+				next.page_cache.owner=person.id
+			var before: NpcPages.WireCache=prior.page_cache if prior!=null else null
+			var after: NpcPages.WireCache=next.page_cache if next!=null else null
+			table=[NpcPages.TAG,NpcPages.wire_pages(archive,path[0]=="development",before,after),[rows] if table.is_empty() else table]
 		if table.is_empty(): continue
 		if path[0]!="":
 			parent=parent.duplicate()

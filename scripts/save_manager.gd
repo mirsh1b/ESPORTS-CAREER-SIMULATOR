@@ -38,7 +38,7 @@ func load_career() -> Dictionary:
 	if _restore_active: return {}
 	var context:=_prepare_career_restore()
 	if context.is_empty(): return {}
-	var restored:=_with_defaults(context["parsed"])
+	var restored: Dictionary=context["parsed"] if context.get("normalized",false) else _with_defaults(context["parsed"])
 	return _finish_career_restore(context,restored,save_path,false)
 
 func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool,chemistry: ChemistryRestore=null) -> Dictionary:
@@ -84,10 +84,12 @@ func load_career_cooperative() -> Dictionary:
 func _restore_owned(path: String,slot: int,selected: Dictionary) -> Dictionary:
 	var context:=_prepare_owned_restore(path,slot,selected,true)
 	if context.is_empty(): return {}
-	_report_load("normalize")
-	var schema:=_dependency(SCHEMA_PATH)
-	if schema==null: return {}
-	var restored:=_normalize_owned_for_restore(schema,context["parsed"],bool(context.get("knowledge_linked",false)),context.get("chemistry"))
+	var restored: Dictionary=context["parsed"]
+	if not context.get("normalized",false):
+		_report_load("normalize")
+		var schema:=_dependency(SCHEMA_PATH)
+		if schema==null: return {}
+		restored=_normalize_owned_for_restore(schema,restored,bool(context.get("knowledge_linked",false)),context.get("chemistry"))
 	context.erase("parsed")
 	return _finish_career_restore(context,restored,path,true)
 
@@ -123,6 +125,9 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	# Migrate only the selected career below; unrelated slots stay untouched.
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
 	var parsed: Dictionary=selected.get("data",{})
+	# Only the verified, in-memory receipt can carry this flag. A replaced
+	# checkpoint loses the entire receipt during the digest check above.
+	var normalized:=bool(selected.get("normalized",false))
 	var linked:=bool(selected.get("knowledge_linked",false))
 	var chemistry: Variant=selected.get("chemistry")
 	var source: String=selected.get("path","")
@@ -148,7 +153,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	if int(combat.get("matches",0))>0:
 		print("Combat history recovery: ",combat["matches"]," matches (",path,")")
 	phase_started=_load_timing("combat history migration",phase_started)
-	return {"parsed":parsed,"knowledge_linked":linked,"chemistry":chemistry,"source":source,
+	return {"parsed":parsed,"knowledge_linked":linked,"chemistry":chemistry,"source":source,"normalized":normalized,
 		"commit":source!=path or bool(combat.get("changed",false)),
 		"upgrade_pending":int(parsed.get("earned_world_upgrade_v1",0))<1,
 		"load_started":load_started,"phase_started":phase_started}
@@ -706,14 +711,38 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true,"chemistry":histories.chemistry}
 	return {}
 
-func open_slot_for_load(slot: int) -> bool:
+# Use otherwise idle time between the checked read and scene handover.
+# Only detached schema work can run early. No migrations, writes, scene
+# objects or ResourceLoader requests are allowed on this path.
+func _prepare_scene_slot(path: String,loading_scene: String) -> Dictionary:
+	var receipt:=_prepare_primary_load(path,true)
+	if loading_scene.is_empty() or receipt.get("path")!=path: return receipt
+	if ResourceLoader.load_threaded_get_status(loading_scene)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS: return receipt
+	var schema:=ResourceLoader.get_cached_ref(SCHEMA_PATH) as Script
+	if schema==null or not schema.can_instantiate(): return receipt
+	return _normalize_scene_slot(receipt,schema)
+
+func _normalize_scene_slot(receipt: Dictionary,schema: Script) -> Dictionary:
+	var data: Dictionary=receipt["data"]
+	if RestoreChecks.needs_combat_history(data) or int(data.get("earned_world_upgrade_v1",0))<1: return receipt
+	var start:=Time.get_ticks_msec()
+	_report_load("normalize")
+	var ready:=_normalize_owned_for_restore(schema,data,true,receipt.get("chemistry"))
+	if ready.is_empty(): return {}
+	receipt["data"]=ready
+	receipt["normalized"]=true
+	receipt.erase("chemistry")
+	_load_timing("normalize while loading scene",start)
+	return receipt
+
+func open_slot_for_load(slot: int,loading_scene: String="") -> bool:
 	while _restore_active: await get_tree().process_frame
 	_prepared_load={}
 	await flush_queued_saves()
 	var path:=slot_path(slot)
 	if path.is_empty() or _slot_scan_thread.is_started(): return false
 	_report_load("verify")
-	var error:=_slot_scan_thread.start(Callable(self,"_prepare_primary_load").bind(path,true),Thread.PRIORITY_LOW)
+	var error:=_slot_scan_thread.start(Callable(self,"_prepare_scene_slot").bind(path,loading_scene),Thread.PRIORITY_LOW)
 	if error!=OK:
 		_report_load("failed")
 		return false

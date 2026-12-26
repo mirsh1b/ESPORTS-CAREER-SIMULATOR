@@ -571,7 +571,7 @@ func _open_slot(slot: int) -> void:
 	# The scene is never instantiated until the checked slot is accepted.
 	_begin_startup_capture()
 	var requested := _claim_scene_request()==OK
-	var opened := await SaveManager.open_slot_for_load(slot)
+	var opened := await SaveManager.open_slot_for_load(slot,MainScene if requested else "")
 	var prepared: PackedScene
 	if requested and is_inside_tree():
 		if opened and not _menu_closing:

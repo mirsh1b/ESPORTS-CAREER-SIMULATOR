@@ -30,7 +30,58 @@ func _fixture() -> Dictionary:
 	source[Chemistry.BALANCE_KEY]=Chemistry.BALANCE_VERSION
 	return JSON.parse_string(JSON.stringify(source,"",true,true))
 
+func _check_projection() -> void:
+	var raw: Dictionary={}
+	for i in 160: raw["игрок_"+str(i)]={}
+	var ids:=raw.keys()
+	for i in ids.size():
+		var a: String=ids[i]
+		for j in range(1,8):
+			var b: String=ids[(i+j)%ids.size()]
+			var stats:=[10.0,4.0,11.0,8.0,40.0,222.0,(i%100)+0.05]
+			raw[a][b]=stats
+			raw[b][a]=stats.duplicate()
+	var baseline:=var_to_bytes(raw)
+	var expected:={Chemistry.FIELD:raw,Chemistry.BALANCE_KEY:Chemistry.BALANCE_VERSION}
+	Chemistry.normalize(expected)
+	var native:=ClassDB.class_exists(Preview.CORE) and ClassDB.class_has_method(Preview.CORE,Preview.PROJECT)
+	if native:
+		var result: Dictionary=ClassDB.class_call_static(Preview.CORE,Preview.PROJECT,raw)
+		assert(not result.is_empty() and var_to_bytes(result)==var_to_bytes(expected[Chemistry.FIELD]))
+		assert(not is_same(result[ids[0]][ids[1]],result[ids[1]][ids[0]]))
+		assert(var_to_bytes(raw)==baseline)
+		print("PASS native chemistry, record types, rounding and key order")
+	for mode in ["valid","reverse","missing","invalid","fractional","loop","legacy"]:
+		var graph:=raw.duplicate(true)
+		var pair: Array=graph[ids[0]][ids[1]]
+		match mode:
+			"reverse": pair[0]=11.0
+			"missing": graph[ids[0]].erase(ids[1])
+			"invalid","fractional":
+				pair[0]=0.0 if mode=="invalid" else 10.5
+				graph[ids[1]][ids[0]]=pair.duplicate()
+			"loop": graph[ids[0]][ids[0]]=pair.duplicate()
+		if native and mode not in ["valid","legacy"]:
+			var declined: Dictionary=ClassDB.class_call_static(Preview.CORE,Preview.PROJECT,graph)
+			assert(declined.is_empty(),mode)
+		var actual:={Chemistry.FIELD:graph,Chemistry.BALANCE_KEY:1 if mode=="legacy" else Chemistry.BALANCE_VERSION}
+		var reference:=actual.duplicate(true)
+		Chemistry.normalize(reference)
+		var preview:=Preview.new()
+		preview.build(graph)
+		assert(preview.apply_if_current(actual)==(mode!="legacy"),mode)
+		if mode=="legacy": Chemistry.normalize(actual)
+		assert(var_to_bytes(actual)==var_to_bytes(reference),mode)
+	print("PASS chemistry projection and fallback")
+
 func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	_check_projection()
+	var row: Dictionary={"wins":12.5,"tension":INF,"games":3.8,"extra":[7],"trust":"broken","status":"?"}
+	Schema._normalize_bond(row)
+	assert(var_to_bytes(row)==var_to_bytes({"wins":3,"tension":0,"games":3,"extra":[7],"trust":40,"status":"CONTACT","conflicts":0,"last_day":0,"cooldown":0,"since":0}))
 	var src:=_fixture()
 	for mode in ["normal","asymmetric","missing","retired","slash","old","unprepared"]:
 		var input:=src.duplicate(true)

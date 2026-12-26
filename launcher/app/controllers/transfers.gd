@@ -84,7 +84,7 @@ func download_ranges(url: String, path: String, size: int) -> bool:
 				if received>int(job["last_bytes"]):
 					job["last_bytes"] = received
 					job["last_progress"] = Time.get_ticks_msec()
-				elif Time.get_ticks_msec()-int(job["last_progress"])>=stall_limit_ms():
+				elif Time.get_ticks_msec()-int(job["last_progress"])>=scene.stall_limit_ms():
 					request.cancel_request()
 					job["done"] = true
 					job["ok"] = false
@@ -153,7 +153,7 @@ func await_transfer(url: String) -> Array:
 		if received>last_bytes:
 			last_bytes = received
 			last_progress = Time.get_ticks_msec()
-		elif Time.get_ticks_msec()-last_progress>=stall_limit_ms():
+		elif Time.get_ticks_msec()-last_progress>=scene.stall_limit_ms():
 			scene.http.cancel_request()
 			if scene.http.request_completed.is_connected(finished): scene.http.request_completed.disconnect(finished)
 			scene.log_download("HTTP завис без прогресса: %d байт; отмена запроса" % last_bytes)

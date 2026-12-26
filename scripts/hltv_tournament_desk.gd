@@ -22,7 +22,7 @@ static func card(parent: Control, tint: Color=LINE, fill: Color=PANEL, pad: int=
 	var node:=PanelContainer.new()
 	node.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var style:=Sheet.skin(fill,LINE.lerp(tint,0.42),pad,pad)
-	style.set_corner_radius_all(8)
+	style.set_corner_radius_all(12)
 	if ruler:
 		style.border_width_left=3
 		style.border_color=LINE.lerp(tint,0.75)
@@ -66,9 +66,18 @@ static func section(ui,parent: Control,mark: String,value: String,detail: String
 static func action(ui,parent: Control,caption: String,go: Callable,tint: Color=BLUE,main: bool=false) -> Button:
 	var b:=Sheet.action(ui,parent,caption,go,tint,0,main)
 	b.add_theme_font_override("font",Kit.BOLD)
-	b.custom_minimum_size.y=40
-	b.add_theme_stylebox_override("normal",Sheet.skin(Kit.SELECTED if main else DARK,tint if main else LINE,12,6))
+	b.custom_minimum_size.y=44
+	b.add_theme_font_size_override("font_size",17)
+	b.add_theme_color_override("font_color",Kit.BG if main else Kit.INK)
+	b.add_theme_color_override("font_focus_color",Kit.WHITE)
+	b.add_theme_color_override("font_hover_color",Kit.WHITE)
+	b.add_theme_color_override("font_pressed_color",Kit.WHITE)
+	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+	b.add_theme_stylebox_override("normal",Sheet.skin(Kit.SKY if main else Kit.HIGH,Kit.SKY if main else LINE,15,7))
 	b.add_theme_stylebox_override("hover",Sheet.skin(Kit.HIGH,tint,12,6))
+	for state in ["normal","hover","pressed"]:
+		var shape:=b.get_theme_stylebox(state) as StyleBoxFlat
+		if shape:shape.set_corner_radius_all(9)
 	b.tooltip_text=caption
 	return b
 

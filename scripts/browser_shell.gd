@@ -10,13 +10,11 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	if saves!=null:
 		_memory_path = str(saves.get("save_path"))+MEMORY_SUFFIX
 	if state.is_empty():
-		# Start on Home with both apartment services available. Restore only favorite site IDs
+		# Start on Home alone. Restore only favorite site IDs
 		# and their widths, never previous pages, accounts or history.
 		var saved := read_memory(_memory_path)
 		state.merge({"tabs":{},"order":[],"active":"home","aim_return":"home","tab_widths":saved.get("tab_widths",{}),"catalog_version":CATALOG_VERSION,"pinned":saved.get("pinned",[])})
 		_ensure("home")
-		_ensure("housing")
-		_ensure("pc-store")
 
 	state["pinned"] = _clean_pins(state.get("pinned",[]))
 	state["tab_widths"] = _clean_tab_widths(state.get("tab_widths",{}),state["tabs"],state["pinned"])

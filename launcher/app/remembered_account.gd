@@ -132,10 +132,11 @@ static func authenticate(account: String, password: String, remember: bool) -> D
 
 # Decrypt only for the current Windows user, then recheck the actual password
 # against the current build's embedded verifier. No login-name-only bypass.
-static func restore() -> String:
+static func restore(expected: String="") -> String:
 	if not supported(): return ""
 	var state:=read_state()
 	var account:=str(state.get("account",""))
+	if not expected.is_empty() and account!=expected: return ""
 	var blob:=str(state.get("protected",""))
 	if not account in Auth.ACCOUNTS or blob.is_empty(): return ""
 	if _windows_check(account,blob,"restore").get("accepted",false): return account

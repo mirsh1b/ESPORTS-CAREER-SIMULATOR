@@ -11,7 +11,7 @@ func _init(parent_scene: State) -> void:
 func _browse_offers(id: String) -> void:
 	scene._store_view()
 	scene.market_view="peer"
-	scene._restore_view({"query":str(State.Market.item(id).get("name",id))})
+	scene._restore_view({"rows":true,"query":str(State.Market.item(id).get("name",id))})
 	scene._feedback("")
 	scene.refresh()
 

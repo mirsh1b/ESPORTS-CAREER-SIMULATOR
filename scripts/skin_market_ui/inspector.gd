@@ -18,12 +18,14 @@ func _select_item(id: String,ids: Array) -> void:
 			if tile is Button:
 				scene._mark_selected(tile,tile.name=="SkinTile_"+id)
 	_show_item(ids)
+	if scene.embedded: scene.store.show_item()
 	scene._remember()
 
 func _show_art(target: TextureRect,id: String,has_star: bool=false) -> void:
 	target.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	target.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	target.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	target.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	target.texture=_skin_texture(id)
 	if target.texture!=null: return
 	var badge := State.InventoryArt.new(State.Market.item(id),has_star)
@@ -32,6 +34,9 @@ func _show_art(target: TextureRect,id: String,has_star: bool=false) -> void:
 
 func _inspection_header(id: String,row: Dictionary,source: String) -> void:
 	var tint := Color(str(row.get("color","#8994a1")))
+	if scene.embedded:
+		scene.store.item_header(id,row,source)
+		return
 	var heading: Label = scene._label(str(row.get("name",id)),21 if scene.wide_layout else 18,State.INK)
 	heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	scene.inspector.add_child(heading)
@@ -66,7 +71,15 @@ func _skin_texture(id: String) -> Texture2D:
 				scene.texture_paths[id]=path
 				break
 	var path := str(scene.texture_paths[id])
-	return load(path) as Texture2D if not path.is_empty() else null
+	if path.is_empty(): return null
+	if not scene.art_cache.has(id):
+		var texture:=load(path) as Texture2D
+		if texture and not texture.has_mipmaps():
+			var img:=texture.get_image()
+			if img and not img.is_compressed() and img.generate_mipmaps()==OK:
+				texture=ImageTexture.create_from_image(img)
+		scene.art_cache[id]=texture
+	return scene.art_cache[id]
 
 func _show_item(ids: Array) -> void:
 	for target in [scene.inspector,scene.inspector_footer]:
@@ -82,7 +95,7 @@ func _show_item(ids: Array) -> void:
 	var id := scene.selected_id
 	var row := State.Market.item(id)
 	var source := ""
-	var stock := State.Market.stock(scene.ui.career,id)
+	var stock := 0 if scene.market_view=="peer" else State.Market.stock(scene.ui.career,id)
 	if scene.market_view=="inventory":
 		source="В твоём инвентаре" if scene.owns() else "Владелец: "+str(scene.person.get("name","—"))
 		if scene.owns() and not State.Peer.player_listing(scene.ui.career,id).is_empty(): source+="   ·   Выставлен на продажу"
@@ -92,32 +105,41 @@ func _show_item(ids: Array) -> void:
 		if ids.has(id): source+="    ·    В инвентаре"
 	_inspection_header(id,row,source)
 	var price := State.Market.price(scene.ui.career,id)
-	var price_row := HBoxContainer.new()
-	scene.inspector.add_child(price_row)
 	var cost_caption := "Цена площадки" if scene.market_view=="market" and stock>0 else "Оценка"
-	var cost: Label = scene._label(cost_caption,16 if scene.wide_layout else 13,State.MUTED)
-	cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	cost.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	price_row.add_child(cost)
-	price_row.add_child(scene._label(scene._cash(price),23 if scene.wide_layout else 19,State.MONEY))
-	scene.inspector.add_child(HSeparator.new())
-	scene.inspector.add_child(scene._label("История цены · 30 дней",17 if scene.wide_layout else 14,State.INK))
 	var samples := State.History.quotes(scene.ui.career,id)
-	if samples.size()>=2:
-		var first := int(samples[0][1])
-		var last := int(samples[-1][1])
-		var change := (float(last)-first)/maxf(1.0,float(first))*100.0
-		scene.inspector.add_child(scene._label("%s → %s · %+.1f%%"%[scene._cash(first),scene._cash(last),change],15,State.MONEY if change>=0 else Color("#f08484")))
-		var chart := State.PriceChart.new()
-		chart.name="SkinMarketPriceChart"
-		chart.setup(samples)
-		chart.custom_minimum_size.y=91 if scene.wide_layout else 82
-		scene.inspector.add_child(chart)
+	if scene.embedded:
+		scene.store.price_history(price,cost_caption,samples)
 	else:
-		var note: Label = scene._label("Для графика нужны цены за два игровых дня.",14,State.MUTED)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		scene.inspector.add_child(note)
+		var price_row := HBoxContainer.new()
+		scene.inspector.add_child(price_row)
+		var cost: Label = scene._label(cost_caption,16 if scene.wide_layout else 13,State.MUTED)
+		cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		cost.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		price_row.add_child(cost)
+		price_row.add_child(scene._label(scene._cash(price),23 if scene.wide_layout else 19,State.MONEY))
+		scene.inspector.add_child(HSeparator.new())
+		scene.inspector.add_child(scene._label("История цены · 30 дней",17 if scene.wide_layout else 14,State.INK))
+		if samples.size()>=2:
+			var first := int(samples[0][1])
+			var last := int(samples[-1][1])
+			var change := (float(last)-first)/maxf(1.0,float(first))*100.0
+			scene.inspector.add_child(scene._label("%s → %s · %+.1f%%"%[scene._cash(first),scene._cash(last),change],15,State.MONEY if change>=0 else Color("#f08484")))
+			var chart := State.PriceChart.new()
+			chart.name="SkinMarketPriceChart"
+			chart.setup(samples)
+			chart.custom_minimum_size.y=91 if scene.wide_layout else 82
+			scene.inspector.add_child(chart)
+		else:
+			var note: Label = scene._label("Для графика нужны цены за два игровых дня.",14,State.MUTED)
+			note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			scene.inspector.add_child(note)
+	if scene.embedded and scene.market_view=="my_listings":
+		scene.store.my_lot(id)
+		return
+	if scene.embedded and scene.market_view=="peer":
+		scene.store.offers(id,ids,0)
+		return
 	if scene.owns():
 		var action := Button.new()
 		action.name="SkinMarketTradeAction"
@@ -131,10 +153,14 @@ func _show_item(ids: Array) -> void:
 		for state in ["font_color","font_hover_color","font_focus_color"]:
 			action.add_theme_color_override(state,Color("#0d2b24"))
 		action.disabled=scene.market_view=="market" and (ids.has(id) or ids.size()>=State.Market.MAX_ITEMS or State.Market.wallet(scene.ui.career)<price or stock<=0)
-		if scene.market_view=="inventory" and not State.Supply.has(scene.ui.career.get("skin_market",{}),State.SupplyCases.account_uid(scene.ui.career),id):
+		if scene.market_view=="inventory" and (not State.Catalog.is_marketable(id) or not State.Supply.has(scene.ui.career.get("skin_market",{}),State.SupplyCases.account_uid(scene.ui.career),id)):
 			action.disabled=true
-			action.tooltip_text="Старый предмет без подтверждённого происхождения; остаётся в коллекции."
+			action.tooltip_text="Предмет остаётся в коллекции. Продажа недоступна."
 		action.pressed.connect(scene._confirm.bind(id))
+		if scene.embedded:
+			scene.store.style(action,scene.store.box(State.ACCENT,Color.TRANSPARENT,12,12),Color("#14220c"))
+			action.add_theme_font_override("font",scene.store.BOLD)
+			action.custom_minimum_size.y=50
 		scene.inspector_footer.add_child(action)
 		if scene.market_view=="inventory":
 			var sale_note := "Мгновенная продажа · комиссия 5%" if not action.disabled else action.tooltip_text
@@ -160,7 +186,7 @@ func _show_item(ids: Array) -> void:
 			if lot.is_empty(): listing_button.pressed.connect(scene._open_listing.bind(id))
 			else: listing_button.pressed.connect(scene._cancel_listing.bind(id))
 			scene.inspector_footer.add_child(listing_button)
-		elif action.disabled:
+		elif action.disabled and not scene.embedded:
 			var reason: String = "Не хватает "+scene._cash(maxi(0,price-State.Market.wallet(scene.ui.career)))
 			if ids.has(id): reason="Уже в коллекции"
 			elif ids.size()>=State.Market.MAX_ITEMS: reason="Инвентарь заполнен"
@@ -168,6 +194,9 @@ func _show_item(ids: Array) -> void:
 			State.SharedUI.set_button_hint(action,reason)
 			scene.inspector_footer.add_child(scene._label(reason,14,State.MUTED))
 	if scene.market_view=="market":
+		if scene.embedded:
+			scene.store.offers(id,ids,stock)
+			return
 		var record: Dictionary=scene.owned_index.get(id,{})
 		if scene.embedded and not record.is_empty():
 			var owners_button := Button.new()

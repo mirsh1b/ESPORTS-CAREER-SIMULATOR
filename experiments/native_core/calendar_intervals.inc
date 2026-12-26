@@ -49,7 +49,8 @@ int sleeping(GDExtensionConstVariantPtr row){
 }
 enum Query { OCCUPIED, LATEST, NEXT, MEAL };
 struct Span {int64_t start,end;};
-int64_t query(void* rows,int64_t n,int64_t op,int64_t at,int64_t arg,int64_t limit){
+int64_t query(void* rows,int64_t n,int64_t op,int64_t at,int64_t arg,int64_t limit,
+              int64_t* last_end=nullptr){
     if(n<0||n>4096||op<OCCUPIED||op>MEAL||!bounded(at)||!bounded(arg)||!bounded(limit))return REJECT;
     if(op==MEAL&&(arg<=0||arg>1440||at>limit||n>64))return REJECT;
     if(op==NEXT&&(arg<0||arg>1440))return REJECT;
@@ -65,6 +66,7 @@ int64_t query(void* rows,int64_t n,int64_t op,int64_t at,int64_t arg,int64_t lim
             if(start>at)continue;
             if(!timestamp(row,1,end))return REJECT;
             if(at<end)return i; // first in source order; never sort occupied intervals.
+            if(last_end)*last_end=std::max(*last_end,end);
         }else if(op==LATEST){
             if(!timestamp(row,1,end))return REJECT;
             result=std::max(result,end);

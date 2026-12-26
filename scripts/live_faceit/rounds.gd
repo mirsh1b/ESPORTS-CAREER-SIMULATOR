@@ -169,25 +169,34 @@ func _stage_view(id: String,sim: Simulator) -> RoundView:
 # already reserved for this exact boundary can share worker *slots*. Require
 # separate engine objects, unique room IDs and disjoint physical owners;
 # any ambiguous, human, legacy or CUDA job gets the ordinary scheduler path.
+static func _verified_rosters(rooms: Array, boards: Array, owners_checked: bool) -> bool:
+	if not SimBatch.enabled or not SimBatch.world or not SimBatch.clock_batches: return false
+	var proof:=SimBatch.run(rooms,[SimBatch.ROOM_ROSTERS,boards,int(owners_checked)])
+	return proof.size()==1 and proof[0]==1.0
+
 static func _cpu_shard_count(rooms: Array,engines: Array,workers: int,owners_checked: bool=false) -> int:
 	var count:=engines.size()
 	if workers<2 or count<=workers or count>workers*6 or rooms.size()!=count:
 		return count
-	var room_ids: Dictionary={}
 	var engine_ids: Dictionary={}
-	var owners: Dictionary={}
-	for index in range(count):
-		var room: Dictionary=rooms[index]
-		var sim: Simulator=engines[index]
-		var id:=str(room.get("id",""))
-		if id.is_empty() or room_ids.has(id) or sim==null or engine_ids.has(sim.get_instance_id()):
+	var boards: Array=[]
+	for sim: Simulator in engines:
+		if sim==null or engine_ids.has(sim.get_instance_id()):
 			return count
 		if sim.round_balance_model<Simulator.MatchPerformanceModel.LOW_VARIANCE_VERSION:
 			return count
-		room_ids[id]=true
 		engine_ids[sim.get_instance_id()]=true
+		boards.append(sim.result.get("scoreboard"))
+	if _verified_rosters(rooms,boards,owners_checked): return workers
+	var room_ids: Dictionary={}
+	var owners: Dictionary={}
+	for index in range(count):
+		var room: Dictionary=rooms[index]
+		var id:=str(room.get("id",""))
+		if id.is_empty() or room_ids.has(id): return count
+		room_ids[id]=true
 		var lobby: Variant=room.get("lobby")
-		var board: Variant=sim.result.get("scoreboard")
+		var board: Variant=boards[index]
 		if not lobby is Dictionary or not board is Array or board.size()!=10:
 			return count
 		for side in range(2):

@@ -413,6 +413,9 @@ func setup(host: Control,p: Dictionary,in_browser: bool = false) -> void:
 	var listing_note: Label = scene._label("Предмет останется в инвентаре до покупки. Продажа не гарантирована.",12,State.MUTED)
 	listing_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	listing_box.add_child(listing_note)
+	if scene.embedded:
+		scene.store=preload("res://scripts/skin_market_ui/storefront.gd").new(scene)
+		scene.store.setup(banner,nav,center,memory)
 	var saved_scroll := maxi(0,int(memory.get("scroll",0)))
 	scene.refresh()
 	scene._fit_detail_panel.call_deferred()
@@ -423,6 +426,9 @@ func setup(host: Control,p: Dictionary,in_browser: bool = false) -> void:
 # Reflow only the detail pane; never rebuild an active edit or confirmation.
 func _fit_detail_panel() -> void:
 	if not scene.is_inside_tree() or not is_instance_valid(scene.inspection_panel) or scene.size.x<=0: return
+	if scene.embedded:
+		scene._fit_grid()
+		return
 	var stacked := scene.size.x<840
 	if stacked!=scene.compact_layout:
 		scene.compact_layout=stacked
@@ -435,12 +441,15 @@ func _fit_detail_panel() -> void:
 func _fit_workspace() -> void:
 	if not scene.is_inside_tree() or not scene.embedded: return
 	var other_sections := scene.get_combined_minimum_size().y-scene.workspace.get_combined_minimum_size().y
-	var target := maxf(260.0,floorf(scene.ui.page_scroll.size.y-other_sections-24.0))
+	var target := maxf(260.0,floorf(scene.ui.page_scroll.size.y-other_sections-38.0))
 	if not is_equal_approx(target,scene.workspace.custom_minimum_size.y):
 		scene.workspace.custom_minimum_size.y=target
 
 func _style_tab(mode: String,button: Button) -> void:
 	var active := mode==scene.market_view
+	if scene.embedded:
+		scene.store.tab(button,active)
+		return
 	var tint := State.REGISTRY_ACCENT if mode=="owned" else State.ACCENT
 	if mode=="cases": tint=Color("#efc979")
 	if scene.embedded: button.icon=State.InventoryArt.icon(mode,18)

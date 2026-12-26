@@ -34,7 +34,7 @@ func setup(ui,m:Dictionary,callback:Callable)->void:
 	entry=m
 	send=callback
 	rendered_width=-1
-	custom_minimum_size=Vector2(1690,698)
+	custom_minimum_size=Vector2(1690,842)
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	if not resized.is_connected(_queue_layout): resized.connect(_queue_layout)
 	_queue_layout()
@@ -55,52 +55,53 @@ func _render()->void:
 	K.wipe(self)
 	var w:=size.x
 	var mid:=w*0.5
-	var scene:=K.block(self,0,0,w,199,K.CARD,K.LINE,15)
+	var scene:=K.block(self,0,0,w,166,K.CARD,K.LINE,10)
 	scene.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
 	K.backdrop(scene,Art.map_art(str(entry.map)))
-	K.block(scene,0,0,w,199,Color("#08162877"))
-	var tournament:=K.hit(scene,"Турнир: "+str(entry.event),20,6,w-40,53,send.bind("group",{"key":"event","name":entry.event}))
+	K.block(scene,0,0,w,166,Color("#08162877"))
+	var tournament:=K.hit(scene,"Турнир: "+str(entry.event),20,4,w-40,41,send.bind("group",{"key":"event","name":entry.event}))
 	tournament.name="HLTVMatchEventLink"
 	tournament.accessibility_name=tournament.tooltip_text
-	MapMeta.badge(scene,entry,23,20)
-	K.txt(tournament,str(entry.event),80,0,w-200,53,20,MapMeta.tint(entry),true,K.MID)
-	var score:="%d  :  %d"%[entry.score_a,entry.score_b]
-	K.txt(scene,score,mid-139,51,278,86,57,K.WHITE,true,K.MID)
-	var last_round:=int(entry.rounds)
-	K.txt(scene,"%s    /    Раунд %d    /    Карта завершена    ·    %s"%[str(entry.map).capitalize(),last_round,MapMeta.date_time(entry)],15,137,w-30,47,18,K.INK,true,K.MID)
+	MapMeta.badge(scene,entry,23,12)
+	K.txt(tournament,str(entry.event)+"  ↗",80,0,w-200,41,20,K.WHITE,true,K.MID)
+	K.txt(scene,str(entry.score_a),mid-115,41,98,76,48,K.GREEN if entry.score_a>entry.score_b else K.WHITE,true,K.END)
+	K.txt(scene,":",mid-17,41,34,76,40,K.MUTED,true,K.MID)
+	K.txt(scene,str(entry.score_b),mid+17,41,98,76,48,K.GREEN if entry.score_b>entry.score_a else K.WHITE,true)
+	K.txt(scene,"%s    /    Раундов %d    /    %s"%[str(entry.map).capitalize(),entry.rounds,MapMeta.date_time(entry)],15,116,w-30,39,18,K.INK,true,K.MID)
 	for side in 2:
 		var tag:=str(entry.a if side==0 else entry.b)
 		var title:=Names.club_display_name(tag)
 		var ink:=K.SKY if side==0 else K.GOLD
-		var b:=K.hit(scene,title,23 if side==0 else mid+151,36,mid-174,106,send.bind("group",{"key":"team","name":tag}))
+		var b:=K.hit(scene,title,23 if side==0 else mid+131,43,mid-154,73,send.bind("group",{"key":"team","name":tag}))
 		b.accessibility_name="Команда "+title
-		K.pic(b,Art.logo(tag),mid-275 if side==0 else 8,8,90,90)
-		K.txt(b,title,0 if side==0 else 123,0,mid-306,106,33,K.WHITE,true,K.END if side==0 else K.START)
-		_side(side,tag,title,ink,mid-11)
-	K.txt(self,"K (HS): убийства (в голову)    ·    A (F): ассисты (после ослепления)    ·    Дуэли: первые контакты    ·    2+: мультикиллы    ·    1vsX: клатчи    ·    —: данных нет",12,656,w-24,38,16,K.MUTED,false,K.MID)
+		K.pic(b,K.crest(tag,Art.logo(tag)),mid-228 if side==0 else 8,5,63,63)
+		K.txt(b,title,0 if side==0 else 87,0,mid-246,73,30,K.WHITE,true,K.END if side==0 else K.START)
+		_side(side,tag,title,ink,w)
+	K.txt(self,"K (HS): убийства (в голову)    ·    A (F): ассисты (после ослепления)    ·    Дуэли: первые контакты    ·    2+: мультикиллы    ·    1vsX: клатчи    ·    —: данных нет",12,807,w-24,34,16,K.MUTED,false,K.MID)
 
 func _side(side:int,tag:String,title:String,ink:Color,w:float)->void:
-	var card:=K.block(self,0 if side==0 else w+22,220,w,434,K.CARD,K.LINE,14)
+	var card:=K.block(self,0,176+side*322,w,314,K.CARD,K.LINE,9)
 	card.name="HLTVBroadcastTeamHome" if side==0 else "HLTVBroadcastTeamAway"
-	var club:=K.hit(card,"История команды "+title,13,9,w-28,56,send.bind("group",{"key":"team","name":tag}))
+	var club:=K.hit(card,"История команды "+title,10,1,w-20,44,send.bind("group",{"key":"team","name":tag}))
 	club.name="HLTVBroadcastTeamLinkHome" if side==0 else "HLTVBroadcastTeamLinkAway"
 	club.accessibility_name=club.tooltip_text
-	K.pic(club,Art.logo(tag),10,8,40,40)
-	K.txt(club,title,66,0,w-360,56,23,K.WHITE,true)
+	K.pic(club,K.crest(tag,Art.logo(tag)),10,6,32,32)
+	K.txt(club,title,54,0,w-360,44,21,K.WHITE,true)
 	var win:bool=(entry.score_a>entry.score_b)==(side==0)
-	K.txt(club,"Победа" if win else "Поражение",w-256,0,215,56,18,K.GREEN if win else K.RED,true,K.END)
-	var player_w:=maxf(282.0,w*0.34)
+	K.txt(club,"Победа" if win else "Поражение",w-256,0,215,44,18,K.GREEN if win else K.MUTED,true,K.END)
+	var player_w:=maxf(455.0,w*0.29)
 	var unit:=(w-12-player_w)/9.0
-	var elo_x:=player_w-97
+	var elo_x:=player_w-137
 	var cells:Array[Vector2]=[]
 	var x:=player_w
-	K.block(card,1,73,w-2,46,K.DARK)
-	K.txt(card,"Игрок",19,73,elo_x-25,46,16,ink,true)
-	K.txt(card,"FACEIT ELO",elo_x,73,94,46,15,ink,true,K.MID)
-	for col in HEADERS:
+	K.block(card,1,45,w-2,36,K.DARK)
+	K.txt(card,"Игрок",19,45,elo_x-25,36,17,ink,true)
+	K.txt(card,"FACEIT ELO",elo_x,45,124,36,16,ink,true,K.MID)
+	for index in [0,1,2,3,4,6,7,8,5]:
+		var col:Array=HEADERS[index]
 		var width:=unit*float(col[2])
 		cells.append(Vector2(x,width))
-		var label:=K.txt(card,col[0],x,73,width,46,15,ink,true,K.MID)
+		var label:=K.txt(card,col[0],x,45,width,36,17,ink,true,K.MID)
 		x+=width
 		label.tooltip_text=col[1]
 		label.mouse_filter=Control.MOUSE_FILTER_PASS
@@ -110,26 +111,26 @@ func _side(side:int,tag:String,title:String,ink:Color,w:float)->void:
 	rows.sort_custom(func(a:Array,b:Array):return int(a[Stats.K])>int(b[Stats.K]) if a[Stats.K]!=b[Stats.K] else float(a[Stats.RATING])>float(b[Stats.RATING]))
 	for i in rows.size():
 		var p:Array=rows[i]
-		var y:=119+61*i
+		var y:=81+46*i
 		var id:=str(p[Stats.ID])
 		var nickname:=str(p[Stats.NAME])
-		var b:=K.hit(card,"Профиль HLTV: "+nickname,1,y,w-2,61,send.bind("player",{"id":id,"name":nickname}))
+		var b:=K.hit(card,"Профиль HLTV: "+nickname,1,y,w-2,46,send.bind("player",{"id":id,"name":nickname}))
 		b.name="HLTVPlayer_"+id
 		b.accessibility_name=b.tooltip_text
-		var pic:=K.block(b,14,10,41,41,K.HIGH,K.CLEAR,8)
+		var pic:=K.block(b,14,5,36,36,K.HIGH,K.CLEAR,8)
 		pic.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-		K.pic(pic,Portal.portrait(host,id),0,0,41,41)
-		K.txt(b,nickname,64,4,elo_x-70,28,18,K.WHITE,true)
+		K.pic(pic,Portal.portrait(host,id),0,0,36,36)
+		K.txt(b,nickname,64,0,elo_x-207,46,18,K.WHITE,true)
 		var role:=Role.recorded({"role":p[Stats.ROLE]})
-		K.txt(b,Role.title(role,true) if role in Role.ROLES else "Роль не указана",64,31,elo_x-70,25,15,Role.ink(role))
-		_faceit(b,id,elo_x)
+		K.txt(b,Role.title(role,true) if role in Role.ROLES else "Роль не указана",elo_x-140,0,135,46,15,Role.ink(role))
+		_faceit(b,id,elo_x+14)
 		var values:=_values(p)
 		for j in values.size():
 			var color:=K.INK
 			if j==4 and float(p[Stats.KAST])/maxf(1,entry.rounds)>=0.75:color=K.GREEN
-			if j==5:color=K.GREEN if p[Stats.RATING]>=1.15 else (K.RED if p[Stats.RATING]<0.9 else K.INK)
-			K.txt(b,str(values[j]),cells[j].x,0,cells[j].y,61,16,K.DIM if values[j]=="—" else color,j==5,K.MID)
-		if i<4:K.block(b,19,60,w-40,1,K.LINE)
+			if j==8:color=K.GREEN if p[Stats.RATING]>=1.15 else (K.RED if p[Stats.RATING]<0.9 else K.INK)
+			K.txt(b,str(values[j]),cells[j].x,0,cells[j].y,46,18,K.DIM if values[j]=="—" else color,j==8,K.MID)
+		if i<4:K.block(b,19,45,w-40,1,K.LINE)
 
 func _faceit(row:Button,id:String,x:float)->void:
 	var archive:Variant=entry.get("faceit_elo")
@@ -137,14 +138,14 @@ func _faceit(row:Button,id:String,x:float)->void:
 	var stored:=points>=100
 	if not stored:points=Scene.faceit_elo(host,id)
 	if points<100:
-		K.txt(row,"—",x,0,94,61,16,K.DIM,false,K.MID)
+		K.txt(row,"—",x,0,94,46,16,K.DIM,false,K.MID)
 		return
 	var when:="на карте" if stored else "сейчас"
 	row.tooltip_text+="\nFACEIT "+when+": "+Badge.description(points,true)
 	row.accessibility_name=row.tooltip_text
-	K.pic(row,Badge.texture(points),x,14,32,32)
-	K.txt(row,str(points),x+34,6,59,26,17,K.INK,true,K.MID)
-	K.txt(row,when,x+31,31,65,21,13,K.MUTED if stored else K.SKY,false,K.MID)
+	K.pic(row,Badge.texture(points),x,8,29,29)
+	K.txt(row,str(points),x+34,1,59,24,17,K.INK,true,K.MID)
+	K.txt(row,when,x+31,23,65,20,13,K.MUTED if stored else K.SKY,false,K.MID)
 
 func _values(p:Array)->Array:
 	var rounds:=maxf(1.0,float(entry.rounds))
@@ -154,4 +155,4 @@ func _values(p:Array)->Array:
 	var clutch:=str(int(p[Stats.CLUTCH_WINS])) if p.size()>Stats.CLUTCH_WINS else "—"
 	var kills:="%d (%d)"%[p[Stats.K],p[Stats.HS]]
 	var assists:="%d (%s)"%[p[Stats.A],str(int(p[Stats.FLASH_ASSISTS])) if p.size()>Stats.FLASH_ASSISTS else "—"]
-	return [kills,str(int(p[Stats.D])),assists,"%.1f"%(float(p[Stats.DMG])/rounds),kast,"%.2f"%float(p[Stats.RATING]),duels,multi,clutch]
+	return [kills,str(int(p[Stats.D])),assists,"%.1f"%(float(p[Stats.DMG])/rounds),kast,duels,multi,clutch,"%.2f"%float(p[Stats.RATING])]

@@ -16,7 +16,7 @@ func _style_market_action(button: Button, active: bool, radius: int, padding: in
 	var ink := Color("#092237") if active else State.INK
 	button.add_theme_stylebox_override("normal",_surface(State.ACCENT if active else State.PANEL,State.ACCENT if active else State.EDGE,radius,padding))
 	button.add_theme_stylebox_override("hover",_surface(State.ACCENT.lightened(0.10) if active else State.PANEL.lightened(0.10),State.ACCENT,radius,padding))
-	var pressed := _surface(State.ACCENT.darkened(0.16) if active else Color("#225579"),State.ACCENT,radius,padding)
+	var pressed := _surface(State.ACCENT.darkened(0.16) if active else Color("#34412a"),State.ACCENT,radius,padding)
 	button.add_theme_stylebox_override("pressed",pressed)
 	button.add_theme_stylebox_override("hover_pressed",pressed)
 	button.add_theme_stylebox_override("disabled",_surface(State.BG,State.EDGE,radius,padding))
@@ -26,6 +26,8 @@ func _style_market_action(button: Button, active: bool, radius: int, padding: in
 	button.tooltip_text=button.text
 
 func _surface(fill: Color,border: Color,radius: int,padding: int) -> StyleBoxFlat:
+	if scene.embedded and scene.store:
+		return scene.store.box(fill,border,radius,padding)
 	var style := State.SharedUI.surface(fill,border,radius)
 	style.content_margin_left=padding
 	style.content_margin_right=padding
@@ -94,6 +96,7 @@ func _reset_filters() -> void:
 	_filter_changed()
 
 func _mark_selected(tile: Button,selected: bool) -> void:
+	if scene.embedded and not scene.rows_mode: return
 	var surface := tile.get_theme_stylebox("normal") as StyleBoxFlat
 	if surface==null: return
 	var accent := State.REGISTRY_ACCENT if scene.market_view=="owned" else State.ACCENT
@@ -120,8 +123,10 @@ func _tile_text(value: String,points: int,ink: Color) -> Label:
 	return label
 
 func _tile_price(id: String,price: int,estimate: bool) -> String:
-	if scene.market_view=="market" and estimate and scene.current_offers.has(id):
-		return "от "+_cash(int(scene.current_offers[id][0]["ask"]))
+	if scene.market_view in ["market","peer"] and scene.current_offers.has(id):
+		var ask:=int(scene.current_offers[id][0]["ask"])
+		return "от "+_cash(ask if estimate or scene.market_view=="peer" else mini(price,ask))
+	if scene.market_view=="my_listings": return _cash(int(State.Peer.player_listing(scene.ui.career,id).get("price",price)))
 	return ("≈ " if estimate else "")+_cash(price)
 
 func _tile(id: String,price: int,ids: Array) -> Button:
@@ -146,6 +151,8 @@ func _tile(id: String,price: int,ids: Array) -> Button:
 	tile.pressed.connect(scene._select_item.bind(id,ids))
 	if scene.rows_mode:
 		scene._market_row(tile,id,row,price,rarity_color)
+	elif scene.embedded:
+		scene.store.card(tile,id,ids,price,scene.market_view=="market" and State._registry_lots(scene.owned_index.get(id,{}))==0)
 	else:
 		var content := VBoxContainer.new()
 		content.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -229,6 +236,7 @@ func _tile(id: String,price: int,ids: Array) -> Button:
 		star.offset_right=-8
 		star.offset_top=16 if scene.rows_mode else 6
 		star.offset_bottom=star.offset_top+32
+		if scene.embedded and not scene.rows_mode: scene.store.star(star,favorite)
 		star.pressed.connect(scene._toggle_favorite.bind(id))
 	return tile
 

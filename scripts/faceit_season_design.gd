@@ -3,32 +3,55 @@ extends RefCounted
 const BODY := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
 const BOLD := preload("res://assets/career_home/inter/Inter_700Bold.ttf")
 const DISPLAY := preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
-const BG := Color("#111113")
-const PANEL := Color("#181a1e")
-const RAISED := Color("#202227")
-const EDGE := Color("#2d3036")
+const NUMERAL := preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf")
+const BG := Color("#101114")
+const PANEL := Color("#17191f")
+const RAISED := Color("#21252d")
+const EDGE := Color("#30343d")
 const INK := Color("#f3f4f6")
-const MUTED := Color("#92959f")
-const ORANGE := Color("#ff5900")
-const GREEN := Color("#30c97b")
-const RED := Color("#e05a5e")
-const GOLD := Color("#d8ae5d")
+const MUTED := Color("#a2aab9")
+const ORANGE := Color("#ff7135")
+const GREEN := Color("#4bd6a1")
+const RED := Color("#fa777e")
+const GOLD := Color("#ffd27c")
 const BLUE := Color("#6db8ff")
 
-# A small native season crest. No bitmap, animation, or hit target over the controls.
-class Crest extends Control:
-	func _init() -> void:
-		custom_minimum_size = Vector2(52, 48)
+# Stroke icons share a 24-unit grid and scale with the interface.
+class Mark extends Control:
+	var glyph: String
+	var ink: Color
+
+	func _init(kind: String, tint: Color, extent: int = 20) -> void:
+		glyph = kind
+		ink = tint
+		custom_minimum_size = Vector2(extent, extent)
 		size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
-		for i in range(3):
-			var x := 1.0 + 14.0 * i
-			var y := 27.0 - 11.0 * i
-			var points := PackedVector2Array([Vector2(x, 43), Vector2(x+10, 43),
-				Vector2(x+10+(43-y)*0.27, y), Vector2(x+(43-y)*0.27, y)])
-			draw_colored_polygon(points, Color("#ff782d").darkened((2-i)*0.26))
+		draw_set_transform(Vector2.ZERO, 0, size / 24.0)
+		match glyph:
+			"cup":
+				draw_polyline(PackedVector2Array([Vector2(6,5),Vector2(2,5),Vector2(2,8),Vector2(4,11),Vector2(8,12)]),ink,1.8,true)
+				draw_polyline(PackedVector2Array([Vector2(18,5),Vector2(22,5),Vector2(22,8),Vector2(20,11),Vector2(16,12)]),ink,1.8,true)
+				draw_colored_polygon(PackedVector2Array([Vector2(5,2),Vector2(19,2),Vector2(18,10),Vector2(15,14),Vector2(12,16),Vector2(9,14),Vector2(6,10)]),ink)
+				draw_line(Vector2(12,14),Vector2(12,20),ink,2.4,true)
+				draw_line(Vector2(7,21),Vector2(17,21),ink,2.4,true)
+				draw_line(Vector2(8,4),Vector2(9,10),Color.WHITE,1.4,true)
+			"clock":
+				draw_arc(Vector2(12,12),9,0,TAU,36,ink,1.8,true)
+				draw_polyline(PackedVector2Array([Vector2(12,6),Vector2(12,12),Vector2(16,14)]),ink,1.8,true)
+			"people":
+				draw_circle(Vector2(9,8),4,ink,false,1.8,true)
+				draw_arc(Vector2(9,21),7,PI,TAU,20,ink,1.8,true)
+				draw_arc(Vector2(15,8),4,-1.2,1.2,16,ink,1.8,true)
+				draw_arc(Vector2(15,21),7,-1.25,0,12,ink,1.8,true)
+			"chart":
+				for i in 3:
+					draw_line(Vector2(5+7*i,20),Vector2(5+7*i,14-5*i),ink,3.8,true)
+			"target":
+				for r in [4,9]: draw_arc(Vector2(12,12),r,0,TAU,32,ink,1.8,true)
+				draw_line(Vector2(12,12),Vector2(22,2),ink,2,true)
 
 static func skin(bg: Color, edge: Color = EDGE, radius: int = 7, pad: int = 10, inset: int = 0) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -129,15 +152,18 @@ static func option(button: OptionButton) -> void:
 	popup.add_theme_color_override("font_color", INK)
 	popup.add_theme_color_override("font_hover_color", ORANGE)
 
-static func heading(parent: Control, back: Button) -> void:
-	var line := row(parent, 14)
-	line.custom_minimum_size.y=64
-	var copy := column(line, 4)
-	text(copy, "Сезонный рейтинг FACEIT", 34, INK, true)
-	var sub := text(copy, "Лидеры, личный результат и полный рейтинг сезона", 14, MUTED)
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+static func heading(parent: Control, sections: HFlowContainer, back: Button) -> void:
+	var line := flow(parent, 24)
+	var heading_row := row(line, 12)
+	heading_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	heading_row.add_child(Mark.new("cup", ORANGE, 32))
+	text(heading_row, "Сезонный рейтинг FACEIT", 30, INK, true).add_theme_font_override("font", DISPLAY)
+	sections.reparent(line)
+	sections.custom_minimum_size.x = 420
+	sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sections.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	action(back)
-	back.custom_minimum_size = Vector2(201, 42)
+	back.custom_minimum_size = Vector2(201, 40)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_END
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(back)
@@ -149,10 +175,10 @@ static func tabs(bar: HFlowContainer) -> void:
 		if not child is Button: continue
 		var b:=child as Button
 		b.set_meta(&"nr_exact_design",true)
-		b.custom_minimum_size=Vector2(122 if b.name!="PageSection_MINE" else 168,46)
+		b.custom_minimum_size=Vector2(122 if b.name!="PageSection_MINE" else 168,42)
 		b.add_theme_font_override("font", BOLD if b.button_pressed else BODY)
 		b.add_theme_font_size_override("font_size",17)
-		var normal:=skin(Color("#24221f") if b.button_pressed else Color.TRANSPARENT,Color.TRANSPARENT,4,14)
+		var normal:=skin(Color.TRANSPARENT,Color.TRANSPARENT,0,14)
 		if b.button_pressed:
 			normal.border_color=ORANGE
 			normal.border_width_bottom=3
@@ -161,52 +187,22 @@ static func tabs(bar: HFlowContainer) -> void:
 		b.add_theme_stylebox_override("hover",skin(Color("#24221f"),Color.TRANSPARENT,4,14))
 		b.add_theme_stylebox_override("hover_pressed",normal)
 		b.add_theme_stylebox_override("focus",skin(Color.TRANSPARENT,ORANGE,4,14))
-		var ink:=Color("#ff8a46") if b.button_pressed else Color("#a7aab3")
+		var ink:=INK if b.button_pressed else MUTED
 		for state in ["font_color","font_pressed_color","font_hover_color","font_focus_color","font_hover_pressed_color"]:
 			b.add_theme_color_override(state,ink)
 
-# Native procedural decorative layer, not a bitmap. It never handles input.
-class HeroArt extends Control:
-	var accent := GOLD
-	var champion := false
-	var personal := false
-	func _ready() -> void:
-		mouse_filter=Control.MOUSE_FILTER_IGNORE
-		resized.connect(queue_redraw)
-	func _draw() -> void:
-		var w:=size.x
-		var h:=size.y
-		if w<12 or h<12: return
-		var base:=Color("#211d1a") if champion else (Color("#201d1b") if personal else Color("#17191d"))
-		var top:=Color("#4e3822") if champion else (Color("#3a271b") if personal else Color("#33383e"))
-		var s:=StyleBoxFlat.new()
-		s.bg_color=base
-		s.border_color=accent.darkened(0.52) if champion or personal else EDGE
-		s.set_border_width_all(1)
-		s.set_corner_radius_all(7)
-		draw_style_box(s,Rect2(Vector2.ZERO,size))
-		for y in range(24):
-			var t:=float(y)/24.0
-			var yy:=3.0+t*(h-6.0)
-			var col:=base.lerp(top,pow(1.0-t,1.4)*0.66)
-			draw_rect(Rect2(3.0,yy,w-6.0,(h-6.0)/24.0+1),col)
-		var sheen:=Color("#302921") if champion else (Color("#2b251e") if personal else Color("#22252a"))
-		var shade:=Color("#261f1b") if champion else (Color("#211e1b") if personal else Color("#1c2025"))
-		draw_colored_polygon(PackedVector2Array([Vector2(w*.48,3),Vector2(w*.62,3),Vector2(w*.38,h-3),Vector2(w*.24,h-3)]),sheen)
-		draw_colored_polygon(PackedVector2Array([Vector2(w*.64,3),Vector2(w*.67,3),Vector2(w*.44,h-3),Vector2(w*.41,h-3)]),shade)
-		draw_line(Vector2(8,1.5),Vector2(w-8,1.5),accent,2.0 if champion else 1.0,true)
-		if champion:
-			draw_line(Vector2(8,4),Vector2(w-8,4),Color("#76532d"),1.0,true)
-			draw_colored_polygon(PackedVector2Array([Vector2(w-50,3),Vector2(w-8,3),Vector2(w-8,16),Vector2(w-20,16)]),Color("#7e582b"))
-			draw_line(Vector2(w-50,3),Vector2(w-20,16),accent,1.0,true)
-		if personal:
-			draw_rect(Rect2(1,12,3,36),ORANGE)
+class HeroArt extends ColorRect:
+	const LIGHT = preload("res://scripts/faceit_season/podium.gdshader")
 
-class Crown extends Control:
-	func _ready() -> void: mouse_filter=Control.MOUSE_FILTER_IGNORE
-	func _draw() -> void:
-		draw_polyline(PackedVector2Array([Vector2(1,6),Vector2(4,14),Vector2(18,14),Vector2(21,6),Vector2(14,9),Vector2(11,2),Vector2(7,9),Vector2(1,6)]),GOLD,1.6,true)
-		draw_line(Vector2(4,17),Vector2(18,17),GOLD,1.4,true)
+	func _init(accent: Color, light_x: float, intensity: float) -> void:
+		color = accent
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var lighting := ShaderMaterial.new()
+		lighting.shader = LIGHT
+		lighting.set_shader_parameter("light_x", light_x)
+		lighting.set_shader_parameter("intensity", intensity)
+		material = lighting
+		resized.connect(func(): lighting.set_shader_parameter("extent", size))
 
 class ChaseBar extends Control:
 	var ratio:=0.0
@@ -215,8 +211,8 @@ class ChaseBar extends Control:
 		resized.connect(queue_redraw)
 	func _draw() -> void:
 		var xx:=clampf(ratio,0.0,1.0)*size.x
-		draw_line(Vector2(0,7),Vector2(size.x,7),Color("#303238"),5,true)
-		draw_line(Vector2(0,7),Vector2(xx,7),ORANGE,5,true)
+		draw_line(Vector2(0,7),Vector2(size.x,7),Color("#454047"),4,true)
+		draw_line(Vector2(0,7),Vector2(xx,7),ORANGE,4,true)
 		draw_circle(Vector2(xx,7),4,Color("#ffb37d"))
 		draw_circle(Vector2(xx,7),2.8,ORANGE)
 		draw_line(Vector2(size.x,1),Vector2(size.x,13),GOLD,1,true)

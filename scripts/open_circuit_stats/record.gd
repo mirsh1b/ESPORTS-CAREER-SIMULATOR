@@ -45,6 +45,23 @@ static func adr(p:Dictionary)->String:
 	return "%.1f"%(float(p.damage)/rounds) if rounds>0 and Sheet.recorded(p.get("damage")) and float(p.damage)>=0 else "—"
 static func rtg(p:Dictionary)->String:
 	return "%.2f"%float(p.rating) if Sheet.recorded(p.get("rating")) and float(p.rating)>=0 else "—"
+
+# Order by the values shown on this map. The original index breaks exact ties
+# and keeps keyboard focus and names stable without changing the saved board.
+static func ranked_entries(m:Dictionary,side:int)->Array:
+	var rows:=entries(m,side)
+	var keys:=[]
+	for i in rows.size():
+		var row:Dictionary=rows[i]
+		var rating:=rtg(row)
+		var damage:=adr(row)
+		keys.append([-float(rating) if rating!="—" else INF,
+			-float(damage) if damage!="—" else INF,-integer(row.get("kills")),i])
+	keys.sort()
+	var ordered:=[]
+	for key in keys:ordered.append(rows[key[3]])
+	return ordered
+
 static func kda(p:Dictionary)->String:return "%s / %s / %s"%[num(p,"kills"),num(p,"deaths"),num(p,"assists")]
 static func role(ui,p:Dictionary)->String:
 	var value:=label(p.get("role"))

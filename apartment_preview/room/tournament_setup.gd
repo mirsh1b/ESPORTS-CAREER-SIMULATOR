@@ -53,9 +53,9 @@ static func screen(d) -> void:
 	d.cylinder(Vector3(0,.777,.094),Vector3(0,1.108,.094),.015,"metal",BLACK,26)
 	d.box(P-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)
 	_strip(d,"lcd_black",SIZE.x,.0001)
-	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"],["Sunset","tournament_sunset"]]:
+	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"],["Wallpaper","tournament_sunset"]]:
 		d._moving_begin(layer[0])
-		var w:=SIZE.x if layer[0]=="Sunset" else (BROWSER_W if layer[0]=="Desktop" else SIZE.y*1.25)
+		var w:=SIZE.x if layer[0]=="Wallpaper" else (BROWSER_W if layer[0]=="Desktop" else SIZE.y*1.25)
 		_strip(d,layer[1],w,.00075)
 		d._moving_end()
 	d._moving_begin("Meter")

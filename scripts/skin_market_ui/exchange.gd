@@ -9,7 +9,7 @@ func _init(parent_scene: State) -> void:
 	scene = parent_scene
 
 func _empty_peer(text: String) -> void:
-	var panel: PanelContainer = scene._panel(scene.list,Color("#142334"),State.EDGE,16 if scene.wide_layout else 10)
+	var panel: PanelContainer = scene._panel(scene.list,State.PANEL,State.EDGE,16 if scene.wide_layout else 10)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation",12)
 	panel.add_child(box)
@@ -35,7 +35,7 @@ func _empty_peer(text: String) -> void:
 func _trade_row(id: String,large: bool=false) -> HBoxContainer:
 	var tint := Color(str(State.Market.item(id).get("color","#8994a1")))
 	var panel: PanelContainer = scene._panel(scene.list,State.PANEL,State.EDGE,7)
-	var style: StyleBoxFlat = scene._surface(Color("#182737"),tint,6,7)
+	var style: StyleBoxFlat = scene._surface(State.PANEL,tint,12,10)
 	style.set_border_width_all(0)
 	style.border_width_left=4
 	panel.add_theme_stylebox_override("panel",style)
@@ -230,6 +230,12 @@ func _settle_peer() -> void:
 	var data := scene.pending_peer
 	scene.pending_peer={}
 	var owner := str(data.get("owner",""))
+	if data.has("expected_ask"):
+		var current := State.Peer.listing(scene.ui.career,owner)
+		if current.get("id","")!=data.id or current.get("ask",0)!=data.expected_ask:
+			scene._feedback("Цена или предмет изменились. Проверь лот ещё раз.")
+			scene.refresh()
+			return
 	var market := State.Market.state(scene.ui.career)
 	if not market["npc"].has(owner): return
 	# Roll back only touched entries, not the complete world or all NPCs.

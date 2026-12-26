@@ -1,5 +1,7 @@
 extends "res://scripts/skin_case_ui/catalog.gd"
 
+var shelf: RefCounted
+
 func loc(ru: String,_en: String) -> String:
 	return ru
 
@@ -29,7 +31,10 @@ func setup(ui: Control,page: Control) -> void:
 	picker.item_selected.connect(_select)
 	add_child(picker)
 	picker.hide()
-	_build_cases()
+	if page_ui.embedded:
+		shelf=preload("res://scripts/skin_case_ui/shelf.gd").new(self,top)
+	else:
+		_build_cases()
 	opening_area=VBoxContainer.new()
 	opening_area.name="SkinCaseOpening"
 	opening_area.add_theme_constant_override("separation",7)
@@ -37,6 +42,7 @@ func setup(ui: Control,page: Control) -> void:
 	var info_panel := PanelContainer.new()
 	info_panel.add_theme_stylebox_override("panel",page_ui._surface(CASE_BG,CASE_EDGE,7,9))
 	opening_area.add_child(info_panel)
+	info_panel.visible=not page_ui.embedded
 	var info := VBoxContainer.new()
 	info.add_theme_constant_override("separation",6)
 	info_panel.add_child(info)
@@ -54,11 +60,12 @@ func setup(ui: Control,page: Control) -> void:
 	odds_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	overview.add_child(odds_label)
 	_build_odds(info)
-	var policy := "Дубликат автоматически продаётся за 95% текущей цены. Результат случайный, прибыль не гарантирована."
-	if not str(page_ui.archive_label).is_empty():
-		policy+=" Базовые предметы нельзя выставить на торги."
+	var policy := "Дубликат продаётся за 95% оценки, минимум $1. Результат случайный, прибыль не гарантирована."
 	info.add_child(_label(policy,14,MUTED))
 	_build_opening_controls()
+	if page_ui.embedded:
+		open_button.hide()
+		triple_button.hide()
 	reels_box=HBoxContainer.new()
 	reels_box.add_theme_constant_override("separation",8)
 	reels_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -189,6 +196,7 @@ func _set_section(scope: int,reset_scroll: bool=true) -> void:
 		page_ui.catalogue_scroll.scroll_vertical=0
 	_sync_sections()
 	_remember_catalog()
+	if shelf: shelf.update()
 	if browsing: _fit_catalog.call_deferred()
 
 func _build_odds(parent: Container) -> void:
@@ -276,7 +284,7 @@ func _target() -> float:
 	return reel.size.x*0.5-winning_card.position.x-winning_card.size.x*0.5
 
 func _select(index: int) -> void:
-	if busy or index<0 or index>=case_cards.size(): return
+	if busy or index<0 or index>=Cases.LABELS.size(): return
 	var changed := choice!=index
 	choice=index
 	picker.select(index)
@@ -330,6 +338,7 @@ func _update() -> void:
 	else: triple_button.tooltip_text=opening_status.text if triple_button.disabled else triple_button.text
 	opening_status.add_theme_color_override("font_color",Color("#ffb391") if open_button.disabled and not busy else MUTED)
 	_sync_sections()
+	if shelf: shelf.update()
 
 # Static examples only, no roll and no winning marker.
 func _idle_reel() -> void:

@@ -1,6 +1,7 @@
 extends RefCounted
 const Housing = preload("res://scripts/housing.gd")
 const SimBatch=preload("res://scripts/simulation_batches.gd")
+const RosterLookup=preload("res://scripts/roster_lookup.gd")
 const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const PersonalNewsData = preload("res://scripts/personal_news_data.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
@@ -479,6 +480,11 @@ class DispatchIndex:
 		if not max_profile.is_empty(): max_profile["live_index_builds"]=int(max_profile.get("live_index_builds",0))+1
 		return busy
 
+	# Slots are hints only. RosterLookup checks the current row's ID too.
+	func roster_slot(players: Array,id: String) -> int:
+		if not _valid or players.size()!=_count or not is_same(players,_people): return -1
+		return int(slot_of.get(id,-1))
+
 	func prepare(c: Dictionary) -> bool:
 		# The generation worker exclusively owns the unpublished career.
 		if not c.has("_calendar_checkpoint_inflight") and not (generation and bool(c.get("_world_generation_active",false))): return false
@@ -496,6 +502,7 @@ class DispatchIndex:
 		_births=births
 		_valid=false
 		revision+=1
+		if not generation: RosterLookup.bind_clock(self)
 		if aim.update_owners(people,day,births) or aim.matches(people,day,births):
 			by_id=aim.profiles
 			slot_of=aim.positions
@@ -703,7 +710,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				elif info.energy<info.cost: reason_text="Не хватает энергии на матч."
 				elif float(Form.ensure(c)["fatigue"])+12.0*(int(info.maps)-1)>=FATIGUE_LIMIT: reason_text="Ты слишком устал для матча."
 				if next_minute==MIX_WARNING:
-					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details))
+					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
 				var choice: bool=await mix_prompt.call(info,next_minute==MIX_WARNING,reason_text)
 				if next_minute==CUP_TIME: attend_mix=choice and reason_text.is_empty()
 		var club_due:=next_minute==club_minute

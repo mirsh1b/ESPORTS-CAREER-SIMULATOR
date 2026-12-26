@@ -43,8 +43,15 @@ static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
 	var load_page:=func(index: int):
 		if index>0 and pages[index].get_child_count()==0: _filtered(ui,pages[index],s,amateur,index)
 	var switch_page:=func(index: int):
+		if Sheet.locked(ui):return
+		if index==1 and not studio.events.is_empty() and not ui.has_meta("tournament_event_key"):
+			var selected:=studio._event(studio.current_id)
+			if selected.origin in ["preview","active"]:
+				studio._set_page(1)
+				return
 		tabs.current_tab=index
 		load_page.call(index)
+		ui.page_scroll.set_deferred("scroll_vertical",0)
 	var show_navigation:=func(index: int):
 		_clear(nav)
 		studio.build_navigation(nav,index,switch_page)
@@ -64,6 +71,8 @@ static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
 	load_page.call(tabs.current_tab)
 	# Keep the career tools and ranking links available below the studio.
 	_summary(ui,pages[0],s)
+	if ui.has_meta("LinkMixCupDestination"):
+		load("res://scripts/link_mix_cup_ui.gd").show_destination(ui,tabs,pages,_open_cup)
 
 static func _studio_mode(ui) -> int:
 	if ui.has_meta("hltv_tours_mode"): return clampi(int(ui.get_meta("hltv_tours_mode")),1,5)
@@ -152,7 +161,9 @@ static func _studio_entry(event: Dictionary,tier: String,origin: String,s: Dicti
 			var active: Dictionary=in_progress.slots.get(id,{}) if saved.is_empty() else {}
 			var recipe:=saved if not saved.is_empty() else active
 			var status: String="live" if not active.is_empty() else ("technical" if bool(saved.get("forfeit",false)) else ("done" if not saved.is_empty() else ("unconfirmed" if str(slot.get("state","")) in ["VOID","DONE"] else "next")))
-			e.series.append(StudioData.match_row(id,str(phase[code]),int(slot.get("day",0)),int(slot.get("best_of",1)),str(slot.get("a","")),str(slot.get("b","")),status,recipe,Dates.clock_text(int(slot.get("minute",1080))),["","QF","SF","FINAL"].find(code)))
+			var match_view:Dictionary=StudioData.match_row(id,str(phase[code]),int(slot.get("day",0)),int(slot.get("best_of",1)),str(slot.get("a","")),str(slot.get("b","")),status,recipe,Dates.clock_text(int(slot.get("minute",1080))),["","QF","SF","FINAL"].find(code))
+			match_view["feeds"]=slot.get("from",[]).duplicate()
+			e.series.append(match_view)
 		for q in event.get("qualifiers",[]):
 			if not q is Dictionary: continue
 			var id:=str(q.get("id",""))

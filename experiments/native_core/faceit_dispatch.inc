@@ -34,6 +34,8 @@ bool starter_id(const std::u32string& name){
 struct Schedule {
     uint32_t seed;
     int day,category;
+    double ranked_interest,weekend;
+    bool marathon;
     bool chase,prior_chase,starter,special,off;
     int start,stop,overnight,lunch,dinner,duration;
     struct Span {
@@ -54,8 +56,8 @@ struct Schedule {
 };
 
 const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool starter,bool special){
-    static thread_local Schedule slots[1024]{};
-    auto& cached=slots[(h*2654435761u)>>22];
+    static thread_local Schedule slots[4096]{};
+    auto& cached=slots[(h*2654435761u)>>20];
     if(cached.day==day && cached.seed==h && cached.category==kind && cached.chase==chase &&
        cached.prior_chase==prior && cached.starter==starter && cached.special==special)return &cached;
 
@@ -68,6 +70,9 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
     next.seed=h;
     next.day=day;
     next.category=kind;
+    next.ranked_interest=d[7];
+    next.weekend=d[9];
+    next.marathon=d[0]==3||d[0]==4;
     next.chase=chase;
     next.prior_chase=prior;
     next.starter=starter;
@@ -98,6 +103,23 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
     cached=next;
     return &cached;
 }
+
+// A club determines the schedule, never the owner's fixture availability.
+struct ClubTier {
+    Key tier{"club_tier"},staff{"staff_start"};
+    void* tiers=nullptr;
+    template<class Gate>
+    int resolve(Gate& gate,void* p,void* career){
+        if(!tiers||!career||staff.get(p))return -1;
+        auto tag=const_cast<void*>(gate.club.get(career));
+        if(!tag||type(tag)!=STR||empty_string(tag))return -1;
+        auto value=tier.get(career);
+        if(!value && has(tiers,tag))value=dict_index(tiers,tag);
+        std::u32string label;
+        if(!text(value,label))return -1;
+        return label==U"T1"?0:label==U"T2"?1:label==U"T3"?2:-1;
+    }
+};
 
 struct Eligibility {
     int day,minute;
@@ -139,20 +161,46 @@ struct Eligibility {
         return years<21?7:8;
     }
 
-    int meal(void* rows,int start,int duration){
+    int meal(void* rows,int start,int duration,int64_t last_end){
         if(minute<start)return 0;
         int64_t origin=(day-1)*1440LL;
+        // A meal starts at its base time or at an interval's end. If
+        // both are too early, no shift can put this minute in the meal.
+        // Intervals starting after now can only move it into the future.
+        if(start+duration<=minute && last_end+duration<=origin+minute)return 0;
         auto at=nr_calendar::query(rows,length(rows),nr_calendar::MEAL,origin+start,duration,origin+minute);
         if(at==nr_calendar::REJECT)return -1;
         return at!=nr_calendar::BLOCKED && at<=origin+minute && origin+minute<at+duration;
     }
-    int check(void* p,bool dm=false){
+    // Only FACEIT supplies an eighth field and checks positive club
+    // answers against live fixtures in script. DM and AIM keep seven.
+    bool load_guards(void* sets,ClubTier* division){
+        if(length(sets)==8 && division){
+            if(!(division->tiers=dict(array_at(sets,7))))return false;
+        }else if(length(sets)!=7)return false;
+        for(int k=0;k<7;++k)if(!(guards[k]=dict(array_at(sets,k))))return false;
+        return true;
+    }
+    int check(void* p,bool dm=false,ClubTier* division=nullptr){
         auto key=id.get(p);
         if(!text(key,name)||name.find(U"npc_alt_")==0 || !flag_off(account.get(p)))return -1;
         for(auto g:guards)if(has(g,const_cast<void*>(key)))return -1;
         auto career=dict(life_key.get(p));
-        if(!career || !empty_string(club.get(career)) || !empty_string(mix_key.get(career)) ||
+        if(!career ||
            retired_day.get(p) || !flag_off(retired.get(p)))return -1;
+        int category_code=-1;
+        if(!empty_string(club.get(career))){
+            if(!division || dm || starter_id(name) || name==U"npc_900130")return -1;
+            category_code=division->resolve(*this,p,career);
+            if(category_code<0 || !empty_string(mix_key.get(career)))return -1;
+        }else if(!empty_string(mix_key.get(career))){
+            // An opt-in FACEIT scan also checks pending mix fixtures in script.
+            if(!division || !division->tiers || dm || division->staff.get(p) || !flag_off(streamer.get(p)))return -1;
+            auto raw=category.get(p);
+            std::u32string label;
+            if(raw&&!empty_string(raw)&&(!text(raw,label)||label==U"STREAMER"))return -1;
+            category_code=5;
+        }
         if(auto job=occupation.get(p);job && !empty_string(job)){
             std::u32string title;
             if(!text(job,title)||title==U"PERFORMER"||title==U"DOTA_PRO"||title==U"DOTA_STREAMER")return -1;
@@ -162,9 +210,10 @@ struct Eligibility {
         if(!ledger||!health||!presence::clear({ledger},{health},day,now))return -1;
         auto raw=intervals.get(p);
         auto rows=array(raw);
-        if(raw && (!rows || nr_calendar::query(rows,length(rows),nr_calendar::OCCUPIED,now,0,0)!=-1))return -1;
+        int64_t last_end=nr_calendar::NONE;
+        if(raw && (!rows || nr_calendar::query(rows,length(rows),nr_calendar::OCCUPIED,now,0,0,&last_end)!=-1))return -1;
         auto h=hash_id(name);
-        int category_code=kind(p,h);
+        if(category_code<0)category_code=kind(p,h);
         if(category_code<0)return -1;
         bool chase=false,prior_chase=false;
         if(auto psy=psychology.get(p)){
@@ -183,6 +232,19 @@ struct Eligibility {
         bool special=name==U"npc_900130";
         auto hours=schedule(h,day,category_code,chase,prior_chase,starter,special);
         if(!hours)return -1;
+        // A mix changes the play schedule, but not the school or work
+        // obligation. work_window uses category(p,true) and the actual
+        // mix chronotype. A SEMI_PRO day cannot be a casual DAY LEAVE.
+        if(category_code==5 && day%7<5 && !(day==1 && starter)){
+            int work_kind=kind(p,h);
+            if(work_kind<0)return -1;
+            int travel=15+15*personal(h,"commute-minutes",2);
+            if(work_kind==7 && minute>=480-travel && minute<900+travel)return 0;
+            if(work_kind==8){
+                int start=((chronotype(h,5,special)==2?12:8)+personal(h,"work-shift",3))*60;
+                if(minute>=start-travel && minute<start+480+travel)return 0;
+            }
+        }
         if(!hours->open(minute)){
             // Only DM allows a warm-up outside ranked hours. Personal
             // errands, work, days off and streamer commitments still win.
@@ -207,10 +269,10 @@ struct Eligibility {
             }
             if(minute>=720){
                 // Calendar intervals can move a meal even within a single poll.
-                int lunch=meal(rows,hours->lunch,hours->duration);
+                int lunch=meal(rows,hours->lunch,hours->duration,last_end);
                 if(lunch)return lunch<0?-1:0;
                 if(minute>=1080){
-                    int dinner=meal(rows,hours->dinner,hours->duration);
+                    int dinner=meal(rows,hours->dinner,hours->duration,last_end);
                     if(dinner)return dinner<0?-1:0;
                 }
             }
@@ -227,13 +289,10 @@ bool online(void* rows,int n,void* args,Result& out,bool dm=false){
        !number(array_at(args,4),first)||!number(array_at(args,5),last)||
        first<0||first>=last||last>n||last-first>64)return false;
     auto guards=array(array_at(args,3));
-    if(length(guards)!=7)return false;
+    ClubTier division;
     Eligibility gate;
     gate.day=int(day);gate.minute=int(minute);
-    for(int k=0;k<7;++k){
-        gate.guards[k]=dict(array_at(guards,k));
-        if(!gate.guards[k])return false;
-    }
+    if(!gate.load_guards(guards,dm?nullptr:&division))return false;
     auto lookup=dict(array_at(args,6));
     if(!lookup && type(array_at(args,6))!=GDEXTENSION_VARIANT_TYPE_NIL)return false;
     out.reserve(last-first);
@@ -252,7 +311,7 @@ bool online(void* rows,int n,void* args,Result& out,bool dm=false){
             auto id=gate.id.get(p);
             if(!id||!nr_calendar::equal(id,row))p=nullptr;
         }
-        out.push_back(p?gate.check(p,dm):-1);
+        out.push_back(p?gate.check(p,dm,&division):-1);
     }
     return true;
 }
@@ -329,24 +388,6 @@ bool assemble(void* rows,int n,void* args,Result& out){
     out.insert(out.end(),teams.begin(),teams.end());
     return true;
 }
-
-// Club membership changes the intent coefficients, but never proves
-// availability. Read the current contract and the same division table as
-// Activity.category. Unknown clubs and nonstandard tiers stay in script.
-struct ClubTier {
-    Key tier{"club_tier"},staff{"staff_start"};
-    void* tiers=nullptr;
-    int resolve(Eligibility& gate,void* p,void* career){
-        if(!tiers||!career||staff.get(p))return -1;
-        auto tag=const_cast<void*>(gate.club.get(career));
-        if(!tag||type(tag)!=STR||empty_string(tag))return -1;
-        auto value=tier.get(career);
-        if(!value && has(tiers,tag))value=dict_index(tiers,tag);
-        std::u32string label;
-        if(!text(value,label))return -1;
-        return label==U"T1"?0:label==U"T2"?1:label==U"T3"?2:-1;
-    }
-};
 
 // Fuse ordinary introductory-day intent with the existing population scan.
 // Retain the original packed rolls for every unresolved row. A positive

@@ -9,9 +9,10 @@ const F:=Vector3.BACK
 const BLACK:=Color("151929")
 const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
-const ACCENTS:=[Color.WHITE,Color("65b9c9"),Color("9e80fc"),Color("7dffea")]
+const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("9e80fc"),Color("7dffea")]
 const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Tournament.SIZE,Vector2(.697,.3920625)]
-const CENTER:=Vector3(.302,1.094,1.075)
+const STARTER_CENTER:=Vector3(.04+Mount.STARTER_DEPTH,1.006,1.075)
+const PRO_CENTER:=Vector3(.302,1.094,1.075)
 
 static func read(n:Node) -> Dictionary:
 	while n:
@@ -23,7 +24,7 @@ static func trim(level:int) -> String:
 	return "setup_rgb" if level==3 else "enamel"
 
 static func anchor(node:Node3D,lv:int) -> Dictionary:
-	var center:=CENTER
+	var center:=STARTER_CENTER if lv==1 else PRO_CENTER
 	var size:Vector2=SIZES[lv]
 	if lv==2:
 		var p:=Tournament.P
@@ -37,10 +38,15 @@ static func screen(d,lv:int) -> void:
 		Tournament.screen(d)
 		return
 	var size:Vector2=SIZES[lv]
-	var p:=Vector3(0,CENTER.y,CENTER.x-.04)
+	var center:=STARTER_CENTER if lv==1 else PRO_CENTER
+	var p:=Vector3(0,center.y,center.x-.04)
 	var width:=size.x
 	var height:=size.y
 	Mount.primary(d,p,size,lv)
+	if lv==1:
+		d._moving_begin("Wallpaper")
+		d.panel(p,R*width,-U*height,"starter_courtyard")
+		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
 		d.panel(p,R*(width if layer[0]=="Desktop" else height*1.25),-U*height,layer[1])
@@ -59,10 +65,10 @@ static func desk(d,lv:int) -> void:
 	if lv==2:
 		Tournament.desk(d)
 		return
-	var accent:Color=ACCENTS[lv]
+	var accent:Color=BLACK if lv==1 else ACCENTS[lv]
 	var top:=Vector3(0,.736,.3475)
 	var width:=1.42 if lv==1 else 1.50
-	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("b78b66") if lv==1 else BLACK,.008)
+	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("563b32") if lv==1 else BLACK,.008)
 	d.collider("BattleDesk",top,Vector3(width,.038,.695))
 	d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
 	for s:float in [-1.,1.]:
@@ -102,8 +108,9 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 	var accent:Color=ACCENTS[lv]
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
-	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),accent)
-	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),accent)
+	var plate:=BLACK if lv==1 else accent
+	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),plate)
+	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),plate)
 	if lv==2:
 		d.box(Vector3(0,-.006,.113),Vector3(.456,.023,.076),"rubber",Color("292532"),.010)
 		d.box(Vector3(0,.009,.078),Vector3(.443,.002,.001),"tournament_light",Tournament.RED)
@@ -118,10 +125,12 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 		if x+w*.5>shift+width*.5:continue
 		var key:String=switches.find_key(Vector2(row[0],row[1])) if Vector2(row[0],row[1]) in switches.values() else ""
 		if not key.is_empty():d._moving_begin(key)
-		var paint:=accent if not key.is_empty() or w>.09 else (TITANIUM if row[8] or lv<2 else BLACK)
+		var paint:=accent if not key.is_empty() or (w>.09 and lv!=1) else (TITANIUM if row[8] else BLACK)
 		d.box(Vector3(x,y,z),Vector3(w,.0105,depth),"plastic",paint,.0016)
 		var region:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
-		d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),"keytops",Color.WHITE,region)
+		var caps:="keytops_dark" if lv==1 and key.is_empty() else "keytops"
+		var tint:=accent if lv==1 and not key.is_empty() else Color.WHITE
+		d.panel(Vector3(x,y+.00533,z),R*(w-.0028),F*(depth-.0028),caps,tint,region)
 		if lv==2:
 			var light:=Color("ff5487").lerp(Color("ac91ff"),clampf(.5+x*2.,0.,1.))
 			d.box(Vector3(x,y-.0047,z+depth*.5),Vector3(w*.86,.001,.001),"tournament_light",light)
@@ -130,7 +139,7 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 
 static func mouse(d,lv:int) -> void:
 	var col:Color=ACCENTS[lv]
-	for s:float in ([] if d.gear.get("desk")==2 else [-1.,1.]):
+	for s:float in ([] if d.gear.get("desk") in [1,2] else [-1.,1.]):
 		d.box(Vector3(.308,.759,.529+s*.101),Vector3(.226,.002,.002),trim(lv),col)
 		d.box(Vector3(.308+s*.113,.759,.529),Vector3(.002,.002,.202),trim(lv),col)
 	d._moving_begin("MouseTrim")

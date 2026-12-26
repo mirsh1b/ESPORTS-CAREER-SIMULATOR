@@ -44,6 +44,18 @@ func _feedback(text: String) -> void:
 	message.text=text
 	message.visible=not text.is_empty()
 
+func _input(event: InputEvent) -> void:
+	if not embedded or not store or not is_visible_in_tree() or not event is InputEventKey or not event.pressed or event.echo: return
+	if get_viewport().get_embedded_subwindows().any(func(w: Window): return w.visible): return
+	if store.shade.visible:
+		if event.keycode==KEY_ESCAPE:
+			store.close()
+			get_viewport().set_input_as_handled()
+		return
+	if event.keycode==KEY_SLASH and query.is_visible_in_tree() and not get_viewport().gui_get_focus_owner() is LineEdit:
+		query.grab_focus()
+		get_viewport().set_input_as_handled()
+
 func _process(_delta: float) -> void:
 	if not embedded or not is_instance_valid(ui) or not is_instance_valid(confirm): return
 	if int(ui.career.get("day",1))!=last_day and ui._live_page_safe():

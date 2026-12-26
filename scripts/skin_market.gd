@@ -24,7 +24,8 @@ static func state(c: Dictionary) -> Dictionary:
 	if not s.get("own") is Array: s["own"] = []
 	if not s.get("npc") is Dictionary: s["npc"] = {}
 	if not s.get("stock") is Dictionary: s["stock"] = {}
-	s["catalog_size"] = Catalog.MARKET_ITEMS.size()
+	if int(s.get("catalog_size",-1))!=Catalog.MARKET_ITEMS.size():
+		s["catalog_size"] = Catalog.MARKET_ITEMS.size()
 	if not s.get("treasury") is float and not s.get("treasury") is int: s["treasury"] = 100000000
 	if not s.get("recent") is Array: s["recent"] = []
 	if not s.get("volume") is float and not s.get("volume") is int: s["volume"] = 0
@@ -35,8 +36,29 @@ static func state(c: Dictionary) -> Dictionary:
 	History.ensure(s)
 	Cases.ensure(s)
 	Supply.ensure(s)
+	upgrade_prices(s)
 	c["skin_market"] = s
 	return s
+
+# Only quotes, not purchase records or wallets, change denomination.
+# Cancel stale fixed asks instead of selling a player's skin at a new price.
+static func upgrade_prices(s: Dictionary) -> void:
+	if int(s.get("quote_version",0))>=1: return
+	s["quote_version"]=1
+	s["prices"]={}
+	s["flow"]={}
+	s["price_history"]={}
+	s["player_listings"]={}
+	s["friend_offer"]={}
+	var lots: Dictionary=s.get("listings",{}) if s.get("listings") is Dictionary else {}
+	for owner in lots.keys():
+		if not lots[owner] is Dictionary or not Catalog.is_marketable(str(lots[owner].get("id",""))):
+			lots.erase(owner)
+	var finances: Dictionary=s.get("npc",{}) if s.get("npc") is Dictionary else {}
+	for f in finances.values():
+		if not f is Dictionary: continue
+		f["value"]=value(clean(f.get("ids",[])))
+		if f.get("favorite","") in ["smg","heavy"]: f["favorite"]="rifle"
 
 static func clean(raw: Variant) -> Array:
 	var result: Array = []
@@ -74,7 +96,7 @@ static func stock(c: Dictionary,id: String) -> int:
 	return maxi(0,int(c.get("skin_market",{}).get("stock",{}).get(id,0)))
 
 static func sell_price(id: String, c: Dictionary = {}) -> int:
-	return floori(float(price(c,id))*0.95)
+	return Catalog.resale(price(c,id))
 
 static func _record(s: Dictionary,day: int,owner: String,id: String,amount: int,bought: bool) -> void:
 	s["flow"][id] = int(s["flow"].get(id,0))+(1 if bought else -1)
@@ -91,7 +113,7 @@ static func _take(s: Dictionary,id: String,amount: int) -> bool:
 	return true
 
 static func _return(s: Dictionary,id: String,amount: int) -> bool:
-	if amount<=0 or int(s["treasury"])<amount: return false
+	if not Catalog.is_marketable(id) or amount<=0 or int(s["treasury"])<amount: return false
 	s["stock"][id] = int(s["stock"].get(id,0))+1
 	s["treasury"] = int(s["treasury"])-amount
 	return true
@@ -116,7 +138,7 @@ static func grant_drop(c: Dictionary,id: String) -> bool:
 	var s := state(c)
 	var ids := Cases.account_inventory(c)
 	if Cases.account_uid(c).is_empty(): return false
-	if item(id).is_empty() or ids.has(id) or ids.size()>=MAX_ITEMS:
+	if not Catalog.is_marketable(id) or ids.has(id) or ids.size()>=MAX_ITEMS:
 		return false
 	ids.append(id)
 	Supply.mark(s,Cases.account_uid(c),id)
@@ -125,7 +147,7 @@ static func grant_drop(c: Dictionary,id: String) -> bool:
 # The same reward mints one NPC-owned item, with identical provenance rules.
 static func grant_npc_dm_drop(s: Dictionary,f: Dictionary,id: String,owner: String) -> bool:
 	var ids: Variant = f.get("ids",[])
-	if owner.is_empty() or not ids is Array or item(id).is_empty() or ids.has(id) or ids.size()>=MAX_ITEMS:
+	if owner.is_empty() or not ids is Array or not Catalog.is_marketable(id) or ids.has(id) or ids.size()>=MAX_ITEMS:
 		return false
 	ids.append(id)
 	Supply.mark(s,owner,id)
@@ -139,7 +161,7 @@ static func sell(c: Dictionary, id: String) -> bool:
 	var s := state(c)
 	var ids := Cases.account_inventory(c)
 	if Cases.account_uid(c).is_empty(): return false
-	var price := floori(float(price_in(s,id))*0.95)
+	var price := Catalog.resale(price_in(s,id))
 	if not ids.has(id) or not Supply.has(s,Cases.account_uid(c),id) or not _return(s,id,price): return false
 	Supply.remove(s,Cases.account_uid(c),id)
 	if not c.get("pro_career") is Dictionary: c["pro_career"] = {}
@@ -218,7 +240,7 @@ static func _npc_buy(s: Dictionary,f: Dictionary,id: String,day: int,owner: Stri
 
 static func _npc_sell(s: Dictionary,f: Dictionary,id: String,day: int,owner: String) -> bool:
 	var ids: Array = f["ids"]
-	var price := floori(float(price_in(s,id))*0.95)
+	var price := Catalog.resale(price_in(s,id))
 	if not ids.has(id) or not Supply.has(s,owner,id) or not _return(s,id,price): return false
 	Supply.remove(s,owner,id)
 	ids.erase(id)
@@ -269,7 +291,7 @@ static func _seed(c: Dictionary,s: Dictionary,p: Dictionary,day: int) -> Diction
 	var opening := maxi(0, int(old.get("balance", 0)))
 	var personality := rng.randf()
 	var style := "SAVER" if personality<0.36 else ("COLLECTOR" if personality<0.59 else "BALANCED")
-	var favorite := "awp" if str(p.get("preferred_role",""))=="AWP" and rng.randf()<0.65 else str(["rifle","pistol","awp","knife","gloves","smg","heavy"][rng.randi_range(0,6)])
+	var favorite := "awp" if str(p.get("preferred_role",""))=="AWP" and rng.randf()<0.65 else str(["rifle","pistol","awp","knife","gloves"][rng.randi_range(0,4)])
 	var other_goal := str(["PC","HOME","TRAVEL","RESERVE"][rng.randi_range(0,3)])
 	var f := {"finance_version":FINANCE_VERSION,"ids":ids,"value":prior_value,"balance":opening,"opening":opening,"salary":0,"prizes":0,"other_income":0,"living":0,"goals_spent":0,"spent_skin":0,"sold_skin":0,"unmet":0,"seen_wages":_earned(p,"wages"),"seen_prizes":_earned(p,"prizes"),"recent_salary":0,"last_day":day,"next_day":day+1+rng.randi_range(0,6),"style":style,"favorite":favorite,"wish":"","wish_until":day,"life_goal":other_goal,"goal_cost":rng.randi_range(500,3500),"goal_day":day+30+rng.randi_range(0,60)}
 	records[owner] = f

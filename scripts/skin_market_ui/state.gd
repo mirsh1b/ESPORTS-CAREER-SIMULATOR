@@ -2,8 +2,9 @@ extends VBoxContainer
 
 const SharedUI = preload("res://scripts/interface_ui.gd")
 const InventoryArt = preload("res://scripts/steam_inventory_art.gd")
-const HEADING_FONT = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
-const MONEY := Color("#82e9bc")
+const HEADING_FONT = preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+const MONEY := Color("#83e5bb")
+var store
 var filter_switch: Button
 var workspace: HBoxContainer
 var rows_mode := false
@@ -17,12 +18,12 @@ const Peer = preload("res://scripts/skin_peer_market.gd")
 const History = preload("res://scripts/skin_market_history.gd")
 const PriceChart = preload("res://scripts/skin_price_chart.gd")
 const CasePanel = preload("res://scripts/skin_case_ui.gd")
-const ACCENT := Color("#76cfff")
-const INK := Color("#f3f8ff")
-const MUTED := Color("#b1c2db")
-const BG := Color("#090e19")
-const PANEL := Color("#111b2b")
-const EDGE := Color("#30435e")
+const ACCENT := Color("#c2f77b")
+const INK := Color("#f4f6fa")
+const MUTED := Color("#a3abb8")
+const BG := Color("#0c0e12")
+const PANEL := Color("#16191f")
+const EDGE := Color("#2c313b")
 static var _market_theme: Theme
 
 # Current catalog owns naming and order. The fallback reads older catalogs
@@ -50,7 +51,7 @@ var market_view := "inventory"
 var pending := ""
 var confirm: ConfirmationDialog
 var page_index := 0
-const PAGE_SIZE := 24
+const PAGE_SIZE := 48
 const TILE_WIDTH := 174
 const TILE_GAP := 7
 var page_label: Label
@@ -98,12 +99,13 @@ var listing_price: SpinBox
 var listing_demand: Label
 var listing_id := ""
 var texture_paths: Dictionary = {}
+var art_cache: Dictionary = {}
 
 # Public collections only; no hidden account identities or synthetic copies.
 var owned_index: Dictionary = {}
 var owner_page := 0
 const OWNER_PAGE_SIZE := 6
-const REGISTRY_ACCENT := Color("#72d9e8")
+const REGISTRY_ACCENT := Color("#bef56e")
 const KINDS := ["","rifle","awp","pistol","smg","heavy","knife","gloves"]
 
 static func open_profile(host,p: Dictionary) -> void:
@@ -149,7 +151,7 @@ static func platform_theme() -> Theme:
 	for kind in ["Button","OptionButton"]:
 		skin.set_stylebox("normal",kind,SharedUI.surface(PANEL,EDGE,3))
 		skin.set_stylebox("hover",kind,SharedUI.surface(PANEL.lightened(0.10),ACCENT,3))
-		var pressed := SharedUI.surface(Color("#225579"),ACCENT,3)
+		var pressed := SharedUI.surface(Color("#34412a"),ACCENT,3)
 		skin.set_stylebox("pressed",kind,pressed)
 		skin.set_stylebox("hover_pressed",kind,pressed)
 		skin.set_stylebox("disabled",kind,SharedUI.surface(BG,EDGE,3))

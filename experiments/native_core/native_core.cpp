@@ -434,10 +434,22 @@ GDExtensionInterfaceDictionaryOperatorIndexConst dict_index;
 GDExtensionPtrBuiltInMethod dict_has;
 Storage attribute_keys[10];
 int initialized_keys=0;
+GDExtensionVariantGetInternalPtrFunc read_integer=nullptr, read_float=nullptr;
 bool get_number(GDExtensionConstVariantPtr v,double &number){
     if(!v)return false;
-    if(type(v)==FLOAT){to_type(FLOAT)(&number,const_cast<void*>(v));return std::isfinite(number);}
-    if(type(v)==INT){int64_t raw=0;to_type(INT)(&raw,const_cast<void*>(v));number=double(raw);return true;}
+    auto kind=type(v);
+    auto arg=const_cast<void*>(v);
+    if(kind==FLOAT){
+        if(read_float)number=*static_cast<const double*>(read_float(arg));
+        else to_type(FLOAT)(&number,arg);
+        return std::isfinite(number);
+    }
+    if(kind==INT){
+        int64_t raw;
+        if(read_integer)raw=*static_cast<const int64_t*>(read_integer(arg));
+        else to_type(INT)(&raw,arg);
+        number=double(raw);return true;
+    }
     return false;
 }
 bool has(void *dict,void *key){GDExtensionBool found=0;GDExtensionConstTypePtr args[]={key};dict_has(dict,args,&found,1);return found!=0;}
@@ -479,6 +491,7 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
 #include "official_maps.inc"
 #include "archive_cold_section.inc"
 #include "career_json.inc"
+#include "career_tables.inc"
 #include "age_noop.inc"
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
@@ -526,6 +539,8 @@ void init(void*,GDExtensionInitializationLevel level){
     GDExtensionClassMethodInfo mi{};mi.name=method.ptr();mi.call_func=call_compute;mi.method_flags=GDEXTENSION_METHOD_FLAG_NORMAL|GDEXTENSION_METHOD_FLAG_STATIC;mi.has_return_value=true;mi.return_value_info=&r;mi.argument_count=2;mi.arguments_info=args;mi.arguments_metadata=meta;
     register_method(library,class_name.ptr(),&mi);
     if(nr_calendar::init(builtin)){
+        read_integer=nr_calendar::integer_ptr;
+        read_float=nr_calendar::float_ptr;
         if(nr_batch::init(builtin)){
             nr_batch::init_stats();
             Name batch("simulation_batch_v1"),data("rows"),settings("settings");
@@ -621,6 +636,7 @@ void init(void*,GDExtensionInitializationLevel level){
     }
     archive_cold_v1::register_method(register_method,builtin,empty,hint);
     career_json::register_method(register_method,builtin,empty,hint);
+    career_tables::register_method(register_method,builtin,empty,hint);
     presence::initialize();
     Name clear("faceit_clear_v1"),activity("activity"),condition("condition"),at("at"),day("day");
     GDExtensionPropertyInfo checks[]={prop(DICT,activity),prop(DICT,condition),prop(INT,day),prop(INT,at)};

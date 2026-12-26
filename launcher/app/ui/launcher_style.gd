@@ -4,8 +4,6 @@ const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const REG = preload("res://ui/launcher_home/fonts/Inter_400Regular.ttf")
 const BOLD = preload("res://ui/launcher_home/fonts/Inter_700Bold.ttf")
 const DISPLAY = preload("res://ui/launcher_home/fonts/BarlowCondensed_700Bold_Italic.ttf")
-const ARENA = preload("res://ui/launcher_home/arena.svg")
-const GRADE = preload("res://ui/launcher_home/grade.gdshader")
 const CREST = preload("res://ftl-icon.svg")
 const INK := Color("090e19")
 const SHEET := Color("111b2b")
@@ -43,14 +41,15 @@ static func make_theme() -> Theme:
 
 static func arena(parent: Control, rect: Rect2) -> TextureRect:
 	var art := TextureRect.new()
-	art.texture=ARENA
+	# Only the manual login and screenshot pages use this second backdrop.
+	art.texture=load("res://ui/launcher_home/arena.svg") as Texture2D
 	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode=TextureRect.STRETCH_SCALE
 	art.position=rect.position
 	art.size=rect.size
 	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var grade := ShaderMaterial.new()
-	grade.shader=GRADE
+	grade.shader=load("res://ui/launcher_home/grade.gdshader") as Shader
 	art.material=grade
 	parent.add_child(art)
 	return art

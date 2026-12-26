@@ -6,6 +6,7 @@ const Sheet=preload("res://scripts/hltv_fixture_view.gd")
 const Dates=preload("res://scripts/career_calendar.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const Matchroom=preload("res://scripts/matchroom_layout.gd")
+const LevelBadge=preload("res://scripts/faceit_level_badge.gd")
 const Quick=preload("res://scripts/faceit_quick_profile.gd")
 const World=preload("res://scripts/faceit_world.gd")
 var ui
@@ -66,7 +67,7 @@ func _layout()->void:
 	_fit()
 func _compact()->bool:
 	var area:Vector2=ui.get_viewport().get_visible_rect().size
-	return area.x<1480 or area.x/maxf(1,area.y)<1.38
+	return area.x<1680 or area.x/maxf(1,area.y)<1.38
 func _fit()->void:
 	var a:Vector2=ui.get_viewport().get_visible_rect().size
 	var width:=maxi(320,int(a.x)-48) if narrow else mini(1820,maxi(320,int(a.x)-64))
@@ -79,7 +80,7 @@ func _fit()->void:
 		for side in 2:
 			var count:=maxi(1,M.entries(m,side).size())
 			n=n+count if narrow else maxi(n,count)
-		h=(580 if narrow else 444)+n*48
+		h=(630 if narrow else 524)+n*56
 	size=Vector2i(width,mini(h,maxi(250,int(a.y)-64)))
 	position=Vector2i((a-Vector2(size))*.5)
 
@@ -143,108 +144,257 @@ func _render()->void:
 	narrow=_compact()
 	if is_instance_valid(main):shell.remove_child(main);main.queue_free()
 	main=K.column(shell,0)
-	var mast:=K.row(K.margin(main,23,9),13)
+	var mast:=K.row(K.margin(main,24,13),12)
+	K.icon(mast,"brand",27,K.tint(0))
 	K.txt(mast,"HLTV",24,K.FG,true)
-	K.txt(mast,"/   ТУРНИРЫ",16,K.MUTED,true,false,126)
-	K.txt(mast,M.label(event.get("name"),"Турнир"),21,K.FG,true,true)
-	back=K.btn(mast,"Закрыть   ×" if stack.is_empty() else "‹   Назад","Закрыть окно" if stack.is_empty() else "Вернуться",_back,"CupReportBack",K.MID,K.PANEL,17,148)
+	K.icon(mast,"next",16,K.MUTED)
+	K.txt(mast,"Турниры",18,K.MID,true)
+	K.icon(mast,"next",16,K.MUTED)
+	K.txt(mast,M.label(event.get("name"),"Турнир"),20,K.FG,true,true)
+	if route=="match":
+		var day:=M.integer(played.get("day"))
+		var mins:=M.integer(_map().get("duration_minutes"))
+		if day>0:
+			K.icon(mast,"calendar",19,K.MUTED)
+			K.txt(mast,Dates.display_date(day),17,K.MID)
+		if mins>0:
+			K.icon(mast,"clock",19,K.MUTED)
+			K.txt(mast,"%d мин"%mins,17,K.MID)
+	back=K.btn(mast,"Закрыть   ×" if stack.is_empty() else "‹   Назад","Закрыть окно" if stack.is_empty() else "Вернуться",_back,"CupReportBack",K.MID,K.PANEL,17,134)
+	K.bare(back,Color("#1c293b"))
 	K.rule(main)
-	scroll=ScrollContainer.new();scroll.name="CupReportScroll";scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;scroll.follow_focus=true;scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;main.add_child(scroll)
-	content=K.column(K.margin(scroll,23,12),9)
+	scroll=ScrollContainer.new()
+	scroll.name="CupReportScroll"
+	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus=true
+	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	main.add_child(scroll)
+	content=K.column(K.margin(scroll,0 if route=="match" else 23,0 if route=="match" else 12),9)
 	if route=="match":_match()
 	elif route=="team":_team_sheet()
 	else:_player_sheet()
 
 func _match()->void:
 	var m:=_map()
-	var banner:=K.panel(content,K.PANEL,K.EDGE)
-	banner.name="CupReportHero";banner.clip_contents=true
+	_banner(m)
+	var body:=K.column(K.margin(content,24,10),14)
+	_maps(body)
+	var title_row:=K.row(body,10)
+	K.icon(title_row,"stats",21,K.MID)
+	K.txt(title_row,"Статистика игроков",24,K.FG,true,true)
+	var best:=-1.0
+	for side in 2:
+		for p in M.entries(m,side):
+			var rating:=M.rtg(p)
+			if rating!="—":best=maxf(best,float(rating))
+	if best>=0:
+		K.icon(title_row,"star",17,K.GOLD)
+		K.txt(title_row,"Лучший рейтинг на карте",16,K.MID)
+	var grid:=GridContainer.new()
+	grid.columns=1 if narrow else 2
+	grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation",18)
+	grid.add_theme_constant_override("v_separation",14)
+	body.add_child(grid)
+	for side in 2:_table(grid,side,m,best)
+	var note:=K.row(body,12)
+	K.txt(note,"Данные на момент матча",16,K.MUTED,true,true)
+	K.txt(note,"HS — хедшоты     ·     ADR — средний урон за раунд     ·     Прочерк — нет данных",16,K.MUTED)
+
+func _banner(m:Dictionary)->void:
+	var banner:=K.panel(content,K.PANEL)
+	banner.name="CupReportHero"
+	banner.clip_contents=true
 	var map_name:=M.label(m.get("map"))
 	if Art.MAP_PHOTOS.has(map_name.to_upper()):
-		var bg:=TextureRect.new();bg.texture=Art.map_art(map_name);bg.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;bg.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED;bg.mouse_filter=Control.MOUSE_FILTER_IGNORE;banner.add_child(bg)
-		var wash:=ColorRect.new();wash.color=Color("#0c1625d9");wash.mouse_filter=Control.MOUSE_FILTER_IGNORE;banner.add_child(wash)
-	var hero:=K.column(K.margin(banner,22,10),3)
-	var info:=K.row(hero,12)
-	var rnd:=M.stage(played);var bo:=M.integer(played.get("best_of"))
-	K.txt(info,rnd.to_upper()+("   /   BO%d"%bo if bo>0 else ""),16,K.GOLD,true,true)
-	var day:=M.integer(played.get("day"));var mins:=M.integer(m.get("duration_minutes"))
-	var time:=PackedStringArray()
-	if day>0:time.append(Dates.display_date(day))
-	if mins>0:time.append("%d мин"%mins)
-	K.txt(info,"   ·   ".join(time),17,K.MID,false,false,0,HORIZONTAL_ALIGNMENT_RIGHT)
-	var versus:=K.row(hero,15)
-	var scores:=M.score(m.get("score"));var center:VBoxContainer
-	for i in 3:
-		if i==1:
-			center=K.column(versus,0);center.size_flags_horizontal=Control.SIZE_SHRINK_CENTER;center.custom_minimum_size.x=178
-			var score_label:=K.txt(center,scores[0]+"  :  "+scores[1],46,K.FG,true,false,0,HORIZONTAL_ALIGNMENT_CENTER);score_label.name="CupReportScore"
-			K.txt(center,map_name,17,K.MID,true,false,0,HORIZONTAL_ALIGNMENT_CENTER)
-			continue
-		var side:=0 if i==0 else 1;var t:=_slot(side);var s:=K.column(versus,1);s.size_flags_stretch_ratio=1
-		var an:=HORIZONTAL_ALIGNMENT_RIGHT if side==0 else HORIZONTAL_ALIGNMENT_LEFT
-		var won:=M.integer(m.get("winner"));var ours:bool=M.team(event,t).get("key")=="player"
-		var evidence:=won>=0 and won in [_slot(0),_slot(1)] and _slot(0)!=_slot(1)
-		var hint:=("ВАША КОМАНДА" if ours else ("СОПЕРНИК" if M.team(event,_slot(1-side)).get("key")=="player" else ("КОМАНДА A" if side==0 else "КОМАНДА B")))
-		if evidence and t>=0:hint+="   ·   "+("ПОБЕДА" if t==won else "ПОРАЖЕНИЕ")
-		var team_button:=K.btn(s,_team_title(side)+"   ›","Состав и информация: "+_team_title(side),_side_sheet.bind(side),"CupHeroTeam_"+str(side),K.tint(side),Color("#172332bd"),29,0,true)
-		team_button.alignment=an;team_button.custom_minimum_size.y=50
-		K.txt(s,hint,15,K.MID,true,false,0,an)
-	var tabs:=K.row(content,7)
-	var maps:=M.list(played.get("maps"));var series:=M.score(played.get("score"))
-	K.txt(tabs,"КАРТЫ",16,K.MUTED,true,false,68)
+		var bg:=TextureRect.new()
+		bg.texture=Art.map_art(map_name)
+		bg.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+		bg.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		banner.add_child(bg)
+	K.gradient(banner,[Color("#612b15c4"),Color("#291e1ed0"),Color("#08111ed9"),Color("#102636d0"),Color("#104761d6")],[0,.24,.5,.76,1])
+	var versus:=K.row(K.margin(banner,32,18),18)
+	_hero_team(versus,0,m)
+	var center:=K.column(versus,0)
+	center.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+	center.custom_minimum_size.x=270
+	var meta:=K.row(center,8)
+	meta.alignment=BoxContainer.ALIGNMENT_CENTER
+	var bo:=M.integer(played.get("best_of"))
+	K.icon(meta,"trophy",18,K.GOLD)
+	K.txt(meta,M.stage(played).to_upper()+("   /   BO%d"%bo if bo>0 else ""),16,K.GOLD,true)
+	var scores:=M.score(m.get("score"))
+	var score:=K.txt(center,scores[0]+"  :  "+scores[1],86,K.FG,true,false,0,HORIZONTAL_ALIGNMENT_CENTER)
+	score.name="CupReportScore"
+	score.add_theme_font_override("font",preload("res://assets/ui/title_arena/fonts/barlow/BarlowCondensed_700Bold_Italic.ttf"))
+	score.add_theme_color_override("font_shadow_color",Color("#00000080"))
+	score.add_theme_constant_override("shadow_offset_y",3)
+	K.txt(center,map_name.to_upper(),19,K.FG,true,false,0,HORIZONTAL_ALIGNMENT_CENTER)
+	_hero_team(versus,1,m)
+
+func _hero_team(parent:Control,side:int,m:Dictionary)->void:
+	var line:=K.row(parent,18)
+	line.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var color:=K.tint(side)
+	var align:=HORIZONTAL_ALIGNMENT_RIGHT if side==0 else HORIZONTAL_ALIGNMENT_LEFT
+	var t:=_slot(side)
+	var won:=M.integer(m.get("winner"))
+	var known:=won>=0 and won in [_slot(0),_slot(1)] and _slot(0)!=_slot(1) and t>=0
+	var hint:="КОМАНДА A" if side==0 else "КОМАНДА B"
+	if M.team(event,t).get("key")=="player":hint="ВАША КОМАНДА"
+	elif M.team(event,_slot(1-side)).get("key")=="player":hint="СОПЕРНИК"
+	var symbol:="A" if side==0 else "B"
+	if side==1:K.icon(line,symbol,84,color)
+	var team:=K.column(line,3)
+	team.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var title:=_team_title(side)
+	var b:=K.btn(team,title,"Состав и информация: "+title,_side_sheet.bind(side),"CupHeroTeam_"+str(side),color,Color.TRANSPARENT,30,0,true)
+	b.alignment=align
+	K.bare(b,Color.TRANSPARENT,color)
+	var result:=K.row(team,8)
+	result.alignment=BoxContainer.ALIGNMENT_END if side==0 else BoxContainer.ALIGNMENT_BEGIN
+	K.txt(result,hint,15,K.MID,true)
+	if known:
+		K.txt(result,"·",16,K.MUTED,true)
+		if t==won:K.icon(result,"check",17,K.LIME)
+		K.txt(result,"ПОБЕДА" if t==won else "ПОРАЖЕНИЕ",15,K.LIME if t==won else K.MID,true)
+	if side==0:K.icon(line,symbol,84,color)
+
+func _maps(parent:Control)->void:
+	var line:=K.row(parent,14)
+	K.txt(line,"КАРТЫ",16,K.MUTED,true)
+	var tabs:=HFlowContainer.new()
+	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tabs.add_theme_constant_override("h_separation",10)
+	line.add_child(tabs)
+	var maps:=M.list(played.get("maps"))
 	for i in maps.size():
 		var data:=M.at(maps,i)
 		if data.is_empty():continue
 		var a:=M.score(data.get("score"))
-		var cap:="%02d   %s    %s:%s"%[i+1,M.label(data.get("map")),a[0],a[1]]
-		var tab:=K.btn(tabs,cap,"Показать карту "+cap,_pick.bind(i),"CupMap_"+str(i),K.FG if i==map_index else K.MUTED,Color("#32475d") if i==map_index else K.PANEL,17,224)
-		tab.set_meta("cup_selected",i==map_index)
+		var map_name:=M.label(data.get("map"))
+		var cap:="%02d   %s    %s:%s"%[i+1,map_name,a[0],a[1]]
+		var selected:=i==map_index
+		var tab:=K.btn(tabs,"","Показать карту "+cap,_pick.bind(i),"CupMap_"+str(i),K.FG,K.PANEL,17,286)
+		tab.custom_minimum_size.y=54
+		tab.set_meta("cup_selected",selected)
 		if not M.has_board(data):tab.tooltip_text+=" · Статистика игроков не сохранилась"
-	if maps.size()>1:K.txt(tabs,"Серия   "+series[0]+" : "+series[1],17,K.MID,true,true,0,HORIZONTAL_ALIGNMENT_RIGHT)
-	var title_row:=K.row(content);K.txt(title_row,"Статистика игроков",25,K.FG,true,true)
-	K.txt(title_row,"Нажмите на ник или команду",16,K.MUTED)
-	var grid:=GridContainer.new();grid.columns=1 if narrow else 2;grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL;grid.add_theme_constant_override("h_separation",12);grid.add_theme_constant_override("v_separation",9);content.add_child(grid)
-	for s in 2:_table(grid,s,m)
-	K.txt(content,"Данные на момент матча. HS: хедшоты; ADR: средний урон за раунд; прочерк: данных нет.",15,K.MUTED)
+		K.bare(tab,Color("#263749") if selected else K.PANEL)
+		var inner:=K.row(tab,10)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_right=-14
+		inner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		if Art.MAP_PHOTOS.has(map_name.to_upper()):
+			var photo:=TextureRect.new()
+			photo.texture=Art.map_art(map_name)
+			photo.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+			photo.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			photo.custom_minimum_size.x=65
+			photo.modulate=Color.WHITE if selected else Color("#abb9c8")
+			photo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			inner.add_child(photo)
+		else:inner.offset_left=14
+		K.txt(inner,"%02d"%(i+1),15,K.tint(0) if selected else K.MUTED,true)
+		K.txt(inner,map_name.to_upper(),17,K.FG if selected else K.MID,true,true)
+		K.txt(inner,a[0]+":"+a[1],18,K.FG if selected else K.MID,true)
+		if selected:
+			var bar:=ColorRect.new()
+			bar.color=K.tint(0)
+			bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
+			tab.add_child(bar)
+			bar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+			bar.offset_top=-3
+	if maps.size()>1:
+		var series:=M.score(played.get("score"))
+		K.txt(line,"СЧЁТ СЕРИИ",15,K.MUTED,true)
+		K.txt(line,series[0]+" : "+series[1],24,K.FG,true)
 
-func _fields(line:Control,nick:String,role:String,metrics:Array,header:bool,own:bool=false)->void:
-	var px:=16 if header else 19
+func _level(line:Control,points:String,px:int=32)->void:
+	if points.is_valid_int() and int(points)>=100:
+		line.add_child(LevelBadge.make(int(points),true,px))
+	else:
+		K.txt(line,"—",16,K.MUTED,false,false,px,HORIZONTAL_ALIGNMENT_CENTER)
+
+func _fields(line:Control,nick:String,role:String,metrics:Array,header:bool,own:bool=false,leader:bool=false)->void:
+	var px:=15 if header else 18
 	var who:=K.txt(line,nick,px,K.MUTED if header else (K.LIME if own else K.FG),true,true)
-	who.size_flags_stretch_ratio=1.6
-	var rl:=K.txt(line,role,16 if header else 17,K.MUTED if header else K.MID,false,true);rl.size_flags_stretch_ratio=1.05
-	var widths:=[55,104,36,60,51]
-	for i in metrics.size():
-		var ink:=K.MUTED if header else (K.FG if i in [1,4] else K.MID)
-		K.txt(line,metrics[i],px,ink,not header and i in [1,4],false,widths[i],HORIZONTAL_ALIGNMENT_RIGHT)
+	who.size_flags_stretch_ratio=1.85
+	var role_text:=role if header else role.left(1)+role.substr(1).to_lower()
+	var rl:=K.txt(line,role_text,15 if header else 16,K.MUTED if header else K.MID,header,true,112)
+	rl.size_flags_stretch_ratio=1.05
+	if header:
+		K.txt(line,"FACEIT",px,K.MUTED,true,false,65,HORIZONTAL_ALIGNMENT_CENTER)
+	else:
+		var slot:=K.row(line,0)
+		slot.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		slot.size_flags_horizontal=Control.SIZE_FILL
+		slot.custom_minimum_size.x=65
+		slot.alignment=BoxContainer.ALIGNMENT_CENTER
+		_level(slot,metrics[0],42)
+	var widths:=[48,116,32,58]
+	for i in widths.size():
+		var ink:=K.MUTED if header else (K.FG if i==1 else K.MID)
+		K.txt(line,metrics[i],px,ink,header or i==1,false,widths[i],HORIZONTAL_ALIGNMENT_RIGHT)
+	if leader:
+		K.icon(line,"star",17,K.GOLD)
+	else:
+		var gap:=Control.new()
+		gap.custom_minimum_size.x=17
+		gap.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		line.add_child(gap)
+	var value:String=metrics[4]
+	var tint:=K.MUTED
+	if not header and value!="—":
+		tint=K.LIME if float(value)>1.0 else K.FG
+	var rtg:=K.txt(line,value,px,tint,true,false,62,HORIZONTAL_ALIGNMENT_CENTER)
+	if not header and value!="—":
+		rtg.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		rtg.add_theme_stylebox_override("normal",K.skin(Color(tint,.09),Color.TRANSPARENT,4))
 
-func _table(grid:Control,side:int,m:Dictionary)->void:
-	var t:=_slot(side);var color:=K.tint(side)
+func _table(grid:Control,side:int,m:Dictionary,best:float)->void:
+	var t:=_slot(side)
+	var color:=K.tint(side)
+	var entries:=M.ranked_entries(m,side)
 	var body:=K.column(K.panel(grid,K.PANEL,K.EDGE),0)
 	K.rule(body,color,3)
-	var heading:=K.row(K.margin(body,10,5),9)
-	var team_btn:=K.btn(heading,_team_title(side)+"   ›","Показать команду: "+_team_title(side),_side_sheet.bind(side),"CupTableTeam_"+str(side),color,K.PANEL,21,0,true)
+	var cap:=K.panel(body,K.PANEL.blend(Color(color,.075)))
+	var heading:=K.row(K.margin(cap,15,7),10)
+	K.icon(heading,"A" if side==0 else "B",32,color)
+	var team_btn:=K.btn(heading,_team_title(side)+"   ›","Показать команду: "+_team_title(side),_side_sheet.bind(side),"CupTableTeam_"+str(side),color,Color.TRANSPARENT,21,0,true)
 	team_btn.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	var entries:=M.entries(m,side)
-	K.txt(heading,"Игроков: %d"%entries.size(),16,K.MUTED)
-	var head:=K.row(K.margin(K.panel(body,Color("#101b28")),13,5),7)
-	var spacer:=Control.new();spacer.custom_minimum_size.x=28;head.add_child(spacer)
-	_fields(head,"ИГРОК","РОЛЬ",["ELO","K / D / A","HS","ADR","RTG"],true)
+	K.bare(team_btn,Color.TRANSPARENT,color)
+	K.icon(heading,"team",19,K.MID)
+	K.txt(heading,str(entries.size()),17,K.MID,true)
+	var head:=K.row(K.margin(K.panel(body,Color("#101b28")),15,9),9)
+	var spacer:=Control.new()
+	spacer.custom_minimum_size.x=34
+	head.add_child(spacer)
+	_fields(head,"ИГРОК","РОЛЬ",["ELO","K / D / A","HS","ADR","RTG ↓"],true)
 	if entries.is_empty():
-		K.txt(K.margin(body,15,15),"Состав этой стороны не сохранился.",19,K.MUTED,true,true)
+		K.txt(K.margin(body,15,16),"Состав этой стороны не сохранился.",18,K.MUTED,true,true)
 	for i in entries.size():
-		var p:Dictionary=entries[i];var who:=M.label(p.get("name"),"Имя не сохранилось")
+		var p:Dictionary=entries[i]
+		var who:=M.label(p.get("name"),"Имя не сохранилось")
 		var own:bool=p.get("id")=="you" and M.team(event,t).get("key")=="player"
-		var row:=K.btn(body,"","Информация об участнике: "+who,_goto_player.bind(t,p,m),"CupPlayer_%d_%d"%[side,i],color,Color("#1d3431") if own else (K.ROW if i%2==0 else K.ROW_ALT),18,0,true)
-		row.custom_minimum_size.y=48
-		row.add_theme_stylebox_override("normal",K.skin(Color("#1d3431") if own else (K.ROW if i%2==0 else K.ROW_ALT)))
-		var inner:=HBoxContainer.new();row.add_child(inner);inner.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);inner.offset_left=13;inner.offset_right=-13
-		inner.add_theme_constant_override("separation",7)
-		var avatar:=Matchroom.avatar(ui,{"archive_only":true,"name":who},Vector2(28,28))
-		avatar.size_flags_vertical=Control.SIZE_SHRINK_CENTER;avatar.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var row:=K.btn(body,"","Информация об участнике: "+who,_goto_player.bind(t,p,m),"CupPlayer_%d_%d"%[side,i],color,K.ROW,18,0,true)
+		row.custom_minimum_size.y=56
+		K.bare(row,Color("#1d3431") if own else (K.ROW if i%2==0 else K.ROW_ALT),color)
+		var inner:=K.row(row,9)
+		inner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		inner.offset_left=15
+		inner.offset_right=-15
+		var avatar:=Matchroom.avatar(ui,{"archive_only":true,"name":who},Vector2(34,34))
+		avatar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		avatar.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		inner.add_child(avatar)
-		_fields(inner,("Вы · " if own else "")+who+"  ›",M.role(ui,p),[M.elo(p),M.kda(p),M.num(p,"headshots"),M.adr(p),M.rtg(p)],false,own)
-		row.set_meta("recorded_person_id",M.label(p.get("id"),""));row.set_meta("registration_index",t)
+		var rating:=M.rtg(p)
+		var leader:=rating!="—" and float(rating)==best
+		_fields(inner,("Вы · " if own else "")+who,M.role(ui,p),[M.elo(p),M.kda(p),M.num(p,"headshots"),M.adr(p),rating],false,own,leader)
+		row.set_meta("recorded_person_id",M.label(p.get("id"),""))
+		row.set_meta("registration_index",t)
+
 
 func _team_sheet()->void:
 	var reg:=M.team(event,team_index);var label:=_team_title(unknown_side) if unknown_side>=0 else M.team_name(event,team_index)
@@ -286,6 +436,7 @@ func _team_sheet()->void:
 		var b:=K.btn(line,nick+"   ›","Информация об участнике: "+nick,_goto_player.bind(team_index,row,m),"CupTeamPlayer_"+str(i),K.FG,K.PANEL,19,0,true)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		K.txt(line,M.role(ui,row),17,K.MID,false,false,158)
+		_level(line,M.elo(row))
 		K.txt(line,"ELO  "+M.elo(row),17,K.MID,true,false,115,HORIZONTAL_ALIGNMENT_RIGHT)
 		b.set_meta("recorded_person_id",M.label(row.get("id"),""))
 
@@ -298,7 +449,12 @@ func _player_sheet()->void:
 	var metrics:=K.row(content,9)
 	for m in [["ELO",M.elo(player)],["K / D / A",M.kda(player)],["HS",M.num(player,"headshots")],["ADR",M.adr(player)],["RTG",M.rtg(player)]]:
 		var c:=K.column(K.margin(K.panel(metrics,K.PANEL,K.EDGE),12,12),5)
-		K.txt(c,m[0],16,K.MUTED,true);K.txt(c,m[1],25,K.FG,true)
+		K.txt(c,m[0],16,K.MUTED,true)
+		if m[0]=="ELO":
+			var values:=K.row(c,8)
+			_level(values,m[1])
+			K.txt(values,m[1],25,K.FG,true)
+		else:K.txt(c,m[1],25,K.FG,true)
 	var reason:=K.txt(content,"Связь с действующим профилем не подтверждена. Здесь только сохранённая статистика.",17,K.MUTED)
 	reason.name="CupArchiveNote"
 	reason.clip_text=false;reason.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING

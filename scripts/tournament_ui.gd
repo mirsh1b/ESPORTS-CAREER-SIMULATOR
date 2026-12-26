@@ -152,7 +152,9 @@ static func _studio_entry(event: Dictionary,tier: String,origin: String,s: Dicti
 			var active: Dictionary=in_progress.slots.get(id,{}) if saved.is_empty() else {}
 			var recipe:=saved if not saved.is_empty() else active
 			var status: String="live" if not active.is_empty() else ("technical" if bool(saved.get("forfeit",false)) else ("done" if not saved.is_empty() else ("unconfirmed" if str(slot.get("state","")) in ["VOID","DONE"] else "next")))
-			e.series.append(StudioData.match_row(id,str(phase[code]),int(slot.get("day",0)),int(slot.get("best_of",1)),str(slot.get("a","")),str(slot.get("b","")),status,recipe,Dates.clock_text(int(slot.get("minute",1080))),["","QF","SF","FINAL"].find(code)))
+			var match_view:Dictionary=StudioData.match_row(id,str(phase[code]),int(slot.get("day",0)),int(slot.get("best_of",1)),str(slot.get("a","")),str(slot.get("b","")),status,recipe,Dates.clock_text(int(slot.get("minute",1080))),["","QF","SF","FINAL"].find(code))
+			match_view["feeds"]=slot.get("from",[]).duplicate()
+			e.series.append(match_view)
 		for q in event.get("qualifiers",[]):
 			if not q is Dictionary: continue
 			var id:=str(q.get("id",""))

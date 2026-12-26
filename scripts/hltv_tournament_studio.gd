@@ -1,5 +1,8 @@
 extends "res://scripts/hltv_tournament_studio/controls.gd"
 
+const CompactCup=preload("res://scripts/tournament_ui/compact/skin.gd")
+const CompactLanes=preload("res://scripts/tournament_ui/compact/bracket_lanes.gd")
+
 func setup(owner_ui: Control, data: Array[Dictionary], day: int, mode: int, navigation: Callable, change_mode: Callable) -> void:
 	ui = owner_ui
 	events = data
@@ -630,13 +633,13 @@ func _filtered_stage(e: Dictionary,stage: String) -> Array:
 			result.append(m)
 	return result
 
-func _match_tile(p: Control,m: Dictionary) -> void:
+func _match_tile(p: Control,m: Dictionary) -> Button:
 	var id:=str(m.id)
 	var active:=id==current_match
 	var tip:="%s — %s  ·  %s  ·  %s %s  ·  %s"%[_team_label(m.a),_team_label(m.b),m.format,m.date,m.time,F.STATUS[m.status][0]]
 	var tile:=Kit.btn(p,tip,0,0,0,0,_select_match.bind(id),Kit.SELECTED if active else SURFACE,BLUE if active else EDGE,8)
 	tile.name=("Game_"+id).validate_node_name()
-	tile.custom_minimum_size.y=102
+	tile.custom_minimum_size.y=103
 	var margin:=_m(tile,11,5)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var box:=_v(margin,2)
@@ -652,47 +655,39 @@ func _match_tile(p: Control,m: Dictionary) -> void:
 		var row:=_team_row(box,str(m[key]))
 		_lbl(row,points,18,MINT if won else INK,true)
 	pass_clicks(margin)
+	return tile
 
 func _bracket(p: Control,e: Dictionary) -> void:
 	if e.source.has("invite_ranks"):
-		var direct: Array=e.source.direct
+		var direct: Array=e.source.get("direct",[])
 		var names := []
-		for tag in direct: names.append("#%d %s"%[e.source.invite_ranks[tag],F.team_name(tag)])
+		for tag in direct:
+			if e.source.invite_ranks.has(tag): names.append("#%d %s"%[e.source.invite_ranks[tag],F.team_name(tag)])
+			else: names.append(F.team_name(tag))
 		if names.is_empty():
 			_para(p,"Открытый отбор  ·  Все восемь победителей BO1 выходят в сетку.",15,SKY)
 		else:
-			_para(p,"Инвайты  ·  "+"   /   ".join(names)+"     •     Ещё %d мест — лучшим по рейтингу на %s среди победителей BO1 без инвайта."%[8-direct.size(),Dates.date_text(int(e.source.qualifier_day)-1)],15,SKY)
+			_para(p,"Инвайты  ·  "+"   /   ".join(names)+"     •     Ещё %d мест — лучшим по рейтингу на %s среди победителей BO1 без инвайта."%[8-direct.size(),Dates.date_text(int(e.source.get("qualifier_day",0))-1)],15,SKY)
 	var stages: Array=[]
 	for stage in ["1/4 финала","Полуфинал","Финал"]:
 		var matches:=_filtered_stage(e,stage)
 		if not matches.is_empty(): stages.append(matches)
 	if stages.size()<2 and not e.qualifiers.is_empty(): stages.push_front(e.qualifiers)
-	var rounds:=split(p,1050 if stages.size()==3 else 720,0)
+	# Draw only the actual advancing sides. Groups/qualifiers never imply a winner feed.
+	var rounds:=CompactLanes.new()
+	p.add_child(rounds)
 	rounds.name="TournamentRounds"
 	for i in stages.size():
-		var matches: Array=stages[i]
-		var first: Dictionary=matches.front()
-		if i>0:
-			var connector:=_m(rounds,0,0)
-			connector.add_theme_constant_override("margin_top",40)
-			var link:=BracketLinks.new()
-			connector.add_child(link)
-			link.pairings=matches.size()
-			link.modulate.a=1.0 if stages[i-1].size()==2*matches.size() else 0.0
-			connector.visible=not rounds.vertical
-			rounds.resized.connect(func(): connector.visible=not rounds.vertical)
-		var col:=_v(rounds,0)
-		_wide(col)
-		var heading:=_h(col,6)
-		heading.custom_minimum_size.y=40
-		_wide(_lbl(heading,str(first.stage),21,GOLD if first.stage=="Финал" else INK,true,true))
-		_lbl(heading,str(first.format),15,MUTED,true)
-		for m in matches:
-			var cell:=_v(col,0)
-			cell.size_flags_vertical=Control.SIZE_EXPAND_FILL
-			cell.alignment=BoxContainer.ALIGNMENT_CENTER
-			cell.custom_minimum_size.y=109
-			_match_tile(cell,m)
+		var matches:Array=stages[i]
+		var first:Dictionary=matches.front()
+		var title:String={"1/4 финала":"Четвертьфиналы","Полуфинал":"Полуфиналы"}.get(str(first.stage),str(first.stage))
+		var lane:=rounds.stage(CompactCup.round_title(p,title,str(first.format),GOLD if first.stage=="Финал" else BLUE))
+		for j in matches.size():
+			var m:Dictionary=matches[j]
+			var sources:Array=m.get("feeds",[])
+			if e.tier=="AM" and m.stage=="Финал":
+				sources=[str(e.id)+"-open-0",str(e.id)+"-open-1"]
+			rounds.game(lane,_match_tile(p,m),str(m.id),sources)
 	_selected_series(p,e,_match(e))
 
 func _selected_series(p: Control,e: Dictionary,m: Dictionary) -> void:

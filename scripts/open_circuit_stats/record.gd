@@ -59,7 +59,10 @@ static func registered_profile(c:Dictionary,e:Dictionary,t:int,id:String)->Dicti
 	for j in all.size():
 		if j!=t and list(at(all,j).get("roster")).has(id):return {}
 	if id=="you":
-		if registration.get("key")!="player" or dict(c.get("faceit_accounts")).get("active","main")!="main":return {}
+		var accounts:=dict(c.get("faceit_accounts"))
+		var main:=dict(dict(accounts.get("own")).get("main"))
+		if registration.get("key")!="player" or accounts.get("active")!="main" or main.is_empty():return {}
+		if main.get("account_uid","faceit_you_main")!="faceit_you_main" or main.get("owner","you")!="you" or main.get("locked",false):return {}
 	elif not id.trim_prefix("npc_").is_valid_int():return {}
 	var profile:=World.profile(c,id)
 	if profile.get("id")!=id or profile.has("retired_day") or profile.get("retired",false) or profile.get("faceit_no_account",false) or profile.get("is_alias",false) or profile.get("account_buyer",false):return {}

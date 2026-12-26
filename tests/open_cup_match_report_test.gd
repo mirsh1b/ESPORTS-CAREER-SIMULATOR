@@ -136,6 +136,8 @@ func _run()->void:
 	if not ok(report.visible and report.map_index==1,"Утрачена выбранная карта"):return
 	if not await press(report,"CupPlayer_1_1",true):return
 	if not ok(report.route=="player" and report.player.id!=event.teams[3].roster[0] and M.num(report.player,"headshots")=="—","Одноимённый участник/HS"):return
+	var note:=report.find_child("CupArchiveNote",true,false) as Label
+	if not ok(note!=null and note.is_visible_in_tree() and note.size.y>=44 and report.size.x<=1040,"Архивное пояснение не помещается"):return
 	await snap("archive-1920")
 	if not await press(report,"CupReportBack"):return
 	if not ok(report.map_index==1 and report.gui_get_focus_owner().name=="CupPlayer_1_1","Фокус и карта не вернулись"):return

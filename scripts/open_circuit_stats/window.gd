@@ -26,6 +26,7 @@ var narrow:=false
 var unknown_side:=-1
 var dimmer:ColorRect
 var return_to:WeakRef
+var receipt_map:=""
 
 func setup(owner_ui,e:Dictionary,fixture:Dictionary,index:int,team_only:int=-1)->void:
 	ui=owner_ui;event=e;played=fixture;map_index=index
@@ -69,7 +70,8 @@ func _compact()->bool:
 func _fit()->void:
 	var a:Vector2=ui.get_viewport().get_visible_rect().size
 	var width:=maxi(320,int(a.x)-48) if narrow else mini(1820,maxi(320,int(a.x)-64))
-	var h:=720 if route=="match" else (570 if route=="team" else 475)
+	if route!="match":width=mini(width,1180 if route=="team" else 1040)
+	var h:=720 if route=="match" else (526 if route=="team" else 408)
 	if route=="match" and narrow:h=1060
 	# A short legacy sheet does not reserve space for a full ten-player scoreboard.
 	if route=="match":
@@ -90,7 +92,7 @@ func _back()->void:
 	if is_queued_for_deletion():return
 	if not stack.is_empty():
 		var prev:Dictionary=stack.pop_back()
-		route=prev.page;team_index=prev.team;unknown_side=prev.unknown;player=prev.player;map_index=prev.map
+		route=prev.page;team_index=prev.team;unknown_side=prev.unknown;player=prev.player;receipt_map=prev.receipt;map_index=prev.map
 		_render();_fit();_restore(prev.focus,prev.scroll);return
 	hide();queue_free()
 	if return_to!=null:
@@ -98,7 +100,7 @@ func _back()->void:
 		if is_instance_valid(f) and f.is_visible_in_tree():f.grab_focus.call_deferred()
 func _bookmark()->void:
 	var f:=gui_get_focus_owner()
-	stack.append({"page":route,"team":team_index,"unknown":unknown_side,"player":player,"map":map_index,"focus":str(f.name) if f!=null else "","scroll":scroll.scroll_vertical})
+	stack.append({"page":route,"team":team_index,"unknown":unknown_side,"player":player,"receipt":receipt_map,"map":map_index,"focus":str(f.name) if f!=null else "","scroll":scroll.scroll_vertical})
 func _restore(id:String,y:int)->void:
 	scroll.set_deferred("scroll_vertical",y)
 	var node:=shell.find_child(id,true,false) as Control if not id.is_empty() else null
@@ -129,7 +131,7 @@ func _goto_player(t:int,row:Dictionary,m:Dictionary)->void:
 			q.tree_exited.connect(_resume.bind(bookmark),CONNECT_ONE_SHOT|CONNECT_DEFERRED)
 		else:_resume(bookmark)
 		return
-	_bookmark();team_index=t;player=row;route="player";_render();_fit();back.grab_focus.call_deferred()
+	_bookmark();team_index=t;player=row;receipt_map=M.label(m.get("map"),"");route="player";_render();_fit();back.grab_focus.call_deferred()
 func _resume(origin:String)->void:
 	if not is_inside_tree() or is_queued_for_deletion() or not is_instance_valid(ui):return
 	show();_fit();_restore(origin,scroll.scroll_vertical)
@@ -292,10 +294,12 @@ func _player_sheet()->void:
 	K.txt(hero,"АРХИВНЫЙ УЧАСТНИК",17,K.GOLD,true)
 	K.txt(hero,M.label(player.get("name"),"Имя не сохранилось"),39,K.FG,true,true)
 	K.txt(hero,(_team_title(unknown_side) if unknown_side>=0 else M.team_name(event,team_index))+"   /   "+M.role(ui,player),20,K.MID)
-	K.txt(content,"На момент матча",23,K.FG,true)
+	K.txt(content,"На момент матча"+("   /   "+receipt_map if not receipt_map.is_empty() else ""),23,K.FG,true)
 	var metrics:=K.row(content,9)
 	for m in [["ELO",M.elo(player)],["K / D / A",M.kda(player)],["HS",M.num(player,"headshots")],["ADR",M.adr(player)],["RTG",M.rtg(player)]]:
 		var c:=K.column(K.margin(K.panel(metrics,K.PANEL,K.EDGE),12,12),5)
 		K.txt(c,m[0],16,K.MUTED,true);K.txt(c,m[1],25,K.FG,true)
-	var reason:=K.txt(content,"Ссылка на действующий профиль не подтверждена. Здесь только сохранённые данные участника.",17,K.MUTED)
-	reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var reason:=K.txt(content,"Связь с действующим профилем не подтверждена. Здесь только сохранённая статистика.",17,K.MUTED)
+	reason.name="CupArchiveNote"
+	reason.clip_text=false;reason.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	reason.custom_minimum_size.y=44;reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

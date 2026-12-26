@@ -61,6 +61,9 @@ func _initialize() -> void:
 		for mode in range(3):
 			for size in [0,1,7,67,1495]:
 				_assert_order(_roster(size,seed,mode),seed)
+	# More than 8192 people may accumulate in a long-lived social world.
+	# Exercise the exact signed key range and both truncated-Elo extremes.
+	for mode in [0,1,2]: _assert_order(_roster(9001,219,mode),616+mode)
 	var legacy:=_roster(73,219,0)
 	legacy[16]={"id":"old/import","elo":"1001"}
 	legacy["duplicate"]={"id":legacy[legacy.keys()[0]]["id"],"elo":legacy[legacy.keys()[0]]["elo"]}

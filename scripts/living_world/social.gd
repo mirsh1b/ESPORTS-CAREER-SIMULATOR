@@ -35,7 +35,9 @@ static func _social_order_legacy(by_id: Dictionary) -> Array:
 static func _social_order(by_id: Dictionary) -> Array:
 	var size:=by_id.size()
 	if size<2: return by_id.values()
-	if size>8192: return _social_order_legacy(by_id)
+	# Even at the signed 32-bit array-slot bound, (1e9+1)*size
+	# fits in signed 64 bits. Large retired populations use the same path.
+	if size>2147483647: return _social_order_legacy(by_id)
 	var ids:=by_id.keys()
 	for id in ids:
 		if not id is String: return _social_order_legacy(by_id)
@@ -196,7 +198,7 @@ static func recruit_for_cup(c: Dictionary,start: int,shortfall: int,rookie: bool
 		free.append(p)
 	_form_mixes(s,free,start-1,_rng("mix-cup/%d"%start),c,shortfall)
 
-static func _form_mixes(s: Dictionary,free: Array,day: int,rng: RandomNumberGenerator,c: Dictionary,attempts: int) -> void:
+static func _form_mixes(s: Dictionary,free: Array,day: int,rng: RandomNumberGenerator,c: Dictionary,attempts: int,cache_scores: bool=true) -> void:
 	for attempt in range(attempts):
 		if s["mixes"].size() >= MAX_MIXES or free.size() < 5:
 			break
@@ -207,10 +209,25 @@ static func _form_mixes(s: Dictionary,free: Array,day: int,rng: RandomNumberGene
 		var authority := {}
 		for candidate in candidates:
 			authority[candidate["id"]] = Respect.score(c,candidate,0)
-		candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			var av := float(rel.get(a["id"], 0)) * 100.0 - absf(float(a["elo"]) - float(captain["elo"])) + float(authority[a["id"]])*3.0
-			var bv := float(rel.get(b["id"], 0)) * 100.0 - absf(float(b["elo"]) - float(captain["elo"])) + float(authority[b["id"]])*3.0
-			return av > bv)
+		# Scores and role qualifications cannot change during this synchronous
+		# selection. Keep the original comparator, including equal scores;
+		# ambiguous legacy IDs must keep the original per-row evaluation.
+		var base: Dictionary={}
+		var cached:=cache_scores
+		if cached:
+			for candidate in candidates:
+				var key: Variant=candidate["id"]
+				if not key is String or base.has(key):
+					cached=false
+					break
+				base[key]=float(rel.get(key,0))*100.0-absf(float(candidate["elo"])-float(captain["elo"]))+float(authority[key])*3.0
+		if cached:
+			candidates.sort_custom(func(a: Dictionary,b: Dictionary) -> bool: return float(base[a["id"]])>float(base[b["id"]]))
+		else:
+			candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				var av := float(rel.get(a["id"], 0)) * 100.0 - absf(float(a["elo"]) - float(captain["elo"])) + float(authority[a["id"]])*3.0
+				var bv := float(rel.get(b["id"], 0)) * 100.0 - absf(float(b["elo"]) - float(captain["elo"])) + float(authority[b["id"]])*3.0
+				return av > bv)
 		if candidates.size() < 4:
 			continue
 		# Preserve social/ELO ranking, but prefer covering an unfilled
@@ -218,15 +235,22 @@ static func _form_mixes(s: Dictionary,free: Array,day: int,rng: RandomNumberGene
 		var covered: Dictionary={}
 		var captain_role:=ClubRoles.preferred(captain)
 		if not captain_role.is_empty(): covered[captain_role]=true
+		var bonuses: Dictionary={}
+		if cached:
+			for candidate in candidates:
+				var scores: Dictionary={}
+				for role in Roles.ROLES:
+					if not covered.has(role): scores[role]=ClubRoles.recruitment_bonus(candidate,role)
+				bonuses[candidate["id"]]=scores
 		for slot in range(4):
 			var pick:=0
 			var best_value: float=-INF
 			for i in range(candidates.size()):
 				var candidate: Dictionary=candidates[i]
-				var value:=float(rel.get(candidate["id"],0))*100.0-absf(float(candidate["elo"])-float(captain["elo"]))+float(authority[candidate["id"]])*3.0
+				var value:=float(base[candidate["id"]]) if cached else float(rel.get(candidate["id"],0))*100.0-absf(float(candidate["elo"])-float(captain["elo"]))+float(authority[candidate["id"]])*3.0
 				var fit:=0.0
 				for role in Roles.ROLES:
-					if not covered.has(role): fit=maxf(fit,ClubRoles.recruitment_bonus(candidate,role))
+					if not covered.has(role): fit=maxf(fit,float(bonuses[candidate["id"]][role]) if cached else ClubRoles.recruitment_bonus(candidate,role))
 				value+=fit
 				if value>best_value:
 					best_value=value

@@ -4,6 +4,7 @@ extends SceneTree
 const Cups=preload("res://scripts/tournaments.gd")
 const Ranking=preload("res://scripts/hltv_teams/heritage/ranking.gd")
 const TrophyView=preload("res://scripts/hltv_teams/heritage/trophy_view.gd")
+const K=preload("res://scripts/hltv_teams/kit.gd")
 const TEAM="VRS001"
 var game:Control
 var board:Ranking
@@ -40,6 +41,11 @@ func snap(name:String)->void:
 	var frame:=root.get_texture().get_image()
 	if not check(frame!=null and not frame.is_empty(),"Нет кадра из Godot"):return
 	check(frame.save_png(out.path_join(name+".png"))==OK,"Не удалось записать кадр")
+func _label_font(parent:Node,caption:String,font:Font)->bool:
+	for item in parent.find_children("*","Label",true,false):
+		var label:=item as Label
+		if label.text==caption and label.get_theme_font("font")==font:return true
+	return false
 func _cup(edition:int,start:int)->Dictionary:
 	var a:=TEAM;var b:="VRS007";var c:="AUR"
 	var fin:={"final":true,"day":start+3,"a":a,"b":b,"a_maps":2,"b_maps":0,"winner":a,"maps":[{"map":"MIRAGE","a":13,"b":8},{"map":"NUKE","a":13,"b":9}]}
@@ -92,10 +98,17 @@ func _run()->void:
 	var day_before:=int(career.day)
 	game.get("browser_shell").call("open_site","scene")
 	await frames()
+	if not out.is_empty():
+		await wait_node(game,"HLTVNav_CLUBS");await frames(8);await snap("teams-1920")
 	if not await click(game,"HLTVNav_CLUBS"):return
 	board=await wait_node(game,"HLTVTeamsDirectory") as Ranking
 	if not check(board!=null,"Нет настоящего каталога HLTV"):return
 	if not await click(board,"HLTVSceneTeam_"+TEAM):return
+	if not check(board.left.get_rect().end.x<=board.right.position.x and board.left.size.x>board.right.size.x,"Таблица должна быть слева, досье справа"):return
+	if not check(_label_font(board.left,"Рейтинг клубов",K.BOLD) and _label_font(board.right,"Основной состав",K.BOLD),"Заголовок не использует общий HLTV Inter Bold"):return
+	var next_page:=board.find_child("HLTVSceneNext",true,false) as Button
+	var club_link:=board.find_child("HLTVSceneClub_"+TEAM,true,false) as Button
+	if not check(next_page!=null and next_page.find_next_valid_focus()==club_link,"После таблицы Tab должен переходить к карточке клуба"):return
 	print("HERITAGE STAGE: menu → saved career → HLTV → ranking → selected club")
 	var search:=board.find_child("HLTVSceneSearch",true,false) as LineEdit
 	search.text="несуществующий-клуб";search.text_changed.emit(search.text);search.text_submitted.emit(search.text)
@@ -127,6 +140,7 @@ func _run()->void:
 	var hall:=game.get_node_or_null("HLTVClubTitlesDialog") as Window
 	if not check(is_instance_valid(hall) and hall.visible and hall.get_meta("title_keys").size()==3,"Неверный архив"):return
 	if not check(hall.size==Vector2i(game.get_viewport_rect().size),"Зал не закрывает всю логическую область: %s / %s"%[hall.size,game.get_viewport_rect().size]):return
+	if not check(_label_font(hall,"Выигранные турниры",K.BOLD),"У архива трофеев нештатный шрифт"):return
 	var oldest:=hall.find_child("HLTVClubTitle_2",true,false) as Button
 	if not check(oldest!=null and str(oldest.get_meta("display_tier",""))=="T1","Старый t1 отображён как неизвестный"):return
 	var orbit:=await wait_node(hall,"HLTVTrophyOrbit") as TrophyView
@@ -179,7 +193,7 @@ func _run()->void:
 			await snap("ranking-1050-initial")
 		if not await click(board,"HLTVSceneTeam_"+TEAM):return
 		await snap("ranking-%d"%size_px.x)
-		if size_px==Vector2i(1050,900) and not check(board.stacked_layout,"Не проверена узкая раскладка"):return
+		if size_px==Vector2i(1050,900) and not check(board.stacked_layout and board.left.get_rect().end.y<=board.right.position.y,"В узкой раскладке досье должно быть под таблицей"):return
 		if not await click(board,"HLTVPreviewTrophies_"+TEAM):return
 		hall=game.get_node_or_null("HLTVClubTitlesDialog")
 		await frames(5);await snap("trophies-%d"%size_px.x)

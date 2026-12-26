@@ -1,10 +1,9 @@
 extends RefCounted
 ## Artwork coordinates are local to each flexible section, not a replacement for the game's UI scale.
 const K=preload("res://scripts/hltv_teams/kit.gd")
-const BODY=preload("res://assets/ui/title_arena/fonts/manrope/Manrope_400Regular.ttf")
-const BOLD=preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
-const DISPLAY=preload("res://assets/hltv_heritage/fonts/cormorant/CormorantGaramond_700Bold.ttf")
-const NUM=preload("res://assets/hltv_heritage/fonts/bodoni/BodoniModa_400Regular.ttf")
+# The shared HLTV kit owns the same Inter resources as Teams, Statistics and Results.
+const BODY=K.REG
+const BOLD=K.BOLD
 const BG:=Color("#0a111c")
 const SIDE:=Color("#111d2d")
 const INK:=Color("#e8eff8")
@@ -60,10 +59,16 @@ func _init(parent:Control,reference:Vector2,actual:Vector2)->void:
 	host=parent
 	design=reference
 	factor=actual/reference
-	font_factor=clampf(minf(factor.x,factor.y),0.75,1.55)
+	# Match the site's logical text sizes even when browser chrome compresses the artwork.
+	# A genuinely narrow or short section can still reduce them, without scaling up on roomy screens.
+	font_factor=clampf(minf(factor.x,1.15*factor.y),0.80,1.0)
 	if parent.is_inside_tree():
-		var ratio:=parent.get_screen_transform().get_scale().abs()
-		raster_scale=clampf(minf(ratio.x,ratio.y),.5,2.0)
+		# The native X11/Windows screen transform may be identity under canvas_items.
+		# Measure canvas pixels, including the host's stretch for the embedded trophy window.
+		var window:=parent.get_window()
+		var ratio:=window.get_stretch_transform().get_scale().abs()
+		if window.is_embedded():ratio*=parent.get_tree().root.get_stretch_transform().get_scale().abs()
+		raster_scale=clampf(minf(ratio.x,ratio.y),0.4,2.0)
 func pos(x:float,y:float)->Vector2:return (Vector2(x,y)*factor).round()
 func dims(w:float,h:float)->Vector2:return (Vector2(w,h)*factor).round().max(Vector2.ZERO)
 func set_rect(c:Control,x:float,y:float,w:float,h:float)->void:
@@ -73,8 +78,9 @@ func px(value:float)->int:
 	var logical:=maxi(11,roundi(value*font_factor))
 	# At 720p the unchanged global 2133×1200 canvas gives tiny technical labels.
 	# Raise only the local reading floor, not the scale or the design layout.
-	if raster_scale<.73 and value<=25:
-		var floor_px:=9.8 if value<=14 else (11.1 if value<=18 else 12.1)
+	if raster_scale<.73:
+		var floor_px:=11.0 if value<=14 else (13.0 if value<=18 else 15.0)
+		if value>25:floor_px=minf(27.0,value*0.64)
 		logical=maxi(logical,ceili(floor_px/raster_scale))
 	return logical
 func block(x:float,y:float,w:float,h:float,color:Color,border:Color=CLEAR,r:int=0)->Panel:
@@ -83,10 +89,16 @@ func block(x:float,y:float,w:float,h:float,color:Color,border:Color=CLEAR,r:int=
 	return b
 func line(x:float,y:float,w:float,color:Color=RULE)->void:block(x,y,w,maxf(1.0,1.0/factor.y),color)
 func txt(v:String,x:float,y:float,w:float,h:float,f:float=17,color:Color=INK,font:Font=BODY,align:HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT)->Label:
-	var l:=K.txt(host,v,0,0,1,1,px(f),color,false,align)
-	l.add_theme_font_override("font",font)
+	var l:=K.txt(host,v,0,0,1,1,px(f),color,font==BOLD,align)
 	set_rect(l,x,y,w,h)
 	return l
+# Only variable-length names shrink; don't reduce the whole table for one long club.
+func fit_name(label:Label,minimum:float)->void:
+	var font:=label.get_theme_font("font")
+	var current:=label.get_theme_font_size("font_size")
+	var measured:=font.get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,current).x
+	if measured>label.size.x and measured>0:
+		label.add_theme_font_size_override("font_size",clampi(floori(current*label.size.x/measured),mini(px(minimum),current),current))
 func pic(tex:Texture2D,x:float,y:float,w:float,h:float,cover:bool=false)->TextureRect:
 	var t:=K.pic(host,tex,0,0,1,1)
 	if cover:t.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED

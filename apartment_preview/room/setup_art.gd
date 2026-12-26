@@ -11,7 +11,8 @@ const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
 const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("9e80fc"),Color("7dffea")]
 const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Tournament.SIZE,Vector2(.697,.3920625)]
-const CENTER:=Vector3(.302,1.094,1.075)
+const STARTER_CENTER:=Vector3(.04+Mount.STARTER_DEPTH,1.006,1.075)
+const PRO_CENTER:=Vector3(.302,1.094,1.075)
 
 static func read(n:Node) -> Dictionary:
 	while n:
@@ -23,7 +24,7 @@ static func trim(level:int) -> String:
 	return "setup_rgb" if level==3 else "enamel"
 
 static func anchor(node:Node3D,lv:int) -> Dictionary:
-	var center:=CENTER
+	var center:=STARTER_CENTER if lv==1 else PRO_CENTER
 	var size:Vector2=SIZES[lv]
 	if lv==2:
 		var p:=Tournament.P
@@ -37,7 +38,8 @@ static func screen(d,lv:int) -> void:
 		Tournament.screen(d)
 		return
 	var size:Vector2=SIZES[lv]
-	var p:=Vector3(0,CENTER.y,CENTER.x-.04)
+	var center:=STARTER_CENTER if lv==1 else PRO_CENTER
+	var p:=Vector3(0,center.y,center.x-.04)
 	var width:=size.x
 	var height:=size.y
 	Mount.primary(d,p,size,lv)

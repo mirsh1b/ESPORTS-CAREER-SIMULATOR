@@ -681,11 +681,12 @@ func _mouse() -> void:
 func _speakers() -> void:
 	for side in [-1,1]:
 		var origin := Vector3(float(side)*.303,TABLE,.166)
-		var beige := Color("a39f8e")
+		var starter:bool=gear.get("desk")==1
+		var face:=Color("2a292c") if starter else Color("a39f8e")
 		push(origin,Basis(UP,-.13*side))
-		box(Vector3(0,.078,0),Vector3(.087,.156,.096),"plastic",Color("959180"),.007)
-		box(Vector3(0,.077,.0475),Vector3(.083,.147,.009),"plastic",beige,.003)
-		panel(Vector3(0,.077,.05216),RIGHT*.074,-UP*.137,"hardware",WHITE,
+		box(Vector3(0,.078,0),Vector3(.087,.156,.096),"plastic",CHARCOAL if starter else Color("959180"),.007)
+		box(Vector3(0,.077,.0475),Vector3(.083,.147,.009),"plastic",face,.003)
+		panel(Vector3(0,.077,.05216),RIGHT*.074,-UP*.137,"hardware",face if starter else WHITE,
 			_casing(718 if side<0 else 1140,469,410,747))
 		_speaker_voice(.0948,.0302,side)
 		if side < 0:
@@ -923,11 +924,11 @@ func _headset() -> void:
 
 func _headset_body(starter:bool) -> void:
 	var black := Color("2a2928")
-	var silver := Color("cb202c") if starter else Color("888782")
+	var trim := Color("cb202c") if starter else Color("888782")
 	for side in [-1,1]:
 		var x: float = .076*side
 		var center := Vector3(x,.043,.041)
-		if starter:ring(center+RIGHT*.019*side,RIGHT,.033,.003,"metal",silver,32,8)
+		if starter:ring(center+RIGHT*.019*side,RIGHT,.033,.003,"metal",trim,32,8)
 		ellipsoid(center,Vector3(.024,.043,.039),"plastic",black,18,11)
 		cylinder(center-RIGHT*.018*side,center+RIGHT*.018*side,.036,"rubber",Color("4f4f4c"),24)
 		ring(center-RIGHT*.016*side,RIGHT,.027,.0098,"rubber",Color("303131"),24,8)
@@ -940,9 +941,16 @@ func _headset_body(starter:bool) -> void:
 			var t := center+Vector3(-.0228*side,y,z)
 			cylinder(t-RIGHT*.00091*side,t+RIGHT*.00031*side,.00039,
 				"paper",Color("696b60"),5)
-		cylinder(center+RIGHT*.018*side,center+RIGHT*.026*side,.0265,"plastic",Color("55544f"),24,.019)
-		cylinder(center+RIGHT*.026*side,center+RIGHT*.027*side,.011,"iron",silver,18)
-		box(Vector3(.086*side,.042,-.008),Vector3(.012,.016,.047),"metal",silver,.002)
+		cylinder(center+RIGHT*.018*side,center+RIGHT*.026*side,.0265,"plastic",black if starter else Color("55544f"),24,.019)
+		if starter:
+			# The slashes follow the outside of each cup.
+			for i in 3:
+				var c:=center+Vector3(.0264*side,0.,(i-1)*.006)
+				var axis:=Vector3(0,.009,.004)
+				cylinder(c-axis,c+axis,.0012,"enamel",trim,6)
+		else:
+			cylinder(center+RIGHT*.026*side,center+RIGHT*.027*side,.011,"iron",trim,18)
+		box(Vector3(.086*side,.042,-.008),Vector3(.012,.016,.047),"metal",trim,.002)
 		box(Vector3(.086*side,.042,-.032),Vector3(.017,.033,.022),"plastic",black,.003)
 	for j in 2:
 		var points := PackedVector3Array()
@@ -955,6 +963,10 @@ func _headset_body(starter:bool) -> void:
 		var ang := PI*(.166+.668*float(i)/14)
 		band.append(Vector3(.086*cos(ang),.042,-.032-.075*sin(ang)))
 	tube(band,.009,"rubber",black,9,1,1.52)
+	if starter:
+		for i in band.size()-1:
+			var edge:=UP*.0136
+			cylinder(band[i]+edge,band[i].lerp(band[i+1],.62)+edge,.0007,"enamel",trim,5)
 	tube([Vector3(-.097,.045,.043),Vector3(-.092,.048,.095),Vector3(-.046,.043,.132),
 		Vector3(-.007,.036,.133)],.0024,"plastic",Color("4c4c49"),7,4)
 	ellipsoid(Vector3(-.006,.036,.133),Vector3(.013,.007,.008),"rubber",black,12,7)

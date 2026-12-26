@@ -6,9 +6,13 @@ const FRAME:=Color("171e2b")
 const ALLOY:=Color("616976")
 const RUBBER:=Color("222738")
 const SIDE_HEIGHT:=[0.,.464,.527,.598]
+const STARTER_DEPTH:=.303
+
+static func bezel(lv:int) -> float:
+	return .014 if lv==1 else .0075-.0015*lv
 
 static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
-	var edge:=.014 if lv==1 else .0075-.0015*lv
+	var edge:=bezel(lv)
 	d.box(p-F*.009,Vector3(w+edge*2.,h+edge*2.,.017),"metal",FRAME,.003)
 	d.box(p-F*.026,Vector3(w*.67,h*.68,.024),"plastic",FRAME,.011)
 	d.box(p-F*.047,Vector3(.108,.108,.023),"metal",ALLOY,.005)
@@ -28,17 +32,22 @@ static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
 
 static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	chassis(d,p,size.x,size.y,lv)
-	var foot:=Vector3(0,.762,.127)
+	var foot:=Vector3(0,.762,p.z-.135)
 	if lv==1:
 		d.box(foot,Vector3(.218,.014,.15),"metal",FRAME,.005)
+		# Recessed carry grip on the low tournament-style stand.
+		var grip:=p+Vector3(0,size.y*.5+bezel(lv),-.012)
+		d.tube([grip+Vector3(-.042,0,0),grip+Vector3(-.04,.013,0),
+			grip+Vector3(.04,.013,0),grip+Vector3(.042,0,0)],.004,"rubber",FRAME,10)
 	else:
 		for s:float in [-1.,1.]:
 			var end:=foot+Vector3(.17*s,0,.139)
 			d.tube([foot,end],.008,"metal",ALLOY,8)
 			d.cylinder(end-U*.006,end+U*.005,.011,"rubber",RUBBER,12)
 			d.tube([foot,foot+Vector3(s*.078,0,-.092)],.008,"metal",ALLOY,8)
-	d.box(foot+U*.164,Vector3(.04,.332,.043),"metal",FRAME,.006)
-	d.box(foot+U*.21+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
+	var rise:=p.y-foot.y
+	d.box(foot+U*(rise*.5-.002),Vector3(.04,rise,.043),"metal",FRAME,.006)
+	d.box(foot+U*(rise-.122)+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
 	d.cylinder(p-F*.143,p-F*.056,.026,"metal",FRAME,20)
 	d.tube([p-F*.033+R*.064,p-F*.11+R*.053,foot+U*.058+R*.02,foot-F*.081+U*.005],.003,"rubber",FRAME,7,5)
 	var light:=OmniLight3D.new()
@@ -54,7 +63,11 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	var h:float=SIDE_HEIGHT[lv]
 	var w:=h*9./16.
 	var turn:=Basis(U,.48)
-	var center:=Vector3(-half_width-.018,1.104,.255)-turn.x*w*.5
+	# Measure the gap from the outside of both bezels, including the angled panel.
+	var starter:bool=d.gear.get("monitor")==1
+	var gap:=bezel(1)+bezel(lv)*turn.x.x+.006 if starter else .018
+	var y:=maxf(1.104,.857+h*.5+bezel(lv)) if starter else 1.104
+	var center:=Vector3(-half_width-gap,y,STARTER_DEPTH if starter else .255)-turn.x*w*.5
 	var mount:=center-turn.z*.077
 	var base:=Vector3(-.368,.768,.047)
 	var elbow:=Vector3(-.539,1.043,.125)

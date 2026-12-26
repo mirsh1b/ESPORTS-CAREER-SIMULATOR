@@ -14,7 +14,7 @@ const Form = preload("res://scripts/player_form.gd")
 const Ranked = preload("res://scripts/ranked_match_model.gd")
 const RoundV4 = preload("res://scripts/faceit_round_model.gd")
 const Positions = preload("res://scripts/ct_positions.gd")
-var use_live_cpp_phases := OS.get_environment("NR_LIVE_CPP_PHASE_BANK")=="1"
+var use_live_cpp_phases := PhaseBank.requested(OS.get_name(),OS.get_environment("NR_LIVE_CPP_PHASE_BANK"))
 var _phase_bank := PackedFloat64Array()
 var pair_factors := PackedFloat64Array()
 var phase_cache: Array[Dictionary] = []
@@ -260,6 +260,9 @@ static func _current_round_valid(trace: PackedFloat64Array,ct: int,model: int=1,
 	return false
 
 func prepare_input(sim,ct:int,tactic:String,enemy:String,emergency:bool,captain:Array,site:String) -> PackedFloat64Array:
+	# A malformed ABI header would be rejected by the native validator. Reject
+	# it before caching phase rows: tactic=-1 can otherwise alias a valid key.
+	if ct not in [0,1] or tactic not in TACTICS or enemy not in TACTICS or captain.size()!=2: return PackedFloat64Array()
 	if not sim.match_constants_enabled or not sim.round_terms_enabled or not sim.power_cache_enabled or sim.round_balance_model not in [1,2,3,4,5,Perf.LOW_VARIANCE_VERSION,Form.COMBAT_BALANCE_VERSION] or Ranked.VERSION!=3 or RoundV4.VERSION!=4: return PackedFloat64Array()
 	return _input(sim,ct,tactic,enemy,emergency,captain,site)
 

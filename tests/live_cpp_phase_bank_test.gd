@@ -4,12 +4,15 @@ const Live = preload("res://scripts/live_faceit.gd")
 const Match = preload("res://scripts/match_simulator.gd")
 const Bridge = preload("res://scripts/native_faceit_round.gd")
 const Bank = preload("res://scripts/native_live_phase_bank.gd")
+const Codec = preload("res://scripts/career_save_codec.gd")
+const PHASE_SETTING := "NR_LIVE_CPP_PHASE_BANK"
 var checks:=0
 var failures:=0
 var packets:=0
 var games:=0
 var played:=0
 var native_played:=0
+var restore_checks:=0
 
 func _initialize() -> void: call_deferred("_run")
 
@@ -147,7 +150,143 @@ func _worker_path() -> void:
 	check(int(counts.get("groups",0))==4 and int(counts.get("round_calls",0))==20,"cooperative shard actually processed all 20 rounds")
 	print("LIVE_PHASE_WORKER ",JSON.stringify(counts))
 
+func _switches() -> void:
+	check(Bank.requested("Linux",""),"Linux selected by default after native parity qualification")
+	check(not Bank.requested("Windows","") and not Bank.requested("macOS",""),"unqualified platforms remain opt-in")
+	for platform in ["Linux","Windows","macOS"]:
+		check(not Bank.requested(platform,"0") and Bank.requested(platform,"1"),"explicit overrides retain their meaning")
+	check(not Bank.requested("Linux","invalid"),"unknown setting fails closed")
+
+func _bad_header() -> void:
+	var sim:=Live._start_engine(room(23))
+	var baseline:=Bridge.new()
+	baseline.use_live_cpp_phases=false
+	var probe:=Bridge.new()
+	probe.use_live_cpp_phases=true
+	for ct in [-1,2]:
+		check(probe.prepare_input(sim,ct,"FAST","DEFAULT",false,[0.3,0.6],"A").is_empty(),"invalid CT header rejected")
+	check(probe.prepare_input(sim,0,"UNKNOWN","DEFAULT",false,[0.3,0.6],"B").is_empty(),"unknown tactic cannot alias a valid cache key")
+	check(probe.prepare_input(sim,1,"FAST","UNKNOWN",false,[0.3,0.6],"A").is_empty(),"unknown enemy tactic rejected")
+	check(probe.prepare_input(sim,1,"FAST","DEFAULT",false,[0.3],"A").is_empty(),"wrong captain field count rejected")
+	check(probe.static_rows.is_empty() and probe._phase_bank.is_empty(),"malformed header did not mutate phase caches")
+	for ct in range(2):
+		var expected:=baseline.prepare_input(sim,ct,"FAST","DEFAULT",false,[0.3,0.6],"B")
+		var actual:=probe.prepare_input(sim,ct,"FAST","DEFAULT",false,[0.3,0.6],"B")
+		check(actual.size()==934 and actual.to_byte_array()==expected.to_byte_array(),"valid ABI unaffected by rejected header")
+	check(probe._phase_bank.size()==Bank.WORDS,"valid request actually used phase bank")
+
+func _state_bytes(sim: Match) -> PackedByteArray:
+	# Compare the private state that subsequent real rounds read as well as
+	# the full public ledger, deterministic chat, chemistry and rating evidence.
+	return var_to_bytes([sim.result,sim.players,sim.rng.state,sim.score,sim.morale,sim.cohesion,sim.loss_streak,sim.finished,sim.starts_ct,sim.decider_team,sim.pair_opportunities,sim.pair_trades,sim.pair_assists,sim.grief_plan,sim.private_ac_events])
+
+func _restore_setting(had: bool, prior: String) -> void:
+	if had: OS.set_environment(PHASE_SETTING,prior)
+	else: OS.unset_environment(PHASE_SETTING)
+
+func _default_route() -> void:
+	# Exercise the real implicit Bridge creation in play_round, without
+	# forcing the per-instance diagnostic flag used by the A/B fixtures.
+	var frozen:=room(19)
+	var had:=OS.has_environment(PHASE_SETTING)
+	var prior:=OS.get_environment(PHASE_SETTING)
+	OS.set_environment(PHASE_SETTING,"0")
+	var a:=Live._start_engine(frozen)
+	a.play_round()
+	OS.unset_environment(PHASE_SETTING)
+	var b:=Live._start_engine(frozen)
+	b.play_round()
+	var eligible:=OS.get_name()=="Linux"
+	check(a._native_round._phase_bank.is_empty(),"explicit 0 keeps the ordinary native phase preparation")
+	check((b._native_round._phase_bank.size()==Bank.WORDS)==eligible,"actual default route matches the qualified platform")
+	check(a.native_round_count==1 and b.native_round_count==1 and _state_bytes(a)==_state_bytes(b),"actual default/opt-out round state and RNG identical")
+	_restore_setting(had,prior)
+
+func _restore_disk_rooms() -> void:
+	# The stored room metadata, not a simulator object or unpublished cache,
+	# is the production save format. A codec roundtrip feeds the actual LIVE
+	# engine restore and crosses both halftime rules on its next rounds.
+	var rooms: Array=[]
+	for score_version in [Match.ScoreRules.LEGACY,Match.ScoreRules.MR12,Match.ScoreRules.CURRENT]:
+		var frozen:=room(26+score_version,6+score_version%2)
+		frozen["lobby"]["overtime_rules_version"]=score_version
+		frozen["rounds"]=Match.ScoreRules.half(score_version)-1
+		rooms.append(frozen)
+	var path:="user://native_phase_restore_%d.json"%Time.get_ticks_usec()
+	var text:=JSON.stringify({"player_name":"Phase QA","elo":650,"live_faceit":{"active":rooms}},"",true,true)
+	var written:=Codec.write_text(path,text)
+	check(written,"real career codec wrote temporary fixture")
+	var decoded:=Codec.read_dictionary(path) if written else {}
+	check(written and Codec.read_text(path)==text,"real career codec read the exact serialized text")
+	if FileAccess.file_exists(path): DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var active: Variant=decoded.get("live_faceit",{}).get("active")
+	if not active is Array or active.size()!=3:
+		check(false,"restore fixture contains three active rooms")
+		return
+	var frozen_bytes:=var_to_bytes(active)
+	var had:=OS.has_environment(PHASE_SETTING)
+	var prior:=OS.get_environment(PHASE_SETTING)
+	for saved_room in active:
+		OS.set_environment(PHASE_SETTING,"0")
+		var left:=Live.new()
+		var a:=left.engine(saved_room)
+		OS.set_environment(PHASE_SETTING,"1")
+		var right:=Live.new()
+		var b:=right.engine(saved_room)
+		var initial:=int(saved_room["rounds"])
+		check(a.result["rounds"].size()==initial and b.result["rounds"].size()==initial,"no round invented during codec-backed restore")
+		check(_state_bytes(a)==_state_bytes(b),"saved room replays identically from cold caches")
+		check(a.native_round_count==initial and b.native_round_count==initial,"every restored round used native CPU")
+		check(a._native_round._phase_bank.is_empty() and b._native_round._phase_bank.size()==Bank.WORDS,"cold path exercised flag off/on")
+		check(is_same(right.engine(saved_room),b),"repeated LIVE access cannot replay an active room")
+		for step in range(2):
+			check(var_to_bytes(a.play_round())==var_to_bytes(b.play_round()),"same next trace across halftime")
+			check(_state_bytes(a)==_state_bytes(b),"same restored RNG and mutable settlement state")
+		check(var_to_bytes(active)==frozen_bytes,"codec-owned saved rooms remain immutable")
+		restore_checks+=1
+	_restore_setting(had,prior)
+	print("LIVE_PHASE_RESTORE ",JSON.stringify({"rooms":restore_checks,"versions":[1,2,3],"codec_roundtrip":true}))
+
+func _reuse_engine() -> void:
+	var a:=Live._start_engine(room(28))
+	var bank:=Bridge.new()
+	bank.use_live_cpp_phases=true
+	a._native_round=bank
+	a.play_round()
+	var held:=bank._phase_bank
+	check(held.size()==Bank.WORDS,"first map filled the phase bank")
+	var next:=room(29)
+	a.start_match({},next["lobby"]["map"],next["seed"],next["lobby"])
+	check(bank._phase_bank.is_empty() and bank.phase_cache.is_empty(),"reusing the engine clears every phase")
+	var b:=Live._start_engine(next)
+	var baseline:=Bridge.new()
+	baseline.use_live_cpp_phases=false
+	b._native_round=baseline
+	check(var_to_bytes(a.play_round())==var_to_bytes(b.play_round()) and _state_bytes(a)==_state_bytes(b),"reused engine matches fresh engine including RNG")
+	check(held.size()==Bank.WORDS and bank._phase_bank.size()==Bank.WORDS and held.to_byte_array()!=bank._phase_bank.to_byte_array(),"old immutable bank retained and new match recomputed")
+
+func _fallback() -> void:
+	check(not Bridge.available() and not ClassDB.class_exists(&"NRNativeCoreV1"),"disabled native really absent")
+	var frozen:=room(17)
+	var a:=Live._start_engine(frozen)
+	var b:=Live._start_engine(frozen)
+	var probe:=Bridge.new()
+	probe.use_live_cpp_phases=true
+	check(Bank.build(b).is_empty(),"missing native capability returns the ordinary path")
+	a._native_round=Bridge.new()
+	a._native_round.use_live_cpp_phases=false
+	b._native_round=probe
+	for step in range(4):
+		check(var_to_bytes(a.play_round())==var_to_bytes(b.play_round()) and _state_bytes(a)==_state_bytes(b),"native-disabled script round and RNG unchanged")
+	check(a.native_round_count==0 and b.native_round_count==0 and probe._phase_bank.is_empty(),"fallback never pretends that native executed")
+	print("LIVE_PHASE_FALLBACK ",JSON.stringify({"checks":checks,"failures":failures,"script_rounds":4}))
+	quit(1 if failures else 0)
+
 func _run() -> void:
+	_switches()
+	if OS.get_environment("NR_DISABLE_NATIVE")=="1":
+		_fallback()
+		return
 	if not ClassDB.class_exists(&"NRNativeCoreV1") or not Bridge.available():
 		printerr("Native core and real native round payload required")
 		quit(2)
@@ -160,17 +299,21 @@ func _run() -> void:
 	bad[42]=NAN
 	check(ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",60,bad).is_empty(),"malformed numeric packet")
 	check(ClassDB.class_call_static(&"NRNativeCoreV1",&"compute",60,PackedFloat64Array([1])).is_empty(),"bad length")
+	_default_route()
+	_bad_header()
 	for n in range(10): _packet_grid(n)
 	print("PHASE PACKET ",packets," immutable-plus-dynamic round packets; ",failures," failures")
 	for n in range(16): _actual_map(n)
 	await _worker_path()
+	_restore_disk_rooms()
+	_reuse_engine()
 	var legacy:=Live._start_engine(room(0,5))
 	check(Bank.build(legacy).is_empty(),"historical unsupported room stays in script")
 	var h:=room(0)
 	h["lobby"]["ours"][0]["id"]="you"
 	var human:=Live._start_engine(h)
 	check(Bank.build(human).is_empty(),"human context excluded")
-	print("LIVE_PHASE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"full_native_games":games,"rounds":played,"native_rounds":native_played,"packets":packets,"packet_words":934}))
+	print("LIVE_PHASE_RESULT ",JSON.stringify({"checks":checks,"failures":failures,"full_native_games":games,"rounds":played,"native_rounds":native_played,"packets":packets,"packet_words":934,"restore_rooms":restore_checks}))
 	quit(1 if failures else 0)
 
 func _bench() -> void:

@@ -79,3 +79,10 @@
 - CUDA: двумерная сетка вычисления направленных вероятностей DM; опционально `NR_CUDA_OVERLAP_AUX=1` переносит передачу pinned RNG на отдельный поток CUDA с явной зависимостью event перед боевым ядром. Это ограниченное перекрытие передачи и подготовки, не полноценный конвейер нескольких матчевых волн. Оба потока дренируются при ошибке.
 
 Новые экспериментальные маршруты выключены по умолчанию. Сборку и сравнительные тесты не запускали; до включения необходимы точное сравнение статистики, RNG, прогрессии, академии и истории с прежним путём, включая CPU fallback, а также реальные замеры на целевом железе. Не считать эти изменения подтверждённым ускорением.
+
+
+### LIVE phase bank rollout
+
+The CPU LIVE phase bank is enabled by default on qualified Linux builds only. `NR_LIVE_CPP_PHASE_BANK=0` keeps the original lazy GDScript phase preparation; an explicit `1` enables the diagnostic path on Windows and other supported builds. Do not enable the Windows default before exact Windows native regression and representative timing have passed on the pinned engine/compiler. The mode still requires an owned, autonomous, ten-player V6/V7 roster, the known rule versions, compatible native core output and CPU mode. It is not enabled for human, legacy or CUDA contexts. No combat probabilities, random draws, persisted state or result format are changed.
+
+`tests/live_cpp_phase_bank_test.gd` verifies native packet bytes, chronological events, player state, RNG, native round count, cooperative results, codec-backed cold LIVE restore and halftime for all three score rules, engine reuse, opt-out and malformed header behavior. It is included in `tools/run_native_checks.py` for ordinary native, forced scalar and native-disabled modes. The manual `Native core validation` workflow can select `runner=windows` (or `both`) and `scope=phase-bank` to execute only the bounded native auto/scalar/fallback plus the cooperative cold-restore gates; the default full suite is unchanged. These bounded checks are not a calendar simulation or a substitute for the representative 5- and 10-year quality gates.

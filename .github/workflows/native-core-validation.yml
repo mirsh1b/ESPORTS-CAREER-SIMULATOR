@@ -1,5 +1,11 @@
 name: Native core validation
 on:
+  # One narrowly requested Windows parity gate on the exact workflow edit.
+  # Ordinary pushes (including later unrelated main commits) are unchanged.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/native-core-validation.yml'
   workflow_dispatch:
     inputs:
       runner:
@@ -7,6 +13,11 @@ on:
         type: choice
         default: both
         options: [cloud, windows, both]
+      scope:
+        description: 'full = existing native suite, phase-bank = bounded LIVE parity and cold restore'
+        type: choice
+        default: full
+        options: [full, phase-bank]
 
 concurrency:
   # Keep the latest ordinary push waiting while the running validation finishes.
@@ -15,10 +26,13 @@ concurrency:
 
 jobs:
   exact-native:
+    # The marker prevents a future unrelated edit of this workflow from
+    # scheduling another automatic run. Manual dispatch stays available.
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[phase-bank-windows-gate]')) }}
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
+        target: ${{ fromJSON(github.event_name == 'push' && '["windows"]' || github.repository_id == '1488523740' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && (inputs.runner == 'both' && '["cloud","windows"]' || inputs.runner == 'windows' && '["windows"]') || '["cloud"]') }}
     runs-on: ${{ matrix.target == 'windows' && 'windows-2022' || 'ubuntu-latest' }}
     timeout-minutes: 30
     defaults:
@@ -57,10 +71,12 @@ jobs:
       - name: Exact game-native and fallback regression
         run: |
           set -euo pipefail
+          scope_args=()
+          if [[ "${{ github.event_name }}" == push || "${{ inputs.scope }}" == phase-bank ]]; then scope_args+=(--phase-bank-only); fi
           if [[ "$RUNNER_OS" == Windows ]]; then
-            python tools/run_native_checks.py --godot "$RUNNER_TEMP/nr-engine/Godot_v4.8-stable_win64_console.exe"
+            python tools/run_native_checks.py --godot "$RUNNER_TEMP/nr-engine/Godot_v4.8-stable_win64_console.exe" "${scope_args[@]}"
           else
-            python3 tools/run_native_checks.py --godot "$(command -v godot)"
+            python3 tools/run_native_checks.py --godot "$(command -v godot)" "${scope_args[@]}"
           fi
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: always()

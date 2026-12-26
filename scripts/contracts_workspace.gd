@@ -3,6 +3,7 @@ extends VBoxContainer
 ## The browser still owns time, the page scroller and action boundaries.
 ## Keep route keys used by mail, tournament links and profile Back. Only
 ## materialize the selected tab instead of six hidden section trees.
+const Desk=preload("res://scripts/contracts_desk/visual.gd")
 const K=preload("res://scripts/contracts_kit.gd")
 const D=preload("res://scripts/cyber_design.gd")
 const Five=preload("res://scripts/contracts_lineup.gd")
@@ -31,17 +32,24 @@ var history_index: int
 func setup(host) -> void:
 	ui=host
 	size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	add_theme_constant_override("separation",6)
+	add_theme_constant_override("separation",10)
 	current=str(ui.get_meta("cyber_career_tab","DYNAMICS"))
 	if not current in C.TABS: current="DYNAMICS"
-	var header:=D.row(self,D.width(ui)>=1260,14)
-	var label:=D.Portal.heading(header,"Контракты",true)
-	label.custom_minimum_size.y=44
-	label.add_theme_font_size_override("font_size",27)
+	var header:=D.row(self,D.width(ui)>=920,14)
+	var title:=Desk.label(header,"Контракты",33,Desk.Text,true)
+	title.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	title.name="ContractsDeskHeading"
+	title.clip_text=false
+	title.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	title.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	bar=C.tabs(ui,header,current,_select)
 	bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	for child in bar.get_children():
+		if child is Button:
+			if D.width(ui)<1150:child.icon=null
+			Desk.tab(child,str(child.get_meta("career_tab",""))==current,true)
 	body=D.column(self)
-	body.add_theme_constant_override("separation",6)
+	body.add_theme_constant_override("separation",10)
 	_render()
 
 func _select(key: String) -> void:
@@ -50,7 +58,7 @@ func _select(key: String) -> void:
 	current=key
 	ui.set_meta("cyber_career_tab",key)
 	for b in bar.get_children():
-		if b is Button: K.tab_color(b,str(b.get_meta("career_tab",""))==key)
+		if b is Button: Desk.tab(b,str(b.get_meta("career_tab",""))==key,true)
 	if changed: _render()
 	K.top(ui)
 
@@ -70,6 +78,7 @@ func _view_index() -> int:
 	return clampi(int(ui.get_meta("CareerDynamicsViews",0)),0,VIEWS.size()-1)
 
 func _render() -> void:
+	var focus:=Desk.focused_key(body)
 	K.clear(body)
 	amateur=null
 	inbox=null
@@ -97,6 +106,7 @@ func _render() -> void:
 		"HISTORY": _history(s)
 		"MUSEUM": C.museum_panel(ui,body)
 	revision=_revision()
+	if not focus.is_empty(): Desk.restore_focus.call_deferred(body,focus,"CareerDynamicsViewsTab"+str(_view_index()))
 
 func _identity(s: Dictionary,offers: Array) -> void:
 	var c: Dictionary=ui.career
@@ -105,43 +115,46 @@ func _identity(s: Dictionary,offers: Array) -> void:
 	var pro:=not deal.is_empty()
 	var active_trial:=not trial.is_empty() and not bool(trial.get("offer",false))
 	var tag:=str(deal.get("tag",trial.get("tag","")))
-	var identity:=D.Portal.hero_body(body,["INFERNO","ANUBIS","NUKE","MIRAGE","ANCIENT","DUST2"][C.TABS.find(current)],12)
+	var identity:=Desk.passport(body)
 	identity.name="ContractIdentity"
-	var bar:=D.row(identity,D.width(ui)>=820,14)
-	var badge:=D.row(bar,true,12)
-	badge.size_flags_stretch_ratio=1.6
-	if not tag.is_empty():
-		badge.add_child(C.Art.view(C.Art.logo(tag),Vector2(48,48)))
+	var ribbon:=D.row(identity,D.width(ui)>=820,18)
+	var badge:=D.row(ribbon,true,14)
+	badge.size_flags_stretch_ratio=1.45
+	var portrait:Texture2D=D.Portal.portrait(ui,"you")
+	if portrait==null and not tag.is_empty(): portrait=C.Art.logo(tag)
+	if portrait!=null:
+		var face:=D.Portal.picture(badge,portrait,57,57,false)
+		face.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	else:
-		var avatar:=D.Portal.Kit.icon(badge,"shield",0,0,39,K.SKY)
-		avatar.custom_minimum_size=Vector2(39,39)
-		avatar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var shield:=D.Portal.Kit.icon(badge,"shield",0,0,44,Desk.Ice)
+		shield.custom_minimum_size=Vector2(44,44)
+		shield.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var info:=D.column(badge)
 	info.add_theme_constant_override("separation",1)
 	var status:="Свободный агент"
-	if pro: status=Names.club_display_name(tag)+"   ·   "+str(deal.get("tier",""))+("   ·   Запас" if int(s.bench_since)>0 else "   ·   Основа")
-	elif active_trial: status="Просмотр   ·   "+Names.club_display_name(tag)
-	elif P.AmateurRoster.active(c): status="Микс   ·   "+str(s.amateur.get("name",""))
-	K.cell(ui,info,str(c.get("player_name","Игрок")),-1,K.INK,true,HORIZONTAL_ALIGNMENT_LEFT,21)
-	K.cell(ui,info,status,-1,K.TEAL if pro else K.SKY,true,HORIZONTAL_ALIGNMENT_LEFT,15)
-	if not load("res://scripts/team_scrims.gd").key(ui.career).is_empty():
-		K.button(ui,bar,"Праки  ›",Callable(ui,"_open_career_page").bind("SCRIMS"))
-	var stats:=D.row(bar,true,20)
-	stats.size_flags_stretch_ratio=2.5
-	var entries:=[["Дата",Dates.date_text(int(c.day)),K.INK],["Баланс",K.cash(int(s.balance)),K.TEAL]]
-	if pro: entries.append(["До конца договора","%d дн."%maxi(0,int(deal.end)-int(c.day)),K.GOLD])
-	else: entries.append(["Предложения",str(offers.size()+s.invitations.size()),K.GOLD])
-	for item in entries:
-		var col:=D.column(stats)
-		col.add_theme_constant_override("separation",1)
-		K.cell(ui,col,item[0],-1,K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT,14)
-		K.cell(ui,col,item[1],-1,item[2],true,HORIZONTAL_ALIGNMENT_RIGHT,17)
+	if pro: status=Names.club_display_name(tag)+"  ·  "+str(deal.get("tier",""))+("  ·  Запас" if int(s.bench_since)>0 else "  ·  Основа")
+	elif active_trial: status="Просмотр  ·  "+Names.club_display_name(tag)
+	elif P.AmateurRoster.active(c):status="Микс  ·  "+str(s.amateur.get("name",""))
+	Desk.label(info,str(c.get("player_name","Игрок")),25,Desk.Text,true,true)
+	Desk.label(info,status,16,Desk.Good if pro else Desk.Ice,true,true)
+	if not load("res://scripts/team_scrims.gd").key(c).is_empty():
+		var practice:=K.button(ui,badge,"Праки",Callable(ui,"_open_career_page").bind("SCRIMS"))
+		K.glyph(practice,"open")
+		Desk.action(practice,false,true)
+	var stats:=D.row(ribbon,true,16)
+	stats.size_flags_stretch_ratio=2.55
+	Desk.readout(stats,"Дата",Dates.date_text(int(c.day)),Desk.Text,21)
+	Desk.v_rule(stats)
+	Desk.readout(stats,"Баланс",K.cash(int(s.balance)),Desk.Good,24)
+	Desk.v_rule(stats)
+	if pro: Desk.readout(stats,"До конца договора","%d дн."%maxi(0,int(deal.end)-int(c.day)),Desk.Gold,22)
+	else: Desk.readout(stats,"Предложения",str(offers.size()+s.invitations.size()),Desk.Ice,22)
 
 func _link_requirement(c: Dictionary,offers: Array) -> void:
 	var member:=Links.pro_member(c,"you")
 	if not member and offers.is_empty(): return
 	if P.profile_link_ready(c): return
-	var row:=K.block(body,K.GOLD,6)
+	var row:=Desk.sheet(body,Color("#24282c"),8)
 	row.name="ProFaceitLinkRequirement"
 	var group: Variant=c.get("team_promotion",{})
 	var pending: Variant=group.get("offer",{}) if group is Dictionary else {}
@@ -151,8 +164,8 @@ func _link_requirement(c: Dictionary,offers: Array) -> void:
 	if member: message="Восстанови привязку FACEIT к LINK для официальных матчей и продления."
 	if accepted: message="Переход команды уже принят. Восстанови привязку FACEIT к LINK для оформления."
 	var align:=D.row(row,D.width(ui)>=620,8)
-	K.line(ui,align,message,K.GOLD,14,true,true)
-	K.button(ui,align,"Привязать FACEIT",Callable(ui,"_open_pro_link_setup"),true)
+	Desk.label(align,message,15,Desk.Gold,false,true)
+	Desk.action(K.button(ui,align,"Привязать FACEIT",Callable(ui,"_open_pro_link_setup")),false)
 
 func _contracts(s: Dictionary,offers: Array) -> void:
 	var trial: Dictionary=s["trial"]
@@ -171,6 +184,8 @@ func _contracts(s: Dictionary,offers: Array) -> void:
 		b.name="CareerDynamicsViewsTab"+str(i)
 		b.custom_minimum_size.y=36
 		K.glyph(b,["paper","note","search","stats","market","coach"][i])
+		if D.width(ui)<1150:b.icon=null
+		Desk.tab(b,i==index)
 	var detail:=D.column(body)
 	match index:
 		0: _overview(detail,s,count)
@@ -196,47 +211,57 @@ func _overview(detail: Control,s: Dictionary,count: int) -> void:
 	var wide:=D.width(ui)>=850
 	var group:=D.row(detail,wide,12)
 	group.name="CareerDynamicsGroup"
-	var club:=K.block(group,K.SKY,12)
-	club.add_theme_constant_override("separation",10)
+	var club:=Desk.sheet(group,Desk.Surface,10 if D.width(ui)<1150 else 15)
+	if D.width(ui)<1150:club.add_theme_constant_override("separation",5)
+	club.get_parent().size_flags_stretch_ratio=1.48
 	club.name="CyberContract"
 	if deal.is_empty():
 		var own_team:=P.AmateurRoster.active(c)
 		var trial: Dictionary=s["trial"]
-		K.heading(ui,club,"Путь в клуб","shield")
-		var stats:="%d ELO    ·    %d матчей на основном FACEIT"%[int(Accounts.primary(c,"elo",0)),int(Accounts.primary(c,"matches",0))] if Accounts.has_account(c) else "Пока нет аккаунта FACEIT"
-		K.line(ui,club,stats,K.SKY,14,true,true)
+		Desk.heading(club,"Путь в клуб","shield")
+		Desk.rule(club)
+		if Accounts.has_account(c):
+			Desk.figures(club,[["ELO основного FACEIT",str(int(Accounts.primary(c,"elo",0))),Desk.Ice],["Матчи на аккаунте",str(int(Accounts.primary(c,"matches",0))),Desk.Text]],2)
+		else: Desk.label(club,"Пока нет аккаунта FACEIT",18,Desk.Muted,false,true)
 		if not trial.is_empty() and not bool(trial.get("offer",false)):
-			K.line(ui,club,"Просмотр в %s   ·   %d из 3 карт   ·   до %s"%[Names.club_display_name(str(trial["tag"])),int(trial.get("games",0)),Dates.date_text(int(trial["expires"]))],K.GOLD,14,true,true)
-		if count>0: K.button(ui,club,"Открыть предложения  ·  %d"%count,_all_offers,true)
-		K.line(ui,club,"В составе «%s»"%str(s["amateur"].get("name","")) if own_team else "Собери команду из друзей FACEIT или найди микс, которому не хватает пятого.",K.DIM,14,false,true)
-		var actions:=K.flow(club)
-		K.button(ui,actions,"Моя пятёрка" if own_team else "Собрать команду",_open_amateur.bind("TEAM"),true)
-		if own_team: K.button(ui,actions,"Кубок",_open_amateur.bind("CUP"))
-		else: K.button(ui,actions,"Подать заявку",_open_amateur.bind("MIX"))
-		K.button(ui,actions,"Условия клубов",_view.bind(2))
+			Desk.field(club,"Просмотр",Names.club_display_name(str(trial["tag"])),Desk.Gold)
+			Desk.field(club,"Карты / срок","%d из 3  ·  до %s"%[int(trial.get("games",0)),Dates.date_text(int(trial["expires"]))])
+		Desk.rule(club)
+		Desk.label(club,"В составе «%s»"%str(s["amateur"].get("name","")) if own_team else "Собери команду из друзей FACEIT или найди микс, которому нужен пятый игрок.",16,Desk.Muted,false,true)
+		var actions:=K.flow(club,8)
+		if count>0: Desk.action(K.button(ui,actions,"Предложения  ·  %d"%count,_all_offers),true)
+		Desk.action(K.button(ui,actions,"Моя пятёрка" if own_team else "Собрать команду",_open_amateur.bind("TEAM")),count==0)
+		if own_team: Desk.action(K.button(ui,actions,"Кубок",_open_amateur.bind("CUP")))
+		else: Desk.action(K.button(ui,actions,"Подать заявку",_open_amateur.bind("MIX")))
+		Desk.action(K.button(ui,actions,"Условия клубов",_view.bind(2)),false,true)
 	else:
 		var tag:=str(deal["tag"])
 		var day:=int(c["day"])
 		var benched:=int(s["bench_since"])>0
-		var nav:=K.flow(club)
-		K.button(ui,nav,"Клуб",Callable(ui,"_open_club_page").bind(tag))
-		K.button(ui,nav,"Мой состав",Callable(ui,"_show_page").bind("ROSTER"))
-		K.button(ui,nav,"Состав и штаб",_view.bind(5))
+		C.contract(ui,club,deal,s,day)
+		Desk.rule(club)
+		var nav:=K.flow(club,7)
 		if benched:
-			K.button(ui,nav,"Тренировки",Callable(ui,"_show_page").bind("TRAINING"),true)
-			K.line(ui,club,"Запас. Верни 55 доверия тренировками или результатами FACEIT. Через 14 дней без восстановления клуб может расторгнуть договор.",K.GOLD,14,false,true)
+			Desk.action(K.button(ui,nav,"Тренировки",Callable(ui,"_show_page").bind("TRAINING")),true)
+			Desk.label(club,"Запас. Для возвращения нужно 55 доверия. Через 14 дней без восстановления клуб может расторгнуть договор.",15,Desk.Gold,false,true)
 		else:
-			K.button(ui,nav,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS"))
 			ui._career_button(nav,"PLAY OFFICIAL TEAM MAP","official","",true)
 			official=nav.get_child(-1) as Button
-			why=K.line(ui,club,"",K.GOLD,14,false,true)
+			official.name="ContractOfficialAction"
+			Desk.action(official,true)
+			why=Desk.label(club,"",15,Desk.Gold,false,true)
 			_update_action()
+			Desk.action(K.button(ui,nav,"Турниры",Callable(ui,"_show_page").bind("TOURNAMENTS")))
+		Desk.action(K.button(ui,nav,"Клуб",Callable(ui,"_open_club_page").bind(tag)))
+		Desk.action(K.button(ui,nav,"Мой состав",Callable(ui,"_show_page").bind("ROSTER")))
+		Desk.action(K.button(ui,nav,"Состав и штаб",_view.bind(5)))
 		if not s["loan"].is_empty():
-			K.line(ui,club,"В аренде из %s до %s"%[Names.club_display_name(str(s["loan"]["parent"]["tag"])),Dates.date_text(int(s["loan"]["end"]))],K.SKY,14,true,true)
+			Desk.field(club,"Аренда из "+Names.club_display_name(str(s["loan"]["parent"]["tag"])),"до "+Dates.date_text(int(s["loan"]["end"])),Desk.Ice)
 		elif day<int(deal["end"]) and int(deal["end"])-day<=14:
-			if int(s["confidence"])<55: K.line(ui,club,"Для продления нужно 55 доверия.",K.GOLD,14,false,true)
-			else: ui._career_button(club,"RENEW CONTRACT","renew")
-		C.contract(ui,club,deal,s,day)
+			if int(s["confidence"])<55: Desk.label(club,"Для продления нужно 55 доверия.",15,Desk.Gold,false,true)
+			else:
+				ui._career_button(nav,"RENEW CONTRACT","renew")
+				Desk.action(nav.get_child(-1) as Button,true)
 	ui._career_condition(D.column(group))
 	if deal.is_empty():
 		# Use the same primary account as the contract summary, even on an alt.
@@ -331,14 +356,14 @@ func _history(s: Dictionary) -> void:
 		var tab:=K.tab(ui,history_nav,"%s   ·   %d"%[HISTORY[index],log.size()],_pick_history.bind(index,0),index==history_index)
 		tab.name="CareerHistoryTab%d"%index
 		K.glyph(tab,["stats","clock","market"][index])
-	var rows:=K.block(pane)
+	var rows:=Desk.sheet(pane)
 	rows.name=["CareerResultsGroup","CareerTimelineGroup","CareerTransferHistoryGroup"][history_index]
 	var chunk:=K.page_size(ui,D.width(ui)<670)
 	var pages:=maxi(1,ceili(float(collection.size())/chunk))
 	var page:=clampi(int(ui.get_meta("career_log_page_"+str(history_index),0)),0,pages-1)
 	var controls:=D.row(rows,true)
 	var titles:=["Официальные карты и просмотры","Лента карьеры","Завершённые трансферы"]
-	K.line(ui,controls,"%s   ·   %d"%[titles[history_index],collection.size()],K.SKY,15,true,true)
+	Desk.label(controls,"%s   ·   %d"%[titles[history_index],collection.size()],20,Desk.Text,true,true)
 	if pages>1: K.pager(ui,controls,page,pages,_history_page)
 	if collection.is_empty():
 		K.line(ui,rows,["Здесь появятся карты просмотров и официальных встреч.","Здесь сохраняются события карьеры.","После перехода здесь появятся оба клуба и сумма сделки."][history_index],K.DIM,15,false,true)

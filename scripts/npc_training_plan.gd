@@ -4,6 +4,7 @@ const DMCoach = preload("res://scripts/dm_career.gd")
 const MOTIVATION_MEMO_DAYS := 4
 const MOTIVATION_MEMO_IDS := 4096
 static var _motivation_days: Dictionary = {}
+const _EMPTY_READ: Dictionary={}
 static func _roll(id: String,salt: String,count: int) -> int:
 	var x := (id+"/"+salt).hash() & 0xffffffff
 	x = ((x ^ (x >> 16))*0x45d9f3b) & 0xffffffff
@@ -11,54 +12,65 @@ static func _roll(id: String,salt: String,count: int) -> int:
 	return posmod(x ^ (x >> 16),count)
 
 static func state(p: Dictionary) -> Dictionary:
-	var s: Dictionary = p.get("adaptive_training",{}) if p.get("adaptive_training",{}) is Dictionary else {}
+	var raw: Variant=p.get("adaptive_training")
+	var s: Dictionary=raw if raw is Dictionary else {}
 	if not s.get("matches") is Array: s["matches"] = []
 	if not s.get("plan") is Dictionary: s["plan"] = {}
 	p["adaptive_training"] = s
 	return s
 
 static func current(p: Dictionary,day: int) -> Dictionary:
-	var s: Dictionary = p.get("adaptive_training",{}) if p.get("adaptive_training",{}) is Dictionary else {}
-	var v: Dictionary = s.get("plan",{}) if s.get("plan",{}) is Dictionary else {}
+	var raw: Variant=p.get("adaptive_training")
+	var s: Dictionary=raw if raw is Dictionary else _EMPTY_READ
+	var plan: Variant=s.get("plan")
+	var v: Dictionary=plan if plan is Dictionary else _EMPTY_READ
 	return v if day>=int(v.get("start",999999)) and day<int(v.get("until",0)) else {}
 
 static func observe(p: Dictionary,entry: Dictionary,day: int) -> void:
 	if day<1 or not entry.has("rating") or not entry.has("won") or int(entry.get("rounds",0))<12: return
 	var s := state(p)
 	var rows: Array = s["matches"]
-	var raw_recent: Variant=s.get("recent_matches",null)
-	var recent: Array=[]
-	if raw_recent is Array:
-		recent=raw_recent
-	else:
+	var raw_recent: Variant=s.get("recent_matches")
+	var raw_ids: Variant=s.get("match_ids")
+	var build_recent:=not raw_recent is Array
+	var build_ids:=not raw_ids is Dictionary
+	var recent: Array=[] if build_recent else raw_recent
+	var seen: Dictionary={} if build_ids else raw_ids
+	# Rebuild legacy indexes in a single pass in original history order.
+	if build_recent or build_ids:
 		for previous in rows:
-			if previous is Dictionary and int(previous.get("day",0))>=day-29 and int(previous.get("day",0))<=day:
-				recent.append(previous)
+			if not previous is Dictionary: continue
+			if build_recent:
+				var played:=int(previous.get("day",0))
+				if played>=day-29 and played<=day: recent.append(previous)
+			if build_ids:
+				var id:=str(previous.get("id",""))
+				if not id.is_empty() and id!="0": seen[id]=true
+		if build_ids: s["match_ids"]=seen
 	var match_id := str(entry.get("profile_match_id",""))
-	var seen: Dictionary
-	if not s.has("match_ids") or not s.get("match_ids") is Dictionary:
-		seen={}
-		for previous in rows:
-			if previous is Dictionary and not str(previous.get("id","")).is_empty() and str(previous.get("id",""))!="0":
-				seen[str(previous["id"])]=true
-		s["match_ids"]=seen
-	else:
-		seen=s["match_ids"]
 	if not match_id.is_empty() and match_id!="0" and seen.has(match_id): return
 	var match_row: Dictionary={"id":match_id,"day":day,"won":bool(entry["won"]),"rating":float(entry["rating"]),"k":int(entry.get("kills",0)),"d":int(entry.get("deaths",0)),"ow":int(entry.get("opening_win",0)),"ol":int(entry.get("opening_loss",0)),"opening_known":entry.has("opening_win") and entry.has("opening_loss")}
 	rows.append(match_row)
 	recent.append(match_row)
-	for i in range(recent.size()-1,-1,-1):
-		if int(recent[i].get("day",0))<day-29 or int(recent[i].get("day",0))>day:
-			recent.remove_at(i)
+	if not build_recent:
+		for i in range(recent.size()-2,-1,-1):
+			var played:=int(recent[i].get("day",0))
+			if played<day-29 or played>day: recent.remove_at(i)
 	s["recent_matches"]=recent
 	if str(p.get("id",""))=="you": DMCoach.observe(p,entry,day)
 	if not match_id.is_empty() and match_id!="0": seen[match_id]=true
 	s["new_matches"] = int(s.get("new_matches",0))+1
 	if rows.size()<5 or day<int(s.get("next_review",0)) or int(s["new_matches"])<5: return
-	var recent_window := recent.filter(func(r): return int(r["day"])>=day-21)
+	# Collect the exact same tail even for an unsorted legacy diary, then
+	# restore chronology before summing ratings in floating-point order.
+	var recent_window: Array=[]
+	for i in range(recent.size()-1,-1,-1):
+		var row: Dictionary=recent[i]
+		if int(row["day"])>=day-21:
+			recent_window.append(row)
+			if recent_window.size()==8: break
 	if recent_window.size()<5: return
-	recent_window = recent_window.slice(maxi(0,recent_window.size()-8))
+	recent_window.reverse()
 	var losses := 0
 	var rating := 0.0
 	var ow := 0

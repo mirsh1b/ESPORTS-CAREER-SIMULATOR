@@ -47,14 +47,31 @@ struct Fields {
     }
 };
 
-bool clear(Fields activity,Fields state,int64_t day,int64_t now){
-    const int64_t origin=(day-1)*1440;
-    if(now<origin || now>=origin+1440 || !activity.typed(Days,DICT) || !activity.typed(Weeks,DICT))return false;
+bool canonical_ledger(Fields activity){
+    if(!activity.typed(Days,DICT) || !activity.typed(Weeks,DICT))return false;
     auto canonical=activity.get(Calendar);
     if(!canonical || type(canonical)!=BOOL)return false;
     GDExtensionBool yes=0;
     to_type(BOOL)(&yes,const_cast<void*>(canonical));
-    if(!yes)return false;
+    return yes!=0;
+}
+
+bool canonical_form(Fields state,bool require_rest=false){
+    int64_t date;
+    if(state.get(Injury)||!state.typed(History,ARRAY)||!state.time(Schema,date)||date!=1)return false;
+    double strain;
+    auto raw=state.get(Strain);
+    if(!raw||type(raw)!=FLOAT||!get_number(raw,strain)||strain<0||strain>60)return false;
+    for(int i=Form;i<Count;++i){
+        double value;
+        if(!get_number(state.get(static_cast<Key>(i)),value)||(require_rest && i==Fatigue && value>=60))return false;
+    }
+    return true;
+}
+
+bool clear(Fields activity,Fields state,int64_t day,int64_t now){
+    const int64_t origin=(day-1)*1440;
+    if(now<origin || now>=origin+1440 || !canonical_ledger(activity))return false;
     int64_t start,end,date;
     if(!activity.time(Until,end,2147483648LL)||end>now)return false;
     if(!activity.time(CupCheck,start)||(now<=start && now+90>=start))return false;
@@ -65,15 +82,7 @@ bool clear(Fields activity,Fields state,int64_t day,int64_t now){
     if(date==day && (!activity.time(TrainingMinute,start,0) || (now-origin>=start && now-origin<start+30)))return false;
     if(!activity.time(SleepDay,date))return false;
     if(date==day && (!activity.time(SleepStart,start,origin)||!activity.time(SleepEnd,end,origin)||(now>=start && now<end)))return false;
-    if(state.get(Injury)||!state.typed(History,ARRAY)||!state.time(Schema,date)||date!=1)return false;
-    double strain;
-    auto raw=state.get(Strain);
-    if(!raw||type(raw)!=FLOAT||!get_number(raw,strain)||strain<0||strain>60)return false;
-    for(int i=Form;i<Count;++i){
-        double value;
-        if(!get_number(state.get(static_cast<Key>(i)),value)||(i==Fatigue && value>=60))return false;
-    }
-    return true;
+    return canonical_form(state,true);
 }
 
 void call(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr* args,

@@ -252,9 +252,9 @@ static func _online_batch(rows: Array,first: int,day: int,minute: int,inputs: _S
 static func _online(c: Dictionary,p: Dictionary,day: int,minute: int,inputs: _ScanInputs,answer: float) -> bool:
 	if (answer==0 or answer==1) and not p.is_read_only() and not p["condition"].is_read_only():
 		inputs.resolved+=1
-		# Club schedules never override a live match. Preserve the bench,
+		# Club and mix schedules never override a live match. Preserve the bench,
 		# tournament and half-open time rules from the original point query.
-		if answer==1 and inputs.fixtures!=null and p.career_life.get("club","")!="":
+		if answer==1 and inputs.fixtures!=null and (p.career_life.get("club","")!="" or p.career_life.get("mix","")!=""):
 			return Activity._pending_status(c,p,day,minute,false,false,inputs.fixtures).is_empty()
 		return answer==1
 	return _can_play(c,p,day,minute,inputs)
@@ -500,7 +500,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if code!=0:
 				person=c.faceit_players[absi(code)-1]
 				answer=1.0 if code>0 else 0.0
-				if code>0 and (inputs.fixtures==null or person.career_life.get("club","")=="") and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
+				if code>0 and (inputs.fixtures==null or (person.career_life.get("club","")=="" and person.career_life.get("mix","")=="")) and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
 					inputs.resolved+=1
 					if checked!=null: checked[owner_key]=person
 					continue

@@ -92,6 +92,21 @@ static func _can_skip_age_numeric(profile: Dictionary, data: Dictionary, day: in
 	# eager float(profile.skill). Unrecognized data must still run stock.
 	return _native_age_noop_available() and ClassDB.class_call_static(&"NRNativeCoreV1",&"age_numeric_noop_v1",profile,day)==true
 
+static func _npc_read_day(profile: Dictionary, data: Dictionary) -> int:
+	if profile.has("day") or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return 0
+	var day: Variant=data.get("age_day")
+	if day is int: return day
+	# JSON may restore a whole day as a float. Use it for the proof
+	# without changing its type in the save or accepting a fraction.
+	if day is float and day>=1.0 and day<=1000000.0 and day==floorf(day): return int(day)
+	return 0
+
+# Only for an immediate second read after ensure() within a single call.
+# The caller must not run practice or alter any development field in between.
+static func can_reuse_normalized_npc(profile: Dictionary, data: Dictionary) -> bool:
+	var day:=_npc_read_day(profile,data)
+	return day>0 and is_same(profile.get("development"),data) and _can_skip_age_numeric(profile,data,day)
+
 # Lazy migration keeps old save files, old tests and standalone lineups compatible.
 static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool = true, defer_sample: bool = false, daily_age_day: int = 0) -> Dictionary:
 	var raw: Variant=profile.get("development")
@@ -101,9 +116,8 @@ static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool
 		# single day. Prove the current numbers on each read, including after
 		# practice. Never share a verdict or the capability probe with workers.
 		var check_day:=daily_age_day
-		if check_day==0 and refresh_age and identity.is_empty() and not profile.has("day") and OS.get_thread_caller_id()==OS.get_main_thread_id():
-			var age_day: Variant=existing.get("age_day")
-			if age_day is int: check_day=age_day
+		if check_day==0 and refresh_age and identity.is_empty():
+			check_day=_npc_read_day(profile,existing)
 		var numeric_complete := check_day>0 and _can_skip_age_numeric(profile,existing,check_day)
 		if not numeric_complete:
 			var base := clampf(float(profile.get("skill",34.0)),0.0,100.0)
@@ -124,17 +138,23 @@ static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool
 		_age_schema(existing, profile, identity, numeric_complete)
 		_apply_reference_birth(existing,profile,identity)
 		ElitePotential.apply(existing,identity if not identity.is_empty() else str(profile.get("id","you")),MECHANICS+MENTAL,false,profile.has("debut_day") and not profile.has("generation_v2"))
-		_apply_scream_prime(profile,existing,identity)
+		var verified_npc := numeric_complete and identity.is_empty() and not profile.has("day")
+		if not verified_npc: _apply_scream_prime(profile,existing,identity)
 		if refresh_age and profile.has("day"):
 			_refresh_age(existing, int(profile["day"]))
 		_migrate_signature_progress(profile,existing,identity)
-		ProGame.ensure(profile,existing,identity)
-		profile["skill"] = overall(existing)
+		# V1 excludes the authored prime profile and verifies the current
+		# distribution version and canonical float XP in [0,1200].
+		if not verified_npc: ProGame.ensure(profile,existing,identity)
+		var current_ovr := overall(existing)
+		profile["skill"] = current_ovr
 		# A synchronous LIVE practice writes this exact date after the gain.
 		# Missing/legacy diaries must still be inserted before the practice
 		# ledger, preserving dictionary order as well as serialized values.
 		if not defer_sample or int(existing.get("history_version",0))!=1 or not existing.get("history_v1") is Array:
-			record_history(profile,int(profile.get("day",existing.get("age_day",1))))
+			var target_day := int(profile.get("day",existing.get("age_day",1)))
+			if not verified_npc or not _same_verified_sample(existing,target_day,current_ovr):
+				record_history(profile,target_day)
 		return existing
 	var base := clampf(float(profile.get("skill", 34.0)), 0.0, 100.0)
 	var id := identity if not identity.is_empty() else str(profile.get("id", "you"))
@@ -358,6 +378,19 @@ static func history_snapshot(data: Dictionary, day: int) -> Dictionary:
 			return {}
 		map_values[key] = clampf(float(map_value),0.0,100.0)
 	var current_ovr := snappedf(total / maxf(1.0,keys.size()),0.1)
+	return _history_sample(data,day,current_ovr,attribute_values,map_values)
+
+# Native proof establishes the exact shape and canonical float range of
+# both live blocks. Borrow them only for a full equality check, never for
+# storage. A changed field, late correction or migration still goes through
+# record_history with independent, ordered copies.
+static func _same_verified_sample(data: Dictionary, day: int, current_ovr: float) -> bool:
+	if NpcPages.packed(data) and day<=data[NpcPages.FIELD][-1].day[-1]: return false
+	var last: Variant=data["history_v1"][-1]
+	if not last is Dictionary or int(last.get("day",-1))!=day: return false
+	return last==_history_sample(data,day,current_ovr,data["attributes"],data["maps"])
+
+static func _history_sample(data: Dictionary, day: int, current_ovr: float, attribute_values: Dictionary, map_values: Dictionary) -> Dictionary:
 	var sample: Dictionary[String,Variant] = {
 		"day":maxi(1,day),
 		"ovr":current_ovr,

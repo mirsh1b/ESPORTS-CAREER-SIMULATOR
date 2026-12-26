@@ -34,6 +34,8 @@ bool starter_id(const std::u32string& name){
 struct Schedule {
     uint32_t seed;
     int day,category;
+    double ranked_interest,weekend;
+    bool marathon;
     bool chase,prior_chase,starter,special,off;
     int start,stop,overnight,lunch,dinner,duration;
     struct Span {
@@ -68,6 +70,9 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
     next.seed=h;
     next.day=day;
     next.category=kind;
+    next.ranked_interest=d[7];
+    next.weekend=d[9];
+    next.marathon=d[0]==3||d[0]==4;
     next.chase=chase;
     next.prior_chase=prior;
     next.starter=starter;
@@ -181,13 +186,20 @@ struct Eligibility {
         if(!text(key,name)||name.find(U"npc_alt_")==0 || !flag_off(account.get(p)))return -1;
         for(auto g:guards)if(has(g,const_cast<void*>(key)))return -1;
         auto career=dict(life_key.get(p));
-        if(!career || !empty_string(mix_key.get(career)) ||
+        if(!career ||
            retired_day.get(p) || !flag_off(retired.get(p)))return -1;
         int category_code=-1;
         if(!empty_string(club.get(career))){
             if(!division || dm || starter_id(name) || name==U"npc_900130")return -1;
             category_code=division->resolve(*this,p,career);
-            if(category_code<0)return -1;
+            if(category_code<0 || !empty_string(mix_key.get(career)))return -1;
+        }else if(!empty_string(mix_key.get(career))){
+            // An opt-in FACEIT scan also checks pending mix fixtures in script.
+            if(!division || !division->tiers || dm || division->staff.get(p) || !flag_off(streamer.get(p)))return -1;
+            auto raw=category.get(p);
+            std::u32string label;
+            if(raw&&!empty_string(raw)&&(!text(raw,label)||label==U"STREAMER"))return -1;
+            category_code=5;
         }
         if(auto job=occupation.get(p);job && !empty_string(job)){
             std::u32string title;
@@ -220,6 +232,19 @@ struct Eligibility {
         bool special=name==U"npc_900130";
         auto hours=schedule(h,day,category_code,chase,prior_chase,starter,special);
         if(!hours)return -1;
+        // A mix changes the play schedule, but not the school or work
+        // obligation. work_window uses category(p,true) and the actual
+        // mix chronotype. A SEMI_PRO day cannot be a casual DAY LEAVE.
+        if(category_code==5 && day%7<5 && !(day==1 && starter)){
+            int work_kind=kind(p,h);
+            if(work_kind<0)return -1;
+            int travel=15+15*personal(h,"commute-minutes",2);
+            if(work_kind==7 && minute>=480-travel && minute<900+travel)return 0;
+            if(work_kind==8){
+                int start=((chronotype(h,5,special)==2?12:8)+personal(h,"work-shift",3))*60;
+                if(minute>=start-travel && minute<start+480+travel)return 0;
+            }
+        }
         if(!hours->open(minute)){
             // Only DM allows a warm-up outside ranked hours. Personal
             // errands, work, days off and streamer commitments still win.

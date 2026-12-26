@@ -93,6 +93,42 @@ func admissions(day: int) -> void:
 		check(actual==expected,"volunteers "+str([day,minute]))
 	check(aim_checks>0 and streamers>0 and dm_checks>100,"admission coverage")
 
+func contested_duels() -> void:
+	var day:=223
+	var rows:=people(day)
+	var clubs:={"A":{"tier":0},"B":{"tier":1},"C":{"tier":2}}
+	var c:={"day":day,"club_market":{"clubs":clubs},"living_world":{"personal_clock_day":day}}
+	for i in rows.size():
+		var p: Dictionary=rows[i]
+		if i%2: p.career_life.club=clubs.keys()[i%3]
+		else: p.career_life.mix="Example"
+		if i%7==0: p.npc_activity.until=Queue.stamp(day,1120)
+		if i%5==0:
+			p.npc_activity.aim_count=6
+			p.npc_activity.aim_day=day
+		if i%17==0: p.condition.fatigue=61.0
+	var disputed:=0
+	for minute in range(1023,1200,3):
+		if minute%60==0: continue
+		var now:=Queue.stamp(day,minute)
+		var scan:=Queue._scan_inputs(c,day,minute,false)
+		var times:=Batch.run(rows,[Batch.DUELS,day,minute,scan.guards,0,64,{},{},now-3,clubs])
+		check(times.size()==64,"extended duel packet")
+		if times.size()!=64: return
+		for i in rows.size():
+			var p: Dictionary=rows[i]
+			var code:=int(times[i])
+			if code==-1: continue
+			var window:=Aim._arrival(c,p,now,now-3)
+			var eligible:=int(p.npc_activity.until)<=now and Activity.can_train_aim(c,p,day,minute,{},Aim.NPC_DUEL_RESERVE)
+			var expected:=window.x if window.y>now and eligible else -1
+			var actual:=code-1
+			if code<0:
+				disputed+=1
+				actual=-code-2 if eligible else -1
+			check(actual==expected,"contested AIM "+str([p.id,minute,code,expected]))
+	check(disputed>0,"club and mix winners require a live calendar check")
+
 func club_arrivals() -> void:
 	Activity._load_clubs()
 	var tags: Array=[]
@@ -459,6 +495,7 @@ func _run() -> void:
 	Batch.trace=true
 	worker_and_sleep_guards()
 	for day in [1,2,5,7]: admissions(day)
+	contested_duels()
 	club_arrivals()
 	payouts()
 	dm_growth()

@@ -4,6 +4,30 @@ const SiteArt = preload("res://scripts/esports_site_art.gd")
 
 # FACEIT matchmaking visual components. All actions and validation stay in
 # their existing gameplay controllers; no timers or simulation work here.
+const FORMAT = preload("res://scripts/match_score_rules.gd")
+const GLYPHS := {
+	"users":"M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0M16 5a3 3 0 0 1 0 6M18 14q4 1 4 6",
+	"wallet":"M20 9V6H5a2 2 0 0 1 0-4h12v4M3 4v15q0 2 2 2h15v-5M21 11h-5a2 2 0 0 0 0 5h5z",
+	"map":"M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15",
+	"wave":"M2 12h5l3-9 4 18 3-9h5",
+	"bars":"M4 20v-5m5 5V9m5 11V5m5 15V2",
+	"aim":"M20 12a8 8 0 1 0-16 0 8 8 0 1 0 16 0M12 1v6m0 10v6M1 12h6m10 0h6"
+}
+static var _glyphs := {}
+
+static func heading(label: Label,key: String) -> void:
+	if not _glyphs.has(key):
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="#ff621c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'%GLYPHS[key]
+		var image := Image.new()
+		if image.load_svg_from_string(svg)!=OK: return
+		_glyphs[key]=ImageTexture.create_from_image(image)
+	var inset := StyleBoxEmpty.new()
+	inset.content_margin_left=36
+	label.add_theme_stylebox_override("normal",inset)
+	label.draw.connect(func():
+		label.draw_texture_rect(_glyphs[key],Rect2(0,(label.size.y-24)/2,24,24),false)
+	)
+
 const ORANGE:=Color("#ff5500")
 const INK:=Color("#f3f3f3")
 const MUTED:=Color("#b3b3b3")
@@ -35,18 +59,28 @@ static func roomy(ui) -> bool:
 	var size: Vector2 = ui.get_viewport_rect().size
 	return size.x >= 1500 and size.y >= 1000
 
+# Margin containers may be wider after the browser sidebar changes.
+# Recenter both the pinned banner and the scrollable body on resize.
+static func center(panel: MarginContainer, target: int, minimum: int) -> void:
+	var resize := func():
+		var side := maxi(minimum,int((panel.size.x-target)/2.0))
+		for edge in ["margin_left","margin_right"]:
+			if panel.get_theme_constant(edge)!=side: panel.add_theme_constant_override(edge,side)
+	panel.resized.connect(resize)
+	resize.call()
+
 static func lobby_surface(body: VBoxContainer, spacious: bool) -> void:
 	var margin := body.get_parent() as MarginContainer
 	var frame := margin.get_parent() as PanelContainer
 	var style := skin(Color("#191c22"),Color("#343944"),9,0)
-	style.corner_radius_top_right=3
+	style.set_corner_radius_all(12)
 	style.set_meta("lobby_surface",true)
-	style.bg_color = Color("#191c22")
-	style.border_color = Color("#343944")
+	style.bg_color = Color("#1b1b1f")
+	style.border_color = Color("#333337")
 	frame.add_theme_stylebox_override("panel",style)
-	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,20 if spacious else 7)
-	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,22 if spacious else 10)
-	body.add_theme_constant_override("separation",16 if spacious else 6)
+	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,24 if spacious else 10)
+	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,28 if spacious else 12)
+	body.add_theme_constant_override("separation",20 if spacious else 8)
 
 static func lobby_banner(body: VBoxContainer, photo: Texture2D) -> void:
 	var frame := body.get_parent().get_parent() as PanelContainer
@@ -61,19 +95,19 @@ static func lobby_banner(body: VBoxContainer, photo: Texture2D) -> void:
 	var mask := GradientTexture2D.new()
 	mask.gradient = Gradient.new()
 	mask.gradient.offsets = PackedFloat32Array([0.0,0.28,0.49,0.68,1.0])
-	mask.gradient.colors = PackedColorArray([Color("#11131a"),Color("#11131ae8"),Color("#11131a79"),Color("#11131ae1"),Color("#261c1a")])
+	mask.gradient.colors = PackedColorArray([Color("#1b1b1f"),Color("#1b1b1fa1"),Color("#1b1b1f78"),Color("#1b1b1ff5"),Color("#1b1b1f")])
 	var wash := TextureRect.new()
 	wash.texture = mask
 	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	frame.add_child(wash)
 	frame.move_child(wash,1)
-	frame.move_child(SiteArt.band(frame,ORANGE),2)
+	frame.clip_contents=true
 
 static func cta(button: Button,searching: bool) -> void:
-	var fill:=Color("#402139") if searching else Color("#ff712e")
+	var fill:=Color("#402139") if searching else Color("#ff621c")
 	button.add_theme_font_override("font",SiteArt.BOLD)
-	var edge:=Color("#ce6b85") if searching else Color("#ff9a66")
+	var edge:=Color("#ce6b85") if searching else fill
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		var s:=skin(fill,edge,7,8)
 		if state=="hover": s.bg_color=fill.lightened(0.13)
@@ -95,14 +129,15 @@ static func cta(button: Button,searching: bool) -> void:
 static func _search_metric(ui, grid: GridContainer, caption: String, tint: Color, node_name: String) -> Label:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var surface_style:=skin(Color("#1e1e1e").lerp(tint,0.13),Color("#414141").lerp(tint,0.65),7,9)
-	surface_style.border_width_left=3
+	var surface_style:=skin(Color("#1b1b1f"),Color("#343438"),7,9)
+	surface_style.set_meta("lobby_surface",true)
+	surface_style.border_width_left=1
 	card.add_theme_stylebox_override("panel",surface_style)
 	grid.add_child(card)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation",3)
 	card.add_child(body)
-	var heading: Label=ui._label(caption,11,tint.lerp(INK,0.25),true)
+	var heading: Label=ui._label(caption,14,MUTED,true)
 	heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	body.add_child(heading)
 	var value: Label=ui._label("—",23,tint,true)
@@ -147,7 +182,7 @@ static func search_console(ui, parent: Control, compact: bool=false) -> Dictiona
 	root.add_child(grid)
 	var elapsed := _search_metric(ui,grid,"◷  В ОЧЕРЕДИ, МИН" if ru else "◷  WAIT, MIN",Color("#ffad77"),"FaceitSearchElapsed")
 	var radius := _search_metric(ui,grid,"◇  ДИАПАЗОН ELO" if ru else "◇  ELO RANGE",ORANGE,"FaceitSearchRadius")
-	var queued := _search_metric(ui,grid,"◉  NPC ИЩУТ" if ru else "◉  NPCS QUEUED",Color("#b9a2ff"),"FaceitSearchQueued")
+	var queued := _search_metric(ui,grid,"◉  NPC ИЩУТ" if ru else "◉  NPCS QUEUED",INK,"FaceitSearchQueued")
 	var compatible := _search_metric(ui,grid,"✓  ПОДХОДЯТ ПО ELO" if ru else "✓  RATING COMPATIBLE",Color("#79e4b2"),"FaceitSearchCompatible")
 	var slots_panel:=PanelContainer.new()
 	slots_panel.add_theme_stylebox_override("panel",skin(Color("#242424"),Color("#535353"),7,4 if compact else 8))
@@ -176,7 +211,7 @@ static func search_console(ui, parent: Control, compact: bool=false) -> Dictiona
 		skin(Color("#2b2b2b"),Color("#525252"),3,0),
 		skin(Color("#206f55"),Color("#79e4b2"),3,0),
 		skin(Color("#694723"),Color("#ffb568"),3,0),
-		skin(Color("#30234d"),Color("#8663c1"),3,0)]
+		skin(Color("#303034"),Color("#48484f"),3,0)]
 	var limit: Label=ui._label("ЛИМИТ ОЖИДАНИЯ" if ru else "SEARCH TIME LIMIT",10,MUTED,true)
 	root.add_child(limit)
 	var bar := ProgressBar.new()
@@ -475,15 +510,21 @@ static func animate_lobby_entry(host: Control, map_name: String, ru: bool) -> vo
 	motion.tween_callback(layer.queue_free)
 
 # Full-width portrait; art and border never intercept the profile click.
+static func player_field(tile: Control) -> void:
+	var field := Control.new()
+	field.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	field.clip_contents=true
+	tile.add_child(field)
+	field.draw.connect(func():
+		for x in range(-int(field.size.y),int(field.size.x),95):
+			field.draw_line(Vector2(x,field.size.y),Vector2(x+field.size.y,0),Color("#52a2a611"),38,true)
+	)
+
 static func portrait(parent: Control,texture: Texture2D,min_height: float,action: Callable,own: bool,caption: String) -> Button:
 	var button:=Button.new()
 	button.name="FaceitPartyPortrait"
-	button.custom_minimum_size.y=min_height
-	# Keep at least five sixths of a square portrait visible in a wide slot.
-	button.resized.connect(func():
-		button.custom_minimum_size.y=maxf(min_height,roundf(button.size.x*5.0/6.0))
-	)
-	button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size=Vector2(min_height,min_height)
+	button.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 	button.clip_contents=true
 	button.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	button.tooltip_text=caption
@@ -500,14 +541,12 @@ static func portrait(parent: Control,texture: Texture2D,min_height: float,action
 	button.add_child(crop)
 	crop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_image(crop,texture)
-	var shade:=_image(button,_gradient())
-	shade.stretch_mode=TextureRect.STRETCH_SCALE
 	var frame:=Panel.new()
 	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	button.add_child(frame)
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var paint:=func(active: bool):
-		var outline:=skin(Color.TRANSPARENT,ORANGE if active or own else Color("#595959"),5,0)
+		var outline:=skin(Color.TRANSPARENT,ORANGE if active else Color("#365155") if own else Color("#595959"),5,0)
 		outline.draw_center=false
 		outline.set_border_width_all(2 if active or own else 1)
 		frame.add_theme_stylebox_override("panel",outline)
@@ -572,7 +611,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	button.set_meta("frame",frame)
 	var name_label:=Label.new()
-	name_label.text=map_name
+	name_label.text=map_name.capitalize() if compact else map_name
 	name_label.add_theme_font_override("font",SiteArt.BOLD)
 	name_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	name_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
@@ -583,10 +622,11 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	button.add_child(name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_left=12
-	name_label.offset_top=-62
-	name_label.offset_bottom=-31
+	name_label.offset_top=-51 if compact else -62
+	name_label.offset_bottom=-16 if compact else -31
 	var tag:=Label.new()
 	tag.name="MapPreference"
+	tag.visible=not compact
 	tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	tag.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	tag.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -630,7 +670,7 @@ static func paint_map(button: Button,selected: bool,allow_hover: bool=true) -> v
 	var frame:=button.get_meta("frame") as Panel
 	frame.add_theme_stylebox_override("panel",outline)
 	var picture:=button.get_meta("picture") as TextureRect
-	picture.modulate=Color(1.0,1.0,1.0,0.72) if button.disabled else Color(1.16,1.16,1.16,1.0) if hover or selected else Color(0.94,0.94,0.94,1.0)
+	picture.modulate=Color(1.0,1.0,1.0,0.72) if button.disabled else Color.WHITE if hover or selected else Color(0.76,0.76,0.76,1.0)
 	var tag:=button.get_meta("tag") as Label
 	var ru:=bool(button.get_meta("ru",true))
 	button.get_node("SelectedMapCheck").visible=selected

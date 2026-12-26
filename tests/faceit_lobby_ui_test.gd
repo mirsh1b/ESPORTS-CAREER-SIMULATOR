@@ -54,6 +54,18 @@ func _run() -> void:
 	game._show_page("FACEIT")
 	await check_layout(game,"solo")
 	assert(game.find_child("FaceitPartySlots",true,false).get_child_count()==5)
+	var seats := game.find_child("FaceitPartySlots",true,false)
+	assert(seats.get_children().filter(func(tile): return tile.visible).size()==3)
+	assert(seats.get_child(0).name=="FaceitPartySlot2")
+	var quick := game.find_child("FaceitQuickInvites",true,false) as Button
+	if quick:
+		var list := game.find_child("FaceitQuickList",true,false) as Control
+		assert(not list.visible)
+		quick.button_pressed=true
+		assert(list.is_visible_in_tree() and list.get_child_count()>0)
+		quick.button_pressed=false
+		assert(not list.visible)
+	assert(game.find_child("FaceitMapPool",true,false).is_ancestor_of(game.find_child("FaceitPreferredMap",true,false)))
 	assert(game.find_children("FindMatch","Button",true,false).size()==1)
 	assert(game.fixed_page_bar.is_ancestor_of(game.find_match_button))
 	for target in ["FaceitEmptySlot0","FaceitPartyInvitations"]:

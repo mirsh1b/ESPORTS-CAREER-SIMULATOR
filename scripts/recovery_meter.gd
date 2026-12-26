@@ -42,11 +42,12 @@ static func paint_bar(bar: ProgressBar,value: float) -> void:
 	if previous==null or previous.bg_color!=color:
 		bar.add_theme_stylebox_override("fill",_skin(color,color.lightened(0.15)))
 
-static func build(ui,parent: Control,condition: Dictionary,compact: bool=false) -> VBoxContainer:
+static func build(ui,parent: Control,condition: Dictionary,compact: bool=false,brief: bool=false) -> VBoxContainer:
 	var box := VBoxContainer.new()
 	box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation",3)
 	box.mouse_filter=Control.MOUSE_FILTER_PASS
+	if brief: box.set_meta("brief",true)
 	parent.add_child(box)
 	var label: Label=ui._label("",12 if compact else 14,Color("#dce8f7"),true)
 	label.name="StrainReading"
@@ -76,11 +77,14 @@ static func refresh(ui,box: VBoxContainer,condition: Dictionary) -> void:
 	var bar := box.get_node("StrainBar") as ProgressBar
 	var color := tint(value)
 	label.text=("Переутомление %.1f/60 · %s" if ru else "Overload %.1f/60 · %s")%[value,status(value,ru)]
+	if box.has_meta("brief"):
+		label.text=("Переутомление   %.1f / 60"%value).replace(".",",")
 	label.add_theme_color_override("font_color",color)
 	paint_bar(bar,value)
 	var detail := ("Штраф к OVR: −%.1f · минимум усталости: %.1f%%" if ru else "OVR penalty: −%.1f · fatigue floor: %.1f%%")%[value*0.10,Form.minimum_fatigue(value)]
 	var recovery := "Час отдыха: −1,6 · 8 часов сна: −12. Матчи и тренировки накапливают нагрузку." if ru else "One hour of rest: −1.6 · 8 hours of sleep: −12. Matches and training build load."
 	var tip := detail+"\n"+recovery
+	if box.has_meta("brief"): tip=status(value,ru)+"\n"+tip
 	box.tooltip_text=tip
 	label.tooltip_text=tip
 	bar.tooltip_text=tip

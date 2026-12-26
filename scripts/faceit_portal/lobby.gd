@@ -219,6 +219,28 @@ static func _clear(parent: Control) -> void:
 		parent.remove_child(child)
 		child.queue_free()
 
+static func _client_brand(parent: Control, expand: bool) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",14)
+	row.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	if expand: row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	parent.add_child(row)
+	var mark := Control.new()
+	mark.custom_minimum_size=Vector2(39,30)
+	mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	row.add_child(mark)
+	mark.draw.connect(func():
+		mark.draw_colored_polygon(PackedVector2Array([Vector2(0,13),Vector2(25,13),Vector2(39,0),Vector2(39,30)]),ORANGE)
+	)
+	for text in ["FACEIT","CS2"]:
+		if text=="CS2": row.add_child(VSeparator.new())
+		var label:=Label.new()
+		label.text=text
+		label.add_theme_font_override("font",SiteArt.BOLD)
+		label.add_theme_font_size_override("font_size",27 if text=="FACEIT" else 21)
+		label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		row.add_child(label)
+
 static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var c: Dictionary = ui.career
 	var busy: bool = ui.match_busy or ui.activity_busy or ui.planner_running
@@ -227,13 +249,14 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var account_icon := Art.account_avatar(c,"you")
 	var history: bool=ui.faceit_workspace and ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view") and logged_in
 	var leaderboard:bool=ui.faceit_workspace and logged_in and ui.active_page in ["FACEIT_SEASON","LADDER"]
+	var play:bool=logged_in and ui.active_page=="FACEIT" and ui.faceit_tab=="PLAY" and not ui.room_open
 	var exact:bool=history or leaderboard
 	var design: Script=load("res://scripts/stats_ui/history_b.gd") if exact else null
-	top.add_theme_constant_override("separation",18 if leaderboard else 8)
+	top.add_theme_constant_override("separation",18 if leaderboard or play else 8)
 	# Preserve existing controls, focus and search input when a data refresh
 	# leaves the surrounding FACEIT navigation unchanged.
 	var signature: Array = [ui.active_page,ui.faceit_tab,ui.ui_language,busy,logged_in,ui.room_open,ui.ladder_search if ui.active_page=="LADDER" else "",account_text,account_icon,int(c.get("elo",650)) if logged_in else 0,sidebar.get_instance_id()]
-	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==(4 if history else (3 if logged_in else 2)):
+	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==(5 if play else 4 if history else (3 if logged_in else 2)):
 		return
 	_clear(sidebar)
 	_clear(top)
@@ -241,12 +264,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	if not logged_in:
 		# These controls live outside stabilize_layout(page_container).
 		# Explicit widths prevent zero-width buttons and one-letter wrapping.
-		var brand:=line(ui,top,"FACEIT  /  CS2",19,ORANGE,true)
-		SiteArt.heading(brand,ORANGE)
-		brand.autowrap_mode=TextServer.AUTOWRAP_OFF
-		brand.custom_minimum_size.x=135
-		brand.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		brand.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		_client_brand(top,true)
 		var back:=orange_button(ui,"← В КАРЬЕРУ",Callable(ui,"_exit_faceit_workspace"),false)
 		back.name="ExitFaceit"
 		back.disabled=busy
@@ -264,10 +282,11 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var nav := VBoxContainer.new()
 	nav.add_theme_constant_override("separation",5)
 	margin.add_child(nav)
-	var wordmark := line(ui,nav,"FACEIT",36,WHITE,true)
-	SiteArt.heading(wordmark,ORANGE)
-	wordmark.add_theme_font_override("font",SiteArt.DISPLAY)
-	line(ui,nav,"CS2  ·  EU CENTRAL",11,MUTED,true)
+	if not play:
+		var wordmark := line(ui,nav,"FACEIT",36,WHITE,true)
+		SiteArt.heading(wordmark,ORANGE)
+		wordmark.add_theme_font_override("font",SiteArt.DISPLAY)
+		line(ui,nav,"CS2  ·  EU CENTRAL",11,MUTED,true)
 
 	var items := [
 		["PLAY","Играть",Callable(ui,"_faceit_open_play")],
@@ -324,6 +343,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	nav.add_child(GameBrand.view(Vector2(0,54),false,"FaceitCareerBrand"))
 
 	if history: design.top_brand(top)
+	if play: _client_brand(top,false)
 	var search := LineEdit.new()
 	search.name = "FaceitSearch"
 	search.clear_button_enabled=true
@@ -335,7 +355,15 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	search.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	search.editable = not busy and logged_in
 	search.text_submitted.connect(_submit_search.bind(ui,search))
-	if exact: design.search_box(top,search,42 if leaderboard else 34)
+	if play:
+		search.placeholder_text="Поиск в FACEIT"
+		search.custom_minimum_size.x=420
+		search.size_flags_horizontal=Control.SIZE_FILL
+		top.add_child(search)
+		var gap := Control.new()
+		gap.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		top.add_child(gap)
+	elif exact: design.search_box(top,search,42 if leaderboard else 34)
 	else: top.add_child(search)
 	var account := orange_button(ui,account_text,Callable(ui,"_set_faceit_tab").bind("ACCOUNTS"),false)
 	account.name = "FaceitTopAccount"

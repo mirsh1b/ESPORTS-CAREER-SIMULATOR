@@ -148,30 +148,43 @@ static func dashboard(ui) -> void:
 	var profile:=World.player_profile(c)
 	var stats:=World.stats(profile)
 	var rank:=World.account_rank(c,"you")
+	var available_width := UISizes.workspace_size(ui).x
 	var main:=VBoxContainer.new()
 	main.name="FaceitPortalBanner"
 	main.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	main.add_theme_constant_override("separation",6)
-	ui.page_container.add_child(main)
-	var available_width: float=ui.page_scroll.size.x-28.0 if is_instance_valid(ui.page_scroll) and ui.page_scroll.size.x>100.0 else ui.get_viewport_rect().size.x-180.0
+	const CONTENT_WIDTH := 1760
+	var workspace := MarginContainer.new()
+	MatchmakingDesign.center(workspace,CONTENT_WIDTH,0)
+	workspace.add_theme_constant_override("margin_top",14)
+	workspace.add_theme_constant_override("margin_bottom",14)
+	ui.page_container.add_child(workspace)
+	workspace.add_child(main)
 	var wide := available_width>=1100.0
 	var spacious := MatchmakingDesign.roomy(ui)
 	var elo := int(c["elo"])
-	var action_card := panel(ui,ui.fixed_page_bar)
+	var strip := MarginContainer.new()
+	strip.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	MatchmakingDesign.center(strip,CONTENT_WIDTH,12)
+	strip.add_theme_constant_override("margin_top",26 if spacious else 10)
+	ui.fixed_page_bar.add_child(strip)
+	var action_card := panel(ui,strip)
 	action_card.name = "FaceitQueueAction"
 	MatchmakingDesign.lobby_surface(action_card,spacious)
 	MatchmakingDesign.lobby_banner(action_card,Art.map_art(ui.selected_map))
 	var header_row := HBoxContainer.new()
+	header_row.custom_minimum_size.y=103 if spacious else 58
 	header_row.add_theme_constant_override("separation",32 if spacious else 12)
 	action_card.add_child(header_row)
 	var intro := VBoxContainer.new()
 	intro.alignment = BoxContainer.ALIGNMENT_CENTER
 	intro.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_row.add_child(intro)
-	var title := line(ui,intro,"Соревновательный матчмейкинг",40 if spacious else 23,WHITE,true)
-	SiteArt.heading(title,ORANGE)
+	var title := line(ui,intro,"Матчмейкинг",48 if spacious else 29,WHITE,true)
+	title.add_theme_font_override("font",SiteArt.BOLD)
 	title.name = "FaceitPlayTitle"
-	line(ui,intro,"CS2     /     EU CENTRAL     /     5 × 5     /     РЕЙТИНГ",18 if spacious else 13,Color("#c7ced9"),true)
+	var mode := line(ui,intro,"CS2   ·   5 × 5   ·   Рейтинг   ·   EU Central   ·   "+MatchmakingDesign.FORMAT.label(),18 if spacious else 13,Color("#d0d0d5"),true)
+	MatchmakingDesign.heading(mode,"aim")
 	var rating_row := HBoxContainer.new()
 	rating_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	rating_row.add_theme_constant_override("separation",12)
@@ -185,17 +198,17 @@ static func dashboard(ui) -> void:
 	line(ui,rank_info,"Уровень %d   ·   EU %s"%[LevelBadge.level(elo),"#%d"%rank if rank>0 else "—"],17 if spacious else 13,Color("#c7ced9"))
 	var setup: BoxContainer=HBoxContainer.new() if wide else VBoxContainer.new()
 	setup.name="FaceitMatchSetup"
-	setup.add_theme_constant_override("separation",20 if spacious else 8)
+	setup.add_theme_constant_override("separation",22 if spacious else 8)
 	main.add_child(setup)
-	var maps_col:=Lobby._column(setup,600.0 if wide else 0.0,1.78)
+	var maps_col:=Lobby._column(setup,600.0 if wide else 0.0,1.87)
 	var queue_col:=Lobby._column(setup,400.0 if wide else 0.0,1.0)
-	for col in [maps_col,queue_col]: col.add_theme_constant_override("separation",18 if spacious else 7)
+	for col in [maps_col,queue_col]: col.add_theme_constant_override("separation",22 if spacious else 7)
 	var party:=panel(ui,maps_col)
 	party.name="FaceitPartyCard"
 	MatchmakingDesign.lobby_surface(party,spacious)
 	ui._build_faceit_party(party)
 	var action_row:=VBoxContainer.new()
-	action_row.custom_minimum_size.x = 422 if spacious else (290 if wide else 0)
+	action_row.custom_minimum_size.x = 352 if spacious else (260 if wide else 0)
 	action_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	action_row.add_theme_constant_override("separation",10)
 	if wide: header_row.add_child(action_row)
@@ -206,20 +219,29 @@ static func dashboard(ui) -> void:
 	ui._build_map_cards(maps_col)
 	var queue:=panel(ui,queue_col)
 	queue.name="FaceitMatchSettings"
-	SiteArt.heading(line(ui,queue,"Готовность к матчу",24 if spacious else 17,WHITE,true),ORANGE)
+	var ready := _picker_box(queue,8,true)
+	var ready_title := line(ui,ready,"Готовность",24 if spacious else 17,WHITE,true)
+	ready_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	MatchmakingDesign.heading(ready_title,"wave")
 	MatchmakingDesign.lobby_surface(queue,spacious)
 	ui._build_faceit_queue(queue)
 	var status: Label=ui.match_status_label
 	var search_button: Button=ui.find_match_button
-	status.reparent(action_row,false)
-	status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var preferred := queue.find_child("FaceitPreferredMap",true,false) as Label
+	var map_header := maps_col.find_child("MapHeader",true,false)
+	if preferred and map_header: preferred.reparent(map_header,false)
+	# Keep long cooldown and search messages at full column width.
+	if not ui.match_busy and not search_button.disabled and status.text=="Готов к поиску матча":
+		status.reparent(ready,false)
+		status.autowrap_mode=TextServer.AUTOWRAP_OFF
+		status.size_flags_horizontal=Control.SIZE_SHRINK_END
+		status.text="●  Готов"
+		status.add_theme_color_override("font_color",Color("#57daa3"))
 	status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	search_button.reparent(action_row,false)
-	action_row.move_child(search_button,0)
-	status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	status.add_theme_font_size_override("font_size",16 if spacious else 13)
-	search_button.custom_minimum_size=Vector2(0,66 if spacious else 44)
-	search_button.add_theme_font_size_override("font_size",24 if spacious else 19)
+	search_button.custom_minimum_size=Vector2(0,72 if spacious else 44)
+	search_button.add_theme_font_size_override("font_size",22 if spacious else 18)
 	if not ui.match_busy:
 		for state in ["font_color","font_hover_color","font_pressed_color"]:
 			search_button.add_theme_color_override(state,Color("#17100a"))
@@ -229,7 +251,8 @@ static func dashboard(ui) -> void:
 	var market_heading := HBoxContainer.new()
 	market.add_child(market_heading)
 	var caption := line(ui,market_heading,"Очередь",24 if spacious else 17,WHITE,true)
-	SiteArt.heading(caption,ORANGE)
+	MatchmakingDesign.heading(caption,"bars")
+	caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	caption.autowrap_mode=TextServer.AUTOWRAP_OFF
 	var live := line(ui,market_heading,"   ●  LIVE",15 if spacious else 12,Color("#61dfad"),true)
 	live.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -238,14 +261,16 @@ static func dashboard(ui) -> void:
 	ui._build_faceit_activity(market)
 	var count: Label=ui.queue_count_label
 	count.reparent(market,false)
-	count.add_theme_font_size_override("font_size",17 if spacious else 13)
-	count.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	# Search details already have their own console; keep the market's
-	# overall online snapshot without repeating the same queue summary.
-	count.visible=not ui.match_busy
+	# Expose live NPC requirements on hover without another row.
+	count.visible=false
+	caption.mouse_filter=Control.MOUSE_FILTER_PASS
+	caption.tooltip_text=count.text
+	count.set_meta("summary_caption",weakref(caption))
 	var recap:=panel(ui,queue_col)
 	recap.name="FaceitSkillStrip"
 	MatchmakingDesign.lobby_surface(recap,spacious)
+	recap.get_parent().get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
+	recap.alignment=BoxContainer.ALIGNMENT_CENTER
 	var recap_row:=HBoxContainer.new()
 	recap_row.add_theme_constant_override("separation",16 if spacious else 7)
 	recap.add_child(recap_row)
@@ -257,7 +282,7 @@ static func dashboard(ui) -> void:
 	var rate:=VBoxContainer.new()
 	rate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	recap_row.add_child(rate)
-	line(ui,rate,"Рейтинг за 20 игр" if spacious else "Рейтинг · 20",17 if spacious else 13,MUTED,true)
+	line(ui,rate,"Рейтинг · 20 игр" if spacious else "Рейтинг · 20",17 if spacious else 13,MUTED,true)
 	var rtg:=float(stats.get("rating",-1.0))
 	line(ui,rate,("%.2f"%rtg).replace(".",",") if rtg>=0.0 else "—",30 if spacious else 22,WHITE,true)
 	var season:=Rules.sync_season(c)
@@ -267,12 +292,14 @@ static func dashboard(ui) -> void:
 	line(ui,season_info,"Сезон %d"%int(season["number"]),17 if spacious else 13,MUTED,true)
 	var change:=elo-int(season["own_start"])
 	line(ui,season_info,"%+d ELO"%change,22,Color("#91e6ad") if change>0 else Color("#f39aa5") if change<0 else WHITE,true)
-	line(ui,season_info,"Осталось %d дн."%Rules.season_days_left(c),15 if spacious else 12,MUTED)
+	for item in season_info.get_children():
+		item.tooltip_text="Осталось %d дн."%Rules.season_days_left(c)
+		item.mouse_filter=Control.MOUSE_FILTER_PASS
 	var last: Dictionary=c.get("last_match",{})
 	if not last.get("lobby",{}).is_empty():
-		var recent_match:=orange_button(ui,"ПОСЛЕДНИЙ МАТЧ"+"  ·  %d:%d"%[int(last.get("our_score",0)),int(last.get("enemy_score",0))],Callable(ui,"_open_previous_room"),false)
+		var recent_match:=orange_button(ui,"Последний матч"+"     %d:%d    ›"%[int(last.get("our_score",0)),int(last.get("enemy_score",0))],Callable(ui,"_open_previous_room"),false)
 		recent_match.disabled=ui.match_busy or ui.activity_busy
-		recent_match.custom_minimum_size.y=52 if spacious else 34
+		recent_match.custom_minimum_size.y=45 if spacious else 34
 		recent_match.add_theme_font_size_override("font_size",18 if spacious else 14)
 		recent_match.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		recap.add_child(recent_match)

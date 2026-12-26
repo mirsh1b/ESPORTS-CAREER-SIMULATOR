@@ -3,7 +3,6 @@ extends RefCounted
 const CareerColors = preload("res://scripts/career_ui/colors.gd")
 const Form = preload("res://scripts/player_form.gd")
 const RecoveryMeter = preload("res://scripts/recovery_meter.gd")
-const MatchFormat = preload("res://scripts/match_score_rules.gd")
 const FaceitPortal = preload("res://scripts/faceit_portal.gd")
 const MatchmakingDesign = preload("res://scripts/faceit_matchmaking_design.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
@@ -17,16 +16,11 @@ const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
 static func build(ui: Control, parent: Control) -> void:
 	var spacious := MatchmakingDesign.roomy(ui)
-	var map_row:=HBoxContainer.new()
-	parent.add_child(map_row)
-	var mode: Label = ui._label("ЦЕНТРАЛЬНАЯ ЕВРОПА  ·  "+MatchFormat.label()+"  ·  5V5",17 if spacious else 12,MUTED,true)
-	mode.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	map_row.add_child(mode)
 	var preferred: Label = ui._label(ui.selected_map,17 if spacious else 13,FACEIT_ORANGE,true)
 	preferred.name="FaceitPreferredMap"
 	preferred.tooltip_text=FaceitPortal.words(ui,"Preferred map; final vote is after match acceptance.","Предпочтительная карта; окончательное голосование после поиска.")
 	preferred.mouse_filter=Control.MOUSE_FILTER_PASS
-	map_row.add_child(preferred)
+	parent.add_child(preferred)
 	var searching: bool = ui.match_busy and ui.pending_lobby.is_empty()
 	ui.find_match_button = FaceitPortal.orange_button(ui,"CANCEL SEARCH" if searching else ("AWAITING ACCEPTANCE" if ui.match_busy else "FIND MATCH   →"),Callable(ui,"_player_cancel_search") if searching else Callable(ui,"_run_match"),not searching)
 	ui.find_match_button.name = "FindMatch"
@@ -41,7 +35,7 @@ static func build(ui: Control, parent: Control) -> void:
 	readiness.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	parent.add_child(readiness)
 	var gauges:=HBoxContainer.new()
-	gauges.add_theme_constant_override("separation",10)
+	gauges.add_theme_constant_override("separation",25)
 	readiness.add_child(gauges)
 	var fatigue: float=clampf(float(condition["fatigue"]),0.0,100.0)
 	var fatigue_tint:=RED if fatigue>=40.0 else Color("#91e6ad")
@@ -49,7 +43,7 @@ static func build(ui: Control, parent: Control) -> void:
 	energy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	energy.add_theme_constant_override("separation",3)
 	gauges.add_child(energy)
-	var fatigue_line: Label = ui._label("%s %.0f/100"%[ui._t("FATIGUE"),fatigue],17 if spacious else 12,fatigue_tint,true)
+	var fatigue_line: Label = ui._label("Усталость    %.0f / 100"%fatigue,17 if spacious else 12,fatigue_tint,true)
 	fatigue_line.name="FaceitFatigue"
 	fatigue_line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	energy.add_child(fatigue_line)
@@ -58,14 +52,17 @@ static func build(ui: Control, parent: Control) -> void:
 	energy.add_child(meter)
 	fatigue_line.tooltip_text=ui._t(Calendar.fatigue_label(ui.career))
 	fatigue_line.mouse_filter=Control.MOUSE_FILTER_PASS
-	ui.faceit_strain_meter=RecoveryMeter.build(ui,energy,condition,true)
+	ui.faceit_strain_meter=RecoveryMeter.build(ui,gauges,condition,true,true)
 	ui.faceit_strain_meter.name="FaceitStrain"
 	var streak:=VBoxContainer.new()
 	streak.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	streak.add_theme_constant_override("separation",3)
-	gauges.add_child(streak)
+	parent.add_child(streak)
+	var reading := ui.faceit_strain_meter.get_node("StrainReading") as Label
+	reading.add_theme_font_size_override("font_size",16 if spacious else 12)
+
 	var used:=int(day_state["matches_since_break"])
-	var games_label: Label = ui._label(FaceitPortal.words(ui,"MATCHES WITHOUT BREAK","МАТЧИ БЕЗ ПЕРЕРЫВА"),16 if spacious else 10,MUTED,true)
+	var games_label: Label = ui._label("Матчей без перерыва",17 if spacious else 12,MUTED,false)
 	games_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	games_label.text += "  %d"%used
 	streak.add_child(games_label)
@@ -95,17 +92,18 @@ static func build(ui: Control, parent: Control) -> void:
 
 static func build_map_cards(ui: Control, parent: Control = null) -> void:
 	var target: Control=ui.page_container if parent==null else parent
-	var card:=FaceitPortal.panel(ui,target,FaceitPortal.words(ui,"MAP PREFERENCE","ПРЕДПОЧТИТЕЛЬНАЯ КАРТА"),0)
+	var card:=FaceitPortal.panel(ui,target)
 	card.name="FaceitMapPool"
 	var spacious := MatchmakingDesign.roomy(ui)
 	MatchmakingDesign.lobby_surface(card,spacious)
-	var heading:=card.get_child(0) as Label
-	if is_instance_valid(heading):
-		heading.text="Предпочтительная карта"
-		heading.add_theme_color_override("font_color",FaceitPortal.WHITE)
-		heading.add_theme_font_size_override("font_size",26 if spacious else 16)
-		heading.tooltip_text=FaceitPortal.words(ui,"Choose your preference. The final map is decided by the match vote.","Выбери предпочтение. Итоговая карта определяется голосованием участников.")
-		heading.mouse_filter=Control.MOUSE_FILTER_PASS
+	var header:=HBoxContainer.new()
+	header.name="MapHeader"
+	card.add_child(header)
+	var heading:=FaceitPortal.line(ui,header,"Предпочтительная карта",24 if spacious else 16,FaceitPortal.WHITE,true)
+	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	MatchmakingDesign.heading(heading,"map")
+	heading.tooltip_text="Итоговая карта определяется голосованием участников."
+	heading.mouse_filter=Control.MOUSE_FILTER_PASS
 	var row:=HFlowContainer.new()
 	row.add_theme_constant_override("h_separation",12 if spacious else 5)
 	row.add_theme_constant_override("v_separation",5)
@@ -113,7 +111,7 @@ static func build_map_cards(ui: Control, parent: Control = null) -> void:
 	for i in range(VisualAssets.MAPS.size()):
 		var map_name: String=VisualAssets.MAPS[i]
 		var button:=MatchmakingDesign.map_card(row,map_name,VisualAssets.map_art(map_name),Callable(ui,"_on_map_selected").bind(i),ui.ui_language=="ru",true)
-		if spacious: button.custom_minimum_size.y=112 if ui.match_busy else 184
+		if spacious: button.custom_minimum_size.y=102 if ui.match_busy else 215
 		ui.map_cards.append(button)
 	refresh_map_cards(ui)
 

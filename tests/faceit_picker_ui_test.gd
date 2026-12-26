@@ -55,7 +55,20 @@ func _run() -> void:
 	var picker=game.find_child("FaceitAccountPicker",true,false)
 	assert(picker.find_child("FaceitRegisterAccount",true,false).disabled)
 	assert(picker.find_child("FaceitLogin_main",true,false).visible)
+	var reg = picker.find_child("FaceitRegistrationPanel",true,false)
+	assert(not reg.is_visible_in_tree())
+	picker.find_child("FaceitPick2",true,false).pressed.emit()
+	assert(reg.is_visible_in_tree() and not picker.find_child("FaceitSlot_main",true,false).visible)
+	assert(picker.find_child("FaceitRegistrationName",true,false).get_meta("picker_slot")==2)
 	c.pro_career.balance=500
+	picker.refresh()
+	var entry = picker.find_child("FaceitRegistrationName",true,false)
+	entry.text="RetainNick"
+	picker.find_child("FaceitPick1",true,false).pressed.emit()
+	assert(not reg.is_visible_in_tree() and picker.find_child("FaceitSlot_main",true,false).visible)
+	picker.find_child("FaceitPick3",true,false).pressed.emit()
+	assert(entry.text=="RetainNick" and entry.get_meta("picker_slot")==3)
+	assert(Accounts.active_id(c)=="main" and c.pro_career.balance==500)
 	s.own["alt_1"]={"name":"Trader","account_uid":"sell","data":Accounts._fresh(),"created":1,"pin_digest":"test"}
 	s.own.alt_1.data.faceit_history = [{"kills":14,"deaths":7,"rounds":14,"damage":980,"won":false,"headshots":7,"rating":1.01}]
 	for n in [3,4]:

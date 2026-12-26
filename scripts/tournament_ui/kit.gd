@@ -1,5 +1,7 @@
 extends RefCounted
 
+const A=preload("res://scripts/hltv_overview.gd")
+const ScheduleList=preload("res://scripts/hltv_tournament_studio/schedule.gd")
 const Sheet = preload("res://scripts/hltv_fixture_view.gd")
 const Desk = preload("res://scripts/hltv_tournament_desk.gd")
 const ReportRoutes = preload("res://scripts/hltv_tournament_report_routes.gd")
@@ -128,8 +130,11 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 	_clear(body)
 	var key:="cup_filter_%d"%index
 	var choice:=clampi(int(ui.get_meta(key,0)),0,TIERS.size())
-	var bar:=Compact.toolbar(body,"УРОВЕНЬ")
+	var bar:=HFlowContainer.new()
 	bar.name="TournamentWorkspaceControls"
+	bar.add_theme_constant_override("h_separation",6)
+	if index==2:body.add_child(bar)
+	Sheet.cell(ui,bar,"Уровень",0,Desk.SILVER,false,Desk.Kit.START,17)
 	for i in range(TIERS.size()+1):
 		var name: String="TournamentTier_%d_%d"%[index,i]
 		var pick:=func():
@@ -138,11 +143,12 @@ static func _filtered(ui,body: Control,s: Dictionary,amateur: Dictionary,index: 
 			ui.remove_meta("tournament_stage")
 			_filtered(ui,body,s,amateur,index,0,name)
 		var tint:=Desk.BLUE if i==0 else _tier_color(TIERS[i-1])
-		var control:=Compact.action(ui,bar,"Все уровни" if i==0 else NAMES[i-1],pick,tint,choice==i)
+		var control:=Desk.action(ui,bar,"Все уровни" if i==0 else NAMES[i-1],pick,tint,choice==i)
+		A.tab(control,i==choice)
 		control.name=name
 	var tier:=str(TIERS[choice-1]) if choice>0 else ""
 	if index==2: _archive(ui,body,s,amateur,tier,int(ui.get_meta("compact_tournament_archive_page",0)) if page<0 else page,focus)
-	else: _schedule(ui,body,s,amateur,tier)
+	else: _schedule(ui,body,s,amateur,tier,bar)
 	_focus.call_deferred(body,focus)
 
 static func _select_event(ui,body: Control,s: Dictionary,amateur: Dictionary,key: String,focus: String) -> void:
@@ -165,7 +171,7 @@ static func _mix_previews(ui,live: Dictionary) -> Array[Dictionary]:
 		previews.append(cup)
 	return previews
 
-static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: String) -> void:
+static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: String,bar:HFlowContainer) -> void:
 	var choices: Array[Dictionary]=[]
 	var upcoming: Array[int]=[]
 	var wanted:=str(ui.get_meta("tournament_event_key",""))
@@ -178,22 +184,30 @@ static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: S
 			for cup in cups:
 				choices.append({"event":cup,"idx":0,"title":str(cup.get("name","Open Circuit Cup"))+"  ·  "+Desk.date(int(cup.get("start",0))).left(5),"key":_event_key(cup,0)})
 			continue
-		if not wanted.is_empty() and _event_key(event,i)!=wanted:
-			for scheduled in s.get("ui_cup_calendar",[]):
-				if scheduled is Dictionary and str(scheduled.get("tier",""))==TIERS[i] and not bool(scheduled.get("finished",false)) and _event_key(scheduled,i)==wanted:
-					event=scheduled
-					break
-		if event.is_empty():
-			event=_preview(s,TIERS[i],int(ui.career["day"]))
-			if event.is_empty():
+		var editions:Array=[]
+		if not event.is_empty():editions.append(event)
+		for planned in s.get("ui_cup_calendar",[]):
+			if not planned is Dictionary or str(planned.get("tier",""))!=TIERS[i] or planned.get("finished",false):continue
+			if not _playoff(planned) or int(planned.get("start",0))<=0 or int(planned.get("end",0))<int(ui.career.day):continue
+			editions.append(planned)
+		if editions.is_empty():
+			var preview:=_preview(s,TIERS[i],int(ui.career["day"]))
+			if preview.is_empty():
 				upcoming.append(i)
 				continue
-		var title:=str(event.get("name",Cups.TITLES[i-1]))
-		choices.append({"event":event,"idx":i,"title":title,"key":_event_key(event,i)})
+			editions.append(preview)
+		var seen:Dictionary={}
+		for edition_event in editions:
+			var key:=_event_key(edition_event,i)
+			if seen.has(key):continue
+			seen[key]=true
+			var title:=str(edition_event.get("name",Cups.TITLES[i-1]))
+			choices.append({"event":edition_event,"idx":i,"title":title,"key":key})
 	# At most one future calendar for the shared pro draw date.
 	if not upcoming.is_empty():
 		choices.append({"event":{},"idx":-1,"title":"Следующий профессиональный цикл","key":"next:%d"%int(s["next_start"])})
 	if choices.is_empty():
+		body.add_child(bar)
 		Desk.copy(ui,body,"На этот уровень нет расписания.",15,Desk.SILVER)
 		return
 	var current: Dictionary=choices[0]
@@ -206,30 +220,46 @@ static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: S
 			if not choice.event.is_empty() and int(choice.event.get("start",0))<=int(ui.career.day) and int(choice.event.get("start",0))>0:
 				current=choice
 				break
-	if choices.size()>1:
-		var rail:=body.find_child("TournamentWorkspaceControls",true,false) as HFlowContainer
-		if rail==null:rail=Compact.toolbar(body,"ВЫПУСК")
-		else:Compact.label(rail,"   ВЫПУСК",15,Compact.MUTED,true)
-		var picker:=OptionButton.new()
-		picker.name="TournamentEditionPicker"
-		picker.fit_to_longest_item=false
-		picker.custom_minimum_size=Vector2(315,34)
-		picker.add_theme_font_override("font",Compact.Kit.BOLD)
-		picker.add_theme_font_size_override("font_size",17)
-		picker.add_theme_stylebox_override("normal",Compact.skin(Compact.RAISED,Compact.EDGE,11,4))
-		picker.accessibility_name="Выбрать точный выпуск турнира"
-		for pos in choices.size():
-			var entry:Dictionary=choices[pos]
-			var idx:=int(entry.idx)
-			var caption:=str(entry.title)
-			var edition:=int(entry.event.get("edition",0))
-			if idx>=0:caption=NAMES[idx]+"  ·  "+caption
-			if edition>0:caption+="  №"+str(edition)
-			picker.add_item(caption)
-			picker.set_item_metadata(pos,str(entry.key))
-			if entry.key==current.key:picker.select(pos);picker.tooltip_text=caption
-		rail.add_child(picker)
-		picker.item_selected.connect(func(i:int):_select_event(ui,body,s,amateur,str(picker.get_item_metadata(i)),"TournamentEditionPicker"))
+	var nav:=Desk.stack(body,5)
+	var rail:=Sheet.flow(nav,14)
+	rail.custom_minimum_size.y=70
+	var selected_event:Dictionary=current.event
+	var logo:=Desk.Kit.pic(rail,A.mark(str(selected_event.get("name",""))),0,0,39,39)
+	logo.custom_minimum_size=Vector2(39,39)
+	var picker:=OptionButton.new()
+	picker.name="TournamentEditionPicker"
+	picker.fit_to_longest_item=false
+	picker.accessibility_name="Выбрать точный выпуск турнира"
+	picker.clip_text=true
+	picker.custom_minimum_size=Vector2(440,52)
+	picker.add_theme_font_override("font",Desk.Kit.BOLD)
+	picker.add_theme_font_size_override("font_size",19)
+	picker.add_theme_color_override("font_color",Desk.BLUE)
+	for state in ["normal","hover","focus","pressed"]:
+		var shape:=Desk.Kit.skin(Desk.PANEL,Desk.LINE if state=="normal" else Desk.BLUE,9)
+		shape.content_margin_left=15
+		shape.content_margin_right=13
+		picker.add_theme_stylebox_override(state,shape)
+	for choice in choices:
+		var edition:=int(choice.event.get("edition",0))
+		picker.add_item(str(choice.title)+(" · №%d"%edition if edition>0 else ""))
+		picker.set_item_metadata(picker.item_count-1,str(choice.key))
+	picker.select(choices.find(current))
+	picker.tooltip_text=picker.get_item_text(picker.selected)
+	picker.item_selected.connect(func(i:int):
+		_select_event(ui,body,s,amateur,str(picker.get_item_metadata(i)),"TournamentEditionPicker"))
+	rail.add_child(picker)
+	if int(current.idx)>=0:
+		Sheet.chip(ui,rail,NAMES[current.idx],_tier_color(TIERS[current.idx]))
+		Sheet.cell(ui,rail,Desk.span(int(selected_event.get("start",0)),_end_day(selected_event)),0,Desk.SILVER,false,Desk.Kit.START,18)
+		if int(selected_event.get("prize",0))>0:
+			Sheet.cell(ui,rail,"$"+Desk.Kit.grouped(int(selected_event.prize))+(" / чел." if current.idx==0 else ""),0,Desk.GOLD,true,Desk.Kit.START,20)
+	var space:=Control.new()
+	space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	rail.add_child(space)
+	bar.custom_minimum_size.x=660
+	bar.alignment=FlowContainer.ALIGNMENT_END
+	rail.add_child(bar)
 	var selected:=int(current["idx"])
 	var chosen: Dictionary=current["event"]
 	var focus_stage:=clampi(int(ui.get_meta("tournament_stage",-1)),-1,3)
@@ -246,11 +276,10 @@ static func _schedule(ui,body: Control,s: Dictionary,amateur: Dictionary,tier: S
 
 static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: int,stage: int,open: bool,final_day: int=0) -> void:
 	if start<=0: return
-	var actions:=body.find_child("TournamentWorkspaceControls",true,false) as HFlowContainer
-	if actions==null:actions=Compact.toolbar(body,"ЭТАП")
-	else:Compact.label(actions,"   ЭТАП",15,Compact.MUTED,true)
-	var rail:=Sheet.flow(actions,5)
-	rail.name="TournamentDateNavigation"
+	var box:=Desk.card(body,Desk.LINE,Desk.DARK,7)
+	box.name="TournamentDateNavigation"
+	var rail:=Sheet.flow(box,6)
+
 	var steps: Array[int]=[-1,0,3]
 	if not open: steps.assign([-1,0,1,2,3])
 	var today:=int(ui.career["day"])
@@ -261,8 +290,9 @@ static func _date_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,start: 
 			var day: int=final_day if open and step==3 else start+step
 			caption=("Сегодня" if day==today else Dates.weekday_text(day))+" "+Desk.date(day).left(5)
 			caption+="  ·  "+("Финал" if step==3 else ("Полуфиналы" if open else "Группа %d"%(step+1)))
-		var ctrl:=Compact.action(ui,rail,caption,_select_stage.bind(ui,body,s,amateur,step,name),Desk.GOLD if step==3 else Desk.BLUE,stage==step)
+		var ctrl:=Desk.action(ui,rail,caption,_select_stage.bind(ui,body,s,amateur,step,name),Desk.GOLD if step==3 else Desk.BLUE,stage==step)
 		ctrl.name=name
+		A.tab(ctrl,stage==step)
 
 static func _next_pro_start(s: Dictionary,today: int) -> int:
 	var first:=int(s.get("next_start",0))
@@ -291,16 +321,17 @@ static func _playoff_slots(event: Dictionary) -> Array:
 	return Cups.playoff_slots(projection)
 
 static func _playoff_nav(ui,body: Control,s: Dictionary,amateur: Dictionary,event: Dictionary,stage: int) -> void:
-	var actions:=body.find_child("TournamentWorkspaceControls",true,false) as HFlowContainer
-	if actions==null:actions=Compact.toolbar(body,"ЭТАП")
-	else:Compact.label(actions,"   ЭТАП",15,Compact.MUTED,true)
-	var rail:=Sheet.flow(actions,5)
-	rail.name="TournamentDateNavigation"
+	var box:=Desk.card(body,Desk.LINE,Desk.DARK,7)
+	box.name="TournamentDateNavigation"
+	var rail:=Sheet.flow(box,6)
+
 	for step in range(-1,4):
 		var focus:="TournamentStage_%d"%(step+1)
-		var caption: String="Все этапы" if step<0 else Playoffs.stamp(event,step,int(ui.career["day"]))
-		var control:=Compact.action(ui,rail,caption,_select_stage.bind(ui,body,s,amateur,step,focus),Desk.GOLD if step==3 else Desk.BLUE,stage==step)
+		var caption: String="Все матчи" if step<0 else Playoffs.StageTitles[step]
+		var control:=Desk.action(ui,rail,caption,_select_stage.bind(ui,body,s,amateur,step,focus),Desk.GOLD if step==3 else Desk.BLUE,stage==step)
 		control.name=focus
+		A.tab(control,stage==step)
+		if step>=0:control.tooltip_text=Playoffs.stamp(event,step,int(ui.career.day))
 
 static func _playoff_live(s: Dictionary,event: Dictionary) -> Dictionary:
 	var live: Dictionary={"qualifiers":{},"slots":{}}
@@ -400,6 +431,14 @@ static func _ranked(e: Dictionary) -> Array:
 static func _professional(ui,body: Control,e: Dictionary,s: Dictionary,stage: int) -> void:
 	var tier:=str(e["tier"])
 	var tint:=_tier_color(tier)
+	if _playoff(e):
+		var snapshot: Dictionary=e.duplicate(false)
+		var maps:=_snapshot_records(e)
+		snapshot["matches"]=maps
+		var routes:=ReportRoutes.facts(ui,e,maps)
+		routes["go"]=ReportRoutes.queue.bind(ui,e)
+		ScheduleList.build(ui,body,snapshot,_playoff_slots(e),stage,routes,_playoff_live(s,e),_results.bind(ui,e))
+		return
 	var header:=Compact.panel(body,Compact.SURFACE,14,8,5,Compact.EDGE.lerp(tint,.24))
 	header.name="TournamentEventDesk"
 	var start:=int(e.get("start",0))
@@ -417,14 +456,6 @@ static func _professional(ui,body: Control,e: Dictionary,s: Dictionary,stage: in
 	details.name="TournamentEventDetails_"+tier+"_"+str(e.get("edition",0))
 	details.disabled=Sheet.locked(ui)
 	details.tooltip_text="Открыть сохранённые результаты, таблицу и сетку"
-	if _playoff(e):
-		var snapshot: Dictionary=e.duplicate(false)
-		var maps:=_snapshot_records(e)
-		snapshot["matches"]=maps
-		var routes:=ReportRoutes.facts(ui,e,maps)
-		routes["go"]=ReportRoutes.queue.bind(ui,e)
-		Playoffs.render(ui,body,snapshot,_playoff_slots(e),stage,Callable(ui,"_open_club_page"),routes,_playoff_live(s,e))
-		return
 	var phases:=Compact.panel(body,Compact.BG,14,9,7)
 	var ranking:=_ranked(e)
 	var columns:=Sheet.grid(phases,495,2,10)

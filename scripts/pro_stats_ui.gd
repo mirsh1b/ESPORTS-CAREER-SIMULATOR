@@ -154,11 +154,14 @@ static func _sheet_action(kind:String,d:Dictionary,ui,body:VBoxContainer,opts:Di
 		"sort":
 			var field:="sort" if v=="players" else "sort_"+v
 			var asc:="ascending" if v=="players" else "ascending_"+v
-			opts[asc]=not bool(opts.get(asc,false)) if str(opts.get(field,""))==key else false
+			opts[asc]=not bool(opts.get(asc,false)) if str(opts.get(field,"date" if v=="results" else ""))==key else false
 			opts[field]=key
 		"filter":
 			opts[key]=d.value
 		"reset":
+			if v=="results":
+				opts.sort_results="date"
+				opts.ascending_results=false
 			if v=="roster":
 				opts.roster_query=""
 				opts.roster_club=""
@@ -240,12 +243,12 @@ static func _restore_focus(ui,route:String,node_name:String)->void:
 			return
 		await tree.process_frame
 
-static func _back_button(ui,body: VBoxContainer,opts: Dictionary) -> void:
+static func _back_button(ui,body: VBoxContainer,opts: Dictionary,parent:Control=null) -> void:
 	var b := _action(ui,"‹   Назад",_back.bind(ui,body,opts))
 	b.custom_minimum_size=Vector2(146,46)
 	b.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	b.name = "HLTVBack"
-	body.add_child(b)
+	(parent if parent!=null else body).add_child(b)
 
 static func _page(ui,body: VBoxContainer,opts: Dictionary,delta: int) -> void:
 	opts["page"] = maxi(0,int(opts["page"])+delta)
@@ -270,10 +273,10 @@ static func _open_queued_map(ui,body: VBoxContainer,opts: Dictionary,id: int,epo
 	body.remove_meta("hltv_pending_map_link")
 	if epoch!=int(body.get_meta("hltv_render_epoch",0)): return
 	var stack:Array=opts.back
-	if series_peer and opts.view=="match" and not stack.is_empty() and stack.back().view=="series":
+	if series_peer and opts.view=="match" and not stack.is_empty():
 		# Sibling tabs keep a single map level; Back still restores the
 		# aggregate and focuses the exact last map tab.
-		stack.back()["return_focus"]=focus
+		if stack.back().view=="series":stack.back()["return_focus"]=focus
 		opts["match"]=id
 		_render(ui,body,opts)
 		_scroll(ui,0)
@@ -911,7 +914,10 @@ static func _broadcast_killfeed(ui,body: VBoxContainer,opts: Dictionary,m: Dicti
 		stack.add_child(ui._label("Нет событий убийств в заключительном раунде.",11,BROADCAST_MUTED,false))
 
 static func _match_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
-	_back_button(ui,body,opts)
+	var nav:=HBoxContainer.new()
+	nav.add_theme_constant_override("separation",18)
+	body.add_child(nav)
+	_back_button(ui,body,opts,nav)
 	var id:=int(opts["match"])
 	var board:=body.get_meta("board") as LiveSheet
 	var report: Dictionary=board.cup_index.get("by_serial",{}).get(id,{})
@@ -927,14 +933,12 @@ static func _match_view(ui,body: VBoxContainer,opts: Dictionary) -> void:
 		body.add_child(ui._label("Эта карта больше не хранится в архиве.",14,MUTED,false))
 		return
 	var stack:Array=opts.back
-	if not stack.is_empty() and stack.back().view=="series":
-		var registry:=SeriesIndex.catalog(ui.career,HLTVDirectory.archive_cache(ui),board.cup_index)
-		var series:Dictionary=registry.by_key.get(str(stack.back().get("series","")),{})
-		if not series.is_empty():
-			for tile:Dictionary in series.games:
-				if int(tile.id)==id:
-					SeriesSheet.build_tabs(body,series,_sheet_action.bind(ui,body,opts),id)
-					break
+	var registry:=SeriesIndex.catalog(ui.career,HLTVDirectory.archive_cache(ui),board.cup_index)
+	var series:Dictionary=registry.by_key.get(registry.result_keys.get(id,""),{})
+	if not series.is_empty():
+		var from_series:bool=not stack.is_empty() and stack.back().view=="series" and stack.back().get("series","")==series.key
+		if from_series or int(series.length)>1:
+			SeriesSheet.build_tabs(nav,series,_sheet_action.bind(ui,body,opts),id,not from_series)
 	var box := panel(ui,body)
 	box.name="HLTVBroadcastMatch"
 	box.set_meta("official_map_serial",id)

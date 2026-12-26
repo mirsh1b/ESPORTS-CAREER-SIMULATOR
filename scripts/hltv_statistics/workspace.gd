@@ -12,6 +12,8 @@ const Art=preload("res://scripts/visual_assets.gd")
 const Roles=preload("res://scripts/role_choice.gd")
 const Names=preload("res://scripts/game_data.gd")
 const Cups=preload("res://scripts/hltv_statistics/cup_index.gd")
+const Results=preload("res://scripts/hltv_statistics/results.gd")
+var registry:Dictionary={}
 const Grid=preload("res://scripts/hltv_statistics/table.gd")
 const Detail=preload("res://scripts/hltv_statistics/feature.gd")
 const TABS:=[["players","Игроки",178],["teams","Команды",188],["events","Турниры",182],["results","Результаты",217],["roster","Составы",146]]
@@ -43,9 +45,11 @@ func show_view(ui,options:Dictionary,source:Array,top:String,detail:bool,limit:i
 	filtered_view=str(opts.view)
 	active=top
 	article=detail
-	page_size=limit
+	page_size=Results.PAGE if filtered_view=="results" else limit
 	cup_mode=filtered_view=="events" or (filtered_view=="group" and str(opts.group_key)=="event")
 	custom_minimum_size=Vector2(1840,(149 if article else 942) if cup_mode else (184 if article else 1056))
+	if filtered_view=="results":custom_minimum_size.y=1038
+	if filtered_view in ["match","series"] and active=="results":custom_minimum_size.y=96
 	size_flags_vertical=Control.SIZE_FILL if article else Control.SIZE_EXPAND_FILL
 	var archive:=Scene.archive_cache(ui)
 	# A map click from this workspace does not alter a bracket or its archive.
@@ -91,6 +95,7 @@ func _prepare()->void:
 					if not haystack.to_lower().contains(query):continue
 				rows.append(entry)
 			MapMeta.Order.sort_latest(rows)
+			Results.prepare(self)
 		"roster":
 			var club:=str(opts.get("roster_club",""))
 			var role:=str(opts.get("roster_role",""))
@@ -156,6 +161,13 @@ func _rebuild()->void:
 	pad=(size.x-width)*0.5
 	K.block(self,0,0,size.x,size.y,K.BG)
 	_nav()
+	if filtered_view in ["match","series"] and active=="results":return
+	if filtered_view=="results":
+		Results.title(self)
+		_filters()
+		if rows.is_empty():_empty(268,785)
+		else:Results.draw(self)
+		return
 	_title()
 	if article:return
 	_filters()
@@ -226,10 +238,14 @@ func _title()->void:
 func _filters()->void:
 	var bar:=K.block(self,pad,150 if cup_mode else 185,width,86 if cup_mode else 93,K.CARD,K.LINE,10 if cup_mode else 13)
 	bar.name="HLTVListFiltersFrame"
+	var compact:=filtered_view=="results"
+	if compact:
+		K.place(bar,pad,188,width,57)
+		bar.add_theme_stylebox_override("panel",K.skin(K.CLEAR))
 	var w:=width-36
 	var search_w:=w*0.222
-	_field(bar,18,search_w)
-	var x:=18+search_w+21
+	_field(bar,0 if compact else 18,search_w)
+	var x:=search_w+(14 if compact else 39)
 	var unit:=(w-search_w-185)/100.0
 	if filtered_view=="roster":
 		var teams:Array=[""]+counts.roster_clubs
@@ -266,14 +282,18 @@ func _filters()->void:
 		var specs:Array=[
 			["event","Турнир",tour,events,23],["team","Команда",clubs,_club_labels(clubs),21],
 			["days","Период",[0,30,90,180,365],["Вся история","30 дней","90 дней","180 дней","365 дней"],16],
-			["tier","Уровень",["","T1","T2","T3"],["Все тиры","T1","T2","T3"],12],
+			["tier","Уровень",["","T1","T2","T3"],["Все уровни","T1","T2","T3"],12],
 			["map","Карта",values,names,15]]
 		if filtered_view=="players":specs.append(["min","Мин. карт",min_maps,min_maps,9])
 		else:unit*=96.0/87.0
 		for spec in specs:
-			var sw:=floorf(unit*float(spec[4]))
+			var sw:=floorf((width-search_w-146)/5.0) if compact else floorf(unit*float(spec[4]))
 			_select(bar,x,sw,spec[0],spec[1],spec[2],spec[3])
-			x+=sw+12
+			x+=sw+(14 if compact else 12)
+	if compact:
+		var reset:=K.btn(bar,"Сбросить фильтры и поиск",width-55,0,55,55,emit_action.bind("reset"),K.HIGH,K.LINE)
+		K.icon(reset,"a_reset",16,16,23,K.INK)
+		return
 	var clear:=K.btn(bar,"Сбросить фильтры и поиск",width-142,34,124,44,emit_action.bind("reset"),K.HIGH,K.LINE)
 	clear.accessibility_name=clear.tooltip_text
 	K.icon(clear,"refresh",11,12,19,K.MUTED)
@@ -285,7 +305,7 @@ func _club_labels(clubs:Array)->Array:
 	return names
 
 func _field(bar:Control,x:float,w:float)->void:
-	K.txt(bar,"Поиск",x+1,6,w,26,15,K.MUTED,true)
+	if filtered_view!="results":K.txt(bar,"Поиск",x+1,6,w,26,15,K.MUTED,true)
 	search=LineEdit.new()
 	search.name="HLTVRosterSearch" if filtered_view=="roster" else "HLTVSearch"
 	search.text=str(opts.get(_key(),""))
@@ -309,11 +329,34 @@ func _field(bar:Control,x:float,w:float)->void:
 	if restore_search:
 		restore_search=false
 		search.grab_focus.call_deferred()
+	if filtered_view=="results":
+		search.placeholder_text="Команда, турнир, карта"
+		for state in ["normal","focus"]:
+			var skin:=K.skin(K.CARD,K.LINE if state=="normal" else K.SKY,9)
+			skin.content_margin_left=54
+			skin.content_margin_right=12
+			search.add_theme_stylebox_override(state,skin)
+		K.place(search,x,0,w,55)
+		var find_btn:=K.hit(bar,"Найти",x+5,4,43,47,_find)
+		K.icon(find_btn,"a_search",10,12,23,K.MUTED)
+		return
 	var b:=K.btn(bar,"Найти",x+w-49,34,49,44,_find,K.SELECTED,Color("#345674"),8,Color("#24486a"))
 	b.accessibility_name="Найти"
 	K.icon(b,"search",13,11,22,K.SKY)
 
 func _text_changed(s:String)->void:
+	if filtered_view=="results":
+		opts.results_query=s
+		opts.selection_results=""
+		opts.page=0
+		_prepare()
+		for item in get_children():
+			if item.name in ["StatisticsTable","StatisticsSelection","ResultsEmpty"]:
+				remove_child(item)
+				item.queue_free()
+		if rows.is_empty():_empty(268,785)
+		else:Results.draw(self)
+		return
 	if s.is_empty() and not str(opts.get(_key(),"")).is_empty():
 		restore_search=true
 		_submit("")
@@ -325,7 +368,7 @@ func _submit(s:String)->void:
 	emit_action("filter",{"key":_key(),"value":s.strip_edges()})
 
 func _select(bar:Control,x:float,w:float,key:String,label:String,values:Array,labels:Array)->void:
-	K.txt(bar,label,x+1,6,w,26,15,K.MUTED,true)
+	if filtered_view!="results":K.txt(bar,label,x+1,6,w,26,15,K.MUTED,true)
 	var field:=OptionButton.new()
 	field.name="ProStatsFilter_"+key
 	field.accessibility_name=label
@@ -351,11 +394,20 @@ func _select(bar:Control,x:float,w:float,key:String,label:String,values:Array,la
 	for i in values.size():
 		field.add_item(str(labels[i]))
 		pop.set_item_tooltip(i,str(labels[i]))
-		if i>0 and key in ["team","roster_club"]:Art.club_option(field,i,str(values[i]))
+		if filtered_view!="results" and i>0 and key in ["team","roster_club"]:Art.club_option(field,i,str(values[i]))
 	field.select(maxi(0,values.find(opts.get(key))))
 	field.tooltip_text=label+": "+str(labels[field.selected])
 	bar.add_child(field)
 	K.place(field,x,34,w,44)
+	if filtered_view=="results":
+		K.place(field,x,0,w,55)
+		var symbol:String={"event":"cup","team":"team","days":"clock","tier":"rank","map":"map"}[key]
+		for state in ["normal","hover","focus","pressed"]:
+			var shape:=K.skin(K.CARD if state=="normal" else K.HIGH,K.LINE if state=="normal" and field.selected==0 else K.SKY,9)
+			shape.content_margin_left=48
+			shape.content_margin_right=13
+			field.add_theme_stylebox_override(state,shape)
+		K.icon(field,"a_"+symbol,15,17,21,K.MUTED)
 	field.item_selected.connect(_filter.bind(key,values))
 
 func _filter(idx:int,key:String,values:Array)->void:
@@ -363,12 +415,15 @@ func _filter(idx:int,key:String,values:Array)->void:
 
 func _empty(y:float,h:float)->void:
 	var panel:=K.block(self,pad,y,width,h,K.CARD,K.LINE,15)
+	if filtered_view=="results":panel.name="ResultsEmpty"
 	var empty_archive:=int(counts.results)==0 and filtered_view!="roster"
 	var middle:=width*0.5
 	var mid:=h*0.45
 	K.icon(panel,"calendar" if empty_archive else "search",middle-29,mid-98,58,K.SKY)
 	K.txt(panel,"В архиве пока нет официальных карт" if empty_archive else "Нет совпадений",28,mid-12,width-56,56,33,K.WHITE,true,K.MID)
 	var hint:="Карты появятся после первых официальных матчей. Старые игры без протоколов не учитываются." if empty_archive else "Измените запрос или сбросьте фильтры, чтобы показать весь список."
+	if filtered_view=="results" and opts.get("series_mode",false) and not empty_archive:
+		hint="Подтверждённых серий нет. Проверьте фильтры или откройте отдельные карты."
 	if filtered_view=="roster" and int(counts.roster_total)==0:
 		hint="Пока нет подтверждённых действующих контрактов."
 	K.txt(panel,hint,36,mid+48,width-72,46,19,K.MUTED,false,K.MID)

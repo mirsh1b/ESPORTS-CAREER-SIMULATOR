@@ -43,8 +43,15 @@ static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
 	var load_page:=func(index: int):
 		if index>0 and pages[index].get_child_count()==0: _filtered(ui,pages[index],s,amateur,index)
 	var switch_page:=func(index: int):
+		if Sheet.locked(ui):return
+		if index==1 and not studio.events.is_empty() and not ui.has_meta("tournament_event_key"):
+			var selected:=studio._event(studio.current_id)
+			if selected.origin in ["preview","active"]:
+				studio._set_page(1)
+				return
 		tabs.current_tab=index
 		load_page.call(index)
+		ui.page_scroll.set_deferred("scroll_vertical",0)
 	var show_navigation:=func(index: int):
 		_clear(nav)
 		studio.build_navigation(nav,index,switch_page)

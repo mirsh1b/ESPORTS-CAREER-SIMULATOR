@@ -72,7 +72,7 @@ func _preferred_match(e: Dictionary) -> Dictionary:
 	return e.series.front() if not e.series.is_empty() else {}
 
 func change_view(i: int) -> void:
-	if variant==i: return
+	if variant==i and i!=4: return
 	variant=i
 	_render()
 
@@ -147,13 +147,12 @@ func _focus_control(control_name: String) -> void:
 	if is_instance_valid(node) and node.is_inside_tree() and node.is_visible_in_tree(): node.grab_focus()
 
 func build_navigation(parent: Control, index: int, switch_page: Callable) -> void:
-	var nav:=_m(parent,18,4)
-	var rail:=Sheet.flow(nav,6)
-	var home:=_btn(rail,"Турниры",switch_page.bind(0),"TournamentPage0",false,BLUE,40,22)
-	home.icon=Kit.symbol("cup")
-	home.add_theme_constant_override("icon_max_width",26)
-	home.add_theme_color_override("icon_normal_color",GOLD)
-	home.custom_minimum_size.x=162
+	var nav:=_m(parent,18,12)
+	var rail:=Sheet.flow(nav,8)
+	var home:=_btn(rail,"Турниры",switch_page.bind(0),"TournamentPage0",false,BLUE,56,41)
+	home.alignment=HORIZONTAL_ALIGNMENT_LEFT
+	home.custom_minimum_size.x=238
+	home.add_theme_color_override("font_color",INK)
 	home.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 	for i in range(1,8):
 		var mode:=i<=5
@@ -161,14 +160,8 @@ func build_navigation(parent: Control, index: int, switch_page: Callable) -> voi
 		var selected: bool=(index==0 and variant==i) if mode else index==i-5
 		var action:=_set_mode.bind(i) if mode else switch_page.bind(i-5)
 		var key:="TournamentMode%d"%i if mode else "TournamentPage%d"%(i-5)
-		var b:=_btn(rail,text,action,key,selected,BLUE,40,16)
-		var normal:=Kit.skin(Kit.SELECTED if selected else BG)
-		normal.border_width_bottom=3 if selected else 0
-		normal.border_color=Kit.SKY
-		b.add_theme_stylebox_override("normal",normal)
-		b.add_theme_stylebox_override("hover",Kit.skin(Kit.HIGH))
-		b.add_theme_stylebox_override("pressed",Kit.skin(Kit.SELECTED))
-	_line(parent)
+		var b:=_btn(rail,text,action,key,selected,BLUE,53,18)
+		A.tab(b,selected,["grid","star","cal","tree","rank","list","cup"][i-1])
 
 func _page_title(p: Node, label: String) -> void:
 	var r:=Sheet.flow(p,16)
@@ -177,8 +170,8 @@ func _page_title(p: Node, label: String) -> void:
 
 func _datum(p: Node,key: String,value: String,accent: Color = INK) -> VBoxContainer:
 	var col := _v(p,2)
-	_lbl(col,key,16,MUTED,true)
-	_lbl(col,value,21,accent,true)
+	_lbl(col,key,16,MUTED)
+	_lbl(col,value,22,accent,true)
 	return col
 
 func _event_strip(p: Node) -> void:
@@ -227,9 +220,18 @@ func _participants(p: Node,e: Dictionary,columns: int = 2) -> void:
 	p.add_child(grid)
 	for key in e.teams:
 		if str(key).is_empty(): continue
-		var box := _panel(grid,INSET,Color("#2b4059"),9)
-		_wide(box)
-		_team_row(_m(box,8,5),str(key))
+		var row:=_team_row(grid,str(key))
+		_wide(row)
+		if not str(key).begins_with("~"):
+			var label:=row.get_child(1) as Label
+			var club:=_btn(row,label.text,Callable(ui,"_open_club_page").bind(key),"StudioClub_"+str(key),false,SKY,36,17)
+			label.hide()
+			club.clip_text=true
+			club.custom_minimum_size.x=0
+			club.disabled=Sheet.locked(ui)
+			club.alignment=HORIZONTAL_ALIGNMENT_LEFT
+			club.add_theme_stylebox_override("normal",Kit.skin(Kit.CLEAR))
+			_wide(club)
 
 func _cover(p: Node,map_name: String, height: int = 230, opacity: float = 1.0) -> TextureRect:
 	var tex := TextureRect.new()
@@ -252,66 +254,64 @@ func _match_query(e: Dictionary) -> bool:
 	return q in bag.to_lower()
 
 func _feature() -> void:
-	_page_title(body,"Главное на сцене")
-	var lead := _lead_event()
-	var m := _preferred_match(lead)
-	var hero := split(body,1070,12)
-	var big := _panel(hero,Color("#182a40"),Color("#536793"))
-	_wide(big,2.4)
-	var stack := Control.new()
-	stack.custom_minimum_size.y = 302
-	big.add_child(stack)
-	var maps: Array = m.get("maps",[])
-	var has_map := not maps.is_empty()
-	var image := _cover(stack,str(maps.back().name) if has_map else "Nuke",0,0.49)
-	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var layer := TextureRect.new()
-	layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var gradient := Gradient.new()
-	gradient.colors = PackedColorArray([Color("#101a30"),Color("#17263be6"),Color("#18233730")])
-	gradient.offsets = PackedFloat32Array([0.0,0.47,1.0])
-	var texture := GradientTexture2D.new()
-	texture.gradient = gradient
-	texture.fill_from = Vector2(0,0.5)
-	texture.fill_to = Vector2(1,0.5)
-	layer.texture = texture
-	stack.add_child(layer)
-	var margins := _m(big,22,14)
-	var h := _v(margins,7)
-	var tags := Sheet.flow(h,11)
-	_chip(tags,"ГЛАВНЫЙ МАТЧ" if not m.is_empty() else "НА СЦЕНЕ",LILAC,18,true)
-	_status(tags,str(m.get("status",lead.state)))
-	if not m.is_empty(): _chip(tags,(str(m.stage)+"  •  "+str(m.format)).to_upper(),SECOND,16)
-	_lbl(h,str(lead.name),40,INK,true,true)
-	_lbl(h,str(m.get("stage",lead.phase))+" · "+str(lead.edition),19,SECOND,true,true)
+	var lead:=_lead_event()
+	var m:=_preferred_match(lead)
+	var hero:=poster(body,lead)
+	hero.custom_minimum_size.y=246
+	var layout:=split(hero,1070,30)
+	var intro:=_v(layout,14)
+	_wide(intro)
+	var tags:=_h(intro,12)
+	_icon(tags,A.mark(lead.name),37)
+	_tier_pill(tags,lead)
+	_status(tags,lead.state)
+	_lbl(intro,str(lead.name),44,INK,true,true)
+	_lbl(intro,"%s    ·    %s    ·    %s"%[A.span(lead),_n_team(lead),money(lead)],19,SECOND,true,true)
+	var actions:=Sheet.flow(intro,9)
+	var bracket:=_btn(actions,"Сетка",_select_bracket.bind(str(lead.id)),"FeatureTree",false,SKY,50,18)
+	primary(bracket)
+	A.decorate(bracket,"tree",true)
+	var schedule:=_btn(actions,"Расписание",_select_event.bind(str(lead.id),1),"FeatureBracket",false,SKY,50,18)
+	A.decorate(schedule,"cal")
+	var report:=_btn(actions,"Итоги",_select_event.bind(str(lead.id),2),"FeatureResults",false,SKY,50,18)
+	A.decorate(report,"chart")
+	var game:=_block(layout,Color("#0b1527e8"),EDGE,21,17,14)
+	_wide(game.get_parent().get_parent(),0.93)
+	game.alignment=BoxContainer.ALIGNMENT_CENTER
 	if not m.is_empty():
-		_series_score(h,m,true)
-	if has_map:
-		var back: Dictionary=maps.back()
-		_lbl(h,"%s  •  %s:%s"%[str(back.name).to_upper(),back.a,back.b],21,MINT,true)
-	else:
-		_lbl(h,str(lead.dates),21,MINT,true)
-	_spacer(h,5)
-	var action := Sheet.flow(h,12)
-	_btn(action,"Открыть серию  ›" if not m.is_empty() else "Открыть выпуск  ›",_open_series.bind(lead,m,"FeatureLive"),"FeatureLive",true,MINT,40,17)
-	_btn(action,"Вся сетка",_select_event.bind(str(lead.id),1),"FeatureBracket",false,LILAC,40,17)
-	var side := _block(hero,Color("#1b2b3f"),Color("#3c5774"),24,20,11)
-	_wide(side.get_parent().get_parent(),1.0)
-	_archive_card(side,_latest_archive(),"FeatureArchive",false)
-	_strip_title(body,"ЛЕНТА","Следующие события",F.month(today)+" · игровая карьера")
-	var next := split(body,1080,14)
+		_lbl(game,"%s    ·    %s    ·    %s"%[m.stage,m.format,m.date],18,MUTED,true,true).horizontal_alignment=Kit.MID
+		_series_score(game,m,true)
+	_btn(game,"К матчу  →" if not m.is_empty() else "Открыть выпуск  →",_open_series.bind(lead,m,"FeatureLive"),"FeatureLive",true,SKY,42,18)
+	var room:=_fill(layout)
+	room.size_flags_stretch_ratio=0.64
+	room.visible=not layout.vertical
+	layout.resized.connect(func():room.visible=not layout.vertical)
+	_spacer(body,6)
+	_lbl(body,"Ближайшие турниры",23,INK,true)
+	var next:=split(body,1080,18)
 	for upcoming in _upcoming(str(lead.id),3):
-		var card := _block(next,SURFACE,EDGE,14,10,5)
+		var card:=poster(next,upcoming)
 		_wide(card.get_parent().get_parent())
-		var hp := _h(card,9)
+		var hp:=_h(card,9)
+		_icon(hp,A.mark(upcoming.name),31)
 		_tier_pill(hp,upcoming)
-		_wide(_lbl(hp,str(upcoming.dates),17,MUTED,true,true))
-		_lbl(card,str(upcoming.name),22,INK,true,true)
-		_lbl(card,money(upcoming)+(" / игрок" if upcoming.tier=="AM" else "")+"   ·   "+_n_team(upcoming),19,_tier(upcoming),true,true)
-		_btn(card,"Расписание  ›",_select_event.bind(str(upcoming.id),1),"FeatureNext_"+str(upcoming.id),false,_tier(upcoming),42,18)
-	if next.get_child_count()==0: _para(next,"Новые даты ещё не объявлены.",21,MUTED)
+		_wide(_lbl(hp,A.span(upcoming),17,SECOND,true,true))
+		_lbl(card,str(upcoming.name),23,INK,true,true)
+		_lbl(card,money(upcoming)+(" / чел." if upcoming.tier=="AM" else "")+"   ·   "+_n_team(upcoming),18,GOLD,true,true)
+		_btn(card,"Расписание  ›",_select_event.bind(str(upcoming.id),1),"FeatureNext_"+str(upcoming.id),false,SKY,42,18)
+	if next.get_child_count()==0:_para(next,"Новые даты ещё не объявлены.",21,MUTED)
+	var recent:=_latest_archive()
+	if not recent.is_empty():
+		var bar:=Sheet.flow(_block(body,SURFACE,EDGE,20,10),22)
+		_icon(bar,A.mark(recent.name),38)
+		_datum(bar,"Последний турнир",recent.name)
+		if recent.champion!="":_datum(bar,"Чемпион",_team_label(recent.champion),GOLD)
+		if not str(recent.get("mvp","")).is_empty():_datum(bar,"MVP турнира",recent.mvp,SKY)
+		_btn(bar,"Финал и карты  ›",_select_event.bind(str(recent.id),2),"FeatureArchive",false,BLUE,45,17)
+
+func _select_bracket(id:String)->void:
+	choose(id)
+	_set_mode(4)
 
 func _lead_event() -> Dictionary:
 	for state in ["live","playing","next","done"]:
@@ -337,24 +337,6 @@ func _upcoming(exclude: String="", limit: int=3) -> Array[Dictionary]:
 		return aa>0 and (bb<=0 or aa<bb)
 	)
 	return selected.slice(0,limit)
-
-func _archive_card(p: Node, e: Dictionary, key: String, compact: bool) -> void:
-	_strip_title(p,"АРХИВ","Последний чемпион" if compact else "Последний итог","",GOLD)
-	if e.is_empty():
-		_para(p,"Завершённых выпусков пока нет.",20,MUTED)
-		return
-	if compact:
-		_team_row(p,str(e.champion),true)
-	else:
-		_icon(p,_optional_icon(TROPHY_PATH),51)
-		_lbl(p,_team_label(str(e.champion)) if not str(e.champion).is_empty() else "Чемпион не сохранён",28,INK,true,true)
-	_lbl(p,str(e.name)+" · "+str(e.edition),17,SECOND,true,true)
-	var mvp:=str(e.get("mvp","")).strip_edges()
-	if not mvp.is_empty():
-		_line(p)
-		_lbl(p,"MVP ТУРНИРА",16,MUTED,true)
-		_lbl(p,mvp,20,GOLD,true,true)
-	_btn(p,"Финал и карты  ›" if not compact else "Открыть архив  ›",_select_event.bind(str(e.id),2),key,false,GOLD,46,19)
 
 const Civil=preload("res://scripts/career_dates.gd")
 const DAY_ROWS:=6
@@ -392,10 +374,10 @@ func _month_index(bounds: Vector2i) -> Dictionary:
 func _calendar() -> void:
 	var bounds:=Civil.month_bounds(selected_day)
 	var index:=_month_index(bounds)
-	var lane:=split(body,1110,12)
-	var month:=_block(lane,SURFACE,EDGE,14,12,8)
-	_wide(month.get_parent().get_parent(),1.42)
-	var cap:=Sheet.flow(month,8)
+	var lane:=split(body,1110,22)
+	var month:=_block(lane,SURFACE,EDGE,23,20,13)
+	_wide(month.get_parent().get_parent(),1.75)
+	var cap:=Sheet.row(month,14)
 	var prev:=_btn(cap,"‹",_set_day.bind(bounds.x-1),"TournamentMonthPrevious",false,BLUE,36,19)
 	prev.disabled=bounds.x<=1
 	prev.tooltip_text="Предыдущий месяц"
@@ -403,27 +385,27 @@ func _calendar() -> void:
 	var next:=_btn(cap,"›",_set_day.bind(bounds.y+1),"TournamentMonthNext",false,BLUE,36,19)
 	next.disabled=bounds.y>=today+91
 	next.tooltip_text="Следующий месяц"
-	_btn(cap,"Сегодня",_set_day.bind(today),"TournamentToday",false,MINT,36,16)
-	for tier in ["AM","T3","T2","T1"]:
-		_lbl(cap,"● "+str(F.TIER_INFO[tier][0]),14,_tier({"tier":tier}),true)
+	_fill(cap)
+	_btn(cap,"Сегодня",_set_day.bind(today),"TournamentToday",false,SKY,48,18)
 	var grid:=GridContainer.new()
 	grid.name="TournamentMonth"
 	grid.columns=7
 	month.add_child(grid)
-	grid.add_theme_constant_override("h_separation",5)
-	grid.add_theme_constant_override("v_separation",5)
+	grid.add_theme_constant_override("h_separation",9)
+	grid.add_theme_constant_override("v_separation",9)
 	for name_day in ["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"]:
-		var title:=_lbl(grid,name_day,14,SKY if name_day in ["СБ","ВС"] else MUTED,true)
+		var title:=_lbl(grid,name_day,16,SKY if name_day in ["СБ","ВС"] else MUTED,true)
 		_wide(title)
 		title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for i in Civil.weekday(bounds.x): _fill(grid)
 	for day in range(bounds.x,bounds.y+1):
 		_date_tile(grid,day,index.get(day,[]))
-	var agenda:=_block(lane,SURFACE,EDGE,14,12,8)
+	var agenda:=_block(lane,SURFACE,EDGE,23,20,13)
 	_wide(agenda.get_parent().get_parent())
 	var head:=Sheet.flow(agenda,8)
 	_lbl(head,Dates.display_date(selected_day),20,INK,true)
 	var rows: Array=index.get(selected_day,[])
+	_lbl(head,"Матчей  "+str(rows.size()),16,MUTED)
 	var pages:=maxi(1,ceili(float(rows.size())/DAY_ROWS))
 	agenda_page=clampi(agenda_page,0,pages-1)
 	if pages>1:
@@ -431,6 +413,12 @@ func _calendar() -> void:
 		_lbl(head,"%d / %d"%[agenda_page+1,pages],15,SECOND,true)
 		_btn(head,"›",_flip_day.bind(agenda_page+1),"DayNext",false,BLUE,34,17).disabled=agenda_page+1==pages
 	_line(agenda)
+	if rows.size()==1:
+		var photo:=Control.new()
+		photo.custom_minimum_size.y=165
+		photo.clip_contents=true
+		agenda.add_child(photo)
+		A.picture(photo,A.photo(rows.front().event))
 	if rows.is_empty():
 		_para(agenda,"На этот день матчей пока нет.",18,SECOND)
 		for e in _upcoming("",4):
@@ -440,21 +428,41 @@ func _calendar() -> void:
 		var e: Dictionary=rows[i].event
 		var m: Dictionary=rows[i].match
 		var key:="DateMatch_"+str(m.id)
-		var section:=_block(agenda,INSET,_tier(e).lerp(EDGE,0.68),10,6,3)
-		var top:=_h(section,8)
-		_lbl(top,str(m.time),16,_tier(e),true)
-		_wide(_lbl(top,str(e.name),16,INK,true,true))
-		_lbl(top,str(m.stage)+"  ·  "+str(m.format),14,MUTED)
-		var line:=_h(section,6)
-		var names:="Жеребьёвка впереди" if m.a=="" and m.b=="" else _team_label(m.a)+"  —  "+_team_label(m.b)
-		_wide(_lbl(line,names,17,SECOND,true,true))
-		var caption:="Сетка" if m.status=="next" else F.score(m)
-		_btn(line,caption+"  ›",_open_series.bind(e,m,key),key,m.status=="live",_tier(e),32,15)
+		var section:=_block(agenda,INSET,EDGE,14,10,7)
+		var top:=_h(section,10)
+		_icon(top,A.mark(e.name),25)
+		var link:=_btn(top,str(e.name),_select_event.bind(str(e.id),1),"Agenda_"+key,false,BLUE,35,17)
+		link.clip_text=true
+		link.custom_minimum_size.x=0
+		link.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		link.add_theme_stylebox_override("normal",Kit.skin(Kit.CLEAR))
+		link.add_theme_color_override("font_color",BLUE)
+		_wide(link)
+		_lbl(top,str(m.stage)+"  ·  "+str(m.format)+"  ·  "+str(m.time),15,MUTED)
+		var jump:=Kit.btn(section,"Открыть матч",0,0,0,0,_open_series.bind(e,m,key),Kit.HIGH,Kit.LINE)
+		jump.name=key.validate_node_name()
+		jump.custom_minimum_size.y=49
+		var wrap:=_m(jump,10,4)
+		wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_series_score(wrap,m)
+		pass_clicks(wrap)
+	if rows.size()<=1:
+		var upcoming:=_month_index(Vector2i(selected_day+1,selected_day+31))
+		var days:=upcoming.keys()
+		days.sort()
+		if not days.is_empty():_lbl(agenda,"Далее в календаре",19,INK,true)
+		for day in days.slice(0,3):
+			var entries:Array=upcoming[day]
+			var jump:=_btn(agenda,"%s    ·    %s    ·    Матчей %d   ›"%[A.date(day),entries[0].event.name,entries.size()],_set_day.bind(day),"AgendaDay_"+str(day),false,SKY,46,16)
+			jump.custom_minimum_size.x=0
+			jump.clip_text=true
+			jump.icon=A.mark(entries[0].event.name)
+			jump.add_theme_constant_override("icon_max_width",21)
 
 func _date_tile(grid: GridContainer,day: int,rows: Array) -> void:
 	var active:=day==selected_day
-	var accent:=MINT if day==today else SKY
-	var fill:=Kit.SELECTED if active else (INSET if rows.is_empty() else Kit.HIGH)
+	var accent:=SKY
+	var fill:=Kit.SELECTED if active else INSET
 	var tip:=Dates.display_date(day)
 	var entries:={}
 	for item in rows:
@@ -464,21 +472,23 @@ func _date_tile(grid: GridContainer,day: int,rows: Array) -> void:
 		tip+="\n%s  %s  ·  %s"%[item.match.time,e.name,item.match.stage]
 	var tile:=Kit.btn(grid,tip,0,0,0,0,_set_day.bind(day),fill,accent if active or day==today else EDGE,6)
 	tile.name="TournamentDate_%d"%day
-	tile.custom_minimum_size=Vector2(0,77)
+	tile.custom_minimum_size=Vector2(0,99)
 	_wide(tile)
-	var margin:=_m(tile,7,5)
+	var margin:=_m(tile,10,9)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var content:=_v(margin,2)
 	var head:=_h(content,3)
-	_lbl(head,Dates.date_text(day).left(2),17,accent if day==today or active else (MUTED if day<today else INK),true)
+	_lbl(head,str(int(Dates.date_text(day).left(2))),21,accent if day==today or active else INK,true)
 	_fill(head)
-	if day==today: _lbl(head,"●",14,MINT)
-	if entries.size()>2: _lbl(head,"+%d"%(entries.size()-2),13,MUTED,true)
-	for item in entries.values().slice(0,2):
-		var e: Dictionary=item.event
-		var label:=str(e.name)
-		if item.match.stage=="Финал": label="★ "+label
-		_lbl(content,label,14,_tier(e),true,true)
+	if not rows.is_empty():_lbl(head,str(rows.size()),16,MUTED)
+	var spacer:=Control.new()
+	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	content.add_child(spacer)
+	var badges:=_h(content,4)
+	for item in entries.values().slice(0,1 if entries.size()>2 else 2):
+		var e:Dictionary=item.event
+		_chip(badges,"Микс" if e.tier=="AM" else e.tier,_tier(e),13)
+	if entries.size()>2:_lbl(badges,"+%d"%(entries.size()-1),14,MUTED)
 	pass_clicks(margin)
 
 func _open_series(e: Dictionary, m: Dictionary, focus: String) -> void:
@@ -490,110 +500,68 @@ func _open_series(e: Dictionary, m: Dictionary, focus: String) -> void:
 func _bracket_home() -> void:
 	_event_strip(body)
 	var e:=_event(current_id)
-	var banner:=poster(body,e)
-	var top:=split(banner,1070,24)
-	var info:=_v(top,8)
-	_wide(info,1.8)
-	var summary:=Sheet.flow(info,12)
+	var panel:=_block(body,SURFACE,EDGE,22,15,12)
+	var summary:=Sheet.flow(panel,12)
+	_icon(summary,A.mark(e.name),35)
+	_lbl(summary,str(e.name),24,INK,true)
 	_tier_pill(summary,e)
+	_lbl(summary,A.span(e),17,SECOND)
 	_status(summary,e.state)
-	_lbl(summary,str(e.dates),18,INK,true)
-	_para(info,str(e.name),26,INK).add_theme_font_override("font",BOLD)
-	var facts:=Sheet.flow(top,24)
-	facts.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	_datum(facts,"НА ИГРОКА" if e.tier=="AM" else "ПРИЗОВОЙ ФОНД",money(e),GOLD)
-	_datum(facts,"УЧАСТНИКИ",_n_team(e))
+	_lbl(summary,money(e)+(" / чел." if e.tier=="AM" else ""),19,GOLD,true)
+	var schedule:=_btn(summary,"Расписание",_set_page.bind(1),"BracketSchedule",false,BLUE,46,17)
+	A.decorate(schedule,"cal")
+	if e.origin=="archive" or (e.origin=="active" and e.tier!="AM"):
+		_btn(summary,"Итоги",_set_page.bind(2),"BracketResults",false,GOLD,46,17)
+	if e.tier=="AM" and e.origin=="preview":
+		_btn(summary,"Участие в турнире",route.bind("registration",e,{},""),"BracketRegistration",false,MINT,44,17)
 	var final:=_filtered_stage(e,"Финал")
 	if not final.is_empty():
-		var jump:=_btn(top,"К финалу  ↗",_open_series.bind(e,final[0],"BracketFinal"),"BracketFinal",true,BLUE,48,18)
-		jump.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var jump:=_btn(summary,"К финалу  →",_open_series.bind(e,final[0],"BracketFinal"),"BracketFinal",true,BLUE,46,17)
 		primary(jump)
-	banner.custom_minimum_size.y=54
-	_bracket(body,e)
-	var actions:=Sheet.flow(body,10) if Interface.workspace_size(ui).x<1480 else summary
-	_btn(actions,"Расписание" if e.tier=="AM" else "Матчи и квалификация",_set_page.bind(1),"BracketSchedule",false,BLUE,44,17)
-	if e.origin=="archive" or (e.origin=="active" and e.tier!="AM"):
-		_btn(actions,"Итоги выпуска",_set_page.bind(2),"BracketResults",false,GOLD,44,17)
-	if e.tier=="AM" and e.origin=="preview":
-		_btn(actions,"Участие в турнире",route.bind("registration",e,{},""),"BracketRegistration",false,MINT,44,17)
+	_bracket(panel,e)
 
 func _tiers() -> void:
 	var current:=_event(current_id)
-	var layout:=split(body,1130,12)
-	var directory:=_block(layout,SURFACE,EDGE,14,12,9)
-	_wide(directory.get_parent().get_parent(),1.5)
-	var head:=_h(directory)
-	_lbl(head,"Дивизионы",23,INK,true)
-	_fill(head)
-	_lbl(head,Dates.display_date(today),16,MUTED)
-	for tier in ["AM","T3","T2","T1"]:
+	var directory:=split(body,1100,15)
+	for tier in ["T1","T2","T3","AM"]:
 		var choices:=events.filter(func(e: Dictionary) -> bool: return e.tier==tier and e.origin!="archive" and e.start>0)
-		if choices.is_empty(): choices=events.filter(func(e: Dictionary) -> bool: return e.tier==tier)
-		if choices.is_empty(): continue
-		var e: Dictionary=current if current in choices else choices.front()
-		var cc:=_tier(e)
-		var active: bool=e.id==current.id
-		var row:=Kit.btn(directory,"%s  ·  %s  ·  %s"%[e.name,e.dates,e.prize],0,0,0,0,_select_event.bind(str(e.id)),cc.lerp(INSET,0.86) if active else INSET,cc if active else EDGE,8)
+		if choices.is_empty():choices=events.filter(func(e: Dictionary) -> bool: return e.tier==tier)
+		if choices.is_empty():continue
+		var e:Dictionary=current if current.tier==tier else choices.front()
+		var active:bool=current.tier==tier
+		var row:=Kit.btn(directory,"%s  ·  %s  ·  %s"%[e.name,e.dates,e.prize],0,0,0,0,_select_event.bind(str(e.id)),Kit.SELECTED if active else SURFACE,BLUE if active else EDGE,9)
 		row.name="TournamentDivision_"+tier
-		row.custom_minimum_size.y=86
-		var margin:=_m(row,12,8)
+		row.custom_minimum_size.y=138 if not directory.vertical else 116
+		_wide(row)
+		var margin:=_m(row,18,14)
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		var line:=_h(margin,12)
-		line.alignment=BoxContainer.ALIGNMENT_CENTER
-		var badge:=_panel(line,cc.lerp(BAR,0.85),cc.lerp(EDGE,0.56),6)
-		badge.custom_minimum_size=Vector2(78,48)
-		badge.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-		var tag:=_lbl(badge,str(F.TIER_INFO[tier][0]),17,cc,true)
-		tag.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		tag.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		var title:=_v(line,3)
-		title.alignment=BoxContainer.ALIGNMENT_CENTER
-		_wide(title,1.45)
-		_lbl(title,str(e.name),21,INK,true,true)
-		_lbl(title,str(e.dates)+"   ·   "+_n_team(e),15,SECOND,false,true)
-		var at:=_v(line,3)
-		at.alignment=BoxContainer.ALIGNMENT_CENTER
-		_wide(at)
-		var series:=_preferred_match(e)
-		_lbl(at,str(e.phase),15,cc,true,true)
-		if not series.is_empty(): _lbl(at,"%s   %s   ·   %s"%[series.date,series.time,series.format],15,SECOND,true,true)
-		var amount:=_v(line,3)
-		amount.alignment=BoxContainer.ALIGNMENT_CENTER
-		_lbl(amount,money(e),20,cc,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		_lbl(amount,"на игрока" if tier=="AM" else "призовой фонд",14,MUTED).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-		_lbl(line,"›",22,cc,true).vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-		row.resized.connect(func(): at.visible=row.size.x>620)
+		var card:=_v(margin,5)
+		var top:=_h(card,10)
+		_tier_pill(top,e)
+		_wide(_lbl(top,F.TIER_INFO[tier][1],17,SECOND,true,true))
+		_lbl(card,e.name,21,INK,true,true)
+		_lbl(card,A.span(e)+"   ·   "+money(e)+(" / чел." if tier=="AM" else ""),17,MUTED,false,true)
 		pass_clicks(margin)
-	var recent:=_latest_archive()
-	if not recent.is_empty():
-		_line(directory)
-		var last:=_h(directory,9)
-		_lbl(last,"ЧЕМПИОН",14,GOLD,true)
-		_wide(_lbl(last,_team_label(recent.champion)+"  ·  "+str(recent.name),17,INK,true,true))
-		_btn(last,"Архив  ›",_select_event.bind(str(recent.id),2),"TierArchive",false,GOLD,36,15)
-	var side:=_v(layout,8)
-	_wide(side)
-	var cover:=poster(side,current)
-	cover.custom_minimum_size.y=100
-	var top:=Sheet.flow(cover,8)
-	_tier_pill(top,current)
-	_lbl(top,str(F.TIER_INFO[current.tier][1]),16,SECOND,true)
-	_para(cover,str(current.name),26,INK).add_theme_font_override("font",BOLD)
-	_lbl(cover,str(current.format),16,SECOND,true,true)
-	var detail:=_block(side,SURFACE,EDGE,14,10,7)
+	var detail:=_block(body,SURFACE,EDGE,20,15,12)
+	var title:=Sheet.flow(detail,18)
+	_icon(title,A.mark(current.name),38)
 	var editions:=OptionButton.new()
 	editions.name="DivisionEditions"
 	editions.fit_to_longest_item=false
 	editions.clip_text=true
-	editions.custom_minimum_size.y=36
-	editions.add_theme_font_size_override("font_size",16)
-	editions.add_theme_stylebox_override("normal",_style(INSET,EDGE,6,9))
-	detail.add_child(editions)
+	editions.custom_minimum_size=Vector2(475,46)
+	editions.add_theme_font_override("font",BOLD)
+	editions.add_theme_font_size_override("font_size",18)
+	editions.add_theme_stylebox_override("normal",_style(INSET,EDGE,8,13))
+	title.add_child(editions)
 	var pool:=events.filter(func(e: Dictionary) -> bool: return e.tier==current.tier)
 	for i in pool.size():
-		editions.add_item("%s   ·   %s"%[pool[i].dates,pool[i].name])
-		if pool[i].id==current.id: editions.select(i)
-	editions.item_selected.connect(func(i: int): _select_event(str(pool[i].id)))
+		editions.add_item("%s   ·   %s"%[pool[i].name,pool[i].dates])
+		if pool[i].id==current.id:editions.select(i)
+	editions.item_selected.connect(func(i:int):_select_event(str(pool[i].id)))
+	_lbl(title,current.format,17,MUTED)
+	_lbl(title,_n_team(current),17,INK,true)
+	_line(detail)
 	var stages:={}
 	for m in _all_series(current):
 		if int(m.day)>0 and not stages.has(m.day): stages[m.day]=m
@@ -604,24 +572,40 @@ func _tiers() -> void:
 	for day in days:
 		var m: Dictionary=stages[day]
 		var line:=_h(detail,7)
-		var cc:=GOLD if m.stage=="Финал" else _tier(current)
-		_lbl(line,str(m.date)+"   "+str(m.time),16,cc,true)
+		var cc:=GOLD if m.stage=="Финал" else SKY
+		_lbl(line,str(m.date)+"     "+str(m.time),18,cc,true).custom_minimum_size.x=227
 		_wide(_lbl(line,str(m.stage),16,INK,true,true))
-		_lbl(line,str(m.format),14,MUTED,true)
-		_btn(line,"›",_open_series.bind(current,m,""),"DivisionStage_"+str(day),false,cc,31,15).tooltip_text="К матчам этапа"
+		_lbl(line,str(m.format),16,MUTED,true)
+		var stage_link:=_btn(line,"К матчам  ›",_open_series.bind(current,m,""),"DivisionStage_"+str(day),false,cc,40,17)
+		stage_link.custom_minimum_size.x=152
+		stage_link.tooltip_text="К матчам этапа"
 	if stages.is_empty(): _para(detail,"Расписание ещё не опубликовано.",16,MUTED)
 	var m:=_preferred_match(current)
 	if not m.is_empty() and (m.a!="" or m.b!=""): _series_score(detail,m)
-	var actions:=Sheet.flow(detail,7)
-	_btn(actions,"Расписание  ›",_set_page.bind(1),"TierSchedule",true,_tier(current),38,16)
+	var actions:=Sheet.flow(detail,10)
+	primary(_btn(actions,"Расписание",_set_page.bind(1),"TierSchedule",true,SKY,45,17))
 	_btn(actions,"Сетка",_set_mode.bind(4),"TierBracket",false,SKY,38,16)
 	if current.origin=="archive" or current.tier!="AM": _btn(actions,"Итоги",_set_page.bind(2),"TierResults",false,GOLD,38,16)
 	elif current.origin=="preview": _btn(actions,"Участие",route.bind("registration",current,{},""),"TierRegistration",false,MINT,38,16)
 
+	var recent:=events.filter(func(e:Dictionary)->bool:return e.tier==current.tier and e.origin=="archive")
+	if not recent.is_empty():
+		var last:Dictionary=recent.front()
+		var bar:=_h(_block(body,SURFACE,EDGE,19,10),15)
+		_icon(bar,A.mark(last.name),34)
+		_wide(_lbl(bar,str(last.name)+"   ·   "+A.span(last),18,INK,true,true))
+		if last.champion!="":_lbl(bar,"Чемпион   "+_team_label(last.champion),18,GOLD,true)
+		_btn(bar,"Архив  ›",_select_event.bind(str(last.id),2),"TierArchive",false,SKY,41,17)
+
 func _series_score(p: Node,m: Dictionary,large: bool = false) -> HBoxContainer:
 	var r := _h(p,11)
-	_wide(_team_row(r,str(m.a),large),1.0)
-	var score := _chip(r,F.score(m),MINT if m.status=="live" else INK,24 if large else 20,m.status=="live")
+	var left:=_team_row(r,str(m.a),large)
+	left.move_child(left.get_child(0),1)
+	(left.get_child(0) as Label).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	_wide(left,1.0)
+	var score := _lbl(r,F.score(m),32 if large else 25,MINT if m.status=="live" else (SKY if m.status=="next" else INK),true)
+	score.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	score.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	score.custom_minimum_size.x = 94 if large else 71
 	_wide(_team_row(r,str(m.b),large),1.0)
 	return r
@@ -637,7 +621,7 @@ func _match_tile(p: Control,m: Dictionary) -> Button:
 	var id:=str(m.id)
 	var active:=id==current_match
 	var tip:="%s — %s  ·  %s  ·  %s %s  ·  %s"%[_team_label(m.a),_team_label(m.b),m.format,m.date,m.time,F.STATUS[m.status][0]]
-	var tile:=Kit.btn(p,tip,0,0,0,0,_select_match.bind(id),Kit.SELECTED if active else SURFACE,BLUE if active else EDGE,8)
+	var tile:=Kit.btn(p,tip,0,0,0,0,_select_match.bind(id),Kit.SELECTED if active else INSET,BLUE if active else (GOLD if m.stage=="Финал" else EDGE),8)
 	tile.name=("Game_"+id).validate_node_name()
 	tile.custom_minimum_size.y=103
 	var margin:=_m(tile,11,5)

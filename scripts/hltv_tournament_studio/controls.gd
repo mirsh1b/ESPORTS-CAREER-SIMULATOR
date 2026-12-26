@@ -1,5 +1,6 @@
 extends VBoxContainer
 ## Native tournament overview, backed by an immutable projection of career records.
+const A=preload("res://scripts/hltv_overview.gd")
 const Sheet = preload("res://scripts/hltv_fixture_view.gd")
 const F = preload("res://scripts/hltv_tournament_studio_model.gd")
 const Art = preload("res://scripts/visual_assets.gd")
@@ -82,11 +83,9 @@ func poster(p: Control,e: Dictionary) -> VBoxContainer:
 	var art:=Control.new()
 	frame.add_child(art)
 	art.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var cover:=preload("res://assets/ui/title_arena/stage.png") as Texture2D
-	if e.tier!="T1": cover=Art.map_art({"T2":"ANCIENT","T3":"NUKE","AM":"ANUBIS"}[e.tier])
-	Kit.backdrop(art,cover)
-	var box:=_v(_m(frame,17,12),6)
-	box.custom_minimum_size.y=145
+	A.picture(art,A.photo(e))
+	var box:=_v(_m(frame,24,16),10)
+	box.custom_minimum_size.y=158
 	box.alignment=BoxContainer.ALIGNMENT_CENTER
 	return box
 
@@ -133,7 +132,7 @@ func _style(fill: Color, edge: Color = EDGE, radius: int = 14, inset: int = 12) 
 	s.bg_color = fill
 	s.border_color = edge
 	s.set_border_width_all(1)
-	s.set_corner_radius_all(mini(radius,9))
+	s.set_corner_radius_all(mini(radius,13))
 	s.corner_detail = 8
 	for side in [SIDE_LEFT,SIDE_RIGHT]:
 		s.set_content_margin(side,inset)
@@ -181,9 +180,9 @@ func _line(p: Node, shade: Color = EDGE) -> void:
 
 func _chip(p: Node, s: String, color: Color, pixel: int = 18, filled: bool = false) -> PanelContainer:
 	var base := color.lerp(INSET,0.78 if filled else 0.9)
-	var edge := color.lerp(EDGE,0.38 if filled else 0.67)
+	var edge := base
 	var pn := _panel(p,base,edge,9)
-	var label := _lbl(_m(pn,11,3),s,pixel,color,true)
+	var label := _lbl(_m(pn,9,3),s,pixel,color,true)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return pn
 
@@ -211,7 +210,7 @@ func _btn(p: Node, caption: String, action: Callable, key: String = "", on: bool
 	n.add_theme_color_override("font_pressed_color",accent)
 	n.add_theme_color_override("font_focus_color",INK)
 	n.add_theme_color_override("font_disabled_color",MUTED)
-	n.add_theme_stylebox_override("normal",_style(accent.lerp(BAR,0.84) if on else BAR,accent.lerp(EDGE,0.35) if on else EDGE,8,10))
+	n.add_theme_stylebox_override("normal",_style(Kit.SELECTED if on else Kit.HIGH,EDGE,10,12))
 	n.add_theme_stylebox_override("hover",_style(accent.lerp(BAR,0.75),accent,8,10))
 	n.add_theme_stylebox_override("pressed",_style(accent.lerp(INSET,0.69),accent,8,10))
 	n.add_theme_stylebox_override("disabled",_style(INSET,EDGE,8,10))
@@ -243,14 +242,14 @@ func _team_label(id: String) -> String:
 
 func _team_row(p: Node, id: String, large: bool = false, shortcut: bool = false) -> HBoxContainer:
 	var row := _h(p,11)
-	var badge := _panel(row,Color("#1b2b3c"),Color("#3b526e"),8)
+	var badge := _panel(row,Kit.CLEAR,Kit.CLEAR,0)
 	badge.custom_minimum_size = Vector2(28,28) if not large else Vector2(44,44)
 	if id.is_empty() or id.begins_with("~"):
 		var marker := _lbl(badge,_team_label(id).left(2) if not id.is_empty() else "?",16,SKY,true)
 		marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	else:
-		var i := _icon(_m(badge,3,3),Kit.crest(id,Art.logo(id)),22 if not large else 34)
+		var i := _icon(_m(badge,0,0),Kit.crest(id,Art.logo(id)),22 if not large else 34)
 		i.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var label := _lbl(row,id if shortcut and not id.is_empty() else _team_label(id),21 if large else 17,INK,true,true)
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER

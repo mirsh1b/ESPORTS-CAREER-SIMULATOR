@@ -1,5 +1,6 @@
 extends VBoxContainer
 ## Filter just the list and the selected event. Never rebuild a focused search field.
+const A=preload("res://scripts/hltv_overview.gd")
 const Kit=preload("res://scripts/hltv_teams/kit.gd")
 const F=preload("res://scripts/hltv_tournament_studio_model.gd")
 const Dates=preload("res://scripts/career_dates.gd")
@@ -23,14 +24,15 @@ var detail_id:=""
 func build(host) -> void:
 	view=host
 	name="TournamentCatalog"
-	add_theme_constant_override("separation",8)
-	var bar:=Sheet.flow(self,12)
-	filters=Sheet.row(bar,4)
+	add_theme_constant_override("separation",21)
+	var bar:=Sheet.flow(self,14)
+	var rail:PanelContainer=view._panel(bar,Kit.DARK,Kit.LINE,10)
+	filters=Sheet.row(view._m(rail,4,4),3)
 	filters.size_flags_horizontal=Control.SIZE_FILL
 	_filter_buttons()
 	levels=OptionButton.new()
 	levels.name="TierFilter"
-	levels.custom_minimum_size=Vector2(165,38)
+	levels.custom_minimum_size=Vector2(232,54)
 	for item in ["Все уровни","Миксы","T3","T2","T1"]: levels.add_item(item)
 	levels.select(maxi(0,Tiers.find(view.selected_tier)))
 	levels.add_theme_font_override("font",Kit.BOLD)
@@ -40,14 +42,14 @@ func build(host) -> void:
 	levels.item_selected.connect(func(i: int):
 		view.selected_tier=Tiers[i]
 		_refresh())
-	bar.add_child(levels)
+
 	search=LineEdit.new()
 	search.name="TournamentSearch"
 	search.placeholder_text="Турнир, команда или выпуск"
 	search.clear_button_enabled=true
 	search.text=view.query
-	search.custom_minimum_size=Vector2(300,38)
-	search.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	search.custom_minimum_size=Vector2(380,54)
+	view._fill(bar)
 	search.add_theme_font_override("font",Kit.REG)
 	search.add_theme_font_size_override("font_size",17)
 	search.add_theme_color_override("font_color",Kit.WHITE)
@@ -57,12 +59,25 @@ func build(host) -> void:
 	search.text_changed.connect(func(value: String):
 		view.query=value
 		_refresh())
+	for state in ["normal","focus"]:
+		var shape:StyleBoxFlat=view._style(Kit.CARD,Kit.LINE if state=="normal" else Kit.SKY,9,10)
+		shape.content_margin_left=50
+		search.add_theme_stylebox_override(state,shape)
 	bar.add_child(search)
-	group=view.split(self,1220,12)
-	rows=view._v(group,6)
+	Kit.icon(search,"a_search",15,15,23,Kit.MUTED)
+	bar.add_child(levels)
+	var reset:Button=view._btn(bar,"",_reset,"CatalogReset",false,Kit.SKY,54,18)
+	reset.icon=Kit.symbol("a_reset")
+	reset.tooltip_text="Сбросить фильтры"
+	reset.accessibility_name=reset.tooltip_text
+	reset.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	reset.custom_minimum_size.x=54
+	reset.add_theme_constant_override("icon_max_width",21)
+	group=view.split(self,1220,22)
+	rows=view._v(group,0)
 	rows.name="TournamentCatalogList"
-	view._wide(rows,1.34)
-	detail=view._v(group,10)
+	view._wide(rows,1.94)
+	detail=view._v(group,0)
 	detail.name="TournamentSelection"
 	view._wide(detail)
 	_fill()
@@ -71,8 +86,13 @@ func _filter_buttons() -> void:
 	Kit.wipe(filters)
 	for i in Filters.size():
 		var key: String=Filters[i]
-		var b: Button=view._btn(filters,Titles[i],_filter.bind(key),"Filter_"+key,view.status_filter==key,Kit.SKY,38,16)
-		b.custom_minimum_size.x=96
+		var count:=0
+		for e in view.events:
+			var state: String="done" if e.origin=="archive" else ("live" if e.state in ["live","playing"] else "next")
+			if key in ["all",state]:count+=1
+		var b: Button=view._btn(filters,Titles[i]+"  "+str(count),_filter.bind(key),"Filter_"+key,view.status_filter==key,Kit.SKY,38,16)
+		b.custom_minimum_size=Vector2(137,45)
+		A.tab(b,view.status_filter==key)
 
 func _filter(key: String) -> void:
 	view.status_filter=key
@@ -141,14 +161,28 @@ func _fill() -> void:
 	page=clampi(page,0,pages-1)
 	var visible_rows:=ordered.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)
 	if selected.is_empty(): selected=visible_rows.front()
-	var bar:=Sheet.row(rows,8)
-	view._lbl(bar,"Турниры   ·   %d"%total,16,Kit.INK,true)
+	var header:=PanelContainer.new()
+	header.add_theme_stylebox_override("panel",Kit.skin(Kit.DARK,Kit.LINE,8))
+	rows.add_child(header)
+	header.custom_minimum_size.y=57
+	var labels:=Sheet.row(view._m(header,22,0),12)
+	for i in 5:
+		var col:Label=view._lbl(labels,["Турнир","Уровень","Даты","Статус","Призовые"][i],17,Kit.MUTED,false,true)
+		col.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		if i==4:col.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		view._wide(col,[2.1,0.55,0.94,1.02,0.89][i])
+	var space:=Control.new()
+	space.custom_minimum_size.x=21
+	labels.add_child(space)
+	for e in visible_rows: _event_button(e,e.id==selected.id)
+	var footer:=view._block(rows,Kit.CARD,Kit.LINE,20,10,0) as VBoxContainer
+	var bar:=Sheet.row(footer,12)
+	view._lbl(bar,"%d–%d из %d"%[page*PAGE_SIZE+1,page*PAGE_SIZE+visible_rows.size(),total],17,Kit.MUTED)
 	view._fill(bar)
 	if pages>1:
-		view._btn(bar,"‹",_page.bind(page-1),"CatalogPrevious",false,Kit.SKY,31,16).disabled=page==0
+		view._btn(bar,"‹",_page.bind(page-1),"CatalogPrevious",false,Kit.SKY,39,18).disabled=page==0
 		view._lbl(bar,"%d / %d"%[page+1,pages],15,Kit.MUTED,true)
-		view._btn(bar,"›",_page.bind(page+1),"TournamentCatalogMore",false,Kit.SKY,31,16).disabled=page+1>=pages
-	for e in visible_rows: _event_button(e,e.id==selected.id)
+		view._btn(bar,"›",_page.bind(page+1),"TournamentCatalogMore",false,Kit.SKY,39,18).disabled=page+1>=pages
 	if selected.id!=view.current_id: view.choose(selected.id)
 	if detail_id!=str(selected.id):
 		detail_id=str(selected.id)
@@ -158,87 +192,103 @@ func _fill() -> void:
 func _event_button(e: Dictionary,selected: bool) -> void:
 	var color: Color=view._tier(e)
 	var tip:="%s · %s · %s · %s"%[e.name,e.dates,e.prize,F.STATUS[e.state][0]]
-	var b:=Kit.btn(rows,tip,0,0,0,0,_select.bind(str(e.id)),Kit.SELECTED if selected else Kit.CARD,Kit.BLUE if selected else Kit.LINE,8,Kit.HIGH)
+	var b:=Kit.btn(rows,tip,0,0,0,0,_select.bind(str(e.id)),Kit.SELECTED if selected else Kit.CARD,Kit.LINE,0,Kit.HIGH)
 	b.name=("Select_"+str(e.id)).validate_node_name()
-	b.custom_minimum_size.y=66
-	var pad: MarginContainer=view._m(b,12,5)
+	b.custom_minimum_size.y=76
+	var normal:=Kit.skin(Kit.SELECTED if selected else Kit.CARD,Kit.SKY if selected else Kit.LINE)
+	normal.set_border_width_all(0)
+	normal.border_width_left=5 if selected else 0
+	if not selected:normal.border_width_bottom=1
+	b.add_theme_stylebox_override("normal",normal)
+	var pad:MarginContainer=view._m(b,22,4)
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var line:=Sheet.row(pad,14)
-	var tile: PanelContainer=view._panel(line,Kit.DARK.lerp(color,0.10),color.lerp(Kit.LINE,0.66),7)
-	tile.custom_minimum_size=Vector2(48,45)
-	tile.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var mark: VBoxContainer=view._v(tile,0)
-	mark.alignment=BoxContainer.ALIGNMENT_CENTER
-	var icon:=Kit.icon(mark,"cup",0,0,21,color)
-	icon.custom_minimum_size=Vector2(21,21)
-	icon.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
-	view._lbl(mark,"Микс" if e.tier=="AM" else e.tier,13,color,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	var title: VBoxContainer=view._v(line,4)
-	view._wide(title,1.45)
+	var line:=Sheet.row(pad,12)
+	var name_cell:=Sheet.row(line,18)
+	view._wide(name_cell,2.1)
+	view._icon(name_cell,A.mark(e.name),39)
+	var title:VBoxContainer=view._v(name_cell,4)
 	title.alignment=BoxContainer.ALIGNMENT_CENTER
-	view._lbl(title,str(e.name),18,Kit.WHITE,true,true)
-	var sub:=str(e.dates)
-	var first: Dictionary=view._preferred_match(e)
-	if not first.is_empty() and e.origin!="archive": sub+="   ·   "+str(first.date)+"  "+str(first.time)
-	elif int(e.number)>0: sub+="   ·   №%d"%int(e.number)
-	view._lbl(title,sub,15,Kit.MUTED,false,true)
-	var middle: VBoxContainer=view._v(line,4)
-	middle.alignment=BoxContainer.ALIGNMENT_CENTER
-	view._wide(middle,0.85)
-	var champion:=str(e.champion)
-	if not champion.is_empty():
-		view._lbl(middle,"ЧЕМПИОН",12,Kit.GOLD,true)
-		view._lbl(middle,F.team_name(champion),17,Kit.WHITE,true,true)
-	else:
-		var state:=str(F.STATUS[e.state][0])
-		if e.tier=="AM" and e.origin=="preview": state="Заявки открыты"
-		view._lbl(middle,state,16,Kit.GREEN if e.state=="live" or e.origin=="preview" and e.tier=="AM" else Kit.INK,true,true)
-		view._lbl(middle,view._n_team(e),14,Kit.DIM,false,true)
-	var prize: VBoxContainer=view._v(line,3)
-	prize.custom_minimum_size.x=112
-	prize.alignment=BoxContainer.ALIGNMENT_CENTER
-	view._lbl(prize,view.money(e),18,Kit.WHITE,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	if e.tier=="AM": view._lbl(prize,"на игрока",13,Kit.MUTED).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	var arrow:=Kit.icon(line,"chev",0,0,19,Kit.SKY if selected else Kit.DIM)
-	arrow.custom_minimum_size=Vector2(19,19)
+	view._wide(title)
+	view._lbl(title,str(e.name),20,Kit.WHITE,true,true)
+	view._lbl(title,str(e.edition).replace("Выпуск ","Выпуск №"),16,Kit.MUTED,false,true)
+	var badge:=Sheet.row(line,0)
+	view._wide(badge,0.55)
+	var chip:PanelContainer=view._chip(badge,F.TIER_INFO[e.tier][0],color,15)
+	chip.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var state:=_state(e)
+	var price:String=view.money(e)+(" / чел." if e.tier=="AM" else "")
+	for col in [[A.span(e),0.94,Kit.INK],["●  "+state,1.02,_ink(e)],[price,0.89,Kit.WHITE]]:
+		var label:Label=view._lbl(line,col[0],17,col[2],col[0]==price,true)
+		label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		if col[0]==price:label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		view._wide(label,col[1])
+	var arrow:=Kit.icon(line,"a_next",0,0,21,Kit.SKY if selected else Kit.DIM)
+	arrow.custom_minimum_size=Vector2(21,21)
 	view.pass_clicks(pad)
-	var fit:=func(): middle.visible=b.size.x>=620
-	b.resized.connect(fit)
-	fit.call()
+
+func _state(e:Dictionary)->String:
+	if e.origin=="preview" and e.tier=="AM":return "Приём заявок"
+	if e.state=="next":return "Скоро"
+	return str(F.STATUS[e.state][0])
+
+func _ink(e:Dictionary)->Color:
+	if e.state in ["live","playing"]:return Kit.GREEN
+	return Kit.SKY if e.state=="next" else Kit.MUTED
 
 func _details(e: Dictionary) -> void:
-	var cover: VBoxContainer=view.poster(detail,e)
-	var header:=Sheet.flow(cover,7)
+	var shell:PanelContainer=view._panel(detail,Kit.CARD,Kit.LINE,12)
+	shell.clip_contents=true
+	var content:VBoxContainer=view._v(shell,0)
+	var cover:VBoxContainer=view.poster(content,e)
+	cover.custom_minimum_size.y=159
+	var header:=Sheet.row(cover,12)
 	view._tier_pill(header,e)
-	view._status(header,e.state)
-	view._para(cover,str(e.name),27,Kit.WHITE).add_theme_font_override("font",Kit.BOLD)
-	view._lbl(cover,e.dates,18,Kit.WHITE,true,true)
-	view._para(cover,str(e.format),16,Kit.INK)
-	var action:=Sheet.flow(cover,8)
-	var open: Button=view._btn(action,"Открыть сетку",view._set_mode.bind(4),"OpenBracket",true,Kit.SKY,44,17)
-	view.primary(open)
-	if e.origin!="archive": view._btn(action,"Расписание",view._set_page.bind(1),"OpenSchedule",false,Kit.SKY,38,16)
-	if e.origin=="archive" or (e.tier!="AM" and e.state in ["live","playing"]):
-		view._btn(action,"Итоги" if e.origin=="archive" else "Отчёт",view._set_page.bind(2),"OpenResults",false,Kit.SKY,38,16)
-	var facts: VBoxContainer=view._block(detail,Kit.CARD,Kit.LINE,13,10,7)
-	var meta:=Sheet.flow(facts,30)
-	view._datum(meta,"ПОБЕДИТЕЛЮ" if e.tier=="AM" else "ПРИЗОВОЙ ФОНД",view.money(e)+(" на игрока" if e.tier=="AM" else ""),Kit.GOLD)
-	view._datum(meta,"СОСТАВЫ",view._n_team(e))
+	view._lbl(header,str(e.edition).replace("Выпуск ","Выпуск №"),17,Kit.INK)
+	view._para(cover,str(e.name),36,Kit.WHITE).add_theme_font_override("font",Kit.BOLD)
+	var dates:=Sheet.row(cover,13)
+	view._icon(dates,Kit.symbol("a_cal"),20)
+	view._lbl(dates,A.span(e),18,Kit.INK)
+	view._lbl(dates,"●  "+_state(e),17,_ink(e))
+	var facts:VBoxContainer=view._v(view._m(content,23,19),16)
+	var meta:=Sheet.row(facts,12)
+	view._datum(meta,"На игрока" if e.tier=="AM" else "Призовой фонд",view.money(e),Kit.GOLD)
+	view._fill(meta)
+	view._datum(meta,"Команды",str(e.slots) if e.teams.is_empty() else str(e.teams.size()))
+	view._fill(meta)
 	if e.source.has("invite_ranks"):
-		var direct: Array=e.source.direct
-		view._datum(meta,"ИНВАЙТЫ / ОТБОР","%d / %d"%[direct.size(),8-direct.size()])
-		var names := []
-		for tag in direct: names.append("#%d %s"%[e.source.invite_ranks[tag],F.team_name(tag)])
-		if not names.is_empty(): view._para(facts,"Напрямую  ·  "+"   /   ".join(names),15,Kit.SKY)
+		var direct:Array=e.source.get("direct",[])
+		view._datum(meta,"Инвайты / отбор","%d / %d"%[direct.size(),8-direct.size()])
+	else:view._datum(meta,"Формат",str(e.format).get_slice(" · ",1) if str(e.format).contains(" · ") else "BO1")
+	var action:=Sheet.flow(facts,9)
+	var open:Button=view._btn(action,"Сетка",view._set_mode.bind(4),"OpenBracket",true,Kit.SKY,51,18)
+	view.primary(open)
+	A.decorate(open,"tree",true)
+	view._wide(open)
+	if e.origin!="archive":
+		var schedule:Button=view._btn(action,"Расписание",view._set_page.bind(1),"OpenSchedule",false,Kit.SKY,51,18)
+		A.decorate(schedule,"cal")
+		view._wide(schedule)
+	if e.origin=="archive" or (e.tier!="AM" and e.state in ["live","playing"]):
+		var results:Button=view._btn(action,"Итоги" if e.origin=="archive" else "Отчёт",view._set_page.bind(2),"OpenResults",false,Kit.SKY,51,18)
+		A.decorate(results,"chart")
+		view._wide(results)
+	if e.champion!="":
+		view._lbl(facts,"Чемпион  ·  "+F.team_name(e.champion),19,Kit.GOLD,true,true)
 	var m: Dictionary=view._preferred_match(e)
-	if not m.is_empty():
-		view._line(facts)
-		var bar:=Sheet.flow(facts,10)
-		view._lbl(bar,str(m.stage)+"  ·  "+str(m.format),17,Kit.WHITE,true)
-		view._lbl(bar,str(m.date)+("  "+str(m.time) if m.status!="next" else ""),16,Kit.SKY,true)
-		view._series_score(facts,m)
-		if not str(m.a).is_empty() and not str(m.b).is_empty():
-			view._btn(facts,"К матчу  ›" if m.status!="done" else "Итоги матча  ›",view._open_series.bind(e,m,"CatalogSeries"),"CatalogSeries",false,Kit.SKY,38,16)
+	if not m.is_empty() and (m.a!="" or m.b!=""):
+		var bar:=Sheet.row(facts,10)
+		view._icon(bar,Kit.symbol("a_cup"),21).modulate=Kit.SKY
+		view._lbl(bar,"Ближайший матч" if m.status=="next" else str(m.stage),20,Kit.WHITE,true)
+		view._fill(bar)
+		view._lbl(bar,str(m.format),16,Kit.MUTED)
+		var game:VBoxContainer=view._block(facts,Kit.DARK,Kit.LINE,13,13,6)
+		view._series_score(game,m)
+		var caption:="%s · %s  ›"%["Сегодня" if m.day==view.today else m.date,m.stage]
+		var link:Button=view._btn(game,caption if m.status=="next" else "Итоги матча  ›",view._open_series.bind(e,m,"CatalogSeries"),"CatalogSeries",false,Kit.SKY,32,16)
+		link.add_theme_stylebox_override("normal",Kit.skin(Kit.CLEAR))
+		link.add_theme_color_override("font_color",Kit.SKY)
+	elif e.tier!="AM":
+		view._para(facts,str(e.format)+" · "+str(e.notes),17,Kit.MUTED)
 	if e.tier=="AM" and e.origin!="archive":
 		view._line(facts)
 		if e.origin=="preview":
@@ -254,6 +304,10 @@ func _details(e: Dictionary) -> void:
 			var link: Button=view._btn(actions,"Мой микс в LINK",view.route.bind("link",e,{},""),"CatalogLink",true,Kit.GREEN,42,16)
 			link.disabled=Sheet.locked(view.ui)
 	if not e.teams.is_empty():
-		var roster: VBoxContainer=view._block(detail,Kit.CARD,Kit.LINE,13,10,6)
-		view._lbl(roster,"Участники",19,Kit.WHITE,true)
+		var roster: VBoxContainer=view._v(facts,12)
+		var line:=Sheet.row(roster,10)
+		view._icon(line,Kit.symbol("a_team"),22).modulate=Kit.SKY
+		view._lbl(line,"Участники",20,Kit.WHITE,true)
+		view._fill(line)
+		view._lbl(line,view._n_team(e),16,Kit.MUTED)
 		view._participants(roster,e,2)

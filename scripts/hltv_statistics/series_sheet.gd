@@ -92,6 +92,7 @@ static func _summary(parent:Control,entry:Dictionary,send:Callable,can_open_even
 	var left:=_club(row,a,send)
 	left.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	left.alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	left.icon_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	left.add_theme_color_override("font_color",K.GREEN if winner==a else K.INK)
 	var score:=VBoxContainer.new()
 	score.custom_minimum_size.x=110.0
@@ -109,8 +110,8 @@ static func _summary(parent:Control,entry:Dictionary,send:Callable,can_open_even
 	right.add_theme_color_override("font_color",K.GREEN if winner==b else K.INK)
 
 static func _tab(parent:Control,title:String,tip:String,action:Callable,selected:bool,available:bool=true)->Button:
-	var b:=Sheet.button(parent,title,action,tip,14)
-	b.custom_minimum_size=Vector2(132,49)
+	var b:=Sheet.button(parent,title,action,tip,18)
+	b.custom_minimum_size=Vector2(220,54)
 	b.disabled=selected or not available
 	b.add_theme_color_override("font_disabled_color",K.WHITE if selected else K.MUTED)
 	var disabled_style:=K.skin(K.SELECTED if selected else K.BG,K.SKY if selected else K.LINE,7)
@@ -119,10 +120,12 @@ static func _tab(parent:Control,title:String,tip:String,action:Callable,selected
 	b.set_meta("selected",selected)
 	return b
 
-static func build_tabs(parent:Control,entry:Dictionary,send:Callable,current:int=0)->void:
+static func build_tabs(parent:Control,entry:Dictionary,send:Callable,current:int=0,direct:bool=false)->void:
 	var rail:=_flow(parent)
 	rail.name="HLTVSeriesMapTabs"
-	var aggregate:=_tab(rail,"Вся серия\nBO%d"%entry.length,"Суммарная статистика серии",send.bind("cup_back",{}),current==0)
+	rail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var action:=send.bind("series",{"key":entry.key}) if direct else send.bind("cup_back",{})
+	var aggregate:=_tab(rail,"Вся серия   BO%d"%entry.length,"Суммарная статистика серии",action,current==0)
 	aggregate.name="HLTVSeriesAll"
 	for i in entry.games.size():
 		var game:Dictionary=entry.games[i]
@@ -137,10 +140,12 @@ static func build_tabs(parent:Control,entry:Dictionary,send:Callable,current:int
 		if not winner_name.is_empty():info+=" · Победа: "+winner_name
 		if id<=0:info+=" · Протокол недоступен"
 		var focus:="HLTVSeriesMap_"+str(id)
-		var winner_short:=winner_name.left(15)+"…" if winner_name.length()>16 else winner_name
-		var caption:=(score+"  ·  "+winner_short) if id>0 and not winner_short.is_empty() else score
-		var link:=_tab(rail,title+"\n"+(caption if id>0 else score+"  ·  Нет отчёта"),info,
+		var link:=_tab(rail,title+"    "+score+("" if id>0 else "  ·  Нет отчёта"),info,
 			send.bind("match",{"id":id,"focus":focus,"series_peer":current>0}),current>0 and current==id,id>0)
+		link.icon=Art.map_art(str(game.map))
+		link.expand_icon=true
+		link.add_theme_constant_override("icon_max_width",64)
+		link.custom_minimum_size.x=260
 		link.name=focus if id>0 else "HLTVSeriesMissing_"+str(i+1)
 		link.set_meta("map_serial",id)
 		link.set_meta("map_winner",winner)
@@ -177,10 +182,9 @@ static func build_report(ui,parent:Control,entry:Dictionary,records:Array,send:C
 			var values:=_values(p)
 			for i in CELLS.size():
 				widths[i]=maxf(widths[i],_stat_width(values[i],i==5))
-	# Preserve one native row per player. Stack the two teams when necessary;
-	# below a single table's natural width, scroll the table, not its digits.
-	var table_width:=NAME_MIN + STAT_GAP*CELLS.size() + 20.0
-	for w in widths: table_width+=w
+	# Keep both rosters aligned. Long values can still scroll horizontally.
+	var available:float=UI.workspace_size(ui).x-580.0
+	for i in widths.size():widths[i]=maxf(widths[i],floor(available/CELLS.size()))
 	var scroll:=ScrollContainer.new()
 	scroll.name="HLTVSeriesScoreScroll"
 	scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -188,7 +192,7 @@ static func build_report(ui,parent:Control,entry:Dictionary,records:Array,send:C
 	scroll.vertical_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
 	parent.add_child(scroll)
-	var columns:=Sheet.row(scroll,8,UI.workspace_size(ui).x>=2.0*table_width+8.0)
+	var columns:=Sheet.row(scroll,8,false)
 	columns.name="HLTVSeriesScoreboards"
 	for i in teams.size():
 		var tag:String=teams[i]
@@ -223,7 +227,7 @@ static func _team_table(parent:Control,all:Array,extra:Dictionary,tag:String,won
 	club_link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	club_link.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	club_link.custom_minimum_size.y=32
-	if won:Sheet.text(title,"ПОБЕДА",12,K.GREEN,true,74,K.MID)
+	if won:Sheet.text(title,"ПОБЕДА",16,K.GREEN,true,110,K.MID)
 	# Header and body share their horizontal insets so the values sit under
 	# precisely the same columns at either width.
 	var header:=Sheet.row(_plate(panel,K.CARD,K.CLEAR,4,0),STAT_GAP)

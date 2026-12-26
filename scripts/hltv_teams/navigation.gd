@@ -24,6 +24,9 @@ func _layout() -> void:
 	draw_nav(self,(size.x-width)/2.0,width,selected,route)
 
 static func draw_nav(parent: Control,pad: float,width: float,current: String,callback: Callable) -> void:
+	if current in ["TOURNAMENTS","RESULTS"]:
+		_overview_nav(parent,pad,width,current,callback)
+		return
 	K.block(parent,0,0,parent.size.x,85,K.CARD)
 	K.block(parent,0,84,parent.size.x,1,K.LINE)
 	var x:=pad
@@ -62,3 +65,23 @@ static func _item(parent: Control,item: Array,x: float,w: float,on: bool,callbac
 		b.add_theme_stylebox_override("focus",K.skin(K.CLEAR,K.WHITE,7,2))
 		K.block(parent,x+13,81,w-26,4,K.BLUE,K.CLEAR,2)
 	return b
+
+static func _overview_nav(parent:Control,pad:float,width:float,current:String,callback:Callable)->void:
+	K.block(parent,0,0,parent.size.x,85,K.DARK)
+	K.block(parent,0,84,parent.size.x,1,K.LINE)
+	K.icon(parent,"a_logo",pad,17,50,K.BLUE)
+	K.txt(parent,"HLTV",pad+57,0,110,84,38,K.WHITE,true)
+	var x:=pad+168
+	var room:=minf(24,(width-1710)/10.0)
+	for item in TABS+PERSONAL:
+		var personal:bool=item.size()==4
+		var active:bool=item[0]==current
+		if item[0]=="ROSTER":x=maxf(x,pad+width-525-room*3)
+		var w:=float(item.back())+room
+		var b:=_item(parent,item,x,w,active,callback)
+		b.add_theme_stylebox_override("normal",K.skin(K.CLEAR))
+		b.add_theme_stylebox_override("hover",K.skin(K.HIGH,K.CLEAR,7))
+		var inset:=24 if item[0]=="ROSTER" else 0
+		if inset>0:K.icon(b,"a_team",8,18,21,K.MUTED)
+		K.txt(b,item[1],inset,0,w-inset,58,18 if personal else 19,K.SKY if active else K.MUTED,active,K.MID)
+		x+=w

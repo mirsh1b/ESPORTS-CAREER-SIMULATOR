@@ -350,6 +350,29 @@ static func _review_friendships(c: Dictionary,s: Dictionary,day: int) -> void:
 		s["friend_requests"][id] = {"status":"FRIENDSHIP ENDED","resolved":day,"due":day}
 		s["friend_cooldown"][id] = day+REQUEST_COOLDOWN
 
+# Always publish a fresh untyped array, as the legacy normalizer did. For a
+# canonical roster the strict ordering proves uniqueness without a hash table
+# or a sort. Old saves and noncanonical edits still take the original path.
+static func _clean_friend_ids(rows: Array) -> Array:
+	if not rows.is_typed():
+		var previous: String = ""
+		var canonical := true
+		for raw in rows:
+			if not raw is String or raw.is_empty() or raw=="you" or raw<=previous:
+				canonical=false
+				break
+			previous=raw
+		if canonical: return rows.duplicate()
+	var unique: Dictionary={}
+	var clean: Array=[]
+	for raw in rows:
+		var id:=str(raw)
+		if id.is_empty() or id=="you" or unique.has(id): continue
+		unique[id]=true
+		clean.append(id)
+	clean.sort()
+	return clean
+
 static func social(career: Dictionary) -> Dictionary:
 	var has_account := Accounts.has_account(career)
 	var s: Dictionary = career.get("faceit_social", {}) if has_account and career.get("faceit_social", {}) is Dictionary else {}
@@ -470,26 +493,8 @@ static func social(career: Dictionary) -> Dictionary:
 	_resolve_requests(career,s,day)
 	# Old saves can contain duplicate friend IDs from overlapping requests and
 	# roster migration. Normalize once here so every UI/count uses one entry.
-	var unique_friends: Dictionary = {}
-	var clean_friends: Array = []
-	for raw_friend in s["friends"]:
-		var friend_id := str(raw_friend)
-		if friend_id.is_empty() or friend_id == "you" or unique_friends.has(friend_id):
-			continue
-		unique_friends[friend_id] = true
-		clean_friends.append(friend_id)
-	clean_friends.sort()
-	s["friends"] = clean_friends
-	var unique_team: Dictionary = {}
-	var clean_team: Array = []
-	for raw_team in s["team_friends"]:
-		var team_id := str(raw_team)
-		if team_id.is_empty() or team_id == "you" or unique_team.has(team_id):
-			continue
-		unique_team[team_id] = true
-		clean_team.append(team_id)
-	clean_team.sort()
-	s["team_friends"] = clean_team
+	s["friends"] = _clean_friend_ids(s["friends"])
+	s["team_friends"] = _clean_friend_ids(s["team_friends"])
 	_review_friendships(career,s,day)
 	return s
 

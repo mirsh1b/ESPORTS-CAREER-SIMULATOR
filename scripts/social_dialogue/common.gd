@@ -85,6 +85,19 @@ static func sync_team_status(c: Dictionary,s: Dictionary,id: String,is_current: 
 	var links: Dictionary = raw_links if raw_links is Dictionary else {}
 	var raw_link: Variant = links.get(id,{})
 	var link: Dictionary = raw_link if raw_link is Dictionary else {}
+	# The settled spell is read-only here: the original duplicated history
+	# but never published it on these two no-op branches. Test the live row
+	# again each call; a real join, transfer or legacy repair takes the
+	# unchanged path below, with the original deep-copy boundary.
+	if not link.is_empty():
+		var history: Variant=link.get("team_spells")
+		if history is Array and not history.is_empty():
+			var last: Variant=history.back()
+			if last is Dictionary and not last.is_empty():
+				var left: Variant=last.get("left_day",-1)
+				if (left is int or left is float) and is_finite(float(left)):
+					if is_current and int(left)<0 and str(last.get("club",""))==club: return
+					if not is_current and int(left)>=0: return
 	var raw_team_friends: Variant = s.get("team_friends",[])
 	var existing_team_snapshot: bool = false
 	if raw_team_friends is Array:

@@ -10,12 +10,17 @@ static func set_cup_match_in_progress(value: bool) -> void:
 	_cup_match_in_progress = value
 
 static func expire(c: Dictionary) -> void:
-	var s := state(c)
+	_expire_normalized(c,state(c))
+
+# A no-op expiry preserves the already normalized ledger. An actual expiry
+# can settle matches and mutate the bracket; callers keep the second repair
+# pass on that branch, including legacy and in-progress clocked cups.
+static func _expire_normalized(c: Dictionary,s: Dictionary) -> bool:
 	var cup: Dictionary = s["cup"]
 	if cup.get("status", "") == "ACTIVE" and not _cup_match_in_progress and _stamp(c)>=deadline_stamp(cup):
 		if cup.get("clocked",false):
 			if not cup.get("awaiting_round",false): _clock_human(c,cup,{},true)
-			return
+			return true
 		var remaining: Array = cup["remaining"]
 		var stage := int(cup["stage"])
 		# Mark the human out before recording NPC maps: state() validates active brackets.
@@ -45,6 +50,8 @@ static func expire(c: Dictionary) -> void:
 		Rewards._finish_cup(c, "EXPIRED", 0)
 		if int(cup.get("format_version",0))==EVENING_VERSION:
 			CupMatches._reserve_completed_rounds(c,cup,stage,_stamp(c))
+		return true
+	return false
 
 # Three fixed evening events. The prize fund includes both paid places.
 # Candidate recruitment begins when registration opens, not at midnight.
@@ -516,8 +523,8 @@ static func _before_evening_open(event: Dictionary,now: int) -> bool:
 	return not str(event["id"]).ends_with("-evening-0") or (event.get("eligibility_band")=="ROOKIE" and int(event.get("rookie_filter_version",0))>=ROOKIE_FILTER_VERSION)
 
 static func daily_events(c: Dictionary) -> Array:
-	expire(c)
-	var s := state(c)
+	var s:=state(c)
+	if _expire_normalized(c,s): s=state(c)
 	var now := _stamp(c)
 	var day := int(c.get("day",1))
 	var events: Array = s["daily_cups"]

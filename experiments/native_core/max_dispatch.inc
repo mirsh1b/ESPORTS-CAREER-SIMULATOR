@@ -142,12 +142,12 @@ bool prune(void* rows,int n,void* args,Result& out){
 
 bool guards(Activity& a,Ptr inputs);
 
-// The caller disables this path for paid jobs. Preserve the native scan's
-// original roll words for ladder entries and every exceptional profile.
+// Paid owners and helpers stay in roster order with the unclassified
+// slots. Their observations and work decisions still belong to script.
 bool volunteers(void* rows,int n,void* args,Result& out){
-    if(length(args)<14||length(args)>16||!queue(rows,n,args,out,true))return false;
+    if(length(args)<14||length(args)>17||!queue(rows,n,args,out,true))return false;
     faceit::ClubTier division;
-    if(length(args)==16 && !(division.tiers=dict(array_at(args,15))))return false;
+    if(length(args)>=16 && !(division.tiers=dict(array_at(args,15))))return false;
     auto athletes=dict(array_at(args,11));
     int64_t day,minute,horizon;
     double factor;
@@ -164,13 +164,14 @@ bool volunteers(void* rows,int n,void* args,Result& out){
         int rolls=int(out[i+1]);
         if(out[i]<0 && ((rolls>>14)&127)>=12){
             auto p=dict(array_at(rows,-1-int(out[i])));
-            int intent=a.intent(p,athletes,rolls,factor,int(horizon),division);
+            // Staff have a separate mode and shift, not an ordinary day.
+            int intent=division.staff.get(p)?-1:a.intent(p,athletes,rolls,factor,int(horizon),division);
             if(intent==0)continue;
             if(intent==1)rolls=-2;
         }else if(check_known && out[i]>=0){
             auto p=dict(array_at(rows,int(out[i])));
             auto key=const_cast<void*>(a.id.get(p));
-            if(key && (has(entries,key)||has(cooldown,key))){
+            if(key && !division.staff.get(p) && (has(entries,key)||has(cooldown,key))){
                 int online=a.check(p);
                 if(online>=0)rolls=online?-3:-4;
             }

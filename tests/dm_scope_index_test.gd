@@ -60,6 +60,30 @@ func _run() -> void:
 	assert(Index.weakest(other)=="d")
 	other.record_scopes={"bad":{"k":"1"}}
 	assert(Index.weakest(other)=="")
+	# All equal, multiple protected records, replacements in place and
+	# reinsertions at the end must use the exact same unstable permutation.
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1234
+	for size in [2,15,16,17,65,257,8001]:
+		var tied: Dictionary={}
+		var probe:={"record_scopes":tied}
+		for i in size:
+			tied[str(i)]={"id":"you" if i%7==0 else "npc","k":0,"d":0}
+		for pass_index in 4:
+			var winner:=""
+			for key_id in DM._scope_prune_reference(tied,tied.keys()):
+				if tied[key_id].id!="you":
+					winner=key_id
+					break
+			var unique:=Index.weakest(probe)
+			assert((Index.sorted_weakest(probe) if unique.is_empty() else unique)==winner)
+			for i in size:
+				var id:=str(i)
+				if i%13==0:
+					tied.erase(id)
+					Index.changed(probe,id)
+				tied[id]={"id":"you" if i%7==0 else "npc","k":rng.randi_range(0,3),"d":float(rng.randi_range(0,3))}
+				Index.changed(probe,id)
 	Index.clear()
 	assert(Index.weakest(arena)=="y")
 	Index.clear()

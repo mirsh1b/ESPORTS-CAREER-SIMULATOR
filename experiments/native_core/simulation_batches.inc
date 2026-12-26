@@ -7,6 +7,7 @@ using nr_calendar::array_at;
 constexpr auto BOOL=GDEXTENSION_VARIANT_TYPE_BOOL;
 GDExtensionVariantGetInternalPtrFunc dict_ptr, string_ptr;
 GDExtensionInterfaceStringToUtf32Chars utf32;
+GDExtensionPtrBuiltInMethod dictionary_values;
 void* internal(GDExtensionVariantGetInternalPtrFunc f,Ptr p){return f(const_cast<void*>(p));}
 void* dict(Ptr v){return v&&type(v)==DICT?internal(dict_ptr,v):nullptr;}
 void* array(Ptr v){return v&&type(v)==ARR?internal(nr_calendar::array_ptr,v):nullptr;}
@@ -91,7 +92,9 @@ bool match(void* rows,int n,void* args,Result& out){
 #include "npc_updates.inc"
 bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
     auto argc=length(args);
-    if(intent?(argc<12||argc>16):(argc!=10&&argc!=11))return false;
+    if(intent?(argc<12||argc>17):(argc!=10&&argc!=11))return false;
+    auto workers=argc==17?dict(array_at(args,16)):nullptr;
+    if(argc==17&&!workers)return false;
     SleepGate sleep;auto pending=argc>=11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
@@ -112,7 +115,9 @@ bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
         auto d=dict(array_at(rows,i));auto k=const_cast<void*>(id.get(d));
         if(!text(k,name)||!seen.insert(name).second)return false;
         if(has(sets[0],k)||has(sets[1],k))continue;
-        if(has(sets[2],k)||has(sets[3],k)||has(sets[4],k)){out.push_back(i);out.push_back(-1);continue;}
+        if(has(sets[2],k)||has(sets[3],k)||has(sets[4],k)||(workers&&has(workers,k))){
+            out.push_back(i);out.push_back(-1);continue;
+        }
         if(auto v=account.get(d)){
             if(type(v)!=BOOL)return false;
             GDExtensionBool no=0;to_type(BOOL)(&no,const_cast<void*>(v));if(no)continue;
@@ -389,6 +394,40 @@ bool movement(int op,const double* p,int words,const double* g,int len,Result& o
 #include "faceit_dispatch.inc"
 #include "max_clock.inc"
 #include "max_dispatch.inc"
+// Filter only prior cards with no matching account stamp. A hit is not
+// evidence: the observer still authenticates the complete card in script.
+// Result slots follow diary order. Unknown or legacy shapes replay there.
+bool overlap(void* rows,int n,void* args,Result& out){
+    if(n<1||n>20||length(args)!=6||!dictionary_values||!faceit::dictionary_size)return false;
+    auto maps=dict(array_at(args,1)),identities=dict(array_at(args,2)),targets=dict(array_at(args,3));
+    int64_t first,last;
+    if(!maps||!identities||!targets||!number(array_at(args,4),first)||!number(array_at(args,5),last))return false;
+    Key date("day"),uid("account_uid");
+    out.push_back(n);
+    for(int i=0;i<n;++i){
+        auto id=const_cast<void*>(array_at(rows,i));
+        if(type(id)!=STR)return false;
+        if(!has(maps,id)||!has(identities,id))continue;
+        auto card=dict(dict_index(maps,id));
+        int64_t day;
+        if(!number(date.get(card),day))return false;
+        if(day<first||day>=last)continue;
+        auto stamps=dict(dict_index(identities,id));
+        if(!stamps)return false;
+        int64_t count=0;
+        faceit::dictionary_size(stamps,nullptr,&count,0);
+        if(count!=10)return false;
+        Value values(ARR);
+        dictionary_values(stamps,nullptr,values.ptr(),0);
+        if(length(values.ptr())!=count)return false;
+        for(int j=0;j<count;++j){
+            auto account=uid.get(dict(array_at(values.ptr(),j)));
+            if(!account||type(account)!=STR)return false;
+            if(has(targets,const_cast<void*>(account))){out.push_back(i);break;}
+        }
+    }
+    return true;
+}
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
@@ -402,6 +441,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==30)return clock_batch::queue_slots(rows,int(n),args,out);
     if(op==31)return clock_batch::dm_departure(rows,int(n),args,out);
     if(op==32)return clock_batch::dm_growth(rows,int(n),args,out);
+    if(op==33)return overlap(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);
@@ -442,6 +482,8 @@ void call(void*,GDExtensionClassInstancePtr,const Ptr* args,GDExtensionInt argc,
 bool init(GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin){
     Name size_name("size");
     faceit::dictionary_size=builtin(DICT,size_name.ptr(),3173160232);
+    Name values_name("values");
+    dictionary_values=builtin(DICT,values_name.ptr(),4144163970);
     auto get=proc<GDExtensionInterfaceGetVariantGetInternalPtrFunc>("variant_get_ptr_internal_getter");
     put=proc<GDExtensionInterfaceDictionaryOperatorIndex>("dictionary_operator_index");
     dict_ptr=get(DICT);string_ptr=get(STR);

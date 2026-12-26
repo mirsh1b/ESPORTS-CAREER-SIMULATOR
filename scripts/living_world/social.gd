@@ -76,12 +76,19 @@ static func social_day(c: Dictionary, day: int, known_players: Dictionary = {}, 
 		# Inactivity and retirement never erase a social bond. Relationship state
 		# remains in the person's lifetime graph; active peers can still reconcile.
 		if day%28==0:
+			var self_id:=str(a["id"])
 			for id in records.keys():
 				if tree!=null and Time.get_ticks_usec()-slice_started>=4000:
 					await tree.process_frame
 					slice_started=Time.get_ticks_usec()
-				if str(a["id"])>=str(id) or not by_id.has(id): continue
+				if self_id>=str(id) or not by_id.has(id): continue
 				var mate: Dictionary=by_id[id]
+				# review() can only act on a friendship inactive for 60+
+				# days. Leave missing, legacy and alias bonds to bond(), which
+				# can infer friendship from the two relation scores instead.
+				var saved: Variant=records.get(id)
+				if id is String and mate.get("id")==id and not id.begins_with("npc_alt_") and saved is Dictionary and not saved.is_empty():
+					if str(saved.get("status","CONTACT"))!="FRIEND" or day-maxi(0,int(saved.get("last_day",0)))<60: continue
 				if NPCParties.review(a,mate,day,not bool(c.get("_world_generation_active",false)))=="FORMER":
 					var state: Dictionary=c.get("living_world",{})
 					_note(state,a,day,"%s drifted apart from %s."%[a["name"],mate["name"]])

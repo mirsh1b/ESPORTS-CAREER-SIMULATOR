@@ -287,7 +287,12 @@ static func _prune_records(s: Dictionary,day: int,frontier: ScopePruneFrontier=n
 			exact_key=ScopeIndex.weakest(s) if indexed else frontier.unique_key(scopes)
 		else:
 			ScopeIndex.invalidate(s)
-		var order := [exact_key] if not exact_key.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
+		# A tie still counts as a fallback from the unique minimum. Try
+		# sorting the indexed scores before decoding every record again.
+		var selected:=exact_key
+		if selected.is_empty() and indexed and scopes.size()==RECORD_SCOPE_CAP+1:
+			selected=ScopeIndex.sorted_weakest(s)
+		var order := [selected] if not selected.is_empty() else _scope_prune_order(scopes,scopes.size()-RECORD_SCOPE_CAP)
 		for key in order:
 			if scopes.size()<=RECORD_SCOPE_CAP:
 				break

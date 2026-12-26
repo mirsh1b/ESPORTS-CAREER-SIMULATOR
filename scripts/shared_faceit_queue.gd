@@ -188,6 +188,7 @@ class _ScanInputs:
 	var bans: Variant
 	var bans_after: int
 	var no_worker_jobs := false
+	var worker_ids: Variant
 	var probe_booked := false
 	var sleep_guard: Variant
 	var fixtures: Activity.FixtureView
@@ -287,6 +288,15 @@ static func _scan_inputs(c: Dictionary,day: int,minute: int,arrivals: bool) -> _
 		var service: Variant=c.get("darknet_service",_EMPTY_ENTRY)
 		var jobs: Variant=service.get("npc_active",_EMPTY_ENTRY) if service is Dictionary else null
 		result.no_worker_jobs=jobs is Dictionary and jobs.is_empty()
+		if jobs is Dictionary:
+			var helpers: Variant=service.get("npc_helpers",_EMPTY_ENTRY)
+			if result.no_worker_jobs:
+				result.worker_ids=_EMPTY_ENTRY
+			elif helpers is Dictionary and not jobs.has(""):
+				# Only a membership filter. The live contract still decides
+				# whether either person is actually working this shift.
+				result.worker_ids=jobs.duplicate()
+				result.worker_ids.merge(helpers)
 		result.sleep_guard=Activity.sleep_guard(c,day)
 		# Historical/unclocked callers retain their established probe order.
 		result.probe_booked=_probe_booked_before_intent and day>=1 and bool(c.get("clock_faceit_v2",false)) and Activity.commitment_probe_readonly(c,day)
@@ -568,7 +578,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			var request: Array=[SimBatch.QUEUE,cursor,mini(cursor+128,population.size()),day,minute,busy,preparing,entries,cooldown,contracts]
 			var sleep_check:=SimBatch.world and SimBatch.updates and inputs.sleep_guard is Dictionary
 			if sleep_check: request.append(inputs.sleep_guard)
-			var fused_later:=later and SimBatch.clock_batches and SimBatch.updates and contracts.is_empty() and inputs.no_worker_jobs
+			var fused_later:=later and SimBatch.clock_batches and SimBatch.updates and inputs.worker_ids is Dictionary
 			if batch!=null and (not later or fused_later) and not inputs.guards.is_empty():
 				request[0]=SimBatch.VOLUNTEERS if later else SimBatch.ARRIVALS
 				if not sleep_check: request.append(null)
@@ -579,7 +589,10 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					request.append(inputs.guards)
 				# This only changes how the voluntary roll is computed. A
 				# winning club member must still pass every fixture check.
-				if not Activity.tiers.is_empty(): request.append(Activity.tiers)
+				var protect_workers:=later and (not inputs.no_worker_jobs or not contracts.is_empty())
+				if protect_workers or not Activity.tiers.is_empty(): request.append(Activity.tiers)
+				# Older native payloads reject this shape and replay in script.
+				if protect_workers: request.append(inputs.worker_ids)
 				selection=SimBatch.run(population,request)
 				if selection.is_empty():
 					request.resize(11 if sleep_check else 10)
@@ -644,7 +657,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			continue
 		# Paid workers must keep their separate work decision and observations.
 		# Publish preceding volunteers first to preserve insertion order.
-		if batch!=null and later and (tracked or (not inputs.no_worker_jobs and DarknetWork.wants_work(c,id,day,minute))):
+		if batch!=null and later and (tracked or (not inputs.no_worker_jobs and (inputs.worker_ids==null or inputs.worker_ids.has(id)) and DarknetWork.wants_work(c,id,day,minute))):
 			_flush_batch(batch,c,s,seen,window,inputs,checked)
 		elif batch!=null:
 			var before:=batch.packet.size()

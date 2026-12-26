@@ -54,8 +54,8 @@ struct Schedule {
 };
 
 const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool starter,bool special){
-    static thread_local Schedule slots[1024]{};
-    auto& cached=slots[(h*2654435761u)>>22];
+    static thread_local Schedule slots[4096]{};
+    auto& cached=slots[(h*2654435761u)>>20];
     if(cached.day==day && cached.seed==h && cached.category==kind && cached.chase==chase &&
        cached.prior_chase==prior && cached.starter==starter && cached.special==special)return &cached;
 
@@ -139,9 +139,13 @@ struct Eligibility {
         return years<21?7:8;
     }
 
-    int meal(void* rows,int start,int duration){
+    int meal(void* rows,int start,int duration,int64_t last_end){
         if(minute<start)return 0;
         int64_t origin=(day-1)*1440LL;
+        // A meal starts at its base time or at an interval's end. If
+        // both are too early, no shift can put this minute in the meal.
+        // Intervals starting after now can only move it into the future.
+        if(start+duration<=minute && last_end+duration<=origin+minute)return 0;
         auto at=nr_calendar::query(rows,length(rows),nr_calendar::MEAL,origin+start,duration,origin+minute);
         if(at==nr_calendar::REJECT)return -1;
         return at!=nr_calendar::BLOCKED && at<=origin+minute && origin+minute<at+duration;
@@ -162,7 +166,8 @@ struct Eligibility {
         if(!ledger||!health||!presence::clear({ledger},{health},day,now))return -1;
         auto raw=intervals.get(p);
         auto rows=array(raw);
-        if(raw && (!rows || nr_calendar::query(rows,length(rows),nr_calendar::OCCUPIED,now,0,0)!=-1))return -1;
+        int64_t last_end=nr_calendar::NONE;
+        if(raw && (!rows || nr_calendar::query(rows,length(rows),nr_calendar::OCCUPIED,now,0,0,&last_end)!=-1))return -1;
         auto h=hash_id(name);
         int category_code=kind(p,h);
         if(category_code<0)return -1;
@@ -207,10 +212,10 @@ struct Eligibility {
             }
             if(minute>=720){
                 // Calendar intervals can move a meal even within a single poll.
-                int lunch=meal(rows,hours->lunch,hours->duration);
+                int lunch=meal(rows,hours->lunch,hours->duration,last_end);
                 if(lunch)return lunch<0?-1:0;
                 if(minute>=1080){
-                    int dinner=meal(rows,hours->dinner,hours->duration);
+                    int dinner=meal(rows,hours->dinner,hours->duration,last_end);
                     if(dinner)return dinner<0?-1:0;
                 }
             }

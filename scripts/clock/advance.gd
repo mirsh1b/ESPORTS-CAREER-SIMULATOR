@@ -72,7 +72,9 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if idle_max:
 		dispatch=Calendar.DispatchIndex.new()
 		dispatch.aim=_clock_schedule
-		dispatch.idle_dm=ui.clock_speed==0.0
+		# Sleep has its own speed control. skip_max already selected this
+		# branch even if ordinary playback was left at a finite speed.
+		dispatch.idle_dm=ui.clock_speed==0.0 or ui.activity_name=="END DAY / SLEEP"
 	var trace: bool=_profile_max and idle_max and dispatch.idle_dm
 	var profile: Dictionary={}
 	var started:=0

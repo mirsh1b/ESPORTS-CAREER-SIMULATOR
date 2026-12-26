@@ -380,8 +380,46 @@ func duel_tasks() -> void:
 	for i in tasks.size():
 		check(not reference[i].is_empty() and var_to_bytes(tasks[i].result)==var_to_bytes(reference[i]),"AIM score and timeline "+str(i))
 
+func worker_and_sleep_guards() -> void:
+	var day:=223
+	var minute:=1065
+	var at:=Queue.stamp(day,minute)
+	var rows:=people(day)
+	var jobs:={rows[0].id:{"helper":rows[1].id}}
+	var helpers:={rows[1].id:rows[0].id}
+	var contracts:={rows[2].id:true}
+	var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true,
+		"darknet_service":{"npc_active":jobs,"npc_helpers":helpers}}
+	var scan:=Queue._scan_inputs(c,day,minute,true)
+	check(scan.worker_ids.size()==2 and jobs.size()==1,"worker filter does not modify jobs")
+	var window:=Activity.ranked_window(day,minute)
+	for i in range(3,63):
+		rows[i].staff_start=1
+	var sleeper: Dictionary=rows[63]
+	sleeper.npc_activity.merge({"sleep_plan_day":day,"sleep_plan_start":at,"sleep_plan_end":at+30},true)
+	sleeper.life_intervals=[{"start":at-30,"end":at,"kind":"TRAINING"}]
+	var request: Array=[Batch.VOLUNTEERS,0,64,day,minute,{},{},{},{},contracts,{},Activity.Athlete.DATA,
+		window.time_factor,Activity.LifeTime.map_minutes(25),scan.guards,Activity.tiers,scan.worker_ids]
+	var result:=Batch.run(rows,request)
+	check(result.size()==127,"only the reserved sleeper was removed")
+	if result.size()!=127: return
+	for i in 63:
+		if i<3:
+			check(result[1+i*2]==i and result[2+i*2]==-1,"worker, helper or tracked owner returned in order")
+		else:
+			check(result[1+i*2]==-1-i and result[2+i*2]>=0,"staff retains original rolls for shift check")
+	sleeper.life_intervals[0].end=at+1
+	result=Batch.run(rows,request)
+	check(result.size()==129 and result[-2]==63,"simultaneous booking falls back to script")
+	sleeper.life_intervals[0].end=at
+	request[10]={sleeper.id:true}
+	check(Batch.run(rows,request).size()==129,"pending fixture keeps priority over sleep")
+	request[16]=null
+	check(Batch.run(rows,request).is_empty(),"malformed job filter replays the scan")
+
 func _run() -> void:
 	Batch.trace=true
+	worker_and_sleep_guards()
 	for day in [1,2,5,7]: admissions(day)
 	club_arrivals()
 	payouts()

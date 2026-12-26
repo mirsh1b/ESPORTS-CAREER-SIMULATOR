@@ -6,6 +6,7 @@ const DiaryPages=preload("res://scripts/career_encounter_pages.gd")
 const Encounters=preload("res://scripts/identity_encounters.gd")
 const Suspicion=preload("res://scripts/identity_account_suspicion.gd")
 const Refs=preload("res://scripts/identity_encounter_refs.gd")
+const SimBatch=preload("res://scripts/simulation_batches.gd")
 const FIELD:="identity_knowledge_v1"
 const BRANCH:="_ranked_encounters"
 const REPLY_BRANCH:="_ranked_reply_baseline"
@@ -156,7 +157,12 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 				if not clean.is_empty(): targets[uid][date]=clean
 	var maps := _dict(archive.get("maps"))
 	var identities := _dict(archive.get("identity_by_match"))
-	for prior in old:
+	var matches:=PackedFloat64Array()
+	if SimBatch.enabled and old.size()>=4:
+		matches=SimBatch.run(old,[SimBatch.ENCOUNTER_OVERLAP,maps,identities,targets,first_day,day])
+	var filtered:=not matches.is_empty() and matches[0]==old.size()
+	for i in range(1,matches.size()) if filtered else range(old.size()):
+		var prior: Variant=old[int(matches[i]) if filtered else i]
 		if int(prior)>=int(event): continue
 		var card:=_dict(maps.get(prior))
 		var raw_day: Variant=card.get("day")
@@ -164,14 +170,15 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 		var earlier:=int(raw_day)
 		if earlier<first_day or earlier>=day: continue
 		# Cheap intersection before authenticating the whole previous card.
-		var overlap:=false
-		var stamps := _dict(identities.get(prior))
-		for key in stamps:
-			var stamp: Variant=stamps[key]
-			if stamp is Dictionary and targets.has(stamp.get("account_uid","")):
-				overlap=true
-				break
-		if not overlap: continue
+		if not filtered:
+			var overlap:=false
+			var stamps := _dict(identities.get(prior))
+			for key in stamps:
+				var stamp: Variant=stamps[key]
+				if stamp is Dictionary and targets.has(stamp.get("account_uid","")):
+					overlap=true
+					break
+			if not overlap: continue
 		var view:=Encounters._settlement_view(c,observer,prior,day,decoded)
 		if view.is_empty(): continue
 		for uid in targets:

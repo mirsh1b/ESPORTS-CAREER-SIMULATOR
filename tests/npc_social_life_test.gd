@@ -35,11 +35,14 @@ func _initialize() -> void:
 	assert(Parties.bond(restored[1],restored[0])==Parties.bond(a,b))
 	var players: Array=[a,b,c]
 	for i in range(60):
-		var p:=person("p%d"%i,2600+i*30,"team%d"%floori(float(i)/5.0))
+		# Group formation requires physical FACEIT owners. An unprefixed
+		# fixture ID is rejected before the relationship check.
+		var p:=person("npc_%04d"%i,2600+i*30,"team%d"%floori(float(i)/5.0))
 		players.append(p)
-	var feuding := [person("f1",2000,"T"),person("f2",2000,"T"),person("f3",2000,"T")]
-	feuding[0]["career_life"]["relations"]["f3"]=-1
-	feuding[2]["career_life"]["relations"]["f1"]=-1
+	var feuding := [person("npc_7100",2000,"T"),person("npc_7101",2000,"T"),person("npc_7102",2000,"T")]
+	feuding[0]["career_life"]["relations"][feuding[2].id]=-1
+	feuding[2]["career_life"]["relations"][feuding[0].id]=-1
+	feuding[0]["faceit_social"]={"blocked":[feuding[2].id]}
 	for day in range(1,21):
 		for group in Parties.form(feuding,day,1080):
 			assert(group.size()==2)

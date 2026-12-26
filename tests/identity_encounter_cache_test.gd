@@ -70,5 +70,15 @@ func _initialize() -> void:
 	check(actual==refs and refs[0]["profile_match_id"]=="6","identical ordered history")
 	check(M.has_encounter(c,"you","uid_1",history,25),"known encounter visible")
 	check(not M.has_encounter(c,"npc_outsider","uid_1",history,25),"foreign history remains private")
+	if M.SimBatch.enabled:
+		var archive: Dictionary=c.profile_match_archive
+		var prior:=["2","4","5","7","9","11","12"]
+		var request: Array=[M.SimBatch.ENCOUNTER_OVERLAP,archive.maps,archive.identity_by_match,{"uid_1":{}},4,12]
+		archive.identity_by_match["5"]["npc_1"].account_uid="other"
+		check(M.SimBatch.run(prior,request)==PackedFloat64Array([7,1,3,4,5]),"prior card dates, identities and order")
+		request[3]={"unknown":{}}
+		check(M.SimBatch.run(prior,request)==PackedFloat64Array([7]),"unseen account has no samples")
+		archive.identity_by_match["4"].erase("npc_2")
+		check(M.SimBatch.run(prior,request).is_empty(),"damaged board replays in script")
 	print("IDENTITY ENCOUNTER CACHE: %d checks; %d failures"%[checks,failures])
 	quit(0 if failures==0 else 1)

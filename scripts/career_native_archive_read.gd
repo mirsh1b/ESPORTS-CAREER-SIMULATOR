@@ -6,6 +6,7 @@ const FIELD := "profile_match_archive"
 const COLD := "cold_match_archive_v1"
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"archive_cold_section_v2"
+const JSON_METHOD := &"career_json_v1"
 const MIN_BYTES := 256 * 1024
 const RESIDENT_METHOD := &"archive_cold_resident_v3"
 const RESIDENT_SECTION_MIN := 32 * 1024 * 1024
@@ -35,14 +36,21 @@ static func enabled() -> bool:
 
 # Both container and C++ outputs are private scratch until the caller accepts
 # the whole section. Unknown/malformed/ambiguous shapes use original bytes.
+static func try_json(bytes: PackedByteArray) -> Dictionary:
+	if bytes.size()<32*1024 or not ClassDB.class_exists(CORE) or not ClassDB.class_has_method(CORE,JSON_METHOD): return {}
+	if OS.get_environment("NR_DISABLE_NATIVE")=="1": return {}
+	var result: Variant=ClassDB.class_call_static(CORE,JSON_METHOD,bytes)
+	return result if result is Dictionary else {}
+
 static func _ordinary_part(bytes: PackedByteArray,begin: int,end: int,opening: bool) -> Variant:
 	if begin==-1 and end==-1: return {}
 	if begin<0 or end<=begin+1 or end>bytes.size(): return null
 	var section:=bytes.slice(begin,end)
-	# Original UTF-8 and Godot's JSON parser for every ordinary field:
-	# interchangeable before/after the cold member in old and new saves.
+	# Keep the original UTF-8 on native decline, including unusual escapes.
 	if opening: section[0]=123
 	else: section[section.size()-1]=125
+	var fast:=try_json(section)
+	if not fast.is_empty(): return fast
 	var stock:=JSON.new()
 	if stock.parse(section.get_string_from_utf8())!=OK or not stock.data is Dictionary: return null
 	return stock.data

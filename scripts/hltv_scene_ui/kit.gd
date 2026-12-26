@@ -240,7 +240,7 @@ static func masthead(ui,parent: Control,active: String) -> void:
 	brand.custom_minimum_size=Vector2(70,28)
 	brand.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	brand.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	for entry in [["Команды","SCENE"],["Рейтинг","CLUBS"],["Турниры","TOURNAMENTS"],["Статистика","PRO_STATS"],["Контракты","CAREER"],["Состав","ROSTER"],["Рынок клубов","MARKET"]]:
+	for entry in [["Рейтинг","CLUBS"],["Турниры","TOURNAMENTS"],["Статистика","PRO_STATS"],["Контракты","CAREER"],["Состав","ROSTER"],["Рынок клубов","MARKET"]]:
 		var b := link(ui,nav,str(entry[0]),Callable(ui,"_open_career_page").bind(str(entry[1])))
 		b.custom_minimum_size=Vector2(155 if str(entry[1])=="MARKET" else 122,28)
 		b.alignment=HORIZONTAL_ALIGNMENT_CENTER

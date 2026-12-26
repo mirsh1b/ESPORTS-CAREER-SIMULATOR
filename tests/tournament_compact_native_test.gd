@@ -17,8 +17,10 @@ func verify(ok:bool,reason:String)->bool:
 func tick(n:int=5)->void:
 	for i in n:await process_frame
 func button(key:String)->Button:
-	var a:=ui.find_child(key,true,false) as Button
-	return a if is_instance_valid(a) and a.is_visible_in_tree() and not a.disabled else null
+	for node in ui.find_children(key,"Button",true,false):
+		var a:=node as Button
+		if a.is_visible_in_tree() and not a.disabled:return a
+	return null
 func click(key:String,physical:bool=false)->bool:
 	var b:=button(key)
 	if not verify(b!=null,"Нет действия "+key):return false
@@ -74,6 +76,44 @@ func fixture(c:Dictionary)->void:
 		pro_rows.append(p)
 	pro.archive=pro_rows
 	pro.events=[Schedule.draft(104,8,"T1")]
+func link_route(c:Dictionary,am:Dictionary)->bool:
+	# Integration with captain messages. Use the exact stored receipt, not a same-named live cup.
+	const Groups=preload("res://scripts/link_group_store.gd")
+	const Channels=preload("res://scripts/link_channel_store.gd")
+	const Ref=preload("res://scripts/link_mix_cup_reference.gd")
+	if not verify(Channels.register(c,"CupUIQA"),"Не зарегистрирован изолированный LINK"):return false
+	var ids:Array=[]
+	for person in c.faceit_players:
+		if person is Dictionary and not str(person.get("id","")).is_empty():ids.append(str(person.id))
+		if ids.size()==4:break
+	c.pro_career.amateur={"roster":ids,"name":"Север","matches":0,"wins":0,"titles":0,"created":30,"recruitment_v1":true}
+	c.pro_career.contract={}
+	var room:=Groups.team_key(c)
+	var e:Dictionary=am.archive[0]
+	var msg:={"id":"you","name":"CupUIQA","event":"MIX_CUP","kind":"PLAYER","at":int(e.start)*1440,
+		"text":"Выбыли из "+str(e.name)+". Финал "+Ref.Dates.date_text(Circuit.Format.final_day(e))+" пройдёт без нас.","mix_cup_ref":Ref.edition_ref(e)}
+	Groups.append(c,room,msg)
+	ui.browser_shell.call("_address_entered","esports-career-simulator.local/link")
+	await tick();ui.set_meta("LinkGroupRoom",room)
+	if not await click("LinkGroupsNav"):return false
+	var label:=ui.page_container.find_child("LinkMixCupMessage_%d"%int(msg.seq),true,false) as RichTextLabel
+	if not verify(label!=null and label.is_visible_in_tree(),"Нет ссылки капитана на точный старый выпуск"):return false
+	var history:=ui.page_container.find_child("LinkGroupHistory",true,false) as ScrollContainer
+	history.ensure_control_visible(label);ui.page_scroll.ensure_control_visible(history);await tick()
+	var original_scroll:=history.scroll_vertical
+	label.grab_focus();var k:=InputEventAction.new();k.action="ui_accept";k.pressed=true;root.push_input(k,true);await tick(10)
+	var exact:=ui.page_container.find_child("LinkMixCupExactEdition",true,false) as Control
+	if not verify(exact!=null and exact.is_visible_in_tree() and exact.get_meta("mix_cup_ref")==Ref.edition_ref(e),"Неверный турнир по ссылке из чата"):return false
+	if not verify(exact.find_child("OpenCircuitKnockout",true,false)!=null,"Не новая нативная сетка"):return false
+	if not await click("OpenCircuitMapStats",true):return false
+	var report:=ui.get_node_or_null("OpenCircuitScore") as Window
+	if not verify(report!=null and report.get("event").start==e.start and report.get("played").day==e.start,"Не та карта турнира из LINK"):return false
+	report.close_requested.emit();await tick()
+	if not await click("LinkMixCupBack",true):return false
+	var returned:=ui.page_container.find_child("LinkMixCupMessage_%d"%int(msg.seq),true,false) as RichTextLabel
+	var scroll:=ui.page_container.find_child("LinkGroupHistory",true,false) as ScrollContainer
+	return verify(ui.active_page=="SOCIAL" and ui.social_tab=="GROUPS" and returned!=null and root.gui_get_focus_owner()==returned and scroll!=null and absi(scroll.scroll_vertical-original_scroll)<=2,"Не восстановился исходный чат, сообщение, фокус или прокрутка")
+
 func _run()->void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--frames="):out=arg.trim_prefix("--frames=")
@@ -170,6 +210,8 @@ func _run()->void:
 		if not await click("TournamentTier_2_0"):return
 		if not verify(ui.page_container.size.x<=ui.page_scroll.size.x+1,"Горизонтальное переполнение итогов"):return
 		print("COMPACT CUP: native stages, scorecard, archive exact open/back and filters ",dims)
+	root.size=Vector2i(1920,1080);await tick(7)
+	if not await link_route(c,am):return
 	if not verify(orig==var_to_bytes([am.event,am.archive,pro.archive,c.day]),"UI изменил записи архива или дату"):return
 	print("PASS compact tournament native checks=",checks," graphical=",DisplayServer.get_name()!="headless")
 	ui.queue_free();await tick();saves.call("leave_slot");saves.call("delete_slot",1);quit()

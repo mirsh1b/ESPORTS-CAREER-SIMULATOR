@@ -26,13 +26,16 @@ static func captain(c: Dictionary) -> String:
 	var id:=str(a.get("captain",""))
 	return id if id in ids else (str(ids.front()) if not ids.is_empty() else "")
 
-static func post(c: Dictionary,value: String) -> void:
+static func post(c: Dictionary,value: String,cup: Dictionary={}) -> void:
 	var id:=captain(c)
 	if id.is_empty(): return
 	var author:=Inbox.author(c,id)
 	if author.is_empty(): return
 	var stamp:=(int(c["day"])-1)*1440+int(c.get("calendar",{}).get("minute",0))
 	author.merge({"at":stamp,"event":"MIX_CUP","kind":"PLAYER" if id=="you" else "NPC","text":value})
+	# Open-circuit editions are identified by their first career day, not the recurring series name.
+	if int(cup.get("start",0))>0 and not str(cup.get("name","")).is_empty():
+		author["mix_cup_ref"]={"start":int(cup.start),"name":str(cup.name)}
 	Groups.append(c,Groups.team_key(c),author)
 
 static func decision(c: Dictionary,start: int) -> Dictionary:
@@ -73,7 +76,7 @@ static func apply(c: Dictionary,start: int,room: String) -> bool:
 	if room!=Groups.team_key(c) or captain(c)!="you" or not entry_reason(c,start).is_empty(): return false
 	if not start in Format.upcoming(c) or not decision(c,start).is_empty(): return false
 	_remember(c,start,"ENTER")
-	post(c,"Подал заявку на "+description(start)+" Освободите вечер.")
+	post(c,"Подал заявку на "+description(start)+" Освободите вечер.",Format.edition(start))
 	return true
 
 static func propose(c: Dictionary) -> void:
@@ -89,11 +92,11 @@ static func propose(c: Dictionary) -> void:
 	var reason:=entry_reason(c,start)
 	if not reason.is_empty():
 		_remember(c,start,"PASS")
-		post(c,"Пропускаем %s (%s). "%[Format.edition(start).name,Dates.date_text(start)]+reason)
+		post(c,"Пропускаем %s (%s). "%[Format.edition(start).name,Dates.date_text(start)]+reason,Format.edition(start))
 		return
 	if Rules.personality(id)=="TOXIC":
 		_remember(c,start,"ENTER")
-		post(c,"Я уже подал заявку. Без голосования, явка обязательна. "+description(start))
+		post(c,"Я уже подал заявку. Без голосования, явка обязательна. "+description(start),Format.edition(start))
 		return
 	var votes:={id:true}
 	for member in a.roster:
@@ -103,7 +106,7 @@ static func propose(c: Dictionary) -> void:
 		var chance:=65 if Rules.personality(str(member))=="FRIENDLY" else 53
 		votes[member]=interest<chance and float(p.get("condition",{}).get("fatigue",0.0))<60.0
 	_remember(c,start,"VOTE",votes)
-	post(c,"Идём на "+description(start)+" Голосуем до %s, 22:00. Нужны три голоса из пяти."%Dates.date_text(start-1))
+	post(c,"Идём на "+description(start)+" Голосуем до %s, 22:00. Нужны три голоса из пяти."%Dates.date_text(start-1),Format.edition(start))
 
 static func vote(c: Dictionary,start: int,room: String,yes: bool) -> bool:
 	if not Groups.allowed(c,room) or room!=Groups.team_key(c) or not ready(c): return false
@@ -115,7 +118,7 @@ static func vote(c: Dictionary,start: int,room: String,yes: bool) -> bool:
 	row.votes["you"]=yes
 	var count: int=row.votes.values().count(true)
 	row.status="ENTER" if count>=3 else "PASS"
-	post(c,"%s · %d за, %d против. "%[Format.edition(start).name,count,5-count]+("Заявку отправил, держите %s свободным."%Dates.date_text(start) if count>=3 else "Пропускаем этот турнир."))
+	post(c,"%s · %d за, %d против. "%[Format.edition(start).name,count,5-count]+("Заявку отправил, держите %s свободным."%Dates.date_text(start) if count>=3 else "Пропускаем этот турнир."),Format.edition(start))
 	return true
 
 static func close(c: Dictionary,start: int,accepted: bool) -> void:
@@ -123,14 +126,14 @@ static func close(c: Dictionary,start: int,accepted: bool) -> void:
 	if row.is_empty(): return
 	if row.status=="VOTE":
 		row.status="PASS"
-		post(c,"На %s не все успели проголосовать. Пропускаем."%Format.edition(start).name)
+		post(c,"На %s не все успели проголосовать. Пропускаем."%Format.edition(start).name,Format.edition(start))
 	elif row.status=="ENTER":
 		row.status="IN" if accepted else "OUT"
 		if accepted:
 			var e: Dictionary=c.pro_career.amateur_circuit.event
-			post(c,"Мы в сетке %s! %s. Будьте свободны за час до игры."%[e.name,Format.fixture(e)])
+			post(c,"Мы в сетке %s! %s. Будьте свободны за час до игры."%[e.name,Format.fixture(e)],e)
 		else:
-			post(c,"Заявку на %s не подтвердили. Проверьте допуск пятёрки и набор соперников."%Format.edition(start).name)
+			post(c,"Заявку на %s не подтвердили. Проверьте допуск пятёрки и набор соперников."%Format.edition(start).name,Format.edition(start))
 
 # Scrims share the evening slot with cups. Resolve the real pairing from the
 # team plan and prefer a booked bracket if an old plan contains both.

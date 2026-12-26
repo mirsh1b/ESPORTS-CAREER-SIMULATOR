@@ -93,6 +93,58 @@ func admissions(day: int) -> void:
 		check(actual==expected,"volunteers "+str([day,minute]))
 	check(aim_checks>0 and streamers>0 and dm_checks>100,"admission coverage")
 
+func club_arrivals() -> void:
+	Activity._load_clubs()
+	var tags: Array=[]
+	for tier in ["T1","T2","T3"]:
+		tags.append(Activity.division_tags[tier][0])
+	var decided:=0
+	var declined:=0
+	for day in [1,2,5]:
+		var rows:=people(day)
+		for i in rows.size():
+			rows[i].career_life.club=tags[i%3]
+			if i%4==0: rows[i].career_life.club_tier="T2"
+		# Include a shorter free window and nonstandard profiles.
+		rows[11].npc_activity.training_plan_day=day
+		rows[11].npc_activity.training_plan_minute=1090
+		rows[12].career_life.club_tier="CUSTOM"
+		rows[13].staff_start=9
+		var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+		for minute in [810,1080,1215,1380]:
+			var scan:=Queue._scan_inputs(c,day,minute,true)
+			var window:=Activity.ranked_window(day,minute)
+			var args: Array=[Batch.ARRIVALS if day==1 else Batch.VOLUNTEERS,0,rows.size(),day,minute,{},{},{},{},{},{},Activity.Athlete.DATA]
+			if day>1: args.append_array([window.time_factor,Activity.LifeTime.map_minutes(25),scan.guards])
+			args.append(Activity.tiers)
+			var packed:=Batch.run(rows,args)
+			check(not packed.is_empty(),"club packet")
+			var actual: Array=[]
+			var expected: Array=[]
+			var fallback:=0
+			for i in rows.size():
+				if Activity._wants_ranked_in_window(rows[i],window): expected.append(i)
+			for pos in range(1,packed.size(),2):
+				var i:=-int(packed[pos])-1
+				var roll:=int(packed[pos+1])
+				if roll!=-2: fallback+=1
+				if roll==-2 or Activity._wants_ranked_in_window(rows[i],window,"",null,roll): actual.append(i)
+			decided+=rows.size()-fallback
+			check(actual==expected,"club intent order "+str([day,minute]))
+			rows[2].career_life.club=tags[(tags.find(rows[2].career_life.club)+1)%3]
+		var now:=Queue.stamp(day,1080)
+		var scan:=Queue._scan_inputs(c,day,1080,false)
+		var route:=range(rows.size())
+		var dm:=Batch.run(rows,[Batch.DM_ROUTE,route,0,rows.size(),day,now/15,90,0,{},{},{},{},{},now,scan.guards,Activity.tiers])
+		check(dm.size()==rows.size()+1,"club DM route")
+		for i in range(1,dm.size()):
+			var person: Dictionary=rows[i-1]
+			var code:=int(dm[i])>>7
+			check(code==0 or (code==4 and not DM.daily_dm_intent(person,day,Activity.category(person))),"club DM rejection "+str([day,i]))
+			if code==4: declined+=1
+	check(decided>300,"club decisions reached the native path")
+	check(declined>50,"club DM rejections reached the native path")
+
 func payouts() -> void:
 	var rows:=people(5).slice(0,10)
 	var board: Array=[]
@@ -148,6 +200,38 @@ func payouts() -> void:
 			else: check(ledger.slice(22*i+18,22*i+22)==PackedFloat64Array(entry.weapons.AK),"DM daily totals")
 	var flags:=Batch.run(owners.keys(),[Batch.PROFILES,owners,{rows[0].id:true},{rows[1].id:true},{rows[2].id:true},0,10])
 	check(flags==PackedFloat64Array([0,0,0,1,1,1,1,1,1,1]),"job and alias guard")
+
+func dm_growth() -> void:
+	var people_by_id: Dictionary={}
+	var rows: Array=[]
+	var budgets:=[0.0,2.95,3.10,3.20,4.0,5.50,5.60]
+	for i in 14:
+		var p:={"id":"npc_%04d"%(100+i),"skill":48.5+i,"career_life":{}}
+		var data:=DM.Attributes.ensure(p)
+		data.age_exact=35.0 if i==7 else 22.0
+		data.attribute_caps.aim=float(data.attributes.aim)+0.0014
+		var ledger:=DM.Attributes.progress_state(data,5)
+		ledger.used=budgets[i%budgets.size()]
+		ledger.counts.DEATHMATCH=2.0
+		ledger.sources.DEATHMATCH=0.09
+		var form:=Activity.Form.ensure(p)
+		form.fatigue=i*7.0
+		if i==4: form.injury={"start":4,"leave_until":5,"end":10,"severity":1,"kind":"HAND_INJURY","power":9.0}
+		if i==8: p.dm_practice={"day":5,"minutes":83}
+		people_by_id[p.id]=p
+		rows.append(p)
+	var loads:=Batch.run(rows,[Batch.DM_LOAD,people_by_id,5,15,90])
+	check(loads.size()==14*rows.size(),"DM growth inputs")
+	if loads.size()!=14*rows.size(): return
+	for i in rows.size():
+		var reference: Dictionary=rows[i].duplicate(true)
+		var prior: int=Batch.receipts[Batch.DM_GROWTH]
+		var weapon: String=["AK-47","AWP","M4A1-S"][i%3]
+		DM._npc_load(reference,weapon,"BALANCED",5,15,5+i)
+		DM._npc_load(rows[i],weapon,"BALANCED",5,15,5+i,loads,14*i)
+		check(var_to_bytes(reference)==var_to_bytes(rows[i]),"DM growth, condition and diary "+str(i))
+		var eligible:=i not in [7,8] and i%7 in [0,1,3,4]
+		check(Batch.receipts[Batch.DM_GROWTH]==prior+int(eligible),"DM growth route "+str(i))
 
 func dm_publication() -> void:
 	for archived in [false,true]:
@@ -299,7 +383,9 @@ func duel_tasks() -> void:
 func _run() -> void:
 	Batch.trace=true
 	for day in [1,2,5,7]: admissions(day)
+	club_arrivals()
 	payouts()
+	dm_growth()
 	dm_publication()
 	career_packets()
 	forecast_and_slots()
@@ -315,7 +401,7 @@ func _run() -> void:
 		for row in rows:
 			var expected:=Queue.compatible_pool(entries,rows.filter(func(p): return p.id!=row.id),row.elo,250,1140)
 			check(index.pool(row,250,0)==expected,"mutual radius")
-	for op in range(Batch.VOLUNTEERS,Batch.DM_DEPARTURE+1):
+	for op in range(Batch.VOLUNTEERS,Batch.DM_GROWTH+1):
 		check(Batch.receipts[op]>0,"missing native operation %d"%op)
 		check(Batch.run([],[op]).is_empty(),"malformed packet")
 	for limit in [1,4]:

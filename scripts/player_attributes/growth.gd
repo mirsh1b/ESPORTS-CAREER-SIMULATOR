@@ -1,6 +1,7 @@
 extends "res://scripts/player_attributes/common.gd"
 
 const Age = preload("res://scripts/player_attributes/age.gd")
+const SimBatch = preload("res://scripts/simulation_batches.gd")
 
 # Shared physical-player learning ledger. Alternate accounts use their owner's ledger.
 static func progress_state(data: Dictionary, activity_day: int = -2147483648) -> Dictionary:
@@ -48,7 +49,56 @@ static func remaining_practice(profile: Dictionary) -> float:
 static func practice_quality(profile: Dictionary) -> float:
 	var condition: Dictionary = profile.get("condition", {}) if profile.get("condition", {}) is Dictionary else {}
 	var value = condition.get("fatigue",0.0)
-	return (clampf(1.0 - 0.006 * float(value), 0.60, 1.0) if _finite_number(value) else 1.0) * Injuries.practice_factor(condition)
+	return (_fatigue_quality(float(value)) if _finite_number(value) else 1.0) * Injuries.practice_factor(condition)
+
+static func _fatigue_quality(fatigue: float) -> float:
+	return clampf(1.0 - 0.006 * fatigue, 0.60, 1.0)
+
+# Only uninterrupted 5 x 3 minute windows with one credit rate. At the
+# daily thresholds, or after decline starts (a changing total age budget),
+# the caller retains the individual ledger/peak checks. No writes on failure.
+static func try_dm_window(profile: Dictionary,data: Dictionary,keys: Array,intensity: float,ledger: Dictionary,form: Dictionary,loads: PackedFloat64Array,start: int) -> bool:
+	if not native_growth_enabled or not SimBatch.enabled or not SimBatch.world or not SimBatch.clock_batches: return false
+	if float(data.age_exact)>AgeModel.decline_start(data) or not data.get("attribute_caps") is Dictionary: return false
+	var raw: float=SOURCE_UNITS.DEATHMATCH
+	var used:=float(ledger.used)
+	var credit:=raw if used<FULL_QUALITY_BUDGET else raw*LATE_SESSION_FACTOR
+	var limit:=FULL_QUALITY_BUDGET if used<FULL_QUALITY_BUDGET else DAILY_PRACTICE_LIMIT
+	for step in 5:
+		if limit-used<raw: return false
+		used+=raw
+	var ordered:=MECHANICS+MENTAL
+	var mask:=0
+	for key in keys:
+		var i:=ordered.find(key)
+		if i>=0: mask|=1<<i
+	var cap:=Age.age_ceiling(data)
+	var learning:=prospect_growth(profile,int(ledger.day))
+	var params:=PackedFloat64Array([MAX_OVR,learning,credit,PLAYER_GROWTH_MULTIPLIER,cap,mask])
+	var injury:=Injuries.practice_factor(form)
+	for step in 5:
+		params.append(_fatigue_quality(loads[start+4+2*step])*injury*clampf(intensity,0.65,1.15))
+	var pairs:=SimBatch.run([data.attributes,data.attribute_caps,params],[SimBatch.DM_GROWTH])
+	if pairs.size()!=20: return false
+	# All ten attributes are monotone in this path. The peak and its first
+	# age are identical after the last step, since age and capacity are fixed.
+	for i in ordered.size():
+		if pairs[2*i]>=0.0: data.attributes[ordered[i]]=pairs[2*i]
+	form.fatigue=loads[start+12]
+	form.strain=loads[start+13]
+	ledger.used=used
+	var units:=float(ledger.sources.get("DEATHMATCH",0.0))
+	var count:=int(ledger.counts.get("DEATHMATCH",0))
+	for step in 5:
+		units+=credit
+		count=int(float(count))+1
+		data.training_units=float(data.training_units)+credit
+	ledger.sources.DEATHMATCH=units
+	ledger.counts.DEATHMATCH=count
+	var job:={"data":data,"source":"DEATHMATCH","keys":keys,"broad":0.0,"cap":cap,
+		"learning":learning,"credit":credit,"quality":params[-1],"ledger":ledger,"age_budget":INF}
+	_finish_growth(profile,job,pairs,true,0)
+	return true
 
 static func _native_growth_values(data: Dictionary, keys: Array, broad: float, cap: float, learning: float, credit: float, quality: float) -> PackedFloat64Array:
 	if not native_growth_enabled: return PackedFloat64Array()

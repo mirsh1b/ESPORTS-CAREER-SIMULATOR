@@ -330,11 +330,31 @@ bool assemble(void* rows,int n,void* args,Result& out){
     return true;
 }
 
+// Club membership changes the intent coefficients, but never proves
+// availability. Read the current contract and the same division table as
+// Activity.category. Unknown clubs and nonstandard tiers stay in script.
+struct ClubTier {
+    Key tier{"club_tier"},staff{"staff_start"};
+    void* tiers=nullptr;
+    int resolve(Eligibility& gate,void* p,void* career){
+        if(!tiers||!career||staff.get(p))return -1;
+        auto tag=const_cast<void*>(gate.club.get(career));
+        if(!tag||type(tag)!=STR||empty_string(tag))return -1;
+        auto value=tier.get(career);
+        if(!value && has(tiers,tag))value=dict_index(tiers,tag);
+        std::u32string label;
+        if(!text(value,label))return -1;
+        return label==U"T1"?0:label==U"T2"?1:label==U"T3"?2:-1;
+    }
+};
+
 // Fuse ordinary introductory-day intent with the existing population scan.
 // Retain the original packed rolls for every unresolved row. A positive
 // intent (-2) still has to pass bans and the complete availability gate.
 bool arrivals(void* rows,int n,void* args,Result& out){
-    if(length(args)!=12||!queue(rows,n,args,out,true))return false;
+    if((length(args)!=12&&length(args)!=13)||!queue(rows,n,args,out,true))return false;
+    ClubTier division;
+    if(length(args)==13 && !(division.tiers=dict(array_at(args,12))))return false;
     int64_t day,minute;
     auto athletes=dict(array_at(args,11));
     if(!athletes||!number(array_at(args,3),day)||day!=1||
@@ -349,11 +369,13 @@ bool arrivals(void* rows,int n,void* args,Result& out){
         auto key=gate.id.get(p);
         if(!text(key,gate.name)||has(athletes,const_cast<void*>(key))||retired_pro.get(p))continue;
         auto career=dict(gate.life_key.get(p));
-        if(!career||!empty_string(gate.club.get(career))||!empty_string(gate.mix_key.get(career)))continue;
+        if(!career)continue;
+        int category=division.resolve(gate,p,career);
+        if(category<0 && (!empty_string(gate.club.get(career))||!empty_string(gate.mix_key.get(career))))continue;
         int64_t age;
         if(!optional_number(gate.age.get(dict(gate.development.get(p))),age,23)||age>40)continue;
         auto h=hash_id(gate.name);
-        int category=gate.kind(p,h);
+        if(category<0)category=gate.kind(p,h);
         if(category<0)continue;
         bool chase=false;
         if(auto raw=gate.psychology.get(p)){

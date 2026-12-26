@@ -91,7 +91,7 @@ bool match(void* rows,int n,void* args,Result& out){
 #include "npc_updates.inc"
 bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
     auto argc=length(args);
-    if(intent?(argc!=12&&argc!=14&&argc!=15):(argc!=10&&argc!=11))return false;
+    if(intent?(argc<12||argc>16):(argc!=10&&argc!=11))return false;
     SleepGate sleep;auto pending=argc>=11?dict(array_at(args,10)):nullptr;
     int64_t first,last,day,minute;
     if(!number(array_at(args,1),first)||!number(array_at(args,2),last)||first<0||last>n||last<=first||
@@ -166,7 +166,7 @@ bool routes(void* rows,int n,void* args,Result& out){
 // Within one uninterrupted scan, select the next admissible physical
 // slots in wrapped order. Never cache a future roster or a paid membership.
 bool admission(void* rows,int n,void* args,Result& out,bool extended=false){
-    if(extended?length(args)!=15:(length(args)!=12&&length(args)!=14))return false;
+    if(extended?(length(args)!=15&&length(args)!=16):(length(args)!=12&&length(args)!=14))return false;
     SleepGate sleep;auto pending=length(args)>=14?dict(array_at(args,12)):nullptr;
     int64_t at=0;if(pending&&!number(array_at(args,13),at))return false;
     auto route=array(array_at(args,1));
@@ -401,6 +401,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==28)return faceit::online(rows,int(n),args,out,true);
     if(op==30)return clock_batch::queue_slots(rows,int(n),args,out);
     if(op==31)return clock_batch::dm_departure(rows,int(n),args,out);
+    if(op==32)return clock_batch::dm_growth(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);

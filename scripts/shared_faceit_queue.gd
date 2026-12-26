@@ -577,6 +577,9 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					request.append(window.time_factor)
 					request.append(Activity.LifeTime.map_minutes(25))
 					request.append(inputs.guards)
+				# This only changes how the voluntary roll is computed. A
+				# winning club member must still pass every fixture check.
+				if not Activity.tiers.is_empty(): request.append(Activity.tiers)
 				selection=SimBatch.run(population,request)
 				if selection.is_empty():
 					request.resize(11 if sleep_check else 10)

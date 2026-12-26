@@ -200,17 +200,22 @@ static func advance_npc_duels_cooperative(c: Dictionary,day: int,excluded: Array
 		for job in jobs: tasks.append(job["task"])
 		var execute:=func(index: int):
 			Duel._run_duel_task(tasks[index])
-		# Use the remaining MAX slice for one bounded duel (at most 25
-		# rounds) while the pool computes its peers. Only private sessions
-		# are touched; the coordinator still publishes in pairing order.
+		# A small MAX poll often completes within the current frame. Run its
+		# tail in spare time, checking the same deadline before each duel
+		# (at most 25 rounds). Submit only the untouched prefix to the pool.
 		var capacity:=Scheduler.capacity()
-		if dispatch!=null and capacity>=2 and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
-			var last:=tasks.size()-1
+		var pending:=tasks.size()
+		if dispatch!=null and dispatch.idle_dm and pending<=8:
+			while pending>0 and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
+				pending-=1
+				execute.call(pending)
+		if pending>1 and dispatch!=null and capacity>=2 and Time.get_ticks_usec()+1000<dispatch.frame.scan_deadline():
+			var last:=pending-1
 			var handle:=Scheduler.begin_cooperative(execute,last,capacity-1,Scheduler.WORLD,"Independent NPC AIM duels")
 			execute.call(last)
 			await Scheduler.finish_cooperative(handle,tree)
-		else:
-			await Scheduler.run_cooperative(execute,tasks.size(),capacity,tree,Scheduler.WORLD,"Independent NPC AIM duels")
+		elif pending>0:
+			await Scheduler.run_cooperative(execute,pending,capacity,tree,Scheduler.WORLD,"Independent NPC AIM duels")
 		# Publish each duel exactly once, in the original pairing order.
 		var frame:=Time.get_ticks_usec()
 		for index in range(jobs.size()):

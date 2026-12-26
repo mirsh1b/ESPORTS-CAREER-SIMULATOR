@@ -477,9 +477,8 @@ const ProGame = preload("res://scripts/pro_game_skill.gd")
 static func overall(data: Dictionary) -> float:
 	return snappedf(average(data["attributes"], MECHANICS + MENTAL), 0.1)
 
-# Only the population's daily, physical, already-seen NPC path may omit the
-# numeric schema pass. Everything after that pass, including *both* diary
-# samples and every identity migration, keeps its original order.
+# Only verified, already-seen physical NPCs may omit the numeric schema
+# writes. Every diary sample and identity migration keeps its original order.
 static var native_age_noop_enabled := true # Allows the QA baseline to force stock.
 static var _native_age_noop_capability := -1
 

@@ -71,7 +71,7 @@ static func peak_capacity(data: Dictionary) -> float:
 
 static func _native_age_noop_available() -> bool:
 	# PlayerAttributes can be preloaded before the extensions register. Only
-	# resolve and cache the capability at the first eligible daily sync.
+	# resolve and cache the capability at the first eligible NPC read.
 	if _native_age_noop_capability<0:
 		_native_age_noop_capability=int(ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_has_method(&"NRNativeCoreV1",&"age_numeric_noop_v1"))
 	return _native_age_noop_capability==1
@@ -97,7 +97,14 @@ static func ensure(profile: Dictionary, identity: String = "", refresh_age: bool
 	var raw: Variant=profile.get("development")
 	var existing: Dictionary=raw if raw is Dictionary else {}
 	if not existing.is_empty():
-		var numeric_complete := daily_age_day>0 and _can_skip_age_numeric(profile,existing,daily_age_day)
+		# AIM, DM and FACEIT repeatedly normalize the same physical NPC in a
+		# single day. Prove the current numbers on each read, including after
+		# practice. Never share a verdict or the capability probe with workers.
+		var check_day:=daily_age_day
+		if check_day==0 and refresh_age and identity.is_empty() and not profile.has("day") and OS.get_thread_caller_id()==OS.get_main_thread_id():
+			var age_day: Variant=existing.get("age_day")
+			if age_day is int: check_day=age_day
+		var numeric_complete := check_day>0 and _can_skip_age_numeric(profile,existing,check_day)
 		if not numeric_complete:
 			var base := clampf(float(profile.get("skill",34.0)),0.0,100.0)
 			for group in ["attributes","maps"]:

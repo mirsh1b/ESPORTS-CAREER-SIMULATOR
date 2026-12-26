@@ -192,6 +192,9 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	var practice_remaining := credit
 	var history_due := false
 	var ledger: Variant=Attributes.progress_state(data,day) if not data.is_empty() else null
+	if start>=0 and minutes==15 and credit==15 and STEP==3 and ledger!=null and Attributes.Growth.try_dm_window(p,data,keys,quality,ledger,form,loads,start):
+		history_due=true
+		remaining=0
 	while remaining>0:
 		var step := mini(STEP,remaining)
 		if start>=0:

@@ -71,14 +71,21 @@ struct Activity : faceit::Eligibility {
         if(std::abs(scaled-std::floor(scaled)-.5)<.002)return -1;
         return roll<std::round(scaled);
     }
-    int intent(void* p,void* athletes,int rolls,double factor,int horizon){
+    int intent(void* p,void* athletes,int rolls,double factor,int horizon,faceit::ClubTier& division){
         auto key=id.get(p);
         if(!text(key,name)||name==U"npc_900130"||has(athletes,const_cast<void*>(key))||
-           !ordinary(p)||pro_retired.get(p)||has_goal(p,false))return -1;
+           pro_retired.get(p)||has_goal(p,false))return -1;
+        auto career=dict(life_key.get(p));
+        if(!career||!empty_string(occupation.get(p))||retired_day.get(p)||!flag_off(retired.get(p)))return -1;
+        int k=-1;
+        if(!empty_string(club.get(career))){
+            k=division.resolve(*this,p,career);
+            if(k<0)return -1;
+        }else if(!empty_string(mix_key.get(career)))return -1;
         int64_t years;
         if(!optional_number(age.get(dict(development.get(p))),years,23)||years>40)return -1;
         auto h=faceit::hash_id(name);
-        int k=kind(p,h);
+        if(k<0)k=kind(p,h);
         if(k<0)return -1;
         bool chase=false;
         if(auto raw=psychology.get(p)){
@@ -138,7 +145,9 @@ bool guards(Activity& a,Ptr inputs);
 // The caller disables this path for paid jobs. Preserve the native scan's
 // original roll words for ladder entries and every exceptional profile.
 bool volunteers(void* rows,int n,void* args,Result& out){
-    if((length(args)!=14&&length(args)!=15)||!queue(rows,n,args,out,true))return false;
+    if(length(args)<14||length(args)>16||!queue(rows,n,args,out,true))return false;
+    faceit::ClubTier division;
+    if(length(args)==16 && !(division.tiers=dict(array_at(args,15))))return false;
     auto athletes=dict(array_at(args,11));
     int64_t day,minute,horizon;
     double factor;
@@ -147,7 +156,7 @@ bool volunteers(void* rows,int n,void* args,Result& out){
        !number(array_at(args,13),horizon)||horizon<1||horizon>1440||out.size()>257)return false;
     Activity a;
     a.day=int(day);a.minute=int(minute);
-    bool check_known=length(args)==15;
+    bool check_known=length(args)>=15;
     if(check_known&&!guards(a,array_at(args,14)))return false;
     auto entries=dict(array_at(args,7)),cooldown=dict(array_at(args,8));
     size_t write=1;
@@ -155,7 +164,7 @@ bool volunteers(void* rows,int n,void* args,Result& out){
         int rolls=int(out[i+1]);
         if(out[i]<0 && ((rolls>>14)&127)>=12){
             auto p=dict(array_at(rows,-1-int(out[i])));
-            int intent=a.intent(p,athletes,rolls,factor,int(horizon));
+            int intent=a.intent(p,athletes,rolls,factor,int(horizon),division);
             if(intent==0)continue;
             if(intent==1)rolls=-2;
         }else if(check_known && out[i]>=0){
@@ -236,19 +245,32 @@ bool dm_departure(void* rows,int n,void* args,Result& out){
 
 // DM has separate pre- and post-session windows and permits warm-ups.
 bool dm_route(void* rows,int n,void* args,Result& out){
-    if(length(args)!=15||!admission(rows,n,args,out,true))return false;
+    if(!admission(rows,n,args,out,true))return false;
     Activity a;
+    faceit::ClubTier division;
+    if(length(args)==16 && !(division.tiers=dict(array_at(args,15))))return false;
     int64_t day,at,pos;
     if(!guards(a,array_at(args,14))||!number(array_at(args,4),day)||day<1||day>10000000||
        !number(array_at(args,13),at)||at<(day-1)*1440||at>=day*1440||!number(array_at(args,2),pos))return false;
     a.day=int(day);a.minute=int(at%1440);
     auto route=array(array_at(args,1));
     Key adaptive("adaptive_training"),plan("plan");
-    auto lottery=suffix("/dm-day/").then(decimal_suffix(uint32_t(day)));
+    auto date=decimal_suffix(uint32_t(day));
+    auto lottery=suffix("/dm-day/").then(date),pro=suffix("/dm-pro-public-day-v2/").then(date);
     for(size_t i=1;i<out.size();++i){
         int64_t slot;
         if(!number(array_at(route,(pos+int(out[i]))%length(route)),slot)||slot<0||slot>=n)return false;
         auto p=dict(array_at(rows,slot));
+        // A club member can never pass the public DM lottery at or above
+        // its hard cap. No positive admission here. Camp overrides, athletes
+        // and all potentially winning rolls keep the complete scripted path.
+        if(division.tiers && division.resolve(a,p,dict(a.life_key.get(p)))>=0){
+            auto key=const_cast<void*>(a.id.get(p));
+            if(text(key,a.name) && a.name!=U"npc_900130" && !has(a.guards[5],key) &&
+               dict(a.condition.get(p)) && world::draw(pro.apply(faceit::hash_id(a.name)),100)>=(day%7>=5?60:40))
+                out[i]+=128*4; // code 3: declined daily intent
+            continue;
+        }
         int answer=a.check(p,true);
         // 0 unavailable, 1 still needs script intent, 2 accepts, 3 declines.
         // check() excluded clubs, mixes, athletes and reserved NPCs.
@@ -517,6 +539,33 @@ bool dm_load(void* rows,int n,void* args,Result& out){
             out.push_back(f);out.push_back(s);
         }
     }
+    return true;
+}
+
+// One full NPC practice window. Reuse the normal growth kernel five times
+// in sequence, feeding back the snapped and capped attributes at each step.
+// Return the last old/new pairs so the ledger reports only the fifth gain.
+bool dm_growth(void* rows,int n,void* args,Result& out){
+    if(n!=3||length(args)!=1||initialized_keys!=10||type(array_at(rows,2))!=F64)return false;
+    auto attrs=dict(array_at(rows,0)),caps=dict(array_at(rows,1));
+    Value params(F64,array_at(rows,2));
+    if(!attrs||!caps||size(params.ptr())!=11)return false;
+    auto p=f_index(params.ptr(),0);
+    if(!p||!nr_cpu::bounded(p,11,1e9)||!integer(p[5],1,1023))return false;
+    double packet[28]={p[0],p[1],p[2],0.,p[3],p[4],0.,p[5]};
+    for(int k=0;k<10;++k){
+        auto key=attribute_keys[k].ptr();
+        if(!has(attrs,key)||!get_number(dict_index(attrs,key),packet[8+k])||
+           !has(caps,key)||!get_number(dict_index(caps,key),packet[18+k]))return false;
+    }
+    double pairs[20];
+    for(int step=0;step<5;++step){
+        packet[3]=p[6+step];
+        PackedOutput result{pairs,20};
+        if(!growth_batch(packet,28,result)||!result.complete())return false;
+        for(int k=0;k<10;++k)if(pairs[k*2]>=0.)packet[8+k]=pairs[k*2+1];
+    }
+    out.assign(pairs,pairs+20);
     return true;
 }
 } // namespace clock_batch

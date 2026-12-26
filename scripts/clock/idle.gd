@@ -41,7 +41,8 @@ func _process(_delta: float) -> void:
 	var now:=Time.get_ticks_usec()
 	var elapsed:=float(now-_last_us)/1000000.0 if _last_us>0 else 0.0
 	_last_us=now
-	ui._max_pacing.update(ui._max_clock_running() or ui.clock_step_active)
+	var maximum: bool=ui._max_clock_running()
+	ui._max_pacing.update(maximum or ui.clock_step_active,maximum)
 	tick(elapsed)
 
 func paint(delta: float) -> void:

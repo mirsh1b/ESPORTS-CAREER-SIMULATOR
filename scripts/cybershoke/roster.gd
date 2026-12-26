@@ -344,9 +344,10 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						if request.size()==14 and SimBatch.clock_batches and presence!=null and not presence.guards.is_empty():
 							request[0]=SimBatch.DM_ROUTE
 							request.append(presence.guards)
+							if not camp_hour and not Activity.tiers.is_empty(): request.append(Activity.tiers)
 						accepted=SimBatch.run(players,request)
 						if accepted.is_empty() and request[0]==SimBatch.DM_ROUTE:
-							request.pop_back()
+							request.resize(14)
 							request[0]=SimBatch.ADMISSION
 							accepted=SimBatch.run(players,request)
 						if accepted.is_empty(): filter_route=false

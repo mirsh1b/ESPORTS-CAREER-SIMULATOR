@@ -137,9 +137,13 @@ static func _parse_fragment(bytes: PackedByteArray) -> Dictionary:
 	if parser.parse(bytes.get_string_from_utf8())!=OK or not parser.data is Dictionary: return {}
 	return parser.data
 
+static func _parse_owned(bytes: PackedByteArray) -> Dictionary:
+	var fast:=NativeArchiveRead.try_json(bytes)
+	return _parse_fragment(bytes) if fast.is_empty() else fast
+
 static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore) -> Dictionary:
-	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident)
-	if Blocks.marked(bytes) and not Blocks.restore(parsed): return {}
+	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident,true)
+	if Blocks.marked(bytes) and not Blocks.restore(parsed,true): return {}
 	if chemistry!=null and key==ChemistryRestore.Chemistry.FIELD and parsed.get(key) is Dictionary:
 		chemistry.build(parsed[key])
 	return parsed
@@ -167,6 +171,7 @@ class TableBatch:
 class FieldJob:
 	var task:=-1
 	var key: String
+	var size: int
 	var section: Dictionary={}
 
 	func run(bytes: PackedByteArray,parse: Callable) -> void:
@@ -177,6 +182,11 @@ class FieldJob:
 		return section.size()==1 and section.has(key)
 
 class TableQueue:
+	# Field count alone does not bound the combined memory of an archive,
+	# chemistry and training histories. Keep at most 160 MiB in flight.
+	const FIELD_BYTES:=160*1024*1024
+	var field_bytes:=0
+	var retry_fields:=false
 	var limit:=4 if OS.get_processor_count()>=8 else 3
 	var link:=false
 	var lazy:=false
@@ -188,13 +198,18 @@ class TableQueue:
 	func schedule(key: String,bytes: PackedByteArray,parse: Callable) -> void:
 		var job:=FieldJob.new()
 		job.key=key
-		job.task=WorkerThreadPool.add_task(job.run.bind(bytes,parse),false,"Read career field")
+		job.size=bytes.size()
+		field_bytes+=job.size
+		job.task=WorkerThreadPool.add_task(job.run.bind(bytes,parse),true,"Read career field")
 		if job.task<0: job.run(bytes,parse)
 		fields.append(job)
 
 	func join_field(result: Dictionary) -> bool:
 		var job: FieldJob=fields.pop_front()
-		if not job.join(): return false
+		field_bytes-=job.size
+		if not job.join():
+			retry_fields=true
+			return false
 		result[job.key]=job.section[job.key]
 		return true
 
@@ -224,7 +239,7 @@ class TableQueue:
 		job.key=key
 		job.link=link and key==Rows.KNOWLEDGE
 		job.lazy=lazy
-		job.task=WorkerThreadPool.add_task(job.decode.bind(bytes,parse),false,"Read career rows")
+		job.task=WorkerThreadPool.add_task(job.decode.bind(bytes,parse),true,"Read career rows")
 		if job.task<0: job.decode(bytes,parse)
 		pending.append(job)
 		return true
@@ -235,7 +250,8 @@ class TableQueue:
 		return true
 
 	func discard() -> void:
-		for job in fields: job.join()
+		for job in fields:
+			if not job.join(): retry_fields=true
 		fields.clear()
 		for job in pending:
 			if job.task>=0: WorkerThreadPool.wait_for_task_completion(job.task)
@@ -293,7 +309,7 @@ static func _short_section_frame(part: PackedByteArray,previous_size: int) -> bo
 	if previous_size>=4*LEGACY_FRAME_CHARS or previous_size>part.size(): return false
 	return part.slice(part.size()-previous_size).get_string_from_utf8().length()<LEGACY_FRAME_CHARS
 
-static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false) -> Dictionary:
+static func _read_sectioned_dictionary(path: String,identity_only: bool=false,progress: Callable=Callable(),rehydrate: Callable=Callable(),physical: HashingContext=null,on_players: Callable=Callable(),allow_resident: bool=false,defer_fields: bool=true) -> Dictionary:
 	var file:=FileAccess.open(path,FileAccess.READ)
 	if file==null: return {}
 	# FileAccess.get_length on disk seeks to the end and back. Hold this
@@ -328,20 +344,29 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue=TableQueue.new()
 		queue.link=rehydrate==Derived.relink_knowledge
 		queue.lazy=queue.link and on_players.get_object().compact
-		queue.background=(queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
+		queue.background=defer_fields and (queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 		if queue.background and int(OS.get_memory_info().get("available",0))>=4*1024*1024*1024:
 			queue.field_limit=10 if OS.get_processor_count()>=10 else 4
 			if queue.lazy: queue.chemistry=on_players.get_object().chemistry
-			if OS.get_processor_count()>=10: queue.limit=6
+			queue.limit=mini(10,OS.get_processor_count()-2)
 	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue)
 	if queue!=null: queue.discard()
 	# Parser returns on *every* malformed shape; don't leave a bounded worker
 	# waiting on backpressure or using a file/digest that fallback might reuse.
+	var verified_end:=true
 	if pipe!=null:
-		var verified_end:=pipe.stop_and_join()
+		verified_end=pipe.stop_and_join()
 		if OS.get_environment("NR_TRACE_LOAD_FRAME_PIPE")=="1":
 			print("VERIFIED RESTORE PIPE | frames=",pipe.decoded_frames," bytes=",pipe.decoded_bytes," largest_packet=",pipe.largest_packet," complete=",verified_end)
-		if not verified_end: return {}
+	if queue!=null and queue.retry_fields:
+		# A nested comma + tab may look like a top-level field. After all
+		# workers have joined, retry once with synchronous seam validation.
+		result.clear()
+		if physical!=null:
+			physical.finish()
+			if physical.start(HashingContext.HASH_SHA256)!=OK: return {}
+		return _read_sectioned_dictionary(path,false,progress,rehydrate,physical,on_players,allow_resident,false)
+	if not verified_end: return {}
 	if result.is_empty() or file.get_position()!=file_bytes or file.get_length()!=file_bytes or ctx.finish().hex_encode()!=digest: return {}
 	return result
 
@@ -418,7 +443,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					prefix.append_array(part.slice(split+1))
 				# Keep oversized rows serial and preserve the original order at seams.
 				if queue!=null and batch.size()<=TableQueue.MAX_BYTES:
-					if not queue.push(current_key,batch,batches,on_players,_parse_fragment): return {}
+					if not queue.push(current_key,batch,batches,on_players,_parse_owned): return {}
 				else:
 					if queue!=null and not queue.flush(batches,on_players): return {}
 					if not _collect_rows(_parse_fragment(batch),current_key,batches,identity_only,on_players,link): return {}
@@ -426,12 +451,12 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 		if remaining==0:
 			if count!=1 or block[0]!=125: return {}
 			part.append(125)
-			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident)
+			var tail:=_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null)
 			if tail.is_empty() and literals!=null and literals.leaf_count()>0:
 				part=literals.original_bytes(part,true)
 				literals=null
 				tail=_parse_fragment(part)
-			if tables and Blocks.marked(part) and not Blocks.restore(tail): return {}
+			if tables and Blocks.marked(part) and not Blocks.restore(tail,queue!=null): return {}
 			if queue!=null and not queue.flush(batches,on_players): return {}
 			if not _take_fragment(tail,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 			part=PackedByteArray()
@@ -454,13 +479,14 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				var defer:=queue!=null and queue.background and current_key not in Rows.FIELDS and literals==null
 				defer=defer and part.size()>=1024*1024 and part.size()<=128*1024*1024
 				if defer and int(OS.get_memory_info().get("available",0))>=1536*1024*1024:
-					if queue.fields.size()>=queue.field_limit and not queue.join_field(result): return {}
+					while queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
+						if not queue.join_field(result): return {}
 					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
 				else:
 					defer=false
-				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident))
+				var section: Dictionary={current_key:null} if defer else (_try_archive_literals(literals,part) if literals!=null else _parse_archive_or_fragment(current_key,part,native_archive,resident,queue!=null))
 				if section.is_empty() and literals!=null and literals.leaf_count()>0:
 					# Even when an unusual nested frame looked like a field seam,
 					# continue with ORIGINAL unsplit bytes after the stock retry.
@@ -468,7 +494,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 					literals=null
 					section=_parse_fragment(part)
 				if not section.is_empty():
-					if tables and not defer and Blocks.marked(part) and not Blocks.restore(section): return {}
+					if tables and not defer and Blocks.marked(part) and not Blocks.restore(section,queue!=null): return {}
 					if queue!=null and not queue.flush(batches,on_players): return {}
 					if not _take_fragment(section,current_key,seen,result,identity_only,tables,batches,on_players,link): return {}
 					# Release the raw bytes before restoring shared references.
@@ -505,14 +531,14 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 
 # Original bytes are retained through a native decline: legacy/unusual JSON
 # still goes through exactly the same decoder, never a partial new result.
-static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool,resident: bool=false) -> Dictionary:
+static func _parse_archive_or_fragment(key: String,part: PackedByteArray,native_archive: bool,resident: bool=false,owned: bool=false) -> Dictionary:
 	if resident and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.RESIDENT_SECTION_MIN:
 		var candidate:=NativeArchiveRead.try_resident(part)
 		if not candidate.is_empty(): return candidate
 	if native_archive and key==NativeArchiveRead.FIELD and part.size()>=NativeArchiveRead.MIN_BYTES:
 		var parsed:=NativeArchiveRead.try_parse(part)
 		if not parsed.is_empty(): return parsed
-	return _parse_fragment(part)
+	return _parse_owned(part) if owned else _parse_fragment(part)
 
 static func _try_archive_literals(literals: ArchiveLiterals,part: PackedByteArray) -> Dictionary:
 	var data:=literals.try_parse(part,_parse_fragment)

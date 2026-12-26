@@ -151,8 +151,8 @@ func _worker_path() -> void:
 	print("LIVE_PHASE_WORKER ",JSON.stringify(counts))
 
 func _switches() -> void:
-	check(Bank.requested("Linux",""),"Linux selected by default after native parity qualification")
-	check(not Bank.requested("Windows","") and not Bank.requested("macOS",""),"unqualified platforms remain opt-in")
+	check(Bank.requested("Linux","") and Bank.requested("Windows",""),"Linux and Windows selected by default after native parity qualification")
+	check(not Bank.requested("macOS",""),"unqualified platforms remain opt-in")
 	for platform in ["Linux","Windows","macOS"]:
 		check(not Bank.requested(platform,"0") and Bank.requested(platform,"1"),"explicit overrides retain their meaning")
 	check(not Bank.requested("Linux","invalid"),"unknown setting fails closed")
@@ -196,10 +196,16 @@ func _default_route() -> void:
 	OS.unset_environment(PHASE_SETTING)
 	var b:=Live._start_engine(frozen)
 	b.play_round()
-	var eligible:=OS.get_name()=="Linux"
+	OS.set_environment(PHASE_SETTING,"1")
+	var c:=Live._start_engine(frozen)
+	c.play_round()
+	var eligible:=OS.get_name() in ["Linux","Windows"]
 	check(a._native_round._phase_bank.is_empty(),"explicit 0 keeps the ordinary native phase preparation")
 	check((b._native_round._phase_bank.size()==Bank.WORDS)==eligible,"actual default route matches the qualified platform")
-	check(a.native_round_count==1 and b.native_round_count==1 and _state_bytes(a)==_state_bytes(b),"actual default/opt-out round state and RNG identical")
+	check(c._native_round._phase_bank.size()==Bank.WORDS,"explicit 1 uses the qualified native bank")
+	if eligible: check(b._native_round._phase_bank.to_byte_array()==c._native_round._phase_bank.to_byte_array(),"unset and explicit 1 construct identical bank bytes")
+	check(a.native_round_count==1 and b.native_round_count==1 and c.native_round_count==1 and _state_bytes(a)==_state_bytes(b) and _state_bytes(b)==_state_bytes(c),"actual opt-out/default/explicit 1 round state and RNG identical")
+	print("LIVE_PHASE_DEFAULT ",JSON.stringify({"platform":OS.get_name(),"unset_active":b._native_round._phase_bank.size()==Bank.WORDS,"explicit_on_active":c._native_round._phase_bank.size()==Bank.WORDS,"explicit_off_active":not a._native_round._phase_bank.is_empty(),"native_rounds":[a.native_round_count,b.native_round_count,c.native_round_count]}))
 	_restore_setting(had,prior)
 
 func _restore_disk_rooms() -> void:

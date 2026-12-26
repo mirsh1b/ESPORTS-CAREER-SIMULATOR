@@ -17,11 +17,11 @@ const CLEAN_AC := [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1]
 const WORDS := 10*4*2*63
 const INPUT_WORDS := 29+10*58
 
-# Linux has the exact native parity gate. Keep other platforms opt-in until
-# the same gate has been executed with their shipped engine/compiler payload.
-# An explicit 0 restores the previous lazy script preparation on every host.
+# Linux and Windows passed the exact native parity gate on their official
+# Godot 4.8 payloads. Other platforms remain opt-in. An explicit 0 restores
+# the previous lazy script preparation on every host.
 static func requested(platform: String, setting: String) -> bool:
-	return platform=="Linux" if setting.is_empty() else setting=="1"
+	return platform in ["Linux","Windows"] if setting.is_empty() else setting=="1"
 
 static func build(sim) -> PackedFloat64Array:
 	# The native coefficients mirror these versions; fail closed if a future

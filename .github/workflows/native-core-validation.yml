@@ -1,7 +1,7 @@
 name: Native core validation
 on:
-  # One narrowly requested Windows parity gate on the exact workflow edit.
-  # Ordinary pushes (including later unrelated main commits) are unchanged.
+  # Only marked Windows qualification or default-rollout gates on this
+  # exact workflow edit. Ordinary main pushes are unchanged.
   push:
     branches: [main]
     paths:

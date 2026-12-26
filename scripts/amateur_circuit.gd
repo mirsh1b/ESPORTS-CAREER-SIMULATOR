@@ -334,8 +334,8 @@ static func advance(c: Dictionary,allow_player: bool) -> int:
 		var human:=Format.human_index(e)
 		if human>=0 and R.active(c):
 			if human in e.finalists:
-				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)])
-			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))])
+				Ballot.post(c,"Вышли в финал %s! %s. Оставьте время на всю серию."%[e.name,Format.fixture(e)],e)
+			else: Ballot.post(c,"Выбыли из %s. Финал %s пройдёт без нас."%[e.name,Format.Dates.date_text(int(e.day))],e)
 	else:
 		var winner:=_match(c,e,int(e["finalists"][0]),int(e["finalists"][1]),allow_player)
 		var human:=Format.human_index(e)
@@ -343,5 +343,5 @@ static func advance(c: Dictionary,allow_player: bool) -> int:
 		if human>=0 and human in e.finalists and R.active(c):
 			var result: String="Победа в %s!"%e.name if winner==human else "Финал %s завершён."%e.name
 			if int(e.player_prize)>0: result+=" Твои призовые — $%d."%int(e.player_prize)
-			Ballot.post(c,result)
+			Ballot.post(c,result,e)
 	return maxi(0,int(Data.state(c)["amateur"].get("matches",0))-before)

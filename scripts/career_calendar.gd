@@ -703,7 +703,7 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 				elif info.energy<info.cost: reason_text="Не хватает энергии на матч."
 				elif float(Form.ensure(c)["fatigue"])+12.0*(int(info.maps)-1)>=FATIGUE_LIMIT: reason_text="Ты слишком устал для матча."
 				if next_minute==MIX_WARNING:
-					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details))
+					Ballot.post(c,"Через час играем! "+str(info.title)+" · "+str(info.details),c.pro_career.amateur_circuit.event if bool(info.cup) else {})
 				var choice: bool=await mix_prompt.call(info,next_minute==MIX_WARNING,reason_text)
 				if next_minute==CUP_TIME: attend_mix=choice and reason_text.is_empty()
 		var club_due:=next_minute==club_minute

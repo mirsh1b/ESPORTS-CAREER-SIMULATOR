@@ -12,6 +12,10 @@ const ResultBadge = preload("res://scripts/match_result_badge.gd")
 const Odds = preload("res://scripts/ui_match_odds.gd")
 const BG := Color("#0e1929")
 const EDGE := Color("#304b68")
+# FACEIT Match roster only. Use its graphite surfaces, not the career/navy skin.
+const ROSTER_FILL := Color("#1b1b1d")
+const ROSTER_SELF := Color("#232326")
+const ROSTER_RULE := Color("#2d3034")
 const ORANGE := Color("#ff5500")
 const WHITE := Color("#edf3fa")
 const MUTED := Color("#9cb1c8")
@@ -205,11 +209,11 @@ static func set_score(combined: Label,a: int,b: int,finished: bool,our_ct: bool=
 		ResultBadge.update(combined.get_meta("outcome_left") as PanelContainer,a,b,finished)
 		ResultBadge.update(combined.get_meta("outcome_right") as PanelContainer,b,a,finished)
 
-static func stat(parent: Control,value: String,caption: String) -> void:
+static func stat(parent: Control,value: String,caption: String,edge:Color=EDGE) -> void:
 	if parent.get_child_count()>0:
 		var divider := VSeparator.new()
 		var rule := StyleBoxLine.new()
-		rule.color=EDGE
+		rule.color=edge
 		rule.vertical=true
 		rule.thickness=1
 		divider.add_theme_constant_override("separation",1)
@@ -234,6 +238,9 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 		frame.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
 		box.add_theme_constant_override("separation",3)
 	if live_roster:
+		# The tinted border still follows team/half; change only the local card fill.
+		var skin:=frame.get_theme_stylebox("panel") as StyleBoxFlat
+		skin.bg_color=ROSTER_SELF if is_self else ROSTER_FILL
 		# Keep the original full roster labels while avoiding excess padding.
 		frame.name="MatchroomCompactPlayer"
 		frame.set_meta("broadcast_team",side)
@@ -286,7 +293,7 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	var form_parent: Control=box
 	var divider := HSeparator.new()
 	var rule := StyleBoxLine.new()
-	rule.color=EDGE
+	rule.color=ROSTER_RULE if live_roster else EDGE
 	rule.thickness=1
 	divider.add_theme_constant_override("separation",1)
 	divider.add_theme_stylebox_override("separator",rule)
@@ -299,14 +306,15 @@ static func player(ui,parent: Control,p: Dictionary,stats: Dictionary,current: b
 	recent.size_flags_stretch_ratio=3.0
 	recent.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var metrics := horizontal(form_parent,5)
+	var metric_edge:=ROSTER_RULE if live_roster else EDGE
 	var known := int(stats.get("count",0))>0
 	var matches: Variant=p.get("matches","—")
-	stat(metrics,str(int(matches)) if live_roster and (matches is int or matches is float) else str(matches),loc(ui,"Матчи","Matches"))
-	stat(metrics,"%.0f%%"%float(stats["winrate"]) if known and stats.has("winrate") else "—",loc(ui,"Победы","Win rate"))
-	stat(metrics,"%.0f/%.0f%%"%[float(stats["avg_kills"]),float(stats["hs"])] if known and stats.has("avg_kills") and stats.has("hs") else "—","K / HS")
+	stat(metrics,str(int(matches)) if live_roster and (matches is int or matches is float) else str(matches),loc(ui,"Матчи","Matches"),metric_edge)
+	stat(metrics,"%.0f%%"%float(stats["winrate"]) if known and stats.has("winrate") else "—",loc(ui,"Победы","Win rate"),metric_edge)
+	stat(metrics,"%.0f/%.0f%%"%[float(stats["avg_kills"]),float(stats["hs"])] if known and stats.has("avg_kills") and stats.has("hs") else "—","K / HS",metric_edge)
 	var kd := "%.2f"%float(stats["kd"]) if known and bool(stats.get("kd_available",false)) else "—"
 	var kr := "%.2f"%float(stats["kr"]) if known and bool(stats.get("kr_available",false)) else "—"
-	stat(metrics,kd+"/"+kr,"K/D / K/R")
+	stat(metrics,kd+"/"+kr,"K/D / K/R",metric_edge)
 	if extra.is_valid(): extra.call(box,p)
 
 # Keep current form visibly separate from the archived match. Missing

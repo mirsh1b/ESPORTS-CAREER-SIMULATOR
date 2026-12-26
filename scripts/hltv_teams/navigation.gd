@@ -2,7 +2,7 @@ extends Control
 ## A single row for the full-width directories, statistics and legacy body pages.
 ## Lives under the browser clock, never adds a second site header or sidebar.
 const K = preload("res://scripts/hltv_teams/kit.gd")
-const TABS := [["SCENE","Команды",128],["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
+const TABS := [["CLUBS","Рейтинг",119],["PRO_STATS","Статистика",157],["TOURNAMENTS","Турниры",130],["RESULTS","Результаты",155],["NEWS","Новости",122],["GENERATIONS","Поколения",148]]
 const PERSONAL := [["ROSTER","Мой состав","team",168],["CAREER","Контракты","paper",158],["MARKET","Рынок клубов","market",199]]
 
 var selected: String

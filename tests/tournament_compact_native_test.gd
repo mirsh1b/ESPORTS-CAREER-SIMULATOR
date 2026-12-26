@@ -107,6 +107,9 @@ func _run()->void:
 	var c:Dictionary=ui.get("career")
 	var am:Dictionary=Circuit.state(c)
 	var pro:Dictionary=Cups.state(c)
+	if not verify(Desk._open_result({"results":[{"round":0,"a":"bad","b":1,"winner":0}]},0,[0,1]).is_empty(),"Сломанный ID не должен стать нулевой заявкой"):return
+	var same:={"round":0,"a":0,"b":1}
+	if not verify(Desk._open_result({"results":[same,same.duplicate()]},0,[0,1]).is_empty(),"Неоднозначные протоколы"):return
 	var orig:=var_to_bytes([am.event,am.archive,pro.archive,c.day])
 	ui.set_meta("hltv_tours_mode",1)
 	ui.set_meta("cup_filter_1",1);ui.set_meta("tournament_event_key","OPEN:0:100")
@@ -129,6 +132,11 @@ func _run()->void:
 		if not verify(ui.page_container.size.x<=ui.page_scroll.size.x+1,"Горизонтальное переполнение сетки"):return
 		await snap("bracket-%d"%dims.x)
 		if dims.x==1920:
+			if not await click("OpenCupSide_0_0",true):return
+			var rival:=ui.get_node_or_null("OpenCircuitScore") as Window
+			if not verify(rival!=null and rival.get("route")=="team" and int(rival.get("team_index"))==1 and rival.get("event").start==100,"Клик по сопернику открыл другую заявку"):return
+			rival.close_requested.emit();await tick()
+			if not verify(ui.get_viewport().gui_get_focus_owner()==button("OpenCupSide_0_0"),"Возврат к нажатому сопернику"):return
 			if not await click("OpenCircuitMapStats",true):return
 			var report:=ui.get_node_or_null("OpenCircuitScore") as Window
 			if not verify(is_instance_valid(report) and report.visible,"Реальный клик по статистике не открыл карту"):return

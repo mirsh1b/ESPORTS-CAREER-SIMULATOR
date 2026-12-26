@@ -76,7 +76,7 @@ func _rebuild()->void:
 	sb.custom_minimum_size.x=7
 	sb.value_changed.connect(_save_scroll)
 	body=VBoxContainer.new()
-	body.add_theme_constant_override("separation",0)
+	body.add_theme_constant_override("separation",11 if _cards() else 0)
 	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	list.add_child(body)
 	foot=table.pane(26,951,1208,105)
@@ -103,6 +103,13 @@ func _restore_built_focus()->void:
 		var search:=find_child("HLTVSceneSearch",true,false) as LineEdit
 		if search:search.grab_focus()
 
+func _cards()->bool:
+	return not bool(_state().get("compact",true))
+
+func _tier(k:String)->void:
+	super._tier(k)
+	if k in ["","T1","T2","T3"]:_send("RANK_FILTER")
+
 func _row_extent()->float:return maxf(45.0,floorf(list_h/10.0))
 func _draw_detail(selected:Dictionary)->void:
 	Dossier.draw(right,selected,_send,data.hint)
@@ -126,10 +133,16 @@ func _header()->void:
 		if on:g.block(spec[0],184,spec[3]-16,3,H.ACTION)
 		var b:=g.hit(str(spec[2])+("\n"+CYCLE_HELP if id!="" else ""),spec[0]-2,139,spec[3],49,_tier.bind(id),"PageSection_"+id)
 		b.set_meta("hltv_tier_active",on)
+	g.txt("Миксы",718,142,102,40,18,H.MUTED,H.BODY)
+	g.hit("Миксы: временные составы",711,139,110,49,_tier.bind("MIXES"),"PageSection_MIXES")
+	for spec in [[false,"Таблица",900],[true,"Составы",1050]]:
+		var on:bool=spec[0]==_cards()
+		g.txt(spec[1],spec[2],142,150,40,17,H.ACTION if on else H.MUTED,H.BOLD if on else H.BODY,K.MID)
+		g.hit("Показать "+("карточки игроков" if spec[0] else "таблицу рейтинга"),spec[2],139,150,49,_density.bind(bool(spec[0])),"HLTVRankCards" if spec[0] else "HLTVRankTable")
 	var search:=LineEdit.new()
 	search.name="HLTVSceneSearch"
-	search.placeholder_text="Команда или тег"
-	search.accessibility_name="Поиск клуба по названию или тегу"
+	search.placeholder_text="Клуб, тег или игрок"
+	search.accessibility_name="Поиск по клубу, тегу или нику игрока"
 	search.clear_button_enabled=true
 	search.text=str(_state().get("query",""))
 	left.add_child(search)
@@ -151,7 +164,7 @@ func _header()->void:
 	sort_widget.fit_to_longest_item=false
 	sort_widget.accessibility_name="Сортировка рейтинга"
 	for spec in SORT:
-		if spec[0]!="elo":sort_widget.add_item(spec[1])
+		sort_widget.add_item(spec[1])
 	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
 	left.add_child(sort_widget)
 	g.set_rect(sort_widget,906,203,300,49)
@@ -165,7 +178,12 @@ func _header()->void:
 	g.icon("sort",922,217,20,H.SUB)
 	sort_widget.select(_sort_index())
 	sort_widget.item_selected.connect(_sort)
-	var headers:=[[46,95,"В мире","rank",RANK_HELP],[144,315,"Клуб","name","По названию"],[506,90,"Тир","","Дивизион клуба"],[605,112,"Очки","points",POINTS_HELP],[763,90,"OVR","rating","Общая сила состава"],[861,118,"В / Серии","wins","Победы / сыгранные серии"],[1001,100,"Трофеи","titles","Выигранные турниры"]]
+	if _cards():
+		g.txt("Составы клубов   ·   FACEIT ELO   /   K/D   /   RTG",46,263,1132,34,17,H.SUB,H.BOLD)
+		g.line(42,303,1164)
+		return
+	var by_elo:bool=SORT[_sort_index()][0]=="elo"
+	var headers:=[[46,95,"В мире","rank",RANK_HELP],[144,315,"Клуб","name","По названию"],[506,90,"Тир","","Дивизион клуба"],[605,112,"Очки","points",POINTS_HELP],[759,102,"Ср. ELO" if by_elo else "OVR","elo" if by_elo else "rating","Среднее ELO состава" if by_elo else "Общая сила состава"],[861,118,"В / Серии","wins","Победы / сыгранные серии"],[1001,100,"Трофеи","titles","Выигранные турниры"]]
 	for spec in headers:
 		g.txt(spec[2],spec[0],263,spec[1],34,17,H.SUB,H.BOLD)
 		for j in SORT.size():
@@ -198,7 +216,8 @@ func _row(club:Dictionary,h:float)->void:
 	if high_score>0 and club.get("points")!=null:
 		g.block(577,49,82,2.3,Color("#2d4058"))
 		if float(club.points)>0:points_fill=g.block(577,49,82*clampf(float(club.points)/high_score,0,1),2.3,H.MUTED)
-	g.txt(K.number(club,"rating"),738,0,70,64,19,H.SUB)
+	var avg:=_value(club,"elo") if _sort_key=="elo" else -1
+	g.txt((str(avg) if avg>=0 else "—") if _sort_key=="elo" else K.number(club,"rating"),732,0,87,64,19,H.SUB)
 	g.txt((K.number(club,"wins")+" / "+K.number(club,"series")) if club.has("wins") else "—",830,0,130,64,19,H.SUB)
 	var counts:Dictionary=club.get("trophy_counts",{})
 	var total:=int(club.get("titles",-1))
@@ -218,6 +237,9 @@ func _row(club:Dictionary,h:float)->void:
 	g.line(12,63.5,1176)
 	row_widgets[club.tag]={"btn":b,"rank":pos,"mark":mark,"chev":chev,"medal":medal,"points_fill":points_fill}
 func _paint(tag:String)->void:
+	if _cards():
+		super._paint(tag)
+		return
 	var active:bool=tag==_state().get("selected","")
 	var w:Dictionary=row_widgets[tag]
 	w.btn.add_theme_stylebox_override("normal",H.selection() if active else K.skin(H.BG))
@@ -239,6 +261,13 @@ func _pager(first:int,_per:int,pages:int)->void:
 		var tip:=g.txt("Цикл тиров %d/%d"%[data.cycle,data.cycle_length],318,15,310,55,15,H.MUTED)
 		tip.tooltip_text=CYCLE_HELP
 		tip.mouse_filter=Control.MOUSE_FILTER_PASS
+	if scope in ["T1","T2","T3"] and data.get("tiers",{}).has(scope):
+		var gate:=int(data.tiers[scope])
+		var need:=maxi(0,gate-int(data.elo))
+		var admission:="Допуск открыт" if need==0 else "До допуска: %d ELO"%need
+		g.txt("Кубок "+scope+" ↗",606,6,277,35,17,H.ACTION,H.BOLD)
+		g.txt(admission,606,39,286,32,15,H.MUTED)
+		g.hit("Открыть кубок "+scope+" · "+admission+" (%d/%d ELO)"%[int(data.elo),gate],603,5,294,69,_send.bind("CUP",{"tier":scope,"label":scope}),"HLTVTierCup")
 	g.txt("%d / %d"%[page+1,pages],940,15,111,55,17,H.SUB,H.BODY,K.END)
 	for i in 2:
 		var b:=g.hit("Назад" if i==0 else "Далее",1075+i*63,16,52,53,_turn.bind(-1 if i==0 else 1),"HLTVScenePrevious" if i==0 else "HLTVSceneNext")

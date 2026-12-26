@@ -261,7 +261,7 @@ static func local_pages(page: String) -> Array:
 	# LINK routes all mount the same full social rail inside LinkWorkspace.
 	if page in ["SOCIAL","NEWS","AWARDS","AIM"]: return []
 	match str(ROUTES.get(page,"home")):
-		"scene": return ["SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"]
+		"scene": return ["CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"]
 		"faceit": return ["LADDER","STATS","LIVE","FACEIT_SEASON","FACEIT_MONTHLY"]
 		_: return []
 

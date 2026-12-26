@@ -83,7 +83,8 @@ func _row(e:Dictionary,i:int)->void:
 	var winner:=""
 	if not blocked:
 		if amateur:
-			if _index(result) and not OpenStats.slot(e,int(result)).is_empty():winner=OpenStats.team_name(e,int(result))
+			var team_idx:=OpenStats.Record.integer(result)
+			if team_idx>=0 and not OpenStats.slot(e,team_idx).is_empty():winner=OpenStats.team_name(e,team_idx)
 		elif result is String:winner=result.strip_edges()
 	if winner.is_empty():
 		U.label(champion,"Итог не подтверждён" if blocked else "Не сохранён",16,U.MUTED,false,1)
@@ -127,7 +128,3 @@ func _row(e:Dictionary,i:int)->void:
 	link.accessibility_name=link.tooltip_text
 	link.disabled=Sheet.locked(ui)
 	link.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-
-static func _index(v:Variant)->bool:
-	if v is String:return str(v).is_valid_int() and int(v)>=0
-	return (v is int or v is float) and is_finite(float(v)) and float(v)>=0 and floorf(float(v))==float(v)

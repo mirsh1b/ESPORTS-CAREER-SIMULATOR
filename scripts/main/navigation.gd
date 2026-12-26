@@ -1,5 +1,6 @@
 extends Node
 
+const RankRoute = preload("res://scripts/hltv_teams/rank_route.gd")
 const State = preload("res://scripts/main/state.gd")
 
 var scene: State
@@ -53,6 +54,8 @@ func _show_page(page_id: String) -> void:
 		return
 	if scene.career.is_empty() or not is_instance_valid(scene.page_container):
 		return
+	if page_id=="SCENE" and not scene.faceit_workspace:
+		page_id=RankRoute.resolve_scene(scene)
 	# Retire the generic profile route even for old direct links/history.
 	# FACEIT is the only workspace that renders PROFILE.
 	if page_id=="PROFILE" and not scene.faceit_workspace:

@@ -358,16 +358,24 @@ static func _team(e: Dictionary,i: int) -> String:
 # A saved reversed fixture must also retain its actual score orientation.
 static func _open_result(e: Dictionary,index: int,pair: Array) -> Dictionary:
 	var stage:=1 if index==2 else 0
-	var results: Array=e.get("results",[])
+	var results:=OpenStats.Record.list(e.get("results"))
+	var exact:Dictionary={}
 	for raw in results:
 		if not raw is Dictionary or not raw.has("a") or not raw.has("b"): continue
-		if int(raw.get("round",stage))!=stage: continue
-		var a:=int(raw["a"])
-		var b:=int(raw["b"])
+		if OpenStats.Record.integer(raw.get("round",stage))!=stage: continue
+		var a:=OpenStats.Record.integer(raw.a)
+		var b:=OpenStats.Record.integer(raw.b)
+		if a<0 or b<0 or a==b:continue
+		var found:=false
 		if pair.size()==2:
-			if (a==int(pair[0]) and b==int(pair[1])) or (a==int(pair[1]) and b==int(pair[0])): return raw
-		elif stage==1 and int(raw.get("round",-1))==1:
-			return raw
+			var x:=OpenStats.Record.integer(pair[0])
+			var y:=OpenStats.Record.integer(pair[1])
+			found=(a==x and b==y) or (a==y and b==x)
+		elif stage==1:found=OpenStats.Record.integer(raw.get("round"))==1
+		if found:
+			if not exact.is_empty():return {} # Ambiguous receipts cannot open a foreign scoreboard.
+			exact=raw
+	if not exact.is_empty():return exact
 	# Legacy entries without side metadata are positional only.
 	if results.size()>index and results[index] is Dictionary:
 		var old: Dictionary=results[index]

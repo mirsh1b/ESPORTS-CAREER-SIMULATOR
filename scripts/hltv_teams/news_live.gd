@@ -271,7 +271,7 @@ func _build_shell() -> void:
 	info.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	scope=_t(meta,"Игровая карьера",17,QUIET,regular)
 	scope.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	header.add_child(_pill("К командам",func(): route.call("SCENE",{}),false,true))
+	header.add_child(_pill("К рейтингу",func(): route.call("CLUBS",{}),false,true))
 
 	var controls:=_pane(stack,Color("#101b2c"),BORDER,9,10)
 	var controls_row:=_h(9)

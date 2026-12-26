@@ -101,7 +101,7 @@ static func build(ui,parent:Control,e:Dictionary,archived:bool,stage:int,resolve
 		final_idx=graph.stage(U.round_title(board,"Финал","BO%d"%int(match_data.get("best_of",e.get("final_bo",1))),U.GOLD))
 		graph.game(final_idx,_tile(ui,board,e,2,pair,match_data,archived),"final",["sf0","sf1"])
 	if archived:
-		var winner:=int(e.get("champion",-1))
+		var winner:=Stats.Record.integer(e.get("champion"))
 		var band:=Sheet.row(U.panel(board,U.DEEP,13,7,0),10)
 		U.icon(band,"cup",U.GOLD)
 		U.label(band,"Чемпион",17,U.GOLD,true)
@@ -122,20 +122,17 @@ static func _tile(ui,parent:Control,e:Dictionary,index:int,pair:Array,played:Dic
 	var header:=Sheet.row(box,7)
 	U.label(header,("ФИНАЛ" if final else "ПОЛУФИНАЛ %d"%(index+1))+"  ·  BO%d"%bo,15,tint,true,1)
 	U.label(header,Desk.date(day).left(5)+"  "+Dates.clock_text(Circuit.TIME),15,U.MUTED)
-	var raw:=str(played.get("score","")).split(":")
-	var valid:=raw.size()==2 and raw[0].is_valid_int() and raw[1].is_valid_int() and int(raw[0])>=0 and int(raw[1])>=0
+	var raw:=Stats.Record.score(played.get("score"))
+	var valid:=raw[0]!="—"
 	for side in 2:
-		var id:=int(played.get("a" if side==0 else "b",pair[side] if pair.size()>side else -1))
+		var id:=Stats.Record.integer(played.get("a" if side==0 else "b",pair[side] if pair.size()>side else -1))
 		var team:=Stats.slot(e,id)
-		var won:=not team.is_empty() and id==int(played.get("winner",-1))
+		var won:=not team.is_empty() and id==Stats.Record.integer(played.get("winner"))
 		var row:=Sheet.row(U.panel(box,U.RAISED.lerp(U.GREEN,.08) if won else U.SURFACE,7,2,0,U.RAISED),6)
 		var name:=Stats.team_name(e,id) if not team.is_empty() else ("Победитель полуфинала %d"%(side+1) if final and pair.is_empty() and not completed else "Участник не определён")
 		U.label(row,"✓" if won else "·",16,U.GREEN if won else U.MUTED,true)
-		# The optional participant-route API is supplied by the companion match-stats change.
-		# Before that API is present, show plain text rather than a dead action.
-		var team_route:=Callable(Stats,"open_team")
-		if not team.is_empty() and team_route.is_valid():
-			var squad:=U.action(ui,row,name,team_route.bind(ui,e,id,played),U.INK)
+		if not team.is_empty():
+			var squad:=U.action(ui,row,name,Stats.open_team.bind(ui,e,id,played),U.INK)
 			squad.name="OpenCupSide_%d_%d"%[index,side]
 			squad.alignment=HORIZONTAL_ALIGNMENT_LEFT
 			squad.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -143,9 +140,7 @@ static func _tile(ui,parent:Control,e:Dictionary,index:int,pair:Array,played:Dic
 			squad.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 			squad.tooltip_text="Открыть состав: %s · Заявка №%d"%[name,id+1]
 			squad.disabled=Sheet.locked(ui)
-		else:
-			var label:=U.label(row,name,19,U.INK,true,1)
-			if not team.is_empty():label.tooltip_text="%s · Заявка №%d"%[name,id+1]
+		else:U.label(row,name,19,U.MUTED,false,1)
 		if str(team.get("key",""))=="player":U.badge(row,"ВЫ",U.GREEN)
 		U.label(row,("В" if won else "—") if technical or not valid else str(raw[side]),21,U.GREEN if won else U.BODY,true)
 	var foot:=Sheet.flow(box,8)

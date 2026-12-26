@@ -20,6 +20,7 @@ const TABS = ["DYNAMICS","AMATEUR","PROGRESS","HONORS","HISTORY","MUSEUM"]
 static func loc(_ui, _en: String, ru: String) -> String:
 	return ru
 
+const Desk=preload("res://scripts/contracts_desk/visual.gd")
 const K=preload("res://scripts/contracts_kit.gd")
 
 static func tabs(ui,parent: Control,selected: String,cb: Callable) -> HFlowContainer:
@@ -38,9 +39,9 @@ static func frame(body: Control) -> Control:
 	return body.get_parent().get_parent() as Control
 
 static func honors_panel(ui,parent: Control) -> void:
-	var honors:=K.block(parent,K.GOLD,14)
+	var honors:=Desk.sheet(parent)
 	honors.name="CareerHonorsGroup"
-	var bar:=K.heading(ui,honors,"Титулы и личные награды","cup",K.GOLD)
+	var bar:=Desk.heading(honors,"Титулы и личные награды","cup",Desk.Gold)
 	K.button(ui,bar,"Все награды  ›",Callable(ui,"_show_page").bind("AWARDS"),true)
 	var own := Awards.honors(ui.career,"you")
 	var metrics := GridContainer.new()
@@ -54,9 +55,9 @@ static func honors_panel(ui,parent: Control) -> void:
 	AwardsUI.profile(ui,honors,"you")
 
 static func museum_panel(ui,parent: Control) -> void:
-	var museum:=K.block(parent,K.GOLD,12)
+	var museum:=Desk.sheet(parent)
 	museum.name="CareerMuseumGroup"
-	K.heading(ui,museum,"Памятные события","crown",K.GOLD)
+	Desk.heading(museum,"Памятные события","crown",Desk.Gold)
 	_museum(ui,museum)
 
 static func referral(ui,parent: Control,entry: Dictionary) -> void:
@@ -235,31 +236,30 @@ static func scouting(ui,parent: Control,tier: String,report: Dictionary) -> void
 		Design.meter(ui,details,str(names.get(key,key)),float(report["factors"][key]),Design.CYAN)
 
 static func contract(ui, parent: Control, deal: Dictionary, s: Dictionary, day: int) -> void:
-	var brand := TeamBackdrops.banner(parent,str(deal["tag"]),8)
-	var line := Design.row(brand,true,6)
-	line.add_child(Art.view(Art.logo(str(deal["tag"])),Vector2(42,42)))
-	var info := Design.column(line)
-	var name_label: Label = ui._label(ClubNames.club_display_name(str(deal["tag"])),16,Design.WHITE,true)
-	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(name_label)
-	info.add_child(ui._label("%s · %s" % [str(deal["tier"]),"ЗАПАС" if int(s["bench_since"])>0 else "ОСНОВА"],11,Design.MUTED,false))
-	referral(ui,parent,deal)
-	Design.separator(parent)
-	_value(ui,parent,"Контракт до","%s   ·   %d дн."%[preload("res://scripts/career_calendar.gd").date_text(int(deal["end"])),maxi(0,int(deal["end"])-day)])
-	var terms:=Design.row(parent,true,6)
-	K.figure(ui,terms,"В неделю",K.cash(int(deal.daily)*7),K.INK)
-	K.figure(ui,terms,"За победу",K.cash(int(deal.get("win_bonus",0))),K.TEAL)
-	K.figure(ui,terms,"Выкуп",K.cash(int(deal.buyout)),K.GOLD)
+	var tag:=str(deal["tag"])
+	Desk.letterhead(parent,Art.logo(tag),"Действующий договор",ClubNames.club_display_name(tag),"%s  ·  %s"%[str(deal.get("tier","")),"Запас" if int(s["bench_since"])>0 else "Основа"])
+	Desk.figures(parent,[["Зарплата в неделю",K.cash(int(deal.daily)*7),Desk.Text],["За победу",K.cash(int(deal.get("win_bonus",0))),Desk.Good],["Сумма выкупа",K.cash(int(deal.buyout)),Desk.Gold]],3 if Design.width(ui)>=780 else 2)
+	var end_day:=int(deal["end"])
+	var start_day:=int(deal.get("start",0))
+	const Calendar=preload("res://scripts/career_calendar.gd")
+	var period:=Calendar.date_text(end_day)
+	if start_day>0 and start_day<=end_day:period=Calendar.date_text(start_day)+" — "+period
+	Desk.field(parent,"Срок договора",period+"  ·  %d дн. до конца"%maxi(0,end_day-day))
 	if int(deal.get("agent_fee",0))>0:
-		_value(ui,parent,"Комиссия агента","%s · %d%%" % [str(deal.get("agent_name","")),int(deal["agent_fee"])],Design.GOLD)
-		_value(ui,parent,"Зарплата на руки / нед. ≈","$%d" % floori(float(deal["daily"])*7.0*(1.0-float(deal["agent_fee"])/100.0)),Design.GREEN)
+		Desk.field(parent,"Комиссия агента","%s  ·  %d%%"%[str(deal.get("agent_name","")),int(deal["agent_fee"])],Desk.Gold)
+		Desk.field(parent,"На руки в неделю, ≈",K.cash(floori(float(deal["daily"])*7.0*(1.0-float(deal["agent_fee"])/100.0))),Desk.Good)
+	referral(ui,parent,deal)
+	Desk.rule(parent)
+	Desk.meter(ui,parent,"Доверие",float(s["confidence"]),Desk.Ice)
+	Desk.meter(ui,parent,"Отношения",float(s["coach_relation"]),Desk.Good)
 	if s["loan"].is_empty() and day<int(deal["end"]):
-		var release_button: Button = ui._button("Выкупить контракт",func(): _release_dialog(ui,deal),false)
-		release_button.name = "AgentSelfBuyout"
-		release_button.disabled = _busy(ui) or int(s["balance"])<int(deal["buyout"])
+		var release_button: Button=ui._button("Выкупить контракт",func(): _release_dialog(ui,deal),false)
+		release_button.name="AgentSelfBuyout"
+		release_button.disabled=_busy(ui) or int(s["balance"])<int(deal["buyout"])
+		release_button.size_flags_horizontal=Control.SIZE_SHRINK_END
+		if int(s["balance"])<int(deal["buyout"]):release_button.tooltip_text="Сумма выкупа больше баланса."
 		parent.add_child(release_button)
-	Design.meter(ui,parent,"Доверие",float(s["confidence"]),Design.CYAN)
-	Design.meter(ui,parent,"Отношения",float(s["coach_relation"]),Design.PINK)
+		Desk.action(release_button,false,true)
 
 static func _value(ui,parent: Control,title: String,value: String,tint: Color = Design.WHITE) -> void:
 	var row := Design.row(parent,true,5)
@@ -278,39 +278,31 @@ static func _value(ui,parent: Control,title: String,value: String,tint: Color = 
 
 static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) -> void:
 	var tag := str(offer_data["tag"])
-	var card := TeamBackdrops.banner(parent,tag,8)
-	var row := Design.row(card,true,6)
-	row.add_child(Art.view(Art.logo(tag),Vector2(34,34)))
-	var info := Design.column(row)
-	var title: Label = ui._label(ClubNames.club_display_name(tag),14,Design.WHITE,true)
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_child(title)
-	info.add_child(ui._badge("КОНТРАКТ"+" · "+str(offer_data["tier"]),Design.ALT,Design.PINK))
+	var card:=parent
+	Desk.letterhead(card,Art.logo(tag),"Предложение договора",ClubNames.club_display_name(tag),str(offer_data["tier"]))
 	referral(ui,card,offer_data)
+	Desk.rule(card)
 	var weekly:=int(offer_data.daily)*7
-	var pay:=Design.row(card,true,6)
-	K.figure(ui,pay,"В неделю",K.cash(weekly),K.INK)
-	K.figure(ui,pay,"За победу",K.cash(int(offer_data.get("win_bonus",0))),K.TEAL)
-	K.figure(ui,pay,"Срок","%d дн."%int(offer_data.duration),K.SKY)
+	Desk.figures(card,[["Зарплата в неделю",K.cash(weekly),Desk.Text],["За победу",K.cash(int(offer_data.get("win_bonus",0))),Desk.Good],["Срок","%d дн."%int(offer_data.duration),Desk.Ice]],3 if Design.width(ui)>=780 else 2)
 	if not s.contract.is_empty():
 		var delta:=weekly-int(s.contract.daily)*7
-		_value(ui,card,"К текущей ставке за неделю",("+" if delta>0 else "")+K.cash(delta),K.TEAL if delta>=0 else K.ROSE)
-		_value(ui,card,"За переход платит новый клуб",K.cash(Dynamic.transfer_fee(ui.career)),K.SKY)
-	_value(ui,card,"Выкуп по новому договору",K.cash(int(offer_data.get("buyout",0))),K.GOLD)
-	_value(ui,card,"Раунды переговоров","%d / 3"%int(offer_data.get("rounds",0)))
-	var actions := HFlowContainer.new()
-	card.add_child(actions)
+		Desk.field(card,"К текущей ставке за неделю",("+" if delta>0 else "")+K.cash(delta),K.TEAL if delta>=0 else K.ROSE)
+		Desk.field(card,"За переход платит новый клуб",K.cash(Dynamic.transfer_fee(ui.career)),K.SKY)
+	Desk.field(card,"Выкуп по новому договору",K.cash(int(offer_data.get("buyout",0))),K.GOLD)
+	Desk.field(card,"Раунды переговоров","%d / 3"%int(offer_data.get("rounds",0)))
+	var actions:=K.flow(card,8)
 	var last := str(offer_data.get("negotiation_result",""))
 	if not last.is_empty():
 		var feedback: Label = ui._label("Контрпредложение принято" if last=="ACCEPTED" else "Отказ · прежние условия сохранены",12,Design.GREEN if last=="ACCEPTED" else Design.GOLD,true)
 		card.add_child(feedback)
 	var fee := maxi(int(offer_data.get("agent_fee",0)),int(Agents.active(ui.career).get("fee",0)))
-	if fee>0: _value(ui,card,"Комиссия при подписании","%d%%"%fee,Design.GOLD)
+	if fee>0: Desk.field(card,"Комиссия при подписании","%d%%"%fee,Design.GOLD)
 	if int(offer_data.get("rounds",0))<3:
 		var negotiate: Button = ui._button("ПЕРЕГОВОРЫ",func(): _negotiation_dialog(ui,offer_data),false)
 		negotiate.name = "AgentNegotiate_"+tag
 		negotiate.disabled = _busy(ui)
 		actions.add_child(negotiate)
+		Desk.action(negotiate)
 	var unavailable:=""
 	if int(offer_data.get("expires",0))<=int(ui.career["day"]): unavailable="Срок предложения истёк."
 	elif Pro._official_pending(ui.career): unavailable="Сначала заверши официальный матч."
@@ -318,7 +310,9 @@ static func offer(ui, parent: Control, offer_data: Dictionary, s: Dictionary) ->
 	elif str(s["contract"].get("tag",""))==tag: unavailable="Для этого клуба доступно только продление своего договора."
 	elif not Market.affordable(ui.career,tag,int(offer_data["daily"]),Dynamic.transfer_fee(ui.career),int(offer_data.get("win_bonus",0))):
 		unavailable="У клуба не хватает бюджета на договор и переход."
-	if unavailable.is_empty(): ui._career_button(actions,"ПРИНЯТЬ","sign",tag,true)
+	if unavailable.is_empty():
+		ui._career_button(actions,"ПРИНЯТЬ","sign",tag,true)
+		Desk.action(actions.get_child(-1) as Button,true)
 	else: ui._career_line(card,unavailable)
 
 static func result_row(ui,parent: Control,entry: Dictionary,index: int=0) -> void:
@@ -418,9 +412,10 @@ static func _save_refresh(ui) -> void:
 static func agent_panel(ui,parent: Control) -> void:
 	var a := Agents.state(ui.career)
 	var active := Agents.active(ui.career)
-	var card:=K.block(parent,Design.VIOLET,12)
+	var card:=Desk.sheet(parent)
 	card.name="CareerAgentPanel"
-	K.heading(ui,card,"Агент и комиссия","paper",Design.VIOLET)
+	Desk.heading(card,"Агент и комиссия","paper",Desk.Ice)
+	Desk.rule(card)
 	ui._career_line(card,"Без агента · без комиссии" if active.is_empty() else "%s · %d%%" % [str(active["name"]),int(active["fee"])],true)
 	ui._career_line(card,"Без аванса. Комиссия с зарплаты и бонусов по новым контрактам. Отказ от агента не отменяет согласованную комиссию.")
 	_value(ui,card,"Всего комиссий","$%d" % int(a["fees_paid"]))

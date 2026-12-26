@@ -2,6 +2,7 @@ extends VBoxContainer
 
 ## Keep the existing mail/CAREER filter keys. A list item is an inexpensive
 ## comparison line; only the selected offer needs a budget or agent quote.
+const Desk=preload("res://scripts/contracts_desk/visual.gd")
 const K=preload("res://scripts/contracts_kit.gd")
 const D=preload("res://scripts/cyber_design.gd")
 const C=preload("res://scripts/cyber_career_ui.gd")
@@ -39,6 +40,7 @@ func _entry(kind: String,data: Dictionary) -> Dictionary:
 	return {"key":"%s/%s/%d"%[kind,str(data.get("tag","")),int(data.get("expires",0))],"kind":kind,"data":data}
 
 func _build() -> void:
+	var focus:=Desk.focused_key(self)
 	K.clear(self)
 	rows.clear()
 	day=int(ui.career["day"])
@@ -56,7 +58,8 @@ func _build() -> void:
 		var b:=K.tab(ui,bar,"%s  ·  %d"%[item[1],item[2]],_filter.bind(key),filter==key)
 		b.name="CareerFilter"+key
 		b.set_meta("offer_filter",key)
-	K.button(ui,bar,"Агент и переход  ›",manager)
+		Desk.tab(b,filter==key)
+	Desk.action(K.button(ui,bar,"Агент и переход  ›",manager),false,true)
 	note=K.line(ui,self,"",K.GOLD,14,true,true)
 	note.visible=false
 	if filter!="TRIALS":
@@ -82,8 +85,8 @@ func _build() -> void:
 		ui.set_meta("career_open_offer",mail_target)
 		mail_target=""
 	if rows.is_empty():
-		var empty:=K.block(desk,K.SKY,15)
-		K.heading(ui,empty,"Предложений пока нет","paper")
+		var empty:=Desk.sheet(desk)
+		Desk.heading(empty,"Предложений пока нет","paper")
 		K.line(ui,empty,"Здесь будут приглашения на просмотр и условия контрактов." if all_count==0 else "В этом разделе нет предложений.",K.DIM,15,false,true)
 		if all_count>0: K.button(ui,empty,"Все предложения",_filter.bind("ALL"))
 		else: K.button(ui,empty,"Агент и переход",manager)
@@ -94,7 +97,9 @@ func _build() -> void:
 		if not found: selected=str(rows[0]["key"])
 		_render(s)
 	if all_count>0 or not invitations.is_empty() or not running.is_empty():
-		K.button(ui,self,"Отказаться от всех возможностей",_ask_all)
+		var decline:=K.button(ui,self,"Отказаться от всех возможностей",_ask_all)
+		Desk.action(decline,false,true)
+	if not focus.is_empty():Desk.restore_focus.call_deferred(self,focus,"CareerFilter"+filter)
 
 func _filter(key: String) -> void:
 	mail_target=""
@@ -109,14 +114,16 @@ func _pick(key: String) -> void:
 	_render(P.state(ui.career))
 
 func _render(s: Dictionary) -> void:
+	var focus:=Desk.focused_key(desk)
 	K.clear(desk)
 	trial_map=null
 	trial_reason=null
 	var wide:=D.width(ui)>=1100.0
-	var split:=D.row(desk,wide,8)
-	var left:=K.block(split,K.EDGE,4)
-	var right:=K.block(split,K.SKY,4)
-	right.get_parent().size_flags_stretch_ratio=1.45
+	var split:=D.row(desk,wide,12)
+	var left:=Desk.sheet(split,Desk.Inset,13)
+	left.get_parent().size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+	var right:=Desk.sheet(split)
+	right.get_parent().size_flags_stretch_ratio=1.55
 	var current: Dictionary=rows[0]
 	var index:=0
 	for i in range(rows.size()):
@@ -128,39 +135,56 @@ func _render(s: Dictionary) -> void:
 	var page:=floori(float(index)/limit)
 	var pages:=ceili(float(rows.size())/limit)
 	var header:=D.row(left,true,6)
-	K.heading(ui,header,"Ближайшие сроки ответа","clock",K.GOLD)
+	var list_title:=Desk.heading(header,"Входящие предложения","paper",Desk.Ice)
+	list_title.name="ContractOfferListHeading"
 	if pages>1: K.pager(ui,header,page,pages,_switch_page.bind(limit))
+	Desk.rule(left)
+	var columns:=D.row(left,true,8)
+	Desk.label(columns,"Клуб",14,Desk.Muted,true)
+	if D.width(ui)>=600:
+		var pay:=Desk.label(columns,"Условия",14,Desk.Muted,true)
+		pay.custom_minimum_size.x=122
+		pay.size_flags_horizontal=Control.SIZE_SHRINK_END
+	var expiry:=Desk.label(columns,"Осталось",14,Desk.Muted,true)
+	expiry.custom_minimum_size.x=77
+	expiry.size_flags_horizontal=Control.SIZE_SHRINK_END
+	expiry.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	for i in range(page*limit,mini(rows.size(),(page+1)*limit)):
 		var slot_data: Dictionary=rows[i]["data"]
 		var slot_kind:=str(rows[i]["kind"])
 		var slot_tag:=str(slot_data["tag"])
 		var summary:="Идёт просмотр" if slot_kind=="ACTIVE" else "Просмотр"
-		if slot_kind=="OFFER": summary=K.cash(int(slot_data.get("daily",0))*7)+" / нед."
-		var bar:=Five.table_row(left,i,i==index)
-		var b:=K.button(ui,bar,Names.club_display_name(slot_tag),_pick.bind(str(rows[i]["key"])))
+		if slot_kind=="OFFER":summary=K.cash(int(slot_data.get("daily",0))*7)+" / нед."
+		var row:=D.row(left,true,8)
+		var b:=K.tab(ui,row,Names.club_display_name(slot_tag),_pick.bind(str(rows[i]["key"])),i==index)
 		b.name="CareerChoice%d"%i
+		Desk.tab(b,i==index)
 		b.icon=Art.logo(slot_tag)
 		b.expand_icon=true
-		b.add_theme_constant_override("icon_max_width",21)
+		b.add_theme_constant_override("icon_max_width",25)
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 		b.clip_text=true
 		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		b.tooltip_text+=" · "+summary+" · срок "+Dates.date_text(int(slot_data.get("expires",0)))
-		if D.width(ui)>465: K.cell(ui,bar,summary,137,K.INK)
+		if D.width(ui)>=600: K.cell(ui,row,summary,122,Desk.Text)
 		var remaining:=int(slot_data.get("expires",0))-day
-		K.cell(ui,bar,"%d дн."%maxi(0,remaining),62,K.GOLD if remaining<=2 else K.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		K.cell(ui,row,"%d дн."%maxi(0,remaining),77,Desk.Gold if remaining<=2 else Desk.Muted,false,HORIZONTAL_ALIGNMENT_RIGHT)
+		if i+1<mini(rows.size(),(page+1)*limit):Desk.rule(left)
 	var data: Dictionary=current["data"]
 	var tag:=str(data["tag"])
 	var kind:=str(current["kind"])
 	var expires:=int(data.get("expires",0))
 	right.name="CareerContractOffers" if kind=="OFFER" else "CareerTrialOffers"
+	var row:=D.row(right,true,8)
+	Desk.label(row,"Ответить до  "+Dates.date_text(expires),16,Desk.Gold,true,true)
+	Desk.action(K.button(ui,row,"Открыть клуб  ›",Callable(ui,"_open_club_page").bind(tag)),false,true)
+	# The native staff strip links the actual coach and assigned scout.
 	preload("res://scripts/club_staff_ui.gd").bar(right,tag,D.width(ui)<2140)
-	var row:=D.row(right,true,5)
-	K.line(ui,row,"Срок   ·   "+Dates.date_text(expires),K.GOLD,14,true,true)
-	K.button(ui,row,"Клуб  ›",Callable(ui,"_open_club_page").bind(tag))
+
 	if expires<=day:
 		K.line(ui,right,"Срок истёк. Дождись обновления списка.",K.GOLD,14,false,true)
+		if not focus.is_empty():Desk.restore_focus.call_deferred(desk,focus,"CareerChoice%d"%index)
 		return
 	if kind=="OFFER":
 		C.offer(ui,right,data,s)
@@ -183,7 +207,10 @@ func _render(s: Dictionary) -> void:
 			if s["trial"].is_empty(): ui._career_button(right,"Принять приглашение","trial",tag,true)
 			else: K.line(ui,right,"Сначала заверши действующий просмотр или реши вопрос с предложением по нему.",K.GOLD,14,false,true)
 	if kind!="ACTIVE":
-		K.button(ui,right,"Отклонить только это",_ask_one.bind(kind,tag,expires))
+		var decline:=K.button(ui,right,"Отклонить только это",_ask_one.bind(kind,tag,expires))
+		decline.name="ContractDeclineOne"
+		Desk.action(decline,false,true)
+	if not focus.is_empty():Desk.restore_focus.call_deferred(desk,focus,"CareerChoice%d"%index)
 
 func update_match() -> void:
 	if not is_instance_valid(trial_map) or not trial_map.is_inside_tree() or not is_instance_valid(trial_reason): return

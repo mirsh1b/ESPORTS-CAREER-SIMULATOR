@@ -224,7 +224,7 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 	var scout_header:=D.row(goals,width>=730,6)
 	Desk.line(ui,scout_header,"Личный допуск в Т3",Desk.INK,15,true,true)
 	Desk.button(ui,scout_header,"Скаутинг",_scout_report.bind(ui))
-	Desk.button(ui,scout_header,"Профессиональная сцена",Callable(ui,"_open_career_page").bind("SCENE"))
+	Desk.button(ui,scout_header,"Рейтинг клубов",Callable(ui,"_open_career_page").bind("CLUBS"))
 	var facts:=Desk.flow(goals,16)
 	for item in [["Основной FACEIT","elo"],["Сыграно карт","maps"],["Мастерство","skill"]]:
 		var value:=float(report.get("actual_"+item[1],0))

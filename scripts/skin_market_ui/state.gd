@@ -18,12 +18,12 @@ const Peer = preload("res://scripts/skin_peer_market.gd")
 const History = preload("res://scripts/skin_market_history.gd")
 const PriceChart = preload("res://scripts/skin_price_chart.gd")
 const CasePanel = preload("res://scripts/skin_case_ui.gd")
-const ACCENT := Color("#bef56e")
-const INK := Color("#eef3f8")
-const MUTED := Color("#a1a7ad")
-const BG := Color("#101214")
-const PANEL := Color("#191c1f")
-const EDGE := Color("#2c3034")
+const ACCENT := Color("#c2f77b")
+const INK := Color("#f4f6fa")
+const MUTED := Color("#a3abb8")
+const BG := Color("#0c0e12")
+const PANEL := Color("#16191f")
+const EDGE := Color("#2c313b")
 static var _market_theme: Theme
 
 # Current catalog owns naming and order. The fallback reads older catalogs

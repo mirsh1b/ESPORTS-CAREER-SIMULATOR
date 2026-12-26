@@ -105,32 +105,35 @@ func _show_item(ids: Array) -> void:
 		if ids.has(id): source+="    ·    В инвентаре"
 	_inspection_header(id,row,source)
 	var price := State.Market.price(scene.ui.career,id)
-	var price_row := HBoxContainer.new()
-	scene.inspector.add_child(price_row)
 	var cost_caption := "Цена площадки" if scene.market_view=="market" and stock>0 else "Оценка"
-	var cost: Label = scene._label(cost_caption,16 if scene.wide_layout else 13,State.MUTED)
-	cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	cost.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	price_row.add_child(cost)
-	price_row.add_child(scene._label(scene._cash(price),23 if scene.wide_layout else 19,State.MONEY))
-	scene.inspector.add_child(HSeparator.new())
-	scene.inspector.add_child(scene._label("История цены · 30 дней",17 if scene.wide_layout else 14,State.INK))
 	var samples := State.History.quotes(scene.ui.career,id)
-	if samples.size()>=2:
-		var first := int(samples[0][1])
-		var last := int(samples[-1][1])
-		var change := (float(last)-first)/maxf(1.0,float(first))*100.0
-		scene.inspector.add_child(scene._label("%s → %s · %+.1f%%"%[scene._cash(first),scene._cash(last),change],15,State.MONEY if change>=0 else Color("#f08484")))
-		var chart := State.PriceChart.new()
-		chart.name="SkinMarketPriceChart"
-		chart.setup(samples)
-		chart.custom_minimum_size.y=91 if scene.wide_layout else 82
-		scene.inspector.add_child(chart)
+	if scene.embedded:
+		scene.store.price_history(price,cost_caption,samples)
 	else:
-		var note: Label = scene._label("Для графика нужны цены за два игровых дня.",14,State.MUTED)
-		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-		scene.inspector.add_child(note)
+		var price_row := HBoxContainer.new()
+		scene.inspector.add_child(price_row)
+		var cost: Label = scene._label(cost_caption,16 if scene.wide_layout else 13,State.MUTED)
+		cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		cost.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		price_row.add_child(cost)
+		price_row.add_child(scene._label(scene._cash(price),23 if scene.wide_layout else 19,State.MONEY))
+		scene.inspector.add_child(HSeparator.new())
+		scene.inspector.add_child(scene._label("История цены · 30 дней",17 if scene.wide_layout else 14,State.INK))
+		if samples.size()>=2:
+			var first := int(samples[0][1])
+			var last := int(samples[-1][1])
+			var change := (float(last)-first)/maxf(1.0,float(first))*100.0
+			scene.inspector.add_child(scene._label("%s → %s · %+.1f%%"%[scene._cash(first),scene._cash(last),change],15,State.MONEY if change>=0 else Color("#f08484")))
+			var chart := State.PriceChart.new()
+			chart.name="SkinMarketPriceChart"
+			chart.setup(samples)
+			chart.custom_minimum_size.y=91 if scene.wide_layout else 82
+			scene.inspector.add_child(chart)
+		else:
+			var note: Label = scene._label("Для графика нужны цены за два игровых дня.",14,State.MUTED)
+			note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+			scene.inspector.add_child(note)
 	if scene.embedded and scene.market_view=="my_listings":
 		scene.store.my_lot(id)
 		return
@@ -155,7 +158,8 @@ func _show_item(ids: Array) -> void:
 			action.tooltip_text="Предмет остаётся в коллекции. Продажа недоступна."
 		action.pressed.connect(scene._confirm.bind(id))
 		if scene.embedded:
-			action.add_theme_stylebox_override("normal",scene.store.box(State.ACCENT,Color.TRANSPARENT,12,12))
+			scene.store.style(action,scene.store.box(State.ACCENT,Color.TRANSPARENT,12,12),Color("#14220c"))
+			action.add_theme_font_override("font",scene.store.BOLD)
 			action.custom_minimum_size.y=50
 		scene.inspector_footer.add_child(action)
 		if scene.market_view=="inventory":

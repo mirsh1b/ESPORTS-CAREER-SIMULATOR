@@ -96,9 +96,15 @@ func _initialize() -> void:
 	assert(L.standings(c,key+1,32,true).is_empty())
 	assert(L.standings(c,key+1,32).is_empty())
 	var copy: Dictionary=JSON.parse_string(JSON.stringify(c))
+	# Godot JSON reads every numeric field as a float. Compare using the
+	# serialized representation and also prove the actual loaded archive is
+	# byte-for-byte unchanged by re-closing; a visual diff cannot prove either.
+	var expected_archive:Dictionary=JSON.parse_string(JSON.stringify(global_result))
+	var loaded_bytes:=var_to_bytes(copy.monthly_faceit_ladder.global_archive[str(key)])
 	L.close_before(copy,32)
 	assert(int(copy["pro_career"]["balance"])==before+2050)
-	assert(L.state(copy)["global_archive"][str(key)]==global_result)
+	assert(L.state(copy)["global_archive"][str(key)]==expected_archive)
+	assert(var_to_bytes(L.state(copy)["global_archive"][str(key)])==loaded_bytes)
 	assert(int(L.state(copy)["global_income"])==1800)
 	assert(int(copy["faceit_players"][10]["career_chronicle"]["prizes"])==1380)
 	assert(not L.record(copy,copy["faceit_players"][0],"npc_0000",true,31,"9999"))

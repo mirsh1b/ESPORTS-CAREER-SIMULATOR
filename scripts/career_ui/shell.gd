@@ -278,7 +278,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 	var short_screen:=ui.get_viewport_rect().size.y<820.0
 	var history: bool=ui.faceit_workspace and page_id=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view")
 	var season_page:bool=ui.faceit_workspace and page_id=="FACEIT_SEASON"
-	var ladder_page:bool=ui.faceit_workspace and page_id=="LADDER"
+	var ladder_page:bool=ui.faceit_workspace and page_id in ["LADDER","FACEIT_MONTHLY"]
 	compact_margin.add_theme_constant_override("margin_left",44 if season_page else (31 if ladder_page else (28 if history else 14)))
 	compact_margin.add_theme_constant_override("margin_right",31 if season_page else (18 if ladder_page else (28 if history else 14)))
 	compact_margin.add_theme_constant_override("margin_top",12 if season_page else (14 if history or ladder_page else (4 if short_screen or ui.room_open else 8)))

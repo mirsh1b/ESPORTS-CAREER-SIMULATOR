@@ -161,7 +161,7 @@ func _apply_page_theme(page_id: String) -> void:
 		scene.page_scroll.theme = desired
 	if scene.faceit_workspace:
 		var panel_style: StyleBox = scene.page_scroll.get_theme_stylebox("panel")
-		var bg:=Color("#111113") if page_id in ["FACEIT_SEASON","LADDER"] or (page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")) else State.FaceitPortal.BG
+		var bg:=Color("#111113") if page_id in ["FACEIT_SEASON","LADDER","FACEIT_MONTHLY"] or (page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")) else State.FaceitPortal.BG
 		if not panel_style is StyleBoxFlat or panel_style.bg_color != bg or not scene.page_scroll.has_theme_stylebox_override("panel"):
 			scene.page_scroll.add_theme_stylebox_override("panel",scene._make_style(bg,bg,0))
 	elif State.CyberDesign.WORKSPACES.has(page_id):
@@ -187,7 +187,7 @@ func _sync_faceit_shell() -> void:
 		scene.faceit_sidebar.theme = State.FaceitPortal.platform_theme()
 		scene.faceit_top.theme = State.FaceitPortal.platform_theme()
 	var history: bool=scene.faceit_workspace and scene.active_page=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view")
-	var leaderboard:bool=scene.faceit_workspace and scene.active_page in ["FACEIT_SEASON","LADDER"]
+	var leaderboard:bool=scene.faceit_workspace and scene.active_page in ["FACEIT_SEASON","LADDER","FACEIT_MONTHLY"]
 	var faceit_bg:=Color("#111113") if history or leaderboard else State.FaceitPalette.FACEIT_BG
 	var shell_skin_key := "faceit_leaderboards" if leaderboard else ("faceit_history_b" if history else ("faceit" if scene.faceit_workspace else ("hltv" if hltv else "career")))
 	if str(scene.get_meta("applied_shell_skin",""))==shell_skin_key:

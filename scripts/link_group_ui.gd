@@ -2,6 +2,7 @@ extends RefCounted
 const Desk = preload("res://scripts/link_workspace_ui.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
+const CupRef=preload("res://scripts/link_mix_cup_reference.gd")
 const Mix = preload("res://scripts/link_mix_ui.gd")
 const G = preload("res://scripts/link_group_store.gd")
 const Living = preload("res://scripts/link_living_groups.gd")
@@ -239,6 +240,8 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		var nav_button:=ui.page_container.find_child("LinkGroupsNav",true,false) as Button
 		if nav_button!=null: nav_button.text="Группы"+("  ·  %d"%total if total>0 else "")
 		return {"changed":changed,"confirmed":load("res://scripts/chat_read_visibility.gd").confirmed(G.messages(ui.career,selected),serials,"seq",func(row): return G.player_read(ui.career,selected,row))})
+	var cups:=CupRef.published(ui.career) if selected.begins_with("team:amateur:") else {}
+	var cup_links:Script=load("res://scripts/link_mix_cup_ui.gd") if not cups.is_empty() else null
 	for msg in G.messages(ui.career,selected):
 		var id := str(msg.get("id",""))
 		if id in social.get("blocked",[]) or id in social.get("muted",[]): continue
@@ -293,7 +296,8 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 			var cited := S.panel(bubble,Color("#151a26"))
 			S.label(cited,"↳ "+str(quote.get("name","")),12,TINT)
 			S.label(cited,C.message(quote,ui.ui_language).left(160),12,MUTED)
-		S.message_body(ui,bubble,msg)
+		if cups.is_empty() or not cup_links.inline_body(ui,bubble,msg,selected,cups,scroll,S.heading_font(bubble.get_theme_default_font()),S.INK):
+			S.message_body(ui,bubble,msg)
 		if not G.player_read(ui.career,selected,msg): observer.watch(bubble,seq,bubble)
 		if id=="you" and selected.begins_with("group:"):
 			var receipt:=G.reader_summary(msg)

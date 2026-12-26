@@ -64,6 +64,8 @@ static func hub(ui,s: Dictionary,amateur: Dictionary) -> void:
 	load_page.call(tabs.current_tab)
 	# Keep the career tools and ranking links available below the studio.
 	_summary(ui,pages[0],s)
+	if ui.has_meta("LinkMixCupDestination"):
+		load("res://scripts/link_mix_cup_ui.gd").show_destination(ui,tabs,pages,_open_cup)
 
 static func _studio_mode(ui) -> int:
 	if ui.has_meta("hltv_tours_mode"): return clampi(int(ui.get_meta("hltv_tours_mode")),1,5)

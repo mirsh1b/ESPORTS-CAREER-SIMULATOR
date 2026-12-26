@@ -84,6 +84,7 @@ func _test_insolvent_exchange() -> void:
 	Market.bootstrap(c,1)
 	var s := Market.state(c)
 	var rare := str(Cases.pool(2,4)[0])
+	s["stock"][rare]=1
 	assert(Market.buy(c,rare))
 	var cost := Cases.price(s,2)
 	assert(Market.sell_price(rare,c)>cost)
@@ -143,6 +144,7 @@ func _test_account_isolation() -> void:
 	var c := {"day":1,"pro_career":{"balance":1000000},"faceit_players":[],"faceit_accounts":{"active":"main","own":{"main":{"account_uid":"faceit_you_main"},"alt_1":{"account_uid":"test_alt_uid"}}}}
 	var s := Market.state(c)
 	var id := str(Catalog.ITEMS[0]["id"])
+	s["stock"][id]=2
 	assert(Market.buy(c,id))
 	c["faceit_accounts"]["active"]="alt_1"
 	assert(Market.inventory(c,{"id":"you"}).is_empty())

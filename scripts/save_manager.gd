@@ -202,6 +202,10 @@ func _finish_career_restore(context: Dictionary,restored: Dictionary,path: Strin
 		# With no affected holdings/links the next ordinary save can persist
 		# this flag; don't force a full-world rewrite for an empty migration.
 		restored[SKIN_ARCHIVE_CLEANUP]=true
+	if restored.get("skin_market") is Dictionary and int(restored["skin_market"].get("quote_version",0))<1:
+		var skin_exchange := _dependency("res://scripts/skin_market.gd")
+		if skin_exchange==null: return {}
+		skin_exchange.call("upgrade_prices",restored["skin_market"])
 	# Restore only missing, independently proven DARKNET indexes.
 	var index_repair := _dependency("res://scripts/darknet_index_repair.gd")
 	if index_repair==null: return {}

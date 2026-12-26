@@ -23,6 +23,8 @@ func _initialize() -> void:
 			second=str(row["id"])
 			break
 	assert(not second.is_empty())
+	s["stock"][first]=2
+	s["stock"][second]=1
 	assert(Market._npc_buy(s,f,first,1,p["id"]))
 	assert(Market.buy(c,second))
 	var rng := RandomNumberGenerator.new()
@@ -113,6 +115,7 @@ func _test_player_listing() -> void:
 	f["balance"]=500000
 	f["opening"]=500000
 	var id := str(Catalog.ITEMS[0]["id"])
+	s["stock"][id]=1
 	assert(Market.buy(c,id))
 	var price := Market.price(c,id)
 	var ask := ceili(float(price)*0.95)
@@ -153,6 +156,7 @@ func _test_player_listing() -> void:
 	assert(str(s["player_history"][0]["seller"])=="you")
 	# Instant sale removes a listed item too.
 	var other := str(Catalog.ITEMS[1]["id"])
+	s["stock"][other]=1
 	assert(Market.buy(c,other))
 	assert(Peer.post_player_listing(c,other,Market.price(c,other)))
 	assert(Market.sell(c,other))
@@ -165,6 +169,7 @@ func _test_daily_listing() -> void:
 	Market.bootstrap(c,1)
 	var s := Market.state(c)
 	var id := str(Catalog.ITEMS[0]["id"])
+	s["stock"][id]=1
 	assert(Market.buy(c,id))
 	var price := Market.price(c,id)
 	for p in c["faceit_players"]:

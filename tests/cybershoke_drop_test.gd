@@ -80,7 +80,7 @@ func _run() -> void:
 	Calendar.state(c)["minute"] += 3
 	assert(int(d["awards"])==1 and Market.state(c)["own"].size()==1)
 	var id := str(ms["own"][0])
-	assert(int(ms["stock"][id])==int(before_stock[id])-1)
+	assert(ms["stock"]==before_stock and Market.Supply.has(ms,"you",id))
 	assert(Market.wallet(c)==wallet and int(ms["transactions"])==transactions and int(ms["treasury"])==treasury)
 	assert(Drop.eligible_price("COMMON",Market.price(c,id)))
 	var m: Dictionary = Mail.state(c)["messages"][0]
@@ -119,7 +119,7 @@ func _run() -> void:
 	var attempts := int(pd["attempts"])
 	Drop.credit(probe,ps,750,900,"INFERNO")
 	assert(int(pd["attempts"])==attempts)
-	# Actual award pools include rare skins and reject sold-out inventory.
+	# Award pools include rare skins and are independent of exchange inventory.
 	for quality in ["MEDIUM","RARE"]:
 		var gift := Data.fresh_career()
 		var gd := Drop.state(gift,DM.state(gift))
@@ -131,8 +131,12 @@ func _run() -> void:
 		var stock: Dictionary = Market.state(gift)["stock"]
 		for key in stock:
 			stock[key] = 0
+		assert(Drop.award(gift,gd,quality,600,"ANCIENT"))
+		var owned: Array=Market.state(gift)["own"]
+		assert(owned.size()==2 and owned[0]!=owned[1] and stock.is_empty())
+		for row in Market.Catalog.MARKET_ITEMS:
+			if Drop.eligible_price(quality,int(row.price)) and not row.id in owned: owned.append(row.id)
 		assert(not Drop.award(gift,gd,quality,600,"ANCIENT"))
-		assert(Market.state(gift)["own"].size()==1)
 	# The paid NPC tier earns the same actual gift rolls, not just a badge.
 	var npc_world := Data.fresh_career()
 	var npc := {"id":"gift_npc","name":"Gift NPC","elo":1500}
@@ -153,7 +157,7 @@ func _run() -> void:
 	Drop.credit_npc(npc_world,npc,600,603)
 	assert(int(nd["awards"])==1 and funds["ids"].size()==1)
 	var reward := str(funds["ids"][0])
-	assert(int(market["stock"][reward])==int(stock_before[reward])-1)
+	assert(market["stock"]==stock_before and Market.Supply.has(market,npc.id,reward))
 	assert(int(funds["balance"])==cash_before and int(market["transactions"])==trades_before)
 	Drop.credit_npc(npc_world,npc,600,603)
 	assert(int(nd["awards"])==1)

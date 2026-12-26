@@ -11,7 +11,10 @@ func _run() -> void:
 	saves.set("save_path",path)
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	assert(file!=null)
-	file.store_string(JSON.stringify({"player_name":"SkinBrowserQA","elo":1550,"day":12,"role_choice_confirmed":true,"preferred_role":"ENTRY"}))
+	var old_key := str(Catalog.ITEMS[0].id)
+	var legacy := {"earned_supply_version":1,"prices":{old_key:9400},"player_listings":{old_key:{"price":9400}},
+		"friend_offer":{"id":old_key},"player_history":[{"amount":9400}]}
+	file.store_string(JSON.stringify({"player_name":"SkinBrowserQA","elo":1550,"day":12,"role_choice_confirmed":true,"preferred_role":"ENTRY","skin_market":legacy}))
 	file.close()
 	root.size=Vector2i(1280,720)
 	var game := (load("res://scenes/main.tscn") as PackedScene).instantiate() as Control
@@ -35,6 +38,15 @@ func _run() -> void:
 	assert(browser!=null,"The browser shell must exist after career startup")
 	# New sessions intentionally start with only the internal home route.
 	# Restore the catalog and open the skin site before inspecting its tab.
+	var restored: Dictionary=game.get("career").skin_market
+	assert(restored.quote_version==1 and restored.prices.is_empty())
+	assert(restored.player_listings.is_empty() and restored.friend_offer.is_empty())
+	assert(restored.player_history[0].amount==9400)
+	var market := Market.state(game.get("career"))
+	# Public stock is normally supplied by sales. This fixture needs two
+	# searchable item types, plus a second unit after the test purchase.
+	for row in Catalog.MARKET_ITEMS:
+		if row==Catalog.ITEMS[0] or "Dragon Lore" in row.name: market["stock"][row.id]=2
 	browser.call("restore_all_sites")
 	browser.call("open_site","skins")
 	await process_frame
@@ -52,6 +64,27 @@ func _run() -> void:
 	assert(page!=null and not page is Window and page.get("market_view")=="market")
 	assert(page.find_child("SkinMarketGrid",true,false).get_child_count()>0)
 	assert(page.find_child("SkinMarketFilters",true,false)!=null)
+	assert(not page.store.shade.visible)
+	page.find_child("MarketModel1",true,false).pressed.emit()
+	assert(page.page_grid.get_child_count()==1)
+	page.page_grid.get_child(0).pressed.emit()
+	assert(page.store.shade.visible and page.inspection_panel.is_visible_in_tree())
+	page.find_child("MarketDrawerClose",true,false).pressed.emit()
+	assert(not page.store.shade.visible)
+	page.find_child("MarketModel0",true,false).pressed.emit()
+	assert(page.page_grid.get_child_count()==2)
+	page.call("_view","owned")
+	assert(page.page_grid.get_child_count()==page.PAGE_SIZE and page.page_picker.item_count==3)
+	page.call("_view","cases")
+	var cases:=page.find_child("SkinCasesPanel",true,false)
+	assert(cases.shelf.cards.size()==3)
+	cases.shelf.cards[1].contents.pressed.emit()
+	assert(cases.choice==1,"Expected PRO, got %d"%cases.choice)
+	assert(cases.catalog_panel.visible,"Catalog must be visible")
+	assert(not cases.shelf.shelf.visible,"Hide case cards while browsing")
+	cases.opening_tab.pressed.emit()
+	assert(cases.shelf.shelf.visible and not cases.catalog_panel.visible)
+	page.call("_view","market")
 	var search := page.find_child("SkinMarketSearch",true,false) as LineEdit
 	search.text="dragon lore"
 	search.text_changed.emit(search.text)
@@ -64,6 +97,15 @@ func _run() -> void:
 	search.text_changed.emit(search.text)
 	var action := page.find_child("SkinMarketTradeAction",true,false) as Button
 	assert(action!=null and not action.disabled)
+	page.call("_view","cases")
+	cases=page.find_child("SkinCasesPanel",true,false)
+	cases.shelf.cards[2][3].pressed.emit()
+	assert(cases.confirmed_index==2 and cases.confirmed_count==3 and cases.confirmed_price==3*Market.Cases.price(market,2))
+	cases.confirmation.canceled.emit()
+	cases.confirmation.hide()
+	assert(Market.wallet(c)==quote+10000)
+	page.call("_view","market")
+	action=page.find_child("SkinMarketTradeAction",true,false)
 	action.pressed.emit()
 	c["skin_market"]["prices"][key]=quote+1
 	page.call("_trade")
@@ -106,8 +148,31 @@ func _run() -> void:
 	assert(cancel!=null)
 	cancel.pressed.emit()
 	assert(c["skin_market"]["player_listings"].is_empty() and key in c["skin_market"]["own"])
-	page.call("_view","peer")
-	assert(page.get("market_view")=="peer")
+	var seller := {"id":"npc_market_qa","name":"Продавец","elo":1500}
+	c["faceit_players"].append(seller)
+	var finance:=Market._seed(c,market,seller,day)
+	var other := str(Catalog.ITEMS[1].id)
+	assert(Market.grant_npc_dm_drop(market,finance,other,seller.id))
+	market.listings[seller.id]={"owner":seller.id,"id":other,"name":seller.name,"created":day,"expires":day+10,"markup":100}
+	page.call("_browse_offers",other)
+	assert(page.market_view=="peer" and page.rows_mode and page.display_switch.is_visible_in_tree())
+	page.display_switch.pressed.emit()
+	assert(not page.rows_mode and page.page_grid.get_child_count()==1)
+	var before:=Market.wallet(c)
+	for attempt in 2:
+		page.page_grid.get_child(0).pressed.emit()
+		var buy_offer:=page.find_child("MarketBuyOffer",true,false) as Button
+		assert(buy_offer!=null and not buy_offer.disabled)
+		buy_offer.pressed.emit()
+		assert(page.pending_peer.owner==seller.id and page.pending_peer.id==other)
+		var price:=int(page.pending_peer.amount)
+		if attempt==0: market.listings[seller.id].markup=200
+		page.confirm.hide()
+		page.call("_trade")
+		if attempt==0:
+			assert(Market.wallet(c)==before and other in finance.ids and not other in market.own)
+		else:
+			assert(Market.wallet(c)==before-price and not other in finance.ids and other in market.own)
 	page.call("_view","offers")
 	assert(page.get("market_view")=="offers")
 	browser.call("open_site","market")

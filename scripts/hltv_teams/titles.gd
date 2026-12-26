@@ -27,20 +27,37 @@ static func _editions(career:Dictionary)->Dictionary:
 					known[cup.key]={"cup":cup,"raw":raw}
 	return known
 
+# A recovered/cancelled or not-yet-settled edition is not an award. Old completed
+# saves may legitimately have a champion but no retained final or map protocol.
+static func _receipt(entry:Dictionary,tag:String,today:int)->Dictionary:
+	var cup:Dictionary=entry.cup
+	if tag.is_empty() or cup.champion!=tag or not cup.finished or cup.blocked or int(cup.start)>today:return {}
+	if str(entry.raw.get("status","")).to_upper()=="CANCELLED":return {}
+	var day:=0
+	var final:Dictionary={}
+	# Validate publication and find the last retained final in one pass, also on ranking navigation.
+	for m:Dictionary in cup.matches:
+		if not m.final or m.live or m.winner!=tag:continue
+		var played:=int(m.day)
+		if played>today:return {}
+		if played>=int(cup.start) and played>=day:day=played;final=m
+	var row:={"key":cup.key,"name":cup.name,"tier":cup.tier,"edition":cup.edition,"day":day,"start":cup.start}
+	if not final.is_empty():
+		var on_a:=str(final.a)==tag
+		row["opponent"]=final.b if on_a else final.a
+		if not final.forfeit and int(final.a_maps)>=0 and int(final.b_maps)>=0:
+			row["score"]="%d : %d"%[final.a_maps,final.b_maps] if on_a else "%d : %d"%[final.b_maps,final.a_maps]
+	return row
+
 static func by_team(career:Dictionary)->Dictionary:
 	var today:=int(career.get("day",1))
 	var result:Dictionary={}
 	for source:Dictionary in _editions(career).values():
-		var cup:Dictionary=source.cup
-		var tag:=str(cup.champion)
-		if not cup.finished or cup.blocked or tag.is_empty() or int(cup.start)>today:continue
-		var day:=0
-		for match_row:Dictionary in cup.matches:
-			if match_row.final and not match_row.live and match_row.winner==tag:
-				var final_day:=int(match_row.day)
-				if final_day>=int(cup.start) and final_day<=today:day=maxi(day,final_day)
+		var tag:=str(source.cup.champion)
+		var receipt:=_receipt(source,tag,today)
+		if receipt.is_empty():continue
 		if not result.has(tag):result[tag]=[]
-		result[tag].append({"key":cup.key,"name":cup.name,"tier":cup.tier,"edition":cup.edition,"day":day,"start":cup.start})
+		result[tag].append(receipt)
 	for rows:Array in result.values():
 		rows.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
 			var da:=int(a.day) if int(a.day)>0 else int(a.start)
@@ -90,8 +107,7 @@ static func _edition(career:Dictionary,key:String,tag:String)->Dictionary:
 	# live copy is permitted to substitute for the selected archive result.
 	var entry:Dictionary=_editions(career).get(key,{})
 	if entry.is_empty():return {}
-	var cup:Dictionary=entry.cup
-	return entry.raw if cup.finished and not cup.blocked and cup.champion==tag else {}
+	return entry.raw if not _receipt(entry,tag,int(career.get("day",1))).is_empty() else {}
 
 static func _restore_focus(ui,node_name:String)->void:
 	if not is_instance_valid(ui) or not is_instance_valid(ui.page_container) or node_name.is_empty():return
@@ -148,6 +164,11 @@ static func open(ui,tag:String,rank_count:int,focus:String)->void:
 	dialog.setup(tag,name,titles,counts,rank_count,caption_count(counts,rank_count))
 	dialog.leave.connect(_close.bind(ui,dialog,origin))
 	dialog.read_edition.connect(func(row:Dictionary,item:String,notice:Label):_report.call_deferred(ui,dialog,origin,tag,row,item,notice))
+	var shade:=ColorRect.new()
+	shade.name="HLTVTrophyBackdrop";shade.color=Color("#050a14ba")
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE;shade.z_index=120
+	ui.add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dialog.tree_exiting.connect(shade.queue_free,CONNECT_ONE_SHOT)
 	ui.add_child(dialog)
 	dialog.fit_parent()
 	ui.get_viewport().size_changed.connect(dialog.fit_parent)

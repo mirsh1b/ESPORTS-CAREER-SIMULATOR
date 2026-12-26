@@ -3,6 +3,7 @@ extends "res://scripts/faceit_live_view.gd"
 ## match and up to four summary cards, never a private simulation or a new score.
 const Badge=preload("res://scripts/faceit_level_badge.gd")
 const Plot=preload("res://scripts/faceit_live_chart.gd")
+const TextFit=preload("res://scripts/faceit_live_text_fit.gd")
 const BASE=Color("#121315")
 const SURFACE=Color("#1a1b1e")
 const SURFACE_ALT=Color("#202125")
@@ -22,6 +23,7 @@ var _plain: Font
 var _bold: FontVariation
 var _heavy: FontVariation
 var _caps: FontVariation
+var _text_fit:=TextFit.new()
 var _tight:=false
 var metric:="SCORE"
 var _surface:Control
@@ -40,6 +42,9 @@ func _ready() -> void:
 	_bold=_font(0.52)
 	_heavy=_font(0.97)
 	_caps=_font(0.5,1)
+	for font: Font in [_plain,_bold,_heavy,_caps]:
+		font.changed.connect(_invalidate_text_fit)
+	theme_changed.connect(_invalidate_text_fit)
 	_map_gradient=_fade([0.0,0.12,0.32,0.5,0.68,0.88,1.0],[0.94,0.83,0.50,0.76,0.50,0.83,0.94])
 	_card_gradient=_fade([0.0,0.24,0.54,0.86,1.0],[0.04,0.4,0.94,1.0,1.0],SURFACE)
 	_surface=Control.new()
@@ -127,15 +132,12 @@ func _txt(r:Rect2,s:String,px:int=14,color:Color=WHITE,weight:int=0,align:int=LE
 	var font:Font=[_plain,_bold,_heavy,_caps][weight]
 	if r.size.x<1: return
 	# Honour both the height of the painted row and the available text width.
-	if not _tight and px<CHART_FONT_SIZE and r.size.y>=21 and font.get_string_size(s,LEFT,-1,CHART_FONT_SIZE).x<=r.size.x:
-		px=CHART_FONT_SIZE
-	var display:=s
-	var letters:=s.length()
-	while letters>0 and font.get_string_size(display,LEFT,-1,px).x>r.size.x+1:
-		letters-=1
-		display=s.left(letters)+"…"
-	var baseline:=roundf(r.get_center().y+(font.get_ascent(px)-font.get_descent(px))*0.5)
-	_surface.draw_string(font,Vector2(r.position.x,baseline),display,align,r.size.x,px,color)
+	var fit:=_text_fit.fit(font,s,px,r.size.x,not _tight and r.size.y>=21,CHART_FONT_SIZE)
+	var baseline:=roundf(r.get_center().y+float(fit[2]))
+	_surface.draw_string(font,Vector2(r.position.x,baseline),str(fit[0]),align,r.size.x,int(fit[1]),color)
+
+func _invalidate_text_fit() -> void:
+	_text_fit.clear()
 
 func _line(a:Vector2,b:Vector2,color:Color=STROKE,width:float=1.0) -> void:
 	_surface.draw_line(a,b,color,width)

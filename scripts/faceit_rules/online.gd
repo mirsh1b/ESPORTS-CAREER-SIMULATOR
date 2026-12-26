@@ -45,7 +45,7 @@ static func _online_context(career: Dictionary) -> Dictionary:
 			party[Accounts.owner_id(str(raw))]=true
 	return {"day":int(career.get("day",1)),"minute":int(career.get("calendar",{}).get("minute",Social.queue_hour(career)*60)),"live":live_owners(career),"queue":SharedQueue.entries_of(career),"phase":phase,"reserved":reserved,"party":party,"seen":{},"available":0,"in_match":0,"accepting":0,"searching":0,"queue_elo_bands":[0,0,0,0],"queue_levels":[0,0,0,0,0,0,0,0,0,0]}
 
-static func _online_scan(career: Dictionary,players: Array,begin: int,end: int,s: Dictionary) -> void:
+static func _online_scan(career: Dictionary,players: Array,begin: int,end: int,s: Dictionary,fixtures: Activity.FixtureView=null) -> void:
 	var day:=int(s["day"])
 	var minute:=int(s["minute"])
 	var phase:=str(s["phase"])
@@ -75,7 +75,7 @@ static func _online_scan(career: Dictionary,players: Array,begin: int,end: int,s
 		elif reserved.has(id):
 			accepting+=1
 			member.x=4
-		elif not Moderation.banned(career,id,day) and Activity.can_play(career,p,day,minute):
+		elif not Moderation.banned(career,id,day) and Activity.can_play(career,p,day,minute,false,fixtures):
 			available+=1
 			member.x=1
 			if queue.has(id) or party.has(id):
@@ -111,17 +111,22 @@ static func _online_finish(career: Dictionary,s: Dictionary) -> Dictionary:
 static func online_snapshot(career: Dictionary) -> Dictionary:
 	var s:=_online_context(career)
 	var players: Array=career.get("faceit_players",[])
-	_online_scan(career,players,0,players.size(),s)
+	_online_scan(career,players,0,players.size(),s,Activity.fixture_view(int(s["minute"])))
 	return _online_finish(career,s)
 
 static func online_snapshot_cooperative(career: Dictionary,tree: SceneTree) -> Dictionary:
 	var s:=_online_context(career)
 	var players: Array=career.get("faceit_players",[])
 	var slice_started:=Time.get_ticks_usec()
+	# Share only team-wide fixture lookups; every owner's live availability
+	# still runs the original predicate. Never carry the view across a yield.
+	var fixtures:=Activity.fixture_view(int(s["minute"]))
 	for begin in range(0,players.size(),16):
-		_online_scan(career,players,begin,mini(begin+16,players.size()),s)
+		_online_scan(career,players,begin,mini(begin+16,players.size()),s,fixtures)
 		if Time.get_ticks_usec()-slice_started>=4000:
+			fixtures=null
 			await tree.process_frame
+			fixtures=Activity.fixture_view(int(s["minute"]))
 			slice_started=Time.get_ticks_usec()
 	return _online_finish(career,s)
 
@@ -149,20 +154,23 @@ static func _projection_context(career: Dictionary) -> Dictionary:
 static func online_projection(career: Dictionary) -> Dictionary:
 	var s:=_projection_context(career)
 	var players: Array=career.get("faceit_players",[])
-	_online_scan(career,players,0,players.size(),s)
+	_online_scan(career,players,0,players.size(),s,Activity.fixture_view(int(s["minute"])))
 	return s
 
 static func online_projection_cooperative(career: Dictionary,tree: SceneTree,current: Callable=Callable()) -> Dictionary:
 	var s:=_projection_context(career)
 	var players: Array=career.get("faceit_players",[])
 	var started:=Time.get_ticks_usec()
+	var fixtures:=Activity.fixture_view(int(s["minute"]))
 	for begin in range(0,players.size(),16):
-		_online_scan(career,players,begin,mini(begin+16,players.size()),s)
+		_online_scan(career,players,begin,mini(begin+16,players.size()),s,fixtures)
 		if Time.get_ticks_usec()-started>=4000:
+			fixtures=null
 			await tree.process_frame
 			# A navigation-only reader can become stale while yielding. The
 			# authoritative calendar call supplies no guard and always finishes.
 			if current.is_valid() and not current.call(): return {}
+			fixtures=Activity.fixture_view(int(s["minute"]))
 			started=Time.get_ticks_usec()
 	return s
 
@@ -207,6 +215,7 @@ static func online_projection_events(career: Dictionary,previous: Dictionary) ->
 	for field in ["queue_elo_bands","queue_levels","members"]:
 		s[field]=previous[field] if changed.is_empty() else previous[field].duplicate()
 	var members: Dictionary=s["members"]
+	var fixtures:=Activity.fixture_view(int(s["minute"])) if not changed.is_empty() else null
 	for raw in changed:
 		var id:=str(raw)
 		if id=="you" or id.is_empty(): continue
@@ -217,7 +226,7 @@ static func online_projection_events(career: Dictionary,previous: Dictionary) ->
 		if person.is_empty(): continue
 		# A fresh seen set ensures the normal scanner will count this owner
 		# once and reject retired or account-less people just like reconciliation.
-		_online_scan(career,[person],0,1,s)
+		_online_scan(career,[person],0,1,s,fixtures)
 	return s
 
 static func online_count(career: Dictionary) -> int:

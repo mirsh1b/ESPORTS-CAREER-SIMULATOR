@@ -1,5 +1,8 @@
 extends "res://scripts/live_faceit/rounds.gd"
 
+const FeedOrder=preload("res://scripts/live_feed_order.gd")
+var _feed_order:=FeedOrder.new()
+
 # Already-admitted LIVE rooms have frozen rosters, private engines and RNG.
 # Start only their next due round while the calendar resolves DM. Do not
 # publish a result, modify a reservation, or advance the persisted room.
@@ -909,10 +912,9 @@ func daily_counts(career: Dictionary, day: int) -> Dictionary:
 	return entry if entry is Dictionary else {}
 
 func all_games(career: Dictionary) -> Array:
-	var games: Array = state(career)["active"].duplicate()
-	games.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return float(a["lobby"]["our_avg"]) + float(a["lobby"]["enemy_avg"]) > float(b["lobby"]["our_avg"]) + float(b["lobby"]["enemy_avg"]))
-	return games
+	var games: Array=state(career)["active"]
+	if OS.get_thread_caller_id()!=OS.get_main_thread_id(): return FeedOrder.uncached(games)
+	return _feed_order.sorted(games)
 
 func top_games(career: Dictionary) -> Array:
 	return all_games(career).slice(0,FEED_PAGE_SIZE)

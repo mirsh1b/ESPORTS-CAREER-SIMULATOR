@@ -63,6 +63,9 @@ func fixture(c:Dictionary)->Dictionary:
 		maps.append({"map":["MIRAGE","NUKE","ANCIENT"][n],"score":["9:13","13:8","11:13"][n],"winner":0 if n==1 else 1,"duration_minutes":41+n*3,"scoreboard":board})
 	# Deliberately duplicate a visible nick on another ID with no profile.
 	maps[1].scoreboard[6].name=names1[0];maps[1].scoreboard[6].erase("headshots")
+	# Save the second map in reverse order. Both profile clicks below must
+	# follow the displayed ranking, even when two players have the same nick.
+	maps[1].scoreboard.reverse()
 	var semifinal:=maps[0].duplicate(true) as Dictionary
 	semifinal.score="16:4";semifinal.winner=0
 	var other:=maps[0].duplicate(true) as Dictionary
@@ -73,6 +76,15 @@ func fixture(c:Dictionary)->Dictionary:
 	var final:={"a":0,"b":3,"round":1,"day":32,"kind":"PLAYED","score":"1:2","best_of":3,"winner":3,"maps":maps}
 	return {"name":"ESL Open Cup","start":31,"day":32,"final_offset":1,"final_bo":3,"champion":3,"finalists":[0,3],"teams":[{"key":"player","name":"Nordline","roster":ids0},{"key":"mix_0310","name":"Intensity"},{"key":"mix_0643","name":"Spirals"},{"key":"mix_0918","name":"team_crtVeteran_71","roster":ids1}],"results":[semi0,semi1,final]}
 func _run()->void:
+	var tied:={"scoreboard":[
+		{"team":0,"id":"missing","kills":50},
+		{"team":0,"id":"low","rating":1.1,"damage":899,"rounds":10,"kills":20},
+		{"team":0,"id":"first","rating":1.1,"damage":900,"rounds":10,"kills":18},
+		{"team":0,"id":"second","rating":1.1,"damage":900,"rounds":10,"kills":18},
+		{"team":0,"id":"high","rating":1.1,"damage":900,"rounds":10,"kills":19},
+		{"team":1,"id":"other","rating":2.0}]}
+	var order:=M.ranked_entries(tied,0).map(func(entry):return entry.id)
+	if not ok(order==["high","first","second","low","missing"],"Сортировка по RTG, ADR и убийствам"):return
 	graphical=DisplayServer.get_name()!="headless"
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--report-frames="):out=arg.trim_prefix("--report-frames=")
@@ -128,6 +140,10 @@ func _run()->void:
 	if not await press(report,"CupReportBack"):return
 	if not await press(report,"CupMap_1",true):return
 	if not ok(report.map_index==1,"Выбрана не та карта"):return
+	var top:=report.find_child("CupPlayer_1_0",true,false) as Button
+	if not ok(top!=null and top.get_meta("recorded_person_id")==event.teams[3].roster[0],"Лидер второй карты"):return
+	var badge:=top.find_child("FaceitLevelBadge",true,false) as TextureRect
+	if not ok(badge!=null and badge.get_meta("elo")==2156 and badge.get_meta("level")==11,"Уровень FACEIT по ELO матча"):return
 	if not await press(report,"CupPlayer_1_0",true):return
 	var q:=game.get_node_or_null("QuickPlayerProfile") as Window
 	if not ok(q!=null and q.visible and q.get_meta("cup_person_id")==event.teams[3].roster[0],"Не открылся профиль по ID"):return
@@ -151,6 +167,7 @@ func _run()->void:
 	var legacy:Dictionary={"maps":[{"map":"NUKE","scoreboard":[{"name":"Старый ник","team":0}]}]}
 	api._open(game,event,legacy,0);await frames()
 	report=game.get_node_or_null("OpenCircuitScore")
+	if not ok(report.find_child("FaceitLevelBadge",true,false)==null,"Придуман уровень без ELO"):return
 	if not await press(report,"CupHeroTeam_0"):return
 	if not ok(report.unknown_side==0 and report.team_index==-1,"Угадана команда старого отчёта"):return
 	if not await press(report,"CupTeamPlayer_0"):return

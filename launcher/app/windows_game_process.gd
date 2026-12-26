@@ -28,6 +28,10 @@ function FreshText($file,$since) {
     return ''
 }
 try {
+    # Initialize the provider while the launcher is painting the home page.
+    # No file is opened before the authenticated request arrives.
+    $sha=$null
+    try { $sha=[Security.Cryptography.SHA256Cng]::new() } catch {}
     $request=[Console]::ReadLine()
     if (!$request) { exit 1 }
     $job=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request)) | ConvertFrom-Json
@@ -50,13 +54,13 @@ try {
     $files=@()
     $digests=@()
     try {
-        $sha=[Security.Cryptography.SHA256Cng]::new()
+        if ($null -eq $sha) { throw 'portable' }
         try {
             # Avoid a managed/native transition for every tiny stream read.
             $buffer=[byte[]]::new(1048576)
             foreach ($path in @($exe,$job.pack)) {
                 if (!$path) { continue }
-                $stream=[IO.File]::OpenRead($path)
+                $stream=[IO.FileStream]::new($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read,65536,[IO.FileOptions]::SequentialScan)
                 $files+=$stream
                 $sha.Initialize()
                 while (($count=$stream.Read($buffer,0,$buffer.Length)) -gt 0) {
@@ -125,7 +129,7 @@ try {
                 else { $p.Kill(); $p.WaitForExit(); $cancelled=$true; break }
             } catch { Record $reply @{error=$_.Exception.Message} }
         }
-        $wait=if ($isReady -or $startup.ElapsedMilliseconds -gt 15000) { 250 } else { 60 }
+        $wait=if ($isReady -or $startup.ElapsedMilliseconds -gt 15000) { 250 } elseif ($startup.ElapsedMilliseconds -lt 2000) { 20 } else { 60 }
         if ($p.WaitForExit($wait)) { break }
         $p.Refresh()
     }

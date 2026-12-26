@@ -56,6 +56,21 @@ func _run() -> void:
 	assert(FileAccess.get_sha256(path)==original)
 	for suffix: String in backups: assert(not FileAccess.file_exists(path+suffix))
 	print("PASS: menu removed four legacy backups before opening a career")
+	var slots: Array=saves.call("browser_slots")
+	assert(slots.size()==3 and saves.call("browser_latest_slot",slots)==1)
+	var current:=int(slots[0].modified)
+	slots[1]={"occupied":true,"modified":current+1,"unverified":true}
+	slots[2]={"occupied":true,"modified":current+2,"damaged":true}
+	assert(saves.call("browser_latest_slot",slots)==2)
+	slots[1].modified=current
+	assert(saves.call("browser_latest_slot",slots)==1)
+	assert(not saves.call("browser_slots")[1].occupied and FileAccess.get_sha256(path)==original)
+	var title_art:=root.get_node("TitleArt")
+	var stage: Texture2D=title_art.call("texture")
+	assert(stage!=null and stage==title_art.call("texture"))
+	var stage_ref: WeakRef=weakref(stage)
+	stage=null
+	print("PASS: shared title texture, independent slot snapshots, newest usable slot and stable ties")
 	var settings: Dictionary = menu.get("settings_values")
 	if settings != {"mode": 1, "resolution": 1, "vsync": false, "fps": 4, "volume": 35, "autosave_interval_minutes": 10}:
 		push_error("Malformed settings were not recovered: " + str(settings))
@@ -147,6 +162,7 @@ func _run() -> void:
 	assert(FileAccess.file_exists(path),"Menu boot must not remove saves.")
 	menu.queue_free()
 	await process_frame
+	assert(stage_ref.get_ref()==null,"The title autoload must release the backdrop after the menu closes")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings_path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(folder))

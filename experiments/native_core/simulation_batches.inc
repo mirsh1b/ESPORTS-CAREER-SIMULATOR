@@ -466,6 +466,94 @@ bool room_rosters(void* rows,int n,void* args,Result& out){
     out.push_back(1.);
     return true;
 }
+// MatchRatingV2 for one finished LIVE round. Read the actual ordered
+// events after the normal K/D, damage and KAS writes. No guesses from the
+// combat trace: assists, utility, economy, clutches and trades all count.
+// Return three round columns and ten cumulative ratings, or nothing on mismatch.
+bool live_board(void* board,int n,void* args,Result& out){
+    if(n!=10||length(args)!=5)return false;
+    auto events=array(array_at(args,1)),buys=array(array_at(args,2));
+    int64_t winner,rounds;
+    if(!events||length(events)>512||length(buys)!=10||
+       !number(array_at(args,3),winner)||winner<0||winner>1||
+       !number(array_at(args,4),rounds)||rounds<1||rounds>1000000)return false;
+    Key player("player"),weapon("weapon"),actor("actor"),target("target"),kind("type"),
+        trade("trade"),damage("damage"),kills("kills"),deaths("deaths"),kas("kas"),
+        impact("impact_points"),team("team_points"),objective("objective_points");
+    std::u32string name;
+    auto weapon_value=[&](Ptr raw)->int{
+        if(!text(raw,name))return -1;
+        if(name==U"RIFLE"||name==U"AWP")return 2;
+        return name==U"SMG"?1:name==U"PISTOL"?0:-1;
+    };
+    int weapons[10];
+    for(int i=0;i<10;++i){
+        auto row=dict(array_at(buys,i));
+        int64_t slot;
+        if(!number(player.get(row),slot)||slot!=i||
+           (weapons[i]=weapon_value(weapon.get(row)))<0)return false;
+    }
+    double points[30]={};
+    int alive[]={5,5},dead=0;
+    bool planted=false;
+    const int count=int(length(events));
+    for(int e=0;e<count;++e){
+        auto event=dict(array_at(events,e));
+        int64_t i,j;
+        if(!number(actor.get(event),i)||!number(target.get(event),j))return false;
+        if(i<0||i>=10||(dead&(1<<i)))continue;
+        if(!text(kind.get(event),name))return false;
+        const int side=i>=5,rival=1-side;
+        if(name==U"kill"){
+            if(j<0||j>=10||(dead&(1<<j))||int(j>=5)==side)return false;
+            const bool opening=dead==0;
+            double weight=1.;
+            if(opening)weight+=0.30;
+            auto traded=trade.get(event);
+            if(traded&&type(traded)!=BOOL)return false;
+            if(!faceit::flag_off(traded)){weight+=0.15;points[10+i]+=0.60;}
+            if(alive[side]==1&&alive[rival]>=2)weight+=0.30;
+            else if(alive[side]>=alive[rival]+3)weight*=0.85;
+            if(alive[side]+2<=alive[rival]&&!planted&&!opening)weight*=0.90;
+            auto raw=weapon.get(event);
+            const int gear=raw?weapon_value(raw):weapons[i];
+            if(gear<0)return false;
+            const int gap=gear-weapons[j];
+            if(gap>0)weight*=1.-0.125*gap;
+            else if(gap<0)weight*=1.+0.075*(-gap);
+            points[i]+=weight;
+            --alive[rival];dead|=1<<j;
+        }else if(name==U"assist"||name==U"grenade"||name==U"flash"){
+            if(j<0||j>=10||(dead&(1<<j))||int(j>=5)==side)continue;
+            double value=0.;
+            auto dealt=damage.get(event);
+            if(dealt&&!get_number(dealt,value))return false;
+            points[10+i]+=name==U"flash"?1.:std::clamp(value/55.,0.,1.);
+        }else if(name==U"plant"){
+            if(!planted)points[20+i]+=side==winner?0.50:0.35;
+            planted=true;
+        }else if(name==U"defuse"){
+            if(planted&&side==winner)points[20+i]+=1.;
+        }else if(name==U"clutch"){
+            if(side==winner)points[i]+=0.35;
+        }else if(name!=U"hit"&&name!=U"miss"&&name!=U"save")return false;
+    }
+    Key* fields[]={&kills,&deaths,&damage,&kas,&impact,&team,&objective};
+    double packet[71]={double(rounds)};
+    for(int i=0;i<10;++i){
+        auto row=dict(array_at(board,i));
+        for(int k=0;k<7;++k){
+            auto& v=packet[1+k*10+i];
+            if(!get_number(fields[k]->get(row),v)||v<0.)return false;
+            if(k>=4)v+=points[(k-4)*10+i];
+        }
+    }
+    out.resize(40);
+    std::copy(points,points+30,out.begin());
+    PackedOutput ratings{out.data()+30,10};
+    return rating_batch(packet,71,ratings)&&ratings.complete();
+}
+
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
@@ -481,6 +569,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==32)return clock_batch::dm_growth(rows,int(n),args,out);
     if(op==33)return overlap(rows,int(n),args,out);
     if(op==34)return room_rosters(rows,int(n),args,out);
+    if(op==35)return live_board(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);

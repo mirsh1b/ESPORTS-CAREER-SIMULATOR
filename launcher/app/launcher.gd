@@ -448,7 +448,7 @@ func _process(_delta: float) -> void:
 		details.tooltip_text=details.text+" · "+eta
 	if game_pid>0:
 		var now := Time.get_ticks_msec()
-		var poll_interval := 500 if _slow_launch() else 60
+		var poll_interval := 500 if _slow_launch() else (20 if now-launch_started_ms<2000 else 60)
 		if now-launch_poll_ms>=poll_interval and (not game_ready or launch_cancelled):
 			launch_poll_ms=now
 			_read_native_start()

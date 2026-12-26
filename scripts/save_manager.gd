@@ -628,11 +628,20 @@ func browser_slot_info(slot: int) -> Dictionary:
 func _has_unimported_legacy() -> bool:
 	return not FileAccess.file_exists(slot_directory.path_join(".legacy_imported")) and (FileAccess.file_exists(legacy_path) or FileAccess.file_exists(legacy_path+".tmp") or FileAccess.file_exists(legacy_path+".bak") or FileAccess.file_exists(legacy_path+".migration-older-tmp"))
 
-func browser_latest_slot() -> int:
+func browser_slots() -> Array:
+	var snapshots := []
+	for slot in range(1,SLOT_COUNT+1):
+		snapshots.append(browser_slot_info(slot))
+	return snapshots
+
+# Use the same view of the files for the Continue action and the slot cards.
+# Never retain a snapshot across visits or use it to authorize a load.
+func browser_latest_slot(snapshots: Array=[]) -> int:
 	var latest := 0
 	var modified := -1
+	if snapshots.size()!=SLOT_COUNT: snapshots=browser_slots()
 	for slot in range(1,SLOT_COUNT+1):
-		var info := browser_slot_info(slot)
+		var info: Dictionary=snapshots[slot-1]
 		if bool(info.get("occupied",false)) and not bool(info.get("damaged",false)) and int(info.get("modified",-1))>modified:
 			latest = slot
 			modified = int(info["modified"])

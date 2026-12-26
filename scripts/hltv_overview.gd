@@ -58,7 +58,11 @@ static func picture(parent:Control,tex:Texture2D)->void:
 		veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 static func photo(e:Dictionary)->Texture2D:
-	if e.tier=="T1":return preload("res://assets/ui/title_arena/stage.png")
+	if e.tier=="T1":
+		const STAGE:="res://assets/ui/title_arena/stage.png"
+		if ResourceLoader.exists(STAGE,"Texture2D"):
+			var stage:=ResourceLoader.load(STAGE,"Texture2D") as Texture2D
+			if stage!=null:return stage
 	return Art.map_art({"T2":"ANUBIS","T3":"NUKE","AM":"INFERNO"}.get(e.tier,"MIRAGE"))
 
 static func decorate(b:Button,icon:String,primary:bool=false)->void:

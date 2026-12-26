@@ -71,7 +71,7 @@ func _state() -> Dictionary:
 
 func _sort_index() -> int:
 	for i in SORT.size():
-		if SORT[i][0]==view_state.get("sort","rank") and (not board or SORT[i][0]!="elo"): return i
+		if SORT[i][0]==view_state.get("sort","rank"): return i
 	return 0
 
 func _queue_layout() -> void:
@@ -157,22 +157,24 @@ func _send(key: String,payload: Dictionary={}) -> void:
 
 func _current_nav() -> String:
 	if board: return "CLUBS"
-	return tier if tier in ["GENERATIONS","NEWS"] else "SCENE"
+	return tier if tier in ["GENERATIONS","NEWS"] else "CLUBS"
 
 func _nav(key: String) -> void:
-	if key!=_current_nav() or (key=="SCENE" and tier=="MIXES"): _send(key)
+	if key!=_current_nav() or (key=="CLUBS" and tier=="MIXES"): _send(key)
 
 func _navigation() -> void:
 	Nav.draw_nav(self,pad,width,_current_nav(),_nav)
 
 func _heading() -> void:
-	if tier in ["GENERATIONS","NEWS"]:
-		K.txt(self,"Новости" if tier=="NEWS" else "Поколения",pad,103,360,83,44,K.WHITE,true)
-		K.txt(self,"События про-сцены" if tier=="NEWS" else "Дебюты и завершение карьеры",pad+(231 if tier=="NEWS" else 315),113,520,65,21,K.MUTED)
-		var back:=K.btn(self,"К командам",pad+width-204,117,204,56,_send.bind("SCENE"),K.HIGH,K.LINE,10,K.SELECTED)
+	if tier in COMMUNITY:
+		var title_text:={"NEWS":"Новости","GENERATIONS":"Поколения","MIXES":"Миксы"}
+		var subtitle:={"NEWS":"События про-сцены","GENERATIONS":"Дебюты и завершение карьеры","MIXES":"Временные составы"}
+		K.txt(self,title_text[tier],pad,103,360,83,44,K.WHITE,true)
+		K.txt(self,subtitle[tier],pad+(315 if tier=="GENERATIONS" else 231),113,520,65,21,K.MUTED)
+		var back:=K.btn(self,"К рейтингу",pad+width-204,117,204,56,_send.bind("CLUBS"),K.HIGH,K.LINE,10,K.SELECTED)
 		back.name="HLTVBackToTeams"
 		K.icon(back,"prev",19,17,22,K.SKY)
-		K.txt(back,"К командам",52,0,142,56,19,K.WHITE,true)
+		K.txt(back,"К рейтингу",52,0,142,56,19,K.WHITE,true)
 		return
 	var title:="Рейтинг клубов" if board else "Команды"
 	var start:=530 if board else 310
@@ -283,7 +285,7 @@ func _filters() -> void:
 	sort_widget=OptionButton.new()
 	sort_widget.name="HLTVSceneSort"
 	for spec in SORT:
-		if not board or spec[0]!="elo": sort_widget.add_item(spec[1])
+		sort_widget.add_item(spec[1])
 	sort_widget.get_popup().set_item_tooltip(0,RANK_HELP)
 	sort_widget.fit_to_longest_item=false
 	sort_widget.add_theme_font_override("font",K.REG)
@@ -380,15 +382,17 @@ func _refresh(reset: bool=true) -> void:
 	var query:=str(state.get("query","")).to_lower().strip_edges()
 	var tag:=str(state.get("tier","")) if board else tier
 	var pool:Array=[]
+	_sort_key=str(SORT[_sort_index()][0])
 	for club in data.teams:
 		if not tag.is_empty() and tag!=ALL_TEAMS and club.tier!=tag: continue
 		if not query.is_empty() and not (str(club.name).to_lower().contains(query) or str(club.tag).to_lower().contains(query)):
-			if board or not club.lineup.any(func(player: Dictionary): return str(player.name).to_lower().contains(query)): continue
+			if data.has("roster"):data.roster.call(club)
+			if not club.lineup.any(func(player: Dictionary): return str(player.name).to_lower().contains(query)): continue
+		if _sort_key=="elo" and data.has("roster"):data.roster.call(club)
 		pool.append(club)
-	_sort_key=str(SORT[_sort_index()][0])
 	pool.sort_custom(_comes_first)
 	_filtered_count=pool.size()
-	var per:=Rules.RANK_PAGE if board else (Rules.CARD_PAGE if _cards() else Rules.PER_PAGE)
+	var per:=Rules.CARD_PAGE if _cards() else (Rules.RANK_PAGE if board else Rules.PER_PAGE)
 	var pages:=maxi(1,ceili(float(pool.size())/per))
 	var page:=clampi(int(state.get("page",0)),0,pages-1)
 	state["page"]=page

@@ -40,7 +40,7 @@ func window_click(win:Window,id:String)->bool:
 	var b:=await wait_node(win,id) as Button
 	if not check(is_instance_valid(b) and not b.disabled,"Нет экранной кнопки "+id):return false
 	var point:=b.get_global_rect().get_center()
-	var point_on_root:=point+Vector2(win.position)
+	var point_on_root:=point if win==root else point+Vector2(win.position)
 	# Push through the root: an embedded Window does not own the OS mouse.
 	var coord:=root.get_stretch_transform()*point_on_root
 	var physical:=Vector2(root.position)+coord
@@ -90,32 +90,7 @@ func _run()->void:
 	if not out.is_empty():
 		if not check(out.is_absolute_path() and not out.begins_with("res:") and not out.begins_with("user:"),"Нужна отдельная абсолютная папка кадров"):return
 		DirAccess.make_dir_recursive_absolute(out)
-	var saves:=root.get_node("SaveManager")
-	var folder:="user://heritage_qa_%d"%Time.get_ticks_usec()
-	saves.set("slot_directory",folder)
-	saves.set("legacy_path",folder.path_join("none.json"))
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
-	var f:=FileAccess.open(str(saves.call("slot_path",1)),FileAccess.WRITE)
-	if not check(f!=null,"Тестовый слот недоступен"):return
-	f.store_string(JSON.stringify({"player_name":"HeritageQA","day":100,"elo":1550}));f.close()
-	var menu:Control=load("res://scenes/menu.tscn").instantiate()
-	menu.set("settings_path",folder.path_join("settings.cfg"))
-	menu.set("preferences_path",folder.path_join("ui.cfg"))
-	root.add_child(menu);current_scene=menu
-	var deadline:=Time.get_ticks_msec()+90000
-	while not bool(menu.get("menu_boot_complete")) and Time.get_ticks_msec()<deadline:await process_frame
-	if not check(bool(menu.get("menu_boot_complete")),"Меню не готово"):return
-	menu.call("_open_slot",1)
-	deadline=Time.get_ticks_msec()+150000
-	while current_scene==menu and Time.get_ticks_msec()<deadline:await process_frame
-	game=current_scene as Control
-	if not check(is_instance_valid(game) and game!=menu and bool(game.get("startup_complete")),"Карьера не загружена"):return
-	game.call("_set_ui_preferences","ru",1.0,false,false)
-	root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1920,1080)
-	await frames()
-	var role:Window=game.get("role_choice_window")
-	if is_instance_valid(role):
-		if not await click(role,"PlayerRoleConfirm"):return
+	if not await boot_isolated():return
 	var career:Dictionary=game.get("career")
 	var state:=Cups.state(career)
 	# Only this disposable QA slot contains these sample records.
@@ -128,7 +103,7 @@ func _run()->void:
 	game.get("browser_shell").call("open_site","scene")
 	await frames()
 	if not out.is_empty():
-		await wait_node(game,"HLTVNav_CLUBS");await frames(8);await snap("teams-1920")
+		await wait_node(game,"HLTVNav_CLUBS");await frames(8);await snap("ranking-entry-1920")
 	if not await click(game,"HLTVNav_CLUBS"):return
 	board=await wait_node(game,"HLTVTeamsDirectory") as Ranking
 	if not check(board!=null,"Нет настоящего каталога HLTV"):return
@@ -275,5 +250,35 @@ func _run()->void:
 	state.archive=retained
 	if not check(var_to_bytes(state.archive)==archival_before and int(career.day)==day_before,"Нарушена неизменность исходного тестового архива"):return
 	print("PASS: Heritage ranking, filters, paging, reset, exact report/back, late focus, archive tiers and read-only archive; ", "actual pointer/keyboard and rendered pixels" if graphical else "headless button/mesh checks only")
+	var saves:=root.get_node("SaveManager")
 	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit()
 
+
+func boot_isolated()->bool:
+	var saves:=root.get_node("SaveManager")
+	var folder:="user://heritage_qa_%d"%Time.get_ticks_usec()
+	saves.set("slot_directory",folder)
+	saves.set("legacy_path",folder.path_join("none.json"))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	var f:=FileAccess.open(str(saves.call("slot_path",1)),FileAccess.WRITE)
+	if not check(f!=null,"Тестовый слот недоступен"):return false
+	f.store_string(JSON.stringify({"player_name":"HeritageQA","day":100,"elo":1550}));f.close()
+	var menu:Control=load("res://scenes/menu.tscn").instantiate()
+	menu.set("settings_path",folder.path_join("settings.cfg"))
+	menu.set("preferences_path",folder.path_join("ui.cfg"))
+	root.add_child(menu);current_scene=menu
+	var deadline:=Time.get_ticks_msec()+90000
+	while not bool(menu.get("menu_boot_complete")) and Time.get_ticks_msec()<deadline:await process_frame
+	if not check(bool(menu.get("menu_boot_complete")),"Меню не готово"):return false
+	menu.call("_open_slot",1)
+	deadline=Time.get_ticks_msec()+150000
+	while current_scene==menu and Time.get_ticks_msec()<deadline:await process_frame
+	game=current_scene as Control
+	if not check(is_instance_valid(game) and game!=menu and bool(game.get("startup_complete")),"Карьера не загружена"):return false
+	game.call("_set_ui_preferences","ru",1.0,false,false)
+	root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1920,1080)
+	await frames()
+	var role:Window=game.get("role_choice_window")
+	if is_instance_valid(role):
+		if not await click(role,"PlayerRoleConfirm"):return false
+	return true

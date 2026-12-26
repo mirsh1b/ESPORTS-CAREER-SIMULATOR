@@ -17,6 +17,7 @@ const Life = preload("res://scripts/living_world.gd")
 const Cups = preload("res://scripts/tournaments.gd")
 const Pro = preload("res://scripts/pro_career.gd")
 const Age = preload("res://scripts/player_age_ui.gd")
+const RankRoute=preload("res://scripts/hltv_teams/rank_route.gd")
 const TIERS := ["T3","T2","T1"]
 
 static func handles(ui,page_id: String) -> bool:
@@ -108,7 +109,7 @@ static func mount(ui,divisions: Array,rankings: Array) -> void:
 			# projection here; portraits, details and widgets stay page-budgeted.
 			if not ranking and (tier==t or all_teams): _lineup(ui,item)
 			teams.append(item)
-	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"cycle":int(cycle.get("played",0)),"cycle_length":Cups.Divisions.ROUNDS,"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
+	_mount_view(ui,tier,ranking,{"elo":int(ui.career.get("elo",650)),"tiers":thresholds,"teams":teams,"cycle":int(cycle.get("played",0)),"cycle_length":Cups.Divisions.ROUNDS,"roster":func(club:Dictionary):_lineup(ui,club),"prepare":_prepare.bind(ui,periods),"meetings":_meetings.bind(ui),"hint":_profile_hint.bind(ui),"motion":bool(ui.animate_pages)})
 
 static func _person(id: String,ui) -> Dictionary:
 	var profile:=World.profile(ui.career,id)
@@ -190,14 +191,15 @@ static func _profile_hint(b: Button,p: Dictionary,ui) -> void:
 
 static func _route(key: String,payload: Dictionary,ui) -> void:
 	if ui.match_busy or ui.activity_busy or ui.role_selecting or ui.room_open or ui.dm_waiting: return
-	if key in ["T3","T2","T1",Page.ALL_TEAMS,"MIXES","NEWS","GENERATIONS","SCENE"]:
-		var target:=key
-		if key=="SCENE":
-			target=str(ui.get_meta("hltv_last_tier","T3"))
-			if ui.section_preferences.get("PRO_SCENE","") in ["GENERATIONS","NEWS"]:
-				target=str(ui.get_meta("hltv_last_team_tab",target))
-			if target not in TIERS and target!="MIXES" and target!=Page.ALL_TEAMS: target="T3"
-		ui.section_preferences["PRO_SCENE"]=target
+	if key in TIERS or key in [Page.ALL_TEAMS,"SCENE"]:
+		if key!="SCENE":RankRoute.set_tier(ui,key)
+		ui._open_career_page("CLUBS")
+		return
+	if key=="RANK_FILTER":
+		if is_instance_valid(ui.browser_shell):ui.browser_shell.observe()
+		return
+	if key in Page.COMMUNITY:
+		ui.section_preferences["PRO_SCENE"]=key
 		ui._open_career_page("SCENE")
 		return
 	match key:

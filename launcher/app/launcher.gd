@@ -24,6 +24,25 @@ func _init() -> void:
 	add_child(install_controller, false, Node.INTERNAL_MODE_BACK)
 	add_child(incremental_controller, false, Node.INTERNAL_MODE_BACK)
 
+const Boot=preload("res://launcher_boot.gd")
+var _early_play := false
+
+# Only paint the static home page during a remembered Windows login.
+# Failure discards the entire view, including any queued Play request.
+func _restore_home(boot: Boot, expected: String) -> String:
+	launcher_home=HomeScene.instantiate() as LauncherHome
+	add_child(launcher_home)
+	launcher_home.show_sign_in(expected)
+	var account:=await boot.finish()
+	if account in Auth.ACCOUNTS and account==expected:
+		_early_play=launcher_home.finish_sign_in()
+		return account
+	boot.retire()
+	remove_child(launcher_home)
+	launcher_home.queue_free()
+	launcher_home=null
+	return ""
+
 func _ready() -> void:
 	OS.set_environment("NR_CUDA_MODE", "off")
 	var args := OS.get_cmdline_user_args()
@@ -38,11 +57,19 @@ func _ready() -> void:
 	account_release_info=ReleaseInfo.new()
 	add_child(account_release_info)
 	account_release_info.main_checked.connect(_refresh_stable_available)
-	var login_screen := Login.new()
-	preauth_login_screen=login_screen
-	login_screen.release_info=account_release_info
-	add_child(login_screen)
-	login_screen.manual_update_requested.connect(_manual_preauth_update)
+	var boot:=get_node_or_null("/root/LauncherBoot") as Boot
+	var expected:="" if boot==null else boot.expected
+	var account:="" if expected.is_empty() else await _restore_home(boot,expected)
+	var login_screen: Login
+	if account.is_empty():
+		login_screen=Login.new()
+		preauth_login_screen=login_screen
+		login_screen.release_info=account_release_info
+		add_child(login_screen)
+		login_screen.manual_update_requested.connect(_manual_preauth_update)
+		if not expected.is_empty():
+			login_screen.restore_attempted=true
+			login_screen._restore_failed()
 	if not OS.has_environment("NR_LAUNCHER_TEST") and not "--preview" in args and DisplayServer.get_name()!="headless":
 		account_release_info.start_live()
 	# A replacement launcher acknowledges its own boot independently of account
@@ -68,7 +95,6 @@ func _ready() -> void:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("user://login-preview.png")
-	var account := ""
 	if editor_fixture or editor_preview:
 		account="demon2"
 	elif DisplayServer.get_name()=="headless" and OS.has_environment("NR_LAUNCHER_TEST") and "--play-installed" in args and OS.has_environment("NR_LAUNCHER_LOGIN_PASSWORD"):
@@ -93,17 +119,17 @@ func _ready() -> void:
 		else:
 			login_screen.set_launcher_status("Автообновление доступно в Windows EXE")
 		account=await login_screen.authenticated
-		# Only the real credential check or a DPAPI restore with re-verification
-		# reaches this signal; editor previews and headless shortcuts do not.
-		_practice_login = account=="demon2" and not OS.has_feature("editor") and not OS.has_environment("NR_LAUNCHER_TEST") and DisplayServer.get_name()!="headless" and "--preview" not in args
 		preauth_open=false
 		if is_instance_valid(preauth_timer): preauth_timer.stop()
 	if not account in Auth.ACCOUNTS: return
-	var remember_failed:=login_screen.remember_failed
+	_practice_login = account=="demon2" and not OS.has_feature("editor") and not OS.has_environment("NR_LAUNCHER_TEST") and DisplayServer.get_name()!="headless" and "--preview" not in args
+	var remember_failed:=false
 	if is_instance_valid(preauth_timer): preauth_timer.queue_free()
-	preauth_login_screen=null
-	remove_child(login_screen)
-	login_screen.queue_free()
+	if is_instance_valid(login_screen):
+		remember_failed=login_screen.remember_failed
+		preauth_login_screen=null
+		remove_child(login_screen)
+		login_screen.queue_free()
 	U.active_account=account
 	get_window().title=U.PRODUCT_NAME+" — "+account+" · "+_self_product_version()
 	if account in ["artem666","soul"]:
@@ -149,6 +175,9 @@ func _ready() -> void:
 	if "--play-installed" in args:
 		await get_tree().process_frame
 		play.pressed.emit()
+	elif _early_play:
+		_early_play=false
+		if not play.disabled: play.pressed.emit()
 	if finishing_probe:
 		while preauth_busy: await get_tree().process_frame
 		checking_remote=false
@@ -192,7 +221,9 @@ func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
 	var practice_pid: int = OS.get_process_id() if _practice_login and U.active_account=="demon2" else 0
 	var compatibility := _use_opengl()
 	log_download("Графика игры: "+("OpenGL" if compatibility else "по умолчанию"))
-	return Callable(WindowsGameProcess,"prepare_launch").bind(manifest,ProjectSettings.globalize_path(GAME_LOG),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility)
+	var boot:=get_node_or_null("/root/LauncherBoot") as Boot
+	var standby:={} if boot==null or launch_session.is_empty() else boot.claim()
+	return Callable(WindowsGameProcess,"prepare_launch").bind(manifest,ProjectSettings.globalize_path(GAME_LOG),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility,standby)
 
 func _start_game(prepared: Dictionary) -> int:
 	var pid := WindowsGameProcess.start(prepared["process"])
@@ -448,7 +479,8 @@ func _process(_delta: float) -> void:
 				launch_session=""
 			# Do not query an already reaped Unix child after explicit cancellation.
 			var failure := str(end_record.get("error",""))
-			var code := int(end_record.get("code",-1 if supervised else 0))
+			var exit_value: Variant=end_record.get("code")
+			var code := int(exit_value) if exit_value is int or exit_value is float else (-1 if supervised else 0)
 			if supervised:
 				if end_record.is_empty(): failure="Посредник завершился без отчёта о процессе игры"
 				if not failure.is_empty() or not end_record.has("code"): code=-1

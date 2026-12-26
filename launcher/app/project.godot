@@ -11,6 +11,8 @@ boot_splash/show_image=false
 boot_splash/bg_color=Color(0.035, 0.055, 0.098, 1)
 config/icon="res://ftl-icon.svg"
 config/windows_native_icon="res://ftl-icon.ico"
+[autoload]
+LauncherBoot="res://launcher_boot.gd"
 [launcher]
 product_edition="Final Beta"
 [display]

@@ -53,6 +53,40 @@ func _ready() -> void:
 	set_active_tab(0)
 	for b in _buttons: _align_button(b)
 
+# Static presentation only. The launcher binds its real controller actions
+# after authentication. Keep the same Play node across the transition.
+var play_requested := false
+
+func show_sign_in(account: String) -> void:
+	for button in _buttons: button.disabled=true
+	refs.ActiveAccount.text=account
+	refs.Avatar.text=account.left(1).to_upper()
+	refs.LauncherEdition.text=str(ProjectSettings.get_setting("launcher/product_edition","Final Beta")).to_upper()
+	refs.Status.text="Вход в аккаунт…"
+	refs.Details.text="Можно нажать «Играть» уже сейчас"
+	refs.Connection.text="Проверяем сохранённый вход"
+	_state_dot.get_theme_stylebox("panel").bg_color=BLUE
+	set_indicator("Вход в аккаунт",BLUE,"clock")
+	refs.Play.text="ИГРАТЬ"
+	refs.Play.disabled=false
+	refs.Play.pressed.connect(_queue_play)
+	layout_actions(false,false,"refresh",false)
+	refs.Play.grab_focus()
+
+func _queue_play() -> void:
+	play_requested=true
+	refs.Play.disabled=true
+	refs.Play.text="ЗАПУСК…"
+	refs.Details.text="Запустим игру сразу после проверки входа"
+	_align_button(refs.Play)
+
+func finish_sign_in() -> bool:
+	refs.Play.pressed.disconnect(_queue_play)
+	for button in _buttons: button.disabled=false
+	var requested:=play_requested
+	play_requested=false
+	return requested
+
 func _skin(bg: Color, stroke: Color = CLEAR, radius: int = 0, border_width: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg

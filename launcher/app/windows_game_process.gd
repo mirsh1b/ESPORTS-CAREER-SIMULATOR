@@ -4,25 +4,13 @@ const U = preload("res://updater.gd")
 # Godot's Windows process map only tracks children created by OS.create_process.
 # Keep a native PowerShell supervisor alive until its exact game process exits.
 # Never use the unregistered game's PID with OS.is_process_running().
-static func literal(value: String) -> String:
-	return "'"+value.replace("'","''")+"'"
-
-static func command(path: String,log_path: String,standalone: bool,headless: bool,session: String,practice_pid: int=0,compatibility: bool=false,pack_path: String="") -> String:
-	# Native Windows paths also avoid ambiguity in Win32 argument parsing.
-	var native_path := path.replace("/", "\\")
-	var native_log := log_path.replace("/", "\\")
-	var args := '--log-file "'+native_log+'"'
-	if not standalone:
-		var pack := pack_path if not pack_path.is_empty() else path.get_basename()+".pck"
-		args+=' --main-pack "'+pack.replace("/", "\\")+'"'
-	if headless: args+=" --headless --max-fps 60"
-	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"
-	var prefix := "$ErrorActionPreference='Stop'; $state="+literal(session+".started")+"; $end="+literal(session+".ended")+"; $cancel="+literal(session+".cancel")+"; $reply="+literal(session+".reply")+"; $log="+literal(native_log)+"; $readyFile="+literal(session+".ready")+"; $health="+literal(session+".health")+"; $stdout="+literal(session+".stdout")+"; $stderr="+literal(session+".stderr")+"; $headless="+("$true" if headless else "$false")+"; "
-	# Explicit per-child mode. Never inherit auto-CUDA in the CPU selection.
-	prefix += "$env:NR_CUDA_MODE="+literal("off")+"; "
-	var offer: bool = practice_pid>0 and not headless
-	prefix += "$env:FTL_DM_ONCE=$null; "
+# Static source only. A warm supervisor knows no installation, account,
+# command line or launch options. Its first stdin message is data, never code.
+static func supervisor_script() -> String:
 	var script := """
+$ErrorActionPreference='Stop'
+$env:NR_CUDA_MODE='off'
+$env:FTL_DM_ONCE=$null
 function Record($file,$value) {
     try { [IO.File]::WriteAllText($file,($value | ConvertTo-Json -Compress),[Text.UTF8Encoding]::new($false)) } catch {}
 }
@@ -40,16 +28,51 @@ function FreshText($file,$since) {
     return ''
 }
 try {
-    $exe=%s
-    $working=%s
-    $arguments=%s
-    $processName=[IO.Path]::GetFileNameWithoutExtension($exe)
-    $legacyHealth=Join-Path $env:APPDATA 'Godot/app_userdata/NEXT ROUND/logs/startup-health.txt'
-    $currentHealth=Join-Path $env:APPDATA 'Godot/app_userdata/From FACEIT to Legend/logs/startup-health.txt'
-    # Startup overlaps the launcher hash pass. EOF, an invalid file, or
-    # closing the launcher before approval must never start the game.
+    $request=[Console]::ReadLine()
+    if (!$request) { exit 1 }
+    $job=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($request)) | ConvertFrom-Json
+    $exe=$job.exe
+    $working=[IO.Path]::GetDirectoryName($exe)
+    $log=$job.log
+    $arguments=$job.arguments
+    $headless=$job.headless
+    $env:ECS_APARTMENTS=if ($job.apartments) { '1' } else { '0' }
+    $state=$job.session+'.started'
+    $end=$job.session+'.ended'
+    $cancel=$job.session+'.cancel'
+    $reply=$job.session+'.reply'
+    $readyFile=$job.session+'.ready'
+    $health=$job.session+'.health'
+    $stdout=$job.session+'.stdout'
+    $stderr=$job.session+'.stderr'
+    # Report the full SHA-256 of every launch input to the launcher. Keep
+    # read-only sharing until process creation, including the approval wait.
+    $files=@()
+    $digests=@()
+    try {
+        $sha=[Security.Cryptography.SHA256Cng]::new()
+        try {
+            # Avoid a managed/native transition for every tiny stream read.
+            $buffer=[byte[]]::new(1048576)
+            foreach ($path in @($exe,$job.pack)) {
+                if (!$path) { continue }
+                $stream=[IO.File]::OpenRead($path)
+                $files+=$stream
+                $sha.Initialize()
+                while (($count=$stream.Read($buffer,0,$buffer.Length)) -gt 0) {
+                    $null=$sha.TransformBlock($buffer,0,$count,$null,0)
+                }
+                $null=$sha.TransformFinalBlock($buffer,0,0)
+                $digests+=[BitConverter]::ToString($sha.Hash).Replace('-','').ToLowerInvariant()
+            }
+        } finally { $sha.Dispose() }
+        [Console]::WriteLine('sha256|'+($digests -join '|'))
+    } catch { [Console]::WriteLine('portable') }
     if ([Console]::ReadLine() -cne 'verified') { exit 1 }
-    $exclusive=@(Get-Process -Name $processName -ErrorAction SilentlyContinue).Count -eq 0
+    $processName=[IO.Path]::GetFileNameWithoutExtension($exe)
+    $legacyHealth=[IO.Path]::Combine($env:APPDATA,'Godot/app_userdata/NEXT ROUND/logs/startup-health.txt')
+    $currentHealth=[IO.Path]::Combine($env:APPDATA,'Godot/app_userdata/From FACEIT to Legend/logs/startup-health.txt')
+    $exclusive=[Diagnostics.Process]::GetProcessesByName($processName).Length -eq 0
     $env:NR_GAME_STARTUP_REPORT=$health
     $since=[DateTime]::UtcNow
     $params=@{FilePath=$exe;WorkingDirectory=$working;ArgumentList=$arguments;PassThru=$true}
@@ -59,10 +82,17 @@ try {
         $params.RedirectStandardOutput=$stdout
         $params.RedirectStandardError=$stderr
     } else { $params.WindowStyle='Normal' }
-    %s
+    if ($job.practice -and !$headless) {
+        %s
+    }
     $p=Start-Process @params
+    # Retain the native handle before a short-lived child exits on Windows PowerShell.
+    try { $null=$p.Handle } catch {}
+    foreach ($file in $files) { $file.Dispose() }
     Record $state @{pid=$p.Id}
-    %s
+    if ($job.practice -and !$headless) {
+        %s
+    }
     $cancelled=$false
     $isReady=$false
     $startup=[Diagnostics.Stopwatch]::StartNew()
@@ -81,7 +111,7 @@ try {
                     elseif ((FreshText $currentHealth $since).Contains('Stage: Menu ready')) { $source='current-health' }
                     elseif ((FreshText $legacyHealth $since).Contains('Stage: Menu ready')) { $source='legacy-health' }
                     if ($source) {
-                        $active=@(Get-Process -Name $processName -ErrorAction SilentlyContinue)
+                        $active=[Diagnostics.Process]::GetProcessesByName($processName)
                         if ($active.Count -ne 1 -or $active[0].Id -ne $p.Id) { $source='' }
                     }
                 }
@@ -107,32 +137,72 @@ try {
     exit 1
 }
 """
-	return prefix + (script % [literal(native_path),literal(native_path.get_base_dir().replace("/", "\\")),literal(args),
-		Practice.prepare(practice_pid) if offer else "",Practice.ISSUE if offer else "",Practice.RETIRE if offer else ""])
+	return script % [Practice.prepare(OS.get_process_id()),Practice.ISSUE,Practice.RETIRE]
 
-static func _prepare(paths: Dictionary,log_path: String,headless: bool,session: String,practice_pid: int,compatibility: bool) -> Dictionary:
+static func warm() -> Dictionary:
 	var shell := OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
 	if not FileAccess.file_exists(shell): return {}
-	if DirAccess.make_dir_recursive_absolute(session.get_base_dir())!=OK: return {}
-	var probe := FileAccess.open(session+".probe",FileAccess.WRITE)
-	if probe==null: return {}
-	probe.close()
-	DirAccess.remove_absolute(session+".probe")
-	var path: String=paths["NextRound.exe"]
-	var pack: String=paths.get("NextRound.pck","")
-	var encoded := Marshalls.raw_to_base64(command(path,log_path,pack.is_empty(),headless,session,practice_pid,compatibility,pack).to_utf16_buffer())
-	# A long native path must not make an otherwise valid launch fail.
-	if practice_pid>0 and encoded.length()>30000:
-		encoded=Marshalls.raw_to_base64(command(path,log_path,pack.is_empty(),headless,session,0,compatibility,pack).to_utf16_buffer())
+	var encoded:=Marshalls.raw_to_base64(supervisor_script().to_utf16_buffer())
 	return OS.execute_with_pipe(shell,PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-EncodedCommand",encoded]),false)
 
-# Worker only. The supervisor can load PowerShell in parallel with SHA-256,
-# but it cannot create a child until the main thread approves this exact path.
-static func prepare_launch(manifest: Dictionary, log_path: String, headless: bool, session: String, practice_pid: int, compatibility: bool) -> Dictionary:
-	var paths := U.launch_paths(manifest)
-	if paths.is_empty(): return {"verdict":"missing"}
-	var process := {} if session.is_empty() else _prepare(paths,log_path,headless,session,practice_pid,compatibility)
-	if not U.launch_hashes_match(manifest,paths):
+static func command(path: String,log_path: String,standalone: bool,headless: bool,session: String,practice_pid: int=0,compatibility: bool=false,pack_path: String="") -> Dictionary:
+	var native_log:=log_path.replace("/", "\\")
+	var args:='--log-file "'+native_log+'"'
+	var pack:=""
+	if not standalone:
+		pack=(pack_path if not pack_path.is_empty() else path.get_basename()+".pck").replace("/", "\\")
+		args+=' --main-pack "'+pack+'"'
+	if headless: args+=" --headless --max-fps 60"
+	elif compatibility: args+=" --rendering-method gl_compatibility --rendering-driver opengl3"
+	return {"exe":path.replace("/","\\"),"pack":pack,"log":native_log,"arguments":args,
+		"headless":headless,"practice":practice_pid==OS.get_process_id() and not headless,
+		"session":session,"apartments":OS.get_environment("ECS_APARTMENTS")=="1"}
+
+static func _check(process: Dictionary, request: Dictionary) -> String:
+	var pipe: FileAccess=process.get("stdio")
+	var pid:=int(process.get("pid",-1))
+	if pipe==null or pid<=0 or not OS.is_process_running(pid): return ""
+	if not pipe.store_line(Marshalls.raw_to_base64(JSON.stringify(request).to_utf8_buffer())): return ""
+	var data:=PackedByteArray()
+	var until:=Time.get_ticks_msec()+30000
+	while Time.get_ticks_msec()<until and OS.is_process_running(pid):
+		var count:=pipe.get_length()
+		if count>0:
+			if count+data.size()>160: return ""
+			data.append_array(pipe.get_buffer(count))
+			if data.has(10): return data.get_string_from_ascii().strip_edges()
+		OS.delay_msec(5)
+	return ""
+
+# Only the caller supplies the approved manifest. No hash is reused across
+# clicks. A failed native provider falls back to the full portable check.
+static func prepare_launch(manifest: Dictionary, log_path: String, headless: bool, session: String, practice_pid: int, compatibility: bool, standby: Dictionary={}) -> Dictionary:
+	var paths:=U.launch_paths(manifest)
+	if paths.is_empty():
+		discard(standby)
+		return {"verdict":"missing"}
+	var process: Dictionary={}
+	var reply:=""
+	if not session.is_empty() and DirAccess.make_dir_recursive_absolute(session.get_base_dir())==OK:
+		var probe:=FileAccess.open(session+".probe",FileAccess.WRITE)
+		if probe!=null:
+			probe.close()
+			DirAccess.remove_absolute(session+".probe")
+			process=warm() if standby.is_empty() else standby
+			var pack: String=paths.get("NextRound.pck","")
+			reply=_check(process,command(paths["NextRound.exe"],log_path,pack.is_empty(),headless,session,practice_pid,compatibility,pack))
+	if reply.is_empty():
+		discard(standby if process.is_empty() else process)
+		process={}
+	var accepted:=false
+	if reply in ["","portable"]:
+		accepted=U.launch_hashes_match(manifest,paths)
+	else:
+		var expected:="sha256"
+		for name in U.FILES:
+			if paths.has(name): expected+="|"+str(manifest["files"][name]["sha256"])
+		accepted=reply==expected
+	if not accepted:
 		discard(process)
 		return {"verdict":"corrupt"}
 	return {"verdict":"ok","path":paths["NextRound.exe"],"process":process}

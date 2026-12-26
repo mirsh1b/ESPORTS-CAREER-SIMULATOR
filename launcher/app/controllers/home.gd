@@ -11,8 +11,9 @@ func _init(parent_scene: State) -> void:
 func build() -> void:
 	# Presentation is shared with the approved scene. Keep work, permissions
 	# and all update / account decisions in the existing launcher controller.
-	scene.launcher_home = State.HomeScene.instantiate() as State.LauncherHome
-	scene.add_child(scene.launcher_home)
+	if not is_instance_valid(scene.launcher_home):
+		scene.launcher_home = State.HomeScene.instantiate() as State.LauncherHome
+		scene.add_child(scene.launcher_home)
 	var ui := scene.launcher_home.refs
 	scene.nav = scene.launcher_home.nav
 	for i in range(scene.nav.size()):

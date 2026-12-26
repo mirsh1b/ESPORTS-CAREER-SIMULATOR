@@ -227,11 +227,41 @@ func dm_growth() -> void:
 		var reference: Dictionary=rows[i].duplicate(true)
 		var prior: int=Batch.receipts[Batch.DM_GROWTH]
 		var weapon: String=["AK-47","AWP","M4A1-S"][i%3]
+		# Reference includes the old eager diary sample before credit is applied.
+		DM.Attributes.ensure(reference)
 		DM._npc_load(reference,weapon,"BALANCED",5,15,5+i)
 		DM._npc_load(rows[i],weapon,"BALANCED",5,15,5+i,loads,14*i)
 		check(var_to_bytes(reference)==var_to_bytes(rows[i]),"DM growth, condition and diary "+str(i))
 		var eligible:=i not in [7,8] and i%7 in [0,1,3,4]
 		check(Batch.receipts[Batch.DM_GROWTH]==prior+int(eligible),"DM growth route "+str(i))
+
+func practice_diaries() -> void:
+	for i in 5:
+		var p:={"id":"npc_%04d"%(201+i),"skill":51.5,"career_life":{}}
+		var data:=DM.Attributes.ensure(p)
+		var form:=Activity.Form.ensure(p)
+		data.attribute_caps.aim=float(data.attributes.aim)+0.0001
+		if i==0: data.erase("history_version")
+		if i==1:
+			DM.Attributes.progress_state(data,5)["used"]=5.60
+			data.history_v1=[]
+		if i==2: form.injury={"start":4,"leave_until":5,"end":10,"severity":1,"kind":"HAND_INJURY","power":9.0}
+		if i==3: p.adaptive_training={"plan":{"focus":"OPENING","start":4,"until":6}}
+		var ref:=p.duplicate(true)
+		var prior:=DM.Attributes.ensure(ref)
+		DM.Attributes._player_growth(ref,prior,"AIM_DUEL",["aim","spray","crosshair"],0.0,1.0,5)
+		DM.Attributes.AdaptiveTraining.practice(ref,5,15)
+		ref.skill=DM.Attributes.overall(prior)
+		DM.Attributes.practice_aim(p,"RIFLE",5)
+		check(var_to_bytes(ref)==var_to_bytes(p),"AIM eager diary "+str(i))
+		var style:=DM.Arrivals._admission_style(p,"AK-47",5,{})
+		Activity.recover_break(p,5,900)
+		var normalized: Variant=DM.Arrivals._admission_data(p,"AK-47",5)
+		if i==3: check(normalized==null,"Opening skips style normalization")
+		ref=p.duplicate(true)
+		var old_row:=DM.row(ref,"AK-47",style)
+		var entry:=DM.HabitsModule.row(p,"AK-47",style,normalized)
+		check(var_to_bytes([old_row,ref])==var_to_bytes([entry,p]),"DM admission "+str(i))
 
 func dm_publication() -> void:
 	for archived in [false,true]:
@@ -325,6 +355,14 @@ func large_band() -> void:
 		var remaining:=rows.filter(func(p): return p.id!=anchor.id)
 		for radius in [0,50,175,500,999999]:
 			check(index.pool(anchor,radius,0)==Queue.compatible_pool(entries,remaining,anchor.elo,radius,1140),"Elo and ID tie order "+str([i,radius]))
+		var since: int=entries[anchor.id].since
+		var radius_now:=Band.Policy.radius_at(float(anchor.elo),since,1140)
+		check(index.too_few({"fixed":[anchor],"since":since},rows,entries,1140)==(Queue.compatible_pool(entries,remaining,anchor.elo,radius_now,1140).size()<9),"exact upper bound before consumption")
+	rows[0].elo=9000
+	index=Band.prepare(rows,entries,1140,World.Accounts.owner_id)
+	var search:={"fixed":[rows[0]],"since":1100}
+	check(index!=null and index.too_few(search,rows,entries,1140),"isolated solo anchor cannot fill ten slots")
+	check(index!=null and not index.too_few(search,rows,entries,1141),"stale proof cannot reject a search")
 
 func queue_and_retention() -> void:
 	var entries:={"a":{"since":15,"until":99},"b":{"since":14,"until":15},"c":{"since":16,"until":20},"d":{"since":0,"until":15},"e":{"since":12,"until":65}}
@@ -424,6 +462,7 @@ func _run() -> void:
 	club_arrivals()
 	payouts()
 	dm_growth()
+	practice_diaries()
 	dm_publication()
 	career_packets()
 	forecast_and_slots()

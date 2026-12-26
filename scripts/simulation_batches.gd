@@ -3,7 +3,7 @@ extends RefCounted
 # A missing or older payload always takes the reference path.
 const CORE := &"NRNativeCoreV1"
 const METHOD := &"simulation_batch_v1"
-enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS, ONLINE, ASSEMBLE, ARRIVALS, RANKED_CLOCK, DM_INTEREST, SAME_ROOMS, DM_HOUR, VOLUNTEERS, DM_ROUTE, DUELS, NEIGHBOURS, PROFILES, PROGRESS, DM_LOAD, DM_RETAIN, QUEUE_PRUNE, QUEUE_SLOTS, DM_DEPARTURE, DM_GROWTH, ENCOUNTER_OVERLAP }
+enum { MATCH, QUEUE, ROUTES, PARTITION, ATTENTION, ADMISSION, STEER, COLLISION, OWNERS, PREPARE, SETTLE, DRAWS, INTEREST, FACEIT_TOTALS, ONLINE, ASSEMBLE, ARRIVALS, RANKED_CLOCK, DM_INTEREST, SAME_ROOMS, DM_HOUR, VOLUNTEERS, DM_ROUTE, DUELS, NEIGHBOURS, PROFILES, PROGRESS, DM_LOAD, DM_RETAIN, QUEUE_PRUNE, QUEUE_SLOTS, DM_DEPARTURE, DM_GROWTH, ENCOUNTER_OVERLAP, ROOM_ROSTERS }
 static var available := ClassDB.class_exists(CORE) and ClassDB.class_has_method(CORE,METHOD)
 static var enabled := available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 static var world := false
@@ -11,7 +11,7 @@ static var trace := false
 static var receipts := _empty_receipts()
 static func _empty_receipts() -> Array[int]:
 	var counters: Array[int]=[]
-	counters.resize(ENCOUNTER_OVERLAP+1)
+	counters.resize(ROOM_ROSTERS+1)
 	return counters
 
 static var clock_batches:=OS.get_environment("NR_MAX_DISPATCH")!="0"

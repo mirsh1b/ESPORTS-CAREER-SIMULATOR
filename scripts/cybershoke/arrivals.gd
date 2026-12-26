@@ -255,13 +255,22 @@ static func _admission_weapon(p: Dictionary,day: int,at: int,drill: Dictionary) 
 	if day>=1 and at>=0 and drill.has("weapon"): return str(drill["weapon"])
 	return str(drill.get("weapon",HabitsModule.npc_weapon(p,day,at)))
 
+static func _style_uses_attributes(p: Dictionary,weapon: String,day: int) -> bool:
+	return TrainingPlan.current(p,day).get("focus","")!="OPENING" or not "TAP" in _styles_read(weapon)
+
+static func _admission_data(p: Dictionary,weapon: String,day: int) -> Variant:
+	if p.has("day") or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return null
+	var data: Variant=p.get("development")
+	if not data is Dictionary or not data.get("age_day") is int or not _style_uses_attributes(p,weapon,day): return null
+	return data if Attributes._can_skip_age_numeric(p,data,data.age_day) else null
+
 static func _admission_style(p: Dictionary,weapon: String,day: int,drill: Dictionary) -> String:
 	if not drill.has("style"): return HabitsModule.npc_style(p,weapon,day)
 	# Dictionary.get's old eager npc_style() had a real migration side
 	# effect, except when an opening plan selected TAP before looking up
 	# mechanics. Preserve exactly that normalization; only omit the
 	# automatic scoring of options discarded by this explicit drill.
-	if TrainingPlan.current(p,day).get("focus","")!="OPENING" or not "TAP" in _styles_read(weapon):
+	if _style_uses_attributes(p,weapon,day):
 		Attributes.ensure(p)
 	return str(drill["style"])
 

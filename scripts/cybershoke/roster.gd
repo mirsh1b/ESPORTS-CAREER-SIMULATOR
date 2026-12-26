@@ -24,7 +24,10 @@ static func _admit_row(c: Dictionary,p: Dictionary,at: int,day: int,minute: int,
 	var selected_style := Arrivals._admission_style(p,w,day,drill)
 	if not selected_style in _styles_read(w): selected_style="BALANCED"
 	Activity.recover_break(p,day,minute)
-	var entry := HabitsModule.row(p,w,selected_style)
+	# Only reuse a completed normalization in this synchronous admission.
+	# OPENING/TAP can bypass it. Recovery changes form, which row still reads.
+	var data: Variant=Arrivals._admission_data(p,w,day)
+	var entry := HabitsModule.row(p,w,selected_style,data)
 	entry["joined_at"] = at
 	entry["departure_bucket"] = departure
 	entry["training_focus"] = str(TrainingPlan.current(p,day).get("focus",""))

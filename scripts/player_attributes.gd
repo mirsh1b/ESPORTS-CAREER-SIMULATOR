@@ -115,10 +115,13 @@ static func train_npc(profile: Dictionary, role: String, intensity: float, activ
 	return credit
 
 static func practice_aim(profile: Dictionary, mode: String, activity_day: int = -2147483648) -> void:
-	var data := Age.ensure(profile)
+	# Age.ensure still creates or migrates legacy diaries before the ledger.
+	# For a current diary, publish the final sample even at zero credit.
+	var data := Age.ensure(profile,"",true,true)
 	var keys: Array = {"RIFLE": ["aim", "spray", "crosshair"], "PISTOL": ["aim", "movement", "reaction"], "AWP": ["aim", "reaction", "crosshair"]}.get(mode, ["aim"])
 	var day := int(data["age_day"]) if activity_day == -2147483648 else activity_day
-	Growth._player_growth(profile, data, "AIM_DUEL", keys, 0.0,1.0,day)
+	Growth._player_growth(profile, data, "AIM_DUEL", keys, 0.0,1.0,day,1.0,true)
+	Age.record_history(profile)
 	if not bool(data["is_player"]):
 		AdaptiveTraining.practice(profile,day,15)
 	profile["skill"] = overall(data)

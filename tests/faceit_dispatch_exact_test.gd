@@ -70,6 +70,43 @@ func presence() -> void:
 		check(Queue._online_batch(rows,0,day,1270,probe).slice(0,4)==PackedFloat64Array([-1,-1,-1,-1]),"live restrictions")
 	check(resolved>5000,"coverage")
 
+func club_presence() -> void:
+	Activity._load_clubs()
+	var online:=0
+	var blocked:=0
+	for day in [1,2,6]:
+		var c:={"day":day,"clock_faceit_v2":true,"living_world":{"personal_clock_day":day}}
+		var rows: Array=[]
+		var slots: Dictionary={}
+		for i in 36:
+			var tier: String=["T1","T2","T3"][i%3]
+			var p:={"id":"npc_%04d"%(100+i),"career_life":{"club":Activity.division_tags[tier][0]},"life_rhythm_v2":{"day":day,"event":{}}}
+			if i%2==0: p.career_life.club_tier=tier
+			if i%5==0: p.life_phase_v1={"day":day,"bench":true}
+			Activity.Form.ensure(p)
+			Activity.ledger(p)
+			slots[p.id]=i
+			rows.append(p)
+		for minute in [180,840,960,1030,1140,1260,1410]:
+			var inputs:=Queue._scan_inputs(c,day,minute,true)
+			if inputs.fixtures!=null:
+				for p in rows: inputs.fixtures.clubs[p.career_life.club]={"kind":"IN TOURNAMENT","maps":3}
+			var answers:=Queue._online_batch(rows,0,day,minute,inputs)
+			var packed:=Batch.run(slots.keys(),[Batch.QUEUE_SLOTS,day,minute,inputs.guards+[Activity.tiers],0,rows.size(),rows,slots])
+			check(answers.size()==rows.size() and packed.size()==rows.size(),"club packets")
+			if answers.size()!=rows.size() or packed.size()!=rows.size(): return
+			for i in rows.size():
+				var p: Dictionary=rows[i]
+				var clone:=p.duplicate(true)
+				var expected:=Activity.can_play(c,clone,day,minute,false,inputs.fixtures)
+				var actual:=Queue._online(c,p,day,minute,inputs,answers[i])
+				check(expected==actual and clone==p,"club %s day %d minute %d"%[p.id,day,minute])
+				check(packed[i]==(i+1 if answers[i]==1 else (-i-1 if answers[i]==0 else 0)),"club slot")
+				if answers[i]==1:
+					if actual: online+=1
+					else: blocked+=1
+	check(online>0 and blocked>0,"club hours and bookings")
+
 func arrivals() -> void:
 	var rows: Array=[]
 	for i in 128:
@@ -156,6 +193,7 @@ func dm_forecasts() -> void:
 func _initialize() -> void:
 	Batch.trace=true
 	presence()
+	club_presence()
 	dm_forecasts()
 	arrivals()
 	assembly()

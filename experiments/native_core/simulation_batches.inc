@@ -428,6 +428,44 @@ bool overlap(void* rows,int n,void* args,Result& out){
     }
     return true;
 }
+// One synchronous proof before submitting a wave of independent LIVE rooms.
+// Cold rooms have no board yet. Warm rooms must match it in exact side order.
+// Aliases and any malformed data go through the ordinary owner resolver.
+bool room_rosters(void* rows,int n,void* args,Result& out){
+    if(n<1||n>1024||length(args)!=3)return false;
+    auto boards=array(array_at(args,1));
+    int64_t checked;
+    if(!boards||!number(array_at(args,2),checked)||(checked!=0&&checked!=1))return false;
+    const bool warm=length(boards)!=0;
+    if(warm?length(boards)!=n:checked!=0)return false;
+    Key lobby("lobby"),ours("ours"),theirs("theirs"),id("id");
+    std::unordered_set<std::u32string> rooms,owners;
+    if(!checked)owners.reserve(10*n);
+    std::u32string name;
+    for(int i=0;i<n;++i){
+        auto item=dict(array_at(rows,i));
+        if(!text(id.get(item),name)||!rooms.insert(name).second)return false;
+        auto room=dict(lobby.get(item));
+        auto board=warm?array(array_at(boards,i)):nullptr;
+        if(warm&&(!board||length(board)!=10))return false;
+        int at=0;
+        for(Key* side:{&ours,&theirs}){
+            auto team=array(side->get(room));
+            if(!team||length(team)!=5)return false;
+            for(int j=0;j<5;++j){
+                auto key=id.get(dict(array_at(team,j)));
+                if(!key||type(key)!=STR)return false;
+                if(!checked&&(!text(key,name)||name==U"you"||name.find(U"npc_alt_")==0||!owners.insert(name).second))return false;
+                if(warm){
+                    auto actual=id.get(dict(array_at(board,at++)));
+                    if(!actual||type(actual)!=STR||!nr_calendar::equal(actual,key))return false;
+                }
+            }
+        }
+    }
+    out.push_back(1.);
+    return true;
+}
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
@@ -442,6 +480,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==31)return clock_batch::dm_departure(rows,int(n),args,out);
     if(op==32)return clock_batch::dm_growth(rows,int(n),args,out);
     if(op==33)return overlap(rows,int(n),args,out);
+    if(op==34)return room_rosters(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);

@@ -72,9 +72,9 @@ static func generation_coordinator() -> bool:
 
 # One ticket owns a contiguous submitted prefix and may have multiple
 # independent tasks in flight. All mutations are under the coordinator mutex.
-# A gameplay worker frees its own slot as soon as its job finishes, rather
-# than holding the entire wave hostage to its slowest match. Generation
-# retains grouped dispatch to amortize pool overhead.
+# A whole independent LIVE wave can share one engine group. Reclaim its
+# completed slots before dispatching competing work, including player jobs.
+# Only the normal completion check can join and publish the ticket.
 static func _pump_locked() -> void:
 	var used := 0
 	for i in range(_running.size()-1,-1,-1):
@@ -90,6 +90,14 @@ static func _pump_locked() -> void:
 				ticket["done"]=true
 				ticket.erase("work")
 		else:
+			if not _pending.is_empty() and int(flight["workers"])>1 and int(flight["priority"])==WORLD:
+				# Exactly one element per slot. Never release a slot for a
+				# callback still in progress. Keep the final slot until join.
+				var left:=maxi(1,int(flight["wave_count"])-WorkerThreadPool.get_group_processed_element_count(task))
+				var released:=int(flight["workers"])-left
+				if released>0:
+					flight["workers"]=left
+					ticket["inflight"]=int(ticket["inflight"])-released
 			used+=int(flight["workers"])
 	# Finish/reap flights above even when every job has already been
 	# submitted. Only pending work needs CPU and engine-limit queries.
@@ -117,8 +125,14 @@ static func _pump_locked() -> void:
 		var allowance:=int(ticket["requested"])-int(ticket["inflight"])
 		var workers:=mini(remaining,mini(available,allowance)) if priority==GENERATION else 1
 		var wave_count:=mini(remaining,workers*3) if priority==GENERATION else 1
+		var grouped:=ticket.has("full_cpu_wave") and offset==0 and remaining<=available and remaining<=allowance
+		if grouped:
+			workers=remaining
+			wave_count=remaining
 		var work: Callable=ticket["work"]
-		var execute:=func(index: int): work.call(offset+index)
+		var execute:=work
+		if not grouped:
+			execute=func(index: int): work.call(offset+index)
 		var task:=WorkerThreadPool.add_group_task(execute,wave_count,workers,true,str(ticket["label"]))
 		_pending.remove_at(best)
 		if task<0:
@@ -192,9 +206,11 @@ static func stop_dispatcher() -> void:
 	_dispatcher=null
 	_mutex.unlock()
 
-static func _submit(work: Callable,count: int,requested: int,priority: int,label: String) -> Dictionary:
+static func _submit(work: Callable,count: int,requested: int,priority: int,label: String,full_cpu_wave: bool=false) -> Dictionary:
 	var ticket := {"work":work,"count":count,"next":0,"requested":clampi(requested,1,count),"priority":priority,"label":label,"inflight":0,"done":false,"failed":false}
 	_mutex.lock()
+	if full_cpu_wave and priority==WORLD and count>1 and requested>=count and _running.is_empty() and _pending.is_empty():
+		ticket["full_cpu_wave"]=true
 	_pending.append(ticket)
 	_pump_locked()
 	if _dispatcher!=null and not _dispatcher_stop and not _pending.is_empty(): _dispatcher_wake.post()
@@ -248,7 +264,7 @@ static func run_sync(work: Callable,count: int,requested: int,priority: int=WORL
 # The GUI caller yields while queued/running. Only the scheduler joins a
 # completed group. A failure to create a pool task falls back without dropping
 # a job or inventing a result.
-static func begin_cooperative(work: Callable,count: int,requested: int,priority: int=WORLD,label: String="FTL compute") -> Dictionary:
+static func begin_cooperative(work: Callable,count: int,requested: int,priority: int=WORLD,label: String="FTL compute",full_cpu_wave: bool=false) -> Dictionary:
 	if count<=0 or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return {}
 	if priority==WORLD and notify_world:
 		var pulse:=_WorldPulse.new()
@@ -256,8 +272,8 @@ static func begin_cooperative(work: Callable,count: int,requested: int,priority:
 		var notify:=func(index: int):
 			work.call(index)
 			pulse.complete()
-		return {"ticket":_submit(notify,count,requested,priority,label),"work":work,"pulse":pulse,"joined":false}
-	return {"ticket":_submit(work,count,requested,priority,label),"work":work,"joined":false}
+		return {"ticket":_submit(notify,count,requested,priority,label,full_cpu_wave),"work":work,"pulse":pulse,"joined":false}
+	return {"ticket":_submit(work,count,requested,priority,label,full_cpu_wave),"work":work,"joined":false}
 
 static var notify_world:=OS.get_environment("NR_WORLD_WAKE")!="0"
 

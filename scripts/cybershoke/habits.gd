@@ -185,15 +185,13 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 	p["dm_practice"] = {"day":day,"minutes":int(loads[start+3]) if start>=0 else mini(NPC_DM_LIMIT,before+minutes)}
 	var form := Form.ensure(p)
 	if start>=0 and (loads[start]!=form.fatigue or loads[start+1]!=form.strain): start=-1
-	var data: Dictionary = Attributes.ensure(p) if credit>0 and opponents>=2 else {}
+	var data: Dictionary = Attributes.ensure(p,"",true,true) if credit>0 and opponents>=2 else {}
 	var keys := _focus_read(weapon,style)
 	var quality := clampf(float(opponents)/10.0,0.65,1.0)
 	var remaining := minutes
 	var practice_remaining := credit
-	var history_due := false
 	var ledger: Variant=Attributes.progress_state(data,day) if not data.is_empty() else null
 	if start>=0 and minutes==15 and credit==15 and STEP==3 and ledger!=null and Attributes.Growth.try_dm_window(p,data,keys,quality,ledger,form,loads,start):
-		history_due=true
 		remaining=0
 	while remaining>0:
 		var step := mini(STEP,remaining)
@@ -204,13 +202,11 @@ static func _npc_load(p: Dictionary,weapon: String,style: String,day: int,minute
 		else: _dm_condition_load(form,step)
 		if practice_remaining>0 and not data.is_empty():
 			var trained := mini(step,practice_remaining)
-			if Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP),ledger):
-				history_due=true
+			Attributes.practice_dm_credit_deferred(p,data,keys,quality,day,float(trained)/float(STEP),ledger)
 			practice_remaining-=trained
 		remaining-=step
-	# One same-day history row is overwritten by every successful step;
-	# no yield or observer can see intermediate rows inside this window.
-	if history_due: Attributes.record_history(p)
+	# Publish the deferred ensure sample even if the daily budget was spent.
+	if not data.is_empty(): Attributes.record_history(p)
 	if credit>0 and opponents>=2:
 		TrainingPlan.practice(p,day,credit,true)
 	return form
@@ -262,13 +258,14 @@ static func _mechanics_from_attributes(attrs: Dictionary,weapon: String,style: S
 	for key in weights: total += float(attrs[key])*float(weights[key])
 	return clampf(total,0.0,100.0)
 
-static func row(p: Dictionary, weapon: String, style: String = "BALANCED") -> Dictionary:
-	var mechanics := mechanical_strength(p,weapon,style)
-	# Keep Attributes.ensure in its historical order, including for a
-	# freshly restored profile. It never mutates this normalized Form.
+static func row(p: Dictionary, weapon: String, style: String = "BALANCED", normalized_data: Variant = null) -> Dictionary:
+	# Admission may pass the development just normalized by style selection.
+	# Keep the original calls and their order for migrations and standalone rows.
+	var reuse := normalized_data is Dictionary and is_same(p.get("development"),normalized_data)
+	var mechanics := _mechanics_from_attributes(normalized_data["attributes"],weapon,style) if reuse else mechanical_strength(p,weapon,style)
 	var form := Form.ensure(p)
 	var strength := _power_from_form(weapon,mechanics,form)
-	var data := Attributes.ensure(p)
+	var data: Dictionary = normalized_data if reuse else Attributes.ensure(p)
 	var attrs: Dictionary=data["attributes"]
 	var hs_rate := _headshot_from_attributes(attrs,weapon,style,float(form["fatigue"]))
 	return {"id": str(p["id"]), "slot": int(p.get("population_slot",-1)), "name": str(p.get("name",p["id"])), "elo": int(p.get("elo",650)), "pro": Activity.category(p) in Activity.PRO_KINDS, "weapon": weapon, "style": style, "power": strength, "mechanics":mechanics,"club":TrainingPlan.club(p) if str(p["id"])!="you" else "", "hs_rate": hs_rate,"consistency":clampf(float(data.get("consistency",60.0)),0.0,100.0),"tempo":tempo(p,weapon),"playing_style":MatchPerf.playing_style(data,str(p.get("preferred_role","RIFLER"))),"specialist":false,"k":0,"d":0,"hs":0,"sample_k":0,"sample_d":0,"sample_hs":0,"sample_minutes":0}

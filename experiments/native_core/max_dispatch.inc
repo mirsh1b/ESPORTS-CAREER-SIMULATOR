@@ -157,7 +157,9 @@ bool volunteers(void* rows,int n,void* args,Result& out){
     Activity a;
     a.day=int(day);a.minute=int(minute);
     bool check_known=length(args)>=15;
-    if(check_known&&!guards(a,array_at(args,14)))return false;
+    faceit::ClubTier presence_tiers;
+    if(check_known&&(!faceit::dictionary_size||nr_calendar::key_count!=4||
+       !a.load_guards(array(array_at(args,14)),&presence_tiers)))return false;
     auto entries=dict(array_at(args,7)),cooldown=dict(array_at(args,8));
     size_t write=1;
     for(size_t i=1;i<out.size();i+=2){
@@ -172,7 +174,7 @@ bool volunteers(void* rows,int n,void* args,Result& out){
             auto p=dict(array_at(rows,int(out[i])));
             auto key=const_cast<void*>(a.id.get(p));
             if(key && !division.staff.get(p) && (has(entries,key)||has(cooldown,key))){
-                int online=a.check(p);
+                int online=a.check(p,false,&presence_tiers);
                 if(online>=0)rolls=online?-3:-4;
             }
         }
@@ -204,8 +206,8 @@ bool queue_slots(void* rows,int n,void* args,Result& out){
        start<0||stop>n||stop<=start||stop-start>64)return false;
     gate.day=int(day);gate.minute=int(minute);
     auto sets=array(array_at(args,3));
-    if(length(sets)!=7)return false;
-    for(int k=0;k<7;++k)if(!(gate.guards[k]=dict(array_at(sets,k))))return false;
+    faceit::ClubTier division;
+    if(!gate.load_guards(sets,&division))return false;
     auto count=length(people);
     for(int i=int(start);i<stop;++i){
         out.push_back(0);
@@ -215,7 +217,7 @@ bool queue_slots(void* rows,int n,void* args,Result& out){
         auto p=dict(array_at(people,slot));
         auto id=gate.id.get(p);
         if(!id||!nr_calendar::equal(id,key))continue;
-        int available=gate.check(p);
+        int available=gate.check(p,false,&division);
         if(available>=0)out.back()=double(available?slot+1:-slot-1);
     }
     return true;

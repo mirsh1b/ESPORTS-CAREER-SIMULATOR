@@ -66,6 +66,19 @@ func _run()->void:
 	var overlap:Array=rooms.duplicate()
 	var same_owner:=_room(22,true)
 	overlap[-1]=same_owner
+	if Live.SimBatch.enabled and Live.SimBatch.clock_batches:
+		var old_world: bool=Live.SimBatch.world
+		Live.SimBatch.world=true
+		var boards:=right.map(func(sim): return sim.result.scoreboard)
+		_check(Live._verified_rosters(rooms,[],false),"cold room ownership proof")
+		_check(Live._verified_rosters(rooms,boards,false),"warm roster and scoreboard order")
+		_check(not Live._verified_rosters(overlap,[],false),"alias requires owner resolution")
+		boards[0]=boards[1]
+		_check(not Live._verified_rosters(rooms,boards,true),"checked owners do not bypass board order")
+		var repeated:=rooms.duplicate()
+		repeated[-1]=rooms[0]
+		_check(not Live._verified_rosters(repeated,[],false),"duplicate room rejected")
+		Live.SimBatch.world=old_world
 	var alias_engines:Array=right.duplicate()
 	alias_engines[-1]=candidate.engine(same_owner)
 	_check(Live._cpu_shard_count(overlap,alias_engines,WORKERS)==ROOMS,"different account of a reserved physical owner does not enter a chunk")

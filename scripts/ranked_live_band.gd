@@ -26,6 +26,19 @@ class AnchorIndex:
 		var slot:=int(by_id.get(anchor.get("id"),-1))
 		return slot>=0 and is_same(source[slot],anchor)
 
+	# Only constructed for idle queues without explicit parties or paid
+	# pairs. The native list is ordered by distance and already filtered by
+	# each neighbour's own radius. Consumed slots can only lower this bound.
+	func too_few(search: Dictionary,rows: Array,current: Dictionary,now: int) -> bool:
+		if neighbours.is_empty() or search.fixed.size()!=1: return false
+		var anchor: Dictionary=search.fixed[0]
+		if anchor.id=="you" or not covers(rows,current,now,anchor): return false
+		var base:=source.size()+int(by_id[anchor.id])
+		var ninth:=int(neighbours[base])+8
+		if ninth>=int(neighbours[base+1]): return true
+		var radius:=Policy.radius_at(float(anchor.elo),int(search.since),now)
+		return absi(int(source[int(neighbours[ninth])].elo)-int(anchor.elo))>radius
+
 	# Only for the dispatcher's synchronous filter after Queue.consume.
 	# Every removed account must be explained by this invitation. A rare
 	# substitution can come from outside the index. Extra removed aliases

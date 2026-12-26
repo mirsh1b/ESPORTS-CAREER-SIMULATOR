@@ -246,12 +246,16 @@ static func _prepare_presence(c: Dictionary,day: int,minute: int,inputs: _ScanIn
 static func _online_batch(rows: Array,first: int,day: int,minute: int,inputs: _ScanInputs,lookup: Variant=null) -> PackedFloat64Array:
 	if inputs.guards.is_empty() or first>=rows.size(): return PackedFloat64Array()
 	var last:=mini(rows.size(),first+64)
-	var answers:=SimBatch.run(rows,[SimBatch.ONLINE,day,minute,inputs.guards,first,last,lookup])
+	var answers:=SimBatch.run(rows,[SimBatch.ONLINE,day,minute,inputs.guards+[Activity.tiers],first,last,lookup])
 	return answers if answers.size()==last-first else PackedFloat64Array()
 
 static func _online(c: Dictionary,p: Dictionary,day: int,minute: int,inputs: _ScanInputs,answer: float) -> bool:
 	if (answer==0 or answer==1) and not p.is_read_only() and not p["condition"].is_read_only():
 		inputs.resolved+=1
+		# Club schedules never override a live match. Preserve the bench,
+		# tournament and half-open time rules from the original point query.
+		if answer==1 and inputs.fixtures!=null and p.career_life.get("club","")!="":
+			return Activity._pending_status(c,p,day,minute,false,false,inputs.fixtures).is_empty()
 		return answer==1
 	return _can_play(c,p,day,minute,inputs)
 
@@ -485,7 +489,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if indexed and not inputs.guards.is_empty() and i>=first+maxi(answers.size(),slots.size()):
 				first=i
 				if SimBatch.clock_batches and SimBatch.world and entry_ids.size()>=16:
-					slots=SimBatch.run(entry_ids,[SimBatch.QUEUE_SLOTS,day,minute,inputs.guards,i,mini(i+64,entry_ids.size()),c.faceit_players,dispatch.slot_of])
+					slots=SimBatch.run(entry_ids,[SimBatch.QUEUE_SLOTS,day,minute,inputs.guards+[Activity.tiers],i,mini(i+64,entry_ids.size()),c.faceit_players,dispatch.slot_of])
 				if slots.is_empty():
 					answers=_online_batch(entry_ids,i,day,minute,inputs,dispatch.by_id)
 					if answers.is_empty(): inputs.guards.clear()
@@ -496,7 +500,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 			if code!=0:
 				person=c.faceit_players[absi(code)-1]
 				answer=1.0 if code>0 else 0.0
-				if code>0 and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
+				if code>0 and (inputs.fixtures==null or person.career_life.get("club","")=="") and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
 					inputs.resolved+=1
 					if checked!=null: checked[owner_key]=person
 					continue
@@ -586,7 +590,7 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 				if later:
 					request.append(window.time_factor)
 					request.append(Activity.LifeTime.map_minutes(25))
-					request.append(inputs.guards)
+					request.append(inputs.guards+[Activity.tiers])
 				# This only changes how the voluntary roll is computed. A
 				# winning club member must still pass every fixture check.
 				var protect_workers:=later and (not inputs.no_worker_jobs or not contracts.is_empty())

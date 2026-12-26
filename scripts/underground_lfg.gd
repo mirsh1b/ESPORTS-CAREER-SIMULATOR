@@ -141,7 +141,9 @@ static func _roll(key: String) -> float:
 
 # Fixed intention per person's four-hour play window, not per UI refresh.
 static func desired_size(id: String,day: int,minute: int) -> int:
-	var traits := Personality.traits(id)
+	return _desired_size(id,day,minute,Personality.traits(id))
+
+static func _desired_size(id: String,day: int,minute: int,traits: Dictionary) -> int:
 	var trio := clampf(0.20+float(traits["sociability"])*0.004+(float(traits["patience"])-50.0)*0.002,0.12,0.65)
 	return 3 if _roll("%s/%d/%d/lfg-size"%[id,day,floori(float(minute)/240.0)])<trio else 2
 
@@ -246,9 +248,18 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 	for p in _queue_owners(c,entries,dispatch):
 		var id:=str(p.get("id",""))
 		if entries.has(id) and now<int(entries[id].get("until",0)) and _available(c,p,day,aliases): by_id[id]=p
-	# Resolve the preference once per eligible account for this refresh.
+	# Personality traits and desired group size are pure for this account
+	# and timestamp. Group the eligible IDs once, in the same roster order;
+	# cooldown, reservations, consent and rating checks remain live below.
 	var targets: Dictionary={}
-	for id in by_id: targets[id]=desired_size(str(id),day,minute)
+	var personality_by_id: Dictionary={}
+	var target_ids: Dictionary={2:[],3:[]}
+	for id in by_id:
+		var traits:=Personality.traits(str(id))
+		personality_by_id[id]=traits
+		var target:=_desired_size(str(id),day,minute,traits)
+		targets[id]=target
+		target_ids[target].append(id)
 	# Existing advertisements are authoritative. Only real queue arrivals
 	# can answer; reopening LINK cannot create or reroll a proposal.
 	for key in s["groups"].keys():
@@ -285,9 +296,9 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 		var taken:=locked(c)
 		var best: String=""
 		var best_score: float=-INF
-		for raw in by_id:
+		for raw in target_ids[target_size(row)]:
 			var id:=str(raw)
-			if taken.has(id) or s["cooldown"].has(id) or id in row.get("excluded",[]) or int(targets[id])!=target_size(row): continue
+			if taken.has(id) or s["cooldown"].has(id) or id in row.get("excluded",[]): continue
 			var p: Dictionary=by_id[id]
 			if not compatible_elo(int(leader["elo"]),int(p["elo"])): continue
 			var bond:=Parties.bond(leader,p)
@@ -304,7 +315,7 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 			var role_fit:=str(p.get("preferred_role","RIFLER"))==str(row["role"])
 			var fatigue:=maxf(float(leader.get("condition",{}).get("fatigue",0.0)),float(p.get("condition",{}).get("fatigue",0.0)))
 			var distance:=absi(int(leader["elo"])-int(p["elo"]))
-			var personality: Dictionary=Personality.traits(id)
+			var personality: Dictionary=personality_by_id[id]
 			var sociability: float=(float(personality["sociability"])-50.0)*0.003
 			var chance:=clampf(0.22+sociability+(0.10 if role_fit else 0.0)+(float(bond["trust"])-40.0)*0.004+(Parties.reputation(p)-50.0)*0.002-float(distance)*0.00035-maxf(0.0,fatigue-45.0)*0.004,0.04,0.62)
 			if _roll("%s/%s/%d/lfg-answer"%[key,id,tick])>=chance: continue
@@ -348,14 +359,14 @@ static func refresh(c: Dictionary,entries: Dictionary,day: int,minute: int,tick:
 		if used.has(id) or s["groups"].has(id) or s["cooldown"].has(id) or now+15>=int(entries[id]["until"]): continue
 		var p: Dictionary=by_id[id]
 		var kind:=Activity.category(p)
-		var traits:=Personality.traits(id)
+		var traits:Dictionary=personality_by_id[id]
 		var chance: float=(0.035 if kind in ["T1","T2","T3"] else 0.12)*lerpf(0.65,1.35,float(traits["sociability"])/100.0)
 		if _roll("%s/%d/lfg-post"%[id,tick])>=chance: continue
 		# Do not lock an isolated player behind an advert with no possible reply.
 		var target := int(targets[id])
 		var nearby:=0
-		for other in by_id:
-			if other!=id and not used.has(other) and not s["cooldown"].has(other) and int(targets[other])==target and compatible_elo(int(p["elo"]),int(by_id[other]["elo"])):
+		for other in target_ids[target]:
+			if other!=id and not used.has(other) and not s["cooldown"].has(other) and compatible_elo(int(p["elo"]),int(by_id[other]["elo"])):
 				nearby+=1
 				if nearby>=target-1: break
 		if nearby<target-1: continue

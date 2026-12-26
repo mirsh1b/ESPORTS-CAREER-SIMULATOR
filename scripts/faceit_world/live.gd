@@ -113,6 +113,9 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 		if batch_stats: metrics["settle_stats_batches"]=int(metrics.get("settle_stats_batches",0))+1
 		metrics["settle_archive_us"]=int(metrics.get("settle_archive_us",0))+Time.get_ticks_usec()-phase
 		phase=Time.get_ticks_usec()
+	# The accepted ordinary NPC board settles synchronously. Alternate/paid
+	# accounts keep the original standalone ladder path around their writes.
+	var ladder_context:=MonthlyLadder.RecordContext.new(career,day,match_id) if batch_growth else null
 	for row in result["scoreboard"]:
 		var id := str(row["id"])
 		var owner := Accounts.owner_id(id)
@@ -154,7 +157,7 @@ static func settle_live(career: Dictionary, result: Dictionary, end_day: int = -
 			part=Time.get_ticks_usec()
 		TrainingPlan.observe(person,entry,day)
 		if not bool(record.get("darknet_contract",false)):
-			MonthlyLadder.record(career,person,id,bool(entry["won"]),day,match_id)
+			MonthlyLadder.record(career,person,id,bool(entry["won"]),day,match_id,ladder_context)
 		if trace:
 			metrics["settle_ladder_us"]=int(metrics.get("settle_ladder_us",0))+Time.get_ticks_usec()-part
 			part=Time.get_ticks_usec()

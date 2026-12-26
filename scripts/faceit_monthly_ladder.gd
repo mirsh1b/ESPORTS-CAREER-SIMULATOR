@@ -221,9 +221,28 @@ static func _recover_global(c: Dictionary,s: Dictionary,before_serial: int,first
 			if int(k)>closed and int(k)<=current: s["global_partial"][k]=true
 		if not cards.is_empty() and current>closed: s["global_partial"][str(current)]=true
 
+# Private temporary view for one synchronous settlement of one archived map.
+# Only completion metadata and the repaired ladder branch are common; every
+# participant still observes their own eligibility, current Elo and ban.
+# Migration remains lazy: even a completely ineligible board must not create
+# a ladder state. Do not retain this view across yields, matches or account work.
+class RecordContext:
+	var career: Dictionary
+	var day: int
+	var match_id: String
+	var completion := -1
+	var key := -1
+	var serial := -1
+	var ladder: Dictionary={}
+
+	func _init(c: Dictionary,at: int,id: String) -> void:
+		career=c
+		day=at
+		match_id=id
+
 # Serial comes from the actual shared match archive. Generated history is not
 # a live qualification match. Existing OPEN archives and payments stay intact.
-static func record(c: Dictionary,p: Dictionary,id: String,won: bool,day: int,match_id: String) -> bool:
+static func record(c: Dictionary,p: Dictionary,id: String,won: bool,day: int,match_id: String,context: RecordContext=null) -> bool:
 	if day<1 or bool(c.get("_world_generation_active",false)) or not match_id.is_valid_int() or int(match_id)<=0: return false
 	var player_name: String
 	var elo: int
@@ -238,12 +257,32 @@ static func record(c: Dictionary,p: Dictionary,id: String,won: bool,day: int,mat
 		player_name=str(p.get("faceit_name",p.get("name",id)))
 		elo=int(p.get("elo",650))
 		open_ok=npc_eligible(p)
-	var serial:=int(match_id)
-	var card: Dictionary=c.get("profile_match_archive",{}).get("maps",{}).get(match_id,{})
-	var completion:=_completion_day(card,day)
+	# Context is supplied by the accepted ordinary NPC board path only.
+	# A different career/map or controller/alternate always keeps the
+	# standalone path; if a branch has been replaced, repair the new one.
+	var shared:=context!=null and id!="you" and is_same(context.career,c) and context.day==day and context.match_id==match_id
+	var serial:=context.serial if shared and context.serial>0 else int(match_id)
+	var completion: int
+	if shared and context.completion>=1:
+		completion=context.completion
+	else:
+		var card: Dictionary=c.get("profile_match_archive",{}).get("maps",{}).get(match_id,{})
+		completion=_completion_day(card,day)
+		if shared:
+			context.serial=serial
+			context.completion=completion
 	if Moderation.banned(c,id,completion): return false
-	var s:=state(c,serial)
-	var key:=month(completion)
+	var s: Dictionary
+	var key: int
+	if shared and context.key>=0 and is_same(c.get("monthly_faceit_ladder"),context.ladder):
+		s=context.ladder
+		key=context.key
+	else:
+		s=state(c,serial)
+		key=month(completion)
+		if shared:
+			context.ladder=s
+			context.key=key
 	if key<=int(s["closed_through"]): return false
 	var k:=str(key)
 	var global_rows:=_month_rows(s["global_months"],k)

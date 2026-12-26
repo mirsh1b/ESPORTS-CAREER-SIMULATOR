@@ -78,6 +78,52 @@ static func _background_day(career: Dictionary, excluded: Array, day: int, tree:
 		_background_day_impl(career,excluded,day)
 	IdentityCheckpoint.finish(career)
 
+# The offline resolver never yields between search attempts. For a queue of
+# unique physical owners with no registered/paid groups, a successful offer
+# merely removes those owners. The surviving anchor keys, ages, priorities
+# and tie order are identical to rebuilding; earlier keys are attempted.
+# Group/duplicate cases and every refusal retain the exact general rebuild.
+class OfflineAnchorOrder:
+	var anchors: Array=[]
+	var attempted: Dictionary={}
+	var cursor:=0
+	var reuse_enabled: bool
+	var reuse:=false
+
+	func _init(enable_reuse: bool=true) -> void:
+		reuse_enabled=enable_reuse
+
+	func _can_reuse(career: Dictionary,players: Array,duo_loans: Array) -> bool:
+		if not reuse_enabled or players.size()<64 or not duo_loans.is_empty(): return false
+		var lfg: Variant=career.get("underground_lfg",{})
+		if not lfg is Dictionary: return false
+		var groups: Variant=lfg.get("groups",{})
+		if not groups is Dictionary or not groups.is_empty(): return false
+		var owners: Dictionary={}
+		for p in players:
+			var owner:=Accounts.owner_id(str(p["id"]))
+			if owner.is_empty() or owners.has(owner): return false
+			owners[owner]=true
+		return true
+
+	func rebuild(career: Dictionary,players: Array,duo_loans: Array,now: int) -> void:
+		anchors=Matchmaking.ranked_anchors(career,players,duo_loans,now)
+		cursor=0
+		reuse=_can_reuse(career,players,duo_loans)
+
+	func next(career: Dictionary) -> Dictionary:
+		while cursor<anchors.size():
+			var search: Dictionary=anchors[cursor]
+			cursor+=1
+			if attempted.has(search["key"]): continue
+			if reuse and not Queue.entries_of(career).has(search["key"]): continue
+			attempted[search["key"]]=true
+			return search
+		return {}
+
+	func accepted(career: Dictionary,players: Array,duo_loans: Array,now: int) -> void:
+		if not reuse: rebuild(career,players,duo_loans,now)
+
 static func _background_day_impl(career: Dictionary, excluded: Array, day: int, tree: SceneTree = null) -> void:
 	if BackgroundIdentity.completed(career,day): return
 	var meta_snapshot := CSMeta.snapshot(day)
@@ -128,14 +174,11 @@ static func _background_day_impl(career: Dictionary, excluded: Array, day: int, 
 	var groups: Array = []
 	var group_parties: Array = []
 	var now := Queue.stamp(day,search_minute)
-	var attempted: Dictionary = {}
-	var anchors := Matchmaking.ranked_anchors(career,players,duo_loans,now)
-	var cursor := 0
-	while (players.size()>=9 or players.size()+duo_loans.size()>=10) and cursor<anchors.size():
-		var search: Dictionary = anchors[cursor]
-		cursor+=1
-		if attempted.has(search["key"]): continue
-		attempted[search["key"]]=true
+	var anchor_order:=OfflineAnchorOrder.new()
+	anchor_order.rebuild(career,players,duo_loans,now)
+	while players.size()>=9 or players.size()+duo_loans.size()>=10:
+		var search:=anchor_order.next(career)
+		if search.is_empty(): break
 		var assembled := Parties.ranked_attempt(career,search,players,duo_loans,[],day,search_minute,rng,[],null,false)
 		if assembled.is_empty(): continue
 		var center := float(assembled["center"])
@@ -146,16 +189,14 @@ static func _background_day_impl(career: Dictionary, excluded: Array, day: int, 
 		if not rejected.is_empty():
 			players=players.filter(func(p): return Queue.queued(career,str(p["id"])))
 			duo_loans=duo_loans.filter(func(p): return Queue.queued(career,str(p["id"])))
-			anchors=Matchmaking.ranked_anchors(career,players,duo_loans,now)
-			cursor=0
+			anchor_order.rebuild(career,players,duo_loans,now)
 			continue
 		Queue.consume(career,queue_lobby,now)
 		var selected: Dictionary = {}
 		for p in group: selected[Accounts.owner_id(str(p["id"]))]=true
 		players=players.filter(func(p): return not selected.has(Accounts.owner_id(str(p["id"]))))
 		duo_loans=duo_loans.filter(func(p): return not selected.has(Accounts.owner_id(str(p["id"]))))
-		anchors=Matchmaking.ranked_anchors(career,players,duo_loans,now)
-		cursor=0
+		anchor_order.accepted(career,players,duo_loans,now)
 		group_parties.append(assembled["party_groups"])
 		var map_name: String = Attributes.MAPS[rng.randi_range(0, Attributes.MAPS.size() - 1)]
 		groups.append(group)

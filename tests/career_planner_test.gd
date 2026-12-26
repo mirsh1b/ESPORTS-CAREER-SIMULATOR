@@ -8,9 +8,16 @@ const World = preload("res://scripts/faceit_world.gd")
 const Attributes = preload("res://scripts/player_attributes.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const Rules = preload("res://scripts/faceit_rules.gd")
+const Live = preload("res://scripts/live_faceit.gd")
+
+var live := Live.new()
 
 func _advance(c: Dictionary, minutes: int, occupied: bool, excluded: Array) -> void:
-	Calendar.advance(c,minutes,occupied,excluded)
+	# Only the shared LIVE queue can offer the planner a match. Calendar
+	# already includes the current DM participants in each segment.
+	var progress := func(start: int, duration: int, reserved: Array):
+		live.advance(c,start,duration,reserved)
+	Calendar.advance(c,minutes,occupied,excluded,null,progress)
 
 func _initialize() -> void:
 	var c := Data.fresh_career()
@@ -79,6 +86,8 @@ func _initialize() -> void:
 	var result := Planner.report(c,before,1,false)
 	assert(result["training"]==2 and result["matches"]==1 and result["days"]==1)
 	var restored: Dictionary = JSON.parse_string(JSON.stringify(c))
+	live = Live.new()
+	live.reconcile_restored_rooms(restored)
 	assert(Planner.plan(restored,8)==Planner.plan(c,8))
 	for key in result:
 		if result[key] is int or result[key] is float:

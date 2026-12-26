@@ -70,10 +70,8 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	# UI responsive while preserving every 3-minute boundary and event order.
 	var dispatch: Variant = null
 	if idle_max:
-		dispatch=Calendar.DispatchIndex.new()
-		dispatch.aim=_clock_schedule
-		# Sleep has its own speed control. skip_max already selected this
-		# branch even if ordinary playback was left at a finite speed.
+		dispatch=_clock_dispatch()
+		# Sleep has its own pacing after each committed interval.
 		dispatch.idle_dm=ui.clock_speed==0.0 or ui.activity_name=="END DAY / SLEEP"
 	var trace: bool=_profile_max and idle_max and dispatch.idle_dm
 	var profile: Dictionary={}
@@ -195,6 +193,14 @@ func planner_stop_requested() -> bool:
 	return ui.planner_cancel or ui.close_requested or not Planner.has_coach(ui.career)
 
 
+func _clock_dispatch() -> Calendar.DispatchIndex:
+	# The ordered roster and deterministic hourly rolls can span steps.
+	# Reservations, team plans and mutable availability never do.
+	var dispatch:=Calendar.DispatchIndex.new()
+	dispatch.aim=_clock_schedule
+	return dispatch
+
+
 func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded: Array = [], interrupt_sleep: bool=false) -> void:
 	if interrupt_sleep and occupied and minutes>0 and not planner_stop_requested():
 		ui._leave_party_for_sleep()
@@ -208,7 +214,9 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 		if not excluded.has(owner_id): excluded.append(owner_id)
 	var started := Time.get_ticks_usec()
 	var interrupt := Callable(ui,"_planner_stop_requested") if not occupied or interrupt_sleep else Callable()
-	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree()),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"),{},false,null,_mix_prompt,_scrim_prompt)
+	var dispatch:=_clock_dispatch()
+	dispatch.idle_dm=true
+	await Calendar.advance(ui.career,minutes,occupied,excluded,ui.get_tree(),Callable(ui,"_advance_live_segment").bind(ui.get_tree(),dispatch),ui.planner_profile,ui._planner_settled_observer(),interrupt,Callable(ui,"_prepare_live_segment"),{},true,dispatch,_mix_prompt,_scrim_prompt)
 	ui.planner_profile["calendar_us"] = int(ui.planner_profile.get("calendar_us",0))+Time.get_ticks_usec()-started
 	started = Time.get_ticks_usec()
 	Aim.expire(ui.career)

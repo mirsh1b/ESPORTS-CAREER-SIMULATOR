@@ -1,6 +1,7 @@
 extends "res://scripts/main.gd"
 # Synthetic, isolated MAX workload. No loading, saves or calendar shortcuts.
 const ProbeLife=preload("res://scripts/living_world.gd")
+const Report=preload("res://tests/daily_test_report.gd")
 
 # Optional correctness run. Account for engines evicted from recent before
 # the end of the interval. Hashing during eviction excludes this run from timing.
@@ -14,6 +15,26 @@ class AuditLive extends "res://scripts/live_faceit.gd":
 		super._forget_engine(id)
 
 var target_stamp := -1
+var midnight_stamp := -1
+var sleep_started_us := 0
+var midnight_reported := false
+
+func _morning_segment_committed(stamp: int) -> void:
+	super._morning_segment_committed(stamp)
+	_report_midnight(stamp,"sleep")
+
+func _planner_show_committed_step(stamp: int,epoch: int) -> void:
+	super._planner_show_committed_step(stamp,epoch)
+	_report_midnight(stamp,"planner_sleep")
+
+func _report_midnight(stamp: int,phase: String) -> void:
+	if stamp!=midnight_stamp or midnight_reported: return
+	midnight_reported=true
+	var live: Dictionary=career.get("live_faceit",{})
+	Report.day(1,1,{"phase":phase,"day_finished":int(career.day)-1,"stamp":stamp,
+		"players":career.faceit_players.size(),"elo":career.get("elo"),
+		"maps_total":live.get("completed_maps",0),"rounds_total":live.get("completed_rounds",0),
+		"elapsed_us":Time.get_ticks_usec()-sleep_started_us,"memory_bytes":OS.get_static_memory_usage()})
 
 func _npc_party_tick() -> void:
 	super._npc_party_tick()
@@ -24,6 +45,15 @@ func _ready() -> void:
 	if DisplayServer.get_name()!="headless":
 		get_tree().quit(2)
 		return
+	var folder:="user://max_probe_%d_%d" % [OS.get_process_id(),Time.get_ticks_usec()]
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))!=OK:
+		push_error("Cannot isolate MAX probe")
+		get_tree().quit(2)
+		return
+	SaveManager.slot_directory=folder
+	SaveManager.legacy_path=folder.path_join("never_import.json")
+	SaveManager.save_path=folder.path_join("career.json")
+	preferences_path=folder.path_join("settings.cfg")
 	await get_tree().process_frame
 	var audit:="--audit-rooms" in OS.get_cmdline_user_args()
 	if audit: live_world=AuditLive.new()
@@ -41,7 +71,9 @@ func _ready() -> void:
 			date=clampi(int(arg.get_slice("=",1)),1,3650)
 	career["day"]=date
 	var evening:="--evening" in OS.get_cmdline_user_args()
-	Calendar.state(career)["minute"]=1020 if evening else 660
+	var sleep_probe:="--sleep" in OS.get_cmdline_user_args()
+	var plan_probe:="--planner" in OS.get_cmdline_user_args()
+	Calendar.state(career)["minute"]=Calendar.NIGHT if sleep_probe else (1020 if evening else 660)
 	var life:=ProbeLife.ensure(career)
 	life.merge({"personal_clock_day":date,"sleep_slots":{},"training_slots":{},"training_finish_slots":{}},true)
 	for person in career.faceit_players:
@@ -60,17 +92,44 @@ func _ready() -> void:
 	startup_complete=true
 	clock_speed=ClockRates.CLOCK_MAX_SPEED
 	var start:=_live_page_stamp()
-	var duration:=180
+	var duration:=Calendar.minutes_to_morning(career) if sleep_probe else 180
 	target_stamp=start+duration
-	var t:=Time.get_ticks_usec()
-	print("WORLD_BEGIN players=",career.faceit_players.size()," start=",start)
-	clock_running=true
-	while _live_page_stamp()<start+duration or clock_step_active:
+	if plan_probe:
+		ContractData.state(career)["dm_coach_until"]=target_stamp+1440
+		planner_running=true
+		planner_start_day=date
+		planner_start_minute=start%1440
+		planner_target_day=date+1
+		planner_committed_stamp=start
+		planner_profile={"calendar_us":0,"midnight_us":0,"dm_us":0,"live_us":0,"social_us":0,"checkpoint_submit_us":0}
+		activity_busy=true
+		activity_name="SIMULATE DAYS"
+		_show_page("CALENDAR")
 		await get_tree().process_frame
-		if (not clock_running and not clock_step_active and _live_page_stamp()<target_stamp) or Time.get_ticks_usec()-t>90000000:
-			push_error("MAX interrupted")
+	print("WORLD_BEGIN players=",career.faceit_players.size()," start=",start)
+	var t:=Time.get_ticks_usec()
+	if sleep_probe:
+		midnight_stamp=date*1440
+		sleep_started_us=t
+		if plan_probe:
+			await Planner.step(career,_advance_planner_clock,_planner_stop_requested,_advance_planner_clock.bind(true))
+		else:
+			morning_speed=1.0 if "--x1" in OS.get_cmdline_user_args() else (3.0 if "--x3" in OS.get_cmdline_user_args() else MorningSkipSpeed.MAXIMUM)
+			await _calendar_sleep()
+		if not midnight_reported or (not plan_probe and activity_busy) or int(career.calendar.last_sleep_minutes)!=duration:
+			push_error("Unexpected sleep settlement")
 			get_tree().quit(1)
 			return
+	elif plan_probe:
+		await Planner._wait(career,_advance_planner_clock,duration)
+	else:
+		clock_running=true
+		while _live_page_stamp()<start+duration or clock_step_active:
+			await get_tree().process_frame
+			if (not clock_running and not clock_step_active and _live_page_stamp()<target_stamp) or Time.get_ticks_usec()-t>90000000:
+				push_error("MAX interrupted")
+				get_tree().quit(1)
+				return
 	clock_running=false
 	var elapsed:=Time.get_ticks_usec()-t
 	var live:=live_world.state(career)

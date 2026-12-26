@@ -113,7 +113,7 @@ func begin_segment_round(career: Dictionary,start: int,minutes: int) -> void:
 		jobs["play"]=func(slot: int):
 			work.call(slot)
 			clocks[slot].finished_us=Time.get_ticks_usec()
-	var handle:=Scheduler.begin_cooperative(jobs["play"],jobs["count"],workers,Scheduler.WORLD,"LIVE precompute / DM overlap")
+	var handle:=Scheduler.begin_cooperative(jobs["play"],jobs["count"],workers,Scheduler.WORLD,"LIVE precompute / DM overlap",measure and int(jobs["count"])<=workers)
 	_early_round={"handle":handle,"rooms":selected,"start":start,"carry":int(s["carry"]),"clocks":clocks}
 
 # The cache is disposable; a rejected early result is replayed from the
@@ -458,8 +458,6 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 		if search["fixed"].any(func(p): return busy.has(Accounts.owner_id(str(p["id"])))): continue
 		attempted[search["key"]]=true
 		attempts+=1
-		var rng := RandomNumberGenerator.new()
-		rng.seed = ("%d/%d/%d/%s" % [absolute,int(s["serial"]),attempts,str(search["key"])]).hash()
 		# Large queues amortize the index over several accepted offers.
 		# Small queues still pay for it only after an unsuccessful attempt.
 		if index_ordinary_anchors and band==null and (failed_reads==1 or (failed_reads==0 and candidates.size()>=80)) and explicit_groups.is_empty() and duo_loans.is_empty():
@@ -467,7 +465,13 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			band=LiveBand.prepare(candidates,entry_view,absolute,Accounts.owner_id)
 			if trace: metrics["mm_index_us"]=int(metrics.get("mm_index_us",0))+Time.get_ticks_usec()-index_start
 		var attempt_started:=Time.get_ticks_usec() if trace else 0
-		var assembled := World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view,true,{},band)
+		# Failed solo searches still consume their exact attempt number. The
+		# local RNG is first used after the ten-player viability gate.
+		var assembled: Dictionary={}
+		if band==null or not band.too_few(search,candidates,entry_view,absolute):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = ("%d/%d/%d/%s" % [absolute,int(s["serial"]),attempts,str(search["key"])]).hash()
+			assembled=World.ranked_attempt(career,search,candidates,duo_loans,rare,day,at,rng,explicit_groups,entry_view,true,{},band)
 		if trace:
 			metrics["mm_attempts"]=int(metrics.get("mm_attempts",0))+1
 			metrics["mm_attempt_us"]=int(metrics.get("mm_attempt_us",0))+Time.get_ticks_usec()-attempt_started
@@ -490,34 +494,13 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			slice_started=Time.get_ticks_usec()
 			entry_view=Queue.scheduling_entries(career,registered)
 		var offer_start:=Time.get_ticks_usec() if trace else 0
-		var ours: Array = []
-		var theirs: Array = []
-		if not controller_match:
-			for person in assembled["ours"]:
-				var snapshot := World.live_snapshot(person)
-				var condition: Dictionary=snapshot.get("condition",{})
-				var owner: Dictionary=by_id.get(Accounts.owner_id(str(person["id"])),{})
-				var live_condition: Dictionary=owner.get("condition",{})
-				if live_condition.has("last_npc_wake_at"):
-					condition["sleep_debt"]=clampf((float(live_condition.get("sleep_debt_minutes",0.0))+float(maxi(0,absolute-int(live_condition["last_npc_wake_at"])-960)))/60.0,0.0,12.0)
-					snapshot["condition"]=condition
-				snapshot["potential_account_buyer"]=World.potential_account_buyer(person)
-				ours.append(snapshot)
-			for person in assembled["theirs"]:
-				var snapshot := World.live_snapshot(person)
-				var condition: Dictionary=snapshot.get("condition",{})
-				var owner: Dictionary=by_id.get(Accounts.owner_id(str(person["id"])),{})
-				var live_condition: Dictionary=owner.get("condition",{})
-				if live_condition.has("last_npc_wake_at"):
-					condition["sleep_debt"]=clampf((float(live_condition.get("sleep_debt_minutes",0.0))+float(maxi(0,absolute-int(live_condition["last_npc_wake_at"])-960)))/60.0,0.0,12.0)
-					snapshot["condition"]=condition
-				snapshot["potential_account_buyer"]=World.potential_account_buyer(person)
-				theirs.append(snapshot)
 		var player_lobby: Dictionary={}
 		if controller_match:
 			player_lobby=World.dispatched_player_lobby(career,assembled,day,absolute)
 			if player_lobby.is_empty(): continue
-		var invitation := {"ours":assembled["ours"] if controller_match else ours,"theirs":assembled["theirs"] if controller_match else theirs,"party_groups":assembled["party_groups"]}
+		# invite only reads IDs, ratings, fatigue and party membership. Freeze
+		# combat inputs only after all ten accept, still before recover_break.
+		var invitation := {"ours":assembled["ours"],"theirs":assembled["theirs"],"party_groups":assembled["party_groups"]}
 		var rejected := Queue.invite(career,invitation,day,at,true,entry_view)
 		if controller_match: Queue.state(career)["last_player_declines"]=rejected.size()
 		if not rejected.is_empty():
@@ -545,8 +528,14 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 			continue
 		# Identity evidence must come from the authoritative selected profiles,
 		# not reduced combat snapshots (which intentionally omit private UIDs).
+		var ours: Array=[]
+		var theirs: Array=[]
 		var npc_identity_lobby := {}
 		if not controller_match:
+			ours=_freeze_team(assembled["ours"],by_id,absolute)
+			theirs=_freeze_team(assembled["theirs"],by_id,absolute)
+			invitation["ours"]=ours
+			invitation["theirs"]=theirs
 			npc_identity_lobby={"ours":ours,"theirs":theirs}
 			MatchIdentity.freeze(career,npc_identity_lobby,assembled["ours"],assembled["theirs"])
 			if not World.matches_npc_sessions(career,npc_identity_lobby):
@@ -624,9 +613,24 @@ func ensure(career: Dictionary, day: int, hour: int, excluded: Array = [], minut
 				s["follow_news"].pop_back()
 
 
+static func _freeze_team(team: Array,by_id: Dictionary,absolute: int) -> Array:
+	var frozen: Array=[]
+	for person in team:
+		var snapshot := World.live_snapshot(person)
+		var owner: Dictionary=by_id.get(Accounts.owner_id(str(person["id"])),{})
+		var live_condition: Dictionary=owner.get("condition",{})
+		if live_condition.has("last_npc_wake_at"):
+			var condition: Dictionary=snapshot.get("condition",{})
+			condition["sleep_debt"]=clampf((float(live_condition.get("sleep_debt_minutes",0.0))+float(maxi(0,absolute-int(live_condition["last_npc_wake_at"])-960)))/60.0,0.0,12.0)
+			snapshot["condition"]=condition
+		snapshot["potential_account_buyer"]=World.potential_account_buyer(person)
+		frozen.append(snapshot)
+	return frozen
+
 # Includes existing and newly admitted reservations, not just the missing
 # subset. Never fuse if a repeated ID or physical operator could share work.
 static func _unique_cold_boot_reservations(games: Array) -> bool:
+	if _verified_rosters(games,[],false): return true
 	var ids: Dictionary={}
 	var owners: Dictionary={}
 	for game in games:

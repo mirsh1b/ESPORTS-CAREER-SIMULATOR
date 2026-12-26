@@ -14,7 +14,7 @@ func run() -> void:
 	var app := Driver.new()
 	root.add_child(app)
 	await process_frame
-	app.native_http.executable="/usr/bin/curl"
+	if OS.get_name()!="Windows": app.native_http.executable="/usr/bin/curl"
 	assert(app.native_http.available())
 	# Production defaults reject plaintext; only the test uses local HTTP.
 	var rejected: Dictionary = await app.native_http.fetch(app._release_base()+"a.json","user://rejected.part",1048576)

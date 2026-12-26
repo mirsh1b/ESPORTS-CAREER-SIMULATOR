@@ -17,9 +17,16 @@ const LINK:=1
 const NAMED:=2
 
 class Diary:
-	var words: PackedInt32Array
-	func _init(data: PackedInt32Array) -> void:
-		words=data
+	# All entries for one observer share a single validated buffer. Keep
+	# offsets private and slice only when the writer requests one entry.
+	var _page: PackedInt32Array
+	var _start: int
+	func _init(data: PackedInt32Array,start: int=0) -> void:
+		_page=data
+		_start=start
+
+	func append_to(out: PackedInt32Array) -> void:
+		out.append_array(_page.slice(_start,_start+_page[_start]))
 
 static func _integer(x: Variant,maximum: int) -> bool:
 	return (x is int or x is float) and x>=0 and x<=maximum and int(x)==x
@@ -71,7 +78,7 @@ static func _append(out: PackedInt32Array,row: Variant,key: Variant,days: Dictio
 # divergent projections all retain the literal representation.
 static func _pack(out: PackedInt32Array,value: Variant) -> bool:
 	if value is Diary:
-		out.append_array(value.words)
+		value.append_to(out)
 		return true
 	if not value is Dictionary or value.size()!=3 or not _integer(value.get("last_day"),2147483647): return false
 	if not value.get("events") is Dictionary or not value.get("days") is Dictionary or value.events.is_empty(): return false
@@ -149,17 +156,18 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 					days[date]=true
 			if (stamp&LINK) and not (stamp&NAMED): return null
 		if materialize:
-			var diary:=Diary.new(words.slice(offset,end))
+			var diary:=Diary.new(words,offset)
 			result[id]=diary if lazy else expand(diary)
 		offset=end
 	return result if offset==words.size() else null
 
 static func expand(value: Variant) -> Variant:
 	if not value is Diary: return value
-	var data: PackedInt32Array=value.words
+	var data: PackedInt32Array=value._page
+	var start: int=value._start
 	var events: Dictionary={}
 	var days: Dictionary={}
-	for i in range(2,data.size(),3):
+	for i in range(start+2,start+data[start],3):
 		var id:=data[i]
 		var stamp:=data[i+1]
 		var day:=stamp>>2
@@ -181,7 +189,7 @@ static func expand(value: Variant) -> Variant:
 		if id==-1 or stamp&LINK: days[str(day)]=row
 	events.sort()
 	days.sort()
-	return {"last_day":float(data[1]),"events":events,"days":days}
+	return {"last_day":float(data[start+1]),"events":events,"days":days}
 
 static func portable_local(local: Dictionary) -> Dictionary:
 	var ledger: Variant=local.get(BRANCH)

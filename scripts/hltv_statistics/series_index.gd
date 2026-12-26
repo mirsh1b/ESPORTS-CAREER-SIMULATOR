@@ -73,7 +73,7 @@ static func catalog(c:Dictionary,cache:Dictionary,cup_index:Dictionary={})->Dict
 	if cups.is_empty():cups=Cups.catalog(c,cache)
 	var known:Dictionary=cache.get("series_reports",{})
 	if not known.is_empty() and is_same(known.cup_source,cups):return known
-	var registry:={"cup_source":cups,"by_key":{},"by_club":{},"records":{},"editions":{}}
+	var registry:={"cup_source":cups,"by_key":{},"result_keys":{},"by_club":{},"records":{},"editions":{}}
 	for m in cache.valid:
 		_index_map(m,str(cups.by_map.get(int(m.id),"")),registry)
 	for m in Stats.ClubMaps.reserve(cache,int(c.get("day",1))):
@@ -109,6 +109,8 @@ static func catalog(c:Dictionary,cache:Dictionary,cup_index:Dictionary={})->Dict
 		if int(fixtures.get(s.key,1))!=1:continue
 		_confirm_maps(s,registry,claimed_maps)
 		registry.by_key[s.key]=s
+		for tile in s.games:
+			if int(tile.id)>0:registry.result_keys[int(tile.id)]=s.key
 		for tag in [s.a,s.b]:
 			if not registry.by_club.has(tag):registry.by_club[tag]=[]
 			registry.by_club[tag].append(s)

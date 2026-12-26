@@ -1,6 +1,7 @@
 extends RefCounted
 const Housing = preload("res://scripts/housing.gd")
 const SimBatch=preload("res://scripts/simulation_batches.gd")
+const RosterLookup=preload("res://scripts/roster_lookup.gd")
 const Checkpoint = preload("res://scripts/identity_checkpoint.gd")
 const PersonalNewsData = preload("res://scripts/personal_news_data.gd")
 const Injuries = preload("res://scripts/player_injuries.gd")
@@ -479,6 +480,11 @@ class DispatchIndex:
 		if not max_profile.is_empty(): max_profile["live_index_builds"]=int(max_profile.get("live_index_builds",0))+1
 		return busy
 
+	# Slots are hints only. RosterLookup checks the current row's ID too.
+	func roster_slot(players: Array,id: String) -> int:
+		if not _valid or players.size()!=_count or not is_same(players,_people): return -1
+		return int(slot_of.get(id,-1))
+
 	func prepare(c: Dictionary) -> bool:
 		# The generation worker exclusively owns the unpublished career.
 		if not c.has("_calendar_checkpoint_inflight") and not (generation and bool(c.get("_world_generation_active",false))): return false
@@ -496,6 +502,7 @@ class DispatchIndex:
 		_births=births
 		_valid=false
 		revision+=1
+		if not generation: RosterLookup.bind_clock(self)
 		if aim.update_owners(people,day,births) or aim.matches(people,day,births):
 			by_id=aim.profiles
 			slot_of=aim.positions

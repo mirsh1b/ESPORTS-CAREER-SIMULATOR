@@ -61,6 +61,34 @@ func _ambiguous_boundary(manager: Node,path: String) -> void:
 	assert(got.data.a.b==42 and got.data.z.length()==16*1024*1024 and got.data.faceit_players[0].id=="npc_1")
 	print("PASS nested field boundary replay")
 
+func _check_scene_handover(manager: Node,path: String) -> void:
+	var current:={"player_name":"Scene","elo":850,"combat_history_recovery_v1":1,"earned_world_upgrade_v1":1,
+		"faceit_players":[{"id":"npc_1","elo":391},{"id":"npc_1","elo":710}]}
+	var old:={"data":{"player_name":"Old","elo":850}}
+	assert(not manager._normalize_scene_slot(old,Schema).has("normalized"))
+	var file:=FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(current))
+	file.close()
+	var checked: Dictionary=manager._prepare_primary_load(path,true)
+	var expected:=Schema.normalize(checked.data.duplicate(true),true,true,true)
+	var early: Dictionary=manager._normalize_scene_slot(checked,Schema)
+	assert(early.normalized and not early.has("chemistry"))
+	assert(var_to_bytes(expected)==var_to_bytes(early.data))
+	assert(FileAccess.get_sha256(path)==early.digest)
+	var stale:=early.duplicate()
+	var selected: Dictionary=manager._prepare_owned_restore(path,1,early,true)
+	assert(selected.normalized and var_to_bytes(selected.parsed)==var_to_bytes(expected))
+	# Force a matching metadata signature so this specifically exercises the
+	# physical hash check, independent of filesystem timestamp precision.
+	current.elo=910
+	file=FileAccess.open(path,FileAccess.WRITE)
+	file.store_string(JSON.stringify(current))
+	file.close()
+	stale.signature=manager._slot_signature(path)
+	var replaced: Dictionary=manager._prepare_owned_restore(path,1,stale,true)
+	assert(not replaced.normalized and replaced.parsed.elo==910 and replaced.parsed.faceit_players.size()==2)
+	print("PASS scene handover, old migration and replaced primary")
+
 func _run() -> void:
 	_fragments()
 	var c:={"player_name":"Проверка","elo":850,"day":120,"faceit_players":[],"identity_knowledge_v1":{},"team_chemistry":{}}
@@ -106,6 +134,7 @@ func _run() -> void:
 	assert(recovery.get("path")==path+".bak" and recovery.get("digest")==actual.digest)
 	DirAccess.remove_absolute(path+".bak")
 	_ambiguous_boundary(manager,path)
+	_check_scene_handover(manager,path)
 	manager.free()
 	DirAccess.remove_absolute(path)
 	print("PASS career restore recovery")

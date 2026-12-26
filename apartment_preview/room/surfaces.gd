@@ -74,6 +74,7 @@ func _image(id: String) -> Texture2D:
 	if _textures.has(id):
 		return _textures[id]
 	var path := PATH + id + ".webp"
+	if id=="keytops_dark":path="res://apartment_preview/tiers/middle/finish/keytops_dark.webp"
 	var texture: Texture2D
 	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
 	# deterministic mipmaps before the editor first detects these as 3D assets.
@@ -252,7 +253,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.texture_repeat = false
 		"cursor":
 			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		"keytops":
+		"keytops","keytops_dark":
 			m.albedo_texture = _image(id)
 			m.metallic_specular = .267
 			m.texture_repeat = false
@@ -271,7 +272,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset":
+		"tournament_sunset","starter_courtyard":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

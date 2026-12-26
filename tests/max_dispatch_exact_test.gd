@@ -93,6 +93,42 @@ func admissions(day: int) -> void:
 		check(actual==expected,"volunteers "+str([day,minute]))
 	check(aim_checks>0 and streamers>0 and dm_checks>100,"admission coverage")
 
+func contested_duels() -> void:
+	var day:=223
+	var rows:=people(day)
+	var clubs:={"A":{"tier":0},"B":{"tier":1},"C":{"tier":2}}
+	var c:={"day":day,"club_market":{"clubs":clubs},"living_world":{"personal_clock_day":day}}
+	for i in rows.size():
+		var p: Dictionary=rows[i]
+		if i%2: p.career_life.club=clubs.keys()[i%3]
+		else: p.career_life.mix="Example"
+		if i%7==0: p.npc_activity.until=Queue.stamp(day,1120)
+		if i%5==0:
+			p.npc_activity.aim_count=6
+			p.npc_activity.aim_day=day
+		if i%17==0: p.condition.fatigue=61.0
+	var disputed:=0
+	for minute in range(1023,1200,3):
+		if minute%60==0: continue
+		var now:=Queue.stamp(day,minute)
+		var scan:=Queue._scan_inputs(c,day,minute,false)
+		var times:=Batch.run(rows,[Batch.DUELS,day,minute,scan.guards,0,64,{},{},now-3,clubs])
+		check(times.size()==64,"extended duel packet")
+		if times.size()!=64: return
+		for i in rows.size():
+			var p: Dictionary=rows[i]
+			var code:=int(times[i])
+			if code==-1: continue
+			var window:=Aim._arrival(c,p,now,now-3)
+			var eligible:=int(p.npc_activity.until)<=now and Activity.can_train_aim(c,p,day,minute,{},Aim.NPC_DUEL_RESERVE)
+			var expected:=window.x if window.y>now and eligible else -1
+			var actual:=code-1
+			if code<0:
+				disputed+=1
+				actual=-code-2 if eligible else -1
+			check(actual==expected,"contested AIM "+str([p.id,minute,code,expected]))
+	check(disputed>0,"club and mix winners require a live calendar check")
+
 func club_arrivals() -> void:
 	Activity._load_clubs()
 	var tags: Array=[]
@@ -227,11 +263,41 @@ func dm_growth() -> void:
 		var reference: Dictionary=rows[i].duplicate(true)
 		var prior: int=Batch.receipts[Batch.DM_GROWTH]
 		var weapon: String=["AK-47","AWP","M4A1-S"][i%3]
+		# Reference includes the old eager diary sample before credit is applied.
+		DM.Attributes.ensure(reference)
 		DM._npc_load(reference,weapon,"BALANCED",5,15,5+i)
 		DM._npc_load(rows[i],weapon,"BALANCED",5,15,5+i,loads,14*i)
 		check(var_to_bytes(reference)==var_to_bytes(rows[i]),"DM growth, condition and diary "+str(i))
 		var eligible:=i not in [7,8] and i%7 in [0,1,3,4]
 		check(Batch.receipts[Batch.DM_GROWTH]==prior+int(eligible),"DM growth route "+str(i))
+
+func practice_diaries() -> void:
+	for i in 5:
+		var p:={"id":"npc_%04d"%(201+i),"skill":51.5,"career_life":{}}
+		var data:=DM.Attributes.ensure(p)
+		var form:=Activity.Form.ensure(p)
+		data.attribute_caps.aim=float(data.attributes.aim)+0.0001
+		if i==0: data.erase("history_version")
+		if i==1:
+			DM.Attributes.progress_state(data,5)["used"]=5.60
+			data.history_v1=[]
+		if i==2: form.injury={"start":4,"leave_until":5,"end":10,"severity":1,"kind":"HAND_INJURY","power":9.0}
+		if i==3: p.adaptive_training={"plan":{"focus":"OPENING","start":4,"until":6}}
+		var ref:=p.duplicate(true)
+		var prior:=DM.Attributes.ensure(ref)
+		DM.Attributes._player_growth(ref,prior,"AIM_DUEL",["aim","spray","crosshair"],0.0,1.0,5)
+		DM.Attributes.AdaptiveTraining.practice(ref,5,15)
+		ref.skill=DM.Attributes.overall(prior)
+		DM.Attributes.practice_aim(p,"RIFLE",5)
+		check(var_to_bytes(ref)==var_to_bytes(p),"AIM eager diary "+str(i))
+		var style:=DM.Arrivals._admission_style(p,"AK-47",5,{})
+		Activity.recover_break(p,5,900)
+		var normalized: Variant=DM.Arrivals._admission_data(p,"AK-47",5)
+		if i==3: check(normalized==null,"Opening skips style normalization")
+		ref=p.duplicate(true)
+		var old_row:=DM.row(ref,"AK-47",style)
+		var entry:=DM.HabitsModule.row(p,"AK-47",style,normalized)
+		check(var_to_bytes([old_row,ref])==var_to_bytes([entry,p]),"DM admission "+str(i))
 
 func dm_publication() -> void:
 	for archived in [false,true]:
@@ -325,6 +391,14 @@ func large_band() -> void:
 		var remaining:=rows.filter(func(p): return p.id!=anchor.id)
 		for radius in [0,50,175,500,999999]:
 			check(index.pool(anchor,radius,0)==Queue.compatible_pool(entries,remaining,anchor.elo,radius,1140),"Elo and ID tie order "+str([i,radius]))
+		var since: int=entries[anchor.id].since
+		var radius_now:=Band.Policy.radius_at(float(anchor.elo),since,1140)
+		check(index.too_few({"fixed":[anchor],"since":since},rows,entries,1140)==(Queue.compatible_pool(entries,remaining,anchor.elo,radius_now,1140).size()<9),"exact upper bound before consumption")
+	rows[0].elo=9000
+	index=Band.prepare(rows,entries,1140,World.Accounts.owner_id)
+	var search:={"fixed":[rows[0]],"since":1100}
+	check(index!=null and index.too_few(search,rows,entries,1140),"isolated solo anchor cannot fill ten slots")
+	check(index!=null and not index.too_few(search,rows,entries,1141),"stale proof cannot reject a search")
 
 func queue_and_retention() -> void:
 	var entries:={"a":{"since":15,"until":99},"b":{"since":14,"until":15},"c":{"since":16,"until":20},"d":{"since":0,"until":15},"e":{"since":12,"until":65}}
@@ -380,12 +454,52 @@ func duel_tasks() -> void:
 	for i in tasks.size():
 		check(not reference[i].is_empty() and var_to_bytes(tasks[i].result)==var_to_bytes(reference[i]),"AIM score and timeline "+str(i))
 
+func worker_and_sleep_guards() -> void:
+	var day:=223
+	var minute:=1065
+	var at:=Queue.stamp(day,minute)
+	var rows:=people(day)
+	var jobs:={rows[0].id:{"helper":rows[1].id}}
+	var helpers:={rows[1].id:rows[0].id}
+	var contracts:={rows[2].id:true}
+	var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true,
+		"darknet_service":{"npc_active":jobs,"npc_helpers":helpers}}
+	var scan:=Queue._scan_inputs(c,day,minute,true)
+	check(scan.worker_ids.size()==2 and jobs.size()==1,"worker filter does not modify jobs")
+	var window:=Activity.ranked_window(day,minute)
+	for i in range(3,63):
+		rows[i].staff_start=1
+	var sleeper: Dictionary=rows[63]
+	sleeper.npc_activity.merge({"sleep_plan_day":day,"sleep_plan_start":at,"sleep_plan_end":at+30},true)
+	sleeper.life_intervals=[{"start":at-30,"end":at,"kind":"TRAINING"}]
+	var request: Array=[Batch.VOLUNTEERS,0,64,day,minute,{},{},{},{},contracts,{},Activity.Athlete.DATA,
+		window.time_factor,Activity.LifeTime.map_minutes(25),scan.guards,Activity.tiers,scan.worker_ids]
+	var result:=Batch.run(rows,request)
+	check(result.size()==127,"only the reserved sleeper was removed")
+	if result.size()!=127: return
+	for i in 63:
+		if i<3:
+			check(result[1+i*2]==i and result[2+i*2]==-1,"worker, helper or tracked owner returned in order")
+		else:
+			check(result[1+i*2]==-1-i and result[2+i*2]>=0,"staff retains original rolls for shift check")
+	sleeper.life_intervals[0].end=at+1
+	result=Batch.run(rows,request)
+	check(result.size()==129 and result[-2]==63,"simultaneous booking falls back to script")
+	sleeper.life_intervals[0].end=at
+	request[10]={sleeper.id:true}
+	check(Batch.run(rows,request).size()==129,"pending fixture keeps priority over sleep")
+	request[16]=null
+	check(Batch.run(rows,request).is_empty(),"malformed job filter replays the scan")
+
 func _run() -> void:
 	Batch.trace=true
+	worker_and_sleep_guards()
 	for day in [1,2,5,7]: admissions(day)
+	contested_duels()
 	club_arrivals()
 	payouts()
 	dm_growth()
+	practice_diaries()
 	dm_publication()
 	career_packets()
 	forecast_and_slots()

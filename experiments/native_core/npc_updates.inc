@@ -39,7 +39,15 @@ struct SleepGate {
         auto flag=calendar.get(p),list=intervals.get(row);
         double value;
         if(!flag||type(flag)!=BOOL||!dict(days.get(p))||!dict(weeks.get(p))||!get_number(until.get(p),value)
-           ||(list&&(!array(list)||length(array(list))))||has(pending,id))return false;
+           ||has(pending,id))return false;
+        // A mature career normally has past activities. As in
+        // sleep_blocks_arrival, only a simultaneous commitment can
+        // supersede sleep. Unknown formats still need the script.
+        if(list){
+            auto spans=array(list);
+            if(!spans || nr_calendar::key_count!=4 ||
+               nr_calendar::query(spans,length(spans),nr_calendar::OCCUPIED,at,0,0)!=-1)return false;
+        }
         GDExtensionBool ok=0;to_type(BOOL)(&ok,const_cast<void*>(flag));return ok;
     }
 };

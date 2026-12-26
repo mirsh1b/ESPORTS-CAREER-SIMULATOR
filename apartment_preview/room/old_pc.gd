@@ -58,7 +58,7 @@ func _led(id: String, strength: float) -> void:
 func _lighting(enabled:bool) -> void:
 	_desk.mats.power_lights(enabled)
 	if _parts.has("DeskWash"):_parts.DeskWash.visible=enabled
-	if _parts.has("Sunset"):_parts.Sunset.visible=false
+	if _parts.has("Wallpaper"):_parts.Wallpaper.visible=false
 	if _parts.has("Underlight"):_parts.Underlight.visible=enabled
 	if _parts.has("BiasLight"):_parts.BiasLight.visible=enabled
 	if _parts.has("Portrait"):_parts.Portrait.visible=false
@@ -81,9 +81,9 @@ func set_seated(weight:float) -> void:
 	_refresh_desktop()
 
 func _refresh_desktop() -> void:
-	if not _parts.has("Sunset") or state!="on":return
-	_parts.Sunset.visible=not (seated or working or overlay)
-	_parts.Desktop.visible=not _parts.Sunset.visible
+	if not _parts.has("Wallpaper") or state!="on":return
+	_parts.Wallpaper.visible=not (seated or working or overlay)
+	_parts.Desktop.visible=not _parts.Wallpaper.visible
 
 func set_working(value: bool) -> void:
 	working = value and state=="on"

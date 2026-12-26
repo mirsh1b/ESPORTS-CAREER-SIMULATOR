@@ -106,10 +106,49 @@ func test_maintenance() -> void:
 	assert(not Maintenance.capacity(1024,1023)["ok"] and Maintenance.capacity(1024,1024)["ok"])
 	print("PASS: opaque save snapshots, deduplication, corrupted backup recovery, failure safety and storage preflight")
 
+func test_quick_play() -> void:
+	var home:=preload("res://ui/launcher_home/launcher_home.gd").new()
+	root.add_child(home)
+	for press in [false,true]:
+		home.show_sign_in("Тест")
+		for button in home._buttons: assert(button.disabled==(button!=home.refs.Play))
+		assert(not home.play_requested and U.active_account.is_empty())
+		if press:
+			home.refs.Play.pressed.emit()
+			assert(home.refs.Play.disabled)
+		assert(home.finish_sign_in()==press)
+		assert(not home.play_requested and U.active_account.is_empty())
+		assert(home.refs.Play.pressed.get_connections().is_empty())
+	home.free()
+	print("PASS: early Play only queues one request, with no account or game actions")
+
+func test_launch_files() -> void:
+	const Supervisor=preload("res://windows_game_process.gd")
+	var session:=ProjectSettings.globalize_path("user://launch-tests/с пробелом") if OS.get_name()=="Windows" else ""
+	var log_path:=ProjectSettings.globalize_path("user://test.log")
+	for standalone in [false,true]:
+		var data:=fixture("7" if standalone else "8","test")
+		data["standalone"]=standalone
+		var ok:=Supervisor.prepare_launch(data,log_path,true,session,0,false)
+		assert(ok.verdict=="ok")
+		if not session.is_empty(): assert(not ok.process.is_empty())
+		Supervisor.discard(ok.process)
+		assert(not FileAccess.file_exists(session+".started"))
+		# Tamper with the same number of bytes, including the separate PCK.
+		var other:=fixture("5" if standalone else "6","test")
+		other["standalone"]=standalone
+		var name:="NextRound.exe" if standalone else "NextRound.pck"
+		put(U.directory(other).path_join(name),("FAIL"+name).to_utf8_buffer())
+		assert(Supervisor.prepare_launch(other,log_path,true,session,0,false).verdict=="corrupt")
+		assert(not FileAccess.file_exists(session+".started"))
+	print("PASS: full launch checks reject same-size EXE and PCK corruption before approval")
+
 func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
 	assert(OS.has_environment("NR_LAUNCHER_TEST"),"Use an isolated user data directory")
+	test_quick_play()
+	test_launch_files()
 	test_patch_index_format()
 	test_brand_compatibility()
 	assert(BuildInfo.caption({"build_number":463,"stable_number":520,"built_at":"2026-12-10T05:20:02Z"})=="Версия №520\n10.12.2026 08:20:02 UTC+3")

@@ -10,6 +10,7 @@ struct Activity : faceit::Eligibility {
         fatigue{"fatigue"},school{"training_plan_day"},training{"training_plan_minute"},
         sleep{"sleep_plan_start"},aim{"aim_start"},cup{"aim_cup_start"},played{"aim_count"},aim_day{"aim_day"},
         pro{"pro_career"},human{"player_name"},rating{"elo"},matches{"matches"};
+    Key wake{"last_npc_wake_at"},slept{"last_npc_sleep_day"};
     ClockFactors factors;
     bool ordinary(void* p){
         auto career=dict(life_key.get(p));
@@ -33,19 +34,17 @@ struct Activity : faceit::Eligibility {
     }
     // Compute the same horizon as ranked_free_minutes. A disputed
     // rounding boundary or a fatigue recovery calculation stays in script.
-    int session(void* p,int kind,uint32_t h,const double* d,int horizon,double chance,int roll){
+    int session(void* p,const faceit::Schedule& hours,int horizon,double chance,int roll){
         double tired;
-        if(!get_number(fatigue.get(dict(condition.get(p))),tired)||tired>25.)return -1;
-        int left=int(d[2])-minute;
-        if(minute>=d[1] && d[1]>d[2])left+=1440;
-        else if(minute<d[1])return -1; // yesterday's overnight session
+        if(!get_number(fatigue.get(dict(condition.get(p))),tired))return -1;
+        int left=hours.stop-minute;
+        if(minute>=hours.start && hours.start>hours.stop)left+=1440;
+        else if(minute<hours.start)left=hours.overnight-minute;
         left=std::clamp(left,0,horizon);
         if(left>0){
-            if(day%7<5 && (kind==7||(kind==8 && d[0]!=3))){
-                int travel=15+15*personal(h,"commute-minutes",2);
-                int start=kind==7?480:((chronotype(h,kind,false)==2?12:8)+personal(h,"work-shift",3))*60;
-                if(start-travel>minute)left=std::min(left,start-travel-minute);
-            }
+            // Mix players can have a separate school/work category.
+            if(hours.category==5 && day%7<5)return -1;
+            if(hours.work.begin>minute)left=std::min(left,hours.work.begin-minute);
             auto plan=dict(event.get(dict(rhythm.get(p))));
             auto ledger=dict(activity.get(p));
             int64_t at;
@@ -69,7 +68,32 @@ struct Activity : faceit::Eligibility {
         double x=double(left)/horizon;
         double scaled=chance*(.12+(1.-.12)*(x*x*(3.-2.*x)));
         if(std::abs(scaled-std::floor(scaled)-.5)<.002)return -1;
-        return roll<std::round(scaled);
+        if(roll>=std::round(scaled))return 0;
+        if(tired<=25. || roll+.502<scaled*(1.-35.*.012))return 1;
+        // Same break as Habits._break_minutes. The strain floor is at
+        // most 12 and therefore cannot affect this 25+ multiplier.
+        auto ledger=dict(activity.get(p)),health=dict(condition.get(p));
+        int64_t now=(day-1)*1440LL+minute,ended,at;
+        if(!ledger||!presence::Fields{ledger}.time(presence::LastEnd,ended,-1))return -1;
+        if(ended>=0 && ended<now){
+            bool recover=true;
+            if(auto raw=wake.get(health)){
+                if(!number(raw,at))return -1;
+                recover=ended>at;
+            }else if(ended/1440+1<day){
+                if(!optional_number(slept.get(health),at,-1))return -1;
+                recover=at<day;
+            }
+            if(recover){
+                double raw=std::clamp(tired-8.*(double(std::min<int64_t>(240,now-ended))/60.),0.,100.)/.1;
+                if(std::abs(raw-std::floor(raw)-.5)<.002)return -1;
+                tired=std::floor(raw+.5)*.1;
+            }
+        }
+        scaled*=1.-std::clamp(tired-25.,0.,35.)*.012;
+        if(std::abs(scaled-std::floor(scaled)-.5)<.002)return -1;
+        if(roll>=std::round(scaled))return 0;
+        return 1;
     }
     int intent(void* p,void* athletes,int rolls,double factor,int horizon,faceit::ClubTier& division){
         auto key=id.get(p);
@@ -81,38 +105,43 @@ struct Activity : faceit::Eligibility {
         if(!empty_string(club.get(career))){
             k=division.resolve(*this,p,career);
             if(k<0)return -1;
-        }else if(!empty_string(mix_key.get(career)))return -1;
+        }else if(!empty_string(mix_key.get(career))){
+            std::u32string label;
+            auto raw=category.get(p);
+            if(!flag_off(streamer.get(p))||(raw&&!empty_string(raw)&&!text(raw,label))||label==U"STREAMER")return -1;
+            k=5;
+        }
         int64_t years;
         if(!optional_number(age.get(dict(development.get(p))),years,23)||years>40)return -1;
         auto h=faceit::hash_id(name);
         if(k<0)k=kind(p,h);
         if(k<0)return -1;
-        bool chase=false;
+        bool chase=false,prior_chase=false;
         if(auto raw=psychology.get(p)){
             auto data=dict(raw);
             int64_t expiry;
             if(!data||!optional_number(until.get(data),expiry,0))return -1;
-            if(expiry>=day){
+            if(expiry>=day-1){
                 std::u32string mood;
                 if(auto v=reaction.get(data);v&&!empty_string(v)&&!text(v,mood))return -1;
-                chase=mood==U"CHASE";
+                prior_chase=mood==U"CHASE";
+                chase=prior_chase && expiry>=day;
             }
         }
         double multiplier;
         if(!factors.read(p,day,trait(h),false,multiplier))return -1;
-        double q[]={double(h),double(day),double(k),double(chase),0.,0.},d[10];
-        PackedOutput pack{d,10};
-        if(!daily_profile(q,6,pack)||!pack.complete())return -1;
+        auto hours=faceit::schedule(h,day,k,chase,prior_chase,faceit::starter_id(name),false);
+        if(!hours)return -1;
         constexpr double base[]={16,20,25,38,35,28,31,24,22,15};
-        double chance=base[k]*factor*(d[7]*multiplier);
-        chance*=d[9];
-        if(d[0]==3||d[0]==4)chance*=1.6;
+        double chance=base[k]*factor*(hours->ranked_interest*multiplier);
+        chance*=hours->weekend;
+        if(hours->marathon)chance*=1.6;
         if(chase)chance*=1.35;
         double preference=k==3?1.38:(k==6?.88:1.);
         double threshold=std::clamp(chance*100.*preference,0.,8500.);
         int roll=rolls&16383;
         if(!std::isfinite(threshold)||std::abs(threshold-std::floor(threshold)-.5)<.002)return -1;
-        return roll>=std::round(threshold)?0:session(p,k,h,d,horizon,threshold,roll);
+        return roll>=std::round(threshold)?0:session(p,*hours,horizon,threshold,roll);
     }
 };
 
@@ -142,12 +171,12 @@ bool prune(void* rows,int n,void* args,Result& out){
 
 bool guards(Activity& a,Ptr inputs);
 
-// The caller disables this path for paid jobs. Preserve the native scan's
-// original roll words for ladder entries and every exceptional profile.
+// Paid owners and helpers stay in roster order with the unclassified
+// slots. Their observations and work decisions still belong to script.
 bool volunteers(void* rows,int n,void* args,Result& out){
-    if(length(args)<14||length(args)>16||!queue(rows,n,args,out,true))return false;
+    if(length(args)<14||length(args)>17||!queue(rows,n,args,out,true))return false;
     faceit::ClubTier division;
-    if(length(args)==16 && !(division.tiers=dict(array_at(args,15))))return false;
+    if(length(args)>=16 && !(division.tiers=dict(array_at(args,15))))return false;
     auto athletes=dict(array_at(args,11));
     int64_t day,minute,horizon;
     double factor;
@@ -157,21 +186,24 @@ bool volunteers(void* rows,int n,void* args,Result& out){
     Activity a;
     a.day=int(day);a.minute=int(minute);
     bool check_known=length(args)>=15;
-    if(check_known&&!guards(a,array_at(args,14)))return false;
+    faceit::ClubTier presence_tiers;
+    if(check_known&&(!faceit::dictionary_size||nr_calendar::key_count!=4||
+       !a.load_guards(array(array_at(args,14)),&presence_tiers)))return false;
     auto entries=dict(array_at(args,7)),cooldown=dict(array_at(args,8));
     size_t write=1;
     for(size_t i=1;i<out.size();i+=2){
         int rolls=int(out[i+1]);
         if(out[i]<0 && ((rolls>>14)&127)>=12){
             auto p=dict(array_at(rows,-1-int(out[i])));
-            int intent=a.intent(p,athletes,rolls,factor,int(horizon),division);
+            // Staff have a separate mode and shift, not an ordinary day.
+            int intent=division.staff.get(p)?-1:a.intent(p,athletes,rolls,factor,int(horizon),division);
             if(intent==0)continue;
             if(intent==1)rolls=-2;
         }else if(check_known && out[i]>=0){
             auto p=dict(array_at(rows,int(out[i])));
             auto key=const_cast<void*>(a.id.get(p));
-            if(key && (has(entries,key)||has(cooldown,key))){
-                int online=a.check(p);
+            if(key && !division.staff.get(p) && (has(entries,key)||has(cooldown,key))){
+                int online=a.check(p,false,&presence_tiers);
                 if(online>=0)rolls=online?-3:-4;
             }
         }
@@ -203,8 +235,8 @@ bool queue_slots(void* rows,int n,void* args,Result& out){
        start<0||stop>n||stop<=start||stop-start>64)return false;
     gate.day=int(day);gate.minute=int(minute);
     auto sets=array(array_at(args,3));
-    if(length(sets)!=7)return false;
-    for(int k=0;k<7;++k)if(!(gate.guards[k]=dict(array_at(sets,k))))return false;
+    faceit::ClubTier division;
+    if(!gate.load_guards(sets,&division))return false;
     auto count=length(people);
     for(int i=int(start);i<stop;++i){
         out.push_back(0);
@@ -214,7 +246,7 @@ bool queue_slots(void* rows,int n,void* args,Result& out){
         auto p=dict(array_at(people,slot));
         auto id=gate.id.get(p);
         if(!id||!nr_calendar::equal(id,key))continue;
-        int available=gate.check(p);
+        int available=gate.check(p,false,&division);
         if(available>=0)out.back()=double(available?slot+1:-slot-1);
     }
     return true;
@@ -257,42 +289,60 @@ bool dm_route(void* rows,int n,void* args,Result& out){
     Key adaptive("adaptive_training"),plan("plan");
     auto date=decimal_suffix(uint32_t(day));
     auto lottery=suffix("/dm-day/").then(date),pro=suffix("/dm-pro-public-day-v2/").then(date);
+    // Same deterministic daily draw as Arrivals.daily_dm_intent. Read the
+    // live training plan once for this candidate, never across a yield.
+    auto daily=[&](void* p,uint32_t h,int k){
+        if(k<0||k>9)return -1;
+        const bool club=k<3,weekend=day%7>=5;
+        int draw=int(world::draw((club?pro:lottery).apply(h),100));
+        int low=club?2:5,high=club?(weekend?60:40):98;
+        if(draw<low||draw>=high)return int(draw<low);
+        auto current=dict(plan.get(dict(adaptive.get(p))));
+        int64_t start,end;
+        if(!optional_number(a.first.get(current),start,999999)||!optional_number(a.until.get(current),end,0))return -1;
+        double input[]={double(day),double(h),double(start<=day && day<end)},factor;
+        PackedOutput result{&factor,1};
+        if(!motivation(input,3,result)||!result.complete())return -1;
+        constexpr int rates[]={12,16,20,91,92,86,78,72,60,46};
+        int chance=rates[k];
+        if(club)chance+=int(world::draw(append_hash(h,"/dm-pro-affinity-v2"),17))-8;
+        double boost=1.;
+        if(weekend){
+            boost=(club?1.25:(k==3||k==4||k==6?1.45:1.70))+double(personal(h,"weekend-interest",31))/100.;
+            if(!club)chance=std::min(98,int(std::round(chance*boost)));
+        }
+        double scaled=chance*factor*(club?boost:1.);
+        return int(draw<std::clamp(int(std::round(scaled)),low,high));
+    };
     for(size_t i=1;i<out.size();++i){
         int64_t slot;
         if(!number(array_at(route,(pos+int(out[i]))%length(route)),slot)||slot<0||slot>=n)return false;
         auto p=dict(array_at(rows,slot));
-        // A club member can never pass the public DM lottery at or above
-        // its hard cap. No positive admission here. Camp overrides, athletes
-        // and all potentially winning rolls keep the complete scripted path.
-        if(division.tiers && division.resolve(a,p,dict(a.life_key.get(p)))>=0){
+        // The tier-bearing request is only used outside the camp pass.
+        // A negative daily draw then needs no calendar/meal scan. A
+        // positive draw is NOT an availability proof for any player.
+        int intent=-1;
+        if(division.tiers){
             auto key=const_cast<void*>(a.id.get(p));
-            if(text(key,a.name) && a.name!=U"npc_900130" && !has(a.guards[5],key) &&
-               dict(a.condition.get(p)) && world::draw(pro.apply(faceit::hash_id(a.name)),100)>=(day%7>=5?60:40))
-                out[i]+=128*4; // code 3: declined daily intent
-            continue;
+            auto career=dict(a.life_key.get(p));
+            int tier=division.resolve(a,p,career);
+            if(text(key,a.name) && a.name!=U"npc_900130" && !has(a.guards[5],key) && dict(a.condition.get(p))){
+                auto h=faceit::hash_id(a.name);
+                if(tier>=0)intent=daily(p,h,tier);
+                else if(a.ordinary(p))intent=daily(p,h,a.kind(p,h));
+                if(intent==0){out[i]+=128*4;continue;}
+            }
+            if(tier>=0)continue; // club-specific windows stay in script
         }
         int answer=a.check(p,true);
         // 0 unavailable, 1 still needs script intent, 2 accepts, 3 declines.
         // check() excluded clubs, mixes, athletes and reserved NPCs.
-        if(answer==1 && a.name!=U"npc_900130" && a.ordinary(p)){
-            auto h=faceit::hash_id(a.name);
-            int k=a.kind(p,h);
-            constexpr int rates[]={0,0,0,91,92,0,78,72,60,46};
-            auto current=dict(plan.get(dict(adaptive.get(p))));
-            int64_t start,end;
-            if(k>=3 && k<=9 && rates[k] && optional_number(a.first.get(current),start,999999) &&
-               optional_number(a.until.get(current),end,0)){
-                double args[]={double(day),double(h),double(start<=day && day<end)},factor;
-                PackedOutput result{&factor,1};
-                if(!motivation(args,3,result)||!result.complete())return false;
-                int chance=rates[k];
-                if(day%7>=5){
-                    double boost=(k==3||k==4||k==6?1.45:1.70)+double(personal(h,"weekend-interest",31))/100.;
-                    chance=std::min(98,int(std::round(chance*boost)));
-                }
-                int limit=std::clamp(int(std::round(chance*factor)),5,98);
-                answer=int(world::draw(lottery.apply(h),100))<limit?2:3;
+        if(answer==1){
+            if(!division.tiers && a.name!=U"npc_900130" && a.ordinary(p)){
+                auto h=faceit::hash_id(a.name);
+                intent=daily(p,h,a.kind(p,h));
             }
+            if(intent>=0)answer=intent?2:3;
         }
         out[i]+=128*(answer+1);
     }
@@ -302,7 +352,11 @@ bool dm_route(void* rows,int n,void* args,Result& out){
 // Only the current hour of a regular poll. Carry-over, injury, paid and
 // noncanonical rows are still evaluated by the script in roster order.
 bool duels(void* rows,int n,void* args,Result& out){
-    if(length(args)!=9)return false;
+    const bool extended=length(args)==10;
+    if(!extended && length(args)!=9)return false;
+    auto clubs=extended?dict(array_at(args,9)):nullptr;
+    if(extended&&!clubs)return false;
+    Key tier("tier");
     Activity a;
     int64_t day,minute,first,last,previous;
     auto busy=dict(array_at(args,6)),waiting=dict(array_at(args,7));
@@ -326,11 +380,24 @@ bool duels(void* rows,int n,void* args,Result& out){
         auto expiry=arrival+5+mix(patience.apply(prefix))%8;
         if(arrival<=previous||arrival>now||now>=expiry){out.back()=0;continue;}
         int clear=a.check(p);
-        if(clear<0)continue;
+        if(clear<0&&!extended)continue;
         if(!clear){out.back()=0;continue;}
         auto state=dict(a.activity.get(p));
         int64_t date,count,elo,played;
         double fatigue;
+        if(clear<0){
+            // A regular poll often finds an owner mid-break or asleep.
+            // Never bypass Form.ensure or ledger migrations on old data.
+            auto health=dict(a.condition.get(p));
+            presence::Fields ledger{state};
+            int64_t rest;
+            if(!health||!state||!presence::canonical_form({health})||!presence::canonical_ledger(ledger)||
+               !ledger.time(presence::Until,rest,INT64_MIN)||rest==INT64_MIN)continue;
+            if(rest>now||has(a.guards[4],key)){out.back()=0;continue;}
+            int64_t left,right;
+            if(ledger.time(presence::SleepDay,date)&&date==day&&ledger.time(presence::SleepStart,left)&&
+               ledger.time(presence::SleepEnd,right)&&left<=now&&now<right){out.back()=0;continue;}
+        }
         if(!optional_number(a.aim_day.get(state),date,0)||!optional_number(a.played.get(state),count,0)||
            !optional_number(a.rating.get(p),elo,650)||!optional_number(a.matches.get(p),played,0)||
            !get_number(a.fatigue.get(dict(a.condition.get(p))),fatigue)||a.has_goal(p,true))continue;
@@ -338,6 +405,23 @@ bool duels(void* rows,int n,void* args,Result& out){
         auto pack=a.streamer.get(p);
         if(pack&&type(pack)!=BOOL)continue;
         double weight=elo>=1800||played>=650||!flag_off(pack)?1.:.30;
+        if(clear<0){
+            auto career=dict(a.life_key.get(p));
+            if(!career)continue;
+            auto tag=const_cast<void*>(a.club.get(career));
+            if(!empty_string(tag)){
+                if(type(tag)!=STR||!has(clubs,tag))continue;
+                int64_t level;
+                if(!number(tier.get(dict(dict_index(clubs,tag))),level))continue;
+                weight=level>=2?.060:level==1?.125:.265;
+            }else if(!empty_string(a.mix_key.get(career))){
+                // Streamers keep their group even when playing a mix.
+                std::u32string category;
+                auto raw=a.category.get(p);
+                if(raw&&!empty_string(raw)&&!text(raw,category))continue;
+                if(flag_off(pack)&&category!=U"STREAMER")weight=.28;
+            }
+        }
         weight*=.75+double(h%51)/100.;
         weight*=std::clamp((70.-fatigue)/35.,0.,1.);
         if(day>1){
@@ -349,7 +433,9 @@ bool duels(void* rows,int n,void* args,Result& out){
         }
         double roll=double(mix(lottery.apply(prefix))%10000)/10000.;
         if(!std::isfinite(weight)||std::abs(weight-roll)<1e-6)continue;
-        out.back()=roll<weight?double(arrival+1):0.;
+        // A winning draw is not an admission. Keep the full availability
+        // check in script for a disputed slot (encoded as -arrival-2).
+        out.back()=roll<weight?double(clear<0?-arrival-2:arrival+1):0.;
     }
     return true;
 }

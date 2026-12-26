@@ -18,12 +18,16 @@ func _initialize() -> void:
 		wish_ids[str(f["wish"])]=true
 		styles[str(f["style"])]=true
 	assert(wish_ids.size()>15 and styles.size()==6)
+	# Test a public sale and buyback against a known supply. A new career
+	# has no warehouse stock until the first seller returns an item.
+	var selected := str(Catalog.ITEMS[0]["id"])
+	assert(Market.stock(c,selected)==0)
+	s["stock"][selected]=1
 	var before_stock: Dictionary = s["stock"].duplicate()
 	var initial_owned := {}
 	for f in s["npc"].values():
 		for key in f["ids"]: initial_owned[key]=int(initial_owned.get(key,0))+1
 	var before_treasury := int(s["treasury"])
-	var selected := str(Catalog.ITEMS[0]["id"])
 	assert(Market.buy(c,selected))
 	assert(Market.stock(c,selected)==int(before_stock[selected])-1)
 	assert(int(s["treasury"])==before_treasury+int(Market.item(selected)["price"]))
@@ -42,8 +46,12 @@ func _initialize() -> void:
 	var ms := float(Time.get_ticks_usec()-start)/1000.0
 	var total_cash := 0
 	var total_value := 0
+	var case_openers := 0
+	var openings := 0
 	for p in players:
 		var f := Market.finance(c,p)
+		if int(f.get("case_count",0))>0: case_openers+=1
+		openings+=int(f.get("case_count",0))
 		var expected := int(f["opening"])+int(f["salary"])+int(f["prizes"])+int(f["other_income"])+int(f["sold_skin"])-int(f["living"])-int(f["goals_spent"])-int(f["spent_skin"])-int(f.get("faceit_registration_spent",0))+int(f.get("faceit_accounts_sold",0))-int(f.get("faceit_accounts_bought",0))-int(f.get("darknet_service_spent",0))+int(f.get("darknet_service_earned",0))-int(f.get("dm_spent_whole",0))-int(f.get("dm_coach_spent",0))
 		assert(int(f["balance"])==expected and expected>=0)
 		assert(int(f["value"])==Market.value(f["ids"],c))
@@ -51,6 +59,8 @@ func _initialize() -> void:
 		total_cash += int(f["balance"])
 		total_value += int(f["value"])
 	assert(int(s["transactions"])>initial)
+	assert(openings==int(s.case_npc) and case_openers>0)
+	print("NPC CASES: players=%d unique_openers=%d opened=%d days=730"%[players.size(),case_openers,openings])
 	assert(int(s["direct_count"])>0)
 	assert(s["listings"].size()<=1030)
 	for row in Catalog.ITEMS:
@@ -60,8 +70,9 @@ func _initialize() -> void:
 	var owned_counts := {}
 	for f in s["npc"].values():
 		for key in f["ids"]: owned_counts[key]=int(owned_counts.get(key,0))+1
-	for key in before_stock:
-		assert(int(s["stock"][key])+int(owned_counts.get(key,0))==int(before_stock[key])+int(initial_owned.get(key,0))+int(s["case_minted"].get(key,0)))
+	for row in Catalog.ITEMS:
+		var key := str(row.id)
+		assert(int(s["stock"].get(key,0))+int(owned_counts.get(key,0))==int(before_stock.get(key,0))+int(initial_owned.get(key,0))+int(s["case_minted"].get(key,0)))
 	assert(s["recent"].size()<=40)
 	assert(int(s["treasury"])>=0)
 	for n in s["stock"].values(): assert(int(n)>=0)

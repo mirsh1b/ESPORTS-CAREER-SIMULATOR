@@ -85,7 +85,7 @@ static func expected_value(s: Dictionary,index: int) -> float:
 static func price(s: Dictionary,index: int) -> int:
 	var expected := expected_value(s,index)
 	if expected<=0.0: return 0
-	return maxi(250,ceili(expected*float(MARGIN[index])/50.0)*50)
+	return ceili(expected*float(MARGIN[index]))
 
 static func loss_probability(s: Dictionary,index: int) -> float:
 	var cost := price(s,index)
@@ -157,12 +157,12 @@ static func _settle(s: Dictionary,ids: Array,index: int,cost: int,rng: RandomNum
 	if available<1000000:
 		for raw in ids:
 			var key := str(raw)
-			if int(_case_for.get(key,-1))==index and floori(float(quote(s,key))*0.95)>available: return {}
+			if int(_case_for.get(key,-1))==index and Catalog.resale(quote(s,key))>available: return {}
 	var out := _roll(index,rng)
 	if out.is_empty(): return {}
 	var id := str(out["id"])
 	var duplicate := ids.has(id)
-	var payout := floori(float(quote(s,id))*0.95) if duplicate else 0
+	var payout := Catalog.resale(quote(s,id)) if duplicate else 0
 	s["treasury"]=int(s["treasury"])+cost-payout
 	s["case_minted"][id]=int(s["case_minted"].get(id,0))+1
 	s["case_total"]=int(s["case_total"])+1
@@ -197,7 +197,7 @@ static func open_batch(c: Dictionary,index: int,count: int,expected: int) -> Arr
 		var max_payout := 0
 		for tier in range(5):
 			for raw in _pools[index][tier]:
-				max_payout=maxi(max_payout,floori(float(quote(s,str(raw)))*0.95))
+				max_payout=maxi(max_payout,Catalog.resale(quote(s,str(raw))))
 		if int(s.get("treasury",0))+cost<max_payout*count: return []
 	# No possible outcome can fail after these checks except the single-case
 	# preflight, which rejects before consuming randomness or changing state.
@@ -251,14 +251,19 @@ static func _open_npc_at_price(s: Dictionary,f: Dictionary,index: int,cost: int,
 static func maybe_open(s: Dictionary,f: Dictionary,p: Dictionary,day: int,rng: RandomNumberGenerator) -> Dictionary:
 	if day<int(f.get("case_next",0)) or f["ids"].size()>=mini(MAX_ITEMS,int(f.get("collection_goal",10))): return {}
 	var spare := int(f["balance"])-int(f.get("reserve",0))
-	if spare<2500: return {}
+	if spare<=0: return {}
 	var style := str(f.get("style",""))
 	var chance := 0.075 if style=="SPENDER" else (0.045 if style=="COLLECTOR" else (0.025 if style=="TRADER" else 0.008))
 	if rng.randf()>=chance: return {}
-	var index := 0 if spare<18000 else rng.randi_range(0,2)
-	var cost := price(s,index)
 	var fraction := 0.16 if style=="SPENDER" else (0.12 if style=="COLLECTOR" else 0.08)
-	if cost>floori(float(spare)*fraction): return {}
+	var budget := floori(float(spare)*fraction)
+	var affordable: Array[int] = []
+	for n in LABELS.size():
+		var ticket := price(s,n)
+		if ticket>0 and ticket<=budget: affordable.append(n)
+	if affordable.is_empty(): return {}
+	var index := affordable[rng.randi_range(0,affordable.size()-1)]
+	var cost := price(s,index)
 	var result := _open_npc_at_price(s,f,index,cost,rng,day,str(p["id"]))
 	if not result.is_empty(): f["case_next"]=day+rng.randi_range(35,90)
 	return result

@@ -9,12 +9,12 @@ const CATALOG_MIN_WIDTH := 250
 const REEL_HEIGHT := 150
 const SharedUI = preload("res://scripts/interface_ui.gd")
 const Motion = preload("res://scripts/ui_motion.gd")
-const ACCENT := Color("#82e9bc")
+const ACCENT := Color("#bef56e")
 const INK := Color("#edf5ff")
 const MUTED := Color("#aabed2")
-const CASE_EDGE := Color("#304459")
-const CASE_BG := Color("#142233")
-const CASE_ACTIVE := Color("#efc979")
+const CASE_EDGE := Color("#2c3034")
+const CASE_BG := Color("#191c1f")
+const CASE_ACTIVE := Color("#bef56e")
 const HEADER_FONT = preload("res://assets/ui/title_arena/fonts/manrope/Manrope_700Bold.ttf")
 var host
 var page_ui
@@ -122,7 +122,7 @@ func _card(id: String,wide: bool = false,catalogue: bool = false) -> PanelContai
 	panel.add_child(col)
 	var image := TextureRect.new()
 	page_ui._show_art(image,id)
-	image.custom_minimum_size=Vector2(0,55 if catalogue else 49)
+	image.custom_minimum_size=Vector2(0,94 if catalogue and page_ui.embedded else (55 if catalogue else 49))
 	col.add_child(image)
 	var caption: Label=page_ui._tile_text(title,16 if catalogue else 13,INK)
 	caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -270,6 +270,7 @@ func _build_catalog() -> void:
 	for field in filters.get_children():
 		field.custom_minimum_size.y=35
 		field.add_theme_font_size_override("font_size",15)
+		if page_ui.embedded: field.add_theme_stylebox_override("normal",page_ui.store.box(CASE_BG,CASE_EDGE,8,7))
 	reset.pressed.connect(func():
 		catalog_search.set_block_signals(true)
 		catalog_search.text=""
@@ -294,6 +295,7 @@ func _build_catalog() -> void:
 		selector.custom_minimum_size.y=34
 		selector.add_theme_font_size_override("font_size",15)
 		if not selector is OptionButton: page_ui._style_market_action(selector,false,5,5)
+		elif page_ui.embedded: selector.add_theme_stylebox_override("normal",page_ui.store.box(CASE_BG,CASE_EDGE,8,7))
 	top_navigation.add_child(catalog_top_next)
 	catalog_top_previous.pressed.connect(func(): _select_catalog_page(catalog_page-1))
 	catalog_top_next.pressed.connect(func(): _select_catalog_page(catalog_page+1))

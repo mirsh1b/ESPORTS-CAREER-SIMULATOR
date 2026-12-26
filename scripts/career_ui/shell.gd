@@ -302,7 +302,7 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		site_brand.visible=not ui.faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
 	ui.shell_sidebar.visible = (FaceitAccounts.signed_in(ui.career) and not ui.faceit_login_required) if ui.faceit_workspace else not local_pages.is_empty()
-	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE"]
+	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","SKIN_MARKET"]
 	match page_id:
 		"OVERVIEW":
 			_set_background(ui, Color("#101722"))

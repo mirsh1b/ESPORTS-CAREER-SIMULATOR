@@ -26,15 +26,15 @@ func _view(next: String) -> void:
 func _update_balances(collection_total: int) -> void:
 	if not scene.embedded: return
 	scene.wallet_value.text=scene._cash(State.Market.wallet(scene.ui.career)) if scene.owns() else "—"
-	scene.collection_value.text=scene._cash(collection_total)
+	scene.collection_value.text="Коллекция    "+scene._cash(collection_total)
 
 func refresh() -> void:
 	scene.last_day=int(scene.ui.career.get("day",1))
 	if scene.embedded: scene.last_clock_refresh_stamp=scene.ui._live_page_stamp()
 	for mode in scene.view_buttons: scene._style_tab(mode,scene.view_buttons[mode])
-	scene.owned_index=State.build_owned_index(scene.ui.career) if scene.market_view in ["owned","market"] else {}
+	scene.owned_index=State.build_owned_index(scene.ui.career) if scene.market_view in ["owned","market","peer"] else {}
 	scene.current_offers.clear()
-	if scene.market_view=="market":
+	if scene.market_view in ["market","peer"]:
 		# Use public asks only. Never display an NPC's private minimum.
 		for id in scene.owned_index:
 			var asks: Array=[]
@@ -79,7 +79,9 @@ func refresh() -> void:
 	if is_instance_valid(scene.inbox_button): scene.inbox_button.text="Предложения (%d)" % (0 if State.Peer.friend_offer(scene.ui.career).is_empty() else 1)
 	if scene.view_buttons.has("my_listings"): scene.view_buttons["my_listings"].text="Мои лоты (%d)"%State.Peer.player_listings(scene.ui.career).size()
 	scene.catalogue_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	var catalogue_view := scene.market_view in ["inventory","market","owned"]
+	var peer_grid: bool=scene.embedded and scene.market_view=="peer" and scene._peer_allowed()
+	var my_grid: bool=scene.embedded and scene.market_view=="my_listings" and scene._peer_allowed()
+	var catalogue_view: bool = scene.market_view in ["inventory","market","owned"] or peer_grid or my_grid
 	var registry := scene.market_view=="owned"
 	scene.query.placeholder_text="Поиск скина или ника владельца" if registry else "Поиск по названию предмета"
 	if scene.market_view=="peer": scene.query.placeholder_text="Предмет или ник продавца"
@@ -94,7 +96,7 @@ func refresh() -> void:
 	scene.filter_switch.visible=catalogue_view
 	var applied := int(scene.price_min.value>0)+int(scene.price_max.value>0)+int(scene.favorite_picker.button_pressed and scene.owns())
 	if scene.market_view in ["market","owned"]: applied+=int(scene.stock_picker.button_pressed)
-	if scene.market_view=="market": applied+=int(scene.affordable_picker.button_pressed)
+	if scene.market_view in ["market","peer"]: applied+=int(scene.affordable_picker.button_pressed)
 	applied+=int(scene.category_picker.selected>0)+int(scene.rarity_picker.selected>0)
 	scene.reset_filters_button.visible=catalogue_view and (applied>0 or not scene.query.text.is_empty())
 	scene.section_strip.visible=scene.market_view!="cases"
@@ -107,6 +109,7 @@ func refresh() -> void:
 	scene.facet_panel.visible=catalogue_view and scene.filter_switch.button_pressed
 	scene.sort_picker.visible=catalogue_view
 	scene.query.visible=scene.market_view not in ["offers","history","my_listings","cases"]
+	scene.query.visible=scene.query.visible or my_grid
 	scene.toolbar.visible=scene.query.visible or scene.sort_picker.visible
 	scene.stock_picker.visible=scene.market_view in ["market","owned"]
 	scene.affordable_picker.visible=scene.market_view=="market"
@@ -114,6 +117,7 @@ func refresh() -> void:
 	if scene.embedded and not scene.owns():
 		scene.finance_label.text="Кейсы и инвентарь текущего аккаунта. Торговля пока доступна с основного."
 		scene.finance_label.visible=true
+	if scene.embedded: scene.store.update(catalogue_view)
 	if scene.market_view=="cases":
 		scene._page(0)
 		if scene._cases_allowed():
@@ -123,7 +127,7 @@ func refresh() -> void:
 		else: scene._empty_peer("Войди в Steam-аккаунт и заверши текущую активность.")
 		_remember()
 		return
-	if scene.market_view=="my_listings":
+	if scene.market_view=="my_listings" and not my_grid:
 		scene._refresh_my_listings()
 		_remember()
 		return
@@ -131,14 +135,28 @@ func refresh() -> void:
 		scene._refresh_history()
 		_remember()
 		return
-	if scene.market_view in ["peer","offers"]:
+	if scene.market_view=="offers" or (scene.market_view=="peer" and (not peer_grid or scene.rows_mode)):
+		if peer_grid:
+			scene.store.rail.hide()
+			scene.sort_picker.hide()
+			scene.rarity_picker.hide()
+			scene.filter_switch.hide()
+			scene.store.favorites.hide()
+			scene.facet_panel.hide()
 		scene._refresh_peer()
 		_remember()
 		return
 	var shown: Array = ids
-	if registry:
+	if peer_grid:
+		shown=scene.current_offers.keys()
+	elif my_grid:
+		shown=[]
+		for lot in State.Peer.player_listings(scene.ui.career): shown.append(lot.id)
+	elif registry:
+		if scene.embedded:
+			for item in State.Catalog.MARKET_ITEMS: State._registry_entry(scene.owned_index,item.id)
 		shown=scene.owned_index.keys()
-		scene._add_registry_overview()
+		if not scene.embedded: scene._add_registry_overview()
 	elif scene.market_view=="market":
 		shown=[]
 		for key in scene.owned_index:
@@ -146,26 +164,39 @@ func refresh() -> void:
 			if int(item["stock"])+int(item["npc_listed"])>0: shown.append(key)
 	var needle := scene.query.text.strip_edges().to_lower()
 	var filtered: Array = shown.filter(func(key): return scene._registry_matches(str(key),needle)) if registry else State.filter_items(shown,needle)
-	var kind := str(State.KINDS[scene.category_picker.selected])
+	if peer_grid and not needle.is_empty():
+		for key in shown:
+			if not filtered.has(key) and scene.current_offers[key].any(func(o): return str(o.name).to_lower().contains(needle)):
+				filtered.append(key)
+	var kind := "" if scene.embedded else str(State.KINDS[scene.category_picker.selected])
 	if not kind.is_empty(): filtered=filtered.filter(func(key): return str(State.Market.item(str(key)).get("kind",""))==kind)
-	if scene.market_view=="market" and scene.affordable_picker.button_pressed:
-		var balance := State.Market.wallet(scene.ui.career)
-		filtered=filtered.filter(func(key): return State.Market.price(scene.ui.career,str(key))<=balance and State.Market.stock(scene.ui.career,str(key))>0 and not ids.has(key))
 	var quotes := {}
 	var low := roundi(scene.price_min.value)
 	var high := roundi(scene.price_max.value)
 	var rarity := scene.rarity_options[scene.rarity_picker.selected]
 	var favorites: Array = scene.ui.career.get("skin_market",{}).get("favorites",[])
 	var final_ids: Array = []
+	var available_ids: Array = []
 	for key in filtered:
 		var price := State.Market.price(scene.ui.career,str(key))
-		if scene.market_view=="market" and scene.current_offers.has(key) and State.Market.stock(scene.ui.career,str(key))<=0:
-			price=int(scene.current_offers[key][0]["ask"])
+		if my_grid:
+			price=int(State.Peer.player_listing(scene.ui.career,key).price)
+		if scene.market_view in ["market","peer"]:
+			var stock := 0 if peer_grid else State.Market.stock(scene.ui.career,key)
+			if scene.current_offers.has(key):
+				var ask := int(scene.current_offers[key][0]["ask"])
+				price=mini(price,ask) if stock>0 else ask
+			if scene.affordable_picker.button_pressed:
+				if ids.has(key) or price>State.Market.wallet(scene.ui.career): continue
+				if stock==0 and not scene._peer_allowed(): continue
 		if price<low or (high>0 and price>high): continue
 		if not rarity.is_empty() and str(State.Market.item(str(key)).get("rarity",""))!=rarity: continue
 		if scene.owns() and scene.favorite_picker.button_pressed and not key in favorites: continue
 		if scene.market_view=="market" and scene.stock_picker.button_pressed and State.Market.stock(scene.ui.career,str(key))<=0: continue
 		if registry and scene.stock_picker.button_pressed and State._registry_lots(scene.owned_index[key])<=0: continue
+		if scene.embedded:
+			available_ids.append(key)
+			if scene.category_picker.selected>0 and scene.store.category(State.Market.item(key))!=scene.category_picker.selected: continue
 		quotes[key]=price
 		final_ids.append(key)
 	filtered=final_ids
@@ -184,6 +215,7 @@ func refresh() -> void:
 		if quotes[a]==quotes[b]: return str(a)<str(b)
 		return quotes[a]>quotes[b] if mode==1 else quotes[a]<quotes[b])
 	scene._page(filtered.size())
+	if scene.embedded: scene.store.counts(available_ids,filtered)
 	var visible_ids := filtered.slice(scene.page_index*State.PAGE_SIZE,(scene.page_index+1)*State.PAGE_SIZE)
 	if not scene.selected_id in visible_ids:
 		scene.selected_id = str(visible_ids[0]) if not visible_ids.is_empty() else ""
@@ -200,11 +232,17 @@ func refresh() -> void:
 	for raw in visible_ids:
 		var id := str(raw)
 		grid.add_child(scene._tile(id,State.Market.price(scene.ui.career,id),ids))
+	if scene.embedded and not scene.rows_mode:
+		grid.add_theme_constant_override("h_separation",scene.store.GAP)
+		grid.add_theme_constant_override("v_separation",scene.store.GAP)
+		scene.list.add_theme_constant_override("separation",14)
+		scene.store.fill_sparse(ids,shown)
 	scene._fit_grid.call_deferred()
 	scene._show_item(ids)
 	if filtered.is_empty():
 		scene.inspection_panel.hide()
-		scene._empty_catalogue(shown.is_empty(),low>high and high>0)
+		if scene.embedded: scene.store.empty(shown.is_empty(),low>high and high>0)
+		else: scene._empty_catalogue(shown.is_empty(),low>high and high>0)
 	_remember()
 
 func _fit_grid() -> void:
@@ -214,6 +252,9 @@ func _fit_grid() -> void:
 	var scrollbar := scene.catalogue_scroll.get_v_scroll_bar()
 	# Reserve the scrollbar even when it is hidden: row count must not oscillate.
 	available-=maxf(14.0,scrollbar.get_combined_minimum_size().x)+4.0
+	if scene.embedded and not scene.rows_mode:
+		scene.store.fit(available)
+		return
 	scene.page_grid.columns=_columns(available)
 	# A last page with a single item is still an inventory tile, never a banner.
 	var short_page := scene.page_grid.get_child_count()<scene.page_grid.columns
@@ -259,6 +300,7 @@ func _store_view() -> void:
 
 func _restore_view(memory: Dictionary) -> void:
 	scene._sync_inventory_filter()
+	if scene.embedded: scene.rows_mode=bool(memory.get("rows",false))
 	scene.selected_id=str(memory.get("selected",""))
 	scene.page_index=maxi(0,int(memory.get("page",0)))
 	scene.owner_page=0
@@ -266,7 +308,7 @@ func _restore_view(memory: Dictionary) -> void:
 	scene.query.text=str(memory.get("query",""))
 	scene.query.set_block_signals(false)
 	scene.sort_picker.select(clampi(int(memory.get("sort",3 if scene.embedded else 0)),0,3))
-	scene.category_picker.select(clampi(int(memory.get("category",0)),0,State.KINDS.size()-1))
+	scene.category_picker.select(clampi(int(memory.get("category",0)),0,scene.category_picker.item_count-1))
 	scene.rarity_picker.select(clampi(int(memory.get("rarity",0)),0,scene.rarity_options.size()-1))
 	scene.price_min.set_value_no_signal(int(memory.get("min_price",0)))
 	scene.price_max.set_value_no_signal(int(memory.get("max_price",0)))

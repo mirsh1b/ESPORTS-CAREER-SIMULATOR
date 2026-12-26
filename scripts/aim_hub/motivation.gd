@@ -108,7 +108,9 @@ static func activity_weight(c: Dictionary, p: Dictionary, cup: bool = false, day
 	var activity_day := int(c.get("day",1)) if day==-2147483648 else day
 	if p.has("retired_day") or Injuries.blocked(p,activity_day):
 		return 0.0
-	var group := activity_group(c,p)
+	return _group_weight(c,p,cup,activity_day,first_prize,activity_group(c,p))
+
+static func _group_weight(c: Dictionary,p: Dictionary,cup: bool,activity_day: int,first_prize: int,group: String) -> float:
 	var weights := _CUP_INTEREST_WEIGHTS if cup else _DUEL_INTEREST_WEIGHTS
 	var weight := float(weights[group])
 	# Stable individual interests, so not every free agent is an AIM grinder.
@@ -312,13 +314,26 @@ static func _cup_social_factor(c: Dictionary,p: Dictionary,reg: Dictionary,day: 
 	var avoidance := minf(0.18,friction*lerpf(0.10,0.045,competitive))
 	return clampf(1.0+prestige+social+rivalry-avoidance,0.72,1.32)
 
-static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int,at: int,ceiling: bool=false,field: float=-1.0) -> float:
+const _CUP_MINIMUM := {"FREE":12.0,"GRINDER":15.0,"SEMI_PRO":35.0,"T3":42.0,"T2":85.0,"T1":145.0}
+const _CUP_BASE := {"FREE":0.48,"GRINDER":0.94,"SEMI_PRO":0.62,"T3":0.60,"T2":0.53,"T1":0.46}
+
+# All candidates see the same advertised pot during one synchronous opening.
+# A later registration visit always reads the current fees and forecast.
+static func _cup_terms(reg: Dictionary,at: int,ceiling: bool,fee: int) -> Dictionary:
+	var prize:=float(cup_interest_pool(reg,at,ceiling))
+	var runner:=float(floori(prize*0.20))
+	var capacity:=maxi(2,int(reg.get("capacity",16)))
+	var projected:=capacity if ceiling else clampi(roundi(prize/float(maxi(1,fee))),2,capacity) if fee>0 else capacity
+	var stages:=maxi(1,ceili(log(float(projected))/log(2.0)))
+	return {"first":maxf(0.0,prize-runner-float(fee)),"winner":prize-runner,"runner":runner,"count":projected,"stages":stages}
+
+static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int,at: int,ceiling: bool=false,field: float=-1.0,opening: Dictionary={},known_group: String="") -> float:
 	var id := str(p.get("id",""))
 	if id.is_empty() or id=="you" or id.begins_with("npc_alt_") or p.has("retired_day") or bool(p.get("retired",false)): return 0.0
 	var rookie := str(reg.get("eligibility_band",""))=="ROOKIE"
 	var special_chance := rookie_cup_special_chance(c,p) if rookie else 0.0
 	if rookie and special_chance<=0.0 and not novice_cup_eligible(c,p): return 0.0
-	var group := activity_group(c,p)
+	var group := activity_group(c,p) if known_group.is_empty() else known_group
 	var wallet: Dictionary=c.get("skin_market",{}).get("npc",{}).get(id,{})
 	var fee := entry_fee(reg)
 	var cash := maxi(0,int(wallet.get("balance",0)))
@@ -331,27 +346,26 @@ static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int
 	var risk := _cup_trait(p,"risk")
 	var income := _cup_daily_income(c,p,wallet)
 	var professional := group in ["T1","T2","T3"]
-	var minimum := float({"FREE":12.0,"GRINDER":15.0,"SEMI_PRO":35.0,"T3":42.0,"T2":85.0,"T1":145.0}[group])
+	var minimum := float(_CUP_MINIMUM[group])
 	# The same player can become more selective after earning a contract.
 	minimum *= lerpf(0.55,1.65,_cup_trait(p,"reservation-price"))
 	minimum += income*(0.75 if professional else 0.35)
 	minimum += minf(75.0,sqrt(float(cash))*0.40)
-	var prize := float(cup_interest_pool(reg,at,ceiling))
-	var first := maxf(0.0,prize-float(floori(prize*0.20))-float(fee))
+	var terms:=_cup_terms(reg,at,ceiling,fee) if opening.is_empty() else opening
+	var first: float=terms.first
 	var attraction := first/(first+maxf(1.0,minimum))
 	if professional: attraction*=attraction
 	# Estimate the chance of reaching the money over the projected draw.
 	# This is subjective confidence, not an actual change to match odds.
-	var capacity := maxi(2,int(reg.get("capacity",16)))
-	var projected_count := capacity if ceiling else clampi(roundi(prize/float(maxi(1,fee))),2,capacity) if fee>0 else capacity
-	var stages := maxi(1,ceili(log(float(projected_count))/log(2.0)))
+	var projected_count: int=terms["count"]
+	var stages: int=terms.stages
 	var opponent := field if field>=0.0 else _cup_public_field(c,reg)
 	var confidence := lerpf(-160.0,160.0,_cup_trait(p,"confidence"))
 	var single := clampf(1.0/(1.0+pow(10.0,(opponent-_cup_public_strength(c,p)-confidence)/950.0)),0.20,0.80)
 	var final_chance := pow(single,maxi(0,stages-1))
 	var winner_chance := final_chance*single
 	var runner_chance := final_chance*(1.0-single)
-	var expected := winner_chance*(prize-float(floori(prize*0.20)))+runner_chance*float(floori(prize*0.20))-float(fee)
+	var expected := winner_chance*float(terms.winner)+runner_chance*float(terms.runner)-float(fee)
 	var odds_factor := clampf(0.55+final_chance*float(projected_count)*0.20,0.55,1.35)
 	var value_factor := clampf(1.0+expected/maxf(12.0,minimum)*0.50,0.55,1.30)
 	attraction*=odds_factor*value_factor
@@ -369,13 +383,14 @@ static func cup_willingness(c: Dictionary,p: Dictionary,reg: Dictionary,day: int
 		urgency=clampf(float(goal_cost-cash)/maxf(1.0,float(goal_cost)),0.0,1.0)*0.20
 	var financial := (0.65+0.70*money_drive+urgency)*attraction
 	var sport := (0.012+0.075*affinity*affinity) if professional else (0.055+0.23*affinity)
-	var base := float({"FREE":0.48,"GRINDER":0.94,"SEMI_PRO":0.62,"T3":0.60,"T2":0.53,"T1":0.46}[group])
+	var base := float(_CUP_BASE[group])
 	var willingness := base*(sport+financial)
 	if fee>0:
 		var share := float(fee)/maxf(1.0,float(cash))
 		var caution := 1.15 if wallet.get("style","")=="SAVER" else 0.75
 		willingness*=1.0-clampf(share*lerpf(1.65,0.65,risk)*caution,0.0,0.90)
-	var fatigue := float(Form.ensure(p)["fatigue"])
+	# The opening scan already normalized this person's condition in _group_weight.
+	var fatigue := float(Form.ensure(p)["fatigue"]) if opening.is_empty() else float(p.condition.fatigue)
 	willingness*=clampf((60.0-fatigue)/30.0,0.0,1.0)
 	willingness*=0.75+0.50*float(Activity.life_roll(p,day,"cup-mood",101))/100.0
 	if int(reg.get("interest_version",0))>=3:
@@ -469,11 +484,15 @@ static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: in
 	# filters, iteration order, weights and RNG consumption.
 	var day := int(c.get("day",1))
 	var minute := int(c.get("calendar",{}).get("minute",480))
-	var busy_index := Activity.faceit_busy_index(c)
+	var check_now:=evening.is_empty() or int(evening.get("interest_version",0))<3
+	var busy_index := Activity.faceit_busy_index(c) if check_now else {}
 	# Normalize the rating/cup ledger only when an eligible candidate needs
 	# the cap. No state changes for uncapped or empty candidate selections.
 	var aim_state: Dictionary = {}
 	var public_field := _cup_public_field(c,evening) if not evening.is_empty() else -1.0
+	var at:=int(evening.get("open",0))
+	var opening:=_cup_terms(evening,at,true,entry_fee(evening)) if not evening.is_empty() else {}
+	var choice_salt:="cup-choice/"+str(evening.get("id",""))
 	var roster: Variant=c.get("faceit_players",[])
 	# Only the evening opening asks for the entire filtered roster and then
 	# sorts it by actual signup minute and ID. A bounded selection must keep
@@ -488,15 +507,18 @@ static func _cup_candidates(c: Dictionary, rng: RandomNumberGenerator, count: in
 		# cup_willingness; do not duplicate a hard filter in candidate selection.
 		# Opening is only the moment the tournament becomes known. A player
 		# currently in a match may still register later in the two-hour window.
-		if evening.is_empty() or int(evening.get("interest_version",0))<3:
+		if check_now:
 			if Activity.faceit_busy(c,id,busy_index) or Activity.dm_busy(c,id,day,minute) or Activity.aim_busy(p,day,minute) or not Activity.commitment(c,p,day,minute).is_empty(): continue
-		var weight := activity_weight(c,p,true,day,first_prize)
+		if p.has("retired_day"): continue
+		var group:=activity_group(c,p)
+		var weight := _group_weight(c,p,true,day,first_prize,group)
 		if weight<=0.0: continue
 		if max_elo>0:
 			if aim_state.is_empty(): aim_state=state(c)
 			if _cup_rating_from_state(aim_state,p)>max_elo: continue
 		if not evening.is_empty():
-			if not _wants_evening_cup(c,p,evening,day,int(evening.get("open",0)),true,public_field): continue
+			var choice:=float(Activity.life_roll(p,day,choice_salt,10000))/10000.0
+			if not choice<cup_willingness(c,p,evening,day,at,true,public_field,opening,group): continue
 			# Once interested, all candidates compete for an arrival slot on
 			# equal terms; don't apply the old pro penalty a second time.
 			weight=1.0

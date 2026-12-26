@@ -123,13 +123,14 @@ static func _arrival_time_factor(minute: int) -> float:
 	return 0.52+0.54*daytime+0.68*evening
 
 static func wants(c: Dictionary, p: Dictionary, day: int, minute: int, bucket: int,busy_index: Variant = null, profile: Dictionary = {}, camp_hint: int = -2, time_factor: float = -1.0, pending_sleep: Variant = null,faceit_clear: bool = false,try_prefilter: bool = false,fixtures: Activity.FixtureView = null,draws: int=-1,presence: Variant=null,arrival_packet: Variant=null,admission: int=-1) -> bool:
-	if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-HabitsModule.npc_minutes(p,day)<15:
-		return false
+	# DM_ROUTE code 2 includes rest, daily minutes, reserved sleep,
+	# availability and daily intent for this uninterrupted roster slice.
+	# Still draw the separate arrival decision with the live profile.
 	var profile_enabled := not profile.is_empty()
-	# Roster retention/departure and occupancy stay in sync(). Only new
-	# arrivals can bypass the identity-seeded interest/availability scan,
-	# and only when their actual sleep reservation already blocks DM.
-	if not profile_enabled and Activity.sleep_blocks_arrival(c,p,day,minute,pending_sleep): return false
+	if admission!=2 or camp_hint!=-1 or profile_enabled:
+		if bucket<int(p.get("dm_rest_until",-1)) or NPC_DM_LIMIT-HabitsModule.npc_minutes(p,day)<15:
+			return false
+		if not profile_enabled and Activity.sleep_blocks_arrival(c,p,day,minute,pending_sleep): return false
 	var category := Activity.category(p)
 	var camp := (camp_target(c,p,day,minute) if camp_hint==-2 else camp_hint)>=0
 	# Most NPCs do not intend to warm up in this 15-minute window. Check that
@@ -216,10 +217,18 @@ static func _arrival_wins(p: Dictionary,day: int,minute: int,bucket: int,categor
 	var factor := _arrival_time_factor(minute) if time_factor<0.0 else time_factor
 	if draws>=0:
 		var pro:=category in Activity.PRO_KINDS
-		var hours:=Vector2i(-1,-1) if pro else Activity.schedule(p,day)
+		# The schedule, interest roll and weekend multiplier are fields of
+		# the same immutable daily profile. Read mutable goals and phase
+		# at the usual decision point, including for a new plan mid-day.
+		var daily:=Activity._native_day(p,day,category) if Activity.native_daily_enabled and not p.has("staff_start") else PackedFloat64Array()
+		var hours:=Vector2i(-1,-1)
+		if not pro:
+			hours=Vector2i(int(daily[1]),int(daily[2])) if not daily.is_empty() else Activity.schedule(p,day)
+		var interest:=Activity.Habits._apply_interest(p,day,"DM",daily[8]) if not daily.is_empty() else Activity.daily_mode_interest(p,day,"DM")
+		var weekend:=daily[9] if not daily.is_empty() else Activity.weekend_interest(p,day)
 		var args:=PackedFloat64Array([draws,minute,baseline,factor,hours.x,posmod(hours.y-hours.x,1440),
-			int(Activity.chronotype(p)=="NIGHT"),HabitsModule.npc_minutes(p,day),Activity.daily_mode_interest(p,day,"DM"),
-			TrainingPlan.motivation(p,day),Habits.interest(HabitsModule._habit_for(p,day,pro)),Activity.weekend_interest(p,day),
+			int((minute>=1380 or minute<360) and Activity.chronotype(p)=="NIGHT"),HabitsModule.npc_minutes(p,day),interest,
+			TrainingPlan.motivation(p,day),Habits.interest(HabitsModule._habit_for(p,day,pro)),weekend,
 			int(Activity.count(p,day)>0),int(Activity.casual_age_factor(p,"DM")<1.0),NPC_DM_LIMIT])
 		if packet!=null:
 			packet.append_array(args)
@@ -255,13 +264,22 @@ static func _admission_weapon(p: Dictionary,day: int,at: int,drill: Dictionary) 
 	if day>=1 and at>=0 and drill.has("weapon"): return str(drill["weapon"])
 	return str(drill.get("weapon",HabitsModule.npc_weapon(p,day,at)))
 
+static func _style_uses_attributes(p: Dictionary,weapon: String,day: int) -> bool:
+	return TrainingPlan.current(p,day).get("focus","")!="OPENING" or not "TAP" in _styles_read(weapon)
+
+static func _admission_data(p: Dictionary,weapon: String,day: int) -> Variant:
+	if p.has("day") or OS.get_thread_caller_id()!=OS.get_main_thread_id(): return null
+	var data: Variant=p.get("development")
+	if not data is Dictionary or not data.get("age_day") is int or not _style_uses_attributes(p,weapon,day): return null
+	return data if Attributes._can_skip_age_numeric(p,data,data.age_day) else null
+
 static func _admission_style(p: Dictionary,weapon: String,day: int,drill: Dictionary) -> String:
 	if not drill.has("style"): return HabitsModule.npc_style(p,weapon,day)
 	# Dictionary.get's old eager npc_style() had a real migration side
 	# effect, except when an opening plan selected TAP before looking up
 	# mechanics. Preserve exactly that normalization; only omit the
 	# automatic scoring of options discarded by this explicit drill.
-	if TrainingPlan.current(p,day).get("focus","")!="OPENING" or not "TAP" in _styles_read(weapon):
+	if _style_uses_attributes(p,weapon,day):
 		Attributes.ensure(p)
 	return str(drill["style"])
 

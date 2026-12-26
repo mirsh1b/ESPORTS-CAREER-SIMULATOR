@@ -196,11 +196,10 @@ func sleep_until_morning() -> void:
 		var before: int = ui._live_page_stamp()
 		# Keep every NPC, match, training and event tick; only avoid rebuilding
 		# unrelated UI panels while the player is waiting for the next morning.
-		# At MAX, share the live frame budget with nested calendar jobs. A
-		# round that already yielded must not pay for the previous frame again.
-		var skip_max: bool = ui.morning_speed==MorningSkipSpeed.MAXIMUM
+		# All sleep speeds can share the roster and independent worker
+		# packets. The selected speed still controls the wait below.
 		trace_at=morning_trace_mark()
-		await ui._advance_clock(step,sleeping,[],true,false,Callable(ui,"_morning_segment_committed"),stop,skip_max)
+		await ui._advance_clock(step,sleeping,[],true,false,Callable(ui,"_morning_segment_committed"),stop,true)
 		morning_trace_phase("calendar_and_social_wait",trace_at)
 		var after: int = ui._live_page_stamp()
 		var elapsed := after - before

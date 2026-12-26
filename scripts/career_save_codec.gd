@@ -205,7 +205,14 @@ class TableQueue:
 		fields.append(job)
 
 	func join_field(result: Dictionary) -> bool:
-		var job: FieldJob=fields.pop_front()
+		# A slow archive at the front must not block a completed small job.
+		# _take_fragment already reserved each key in file order.
+		var index:=0
+		for i in fields.size():
+			if fields[i].task<0 or WorkerThreadPool.is_task_completed(fields[i].task):
+				index=i
+				break
+		var job: FieldJob=fields.pop_at(index)
 		field_bytes-=job.size
 		if not job.join():
 			retry_fields=true
@@ -477,7 +484,9 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				# Independent fields use the same archive decoder in a worker.
 				# Keep custom callbacks and low-memory devices serial.
 				var defer:=queue!=null and queue.background and current_key not in Rows.FIELDS and literals==null
-				defer=defer and part.size()>=1024*1024 and part.size()<=128*1024*1024
+				# A small compressed block can expand to several MiB. Keep
+				# the reader feeding roster jobs while a worker decodes it.
+				defer=defer and part.size()<=128*1024*1024 and (part.size()>=1024*1024 or (part.size()>=8192 and current_key in Blocks.FIELDS and Blocks.marked(part)))
 				if defer and int(OS.get_memory_info().get("available",0))>=1536*1024*1024:
 					while queue.fields.size()>=queue.field_limit or queue.field_bytes+part.size()>TableQueue.FIELD_BYTES:
 						if not queue.join_field(result): return {}

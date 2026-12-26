@@ -20,7 +20,11 @@ var main_api_last_ms := -1000000
 var main_api_retry_ms := 0
 var main_confirmed_number := 0
 var main_confirmed_commit := ""
-var main_cache: Dictionary = {}
+# Keep the decoded response private. Neither the gallery nor the installer
+# may modify the value matched against a subsequent HTTP response.
+var _confirmed: Dictionary = {}
+var _decoded: Dictionary = {}
+var _decoded_body := PackedByteArray()
 var live_enabled := false
 
 func start_live() -> void:
@@ -36,7 +40,7 @@ func start_live() -> void:
 func _poll_live() -> void:
 	if not live_enabled or not is_inside_tree(): return
 	if not main_polling and Time.get_ticks_msec()>=main_next_poll_ms:
-		refresh_main()
+		_poll_main(false)
 
 func _nonce() -> String:
 	return "ftl_live=%d-%d"%[int(Time.get_unix_time_from_system()*1000.0),Time.get_ticks_usec()]
@@ -44,16 +48,32 @@ func _nonce() -> String:
 func main_snapshot() -> Dictionary:
 	return main_manifest.duplicate(true)
 
+func display_snapshot() -> Dictionary:
+	# All fields here come from a validated manifest. Keep the two small
+	# file descriptors so the same Stable eligibility check still applies.
+	var summary := {}
+	for field in ["commit","channel","files","stable_number","build_number","run","built_at"]:
+		if main_manifest.has(field): summary[field]=main_manifest[field]
+	return summary.duplicate(true)
+
 func refresh_main(force: bool=false) -> Dictionary:
+	await _poll_main(force)
+	return main_snapshot()
+
+func refresh_display(force: bool=false) -> Dictionary:
+	await _poll_main(force)
+	return display_snapshot()
+
+func _poll_main(force: bool) -> void:
 	if main_polling:
 		await main_checked
-		return main_snapshot()
+		return
 	var now:=Time.get_ticks_msec()
-	if not force and (now-main_last_poll_ms<MIN_REFRESH_MS or now<main_next_poll_ms): return main_snapshot()
+	if not force and (now-main_last_poll_ms<MIN_REFRESH_MS or now<main_next_poll_ms): return
 	main_polling=true
 	main_last_poll_ms=now
 	var candidate: Dictionary=await _resolve_main(force)
-	if U.valid(candidate):
+	if not candidate.is_empty():
 		var n:=int(candidate.get("stable_number",0))
 		var commit:=str(candidate["commit"])
 		# Never let a cached latest redirect silently move MAIN backwards.
@@ -63,9 +83,8 @@ func refresh_main(force: bool=false) -> Dictionary:
 		else:
 			main_confirmed_number=n
 			main_confirmed_commit=commit
-			main_cache=candidate.duplicate(true)
-	if not U.valid(candidate):
-		candidate={}
+			_confirmed=candidate
+	if candidate.is_empty():
 		main_failures+=1
 		main_next_poll_ms=Time.get_ticks_msec()+mini(60000,5000*int(pow(2,mini(main_failures,4))))
 	else:
@@ -73,10 +92,20 @@ func refresh_main(force: bool=false) -> Dictionary:
 		main_next_poll_ms=0
 	if main_manifest!=candidate:
 		main_manifest=candidate.duplicate(true)
-		main_changed.emit(main_snapshot())
+		main_changed.emit(display_snapshot())
 	main_polling=false
 	main_checked.emit()
-	return main_snapshot()
+
+func _manifest(body: PackedByteArray) -> Dictionary:
+	# Reuse parsing and index validation only for an identical fresh response.
+	# A missing, failed, or changed response never falls back to stale bytes.
+	if body.is_empty(): return {}
+	if body==_decoded_body: return _decoded
+	var parsed: Variant=JSON.parse_string(body.get_string_from_utf8())
+	if not U.valid(parsed): return {}
+	_decoded_body=body.duplicate()
+	_decoded=parsed
+	return _decoded
 
 func _resolve_main(force: bool) -> Dictionary:
 	var now:=Time.get_ticks_msec()
@@ -85,26 +114,27 @@ func _resolve_main(force: bool) -> Dictionary:
 	var api_due:=elapsed>=MAIN_API_INTERVAL_MS or (force and elapsed>=MAIN_API_MANUAL_MIN_MS)
 	if api_due and now>=main_api_retry_ms:
 		main_api_last_ms=now
-		var latest: Dictionary=await _json(MAIN_API+"?"+nonce,262144,"application/vnd.github+json")
+		var metadata:=await _request_body(MAIN_API+"?"+nonce,262144,"application/vnd.github+json")
+		var parsed: Variant=JSON.parse_string(metadata.get_string_from_utf8()) if not metadata.is_empty() else null
+		var latest: Dictionary=parsed if parsed is Dictionary else {}
 		var tag:=str(latest.get("tag_name",""))
 		var sha:=tag.trim_prefix("nr-game-")
 		if tag.begins_with("nr-game-") and U.hex(sha,40) and latest.get("draft",true)==false and latest.get("prerelease",true)==false:
 			main_api_retry_ms=0
-			if U.valid(main_cache) and main_cache.get("commit")==sha:
-				return main_cache.duplicate(true)
-			var exact: Dictionary=await _json(U.BASE+"download/"+tag+"/manifest.json?"+nonce,1048576)
-			if U.valid(exact) and exact.get("commit")==sha: return exact
+			if _confirmed.get("commit")==sha: return _confirmed
+			var exact:=_manifest(await _request_body(U.BASE+"download/"+tag+"/manifest.json?"+nonce,1048576))
+			if exact.get("commit")==sha: return exact
 			# The API has named a newer release; do not silently substitute
 			# an older CDN redirect for this exact release.
 			return {}
 		main_api_retry_ms=Time.get_ticks_msec()+API_FAILURE_MS
 	# Cache-bust the mutable redirect, not the game payload. The immutable
 	# manifest still undergoes the same validation before use.
-	return await _json(U.BASE+"latest/download/manifest.json?"+nonce,1048576)
+	return _manifest(await _request_body(U.BASE+"latest/download/manifest.json?"+nonce,1048576))
 
 # Read-only channel metadata. This service owns its HTTP requests and never
 # touches the game's updater, authentication or active account.
-func _json(url: String, limit: int, accept: String="application/json") -> Dictionary:
+func _request_body(url: String, limit: int, accept: String="application/json") -> PackedByteArray:
 	var request := HTTPRequest.new()
 	request.use_threads=true
 	request.timeout=12.0
@@ -129,9 +159,7 @@ func _json(url: String, limit: int, accept: String="application/json") -> Dictio
 				body=FileAccess.get_file_as_bytes(path)
 		DirAccess.remove_absolute(path)
 		transport.queue_free()
-	if body.is_empty(): return {}
-	var parsed: Variant=JSON.parse_string(body.get_string_from_utf8())
-	return parsed if parsed is Dictionary else {}
+	return body
 
 # Both automatic accounts consume the same verified Windows Stable release.
 static func stable_release(manifest: Dictionary) -> Dictionary:

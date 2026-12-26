@@ -144,13 +144,13 @@ func request_manifest(url: String, label_text: String) -> Array:
 	var tried_native := false
 	if scene.prefer_native and scene.native_http.available():
 		tried_native = true
-		var native_response: Array = await manifest_native(url)
+		var native_response: Array = await scene.manifest_native(url)
 		if native_response[0]==HTTPRequest.RESULT_SUCCESS or int(native_response[1])>=400: return native_response
-	var response: Array = await manifest_godot(url)
+	var response: Array = await scene.manifest_godot(url)
 	log_download("%s: HTTP %d, result %d" % [label_text,response[1],response[0]])
 	if not tried_native and scene.native_http.available() and int(response[1])==0 and response[0]!=HTTPRequest.RESULT_SUCCESS:
 		log_download("Резервная проверка манифеста через Windows curl · TLS включён")
-		var fallback: Array = await manifest_native(url)
+		var fallback: Array = await scene.manifest_native(url)
 		if fallback[0]==HTTPRequest.RESULT_SUCCESS and fallback[1]==200:
 			scene.prefer_native=true
 			return fallback

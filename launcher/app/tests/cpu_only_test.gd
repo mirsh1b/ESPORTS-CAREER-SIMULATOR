@@ -25,7 +25,10 @@ func run() -> void:
 	valid = valid and not app.has_method("show_cuda_mode") and not app.launcher_home.refs.has("ComputeMode")
 	valid = valid and app.find_child("SettingsComputeMode", true, false) == null
 	for standalone in [true, false]:
-		var cmd := Supervisor.command("game.exe", "game.log", standalone, false, "session")
+		var request := Supervisor.command("game.exe", "game.log", standalone, false, "session")
+		var cmd := Supervisor.supervisor_script()
+		valid = valid and request.arguments.contains("--main-pack")==(not standalone)
+		valid = valid and not request.arguments.contains("hybrid-experimental")
 		valid = valid and "$env:NR_CUDA_MODE='off'" in cmd and not "hybrid-experimental" in cmd
 	print("CPU ONLY: ", valid)
 	quit(0 if valid else 1)

@@ -6,6 +6,7 @@ const DiaryPages=preload("res://scripts/career_encounter_pages.gd")
 const Encounters=preload("res://scripts/identity_encounters.gd")
 const Suspicion=preload("res://scripts/identity_account_suspicion.gd")
 const Refs=preload("res://scripts/identity_encounter_refs.gd")
+const SimBatch=preload("res://scripts/simulation_batches.gd")
 const FIELD:="identity_knowledge_v1"
 const BRANCH:="_ranked_encounters"
 const REPLY_BRANCH:="_ranked_reply_baseline"
@@ -156,30 +157,30 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 				if not clean.is_empty(): targets[uid][date]=clean
 	var maps := _dict(archive.get("maps"))
 	var identities := _dict(archive.get("identity_by_match"))
-	for prior in old:
-		if int(prior)>=int(event): continue
-		var card:=_dict(maps.get(prior))
-		var raw_day: Variant=card.get("day")
-		if not _integer(raw_day): continue
-		var earlier:=int(raw_day)
-		if earlier<first_day or earlier>=day: continue
-		# Cheap intersection before authenticating the whole previous card.
-		var overlap:=false
-		var stamps := _dict(identities.get(prior))
-		for key in stamps:
-			var stamp: Variant=stamps[key]
-			if stamp is Dictionary and targets.has(stamp.get("account_uid","")):
-				overlap=true
-				break
-		if not overlap: continue
-		var view:=Encounters._settlement_view(c,observer,prior,day,decoded)
-		if view.is_empty(): continue
-		for uid in targets:
-			var sample:=_dict(view["accounts"].get(uid))
-			if not sample.is_empty() and sample["team"]==view["own_team"]:
-				# One sample per distinct earlier day; stable last encounter wins.
-				sample["map"]=view["map"]
-				targets[uid][earlier]=sample
+	var matches:=PackedFloat64Array()
+	if SimBatch.enabled and old.size()>=4:
+		matches=SimBatch.run(old,[SimBatch.ENCOUNTER_OVERLAP,maps,identities,targets,first_day,day])
+	var filtered:=not matches.is_empty() and matches[0]==old.size()
+	var serial:=int(event)
+	for i in range(1,matches.size()) if filtered else range(old.size()):
+		var prior: Variant=old[int(matches[i]) if filtered else i]
+		if int(prior)>=serial: continue
+		# The native filter already checked both day bounds and account
+		# overlap. Authentication below is mandatory on either path.
+		if not filtered:
+			var card:=_dict(maps.get(prior))
+			var raw_day: Variant=card.get("day")
+			if not _integer(raw_day) or int(raw_day)<first_day or int(raw_day)>=day: continue
+			var overlap:=false
+			var stamps := _dict(identities.get(prior))
+			for key in stamps:
+				var stamp: Variant=stamps[key]
+				if stamp is Dictionary and targets.has(stamp.get("account_uid","")):
+					overlap=true
+					break
+			if not overlap: continue
+		# Preserve reference order: the last shared match on a day wins.
+		Encounters._sample_teammates(c,observer,prior,day,decoded,targets)
 	for uid in targets:
 		var retained: Dictionary=histories[uid] if histories.has(uid) else {"days":{},"events":{},"last_day":0}
 		if _newer_sample(retained,day): continue

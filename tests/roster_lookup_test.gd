@@ -4,6 +4,7 @@ const Accounts=preload("res://scripts/faceit_accounts.gd")
 const World=preload("res://scripts/faceit_world.gd")
 const Profile=preload("res://scripts/player_profile.gd")
 const Data=preload("res://scripts/game_data.gd")
+const Calendar=preload("res://scripts/career_calendar.gd")
 
 func old_find(entries: Array,id: String,nickname: String="") -> Dictionary:
 	var ladder := entries.duplicate()
@@ -44,6 +45,23 @@ func _initialize() -> void:
 	assert(World.profile(fixture,"npc_900000")==players[1000])
 	assert(Accounts.owner(fixture,"npc_alt_5000_1")==replaced[1000])
 	assert(World.profile(fixture,"npc_5000")==replaced[1000])
+	var dispatch:=Calendar.DispatchIndex.new()
+	var live: Array=[{"id":"npc_5000"},{"id":"npc_coach_test"}]
+	var clock:={"faceit_players":live,"npc_generations":{"newcomers":1},"population_schema_v4":true,"catalog_media_removed_v1":true,"_calendar_checkpoint_inflight":true,"day":223}
+	assert(dispatch.prepare(clock))
+	assert(dispatch.roster_slot(live,"npc_coach_test")==1)
+	assert(dispatch.roster_slot(live.duplicate(),"npc_coach_test")==-1)
+	assert(is_same(Accounts.owner(clock,"npc_coach_test"),live[1]))
+	live[1]={"id":"npc_coach_test","elo":2010}
+	assert(is_same(Accounts.owner(clock,"npc_coach_test"),live[1]))
+	live.reverse()
+	assert(is_same(Accounts.owner(clock,"npc_coach_test"),live[0]))
+	assert(is_same(Accounts.owner(clock,"npc_alt_5000_1"),live[1]))
+	live[0]={"id":"npc_5000"}
+	clock.npc_generations.newcomers+=1
+	assert(not dispatch.prepare(clock))
+	assert(is_same(Lookup.active(live,"npc_5000"),live[0]))
+	assert(Lookup.active(live,"npc_coach_test").is_empty())
 	var career := Data.fresh_career()
 	career["faceit_players"]=players
 	var ladder := World.account_ladder(career)

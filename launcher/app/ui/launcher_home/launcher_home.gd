@@ -5,7 +5,7 @@ extends Control
 
 const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const Style = preload("res://ui/launcher_style.gd")
-const STAGE = preload("res://ui/launcher_home/stage.png")
+const STAGE_PATH := preload("res://launcher_boot.gd").STAGE_PATH
 const REG = Style.REG
 const BOLD = Style.BOLD
 const DISPLAY = Style.DISPLAY
@@ -52,6 +52,40 @@ func _ready() -> void:
 	set_career_layout(false)
 	set_active_tab(0)
 	for b in _buttons: _align_button(b)
+
+# Static presentation only. The launcher binds its real controller actions
+# after authentication. Keep the same Play node across the transition.
+var play_requested := false
+
+func show_sign_in(account: String) -> void:
+	for button in _buttons: button.disabled=true
+	refs.ActiveAccount.text=account
+	refs.Avatar.text=account.left(1).to_upper()
+	refs.LauncherEdition.text=str(ProjectSettings.get_setting("launcher/product_edition","Final Beta")).to_upper()
+	refs.Status.text="Вход в аккаунт…"
+	refs.Details.text="Можно нажать «Играть» уже сейчас"
+	refs.Connection.text="Проверяем сохранённый вход"
+	_state_dot.get_theme_stylebox("panel").bg_color=BLUE
+	set_indicator("Вход в аккаунт",BLUE,"clock")
+	refs.Play.text="ИГРАТЬ"
+	refs.Play.disabled=false
+	refs.Play.pressed.connect(_queue_play)
+	layout_actions(false,false,"refresh",false)
+	refs.Play.grab_focus()
+
+func _queue_play() -> void:
+	play_requested=true
+	refs.Play.disabled=true
+	refs.Play.text="ЗАПУСК…"
+	refs.Details.text="Запустим игру сразу после проверки входа"
+	_align_button(refs.Play)
+
+func finish_sign_in() -> bool:
+	refs.Play.pressed.disconnect(_queue_play)
+	for button in _buttons: button.disabled=false
+	var requested:=play_requested
+	play_requested=false
+	return requested
 
 func _skin(bg: Color, stroke: Color = CLEAR, radius: int = 0, border_width: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -195,7 +229,11 @@ func _hero() -> void:
 	hero.clip_contents = true
 	_at(home,hero,Rect2(0,84,1648,428),"LauncherHeroCard")
 	# Keep the portrait undistorted and the player's eyes above the midline.
-	var img := _pic(hero,STAGE,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
+	var stage: Texture2D
+	if ResourceLoader.load_threaded_get_status(STAGE_PATH) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]:
+		stage=ResourceLoader.load_threaded_get(STAGE_PATH) as Texture2D
+	if stage==null: stage=load(STAGE_PATH) as Texture2D
+	var img := _pic(hero,stage,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
 	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	Style.slashes(hero,Vector2(61,35),19)
 	var spaced := FontVariation.new()

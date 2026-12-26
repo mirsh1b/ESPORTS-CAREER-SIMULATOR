@@ -19,7 +19,7 @@ func _registry_stat(parent: Container,title: String,value: String,tint: Color) -
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size.x=113
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var style: StyleBoxFlat = scene._surface(Color("#13202e"),State.EDGE,5,5)
+	var style: StyleBoxFlat = scene._surface(State.PANEL,State.EDGE,5,5)
 	style.border_width_left=3
 	style.border_color=tint.darkened(0.56)
 	panel.add_theme_stylebox_override("panel",style)
@@ -65,6 +65,7 @@ func _open_catalogue_item(mode: String,id: String) -> void:
 	scene._restore_view({"selected":id,"query":str(State.Market.item(id).get("name",id))})
 	scene._feedback("")
 	scene.refresh()
+	if scene.embedded and scene.selected_id==id: scene.store.show_item()
 
 func _show_registry_item() -> void:
 	var id := scene.selected_id
@@ -104,7 +105,7 @@ func _show_registry_item() -> void:
 		var bn := str(b["name"]).to_lower()
 		return str(a["id"])<str(b["id"]) if an==bn else an<bn)
 	if owners.is_empty():
-		var empty: Label = scene._label("Экземпляры находятся на площадке. В открытых коллекциях владельцев нет.",15 if scene.wide_layout else 12,State.MUTED)
+		var empty: Label = scene._label("В открытых коллекциях владельцев нет.",15 if scene.wide_layout else 12,State.MUTED)
 		empty.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		scene.inspector.add_child(empty)
 	var pages := maxi(1,ceili(float(owners.size())/State.OWNER_PAGE_SIZE))
@@ -159,7 +160,7 @@ func _add_registry_owner(owner: Dictionary) -> void:
 	var archived := bool(owner.get("archived",false))
 	var tint := State.ACCENT if ask>0 else (Color("#d5aa73") if legacy else State.REGISTRY_ACCENT)
 	var panel := PanelContainer.new()
-	var style: StyleBoxFlat = scene._surface(Color("#162838"),Color("#354d57"),6,4)
+	var style: StyleBoxFlat = scene._surface(State.PANEL,State.EDGE,6,4)
 	style.border_width_left=3
 	style.border_color=tint.darkened(0.52)
 	panel.add_theme_stylebox_override("panel",style)
@@ -216,6 +217,7 @@ func _market_row(tile: Button,id: String,item: Dictionary,price: int,tint: Color
 	if scene.market_view!="inventory" and not scene.compact_layout:
 		var record: Dictionary=scene.owned_index.get(id,{})
 		var amount := State._registry_lots(record) if scene.market_view=="owned" else int(record.get("stock",0))+int(record.get("npc_listed",0))
+		if scene.market_view=="my_listings": amount=1
 		var count: Label = scene._label("Лотов   %d"%amount,15,State.MUTED)
 		count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 		line.add_child(count)
@@ -230,7 +232,7 @@ func _market_row(tile: Button,id: String,item: Dictionary,price: int,tint: Color
 	State.SharedUI.fit_anchored_button(tile,line,Vector2(0,8))
 
 func _empty_catalogue(no_supply: bool,invalid_range: bool) -> void:
-	var panel: PanelContainer = scene._panel(scene.list,Color("#162639"),State.EDGE,16 if scene.wide_layout else 10)
+	var panel: PanelContainer = scene._panel(scene.list,State.PANEL,State.EDGE,16 if scene.wide_layout else 10)
 	scene.list.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var row := HBoxContainer.new()

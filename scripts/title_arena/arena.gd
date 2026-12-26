@@ -1,11 +1,14 @@
 extends Control
 ## Painted stage and native gradients. Keep the player beside the centered
 ## control board even in tall windows and on ultrawide monitors.
-const STAGE := preload("res://assets/ui/title_arena/stage.png")
+const Art := preload("res://scripts/title_arena/boot_art.gd")
+var stage: Texture2D
 const INK := Color("#070d17")
 var background_only := false
 
 func _ready() -> void:
+	var art:=get_node_or_null("/root/TitleArt") as Art
+	stage=art.texture() if art!=null else load(Art.STAGE) as Texture2D
 	mouse_filter = MOUSE_FILTER_IGNORE
 	resized.connect(queue_redraw)
 
@@ -17,11 +20,12 @@ func _wash(rect: Rect2, a: Color, b: Color, vertical := false) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),INK)
-	var extent := STAGE.get_size()
+	if stage==null: return
+	var extent := stage.get_size()
 	var factor := maxf(size.x / extent.x, minf(size.y, 1350.0) / extent.y)
 	var span := extent * factor
 	var origin := (size-span)*0.5
-	draw_texture_rect(STAGE,Rect2(origin,span),false)
+	draw_texture_rect(stage,Rect2(origin,span),false)
 	if origin.y>0.0:
 		_wash(Rect2(0,origin.y,size.x,184),INK,Color(INK,0),true)
 	_wash(Rect2(0,origin.y+span.y-264,size.x,264),Color(INK,0),INK,true)

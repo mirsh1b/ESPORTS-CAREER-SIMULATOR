@@ -364,15 +364,17 @@ static func _scan_arrivals(c: Dictionary,s: Dictionary,day: int,minute: int,prev
 				if inputs==null: inputs=SharedQueue._scan_inputs(c,day,minute,false)
 				var last:=mini(first+64,roster.size())
 				if not inputs.guards.is_empty():
-					answers=SimBatch.run(roster,[SimBatch.DUELS,day,minute,inputs.guards,first,last,busy,waiting,previous])
+					var clubs: Variant=c.get("club_market",{}).get("clubs",{})
+					answers=SimBatch.run(roster,[SimBatch.DUELS,day,minute,inputs.guards,first,last,busy,waiting,previous,clubs])
 				if answers.size()!=last-first:
 					answers.clear()
 					native=false
-			if native and answers[pos-first]>=0 and not p.is_read_only() and p.get("condition") is Dictionary and not p.condition.is_read_only():
+			if native and answers[pos-first]!=-1 and not p.is_read_only() and p.get("condition") is Dictionary and not p.condition.is_read_only():
 				var encoded:=int(answers[pos-first])
-				if encoded>0 and _restricted_until(s,id)<=now and not Moderation.banned(c,id,day):
+				if encoded!=0 and _restricted_until(s,id)<=now and not Moderation.banned(c,id,day):
+					if encoded<0 and not Activity.can_train_aim(c,p,day,minute,busy,reserve): continue
 					pool.append(p)
-					entered[id]=encoded-1
+					entered[id]=-encoded-2 if encoded<0 else encoded-1
 					busy[id]=true
 				continue
 		var window:=_arrival(c,p,now,-1 if carry else previous,arrival)

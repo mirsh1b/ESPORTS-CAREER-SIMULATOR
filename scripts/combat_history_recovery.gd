@@ -6,7 +6,8 @@ const CareerStats = preload("res://scripts/career_stats.gd")
 const ProfileArchive = preload("res://scripts/profile_match_archive.gd")
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
 
-const VERSION := 1
+const RestoreChecks=preload("res://scripts/career_restore_checks.gd")
+const VERSION := RestoreChecks.COMBAT_VERSION
 const DAMAGE_PER_KILL := 100
 const EXTREME_ROUND_LIMIT := 204
 const HISTORY_KEYS := ["history", "faceit_history", "match_archive"]
@@ -15,7 +16,7 @@ const HISTORY_KEYS := ["history", "faceit_history", "match_archive"]
 # damage beyond the damage budget of its kills. Fixed lethal builds now stamp
 # flow version 3, so future combat changes are not guessed from old statistics.
 static func migrate(career: Dictionary) -> Dictionary:
-	if int(career.get("combat_history_recovery_v1", 0)) >= VERSION:
+	if not RestoreChecks.needs_combat_history(career):
 		return {"changed": false, "matches": 0, "elo_reverted": 0, "records": 0}
 
 	var cards: Dictionary = {}

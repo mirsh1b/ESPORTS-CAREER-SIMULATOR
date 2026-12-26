@@ -317,31 +317,41 @@ static func prune_npc_contacts(by_id: Dictionary) -> void:
 
 # These defaults are scalars. No mutable child is shared between players.
 const BOND_DEFAULTS := {"trust":40,"tension":0,"games":0,"wins":0,"conflicts":0,"last_day":0,"cooldown":0,"since":0,"status":"CONTACT"}
-const BOND_COUNTERS := ["games","conflicts","last_day","cooldown","since"]
 const BOND_STATES := ["CONTACT","FRIEND","FORMER"]
 
 static func normalize_npc_contacts(by_id: Dictionary) -> void:
-	prune_npc_contacts(by_id)
 	for id in by_id:
 		var life: Dictionary = by_id[id]["career_life"]
 		# Empty life is initialized by LivingWorld, not by the save schema.
 		if life.is_empty(): continue
 		fill(life,{"relations":{},"social_bonds":{}})
-		for other in life["relations"].keys():
-			var raw = life["relations"][other]
-			if not compatible(raw,0) or int(raw)==0: life["relations"].erase(other)
-			else: life["relations"][other]=clampi(int(raw),-10,10)
-		for other in life["social_bonds"].keys():
-			var row = life["social_bonds"][other]
-			if not row is Dictionary:
-				life["social_bonds"].erase(other)
+		# Prune while repairing, without building two extra key arrays per NPC.
+		var owner:=str(id)
+		var relations: Dictionary=life["relations"]
+		for other in relations.keys():
+			var raw: Variant=relations[other]
+			if str(other)==owner or str(other).is_empty() or not compatible(raw,0) or int(raw)==0: relations.erase(other)
+			else: relations[other]=clampi(int(raw),-10,10)
+		var bonds: Dictionary=life["social_bonds"]
+		for other in bonds.keys():
+			var row: Variant=bonds[other]
+			if not row is Dictionary or str(other)==owner or str(other).is_empty():
+				bonds.erase(other)
 				continue
-			fill(row,BOND_DEFAULTS)
-			for field in BOND_COUNTERS: row[field]=maxi(0,int(row[field]))
-			row["trust"]=clampi(int(row["trust"]),0,100)
-			row["tension"]=clampi(int(row["tension"]),0,100)
-			row["wins"]=clampi(int(row["wins"]),0,int(row["games"]))
-			if row["status"] not in BOND_STATES: row["status"]="CONTACT"
+			_normalize_bond(row)
+
+static func _normalize_bond(row: Dictionary) -> void:
+	# Read each numeric field once. Keep the insertion order of BOND_DEFAULTS
+	# for missing keys, and leave all imported extension fields untouched.
+	for key in BOND_DEFAULTS:
+		var value: Variant=row.get(key)
+		if key=="status":
+			if not value is String or value not in BOND_STATES: row[key]="CONTACT"
+			continue
+		var n: int=int(value) if (value is float or value is int) and is_finite(float(value)) else BOND_DEFAULTS[key]
+		if key=="trust" or key=="tension": row[key]=clampi(n,0,100)
+		elif key=="wins": row[key]=clampi(n,0,row["games"])
+		else: row[key]=maxi(n,0)
 
 static func _bond_priority(row: Dictionary) -> int:
 	match str(row["status"]):

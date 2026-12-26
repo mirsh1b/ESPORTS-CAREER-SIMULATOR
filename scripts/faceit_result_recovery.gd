@@ -9,10 +9,10 @@ const Stats = preload("res://scripts/career_stats.gd")
 const Balance = preload("res://scripts/elo_balance.gd")
 const Dates = preload("res://scripts/match_datetime.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
+const RestoreChecks = preload("res://scripts/career_restore_checks.gd")
 
 static func has_candidates(c: Dictionary) -> bool:
-	var rows: Variant = c.get("recovery_faceit_results", [])
-	return rows is Array and not rows.is_empty()
+	return RestoreChecks.has_results(c)
 
 # Require the complete final engine output and original account UID, not
 # a nickname, recycled slot, screenshot, or a guessed result.

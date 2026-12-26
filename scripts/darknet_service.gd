@@ -6,6 +6,7 @@ const Contracts = preload("res://scripts/darknet_service/contracts.gd")
 const Helpers = preload("res://scripts/darknet_service/helpers.gd")
 const Orders = preload("res://scripts/darknet_service/orders.gd")
 const Workers = preload("res://scripts/darknet_service/workers.gd")
+const RestoreChecks = preload("res://scripts/career_restore_checks.gd")
 
 static func customer_action(c: Dictionary,kind: String,uid: String,target: int,persist: Callable,budget_percent: int=100,manual: bool=false,expected: Dictionary={}) -> bool:
 	if not persist.is_valid() or Accounts.session_busy(c): return false
@@ -264,12 +265,7 @@ static func assign_npc(c: Dictionary,offer: Dictionary,executor: String,day: int
 # Old loans used owner/slot follower keys. Migrate only when the old
 # account slot is demonstrably vacant; never steal another account's data.
 static func has_legacy_loan_profiles(c: Dictionary) -> bool:
-	var s: Dictionary=c.get("darknet_service",{})
-	var human: Dictionary=s.get("active",{})
-	if not human.is_empty() and not bool(human.get("account_profile_v2",false)): return true
-	for row in s.get("npc_active",{}).values():
-		if not bool(row.get("account_profile_v2",false)): return true
-	return false
+	return RestoreChecks.has_legacy_loan_profiles(c)
 
 static func repair_legacy_loan_profiles(c: Dictionary) -> void:
 	var s:=state(c)
@@ -323,13 +319,7 @@ static func repair_legacy_loan_profiles(c: Dictionary) -> void:
 					row["account_profile_v2"]=true
 
 static func has_removed_services(c: Dictionary) -> bool:
-	var s: Dictionary=c.get("darknet_service",{})
-	var human: Dictionary=s.get("active",{})
-	if not human.is_empty() and not Policy.is_boost(human): return true
-	for key in ["posted","npc_active"]:
-		for row in s.get(key,{}).values():
-			if not Policy.is_boost(row): return true
-	return false
+	return RestoreChecks.has_removed_services(c)
 
 static func retire_removed_services(c: Dictionary,day: int,excluded: Array=[]) -> bool:
 	var s:=state(c)

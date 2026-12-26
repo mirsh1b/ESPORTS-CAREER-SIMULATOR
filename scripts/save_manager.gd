@@ -1,5 +1,6 @@
 extends "res://scripts/save_manager/storage.gd"
 const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
+const RestoreChecks=preload("res://scripts/career_restore_checks.gd")
 
 func _report_load(stage: String,done: int=0,total: int=0) -> void:
 	_load_progress_lock.lock()
@@ -138,10 +139,12 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	# Keep the selected file intact until all migrations and normalization
 	# succeed. Commit their combined result once, including fallback loads.
 	if disk_only: _report_load("migrate")
-	# Only a selected career needs the gameplay modules behind this migration.
-	var recovery:=_dependency("res://scripts/combat_history_recovery.gd")
-	if recovery==null: return {}
-	var combat: Dictionary=recovery.call("migrate",parsed)
+	# Don't load the combat module graph for an already migrated checkpoint.
+	var combat: Dictionary={}
+	if RestoreChecks.needs_combat_history(parsed):
+		var recovery:=_dependency("res://scripts/combat_history_recovery.gd")
+		if recovery==null: return {}
+		combat=recovery.call("migrate",parsed)
 	if int(combat.get("matches",0))>0:
 		print("Combat history recovery: ",combat["matches"]," matches (",path,")")
 	phase_started=_load_timing("combat history migration",phase_started)
@@ -200,18 +203,21 @@ func _finish_career_restore(context: Dictionary,restored: Dictionary,path: Strin
 	var missing: Dictionary=index_repair.call("plan",restored)
 	if not missing.is_empty():
 		index_repair.call("apply",restored)
-	var services=load("res://scripts/darknet_service.gd")
-	if services!=null and services.has_legacy_loan_profiles(restored):
-		services.repair_legacy_loan_profiles(restored)
-	if services!=null and services.has_removed_services(restored):
-		services.retire_removed_services(restored,int(restored.get("day",1)))
+	var legacy_loans:=RestoreChecks.has_legacy_loan_profiles(restored)
+	if legacy_loans or RestoreChecks.has_removed_services(restored):
+		var services=load("res://scripts/darknet_service.gd")
+		if services!=null:
+			if legacy_loans: services.repair_legacy_loan_profiles(restored)
+			# A repaired loan can change the active contracts. Check again.
+			if not legacy_loans or RestoreChecks.has_removed_services(restored):
+				services.retire_removed_services(restored,int(restored.get("day",1)))
 	phase_started=_load_timing("market / stats / DARKNET migrations",phase_started)
 	if disk_only: _report_load("history")
 	_prepare_prehistory(restored)
 	phase_started=_load_timing("validate / freeze immutable prehistory",phase_started)
-	var recovery := _dependency("res://scripts/faceit_result_recovery.gd")
-	if recovery != null and bool(recovery.call("has_candidates",restored)):
-		if int(recovery.call("apply",restored))>0: commit=true
+	if RestoreChecks.has_results(restored):
+		var recovery := _dependency("res://scripts/faceit_result_recovery.gd")
+		if recovery!=null and int(recovery.call("apply",restored))>0: commit=true
 	if commit:
 		if not _save_restored_checkpoint(path,restored,disk_only):
 			push_error("Не удалось записать обновлённую карьеру: "+path)

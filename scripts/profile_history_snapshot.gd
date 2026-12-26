@@ -1,4 +1,5 @@
 extends RefCounted
+const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 
 # Development replaces a whole daily sample, including for late settlements.
 # Form only appends events. Keep both arrays mutable and private to each owner.
@@ -68,6 +69,7 @@ class Restore:
 	var pending: Array[int]=[]
 	var received:=false
 	var compact:=false
+	var chemistry: ChemistryRestore
 
 	func submit(players: Array) -> void:
 		received=true

@@ -1,4 +1,5 @@
 extends "res://scripts/save_manager/storage.gd"
+const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 
 func _report_load(stage: String,done: int=0,total: int=0) -> void:
 	_load_progress_lock.lock()
@@ -39,11 +40,11 @@ func load_career() -> Dictionary:
 	var restored:=_with_defaults(context["parsed"])
 	return _finish_career_restore(context,restored,save_path,false)
 
-func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool) -> Dictionary:
+func _normalize_owned_for_restore(schema: Script,parsed: Dictionary,linked: bool,chemistry: ChemistryRestore=null) -> Dictionary:
 	# SaveSchema normalization is pure detached-data work. No scene nodes,
 	# live career, UI, simulation or disk writes enter this worker.
 	if not linked: HistorySnapshot.Restore.new().finish(parsed)
-	var restored: Variant=schema.call("normalize",parsed,true,linked)
+	var restored: Variant=schema.call("normalize",parsed,true,linked,true,chemistry)
 	return restored if restored is Dictionary and _readable(restored) else {}
 
 func load_career_cooperative() -> Dictionary:
@@ -85,7 +86,7 @@ func _restore_owned(path: String,slot: int,selected: Dictionary) -> Dictionary:
 	_report_load("normalize")
 	var schema:=_dependency(SCHEMA_PATH)
 	if schema==null: return {}
-	var restored:=_normalize_owned_for_restore(schema,context["parsed"],bool(context.get("knowledge_linked",false)))
+	var restored:=_normalize_owned_for_restore(schema,context["parsed"],bool(context.get("knowledge_linked",false)),context.get("chemistry"))
 	context.erase("parsed")
 	return _finish_career_restore(context,restored,path,true)
 
@@ -122,6 +123,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	var phase_started := _load_timing("checkpoint handover" if not source_digest.is_empty() else "read / decompress / JSON",load_started)
 	var parsed: Dictionary=selected.get("data",{})
 	var linked:=bool(selected.get("knowledge_linked",false))
+	var chemistry: Variant=selected.get("chemistry")
 	var source: String=selected.get("path","")
 	selected.clear()
 	if parsed.is_empty():
@@ -140,7 +142,7 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	if int(combat.get("matches",0))>0:
 		print("Combat history recovery: ",combat["matches"]," matches (",path,")")
 	phase_started=_load_timing("combat history migration",phase_started)
-	return {"parsed":parsed,"knowledge_linked":linked,"source":source,
+	return {"parsed":parsed,"knowledge_linked":linked,"chemistry":chemistry,"source":source,
 		"commit":source!=path or bool(combat.get("changed",false)),
 		"upgrade_pending":int(parsed.get("earned_world_upgrade_v1",0))<1,
 		"load_started":load_started,"phase_started":phase_started}
@@ -681,6 +683,7 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 		# walk of an unchanged large file before the decode.
 		var histories:=HistorySnapshot.Restore.new()
 		histories.compact=compact_history
+		if compact_history: histories.chemistry=ChemistryRestore.new()
 		var opened:=Codec.read_dictionary_with_file_digest(absolute,Callable(self,"_report_load"),DerivedData.relink_knowledge,histories.submit,candidate==path)
 		histories.finish(opened.get("data",{}))
 		var digest: String=opened.get("digest","")
@@ -691,7 +694,7 @@ func _prepare_primary_load(path: String,compact_history: bool=false) -> Dictiona
 			# Do not retain or publish a moving checkpoint.
 			return {}
 		_load_timing("worker read / decompress / JSON",started)
-		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true}
+		return {"slot_path":path,"path":candidate,"signature":signature,"digest":digest,"data":parsed,"knowledge_linked":true,"chemistry":histories.chemistry}
 	return {}
 
 func open_slot_for_load(slot: int) -> bool:

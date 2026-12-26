@@ -146,6 +146,20 @@ func _finish_menu_boot() -> void:
 	if is_instance_valid(menu_boot_notice):
 		menu_boot_notice.queue_free()
 	print("MENU READY: ",BuildInfo.diagnostic())
+	# Compile only the immutable scene resource after the menu is usable.
+	# No slot is opened, no nodes are created and no world is simulated.
+	if not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
+		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
+
+var _scene_requested:=false
+
+# Both load and creation consume the same request exactly once. An immediate
+# click can still overlap outstanding resource work with the verified reader.
+func _claim_scene_request() -> Error:
+	if _scene_requested:
+		_scene_requested=false
+		return OK
+	return ResourceLoader.load_threaded_request(MainScene,"PackedScene")
 
 func _menu_boot_watchdog() -> void:
 	await get_tree().create_timer(15.0).timeout
@@ -450,6 +464,9 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	if _scene_requested:
+		_scene_requested=false
+		ResourceLoader.load_threaded_get(MainScene)
 	if directory_migration_worker!=null and directory_migration_worker.is_started():
 		directory_migration_worker.wait_to_finish()
 		directory_migration_worker=null
@@ -553,7 +570,7 @@ func _open_slot(slot: int) -> void:
 	# Overlap the read-only scene resource with the independent slot worker.
 	# The scene is never instantiated until the checked slot is accepted.
 	_begin_startup_capture()
-	var requested := ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
+	var requested := _claim_scene_request()==OK
 	var opened := await SaveManager.open_slot_for_load(slot)
 	var prepared: PackedScene
 	if requested and is_inside_tree():
@@ -605,7 +622,7 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 	_loading_phase("scene","Загрузка сцены карьеры…","Подготовка ресурсов в отдельном потоке.")
 	var packed: PackedScene = prepared
 	if packed==null:
-		var request:=ResourceLoader.load_threaded_request(MainScene,"PackedScene")
+		var request:=_claim_scene_request()
 		if request==OK or request==ERR_BUSY:
 			var state:=ResourceLoader.load_threaded_get_status(MainScene)
 			while state==ResourceLoader.THREAD_LOAD_IN_PROGRESS:

@@ -1,4 +1,5 @@
 extends RefCounted
+const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 # Versioned lossless JSON container. Small and legacy saves remain plain JSON.
 const MAGIC := "NRZ1"
 const MIN_COMPRESS_BYTES := 1024 * 1024
@@ -136,9 +137,11 @@ static func _parse_fragment(bytes: PackedByteArray) -> Dictionary:
 	if parser.parse(bytes.get_string_from_utf8())!=OK or not parser.data is Dictionary: return {}
 	return parser.data
 
-static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool) -> Dictionary:
+static func _parse_field(bytes: PackedByteArray,key: String,native_archive: bool,resident: bool,chemistry: ChemistryRestore) -> Dictionary:
 	var parsed:=_parse_archive_or_fragment(key,bytes,native_archive,resident)
 	if Blocks.marked(bytes) and not Blocks.restore(parsed): return {}
+	if chemistry!=null and key==ChemistryRestore.Chemistry.FIELD and parsed.get(key) is Dictionary:
+		chemistry.build(parsed[key])
 	return parsed
 
 # Only the private slot loader owns the decoded histories. Each worker
@@ -179,6 +182,7 @@ class TableQueue:
 	var lazy:=false
 	var background:=false
 	var field_limit:=2
+	var chemistry: ChemistryRestore
 	var fields: Array[FieldJob]=[]
 
 	func schedule(key: String,bytes: PackedByteArray,parse: Callable) -> void:
@@ -327,6 +331,7 @@ static func _read_sectioned_dictionary(path: String,identity_only: bool=false,pr
 		queue.background=(queue.link or not rehydrate.is_valid()) and OS.get_processor_count()>=6 and total>=READ_PIPE_MIN_BYTES
 		if queue.background and int(OS.get_memory_info().get("available",0))>=4*1024*1024*1024:
 			queue.field_limit=10 if OS.get_processor_count()>=10 else 4
+			if queue.lazy: queue.chemistry=on_players.get_object().chemistry
 			if OS.get_processor_count()>=10: queue.limit=6
 	var result:=_parse_sections(file,file_bytes,total,tables,identity_only,progress,rehydrate,physical,ctx,pipe,on_players,allow_resident,queue)
 	if queue!=null: queue.discard()
@@ -450,7 +455,7 @@ static func _parse_sections(file: FileAccess,file_bytes: int,total: int,tables: 
 				defer=defer and part.size()>=1024*1024 and part.size()<=128*1024*1024
 				if defer and int(OS.get_memory_info().get("available",0))>=1536*1024*1024:
 					if queue.fields.size()>=queue.field_limit and not queue.join_field(result): return {}
-					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident))
+					queue.schedule(current_key,part,_parse_field.bind(current_key,native_archive,resident,queue.chemistry if not seen.has(current_key) else null))
 					# _take_fragment reserves this position. join_field replaces
 					# the placeholder only after checking the exact single key.
 				else:

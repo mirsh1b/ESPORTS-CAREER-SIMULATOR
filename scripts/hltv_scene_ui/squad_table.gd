@@ -33,7 +33,7 @@ static func _form(p:Control,games:Array,w:int)->void:
 		var mark:="·" if empty else ("В" if won else "П")
 		var bg:=Color("#223146") if empty else (Color("#183c36") if won else Color("#432c38"))
 		var square:=S.panel(f,bg,Color.TRANSPARENT,0)
-		square.custom_minimum_size=Vector2(23,27);square.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		square.custom_minimum_size=Vector2(maxi(23,S.font_px(p,14)+5),maxi(27,S.font_px(p,14)+6));square.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 		square.mouse_filter=Control.MOUSE_FILTER_PASS
 		square.tooltip_text="Нет данных" if empty else "%s · %s\n%s · %s · %d/%d"%[Calendar.date_text(int(row.day)),str(row.get("map","")),"Победа" if won else "Поражение",str(row.get("score","")),int(row.kills),int(row.deaths)]
 		var l:=S.text(square,mark,14,S.DIM if empty else (S.TEAL if won else K.RED),true)
@@ -55,7 +55,7 @@ static func _identity(ui,p:Control,data:Dictionary,compact:bool)->void:
 	names.alignment=BoxContainer.ALIGNMENT_CENTER
 	Five.profile(ui,names,item)
 	var identity:=names.get_child(0) as Control
-	identity.custom_minimum_size=Vector2(0,26);identity.add_theme_font_size_override("font_size",23)
+	identity.custom_minimum_size=Vector2(0,26);identity.add_theme_font_size_override("font_size",S.font_px(p,23))
 	identity.add_theme_font_override("font",K.BOLD)
 	if identity is Button:
 		var button:=identity as Button
@@ -80,19 +80,31 @@ static func _metrics(p:Control,data:Dictionary,compact:bool)->void:
 	var v:Dictionary=data.stats
 	var e:=int(data.item.elo)
 	var hint:="FACEIT · %d матчей с данными в последних 20, без предыстории"%int(v.count)
-	var row:=p
+	var values:=[
+		["ELO",str(e) if e>=0 else "—",93,S.ICE],
+		["ADR","%.1f"%float(v.adr) if float(v.adr)>=0 else "—",74,S.INK],
+		["K/D","%.2f"%float(v.kd) if v.kd_available else "—",71,S.INK],
+		["Победы","%d%%"%roundi(float(v.winrate)) if int(v.count)>0 else "—",88,S.INK]]
 	if compact:
-		var flow:=HFlowContainer.new();flow.add_theme_constant_override("h_separation",9);flow.add_theme_constant_override("v_separation",3)
-		p.add_child(flow);row=flow
-	if compact:
-		var prefix:=S.text(row,"FACEIT",14,S.DIM,true)
-		prefix.clip_text=false
-	var elo:=S.cell(row,("ELO " if compact else "")+(str(e) if e>=0 else "—"),93,21,S.ICE,true,true)
-	elo.tooltip_text="ELO основного аккаунта" if data.item.id=="you" else "FACEIT ELO";elo.mouse_filter=Control.MOUSE_FILTER_PASS
-	for field in [["ADR","%.1f"%v.adr if float(v.adr)>=0 else "—",74],["K/D","%.2f"%v.kd if v.kd_available else "—",71],["Винрейт","%d%%"%roundi(float(v.winrate)) if int(v.count)>0 else "—",88]]:
-		var value:=S.cell(row,(str(field[0])+" " if compact else "")+str(field[1]),int(field[2]) if not compact else 110,18,S.INK,false,true)
-		value.mouse_filter=Control.MOUSE_FILTER_PASS;value.tooltip_text=str(field[0])+" · "+hint
-	_form(row,v.last_five,132)
+		var flow:=HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation",13);flow.add_theme_constant_override("v_separation",6)
+		p.add_child(flow)
+		for field in values:
+			var caption:=str(field[0])+"  "+str(field[1])
+			var l:=S.text(flow,caption,17,field[3],true)
+			l.name="SquadCompactMetric"+str(flow.get_child_count())
+			l.clip_text=false;l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+			# A 93-unit ELO cell is wide enough for a number, not its label and number.
+			# Let HFlow wrap complete, readable tokens even below the minimum resolution.
+			l.custom_minimum_size.x=ceilf(l.get_theme_font("font").get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x)+3
+		_form(flow,v.last_five,132)
+		return
+	for i in values.size():
+		var field:Array=values[i]
+		var value:=S.cell(p,str(field[1]),int(field[2]),21 if i==0 else 18,field[3],i==0,true)
+		value.mouse_filter=Control.MOUSE_FILTER_PASS
+		value.tooltip_text=("ELO основного аккаунта" if data.item.id=="you" else "FACEIT ELO") if i==0 else str(field[0])+" · "+hint
+	_form(p,v.last_five,132)
 
 static func build(ui,p:Control,view:Array,compact:bool,invite:Callable,empty_reason:String)->void:
 	var shell:=S.panel(p,S.SURFACE,S.RULE)
@@ -119,7 +131,7 @@ static func build(ui,p:Control,view:Array,compact:bool,invite:Callable,empty_rea
 		row_panel.add_theme_stylebox_override("panel",skin)
 		var stack:=S.box(S.margins(row_panel,14,9,18,9),false,7)
 		var row:=S.box(stack,true,9)
-		S.cell(row,"%02d"%int(data.index),30,16,S.TEAL if own else S.DIM,true)
+		S.cell(row,"%02d"%int(data.index),maxi(30,ceili(S.font_px(row,16)*1.65)) if compact else 30,16,S.TEAL if own else S.DIM,true)
 		_identity(ui,row,data,compact)
 		if not compact:_role(row,data,170)
 		_metrics(stack if compact else row,data,compact)

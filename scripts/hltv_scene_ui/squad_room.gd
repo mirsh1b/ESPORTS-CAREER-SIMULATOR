@@ -157,7 +157,7 @@ func _portraits(parent:Control)->void:
 			var link:=buttons.get_child(0) as Button
 			if link!=null:
 				link.name="HLTVRosterHeroProfile_"+str(i+1)
-				link.accessibility_name=str(record.nick)+" · Профиль"
+				link.accessibility_name=link.tooltip_text
 				link.icon=null;link.text="";link.custom_minimum_size=Vector2.ZERO
 				link.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 				link.add_theme_stylebox_override("normal",StyleBoxEmpty.new())

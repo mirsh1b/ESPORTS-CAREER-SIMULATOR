@@ -145,7 +145,13 @@ func _run()->void:
 		if not check(root.gui_get_focus_owner()!=null and root.gui_get_focus_owner().name=="HLTVRosterContract","Фокус при перестроении"):return
 		if not check_layout():return
 		if not check(room().members.all(func(x:Dictionary):return x.stats.count==5 and x.stats.last_five.size()==5),"Глубина/предыстория"):return
-		if size_px.x==760 and not check(room().band==0,"Компактные строки недоступны"):return
+		if size_px.x==760:
+			if not check(room().band==0,"Компактные строки недоступны"):return
+			var metrics:=room().find_children("SquadCompactMetric*","Label",true,false)
+			if not check(metrics.size()==20,"Не все значения состава отображены"):return
+			for item in metrics:
+				var l:=item as Label
+				if not check(l.size.x+1>=l.get_theme_font("font").get_string_size(l.text,HORIZONTAL_ALIGNMENT_LEFT,-1,l.get_theme_font_size("font_size")).x,"Обрезано значение "+l.text):return
 		if size_px.x==1050 and not check(room().band==1,"Узкое окно не перестроено"):return
 		await snap("squad-%d"%size_px.x)
 		print("SQUAD_SIZE ",size_px," band=",room().band," workspace=",room().size)

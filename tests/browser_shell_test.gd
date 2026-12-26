@@ -122,10 +122,11 @@ func _run() -> void:
 			await process_frame
 			var hltv := game.find_child("HLTVTeamsDirectory",true,false) as Control
 			assert(hltv!=null and hltv.is_visible_in_tree(),"Native HLTV directory missing")
-			for route in ["SCENE","CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"]:
+			assert(hltv.find_child("HLTVNav_SCENE",true,false)==null)
+			for route in ["CLUBS","PRO_STATS","TOURNAMENTS","CAREER","ROSTER","MARKET"]:
 				var local_button := hltv.find_child("HLTVNav_"+route,true,false) as Button
 				assert(local_button!=null and local_button.is_visible_in_tree() and not local_button.disabled,"Missing native HLTV destination: "+route)
-				assert(local_button.get_meta("hltv_nav_active",false)==(route=="SCENE"))
+				assert(local_button.get_meta("hltv_nav_active",false)==(route=="CLUBS"))
 	browser.call("open_site","home")
 	_assert_local_nav(game,[])
 	var day := int(game.get("career")["day"])

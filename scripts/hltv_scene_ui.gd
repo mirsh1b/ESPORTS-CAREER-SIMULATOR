@@ -176,7 +176,7 @@ static func roster_page(ui,active: bool,members: Array,report: Dictionary,tag: S
 		"schedule":_amateur.bind(ui,"SCHEDULE"),"register":_amateur.bind(ui,"CUP"),
 		"open_cups":_open_cup.bind(ui,"OPEN"),"promotion":_amateur.bind(ui,"PROMOTION"),
 		"invite":_amateur.bind(ui,"INVITE"),"scout":_scout_report.bind(ui),
-		"scene":Callable(ui,"_open_career_page").bind("SCENE")
+		"ranking":Callable(ui,"_open_career_page").bind("CLUBS")
 	})
 
 static func _scout_report(ui) -> void:

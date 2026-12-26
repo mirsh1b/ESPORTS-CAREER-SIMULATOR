@@ -259,4 +259,4 @@ func _qualification(p:Control)->void:
 		S.text(group,value,21,S.GOLD if actual!=null and limit!=null and float(actual)<float(limit) else S.ICE,true,true)
 	var actions:=S.box(body,true,8)
 	S.action(ui,actions,"HLTVRosterScout","Скаутинг",routes.scout,false,"search")
-	S.action(ui,actions,"HLTVRosterScene","Профессиональная сцена",routes.scene,false,"open")
+	S.action(ui,actions,"HLTVRosterRankings","Рейтинг клубов",routes.ranking,false,"open")

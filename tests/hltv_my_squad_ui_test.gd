@@ -110,9 +110,19 @@ func _run()->void:
 	var career:Dictionary=game.get("career")
 
 
-	if not await open_roster():return
+	# The site enters the unified ranking, not the retired Teams landing page.
+	game.get("browser_shell").call("open_site","scene");await frames(10)
+	if not check(game.get("active_page")=="CLUBS" and is_instance_valid(game.find_child("HLTVTeamsDirectory",true,false)) and game.find_child("HLTVNav_SCENE",true,false)==null,"Единый вход HLTV должен открыть рейтинг"):return
+	if not await pointer("HLTVNav_ROSTER"):return
+	if not check(is_instance_valid(room()),"Переход из рейтинга в состав"):return
+	if not await pointer("HLTVNav_CAREER"):return
+	if not check(game.get("active_page")=="CAREER","Контракты из навигации состава"):return
+	if not await pointer("HLTVNav_ROSTER"):return
 	if not check(check_layout() and room().members.size()==1 and game.find_child("HLTVRosterInvite",true,false)==null,"Черновик и блокировка рекрутинга"):return
 	await snap("recruiting-1920")
+	if not await pointer("HLTVRosterRankings"):return
+	if not check(game.get("active_page")=="CLUBS" and is_instance_valid(game.find_child("HLTVTeamsDirectory",true,false)),"Допуск ведёт не к единому рейтингу"):return
+	if not await pointer("HLTVNav_ROSTER"):return
 	if not await pointer("HLTVRosterApply"):return
 	if not check(game.get("active_page")=="CAREER" and game.get_meta("contracts_amateur_section","")=="MIX","Заявка на микс"):return
 	career.matches=25

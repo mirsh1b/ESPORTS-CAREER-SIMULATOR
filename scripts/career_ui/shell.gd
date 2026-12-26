@@ -70,6 +70,7 @@ static func build(ui: Control) -> void:
 
 	var nav_items := InterfaceUI.NAV_ITEMS
 	for page in CyberDesign.NAV:
+		if page=="SCENE":continue # Retired Teams destination; the ranking owns the club entry.
 		var page_id := str(page)
 		var caption: String = ui._t("MY PROFILE") if page_id == "PROFILE" else ui._t(page_id)
 		for item in nav_items:
@@ -84,8 +85,6 @@ static func build(ui: Control) -> void:
 			caption = "ЛИЧНЫЕ СОБЫТИЯ"
 		elif page_id == "CAREER":
 			caption = "КОНТРАКТЫ"
-		elif page_id == "SCENE":
-			caption = "КОМАНДЫ"
 		elif page_id == "CLUBS":
 			caption = "РЕЙТИНГ КЛУБОВ"
 		elif page_id == "PRO_STATS":

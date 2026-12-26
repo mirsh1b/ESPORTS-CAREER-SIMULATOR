@@ -6,6 +6,7 @@ const REAR:=Vector3.BACK
 const TRIM:=Color("262a33")
 const PIPING:=Color("656d79")
 const FABRIC:="seat_nappa"
+const GOLD:=Color("ffbf16")
 const COLS:=64
 const ROWS:=72
 var level:int
@@ -14,8 +15,8 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("586775"),Color("292632"),Color("d4d8de")][lv]
-	height=[0.,.568,.728,.824][lv]
+	tone=[Color.WHITE,Color("19191e"),Color("292632"),Color("d4d8de")][lv]
+	height=[0.,.702,.728,.824][lv]
 	_cushion(d)
 	_back(d)
 	_mechanism(d)
@@ -39,7 +40,7 @@ func _cushion(d) -> void:
 			var y:=.461+.033*wing+.005*b*b-.022*pow(maxf(absf(a),absf(b)),12.)
 			y-=.003*exp(-pow((absf(a)-.65)*36.,2.))
 			points.append(Vector3(a*.226*(1.-.084*pow(b,8.)),y,b*.217*(1.-.077*pow(a,8.))))
-			colors.append(tone.darkened(.18).lerp(tone,wing))
+			colors.append(tone.darkened(.18).lerp(GOLD if level==1 else tone,wing))
 	d.drape(points,41,FABRIC,tone,Rect2(0,0,1.3,1.3),false,colors)
 	var edge:=PackedVector3Array()
 	for i in 41:edge.append(points[i])
@@ -63,18 +64,21 @@ func _cushion(d) -> void:
 
 # Mould a continuous lumbar curve, waist, shoulder wings and rounded head.
 # The port boundaries track fixed mesh columns while the fabric curves around them.
-func _skin(i:int,j:int,back:bool) -> Vector3:
+func _skin(i:float,j:float,back:bool) -> Vector3:
 	var t:=j/float(ROWS)
 	var a:=absf(i/32.-1.)
 	var shoulder:=exp(-pow((t-.665)*8.4,2.))
 	var waist:=exp(-pow((t-.415)*6.,2.))
 	var width:=.213-.029*waist+.046*shoulder-.071*smoothstep(.71,.91,t)
 	width-=.016*pow(1.-t,12.)+.03*pow(t,24.)
-	if level==3 and j>=41 and j<=59:
+	if level!=2 and j>=41 and j<=59:
 		var v:=clampf((j-45.)/10.,0.,1.)
 		var blend:=smoothstep(41.,45.,j)*(1.-smoothstep(55.,59.,j))
 		var half_port:=.104+.091*sqrt(maxf(0.,1.-pow(2.*v-1.,2.)))
 		var center:=.505-.071*v
+		if level==1:
+			half_port*=1.08-.68*v
+			center=.399-.166*v
 		var b:=remap(a,0.,.3125,0.,center-half_port)
 		if a>.3125:b=remap(a,.3125,.6875,center-half_port,center+half_port)
 		if a>.6875:b=remap(a,.6875,1.,center+half_port,1.)
@@ -93,17 +97,28 @@ func _skin(i:int,j:int,back:bool) -> Vector3:
 
 func _back(d) -> void:
 	var holes:Array[Rect2i]=[]
-	if level==3:holes=[Rect2i(10,45,12,10),Rect2i(42,45,12,10)]
+	if level!=2:holes=[Rect2i(10,45,12,10),Rect2i(42,45,12,10)]
+	var piping:=GOLD if level==1 else TRIM
 	for back:bool in [false,true]:
 		var points:=PackedVector3Array()
 		var colors:=PackedColorArray()
 		for j in ROWS+1:
 			for i in COLS+1:
 				var u:=absf(i/32.-1.)
-				points.append(_skin(COLS-i if back else i,j,back))
+				var row:=float(j)
+				if level==1 and back:
+					# Skew the rows along the stripe so its edges stay straight between stitches.
+					var blend:=smoothstep(0.,11.,row)*(1.-smoothstep(23.,39.,row))
+					row+=(32.-i)*.15*blend*(1.-smoothstep(.75,1.,u))
+				points.append(_skin(COLS-i if back else i,row,back))
 				var shade:=.06+.20*pow(u,7.)+.12*pow(1.-j/72.,8.)
 				if not back and u<.59:shade+=.085
-				colors.append(tone.darkened(shade))
+				var leather:=tone
+				if level==1:
+					var wing:=u>=.72 and j<53
+					var stripe:=back and j>=11 and j<23
+					if wing or stripe:leather=GOLD
+				colors.append(leather.darkened(shade))
 		d.drape(points,COLS+1,FABRIC,tone,Rect2(0,0,1.5,2.7),false,colors,holes)
 		for i in [3,61] if back else [3,13,51,61]:
 			var seam:=PackedVector3Array()
@@ -117,11 +132,11 @@ func _back(d) -> void:
 	for i in [0,COLS]:
 		var line:=PackedVector3Array()
 		for j in ROWS+1:line.append(_skin(i,j,true))
-		d.tube(line,.0024,FABRIC,TRIM,7)
+		d.tube(line,.0024,FABRIC,piping,7)
 	for j in [0,ROWS]:
 		var line:=PackedVector3Array()
 		for i in COLS+1:line.append(_skin(i,j,true))
-		d.tube(line,.0024,FABRIC,TRIM,7)
+		d.tube(line,.0024,FABRIC,piping,7)
 	for rect in holes:
 		var loop:Array[Vector2i]=[]
 		for i in range(rect.position.x,rect.end.x):loop.append(Vector2i(i,rect.position.y))
@@ -134,8 +149,9 @@ func _back(d) -> void:
 			var rim:=PackedVector3Array()
 			for p in loop:rim.append(_skin(p.x,p.y,back))
 			tunnel.append_array(rim)
-			d.tube(rim,.007,"rubber",TRIM,10)
-		d.drape(tunnel,loop.size(),FABRIC,TRIM,Rect2(0,0,1,.25),true)
+			d.tube(rim,.007,"rubber",piping,10)
+		d.drape(tunnel,loop.size(),FABRIC,piping,Rect2(0,0,1,.25),true)
+	if level==1:_monogram(d)
 	if level>=2:
 		d.box(Vector3(0,.427+height*.885,.222),Vector3(.226,.107,.068),FABRIC,tone,.032)
 		d.box(Vector3(0,.427+height*.86,.329),Vector3(.077,.024,.004),"rubber",TRIM,.0019)
@@ -143,6 +159,23 @@ func _back(d) -> void:
 			d.push(Vector3(-.011+i*.011,.427+height*.86,.332),Basis(REAR,-.38))
 			d.box(Vector3.ZERO,Vector3(.006,.013,.001),"metal",Color("d2cfc8"))
 			d.pop()
+
+# Lay each stroke of the GL / HF embroidery directly on the curved back.
+func _monogram(d) -> void:
+	for stroke in [
+		Rect2(0,0,6,1),Rect2(0,1,1,4),Rect2(0,5,6,1),Rect2(5,3,1,2),Rect2(3,2,3,1),
+		Rect2(7,0,1,5),Rect2(7,5,6,1),
+		Rect2(3,7,1,6),Rect2(4,9,4,1),Rect2(8,7,1,6),
+		Rect2(10,7,1,6),Rect2(11,7,5,1),Rect2(11,9,4,1)
+	]:
+		var points:=PackedVector3Array()
+		var cols:=int(stroke.size.x)*2+1
+		for row in int(stroke.size.y)+1:
+			for col in cols:
+				var x:float=stroke.position.x+col*.5-8.
+				var y:float=stroke.position.y+row
+				points.append(_skin(32.+x*1.95,39.-y*.94+x*.25,true)+REAR*.001)
+		d.drape(points,cols,FABRIC,GOLD)
 
 func _mechanism(d) -> void:
 	for s:float in [-1.,1.]:

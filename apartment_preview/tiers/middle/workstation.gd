@@ -346,6 +346,9 @@ func _keyboard() -> void:
 
 
 func _mouse() -> void:
+	if gear.get("mouse")==1 or gear.get("desk")==1:
+		super._mouse()
+		return
 	if gear.get("desk")!=2:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
 		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))

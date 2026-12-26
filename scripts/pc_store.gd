@@ -3,7 +3,8 @@ extends RefCounted
 const Checkpoint=preload("res://scripts/identity_checkpoint.gd")
 const PARTS:=["case","cpu","gpu","ram","ssd","board","power","cooling"]
 const DEVICES:=["monitor","secondary","mouse","keyboard","pc","chair","desk"]
-const TOURNAMENT:=["monitor","mouse","keyboard","chair","desk"]+PARTS
+const PACKAGES:={1:"starter",2:"tournament"}
+const PACKAGE_ITEMS:=["monitor","mouse","keyboard","chair","desk"]+PARTS
 const TIERS:=["Базовый","Старт","Турнир","Профи"]
 const PRODUCTS:={
 	"monitor":["Основной монитор",[125,320,720],["23,8″ · 144 Гц","34″ · 21∶9 · 240 Гц","31,5″ · OLED · 480 Гц"]],
@@ -11,8 +12,8 @@ const PRODUCTS:={
 	"mouse":["Мышь",[25,70,145],["76 г · 1 000 Гц","59 г · 4 000 Гц","47 г · 8 000 Гц"]],
 	"keyboard":["Клавиатура",[45,115,235],["Механика · 100%","Линейная · 100%","Магнитная · 65%"]],
 	"pc":["ПК в сборе",[],["Игровая сборка","Турнирная сборка","Флагманская сборка"]],
-	"chair":["Кресло",[100,270,640],["Поясничная опора","Высокая спинка","Ковш · 4D-подлокотники"]],
-	"desk":["Стол",[85,220,495],["Матовый дуб","Сталь · световые панели","Карбон · контур RGB"]],
+	"chair":["Кресло",[100,270,640],["Жёлто-чёрное · GL HF","Высокая спинка","Ковш · 4D-подлокотники"]],
+	"desk":["Стол",[85,220,495],["Тёмный матовый дуб","Сталь · световые панели","Карбон · контур RGB"]],
 	"case":["Корпус",[49,95,195],["Сетчатая панель","Стекло · 3 вентилятора","Панорама · RGB"]],
 	"cpu":["Процессор",[110,250,510],["6 ядер · 4,2 ГГц","8 ядер · 5,0 ГГц","16 ядер · 5,7 ГГц"]],
 	"gpu":["Видеокарта",[190,490,1250],["8 ГБ · GDDR6","16 ГБ · GDDR6X","24 ГБ · GDDR7"]],
@@ -61,10 +62,9 @@ static func has_pc(gear:Dictionary) -> bool:
 	return false
 
 static func price(gear:Dictionary,id:String,target:int) -> int:
-	if id=="tournament":
-		if target!=2:return 0
+	if PACKAGES.get(target)==id:
 		var amount:=0
-		for part in TOURNAMENT:amount+=price(gear,part,target)
+		for part in PACKAGE_ITEMS:amount+=price(gear,part,target)
 		return amount
 	if not PRODUCTS.has(id) or target<1 or target>3 or level(gear,id)>=target:return 0
 	if id=="pc":
@@ -85,7 +85,7 @@ static func purchase(c:Dictionary,id:String,target:int,quote:int,stage:Callable)
 	var old:Variant=c.get("pc_setup")
 	var old_stored:Variant=c.get("secondary_stored")
 	if id=="secondary":c.erase("secondary_stored")
-	var keys:Array=TOURNAMENT if id=="tournament" else (PARTS if id=="pc" else [id])
+	var keys:Array=PACKAGE_ITEMS if PACKAGES.get(target)==id else (PARTS if id=="pc" else [id])
 	for key in keys:
 		gear[key]=maxi(target,level(gear,key))
 	c.pc_setup=gear

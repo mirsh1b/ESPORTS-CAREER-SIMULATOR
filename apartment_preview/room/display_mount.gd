@@ -8,7 +8,7 @@ const RUBBER:=Color("222738")
 const SIDE_HEIGHT:=[0.,.464,.527,.598]
 
 static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
-	var edge:=.0075-.0015*lv
+	var edge:=.014 if lv==1 else .0075-.0015*lv
 	d.box(p-F*.009,Vector3(w+edge*2.,h+edge*2.,.017),"metal",FRAME,.003)
 	d.box(p-F*.026,Vector3(w*.67,h*.68,.024),"plastic",FRAME,.011)
 	d.box(p-F*.047,Vector3(.108,.108,.023),"metal",ALLOY,.005)
@@ -19,7 +19,7 @@ static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
 		d.pop()
 	d.box(p+Vector3(w*.46,-h*.5-.004,.0043),Vector3(.006,.0014,.0007),"lcd_led",Color("97ecff"))
 	d.panel(p-F*.0002,R*w,-U*h,"lcd_black",FRAME)
-	d.collider("Monitor",p-F*.010,Vector3(w+.008,h+.012,.021))
+	d.collider("Monitor",p-F*.010,Vector3(w+edge*2.,h+edge*2.,.021) if lv==1 else Vector3(w+.008,h+.012,.021))
 	if lv==3:
 		for s:float in [-1.,1.]:
 			d.push(p+Vector3(s*w*.205,0,-.039),Basis(F,s*.23))
@@ -30,7 +30,7 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	chassis(d,p,size.x,size.y,lv)
 	var foot:=Vector3(0,.762,.127)
 	if lv==1:
-		d.box(foot,Vector3(.218,.014,.15),"metal",ALLOY,.005)
+		d.box(foot,Vector3(.218,.014,.15),"metal",FRAME,.005)
 	else:
 		for s:float in [-1.,1.]:
 			var end:=foot+Vector3(.17*s,0,.139)
@@ -41,15 +41,14 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	d.box(foot+U*.21+F*.022,Vector3(.022,.215,.004),"metal",ALLOY,.001)
 	d.cylinder(p-F*.143,p-F*.056,.026,"metal",FRAME,20)
 	d.tube([p-F*.033+R*.064,p-F*.11+R*.053,foot+U*.058+R*.02,foot-F*.081+U*.005],.003,"rubber",FRAME,7,5)
-	if lv>=2:
-		var light:=OmniLight3D.new()
-		light.position=d._place*(p-F*.16)
-		light.light_color=Color("50d3ff")
-		light.light_energy=1.5 if lv==3 else .65
-		light.omni_range=.94
-		light.light_specular=.05
-		d.root.add_child(light)
-		d.moving_parts["BiasLight"]=light
+	var light:=OmniLight3D.new()
+	light.position=d._place*(p-F*.16)
+	light.light_color=Color("528bff") if lv==1 else Color("50d3ff")
+	light.light_energy=1.5 if lv==3 else .65
+	light.omni_range=.94
+	light.light_specular=.05
+	d.root.add_child(light)
+	d.moving_parts["BiasLight"]=light
 
 static func secondary(d,lv:int,half_width:float) -> void:
 	var h:float=SIDE_HEIGHT[lv]

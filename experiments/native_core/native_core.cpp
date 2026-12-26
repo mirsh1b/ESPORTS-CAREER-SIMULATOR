@@ -12,6 +12,7 @@
 #include <new>
 #include <string_view>
 #include <initializer_list>
+#include <functional>
 #include "cpu_dispatch.inc"
 #include "cuda_driver_probe.inc"
 
@@ -477,6 +478,7 @@ void call_growth_dict(void*,GDExtensionClassInstancePtr,const GDExtensionConstVa
 #include "dm_scope_frontier.inc"
 #include "official_maps.inc"
 #include "archive_cold_section.inc"
+#include "career_json.inc"
 #include "age_noop.inc"
 void call_cuda_probe(void*,GDExtensionClassInstancePtr,const GDExtensionConstVariantPtr*,GDExtensionInt argc,GDExtensionVariantPtr ret,GDExtensionCallError*error){
     error->error=GDEXTENSION_CALL_OK;Value result(F64);
@@ -618,6 +620,7 @@ void init(void*,GDExtensionInitializationLevel level){
         register_method(library,class_name.ptr(),&record);
     }
     archive_cold_v1::register_method(register_method,builtin,empty,hint);
+    career_json::register_method(register_method,builtin,empty,hint);
     presence::initialize();
     Name clear("faceit_clear_v1"),activity("activity"),condition("condition"),at("at"),day("day");
     GDExtensionPropertyInfo checks[]={prop(DICT,activity),prop(DICT,condition),prop(INT,day),prop(INT,at)};

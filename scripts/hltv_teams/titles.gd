@@ -29,36 +29,34 @@ static func _editions(career:Dictionary)->Dictionary:
 
 # A recovered/cancelled or not-yet-settled edition is not an award. Old completed
 # saves may legitimately have a champion but no retained final or map protocol.
-static func _confirmed(entry:Dictionary,tag:String,today:int)->bool:
+static func _receipt(entry:Dictionary,tag:String,today:int)->Dictionary:
 	var cup:Dictionary=entry.cup
-	if tag.is_empty() or cup.champion!=tag or not cup.finished or cup.blocked or int(cup.start)>today:return false
-	if str(entry.raw.get("status","")).to_upper()=="CANCELLED":return false
+	if tag.is_empty() or cup.champion!=tag or not cup.finished or cup.blocked or int(cup.start)>today:return {}
+	if str(entry.raw.get("status","")).to_upper()=="CANCELLED":return {}
+	var day:=0
+	var final:Dictionary={}
+	# Validate publication and find the last retained final in one pass, also on ranking navigation.
 	for m:Dictionary in cup.matches:
-		if m.final and not m.live and m.winner==tag and int(m.day)>today:return false
-	return true
+		if not m.final or m.live or m.winner!=tag:continue
+		var played:=int(m.day)
+		if played>today:return {}
+		if played>=int(cup.start) and played>=day:day=played;final=m
+	var row:={"key":cup.key,"name":cup.name,"tier":cup.tier,"edition":cup.edition,"day":day,"start":cup.start}
+	if not final.is_empty():
+		var on_a:=str(final.a)==tag
+		row["opponent"]=final.b if on_a else final.a
+		if not final.forfeit and int(final.a_maps)>=0 and int(final.b_maps)>=0:
+			row["score"]="%d : %d"%[final.a_maps,final.b_maps] if on_a else "%d : %d"%[final.b_maps,final.a_maps]
+	return row
 
 static func by_team(career:Dictionary)->Dictionary:
 	var today:=int(career.get("day",1))
 	var result:Dictionary={}
 	for source:Dictionary in _editions(career).values():
-		var cup:Dictionary=source.cup
-		var tag:=str(cup.champion)
-		if not _confirmed(source,tag,today):continue
-		var day:=0
-		var final:Dictionary={}
-		for match_row:Dictionary in cup.matches:
-			if match_row.final and not match_row.live and match_row.winner==tag:
-				var final_day:=int(match_row.day)
-				if final_day>=int(cup.start) and final_day<=today and final_day>=day:
-					day=final_day
-					final=match_row
+		var tag:=str(source.cup.champion)
+		var receipt:=_receipt(source,tag,today)
+		if receipt.is_empty():continue
 		if not result.has(tag):result[tag]=[]
-		var receipt:={"key":cup.key,"name":cup.name,"tier":cup.tier,"edition":cup.edition,"day":day,"start":cup.start}
-		if not final.is_empty():
-			var on_a:=str(final.a)==tag
-			receipt["opponent"]=final.b if on_a else final.a
-			if not final.forfeit and int(final.a_maps)>=0 and int(final.b_maps)>=0:
-				receipt["score"]="%d : %d"%[final.a_maps,final.b_maps] if on_a else "%d : %d"%[final.b_maps,final.a_maps]
 		result[tag].append(receipt)
 	for rows:Array in result.values():
 		rows.sort_custom(func(a:Dictionary,b:Dictionary)->bool:
@@ -109,7 +107,7 @@ static func _edition(career:Dictionary,key:String,tag:String)->Dictionary:
 	# live copy is permitted to substitute for the selected archive result.
 	var entry:Dictionary=_editions(career).get(key,{})
 	if entry.is_empty():return {}
-	return entry.raw if _confirmed(entry,tag,int(career.get("day",1))) else {}
+	return entry.raw if not _receipt(entry,tag,int(career.get("day",1))).is_empty() else {}
 
 static func _restore_focus(ui,node_name:String)->void:
 	if not is_instance_valid(ui) or not is_instance_valid(ui.page_container) or node_name.is_empty():return

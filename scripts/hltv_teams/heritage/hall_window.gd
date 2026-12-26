@@ -49,8 +49,8 @@ func fit_parent()->void:
 	stacked=bounds.size.x/bounds.size.y<1.36 or bounds.size.x<1140
 	var w:=minf(bounds.size.x*(.94 if stacked else .88),1850 if stacked else 1570)
 	var n:=mini(PAGE,editions.size())
-	var h:=maxf(625,271+94*n) if not stacked else 490+84*maxi(2,n)
-	if editions.is_empty():h=389 if not stacked else 450
+	var h:float=maxf(625,271+94*n) if not stacked else 690+105*maxi(2,n)
+	if editions.is_empty():h=348 if not stacked else 371
 	size=Vector2i(w,minf(h,bounds.size.y*.92))
 	position=Vector2i((bounds.size-Vector2(size))*.5)
 	_queue()
@@ -68,6 +68,9 @@ func _layout()->void:
 	g.block(0,0,w,h,H.BG,Color("#39516c"),9)
 	var header:=g.block(2,2,w-4,108,Color("#142236"),H.CLEAR,7);header.clip_contents=true
 	var band:=H.new(header,header.size,header.size)
+	var weave:=band.pic(preload("res://assets/hltv_heritage/jersey.webp"),0,0,w-4,108,true)
+	weave.modulate.a=.32;H.cool_art(weave)
+	band.block(0,0,w-4,108,Color("#0a152c30"))
 	# This is the club's real mark. All trophy-specific imagery remains in the collection.
 	band.pic(Art.logo(tag),25,23,64,62)
 	band.txt("HLTV  /  Клубный зал",110,11,w*.40,30,16,H.MUTED)
@@ -75,9 +78,9 @@ func _layout()->void:
 	if w>940:
 		var values:=[["Титулы клуба",str(total) if total>=0 else "—"],["В архиве",str(editions.size())]]
 		for j in 2:
-			var x:=w-430+154*j
+			var x:=w-526+198*j
 			band.block(x,26,1,55,H.LINE)
-			band.txt(values[j][0],x+20,16,132,32,15,H.MUTED)
+			band.txt(values[j][0],x+20,16,172,32,15,H.MUTED)
 			band.txt(values[j][1],x+20,45,120,42,26,H.GOLD if j==0 else H.INK,H.BOLD)
 	band.hit("Закрыть зал трофеев",w-72,28,42,42,func():leave.emit(),"HLTVCloseTitles")
 	band.icon("cross",w-60,40,18,H.SUB)
@@ -91,14 +94,14 @@ func _layout()->void:
 	else:
 		var avail:=h-y-foot_h
 		var lw:=w-2*x if stacked else floorf((w-2*x-25)*.646)
-		var lh:=maxf(185,avail-233) if stacked else avail
+		var lh:=maxf(205,avail-312) if stacked else avail
 		var list:=g.pane(x,y,lw,lh)
 		_catalogue(list)
 		inspector=g.pane(x if stacked else x+lw+25,y+lh+10 if stacked else y,w-2*x if stacked else w-2*x-lw-25,avail-lh-10 if stacked else avail)
 		_inspect()
 	g.line(1,h-foot_h,w-2,H.LINE)
-	var back:=g.hit("Назад к рейтингу",18,h-54,238,43,func():leave.emit(),"HLTVHallBack")
-	g.icon("prev",30,h-40,16,H.ACTION);g.txt("Назад к рейтингу",56,h-53,194,42,18,H.ACTION,H.BOLD)
+	var back:=g.hit("Назад к рейтингу",18,h-54,358,43,func():leave.emit(),"HLTVHallBack")
+	g.icon("prev",30,h-40,16,H.ACTION);g.txt("Назад к рейтингу",56,h-53,311,42,18,H.ACTION,H.BOLD)
 	var missing:=maxi(0,total-editions.size())
 	if missing>0:
 		g.txt("Без архивной записи: %d"%missing,w*.36,h-52,w*.61-16,40,16,H.SUB,H.BODY,K.END).tooltip_text=legend
@@ -154,8 +157,11 @@ func _catalogue(parent:Control)->void:
 	for j in 3:
 		var key:="T"+str(j+1)
 		var xx:=2+91*j
-		g.txt(key,xx,footer_y,31,34,15,[H.GOLD,H.SILVER,H.BRONZE][j],H.BOLD)
-		g.txt(str(int(counts.get(key,0))),xx+29,footer_y,50,34,17,H.SUB,H.BOLD)
+		g.txt("%s  ·  %d"%[key,int(counts.get(key,0))],xx,footer_y,89,34,16,[H.GOLD,H.SILVER,H.BRONZE][j],H.BOLD)
+	var others:=PackedStringArray()
+	if int(counts.get("OPEN",0))>0:others.append("Любители: %d"%counts.OPEN)
+	if int(counts.get("?",0))>0:others.append("Тир не указан: %d"%counts["?"])
+	if not others.is_empty():g.txt("  ·  ".join(others),285,footer_y,maxf(0,w-583),34,15,H.MUTED)
 	var page_count:=ceili(float(editions.size())/PAGE)
 	g.txt("%d–%d из %d"%[a+1,b,editions.size()],w-292,footer_y,185,34,16,H.MUTED,H.BODY,K.END)
 	for j in 2:
@@ -208,6 +214,7 @@ func _inspect()->void:
 		inspector.add_child(viewer);viewer.show_edition(row)
 	g.set_rect(viewer,3,2,art_w-5,art_h-5);viewer._redraw.call_deferred()
 	g.txt("3D  /  Игровая модель",13,8,art_w-28,28,14,H.SUB,H.BOLD)
+	g.txt("Потяните для поворота",13,art_h-33,art_w-146,26,14,H.SUB)
 	var ops_x:=art_w-112
 	for j in 3:
 		var act:Callable=viewer.turn.bind(-.35) if j==0 else (viewer.reset_pose if j==1 else viewer.turn.bind(.35))
@@ -225,18 +232,26 @@ func _inspect()->void:
 	g.line(left,match_y,span,H.LINE)
 	var rival:=str(row.get("opponent",""))
 	if not rival.is_empty():
-		g.txt("Финал",left,match_y+4,65,34,15,H.MUTED)
-		g.pic(Art.logo(rival),left+62,match_y+7,28,27)
-		var finalist:=g.txt(Names.club_display_name(rival),left+97,match_y+4,span-177,34,17,H.SUB,H.BOLD);g.fit_name(finalist,14)
-		g.txt(str(row.get("score","—")),left+span-78,match_y+4,78,34,18,H.GOLD,H.BOLD,K.END)
+		g.txt("Финал",left,match_y+4,84,34,15,H.MUTED)
+		var origin:=left+87
+		var score_w:=88.
+		var team_w:=(span-92-score_w)/2.0
+		g.pic(Art.logo(tag),origin,match_y+7,27,26)
+		var winner:=g.txt(club,origin+33,match_y+4,team_w-34,34,17,H.INK,H.BOLD);g.fit_name(winner,14)
+		g.txt(str(row.get("score","—")),origin+team_w,match_y+4,score_w,34,19,H.GOLD,H.BOLD,K.MID)
+		var next:=origin+team_w+score_w+5
+		g.pic(Art.logo(rival),next,match_y+7,27,26)
+		var finalist:=g.txt(Names.club_display_name(rival),next+33,match_y+4,team_w-36,34,17,H.SUB,H.BOLD);g.fit_name(finalist,14)
 	else:g.txt("Финал не сохранился",left,match_y+4,span,34,16,H.MUTED)
 	var action_y:=h-54
 	var link:=K.btn(inspector,"Открыть сетку и итоги именно этого выпуска",left,action_y,span,40,_read,Color("#214368"),Color("#39618a"),5,Color("#2b537a"))
 	link.name="HLTVClubTitleReport";link.set_meta("edition_key",row.key)
 	K.txt(link,"Сетка и итоги",14,0,span-56,40,g.px(18),H.INK,true)
 	K.icon(link,"open",span-34,10,18,H.ACTION)
-	notice=g.txt("",left,action_y-29,span,27,15,H.GOLD)
+	notice=g.txt("",left,action_y,span,40,15,H.GOLD)
 	notice.hide()
+	var status:=notice
+	status.visibility_changed.connect(func():if is_instance_valid(link):link.visible=not status.visible)
 func _read()->void:
 	read_edition.emit(editions[selected],"HLTVClubTitleReport",notice)
 func focus_edition(key:String)->void:

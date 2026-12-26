@@ -1,14 +1,13 @@
 extends RefCounted
 ## Original in-game collection objects, not replicas or official tournament emblems.
 ## Award design follows the archived event name, never the club's highest tier.
-const H=preload("res://scripts/hltv_teams/heritage/kit.gd")
 const ORIGINAL:="res://assets/hltv_heritage/championship.glb"
 const PREVIEWS:="res://assets/hltv_heritage/editions/"
-const DESIGNS:={
-	"iem":["IEM",Color("#72b9df")], "blast":["BLAST",Color("#eaa55c")],
-	"esl":["ESL",Color("#b3d76c")], "cct":["CCT",Color("#9caafa")],
-	"circuit":["CIRCUIT",Color("#77c9bc")], "regional":["SERIES",Color("#d69c82")],
-	"heritage":["CUP",Color("#d1b780")], "archive":["АРХИВ",Color("#a7b3c2")]}
+const ACCENTS:={
+	"iem":Color("#72b9df"), "blast":Color("#eaa55c"),
+	"esl":Color("#b3d76c"), "cct":Color("#9caafa"),
+	"circuit":Color("#77c9bc"), "regional":Color("#d69c82"),
+	"heritage":Color("#d1b780"), "archive":Color("#a7b3c2")}
 const NAVY:=Color("#1b2736")
 const STEEL:=Color("#c2d0df")
 const GOLD:=Color("#d8b575")
@@ -25,7 +24,7 @@ static func family(event_name:String)->String:
 	if n=="premier cup":return "heritage"
 	return "archive"
 
-static func accent(shape:String)->Color:return DESIGNS[shape][1]
+static func accent(shape:String)->Color:return ACCENTS[shape]
 static func preview(shape:String)->Texture2D:
 	return load(PREVIEWS+shape+".webp") as Texture2D
 static func metal(color:Color,rough:float=.28,metallic:float=.86)->StandardMaterial3D:

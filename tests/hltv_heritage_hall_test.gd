@@ -35,6 +35,34 @@ func click(parent:Node,id:String)->bool:
 	b.pressed.emit()
 	await frames()
 	return true
+func window_click(win:Window,id:String)->bool:
+	if not graphical:return await click(win,id)
+	var b:=await wait_node(win,id) as Button
+	if not check(is_instance_valid(b) and not b.disabled,"Нет экранной кнопки "+id):return false
+	var point:=b.get_global_rect().get_center()
+	var point_on_root:=point+Vector2(win.position)
+	# Push through the root: an embedded Window does not own the OS mouse.
+	var coord:=root.get_stretch_transform()*point_on_root
+	var physical:=Vector2(root.position)+coord
+	var fired:=[false]
+	b.pressed.connect(func():fired[0]=true,CONNECT_ONE_SHOT)
+	if "--heritage-native-pointer" in OS.get_cmdline_user_args():
+		# Optional supervised OS-driver path; no external tools are required by default.
+		print("NATIVE POINTER %d %d"%[roundi(physical.x),roundi(physical.y)])
+		var deadline:=Time.get_ticks_msec()+3500
+		while not fired[0] and Time.get_ticks_msec()<deadline:await process_frame
+	else:
+		root.warp_mouse(point_on_root);await frames(3)
+		var move:=InputEventMouseMotion.new();move.position=point_on_root;move.global_position=point_on_root
+		root.push_input(move,true);await frames(1)
+		var press:=InputEventMouseButton.new();press.button_index=MOUSE_BUTTON_LEFT;press.pressed=true
+		press.position=point_on_root;press.global_position=point_on_root;press.button_mask=MOUSE_BUTTON_MASK_LEFT
+		root.push_input(press,true);await frames(1)
+		var release:=press.duplicate() as InputEventMouseButton;release.pressed=false;release.button_mask=0
+		root.push_input(release,true)
+	await frames()
+	if not check(fired[0],"Настоящий клик не дошёл до "+id):return false
+	return true
 func snap(name:String)->void:
 	if out.is_empty() or DisplayServer.get_name()=="headless":return
 	await RenderingServer.frame_post_draw
@@ -181,10 +209,10 @@ func _run()->void:
 		if not await click(hall,"HLTVResetTrophy"):return
 	if not await click(hall,"HLTVClubTitle_2"):return
 	if not check(orbit.get_instance_id()==(hall.find_child("HLTVTrophyOrbit",true,false)).get_instance_id() and orbit.current_key==hall.get_meta("title_keys")[2] and orbit.engraving.text=="IEM Cologne · №2","Повторный титул потерял выпуск"):return
-	if not await click(hall,"HLTVClubTitle_1"):return
+	if not await window_click(hall,"HLTVClubTitle_1"):return
 	if not check(orbit.current_key==hall.get_meta("title_keys")[1] and orbit.shape=="blast" and orbit.engraving.text=="BLAST Rivals · №5","Не сменилась модель серии"):return
 	await snap("trophies-other-edition")
-	if not await click(hall,"HLTVClubTitleReport"):return
+	if not await window_click(hall,"HLTVClubTitleReport"):return
 	var report:=game.get_node_or_null("TournamentResultDialog") as Window
 	if not check(is_instance_valid(report) and report.get_meta("hltv_title_edition")==hall.get_meta("title_keys")[1],"Открыт другой выпуск"):return
 	root.size=Vector2i(1600,1000);await frames(8)
@@ -230,8 +258,13 @@ func _run()->void:
 	if not check(hall.get_meta("title_keys").size()==12 and hall.find_child("HLTVClubTitle_5",true,false)==null,"Коллекция должна строить только текущую страницу"):return
 	if not await click(hall,"HLTVHallNext"):return
 	if not await click(hall,"HLTVClubTitle_5"):return
+	await snap("trophies-paged-legacy")
 	var old_row:=hall.find_child("HLTVClubTitle_5",true,false) as Button
 	if not check(old_row.get_meta("display_tier")=="Не указан" and _label_font(hall,"Финал не сохранился",K.REG),"Старые данные дополнены выдуманными сведениями"):return
+	# A stale receipt cannot open another edition of the same tournament.
+	state.archive=[]
+	if not await window_click(hall,"HLTVClubTitleReport"):return
+	if not check(hall.visible and game.get_node_or_null("TournamentResultDialog")==null and _label_font(hall,"Этот выпуск больше не хранится в архиве.",K.REG),"Устаревшая награда открыла чужой отчёт"):return
 	if not await click(hall,"HLTVCloseTitles"):return
 	state.archive=[]
 	if not await click(board,"HLTVRankingTrophies_"+TEAM):return

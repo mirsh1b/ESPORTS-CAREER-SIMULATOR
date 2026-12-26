@@ -129,15 +129,15 @@ static func option(button: OptionButton) -> void:
 	popup.add_theme_color_override("font_color", INK)
 	popup.add_theme_color_override("font_hover_color", ORANGE)
 
-static func heading(parent: Control, back: Button) -> void:
-	var line := row(parent, 14)
-	line.custom_minimum_size.y=64
-	var copy := column(line, 4)
-	text(copy, "Сезонный рейтинг FACEIT", 34, INK, true)
-	var sub := text(copy, "Лидеры, личный результат и полный рейтинг сезона", 14, MUTED)
-	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+static func heading(parent: Control, sections: HFlowContainer, back: Button) -> void:
+	var line := flow(parent, 24)
+	text(line, "Сезонный рейтинг FACEIT", 30, INK, true)
+	sections.reparent(line)
+	sections.custom_minimum_size.x = 420
+	sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sections.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	action(back)
-	back.custom_minimum_size = Vector2(201, 42)
+	back.custom_minimum_size = Vector2(201, 40)
 	back.size_flags_horizontal = Control.SIZE_SHRINK_END
 	back.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(back)
@@ -149,7 +149,7 @@ static func tabs(bar: HFlowContainer) -> void:
 		if not child is Button: continue
 		var b:=child as Button
 		b.set_meta(&"nr_exact_design",true)
-		b.custom_minimum_size=Vector2(122 if b.name!="PageSection_MINE" else 168,46)
+		b.custom_minimum_size=Vector2(122 if b.name!="PageSection_MINE" else 168,42)
 		b.add_theme_font_override("font", BOLD if b.button_pressed else BODY)
 		b.add_theme_font_size_override("font_size",17)
 		var normal:=skin(Color("#24221f") if b.button_pressed else Color.TRANSPARENT,Color.TRANSPARENT,4,14)

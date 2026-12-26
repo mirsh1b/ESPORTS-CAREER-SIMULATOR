@@ -1,0 +1,173 @@
+extends SceneTree
+## Opt-in native QA. Real menu/isolated legacy slot, real browser routes and GUI
+## events. For graphical captures pass -- --squad-frames=/absolute/output.
+## Sample match history lives exclusively in this temporary QA career.
+const Accounts=preload("res://scripts/faceit_accounts.gd")
+const Room=preload("res://scripts/hltv_scene_ui/squad_room.gd")
+const Contracts=preload("res://scripts/career_contract_data.gd")
+var game:Control
+var failed:=false
+var out:=""
+var graphical:=false
+func _initialize()->void:call_deferred("_run")
+func check(ok:bool,msg:String)->bool:
+	if not ok:
+		failed=true
+		push_error("SQUAD: "+msg)
+		quit(1)
+	return ok
+func frames(n:int=4)->void:
+	for i in n:await process_frame
+func wait_node(parent:Node,id:String)->Node:
+	var deadline:=Time.get_ticks_msec()+12000
+	while is_instance_valid(parent) and Time.get_ticks_msec()<deadline:
+		var n:=parent.find_child(id,true,false)
+		if is_instance_valid(n) and (not n is CanvasItem or n.is_visible_in_tree()):return n
+		await process_frame
+	return null
+func click(parent:Node,id:String)->bool:
+	var b:=await wait_node(parent,id) as Button
+	if not check(is_instance_valid(b) and not b.disabled,"Нет доступной кнопки "+id):return false
+	b.grab_focus()
+	b.pressed.emit()
+	await frames()
+	return true
+func snap(name:String)->void:
+	if out.is_empty() or DisplayServer.get_name()=="headless":return
+	await RenderingServer.frame_post_draw
+	var frame:=root.get_texture().get_image()
+	if not check(frame!=null and not frame.is_empty(),"Нет кадра из Godot"):return
+	check(frame.save_png(out.path_join(name+".png"))==OK,"Не удалось записать кадр")
+func room()->Room:
+	return game.find_child("HLTVMySquad",true,false) as Room
+func check_layout()->bool:
+	var bar:ScrollBar=game.get("page_scroll").get_h_scroll_bar()
+	if not check(not bar.visible,"Горизонтальный скролл"):return false
+	return check(not room().members.is_empty() and is_instance_valid(room().find_child("HLTVStartingFive",true,false)),"Пятёрка недоступна")
+func pointer(id:String)->bool:
+	var b:=await wait_node(game,id) as Button
+	if not check(is_instance_valid(b) and not b.disabled,"Недоступна кнопка "+id):return false
+	var scroll:ScrollContainer=game.get("page_scroll")
+	if scroll.is_ancestor_of(b):
+		scroll.ensure_control_visible(b);await frames(3)
+	var fired:=[false]
+	b.pressed.connect(func():fired[0]=true,CONNECT_ONE_SHOT)
+	var pos:=b.get_global_rect().get_center()
+	var move:=InputEventMouseMotion.new();move.position=pos;move.global_position=pos
+	root.push_input(move,true);await frames(1)
+	var down:=InputEventMouseButton.new();down.button_index=MOUSE_BUTTON_LEFT;down.button_mask=MOUSE_BUTTON_MASK_LEFT
+	down.position=pos;down.global_position=pos;down.pressed=true;root.push_input(down,true);await frames(1)
+	var up:=down.duplicate() as InputEventMouseButton;up.pressed=false;up.button_mask=0;root.push_input(up,true)
+	await frames(5)
+	return check(fired[0],"Указатель не нажал "+id)
+func open_roster()->bool:
+	game.get("browser_shell").call("open_site","scene")
+	await frames(5)
+	if not await pointer("HLTVNav_ROSTER"):return false
+	await frames(6)
+	return check(game.get("active_page")=="ROSTER" and is_instance_valid(room()),"Реальный маршрут состава")
+func refresh()->void:
+	game.call("_show_page","ROSTER");await frames(8)
+	game.get("page_scroll").scroll_vertical=0;await frames(2)
+func sample(k:int)->Array:
+	var rows:Array=[]
+	for i in 5:
+		rows.append({"day":90+i,"map":["NUKE","MIRAGE","ANCIENT","INFERNO","ANUBIS"][i],"won":(i+k)%3!=0,"kills":12+(i*2+k)%9,"deaths":13+(i+k)%7,"rounds":23,"damage":1300+i*150+k*100,"score":"13:10","profile_match_id":"squad-qa-%d-%d"%[k,i]})
+	rows.append({"day":0,"generated_history":true,"won":true,"kills":100,"deaths":1})
+	return rows
+func _run()->void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--squad-frames="):out=arg.trim_prefix("--squad-frames=")
+	if not out.is_empty():
+		if not check(out.is_absolute_path() and not out.begins_with("res:") and not out.begins_with("user:"),"Нужна отдельная папка кадров"):return
+		DirAccess.make_dir_recursive_absolute(out)
+	var saves:=root.get_node("SaveManager")
+	var folder:="user://squad_qa_%d"%Time.get_ticks_usec()
+	saves.set("slot_directory",folder)
+	saves.set("legacy_path",folder.path_join("none.json"))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
+	var f:=FileAccess.open(str(saves.call("slot_path",1)),FileAccess.WRITE)
+	if not check(f!=null,"Тестовый слот недоступен"):return
+	f.store_string(JSON.stringify({"player_name":"Velvet","day":100,"elo":1550}));f.close()
+	var menu:Control=load("res://scenes/menu.tscn").instantiate()
+	menu.set("settings_path",folder.path_join("settings.cfg"))
+	menu.set("preferences_path",folder.path_join("ui.cfg"))
+	root.add_child(menu);current_scene=menu
+	var deadline:=Time.get_ticks_msec()+90000
+	while not bool(menu.get("menu_boot_complete")) and Time.get_ticks_msec()<deadline:await process_frame
+	if not check(bool(menu.get("menu_boot_complete")),"Меню не готово"):return
+	menu.call("_open_slot",1)
+	deadline=Time.get_ticks_msec()+150000
+	while current_scene==menu and Time.get_ticks_msec()<deadline:await process_frame
+	game=current_scene as Control
+	if not check(is_instance_valid(game) and game!=menu and bool(game.get("startup_complete")),"Карьера не загружена"):return
+	game.call("_set_ui_preferences","ru",1.0,false,false)
+	root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1920,1080)
+	await frames()
+	var role:Window=game.get("role_choice_window")
+	if is_instance_valid(role):
+		if not await click(role,"PlayerRoleConfirm"):return
+	var career:Dictionary=game.get("career")
+
+
+	if not await open_roster():return
+	if not check(check_layout() and room().members.size()==1 and game.find_child("HLTVRosterInvite",true,false)==null,"Черновик и блокировка рекрутинга"):return
+	await snap("recruiting-1920")
+	if not await pointer("HLTVRosterApply"):return
+	if not check(game.get("active_page")=="CAREER" and game.get_meta("contracts_amateur_section","")=="MIX","Заявка на микс"):return
+	career.matches=25
+	var state:=Contracts.state(career)
+	if not await open_roster():return
+	if not await pointer("HLTVRosterInvite"):return
+	if not check(game.get_meta("contracts_amateur_section","")=="INVITE","Приглашение не открыто"):return
+	state.amateur={"name":"Команда с длинным названием для проверки переноса","roster":["npc_alt_disallowed_qa"],"origin_mix":"squad-qa","matches":2,"wins":1,"titles":0}
+	if not await open_roster():return
+	if not check(room().active and not room().members[1].item.known and game.find_child("HLTVRosterProfile_2",true,false)==null and game.find_child("HLTVRosterHeroProfile_2",true,false)==null,"Раскрыт скрытый профиль"):return
+	if not await pointer("HLTVRosterPromotion"):return
+	if not check(game.get_meta("contracts_amateur_section","")=="PROMOTION","Действие пути в Т3"):return
+	state.amateur={};state.contract={"tag":"VRS001","tier":"T1","daily":20,"start":2,"end":190,"duration":188,"buyout":1000,"role":"ENTRY"}
+	state.bench_since=0
+	if not await open_roster():return
+	var prev_ids:Array=room().members.map(func(x:Dictionary):return str(x.item.id))
+	if not check(prev_ids.size()==5 and "you" in prev_ids,"Нет полной пятёрки с игроком"):return
+	for i in prev_ids.size():
+		var pid:String=prev_ids[i]
+		if pid=="you":career.faceit_history=sample(i)
+		else:
+			var npc:=Accounts.owner(career,pid)
+			npc.history=sample(i);npc.matches=55+i*8
+	await refresh()
+	var before:=var_to_bytes([state.contract,career.faceit_history,career.day])
+	for size_px:Vector2i in [Vector2i(1920,1080),Vector2i(1280,720),Vector2i(2560,1440),Vector2i(1050,900),Vector2i(760,900)]:
+		var anchor:=room().find_child("HLTVRosterContract",true,false) as Button
+		anchor.grab_focus()
+		root.size=size_px;await frames(13)
+		if not check(root.gui_get_focus_owner()!=null and root.gui_get_focus_owner().name=="HLTVRosterContract","Фокус при перестроении"):return
+		if not check_layout():return
+		if not check(room().members.all(func(x:Dictionary):return x.stats.count==5 and x.stats.last_five.size()==5),"Глубина/предыстория"):return
+		if size_px.x==760 and not check(room().band==0,"Компактные строки недоступны"):return
+		if size_px.x==1050 and not check(room().band==1,"Узкое окно не перестроено"):return
+		await snap("squad-%d"%size_px.x)
+		print("SQUAD_SIZE ",size_px," band=",room().band," workspace=",room().size)
+	root.size=Vector2i(1920,1080);await frames(12)
+	if not await pointer("HLTVRosterHeroProfile_2"):return
+	var profile:=str(game.get("profile_id"))
+	var pending:Dictionary=game.get_meta("pending_faceit_profile",{})
+	if not check(profile==prev_ids[1] or str(pending.get("id",""))==prev_ids[1],"Профиль игрока"):return
+	if not await open_roster():return
+	var expected_rival:=str(room().fixture.get("opponent",""))
+	if not expected_rival.is_empty():
+		if not await pointer("HLTVSquadOpponent"):return
+		if not check(game.get("active_page")=="CLUBS" and game.get_meta("club_focus_tag","")==expected_rival,"Маршрут соперника"):return
+		if not await open_roster():return
+	if not await pointer("ClubScheduleDetails"):return
+	if not check(game.get("active_page")=="CLUBS" and game.get_meta("ClubHubView",0)==5,"Маршрут к расписанию"):return
+	if not await open_roster():return
+	if not await pointer("HLTVRosterContract"):return
+	if not check(game.get("active_page")=="CAREER" and game.get_meta("cyber_career_tab","")=="DYNAMICS" and game.get_meta("CareerDynamicsViews",-1)==0,"Маршрут к контракту"):return
+	if not check(before==var_to_bytes([state.contract,career.faceit_history,career.day]),"Изменилась карьера из-за просмотра"):return
+	state.bench_since=90
+	if not await open_roster():return
+	if not check(room().benched and not room().members.any(func(x:Dictionary):return x.item.id=="you"),"Запас ошибочно выдан за основу"):return
+	print("PASS: native browser → HLTV → My lineup; 5 sizes, focus retained; draft, locked/open recruitment, joined mix/private alias, starter/bench, five real stats snapshots, profile, schedule and contract routes, no clock/contract/history changes")
+	game.queue_free();await frames();saves.call("leave_slot");saves.call("delete_slot",1);quit()

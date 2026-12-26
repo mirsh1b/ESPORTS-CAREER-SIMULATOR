@@ -16,7 +16,6 @@ const ColdArchive = preload("res://scripts/cold_match_archive.gd")
 const DerivedData = preload("res://scripts/save_derived_data.gd")
 # Pure runtime guard; no gameplay dependency or disk schema migration.
 const IdentityCheckpoint = preload("res://scripts/identity_checkpoint.gd")
-const CombatHistoryRecovery = preload("res://scripts/combat_history_recovery.gd")
 const SlotArtifacts = preload("res://scripts/save_slot_artifacts.gd")
 var _failed_saves: Dictionary = {}
 

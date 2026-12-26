@@ -1,6 +1,7 @@
 extends RefCounted
 
-const Activity = preload("res://scripts/npc_activity.gd")
+# The menu reads DAY_OPTIONS before a world is selected. Keep gameplay
+# dependencies with the worker that needs them, outside that startup path.
 const Scheduler = preload("res://scripts/compute_scheduler.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
@@ -48,6 +49,8 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	# Check the DM dependency, but calendar owns its only advancement.
 	var dm: Script=load("res://scripts/cybershoke.gd")
 	var accounts: Script=load("res://scripts/faceit_accounts.gd")
+	var staff: Script=load("res://scripts/faceit_world/staff.gd")
+	if staff==null or not staff.can_instantiate(): return {}
 	if clock==null or live_script==null or dm==null or accounts==null or not clock.can_instantiate() or not live_script.can_instantiate() or not dm.can_instantiate() or not accounts.can_instantiate(): return {}
 	var started:=Time.get_ticks_msec()
 	var rng:=RandomNumberGenerator.new()
@@ -55,7 +58,7 @@ static func generate_new(world: Script, fresh: Dictionary, report: Callable=Call
 	fresh["world_seed"]=str(rng.seed)
 	fresh["_world_generation_active"]=true
 	world.ensure_world(fresh,report,false)
-	preload("res://scripts/faceit_world/staff.gd").ensure(fresh)
+	staff.ensure(fresh)
 	if stop_requested.is_valid() and bool(stop_requested.call()): return {}
 	var people: Variant=fresh.get("faceit_players",[])
 	if not people is Array or not world.roster_complete(people,fresh): return {}
@@ -152,10 +155,14 @@ static func _apply_arrival_birth(fresh: Dictionary, arrival_day: int) -> bool:
 	return true
 
 func _generate(world: Script, fresh: Dictionary, days: int) -> Dictionary:
+	var activity: Script=load("res://scripts/npc_activity.gd")
+	if activity==null or not activity.can_instantiate():
+		_report("failed")
+		return {}
 	Scheduler.register_coordinator(true)
-	Activity.begin_generation_memo()
+	activity.begin_generation_memo()
 	var generated:=generate_new(world,fresh,Callable(self,"_report"),days,true,Callable(self,"cancelled"))
-	Activity.end_generation_memo()
+	activity.end_generation_memo()
 	Scheduler.unregister_coordinator()
 	if generated.is_empty(): _report("cancelled" if cancelled() else "failed")
 	return generated

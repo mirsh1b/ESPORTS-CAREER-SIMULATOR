@@ -6,8 +6,48 @@ const MAX_BLOB := 8192
 # DPAPI CurrentUser binds encrypted credentials to the Windows profile.
 # The static helper source is passed on the command line; secrets are sent
 # only through an anonymous stdin pipe, never in arguments or plaintext files.
-const PS_PREFIX := "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; try { Add-Type -AssemblyName System.Security; $inputBytes=[Convert]::FromBase64String([Console]::ReadLine()); $entropy=[Text.Encoding]::UTF8.GetBytes('FTL.Launcher.RememberedAccount.v1'); "
-const PS_SUFFIX := "; [Console]::WriteLine([Convert]::ToBase64String($result)); exit 0 } catch { exit 1 }"
+# Reuse the DPAPI process for Windows' native PBKDF2. Only a derived key and
+# optionally the encrypted blob come back on the fast path. On older Windows
+# the portable verifier can still use the original DPAPI result.
+const WINDOWS_LOGIN := """
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+try {
+    $mode,$rounds,$salt64,$data=[Console]::ReadLine().Split('|')
+    $password=[Convert]::FromBase64String($data)
+    $protected=''
+    if ($mode -ne 'verify') {
+        Add-Type -AssemblyName System.Security
+        $entropy=[Text.Encoding]::UTF8.GetBytes('FTL.Launcher.RememberedAccount.v1')
+        $scope=[Security.Cryptography.DataProtectionScope]::CurrentUser
+        if ($mode -eq 'restore') {
+            $password=[Security.Cryptography.ProtectedData]::Unprotect($password,$entropy,$scope)
+        } elseif ($mode -eq 'save') {
+            $protected=[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Protect($password,$entropy,$scope))
+        }
+    }
+    $utf8=[Text.UTF8Encoding]::new($false,$true)
+    if (!$password.Length -or [Text.Encoding]::UTF32.GetByteCount($utf8.GetString($password)) -gt 512) { throw 'length' }
+    try {
+        Add-Type -AssemblyName System.Runtime.WindowsRuntime
+        $buffers=[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]
+        $provider=[Windows.Security.Cryptography.Core.KeyDerivationAlgorithmProvider,Windows.Security.Cryptography.Core,ContentType=WindowsRuntime]::OpenAlgorithm('PBKDF2_SHA256')
+        $engine=[Windows.Security.Cryptography.Core.CryptographicEngine,Windows.Security.Cryptography.Core,ContentType=WindowsRuntime]
+        $salt=$buffers::AsBuffer([Convert]::FromBase64String($salt64))
+        $params=[Windows.Security.Cryptography.Core.KeyDerivationParameters,Windows.Security.Cryptography.Core,ContentType=WindowsRuntime]::BuildForPbkdf2($salt,[uint32]$rounds)
+        $key=$provider.CreateKey($buffers::AsBuffer($password))
+        $bytes=$engine::DeriveKeyMaterial($key,$params,32)
+        # Windows PowerShell 5.1 cannot bind a projected IBuffer directly.
+        $buf=[Windows.Security.Cryptography.CryptographicBuffer,Windows.Security.Cryptography,ContentType=WindowsRuntime]
+        $answer='key|'+$buf.GetMethod('EncodeToHexString').Invoke($null,@($bytes))+'|'+$protected
+    } catch {
+        $answer='portable|'+[Convert]::ToBase64String($password)+'|'+$protected
+    }
+} catch { $answer='failed' }
+[Console]::WriteLine($answer)
+# Keep the pipe open until its reader has consumed the complete line.
+$null=[Console]::ReadLine()
+"""
 
 static func supported() -> bool:
 	return OS.get_name()=="Windows" and FileAccess.file_exists(_powershell())
@@ -31,11 +71,8 @@ static func clear() -> bool:
 		if FileAccess.file_exists(path) and DirAccess.remove_absolute(path)!=OK: ok=false
 	return ok
 
-static func _dpapi(input: String, protect: bool) -> String:
-	if not supported() or input.is_empty() or input.length()>MAX_BLOB: return ""
-	var method:="Protect" if protect else "Unprotect"
-	var command:=PS_PREFIX+"$result=[Security.Cryptography.ProtectedData]::"+method+"($inputBytes,$entropy,[Security.Cryptography.DataProtectionScope]::CurrentUser)"+PS_SUFFIX
-	var process:=OS.execute_with_pipe(_powershell(),PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",command]),false)
+static func _exchange(input: String) -> String:
+	var process:=OS.execute_with_pipe(_powershell(),PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",WINDOWS_LOGIN]),false)
 	if process.is_empty(): return ""
 	var pid:=int(process.get("pid",-1))
 	var pipe: FileAccess=process.get("stdio")
@@ -47,36 +84,48 @@ static func _dpapi(input: String, protect: bool) -> String:
 		return ""
 	var output:=PackedByteArray()
 	var deadline:=Time.get_ticks_msec()+12000
-	while Time.get_ticks_msec()<deadline:
+	while Time.get_ticks_msec()<deadline and OS.is_process_running(pid):
 		var available:=pipe.get_length()
 		if available>0:
-			if output.size()+available>MAX_BLOB+16:
+			if output.size()+available>MAX_BLOB+1024:
 				OS.kill(pid)
 				return ""
 			output.append_array(pipe.get_buffer(available))
-		var finished:=not OS.is_process_running(pid)
-		if finished:
-			# Drain the final bytes after the process has closed stdout.
-			available=pipe.get_length()
-			if available>0 and output.size()+available<=MAX_BLOB+16:
-				output.append_array(pipe.get_buffer(available))
-			if OS.get_process_exit_code(pid)!=0: return ""
-			var answer:=output.get_string_from_utf8().strip_edges()
-			if answer.is_empty() or answer.length()>MAX_BLOB or answer.contains("\n") or answer.contains("\r"): return ""
-			return answer
-		OS.delay_msec(15)
-	OS.kill(pid)
+			if output.has(10):
+				pipe.store_line("done")
+				while Time.get_ticks_msec()<deadline and OS.is_process_running(pid): OS.delay_msec(5)
+				if not OS.is_process_running(pid) and OS.get_process_exit_code(pid)==0:
+					return output.get_string_from_utf8().strip_edges()
+				break
+		OS.delay_msec(5)
+	if OS.is_process_running(pid): OS.kill(pid)
 	return ""
+
+static func _windows_check(account: String, data: String, mode: String) -> Dictionary:
+	if not supported() or account not in Auth.ACCOUNTS or data.is_empty() or data.length()>MAX_BLOB: return {}
+	if data.contains("|") or data.contains("\n") or data.contains("\r"): return {}
+	var salt:=str(Auth.VERIFIERS[account].get("salt","")).hex_decode()
+	if salt.size()!=32: return {}
+	var reply:=_exchange("%s|%d|%s|%s"%[mode,Auth.ROUNDS,Marshalls.raw_to_base64(salt),data]).split("|")
+	if reply.size()!=3 or reply[2].length()>MAX_BLOB: return {}
+	var accepted:=false
+	if reply[0]=="key" and U.hex(reply[1],64):
+		accepted=Auth.matches(account,reply[1].hex_decode())
+	elif reply[0]=="portable":
+		accepted=Auth.verify(account,Marshalls.base64_to_raw(reply[1]).get_string_from_utf8())
+	else: return {}
+	return {"accepted":accepted,"protected":reply[2] if accepted else ""}
 
 # Called only from the login worker, after a real password check.
 static func authenticate(account: String, password: String, remember: bool) -> Dictionary:
-	if not Auth.verify(account,password): return {"accepted":false}
+	if account not in Auth.ACCOUNTS or password.is_empty() or password.length()>128: return {"accepted":false}
+	var result:=_windows_check(account,Marshalls.raw_to_base64(password.to_utf8_buffer()),"save" if remember else "verify")
+	var accepted:=Auth.verify(account,password) if result.is_empty() else bool(result["accepted"])
+	if not accepted: return {"accepted":false}
 	# Never retain a previous account credential when the new login succeeds.
 	if not clear(): return {"accepted":true,"saved":false}
 	var state: Dictionary={"version":1,"account":account}
-	if remember and supported():
-		var encrypted:=_dpapi(Marshalls.raw_to_base64(password.to_utf8_buffer()),true)
-		if not encrypted.is_empty(): state["protected"]=encrypted
+	if remember and not str(result.get("protected","")).is_empty(): state["protected"]=result["protected"]
 	var written:=U.atomic_write(STATE,state)
 	if not written: clear()
 	return {"accepted":true,"saved":written and (not remember or state.has("protected"))}
@@ -89,10 +138,7 @@ static func restore() -> String:
 	var account:=str(state.get("account",""))
 	var blob:=str(state.get("protected",""))
 	if not account in Auth.ACCOUNTS or blob.is_empty(): return ""
-	var decoded:=_dpapi(blob,false)
-	if not decoded.is_empty():
-		var secret:=Marshalls.base64_to_raw(decoded).get_string_from_utf8()
-		if Auth.verify(account,secret): return account
+	if _windows_check(account,blob,"restore").get("accepted",false): return account
 	# Password changes, foreign Windows profiles, and damaged ciphertext all
 	# fall back to normal sign-in. Keep only the harmless username.
 	clear()

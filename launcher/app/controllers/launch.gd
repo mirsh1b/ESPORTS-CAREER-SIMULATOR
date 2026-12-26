@@ -24,7 +24,7 @@ func _refresh_launch_recovery() -> void:
 	var stalled := _slow_launch()
 	scene.recovery_button.text = "Отменить запуск" if stalled else "Папка игры"
 	scene.recovery_button.tooltip_text = "Только если окно игры не появилось. Требуется подтверждение." if stalled else "Открыть папку установленной игры для прямого запуска EXE"
-	scene.recovery_button.disabled = not stalled and (scene.launching or scene._game_running() or not State.U.valid(scene.local) or (scene.busy and not scene.checking_remote))
+	scene.recovery_button.disabled = not stalled and (scene._game_running() or not scene.local_display_ok or (scene.busy and not scene.checking_remote))
 	scene.launcher_home.set_recovery_glyph("stop" if stalled else "folder")
 
 func launch_recovery() -> void:
@@ -136,13 +136,13 @@ func launch_installed(force_direct: bool=false) -> void:
 	scene.status.text="Проверка и запуск игры…"
 	scene.details.text="Проверка целостности · без скачивания обновлений"
 	scene.refresh()
-	# Give the pressed/disabled button a rendered frame before disk work.
-	await scene.get_tree().process_frame
+	# Start the worker on this click. Disk I/O never runs on the UI thread.
 	var manifest := scene.local.duplicate(true)
 	scene.log_download("Запуск установленной сборки "+str(manifest.get("commit",""))+" · CPU Stable")
 	scene.launch_worker=Thread.new()
-	var err := scene.launch_worker.start(Callable(State.U,"launch_verdict").bind(manifest))
+	var err := scene.launch_worker.start(scene._launch_task(manifest,force_direct))
 	if err!=OK:
+		scene.launch_session=""
 		scene.launch_worker=null
 		scene.launching=false
 		scene.status.text="Не удалось начать проверку игры"
@@ -151,9 +151,11 @@ func launch_installed(force_direct: bool=false) -> void:
 		scene.refresh()
 		return
 	while scene.launch_worker.is_alive(): await scene.get_tree().process_frame
-	var verdict: String=scene.launch_worker.wait_to_finish()
+	var prepared: Dictionary=scene.launch_worker.wait_to_finish()
 	scene.launch_worker=null
+	var verdict: String=prepared["verdict"]
 	if verdict!="ok":
+		scene.launch_session=""
 		scene.launching=false
 		if verdict=="missing":
 			scene.status.text="Файлы игры отсутствуют · нажми «Проверить файлы»"
@@ -168,7 +170,7 @@ func launch_installed(force_direct: bool=false) -> void:
 	scene.status.text="Запуск игры…"
 	scene.details.text="Файлы проверены · создание процесса"
 	DirAccess.remove_absolute(State.GAME_LOG)
-	var path := ProjectSettings.globalize_path(State.U.file_path(State.U.directory(manifest),manifest,"NextRound.exe"))
+	var path: String=prepared["path"]
 	if force_direct:
 		var opened := await _direct_start_verified(path)
 		scene.launching=false
@@ -177,7 +179,7 @@ func launch_installed(force_direct: bool=false) -> void:
 			scene.details.text="Открой папку игры или нажми «Логи»"
 		scene.refresh()
 		return
-	scene.game_pid=await scene._start_game(path)
+	scene.game_pid=scene._start_game(prepared)
 	if scene.game_pid<=0:
 		var opened := await _direct_start_verified(path)
 		scene.launching=false

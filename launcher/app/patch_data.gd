@@ -11,15 +11,16 @@ static func digest(data: PackedByteArray) -> String:
 
 static func valid(chunks: Variant, size: int) -> bool:
 	if not chunks is Array or chunks.is_empty() or chunks.size()>MAX_CHUNKS: return false
+	# Check all 64 characters in native code. A valid digest produces no
+	# match object, and each worker owns its own matcher for the whole index.
+	var non_hex := RegEx.create_from_string("[^0-9a-f]")
 	var total := 0
 	for entry in chunks:
 		if not entry is Array or entry.size()!=2: return false
 		var length = entry[0]
 		if not (length is int or length is float) or not is_finite(float(length)) or float(length)!=floor(float(length)) or length<1 or length>BLOCK: return false
-		var hash := str(entry[1])
-		if hash.length()!=64: return false
-		for c in hash:
-			if not c in "0123456789abcdef": return false
+		var hash: Variant = entry[1]
+		if not hash is String or hash.length()!=64 or non_hex.search(hash)!=null: return false
 		total+=int(length)
 		if total>size: return false
 	return total==size

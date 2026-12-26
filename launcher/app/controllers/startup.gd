@@ -60,14 +60,20 @@ func _preauth_check(screen: State.Login, manual: bool=false) -> void:
 	if not scene.self_cleanup_done:
 		scene.self_cleanup_done=true
 		await scene.run_disk(Callable(State.SelfCleanup,"prune").bind(_self_target(),_self_number()))
+		if not scene.preauth_open:
+			scene.preauth_busy=false
+			scene.last_self_check_ms=-State.SELF_CHECK_INTERVAL_MS
+			return
 	var response: Array=await scene.request_manifest(scene._release_base()+State.SelfUpdate.POINTER+"?ftl_check=%d"%int(Time.get_unix_time_from_system()*1000.0),"Проверка лаунчера до входа")
 	var candidate: Variant={}
 	if int(response[0])==HTTPRequest.RESULT_SUCCESS and int(response[1])==200:
 		candidate=JSON.parse_string(response[3].get_string_from_utf8())
 	if not scene.preauth_open:
 		scene.preauth_busy=false
-		# Authenticated polling should recheck rather than lose this result.
-		scene.last_self_check_ms=-State.SELF_CHECK_INTERVAL_MS
+		# Recheck a newer build under the authenticated install guards.
+		# An up-to-date response already satisfies this polling interval.
+		if not State.SelfUpdate.valid(candidate) or int(candidate["number"])>_self_number():
+			scene.last_self_check_ms=-State.SELF_CHECK_INTERVAL_MS
 		return
 	if not State.SelfUpdate.valid(candidate):
 		screen.set_launcher_status("Нет связи · повторная проверка автоматически")

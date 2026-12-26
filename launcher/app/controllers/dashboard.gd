@@ -19,7 +19,10 @@ func _has_cuda_payload() -> bool:
 	return scene.remote.get("native_cuda")==true
 
 func update_available() -> bool:
-	return scene.online and State.U.valid(scene.remote) and scene.remote.get("commit")!=scene.local.get("commit") and scene.pinned_commit.is_empty()
+	return _can_update(scene.online and State.U.valid(scene.remote))
+
+func _can_update(remote_ok: bool) -> bool:
+	return remote_ok and scene.remote.get("commit")!=scene.local.get("commit") and scene.pinned_commit.is_empty()
 
 func refresh_settings_summary() -> void:
 	if scene.selected_tab!=4 or not is_instance_valid(scene.overlay): return
@@ -62,7 +65,7 @@ func refresh_hero_state(installed_ok: bool, remote_ok: bool, same_build: bool) -
 	elif same_build:
 		caption="Актуальная версия"
 		tint=State.LauncherHome.GREEN
-	elif remote_ok and update_available():
+	elif _can_update(remote_ok):
 		caption="Доступно обновление"
 		tint=State.LauncherHome.BLUE
 		glyph="download"
@@ -70,14 +73,15 @@ func refresh_hero_state(installed_ok: bool, remote_ok: bool, same_build: bool) -
 
 func refresh() -> void:
 	# Build numbers are presentation only; equality still uses the complete SHA.
-	var installed_ok := State.U.valid(scene.local)
-	var remote_ok := scene.online and State.U.valid(scene.remote)
+	var installed_ok := scene.local_display_ok
+	var remote_ok := scene.online and scene.remote_display_ok
+	var can_update := _can_update(remote_ok)
 	var same_build: bool = installed_ok and remote_ok and scene.local["commit"] == scene.remote["commit"]
-	var installed_display := State.BuildInfo.installed_display(scene.local,scene.remote) if same_build else scene.local
+	var installed_display := State.BuildInfo.installed_display_from_valid(scene.local,scene.remote) if same_build else scene.local
 	scene._release_row(scene.installed_label,scene.installed_date_label,installed_display,installed_ok,"Не установлена")
 	scene._release_row(scene.available_label,scene.available_date_label,scene.remote,remote_ok,"—")
 	if not remote_ok: scene.available_label.tooltip_text = "Проверка релиза недоступна"
-	scene.available_label.add_theme_color_override("font_color",State.LauncherHome.GREEN if same_build else (State.LauncherHome.ACCENT if update_available() else State.LauncherHome.MUTED))
+	scene.available_label.add_theme_color_override("font_color",State.LauncherHome.GREEN if same_build else (State.LauncherHome.ACCENT if can_update else State.LauncherHome.MUTED))
 	scene.launcher_home.refs.VersionLabel0.tooltip_text = scene.installed_label.tooltip_text
 	scene.launcher_home.refs.OpenSavesHome.tooltip_text = scene.game_data_path().path_join("careers")
 	scene.launcher_home.refs.VersionLabel1.tooltip_text = scene.available_label.tooltip_text
@@ -90,7 +94,7 @@ func refresh() -> void:
 	scene.self_button.text = ("Обновить до "+target_version if not target_version.is_empty() and target_version!=scene._self_product_version() else "Обновить лаунчер") if scene.self_available() else "Проверить лаунчер"
 	scene.self_button.tooltip_text = scene.self_status if not scene.self_status.is_empty() else ("Обновить лаунчер до "+target_version if scene.self_available() else "Проверить обновление самого лаунчера")
 	# A missing/corrupt install has an actionable Play response, never a silent button.
-	scene.play.disabled = (scene.busy and not scene.checking_remote) or scene._game_running() or not State.U.valid(scene.local)
+	scene.play.disabled = (scene.busy and not scene.checking_remote) or scene._game_running() or not installed_ok
 	scene.repair.disabled = locked
 	scene.check_button.disabled = locked
 	var starting := scene.launching or (scene.game_pid>0 and not scene.game_ready)
@@ -102,7 +106,7 @@ func refresh() -> void:
 	scene._refresh_launch_recovery()
 	var pending_number := int(State.BuildInfo.metadata(scene.pending_patch).get("stable_number",0)) if not scene.pending_patch.is_empty() else 0
 	var remote_number := int(State.BuildInfo.metadata(scene.remote).get("stable_number",0)) if remote_ok else 0
-	var newer_patch_available: bool = not scene.pending_patch.is_empty() and remote_ok and scene.remote.get("commit")!=scene.pending_patch.get("commit") and scene.remote.get("commit")!=scene.local.get("commit") and scene.pinned_commit.is_empty()
+	var newer_patch_available: bool = not scene.pending_patch.is_empty() and can_update and scene.remote.get("commit")!=scene.pending_patch.get("commit")
 	var update_glyph := "download" if not installed_ok or not scene.pending_patch.is_empty() else "refresh"
 	scene.update_button.text = ("Продолжить №%d"%pending_number if pending_number>0 else "Продолжить") if not scene.pending_patch.is_empty() else ("Установить" if not installed_ok else "Обновить")
 	scene.update_button.disabled = (locked or (installed_ok and (not scene.pinned_commit.is_empty() or (scene.pending_patch.is_empty() and remote_ok and same_build)))) and not scene.patch_active
@@ -118,7 +122,7 @@ func refresh() -> void:
 	else:
 		scene.discard_patch.text = "Сбросить патч"
 		scene.discard_patch.tooltip_text = "Отменить незавершённый патч. Чтобы продолжить его, нажми «ПРОДОЛЖИТЬ»."
-	var update_primary := not installed_ok or update_available() or not scene.pending_patch.is_empty()
+	var update_primary := not installed_ok or can_update or not scene.pending_patch.is_empty()
 	scene.launcher_home.layout_actions(scene._game_running() and not starting,update_primary,update_glyph,scene.self_available())
 	if not scene.pending_patch.is_empty():
 		var pending_caption := "№%d"%pending_number if pending_number>0 else "выбранную версию"
@@ -131,7 +135,8 @@ func refresh() -> void:
 		scene.self_button.tooltip_text = "Приостановить игровой патч и проверить обновление лаунчера."
 	scene.launcher_home.set_online(scene.online)
 	scene._refresh_service_state()
-	var feed: Dictionary = scene.news_source()
+	# check_remote already sanitized the current release's news on receipt.
+	var feed: Dictionary = scene.news_cache if remote_ok and scene.news_cache.get("commit")==scene.remote["commit"] else scene.news_source()
 	var items: Array=feed.get("news",[])
 	scene.news_title.text=State.BuildInfo.title(feed) if not feed.is_empty() else "Последняя версия игры"
 	scene.news_body.text=str(items[0]["title"]) if not items.is_empty() else "Важные изменения появятся в новостях."

@@ -20,6 +20,20 @@ func put(path: String, data: PackedByteArray) -> void:
 	f.store_buffer(data)
 	f.close()
 
+func test_patch_index_format() -> void:
+	var digest := "0123456789abcdef".repeat(4)
+	var chunks := [[1,digest],[2.0,digest]]
+	assert(U.PatchData.valid(chunks,3))
+	assert(not U.PatchData.valid(chunks,2) and not U.PatchData.valid(chunks,4))
+	var tail := digest.right(63)
+	for invalid in [tail,digest+"0","+"+tail,"-"+tail,"0x"+digest.right(62),
+			digest.to_upper(),"g"+tail,tail+" ",tail+"\n",tail+"\u0430",null,123]:
+		chunks[1][1]=invalid
+		assert(not U.PatchData.valid(chunks,3),"Accepted invalid chunk digest: "+str(invalid))
+	chunks[1][1]=digest
+	assert(U.PatchData.valid(chunks,3))
+	print("PASS: strict lowercase SHA-256 chunk format and exact index length")
+
 func test_brand_compatibility() -> void:
 	var parent := ProjectSettings.globalize_path("user://brand-"+str(Time.get_ticks_usec()))
 	var fresh := parent.path_join("ESPORTS CAREER SIMULATOR")
@@ -96,6 +110,7 @@ func _initialize() -> void:
 	call_deferred("run")
 func run() -> void:
 	assert(OS.has_environment("NR_LAUNCHER_TEST"),"Use an isolated user data directory")
+	test_patch_index_format()
 	test_brand_compatibility()
 	assert(BuildInfo.caption({"build_number":463,"stable_number":520,"built_at":"2026-12-10T05:20:02Z"})=="Версия №520\n10.12.2026 08:20:02 UTC+3")
 	assert(BuildInfo.caption({"commit":"f1065afa00d45fb6c677eecfdefa6715b4fd5278"})=="Архивная версия · f1065af\n09.12.2026 19:12:48 UTC+3")

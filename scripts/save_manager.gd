@@ -138,7 +138,10 @@ func _prepare_owned_restore(path: String,slot: int,selected: Dictionary,disk_onl
 	# Keep the selected file intact until all migrations and normalization
 	# succeed. Commit their combined result once, including fallback loads.
 	if disk_only: _report_load("migrate")
-	var combat:=CombatHistoryRecovery.migrate(parsed)
+	# Only a selected career needs the gameplay modules behind this migration.
+	var recovery:=_dependency("res://scripts/combat_history_recovery.gd")
+	if recovery==null: return {}
+	var combat: Dictionary=recovery.call("migrate",parsed)
 	if int(combat.get("matches",0))>0:
 		print("Combat history recovery: ",combat["matches"]," matches (",path,")")
 	phase_started=_load_timing("combat history migration",phase_started)

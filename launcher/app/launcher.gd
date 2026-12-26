@@ -98,9 +98,6 @@ func _ready() -> void:
 		_practice_login = account=="demon2" and not OS.has_feature("editor") and not OS.has_environment("NR_LAUNCHER_TEST") and DisplayServer.get_name()!="headless" and "--preview" not in args
 		preauth_open=false
 		if is_instance_valid(preauth_timer): preauth_timer.stop()
-		if preauth_busy:
-			login_screen.set_launcher_status("Вход выполнен · завершаем проверку лаунчера…")
-			while preauth_busy: await get_tree().process_frame
 	if not account in Auth.ACCOUNTS: return
 	var remember_failed:=login_screen.remember_failed
 	if is_instance_valid(preauth_timer): preauth_timer.queue_free()
@@ -141,10 +138,23 @@ func _ready() -> void:
 			status.text = "Лаунчер обновлён"
 	# Upgrading the launcher alone must also retire accumulated game copies.
 	_prune_game_versions.call_deferred()
+	# The login probe still owns the shared HTTP/curl clients. Keep exclusive
+	# operations locked, but let the player open tabs and launch verified
+	# local files immediately, even when the network is down.
+	var finishing_probe := preauth_busy
+	if finishing_probe:
+		busy=true
+		checking_remote=true
+		refresh()
 	if "--play-installed" in args:
 		await get_tree().process_frame
 		play.pressed.emit()
-		return
+	if finishing_probe:
+		while preauth_busy: await get_tree().process_frame
+		checking_remote=false
+		busy=false
+		refresh()
+	if "--play-installed" in args: return
 	if "--preview" in OS.get_cmdline_user_args():
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -172,22 +182,20 @@ func _open_external(path: String) -> int:
 # direct Windows export test. In particular it sets the game's working directory
 # and explicitly shows the GUI instead of inheriting the launcher's hidden state.
 # The tracked PID belongs to the supervisor; the game PID is diagnostic only.
-func _start_game(path: String) -> int:
-	if OS.get_name()!="Windows": return -1
-	launch_session=ProjectSettings.globalize_path("user://launch_sessions/"+str(OS.get_process_id())+"-"+str(Time.get_ticks_usec()))
+func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
+	launch_session=""
+	if not direct and OS.get_name()=="Windows":
+		launch_session=ProjectSettings.globalize_path("user://launch_sessions/"+str(OS.get_process_id())+"-"+str(Time.get_ticks_usec()))
 	native_game_pid=-1
 	# Capture all scene/display inputs on the main thread. Native process
 	# creation may block on Windows security scanning or a slow drive.
 	var practice_pid: int = OS.get_process_id() if _practice_login and U.active_account=="demon2" else 0
 	var compatibility := _use_opengl()
 	log_download("Графика игры: "+("OpenGL" if compatibility else "по умолчанию"))
-	var task := Callable(WindowsGameProcess,"start").bind(path,ProjectSettings.globalize_path(GAME_LOG),U.standalone(local),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility)
-	launch_worker=Thread.new()
-	var pid := -1
-	if launch_worker.start(task)==OK:
-		while launch_worker.is_alive(): await get_tree().process_frame
-		pid=int(launch_worker.wait_to_finish())
-	launch_worker=null
+	return Callable(WindowsGameProcess,"prepare_launch").bind(manifest,ProjectSettings.globalize_path(GAME_LOG),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility)
+
+func _start_game(prepared: Dictionary) -> int:
+	var pid := WindowsGameProcess.start(prepared["process"])
 	if pid<=0:
 		WindowsGameProcess.cleanup(launch_session)
 		launch_session=""
@@ -271,7 +279,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _exit_tree() -> void:
-	if launch_worker!=null and launch_worker.is_started(): launch_worker.wait_to_finish()
+	if launch_worker!=null and launch_worker.is_started():
+		var pending: Variant=launch_worker.wait_to_finish()
+		if pending is Dictionary: WindowsGameProcess.discard(pending.get("process",{}))
 	if migration_worker!=null and migration_worker.is_started(): migration_worker.wait_to_finish()
 	if disk_worker!=null and disk_worker.is_started(): disk_worker.wait_to_finish()
 	if storage_worker!=null and storage_worker.is_started(): storage_worker.wait_to_finish()
@@ -407,7 +417,8 @@ func _process(_delta: float) -> void:
 		details.tooltip_text=details.text+" · "+eta
 	if game_pid>0:
 		var now := Time.get_ticks_msec()
-		if now-launch_poll_ms>=500 and (not game_ready or launch_cancelled):
+		var poll_interval := 500 if _slow_launch() else 60
+		if now-launch_poll_ms>=poll_interval and (not game_ready or launch_cancelled):
 			launch_poll_ms=now
 			_read_native_start()
 			if not game_ready and _launch_ready():

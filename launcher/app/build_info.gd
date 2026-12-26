@@ -55,8 +55,13 @@ static func title(m: Dictionary) -> String:
 # release. Borrow display metadata only for identical source AND payload.
 # Never alter activation state, hashes or the installed manifest.
 static func installed_display(local: Dictionary, published: Dictionary) -> Dictionary:
-	if not U.valid(local) or not U.valid(published) or number(published.get("stable_number",0))==0:
-		return local
+	if not U.valid(local) or not U.valid(published): return local
+	return installed_display_from_valid(local,published)
+
+# The dashboard has validated both manifests when they were assigned.
+# Still require the exact commit, sizes and hashes before sharing metadata.
+static func installed_display_from_valid(local: Dictionary, published: Dictionary) -> Dictionary:
+	if number(published.get("stable_number",0))==0: return local
 	if local["commit"]!=published["commit"]:
 		return local
 	for name in U.FILES:
@@ -66,7 +71,8 @@ static func installed_display(local: Dictionary, published: Dictionary) -> Dicti
 			return local
 	# Preserve known installed export provenance when identical bytes were
 	# published from a different run. Only fill missing display metadata.
-	var display := published.duplicate(true)
+	# Only top-level display fields are written. Avoid copying every patch chunk.
+	var display := published.duplicate()
 	var installed_info := metadata(local)
 	if int(installed_info["build_number"])>0:
 		display["build_number"]=installed_info["build_number"]

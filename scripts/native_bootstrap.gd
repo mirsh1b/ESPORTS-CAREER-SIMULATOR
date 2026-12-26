@@ -68,17 +68,21 @@ func _init() -> void:
 		batches.enabled=batches.available and OS.get_environment("NR_DISABLE_SIM_BATCHES")!="1"
 		batches.world=batches.world_supported()
 		batches.updates=batches.world and ClassDB.class_has_method(&"NRNativeCoreV1",&"dm_roster_ids_v1") and OS.get_environment("NR_DISABLE_NPC_UPDATES")!="1"
-		var activity = load("res://scripts/npc_activity.gd")
-		activity.native_ranked_enabled=true
-		activity.native_daily_enabled=activity._native_daily_supported()
-		var attributes = load("res://scripts/player_attributes.gd")
-		attributes.native_growth_enabled=ClassDB.class_has_method(&"NRNativeCoreV1",&"grow_attributes")
+		# Refresh only scripts initialized before registration. Scripts loaded
+		# later probe ClassDB themselves. Use the owners of inherited flags.
+		var activity = ResourceLoader.get_cached_ref("res://scripts/npc_activity/common.gd")
+		if activity!=null:
+			activity.native_ranked_enabled=true
+			activity.native_daily_enabled=activity._native_daily_supported()
+		var attributes = ResourceLoader.get_cached_ref("res://scripts/player_attributes/common.gd")
+		if attributes!=null:
+			attributes.native_growth_enabled=ClassDB.class_has_method(&"NRNativeCoreV1",&"grow_attributes")
 		var training = load("res://scripts/npc_training_plan.gd")
 		training.native_motivation_enabled=true
 		var calendar_time=load("res://scripts/life_activity_time.gd")
 		calendar_time.native_queries_enabled=calendar_time.native_available()
-		var rounds = load("res://scripts/native_faceit_round.gd")
-		rounds.enabled=true
+		var rounds = ResourceLoader.get_cached_ref("res://scripts/native_faceit_round.gd")
+		if rounds!=null: rounds.enabled=true
 		# Experimental DM remains off in ordinary releases until parity and
 		# performance gates pass on both supported platforms.
 		if OS.get_environment("NR_ENABLE_NATIVE_DM")=="1":

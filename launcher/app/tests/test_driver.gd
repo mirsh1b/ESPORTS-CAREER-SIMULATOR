@@ -6,8 +6,11 @@ func _release_base() -> String:
 func _open_external(path: String) -> int:
 	opened.append(path)
 	return OK
-func _start_game(path: String) -> int:
-	launched.append(path)
+func _launch_task(manifest: Dictionary, _direct: bool) -> Callable:
+	# Run the real verification worker without creating a Windows supervisor.
+	return super._launch_task(manifest,true)
+func _start_game(prepared: Dictionary) -> int:
+	launched.append(prepared["path"])
 	return -1
 
 var self_handoffs := 0

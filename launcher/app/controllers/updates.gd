@@ -126,44 +126,52 @@ func check_remote(force_channel: bool=false) -> bool:
 	var before_launch := scene.launch_serial
 	scene.status.text = "Проверка обновлений…"
 	scene.refresh()
-	var result: Array
-	if is_instance_valid(scene.account_release_info) and scene.account_release_info.live_enabled:
-		# The main page and account list consume the same MAIN lookup.
-		var latest: Dictionary=await scene.account_release_info.refresh_main(force_channel)
-		result=[HTTPRequest.RESULT_SUCCESS,200,PackedStringArray(),JSON.stringify(latest).to_utf8_buffer()] if State.U.valid(latest) else [HTTPRequest.RESULT_CANT_CONNECT,0,PackedStringArray(),PackedByteArray()]
+	var live := is_instance_valid(scene.account_release_info) and scene.account_release_info.live_enabled
+	var parsed: Variant = null
+	var missing := false
+	var reason := "Некорректный manifest.json"
+	if live:
+		# refresh_main returns a private deep snapshot, including the patch
+		# index. Do not serialize and parse it again on the UI thread.
+		parsed=await scene.account_release_info.refresh_main(force_channel)
 	else:
-		result=await scene.request_manifest(scene._release_base()+"latest/download/manifest.json","manifest.json")
-	var ok := false
-	var missing := int(result[1])==404
-	var reason: String = scene.transfer_error(int(result[0]),int(result[1]))
-	if result[0]==HTTPRequest.RESULT_SUCCESS and result[1]==200:
-		var parsed = JSON.parse_string(result[3].get_string_from_utf8())
-		if State.U.valid(parsed) and (State.U.active_account not in State.U.STABLE_ACCOUNTS or _stable_release_allowed(parsed)):
-			scene.remote=parsed
-			if State.U.active_account in ["artem666","soul"] and not scene.pending_patch.is_empty() and scene.pending_patch.get("commit")!=scene.remote.get("commit"):
-				# Keep staged bytes; only drop the obsolete selection pointer.
-				scene.pending_patch={}
-				DirAccess.remove_absolute(State.U.state_path("pending-update.json"))
-			var feed := State.News.snapshot(scene.remote)
-			if feed!=scene.news_cache:
-				scene.news_cache=feed
-				State.U.atomic_write(State.U.account_path("release-news.json"),scene.news_cache)
-			ok=true
-		else: reason="Некорректный manifest.json"
-	if not ok and result[0]==HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
-		reason="Ошибка TLS · проверь дату, время и сертификаты Windows; подробности в логах"
-	if not ok: scene.report_download_error(reason)
+		var result: Array=await scene.request_manifest(scene._release_base()+"latest/download/manifest.json","manifest.json")
+		missing=int(result[1])==404
+		if result[0]==HTTPRequest.RESULT_SUCCESS and result[1]==200:
+			parsed=JSON.parse_string(result[3].get_string_from_utf8())
+		elif result[0]==HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			reason="Ошибка TLS · проверь дату, время и сертификаты Windows; подробности в логах"
+		else:
+			reason=scene.transfer_error(int(result[0]),int(result[1]))
+	var ok := State.U.valid(parsed)
+	var show_result: bool = before_launch==scene.launch_serial and not scene._game_running()
+	if live and not ok: reason=scene.transfer_error(HTTPRequest.RESULT_CANT_CONNECT,0)
+	if ok and State.U.active_account in State.U.STABLE_ACCOUNTS:
+		ok=_stable_release_allowed(parsed)
+	if not ok:
+		if show_result: scene.report_download_error(reason)
+		else: scene.log_download(reason)
 	else:
+		scene.remote=parsed
+		if State.U.active_account in ["artem666","soul"] and not scene.pending_patch.is_empty() and scene.pending_patch.get("commit")!=scene.remote.get("commit"):
+			# Keep staged bytes; only drop the obsolete selection pointer.
+			scene.pending_patch={}
+			DirAccess.remove_absolute(State.U.state_path("pending-update.json"))
+		var feed := State.News.snapshot(scene.remote)
+		if feed!=scene.news_cache:
+			scene.news_cache=feed
+			State.U.atomic_write(State.U.account_path("release-news.json"),scene.news_cache)
 		# A completed metadata check is not download progress. Never leave a
 		# stale percentage from a previous interrupted transfer on screen.
 		if not scene.downloading:
 			scene.progress.value = 0.0
 			scene.percent.text = "0%"
-		scene.details.text = "Проверка релиза выполнена"
-		scene.details.tooltip_text = ""
+		if show_result:
+			scene.details.text = "Проверка релиза выполнена"
+			scene.details.tooltip_text = ""
 	scene.online = ok
 	var pending_patch_superseded: bool = scene.pending_patch.size()>0 and scene.remote.get("commit","") != scene.pending_patch.get("commit","") and scene.remote.get("commit","") != scene.local.get("commit","")
-	if ok and pending_patch_superseded:
+	if show_result and ok and pending_patch_superseded:
 		var pending_number := int(State.BuildInfo.metadata(scene.pending_patch).get("stable_number",0))
 		var remote_number := int(State.BuildInfo.metadata(scene.remote).get("stable_number",0))
 		if pending_number>0 and remote_number>0:
@@ -174,7 +182,7 @@ func check_remote(force_channel: bool=false) -> bool:
 	if not ok: scene.remote = {}
 	scene.checking_remote = false
 	scene.busy = false
-	if before_launch==scene.launch_serial and not scene._game_running():
+	if show_result:
 		if ok:
 			scene.status.text = "Версия зафиксирована · обновление по выбору" if not scene.pinned_commit.is_empty() else ("Установлена актуальная версия" if scene.remote.get("commit") == scene.local.get("commit") else "Доступна проверенная сборка")
 		elif missing and scene.local.is_empty(): scene.status.text = "Стабильная сборка ещё не опубликована"

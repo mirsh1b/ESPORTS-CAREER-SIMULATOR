@@ -212,17 +212,35 @@ static func standalone(m: Dictionary) -> bool:
 	return str(m.get("channel",""))=="windows-smoke-tested" or bool(m.get("standalone",false))
 
 static func launch_present(m: Dictionary) -> bool:
-	if not valid(m): return false
-	if not standalone(m): return present(m)
-	var f := FileAccess.open(file_path(directory(m),m,"NextRound.exe"),FileAccess.READ)
-	return f!=null and f.get_length()==int(m["files"]["NextRound.exe"]["size"])
+	return not launch_paths(m).is_empty()
+
+# Resolve legacy aliases once. Hash the exact paths passed to Windows, even
+# when a folder contains several generations of the EXE/PCK names.
+static func launch_paths(m: Dictionary) -> Dictionary:
+	if not valid(m): return {}
+	var paths := {}
+	var folder := directory(m)
+	for name in FILES:
+		if name=="NextRound.pck" and standalone(m): continue
+		var path := ProjectSettings.globalize_path(file_path(folder,m,name))
+		var file := FileAccess.open(path,FileAccess.READ)
+		if file==null or file.get_length()!=int(m["files"][name]["size"]): return {}
+		file.close()
+		paths[name]=path
+	return paths
+
+static func launch_hashes_match(m: Dictionary, paths: Dictionary) -> bool:
+	for name in FILES:
+		if name=="NextRound.pck" and standalone(m): continue
+		if not paths.has(name) or FileAccess.get_sha256(paths[name])!=str(m["files"][name]["sha256"]): return false
+	return true
 
 # Preserve the complete SHA-256 check; report missing bytes separately so
 # the UI can perform even the initial disk access on its launch worker.
 static func launch_verdict(m: Dictionary) -> String:
-	if not launch_present(m): return "missing"
-	var verified := verify(m) if not standalone(m) else FileAccess.get_sha256(file_path(directory(m),m,"NextRound.exe"))==str(m["files"]["NextRound.exe"]["sha256"])
-	return "ok" if verified else "corrupt"
+	var paths := launch_paths(m)
+	if paths.is_empty(): return "missing"
+	return "ok" if launch_hashes_match(m,paths) else "corrupt"
 
 static func verify_launch(m: Dictionary) -> bool:
 	return launch_verdict(m)=="ok"

@@ -34,7 +34,13 @@ static func verify(account: String, password: String) -> bool:
 	if not account in ACCOUNTS or password.is_empty() or password.length()>128: return false
 	var entry: Dictionary = VERIFIERS[account]
 	var salt := str(entry.get("salt","")).hex_decode()
-	var expected := str(entry.get("verifier","")).hex_decode()
-	if salt.size()!=32 or expected.size()!=32: return false
-	var actual := derive(password,salt)
+	if salt.size()!=32: return false
+	return matches(account,derive(password,salt))
+
+# Both the Windows provider and the portable implementation must match the
+# verifier embedded in this build. A remembered username never grants access.
+static func matches(account: String, actual: PackedByteArray) -> bool:
+	if not account in ACCOUNTS or actual.size()!=32: return false
+	var expected := str(VERIFIERS[account].get("verifier","")).hex_decode()
+	if expected.size()!=32: return false
 	return Crypto.new().constant_time_compare(actual,expected)

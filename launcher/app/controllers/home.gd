@@ -66,7 +66,7 @@ func build() -> void:
 	ui.AllNews.pressed.connect(scene.show_tab.bind(1))
 
 	scene.status = ui.Status
-	scene.status.text = "Игра готова к запуску" if State.U.valid(scene.local) else "Игра не установлена"
+	scene.status.text = "Игра готова к запуску" if scene.local_display_ok else "Игра не установлена"
 	scene.details = ui.Details
 	scene.details.text = "Готов к проверке обновлений"
 	scene.progress = ui.Progress
@@ -274,9 +274,9 @@ func _refresh_service_state() -> void:
 	release_state.add_theme_color_override("font_color",State.GREEN if scene.online else State.MUTED)
 
 func news_source() -> Dictionary:
-	if State.U.valid(scene.remote): return State.News.snapshot(scene.remote)
+	if scene.remote_display_ok: return State.News.snapshot(scene.remote)
 	if not scene.news_cache.is_empty(): return scene.news_cache
-	return State.News.snapshot(scene.local) if State.U.valid(scene.local) else {}
+	return State.News.snapshot(scene.local) if scene.local_display_ok else {}
 
 func render_news() -> void:
 	if scene.selected_tab!=1 or not is_instance_valid(scene.overlay): return

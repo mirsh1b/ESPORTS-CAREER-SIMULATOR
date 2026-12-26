@@ -26,8 +26,19 @@ const ACCENT := Style.ACCENT
 const WHITE := Style.WHITE
 const MUTED := Style.MUTED
 const GREEN := Style.GREEN
-var local: Dictionary = {}
-var remote: Dictionary = {}
+# Controllers replace complete manifests on install, rollback and refresh.
+# Cache validity for presentation only. Disk operations and launch always
+# validate their own inputs, including the full patch index and file hashes.
+var local_display_ok := false
+var remote_display_ok := false
+var local: Dictionary = {}:
+	set(value):
+		local=value
+		local_display_ok=U.valid(value)
+var remote: Dictionary = {}:
+	set(value):
+		remote=value
+		remote_display_ok=U.valid(value)
 var account_release_info: ReleaseInfo
 var busy := false
 var online := false

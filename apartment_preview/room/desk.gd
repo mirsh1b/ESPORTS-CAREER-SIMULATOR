@@ -812,7 +812,7 @@ func set_lamp(on: bool) -> void:
 		return
 	desk_light.visible = on
 	desk_bounce.visible = on
-	if gear.get("desk")==2:mats.get_surface("mono_led").emission_energy_multiplier=2.1 if on else 0.
+	if gear.get("desk")==2:mats.get_surface("mono_led").emission_energy_multiplier=1.35 if on else 0.
 	mats.get_surface("bulb").emission_energy_multiplier = 2.4 if on else 0.0
 	mats.get_surface("lamp_lining").emission_energy_multiplier = .42 if on else 0.0
 	# A latching push switch sinks to its second stable position when toggled.
@@ -1042,12 +1042,16 @@ func _wires() -> void:
 			var turn := float(i+1)/4.
 			var q := wrap_a.lerp(wrap_b,turn)
 			ring(q,wrap_a.direction_to(wrap_b),.00169,.00039,"rubber",Color("54504a"),10,5)
-	for i in 2:
-		var x := .097*i-.053
-		var strain := Vector3(x,.922,.101 if i==0 else .094)
-		tube([strain,Vector3(x,.891,.097),Vector3(x,.858,.087),Vector3(x+.071,.795,.057),
-			Vector3(.194,.762,.048+i*.017),Vector3(.311,.758,.059+i*.013),
-			Vector3(.37,.765,.068),grommet],.0032,"rubber",WIRE,7,5)
+	if gear.get("desk")==2 and gear.get("monitor")==2:
+		tube([Vector3(-.045,.92,.122),Vector3(-.045,.788,.117),Vector3(-.007,.763,.069),
+			Vector3(.134,.761,.046),Vector3(.344,.761,.047),grommet],.005,"pc_cable",WIRE,10,4)
+	else:
+		for i in 2:
+			var x := .097*i-.053
+			var strain := Vector3(x,.922,.101 if i==0 else .094)
+			tube([strain,Vector3(x,.891,.097),Vector3(x,.858,.087),Vector3(x+.071,.795,.057),
+				Vector3(.194,.762,.048+i*.017),Vector3(.311,.758,.059+i*.013),
+				Vector3(.37,.765,.068),grommet],.0032,"rubber",WIRE,7,5)
 	if gear.get("desk")!=2:
 		tube([Vector3(-.598,.769,.092),Vector3(-.532,.758,.064),Vector3(-.359,.758,.044),
 			Vector3(.069,.759,.034),Vector3(.338,.759,.023),grommet],.0024,"rubber",WIRE,6,4)
@@ -1061,6 +1065,9 @@ func _wires() -> void:
 			Vector3(.424,.699,-.003),Vector3(1.075-z-.074,.693,-.012),
 			Vector3(1.075-z,.689,-.012),Vector3(1.075-z,.665,-.012)],
 			.00321 if i==1 else .00218,"rubber",WIRE,7,4)
+	if gear.get("desk")==2:
+		Upgrades.Mono.cable_box(self)
+		return
 	tube([Vector3(.401,.718,.072),Vector3(.362,.577,.116),
 		Vector3(.32,.273,.114),Vector3(.35,.168,.088),Vector3(.393,.13,.06)],
 		.00311,"rubber",WIRE,7,4)

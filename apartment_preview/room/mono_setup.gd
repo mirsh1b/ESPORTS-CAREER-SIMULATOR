@@ -12,9 +12,10 @@ const SNOW:=Color("eff0f3")
 static func desk(d) -> void:
 	var top:=Vector3(0,.742,.353)
 	var size:=Vector3(1.69,.026,.706)
-	d.box(top,size,"mono_satin",SNOW,.003)
+	d.box(top,size,"mono_satin",Color("dedfe4"),.005)
 	d.collider("MonoDesk",top,size)
 	d.box(top-U*.015,Vector3(1.674,.006,.693),"metal",BLACK,.002)
+	d.box(top+Vector3(0,-.013,.346),Vector3(1.67,.002,.006),"metal",Color("90939d"),.0008)
 	for side:float in [-1.,1.]:
 		var x:=side*.775
 		for z in [.044,.653]:
@@ -32,10 +33,31 @@ static func desk(d) -> void:
 		d.shade(Vector3(.597,.75552,.47),.342,.464,.66)
 	d.shade(Vector3(0,.002,.354),1.81,.94,.46)
 	# Neutral backing for the panels, mounted to the desk, independent of the flat.
-	d.box(Vector3(0,1.497,.006),Vector3(1.686,1.544,.014),"mono_wall",Color("bebec2"),.005)
+	d.box(Vector3(0,1.497,.006),Vector3(1.686,1.544,.014),"mono_wall",Color("b1b2b8"),.005)
+	# Fluted acoustic strips border the plain grey light panel.
+	for side:float in [-1.,1.]:
+		d.box(Vector3(.731*side,1.51,.015),Vector3(.22,1.51,.004),"rubber",Color("44464d"))
+		for i in 10:
+			var p:=Vector3((.632+.022*i)*side,1.51,.024)
+			d.box(p,Vector3(.016,1.51,.016),"mono_satin",Color("878991"),.002)
 	d.box(Vector3(0,.723,.013),Vector3(1.655,.02,.026),"metal",EDGE,.004)
 	_mat(d)
 	for i in 192:d.rng.randf()
+
+static func cable_box(d) -> void:
+	# Keep the existing wall plug and strip inlet. Hide the plugs behind a
+	# vented cover and route their leads together up to the rear crossbar.
+	var p:=Vector3(.248,.05,.172)
+	d.shade(p-U*.048,.394,.179,.49)
+	d.box(p,Vector3(.31,.094,.135),"case_powder",BLACK,.009)
+	d.box(p+U*.047,Vector3(.313,.008,.138),"mono_satin",EDGE,.003)
+	for i in 14:
+		d.panel(p+Vector3(-.106+i*.014,.0512,0),R*.005,F*.067,"rubber",DARK)
+	d.box(p+Vector3(.124,.051,.041),Vector3(.014,.002,.003),"tournament_light",Color("708394"))
+	d.tube([p+R*.132,Vector3(.405,.058,.084),Vector3(.418,.116,.049),
+		Vector3(.418,.621,.049),Vector3(.40,.707,.068)],.009,"pc_cable",BLACK,10,5)
+	for y in [.123,.584]:
+		d.cylinder(Vector3(.418,y,.049),Vector3(.418,y+.015,.049),.011,"rubber",EDGE,16)
 
 static func _mat(d) -> void:
 	var p:=Vector3(-.005,.7569,.494)
@@ -71,7 +93,7 @@ static func _tile(d,p:Vector3,up:bool) -> void:
 		var batch=d._batch("mono_led" if lit else "mono_satin")
 		var index:int=batch.points.size()
 		for v:Vector3 in vertices:
-			var q:=p+v.lerp(mid,.034 if lit else .005)+F*(.002 if lit else 0.)
+			var q:=p+v.lerp(mid,.048 if lit else .005)+F*(.002 if lit else 0.)
 			batch.add(d._place*q,d._place.basis*F,d._place.basis*R,Vector2.ZERO,SNOW)
 		batch.tri(index,index+1,index+2)
 	for i in 3:
@@ -82,7 +104,7 @@ static func _tile(d,p:Vector3,up:bool) -> void:
 		var cap=d._batch("mono_satin")
 		var k:int=cap.points.size()
 		for q:Vector3 in [v,v.lerp(w,.082),v.lerp(vertices[(i+2)%3],.082)]:
-			cap.add(d._place*(p+q+F*.0025),d._place.basis*F,d._place.basis*R,Vector2.ZERO,Color("d4d4d6"))
+			cap.add(d._place*(p+q+F*.0025),d._place.basis*F,d._place.basis*R,Vector2.ZERO,Color("a7aab2"))
 		cap.tri(k,k+1,k+2)
 
 static func _panels(d) -> void:
@@ -117,7 +139,7 @@ static func _panels(d) -> void:
 	spot.spot_angle=62.
 	spot.spot_range=2.1
 	spot.light_color=Color("f7f8ff")
-	spot.light_energy=.78
+	spot.light_energy=.57
 	spot.light_specular=.28
 	spot.light_size=.155
 	spot.shadow_enabled=true
@@ -134,17 +156,18 @@ static func _panels(d) -> void:
 	fill.position=d._place*Vector3(-.23,1.26,.94)-bounce.position
 	fill.omni_range=1.54
 	fill.light_specular=.015
-	fill.light_energy=.45
+	fill.light_energy=.31
 	fill.light_size=.085
 	fill.light_color=Color("f7f8ff")
 	bounce.add_child(fill)
 	# Cool bounce from the white surface keeps the dark bolsters legible at night.
 	var reflected:=OmniLight3D.new()
-	reflected.position=d._place*Vector3(.32,1.21,.86)-bounce.position
+	reflected.position=d._place*Vector3(.14,1.02,1.57)-bounce.position
 	reflected.light_color=Color("e1e9ff")
-	reflected.light_energy=.46
-	reflected.omni_range=1.48
-	reflected.light_specular=.04
+	reflected.light_energy=.24
+	reflected.light_size=.32
+	reflected.omni_range=1.65
+	reflected.light_specular=.075
 	reflected.light_size=.07
 	bounce.add_child(reflected)
 	d.set_lamp(true)

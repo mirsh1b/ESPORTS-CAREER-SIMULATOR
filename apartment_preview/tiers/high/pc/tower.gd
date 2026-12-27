@@ -32,11 +32,7 @@ func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
 	if equipment.get("case")==3:_tournament_front()
-	elif equipment.get("case")==2:
-		box(Vector3(.744,1.015,.48),Vector3(.029,.442,.251),FRAMES,Color("1c1c22"),.005)
-		for z in [.366,.593]:
-			for y in [.81,1.218]:_screw(Vector3(.759,y,z),RIGHT,.004)
-		_switch()
+	elif equipment.get("case")==2:_mono_front()
 	else:_front()
 	_build_core()
 	_upgrades()
@@ -103,6 +99,22 @@ func _switch() -> void:
 	_flush("Switch")
 	root=back
 	_batches=before
+
+func _mono_front() -> void:
+	var face:=Vector3(.7585,1.015,.48)
+	box(face-RIGHT*.0145,Vector3(.029,.442,.251),FRAMES,Color("22252b"),.005)
+	for z in [.366,.593]:
+		for y in [.81,1.218]:_screw(Vector3(.759,y,z),RIGHT,.004)
+	# Flush intake ribs on either side leave the switch face accessible.
+	for side:float in [-1.,1.]:
+		var rail:=face+FRONT*(side*.087)
+		box(rail,Vector3(.002,.387,.052),RUBBER,Color("0d0e12"))
+		for i in 6:
+			box(rail+Vector3(.002,0,(i-2.5)*.0085),Vector3(.006,.388,.005),FRAMES,Color("393d45"),.0016)
+	for i in [-1,0,1]:
+		panel(face+Vector3(.0006,-.155,.008*i),-FRONT*.004,-UP*.014+FRONT*.005,EDGE,Color("969ca5"))
+	box(face+Vector3(0,.086,.025),Vector3(.002,.0016,.021),"tournament_light",Color("748a9e"))
+	_switch()
 
 func _tournament_front() -> void:
 	box(Vector3(.738,1.015,.48),Vector3(.017,.441,.251),FRAMES,BLACK,.005)

@@ -321,7 +321,7 @@ static func communication_guide(ui, parent: Control) -> void:
 		Relay.destination(routes,"LinkGuideRoute"+entry[0],entry[1],entry[2],entry[3],Callable(ui,entry[4]).bind(entry[5]),not busy)
 	var label_row:=Desk.h(parent,7)
 	Desk.glyph(label_row,"MESSAGES",19)
-	label(label_row,"Темы для разговора",18)
+	label(label_row,"Темы для разговора",18).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var body:=columns(ui,parent)
 	body.name="LinkCommunicationGuide"
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL

@@ -99,6 +99,8 @@ static func build(ui,parent: Control,req: bool) -> void:
 				r[0].visible=value.strip_edges().to_lower() in r[1]
 				if r[0].visible: shown+=1
 			empty.visible=shown==0)
+		var full:=_action(ui,sheet,"Открыть список в FACEIT",Callable(ui,"_open_faceit_social").bind("FRIENDS"))
+		full.tooltip_text="Открыть полный список друзей игрового аккаунта FACEIT"
 	else:
 		for direction in ["IN","OUT"]:
 			var records:=Rules.request_rows(s,direction)

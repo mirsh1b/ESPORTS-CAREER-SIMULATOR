@@ -51,6 +51,7 @@ static func build(ui,parent: Control) -> void:
 	search.text_submitted.connect(submit)
 	var search_button: Button = ui._button(_t(ui,"Найти","Find"),func(): submit.call(search.text),false)
 	search_button.name = "NewsSearchSubmit"
+	search_button.set_meta("relay_fit_caption",true)
 	Media._compact_action(search_button)
 	search_group.add_child(search_button)
 	if not query.is_empty():

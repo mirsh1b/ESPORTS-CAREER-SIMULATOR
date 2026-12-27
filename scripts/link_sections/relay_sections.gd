@@ -53,8 +53,10 @@ static func destination(grid: Control, node_name: String, icon: String, title: S
 		label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		if row[0]==title: label.add_theme_font_override("font",Layout.strong_font(label.get_theme_default_font()))
 		else:
+			label.clip_text=false
 			label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 			label.max_lines_visible=2
+			label.custom_minimum_size.y=22
 			label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	pick.pressed.connect(route)
 	return pick

@@ -66,8 +66,11 @@ func _center_min_y() -> float:
 	var mid:=get_child(1) as Control if get_child_count()>1 else null
 	return maxf(330.0,mid.get_combined_minimum_size().y) if mid!=null else 330.0
 
+func _upper_height() -> float:
+	return clampf((165.0 if _mode==1 else 130.0)/display_scale(self),180.0,_viewport_height*.32)
+
 func _get_minimum_size() -> Vector2:
-	var upper:=220.0 if _mode==1 else 185.0
+	var upper:=_upper_height() if is_inside_tree() else 220.0
 	var rows:=0 if _mode==0 else (1 if _mode==1 or get_child_count()<3 else 2)
 	return Vector2(0,maxf(_viewport_height, _center_min_y()+rows*(upper+GAP)))
 
@@ -96,13 +99,13 @@ func _notification(what: int) -> void:
 		_place(1,list_w+GAP,0,w-list_w-GAP-tail,ht)
 		if context: _place(2,w-side_w,0,side_w,ht)
 	elif _mode==1:
-		var top:=220.0
+		var top:=_upper_height()
 		var half:=(w-GAP)*.5 if context else w
 		_place(0,0,0,half,top)
 		if context: _place(2,half+GAP,0,half,top)
 		_place(1,0,top+GAP,w,ht-top-GAP)
 	else:
-		var top:=185.0
+		var top:=_upper_height()
 		_place(0,0,0,w,top)
 		if context: _place(2,0,top+GAP,w,top)
 		var y:=(top+GAP)*(2 if context else 1)

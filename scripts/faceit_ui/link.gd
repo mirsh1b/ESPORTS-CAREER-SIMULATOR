@@ -187,7 +187,8 @@ static func _relay_header(ui,content: VBoxContainer, key: String) -> Control:
 	h1.name="LinkRelayPageTitle"
 	h1.add_theme_font_override("font",LinkDesk.BOLD)
 	var summary:=LinkDesk.line(info,copy[1],16,LinkDesk.DIM)
-	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	summary.autowrap_mode=TextServer.AUTOWRAP_OFF
+	summary.tooltip_text=copy[1]
 	var account:=LinkDesk.h(head,11)
 	account.name="LinkRelayOwnChip"
 	account.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -195,11 +196,13 @@ static func _relay_header(ui,content: VBoxContainer, key: String) -> Control:
 	var own:=preload("res://scripts/identity_link.gd").player_author(channel) if channel is Dictionary else {}
 	if own.is_empty():
 		LinkDesk.glyph(account,"LINK_PROFILE",31)
-		LinkDesk.line(account,"Гость",16,LinkDesk.DIM)
+		LinkDesk.line(account,"Гость",16,LinkDesk.DIM,false)
 	else:
 		account.add_child(LinkDesk.portrait(ui.career,"you",42))
 		var who:=LinkDesk.v(account,1)
+		who.custom_minimum_size.x=clampf(ceilf(LinkDesk.BOLD.get_string_size(str(own.name),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x)+8,85,220)
 		var nickname:=LinkDesk.line(who,own.name,17,LinkDesk.TEXT)
+		nickname.name="LinkRelayOwnName"
 		nickname.add_theme_font_override("font",LinkDesk.BOLD)
 		nickname.tooltip_text=own.name
 		LinkDesk.line(who,"В сети",14,LinkDesk.MINT)
@@ -221,11 +224,13 @@ static func _fit_shell(ui,nav: Control, nav_scroll: ScrollContainer,content: VBo
 	for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,xpad)
 	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,12 if icons else 18)
 	content.set_meta("link_content_width",maxf(280.0,w-40.0-rail-2*xpad))
-	account.visible=not icons
+	account.visible=physical>620.0
 	for child in nav.find_children("*","Control",true,false):
 		if child.has_meta("relay_wide"): child.visible=not icons
 		if child is Button and child.has_meta("relay_label"):
 			child.set_meta("relay_icons",icons)
+			child.add_theme_constant_override("icon_max_width",clampi(roundi(20.0/scale_factor),18,52) if icons else 22)
+			if not child.has_meta("relay_jump"): child.custom_minimum_size.y=maxf(43.0,ceilf(35.0/scale_factor)) if icons else 43.0
 			child.text="" if icons else str(child.get_meta("relay_label"))
 			child.alignment=HORIZONTAL_ALIGNMENT_CENTER if icons else HORIZONTAL_ALIGNMENT_LEFT
 			if child.has_meta("relay_jump"): child.visible=not icons
@@ -236,7 +241,7 @@ static func link_page(ui, page: String) -> VBoxContainer:
 	ui.shell_topbar.hide()
 	ui.shell_background.color=LinkDesk.BG
 	ui.page_scroll.add_theme_stylebox_override("panel",LinkDesk.box(LinkDesk.BG,LinkDesk.BG,0,0,0))
-	var root := HBoxContainer.new()
+	var root:=preload("res://scripts/link_relay_shell.gd").new()
 	root.name="LinkWorkspace"
 	root.theme=LinkDesk.relay_theme()
 	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -267,19 +272,7 @@ static func link_page(ui, page: String) -> VBoxContainer:
 	margin.add_child(content)
 	var account:=_relay_header(ui,content,str(ui.social_tab) if page=="SOCIAL" else page)
 	var update:=_fit_shell.bind(ui,nav,nav_scroll,content,margin,account,root)
-	var vp:=ui.page_scroll as ScrollContainer
-	var win:=root.get_window()
-	vp.resized.connect(update)
-	win.size_changed.connect(update)
-	root.tree_exiting.connect(func():
-		if is_instance_valid(vp) and vp.resized.is_connected(update): vp.resized.disconnect(update)
-		if is_instance_valid(win) and win.size_changed.is_connected(update): win.size_changed.disconnect(update),CONNECT_ONE_SHOT)
-	update.call()
-	var reference:=weakref(root) as WeakRef
-	var first_layout:=func():
-		var held:=reference.get_ref() as HBoxContainer
-		if is_instance_valid(held) and held.is_inside_tree() and not held.is_queued_for_deletion(): update.call()
-	first_layout.call_deferred()
+	root.bind_layout(update,ui.page_scroll)
 	return content
 
 static func _link_social(ui) -> void:

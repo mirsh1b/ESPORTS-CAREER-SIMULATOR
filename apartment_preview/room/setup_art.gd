@@ -1,6 +1,7 @@
 extends RefCounted
 ## Physical equipment shares the existing contact frame. Changing the trim
 ## or removing the number pad must never shift the W/A/S/D switches.
+const Volt:=preload("res://apartment_preview/room/volt_setup.gd")
 const Tournament:=preload("res://apartment_preview/room/tournament_setup.gd")
 const Mono:=preload("res://apartment_preview/room/mono_setup.gd")
 const Curved:=preload("res://apartment_preview/room/curved_display.gd")
@@ -11,7 +12,7 @@ const F:=Vector3.BACK
 const BLACK:=Color("151929")
 const TITANIUM:=Color("414a5b")
 const ICE:=Color("d4e5f4")
-const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("48505b"),Color("9e80fc"),Color("7dffea")]
+const ACCENTS:=[Color.WHITE,Color("d82c32"),Color("48505b"),Color("9e80fc"),Volt.LIME]
 const SIZES:=[Vector2.ZERO,Vector2(.527,.2964),Curved.MONO_SIZE,Curved.WIDE_SIZE,Vector2(.697,.3920625)]
 const STARTER_CENTER:=Vector3(.04+Mount.STARTER_DEPTH,1.006,1.075)
 const PRO_CENTER:=Vector3(.302,1.094,1.075)
@@ -46,9 +47,9 @@ static func screen(d,lv:int) -> void:
 	var width:=size.x
 	var height:=size.y
 	Mount.primary(d,p,size,lv)
-	if lv==1:
+	if lv in [1,4]:
 		d._moving_begin("Wallpaper")
-		d.panel(p,R*width,-U*height,"starter_courtyard")
+		d.panel(p,R*width,-U*height,"starter_courtyard" if lv==1 else "volt_panther")
 		d._moving_end()
 	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"]]:
 		d._moving_begin(layer[0])
@@ -71,11 +72,14 @@ static func desk(d,lv:int) -> void:
 	if lv==3:
 		Tournament.desk(d)
 		return
-	var accent:Color=BLACK if lv==1 else ACCENTS[lv]
+	if lv==4:
+		Volt.desk(d)
+		return
+	var accent:=BLACK
 	var top:=Vector3(0,.736,.3475)
-	var width:=1.42 if lv==1 else 1.50
-	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("664f45") if lv==1 else BLACK,.008)
-	if lv==1:_starter_desk(d,width)
+	var width:=1.42
+	d.box(top,Vector3(width,.038,.695),"walnut",Color("664f45"),.008)
+	_starter_desk(d,width)
 	d.collider("BattleDesk",top,Vector3(width,.038,.695))
 	d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
 	for s:float in [-1.,1.]:
@@ -86,27 +90,11 @@ static func desk(d,lv:int) -> void:
 		d.box(Vector3(x,.407,.31),Vector3(.077,.011,.1),trim(lv),accent,.003)
 		d.box(Vector3(x,.7,.338),Vector3(.063,.041,.568),"metal",TITANIUM,.003)
 		d.collider("GamingLeg",Vector3(x,.37,.31),Vector3(.077,.70,.103))
-		if lv>=2:
-			d.box(Vector3(x,.234,.36),Vector3(.009,.294,.004),trim(lv),accent,.001)
-			d.box(Vector3(s*(width*.5-.004),.736,.345),Vector3(.008,.006,.669),trim(lv),accent)
 	# Support the slide-out chassis on the two older fittings.
 	if not d.moving_parts.has("Tower") and not d.top_case:
 		d.box(Vector3(.566,.05,.334),Vector3(.25,.029,.525),"case_powder",BLACK,.004)
 		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
 	d.box(Vector3(0,.671,.087),Vector3(1.235,.086,.091),"metal",BLACK,.005)
-	if lv==4:
-		d.box(Vector3(0,.704,.602),Vector3(1.336,.009,.012),"setup_rgb",ICE)
-		d.box(Vector3(0,.756,.478),Vector3(.88,.0014,.396),"rubber",Color("202338"))
-		for i in 8:
-			d.box(Vector3(-.585+i*.013,.757,.65),Vector3(.006,.001,.042),"setup_rgb",ICE)
-		var glow:=OmniLight3D.new()
-		glow.position=d._place*Vector3(0,.572,.42)
-		glow.light_color=Color("735fff")
-		glow.omni_range=1.44
-		glow.light_energy=.45
-		glow.light_specular=.18
-		d.root.add_child(glow)
-		d.moving_parts["Underlight"]=glow
 	for i in 192:d.rng.randf()
 
 static func _starter_desk(d,width:float) -> void:
@@ -126,10 +114,10 @@ static func _starter_desk(d,width:float) -> void:
 	d.shade(Vector3(0,.0013,.345),width+.21,.91,.34)
 
 static func keyboard(d,lv:int,rows:Array) -> void:
-	if lv==2:
-		Mono.keyboard(d,rows)
+	if lv in [2,4]:
+		Mono.keyboard(d,rows,lv==4)
 		return
-	var width:float=.305 if lv==4 else .449
+	var width:=.449
 	var shift:=(width-.449)*.5
 	var accent:Color=ACCENTS[lv]
 	if lv==1:
@@ -172,7 +160,7 @@ static func keyboard(d,lv:int,rows:Array) -> void:
 
 static func mouse(d,lv:int) -> void:
 	var col:Color=ACCENTS[lv]
-	for s:float in ([] if d.gear.get("desk") in [1,2,3] else [-1.,1.]):
+	for s:float in ([] if d.gear.has("desk") else [-1.,1.]):
 		d.box(Vector3(.308,.759,.529+s*.101),Vector3(.226,.002,.002),trim(lv),col)
 		d.box(Vector3(.308+s*.113,.759,.529),Vector3(.002,.002,.202),trim(lv),col)
 	d._moving_begin("MouseTrim")

@@ -11,6 +11,7 @@ const THREAD := Color("938e79")
 
 var _travel:=SLIDE
 var _mono:=false
+var _volt:=false
 var _swivel: Node3D
 var _foam: Node3D
 var _wheels: Array[Node3D] = []
@@ -22,6 +23,8 @@ const BASE := Vector3(1.03,0,1.075)
 func populate() -> void:
 	var level:=int(Setup.read(root).get("chair",0))
 	_mono=level==2
+	_volt=level==4
+	if _volt:_travel=Vector3(.035,0,.665)
 	if _mono:_travel=Vector3(.20,0,-.39)
 	_spider()
 	_flush("RunningGear")
@@ -42,13 +45,17 @@ func populate() -> void:
 	root = undercarriage
 	pose(0.0)
 
+# Keep the standing player clear of the parked chair on the left.
+func approach() -> Vector3:
+	return Vector3(1.63,0,1.17) if _volt else Vector3(1.34,0,1.80)
+
 func pose(weight: float) -> void:
 	var free := 1.0-clampf(weight,0,1)
 	root.position = BASE + _travel*free
 	root.rotation.y = PI*.5
 	# The seat swivels independently while the five-legged base rolls straight.
 	# Its foam and short pneumatic column take up 8 mm as weight settles.
-	_swivel.rotation.y = (1.64 if _mono else .197)*free
+	_swivel.rotation.y = (-1.88 if _volt else (1.64 if _mono else .197))*free
 	_swivel.position.y = .008*smoothstep(.24,1.0,free)
 	# Upholstery settles 3.8 mm while the rigid seat frame and its
 	# collision/interaction anchors retain their original D positions.

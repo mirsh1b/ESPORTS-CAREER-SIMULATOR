@@ -1,0 +1,74 @@
+extends SceneTree
+
+const Honors=preload("res://apartment_preview/room/volt_honors.gd")
+const Store=preload("res://scripts/pc_store.gd")
+const Station=preload("res://apartment_preview/tiers/high/pc/station.gd")
+const CareerRoom=preload("res://apartment_preview/career_room.gd")
+
+func _initialize() -> void:
+	call_deferred("_test")
+
+func _test() -> void:
+	var c:={"player_name":"Player","pro_career":{"contract":{"tag":"NVP"}},
+		"tournaments":{"player_titles":0,"archive":[
+			{"champion":"NVP","finished":true,"name":"Bench","matches":[{"player_tag":""}]},
+			{"champion":"LBC","finished":true,"name":"Loss","matches":[{"player_tag":"NVP"}]}]}}
+	var before:=c.duplicate(true)
+	assert(Honors.snapshot(c).wins.is_empty())
+	assert(before==c)
+	c.tournaments.archive.push_front({"champion":"LBC","name":"Pro","finished":true,"start":15,
+		"matches":[{"player_tag":"LBC"},{"player_tag":"LBC"}]})
+	c.tournaments.player_titles=1
+	c.annual_awards={"honors":{"you":{"titles":1}}}
+	c.pro_career.amateur={"titles":1}
+	c.pro_career.amateur_circuit={"archive":[{"start":10,"player_prize":150,"champion":0,"name":"Open"}]}
+	var record:=Honors.snapshot(c)
+	assert(record.total==2 and record.wins.size()==2)
+	assert(record.wins[0].name=="Pro" and record.wins[1].name=="Open")
+	assert(record.nick=="Player" and record.tag=="NVP")
+	var host:=Node3D.new()
+	root.add_child(host)
+	var gear:={}
+	for id in Store.PRO_ITEMS:gear[id]=4
+	host.set_meta("pc_setup",gear)
+	var station:=Station.new()
+	host.add_child(station)
+	Honors.refresh(host,c)
+	var mount:=host.find_child("VoltHonors",true,false)
+	assert(mount.get_meta("record")==record)
+	var initial:=mount.get_child(0)
+	Honors.refresh(host,c)
+	assert(initial==mount.get_child(0))
+	c.pro_career.contract.tag="VRS005"
+	c.faceit_accounts={"active":"main","own":{"main":{"name":"Игрок"}}}
+	Honors.refresh(host,c)
+	assert(not is_instance_valid(initial))
+	assert(mount.get_meta("record").tag=="VRS005" and mount.get_meta("record").nick=="Игрок")
+	assert(mount.find_children("*","Sprite3D",true,false).size()==1)
+	c.pro_career.contract={}
+	c.tournaments.player_titles=34
+	Honors.refresh(host,c)
+	assert(mount.get_meta("record").total==35 and mount.get_meta("record").wins.size()==4)
+	assert(mount.find_children("*","Sprite3D",true,false).is_empty())
+	Honors.refresh(host,{})
+	assert(mount.get_child(0).get_child_count()==0)
+	var parts:=station._desk.moving_parts
+	assert(not parts.Wallpaper.visible and not parts.Portrait.visible)
+	station.set_pc_power(true)
+	station.advance_pc(3.)
+	assert(parts.Wallpaper.visible and parts.Portrait.visible and parts.CaseLight.visible)
+	assert(not parts.Desktop.visible)
+	station.set_seated_weight(1.)
+	assert(parts.Desktop.visible and not parts.Wallpaper.visible)
+	station.set_key_weights(Vector4.ONE)
+	station.set_mouse_down(1.)
+	station.set_case_open(true)
+	station.advance_case(2.)
+	station.set_seated_weight(0.)
+	assert(parts.Wallpaper.visible)
+	station.set_pc_power(false)
+	assert(not parts.Wallpaper.visible and not parts.Portrait.visible and not parts.CaseLight.visible)
+	assert(is_zero_approx(station._mats.circuits.volt_wall.get_shader_parameter("circuit")))
+	host.free()
+	print("PASS: VOLT honors, club changes, device power, seating and inputs")
+	quit()

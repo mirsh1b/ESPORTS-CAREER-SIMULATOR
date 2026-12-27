@@ -42,6 +42,8 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 		var grip:=p+Vector3(0,size.y*.5+bezel(lv),-.012)
 		d.tube([grip+Vector3(-.042,0,0),grip+Vector3(-.04,.013,0),
 			grip+Vector3(.04,.013,0),grip+Vector3(.042,0,0)],.004,"rubber",FRAME,10)
+	elif lv==4:
+		d.box(foot,Vector3(.137,.014,.104),"metal",FRAME,.006)
 	else:
 		for s:float in [-1.,1.]:
 			var end:=foot+Vector3(.17*s,0,.139)
@@ -56,7 +58,8 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	var light:=OmniLight3D.new()
 	light.position=d._place*(p-F*.16)
 	light.light_color=Color("467eff") if lv==1 else Color("50d3ff")
-	light.light_energy=1.5 if lv==4 else .65
+	if lv==4:light.light_color=Color("d4ff1b")
+	light.light_energy=.45 if lv==4 else .65
 	light.omni_range=.94
 	light.light_specular=.05
 	d.root.add_child(light)
@@ -101,6 +104,11 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	d.cylinder(-F*.08,-F*.056,.023,"metal",FRAME,20)
 	# A separate powered layer leaves the browser and its pointer on display one.
 	d._moving_begin("Portrait")
+	if lv==4:
+		d.panel(Vector3.ZERO,R*w,-U*h,"volt_radar")
+		d._moving_end()
+		d.pop()
+		return
 	var panel:=MeshInstance3D.new()
 	var quad:=QuadMesh.new()
 	quad.size=Vector2(w,h)
@@ -151,6 +159,11 @@ static func accessories(d) -> void:
 	d.desk_bounce.light_color=Color("7eefff")
 	d.desk_bounce.omni_range=1.02
 	d.root.add_child(d.desk_bounce)
+	if d.gear.get("desk")==4:
+		d.desk_bounce.light_color=Color("eeffd7")
+		d.panel(emitter+F*.0166-U*.004,R*.398,-U*.004,"bulb",Color("fcf6ef"))
+		d.set_lamp(true)
+		return
 	d.set_lamp(true)
 	d.box(Vector3(0,.785,.335),Vector3(.437,.058,.068),"plastic",FRAME,.015)
 	for x:float in [-.159,-.095,.095,.159]:

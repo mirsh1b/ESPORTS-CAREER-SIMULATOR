@@ -2,10 +2,10 @@ extends "res://apartment_preview/room/kit.gd"
 ## All fixed decorations share a batch per finish. Coordinates are local to
 ## the room, independent of the desk/chair transforms used for hand contacts.
 var tier:StringName
-var mono:=false
+var custom_wall:=false
 
 func populate() -> void:
-	mono=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk")==2
+	custom_wall=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk") in [2,4]
 	match tier:
 		&"starter": _postcards()
 		&"middle": _arch()
@@ -24,7 +24,7 @@ func _wash(at:Vector3, tint:Color, energy:float, reach:float) -> void:
 func _postcards() -> void:
 	push(Vector3(.026,0,1.98),Basis(UP,PI*.5))
 	var cord:=PackedVector3Array()
-	for i in (31 if mono else 61):
+	for i in (31 if custom_wall else 61):
 		var t:=i/60.
 		var at:=Vector3(-1.61+3.16*t,2.302-.28*absf(sin(t*TAU)),.031)
 		cord.append(at)
@@ -38,7 +38,7 @@ func _postcards() -> void:
 			box(UP*.082+FRONT*.006,Vector3(.013,.042,.011),"walnut",Color("fae3c2"),.002)
 			pop()
 	tube(cord,.002,"rubber",Color("453831"),6)
-	for x in ([-.82] if mono else [-.82,.78]): _wash(Vector3(x,2.012,.156),Color("ffb564"),.32,1.06)
+	for x in ([-.82] if custom_wall else [-.82,.78]): _wash(Vector3(x,2.012,.156),Color("ffb564"),.32,1.06)
 	pop()
 	# A battered analog wall clock to the right of the window.
 	push(Vector3(3.296,1.81,.035))
@@ -55,7 +55,7 @@ func _postcards() -> void:
 	pop()
 
 func _arch() -> void:
-	if not mono:_arch_wall()
+	if not custom_wall:_arch_wall()
 	# Spun copper pendant over the open shelving.
 	push(Vector3(2.612,0,1.41))
 	cylinder(UP*2.59,UP*1.951,.005,"rubber",Color("222c32"))
@@ -66,7 +66,7 @@ func _arch() -> void:
 	pop()
 
 func _studio() -> void:
-	if not mono:_studio_wall()
+	if not custom_wall:_studio_wall()
 	push(Vector3(.056,0,1.11),Basis(UP,PI*.5))
 	# Triptych of shallow metallic sound-wave reliefs on the slatted wall.
 	for i in 3:

@@ -228,14 +228,14 @@ func _wires() -> void:
 	var landing := Vector3(.291,.756,.088)
 	cylinder(landing,landing+UP*.0025,.020,"pc_alloy",COOL_GREY,22)
 	ring(landing+UP*.002,UP,.019,.0014,"rubber",CORD,24,7)
-	if gear.get("mouse")!=2:
+	if gear.get("mouse") not in [2,4]:
 		_moving_begin("MouseCord")
 		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
 			.00175,"pc_braid",CORD,7,5)
 		_moving_end()
 		tube([Vector3(.319,.761,.430),Vector3(.345,.757,.375),Vector3(.379,.757,.288),Vector3(.343,.758,.160),landing],
 			.00175,"pc_braid",CORD,7,6)
-	if gear.get("keyboard")!=2:
+	if gear.get("keyboard") not in [2,4]:
 		tube([Vector3(.112,.773,.452),Vector3(.097,.758,.411),Vector3(.139,.757,.366),Vector3(.220,.757,.297),
 			Vector3(.222,.759,.204),Vector3(.239,.760,.142),landing],.0021,"pc_braid",CORD,7,5)
 	for i in 3:

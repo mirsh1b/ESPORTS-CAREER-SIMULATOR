@@ -104,6 +104,7 @@ func _fit_tower() -> void:
 	tower=Tower.new()
 	tower.assemble(root,mats,"StudioTower",47803)
 	moving_parts["Tower"]=tower.root
+	if tower.case_light:moving_parts["CaseLight"]=tower.case_light
 	moving_parts["PowerSwitch"]=tower.power_switch
 
 func _fit_display() -> void:
@@ -123,6 +124,10 @@ func _fit_accessories() -> void:
 		Upgrades.Mount.secondary(self,gear.secondary,half_width)
 	if gear.get("desk")==2:
 		Upgrades.Mono.accessories(self)
+		return
+	if gear.get("desk")==4:
+		Upgrades.Mount.accessories(self)
+		Upgrades.Volt.accessories(self)
 		return
 	if gear.has("secondary") or gear.get("monitor",0)>=2:
 		Upgrades.Mount.accessories(self)
@@ -635,7 +640,7 @@ func _mouse_skin(left: bool, shell: Color) -> void:
 	drape(edge_strip,13,"plastic",shell.darkened(.19))
 
 func _mouse() -> void:
-	if gear.get("desk") not in [2,3]:
+	if gear.get("desk") not in [2,3,4]:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
 		if gear.get("desk")!=1:
 			panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
@@ -669,7 +674,7 @@ func _mouse() -> void:
 		var a := PI*i/10
 		cylinder(Vector3(-.0038,.026+sin(a)*.008,-.026+cos(a)*.008),
 			Vector3(.0038,.026+sin(a)*.008,-.026+cos(a)*.008),.00036,"rubber",Color("766e5f"),5)
-	if gear.get("mouse")!=2:cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
+	if gear.get("mouse") not in [2,4]:cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
 	shade(Vector3(0,.00048,0),.087,.129,.45,true)
 	_moving_end()
 	_moving_begin("LeftClick")
@@ -1013,7 +1018,7 @@ func _wires() -> void:
 	cylinder(grommet,grommet+UP*.0034,.025,"rubber",Color("393938"),18)
 	ring(grommet+UP*.003,UP,.024,.002,"plastic",Color("494743"),24,7)
 	# Cables keep a small clearance above the varnish before falling through the grommet.
-	if gear.get("mouse")!=2:
+	if gear.get("mouse") not in [2,4]:
 		_moving_begin("MouseCord")
 		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
 			.00175,"rubber",Color("655f56"),7,4)
@@ -1021,11 +1026,11 @@ func _wires() -> void:
 		tube([Vector3(.319,.761,.430),Vector3(.346,.758,.377),
 			Vector3(.395,.758,.357),Vector3(.385,.758,.275),Vector3(.411,.766,.176),
 			Vector3(.412,.783,.096),grommet],.00175,"rubber",Color("655f56"),6,5)
-	if gear.get("keyboard")!=2:
+	if gear.get("keyboard") not in [2,4]:
 		tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
 			Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
 			Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
-	if not top_case and gear.get("desk") not in [1,2,3]:
+	if not top_case and not gear.has("desk"):
 		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
 			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
 			Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),

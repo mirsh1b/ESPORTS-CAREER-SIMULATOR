@@ -23,6 +23,7 @@ const Gear=preload("res://apartment_preview/room/setup_art.gd")
 var equipment:Dictionary
 var panel_hinge:Node3D
 var power_switch:Node3D
+var case_light:OmniLight3D
 var rotors:Array[Node3D]=[]
 var handle:Marker3D
 var helper:Marker3D
@@ -31,7 +32,8 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
-	if equipment.get("case")==3:_tournament_front()
+	if equipment.get("case")==4:_volt_front()
+	elif equipment.get("case")==3:_tournament_front()
 	elif equipment.get("case")==2:_mono_front()
 	else:_front()
 	_build_core()
@@ -115,6 +117,28 @@ func _mono_front() -> void:
 		panel(face+Vector3(.0006,-.155,.008*i),-FRONT*.004,-UP*.014+FRONT*.005,EDGE,Color("969ca5"))
 	box(face+Vector3(0,.086,.025),Vector3(.002,.0016,.021),"tournament_light",Color("748a9e"))
 	_switch()
+
+func _volt_front() -> void:
+	for y:float in [.866,1.005,1.144]:
+		var p:=Vector3(.738,y,.480)
+		cylinder(p-RIGHT*.016,p-RIGHT*.011,.066,FRAMES,BLACK,48)
+		_fan(p,RIGHT,.059,false)
+		ring(p+RIGHT*.006,RIGHT,.058,.004,"setup_rgb",WHITE,60,8)
+	for s:float in [-1.,1.]:
+		box(Vector3(.747,1.016,.48+s*.119),Vector3(.025,.457,.012),EDGE,BLACK,.003)
+		box(Vector3(.746,1.016+s*.218,.48),Vector3(.027,.016,.25),EDGE,BLACK,.003)
+		box(Vector3(.538,1.016+s*.200,.614),Vector3(.383,.003,.002),"setup_rgb",WHITE)
+	panel(Vector3(.755,1.016,.48),-FRONT*.23,-UP*.428,"starter_glass")
+	_switch()
+	var fill:=OmniLight3D.new()
+	fill.position=Vector3(.537,1.15,.59)
+	fill.light_color=Color("f5ffdd")
+	fill.light_energy=.32
+	fill.omni_range=.45
+	fill.light_specular=.3
+	root.add_child(fill)
+	fill.visible=false
+	case_light=fill
 
 func _tournament_front() -> void:
 	box(Vector3(.738,1.015,.48),Vector3(.017,.441,.251),FRAMES,BLACK,.005)
@@ -285,7 +309,7 @@ func _moving_panel() -> void:
 	root=panel_hinge
 	_batches={}
 	var glass := Vector3(.198,.214,.0054)
-	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case") in [1,2] else "pc_glass")
+	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case") in [1,2,4] else "pc_glass")
 	for y in [.012,.416]:
 		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
 	for x in [.391,.007]:
@@ -333,21 +357,16 @@ func _upgrades() -> void:
 		var count:=lv-1 if lv>=3 else lv
 		match key:
 			"case":
-				if lv in [2,3]:continue
+				if lv!=1:continue
 				for y:float in [.901,1.036]:
 					var center:=Vector3(.765,y,.476)
 					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)
 					_fan(center+RIGHT*.003,RIGHT,.059,false)
 					ring(center+RIGHT*.007,RIGHT,.058,.0045,finish,accent,44,7)
-					if lv==1:
-						ring(center+RIGHT*.011,RIGHT,.058,.001,"tournament_light",Color("fb3731"),48,6)
-						ring(center+RIGHT*.008,RIGHT,.065,.0018,EDGE,RAIL,48,6)
-					if lv>1:ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
+					ring(center+RIGHT*.011,RIGHT,.058,.001,"tournament_light",Color("fb3731"),48,6)
+					ring(center+RIGHT*.008,RIGHT,.065,.0018,EDGE,RAIL,48,6)
 				for z:float in [.376,.584]:
 					box(Vector3(.76,1.004,z),Vector3(.005,.376,.006),finish,accent,.001)
-				if lv==4:
-					box(Vector3(.538,1.219,.614),Vector3(.393,.006,.003),finish,accent)
-					box(Vector3(.538,.81,.614),Vector3(.393,.006,.003),finish,accent)
 			"cpu":
 				cylinder(Vector3(.464,1.109,.518),Vector3(.464,1.109,.526),.018,EDGE,BLACK,20)
 				for i in count:
@@ -358,12 +377,21 @@ func _upgrades() -> void:
 				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("fa4334"),44,6)
 				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
 				if lv==4:
-					for side:float in [-1.,1.]:
-						var a:=origin+RIGHT*.058*side
-						tube([a,a+Vector3(.021*side,.0,.029),a+Vector3(.031*side,.06,.035),
-							a+Vector3(.021*side,.112,.003)],.007,RUBBER,BLACK,10,5)
-						ring(a,FRONT,.009,.002,finish,accent)
+					cylinder(origin,origin+FRONT*.015,.044,EDGE,BLACK,36)
+					ring(origin+FRONT*.016,FRONT,.031,.002,finish,accent,44,7)
+					for i in 2:
+						var a:=origin+Vector3(.037,-.008-i*.018,.006)
+						tube([a,a+Vector3(.047,-.021,.042),Vector3(.624,1.096-i*.024,.57),
+							Vector3(.672,1.174-i*.023,.51),Vector3(.66-i*.025,1.219,.47)],.007,RUBBER,BLACK,10,7)
+					for x:float in [.421,.549,.677]:
+						ring(Vector3(x,1.219,.48),UP,.056,.0024,finish,accent,40,6)
 			"gpu":
+				if lv==4:
+					box(Vector3(.506,.967,.565),Vector3(.308,.102,.016),FRAMES,BLACK,.006)
+					for x:float in [.407,.506,.605]:
+						_fan(Vector3(x,.966,.585),FRONT,.045,false)
+					box(Vector3(.506,1.017,.576),Vector3(.298,.003,.003),finish,accent)
+					continue
 				if lv==2:
 					for i in 5:
 						var x:=.578+i*.005

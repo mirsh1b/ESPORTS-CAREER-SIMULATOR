@@ -3,6 +3,7 @@ const ApartmentAssembly := preload("res://apartment_preview/tiers/common/apartme
 const ApartmentSpec := preload("res://apartment_preview/tiers/spec.gd")
 const TierSheet := preload("res://apartment_preview/tiers/common/tier_sheet.gd")
 const Housing = preload("res://scripts/housing.gd")
+const Honors=preload("res://apartment_preview/room/volt_honors.gd")
 const Store=preload("res://scripts/pc_store.gd")
 var installed:Dictionary={}
 var browser_frame:ImageTexture
@@ -142,6 +143,7 @@ func _return_to_room() -> void:
 			_swap_room(next_room,destination)
 			return
 		actor.call("notice","Не удалось загрузить квартиру. Повтори вход в карьеру.")
+	if installed.get("desk")==4:Honors.refresh(apartment,game.career)
 	if waking:
 		apartment.process_mode=Node.PROCESS_MODE_INHERIT
 		_take_room()
@@ -232,12 +234,13 @@ func _attach_apartment(next_room:Node3D,id:StringName,arrive_at_door:bool) -> vo
 	spawn.set("stand_by_desk_on_start",true)
 	if id==ApartmentSpec.HIGH and not arrive_at_door:
 		# From the desk aisle, open on the view while leaving the player free to walk.
-		spawn.call("set_tier_spawn",Vector3(1.38,0.,3.825),Vector3(1.712,1.19,.25))
+		spawn.call("set_tier_spawn",Vector3(1.75,0.,3.46) if installed.get("chair")==4 else Vector3(1.38,0.,3.825),Vector3(1.712,1.19,.25))
 	elif arrive_at_door and spawn.has_method("set_tier_spawn"):
 		var rules:=ApartmentSpec.get_spec(id)
 		var feet:Vector3=rules.front_approach
 		spawn.call("set_tier_spawn",feet,feet+Vector3(0.,1.40,-1.30))
 	room_view.add_child(apartment)
+	if installed.get("desk")==4:Honors.refresh(apartment,game.career)
 	actor=apartment.get_node("Player")
 	# Group order is not the authoring order of a packed scene. Register
 	# every live fitting once after the complete room has entered the tree.

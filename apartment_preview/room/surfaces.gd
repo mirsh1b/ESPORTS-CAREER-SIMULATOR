@@ -35,13 +35,20 @@ var _textures: Dictionary = {}
 var _early: Dictionary = {}
 
 const LIGHT_SHADERS:={
+	"volt_wall":preload("res://apartment_preview/room/volt_wall.gdshader"),
 	"setup_rgb":preload("res://apartment_preview/room/setup_light.gdshader"),
 	"tournament_light":preload("res://apartment_preview/room/tournament_light.gdshader"),
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
+var _carbon:ShaderMaterial
 
 func finish_material(id:String) -> Material:
+	if id=="volt_carbon":
+		if _carbon==null:
+			_carbon=ShaderMaterial.new()
+			_carbon.shader=preload("res://apartment_preview/room/volt_carbon.gdshader")
+		return _carbon
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
 	if not circuits.has(id):
 		var mat:=ShaderMaterial.new()
@@ -340,7 +347,7 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular = .158
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = .34
-		"tournament_sunset","starter_courtyard":
+		"tournament_sunset","starter_courtyard","volt_radar","volt_panther":
 			m.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 			m.albedo_texture=_image(id)
 			m.texture_repeat=false

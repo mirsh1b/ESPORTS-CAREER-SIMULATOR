@@ -13,6 +13,7 @@ func run() -> void:
 	assert(U.write("user://settings.json",{"auto_check":false,"auto_self":false}))
 	var app := Driver.new()
 	root.add_child(app)
+	if not is_instance_valid(app.play): await app.dashboard_ready
 	await process_frame
 	if OS.get_name()!="Windows": app.native_http.executable="/usr/bin/curl"
 	assert(app.native_http.available())

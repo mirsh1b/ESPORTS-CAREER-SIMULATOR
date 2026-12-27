@@ -124,6 +124,8 @@ static func mount(ui,p: Dictionary) -> Dictionary:
 		form.visible=not narrow and bool(form.get_meta("overview",true))
 	reflow.call()
 	body.resized.connect(reflow)
+	apply_breakpoint.call_deferred(surface,true)
+	surface.resized.connect(func(): apply_breakpoint.call_deferred(surface))
 	return {"rail":stack,"work":work,"title":title,"form":form}
 
 static func title_for(tab: String) -> String:
@@ -136,7 +138,10 @@ static func bind_tabs(t: TabContainer,title: Label) -> void:
 		var slot:=title.get_parent().get_node_or_null("FaceitDossierFormSlot") as Control
 		if slot!=null:
 			slot.set_meta("overview",index==0)
-			slot.visible=index==0 and title.get_theme_font_size("font_size")>27
+			var dossier:=title.find_parent("FaceitDossier") as Control
+			if dossier!=null:
+				slot.visible=index==0 and readable_width(dossier)>=990
+				apply_breakpoint.call_deferred(dossier,true)
 	t.tab_changed.connect(changed)
 	changed.call(t.current_tab)
 
@@ -159,7 +164,9 @@ static func mast(ui,bar: HFlowContainer,back: Button) -> void:
 	mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	brand.add_child(mark)
-	var wordmark:=line(brand,"FACEIT",21,TEXT,true)
+	var wordmark:=line(brand,"FACEIT",24,TEXT,true)
+	wordmark.name="FaceitDossierWordmark"
+	natural(wordmark)
 	bar.reparent(layout,false)
 	bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	back.reparent(layout,false)
@@ -167,6 +174,8 @@ static func mast(ui,bar: HFlowContainer,back: Button) -> void:
 	back.text="‹  К матчу" if ui.has_meta("profile_match_return") else "‹  Назад"
 	back.custom_minimum_size.y=32
 	back.add_theme_stylebox_override("normal",skin(PANEL,EDGE,13,6))
+	action_width(back,104)
+	action_width.call_deferred(back,104)
 	for c in bar.get_children():
 		if not c is Button: continue
 		var selected: bool=str(c.get_meta("profile_tab",""))==ui.profile_tab
@@ -201,6 +210,8 @@ static func mast(ui,bar: HFlowContainer,back: Button) -> void:
 	layout.move_child(menu,back.get_index())
 	var align_brand:=func(): wordmark.visible=frame.size.x>=680
 	frame.resized.connect(align_brand)
+	apply_breakpoint.call_deferred(frame,true)
+	frame.resized.connect(func(): apply_breakpoint.call_deferred(frame))
 
 # Preserve card identity/focus while columns wrap below their minimum width.
 static func spread(parent: Control,name: String) -> Array:
@@ -221,8 +232,67 @@ static func safety(ui,rail: Control,id: String) -> void:
 	rule(rail)
 	var summary:=h(rail,8)
 	var dot:=line(summary,"!" if not ban.is_empty() else "✓",19,Color("#ef8685") if not ban.is_empty() else Color("#86c99f"),true)
+	natural(dot)
 	dot.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var info:=v(summary,2)
 	line(info,"Безопасность аккаунта",13,TEXT,true)
 	var status:=line(info,"Матчмейкинг заблокирован" if not ban.is_empty() else "Нет активных ограничений",13,Color("#ef8685") if not ban.is_empty() else MUTED)
 	status.tooltip_text=status.text
+
+# Width of this actual region in the same units as the screen reference.
+# No viewport or page scale is changed: the narrow layout uses a reading
+# column, larger local type and wrapping native controls instead.
+static func readable_width(widget: Control) -> float:
+	var win:=widget.get_window()
+	if win==null: return widget.size.x
+	return widget.size.x*float(win.size.x)/maxf(1,widget.get_viewport_rect().size.x)
+
+static func natural(l: Label) -> void:
+	l.clip_text=false
+	l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	l.autowrap_mode=TextServer.AUTOWRAP_OFF
+
+static func action_width(b: Button,minimum: int=0) -> void:
+	b.clip_text=false
+	b.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+	var font:=b.get_theme_font("font")
+	var ink:=ceilf(font.get_string_size(b.text,HORIZONTAL_ALIGNMENT_LEFT,-1,b.get_theme_font_size("font_size")).x)
+	var padding:=b.get_theme_stylebox("normal").get_minimum_size().x+10.0
+	b.custom_minimum_size.x=maxf(minimum,ink+padding)
+
+static func caption_row(parent: Control,key: String,value: String) -> void:
+	var row:=h(parent,12)
+	line(row,key,15,MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var right:=line(row,value,16,TEXT,true)
+	natural(right)
+	right.tooltip_text=right.text
+
+static func narrow_type(node: Node,enabled: bool) -> void:
+	if node is Control:
+		var c:=node as Control
+		if c is Label or c is Button or c is TabBar or c is TabContainer or c is LineEdit:
+			var size:=c.get_theme_font_size("font_size")
+			if enabled:
+				if not c.has_meta("dossier_wide_font"): c.set_meta("dossier_wide_font",size)
+				# Set semantic sizes, not a compensating scale multiplier.
+				var target:=32 if c is Button or c is TabBar or c is TabContainer else (30 if size<=20 else 36)
+				if c.name=="FaceitDossierPageTitle": target=48
+				if c.name=="ProfileHudElo" or c.name=="ProfileHudMetricValue": target=52
+				if size<target: c.add_theme_font_size_override("font_size",target)
+				if c is Button and not c.text.is_empty() and c.get_parent() is HFlowContainer:
+					if not c.has_meta("dossier_wide_min"): c.set_meta("dossier_wide_min",c.custom_minimum_size)
+					action_width(c)
+			elif c.has_meta("dossier_wide_font"):
+				c.add_theme_font_size_override("font_size",int(c.get_meta("dossier_wide_font")))
+				c.remove_meta("dossier_wide_font")
+				if c.has_meta("dossier_wide_min"):
+					c.custom_minimum_size=c.get_meta("dossier_wide_min")
+					c.remove_meta("dossier_wide_min")
+	for child in node.get_children(): narrow_type(child,enabled)
+
+static func apply_breakpoint(surface: Control,force: bool=false) -> void:
+	if not is_instance_valid(surface) or not surface.is_inside_tree() or surface.is_queued_for_deletion():return
+	var narrow:=readable_width(surface)<990
+	if not force and surface.has_meta("dossier_narrow") and bool(surface.get_meta("dossier_narrow"))==narrow:return
+	surface.set_meta("dossier_narrow",narrow)
+	narrow_type(surface,narrow)

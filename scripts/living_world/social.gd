@@ -1,5 +1,7 @@
 extends "res://scripts/living_world/common.gd"
 
+const SimBatch=preload("res://scripts/simulation_batches.gd")
+
 static func party_match(c: Dictionary, lobby: Dictionary, won: bool, rng: RandomNumberGenerator, known_players: Dictionary = {}, day: int = -1) -> void:
 	if lobby.get("party_groups",[]).is_empty():
 		return
@@ -77,10 +79,25 @@ static func social_day(c: Dictionary, day: int, known_players: Dictionary = {}, 
 		# remains in the person's lifetime graph; active peers can still reconcile.
 		if day%28==0:
 			var self_id:=str(a["id"])
-			for id in records.keys():
+			var ids:=records.keys()
+			var cursor:=0
+			var batch:=SimBatch.enabled and SimBatch.clock_batches
+			while cursor<ids.size():
 				if tree!=null and Time.get_ticks_usec()-slice_started>=4000:
 					await tree.process_frame
 					slice_started=Time.get_ticks_usec()
+				# Skip only definite non-candidates. Resume from live records
+				# after a review or a frame boundary, keeping the key snapshot.
+				if batch and ids.size()-cursor>=16:
+					var stop:=mini(cursor+256,ids.size())
+					var next:=SimBatch.run(ids,[SimBatch.SOCIAL_REVIEW,records,by_id,self_id,day,cursor,stop])
+					if next.size()==1 and next[0]>=cursor and next[0]<=stop and next[0]==int(next[0]):
+						cursor=int(next[0])
+						if cursor==stop: continue
+					else:
+						batch=false
+				var id: Variant=ids[cursor]
+				cursor+=1
 				if self_id>=str(id) or not by_id.has(id): continue
 				var mate: Dictionary=by_id[id]
 				# review() can only act on a friendship inactive for 60+

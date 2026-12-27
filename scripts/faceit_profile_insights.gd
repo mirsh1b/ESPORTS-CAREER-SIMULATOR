@@ -189,12 +189,13 @@ func _gui_input(event: InputEvent) -> void:
 func _draw() -> void:
 	if size.x<60 or size.y<45: return
 	var rect:=plot()
+	var axis_size:=28 if bool(get_meta("dossier_large_axes",false)) else CHART_FONT_SIZE
 	var font:=get_theme_default_font()
 	# Quiet plotting surface, reference line at 1.00 and readable half-point ticks.
 	draw_rect(rect,Color("#191919"))
 	var empty_caption:="Нет данных рейтинга" if russian else "No rating data"
 	if samples.is_empty():
-		draw_string(font,Vector2(rect.position.x,rect.get_center().y+6),empty_caption,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x,rect.get_center().y+6),empty_caption,HORIZONTAL_ALIGNMENT_CENTER,rect.size.x,axis_size,MUTED)
 		return
 	for i in range(samples.size()):
 		if i%5!=0 and i!=samples.size()-1: continue
@@ -206,13 +207,13 @@ func _draw() -> void:
 		var value:=minf(high,float(tick)*tick_step)
 		var y:=rect.end.y-rect.size.y*value/high
 		draw_line(Vector2(rect.position.x,y),Vector2(rect.end.x,y),Color("#363636"),1.0)
-		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(1,y+4),"%.1f"%value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	var baseline:=rect.end.y-rect.size.y/high
 	for x in range(int(rect.position.x),int(rect.end.x),9):
 		draw_line(Vector2(x,baseline),Vector2(minf(x+4,rect.end.x),baseline),Color("#818181"),1.0)
 	# If the scale does not include 1.0 as a regular tick, label the benchmark.
 	if not is_equal_approx(fposmod(1.0,tick_step),0.0):
-		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(1,baseline+4),"1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	var found:=false
 	for i in range(samples.size()):
 		if rating_of(samples[i])<0.0: continue
@@ -264,13 +265,13 @@ func _draw() -> void:
 		if point.y-36.0<0.0: tag.position.y=minf(rect.end.y-26.0,point.y+10.0)
 		var skin:=Finish.style(Color("#303030"),Color("#616161"),4)
 		draw_style_box(skin,tag)
-		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,INK)
+		draw_string(font,tag.position+Vector2(6,19),value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,INK)
 	if not found:
-		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),empty_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x+8,rect.get_center().y),empty_caption,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 	if not samples.is_empty():
-		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 		var last: String="Последний матч" if russian else "Latest match"
-		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE,MUTED)
+		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if samples.is_empty(): return ""
@@ -326,6 +327,11 @@ static func map_cards(parent: Control,profile: Dictionary,ru: bool) -> void:
 		skin.border_color=Color("#3e3e3e").lerp(tint,0.28)
 		card.add_theme_stylebox_override("panel",skin)
 		flow.add_child(card)
+		var fit_map:=func():
+			var physical:=preload("res://scripts/faceit_profile_dossier.gd").readable_width(flow)
+			card.custom_minimum_size.x=maxf(220.0,flow.size.x*.54) if physical<780 else 220.0
+		flow.resized.connect(fit_map)
+		fit_map.call_deferred()
 		var body:=VBoxContainer.new()
 		body.add_theme_constant_override("separation",7)
 		card.add_child(body)

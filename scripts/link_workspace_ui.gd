@@ -3,15 +3,52 @@ extends RefCounted
 # Views in the LINK site only. FACEIT social and party search also use
 # LinkSections, so the shared primitives there deliberately stay untouched.
 const Icons = preload("res://scripts/link_visuals.gd")
-const BG := Color("#090e19")
-const SURFACE := Color("#111b2b")
-const WELL := Color("#12182a")
-const LIFT := Color("#232b45")
-const LINE := Color("#30435e")
-const ACCENT := Color("#c1abff")
-const MINT := Color("#56f5c5")
-const TEXT := Color("#f4f1fb")
-const DIM := Color("#95a9c5")
+const BG := Color("#0b111b")
+const SURFACE := Color("#121a28")
+const WELL := Color("#121a28")
+const LIFT := Color("#182333")
+const LINE := Color("#29374a")
+const ACCENT := Color("#b4a1f2")
+const MINT := Color("#58d4ae")
+const TEXT := Color("#e7edf7")
+const DIM := Color("#90a0b7")
+
+const PICK := Color("#2b2541")
+const BOLD := preload("res://assets/career_home/inter/Inter_700Bold.ttf")
+const REGULAR := preload("res://assets/career_home/inter/Inter_400Regular.ttf")
+const RelayColumns := preload("res://scripts/link_relay_columns.gd")
+
+static func relay_columns(ui, parent: Control) -> Container:
+	var desk:=RelayColumns.new()
+	parent.add_child(desk)
+	desk.configure(ui.page_scroll)
+	return desk
+
+static var _theme: Theme
+
+static func relay_theme() -> Theme:
+	if _theme!=null: return _theme
+	_theme=preload("res://scripts/cyber_design.gd").page_theme("SOCIAL").duplicate() as Theme
+	_theme.default_font=REGULAR
+	_theme.default_font_size=17
+	for kind in ["Button","OptionButton","LineEdit","TextEdit","Label","PopupMenu","ItemList"]:
+		_theme.set_font("font",kind,REGULAR)
+		_theme.set_color("font_color",kind,TEXT)
+	for kind in ["Panel","PanelContainer"]: _theme.set_stylebox("panel",kind,box(SURFACE,LINE,14,14,13))
+	for kind in ["Button","OptionButton","LineEdit","TextEdit"]:
+		_theme.set_stylebox("normal",kind,box(BG if kind in ["LineEdit","TextEdit"] else SURFACE,LINE))
+		_theme.set_stylebox("focus",kind,box(Color.TRANSPARENT,ACCENT))
+		_theme.set_color("font_placeholder_color",kind,DIM)
+	for kind in ["Button","OptionButton"]:
+		_theme.set_stylebox("hover",kind,box(LIFT,ACCENT))
+		_theme.set_stylebox("pressed",kind,box(PICK,ACCENT))
+	return _theme
+
+static func rail_text(button: Button, value: String) -> void:
+	button.set_meta("relay_label",value)
+	button.text="" if button.get_meta("relay_icons",false) else value
+	button.tooltip_text=value
+	button.accessibility_name=("Текущий раздел: " if button.get_meta("link_active",false) else "")+value
 
 static func box(fill: Color, stroke: Color=LINE, x: int=12, y: int=8, radius: int=10) -> StyleBoxFlat:
 	var skin:=Icons.flat(fill,stroke)
@@ -39,8 +76,9 @@ static func card(parent: Control, ratio: float=1.0, bg: Color=SURFACE, padding: 
 	var surface:=PanelContainer.new()
 	surface.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	surface.size_flags_stretch_ratio=ratio
-	surface.add_theme_stylebox_override("panel",box(bg,LINE,padding,padding,8))
-	parent.add_child(surface)
+	surface.add_theme_stylebox_override("panel",box(bg,LINE,padding,padding,13))
+	if parent is RelayColumns: parent.mount(surface)
+	else: parent.add_child(surface)
 	return v(surface,12)
 
 static func line(parent: Control, value: String, px: int=15, color: Color=DIM, grow: bool=true) -> Label:
@@ -85,9 +123,9 @@ static func action(b: Button, primary: bool=false, icon_key: String="", width: i
 	b.alignment=HORIZONTAL_ALIGNMENT_CENTER
 	b.add_theme_font_size_override("font_size",16)
 	b.add_theme_stylebox_override("normal",box(ACCENT,ACCENT) if primary else box(Color.TRANSPARENT,Color.TRANSPARENT) if flat else box(LIFT,LINE))
-	b.add_theme_stylebox_override("hover",box(Color("#d1c1ff"),Color("#e2d7ff")) if primary else box(Color("#39304f"),Color("#8572ac")))
-	b.add_theme_stylebox_override("pressed",box(Color("#ad90f5"),ACCENT) if primary else box(Color("#413661"),ACCENT))
-	b.add_theme_stylebox_override("disabled",box(Color("#282433"),LINE))
+	b.add_theme_stylebox_override("hover",box(Color("#d1c1ff"),Color("#e2d7ff")) if primary else box(Color("#2b2541"),Color("#8577af")))
+	b.add_theme_stylebox_override("pressed",box(Color("#ad90f5"),ACCENT) if primary else box(Color("#302845"),ACCENT))
+	b.add_theme_stylebox_override("disabled",box(Color("#171e2b"),LINE))
 	b.add_theme_stylebox_override("focus",box(Color.TRANSPARENT,Color("#d4c2ff")))
 	var tint:=Color("#211833") if primary else TEXT
 	for key in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
@@ -120,7 +158,7 @@ static func tabs(parent: Control, prefix: String, choices: Array, current: Strin
 		b.add_theme_font_size_override("font_size",14 if small else 17)
 		b.add_theme_stylebox_override("normal",box(WELL,Color.TRANSPARENT,4,4,8))
 		b.add_theme_stylebox_override("hover",box(LIFT,LINE,4,4,8))
-		var active:=box(Color("#3a304f"),Color("#5e4d7b"),4,4,8)
+		var active:=box(Color("#2b2541"),Color("#433652"),4,4,8)
 		active.border_color=ACCENT
 		active.border_width_bottom=3
 		b.add_theme_stylebox_override("pressed",active)

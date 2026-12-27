@@ -19,17 +19,25 @@ static func layout_band(ui) -> int:
 	var spec := layout_spec(ui)
 	return int(spec.primary)*10 + int(spec.split)
 
-static func build(ui, parent: Control) -> void:
+static func build(ui, parent: Control, startup: SceneTree=null) -> void:
 	parent.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	parent.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var inset := parent.get_parent() as Control
 	if is_instance_valid(inset):
 		inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var home := Home.new()
+	var home := Home.new(startup!=null)
 	parent.add_child(home)
+	if startup!=null:
+		await home.build_sections(startup)
+		if not _current(ui,home): return
+		await startup.process_frame
+		if not _current(ui,home): return
 	var strip := ClockStyle.new()
 	home.add_child(strip)
 	strip.attach(ui)
+	if startup!=null:
+		await startup.process_frame
+		if not _current(ui,home): return
 	home.route_requested.connect(_open.bind(ui,home))
 	var timer := Timer.new()
 	timer.name = "OverviewRefresh"
@@ -45,7 +53,7 @@ static func _current(ui, home: Home) -> bool:
 static func _refresh(ui, home: Home) -> void:
 	if not _current(ui,home): return
 	var snapshot := Summary.snapshot(ui.career)
-	var room=load("res://scripts/team_scrims.gd")
+	var room=preload("res://scripts/team_scrims.gd")
 	var tag: String=room.key(ui.career)
 	if not tag.is_empty():
 		var log: Dictionary=ui.career.get("team_life",{}).get("teams",{}).get(tag,{})

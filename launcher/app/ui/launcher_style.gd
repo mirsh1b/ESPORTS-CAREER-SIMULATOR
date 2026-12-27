@@ -42,7 +42,10 @@ static func make_theme() -> Theme:
 static func arena(parent: Control, rect: Rect2) -> TextureRect:
 	var art := TextureRect.new()
 	# Only the manual login and screenshot pages use this second backdrop.
-	art.texture=load("res://ui/launcher_home/arena.svg") as Texture2D
+	const PATH := "res://ui/launcher_home/arena.svg"
+	var boot:=parent.get_node_or_null("/root/LauncherBoot") if parent.is_inside_tree() else null
+	if boot!=null: boot.bind_art(art,PATH)
+	else: art.texture=load(PATH) as Texture2D
 	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode=TextureRect.STRETCH_SCALE
 	art.position=rect.position

@@ -159,13 +159,15 @@ static func summary(ui,parent: Control,stats: Dictionary) -> void:
 		flow.add_child(tile)
 		var cell:=dossier.v(tile,2) as VBoxContainer
 		dossier.line(cell,rows[i][0],12,MUTED,true)
-		var value:=dossier.line(cell,rows[i][1],31,Color("#ffbc91") if i==0 else WHITE,true) as Label
+		var value:=dossier.line(cell,rows[i][1],43,Color("#ffbc91") if i==0 else WHITE,true) as Label
 		value.name="ProfileHudMetricValue"
 		value.tooltip_text=str(rows[i][2])+" · "+str(stats["count"])+" матчей в выборке"
 		dossier.line(cell,rows[i][2],13,MUTED)
 	var resize:=func():
 		var span:=flow.size.x
-		var n:=6 if span>=730.0 else (3 if span>=335.0 else 2)
+		var physical:=float(dossier.readable_width(flow))
+		var n:=3 if physical<940 else 6
+		if span<335: n=2
 		if flow.columns!=n: flow.columns=n
 	flow.resized.connect(resize)
 	resize.call_deferred()
@@ -198,6 +200,14 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 			match_details.open(ui,p,entries[index])
 	chart.configure(p,ui.ui_language=="ru",open_entry,entries)
 	body.add_child(chart)
+	var size_chart:=func():
+		if not is_instance_valid(chart):return
+		var narrow:=preload("res://scripts/faceit_profile_dossier.gd").readable_width(ui.page_scroll)<990
+		chart.custom_minimum_size.y=380.0 if narrow else 204.0
+		chart.set_meta("dossier_large_axes",narrow)
+		chart.queue_redraw()
+	chart.resized.connect(size_chart)
+	size_chart.call_deferred()
 	if not values.is_empty():
 		var insight:=HFlowContainer.new()
 		insight.add_theme_constant_override("h_separation",12)
@@ -210,8 +220,9 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 		label(ui,insight,words(ui,"Latest ","Последний ")+("%.2f"%last if last>=0.0 else "—"),12,MUTED)
 	if not history.is_empty():
 		_trend_preview(ui,body,chart,entries,open_entry)
-	var form:=HFlowContainer.new()
-	form.add_theme_constant_override("h_separation",4)
+	var form:=HBoxContainer.new()
+	form.name="FaceitDossierFormLine"
+	form.add_theme_constant_override("separation",4)
 	if form_host!=null and not history.is_empty():
 		label(ui,form_host,"ФОРМА · ПОСЛЕДНИЕ %d"%mini(10,history.size()),12,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 		form_host.add_child(form)

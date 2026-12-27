@@ -8,7 +8,7 @@ const Views = preload("res://scripts/career_ui/views.gd")
 const TEXT := InterfaceUI.TEXT
 
 
-static func render(ui: Control, page_id: String) -> void:
+static func render(ui: Control, page_id: String, startup: SceneTree=null) -> void:
 	var team_directory:=false
 	var hltv:=CyberDesign.is_hltv(page_id)
 	# Leaving the full-width directory still needs to restore the gutters.
@@ -128,4 +128,5 @@ static func render(ui: Control, page_id: String) -> void:
 			ui.active_page = "OVERVIEW"
 			ui._apply_page_theme(ui.active_page)
 			ui.top_title.text = "НОВАЯ ВКЛАДКА"
-			ui._build_overview()
+			if startup!=null: await ui.overview_controller._build_overview(startup)
+			else: ui._build_overview()

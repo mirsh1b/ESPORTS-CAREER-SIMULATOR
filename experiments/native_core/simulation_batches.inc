@@ -590,6 +590,39 @@ bool live_board(void* board,int n,void* args,Result& out){
     return rating_batch(packet,71,ratings)&&ratings.complete();
 }
 
+// Find the next bond that needs script review in the original key order.
+// A review may modify both graphs, so never read past a possible write.
+bool social_review(void* rows,int n,void* args,Result& out){
+    if(length(args)!=7||!faceit::dictionary_size)return false;
+    auto records=dict(array_at(args,1)),players=dict(array_at(args,2));
+    int64_t day,first,stop;
+    std::u32string self,other;
+    if(!records||!players||!text(array_at(args,3),self)||!number(array_at(args,4),day)||
+       !number(array_at(args,5),first)||!number(array_at(args,6),stop)||
+       first<0||stop>n||first>=stop)return false;
+    Key id("id"),status("status"),friends("FRIEND"),last("last_day");
+    auto i=first;
+    for(;i<stop;++i){
+        auto key=array_at(rows,i);
+        if(!text(key,other))break;
+        if(self>=other||!has(players,const_cast<void*>(key)))continue;
+        if(other.find(U"npc_alt_")==0||!has(records,const_cast<void*>(key)))break;
+        auto mate=id.get(dict(dict_index(players,key)));
+        auto bond=dict(dict_index(records,key));
+        if(!mate||type(mate)!=STR||!nr_calendar::equal(mate,key)||!bond)break;
+        int64_t count=0;
+        faceit::dictionary_size(bond,nullptr,&count,0);
+        if(!count)break; // bond() can infer a friendship from relation scores
+        auto state=status.get(bond);
+        if(!state)continue;
+        if(type(state)!=STR)break;
+        if(!nr_calendar::equal(state,friends.key.ptr()))continue;
+        int64_t when;
+        if(!faceit::optional_number(last.get(bond),when,0)||day-std::max<int64_t>(0,when)>=60)break;
+    }
+    out.push_back(double(i));
+    return true;
+}
 bool dispatch(void* rows,void* args,Result& out){
     int64_t op;auto n=length(rows);
     if(!length(args)||!number(array_at(args,0),op)||n>100000)return false;
@@ -606,6 +639,7 @@ bool dispatch(void* rows,void* args,Result& out){
     if(op==33)return overlap(rows,int(n),args,out);
     if(op==34)return room_rosters(rows,int(n),args,out);
     if(op==35)return live_board(rows,int(n),args,out);
+    if(op==36)return social_review(rows,int(n),args,out);
     if(op==29)return clock_batch::prune(rows,int(n),args,out);
     if(op==27)return clock_batch::dm_load(rows,int(n),args,out);
     if(op==13)return ranked_totals(rows,args,out);

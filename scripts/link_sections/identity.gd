@@ -65,7 +65,7 @@ static func _club_identity_card(ui,parent: Control,tag: String,accent: Color) ->
 # The veil keeps the real, player-selected artwork behind legible text.
 static func _profile_cover(hero: VBoxContainer, texture: Texture2D) -> TextureRect:
 	var frame:=hero.get_parent() as PanelContainer
-	var banner:=Art.view(texture,Vector2(0,142))
+	var banner:=Art.view(texture,Vector2(0,104))
 	banner.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	frame.add_child(banner)
 	frame.move_child(banner,0)
@@ -74,7 +74,7 @@ static func _profile_cover(hero: VBoxContainer, texture: Texture2D) -> TextureRe
 	shade.height=1
 	shade.gradient=Gradient.new()
 	shade.gradient.offsets=PackedFloat32Array([0.0,0.42,0.67,1.0])
-	shade.gradient.colors=PackedColorArray([Color("#12111aee"),Color("#14111c9c"),Color("#15121a1f"),Color("#14111c91")])
+	shade.gradient.colors=PackedColorArray([Color("#252036f8"),Color("#1c1c2be8"),Color("#172031a8"),Color("#121a28f0")])
 	var veil:=Art.view(shade,Vector2.ZERO)
 	veil.stretch_mode=TextureRect.STRETCH_SCALE
 	frame.add_child(veil)
@@ -82,8 +82,8 @@ static func _profile_cover(hero: VBoxContainer, texture: Texture2D) -> TextureRe
 	var inset:=MarginContainer.new()
 	inset.add_theme_constant_override("margin_left",18)
 	inset.add_theme_constant_override("margin_right",18)
-	inset.add_theme_constant_override("margin_top",14)
-	inset.add_theme_constant_override("margin_bottom",14)
+	inset.add_theme_constant_override("margin_top",8)
+	inset.add_theme_constant_override("margin_bottom",8)
 	frame.add_child(inset)
 	hero.reparent(inset)
 	hero.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -91,7 +91,7 @@ static func _profile_cover(hero: VBoxContainer, texture: Texture2D) -> TextureRe
 
 static func _profile_views(ui,parent: Control,id: String,choices: Array,back: Button=null) -> Dictionary:
 	var views:={}
-	var bar:=Desk.h(parent)
+	var bar:=Desk.v(parent,6)
 	if back!=null:
 		back.reparent(bar)
 		Desk.action(back,false,"BACK",184)
@@ -109,7 +109,7 @@ static func _profile_views(ui,parent: Control,id: String,choices: Array,back: Bu
 		for k in views: views[k].visible=k==selected
 		ui.set_meta(key,{"person":id,"view":selected})
 	for k in views: views[k].visible=k==current
-	var tabs:=Desk.tabs(bar,"LinkProfile",choices,current,switch)
+	var tabs:=Desk.tabs(bar,"LinkProfile",choices,current,switch,true)
 	tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	return views
 
@@ -204,7 +204,7 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	avatar_skin.set_corner_radius_all(13)
 	avatar_frame.add_theme_stylebox_override("panel",avatar_skin)
 	top.add_child(avatar_frame)
-	avatar_frame.add_child(LinkVisuals.avatar(Art.avatar(id),102))
+	avatar_frame.add_child(LinkVisuals.avatar(Art.avatar(id),76))
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	top.add_child(info)
@@ -213,11 +213,11 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	Desk.line(info,"●   "+ui._t(status),14,Desk.MINT if status in ["ONLINE","IN MATCH"] else Desk.DIM)
 	var nickname := public_identity_name(person)
 	if nickname.is_empty(): nickname="Неизвестный игрок"
-	var public_name := label(info,nickname,30,INK)
+	var public_name := label(info,nickname,25,INK)
 	public_name.name="LinkPublicNickname"
 	public_name.autowrap_mode=TextServer.AUTOWRAP_OFF
 	public_name.clip_text=true
-	public_name.custom_minimum_size.y=38
+	public_name.custom_minimum_size.y=31
 	public_name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	public_name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	public_name.tooltip_text=nickname
@@ -240,6 +240,14 @@ static func public_identity(ui,parent: Control,id: String) -> void:
 	actions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	actions.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	top.add_child(actions)
+	var reflow:=func():
+		if not is_instance_valid(hero) or not is_instance_valid(actions) or not is_instance_valid(top) or hero.is_queued_for_deletion(): return
+		var stacked:=hero.size.x<740.0
+		if stacked and actions.get_parent()==top: actions.reparent(hero)
+		elif not stacked and actions.get_parent()==hero: actions.reparent(top)
+		actions.alignment=FlowContainer.ALIGNMENT_BEGIN if stacked else FlowContainer.ALIGNMENT_END
+	hero.resized.connect(reflow)
+	reflow.call()
 	if id!="you" and not inbox.author(ui.career,id,true).is_empty():
 		var own_state: Dictionary=inbox.existing_state(ui.career)
 		var registered:=not LinkIdentity.player_author(ui.career.get("link_channels",{})).is_empty()

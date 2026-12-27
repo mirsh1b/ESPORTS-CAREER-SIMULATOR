@@ -91,6 +91,26 @@ func _npc_match_history() -> void:
 	TrainingPlan.observe(npc,{"rating":1.0,"won":true,"rounds":24,"profile_match_id":"npc_match_40"},40)
 	assert(state["matches"].size()==40,"Duplicate match settlement must not duplicate the NPC career history.")
 
+	# Old careers omit one or both derived indexes. Rebuild the same
+	# review window even with an out-of-order match and a repeated result.
+	var expected:=npc.duplicate(true)
+	var entry:={"rating":0.8,"won":false,"rounds":24,"profile_match_id":"next"}
+	TrainingPlan.observe(expected,entry,41)
+	for missing in [["recent_matches"],["match_ids"],["recent_matches","match_ids"]]:
+		var restored:=npc.duplicate(true)
+		for key in missing: restored.adaptive_training.erase(key)
+		TrainingPlan.observe(restored,entry,41)
+		TrainingPlan.observe(restored,entry,41)
+		assert(restored==expected,"Partial training indexes must not change settlement.")
+	var legacy: Dictionary=npc.duplicate(true)
+	legacy.adaptive_training.erase("recent_matches")
+	legacy.adaptive_training.erase("match_ids")
+	legacy.adaptive_training.matches.append({"day":80,"id":123})
+	legacy.adaptive_training.matches.append({"day":2,"id":"0"})
+	TrainingPlan.observe(legacy,entry,41)
+	assert(legacy.adaptive_training.recent_matches==expected.adaptive_training.recent_matches)
+	assert(legacy.adaptive_training.match_ids.has("123") and not legacy.adaptive_training.match_ids.has("0"))
+
 # Matched initial skills and neutral talent, away from either age ceiling.
 func _match_parity() -> void:
 	var human := Data.fresh_career()

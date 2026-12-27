@@ -19,6 +19,7 @@ static func _history_list(ui, parent: Control, profile: Dictionary, hud: bool=fa
 		archive.flat=true
 		archive.disabled=ui.match_busy or ui.activity_busy
 		top.add_child(archive)
+		preload("res://scripts/faceit_profile_dossier.gd").action_width(archive,116)
 		var heading:=HBoxContainer.new()
 		heading.add_theme_constant_override("separation",8)
 		card.add_child(heading)

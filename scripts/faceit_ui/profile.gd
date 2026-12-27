@@ -146,6 +146,7 @@ static func profile(ui) -> void:
 				role_change.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
 				role_change.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 				ProfileHUD.button(ui,role_change)
+				Dossier.action_width(role_change,148)
 				role_panel.add_child(role_change)
 	Dossier.safety(ui,rail,id)
 	ui.top_title.text = ProfileLayout.localized_text(ui,"PLAYER PROFILE","ПРОФИЛЬ ИГРОКА") + " · " + str(p["name"])
@@ -256,6 +257,11 @@ static func profile(ui) -> void:
 			var about_deck:=Dossier.spread(about,"ProfileAboutCards")
 			about=about_deck[0]
 			about_secondary=about_deck[1]
+			var facts: VBoxContainer=ui._card(about,"Об аккаунте FACEIT","",0)
+			Dossier.caption_row(facts,"Игровой ник",str(p["name"]))
+			Dossier.caption_row(facts,"Рейтинг",str(int(p["elo"]))+" ELO")
+			var region:=str(p.get("country","")).strip_edges()
+			if not region.is_empty(): Dossier.caption_row(facts,"Регион / страна",region)
 			if not person_visible:
 				var notice: VBoxContainer=ui._card(about,"Личность закрыта","",0)
 				var note:=Dossier.line(notice,"Владелец не раскрыл личный профиль.",15,Dossier.MUTED)
@@ -308,6 +314,13 @@ static func profile(ui) -> void:
 		(metrics if str(ui.profile_tab)!="SOCIAL" else analysis).add_child(right)
 	else:
 		columns.add_child(right)
+	if hud_overview:
+		var fit_overview:=func():
+			var tight:=Dossier.readable_width(ui.page_scroll)<990
+			left.custom_minimum_size.x=maxf(300.0,columns.size.x*.60) if tight else 300
+			right.custom_minimum_size.x=maxf(360.0,columns.size.x*.60) if tight else 360
+		columns.resized.connect(fit_overview)
+		fit_overview.call_deferred()
 	# A chart point, the five-match preview and the archive refer to the same
 	# exact history index. Resolve each linked card and party once per render.
 	var recorded_entries: Dictionary={}
@@ -429,6 +442,10 @@ static func profile(ui) -> void:
 				if relations!=null: _faceit_relationships(ui,relations,p,id,row_context)
 				_faceit_account_reports(ui,extra,id)
 			var season: VBoxContainer = ui._card(account_second if unified_faceit else extra,"СЕЗОН FACEIT","",0)
+			Dossier.caption_row(season,"Сезон",str(Rules.season_number(ui.career)))
+			Dossier.caption_row(season,"Изменение ELO","%+d"%Rules.season_gain(ui.career,p))
+			if preload("res://scripts/faceit_season_ui.gd").Awards.honors(ui.career,id).is_empty():
+				Dossier.line(season,"Сезонных наград пока нет.",15,Dossier.MUTED)
 			FaceitSeasonUI.profile(ui,season,id)
 			# The controlled player's profile keeps role-specific practice and
 			# the familiar rest action; other players remain read-only.
@@ -535,6 +552,18 @@ static func _faceit_account_reports(ui,parent: Control,id: String) -> void:
 
 static func _profile_social(ui, parent: Control, p: Dictionary, id: String, row_context: Dictionary = {}) -> void:
 	var info: VBoxContainer = ui._card(parent, "ДАННЫЕ ИГРОКА", "", 0)
+	if id=="you":
+		var buttons:=HFlowContainer.new()
+		buttons.add_theme_constant_override("h_separation",8)
+		buttons.add_theme_constant_override("v_separation",6)
+		info.add_child(buttons)
+		for group in ["FRIENDS","FOLLOWERS"]:
+			var n:=Connections._profile_friend_ids(ui,id).size() if group=="FRIENDS" else Rules.Followers.count(ui.career,Rules.Followers.key(ui.career,id))
+			var label:=("Друзья" if group=="FRIENDS" else "Подписчики")+" · "+str(n)
+			var open: Button=ui._button(label,Connections._open_connections.bind(ui,id,group),false)
+			open.name="DossierRelation"+group
+			buttons.add_child(open)
+			Dossier.action_width(open,140)
 	if id != "you":
 		var profile_social:=Rules.social(ui.career)
 		info.add_child(ui._label(ui._t("Personality: %s  ·  Relationship: %+d") % [ui._t(Rules.personality(id)), int(profile_social["relationships"].get(id,0))], 13, WHITE, true))

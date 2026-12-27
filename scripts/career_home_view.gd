@@ -52,21 +52,33 @@ var _rank: TextureRect
 var _actions: Array[Button] = []
 var _last := {}
 var _busy := false
+var _awaiting_size := false
 
-func _init() -> void:
+func _init(staged: bool=false) -> void:
 	name = "BrowserStartPage"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_hero()
+	if not staged: build_sections()
+
+func build_sections(startup: SceneTree=null) -> void:
+	if startup!=null: await startup.process_frame
 	_build_condition()
-	_section("Площадки")
-	for item in PRIMARY: _build_card(item,true)
-	_section("Сервисы")
-	for item in SECONDARY: _build_card(item,false)
+	var started:=Time.get_ticks_usec()
+	for group in [["Площадки",PRIMARY,true],["Сервисы",SECONDARY,false],["Покупки",SHOPPING,false]]:
+		_section(group[0])
+		for item in group[1]:
+			if startup!=null and Time.get_ticks_usec()-started>=4000:
+				await startup.process_frame
+				started=Time.get_ticks_usec()
+			_build_card(item,group[2])
 	_cards.scrims.button.visible=false
-	_section("Покупки")
-	for item in SHOPPING: _build_card(item,false)
+	if startup!=null and not is_visible_in_tree():
+		# A hidden career receives several provisional widths when first
+		# shown. Let the scroll container settle before rasterizing the arena.
+		_awaiting_size=true
+		visibility_changed.connect(_queue_initial_layout,CONNECT_ONE_SHOT)
 	resized.connect(_layout)
 	_layout()
 
@@ -132,7 +144,9 @@ func _build_hero() -> void:
 	_painting.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_day_mark = K.texture(_hero,K.icon("slashes",K.ACCENT))
 	_day = K.label(_hero,"",20,K.ACCENT,true)
-	_heading = K.label(_hero,"",56,K.INK,true)
+	# Start at the maximum fitted size so a provisional minimum height
+	# does not push the heading down during the first layout.
+	_heading = K.label(_hero,"",46,K.INK,true)
 	_detail = K.label(_hero,"",25,Color("#ccdbf1"))
 	_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail.max_lines_visible = 2
@@ -408,8 +422,14 @@ static func spec_for_width(available: float) -> Dictionary:
 	var columns := 5 if width >= 1710 else (3 if width >= 1030 else (2 if width >= 665 else 1))
 	return {"margin":margin,"gap":gap,"width":width,"primary":columns,"secondary":columns,"split":width>=1180,"density":1.0}
 
+func _queue_initial_layout() -> void:
+	if not is_inside_tree(): return
+	await get_tree().process_frame
+	_awaiting_size=false
+	_layout()
+
 func _layout() -> void:
-	if size.x < 100: return
+	if _awaiting_size or size.x < 100: return
 	var spec := spec_for_width(size.x)
 	var margin: float = spec.margin
 	var gap: float = spec.gap

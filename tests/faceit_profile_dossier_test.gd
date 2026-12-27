@@ -73,6 +73,17 @@ func tab_at(views: TabContainer,i: int) -> bool:
 
 
 
+func assert_caption(control: Control) -> bool:
+	if not is_instance_valid(control): return ok(false,"missing caption")
+	if not control.is_visible_in_tree():return true
+	var font:=control.get_theme_font("font")
+	var layout_width:=control.size.x
+	if control is Button: layout_width-=control.get_theme_stylebox("normal").get_minimum_size().x
+	var caption:=str(control.get("text"))
+	var need:=font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,control.get_theme_font_size("font_size")).x
+	print("DOSSIER_CAPTION ",control.name," usable=",layout_width," need=",need," text=",caption)
+	return ok(layout_width+2>=need,"visible "+str(control.name))
+
 func _run() -> void:
 	var sandbox: String="user://dossier-synthetic-%s.json"%Time.get_ticks_usec()
 	var save:=root.get_node("SaveManager")
@@ -135,6 +146,8 @@ func _run() -> void:
 		await frames()
 	var portrait:=rail.find_child("ProfileHudPortraitFrame",true,false) as Control
 	if not ok(is_instance_valid(portrait) and portrait.is_visible_in_tree(),"account portrait reachable"):return
+	for named in ["ProfileHudElo","ProfileBack","ProfileNickname","FaceitDossierWordmark","CharacterChangeRole","ProfileDossierAllMatches"]:
+		if not assert_caption(game.find_child(named,true,false)):return
 	if toggle.visible:
 		await shot("passport-"+str(width))
 		if os_pointer:
@@ -143,6 +156,10 @@ func _run() -> void:
 		await frames()
 	if not ok(views.get_tab_count()==6 and title.text=="Обзор результатов","own six tabs and overview"):return
 	print("DOSSIER_BOUNDS width=",width," physical=",root.size," canvas=",root.content_scale_size," viewport=",root.get_visible_rect()," rail=",rail.get_global_rect()," workspace=",work.get_global_rect()," chart=",chart.get_global_rect()," maps=",map_card.get_global_rect())
+	if width<1000:
+		var metric:=page.find_child("ProfileHudMetricValue",true,false) as Label
+		var m:=page.find_child("ProfileHudMatches",true,false) as Control
+		if not ok(m.global_position.y>chart.global_position.y and metric.get_theme_font_size("font_size")>=42,"narrow single-column reading layout"):return
 	game.page_scroll.scroll_vertical=0
 	await frames()
 	await shot("overview-"+str(width))

@@ -134,7 +134,7 @@ static func _scouts(c: Dictionary) -> Array:
 			"group":"SCOUTS","tag":tag,"focus":"%s · %s"%[p["focus"],p["method_title"]],"elo":-1,"pro":false,"level":-1,"audience":-1})
 	return people
 
-func _open(row: Dictionary) -> void:
+func _open(row: Dictionary, compose: bool=false) -> void:
 	if not _current(): return
 	if not _typing.is_stopped():
 		_render_people()
@@ -142,11 +142,14 @@ func _open(row: Dictionary) -> void:
 	var c: Dictionary=_ui.career
 	var id := str(row["id"])
 	if row.get("group")=="COACHES":
-		if _blocked(c,id) or Connections._link_restricted(c,"you",id): return
+		if compose or _blocked(c,id) or Connections._link_restricted(c,"you",id): return
 		_ui._open_profile(id,"FACEIT")
 		return
 	if row.get("group")=="SCOUTS":
-		if _blocked(c,id) or not ScoutStaff.is_scout(id): return
+		if _blocked(c,id) or Connections._link_restricted(c,"you",id) or not ScoutStaff.is_scout(id): return
+		if compose:
+			_ui._open_link_dm(id)
+			return
 		load("res://scripts/club_scout_profile.gd").open(_ui,id)
 		return
 	var verification := Connections.visibility_snapshot(c)
@@ -158,7 +161,8 @@ func _open(row: Dictionary) -> void:
 	if author.is_empty() or author["name"]!=row["name"] or Connections.primary_uid(person)!=row["binding"]:
 		_render_people()
 		return
-	_ui._open_link_identity(id)
+	if compose: _ui._open_link_dm(id)
+	else: _ui._open_link_identity(id)
 
 func _current() -> bool:
 	return is_inside_tree() and not is_queued_for_deletion() and is_instance_valid(_ui) and _ui.active_page=="SOCIAL" and not _ui.faceit_workspace and _ui.social_tab=="LINK_PEOPLE"
@@ -221,15 +225,16 @@ func setup(ui) -> void:
 	_band=int(saved.get("band",0)) if _group in ["PRO","STREAM"] else 0
 	_order=clampi(int(saved.get("order",0)),0,2)
 	_page=maxi(0,int(saved.get("page",0)))
-	var top := Desk.card(self,1.0,Desk.SURFACE,12)
+	var top := Desk.card(self,1.0,Desk.SURFACE,16)
 	top.add_theme_constant_override("separation",8)
 	var tools := Desk.h(top)
-	Desk.glyph(tools,"LFG",23)
-	Desk.line(tools,"Поиск людей",22,Desk.TEXT,false)
 	_query=Desk.search(tools,"LinkPeopleSearch","Ник в LINK")
 	_query.max_length=32
 	_query.text=str(saved.get("query",""))
-	_button(tools,"Сбросить",_reset).name="LinkPeopleReset"
+	var find := _button(tools,"Найти",func(): _submit(_query.text))
+	find.name="LinkPeopleFind"
+	Desk.action(find,true,"LFG")
+	_button(tools,"Очистить",_reset).name="LinkPeopleReset"
 	_typing.one_shot=true
 	_typing.wait_time=0.16
 	_typing.ignore_time_scale=true
@@ -249,12 +254,15 @@ func setup(ui) -> void:
 		b.toggle_mode=true
 		b.button_group=selection
 		b.add_theme_stylebox_override("normal",Desk.box(Desk.WELL,Color.TRANSPARENT,11,5,8))
-		b.add_theme_stylebox_override("pressed",Desk.box(Color("#40335f"),Color("#866ad2"),11,5,8))
+		b.add_theme_stylebox_override("pressed",Desk.box(Color("#2b2541"),Desk.ACCENT,11,5,8))
 		b.add_theme_color_override("font_color",Desk.DIM)
 		b.add_theme_color_override("font_pressed_color",Desk.TEXT)
 		_tabs[key]=b
 	_legend=Desk.line(top,"",14,Desk.DIM)
-	var controls := Desk.h(self,6)
+	var controls := HFlowContainer.new()
+	controls.add_theme_constant_override("h_separation",8)
+	controls.add_theme_constant_override("v_separation",4)
+	top.add_child(controls)
 	_summary=Desk.line(controls,"",16,Desk.TEXT)
 	_summary.name="LinkPeopleCount"
 	_band_picker=_picker(controls,"LinkPeopleBand",222)
@@ -270,11 +278,11 @@ func setup(ui) -> void:
 	_next.tooltip_text="Следующая страница"
 	_grid.name="LinkPeopleResults"
 	_grid.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_grid.add_theme_constant_override("h_separation",8)
-	_grid.add_theme_constant_override("v_separation",7)
+	_grid.add_theme_constant_override("h_separation",14)
+	_grid.add_theme_constant_override("v_separation",14)
 	var extent: Vector2=ui.page_scroll.size
-	_grid.columns=3 if extent.x>=1570 else (2 if extent.x>=1050 else 1)
-	_limit=_grid.columns*clampi(floori((extent.y-208.0)/86.0),4,9)
+	_grid.columns=3 if extent.x>=1260 else (2 if extent.x>=840 else 1)
+	_limit=_grid.columns*clampi(floori((extent.y-230.0)/162.0),2,5)
 	add_child(_grid)
 	_render_people()
 
@@ -442,8 +450,23 @@ func _contact(row: Dictionary) -> void:
 			detail=str(row["focus"])+"  ·  Открыть FACEIT"
 			tint=Desk.ACCENT
 		tip+="\n"+detail
-	Desk.line(tail,"›",21,Desk.DIM,false)
-	var card := Visuals.contact_card(_grid,Art.avatar(id),str(row["name"]),str(row["title"]),detail,Color.TRANSPARENT,false,true,tail,tint)
-	card.add_theme_stylebox_override("normal",Desk.box(Desk.SURFACE,Desk.LINE,0,0))
-	card.tooltip_text=tip if row["group"]=="COACHES" else tip+"\nОткрыть профиль LINK"
-	card.pressed.connect(_open.bind(row))
+	var card := Desk.card(_grid,1.0,Desk.SURFACE,14)
+	card.add_theme_constant_override("separation",7)
+	var head := Desk.h(card,10)
+	head.add_child(Visuals.avatar(Art.avatar(id),40))
+	var identity := Desk.v(head,2)
+	var nick := Desk.line(identity,str(row["name"]),17,Desk.TEXT)
+	nick.tooltip_text=tip
+	var job := Desk.line(identity,str(row["title"]),14,Desk.DIM)
+	job.tooltip_text=str(row["title"])
+	head.add_child(tail)
+	var meta := Desk.line(card,detail,14,tint)
+	meta.tooltip_text=detail
+	var actions := Desk.h(card,7)
+	var profile := _button(actions,"Профиль FACEIT" if row["group"]=="COACHES" else "Профиль",_open.bind(row))
+	profile.tooltip_text=tip
+	if row["group"]!="COACHES":
+		var dm := _button(actions,"Написать",_open.bind(row,true))
+		Desk.action(dm,true,"MESSAGES")
+		dm.name="LinkPeopleWrite_"+id
+		dm.tooltip_text="Открыть личный диалог с "+str(row["name"])

@@ -164,8 +164,18 @@ static func _feed_row(ui,parent: Control,preview: Control,row: Dictionary,group:
 	for side in ["top","bottom"]: pad.add_theme_constant_override("margin_"+side,5)
 	for side in ["left","right"]: pad.add_theme_constant_override("margin_"+side,9)
 	var line := Desk.h(pad,10)
+	var relay:=bool(parent.get_meta("link_relay_event_rows",false))
 	line.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var picture := Media._thumb(ui,row,Vector2(44,44))
+	var date_cell: Label
+	if relay:
+		var day:=int(row.get("day",0))
+		var date:=preload("res://scripts/career_calendar.gd").date_text(day) if day>0 else stamp
+		date_cell=Media._type(ui,line,date,13,Desk.DIM,true)
+		date_cell.custom_minimum_size.x=89
+		date_cell.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+		date_cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		date_cell.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	var picture := Media._thumb(ui,row,Vector2(32,32) if relay else Vector2(44,44))
 	picture.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	line.add_child(picture)
 	var copy := Desk.v(line,1)
@@ -178,7 +188,7 @@ static func _feed_row(ui,parent: Control,preview: Control,row: Dictionary,group:
 	if row["source"] in ["NPC_POST","STREAM_POST"] and not _array(row.get("comments")).is_empty():
 		kicker.text+="  ·  "+_t(ui,"%d отв.","%d replies")%_array(row.get("comments")).size()
 	kicker.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	Media._type(ui,meta,stamp,12,Desk.DIM)
+	var short_stamp:=Media._type(ui,meta,stamp,12,Desk.DIM)
 	if saved: Desk.glyph(meta,"BOOKMARK",14,EDITORS_PICK)
 	var headline := Media._type(ui,copy,story,15,Desk.TEXT,true)
 	headline.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -187,6 +197,20 @@ static func _feed_row(ui,parent: Control,preview: Control,row: Dictionary,group:
 		var summary := Media._type(ui,copy,detail,13,Desk.DIM,false,is_post)
 		summary.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		summary.max_lines_visible=2 if is_post else 1
+	if relay:
+		var status:=Media._type(ui,line,"Не прочитано" if unread else "Прочитано",13,Desk.ACCENT if unread else Desk.DIM)
+		status.custom_minimum_size.x=88
+		status.size_flags_horizontal=Control.SIZE_SHRINK_END
+		status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+		status.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var fit:=func():
+			if not is_instance_valid(button) or button.is_queued_for_deletion(): return
+			var broad:=button.size.x>=580.0
+			date_cell.visible=broad
+			status.visible=broad
+			short_stamp.visible=not broad
+		button.resized.connect(fit)
+		fit.call()
 	UI.fit_anchored_button(button,pad)
 	button.pressed.connect(func():
 		for other in group.get_buttons(): other.set_pressed_no_signal(other==button)

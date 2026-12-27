@@ -77,6 +77,7 @@ func run() -> void:
 	app = Driver.new()
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(app)
+	if not is_instance_valid(app.play): await app.dashboard_ready
 	await process_frame
 	# The ledger is independent of the launcher process and ignores partial writes.
 	var time_dir: String=app.game_data_path().path_join("playtime")

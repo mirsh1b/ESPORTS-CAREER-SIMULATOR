@@ -49,7 +49,17 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	age_wrap.size_flags_vertical=Control.SIZE_SHRINK_END
 	if person_visible:
 		AgeUI.chip(age_wrap,profile,int(ui.career.get("day",1)),ui.ui_language,Color("#c5c6bf"),13)
-		ProfileName.add(ui,card,profile,str(profile["name"]),33,WHITE,190.0,"ProfileNickname",false)
+		var nick:=ProfileName.add(ui,card,profile,str(profile["name"]),36,WHITE,240.0,"ProfileNickname",false)
+		# Status/talent badges have their own row budget. Give a short
+		# name its measured width before the HFlow decides to wrap.
+		var nick_flow:=nick.get_parent() as HFlowContainer
+		var fit_nick:=func():
+			if not is_instance_valid(nick) or nick_flow.size.x<=1: return
+			var measured:=ceilf(nick.get_theme_font("font").get_string_size(nick.text,HORIZONTAL_ALIGNMENT_LEFT,-1,nick.get_theme_font_size("font_size")).x)
+			var mark: float=ClubBadge.PROFILE_SIZE+ClubBadge.GAP if ClubBadge.known(club_tag) else 0
+			nick.custom_minimum_size.x=minf(nick_flow.size.x,measured+mark+12.0)
+		nick_flow.resized.connect(fit_nick)
+		fit_nick.call_deferred()
 	else:
 		var private_name:=Dossier.line(card,str(profile["name"]),32,Dossier.TEXT,true)
 		private_name.name="ProfileNickname"
@@ -67,7 +77,10 @@ static func profile_banner(ui, profile: Dictionary, rank: int, club_tag: String 
 	var rating_row:=Dossier.h(elo_box,5)
 	var elo_value:=Dossier.line(rating_row,str(int(profile["elo"])),42,Dossier.TEXT,true)
 	elo_value.name="ProfileHudElo"
-	Dossier.line(rating_row,"ELO",12,Dossier.MUTED,true).size_flags_vertical=Control.SIZE_SHRINK_END
+	Dossier.natural(elo_value)
+	var elo_unit:=Dossier.line(rating_row,"ELO",12,Dossier.MUTED,true)
+	Dossier.natural(elo_unit)
+	elo_unit.size_flags_vertical=Control.SIZE_SHRINK_END
 	var gain:=Rules.season_gain(ui.career,profile)
 	var season:=Dossier.line(rating_row,"Сезон %+d"%gain,13,ProfileHUD.GREEN if gain>0 else ProfileHUD.RED if gain<0 else Dossier.MUTED,true)
 	season.size_flags_horizontal=Control.SIZE_EXPAND_FILL

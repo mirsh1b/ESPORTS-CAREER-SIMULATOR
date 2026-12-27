@@ -41,14 +41,22 @@ const LIGHT_SHADERS:={
 	"tournament_wall":preload("res://apartment_preview/room/tournament_wall.gdshader")
 }
 var circuits:Dictionary={}
-var _carbon:ShaderMaterial
+const FINISH_SHADERS:={
+	"volt_carbon":preload("res://apartment_preview/room/volt_carbon.gdshader"),
+	"volt_glass":preload("res://apartment_preview/room/volt_glass.gdshader"),
+	"volt_metal":preload("res://apartment_preview/room/volt_metal.gdshader"),
+	"volt_fabric":preload("res://apartment_preview/room/volt_fabric.gdshader"),
+	"volt_mat":preload("res://apartment_preview/room/volt_mat.gdshader")
+}
+var finishes:Dictionary={}
 
 func finish_material(id:String) -> Material:
-	if id=="volt_carbon":
-		if _carbon==null:
-			_carbon=ShaderMaterial.new()
-			_carbon.shader=preload("res://apartment_preview/room/volt_carbon.gdshader")
-		return _carbon
+	if FINISH_SHADERS.has(id):
+		if not finishes.has(id):
+			var material:=ShaderMaterial.new()
+			material.shader=FINISH_SHADERS[id]
+			finishes[id]=material
+		return finishes[id]
 	if not LIGHT_SHADERS.has(id):return get_surface(id)
 	if not circuits.has(id):
 		var mat:=ShaderMaterial.new()

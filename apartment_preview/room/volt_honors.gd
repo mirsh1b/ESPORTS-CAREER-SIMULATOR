@@ -64,7 +64,7 @@ func populate() -> void:
 	if not record.tag.is_empty():_jersey(record.tag,record.nick)
 	var n:int=record.wins.size()
 	if not n:return
-	_spot(Vector3(-.442,1.92,.449))
+	_spot(Vector3(-.442,1.92,.39))
 	var width:=maxf(.38,.203*n+.04)
 	var origin:=Vector3(-.804+width*.5,1.552,.129)
 	box(origin,Vector3(width,.027,.194),"metal",INK,.005)
@@ -78,25 +78,59 @@ func _spot(pos:Vector3) -> void:
 	var lamp:=OmniLight3D.new()
 	lamp.light_color=Color("fff3dc")
 	lamp.position=pos
-	lamp.light_energy=.78
+	lamp.light_energy=.42
 	lamp.omni_range=.72
 	lamp.omni_attenuation=.9
-	lamp.light_specular=.62
+	lamp.light_specular=.44
 	root.add_child(lamp)
 
 func _cup(p:Vector3,win:Dictionary) -> void:
-	var gold:=Color("ffbf51") if win.pro else Color("c5d5e0")
+	var gold:=Color("ffb64f") if win.pro else Color("dce5fc")
 	box(p+UP*.019,Vector3(.128,.038,.102),"case_powder",INK,.005)
-	box(p+UP*.037,Vector3(.13,.004,.106),"enamel",gold,.001)
-	lathe(p,[Vector2(.046,.039),Vector2(.044,.045),Vector2(.021,.052),Vector2(.011,.071),
-		Vector2(.012,.099),Vector2(.037,.117),Vector2(.054,.148),Vector2(.064,.196),
-		Vector2(.067,.211),Vector2(.061,.211),Vector2(.051,.155),Vector2(.026,.126),
-		Vector2(0,.122)],"metal",gold,40)
-	ring(p+UP*.21,UP,.065,.003,"enamel",gold,44,8)
+	box(p+UP*.037,Vector3(.13,.004,.106),"volt_metal",gold,.001)
+	box(p+UP*.003,Vector3(.135,.006,.11),"metal",Color("3e3a34"),.001)
+	box(p+Vector3(0,.02,.051),Vector3(.114,.026,.002),"volt_metal",gold,.001)
+	box(p+Vector3(0,.02,.0522),Vector3(.107,.022,.001),"rubber",INK)
+	var category:="Профи" if win.pro else "Любители"
+	_print(p+Vector3(0,.02,.053),category if win.name.is_empty() else win.name,.097,.014)
+	var cut:=posmod(str(win.name).hash(),2)
+	if win.pro and cut==0:
+		_prism(p,gold)
+		return
+	var height:=.244 if win.pro else .197
+	var lip:=.068 if win.pro else .056
+	var stem:=height*.45
+	lathe(p,[Vector2(.046,.039),Vector2(.046,.043),Vector2(.036,.049),
+		Vector2(.018,.055),Vector2(.012,stem-.022),Vector2(.016,stem-.011),
+		Vector2(.034,stem),Vector2(lip*.8,stem+.026),Vector2(lip*.91,height-.038),
+		Vector2(lip,height-.006),Vector2(lip+.002,height),Vector2(lip-.005,height),
+		Vector2(lip*.79,stem+.045),Vector2(.03,stem+.01),Vector2(0,stem+.01)],
+		"volt_metal",gold,48)
+	ring(p+UP*height,UP,lip,.003,"volt_metal",gold,48,8)
+	ring(p+UP*(height-.017),UP,lip*.98,.0016,"volt_metal",gold,48,6)
+	ring(p+UP*(stem-.012),UP,.018,.003,"volt_metal",gold,32,8)
 	for s:float in [-1.,1.]:
-		tube([p+Vector3(s*.056,.19,0),p+Vector3(s*.087,.192,0),
-			p+Vector3(s*.079,.151,0),p+Vector3(s*.039,.124,0)],.005,"metal",gold,9,6)
-	if not win.name.is_empty():_print(p+Vector3(0,.019,.052),win.name,.117,.013)
+		tube([p+Vector3(s*lip*.92,height-.028,0),p+Vector3(s*.087,height-.018,0),
+			p+Vector3(s*.081,height-.055,0),p+Vector3(s*.033,stem,0)],.005,"volt_metal",gold,11,6)
+	for i in 12:
+		var axis:=Basis(UP,TAU*i/12.)*FRONT
+		tube([p+UP*stem+axis*.033,p+UP*(stem+.027)+axis*lip*.81,
+			p+UP*(height-.02)+axis*lip*.97],.0014,"volt_metal",gold,6,3)
+
+func _prism(p:Vector3,gold:Color) -> void:
+	# Twisted metal blades rise from an octagonal plinth around a suspended core.
+	lathe(p,[Vector2(.054,.039),Vector2(.054,.049),Vector2(.039,.062),
+		Vector2(.028,.12),Vector2(.019,.15),Vector2(0,.15)],"volt_metal",gold,8)
+	ellipsoid(p+UP*.174,Vector3(.041,.041,.041),"volt_metal",gold,20,12)
+	for i in 8:
+		push(p,Basis(UP,TAU*i/8.))
+		var top:=.243 if i%2==0 else .207
+		var point:=Vector3(.024,top,.078)
+		var a:=Vector3(-.033,.052,.021)
+		var b:=Vector3(-.012,.118,.049)
+		tube([a,b,point],.007,"volt_metal",gold,6,3)
+		drape([point,point+RIGHT*.006,b,b+RIGHT*.032,a,a+RIGHT*.019],2,"volt_metal",gold)
+		pop()
 
 func _print(p:Vector3,value:String,width:float,height:float) -> void:
 	var label:=Label3D.new()
@@ -112,18 +146,19 @@ func _print(p:Vector3,value:String,width:float,height:float) -> void:
 func _jersey(tag:String,nick:String) -> void:
 	var origin:=Vector3(.593,1.591,.054)
 	var accent:=Kits.accent(tag)
-	var cloth:=Color("34353a")
+	var cloth:=Color("202229")
 	box(origin,Vector3(.446,.511,.041),"metal",Color("35363a"),.008)
-	box(origin+FRONT*.021,Vector3(.431,.496,.006),"rubber",Color("5d5952"),.002)
+	box(origin+FRONT*.021,Vector3(.431,.496,.006),"rubber",Color("35363a"),.002)
 	for side:float in [-1.,1.]:
 		box(origin+Vector3(.215*side,0,.026),Vector3(.004,.50,.006),"metal",accent,.001)
 		box(origin+Vector3(0,.248*side,.026),Vector3(.432,.004,.006),"metal",accent,.001)
-	_spot(origin+Vector3(0,.204,.31))
+	_spot(origin+Vector3(-.053,.21,.398))
 	push(origin+FRONT*.031)
 	for s:float in [-1.,1.]:
-		push(Vector3(s*.137,.104,0),Basis(FRONT,s*.47))
-		box(Vector3.ZERO,Vector3(.097,.138,.011),"seat_nappa",cloth,.004)
-		box(UP*.062,Vector3(.095,.012,.013),"enamel",accent,.002)
+		push(Vector3(s*.135,.103,-.002),Basis(FRONT,s*.54))
+		box(Vector3.ZERO,Vector3(.098,.141,.011),"seat_nappa",cloth,.004)
+		box(UP*.058,Vector3(.096,.018,.014),"seat_nappa",accent,.002)
+		box(UP*.036,Vector3(.096,.004,.014),"seat_nappa",accent,.001)
 		box(-UP*.056,Vector3(.096,.008,.013),"enamel",accent,.001)
 		pop()
 	var fabric:=PackedVector3Array()
@@ -131,22 +166,27 @@ func _jersey(tag:String,nick:String) -> void:
 		var y:=j/34.
 		for i in 41:
 			var x:=i/20.-1.
-			var fold:=.0026*sin(19.*x+y*2.)*smoothstep(.2,.82,absf(x))
-			var hem:=.182-y*.363-.017*pow(absf(x),2.)*(1.-y)
+			var fold:=.0034*sin(21.*x+y*3.)*smoothstep(.3,.84,absf(x))
+			fold+=.0014*sin(33.*x-4.*y)*smoothstep(.2,.9,y)
+			var hem:=.182-y*.37-.02*pow(absf(x),2.)*(1.-y)
+			hem-=.027*sqrt(maxf(0.,1.-pow(x/.43,2.)))*pow(1.-y,4.)
 			fabric.append(Vector3(x*(.122-.01*sin(y*PI)),hem,.008+fold))
-	drape(fabric,41,"seat_nappa",cloth)
-	box(Vector3(0,-.17,.009),Vector3(.235,.004,.002),"enamel",accent)
-	for s:float in [-1.,1.]:
-		box(Vector3(s*.109,-.046,.011),Vector3(.008,.257,.002),"enamel",accent,.001)
-		box(Vector3(s*.084,.168,.011),Vector3(.071,.011,.002),"enamel",accent,.001)
-	ellipsoid(UP*.181+FRONT*.009,Vector3(.053,.025,.002),"rubber",INK,36,12)
-	ellipsoid(UP*.181+FRONT*.011,Vector3(.047,.018,.002),"enamel",accent,36,12)
+	drape(fabric,41,"volt_fabric",accent)
+	var collar:=PackedVector3Array()
+	for i in 25:
+		var a:=PI*i/24.
+		collar.append(Vector3(.052*cos(a),.18-.027*sin(a),.01))
+	tube(collar,.005,"seat_nappa",accent,10)
+	for side:float in [-1.,1.]:
+		box(Vector3(side*.214,0,.001),Vector3(.011,.493,.019),"metal",INK,.002)
+		box(Vector3(0,side*.244,.001),Vector3(.425,.011,.019),"metal",INK,.002)
 	pop()
-	_print(origin+Vector3(0,.105,.046),nick,.219,.044)
+	panel(origin+FRONT*.052,RIGHT*.415,-UP*.474,"volt_glass")
+	_print(origin+Vector3(0,.105,.046),nick,.204,.037)
 	_print(origin+Vector3(0,-.128,.044),Clubs.club_display_name(tag),.197,.021)
 	var crest:=Sprite3D.new()
 	crest.texture=Crests.crest(tag,Art.logo(tag))
-	crest.pixel_size=.123/maxi(crest.texture.get_width(),crest.texture.get_height())
+	crest.pixel_size=.116/maxi(crest.texture.get_width(),crest.texture.get_height())
 	crest.position=origin+Vector3(0,-.016,.046)
 	crest.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(crest)

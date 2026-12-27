@@ -29,13 +29,18 @@ static func desk(d) -> void:
 	d.box(Vector3(0,.657,.09),Vector3(1.34,.107,.116),"metal",BLACK,.005)
 	var mat:=Vector3(-.065,.757,.441)
 	d.box(mat,Vector3(1.012,.0036,.476),"rubber",Color("232326"),.0016)
+	d.panel(mat+U*.00192,R*1.012,F*.476,"volt_mat")
+	d.shade(Vector3(.303,.7591,.531),.113,.155,.54,true)
+	d.shade(Vector3(-.506,.75912,.509),.11,.11,.62,true)
+	d.shade(Vector3(0,.7556,.128),.25,.182,.55)
+	# Ribbed cable spine and inset amber alloy corners on the leading edge.
+	d.box(Vector3(0,.76,.081),Vector3(1.48,.01,.063),"case_powder",BLACK,.003)
+	for j in 59:
+		d.box(Vector3(-.696+j*.024,.765,.081),Vector3(.012,.002,.048),"rubber",EDGE,.001)
 	for s:float in [-1.,1.]:
-		d.box(mat+F*.236*s+U*.00185,Vector3(1.009,.0003,.0013),"enamel",Color("86952c"))
-		d.box(mat+R*.504*s+U*.00185,Vector3(.0013,.0003,.473),"enamel",Color("86952c"))
-	for j in 3:
-		var start:=mat+Vector3(.026+j*.026,.00192,.230)
-		var end:=start+Vector3(.22-.035*j,0,-.139+.014*j)
-		d.drape([end,end+R*.0004,start,start+R*.018],2,"rubber",Color("48494a"))
+		d.box(Vector3(s*.813,.732,.696),Vector3(.008,.04,.003),"metal",Color("a68565"),.001)
+		d.box(Vector3(s*.825,.755,.663),Vector3(.004,.002,.053),"metal",Color("b89572"))
+		d.box(Vector3(s*.830,.731,.7),Vector3(.018,.014,.002),"rubber",BLACK,.001)
 	# Full-height cladding with inset diagonal channels and fluted walnut returns.
 	d.box(Vector3(0,1.11,.013),Vector3(1.84,2.22,.025),"case_powder",BLACK,.005)
 	d.panel(Vector3(0,1.11,.027),R*1.84,-U*2.22,"volt_wall")
@@ -49,7 +54,7 @@ static func desk(d) -> void:
 	var light:=OmniLight3D.new()
 	light.position=d._place*Vector3(0,.57,.45)
 	light.light_color=LIME
-	light.light_energy=.24
+	light.light_energy=.34
 	light.omni_range=1.28
 	d.root.add_child(light)
 	d.moving_parts["Underlight"]=light
@@ -59,7 +64,8 @@ static func accessories(d) -> void:
 	var knob:=Vector3(-.508,.76,.509)
 	d.cylinder(knob,knob+U*.007,.036,"metal",BLACK,40)
 	d.ring(knob+U*.007,U,.030,.002,LED,LIME,40,7)
-	d.cylinder(knob+U*.006,knob+U*.034,.026,"metal",EDGE,40)
+	d.cylinder(knob+U*.006,knob+U*.034,.026,"volt_metal",Color("848789"),40)
+	d.ring(knob+U*.034,U,.025,.001,"metal",Color("acaeb0"),40,6)
 	for i in 44:
 		var p:=knob+.026*(R*cos(TAU*i/44.)+F*sin(TAU*i/44.))
 		d.cylinder(p+U*.009,p+U*.032,.00075,"metal",BLACK,5)

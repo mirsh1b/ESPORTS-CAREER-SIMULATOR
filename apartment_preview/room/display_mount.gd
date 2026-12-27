@@ -160,7 +160,13 @@ static func accessories(d) -> void:
 	d.desk_bounce.omni_range=1.02
 	d.root.add_child(d.desk_bounce)
 	if d.gear.get("desk")==4:
-		d.desk_bounce.light_color=Color("eeffd7")
+		d.desk_light.light_color=Color("fff6ed")
+		d.desk_light.light_energy=.78
+		d.desk_light.spot_angle=51.
+		d.desk_light.light_size=.072
+		d.desk_bounce.light_color=Color("eaefff")
+		d.desk_bounce.light_energy=.11
+		d.desk_bounce.position=d._place*Vector3(-.59,1.10,.64)
 		d.panel(emitter+F*.0166-U*.004,R*.398,-U*.004,"bulb",Color("fcf6ef"))
 		d.set_lamp(true)
 		return

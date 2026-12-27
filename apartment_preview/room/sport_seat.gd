@@ -217,6 +217,11 @@ func _back(d) -> void:
 				var lip:=PackedVector3Array()
 				for v in rim:lip.append(v+REAR*(.004 if back else -.004))
 				d.tube(lip,.0065,"enamel",GOLD,12)
+			elif level==4:
+				d.tube(rim,.007,"rubber",TRIM,12)
+				var lip:=PackedVector3Array()
+				for v in rim:lip.append(v+REAR*(.006 if back else -.006))
+				d.tube(lip,.0018,"enamel",piping,10)
 			elif level!=2:d.tube(rim,.007,"rubber",piping,10)
 		if level==1:
 			var shell:=PackedVector3Array()
@@ -227,7 +232,7 @@ func _back(d) -> void:
 					tint.append(GOLD.darkened(.13+.54*sin(depth*PI)))
 			d.drape(shell,loop.size(),"rubber",GOLD,Rect2(0,0,1,.25),true,tint)
 		elif level==2:Mono.port(d,tunnel,loop.size())
-		else:d.drape(tunnel,loop.size(),fabric,piping,Rect2(0,0,1,.25),true)
+		else:d.drape(tunnel,loop.size(),fabric,TRIM,Rect2(0,0,1,.25),true)
 	if level==1:_monogram(d)
 	if level==2:Mono.pads(d,self)
 	if level>=3:

@@ -2,6 +2,7 @@ extends VBoxContainer
 
 const K=preload("res://scripts/contracts_kit.gd")
 const U=preload("res://scripts/scrim_design.gd")
+const Week=preload("res://scripts/scrim_week_view.gd")
 const Room=preload("res://scripts/team_scrims.gd")
 const Captain=preload("res://scripts/scrim_captain.gd")
 const Team=Room.Team
@@ -13,6 +14,8 @@ const TABS=["Расписание","Найти прак","История"]
 var ui
 var club: String
 var tab:=0
+var focus_slot:=""
+var last_shape: Vector2i=Vector2i.ZERO
 var day:=0
 var start:=0
 var map_index:=0
@@ -35,11 +38,23 @@ static func build(host) -> void:
 	desk.add_theme_constant_override("separation",10)
 	host.page_container.add_child(desk)
 	desk.refresh_from_clock()
+	var viewport: Viewport=desk.get_viewport()
+	if viewport!=null: viewport.size_changed.connect(desk._viewport_changed)
+
+func _viewport_changed() -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	var shape:=_shape()
+	if shape!=last_shape: _render()
+
+func _shape()->Vector2i:
+	var w:=U.D.width(ui)
+	return Vector2i(1 if w>=900.0 else 0,1 if w>=1180.0 else 0)
 
 func refresh_from_clock() -> void:
 	var c: Dictionary=ui.career
 	var tag:=Room.key(c)
 	if club!=tag:
+		focus_slot=""
 		club=tag
 		tab=0
 		personal=true
@@ -66,11 +81,23 @@ func _open(index: int) -> void:
 	_render()
 
 func _date(value: int) -> void:
+	focus_slot=""
 	day=value
 	rival_page=0
 	confirm=""
 	notice=""
 	_render()
+
+func _calendar_event(at: int,id: String) -> void:
+	focus_slot=id
+	day=at
+	confirm=""
+	notice=""
+	_render()
+
+func _quick(at: int)->void:
+	start=at
+	_open(1)
 
 func _time(value: int) -> void:
 	start=value
@@ -125,7 +152,8 @@ func _change(operation: String,data: Dictionary) -> void:
 func _render() -> void:
 	K.clear(self)
 	var c: Dictionary=ui.career
-	wide=U.D.width(ui)>=930
+	last_shape=_shape()
+	wide=last_shape.x>0
 	if club.is_empty() or Room.key(c)!=club:
 		var empty:=U.cover(self,"ANCIENT",220)
 		U.label(empty,"PRACTICE ROOM    /    5 × 5",14,U.MINT,true)
@@ -135,58 +163,85 @@ func _render() -> void:
 		return
 	leader=Captain.identity(c)
 	if leader!="you" and tab==1: tab=0
-	var head:=U.row(U.card(self,U.DARK,U.EDGE,10),14,wide)
-	var brand:=U.row(head,10)
-	U.logo(brand,club,38)
-	var caption:=U.stack(brand,1.0,1)
-	U.label(caption,"PRACTICE ROOM",17,U.MINT,true)
-	U.label(caption,Team.team_snapshot(c,{"key":club}).name,14,U.DIM,true,true)
-	var tabs:=U.row(head,6)
+	var strip:=U.card(self,Color("#0e1c26"),U.EDGE,7)
+	var wordmark:=U.row(strip,9)
+	U.label(wordmark,"//",17,U.MINT,true)
+	U.label(wordmark,"PRACTICE ROOM",17,U.INK,true)
+	U.label(wordmark," /  КОМАНДНАЯ ПРАКТИКА",12,U.DIM,true,true)
+	var mast:=U.row(U.card(self,Color("#132630"),U.EDGE,14),12)
+	var intro:=U.stack(mast,2.1,2)
+	U.kicker(intro,"КОМАНДНЫЙ ШТАБ    /    ПРАКИ")
+	U.label(intro,"Календарь команды",36 if wide else 27,U.INK,true,true)
+	var badge:=U.row(mast,8)
+	U.logo(badge,club,40)
+	var names:=U.stack(badge,.8,0)
+	U.kicker(names,"ТВОЯ КОМАНДА")
+	U.label(names,Team.team_snapshot(c,{"key":club}).name,18,U.INK,true,true)
+	U.label(names,("Ты — капитан" if leader=="you" else ("Ты в запасе" if int(c.pro_career.get("bench_since",0))>0 else "Ты в составе"))+"  ·  5 × 5",12,U.DIM,false,true)
+	var tools:=U.row(U.card(self,Color("#101d28"),U.EDGE,3),5)
 	for i in TABS.size():
 		if i==1 and leader!="you": continue
-		var b:=U.button(tabs,TABS[i],_open.bind(i),tab==i,false,true)
+		var b:=U.tab(tools,TABS[i],_open.bind(i),tab==i)
 		b.name="ScrimTab%d"%i
-		b.custom_minimum_size.x=125
+	var clock:=U.label(tools,Dates.display_date(int(c.day))+"    "+Dates.clock_text(int(c.calendar.minute)),13,U.DIM,false,true)
+	clock.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	if not notice.is_empty():
 		U.note(self,notice,U.MINT if success else U.GOLD)
 	day=clampi(day,c.day,c.day+Slots.DAYS-1)
 	if tab==2:
+		_period("Архив   /   Карты и пятёрки","История праков")
 		_history(c)
 		return
-	var dates:=U.row(self,6)
-	for at in range(int(c.day),int(c.day)+Slots.DAYS):
-		var n:=Slots.on_day(c,at).size()
-		var title:="Сегодня" if at==c.day else ("Завтра" if at==c.day+1 else Dates.weekday_text(at))
-		var b:=U.button(dates,title+"\n"+Dates.date_text(at).left(5)+("   •" if n else ""),_date.bind(at),day==at,false,true)
-		b.custom_minimum_size.y=54
-		b.tooltip_text=Dates.display_date(at)+"   ·   Согласовано карт — "+str(n)
 	if tab==0: _schedule(c)
-	else: _search(c)
+	else:
+		_period("Новая практика   /   "+Dates.display_date(day),"Найти спарринг-партнёра")
+		var days: Array=[]
+		for at in range(int(c.day),int(c.day)+Slots.DAYS): days.append(Week.day_entries(c,club,at))
+		Week.strip(U.card(self,U.DARK,U.EDGE,0),self,c,days,false)
+		_search(c)
+
+func _period(tag: String,title: String,legend: bool=false)->void:
+	var line:=U.row(self,8)
+	var copy:=U.stack(line,2.0,1)
+	U.kicker(copy,tag)
+	U.label(copy,title,24 if wide else 20,U.INK,true,true)
+	if legend and wide:
+		U.label(line,"■  Прак",13,U.MINT,true)
+		U.label(line,"■  Командный сбор",13,Color("#8fc0d8"),true)
 
 func _schedule(c: Dictionary) -> void:
-	var layout:=U.row(self,10,wide)
-	var left:=U.stack(layout,1.48)
+	_period("Недельный план",Week.period(int(c.day)),true)
+	var layout:=U.row(self,13,wide)
+	var left:=U.stack(layout,2.55)
 	var right:=U.stack(layout,1.0)
 	var list:=Room.upcoming(c)
-	var booked:=Slots.on_day(c,day)
-	var featured: Dictionary=booked[0] if not booked.is_empty() else (list[0] if not list.is_empty() else {})
+	var days: Array=[]
+	for at in range(int(c.day),int(c.day)+Slots.DAYS): days.append(Week.day_entries(c,club,at))
+	var featured: Dictionary={}
+	for slot in list:
+		if int(slot.day)==int(c.day) and int(slot.start)<int(c.calendar.minute): continue
+		if featured.is_empty() or (int(slot.day)==day and int(featured.day)!=day): featured=slot
+		if int(slot.day)==day and str(slot.id)==focus_slot:
+			featured=slot
+			break
+	if not featured.is_empty() and int(featured.day)==day: focus_slot=str(featured.id)
+	Week.render(left,self,c,days,list.size())
 	if featured.is_empty():
-		var hero:=U.cover(left,"MIRAGE",175)
+		var hero:=U.cover(right,"MIRAGE",198)
 		U.label(hero,"ПЛАНИРОВАНИЕ    /    "+Dates.display_date(day),13,U.MINT,true)
 		if leader=="you":
-			U.label(hero,"Выбери спарринг-партнёра",23,U.INK,true,true)
+			U.label(hero,"Окно для прака",24,U.INK,true,true)
 			U.note(hero,"Согласуй карту и время. За 30 минут до игры придёт напоминание.")
 			U.button(U.row(hero),"Найти прак   ↗",_open.bind(1),false,true).name="ScrimSearch"
 		else:
 			U.label(hero,"Ожидаем расписание",23,U.INK,true,true)
 			U.note(hero,"Когда капитан согласует игру, здесь появятся соперник, карта и время.")
 	else:
-		var hero:=U.cover(left,featured.map,175)
+		var hero:=U.cover(right,featured.map,198)
 		U.label(hero,"СОГЛАСОВАНО     /     "+Dates.display_date(featured.day),13,U.MINT,true)
-		var bar:=U.row(hero,10)
-		U.label(bar,Dates.clock_text(featured.start),29,U.INK,true)
-		U.logo(bar,featured.rival,34)
-		U.label(bar,featured.name,22,U.INK,true,true)
+		var bar:=U.row(hero,8)
+		U.label(bar,featured.name,26,U.INK,true,true)
+		U.label(hero,Dates.clock_text(featured.start)+"   /   "+Dates.weekday_text(int(featured.day)),20,U.MINT,true)
 		U.label(hero,"%s     /     5 × 5     /     1 карта     /     20 энергии"%featured.map,14,U.INK,true)
 		U.note(hero,"Время забронировано у обеих пятёрок. Подтверди участие в момент старта.")
 	var timeline:=U.card(left)
@@ -216,7 +271,9 @@ func _schedule(c: Dictionary) -> void:
 			roster.append("Ты" if member.id=="you" else member.name)
 		U.note(timeline,"  /  ".join(roster))
 	if not any: U.note(timeline,"Командных сборов на эту дату нет.")
-	var inbox:=U.card(right,U.ACTIVE,Color("#286054"))
+	if leader=="you" and list.is_empty(): Week.windows(left,self,c)
+	Week.tail(U.card(left,U.DARK,U.EDGE,9),"Бронирование за 90 минут    /    До двух карт в день    /    Напоминание за 30 минут")
+	var inbox:=U.card(right,U.TILE,U.EDGE)
 	var offers:=Room.invitations(c) if leader=="you" else []
 	if leader=="you":
 		U.label(inbox,"Входящие   ·   %d"%offers.size(),16,U.MINT,true)
@@ -264,12 +321,17 @@ func _search(c: Dictionary) -> void:
 	var left:=U.stack(layout,1.14)
 	var right:=U.stack(layout,1.0)
 	var map_name:=str(Team.Attr.MAPS[map_index])
-	var hero:=U.cover(left,map_name,121)
-	U.label(hero,"01    /    КАРТА    ·    5 × 5",13,U.MINT,true)
-	U.label(hero,map_name,26,U.INK,true)
-	var maps:=U.row(left,5)
+	var mapcard:=U.card(left)
+	U.label(mapcard,"Карта",19,U.INK,true)
+	U.kicker(mapcard,"01   /   Формат 5 × 5")
+	var maps:=GridContainer.new()
+	maps.columns=Team.Attr.MAPS.size() if U.D.width(ui)>=870 else 3
+	maps.add_theme_constant_override("h_separation",5)
+	maps.add_theme_constant_override("v_separation",5)
+	mapcard.add_child(maps)
 	for i in Team.Attr.MAPS.size():
-		U.button(maps,Team.Attr.MAPS[i],_map.bind(i),map_index==i,false,true)
+		var pick:=U.map_pick(maps,Team.Attr.MAPS[i],_map.bind(i),map_index==i)
+		pick.name="ScrimMap%d"%i
 	var times:=U.card(left)
 	U.label(times,"02    /    Время старта",16,U.INK,true)
 	var options:=Room.time_options(c,day)
@@ -285,6 +347,7 @@ func _search(c: Dictionary) -> void:
 	times.add_child(grid)
 	for at in range(600,1261,30):
 		var b:=U.button(grid,Dates.clock_text(at),_time.bind(at),at==start,false,true)
+		b.name="ScrimTime%d"%at
 		b.disabled=not at in available
 		b.tooltip_text=options[at]
 	U.note(times,"Бронь минимум за 90 минут. До двух карт в день. Время местное, как на игровых часах.")

@@ -3,15 +3,15 @@ extends RefCounted
 const H=preload("res://scripts/career_home_kit.gd")
 const Art=preload("res://scripts/visual_assets.gd")
 const D=preload("res://scripts/cyber_design.gd")
-const INK=H.INK
-const DIM=H.MUTED
-const MINT=Color("#62f4c3")
-const GOLD=Color("#ffc877")
-const RED=Color("#ff8c90")
-const DARK=Color("#0c1522")
-const TILE=Color("#132234")
-const EDGE=Color("#294057")
-const ACTIVE=Color("#153939")
+const INK=Color("#e2ecee")
+const DIM=Color("#a5b8c1")
+const MINT=Color("#79e0c8")
+const GOLD=Color("#eac281")
+const RED=Color("#e69a8b")
+const DARK=Color("#0c151e")
+const TILE=Color("#12202c")
+const EDGE=Color("#2c414f")
+const ACTIVE=Color("#1c3c39")
 
 static func stack(parent: Control,ratio: float=1.0,gap: int=8) -> VBoxContainer:
 	var body:=D.column(parent,ratio)
@@ -24,7 +24,7 @@ static func row(parent: Control,gap: int=8,horizontal: bool=true) -> BoxContaine
 static func card(parent: Node,color: Color=TILE,line: Color=EDGE,pad: int=12) -> VBoxContainer:
 	var panel:=PanelContainer.new()
 	panel.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	var skin:=H.skin(color,line,10)
+	var skin:=H.skin(color,line,5)
 	skin.set_content_margin_all(pad)
 	panel.add_theme_stylebox_override("panel",skin)
 	parent.add_child(panel)
@@ -55,12 +55,12 @@ static func button(parent: Control,title: String,cb: Callable,chosen: bool=false
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",H.BOLD)
 	b.add_theme_font_size_override("font_size",14)
-	var bg:=MINT if solid else (ACTIVE if chosen else Color("#1b2c40"))
-	var border:=MINT if chosen or solid else Color("#36506b")
+	var bg:=MINT if solid else (ACTIVE if chosen else Color("#1c303e"))
+	var border:=MINT if chosen or solid else Color("#425b67")
 	var fg:=DARK if solid else (MINT if chosen else INK)
 	for state in ["normal","hover","pressed","disabled"]:
 		var fill:=bg if state=="normal" else (DARK if state=="disabled" else bg.lightened(0.1))
-		var skin:=H.skin(fill,border if state=="normal" else (EDGE if state=="disabled" else MINT),7)
+		var skin:=H.skin(fill,border if state=="normal" else (EDGE if state=="disabled" else MINT),4)
 		skin.set_content_margin_all(7)
 		b.add_theme_stylebox_override(state,skin)
 	for state in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
@@ -86,8 +86,8 @@ static func cover(parent: Control,map_name: String,height: int=148,selected: boo
 	var frame:=PanelContainer.new()
 	frame.custom_minimum_size.y=height
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	frame.clip_children=CanvasItem.CLIP_CHILDREN_ONLY
-	var skin:=H.skin(Color.WHITE,MINT if selected else EDGE,10)
+	frame.clip_contents=true
+	var skin:=H.skin(DARK,MINT if selected else EDGE,5)
 	skin.set_content_margin_all(0)
 	frame.add_theme_stylebox_override("panel",skin)
 	parent.add_child(frame)
@@ -122,3 +122,44 @@ static func metric(parent: Control,title: String,value: String,tint: Color=INK) 
 	var cell:=stack(parent,1.0,2)
 	label(cell,title,12,DIM,true,true)
 	label(cell,value,21,tint,true,true)
+
+
+static func tab(parent: Control,title: String,cb: Callable,chosen: bool)->Button:
+	var b:=button(parent,title,cb,chosen)
+	for state in ["normal","hover","pressed"]:
+		var ink:=H.skin(Color.TRANSPARENT if state=="normal" else ACTIVE,MINT,0)
+		ink.set_border_width_all(0)
+		ink.border_width_bottom=3 if chosen else 0
+		ink.content_margin_left=12;ink.content_margin_right=12
+		ink.content_margin_bottom=6;ink.content_margin_top=5
+		b.add_theme_stylebox_override(state,ink)
+	b.custom_minimum_size.y=34
+	return b
+
+static func kicker(parent: Control,text: String)->Label:
+	return label(parent,text.to_upper(),12,MINT,true)
+
+static func map_pick(parent: Control,title: String,cb: Callable,chosen: bool)->Button:
+	var b:=button(parent,"",cb,chosen,false,true)
+	b.tooltip_text=title
+	b.accessibility_name="Карта "+title
+	b.custom_minimum_size.y=84
+	b.clip_contents=true
+	var image:=TextureRect.new()
+	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	image.texture=Art.map_art(title)
+	image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	image.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	b.add_child(image)
+	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	image.offset_left=2;image.offset_right=-2;image.offset_top=2;image.offset_bottom=-2
+	var shade:=ColorRect.new();shade.color=Color("#101b25c4")
+	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	image.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	shade.offset_top=-29
+	var name:=label(shade,title,13,MINT if chosen else INK,true,true)
+	name.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	name.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	name.offset_left=6;name.offset_right=-4
+	return b

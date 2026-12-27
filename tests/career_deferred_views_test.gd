@@ -21,6 +21,9 @@ func _run() -> void:
 	await process_frame
 	if is_instance_valid(loader): loader.free()
 	assert(Views._pending.is_empty() and is_same(faceit,Views.FaceitUI))
+	# The exported HLTV preview inherits the career scene's API.
+	var preview:=load("res://mockups/hltv/preview.gd") as Script
+	assert(preview!=null and preview.can_instantiate())
 	var sites: Array=[Views.AimUI,Views.DMUI,Views.FaceitUI,Views.TrainingView,
 		Views.ProSceneView,Views.ProStatsUI,Views.HLTVTeams,Views.ProLiveUI,
 		Views.StatsUI,Views.ClubMarketUI,Views.TournamentUI,Views.AwardsUI,

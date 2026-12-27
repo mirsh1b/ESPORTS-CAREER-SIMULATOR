@@ -57,9 +57,37 @@ func _initialize() -> void:
 	invalid=wire.duplicate(true)
 	invalid[1][Enc.BRANCH][2][0]=999999999
 	assert(not Rows.restore(Rows.KNOWLEDGE,{"x":invalid}))
+	var original_wire:=wire.duplicate(true)
+	var input_block: Array=wire[1][Enc.BRANCH][2]
 	var book:={"x":wire}
 	assert(Rows.restore(Rows.KNOWLEDGE,book,true,true))
 	assert(Enc.portable_local(book.x)==local)
+	# Reusing a validated page must not alias the caller's mutable wire.
+	input_block[1]="changed"
+	var reused: Array=JSON.parse_string(Rows.encode(Rows.KNOWLEDGE,book.x))
+	assert(reused==original_wire)
+	var diaries: Dictionary=book.x[Enc.BRANCH]
+	var ids: Array=original_wire[1][Enc.BRANCH][1]
+	var first: String=Enc.PREFIX+ids.front()
+	var last: String=Enc.PREFIX+ids.back()
+	var middle: String=Enc.PREFIX+ids[20]
+	for change in ["head","middle","tail","replace","move","literal"]:
+		var changed:=diaries.duplicate(true)
+		match change:
+			"head": changed.erase(first)
+			"middle": changed.erase(middle)
+			"tail": changed.erase(last)
+			"replace":
+				changed[middle]=Enc.expand(changed[middle])
+				changed[middle].last_day=999.0
+			"move":
+				changed[Enc.PREFIX+"zzz"]=changed[middle]
+				changed.erase(middle)
+			"literal": changed["old"].last_day=888.0
+		var copy:={Enc.BRANCH:changed}
+		var encoded:={"x":JSON.parse_string(Rows.encode(Rows.KNOWLEDGE,copy))}
+		assert(Rows.restore(Rows.KNOWLEDGE,encoded,true,true))
+		assert(Enc.portable_local(encoded.x)==Enc.portable_local(copy),change)
 	var uid:=Enc.PREFIX+"7"
 	var before: Variant=book.x[Enc.BRANCH][uid]
 	assert(before is Enc.Diary)

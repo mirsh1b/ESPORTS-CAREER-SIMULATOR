@@ -18,7 +18,7 @@ func _timed_activity(kind: String, minutes: int, pacing_speed: int = 1) -> void:
 	# Only a brief ordinary rest can coexist with a party. Each NPC still
 	# has their own patience and may leave before the player finishes.
 	if kind!="REST" or minutes>30: scene._leave_party_for_activity()
-	if not (kind=="AIM_DUEL" and scene.active_page=="AIM" and scene.aim_tab=="CUPS" and State.AimUI.refresh_cups(scene)):
+	if not (kind=="AIM_DUEL" and scene.active_page=="AIM" and scene.aim_tab=="CUPS" and State.Views.AimUI.refresh_cups(scene)):
 		scene._show_page(scene.active_page if scene.faceit_workspace else ("AIM" if kind == "AIM_DUEL" and scene.active_page == "AIM" else "CALENDAR"))
 	var remaining := minutes
 	while remaining > 0:
@@ -44,7 +44,7 @@ func _finish_activity() -> void:
 	var valid := SaveManager.stage_career(scene.career)
 	var destination := scene.activity_return_page if scene.active_page == "CALENDAR" and not scene.activity_return_page.is_empty() else scene.active_page
 	scene.activity_return_page = ""
-	if had_aim_live or destination!="AIM" or not is_instance_valid(State.AimUI.cup_host(scene)):
+	if had_aim_live or destination!="AIM" or not is_instance_valid(State.Views.AimUI.cup_host(scene)):
 		scene._show_page(destination)
 	else:
 		# The existing host is refreshed by _refresh_clock below. Do not

@@ -15,7 +15,7 @@ const UI=preload("res://scripts/interface_ui.gd")
 const Calendar=preload("res://scripts/career_calendar.gd")
 const Life=preload("res://scripts/team_life.gd")
 const History=preload("res://scripts/hltv_teams/club_history.gd")
-const STAGE:Texture2D=preload("res://assets/ui/title_arena/stage.png")
+const STAGE:="res://assets/ui/title_arena/stage.png"
 var ui
 var tag:String
 var title:String
@@ -96,7 +96,7 @@ func _reflow()->void:
 func _hero(p:Control)->void:
 	var hero:=S.panel(p,Color("#13243b"),Color("#314863"))
 	hero.name="HLTVSquadIdentity";hero.clip_contents=true
-	var arena:=TextureRect.new();arena.texture=STAGE
+	var arena:=TextureRect.new();arena.texture=load(STAGE) as Texture2D
 	arena.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	arena.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	arena.modulate=Color("#a7b6ce");arena.mouse_filter=Control.MOUSE_FILTER_IGNORE;hero.add_child(arena)

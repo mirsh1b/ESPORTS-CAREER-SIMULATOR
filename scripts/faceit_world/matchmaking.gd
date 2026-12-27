@@ -24,7 +24,7 @@ static func ranked_paid_pairs(career: Dictionary,candidates: Array,duo_loans: Ar
 		var owners: Dictionary={}
 		for p in group:
 			var owner:=Accounts.owner_id(str(p["id"]))
-			var row: Dictionary=entries.get(owner,{})
+			var row: Dictionary=entries.get(owner,Queue._EMPTY_ENTRY)
 			if owner.is_empty() or owners.has(owner) or used_owners.has(owner) or explicit_owners.has(owner) or locked.has(owner) or row.is_empty() or int(row.get("since",now+1))>now or int(row.get("until",0))<=now:
 				valid=false
 				break
@@ -64,6 +64,16 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 			fixed_groups.append([p])
 	var out: Array = []
 	for group in fixed_groups:
+		# A solo anchor already has its canonical key. No member array,
+		# uniqueness scan or sort is needed for this common case.
+		if group.size()==1:
+			var owner:=Accounts.owner_id(str(group[0]["id"]))
+			var row: Dictionary=entries.get(owner,Queue._EMPTY_ENTRY)
+			if row.is_empty() or int(row.get("until",0))<=now: continue
+			var joined:=int(row.get("since",now+1))
+			if joined>now: continue
+			out.append({"fixed":group,"since":maxi(-2147483648,joined),"key":owner,"priority":RankedPolicy.priority_key(owner,now)})
+			continue
 		var valid := true
 		var ids: Array[String] = []
 		# Same youngest-member rule as Queue.group_since. Each owner and
@@ -71,7 +81,7 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 		var since := -2147483648
 		for p in group:
 			var owner := Accounts.owner_id(str(p["id"]))
-			var row: Dictionary = entries.get(owner,{})
+			var row: Dictionary = entries.get(owner,Queue._EMPTY_ENTRY)
 			if row.is_empty() or int(row.get("until",0))<=now:
 				valid=false
 				break
@@ -82,13 +92,9 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 			ids.append(owner)
 			since=maxi(since,joined)
 		if not valid: continue
-		var key := ""
-		if ids.size()==1:
-			key=ids[0]
-		else:
-			if ids.is_empty(): since=now
-			ids.sort()
-			key=",".join(PackedStringArray(ids))
+		if ids.is_empty(): since=now
+		ids.sort()
+		var key:=",".join(PackedStringArray(ids))
 		out.append({"fixed":group,"since":since,"key":key,"priority":RankedPolicy.priority_key(key,now)})
 	out.sort_custom(func(a: Dictionary,b: Dictionary) -> bool:
 		if int(a["since"])!=int(b["since"]): return int(a["since"])<int(b["since"])
@@ -99,7 +105,7 @@ static func ranked_anchors(career: Dictionary, candidates: Array, duo_loans: Arr
 # Do not split a ready paid pair to fill an unrelated lobby. Registered LFG
 # groups are protected separately by assemble_ranked and Queue.invite.
 static func ranked_candidate_pool(career: Dictionary, candidates: Array, duo_loans: Array, fixed: Array, center: float, radius: int, now: int, compatible_paid: Array=[], explicit_groups: Array=[], entry_view: Variant=null, minimum_slots: int=0) -> Array:
-	var paid_pairs:=ranked_paid_pairs(career,candidates,duo_loans,now,explicit_ranked_owners(explicit_groups))
+	var paid_pairs:=ranked_paid_pairs(career,candidates,duo_loans,now,explicit_ranked_owners(explicit_groups)) if not duo_loans.is_empty() else []
 	var protected: Dictionary = {}
 	var entries: Dictionary=entry_view if entry_view is Dictionary else Queue.entries_of(career)
 	compatible_paid.clear()
@@ -153,8 +159,9 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 	var locked:=LFG.locked(career) if queued_only else {}
 	var registered:=LFG.ready_groups(career,pool,Queue.stamp(day,minute)) if queued_only else []
 	var explicit_owners := explicit_ranked_owners(explicit_groups)
-	registered=registered.filter(func(group):
-		return not group.any(func(person): return explicit_owners.has(Accounts.owner_id(str(person["id"])))))
+	if not registered.is_empty() and not explicit_owners.is_empty():
+		registered=registered.filter(func(group):
+			return not group.any(func(person): return explicit_owners.has(Accounts.owner_id(str(person["id"])))))
 	for group in explicit_groups:
 		if group.size()>1:
 			registered.append(group)
@@ -186,7 +193,8 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 		if ally_group.is_empty() and slots>=2:
 			if not groups_prepared: groups=NPCParties.form(group_candidates,day,minute,career)
 			ally_group=NPCParties.take(groups,pool,slots,rng)
-	pool=pool.duplicate() if locked.is_empty() else pool.filter(func(p): return not locked.has(Accounts.owner_id(str(p["id"]))))
+	if not locked.is_empty():
+		pool=pool.filter(func(p): return not locked.has(Accounts.owner_id(str(p["id"]))))
 	if pool.size()+picked.size()+paid_count+ally_group.size()+enemy_group.size()<10-fixed.size(): return {}
 	var party_groups: Array = []
 	if fixed.size()>1:
@@ -208,6 +216,9 @@ static func assemble_ranked(career: Dictionary, fixed: Array, pool: Array, picke
 	# exact concatenation order without rebuilding the same prefix each draw.
 	var slots_left:=10-fixed.size()-picked.size()-paid_count-ally_group.size()-enemy_group.size()
 	if slots_left>0:
+		# Native assembly only reads the pool. Detach just before script
+		# selection removes candidates, unless the filter already did so.
+		if locked.is_empty(): pool=pool.duplicate()
 		var chosen: Array=fixed+paid_allies+paid_enemies+ally_group+enemy_group+picked
 		# Nothing writes a candidate here; waiting only reads the queue. An
 		# empty rivalry graph stays empty as rows move into this selection.

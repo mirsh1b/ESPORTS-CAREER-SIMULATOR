@@ -293,7 +293,7 @@ static func refresh_online(ui,cooperative: bool=false,queue_event: bool=false) -
 		update_online_label(ui,label,population)
 
 # Display positions only. A null seat belongs to matchmaking, "" can be invited into.
-# The party array stays in its original order: first teammate left, second right.
+# Slot IDs stay stable even when the lobby changes the visual order.
 static func _party_seats(members:Array,capacity:int)->Array:
 	var seats:Array=[null,null,"you",null,null]
 	var order:=[1,3,0,4]
@@ -427,7 +427,7 @@ static func party(ui, card: Control) -> void:
 	var portrait_size := 92.0 if spacious else 64.0
 	var visible_capacity:=maxi(total,mini(amount,Rules.MAX_PARTY_SIZE))
 	var ids:=_party_seats(ui.party_ids,visible_capacity)
-	for i in range(ids.size()):
+	for i in [2,1,3,0,4]:
 		var id:=str(ids[i]) if ids[i]!=null else ""
 		var profile:=World.profile(ui.career,id) if not id.is_empty() and id!="you" else {}
 		var occupied:=id=="you" or not profile.is_empty()

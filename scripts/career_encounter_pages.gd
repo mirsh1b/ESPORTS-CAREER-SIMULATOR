@@ -21,7 +21,10 @@ class Diary:
 	# offsets private and slice only when the writer requests one entry.
 	var _page: PackedInt32Array
 	var _start: int
-	func _init(data: PackedInt32Array,start: int=0) -> void:
+	# The block is private, read-only and unique to this decoded page.
+	var _wire: Array
+	func _init(data: PackedInt32Array,start: int=0,wire: Array=[]) -> void:
+		_wire=wire
 		_page=data
 		_start=start
 
@@ -105,13 +108,34 @@ static func encode(ledger: Dictionary,literal: Dictionary,legacy: Callable) -> V
 	var names:=PackedStringArray()
 	var keys:=ledger.keys()
 	keys.sort()
+	# Reuse a complete validated page only while the diaries form its exact
+	# original sequence. Keep literal rows live. On a replacement, deletion
+	# or reordering, copy the contiguous prefix once and resume normal packing.
+	var first: Diary
+	var offset:=0
 	for uid in keys:
+		var entry: Variant=ledger[uid]
+		if not uid is String or not uid.begins_with(PREFIX):
+			literal[uid]=legacy.call(expand(entry))
+			continue
+		if entry is Diary:
+			if first==null and words.is_empty() and entry._start==0 and not entry._wire.is_empty(): first=entry
+			if first!=null and is_same(first._wire,entry._wire) and entry._start==offset:
+				names.append(uid.substr(PREFIX.length()))
+				offset+=first._page[offset]
+				continue
+		if first!=null:
+			words=first._page.slice(0,offset)
+			first=null
 		var start:=words.size()
-		if uid is String and uid.begins_with(PREFIX) and _pack(words,ledger[uid]) and words.size()<=LIMIT:
+		if _pack(words,entry) and words.size()<=LIMIT:
 			names.append(uid.substr(PREFIX.length()))
 		else:
 			words.resize(start)
-			literal[uid]=legacy.call(expand(ledger[uid]))
+			literal[uid]=legacy.call(expand(entry))
+	if first!=null:
+		if offset==first._page.size(): return [TAG,names,first._wire.duplicate(),literal]
+		words=first._page.slice(0,offset)
 	if names.is_empty(): return literal
 	return [TAG,names,Block.encode(words.to_byte_array()),literal]
 
@@ -124,6 +148,10 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 	var bytes:=Block.decode(table[2])
 	if bytes.is_empty() or bytes.size()%4!=0: return null
 	var words:=bytes.to_int32_array()
+	var wire: Array=[]
+	if materialize and lazy:
+		wire=[int(table[2][0]),table[2][1]]
+		wire.make_read_only()
 	var result: Dictionary={}
 	var offset:=0
 	var events: Dictionary={}
@@ -156,7 +184,7 @@ static func decode(table: Array,materialize: bool,lazy: bool) -> Variant:
 					days[date]=true
 			if (stamp&LINK) and not (stamp&NAMED): return null
 		if materialize:
-			var diary:=Diary.new(words,offset)
+			var diary:=Diary.new(words,offset,wire)
 			result[id]=diary if lazy else expand(diary)
 		offset=end
 	return result if offset==words.size() else null

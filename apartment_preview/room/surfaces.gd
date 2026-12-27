@@ -156,6 +156,38 @@ func get_surface(id: String) -> StandardMaterial3D:
 			n = "case_powder_detail"
 			satin = "case_powder_satin"
 			m.normal_scale = .65
+		"mono_wall","mono_satin":
+			m.roughness=.53 if id=="mono_satin" else .89
+			m.metallic_specular=.19
+			n="abs_detail"
+			m.normal_scale=.13
+		"mono_weave":
+			m.albedo_texture=_image("chair_twill")
+			m.roughness=.94
+			m.metallic_specular=.10
+			n="chair_twill_detail"
+			m.normal_scale=.52
+		"mono_led":
+			m.emission_enabled=true
+			m.emission=Color("f6f7ff")
+			m.emission_energy_multiplier=2.1
+		"mono_idle":
+			# Dim diagonal reflection on the idle curved panel.
+			var sheen:=GradientTexture2D.new()
+			sheen.gradient=Gradient.new()
+			sheen.gradient.offsets=PackedFloat32Array([0.,.42,.67,1.])
+			sheen.gradient.colors=PackedColorArray([Color("101015"),Color("16171c"),Color("2d2e34"),Color("121219")])
+			sheen.fill_from=Vector2(0,.82)
+			sheen.fill_to=Vector2(1,.17)
+			m.emission_enabled=true
+			m.emission_texture=sheen
+			m.emission_operator=BaseMaterial3D.EMISSION_OP_MULTIPLY
+			m.emission=Color.WHITE
+			m.albedo_color=Color("191920")
+			m.roughness=.39
+			m.metallic_specular=.20
+			n="lcd_grain_detail"
+			m.normal_scale=.12
 		"starter_leather":
 			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED

@@ -1,8 +1,9 @@
 extends RefCounted
 const Practice = preload("res://practice_handoff.gd")
+const Worker = preload("res://windows_worker.gd")
 const U = preload("res://updater.gd")
 # Godot's Windows process map only tracks children created by OS.create_process.
-# Keep a native PowerShell supervisor alive until its exact game process exits.
+# Keep a supervisor alive until its exact game process exits.
 # Never use the unregistered game's PID with OS.is_process_running().
 # Static source only. A warm supervisor knows no installation, account,
 # command line or launch options. Its first stdin message is data, never code.
@@ -72,7 +73,9 @@ try {
         } finally { $sha.Dispose() }
         [Console]::WriteLine('sha256|'+($digests -join '|'))
     } catch { [Console]::WriteLine('portable') }
-    if ([Console]::ReadLine() -cne 'verified') { exit 1 }
+    $approval=[Console]::ReadLine()
+    if ($approval -ceq 'verified-continue') { $arguments+=' -- --ecs-continue-last' }
+    elseif ($approval -cne 'verified') { exit 1 }
     $processName=[IO.Path]::GetFileNameWithoutExtension($exe)
     $legacyHealth=[IO.Path]::Combine($env:APPDATA,'Godot/app_userdata/NEXT ROUND/logs/startup-health.txt')
     $currentHealth=[IO.Path]::Combine($env:APPDATA,'Godot/app_userdata/From FACEIT to Legend/logs/startup-health.txt')
@@ -143,7 +146,16 @@ try {
 """
 	return script % [Practice.prepare(OS.get_process_id()),Practice.ISSUE,Practice.RETIRE]
 
-static func warm() -> Dictionary:
+static func warm(practice: bool=false) -> Dictionary:
+	# Practice grants are bound to the identity of the PowerShell parent.
+	if not practice:
+		var worker:=Worker.start("launch")
+		if not worker.is_empty():
+			worker["native"]=true
+			return worker
+	return _powershell()
+
+static func _powershell() -> Dictionary:
 	var shell := OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
 	if not FileAccess.file_exists(shell): return {}
 	var encoded:=Marshalls.raw_to_base64(supervisor_script().to_utf16_buffer())
@@ -166,7 +178,15 @@ static func _check(process: Dictionary, request: Dictionary) -> String:
 	var pipe: FileAccess=process.get("stdio")
 	var pid:=int(process.get("pid",-1))
 	if pipe==null or pid<=0 or not OS.is_process_running(pid): return ""
-	if not pipe.store_line(Marshalls.raw_to_base64(JSON.stringify(request).to_utf8_buffer())): return ""
+	if process.get("native",false):
+		if request.practice: return ""
+		var lines:=PackedStringArray()
+		for key in ["exe","pack","arguments","session","log"]:
+			var value:=str(request[key])
+			lines.append("" if value.is_empty() else Marshalls.raw_to_base64(value.to_utf16_buffer()))
+		lines.append("%d%d"%[int(request.headless),int(request.apartments)])
+		if not pipe.store_line("\n".join(lines)): return ""
+	elif not pipe.store_line(Marshalls.raw_to_base64(JSON.stringify(request).to_utf8_buffer())): return ""
 	var data:=PackedByteArray()
 	var until:=Time.get_ticks_msec()+30000
 	while Time.get_ticks_msec()<until and OS.is_process_running(pid):
@@ -192,9 +212,14 @@ static func prepare_launch(manifest: Dictionary, log_path: String, headless: boo
 		if probe!=null:
 			probe.close()
 			DirAccess.remove_absolute(session+".probe")
-			process=warm() if standby.is_empty() else standby
+			process=warm(practice_pid>0) if standby.is_empty() else standby
 			var pack: String=paths.get("NextRound.pck","")
-			reply=_check(process,command(paths["NextRound.exe"],log_path,pack.is_empty(),headless,session,practice_pid,compatibility,pack))
+			var request:=command(paths["NextRound.exe"],log_path,pack.is_empty(),headless,session,practice_pid,compatibility,pack)
+			reply=_check(process,request)
+			if process.get("native",false) and reply in ["","unavailable"]:
+				discard(process)
+				process=_powershell()
+				reply=_check(process,request)
 	if reply.is_empty():
 		discard(standby if process.is_empty() else process)
 		process={}
@@ -209,16 +234,16 @@ static func prepare_launch(manifest: Dictionary, log_path: String, headless: boo
 	if not accepted:
 		discard(process)
 		return {"verdict":"corrupt"}
-	return {"verdict":"ok","path":paths["NextRound.exe"],"process":process}
+	return {"verdict":"ok","path":paths["NextRound.exe"],"process":process,"locked":reply.begins_with("sha256|")}
 
 static func discard(process: Dictionary) -> void:
 	var pid := int(process.get("pid",-1))
 	if pid>0 and OS.is_process_running(pid): OS.kill(pid)
 
-static func start(process: Dictionary) -> int:
+static func start(process: Dictionary,resume: bool=false) -> int:
 	var pid := int(process.get("pid",-1))
 	var pipe: FileAccess = process.get("stdio")
-	if pid<=0 or pipe==null or not OS.is_process_running(pid) or not pipe.store_line("verified"):
+	if pid<=0 or pipe==null or not OS.is_process_running(pid) or not pipe.store_line("verified-continue" if resume else "verified"):
 		discard(process)
 		return -1
 	return pid

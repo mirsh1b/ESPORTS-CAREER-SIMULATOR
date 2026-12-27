@@ -31,7 +31,12 @@ var panel_collider:AnimatableBody3D
 func populate() -> void:
 	equipment=Gear.read(root)
 	_chassis()
-	if equipment.get("case")==2:_tournament_front()
+	if equipment.get("case")==3:_tournament_front()
+	elif equipment.get("case")==2:
+		box(Vector3(.744,1.015,.48),Vector3(.029,.442,.251),FRAMES,Color("1c1c22"),.005)
+		for z in [.366,.593]:
+			for y in [.81,1.218]:_screw(Vector3(.759,y,z),RIGHT,.004)
+		_switch()
 	else:_front()
 	_build_core()
 	_upgrades()
@@ -196,7 +201,7 @@ func _build_core() -> void:
 		box(Vector3(.363+i*.0141,.989,.556),Vector3(.0087,.021,.0055),EDGE,STEEL,.0011)
 	var gpu_sign := Label3D.new()
 	gpu_sign.name="ColdplateEtch"
-	gpu_sign.text=["A  •  17    |    STUDIO","G8   •   8 ГБ","G16   •   16 ГБ","G24   •   24 ГБ"][equipment.get("gpu",0)]
+	gpu_sign.text=["A  •  17    |    STUDIO","G8   •   8 ГБ","G12   •   12 ГБ","G16   •   16 ГБ","G24   •   24 ГБ"][equipment.get("gpu",0)]
 	gpu_sign.font_size=42
 	gpu_sign.pixel_size=.00021
 	gpu_sign.position=Vector3(.524,1.004,.558)
@@ -208,7 +213,7 @@ func _build_core() -> void:
 		_fan(Vector3(x,.951,.478),-UP,.048,false)
 	_fan(Vector3(.686,1.085,.468),-RIGHT,.065,false)
 	_fan(Vector3(.686,.948,.464),-RIGHT,.063,false)
-	var lit:bool=equipment.get("case")==2
+	var lit:bool=equipment.get("case")==3
 	_fan(Vector3(.345,1.145,.454),RIGHT,.054,lit)
 	if lit:ring(Vector3(.352,1.145,.454),RIGHT,.054,.0027,"tournament_light",Color("ff48fa"),44,8)
 	for i in 9:
@@ -268,7 +273,7 @@ func _moving_panel() -> void:
 	root=panel_hinge
 	_batches={}
 	var glass := Vector3(.198,.214,.0054)
-	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case")==1 else "pc_glass")
+	panel(glass,-RIGHT*.380,-UP*.403,"starter_glass" if equipment.get("case") in [1,2] else "pc_glass")
 	for y in [.012,.416]:
 		box(Vector3(.198,y,.006),Vector3(.397,.019,.011),"pc_frit",BLACK,.003)
 	for x in [.391,.007]:
@@ -313,9 +318,10 @@ func _upgrades() -> void:
 		var lv:=int(equipment[key])
 		var accent:Color=Gear.ACCENTS[lv]
 		var finish:=Gear.trim(lv)
+		var count:=lv-1 if lv>=3 else lv
 		match key:
 			"case":
-				if lv==2:continue
+				if lv in [2,3]:continue
 				for y:float in [.901,1.036]:
 					var center:=Vector3(.765,y,.476)
 					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)
@@ -327,41 +333,45 @@ func _upgrades() -> void:
 					if lv>1:ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
 				for z:float in [.376,.584]:
 					box(Vector3(.76,1.004,z),Vector3(.005,.376,.006),finish,accent,.001)
-				if lv==3:
+				if lv==4:
 					box(Vector3(.538,1.219,.614),Vector3(.393,.006,.003),finish,accent)
 					box(Vector3(.538,.81,.614),Vector3(.393,.006,.003),finish,accent)
 			"cpu":
 				cylinder(Vector3(.464,1.109,.518),Vector3(.464,1.109,.526),.018,EDGE,BLACK,20)
-				for i in lv:
+				for i in count:
 					box(Vector3(.458+i*.006,1.109,.527),Vector3(.003,.016,.002),finish,accent)
 			"cooling":
 				var origin:=Vector3(.464,1.109,.518)
 				ring(origin,FRONT,.048,.004,finish,accent,36,7)
 				if lv==1:ring(origin+FRONT*.0038,FRONT,.048,.0011,"tournament_light",Color("fa4334"),44,6)
 				if lv>1:ring(origin,FRONT,.055,.002,finish,accent,36,7)
-				if lv==3:
+				if lv==4:
 					for side:float in [-1.,1.]:
 						var a:=origin+RIGHT*.058*side
 						tube([a,a+Vector3(.021*side,.0,.029),a+Vector3(.031*side,.06,.035),
 							a+Vector3(.021*side,.112,.003)],.007,RUBBER,BLACK,10,5)
 						ring(a,FRONT,.009,.002,finish,accent)
 			"gpu":
+				if lv==2:
+					for i in 5:
+						var x:=.578+i*.005
+						tube([Vector3(x,1.013,.55),Vector3(x,.997,.58),Vector3(x,.946,.58),Vector3(x,.915,.48)],.0024,RUBBER,Color("a5282a"),7,4)
 				box(Vector3(.50,1.019,.557),Vector3(.292,.005,.006),finish,accent,.001)
-				for i in lv:
+				for i in count:
 					box(Vector3(.376+i*.018,1.001,.562),Vector3(.009,.021,.005),finish,accent)
 			"ram":
-				for i in (4 if lv==3 else 2):
+				for i in (4 if lv==4 else 2):
 					var p:=Vector3(.559+i*.019,1.103,.46)
 					box(p,Vector3(.011,.131,.014),FRAMES,COAL,.002)
 					box(p+FRONT*.007,Vector3(.006,.128,.004),finish,accent,.001)
 			"board":
-				for i in lv:
+				for i in count:
 					box(Vector3(.367+i*.012,1.127,.423),Vector3(.008,.142,.03),finish,accent,.001)
 			"ssd":
 				var p:=Vector3(.56,1.046,.486)
 				box(p,Vector3(.097,.024,.016),FRAMES,RAIL,.002)
-				for i in lv*3:
+				for i in count*3:
 					box(p+Vector3(i*.01-.04,0,.009),Vector3(.004,.019,.003),finish,accent)
 			"power":
-				for i in lv:
+				for i in count:
 					box(Vector3(.403,.857+.016*i,.609),Vector3(.096,.006,.002),finish,accent)

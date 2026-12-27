@@ -9,7 +9,7 @@ func _init(parent_scene: State) -> void:
 	scene = parent_scene
 
 func _roster_club_schedule(tag: String,compact: bool) -> void:
-	State.TournamentUI.Hub.overview_life(scene,scene.page_container,tag,true,compact)
+	State.Views.TournamentUI.Hub.overview_life(scene,scene.page_container,tag,true,compact)
 
 func _open_retired_archive(archive: ItemList) -> void:
 	var selected := archive.get_selected_items()
@@ -52,10 +52,10 @@ func _training_skill_view_changed(days: int,key: String) -> void:
 	scene.set_meta("training_skill_metric",key)
 
 func _training_skill_details(details: VBoxContainer) -> void:
-	State.TrainingView.skill_details(scene, details)
+	State.Views.TrainingView.skill_details(scene, details)
 
 func _toggle_training_history(bar: Control,current_roots: Array,historical_roots: Array,historical_day: int) -> void:
-	State.TrainingView.toggle_training_history(scene, bar, current_roots, historical_roots, historical_day)
+	State.Views.TrainingView.toggle_training_history(scene, bar, current_roots, historical_roots, historical_day)
 
 func _tournament_day() -> void:
 	scene._calendar_sleep()
@@ -94,8 +94,8 @@ func _open_analysis_dm(report: Dictionary) -> void:
 func _focus_analysis_training(focus: String) -> void:
 	if scene.active_page!="TRAINING" or not is_instance_valid(scene.page_container) or not is_instance_valid(scene.page_scroll):
 		return
-	var board:=scene.page_container.find_child("AimTrainingBoard",true,false) as State.AimTrainingBoard
-	if is_instance_valid(board): board.select_kind(focus)
+	var board:=scene.page_container.find_child("AimTrainingBoard",true,false)
+	if is_instance_valid(board) and is_instance_of(board,State.Views.AimTrainingBoard): board.select_kind(focus)
 	var target := scene.page_container.find_child("TrainingSelectedStart",true,false) as Control
 	if not is_instance_valid(target):
 		target=scene.page_container.find_child("TrainingStart_"+focus.replace(" ","_"),true,false) as Control

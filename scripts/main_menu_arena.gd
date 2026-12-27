@@ -124,8 +124,7 @@ func _finish_menu_boot() -> void:
 	# Selected slots are validated on demand, with an explicit loading screen.
 	settings_values = Settings.load_settings(settings_path)
 	menu_boot_pending = false
-	if current_view == "HOME":
-		_show_view("HOME")
+	_show_view("HOME")
 	if content.find_child("PrimaryCareerAction",true,false)==null:
 		_menu_boot_error("После проверки сохранений нет доступной кнопки карьеры")
 		return
@@ -141,9 +140,19 @@ func _finish_menu_boot() -> void:
 		menu_boot_notice.hide()
 		menu_boot_notice.queue_free()
 	print("MENU READY: ",BuildInfo.diagnostic())
+	# A return from a career creates another menu in the same process.
+	# Consume the request even when all slots are empty or unavailable.
+	if "--ecs-continue-last" in OS.get_cmdline_user_args() and not get_tree().has_meta("ecs_continue_consumed"):
+		get_tree().set_meta("ecs_continue_consumed",true)
+		if _latest_home_slot>0:
+			_apply_boot_display()
+			_open_slot(_latest_home_slot)
+			return
 	# Compile only the immutable scene resource after the menu is usable.
 	# No slot is opened, no nodes are created and no world is simulated.
-	if not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
+	# A headless menu check may never open a career. Slot selection and
+	# creation still request the full scene through _claim_scene_request().
+	if DisplayServer.get_name()!="headless" and not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
 		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
 
 var _scene_requested:=false
@@ -252,16 +261,15 @@ func _mount(page:Control) -> void:
 	page.custom_minimum_size=Vector2(2133,1200)
 	content.add_child(page)
 
+var _latest_home_slot := 0
+
 func _build_home() -> void:
 	arena_home=ArenaHome.new()
 	_mount(arena_home)
-	var snapshots:=[]
-	var latest:=0
-	if not menu_boot_pending:
-		snapshots=SaveManager.browser_slots()
-		latest=SaveManager.browser_latest_slot(snapshots)
+	var snapshots:=SaveManager.browser_slots()
+	_latest_home_slot=SaveManager.browser_latest_slot(snapshots)
 	arena_home.action_requested.connect(_route_arena)
-	arena_home.build(snapshots,latest,menu_boot_pending)
+	arena_home.build(snapshots,_latest_home_slot,menu_boot_pending)
 
 func _route_arena(kind:String,slot:int) -> void:
 	if transitioning or _menu_closing: return
@@ -345,7 +353,7 @@ func _await_slot_preview() -> void:
 
 func _pick_slot_portrait(slot: int, selected: int) -> void:
 	if transitioning: return
-	Portraits.open_picker(self, selected, ui_language == "ru", func(index: int):
+	portraits.open_picker(self, selected, ui_language == "ru", func(index: int):
 		if transitioning: return
 		transitioning=true
 		await _await_slot_preview()
@@ -373,7 +381,7 @@ func _start_create(slot: int) -> void:
 	selected_slot = slot
 	creation_role = "ENTRY"
 	# The shortest real history is the default in both desktop and headless menus.
-	creation_world_days = WorldTask.DAY_OPTIONS[0]
+	creation_world_days = Dates.WORLD_HISTORY_DAYS[0]
 	creation_birth_date = CreationBirth.default_date(Dates.career_start_day(creation_world_days))
 	creation_portrait = 0
 	status = ""
@@ -381,7 +389,7 @@ func _start_create(slot: int) -> void:
 
 
 func _build_birth_picker(parent: Control, accent: Color, ink: Color, muted: Color, error: Color) -> void:
-	creation_birth_picker = BirthPicker.new()
+	creation_birth_picker = load("res://scripts/career_birth_picker.gd").new()
 	creation_birth_picker.name = "MenuBirthDate"
 	parent.add_child(creation_birth_picker)
 	creation_birth_picker.setup(creation_birth_date,Dates.career_start_day(creation_world_days),accent,ink,muted,error)
@@ -394,7 +402,7 @@ func _update_creation_history(days: int) -> void:
 func _wire_create_validation(start: Button, nickname_hint: Label = null) -> void:
 	var refresh := func():
 		var valid_name := SaveManager.valid_name(name_input.text)
-		var birth_error := creation_birth_picker.validation_error()
+		var birth_error: String = creation_birth_picker.validation_error()
 		start.disabled=not valid_name or not birth_error.is_empty()
 		var reason := "Никнейм должен содержать от 2 до 20 символов." if not valid_name else birth_error
 		InterfaceUI.set_button_hint(start,reason)
@@ -445,7 +453,7 @@ func _process(delta: float) -> void:
 		if loading_counts.text!=detail: loading_counts.text=detail
 	if generation_task!=null and is_instance_valid(loading_compute) and Time.get_ticks_msec()>=loading_sample_at:
 		loading_sample_at=Time.get_ticks_msec()+500
-		var stats := WorldTask.compute_metrics()
+		var stats: Dictionary = generation_task.get_script().compute_metrics()
 		var native_ready := ClassDB.class_exists(&"NRNativeCoreV1") and ClassDB.class_exists(&"NRNativeRoundV1")
 		var line := "CPU MAX · %s · пул %d/%d · пик %d" % ["C++ доступен" if native_ready else "GDScript",int(stats["assigned"]),int(stats["capacity"]),int(stats["peak"])]
 		if loading_live_started>0 and generation_progress.has_live_history():
@@ -481,12 +489,13 @@ func _create_from_input() -> void:
 	var world_days := creation_world_days
 	if CreationBirth.resolved_day(creation_birth_date,Dates.career_start_day(world_days))==Dates.INVALID_DAY:
 		return
-	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,RoleChoice.selected(creation_role_picker,creation_role),creation_birth_date,world_days)
+	var role_choice: Script=load("res://scripts/role_choice.gd")
+	var fresh: Dictionary = SaveManager.prepare_new_slot(slot,nickname,role_choice.selected(creation_role_picker,creation_role),creation_birth_date,world_days)
 	if fresh.is_empty():
 		status = "Не удалось создать карьеру. Проверьте имя и слот."
 		_show_view("CREATE")
 		return
-	fresh[Portraits.FIELD] = creation_portrait
+	fresh[portraits.FIELD] = creation_portrait
 	transitioning = true
 	_begin_startup_capture()
 	_show_loading(nickname, true)
@@ -501,7 +510,7 @@ func _create_from_input() -> void:
 	if world == null or not world.can_instantiate():
 		_load_failed("Не удалось загрузить модуль игрового мира." + _career_compile_diagnostic())
 		return
-	generation_task = WorldTask.new()
+	generation_task = load("res://scripts/world_generation_task.gd").new()
 	if generation_task.start(world, fresh, world_days) != OK:
 		generation_task = null
 		_load_failed("Не удалось начать создание мира.")
@@ -513,7 +522,7 @@ func _create_from_input() -> void:
 		_update_loading(generation_task.progress())
 		await get_tree().process_frame
 	_update_loading(generation_task.progress())
-	var generated := generation_task.join()
+	var generated: Dictionary = generation_task.join()
 	generation_task = null
 	if _menu_closing: return
 	if generated.is_empty():

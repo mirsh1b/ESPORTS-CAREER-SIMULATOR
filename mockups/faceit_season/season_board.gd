@@ -68,7 +68,9 @@ var expand_search: Button
 var reset_button: Button
 var outside_count := 0
 var inspector: VBoxContainer
-var inspector_rank: Label
+var player_banner: Control
+var body_numbers := D.figures(D.BODY)
+var bold_numbers := D.figures(D.BOLD)
 var page_density: Label
 var selected_id := ""
 var selected_row: Dictionary = {}
@@ -301,28 +303,27 @@ func _hero_photo(parent: Control, p: Dictionary, x: float, y: float, extent: flo
 
 func _hero_card(parent: Control,p: Dictionary) -> void:
 	var rank:=int(p.get("rank",0))
-	var art := D.HeroArt.new(medal(rank), 61, 0.96 if rank==1 else 0.68)
-	art.custom_minimum_size=Vector2(398,HERO_HEIGHT)
+	var art := D.HeroArt.new(medal(rank), 114, 1.0 if rank==1 else 0.72)
+	art.custom_minimum_size=Vector2(430,HERO_HEIGHT)
 	art.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	parent.add_child(art)
-	var place := _hero_label(art,"%02d"%rank,11,0,66,HERO_HEIGHT,55,medal(rank))
-	place.add_theme_font_override("font", D.NUMERAL)
-	place.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	_hero_photo(art,p,66,0,HERO_HEIGHT)
-	var name:=_hero_label(art,str(p.get("name","—")),168,8,140,38,26,INK,true)
+	_place(art,D.Insignia.new(rank,medal(rank)),8,13,70,70)
+	_hero_photo(art,p,74,0,HERO_HEIGHT)
+	var name:=_hero_label(art,str(p.get("name","—")),176,7,140,38,26,INK,true)
 	name.anchor_right=1.0
-	name.offset_right=-114
-	var role:=_hero_label(art,str(p.get("role","—")),169,44,132,19,13,medal(rank),true)
+	name.offset_right=-124
+	var role:=_hero_label(art,str(p.get("role","—")),177,43,132,19,13,medal(rank),true)
 	role.anchor_right=1.0
 	role.offset_right=-110
-	var rating:=_hero_label(art,str(p.get("elo",0)),17,6,96,46,39,medal(rank),true,true)
-	rating.add_theme_font_override("font",D.NUMERAL)
-	rating.tooltip_text="%d ELO"%int(p.get("elo",0))
+	var rating:=_hero_label(art,str(p.get("elo",0)),18,11,101,43,34,INK,true,true)
+	rating.add_theme_font_override("font", D.DISPLAY)
 	var gain:=int(p.get("gain",0))
-	_hero_label(art,"%+d ELO"%gain,17,54,102,24,15,GREEN if gain>=0 else RED,true,true)
+	_hero_label(art,"%+d ELO"%gain,18,55,106,22,16,GREEN if gain>=0 else RED,true,true)
 	var games:=int(p.get("wins",0))+int(p.get("losses",0))
 	var win:="—" if games==0 else "%.1f%%%s побед"%[100.0*int(p.get("wins",0))/games,"*" if not bool(p.get("wl_full",false)) and int(p.get("sample",0))<int(p.get("played",0)) else ""]
-	_hero_label(art,"%s  ·  %d матч."%[win,int(p.get("played",0))],169,66,210,20,14,Color("#c1c6d0"))
+	var record:=_hero_label(art,"%s  ·  %d матч."%[win,int(p.get("played",0))],177,65,210,20,14,Color("#bdc6d4"))
+	record.anchor_right=1.0
+	record.offset_right=-121
 	var hit:=Button.new()
 	hit.name="SeasonPodium_%d"%rank
 	hit.tooltip_text="Сравнить: %s"%str(p.get("name","—"))
@@ -338,7 +339,7 @@ func _hero_card(parent: Control,p: Dictionary) -> void:
 
 func _personal_card(parent: Control) -> void:
 	var p:Dictionary=season.get("personal",{})
-	var art:=D.HeroArt.new(ORANGE, 16, 0.67)
+	var art:=D.HeroArt.new(ORANGE, 16, 0.58)
 	art.custom_minimum_size=Vector2(360,HERO_HEIGHT)
 	art.size_flags_horizontal=Control.SIZE_FILL
 	parent.add_child(art)
@@ -365,8 +366,9 @@ func _personal_card(parent: Control) -> void:
 	rail_jump.pressed.connect(jump_to_me)
 	_place(art,rail_jump,14,3,155,24,true)
 	_hero_photo(art,p,17,26,30)
-	_hero_label(art,"#%s"%rank if rank>0 else "—",55,24,85,32,23,INK,true)
-	var nick:=_hero_label(art,str(p.get("name","—")),139,29,85,24,15,MUTED,true)
+	var position_label:=_hero_label(art,"#%s"%rank if rank>0 else "—",55,24,85,32,23,INK,true)
+	var nick_x := 65 + position_label.get_theme_font("font").get_string_size(position_label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,23).x
+	var nick:=_hero_label(art,str(p.get("name","—")),nick_x,29,85,24,15,INK,true)
 	nick.anchor_right=1.0
 	nick.offset_right=-117
 	_hero_label(art,"%d ELO"%elo,16,26,102,29,20,INK,true,true)
@@ -425,7 +427,7 @@ func comparison_line(parent: Control, p: Dictionary, own: Dictionary, key: Strin
 	_compare_value(head,diff,tint,75,true)
 	var values:=hbox(group,8)
 	txt(values,metric_text(p,key,fmt),22,INK,64,true)
-	txt(values,"/ "+metric_text(own,key,fmt),15,MUTED)
+	txt(values,"/ "+metric_text(own,key,fmt),15,MUTED,66)
 	if p.get(key)!=null and own.get(key)!=null:
 		var pair := vbox(values, 4)
 		pair.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -438,7 +440,7 @@ func comparison_line(parent: Control, p: Dictionary, own: Dictionary, key: Strin
 			track.value=float(entry[key])
 			track.custom_minimum_size.y=5
 			track.add_theme_stylebox_override("background",skin(EDGE,Color.TRANSPARENT,2,0))
-			var ink := tint if pair.get_child_count()==0 else MUTED
+			var ink := Color("#c4d2e7") if pair.get_child_count()==0 else Color("#646f82")
 			track.add_theme_stylebox_override("fill",skin(ink,Color.TRANSPARENT,2,0))
 			track.tooltip_text="%s · %s"%[str(entry.get("name","—")),metric_text(entry,key,fmt)]
 			pair.add_child(track)
@@ -449,31 +451,34 @@ func update_inspector() -> void:
 	for child in inspector.get_children():
 		inspector.remove_child(child)
 		child.queue_free()
+	for child in player_banner.get_children():
+		player_banner.remove_child(child)
+		child.queue_free()
 	var p := selected_row
+	player_banner.visible=not p.is_empty()
 	if p.is_empty():
-		inspector_rank.text=""
-		txt(inspector, "Участников пока нет" if rows.is_empty() else "Выбери игрока в таблице", 14, MUTED)
+		txt(inspector, "Участников пока нет" if rows.is_empty() else "Выбери игрока в таблице", 16, MUTED)
 		return
 	var rank:=int(p.get("rank",0))
-	inspector_rank.text="№ %d"%rank
-	inspector_rank.add_theme_color_override("font_color",medal(rank))
-	var head := D.HeroArt.new(medal(rank) if rank<=3 else D.BLUE, 205, 0.7)
-	head.custom_minimum_size.y=110
-	inspector.add_child(head)
-	_hero_photo(head,p,0,0,110,true)
-	var name := _hero_label(head, str(p.get("name","—")), 15, 15, 180, 39, 27, INK, true)
+	var accent:=medal(rank) if rank<=3 else D.BLUE
+	var head := D.HeroArt.new(accent, 78, 0.87, true)
+	player_banner.add_child(head)
+	head.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hero_photo(head,p,0,0,146,true)
+	_hero_label(head, "№ %d  /  СЕЗОН %d"%[rank, int(season.get("number",1))],18,15,173,21,14,accent,true)
+	var name := _hero_label(head, str(p.get("name","—")), 17, 40, 180, 47, 32, INK, true)
 	name.anchor_right=1.0
-	name.offset_right=-108
+	name.offset_right=-133
 	var factory:Callable=season.get("level_factory",Callable())
 	var lvl:int=factory.call(int(p.elo)) if factory.is_valid() else level(int(p.elo))
 	var identity:=HBoxContainer.new()
 	identity.add_theme_constant_override("separation",6)
-	_place(head, identity, 14, 58, 197, 30)
-	badge(identity,int(p.elo),28)
-	txt(identity, "LVL %d"%lvl, 14, INK, 0, true)
-	txt(identity, " ·  "+str(p.get("role","—")), 13, MUTED, 0, true)
+	_place(head, identity, 16, 94, 195, 32)
+	badge(identity,int(p.elo),30)
+	txt(identity, "LVL %d"%lvl, 15, INK, 0, true)
+	txt(identity, " ·  "+str(p.get("role","—")).capitalize(), 15, MUTED)
 	var elo_row:=hbox(inspector,5)
-	txt(elo_row,str(p.get("elo",0)),33,INK,0,true)
+	txt(elo_row,str(p.get("elo",0)),33,INK,0,true).add_theme_font_override("font",D.DISPLAY)
 	txt(elo_row,"ELO",13,MUTED,0,true)
 	flex(elo_row)
 	var gain:=int(p.get("gain",0))
@@ -501,7 +506,7 @@ func update_inspector() -> void:
 	var compare:=hbox(inspector,8)
 	compare.add_child(D.Mark.new("chart", ORANGE, 17))
 	var own:Dictionary=season.get("personal",{})
-	var compare_title:=txt(compare,"СРАВНЕНИЕ С "+str(own.get("name","ТОБОЙ")).to_upper(),14,MUTED,0,true)
+	var compare_title:=txt(compare,"Сравнение с "+str(own.get("name","тобой")),16,INK,0,true)
 	compare_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	compare_title.clip_text=true
 	compare_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -510,7 +515,7 @@ func update_inspector() -> void:
 	comparison_line(inspector,p,own,"adr","ADR","%.1f")
 	comparison_line(inspector,p,own,"avg_kills","Сред. убийств","%.1f")
 	comparison_line(inspector,p,own,"kdr","KDR","%.2f")
-	txt(inspector,"Данные: %d / %d матчей"%[int(p.get("sample",0)),int(p.get("played",0))],14,MUTED)
+	txt(inspector,"Учтено матчей  ·  %d из %d"%[int(p.get("sample",0)),int(p.get("played",0))],14,MUTED)
 	if own.is_empty(): txt(inspector,"Для сравнения нужна твоя статистика за сезон.",12,MUTED).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	var profile_factory:Callable=season.get("profile_factory",Callable())
 	if profile_factory.is_valid():
@@ -532,16 +537,20 @@ func update_inspector() -> void:
 		btn(inspector,"Открыть профиль  →",func():pass,true).disabled=true
 
 func _rank(parent: Control, rank: int, width: int) -> void:
-	var cell:=txt(parent, str(rank), 15, medal(rank), width)
+	var cell:=txt(parent, str(rank), 16 if rank<=3 else 15, medal(rank), width,rank<=3)
 	cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	if rank<=3:
-		cell.add_theme_font_override("font", D.NUMERAL)
-		cell.add_theme_font_size_override("font_size", 21)
-		cell.text="%02d"%rank
+		cell.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var backing:=skin(Color(medal(rank),0.14),Color.TRANSPARENT,5,0)
+		backing.expand_margin_left=-12
+		backing.expand_margin_right=-12
+		backing.expand_margin_top=2
+		backing.expand_margin_bottom=2
+		cell.add_theme_stylebox_override("normal",backing)
 
 func _row_style(selected: bool, own: bool, alternate: bool) -> StyleBoxFlat:
-	var fill:=Color("#1c3043") if own else Color("#1c1f26") if alternate else SURFACE
-	if selected: fill=Color("#392921")
+	var fill:=Color("#1c3043") if own else Color("#191d24") if alternate else SURFACE
+	if selected: fill=Color("#36271f")
 	var result:=D.skin(fill,Color.TRANSPARENT,4,6)
 	if selected or own:
 		result.border_width_left=3
@@ -725,18 +734,20 @@ func configure(data: Array, context: Dictionary) -> void:
 	rail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	split.add_child(rail_scroll)
 	var rail := vbox(rail_scroll,10)
-	var focus_card:=card(rail,7)
-	(focus_card.get_parent() as Control).custom_minimum_size.y=474
-	var focus_head:=hbox(focus_card,8)
-	focus_head.add_child(D.Mark.new("people", MUTED, 19))
-	txt(focus_head,"Профиль игрока",17,INK,0,true)
-	flex(focus_head)
-	inspector_rank=txt(focus_head,"",15,GOLD,0,true)
-	close_inspector=btn(focus_head,"‹ К таблице",func():
+	close_inspector=btn(rail,"‹ К таблице",func():
 		narrow_inspect=false
 		adapt())
 	close_inspector.visible=false
-	inspector=vbox(focus_card,8)
+	var focus_card := vbox(D.frame(rail,SURFACE,0,0),0)
+	player_banner = Control.new()
+	player_banner.custom_minimum_size.y=146
+	focus_card.add_child(player_banner)
+	var content := MarginContainer.new()
+	for side in ["left","right","bottom"]:
+		content.add_theme_constant_override("margin_"+side,16)
+	content.add_theme_constant_override("margin_top",6)
+	focus_card.add_child(content)
+	inspector=vbox(content,8)
 	if not rows.is_empty():
 		selected_row=rows[0]
 		var previous_id:=str(saved.get("selected_id",""))
@@ -883,7 +894,11 @@ func render_page() -> void:
 		var own := bool(p.get("active",p.get("own",false)))
 		var rank := int(p.rank)
 		var selected := str(p.id) == selected_id
-		frame.add_theme_stylebox_override("panel", _row_style(selected, own, i%2 == 0))
+		var row_style := _row_style(selected, own, i%2 == 0)
+		frame.add_theme_stylebox_override("panel",row_style)
+		var base_color := row_style.bg_color
+		frame.mouse_entered.connect(func(): row_style.bg_color=base_color.lightened(0.055))
+		frame.mouse_exited.connect(func(): row_style.bg_color=base_color)
 		frame.name="SeasonRank_%d"%rank
 		frame.custom_minimum_size.y = 30
 		body.add_child(frame)
@@ -920,7 +935,15 @@ func render_page() -> void:
 		name.add_theme_color_override("font_color",D.BLUE if own else INK)
 		r.add_child(name)
 		var role := str(p.get("role","—"))
-		txt(r,role.capitalize(),15,MUTED)
+		var role_cell := hbox(r,7)
+		if role!="—":
+			role_cell.add_child(D.Mark.new(role,p.get("role_color",MUTED),17))
+		var role_label := txt(role_cell,role.capitalize(),15,Color("#bcc3ce"))
+		role_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		role_label.clip_text=true
+		role_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		role_label.tooltip_text=role_label.text
+		role_label.mouse_filter=Control.MOUSE_FILTER_PASS
 		var rank_box := hbox(r,0)
 		rank_box.size_flags_horizontal=Control.SIZE_FILL
 		rank_box.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -965,7 +988,8 @@ func render_page() -> void:
 			cell.custom_minimum_size.x = float(COLUMNS[column][1])
 			weight_column(cell,key)
 			if cell is Label:
-				cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT if key=="role" else HORIZONTAL_ALIGNMENT_CENTER
+				cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+				cell.add_theme_font_override("font",bold_numbers if cell.get_theme_font("font")==D.BOLD else body_numbers)
 				cell.clip_text=true
 				cell.mouse_filter=Control.MOUSE_FILTER_PASS
 				if cell.tooltip_text.is_empty(): cell.tooltip_text=cell.text

@@ -18,6 +18,13 @@ func _fragments() -> void:
 	assert(var_to_bytes(Save.Codec._parse_owned(bytes))==var_to_bytes(stock))
 	if ClassDB.class_exists(Native.CORE) and ClassDB.class_has_method(Native.CORE,Native.JSON_METHOD):
 		assert(var_to_bytes(Native.try_json(bytes))==var_to_bytes(stock))
+		# Distinct spellings, collisions and signed zero must all retain
+		# the exact bits produced by this version of the engine.
+		var values:=PackedStringArray()
+		for i in 4096:
+			values.append("%d.123456789012345,0.125,-0.00,1.25e-1,0.00"%i)
+		var decimals:=('{"n":['+",".join(values)+']}').to_utf8_buffer()
+		assert(var_to_bytes(Native.try_json(decimals))==var_to_bytes(Save.Codec._parse_fragment(decimals)))
 		var invalid:=bytes.slice(0,bytes.size()-1)
 		assert(Native.try_json(invalid).is_empty())
 		for bad in ['{"k":true,"k":null}', '{"k":[1,]}', '{"k":01}', '{"k":1.}', '{"k":"\\uD83C\\uDFAE"}', '{"k":1}x']:

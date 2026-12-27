@@ -1,6 +1,7 @@
 extends "res://launcher.gd"
 var opened: Array[String] = []
 var launched: Array[String] = []
+var last_resume:=false
 func _release_base() -> String:
 	return OS.get_environment("NR_TEST_BASE")
 func _open_external(path: String) -> int:
@@ -10,6 +11,7 @@ func _launch_task(manifest: Dictionary, _direct: bool) -> Callable:
 	# Run the real verification worker without creating a Windows supervisor.
 	return super._launch_task(manifest,true)
 func _start_game(prepared: Dictionary) -> int:
+	last_resume=prepared.get("resume",false)
 	launched.append(prepared["path"])
 	return -1
 

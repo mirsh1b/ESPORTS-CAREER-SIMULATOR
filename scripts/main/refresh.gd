@@ -24,7 +24,7 @@ func _live_page_interval() -> int:
 		"PRO_STATS": return 1440
 		"SCENE","CLUBS": return 60
 		"LADDER","FACEIT_MONTHLY","FACEIT_SEASON","STATS": return 60
-		"TRAINING","CALENDAR","SCRIMS","CAREER","MARKET","SKIN_MARKET","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
+		"TRAINING","CALENDAR","SCRIMS","CAREER","MARKET","SKIN_MARKET","CASE_RUSH","TOURNAMENTS","ROSTER","AWARDS","NEWS": return 30
 		_: return 0
 
 func _live_page_stamp() -> int:
@@ -109,8 +109,8 @@ func _flush_live_page_refresh() -> bool:
 	var scroll_y := scene.page_scroll.scroll_vertical if is_instance_valid(scene.page_scroll) else 0
 	var handled := false
 	match scene.active_page:
-		"LIVE": handled=State.LiveCenter.refresh(scene)
-		"AIM": handled=State.AimUI.refresh_cups(scene)
+		"LIVE": handled=State.Views.LiveCenter.refresh(scene)
+		"AIM": handled=State.Views.AimUI.refresh_cups(scene)
 		"OVERVIEW": handled=true
 		"TRAINING": handled=int(scene.get_meta("training_clock_revision",-1))==scene._training_clock_revision()
 		"CALENDAR": handled=int(scene.get_meta("calendar_clock_revision",-1))==scene._calendar_clock_revision()
@@ -128,9 +128,9 @@ func _flush_live_page_refresh() -> bool:
 			State.PlayerMail.sync(scene.career)
 			handled=int(scene.get_meta("mail_clock_revision",-1))==scene._mail_clock_revision()
 		"CYBERSHOKE":
-			if scene.dm_tab=="RECORDS": handled=State.DMUI.refresh_records(scene)
-		"SKIN_MARKET":
-			var site := scene.page_container.find_child("SkinMarketPage",true,false)
+			if scene.dm_tab=="RECORDS": handled=State.Views.DMUI.refresh_records(scene)
+		"SKIN_MARKET","CASE_RUSH":
+			var site := scene.page_container.find_child("CaseRushPage" if scene.active_page=="CASE_RUSH" else "SkinMarketPage",true,false)
 			if is_instance_valid(site):
 				site.call("refresh_from_clock")
 				handled=true
@@ -140,7 +140,7 @@ func _flush_live_page_refresh() -> bool:
 				site.call("refresh_from_clock")
 				handled=true
 		"SOCIAL":
-			if scene.faceit_workspace and scene.social_tab in ["FRIENDS","MESSAGES"] and State.FaceitAccounts.signed_in(scene.career): handled=State.FaceitUI.refresh_contacts(scene)
+			if scene.faceit_workspace and scene.social_tab in ["FRIENDS","MESSAGES"] and State.FaceitAccounts.signed_in(scene.career): handled=State.Views.FaceitUI.refresh_contacts(scene)
 	if not handled:
 		scene.live_page_refreshing=true
 		scene._show_page(scene.active_page)

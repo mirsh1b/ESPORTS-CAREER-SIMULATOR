@@ -12,7 +12,7 @@ func _build_menu() -> void:
 	scene.shell_topbar.hide()
 	scene.page_container.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scene.page_container.get_parent().size_flags_vertical=Control.SIZE_EXPAND_FILL
-	var view := State.CareerSettings.new()
+	var view: Control = State.Views.CareerSettings.new()
 	view.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scene.page_container.add_child(view)
 	view.open(scene)
@@ -78,9 +78,9 @@ func _save_faceit_social(declined_id: String = "") -> void:
 		scene._prune_guest_party()
 		declined_id=""
 	var saved: bool = SaveManager.stage_career(scene.career)
-	if saved and not declined_id.is_empty() and State.FaceitUI.refresh_declined_request(scene,declined_id):
+	if saved and not declined_id.is_empty() and State.Views.FaceitUI.refresh_declined_request(scene,declined_id):
 		if is_instance_valid(scene.browser_shell): scene.browser_shell.refresh_status()
-	elif not State.AimUI.refresh_cups(scene): scene._show_page(scene.active_page)
+	elif not State.Views.AimUI.refresh_cups(scene): scene._show_page(scene.active_page)
 	if not saved:
 		scene.page_container.add_child(scene._label("Не удалось сохранить изменения общения. Пока они только в памяти.", 12, State.RED, true))
 

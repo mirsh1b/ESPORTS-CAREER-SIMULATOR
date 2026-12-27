@@ -7,9 +7,8 @@ const FaceitWorld = preload("res://scripts/faceit_world.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
-const FaceitUI = preload("res://scripts/faceit_ui.gd")
 const AIM_WARMUP_SECONDS := 3.2
 const AIM_ROUND_SECONDS := 0.86
 const AIM_BREAK_SECONDS := 2.4
@@ -137,7 +136,7 @@ func open_duel_offers() -> void:
 
 
 func build_duel_challenges(parent: Control) -> void:
-	FaceitUI.duel_challenges(ui,parent)
+	Views.FaceitUI.duel_challenges(ui,parent)
 
 
 func respond_duel_offer(id: String,accept: bool) -> void:
@@ -147,7 +146,7 @@ func respond_duel_offer(id: String,accept: bool) -> void:
 	if not accept:
 		if FaceitRules.decline_duel_offer(ui.career,id): ui._save_faceit_social()
 		return
-	var reason := FaceitUI.duel_block_reason(ui,id)
+	var reason: String = Views.FaceitUI.duel_block_reason(ui,id)
 	if not reason.is_empty():
 		ui.aim_notice=reason
 		ui._show_page(ui.active_page)
@@ -268,16 +267,16 @@ func play(cup: bool = false,challenge_id: String = "",money: bool = false,ranked
 	ui.aim_live_session["elapsed_minutes"] = elapsed_minutes
 	ui.aim_live_session["phase"] = "LIVE"
 	ui.activity_progress = roundi(100.0*float(elapsed_minutes)/float(reserve_duration))
-	AimUI.refresh_live_duel(ui)
+	Views.AimUI.refresh_live_duel(ui)
 	ui._refresh_clock()
 	for round_index in range(25):
 		if round_index==12:
 			ui.aim_live_session["phase"] = "HALFTIME"
-			AimUI.refresh_live_duel(ui)
+			Views.AimUI.refresh_live_duel(ui)
 			await wait_aim_live(AIM_BREAK_SECONDS)
 			ui.aim_live_session["phase"] = "LIVE"
 		ui.aim_live_session["current_round"] = round_index+1
-		AimUI.refresh_live_duel(ui)
+		Views.AimUI.refresh_live_duel(ui)
 		var winner := Aim.play_duel_round(session)
 		if winner<0: break
 		var player_winner := winner if raw_a=="you" else 1-winner
@@ -294,20 +293,20 @@ func play(cup: bool = false,challenge_id: String = "",money: bool = false,ranked
 			visual_event["killer"] = player_name if player_winner==0 else opponent_name
 			visual_event["victim"] = opponent_name if player_winner==0 else player_name
 			ui.aim_live_session["last_event"] = visual_event
-		AimUI.refresh_live_duel(ui)
+		Views.AimUI.refresh_live_duel(ui)
 		await wait_aim_live(AIM_ROUND_SECONDS)
 		await ui._advance_clock(Calendar.AIM_ROUND_MINUTES,true,[],true,false)
 		elapsed_minutes = Calendar.aim_duration(rounds.size())
 		ui.aim_live_session["elapsed_minutes"] = elapsed_minutes
 		ui.activity_progress = roundi(100.0*float(elapsed_minutes)/float(reserve_duration))
 		if Aim.duel_finished(session): break
-		AimUI.refresh_live_duel(ui)
+		Views.AimUI.refresh_live_duel(ui)
 		ui._refresh_clock()
 	var raw_result: Dictionary = Aim.duel_result(session)
 	var actual_rounds: Array = session.get("rounds",[])
 	var actual_duration := Calendar.aim_duration(actual_rounds.size())
 	if raw_result.is_empty():
-		AimUI.refresh_live_duel(ui)
+		Views.AimUI.refresh_live_duel(ui)
 		ui._refresh_clock()
 		ui.aim_notice = "Матч не удалось завершить корректно. Рейтинг и статистика не изменены."
 	else:
@@ -316,9 +315,9 @@ func play(cup: bool = false,challenge_id: String = "",money: bool = false,ranked
 		ui.aim_live_session["elapsed_minutes"] = actual_duration
 		ui.aim_live_session["duration_minutes"] = actual_duration
 		ui.activity_progress = 100
-		AimUI.refresh_live_duel(ui)
+		Views.AimUI.refresh_live_duel(ui)
 		ui._refresh_clock()
-		if not cup and ui.active_page=="AIM": AimUI.warm_history_portraits(ui,opponent_id)
+		if not cup and ui.active_page=="AIM": Views.AimUI.warm_history_portraits(ui,opponent_id)
 		await wait_aim_live(AIM_RESULT_SECONDS)
 	var settlement_started := Time.get_ticks_usec()
 	for id in reserve_ids:

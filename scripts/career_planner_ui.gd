@@ -1,7 +1,7 @@
 extends RefCounted
 ## Editor of the persisted plan; the preview below never calls Planner.step.
 const Planner = preload("res://scripts/career_planner.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const CoachGate = preload("res://scripts/calendar_coach_gate.gd")
 const UI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
@@ -341,7 +341,7 @@ static func build(ui, parent: Control, width: float = 900.0) -> void:
 		var choices := Planner.DM.styles(str(Planner.DM.WEAPONS[index]))
 		dm_style.clear()
 		for i in range(choices.size()):
-			dm_style.add_item(DMUI.style_name(ui,str(choices[i])))
+			dm_style.add_item(Views.DMUI.style_name(ui,str(choices[i])))
 			dm_style.set_item_metadata(i,choices[i])
 		dm_style.select(maxi(0,choices.find(current)))
 		dm_style.tooltip_text=dm_style.text

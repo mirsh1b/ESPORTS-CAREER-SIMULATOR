@@ -21,6 +21,7 @@ const PALETTES := {
 	"cybershoke": [DM.BG, DM.SURFACE, DM.TILE, DM.MINT],
 	"messages": [Link.BG, Link.SURFACE, Link.LIFT, Link.ACCENT],
 	"mail": [Color("#181716"), Color("#242220"), Color("#302d2a"), Color("#ff926d")],
+	"case-rush": [Color("#11131c"), Color("#1c202b"), Color("#302532"), Color("#ff904f")],
 	"skins": [Color("#101822"), Color("#1b2838"), Color("#25384a"), Color("#76cfff")],
 	"darknet": [Color("#0e0e14"), Color("#191922"), Color("#22222e"), Color("#ff799c")],
 	"cs-updates": [Updates.BG, Updates.PANEL, Updates.RAISED, Updates.GOLD],

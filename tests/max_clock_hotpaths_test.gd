@@ -6,6 +6,7 @@ const Queue=preload("res://scripts/shared_faceit_queue.gd")
 const Activity=preload("res://scripts/npc_activity.gd")
 const Batch=preload("res://scripts/simulation_batches.gd")
 const DM=preload("res://scripts/cybershoke.gd")
+const Roster=preload("res://scripts/cybershoke/roster.gd")
 
 var failures:=0
 
@@ -135,12 +136,44 @@ func _dm_boundaries() -> void:
 					actual=decision.size()==1 and decision[0]==1
 				check(expected==actual and reference==p,"DM capped draw %d/%d/%d"%[age,high,low])
 
+func _dm_route_order() -> void:
+	if not Batch.world: return
+	# Force full rejected blocks, sparse survivors and wrap-around. Compare
+	# all player mutations and the actual server order with a scalar scan.
+	var players: Array=[]
+	var excluded: Array=[]
+	for i in 540:
+		var id:="npc_%04d"%(i+100)
+		var p:={"id":id,"name":id,"elo":1250,"skill":55.0,"career_life":{}}
+		Activity.Form.ensure(p)
+		Activity.ledger(p)
+		if i<210 or i%7==0: excluded.append(id)
+		players.append(p)
+	var world:={"day":2,"faceit_players":players,"world_seed":"test","clock_faceit_v2":true,
+		"living_world":{"personal_clock_day":2},"npc_generations":{"newcomers":0},
+		"_calendar_checkpoint_inflight":true,"population_schema_v4":true,"catalog_media_removed_v1":true}
+	var index:=Clock.DispatchIndex.new()
+	index.idle_dm=true
+	var admissions:=Batch.receipts[Batch.ADMISSION]+Batch.receipts[Batch.DM_ROUTE]
+	for minute in [825,1140,1395]:
+		var expected:=world.duplicate(true)
+		var enabled:=Batch.enabled
+		Batch.enabled=false
+		await Roster._sync_roster(expected,1440+minute,excluded,true,Clock.DispatchIndex.new(),self)
+		Batch.enabled=enabled
+		await Roster._sync_roster(world,1440+minute,excluded,true,index,self)
+		check(world==expected,"DM wrapped order and state at %d"%minute)
+		excluded.reverse()
+	if Batch.enabled:
+		check(Batch.receipts[Batch.ADMISSION]+Batch.receipts[Batch.DM_ROUTE]>admissions,"DM route packets")
+
 func _run() -> void:
 	Batch.trace=true
 	check(Batch.world==(OS.get_environment("NR_DISABLE_NATIVE")!="1"),"native configuration")
 	_rooms()
 	_dm()
 	_dm_boundaries()
+	await _dm_route_order()
 	for day in [2,5,365]:
 		await _queue(day)
 	if failures==0: print("PASS MAX clock decisions native=",Batch.world)

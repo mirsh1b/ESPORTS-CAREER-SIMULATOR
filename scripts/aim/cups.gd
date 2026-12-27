@@ -3,7 +3,7 @@ extends Node
 const CareerModal = preload("res://scripts/career_modal.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
 
@@ -49,7 +49,7 @@ func pick_cup(id: String) -> void:
 	if ui.match_busy or ui.activity_busy or Aim.sync_cups(ui.career,id).is_empty():
 		return
 	ui.aim_cup_id = id
-	if not AimUI.refresh_cups(ui): ui._show_page("AIM")
+	if not Views.AimUI.refresh_cups(ui): ui._show_page("AIM")
 
 
 func enter_cup() -> void:

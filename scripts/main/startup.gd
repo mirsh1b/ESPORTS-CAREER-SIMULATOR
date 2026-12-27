@@ -116,6 +116,9 @@ func _initialize_startup() -> void:
 	scene.memory_watch=State.MemoryWatch.new()
 	scene.memory_watch.name="RuntimeMemoryWatch"
 	scene.add_child(scene.memory_watch)
+	# Headless runs can still open any site on demand.
+	if DisplayServer.get_name()!="headless":
+		scene.add_child(State.Views.new(),false,Node.INTERNAL_MODE_BACK)
 	scene.autosave_interval_minutes=State.GameSettings.load_settings(scene.settings_path)[State.GameSettings.AUTOSAVE_INTERVAL_KEY]
 	scene.next_autosave_ms=State.GameSettings.autosave_next_after(Time.get_ticks_msec(),scene.autosave_interval_minutes)
 	SaveManager.save_finished.connect(scene._on_save_finished)

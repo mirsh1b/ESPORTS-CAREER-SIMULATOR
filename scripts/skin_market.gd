@@ -6,6 +6,7 @@ const Data = preload("res://scripts/game_data.gd")
 const Peer = preload("res://scripts/skin_peer_market.gd")
 const Traits = preload("res://scripts/skin_personality.gd")
 const History = preload("res://scripts/skin_market_history.gd")
+const NpcCases = preload("res://scripts/skins/npc_cases.gd")
 const Cases = preload("res://scripts/skin_cases.gd")
 const DMMembership = preload("res://scripts/dm_membership.gd")
 const DMCoach = preload("res://scripts/dm_career.gd")
@@ -307,7 +308,26 @@ static func bootstrap(c: Dictionary,day: int = -1) -> void:
 		if p is Dictionary and not str(p.get("id","")).is_empty() and not p.has("retired_day"):
 			_seed(c,s,p,today)
 
-static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: int,listing_index: Dictionary) -> void:
+static func _visit_cases(s: Dictionary,p: Dictionary,f: Dictionary,day: int,prices: Array[int]) -> bool:
+	var owner := str(p["id"])
+	var rng := _rng("cases:"+owner,day)
+	var drops := NpcCases.visit(s,f,p,day,prices,rng)
+	if drops.is_empty():
+		# A sale must clear before an NPC at their collection goal can add more.
+		if f.ids.size()>=int(f.collection_goal) and not s.listings.has(owner):
+			Peer.publish(s,p,f,day,rng,true)
+		return false
+	for drop in drops:
+		var id := str(drop.id)
+		if bool(drop["duplicate"]) or not NpcCases.unwanted(id,f,p,rng): continue
+		if not s.listings.has(owner):
+			s.listings[owner]={"owner":owner,"name":str(p.get("name",owner)),"id":id,"source":"case","markup":rng.randi_range(100,108),"created":day,"expires":day+rng.randi_range(5,10)}
+		else:
+			_npc_sell(s,f,id,day,owner)
+	if f.ids.has(f.wish): _wish(s,p,f,rng,day)
+	return true
+
+static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: int,listing_index: Dictionary,case_prices: Array[int]) -> void:
 	var elapsed := day-int(f["last_day"])
 	if elapsed<=0: return
 	var owner := str(p["id"])
@@ -341,8 +361,12 @@ static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: i
 	# Do not call DM.sync or spend money while rendering a page.
 	DMMembership.consider(p,f,day,reserve,_club_tier(c,str(p.get("career_life",{}).get("club","")))==2)
 	DMCoach.consider(c,p,f,day,reserve)
-	# Most daily updates stop here. Only ~1/7 of NPCs evaluate purchases per day.
-	if day<int(f["next_day"]): return
+	# Case visits have their own schedule and random stream. On a shopping day,
+	# emergency sales and planned living expenses still take priority.
+	var visit := NpcCases.due(f,owner,day,wage_delta,prize_delta)
+	if day<int(f["next_day"]):
+		if visit: _visit_cases(s,p,f,day,case_prices)
+		return
 	var rng := _rng(owner,day)
 	f["next_day"] = day+5+rng.randi_range(0,4)
 	Traits.evolve(p,f,rng,day)
@@ -372,22 +396,13 @@ static func _tick(c: Dictionary,s: Dictionary,p: Dictionary,f: Dictionary,day: i
 	if not Catalog.is_marketable(wish) or day>=int(f["wish_until"]) or f["ids"].has(wish):
 		_wish(s,p,f,rng,day)
 		wish = str(f["wish"])
+	if visit and _visit_cases(s,p,f,day,case_prices): return
 	# A player wants a loadout, not every skin in existence. A full collection
 	# rotates through a listing before adding another item; legacy holdings stay.
 	var goal := int(f.get("collection_goal",10))
 	if f["ids"].size()>=goal:
 		if not s["listings"].has(owner) and (f["ids"].size()>goal or rng.randf()<0.22):
 			Peer.publish(s,p,f,day,rng,true)
-		return
-	# Rare discretionary case opening, only after expenses and reserves.
-	var drop := Cases.maybe_open(s,f,p,day,rng)
-	if not drop.is_empty():
-		var id := str(drop["id"])
-		if Catalog.is_marketable(id) and not bool(drop["duplicate"]) and id!=wish and rng.randf()<0.45:
-			if not s["listings"].has(owner):
-				s["listings"][owner]={"owner":owner,"name":str(p.get("name",owner)),"id":id,"source":"case","markup":rng.randi_range(100,108),"created":day,"expires":day+rng.randi_range(10,21)}
-			elif rng.randf()<0.4: _npc_sell(s,f,id,day,owner)
-		if f["ids"].has(wish): _wish(s,p,f,rng,day)
 		return
 	var probability := float(Traits.SPEND.get(f["style"],0.38))
 	var free_cash := maxi(0,int(f["balance"])-reserve)
@@ -422,6 +437,7 @@ static func advance(c: Dictionary,day: int,tree: SceneTree = null) -> void:
 			active[str(p["id"])] = p
 	var listing_index := Peer.index(s,active,day,func(market,finance,key,today,owner): return _npc_sell(market,finance,key,today,owner))
 	var finances: Array = []
+	var case_prices: Array[int]=[]
 	var slice_started := Time.get_ticks_usec()
 	for owner in active:
 		if tree != null and Time.get_ticks_usec()-slice_started >= 4000:
@@ -430,7 +446,7 @@ static func advance(c: Dictionary,day: int,tree: SceneTree = null) -> void:
 		var p: Dictionary = active[owner]
 		var f := _seed(c,s,p,day-1)
 		finances.append(f)
-		_tick(c,s,p,f,day,listing_index)
+		_tick(c,s,p,f,day,listing_index,case_prices)
 		if day>=int(f["listing_day"]):
 			# No random object or catalogue lookup for empty/already-listed sellers.
 			if f["ids"].is_empty() or s["listings"].has(owner):

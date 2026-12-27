@@ -51,7 +51,7 @@ func _ready() -> void:
 	outer.add_child(nav)
 	outer.move_child(nav,1)
 	nav.setup(active_page,func(_key):pass)
-	TournamentUI.hub(self,sample,{"event":cup})
+	Views.TournamentUI.hub(self,sample,{"event":cup})
 	outer.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	var shield:=Control.new()
 	add_child(shield)

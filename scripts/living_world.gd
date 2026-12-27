@@ -208,7 +208,9 @@ static func daily(c: Dictionary, day: int, excluded: Array = [], tree: SceneTree
 			await tree.process_frame
 			slice_started = Time.get_ticks_usec()
 		# Stagger archival work across days. No RNG or simulation inputs.
-		if (day+hash(p.get("id","")))%64==0: Attributes.NpcPages.roll_profile(p)
+		var archive_slot:=day+hash(p.get("id",""))
+		if archive_slot%Attributes.NpcPages.GROWTH_INTERVAL==0:
+			Attributes.NpcPages.roll_profile(p,archive_slot%Attributes.NpcPages.FORM_INTERVAL==0)
 		# LifePhase.update (clocked) or npc_sleep (background) initializes
 		# condition before it is consumed below; avoid a redundant full history
 		# validation here; reuse the condition dictionary returned by the

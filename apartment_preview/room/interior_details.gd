@@ -2,8 +2,10 @@ extends "res://apartment_preview/room/kit.gd"
 ## All fixed decorations share a batch per finish. Coordinates are local to
 ## the room, independent of the desk/chair transforms used for hand contacts.
 var tier:StringName
+var mono:=false
 
 func populate() -> void:
+	mono=preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk")==2
 	match tier:
 		&"starter": _postcards()
 		&"middle": _arch()
@@ -22,7 +24,7 @@ func _wash(at:Vector3, tint:Color, energy:float, reach:float) -> void:
 func _postcards() -> void:
 	push(Vector3(.026,0,1.98),Basis(UP,PI*.5))
 	var cord:=PackedVector3Array()
-	for i in 61:
+	for i in (31 if mono else 61):
 		var t:=i/60.
 		var at:=Vector3(-1.61+3.16*t,2.302-.28*absf(sin(t*TAU)),.031)
 		cord.append(at)
@@ -36,7 +38,7 @@ func _postcards() -> void:
 			box(UP*.082+FRONT*.006,Vector3(.013,.042,.011),"walnut",Color("fae3c2"),.002)
 			pop()
 	tube(cord,.002,"rubber",Color("453831"),6)
-	for x in [-.82,.78]: _wash(Vector3(x,2.012,.156),Color("ffb564"),.32,1.06)
+	for x in ([-.82] if mono else [-.82,.78]): _wash(Vector3(x,2.012,.156),Color("ffb564"),.32,1.06)
 	pop()
 	# A battered analog wall clock to the right of the window.
 	push(Vector3(3.296,1.81,.035))
@@ -53,6 +55,33 @@ func _postcards() -> void:
 	pop()
 
 func _arch() -> void:
+	if not mono:_arch_wall()
+	# Spun copper pendant over the open shelving.
+	push(Vector3(2.612,0,1.41))
+	cylinder(UP*2.59,UP*1.951,.005,"rubber",Color("222c32"))
+	lathe(UP*1.91,[Vector2(.201,0),Vector2(.204,.009),Vector2(.155,.052),Vector2(.084,.083),
+		Vector2(.043,.112),Vector2(.032,.15),Vector2(.005,.15)],"metal",Color("ce8352"),40)
+	ellipsoid(UP*1.914,Vector3(.143,.046,.143),"bulb")
+	_wash(UP*1.85,Color("ffd19b"),.55,1.28)
+	pop()
+
+func _studio() -> void:
+	if not mono:_studio_wall()
+	push(Vector3(.056,0,1.11),Basis(UP,PI*.5))
+	# Triptych of shallow metallic sound-wave reliefs on the slatted wall.
+	for i in 3:
+		push(Vector3((i-1)*.541,1.75,0))
+		box(Vector3.ZERO,Vector3(.481,.86,.021),"metal",Color("b29970"),.008)
+		box(FRONT*.012,Vector3(.461,.836,.012),"rubber",Color("202534"),.004)
+		for j in 21:
+			var t:=i*21+j
+			var h:=.06+.55*pow(absf(sin(t*.169)*cos(t*.42)),.67)
+			box(Vector3(-.20+j*.02,0,.024),Vector3(.011,h,.012),"metal",Color("edc282"),.003)
+		pop()
+	_wash(Vector3(0,2.224,.25),Color("ffc17b"),.61,1.39)
+	pop()
+
+func _arch_wall() -> void:
 	# Two-tone acoustic felt and a brass-edged relief over the oak desk.
 	push(Vector3(.887,0,.137))
 	box(UP*1.632,Vector3(1.472,1.86,.009),"paper",Color("315859"),.004)
@@ -72,16 +101,8 @@ func _arch() -> void:
 	pop()
 	_wash(Vector3(.19,1.971,.412),Color("ffe0ac"),.49,1.22)
 	pop()
-	# Spun copper pendant over the open shelving.
-	push(Vector3(2.612,0,1.41))
-	cylinder(UP*2.59,UP*1.951,.005,"rubber",Color("222c32"))
-	lathe(UP*1.91,[Vector2(.201,0),Vector2(.204,.009),Vector2(.155,.052),Vector2(.084,.083),
-		Vector2(.043,.112),Vector2(.032,.15),Vector2(.005,.15)],"metal",Color("ce8352"),40)
-	ellipsoid(UP*1.914,Vector3(.143,.046,.143),"bulb")
-	_wash(UP*1.85,Color("ffd19b"),.55,1.28)
-	pop()
 
-func _studio() -> void:
+func _studio_wall() -> void:
 	push(Vector3(.051,0,3.12),Basis(UP,PI*.5))
 	box(UP*1.618,Vector3(1.637,1.757,.014),"rubber",Color("172331"),.006)
 	# Staggered padded panels and a recessed double-chevron light.
@@ -101,17 +122,4 @@ func _studio() -> void:
 		box(Vector3(0,y-.012,.067),Vector3(1.574,.009,.006),"ice_strip")
 	_wash(Vector3(-.34,1.85,.268),Color("50ddff"),.82,1.38)
 	_wash(Vector3(.28,1.87,.238),Color("ffac60"),.65,1.17)
-	pop()
-	push(Vector3(.056,0,1.11),Basis(UP,PI*.5))
-	# Triptych of shallow metallic sound-wave reliefs on the slatted wall.
-	for i in 3:
-		push(Vector3((i-1)*.541,1.75,0))
-		box(Vector3.ZERO,Vector3(.481,.86,.021),"metal",Color("b29970"),.008)
-		box(FRONT*.012,Vector3(.461,.836,.012),"rubber",Color("202534"),.004)
-		for j in 21:
-			var t:=i*21+j
-			var h:=.06+.55*pow(absf(sin(t*.169)*cos(t*.42)),.67)
-			box(Vector3(-.20+j*.02,0,.024),Vector3(.011,h,.012),"metal",Color("edc282"),.003)
-		pop()
-	_wash(Vector3(0,2.224,.25),Color("ffc17b"),.61,1.39)
 	pop()

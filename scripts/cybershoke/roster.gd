@@ -319,7 +319,9 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 			var pending: Array=[]
 			var packet:=PackedFloat64Array()
 			var grouped: bool=indexed and indexed_busy and tree!=null and not camp_hour and not try_prefilter and SimBatch.world and (scheduled.size()==population or decisions.size()==route.size()) and OS.get_environment("NR_DM_BATCH_INTEREST")!="0"
-			for j in range(route.size()+camp_count):
+			var route_end:=route.size()+camp_count
+			var cursor:=0
+			while cursor<route_end:
 				if rows.size()>=fill_target:
 					break
 				if tree!=null and Time.get_ticks_usec()-slice_start>=ROSTER_SLICE_US:
@@ -334,11 +336,13 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				# chance at the same wrapped slot and re-read mutable state.
 				var slot := -1
 				var admission:=-1
+				var j:=cursor
+				cursor+=1
 				if j>=camp_count:
 					if route_cursor==route.size(): route_cursor=0
 					if filter_route and j>=last:
 						first=j
-						last=mini(j+64,route.size()+camp_count)
+						last=mini(j+64,route_end)
 						next=1
 						var request: Array=[SimBatch.ADMISSION,route,route_cursor,last-j,day,bucket,NPC_DM_LIMIT,int(rows.size()>=public_limit),used,already_here,busy_index,paid_accounts]
 						if SimBatch.world and SimBatch.updates and pending_sleep is Dictionary:
@@ -347,20 +351,44 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						if request.size()==14 and SimBatch.clock_batches and presence!=null and not presence.guards.is_empty():
 							request[0]=SimBatch.DM_ROUTE
 							request.append(presence.guards)
-							if not camp_hour and not Activity.tiers.is_empty(): request.append(Activity.tiers)
+							# The compact scan may skip a presence query only if
+							# the live plan already has its member index.
+							if not Activity.tiers.is_empty() and Activity.commitment_probe_readonly(c,day):
+								request.append(Activity.tiers)
+								request.append(camp_maps)
 						accepted=SimBatch.run(players,request)
+						if accepted.is_empty() and request.size()==17:
+							# Older payloads lack the per-person camp override.
+							request.resize(15 if camp_hour else 16)
+							accepted=SimBatch.run(players,request)
 						if accepted.is_empty() and request[0]==SimBatch.DM_ROUTE:
 							request.resize(14)
 							request[0]=SimBatch.ADMISSION
 							accepted=SimBatch.run(players,request)
 						if accepted.is_empty(): filter_route=false
+					if filter_route:
+						# Native offsets are ordered within one block. Walk only
+						# survivors, keeping the wrapped draw index in sync. A
+						# frame yield above invalidates the entire unread suffix.
+						var code:=int(accepted[next]) if next<accepted.size() else -1
+						var target_index:=first+(code&127) if code>=0 else last
+						if target_index>j:
+							route_cursor+=target_index-j
+							if route_cursor>=route.size(): route_cursor-=route.size()
+							if target_index==last:
+								cursor=last
+								continue
+							cursor=target_index+1
+						admission=(code>>7)-1
+						next+=1
 					slot=int(route[route_cursor])
 					route_cursor+=1
-					if filter_route:
-						if next>=accepted.size() or (int(accepted[next])&127)!=j-first: continue
-						admission=(int(accepted[next])>>7)-1
-						next+=1
 				var p: Dictionary = camp[j] if slot<0 else players[slot]
+				# A native rejection needs no owner lookup. Keep the script
+				# fallback for camp overrides and read-only profiles.
+				if not camp_hour and (admission==0 or admission==3):
+					if not p.is_read_only() and not p.condition.is_read_only(): continue
+					admission=-1
 				var id := str(p["id"])
 				if used.has(id) or already_here.has(id): continue
 				var camp_map := int(camp_maps.get(id,-1)) if camp_hour else -1
@@ -375,7 +403,9 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 				# looking up the physical owner. Both reads are side-effect free.
 				if rows.size()>=public_limit and not Arrivals.npc_pass(c,p,at):
 					continue
-				if indexed_busy and Activity.faceit_busy(c,id,busy_index):
+				# ADMISSION already checked this physical ID against the
+				# current busy index. An alias still needs owner resolution.
+				if indexed_busy and (slot<0 or not filter_route or id.begins_with("npc_alt_")) and Activity.faceit_busy(c,id,busy_index):
 					continue
 				var draws:=-1
 				if slot>=0:

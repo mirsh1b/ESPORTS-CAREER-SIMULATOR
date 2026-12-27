@@ -1,9 +1,6 @@
-extends RefCounted
+extends "res://scripts/player_portrait_identity.gd"
 
 # Cosmetic character identity, independent of individual FACEIT accounts.
-const COUNT := 30
-const LEGACY_COUNT := 10
-const FIELD := "player_portrait"
 const BASE := "res://assets/player_portraits/portrait_%02d.webp"
 const TextureCache=preload("res://scripts/texture_cache.gd")
 static var _cache:=TextureCache.new(12,16*1024*1024)
@@ -14,13 +11,6 @@ static func cache_metrics() -> Dictionary:
 static func clear_cache() -> void:
 	_cache.clear()
 
-
-static func valid(value: Variant) -> bool:
-	return (value is int or value is float) and is_finite(float(value)) and float(value) == floorf(float(value)) and int(value) >= 0 and int(value) < COUNT
-
-static func choice(c: Dictionary) -> int:
-	var value: Variant = c.get(FIELD, -1)
-	return int(value) if valid(value) else posmod(str(c.get("player_name", "ROOKIE")).hash(), LEGACY_COUNT)
 
 static func texture(index: int) -> Texture2D:
 	if not valid(index): return null

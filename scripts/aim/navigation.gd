@@ -2,7 +2,7 @@ extends RefCounted
 
 const FaceitWorld = preload("res://scripts/faceit_world.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
 
@@ -67,7 +67,7 @@ func close() -> void:
 
 func refresh_history() -> void:
 	var started := Time.get_ticks_usec()
-	if not AimUI.refresh_history(ui):
+	if not Views.AimUI.refresh_history(ui):
 		ui._show_page("AIM")
 		return
 	if is_instance_valid(ui.browser_shell): ui.browser_shell.observe()

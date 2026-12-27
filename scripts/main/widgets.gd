@@ -54,10 +54,10 @@ func _add_faceit_player(parent: Control, p: Dictionary) -> void:
 			card.add_child(_label(scene._t("THIS MATCH  ·  %d K / %d D  ·  %d HS") % [int(detail["kills"]), int(detail["deaths"]), int(detail["headshots"])], 10, State.TEXT, false))
 
 func _refresh_match_chat() -> void:
-	State.MatchRoomView.refresh_match_chat(scene)
+	State.Views.MatchRoomView.refresh_match_chat(scene)
 
 func _update_room_score(room_just_built: bool = false) -> void:
-	State.MatchRoomView.update_room_score(scene, room_just_built)
+	State.Views.MatchRoomView.update_room_score(scene, room_just_built)
 
 func _on_map_selected(index: int) -> void:
 	if scene.match_busy or scene.activity_busy or index < 0 or index >= State.VisualAssets.MAPS.size():
@@ -69,10 +69,10 @@ func _on_map_selected(index: int) -> void:
 	if is_instance_valid(preferred): preferred.text=scene.selected_map
 	var artwork := scene.fixed_page_bar.find_child("FaceitLobbyArtwork",true,false) as TextureRect
 	if is_instance_valid(artwork): artwork.texture=State.VisualAssets.map_art(scene.selected_map)
-	State.QueueView.refresh_map_cards(scene)
+	State.Views.QueueView.refresh_map_cards(scene)
 
 func _build_map_cards(parent: Control = null) -> void:
-	State.QueueView.build_map_cards(scene, parent)
+	State.Views.QueueView.build_map_cards(scene, parent)
 
 func _profile_button(id: String, title: String, icon_size: int = 32, min_width: int = 120, requested_tab: String = "", show_club: bool=false, context: Dictionary={}) -> Button:
 	var identity := id

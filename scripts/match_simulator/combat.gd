@@ -44,7 +44,23 @@ const ROUND_MOMENTUM_PER_KD := 0.48
 const ROUND_MOMENTUM_LIMIT := 8.0
 const COUNTERS = ["kills", "deaths", "assists", "damage", "headshots", "multi", "kas"]
 var rng := RandomNumberGenerator.new()
-var result: Dictionary = {}
+# A settled LIVE room keeps its order, complete typed ledger and RNG. Only
+# the append-only round rows are packed. Direct engine access restores the
+# original mutable API, while UI reads unpack directly into their own copy.
+var _result: Dictionary = {}
+var _packed_rounds := PackedByteArray()
+var settled_summary: Dictionary = {}
+var result: Dictionary:
+	get:
+		if not _packed_rounds.is_empty():
+			_result["rounds"]=bytes_to_var(_packed_rounds)
+			_packed_rounds=PackedByteArray()
+			settled_summary={}
+		return _result
+	set(value):
+		_result=value
+		_packed_rounds=PackedByteArray()
+		settled_summary={}
 var players: Array[Dictionary] = []
 var score: Array[int] = [0, 0]
 var morale: Array[float] = [0.0, 0.0]
@@ -108,6 +124,31 @@ var incident_pending: Dictionary = {}
 var interactive_incidents := false
 
 const ProGame = preload("res://scripts/pro_game_skill.gd")
+
+func pack_settled_rounds(summary: Dictionary) -> void:
+	if not finished or not owned_live_context or not _packed_rounds.is_empty(): return
+	var rows: Array=_result["rounds"]
+	if rows.is_empty() or rows.size()>128: return
+	var packed:=var_to_bytes(rows)
+	if packed.is_empty(): return
+	# Don't change an already published result or a pending UI snapshot.
+	_result=_result.duplicate()
+	_result["rounds"]=[]
+	_packed_rounds=packed
+	settled_summary=summary
+	_native_round=null
+	_live_contacts.clear()
+	_live_headshots.clear()
+	_live_support.clear()
+	_live_captains.clear()
+	_round_power_terms.clear()
+	_power_prefixes.clear()
+
+func detached_result() -> Dictionary:
+	var copy:=_result.duplicate(true)
+	if not _packed_rounds.is_empty():
+		copy["rounds"]=bytes_to_var(_packed_rounds)
+	return copy
 
 func _reset_economy(amount: int) -> void:
 	loss_streak = [0, 0]

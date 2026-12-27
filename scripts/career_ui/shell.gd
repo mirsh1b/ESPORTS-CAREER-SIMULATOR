@@ -7,8 +7,7 @@ const ContractData = preload("res://scripts/career_contract_data.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const TEXT := InterfaceUI.TEXT
 const ACCENT := InterfaceUI.ACCENT
 
@@ -302,19 +301,21 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		site_brand.visible=not ui.faceit_workspace and not local_pages.is_empty()
 	if is_instance_valid(old_brand): old_brand.hide()
 	ui.shell_sidebar.visible = (FaceitAccounts.signed_in(ui.career) and not ui.faceit_login_required) if ui.faceit_workspace else not local_pages.is_empty()
-	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","SKIN_MARKET"]
+	ui.shell_topbar.visible = page_id not in ["OVERVIEW","AIM","TRAINING","CYBERSHOKE","CS_UPDATES","DARKNET","HOUSING","PC_STORE","CASE_RUSH","SKIN_MARKET"]
 	match page_id:
 		"OVERVIEW":
 			_set_background(ui, Color("#101722"))
 		"AIM", "TRAINING":
-			_set_background(ui, AimUI.BG, AimUI.platform_theme())
+			_set_background(ui, Views.AimUI.BG, Views.AimUI.platform_theme())
 		"CYBERSHOKE":
-			_set_background(ui, DMUI.BG, DMUI.platform_theme())
+			_set_background(ui, Views.DMUI.BG, Views.DMUI.platform_theme())
 		"DARKNET":
 			var site = load("res://scripts/darknet_ui.gd")
 			_set_background(ui, site.BG, site.platform_theme())
 		"HOUSING","PC_STORE":
 			_set_background(ui, Color("#101722"))
+		"CASE_RUSH":
+			_set_background(ui, Color("#161a23"))
 		"SKIN_MARKET":
 			var market = load("res://scripts/skin_market_ui.gd")
 			_set_background(ui, market.BG, market.platform_theme())

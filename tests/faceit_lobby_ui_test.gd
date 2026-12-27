@@ -56,11 +56,13 @@ func _run() -> void:
 	assert(game.find_child("FaceitPartySlots",true,false).get_child_count()==5)
 	var seats := game.find_child("FaceitPartySlots",true,false)
 	assert(seats.get_children().filter(func(tile): return tile.visible).size()==3)
-	assert(seats.get_child(2).name=="FaceitPartySlot2")
+	assert(seats.get_child(0).name=="FaceitPartySlot2")
+	assert(seats.get_node("FaceitPartySlot2").global_position.x < seats.get_node("FaceitPartySlot1").global_position.x)
+	assert(seats.get_node("FaceitPartySlot1").global_position.x < seats.get_node("FaceitPartySlot3").global_position.x)
 	for index in [0,4]:
-		assert(not seats.get_child(index).visible)
+		assert(not seats.get_node("FaceitPartySlot%d"%index).visible)
 	for index in [1,2,3]:
-		assert(seats.get_child(index).visible)
+		assert(seats.get_node("FaceitPartySlot%d"%index).visible)
 	var quick := game.find_child("FaceitQuickInvites",true,false) as Button
 	if quick:
 		var list := game.find_child("FaceitQuickList",true,false) as Control

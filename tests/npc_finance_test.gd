@@ -1,4 +1,5 @@
 extends SceneTree
+const Report = preload("res://tests/daily_test_report.gd")
 const Market = preload("res://scripts/skin_market.gd")
 const Catalog = preload("res://scripts/skin_catalog.gd")
 
@@ -37,19 +38,30 @@ func _initialize() -> void:
 	# Read-only profiles and duplicate day cannot mutate money, goods or orders.
 	var initial := int(s["transactions"])
 	start = Time.get_ticks_usec()
+	var last_month := 0
+	var last_count := 0
+	var active_days := 0
 	for day in range(2,732):
 		c["day"]=day
 		for i in range(150):
 			players[i]["career_chronicle"]["wages"] = (day-1)*300
 			players[i]["career_chronicle"]["prizes"] = floori(float(day)/60.0)*2000
 		Market.advance(c,day)
+		var today := int(s.case_npc)-last_count
+		last_count=int(s.case_npc)
+		if today>0: active_days+=1
+		if day>=702: last_month+=today
+		Report.day(day-1,730,{"npc":players.size(),"cases_today":today,"cases_total":last_count,"case_spent_usd":s.case_spent,"listings":s.listings.size(),"transactions":s.transactions})
 	var ms := float(Time.get_ticks_usec()-start)/1000.0
 	var total_cash := 0
 	var total_value := 0
 	var case_openers := 0
+	var tastes := {}
 	var openings := 0
 	for p in players:
 		var f := Market.finance(c,p)
+		var taste := str(f["case_taste"])
+		tastes[taste]=int(tastes.get(taste,0))+1
 		if int(f.get("case_count",0))>0: case_openers+=1
 		openings+=int(f.get("case_count",0))
 		var expected := int(f["opening"])+int(f["salary"])+int(f["prizes"])+int(f["other_income"])+int(f["sold_skin"])-int(f["living"])-int(f["goals_spent"])-int(f["spent_skin"])-int(f.get("faceit_registration_spent",0))+int(f.get("faceit_accounts_sold",0))-int(f.get("faceit_accounts_bought",0))-int(f.get("darknet_service_spent",0))+int(f.get("darknet_service_earned",0))-int(f.get("dm_spent_whole",0))-int(f.get("dm_coach_spent",0))
@@ -60,6 +72,11 @@ func _initialize() -> void:
 		total_value += int(f["value"])
 	assert(int(s["transactions"])>initial)
 	assert(openings==int(s.case_npc) and case_openers>0)
+	assert(tastes.size()==5 and case_openers>players.size()/2)
+	assert(openings>=20*730 and openings<=40*730)
+	assert(last_month>=15*30 and last_month<=50*30)
+	print("CASE TASTES: ",tastes)
+	print("CASE ACTIVITY: days=%d last_30=%d listings=%d"%[active_days,last_month,s.listings.size()])
 	print("NPC CASES: players=%d unique_openers=%d opened=%d days=730"%[players.size(),case_openers,openings])
 	assert(int(s["direct_count"])>0)
 	assert(s["listings"].size()<=1030)

@@ -3,10 +3,58 @@ extends Node
 const State = preload("res://controllers/state.gd")
 
 var scene: State
+var _preparing: Thread
+var _manifest: Dictionary
+var _apartments: bool
+var _compatibility: bool
 
 
 func _init(parent_scene: State) -> void:
 	scene = parent_scene
+
+# The only reusable result is a live supervisor holding both input files
+# open without write/delete sharing. Never memoize a successful hash on disk.
+func prepare_installed() -> void:
+	if OS.get_name()!="Windows" or DisplayServer.get_name()=="headless" or OS.has_environment("NR_LAUNCHER_TEST"): return
+	if State.U.active_account.is_empty() or not scene.local_display_ok or scene._game_running() or scene.busy or _preparing!=null: return
+	_manifest=scene.local.duplicate(true)
+	_apartments=scene.settings.get("apartments",false)==true
+	_compatibility=scene._use_opengl()
+	OS.set_environment("ECS_APARTMENTS","1" if _apartments else "0")
+	_preparing=Thread.new()
+	if _preparing.start(scene._launch_task(_manifest,false))!=OK:
+		_preparing=null
+		scene.launch_session=""
+		return
+	scene.get_tree().create_timer(15.0).timeout.connect(retire_preparation)
+
+func retire_preparation() -> void:
+	while _preparing!=null and _preparing.is_alive(): await scene.get_tree().process_frame
+	discard_preparation()
+
+func discard_preparation() -> void:
+	if _preparing==null: return
+	var pending: Dictionary=_preparing.wait_to_finish()
+	_preparing=null
+	_manifest={}
+	State.WindowsGameProcess.discard(pending.get("process",{}))
+	scene.launch_session=""
+
+func _claim_preparation(manifest: Dictionary, direct: bool) -> Dictionary:
+	if _preparing==null: return {}
+	if direct or _manifest!=manifest or _compatibility!=scene._use_opengl() or _apartments!=(scene.settings.get("apartments",false)==true):
+		await retire_preparation()
+		return {}
+	scene.launch_worker=_preparing
+	_preparing=null
+	_manifest={}
+	while scene.launch_worker.is_alive(): await scene.get_tree().process_frame
+	var prepared: Dictionary=scene.launch_worker.wait_to_finish()
+	scene.launch_worker=null
+	var process: Dictionary=prepared.get("process",{})
+	if prepared.get("locked",false) and OS.is_process_running(process.pid): return prepared
+	State.WindowsGameProcess.discard(process)
+	return {}
 
 # Never terminate a game automatically because its log is slow or missing.
 # The explicit recovery action targets only a child PID created by this launcher.
@@ -125,7 +173,7 @@ func _direct_start_verified(path: String) -> bool:
 	scene.refresh()
 	return true
 
-func launch_installed(force_direct: bool=false) -> void:
+func launch_installed(force_direct: bool=false,resume: bool=false) -> void:
 	if State.U.active_account.is_empty() or (scene.busy and not scene.checking_remote) or scene._game_running(): return
 	OS.set_environment("ECS_APARTMENTS","1" if scene.settings.get("apartments",false)==true else "0")
 	scene.launch_serial+=1
@@ -136,11 +184,14 @@ func launch_installed(force_direct: bool=false) -> void:
 	scene.status.text="Проверка и запуск игры…"
 	scene.details.text="Проверка целостности · без скачивания обновлений"
 	scene.refresh()
-	# Start the worker on this click. Disk I/O never runs on the UI thread.
+	# Consume the one-shot verification or start a fresh check off the UI thread.
 	var manifest := scene.local.duplicate(true)
 	scene.log_download("Запуск установленной сборки "+str(manifest.get("commit",""))+" · CPU Stable")
-	scene.launch_worker=Thread.new()
-	var err := scene.launch_worker.start(scene._launch_task(manifest,force_direct))
+	var prepared:=await _claim_preparation(manifest,force_direct)
+	var err:=OK
+	if prepared.is_empty():
+		scene.launch_worker=Thread.new()
+		err=scene.launch_worker.start(scene._launch_task(manifest,force_direct))
 	if err!=OK:
 		scene.launch_session=""
 		scene.launch_worker=null
@@ -150,9 +201,10 @@ func launch_installed(force_direct: bool=false) -> void:
 		scene.show_download_log()
 		scene.refresh()
 		return
-	while scene.launch_worker.is_alive(): await scene.get_tree().process_frame
-	var prepared: Dictionary=scene.launch_worker.wait_to_finish()
-	scene.launch_worker=null
+	if prepared.is_empty():
+		while scene.launch_worker.is_alive(): await scene.get_tree().process_frame
+		prepared=scene.launch_worker.wait_to_finish()
+		scene.launch_worker=null
 	var verdict: String=prepared["verdict"]
 	if verdict!="ok":
 		scene.launch_session=""
@@ -179,6 +231,7 @@ func launch_installed(force_direct: bool=false) -> void:
 			scene.details.text="Открой папку игры или нажми «Логи»"
 		scene.refresh()
 		return
+	prepared["resume"]=resume
 	scene.game_pid=scene._start_game(prepared)
 	if scene.game_pid<=0:
 		var opened := await _direct_start_verified(path)

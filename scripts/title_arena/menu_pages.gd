@@ -2,7 +2,6 @@ extends RefCounted
 ## Layout and controls for the career menu. Navigation and disk operations
 ## belong to the scene and are invoked only through its callbacks.
 
-const Portraits = preload("res://scripts/player_portraits.gd")
 const GameBrand = preload("res://scripts/game_brand.gd")
 const MENU_ACCENT := Color("#56f5c5")
 const MENU_BG := Color("#090e19")
@@ -13,10 +12,8 @@ const MENU_INK := Color("#eef2f8")
 const BRAND_WHITE := Color("#f5f2f1")
 const FAINT := Color("#aeb6c4")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
-const WorldTask = preload("res://scripts/world_generation_task.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
-const RoleChoice = preload("res://scripts/role_choice.gd")
 const TEXT := Color("#edf3fa")
 const MUTED := Color("#aabbd3")
 const RED := Color("#ff7781")
@@ -290,7 +287,7 @@ func build_slots() -> void:
 		elif occupied and not damaged:
 			var portrait := _button("", Callable(menu, "_pick_slot_portrait").bind(slot, int(info.get("player_portrait", 0))))
 			portrait.name = "MenuSlotPortrait%d" % slot
-			portrait.icon = Portraits.texture(int(info.get("player_portrait", 0)))
+			portrait.icon = menu.portraits.texture(int(info.get("player_portrait", 0)))
 			portrait.expand_icon = true
 			portrait.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			portrait.custom_minimum_size = Vector2(0, 112)
@@ -329,6 +326,7 @@ func build_slots() -> void:
 
 
 func build_create() -> void:
+	var role_choice: Script=load("res://scripts/role_choice.gd")
 	_page_heading("02 / НОВАЯ КАРЬЕРА","Создай игрока","Слот %02d. Здесь начинается твой путь к профессиональной сцене." % menu.selected_slot)
 	var split := make_flow(menu.content)
 	var left := _column(split, 360)
@@ -347,19 +345,19 @@ func build_create() -> void:
 	var ru: bool = menu.ui_language == "ru"
 	_build_world_history_picker(left)
 	form.add_child(make_label("ИГРОВАЯ РОЛЬ",15,MENU_ACCENT,true))
-	menu.creation_role_picker = RoleChoice.picker(menu.creation_role,ru)
+	menu.creation_role_picker = role_choice.picker(menu.creation_role,ru)
 	menu.creation_role_picker.name = "MenuRolePicker"
 	form.add_child(menu.creation_role_picker)
-	var role_description := make_label(RoleChoice.description(menu.creation_role,ru),14,FAINT,true)
+	var role_description := make_label(role_choice.description(menu.creation_role,ru),14,FAINT,true)
 	role_description.name = "MenuRoleDescription"
 	role_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	form.add_child(role_description)
 	menu.creation_role_picker.item_selected.connect(func(index: int):
-		menu.creation_role = str(RoleChoice.ROLES[index])
-		role_description.text = RoleChoice.description(menu.creation_role,ru))
+		menu.creation_role = str(role_choice.ROLES[index])
+		role_description.text = role_choice.description(menu.creation_role,ru))
 	var gallery := make_panel(right)
 	gallery.add_child(make_label("ПОРТРЕТ ПЕРСОНАЖА",15,MENU_ACCENT,true))
-	Portraits.picker(gallery, menu.creation_portrait, ru, func(index: int): menu.creation_portrait = index, 100, MENU_ACCENT)
+	menu.portraits.picker(gallery, menu.creation_portrait, ru, func(index: int): menu.creation_portrait = index, 100, MENU_ACCENT)
 	_style_portrait_gallery(gallery)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation",12)
@@ -395,11 +393,11 @@ func _style_portrait_gallery(gallery: Control) -> void:
 	if portrait_grid != null:
 		for tile in portrait_grid.get_children():
 			if tile is Button:
-				Portraits.style_button(tile, MENU_ACCENT)
+				menu.portraits.style_button(tile, MENU_ACCENT)
 	for series in range(3):
 		var tab := gallery.find_child("PlayerPortraitSeries%d" % series, true, false) as Button
 		if tab != null:
-			Portraits.style_button(tab, MENU_ACCENT)
+			menu.portraits.style_button(tab, MENU_ACCENT)
 
 
 func _build_world_history_picker(parent: Control) -> void:
@@ -428,8 +426,8 @@ func _build_world_history_picker(parent: Control) -> void:
 		timeline.value = menu.creation_world_days
 		detail.text = "NPC проживут %d дн. · Стартовый рейтинг 650 ELO" % menu.creation_world_days
 	var names_ru := ["Мин. история", "Быстрый старт", "Стандарт", "Месяц", "Сезон", "Полный год"]
-	for i in range(WorldTask.DAY_OPTIONS.size()):
-		var days: int = WorldTask.DAY_OPTIONS[i]
+	for i in range(Dates.WORLD_HISTORY_DAYS.size()):
+		var days: int = Dates.WORLD_HISTORY_DAYS[i]
 		var item := Button.new()
 		item.name = "WorldDays%d" % days
 		item.text = ("1 день" if days == 1 else ("%d дней" % days)) + "\n" + names_ru[i]

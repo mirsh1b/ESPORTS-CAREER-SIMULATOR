@@ -637,6 +637,7 @@ void init(void*,GDExtensionInitializationLevel level){
     archive_cold_v1::register_method(register_method,builtin,empty,hint);
     career_json::register_method(register_method,builtin,empty,hint);
     career_tables::register_method(register_method,builtin,empty,hint);
+    nr_batch::DispatchKey::initialize();
     presence::initialize();
     Name clear("faceit_clear_v1"),activity("activity"),condition("condition"),at("at"),day("day");
     GDExtensionPropertyInfo checks[]={prop(DICT,activity),prop(DICT,condition),prop(INT,day),prop(INT,at)};
@@ -658,7 +659,7 @@ void init(void*,GDExtensionInitializationLevel level){
     mi.name=probe.ptr();mi.call_func=call_cuda_probe;mi.argument_count=0;mi.arguments_info=nullptr;mi.arguments_metadata=nullptr;
     register_method(library,class_name.ptr(),&mi);dtor(STR)(hint.ptr());
 }
-void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_batch::release_stats();nr_calendar::close();age_noop::release();presence::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
+void deinit(void*,GDExtensionInitializationLevel level){if(level==GDEXTENSION_INITIALIZATION_SCENE&&registered){proc<GDExtensionInterfaceClassdbUnregisterExtensionClass>("classdb_unregister_extension_class")(library,class_name.ptr());dtor(SN)(class_name.ptr());nr_batch::release_stats();nr_calendar::close();age_noop::release();presence::release();nr_batch::DispatchKey::release();for(int i=0;i<initialized_keys;++i)destroy(attribute_keys[i].ptr());initialized_keys=0;registered=false;}}
 }
 #ifdef _WIN32
 #define EXPORT __declspec(dllexport)

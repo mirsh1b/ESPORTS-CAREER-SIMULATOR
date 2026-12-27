@@ -4,7 +4,7 @@ const ClockRates = preload("res://scripts/clock/rates.gd")
 const DMProgress = preload("res://scripts/dm_progress.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const DMLive = preload("res://scripts/dm_live.gd")
 const DMTrail = preload("res://scripts/dm_view/trail.gd")
 const DM_MINUTE_TICKS := DMTrail.TICKS_PER_MINUTE
@@ -157,7 +157,7 @@ func run_live(active: Dictionary) -> bool:
 				# Deliver well before Ledger.MAX_SLICES; patch the Tree only once
 				# per frame. Never carry a pending receipt across a world yield.
 				if pending_receipts>=4 or played==DM_MINUTE_TICKS:
-					DMUI.sync_arena(ui,played==DM_MINUTE_TICKS)
+					Views.DMUI.sync_arena(ui,played==DM_MINUTE_TICKS)
 					pending_receipts = 0
 			if played==DM_MINUTE_TICKS:
 				panels_dirty = false
@@ -180,14 +180,14 @@ func run_live(active: Dictionary) -> bool:
 			var minute := int(ui.career["calendar"]["minute"])
 			ui.clock_controls.refresh_global_time_status(minute,false,minute>=Calendar.NIGHT or minute<Calendar.MORNING)
 		if pending_receipts>0 or (fast and panels_dirty):
-			DMUI.sync_arena(ui)
+			Views.DMUI.sync_arena(ui)
 		if ui.closing_career or not ui.clock_controls.dm_clock_active(): break
 	_dm_mark_usec = -1
 	_dm_due_usec = 0.0
 	ui.dm_lag_seconds = 0.0
 	if ui.closing_career or not ui.clock_controls.dm_clock_active(): return false
 	var flushed := DMLive.live_flush(ui.career)
-	if flushed: DMUI.sync_arena(ui,true,ok and not ui.close_requested)
+	if flushed: Views.DMUI.sync_arena(ui,true,ok and not ui.close_requested)
 	return ok and flushed
 
 
@@ -228,7 +228,7 @@ func enter(pro: bool = false) -> void:
 					break
 		if candidate<0:
 			ui.dm_notice = "Про-игроков сейчас нет онлайн"
-			DMUI.refresh(ui)
+			Views.DMUI.refresh(ui)
 			return
 		ui.dm_server = candidate
 	ui.clock_running = false
@@ -271,7 +271,7 @@ func enter(pro: bool = false) -> void:
 		wait_minutes += DM.STEP
 		ui._periodic_checkpoint()
 		ui.dm_notice = ("В очереди %d мин. · %s")%[wait_minutes,DM.tier(ui.career)]
-		DMUI.refresh(ui)
+		Views.DMUI.refresh(ui)
 		if DM.can_join(ui.career,ui.dm_server):
 			ui.dm_waiting = false
 	# Canceling the close dialog may clear dm_stop, but must not restore a
@@ -300,7 +300,7 @@ func enter(pro: bool = false) -> void:
 		var finished := DM.finish(ui.career)
 		var home := int(finished.get("server",-1))
 		if home>=0 and home<DM.MAPS.size(): ui.dm_server = home
-		ui.dm_notice = DMUI._why(ui,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
+		ui.dm_notice = Views.DMUI._why(ui,why) if not why.is_empty() else (("Лимит времени достигнут") if reached else ("Сессия завершена"))
 		if not opened and why.is_empty(): ui.dm_notice = "Сессия прервана: не удалось подтвердить шаг сервера"
 	else:
 		ui.dm_notice = "Подключение отменено или нет места"

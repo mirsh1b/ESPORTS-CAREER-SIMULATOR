@@ -5,7 +5,7 @@ const ContractData = preload("res://scripts/career_contract_data.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const Planner = preload("res://scripts/career_planner.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
 
@@ -20,7 +20,7 @@ func is_idle() -> bool:
 
 func refresh_coach() -> void:
 	if not is_idle(): return
-	if ui.page_container.get_meta("dm_coach_revision",[])==DMUI.coach_revision(ui.career): return
+	if ui.page_container.get_meta("dm_coach_revision",[])==Views.DMUI.coach_revision(ui.career): return
 	if bool(ui.page_container.get_meta("dm_coach_rendered",false)) and not Planner.has_coach(ui.career):
 		ui.dm_notice="Лицензия закончилась. Планы сохранены, авторежим остановлен."
 	var scroll: int = ui.page_scroll.scroll_vertical if is_instance_valid(ui.page_scroll) else 0

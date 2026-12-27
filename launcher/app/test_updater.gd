@@ -132,6 +132,9 @@ func test_launch_files() -> void:
 		var ok:=Supervisor.prepare_launch(data,log_path,true,session,0,false)
 		assert(ok.verdict=="ok")
 		if not session.is_empty(): assert(not ok.process.is_empty())
+		if Supervisor.Worker.available():
+			assert(ok.process.get("native",false) and ok.locked)
+			assert(FileAccess.open(ok.path,FileAccess.READ_WRITE)==null)
 		Supervisor.discard(ok.process)
 		assert(not FileAccess.file_exists(session+".started"))
 		# Tamper with the same number of bytes, including the separate PCK.

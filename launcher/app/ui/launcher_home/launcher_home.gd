@@ -247,6 +247,9 @@ func _hero() -> void:
 	_btn(hero,"UpdateGame","Обновить","refresh",Rect2(320,322,195,68),18,"default",22)
 	var repair := _btn(hero,"Repair","Проверить файлы","shield",Rect2(529,322,238,68),18,"default",22)
 	repair.tooltip_text = "Проверка целостности файлов игры."
+	var resume := _btn(hero,"ContinueCareer","Продолжить","play",Rect2(781,322,200,68),18,"default",20)
+	resume.tooltip_text = "Открыть последнюю сохранённую карьеру"
+	resume.hide()
 
 func _transfer() -> void:
 	_fill(home,Rect2(0,512,1648,91),Color("101c2d"))
@@ -386,7 +389,7 @@ func layout_actions(running: bool, primary_update: bool, update_glyph: String, l
 	update.add_theme_font_size_override("font_size",16 if long_caption else 18)
 	play.size.x = 207 if long_caption else 245
 	refs.UpdateLauncher.add_theme_font_size_override("font_size",14 if refs.UpdateLauncher.text.length()>22 else 16)
-	for b in [play,update,refs.Repair,refs.CheckUpdates,refs.DiscardPatch,refs.UpdateLauncher,refs.SwitchAccount]:
+	for b in [play,update,refs.Repair,refs.ContinueCareer,refs.CheckUpdates,refs.DiscardPatch,refs.UpdateLauncher,refs.SwitchAccount]:
 		_align_button(b)
 	_layout_auxiliary()
 

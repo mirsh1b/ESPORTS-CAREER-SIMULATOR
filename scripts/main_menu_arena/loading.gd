@@ -21,7 +21,11 @@ var load_status: Label
 
 const Motion = preload("res://scripts/ui_motion.gd")
 
-const Portraits = preload("res://scripts/player_portraits.gd")
+# Creation and slot cards are the only pages using the portrait gallery.
+var portraits: Script:
+	get:
+		if portraits==null: portraits=load("res://scripts/player_portraits.gd")
+		return portraits
 const GameBrand = preload("res://scripts/game_brand.gd")
 
 const Settings = preload("res://scripts/game_settings.gd")
@@ -33,13 +37,10 @@ const MENU_MUTED := MenuPages.MENU_MUTED
 const MENU_INK := MenuPages.MENU_INK
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const MainScene = "res://scenes/main.tscn"
-const WorldTask = preload("res://scripts/world_generation_task.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
-const BirthPicker = preload("res://scripts/career_birth_picker.gd")
 const StartupErrorCapture = preload("res://scripts/startup_error_capture.gd")
 const BuildInfo = preload("res://scripts/build_info.gd")
-const RoleChoice = preload("res://scripts/role_choice.gd")
 const LINE := Color("#30435e")
 const TEXT := Color("#edf3fa")
 const MUTED := Color("#aabbd3")
@@ -61,14 +62,14 @@ var name_input: LineEdit
 var creation_role := "ENTRY"
 var creation_portrait := 0
 var creation_role_picker: OptionButton
-var creation_world_days: int = WorldTask.DAY_OPTIONS[0]
+var creation_world_days: int = Dates.WORLD_HISTORY_DAYS[0]
 var creation_birth_date := CreationBirth.DEFAULT_DATE
-var creation_birth_picker: BirthPicker
+var creation_birth_picker: Control
 var selected_slot := 0
 var transitioning := false
 var _menu_closing := false
 var _slot_preview_running := false
-var generation_task: WorldTask
+var generation_task: RefCounted
 signal restore_bytes_progress(done: int, total: int)
 var loading_overlay: Control
 var loading_bar: ProgressBar

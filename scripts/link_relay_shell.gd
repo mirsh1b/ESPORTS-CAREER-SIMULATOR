@@ -52,6 +52,8 @@ func _type() -> void:
 			# window, theme-scale, simulation or platform preference changes.
 			var px:=18 if original>=23 else (14 if original>=16 else 12)
 			var target:=maxi(original,ceili(float(px)/scale_factor)) if compact else original
+			if ctrl.has_meta("relay_label") and scale_factor>1.10:
+				target=clampi(roundi(15.0/scale_factor),12,original)
 			if ctrl.get_theme_font_size(key)!=target: ctrl.add_theme_font_size_override(key,target)
 		# This scope owns its type, including scaling it back when widened.
 		ctrl.set_meta(&"nr_exact_design",true)
@@ -67,6 +69,26 @@ func _type() -> void:
 			if not ctrl.has_meta("relay_label") and not ctrl.toggle_mode and (ctrl.size_flags_horizontal & Control.SIZE_SHRINK_END or ctrl.get_meta("relay_fit_caption",false)):
 				ctrl.clip_text=false
 				ctrl.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+
+	_fit_row_heights.call_deferred()
+
+# Buttons do not include anchored subtitle / avatar containers in their
+# intrinsic minimum. Measure the final text, not the old fixed row height.
+# This keeps the entire hit rectangle around every visible line on resize.
+func _fit_row_heights() -> void:
+	if not is_inside_tree() or is_queued_for_deletion(): return
+	for raw in find_children("*","Button",true,false):
+		var b:=raw as Button
+		if b.get_child_count()==0: continue
+		var required:=0.0
+		for child in b.get_children():
+			var inset:=child as MarginContainer
+			if inset==null or not inset.visible or inset.anchor_right<.99 or inset.anchor_bottom<.99: continue
+			required=maxf(required,ceilf(inset.get_combined_minimum_size().y)+6.0)
+		if required<=0.0: continue
+		if not b.has_meta("relay_authored_height"): b.set_meta("relay_authored_height",b.custom_minimum_size.y)
+		var wanted:=maxf(float(b.get_meta("relay_authored_height")),required)
+		if absf(b.custom_minimum_size.y-wanted)>.5: b.custom_minimum_size.y=wanted
 
 func _exit_tree() -> void:
 	var win:=get_window()

@@ -217,6 +217,7 @@ static func _fit_shell(ui,nav: Control, nav_scroll: ScrollContainer,content: VBo
 	var physical:=w*scale_factor
 	var icons:=physical<=1050.0 or w<1080
 	var rail:=clampf((64.0 if icons else (190.0 if physical<=1300 else 224.0))/scale_factor,64.0,w*(0.12 if icons else 0.21))
+	if physical>2200.0: rail=maxf(rail,206)
 	var xpad:=12 if icons else (19 if physical<=1300 else 26)
 	nav_scroll.custom_minimum_size.x=rail
 	nav_scroll.custom_minimum_size.y=0

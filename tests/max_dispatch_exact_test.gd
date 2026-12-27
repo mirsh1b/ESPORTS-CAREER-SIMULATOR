@@ -551,8 +551,148 @@ func worker_and_sleep_guards() -> void:
 	request[16]=null
 	check(Batch.run(rows,request).is_empty(),"malformed job filter replays the scan")
 
+func overnight_admissions() -> void:
+	var day:=224
+	var rows:=people(day)
+	var resolved:=0
+	var accepted:=0
+	var mix_joins:=0
+	rows[1].faceit_no_account=true
+	rows[2].npc_activity.sleep_plan_day=day
+	rows[2].npc_activity.sleep_plan_start=Queue.stamp(day,0)
+	rows[2].npc_activity.sleep_plan_end=Queue.stamp(day,480)
+	for minute in [0,1,15,51,90,120,350,420,435,450,480,1005,1245,1351,1439]:
+		var now:=Queue.stamp(day,minute)
+		for i in rows.size():
+			var p: Dictionary=rows[i]
+			p.condition.fatigue=[25.0,25.1,41.0,59.9,70.0,89.0][i%6]
+			p.condition.strain=60.0
+			if i>=24 and i%2==1: p.career_life.mix="Example"
+			p.npc_activity.last_end=now-[0,1,38,124,239,301,1500][i%7]
+			if i%3==0: p.condition.last_npc_wake_at=now-120
+			elif i%3==1: p.condition.last_npc_sleep_day=day
+			if i%4==0: p.ranked_psychology={"until":day-1,"reaction":"CHASE"}
+		var window:=Activity.ranked_window(day,minute)
+		var args:=[Batch.VOLUNTEERS,0,rows.size(),day,minute,{},{},{},{},{},{},Activity.Athlete.DATA,window.time_factor,Activity.LifeTime.map_minutes(25)]
+		var packet:=Batch.run(rows,args)
+		check(not packet.is_empty(),"overnight admission packet")
+		# Compare only actual volunteers. No account or a reserved sleep
+		# can rule out a player before the ranked intent roll is consulted.
+		var raw:=Batch.run(rows,[Batch.QUEUE,0,rows.size(),day,minute,{},{},{},{},{},{}])
+		check(not raw.is_empty(),"overnight queue inputs")
+		var deferred: Dictionary={}
+		for j in range(1,packet.size(),2):
+			deferred[int(packet[j])]=int(packet[j+1])
+		check(not deferred.has(-2),"player without an account cannot volunteer")
+		for j in range(1,raw.size(),2):
+			var tag:=int(raw[j])
+			if tag>=0:
+				check(deferred.get(tag)==-1,"sleep review stays in script")
+				continue
+			if deferred.has(tag) and deferred[tag]!=-2: continue
+			var i:=-tag-1
+			var joined:=deferred.has(tag)
+			check(joined==Activity._wants_ranked_in_window(rows[i],window),"overnight intent "+str([minute,i]))
+			resolved+=1
+			accepted+=int(joined)
+			if joined and rows[i].career_life.has("mix"): mix_joins+=1
+	check(resolved>300 and accepted>0 and mix_joins>0,"overnight, mix and fatigue coverage")
+
+func voluntary_dm_declines() -> void:
+	Activity._load_clubs()
+	var rejected:=0
+	var inside_cap:=0
+	for day in [5,6,7,223,224]:
+		var rows:=people(day)
+		var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+		var scan:=Queue._scan_inputs(c,day,1351,true)
+		var now:=Queue.stamp(day,1351)
+		for mode in ["solo","club"]:
+			for i in rows.size():
+				var p: Dictionary=rows[i]
+				# Missing ledger forces script presence, even on a winning draw.
+				p.erase("npc_activity")
+				if mode=="club": p.career_life.club=Activity.division_tags[["T1","T2","T3"][i%3]][0]
+			var packet:=Batch.run(rows,[Batch.DM_ROUTE,range(64),0,64,day,now/15,90,0,{},{},{},{},{},now,scan.guards,Activity.tiers])
+			check(packet.size()==65,"uncertain DM packet")
+			for j in range(1,packet.size()):
+				var p: Dictionary=rows[j-1]
+				var code:=int(packet[j])>>7
+				var wants:=DM.daily_dm_intent(p,day,Activity.category(p))
+				check(code==(0 if wants else 4),"voluntary DM "+str([p.id,day,mode]))
+				if code==4:
+					rejected+=1
+					if mode=="club" and DM.HabitsModule._daily_choice(p,day,DM.DailyDmChoice.PRO_INTENT)<(60 if Activity.weekend(day) else 40): inside_cap+=1
+	check(rejected>100 and inside_cap>0,"full professional and regular DM lotteries")
+
+func monthly_bonds() -> void:
+	var keys: Array=[]
+	var people_by_id: Dictionary={}
+	var records: Dictionary={}
+	for i in 520:
+		var id:="npc_%04d"%i
+		keys.append(id)
+		people_by_id[id]={"id":id}
+		records[id]={"status":"CONTACT"}
+	records[keys[4]]={"status":"FRIEND","last_day":1}
+	records[keys[128]]={"status":"FRIEND","last_day":165}
+	records[keys[255]]={"status":"FRIEND","last_day":164}
+	records[keys[256]]={}
+	records[keys[414]]={"status":"FRIEND"}
+	people_by_id[keys[430]].id="other"
+	records.erase(keys[435])
+	people_by_id.erase(keys[436])
+	keys.append("npc_alt_0103_2")
+	people_by_id[keys[-1]]={"id":keys[-1]}
+	records[keys[-1]]={"status":"CONTACT"}
+	var args:=[Batch.SOCIAL_REVIEW,records,people_by_id,"npc_0005",224,0,256]
+	for slot in [255,256,414,430,435,520]:
+		args[6]=mini(keys.size(),args[5]+256)
+		check(Batch.run(keys,args)==PackedFloat64Array([slot]),"monthly bond candidate "+str(slot))
+		args[5]=slot+1
+	args[5]=257
+	args[6]=400
+	check(Batch.run(keys,args)==PackedFloat64Array([400]),"bounded monthly scan")
+	records[keys[268]]={"status":"FRIEND","last_day":10}
+	check(Batch.run(keys,args)==PackedFloat64Array([268]),"review observes newly changed bond")
+	args[6]=keys.size()+1
+	check(Batch.run(keys,args).is_empty(),"malformed social packet")
+
+func monthly_review_parity() -> void:
+	var social=preload("res://scripts/living_world/social.gd")
+	var peers: Dictionary={}
+	for p in people(224):
+		p.name=p.id
+		p.career_life={"events":[],"relations":{},"social_bonds":{},"mix":"","club":""}
+		peers[p.id]=p
+	for p in peers.values():
+		var i:=0
+		for id in peers:
+			i+=1
+			if id==p.id: continue
+			p.career_life.social_bonds[id]={"status":"FRIEND" if i%7==0 else "CONTACT","trust":38,"last_day":30 if i%3==0 else 199}
+	var c:={"living_world":{"events":[]},"_world_generation_active":true}
+	var expected:=peers.duplicate(true)
+	var reference:=c.duplicate(true)
+	var enabled:=Batch.enabled
+	Batch.enabled=false
+	social.social_day(reference,224,expected)
+	Batch.enabled=enabled
+	var before:=Batch.receipts[Batch.SOCIAL_REVIEW]
+	var clock_batches:=Batch.clock_batches
+	Batch.clock_batches=true
+	social.social_day(c,224,peers)
+	Batch.clock_batches=clock_batches
+	check(Batch.receipts[Batch.SOCIAL_REVIEW]>before,"monthly review used the native scan")
+	check(not c.living_world.events.is_empty(),"monthly review actually settled inactive bonds")
+	check(var_to_bytes(peers)==var_to_bytes(expected) and c==reference,"monthly review order and both sides of each bond")
+
 func _run() -> void:
 	Batch.trace=true
+	monthly_review_parity()
+	overnight_admissions()
+	voluntary_dm_declines()
+	monthly_bonds()
 	worker_and_sleep_guards()
 	for day in [1,2,5,7]: admissions(day)
 	contested_duels()

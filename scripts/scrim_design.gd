@@ -39,7 +39,14 @@ static func label(parent: Control,title: String,px: int=14,tint: Color=INK,stron
 		l.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		l.tooltip_text=title
 		l.mouse_filter=Control.MOUSE_FILTER_PASS
-	else: l.clip_text=false
+	else:
+		l.clip_text=false
+		l.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
+		# The global readability pass may ellipsize fixed labels. Preserve
+		# a natural-width column for scores, times and legends in HBox rows.
+		if parent is BoxContainer and not (parent as BoxContainer).vertical:
+			var width:=l.get_theme_font("font").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,px).x
+			l.custom_minimum_size.x=ceilf(width)+2.0
 	return l
 
 static func note(parent: Control,title: String,color: Color=DIM) -> Label:
@@ -153,6 +160,11 @@ static func map_pick(parent: Control,title: String,cb: Callable,chosen: bool)->B
 	b.add_child(image)
 	image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	image.offset_left=2;image.offset_right=-2;image.offset_top=2;image.offset_bottom=-2
+	var veil:=ColorRect.new()
+	veil.color=Color("#0c182b30")
+	veil.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	image.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var shade:=ColorRect.new();shade.color=Color("#101b25c4")
 	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	image.add_child(shade)

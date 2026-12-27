@@ -42,9 +42,9 @@ struct Activity : faceit::Eligibility {
         else if(minute<hours.start)left=hours.overnight-minute;
         left=std::clamp(left,0,horizon);
         if(left>0){
-            // Mix players can have a separate school/work category.
-            if(hours.category==5 && day%7<5)return -1;
-            if(hours.work.begin>minute)left=std::min(left,hours.work.begin-minute);
+            auto work=hours.work;
+            if(hours.category==5 && !mix_work(p,hours,work))return -1;
+            if(work.begin>minute)left=std::min(left,work.begin-minute);
             auto plan=dict(event.get(dict(rhythm.get(p))));
             auto ledger=dict(activity.get(p));
             int64_t at;

@@ -5,7 +5,7 @@ extends Control
 
 const Glyph = preload("res://ui/launcher_home/glyphs.gd")
 const Style = preload("res://ui/launcher_style.gd")
-const STAGE_PATH := preload("res://launcher_boot.gd").STAGE_PATH
+const Boot = preload("res://launcher_boot.gd")
 const REG = Style.REG
 const BOLD = Style.BOLD
 const DISPLAY = Style.DISPLAY
@@ -30,28 +30,35 @@ var _state_dot: Panel
 var _buttons: Array[Button] = []
 var _last_action_skin := ""
 
+signal constructed
+var staged := false
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fill(self, Rect2(0,0,1648,928), INK)
 	_header()
+	if staged: await get_tree().process_frame
 	home = Control.new()
 	home.name = "Home"
 	add_child(home)
 	home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	home.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hero()
-	_transfer()
-	_career()
-	_versions()
-	_news()
-	_footer()
+	for section: Callable in [_hero,_transfer,_career,_versions,_news,_footer]:
+		section.call()
+		if staged: await get_tree().process_frame
 	refs.DiscardPatch.visibility_changed.connect(_layout_auxiliary)
 	refs.TransferEta.visibility_changed.connect(_layout_auxiliary)
 	refs.TransferEta.hide()
 	refs.CareerFaceitLevelBadge.hide()
 	set_career_layout(false)
 	set_active_tab(0)
-	for b in _buttons: _align_button(b)
+	var started:=Time.get_ticks_usec()
+	for b in _buttons:
+		_align_button(b)
+		if staged and Time.get_ticks_usec()-started>=4000:
+			await get_tree().process_frame
+			started=Time.get_ticks_usec()
+	constructed.emit()
 
 # Static presentation only. The launcher binds its real controller actions
 # after authentication. Keep the same Play node across the transition.
@@ -229,11 +236,10 @@ func _hero() -> void:
 	hero.clip_contents = true
 	_at(home,hero,Rect2(0,84,1648,428),"LauncherHeroCard")
 	# Keep the portrait undistorted and the player's eyes above the midline.
-	var stage: Texture2D
-	if ResourceLoader.load_threaded_get_status(STAGE_PATH) in [ResourceLoader.THREAD_LOAD_IN_PROGRESS, ResourceLoader.THREAD_LOAD_LOADED]:
-		stage=ResourceLoader.load_threaded_get(STAGE_PATH) as Texture2D
-	if stage==null: stage=load(STAGE_PATH) as Texture2D
-	var img := _pic(hero,stage,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
+	var img := _pic(hero,null,Rect2(0,-178,1648,928),Color.WHITE,"LauncherBrandHero")
+	var boot:=get_node_or_null("/root/LauncherBoot") as Boot
+	if boot!=null: boot.bind_art(img,Boot.STAGE_PATH)
+	else: img.texture=load(Boot.STAGE_PATH) as Texture2D
 	img.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	Style.slashes(hero,Vector2(61,35),19)
 	var spaced := FontVariation.new()

@@ -3,7 +3,7 @@ extends "res://scripts/browser_shell/routes.gd"
 func tr_ui(ru: String, _en: String) -> String:
 	return ru
 
-func setup(ui: Control, memory: Dictionary) -> void:
+func setup(ui: Control, memory: Dictionary, startup: SceneTree=null) -> void:
 	game = ui
 	state = memory
 	var saves := get_node_or_null("/root/SaveManager")
@@ -89,12 +89,17 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	settings_shortcut.name = "BrowserSettingsShortcut"
 	utility_actions.add_child(settings_shortcut)
 
+	if startup!=null: await startup.process_frame
 	var popup := add.get_popup()
 	var keys: Array = []
 	popup.add_item("Восстановить все вкладки",RESTORE_ALL_ID)
 	popup.add_separator()
+	var started:=Time.get_ticks_usec()
 	for group in SITE_GROUPS:
 		for id in group[2]:
+			if startup!=null and Time.get_ticks_usec()-started>=4000:
+				await startup.process_frame
+				started=Time.get_ticks_usec()
 			if SITES.has(id) and not keys.has(id):
 				popup.add_icon_item(SiteArt.icon(str(id)),tr_ui(str(group[0]),str(group[1]))+" · "+_title(id),keys.size())
 				keys.append(id)
@@ -146,6 +151,7 @@ func setup(ui: Control, memory: Dictionary) -> void:
 	go_button.name = "BrowserGo"
 	row.add_child(go_button)
 	address.text_changed.connect(func(_value: String): _hint_error=false; hint.hide())
+	if startup!=null: await startup.process_frame
 	var status_row := HFlowContainer.new()
 	status_row.add_theme_constant_override("h_separation",8)
 	status_row.add_theme_constant_override("v_separation",3)

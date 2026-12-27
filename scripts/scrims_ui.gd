@@ -16,6 +16,7 @@ var club: String
 var tab:=0
 var focus_slot:=""
 var last_shape: Vector2i=Vector2i.ZERO
+var layout_queued:=false
 var day:=0
 var start:=0
 var map_index:=0
@@ -28,6 +29,8 @@ var success:=false
 var confirm:=""
 var revision: Array=[]
 var wide:=false
+var body: VBoxContainer
+var shown_clock: Label
 var pending:=false
 
 static func build(host) -> void:
@@ -39,9 +42,16 @@ static func build(host) -> void:
 	host.page_container.add_child(desk)
 	desk.refresh_from_clock()
 	var viewport: Viewport=desk.get_viewport()
-	if viewport!=null: viewport.size_changed.connect(desk._viewport_changed)
+	if viewport!=null: viewport.size_changed.connect(desk._queue_layout)
+	if is_instance_valid(host.page_scroll): host.page_scroll.resized.connect(desk._queue_layout)
+
+func _queue_layout()->void:
+	if layout_queued or is_queued_for_deletion():return
+	layout_queued=true
+	_viewport_changed.call_deferred()
 
 func _viewport_changed() -> void:
+	layout_queued=false
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	var shape:=_shape()
 	if shape!=last_shape: _render()
@@ -53,6 +63,8 @@ func _shape()->Vector2i:
 func refresh_from_clock() -> void:
 	var c: Dictionary=ui.career
 	var tag:=Room.key(c)
+	if is_instance_valid(shown_clock):
+		shown_clock.text=Dates.display_date(int(c.day))+"    "+Dates.clock_text(int(c.calendar.minute))
 	if club!=tag:
 		focus_slot=""
 		club=tag
@@ -154,8 +166,15 @@ func _render() -> void:
 	var c: Dictionary=ui.career
 	last_shape=_shape()
 	wide=last_shape.x>0
+	var inset:=MarginContainer.new()
+	inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var gutter:=40 if last_shape.y>0 else (18 if wide else 4)
+	inset.add_theme_constant_override("margin_left",gutter)
+	inset.add_theme_constant_override("margin_right",gutter)
+	add_child(inset)
+	body=U.stack(inset,1.0,12)
 	if club.is_empty() or Room.key(c)!=club:
-		var empty:=U.cover(self,"ANCIENT",220)
+		var empty:=U.cover(body,"ANCIENT",220)
 		U.label(empty,"PRACTICE ROOM    /    5 × 5",14,U.MINT,true)
 		U.label(empty,"Нужна команда",26,U.INK,true)
 		U.note(empty,"Собери любительскую пятёрку или подпиши контракт с клубом.")
@@ -163,30 +182,33 @@ func _render() -> void:
 		return
 	leader=Captain.identity(c)
 	if leader!="you" and tab==1: tab=0
-	var strip:=U.card(self,Color("#0e1c26"),U.EDGE,7)
+	var strip:=U.card(body,Color("#0e1c26"),U.EDGE,9)
 	var wordmark:=U.row(strip,9)
 	U.label(wordmark,"//",17,U.MINT,true)
-	U.label(wordmark,"PRACTICE ROOM",17,U.INK,true)
+	U.label(wordmark,"PRACTICE ROOM",19,U.INK,true).name="ScrimBrandWordmark"
 	U.label(wordmark," /  КОМАНДНАЯ ПРАКТИКА",12,U.DIM,true,true)
-	var mast:=U.row(U.card(self,Color("#132630"),U.EDGE,14),12)
+	var mast:=U.row(U.card(body,Color("#132630"),U.EDGE,18),12)
 	var intro:=U.stack(mast,2.1,2)
 	U.kicker(intro,"КОМАНДНЫЙ ШТАБ    /    ПРАКИ")
-	U.label(intro,"Календарь команды",36 if wide else 27,U.INK,true,true)
+	U.label(intro,"Календарь команды",48 if wide else 32,U.INK,true,true)
 	var badge:=U.row(mast,8)
+	badge.size_flags_horizontal=Control.SIZE_SHRINK_END
 	U.logo(badge,club,40)
 	var names:=U.stack(badge,.8,0)
 	U.kicker(names,"ТВОЯ КОМАНДА")
-	U.label(names,Team.team_snapshot(c,{"key":club}).name,18,U.INK,true,true)
+	var team_title:=U.label(names,Team.team_snapshot(c,{"key":club}).name,18,U.INK,true,true)
+	team_title.custom_minimum_size.x=clampf(team_title.get_theme_font("font").get_string_size(team_title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x,112.0,230.0)
 	U.label(names,("Ты — капитан" if leader=="you" else ("Ты в запасе" if int(c.pro_career.get("bench_since",0))>0 else "Ты в составе"))+"  ·  5 × 5",12,U.DIM,false,true)
-	var tools:=U.row(U.card(self,Color("#101d28"),U.EDGE,3),5)
+	var tools:=U.row(U.card(body,Color("#101d28"),U.EDGE,3),5)
 	for i in TABS.size():
 		if i==1 and leader!="you": continue
 		var b:=U.tab(tools,TABS[i],_open.bind(i),tab==i)
 		b.name="ScrimTab%d"%i
 	var clock:=U.label(tools,Dates.display_date(int(c.day))+"    "+Dates.clock_text(int(c.calendar.minute)),13,U.DIM,false,true)
 	clock.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+	shown_clock=clock
 	if not notice.is_empty():
-		U.note(self,notice,U.MINT if success else U.GOLD)
+		U.note(body,notice,U.MINT if success else U.GOLD)
 	day=clampi(day,c.day,c.day+Slots.DAYS-1)
 	if tab==2:
 		_period("Архив   /   Карты и пятёрки","История праков")
@@ -197,21 +219,21 @@ func _render() -> void:
 		_period("Новая практика   /   "+Dates.display_date(day),"Найти спарринг-партнёра")
 		var days: Array=[]
 		for at in range(int(c.day),int(c.day)+Slots.DAYS): days.append(Week.day_entries(c,club,at))
-		Week.strip(U.card(self,U.DARK,U.EDGE,0),self,c,days,false)
+		Week.strip(U.card(body,U.DARK,U.EDGE,0),self,c,days,false)
 		_search(c)
 
 func _period(tag: String,title: String,legend: bool=false)->void:
-	var line:=U.row(self,8)
+	var line:=U.row(body,8)
 	var copy:=U.stack(line,2.0,1)
 	U.kicker(copy,tag)
-	U.label(copy,title,24 if wide else 20,U.INK,true,true)
+	U.label(copy,title,28 if wide else 22,U.INK,true,true)
 	if legend and wide:
 		U.label(line,"■  Прак",13,U.MINT,true)
 		U.label(line,"■  Командный сбор",13,Color("#8fc0d8"),true)
 
 func _schedule(c: Dictionary) -> void:
 	_period("Недельный план",Week.period(int(c.day)),true)
-	var layout:=U.row(self,13,wide)
+	var layout:=U.row(body,13,wide)
 	var left:=U.stack(layout,2.55)
 	var right:=U.stack(layout,1.0)
 	var list:=Room.upcoming(c)
@@ -227,7 +249,7 @@ func _schedule(c: Dictionary) -> void:
 	if not featured.is_empty() and int(featured.day)==day: focus_slot=str(featured.id)
 	Week.render(left,self,c,days,list.size())
 	if featured.is_empty():
-		var hero:=U.cover(right,"MIRAGE",198)
+		var hero:=U.cover(right,"MIRAGE",225 if wide else 188)
 		U.label(hero,"ПЛАНИРОВАНИЕ    /    "+Dates.display_date(day),13,U.MINT,true)
 		if leader=="you":
 			U.label(hero,"Окно для прака",24,U.INK,true,true)
@@ -237,10 +259,10 @@ func _schedule(c: Dictionary) -> void:
 			U.label(hero,"Ожидаем расписание",23,U.INK,true,true)
 			U.note(hero,"Когда капитан согласует игру, здесь появятся соперник, карта и время.")
 	else:
-		var hero:=U.cover(right,featured.map,198)
+		var hero:=U.cover(right,featured.map,225 if wide else 188)
 		U.label(hero,"СОГЛАСОВАНО     /     "+Dates.display_date(featured.day),13,U.MINT,true)
 		var bar:=U.row(hero,8)
-		U.label(bar,featured.name,26,U.INK,true,true)
+		U.label(bar,featured.name,32,U.INK,true,true)
 		U.label(hero,Dates.clock_text(featured.start)+"   /   "+Dates.weekday_text(int(featured.day)),20,U.MINT,true)
 		U.label(hero,"%s     /     5 × 5     /     1 карта     /     20 энергии"%featured.map,14,U.INK,true)
 		U.note(hero,"Время забронировано у обеих пятёрок. Подтверди участие в момент старта.")
@@ -317,7 +339,7 @@ func _ask_cancel(id: String) -> void:
 	_render()
 
 func _search(c: Dictionary) -> void:
-	var layout:=U.row(self,10,wide)
+	var layout:=U.row(body,10,wide)
 	var left:=U.stack(layout,1.14)
 	var right:=U.stack(layout,1.0)
 	var map_name:=str(Team.Attr.MAPS[map_index])
@@ -444,7 +466,7 @@ func _history(c: Dictionary) -> void:
 		games.sort_custom(func(a,b):
 			if a.day!=b.day: return a.day>b.day
 			return int(a.report.get("start_minute",-1))>int(b.report.get("start_minute",-1)))
-	var stats:=U.row(U.card(self,U.DARK),12,wide)
+	var stats:=U.row(U.card(body,U.DARK),12,wide)
 	var filters:=U.row(stats)
 	U.button(filters,"Мои праки",_scope.bind(true),personal)
 	U.button(filters,"Моя команда",_scope.bind(false),not personal)
@@ -455,13 +477,13 @@ func _history(c: Dictionary) -> void:
 	U.metric(metrics,"МОЙ K/D","%.2f"%(float(kills)/maxi(1,deaths)) if kd_samples==played and played>0 else "—")
 	U.metric(metrics,"МОЙ РЕЙТ.","%.2f"%(rating/rating_samples) if rating_samples==played and played>0 else "—",U.GOLD)
 	if games.is_empty():
-		var empty:=U.cover(self,"NUKE",159)
+		var empty:=U.cover(body,"NUKE",159)
 		U.label(empty,"Нет карт по этим условиям",22,U.INK,true)
 		U.note(empty,"Результаты появятся после игры. Праки развивают форму и сыгранность без изменения FACEIT Elo.")
 		if leader=="you": U.button(U.row(empty),"Найти прак   ↗",_open.bind(1),false,true)
 		return
 	selected=clampi(selected,0,games.size()-1)
-	var layout:=U.row(self,10,wide)
+	var layout:=U.row(body,10,wide)
 	var rail:=U.card(layout,U.TILE,U.EDGE,10)
 	(rail.get_parent() as Control).size_flags_stretch_ratio=0.8
 	U.label(rail,"Сыгранные карты",18,U.INK,true)
@@ -493,7 +515,9 @@ func _history(c: Dictionary) -> void:
 		copy.alignment=BoxContainer.ALIGNMENT_CENTER
 		var who:=U.label(copy,rival,16,U.INK,true,true);who.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		var when:=U.label(copy,map_title+"   ·   "+stamp,12,U.DIM,false,true);when.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		U.label(parts,score,16,U.MINT if r.get("won",false) else U.RED,true).mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var score_label:=U.label(parts,score,16,U.MINT if r.get("won",false) else U.RED,true)
+		score_label.name="ScrimResultScore"
+		score_label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	if games.size()>PAGE: _pager(rail,selected/PAGE,games.size(),_page)
 	_detail(U.stack(layout,1.96),games[selected].report,int(games[selected].day))
 
@@ -501,13 +525,13 @@ func _score(r: Dictionary)->String:
 	return "%d : %d"%[int(r.own),int(r.enemy)] if r.has("own") and r.has("enemy") else "—"
 
 func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
-	var hero:=U.cover(parent,str(r.get("map","")),95)
+	var hero:=U.cover(parent,str(r.get("map","")),112)
 	var at:=int(r.get("start_minute",-1))
 	U.kicker(hero,"Отчёт   /   "+Dates.date_text(match_day)+("   ·   "+Dates.clock_text(at) if at>=0 else ""))
 	var line:=U.row(hero)
-	U.label(line,str(r.get("map","Карта не указана")),25,U.INK,true)
+	U.label(line,str(r.get("map","Карта не указана")),26,U.INK,true).name="ScrimReportMap"
 	if r.has("won"): U.label(line,"Победа" if r.won else "Поражение",15,U.MINT if r.won else U.RED,true,true)
-	U.label(line,_score(r),28,U.INK,true)
+	U.label(line,_score(r),31,U.INK,true).name="ScrimReportScore"
 	if not r.get("round_log",[]).is_empty():
 		var strip:=K.flow(hero,3)
 		for rnd in r.round_log:
@@ -519,7 +543,7 @@ func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
 	var board:=U.card(parent,U.TILE,U.EDGE,10)
 	var tables:=BoxContainer.new()
 	tables.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	tables.add_theme_constant_override("separation",10)
+	tables.add_theme_constant_override("separation",16)
 	board.add_child(tables)
 	# Keep two real scoreboards side-by-side if their own pane fits them.
 	# Never depend on monitor width; on narrower views stack without truncating values.

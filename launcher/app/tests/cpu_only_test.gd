@@ -16,7 +16,13 @@ func run() -> void:
 	file.close()
 	var app = Launcher.instantiate()
 	root.add_child(app)
+	if not is_instance_valid(app.play): await app.dashboard_ready
 	await process_frame
+	var hero:=app.find_child("LauncherBrandHero",true,false) as TextureRect
+	assert(is_instance_valid(hero) and app.play.is_visible_in_tree())
+	var deadline:=Time.get_ticks_msec()+5000
+	while hero.texture==null and Time.get_ticks_msec()<deadline: await process_frame
+	assert(hero.texture!=null)
 	app.show_tab(4)
 	await process_frame
 	var saved = JSON.parse_string(FileAccess.get_file_as_string("user://settings.json"))

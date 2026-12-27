@@ -16,8 +16,11 @@ static func _texture(path: String) -> Texture2D:
 	return null
 
 static func view(bounds: Vector2, full: bool = false, node_name: String = "GameBrand") -> TextureRect:
-	var image := TextureRect.new()
-	image.name = node_name
+	var image := frame(bounds,node_name)
+	apply_texture(image,full)
+	return image
+
+static func apply_texture(image: TextureRect, full: bool) -> void:
 	image.texture = _texture(FULL_PATH if full else COMPACT_PATH)
 	if image.texture == null:
 		image.texture = _texture(COMPACT_PATH if full else FULL_PATH)
@@ -29,6 +32,10 @@ static func view(bounds: Vector2, full: bool = false, node_name: String = "GameB
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		image.add_child(fallback)
 		fallback.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+static func frame(bounds: Vector2, node_name: String) -> TextureRect:
+	var image := TextureRect.new()
+	image.name = node_name
 	image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	image.custom_minimum_size = bounds

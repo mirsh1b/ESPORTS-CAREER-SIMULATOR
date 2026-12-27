@@ -159,6 +159,28 @@ func _run() -> void:
 		await process_frame
 		var content := menu.get("content") as Control
 		assert(content.get_child_count()>0 and content.is_visible_in_tree(),"Blank view: "+view)
+	# Restore directly into the overlay and exercise sample interpolation
+	# without relying on host-specific frame timings.
+	menu.call("_show_loading","",false)
+	var restore:=menu.find_child("CareerRestoreView",true,false) as Control
+	var transfer:=restore.find_child("VerifiedByteProgress",true,false) as ProgressBar
+	assert(restore.is_visible_in_tree() and not transfer.visible)
+	assert(menu.get("loading_bar").get_parent()==restore)
+	menu.emit_signal("restore_bytes_progress",10,100)
+	assert(transfer.visible and transfer.value==10.0)
+	menu.emit_signal("restore_bytes_progress",50,100)
+	restore.call("_process",0.016)
+	assert(transfer.value>10.0 and transfer.value<50.0)
+	menu.emit_signal("restore_bytes_progress",5,100)
+	assert(transfer.value==5.0)
+	menu.emit_signal("restore_bytes_progress",50,50)
+	assert(transfer.value==100.0 and not restore.is_processing())
+	menu.call("_loading_phase","compile","Этап","","")
+	assert(not transfer.visible and transfer.value==0.0)
+	menu.call("_hide_loading")
+	await process_frame
+	assert(not is_instance_valid(restore) and menu.get("menu_shell").visible)
+	print("PASS: restore bar never leads verified bytes and resets between stages")
 	assert(FileAccess.file_exists(path),"Menu boot must not remove saves.")
 	menu.queue_free()
 	await process_frame

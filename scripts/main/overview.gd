@@ -18,7 +18,7 @@ func _cyber_dashboard():
 			push_warning("Optional NEON dashboard could not compile; using the recovery overview.")
 	return scene.cyber_dashboard_script
 
-func _build_overview() -> void:
+func _build_overview(startup: SceneTree=null) -> void:
 	# A live room can leave its contextual strip mounted up to navigation.
 	# Restore the current family before the wide home skin binds the buttons.
 	var current_scope := scene.clock_controls.clock_speed_scope()
@@ -26,7 +26,8 @@ func _build_overview() -> void:
 		if is_instance_valid(toggle) and toggle.is_inside_tree() and not toggle.is_queued_for_deletion():
 			scene.clock_controls.mount_clock_speed_scope(toggle,current_scope)
 	scene.overview_complete=false
-	preload("res://scripts/browser_start_page.gd").build(scene,scene.page_container)
+	await preload("res://scripts/browser_start_page.gd").build(scene,scene.page_container,startup)
+	if not is_instance_valid(scene): return
 	scene.overview_complete=scene.page_container.get_child_count()>0
 
 func _showing_faceit_archive() -> bool:

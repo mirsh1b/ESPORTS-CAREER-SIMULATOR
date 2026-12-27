@@ -12,6 +12,8 @@ const GOLD := Color("#74a8ff")
 var route: Array = []
 var completed := -1
 var transfer: ProgressBar
+var _target := 0.0
+var _total := 0
 var stage_label: Label
 var face: Font
 var strong: FontVariation
@@ -22,9 +24,6 @@ func mount(menu, rows: Array) -> void:
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	route=rows
 	var overlay: ColorRect=menu.loading_overlay
-	var old: Control=menu.loading_bar.get_parent()
-	while old.get_parent()!=overlay: old=old.get_parent()
-	old.hide()
 	overlay.color=Color("#090e19")
 	overlay.add_child(self)
 	size=CANVAS
@@ -55,8 +54,8 @@ func mount(menu, rows: Array) -> void:
 	transfer.name="VerifiedByteProgress"
 	transfer.visible=false
 	_mount_bar(transfer,Vector2(148,818),Vector2(1023,12),HOT)
+	set_process(false)
 	menu.restore_bytes_progress.connect(_set_bytes)
-	old.queue_free()
 
 func _fit() -> void:
 	var area: Vector2=get_parent_control().size
@@ -101,7 +100,18 @@ func _mount_bar(bar: ProgressBar,at: Vector2,box: Vector2,ink: Color) -> void:
 
 func _set_bytes(done: int,total: int) -> void:
 	transfer.visible=total>0
-	if total>0: transfer.value=clampf(float(done)*100.0/float(total),0,100)
+	var next := clampf(float(done)*100.0/float(total),0,100) if total>0 else 0.0
+	# Snap on restart, recovery or completion. Between samples the bar may
+	# approach the last verified byte, never predict the next read.
+	if total!=_total or next<_target or next==100.0: transfer.value=next
+	_total=total
+	_target=next
+	set_process(transfer.value<_target)
+
+func _process(delta: float) -> void:
+	var gap:=_target-transfer.value
+	transfer.value=_target if gap<0.02 else lerpf(transfer.value,_target,1.0-exp(-22.0*delta))
+	if transfer.value>=_target: set_process(false)
 
 func set_stage(index: int) -> void:
 	if completed==index: return

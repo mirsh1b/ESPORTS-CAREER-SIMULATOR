@@ -65,10 +65,13 @@ func _initialize() -> void:
 	var reopened:Dictionary=saves._read(saves.save_path)
 	assert(Store.equipment(reopened)==mono.pc_setup and reopened.pc_setup.size()==13)
 	assert(Store.price(Store.equipment(reopened),"tournament",3)==2320-1576)
-	assert(Store.purchase(reopened,"pro",4,5640-365-1576,stage))
+	assert(not Store.equipment(reopened).has("secondary"))
+	assert(Store.purchase(reopened,"pro",4,5640-1576,stage))
 	assert(Store.level(Store.equipment(reopened),"pc")==4)
 	assert(Store.price(Store.equipment(reopened),"mono",2)==0)
-	assert(not Store.equipment(reopened).has("secondary"))
+	assert(Store.installed(reopened).secondary==4 and Housing.balance(reopened)==10000-5640)
+	assert(Store.purchase(legacy,"pro",4,Store.price(Store.equipment(legacy),"pro",4),accept))
+	assert(Store.equipment(legacy).secondary==4 and not Store.installed(legacy).has("secondary"))
 	var starter:=c.duplicate(true)
 	var full:=Store.price({},"starter",1)
 	assert(full==941 and Store.price({},"starter",2)==0)
@@ -88,7 +91,7 @@ func _initialize() -> void:
 		if tier==2:continue
 		var old:=1 if tier==1 else tier-1
 		var previous:={"pc_setup":{}}
-		for part in Store.PACKAGE_ITEMS:previous.pc_setup[part]=old
+		for part in Store.package_items(tier):previous.pc_setup[part]=old
 		var owned:=Store.equipment(previous)
 		assert(Store.price(owned,package,tier)==0 and Store.level(owned,"pc")==tier)
 	# Buying the set in stages must also preserve the hidden second monitor on disk.

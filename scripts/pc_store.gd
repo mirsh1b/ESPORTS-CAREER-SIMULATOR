@@ -7,6 +7,7 @@ const MAX_TIER:=4
 const SETUP_VERSION:=2
 const PACKAGES:={1:"starter",2:"mono",3:"tournament",4:"pro"}
 const PACKAGE_ITEMS:=["monitor","mouse","keyboard","chair","desk"]+PARTS
+const PRO_ITEMS:=PACKAGE_ITEMS+["secondary"]
 const TIERS:=["Базовый","Старт","Моно","Турнир","Профи"]
 const PRODUCTS:={
 	"monitor":["Основной монитор",[125,210,320,720],["23,8″ · 144 Гц","27″ · изогнутый · 180 Гц","34″ · 21∶9 · 240 Гц","31,5″ · OLED · 480 Гц"]],
@@ -66,10 +67,13 @@ static func has_pc(gear:Dictionary) -> bool:
 		if gear.has(part):return true
 	return false
 
+static func package_items(tier:int) -> Array:
+	return PRO_ITEMS if tier==4 else PACKAGE_ITEMS
+
 static func price(gear:Dictionary,id:String,target:int) -> int:
 	if PACKAGES.get(target)==id:
 		var amount:=0
-		for part in PACKAGE_ITEMS:amount+=price(gear,part,target)
+		for part in package_items(target):amount+=price(gear,part,target)
 		return amount
 	if not PRODUCTS.has(id) or target<1 or target>MAX_TIER or level(gear,id)>=target:return 0
 	if id=="pc":
@@ -91,7 +95,7 @@ static func purchase(c:Dictionary,id:String,target:int,quote:int,stage:Callable)
 	var version:Variant=c.get("pc_setup_version")
 	var old_stored:Variant=c.get("secondary_stored")
 	if id=="secondary":c.erase("secondary_stored")
-	var keys:Array=PACKAGE_ITEMS if PACKAGES.get(target)==id else (PARTS if id=="pc" else [id])
+	var keys:Array=package_items(target) if PACKAGES.get(target)==id else (PARTS if id=="pc" else [id])
 	for key in keys:
 		gear[key]=maxi(target,level(gear,key))
 	c.pc_setup=gear

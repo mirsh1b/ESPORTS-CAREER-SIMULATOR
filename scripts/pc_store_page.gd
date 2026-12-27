@@ -149,11 +149,12 @@ func _update_caption(gear:Dictionary) -> void:
 	package_button.visible=package_cost>0
 	package_button.text="Купить комплект Т%d"%preview
 	package_button.disabled=package_cost>Housing.balance(game.career)
-	package_button.tooltip_text="Не хватает "+_money(package_cost-Housing.balance(game.career)) if package_button.disabled else "Один монитор, ПК и всё рабочее место"
+	var screens:="2 монитора" if preview==4 else "1 монитор"
+	package_button.tooltip_text="Не хватает "+_money(package_cost-Housing.balance(game.career)) if package_button.disabled else screens+", ПК и всё рабочее место"
 	secondary_button.visible=gear.has("secondary")
 	secondary_button.text="Вернуть второй экран" if game.career.get("secondary_stored",false) else "Убрать второй экран"
 	package_button.get_parent().visible=package_button.visible or secondary_button.visible
-	caption.text=Store.TIERS[preview]+"  ·  1 монитор  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
+	caption.text=Store.TIERS[preview]+"  ·  "+screens+"  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
 
 func _buy_package() -> void:
 	if package_cost>0:_ask(Store.PACKAGES[preview],preview,package_cost)
@@ -257,7 +258,10 @@ func _ask(id:String,t:int,quote:int) -> void:
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
 	if Store.PACKAGES.get(t)==id:
 		var furniture:String=["","Тёмный стол, кресло GL HF","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло","Карбоновый стол, кресло с 4D-подлокотниками"][t]
-		confirmation.dialog_text="Собрать «%s» за %s? Останется %s.\n%s, ПК, монитор, клавиатура и мышь.\nБолее мощные устройства останутся на месте. Второй экран покупается отдельно."%[Store.TIERS[t],_money(quote),_money(Housing.balance(c)-quote),furniture]
+		var screens:="два монитора" if t==4 else "монитор"
+		confirmation.dialog_text="Собрать «%s» за %s? Останется %s.\n%s, ПК, %s, клавиатура и мышь.\nБолее мощные устройства останутся на месте."%[Store.TIERS[t],_money(quote),_money(Housing.balance(c)-quote),furniture,screens]
+		if t!=4:confirmation.dialog_text+=" Второй экран покупается отдельно."
+		elif c.get("secondary_stored",false):confirmation.dialog_text+=" Второй экран останется убранным."
 	else:
 		confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]
 	if id=="secondary":confirmation.dialog_text+="\nУстановим слева на кронштейне. Экран покажет игровое время."

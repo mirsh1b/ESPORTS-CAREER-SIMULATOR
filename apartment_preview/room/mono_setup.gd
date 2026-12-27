@@ -173,7 +173,7 @@ static func accessories(d) -> void:
 	_panels(d)
 	if d.gear.has("secondary") or d.gear.get("monitor")==3:
 		# Keep the portrait arm and the wider T3 bezel clear.
-		for x:float in [-.159,.145]:
+		for x:float in [-.345,.282]:
 			d.box(Vector3(x,.79,.217),Vector3(.18,.059,.071),"rubber",BLACK,.008)
 			for s:float in [-1.,1.]:
 				var c:=Vector3(x+.053*s,.79,.253)

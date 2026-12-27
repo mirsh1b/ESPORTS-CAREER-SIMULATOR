@@ -34,15 +34,15 @@ func _run() -> void:
 	fresh["player_name"]="AgeQA"
 	Attributes.ensure(fresh)
 	var before := fresh.duplicate(true)
-	assert(Age.caption(fresh,365,"ru")=="16 лет")
-	assert(Age.caption(fresh,366,"ru")=="17 лет")
-	assert(Age.caption(fresh,366,"en")=="17 лет","Legacy locale must not restore English age captions")
+	assert(Age.caption(fresh,365,"ru")=="18 лет")
+	assert(Age.caption(fresh,366,"ru")=="19 лет")
+	assert(Age.caption(fresh,366,"en")=="19 лет","Legacy locale must not restore English age captions")
 	assert(Age.hint(fresh,366,"en")==Age.hint(fresh,366,"ru"))
-	assert(Age.caption(fresh,1+int((Time.get_unix_time_from_datetime_string("2031-12-01T00:00:00")-Attributes.EPOCH)/86400),"ru")=="21 год")
-	var birthday_22 := 1+int((Time.get_unix_time_from_datetime_string("2032-12-01T00:00:00")-Attributes.EPOCH)/86400)
+	assert(Age.caption(fresh,1+int((Time.get_unix_time_from_datetime_string("2029-12-01T00:00:00")-Attributes.EPOCH)/86400),"ru")=="21 год")
+	var birthday_22 := 1+int((Time.get_unix_time_from_datetime_string("2030-12-01T00:00:00")-Attributes.EPOCH)/86400)
 	assert(Age.caption(fresh,birthday_22-1,"ru")=="21 год")
 	assert(Age.caption(fresh,birthday_22,"ru")=="22 года")
-	assert(Age.birth_text(fresh,366)=="01.12.2010")
+	assert(Age.birth_text(fresh,366)=="01.12.2008")
 	assert(fresh==before,"Rendering future ages must not mutate skills, data or age")
 	var alias := fresh.duplicate(true)
 	alias["id"]="npc_alt_qa"
@@ -50,10 +50,17 @@ func _run() -> void:
 	assert(Age.caption({"development":{"birth_day":"bad"}},366,"ru").is_empty())
 	var estimated := fresh.duplicate(true)
 	estimated["development"]["birth_reference_quality"]="ESTIMATED AGE"
-	assert(Age.caption(estimated,366,"ru")=="≈17 лет" and Age.birth_text(estimated,366).is_empty())
+	assert(Age.caption(estimated,366,"ru")=="≈19 лет" and Age.birth_text(estimated,366).is_empty())
 	var saves := root.get_node("SaveManager")
 	var path := "user://age_ui_%d.json"%Time.get_ticks_usec()
 	saves.set("save_path",path)
+	# Load an existing roster with an old player birthday, so all profile
+	# views have to use the migrated date before the first calendar tick.
+	World.ensure_world(fresh,Callable(),false)
+	fresh["development"].erase("player_start_day")
+	fresh["development"]["birth_day"]=Attributes.Dates.day_from_date(Vector3i(2010,12,1))
+	fresh["development"]["age"]=16
+	fresh["development"]["age_exact"]=16.0
 	assert(saves.call("save_career",fresh))
 	root.mode=Window.MODE_WINDOWED
 	root.content_scale_size=Vector2i.ZERO
@@ -73,6 +80,7 @@ func _run() -> void:
 	game.set("clock_running",false)
 	await settle()
 	var c: Dictionary=game.get("career")
+	assert(Age.caption(c,1,"ru")=="18 лет" and c["development"]["age"]==18)
 	var npc: Dictionary=c["faceit_players"][0]
 	var person:=World.profile(c,str(npc["id"]))
 	check_status_age(game,c,1,"ru")
@@ -114,14 +122,14 @@ func _run() -> void:
 	game.call("_show_page","OVERVIEW")
 	c["day"]=366
 	game.call("_refresh_clock")
-	assert((game.find_child("BrowserCareerStatus",true,false) as Label).text.contains("17 лет"))
+	assert((game.find_child("BrowserCareerStatus",true,false) as Label).text.contains("19 лет"))
 	game.call("_show_page","OVERVIEW")
 	await settle()
 	check_status_age(game,c,366,"ru")
 	game.call("_set_ui_preferences","en",1.0,false,false)
 	await settle()
 	assert(game.get("ui_language")=="ru","Legacy English preference must be ignored")
-	assert((game.find_child("BrowserCareerStatus",true,false) as Label).text.contains("17 лет"))
+	assert((game.find_child("BrowserCareerStatus",true,false) as Label).text.contains("19 лет"))
 	check_status_age(game,c,366,"en")
 	print("PASS: age captions, birthday, no mutation, hidden alias, estimates, career and FACEIT profile, ladder, responsive sizes, Russian-only locale")
 	game.queue_free()

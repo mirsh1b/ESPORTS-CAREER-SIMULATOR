@@ -888,8 +888,7 @@ func prepare_new_slot(slot: int, nickname: String, role: String = "ENTRY", birth
 	var state: Variant = accounts.call("state",fresh)
 	# Don't expose the player-selected age to the NPC-only prehistory. The
 	# generator installs it at arrival and removes this private handoff field.
-	if birth_day!=Dates.day_from_date(CreationBirth.DEFAULT_DATE):
-		fresh[CreationBirth.PENDING_FIELD]=birth_day
+	fresh[CreationBirth.PENDING_FIELD]=birth_day
 	return fresh if state is Dictionary and not state.is_empty() else {}
 
 func create_slot(slot: int, nickname: String, role: String = "ENTRY", birth_date: Variant = null, history_days: int = Dates.DEFAULT_WORLD_HISTORY_DAYS) -> bool:

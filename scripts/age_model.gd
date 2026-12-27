@@ -3,6 +3,7 @@ extends RefCounted
 # Shared aging: normal maturation, four prime years, then a progressively
 # steeper decline. Even a 99-potential player has a 75 ceiling at age 40.
 const VERSION := 3
+const MATURITY_START := 18
 const PRIME_YEARS := 4.0
 const AGE_40_RETENTION := 75.0/99.0
 const MAX_PEAK_LOSS := 24.0
@@ -20,7 +21,7 @@ static func ceiling(data: Dictionary) -> float:
 	var potential := minf(99.0,float(data["potential"]))
 	var age := float(data["age_exact"])
 	var peak := float(data["peak_age"])
-	var maturity := clampf((age-16.0)/maxf(1.0,peak-16.0),0.0,1.0)
+	var maturity := clampf((age-MATURITY_START)/maxf(1.0,peak-MATURITY_START),0.0,1.0)
 	var cap := potential*lerpf(0.70,1.0,maturity)
 	if bool(data.get("signature_initialized_v3",false)):
 		cap=maxf(cap,potential-0.8)

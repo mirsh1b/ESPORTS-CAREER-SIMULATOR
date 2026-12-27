@@ -3,6 +3,7 @@ const ChemistryRestore=preload("res://scripts/career_chemistry_restore.gd")
 const Chemistry = preload("res://scripts/team_chemistry.gd")
 
 const Data = preload("res://scripts/game_data.gd")
+const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 const Chronicle = preload("res://scripts/npc_career_history.gd")
 const DerivedData = preload("res://scripts/save_derived_data.gd")
 
@@ -91,6 +92,8 @@ static func normalize(data: Dictionary, take_ownership: bool = false, knowledge_
 	for key in ["development", "calendar", "club_market", "faceit_season_clock", "aim_hub", "cybershoke"]:
 		if not c.get(key, {}) is Dictionary:
 			c[key] = {}
+	if c.has("development") and not c["development"].is_empty():
+		CreationBirth.migrate_player(c,c["development"])
 	c["live_faceit"] = normalize_live(c.get("live_faceit", {}))
 	var calendar: Dictionary = c.get("calendar", {})
 	if calendar.has("history"):

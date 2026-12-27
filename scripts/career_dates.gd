@@ -41,6 +41,21 @@ static func completed_years(birth: Dictionary, today: Dictionary) -> int:
 		years-=1
 	return years
 
+static func _anniversary_day(birth: Dictionary, year: int) -> int:
+	var month := int(birth["month"])
+	var day := int(birth["day"])
+	if month==2 and day==29 and days_in_month(year,2)==28:
+		return day_from_date(Vector3i(year,3,1))
+	return day_from_date(Vector3i(year,month,day))
+
+# Interpolate between actual birthdays so leap years never shift the growth curve.
+static func exact_years(birth: Dictionary, day: int, today: Dictionary = {}) -> float:
+	var years := completed_years(birth,date(day) if today.is_empty() else today)
+	var year := int(birth["year"])+years
+	var last := _anniversary_day(birth,year)
+	var next := _anniversary_day(birth,year+1)
+	return years+float(day-last)/float(next-last)
+
 static func is_anniversary(birth: Dictionary, today: Dictionary) -> bool:
 	if int(today["month"])==int(birth["month"]) and int(today["day"])==int(birth["day"]):
 		return true

@@ -34,7 +34,7 @@ static func _day_button(parent: Control,desk,at: int,has_event: bool)->void:
 	var active: bool=at==desk.day
 	var b:=U.button(parent,label+"\n"+Cal.date_text(at).left(5),desk._date.bind(at),active,false,true)
 	b.name="ScrimDate%d"%at
-	b.custom_minimum_size.y=50
+	b.custom_minimum_size.y=U.floor_size(parent,50,40)
 	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
 	b.tooltip_text=Cal.display_date(at)
 	b.accessibility_name=b.tooltip_text+(" · есть план" if has_event else "")
@@ -58,7 +58,7 @@ static func strip(parent: Control,desk,c: Dictionary,days: Array,axis: bool)->vo
 	var head:=U.row(parent,0)
 	if axis:
 		var clock:=U.label(head,"ЧАС",10,U.DIM,true)
-		clock.custom_minimum_size.x=AXIS
+		clock.custom_minimum_size.x=U.floor_size(parent,AXIS,38)
 		clock.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	for i in Room.Slots.DAYS:
 		_day_button(head,desk,int(c.day)+i,not days[i].is_empty())
@@ -131,9 +131,9 @@ static func render(parent: Control,desk,c: Dictionary,days: Array,week_bookings:
 	if count>0:
 		var plot:=U.row(body,0)
 		plot.name="PracticeWeekPlot"
-		plot.custom_minimum_size.y=280 if desk.wide else 242
+		plot.custom_minimum_size.y=U.floor_size(parent,280 if desk.wide else 255,235)
 		var ticks:=Control.new()
-		ticks.custom_minimum_size.x=AXIS
+		ticks.custom_minimum_size.x=U.floor_size(parent,AXIS,38)
 		plot.add_child(ticks)
 		var lanes: Array=[]
 		for i in Room.Slots.DAYS: lanes.append(_lane(plot,int(c.day)+i,desk))
@@ -142,7 +142,7 @@ static func render(parent: Control,desk,c: Dictionary,days: Array,week_bookings:
 			var l:=U.label(ticks,Cal.clock_text(at),11,U.DIM)
 			l.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			l.anchor_left=0;l.anchor_right=1;l.anchor_top=fraction;l.anchor_bottom=fraction
-			l.offset_top=1;l.offset_bottom=17
+			l.offset_top=1;l.offset_bottom=U.floor_size(parent,17,14)
 			for lane in lanes:
 				var rule:=ColorRect.new()
 				rule.color=U.EDGE;rule.color.a=.42

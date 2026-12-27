@@ -146,7 +146,7 @@ func _reset_faceit_account_view(logged_out: bool = false) -> void:
 	scene.room_open = false
 	scene.social_contact_id = ""
 	# LINK routes/drafts belong to the person; account reset only clears FACEIT.
-	if scene.faceit_workspace or not scene.social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE"]:
+	if scene.faceit_workspace or not scene.social_tab in ["LINK_DM","LINK_PROFILE","GROUPS","COMMUNITY","LINK_GUIDE","LINK_HQ","LINK_PEOPLE","LINK_FRIENDS","LINK_REQUESTS"]:
 		scene.social_tab = "FRIENDS"
 	scene.social_drafts.clear()
 	scene.social_filter = ""

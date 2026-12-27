@@ -22,7 +22,7 @@ static func _edge(link: bool) -> Color:
 	return Desk.LINE if link else Color("#373737")
 
 static func _muted(link: bool) -> Color:
-	return Color("#bcb7cc") if link else Color("#bab7b4")
+	return Desk.DIM if link else Color("#bab7b4")
 
 static func shell(link: bool, fill: Color, stroke: Color, x: int, y: int, radius: int) -> StyleBoxFlat:
 	var style:=Desk.box(fill,stroke,x,y,radius) if link else F.skin(fill,stroke,x,y)
@@ -83,14 +83,15 @@ static func _resize(bubble: PanelContainer, scroll: ScrollContainer, natural: fl
 	bubble.custom_minimum_size.x=clampf(natural,130.0,ceiling)
 
 static func _history_style(link: bool, own: bool) -> StyleBoxFlat:
-	var bg:=Color("#4a386f") if own else Color("#282534")
-	var edge:=Color("#615080") if own else Color("#373342")
+	var bg:=Color("#2b2541") if own else Color("#182333")
+	var edge:=Desk.LINE
 	if not link:
 		bg=Color("#442c1e") if own else Color("#282829")
 		edge=Color("#6b422a") if own else Color("#393939")
-	var style:=shell(link,bg,edge,15,10,16 if link else 9)
-	if own: style.corner_radius_bottom_right=3
-	else: style.corner_radius_bottom_left=3
+	var style:=shell(link,bg,edge,14 if link else 15,10,10 if link else 9)
+	if not link:
+		if own: style.corner_radius_bottom_right=3
+		else: style.corner_radius_bottom_left=3
 	return style
 
 static func _receipt(parent: Control, row: Dictionary, link: bool, ru: bool) -> void:
@@ -111,21 +112,26 @@ static func _bubble(parent: Control, scroll: ScrollContainer, data: Dictionary, 
 	space.custom_minimum_size.y=4
 	block.add_child(space)
 	var lane:=Desk.h(block,10)
-	lane.alignment=BoxContainer.ALIGNMENT_END if own else BoxContainer.ALIGNMENT_BEGIN
+	lane.alignment=BoxContainer.ALIGNMENT_END if own and not link else BoxContainer.ALIGNMENT_BEGIN
 	var head: Control
-	if not own:
+	if not own or link:
 		var gutter:=Control.new()
-		gutter.custom_minimum_size.x=38
+		gutter.custom_minimum_size.x=26 if link else 38
 		gutter.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		lane.add_child(gutter)
-		head=Icons.avatar(portrait,38)
+		head=Desk.portrait(observer.host.career,"you",26) if link and own else Icons.avatar(portrait,26 if link else 38)
 		gutter.add_child(head)
 	var bubble:=PanelContainer.new()
-	bubble.size_flags_horizontal=Control.SIZE_SHRINK_END if own else Control.SIZE_SHRINK_BEGIN
+	bubble.size_flags_horizontal=Control.SIZE_EXPAND_FILL if link else (Control.SIZE_SHRINK_END if own else Control.SIZE_SHRINK_BEGIN)
 	bubble.add_theme_stylebox_override("panel",_history_style(link,own))
 	lane.add_child(bubble)
 	var column:=Desk.v(bubble,5)
 	var quote: Button
+	if link:
+		var message_head:=Desk.h(column,8)
+		var sender:=Desk.line(message_head,str(data.get("link_sender","")),13,Desk.ACCENT)
+		sender.tooltip_text=sender.text
+		if at>=0: Desk.line(message_head,time_of(at),12,Desk.DIM,false)
 	if not original.is_empty():
 		quote=Button.new()
 		quote.name="PrivateQuote"
@@ -146,8 +152,8 @@ static func _bubble(parent: Control, scroll: ScrollContainer, data: Dictionary, 
 	var body:=Label.new()
 	body.text=str(data.body)
 	body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	body.add_theme_font_size_override("font_size",18)
-	body.add_theme_color_override("font_color",INK)
+	body.add_theme_font_size_override("font_size",15 if link else 18)
+	body.add_theme_color_override("font_color",Desk.TEXT if link else INK)
 	body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	line.add_child(body)
 	var meta:=Desk.h(line,5)
@@ -159,7 +165,7 @@ static func _bubble(parent: Control, scroll: ScrollContainer, data: Dictionary, 
 		dot.mouse_filter=Control.MOUSE_FILTER_PASS
 		dot.tooltip_text="Новое сообщение"
 		tracked[int(data.serial)]=dot
-	if at>=0:
+	if at>=0 and not link:
 		var stamp:=Desk.line(meta,time_of(at),14,Color("#d7c8f2") if own and link else (Color("#efbd95") if own else _muted(link)),false)
 		stamp.size_flags_vertical=Control.SIZE_SHRINK_END
 	if own: _receipt(meta,row,link,observer.host.ui_language=="ru")
@@ -169,7 +175,7 @@ static func _bubble(parent: Control, scroll: ScrollContainer, data: Dictionary, 
 	if quote!=null: natural=maxf(natural,364.0)
 	if column.get_child_count()>1: natural=maxf(natural,370.0)
 	data.natural=natural
-	_resize(bubble,scroll,natural)
+	if not link: _resize(bubble,scroll,natural)
 	data.merge({"node":block,"avatar":head,"gap":space,"quote":quote,"text":body,"bubble":bubble})
 	return data
 
@@ -186,7 +192,7 @@ static func _filter(rows: Array, query: String, accent: Color) -> Array:
 		if not same_day: row.separator.visible=true
 		if is_instance_valid(row.avatar): row.avatar.visible=not grouped
 		row.gap.visible=not grouped and same_day
-		row.text.add_theme_color_override("font_color",INK if query.is_empty() else accent)
+		row.text.add_theme_color_override("font_color",(Desk.TEXT if row.has("link_sender") else INK) if query.is_empty() else accent)
 		matches.append(row.node)
 		previous=row
 	return matches
@@ -320,6 +326,14 @@ static func history(ui, parent: Control, s: Dictionary, id: String, link: bool, 
 		if duplicates.has(serial): duplicates[serial]=true
 		else: duplicates[serial]=false
 	var rows: Array=[]
+	# Only LINK uses real LINK nicknames. Do not query another channel
+	# or an unverified FACEIT binding to label a private conversation.
+	var self_name: String=""
+	var peer_name: String=""
+	if link:
+		var inbox=preload("res://scripts/link_private_inbox.gd")
+		self_name=str(inbox.author(ui.career,"you",true).get("name","Ты"))
+		peer_name=str(inbox.author(ui.career,id,true).get("name","Собеседник"))
 	var previous_day:=-99
 	var separator: HBoxContainer
 	for row in source:
@@ -330,6 +344,7 @@ static func history(ui, parent: Control, s: Dictionary, id: String, link: bool, 
 		var own: bool=row.get("source","")=="PLAYER"
 		var body:=_message(row,ui.ui_language)
 		var data:={"row":row,"serial":serial,"body":body,"idx":rows.size(),"match_text":body.to_lower(),"own":own,"unread":not duplicates[serial] and not Dialogue.owner_read(s,id,row),"at":stamp,"day":day}
+		if link: data["link_sender"]=self_name if own else peer_name
 		if day!=previous_day:
 			separator=_divider(list,link,_date(day,int(ui.career.get("day",1))))
 			previous_day=day
@@ -350,8 +365,9 @@ static func history(ui, parent: Control, s: Dictionary, id: String, link: bool, 
 		if data.has("origin"):
 			data.quote.pressed.connect(_focus_original.bind(scroll,data.origin,field))
 	# One resize handler for the entire transcript; no per-message polling.
-	scroll.resized.connect(func():
-		for data in rows: _resize(data.bubble,scroll,float(data.natural)))
+	if not link:
+		scroll.resized.connect(func():
+			for data in rows: _resize(data.bubble,scroll,float(data.natural)))
 	_remember(ui,scroll,field,key)
 	return scroll
 
@@ -513,7 +529,7 @@ static func compose(ui, parent: Control, state: Dictionary, id: String, link: bo
 		b.add_theme_font_size_override("font_size",15)
 		b.clip_text=true
 		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-		b.add_theme_stylebox_override("normal",shell(link,Color("#242130") if link else Color("#262423"),_edge(link),8,5,12 if link else 6))
+		b.add_theme_stylebox_override("normal",shell(link,Desk.LIFT if link else Color("#262423"),_edge(link),8,5,12 if link else 6))
 		b.add_theme_color_override("font_color",_tint(link))
 		b.tooltip_text="В черновик: "+phrase
 		buttons.append(b)

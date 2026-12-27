@@ -17,6 +17,7 @@ var tab:=0
 var focus_slot:=""
 var last_shape: Vector2i=Vector2i.ZERO
 var layout_queued:=false
+var type_bucket:=-1
 var day:=0
 var start:=0
 var map_index:=0
@@ -54,11 +55,11 @@ func _viewport_changed() -> void:
 	layout_queued=false
 	if not is_inside_tree() or is_queued_for_deletion(): return
 	var shape:=_shape()
-	if shape!=last_shape: _render()
+	if shape!=last_shape or type_bucket!=roundi(U.draw_scale(self)*20.0): _render()
 
 func _shape()->Vector2i:
-	var w:=U.D.width(ui)
-	return Vector2i(1 if w>=900.0 else 0,1 if w>=1180.0 else 0)
+	var w:=U.physical(self,U.D.width(ui))
+	return Vector2i(1 if w>=1020.0 else 0,1 if w>=1460.0 else 0)
 
 func refresh_from_clock() -> void:
 	var c: Dictionary=ui.career
@@ -165,6 +166,7 @@ func _render() -> void:
 	K.clear(self)
 	var c: Dictionary=ui.career
 	last_shape=_shape()
+	type_bucket=roundi(U.draw_scale(self)*20.0)
 	wide=last_shape.x>0
 	var inset:=MarginContainer.new()
 	inset.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -197,7 +199,7 @@ func _render() -> void:
 	var names:=U.stack(badge,.8,0)
 	U.kicker(names,"ТВОЯ КОМАНДА")
 	var team_title:=U.label(names,Team.team_snapshot(c,{"key":club}).name,18,U.INK,true,true)
-	team_title.custom_minimum_size.x=clampf(team_title.get_theme_font("font").get_string_size(team_title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,18).x,112.0,230.0)
+	team_title.custom_minimum_size.x=clampf(team_title.get_theme_font("font").get_string_size(team_title.text,HORIZONTAL_ALIGNMENT_LEFT,-1,team_title.get_theme_font_size("font_size")).x,float(U.floor_size(mast,112,86)),float(U.floor_size(mast,230,180)))
 	U.label(names,("Ты — капитан" if leader=="you" else ("Ты в запасе" if int(c.pro_career.get("bench_since",0))>0 else "Ты в составе"))+"  ·  5 × 5",12,U.DIM,false,true)
 	var tools:=U.row(U.card(body,Color("#101d28"),U.EDGE,3),5)
 	for i in TABS.size():
@@ -276,7 +278,7 @@ func _schedule(c: Dictionary) -> void:
 		any=true
 		U.rule(timeline)
 		var line:=U.row(timeline)
-		U.label(line,Dates.clock_text(entry.start),17,U.MINT,true)
+		U.label(line,Dates.clock_text(entry.start),17,U.MINT,true).name="ScrimPlanTime"
 		if not entry.get("booked",false):
 			U.label(line,Team.focus_label(entry,true),14,U.DIM,true,true)
 			continue
@@ -311,8 +313,10 @@ func _schedule(c: Dictionary) -> void:
 	for offer in offers:
 		var line:=U.row(inbox)
 		U.logo(line,offer.rival)
-		U.label(line,offer.name,15,U.INK,true,true)
-		U.label(line,Dates.clock_text(offer.start)+"   "+offer.map,14,U.MINT,true)
+		var offer_copy:=U.stack(line,1,1)
+		U.label(offer_copy,offer.name,16,U.INK,true,true)
+		var offer_fact:=U.label(offer_copy,Dates.clock_text(int(offer.start))+"   /   "+str(offer.map)+"   /   5 × 5",14,U.MINT,true,true)
+		offer_fact.name="ScrimInviteTerms"
 		var actions:=U.row(inbox)
 		U.button(actions,"Согласовать",_change.bind("accept",offer),false,true,true).name="ScrimAcceptInvite"
 		U.button(actions,"Отклонить",_change.bind("pass",offer),false,false,true).name="ScrimDeclineInvite"
@@ -347,7 +351,7 @@ func _search(c: Dictionary) -> void:
 	U.label(mapcard,"Карта",19,U.INK,true)
 	U.kicker(mapcard,"01   /   Формат 5 × 5")
 	var maps:=GridContainer.new()
-	maps.columns=Team.Attr.MAPS.size() if U.D.width(ui)>=870 else 3
+	maps.columns=Team.Attr.MAPS.size() if U.physical(self,U.D.width(ui))>=670 else 3
 	maps.add_theme_constant_override("h_separation",5)
 	maps.add_theme_constant_override("v_separation",5)
 	mapcard.add_child(maps)
@@ -363,7 +367,7 @@ func _search(c: Dictionary) -> void:
 			available.append(at)
 	if not start in available: start=available.front() if not available.is_empty() else 0
 	var grid:=GridContainer.new()
-	grid.columns=6 if U.D.width(ui)>780 else 4
+	grid.columns=6 if U.physical(self,U.D.width(ui))>=670 else 4
 	grid.add_theme_constant_override("h_separation",5)
 	grid.add_theme_constant_override("v_separation",5)
 	times.add_child(grid)
@@ -521,6 +525,10 @@ func _history(c: Dictionary) -> void:
 	if games.size()>PAGE: _pager(rail,selected/PAGE,games.size(),_page)
 	_detail(U.stack(layout,1.96),games[selected].report,int(games[selected].day))
 
+func _board_cell(parent: Control,value: String,width: int,color: Color,strong: bool=false,align: HorizontalAlignment=HORIZONTAL_ALIGNMENT_LEFT,pt: int=14)->Label:
+	var span:=U.floor_size(parent,width,roundi(width*.9)) if width>0 else width
+	return K.cell(ui,parent,value,span,color,strong,align,U.readable(parent,pt))
+
 func _score(r: Dictionary)->String:
 	return "%d : %d"%[int(r.own),int(r.enemy)] if r.has("own") and r.has("enemy") else "—"
 
@@ -551,7 +559,7 @@ func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
 	var extent:=board
 	var fit:=func():
 		if not is_instance_valid(extent) or not is_instance_valid(tables) or tables.is_queued_for_deletion(): return
-		tables.vertical=extent.size.x<680.0
+		tables.vertical=U.physical(extent,extent.size.x)<700.0
 	extent.resized.connect(fit)
 	fit.call()
 	for side in ["","opponent_"]:
@@ -559,9 +567,9 @@ func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
 		var fallback:=str(r.get("opponent","Соперники")) if side!="" else "Наша команда"
 		U.label(side_box,str(r.get("own_team" if side=="" else "opponent_team",{}).get("name",fallback)),16,U.MINT if side=="" else U.INK,true,true)
 		var header:=U.row(side_box,4)
-		K.cell(ui,header,"Игрок",-1,U.DIM,true)
+		_board_cell(header,"Игрок",-1,U.DIM,true)
 		for field in ["K","D","A","ADR","Рейт."]:
-			K.cell(ui,header,field,42 if field.length()>1 else 23,U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT,12)
+			_board_cell(header,field,42 if field.length()>1 else 23,U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT,12)
 		var members: Array=r.get(side+"board",[])
 		if members.is_empty(): U.note(side_box,"Состав и показатели не сохранены.")
 		for member in members:
@@ -569,12 +577,12 @@ func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
 			var row:=U.row(side_box,4)
 			var mine: bool=member.get("id","")=="you"
 			var tint:=U.MINT if mine else U.INK
-			K.cell(ui,row,("Ты · " if mine else "")+str(member.get("name","Игрок")),-1,tint,true)
+			_board_cell(row,("Ты · " if mine else "")+str(member.get("name","Игрок")),-1,tint,true)
 			for stat in ["kills","deaths","assists"]:
-				K.cell(ui,row,str(member[stat]) if member.has(stat) else "—",23,tint,false,HORIZONTAL_ALIGNMENT_RIGHT)
+				_board_cell(row,str(member[stat]) if member.has(stat) else "—",23,tint,false,HORIZONTAL_ALIGNMENT_RIGHT)
 			var rounds:=int(r.get("rounds",0))
 			var adr:="%.1f"%(float(member.damage)/rounds) if member.has("damage") and rounds>0 else "—"
-			K.cell(ui,row,adr,42,U.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+			_board_cell(row,adr,42,U.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
 			var rtg:="%.2f"%float(member.rating) if member.has("rating") else "—"
-			K.cell(ui,row,rtg,42,U.MINT if float(member.get("rating",0.0))>=1.0 else U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+			_board_cell(row,rtg,42,U.MINT if float(member.get("rating",0.0))>=1.0 else U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
 	U.note(board,"Одна карта   /   Форма и сыгранность   /   Без влияния на FACEIT Elo")

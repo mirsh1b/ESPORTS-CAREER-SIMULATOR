@@ -13,6 +13,29 @@ const TILE=Color("#12202c")
 const EDGE=Color("#2c414f")
 const ACTIVE=Color("#1c3c39")
 
+# Accessibility floors for this page's content, not a viewport or theme
+# multiplier. Keep the approved desktop scale; switch density on small displays.
+static func draw_scale(parent: Control)->float:
+	var vp:=parent.get_viewport() if parent.is_inside_tree() else null
+	return maxf(.2,vp.get_stretch_transform().get_scale().x) if vp!=null else 1.0
+
+static func physical(parent: Control,extent: float)->float:
+	return extent*draw_scale(parent)
+
+static func floor_size(parent: Control,logical: int,minimum_pixels: int)->int:
+	return maxi(logical,ceili(float(minimum_pixels)/draw_scale(parent)))
+
+static func readable(parent: Control,pt: int)->int:
+	var floor_px:=11 if pt<14 else (13 if pt<17 else (15 if pt<20 else (18 if pt<27 else 24)))
+	var minimum:=ceili(float(floor_px)/draw_scale(parent))
+	var size:=maxi(pt,minimum)
+	# Respect the shared readability system's type steps (18–21 => 17,
+	# 22–25 => 20, 26–31 => 24) without changing the project's global scale.
+	if size>=18 and size<=21 and minimum>17: size=22
+	if size>=22 and size<=25 and minimum>20: size=26
+	if size>=26 and size<=31 and minimum>24: size=32
+	return size
+
 static func stack(parent: Control,ratio: float=1.0,gap: int=8) -> VBoxContainer:
 	var body:=D.column(parent,ratio)
 	body.add_theme_constant_override("separation",gap)
@@ -31,6 +54,7 @@ static func card(parent: Node,color: Color=TILE,line: Color=EDGE,pad: int=12) ->
 	return stack(panel)
 
 static func label(parent: Control,title: String,px: int=14,tint: Color=INK,strong: bool=false,flex: bool=false) -> Label:
+	px=readable(parent,px)
 	var l:=H.label(parent,title,px,tint,strong)
 	l.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if flex:
@@ -58,10 +82,10 @@ static func note(parent: Control,title: String,color: Color=DIM) -> Label:
 static func button(parent: Control,title: String,cb: Callable,chosen: bool=false,solid: bool=false,flex: bool=false) -> Button:
 	var b:=Button.new()
 	b.text=title
-	b.custom_minimum_size.y=36
+	b.custom_minimum_size.y=floor_size(parent,36,29)
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	b.add_theme_font_override("font",H.BOLD)
-	b.add_theme_font_size_override("font_size",14)
+	b.add_theme_font_size_override("font_size",readable(parent,14))
 	var bg:=MINT if solid else (ACTIVE if chosen else Color("#1c303e"))
 	var border:=MINT if chosen or solid else Color("#425b67")
 	var fg:=DARK if solid else (MINT if chosen else INK)
@@ -91,7 +115,7 @@ static func logo(parent: Control,tag: String,extent: int=30) -> void:
 
 static func cover(parent: Control,map_name: String,height: int=148,selected: bool=false) -> VBoxContainer:
 	var frame:=PanelContainer.new()
-	frame.custom_minimum_size.y=height
+	frame.custom_minimum_size.y=floor_size(parent,height,mini(height,155))
 	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	frame.clip_contents=true
 	var skin:=H.skin(DARK,MINT if selected else EDGE,5)
@@ -140,7 +164,7 @@ static func tab(parent: Control,title: String,cb: Callable,chosen: bool)->Button
 		ink.content_margin_left=12;ink.content_margin_right=12
 		ink.content_margin_bottom=6;ink.content_margin_top=5
 		b.add_theme_stylebox_override(state,ink)
-	b.custom_minimum_size.y=34
+	b.custom_minimum_size.y=floor_size(parent,34,29)
 	return b
 
 static func kicker(parent: Control,text: String)->Label:
@@ -150,7 +174,7 @@ static func map_pick(parent: Control,title: String,cb: Callable,chosen: bool)->B
 	var b:=button(parent,"",cb,chosen,false,true)
 	b.tooltip_text=title
 	b.accessibility_name="Карта "+title
-	b.custom_minimum_size.y=84
+	b.custom_minimum_size.y=floor_size(parent,84,66)
 	b.clip_contents=true
 	var image:=TextureRect.new()
 	image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
@@ -169,7 +193,7 @@ static func map_pick(parent: Control,title: String,cb: Callable,chosen: bool)->B
 	shade.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	image.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	shade.offset_top=-29
+	shade.offset_top=-floor_size(parent,29,25)
 	var name:=label(shade,title,13,MINT if chosen else INK,true,true)
 	name.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	name.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

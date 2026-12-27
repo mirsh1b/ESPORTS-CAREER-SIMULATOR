@@ -29,71 +29,116 @@ static func profile(ui, parent: Control, p: Dictionary, detail: String) -> void:
 	ClubBadge.attach_current(ui,b,id)
 	label(info,detail,12,MUTED)
 
-static func emblem(parent: Control, initials: String, tint: Color, extent: int = 42) -> void:
+# Common Relay chat surfaces. The scene and its stores own the data; this
+# view only renders an entry, and never derives a result from a mockup.
+const Dates = preload("res://scripts/career_dates.gd")
+const SELECTED := Desk.PICK
+
+static func emblem(parent: Control, initials: String, tint: Color, extent: int = 40) -> void:
 	var frame := PanelContainer.new()
 	frame.custom_minimum_size=Vector2(extent,extent)
 	frame.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	var skin := Studio.surface(tint,tint.darkened(0.78),true)
-	skin.set_corner_radius_all(10)
-	skin.content_margin_left=0
-	skin.content_margin_right=0
-	skin.content_margin_top=0
-	skin.content_margin_bottom=0
-	frame.add_theme_stylebox_override("panel",skin)
+	frame.add_theme_stylebox_override("panel",Desk.box(SELECTED,Desk.LINE,0,0,10))
 	parent.add_child(frame)
-	var mark := label(frame,initials,16,tint)
+	var mark := label(frame,initials,16,tint,true)
 	mark.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	mark.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	mark.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
-static func server_card(ui, parent: Control, name: String, count: int, selected: bool, action: Callable) -> Button:
-	var color := [PURPLE,CYAN,Color("#e1a86c")][posmod(Rules.COMMUNITIES.find(name),3)] as Color
-	var b := button(ui,parent,"",action,color,selected)
-	b.custom_minimum_size.y=72
+static func relay_row(ui, parent: Control, title: String, sub: String, mark: String, active: bool, action: Callable) -> Button:
+	var b := button(ui,parent,"",action,Desk.ACCENT,active)
+	b.accessibility_name=title+(" · "+sub if not sub.is_empty() else "")
+	b.tooltip_text=b.accessibility_name
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-	b.add_theme_stylebox_override("normal",Desk.box(Desk.LIFT if selected else Desk.WELL,color.darkened(0.35) if selected else Desk.LINE))
-	b.tooltip_text=name
+	b.custom_minimum_size.y=64 if not sub.is_empty() else 52
+	b.add_theme_stylebox_override("normal",Desk.box(SELECTED if active else Color.TRANSPARENT,Desk.LINE if active else Color.TRANSPARENT,0,0,8))
+	b.add_theme_stylebox_override("hover",Desk.box(SELECTED,Desk.LINE,0,0,8))
+	b.add_theme_stylebox_override("pressed",Desk.box(Desk.LIFT,Desk.ACCENT,0,0,8))
+	b.add_theme_stylebox_override("focus",Desk.box(Color.TRANSPARENT,Desk.ACCENT,0,0,8))
 	var inset := MarginContainer.new()
-	inset.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	b.add_child(inset)
 	inset.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for edge in ["left","right","top","bottom"]: inset.add_theme_constant_override("margin_"+edge,7)
-	var row := HBoxContainer.new()
-	row.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	row.add_theme_constant_override("separation",9)
-	inset.add_child(row)
+	for edge in ["left","right"]: inset.add_theme_constant_override("margin_"+edge,10)
+	for edge in ["top","bottom"]: inset.add_theme_constant_override("margin_"+edge,5)
+	var row := Desk.h(inset,9)
+	emblem(row,mark,Desk.ACCENT,40)
+	var copy := Desk.v(row,2)
+	copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var heading:=Desk.line(copy,title,16,Desk.TEXT)
+	heading.add_theme_font_override("font",heading_font(copy.get_theme_default_font()))
+	var detail:=Desk.line(copy,sub,14,Desk.DIM)
+	detail.name="RelayRowDetail"
+	detail.visible=not sub.is_empty()
+	_pass_match_content(inset)
+	return b
+
+static func server_card(ui, parent: Control, name: String, count: int, selected: bool, action: Callable) -> Button:
 	var initials := ""
 	for word in name.split(" ",false): initials+=word.left(1)
-	emblem(row,initials.left(3),color,40)
-	var copy := VBoxContainer.new()
-	copy.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	copy.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	copy.add_theme_constant_override("separation",2)
-	row.add_child(copy)
-	copy.add_child(LinkVisuals.contact_label(name,17,INK))
-	copy.add_child(LinkVisuals.contact_label("Участники: %d"%count,14,Desk.DIM))
-	return b
+	return relay_row(ui,parent,name,"Участники: %d"%count,initials.left(3),selected,action)
+
+static func relay_bubble(row: Control, self_post: bool) -> VBoxContainer:
+	var frame:=PanelContainer.new()
+	frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	frame.add_theme_stylebox_override("panel",Desk.box(SELECTED if self_post else Desk.LIFT,Desk.LINE,15,12,10))
+	row.add_child(frame)
+	return Desk.v(frame,7)
+
+# Keep the timeline caption next to the first visible post of each day.
+# No timestamp on an old post means no guessed day or time in the UI.
+static func relay_date(parent: Control,msg: Dictionary,last_day: Dictionary) -> Control:
+	var stamp:=Desk.sent_at(msg.get("at"))
+	if stamp.is_empty():
+		last_day["day"]=-1
+		return null
+	var day:=floori(float(msg.at)/1440.0)+1
+	if int(last_day.get("day",-1))==day: return last_day.get("marker")
+	var row:=Desk.h(parent,10)
+	for n in range(2):
+		var sep:=HSeparator.new()
+		sep.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		sep.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		var line:=StyleBoxLine.new()
+		line.color=Desk.LINE
+		sep.add_theme_stylebox_override("separator",line)
+		row.add_child(sep)
+		if n==0: Desk.line(row,"%s · День %d"%[Dates.date_text(day),day],14,Desk.DIM,false)
+	last_day["day"]=day
+	last_day["marker"]=row
+	return row
+
+static func relay_filter(rows: Array,query: String) -> int:
+	var hits:=0
+	var dates:={}
+	for entry in rows:
+		var show: bool=query.is_empty() or str(entry.text).contains(query)
+		entry.node.visible=show
+		if show: hits+=1
+		var marker: Variant=entry.get("date")
+		if is_instance_valid(marker): dates[marker]=show or bool(dates.get(marker,false))
+	for marker in dates: marker.visible=dates[marker]
+	return hits
+
+static func relay_text(parent: Control,value: String) -> Label:
+	var copy:=Label.new()
+	copy.text=value
+	copy.add_theme_color_override("font_color",Desk.TEXT)
+	copy.add_theme_font_size_override("font_size",17)
+	copy.add_theme_constant_override("line_spacing",3)
+	copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(copy)
+	return copy
 
 static func classic(ui, parent: Control, _s: Dictionary) -> void:
 	var inbox = preload("res://scripts/link_private_inbox.gd")
 	var s: Dictionary=inbox.existing_state(ui.career)
-	var row := columns(ui,parent)
+	var row:=Desk.relay_columns(ui,parent)
 	row.name="LinkClassicWorkspace"
-	row.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	var viewport := ui.page_scroll as ScrollContainer
-	var fit := func():
-		if not is_instance_valid(row) or row.is_queued_for_deletion(): return
-		row.custom_minimum_size.y=0.0 if row.vertical else maxf(0.0,viewport.size.y-32.0)
-	viewport.resized.connect(fit)
-	row.tree_exiting.connect(func():
-		if is_instance_valid(viewport) and viewport.resized.is_connected(fit): viewport.resized.disconnect(fit),CONNECT_ONE_SHOT)
-	fit.call_deferred()
-	var servers:=Desk.card(row,0.68,Desk.SURFACE,14)
-	label(servers,"LINK Classic",24)
-	label(servers,"СООБЩЕСТВА",13,Desk.DIM)
+	var servers:=Desk.card(row,1.0,Desk.SURFACE,13)
+	servers.add_theme_constant_override("separation",7)
+	Desk.line(servers,"СООБЩЕСТВА",14,Desk.DIM)
 	var selected := str(ui.get_meta("LinkClassicServer",""))
 	if not selected in Rules.COMMUNITIES: selected=Rules.COMMUNITIES[0]
 	var groups := {}
@@ -107,34 +152,27 @@ static func classic(ui, parent: Control, _s: Dictionary) -> void:
 		b.name="LinkCommunity_"+name.replace(" ","_")
 	var channel := clampi(int(ui.get_meta("LinkClassicChannel",0)),0,3)
 	divider(servers)
-	label(servers,"КАНАЛЫ",13,Desk.DIM)
+	Desk.line(servers,"КАНАЛЫ",14,Desk.DIM)
 	var names := ["Общий чат","Правила","Поиск пати","Квалификация"]
+	var marks := ["#","§","+","★"]
+	var unseen:=Channels.unread(ui.career,selected)
 	for i in range(4):
-		var channel_button := button(ui,servers,names[i],func(): ui.set_meta("LinkClassicChannel",i); ui._set_social_tab("COMMUNITY"),PURPLE,channel==i)
+		var sub: String="Новых: %d"%unseen if i==0 and unseen>0 else ""
+		var channel_button:=relay_row(ui,servers,names[i],sub,marks[i],channel==i,func(): ui.set_meta("LinkClassicChannel",i); ui._set_social_tab("COMMUNITY"))
 		channel_button.name="LinkChannel%d"%i
-		Desk.action(channel_button,false,["COMMUNITY","GUIDE","LFG","AWARDS"][i],0,channel!=i)
-		channel_button.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		if i==channel: channel_button.add_theme_stylebox_override("normal",Desk.box(Color("#3a304f"),Color("#635080")))
-		if channel!=i: channel_button.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
-	var body:=Desk.card(row,1.96,Desk.WELL)
-	var channel_header := HBoxContainer.new()
-	body.add_child(channel_header)
-	Desk.glyph(channel_header,"COMMUNITY",26)
-	var heading := label(channel_header,names[channel],23)
-	heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	Desk.line(channel_header,selected,16,Desk.ACCENT,false)
+	var body:=Desk.card(row,1.0,Desk.SURFACE,18)
+	var channel_header:=Desk.h(body,10)
+	var channel_copy:=Desk.v(channel_header,3)
+	label(channel_copy,str(marks[channel])+"  "+str(names[channel]),21,Desk.TEXT,true)
+	Desk.line(channel_copy,"%s · Участники: %d"%[selected,groups[selected].size()],15,Desk.DIM)
 	var registered: bool=Channels.state(ui.career)["registered"]
 	var joined: bool=Channels.member(ui.career,selected)
-	var membership := HBoxContainer.new()
-	body.add_child(membership)
-	var membership_label:=label(membership,"Ты в сообществе" if joined else "Открытое сообщество LINK",16,Desk.MINT if joined else Desk.DIM)
-	membership_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	membership_label.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	var join := button(ui,membership,"Покинуть сообщество" if joined else "Вступить в сообщество",func():
-		if Channels.set_membership(ui.career,selected,not joined): ui._save_faceit_social(),PURPLE,true)
+	var join := button(ui,channel_header,"Выйти из сообщества" if joined else "Вступить в сообщество",func():
+		if Channels.set_membership(ui.career,selected,not joined): ui._save_faceit_social(),Desk.ACCENT,true)
 	join.name="LinkCommunityJoin"
 	join.size_flags_horizontal=Control.SIZE_SHRINK_END
-	Desk.action(join,not joined and registered,"" if joined else "PLUS",252)
+	Desk.action(join,not joined and registered,"",0)
+	join.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	join.disabled=join.disabled or not registered
 	if not registered:
 		Desk.action(button(ui,body,"Создать профиль LINK",Callable(ui,"_set_social_tab").bind("LINK_PROFILE"),PURPLE,true),true,"LINK_PROFILE")
@@ -152,10 +190,10 @@ static func classic(ui, parent: Control, _s: Dictionary) -> void:
 			button(ui,body,"Открыть сообщества FACEIT ↗",Callable(ui,"_open_faceit_social").bind("COMMUNITY"),CYAN,true)
 		_:
 			general(ui,body,s,selected,joined)
-	var members:=Desk.card(row,0.82,Desk.SURFACE,14)
+	var members:=Desk.card(row,1.0,Desk.SURFACE,16)
 	var members_title := HBoxContainer.new()
 	members.add_child(members_title)
-	label(members_title,"Участники",22).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	label(members_title,"Участники",20).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	Desk.line(members_title,str(groups[selected].size()),16,Desk.DIM,false)
 	divider(members)
 	var ranked: Array=[]
@@ -174,6 +212,8 @@ static func classic(ui, parent: Control, _s: Dictionary) -> void:
 		return order<0 if order!=0 else str(a["id"])<str(b["id"]))
 	var filter := OptionButton.new()
 	filter.name="LinkMemberFilter"
+	filter.fit_to_longest_item=false
+	filter.clip_text=true
 	filter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	input_style(filter)
 	filter.add_theme_font_size_override("font_size",16)
@@ -219,16 +259,17 @@ static func classic(ui, parent: Control, _s: Dictionary) -> void:
 			if filter.selected!=0 and int(person["category"])!=filter.selected: continue
 			if not query.is_empty() and not str(person["name"]).to_lower().contains(query): continue
 			matches.append(person)
-		var pages := maxi(1,ceili(float(matches.size())/40.0))
+		var pages := maxi(1,ceili(float(matches.size())/8.0))
 		paging["page"]=clampi(int(paging["page"]),0,pages-1)
 		ui.set_meta("LinkClassicPage",paging["page"])
 		ui.set_meta("LinkClassicPageGroup",selected)
-		var first := int(paging["page"])*40
-		var last := mini(first+40,matches.size())
+		var first := int(paging["page"])*8
+		var last := mini(first+8,matches.size())
 		for person in matches.slice(first,last):
 			_classic_member_row(ui,list,person)
 		if matches.is_empty(): label(list,"Нет участников по выбранным условиям.",13,MUTED)
-		summary.text="%d–%d / %d"%[first+1 if last>0 else 0,last,matches.size()]
+		summary.text="%d / %d"%[int(paging["page"])+1,pages]
+		summary.tooltip_text="Показаны %d–%d из %d"%[first+1 if last>0 else 0,last,matches.size()]
 		prev.disabled=int(paging["page"])==0
 		next.disabled=int(paging["page"])>=pages-1
 		scroll.set_deferred("scroll_vertical",0)
@@ -254,16 +295,16 @@ static func _classic_presence_category(status: String) -> int:
 
 static func _classic_member_row(ui,parent: Control,person: Dictionary) -> void:
 	var id := str(person["id"])
-	var tint: Color=[MUTED,Color("#65d6a0"),Color("#f0af65"),CYAN,PURPLE,MUTED][int(person["category"])]
+	var tint: Color=[Desk.DIM,Desk.MINT,Color("#f0af65"),CYAN,Desk.ACCENT,Desk.DIM][int(person["category"])]
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation",8)
 	parent.add_child(line)
-	line.add_child(LinkVisuals.avatar(Art.avatar(id),42,tint))
+	line.add_child(LinkVisuals.avatar(Art.avatar(id),36,tint))
 	var copy := VBoxContainer.new()
 	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	copy.add_theme_constant_override("separation",0)
 	line.add_child(copy)
-	var nick := button(ui,copy,str(person["name"]),Callable(ui,"_open_link_identity").bind(id),tint)
+	var nick := button(ui,copy,str(person["name"]),Callable(ui,"_open_link_identity").bind(id),Desk.TEXT)
 	nick.custom_minimum_size.y=25
 	nick.add_theme_font_size_override("font_size",16)
 	nick.clip_text=true
@@ -286,7 +327,7 @@ static func message_body(ui, parent: Control, msg: Dictionary) -> void:
 	var id := str(msg.get("id",""))
 	var split := message.find(" · ")
 	if key.is_empty() or id.is_empty() or split<0 or msg.get("kind","")!="NPC":
-		label(parent,message,17)
+		relay_text(parent,message)
 		return
 	var caption := message.left(split)
 	var card: Dictionary = ui.career.get("profile_match_archive",{}).get("maps",{}).get(key,{})
@@ -296,16 +337,16 @@ static func message_body(ui, parent: Control, msg: Dictionary) -> void:
 			participant=row
 			break
 	if participant.is_empty() or int(participant.get("team",-1)) not in [0,1]:
-		label(parent,message,17)
+		relay_text(parent,message)
 		return
 	var side := int(participant["team"])
 	var own := int(card.get("our_score",-1) if side==0 else card.get("enemy_score",-1))
 	var enemy := int(card.get("enemy_score",-1) if side==0 else card.get("our_score",-1))
 	var map_name := str(card.get("map",""))
 	if own<0 or enemy<0 or map_name.is_empty() or caption!="%s %d:%d"%[map_name,own,enemy]:
-		label(parent,message,17)
+		relay_text(parent,message)
 		return
-	var tint := CYAN if own>enemy else RED if own<enemy else PURPLE
+	var tint := Desk.MINT if own>enemy else RED if own<enemy else Desk.DIM
 	var entry := participant.duplicate()
 	entry.merge({"profile_match_id":key,"map":map_name,"score":"%d:%d"%[own,enemy],"day":card.get("day",0),"won":own>enemy},true)
 	var profile := {"id":id,"name":str(msg.get("name",id))}
@@ -317,8 +358,7 @@ static func message_body(ui, parent: Control, msg: Dictionary) -> void:
 	link.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	link.tooltip_text="Открыть реальный матч и статистику игроков"
 	for state_name in ["normal","hover","pressed","hover_pressed","focus"]:
-		var skin := style(Color("#131b2a") if state_name=="normal" else Color("#202b3d"),tint.darkened(0.55) if state_name=="normal" else tint)
-		skin.border_width_left=3
+		var skin := Desk.box(Desk.BG if state_name=="normal" else Desk.LIFT,Desk.LINE if state_name=="normal" else Desk.ACCENT,6,6,8)
 		if state_name=="focus": skin.draw_center=false
 		link.add_theme_stylebox_override(state_name,skin)
 	var inset := MarginContainer.new()
@@ -337,11 +377,11 @@ static func message_body(ui, parent: Control, msg: Dictionary) -> void:
 	info.alignment=BoxContainer.ALIGNMENT_CENTER
 	info.add_theme_constant_override("separation",2)
 	content.add_child(info)
-	var map_label := label(info,map_name.to_upper()+"  ·  FACEIT",12,MUTED)
+	var map_label := label(info,map_name.to_upper(),16,Desk.TEXT,true)
 	map_label.autowrap_mode=TextServer.AUTOWRAP_OFF
 	map_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	var outcome := "ПОБЕДА" if own>enemy else "ПОРАЖЕНИЕ" if own<enemy else "НИЧЬЯ"
-	label(info,outcome,12,tint).autowrap_mode=TextServer.AUTOWRAP_OFF
+	label(info,"FACEIT · "+outcome,13,tint).autowrap_mode=TextServer.AUTOWRAP_OFF
 	var score := label(content,"%d : %d"%[own,enemy],22,INK)
 	score.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	score.autowrap_mode=TextServer.AUTOWRAP_OFF
@@ -353,7 +393,7 @@ static func message_body(ui, parent: Control, msg: Dictionary) -> void:
 	link.button_down.connect(func(): _animate_match_link(link,Color(0.78,0.82,0.92)))
 	link.button_up.connect(func(): _animate_match_link(link,Color.WHITE))
 	link.modulate=Color(0.90,0.92,0.96)
-	label(parent,message.substr(split+3),17)
+	relay_text(parent,message.substr(split+3))
 
 static func _pass_match_content(node: Control) -> void:
 	node.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -393,31 +433,89 @@ static func general(ui, body: Control, s: Dictionary, group: String, joined: boo
 	history.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(history)
 	var rows: Array=[]
-	var private_social: Dictionary=load("res://scripts/link_private_inbox.gd").existing_state(ui.career)
-	var new_count:=label(body,"Новых: %d"%Channels.unread(ui.career,group),14,Desk.ACCENT)
-	new_count.visible=Channels.unread(ui.career,group)>0
+	var last_day:={}
+	var replies:=LineEdit.new()
+	var can_write: bool=joined and bool(Channels.state(ui.career)["registered"]) and not ui.match_busy and not ui.activity_busy and not ui.planner_running
+	var public_drafts: Dictionary=ui.get_meta("LinkRelayPublicDrafts",{})
+	var public_quotes: Dictionary=ui.get_meta("LinkRelayPublicQuotes",{})
+	var quote_bar:=HBoxContainer.new()
+	quote_bar.name="LinkPublicQuoteBar"
+	var quote_copy:=Desk.line(quote_bar,"",15,Desk.ACCENT)
+	var sync_quote:=func():
+		var nick:=str(public_quotes.get(group,""))
+		quote_bar.visible=can_write and not nick.is_empty()
+		quote_copy.text="Ответ: "+nick
+	var clear:=button(ui,quote_bar,"×",func():
+		public_quotes.erase(group)
+		ui.set_meta("LinkRelayPublicQuotes",public_quotes)
+		sync_quote.call()
+		replies.text_changed.emit(replies.text)
+		replies.grab_focus(),Desk.ACCENT)
+	clear.tooltip_text="Отменить ответ"
+	clear.size_flags_horizontal=Control.SIZE_SHRINK_END
+	Desk.action(clear,false,"",36,true)
+	var private_social: Dictionary=s
 	var observer=load("res://scripts/chat_read_visibility.gd").attach(ui,history,func(serials: Array) -> Dictionary:
 		var changed:=Channels.mark_visible(ui.career,group,serials,int(load("res://scripts/chat_read_visibility.gd").stamp(ui.career)))
-		new_count.text="Новых: %d"%Channels.unread(ui.career,group)
-		new_count.visible=Channels.unread(ui.career,group)>0
+		var channel_row:=ui.page_container.find_child("LinkChannel0",true,false) as Button
+		if is_instance_valid(channel_row):
+			var detail:=channel_row.find_child("RelayRowDetail",true,false) as Label
+			if is_instance_valid(detail):
+				var count:=Channels.unread(ui.career,group)
+				detail.text="Новых: %d"%count
+				detail.visible=count>0
 		return {"changed":changed,"confirmed":load("res://scripts/chat_read_visibility.gd").confirmed(Channels.posts(ui.career,group),serials,"public_seq",func(row): return bool(row.get("player_seen",false)))})
 	for msg in Channels.identify_posts(ui.career,group):
 		if not msg is Dictionary: continue
 		var id := str(msg.get("id",""))
 		if id!="you" and (id in private_social.get("blocked",[]) or id in private_social.get("muted",[])): continue
-		var row := HBoxContainer.new()
-		history.add_child(row)
-		row.add_child(Desk.portrait(ui.career,id,44))
-		var bubble:=Desk.card(row,1.0,Color("#392d52") if id=="you" else Desk.LIFT,12)
-		bubble.add_theme_constant_override("separation",6)
+		var date_marker:=relay_date(history,msg,last_day)
+		var row:=Desk.h(history,11)
+		var avatar:=Desk.portrait(ui.career,id,42)
+		avatar.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+		row.add_child(avatar)
+		var bubble:=relay_bubble(row,id=="you")
 		var timestamp:=Desk.sent_at(msg.get("at"))
-		var heading := HBoxContainer.new()
-		bubble.add_child(heading)
-		heading.add_child(ui._nickname_button(id,str(msg.get("name","")),16,Desk.ACCENT if id=="you" else Desk.MINT))
+		var heading:=Desk.h(bubble,9)
+		var nick: Button=ui._nickname_button(id,str(msg.get("name","")),15,Desk.ACCENT)
+		heading.add_child(nick)
 		if not timestamp.is_empty(): Desk.line(heading,timestamp,14,Desk.DIM,false)
 		message_body(ui,bubble,msg)
-		if id!="you" and not bool(msg.get("player_seen",false)): observer.watch(bubble,int(msg.get("public_seq",0)),bubble)
-		rows.append({"node":row,"text":(str(msg.get("name",""))+" "+Channels.message(msg,ui.ui_language)).to_lower()})
+		var foot:=Desk.h(bubble,7)
+		var receipts:=Desk.v(foot,0)
+		if id!="you" and not bool(msg.get("player_seen",false)):
+			observer.watch(bubble,int(msg.get("public_seq",0)),receipts)
+		elif id!="you":
+			Desk.line(receipts,"✓ Прочитано",13,Desk.DIM)
+		else:
+			Desk.line(receipts,"Отправлено",13,Desk.DIM)
+		if id!="you":
+			var reply:=button(ui,foot,"Ответить",func():
+				if not replies.editable: return
+				public_quotes[group]=str(msg.get("name",""))
+				ui.set_meta("LinkRelayPublicQuotes",public_quotes)
+				sync_quote.call()
+				replies.text_changed.emit(replies.text)
+				replies.grab_focus()
+				replies.caret_column=replies.text.length(),Desk.ACCENT)
+			reply.size_flags_horizontal=Control.SIZE_SHRINK_END
+			reply.disabled=not can_write
+			reply.tooltip_text="Обратиться к автору в этом канале"
+			reply.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			reply.add_theme_font_size_override("font_size",14)
+			reply.custom_minimum_size.y=26
+		var more:=MenuButton.new()
+		more.name="LinkPublicMore_%d"%int(msg.get("public_seq",0))
+		more.text="···"
+		more.tooltip_text="Действия с сообщением"
+		more.accessibility_name=more.tooltip_text
+		more.flat=true
+		more.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+		foot.add_child(more)
+		more.get_popup().add_item("Скопировать текст",0)
+		more.get_popup().id_pressed.connect(func(choice):
+			if choice==0: DisplayServer.clipboard_set(Channels.message(msg,ui.ui_language)))
+		rows.append({"node":row,"date":date_marker,"text":(str(msg.get("name",""))+" "+Channels.message(msg,ui.ui_language)).to_lower()})
 	if rows.is_empty():
 		label(history,"Начало истории канала",20,PURPLE)
 		label(history,"Напиши первым." if joined else "Вступи в сообщество, чтобы написать первым.",16,Desk.DIM)
@@ -427,34 +525,51 @@ static func general(ui, body: Control, s: Dictionary, group: String, joined: boo
 	empty.hide()
 	search.text_changed.connect(func(value: String):
 		var query:=value.strip_edges().to_lower()
-		var hits:=0
-		for entry in rows:
-			entry["node"].visible=query.is_empty() or str(entry["text"]).contains(query)
-			if entry["node"].visible: hits+=1
+		var hits:=relay_filter(rows,query)
 		empty.visible=hits==0 and not query.is_empty() and not rows.is_empty())
 	Desk.chat_tools(observer,search)
 	remember_chat_scroll(ui,scroll,"public:"+group)
-	var composer := HBoxContainer.new()
-	body.add_child(composer)
-	var input := LineEdit.new()
+	divider(body)
+	body.add_child(quote_bar)
+	sync_quote.call()
+	var composer := Desk.h(body,8)
+	var input := replies
 	input.name="LinkPublicInput"
 	input.placeholder_text="Написать в #общий…" if joined else "Вступи в сообщество, чтобы писать"
 	input.max_length=300
 	input_style(input)
-	input.editable=joined and bool(Channels.state(ui.career)["registered"]) and not ui.match_busy and not ui.activity_busy and not ui.planner_running
+	input.editable=can_write
+	if can_write: input.text=str(public_drafts.get(group,""))
 	input.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	input.add_theme_font_size_override("font_size",17)
 	input.add_theme_stylebox_override("normal",Desk.box(Desk.BG,Desk.LINE))
 	input.add_theme_stylebox_override("focus",Desk.box(Desk.BG,Desk.ACCENT))
 	input.custom_minimum_size.y=42
 	composer.add_child(input)
+	# Public channels store plain text, so keep the selected addressee outside
+	# the typed draft until the player explicitly submits. Never truncate a draft.
+	var payload:=func() -> String:
+		var nick:=str(public_quotes.get(group,""))
+		return ("@"+nick+" " if not nick.is_empty() else "")+input.text.strip_edges()
 	var submit := func():
-		if not input.editable or ui.match_busy or ui.activity_busy or ui.planner_running: return
-		if Channels.post(ui.career,group,input.text): ui._save_faceit_social()
-	var send:=button(ui,composer,"Отправить",submit,PURPLE,true)
+		if not input.editable or input.text.strip_edges().is_empty() or ui.match_busy or ui.activity_busy or ui.planner_running: return
+		if Channels.post(ui.career,group,payload.call()):
+			public_drafts.erase(group)
+			public_quotes.erase(group)
+			ui.set_meta("LinkRelayPublicDrafts",public_drafts)
+			ui.set_meta("LinkRelayPublicQuotes",public_quotes)
+			ui._save_faceit_social()
+	var send:=button(ui,composer,"Отправить",submit,Desk.ACCENT,true)
 	send.name="LinkPublicSend"
-	Desk.action(send,true,"SEND",160)
+	Desk.action(send,true,"",118)
 	send.size_flags_horizontal=Control.SIZE_SHRINK_END
-	send.disabled=not input.editable or input.text.strip_edges().is_empty()
-	input.text_changed.connect(func(value): send.disabled=not input.editable or str(value).strip_edges().is_empty())
+	var validate:=func():
+		var too_long: bool=str(payload.call()).length()>input.max_length
+		send.disabled=not input.editable or input.text.strip_edges().is_empty() or too_long
+		send.tooltip_text="Сократи ответ до 300 символов вместе с обращением." if too_long else ""
+	validate.call()
+	input.text_changed.connect(func(value):
+		public_drafts[group]=value
+		ui.set_meta("LinkRelayPublicDrafts",public_drafts)
+		validate.call())
 	input.text_submitted.connect(func(_value): submit.call())

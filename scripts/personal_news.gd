@@ -7,7 +7,8 @@ static func build(ui,parent: Control) -> void:
 	var root := Desk.v(parent,9)
 	root.name="PersonalNews"
 	var width := float(parent.get_meta("link_content_width",Design.width(ui)))
-	Feed._masthead(ui,root,width)
+	var relay:=parent.has_meta("link_content_width")
+	if not relay: Feed._masthead(ui,root,width)
 	# Re-selecting the active tab is a no-op, not an absent state value.
 	if not ui.has_meta("news_filter"): ui.set_meta("news_filter","FRONT")
 	var filter := str(ui.get_meta("news_filter","FRONT"))
@@ -50,6 +51,7 @@ static func build(ui,parent: Control) -> void:
 	search.text_submitted.connect(submit)
 	var search_button: Button = ui._button(_t(ui,"Найти","Find"),func(): submit.call(search.text),false)
 	search_button.name = "NewsSearchSubmit"
+	search_button.set_meta("relay_fit_caption",true)
 	Media._compact_action(search_button)
 	search_group.add_child(search_button)
 	if not query.is_empty():
@@ -126,6 +128,13 @@ static func build(ui,parent: Control) -> void:
 	var visible := rows.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE)
 	var unread := 0
 	for row in rows: unread += int(not Data.read(ui.career,str(row["key"])))
+	if relay:
+		var calendar: Button=ui._button("Календарь",Callable(ui,"_open_career_page").bind("CALENDAR"),false)
+		calendar.name="LinkNewsCalendar"
+		calendar.tooltip_text="Открыть календарь карьеры"
+		Media._compact_action(calendar)
+		tools.add_child(calendar)
+		calendar.disabled=ui.match_busy or ui.activity_busy or ui.planner_running
 	var context := Media._surface(root,"NewsSummaryFrame",Desk.WELL,Desk.LINE,8,4)
 	var summary := Media._flow(context,"NewsCompactSummary",8,4)
 	var section := Media._type(ui,summary,_category(ui,filter),14,Desk.ACCENT,true)
@@ -198,7 +207,7 @@ static func build(ui,parent: Control) -> void:
 	var feed := Media._surface(layout,"NewsFeedStation",Desk.WELL,Desk.LINE,8,6)
 	var feed_frame := feed.get_parent() as PanelContainer
 	feed_frame.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
-	feed_frame.size_flags_stretch_ratio=0.88
+	feed_frame.size_flags_stretch_ratio=1.16 if relay else 0.88
 	_feed_navigation(ui,feed,page,pages,rows.size())
 	var scroll := ScrollContainer.new()
 	scroll.name="PersonalNewsList"
@@ -207,11 +216,12 @@ static func build(ui,parent: Control) -> void:
 	scroll.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	feed.add_child(scroll)
 	var body := Desk.v(scroll,FEED_GAP)
+	if relay: body.set_meta("link_relay_event_rows",true)
 	var reader := ScrollContainer.new()
 	reader.name="NewsReaderScroll"
 	reader.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	reader.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
-	reader.size_flags_stretch_ratio=1.12
+	reader.size_flags_stretch_ratio=1.0 if relay else 1.12
 	reader.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	reader.follow_focus=true
 	reader.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
@@ -247,7 +257,7 @@ static func build(ui,parent: Control) -> void:
 	# Change only geometry when the available width changes. Keep the
 	# selected story, keyboard focus and list nodes across the reflow.
 	var fit := func():
-		if not layout.is_inside_tree() or layout.is_queued_for_deletion(): return
+		if not is_instance_valid(layout) or not layout.is_inside_tree() or layout.is_queued_for_deletion(): return
 		var content_width := root.size.x if root.size.x>100.0 else width
 		var stacked := content_width<780.0
 		layout.vertical=stacked

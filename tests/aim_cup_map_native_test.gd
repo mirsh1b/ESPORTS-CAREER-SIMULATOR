@@ -157,9 +157,20 @@ func _run()->void:
 			target=m.board.get_node("AimMatch_1_7") as Control
 			if not check(m.selected==Vector2i(1,7) and target.get_instance_id()==before_instance,"Обновление сбросило неизменённый матч"):return
 			game.page_scroll.scroll_vertical=0;await frames(3)
+			var first_tab:=game.page_container.find_child("AimCupSection0",true,false) as Button
+			var last_tab:=game.page_container.find_child("AimCupSection2",true,false) as Button
+			if not check(absf(first_tab.global_position.y-last_tab.global_position.y)<3.,"Вкладки на широком экране сложились столбиком"):return
+			var caption:=m.find_child("AimMapCaption",true,false) as Control
+			if not check(caption.size.x>=140 and (m.find_child("AimMapOverview",true,false) as Button).size.x>=105,"Подписи обзора не читаются"):return
 			await shot("aim-map-1920")
 			for extent in [Vector2i(1280,720),Vector2i(900,900),Vector2i(2560,1440)]:
 				root.size=extent;await frames(8)
+				m=game.page_container.find_child("AimCupBracket",true,false)
+				if extent.x==900:
+					await frames(2)
+					var example:=m.board.get_node("AimMatch_1_7").find_child("NicknameLink*",true,false) as Button
+					print("AIM MAP NARROW ",root.size," · ",m.compact," · ",example.get_theme_font_size("font_size")," px · ",m.board.card_h)
+					if not check(m.compact and example.get_theme_font_size("font_size")>=28 and m.board.card_h>=150,"Мелкие карточки при узком окне"):return
 				await shot("aim-map-%d"%extent.x)
 			root.size=Vector2i(1920,1080);await frames(4)
 			m=game.page_container.find_child("AimCupBracket",true,false)
@@ -194,6 +205,8 @@ func _run()->void:
 			var last:=Aim.rounds_for(n)-1
 			await click(m.directory.find_child("AimMapStage%d"%last,true,false))
 			if not check(m.live.text=="ИТОГИ" and m.stage==last and m.stages[last][0].maps.size()==3,"Формат архивного финала"):return
+			var award:=game.page_container.find_child("AimCupChampionPrize",true,false) as Label
+			if not check(award!=null and award.text=="$220","Приз чемпиона не совпал с зафиксированным фондом регистрации"):return
 			await shot("aim-map-final")
 			await click(m.context.find_child("AimMapDetails",true,false))
 			if not check(is_instance_valid(m.detail_window) and m.detail_window.visible,"Нет сохранённых карт финала"):return

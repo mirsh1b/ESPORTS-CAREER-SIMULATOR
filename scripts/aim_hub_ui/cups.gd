@@ -417,7 +417,11 @@ static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
 			var identity:=column(victor,3)
 			identity.add_child(label("Чемпион",15,GOLD))
 			profile_link(ui,identity,winner,name_for(ui,winner),18,WHITE)
-			victor.add_child(fixed_label("$%d"%Aim.prize_for(bracket,true),21,GOLD))
+			# The registration owns the locked pool. A historical draw can
+			# omit monetary fields; computing a prize from it invents a fallback.
+			var earned:=fixed_label("$%d"%Aim.prize_for(reg,true),21,GOLD)
+			earned.name="AimCupChampionPrize"
+			victor.add_child(earned)
 		if reg.get("status","")=="STARTED" and not data["preview"]:
 			var stages:=Bracket._round_captions(ui,int(bracket.get("capacity",8)))
 			var stage:=int(bracket.get("stage",-1))
@@ -686,9 +690,10 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	var copy:=column(header,2)
 	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	copy.add_child(strong_label("%s  /  %s"%[CupCards._cup_title(ui,CupCards._cup_class_fund(reg)).to_upper(),reg.mode],13,ORANGE))
-	copy.add_child(strong_label("Турнирная сетка",32,WHITE))
-	var buttons:=HFlowContainer.new()
-	buttons.add_theme_constant_override("h_separation",5)
+	copy.custom_minimum_size.x=292
+	copy.add_child(strong_label("Турнирная сетка",39,WHITE))
+	var buttons:=HBoxContainer.new()
+	buttons.add_theme_constant_override("separation",5)
 	buttons.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	header.add_child(buttons)
 	var views:=ViewportFit.tabs(ui,body,"AimCupView",titles,false)
@@ -699,7 +704,7 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 		var b:=action(buttons,str(titles[i]),func():tabs.current_tab=i,false,false,38)
 		b.toggle_mode=true;b.button_group=group;b.set_pressed_no_signal(i==tabs.current_tab)
 		b.name="AimCupSection%d"%i
-		b.custom_minimum_size.x=96
+		b.custom_minimum_size.x=maxf(96.,BOLD.get_string_size(str(titles[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+30.)
 		b.add_theme_stylebox_override("pressed",CupCards._cup_skin(ALT,10,5,5,LINE.lightened(.1)))
 		tabs.tab_changed.connect(func(tab:int):b.set_pressed_no_signal(tab==i))
 	var bracket_view:Control=views[0]

@@ -13,6 +13,7 @@ var captions:Array=[]
 var stage:=0
 var branch:=0
 var selected:=Vector2i(-1,-1)
+var compact:=false
 var directory:HFlowContainer
 var board:Canvas
 var scroll:ScrollContainer
@@ -47,6 +48,7 @@ func _ready()->void:
 	var tool:=K.row(self,9);tool.name="AimMapFooter"
 	var caption:=K.column(tool,2)
 	caption.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+	caption.custom_minimum_size.x=151;caption.name="AimMapCaption"
 	caption.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	caption.add_child(K.strong_label("Обзор сетки",17,K.WHITE))
 	var size_label:=K.label("",13,K.MUTED);size_label.name="AimMapSize";caption.add_child(size_label)
@@ -66,6 +68,7 @@ func _ready()->void:
 	totals=K.label("",14,K.MUTED);totals.name="AimBracketTotals";totals.size_flags_horizontal=Control.SIZE_EXPAND_FILL;summary.add_child(totals)
 	own=K.action(summary,"Мой матч",_go_mine,false,false,33);own.name="AimMapMyMatch";own.size_flags_horizontal=Control.SIZE_SHRINK_END
 	var all:=K.action(summary,"Вся сетка",_all,false,false,33);all.name="AimMapOverview";all.size_flags_horizontal=Control.SIZE_SHRINK_END
+	all.custom_minimum_size.x=110;own.custom_minimum_size.x=125
 	narrow_context=K.column(self,0);narrow_context.name="AimMapMobileDetail"
 	visibility_changed.connect(_schedule_fit);resized.connect(_schedule_fit)
 
@@ -74,19 +77,48 @@ func _schedule_fit()->void:
 
 func _fit()->void:
 	if not is_inside_tree() or not is_instance_valid(ui) or not is_instance_valid(scroll):return
+	if not stages.is_empty() and compact!=(ui.get_window().size.x<=1050):
+		_density()
+		# The compact lane has a different metrics legend; rebuild its
+		# heading nodes only, keeping real participant IDs and page state.
+		for child in board.get_children():
+			if child.has_meta("map_stage") and not child.has_meta("map_index"):
+				board.remove_child(child);child.queue_free()
+		inset_signature=[];paint()
 	var view:=get_parent() as Control
 	while is_instance_valid(view) and not view is ScrollContainer:view=view.get_parent() as Control
 	if view==null or view.size.y<16:return
 	var inset:=scroll.global_position.y-view.global_position.y+float(view.scroll_vertical)
-	var available:=clampf(view.size.y-maxf(0,inset)-112,480,750)
+	var available:=clampf(view.size.y-maxf(0,inset)-(205 if compact else 112),735 if compact else 480,1200 if compact else 750)
 	if absf(board.desired_height-available)>.5:
 		board.desired_height=available;board.update_minimum_size();board.queue_sort()
 	if absf(scroll.custom_minimum_size.y-(available+12))>.5:scroll.custom_minimum_size.y=available+12
+
+func _density()->void:
+	compact=ui.get_window().size.x<=1050
+	board.nominal_width=840. if compact else 294.
+	board.card_h=165. if compact else 102.
+	board.head_h=76. if compact else 48.
+	var caption:=find_child("AimMapCaption",true,false) as VBoxContainer
+	caption.custom_minimum_size.x=255 if compact else 151
+	for line:Label in caption.get_children():line.add_theme_font_size_override("font_size",27 if compact else (17 if line.get_index()==0 else 14))
+	pager.add_theme_font_size_override("font_size",26 if compact else 16)
+	pager.custom_minimum_size.x=188 if compact else 130
+	for btn:Button in [back,forward]:
+		btn.custom_minimum_size=Vector2(70,62) if compact else Vector2(40,38)
+		btn.add_theme_font_size_override("font_size",30 if compact else 19)
+	own.custom_minimum_size.x=180 if compact else 125
+	var overview:=find_child("AimMapOverview",true,false) as Button
+	overview.custom_minimum_size.x=175 if compact else 110
+	for btn:Button in [own,overview]:btn.add_theme_font_size_override("font_size",25 if compact else 17)
+	totals.add_theme_font_size_override("font_size",23 if compact else 15)
+	live.add_theme_font_size_override("font_size",23 if compact else 14)
 
 func bind(host,model:Dictionary,inspector:VBoxContainer,my_button:Button=null)->void:
 	var reset:=str(cup.get("id",""))!=str(model.get("id","")) or stages.is_empty()
 	var previous_round:=int(cup.get("stage",-1))
 	ui=host;cup=model;stages=Cards.cup_pairs(cup)
+	_density()
 	if stages.is_empty():return
 	captions=Bracket._round_captions(ui,int(cup.capacity))
 	var side:=inspector if is_instance_valid(inspector) else narrow_context
@@ -165,15 +197,16 @@ func paint()->void:
 			elif not str(p.get("winner","")).is_empty():done+=1;settled+=1
 			else:left+=1
 		progress.append(settled)
-	var dir_key:=[stage,progress]
+	var dir_key:=[stage,branch,progress,compact]
 	if stage_signature!=dir_key:
 		stage_signature=dir_key;_clear(directory)
 		for s in range(stages.size()):
 			var txt:=str(captions[s]).replace(" · BO3","")
 			var is_done:bool=progress[s]==stages[s].size()
-			var b:=K.action(directory,txt+"\n%d / %d · BO%d"%[progress[s],stages[s].size(),3 if s==stages.size()-1 else 1],_jump.bind(s,0),false,s==stage,51)
-			b.name="AimMapStage%d"%s;b.custom_minimum_size.x=119;b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			b.alignment=HORIZONTAL_ALIGNMENT_LEFT;b.add_theme_font_size_override("font_size",15)
+			var next_branch:=floori(float((branch*4)>>(s-stage) if s>=stage else (branch*4)<<(stage-s))/4.)
+			var b:=K.action(directory,txt+"\n%d / %d · BO%d"%[progress[s],stages[s].size(),3 if s==stages.size()-1 else 1],_jump.bind(s,next_branch),false,s==stage,80 if compact else 51)
+			b.name="AimMapStage%d"%s;b.custom_minimum_size.x=245 if compact else 119;b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			b.alignment=HORIZONTAL_ALIGNMENT_LEFT;b.add_theme_font_size_override("font_size",32 if compact else 15)
 			var color:=K.ORANGE if s==stage else (K.GREEN if is_done else K.LINE)
 			var skin:=Cards._cup_skin(K.ACTIVE if s==stage else K.PANEL.lerp(K.ALT,.38),10,5,5,color)
 			skin.border_width_bottom=2 if s==stage or is_done else 1;b.add_theme_stylebox_override("normal",skin)
@@ -202,12 +235,18 @@ func paint()->void:
 			var line:=K.row(heading,6)
 			var mark:=ColorRect.new();mark.custom_minimum_size=Vector2(3,14);mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER;mark.name="Mark";line.add_child(mark)
 			var title:=K.strong_label("",19,K.WHITE);title.name="Title";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(title)
-			var span:=K.label("",13,K.MUTED);span.name="Span";span.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;span.custom_minimum_size.x=96;line.add_child(span)
+			var span:=K.label("",22 if compact else 13,K.MUTED);span.name="Span";span.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;span.custom_minimum_size.x=166 if compact else 96;line.add_child(span)
 			var fields:=K.row(heading,5);fields.name="Fields"
-			fields.add_spacer(false);fields.add_child(K.label("AIM Elo",12,K.MUTED))
-			fields.add_child(K.label("Победы",12,K.MUTED));fields.add_child(K.label("FACEIT Elo",12,K.MUTED))
+			var player_col:=K.label("Игрок",22 if compact else 12,K.MUTED)
+			player_col.size_flags_horizontal=Control.SIZE_EXPAND_FILL;fields.add_child(player_col)
+			# Labels must have a measured intrinsic width: Kit.label defaults
+			# to ellipsis and otherwise measures zero in a horizontal row.
+			fields.add_child(K.fixed_label("AIM Elo",22 if compact else 12,K.MUTED,65 if compact else 44))
+			if not compact:
+				fields.add_child(K.fixed_label("Победы",12,K.MUTED,48));fields.add_child(K.fixed_label("FACEIT Elo",12,K.MUTED,67))
 			var spacer:=Control.new();spacer.custom_minimum_size.x=22;fields.add_child(spacer)
 		var heading_title:=heading.find_child("Title",true,false) as Label
+		heading_title.add_theme_font_size_override("font_size",33 if compact else 19)
 		heading_title.text=str(captions[s]).replace(" · BO3","")
 		heading_title.add_theme_color_override("font_color",K.WHITE if lane==0 else K.MUTED)
 		(heading.find_child("Mark",true,false) as ColorRect).color=K.ORANGE if lane==0 else K.MUTED
@@ -216,7 +255,7 @@ func paint()->void:
 		for i in range(first,last):
 			var p:Dictionary=stages[s][i]
 			var key:="AimMatch_%d_%d"%[s,i];wanted[key]=true
-			var sig:=Bracket._pair_signature(p,cup)
+			var sig:=Bracket._pair_signature(p,cup);sig.append(compact)
 			sig.append_array([Bracket._cup_player_signature(ui,str(p.get("a",""))),Bracket._cup_player_signature(ui,str(p.get("b","")))])
 			var node:=board.get_node_or_null(key) as PanelContainer
 			if node==null or fingerprint.get(key)!=sig:
@@ -244,10 +283,10 @@ func _card(p:Dictionary)->PanelContainer:
 	var col:=K.column(node,0)
 	var top:=K.row(col,4)
 	var inspect:=K.action(top,"Матч %02d   ·   BO%d"%[int(p.match_index)+1,int(p.get("best_of",1))],_select.bind(int(p.stage),int(p.match_index)),false,false,23)
-	inspect.name="AimInspectMatch";inspect.alignment=HORIZONTAL_ALIGNMENT_LEFT;inspect.add_theme_font_size_override("font_size",14)
+	inspect.name="AimInspectMatch";inspect.alignment=HORIZONTAL_ALIGNMENT_LEFT;inspect.add_theme_font_size_override("font_size",32 if compact else 14)
 	inspect.add_theme_stylebox_override("normal",StyleBoxEmpty.new());inspect.tooltip_text="Выбрать матч и посмотреть результат"
 	inspect.accessibility_name="%s, %s. Выбрать матч."%[captions[int(p.stage)],inspect.text]
-	var state:=_status(p);var tag:=K.fixed_label("● "+str(state[0]),13,state[1]);tag.name="AimCupMatchState";top.add_child(tag)
+	var state:=_status(p);var tag:=K.fixed_label("● "+str(state[0]),23 if compact else 13,state[1]);tag.name="AimCupMatchState";top.add_child(tag)
 	var scores:=Legacy._cup_score_parts(p)
 	for i in 2:
 		var id:=str(p.get("a" if i==0 else "b",""))
@@ -255,28 +294,28 @@ func _card(p:Dictionary)->PanelContainer:
 		var line:=K.row(col,5);line.name="Seat%d"%i;line.size_flags_vertical=Control.SIZE_EXPAND_FILL
 		if id.is_empty():
 			var waiting:="Свободно" if int(p.stage)==0 else "Победитель матча %02d"%(int(p.match_index)*2+i+1)
-			var hint:=K.label(waiting,15,K.MUTED);hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(hint)
+			var hint:=K.label(waiting,32 if compact else 15,K.MUTED);hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(hint)
 		else:
-			K.avatar(line,ui,id,27)
-			var link:=K.profile_link(ui,line,id,K.name_for(ui,id),16,K.GREEN if win else (K.ORANGE if id=="you" else K.WHITE))
+			K.avatar(line,ui,id,42 if compact else 27)
+			var link:=K.profile_link(ui,line,id,K.name_for(ui,id),32 if compact else 16,K.GREEN if win else (K.ORANGE if id=="you" else K.WHITE))
 			# Store the exact source even if the player clicks a nickname
 			# without first using the match header to select that card.
 			link.button_down.connect(func():
 				selected=Vector2i(int(p.stage),int(p.match_index));_save_position())
 			link.tooltip_text="Профиль AIM · "+K.name_for(ui,id);link.custom_minimum_size.x=0;link.clip_text=true
 			var rating:=Bracket._cup_aim_rating(ui,id)
-			var points:=K.fixed_label(str(rating) if rating>=0 else "—",15,K.WHITE,34);points.name="AimMapAimElo";points.tooltip_text="AIM Elo";line.add_child(points)
+			var points:=K.fixed_label(str(rating) if rating>=0 else "—",32 if compact else 15,K.WHITE,62 if compact else 34);points.name="AimMapAimElo";points.tooltip_text="AIM Elo";line.add_child(points)
 			var record:=Bracket._cup_aim_record(ui.career,id)
-			var wr:=K.fixed_label("%.1f%%"%float(record.winrate) if int(record.played)>0 else "—",13,K.MUTED,48);wr.name="AimCupPlayerAimWinrate";wr.tooltip_text="Победы в AIM: %d / %d"%[int(record.wins),int(record.played)];wr.mouse_filter=Control.MOUSE_FILTER_PASS;line.add_child(wr)
+			var wr:=K.fixed_label("%.1f%%"%float(record.winrate) if int(record.played)>0 else "—",13,K.MUTED,48);wr.name="AimCupPlayerAimWinrate";wr.tooltip_text="Победы в AIM: %d / %d"%[int(record.wins),int(record.played)];wr.mouse_filter=Control.MOUSE_FILTER_PASS;line.add_child(wr);wr.visible=not compact
 			var elo:=K._primary_faceit_elo(ui.career,id)
-			var elo_row:=K.row(line,3);elo_row.name="AimCupPlayerFaceitLevel";elo_row.custom_minimum_size.x=64;elo_row.size_flags_horizontal=Control.SIZE_SHRINK_END
+			var elo_row:=K.row(line,3);elo_row.name="AimCupPlayerFaceitLevel";elo_row.visible=not compact;elo_row.custom_minimum_size.x=64;elo_row.size_flags_horizontal=Control.SIZE_SHRINK_END
 			if elo>=100:
 				elo_row.add_child(K.FaceitBadge.make(elo,true,22.,0,20.))
 				var face:=K.fixed_label(str(elo),13,K.MUTED);face.tooltip_text="Текущий FACEIT Elo";elo_row.add_child(face)
 			else:elo_row.add_child(K.fixed_label("—",13,K.MUTED))
 		var score:=str(scores[i])
 		if score in ["—","-",""] and win:score="✓"
-		var sc:=K.fixed_label(score,17,K.GREEN if win else K.MUTED,22);line.add_child(sc)
+		var sc:=K.fixed_label(score,26 if compact else 17,K.GREEN if win else K.MUTED,35 if compact else 22);line.add_child(sc)
 		if i==0:Cards._cup_rule(col)
 	# Empty panel area also selects the card; score and profile links retain
 	# their own native keyboard and pointer actions.
@@ -309,7 +348,11 @@ func _details()->void:
 		else:
 			K.avatar(team,ui,id,34)
 			var who:=K.column(team,0);K.profile_link(ui,who,id,K.name_for(ui,id),15,K.GREEN if str(p.get("winner",""))==id else K.WHITE)
-			var aim:=Bracket._cup_aim_rating(ui,id);who.add_child(K.label("AIM Elo "+(str(aim) if aim>=0 else "—"),13,K.MUTED))
+			var aim:=Bracket._cup_aim_rating(ui,id);who.add_child(K.label("AIM Elo "+(str(aim) if aim>=0 else "—"),20 if compact else 13,K.MUTED))
+			if compact:
+				var stats:=Bracket._cup_aim_record(ui.career,id)
+				var elo:=K._primary_faceit_elo(ui.career,id)
+				who.add_child(K.label("Победы: %s · FACEIT: %s"%["%.1f%%"%float(stats.winrate) if int(stats.played)>0 else "—",str(elo) if elo>=100 else "—"],21,K.MUTED,true))
 	var winner:=str(p.get("winner",""))
 	var scores:=Legacy._cup_score_parts(p)
 	var caption:="Результата пока нет."

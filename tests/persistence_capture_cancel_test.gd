@@ -62,12 +62,20 @@ func _actual_snapshots(folder: String) -> void:
 	_check(Codec.verify_digest(main+".tmp",str(ticket.get("digest",""))) and _exact(main+".tmp",pending),"interrupted old .tmp is a complete new checkpoint")
 	var stop: Dictionary={"attempt":0,"notified":false}
 	var before: Dictionary=_state(14,true)
+	var maps: Array=[]
+	for i in 256:
+		maps.append({"id":i,"map":"NUKE","note":"Проверка матча 🎮 ".repeat(160)})
+	before.world_prehistory={"match_count":maps.size(),"maps":maps}
+	manager._prepare_prehistory(before)
+	_check(is_same(manager._frozen_prehistory,before.world_prehistory) and maps.is_read_only(),"immutable fixture certified")
+	print("CAPTURE frozen maps=",maps.size())
 	var next:=func(label: String) -> void:
 		if label.begins_with("Игроки и статистика"): stop.notified=true
 	var cancel:=func() -> bool:
 		stop.attempt+=1
 		return int(stop.attempt)==1
 	var accepted: bool=await manager.queue_settled_save(before,next,cancel)
+	_check(manager._exit_archive_worker==null,"cancel joins archive preparation")
 	_check(not accepted and stop.notified and int(stop.attempt)>=2,"cancel after actual paused capture starts but before handoff")
 	_check(FileAccess.get_sha256(main)==regular_digest and not FileAccess.file_exists(main+".bak"),"cancel leaves only the unchanged primary")
 	_check(FileAccess.get_sha256(main+".tmp")==tmp_digest and not manager._autosave_thread.is_started(),"cancel keeps the prior interrupted checkpoint and launches no writer")
@@ -77,6 +85,7 @@ func _actual_snapshots(folder: String) -> void:
 			did_switch.actual=true
 			manager.save_path=other
 	accepted=await manager.queue_settled_save(before,switch_slot)
+	_check(manager._exit_archive_worker==null,"slot change joins archive preparation")
 	_check(not accepted and did_switch.actual,"slot switch during capture invalidates its old ownership")
 	_check(FileAccess.get_sha256(other)==other_digest and not FileAccess.file_exists(other+".tmp"),"switch cannot commit an old snapshot into another slot")
 	_check(FileAccess.get_sha256(main)==regular_digest and FileAccess.get_sha256(main+".tmp")==tmp_digest,"switch keeps the exact old slot and recovery point")
@@ -84,6 +93,11 @@ func _actual_snapshots(folder: String) -> void:
 	_check(await manager.queue_settled_save(before),"subsequent owned capture accepted through the same actual path")
 	_check(await manager.flush_queued_saves(),"real writer and independent verification complete")
 	_check(_exact(main,before),"final full roster, Unicode, future fields and history restored")
+	_check(is_same(manager._stream_checkpoint_cache.get("frozen_archive"),before.world_prehistory),"verified archive retains source identity")
+	before.elo+=1
+	_check(await manager.queue_settled_save(before),"subsequent capture with a verified archive")
+	_check(await manager.flush_queued_saves() and _exact(main,before),"fresh mutable rows beside unchanged prehistory")
+	_check(manager._stream_checkpoint_cache.get("frozen_reused",false),"second write reuses verified frames")
 	_check(not FileAccess.file_exists(main+".bak"),"successful commit leaves no previous checkpoint")
 	_check(not FileAccess.file_exists(main+".tmp") and FileAccess.get_sha256(other)==other_digest,"completed write leaves no stage or cross-slot change")
 	manager.free()

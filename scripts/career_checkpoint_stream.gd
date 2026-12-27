@@ -96,6 +96,9 @@ var _lanes:=1
 # otherwise costs almost four times the payload on a mature career.
 # Never attach this marker to the live career or to either save format.
 class CapturedRows:
+	# Only a prehistory capture uses this reference. Keep its identity for
+	# the next verified checkpoint without ever caching mutable rows.
+	var frozen_source: Dictionary={}
 	# Cap redundant raw copies per section in bytes, independent of frame
 	# width and UTF-8 density. Raw-only frames and the two boundary frames
 	# stay available. Never discard an unverified or incompressible frame.
@@ -216,6 +219,17 @@ class CapturedRows:
 			pieces.append(text_frame(bytes))
 		return "".join(pieces)
 
+func prepare_frozen_archive(archive: Dictionary,tables: bool) -> CapturedRows:
+	# Called on a dedicated thread with the manager's recursively sealed
+	# archive. Reuse the writer's exact ordering, separators and map encoder.
+	var section:=CapturedRows.new("world_prehistory",true,tables)
+	_collect=section
+	_emit_value(archive,2,0,true)
+	_collect=null
+	if not section.finish() or not _ok: return null
+	section.frozen_source=archive
+	return section
+
 static func captured(career: Dictionary) -> bool:
 	for key in CAPTURE_FIELDS:
 		if career.get(key) is CapturedRows: return true
@@ -299,6 +313,8 @@ static func eligible(career: Dictionary) -> bool:
 # verification before atomic publication. No dependency on an older file.
 func write_checkpoint(path: String, career: Dictionary, source_path: String = "", previous: Dictionary = {}, frozen_archive: Dictionary = {}, allow_noop: bool = false, certified_days: Dictionary = {}) -> Dictionary:
 	_certified_days=certified_days
+	var prepared: Variant=career.get("world_prehistory")
+	if prepared is CapturedRows: frozen_archive=prepared.frozen_source
 	for key in career:
 		if not key is String: return {}
 	# Don't multiply Zstd scratch space on a machine already under pressure.
@@ -474,6 +490,7 @@ func _emit_table(key: String,rows: Variant) -> void:
 	var parallel:=not OS.has_feature("web") and WorkerThreadPool.get_caller_task_id()==-1 and OS.get_processor_count()>=4 and int(OS.get_memory_info().get("available",0))>=1024*1024*1024
 	var width:=16 if players else (8 if array else 3)
 	var lanes:=mini(4,maxi(2,OS.get_processor_count()-1)) if array else 3
+	if _collect!=null: lanes=2 # Archive preparation overlaps the roster workers.
 	var count: int=rows.size()
 	var cursor:=0
 	if players:

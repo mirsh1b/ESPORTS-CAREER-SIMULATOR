@@ -2,6 +2,7 @@ extends "res://scripts/main.gd"
 # Synthetic, isolated MAX workload. No loading, saves or calendar shortcuts.
 const ProbeLife=preload("res://scripts/living_world.gd")
 const Report=preload("res://tests/daily_test_report.gd")
+const WorldDigest=preload("res://tests/world_json_digest.gd")
 
 # Optional correctness run. Account for engines evicted from recent before
 # the end of the interval. Hashing during eviction excludes this run from timing.
@@ -40,6 +41,14 @@ func _npc_party_tick() -> void:
 	super._npc_party_tick()
 	if target_stamp>=0 and _live_page_stamp()>=target_stamp:
 		clock_running=false
+
+# Release the temporary diagnostic rows and their text before hashing the
+# full career. Keep the existing WORLD_CHECK hash and field order.
+func _player_check() -> int:
+	var players: Array=[]
+	for person in career.faceit_players:
+		players.append([person.id,person.get("elo"),person.get("matches"),person.get("wins"),person.get("npc_activity"),person.get("skill")])
+	return hash(JSON.stringify(players,"",true,true))
 
 func _ready() -> void:
 	if DisplayServer.get_name()!="headless":
@@ -133,11 +142,7 @@ func _ready() -> void:
 	clock_running=false
 	var elapsed:=Time.get_ticks_usec()-t
 	var live:=live_world.state(career)
-	var players: Array=[]
-	for person in career.faceit_players:
-		players.append([person.id,person.get("elo"),person.get("matches"),person.get("wins"),person.get("npc_activity"),person.get("skill")])
-	var details:=JSON.stringify(players,"",true,true)
-	print("WORLD_CHECK players=",hash(details)," aim=",hash(career.aim_hub)," live=",hash(live)," queue=",hash(career.shared_faceit_queue)," life=",hash(career.living_world)," dm=",hash(career.cybershoke))
+	print("WORLD_CHECK players=",_player_check()," aim=",hash(career.aim_hub)," live=",hash(live)," queue=",hash(career.shared_faceit_queue)," life=",hash(career.living_world)," dm=",hash(career.cybershoke))
 	print("WORLD_MEMORY current=",OS.get_static_memory_usage()," peak=",OS.get_static_memory_peak_usage())
 	print("WORLD_END us=",elapsed," minutes=",_live_page_stamp()-start," maps=",live.completed_maps," rounds=",live.completed_rounds," active=",live.active.size()," queue=",SharedQueue.count(career))
 	# Keep the fixture portable to the pre-HUD baseline for comparisons.
@@ -151,7 +156,10 @@ func _ready() -> void:
 		var engines: Dictionary=live_world.get("evicted") if audit else {}
 		for key in live_world.simulators:
 			var sim: Variant=live_world.simulators[key]
-			engines[key]=[str(sim.rng.state),JSON.stringify(sim.result,"",true,true).sha256_text()]
+			# Hash a complete settled map at a time without permanently
+			# expanding every cached match. Older engines expose result only.
+			var full: Dictionary=sim.detached_result() if sim.finished and sim.has_method("detached_result") else sim.result
+			engines[key]=[str(sim.rng.state),JSON.stringify(full,"",true,true).sha256_text()]
 		if audit:
 			# Rooms admitted at the final poll have a seed and frozen inputs
 			# but no engine yet. Never start or replay them for a comparison.
@@ -170,6 +178,12 @@ func _ready() -> void:
 				push_error("Missing engine in full LIVE audit")
 				get_tree().quit(1)
 				return
-		print("WORLD_DIGEST career=",JSON.stringify(career,"",true,true).sha256_text()," engines=",JSON.stringify(engines,"",true,true).sha256_text())
+		var career_digest:=WorldDigest.calculate(career)
+		if career_digest.is_empty():
+			push_error("MAX career digest failed")
+			get_tree().quit(1)
+			return
+		print("WORLD_DIGEST career=",career_digest," engines=",JSON.stringify(engines,"",true,true).sha256_text())
+		print("WORLD_DIGEST_MEMORY current=",OS.get_static_memory_usage()," peak=",OS.get_static_memory_peak_usage())
 	print("WORLD_PASS")
 	get_tree().quit()

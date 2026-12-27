@@ -150,7 +150,9 @@ func _finish_menu_boot() -> void:
 			return
 	# Compile only the immutable scene resource after the menu is usable.
 	# No slot is opened, no nodes are created and no world is simulated.
-	if not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
+	# A headless menu check may never open a career. Slot selection and
+	# creation still request the full scene through _claim_scene_request().
+	if DisplayServer.get_name()!="headless" and not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
 		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
 
 var _scene_requested:=false

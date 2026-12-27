@@ -878,6 +878,7 @@ func advance(career: Dictionary, start: int, minutes: int, excluded: Array = [],
 					game["ended_at"] = ended
 					game["finished"] = true
 					active.erase(game)
+					match_engine.pack_settled_rounds(_score_summary(match_engine.result,match_engine.starts_ct))
 					recent.push_front(game)
 					while recent.size() > RECENT_LIMIT:
 						var old: Dictionary = recent.pop_back()

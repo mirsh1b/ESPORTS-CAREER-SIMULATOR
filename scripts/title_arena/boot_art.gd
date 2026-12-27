@@ -6,7 +6,7 @@ const STAGE := "res://assets/ui/title_arena/stage.png"
 var _pending := false
 
 func _init() -> void:
-	if Engine.is_editor_hint() or OS.has_feature("web") or OS.get_processor_count()<4: return
+	if Engine.is_editor_hint() or DisplayServer.get_name()=="headless" or OS.has_feature("web") or OS.get_processor_count()<4: return
 	var args:=OS.get_cmdline_args()
 	if "--script" in args or "-s" in args or "--ftl-benchmark" in OS.get_cmdline_user_args(): return
 	if not ResourceLoader.has_cached(STAGE):

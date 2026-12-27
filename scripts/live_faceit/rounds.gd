@@ -522,6 +522,7 @@ func cached_score_summary(game: Dictionary) -> Dictionary:
 		return view.summary.duplicate()
 	if _restoring_ids.has(id) or not simulators.has(id): return {}
 	var sim: Simulator=simulators[id]
+	if not sim.settled_summary.is_empty(): return sim.settled_summary.duplicate()
 	return _score_summary(sim.result,sim.starts_ct)
 
 func score_summary(game: Dictionary) -> Dictionary:
@@ -535,13 +536,13 @@ func cached_match_result(game: Dictionary) -> Dictionary:
 	if _round_views.has(id): return _round_views[id].seal().duplicate(true)
 	if _restoring_ids.has(id) or not simulators.has(id): return {}
 	var sim: Simulator=simulators[id]
-	return sim.result.duplicate(true)
+	return sim.detached_result()
 
 func match_result(game: Dictionary) -> Dictionary:
 	var id:=str(game["id"])
 	if _round_views.has(id): return _round_views[id].seal().duplicate(true)
 	if _restoring_ids.has(id): return {}
-	return engine(game).result.duplicate(true)
+	return engine(game).detached_result()
 
 func match_starts_ct(game: Dictionary) -> bool:
 	var id:=str(game["id"])

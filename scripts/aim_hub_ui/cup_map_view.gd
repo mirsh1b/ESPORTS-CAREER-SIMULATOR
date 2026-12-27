@@ -85,6 +85,7 @@ func _fit()->void:
 
 func bind(host,model:Dictionary,inspector:VBoxContainer,my_button:Button=null)->void:
 	var reset:=str(cup.get("id",""))!=str(model.get("id","")) or stages.is_empty()
+	var previous_round:=int(cup.get("stage",-1))
 	ui=host;cup=model;stages=Cards.cup_pairs(cup)
 	if stages.is_empty():return
 	captions=Bracket._round_captions(ui,int(cup.capacity))
@@ -107,6 +108,10 @@ func bind(host,model:Dictionary,inspector:VBoxContainer,my_button:Button=null)->
 			var first_index:=_default_pair()
 			branch=floori(first_index/4.0);selected=Vector2i(stage,first_index)
 		if is_instance_valid(ui.get_window()) and not ui.get_window().size_changed.is_connected(_schedule_fit):ui.get_window().size_changed.connect(_schedule_fit)
+	elif previous_round!=int(cup.get("stage",-1)) and str(ui.get_meta("AimCupMapLocation",{}).get("cup",""))!=str(cup.get("id","")):
+		stage=clampi(int(cup.get("stage",0)),0,stages.size()-1)
+		var first_index:=_default_pair()
+		branch=floori(first_index/4.0);selected=Vector2i(stage,first_index)
 	paint()
 	_schedule_fit()
 
@@ -190,12 +195,24 @@ func paint()->void:
 		var last:=mini(stages[s].size(),first+maxi(1,board.lead_count>>lane))
 		var h_key:="Lane%d"%s
 		wanted[h_key]=true
-		var heading:=board.get_node_or_null(h_key) as Label
+		var heading:=board.get_node_or_null(h_key) as VBoxContainer
 		if heading==null:
-			heading=K.strong_label("",19,K.WHITE if lane==0 else K.MUTED);heading.name=h_key
+			heading=VBoxContainer.new();heading.add_theme_constant_override("separation",1);heading.name=h_key
 			heading.set_meta("map_stage",s);board.add_child(heading)
-		heading.text="%s   ·   %02d%s"%[str(captions[s]).replace(" · BO3",""),first+1,"–%02d"%last if last>first+1 else ""]
-		heading.tooltip_text=heading.text
+			var line:=K.row(heading,6)
+			var mark:=ColorRect.new();mark.custom_minimum_size=Vector2(3,14);mark.size_flags_vertical=Control.SIZE_SHRINK_CENTER;mark.name="Mark";line.add_child(mark)
+			var title:=K.strong_label("",19,K.WHITE);title.name="Title";title.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(title)
+			var span:=K.label("",13,K.MUTED);span.name="Span";span.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT;span.custom_minimum_size.x=96;line.add_child(span)
+			var fields:=K.row(heading,5);fields.name="Fields"
+			fields.add_spacer(false);fields.add_child(K.label("AIM Elo",12,K.MUTED))
+			fields.add_child(K.label("Победы",12,K.MUTED));fields.add_child(K.label("FACEIT Elo",12,K.MUTED))
+			var spacer:=Control.new();spacer.custom_minimum_size.x=22;fields.add_child(spacer)
+		var heading_title:=heading.find_child("Title",true,false) as Label
+		heading_title.text=str(captions[s]).replace(" · BO3","")
+		heading_title.add_theme_color_override("font_color",K.WHITE if lane==0 else K.MUTED)
+		(heading.find_child("Mark",true,false) as ColorRect).color=K.ORANGE if lane==0 else K.MUTED
+		(heading.find_child("Span",true,false) as Label).text="%02d%s / %02d"%[first+1,"–%02d"%last if last>first+1 else "",stages[s].size()]
+		(heading.find_child("Fields",true,false) as HBoxContainer).visible=lane==0
 		for i in range(first,last):
 			var p:Dictionary=stages[s][i]
 			var key:="AimMatch_%d_%d"%[s,i];wanted[key]=true
@@ -242,6 +259,10 @@ func _card(p:Dictionary)->PanelContainer:
 		else:
 			K.avatar(line,ui,id,27)
 			var link:=K.profile_link(ui,line,id,K.name_for(ui,id),16,K.GREEN if win else (K.ORANGE if id=="you" else K.WHITE))
+			# Store the exact source even if the player clicks a nickname
+			# without first using the match header to select that card.
+			link.button_down.connect(func():
+				selected=Vector2i(int(p.stage),int(p.match_index));_save_position())
 			link.tooltip_text="Профиль AIM · "+K.name_for(ui,id);link.custom_minimum_size.x=0;link.clip_text=true
 			var rating:=Bracket._cup_aim_rating(ui,id)
 			var points:=K.fixed_label(str(rating) if rating>=0 else "—",15,K.WHITE,34);points.name="AimMapAimElo";points.tooltip_text="AIM Elo";line.add_child(points)

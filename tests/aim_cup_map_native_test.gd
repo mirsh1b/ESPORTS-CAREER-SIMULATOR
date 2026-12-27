@@ -147,8 +147,18 @@ func _run()->void:
 			var target:=m.board.get_node("AimMatch_1_7") as Control
 			await click(target.find_child("AimInspectMatch",true,false))
 			if not check(m.selected==Vector2i(1,7),"Не выбран матч 08"):return
+			if not check(m.stages[1][7].get("forfeit",false) and m.stages[2][3].b==m.stages[1][7].winner,"Победитель неявки не попал в следующую пару"):return
+			var before_instance:=target.get_instance_id()
+			var in_career:Dictionary=c.aim_hub.npc_stats.get(reg.roster[0],{})
+			in_career["played"]=int(in_career.get("played",0))+1
+			c.aim_hub.npc_stats[reg.roster[0]]=in_career
+			preload("res://scripts/aim_hub_ui/cups.gd").refresh_cups(game);await frames(4)
+			m=game.page_container.find_child("AimCupBracket",true,false)
+			target=m.board.get_node("AimMatch_1_7") as Control
+			if not check(m.selected==Vector2i(1,7) and target.get_instance_id()==before_instance,"Обновление сбросило неизменённый матч"):return
+			game.page_scroll.scroll_vertical=0;await frames(3)
 			await shot("aim-map-1920")
-			for extent in [Vector2i(1280,720),Vector2i(900,900)]:
+			for extent in [Vector2i(1280,720),Vector2i(900,900),Vector2i(2560,1440)]:
 				root.size=extent;await frames(8)
 				await shot("aim-map-%d"%extent.x)
 			root.size=Vector2i(1920,1080);await frames(4)
@@ -164,5 +174,30 @@ func _run()->void:
 			m=game.page_container.find_child("AimCupBracket",true,false)
 			if not check(m!=null and m.selected==Vector2i(1,7) and m.branch==1,"Потерян выбранный матч при возврате"):return
 		if not check(JSON.stringify(reg.bracket)==ledger and int(c.day)==day,"Изменены данные сетки или день"):return
+		if n==64:
+			var archive:Dictionary=reg.bracket.duplicate(true)
+			archive.clock_slots=[];archive.results=[]
+			for stage_i in range(Aim.rounds_for(n)):
+				var bracket_rows:=Cards.cup_pairs(archive)
+				for pair:Dictionary in bracket_rows[stage_i]:
+					var result:=pair.duplicate();result.winner=pair.a if not str(pair.a).is_empty() else pair.b
+					result.bye=str(pair.b).is_empty() or str(pair.a).is_empty()
+					result.score="—:—" if result.bye else "13:8"
+					if stage_i==Aim.rounds_for(n)-1:
+						result.best_of=3;result.score="2:1"
+						result.maps=[{"our_score":13,"enemy_score":8,"rounds":[0]},{"our_score":9,"enemy_score":13,"rounds":[1]},{"our_score":13,"enemy_score":4,"rounds":[0]}]
+						archive.champion=result.winner
+					archive.results.append(result)
+			archive.status="FINISHED";archive.stage=Aim.rounds_for(n)-1;reg.status="FINISHED";reg.bracket=archive
+			preload("res://scripts/aim_hub_ui/cups.gd").refresh_cups(game);await frames(4)
+			m=game.page_container.find_child("AimCupBracket",true,false)
+			var last:=Aim.rounds_for(n)-1
+			await click(m.directory.find_child("AimMapStage%d"%last,true,false))
+			if not check(m.live.text=="ИТОГИ" and m.stage==last and m.stages[last][0].maps.size()==3,"Формат архивного финала"):return
+			await shot("aim-map-final")
+			await click(m.context.find_child("AimMapDetails",true,false))
+			if not check(is_instance_valid(m.detail_window) and m.detail_window.visible,"Нет сохранённых карт финала"):return
+			if not check(m.detail_window.find_children("*","Label",true,false).any(func(l):return l.text.contains("Карта 3")),"Не показана третья карта"):return
+			m.detail_window.hide();m.detail_window.queue_free();await frames()
 	print("PASS: native AIM Cup Map · 16/32/64 · bracket, selection, wins/byes, My Match, player and return · ",checks," checks")
 	game.queue_free();await frames(4);quit()

@@ -4,7 +4,7 @@ extends Container
 # original round/index coordinates, never a new synthetic seed or result.
 const Kit=preload("res://scripts/aim_hub_ui/kit.gd")
 const GAP:=56.0
-const HEAD:=39.0
+const HEAD:=48.0
 const H:=102.0
 const PAD:=12.0
 var first_stage:=0

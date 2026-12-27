@@ -261,11 +261,11 @@ func _schedule(c: Dictionary) -> void:
 		U.logo(line,entry.rival,26)
 		U.label(line,entry.name+"   ·   "+entry.map,14,U.INK,true,true)
 		if leader=="you" and confirm==entry.id:
-			U.button(line,"Да, отменить",_change.bind("cancel",entry),true)
-			U.button(line,"Нет",_ask_cancel.bind(""))
+			U.button(line,"Да, отменить",_change.bind("cancel",entry),true).name="ScrimCancelConfirm"
+			U.button(line,"Нет",_ask_cancel.bind("")).name="ScrimCancelKeep"
 			if entry.day==c.day and entry.start-c.calendar.minute<30:
 				U.note(timeline,"До начала меньше 30 минут. Отмена считается неявкой.",U.GOLD)
-		elif leader=="you": U.button(line,"Отменить",_ask_cancel.bind(entry.id))
+		elif leader=="you": U.button(line,"Отменить",_ask_cancel.bind(entry.id)).name="ScrimCancel"
 		var roster:=PackedStringArray()
 		for member in Team.team_snapshot(c,entry.teams[0]).members:
 			roster.append("Ты" if member.id=="you" else member.name)
@@ -292,8 +292,8 @@ func _schedule(c: Dictionary) -> void:
 		U.label(line,offer.name,15,U.INK,true,true)
 		U.label(line,Dates.clock_text(offer.start)+"   "+offer.map,14,U.MINT,true)
 		var actions:=U.row(inbox)
-		U.button(actions,"Согласовать",_change.bind("accept",offer),false,true,true)
-		U.button(actions,"Отклонить",_change.bind("pass",offer),false,false,true)
+		U.button(actions,"Согласовать",_change.bind("accept",offer),false,true,true).name="ScrimAcceptInvite"
+		U.button(actions,"Отклонить",_change.bind("pass",offer),false,false,true).name="ScrimDeclineInvite"
 	var feed:=U.card(right)
 	U.label(feed,"Ответы и изменения",16,U.INK,true)
 	var n:=0
@@ -404,7 +404,10 @@ func _filter(index: int) -> void:
 func _history(c: Dictionary) -> void:
 	var games: Array=[]
 	var wins:=0
+	var scored:=0
 	var played:=0
+	var kd_samples:=0
+	var rating_samples:=0
 	var kills:=0
 	var deaths:=0
 	var rating:=0.0
@@ -419,18 +422,24 @@ func _history(c: Dictionary) -> void:
 	for event in archive:
 		if event.get("kind")!="SCRIM" or not event.has("report"): continue
 		var r: Dictionary=event.report
-		if filter_map and r.map!=Team.Attr.MAPS[filter_map-1]: continue
+		if filter_map and r.get("map","")!=Team.Attr.MAPS[filter_map-1]: continue
 		var mine:=false
 		for member in r.get("board",[]):
 			if member.get("id")!="you": continue
 			mine=true
 			played+=1
-			kills+=int(member.get("kills",0))
-			deaths+=int(member.get("deaths",0))
-			rating+=float(member.get("rating",0))
+			if member.has("kills") and member.has("deaths"):
+				kd_samples+=1
+				kills+=int(member.kills)
+				deaths+=int(member.deaths)
+			if member.has("rating"):
+				rating_samples+=1
+				rating+=float(member.rating)
 		if personal and not mine: continue
 		games.append(event)
-		if r.won: wins+=1
+		if r.has("won"):
+			scored+=1
+			if r.won: wins+=1
 	if personal:
 		games.sort_custom(func(a,b):
 			if a.day!=b.day: return a.day>b.day
@@ -442,9 +451,9 @@ func _history(c: Dictionary) -> void:
 	K.picker(filters,["Все карты"]+Team.Attr.MAPS,filter_map,"Карта",_filter)
 	var metrics:=U.row(stats)
 	U.metric(metrics,"КАРТЫ",str(games.size()))
-	U.metric(metrics,"ПОБЕДЫ","%d%%"%roundi(100.0*wins/games.size()) if games.size() else "—",U.MINT)
-	U.metric(metrics,"МОЙ K/D","%.2f"%(float(kills)/maxi(1,deaths)) if played else "—")
-	U.metric(metrics,"МОЙ РЕЙТ.","%.2f"%(rating/played) if played else "—",U.GOLD)
+	U.metric(metrics,"ПОБЕДЫ","%d%%"%roundi(100.0*wins/games.size()) if scored==games.size() and scored>0 else "—",U.MINT)
+	U.metric(metrics,"МОЙ K/D","%.2f"%(float(kills)/maxi(1,deaths)) if kd_samples==played and played>0 else "—")
+	U.metric(metrics,"МОЙ РЕЙТ.","%.2f"%(rating/rating_samples) if rating_samples==played and played>0 else "—",U.GOLD)
 	if games.is_empty():
 		var empty:=U.cover(self,"NUKE",159)
 		U.label(empty,"Нет карт по этим условиям",22,U.INK,true)
@@ -453,28 +462,52 @@ func _history(c: Dictionary) -> void:
 		return
 	selected=clampi(selected,0,games.size()-1)
 	var layout:=U.row(self,10,wide)
-	var rail:=U.stack(layout,0.86)
+	var rail:=U.card(layout,U.TILE,U.EDGE,10)
+	(rail.get_parent() as Control).size_flags_stretch_ratio=0.8
+	U.label(rail,"Сыгранные карты",18,U.INK,true)
+	U.kicker(rail,"Выбери результат")
 	var first:=selected/PAGE*PAGE
 	for i in range(first,mini(first+PAGE,games.size())):
 		var e: Dictionary=games[i]
 		var r: Dictionary=e.report
 		var time:=int(r.get("start_minute",-1))
 		var stamp:=Dates.date_text(e.day)+("  "+Dates.clock_text(time) if time>=0 else "")
-		var rival:=str(r.get("opponent_team",{}).get("name",r.opponent))
-		var b:=U.button(rail,"%s   ·   %s\n%d : %d     %s"%[stamp,r.map,r.own,r.enemy,rival],_choose.bind(i),i==selected,false,true)
-		b.custom_minimum_size.y=64
-		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		b.tooltip_text=rival
-		b.add_theme_color_override("font_color",U.MINT if r.won else U.RED)
-		U.Art.club_button(b,str(r.opponent),30)
+		var rival:=str(r.get("opponent_team",{}).get("name",r.get("opponent","Соперник")))
+		var map_title:=str(r.get("map","Карта не указана"))
+		var score:=_score(r)
+		var b:=U.button(rail,"",_choose.bind(i),i==selected,false,true)
+		b.name="ScrimResult%d"%i
+		b.custom_minimum_size.y=60
+		b.tooltip_text=rival+" · "+stamp+" · "+map_title+" · "+score
+		b.accessibility_name=b.tooltip_text
+		var inner:=MarginContainer.new()
+		inner.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		b.add_child(inner)
+		inner.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		for edge in ["left","right"]: inner.add_theme_constant_override("margin_"+edge,8)
+		var parts:=U.row(inner,7)
+		parts.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		U.logo(parts,str(r.get("opponent","")),28)
+		var copy:=U.stack(parts,1.0,1)
+		copy.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		copy.alignment=BoxContainer.ALIGNMENT_CENTER
+		var who:=U.label(copy,rival,16,U.INK,true,true);who.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var when:=U.label(copy,map_title+"   ·   "+stamp,12,U.DIM,false,true);when.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		U.label(parts,score,16,U.MINT if r.get("won",false) else U.RED,true).mouse_filter=Control.MOUSE_FILTER_IGNORE
 	if games.size()>PAGE: _pager(rail,selected/PAGE,games.size(),_page)
-	_detail(U.stack(layout,1.7),games[selected].report)
+	_detail(U.stack(layout,1.96),games[selected].report,int(games[selected].day))
 
-func _detail(parent: Control,r: Dictionary) -> void:
-	var hero:=U.cover(parent,r.map,100)
+func _score(r: Dictionary)->String:
+	return "%d : %d"%[int(r.own),int(r.enemy)] if r.has("own") and r.has("enemy") else "—"
+
+func _detail(parent: Control,r: Dictionary,match_day: int) -> void:
+	var hero:=U.cover(parent,str(r.get("map","")),95)
+	var at:=int(r.get("start_minute",-1))
+	U.kicker(hero,"Отчёт   /   "+Dates.date_text(match_day)+("   ·   "+Dates.clock_text(at) if at>=0 else ""))
 	var line:=U.row(hero)
-	U.label(line,r.map+"   /   "+("ПОБЕДА" if r.won else "ПОРАЖЕНИЕ"),15,U.MINT if r.won else U.RED,true,true)
-	U.label(line,"%d  :  %d"%[r.own,r.enemy],26,U.INK,true)
+	U.label(line,str(r.get("map","Карта не указана")),25,U.INK,true)
+	if r.has("won"): U.label(line,"Победа" if r.won else "Поражение",15,U.MINT if r.won else U.RED,true,true)
+	U.label(line,_score(r),28,U.INK,true)
 	if not r.get("round_log",[]).is_empty():
 		var strip:=K.flow(hero,3)
 		for rnd in r.round_log:
@@ -484,19 +517,40 @@ func _detail(parent: Control,r: Dictionary) -> void:
 			mark.tooltip_text="Раунд %d  ·  %s  ·  %d : %d"%[rnd.number,rnd.side,rnd.own_score,rnd.enemy_score]
 			strip.add_child(mark)
 	var board:=U.card(parent,U.TILE,U.EDGE,10)
-	board.add_theme_constant_override("separation",4)
+	var tables:=BoxContainer.new()
+	tables.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	tables.add_theme_constant_override("separation",10)
+	board.add_child(tables)
+	# Keep two real scoreboards side-by-side if their own pane fits them.
+	# Never depend on monitor width; on narrower views stack without truncating values.
+	tables.vertical=true
+	var extent:=board
+	var fit:=func():
+		if not is_instance_valid(extent) or not is_instance_valid(tables) or tables.is_queued_for_deletion(): return
+		tables.vertical=extent.size.x<680.0
+	extent.resized.connect(fit)
+	fit.call()
 	for side in ["","opponent_"]:
-		if side!="": U.rule(board)
-		var title:=str(r.get("own_team" if side=="" else "opponent_team",{}).get("name",club if side=="" else r.opponent))
-		var header:=U.row(board,4)
-		K.cell(ui,header,title,-1,U.GOLD,true)
+		var side_box:=U.stack(tables,1.0,4)
+		var fallback:=str(r.get("opponent","Соперники")) if side!="" else "Наша команда"
+		U.label(side_box,str(r.get("own_team" if side=="" else "opponent_team",{}).get("name",fallback)),16,U.MINT if side=="" else U.INK,true,true)
+		var header:=U.row(side_box,4)
+		K.cell(ui,header,"Игрок",-1,U.DIM,true)
 		for field in ["K","D","A","ADR","Рейт."]:
-			K.cell(ui,header,field,52 if field.length()>1 else 30,U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT,12)
-		for member in r.get(side+"board",[]):
-			var row:=U.row(board,4)
-			var tint:=U.MINT if member.id=="you" else U.INK
-			K.cell(ui,row,("Ты  ·  " if member.id=="you" else "")+str(member.name),-1,tint,true)
+			K.cell(ui,header,field,42 if field.length()>1 else 23,U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT,12)
+		var members: Array=r.get(side+"board",[])
+		if members.is_empty(): U.note(side_box,"Состав и показатели не сохранены.")
+		for member in members:
+			U.rule(side_box)
+			var row:=U.row(side_box,4)
+			var mine: bool=member.get("id","")=="you"
+			var tint:=U.MINT if mine else U.INK
+			K.cell(ui,row,("Ты · " if mine else "")+str(member.get("name","Игрок")),-1,tint,true)
 			for stat in ["kills","deaths","assists"]:
-				K.cell(ui,row,str(member.get(stat,0)),30,tint,false,HORIZONTAL_ALIGNMENT_RIGHT)
-			K.cell(ui,row,"%.1f"%(float(member.get("damage",0))/maxi(1,int(r.rounds))),52,U.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
-			K.cell(ui,row,"%.2f"%member.rating,52,U.MINT if member.rating>=1.0 else U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+				K.cell(ui,row,str(member[stat]) if member.has(stat) else "—",23,tint,false,HORIZONTAL_ALIGNMENT_RIGHT)
+			var rounds:=int(r.get("rounds",0))
+			var adr:="%.1f"%(float(member.damage)/rounds) if member.has("damage") and rounds>0 else "—"
+			K.cell(ui,row,adr,42,U.DIM,false,HORIZONTAL_ALIGNMENT_RIGHT)
+			var rtg:="%.2f"%float(member.rating) if member.has("rating") else "—"
+			K.cell(ui,row,rtg,42,U.MINT if float(member.get("rating",0.0))>=1.0 else U.DIM,true,HORIZONTAL_ALIGNMENT_RIGHT)
+	U.note(board,"Одна карта   /   Форма и сыгранность   /   Без влияния на FACEIT Elo")

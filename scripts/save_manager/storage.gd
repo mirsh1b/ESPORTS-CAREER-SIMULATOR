@@ -2,7 +2,7 @@ extends Node
 
 
 const HistorySnapshot = preload("res://scripts/profile_history_snapshot.gd")
-const Portraits = preload("res://scripts/player_portraits.gd")
+const Portraits = preload("res://scripts/player_portrait_identity.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const CreationBirth = preload("res://scripts/career_creation_birth.gd")
 

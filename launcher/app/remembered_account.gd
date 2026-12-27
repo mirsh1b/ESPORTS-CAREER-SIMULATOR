@@ -1,5 +1,6 @@
 extends RefCounted
 const Auth = preload("res://account_auth.gd")
+const Worker = preload("res://windows_worker.gd")
 const U = preload("res://updater.gd")
 const STATE := "user://remembered-account.json"
 const MAX_BLOB := 8192
@@ -50,7 +51,7 @@ $null=[Console]::ReadLine()
 """
 
 static func supported() -> bool:
-	return OS.get_name()=="Windows" and FileAccess.file_exists(_powershell())
+	return Worker.available() or (OS.get_name()=="Windows" and FileAccess.file_exists(_powershell()))
 
 static func _powershell() -> String:
 	return OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
@@ -72,7 +73,14 @@ static func clear() -> bool:
 	return ok
 
 static func _exchange(input: String) -> String:
-	var process:=OS.execute_with_pipe(_powershell(),PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",WINDOWS_LOGIN]),false)
+	var worker:=Worker.start("login")
+	if not worker.is_empty():
+		var answer:=_send(worker,input)
+		if answer.begins_with("key|"): return answer
+	if not FileAccess.file_exists(_powershell()): return ""
+	return _send(OS.execute_with_pipe(_powershell(),PackedStringArray(["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",WINDOWS_LOGIN]),false),input)
+
+static func _send(process: Dictionary,input: String) -> String:
 	if process.is_empty(): return ""
 	var pid:=int(process.get("pid",-1))
 	var pipe: FileAccess=process.get("stdio")

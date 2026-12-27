@@ -24,9 +24,9 @@ func _init() -> void:
 	if _restore.start(Callable(Remember,"restore").bind(expected))!=OK:
 		_restore=null
 		return
-	# This idle helper receives no installation path or options until Play.
+	# No game paths or options are sent until the account has been verified.
 	_standby=Thread.new()
-	if _standby.start(Callable(Supervisor,"warm"))!=OK:
+	if _standby.start(Callable(Supervisor,"warm").bind(expected=="demon2"))!=OK:
 		_standby=null
 		return
 

@@ -793,7 +793,9 @@ func slot_info(slot: int) -> Dictionary:
 
 
 func set_slot_portrait(slot: int, index: int) -> bool:
-	if not Portraits.valid(index) or Portraits.texture(index) == null: return false
+	if not Portraits.valid(index): return false
+	var gallery:=_dependency("res://scripts/player_portraits.gd")
+	if gallery==null or gallery.texture(index)==null: return false
 	_finish_autosave(true)
 	var path := slot_path(slot)
 	if path.is_empty(): return false

@@ -35,6 +35,7 @@ func build() -> void:
 
 	scene.play = ui.Play
 	scene.play.pressed.connect(scene.launch_installed)
+	ui.ContinueCareer.pressed.connect(scene.launch_installed.bind(false,true))
 	scene.update_button = ui.UpdateGame
 	scene.update_button.pressed.connect(scene.update_game)
 	scene.repair = ui.Repair

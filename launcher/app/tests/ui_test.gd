@@ -57,7 +57,7 @@ func click(id: String) -> void:
 	root.push_input(ev,true)
 	await process_frame
 	assert(fired[0],"Pointer click did not activate "+id+" · status="+app.status.text)
-	if id=="Play":
+	if id in ["Play","ContinueCareer"]:
 		for i in range(600):
 			if not app.launching: break
 			await create_timer(0.02).timeout
@@ -461,7 +461,20 @@ func run() -> void:
 	assert(app.last_download_error=="HTTP 404")
 	assert(FileAccess.get_file_as_string(app.DOWNLOAD_LOG).contains("manifest.json: HTTP 404"))
 	var launches: int = app.launched.size()
+	var career_path: String=app.game_data_path().path_join("careers/career_3.json")
+	assert(DirAccess.make_dir_recursive_absolute(career_path.get_base_dir())==OK)
+	assert(not FileAccess.file_exists(career_path))
+	var career:=FileAccess.open(career_path,FileAccess.WRITE)
+	career.store_string("{}")
+	career.close()
+	app.career_refresh_at_ms=0
+	app.poll_career_rank()
+	await click("ContinueCareer")
+	assert(app.last_resume and app.launched.size()==launches+1)
+	assert(DirAccess.remove_absolute(career_path)==OK)
+	launches+=1
 	await click("Play")
+	assert(not app.last_resume)
 	assert(app.launched.size()==launches+1)
 	# New releases must be discovered ahead of launcher self-update metadata.
 	choose_release("b")

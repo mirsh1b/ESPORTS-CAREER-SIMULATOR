@@ -95,6 +95,7 @@ func refresh() -> void:
 	scene.self_button.tooltip_text = scene.self_status if not scene.self_status.is_empty() else ("Обновить лаунчер до "+target_version if scene.self_available() else "Проверить обновление самого лаунчера")
 	# A missing/corrupt install has an actionable Play response, never a silent button.
 	scene.play.disabled = (scene.busy and not scene.checking_remote) or scene._game_running() or not installed_ok
+	scene.launcher_home.refs.ContinueCareer.disabled=scene.play.disabled
 	scene.repair.disabled = locked
 	scene.check_button.disabled = locked
 	var starting := scene.launching or (scene.game_pid>0 and not scene.game_ready)

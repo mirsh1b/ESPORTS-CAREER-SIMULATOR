@@ -156,6 +156,8 @@ func _ready() -> void:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
 	if U.migration_needed():
 		await migrate_installation()
+	if not _early_play and "--play-installed" not in args and "--preview" not in args:
+		launch_controller.prepare_installed()
 	var confirm_index := args.find("--confirm-launcher-update")
 	if confirm_index>=0 and args.size()>confirm_index+1:
 		if FileAccess.file_exists(SelfUpdate.confirmation(args[confirm_index+1])):
@@ -207,9 +209,6 @@ func _asset_url(m: Dictionary, name: String) -> String:
 func _open_external(path: String) -> int:
 	return OS.shell_open(path)
 
-# PowerShell Start-Process uses the same native launch route as our successful
-# direct Windows export test. In particular it sets the game's working directory
-# and explicitly shows the GUI instead of inheriting the launcher's hidden state.
 # The tracked PID belongs to the supervisor; the game PID is diagnostic only.
 func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
 	launch_session=""
@@ -226,7 +225,7 @@ func _launch_task(manifest: Dictionary, direct: bool) -> Callable:
 	return Callable(WindowsGameProcess,"prepare_launch").bind(manifest,ProjectSettings.globalize_path(GAME_LOG),DisplayServer.get_name()=="headless",launch_session,practice_pid,compatibility,standby)
 
 func _start_game(prepared: Dictionary) -> int:
-	var pid := WindowsGameProcess.start(prepared["process"])
+	var pid := WindowsGameProcess.start(prepared["process"],prepared.get("resume",false))
 	if pid<=0:
 		WindowsGameProcess.cleanup(launch_session)
 		launch_session=""
@@ -310,6 +309,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _exit_tree() -> void:
+	launch_controller.discard_preparation()
 	if launch_worker!=null and launch_worker.is_started():
 		var pending: Variant=launch_worker.wait_to_finish()
 		if pending is Dictionary: WindowsGameProcess.discard(pending.get("process",{}))
@@ -335,10 +335,13 @@ func poll_career_rank() -> void:
 	career_refresh_at_ms=now+2000
 	var latest: Dictionary={}
 	var folder:=game_data_path().path_join("careers")
+	var has_slot:=false
 	for slot in range(1,4):
 		var primary:=folder.path_join("career_%d.json"%slot)
 		var summary:=primary+".launcher-profile.json"
-		if not FileAccess.file_exists(primary) or not FileAccess.file_exists(summary): continue
+		if not FileAccess.file_exists(primary): continue
+		has_slot=true
+		if not FileAccess.file_exists(summary): continue
 		var f:=FileAccess.open(summary,FileAccess.READ)
 		if f==null: continue
 		if f.get_length()>8192:
@@ -358,6 +361,7 @@ func poll_career_rank() -> void:
 		if not matching_size: continue
 		if latest.is_empty() or int(parsed.get("saved_ms",0))>int(latest.get("saved_ms",0)):
 			latest=parsed
+	launcher_home.refs.ContinueCareer.visible=has_slot
 	if latest.is_empty():
 		career_rank_icon.hide()
 		career_rank_level=-1
@@ -755,8 +759,8 @@ func _mark_game_ready(ready_source: String) -> void:
 func _launch_ready() -> bool:
 	return launch_controller._launch_ready()
 
-func launch_installed(force_direct: bool=false) -> void:
-	await launch_controller.launch_installed(force_direct)
+func launch_installed(force_direct: bool=false,resume: bool=false) -> void:
+	await launch_controller.launch_installed(force_direct,resume)
 
 func repair_files() -> void:
 	await install_controller.repair_files()

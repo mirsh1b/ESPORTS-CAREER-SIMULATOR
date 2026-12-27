@@ -43,6 +43,7 @@ func install(m: Dictionary, restoring: bool=false) -> bool:
 		m=scene.remote.duplicate(true)
 	scene.busy = true
 	scene.refresh()
+	await scene.launch_controller.retire_preparation()
 	var folder := State.U.directory(m)
 	var folder_error := DirAccess.make_dir_recursive_absolute(folder)
 	if folder_error!=OK:
@@ -187,6 +188,7 @@ func rollback() -> void:
 		return
 	scene.busy=true
 	scene.refresh()
+	await scene.launch_controller.retire_preparation()
 	await scene.game_cache.before_rollback(scene.get_tree())
 	if not State.U.present(prev):
 		# current.bak is intentionally a manifest, not a second resident game.

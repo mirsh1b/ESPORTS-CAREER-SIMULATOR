@@ -43,6 +43,13 @@ struct Schedule {
         bool contains(int at) const {return begin<=at && at<end;}
     } today,previous,work;
 
+    static Span work_span(uint32_t h,int kind,int mode){
+        if(kind!=7 && kind!=8)return {};
+        int travel=15+15*personal(h,"commute-minutes",2);
+        if(kind==7)return {480-travel,900+travel};
+        int start=((mode==2?12:8)+personal(h,"work-shift",3))*60;
+        return {start-travel,start+480+travel};
+    }
     static Span errand(const double* d){
         if(d[5]<0)return {};
         int at=int(d[5]);
@@ -86,14 +93,8 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
     next.today=Schedule::errand(d);
     if(day>1)next.previous=Schedule::errand(prev);
     int mode=chronotype(h,kind,special);
-    if(day%7<5 && !(day==1 && starter)){
-        int travel=15+15*personal(h,"commute-minutes",2);
-        if(kind==7)next.work={480-travel,900+travel};
-        if(kind==8 && d[0]!=3){
-            int start=((mode==2?12:8)+personal(h,"work-shift",3))*60;
-            next.work={start-travel,start+480+travel};
-        }
-    }
+    if(day%7<5 && !(day==1 && starter) && !(kind==8 && d[0]==3))
+        next.work=Schedule::work_span(h,kind,mode);
     if(day>1){
         auto prefix=day_prefix(h,day);
         next.duration=15+15*personal(h,"meal-length",2);
@@ -191,6 +192,17 @@ struct Eligibility {
         for(int k=0;k<7;++k)if(!(guards[k]=dict(array_at(sets,k))))return false;
         return true;
     }
+    // A mix changes the play schedule and chronotype, but work_window()
+    // uses category(p,true). Read the personal category live: it can
+    // change without changing any of the cached SEMI_PRO schedule inputs.
+    bool mix_work(void* p,const Schedule& hours,Schedule::Span& span){
+        span={};
+        if(day%7>=5 || (day==1 && hours.starter))return true;
+        int personal_kind=kind(p,hours.seed);
+        if(personal_kind<0)return false;
+        span=Schedule::work_span(hours.seed,personal_kind,chronotype(hours.seed,5,hours.special));
+        return true;
+    }
     int check(void* p,bool dm=false,ClubTier* division=nullptr){
         auto key=id.get(p);
         if(!text(key,name)||name.find(U"npc_alt_")==0 || !flag_off(account.get(p)))return -1;
@@ -239,18 +251,10 @@ struct Eligibility {
         bool special=name==U"npc_900130";
         auto hours=schedule(h,day,category_code,chase,prior_chase,starter,special);
         if(!hours)return -1;
-        // A mix changes the play schedule, but not the school or work
-        // obligation. work_window uses category(p,true) and the actual
-        // mix chronotype. A SEMI_PRO day cannot be a casual DAY LEAVE.
-        if(category_code==5 && day%7<5 && !(day==1 && starter)){
-            int work_kind=kind(p,h);
-            if(work_kind<0)return -1;
-            int travel=15+15*personal(h,"commute-minutes",2);
-            if(work_kind==7 && minute>=480-travel && minute<900+travel)return 0;
-            if(work_kind==8){
-                int start=((chronotype(h,5,special)==2?12:8)+personal(h,"work-shift",3))*60;
-                if(minute>=start-travel && minute<start+480+travel)return 0;
-            }
+        if(category_code==5){
+            Schedule::Span work;
+            if(!mix_work(p,*hours,work))return -1;
+            if(work.contains(minute))return 0;
         }
         if(!hours->open(minute)){
             // Only DM allows a warm-up outside ranked hours. Personal

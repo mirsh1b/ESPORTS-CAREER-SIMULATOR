@@ -165,29 +165,52 @@ static func identity(ui, parent: Control) -> void:
 	portrait_frame.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 	portrait_frame.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	top.add_child(portrait_frame)
-	var portrait:=LinkVisuals.avatar(Art.avatar("link_player",avatar_index),102)
+	var portrait:=LinkVisuals.avatar(Art.avatar("link_player",avatar_index),76)
 	portrait_frame.add_child(portrait)
 	var hero_photo:=portrait.get_child(0) as TextureRect
 	var info:=VBoxContainer.new()
 	info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	top.add_child(info)
-	var identity_tag:=label(info,"МОЙ ПРОФИЛЬ" if registered else "ПРОФИЛЬ НЕ СОЗДАН",14,accent)
+	var identity_tag:=label(info,"ПРОФИЛЬ LINK" if registered else "ПРОФИЛЬ НЕ СОЗДАН",13,accent)
 	var name_row:=HBoxContainer.new()
 	name_row.add_theme_constant_override("separation",8)
 	info.add_child(name_row)
-	var name:=label(name_row,str(s["nickname"]) if registered else "Добро пожаловать в LINK",32)
+	var name:=label(name_row,str(s["nickname"]) if registered else "Добро пожаловать в LINK",26)
 	name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	name.autowrap_mode=TextServer.AUTOWRAP_OFF
 	name.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	name.clip_text=true
 	var own_club:=ClubBadge.current(ui,"you",true)
 	ClubBadge.attach(ui,name,own_club,ClubBadge.PROFILE_SIZE)
-	var settings_button:=button(ui,top,"Редактировать" if registered else "Создать профиль",func(): pass,accent)
+	var tools:=HFlowContainer.new()
+	tools.add_theme_constant_override("h_separation",6)
+	tools.add_theme_constant_override("v_separation",5)
+	tools.alignment=FlowContainer.ALIGNMENT_END
+	tools.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	tools.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	top.add_child(tools)
+	var reflow:=func():
+		if not is_instance_valid(hero) or not is_instance_valid(tools) or not is_instance_valid(top) or hero.is_queued_for_deletion(): return
+		var stacked:=hero.size.x<700.0
+		if stacked and tools.get_parent()==top: tools.reparent(hero)
+		elif not stacked and tools.get_parent()==hero: tools.reparent(top)
+		tools.alignment=FlowContainer.ALIGNMENT_BEGIN if stacked else FlowContainer.ALIGNMENT_END
+	hero.resized.connect(reflow)
+	reflow.call()
+	var settings_button:=button(ui,tools,"Редактировать" if registered else "Создать профиль",func(): pass,accent)
 	settings_button.name="LinkIdentitySettings"
-	Desk.action(settings_button,true,"LINK_PROFILE",218)
+	Desk.action(settings_button,true,"LINK_PROFILE")
 	settings_button.size_flags_horizontal=Control.SIZE_SHRINK_END
 	settings_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	settings_button.tooltip_text="Редактировать личный профиль LINK"
+	# This is the owner’s card. The same signed-in + eligible checks as
+	# the existing account card apply; this shortcut never publishes a link.
+	var active_slot:=str(Accounts.active_id(ui.career))
+	if ui._faceit_can_resume() and AccountsModule._link_eligible(ui.career,active_slot):
+		var faceit:=button(ui,tools,"Профиль FACEIT",Callable(ui,"_open_profile").bind("you","FACEIT"),Desk.ACCENT)
+		faceit.name="LinkOwnFaceitShortcut"
+		Desk.action(faceit,false,"FACEIT")
+		faceit.disabled=faceit.disabled or AccountsModule._link_busy(ui)
 	Identity._identity_age_header(ui,info,ui.career,"LinkOwnAge",accent)
 	var bio:=str(config.get("bio","")).strip_edges()
 	var bio_label:=label(info,bio.left(240),16,INK)
@@ -227,6 +250,25 @@ static func identity(ui, parent: Control) -> void:
 		Desk.glyph(welcome,"LINK",46)
 		label(welcome,"Один профиль для всей карьеры",23)
 		label(welcome,"Создай профиль, чтобы сохранять контакты, переписываться и вступать в сообщества. Если сменишь игровой аккаунт, диалоги останутся с тобой.",17,Desk.DIM)
+	if registered:
+		var network:=AccountsModule._identity_card(left,Desk.ACCENT)
+		label(network,"Связи",19)
+		if saved_rows.is_empty():
+			label(network,"Пока нет сохранённых контактов LINK.",14,Desk.DIM)
+		for peer in saved_rows.slice(0,4):
+			var peer_id:=str(peer.get("id",""))
+			var row:=Desk.h(network,9)
+			row.add_child(LinkVisuals.avatar(Art.avatar(peer_id),31))
+			if bool(peer.get("active",false)):
+				var jump:=button(ui,row,str(peer.get("name","Игрок")),Callable(ui,"_open_link_identity").bind(peer_id),Desk.ACCENT)
+				Desk.action(jump,false,"",0,true)
+				jump.alignment=HORIZONTAL_ALIGNMENT_LEFT
+				jump.tooltip_text=jump.text
+				jump.clip_text=true
+			else:
+				Desk.line(row,str(peer.get("name","Игрок")),15,Desk.DIM)
+		var contacts:=button(ui,network,"Мои друзья FACEIT",Callable(ui,"_set_social_tab").bind("LINK_FRIENDS"),Desk.ACCENT)
+		Desk.action(contacts,false,"FACEIT")
 	Identity._club_identity_card(ui,left,own_club,accent)
 	var people:=_profile_split(ui,views["People"],1.15)
 	var platforms:=_profile_split(ui,views["Games"],0.76)
@@ -415,7 +457,7 @@ static func identity(ui, parent: Control) -> void:
 			portrait_frame.add_theme_stylebox_override("panel",portrait_skin)
 			var frame:=banner.get_parent() as PanelContainer
 			var skin:=Desk.box(Desk.SURFACE,tint.darkened(0.48),8,8,12)
-			skin.border_width_top=2
+			skin.border_width_top=1
 			frame.add_theme_stylebox_override("panel",skin)
 			for i in range(color_buttons.size()): color_buttons[i].text="✓" if selected==i else ""
 		if int(root.get_meta("link_avatar_preview",-99))!=choice.selected:

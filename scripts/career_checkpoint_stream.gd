@@ -721,6 +721,45 @@ func _emit_cold_pages(pages: Dictionary) -> void:
 			if sealed: _page_sources[key]=page
 	_append("}")
 
+# Only already sealed frames are visible here. Decode and verify the next
+# staged payload while the writer hashes and stores the current one. The
+# worker never touches the file, the running digest or the frame index.
+class FrameRead:
+	var raw: PackedByteArray
+	var proof: Dictionary={}
+	var task:=-1
+
+	func read(value: CapturedRows,index: int) -> void:
+		raw=value.raw_frame(index,proof)
+
+func _emit_aligned(value: CapturedRows) -> void:
+	var first:=_parts[0].to_utf8_buffer()
+	_parts.clear()
+	_chars=0
+	first.append_array(value.frames[0])
+	_flush_bytes(first,value.frames.size()==1)
+	var pending: FrameRead
+	var parallel:=_lanes>1 and not value._staged.is_empty() and WorkerThreadPool.get_caller_task_id()==-1
+	var proof: Dictionary={}
+	for i in range(1,value.frames.size()):
+		# A failed output must still join the one outstanding reader.
+		var current:=pending
+		pending=null
+		if current!=null and WorkerThreadPool.wait_for_task_completion(current.task)!=OK: _ok=false
+		if not _ok: break
+		if parallel and i+1<value.frames.size() and value._staged.has(i+1):
+			pending=FrameRead.new()
+			pending.task=WorkerThreadPool.add_task(pending.read.bind(value,i+1),true,"Checkpoint frame verification")
+			if pending.task<0:
+				pending=null
+				parallel=false
+		if current==null:
+			proof.clear()
+			var bytes:=value.raw_frame(i,proof)
+			_flush_bytes(bytes,i==value.frames.size()-1,value.prepared_frame(i),str(proof.get("digest","")))
+		else:
+			_flush_bytes(current.raw,i==value.frames.size()-1,value.prepared_frame(i),str(current.proof.get("digest","")))
+
 func _emit_captured(value: CapturedRows) -> void:
 	if value.frames.is_empty():
 		_ok=false
@@ -739,17 +778,7 @@ func _emit_captured(value: CapturedRows) -> void:
 				break
 			_append(value.text_frame(bytes))
 	else:
-		var first:=_parts[0].to_utf8_buffer()
-		_parts.clear()
-		_chars=0
-		first.append_array(value.frames[0])
-		_flush_bytes(first,value.frames.size()==1)
-		var proof: Dictionary={}
-		for i in range(1,value.frames.size()):
-			if not _ok: break
-			proof.clear()
-			var bytes:=value.raw_frame(i,proof)
-			_flush_bytes(bytes,i==value.frames.size()-1,value.prepared_frame(i),str(proof.get("digest","")))
+		_emit_aligned(value)
 	_drain_packs()
 	_lanes=1
 

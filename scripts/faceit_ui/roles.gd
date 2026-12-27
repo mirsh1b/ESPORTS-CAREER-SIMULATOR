@@ -216,6 +216,9 @@ static func role_card(ui, parent: Control, p: Dictionary, editable: bool, compac
 			choose.disabled=ui.match_busy or ui.activity_busy or ui.planner_running or is_preferred
 			RuntimeUI.set_button_hint(choose,ui._t("This role is already preferred.") if is_preferred else ui._t("Finish the current activity first."))
 			actions.add_child(choose)
+			if ui.faceit_workspace and compact:
+				choose.name="DossierChooseRole_"+str(role)
+				choose.set_meta("dossier_fit_action",true)
 			var train: Button=ui._button("ТРЕНИРОВАТЬ РОЛЬ",Callable(ui,"_train_role").bind(role),false)
 			train.disabled=ui.match_busy or ui.activity_busy or not ui._calendar_reason("TRAINING").is_empty() or skill>=99.0 or float(Attributes.progress_state(Attributes.ensure(ui.career))["used"]) >= Attributes.DAILY_PRACTICE_LIMIT-0.00001
 			if train.disabled:
@@ -224,3 +227,6 @@ static func role_card(ui, parent: Control, p: Dictionary, editable: bool, compac
 					training_reason=ui._t("Role mastery has reached its training limit.") if skill>=99.0 else ui._t("Daily training limit reached.")
 				RuntimeUI.set_button_hint(train,training_reason)
 			actions.add_child(train)
+			if ui.faceit_workspace and compact:
+				train.name="DossierTrainRole_"+str(role)
+				train.set_meta("dossier_fit_action",true)

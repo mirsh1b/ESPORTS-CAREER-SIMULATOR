@@ -106,6 +106,13 @@ func _remember_character_platform(site: String,id: String) -> void:
 		return
 	if scene.active_page!="PROFILE" or scene.profile_id!=id: return
 	scene.set_meta("character_platform_return_"+site,{"id":id,"workspace":scene.faceit_workspace,"tab":scene.profile_tab,"return":scene.profile_return,"return_scroll":scene.profile_return_scroll,"scroll":scene.page_scroll.scroll_vertical if is_instance_valid(scene.page_scroll) else 0,"faceit_view":int(scene.get_meta("ProfileFACEITView",0)),"mode_view":int(scene.get_meta("ProfileModes",0))})
+	if scene.faceit_workspace and site=="LINK":
+		var passport:=scene.page_container.find_child("FaceitDossierPassportToggle",true,false) as Button
+		if passport!=null:
+			var state: Dictionary=scene.get_meta("character_platform_return_"+site)
+			state["dossier_passport_open"]=passport.button_pressed
+			scene.set_meta("character_platform_return_"+site,state)
+
 
 func _return_from_character_platform(site: String,id: String) -> bool:
 	if scene.match_busy or scene.activity_busy or scene.planner_running or scene.dm_waiting or scene.room_open or scene.role_selecting: return false
@@ -145,8 +152,26 @@ func _return_from_character_platform(site: String,id: String) -> bool:
 	scene.set_meta("ProfileModes",int(saved.get("mode_view",0)))
 	scene.set_meta("platform_transition",site)
 	scene._show_page("PROFILE")
+	if site=="LINK" and scene.faceit_workspace and saved.has("dossier_passport_open"):
+		var dossier:=scene.page_container.find_child("FaceitDossier",true,false) as Control
+		if dossier!=null:
+			_restore_link_dossier(dossier,id,saved)
+			return true
 	if is_instance_valid(scene.page_scroll): scene.page_scroll.set_deferred("scroll_vertical",int(saved.get("scroll",0)))
 	return scene.active_page=="PROFILE"
+
+# A newly built narrow passport is collapsed. Rebuild the same geometry before
+# restoring its scroll; an earlier set_deferred is clamped by the empty range.
+func _restore_link_dossier(dossier: Control,id: String,saved: Dictionary) -> void:
+	var toggle:=dossier.find_child("FaceitDossierPassportToggle",true,false) as Button
+	if toggle!=null:toggle.button_pressed=bool(saved.dossier_passport_open)
+	for i in 2:
+		await scene.get_tree().process_frame
+		if not is_instance_valid(dossier) or not dossier.is_inside_tree() or dossier.is_queued_for_deletion() or scene.active_page!="PROFILE" or scene.profile_id!=id:return
+		if str(scene.profile_tab)!=str(saved.get("tab","FACEIT")) or int(scene.get_meta("ProfileFACEITView",0))!=int(saved.get("faceit_view",0)):return
+	var origin:=dossier.find_child("FaceitProfileLink",true,false) as Button
+	if origin!=null and origin.is_visible_in_tree() and not origin.disabled:origin.grab_focus()
+	scene.page_scroll.set_deferred("scroll_vertical",int(saved.get("scroll",0)))
 
 func _faceit_open_platform_profile(id: String,expected_uid: String="") -> void:
 	if scene.career.is_empty() or State.FaceitWorld.profile(scene.career,id).is_empty(): return

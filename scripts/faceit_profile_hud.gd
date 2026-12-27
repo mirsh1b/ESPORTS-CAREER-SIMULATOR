@@ -110,8 +110,7 @@ static func metric(ui,parent: Control,title: String,value: String,tint: Color=WH
 	number.name="ProfileHudMetricValue"
 	Finish.percent_meter(tile,percentage,tint if tint!=WHITE else CYAN)
 
-static func first_match(ui,parent: Control,compact: bool) -> void:
-	const Art=preload("res://scripts/visual_assets.gd")
+static func first_match(ui,parent: Control,_compact: bool) -> void:
 	var body:=panel(ui,parent)
 	body.name="FaceitFirstMatch"
 	shell(ui,body,Color("#54382c"),Color("#1b1b1c"),16)
@@ -130,45 +129,56 @@ static func first_match(ui,parent: Control,compact: bool) -> void:
 	play.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	play.disabled=ui.match_busy or ui.activity_busy or ui.room_open or ui.planner_running
 	intro.add_child(play)
-	var maps:=HFlowContainer.new()
-	maps.add_theme_constant_override("h_separation",10)
-	body.add_child(maps)
-	for key in Art.MAPS:
-		var tile:=VBoxContainer.new()
-		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		maps.add_child(tile)
-		var art:=Art.view(Art.map_art(key),Vector2(156,188 if compact else 270))
-		art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tile.add_child(art)
-		label(ui,tile,key,14,WHITE,true)
 
 static func summary(ui,parent: Control,stats: Dictionary) -> void:
+	var dossier=preload("res://scripts/faceit_profile_dossier.gd")
 	var bar:=panel(ui,parent)
 	bar.name="ProfileHudSummary"
-	var section:=HBoxContainer.new()
-	bar.add_child(section)
-	label(ui,section,words(ui,"PERFORMANCE","РЕЗУЛЬТАТИВНОСТЬ"),13,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	if int(stats["count"])>0: label(ui,section,"Матчей в выборке · %d"%int(stats["count"]),11,MUTED)
-	var flow:=HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation",6)
-	flow.add_theme_constant_override("v_separation",6)
+	var frame:=bar.get_parent().get_parent() as PanelContainer
+	var sl:=dossier.skin(Color("#21201f"),Color("#3a3532"),0,0,5)
+	sl.border_color=ORANGE
+	sl.set_border_width_all(0)
+	sl.border_width_left=3
+	frame.add_theme_stylebox_override("panel",sl)
+	var flow:=GridContainer.new()
+	flow.columns=6
+	flow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	flow.add_theme_constant_override("h_separation",0)
+	flow.add_theme_constant_override("v_separation",5)
 	bar.add_child(flow)
 	var played:=int(stats["count"])>0
 	var rating:=float(stats["rating"])
-	metric(ui,flow,"RATING","%.2f"%rating if rating>=0 else "—",CYAN)
-	metric(ui,flow,"K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—")
-	metric(ui,flow,"ADR","%.1f"%float(stats["adr"]) if float(stats["adr"])>=0 else "—")
-	metric(ui,flow,"HS%","%.0f%%"%float(stats["hs"]) if played and int(stats.get("kills",0))>0 else "—",WHITE,float(stats["hs"]) if played and int(stats.get("kills",0))>0 else -1.0)
-	metric(ui,flow,words(ui,"WIN RATE","ПОБЕДЫ"),"%.1f%%"%float(stats["winrate"]) if played else "—",GREEN if played and float(stats["winrate"])>=50.0 else WHITE,float(stats["winrate"]) if played else -1.0)
-	metric(ui,flow,words(ui,"KILLS / MATCH","УБИЙСТВ / МАТЧ"),"%.1f"%float(stats["avg_kills"]) if played else "—")
+	var rows:=[["RATING","%.2f"%rating if rating>=0 else "—","Средний рейтинг"],["K/D","%.2f"%float(stats["kd"]) if bool(stats.get("kd_available",false)) else "—","Убийства / смерти"],["ADR","%.1f"%float(stats["adr"]) if float(stats["adr"])>=0 else "—","Урон за раунд"],["HS","%.0f%%"%float(stats["hs"]) if played and int(stats.get("kills",0))>0 else "—","Попадания в голову"],["WIN RATE","%.1f%%"%float(stats["winrate"]) if played else "—","Доля побед"],["ФРАГИ / МАТЧ","%.1f"%float(stats["avg_kills"]) if played else "—","В среднем"]]
+	for i in rows.size():
+		var tile:=PanelContainer.new()
+		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		var cell_style:=dossier.skin(Color("#29231f") if i==0 else Color.TRANSPARENT,Color("#393735"),12,9,0)
+		cell_style.set_border_width_all(0)
+		cell_style.border_width_left=1 if i>0 else 0
+		tile.add_theme_stylebox_override("panel",cell_style)
+		flow.add_child(tile)
+		var cell:=dossier.v(tile,2) as VBoxContainer
+		dossier.line(cell,rows[i][0],12,MUTED,true)
+		var value:=dossier.line(cell,rows[i][1],43,Color("#ffbc91") if i==0 else WHITE,true) as Label
+		value.name="ProfileHudMetricValue"
+		value.tooltip_text=str(rows[i][2])+" · "+str(stats["count"])+" матчей в выборке"
+		dossier.line(cell,rows[i][2],13,MUTED)
+	var resize:=func():
+		var span:=flow.size.x
+		var physical:=float(dossier.readable_width(flow))
+		var n:=3 if physical<940 else 6
+		if span<335: n=2
+		if flow.columns!=n: flow.columns=n
+	flow.resized.connect(resize)
+	resize.call_deferred()
 
-static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}) -> Control:
+static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={},map_host: Control=null,form_host: Control=null) -> Control:
 	var body:=panel(ui,parent)
 	var heading:=HBoxContainer.new()
 	body.add_child(heading)
-	label(ui,heading,words(ui,"RATING TREND","ДИНАМИКА РЕЙТИНГА"),13,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	label(ui,heading,"Динамика рейтинга",19,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var history:=Insights.sample_history(p)
-	if not history.is_empty(): label(ui,heading,"Матчей в выборке · %d"%history.size(),11,MUTED)
+	if not history.is_empty(): label(ui,heading,"RTG / МАТЧ",12,MUTED)
 	body.name="ProfileHudTrend"
 	var values: Array=[]
 	for item in history:
@@ -190,8 +200,14 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 			match_details.open(ui,p,entries[index])
 	chart.configure(p,ui.ui_language=="ru",open_entry,entries)
 	body.add_child(chart)
-	if not history.is_empty():
-		_trend_preview(ui,body,chart,entries,open_entry)
+	var size_chart:=func():
+		if not is_instance_valid(chart):return
+		var narrow:=preload("res://scripts/faceit_profile_dossier.gd").readable_width(ui.page_scroll)<990
+		chart.custom_minimum_size.y=380.0 if narrow else 204.0
+		chart.set_meta("dossier_large_axes",narrow)
+		chart.queue_redraw()
+	chart.resized.connect(size_chart)
+	size_chart.call_deferred()
 	if not values.is_empty():
 		var insight:=HFlowContainer.new()
 		insight.add_theme_constant_override("h_separation",12)
@@ -202,10 +218,18 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 		label(ui,insight,words(ui,"Average %.2f","Средний %.2f")%(total/float(values.size())),12,MUTED)
 		var last:=Insights.rating_of(history.back())
 		label(ui,insight,words(ui,"Latest ","Последний ")+("%.2f"%last if last>=0.0 else "—"),12,MUTED)
-	var form:=HFlowContainer.new()
-	form.add_theme_constant_override("h_separation",4)
-	body.add_child(form)
-	label(ui,form,words(ui,"FORM","ФОРМА"),11,MUTED,true)
+	if not history.is_empty():
+		_trend_preview(ui,body,chart,entries,open_entry)
+	var form:=HBoxContainer.new()
+	form.name="FaceitDossierFormLine"
+	form.add_theme_constant_override("separation",4)
+	if form_host!=null and not history.is_empty():
+		label(ui,form_host,"ФОРМА · ПОСЛЕДНИЕ %d"%mini(10,history.size()),12,MUTED,true).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		form_host.add_child(form)
+	else:
+		body.add_child(form)
+		form.visible=not history.is_empty()
+		label(ui,form,"ФОРМА",11,MUTED,true)
 	for i in range(maxi(0,history.size()-10),history.size()):
 		var item: Variant=history[i]
 		if not item is Dictionary:
@@ -227,10 +251,10 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 		tile.add_theme_color_override("font_color",tint)
 		tile.add_theme_color_override("font_hover_color",WHITE)
 		tile.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
-		tile.tooltip_text=words(ui,"Open match","Открыть матч")+"\n"+MatchDate.description(entries[i],ui.ui_language=="ru")
+		tile.tooltip_text="Выбрать матч"+"\n"+MatchDate.description(entries[i],ui.ui_language=="ru")
 		tile.mouse_entered.connect(chart.preview_match.bind(i))
 		tile.mouse_exited.connect(chart.preview_match.bind(-1))
-		tile.pressed.connect(open_entry.bind(i))
+		tile.pressed.connect(chart.select_match.bind(i))
 		form.add_child(tile)
 		var regular:=tile.get_theme_stylebox("normal") as StyleBoxFlat
 		var highlighted:=regular.duplicate() as StyleBoxFlat
@@ -240,7 +264,9 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 			tile.add_theme_stylebox_override("normal",highlighted if index==i else regular)
 		chart.match_highlighted.connect(select_tile)
 		select_tile.call(chart.highlighted_index())
-	var map_panel:=panel(ui,parent,words(ui,"MAP POOL · LAST 20 MATCHES","КАРТЫ · ПОСЛЕДНИЕ 20 МАТЧЕЙ"))
+	var map_panel:=panel(ui,map_host if map_host!=null else parent)
+	var map_heading:=label(ui,map_panel,"Карты в выборке",19,WHITE,true)
+	map_heading.tooltip_text="Последние %d учтённых матчей"%history.size()
 	map_panel.name="ProfileHudMapPool"
 	Insights.map_cards(map_panel,p,ui.ui_language=="ru")
 	return chart
@@ -249,7 +275,7 @@ static func performance(ui,parent: Control,p: Dictionary,resolved: Dictionary={}
 static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: Callable) -> void:
 	var preview:=panel(ui,parent)
 	preview.name="ProfileHudTrendPreview"
-	shell(ui,preview,Color("#405665"),Color("#1c252c"),9)
+	shell(ui,preview,Color("#3b3b39"),Color("#252625"),9)
 	var preview_head:=HBoxContainer.new()
 	preview_head.add_theme_constant_override("separation",5)
 	preview.add_child(preview_head)
@@ -292,6 +318,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 		var index:=int(preview.get_meta("match_index",-1))
 		if index>=0: open_entry.call(index)
 	var action: Button=ui._button("›",activate,false)
+	action.name="ProfileDossierOpenSelected"
 	action.custom_minimum_size=Vector2(32,44)
 	action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	action.add_theme_font_size_override("font_size",22)
@@ -328,7 +355,7 @@ static func _trend_preview(ui,parent: Control,chart,entries: Array,open_entry: C
 	label(ui,legend,"● "+words(ui,"Win","Победа"),11,GREEN)
 	label(ui,legend,"● "+words(ui,"Loss","Поражение"),11,RED)
 	label(ui,legend,"○ "+words(ui,"No rating","Нет рейтинга"),11,MUTED)
-	label(ui,legend,words(ui,"Click point to open","Нажмите на точку"),11,MUTED)
+	label(ui,legend,"Точка: выбрать  ·  Enter: открыть",11,MUTED)
 
 # Restriction card is a real responsive Godot layout, not a screenshot.
 static func account_status(ui,parent: Control,p: Dictionary) -> void:
@@ -414,7 +441,7 @@ static func account_status(ui,parent: Control,p: Dictionary) -> void:
 	foot.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 static func tabs(ui,t: TabContainer) -> void:
-	for spec in [["tab_selected",Color("#30231d"),ORANGE],["tab_hovered",Color("#2b2b2b"),Color("#685443")],["tab_unselected",Color("#202020"),Color("#393939")]]:
+	for spec in [["tab_selected",Color("#1a1b1b"),ORANGE],["tab_hovered",Color("#2b2b2b"),Color("#685443")],["tab_unselected",Color("#111212"),Color("#393939")]]:
 		var style: StyleBoxFlat=ui._make_style(spec[1],spec[2],5)
 		style.content_margin_left=12
 		style.content_margin_right=12
@@ -427,3 +454,4 @@ static func tabs(ui,t: TabContainer) -> void:
 	t.add_theme_color_override("font_selected_color",WHITE)
 	t.add_theme_color_override("font_unselected_color",MUTED)
 	t.add_theme_constant_override("h_separation",4)
+	t.add_theme_stylebox_override("panel",preload("res://scripts/faceit_profile_dossier.gd").skin(Color.TRANSPARENT,Color.TRANSPARENT,0,9))

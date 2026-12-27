@@ -33,6 +33,7 @@ func populate() -> void:
 	_chassis()
 	if equipment.get("case")==3:_tournament_front()
 	elif equipment.get("case")==2:_mono_front()
+	elif equipment.get("case")==1:_starter_front()
 	else:_front()
 	_build_core()
 	_upgrades()
@@ -132,6 +133,44 @@ func _tournament_front() -> void:
 	ring(Vector3(.763,1.214,.496),RIGHT,.011,.0012,"lcd_led",WHITE_INK,26)
 	box(Vector3(.712,1.016,.613),Vector3(.003,.367,.002),"tournament_light",Color("40aaff"))
 	_switch()
+
+func _starter_front() -> void:
+	# Two folded shells leave the physical switch, latch and glass rail clear.
+	var white:=Color("dadfe6")
+	var fascia:=Vector3(.74,1.017,.479)
+	box(fascia,Vector3(.025,.456,.249),FRAMES,BLACK,.005)
+	box(Vector3(.752,.953,.479),Vector3(.006,.294,.246),FRAMES,white,.002)
+	box(Vector3(.743,1.121,.478),Vector3(.025,.043,.245),FRAMES,BLACK,.002)
+	box(Vector3(.752,1.188,.479),Vector3(.008,.088,.246),FRAMES,white,.002)
+	for z in [.414,.445]:
+		box(Vector3(.756,1.121,z),Vector3(.002,.009,.021),EDGE,STEEL,.001)
+		box(Vector3(.758,1.121,z),Vector3(.002,.006,.018),RUBBER,BLACK)
+	for z in [.355,.603]:
+		box(Vector3(.743,1.015,z),Vector3(.016,.44,.006),FRAMES,white,.002)
+		for i in 26:
+			box(Vector3(.732,.831+i*.014,z),Vector3(.012,.006,.007),RUBBER,BLACK)
+	_switch()
+	box(Vector3(.757,.853,.476),Vector3(.002,.003,.055),"lcd_led",STEEL)
+	var glow:=Color("ff0610")
+	for i in 42:
+		box(Vector3(.36+.008*i,.86,.61),Vector3(.005,.04,.003),"tournament_light",Color("8f0206"),.001)
+	for y in [.839,.882]:
+		box(Vector3(.525,y,.611),Vector3(.349,.004,.003),"tournament_light",glow,.001)
+	ring(Vector3(.356,1.145,.454),RIGHT,.053,.003,"tournament_light",glow,48,7)
+	# Webcam and mini tripod on the rear, outside the ventilation slots.
+	var foot:=Vector3(.361,1.251,.486)
+	var neck:=foot+UP*.084
+	for i in 3:
+		var end:=foot+Basis(UP,TAU*i/3.)*RIGHT*.034
+		cylinder(end,neck,.003,EDGE,BLACK,10)
+		cylinder(end,end+UP*.007,.004,RUBBER,BLACK,8)
+	cylinder(neck-UP*.012,neck+UP*.016,.007,EDGE,STEEL,16)
+	push(neck+UP*.025,Basis(UP,-.68))
+	box(Vector3.ZERO,Vector3(.026,.029,.074),"plastic",BLACK,.006)
+	cylinder(RIGHT*.012,RIGHT*.019,.012,EDGE,RAIL,24)
+	cylinder(RIGHT*.019,RIGHT*.02,.009,"black_glass",Color("252636"),24)
+	pop()
+	tube([neck,foot+UP*.015,foot-RIGHT*.053,Vector3(.304,.807,.473)],.0018,RUBBER,BLACK,7,5)
 
 func _front() -> void:
 	var main := Vector3(.740,1.022,.480)
@@ -333,21 +372,26 @@ func _upgrades() -> void:
 		var count:=lv-1 if lv>=3 else lv
 		match key:
 			"case":
-				if lv in [2,3]:continue
+				if lv==1:
+					var fill:=OmniLight3D.new()
+					fill.name="CaseGlow"
+					fill.position=Vector3(.512,1.014,.588)
+					fill.light_color=Color("ff1610")
+					fill.light_energy=.68
+					fill.omni_range=.297
+					fill.light_specular=.18
+					root.add_child(fill)
+				if lv!=4:continue
 				for y:float in [.901,1.036]:
 					var center:=Vector3(.765,y,.476)
 					cylinder(center-RIGHT*.004,center,.066,RUBBER,BLACK,36)
 					_fan(center+RIGHT*.003,RIGHT,.059,false)
 					ring(center+RIGHT*.007,RIGHT,.058,.0045,finish,accent,44,7)
-					if lv==1:
-						ring(center+RIGHT*.011,RIGHT,.058,.001,"tournament_light",Color("fb3731"),48,6)
-						ring(center+RIGHT*.008,RIGHT,.065,.0018,EDGE,RAIL,48,6)
-					if lv>1:ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
+					ring(center+RIGHT*.007,RIGHT,.069,.0016,finish,accent,44,6)
 				for z:float in [.376,.584]:
 					box(Vector3(.76,1.004,z),Vector3(.005,.376,.006),finish,accent,.001)
-				if lv==4:
-					box(Vector3(.538,1.219,.614),Vector3(.393,.006,.003),finish,accent)
-					box(Vector3(.538,.81,.614),Vector3(.393,.006,.003),finish,accent)
+				box(Vector3(.538,1.219,.614),Vector3(.393,.006,.003),finish,accent)
+				box(Vector3(.538,.81,.614),Vector3(.393,.006,.003),finish,accent)
 			"cpu":
 				cylinder(Vector3(.464,1.109,.518),Vector3(.464,1.109,.526),.018,EDGE,BLACK,20)
 				for i in count:

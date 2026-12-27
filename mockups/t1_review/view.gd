@@ -1,0 +1,28 @@
+extends Node3D
+const Store:=preload("res://scripts/pc_store.gd")
+func _ready():
+	var apt=preload("res://apartment_preview/main.tscn").instantiate()
+	var gear={}
+	for key in Store.PACKAGE_ITEMS:gear[key]=1
+	apt.set_meta("pc_setup",gear)
+	var fps:bool="--fps" in OS.get_cmdline_user_args()
+	if fps:apt.get_node("Player").set_tier_spawn(Vector3(1.69,0,2.035),Vector3(.514,.909,1.02))
+	else:
+		apt.get_node("Player").free()
+		apt.get_node("Work").free()
+	add_child(apt)
+	var room=apt.get_node("Room/HighWorkstation")
+	room.set_pc_power(true)
+	room.advance_pc(3.)
+	room.set_seated_weight(0.)
+	if fps:return
+	var cam:=Camera3D.new()
+	add_child(cam)
+	cam.fov=44
+	cam.position=Vector3(1.935,1.635,2.35)
+	cam.look_at(Vector3(.635,.835,1.003))
+	if "--close" in OS.get_cmdline_user_args():
+		cam.position=Vector3(1.59,1.383,1.475)
+		cam.look_at(Vector3(.44,.974,1.063))
+		cam.fov=40
+	cam.make_current()

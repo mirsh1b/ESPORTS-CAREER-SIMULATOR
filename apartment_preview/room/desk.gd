@@ -104,6 +104,7 @@ func _fit_tower() -> void:
 	tower=Tower.new()
 	tower.assemble(root,mats,"StudioTower",47803)
 	moving_parts["Tower"]=tower.root
+	if gear.get("case")==1:moving_parts["CaseGlow"]=tower.root.get_node("CaseGlow")
 	moving_parts["PowerSwitch"]=tower.power_switch
 
 func _fit_display() -> void:
@@ -121,6 +122,9 @@ func _fit_accessories() -> void:
 		var half_width:=.276
 		if gear.has("monitor"):half_width=monitor_size().x*.5
 		Upgrades.Mount.secondary(self,gear.secondary,half_width)
+	if gear.get("desk")==1:
+		Upgrades.Starter.accessories(self)
+		return
 	if gear.get("desk")==2:
 		Upgrades.Mono.accessories(self)
 		return
@@ -129,11 +133,8 @@ func _fit_accessories() -> void:
 	else:
 		_speakers()
 		_lamp()
-	if gear.get("desk")==1:
-		_starter_accessories()
-	else:
-		_notes()
-		_headset()
+	_notes()
+	_headset()
 
 func _fit_inputs() -> void:
 	if gear.has("keyboard"):Upgrades.keyboard(self,gear.keyboard,Keymap.KEYS)
@@ -635,10 +636,9 @@ func _mouse_skin(left: bool, shell: Color) -> void:
 	drape(edge_strip,13,"plastic",shell.darkened(.19))
 
 func _mouse() -> void:
-	if gear.get("desk") not in [2,3]:
+	if gear.get("desk") not in [1,2,3]:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
-		if gear.get("desk")!=1:
-			panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
+		panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
 	_moving_begin("Mouse")
 	push(Vector3(.302,.75898,.525),Basis(UP,-.13))
 	var dark := Color("4a473f")
@@ -685,12 +685,11 @@ func _mouse() -> void:
 func _speakers() -> void:
 	for side in [-1,1]:
 		var origin := Vector3(float(side)*.303,TABLE,.166)
-		var starter:bool=gear.get("desk")==1
-		var face:=Color("2a292c") if starter else Color("a39f8e")
+		var face:=Color("a39f8e")
 		push(origin,Basis(UP,-.13*side))
-		box(Vector3(0,.078,0),Vector3(.087,.156,.096),"plastic",CHARCOAL if starter else Color("959180"),.007)
+		box(Vector3(0,.078,0),Vector3(.087,.156,.096),"plastic",Color("959180"),.007)
 		box(Vector3(0,.077,.0475),Vector3(.083,.147,.009),"plastic",face,.003)
-		panel(Vector3(0,.077,.05216),RIGHT*.074,-UP*.137,"hardware",face if starter else WHITE,
+		panel(Vector3(0,.077,.05216),RIGHT*.074,-UP*.137,"hardware",WHITE,
 			_casing(718 if side<0 else 1140,469,410,747))
 		_speaker_voice(.0948,.0302,side)
 		if side < 0:
@@ -746,7 +745,7 @@ func _speaker_voice(y: float,r: float,side: int) -> void:
 
 func _lamp() -> void:
 	# Weighted metal base, ageing enamel, a flex neck and a rolled/rimmed reflector.
-	var green := Color("30303a") if gear.get("desk")==1 else Color("33534a")
+	var green := Color("33534a")
 	var grey := Color("8c8778")
 	var c := Vector3(-.609,TABLE,.166)
 	var arm := PackedVector3Array([c+UP*.026,c+UP*.155,c+Vector3(.003,.302,-.039),
@@ -773,7 +772,7 @@ func _lamp() -> void:
 		"enamel",green,40,pose)
 	lathe(rim,[Vector2(0,.104),Vector2(.038,.101),Vector2(.054,.092),Vector2(.072,.072),
 		Vector2(.092,.029),Vector2(.103,.002)],"lamp_lining",Color("dedabc"),40,pose)
-	ring(rim,-axis,.1045,.0029,"enamel",Color("b38a51") if gear.get("desk")==1 else Color("36594b"),36,8)
+	ring(rim,-axis,.1045,.0029,"enamel",Color("36594b"),36,8)
 	ellipsoid(rim-axis*.032,Vector3(.029,.044,.029),"bulb",Color("fff1dd"),20,12,pose)
 	shade(c+UP*.00067,.209,.204,.43,true)
 	var spot := SpotLight3D.new()
@@ -901,50 +900,6 @@ func _notes() -> void:
 			shade(Vector3(0,.0004,0),.199,.263,.4)
 		pop()
 
-func _starter_accessories() -> void:
-	# Light bounced off the wood stays local to the lamp switch, even with a second display.
-	desk_light.light_size=.056
-	desk_light.light_specular=.18
-	desk_light.shadow_blur=1.65
-	desk_light.light_color=Color("ffcc92")
-	desk_bounce.position=_place*Vector3(-.52,1.012,.253)
-	desk_bounce.light_color=Color("ffad63")
-	desk_bounce.light_energy=.38
-	var fill:=OmniLight3D.new()
-	fill.position=_place*Vector3(-.49,1.25,1.74)-desk_bounce.position
-	fill.light_color=Color("ffead5")
-	fill.omni_range=1.18
-	fill.light_energy=.31
-	fill.light_size=.24
-	fill.light_specular=.27
-	desk_bounce.add_child(fill)
-	push(Vector3(-.602,TABLE,.55),Basis(UP,-.18))
-	shade(UP*.00065,.092,.171,.61)
-	box(UP*.005,Vector3(.073,.010,.149),"metal",CHARCOAL,.004)
-	box(UP*.010,Vector3(.069,.002,.145),"black_glass",Color("101118"),.0009)
-	box(UP*.0112-FRONT*.069,Vector3(.016,.0006,.002),"rubber",CHARCOAL)
-	box(UP*.0111+FRONT*.068,Vector3(.023,.0003,.0012),"metal",Color("92989d"))
-	cylinder(Vector3(.015,.011,-.069),Vector3(.015,.0116,-.069),.0014,"black_glass",Color("434959"),12)
-	box(Vector3(-.0368,.005,-.033),Vector3(.0015,.003,.028),"metal",Color("939397"),.00065)
-	pop()
-	push(Vector3(-.418,TABLE,.427),Basis(UP,-.4))
-	_headset_body(true)
-	for s:float in [-1.,1.]:shade(Vector3(s*.076,.00065,.041),.08,.105,.65,true)
-	pop()
-	# Bound textile mat, flush with the existing mouse contact surface.
-	var pad:=Vector3(.308,.75894,.529)
-	panel(pad,RIGHT*.226,FRONT*.201,"starter_felt",Color("3c3e47"),Rect2(0,0,.81,.72))
-	for side:float in [-1.,1.]:
-		var corner:=pad+RIGHT*.111*side+FRONT*.099*side
-		tube([corner-RIGHT*.222*side,corner],.00095,"rubber",Color("575864"),7)
-		tube([corner-FRONT*.198*side,corner],.00095,"rubber",Color("575864"),7)
-	for i in 3:
-		var mark:=pad+Vector3(.078+i*.005,.00024,.086)
-		panel(mark,RIGHT*.0026,FRONT*.01-RIGHT*.004,"starter_thread",Color("e55648"))
-	tube([Vector3(-.524,.796,.427),Vector3(-.543,.759,.446),Vector3(-.55,.758,.363),
-		Vector3(-.513,.758,.26),Vector3(-.448,.758,.085),Vector3(-.45,.746,-.008),
-		Vector3(-.45,.674,-.008)],.0016,"rubber",WIRE,7,5)
-
 func _headset() -> void:
 	# The inexpensive set has two bent headbands, foam, a hinge on each side and a mono boom.
 	if top_case:
@@ -955,16 +910,15 @@ func _headset() -> void:
 		push(Vector3(-.736,.562,.295),Basis(UP,PI*.5)*Basis(RIGHT,PI*.5))
 	else:
 		push(Vector3(.543,TABLE,.475),Basis(UP,-.21))
-	_headset_body(false)
+	_headset_body()
 	pop()
 
-func _headset_body(starter:bool) -> void:
+func _headset_body() -> void:
 	var black := Color("2a2928")
-	var trim := Color("cb202c") if starter else Color("888782")
+	var trim := Color("888782")
 	for side in [-1,1]:
 		var x: float = .076*side
 		var center := Vector3(x,.043,.041)
-		if starter:ring(center+RIGHT*.019*side,RIGHT,.033,.003,"metal",trim,32,8)
 		ellipsoid(center,Vector3(.024,.043,.039),"plastic",black,18,11)
 		cylinder(center-RIGHT*.018*side,center+RIGHT*.018*side,.036,"rubber",Color("4f4f4c"),24)
 		ring(center-RIGHT*.016*side,RIGHT,.027,.0098,"rubber",Color("303131"),24,8)
@@ -977,15 +931,8 @@ func _headset_body(starter:bool) -> void:
 			var t := center+Vector3(-.0228*side,y,z)
 			cylinder(t-RIGHT*.00091*side,t+RIGHT*.00031*side,.00039,
 				"paper",Color("696b60"),5)
-		cylinder(center+RIGHT*.018*side,center+RIGHT*.026*side,.0265,"plastic",black if starter else Color("55544f"),24,.019)
-		if starter:
-			# The slashes follow the outside of each cup.
-			for i in 3:
-				var c:=center+Vector3(.0264*side,0.,(i-1)*.006)
-				var axis:=Vector3(0,.009,.004)
-				cylinder(c-axis,c+axis,.0012,"enamel",trim,6)
-		else:
-			cylinder(center+RIGHT*.026*side,center+RIGHT*.027*side,.011,"iron",trim,18)
+		cylinder(center+RIGHT*.018*side,center+RIGHT*.026*side,.0265,"plastic",Color("55544f"),24,.019)
+		cylinder(center+RIGHT*.026*side,center+RIGHT*.027*side,.011,"iron",trim,18)
 		box(Vector3(.086*side,.042,-.008),Vector3(.012,.016,.047),"metal",trim,.002)
 		box(Vector3(.086*side,.042,-.032),Vector3(.017,.033,.022),"plastic",black,.003)
 	for j in 2:
@@ -999,32 +946,29 @@ func _headset_body(starter:bool) -> void:
 		var ang := PI*(.166+.668*float(i)/14)
 		band.append(Vector3(.086*cos(ang),.042,-.032-.075*sin(ang)))
 	tube(band,.009,"rubber",black,9,1,1.52)
-	if starter:
-		for i in band.size()-1:
-			var edge:=UP*.0136
-			cylinder(band[i]+edge,band[i].lerp(band[i+1],.62)+edge,.0007,"enamel",trim,5)
 	tube([Vector3(-.097,.045,.043),Vector3(-.092,.048,.095),Vector3(-.046,.043,.132),
 		Vector3(-.007,.036,.133)],.0024,"plastic",Color("4c4c49"),7,4)
 	ellipsoid(Vector3(-.006,.036,.133),Vector3(.013,.007,.008),"rubber",black,12,7)
-	if starter or not top_case:shade(Vector3(0,.00047,.007),.231,.245,.31,true)
+	if not top_case:shade(Vector3(0,.00047,.007),.231,.245,.31,true)
 
 func _wires() -> void:
 	var grommet := Vector3(.401,.756,.072)
 	cylinder(grommet,grommet+UP*.0034,.025,"rubber",Color("393938"),18)
 	ring(grommet+UP*.003,UP,.024,.002,"plastic",Color("494743"),24,7)
 	# Cables keep a small clearance above the varnish before falling through the grommet.
+	var starter:bool=gear.get("desk")==1
 	if gear.get("mouse")!=2:
 		_moving_begin("MouseCord")
 		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
-			.00175,"rubber",Color("655f56"),7,4)
+			.00175,"rubber",WIRE if starter else Color("655f56"),7,4)
 		_moving_end()
-		tube([Vector3(.319,.761,.430),Vector3(.346,.758,.377),
-			Vector3(.395,.758,.357),Vector3(.385,.758,.275),Vector3(.411,.766,.176),
-			Vector3(.412,.783,.096),grommet],.00175,"rubber",Color("655f56"),6,5)
+		tube([Vector3(.319,.761,.430),Vector3(.346,.762 if starter else .758,.377),
+			Vector3(.395,.762 if starter else .758,.357),Vector3(.439 if starter else .385,.758,.275),Vector3(.446 if starter else .411,.766,.176),
+			Vector3(.412,.783,.096),grommet],.00175,"rubber",WIRE if starter else Color("655f56"),6,5)
 	if gear.get("keyboard")!=2:
-		tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
+		tube([Vector3(.112,.773,.452),Vector3(.115,.762 if starter else .759,.416),Vector3(.124,.762 if starter else .758,.368),
 			Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
-			Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
+			Vector3(.386,.773,.109),grommet],.0021,"rubber",WIRE if starter else Color("6d665d"),6,4)
 	if not top_case and gear.get("desk") not in [1,2,3]:
 		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
 			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
@@ -1042,7 +986,9 @@ func _wires() -> void:
 			var turn := float(i+1)/4.
 			var q := wrap_a.lerp(wrap_b,turn)
 			ring(q,wrap_a.direction_to(wrap_b),.00169,.00039,"rubber",Color("54504a"),10,5)
-	if gear.get("desk")==2 and gear.get("monitor")==2:
+	if gear.get("monitor")==1:
+		tube([Vector3(-.044,.976,.26),Vector3(-.055,.938,.208),Vector3(-.038,.78,.142),Vector3(.046,.76,.10),grommet],.003,"rubber",WIRE,8,6)
+	elif gear.get("desk")==2 and gear.get("monitor")==2:
 		tube([Vector3(-.045,.92,.122),Vector3(-.045,.788,.117),Vector3(-.007,.763,.069),
 			Vector3(.134,.761,.046),Vector3(.344,.761,.047),grommet],.005,"pc_cable",WIRE,10,4)
 	else:
@@ -1052,7 +998,7 @@ func _wires() -> void:
 			tube([strain,Vector3(x,.891,.097),Vector3(x,.858,.087),Vector3(x+.071,.795,.057),
 				Vector3(.194,.762,.048+i*.017),Vector3(.311,.758,.059+i*.013),
 				Vector3(.37,.765,.068),grommet],.0032,"rubber",WIRE,7,5)
-	if gear.get("desk")!=2:
+	if gear.get("desk") not in [1,2]:
 		tube([Vector3(-.598,.769,.092),Vector3(-.532,.758,.064),Vector3(-.359,.758,.044),
 			Vector3(.069,.759,.034),Vector3(.338,.759,.023),grommet],.0024,"rubber",WIRE,6,4)
 		for x in [-.303,.303]:

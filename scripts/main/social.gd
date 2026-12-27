@@ -47,7 +47,7 @@ func _set_social_tab(tab: String) -> void:
 	if tab in ["FRIENDS","INCOMING","OUTGOING","INVITES","MESSAGES","FILTERS","RIVALS","PARTNERS","LFG"] or (tab=="COMMUNITY" and scene.faceit_workspace):
 		_open_faceit_social(tab)
 		return
-	if not tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE"]: return
+	if not tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE","LINK_FRIENDS","LINK_REQUESTS"]: return
 	if scene.match_busy or scene.activity_busy or scene.planner_running or scene.dm_waiting or scene.room_open or scene.role_selecting: return
 	if scene.faceit_workspace and is_instance_valid(scene.browser_shell): scene.browser_shell.remember_faceit_view()
 	scene.faceit_workspace=false

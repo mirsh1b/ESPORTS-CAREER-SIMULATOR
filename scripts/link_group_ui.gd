@@ -1,5 +1,6 @@
 extends RefCounted
 const Desk = preload("res://scripts/link_workspace_ui.gd")
+const Chat = preload("res://scripts/link_sections/chat.gd")
 const ClubBadge = preload("res://scripts/professional_club_badge.gd")
 
 const CupRef=preload("res://scripts/link_mix_cup_reference.gd")
@@ -35,30 +36,20 @@ static func select_room(ui, key: String) -> void:
 static func busy(ui) -> bool:
 	return ui.match_busy or ui.activity_busy or ui.planner_running
 
-static func room_button(ui, parent: Control, key: String, selected: String, tint: Color) -> Button:
-	var b := S.button(ui,parent,title(ui,key),func(): select_room(ui,key),tint,key==selected)
+static func room_button(ui, parent: Control, key: String, selected: String, _tint: Color) -> Button:
+	var allowed:=G.allowed(ui.career,key)
+	var name:=title(ui,key)
+	var mark:=""
+	for word in name.split(" ",false):
+		if word!="·" and mark.length()<2: mark+=word.left(1).to_upper()
+	var detail:="Групповой чат" if key.begins_with("group:") else "Командный чат" if key.begins_with("team:") else "Канал по уровню"
+	if G.pending(ui.career,key): detail="Приглашение"
+	elif not allowed: detail="Доступ ограничен"
+	else:
+		var unseen:=G.unread(ui.career,key)
+		if unseen>0: detail="Новых: %d"%unseen
+	var b:=Chat.relay_row(ui,parent,name,detail,mark,key==selected,func(): select_room(ui,key))
 	b.name="LinkRoom_"+key.replace(":","_")
-	Desk.action(b,false,"",0,true)
-	b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-	var room_skin := Desk.box(Color.TRANSPARENT,Color.TRANSPARENT,9,7)
-	room_skin.bg_color=Color("#3a304f") if key==selected else Color.TRANSPARENT
-	room_skin.set_border_width_all(0)
-	room_skin.border_color=tint
-	room_skin.border_width_left=3 if key==selected else 0
-	room_skin.set_content_margin_all(7)
-	b.add_theme_stylebox_override("normal",room_skin)
-	var hover := room_skin.duplicate() as StyleBoxFlat
-	hover.bg_color=Desk.LIFT
-	b.add_theme_stylebox_override("hover",hover)
-	V.decorate(b,"TEAM" if key.begins_with("team:") else "FRIENDS" if key.begins_with("group:") else "COMMUNITY",tint if G.allowed(ui.career,key) else MUTED,18)
-	if G.pending(ui.career,key):
-		b.text += "  ·  "+S.loc(ui,"Приглашение","Invite")
-		b.tooltip_text=S.loc(ui,"NPC пригласил тебя в группу","An NPC invited you to a group")
-	elif G.unread(ui.career,key)>0:
-		b.text += "  (%d)"%G.unread(ui.career,key)
-	elif not G.allowed(ui.career,key):
-		b.text += "  ·  "+S.loc(ui,"Закрыт","Locked")
-		b.tooltip_text=S.loc(ui,"Для доступа необходимо выполнить условие канала","Channel access requires eligibility")
 	return b
 
 static func _restricted(ui,body: Control,side: Control,key: String) -> void:
@@ -118,24 +109,24 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		return str(a)<str(b))
 	if not selected in G.ROOMS and selected!=team and not selected in visible and selected!="team:none": selected="elo:2000"
 	ui.set_meta("LinkGroupRoom",selected)
-	var layout := S.columns(ui,parent)
+	var layout := Desk.relay_columns(ui,parent)
 	layout.name="LinkGroupsWorkspace"
 	layout.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var nav:=Desk.card(layout,0.44,Desk.SURFACE,13)
 	nav.add_theme_constant_override("separation",8)
-	var body:=Desk.card(layout,1.0,Desk.WELL)
+	var body:=Desk.card(layout,1.0,Desk.SURFACE,18)
 	var side:=Desk.card(layout,0.39,Desk.SURFACE,14)
 	var bar:=Desk.h(nav)
-	S.label(bar,"Группы",24).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	Desk.line(bar,"Мои: %d"%visible.size(),15,Desk.DIM,false)
-	var make := S.button(ui,nav,S.loc(ui,"Создать чат","Create chat"),func(): create_dialog(ui,nav),TINT,true)
+	S.label(bar,"Мои группы",19,Desk.TEXT,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	Desk.line(bar,str(visible.size()),15,Desk.DIM,false)
+	var make:=S.button(ui,nav,"Создать чат",func(): create_dialog(ui,nav),TINT,true)
 	make.name="LinkCreateGroup"
-	Desk.action(make,false,"PLUS")
+	Desk.action(make,true,"PLUS")
 	make.disabled=make.disabled or not G.registered(ui.career) or G.owned_count(ui.career)>=G.MAX_GROUPS
 	var filter:=Desk.search(nav,"LinkGroupSearchByName","Найти группу")
 	var list_scroll := ScrollContainer.new()
 	list_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
-	list_scroll.custom_minimum_size.y=clampf(float(visible.size())*47.0,50.0,185.0)
+	list_scroll.custom_minimum_size.y=clampf(float(visible.size())*65.0,55.0,200.0)
 	list_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	nav.add_child(list_scroll)
 	var list := VBoxContainer.new()
@@ -162,21 +153,18 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	for key in G.ROOMS.slice(2): room_button(ui,nav,key,selected,GOLD)
 	S.divider(nav)
 	room_button(ui,nav,team if not team.is_empty() else "team:none",selected,TEAL)
-	var header := HBoxContainer.new()
-	body.add_child(header)
-	var mark := Art.view(V.icon("FRIENDS"),Vector2(28,28))
-	mark.modulate=TINT
-	header.add_child(mark)
-	S.label(header,title(ui,selected),22).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-
-	var refresh := S.button(ui,header,S.loc(ui,"Обновить","Refresh"),func(): select_room(ui,selected),MUTED)
-	refresh.size_flags_horizontal=Control.SIZE_SHRINK_END
-	Desk.action(refresh,false,"",126)
-	refresh.alignment=HORIZONTAL_ALIGNMENT_CENTER
-	S.divider(body)
 	var open := G.allowed(ui.career,selected)
 	var mix:=selected.begins_with("team:amateur:") and open
-	if not mix: S.label(side,"О группе" if selected.begins_with("group:") else "О канале",22)
+	var header:=Desk.h(body,10)
+	S.label(header,title(ui,selected),21,Desk.TEXT,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var refresh:=S.button(ui,header,"Обновить",func(): select_room(ui,selected),MUTED)
+	refresh.size_flags_horizontal=Control.SIZE_SHRINK_END
+	Desk.action(refresh,false,"",0)
+	if open and selected.begins_with("group:"):
+		S.label(body,"Участников: %d"%(G.state(ui.career)["groups"][selected].get("members",[]).size()+1),15,MUTED)
+		quick_actions(ui,body,selected)
+	S.divider(body)
+	if not mix: S.label(side,"Участники" if open else "О группе" if selected.begins_with("group:") else "О канале",20,Desk.TEXT,true)
 	if not mix: S.chip(side,"Доступ открыт" if open else ("Есть приглашение" if G.pending(ui.career,selected) else "Закрытый канал"),TEAL if open else GOLD)
 	if G.pending(ui.career,selected):
 		var invitation := S.panel(body,Color("#1b2b35"))
@@ -226,7 +214,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	history.add_theme_constant_override("separation",8)
 	scroll.add_child(history)
 	var new_count:=Desk.line(header,"Новых: %d"%G.unread(ui.career,selected),15,TEAL,false)
-	header.move_child(new_count,2)
+	header.move_child(new_count,1)
 	new_count.visible=G.unread(ui.career,selected)>0
 	var observer=load("res://scripts/chat_read_visibility.gd").attach(ui,history,func(serials: Array) -> Dictionary:
 		if str(ui.get_meta("LinkGroupRoom",""))!=selected or ui.social_tab!="GROUPS": return {}
@@ -235,79 +223,86 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		new_count.text="Новых: %d"%remaining
 		new_count.visible=remaining>0
 		var room:=nav.find_child("LinkRoom_"+selected.replace(":","_"),true,false) as Button
-		if room!=null: room.text=title(ui,selected)+("  (%d)"%remaining if remaining>0 else "")
+		if room!=null:
+			var detail:=room.find_child("RelayRowDetail",true,false) as Label
+			if detail!=null:
+				detail.text="Новых: %d"%remaining if remaining>0 else ("Групповой чат" if selected.begins_with("group:") else "Командный чат" if selected.begins_with("team:") else "Канал по уровню")
+				room.tooltip_text=title(ui,selected)+" · "+detail.text
+				room.accessibility_name=room.tooltip_text
 		var total:=G.total_unread(ui.career)+G.invite_count(ui.career)
 		var nav_button:=ui.page_container.find_child("LinkGroupsNav",true,false) as Button
-		if nav_button!=null: nav_button.text="Группы"+("  ·  %d"%total if total>0 else "")
+		if nav_button!=null: Desk.rail_text(nav_button,"Группы"+("  ·  %d"%total if total>0 else ""))
 		return {"changed":changed,"confirmed":load("res://scripts/chat_read_visibility.gd").confirmed(G.messages(ui.career,selected),serials,"seq",func(row): return G.player_read(ui.career,selected,row))})
 	var cups:=CupRef.published(ui.career) if selected.begins_with("team:amateur:") else {}
 	var cup_links:Script=load("res://scripts/link_mix_cup_ui.gd") if not cups.is_empty() else null
+	var last_day:={}
 	for msg in G.messages(ui.career,selected):
 		var id := str(msg.get("id",""))
 		if id in social.get("blocked",[]) or id in social.get("muted",[]): continue
-		var row := HBoxContainer.new()
-		row.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		row.alignment=BoxContainer.ALIGNMENT_END if id=="you" else BoxContainer.ALIGNMENT_BEGIN
-		history.add_child(row)
-		var avatar := Desk.portrait(ui.career,id,41)
-		if id!="you": row.add_child(avatar)
-		var bubble := S.panel(row,Color("#392d52") if id=="you" else Desk.LIFT)
-		var bubble_frame := bubble.get_parent() as PanelContainer
-		bubble_frame.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-		bubble_frame.custom_minimum_size.x=clampf(ui.page_scroll.size.x*0.267,250.0,520.0)
-		var bubble_skin := bubble_frame.get_theme_stylebox("panel").duplicate() as StyleBoxFlat
-		bubble_skin.set_corner_radius_all(10)
-		bubble_skin.border_width_left=1 if id=="you" else 3
-		bubble_skin.border_width_right=3 if id=="you" else 1
-		bubble_skin.border_color=Color("#655287") if id=="you" else Color("#484251")
-		bubble_frame.add_theme_stylebox_override("panel",bubble_skin)
-		if id=="you": row.add_child(avatar)
-		bubble.add_theme_constant_override("separation",5)
+		var date_marker:=Chat.relay_date(history,msg,last_day)
+		var row:=Desk.h(history,11)
+		var avatar:=Desk.portrait(ui.career,id,42)
+		avatar.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+		row.add_child(avatar)
+		var bubble:=Chat.relay_bubble(row,id=="you")
 		if msg.get("event","")=="MIX_CUP":
-			bubble_skin.border_color=Desk.MINT
-			Desk.line(bubble,"КАПИТАН   /   РАСПИСАНИЕ",12,Desk.MINT)
+			Desk.line(bubble,"КАПИТАН   /   РАСПИСАНИЕ",13,Desk.MINT)
 		var timestamp:=Desk.sent_at(msg.get("at"))
 		var heading := HBoxContainer.new()
 		bubble.add_child(heading)
-		var sender: Button = ui._nickname_button(id,str(msg.get("name","")),16,TINT if id=="you" else TEAL)
+		var sender: Button = ui._nickname_button(id,str(msg.get("name","")),15,TINT)
 		heading.add_child(sender)
 		if not timestamp.is_empty(): Desk.line(heading,timestamp,14,MUTED,false)
 		if msg.get("event","")=="DISCUSSION": S.chip(heading,S.loc(ui,"Ответ","Reply"),TEAL)
 		var seq := int(msg.get("seq",0))
-		if seq>0:
-			var actions := MenuButton.new()
-			actions.name="LinkGroupMessageActions_%d"%seq
-			actions.text="···"
-			actions.tooltip_text=S.loc(ui,"Действия с сообщением","Message actions")
-			actions.disabled=busy(ui)
-			heading.add_child(actions)
-			actions.get_popup().add_item(S.loc(ui,"Ответить","Reply"),0)
-			actions.get_popup().add_item("+1",1)
-			actions.get_popup().add_item("GG",2)
-			actions.get_popup().id_pressed.connect(func(choice):
-				if busy(ui): return
-				if choice==0:
-					quote_drafts[selected]=seq
-					ui.set_meta("LinkGroupQuotes",quote_drafts)
-					refresh_quote.call()
-				elif G.toggle_reaction(ui.career,selected,seq,"+1" if choice==1 else "GG"): ui._save_faceit_social())
 		if msg.has("reply_to"):
 			var quote: Dictionary=msg["reply_to"]
-			var cited := S.panel(bubble,Color("#151a26"))
+			var cited := Desk.card(bubble,1.0,Desk.BG,9)
 			S.label(cited,"↳ "+str(quote.get("name","")),12,TINT)
 			S.label(cited,C.message(quote,ui.ui_language).left(160),12,MUTED)
 		if cups.is_empty() or not cup_links.inline_body(ui,bubble,msg,selected,cups,scroll,S.heading_font(bubble.get_theme_default_font()),S.INK):
 			S.message_body(ui,bubble,msg)
-		if not G.player_read(ui.career,selected,msg): observer.watch(bubble,seq,bubble)
+		var foot:=Desk.h(bubble,7)
+		var receipts:=Desk.v(foot,0)
+		if not G.player_read(ui.career,selected,msg): observer.watch(bubble,seq,receipts)
+		elif id!="you": Desk.line(receipts,"✓ Прочитано",13,Desk.DIM)
 		if id=="you" and selected.begins_with("group:"):
 			var receipt:=G.reader_summary(msg)
 			var total:=int(receipt["count"])
-			var status:=S.label(bubble,S.loc(ui,"Прочитали: %d","Read by: %d")%total if total>0 else S.loc(ui,"Отправлено","Sent"),11,TEAL if total>0 else MUTED)
+			var status:=Desk.line(receipts,"Прочитали: %d"%total if total>0 else "Отправлено",13,Desk.DIM)
 			if total>0:
 				var at_read:=int(receipt["last"])
 				status.tooltip_text=S.loc(ui,"Просмотры: %d · ответы: %d · последняя отметка D%d %02d:%02d","Visits: %d · replies: %d · latest receipt D%d %02d:%02d")%[int(receipt["visits"]),int(receipt["replies"]),floori(float(at_read)/1440.0)+1,floori(float(posmod(at_read,1440))/60.0),posmod(at_read,60)]
-		if msg.has("reaction"): S.chip(bubble,str(msg["reaction"]),TEAL)
-		rows_for_search.append({"node":row,"text":(str(msg.get("name",""))+" "+C.message(msg,ui.ui_language)).to_lower()})
+		if msg.has("reaction"): S.chip(foot,str(msg["reaction"]),TEAL)
+		if seq>0:
+			var start_reply:=func():
+				if busy(ui): return
+				quote_drafts[selected]=seq
+				ui.set_meta("LinkGroupQuotes",quote_drafts)
+				refresh_quote.call()
+				var field:=body.find_child("LinkGroupInput",true,false) as LineEdit
+				if field!=null: field.grab_focus()
+			var reply:=S.button(ui,foot,"Ответить",start_reply,TINT)
+			reply.size_flags_horizontal=Control.SIZE_SHRINK_END
+			reply.custom_minimum_size.y=26
+			reply.add_theme_font_size_override("font_size",14)
+			reply.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+			var actions:=MenuButton.new()
+			actions.name="LinkGroupMessageActions_%d"%seq
+			actions.text="···"
+			actions.tooltip_text="Действия с сообщением"
+			actions.accessibility_name=actions.tooltip_text
+			actions.disabled=busy(ui)
+			actions.flat=true
+			foot.add_child(actions)
+			actions.get_popup().add_item("Ответить",0)
+			actions.get_popup().add_item("+1",1)
+			actions.get_popup().add_item("GG",2)
+			actions.get_popup().id_pressed.connect(func(choice):
+				if busy(ui): return
+				if choice==0: start_reply.call()
+				elif G.toggle_reaction(ui.career,selected,seq,"+1" if choice==1 else "GG"): ui._save_faceit_social())
+		rows_for_search.append({"node":row,"date":date_marker,"text":(str(msg.get("name",""))+" "+C.message(msg,ui.ui_language)).to_lower()})
 	var no_results:=S.label(body,"В истории нет совпадений.",15,MUTED)
 	no_results.hide()
 	var apply_search := func(value):
@@ -315,10 +310,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 		if query.is_empty(): search_drafts.erase(selected)
 		else: search_drafts[selected]=str(value)
 		ui.set_meta("LinkGroupSearch",search_drafts)
-		var hits:=0
-		for item in rows_for_search:
-			item["node"].visible=query.is_empty() or str(item["text"]).contains(query)
-			if item["node"].visible: hits+=1
+		var hits:=Chat.relay_filter(rows_for_search,query)
 		no_results.visible=hits==0 and not query.is_empty() and not rows_for_search.is_empty()
 	search.text_changed.connect(apply_search)
 	apply_search.call(search.text)
@@ -328,6 +320,7 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	observer.navigation(body,scroll)
 	Desk.chat_tools(observer,search)
 	S.remember_chat_scroll(ui,scroll,"group:"+selected)
+	S.divider(body)
 	body.add_child(reply_preview)
 	preview.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	preview.clip_text=true
@@ -362,13 +355,10 @@ static func build(ui, parent: Control, social: Dictionary) -> void:
 	var send := S.button(ui,composer,"Отправить",submit,TINT,true)
 	send.name="LinkGroupSend"
 	send.size_flags_horizontal=Control.SIZE_SHRINK_END
-	Desk.action(send,true,"SEND",160)
+	Desk.action(send,true,"",118)
 	send.disabled=send.disabled or input.text.strip_edges().is_empty()
 	input.text_changed.connect(func(value): drafts[selected]=value; ui.set_meta("LinkGroupDrafts",drafts); send.disabled=busy(ui) or str(value).strip_edges().is_empty())
 	input.text_submitted.connect(func(_value): submit.call())
-	if selected.begins_with("group:"):
-		quick_actions(ui,body,selected)
-		S.label(body,"Вопрос уйдёт сразу. Договорённость о матче требует согласия собеседника.",14,MUTED)
 	if not mix: members(ui,side,selected,social)
 
 static func create_dialog(ui, parent: Control) -> void:
@@ -403,7 +393,6 @@ static func create_dialog(ui, parent: Control) -> void:
 
 static func members(ui, side: Control, key: String, social: Dictionary) -> void:
 	S.divider(side)
-	S.label(side,"Участники",19)
 	var people: Array=[]
 	var all: Array=ui.career.get("faceit_players",[])
 	if key.begins_with("group:"):
@@ -474,6 +463,8 @@ static func members(ui, side: Control, key: String, social: Dictionary) -> void:
 		S.label(side,S.loc(ui,"Пригласить собеседника LINK","Invite a LINK contact"),15)
 		var picker := OptionButton.new()
 		picker.name="LinkGroupInvitePicker"
+		picker.fit_to_longest_item=false
+		picker.clip_text=true
 		var options: Array[String]=[]
 		var inbox=load("res://scripts/link_private_inbox.gd")
 		for id in G.invite_candidates(ui.career):
@@ -489,7 +480,7 @@ static func members(ui, side: Control, key: String, social: Dictionary) -> void:
 		var invite := S.button(ui,side,S.loc(ui,"Пригласить","Invite"),func():
 			if not busy(ui) and picker.selected>=0 and picker.selected<options.size() and G.invite(ui.career,key,options[picker.selected]): ui._save_faceit_social(),TEAL,true)
 		invite.name="LinkGroupInvite"
-		Desk.action(invite,false,"INCOMING")
+		Desk.action(invite,true,"PLUS")
 		invite.disabled=invite.disabled or picker.disabled
 		S.label(side,S.loc(ui,"Нужна взаимная переписка LINK и нормальные отношения. FACEIT не требуется.","Requires reciprocal LINK messages and acceptable relations. FACEIT is not required."),12,MUTED)
 		var erase:=S.button(ui,side,S.loc(ui,"Удалить группу","Delete group"),func():
@@ -525,9 +516,13 @@ static func members(ui, side: Control, key: String, social: Dictionary) -> void:
 
 # Preset messages are explicit player actions; nothing is sent on selection.
 static func quick_actions(ui,parent: Control,key: String) -> void:
-	var row := HBoxContainer.new()
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation",8)
 	parent.add_child(row)
 	var presets := OptionButton.new()
+	presets.fit_to_longest_item=false
+	presets.clip_text=true
+	presets.custom_minimum_size.x=168
 	presets.name="LinkGroupQuickPrompts"
 	presets.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var choices := [
@@ -549,12 +544,14 @@ static func quick_actions(ui,parent: Control,key: String) -> void:
 		var choice: Array=choices[presets.selected]
 		if G.send(ui.career,key,S.loc(ui,choice[0],choice[1]),0,choice[2]): ui._save_faceit_social(),TINT)
 	send.name="LinkGroupAskPreset"
-	Desk.action(send,false,"MESSAGES",156)
+	Desk.action(send,false,"",0)
+	send.tooltip_text="Отправить выбранный вопрос в группу"
 	send.size_flags_horizontal=Control.SIZE_SHRINK_END
 	send.disabled=busy(ui)
 	var plan := S.button(ui,row,S.loc(ui,"Назначить игру","Schedule game"),func(): appointment_dialog(ui,parent,key),TEAL)
 	plan.name="LinkGroupSchedule"
-	Desk.action(plan,false,"EVENTS",199)
+	Desk.action(plan,true,"",0)
+	plan.tooltip_text="Предложить время игры. Договорённость требует согласия собеседника."
 	plan.size_flags_horizontal=Control.SIZE_SHRINK_END
 	plan.disabled=busy(ui)
 

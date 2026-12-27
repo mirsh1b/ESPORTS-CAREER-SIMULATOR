@@ -60,7 +60,7 @@ static func _link_panel(parent: Control, bg: Color, ratio: float = 1.0) -> VBoxC
 	frame.add_child(body)
 	return body
 
-static func _link_nav_item(ui, nav: VBoxContainer, title: String, icon: String, node_name: String, action: Callable, selected: bool=false) -> void:
+static func _link_nav_item(ui, nav: Container, title: String, icon: String, node_name: String, action: Callable, selected: bool=false) -> Button:
 	var button:=_link_button(ui,title,action,selected,LinkDesk.ACCENT)
 	button.name=node_name
 	nav.add_child(button)
@@ -71,16 +71,39 @@ static func _link_nav_item(ui, nav: VBoxContainer, title: String, icon: String, 
 	button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	button.tooltip_text=title
 	button.set_meta("link_active",selected)
+	button.set_meta("relay_label",title)
+	button.add_theme_font_override("font",LinkDesk.BOLD if selected else LinkDesk.REGULAR)
 	button.accessibility_name=("Текущий раздел: " if selected else "")+title
 	button.add_theme_constant_override("h_separation",12)
-	button.add_theme_color_override("font_color",LinkDesk.TEXT if selected else Color("#cec9d9"))
-	button.add_theme_color_override("icon_normal_color",LinkDesk.ACCENT if selected else LinkDesk.DIM)
+	button.add_theme_color_override("font_color",LinkDesk.TEXT if selected else LinkDesk.DIM)
+	button.add_theme_color_override("icon_normal_color",LinkDesk.ACCENT)
 	if selected:
-		var skin:=LinkDesk.box(Color("#3c3156"),Color("#544275"))
-		skin.border_width_left=3
-		skin.border_color=Color("#8164af")
-		button.add_theme_stylebox_override("normal",skin)
-		button.add_theme_font_override("font",LinkSections.heading_font())
+		button.add_theme_stylebox_override("normal",LinkDesk.box(LinkDesk.PICK,Color.TRANSPARENT,11,8,8))
+	return button
+
+static func _rail_caption(nav: Control, title: String) -> void:
+	var l:=_link_label(title,14,LinkDesk.DIM)
+	l.name="RelayNavLabel"
+	l.set_meta("relay_wide",true)
+	l.add_theme_stylebox_override("normal",LinkDesk.box(Color.TRANSPARENT,Color.TRANSPARENT,10,5,0))
+	nav.add_child(l)
+
+static func _rail_account(ui,nav: Control,title: String,key: String,tab: String,icon: String,old_name: String) -> void:
+	var row:=LinkDesk.h(nav,1)
+	var main:=_link_nav_item(ui,row,title,icon,"LinkRelayFriends" if tab=="FRIENDS" else "LinkRelayRequests",Callable(ui,"_set_social_tab").bind(key),ui.social_tab==key and ui.active_page=="SOCIAL")
+	main.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	var jump:=_link_nav_item(ui,row,"","ARROW",old_name,Callable(ui,"_open_faceit_social").bind(tab))
+	jump.custom_minimum_size.x=29
+	jump.size_flags_horizontal=Control.SIZE_SHRINK_END
+	jump.tooltip_text="Открыть в FACEIT: "+title
+	jump.accessibility_name=jump.tooltip_text
+	for mode in ["normal","hover","pressed","focus"]:
+		var shape:=jump.get_theme_stylebox(mode).duplicate() as StyleBoxFlat
+		if shape!=null:
+			shape.content_margin_left=3
+			shape.content_margin_right=3
+			jump.add_theme_stylebox_override(mode,shape)
+	jump.set_meta("relay_jump",true)
 
 # An identity opened from a LINK list is a drill-in, not the user's own
 # profile. Keep the originating route highlighted without changing that route.
@@ -101,12 +124,16 @@ static func _link_navigation(ui, nav: VBoxContainer, page: String) -> void:
 	nav.add_theme_constant_override("separation",5)
 	var brand:=LinkDesk.h(nav,10)
 	brand.custom_minimum_size.y=73
-	LinkDesk.glyph(brand,"LINK",44)
+	var symbol:=_link_label("∞",43,LinkDesk.ACCENT)
+	symbol.name="RelayMark"
+	symbol.add_theme_font_override("font",LinkDesk.BOLD)
+	brand.add_child(symbol)
 	var wordmark:=LinkDesk.v(brand,0)
+	wordmark.set_meta("relay_wide",true)
 	wordmark.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	wordmark.add_child(_link_label("LINK",29,LinkDesk.TEXT))
 	wordmark.add_child(_link_label("Социальная сеть",14,LinkDesk.DIM))
-	nav.add_child(_link_divider())
+	_rail_caption(nav,"ОБЩЕНИЕ")
 	var private_inbox=preload("res://scripts/link_private_inbox.gd")
 	var total:=Dialogue.total_unread(private_inbox.existing_state(ui.career))
 	var groups:=LinkGroupsUI.G.invite_count(ui.career)+LinkGroupsUI.G.total_unread(ui.career)
@@ -116,21 +143,92 @@ static func _link_navigation(ui, nav: VBoxContainer, page: String) -> void:
 	_link_nav_item(ui,nav,"Группы"+("  ·  %d"%groups if groups else ""),"GROUPS","LinkGroupsNav",tab.bind("GROUPS"),selected=="GROUPS")
 	_link_nav_item(ui,nav,"Мой профиль","LINK_PROFILE","LinkIdentityNav",tab.bind("LINK_PROFILE"),selected=="LINK_PROFILE")
 	_link_nav_item(ui,nav,"Справочник","GUIDE","LinkGuideNav",tab.bind("LINK_GUIDE"),selected=="LINK_GUIDE")
-	nav.add_child(_link_divider())
-	nav.add_child(_link_label("   СООБЩЕСТВА",12,LinkDesk.DIM))
+	_rail_caption(nav,"СООБЩЕСТВА")
 	_link_nav_item(ui,nav,"LINK Classic","COMMUNITY","LinkSection_CLASSIC",tab.bind("COMMUNITY"),selected=="COMMUNITY")
 	_link_nav_item(ui,nav,"Штаб команды","PARTNERS","LinkSection_HQ",tab.bind("LINK_HQ"),selected=="LINK_HQ")
-	nav.add_child(_link_divider())
-	nav.add_child(_link_label("   КАРЬЕРА",12,LinkDesk.DIM))
+	_rail_caption(nav,"КАРЬЕРА")
 	_link_nav_item(ui,nav,"Личные события","EVENTS","LinkOpenNEWS",Callable(ui,"_open_career_page").bind("NEWS"),selected=="NEWS")
 	_link_nav_item(ui,nav,"Награды","AWARDS","LinkOpenAWARDS",Callable(ui,"_open_career_page").bind("AWARDS"),selected=="AWARDS")
-	var spacer:=Control.new()
-	spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	nav.add_child(spacer)
-	nav.add_child(_link_divider())
-	nav.add_child(_link_label("   FACEIT   ↗",12,Color("#edb487")))
-	_link_nav_item(ui,nav,"Друзья FACEIT","FRIENDS","FaceitSocialBack",Callable(ui,"_open_faceit_social").bind("FRIENDS"))
-	_link_nav_item(ui,nav,"Заявки в друзья","INCOMING","LinkFaceitRequests",Callable(ui,"_open_faceit_social").bind("INCOMING"))
+	_rail_caption(nav,"FACEIT")
+	_rail_account(ui,nav,"Друзья FACEIT","LINK_FRIENDS","FRIENDS","FRIENDS","FaceitSocialBack")
+	_rail_account(ui,nav,"Заявки в друзья","LINK_REQUESTS","INCOMING","INCOMING","LinkFaceitRequests")
+
+const HEADINGS := {
+	"LINK_DM":["Сообщения","Диалоги, знакомства и общий контекст"],
+	"LINK_PEOPLE":["Поиск людей","Игроки, знакомые и профессиональное сообщество"],
+	"GROUPS":["Группы","Командные чаты, организация встреч и общение"],
+	"LINK_PROFILE":["Мой профиль","Управление публичным профилем, активность и связи"],
+	"LINK_GUIDE":["Справочник общения","Все возможности LINK и правила взаимодействия"],
+	"LINK_HQ":["Штаб команды","Единое пространство состава и ближайших задач"],
+	"NEWS":["Личные события","Карьерные события и запланированные встречи"],
+	"AWARDS":["Награды","Достижения и история полученных наград"],
+	"LINK_FRIENDS":["Друзья FACEIT","Контакты, сетевой статус и быстрые действия"],
+	"LINK_REQUESTS":["Заявки в друзья","Входящие и исходящие заявки"],
+}
+
+static func _relay_header(ui,content: VBoxContainer, key: String) -> Control:
+	var head:=LinkDesk.h(content,12)
+	head.name="LinkRelayPageHeader"
+	var info:=LinkDesk.v(head,3)
+	var eyebrow:="LINK / СОЦИАЛЬНАЯ СЕТЬ"
+	var copy: Array=HEADINGS.get(key,["LINK","Социальная сеть"])
+	if key=="COMMUNITY":
+		var active:=str(ui.get_meta("LinkClassicServer",""))
+		if not active in Rules.COMMUNITIES: active=Rules.COMMUNITIES[0]
+		eyebrow="LINK CLASSIC"
+		var briefs:={"OPEN MIX":"Открытые матчи и поиск пятёрки","TACTICAL HUB":"Тактика, тренировки, общение","NIGHT OWLS":"Вечерние игры и обсуждения"}
+		copy=[active,briefs.get(active,"Сообщество игроков")]
+	elif key=="LINK_HQ": eyebrow="LINK / КОМАНДА"
+	elif key=="LINK_PROFILE" and str(ui.get_meta("link_public_identity","you"))!="you":
+		copy=["Профиль игрока","Публичная страница в LINK"]
+	var kicker:=LinkDesk.line(info,eyebrow,14,LinkDesk.ACCENT)
+	kicker.add_theme_font_override("font",LinkDesk.BOLD)
+	var h1:=LinkDesk.line(info,copy[0],31,LinkDesk.TEXT)
+	h1.name="LinkRelayPageTitle"
+	h1.add_theme_font_override("font",LinkDesk.BOLD)
+	var summary:=LinkDesk.line(info,copy[1],16,LinkDesk.DIM)
+	summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var account:=LinkDesk.h(head,11)
+	account.name="LinkRelayOwnChip"
+	account.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	var channel: Variant=ui.career.get("link_channels",{})
+	var own:=preload("res://scripts/identity_link.gd").player_author(channel) if channel is Dictionary else {}
+	if own.is_empty():
+		LinkDesk.glyph(account,"LINK_PROFILE",31)
+		LinkDesk.line(account,"Гость",16,LinkDesk.DIM)
+	else:
+		account.add_child(LinkDesk.portrait(ui.career,"you",42))
+		var who:=LinkDesk.v(account,1)
+		var nickname:=LinkDesk.line(who,own.name,17,LinkDesk.TEXT)
+		nickname.add_theme_font_override("font",LinkDesk.BOLD)
+		nickname.tooltip_text=own.name
+		LinkDesk.line(who,"В сети",14,LinkDesk.MINT)
+	return account
+
+static func _fit_shell(ui,nav: Control, nav_scroll: ScrollContainer,content: VBoxContainer,
+		margin: MarginContainer,account: Control, root: HBoxContainer) -> void:
+	if not is_instance_valid(nav) or not nav.is_inside_tree() or root.is_queued_for_deletion(): return
+	var vp:=ui.page_scroll as ScrollContainer
+	var w:=vp.size.x
+	var scale_factor:=LinkDesk.RelayColumns.display_scale(vp)
+	var physical:=w*scale_factor
+	var icons:=physical<=1050.0 or w<1080
+	var rail:=clampf((64.0 if icons else (190.0 if physical<=1300 else 224.0))/scale_factor,64.0,w*(0.12 if icons else 0.21))
+	var xpad:=12 if icons else (19 if physical<=1300 else 26)
+	nav_scroll.custom_minimum_size.x=rail
+	nav_scroll.custom_minimum_size.y=0
+	root.custom_minimum_size.y=maxf(340.0,vp.size.y-24.0)
+	for edge in ["left","right"]: margin.add_theme_constant_override("margin_"+edge,xpad)
+	for edge in ["top","bottom"]: margin.add_theme_constant_override("margin_"+edge,12 if icons else 18)
+	content.set_meta("link_content_width",maxf(280.0,w-40.0-rail-2*xpad))
+	account.visible=not icons
+	for child in nav.find_children("*","Control",true,false):
+		if child.has_meta("relay_wide"): child.visible=not icons
+		if child is Button and child.has_meta("relay_label"):
+			child.set_meta("relay_icons",icons)
+			child.text="" if icons else str(child.get_meta("relay_label"))
+			child.alignment=HORIZONTAL_ALIGNMENT_CENTER if icons else HORIZONTAL_ALIGNMENT_LEFT
+			if child.has_meta("relay_jump"): child.visible=not icons
 
 # Every LINK route gets the same brand, sidebar, content inset and theme.
 # This is a view factory only: no route, role, identity or inbox state writes.
@@ -140,35 +238,54 @@ static func link_page(ui, page: String) -> VBoxContainer:
 	ui.page_scroll.add_theme_stylebox_override("panel",LinkDesk.box(LinkDesk.BG,LinkDesk.BG,0,0,0))
 	var root := HBoxContainer.new()
 	root.name="LinkWorkspace"
-	root.theme=preload("res://scripts/cyber_design.gd").page_theme("SOCIAL")
+	root.theme=LinkDesk.relay_theme()
 	root.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	root.add_theme_constant_override("separation",10)
-	root.custom_minimum_size.y=maxf(320.0,ui.page_scroll.size.y-16.0)
+	root.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	root.add_theme_constant_override("separation",0)
 	ui.page_container.add_child(root)
-	var view_width: float=ui.get_viewport_rect().size.x
-	var rail_width := 248.0 if view_width>=1180.0 else (214.0 if view_width>=900.0 else 188.0)
 	var nav_scroll := ScrollContainer.new()
 	nav_scroll.name="LinkNavigationScroll"
-	nav_scroll.custom_minimum_size.x=rail_width
 	nav_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	nav_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	nav_scroll.follow_focus=true
 	root.add_child(nav_scroll)
-	var nav := _link_panel(nav_scroll,LinkDesk.SURFACE,0.20)
+	var nav:=_link_panel(nav_scroll,LinkDesk.SURFACE)
+	var edge:=LinkDesk.box(LinkDesk.SURFACE,LinkDesk.LINE,10,11,0)
+	edge.set_border_width_all(0)
+	edge.border_width_right=1
+	nav.get_parent().add_theme_stylebox_override("panel",edge)
 	_link_navigation(ui,nav,page)
+	var margin:=MarginContainer.new()
+	margin.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	margin.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	root.add_child(margin)
 	var content := VBoxContainer.new()
 	content.name="LinkContent"
-	content.set_meta("link_content_width",maxf(300.0,view_width-40.0-10.0-rail_width))
 	content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation",8)
-	root.add_child(content)
+	content.add_theme_constant_override("separation",16)
+	margin.add_child(content)
+	var account:=_relay_header(ui,content,str(ui.social_tab) if page=="SOCIAL" else page)
+	var update:=_fit_shell.bind(ui,nav,nav_scroll,content,margin,account,root)
+	var vp:=ui.page_scroll as ScrollContainer
+	var win:=root.get_window()
+	vp.resized.connect(update)
+	win.size_changed.connect(update)
+	root.tree_exiting.connect(func():
+		if is_instance_valid(vp) and vp.resized.is_connected(update): vp.resized.disconnect(update)
+		if is_instance_valid(win) and win.size_changed.is_connected(update): win.size_changed.disconnect(update),CONNECT_ONE_SHOT)
+	update.call()
+	var reference:=weakref(root) as WeakRef
+	var first_layout:=func():
+		var held:=reference.get_ref() as HBoxContainer
+		if is_instance_valid(held) and held.is_inside_tree() and not held.is_queued_for_deletion(): update.call()
+	first_layout.call_deferred()
 	return content
 
 static func _link_social(ui) -> void:
 	# Old browser history can contain the former combined workspace.
 	if ui.social_tab=="PARTNERS": ui.social_tab="LINK_HQ"
-	if not ui.social_tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE"]: ui.social_tab="LINK_DM"
+	if not ui.social_tab in ["COMMUNITY","LINK_PROFILE","GROUPS","LINK_GUIDE","LINK_DM","LINK_HQ","LINK_PEOPLE","LINK_FRIENDS","LINK_REQUESTS"]: ui.social_tab="LINK_DM"
 	var content := link_page(ui,"SOCIAL")
 	if not ui.social_notice.is_empty():
 		var notice := _link_label(ui._t(ui.social_notice),13,Color("#73e7c7"))
@@ -185,6 +302,7 @@ static func _link_social(ui) -> void:
 		"GROUPS": LinkGroupsUI.build(ui,content,{})
 		"COMMUNITY": LinkSections.classic(ui,content,{})
 		"LINK_HQ": LinkSections.hq(ui,content)
+		"LINK_FRIENDS","LINK_REQUESTS": load("res://scripts/link_relay_connections_ui.gd").build(ui,content,ui.social_tab=="LINK_REQUESTS")
 
 static func link_guest(ui) -> void:
 	_link_social(ui)

@@ -2,6 +2,7 @@ extends "res://scripts/link_sections/kit.gd"
 
 const AccountsModule = preload("res://scripts/link_sections/accounts.gd")
 const Chat = preload("res://scripts/link_sections/chat.gd")
+const Relay = preload("res://scripts/link_sections/relay_sections.gd")
 const Identity = preload("res://scripts/link_sections/identity.gd")
 
 static func _hq_member(ui,parent: Control,player: Dictionary) -> void:
@@ -53,13 +54,13 @@ static func hq(ui, parent: Control) -> void:
 	var workspace:=Desk.v(parent,12)
 	workspace.name="LinkHQWorkspace"
 	var hero:=AccountsModule._identity_card(workspace,Desk.ACCENT)
-	Identity._profile_cover(hero,AccountsModule._identity_banner(0,3,2))
-	var head:=Desk.h(hero,22)
-	if not tag.is_empty(): head.add_child(Art.view(Art.logo(tag),Vector2(74,74)))
-	else: Desk.glyph(head,"PARTNERS",65)
+	hero.get_parent().add_theme_stylebox_override("panel",Desk.box(Color("#202033"),Desk.LINE,20,16,12))
+	var head:=Desk.h(hero,14)
+	if not tag.is_empty(): head.add_child(Art.view(Art.logo(tag),Vector2(60,60)))
+	else: Desk.glyph(head,"PARTNERS",48)
 	var intro:=Desk.v(head,5)
-	Desk.line(intro,"ШТАБ КОМАНДЫ",14,Desk.ACCENT)
-	label(intro,name,29)
+	Desk.line(intro,"КЛУБ" if not tag.is_empty() else ("МИКС" if amateur else "СОСТАВ"),13,Desk.ACCENT)
+	label(intro,name,24)
 	var subtitle:="Найди напарников или проверь приглашения от клубов."
 	if not tag.is_empty(): subtitle="Профессиональная команда  ·  "+("Запас" if int(pro["bench_since"])>0 else "Основной состав")
 	elif amateur: subtitle="Любительская команда"
@@ -70,33 +71,45 @@ static func hq(ui, parent: Control) -> void:
 	actions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	actions.alignment=FlowContainer.ALIGNMENT_END
 	head.add_child(actions)
+	var fit_actions:=func():
+		if not is_instance_valid(hero) or not is_instance_valid(actions) or not is_instance_valid(head) or hero.is_queued_for_deletion(): return
+		var stacked:=hero.size.x<680
+		if stacked and actions.get_parent()==head: actions.reparent(hero)
+		elif not stacked and actions.get_parent()==hero: actions.reparent(head)
+		actions.alignment=FlowContainer.ALIGNMENT_BEGIN if stacked else FlowContainer.ALIGNMENT_END
+	hero.resized.connect(fit_actions)
+	fit_actions.call()
 	if not tag.is_empty():
-		Desk.action(button(ui,actions,"Открыть клуб",Callable(ui,"_open_club_page").bind(tag),Desk.ACCENT),false,"ARROW",193)
+		Desk.action(button(ui,actions,"Открыть клуб",Callable(ui,"_open_club_page").bind(tag),Desk.ACCENT),false,"ARROW")
 	elif not amateur:
-		Desk.action(button(ui,actions,"Найти тиммейтов",Callable(ui,"_open_faceit_social").bind("LFG"),Desk.ACCENT),true,"LFG",224)
+		Desk.action(button(ui,actions,"Найти тиммейтов",Callable(ui,"_open_faceit_social").bind("LFG"),Desk.ACCENT),true,"LFG")
 	var team_chat:=button(ui,actions,"Чат микса" if amateur else ("Чат команды" if not key.is_empty() else "Доступ к чату"),func():
 		var current:=groups.team_key(ui.career)
 		ui.set_meta("LinkGroupRoom",current if not current.is_empty() else "team:none")
 		ui._set_social_tab("GROUPS"),Desk.ACCENT)
 	team_chat.name="LinkHQChat"
-	Desk.action(team_chat,not key.is_empty(),"MESSAGES",195)
-	var columns:=_profile_split(ui,workspace,1.13)
-	var center: Control=columns[0]
-	var roster: Control=columns[1]
+	Desk.action(team_chat,not key.is_empty(),"MESSAGES")
+	var columns:=Relay.deck(workspace,2,340)
+	var center:=Desk.v(columns,10)
+	var roster:=Desk.v(columns,10)
 	if amateur: preload("res://scripts/link_mix_ui.gd").next_game(ui.career,center)
-	career_opportunities(ui,center)
 	var next:=Desk.card(center)
 	var title:=Desk.h(next)
 	Desk.glyph(title,"EVENTS")
-	label(title,"Совместные игры",21).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	label(title,"Ближайшие события",19).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	label(next,"Планы и напарники FACEIT зависят от выбранного игрового аккаунта.",16,Desk.DIM)
-	var plans:=Desk.h(next)
+	var plans:=HFlowContainer.new()
+	plans.add_theme_constant_override("h_separation",6)
+	plans.add_theme_constant_override("v_separation",5)
+	next.add_child(plans)
 	Desk.action(button(ui,plans,"Напарники FACEIT",Callable(ui,"_open_faceit_social").bind("PARTNERS"),Desk.ACCENT),false,"ARROW")
 	Desk.action(button(ui,plans,"Календарь",Callable(ui,"_show_page").bind("CALENDAR"),Desk.ACCENT),false,"EVENTS")
+	Desk.action(button(ui,plans,"Личные события",Callable(ui,"_open_career_page").bind("NEWS"),Desk.ACCENT),false,"EVENTS")
+	career_opportunities(ui,center)
 	if not players.is_empty():
 		var lineup:=Desk.card(roster)
 		var heading:=Desk.h(lineup)
-		label(heading,"Состав",22).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		label(heading,"Состав",19).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		Desk.line(heading,"Игроки: %d"%players.size(),16,Desk.MINT,false)
 		for p in players: _hq_member(ui,lineup,p)
 	var chats:=Desk.card(roster)
@@ -294,13 +307,28 @@ static func _guide_examples(ui,card: Control,entry: Dictionary) -> void:
 		Desk.action(button(ui,card,"Выбрать собеседника",Callable(ui,"_set_social_tab").bind("LINK_DM"),tint),false,"MESSAGES")
 
 static func communication_guide(ui, parent: Control) -> void:
+	var routes:=Relay.deck(parent,3,240)
+	routes.name="LinkGuideDestinations"
+	var busy:=AccountsModule._link_busy(ui)
+	for entry in [
+		["DM","MESSAGES","Сообщения и контакты","Личная переписка и адресная книга","_set_social_tab","LINK_DM"],
+		["Groups","GROUPS","Групповые чаты","Создание группы и совместная игра","_set_social_tab","GROUPS"],
+		["Classic","COMMUNITY","Сообщества","Каналы и обсуждения LINK Classic","_set_social_tab","COMMUNITY"],
+		["Faceit","FACEIT","Друзья FACEIT","Друзья и заявки игрового аккаунта","_set_social_tab","LINK_FRIENDS"],
+		["HQ","PARTNERS","Штаб команды","Состав, игры и приглашения","_set_social_tab","LINK_HQ"],
+		["Career","EVENTS","Карьерные события","Личная лента и сохранённые события","_open_career_page","NEWS"]
+	]:
+		Relay.destination(routes,"LinkGuideRoute"+entry[0],entry[1],entry[2],entry[3],Callable(ui,entry[4]).bind(entry[5]),not busy)
+	var label_row:=Desk.h(parent,7)
+	Desk.glyph(label_row,"MESSAGES",19)
+	label(label_row,"Темы для разговора",18)
 	var body:=columns(ui,parent)
 	body.name="LinkCommunicationGuide"
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var categories:=Desk.card(body,0.64)
 	var title:=Desk.h(categories)
 	Desk.glyph(title,"GUIDE",26)
-	label(title,"Справочник",23).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	label(title,"Разделы",18).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var groups: Array = [["Тренировки","Practice","#56dce2",[["TRAIN","Подход к тренировкам","Practice approach"],["AIM","Советы по точности","Accuracy advice"],["AWP","Игра со снайперской винтовкой","Sniper advice"],["UTILITY","Гранаты и тайминги","Utility and timing"],["MOVEMENT","Остановки и пики","Movement and peeks"],["MAP","Изучение карт","Map knowledge"],["DEMO","Разбор ошибок","Review mistakes"],["EQUIPMENT","Настройки и оборудование","Settings and gear"]]],["Тактика и роли","Tactics & roles","#a890ff",[["ROLE","Выбор позиции","Choose a role"],["IGL","Капитанские решения","Calling decisions"],["ECONOMY","Закупки и экономика раунда","Round economy"],["CLUTCH","Решения в меньшинстве","Clutch decisions"],["COMMUNICATION","Обмен информацией","Team information"],["ENTRY","Первый контакт","Opening duels"],["SUPPORT","Помощь тиммейтам","Supporting teammates"],["LURK","Игра на отрезании","Lurking"]]],["Карьера и результаты","Career & results","#efad89",[["TEAM","Выбор состава","Roster choices"],["EVENT","Подготовка к турнирам","Tournament preparation"],["ELO","Подход к рейтингу","Rating advice"],["RANK","Прогресс по рангу","Rank progression"],["GOALS","Личные цели","Personal goals"],["FEEDBACK","Общие советы по игре","General feedback"],["CELEBRATE","Обсудить успех","Discuss success"],["LOSS","Обсудить поражение","Discuss a loss"]]],["Жизнь и расписание","Life & schedule","#9dcc9a",[["SCHEDULE","Когда удобно общаться или играть","Availability discussion"],["REST","Восстановление","Recovery"],["STREAM","Обсудить стримы","Discuss streaming"],["WORK","Обсудить работу","Discuss work"],["STUDY","Обсудить учёбу","Discuss studies"],["TILT","Справляться с эмоциями","Manage tilt"],["PLAY","Обсудить совместную игру; не автоматический инвайт","Discuss playing; not an automatic invite"]]],["Отношения","Relationships","#ee718b",[["HELLO","Начать разговор","Start a conversation"],["FRIEND","Обсудить знакомство","Discuss friendship"],["PRAISE","Выразить уважение","Show appreciation"],["APOLOGY","Попытаться сгладить конфликт","Try to ease conflict"]]]]
 	groups.append(["Совместная игра","Party guide","#ed985b",[]])
 	var selected:=clampi(int(ui.get_meta("LinkGuideCategory",0)),0,groups.size()-1)
@@ -315,7 +343,7 @@ static func communication_guide(ui, parent: Control) -> void:
 		nav.name="LinkGuideCategory%d"%i
 		Desk.action(nav,false,["RIVALS","TEAM","AWARDS","EVENTS","FRIENDS","GROUPS"][i],0,i!=selected)
 		nav.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		nav.custom_minimum_size.y=47
+		nav.custom_minimum_size.y=36
 		nav.add_theme_color_override("icon_normal_color",tint)
 		if i==selected: nav.add_theme_stylebox_override("normal",Desk.box(Color("#3a304f"),tint.darkened(0.35)))
 		for item in category[3]:
@@ -361,7 +389,7 @@ static func communication_guide(ui, parent: Control) -> void:
 	for entry in slots:
 		var b:=button(ui,stack,"",pick.bind(entry),entry["tint"])
 		b.name="LinkTopic"+str(entry["key"])
-		b.custom_minimum_size.y=82
+		b.custom_minimum_size.y=60
 		b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 		b.tooltip_text=entry["topic"]+"  ·  "+str(entry["phrases"][0])
 		var margin:=MarginContainer.new()
@@ -372,8 +400,8 @@ static func communication_guide(ui, parent: Control) -> void:
 		var info:=Desk.v(margin,5)
 		info.mouse_filter=Control.MOUSE_FILTER_IGNORE
 		info.alignment=BoxContainer.ALIGNMENT_CENTER
-		Desk.line(info,entry["topic"],18,entry["tint"])
-		Desk.line(info,entry["phrases"][0],15,Desk.DIM)
+		Desk.line(info,entry["topic"],16,Desk.TEXT)
+		Desk.line(info,entry["phrases"][0],14,Desk.DIM)
 		entry["control"]=b
 	# Reuse real topics in the party guide, while keeping FACEIT invitations
 	# separate from the user's unsent LINK drafts.

@@ -5,6 +5,7 @@ const Clubs = preload("res://scripts/game_data.gd")
 const Dates = preload("res://scripts/career_dates.gd")
 const Awards = preload("res://scripts/annual_awards.gd")
 const Layout = preload("res://scripts/interface_ui.gd")
+const Relay = preload("res://scripts/link_sections/relay_sections.gd")
 const Desk = preload("res://scripts/link_workspace_ui.gd")
 
 const GOLD := Color("#ebc57f")
@@ -35,10 +36,29 @@ static func build(ui, parent: Control = null) -> void:
 	var live := year == current_year
 	var archive: Dictionary = state["years"].get(str(year), {})
 	var space: float = float(target.get_meta("link_content_width", Layout.workspace_size(ui).x))
-	_header(ui, root, choices, year, current_year, space)
+	var relay:=target.has_meta("link_content_width")
+	var destinations: GridContainer
+	if relay:
+		_relay_year(ui,root,choices,year,current_year)
+		destinations=Relay.deck(root,4,185)
+		destinations.name="LinkAwardsDestinations"
+	else:
+		_header(ui, root, choices, year, current_year, space)
 	var pages := Layout.workspace_tabs(ui, root, "AnnualAwards", ["Рейтинг", "Награды", "Зал славы", "Моя карьера"])
 	var tabs := pages[0].get_parent() as TabContainer
 	_tabs_skin(tabs)
+	if relay:
+		tabs.tabs_visible=false
+		var group:=ButtonGroup.new()
+		var sources: Array=[["AWARDS","Рейтинг года","Топ-20 и условия отбора"],["BOOKMARK","Награды","Титулы и турнирные MVP"],["PARTNERS","Зал славы","История прошедших сезонов"],["LINK_PROFILE","Моя карьера","Личные достижения"]]
+		for i in sources.size():
+			var entry: Array=sources[i]
+			var pick:=Relay.destination(destinations,"LinkAwardSection%d"%i,entry[0],entry[1],entry[2],func(): tabs.current_tab=i)
+			pick.toggle_mode=true
+			pick.button_group=group
+			pick.set_pressed_no_signal(i==tabs.current_tab)
+		tabs.tab_changed.connect(func(index: int):
+			if index>=0 and index<destinations.get_child_count(): destinations.get_child(index).set_pressed_no_signal(true))
 	for page in pages:
 		page.add_theme_constant_override("separation", 9)
 	# Expensive archive rows and portraits belong to the tab the player opens.
@@ -53,6 +73,31 @@ static func build(ui, parent: Control = null) -> void:
 			3: _my_career(ui, page, c, state)
 	tabs.tab_changed.connect(fill_page)
 	fill_page.call(tabs.current_tab)
+
+# Live seasons and archived summaries share one real season selector.
+static func _relay_year(ui,root: Control,choices: Array[int],year: int,current: int) -> void:
+	var strip:=_panel(root,Desk.SURFACE,Desk.LINE,14,7,10)
+	strip.name="CyberAwardYear"
+	var flow:=HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation",12)
+	strip.add_child(flow)
+	var heading:=_text(flow,"Сезон",15,Desk.TEXT,true)
+	heading.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	var picker:=OptionButton.new()
+	picker.name="LinkAwardsYear"
+	picker.fit_to_longest_item=false
+	Desk.action(picker,false,"",104)
+	picker.custom_minimum_size.y=34
+	picker.tooltip_text="Текущий сезон или сохранённый год"
+	picker.accessibility_name="Год рейтинга и наград"
+	for option in choices: picker.add_item(str(option))
+	picker.select(choices.find(year))
+	flow.add_child(picker)
+	_badge(flow,"Идёт сезон" if year==current else "Архив",Desk.MINT if year==current else Desk.ACCENT)
+	picker.item_selected.connect(func(index: int):
+		if index<0 or index>=choices.size(): return
+		ui.awards_year=choices[index]
+		ui._show_page("AWARDS"))
 
 static func _text(parent: Control, value: String, px: int, tint: Color = Desk.TEXT,
 		strong: bool = false, wrap: bool = false) -> Label:

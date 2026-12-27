@@ -21,7 +21,7 @@ func _draw()->void:
 	var f:=field()
 	var pitch:=f.size.x/stages.size()
 	for s in range(stages.size()):
-		var amount:=stages[s].size()
+		var amount:int=stages[s].size()
 		for i in range(amount):
 			var pair:Dictionary=stages[s][i]
 			var y:=f.position.y+(i+.5)*f.size.y/amount
@@ -29,7 +29,7 @@ func _draw()->void:
 			var tone:=Kit.LINE.lightened(.22) if str(pair.get("winner","")).is_empty() else Color(Kit.MUTED,.7)
 			draw_line(Vector2(x,y),Vector2(x+pitch*.45,y),tone,1.)
 			if s+1<stages.size():
-				var next_y:=f.position.y+((i>>1)+.5)*f.size.y/stages[s+1].size()
+				var next_y:float=f.position.y+((i>>1)+.5)*f.size.y/stages[s+1].size()
 				draw_polyline(PackedVector2Array([Vector2(x+pitch*.45,y),Vector2(x+pitch*.61,y),Vector2(x+pitch*.61,next_y),Vector2(x+pitch,next_y)]),tone,.8,true)
 	var count:=maxi(1,ceili(stages[stage].size()/4.0))
 	var rect:=Rect2(f.position+Vector2(stage*pitch,branch*f.size.y/count),Vector2(mini(3,stages.size()-stage)*pitch,f.size.y/count))

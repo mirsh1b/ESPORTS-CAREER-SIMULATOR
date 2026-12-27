@@ -669,7 +669,9 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	if not (ui.activity_busy and ui.activity_name=="AIM_DUEL"):
 		_cup_cards(ui,page,data)
 	var width:=float(ui.page_scroll.size.x)
-	var wide:=width>=1240.
+	var win:=ui.get_window() as Window
+	var physical:=width*minf(1.,float(win.size.x)/maxf(1.0,ui.get_viewport_rect().size.x)) if is_instance_valid(win) else width
+	var wide:=width>=1240. and physical>=1030.
 	var content:Control=row(page,10) if wide else column(page)
 	var body:=column(content,5)
 	body.size_flags_stretch_ratio=2.75

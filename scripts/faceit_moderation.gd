@@ -60,6 +60,10 @@ static func ban_details(c: Dictionary, id: String) -> Dictionary:
 	var stored: Dictionary = s.get("ban_details",{}).get(key,{})
 	var details: Dictionary = stored.duplicate() if int(stored.get("until",0))==expiry else {}
 	if not details.is_empty():
+		# JSON decodes numbers as floats. Keep public calendar days identical
+		# before and after reload without mutating the saved sanction.
+		details["until"] = expiry
+		details["started"] = int(details.get("started",0))
 		if details.get("reason","")!="CHEATING" or str(details.get("cheat_type","")) in AntiCheat.MODES: return details
 	# Recover older saves from the bounded case history when available.
 	var items: Array = s.get("log",[]) + s.get("personal_log",[]) + s.get("cases",{}).values()

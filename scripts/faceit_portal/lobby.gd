@@ -227,13 +227,16 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var account_icon := Art.account_avatar(c,"you")
 	var history: bool=ui.faceit_workspace and ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view") and logged_in
 	var leaderboard:bool=ui.faceit_workspace and logged_in and ui.active_page in ["FACEIT_SEASON","LADDER","FACEIT_MONTHLY"]
+	var reports:bool=logged_in and ui.active_page=="FACEIT" and ui.faceit_tab=="REPORTS" and ui.page_container.has_node("AntiCheatJournal")
 	var exact:bool=history or leaderboard
 	var design: Script=load("res://scripts/stats_ui/history_b.gd") if exact else null
-	top.add_theme_constant_override("separation",18 if leaderboard else 8)
+	top.add_theme_constant_override("separation",22 if reports else (18 if leaderboard else 8))
 	# Preserve existing controls, focus and search input when a data refresh
 	# leaves the surrounding FACEIT navigation unchanged.
 	var signature: Array = [ui.active_page,ui.faceit_tab,ui.ui_language,busy,logged_in,ui.room_open,ui.ladder_search if ui.active_page=="LADDER" else "",account_text,account_icon,int(c.get("elo",650)) if logged_in else 0,sidebar.get_instance_id()]
-	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==(4 if history else (3 if logged_in else 2)):
+	if reports: signature.append(ui.page_container.get_node("AntiCheatJournal").get_instance_id())
+	var top_count := 5 if reports else (4 if history else (3 if logged_in else 2))
+	if top.get_meta("nr_chrome_signature",[])==signature and sidebar.get_child_count()==(1 if logged_in else 0) and top.get_child_count()==top_count:
 		return
 	_clear(sidebar)
 	_clear(top)
@@ -323,6 +326,9 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	nav.add_child(spacer)
 	nav.add_child(GameBrand.view(Vector2(0,54),false,"FaceitCareerBrand"))
 
+	if reports:
+		preload("res://scripts/faceit_ui/report_style.gd").topbar(ui,top,busy)
+		return
 	if history: design.top_brand(top)
 	var search := LineEdit.new()
 	search.name = "FaceitSearch"

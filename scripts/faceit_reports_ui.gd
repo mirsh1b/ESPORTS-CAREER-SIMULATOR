@@ -1,186 +1,320 @@
-extends RefCounted
+extends VBoxContainer
+
 const BanCalendar = preload("res://scripts/career_calendar.gd")
 const Mod = preload("res://scripts/faceit_moderation.gd")
 const Accounts = preload("res://scripts/faceit_accounts.gd")
 const World = preload("res://scripts/faceit_world.gd")
-const WHITE := Color("f0f2f5")
-const MUTED := Color("a4a8b0")
-const ORANGE := Color("ff7429")
-const GREEN := Color("70d88e")
-const RED := Color("ff655f")
-const AMBER := Color("eab35d")
+const Art = preload("res://scripts/visual_assets.gd")
+const Layout = preload("res://scripts/interface_ui.gd")
+const S = preload("res://scripts/faceit_ui/report_style.gd")
+const D = S.D
+const REASONS := {"CHEATING":"Читы","SMURFING":"Смурфинг","ACCOUNT BUYING":"Покупка аккаунта","TOXICITY":"Токсичность","GRIEFING":"Грифинг"}
+const STATUS := {
+	"PENDING":["На рассмотрении","clock",S.AMBER,"Античит изучает игровые события. Высокий K/D сам по себе не доказывает нарушение."],
+	"BANNED":["Забанен","ban",S.GREEN,"Нарушение подтверждено. На аккаунт наложены санкции."],
+	"CONFIRMED":["Подтверждено","confirmed",S.GREEN,"Нарушение подтверждено. Проверка завершена."],
+	"INSUFFICIENT":["Отклонено","minus",Color("bec2cc"),"Недостаточно доказательств. Санкции не применены."]
+}
+const LIMIT := 9
+var ui
+var cases: Array
+var filtered: Array
+var page := 0
+var term := ""
+var selected := -1
+var row_height := 68
+var compact := false
+var pick := OptionButton.new()
+var count_label: Label
+var records: BoxContainer
+var detail: BoxContainer
+var pagination: Label
+var previous: Button
+var following: Button
 
-static func words(_ui, ru: String, _en: String) -> String:
-	return ru
-
-static func status_text(ui, status: String) -> String:
-	match status:
-		"PENDING": return "На рассмотрении"
-		"BANNED": return "Забанен"
-		"CONFIRMED": return "Подтверждено"
-		_: return "Недостаточно доказательств"
-
-static func reason_text(ui, reason: String) -> String:
-	var labels := {"CHEATING":"Читы","SMURFING":"Смурфинг","ACCOUNT BUYING":"Покупка аккаунта","TOXICITY":"Токсичность","GRIEFING":"Грифинг"}
-	return str(labels.get(reason,reason)) if ui.ui_language=="ru" else reason
-
-static func target_name(ui, item: Dictionary) -> String:
-	var target := str(item["target"])
-	if target.begins_with("you:"): return Accounts.nickname(ui.career)
-	var p := World.profile(ui.career,target)
-	return str(p.get("name",target))
-
-static func wrapped(ui, parent: Control, message: String, size: int, color: Color, bold: bool=false) -> void:
-	var l: Label=ui._label(message,size,color,bold)
-	l.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	parent.add_child(l)
-
-static func detail(ui, panel: VBoxContainer, item: Dictionary) -> void:
-	for child in panel.get_children():
-		panel.remove_child(child)
-		child.queue_free()
-	if item.is_empty():
-		wrapped(ui,panel,"Выбери заявку в списке. Здесь появится ответ античита.",14,MUTED)
-		return
-	var status := str(item["status"])
-	var tint := AMBER if status=="PENDING" else (GREEN if status in ["BANNED","CONFIRMED"] else MUTED)
-	panel.add_child(ui._label("#FC-%06d" % int(item["number"]),20,WHITE,true))
-	wrapped(ui,panel,status_text(ui,status),14,tint,true)
-	wrapped(ui,panel,target_name(ui,item)+" · "+reason_text(ui,str(item["reason"])),14,WHITE,true)
-	if int(item.get("match",-1))>=0: panel.add_child(ui._label("Матч №"+str(item["match"]),12,MUTED,false))
-	if not str(item.get("description","")).is_empty(): wrapped(ui,panel,str(item["description"]),12,MUTED)
-	panel.add_child(HSeparator.new())
-	panel.add_child(ui._label("● Заявка принята",14,GREEN,true))
-	panel.add_child(ui._label("День "+str(item.get("opened",0)),12,MUTED,false))
-	wrapped(ui,panel,"● Анализ игровых данных",14,GREEN if status!="PENDING" else tint,true)
-	var message := "Античит изучает игровые события. Высокий K/D сам по себе не доказывает нарушение."
-	if status=="BANNED": message="Нарушение подтверждено. На аккаунт наложены санкции."
-	elif status=="CONFIRMED": message="Нарушение подтверждено. Проверка завершена."
-	elif status!="PENDING": message="Доказательств нарушения недостаточно. Санкции не применены."
-	wrapped(ui,panel,message,13,WHITE)
-	wrapped(ui,panel,"Следующая проверка: "+BanCalendar.date_text(int(item["due"])) if status=="PENDING" else "Решение: "+BanCalendar.date_text(int(item.get("closed",0))),12,MUTED)
-	if int(item.get("ban_days",0))>0: wrapped(ui,panel,"Блокировка: %d дней"%int(item["ban_days"]),14,RED,true)
-	panel.add_child(HSeparator.new())
-	var refund := int(item.get("elo_refund",0))
-	panel.add_child(ui._label("Возвращено ELO",13,MUTED,true))
-	panel.add_child(ui._label("+%d" % refund,26,GREEN if refund>0 else MUTED,true))
-
-static func build(ui, parent: Control) -> void:
-	var hero: VBoxContainer=ui._card(parent,"FACEIT Anti-Cheat","ЖАЛОБЫ И ПРОВЕРКИ",0)
-	wrapped(ui,hero,"Центр обращений • проверка игровых событий • возврат ELO",13,ORANGE,true)
-	var expiry := Mod.ban_until(ui.career,"you")
-	if expiry>0: wrapped(ui,hero,"Матчмейкинг недоступен до "+BanCalendar.date_text(expiry),14,RED,true)
-	var columns := HBoxContainer.new()
-	columns.add_theme_constant_override("separation",10)
-	parent.add_child(columns)
-	var left: VBoxContainer=ui._card(columns,"Отправить жалобу","",0)
-	var middle: VBoxContainer=ui._card(columns,"Мои заявки","",0)
-	var right: VBoxContainer=ui._card(columns,"Ответ античита","",0)
-	var matches := Mod.recent_matches(ui.career)
-	var match_picker := OptionButton.new()
-	match_picker.name="AntiCheatMatch"
-	match_picker.clip_text=true
-	match_picker.add_item("Выбери недавний матч")
-	for row in matches:
-		match_picker.add_item("#%d · %s · %s %d" % [int(row["number"]),str(row["map"]),"день",int(row["day"])])
-	left.add_child(ui._label("Матч",12,MUTED,true))
-	left.add_child(match_picker)
-	var players := OptionButton.new()
-	players.name="AntiCheatPlayer"
-	players.clip_text=true
-	left.add_child(ui._label("Игрок",12,MUTED,true))
-	left.add_child(players)
-	var reason := OptionButton.new()
-	reason.name="AntiCheatReason"
-	reason.clip_text=true
-	for key in Mod.REASONS: reason.add_item(reason_text(ui,key))
-	reason.select(3)
-	left.add_child(ui._label("Причина",12,MUTED,true))
-	left.add_child(reason)
-	var notes := TextEdit.new()
-	notes.name="AntiCheatDescription"
-	notes.placeholder_text="Описание (до 500 символов)"
-	notes.custom_minimum_size.y=64
-	notes.wrap_mode=TextEdit.LINE_WRAPPING_BOUNDARY
-	left.add_child(notes)
-	var selection := {"ids":[]}
-	var submit: Button=ui._button("Отправить жалобу",func():
-		if match_picker.selected<=0 or players.selected<0 or reason.selected<0: return
-		var id := str(selection["ids"][players.selected])
-		if ui.match_busy or ui.activity_busy: return
-		if Mod.submit_player(ui.career,id,Mod.REASONS[reason.selected],notes.text,int(matches[match_picker.selected-1]["number"])):
-			ui._save_faceit_social(),true)
-	submit.name="AntiCheatSubmit"
-	submit.disabled=true
-	left.add_child(submit)
-	var refresh_submit := func():
-		submit.disabled=ui.match_busy or ui.activity_busy or players.selected<0 or reason.selected<0 or selection["ids"].is_empty()
-		if not submit.disabled: submit.disabled=not Mod.can_report(ui.career,str(selection["ids"][players.selected]),Mod.REASONS[reason.selected])
-	match_picker.item_selected.connect(func(index: int):
-		players.clear()
-		selection["ids"]=[]
-		if index>0:
-			var row: Dictionary=matches[index-1]
-			for id in row["players"]:
-				selection["ids"].append(id)
-				players.add_item(str(row["players"][id]))
-			if players.item_count>0: players.select(0)
-		refresh_submit.call())
-	players.item_selected.connect(func(_index: int): refresh_submit.call())
-	reason.item_selected.connect(func(_index: int): refresh_submit.call())
-	wrapped(ui,left,"Жалоба доступна в течение 7 игровых дней после матча.",11,MUTED)
-	var cases := Mod.personal_cases(ui.career)
-	var sent := cases.filter(func(item): return bool(item["outgoing"])).size()
-	var confirmed := cases.filter(func(item): return bool(item["outgoing"]) and item["status"] in ["BANNED","CONFIRMED"]).size()
+func build(scene, parent: Control) -> void:
+	ui = scene
+	name = "AntiCheatJournal"
+	D.exact(self)
+	add_theme_constant_override("separation",0)
+	parent.add_child(self)
+	var available := Layout.workspace_size(ui)
+	compact = available.x < 1480
+	row_height = clampi(int((available.y-420)/LIMIT),62,71)
+	cases = Mod.personal_cases(ui.career)
+	var sent := 0
+	var confirmed := 0
 	var points := 0
-	for item in cases: points+=int(item.get("elo_refund",0))
-	left.add_child(HSeparator.new())
-	left.add_child(ui._label("Моя статистика",16,WHITE,true))
-	wrapped(ui,left,"Отправлено: %d · Подтверждено: %d"%[sent,confirmed],13,WHITE)
-	left.add_child(ui._label("Возвращено: +%d ELO"%points,14,GREEN,true))
-	var filter := OptionButton.new()
-	filter.name="AntiCheatFilter"
-	for name in ["Все статусы","На рассмотрении","Подтверждено / бан","Отклонено"]: filter.add_item(name)
-	filter.clip_text=true
-	middle.add_child(filter)
-	var list := ItemList.new()
-	list.name="AntiCheatTickets"
-	list.custom_minimum_size.y=240
-	list.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("v_separation",10)
-	middle.add_child(list)
-	var visible_cases := []
-	var fill := func(index: int):
-		list.clear()
-		visible_cases.clear()
-		for item in cases:
-			var status := str(item["status"])
-			if index==1 and status!="PENDING": continue
-			if index==2 and not status in ["CONFIRMED","BANNED"]: continue
-			if index==3 and status!="INSUFFICIENT": continue
-			visible_cases.append(item)
-			list.add_item("#FC-%06d · %s\n%s · %s" % [int(item["number"]),target_name(ui,item),reason_text(ui,str(item["reason"])),status_text(ui,status)])
-			list.set_item_custom_fg_color(list.item_count-1,AMBER if status=="PENDING" else (GREEN if status in ["CONFIRMED","BANNED"] else MUTED))
-		if visible_cases.is_empty(): detail(ui,right,{})
-		else:
-			list.select(0)
-			detail(ui,right,visible_cases[0])
-	list.item_selected.connect(func(index: int): detail(ui,right,visible_cases[index]))
-	filter.item_selected.connect(fill)
-	fill.call(0)
-	# Never fall through to another account's or the newest case when the
-	# exact ticket has expired from the service's limited personal log.
-	var focus_case:=int(ui.get_meta("mail_case_number",0))
+	for item in cases:
+		var id := str(item.target)
+		item["own"] = id.begins_with("you:")
+		item["nick"] = Accounts.nickname(ui.career) if item.own else str(World.profile(ui.career,id).get("name",id))
+		item["ticket"] = "#FC-%06d" % int(item.number)
+		if item.outgoing:
+			sent += 1
+			if item.status in ["BANNED","CONFIRMED"]: confirmed += 1
+		points += int(item.elo_refund)
+	var margin := S.panel(self,Color.TRANSPARENT,0,16 if compact else 36)
+	var body := S.box(margin,false,0)
+	_header(body,sent,confirmed,points)
+	var expiry := int(Mod.ban_details(ui.career,"you").get("until",0))
+	if expiry>0:
+		S.label(body,"Матчмейкинг недоступен до "+BanCalendar.date_text(expiry),18,Color("ff7972"),true).custom_minimum_size.y = 44
+	var columns := S.box(body,not compact,24)
+	var left := S.panel(columns,S.PANEL,16,1,1,S.EDGE)
+	left.size_flags_horizontal = SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.9
+	_journal(S.box(left,false,0))
+	var right := S.panel(columns,S.PANEL,16,1,1,S.EDGE)
+	right.size_flags_horizontal = SIZE_EXPAND_FILL
+	detail = S.box(right,false,0)
+	detail.name = "AntiCheatDetail"
+	var footer := S.box(body,true,12,74)
+	S.glyph(footer,"info",S.MUTED,18)
+	S.label(footer,"Высокий K/D сам по себе не доказывает нарушение. Возврат ELO происходит автоматически.",16,S.MUTED,false,true).size_flags_horizontal = SIZE_EXPAND_FILL
+	var focus_case := int(ui.get_meta("mail_case_number",0))
 	if ui.has_meta("mail_case_number"): ui.remove_meta("mail_case_number")
-	if focus_case>0:
-		var position:=visible_cases.find_custom(func(row): return int(row.get("number",0))==focus_case)
-		if position>=0:
-			list.select(position)
-			list.ensure_current_is_visible.call_deferred()
-			detail(ui,right,visible_cases[position])
-		else:
-			list.deselect_all()
-			detail(ui,right,{})
-			wrapped(ui,right,"Дело #FC-%06d не найдено в истории этого аккаунта. Данные в письме сохранены."%focus_case,14,AMBER,true)
-	var footer: VBoxContainer=ui._card(parent,"Важно знать","",0)
-	wrapped(ui,footer,"Система не наказывает за высокий K/D. Решения основаны на подтверждённых игровых событиях; возврат рейтинга происходит автоматически.",13,MUTED)
+	_filter(focus_case)
+
+func _header(parent: Control, sent: int, confirmed: int, points: int) -> void:
+	var head := S.box(parent,not compact,14 if compact else 22,138)
+	var title := S.box(head,false,7)
+	title.size_flags_vertical = SIZE_SHRINK_CENTER
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	var line := S.box(title,true,9)
+	S.glyph(line,"shield",S.ORANGE)
+	S.label(line,"FACEIT  ANTI-CHEAT",15,S.ORANGE,true)
+	S.label(title,"Жалобы и проверки",41,S.WHITE,true)
+	var stats := S.box(head,true,24 if compact else 33)
+	stats.size_flags_vertical = SIZE_SHRINK_CENTER
+	for entry in [["send","Отправлено",str(sent)],["shield","Подтверждено",str(confirmed)],["history","Возвращено","+%d ELO"%points]]:
+		if entry[0]!="send": S.panel(stats,S.EDGE).custom_minimum_size.x = 1
+		var cell := S.box(stats,true,14)
+		S.glyph(cell,entry[0],S.MUTED,23)
+		var values := S.box(cell,false,0)
+		S.label(values,entry[1],16,S.MUTED)
+		S.label(values,entry[2],25,S.GREEN if entry[0]=="history" else S.WHITE,true)
+	var add := S.action(stats,"Новая жалоба","plus",_compose,true)
+	add.name = "AntiCheatNew"
+	add.disabled = ui.match_busy or ui.activity_busy or ui.planner_running or Mod.banned(ui.career,"you")
+	if compact: S.panel(parent,Color.TRANSPARENT).custom_minimum_size.y = 20
+
+func _journal(parent: Control) -> void:
+	var bar := S.box(S.panel(parent,Color.TRANSPARENT,0,30),true,14,86)
+	S.label(bar,"Мои заявки",25,S.WHITE,true)
+	var chip := S.panel(bar,S.RAISED,7,10,4,S.EDGE)
+	chip.size_flags_vertical = SIZE_SHRINK_CENTER
+	count_label = S.label(chip,"",16,S.MUTED,true)
+	S.spacer(bar)
+	pick.name = "AntiCheatFilter"
+	for title in ["Все статусы","На рассмотрении","Подтверждено / бан","Отклонено"]: pick.add_item(title)
+	D.field(pick)
+	pick.custom_minimum_size = Vector2(247,46)
+	pick.size_flags_horizontal = SIZE_SHRINK_END
+	pick.size_flags_vertical = SIZE_SHRINK_CENTER
+	pick.add_theme_font_size_override("font_size",17)
+	pick.item_selected.connect(func(_index: int): _filter())
+	bar.add_child(pick)
+	var header := D.frame(52,Color("15171b"),Color.TRANSPARENT,0)
+	parent.add_child(header)
+	for spec in [[26,202,"ЗАЯВКА"],[202,440,"ИГРОК"],[440,655,"ПРИЧИНА"],[655,970,"СТАТУС"]]:
+		D.place(header,D.label(spec[2],14,S.MUTED,true),spec[0],spec[1],0,52,1000)
+	records = S.box(parent,false,0)
+	records.name = "AntiCheatTickets"
+	records.size_flags_vertical = SIZE_EXPAND_FILL
+	records.custom_minimum_size.y = row_height*LIMIT
+	var nav := S.box(S.panel(parent,Color.TRANSPARENT,0,30),true,10,70)
+	pagination = S.label(nav,"",16,S.MUTED)
+	S.spacer(nav)
+	previous = S.action(nav,"","back",_move.bind(-1))
+	previous.tooltip_text = "Предыдущая страница"
+	following = S.action(nav,"","next",_move.bind(1))
+	following.tooltip_text = "Следующая страница"
+
+func apply_search(query: String) -> void:
+	term = query.strip_edges().to_lower()
+	_filter()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo or event.keycode!=KEY_SLASH: return
+	if has_node("AntiCheatDialog") or not is_visible_in_tree() or not ui.faceit_workspace: return
+	var search := ui.faceit_top.find_child("FaceitSearch",true,false) as LineEdit
+	if search and not search.has_focus():
+		search.grab_focus()
+		get_viewport().set_input_as_handled()
+
+func _filter(focus_case: int = 0) -> void:
+	filtered.clear()
+	selected = -1
+	page = 0
+	for item in cases:
+		if not term.is_empty() and not (str(item.nick).to_lower().contains(term) or str(item.ticket).to_lower().contains(term)): continue
+		if pick.selected==1 and item.status!="PENDING": continue
+		if pick.selected==2 and item.status not in ["BANNED","CONFIRMED"]: continue
+		if pick.selected==3 and item.status!="INSUFFICIENT": continue
+		if focus_case>0 and int(item.number)==focus_case:
+			selected = filtered.size()
+			page = floori(float(selected)/LIMIT)
+		filtered.append(item)
+	if focus_case==0 and not filtered.is_empty(): selected = 0
+	count_label.text = str(filtered.size())
+	_render(focus_case)
+
+func _move(delta: int) -> void:
+	page += delta
+	selected = page*LIMIT
+	_render()
+
+func _clear(parent: Control) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
+
+func _render(focus_case: int = 0) -> void:
+	_clear(records)
+	_clear(detail)
+	var first := page*LIMIT
+	var end := mini(first+LIMIT,filtered.size())
+	previous.disabled = first==0
+	following.disabled = end>=filtered.size()
+	pagination.text = "%d–%d из %d"%[first+1,end,filtered.size()] if end>0 else "Нет заявок"
+	if filtered.is_empty():
+		_empty(records,"Пока нет заявок" if cases.is_empty() else "По этому запросу заявок нет")
+	for index in range(first,end): _row(index)
+	if selected>=0: _decision(filtered[selected])
+	elif focus_case>0: _empty(detail,"Дело #FC-%06d не найдено в истории этого аккаунта. Данные в письме сохранены."%focus_case)
+	else: _empty(detail,"Выбери заявку в списке, чтобы увидеть ответ античита.")
+
+func _empty(parent: Control, message: String) -> void:
+	var holder := S.panel(parent,Color.TRANSPARENT,0,38,28)
+	holder.size_flags_vertical = SIZE_EXPAND_FILL
+	var text := S.label(holder,message,19,S.MUTED,false,true)
+	text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+func _avatar(item: Dictionary, side: int) -> TextureRect:
+	return Art.view(Art.account_avatar(ui.career,"you" if item.own else item.target),Vector2(side,side))
+
+func _badge(parent: Control, item: Dictionary) -> Control:
+	var spec: Array = STATUS.get(item.status,STATUS.INSUFFICIENT)
+	var tint: Color = spec[2]
+	var chip := S.panel(parent,Color(tint,0.10),7,11,6)
+	chip.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	chip.size_flags_vertical = SIZE_SHRINK_CENTER
+	var row := S.box(chip,true,8)
+	S.glyph(row,spec[1],tint,17)
+	S.label(row,spec[0],16,tint,true)
+	return chip
+
+func _row(index: int) -> void:
+	var item: Dictionary = filtered[index]
+	var active := selected==index
+	var btn := Button.new()
+	btn.name = "Ticket%d"%int(item.number)
+	btn.custom_minimum_size.y = row_height
+	btn.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	btn.tooltip_text = "%s · %s · %s"%[item.ticket,item.nick,REASONS.get(item.reason,item.reason)]
+	for state in ["normal","pressed","hover"]:
+		var fill := Color("302622") if active else (S.PANEL if state=="normal" else S.RAISED)
+		var skin := D.skin(fill,Color.TRANSPARENT,0)
+		skin.border_width_bottom = 1
+		skin.border_color = Color("292b30")
+		btn.add_theme_stylebox_override(state,skin)
+	btn.add_theme_stylebox_override("focus",D.skin(Color.TRANSPARENT,S.ORANGE,2))
+	records.add_child(btn)
+	if active: D.fill(btn,0,4,0,row_height,S.ORANGE,1000)
+	D.place(btn,D.label(item.ticket,17,S.ORANGE if active else S.MUTED,active),26,200,0,row_height,1000)
+	var player := HBoxContainer.new()
+	player.mouse_filter = MOUSE_FILTER_IGNORE
+	player.add_theme_constant_override("separation",12)
+	D.place(btn,player,202,427,0,row_height,1000)
+	player.add_child(_avatar(item,38))
+	var nick := D.label(item.nick,18,S.WHITE,true)
+	nick.size_flags_horizontal = SIZE_EXPAND_FILL
+	player.add_child(nick)
+	D.place(btn,D.label(REASONS.get(item.reason,item.reason),18,Color("dcdee5")),440,650,0,row_height,1000)
+	var badge := HBoxContainer.new()
+	badge.mouse_filter = MOUSE_FILTER_IGNORE
+	D.place(btn,badge,655,945,0,row_height,1000)
+	_badge(badge,item)
+	var arrow := D.picture(S.icon("next"))
+	arrow.modulate = S.ORANGE if active else S.MUTED
+	D.place(btn,arrow,955,972,0,row_height,1000)
+	btn.pressed.connect(func():
+		if selected==index: return
+		selected = index
+		_render()
+		records.get_child(index%LIMIT).grab_focus())
+
+func _step(parent: Control, key: String, title: String, note: String, tint: Color, last: bool = false) -> void:
+	var line := S.box(parent,true,16)
+	var path := S.box(line,false,1)
+	var circle := S.panel(path,Color(tint,0.14),15,5,5)
+	S.glyph(circle,key,tint,17)
+	if not last:
+		var stem := S.panel(path,Color("43524f"))
+		stem.custom_minimum_size = Vector2(1,46)
+		stem.size_flags_horizontal = SIZE_SHRINK_CENTER
+		stem.size_flags_vertical = SIZE_EXPAND_FILL
+	var labels := S.box(line,false,4)
+	labels.size_flags_horizontal = SIZE_EXPAND_FILL
+	S.label(labels,title,19,S.WHITE,true,true)
+	S.label(labels,note,17,S.MUTED,false,true)
+
+func _decision(item: Dictionary) -> void:
+	var banner := D.frame(176,Color("24252b"),Color.TRANSPARENT,14)
+	banner.clip_contents = true
+	detail.add_child(banner)
+	var image := D.picture(load("res://assets/faceit/ui/reports_shield.svg"))
+	banner.add_child(image)
+	image.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+	image.offset_left = -401
+	image.offset_right = 40
+	var info := S.box(banner,false,10)
+	info.position = Vector2(30,30)
+	S.label(info,"ОТВЕТ АНТИЧИТА",15,S.MUTED,true)
+	S.label(info,item.ticket,33,S.WHITE,true)
+	_badge(info,item)
+	var inner := S.panel(detail,Color.TRANSPARENT,0,30)
+	inner.size_flags_vertical = SIZE_EXPAND_FILL
+	var body := S.box(inner,false,0)
+	var target := S.box(body,true,18,112)
+	target.add_child(_avatar(item,58))
+	var data := S.box(target,false,4)
+	data.size_flags_vertical = SIZE_SHRINK_CENTER
+	data.size_flags_horizontal = SIZE_EXPAND_FILL
+	var nick := D.label(item.nick,23,S.WHITE,true)
+	nick.mouse_filter = MOUSE_FILTER_PASS
+	data.add_child(nick)
+	var context := "Жалоба на вас" if item.own else ("Ваша жалоба" if item.outgoing else "Возврат ELO")
+	if int(item.match)>=0: context = "Матч №%d"%int(item.match)
+	S.label(data,context+"   ·   "+str(REASONS.get(item.reason,item.reason)),17,S.MUTED,false,true)
+	if not str(item.description).is_empty():
+		var note := TextEdit.new()
+		D.field(note)
+		note.editable = false
+		note.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+		note.text = item.description
+		note.custom_minimum_size.y = 84
+		body.add_child(note)
+	S.panel(body,S.EDGE).custom_minimum_size.y = 1
+	var pending: bool = item.status=="PENDING"
+	var tracking := S.box(S.panel(body,Color.TRANSPARENT,0,0,26),false,0)
+	_step(tracking,"check","Заявка принята","День %d"%int(item.opened),S.GREEN)
+	_step(tracking,"clock" if pending else "check","Анализ игровых данных","В процессе" if pending else "Проверка завершена",S.AMBER if pending else S.GREEN)
+	var date := BanCalendar.date_text(int(item.due if pending else item.closed))
+	_step(tracking,"file","Ожидается решение" if pending else "Решение принято",("Следующая проверка · " if pending else "Решение · ")+date,S.MUTED,true)
+	var result := S.panel(body,Color("212329"),10,20,18)
+	var spec: Array = STATUS.get(item.status,STATUS.INSUFFICIENT)
+	S.label(result,spec[3],18,Color("c4c8d1"),false,true)
+	if int(item.ban_days)>0: S.label(body,"Блокировка на %d дн."%int(item.ban_days),18,Color("ff7972"),true)
+	S.spacer(body,true)
+	S.panel(body,Color.TRANSPARENT).custom_minimum_size.y = 18
+	S.panel(body,S.EDGE).custom_minimum_size.y = 1
+	var line := S.box(body,true,12,85)
+	S.glyph(line,"history",S.MUTED)
+	S.label(line,"Возвращено за заявку",18,S.MUTED)
+	S.spacer(line)
+	S.label(line,"—" if pending else "+%d ELO"%int(item.elo_refund),25,S.GREEN if int(item.elo_refund)>0 else S.WHITE,true)
+
+func _compose() -> void:
+	preload("res://scripts/faceit_ui/report_dialog.gd").open(ui,self,REASONS)

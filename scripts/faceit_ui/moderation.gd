@@ -116,4 +116,4 @@ static func report_panel(ui, parent: Control, id: String) -> void:
 				card.add_child(ui._label(("+%d ELO возвращено" if ui.ui_language=="ru" else "+%d ELO refunded") % int(item["elo_refund"]), 13, GREEN, true))
 
 static func moderation_center(ui, parent: Control) -> void:
-	preload("res://scripts/faceit_reports_ui.gd").build(ui,parent)
+	preload("res://scripts/faceit_reports_ui.gd").new().build(ui,parent)

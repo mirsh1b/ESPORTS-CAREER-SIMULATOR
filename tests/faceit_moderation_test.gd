@@ -95,7 +95,9 @@ func _initialize() -> void:
 	Mod.state(c)["bans"]["you"] = day + 10
 	assert(World.make_lobby(c, [], "MIRAGE", 42).is_empty())
 	assert(not Calendar.reason(c, "FACEIT").is_empty())
+	c["pro_career"]["balance"] = Accounts.REGISTRATION_FEE
 	assert(Accounts.create(c, "Mod_Test_Alt"))
+	assert(c["pro_career"]["balance"] == 0)
 	assert(Mod.banned(c, "you"))
 	var restored: Dictionary = JSON.parse_string(JSON.stringify(c))
 	assert(Mod.banned(restored, "you"))
@@ -124,7 +126,9 @@ func _initialize() -> void:
 	assert(Mod._submit(refund,"you:main",target,"CHEATING",1))
 	assert(Mod._submit(refund,"npc_0001",target,"CHEATING",2))
 	assert(Mod._submit(refund,"npc_0002",target,"CHEATING",2))
+	refund["pro_career"]["balance"] = Accounts.REGISTRATION_FEE
 	assert(Accounts.create(refund,"Refund_Alt"))
+	assert(refund["pro_career"]["balance"] == 0)
 	var alt_elo := int(refund["elo"])
 	# Persist pending claims and then review on another account.
 	refund = JSON.parse_string(JSON.stringify(refund))

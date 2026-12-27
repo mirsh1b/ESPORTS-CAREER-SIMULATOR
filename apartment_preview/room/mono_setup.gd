@@ -41,7 +41,7 @@ static func _mat(d) -> void:
 	var p:=Vector3(-.005,.7569,.494)
 	d.shade(p-U*.0014,.934,.428,.52)
 	d.box(p,Vector3(.900,.0037,.400),"rubber",Color("c6c6ca"),.0018)
-	d.panel(p+U*.00192,R*.897,F*.397,"mono_weave",SNOW,Rect2(0,0,3.6,1.6))
+	d.panel(p+U*.00192,R*.897,F*.397,"mono_weave",Color("fafaff"),Rect2(0,0,2.25,1.0))
 	# Continuous roll around all four radiused corners.
 	var seam:=PackedVector3Array()
 	for i in 4:
@@ -51,7 +51,7 @@ static func _mat(d) -> void:
 			var a:=angle+PI*j/16.
 			seam.append(c+.009*Vector3(cos(a),0,sin(a)))
 	seam.append(seam[0])
-	d.tube(seam,.00084,"starter_thread",Color("b1b1b6"),6)
+	d.tube(seam,.00114,"starter_thread",Color("9899a4"),8)
 	_mark(d,p+Vector3(.408,.00235,.171),.014,BLACK)
 
 static func _mark(d,p:Vector3,r:float,tint:Color) -> void:
@@ -99,6 +99,14 @@ static func _panels(d) -> void:
 	d.ring(puck+U*.01,U,.038,.0009,"metal",EDGE,32,6)
 	d._moving_begin("Rocker")
 	d.cylinder(puck+U*.016,puck+U*.020,.034,"rubber",Color("323338"),36)
+	d.ring(puck+U*.0201,U,.030,.00068,"mono_led",SNOW,42,6)
+	# A broken circle and stem stay on the moving cap when pressed.
+	var arc:=PackedVector3Array()
+	for i in 25:
+		var a:=lerpf(.58,TAU-.58,i/24.)
+		arc.append(puck+Vector3(.007*sin(a),.0202,-.007*cos(a)))
+	d.tube(arc,.00072,"mono_led",SNOW,6)
+	d.tube([puck+Vector3(0,.0202,-.009),puck+Vector3(0,.0202,0)],.00075,"mono_led",SNOW,6)
 	d._moving_end()
 	d.shade(puck-U*.0044,.102,.10,.65,true)
 	var spot:=SpotLight3D.new()
@@ -148,23 +156,32 @@ static func _speaker(d,x:float,turn:float) -> void:
 	d.box(U*.207,Vector3(.175,.342,.21),"case_powder",Color("313239"),.007)
 	d.box(Vector3(0,.208,.105),Vector3(.168,.337,.009),"mono_satin",BLACK,.004)
 	var cone:=Vector3(0,.137,.111)
-	d.cylinder(cone,cone+F*.004,.077,"metal",EDGE,48)
-	d.ring(cone+F*.004,F,.075,.001,"rubber",DARK,42,6)
-	d.lathe(cone,[Vector2(.07,.004),Vector2(.067,.009),Vector2(.064,.011),Vector2(.06,.009),Vector2(.055,.006),Vector2(.026,.001),Vector2(0,.002)],"speaker_cone",Color("44454b"),48,d._ring_basis(F))
-	d.ellipsoid(cone+F*.002,Vector3(.027,.027,.009),"rubber",BLACK,26,12)
+	# Keep the entire diaphragm in front of the mounting plate.
+	var axes:Basis=d._ring_basis(F)
+	d.cylinder(cone,cone+F*.001,.077,"metal",EDGE,48)
+	d.ring(cone+F*.002,F,.075,.0014,"rubber",DARK,48,7)
+	d.lathe(cone,[Vector2(.069,.001),Vector2(.068,.010),Vector2(.064,.014),
+		Vector2(.061,.013),Vector2(.058,.010)],"rubber",Color("292930"),48,axes)
+	d.lathe(cone,[Vector2(.058,.010),Vector2(.051,.007),Vector2(.036,.003),
+		Vector2(.019,.0018)],"speaker_cone",Color("38383f"),48,axes)
+	d.ring(cone+F*.010,F,.057,.0008,"metal",EDGE,48,6)
+	d.ellipsoid(cone+F*.002,Vector3(.023,.023,.009),"rubber",BLACK,32,14)
 	var tweeter:=cone+U*.152
 	d.box(tweeter,Vector3(.098,.115,.011),"plastic",Color("47474e"),.004)
-	d.ring(tweeter+F*.005,F,.024,.004,"rubber",BLACK,30)
+	d.ring(tweeter+F*.006,F,.031,.001,"metal",EDGE,36)
+	d.ring(tweeter+F*.006,F,.024,.004,"rubber",BLACK,36)
 	d.ellipsoid(tweeter+F*.005,Vector3(.016,.016,.01),"metal",BLACK,24,12)
 	for side:float in [-1.,1.]:
 		d.box(tweeter+R*.065*side,Vector3(.014,.093,.009),"rubber",DARK,.002)
 		for h:float in [-1.,1.]:
 			var screw:=tweeter+R*.038*side+U*.046*h
-			d.cylinder(screw+F*.004,screw+F*.005,.0026,"metal",BLACK,12)
+			d.cylinder(screw+F*.0055,screw+F*.0065,.0029,"metal",DARK,12)
+			d.panel(screw+F*.0066,R*.003,-U*.00065,"metal",EDGE)
 	for i in 8:
 		var a:=i*TAU/8.
-		var q:=cone+Vector3(cos(a)*.072,sin(a)*.072,.004)
+		var q:=cone+Vector3(cos(a)*.072,sin(a)*.072,.001)
 		d.cylinder(q,q+F*.001,.0026,"metal",DARK,10)
+	d.cylinder(Vector3(.069,.018,.109),Vector3(.069,.018,.110),.0015,"tournament_light",Color("85a4ba"),12)
 	for i in 3:
 		d.panel(Vector3((i-1)*.005,.018,.1092),R*.0028,-U*.008-R*.003,"metal",SNOW)
 	d.pop()
@@ -223,10 +240,13 @@ static func _layout(rows:Array) -> Array:
 
 static func keyboard(d,rows:Array) -> void:
 	var c:=Vector3(-.0626,0,.0146)
-	d.shade(Vector3(-.0976,.7591,.5426),.345,.146,.65)
+	d.shade(Vector3(-.0976,.7591,.5426),.374,.169,.71)
+	d.shade(Vector3(-.0976,.7592,.545),.342,.133,.66)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(c,Vector3(.316,.016,.112),"case_powder",BLACK,.004)
 	d.box(c+U*.008,Vector3(.307,.002,.104),"rubber",DARK,.001)
+	# One powered diffuser behind all 68 keycaps, including the moving WASD keys.
+	d.panel(c+U*.0091,R*.299,F*.096,"tournament_light",Color("53768b"))
 	d.box(c+F*.056,Vector3(.303,.001,.001),"metal",EDGE)
 	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
 	for row:Array in _layout(rows):
@@ -235,16 +255,18 @@ static func keyboard(d,rows:Array) -> void:
 		if not key.is_empty():d._moving_begin(key)
 		var w:float=.0187*row[2]-.0016
 		var p:=Vector3(row[0]*.0187,.0147,row[1]*.0192)
-		var blue:bool=(row[0]==-10.85 and row[1]==-1.24) or row[2]==2.25
+		var blue:bool=(row[0]==-10.85 and row[1]==-1.24) or (row[0]>0 and row[2]==2.25)
 		var paint:=Color("7caec9") if blue else (Color("36373d") if row[8] else BLACK)
 		d.box(p,Vector3(w,.0105,.0175),"plastic",paint,.0018)
 		var uv:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
 		d.panel(p+U*.00532,R*(w-.003),F*.0145,"keytops_dark",Color("aff3ff") if blue else Color.WHITE,uv)
 		if not key.is_empty():d._moving_end()
-	d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"lcd_led",SNOW)
+	d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"tournament_light",Color("8acfee"))
 	d.pop()
 
 static func mouse(d) -> void:
+	# Close the gap between the shell and the rubber base at the heel.
+	d.ellipsoid(Vector3(0,.007,.048),Vector3(.007,.0069,.0051),"rubber",BLACK,16,8)
 	for z:float in [-.013,.003]:
 		d.box(Vector3(-.029,.021,z),Vector3(.003,.004,.014),"plastic",EDGE,.0013)
 	var p:Vector3=d._mouse_point(0.,.019)

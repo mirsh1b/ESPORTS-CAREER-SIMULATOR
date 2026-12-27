@@ -156,11 +156,17 @@ func get_surface(id: String) -> StandardMaterial3D:
 			n = "case_powder_detail"
 			satin = "case_powder_satin"
 			m.normal_scale = .65
-		"mono_wall","mono_satin","mono_weave":
+		"mono_wall","mono_satin":
 			m.roughness=.53 if id=="mono_satin" else .89
 			m.metallic_specular=.19
-			n="chair_twill_detail" if id=="mono_weave" else "abs_detail"
-			m.normal_scale=.36 if id=="mono_weave" else .13
+			n="abs_detail"
+			m.normal_scale=.13
+		"mono_weave":
+			m.albedo_texture=_image("chair_twill")
+			m.roughness=.94
+			m.metallic_specular=.10
+			n="chair_twill_detail"
+			m.normal_scale=.52
 		"mono_led":
 			m.emission_enabled=true
 			m.emission=Color("f6f7ff")

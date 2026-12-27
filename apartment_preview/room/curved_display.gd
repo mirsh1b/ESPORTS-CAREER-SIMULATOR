@@ -56,6 +56,9 @@ func screen(d) -> void:
 		d.collider("CurvedLCD",center+Vector3(s*size.x*.25,0,.009),Vector3(size.x*.5,.36,.065))
 	d.box(_curve(size.x*.5-.020)-U*(size.y*.5+.008)+F*.003,Vector3(.01,.001,.002),"lcd_led",Color("36a2ff"))
 	if mono:
+		for i in [-1,0,1]:
+			var mark:=center+Vector3(i*.005,-size.y*.5-.0045,.0031)
+			d.panel(mark,R*.0027,-U*.0048-R*.002,"metal",Color("b6bac1"))
 		var hub:=Vector3(center.x,.789,.122)
 		d.box(hub+U*.13,Vector3(.052,.274,.047),"metal",BLACK,.007)
 		for side:float in [-1.,1.]:

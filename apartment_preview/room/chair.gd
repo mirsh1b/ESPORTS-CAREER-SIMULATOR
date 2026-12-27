@@ -9,6 +9,8 @@ const SHELL := Color("353734")
 const CLOTH := Color("506475")
 const THREAD := Color("938e79")
 
+var _travel:=SLIDE
+var _mono:=false
 var _swivel: Node3D
 var _foam: Node3D
 var _wheels: Array[Node3D] = []
@@ -18,6 +20,9 @@ const SLIDE := Vector3(.120,0,.018)
 const BASE := Vector3(1.03,0,1.075)
 
 func populate() -> void:
+	var level:=int(Setup.read(root).get("chair",0))
+	_mono=level==2
+	if _mono:_travel=Vector3(.20,0,-.39)
 	_spider()
 	_flush("RunningGear")
 	_swivel = Node3D.new()
@@ -25,7 +30,6 @@ func populate() -> void:
 	root.add_child(_swivel)
 	var undercarriage := root
 	root = _swivel
-	var level:=int(Setup.read(root).get("chair",0))
 	if level>0:
 		SportSeat.new().build(self,level)
 	else:
@@ -40,11 +44,11 @@ func populate() -> void:
 
 func pose(weight: float) -> void:
 	var free := 1.0-clampf(weight,0,1)
-	root.position = BASE + SLIDE*free
+	root.position = BASE + _travel*free
 	root.rotation.y = PI*.5
 	# The seat swivels independently while the five-legged base rolls straight.
 	# Its foam and short pneumatic column take up 8 mm as weight settles.
-	_swivel.rotation.y = .197*free
+	_swivel.rotation.y = (1.64 if _mono else .197)*free
 	_swivel.position.y = .008*smoothstep(.24,1.0,free)
 	# Upholstery settles 3.8 mm while the rigid seat frame and its
 	# collision/interaction anchors retain their original D positions.
@@ -52,7 +56,7 @@ func pose(weight: float) -> void:
 	var collapse := .076*smoothstep(.17,.95,1.-free)
 	_foam.scale.y = 1.-collapse
 	_foam.position.y = .4109*collapse
-	var angle := SLIDE.length()*free/ROLL_R
+	var angle := _travel.length()*free/ROLL_R
 	for i in _wheels.size():
 		var wheel := _wheels[i]
 		var at := _wheel_origins[i]
@@ -61,7 +65,7 @@ func pose(weight: float) -> void:
 func _caster(index: int,leg_yaw: float) -> void:
 	# Positive local Z follows the sliding direction. Each axle remains under
 	# its own fork, even while the seat turns toward the standing position.
-	var motion_direction := atan2(-SLIDE.z,SLIDE.x)
+	var motion_direction := atan2(-_travel.z,_travel.x)
 	push(Vector3(0,0,.26),Basis(UP,motion_direction-leg_yaw))
 	box(Vector3(0,.052,.007),Vector3(.023,.014,.044),"plastic",DARK,.004)
 	shade(Vector3(0,.00178,.015),.084,.078,.50,true)

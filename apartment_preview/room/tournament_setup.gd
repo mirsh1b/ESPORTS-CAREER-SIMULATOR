@@ -11,63 +11,6 @@ const DARK:=Color("0c0c14")
 const LIT:="tournament_light"
 const BLUE:=Color("36a2ff")
 const RED:=Color("ff2d78")
-const SIZE:=Vector2(.793,.346)
-const P:=Vector3(-.034,1.083,.174)
-const SAG:=.047
-const BROWSER_W:=SIZE.y*16./9.
-const STEPS:=48
-
-static func _curve(x:float) -> Vector3:
-	return P+R*x+F*(SAG*pow(2.*x/SIZE.x,2.))
-
-static func cursor(uv:Vector2) -> Vector3:
-	var x:float=(clampf(uv.x,.03,.94)-.5)*BROWSER_W
-	var y:float=(.5-clampf(uv.y,.04,.94))*SIZE.y
-	# The moving part is translated in the room frame, after desk rotation.
-	return Vector3((_curve(x)-P).z+.001,y,-x)
-
-static func _strip(d,material:String,width:float,offset:float) -> void:
-	for i in STEPS:
-		var u:=float(i)/STEPS
-		var a:=_curve((u-.5)*width)
-		var b:=_curve((u+1./STEPS-.5)*width)
-		d.panel((a+b)*.5+F*offset,b-a,-U*SIZE.y,material,Color.WHITE,Rect2(u,0,1./STEPS,1))
-
-static func screen(d) -> void:
-	# A constant arc across the bezel, wallpaper, boot logo and live LCD.
-	for i in STEPS:
-		var a:=_curve((float(i)/STEPS-.5)*SIZE.x)
-		var b:=_curve((float(i+1)/STEPS-.5)*SIZE.x)
-		var mid:=(a+b)*.5
-		d.push(mid,Basis(U,-atan2(b.z-a.z,b.x-a.x)))
-		d.box(-F*.011,Vector3(a.distance_to(b)+.0006,SIZE.y+.019,.020),"plastic",BLACK)
-		for s:float in [-1.,1.]:
-			d.box(U*s*(SIZE.y*.5+.0045),Vector3(a.distance_to(b)+.0005,.009,.006),"metal",DARK)
-		d.pop()
-	for s:float in [-1.,1.]:
-		var edge:=_curve(s*SIZE.x*.5)
-		d.box(edge+Vector3(s*.0045,0,-.008),Vector3(.010,SIZE.y+.019,.023),"metal",DARK,.002)
-		d.collider("CurvedLCD",P+Vector3(s*SIZE.x*.25,0,.009),Vector3(SIZE.x*.5,.36,.065))
-	d.box(_curve(.376)-U*.181+F*.003,Vector3(.01,.001,.002),"lcd_led",BLUE)
-	d.box(Vector3(-.004,.771,.101),Vector3(.172,.017,.106),"metal",STEEL,.007)
-	d.cylinder(Vector3(0,.777,.094),Vector3(0,1.108,.094),.015,"metal",BLACK,26)
-	d.box(P-F*.050,Vector3(.18,.115,.063),"plastic",BLACK,.010)
-	_strip(d,"lcd_black",SIZE.x,.0001)
-	for layer in [["Firmware","post"],["Starting","start"],["Desktop","display"],["Wallpaper","tournament_sunset"]]:
-		d._moving_begin(layer[0])
-		var w:=SIZE.x if layer[0]=="Wallpaper" else (BROWSER_W if layer[0]=="Desktop" else SIZE.y*1.25)
-		_strip(d,layer[1],w,.00075)
-		d._moving_end()
-	d._moving_begin("Meter")
-	for i in 5:d.panel(P+Vector3((i-2)*.004,-.03,.0011),R*.003,-U*.002,"meter_ink",Color.WHITE)
-	d._moving_end()
-	d._moving_begin("Cursor")
-	for i in 13:
-		var w:=mini(i+1,10) if i<10 else 3
-		d.panel(P+Vector3(.00028*w,-i*.00055,.0017),R*.00055*w,-U*.00058,"cursor",Color.WHITE)
-	d._moving_end()
-	d.set_pointer_uv(Vector2(.65,.44))
-
 static func desk(d) -> void:
 	var top:=Vector3(0,.739,.348)
 	d.box(top,Vector3(1.74,.032,.696),"case_powder",BLACK,.004)

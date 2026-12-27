@@ -1,0 +1,254 @@
+extends RefCounted
+## T2. Dimensions in desk space. Keep the keyboard switches, mouse and
+## physical light switch under the existing first-person hand targets.
+const R:=Vector3.RIGHT
+const U:=Vector3.UP
+const F:=Vector3.BACK
+const BLACK:=Color("292a30")
+const EDGE:=Color("474850")
+const DARK:=Color("0e0f14")
+const SNOW:=Color("eff0f3")
+
+static func desk(d) -> void:
+	var top:=Vector3(0,.742,.353)
+	var size:=Vector3(1.69,.026,.706)
+	d.box(top,size,"mono_satin",SNOW,.003)
+	d.collider("MonoDesk",top,size)
+	d.box(top-U*.015,Vector3(1.674,.006,.693),"metal",BLACK,.002)
+	for side:float in [-1.,1.]:
+		var x:=side*.775
+		for z in [.044,.653]:
+			var p:=Vector3(x,.362,z)
+			d.box(p,Vector3(.04,.724,.04),"case_powder",BLACK,.002)
+			d.box(p-U*.354,Vector3(.043,.016,.043),"rubber",DARK,.002)
+			d.collider("MonoLeg",p,Vector3(.04,.724,.04))
+			d.shade(Vector3(x,.002,z),.14,.14,.56,true)
+		d.box(Vector3(x,.702,.35),Vector3(.04,.046,.64),"metal",BLACK,.002)
+	d.box(Vector3(0,.69,.059),Vector3(1.536,.075,.05),"metal",BLACK,.003)
+	if not d.top_case:
+		d.box(Vector3(.566,.05,.334),Vector3(.25,.029,.525),"case_powder",BLACK,.004)
+		d.collider("PCCradle",Vector3(.566,.05,.334),Vector3(.25,.029,.525))
+	else:
+		d.shade(Vector3(.597,.75552,.47),.342,.464,.66)
+	d.shade(Vector3(0,.002,.354),1.81,.94,.46)
+	# Neutral backing for the panels, mounted to the desk, independent of the flat.
+	d.box(Vector3(0,1.497,.006),Vector3(1.686,1.544,.014),"mono_wall",Color("bebec2"),.005)
+	d.box(Vector3(0,.723,.013),Vector3(1.655,.02,.026),"metal",EDGE,.004)
+	_mat(d)
+	for i in 192:d.rng.randf()
+
+static func _mat(d) -> void:
+	var p:=Vector3(-.005,.7569,.494)
+	d.shade(p-U*.0014,.934,.428,.52)
+	d.box(p,Vector3(.900,.0037,.400),"rubber",Color("c6c6ca"),.0018)
+	d.panel(p+U*.00192,R*.897,F*.397,"mono_weave",SNOW,Rect2(0,0,3.6,1.6))
+	# Continuous roll around all four radiused corners.
+	var seam:=PackedVector3Array()
+	for i in 4:
+		var angle:=i*PI*.5
+		var c:=p+Vector3(signf(cos(angle+.7))*.438,.0019,signf(sin(angle+.7))*.188)
+		for j in 9:
+			var a:=angle+PI*j/16.
+			seam.append(c+.009*Vector3(cos(a),0,sin(a)))
+	seam.append(seam[0])
+	d.tube(seam,.00084,"starter_thread",Color("b1b1b6"),6)
+	_mark(d,p+Vector3(.408,.00235,.171),.014,BLACK)
+
+static func _mark(d,p:Vector3,r:float,tint:Color) -> void:
+	d.ring(p,U,r*.63,r*.15,"rubber",tint,32,8)
+	var stem:=p-R*r*1.14
+	d.box(stem,Vector3(r*.29,.00038,r*1.46),"rubber",tint,.00012)
+	d.cylinder(stem-F*r*1.13,stem-F*r*1.13+U*.00032,r*.19,"rubber",tint,14)
+
+static func _tile(d,p:Vector3,up:bool) -> void:
+	# Two nested clockwise faces leave a narrow metal lip around each diffuser.
+	var a:=Vector3(-.10,0,0)
+	var b:=Vector3(.10,0,0)
+	var tip:=U*.173205*(1. if up else -1.)
+	var vertices:=[a,tip,b] if up else [b,tip,a]
+	var mid:=tip/3.
+	for lit:bool in [false,true]:
+		var batch=d._batch("mono_led" if lit else "mono_satin")
+		var index:int=batch.points.size()
+		for v:Vector3 in vertices:
+			var q:=p+v.lerp(mid,.034 if lit else .005)+F*(.002 if lit else 0.)
+			batch.add(d._place*q,d._place.basis*F,d._place.basis*R,Vector2.ZERO,SNOW)
+		batch.tri(index,index+1,index+2)
+	for i in 3:
+		# Opaque corner caps at the panel junctions.
+		var v:Vector3=vertices[i]
+		var w:Vector3=vertices[(i+1)%3]
+		d.panel(p+(v+w)*.5-F*.006,w-v,F*.012,"mono_satin",Color("bcbcc2"))
+		var cap=d._batch("mono_satin")
+		var k:int=cap.points.size()
+		for q:Vector3 in [v,v.lerp(w,.082),v.lerp(vertices[(i+2)%3],.082)]:
+			cap.add(d._place*(p+q+F*.0025),d._place.basis*F,d._place.basis*R,Vector2.ZERO,Color("d4d4d6"))
+		cap.tri(k,k+1,k+2)
+
+static func _panels(d) -> void:
+	var base:=Vector3(-.045,1.561,.03)
+	for i in [-1,0,1]:_tile(d,base+R*i*.20,true)
+	for s:float in [-1.,1.]:
+		var peak:=base+R*s*.10+U*.173205
+		_tile(d,peak,true)
+		_tile(d,peak,false)
+		_tile(d,base+R*s*.20,false)
+	d.tube([base+R*.2-U*.17-F*.012,Vector3(.155,.759,.018)],.0016,"rubber",Color("a6a6ae"))
+	var puck:=Vector3(-.565,.76,.216)
+	d.cylinder(puck-U*.005,puck+U*.016,.038,"case_powder",BLACK,40)
+	d.ring(puck+U*.01,U,.038,.0009,"metal",EDGE,32,6)
+	d._moving_begin("Rocker")
+	d.cylinder(puck+U*.016,puck+U*.020,.034,"rubber",Color("323338"),36)
+	d._moving_end()
+	d.shade(puck-U*.0044,.102,.10,.65,true)
+	var spot:=SpotLight3D.new()
+	d.root.add_child(spot)
+	d.desk_light=spot
+	var pos:Vector3=d._place*Vector3(-.04,1.775,.195)
+	spot.transform=Transform3D(Basis.looking_at(d._place*Vector3(0,.76,.46)-pos,U),pos)
+	spot.spot_angle=62.
+	spot.spot_range=2.1
+	spot.light_color=Color("f7f8ff")
+	spot.light_energy=.78
+	spot.light_specular=.28
+	spot.light_size=.155
+	spot.shadow_enabled=true
+	spot.shadow_blur=1.9
+	var bounce:=OmniLight3D.new()
+	d.desk_bounce=bounce
+	d.root.add_child(bounce)
+	bounce.position=d._place*Vector3(-.045,1.68,.255)
+	bounce.light_color=Color("f4f6ff")
+	bounce.light_energy=.29
+	bounce.omni_range=1.24
+	bounce.light_specular=.08
+	var fill:=OmniLight3D.new()
+	fill.position=d._place*Vector3(-.23,1.26,.94)-bounce.position
+	fill.omni_range=1.54
+	fill.light_specular=.015
+	fill.light_energy=.45
+	fill.light_size=.085
+	fill.light_color=Color("f7f8ff")
+	bounce.add_child(fill)
+	# Cool bounce from the white surface keeps the dark bolsters legible at night.
+	var reflected:=OmniLight3D.new()
+	reflected.position=d._place*Vector3(.32,1.21,.86)-bounce.position
+	reflected.light_color=Color("e1e9ff")
+	reflected.light_energy=.46
+	reflected.omni_range=1.48
+	reflected.light_specular=.04
+	reflected.light_size=.07
+	bounce.add_child(reflected)
+	d.set_lamp(true)
+
+static func _speaker(d,x:float,turn:float) -> void:
+	d.push(Vector3(x,.755,.148),Basis(U,turn))
+	d.shade(U*.0006,.229,.285,.74)
+	d.box(U*.018,Vector3(.183,.036,.218),"rubber",BLACK,.004)
+	d.box(U*.207,Vector3(.175,.342,.21),"case_powder",Color("313239"),.007)
+	d.box(Vector3(0,.208,.105),Vector3(.168,.337,.009),"mono_satin",BLACK,.004)
+	var cone:=Vector3(0,.137,.111)
+	d.cylinder(cone,cone+F*.004,.077,"metal",EDGE,48)
+	d.ring(cone+F*.004,F,.075,.001,"rubber",DARK,42,6)
+	d.lathe(cone,[Vector2(.07,.004),Vector2(.067,.009),Vector2(.064,.011),Vector2(.06,.009),Vector2(.055,.006),Vector2(.026,.001),Vector2(0,.002)],"speaker_cone",Color("44454b"),48,d._ring_basis(F))
+	d.ellipsoid(cone+F*.002,Vector3(.027,.027,.009),"rubber",BLACK,26,12)
+	var tweeter:=cone+U*.152
+	d.box(tweeter,Vector3(.098,.115,.011),"plastic",Color("47474e"),.004)
+	d.ring(tweeter+F*.005,F,.024,.004,"rubber",BLACK,30)
+	d.ellipsoid(tweeter+F*.005,Vector3(.016,.016,.01),"metal",BLACK,24,12)
+	for side:float in [-1.,1.]:
+		d.box(tweeter+R*.065*side,Vector3(.014,.093,.009),"rubber",DARK,.002)
+		for h:float in [-1.,1.]:
+			var screw:=tweeter+R*.038*side+U*.046*h
+			d.cylinder(screw+F*.004,screw+F*.005,.0026,"metal",BLACK,12)
+	for i in 8:
+		var a:=i*TAU/8.
+		var q:=cone+Vector3(cos(a)*.072,sin(a)*.072,.004)
+		d.cylinder(q,q+F*.001,.0026,"metal",DARK,10)
+	for i in 3:
+		d.panel(Vector3((i-1)*.005,.018,.1092),R*.0028,-U*.008-R*.003,"metal",SNOW)
+	d.pop()
+
+static func accessories(d) -> void:
+	_panels(d)
+	if d.gear.has("secondary") or d.gear.get("monitor")==3:
+		# Keep the portrait arm and the wider T3 bezel clear.
+		for x:float in [-.159,.145]:
+			d.box(Vector3(x,.79,.217),Vector3(.18,.059,.071),"rubber",BLACK,.008)
+			for s:float in [-1.,1.]:
+				var c:=Vector3(x+.053*s,.79,.253)
+				d.cylinder(c,c+F*.004,.023,"speaker_cone",EDGE,24)
+				d.ring(c+F*.004,F,.021,.002,"rubber",DARK,24,6)
+		return
+	_speaker(d,-.715,.10)
+	_speaker(d,.362 if d.gear.get("monitor")==2 else .411,-.16)
+	var dock:=Vector3(.193,.766,.209)
+	d.box(dock,Vector3(.101,.021,.082),"rubber",BLACK,.004)
+	d.shade(dock-U*.0104,.15,.13,.43)
+	for s:float in [-1.,1.]:
+		d.push(dock+Vector3(.03*s,.036,0),Basis(F,-s*.59))
+		d.box(Vector3.ZERO,Vector3(.012,.077,.055),"plastic",BLACK,.006)
+		d.ellipsoid(-R*.009*s,Vector3(.01,.033,.024),"rubber",EDGE,20,10)
+		d.pop()
+
+# Reuse the printed key atlas. Preserve switch centres for the left hand and
+# pack the nav column and arrow cluster into the 16-unit 65% footprint.
+static func _layout(rows:Array) -> Array:
+	var keys:=[]
+	for row:Array in rows:
+		var x:float=row[0]
+		var y:float=row[1]
+		if y< -2. or x>3.65:continue
+		var copy:=row.duplicate()
+		if y==1.76 and x>2.:
+			copy[0]=1.775
+			copy[2]=1.75
+		if y==2.76 and x> -1.:
+			if x>2.:continue
+			copy[0]=-.85+roundf((x+.725)/1.25)
+			copy[2]=1.
+		keys.append(copy)
+	# Source atlas key followed by destination on the compact plate.
+	for extra in [[4.5,-1.24,4.15,-1.24],[5.5,-1.24,4.15,-.24],[6.5,-1.24,4.15,.76],[6.5,-.24,4.15,1.76],
+			[5.5,1.76,3.15,1.76],[4.5,2.76,2.15,2.76],[5.5,2.76,3.15,2.76],[6.5,2.76,4.15,2.76]]:
+		for row:Array in rows:
+			if row[0]!=extra[0] or row[1]!=extra[1]:continue
+			var copy:=row.duplicate()
+			copy[0]=extra[2]
+			copy[1]=extra[3]
+			keys.append(copy)
+			break
+	assert(keys.size()==68)
+	return keys
+
+static func keyboard(d,rows:Array) -> void:
+	var c:=Vector3(-.0626,0,.0146)
+	d.shade(Vector3(-.0976,.7591,.5426),.345,.146,.65)
+	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
+	d.box(c,Vector3(.316,.016,.112),"case_powder",BLACK,.004)
+	d.box(c+U*.008,Vector3(.307,.002,.104),"rubber",DARK,.001)
+	d.box(c+F*.056,Vector3(.303,.001,.001),"metal",EDGE)
+	var switches:={"W":Vector2(-8.35,-.24),"A":Vector2(-9.10,.76),"S":Vector2(-8.10,.76),"D":Vector2(-7.10,.76)}
+	for row:Array in _layout(rows):
+		var coord:=Vector2(row[0],row[1])
+		var key:String=switches.find_key(coord) if coord in switches.values() else ""
+		if not key.is_empty():d._moving_begin(key)
+		var w:float=.0187*row[2]-.0016
+		var p:=Vector3(row[0]*.0187,.0147,row[1]*.0192)
+		var blue:bool=(row[0]==-10.85 and row[1]==-1.24) or row[2]==2.25
+		var paint:=Color("7caec9") if blue else (Color("36373d") if row[8] else BLACK)
+		d.box(p,Vector3(w,.0105,.0175),"plastic",paint,.0018)
+		var uv:=Rect2(row[4]/2048.,row[5]/640.,row[6]/2048.,row[7]/640.)
+		d.panel(p+U*.00532,R*(w-.003),F*.0145,"keytops_dark",Color("aff3ff") if blue else Color.WHITE,uv)
+		if not key.is_empty():d._moving_end()
+	d.box(c+Vector3(.132,.008,.053),Vector3(.01,.001,.001),"lcd_led",SNOW)
+	d.pop()
+
+static func mouse(d) -> void:
+	for z:float in [-.013,.003]:
+		d.box(Vector3(-.029,.021,z),Vector3(.003,.004,.014),"plastic",EDGE,.0013)
+	var p:Vector3=d._mouse_point(0.,.019)
+	var slope:Vector3=d._mouse_point(0.,.021)-p
+	d.push(p+U*.00045,Basis(R,-atan2(slope.y,slope.z)))
+	_mark(d,Vector3.ZERO,.004,Color("87878c"))
+	d.pop()

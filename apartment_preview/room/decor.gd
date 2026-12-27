@@ -9,8 +9,19 @@ const CABLE := Color("c2bc9f")
 
 func populate() -> void:
 	push(Vector3(0,0,1.075),Basis(UP,PI*.5))
-	_wall_shelf()
-	_desktop_notes()
+	# The desk-mounted light wall occupies the old shelf and pinboard.
+	if preload("res://apartment_preview/room/setup_art.gd").read(root).get("desk")==2:
+		# Continue the mounting panel into the corner, behind the existing outlet.
+		panel(Vector3(.015,1.31,.0012),RIGHT*2.114,-UP*2.49,"mono_wall",Color("bebec2"))
+		pop()
+		push(Vector3(0,0,.0012))
+		panel(Vector3(.53,1.31,0),RIGHT*1.06,-UP*2.49,"mono_wall",Color("bebec2"))
+		var blackout:=mats.get_surface("drape")
+		blackout.albedo_texture=null
+		blackout.albedo_color=Color("696970")
+	else:
+		_wall_shelf()
+		_desktop_notes()
 	pop()
 	push(Vector3(0,0,2.526),Basis(UP,PI*.5))
 	_poster()

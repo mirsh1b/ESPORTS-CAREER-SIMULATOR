@@ -4,8 +4,8 @@ const Store=preload("res://scripts/pc_store.gd")
 const Kit=preload("res://scripts/career_home_kit.gd")
 const Housing=preload("res://scripts/housing.gd")
 const VIOLET:=Color("b89bff")
-const COLORS:=[Kit.MUTED,Color("94c5ff"),Kit.ACCENT,VIOLET]
-const FILLS:=[Kit.RAISED,Color("172942"),Color("113039"),Color("282440")]
+const COLORS:=[Kit.MUTED,Color("94c5ff"),Color("e5edf8"),Kit.ACCENT,VIOLET]
+const FILLS:=[Kit.RAISED,Color("172942"),Color("253041"),Color("113039"),Color("282440")]
 
 var game:Control
 var content:=BoxContainer.new()
@@ -21,7 +21,7 @@ var preview_tabs:=HBoxContainer.new()
 var categories:=HBoxContainer.new()
 var confirmation:=ConfirmationDialog.new()
 var parts:=false
-var preview:=3
+var preview:=2
 var pending:Dictionary={}
 var signature:Array=[]
 var refresh_in:=0.
@@ -54,8 +54,8 @@ func _ready() -> void:
 	left.add_child(picture)
 	left.add_child(preview_tabs)
 	preview_tabs.add_theme_constant_override("separation",9)
-	for t in range(1,4):
-		_tab(preview_tabs,Store.TIERS[t],_preview.bind(t))
+	for t in range(1,Store.MAX_TIER+1):
+		_tab(preview_tabs,"Т%d · %s"%[t,Store.TIERS[t]],_preview.bind(t))
 	caption=_text(left,"",24,Kit.INK,true)
 	var actions:=_row(left)
 	_tab(actions,"",_buy_package)
@@ -85,7 +85,7 @@ func _ready() -> void:
 	_category(false)
 
 func _layout() -> void:
-	content.vertical=size.x<1660
+	content.vertical=size.x<1830
 	picture.custom_minimum_size.y=290 if content.vertical else 370
 
 func _panel(parent:Control,fill:Color,padding:int) -> VBoxContainer:
@@ -145,8 +145,7 @@ func _preview(t:int) -> void:
 	_update_caption(Store.equipment(game.career))
 
 func _update_caption(gear:Dictionary) -> void:
-	var total:=0
-	package_cost=Store.price(gear,Store.PACKAGES[preview],preview) if Store.PACKAGES.has(preview) else 0
+	package_cost=Store.price(gear,Store.PACKAGES[preview],preview)
 	package_button.visible=package_cost>0
 	package_button.text="Купить комплект Т%d"%preview
 	package_button.disabled=package_cost>Housing.balance(game.career)
@@ -154,11 +153,7 @@ func _update_caption(gear:Dictionary) -> void:
 	secondary_button.visible=gear.has("secondary")
 	secondary_button.text="Вернуть второй экран" if game.career.get("secondary_stored",false) else "Убрать второй экран"
 	package_button.get_parent().visible=package_button.visible or secondary_button.visible
-	if Store.PACKAGES.has(preview):
-		caption.text=Store.TIERS[preview]+"  ·  1 монитор  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
-	else:
-		for id in Store.DEVICES:total+=Store.price(gear,id,preview)
-		caption.text="Весь сетап до ур. %d   ·   %s"%[preview,_money(total) if total>0 else "Уже собран"]
+	caption.text=Store.TIERS[preview]+"  ·  1 монитор  ·  "+(_money(package_cost) if package_cost>0 else "Собрано")
 
 func _buy_package() -> void:
 	if package_cost>0:_ask(Store.PACKAGES[preview],preview,package_cost)
@@ -200,14 +195,14 @@ func _refresh(message:="") -> void:
 		rows.remove_child(child)
 		child.queue_free()
 	var headings:=_row(rows)
-	_text(headings,"УСТРОЙСТВО",16,Kit.FAINT,true).custom_minimum_size.x=248
-	for t in range(1,4):
+	_text(headings,"УСТРОЙСТВО",16,Kit.FAINT,true).custom_minimum_size.x=202
+	for t in range(1,Store.MAX_TIER+1):
 		_text(headings,"%02d   /   %s"%[t,Store.TIERS[t].to_upper()],17,COLORS[t],true,HORIZONTAL_ALIGNMENT_CENTER).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	for id in (Store.PARTS if parts else Store.DEVICES):
 		var line:=_row(rows)
 		var title:=VBoxContainer.new()
 		title.alignment=BoxContainer.ALIGNMENT_CENTER
-		title.custom_minimum_size.x=248
+		title.custom_minimum_size.x=202
 		line.add_child(title)
 		var current:=Store.level(gear,id)
 		_text(title,Store.PRODUCTS[id][0],20,Kit.INK,true)
@@ -216,7 +211,7 @@ func _refresh(message:="") -> void:
 		elif id=="secondary" and game.career.get("secondary_stored",false):detail+=" · убран"
 		if id=="pc" and Store.has_pc(gear) and current==0:detail="Своя сборка"
 		_text(title,detail,16,COLORS[current])
-		for t in range(1,4):_offer(line,gear,id,t,wallet)
+		for t in range(1,Store.MAX_TIER+1):_offer(line,gear,id,t,wallet)
 	var tip:="Нажми F6, чтобы увидеть изменения в квартире." if game.has_node("ApartmentLayer") else "Оборудование появится в режиме «С квартирами»."
 	status.text=(message+"  " if not message.is_empty() else "")+tip
 
@@ -242,7 +237,10 @@ func _offer(line:Control,gear:Dictionary,id:String,t:int,wallet:int) -> void:
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var spec:String=Store.PRODUCTS[id][2][t-1]
 	button.tooltip_text="Не хватает "+_money(price-wallet) if price>wallet else spec
-	_text(stack,spec,17,Kit.MUTED if button.disabled else Kit.INK,false,HORIZONTAL_ALIGNMENT_CENTER)
+	var description:=_text(stack,spec,17,Kit.MUTED if button.disabled else Kit.INK,false,HORIZONTAL_ALIGNMENT_CENTER)
+	description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	if t==2 and id=="keyboard":button.tooltip_text+="\nIO Type 68 Magnetic Pro Wireless · магнитные переключатели"
+	if t==2 and id=="desk":button.tooltip_text+="\nСветовые панели, стереоколонки и белый коврик IO 90 × 40 см"
 	var tag:="Установлено" if installed else ("Пройдено" if t<current else _money(price))
 	if installed and id=="secondary" and game.career.get("secondary_stored",false):tag="Куплено"
 	_text(stack,tag,21,Kit.FAINT if button.disabled and not installed else COLORS[t],true,HORIZONTAL_ALIGNMENT_CENTER)
@@ -258,7 +256,7 @@ func _ask(id:String,t:int,quote:int) -> void:
 		return
 	pending={"id":id,"tier":t,"price":quote,"day":c.day}
 	if Store.PACKAGES.get(t)==id:
-		var furniture:="Тёмный стол, кресло GL HF" if t==1 else "Стол с панелями, кресло"
+		var furniture:String=["","Тёмный стол, кресло GL HF","Белый стол с ковриком IO XL, чёрно-белое кресло","Стол с панелями, кресло","Карбоновый стол, кресло с 4D-подлокотниками"][t]
 		confirmation.dialog_text="Собрать «%s» за %s? Останется %s.\n%s, ПК, монитор, клавиатура и мышь.\nБолее мощные устройства останутся на месте. Второй экран покупается отдельно."%[Store.TIERS[t],_money(quote),_money(Housing.balance(c)-quote),furniture]
 	else:
 		confirmation.dialog_text="%s · %s · %s\nКупить за %s? Останется %s."%[Store.PRODUCTS[id][0],Store.TIERS[t],Store.PRODUCTS[id][2][t-1],_money(quote),_money(Housing.balance(c)-quote)]

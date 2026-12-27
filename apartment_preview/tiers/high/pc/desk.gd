@@ -228,17 +228,19 @@ func _wires() -> void:
 	var landing := Vector3(.291,.756,.088)
 	cylinder(landing,landing+UP*.0025,.020,"pc_alloy",COOL_GREY,22)
 	ring(landing+UP*.002,UP,.019,.0014,"rubber",CORD,24,7)
-	_moving_begin("MouseCord")
-	tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
-		.00175,"pc_braid",CORD,7,5)
-	_moving_end()
-	tube([Vector3(.319,.761,.430),Vector3(.345,.757,.375),Vector3(.379,.757,.288),Vector3(.343,.758,.160),landing],
-		.00175,"pc_braid",CORD,7,6)
-	tube([Vector3(.112,.773,.452),Vector3(.097,.758,.411),Vector3(.139,.757,.366),Vector3(.220,.757,.297),
-		Vector3(.222,.759,.204),Vector3(.239,.760,.142),landing],.0021,"pc_braid",CORD,7,5)
+	if gear.get("mouse")!=2:
+		_moving_begin("MouseCord")
+		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
+			.00175,"pc_braid",CORD,7,5)
+		_moving_end()
+		tube([Vector3(.319,.761,.430),Vector3(.345,.757,.375),Vector3(.379,.757,.288),Vector3(.343,.758,.160),landing],
+			.00175,"pc_braid",CORD,7,6)
+	if gear.get("keyboard")!=2:
+		tube([Vector3(.112,.773,.452),Vector3(.097,.758,.411),Vector3(.139,.757,.366),Vector3(.220,.757,.297),
+			Vector3(.222,.759,.204),Vector3(.239,.760,.142),landing],.0021,"pc_braid",CORD,7,5)
 	for i in 3:
 		var x := -.050+i*.038
-		var inset:=.038 if gear.get("monitor")==2 else 0.
+		var inset:=.038 if gear.get("monitor")==3 else 0.
 		tube([Vector3(x,.944,.186-inset),Vector3(x,.934,.174-inset),Vector3(x,.895,.151-inset*.5),Vector3(x,.832,.117),
 			Vector3(x+.067,.785,.089),Vector3(x+.134,.759,.071),landing],.0027,"pc_braid",CORD,8,6)
 	for i in 3:

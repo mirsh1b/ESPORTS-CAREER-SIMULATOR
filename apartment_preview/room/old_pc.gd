@@ -29,7 +29,8 @@ func fit(host: Node3D, desk: Desk) -> void:
 	_room = host
 	_desk = desk
 	_parts = desk.moving_parts
-	boot_rate=1.+.21*desk.gear.get("ssd",0)+.09*desk.gear.get("cpu",0)
+	const SPEED:=[0.,1.,1.5,2.,3.]
+	boot_rate=1.+.21*SPEED[desk.gear.get("ssd",0)]+.09*SPEED[desk.gear.get("cpu",0)]
 	for id in POWER_LEDS+["display","post","start","meter_ink"]:
 		_leds[id] = _desk.mats.get_surface(id)
 	_off()

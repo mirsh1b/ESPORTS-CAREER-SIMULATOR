@@ -4,6 +4,7 @@ extends "res://apartment_preview/room/kit.gd"
 ## A 17-inch, 5:4 LCD, veneered chipboard, mismatched second-hand PC parts.
 const Upgrades=preload("res://apartment_preview/room/setup_art.gd")
 var gear:Dictionary={}
+var curved:Upgrades.Curved
 const Tower:=preload("res://apartment_preview/tiers/high/pc/tower.gd")
 var tower:Tower
 var top_case:=false
@@ -77,12 +78,12 @@ func set_mouse_shift(offset: Vector3) -> void:
 	var span := LEAD_PLUG-LEAD_ANCHOR
 	var coeff := span/span.length_squared()
 	var flex := Basis(RIGHT+motion*coeff.x,UP+motion*coeff.y,FRONT+motion*coeff.z)
-	moving_parts["MouseCord"].transform = Transform3D(flex,LEAD_ANCHOR-flex*LEAD_ANCHOR)
+	if moving_parts.has("MouseCord"):moving_parts["MouseCord"].transform = Transform3D(flex,LEAD_ANCHOR-flex*LEAD_ANCHOR)
 	set_pointer_uv(Vector2(.65-motion.z*21.6,.44+motion.x*17.9))
 
 func set_pointer_uv(uv:Vector2) -> void:
-	if gear.get("monitor")==2 and moving_parts.has("Cursor"):
-		moving_parts.Cursor.position=Upgrades.Tournament.cursor(uv)
+	if curved and moving_parts.has("Cursor"):
+		moving_parts.Cursor.position=curved.cursor(uv)
 		return
 	if gear.has("monitor") and moving_parts.has("Cursor"):
 		var extent:=monitor_size()
@@ -112,7 +113,7 @@ func _fit_display() -> void:
 		_cursor()
 
 func _fit_accessories() -> void:
-	var tournament:bool=gear.get("desk")==2
+	var tournament:bool=gear.get("desk")==3
 	if tournament and not gear.has("secondary"):
 		Upgrades.Tournament.accessories(self)
 		return
@@ -120,6 +121,9 @@ func _fit_accessories() -> void:
 		var half_width:=.276
 		if gear.has("monitor"):half_width=monitor_size().x*.5
 		Upgrades.Mount.secondary(self,gear.secondary,half_width)
+	if gear.get("desk")==2:
+		Upgrades.Mono.accessories(self)
+		return
 	if gear.has("secondary") or gear.get("monitor",0)>=2:
 		Upgrades.Mount.accessories(self)
 	else:
@@ -631,7 +635,7 @@ func _mouse_skin(left: bool, shell: Color) -> void:
 	drape(edge_strip,13,"plastic",shell.darkened(.19))
 
 func _mouse() -> void:
-	if gear.get("desk")!=2:
+	if gear.get("desk") not in [2,3]:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
 		if gear.get("desk")!=1:
 			panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
@@ -640,7 +644,7 @@ func _mouse() -> void:
 	var dark := Color("4a473f")
 	var shell := Color("d2c7af")
 	if gear.has("mouse"):
-		shell=[Color.WHITE,Color("22232a"),Color("262637"),Color("e7ebff")][gear.mouse]
+		shell=[Color.WHITE,Color("22232a"),Color("22242a"),Color("262637"),Color("e7ebff")][gear.mouse]
 	var mould := PackedVector3Array()
 	for j in 29:
 		var z := lerpf(-.0525,.053,.5-.5*cos(PI*j/28.))
@@ -665,7 +669,7 @@ func _mouse() -> void:
 		var a := PI*i/10
 		cylinder(Vector3(-.0038,.026+sin(a)*.008,-.026+cos(a)*.008),
 			Vector3(.0038,.026+sin(a)*.008,-.026+cos(a)*.008),.00036,"rubber",Color("766e5f"),5)
-	cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
+	if gear.get("mouse")!=2:cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
 	shade(Vector3(0,.00048,0),.087,.129,.45,true)
 	_moving_end()
 	_moving_begin("LeftClick")
@@ -808,6 +812,7 @@ func set_lamp(on: bool) -> void:
 		return
 	desk_light.visible = on
 	desk_bounce.visible = on
+	if gear.get("desk")==2:mats.get_surface("mono_led").emission_energy_multiplier=2.1 if on else 0.
 	mats.get_surface("bulb").emission_energy_multiplier = 2.4 if on else 0.0
 	mats.get_surface("lamp_lining").emission_energy_multiplier = .42 if on else 0.0
 	# A latching push switch sinks to its second stable position when toggled.
@@ -1008,17 +1013,19 @@ func _wires() -> void:
 	cylinder(grommet,grommet+UP*.0034,.025,"rubber",Color("393938"),18)
 	ring(grommet+UP*.003,UP,.024,.002,"plastic",Color("494743"),24,7)
 	# Cables keep a small clearance above the varnish before falling through the grommet.
-	_moving_begin("MouseCord")
-	tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
-		.00175,"rubber",Color("655f56"),7,4)
-	_moving_end()
-	tube([Vector3(.319,.761,.430),Vector3(.346,.758,.377),
-		Vector3(.395,.758,.357),Vector3(.385,.758,.275),Vector3(.411,.766,.176),
-		Vector3(.412,.783,.096),grommet],.00175,"rubber",Color("655f56"),6,5)
-	tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
-		Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
-		Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
-	if not top_case and gear.get("desk") not in [1,2]:
+	if gear.get("mouse")!=2:
+		_moving_begin("MouseCord")
+		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
+			.00175,"rubber",Color("655f56"),7,4)
+		_moving_end()
+		tube([Vector3(.319,.761,.430),Vector3(.346,.758,.377),
+			Vector3(.395,.758,.357),Vector3(.385,.758,.275),Vector3(.411,.766,.176),
+			Vector3(.412,.783,.096),grommet],.00175,"rubber",Color("655f56"),6,5)
+	if gear.get("keyboard")!=2:
+		tube([Vector3(.112,.773,.452),Vector3(.115,.759,.416),Vector3(.124,.758,.368),
+			Vector3(.262,.758,.328),Vector3(.337,.763,.296),Vector3(.385,.764,.205),
+			Vector3(.386,.773,.109),grommet],.0021,"rubber",Color("6d665d"),6,4)
+	if not top_case and gear.get("desk") not in [1,2,3]:
 		var headset_lead := PackedVector3Array([Vector3(.438,.512+TABLE-.47,.532),Vector3(.438,.762,.564),Vector3(.478,.757,.598),
 			Vector3(.56,.757,.633),Vector3(.668,.757,.568),Vector3(.69,.757,.449),
 			Vector3(.67,.757,.29),Vector3(.552,.757,.262),Vector3(.503,.758,.32),
@@ -1041,11 +1048,12 @@ func _wires() -> void:
 		tube([strain,Vector3(x,.891,.097),Vector3(x,.858,.087),Vector3(x+.071,.795,.057),
 			Vector3(.194,.762,.048+i*.017),Vector3(.311,.758,.059+i*.013),
 			Vector3(.37,.765,.068),grommet],.0032,"rubber",WIRE,7,5)
-	tube([Vector3(-.598,.769,.092),Vector3(-.532,.758,.064),Vector3(-.359,.758,.044),
-		Vector3(.069,.759,.034),Vector3(.338,.759,.023),grommet],.0024,"rubber",WIRE,6,4)
-	for x in [-.303,.303]:
-		tube([Vector3(x,.788,.12),Vector3(x-.023,.758,.094),Vector3(x*.66,.758,.052),
-			Vector3(.222,.758,.021),Vector3(.354,.764,.054),grommet],.0017,"rubber",WIRE,6,4)
+	if gear.get("desk")!=2:
+		tube([Vector3(-.598,.769,.092),Vector3(-.532,.758,.064),Vector3(-.359,.758,.044),
+			Vector3(.069,.759,.034),Vector3(.338,.759,.023),grommet],.0024,"rubber",WIRE,6,4)
+		for x in [-.303,.303]:
+			tube([Vector3(x,.788,.12),Vector3(x-.023,.758,.094),Vector3(x*.66,.758,.052),
+				Vector3(.222,.758,.021),Vector3(.354,.764,.054),grommet],.0017,"rubber",WIRE,6,4)
 	# The runs continuing through the guides are skinned to the actual case.
 	for i in [1,2]:
 		var z:float=[.0,.542,.486][i]

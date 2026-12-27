@@ -292,14 +292,16 @@ func _wires() -> void:
 	var g:=Vector3(.414,.757,.058)
 	ring(g,UP,.020,.00264,"rubber",CHAR,26,8)
 	cylinder(g-UP*.003,g+UP*.0014,.0203,"middle_ink",CHAR,24)
-	_moving_begin("MouseCord")
-	tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
-		.00175,"rubber",DARK,7,4)
-	_moving_end()
-	tube([Vector3(.319,.761,.430),Vector3(.355,.760,.376),Vector3(.388,.761,.276),
-		Vector3(.374,.761,.167),Vector3(.409,.762,.108),g],.00175,"rubber",DARK,8,5)
-	tube([Vector3(.112,.773,.452),Vector3(.113,.761,.368),Vector3(.213,.759,.232),
-		Vector3(.371,.761,.121),g],.00211,"rubber",CHAR,8,6)
+	if gear.get("mouse")!=2:
+		_moving_begin("MouseCord")
+		tube([Vector3(.309,.771,.475),Vector3(.311,.765,.455),Vector3(.319,.761,.430)],
+			.00175,"rubber",DARK,7,4)
+		_moving_end()
+		tube([Vector3(.319,.761,.430),Vector3(.355,.760,.376),Vector3(.388,.761,.276),
+			Vector3(.374,.761,.167),Vector3(.409,.762,.108),g],.00175,"rubber",DARK,8,5)
+	if gear.get("keyboard")!=2:
+		tube([Vector3(.112,.773,.452),Vector3(.113,.761,.368),Vector3(.213,.759,.232),
+			Vector3(.371,.761,.121),g],.00211,"rubber",CHAR,8,6)
 	tube([g-UP*.036,Vector3(.402,.623,.037),Vector3(.38,.518,.026),
 		Vector3(.506,.327,.024),Vector3(.561,.121,.043)],.00328,"rubber",DARK,8,7)
 	box(Vector3(.257,.024,.180),Vector3(.238,.038,.057),"middle_abs",Color("a8a695"),.0043)
@@ -346,7 +348,7 @@ func _keyboard() -> void:
 
 
 func _mouse() -> void:
-	if gear.get("desk")!=2:
+	if gear.get("desk") not in [2,3]:
 		box(Vector3(.308,.757,.529),Vector3(.228,.0036,.203),"rubber",Color("33302d"),.0016)
 		if gear.get("desk")!=1:
 			panel(Vector3(.308,.75892,.529),RIGHT*.2275,FRONT*.2025,"print",WHITE,_decal(2,2,764,636))
@@ -355,7 +357,7 @@ func _mouse() -> void:
 	var dark := Color("454a46")
 	var shell := Color("7b8379")
 	if gear.has("mouse"):
-		shell=[Color.WHITE,Color("22232a"),Color("262637"),Color("e7ebff")][gear.mouse]
+		shell=[Color.WHITE,Color("22232a"),Color("22242a"),Color("262637"),Color("e7ebff")][gear.mouse]
 	var mould := PackedVector3Array()
 	for j in 29:
 		var z := lerpf(-.0525,.053,.5-.5*cos(PI*j/28.))
@@ -380,7 +382,7 @@ func _mouse() -> void:
 		var a := PI*i/10
 		cylinder(Vector3(-.0038,.026+sin(a)*.008,-.026+cos(a)*.008),
 			Vector3(.0038,.026+sin(a)*.008,-.026+cos(a)*.008),.00036,"rubber",Color("766e5f"),5)
-	cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
+	if gear.get("mouse")!=2:cylinder(Vector3(0,.011,-.049),Vector3(0,.011,-.056),.0032,"rubber",dark,10,.0022)
 	shade(Vector3(0,.00048,0),.087,.129,.45,true)
 	_moving_end()
 	_moving_begin("LeftClick")

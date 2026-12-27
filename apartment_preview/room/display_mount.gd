@@ -5,11 +5,11 @@ const F:=Vector3.BACK
 const FRAME:=Color("171e2b")
 const ALLOY:=Color("616976")
 const RUBBER:=Color("222738")
-const SIDE_HEIGHT:=[0.,.464,.527,.598]
+const SIDE_HEIGHT:=[0.,.464,.487,.527,.598]
 const STARTER_DEPTH:=.303
 
 static func bezel(lv:int) -> float:
-	return .014 if lv==1 else .0075-.0015*lv
+	return .014 if lv==1 else .009-.0015*lv
 
 static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
 	var edge:=bezel(lv)
@@ -24,7 +24,7 @@ static func chassis(d,p:Vector3,w:float,h:float,lv:int) -> void:
 	d.box(p+Vector3(w*.46,-h*.5-.004,.0043),Vector3(.006,.0014,.0007),"lcd_led",Color("97ecff"))
 	d.panel(p-F*.0002,R*w,-U*h,"lcd_black",FRAME)
 	d.collider("Monitor",p-F*.010,Vector3(w+edge*2.,h+edge*2.,.021) if lv==1 else Vector3(w+.008,h+.012,.021))
-	if lv==3:
+	if lv==4:
 		for s:float in [-1.,1.]:
 			d.push(p+Vector3(s*w*.205,0,-.039),Basis(F,s*.23))
 			d.box(Vector3.ZERO,Vector3(.007,h*.41,.004),"setup_rgb",Color.WHITE,.001)
@@ -56,7 +56,7 @@ static func primary(d,p:Vector3,size:Vector2,lv:int) -> void:
 	var light:=OmniLight3D.new()
 	light.position=d._place*(p-F*.16)
 	light.light_color=Color("467eff") if lv==1 else Color("50d3ff")
-	light.light_energy=1.5 if lv==3 else .65
+	light.light_energy=1.5 if lv==4 else .65
 	light.omni_range=.94
 	light.light_specular=.05
 	d.root.add_child(light)
@@ -82,6 +82,11 @@ static func secondary(d,lv:int,half_width:float) -> void:
 	var gap:=bezel(1)+bezel(lv)*turn.x.x+.006 if starter else .018
 	var y:=maxf(1.104,.857+h*.5+bezel(lv)) if starter else 1.104
 	var center:=Vector3(-half_width-gap,y,STARTER_DEPTH if starter else .255)-turn.x*w*.5
+	if d.gear.get("monitor")==2:
+		var curve:=preload("res://apartment_preview/room/curved_display.gd")
+		center.x+=curve.MONO_P.x
+		center.z+=curve.MONO_P.z+.023-.255
+		center.y=maxf(center.y,.858+h*.5+bezel(lv))
 	var mount:=center-turn.z*.077
 	var base:=Vector3(-.368,.768,.047)
 	var elbow:=Vector3(-.539,1.043,.125)

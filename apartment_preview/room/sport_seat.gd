@@ -5,6 +5,7 @@ const SIDE:=Vector3.RIGHT
 const REAR:=Vector3.BACK
 const TRIM:=Color("262a33")
 const PIPING:=Color("656d79")
+const IVORY:=Color("ececf0")
 const GOLD:=Color("ffbf16")
 const COLS:=64
 const ROWS:=72
@@ -15,9 +16,9 @@ var height:float
 
 func build(d,lv:int) -> void:
 	level=lv
-	tone=[Color.WHITE,Color("34333a"),Color("292632"),Color("d4d8de")][lv]
-	fabric="starter_leather" if lv==1 else "seat_nappa"
-	height=[0.,.702,.728,.824][lv]
+	tone=[Color.WHITE,Color("34333a"),Color("222328"),Color("292632"),Color("d4d8de")][lv]
+	fabric="starter_leather" if lv in [1,2] else "seat_nappa"
+	height=[0.,.702,.778,.728,.824][lv]
 	_cushion(d)
 	_back(d)
 	_mechanism(d)
@@ -41,7 +42,7 @@ func _cushion(d) -> void:
 			var y:=.461+.033*wing+.005*b*b-.022*pow(maxf(absf(a),absf(b)),12.)
 			y-=.003*exp(-pow((absf(a)-.65)*36.,2.))
 			points.append(Vector3(a*.226*(1.-.084*pow(b,8.)),y,b*.217*(1.-.077*pow(a,8.))))
-			colors.append(tone.darkened(.18).lerp(GOLD if level==1 else tone,wing))
+			colors.append(tone.darkened(.18).lerp(IVORY if level==2 else (GOLD if level==1 else tone),wing))
 	d.drape(points,41,fabric,tone,Rect2(0,0,1.3,1.3),false,colors)
 	var edge:=PackedVector3Array()
 	for i in 41:edge.append(points[i])
@@ -72,7 +73,7 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 	var waist:=exp(-pow((t-.415)*6.,2.))
 	var width:=.213-.029*waist+.046*shoulder-.071*smoothstep(.71,.91,t)
 	width-=.016*pow(1.-t,12.)+.03*pow(t,24.)
-	if level!=2 and j>=41 and j<=59:
+	if level!=3 and j>=41 and j<=59:
 		var v:=clampf((j-45.)/10.,0.,1.)
 		var blend:=smoothstep(41.,45.,j)*(1.-smoothstep(55.,59.,j))
 		var half_port:=.104+.091*sqrt(maxf(0.,1.-pow(2.*v-1.,2.)))
@@ -80,12 +81,12 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 		if level==1:
 			half_port*=1.08-.68*v
 			center=.399-.166*v
-		var outer:=.5625 if level==1 else .6875
+		var outer:=.5625 if level in [1,2] else .6875
 		var b:=remap(a,0.,.3125,0.,center-half_port)
 		if a>.3125:b=remap(a,.3125,outer,center-half_port,center+half_port)
 		if a>outer:
 			# Pin the outer seam while the apertures taper towards the headrest.
-			var edge:=.75 if level==1 else 1.
+			var edge:=.75 if level in [1,2] else 1.
 			b=remap(a,outer,edge,center+half_port,edge) if a<edge else a
 		a=lerpf(a,b,blend)
 	var lumbar:=exp(-pow((t-.233)*6.,2.))
@@ -103,6 +104,7 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 		var loft:=(.009*bolster-.0042*join+tension)*roll*(1.-smoothstep(.66,.78,t))
 		z+=loft if back else -loft
 		y-=.035*pow(a,2.4)*smoothstep(.83,1.,t)
+	if level==2:y-=.038*pow(a,2.4)*smoothstep(.83,1.,t)
 	if not back:
 		z-=.019*smoothstep(.56,.94,a)*roll
 		z+=.0023*exp(-pow((a-.59)*40.,2.))*roll
@@ -111,9 +113,9 @@ func _skin(i:float,j:float,back:bool) -> Vector3:
 
 func _back(d) -> void:
 	var holes:Array[Rect2i]=[]
-	if level==1:holes=[Rect2i(14,45,8,10),Rect2i(42,45,8,10)]
-	if level==3:holes=[Rect2i(10,45,12,10),Rect2i(42,45,12,10)]
-	var piping:=GOLD if level==1 else TRIM
+	if level in [1,2]:holes=[Rect2i(14,45,8,10),Rect2i(42,45,8,10)]
+	if level==4:holes=[Rect2i(10,45,12,10),Rect2i(42,45,12,10)]
+	var piping:=IVORY if level==2 else (GOLD if level==1 else TRIM)
 	for back:bool in [false,true]:
 		var points:=PackedVector3Array()
 		var colors:=PackedColorArray()
@@ -121,7 +123,7 @@ func _back(d) -> void:
 			for i in COLS+1:
 				var u:=absf(i/32.-1.)
 				var row:=float(j)
-				if level==1 and u>.75:
+				if level in [1,2] and u>.75:
 					row+=3.5*smoothstep(.75,1.,u)*smoothstep(42.,53.,row)*(1.-smoothstep(53.,64.,row))
 				if level==1 and back:
 					# Skew the rows along the stripe so its edges stay straight between stitches.
@@ -135,9 +137,12 @@ func _back(d) -> void:
 					var wing:=u>=.78 and j<53
 					var stripe:=back and j>=11 and j<23
 					if wing or stripe:leather=GOLD
+				if level==2:
+					if u>=.78 and j<53 and u<.98:leather=IVORY
+					if not back and u<.59:leather=Color("303037")
 				colors.append(leather.darkened(shade))
 		d.drape(points,COLS+1,fabric,tone,Rect2(0,0,1.5,2.7),false,colors,holes)
-		if level==1:
+		if level in [1,2]:
 			_starter_seams(d,points,back)
 			continue
 		for i in [3,61] if back else [3,13,51,61]:
@@ -146,7 +151,7 @@ func _back(d) -> void:
 				if not back and i in [13,51] and j>=43:break
 				seam.append(_skin(i,j,back)+REAR*(.00045 if back else -.00045))
 			d.tube(seam,.0011,fabric,tone.darkened(.32),6)
-			if level==3:
+			if level==4:
 				for k in range(1,seam.size()-1):
 					d.cylinder(seam[k],seam[k].lerp(seam[k+1],.54),.00042,fabric,Color("edece6"),4)
 	for i in [0,COLS]:
@@ -185,13 +190,42 @@ func _back(d) -> void:
 			d.drape(shell,loop.size(),"rubber",GOLD,Rect2(0,0,1,.25),true,tint)
 		else:d.drape(tunnel,loop.size(),fabric,piping,Rect2(0,0,1,.25),true)
 	if level==1:_monogram(d)
-	if level>=2:
+	if level==2:_mono_pillows(d)
+	if level>=3:
 		d.box(Vector3(0,.427+height*.885,.222),Vector3(.226,.107,.068),fabric,tone,.032)
 		d.box(Vector3(0,.427+height*.86,.329),Vector3(.077,.024,.004),"rubber",TRIM,.0019)
 		for i in 3:
 			d.push(Vector3(-.011+i*.011,.427+height*.86,.332),Basis(REAR,-.38))
 			d.box(Vector3.ZERO,Vector3(.006,.013,.001),"metal",Color("d2cfc8"))
 			d.pop()
+
+func _mono_pillows(d) -> void:
+	# Two independent bolsters with side returns and elastic head straps.
+	for s:float in [-1.,1.]:
+		d.tube([Vector3(s*.088,1.085,.225),Vector3(s*.129,1.091,.244),
+			Vector3(s*.126,1.096,.298),Vector3(s*.073,1.10,.31)],.009,"rubber",TRIM,9,5)
+	for j in [25,31,37]:
+		var dart:=PackedVector3Array()
+		for i in range(15,50):
+			dart.append(_skin(i,j-absf(i-32.)*.15,false)-REAR*.0012)
+		d.tube(dart,.0011,fabric,Color("14151b"),6)
+	for head:bool in [true,false]:
+		var y:=1.089 if head else .605
+		var z:=.205 if head else .139
+		var w:=.222 if head else .293
+		d.push(Vector3(0,y,z),Basis(SIDE,-.09))
+		d.box(Vector3.ZERO,Vector3(w,.107,.081),fabric,tone,.038)
+		for s:float in [-1.,1.]:
+			var seam:=PackedVector3Array()
+			for i in 33:
+				var a:=TAU*i/32.
+				seam.append(Vector3(s*(w*.5-.026),.051*sin(a),.039*cos(a)))
+			d.tube(seam,.00135,fabric,IVORY,7)
+		for i in 3:
+			d.push(Vector3((i-1)*.012,0,-.041),Basis(REAR,.37))
+			d.box(Vector3.ZERO,Vector3(.006,.018,.001),"starter_thread",IVORY)
+			d.pop()
+		d.pop()
 
 # Follow the actual displaced vertices so the saddle stitch stays on the upholstery.
 func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
@@ -208,8 +242,8 @@ func _starter_seams(d,points:PackedVector3Array,back:bool) -> void:
 			join.append(points[k].lerp(points[k-COLS-1],.5)+lift)
 		d.tube(join,.0021,fabric,Color("241d1c"),8)
 		for j in thread.size()-1:
-			d.cylinder(thread[j],thread[j].lerp(thread[j+1],.58),.00055,"starter_thread",Color("bb7e2a"),5)
-	if back:
+			d.cylinder(thread[j],thread[j].lerp(thread[j+1],.58),.00055,"starter_thread",Color("bb7e2a") if level==1 else Color("8c909b"),5)
+	if back and level==1:
 		for row in [11,23]:
 			var seam:=PackedVector3Array()
 			for i in range(8,57):
@@ -260,5 +294,5 @@ func _mechanism(d) -> void:
 			d.box(Vector3(x+s*.02,.566,.056),Vector3(.015,.037,.008),"plastic",TRIM,.003)
 			for i in 4:
 				d.box(Vector3(x+s*.02,.557+i*.006,.061),Vector3(.012,.002,.001),"rubber",PIPING)
-		if level==3:
+		if level==4:
 			d.box(Vector3(x+s*.023,.573,.04),Vector3(.013,.052,.025),"metal",PIPING,.005)

@@ -166,6 +166,8 @@ func _finish_menu_boot() -> void:
 			_apply_boot_display()
 			_open_slot(_latest_home_slot)
 			return
+	if _latest_home_slot>0 and DisplayServer.get_name()!="headless":
+		_prepare_restore_text()
 	# Compile only the immutable scene resource after the menu is usable.
 	# No slot is opened, no nodes are created and no world is simulated.
 	# A headless menu check may never open a career. Slot selection and
@@ -734,6 +736,17 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 		get_window().content_scale_factor = previous_scale
 		_load_failed("Загрузка карьеры остановлена: " + _t(stage) + _recent_script_error())
 		return
+	# Keep the opaque overlay above the career through its first layout
+	# and draw. Input stays with the menu until the controls are ready.
+	var mode:=candidate.process_mode
+	candidate.process_mode=Node.PROCESS_MODE_DISABLED
+	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
+	candidate.show()
+	await tree.process_frame
+	while is_instance_valid(candidate) and candidate.call("startup_layout_pending"):
+		if _menu_closing: return
+		await tree.process_frame
+	if _menu_closing or not is_instance_valid(candidate): return
 	_stop_startup_capture()
 	var health: Node = get_node_or_null("/root/StartupHealth")
 	if health != null:
@@ -745,15 +758,6 @@ func _finish_enter_game(prepared: PackedScene = null) -> void:
 		while loading_bar.value<100.0:
 			if _menu_closing: return
 			await tree.process_frame
-	await tree.process_frame
-	if _menu_closing: return
-	# Keep the opaque overlay above the career through its first layout
-	# and draw. Input stays with the menu until the controls are ready.
-	var mode:=candidate.process_mode
-	candidate.process_mode=Node.PROCESS_MODE_DISABLED
-	if get_parent()==tree.root: tree.root.move_child(candidate,get_index())
-	candidate.show()
-	await tree.process_frame
 	await tree.process_frame
 	if _menu_closing or not is_instance_valid(candidate): return
 	candidate.process_mode=mode

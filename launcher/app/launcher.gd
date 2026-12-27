@@ -32,16 +32,24 @@ signal dashboard_ready
 func _prepare_home() -> void:
 	launcher_home=HomeScene.instantiate() as LauncherHome
 	launcher_home.staged=true
-	# Do not display unbound buttons or fixture labels during authentication.
-	launcher_home.hide()
+	# A disabled, opaque login screen can cover the first paint of each
+	# section as it is built. Remembered login has no cover, so keep it hidden.
+	var covered:=is_instance_valid(preauth_login_screen) and preauth_login_screen.modulate.a==1.0
+	if covered:
+		launcher_home.process_mode=Node.PROCESS_MODE_DISABLED
+	else:
+		launcher_home.hide()
 	add_child(launcher_home)
+	if covered: move_child(launcher_home,preauth_login_screen.get_index())
 	await launcher_home.constructed
-	launcher_home.show()
+	# Finish the dashboard layout in its own frame before binding the account.
+	await get_tree().process_frame
 
 # Only paint the static home page during a remembered Windows login.
 # Failure discards the entire view, including any queued Play request.
 func _restore_home(boot: Boot, expected: String) -> String:
 	await _prepare_home()
+	launcher_home.show()
 	launcher_home.show_sign_in(expected)
 	var account:=await boot.finish()
 	if account in Auth.ACCOUNTS and account==expected:
@@ -147,8 +155,6 @@ func _ready() -> void:
 		await _prepare_home()
 		remember_failed=login_screen.remember_failed
 		preauth_login_screen=null
-		remove_child(login_screen)
-		login_screen.queue_free()
 	U.active_account=account
 	get_window().title=U.PRODUCT_NAME+" — "+account+" · "+_self_product_version()
 	if account in ["artem666","soul"]:
@@ -168,9 +174,15 @@ func _ready() -> void:
 	pinned_commit = str(settings.get("pinned_commit",""))
 	# Ignore old local pins without touching another account’s settings.
 	if U.active_account in ["artem666","soul"]: pinned_commit=""
+	if is_instance_valid(login_screen): await get_tree().process_frame
 	build()
 	if legacy_mode: _save_settings()
 	refresh()
+	if is_instance_valid(login_screen):
+		launcher_home.show()
+		launcher_home.process_mode=Node.PROCESS_MODE_INHERIT
+		remove_child(login_screen)
+		login_screen.queue_free()
 	dashboard_ready.emit()
 	if remember_failed:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
@@ -374,11 +386,10 @@ func poll_career_rank() -> void:
 		var elo:=int(parsed["elo"])
 		if elo<0: continue
 		if int(parsed.get("modified",-1))!=FileAccess.get_modified_time(primary): continue
-		var save_file:=FileAccess.open(primary,FileAccess.READ)
-		if save_file==null: continue
-		var matching_size:=save_file.get_length()==int(parsed.get("bytes",-1))
-		save_file.close()
-		if not matching_size: continue
+		# Query metadata only. Opening a large save just to verify its size can
+		# stall the dashboard while the OS scans or syncs the file.
+		var length:=FileAccess.get_size(primary)
+		if length<0 or length!=int(parsed.get("bytes",-1)): continue
 		if latest.is_empty() or int(parsed.get("saved_ms",0))>int(latest.get("saved_ms",0)):
 			latest=parsed
 	launcher_home.refs.ContinueCareer.visible=has_slot

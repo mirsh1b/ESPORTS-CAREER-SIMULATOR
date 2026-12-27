@@ -199,8 +199,9 @@ func _align_button(b: Button) -> void:
 	var inset := maxf(5.0,floor((b.size.x - txt_width - icon - gap)*0.5))
 	for state in ["normal","hover","pressed","disabled","focus"]:
 		var skin := b.get_theme_stylebox(state)
-		skin.content_margin_left = inset
-		skin.content_margin_right = inset-2 if b.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT else 4
+		var right := inset-2 if b.icon_alignment == HORIZONTAL_ALIGNMENT_RIGHT else 4.0
+		if skin.content_margin_left != inset: skin.content_margin_left = inset
+		if skin.content_margin_right != right: skin.content_margin_right = right
 
 func _header() -> void:
 	_fill(self,Rect2(0,0,1648,84),Color("0c1422"))
@@ -387,9 +388,10 @@ func layout_actions(running: bool, primary_update: bool, update_glyph: String, l
 	var long_caption := update.text.length() > 13
 	# Clear previous insets before narrowing a button, otherwise the previous
 	# theme's minimum size can keep a long caption overlapping its neighbour.
-	for b in [play,update]:
-		for state in ["normal","hover","pressed","disabled","focus"]:
-			b.get_theme_stylebox(state).content_margin_left = 0
+	if update.size.x!=(233 if long_caption else 195) or play.size.x!=(207 if long_caption else 245):
+		for b in [play,update]:
+			for state in ["normal","hover","pressed","disabled","focus"]:
+				b.get_theme_stylebox(state).content_margin_left = 0
 	update.position.x = 282 if long_caption else 320
 	update.size.x = 233 if long_caption else 195
 	update.add_theme_font_size_override("font_size",16 if long_caption else 18)

@@ -112,8 +112,10 @@ func _ready() -> void:
 	refresh_versions.pressed.connect(_refresh_versions)
 	refresh_versions.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 	left.add_child(refresh_versions)
+	if staged: await get_tree().process_frame
 	_account_row(left,"demon2","Основной канал",Rect2(46,441,798,100),ACCENT)
 	_account_row(left,"artem666","Стабильная версия",Rect2(46,555,798,100),Style.BLUE)
+	if staged: await get_tree().process_frame
 	_account_row(left,"soul","Стабильная версия",Rect2(46,669,798,100),Style.VIOLET)
 	text(left,"Лаунчер проверяет обновления автоматически каждые 5 секунд.",Rect2(46,783,798,42),17,MUTED)
 	if staged: await get_tree().process_frame

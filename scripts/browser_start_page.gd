@@ -34,7 +34,7 @@ static func build(ui, parent: Control, startup: SceneTree=null) -> void:
 		if not _current(ui,home): return
 	var strip := ClockStyle.new()
 	home.add_child(strip)
-	strip.attach(ui)
+	await strip.attach(ui,startup)
 	if startup!=null:
 		await startup.process_frame
 		if not _current(ui,home): return

@@ -11,6 +11,9 @@ var generation_progress := GenerationProgress.new()
 const ArenaHome = preload("res://scripts/title_arena/home.gd")
 var arena_home:ArenaHome
 var arena_options:Control
+const RestoreView = preload("res://scripts/career_restore_view.gd")
+var restore_fonts: RestoreView.Typefaces
+const CHECK_SLOT_TITLE := "Проверка выбранного сохранения…"
 var restore_view: Control
 var restore_shell_hidden := false
 const LOAD_IDLE := Color("#8c9eb2")
@@ -110,6 +113,16 @@ var fps_options: OptionButton
 var vsync_toggle: CheckButton
 var volume_slider: HSlider
 
+
+func _prepare_restore_text() -> void:
+	var fonts:=RestoreView.Typefaces.new(get_theme_default_font())
+	restore_fonts=fonts
+	for line in [[fonts.display,"ЗАГРУЗКА КАРЬЕРЫ",115],[fonts.face," ".join(LOAD_ROWS),24],
+		[fonts.strong,CHECK_SLOT_TITLE,39],[fonts.strong,"Прошло Текущий этап: 0123456789",30],
+		[fonts.strong,"ESPORTS CAREER SIMULATOR",23],[fonts.strong,"ЗАВЕРШЕНО ЭТАПОВ",27]]:
+		await get_tree().process_frame
+		if transitioning or _menu_closing: return
+		fonts.prepare(line[0],line[1],line[2])
 
 func _show_loading(nickname: String, new_world: bool) -> void:
 	_hide_loading()
@@ -212,8 +225,8 @@ func _present_loading(new_world: bool) -> void:
 	if not new_world:
 		# The main scene may still be compiling when Continue is clicked.
 		# A synchronous script load here would wait for that entire graph.
-		restore_view=preload("res://scripts/career_restore_view.gd").new()
-		restore_view.mount(self,LOAD_ROWS)
+		restore_view=RestoreView.new()
+		restore_view.mount(self,LOAD_ROWS,restore_fonts)
 		# Do not draw the full animated title underneath an opaque overlay.
 		restore_shell_hidden=is_instance_valid(menu_shell) and menu_shell.visible
 		if restore_shell_hidden: menu_shell.hide()
@@ -329,7 +342,7 @@ func _update_loading(data: Dictionary) -> void:
 	var old_stage := generation_progress.stage
 	if not generation_progress.accept(data): return
 	if generation_progress.stage == "slot_check":
-		_loading_phase("slot_check","Проверка выбранного сохранения…","Чтение и проверка файла. Время зависит от размера карьеры.")
+		_loading_phase("slot_check",CHECK_SLOT_TITLE,"Чтение и проверка файла. Время зависит от размера карьеры.")
 	elif generation_progress.stage == "enter":
 		_loading_phase("enter","Подготовка карьеры…","Проверка модулей и восстановление игрового мира.")
 	elif generation_progress.stage == "ready":

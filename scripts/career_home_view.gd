@@ -53,6 +53,7 @@ var _actions: Array[Button] = []
 var _last := {}
 var _busy := false
 var _awaiting_size := false
+var first_paint_pending := false
 
 func _init(staged: bool=false) -> void:
 	name = "BrowserStartPage"
@@ -78,7 +79,17 @@ func build_sections(startup: SceneTree=null) -> void:
 		# A hidden career receives several provisional widths when first
 		# shown. Let the scroll container settle before rasterizing the arena.
 		_awaiting_size=true
+		first_paint_pending=true
+		# Keep the viewport, fonts and card artwork out of the shell's first
+		# draw. These children have explicit geometry, independent of visibility.
+		_hero.hide()
+		_condition.hide()
+		for id in _cards:
+			# The scrims button's visibility is part of the layout spec.
+			if id!="scrims": _cards[id].button.hide()
 		visibility_changed.connect(_queue_initial_layout,CONNECT_ONE_SHOT)
+	else:
+		for part in Arena.Layer.values(): _add_arena_layer(part)
 	resized.connect(_layout)
 	_layout()
 
@@ -137,7 +148,9 @@ func _build_hero() -> void:
 	_artwork.gui_disable_input = true
 	_artwork.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_hero.add_child(_artwork)
-	_sky = Arena.new()
+	_sky = Control.new()
+	_sky.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sky.clip_contents = true
 	_artwork.add_child(_sky)
 	_painting = K.texture(_hero,_artwork.get_texture())
 	_painting.stretch_mode = TextureRect.STRETCH_SCALE
@@ -311,7 +324,8 @@ func _rasterize_arena() -> void:
 	_artwork.canvas_transform = canvas
 	_painting.position = -phase/density
 	_painting.size = Vector2(extent)/density
-	_artwork.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if not first_paint_pending or _sky.get_child_count()==Arena.Layer.size():
+		_artwork.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _position_hero(w: float, h: float) -> void:
 	K.place(_sky,0,0,w,h)
@@ -422,11 +436,35 @@ static func spec_for_width(available: float) -> Dictionary:
 	var columns := 5 if width >= 1710 else (3 if width >= 1030 else (2 if width >= 665 else 1))
 	return {"margin":margin,"gap":gap,"width":width,"primary":columns,"secondary":columns,"split":width>=1180,"density":1.0}
 
+func _add_arena_layer(part: Arena.Layer) -> void:
+	var layer:=Arena.new(part)
+	_sky.add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 func _queue_initial_layout() -> void:
 	if not is_inside_tree(): return
-	await get_tree().process_frame
+	var tree:=get_tree()
+	await tree.process_frame
 	_awaiting_size=false
 	_layout()
+	# Resizing a SubViewport invalidates its canvas commands. Record each
+	# layer only after layout, then submit the complete picture once.
+	await tree.process_frame
+	_add_arena_layer(Arena.Layer.LIGHTS)
+	_hero.show()
+	await tree.process_frame
+	_add_arena_layer(Arena.Layer.STAGE)
+	_condition.show()
+	await tree.process_frame
+	_add_arena_layer(Arena.Layer.CROWD)
+	await tree.process_frame
+	_artwork.render_target_update_mode = SubViewport.UPDATE_ONCE
+	for group in [PRIMARY,SECONDARY,SHOPPING]:
+		await tree.process_frame
+		for item in group:
+			if item[0]!="scrims": _cards[item[0]].button.show()
+	await tree.process_frame
+	first_paint_pending=false
 
 func _layout() -> void:
 	if _awaiting_size or size.x < 100: return

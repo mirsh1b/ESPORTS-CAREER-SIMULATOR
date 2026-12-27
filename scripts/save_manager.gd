@@ -571,12 +571,11 @@ func _slot_signature(path: String) -> String:
 		if not FileAccess.file_exists(file_path):
 			parts.append("-")
 			continue
-		var file := FileAccess.open(file_path,FileAccess.READ)
-		if file == null:
+		var length := FileAccess.get_size(file_path)
+		if length < 0:
 			parts.append("?")
 			continue
-		parts.append("%d:%d" % [FileAccess.get_modified_time(file_path),file.get_length()])
-		file.close()
+		parts.append("%d:%d" % [FileAccess.get_modified_time(file_path),length])
 	return "|".join(parts)
 
 # Preview only. Do not apply a partial migration while listing careers.
@@ -609,10 +608,8 @@ func _scan_slot_summaries(jobs: Array) -> Dictionary:
 func _browser_profile(slot: int,path: String) -> Dictionary:
 	if _temp_is_newer(path) or not FileAccess.file_exists(path): return {}
 	if FileAccess.file_exists(path+".migration-older-tmp") and not FileAccess.file_exists(path+".migration-older-tmp.retired"): return {}
-	var primary:=FileAccess.open(path,FileAccess.READ)
-	if primary==null: return {}
-	var bytes:=primary.get_length()
-	primary.close()
+	var bytes:=FileAccess.get_size(path)
+	if bytes<0: return {}
 	var modified:=FileAccess.get_modified_time(path)
 	var file:=FileAccess.open(path+".launcher-profile.json",FileAccess.READ)
 	if file==null: return {}
@@ -711,6 +708,9 @@ func slot_preview_is_expensive(slot: int) -> bool:
 	var path := slot_path(slot)
 	if path.is_empty(): return false
 	for suffix in ["",".tmp",".bak",".migration-older-tmp"]:
+		# Large archives need no header read to classify their preview.
+		if not FileAccess.file_exists(path+suffix): continue
+		if FileAccess.get_size(path+suffix)>=8*1024*1024: return true
 		var file := FileAccess.open(path+suffix,FileAccess.READ)
 		if file==null: continue
 		var bytes := file.get_length()

@@ -50,7 +50,7 @@ func _space(before: Control, pixels: int) -> void:
 	parent.move_child(spacer,before.get_index())
 	_added.append(spacer)
 
-func attach(ui) -> void:
+func attach(ui, startup: SceneTree=null) -> void:
 	# Override the surrounding inset only for this one route. The view handles
 	# all spacing itself, including on a scrollbar or a shorter workspace.
 	var inset := ui.page_container.get_parent() as MarginContainer
@@ -86,8 +86,13 @@ func attach(ui) -> void:
 	_style_stamp()
 	var meter := flow.get_node_or_null("GlobalPracticeMeter") as Control
 	if meter: _space(meter,18)
+	var started:=Time.get_ticks_usec()
 	for key in WIDTHS:
 		if not controls.has(key): continue
+		if startup!=null and Time.get_ticks_usec()-started>=4000:
+			await startup.process_frame
+			if not is_inside_tree() or not is_instance_valid(_panel): return
+			started=Time.get_ticks_usec()
 		var b: Button = controls[key]
 		if GAPS.has(key): _space(group if key == "GlobalNextMorning" else b,GAPS[key])
 		_style_button(b,key,WIDTHS[key])
@@ -154,6 +159,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 	var speed := b.has_meta("clock_speed") or b.has_meta("morning_speed")
 	_override(b,"custom_minimum_size",Vector2(width,48))
 	_override(b,"clip_text",true)
+	b.begin_bulk_theme_override()
 	_override(b,"theme_override_font_sizes/font_size",14)
 	for color in COLORS:
 		_override(b,"theme_override_colors/"+color,K.CLEAR)
@@ -184,6 +190,7 @@ func _style_button(b: Button, key: String, width: int) -> void:
 		"hover_pressed":pressed,"disabled":K.skin(Color("#151e2b"),K.EDGE,7),
 		"focus":K.skin(K.CLEAR,Color("#e2fff7"),7,3)}
 	for state in styles: _override(b,"theme_override_styles/"+state,styles[state])
+	b.end_bulk_theme_override()
 	var copy := Control.new()
 	copy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(copy)

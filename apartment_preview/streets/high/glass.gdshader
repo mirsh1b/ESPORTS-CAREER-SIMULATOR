@@ -16,10 +16,16 @@ void fragment() {
 	float floor_tone = noise2(vec2(32.,cell.y));
 	float reflection = pow(abs(dot(normalize(NORMAL),VIEW)),3.);
 	float wave = sin(0.5*UV.x+sin(0.14*UV.y)+UV.y*0.067);
-	vec3 sky = mix(vec3(.10,.19,.28),vec3(.39,.60,.71),reflection);
+	vec3 sky = mix(vec3(.036,.103,.188),vec3(.21,.41,.62),reflection);
 	vec3 dusk = mix(vec3(.002,.009,.021),vec3(.019,.059,.115),reflection);
 	vec3 glass = mix(sky,dusk,night) * (0.53+0.26*wave+0.30*pane+0.16*floor_tone);
 	vec3 light = mix(vec3(.47,.80,1.),vec3(1.,.66,.25),smoothstep(.31,.67,noise2(cell.yx*.035+floor(cell.x/5.))));
+	// A cool skyline and a broken band of low sun on the office glass.
+	vec3 world_ray = mat3(INV_VIEW_MATRIX) * reflect(-VIEW,NORMAL);
+	float horizon = smoothstep(-.21,.26,world_ray.y+.026*wave);
+	float glint = pow(max(0.,dot(world_ray,normalize(vec3(-.54,.23,1.)))),15.);
+	glass *= .58+.64*horizon;
+	glass += (1.-night)*glint*vec3(.66,.36,.19)*(.69+.31*pane);
 	float lit = step(.67+floor_tone*.13,suite)*step(.12,pane);
 	float blind = step(.1+.45*noise2(cell.yx),local.y);
 	float strip = 1.0-smoothstep(.04,.115,abs(local.y-.79));

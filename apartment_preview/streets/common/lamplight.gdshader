@@ -1,0 +1,18 @@
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+
+uniform float intensity = 1.0;
+uniform bool wet = false;
+
+void fragment() {
+	vec2 p = UV*2.-1.;
+	float r = dot(p,p);
+	float light = exp(-4.3*r)*(1.-smoothstep(.72,1.,r));
+	if (wet) {
+		// Broken streaks across the wet wheel tracks.
+		float ripples = fract(sin(floor(UV.y*81.)*37.81)*147.68);
+		light *= .27+1.62*ripples*exp(-abs(p.x)*4.7);
+	}
+	ALBEDO = vec3(1.,.46,.13)*intensity;
+	ALPHA = light;
+}

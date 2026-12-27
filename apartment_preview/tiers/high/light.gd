@@ -6,10 +6,11 @@ func _init() -> void:
 func set_sky_phase(evening:bool) -> void:
 	var env:=world.environment
 	var sky:=env.sky.sky_material as ProceduralSkyMaterial
-	sky.sky_top_color=Color("050c22" if evening else "6482a5")
-	sky.sky_horizon_color=Color("22365c" if evening else "e3cfc5")
-	sky.ground_horizon_color=Color("192944" if evening else "b5beca")
-	env.fog_light_color=Color("1c3251" if evening else "9aa9bd")
+	if sky:
+		sky.sky_top_color=Color("050c22" if evening else "6482a5")
+		sky.sky_horizon_color=Color("22365c" if evening else "e3cfc5")
+		sky.ground_horizon_color=Color("192944" if evening else "b5beca")
+		env.fog_light_color=Color("1c3251" if evening else "9aa9bd")
 	env.ambient_light_color=Color("7386ac" if evening else "a7b3c5")
 	$DiffuseWinterSun.light_energy=.075 if evening else .45
 	for zone in daylight:

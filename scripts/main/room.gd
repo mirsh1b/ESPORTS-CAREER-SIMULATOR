@@ -131,10 +131,16 @@ func _resolve_live_incident() -> void:
 	scene.incident_answer = ""
 	State.Views.IncidentDialog.open(scene)
 	while scene.incident_waiting and scene.is_inside_tree():
+		# The exit modal owns input above the match. A close request may
+		# also arrive while the player is already choosing a response.
+		if scene.close_requested and not scene.closing_career and is_instance_valid(scene.exit_dialog) and scene.exit_dialog.visible:
+			scene.exit_dialog.hide()
 		await scene.get_tree().process_frame
 	if scene.room_simulator!=null and not scene.incident_answer.is_empty():
 		scene.room_simulator.resolve_incident(scene.incident_event,scene.incident_answer)
 	scene.incident_event = {}
+	if scene.close_requested and not scene.closing_career and scene.is_inside_tree():
+		scene._show_exit_dialog()
 
 func _apply_incident_social(event: Dictionary,action: String) -> Dictionary:
 	var target := str(event.get("target",""))
@@ -171,7 +177,10 @@ func _wait_room(seconds: float) -> void:
 	var remaining := seconds * scene.match_pacing_scale
 	while remaining > 0.0:
 		await scene.get_tree().process_frame
-		if scene.room_quick_sim:
+		# A pending close skips presentation only. Still pump a frame for
+		# cancellation, run every round and await each player decision.
+		# Don't latch quick simulation if the player chooses to stay.
+		if scene.room_quick_sim or (scene.close_requested and not scene.closing_career):
 			return
 		if not scene.room_paused:
 			remaining -= get_process_delta_time() * scene.room_speed

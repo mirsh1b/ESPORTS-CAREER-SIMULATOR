@@ -667,6 +667,22 @@ static func _prepare_hidden_matches(ui,rows: Control,p: Dictionary,entries: Dict
 		# remain after the final row; leaving the page discards unfinished work.
 		_append_match_rows(ui,rows,p,entries,pending,true,Time.get_ticks_usec()+1400)
 
+# Each value carries its own caption: a party tag in old rows cannot shift
+# it underneath a different heading. Enlarged narrow type keeps its full ink.
+static func _dossier_match_cell(ui,row: HBoxContainer,value: Label,key: String,caption: String,extent: float) -> void:
+	var cell:=VBoxContainer.new()
+	cell.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	cell.add_theme_constant_override("separation",1)
+	cell.custom_minimum_size.x=extent
+	row.add_child(cell)
+	var heading:=Dossier.line(cell,caption,11,Dossier.MUTED,true)
+	Dossier.natural(heading)
+	heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	value.name="DossierHistory"+key
+	value.custom_minimum_size.x=0
+	cell.add_child(value)
+	Dossier.natural(value)
+
 static func _append_match_rows(ui,rows: Control,p: Dictionary,entries: Dictionary,pending: Array,polish: bool,deadline: int=0) -> void:
 	while not pending.is_empty():
 		var i: int=pending.pop_front()
@@ -696,17 +712,22 @@ static func _append_match_rows(ui,rows: Control,p: Dictionary,entries: Dictionar
 		var score_label: Label=ui._label(str(entry.get("score","—")),12,tint,true)
 		score_label.custom_minimum_size.x=45
 		score_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(score_label)
+		if ui.faceit_workspace:
+			row.add_theme_constant_override("separation",12)
+			_dossier_match_cell(ui,row,score_label,"Score","СЧЁТ",79)
+		else:row.add_child(score_label)
 		var kd: Label=ui._label("%s / %s"%[str(entry.get("kills","—")),str(entry.get("deaths","—"))],12,WHITE,false)
 		kd.custom_minimum_size.x=52
 		kd.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(kd)
+		if ui.faceit_workspace:_dossier_match_cell(ui,row,kd,"KD","K/D",84)
+		else:row.add_child(kd)
 		var rating: Variant=entry.get("rating")
 		var valid: bool=(rating is int or rating is float) and is_finite(float(rating)) and float(rating)>=0.0
 		var rtg: Label=ui._label("%.2f"%float(rating) if valid else "—",12,Editorial.WIN if valid and float(rating)>=1.15 else WHITE,true)
 		rtg.custom_minimum_size.x=40
 		rtg.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(rtg)
+		if ui.faceit_workspace:_dossier_match_cell(ui,row,rtg,"Rating","RTG",70)
+		else:row.add_child(rtg)
 		MatchDetails.wrap(ui,rows,row,p,entry,i,60.0)
 		if polish:
 			# These rows were added after _show_page's normal finishing pass.

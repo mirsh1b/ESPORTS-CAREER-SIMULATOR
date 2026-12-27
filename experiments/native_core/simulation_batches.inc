@@ -219,7 +219,8 @@ bool admission(void* rows,int n,void* args,Result& out,bool extended=false){
     void* sets[4];
     for(int i=0;i<4;++i)if(!(sets[i]=dict(array_at(args,8+i))))return false;
     Key id("id"),life("career_life"),club("club"),rest("dm_rest_until"),ledger("dm_practice"),
-        date("day"),minutes("minutes");
+        date("day"),minutes("minutes"),plan("dm_plan"),expires("dm_expires");
+    const bool dated=pending&&day>=1&&day<=10000000&&at>=(day-1)*1440&&at<day*1440;
     out.push_back(count);
     for(int j=0;j<count;++j){
         if(cursor==length(route))cursor=0;
@@ -228,13 +229,26 @@ bool admission(void* rows,int n,void* args,Result& out,bool extended=false){
         auto d=dict(array_at(rows,slot));auto k=const_cast<void*>(id.get(d));
         if(!k||type(k)!=STR)return false;
         if(has(sets[0],k)||has(sets[1],k))continue;
-        if(pending&&day>=1&&day<=10000000&&at>=(day-1)*1440&&at<day*1440&&sleep.blocked(d,k,pending,day,at))continue;
-        if(paid&&!has(sets[3],k)){
+        if(paid){
+            // Mature careers have wallets for almost every NPC. A wallet
+            // alone does not grant a reserved seat. Leave all club members
+            // (including T1), unusual imports and positive checks to script.
             auto tag=club.get(dict(life.get(d)));
-            if(!tag)continue;
-            if(type(tag)!=STR)return false;
-            if(!utf32(internal(string_ptr,tag),nullptr,0))continue;
+            if(!tag||(type(tag)==STR&&!utf32(internal(string_ptr,tag),nullptr,0))){
+                if(!has(sets[3],k))continue;
+                if(auto wallet=dict(dict_index(sets[3],k))){
+                    auto membership=plan.get(wallet);
+                    if(!membership)continue;
+                    std::u32string label;
+                    if(text(membership,label)){
+                        if(label!=U"PREMIUM"&&label!=U"ELITE")continue;
+                        int64_t expiry;
+                        if(dated&&number(expires.get(wallet),expiry)&&expiry<=at)continue;
+                    }
+                }
+            }
         }
+        if(dated&&sleep.blocked(d,k,pending,day,at))continue;
         // Alternate accounts require script-side owner resolution.
         if(has(sets[2],k)){
             std::u32string name;if(!text(k,name)||name.find(U"npc_alt_")==0)return false;

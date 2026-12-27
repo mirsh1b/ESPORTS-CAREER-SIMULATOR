@@ -143,7 +143,9 @@ func request_quit() -> void:
 	tree.paused = true
 	await shutdown()
 	tree.root.gui_disable_input = true
-	await tree.create_timer(0.05).timeout
+	# Save and audio workers have both joined. Let the paused exit layer
+	# finish this frame without waiting on a scaled wall-clock timer.
+	await tree.process_frame
 	tree.quit()
 
 # Emergency exit deliberately bypasses prepare_close(): that path waits for

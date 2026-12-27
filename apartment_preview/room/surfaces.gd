@@ -188,6 +188,17 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.metallic_specular=.20
 			n="lcd_grain_detail"
 			m.normal_scale=.12
+		"mono_hide","mono_suede":
+			var suede:=id=="mono_suede"
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.roughness=.86 if suede else .51
+			m.metallic_specular=.19 if suede else .38
+			m.rim_enabled=true
+			m.rim=.24 if suede else .11
+			m.rim_tint=.69
+			if suede:m.albedo_texture=_image("chair_twill")
+			n="chair_twill_detail" if suede else "abs_detail"
+			m.normal_scale=.62 if suede else .58
 		"starter_leather":
 			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
 			m.cull_mode=BaseMaterial3D.CULL_DISABLED

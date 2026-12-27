@@ -190,6 +190,24 @@ func _run() -> void:
 		game.page_scroll.scroll_vertical=0
 		await frames()
 		if not ok(views.get_current_tab_control().is_visible_in_tree(),"reachable tab "+str(i)):return
+		if i==2:
+			var first_row: Button
+			for hit in views.get_current_tab_control().find_children("ProfileMatchRow*","Button",true,false):
+				if hit.is_visible_in_tree():
+					first_row=hit
+					break
+			if not ok(first_row!=null and first_row.is_visible_in_tree(),"visible latest archived match"):return
+			var prev_end: float=-1
+			for key in ["Score","KD","Rating"]:
+				var value:=first_row.find_child("DossierHistory"+key,true,false) as Label
+				if not assert_caption(value):return
+				if not ok(value.global_position.x>=prev_end+5,"separate archive statistic "+key):return
+				prev_end=value.get_global_rect().end.x
+		if i==5:
+			var actions:=page.find_children("Dossier*Role_*","Button",true,false)
+			if not ok(not actions.is_empty(),"training role actions available"):return
+			for action in actions:
+				if not assert_caption(action):return
 		await shot("tab-"+str(i)+"-"+str(width))
 	var buttons:=game.find_child("ProfileTabs",true,false)
 	for key in ["MODES","CHEMISTRY","FACEIT"]:

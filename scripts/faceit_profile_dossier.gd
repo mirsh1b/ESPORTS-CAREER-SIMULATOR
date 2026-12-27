@@ -225,6 +225,15 @@ static func spread(parent: Control,name: String) -> Array:
 	var b:=v(row,10)
 	a.custom_minimum_size.x=310
 	b.custom_minimum_size.x=310
+	# On a square window the logical canvas stays wide even when its pixels
+	# are small. Stack the two cards instead of reducing room for actions.
+	var reflow:=func():
+		if not is_instance_valid(row):return
+		var cell_width:=maxf(310.0,row.size.x*.54) if readable_width(row)<990 else 310.0
+		a.custom_minimum_size.x=cell_width
+		b.custom_minimum_size.x=cell_width
+	row.resized.connect(reflow)
+	reflow.call_deferred()
 	return [a,b]
 
 static func safety(ui,rail: Control,id: String) -> void:
@@ -279,7 +288,7 @@ static func narrow_type(node: Node,enabled: bool) -> void:
 				if c.name=="FaceitDossierPageTitle": target=48
 				if c.name=="ProfileHudElo" or c.name=="ProfileHudMetricValue": target=52
 				if size<target: c.add_theme_font_size_override("font_size",target)
-				if c is Button and not c.text.is_empty() and c.get_parent() is HFlowContainer:
+				if c is Button and not c.text.is_empty() and (c.get_parent() is HFlowContainer or c.has_meta("dossier_fit_action")):
 					if not c.has_meta("dossier_wide_min"): c.set_meta("dossier_wide_min",c.custom_minimum_size)
 					action_width(c)
 			elif c.has_meta("dossier_wide_font"):
@@ -288,6 +297,7 @@ static func narrow_type(node: Node,enabled: bool) -> void:
 				if c.has_meta("dossier_wide_min"):
 					c.custom_minimum_size=c.get_meta("dossier_wide_min")
 					c.remove_meta("dossier_wide_min")
+		if c is Button and c.has_meta("dossier_fit_action"): action_width(c)
 	for child in node.get_children(): narrow_type(child,enabled)
 
 static func apply_breakpoint(surface: Control,force: bool=false) -> void:

@@ -1,5 +1,6 @@
 extends "res://scripts/aim_hub_ui/kit.gd"
 
+const TournamentMap=preload("res://scripts/aim_hub_ui/cup_map_view.gd")
 const Bracket = preload("res://scripts/aim_hub_ui/bracket.gd")
 const CupCards = preload("res://scripts/aim_hub_ui/cup_cards.gd")
 const Fixtures = preload("res://scripts/aim_hub_ui/fixtures.gd")
@@ -179,7 +180,7 @@ static func _refresh_cup_host(ui,host:Control) -> void:
 	var revision := _cup_view_revision(ui,data)
 	if host.get_meta("cup_revision",[])!=revision:
 		var old: Control=host.find_child("AimCupBracket",true,false) as Control
-		if is_instance_valid(old) and not old.has_meta("cup_picker"): old=null
+		if is_instance_valid(old) and not old.has_meta("tournament_map"): old=null
 		var old_frame: Control=null
 		var old_scroll := Vector2i.ZERO
 		var old_scroll_node: ScrollContainer=null
@@ -189,7 +190,7 @@ static func _refresh_cup_host(ui,host:Control) -> void:
 			if is_instance_valid(picker) and picker.get_popup().visible: return
 		# Freeze the new signature before detaching or drawing controls.
 		_own_cup_revision_rosters(revision)
-		if is_instance_valid(old) and str(host.get_meta("cup_event",""))==key and not data["preview"] and int(old.get_meta("cup_model",{}).get("capacity",0))==int(data["bracket"].get("capacity",0)):
+		if is_instance_valid(old) and str(host.get_meta("cup_event",""))==key and not data["preview"] and int((old as TournamentMap).cup.get("capacity",0))==int(data["bracket"].get("capacity",0)):
 			var scroll := old.find_child("AimBracketScroll",true,false) as ScrollContainer
 			if is_instance_valid(scroll):
 				old_scroll_node=scroll
@@ -353,18 +354,19 @@ static func _cup_play_panel(ui,parent:Control,data:Dictionary) -> void:
 static func _cup_awards(parent:Control,reg:Dictionary) -> void:
 	var prizes:=CupCards._cup_section(parent,PANEL,14,9)
 	var total:=row(prizes)
-	var title:=strong_label("Заявленный фонд" if reg["status"]=="CANCELLED" else "Призовой фонд",20,WHITE)
+	var title:=label("ЗАЯВЛЕННЫЙ ФОНД" if reg["status"]=="CANCELLED" else "ПРИЗОВОЙ ФОНД",14,MUTED)
 	title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	title.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	total.add_child(title)
-	total.add_child(fixed_label("$%d"%Aim.prize_pool(reg),23,GOLD))
+	total.add_child(fixed_label("$%d"%Aim.prize_pool(reg),36,GOLD))
+	CupCards._cup_rule(prizes)
 	if reg["status"]=="CANCELLED":
 		var caption:="Взносы возвращены участникам." if Aim.entry_fee(reg)>0 else "Призы не разыграны."
 		prizes.add_child(label(caption,15,MUTED,true))
 		return
 	var shares:=row(prizes,8)
 	for index in 2:
-		var share:=CupCards._cup_section(shares,ALT,9,3)
+		var share:=column(shares,3)
 		share.add_child(label("%d-е место"%(index+1),15,MUTED))
 		share.add_child(strong_label("$%d"%Aim.prize_for(reg,index==0),21,GOLD if index==0 else WHITE))
 	if Aim.semifinal_prize(reg)>0: CupCards._cup_info(prizes,"3–4-е места","$%d каждому"%Aim.semifinal_prize(reg))
@@ -393,7 +395,7 @@ static func _cup_my_form(ui,parent:Control) -> void:
 static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
 	side.add_theme_constant_override("separation",8)
 	var reg:Dictionary=data["reg"]
-	var entry:=CupCards._cup_section(side,PANEL,14,9)
+	var entry:=CupCards._cup_section(side,PANEL.lerp(ACTIVE,.19),16,9)
 	entry.name="AimCupRegistration"
 	if data["active"]:
 		_cup_play_panel(ui,entry,data)
@@ -402,7 +404,12 @@ static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
 	else:
 		var bracket:Dictionary=data["bracket"]
 		var winner:=str(bracket.get("champion",""))
-		entry.add_child(strong_label(CupCards._cup_title(ui,CupCards._cup_class_fund(reg)),21,WHITE,true))
+		var tag:=label("ТУРНИР",13,GOLD)
+		entry.add_child(tag)
+		var heading:=row(entry,8)
+		var title:=strong_label(CupCards._cup_title(ui,CupCards._cup_class_fund(reg)),23,WHITE,true)
+		title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		heading.add_child(title);CupCards._cup_art(heading,CupCards._cup_class_fund(reg),49.)
 		CupCards._cup_chip(entry,CupCards._cup_status(ui,str(reg["status"])),CupCards._cup_status_color(str(reg["status"])))
 		if not winner.is_empty():
 			var victor:=row(entry,12)
@@ -410,7 +417,11 @@ static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
 			var identity:=column(victor,3)
 			identity.add_child(label("Чемпион",15,GOLD))
 			profile_link(ui,identity,winner,name_for(ui,winner),18,WHITE)
-			victor.add_child(fixed_label("$%d"%Aim.prize_for(bracket,true),21,GOLD))
+			# The registration owns the locked pool. A historical draw can
+			# omit monetary fields; computing a prize from it invents a fallback.
+			var earned:=fixed_label("$%d"%Aim.prize_for(reg,true),21,GOLD)
+			earned.name="AimCupChampionPrize"
+			victor.add_child(earned)
 		if reg.get("status","")=="STARTED" and not data["preview"]:
 			var stages:=Bracket._round_captions(ui,int(bracket.get("capacity",8)))
 			var stage:=int(bracket.get("stage",-1))
@@ -421,9 +432,17 @@ static func _cup_sidebar(ui,side:Control,data:Dictionary) -> void:
 			if str(result.get("id",""))==str(reg["id"]) and result.has("prize"):
 				CupCards._cup_info(entry,"Твой приз","$%d"%int(result["prize"]),GREEN if int(result["prize"])>0 else MUTED)
 		CupCards._cup_info(entry,"Плановый старт" if reg["status"]=="CANCELLED" else "Старт",_cup_stamp(int(reg["close"])))
-		CupCards._cup_info(entry,"Участники",str(reg["roster"].size()))
+		CupCards._cup_info(entry,"Участники","%d / %d"%[reg["roster"].size(),int(reg.capacity)])
+		CupCards._cup_bar(entry,reg["roster"].size(),int(reg.capacity),GOLD,4)
 	_cup_awards(side,reg)
+	if not data["preview"]:
+		var inspector:=column(side,0)
+		inspector.name="AimMapSideDetail"
 	_cup_my_form(ui,side)
+	if not data["preview"]:
+		var find_me:=action(side,"Мой матч",Callable(),false,false,35)
+		find_me.name="AimSideMyMatch";find_me.disabled=not reg.roster.has("you")
+		find_me.tooltip_text="Показать последний матч с твоим участием" if not find_me.disabled else "Нет матча в этом кубке"
 
 # Only the public applications are visible before the draw. No slots
 # from the invitation queue, synthetic names or projected matches.
@@ -654,15 +673,40 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	if not (ui.activity_busy and ui.activity_name=="AIM_DUEL"):
 		_cup_cards(ui,page,data)
 	var width:=float(ui.page_scroll.size.x)
-	var wide:=width>=1240.
+	var win:=ui.get_window() as Window
+	var physical:=width*minf(1.,float(win.size.x)/maxf(1.0,ui.get_viewport_rect().size.x)) if is_instance_valid(win) else width
+	var wide:=width>=1240. and physical>=1030.
 	var content:Control=row(page,10) if wide else column(page)
 	var body:=column(content,5)
 	body.size_flags_stretch_ratio=2.75
 	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	var titles:=["Сетка","Участники  ·  %d"%reg["roster"].size(),"Правила"]
 	if not wide: titles.append("Регистрация" if reg["status"] in ["PENDING","OPEN"] else ("Играть" if data["active"] else "Итоги"))
+	var header:=HFlowContainer.new()
+	header.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	header.add_theme_constant_override("h_separation",14)
+	header.add_theme_constant_override("v_separation",4)
+	body.add_child(header)
+	var copy:=column(header,2)
+	copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	copy.add_child(strong_label("%s  /  %s"%[CupCards._cup_title(ui,CupCards._cup_class_fund(reg)).to_upper(),reg.mode],13,ORANGE))
+	copy.custom_minimum_size.x=292
+	copy.add_child(strong_label("Турнирная сетка",39,WHITE))
+	var buttons:=HBoxContainer.new()
+	buttons.add_theme_constant_override("separation",5)
+	buttons.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	header.add_child(buttons)
 	var views:=ViewportFit.tabs(ui,body,"AimCupView",titles,false)
 	var tabs:=body.get_node("AimCupViewViews") as TabContainer
+	tabs.tabs_visible=false
+	var group:=ButtonGroup.new()
+	for i in range(titles.size()):
+		var b:=action(buttons,str(titles[i]),func():tabs.current_tab=i,false,false,38)
+		b.toggle_mode=true;b.button_group=group;b.set_pressed_no_signal(i==tabs.current_tab)
+		b.name="AimCupSection%d"%i
+		b.custom_minimum_size.x=maxf(96.,BOLD.get_string_size(str(titles[i]),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x+30.)
+		b.add_theme_stylebox_override("pressed",CupCards._cup_skin(ALT,10,5,5,LINE.lightened(.1)))
+		tabs.tab_changed.connect(func(tab:int):b.set_pressed_no_signal(tab==i))
 	var bracket_view:Control=views[0]
 	var side:Control
 	if wide:
@@ -678,11 +722,22 @@ static func _draw_cups(ui,page:Control,data:Dictionary,old_frame:Control=null) -
 	if data["preview"]:
 		if is_instance_valid(old_frame): old_frame.queue_free()
 		_cup_lobby(ui,bracket_view,reg,tabs,cols)
-	elif is_instance_valid(old_frame):
-		bracket_view.add_child(old_frame)
-		var old:=old_frame.get_node("AimCupBracket") as Control
-		Fixtures._sync_bracket(ui,old,bracket,CupCards.cup_pairs(bracket))
 	else:
-		Fixtures._bracket(ui,bracket_view,bracket)
+		var map:TournamentMap
+		if is_instance_valid(old_frame):
+			bracket_view.add_child(old_frame)
+			map=old_frame.get_node("AimCupBracket") as TournamentMap
+		else:
+			var frame:=PanelContainer.new()
+			frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			frame.add_theme_stylebox_override("panel",CupCards._cup_skin(PANEL,10,10,7,LINE))
+			bracket_view.add_child(frame)
+			map=TournamentMap.new()
+			frame.add_child(map)
+		var detail:=side.find_child("AimMapSideDetail",true,false) as VBoxContainer if wide else null
+		var jump:=side.find_child("AimSideMyMatch",true,false) as Button
+		map.bind(ui,bracket,detail,jump if wide else null)
+		if not wide and is_instance_valid(jump):
+			jump.pressed.connect(func():tabs.current_tab=0;map._go_mine())
 	_cup_roster(ui,views[1],reg,cols,tabs)
 	_cup_rules(ui,views[2],data)

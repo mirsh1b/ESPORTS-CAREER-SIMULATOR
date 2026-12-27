@@ -260,7 +260,7 @@ func _draw() -> void:
 	if active>=0 and rating_of(samples[active])>=0.0:
 		var point:=_marker(active)
 		var value:="%.2f"%rating_of(samples[active])
-		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x+12.0
+		var width:=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size).x+12.0
 		var tag:=Rect2(clampf(point.x-width*0.5,rect.position.x,maxf(rect.position.x,rect.end.x-width)),maxf(0.0,point.y-36.0),width,26.0)
 		if point.y-36.0<0.0: tag.position.y=minf(rect.end.y-26.0,point.y+10.0)
 		var skin:=Finish.style(Color("#303030"),Color("#616161"),4)
@@ -271,7 +271,7 @@ func _draw() -> void:
 	if not samples.is_empty():
 		draw_string(font,Vector2(rect.position.x,rect.end.y+26),"Раньше" if russian else "Earlier",HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 		var last: String="Последний матч" if russian else "Latest match"
-		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,CHART_FONT_SIZE).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
+		draw_string(font,Vector2(rect.end.x-font.get_string_size(last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size).x,rect.end.y+26),last,HORIZONTAL_ALIGNMENT_LEFT,-1,axis_size,MUTED)
 
 func _get_tooltip(at_position: Vector2) -> String:
 	if samples.is_empty(): return ""

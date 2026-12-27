@@ -292,7 +292,7 @@ static func record(c: Dictionary, activity: String, start: String, detail: Strin
 	while history.size() > 100:
 		history.pop_back()
 
-# Scoped to a single MAX transaction. Hook process_frame before any
+# Scoped to a single calendar transaction. Hook process_frame before any
 # nested await registers its continuation. On resume this keeps work already
 # done in the current frame in budget, without charging the previous frame's wait.
 # LIVE and training use this same stamp after cooperative worker joins.
@@ -301,20 +301,20 @@ class _ClockFrame:
 	# MAX can spend up to half a 60 Hz frame on an interruptible scan.
 	# Nested scans share the deadline instead of starting another slice.
 	const SCAN_US := 8000
+	var budget_us := SCAN_US
 
 	func begin() -> void:
 		started_us = Time.get_ticks_usec()
 
 	func scan_deadline() -> int:
-		return started_us+SCAN_US if started_us>0 else Time.get_ticks_usec()+4000
+		return started_us+budget_us if started_us>0 else Time.get_ticks_usec()+4000
 
-# The MAX clock owns this cache. Reuse only roster layout and deterministic
+# The clock owns this cache. Reuse only roster layout and deterministic
 # arrival slots. Never retain availability, waiting lists or decisions.
 class AimSchedule:
-	# Detached IDs only. Queue entries, exclusions and human parties remain
-	# live overlays. Alias rooms fall back to their own dual-view resolver.
-	var room_ids: Array=[]
-	var room_owners: Dictionary={}
+	# Detached IDs only. Queue entries, exclusions and human parties stay
+	# live. The ordered slots also cover alternate accounts and transfers.
+	var rooms: Dictionary={}
 	var rolls: RefCounted
 	var roster: Array = []
 	var positions: Dictionary = {}
@@ -456,29 +456,34 @@ class DispatchIndex:
 		_canonical=true
 		return true
 
-	# Physical owners are common to DM, AIM and FACEIT. A native comparison
-	# catches even an in-place replacement between two reads of one minute.
-	# Each consumer gets its own dictionary for local mutations.
-	func room_members(c: Dictionary) -> Variant:
-		if not idle_dm or not SimBatch.world or not c.has("_calendar_checkpoint_inflight"): return null
+	# Matchmaking also needs the presented accounts. Reuse both sets only
+	# after comparing every occupied slot in place, even within one minute.
+	func room_snapshot(c: Dictionary) -> Dictionary:
+		if not SimBatch.world or not c.has("_calendar_checkpoint_inflight"): return {}
 		var live: Variant=c.get("live_faceit")
-		if not live is Dictionary: return null
-		var active: Variant=live.get("active")
-		if not active is Array or active.is_empty(): return null
-		if aim.room_ids.size()==active.size()*10:
-			var same:=SimBatch.run(active,[SimBatch.SAME_ROOMS,aim.room_ids])
+		var active: Variant=live.get("active") if live is Dictionary else null
+		if not active is Array or active.is_empty(): return {}
+		if not aim.rooms.is_empty() and aim.rooms.ids.size()==active.size()*10:
+			var same:=SimBatch.run(active,[SimBatch.SAME_ROOMS,aim.rooms.ids])
 			if same.size()==1 and same[0]==1.0:
 				if not max_profile.is_empty(): max_profile["live_index_hits"]=int(max_profile.get("live_index_hits",0))+1
-				return aim.room_owners.duplicate()
-		# Capture only unique ordinary slots. The dual-view scan also
-		# identifies aliases, which cannot share the physical-only view.
-		var physical: Dictionary={}
-		var busy:=World.live_busy_ids(c,physical)
-		if physical.size()!=active.size()*10 or busy.size()!=physical.size(): return null
-		aim.room_ids=physical.keys()
-		aim.room_owners=physical
+				return aim.rooms
+		var sets:=World.live_member_sets(active)
+		# Older native modules have no slot vector. Never cache a partial
+		# room or reconstruct a slot order from a set of physical owners.
+		if not sets.get("ids") is Array or sets.ids.size()!=active.size()*10: return {}
+		sets.owners.make_read_only()
+		sets.busy.make_read_only()
+		sets.ids.make_read_only()
+		sets.make_read_only()
+		aim.rooms=sets
 		if not max_profile.is_empty(): max_profile["live_index_builds"]=int(max_profile.get("live_index_builds",0))+1
-		return busy
+		return sets
+
+	# DM extends this dictionary with exclusions. Give it a private copy.
+	func room_members(c: Dictionary) -> Variant:
+		var sets:=room_snapshot(c)
+		return null if sets.is_empty() else sets.owners.duplicate()
 
 	# Slots are hints only. RosterLookup checks the current row's ID too.
 	func roster_slot(players: Array,id: String) -> int:
@@ -557,8 +562,9 @@ static func advance(c: Dictionary, minutes: int, occupied: bool = false, exclude
 	# Accumulate work across small steps; resetting on every step can starve rendering.
 	var frame_started := Time.get_ticks_usec()
 	var max_frame: _ClockFrame
-	if idle_max and tree != null:
+	if tree!=null and (idle_max or dispatch!=null):
 		max_frame = dispatch.frame if dispatch!=null else _ClockFrame.new()
+		max_frame.budget_us=_ClockFrame.SCAN_US if idle_max else 4000
 		max_frame.begin()
 		tree.process_frame.connect(max_frame.begin)
 		if dispatch!=null and dispatch.aim.rolls!=null and dispatch.prepare(c):

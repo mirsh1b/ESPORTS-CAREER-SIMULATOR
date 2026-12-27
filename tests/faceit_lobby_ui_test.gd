@@ -56,7 +56,11 @@ func _run() -> void:
 	assert(game.find_child("FaceitPartySlots",true,false).get_child_count()==5)
 	var seats := game.find_child("FaceitPartySlots",true,false)
 	assert(seats.get_children().filter(func(tile): return tile.visible).size()==3)
-	assert(seats.get_child(0).name=="FaceitPartySlot2")
+	assert(seats.get_child(2).name=="FaceitPartySlot2")
+	for index in [0,4]:
+		assert(not seats.get_child(index).visible)
+	for index in [1,2,3]:
+		assert(seats.get_child(index).visible)
 	var quick := game.find_child("FaceitQuickInvites",true,false) as Button
 	if quick:
 		var list := game.find_child("FaceitQuickList",true,false) as Control
@@ -68,7 +72,7 @@ func _run() -> void:
 	assert(game.find_child("FaceitMapPool",true,false).is_ancestor_of(game.find_child("FaceitPreferredMap",true,false)))
 	assert(game.find_children("FindMatch","Button",true,false).size()==1)
 	assert(game.fixed_page_bar.is_ancestor_of(game.find_match_button))
-	for target in ["FaceitEmptySlot0","FaceitPartyInvitations"]:
+	for target in ["FaceitEmptySlot1","FaceitEmptySlot3","FaceitPartyInvitations"]:
 		game.find_child(target,true,false).pressed.emit()
 		for i in 6: await process_frame
 		assert(game.active_page=="SOCIAL")
@@ -108,6 +112,9 @@ func _run() -> void:
 	assert(game.map_cards[0].disabled)
 	if game.match_busy and game.pending_lobby.is_empty():
 		game.find_match_button.pressed.emit()
+		var deadline := Time.get_ticks_msec()+30000
+		while game.queue_cancel_pending and Time.get_ticks_msec()<deadline:
+			await process_frame
 		await check_layout(game,"cancel")
 	assert(not game.match_busy and not game.map_cards[0].disabled)
 	assert(own_portrait_size(game).is_equal_approx(portrait_size))

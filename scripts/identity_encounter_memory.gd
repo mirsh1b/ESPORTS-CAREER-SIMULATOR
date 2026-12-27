@@ -161,16 +161,16 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 	if SimBatch.enabled and old.size()>=4:
 		matches=SimBatch.run(old,[SimBatch.ENCOUNTER_OVERLAP,maps,identities,targets,first_day,day])
 	var filtered:=not matches.is_empty() and matches[0]==old.size()
+	var serial:=int(event)
 	for i in range(1,matches.size()) if filtered else range(old.size()):
 		var prior: Variant=old[int(matches[i]) if filtered else i]
-		if int(prior)>=int(event): continue
-		var card:=_dict(maps.get(prior))
-		var raw_day: Variant=card.get("day")
-		if not _integer(raw_day): continue
-		var earlier:=int(raw_day)
-		if earlier<first_day or earlier>=day: continue
-		# Cheap intersection before authenticating the whole previous card.
+		if int(prior)>=serial: continue
+		# The native filter already checked both day bounds and account
+		# overlap. Authentication below is mandatory on either path.
 		if not filtered:
+			var card:=_dict(maps.get(prior))
+			var raw_day: Variant=card.get("day")
+			if not _integer(raw_day) or int(raw_day)<first_day or int(raw_day)>=day: continue
 			var overlap:=false
 			var stamps := _dict(identities.get(prior))
 			for key in stamps:
@@ -179,14 +179,8 @@ static func _compare_encounters(c: Dictionary,observer: String,event: String,old
 					overlap=true
 					break
 			if not overlap: continue
-		var view:=Encounters._settlement_view(c,observer,prior,day,decoded)
-		if view.is_empty(): continue
-		for uid in targets:
-			var sample:=_dict(view["accounts"].get(uid))
-			if not sample.is_empty() and sample["team"]==view["own_team"]:
-				# One sample per distinct earlier day; stable last encounter wins.
-				sample["map"]=view["map"]
-				targets[uid][earlier]=sample
+		# Preserve reference order: the last shared match on a day wins.
+		Encounters._sample_teammates(c,observer,prior,day,decoded,targets)
 	for uid in targets:
 		var retained: Dictionary=histories[uid] if histories.has(uid) else {"days":{},"events":{},"last_day":0}
 		if _newer_sample(retained,day): continue

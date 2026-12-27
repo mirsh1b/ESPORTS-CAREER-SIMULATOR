@@ -39,19 +39,20 @@ func _assert_social_routes() -> void:
 	print("PASS all social subpages restored, invalid route rejected")
 
 func _assert_monthly_routes() -> void:
-	var fields: Dictionary={"monthly_ladder_global":true,"monthly_ladder_month":24323,"monthly_ladder_page":12,"monthly_ladder_search":"donk"}
+	var fields: Dictionary={"monthly_ladder_global":true,"monthly_ladder_month":24323,"monthly_ladder_page":12,"monthly_ladder_search":"donk","monthly_ladder_order":"-WR"}
 	var raw: Dictionary={"version":Browser.MEMORY_VERSION,"order":["faceit"],"tabs":{"faceit":{"history":[{"page":"FACEIT_MONTHLY","workspace":true,"fields":fields},{"page":"PROFILE","workspace":true,"fields":{"profile_return":"FACEIT_MONTHLY","profile_id":"npc_0030"}}],"index":1}}}
 	var parsed:=Browser.sanitize_memory(raw)
 	var routes: Array=parsed["tabs"]["faceit"]["history"]
 	assert(routes.size()==2)
 	assert(routes[0]["fields"]==fields)
 	assert(routes[1]["fields"]["profile_return"]=="FACEIT_MONTHLY")
+	fields["monthly_ladder_order"]="OPPONENT"
 	fields["monthly_ladder_global"]="invalid"
 	fields["monthly_ladder_month"]=-1
 	fields["monthly_ladder_page"]=-50
 	parsed=Browser.sanitize_memory(raw)
 	var cleaned: Dictionary=parsed["tabs"]["faceit"]["history"][0]["fields"]
-	assert(not cleaned.has("monthly_ladder_global"))
+	assert(not cleaned.has("monthly_ladder_global") and not cleaned.has("monthly_ladder_order"))
 	assert(cleaned["monthly_ladder_month"]==0 and cleaned["monthly_ladder_page"]==0)
 
 func _run() -> void:

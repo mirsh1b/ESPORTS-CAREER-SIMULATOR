@@ -110,6 +110,27 @@ static func _settlement_view(c: Dictionary,observer: String,event: String,as_of_
 	if not cache.has(event): cache[event]=_prepare_match(c,event,as_of_day)
 	return _observer_view(cache[event],observer)
 
+# Private diary inference only needs scoreboard fields for actual teammates
+# who played with this observer again. Do not copy all ten accounts and
+# their dialogue into a temporary public view for every past encounter.
+static func _sample_teammates(c: Dictionary,observer: String,event: String,as_of_day: int,cache: Dictionary,targets: Dictionary) -> void:
+	if not cache.has(event): cache[event]=_prepare_match(c,event,as_of_day)
+	var prepared: Dictionary=cache[event]
+	if prepared.is_empty() or not _key(observer): return
+	var own: String=prepared["operators"].get(observer,"")
+	if own.is_empty(): return
+	var accounts: Dictionary=prepared["accounts"]
+	var side: int=accounts[own]["team"]
+	for uid in targets:
+		if uid==own or not accounts.has(uid): continue
+		var row: Dictionary=accounts[uid]
+		if row["team"]!=side: continue
+		# All projected fields other than responses are immutable scalars.
+		var sample:=row.duplicate()
+		sample.erase("responses")
+		sample["map"]=prepared["map"]
+		targets[uid][prepared["day"]]=sample
+
 static func _index(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) and float(value)>=0.0 and float(value)<=9.0 and floor(float(value))==float(value)
 

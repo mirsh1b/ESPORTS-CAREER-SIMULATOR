@@ -4,7 +4,7 @@ extends "res://apartment_preview/room/surfaces.gd"
 var _premium := {}
 
 func get_surface(id:String) -> StandardMaterial3D:
-	if id not in ["pc_powder", "pc_alloy", "pc_glass", "pc_frit", "desk_oak", "desk_edge", "pc_braid","pc_white","pc_legend","mouse_graphite"]:
+	if id not in ["pc_powder", "pc_alloy", "pc_glass", "starter_glass", "pc_frit", "desk_oak", "desk_edge", "pc_braid","pc_white","pc_legend","mouse_graphite"]:
 		return super.get_surface(id)
 	if _premium.has(id):
 		return _premium[id]
@@ -28,6 +28,14 @@ func get_surface(id:String) -> StandardMaterial3D:
 		"pc_frit":
 			m.metallic=.04
 			m.roughness=.36
+		"starter_glass":
+			# The smoked side panel has less glare than the panoramic case.
+			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color=Color(.19,.22,.28,.19)
+			m.metallic_specular=.19
+			m.roughness=.23
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.render_priority=3
 		"pc_glass":
 			m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.albedo_color=Color(.74,.83,.88,.205)

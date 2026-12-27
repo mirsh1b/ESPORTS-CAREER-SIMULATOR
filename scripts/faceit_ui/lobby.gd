@@ -292,6 +292,37 @@ static func refresh_online(ui,cooperative: bool=false,queue_event: bool=false) -
 	if is_instance_valid(label) and not label.is_queued_for_deletion():
 		update_online_label(ui,label,population)
 
+# Display positions only. A null seat belongs to matchmaking, "" can be invited into.
+# The party array stays in its original order: first teammate left, second right.
+static func _party_seats(members:Array,capacity:int)->Array:
+	var seats:Array=[null,null,"you",null,null]
+	var order:=[1,3,0,4]
+	for i in range(clampi(capacity-1,0,order.size())):
+		seats[order[i]]=str(members[i]) if i<members.size() else ""
+	return seats
+
+# These are team seats filled by matchmaking, never invitation buttons.
+static func _closed_party_seat(ui,content: VBoxContainer,index: int,spacious: bool,capacity:int) -> void:
+	var closed:=VBoxContainer.new()
+	closed.name="FaceitLockedSlot%d"%index
+	closed.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	closed.alignment=BoxContainer.ALIGNMENT_CENTER
+	closed.add_theme_constant_override("separation",8)
+	content.add_child(closed)
+	var mark:=TextureRect.new()
+	mark.texture=SocialDesign.Icons.icon("FILTERS")
+	mark.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	mark.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	mark.custom_minimum_size.y=40 if spacious else 26
+	mark.modulate=Color("#b28a78")
+	closed.add_child(mark)
+	var caption: Label=ui._label(Portal.words(ui,"Locked","Нельзя"),18 if spacious else 14,Color("#d8c6bd"),true)
+	caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	closed.add_child(caption)
+	var hint: Label=ui._label(Portal.words(ui,"Party limit: %d","До %d игроков")%capacity,12,MUTED,false)
+	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	closed.add_child(hint)
+
 static func party(ui, card: Control) -> void:
 	var spacious := MatchmakingDesign.roomy(ui)
 	var state:=Rules.social(ui.career)
@@ -303,7 +334,7 @@ static func party(ui, card: Control) -> void:
 	header.add_child(intro)
 	var amount: int=ui.party_ids.size()+1
 	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"TRIO","ТРИО") if amount==Rules.MAX_PARTY_SIZE else Portal.words(ui,"PARTY","ГРУППА")
-	var total:=mini(Rules.MAX_PARTY_SIZE,int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)))
+	var total:=clampi(int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)),1,Rules.MAX_PARTY_SIZE)
 	var title: Label=ui._label("Группа",24 if spacious else 18,WHITE,true)
 	MatchmakingDesign.heading(title,"users")
 	intro.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -394,19 +425,20 @@ static func party(ui, card: Control) -> void:
 	roster.add_theme_constant_override("v_separation",5)
 	card.add_child(roster)
 	var portrait_size := 92.0 if spacious else 64.0
-	var ids: Array=["","","you","",""]
-	var positions: Array=[1,0]
-	for i in range(mini(World.PARTY_LIMIT,ui.party_ids.size())): ids[positions[i]]=str(ui.party_ids[i])
-	# Keep stable team slot IDs for the roster. Show the player first and
-	# reserve the two matchmaking-only seats outside the invitation grid.
-	for i in [2,1,0,3,4]:
-		var id:=str(ids[i])
+	var visible_capacity:=maxi(total,mini(amount,Rules.MAX_PARTY_SIZE))
+	var ids:=_party_seats(ui.party_ids,visible_capacity)
+	for i in range(ids.size()):
+		var id:=str(ids[i]) if ids[i]!=null else ""
 		var profile:=World.profile(ui.career,id) if not id.is_empty() and id!="you" else {}
 		var occupied:=id=="you" or not profile.is_empty()
 		var tile:=PanelContainer.new()
 		tile.name="FaceitPartySlot%d"%i
 		roster.add_child(tile)
-		if i>=Rules.MAX_PARTY_SIZE:
+		if ids[i]==null:
+			# The team still has five seats. Only party seats consume lobby space.
+			var reserved:=VBoxContainer.new()
+			tile.add_child(reserved)
+			_closed_party_seat(ui,reserved,i,spacious,total)
 			tile.hide()
 			continue
 		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL

@@ -27,28 +27,30 @@ func _init(parent,top: Container) -> void:
 	panel.move_child(shelf,1)
 	top.get_child(3).hide()
 	var art:=load(panel.ART_PATH) as Texture2D
+	var case_material:=ShaderMaterial.new()
+	case_material.shader=preload("res://scripts/skin_case_ui/case_light.gdshader")
 	for i in Cases.LABELS.size():
 		var tint:=Color(Cases.COLORS[i])
 		var card:=PanelContainer.new()
 		card.name="SkinCaseCard_%d"%i
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		card.custom_minimum_size.x=420
-		var bg:=store.box(Storefront.PANEL,Storefront.EDGE,14,22)
+		var bg:=store.box(Storefront.PANEL,Storefront.EDGE,16)
 		card.add_theme_stylebox_override("panel",bg)
 		shelf.add_child(card)
-		var rim:=ColorRect.new()
-		rim.color=tint
-		rim.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		rim.custom_minimum_size.y=2
-		rim.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
-		card.add_child(rim)
-		store.glow(card,tint)
-		var stack:=store.column(card,12)
+		var stage:=Control.new()
+		stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		card.add_child(stage)
+		store.stage_light(stage,tint,344)
+		var body:=MarginContainer.new()
+		for side in ["top","left","right","bottom"]: body.add_theme_constant_override("margin_"+side,24)
+		card.add_child(body)
+		var stack:=store.column(body,12)
 		var head:=store.row(stack)
 		store.text(head,Cases.LABELS[i],27,tint,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		var price:=store.text(head,"",27,Storefront.INK,true)
 		var image:=TextureRect.new()
-		image.custom_minimum_size=Vector2(184,184)
+		image.custom_minimum_size=Vector2(226,226)
 		image.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
 		image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 		image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -58,10 +60,7 @@ func _init(parent,top: Container) -> void:
 			atlas.region=Rect2(art.get_width()*i/3.0,0,art.get_width()/3.0,art.get_height())
 			atlas.filter_clip=true
 			image.texture=atlas
-			var mat:=ShaderMaterial.new()
-			mat.shader=Shader.new()
-			mat.shader.code="shader_type canvas_item; render_mode blend_add; void fragment(){vec2 pos=vec2(fract(UV.x*3.),UV.y)-vec2(.5); COLOR.rgb=max(vec3(0.),COLOR.rgb-vec3(.055)); COLOR.a*=1.-smoothstep(.38,.5,length(pos));}"
-			image.material=mat
+			image.material=case_material
 		stack.add_child(image)
 		var count:=0
 		for n in range(5):

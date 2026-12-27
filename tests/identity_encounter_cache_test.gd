@@ -36,6 +36,19 @@ func _initialize() -> void:
 		check(team.accounts.size()==4 and not team.accounts.has("uid_%d"%i),"only four teammates")
 		for uid in team.accounts:
 			check(team.accounts[uid].team==view.own_team and team.accounts[uid]==view.accounts[uid],"same teammate evidence "+uid)
+		var targets: Dictionary={}
+		for uid in prepared.accounts: targets[uid]={}
+		E._sample_teammates(c,observer,"1",2,cache,targets)
+		for uid in targets:
+			if not team.accounts.has(uid):
+				check(targets[uid].is_empty(),"no self or opposing evidence "+uid)
+				continue
+			var expected: Dictionary=team.accounts[uid].duplicate()
+			expected.erase("responses")
+			expected["map"]=view.map
+			check(targets[uid].get(2)==expected,"same projected teammate facts "+uid)
+			targets[uid][2]["role"]="AWP"
+			check(cache["1"].accounts[uid].role=="ENTRY","diary cannot mutate cache "+uid)
 		check(view["accounts"].size()==9 and not view["accounts"].has("uid_%d"%i),"observer excluded "+observer)
 		check(not JSON.stringify(view).contains("PRIVATE_OWNER") and not view.has("operators"),"private fields absent "+observer)
 	check(cache.size()==1,"one decoded board for all observers")
@@ -50,6 +63,9 @@ func _initialize() -> void:
 	check(E._observer_view(prepared,"you")["accounts"]["uid_1"]["responses"]==["CALM"],"nested array is detached")
 	check(E._observer_view(prepared,"npc_5")["accounts"]["uid_1"]["role"]=="ENTRY","row mutation cannot leak")
 	check(E._observer_view(prepared,"outsider").is_empty(),"outsider cannot project")
+	var unseen:={"uid_1":{}}
+	E._sample_teammates(c,"outsider","1",2,cache,unseen)
+	check(unseen.uid_1.is_empty(),"foreign diary cannot gain samples")
 	check(c==before,"source career unchanged")
 	check(E._prepare_match(c,"1",1).is_empty(),"future match rejected")
 	var damaged:=c.duplicate(true)

@@ -9,7 +9,9 @@ const ART := ["","Neon Revolution","Printstream","The Emperor","Asiimov","Ocean 
 const LOGO := "M12 2 2 7l10 5 10-5z M2 12l10 5 10-5M2 17l10 5 10-5"
 const WALLET := "M20 7V4H5a2 2 0 0 0 0 4h16v12H5q-2 0-2-2V6m18 6h-6v4h6"
 const STAR := "M12 2l3 6.5 7 1-5 5 1.2 7L12 18l-6.2 3.5L7 14.5l-5-5 7-1z"
-const ARROW := "M5 12h14m-6-6 6 6-6 6"
+const ARROW := "M5 19 18 6M6 6h12v12"
+const STAGE = preload("res://scripts/skin_market_ui/showcase.gdshader")
+const PRODUCT = preload("res://scripts/skin_market_ui/product.gdshader")
 const ALL := "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"
 const CLOSE := "M6 6l12 12M6 18 18 6"
 const INK := State.INK
@@ -17,7 +19,7 @@ const MUTED := State.MUTED
 const LIME := State.ACCENT
 const PANEL := State.PANEL
 const EDGE := State.EDGE
-const HOVER := Color("#22262a")
+const HOVER := Color("#222831")
 const NONE := Color.TRANSPARENT
 const EXPAND := Control.SIZE_EXPAND_FILL
 const IGNORE := Control.MOUSE_FILTER_IGNORE
@@ -37,10 +39,12 @@ var total: Label
 var no_lots: GridContainer
 var saved_focus: WeakRef
 var icons := {}
-var glows := {}
+var stages := {}
+var product:=ShaderMaterial.new()
 
 func _init(page: State) -> void:
 	scene=page
+	product.shader=PRODUCT
 
 func icon(path: String,px: int=20,fill: bool=false) -> Texture2D:
 	var key:=path+str(px)+str(fill)
@@ -104,21 +108,28 @@ func button(parent: Control,caption: String,callback: Callable) -> Button:
 func style(b: Button,normal: StyleBoxFlat,ink: Color=INK,hover: Color=LIME) -> void:
 	b.add_theme_stylebox_override("normal",normal)
 	var over:=normal.duplicate() as StyleBoxFlat
-	over.bg_color=HOVER
+	var primary:=normal.bg_color==LIME
+	if primary: hover=ink
+	over.bg_color=LIME.lightened(.18) if primary else HOVER
+	if normal.border_width_top>0: over.border_color=Color("#545e6d") if not primary else LIME
+	var focus:=box(NONE,Color(LIME,.78),maxi(6,normal.corner_radius_top_left))
+	b.add_theme_stylebox_override("focus",focus)
 	b.add_theme_stylebox_override("hover",over)
 	b.add_theme_stylebox_override("pressed",over)
 	b.add_theme_color_override("font_color",ink)
 	b.add_theme_color_override("font_hover_color",hover)
+	b.add_theme_color_override("font_pressed_color",hover)
+	b.add_theme_color_override("font_focus_color",ink)
 	b.add_theme_color_override("icon_normal_color",ink)
 	b.add_theme_color_override("icon_hover_color",hover)
 
 func tab(b: Button,active: bool) -> void:
-	var normal:=box(NONE,NONE,0,0)
+	var normal:=box(Color("#c2f77b0b") if active else NONE)
 	normal.content_margin_left=12
 	normal.content_margin_right=12
 	normal.border_width_bottom=2
 	normal.border_color=LIME if active else NONE
-	b.add_theme_font_override("font",BOLD)
+	b.add_theme_font_override("font",BOLD if active else INTER)
 	b.add_theme_font_size_override("font_size",15)
 	b.custom_minimum_size.y=68
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
@@ -129,26 +140,31 @@ func setup(banner: PanelContainer,nav: HFlowContainer,center: VBoxContainer,memo
 	scene.add_theme_constant_override("separation",0)
 	banner.get_child(0).hide()
 	var header:=row(banner,24)
-	var bar_style:=box(State.BG)
+	var bar_style:=box(Color("#111419"))
 	bar_style.content_margin_left=24
 	bar_style.content_margin_right=24
 	bar_style.border_width_bottom=1
 	bar_style.border_color=EDGE
 	banner.add_theme_stylebox_override("panel",bar_style)
-	var brand:=row(header,9)
+	var brand:=row(header,12)
 	var logo:=TextureRect.new()
-	logo.texture=icon(LOGO,31)
+	logo.texture=icon(LOGO,33)
 	logo.self_modulate=LIME
 	logo.stretch_mode=TextureRect.STRETCH_KEEP_CENTERED
 	brand.add_child(logo)
 	text(brand,"Торговая площадка",20,INK,true)
+	var divider:=ColorRect.new()
+	divider.color=EDGE
+	divider.custom_minimum_size=Vector2(1,28)
+	divider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	header.add_child(divider)
 	nav.reparent(header,false)
 	nav.size_flags_horizontal=EXPAND
 	nav.add_theme_constant_override("h_separation",2)
 	scene.collection_value=text(header,"",14,MUTED)
 	var wallet:=PanelContainer.new()
 	wallet.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	wallet.add_theme_stylebox_override("panel",box(Color("#262e20"),Color("#425034"),12,12))
+	wallet.add_theme_stylebox_override("panel",box(Color("#20291b"),Color("#405332"),10,12))
 	header.add_child(wallet)
 	var balance:=row(wallet)
 	var badge:=TextureRect.new()
@@ -222,7 +238,10 @@ func setup(banner: PanelContainer,nav: HFlowContainer,center: VBoxContainer,memo
 	scene.section_title.add_theme_font_override("font",BOLD)
 	scene.section_title.add_theme_font_size_override("font_size",26)
 	scene.section_title.add_theme_color_override("font_color",INK)
-	total=text(scene.section_title.get_parent(),"",17,MUTED)
+	total=text(scene.section_title.get_parent(),"",14,Color("#c1c9d4"),true)
+	total.add_theme_stylebox_override("normal",box(Color("#1c2028"),EDGE,7,6))
+	total.visible=false
+	total.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	total.get_parent().move_child(total,1)
 	scene.section_detail.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
 	scene.section_count.add_theme_color_override("font_color",MUTED)
@@ -246,13 +265,16 @@ func setup(banner: PanelContainer,nav: HFlowContainer,center: VBoxContainer,memo
 		field.custom_minimum_size.y=45
 		field.add_theme_font_override("font",INTER)
 		field.add_theme_font_size_override("font_size",15)
-		field.add_theme_stylebox_override("normal",box(PANEL,EDGE,13,12))
+		field.add_theme_stylebox_override("normal",box(PANEL,EDGE,10,12))
+		field.add_theme_stylebox_override("hover",box(HOVER,Color("#48515e"),10,12))
 	scene.sort_picker.set_item_text(1,"Сначала дороже")
 	scene.sort_picker.set_item_text(2,"Сначала дешевле")
 	scene.rarity_picker.set_item_text(0,"Все редкости")
 	scene.query.right_icon=null
 	scene.query.add_theme_stylebox_override("normal",_search_style())
-	scene.query.add_theme_stylebox_override("focus",_search_style())
+	var search_focus:=_search_style()
+	search_focus.border_color=Color(LIME,.7)
+	scene.query.add_theme_stylebox_override("focus",search_focus)
 	var magnifier:=TextureRect.new()
 	magnifier.texture=State.InventoryArt.icon("search",19)
 	magnifier.self_modulate=MUTED
@@ -283,7 +305,7 @@ func setup(banner: PanelContainer,nav: HFlowContainer,center: VBoxContainer,memo
 	_resize()
 
 func _search_style() -> StyleBoxFlat:
-	var search:=box(PANEL,EDGE,13,12)
+	var search:=box(Color("#12151b"),EDGE,10,12)
 	search.content_margin_left=44
 	search.content_margin_right=46
 	return search
@@ -331,22 +353,27 @@ func update(catalogue: bool) -> void:
 	scene.reset_filters_button.text=""
 	scene.query.placeholder_text="Найти оружие или скин" if scene.market_view=="market" else scene.query.placeholder_text
 	total.text=""
+	total.hide()
 	scene.section_detail.text=""
 	_resize()
 	for b in [affordable,favorites]:
 		var on: bool=scene.affordable_picker.button_pressed if b==affordable else scene.favorite_picker.button_pressed
-		style(b,box(Color("#25301d") if on else PANEL,LIME if on else EDGE,13,13),LIME if on else INK)
+		style(b,box(Color("#25301d") if on else PANEL,LIME if on else EDGE,10,13),LIME if on else INK)
 	for i in model_buttons.size():
 		var active:=scene.category_picker.selected==i
 		var b:=model_buttons[i]
 		var label:=b.get_child(0).get_child(1) as Label
 		label.add_theme_color_override("font_color",LIME if active else MUTED)
 		label.add_theme_font_override("font",BOLD if active else INTER)
-		style(b,box(Color("#1e241a") if active else NONE,NONE,8))
+		model_counts[i].add_theme_color_override("font_color",LIME if active else Color("#8791a0"))
+		var rail_item:=box(Color("#20291b") if active else NONE,NONE,8)
+		rail_item.border_width_left=3 if active else 0
+		rail_item.border_color=LIME
+		style(b,rail_item)
 	for i in grade_buttons.size():
 		var active:=scene.rarity_picker.selected==i+1
 		var b:=grade_buttons[i]
-		style(b,box(Color("#1e241a") if active else NONE,NONE,8,10),LIME if active else MUTED)
+		style(b,box(Color("#20291b") if active else NONE,NONE,8,10),LIME if active else MUTED)
 		for state in ["icon_normal_color","icon_hover_color","icon_pressed_color"]: b.add_theme_color_override(state,Color(State.Catalog.RARITY_COLORS[i]))
 
 func counts(ids: Array,filtered: Array) -> void:
@@ -359,6 +386,7 @@ func counts(ids: Array,filtered: Array) -> void:
 	amounts[0]=ids.size()
 	for n in amounts.size(): model_counts[n].text=str(amounts[n])
 	total.text=str(filtered.size())
+	total.show()
 	scene.section_count.text=""
 	if scene.market_view in ["market","peer"]:
 		var lots:=0
@@ -393,23 +421,30 @@ func _build_drawer() -> void:
 	shade.add_child(drawer)
 	drawer.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 	drawer.offset_left=-494
-	drawer.add_theme_stylebox_override("panel",box(PANEL,EDGE))
+	var frame:=box(PANEL,EDGE)
+	frame.shadow_color=Color("#00000085")
+	frame.shadow_size=28
+	drawer.add_theme_stylebox_override("panel",frame)
 	var panel:=column(drawer,0)
-	var top:=row(panel)
-	top.custom_minimum_size.y=62
-	text(top,"     Обзор предмета",17,INK,true).size_flags_horizontal=EXPAND
+	var top:=row(panel,16)
+	top.custom_minimum_size.y=70
+	text(top,"     Обзор предмета",18,INK,true).size_flags_horizontal=EXPAND
 	var dismiss:=button(top,"",close)
 	dismiss.alignment=HORIZONTAL_ALIGNMENT_CENTER
 	dismiss.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	dismiss.name="MarketDrawerClose"
 	dismiss.icon=icon(CLOSE)
 	dismiss.tooltip_text="Закрыть"
-	dismiss.custom_minimum_size.x=58
-	style(dismiss,box(NONE),MUTED)
+	dismiss.custom_minimum_size=Vector2(36,36)
+	dismiss.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	style(dismiss,box(HOVER,EDGE,10),INK)
+	top.add_child(Control.new())
 	line(panel)
 	scene.inspection_panel.reparent(panel,false)
 	scene.inspection_panel.custom_minimum_size=Vector2.ZERO
 	scene.inspection_panel.size_flags_vertical=EXPAND
+	scene.inspector.add_theme_constant_override("separation",13)
+	scene.inspector_footer.add_theme_constant_override("separation",10)
 
 func show_item() -> void:
 	var owner:=scene.get_viewport().gui_get_focus_owner()
@@ -425,21 +460,31 @@ func close() -> void:
 		if old and old.is_visible_in_tree(): old.grab_focus()
 	saved_focus=null
 
-func glow(parent: Control,tint: Color) -> void:
-	if not glows.has(tint):
-		var g:=GradientTexture2D.new()
-		g.fill=GradientTexture2D.FILL_RADIAL
-		g.fill_from=Vector2(0.5,0.58)
-		g.fill_to=Vector2(1,0.58)
-		g.gradient=Gradient.new()
-		g.gradient.colors=PackedColorArray([Color(tint,0.16),Color(tint,0)])
-		glows[tint]=g
-	var rect:=TextureRect.new()
-	rect.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	rect.texture=glows[tint]
+func stage_light(parent: Control,tint: Color,height: float=0.0) -> void:
+	if not stages.has(tint):
+		var mat:=ShaderMaterial.new()
+		mat.shader=STAGE
+		mat.set_shader_parameter("accent",tint)
+		stages[tint]=mat
+	var rect:=ColorRect.new()
+	rect.material=stages[tint]
 	rect.mouse_filter=IGNORE
 	parent.add_child(rect)
 	rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if height>0:
+		rect.anchor_bottom=0
+		rect.offset_left=1
+		rect.offset_right=-1
+		rect.offset_top=1
+		rect.offset_bottom=height
+
+func _product_image(parent: Control,id: String,has_star: bool=false) -> TextureRect:
+	var pic:=TextureRect.new()
+	scene._show_art(pic,id,has_star)
+	if pic.texture: pic.material=product
+	parent.add_child(pic)
+	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	return pic
 
 func card(tile: Button,id: String,ids: Array,price: int,suggestion: bool=false) -> void:
 	var item:=State.Market.item(id)
@@ -454,46 +499,48 @@ func card(tile: Button,id: String,ids: Array,price: int,suggestion: bool=false) 
 		amount=mini(ask,price) if stock>0 else ask
 	var height:=246 if suggestion else HEIGHT
 	tile.custom_minimum_size=Vector2(WIDTH,height)
-	tile.add_theme_stylebox_override("normal",box(PANEL,EDGE,13))
-	tile.add_theme_stylebox_override("hover",box(HOVER,Color("#575d61"),13))
-	tile.add_theme_stylebox_override("pressed",box(HOVER,LIME,13))
+	var body:=box(PANEL,Color("#303641"),14)
+	body.shadow_size=4
+	body.shadow_offset=Vector2(0,2)
+	body.shadow_color=Color("#00000025")
+	tile.add_theme_stylebox_override("normal",body)
+	tile.add_theme_stylebox_override("hover",box(HOVER,tint.lerp(INK,.24),14))
+	tile.add_theme_stylebox_override("focus",box(NONE,LIME,14))
+	tile.add_theme_stylebox_override("pressed",box(HOVER,LIME,14))
+	stage_light(tile,tint,158 if suggestion else 224)
 	var stack:=column(tile,0)
 	stack.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stack.offset_left=15
 	stack.offset_right=-15
-	stack.offset_top=8
-	stack.offset_bottom=-13
+	stack.offset_top=11
+	stack.offset_bottom=-10
 	var top:=row(stack,6)
 	top.custom_minimum_size.y=27
-	var dot:=TextureRect.new()
-	dot.texture=icon("M12 4a8 8 0 1 1 0 16 8 8 0 1 1 0-16",11,true)
-	dot.stretch_mode=TextureRect.STRETCH_KEEP_CENTERED
-	dot.self_modulate=tint
-	dot.mouse_filter=IGNORE
-	top.add_child(dot)
 	var wear:=str(item.wear)
-	text(top,str(item.weapon) if suggestion else ("Полевые" if wear=="После полевых" else wear),12,MUTED)
+	var short_wear:=str({"После полевых":"Полевые","Немного поношен":"Мин. износ"}.get(wear,wear))
+	var condition:=text(top,str(item.weapon) if suggestion else short_wear,13,Color("#c5ccd6"))
+	var badge:=box(Color("#0b0e1499"),Color("#ffffff14"),6,4)
+	badge.content_margin_left=8
+	badge.content_margin_right=8
+	condition.add_theme_stylebox_override("normal",badge)
+	condition.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	var art:=Control.new()
 	art.mouse_filter=IGNORE
 	art.size_flags_vertical=EXPAND
 	stack.add_child(art)
-	glow(art,tint)
-	var pic:=TextureRect.new()
-	scene._show_art(pic,id,true)
-	art.add_child(pic)
-	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pic.offset_bottom=-5
+	var pic:=_product_image(art,id,true)
+	pic.offset_bottom=-3
 	if not suggestion:
 		var weapon:=row(stack,8)
 		weapon.custom_minimum_size.y=23
 		var stripe:=ColorRect.new()
-		stripe.custom_minimum_size=Vector2(16,3)
+		stripe.custom_minimum_size=Vector2(17,3)
 		stripe.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		stripe.mouse_filter=IGNORE
 		stripe.color=tint
 		weapon.add_child(stripe)
-		text(weapon,item.weapon,14,MUTED)
-	var label:=text(stack,str(item.name).get_slice(" | ",1),18,INK,true)
+		text(weapon,item.weapon,14,tint.lerp(INK,.43))
+	var label:=text(stack,str(item.name).get_slice(" | ",1),19,INK,true)
 	label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.custom_minimum_size.y=41
 	label.vertical_alignment=VERTICAL_ALIGNMENT_TOP
@@ -504,7 +551,7 @@ func card(tile: Button,id: String,ids: Array,price: int,suggestion: bool=false) 
 	meta.alignment=BoxContainer.ALIGNMENT_CENTER
 	meta.size_flags_horizontal=EXPAND
 	var available:=scene.market_view in ["inventory","my_listings"] or lots>0
-	text(meta,scene._cash(amount) if available or suggestion else "Нет лотов",20,INK,true)
+	text(meta,scene._cash(amount) if available or suggestion else "Нет лотов",22 if available else 18,INK if available else MUTED,true)
 	var status:=lot_count(lots)
 	if suggestion: status="Оценка"
 	elif scene.market_view=="my_listings": status="В продаже"
@@ -515,26 +562,38 @@ func card(tile: Button,id: String,ids: Array,price: int,suggestion: bool=false) 
 	var arrow:=PanelContainer.new()
 	arrow.mouse_filter=IGNORE
 	arrow.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-	arrow.add_theme_stylebox_override("panel",box(HOVER,NONE,8,8))
+	var idle:=box(Color("#232830"),Color("#353c47"),10,8)
+	arrow.add_theme_stylebox_override("panel",idle)
 	var mark:=TextureRect.new()
 	mark.mouse_filter=IGNORE
 	mark.texture=icon(ARROW)
 	mark.self_modulate=LIME
 	arrow.add_child(mark)
 	foot.add_child(arrow)
-	tile.mouse_entered.connect(func(): _zoom(pic,1.05))
-	tile.mouse_exited.connect(func(): _zoom(pic,1.0))
+	tile.mouse_entered.connect(func():
+		arrow.add_theme_stylebox_override("panel",box(LIME,LIME,10,8))
+		mark.self_modulate=State.BG
+		_zoom(pic,1.06))
+	tile.mouse_exited.connect(func():
+		arrow.add_theme_stylebox_override("panel",idle)
+		mark.self_modulate=LIME
+		_zoom(pic,1.0))
 
 func _zoom(pic: TextureRect,factor: float) -> void:
 	if not State.Motion.enabled(scene.ui): return
 	pic.pivot_offset=pic.size*0.5
-	pic.create_tween().tween_property(pic,"scale",Vector2.ONE*factor,0.16)
+	var previous: Tween=pic.get_meta("zoom") if pic.has_meta("zoom") else null
+	if previous and previous.is_valid(): previous.kill()
+	var zoom:=pic.create_tween()
+	pic.set_meta("zoom",zoom)
+	zoom.tween_property(pic,"scale",Vector2.ONE*factor,0.21).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func star(b: Button,active: bool) -> void:
 	b.text=""
 	b.icon=icon(STAR,20,active)
 	b.alignment=HORIZONTAL_ALIGNMENT_CENTER
-	style(b,box(NONE),Color("#ffd679") if active else MUTED)
+	b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	style(b,box(Color("#342b1faa") if active else Color("#0b0e1466"),Color("#ffd67940") if active else Color("#ffffff14"),10),Color("#ffd679") if active else Color("#c1c8d3"),Color("#ffd679"))
 	b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
 
 func fill_sparse(ids: Array,shown: Array) -> void:
@@ -578,32 +637,64 @@ func item_header(id: String,item: Dictionary,source: String) -> void:
 	var heading:=row(stack)
 	var caption:=column(heading,2)
 	caption.size_flags_horizontal=EXPAND
-	text(caption,item.weapon,15,MUTED)
+	text(caption,item.weapon,15,tint.lerp(INK,.43),true)
 	var title:=text(caption,str(item.name).get_slice(" | ",1),25,INK,true)
 	title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	if scene._peer_allowed():
 		var b:=button(heading,"",scene._toggle_favorite.bind(id))
 		star(b,State.History.favorite(scene.ui.career,id))
-		b.custom_minimum_size.x=43
+		b.custom_minimum_size=Vector2(40,40)
+		b.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		b.tooltip_text="Избранное"
 	var stage:=Control.new()
 	stage.name="SkinMarketInspectionStage"
-	stage.custom_minimum_size.y=225
+	stage.custom_minimum_size.y=251
 	stack.add_child(stage)
-	glow(stage,tint)
-	var pic:=TextureRect.new()
-	scene._show_art(pic,id)
-	stage.add_child(pic)
-	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_light(stage,tint)
+	var pic:=_product_image(stage,id)
+	pic.offset_left=15
+	pic.offset_right=-15
+	pic.offset_top=9
+	pic.offset_bottom=-9
 	var meta:=row(stack)
 	text(meta,"●  "+str(item.rarity),14,tint).size_flags_horizontal=EXPAND
 	text(meta,item.wear,14,MUTED)
 	if not source.is_empty() and scene.market_view!="market": text(stack,source,14,MUTED)
 	if item.has("usd_cents"):
-		var quote:=row(stack)
+		var quote:=row(stack,12)
 		text(quote,"%s   ·   %s"%[item.price_source,State.Catalog.Quotes.DATE],14,MUTED).size_flags_horizontal=EXPAND
 		text(quote,"$%.2f"%(float(item.usd_cents)/100.0),15,INK,true)
 	line(stack)
+
+func price_history(amount: int,caption: String,samples: Array) -> void:
+	var panel:=PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",box(Color("#101319"),EDGE,13,15))
+	scene.inspector.add_child(panel)
+	var stack:=column(panel,12)
+	var cost:=row(stack)
+	text(cost,caption,16,INK,true).size_flags_horizontal=EXPAND
+	text(cost,scene._cash(amount),24,LIME,true)
+	line(stack)
+	var heading:=row(stack)
+	text(heading,"История цены",16,INK,true).size_flags_horizontal=EXPAND
+	text(heading,"30 дней",14,MUTED)
+	if samples.size()<2:
+		var hint:=text(stack,"График появится через два игровых дня.",14,MUTED)
+		hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		return
+	var first:=int(samples[0][1])
+	var last:=int(samples[-1][1])
+	var change:=float(last-first)/maxf(1.0,first)*100.0
+	var delta:=row(stack)
+	text(delta,"%s   →   %s"%[scene._cash(first),scene._cash(last)],15,MUTED).size_flags_horizontal=EXPAND
+	var tint:=LIME if change>0 else (Color("#ff9096") if change<0 else MUTED)
+	var chip:=text(delta,("%+.1f%%"%change).replace(".",","),14,tint,true)
+	chip.add_theme_stylebox_override("normal",box(Color(tint,.09),NONE,6,5))
+	var chart:=State.PriceChart.new()
+	chart.name="SkinMarketPriceChart"
+	chart.setup(samples)
+	chart.custom_minimum_size.y=128
+	stack.add_child(chart)
 
 func offers(id: String,ids: Array,stock: int) -> void:
 	var record: Dictionary=scene.owned_index.get(id,{})
@@ -614,8 +705,9 @@ func offers(id: String,ids: Array,stock: int) -> void:
 	var price:=State.Market.price(scene.ui.career,id)
 	var owned:=ids.has(id)
 	var count:=asks.size()+stock
-	line(scene.inspector)
-	text(scene.inspector,"Предложения    ·    "+lot_count(count),17,INK,true)
+	var head:=row(scene.inspector)
+	text(head,"Предложения",18,INK,true).size_flags_horizontal=EXPAND
+	text(head,lot_count(count),15,MUTED)
 	if count==0: text(scene.inspector,"Сейчас нет активных лотов",15,MUTED)
 	if stock>0:
 		_offer_line("Площадка   ×%d"%stock,price,scene._confirm.bind(id),action==null or action.disabled)
@@ -648,14 +740,17 @@ func offers(id: String,ids: Array,stock: int) -> void:
 	if action: foot.move_child(action,-1)
 
 func _offer_line(seller: String,amount: int,callback: Callable,disabled: bool) -> void:
-	var offer:=row(scene.inspector,15)
+	var panel:=PanelContainer.new()
+	panel.add_theme_stylebox_override("panel",box(Color("#1b1f26"),EDGE,11,10))
+	scene.inspector.add_child(panel)
+	var offer:=row(panel,15)
 	var label:=text(offer,seller,15)
 	label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.size_flags_horizontal=EXPAND
 	text(offer,scene._cash(amount),15,INK,true)
 	var buy:=button(offer,"Купить",callback)
 	buy.name="MarketBuyOffer"
-	style(buy,box(HOVER,NONE,7,8),LIME)
+	style(buy,box(Color("#273122"),Color("#425532"),8,9),LIME)
 	buy.disabled=disabled
 
 func _peer_buy(q: Dictionary,id: String) -> void:

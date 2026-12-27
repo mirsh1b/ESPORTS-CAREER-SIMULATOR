@@ -248,7 +248,7 @@ static func chrome(ui, sidebar: ScrollContainer, top: HBoxContainer) -> void:
 	var account_text := Accounts.nickname(c) if logged_in else "ВОЙТИ"
 	var account_icon := Art.account_avatar(c,"you")
 	var history: bool=ui.faceit_workspace and ui.active_page=="FACEIT" and ui.faceit_tab=="MATCHES" and not ui.has_meta("faceit_archive_view") and logged_in
-	var leaderboard:bool=ui.faceit_workspace and logged_in and ui.active_page in ["FACEIT_SEASON","LADDER"]
+	var leaderboard:bool=ui.faceit_workspace and logged_in and ui.active_page in ["FACEIT_SEASON","LADDER","FACEIT_MONTHLY"]
 	var play:bool=logged_in and ui.active_page=="FACEIT" and ui.faceit_tab=="PLAY" and not ui.room_open
 	var exact:bool=history or leaderboard
 	var design: Script=load("res://scripts/stats_ui/history_b.gd") if exact else null

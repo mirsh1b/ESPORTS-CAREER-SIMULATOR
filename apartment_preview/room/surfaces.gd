@@ -156,6 +156,31 @@ func get_surface(id: String) -> StandardMaterial3D:
 			n = "case_powder_detail"
 			satin = "case_powder_satin"
 			m.normal_scale = .65
+		"starter_leather":
+			# Fine pebbled grain with a broad, soft reflection on the rolled edges.
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.roughness=.58
+			m.metallic_specular=.31
+			m.rim_enabled=true
+			m.rim=.18
+			m.rim_tint=.52
+			n="abs_detail"
+			m.normal_scale=.35
+		"starter_felt":
+			m.albedo_texture=_image("chair_twill")
+			m.roughness=.91
+			m.metallic_specular=.14
+			m.normal_scale=.40
+			n="chair_twill_detail"
+		"starter_thread":
+			m.roughness=.6
+			m.metallic_specular=.38
+			m.cull_mode=BaseMaterial3D.CULL_DISABLED
+			m.rim_enabled=true
+			m.rim=.34
+			m.rim_tint=.84
+			n="weave"
+			m.normal_scale=.42
 		"seat_nappa":
 			m.roughness=.56
 			m.metallic_specular=.32

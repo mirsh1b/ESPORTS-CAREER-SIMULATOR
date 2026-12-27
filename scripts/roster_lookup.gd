@@ -1,5 +1,13 @@
 extends RefCounted
 
+# Borrow the clock's unique-ID index on the main thread only. The clock
+# owns its lifetime and no player data is attached to saves or retained here.
+static var _clock: WeakRef
+
+static func bind_clock(dispatch: RefCounted) -> void:
+	if OS.get_thread_caller_id()==OS.get_main_thread_id():
+		_clock=weakref(dispatch)
+
 # Stable original roster slots, including the append-only media/legend pack.
 # Always verify the actual ID: shuffled saves and retired/replaced slots fall
 # back to the authoritative live array, never a stale cached dictionary.
@@ -11,6 +19,12 @@ static func active(players: Array, id: String) -> Dictionary:
 			slot = 1000+slot-900000
 		if slot>=0 and slot<players.size() and players[slot]["id"]==id:
 			return players[slot]
+	if OS.get_thread_caller_id()==OS.get_main_thread_id() and _clock!=null:
+		var dispatch: Variant=_clock.get_ref()
+		if dispatch!=null:
+			var pos: int=dispatch.roster_slot(players,id)
+			if pos>=0 and pos<players.size() and players[pos]["id"]==id:
+				return players[pos]
 	for p in players:
 		if p["id"]==id:
 			return p

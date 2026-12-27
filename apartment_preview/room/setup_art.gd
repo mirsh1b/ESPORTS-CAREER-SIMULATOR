@@ -68,7 +68,8 @@ static func desk(d,lv:int) -> void:
 	var accent:Color=BLACK if lv==1 else ACCENTS[lv]
 	var top:=Vector3(0,.736,.3475)
 	var width:=1.42 if lv==1 else 1.50
-	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("563b32") if lv==1 else BLACK,.008)
+	d.box(top,Vector3(width,.038,.695),"walnut" if lv==1 else "case_powder",Color("664f45") if lv==1 else BLACK,.008)
+	if lv==1:_starter_desk(d,width)
 	d.collider("BattleDesk",top,Vector3(width,.038,.695))
 	d.box(top+Vector3(0,.001,.347),Vector3(width-.017,.006,.003),trim(lv),accent,.001)
 	for s:float in [-1.,1.]:
@@ -102,15 +103,38 @@ static func desk(d,lv:int) -> void:
 		d.moving_parts["Underlight"]=glow
 	for i in 192:d.rng.randf()
 
+static func _starter_desk(d,width:float) -> void:
+	# A shallow upholstered screen clamped to the rear edge, behind the lamp and VESA arm.
+	var center:=Vector3(0,1.139,.008)
+	d.box(center,Vector3(width,.89,.018),"case_powder",Color("25272e"),.006)
+	for s:float in [-1.,1.]:
+		d.box(center+R*s*(width*.5-.006),Vector3(.013,.889,.026),"walnut",Color("7d5a41"),.004)
+		d.box(Vector3(s*.54,.712,.023),Vector3(.054,.072,.036),"metal",TITANIUM,.004)
+	for i in 3:
+		var w:=(width-.028)/3.
+		var p:=center+R*(i-1)*w+F*.014
+		d.box(p,Vector3(w-.003,.803,.012),"starter_felt",Color("5d616b"),.005)
+		d.panel(p+F*.0062,R*(w-.013),-U*.793,"starter_felt",Color("595963"),Rect2(0,0,3.8,6.6))
+	d.box(center+U*.407+F*.013,Vector3(width-.024,.009,.014),"metal",Color("44434a"),.003)
+	d.box(Vector3(0,.719,.69),Vector3(width-.022,.003,.008),"metal",Color("836649"),.001)
+	d.shade(Vector3(0,.0013,.345),width+.21,.91,.34)
+
 static func keyboard(d,lv:int,rows:Array) -> void:
 	var width:float=[0.,.449,.449,.305][lv]
 	var shift:=(width-.449)*.5
 	var accent:Color=ACCENTS[lv]
+	if lv==1:
+		d.shade(Vector3(-.035,.75565,.528),.497,.195,.64)
+		d.shade(Vector3(-.035,.7557,.528),.466,.168,.52)
 	d.push(Vector3(-.035,.7685,.528),Basis(R,.049))
 	d.box(Vector3(shift,0,0),Vector3(width,.018,.157),"plastic",BLACK,.004)
 	var plate:=BLACK if lv==1 else accent
 	d.box(Vector3(shift,.009,0),Vector3(width-.006,.002,.149),trim(lv),plate)
 	d.box(Vector3(shift,0,.0788),Vector3(width-.012,.003,.001),trim(lv),plate)
+	if lv==1:
+		d.box(Vector3(0,.004,.079),Vector3(.44,.0014,.001),"case_powder",Color("58606d"))
+		for i in 3:
+			d.box(Vector3(.169+i*.012,.0108,-.063),Vector3(.006,.001,.002),"keyboard_led" if i==0 else "rubber",Color("566474"))
 	if lv==2:
 		d.box(Vector3(0,-.006,.113),Vector3(.456,.023,.076),"rubber",Color("292532"),.010)
 		d.box(Vector3(0,.009,.078),Vector3(.443,.002,.001),"tournament_light",Tournament.RED)

@@ -140,11 +140,14 @@ static func _picker_panel(parent: Control, featured: bool, padding: int) -> Pane
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var skin := StyleBoxFlat.new()
 	skin.set_meta("lobby_surface",true)
-	skin.bg_color = Color("#1b1b1f") if featured else Color("#18181b")
-	skin.border_color = Color("#333337")
+	skin.bg_color = Color("#1a1b1f") if featured else Color("#16171b")
+	skin.border_color = Color("#303137")
 	skin.set_border_width_all(1)
 	skin.set_corner_radius_all(9)
-	skin.corner_radius_top_right=9
+	if padding==0 and not parent is BoxContainer:
+		skin.shadow_color=Color("#00000050")
+		skin.shadow_offset=Vector2(0,12)
+		skin.shadow_size=34
 	skin.set_content_margin_all(padding)
 	frame.add_theme_stylebox_override("panel",skin)
 	parent.add_child(frame)
@@ -157,34 +160,12 @@ static func _picker_art(parent: Control, texture: Texture2D, hero: bool) -> void
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(image)
-	var fade := GradientTexture2D.new()
-	fade.gradient = Gradient.new()
-	if hero:
-		fade.fill_to=Vector2(0,1)
-		fade.gradient.colors=PackedColorArray([Color("#101115df"),Color("#101012fa")])
-	else:
-		fade.gradient.offsets=PackedFloat32Array([0.0,0.42,1.0])
-		fade.gradient.colors=PackedColorArray([Color("#1b1b1ff5"),Color("#1b1b1fce"),Color("#1b1b1f44")])
-	var shade := TextureRect.new()
-	shade.texture = fade
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(shade)
-	if not hero:
-		var bottom := GradientTexture2D.new()
-		bottom.gradient=Gradient.new()
-		bottom.fill_to=Vector2(0,1)
-		bottom.gradient.colors=PackedColorArray([Color("#1b1b1f00"),Color("#1b1b1f")])
-		bottom.gradient.offsets=PackedFloat32Array([0.42,1.0])
-		var wash := TextureRect.new()
-		wash.texture=bottom
-		wash.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-		wash.mouse_filter=Control.MOUSE_FILTER_IGNORE
-		parent.add_child(wash)
+	var kind := MatchmakingDesign.Treatment.BACKDROP if hero else MatchmakingDesign.Treatment.ACCOUNT
+	MatchmakingDesign.artwork(image,kind,0.0 if hero else 9.0)
 
 static func _picker_rating(ui, parent: Control, elo: int, large: bool) -> void:
 	var level := LevelBadge.level(elo)
-	var row := _picker_box(parent,14,true)
+	var row := _picker_box(parent,18,true)
 	row.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 	row.add_child(LevelBadge.make(elo,true,70 if large else 54))
 	var text := _picker_box(row,9)
@@ -220,7 +201,7 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 	var history: Array = raw if raw is Array else []
 	var stats := RecentStats.stats({"history":history})
 	var count := int(stats.count)
-	var box := _picker_box(entry,17)
+	var box := _picker_box(entry,18)
 	box.name = "FaceitRecent_" + key
 	box.add_child(HSeparator.new())
 	var heading := _picker_box(box,8,true)
@@ -229,7 +210,10 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 	var sample := line(ui,heading,"%d / 20" % count,17,MUTED)
 	if count==20:
 		var wins := roundi(float(stats.winrate)*count/100.0)
-		line(ui,heading,"Победы  %d    ·    Поражения  %d"%[wins,20-wins],17,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,"Победы",16,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,str(wins),17,Color("#61d9aa"),true).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,"   Поражения",16,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,str(20-wins),17,Color("#ef8290"),true).autowrap_mode=TextServer.AUTOWRAP_OFF
 		sample.visible=false
 	sample.name = "Sample"
 	sample.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -242,14 +226,14 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 	var start := maxi(0,history.size()-20)
 	for i in 20:
 		var mark := ColorRect.new()
-		mark.custom_minimum_size = Vector2(3,10)
+		mark.custom_minimum_size = Vector2(3,8)
 		mark.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		mark.color = Color("#343943")
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if start+i < history.size():
 			var row: Variant = history[start+i]
 			if row is Dictionary and row.get("won") is bool:
-				mark.color = Color("#54d6a1") if row.won else Color("#f16b79")
+				mark.color = Color("#54d6a1") if row.won else Color("#d96675")
 				mark.mouse_filter = Control.MOUSE_FILTER_STOP
 				mark.tooltip_text = "Матч %d · %s" % [i+1,"Победа" if row.won else "Поражение"]
 		strip.add_child(mark)
@@ -265,11 +249,19 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 	for offset in range(0,6,columns):
 		var row := _picker_box(box,6,true)
 		for i in order.slice(offset,offset+columns):
-			var cell := _picker_box(row,0)
+			if i!=order[offset]:
+				var divider := ColorRect.new()
+				divider.color=Color("#34353a")
+				divider.custom_minimum_size=Vector2(1,38)
+				divider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+				row.add_child(divider)
+			var cell := _picker_box(row,5)
 			var label := line(ui,cell,values[i][0],17,MUTED)
 			var value := line(ui,cell,str(values[i][1]).replace(".",","),24,WHITE,true)
+			value.add_theme_font_override("font",SiteArt.BOLD)
 			value.name = "RecentValue%d" % i
 			for item in [label,value]:
+				item.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 				item.mouse_filter = Control.MOUSE_FILTER_PASS
 				item.tooltip_text = values[i][2]
 
@@ -338,8 +330,9 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	var identity := _picker_box(head,4)
 	identity.alignment=BoxContainer.ALIGNMENT_CENTER
 	var kind := "ВРЕМЕННЫЙ АККАУНТ" if locked else ("ОСНОВНОЙ АККАУНТ" if key=="main" else "ДОПОЛНИТЕЛЬНЫЙ")
-	line(ui,identity,kind,15,ORANGE,true)
+	line(ui,identity,kind,15,Color("#ff864b"),true)
 	var nick := line(ui,identity,str(account.name),46 if large else 28,WHITE,true)
+	nick.add_theme_font_override("font",SiteArt.BOLD)
 	nick.tooltip_text = str(account.name)
 	nick.autowrap_mode=TextServer.AUTOWRAP_OFF
 	nick.clip_text=true
@@ -349,10 +342,11 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	menu.name = "FaceitOptions_" + key
 	menu.text = "•••"
 	menu.tooltip_text = "Управление аккаунтом"
-	menu.custom_minimum_size = Vector2(56,44)
+	menu.custom_minimum_size = Vector2(48,42)
 	menu.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	menu.toggle_mode = true
 	decorate_button(ui,menu,false)
+	menu.add_theme_stylebox_override("normal",_native_surface(Color("#121316bb"),Color("#ffffff25")))
 	head.add_child(menu)
 	var remove := orange_button(ui,"Удалить аккаунт",Callable(ui,"_faceit_delete_input").bind(key),false)
 	remove.name = "FaceitDelete_" + key
@@ -368,7 +362,7 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	var totals: Dictionary = Accounts.value(c,key,"stats_totals",{})
 	var deaths := int(totals.get("deaths",0))
 	var kd := ("%.2f" % (float(totals.get("kills",0))/deaths)).replace(".",",") if deaths>0 else "—"
-	line(ui,identity,"Матчи  %d    ·    K/D  %s" % [int(Accounts.value(c,key,"matches",0)),kd],18,Color("#d1d1d6"))
+	line(ui,identity,"Матчи   %d     ·     K/D   %s" % [int(Accounts.value(c,key,"matches",0)),kd],18,Color("#d1d1d6"))
 	_picker_recent(ui,entry,key)
 
 	var pin: LineEdit
@@ -464,7 +458,8 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	)
 
 static func _picker_tab(_ui, button: Button, selected: bool) -> void:
-	var style := _native_surface(Color("#2a201e") if selected else Color("#1b1b1f"),Color("#c35624") if selected else Color("#303034"))
+	var style := _native_surface(Color("#30221d") if selected else Color("#1a1b1f"),Color("#a44c24") if selected else Color("#2a2b31"))
+	if selected: style.border_width_left=4
 	style.set_corner_radius_all(7)
 	var number := button.find_child("Number",true,false) as Label
 	if number:

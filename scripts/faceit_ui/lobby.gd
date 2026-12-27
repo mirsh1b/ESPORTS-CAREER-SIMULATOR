@@ -102,7 +102,7 @@ static func update_online_label(ui, label: Label, supplied: Dictionary={}) -> vo
 		var skin := tile.get_theme_stylebox("panel") as StyleBoxFlat
 		if skin!=null:
 			var own := i+1==own_level
-			var border := Portal.ORANGE if own else (Color("#252529"))
+			var border := Color("#b14c22") if own else Color("#202126")
 			var surface := Color("#2b201d") if own else Color("#151518")
 			if skin.border_color!=border: skin.border_color=border
 			if skin.bg_color!=surface: skin.bg_color=surface
@@ -132,7 +132,7 @@ static func _queue_activity(ui,card: Control) -> void:
 	frame.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
 	card.add_child(frame)
 	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",21 if spacious else 4)
+	body.add_theme_constant_override("separation",18 if spacious else 4)
 	frame.add_child(body)
 	var metrics := HBoxContainer.new()
 	metrics.add_theme_constant_override("separation",4)
@@ -140,6 +140,10 @@ static func _queue_activity(ui,card: Control) -> void:
 	var online := _activity_metric(ui,metrics,"В сети","FaceitOnlineCount",WHITE)
 	_activity_metric(ui,metrics,"В матчах","FaceitPlayingCount",WHITE)
 	_activity_metric(ui,metrics,"Ищут","FaceitSearchingCount",Portal.ORANGE)
+	var rule := ColorRect.new()
+	rule.custom_minimum_size.y=1
+	rule.color=Color("#ffffff14")
+	body.add_child(rule)
 	var section := HBoxContainer.new()
 	section.add_theme_constant_override("separation",4)
 	body.add_child(section)
@@ -300,10 +304,17 @@ static func party(ui, card: Control) -> void:
 	var amount: int=ui.party_ids.size()+1
 	var mode: String=Portal.words(ui,"SOLO","СОЛО") if amount==1 else Portal.words(ui,"TRIO","ТРИО") if amount==Rules.MAX_PARTY_SIZE else Portal.words(ui,"PARTY","ГРУППА")
 	var total:=mini(Rules.MAX_PARTY_SIZE,int(ui.npc_party_host.get("target",Rules.MAX_PARTY_SIZE)))
-	var title: Label=ui._label("Группа    %d / %d"%[amount,total],24 if spacious else 18,WHITE,true)
+	var title: Label=ui._label("Группа",24 if spacious else 18,WHITE,true)
 	MatchmakingDesign.heading(title,"users")
+	intro.alignment=BoxContainer.ALIGNMENT_CENTER
 	title.tooltip_text=mode
-	intro.add_child(title)
+	var title_row:=HBoxContainer.new()
+	title_row.add_theme_constant_override("separation",16)
+	intro.add_child(title_row)
+	title_row.add_child(title)
+	var occupancy: Label=ui._label("%d / %d"%[amount,total],17 if spacious else 14,MUTED,true)
+	occupancy.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	title_row.add_child(occupancy)
 	var npc_led: bool=not ui.npc_party_host.is_empty()
 	if npc_led:
 		var captain_status: Label=ui._label(ui._npc_party_caption(),13,Portal.ORANGE,true)
@@ -357,6 +368,12 @@ static func party(ui, card: Control) -> void:
 		browse.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 		browse.size_flags_vertical=Control.SIZE_SHRINK_CENTER
 		browse.tooltip_text=Portal.words(ui,"Browse available NPC parties","Посмотреть доступные группы NPC")
+		MatchmakingDesign.tool_icon(browse,"users")
+		for button_state in ["normal","hover","pressed","disabled","focus"]:
+			var padding := browse.get_theme_stylebox(button_state).duplicate() as StyleBox
+			padding.content_margin_left=17
+			padding.content_margin_right=17
+			browse.add_theme_stylebox_override(button_state,padding)
 		header.add_child(browse)
 	# Keep every legacy member accessible without opening the locked seats.
 	if amount>Rules.MAX_PARTY_SIZE:
@@ -394,12 +411,12 @@ static func party(ui, card: Control) -> void:
 			continue
 		tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		tile.custom_minimum_size=Vector2(104,235 if spacious else 166)
-		var surface := MatchmakingDesign.skin(Color("#151518"),Color("#37373c"),8,4)
+		var surface := MatchmakingDesign.skin(Color("#141519"),Color("#303137"),9,1)
 		surface.set_meta("lobby_surface",true)
 		if id=="you":
-			surface.bg_color=Color("#18262a")
-			surface.border_color=Color("#3c5156")
-			MatchmakingDesign.player_field(tile)
+			surface.bg_color=Color("#15171c")
+			surface.border_color=Color("#3d424c")
+			MatchmakingDesign.player_field(tile,Art.account_avatar(ui.career,id))
 		tile.add_theme_stylebox_override("panel",surface)
 		var content:=VBoxContainer.new()
 		content.add_theme_constant_override("separation",5 if spacious else 2)
@@ -481,10 +498,10 @@ static func party(ui, card: Control) -> void:
 			icon.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 			icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			icon.custom_minimum_size.y=62 if spacious else 40
+			icon.custom_minimum_size.y=52 if spacious else 38
 			icon.modulate=Color("#b9c3d2")
 			center.add_child(icon)
-			var free: Label=ui._label("Пригласить",18 if spacious else 13,WHITE,true)
+			var free: Label=ui._label("Пригласить",18 if spacious else 13,Color("#c3c4ce"),false)
 			free.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			free.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			center.add_child(free)
@@ -541,14 +558,17 @@ static func party(ui, card: Control) -> void:
 	var invitations: Button = Portal.orange_button(ui,Portal.words(ui,"Friends (%d)","Друзья (%d)") % (state["invites"].size()+Requests._open_request_count(state)),Callable(ui,"_set_social_tab").bind("INVITES"),false)
 	invitations.name = "FaceitPartyInvitations"
 	invitations.disabled = ui.match_busy or ui.activity_busy
+	MatchmakingDesign.tool_icon(invitations,"users")
 	row.add_child(invitations)
-	Sessions.button(ui,row,"Напарники и стаки",ui._set_social_tab.bind("PARTNERS"),ui.match_busy or ui.activity_busy)
+	var mates := Sessions.button(ui,row,"Напарники и стаки",ui._set_social_tab.bind("PARTNERS"),ui.match_busy or ui.activity_busy)
+	MatchmakingDesign.tool_icon(mates,"stack")
 	if quick.get_child_count()>0:
 		var reveal := Button.new()
 		reveal.name="FaceitQuickInvites"
 		reveal.text="Быстрые приглашения"
 		Portal.decorate_button(ui,reveal,false)
 		reveal.add_theme_font_size_override("font_size",16)
+		MatchmakingDesign.tool_icon(reveal,"invite")
 		reveal.toggle_mode=true
 		reveal.toggled.connect(quick.set_visible)
 		row.add_child(reveal)
@@ -558,7 +578,7 @@ static func party(ui, card: Control) -> void:
 			tool.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
 			tool.add_theme_color_override("font_color",Color("#c1c2cc"))
 			tool.add_theme_font_size_override("font_size",17 if spacious else 13)
-			tool.custom_minimum_size.y=34 if spacious else 28
+			tool.custom_minimum_size.y=36 if spacious else 28
 			tool.clip_text=false
 			tool.text_overrun_behavior=TextServer.OVERRUN_NO_TRIMMING
 	row.add_theme_constant_override("h_separation",24)

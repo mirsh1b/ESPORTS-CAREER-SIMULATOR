@@ -5,7 +5,25 @@ const SiteArt = preload("res://scripts/esports_site_art.gd")
 # FACEIT matchmaking visual components. All actions and validation stay in
 # their existing gameplay controllers; no timers or simulation work here.
 const FORMAT = preload("res://scripts/match_score_rules.gd")
+const ART = preload("res://scripts/faceit/client_art.gdshader")
+enum Treatment { MAP, LOBBY, ACCOUNT, PLAYER, BACKDROP }
+
+static func artwork(rect: TextureRect, treatment: Treatment, radius: float=9.0) -> void:
+	var material := ShaderMaterial.new()
+	material.shader=ART
+	material.set_shader_parameter("treatment",treatment)
+	material.set_shader_parameter("radius",radius)
+	rect.stretch_mode=TextureRect.STRETCH_SCALE
+	rect.material=material
+	var sync := func(): material.set_shader_parameter("bounds",rect.size.max(Vector2.ONE))
+	rect.resized.connect(sync)
+	sync.call()
+
 const GLYPHS := {
+	"stack":"M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
+	"invite":"M3 20v-1a6 5 0 0 1 12 0v1M9 4a3.5 3.5 0 1 0 .1 0M19 6v8M15 10h8",
+	"history":"M3 10a9 9 0 1 1 1 7M3 4v6h6M12 7v5l3 2",
+	"shield":"M12 2l8 3v7q0 6-8 10-8-4-8-10V5zM8 12l3 3 5-6",
 	"users":"M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0M16 5a3 3 0 0 1 0 6M18 14q4 1 4 6",
 	"wallet":"M20 9V6H5a2 2 0 0 1 0-4h12v4M3 4v15q0 2 2 2h15v-5M21 11h-5a2 2 0 0 0 0 5h5z",
 	"map":"M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15",
@@ -15,23 +33,34 @@ const GLYPHS := {
 }
 static var _glyphs := {}
 
-static func heading(label: Label,key: String) -> void:
+static func glyph(key: String) -> Texture2D:
 	if not _glyphs.has(key):
-		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="#ff621c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'%GLYPHS[key]
+		var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="%s" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'%GLYPHS[key]
 		var image := Image.new()
-		if image.load_svg_from_string(svg)!=OK: return
+		if image.load_svg_from_string(svg)!=OK: return null
 		_glyphs[key]=ImageTexture.create_from_image(image)
+	return _glyphs[key]
+
+static func tool_icon(button: Button, key: String) -> void:
+	button.icon=glyph(key)
+	button.expand_icon=true
+	button.add_theme_constant_override("icon_max_width",20)
+	button.add_theme_constant_override("h_separation",9)
+	button.add_theme_color_override("icon_normal_color",Color("#adb0ba"))
+	button.add_theme_color_override("icon_hover_color",ORANGE)
+
+static func heading(label: Label,key: String) -> void:
+	var icon := glyph(key)
 	var inset := StyleBoxEmpty.new()
 	inset.content_margin_left=36
 	label.add_theme_stylebox_override("normal",inset)
 	label.draw.connect(func():
-		label.draw_texture_rect(_glyphs[key],Rect2(0,(label.size.y-24)/2,24,24),false)
+		label.draw_texture_rect(icon,Rect2(0,(label.size.y-24)/2,24,24),false,Color("#ff6927"))
 	)
 
 const ORANGE:=Color("#ff5500")
 const INK:=Color("#f3f3f3")
 const MUTED:=Color("#b3b3b3")
-static var _shade: GradientTexture2D
 static var _invite: Texture2D
 static var _found_chime: AudioStreamWAV
 
@@ -75,8 +104,11 @@ static func lobby_surface(body: VBoxContainer, spacious: bool) -> void:
 	var style := skin(Color("#191c22"),Color("#343944"),9,0)
 	style.set_corner_radius_all(12)
 	style.set_meta("lobby_surface",true)
-	style.bg_color = Color("#1b1b1f")
-	style.border_color = Color("#333337")
+	style.bg_color = Color("#1a1b1f")
+	style.border_color = Color("#2e3036")
+	style.shadow_color=Color("#00000024")
+	style.shadow_size=5
+	style.shadow_offset=Vector2(0,3)
 	frame.add_theme_stylebox_override("panel",style)
 	for side in ["top","bottom"]: margin.add_theme_constant_override("margin_"+side,24 if spacious else 10)
 	for side in ["left","right"]: margin.add_theme_constant_override("margin_"+side,28 if spacious else 12)
@@ -92,24 +124,19 @@ static func lobby_banner(body: VBoxContainer, photo: Texture2D) -> void:
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(image)
 	frame.move_child(image,0)
-	var mask := GradientTexture2D.new()
-	mask.gradient = Gradient.new()
-	mask.gradient.offsets = PackedFloat32Array([0.0,0.28,0.49,0.68,1.0])
-	mask.gradient.colors = PackedColorArray([Color("#1b1b1f"),Color("#1b1b1fa1"),Color("#1b1b1f78"),Color("#1b1b1ff5"),Color("#1b1b1f")])
-	var wash := TextureRect.new()
-	wash.texture = mask
-	wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wash.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	frame.add_child(wash)
-	frame.move_child(wash,1)
+	artwork(image,Treatment.LOBBY,12)
 	frame.clip_contents=true
 
 static func cta(button: Button,searching: bool) -> void:
-	var fill:=Color("#402139") if searching else Color("#ff621c")
+	var fill:=Color("#352329") if searching else Color("#ff641d")
 	button.add_theme_font_override("font",SiteArt.BOLD)
-	var edge:=Color("#ce6b85") if searching else fill
+	var edge:=Color("#a45665") if searching else fill.lightened(0.10)
 	for state in ["normal","hover","pressed","disabled","focus"]:
-		var s:=skin(fill,edge,7,8)
+		var s:=skin(fill,edge,8,8)
+		if state in ["normal","hover"]:
+			s.shadow_size=7
+			s.shadow_color=Color("#00000035")
+			s.shadow_offset=Vector2(0,3)
 		if state=="hover": s.bg_color=fill.lightened(0.13)
 		elif state=="pressed": s.bg_color=fill.darkened(0.16)
 		elif state=="disabled":
@@ -510,15 +537,13 @@ static func animate_lobby_entry(host: Control, map_name: String, ru: bool) -> vo
 	motion.tween_callback(layer.queue_free)
 
 # Full-width portrait; art and border never intercept the profile click.
-static func player_field(tile: Control) -> void:
-	var field := Control.new()
+static func player_field(tile: Control, portrait_image: Texture2D) -> void:
+	var field := TextureRect.new()
+	field.texture=portrait_image
+	field.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
 	field.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	field.clip_contents=true
 	tile.add_child(field)
-	field.draw.connect(func():
-		for x in range(-int(field.size.y),int(field.size.x),95):
-			field.draw_line(Vector2(x,field.size.y),Vector2(x+field.size.y,0),Color("#52a2a611"),38,true)
-	)
+	artwork(field,Treatment.PLAYER,8)
 
 static func portrait(parent: Control,texture: Texture2D,min_height: float,action: Callable,own: bool,caption: String) -> Button:
 	var button:=Button.new()
@@ -559,23 +584,10 @@ static func portrait(parent: Control,texture: Texture2D,min_height: float,action
 
 static func invite_icon() -> Texture2D:
 	if _invite!=null: return _invite
-	var svg: String='<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#2c3441" stroke="#525d70"/><path d="M20 32H44M32 20V44" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>'
+	var svg: String='<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#27282e" stroke="#383a42"/><path d="M20 32H44M32 20V44" fill="none" stroke="white" stroke-width="2.5" stroke-linecap="round"/></svg>'
 	var image:=Image.new()
 	if image.load_svg_from_string(svg)==OK: _invite=ImageTexture.create_from_image(image)
 	return _invite
-
-static func _gradient() -> GradientTexture2D:
-	if _shade!=null: return _shade
-	var gradient:=Gradient.new()
-	gradient.offsets=PackedFloat32Array([0.0,0.38,0.75,1.0])
-	gradient.colors=PackedColorArray([Color(0.04,0.06,0.09,0.04),Color(0.04,0.06,0.09,0.08),Color(0.04,0.06,0.09,0.65),Color(0.04,0.06,0.09,0.98)])
-	_shade=GradientTexture2D.new()
-	_shade.gradient=gradient
-	_shade.width=8
-	_shade.height=128
-	_shade.fill_from=Vector2(0.5,0.0)
-	_shade.fill_to=Vector2(0.5,1.0)
-	return _shade
 
 static func _image(parent: Control,texture: Texture2D) -> TextureRect:
 	var rect:=TextureRect.new()
@@ -603,8 +615,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	parent.add_child(button)
 	var picture:=_image(button,texture)
 	button.set_meta("picture",picture)
-	var shade:=_image(button,_gradient())
-	shade.stretch_mode=TextureRect.STRETCH_SCALE
+	artwork(picture,Treatment.MAP)
 	var frame:=Panel.new()
 	frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	button.add_child(frame)
@@ -617,11 +628,11 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	name_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_LEFT
 	name_label.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size",19)
+	name_label.add_theme_font_size_override("font_size",21 if compact else 19)
 	name_label.add_theme_color_override("font_color",INK)
 	button.add_child(name_label)
 	name_label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	name_label.offset_left=12
+	name_label.offset_left=17 if compact else 12
 	name_label.offset_top=-51 if compact else -62
 	name_label.offset_bottom=-16 if compact else -31
 	var tag:=Label.new()
@@ -645,7 +656,7 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 	check.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	check.add_theme_color_override("font_color",Color("#111215"))
 	check.add_theme_font_size_override("font_size",19)
-	check.add_theme_stylebox_override("normal",skin(Color("#ff8549"),ORANGE,6,0))
+	check.add_theme_stylebox_override("normal",skin(Color("#ff671e"),ORANGE,16,0))
 	button.add_child(check)
 	check.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	check.offset_left=-43
@@ -663,10 +674,10 @@ static func map_card(parent: Control,map_name: String,texture: Texture2D,action:
 static func paint_map(button: Button,selected: bool,allow_hover: bool=true) -> void:
 	var hover:=allow_hover and button.is_hovered() and not button.disabled
 	var emphasis:=selected or hover or button.has_focus()
-	var outline:=skin(Color.TRANSPARENT,ORANGE if emphasis else Color("#525252"),4,0)
+	var outline:=skin(Color.TRANSPARENT,ORANGE if emphasis else Color("#ffffff14"),9,0)
 	outline.draw_center=false
 	outline.set_border_width_all(2 if emphasis else 1)
-	if selected: outline.border_width_bottom=4
+	if selected: outline.set_border_width_all(3)
 	var frame:=button.get_meta("frame") as Panel
 	frame.add_theme_stylebox_override("panel",outline)
 	var picture:=button.get_meta("picture") as TextureRect

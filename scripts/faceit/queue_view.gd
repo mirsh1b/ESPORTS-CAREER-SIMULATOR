@@ -41,31 +41,44 @@ static func build(ui: Control, parent: Control) -> void:
 	var fatigue_tint:=RED if fatigue>=40.0 else Color("#91e6ad")
 	var energy:=VBoxContainer.new()
 	energy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	energy.add_theme_constant_override("separation",3)
+	energy.add_theme_constant_override("separation",9)
 	gauges.add_child(energy)
-	var fatigue_line: Label = ui._label("Усталость    %.0f / 100"%fatigue,17 if spacious else 12,fatigue_tint,true)
+	var fatigue_row := HBoxContainer.new()
+	energy.add_child(fatigue_row)
+	var fatigue_caption: Label=ui._label("Усталость",17 if spacious else 12,MUTED,false)
+	fatigue_caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	fatigue_caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	fatigue_row.add_child(fatigue_caption)
+	var fatigue_line: Label = ui._label("%.0f / 100"%fatigue,17 if spacious else 12,fatigue_tint,true)
 	fatigue_line.name="FaceitFatigue"
-	fatigue_line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	energy.add_child(fatigue_line)
+	fatigue_row.add_child(fatigue_line)
 	var meter: ProgressBar = ui._progress(fatigue,fatigue_tint)
-	meter.custom_minimum_size.y=5
+	meter.custom_minimum_size.y=6
+	meter.add_theme_stylebox_override("background",RecoveryMeter._skin(Color("#35363c"),Color("#35363c")))
 	energy.add_child(meter)
 	fatigue_line.tooltip_text=ui._t(Calendar.fatigue_label(ui.career))
 	fatigue_line.mouse_filter=Control.MOUSE_FILTER_PASS
 	ui.faceit_strain_meter=RecoveryMeter.build(ui,gauges,condition,true,true)
 	ui.faceit_strain_meter.name="FaceitStrain"
-	var streak:=VBoxContainer.new()
+	var streak:=HBoxContainer.new()
 	streak.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	streak.add_theme_constant_override("separation",3)
 	parent.add_child(streak)
-	var reading := ui.faceit_strain_meter.get_node("StrainReading") as Label
-	reading.add_theme_font_size_override("font_size",16 if spacious else 12)
+	var strain: VBoxContainer=ui.faceit_strain_meter
+	strain.add_theme_constant_override("separation",9)
+	var reading := strain.get_node("Brief/StrainReading") as Label
+	var caption := strain.get_node("Brief/StrainCaption") as Label
+	for item in [caption,reading]: item.add_theme_font_size_override("font_size",17 if spacious else 12)
+	var strain_bar := strain.get_node("StrainBar") as ProgressBar
+	strain_bar.custom_minimum_size.y=6
+	strain_bar.add_theme_stylebox_override("background",RecoveryMeter._skin(Color("#35363c"),Color("#35363c")))
 
 	var used:=int(day_state["matches_since_break"])
 	var games_label: Label = ui._label("Матчей без перерыва",17 if spacious else 12,MUTED,false)
 	games_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	games_label.text += "  %d"%used
+	games_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	streak.add_child(games_label)
+	streak.add_child(ui._label(str(used),17 if spacious else 12,FaceitPortal.WHITE,true))
 	if not ui.match_busy and (not reason.is_empty() or Form.strain(condition)>=30.0):
 		var recovery := HFlowContainer.new()
 		parent.add_child(recovery)

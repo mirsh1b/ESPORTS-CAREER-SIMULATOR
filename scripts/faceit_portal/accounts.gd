@@ -33,6 +33,7 @@ static func accounts(ui) -> void:
 	mode.autowrap_mode=TextServer.AUTOWRAP_OFF
 	mode.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	if not ui.social_notice.is_empty(): line(ui,card,str(ui.social_notice),18,ORANGE,true)
+	MatchmakingDesign.heading(mode,"aim")
 	var slots := Accounts.picker_slots(c,true)
 	var content := _picker_box(_picker_panel(card,true,0),0,wide)
 	var rail := _picker_panel(content,false,28)
@@ -130,7 +131,7 @@ static func accounts(ui) -> void:
 		button.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.add_theme_font_size_override("font_size",19)
 		if wide:
-			var slot_row := _picker_box(button,16,true)
+			var slot_row := _picker_box(button,18,true)
 			slot_row.mouse_filter=Control.MOUSE_FILTER_IGNORE
 			slot_row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 			slot_row.offset_left=18
@@ -141,9 +142,13 @@ static func accounts(ui) -> void:
 			number.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 			if not key.is_empty() and not reserved:
 				slot_row.add_child(Art.view(Art.account_avatar(c,"you",key),Vector2(54,54)))
-			var text := _picker_box(slot_row,3)
+			elif key.is_empty():
+				var plus := Art.view(MatchmakingDesign.invite_icon(),Vector2(38,38))
+				plus.modulate=Color("#bec0ca")
+				slot_row.add_child(plus)
+			var text := _picker_box(slot_row,5)
 			text.alignment=BoxContainer.ALIGNMENT_CENTER
-			var name_line := line(ui,text,"+   Создать" if key.is_empty() else slot_name,20 if not key.is_empty() else 18,MUTED if key.is_empty() else WHITE,true)
+			var name_line := line(ui,text,"Создать аккаунт" if key.is_empty() else slot_name,20 if not key.is_empty() else 18,Color("#a8aab3") if key.is_empty() else WHITE,not key.is_empty())
 			name_line.autowrap_mode=TextServer.AUTOWRAP_OFF
 			name_line.clip_text=true
 			name_line.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -167,7 +172,13 @@ static func accounts(ui) -> void:
 				heading.text = "Новый аккаунт · слот %d" % position
 				if entry.is_visible_in_tree(): entry.grab_focus()
 		)
-	var hint := line(ui,card,"Только для этой карьеры. Пароль FACEIT не нужен.",17,MUTED)
+	var foot := _picker_box(card,10,true)
+	foot.alignment=BoxContainer.ALIGNMENT_CENTER
+	var shield := Art.view(MatchmakingDesign.glyph("shield"),Vector2(21,21))
+	shield.modulate=Color("#abadb8")
+	foot.add_child(shield)
+	var hint := line(ui,foot,"Только для этой карьеры. Пароль FACEIT не нужен.",17,MUTED)
+	hint.autowrap_mode=TextServer.AUTOWRAP_OFF
 	hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 	if confirmed:
 		var security := panel(ui,card,"ЛОКАЛЬНЫЙ PIN")

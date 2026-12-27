@@ -53,7 +53,19 @@ static func build(ui,parent: Control,condition: Dictionary,compact: bool=false,b
 	label.name="StrainReading"
 	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	label.mouse_filter=Control.MOUSE_FILTER_PASS
-	box.add_child(label)
+	if brief:
+		var row := HBoxContainer.new()
+		row.name="Brief"
+		var caption: Label=ui._label("Переутомление",14,Color("#b3b3b3"),false)
+		caption.name="StrainCaption"
+		caption.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		caption.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(caption)
+		label.autowrap_mode=TextServer.AUTOWRAP_OFF
+		row.add_child(label)
+		box.add_child(row)
+	else:
+		box.add_child(label)
 	var bar := make_bar()
 	bar.name="StrainBar"
 	box.add_child(bar)
@@ -73,12 +85,12 @@ static func refresh(ui,box: VBoxContainer,condition: Dictionary) -> void:
 		return
 	box.set_meta("strain_reading",value)
 	box.set_meta("strain_ru",ru)
-	var label := box.get_node("StrainReading") as Label
+	var label := box.get_node("Brief/StrainReading" if box.has_meta("brief") else "StrainReading") as Label
 	var bar := box.get_node("StrainBar") as ProgressBar
 	var color := tint(value)
 	label.text=("Переутомление %.1f/60 · %s" if ru else "Overload %.1f/60 · %s")%[value,status(value,ru)]
 	if box.has_meta("brief"):
-		label.text=("Переутомление   %.1f / 60"%value).replace(".",",")
+		label.text=("%.1f / 60"%value).replace(".",",")
 	label.add_theme_color_override("font_color",color)
 	paint_bar(bar,value)
 	var detail := ("Штраф к OVR: −%.1f · минимум усталости: %.1f%%" if ru else "OVR penalty: −%.1f · fatigue floor: %.1f%%")%[value*0.10,Form.minimum_fatigue(value)]

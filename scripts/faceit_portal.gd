@@ -277,27 +277,41 @@ static func dashboard(ui) -> void:
 	var form:=VBoxContainer.new()
 	form.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	recap_row.add_child(form)
-	line(ui,form,"Форма за 5 игр",17 if spacious else 13,MUTED,true)
+	line(ui,form,"Форма за 5 игр",17 if spacious else 13,MUTED)
 	Lobby._results(ui,form,profile)
 	var rate:=VBoxContainer.new()
 	rate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	recap_row.add_child(rate)
-	line(ui,rate,"Рейтинг · 20 игр" if spacious else "Рейтинг · 20",17 if spacious else 13,MUTED,true)
+	line(ui,rate,"Рейтинг · 20 игр" if spacious else "Рейтинг · 20",17 if spacious else 13,MUTED)
 	var rtg:=float(stats.get("rating",-1.0))
 	line(ui,rate,("%.2f"%rtg).replace(".",",") if rtg>=0.0 else "—",30 if spacious else 22,WHITE,true)
 	var season:=Rules.sync_season(c)
 	var season_info:=VBoxContainer.new()
 	season_info.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	recap_row.add_child(season_info)
-	line(ui,season_info,"Сезон %d"%int(season["number"]),17 if spacious else 13,MUTED,true)
+	line(ui,season_info,"Сезон %d"%int(season["number"]),17 if spacious else 13,MUTED)
 	var change:=elo-int(season["own_start"])
-	line(ui,season_info,"%+d ELO"%change,22,Color("#91e6ad") if change>0 else Color("#f39aa5") if change<0 else WHITE,true)
+	line(ui,season_info,"%+d ELO"%change,25 if spacious else 19,Color("#61d9aa") if change>0 else Color("#f39aa5") if change<0 else WHITE,true)
 	for item in season_info.get_children():
 		item.tooltip_text="Осталось %d дн."%Rules.season_days_left(c)
 		item.mouse_filter=Control.MOUSE_FILTER_PASS
 	var last: Dictionary=c.get("last_match",{})
 	if not last.get("lobby",{}).is_empty():
-		var recent_match:=orange_button(ui,"Последний матч"+"     %d:%d    ›"%[int(last.get("our_score",0)),int(last.get("enemy_score",0))],Callable(ui,"_open_previous_room"),false)
+		var recent_match:=orange_button(ui,"Последний матч",Callable(ui,"_open_previous_room"),false)
+		var score := line(ui,recent_match,"%d:%d    ›"%[int(last.get("our_score",0)),int(last.get("enemy_score",0))],18 if spacious else 14,WHITE,true)
+		score.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		score.autowrap_mode=TextServer.AUTOWRAP_OFF
+		score.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+		score.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+		score.offset_left=-116
+		score.offset_right=-16
+		score.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+		MatchmakingDesign.tool_icon(recent_match,"history")
+		recent_match.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		for state in ["normal","hover","pressed","disabled","focus"]:
+			var skin := _native_surface(Color("#24252b"),Color("#36383f")) if state=="normal" else recent_match.get_theme_stylebox(state).duplicate() as StyleBox
+			skin.content_margin_left=16
+			recent_match.add_theme_stylebox_override(state,skin)
 		recent_match.disabled=ui.match_busy or ui.activity_busy
 		recent_match.custom_minimum_size.y=45 if spacious else 34
 		recent_match.add_theme_font_size_override("font_size",18 if spacious else 14)

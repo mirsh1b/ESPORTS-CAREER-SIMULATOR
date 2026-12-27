@@ -102,7 +102,19 @@ static func _migrate_dota_metadata(c: Dictionary) -> void:
 				reference[key]=source[key]
 	c["dota_occupation_v1"]=true
 
+static func _migrate_club_profiles(c: Dictionary) -> void:
+	if c.get("club_profiles_v1",false): return
+	var retired: Dictionary=c.get("npc_generations",{}).get("retired",{})
+	for group in [c.get("faceit_players",[]),retired.values()]:
+		for p in group:
+			if not p is Dictionary: continue
+			Attributes.calibrate_pro_specialty(p,p.get("development",{}),false)
+			if not p.has("retired_day"):
+				Nicknames.sync_club_category(p,str(p.get("career_life",{}).get("club","")))
+	c["club_profiles_v1"]=true
+
 static func _repair_initial_roles(c: Dictionary) -> void:
+	_migrate_club_profiles(c)
 	if not bool(c.get("reference_roles_v3",false)):
 		var corrected := 0
 		var checked := 0

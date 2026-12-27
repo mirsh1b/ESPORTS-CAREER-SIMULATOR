@@ -43,7 +43,7 @@ Roster snapshot: 54b3bdcc07e3cd40aa6397923c8e0d2f2fe9074d. 1350 total seed entri
 | npc_0040 | ropz | PRO | INHERITED_REFERENCE | https://www.hltv.org/news/41213 | V6 |
 | npc_0041 | device | PRO | INHERITED_REFERENCE | https://www.hltv.org/news/42497 | Procedural |
 | npc_0042 | EliGE | PRO | INHERITED_REFERENCE | https://www.hltv.org/news/45790 | Procedural |
-| npc_0043 | s1mple | STREAMER | INHERITED_REFERENCE | https://www.hltv.org/news/28907 | V6 |
+| npc_0043 | s1mple | PRO | INHERITED_REFERENCE | https://www.hltv.org/news/28907 | V6 |
 | npc_0044 | torzsi | PRO | INHERITED_REFERENCE | https://www.hltv.org/news/44372 | Procedural |
 | npc_0045 | jcobbb | PRO | THIRD_PARTY | https://www.hltv.org/news/41387 | V12 |
 | npc_0046 | 910 | PRO | DIRECT_EXCERPT | https://www.hltv.org/news/39198 | V12 |

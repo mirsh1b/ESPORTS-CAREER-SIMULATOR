@@ -43,7 +43,7 @@ Roster snapshot: 6538d3374b3a58c96380fc4490d652f6cf5afee1. 517 catalog entries i
 | npc_0040 | ropz | PRO | 4 authored contexts + fixed lexical profile |
 | npc_0041 | device | PRO | Fixed lexical profile |
 | npc_0042 | EliGE | PRO | Fixed lexical profile |
-| npc_0043 | s1mple | STREAMER | 4 authored contexts + fixed lexical profile |
+| npc_0043 | s1mple | PRO | 4 authored contexts + fixed lexical profile |
 | npc_0044 | torzsi | PRO | Fixed lexical profile |
 | npc_0045 | jcobbb | PRO | Fixed lexical profile |
 | npc_0046 | 910 | PRO | Fixed lexical profile |

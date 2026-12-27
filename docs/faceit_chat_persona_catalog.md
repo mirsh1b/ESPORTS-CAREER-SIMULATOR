@@ -40,7 +40,7 @@ Snapshot of game roster at 7918ea4439d48857c47db8c3a06a22a9c038faa7. The table i
 | npc_0040 | ropz | PRO | PRIOR_REFERENCE | https://www.hltv.org/news/41213 |
 | npc_0041 | device | PRO | PRIOR_REFERENCE | https://www.hltv.org/news/42497 |
 | npc_0042 | EliGE | PRO | INTERVIEW_EXCERPT | https://www.hltv.org/news/45790 |
-| npc_0043 | s1mple | STREAMER | PRIOR_REFERENCE | https://www.hltv.org/news/28907 |
+| npc_0043 | s1mple | PRO | PRIOR_REFERENCE | https://www.hltv.org/news/28907 |
 | npc_0044 | torzsi | PRO | INTERVIEW_EXCERPT | https://www.hltv.org/news/44372 |
 | npc_0045 | jcobbb | PRO | ROSTER_ONLY | Game roster |
 | npc_0046 | 910 | PRO | ROSTER_ONLY | Game roster |

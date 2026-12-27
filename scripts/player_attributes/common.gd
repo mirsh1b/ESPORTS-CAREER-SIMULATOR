@@ -30,7 +30,7 @@ const AthleteLife = preload("res://scripts/athlete_life.gd")
 const ElitePotential = preload("res://scripts/elite_potential.gd")
 const GenerationBlueprint = preload("res://scripts/generation_blueprint.gd")
 
-# Exactly 5 signature prodigies, 20 talents, 75 promising players and 900 ordinary players.
+# Authored veterans may have a talent class without a signature rookie progression.
 # Account aliases never receive their own talent lottery.
 static func talent_class(identity: String) -> String:
 	if identity == "you":
@@ -42,6 +42,8 @@ static func talent_class(identity: String) -> String:
 	if identity.begins_with("npc_") and identity.trim_prefix("npc_").is_valid_int():
 		var number := int(identity.trim_prefix("npc_"))
 		if number < 1000:
+			var reference: Dictionary=Nicknames.REAL_PROFILES.get(identity,{})
+			if reference.has("talent"): return str(reference["talent"])
 			if Nicknames.GENIUSES.has(identity): return "PRODIGY"
 			if number in Nicknames.TALENT_IDS: return "TALENT"
 			if number in Nicknames.PROMISING_IDS: return "PROMISING"
@@ -232,6 +234,29 @@ static func attribute_limit(data: Dictionary, key: String) -> float:
 	var caps: Dictionary = data.get("attribute_caps",{}) if data.get("attribute_caps",{}) is Dictionary else {}
 	var value: Variant = caps.get(key,MAX_OVR)
 	return clampf(float(value),1.0,100.0) if _finite_number(value) else MAX_OVR
+
+# Depth calibration runs after the generic role seed. Correct the lost
+# specialization once, keeping a veteran's earned gains and age-related loss.
+static func calibrate_pro_specialty(p: Dictionary, data: Dictionary, fresh: bool) -> void:
+	var id := str(p.get("id",""))
+	var ref: Dictionary=Nicknames.REAL_PROFILES.get(id,{})
+	if not ref.has("talent") or p.get("is_alias",false) or p.has("generation_v2"): return
+	p["npc_category"]=ref["category"]
+	p.erase("pre_club_category")
+	if data.is_empty() or data.get("pro_specialty_v1",false): return
+	var role := str(ref["role"])
+	var scores: Dictionary=p.get("role_skills",{})
+	var previous_cap := role_limit(data,true)
+	data["talent_class"]=ref["talent"]
+	data["signature_style"]=ref["signature_style"]
+	data["potential"]=maxf(float(data.get("potential",0.0)),float(ref["potential"]))
+	if p.get("career_life") is Dictionary: p["career_life"]["talent"]=talent_rate(data)
+	if p.get("preferred_role")==role and scores.has(role):
+		var target := minf(role_limit(data,true),float(ElitePotential.DEPTH[id])+9.0)
+		var old := float(scores[role])
+		var deficit := 0.0 if fresh else maxf(0.0,previous_cap-old)
+		scores[role]=snappedf(maxf(old,target-deficit),0.001)
+	data["pro_specialty_v1"]=true
 
 static func role_limit(data: Dictionary, preferred: bool) -> float:
 	if data.get("talent_class","PLAYER") == "PLAYER":

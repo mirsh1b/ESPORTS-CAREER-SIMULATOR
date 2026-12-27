@@ -778,14 +778,14 @@ const INTERVIEWS := {
   ]
 }
 const ROLE_THEMES := {"AWP":"DISCIPLINE","IGL":"FEEDBACK","ENTRY":"ENTRY","SUPPORT":"SUPPORT","LURK":"READING","LURKER":"READING","RIFLER":"COORDINATION"}
-const STREAMER_PEERS := ["s1mple","deko","aunkere","stewie2k","pimp","n0thing","freakazoid","tarik","shroud","jerry","worldedit","fl0m","m0e"]
+const PROFESSIONAL_PEERS := ["s1mple","deko","aunkere","stewie2k","pimp","n0thing","freakazoid","tarik","shroud","jerry","worldedit","fl0m","m0e"]
 const TEAM_TOPICS := ["LOSS","DRY","HALF","MATCH_POINT","COMEBACK","STREAK","ECO","PISTOL","FLASH","TRADE","SAVE"]
 const SHORT := [["некст",null],["ок, дальше",null],["го дальше",null],["собрались",null]]
 const PRAISE := [["сильно, {name}",null],["хорош, {name}",null],["{name}, красава",null],["найс {name}",null]]
 const GREET := [["gl hf, {name}",null],["ку, {name}",null],["{name}, удачи",null],["привет, {name}",null]]
 
 static func is_peer(handle: String) -> bool:
-	return handle in STREAMER_PEERS
+	return handle in PROFESSIONAL_PEERS
 
 static func freeze(account_uid: String,handle: String,category: String,role: String,style: String) -> Dictionary:
 	var seed := account_uid+"/voice-v4/"

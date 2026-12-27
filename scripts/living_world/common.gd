@@ -138,6 +138,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 								row["roster"].append(candidate["id"])
 								claimed[candidate["id"]] = true
 								candidate["career_life"]["club"] = tag
+								Attributes.Nicknames.sync_club_category(candidate,tag)
 					while row["roster"].size()<5:
 						var chosen := ""
 						for member in available:
@@ -148,6 +149,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 						row["roster"].append(chosen)
 						claimed[chosen] = true
 						available[chosen]["career_life"]["club"] = tag
+						Attributes.Nicknames.sync_club_category(available[chosen],tag)
 					Staff.assign(row,tag)
 					s["clubs"][tag] = row
 			s["startup_schema_v2"] = true
@@ -181,6 +183,7 @@ static func ensure(c: Dictionary) -> Dictionary:
 				assigned[id] = true
 				roster.append(id)
 				p["career_life"]["club"] = tag
+				Attributes.Nicknames.sync_club_category(p,tag)
 			s["clubs"][tag] = {"tier": str(division["tier"]), "roster": roster, "offer": {}, "maps": 0, "wins": 0}
 	c["living_world"] = s
 	preload("res://scripts/club_staff_migration.gd").ensure(c)

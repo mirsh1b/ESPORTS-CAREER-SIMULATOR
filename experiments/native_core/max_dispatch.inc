@@ -6,11 +6,11 @@ using faceit::empty_string;
 using faceit::flag_off;
 
 struct Activity : faceit::Eligibility {
-    Key identity{"link_identity"},ambition{"profile_ambition"},goal{"kind"},pro_retired{"pro_retired_day_v1"},
+    static inline DispatchKey identity{"link_identity"},ambition{"profile_ambition"},goal{"kind"},pro_retired{"pro_retired_day_v1"},
         fatigue{"fatigue"},school{"training_plan_day"},training{"training_plan_minute"},
         sleep{"sleep_plan_start"},aim{"aim_start"},cup{"aim_cup_start"},played{"aim_count"},aim_day{"aim_day"},
         pro{"pro_career"},human{"player_name"},rating{"elo"},matches{"matches"};
-    Key wake{"last_npc_wake_at"},slept{"last_npc_sleep_day"};
+    static inline DispatchKey wake{"last_npc_wake_at"},slept{"last_npc_sleep_day"};
     ClockFactors factors;
     bool ordinary(void* p){
         auto career=dict(life_key.get(p));

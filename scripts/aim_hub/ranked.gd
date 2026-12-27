@@ -30,18 +30,21 @@ static func _cash_arrival_end(c: Dictionary,p: Dictionary,day: int,minute: int) 
 static func _ranked_window(c: Dictionary,p: Dictionary,start: int,now: int,after: int,minute_roll: int=-1) -> Vector2i:
 	if start<0 or after>=start+59: return Vector2i.ZERO
 	var day := floori(float(start)/1440.0)+1
-	var hour := floori(float(start%1440)/60.0)
-	var arrival := start+(minute_roll if minute_roll>=0 else Activity.life_roll(p,day,"aim-minute/%d"%hour,60))
+	# All three deterministic rolls use the same owner/day bytes. Build
+	# them per window, so the previous hour still uses yesterday at 00:00.
+	var hour := str((start%1440)/60)
+	var prefix := "%s/%d/"%[str(p.get("id","")),day]
+	var arrival := start+(minute_roll if minute_roll>=0 else Activity.life_roll(p,day,"aim-minute/"+hour,60,prefix))
 	if arrival<=after or now<arrival or now>=arrival+RANKED_MAX_PATIENCE: return Vector2i.ZERO
-	var until := arrival+5+Activity.life_roll(p,day,"aim-patience/%d"%hour,8)
+	var until := arrival+5+Activity.life_roll(p,day,"aim-patience/"+hour,8,prefix)
 	if now>=until: return Vector2i.ZERO
-	var interest := float(Activity.life_roll(p,day,"aim-arrival/%d"%hour,10000))/10000.0
+	var interest := float(Activity.life_roll(p,day,"aim-arrival/"+hour,10000,prefix))/10000.0
 	return Vector2i(arrival,until) if interest<Motivation.activity_weight(c,p,false,day) else Vector2i.ZERO
 
 static func _arrival(c: Dictionary,p: Dictionary,now: int,after: int=-1,current_roll: int=-1) -> Vector2i:
 	var start := now-posmod(now,60)
 	# If two windows overlap, keep the first invitation's original deadline.
-	if now-start<RANKED_MAX_PATIENCE-1:
+	if after<start-1 and now-start<RANKED_MAX_PATIENCE-1:
 		var carry := _ranked_window(c,p,start-60,now,after)
 		if carry.y>now: return carry
 	# The cached minute belongs only to the current hour, never its tail.

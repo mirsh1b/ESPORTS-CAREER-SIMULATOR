@@ -106,7 +106,7 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
 
 // A club determines the schedule, never the owner's fixture availability.
 struct ClubTier {
-    Key tier{"club_tier"},staff{"staff_start"};
+    static inline DispatchKey tier{"club_tier"},staff{"staff_start"};
     void* tiers=nullptr;
     template<class Gate>
     int resolve(Gate& gate,void* p,void* career){
@@ -124,7 +124,7 @@ struct ClubTier {
 struct Eligibility {
     int day,minute;
     void* guards[7]; // cups, team reservations, practice, amateur, DM, athletes, retired
-    Key id{"id"},account{"faceit_no_account"},occupation{"npc_occupation"},life_key{"career_life"},
+    static inline DispatchKey id{"id"},account{"faceit_no_account"},occupation{"npc_occupation"},life_key{"career_life"},
         club{"club"},mix_key{"mix"},activity{"npc_activity"},condition{"condition"},intervals{"life_intervals"},
         retired{"retired"},retired_day{"retired_day"},development{"development"},age{"age"},talent{"talent_class"},
         skill{"skill"},generation{"generation_v2"},direction{"direction"},category{"npc_category"},

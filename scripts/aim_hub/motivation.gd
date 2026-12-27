@@ -1,38 +1,44 @@
 extends "res://scripts/aim_hub/common.gd"
 
+const _EMPTY_READ := {}
+const _CLUB_TIERS := ["T3","T2","T1"]
+
 # Participation follows the player's actual competitive tier, not celebrity names or raw aim.
 static func activity_group(c: Dictionary, p: Dictionary) -> String:
-	var life: Dictionary = p.get("career_life",{}) if p.get("career_life",{}) is Dictionary else {}
+	var raw_life: Variant=p.get("career_life")
+	var life: Dictionary=raw_life if raw_life is Dictionary else _EMPTY_READ
 	var tag := str(life.get("club",""))
 	if not tag.is_empty():
-		var market: Dictionary = c.get("club_market",{}).get("clubs",{}).get(tag,{})
+		var market: Dictionary = c.get("club_market",_EMPTY_READ).get("clubs",_EMPTY_READ).get(tag,_EMPTY_READ)
 		if not market.is_empty():
-			return ["T3","T2","T1"][clampi(int(market.get("tier",0)),0,2)]
-		var tier := str(c.get("living_world",{}).get("clubs",{}).get(tag,{}).get("tier","T3"))
-		return tier if tier in ["T1","T2","T3"] else "T3"
+			return _CLUB_TIERS[clampi(int(market.get("tier",0)),0,2)]
+		var tier := str(c.get("living_world",_EMPTY_READ).get("clubs",_EMPTY_READ).get(tag,_EMPTY_READ).get("tier","T3"))
+		return tier if tier in _CLUB_TIERS else "T3"
 
 	# The human career's stage preserves professional history after a contract ends.
 	if p.has("player_name"):
 		var stage := ProCareer.stage(p)
 		if stage == 2: return "SEMI_PRO"
-		if stage >= 3: return ["T3","T2","T1"][clampi(stage-3,0,2)]
+		if stage >= 3: return _CLUB_TIERS[clampi(stage-3,0,2)]
 
 	# NPC mix players and amateur-circuit entrants are semi-professionals even
 	# when their FACEIT Elo or match count is still modest.
-	var pro_career: Variant=p.get("pro_career",{})
+	var pro_career: Variant=p.get("pro_career")
 	if pro_career is Dictionary:
-		var contract: Variant=pro_career.get("contract",{})
+		var contract: Variant=pro_career.get("contract")
 		if contract is Dictionary and not str(contract.get("tag","")).is_empty():
 			var contract_tier := str(contract.get("tier","T3"))
-			return contract_tier if contract_tier in ["T1","T2","T3"] else "T3"
-		var amateur: Variant=pro_career.get("amateur",{})
+			return contract_tier if contract_tier in _CLUB_TIERS else "T3"
+		var amateur: Variant=pro_career.get("amateur")
 		if amateur is Dictionary and not amateur.is_empty(): return "SEMI_PRO"
-		var amateur_circuit: Variant=pro_career.get("amateur_circuit",{})
+		var amateur_circuit: Variant=pro_career.get("amateur_circuit")
 		if amateur_circuit is Dictionary and not amateur_circuit.is_empty(): return "SEMI_PRO"
 
-	var category := Activity.category(p)
-	if category == "SEMI_PRO": return "SEMI_PRO"
-	if category in ["T1","T2","T3"]: return category
+	# Without a club, only a mix can still qualify an NPC here. Keep the
+	# shared category rules for streamers in a mix and human career stages.
+	if not str(life.get("mix","")).is_empty() or p.has("player_name"):
+		var category := Activity.category(p)
+		if category == "SEMI_PRO" or category in _CLUB_TIERS: return category
 	if int(p.get("elo",650))>=1800 or int(p.get("matches",0))>=650 or bool(p.get("streamer_pack",false)):
 		return "GRINDER"
 	return "FREE"
@@ -94,19 +100,20 @@ static func _club_played_today(c: Dictionary, p: Dictionary, day: int) -> bool:
 # The live AIM ledger stops extra motivation immediately on reaching a goal,
 # even before the next staggered profile review.
 static func _ambition_weight(c: Dictionary,p: Dictionary,day: int,cup: bool = false) -> float:
-	var identity: Variant=p.get("link_identity",{})
+	var identity: Variant=p.get("link_identity")
 	if not identity is Dictionary: return 1.0
-	var row: Variant=identity.get("profile_ambition",{})
+	var row: Variant=identity.get("profile_ambition")
 	if not row is Dictionary: return 1.0
 	var kind := str(row.get("kind",""))
 	var key := "cup_titles" if cup and kind=="AIM_CUPS" else ("played" if not cup and kind=="AIM_DUELS" else ("wins" if not cup and kind=="AIM_WINS" else ""))
 	if key.is_empty(): return 1.0
-	var stats: Dictionary=c.get("aim_hub",{}).get("npc_stats",{}).get(str(p.get("id","")),{})
+	var stats: Dictionary=c.get("aim_hub",_EMPTY_READ).get("npc_stats",_EMPTY_READ).get(str(p.get("id","")),_EMPTY_READ)
 	return Activity.ambition_interest(p,day,"AIM_CUP" if cup else "AIM",int(stats.get(key,0)))
 
 static func activity_weight(c: Dictionary, p: Dictionary, cup: bool = false, day: int = -2147483648, first_prize: int = 200) -> float:
 	var activity_day := int(c.get("day",1)) if day==-2147483648 else day
-	if p.has("retired_day") or Injuries.blocked(p,activity_day):
+	var condition: Variant=p.get("condition")
+	if p.has("retired_day") or (condition is Dictionary and condition.has("injury") and Injuries.blocked(p,activity_day)):
 		return 0.0
 	return _group_weight(c,p,cup,activity_day,first_prize,activity_group(c,p))
 
@@ -115,9 +122,9 @@ static func _group_weight(c: Dictionary,p: Dictionary,cup: bool,activity_day: in
 	var weight := float(weights[group])
 	# Stable individual interests, so not every free agent is an AIM grinder.
 	weight *= 0.75+float(posmod(str(p.get("id","")).hash(),51))/100.0
-	if group in ["T1","T2","T3"]:
+	if group in _CLUB_TIERS:
 		var tag := str(p["career_life"]["club"])
-		var club: Dictionary = c.get("club_market",{}).get("clubs",{}).get(tag,{})
+		var club: Dictionary = c.get("club_market",_EMPTY_READ).get("clubs",_EMPTY_READ).get(tag,_EMPTY_READ)
 		var roster: Variant=club.get("roster",[])
 		# Ordinary duels never read the matched salary. Keep the legacy
 		# iteration for unusual non-array data, and the original cup math.

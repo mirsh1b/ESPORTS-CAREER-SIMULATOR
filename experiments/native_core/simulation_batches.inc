@@ -20,6 +20,28 @@ struct Key {
     ~Key(){destroy(key.ptr());}
     Ptr get(void* d){return d&&has(d,key.ptr())?dict_index(d,key.ptr()):nullptr;}
 };
+// Static field names in the three dispatch gates are immutable. Register
+// their literals before Godot starts, then own the Variants only between
+// scene init and deinit. No roster or mutable dictionary is retained.
+struct DispatchKey {
+    static inline DispatchKey* first_key=nullptr;
+    DispatchKey* next;
+    const char* name;
+    Storage key;
+    explicit DispatchKey(const char* text):next(first_key),name(text){first_key=this;}
+    static void initialize(){
+        for(auto* field=first_key;field;field=field->next){
+            Storage s;
+            str_new(s.ptr(),field->name);
+            from_type(STR)(field->key.ptr(),s.ptr());
+            dtor(STR)(s.ptr());
+        }
+    }
+    static void release(){
+        for(auto* field=first_key;field;field=field->next)destroy(field->key.ptr());
+    }
+    Ptr get(void* d){return d&&has(d,key.ptr())?dict_index(d,key.ptr()):nullptr;}
+};
 bool number(Ptr p,int64_t& x){
     double v;
     if(!get_number(p,v)||!integer(v,-1e12,1e12))return false;

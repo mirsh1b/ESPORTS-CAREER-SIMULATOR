@@ -33,9 +33,9 @@ static func stamp(day: int, minute: int) -> int:
 	return (day-1)*1440+minute
 
 static func entries_of(c: Dictionary) -> Dictionary:
-	var s: Variant = c.get("shared_faceit_queue",{})
-	if not s is Dictionary or not s.get("entries",{}) is Dictionary: return {}
-	return s.get("entries",{})
+	var s: Variant = c.get("shared_faceit_queue")
+	var rows: Variant=s.get("entries") if s is Dictionary else null
+	return rows if rows is Dictionary else {}
 
 static func count(c: Dictionary) -> int:
 	return entries_of(c).size()
@@ -142,10 +142,9 @@ static func human_status(c: Dictionary,id: String) -> String:
 	return "IN MATCH" if human.get("phase","")=="PLAYING" else "FACEIT ACCEPTED"
 
 static func reserved(c: Dictionary) -> Array:
-	var s: Variant = c.get("shared_faceit_queue",{})
-	if not s is Dictionary or not s.get("human",{}) is Dictionary: return []
-	var human: Dictionary = s.get("human",{})
-	var ids: Variant = human.get("ids",[])
+	var s: Variant = c.get("shared_faceit_queue")
+	var human: Variant = s.get("human") if s is Dictionary else null
+	var ids: Variant = human.get("ids") if human is Dictionary else null
 	return ids if ids is Array else []
 
 static func leave(c: Dictionary, id: String, now: int, cooldown: int = 0) -> void:
@@ -156,7 +155,7 @@ static func _leave_owner(s: Dictionary, owner: String, now: int, cooldown: int =
 		s["entries"].erase(owner)
 		s["withdrawn"] = int(s["withdrawn"])+1
 	if cooldown>0:
-		if not s.get("cooldown",{}) is Dictionary: s["cooldown"]={}
+		if not s.get("cooldown") is Dictionary: s["cooldown"]={}
 		s["cooldown"][owner] = now+cooldown
 
 static func _admit_ready_parties(c: Dictionary,s: Dictionary,busy: Dictionary,day: int,minute: int) -> void:
@@ -301,7 +300,9 @@ static func _scan_inputs(c: Dictionary,day: int,minute: int,arrivals: bool) -> _
 				# whether either person is actually working this shift.
 				result.worker_ids=jobs.duplicate()
 				result.worker_ids.merge(helpers)
-		result.sleep_guard=Activity.sleep_guard(c,day)
+		# Native presence already captured the same tournament ledger in
+		# this synchronous slice. Legacy inputs retain their own read.
+		result.sleep_guard=result.cup_pending if result.native_clear else Activity.sleep_guard(c,day)
 		# Historical/unclocked callers retain their established probe order.
 		result.probe_booked=_probe_booked_before_intent and day>=1 and bool(c.get("clock_faceit_v2",false)) and Activity.commitment_probe_readonly(c,day)
 	return result
@@ -351,25 +352,28 @@ static func _flush_batch(batch: ArrivalBatch,c: Dictionary,s: Dictionary,seen: D
 		batch.rows+=(batch.packet.size()-2)>>2
 		if not results is PackedFloat64Array or results.size()*4+2!=batch.packet.size(): results=null
 	var at:=stamp(window.day,window.minute)
-	var willing: Array[Dictionary]=[]
-	for index in batch.people.size():
-		var person:=batch.people[index]
-		var id:=str(person["id"])
-		var slot:=batch.slots[index]
-		if slot>=0 and later:
-			var threshold:=float(results[slot]) if results!=null else -1.0
-			if not is_finite(threshold) or threshold<0.0 or threshold>8500.0:
-				if not Activity._wants_ranked_in_window(person,window,id): continue
-			else:
-				batch.accepted_native+=1
-				if threshold==0.0: continue
-				var roll:=int(batch.packet[slot*9+8])
-				if roll>=roundi(threshold*Activity.ranked_session_scale(person,window.day,window.minute)): continue
-		elif slot>=0:
-			if results==null or (results[slot]!=0.0 and results[slot]!=1.0):
-				if not Activity._wants_ranked_in_window(person,window,id): continue
-			elif results[slot]==0.0: continue
-		willing.append(person)
+	# A fused batch may already contain only confirmed volunteers. No
+	# deferred roll means no filtering, but availability is still live.
+	var willing:=batch.people
+	if batch.packet.size()>(0 if later else 2):
+		willing=[]
+		for index in batch.people.size():
+			var person:=batch.people[index]
+			var slot:=batch.slots[index]
+			if slot>=0 and later:
+				var threshold:=float(results[slot]) if results!=null else -1.0
+				if not is_finite(threshold) or threshold<0.0 or threshold>8500.0:
+					if not Activity._wants_ranked_in_window(person,window,str(person["id"])): continue
+				else:
+					batch.accepted_native+=1
+					if threshold==0.0: continue
+					var roll:=int(batch.packet[slot*9+8])
+					if roll>=roundi(threshold*Activity.ranked_session_scale(person,window.day,window.minute)): continue
+			elif slot>=0:
+				if results==null or (results[slot]!=0.0 and results[slot]!=1.0):
+					if not Activity._wants_ranked_in_window(person,window,str(person["id"])): continue
+				elif results[slot]==0.0: continue
+			willing.append(person)
 	var answers:=_online_batch(willing,0,window.day,window.minute,inputs)
 	for i in willing.size():
 		var person:=willing[i]
@@ -494,17 +498,22 @@ static func refresh(c: Dictionary, day: int, minute: int, busy_ids: Array = [], 
 					answers=_online_batch(entry_ids,i,day,minute,inputs,dispatch.by_id)
 					if answers.is_empty(): inputs.guards.clear()
 			var code:=int(slots[i-first]) if i-first<slots.size() else 0
-			var owner_key:=str(id)
 			var person: Dictionary
 			var answer:=-1.0
 			if code!=0:
 				person=c.faceit_players[absi(code)-1]
 				answer=1.0 if code>0 else 0.0
-				if code>0 and (inputs.fixtures==null or (person.career_life.get("club","")=="" and person.career_life.get("mix","")=="")) and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
+				# Nonzero slots have verified string keys. Positive club and
+				# mix answers still need the fixture overlay in _online.
+				if (code<0 or inputs.fixtures==null or (person.career_life.get("club","")=="" and person.career_life.get("mix","")=="")) and inputs.bans is Dictionary and inputs.bans.is_empty() and not person.is_read_only() and not person.condition.is_read_only():
 					inputs.resolved+=1
-					if checked!=null: checked[owner_key]=person
+					if code<0:
+						if journal: removals[id]=0
+						else: _leave_owner(s,id,now)
+					elif checked!=null: checked[id]=person
 					continue
-			else:
+			var owner_key:=str(id)
+			if code==0:
 				person=_indexed_owner(c,owner_key,dispatch) if indexed else Accounts.owner(c,owner_key)
 				if i-first<answers.size() and is_same(person,dispatch.by_id.get(id)): answer=answers[i-first]
 			if _scan_banned(c,owner_key,day,inputs) or not _online(c,person,day,minute,inputs,answer):
@@ -746,7 +755,7 @@ static func invite(c: Dictionary, lobby: Dictionary, day: int, minute: int, requ
 		var id := str(person.get("id",""))
 		if id=="you" or id in party: continue
 		var owner := Accounts.owner_id(id)
-		var row: Dictionary = entries.get(owner,{})
+		var row: Dictionary = entries.get(owner,_EMPTY_ENTRY)
 		if require_queue and (row.is_empty() or now>=int(row.get("until",0))):
 			rejected.append(id)
 			continue

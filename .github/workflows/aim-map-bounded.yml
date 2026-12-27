@@ -1,0 +1,55 @@
+name: AIM HUB · native cup map review
+on:
+  push:
+    branches: ['qa/aim-map-a-*']
+    paths: ['.github/workflows/aim-map-bounded.yml']
+permissions: {contents: read}
+concurrency:
+  group: ecs-aim-cup-map-review
+  cancel-in-progress: false
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch QA only
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {path: harness, persist-credentials: false}
+      - name: Fetch unmodified candidate tree
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {ref: 'b5122c77e0fe976fed8ffff59033887ea2fb3965', path: game, persist-credentials: false}
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with: {version: 4.8.0, use-dotnet: false, include-templates: false}
+      - name: Real Godot, synthetic save and exact revision
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/aim-home" frames
+          git -C game rev-parse HEAD | tee frames/source.txt
+          grep -Fx b5122c77e0fe976fed8ffff59033887ea2fb3965 frames/source.txt
+          godot --version | tee frames/godot.txt
+          grep -F '4.8.stable' frames/godot.txt
+          command -v xvfb-run
+          export HOME="$RUNNER_TEMP/aim-home"
+          timeout 160 godot --headless --editor --path game --import >frames/import.log 2>&1
+          ! grep -E 'SCRIPT ERROR|Parse Error|Compile Error' frames/import.log
+      - name: Click through a real cup, four window sizes, active and archived final
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/aim-home" QA_GAME="$PWD/game"
+          xvfb-run -a -s '-screen 0 3000x1800x24 -nolisten tcp' python3 harness/tools/aim-map-qa/pointer.py 1920x1080 "$PWD/frames" "$PWD/game/tests/aim_cup_map_native_test.gd"
+          grep -F 'PASS: native AIM Cup Map' frames/route.log
+          for n in 1920 1280 900 2560 final; do test -s "frames/aim-map-$n.png"; done
+          sha256sum frames/*.png > frames/digests.txt
+      - name: Native render/provenance, no saves
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: aim-map-native-proof
+          retention-days: 5
+          path: |
+            frames/*.png
+            frames/source.txt
+            frames/digests.txt
+            frames/godot.txt
+            frames/route.log

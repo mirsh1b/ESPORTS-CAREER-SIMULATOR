@@ -2,8 +2,7 @@ extends RefCounted
 
 const PlayerMail = preload("res://scripts/player_mail.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
-const FaceitUI = preload("res://scripts/faceit_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
 
@@ -37,9 +36,9 @@ func refresh_clock(refresh_faceit_population: bool=true) -> void:
 	ui._refresh_planner_controls()
 	ui._refresh_match_friend_buttons()
 	if ui.active_page=="FACEIT" and refresh_faceit_population:
-		FaceitUI.refresh_online(ui)
+		Views.FaceitUI.refresh_online(ui)
 	if ui.active_page in ["FACEIT","SOCIAL","AIM"]:
-		FaceitUI.refresh_duel_challenges(ui)
+		Views.FaceitUI.refresh_duel_challenges(ui)
 	# Share a fresh count immediately before both badges are drawn.
 	var unread := PlayerMail.unread(ui.career)
 	var mail_nav := ui.nav_buttons.get("INBOX") as Button
@@ -56,8 +55,8 @@ func refresh_clock(refresh_faceit_population: bool=true) -> void:
 			if aim_energy.text!=aim_energy_caption: aim_energy.text=aim_energy_caption
 		# The live HUD paints its progress from the same committed round.
 		# Its 3D subtree contains neither an idle queue nor a cash countdown.
-		if ui.aim_live_session.is_empty(): AimUI.refresh_duel_queue(ui)
-		AimUI.refresh_cups(ui)
+		if ui.aim_live_session.is_empty(): Views.AimUI.refresh_duel_queue(ui)
+		Views.AimUI.refresh_cups(ui)
 
 
 func refresh_sleep_progress_ui() -> void:
@@ -86,5 +85,5 @@ func refresh_sleep_progress_ui() -> void:
 		if is_instance_valid(aim_progress):
 			var aim_progress_value: float = float(ui.activity_progress)
 			if aim_progress.value!=aim_progress_value: aim_progress.value=aim_progress_value
-		AimUI.refresh_duel_queue(ui)
-		AimUI.refresh_cups(ui)
+		Views.AimUI.refresh_duel_queue(ui)
+		Views.AimUI.refresh_cups(ui)

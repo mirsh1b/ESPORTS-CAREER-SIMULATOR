@@ -1,0 +1,34 @@
+extends SceneTree
+
+const Views=preload("res://scripts/career_ui/views.gd")
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	# Keep the scene alive while probing the resource cache. Loading the
+	# scene must not pull the heavy, optional sites into its dependency tree.
+	var career:=load("res://scenes/main.tscn") as PackedScene
+	assert(career!=null)
+	for path in ["aim_hub_ui","cybershoke_ui","faceit_ui","tournament_ui","pro_stats_ui","career_ui/settings"]:
+		assert(not ResourceLoader.has_cached("res://scripts/"+path+".gd"),path)
+	# Interrupt prefetch with navigation, then leave while a second
+	# request may still be active. A later scene can open all tabs again.
+	var loader:=Views.new()
+	root.add_child(loader)
+	await process_frame
+	var faceit: Variant=Views.FaceitUI
+	await process_frame
+	if is_instance_valid(loader): loader.free()
+	assert(Views._pending.is_empty() and is_same(faceit,Views.FaceitUI))
+	var sites: Array=[Views.AimUI,Views.DMUI,Views.FaceitUI,Views.TrainingView,
+		Views.ProSceneView,Views.ProStatsUI,Views.HLTVTeams,Views.ProLiveUI,
+		Views.StatsUI,Views.ClubMarketUI,Views.TournamentUI,Views.AwardsUI,
+		Views.FaceitSeasonUI,Views.CareerSettings,Views.ContractsWorkspace,
+		Views.AimDevelopmentUI,Views.AimTrainingBoard,Views.MatchRoomView,
+		Views.MatchBoard,Views.QueueView,Views.LiveCenter,Views.IncidentDialog,Views.RoleDialog]
+	for site in sites:
+		assert(site is Script and site.can_instantiate())
+	assert(is_same(sites[0],Views.AimUI) and is_same(sites[1],Views.DMUI))
+	print("PASS career scene and ",sites.size()," deferred views")
+	quit()

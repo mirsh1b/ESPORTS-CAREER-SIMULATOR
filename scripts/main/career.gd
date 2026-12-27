@@ -98,7 +98,7 @@ func _show_pro_match(command: State.CareerAction) -> void:
 
 func _refresh_pro_stage(stage: String) -> void:
 	scene.pro_live_stage = stage
-	State.ProLiveUI.refresh(scene, scene.page_container, scene.pro_live_session, stage)
+	State.Views.ProLiveUI.refresh(scene, scene.page_container, scene.pro_live_session, stage)
 
 func _career_button(parent: Control, title: String, action: String, tag: String = "", accent: bool = false) -> void:
 	var b: Button = scene._button(title, Callable(scene, "_career_action").bind(action, tag), accent)
@@ -111,7 +111,7 @@ func _career_line(parent: Control, value: String, strong: bool = false) -> void:
 	parent.add_child(l)
 
 func _build_career() -> void:
-	var desk:=State.ContractsWorkspace.new()
+	var desk: Control=State.Views.ContractsWorkspace.new()
 	desk.name="CareerContractsDesk"
 	scene.page_container.add_child(desk)
 	desk.setup(scene)
@@ -221,7 +221,7 @@ func _set_preferred_role(role: String) -> void:
 	var saved: bool = SaveManager.stage_career(scene.career)
 	if saved and scene.active_page=="TRAINING" and scene.section_key=="TRAINING" and not scene.clock_step_active and not scene.clock_refresh_due and scene._training_page_current():
 		var roles:=scene.page_sections.get("ROLES") as Control
-		if is_instance_valid(roles) and roles.is_visible_in_tree() and State.AimDevelopmentUI.refresh_role_choice(scene,roles,profile):
+		if is_instance_valid(roles) and roles.is_visible_in_tree() and State.Views.AimDevelopmentUI.refresh_role_choice(scene,roles,profile):
 			scene.set_meta("training_clock_revision",scene._training_clock_revision())
 			scene._note_ui_stall("training_role_choice",started)
 			return

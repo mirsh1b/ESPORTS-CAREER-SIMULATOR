@@ -19,7 +19,7 @@ const TEXT := InterfaceUI.TEXT
 const MUTED := InterfaceUI.MUTED
 const ACCENT := InterfaceUI.ACCENT
 const RED := CareerColors.RED
-const ROOM_CLOCK_SPEEDS := [0.5, 1.0, 2.0, 4.0, 8.0]
+const ROOM_CLOCK_SPEEDS := preload("res://scripts/clock/rates.gd").ROOM_CLOCK_SPEEDS
 const FACEIT_ORANGE := CareerColors.FACEIT_ORANGE
 
 

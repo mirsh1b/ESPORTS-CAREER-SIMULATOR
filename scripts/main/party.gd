@@ -123,7 +123,7 @@ func _paint_npc_party_ready(button: Button) -> void:
 	button.text="Снять готовность" if confirmed else "Готов"
 	button.tooltip_text="Снять готовность до начала поиска. Капитан может не дождаться." if confirmed else "Капитан начнёт поиск, когда группа будет готова и игровое время идёт."
 	button.disabled=scene.npc_party_host.is_empty() or scene.match_busy or scene.role_selecting or not scene.pending_lobby.is_empty() or scene.activity_busy or scene.dm_waiting or scene.planner_running or scene.queue_cancel_pending
-	State.MatchBoard.style_tab(button,not confirmed,true)
+	State.Views.MatchBoard.style_tab(button,not confirmed,true)
 
 func _toggle_npc_party_ready(button: Button,host: Dictionary,leader: String,generation: int) -> void:
 	if not is_instance_valid(button) or not button.is_visible_in_tree() or button.disabled or button.is_queued_for_deletion(): return

@@ -129,7 +129,7 @@ func _resolve_live_incident() -> void:
 	scene.incident_event = scene.room_simulator.incident_pending.duplicate(true)
 	scene.incident_waiting = true
 	scene.incident_answer = ""
-	State.IncidentDialog.open(scene)
+	State.Views.IncidentDialog.open(scene)
 	while scene.incident_waiting and scene.is_inside_tree():
 		await scene.get_tree().process_frame
 	if scene.room_simulator!=null and not scene.incident_answer.is_empty():
@@ -215,7 +215,7 @@ func _refresh_economy_preview() -> void:
 	scene.room_economy_label.text = scene._t("NEXT ROUND · TEAM BANK $%d · %d/5 rifle-ready · %s\nOPPONENT · $%d · %d/5 rifle-ready · %s%s") % [int(ours["cash"]), int(ours["ready"]), scene._t(str(ours["plan"])), int(theirs["cash"]), int(theirs["ready"]), scene._t(str(theirs["plan"])), scene._t(" · ECONOMY RESET") if bool(ours["reset"]) else ""]
 
 func _match_team_name(side: int) -> String:
-	return State.MatchBoard.match_team_name(scene, side)
+	return State.Views.MatchBoard.match_team_name(scene, side)
 
 func _request_rematch() -> void:
 	if not scene.npc_party_host.is_empty(): return

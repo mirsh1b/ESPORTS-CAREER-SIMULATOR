@@ -115,6 +115,10 @@ class CapturedRows:
 	func _init(key: String,stage: bool=false,tables: bool=false) -> void:
 		_width=FrameLayout.width(key,tables)
 		_can_stage=stage and not OS.has_feature("web") and OS.get_processor_count()>2
+		# Compact dictionary blocks are regrouped before compression. Prepared
+		# outer frames cannot be reused there. Keep low-memory staging available.
+		if _can_stage and tables and key in Blocks.FIELDS and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024:
+			_can_stage=false
 		# Reserve the writer's prefix in the first frame; the writer still
 		# supplies its own actual prefix, including the first-field exception.
 		prefix=(Codec.FIELD_SEPARATOR if tables else ",")+JSON.stringify(key,"",true,true)+":"
@@ -548,6 +552,25 @@ func _daily_book(id: String,book: Dictionary) -> String:
 
 # Both a detached checkpoint and the sliced exit capture feed the same
 # bounded block writer. Retain the source byte stream for small dictionaries.
+class BlockJob:
+	var bytes: PackedByteArray
+	var encoded: String
+	var task: int=-1
+	func encode() -> void:
+		var block:=Blocks.Block.encode(bytes)
+		if not block.is_empty(): encoded=JSON.stringify(block)
+
+# Keep all file operations and hashes on the writer. Jobs own only the
+# bounded input for one block. Always join all lanes, including on failure.
+func _write_blocks(jobs: Array[BlockJob]) -> void:
+	for job in jobs:
+		if job.task>=0 and WorkerThreadPool.wait_for_task_completion(job.task)!=OK: job.encode()
+		if job.encoded.is_empty(): _ok=false
+		if _ok:
+			_append(",")
+			_append(job.encoded)
+	jobs.clear()
+
 func _emit_blocks(value: Variant,depth: int) -> void:
 	var capture: CapturedRows
 	if value is CapturedRows:
@@ -573,17 +596,28 @@ func _emit_blocks(value: Variant,depth: int) -> void:
 		_emit_captured(capture)
 		return
 	_append("["+JSON.stringify(Blocks.TAG))
+	var jobs: Array[BlockJob]=[]
 	var bytes:=PackedByteArray()
-	for i in capture.frames.size():
-		var part:=capture.raw_frame(i)
-		if part.is_empty() or part.size()>Blocks.Block.LIMIT:
+	for i in range(capture.frames.size()+1):
+		var last:=i==capture.frames.size()
+		var part:=PackedByteArray() if last else capture.raw_frame(i)
+		if not last and (part.is_empty() or part.size()>Blocks.Block.LIMIT):
 			_ok=false
-			return
-		if bytes.size()+part.size()>Blocks.Block.LIMIT:
-			_append(","+JSON.stringify(Blocks.Block.encode(bytes)))
+			break
+		if last or bytes.size()+part.size()>Blocks.Block.LIMIT:
+			var job:=BlockJob.new()
+			job.bytes=bytes
+			jobs.append(job)
+			if not last and jobs.size()<_exit_lanes:
+				job.task=WorkerThreadPool.add_task(job.encode,true,"Checkpoint dictionary block")
+			if job.task<0:
+				job.encode()
+				_write_blocks(jobs)
+				if not _ok: break
 			bytes=PackedByteArray()
 		bytes.append_array(part)
-	_append(","+JSON.stringify(Blocks.Block.encode(bytes))+"]")
+	_write_blocks(jobs)
+	if _ok: _append("]")
 
 
 # Split large containers only at safe JSON boundaries. Unknown dictionary

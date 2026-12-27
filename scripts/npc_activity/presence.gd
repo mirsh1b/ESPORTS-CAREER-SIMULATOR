@@ -149,10 +149,21 @@ static func training_focus(p: Dictionary,day: int) -> int:
 
 # Ordinary individual practice is a single 30-minute appointment, never
 # the whole 11:00–17:00 block previously displayed as team practice.
+# Both training paths check day off and marathon against the same
+# identity, rank reaction and date. Read the daily record just once.
+static func _training_day(p: Dictionary,day: int,kind: String) -> bool:
+	if native_daily_enabled:
+		var daily:=_native_day(p,day,kind)
+		if not daily.is_empty():
+			return daily[4]!=1.0 and NATIVE_DAY_TYPES[int(daily[0])] not in ["DAY LEAVE","MARATHON"]
+	var mode:=day_type(p,day)
+	if mode in ["DAY LEAVE","MARATHON"]: return false
+	return day==1 or mode!="NORMAL" or not _day_off_roll(p,day,kind)
+
 static func training_plan_minute(p: Dictionary,day: int) -> int:
-	if Athlete.is_athlete(p) or p.has("retired_day") or bool(p.get("retired",false)) or Injuries.blocked(p,day) or personal_day_off(p,day) or marathon(p,day): return -1
+	if Athlete.is_athlete(p) or p.has("retired_day") or bool(p.get("retired",false)) or Injuries.blocked(p,day): return -1
 	var kind:=category(p)
-	if not _training_eligible(p,day,kind): return -1
+	if not _training_day(p,day,kind) or not _training_eligible(p,day,kind): return -1
 	if not dota_occupation(p).is_empty():
 		var work:=work_window(p,day)
 		if work!=Vector2i.ZERO:
@@ -168,33 +179,36 @@ static func training_plan_minute(p: Dictionary,day: int) -> int:
 	var personal:=category(p,true)
 	if not weekend(day):
 		if personal=="STUDENT": return 930
-		if personal=="CASUAL" and day_type(p,day)!="DAY LEAVE": return 600 if chronotype(p)=="MORNING" else 1140
+		# _training_day already excluded DAY LEAVE.
+		if personal=="CASUAL": return 600 if _chronotype_for(p,kind)=="MORNING" else 1140
 	if kind in PRO_KINDS: return 660 if life_roll(p,day,"individual-practice-time",2)==0 else 780
-	if chronotype(p)=="NIGHT": return 1020
+	if _chronotype_for(p,kind)=="NIGHT": return 1020
 	return 600 if life_roll(p,day,"individual-practice-time",2)==0 else 660
 
 # Sleep is credited at the wake boundary, not the moment midnight is crossed.
 # Overnight queue windows naturally postpone bedtime into the following day.
 static func sleep_window(p: Dictionary,day: int) -> Vector2i:
-	var previous:=schedule(p,day-1)
-	var today:=schedule(p,day)
+	# Only a morning sleeper without an overnight session needs the
+	# second schedule. The category belongs to this single planning call.
+	var athlete:=Athlete.is_athlete(p)
+	var kind:=category(p) if not athlete else ""
+	var previous:=Athlete.window(p,day-1) if athlete else _schedule_for(p,day-1,kind)
 	var duration:=Form.npc_sleep_target(p,day)
 	var start:=previous.y+30 if previous.x>previous.y else clampi(previous.y-1440+30,-360,0)
-	if previous.x<=previous.y and chronotype(p)=="MORNING":
+	if previous.x<=previous.y and (chronotype(p) if athlete else _chronotype_for(p,kind))=="MORNING":
+		var today:=Athlete.window(p,day) if athlete else _schedule_for(p,day,kind)
 		start=mini(start,today.x-duration)
 	var end:=clampi(ceili(float(start+duration)/15.0)*15,15,1440-15)
 	var work:=work_window(p,day)
 	if work!=Vector2i.ZERO: end=mini(end,work.x)
-	if Athlete.is_athlete(p): end=420
+	if athlete: end=420
 	return Vector2i(start,end)
 
 static func training_today(c: Dictionary, p: Dictionary, day: int) -> bool:
 	if Athlete.is_athlete(p): return false
-	if not commitment(c,p,day,0,true).is_empty() or personal_day_off(p,day):
-		return false
-	if marathon(p,day):
-		return false
-	return _training_eligible(p,day,category(p))
+	if not commitment(c,p,day,0,true).is_empty(): return false
+	var kind:=category(p)
+	return _training_day(p,day,kind) and _training_eligible(p,day,kind)
 
 # The caller has already checked same-day commitments, personal day off and
 # marathon. All plan/attribute-dependent values are still read live.

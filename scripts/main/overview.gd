@@ -39,12 +39,12 @@ func _build_faceit() -> void:
 	if scene.role_selecting:
 		scene._section_bar("NEGOTIATION",[["ROLES","Роли и позиции","Roles & positions"],["TEAMS","Составы","Teams"]],"ROLES")
 		var roles_section: VBoxContainer = scene._section_content("ROLES")
-		State.RoleDialog.build(scene, roles_section)
+		State.Views.RoleDialog.build(scene, roles_section)
 		State.FaceitPortal.room_overview(scene,scene.pending_lobby,true,scene._section_content("TEAMS"))
 		scene._finish_sections("ROLES")
 		return
 	if scene.room_open:
-		State.MatchRoomView.build(scene)
+		State.Views.MatchRoomView.build(scene)
 		return
 	if scene.faceit_login_required or not State.FaceitAccounts.signed_in(scene.career) or scene.faceit_tab=="ACCOUNTS":
 		if not scene.faceit_login_required and State.FaceitAccounts.signed_in(scene.career): State.FaceitPortal.header(scene)
@@ -62,18 +62,18 @@ func _build_faceit() -> void:
 		return
 	if scene.faceit_tab=="REPORTS":
 		State.FaceitPortal.header(scene)
-		State.FaceitUI.moderation_center(scene,scene.page_container)
+		State.Views.FaceitUI.moderation_center(scene,scene.page_container)
 		return
 	State.FaceitPortal.dashboard(scene)
 
 func _build_faceit_party(parent: Control) -> void:
-	State.FaceitUI.party(scene,parent)
+	State.Views.FaceitUI.party(scene,parent)
 
 func _build_faceit_activity(parent: Control) -> void:
-	State.FaceitUI._queue_activity(scene,parent)
+	State.Views.FaceitUI._queue_activity(scene,parent)
 
 func _build_faceit_queue(parent: Control) -> void:
-	State.QueueView.build(scene, parent)
+	State.Views.QueueView.build(scene, parent)
 
 # Re-evaluate the ordinary restrictions at first paint and upon unlock.
 # In between, update only a label and the disabled CTA at a committed clock step.

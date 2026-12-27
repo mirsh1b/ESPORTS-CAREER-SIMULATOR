@@ -3,7 +3,7 @@ extends RefCounted
 const DMProgress = preload("res://scripts/dm_progress.gd")
 const Planner = preload("res://scripts/career_planner.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 
 var ui: Control
 
@@ -104,7 +104,7 @@ func can_browse_servers() -> bool:
 func select(index: int) -> void:
 	if index<0 or index>=DM.MAPS.size() or index==ui.dm_server or not can_browse_servers(): return
 	if ui.activity_busy:
-		DMUI.preview_server(ui,index)
+		Views.DMUI.preview_server(ui,index)
 		return
 	ui.dm_server = index
 	ui.dm_notice = ""
@@ -123,9 +123,9 @@ func weapon_changed(index: int) -> void:
 		picker.clear()
 		var styles := DM.styles(ui.dm_weapon)
 		for option in styles:
-			picker.add_item(DMUI.style_name(ui,str(option)))
+			picker.add_item(Views.DMUI.style_name(ui,str(option)))
 		picker.select(styles.find(ui.dm_style))
-	DMUI.refresh(ui)
+	Views.DMUI.refresh(ui)
 
 
 func style_changed(index: int) -> void:
@@ -134,7 +134,7 @@ func style_changed(index: int) -> void:
 		return
 	ui.dm_style = str(styles[index])
 	DM.change_loadout(ui.career,ui.dm_weapon,ui.dm_style)
-	DMUI.refresh(ui)
+	Views.DMUI.refresh(ui)
 
 
 func buy(plan: String) -> void:

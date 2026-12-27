@@ -7,8 +7,7 @@ const ContractData = preload("res://scripts/career_contract_data.gd")
 const FaceitAccounts = preload("res://scripts/faceit_accounts.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const VisualAssets = preload("res://scripts/visual_assets.gd")
-const AimUI = preload("res://scripts/aim_hub_ui.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const TEXT := InterfaceUI.TEXT
 const ACCENT := InterfaceUI.ACCENT
 
@@ -307,9 +306,9 @@ static func prepare_page(ui: Control, page_id: String, changed_page: bool) -> vo
 		"OVERVIEW":
 			_set_background(ui, Color("#101722"))
 		"AIM", "TRAINING":
-			_set_background(ui, AimUI.BG, AimUI.platform_theme())
+			_set_background(ui, Views.AimUI.BG, Views.AimUI.platform_theme())
 		"CYBERSHOKE":
-			_set_background(ui, DMUI.BG, DMUI.platform_theme())
+			_set_background(ui, Views.DMUI.BG, Views.DMUI.platform_theme())
 		"DARKNET":
 			var site = load("res://scripts/darknet_ui.gd")
 			_set_background(ui, site.BG, site.platform_theme())

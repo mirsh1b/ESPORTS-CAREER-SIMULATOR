@@ -6,7 +6,7 @@ const CyberDesign = preload("res://scripts/cyber_design.gd")
 const InterfaceUI = preload("res://scripts/interface_ui.gd")
 const Calendar = preload("res://scripts/career_calendar.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const DMScores = preload("res://scripts/dm_view/scoreboard.gd")
 const TEXT := InterfaceUI.TEXT
 const MorningStopButton = preload("res://scripts/morning_stop_button.gd")
 const PracticeMeter = preload("res://scripts/clock/practice_meter.gd")
@@ -297,7 +297,7 @@ func refresh_global_time_status(minute: int, room_clock: bool, night: bool, disp
 				# last result or the minute-only training credit.
 				var active: Dictionary = ui.career.get("cybershoke",{}).get("session",{})
 				if not active.is_empty():
-					var seconds := DMUI.DMScores.session_seconds(active)
+					var seconds := DMScores.session_seconds(active)
 					status += (" · %d с"%seconds) if seconds<60 else (" · %d мин %02d с"%[floori(seconds/60.0),seconds%60])
 			if ui.dm_session.roster_mode: status += " · Тренировка"
 			var dm_rate := "MAX" if ui.dm_speed==ClockRates.CLOCK_MAX_SPEED else "%dx"%int(ui.dm_speed)

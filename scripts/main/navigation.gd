@@ -132,7 +132,7 @@ func _show_page(page_id: String) -> void:
 	# A mail reader, a single profile or a match view does not consume a
 	# full roster signature. Their visible controls own their own refresh.
 	if scene.active_page=="SOCIAL" and State.FaceitAccounts.signed_in(scene.career):
-		scene.social_presence_signature = State.FaceitUI.presence_signature(scene)
+		scene.social_presence_signature = State.Views.FaceitUI.presence_signature(scene)
 	else:
 		scene.social_presence_signature = ""
 	scene._live_page_rendered()
@@ -151,7 +151,7 @@ func _show_page(page_id: String) -> void:
 
 # The platform session owns its theme across internal routes and rebuilds.
 func _apply_page_theme(page_id: String) -> void:
-	var desired: Theme = State.FaceitPortal.platform_theme() if scene.faceit_workspace else (State.AimUI.platform_theme() if page_id=="TRAINING" else (State.CyberDesign.page_theme(page_id) if State.CyberDesign.enabled(page_id) else State.InterfaceUI.make_theme()))
+	var desired: Theme = State.FaceitPortal.platform_theme() if scene.faceit_workspace else (State.Views.AimUI.platform_theme() if page_id=="TRAINING" else (State.CyberDesign.page_theme(page_id) if State.CyberDesign.enabled(page_id) else State.InterfaceUI.make_theme()))
 	if scene.theme != desired:
 		scene.theme = desired
 	_sync_faceit_shell()
@@ -369,13 +369,13 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 			return
 		if next_section.get_child_count()==0:
 			var started:=Time.get_ticks_usec()
-			State.TrainingView.build_section(scene, id,next_section)
+			State.Views.TrainingView.build_section(scene, id,next_section)
 			# Initial display is already polished by _show_page.
 			if reset_scroll: State.InterfaceUI.stabilize_layout(next_section)
 			scene._note_ui_stall("training_section:"+id,started)
 	if scene.section_key=="MATCH" and next_section.has_meta("pending_match_report"):
 		next_section.remove_meta("pending_match_report")
-		State.MatchRoomView.build_report(scene, id,next_section)
+		State.Views.MatchRoomView.build_report(scene, id,next_section)
 		State.InterfaceUI.stabilize_layout(next_section)
 		if scene.faceit_workspace:
 			State.FaceitPalette.faceit_controls(next_section)
@@ -403,14 +403,14 @@ func _select_page_section(id: String, reset_scroll: bool = true) -> void:
 		var button: Button = scene.page_section_buttons[key]
 		button.set_pressed_no_signal(key==id)
 		if scene.section_key=="MATCH":
-			State.MatchBoard.style_tab(button,key==id)
+			State.Views.MatchBoard.style_tab(button,key==id)
 		elif scene.faceit_workspace:
 			State.FaceitPortal.decorate_button(scene,button,key==id)
 		elif scene.section_key=="CALENDAR":
 			# Native toggle styles are scoped to this route by CalendarUI.mount.
 			continue
 		elif scene.section_key=="TRAINING":
-			State.AimTrainingBoard.style_tab(button,key==id)
+			State.Views.AimTrainingBoard.style_tab(button,key==id)
 		elif State.CyberDesign.is_hltv(scene.active_page):
 			State.CyberDesign.Portal.tab(button,key==id)
 		elif State.CyberDesign.enabled(scene.active_page):

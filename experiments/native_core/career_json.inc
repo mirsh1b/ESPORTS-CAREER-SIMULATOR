@@ -26,9 +26,11 @@ struct Temp {
 // Keys such as "day" occur millions of times. Share only immutable String
 // buffers. A cache miss or collision merely constructs another String.
 struct Entry {std::string_view text; Temp value;};
+struct Decimal {std::string_view text; double value;};
 struct Reader {
     const char *p,*end;
     std::unique_ptr<Entry[]> names{new Entry[2048]};
+    std::unique_ptr<Decimal[]> decimals;
     std::string scratch;
 
     Reader(const char *start,int64_t n):p(start),end(start+n){}
@@ -121,9 +123,18 @@ struct Reader {
             // Use this exact engine's decimal conversion. libc/strtod can
             // differ from the save reader by an ulp on long decimals.
             if(p-start>64)return false;
-            Storage s;latin1(s.ptr(),start,p-start);
-            to_float(s.ptr(),nullptr,&x,0);dtor(STR)(s.ptr());
-            if(!std::isfinite(x))return false;
+            // Repeated ratings and probabilities share the exact engine
+            // result only for identical tokens. Views never outlive this input.
+            const std::string_view token(start,static_cast<size_t>(p-start));
+            if(!decimals)decimals=std::make_unique<Decimal[]>(2048);
+            auto &slot=decimals[std::hash<std::string_view>{}(token)&2047u];
+            if(slot.text==token)x=slot.value;
+            else{
+                Storage s;latin1(s.ptr(),start,p-start);
+                to_float(s.ptr(),nullptr,&x,0);dtor(STR)(s.ptr());
+                if(!std::isfinite(x))return false;
+                slot={token,x};
+            }
         }
         store_type(out,FLOAT,&x);return true;
     }

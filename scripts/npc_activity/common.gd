@@ -175,9 +175,10 @@ static func personal_day_off(p: Dictionary,day: int) -> bool:
 	if native_daily_enabled:
 		var native := _native_day(p,day)
 		if not native.is_empty(): return native[4]==1.0
-	if day==1 or day_type(p,day)!="NORMAL":
-		return false
-	var kind := category(p)
+	if day==1 or day_type(p,day)!="NORMAL": return false
+	return _day_off_roll(p,day,category(p))
+
+static func _day_off_roll(p: Dictionary,day: int,kind: String) -> bool:
 	var chance := int(_DAY_OFF_CHANCE.get(kind,8))
 	return life_roll(p,day,"real-life-day-off")<chance
 
@@ -637,8 +638,10 @@ const AdaptiveTraining = preload("res://scripts/npc_training_plan.gd")
 
 # Fictional, stable individual queue schedules with overnight wraparound.
 static func chronotype(p: Dictionary) -> String:
+	return _chronotype_for(p,category(p))
+
+static func _chronotype_for(p: Dictionary,kind: String) -> String:
 	if Special.is_identity(str(p.get("id",""))): return "NIGHT"
-	var kind := category(p)
 	if kind in ["T1","T2","T3"]:
 		return "PRO"
 	var roll := posmod((str(p.get("id",""))+"/chronotype-v1").hash(),100)
@@ -675,7 +678,7 @@ static func _schedule_for(p: Dictionary,day: int,kind: String) -> Vector2i:
 static func _schedule_uncached(p: Dictionary,day: int,kind: String) -> Vector2i:
 	if day==1 and str(p.get("id","")) in ["npc_0000","npc_0001","npc_0002","npc_0003"] and not kind in ["T1","T2","T3"]:
 		return Vector2i(8*60,22*60)
-	var mode := chronotype(p)
+	var mode := _chronotype_for(p,kind)
 	var kind_today := day_type(p,day)
 	var offset := personal_roll(p,"queue-offset-v2",121)-60
 	var variation := _roll(p,day,"queue-jitter-v2")-50 if day==1 else life_roll(p,day,"queue-jitter-v3",151)-75

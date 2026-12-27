@@ -681,12 +681,12 @@ class ExitSlice:
 			parts.append(prefix+JSON.stringify(values[i],"",true,true))
 		text=",".join(parts)
 
-func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int) -> int:
+func _capture_exit_batch(out: StreamCheckpoint.CapturedRows,rows: Variant,keys: Array,first: int,helpers: int,batch_size: int=24) -> int:
 	var slices: Array[ExitSlice]=[]
 	var cursor:=first
 	for lane in range(helpers+1):
 		var job:=ExitSlice.new()
-		for i in range(cursor,mini(rows.size(),cursor+24)):
+		for i in range(cursor,mini(rows.size(),cursor+batch_size)):
 			if keys.is_empty():
 				job.values.append(rows[i])
 			else:
@@ -717,11 +717,20 @@ func _capture_exit_rows(out: StreamCheckpoint.CapturedRows,rows: Variant,depth: 
 		keys.sort()
 	var count:int=rows.size()
 	out.append("[" if array else "{")
-	var helpers:=_exit_helpers() if depth==1 and count>=256 else 0
+	# Serialize whole adjacency lists instead of scheduling a task for
+	# every 24 edges. Keep unusually large or legacy rows on the sliced path.
+	var adjacency: bool=depth==2 and guard["field"]=="team_chemistry" and not array and count>=256
+	if adjacency:
+		for key in keys:
+			var peers: Variant=rows[key]
+			if not peers is Dictionary or peers.size()>2048:
+				adjacency=false
+				break
+	var helpers:=_exit_helpers() if (depth==1 or adjacency) and count>=256 else 0
 	var i:=0
 	while i<count:
 		if helpers>0:
-			i=_capture_exit_batch(out,rows,keys,i,helpers)
+			i=_capture_exit_batch(out,rows,keys,i,helpers,2 if adjacency else 24)
 		else:
 			if i>0: out.append(",")
 			if not array: out.append(JSON.stringify(keys[i],"",true,true)+":")

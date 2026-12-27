@@ -8,10 +8,9 @@ const Calendar = preload("res://scripts/career_calendar.gd")
 const Planner = preload("res://scripts/career_planner.gd")
 const Aim = preload("res://scripts/aim_hub.gd")
 const DM = preload("res://scripts/cybershoke.gd")
-const DMUI = preload("res://scripts/cybershoke_ui.gd")
+const Views = preload("res://scripts/career_ui/views.gd")
 const FaceitRules = preload("res://scripts/faceit_rules.gd")
 const LinkGroups = preload("res://scripts/link_group_store.gd")
-const FaceitUI = preload("res://scripts/faceit_ui.gd")
 
 var ui: Control
 var _clock_schedule := Calendar.AimSchedule.new()
@@ -43,7 +42,7 @@ func flush_max_hud() -> void:
 	_hud_pending=false
 	var started:=Time.get_ticks_usec() if _profile_max else 0
 	ui._refresh_clock(false)
-	if ui.active_page=="CYBERSHOKE": DMUI.refresh(ui)
+	if ui.active_page=="CYBERSHOKE": Views.DMUI.refresh(ui)
 	_next_hud_ms=Time.get_ticks_msec()+MAX_HUD_INTERVAL_MS
 	if _profile_max:
 		max_between_steps["hud_us"]=int(max_between_steps.get("hud_us",0))+Time.get_ticks_usec()-started
@@ -132,14 +131,14 @@ func advance_clock(minutes: int, occupied: bool = false, extra_excluded: Array =
 	if ui.active_page=="FACEIT":
 		var fast: bool=ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0
 		if not fast or Time.get_ticks_msec()>=_next_online_sample_ms:
-			await FaceitUI.refresh_online(ui,true)
+			await Views.FaceitUI.refresh_online(ui,true)
 			_next_online_sample_ms=Time.get_ticks_msec()+250
 	var max_hud: bool=idle_max and refresh_clock and ui.clock_step_active and ui.clock_running and ui.clock_speed==0.0 and not ui._player_boundary_pending and not ui.close_requested
 	_hud_pending=max_hud and ui.active_page==_hud_page and Time.get_ticks_msec()<_next_hud_ms
 	if not _hud_pending:
 		if refresh_clock: ui._refresh_clock(false)
 		if ui.active_page=="CYBERSHOKE" and ui.activity_name!="END DAY / SLEEP":
-			DMUI.refresh(ui)
+			Views.DMUI.refresh(ui)
 		_hud_page=ui.active_page
 		_next_hud_ms=Time.get_ticks_msec()+MAX_HUD_INTERVAL_MS if max_hud else 0
 	elif trace:
@@ -226,7 +225,7 @@ func advance_planner_clock(minutes: int, occupied: bool = false, extra_excluded:
 	ui._prune_guest_party()
 	ui.planner_profile["social_us"] = int(ui.planner_profile.get("social_us",0))+Time.get_ticks_usec()-started
 	if ui.active_page=="FACEIT":
-		await FaceitUI.refresh_online(ui,true)
+		await Views.FaceitUI.refresh_online(ui,true)
 
 
 func prepare_live_segment(start: int,minutes: int) -> void:

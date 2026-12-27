@@ -44,12 +44,14 @@ func _ready() -> void:
 	set_physics_process(false)
 	advanced = RenderingServer.get_current_rendering_method() == "forward_plus"
 	_environment()
-	if ExteriorStreet.install(self,&"starter")==null:
+	var street := ExteriorStreet.install(self,&"starter")
+	if street==null:
 		Courtyard.new().build(self)
 	sounds = Soundscape.new()
 	sounds.name = "RoomTone"
 	add_child(sounds)
 	_daylight()
+	if street: street.call("sync_window_light")
 	_reflections()
 	set_pc_power(pc_active)
 	set_monitor_output(display_fraction)
@@ -270,7 +272,7 @@ func _transmission(id: String) -> void:
 	if source.has("plaster"):
 		# The wall is already dim when the fabric reaches the sill.
 		var strength := .363 if id == "kitchen" else .19
-		source.plaster.light_energy = strength * maxf(
+		source.plaster.light_energy = strength * source.bounce / source.get("clear_bounce",source.bounce) * maxf(
 				source.wash.light_energy / source.bounce - .003,.0)
 		source.plaster.visible = source.plaster.light_energy > .0001
 	if id == "room":

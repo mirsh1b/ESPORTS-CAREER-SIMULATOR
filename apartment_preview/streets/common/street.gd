@@ -40,6 +40,9 @@ var _traffic: Node3D
 var _kit: Node3D
 var _district: Node3D
 var _sky_phase:=&""
+var _sun_energy := 0.
+var _sun_colour := Color.WHITE
+var _winter := preload("res://apartment_preview/streets/common/winter.gd").new()
 
 static func install(lighting:Node3D,id:StringName) -> Node3D:
 	if not MOUNTS.has(id):return null
@@ -89,6 +92,11 @@ func _ready() -> void:
 		_district.name="BusinessDistrict"
 		add_child(_district)
 		_prepare_surface(_district,false)
+	_winter.name = "Winter"
+	add_child(_winter)
+	var sky := get_parent().get_node("WinterSky" if tier_id==&"starter" else "NorthSky") as WorldEnvironment
+	_winter.build(tier_id, LEVELS[tier_id]-position.y, _geometry, sky)
+	_prepare_surface(_winter,false)
 	_day_rig()
 	_bind_near_shadows()
 	_kit=_mount_optional("kit_mount.gd","StreetKit")
@@ -96,7 +104,7 @@ func _ready() -> void:
 	if _kit:_prepare_surface(_kit,false)
 	if _traffic:
 		_prepare_surface(_traffic,false)
-		_traffic.call("set_evening",phase==&"evening")
+		_traffic.call("set_evening",phase!=&"day")
 
 func _mount_optional(script_name:String, node_name:String) -> Node3D:
 	var p:=BASE+"common/"+script_name
@@ -192,31 +200,80 @@ func _day_rig() -> void:
 	if tier_id==&"starter":
 		_street_key=_outside_light("StreetKey",Vector3(-.26,-.64,-1.),1.10,"e3ebf2")
 		_street_fill=_outside_light("StreetCrossFill",Vector3(.934,-.304,-.193),.25,"c3d6e8")
-		_bind_lamp(_street_key,1.10,.86,"e3ebf2","c5d5e8")
-		_bind_lamp(_street_fill,.25,.19,"c3d6e8","bdccdf")
+		_bind_lamp(_street_key,1.38,.165,"ffe2c5","91abeb")
+		_bind_lamp(_street_fill,.35,.08,"c3d6e8","8195bf")
 	else:
 		_street_key=inherited_key
 		_street_fill=inherited_fill
-		_bind_lamp(inherited_key,1.14,.37 if _district else .94,"e5ebef","b4c6e4" if _district else "becce2")
-		_bind_lamp(inherited_fill,.232,.098 if _district else .166,"cdd9e0","afc0d0")
+		_bind_lamp(inherited_key,1.28,.25 if _district else .16,"ffe4cd","8da4d7")
+		_bind_lamp(inherited_fill,.30,.082,"cdd9e0","8aa2c1")
 	# High also adjusts the sky and transmitted light at the glazing.
 	set_preview_phase(phase)
 
+static func phase_at(minute: int) -> StringName:
+	var t := posmod(minute,1440)
+	if t < 360 or t >= 1320: return &"night"
+	if t < 480: return &"dawn"
+	if t < 1020: return &"day"
+	if t < 1140: return &"sunset"
+	return &"evening"
+
+func set_clock_minute(minute: int) -> bool:
+	return set_preview_phase(phase_at(minute))
+
 func set_preview_phase(mode:StringName) -> bool:
-	if mode!=&"day" and mode!=&"evening":return false
+	const FADE := {&"day":0., &"dawn":.58, &"sunset":.72, &"evening":1., &"night":1.}
+	if not FADE.has(mode):return false
 	if not is_inside_tree() or not can_process():return false
-	if _district and _sky_phase!=mode:
-		_sky_phase=mode
-		if _traffic:_traffic.call("set_evening",mode==&"evening")
-		_district.call("set_evening",mode==&"evening")
-		get_parent().call("set_sky_phase",mode==&"evening")
+	if _sky_phase==mode:return true
+	_sky_phase=mode
 	phase=mode
+	var fade: float = FADE[mode]
+	var lamps := mode != &"day"
+	if _traffic: _traffic.call("set_evening",lamps)
+	if _district:
+		_district.call("set_phase",lamps,fade)
+		get_parent().world.environment.ambient_light_color = Color("a7b3c5").lerp(Color("7386ac"),fade)
+	sync_window_light()
+	_winter.set_phase(mode,fade)
 	for item:Dictionary in _lights:
 		var light:=item.node as DirectionalLight3D
 		if not is_instance_valid(light):continue
-		light.light_energy=float(item.day_energy if mode==&"day" else item.evening_energy)
-		light.light_color=item.day_colour if mode==&"day" else item.evening_colour
+		light.light_energy = lerpf(item.day_energy,item.evening_energy,fade)
+		light.light_color = item.day_colour.lerp(item.evening_colour,fade)
+		if mode == &"night": light.light_energy *= .49
+		if light == _street_key and lamps and fade < 1.:
+			light.light_color = Color("ff975f" if mode == &"sunset" else "ffc4b2")
 	return true
+
+func sync_window_light() -> void:
+	# The starter builds its windows after installing Street. Keep the rest
+	# values so repeated curtain, window and clock changes never compound.
+	var rig := get_parent()
+	var windows: Dictionary = rig.daylight
+	if windows.is_empty(): return
+	var sun: DirectionalLight3D = rig.get_node("LowSun" if tier_id==&"starter" else "DiffuseWinterSun")
+	var tint: String = {&"day":"ffffff",&"dawn":"ffd9e2",&"sunset":"ffb681",
+		&"evening":"a1bdeb",&"night":"8199d3"}[phase]
+	var power: float = {&"day":1.,&"dawn":.6,&"sunset":.51,&"evening":.21,&"night":.12}[phase]
+	if _sun_energy == 0.:
+		_sun_energy = sun.light_energy
+		_sun_colour = sun.light_color
+	sun.light_energy = _sun_energy*power
+	sun.light_color = _sun_colour*Color(tint)
+	for zone: String in windows:
+		var source: Dictionary = windows[zone]
+		var bounce := "bounce" if tier_id==&"starter" else "return_power"
+		if not source.has("clear_sky"):
+			source.clear_sky = source.sky.light_color
+			source.clear_wash = source.wash.light_color
+			source.clear_strength = source.strength
+			source.clear_bounce = source[bounce]
+		source.sky.light_color = source.clear_sky*Color(tint)
+		source.wash.light_color = source.clear_wash*Color(tint)
+		source.strength = source.clear_strength*power
+		source[bounce] = source.clear_bounce*power
+		rig.call("_transmission",zone)
 
 func descriptor() -> Dictionary:
 	return debug_status()

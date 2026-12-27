@@ -104,7 +104,7 @@ func _sync_time() -> void:
 		if side_clock:side_clock.text="%02d:%02d"%[minute/60,minute%60]
 	clock.show()
 	var street:=apartment.get_node_or_null("Lighting/Street")
-	if street:street.call("set_preview_phase",&"evening" if minute<360 or minute>=1140 else &"day")
+	if street:street.call("set_clock_minute",minute)
 
 func _show_career() -> void:
 	_actor_input_owned(false)

@@ -266,23 +266,3 @@ static func _open_npc_at_price(s: Dictionary,f: Dictionary,index: int,cost: int,
 		f["value"]=int(f["value"])+int(result["value"])
 	s["case_npc"]=int(s["case_npc"])+1
 	return result
-
-static func maybe_open(s: Dictionary,f: Dictionary,p: Dictionary,day: int,rng: RandomNumberGenerator) -> Dictionary:
-	if day<int(f.get("case_next",0)) or f["ids"].size()>=mini(MAX_ITEMS,int(f.get("collection_goal",10))): return {}
-	var spare := int(f["balance"])-int(f.get("reserve",0))
-	if spare<=0: return {}
-	var style := str(f.get("style",""))
-	var chance := 0.075 if style=="SPENDER" else (0.045 if style=="COLLECTOR" else (0.025 if style=="TRADER" else 0.008))
-	if rng.randf()>=chance: return {}
-	var fraction := 0.16 if style=="SPENDER" else (0.12 if style=="COLLECTOR" else 0.08)
-	var budget := floori(float(spare)*fraction)
-	var affordable: Array[int] = []
-	for n in LABELS.size():
-		var ticket := price(s,n)
-		if ticket>0 and ticket<=budget: affordable.append(n)
-	if affordable.is_empty(): return {}
-	var index := affordable[rng.randi_range(0,affordable.size()-1)]
-	var cost := price(s,index)
-	var result := _open_npc_at_price(s,f,index,cost,rng,day,str(p["id"]))
-	if not result.is_empty(): f["case_next"]=day+rng.randi_range(35,90)
-	return result

@@ -1,6 +1,7 @@
 extends SceneTree
 const Market=preload("res://scripts/skin_market.gd")
 const Cases=preload("res://scripts/skin_cases.gd")
+const Visits=preload("res://scripts/skins/npc_cases.gd")
 const Catalog=preload("res://scripts/skin_catalog.gd")
 
 func _initialize() -> void:
@@ -20,6 +21,7 @@ func _initialize() -> void:
 				all[key]=true
 	assert(all.size()==Catalog.ITEMS.size()-1)
 	_test_series(all)
+	_test_case_visits()
 	var price := Cases.price(s,0)
 	var cash := Market.wallet(c)
 	var snapshot := JSON.stringify(c)
@@ -197,3 +199,78 @@ func _test_series(playable: Dictionary) -> void:
 		for result in results: assert(ids.has(result.id) and result.case==index)
 		assert(s.case_feed[0].id==results.back().id and s.case_feed.size()<=12)
 	assert(Cases.price(s,Cases.LABELS.size())==0 and Cases.pool(-1,0).is_empty())
+
+func _test_case_visits() -> void:
+	var p := {"id":"case_fan","preferred_role":"AWP","elo":2000}
+	var c := {"day":1,"faceit_players":[p]}
+	Market.bootstrap(c,1)
+	var s := Market.state(c)
+	var f := Market.finance(c,p)
+	f.case_next=900
+	Visits.due(f,p.id,100,0,0)
+	assert(f.case_next>=100 and f.case_next<121)
+	var restored: Dictionary=JSON.parse_string(JSON.stringify(f))
+	assert(not Visits.due(restored,p.id,int(f.case_next)-1,0,0))
+	assert(restored.case_taste==f.case_taste and restored.case_next==f.case_next)
+	f.case_taste="ENTHUSIAST"
+	var base:=Visits.chance(f,100)
+	Visits.due(f,p.id,100,100,0)
+	var salary:=Visits.chance(f,100)
+	Visits.due(f,p.id,100,0,500)
+	assert(Visits.chance(f,100)>salary and salary>base)
+	assert(Visits.chance(f,107)==base)
+	var rng:=RandomNumberGenerator.new()
+	rng.seed=1234
+	var prices: Array[int]=[]
+	f.balance=10000
+	f.reserve=10000
+	assert(Visits.visit(s,f,p,100,prices,rng).is_empty() and prices.is_empty())
+	assert(Visits.chance(f,100)==base and f.balance==10000)
+	f.reserve=9500
+	f.collection_goal=0
+	assert(Visits.visit(s,f,p,101,prices,rng).is_empty())
+	f.collection_goal=10
+	var series:=false
+	for trial in 80:
+		var budget:=floori((f.balance-f.reserve)*0.12)
+		var total:=0
+		var results:=Visits.visit(s,f,p,102,prices,rng)
+		for drop in results: total+=int(drop.cost)
+		assert(total<=budget and f.balance>=f.reserve and results.size()<=3)
+		if results.size()>1:
+			series=true
+			break
+	assert(series and prices.size()==Cases.LABELS.size())
+	var awp:=Cases.LABELS.find("AWP")
+	var rifle:=Cases.LABELS.find("AK-47")
+	var expensive:=Cases.LABELS.find("Ножевой")
+	assert(awp>=0 and rifle>=0 and expensive>=0)
+	prices.fill(0)
+	prices[awp]=10
+	prices[rifle]=10
+	f.case_taste="CASUAL"
+	var sniper_hits:=0
+	var entry_hits:=0
+	for i in 200:
+		if Visits.choose(prices,10,f,p,rng)==awp: sniper_hits+=1
+		if Visits.choose(prices,10,f,{"preferred_role":"ENTRY"},rng)==rifle: entry_hits+=1
+	assert(sniper_hits>150 and entry_hits>125)
+	f.case_taste="HUNTER"
+	f.wish=Cases.pool(rifle,1)[0]
+	assert(not Visits.unwanted(f.wish,f,p,rng))
+	var wanted_hits:=0
+	for i in 200:
+		if Visits.choose(prices,10,f,p,rng)==rifle: wanted_hits+=1
+	assert(wanted_hits>105)
+	f.case_taste="CASUAL"
+	prices[expensive]=800
+	assert(Visits.choose(prices,9,f,p,rng)==-1)
+	var premium:=0
+	var standard:=0
+	for i in 200:
+		f.recent_salary=2100
+		if Visits.choose(prices,900,f,p,rng)==expensive: premium+=1
+		f.recent_salary=0
+		if Visits.choose(prices,900,f,p,rng)==expensive: standard+=1
+	assert(premium>standard+30)
+	print("PASS: case preferences, income, budget, batches and migration")

@@ -61,7 +61,6 @@ func _build_faceit() -> void:
 		load("res://scripts/link_sections.gd").lfg(scene,scene.page_container)
 		return
 	if scene.faceit_tab=="REPORTS":
-		State.FaceitPortal.header(scene)
 		State.Views.FaceitUI.moderation_center(scene,scene.page_container)
 		return
 	State.FaceitPortal.dashboard(scene)

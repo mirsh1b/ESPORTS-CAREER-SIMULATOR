@@ -136,6 +136,7 @@ func club_arrivals() -> void:
 		tags.append(Activity.division_tags[tier][0])
 	var decided:=0
 	var declined:=0
+	var outside:=0
 	for day in [1,2,5]:
 		var rows:=people(day)
 		for i in rows.size():
@@ -178,8 +179,67 @@ func club_arrivals() -> void:
 			var code:=int(dm[i])>>7
 			check(code==0 or (code==4 and not DM.daily_dm_intent(person,day,Activity.category(person))),"club DM rejection "+str([day,i]))
 			if code==4: declined+=1
+		# Compare the compact route against the previous packet. Rotate the
+		# cursor across midnight and check every removed positive intent.
+		rows[0].make_read_only()
+		rows[1].condition.make_read_only()
+		rows[2].npc_activity.erase("calendar_dec_2026")
+		for minute in range(0,1440,15):
+			var cursor:=(37+minute/15)%rows.size()
+			now=Queue.stamp(day,minute)
+			scan=Queue._scan_inputs(c,day,minute,false)
+			var request: Array=[Batch.DM_ROUTE,route,cursor,rows.size(),day,now/15,90,0,{},{},{},{},{},now,scan.guards,Activity.tiers]
+			var full:=Batch.run(rows,request)
+			var kept:=PackedFloat64Array([rows.size()])
+			for j in range(1,full.size()):
+				var slot:=(cursor+(int(full[j])&127))%rows.size()
+				if slot<2 or (int(full[j])>>7)!=4: kept.append(full[j])
+			var camps: Dictionary={}
+			for p in rows: camps[p.id]=0
+			request.append(camps)
+			var forced:=Batch.run(rows,request)
+			check(forced.size()==rows.size()+1,"forced camp ignores voluntary intent")
+			for j in range(1,forced.size()): check(forced[j]==j-1,"camp slot must reach script")
+			request[16]={}
+			var compact:=Batch.run(rows,request)
+			var next:=1
+			check(not compact.is_empty() and compact[0]==rows.size(),"compact route length")
+			for j in range(1,kept.size()):
+				if next<compact.size() and compact[next]==kept[j]:
+					next+=1
+					continue
+				var slot:=(cursor+(int(kept[j])&127))%rows.size()
+				var window:=DM.pro_window(c,rows[slot],day)
+				check(slot>2 and (minute<1140 or minute>=1260) and not DM.in_window(minute,window),"unexpected DM omission "+str([day,minute,slot,window]))
+				outside+=1
+			check(next==compact.size(),"wrapped route order")
+	check(outside>100,"club window pruning reached the native path")
 	check(decided>300,"club decisions reached the native path")
 	check(declined>50,"club DM rejections reached the native path")
+
+func mixed_arrivals() -> void:
+	var rejected:=0
+	for day in [1,2,5]:
+		var rows:=people(day)
+		for p in rows: p.career_life.mix="team"
+		var c:={"day":day,"living_world":{"personal_clock_day":day},"clock_faceit_v2":true}
+		var route:=range(rows.size())
+		for minute in range(0,1440,15):
+			var now:=Queue.stamp(day,minute)
+			var scan:=Queue._scan_inputs(c,day,minute,false)
+			var args: Array=[Batch.DM_ROUTE,route,0,rows.size(),day,now/15,90,0,{},{},{},{},{},now,scan.guards,Activity.tiers,{}]
+			var compact:=Batch.run(rows,args)
+			var next:=1
+			for i in rows.size():
+				var p: Dictionary=rows[i]
+				if next<compact.size() and compact[next]==i:
+					next+=1 # Live reservations must still be checked in script.
+					continue
+				var kind:=Activity.category(p)
+				check(not DM.daily_dm_intent(p,day,kind) or not DM.dm_available(c,p,day,minute,{},true,scan.fixtures,kind,scan),"mixed DM "+str([day,minute,i]))
+				rejected+=1
+			check(next==compact.size(),"mix candidates require fixture review")
+	check(rejected>100,"mix filtering reached the native path")
 
 func payouts() -> void:
 	var rows:=people(5).slice(0,10)
@@ -497,6 +557,7 @@ func _run() -> void:
 	for day in [1,2,5,7]: admissions(day)
 	contested_duels()
 	club_arrivals()
+	mixed_arrivals()
 	payouts()
 	dm_growth()
 	practice_diaries()

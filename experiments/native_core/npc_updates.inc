@@ -29,7 +29,7 @@ void roster_call(void*,GDExtensionClassInstancePtr,const Ptr* args,GDExtensionIn
 // Only reject fresh arrivals with an unconditional sleep reservation.
 // Legacy records, commitments, active queues and shifts stay in script.
 struct SleepGate {
-    Key personal{"npc_activity"},date{"sleep_plan_day"},start{"sleep_plan_start"},end{"sleep_plan_end"},
+    static inline DispatchKey personal{"npc_activity"},date{"sleep_plan_day"},start{"sleep_plan_start"},end{"sleep_plan_end"},
         days{"days"},weeks{"weeks"},calendar{"calendar_dec_2026"},until{"until"},intervals{"life_intervals"};
     bool blocked(void* row,void* id,void* pending,int64_t day,int64_t at){
         if(!pending||day<1||day>10000000)return false;

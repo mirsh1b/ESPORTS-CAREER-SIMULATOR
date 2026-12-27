@@ -108,6 +108,16 @@ const Schedule* schedule(uint32_t h,int day,int kind,bool chase,bool prior,bool 
 struct ClubTier {
     static inline DispatchKey tier{"club_tier"},staff{"staff_start"};
     void* tiers=nullptr;
+    // A mix takes precedence over age, but never over a club or streamer.
+    // Unknown labels and staff keep their script path.
+    template<class Gate>
+    bool mixed(Gate& gate,void* p,void* career){
+        if(!career || !empty_string(gate.club.get(career)) || empty_string(gate.mix_key.get(career)) ||
+           staff.get(p) || !flag_off(gate.streamer.get(p)))return false;
+        auto raw=gate.category.get(p);
+        std::u32string label;
+        return empty_string(raw)||(text(raw,label)&&label!=U"STREAMER");
+    }
     template<class Gate>
     int resolve(Gate& gate,void* p,void* career){
         if(!tiers||!career||staff.get(p))return -1;
@@ -194,11 +204,8 @@ struct Eligibility {
             category_code=division->resolve(*this,p,career);
             if(category_code<0 || !empty_string(mix_key.get(career)))return -1;
         }else if(!empty_string(mix_key.get(career))){
-            // An opt-in FACEIT scan also checks pending mix fixtures in script.
-            if(!division || !division->tiers || dm || division->staff.get(p) || !flag_off(streamer.get(p)))return -1;
-            auto raw=category.get(p);
-            std::u32string label;
-            if(raw&&!empty_string(raw)&&(!text(raw,label)||label==U"STREAMER"))return -1;
+            // A positive result still needs pending mix fixtures in script.
+            if(!division || !division->tiers || !division->mixed(*this,p,career))return -1;
             category_code=5;
         }
         if(auto job=occupation.get(p);job && !empty_string(job)){
@@ -412,7 +419,10 @@ bool arrivals(void* rows,int n,void* args,Result& out){
         auto career=dict(gate.life_key.get(p));
         if(!career)continue;
         int category=division.resolve(gate,p,career);
-        if(category<0 && (!empty_string(gate.club.get(career))||!empty_string(gate.mix_key.get(career))))continue;
+        if(category<0 && (!empty_string(gate.club.get(career))||!empty_string(gate.mix_key.get(career)))){
+            if(!division.tiers || !division.mixed(gate,p,career))continue;
+            category=5;
+        }
         int64_t age;
         if(!optional_number(gate.age.get(dict(gate.development.get(p))),age,23)||age>40)continue;
         auto h=hash_id(gate.name);

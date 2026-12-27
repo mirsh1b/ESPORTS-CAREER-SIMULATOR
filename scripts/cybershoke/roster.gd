@@ -351,8 +351,16 @@ static func _sync_roster(c: Dictionary,at: int,excluded: Array,use_busy_index: b
 						if request.size()==14 and SimBatch.clock_batches and presence!=null and not presence.guards.is_empty():
 							request[0]=SimBatch.DM_ROUTE
 							request.append(presence.guards)
-							if not camp_hour and not Activity.tiers.is_empty(): request.append(Activity.tiers)
+							# The compact scan may skip a presence query only if
+							# the live plan already has its member index.
+							if not Activity.tiers.is_empty() and Activity.commitment_probe_readonly(c,day):
+								request.append(Activity.tiers)
+								request.append(camp_maps)
 						accepted=SimBatch.run(players,request)
+						if accepted.is_empty() and request.size()==17:
+							# Older payloads lack the per-person camp override.
+							request.resize(15 if camp_hour else 16)
+							accepted=SimBatch.run(players,request)
 						if accepted.is_empty() and request[0]==SimBatch.DM_ROUTE:
 							request.resize(14)
 							request[0]=SimBatch.ADMISSION

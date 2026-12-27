@@ -8,6 +8,7 @@ constexpr auto BOOL=GDEXTENSION_VARIANT_TYPE_BOOL;
 GDExtensionVariantGetInternalPtrFunc dict_ptr, string_ptr;
 GDExtensionInterfaceStringToUtf32Chars utf32;
 GDExtensionPtrBuiltInMethod dictionary_values;
+GDExtensionPtrBuiltInMethod dictionary_readonly;
 void* internal(GDExtensionVariantGetInternalPtrFunc f,Ptr p){return f(const_cast<void*>(p));}
 void* dict(Ptr v){return v&&type(v)==DICT?internal(dict_ptr,v):nullptr;}
 void* array(Ptr v){return v&&type(v)==ARR?internal(nr_calendar::array_ptr,v):nullptr;}
@@ -132,10 +133,24 @@ bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
     auto ladder=suffix("ladder-life/").then(tick);
     out.push_back(last);
     std::u32string name;
+    // Normal scans contain at most 128 rows. Keep borrowed keys on the
+    // stack and compare the full ID on collisions, without copying strings
+    // into a heap node per candidate. Larger legacy scans remain unbounded.
+    const bool small=last-first<=128;
+    Ptr keys[256]={};
     std::unordered_set<std::u32string> seen;
     for(int i=int(first);i<last;++i){
         auto d=dict(array_at(rows,i));auto k=const_cast<void*>(id.get(d));
-        if(!text(k,name)||!seen.insert(name).second)return false;
+        if(!text(k,name))return false;
+        uint32_t h=5381;for(auto ch:name)h=33*h+ch;
+        if(small){
+            auto slot=(h*2654435761u)>>24;
+            while(keys[slot]){
+                if(nr_calendar::equal(keys[slot],k))return false;
+                slot=(slot+1)&255;
+            }
+            keys[slot]=k;
+        }else if(!seen.insert(name).second)return false;
         if(has(sets[0],k)||has(sets[1],k))continue;
         if(has(sets[2],k)||has(sets[3],k)||has(sets[4],k)||(workers&&has(workers,k))){
             out.push_back(i);out.push_back(-1);continue;
@@ -155,7 +170,6 @@ bool queue(void* rows,int n,void* args,Result& out,bool intent=false){
             }
         }
         out.push_back(-i-1);
-        uint32_t h=5381;for(auto ch:name)h=33*h+ch;
         uint64_t interest=suffix("/ladder-interest").apply(h);
         auto prefix=day_prefix(h,int(day));
         auto m=(interest*1103515245ULL+12345)%100<65?mix(monthly.apply(prefix))%100:100;
@@ -193,7 +207,7 @@ bool routes(void* rows,int n,void* args,Result& out){
 // Within one uninterrupted scan, select the next admissible physical
 // slots in wrapped order. Never cache a future roster or a paid membership.
 bool admission(void* rows,int n,void* args,Result& out,bool extended=false){
-    if(extended?(length(args)!=15&&length(args)!=16):(length(args)!=12&&length(args)!=14))return false;
+    if(extended?(length(args)<15||length(args)>17):(length(args)!=12&&length(args)!=14))return false;
     SleepGate sleep;auto pending=length(args)>=14?dict(array_at(args,12)):nullptr;
     int64_t at=0;if(pending&&!number(array_at(args,13),at))return false;
     auto route=array(array_at(args,1));
@@ -634,6 +648,8 @@ bool init(GDExtensionInterfaceVariantGetPtrBuiltinMethod builtin){
     faceit::dictionary_size=builtin(DICT,size_name.ptr(),3173160232);
     Name values_name("values");
     dictionary_values=builtin(DICT,values_name.ptr(),4144163970);
+    Name readonly_name("is_read_only");
+    dictionary_readonly=builtin(DICT,readonly_name.ptr(),3918633141);
     auto get=proc<GDExtensionInterfaceGetVariantGetInternalPtrFunc>("variant_get_ptr_internal_getter");
     put=proc<GDExtensionInterfaceDictionaryOperatorIndex>("dictionary_operator_index");
     dict_ptr=get(DICT);string_ptr=get(STR);

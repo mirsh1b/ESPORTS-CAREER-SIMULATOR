@@ -276,11 +276,34 @@ bool dm_departure(void* rows,int n,void* args,Result& out){
 }
 
 // DM has separate pre- and post-session windows and permits warm-ups.
+// Same stable PCG draws and day rolls as Arrivals.pro_window. A camp can
+// only replace a window with [19:00,21:00), so never reject during it.
+bool outside_pro_window(uint32_t h,int day,int minute){
+    if(minute>=1140&&minute<1260)return false;
+    auto prefix=day_prefix(h,day);
+    int offset=int(world::draw(append_hash(h,"/dm-time-offset"),31))+life(prefix,"pro-dm-jitter",61)-30;
+    int habit=life(prefix,"pro-dm-change")<14?life(prefix,"pro-dm-alternate",3):
+        int(world::draw(append_hash(h,"/dm-pro-habit"),3));
+    if(habit==0)return minute<480+offset||minute>=630+offset;
+    if(habit==1)return minute<1320+offset&&minute>=60+offset;
+    return minute<1020+offset||minute>=1260+offset;
+}
+
+bool writable(void* d){
+    if(!d||!dictionary_readonly)return false;
+    GDExtensionBool ro=1;
+    dictionary_readonly(d,nullptr,&ro,0);
+    return !ro;
+}
+
 bool dm_route(void* rows,int n,void* args,Result& out){
     if(!admission(rows,n,args,out,true))return false;
     Activity a;
     faceit::ClubTier division;
-    if(length(args)==16 && !(division.tiers=dict(array_at(args,15))))return false;
+    if(length(args)>=16 && !(division.tiers=dict(array_at(args,15))))return false;
+    const bool compact=length(args)==17;
+    auto camps=compact?dict(array_at(args,16)):nullptr;
+    if(compact&&!camps)return false;
     int64_t day,at,pos;
     if(!guards(a,array_at(args,14))||!number(array_at(args,4),day)||day<1||day>10000000||
        !number(array_at(args,13),at)||at<(day-1)*1440||at>=day*1440||!number(array_at(args,2),pos))return false;
@@ -314,27 +337,52 @@ bool dm_route(void* rows,int n,void* args,Result& out){
         double scaled=chance*factor*(club?boost:1.);
         return int(draw<std::clamp(int(std::round(scaled)),low,high));
     };
+    // Keep offsets relative to the original wrapped block, even when
+    // every candidate is rejected. The first element is its full length.
+    size_t kept=1;
     for(size_t i=1;i<out.size();++i){
         int64_t slot;
         if(!number(array_at(route,(pos+int(out[i]))%length(route)),slot)||slot<0||slot>=n)return false;
         auto p=dict(array_at(rows,slot));
-        // The tier-bearing request is only used outside the camp pass.
-        // A negative daily draw then needs no calendar/meal scan. A
-        // positive draw is NOT an availability proof for any player.
+        auto& code=out[kept++];
+        code=out[i];
+        // Both the priority pass and the ordinary second chance of camp
+        // members must reach script. For everyone else a negative daily
+        // draw needs no calendar scan. A win never proves availability.
         int intent=-1;
+        bool mixed=false;
         if(division.tiers){
             auto key=const_cast<void*>(a.id.get(p));
+            if(camps&&key&&has(camps,key))continue;
             auto career=dict(a.life_key.get(p));
             int tier=division.resolve(a,p,career);
             if(text(key,a.name) && a.name!=U"npc_900130" && !has(a.guards[5],key) && dict(a.condition.get(p))){
                 auto h=faceit::hash_id(a.name);
                 if(tier>=0)intent=daily(p,h,tier);
                 else if(a.ordinary(p))intent=daily(p,h,a.kind(p,h));
-                if(intent==0){out[i]+=128*4;continue;}
+                else if(compact&&division.mixed(a,p,career)){
+                    mixed=true;
+                    intent=daily(p,h,5);
+                }
+                if(intent==0){
+                    if(compact&&writable(p)&&writable(dict(a.condition.get(p))))--kept;
+                    else code+=128*4;
+                    continue;
+                }
+                if(tier>=0&&compact&&intent==1&&outside_pro_window(h,a.day,a.minute)){
+                    // A legacy ledger, profile or plan may migrate during
+                    // the script query. Never skip those side effects.
+                    auto ledger=dict(a.activity.get(p)),health=dict(a.condition.get(p));
+                    if(writable(p)&&writable(ledger)&&writable(health)&&
+                       presence::clear({ledger},{health},a.day,at))--kept;
+                }
             }
             if(tier>=0)continue; // club-specific windows stay in script
         }
-        int answer=a.check(p,true);
+        int answer=a.check(p,true,mixed?&division:nullptr);
+        // An unavailable mix player cannot enter. A possible arrival still
+        // needs live fixture checks in script, even after a winning draw.
+        if(mixed && answer!=0)continue;
         // 0 unavailable, 1 still needs script intent, 2 accepts, 3 declines.
         // check() excluded clubs, mixes, athletes and reserved NPCs.
         if(answer==1){
@@ -344,8 +392,10 @@ bool dm_route(void* rows,int n,void* args,Result& out){
             }
             if(intent>=0)answer=intent?2:3;
         }
-        out[i]+=128*(answer+1);
+        if(compact&&(answer==0||answer==3)&&writable(p)&&writable(dict(a.condition.get(p))))--kept;
+        else code+=128*(answer+1);
     }
+    out.resize(kept);
     return true;
 }
 

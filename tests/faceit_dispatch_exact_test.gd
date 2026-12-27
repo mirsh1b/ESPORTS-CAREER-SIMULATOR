@@ -108,6 +108,12 @@ func club_presence() -> void:
 	check(online>0 and blocked>0,"club hours and bookings")
 
 func arrivals() -> void:
+	# Two distinct Godot strings with the same DJB2 hash.
+	var ids:=[{"id":"ab"},{"id":"bA"}]
+	var query:=[Batch.QUEUE,0,2,1,0,{},{},{},{},{}]
+	check("ab".hash()=="bA".hash() and Batch.run(ids,query).size()==5,"queue hash collision")
+	ids[1].id="ab"
+	check(Batch.run(ids,query).is_empty(),"duplicate ID must replay")
 	var rows: Array=[]
 	for i in 128:
 		var p:={"id":"npc_%04d"%i,"career_life":{},"development":{"age":16+i%28},"skill":float(30+i%60)}
@@ -131,15 +137,18 @@ func arrivals() -> void:
 		args[0]=Batch.ARRIVALS
 		args.append({})
 		args.append(Activity.Athlete.DATA)
-		var fused:=Batch.run(rows,args)
-		var actual: Array=[]
-		var positives:=0
-		for i in range(1,fused.size(),2):
-			var code:=int(fused[i])
-			if fused[i+1]==-2: positives+=1
-			if code>=0 or fused[i+1]==-2 or Activity._wants_ranked_in_window(rows[-1-code],window,"",null,int(fused[i+1])):
-				actual.append(code)
-		check(positives>0 and actual==expected and fused[0]==128,"arrival order %d"%minute)
+		Activity._load_clubs()
+		for use_tiers in [false,true]:
+			if use_tiers: args.append(Activity.tiers)
+			var fused:=Batch.run(rows,args)
+			var actual: Array=[]
+			var positives:=0
+			for i in range(1,fused.size(),2):
+				var code:=int(fused[i])
+				if fused[i+1]==-2: positives+=1
+				if code>=0 or fused[i+1]==-2 or Activity._wants_ranked_in_window(rows[-1-code],window,"",null,int(fused[i+1])):
+					actual.append(code)
+			check(positives>0 and actual==expected and fused[0]==128,"arrival order %d"%minute)
 
 func assembly() -> void:
 	var players: Array=[]

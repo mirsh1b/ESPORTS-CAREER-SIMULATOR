@@ -191,7 +191,11 @@ func _refresh_queue_count(refresh_population: bool = true) -> void:
 			if queued<needed:
 				var arrival := State.SharedQueue.STEP-posmod(stamp,State.SharedQueue.STEP)
 				caption += ("\nСледующая проверка новых NPC: через %d мин") % arrival
-		if scene.queue_count_label.text!=caption: scene.queue_count_label.text=caption
+		if scene.queue_count_label.text!=caption:
+			scene.queue_count_label.text=caption
+			if scene.queue_count_label.has_meta("summary_caption"):
+				var heading := (scene.queue_count_label.get_meta("summary_caption") as WeakRef).get_ref() as Label
+				if is_instance_valid(heading): heading.tooltip_text=caption
 		var hint := "Общая очередь NPC. Подходящие — обычные кандидаты последней попытки с учётом ELO, занятости, блокировок и доступности. Матч требует принятия приглашения."
 		if scene.queue_count_label.tooltip_text!=hint: scene.queue_count_label.tooltip_text=hint
 		if scene.queue_count_label.autowrap_mode!=TextServer.AUTOWRAP_WORD_SMART: scene.queue_count_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART

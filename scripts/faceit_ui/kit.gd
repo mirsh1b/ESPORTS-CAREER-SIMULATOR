@@ -52,7 +52,6 @@ const MUTED := Color(0.60, 0.65, 0.71)
 const RED := Color(0.96, 0.31, 0.34)
 const BUSY_PRESENCE := ["IN TOURNAMENT","PREPARING FOR TOURNAMENT","TEAM MATCH DAY","IN MATCH","AIM DUEL","DEATHMATCH","TEAM PRACTICE","TRAINING","STREAMING"]
 
-static var _activity_icons: Dictionary = {}
 
 const LinkDesk = preload("res://scripts/link_workspace_ui.gd")
 const LinkSections = preload("res://scripts/link_sections.gd")

@@ -140,11 +140,14 @@ static func _picker_panel(parent: Control, featured: bool, padding: int) -> Pane
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var skin := StyleBoxFlat.new()
 	skin.set_meta("lobby_surface",true)
-	skin.bg_color = Color("#191c22") if featured else Color("#15181f")
-	skin.border_color = Color("#bc5e30") if featured else Color("#343944")
+	skin.bg_color = Color("#1a1b1f") if featured else Color("#16171b")
+	skin.border_color = Color("#303137")
 	skin.set_border_width_all(1)
 	skin.set_corner_radius_all(9)
-	skin.corner_radius_top_right=3
+	if padding==0 and not parent is BoxContainer:
+		skin.shadow_color=Color("#00000050")
+		skin.shadow_offset=Vector2(0,12)
+		skin.shadow_size=34
 	skin.set_content_margin_all(padding)
 	frame.add_theme_stylebox_override("panel",skin)
 	parent.add_child(frame)
@@ -157,34 +160,26 @@ static func _picker_art(parent: Control, texture: Texture2D, hero: bool) -> void
 	image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(image)
-	var fade := GradientTexture2D.new()
-	fade.gradient = Gradient.new()
-	if hero:
-		fade.gradient.offsets = PackedFloat32Array([0.0,0.42,0.76,1.0])
-		fade.gradient.colors = PackedColorArray([Color("#101116"),Color("#101116ed"),Color("#1011169e"),Color("#101116c0")])
-	else:
-		fade.gradient.offsets = PackedFloat32Array([0.0,0.65,1.0])
-		fade.gradient.colors = PackedColorArray([Color("#191b2100"),Color("#191b2100"),Color("#191b21")])
-	var shade := TextureRect.new()
-	shade.texture = fade
-	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(shade)
-	if hero: SiteArt.band(parent,ORANGE)
+	var kind := MatchmakingDesign.Treatment.BACKDROP if hero else MatchmakingDesign.Treatment.ACCOUNT
+	MatchmakingDesign.artwork(image,kind,0.0 if hero else 9.0)
 
 static func _picker_rating(ui, parent: Control, elo: int, large: bool) -> void:
 	var level := LevelBadge.level(elo)
-	var row := _picker_box(parent,14,true)
-	row.add_child(LevelBadge.make(elo,true,82 if large else 58))
-	var text := _picker_box(row,2)
-	line(ui,text,"%d ELO" % elo,39 if large else 28,WHITE,true)
+	var row := _picker_box(parent,18,true)
+	row.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	row.add_child(LevelBadge.make(elo,true,70 if large else 54))
+	var text := _picker_box(row,9)
+	var heading := _picker_box(text,6,true)
+	line(ui,heading,"%d ELO" % elo,31 if large else 24,WHITE,true).size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	var limits: Array = Rules.LEVEL_MAX + LevelBadge.EXTENDED_MAX
 	if level > limits.size():
 		line(ui,text,"Уровень %d · Максимальный" % level,17,MUTED)
 		return
 	var target := int(limits[level-1])+1
 	var start := int(limits[level-2])+1 if level > 1 else 0
-	line(ui,text,"Ур. %d  ·  До %d-го ещё %d ELO" % [level,level+1,target-elo],17,Color("#ffbc91"))
+	var next := line(ui,heading,"Ещё %d ELO до ур. %d" % [target-elo,level+1],17 if large else 14,MUTED)
+	next.autowrap_mode=TextServer.AUTOWRAP_OFF
+	next.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 	var bar := ProgressBar.new()
 	bar.name = "FaceitLevelProgress"
 	bar.min_value = start
@@ -194,10 +189,10 @@ static func _picker_rating(ui, parent: Control, elo: int, large: bool) -> void:
 	bar.custom_minimum_size.y = 7
 	for part in ["background","fill"]:
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color("#373a43") if part=="background" else Color("#ffb542")
+		style.bg_color = Color("#373a43") if part=="background" else Color("#ff621c")
 		style.set_corner_radius_all(3)
 		bar.add_theme_stylebox_override(part,style)
-	parent.add_child(bar)
+	text.add_child(bar)
 
 static func _picker_recent(ui, entry: Control, key: String) -> void:
 	# Active and parked accounts use different storage. Always resolve the slot,
@@ -206,17 +201,20 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 	var history: Array = raw if raw is Array else []
 	var stats := RecentStats.stats({"history":history})
 	var count := int(stats.count)
-	var frame := _picker_panel(entry,false,15)
-	frame.name = "FaceitRecent_" + key
-	var style := frame.get_theme_stylebox("panel") as StyleBoxFlat
-	style.bg_color = Color("#121419")
-	style.border_color = Color("#33373f")
-	style.set_corner_radius_all(10)
-	var box := _picker_box(frame,10)
+	var box := _picker_box(entry,18)
+	box.name = "FaceitRecent_" + key
+	box.add_child(HSeparator.new())
 	var heading := _picker_box(box,8,true)
-	var caption := line(ui,heading,"ПОСЛЕДНИЕ МАТЧИ",15,Color("#d7dbe3"),true)
+	var caption := line(ui,heading,"Последние 20 матчей",20,Color("#d7dbe3"),true)
 	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sample := line(ui,heading,"%d / 20" % count,16,ORANGE,true)
+	var sample := line(ui,heading,"%d / 20" % count,17,MUTED)
+	if count==20:
+		var wins := roundi(float(stats.winrate)*count/100.0)
+		line(ui,heading,"Победы",16,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,str(wins),17,Color("#61d9aa"),true).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,"   Поражения",16,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+		line(ui,heading,str(20-wins),17,Color("#ef8290"),true).autowrap_mode=TextServer.AUTOWRAP_OFF
+		sample.visible=false
 	sample.name = "Sample"
 	sample.autowrap_mode = TextServer.AUTOWRAP_OFF
 	if count==0:
@@ -235,7 +233,7 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 		if start+i < history.size():
 			var row: Variant = history[start+i]
 			if row is Dictionary and row.get("won") is bool:
-				mark.color = Color("#54d6a1") if row.won else Color("#f16b79")
+				mark.color = Color("#54d6a1") if row.won else Color("#d96675")
 				mark.mouse_filter = Control.MOUSE_FILTER_STOP
 				mark.tooltip_text = "Матч %d · %s" % [i+1,"Победа" if row.won else "Поражение"]
 		strip.add_child(mark)
@@ -244,16 +242,26 @@ static func _picker_recent(ui, entry: Control, key: String) -> void:
 		["K/D","%.2f" % stats.kd if stats.kd_available else "—","Убийства / смерти"],
 		["Победы","%.0f%%" % stats.winrate,"Доля выигранных матчей"],
 		["HS%","%.0f%%" % stats.hs if stats.kills>0 else "—","Доля убийств в голову"],
-		["Уб. за матч","%.1f" % stats.avg_kills,"Среднее число убийств за матч"],
+		["Уб./матч","%.1f" % stats.avg_kills,"Среднее число убийств за матч"],
 		["Рейтинг","%.2f" % stats.rating if stats.rating>=0 else "—","Средний рейтинг за матч"]]
-	for offset in [0,3]:
-		var row := _picker_box(box,8,true)
-		for i in range(offset,offset+3):
-			var cell := _picker_box(row,0)
-			var label := line(ui,cell,values[i][0],15,MUTED)
+	var order := [1,0,2,3,4,5]
+	var columns := 6 if UISizes.workspace_size(ui).x>=1140 else 3
+	for offset in range(0,6,columns):
+		var row := _picker_box(box,6,true)
+		for i in order.slice(offset,offset+columns):
+			if i!=order[offset]:
+				var divider := ColorRect.new()
+				divider.color=Color("#34353a")
+				divider.custom_minimum_size=Vector2(1,38)
+				divider.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+				row.add_child(divider)
+			var cell := _picker_box(row,5)
+			var label := line(ui,cell,values[i][0],17,MUTED)
 			var value := line(ui,cell,str(values[i][1]).replace(".",","),24,WHITE,true)
+			value.add_theme_font_override("font",SiteArt.BOLD)
 			value.name = "RecentValue%d" % i
 			for item in [label,value]:
+				item.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 				item.mouse_filter = Control.MOUSE_FILTER_PASS
 				item.tooltip_text = values[i][2]
 
@@ -284,7 +292,7 @@ class AccountPicker extends PanelContainer:
 		if host.clock_running and host.clock_step_active: return
 		refresh()
 
-static func _picker_account(ui, parent: Control, state: Dictionary, key: String, large: bool, featured: bool, confirmed: bool, picker: AccountPicker) -> void:
+static func _picker_account(ui, parent: Control, state: Dictionary, key: String, large: bool, confirmed: bool, picker: AccountPicker) -> void:
 	var c: Dictionary = ui.career
 	var account: Dictionary = state.own[key]
 	var active: bool = key == state.active and confirmed
@@ -294,41 +302,51 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	var listings: Variant = market.get("listings") if market is Dictionary else null
 	var lot: Dictionary = listings[uid] if listings is Dictionary and listings.get(uid) is Dictionary else {}
 	var selling: bool = not uid.is_empty() and lot.get("seller","") == "you"
-	var frame := _picker_panel(parent,featured,14 if large else 24)
+	var frame := _picker_panel(parent,true,0)
 	frame.name = "FaceitSlot_" + key
-	var body := _picker_box(frame,14,large)
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var portrait := Art.account_avatar(c,"you",key)
-	if large:
-		var photo := PanelContainer.new()
-		photo.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
-		photo.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		photo.size_flags_stretch_ratio = 0.78
-		body.add_child(photo)
-		_picker_art(photo,portrait,false)
+	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
+	var body := _picker_box(frame,0)
+	var banner := PanelContainer.new()
+	banner.add_theme_stylebox_override("panel",StyleBoxEmpty.new())
+	banner.custom_minimum_size.y=209 if large else 140
+	body.add_child(banner)
+	_picker_art(banner,Art.map_art("MIRAGE"),false)
+	var head_pad := MarginContainer.new()
+	banner.add_child(head_pad)
 	var margin := MarginContainer.new()
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	if large:
-		for edge in ["top","bottom","left","right"]:
-			margin.add_theme_constant_override("margin_"+edge,22)
+	margin.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	body.add_child(margin)
-	var entry := _picker_box(margin,11)
-	var head := _picker_box(entry,10,true)
-	if not large: head.add_child(Art.view(portrait,Vector2(76,76)))
+	for pad in [head_pad,margin]:
+		for edge in ["left","right"]: pad.add_theme_constant_override("margin_"+edge,40 if large else 18)
+	head_pad.add_theme_constant_override("margin_top",40 if large else 20)
+	head_pad.add_theme_constant_override("margin_bottom",32 if large else 20)
+	margin.add_theme_constant_override("margin_top",30)
+	margin.add_theme_constant_override("margin_bottom",38)
+	var entry := _picker_box(margin,40 if large else 18)
+	entry.alignment=BoxContainer.ALIGNMENT_CENTER
+	var head := _picker_box(head_pad,24,true)
+	var size := 106 if large else 76
+	head.add_child(Art.view(Art.account_avatar(c,"you",key),Vector2(size,size)))
 	var identity := _picker_box(head,4)
+	identity.alignment=BoxContainer.ALIGNMENT_CENTER
 	var kind := "ВРЕМЕННЫЙ АККАУНТ" if locked else ("ОСНОВНОЙ АККАУНТ" if key=="main" else "ДОПОЛНИТЕЛЬНЫЙ")
-	line(ui,identity,kind,15,ORANGE,true)
+	line(ui,identity,kind,15,Color("#ff864b"),true)
 	var nick := line(ui,identity,str(account.name),46 if large else 28,WHITE,true)
+	nick.add_theme_font_override("font",SiteArt.BOLD)
 	nick.tooltip_text = str(account.name)
+	nick.autowrap_mode=TextServer.AUTOWRAP_OFF
+	nick.clip_text=true
+	nick.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	nick.mouse_filter=Control.MOUSE_FILTER_PASS
 	var menu := Button.new()
 	menu.name = "FaceitOptions_" + key
 	menu.text = "•••"
 	menu.tooltip_text = "Управление аккаунтом"
-	menu.custom_minimum_size = Vector2(56,44)
+	menu.custom_minimum_size = Vector2(48,42)
 	menu.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	menu.toggle_mode = true
 	decorate_button(ui,menu,false)
+	menu.add_theme_stylebox_override("normal",_native_surface(Color("#121316bb"),Color("#ffffff25")))
 	head.add_child(menu)
 	var remove := orange_button(ui,"Удалить аккаунт",Callable(ui,"_faceit_delete_input").bind(key),false)
 	remove.name = "FaceitDelete_" + key
@@ -339,12 +357,14 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 	var status := "В сети" if active else ("Последний вход" if key==state.active else "Готов к входу")
 	if locked: status += "   /   Аккаунт заказчика"
 	elif selling: status += "   /   На продаже · $%d" % int(lot.get("price",0))
-	line(ui,entry,status,17,Color("#74daad") if active else Color("#c1c5ce"),true)
+	if active or locked or selling: line(ui,entry,status,17,Color("#74daad") if active else Color("#c1c5ce"),true)
 	_picker_rating(ui,entry,int(Accounts.value(c,key,"elo",650)),large)
 	var totals: Dictionary = Accounts.value(c,key,"stats_totals",{})
 	var deaths := int(totals.get("deaths",0))
 	var kd := ("%.2f" % (float(totals.get("kills",0))/deaths)).replace(".",",") if deaths>0 else "—"
-	line(ui,entry,"Матчей за всё время · %d    /    K/D · %s" % [int(Accounts.value(c,key,"matches",0)),kd],16,MUTED)
+	line(ui,identity,"Матчи   %d     ·     K/D   %s" % [int(Accounts.value(c,key,"matches",0)),kd],18,Color("#d1d1d6"))
+	_picker_recent(ui,entry,key)
+
 	var pin: LineEdit
 	var has_pin := not str(account.get("pin_digest","")).is_empty()
 	if has_pin and not active:
@@ -355,12 +375,12 @@ static func _picker_account(ui, parent: Control, state: Dictionary, key: String,
 		pin.custom_minimum_size.y = 44
 		entry.add_child(pin)
 	if active: line(ui,entry,"PIN включён" if has_pin else "Без локального PIN",15,MUTED)
-	var login := orange_button(ui,"Активен" if active else "Войти",Callable(ui,"_faceit_sign_in_input").bind(key,pin),not active)
+	var login := orange_button(ui,"Активен" if active else "ВОЙТИ   →",Callable(ui,"_faceit_sign_in_input").bind(key,pin),not active)
 	login.name = "FaceitLogin_" + key
-	login.custom_minimum_size.y = 58
+	MatchmakingDesign.cta(login,false)
+	login.custom_minimum_size.y = 72
 	login.add_theme_font_size_override("font_size",22)
 	entry.add_child(login)
-	_picker_recent(ui,entry,key)
 	picker.availability_changed.connect(func(busy: bool):
 		login.disabled = active or busy
 		SharedSkin.set_button_hint(login,"Вход уже выполнен." if active else "Сначала заверши текущую активность.")
@@ -379,9 +399,11 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 		line(ui,full,"Все слоты заняты   ·   %d из %d" % [state.own.size(),Accounts.LIMIT],18,MUTED,true)
 		if working: line(ui,full,notice,17,Color("#ebbf61"))
 		return
-	var frame := _picker_panel(parent,false,32)
+	var frame := _picker_panel(parent,true,40)
+	frame.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	frame.name = "FaceitRegistrationPanel"
-	var box := _picker_box(frame,16)
+	var box := _picker_box(frame,22)
+	box.alignment=BoxContainer.ALIGNMENT_CENTER
 	var title := line(ui,box,"Новый аккаунт",30,WHITE,true)
 	title.name = "FaceitRegisterTitle"
 	SiteArt.heading(title,ORANGE)
@@ -417,10 +439,6 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	if rename_allowed:
 		rename = orange_button(ui,"Изменить основной ник",Callable(ui,"_faceit_rename_input").bind(nick),false)
 		box.add_child(rename)
-	var space := Control.new()
-	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(space)
-	line(ui,box,"Аккаунты действуют только в этой карьере. Пароль от настоящего FACEIT не нужен.",17,MUTED)
 	picker.availability_changed.connect(func(busy: bool):
 		var free := Accounts.free_slots(c)
 		var balance := int(c.get("pro_career",{}).get("balance",0))
@@ -440,8 +458,13 @@ static func _picker_register(ui, parent: Control, state: Dictionary, confirmed: 
 	)
 
 static func _picker_tab(_ui, button: Button, selected: bool) -> void:
-	var style := _native_surface(Color("#3a251f") if selected else Color("#1b1e24"),ORANGE if selected else Color("#373d47"))
-	if selected: style.border_width_bottom = 3
+	var style := _native_surface(Color("#30221d") if selected else Color("#1a1b1f"),Color("#a44c24") if selected else Color("#2a2b31"))
+	if selected: style.border_width_left=4
+	style.set_corner_radius_all(7)
+	var number := button.find_child("Number",true,false) as Label
+	if number:
+		number.add_theme_color_override("font_color",ORANGE if selected else Color("#95959d"))
+		button.find_child("Check",true,false).visible=selected
 	button.add_theme_stylebox_override("normal",style)
 	button.add_theme_color_override("font_color",Color("#ffab7b") if selected else WHITE)
 	button.add_theme_stylebox_override("hover",_native_surface(Color("#462b20") if selected else Color("#282d36"),ORANGE))

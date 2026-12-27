@@ -1,5 +1,6 @@
 extends "res://apartment_preview/tiers/middle/meshkit.gd"
 
+const Occlusion := preload("res://apartment_preview/shell/occlusion.gd")
 const P := preload("res://apartment_preview/tiers/middle/plan.gd")
 const IVORY := Color("ddd8c9")
 const HALL_BONE := Color("d2cabe")
@@ -92,6 +93,7 @@ func _part(c:Vector3,s:Vector3,tint:Color,label:String="Wall") -> void:
 	box(c,s,"paint",tint,.00182,1.)
 	_shape_id+=1
 	collider(label+str(_shape_id),c,s)
+	Occlusion.add_wall(root,Transform3D(Basis.IDENTITY,c),s)
 
 func _facade(a:float,b:float,y0:float,y1:float,k:Color) -> void:
 	_part(Vector3((a+b)*.5,(y0+y1)*.5,P.WALL*.5),Vector3(b-a,y1-y0,P.WALL),k,"Facade")

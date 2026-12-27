@@ -75,8 +75,20 @@ func _ready() -> void:
 	# The original sun and fill were balanced in gamma space. Recover
 	# daylight contrast in linear light without lifting the fog or sky.
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
-		sun.light_energy = 1.24
-		env.ambient_light_energy = 0.48
+		sun.light_energy = 1.97
+		env.ambient_light_energy = 0.36
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.02
+		env.tonemap_white = 5.0
+		env.fog_sky_affect = 0.075
+		var clouds := ShaderMaterial.new()
+		clouds.shader = preload("res://scripts/daylight.gdshader")
+		clouds.set_shader_parameter("solar_axis",sun.basis.z)
+		clouds.set_shader_parameter("zenith",air.sky_top_color)
+		clouds.set_shader_parameter("horizon",air.sky_horizon_color)
+		sky.sky_material = clouds
+		sky.process_mode = Sky.PROCESS_MODE_QUALITY
+		sky.radiance_size = Sky.RADIANCE_SIZE_256
 	get_world_3d().environment = env
 	sun.light_specular = 0.40
 	sun.shadow_enabled = true
@@ -91,7 +103,7 @@ func _ready() -> void:
 	# existing shadowless fill; no outline pass or character override.
 	back.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	back.light_color = Color("#baddfc")
-	back.light_energy = 0.405
+	back.light_energy = 0.24 if env.tonemap_mode == Environment.TONE_MAPPER_ACES else 0.405
 	back.light_specular = 0.31
 	add_child(back)
 	_architecture()

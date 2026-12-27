@@ -3,6 +3,7 @@ render_mode diffuse_burley, specular_schlick_ggx;
 
 // Shared grain tile and opaque vertex batches. Alpha is a *finish tag*,
 // never written to ALPHA. No extra light, transparency or depth passes.
+#include "res://scripts/finish_relief.gdshaderinc"
 uniform sampler2D grain : repeat_enable, filter_linear_mipmap;
 uniform vec2 paver_scale = vec2(0.78, 1.08);
 uniform vec3 mineral_tint = vec3(0.913, 0.831, 0.702);
@@ -17,7 +18,7 @@ void vertex() {
 
 // Staggered flagstones. Derivatives are taken before floor/fract so that
 // alternating rows don't shimmer when the orbit crosses a joint.
-vec3 paving(vec3 stone, vec2 grid, vec2 footprint, float range_fade, float wear) {
+vec3 paving(vec3 stone, vec2 grid, vec2 footprint, float range_fade, float wear, out float relief) {
 	vec2 tile = grid + vec2(mod(floor(grid.y), 2.0) * 0.5, 0.0);
 	vec2 index_uv = fract(floor(tile) * vec2(0.1031, 0.1297));
 	index_uv += vec2(dot(index_uv, index_uv.yx + vec2(19.19)));
@@ -30,6 +31,7 @@ vec3 paving(vec3 stone, vec2 grid, vec2 footprint, float range_fade, float wear)
 	vec2 lip = vec2(1.0) - smoothstep(vec2(0.004), vec2(0.023) + aa, dist);
 	float edge = dot(lip * sign(face), vec2(-0.049, 0.062));
 	float seam = max(joint.x, joint.y);
+	relief = 0.006 * (1.0 - max(lip.x,lip.y)) - 0.003 * seam;
 	vec3 slab = stone * (vec3(0.885) + dye * vec3(0.065, 0.083, 0.115));
 	return slab * (1.0 + range_fade * (edge * (1.0 - seam) - 0.26 * seam));
 }
@@ -53,6 +55,8 @@ void fragment() {
 	float rise = (1.0 - smoothstep(0.022, 0.345 + 0.19 * wash, site.y)) * (1.0 - max(up.y, 0.0));
 	vec3 tint = COLOR.rgb;
 	float lit = 0.0;
+	float range_fade = 1.0 - smoothstep(7.0, 20.0, length(VERTEX));
+	float height = (tooth - 0.5)*0.0045 + (fine - 0.5)*0.002 - pits*0.004;
 	ROUGHNESS = 0.86;
 	METALLIC = 0.0;
 	SPECULAR = 0.17;
@@ -61,17 +65,30 @@ void fragment() {
 		vec2 stones = site.xz * paver_scale;
 		vec2 footprint = fwidth(stones);
 		float y_width = max(fwidth(site.y), 0.001);
-		float range_fade = 1.0 - smoothstep(8.0, 23.0, length(VERTEX));
 		// Leave a quieter midtone behind silhouettes. Coarse, pale mineral
 		// blooms and fine pores replace the old near-black blotches.
 		tint *= 0.877 + 0.137 * wash + 0.073 * tooth + 0.034 * fine - 0.10 * pits;
 		// Dust's sloped paving carries a dedicated opaque finish tag.
 		if ((site.y < 0.002 || (COLOR.a > 0.79 && COLOR.a < 0.85)) && up.y > 0.94) {
-			tint = paving(tint, stones, footprint, range_fade, tooth);
+			float relief;
+			tint = paving(tint, stones, footprint, range_fade, tooth, relief);
+			height += relief;
 			// Polished high spots share the existing grain samples.
 			ROUGHNESS = 0.925 - 0.168 * smoothstep(0.39, 0.77, wash + 0.19 * tooth);
 			SPECULAR = 0.219;
 		} else {
+			// Broken limewash reveals courses of clay brick on damp patches.
+			vec2 course = uv * vec2(2.84,8.35);
+			vec2 pixel = max(fwidth(course),vec2(0.001));
+			course.x += 0.5*mod(floor(course.y),2.0);
+			vec2 joint = abs(fract(course)-0.5);
+			vec2 brick = 1.0-smoothstep(vec2(0.475,0.44)-pixel,vec2(0.475,0.44)+pixel,joint);
+			float face = brick.x * brick.y;
+			float damage = smoothstep(0.68,0.80,0.61*wash+0.29*tooth+0.10*fine+0.14*rise);
+			damage *= (1.0-abs(up.y)) * range_fade;
+			tint *= 1.0 + 0.24*(wash-0.5) + 0.12*(tooth-0.5);
+			tint = mix(tint,tint*mix(vec3(0.67),vec3(0.96,0.76,0.63),face),damage);
+			height -= damage * (0.008 + 0.006*(1.0-face));
 			float bloom = smoothstep(0.65, 0.87, wash * 0.62 + tooth * 0.38);
 			float bleach = smoothstep(2.63, 5.84, site.y) * 0.052;
 			tint = mix(tint, mineral_tint, bloom * 0.17 + bleach);
@@ -139,6 +156,10 @@ void fragment() {
 			ROUGHNESS = 0.94;
 		}
 	}
+	if (surface == 1 || surface == 4) {
+		height *= 0.13;
+	}
+	NORMAL = relief_normal(VERTEX,NORMAL,height,range_fade);
 	tint *= vec3(1.0) - vec3(0.243, 0.252, 0.227) * rise;
 	if (!OUTPUT_IS_SRGB) {
 		tint = mix(pow((tint + 0.055) / 1.055, vec3(2.4)), tint / 12.92, lessThanEqual(tint, vec3(0.04045)));

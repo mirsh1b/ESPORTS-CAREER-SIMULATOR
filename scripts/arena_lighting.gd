@@ -9,5 +9,6 @@ static func contact_shadows(env: Environment, full: bool) -> void:
 		env.ssao_radius = 0.65
 		env.ssao_intensity = 1.25
 		env.ssao_power = 1.3
-		env.ssao_light_affect = 0.12
+		env.ssao_light_affect = 0.38
+		env.ssao_detail = 0.68
 	env.ssao_enabled = full

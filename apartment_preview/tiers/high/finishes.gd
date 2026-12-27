@@ -9,7 +9,7 @@ static func install(c):
 	c.swatch("hi_frame","373638",.27,.41)
 	c.swatch("hi_slate","363638",.68,.04)
 	c.swatch("hi_grey","bab1a3",.76)
-	c.swatch("hi_warm_wall","e1d7c6",.81)
+	c.materials["hi_warm_wall"]=Optics.layer(&"plaster",Color("f4ebda"))
 	c.swatch("hi_ceiling","eeebe3",.88)
 	c.swatch("hi_jamb","665b4e",.50,.02)
 	c.swatch("hi_shade","242529",.84)
@@ -35,10 +35,7 @@ static func install(c):
 	c.swatch("hi_cloth","999c98",.88)
 	for params:Array in [
 		["hi_oak","a38865","c2a983",.57,22,true],
-		["hi_walnut","564336","897057",.51,84,true],
-		["hi_stone","9c9285","cbc1ae",.69,731,false],
-		["hi_quartz","aba493","dbd4c3",.54,725,false],
-		["hi_concrete","aaa093","c4baad",.85,164,false]
+		["hi_walnut","564336","897057",.51,84,true]
 	]:
 		c.materials[params[0]]=_mat(params[0],Color(params[1]),Color(params[2]),params[3],params[4],params[5])
 	c.materials.hi_tint=Optics.glass(&"high")

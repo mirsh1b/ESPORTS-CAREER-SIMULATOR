@@ -9,22 +9,19 @@ static func build(masonry: Node3D) -> void:
 	var group := Node3D.new()
 	group.name = "InsideOpaqueWalls"
 	masonry.add_child(group)
-	var index := 0
 	for shape: CollisionShape3D in masonry.get_node("Solid").get_children():
 		var key := String(shape.name)
-		if not (key.begins_with("Wall") or key.begins_with("Lintel")):
-			continue
 		var solid := shape.shape as BoxShape3D
-		if solid == null:
-			continue
-		var size := solid.size - Vector3.ONE*(2.*INSET)
-		if minf(size.x,minf(size.y,size.z)) <= .01:
-			continue
-		var box := BoxOccluder3D.new()
-		box.size = size
-		var holder := OccluderInstance3D.new()
-		holder.occluder = box
-		holder.name = "Core%d" % index
-		holder.transform = shape.transform
-		group.add_child(holder)
-		index += 1
+		if solid and (key.begins_with("Wall") or key.begins_with("Lintel")):
+			add_wall(group,shape.transform,solid.size)
+
+static func add_wall(parent: Node3D, placement: Transform3D, extent: Vector3) -> void:
+	var size := extent - Vector3.ONE*(2.*INSET)
+	if minf(size.x,minf(size.y,size.z)) <= .01:
+		return
+	var box := BoxOccluder3D.new()
+	box.size = size
+	var holder := OccluderInstance3D.new()
+	holder.occluder = box
+	holder.transform = placement
+	parent.add_child(holder)

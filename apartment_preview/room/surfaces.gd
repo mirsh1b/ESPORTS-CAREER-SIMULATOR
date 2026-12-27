@@ -8,7 +8,7 @@ const PATH := "res://apartment_preview/room/surface/"
 # This is only for a fresh source checkout. PCK files retain Godot's own
 # imported-resource path. Jobs own their Image; textures and materials are
 # still created, cached and used only on the main thread.
-const EARLY := ["print","kerman","factory","board","hardware","poster","worktop","books"]
+const EARLY := ["print","poster","books"]
 
 class Sheet:
 	var path: String
@@ -81,7 +81,12 @@ func _image(id: String) -> Texture2D:
 	# A fresh unpack has no .ctex cache yet. Reading its source bytes also gives
 	# deterministic mipmaps before the editor first detects these as 3D assets.
 	# Exported builds use the engine's imported resource in the PCK.
-	if OS.has_feature("editor") and FileAccess.file_exists(path):
+	var packed := id.ends_with("_detail") or id.ends_with("_satin") or id in [
+		"weave","cotton","drape","plaid","linen","kerman","chair_twill","abs","case_powder",
+		"board","hardware","walnut","zinc","worktop","factory"]
+	if packed and ResourceLoader.exists(path):
+		texture = load(path) as Texture2D
+	if texture == null and OS.has_feature("editor") and FileAccess.file_exists(path):
 		var sheet := _early.get(id) as Sheet
 		if sheet==null:
 			sheet = Sheet.new(path)
@@ -314,7 +319,10 @@ func get_surface(id: String) -> StandardMaterial3D:
 			m.roughness = .959
 			m.metallic_specular = .135
 			n = "weave"
-			m.normal_scale = 0.57 if id == "kerman" else 0.39
+			m.normal_scale = 0.64 if id == "kerman" else 0.54
+			m.rim_enabled = true
+			m.rim = .21
+			m.rim_tint = .85
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
 		"gauze":
 			m.albedo_texture = _image(id)

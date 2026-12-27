@@ -1,5 +1,6 @@
 extends Node3D
-## North-facing flat in winter, with broad sky light and a weak bright patch beyond the courtyard.
+const WindowLight := preload("res://apartment_preview/art/window_light.gd")
+var sky_scale := 1.65
 ## Sun, window fill and PC spill are independent of the four ceiling switches.
 const Fixture := preload("res://apartment_preview/art/fixtures.gd")
 const Courtyard := preload("res://apartment_preview/art/courtyard.gd")
@@ -44,14 +45,13 @@ func _ready() -> void:
 	set_physics_process(false)
 	advanced = RenderingServer.get_current_rendering_method() == "forward_plus"
 	_environment()
-	var street := ExteriorStreet.install(self,&"starter")
-	if street==null:
+	_daylight()
+	if ExteriorStreet.install(self,&"starter")==null:
 		Courtyard.new().build(self)
+		set_sky_phase(&"day")
 	sounds = Soundscape.new()
 	sounds.name = "RoomTone"
 	add_child(sounds)
-	_daylight()
-	if street: street.call("sync_window_light")
 	_reflections()
 	set_pc_power(pc_active)
 	set_monitor_output(display_fraction)
@@ -67,45 +67,23 @@ func _ready() -> void:
 func _environment() -> void:
 	var world := WorldEnvironment.new()
 	world.name = "WinterSky"
-	var atmosphere := ProceduralSkyMaterial.new()
-	atmosphere.sky_top_color = Color.html("7d96ad")
-	atmosphere.sky_horizon_color = Color.html("d9e0e5")
-	atmosphere.sky_curve = .27
-	atmosphere.ground_bottom_color = Color.html("606c7a")
-	atmosphere.ground_horizon_color = Color.html("ccd6e0")
-	atmosphere.sun_angle_max = 4.
-	var sky := Sky.new()
-	sky.sky_material = atmosphere
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	var env := Environment.new()
-	env.sky = sky
-	env.background_mode = Environment.BG_SKY
-	env.background_energy_multiplier = .93
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color.html("a0afc3")
-	env.ambient_light_energy = .147
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 1.04
-	env.tonemap_white = 4.0
+	WindowLight.install(env,false)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color.html("90a2b3")
 	env.fog_depth_begin = 7.6
 	env.fog_depth_end = 50.0
 	env.fog_depth_curve = 1.02
-	env.fog_sky_affect = .25
-	# Full-resolution High is set in project.godot. Use a short contact radius
-	# for a small interior: broad halos would darken the entire window reveal.
 	if advanced:
 		env.ssao_enabled = true
-		env.ssao_radius = .163
+		env.ssao_radius = .275
 		env.ssao_intensity = 1.51
 		env.ssao_power = 1.37
 		env.ssao_detail = .52
 		env.ssao_horizon = .081
 		env.ssao_sharpness = .956
-		env.ssao_light_affect = .068
+		env.ssao_light_affect = .29
 		env.ssao_ao_channel_affect = .0
 		# Indirect screen-space colour complements short contact shadows.
 		# Restrict the gather to furniture-scale neighbours: a broad radius
@@ -125,26 +103,30 @@ func _environment() -> void:
 		env.glow_bloom = .0
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.046
-	env.adjustment_saturation = .986
+	env.adjustment_saturation = .93
 	world.environment = env
 	add_child(world)
+
+func set_sky_phase(mode: StringName) -> void:
+	sky_scale = 1.65 * float(WindowLight.POWER[mode])
+	WindowLight.phase($WinterSky.environment,$LowSun,&"starter",mode)
+	for zone: String in daylight:
+		WindowLight.aperture(daylight[zone],mode)
+		_transmission(zone)
+		refresh_lighting(zone)
 
 func _daylight() -> void:
 	# Projection through both openings. As in the original floor plan, only
 	# the glazing and tulle pass light; wood mullions and walls cast shadows.
 	var sun := DirectionalLight3D.new()
 	sun.name = "LowSun"
-	sun.light_color = Color.html("d5e0ec")
-	sun.light_energy = .64
-	sun.light_angular_distance = 2.88 if advanced else 1.27
-	sun.light_specular = .24
 	sun.shadow_enabled = true
 	sun.shadow_normal_bias = .64
 	sun.shadow_bias = .021
 	sun.shadow_blur = 1.16
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 11.
-	sun.basis = Basis.looking_at(Vector3(-.57,-.62,1.).normalized(),Vector3.UP)
+	sun.basis = Basis.looking_at(Vector3(-.43,-.54,1.).normalized(),Vector3.UP)
 	add_child(sun)
 	# The sun stays fixed. Opaque folds / raised roller physically intercept
 	# it. These per-window sources model diffuse sky and one soft interior
@@ -267,13 +249,13 @@ func _transmission(id: String) -> void:
 	var open := 1.-covered
 	# The little vent bypasses one pane, not the blind. Once the curtain
 	# reaches the sill there is no direct transmission through its fabric.
-	source.sky.light_energy = source.strength*(.005+.995*pow(open,1.12)*(1.+.046*aperture))
-	source.wash.light_energy = source.bounce*(.003+.997*pow(open,1.31)*(1.+.023*aperture))
+	source.sky.light_energy = sky_scale*source.strength*(.005+.995*pow(open,1.12)*(1.+.046*aperture))
+	source.wash.light_energy = sky_scale*source.bounce*(.003+.997*pow(open,1.31)*(1.+.023*aperture))
 	if source.has("plaster"):
 		# The wall is already dim when the fabric reaches the sill.
 		var strength := .363 if id == "kitchen" else .19
-		source.plaster.light_energy = strength * source.bounce / source.get("clear_bounce",source.bounce) * maxf(
-				source.wash.light_energy / source.bounce - .003,.0)
+		source.plaster.light_energy = strength * maxf(
+				source.wash.light_energy / source.bounce - .003*sky_scale,.0)
 		source.plaster.visible = source.plaster.light_energy > .0001
 	if id == "room":
 		_board_light()
@@ -291,7 +273,7 @@ func _board_light() -> void:
 	if not is_instance_valid(case_bounce) or not daylight.has("room"):
 		return
 	case_bounce.global_position = case_center + Vector3(.301,.083,.061)
-	var sky: float = maxf(daylight.room.sky.light_energy/daylight.room.strength-.005,.0)
+	var sky: float = maxf(daylight.room.sky.light_energy/daylight.room.strength-.005*sky_scale,.0)
 	case_bounce.light_energy = .329*case_amount*sky
 	case_bounce.visible = case_bounce.light_energy > .0001
 

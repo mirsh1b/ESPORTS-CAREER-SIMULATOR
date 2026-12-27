@@ -66,6 +66,17 @@ func _camera(viewport: SubViewport, ambient: float) -> Camera3D:
 	env.ambient_light_color = CLOUD
 	env.ambient_light_energy = ambient
 	viewport.world_3d.environment = env
+	if viewport == backdrop and RenderingServer.get_current_rendering_method() == "forward_plus":
+		env.tonemap_mode = Environment.TONE_MAPPER_ACES
+		env.tonemap_exposure = 1.04
+		env.tonemap_white = 4.5
+		env.ambient_light_energy = 0.32
+		env.fog_enabled = true
+		env.fog_light_color = Color("#b2ccdf")
+		env.fog_mode = Environment.FOG_MODE_DEPTH
+		env.fog_depth_begin = 9.0
+		env.fog_depth_end = 42.0
+		env.fog_depth_curve = 1.65
 	var lens := Camera3D.new()
 	viewport.add_child(lens)
 	lens.keep_aspect = Camera3D.KEEP_HEIGHT
@@ -82,7 +93,7 @@ func _light(viewport: SubViewport, angles: Vector3, color: Color, strength: floa
 	var light := DirectionalLight3D.new()
 	light.rotation_degrees = angles
 	light.light_color = color
-	light.light_energy = strength
+	light.light_energy = 1.48 if shade and RenderingServer.get_current_rendering_method() == "forward_plus" else strength
 	light.light_specular = 0.15 if viewport == backdrop else 0.45
 	if shade:
 		light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL

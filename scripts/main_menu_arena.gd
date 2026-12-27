@@ -26,6 +26,8 @@ func _ready() -> void:
 	var text_pass := InterfaceUI.TextReadability.new()
 	text_pass.name="MenuTextReadability"
 	add_child(text_pass)
+	var art:=get_node_or_null("/root/TitleArt")
+	if art!=null: art.request()
 	_build_boot_notice()
 	_finish_menu_boot.call_deferred()
 	_menu_boot_watchdog.call_deferred()
@@ -41,7 +43,7 @@ func _build_boot_notice() -> void:
 	menu_boot_notice.offset_bottom = 130
 	var box := VBoxContainer.new()
 	menu_boot_notice.add_child(box)
-	var boot_brand := GameBrand.view(Vector2(338,110),true,"BootBrand")
+	var boot_brand := GameBrand.frame(Vector2(338,110),"BootBrand")
 	boot_brand.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	box.add_child(boot_brand)
 	menu_boot_label = Label.new()
@@ -86,6 +88,11 @@ func _finish_menu_boot() -> void:
 	# The first frame displays the notice while the worker checks storage.
 	await get_tree().process_frame
 	if _menu_closing or directory_migration_worker==null: return
+	var art:=get_node_or_null("/root/TitleArt")
+	var brand:=menu_boot_notice.find_child("BootBrand",true,false) as TextureRect
+	if art!=null: brand.texture=await art.collect(GameBrand.FULL_PATH)
+	if _menu_closing or directory_migration_worker==null: return
+	if brand.texture==null: GameBrand.apply_texture(brand,true)
 	while directory_migration_worker.is_alive(): await get_tree().process_frame
 	var migration: Dictionary=directory_migration_worker.wait_to_finish()
 	directory_migration_worker=null
@@ -106,6 +113,13 @@ func _finish_menu_boot() -> void:
 	animate_pages = bool(prefs.get("animations",true))
 	menu_boot_stage = "Создание навигации"
 	# Native theme and the menu's own overrides suffice even without the career theme.
+	# Keep decoded assets alive only until their controls take ownership.
+	var artwork: Array[Texture2D]=[]
+	if art!=null:
+		artwork.append(await art.collect(GameBrand.COMPACT_PATH))
+		if _menu_closing or menu_boot_failed: return
+		artwork.append(await art.collect(art.STAGE))
+		if _menu_closing or menu_boot_failed: return
 	pages.build_shell()
 	if not is_instance_valid(content) or nav.size()!=4:
 		_menu_boot_error(menu_boot_stage)
@@ -123,6 +137,10 @@ func _finish_menu_boot() -> void:
 	# Drawing the main menu must never depend on decoding or rewriting careers.
 	# Selected slots are validated on demand, with an explicit loading screen.
 	settings_values = Settings.load_settings(settings_path)
+	menu_shell.hide()
+	await get_tree().process_frame
+	if _menu_closing or menu_boot_failed: return
+	menu_shell.show()
 	menu_boot_pending = false
 	_show_view("HOME")
 	if content.find_child("PrimaryCareerAction",true,false)==null:
@@ -153,6 +171,27 @@ func _finish_menu_boot() -> void:
 	# A headless menu check may never open a career. Slot selection and
 	# creation still request the full scene through _claim_scene_request().
 	if DisplayServer.get_name()!="headless" and not OS.has_feature("web") and OS.get_processor_count()>=4 and not transitioning and not _menu_closing:
+		_warm_menu_routes()
+
+# The GDScript loader can serialize unrelated script loads behind the career
+# graph. Resolve the lightweight menu routes first, one per frame, so opening
+# Slots, Settings or Create during compilation does not wait on that graph.
+var _menu_routes: Array[Script]=[]
+var _route_pending:=""
+
+func _warm_menu_routes() -> void:
+	for path in ["player_portraits.gd","title_arena/settings_view.gd","career_birth_picker.gd","role_choice.gd"]:
+		await get_tree().process_frame
+		if transitioning or _menu_closing: return
+		var resource_path: String="res://scripts/"+path
+		if ResourceLoader.load_threaded_request(resource_path,"Script")!=OK: continue
+		_route_pending=resource_path
+		while ResourceLoader.load_threaded_get_status(resource_path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			if _route_pending.is_empty(): return
+		_route_pending=""
+		_menu_routes.append(ResourceLoader.load_threaded_get(resource_path) as Script)
+	if not transitioning and not _menu_closing:
 		_scene_requested=ResourceLoader.load_threaded_request(MainScene,"PackedScene")==OK
 
 var _scene_requested:=false
@@ -466,6 +505,9 @@ func _process(delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	if not _route_pending.is_empty():
+		ResourceLoader.load_threaded_get(_route_pending)
+		_route_pending=""
 	if _scene_requested:
 		_scene_requested=false
 		ResourceLoader.load_threaded_get(MainScene)

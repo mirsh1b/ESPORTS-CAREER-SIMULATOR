@@ -53,20 +53,26 @@ var _actions: Array[Button] = []
 var _last := {}
 var _busy := false
 
-func _init() -> void:
+func _init(staged: bool=false) -> void:
 	name = "BrowserStartPage"
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_hero()
+	if not staged: build_sections()
+
+func build_sections(startup: SceneTree=null) -> void:
+	if startup!=null: await startup.process_frame
 	_build_condition()
-	_section("Площадки")
-	for item in PRIMARY: _build_card(item,true)
-	_section("Сервисы")
-	for item in SECONDARY: _build_card(item,false)
+	var started:=Time.get_ticks_usec()
+	for group in [["Площадки",PRIMARY,true],["Сервисы",SECONDARY,false],["Покупки",SHOPPING,false]]:
+		_section(group[0])
+		for item in group[1]:
+			if startup!=null and Time.get_ticks_usec()-started>=4000:
+				await startup.process_frame
+				started=Time.get_ticks_usec()
+			_build_card(item,group[2])
 	_cards.scrims.button.visible=false
-	_section("Покупки")
-	for item in SHOPPING: _build_card(item,false)
 	resized.connect(_layout)
 	_layout()
 

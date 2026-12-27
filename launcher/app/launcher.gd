@@ -27,11 +27,21 @@ func _init() -> void:
 const Boot=preload("res://launcher_boot.gd")
 var _early_play := false
 
+signal dashboard_ready
+
+func _prepare_home() -> void:
+	launcher_home=HomeScene.instantiate() as LauncherHome
+	launcher_home.staged=true
+	# Do not display unbound buttons or fixture labels during authentication.
+	launcher_home.hide()
+	add_child(launcher_home)
+	await launcher_home.constructed
+	launcher_home.show()
+
 # Only paint the static home page during a remembered Windows login.
 # Failure discards the entire view, including any queued Play request.
 func _restore_home(boot: Boot, expected: String) -> String:
-	launcher_home=HomeScene.instantiate() as LauncherHome
-	add_child(launcher_home)
+	await _prepare_home()
 	launcher_home.show_sign_in(expected)
 	var account:=await boot.finish()
 	if account in Auth.ACCOUNTS and account==expected:
@@ -65,7 +75,11 @@ func _ready() -> void:
 		login_screen=Login.new()
 		preauth_login_screen=login_screen
 		login_screen.release_info=account_release_info
+		login_screen.staged=true
+		login_screen.process_mode=Node.PROCESS_MODE_DISABLED
 		add_child(login_screen)
+		await login_screen.constructed
+		login_screen.process_mode=Node.PROCESS_MODE_INHERIT
 		login_screen.manual_update_requested.connect(_manual_preauth_update)
 		if not expected.is_empty():
 			login_screen.restore_attempted=true
@@ -126,6 +140,11 @@ func _ready() -> void:
 	var remember_failed:=false
 	if is_instance_valid(preauth_timer): preauth_timer.queue_free()
 	if is_instance_valid(login_screen):
+		# Keep the last complete screen visible during the handover. No login
+		# actions or account-specific dashboard events may run in this gap.
+		login_screen.process_mode=Node.PROCESS_MODE_DISABLED
+		await get_tree().process_frame
+		await _prepare_home()
 		remember_failed=login_screen.remember_failed
 		preauth_login_screen=null
 		remove_child(login_screen)
@@ -152,6 +171,7 @@ func _ready() -> void:
 	build()
 	if legacy_mode: _save_settings()
 	refresh()
+	dashboard_ready.emit()
 	if remember_failed:
 		status.text="Вход выполнен · не удалось сохранить данные входа"
 	if U.migration_needed():

@@ -14,6 +14,7 @@ func create_app() -> void:
 	app=Driver.new()
 	app.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(app)
+	if not is_instance_valid(app.play): await app.dashboard_ready
 	await process_frame
 
 func click(id: String) -> void:

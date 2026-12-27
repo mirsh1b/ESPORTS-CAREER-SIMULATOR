@@ -12,7 +12,7 @@ const TEXT := InterfaceUI.TEXT
 const ACCENT := InterfaceUI.ACCENT
 
 
-static func build(ui: Control) -> void:
+static func build(ui: Control, startup: SceneTree=null) -> void:
 	var background := ColorRect.new()
 	ui.shell_background = background
 	background.color = CyberDesign.BG
@@ -68,7 +68,12 @@ static func build(ui: Control) -> void:
 	side_column.add_child(brand_rule)
 
 	var nav_items := InterfaceUI.NAV_ITEMS
+	var batch_started:=Time.get_ticks_usec()
 	for page in CyberDesign.NAV:
+		if startup!=null and Time.get_ticks_usec()-batch_started>=4500:
+			await startup.process_frame
+			if not is_instance_valid(ui) or not ui.is_inside_tree(): return
+			batch_started=Time.get_ticks_usec()
 		if page=="SCENE":continue # Retired Teams destination; the ranking owns the club entry.
 		var page_id := str(page)
 		var caption: String = ui._t("MY PROFILE") if page_id == "PROFILE" else ui._t(page_id)
@@ -133,8 +138,14 @@ static func build(ui: Control) -> void:
 	ui.browser_shell = BrowserShell.new()
 	workspace.add_child(ui.browser_shell)
 	workspace.move_child(ui.browser_shell, 0)
-	ui.browser_shell.setup(ui,ui.browser_state)
+	if startup!=null:
+		await startup.process_frame
+		if not is_instance_valid(ui) or not ui.is_inside_tree(): return
+	await ui.browser_shell.setup(ui,ui.browser_state,startup)
 
+	if startup!=null:
+		await startup.process_frame
+		if not is_instance_valid(ui) or not ui.is_inside_tree(): return
 	var topbar := PanelContainer.new()
 	ui.shell_topbar = topbar
 	topbar.custom_minimum_size = Vector2(0, 34)

@@ -11,6 +11,7 @@ var _navigation_at_sample:=0
 var _session:=int(Time.get_unix_time_from_system())
 var _sample: Dictionary={}
 var _probe: Dictionary={}
+var _starting: Thread
 var _output:=PackedByteArray()
 var _deadline:=0
 
@@ -53,12 +54,15 @@ func observe(c: Dictionary,slot: int,page: String,cache_bytes: int,cache_entries
 		var exe:=OS.get_environment("SystemRoot").path_join("System32/WindowsPowerShell/v1.0/powershell.exe")
 		if FileAccess.file_exists(exe):
 			var command:="$ErrorActionPreference='Stop'; [Console]::WriteLine((Get-Process -Id %d).WorkingSet64)"%OS.get_process_id()
-			_probe=OS.execute_with_pipe(exe,["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",command],false)
-			if not _probe.is_empty() and int(_probe.get("pid",-1))>0:
+			# Creating a PowerShell process can itself block for a frame.
+			# Keep all scene and diagnostic state on the main thread.
+			_starting=Thread.new()
+			if _starting.start(_open_probe.bind(exe,command),Thread.PRIORITY_LOW)==OK:
 				_deadline=Time.get_ticks_msec()+8000
 				_output.clear()
 				set_process(true)
 				return
+			_starting=null
 		_finish(-1)
 	else: _finish(-1)
 
@@ -72,7 +76,17 @@ func _linux_rss() -> int:
 		if file.eof_reached(): break
 	return -1
 
+static func _open_probe(exe: String, command: String) -> Dictionary:
+	return OS.execute_with_pipe(exe,["-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-Command",command],false)
+
+func _join_probe() -> void:
+	_probe=_starting.wait_to_finish()
+	_starting=null
+
 func _process(_delta: float) -> void:
+	if _starting!=null:
+		if _starting.is_alive(): return
+		_join_probe()
 	var pid:=int(_probe.get("pid",-1))
 	# The command prints just one number. Do not touch the pipe while the
 	# child is starting/running; even a nominally nonblocking pipe is not
@@ -118,4 +132,5 @@ func _write_sample(sample: Dictionary) -> void:
 	file.close()
 
 func _exit_tree() -> void:
+	if _starting!=null: _join_probe()
 	_finish(-1)

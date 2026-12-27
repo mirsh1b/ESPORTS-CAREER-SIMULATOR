@@ -37,7 +37,7 @@ func _motion_route(page_id: String) -> Array:
 		"LIVE": route.append(scene.live_watch)
 	return route
 
-func _show_page(page_id: String) -> void:
+func _show_page(page_id: String, startup: SceneTree=null) -> void:
 	scene.set_meta("nr_ui_language",scene.ui_language)
 	# Leaving the authentication page abandons the transient profile request.
 	if not scene.faceit_workspace or page_id!="FACEIT":
@@ -112,7 +112,15 @@ func _show_page(page_id: String) -> void:
 	_clear_orphan_chat_navigation()
 	_clear_fixed_page_bar()
 	State.CareerShell.prepare_page(scene, page_id, changed_page)
-	State.PageRouter.render(scene, page_id)
+	if startup!=null:
+		await startup.process_frame
+		if not is_inside_tree(): return
+		await State.PageRouter.render(scene,page_id,startup)
+		await startup.process_frame
+		if not is_inside_tree(): return
+		render_started=Time.get_ticks_usec()
+	else:
+		State.PageRouter.render(scene,page_id)
 	if page_id=="FACEIT" and scene.faceit_tab=="MATCHES" and not scene.has_meta("faceit_archive_view"):
 		var reflow:=Callable(scene,"_cyber_resize")
 		if not scene.get_window().size_changed.is_connected(reflow): scene.get_window().size_changed.connect(reflow)

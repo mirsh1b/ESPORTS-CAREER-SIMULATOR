@@ -3,6 +3,46 @@ extends Node
 const State = preload("res://scripts/main/state.gd")
 
 var scene: State
+var _world_worker: Thread
+var _pending_images: Array[String] = []
+
+func _request_images() -> void:
+	if OS.has_feature("web"): return
+	for item in preload("res://scripts/career_home_view.gd").SHOPPING:
+		var path: String = item[3]
+		if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path,"Texture2D")==OK:
+			_pending_images.append(path)
+
+
+# Only the worker owns the decoded dictionary until validation succeeds.
+# In particular, never expose a half-restored roster to a frame callback.
+class WorldRestore:
+	static func prepare(career: Dictionary) -> bool:
+		State.FaceitWorld.ensure_world(career)
+		preload("res://scripts/faceit_world/staff.gd").ensure(career)
+		# Returned pros can legitimately exceed the base catalog size.
+		var people: Variant = career.get("faceit_players",[])
+		return people is Array and State.FaceitWorld.roster_complete(people,career)
+
+func _restore_world(career: Dictionary) -> bool:
+	if not OS.has_feature("web"):
+		_world_worker = Thread.new()
+		if _world_worker.start(WorldRestore.prepare.bind(career),Thread.PRIORITY_LOW)==OK:
+			while _world_worker.is_alive():
+				await get_tree().process_frame
+				if _world_worker==null: return false
+			var result: Variant = _world_worker.wait_to_finish()
+			_world_worker = null
+			return result is bool and result
+		_world_worker = null
+	return WorldRestore.prepare(career)
+
+func _exit_tree() -> void:
+	for path in _pending_images: ResourceLoader.load_threaded_get(path)
+	_pending_images.clear()
+	if _world_worker!=null:
+		_world_worker.wait_to_finish()
+		_world_worker = null
 
 
 func _init(parent_scene: State) -> void:
@@ -13,31 +53,28 @@ func _initialize_startup() -> void:
 	print("Career startup: ", State.BuildInfo.diagnostic())
 	scene.startup_stage = "Reading career save"
 	scene.startup_progress = 0
-	scene.career = await SaveManager.load_career_cooperative()
-	if scene.career.is_empty():
+	var restored: Dictionary = await SaveManager.load_career_cooperative()
+	if restored.is_empty():
 		scene.startup_stage = "Save could not be read; original files retained"
 		return
-	State.Calendar.state(scene.career)
+	State.Calendar.state(restored)
 	scene.startup_stage = "Restoring role data"
 	scene.startup_progress = 1
 	await scene.get_tree().process_frame
 	await scene.get_tree().process_frame
-	State.Roles.player_data(scene.career)
+	State.Roles.player_data(restored)
 	scene.startup_stage = "Loading FACEIT world"
 	scene.startup_progress = 2
 	await scene.get_tree().process_frame
 	await scene.get_tree().process_frame
-	State.FaceitWorld.ensure_world(scene.career)
-	preload("res://scripts/faceit_world/staff.gd").ensure(scene.career)
-	# The catalog is the base population, not a cap: restored former pros
-	# and other returned identities occupy valid extra slots. Validate the
-	# complete ordered roster instead of rejecting a legitimate larger world.
-	var loaded_people: Variant = scene.career.get("faceit_players",[])
-	if not loaded_people is Array or not State.FaceitWorld.roster_complete(loaded_people,scene.career):
+	_request_images()
+	if not await _restore_world(restored):
+		var loaded_people: Variant = restored.get("faceit_players",[])
 		var actual_count: int = int(loaded_people.size()) if loaded_people is Array else 0
 		push_error("Career population validation failed: %d active rows, base catalog %d; invalid or missing slots/identities." % [actual_count,State.FaceitWorld.POPULATION])
 		scene.startup_stage = "World population incomplete; original save retained"
 		return
+	scene.career = restored
 	scene.startup_stage = "Restoring live rooms"
 	scene.startup_progress = 3
 	await scene.get_tree().process_frame
@@ -101,14 +138,23 @@ func _initialize_startup() -> void:
 	var text_pass := State.InterfaceUI.TextReadability.new()
 	text_pass.name="CareerTextReadability"
 	scene.add_child(text_pass)
-	scene._build_shell()
+	await State.CareerShell.build(scene,get_tree())
 	if not is_instance_valid(scene.page_container) or not is_instance_valid(scene.page_scroll):
 		return
 	scene.startup_stage = "Building career overview"
 	scene.startup_progress = 10
 	await scene.get_tree().process_frame
 	await scene.get_tree().process_frame
-	scene._show_page("OVERVIEW")
+	var images: Array[Texture2D]=[]
+	while not _pending_images.is_empty():
+		var path:=_pending_images[0]
+		while ResourceLoader.load_threaded_get_status(path)==ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			if not is_inside_tree(): return
+		images.append(ResourceLoader.load_threaded_get(path) as Texture2D)
+		_pending_images.pop_front()
+	await scene.navigation_controller._show_page("OVERVIEW",get_tree())
+	images.clear()
 	if not scene.overview_complete or scene.page_container.get_child_count() == 0:
 		return
 	scene.startup_stage = "Ready"

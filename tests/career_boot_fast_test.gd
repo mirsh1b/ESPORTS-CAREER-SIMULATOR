@@ -21,7 +21,7 @@ func _run() -> void:
 	var path: String = saves.call("slot_path",1)
 	var file := FileAccess.open(path,FileAccess.WRITE)
 	assert(file!=null)
-	file.store_string(JSON.stringify({"player_name":"RecoveryProbe","elo":1550,"day":12}))
+	file.store_string(JSON.stringify({"player_name":"RecoveryProbe","elo":1550,"day":12,"role_choice_confirmed":true,"preferred_role":"ENTRY"}))
 	file.close()
 	var packed := load("res://scenes/menu.tscn") as PackedScene
 	assert(packed!=null)
@@ -41,6 +41,8 @@ func _run() -> void:
 	assert(current_scene!=menu and current_scene!=null)
 	var game := current_scene
 	assert(game.get("startup_complete") == true)
+	assert(game.can_process() and game.is_visible_in_tree())
+	assert(game.find_child("StartSite_pc-store",true,false)!=null)
 	assert(int(game.get("career")["elo"])==1550)
 	game.set("clock_running",false)
 	var body := game.get("page_container") as Control
@@ -58,6 +60,16 @@ func _run() -> void:
 	assert(game.get("active_page")!="AIM")
 	# Actual career scene and text controls, using the temporary save above.
 	var c: Dictionary = game.get("career")
+	# Both private messages and the follower graph require a confirmed
+	# FACEIT session. Enter through the actual login UI before either check.
+	var faceit_browser: Control=game.get("browser_shell")
+	faceit_browser.call("open_site","faceit")
+	for i in range(4): await process_frame
+	var faceit_login := body.find_child("FaceitLogin_main",true,false) as Button
+	assert(faceit_login!=null and not faceit_login.disabled,"FACEIT account gate must be actionable")
+	faceit_login.pressed.emit()
+	for i in range(4): await process_frame
+	assert(game.get("faceit_login_required") != true,"FACEIT local session must be confirmed")
 	c["elo"]=600
 	var star := Rules.contact_profile(c,"npc_0031")
 	assert(not star.is_empty())
@@ -101,17 +113,6 @@ func _run() -> void:
 	assert(body.find_child("SocialIncomingRequests",true,false)!=null)
 	assert(body.find_child("RequestStatus_npc_0039",true,false)!=null)
 	assert(body.find_child("RequestStatus_npc_0031",true,false)==null)
-	# The generic name route from the social workspace opens LINK. This
-	# assertion covers the distinct FACEIT follower graph, so enter its real
-	# local session before explicitly requesting the FACEIT profile.
-	var faceit_browser: Control=game.get("browser_shell")
-	faceit_browser.call("open_site","faceit")
-	for i in range(4): await process_frame
-	var faceit_login := body.find_child("FaceitLogin_main",true,false) as Button
-	assert(faceit_login!=null and not faceit_login.disabled,"FACEIT account gate must be actionable")
-	faceit_login.pressed.emit()
-	for i in range(4): await process_frame
-	assert(game.get("faceit_login_required") != true,"FACEIT local session must be confirmed")
 	game.call("_open_profile","npc_0031","FACEIT")
 	await process_frame
 	await process_frame

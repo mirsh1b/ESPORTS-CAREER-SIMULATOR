@@ -1,6 +1,8 @@
 extends Control
 signal authenticated(account: String)
 signal manual_update_requested
+signal constructed
+var staged:=false
 const Auth = preload("res://account_auth.gd")
 const Remember = preload("res://remembered_account.gd")
 const U = preload("res://updater.gd")
@@ -98,6 +100,7 @@ func _ready() -> void:
 	text(banner,"ESPORTS CAREER",Rect2(42,82,475,88),69).add_theme_font_override("font",Style.DISPLAY)
 	text(banner,"SIMULATOR",Rect2(42,140,450,86),69,ACCENT).add_theme_font_override("font",Style.DISPLAY)
 	text(banner,"От первого матча до мировой сцены",Rect2(46,240,480,34),18)
+	if staged: await get_tree().process_frame
 	text(left,"Выбери аккаунт",Rect2(46,373,540,42),27)
 	refresh_versions=Button.new()
 	refresh_versions.text="Обновить версии"
@@ -113,6 +116,7 @@ func _ready() -> void:
 	_account_row(left,"artem666","Стабильная версия",Rect2(46,555,798,100),Style.BLUE)
 	_account_row(left,"soul","Стабильная версия",Rect2(46,669,798,100),Style.VIOLET)
 	text(left,"Лаунчер проверяет обновления автоматически каждые 5 секунд.",Rect2(46,783,798,42),17,MUTED)
+	if staged: await get_tree().process_frame
 	var right := card(self,Rect2(960,40,644,848),"111b2b","283a51",14)
 	var crest := TextureRect.new()
 	crest.texture=Style.CREST
@@ -144,6 +148,7 @@ func _ready() -> void:
 	remember_login.tooltip_text="Автоматический вход после перезапуска. Данные защищены Windows DPAPI."
 	if not Remember.supported(): remember_login.tooltip_text="Автовход доступен в Windows. Логин сохраняется отдельно."
 	right.add_child(remember_login)
+	if staged: await get_tree().process_frame
 	submit=Button.new()
 	submit.text="Войти  →"
 	submit.position=Vector2(46,496)
@@ -206,6 +211,7 @@ func _ready() -> void:
 	else:
 		for account in account_versions:
 			_set_version(account,{},"Не проверена")
+	constructed.emit()
 
 func set_launcher_status(value: String, tint: Color=MUTED) -> void:
 	if is_instance_valid(launcher_status):

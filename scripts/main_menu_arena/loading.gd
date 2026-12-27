@@ -138,6 +138,21 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	overlay.z_index = 100
 	add_child(overlay)
 	loading_overlay = overlay
+	loading_stage = pages.make_label("", 19, TEXT, true)
+	loading_stage.name = "GenerationStage"
+	loading_percent = pages.make_label("0%", 32, MENU_ACCENT)
+	loading_percent.name = "GenerationPercent"
+	loading_bar = ProgressBar.new()
+	loading_bar.name = "GenerationProgress"
+	loading_counts = pages.make_label("", 15, MUTED, true)
+	loading_counts.name = "GenerationCounts"
+	loading_elapsed = pages.make_label("", 14, MUTED)
+	if not new_world:
+		# Mount the controls directly instead of constructing a hidden
+		# world-generation page only to reparent and discard it.
+		_present_loading(false)
+		_update_loading({"stage":"slot_check"})
+		return
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -157,21 +172,15 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	var loading_brand := GameBrand.view(Vector2(0,104),false,"LoadingBrand")
 	loading_brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_child(loading_brand)
-	column.add_child(pages.make_label("СИМУЛЯЦИЯ МИРА" if new_world else "ВОССТАНОВЛЕНИЕ СОХРАНЕНИЯ",16,MENU_ACCENT))
-	column.add_child(pages.make_label("СОЗДАНИЕ МИРА" if new_world else "ЗАГРУЗКА КАРЬЕРЫ", 36, TEXT, true))
+	column.add_child(pages.make_label("СИМУЛЯЦИЯ МИРА",16,MENU_ACCENT))
+	column.add_child(pages.make_label("СОЗДАНИЕ МИРА", 36, TEXT, true))
 	if not nickname.is_empty():
 		column.add_child(pages.make_label("Карьера" + " / " + nickname, 17, MUTED, true))
 	var panel := pages.make_panel(column)
 	panel.add_theme_constant_override("separation", 12)
-	loading_stage = pages.make_label("", 19, TEXT, true)
-	loading_stage.name = "GenerationStage"
 	panel.add_child(loading_stage)
-	loading_percent = pages.make_label("0%", 32, MENU_ACCENT)
-	loading_percent.name = "GenerationPercent"
 	loading_percent.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(loading_percent)
-	loading_bar = ProgressBar.new()
-	loading_bar.name = "GenerationProgress"
 	loading_bar.min_value = 0
 	loading_bar.max_value = 100
 	loading_bar.step = 0.0
@@ -180,23 +189,19 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 	loading_bar.add_theme_stylebox_override("background", pages.make_style(Color("#281316"), LINE, 5))
 	loading_bar.add_theme_stylebox_override("fill", pages.make_style(MENU_ACCENT, MENU_ACCENT, 5))
 	panel.add_child(loading_bar)
-	loading_counts = pages.make_label("", 15, MUTED, true)
-	loading_counts.name = "GenerationCounts"
 	loading_counts.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(loading_counts)
-	loading_elapsed = pages.make_label("", 14, MUTED)
 	panel.add_child(loading_elapsed)
-	if new_world:
-		loading_compute = pages.make_label("Подготовка вычислителей… · F3: CPU / GPU / ОЗУ",13,MUTED,true)
-		loading_compute.name="GenerationCompute"
-		panel.add_child(loading_compute)
-		var step_panel := pages.make_panel(column)
-		for line in ["01  Игроки и аккаунты", "02  Жизнь мира · %d игровых дней" % creation_world_days, "03  Архив завершённых матчей", "04  Проверка истории и сохранение", "05  Подготовка интерфейса"]:
-			var step := pages.make_label(line, 15, MUTED, true)
-			step_panel.add_child(step)
-			loading_steps.append(step)
-		column.add_child(pages.make_label("Каждый матч рассчитывается движком. Новый сейв будет записан после проверки истории.", 14, MUTED, true))
-	_update_loading({"stage":"population" if new_world else "slot_check"})
+	loading_compute = pages.make_label("Подготовка вычислителей… · F3: CPU / GPU / ОЗУ",13,MUTED,true)
+	loading_compute.name="GenerationCompute"
+	panel.add_child(loading_compute)
+	var step_panel := pages.make_panel(column)
+	for line in ["01  Игроки и аккаунты", "02  Жизнь мира · %d игровых дней" % creation_world_days, "03  Архив завершённых матчей", "04  Проверка истории и сохранение", "05  Подготовка интерфейса"]:
+		var step := pages.make_label(line, 15, MUTED, true)
+		step_panel.add_child(step)
+		loading_steps.append(step)
+	column.add_child(pages.make_label("Каждый матч рассчитывается движком. Новый сейв будет записан после проверки истории.", 14, MUTED, true))
+	_update_loading({"stage":"population"})
 	# The opaque loading background keeps blocking input immediately.
 	if animate_pages: Motion.reveal(column,0.15,0.82)
 	_present_loading(new_world)
@@ -205,7 +210,9 @@ func _show_loading(nickname: String, new_world: bool) -> void:
 func _present_loading(new_world: bool) -> void:
 	if not is_instance_valid(loading_overlay): return
 	if not new_world:
-		restore_view=load("res://scripts/career_restore_view.gd").new()
+		# The main scene may still be compiling when Continue is clicked.
+		# A synchronous script load here would wait for that entire graph.
+		restore_view=preload("res://scripts/career_restore_view.gd").new()
 		restore_view.mount(self,LOAD_ROWS)
 		# Do not draw the full animated title underneath an opaque overlay.
 		restore_shell_hidden=is_instance_valid(menu_shell) and menu_shell.visible

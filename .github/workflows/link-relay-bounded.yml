@@ -1,0 +1,80 @@
+name: LINK Relay · bounded native review
+on:
+  push:
+    branches: ['qa/link-relay-visual-*']
+    paths: ['.github/workflows/link-relay-bounded.yml']
+permissions: { contents: read }
+concurrency:
+  group: ecs-link-relay-visual-qa
+  cancel-in-progress: false
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch QA tooling
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {path: harness, persist-credentials: false}
+      - name: Fetch the unchanged candidate game tree
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {ref: 'fed768a07aa8a38398b967e909980c5eb5ba3abf', path: game, persist-credentials: false}
+      - uses: chickensoft-games/setup-godot@ac93246ea68518a384c1c280a496e5989341f2f6
+        with: {version: 4.8.0, use-dotnet: false, include-templates: false}
+      - name: Confirm synthetic-only environment, exact checkout and engine
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/ecs-qa-home" shots
+          git -C game rev-parse HEAD | tee shots/source.txt
+          grep -x fed768a07aa8a38398b967e909980c5eb5ba3abf shots/source.txt
+          godot --version | tee shots/godot.txt
+          grep -F '4.8.stable' shots/godot.txt
+          command -v xvfb-run
+      - name: Import project in Godot 4.8
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/ecs-qa-home"
+          timeout 160 godot --headless --editor --path game --import >shots/import.log 2>&1
+          ! grep -E 'SCRIPT ERROR|Parse Error|Compile Error' shots/import.log
+      - name: Play four viewports with real X11 mouse
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/ecs-qa-home" QA_GAME="$PWD/game"
+          failure=0
+          for size in 1920x1080 1280x720 900x900 2560x1440; do
+            xvfb-run -a -s '-screen 0 2560x1440x24 -nolisten tcp' \
+              python3 harness/tools/relay-review/os_pointer.py "$size" "$PWD/shots/$size" "$PWD/harness/tools/relay-review/routes.gd" || failure=1
+          done
+          exit "$failure"
+      - name: Exact tournament edition, returning scroll and focus
+        if: always()
+        env: {LIBGL_ALWAYS_SOFTWARE: '1'}
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/ecs-qa-home"
+          mkdir -p "$PWD/shots/cups"
+          timeout 100 xvfb-run -a -s '-screen 0 2560x1440x24 -nolisten tcp' \
+            godot --rendering-method gl_compatibility --audio-driver Dummy --max-fps 60 --path game \
+              --script res://tests/link_mix_cup_navigation_test.gd -- --link-frames="$PWD/shots/cups" 2>&1 | tee shots/cups.log
+          grep -F 'PASS: LINK captain' shots/cups.log
+          ! grep -E 'SCRIPT ERROR|LINK CUP:' shots/cups.log
+      - name: Representative original frames for immediate design comparison
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: link-relay-proof
+          retention-days: 5
+          path: |
+            shots/source.txt
+            shots/*/route.log
+            shots/*/classic.png
+            shots/1920x1080/messages.png
+            shots/1920x1080/profile.png
+            shots/1920x1080/hq.png
+            shots/1920x1080/news.png
+            shots/1920x1080/awards.png
+      - name: Original Godot screenshots, no saves
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with: {name: link-relay-native-review, path: shots/, retention-days: 5}

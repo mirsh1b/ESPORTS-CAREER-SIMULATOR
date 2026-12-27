@@ -96,6 +96,10 @@ var _lanes:=1
 # otherwise costs almost four times the payload on a mature career.
 # Never attach this marker to the live career or to either save format.
 class CapturedRows:
+	# Cap redundant raw copies per section in bytes, independent of frame
+	# width and UTF-8 density. Raw-only frames and the two boundary frames
+	# stay available. Never discard an unverified or incompressible frame.
+	const RAW_COPY_BUDGET:=8*1024*1024
 	var compact:=false
 	var prefix: String
 	var frames: Array[PackedByteArray] = []
@@ -145,12 +149,11 @@ class CapturedRows:
 		raw_bytes+=bytes.size()
 		buffer_bytes+=bytes.size()
 		# Overlap compression + frame hashing with the next CPU batch.
-		# Keep raw bytes on roomy machines for the final sequential SHA,
-		# but on long careers switch to verified compressed staging.
+		# Small sections on roomy machines can skip a decompression pass.
 		if _can_stage and frames.size()>2:
 			join_staged()
 			if frames.size()==3 or frames.size()%32==0:
-				_keep_raw=frames.size()<=256 and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
+				_keep_raw=raw_bytes<=RAW_COPY_BUDGET and int(OS.get_memory_info().get("available",0))>=2*1024*1024*1024
 			if not _can_stage: return
 			_stage_index=frames.size()-2
 			var job:=ExitPack.new()
@@ -167,7 +170,7 @@ class CapturedRows:
 			_can_stage=false
 			return
 		if job.digest.length()!=64: return
-		if _keep_raw:
+		if _keep_raw and raw_bytes<=RAW_COPY_BUDGET:
 			_prepared[_stage_index]=[job.packed,job.digest]
 			buffer_bytes+=job.packed.size()
 			return

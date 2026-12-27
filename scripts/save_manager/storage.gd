@@ -501,8 +501,84 @@ func _roster_cache(career: Dictionary) -> HistorySnapshot.Roster:
 		_roster_path=save_path
 	return _periodic_roster
 
+# An encounter can be indexed by both event and day. Deep duplication of
+# the whole tree allocates both copies. Keep the writer isolated while
+# preserving actual shared rows, never merging separate observations.
+static func _copy_encounter_book(book: Dictionary) -> Dictionary:
+	if book.size()!=3 or not book.has("last_day") or typeof(book.last_day)>TYPE_STRING or not book.get("events") is Dictionary or not book.get("days") is Dictionary:
+		return book.duplicate(true)
+	var events: Dictionary=book.events
+	var by_day: Dictionary=book.days
+	var copy:=book.duplicate()
+	copy.events=events.duplicate(true)
+	copy.days=by_day.duplicate()
+	for date in by_day:
+		if not date is String: return book.duplicate(true)
+		var row: Variant=by_day[date]
+		if row is Dictionary:
+			var id: Variant=row.get("event")
+			if id is String and is_same(events.get(id),row):
+				copy.days[date]=copy.events[id]
+				continue
+		if row is Array or row is Dictionary: copy.days[date]=row.duplicate(true)
+	return copy
+
+static func _copy_observer(local: Variant) -> Variant:
+	if not local is Dictionary:
+		return local.duplicate(true) if local is Array else local
+	var source: Dictionary=local.duplicate()
+	var ledgers: Dictionary={}
+	for branch in Rows.LEDGERS:
+		var ledger: Variant=local.get(branch)
+		if not ledger is Dictionary or ledger.is_empty(): continue
+		var owned: Dictionary=ledger.duplicate()
+		for uid in ledger:
+			if not uid is String:
+				owned=ledger.duplicate(true)
+				break
+			var book: Variant=ledger[uid]
+			if book is Dictionary: owned[uid]=_copy_encounter_book(book)
+			elif book is Array: owned[uid]=book.duplicate(true)
+		ledgers[branch]=owned
+		source[branch]={}
+	var result:=source.duplicate(true)
+	for branch in ledgers: result[branch]=ledgers[branch]
+	return result
+
+# Like the roster snapshot, join at the settled boundary, before returning
+# to the clock or passing any data to the writer. Each task owns one slice.
+static func _copy_observers(observers: Dictionary) -> Dictionary:
+	var ids:=observers.keys()
+	for id in ids:
+		if not id is String: return observers.duplicate(true)
+	var result:=observers.duplicate()
+	if ids.size()<256 or OS.get_processor_count()<4 or OS.has_feature("web") or WorkerThreadPool.get_caller_task_id()!=-1:
+		for id in ids: result[id]=_copy_observer(observers[id])
+		return result
+	var values:=observers.values()
+	var width:=ceili(float(ids.size())/4.0)
+	var slices: Array[Array]=[]
+	for first in range(0,ids.size(),width): slices.append(values.slice(first,first+width))
+	var copy_slice:=func(index: int):
+		var rows: Array=slices[index]
+		for i in rows.size(): rows[i]=_copy_observer(rows[i])
+	var task:=WorkerThreadPool.add_group_task(copy_slice,slices.size()-1,3,true,"Autosave encounters")
+	if task<0:
+		for id in ids: result[id]=_copy_observer(observers[id])
+		return result
+	copy_slice.call(slices.size()-1)
+	WorkerThreadPool.wait_for_group_task_completion(task)
+	var cursor:=0
+	for rows in slices:
+		for row in rows:
+			result[ids[cursor]]=row
+			cursor+=1
+	return result
+
 func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) -> Dictionary:
 	var source:=career.duplicate()
+	var observers: Variant=career.get(Rows.KNOWLEDGE)
+	if observers is Dictionary: source[Rows.KNOWLEDGE]={}
 	var shared: Dictionary={}
 	var certified: Dictionary={}
 	for mode in ["cybershoke","aim_hub"]:
@@ -530,6 +606,7 @@ func _autosave_snapshot(career: Dictionary,roster: HistorySnapshot.Roster=null) 
 		source[mode]["profile_days"]={}
 	_sealed_days=certified
 	var snapshot:=_career_snapshot(source,roster)
+	if observers is Dictionary: snapshot[Rows.KNOWLEDGE]=_copy_observers(observers)
 	for mode in shared: snapshot[mode]["profile_days"]=shared[mode]
 	return snapshot
 

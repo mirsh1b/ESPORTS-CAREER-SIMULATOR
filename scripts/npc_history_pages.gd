@@ -7,7 +7,14 @@ extends RefCounted
 const FIELD:="_npc_history_pages_v1"
 const TAG:="npc_columns_v1"
 const KEEP_DAYS:=30
+# Start freeing the large growth rows in smaller batches. With one daily
+# sample this leaves at most 60 rows after a scheduled check. Keep the form
+# page boundaries unchanged: the binary tenths and JSON codecs can differ
+# in the last bit, even for the same numeric input.
 const MIN_PREFIX:=64
+const GROWTH_PREFIX:=24
+const GROWTH_INTERVAL:=8
+const FORM_INTERVAL:=64
 const GROWTH:=["day","ovr","age","potential","consistency","age_ceiling","peak_age","peak_ovr","training_sessions","training_pace","pro_game_xp","attributes","maps"]
 const FORM:=["day","action","form","fatigue","strain","confidence"]
 # First-generation form rows predate strain. The explicit marker distinguishes
@@ -79,13 +86,54 @@ static func _pack(rows: Array,count: int,growth: bool) -> Dictionary:
 	page.make_read_only()
 	return page
 
-# Called only on detached parents or at a settled daily boundary. Replace both
-# containers, so a save already in progress keeps its own complete timeline.
-static func roll(parent: Dictionary,field: String) -> void:
+# Join only the last short page, without reconstructing daily dictionaries.
+# The two sources may still belong to an in-flight save. Never append to an
+# array obtained directly from a read-only Dictionary (it can be aliased).
+static func _join_changes(left: PackedFloat64Array,right: PackedFloat64Array,offset: int) -> PackedFloat64Array:
+	var result:=left.duplicate()
+	for i in range(0,right.size(),2):
+		if i==0 and result[-1]==right[1]: continue
+		result.append(offset+right[i])
+		result.append(right[i+1])
+	return result
+
+static func _append_growth(pages: Array,page: Dictionary) -> void:
+	var last: Dictionary=pages.back() if not pages.is_empty() else {}
+	if page.day.size()>=MIN_PREFIX or last.is_empty() or not last.is_read_only() or last.day.size()>=MIN_PREFIX or last.keys()!=page.keys():
+		pages.append(page)
+		return
+	if last.attributes.keys()!=page.attributes.keys() or last.maps.keys()!=page.maps.keys():
+		pages.append(page)
+		return
+	var offset: int=last.day.size()
+	var combined: Dictionary={}
+	for key in page:
+		if key=="day":
+			var days: PackedFloat64Array=last.day.duplicate()
+			days.append_array(page.day)
+			combined[key]=days
+		elif key in ["attributes","maps"]:
+			var block: Dictionary={}
+			for name in page[key]:
+				block[name]=_join_changes(last[key][name],page[key][name],offset)
+			block.make_read_only()
+			combined[key]=block
+		else:
+			combined[key]=_join_changes(last[key],page[key],offset)
+	combined.make_read_only()
+	pages[-1]=combined
+
+# An unpaged source being serialized directly keeps the original threshold
+# and full incremental column index. Only the resident roster rolls early.
+# Replace both containers so an in-flight save keeps its complete timeline.
+static func roll(parent: Dictionary,field: String,resident: bool=false) -> void:
 	var rows: Variant=parent.get(field)
-	if not rows is Array or rows.size()<=MIN_PREFIX or parent.is_read_only(): return
-	if parent.has(FIELD) and not packed(parent): return
+	if not rows is Array or parent.is_read_only(): return
 	var growth:=field=="history_v1"
+	var early_growth:=growth and resident
+	var prefix:=GROWTH_PREFIX if early_growth else MIN_PREFIX
+	if rows.size()<(KEEP_DAYS+prefix if early_growth else prefix+1): return
+	if parent.has(FIELD) and not packed(parent): return
 	var previous:=0
 	if growth and parent.has(FIELD): previous=int(parent[FIELD][-1].day[-1])
 	var latest:=0
@@ -96,7 +144,7 @@ static func roll(parent: Dictionary,field: String) -> void:
 		latest=maxi(latest,previous)
 	var end:=0
 	while end<rows.size() and rows[end].day<=latest-KEEP_DAYS: end+=1
-	if end<MIN_PREFIX: return
+	if end<prefix: return
 	var pages: Array=parent.get(FIELD,[]).duplicate()
 	# Build on a detached array. One unexpected row leaves the entire diary
 	# untouched. Only split at a real schema transition, never per action.
@@ -110,16 +158,18 @@ static func roll(parent: Dictionary,field: String) -> void:
 	if begin<end:
 		var page:=_pack(rows if begin==0 else rows.slice(begin,end),end-begin,growth)
 		if page.is_empty(): return
-		pages.append(page)
+		if growth: _append_growth(pages,page)
+		else: pages.append(page)
 	pages.make_read_only()
 	parent[FIELD]=pages
 	parent[field]=rows.slice(end)
 
-static func roll_profile(person: Dictionary) -> void:
+static func roll_profile(person: Dictionary,include_form: bool=true) -> void:
 	if not str(person.get("id","")).begins_with("npc_"): return
 	for branch in DIARIES:
+		if branch=="condition" and not include_form: continue
 		var parent: Variant=person.get(branch)
-		if parent is Dictionary: roll(parent,DIARIES[branch])
+		if parent is Dictionary: roll(parent,DIARIES[branch],true)
 
 # Convert only verified JSON arrays. Reject duplicate/out-of-range change
 # offsets, missing initial values and inconsistent day counts before use.
@@ -209,7 +259,7 @@ static func _read_form(raw: Array) -> Dictionary:
 # from numeric values so long stretches of consecutive offsets compress well.
 static func _growth_wire(page: Dictionary) -> Variant:
 	var count: int=page.day.size()
-	if count<64 or count>65535: return page
+	if count<MIN_PREFIX or count>65535: return page
 	var layout: Array=[]
 	var offsets:=PackedByteArray()
 	var values: PackedFloat64Array=page.day.duplicate()
